@@ -134,6 +134,13 @@ pub trait Layout: Sync {
     fn tolerance(&self) -> f64 {
         TOL_HEIGHT
     }
+    /// A feature of the road's own at arc length `s` (a section whose columns [`Layout::offsets`] put at `offsets`, the
+    /// next fine section at `next`): the arc lengths in `s..next` of rows that must be written (added between the fine
+    /// sections), and the columns' places at `s`, heights read from the band between its fine sections. None (the
+    /// default): the band as the fine sections give it.
+    fn feature(&self, _s: f64, _next: f64, _offsets: &[f64; COLUMNS]) -> Option<(Vec<f64>, [f64; COLUMNS])> {
+        None
+    }
 }
 
 /// The re-meshed band along `line` over the level's collision `ground`.
@@ -145,16 +152,17 @@ pub fn build(line: &Line, ground: &Grid) -> Surface {
 pub fn build_with(line: &Line, ground: &Grid, layout: Option<&dyn Layout>) -> Surface {
     let length = line.length();
     let n = (length / FINE).floor() as usize + 1;
-    let mut sections = Vec::with_capacity(n);
-    let mut heading = Vec::with_capacity(n);
-    for i in 0..n {
-        let s = (i as f64 * FINE).min(length);
+    let section = |s: f64| {
         let (a, b) = (line.sample((s - TANGENT).max(0.0)).0, line.sample((s + TANGENT).min(length)).0);
         let d = [b[0] - a[0], b[1] - a[1]];
         let l = d[0].hypot(d[1]).max(1e-9);
-        heading.push(d[1].atan2(d[0]));
-        sections.push(Section { s, centre: line.sample(s).0, normal: [-d[1] / l, d[0] / l], offsets: [0.0; COLUMNS] });
-    }
+        (
+            Section { s, centre: line.sample(s).0, normal: [-d[1] / l, d[0] / l], offsets: [0.0; COLUMNS] },
+            d[1].atan2(d[0]),
+        )
+    };
+    let (mut sections, heading): (Vec<Section>, Vec<f64>) =
+        (0..n).map(|i| section((i as f64 * FINE).min(length))).unzip();
     // Curvature, positive turning left (the centre on the normal's side), and each side's reach.
     let curvature: Vec<f64> = (0..n)
         .map(|i| {
@@ -168,6 +176,7 @@ pub fn build_with(line: &Line, ground: &Grid, layout: Option<&dyn Layout>) -> Su
         })
         .collect();
     let window = (HALF / FINE).ceil() as usize;
+    let mut reach = vec![(HALF, HALF); n];
     for i in 0..n {
         let (mut left, mut right) = (HALF, HALF);
         for &c in &curvature[i.saturating_sub(window)..=(i + window).min(n - 1)] {
@@ -177,6 +186,7 @@ pub fn build_with(line: &Line, ground: &Grid, layout: Option<&dyn Layout>) -> Su
                 right = right.min(INSIDE / -c);
             }
         }
+        reach[i] = (left, right);
         if let Some(layout) = layout {
             sections[i].offsets = layout.offsets(sections[i].s, left, right);
             continue;
@@ -268,6 +278,77 @@ pub fn build_with(line: &Line, ground: &Grid, layout: Option<&dyn Layout>) -> Su
         }
     }
 
+    // The faces' winding, from the level's faces sampled.
+    let down = raw.iter().flatten().flatten().filter(|r| r.2).count() * 2 > n * COLUMNS - missing;
+    let mut mask: Vec<[bool; COLUMNS]> = raw.iter().map(|r| r.map(|r| r.is_some())).collect();
+    let mut must = vec![false; n];
+    // A layout's features: rows and columns of their own, heights read from the band between the fine sections.
+    type Feature = Option<(Vec<f64>, [f64; COLUMNS])>;
+    let features: Vec<Feature> = match layout {
+        Some(l) => (0..n)
+            .map(|i| {
+                let next = sections.get(i + 1).map_or(f64::INFINITY, |n| n.s);
+                l.feature(sections[i].s, next, &sections[i].offsets)
+            })
+            .collect(),
+        None => Vec::new(),
+    };
+    if let (Some(layout), true) = (layout, features.iter().any(Option::is_some)) {
+        // The band's smoothed height at offset `t` of fine section `i`, between its columns.
+        let base = |i: usize, t: f64| -> Option<f64> {
+            let o = &sections[i].offsets;
+            let j = o.partition_point(|&v| v <= t).clamp(1, COLUMNS - 1) - 1;
+            let f = ((t - o[j]) / (o[j + 1] - o[j]).max(1e-9)).clamp(0.0, 1.0);
+            match f {
+                0.0 => heights[i][j],
+                1.0 => heights[i][j + 1],
+                _ => Some(heights[i][j]? * (1.0 - f) + heights[i][j + 1]? * f),
+            }
+        };
+        let (mut rows, mut rises, mut seen, mut needed) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        for (i, feature) in features.iter().enumerate() {
+            let own = feature.as_ref().map(|f| f.0.as_slice()).unwrap_or_default();
+            let at = std::iter::once((0.0, feature.as_ref().map(|f| f.1)));
+            let added = own.iter().filter(|_| i + 1 < n).filter_map(|&r| {
+                let f = (r - sections[i].s) / (sections[i + 1].s - sections[i].s);
+                (f > 1e-6 && f < 1.0 - 1e-6).then_some((f, None))
+            });
+            for (f, places) in at.chain(added) {
+                let mut sec = if f == 0.0 {
+                    Section { offsets: sections[i].offsets, ..section(sections[i].s).0 }
+                } else {
+                    let mut sec = section(sections[i].s + (sections[i + 1].s - sections[i].s) * f).0;
+                    sec.offsets = layout.offsets(sec.s, reach[i].0, reach[i].1);
+                    sec
+                };
+                let places = if f == 0.0 { places } else { layout.feature(sec.s, sec.s, &sec.offsets).map(|f| f.1) };
+                let moved = places.filter(|p| *p != sec.offsets);
+                if f == 0.0 && moved.is_none() {
+                    rises.push(heights[i]);
+                    seen.push(mask[i]);
+                } else {
+                    if let Some(p) = moved {
+                        sec.offsets = p;
+                    }
+                    let row: [Option<f64>; COLUMNS] = std::array::from_fn(|j| {
+                        let a = base(i, sec.offsets[j])?;
+                        if f == 0.0 {
+                            return Some(a);
+                        }
+                        Some(a * (1.0 - f) + base(i + 1, sec.offsets[j])? * f)
+                    });
+                    seen.push(std::array::from_fn(|j| row[j].is_some() && mask[i][j] && (f == 0.0 || mask[i + 1][j])));
+                    rises.push(row);
+                }
+                // A row of the feature's own at a fine section is written too.
+                needed.push(f > 0.0 || own.iter().any(|&r| (r - sec.s).abs() <= 1e-6 * FINE));
+                rows.push(sec);
+            }
+        }
+        (sections, heights, mask, must) = (rows, rises, seen, needed);
+    }
+    let n = sections.len();
+
     if let Some(layout) = layout {
         for (i, row) in heights.iter_mut().enumerate() {
             let sec = &sections[i];
@@ -281,12 +362,11 @@ pub fn build_with(line: &Line, ground: &Grid, layout: Option<&dyn Layout>) -> Su
     let tolerance = layout.map_or(TOL_HEIGHT, |l| l.tolerance());
 
     // Written sections: as far apart as the chords allow, and wherever the columns found change.
-    let mask = |i: usize| raw[i].map(|r| r.is_some());
     let fits = |a: usize, c: usize| {
         let (pa, pc) = (&sections[a], &sections[c]);
         (a + 1..c).all(|i| {
             let f = (sections[i].s - pa.s) / (pc.s - pa.s).max(1e-9);
-            (0..COLUMNS).filter(|&j| raw[a][j].is_some()).all(|j| {
+            (0..COLUMNS).filter(|&j| mask[a][j]).all(|j| {
                 let (q, qa, qc) = (sections[i].point(j), pa.point(j), pc.point(j));
                 let plan = [qa[0] + (qc[0] - qa[0]) * f - q[0], qa[1] + (qc[1] - qa[1]) * f - q[1]];
                 let height = match (heights[a][j], heights[i][j], heights[c][j]) {
@@ -302,7 +382,13 @@ pub fn build_with(line: &Line, ground: &Grid, layout: Option<&dyn Layout>) -> Su
     let mut a = 0;
     while a + 1 < n {
         let mut b = a + 1;
-        while b + 1 < n && b + 1 - a <= most && mask(b) == mask(a) && mask(b + 1) == mask(a) && fits(a, b + 1) {
+        while b + 1 < n
+            && b + 1 - a <= most
+            && mask[b] == mask[a]
+            && mask[b + 1] == mask[a]
+            && !must[b]
+            && fits(a, b + 1)
+        {
             b += 1;
         }
         written.push(b);
@@ -310,7 +396,6 @@ pub fn build_with(line: &Line, ground: &Grid, layout: Option<&dyn Layout>) -> Su
     }
 
     // The faces, wound like most of the level's faces sampled.
-    let down = raw.iter().flatten().flatten().filter(|r| r.2).count() * 2 > n * COLUMNS - missing;
     let mut covered = vec![[false; COLUMNS - 1]; n.saturating_sub(1)];
     let mut triangles = Vec::new();
     for w in written.windows(2) {
@@ -552,6 +637,24 @@ mod tests {
         for p in level.iter().filter(along).flat_map(|t| t.pos) {
             assert!((surface.settled(p).unwrap() - 0.05 * p[0]).abs() < 0.0015);
         }
+    }
+
+    /// A digest of every written face's corners.
+    fn digest(surface: &Surface) -> u64 {
+        surface
+            .triangles
+            .iter()
+            .flat_map(|t| t.pos.iter().flatten())
+            .fold(0u64, |h, v| (h ^ v.to_bits()).wrapping_mul(0x100_0000_01B3))
+    }
+
+    #[test]
+    fn a_layout_without_features_writes_the_faces_it_wrote_before() {
+        // The digests before a layout could ask for closer rows (5 Dec 2026).
+        let grid_level = twisted();
+        let grid = Grid::new(grid_level.iter().collect(), 4.0);
+        assert_eq!(digest(&build_with(&line(), &grid, Some(&Bump))), 2482060285097864809);
+        assert_eq!(digest(&build(&line(), &grid)), 9140026615845646211);
     }
 
     #[test]

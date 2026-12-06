@@ -425,7 +425,7 @@ mod tests {
         assert_eq!(inset.at(10.), [0.; 2]);
         // Tapering as the strip does over its first TAPER metres.
         assert!(inset.at(21.)[0] > 0. && inset.at(21.)[0] < 0.5);
-        let (ribbon, rows) = crate::build::ribbon_rows(&line, &shift, &grid, 4., None, &|s| inset.at(s));
+        let (ribbon, rows, _) = crate::build::ribbon_rows(&line, &shift, &grid, 4., None, &|s| inset.at(s));
         let right = |x: f64| rows.iter().find(|r| (r.s - x).abs() < 1e-9).expect("a row").outer[0].0[1];
         assert!((right(40.) + 2.).abs() < 1e-9, "{}", right(40.));
         assert!((right(10.) + 2.5).abs() < 1e-9 && (right(80.) + 2.5).abs() < 1e-9);

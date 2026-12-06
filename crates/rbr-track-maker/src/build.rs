@@ -868,8 +868,10 @@ pub(crate) fn ribbon_with(
     ribbon_rows(line, shift, grid, period, pavement, &|_| [0.; 2]).0
 }
 
-/// [`ribbon_with`] and, for each section row, its two outer edges (right, left) for [`crate::shoulder`]; `inset` takes
-/// `[right, left]` metres off the ribbon's sides at an arc (a gutter lies there, [`crate::gutters::Inset`]).
+/// [`ribbon_with`] and, for each section row, its two outer edges (right, left) for [`crate::shoulder`], and each
+/// triangle's section (the whole metre it starts in); `inset` takes `[right, left]` metres off the ribbon's sides at
+/// an arc (a gutter lies there, [`crate::gutters::Inset`]). Where the pavement ties relief to the wear the ribbon
+/// takes the band's closer rows and its columns there (`relief::Tied::windows`), so a dip in the collision is drawn.
 pub(crate) fn ribbon_rows(
     line: &Line,
     shift: &Line,
@@ -877,7 +879,7 @@ pub(crate) fn ribbon_rows(
     period: f64,
     pavement: Option<&crate::pavement::Pavement>,
     inset: &dyn Fn(f64) -> [f64; 2],
-) -> (Vec<Triangle>, Vec<crate::shoulder::Row>) {
+) -> (Vec<Triangle>, Vec<crate::shoulder::Row>, Vec<u32>) {
     let columns = if pavement.is_some() { EDGED_COLUMNS } else { RIBBON_COLUMNS };
     let length = line.length();
     let n = (length / RIBBON_STEP).floor() as usize + 1;
@@ -897,12 +899,26 @@ pub(crate) fn ribbon_rows(
             turn / (at(b) - at(a)).max(1e-9)
         })
         .collect();
-    let mut rows = Vec::with_capacity(n);
+    // The ribbon's rows: one a metre, and the wear's relief's own; the band's columns where it moves them.
+    let (own, spans) = pavement.and_then(|p| p.wear()).map_or_else(|| (&[][..], Vec::new()), |t| t.windows());
+    let inside = |s: f64| spans.iter().any(|w| s >= w[0] && s <= w[1]);
+    let mut stations: Vec<(f64, Option<usize>)> = (0..n).map(|i| (at(i), Some(i))).collect();
+    stations.extend(own.iter().filter(|s| (0. ..length).contains(*s) && s.fract() != 0.).map(|&s| (s, None)));
+    stations.sort_by(|a, b| a.0.total_cmp(&b.0));
+    stations.dedup_by(|b, a| b.0 == a.0);
+    let mut rows = Vec::with_capacity(stations.len());
     let mut edges = Vec::with_capacity(n);
-    for i in 0..n {
-        let s = at(i);
+    for &(s, regular) in &stations {
+        let i = regular.unwrap_or((s / RIBBON_STEP).floor() as usize).min(n - 1);
+        let heading = regular.map_or_else(
+            || {
+                let (a, b) = (line.sample((s - 1.).max(0.)).0, line.sample((s + 1.).min(length)).0);
+                (b[1] - a[1]).atan2(b[0] - a[0])
+            },
+            |i| heading[i],
+        );
         let (centre, half, shifted) = (line.sample(s).0, line.width_along(s) / 2., shift.width_along(s));
-        let normal = [-heading[i].sin(), heading[i].cos()];
+        let normal = [-heading.sin(), heading.cos()];
         let (mut left, mut right) = (half + shifted, half - shifted);
         // The band's own edges (the same line, interpolated, not the step of `width_at`) so the ribbon meets its chamfer.
         if let Some(p) = pavement {
@@ -918,10 +934,29 @@ pub(crate) fn ribbon_rows(
                 right = right.min(INSIDE / -c);
             }
         }
-        // Each column's offset from the line and its u.
+        // Each column's offset from the line and its u: in a window the band's columns from the chamfer's foot to the
+        // other's, u over the pavement's frame.
         let middle = columns / 2;
-        let (offsets, us): (Vec<f64>, Vec<f32>) = match pavement {
-            None => (0..columns)
+        let band = pavement.filter(|_| inside(s)).map(|p| {
+            use rbr_btb_writer::remesh::{Layout, SIDE};
+            let (mut l, mut r) = (7f64, 7f64);
+            for &c in &curvature[i.saturating_sub(4)..=(i + 4).min(n - 1)] {
+                if c > 0. {
+                    l = l.min(INSIDE / c);
+                } else if c < 0. {
+                    r = r.min(INSIDE / -c);
+                }
+            }
+            let base = p.offsets(s, l, r);
+            let places = p.feature(s, s, &base).map_or(base, |f| f.1);
+            let frame = p.frame(s);
+            let offsets: Vec<f64> = places[SIDE - 3..=SIDE + 3].to_vec();
+            let us = offsets.iter().map(|o| ((o - frame[0]) / frame[1]) as f32).collect();
+            (offsets, us)
+        });
+        let (offsets, us): (Vec<f64>, Vec<f32>) = match (band, pavement) {
+            (Some(band), _) => band,
+            (None, None) => (0..columns)
                 .map(|c| {
                     // Columns are evenly spread each side of the road's middle (the line's where there is no shift).
                     let reach = (c as f64 - middle as f64).abs() / middle as f64;
@@ -934,7 +969,7 @@ pub(crate) fn ribbon_rows(
                     (offset, c as f32 / (columns - 1) as f32)
                 })
                 .unzip(),
-            Some(pavement) => {
+            (None, Some(pavement)) => {
                 let [wr, wl] = pavement.widths(s);
                 let (lo, hi) = (-right, left);
                 let offsets =
@@ -984,16 +1019,19 @@ pub(crate) fn ribbon_rows(
         for (v, lift) in row.iter_mut().zip(lift) {
             v.0[2] += RIBBON_LIFT + lift;
         }
-        edges.push(crate::shoulder::Row {
-            s,
-            normal,
-            curvature: curvature[i],
-            chamfer: pavement.map_or([0.; 2], |p| p.widths(s)),
-            outer: [(row[0].0, row[0].1), (row[columns - 1].0, row[columns - 1].1)],
-        });
+        if regular.is_some() {
+            edges.push(crate::shoulder::Row {
+                s,
+                normal,
+                curvature: curvature[i],
+                chamfer: pavement.map_or([0.; 2], |p| p.widths(s)),
+                outer: [(row[0].0, row[0].1), (row[columns - 1].0, row[columns - 1].1)],
+            });
+        }
         rows.push((s, row, us));
     }
     let mut out = Vec::with_capacity((n - 1) * (columns - 1) * 2);
+    let mut sections = Vec::with_capacity(out.capacity());
     for pair in rows.windows(2) {
         for j in 0..columns - 1 {
             let vertex = |k: usize, c: usize| {
@@ -1009,10 +1047,11 @@ pub(crate) fn ribbon_rows(
                     normal: c.map(|v| v.2),
                     material: None,
                 });
+                sections.push(((pair[0].0 / RIBBON_STEP).floor() as u32).min(n.saturating_sub(2) as u32));
             }
         }
     }
-    (out, edges)
+    (out, edges, sections)
 }
 
 /// Metres from the line to which the vista runs; the far ring takes over, overlapping it by [`FAR_OVERLAP`].
@@ -1678,6 +1717,15 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     ));
     let (road_line, shift_line) =
         (Line { width: paved_width.clone(), ..line.clone() }, Line { width: paved_shift.clone(), ..line.clone() });
+    // The road's texture repeats once per its median width, so the photo keeps its proportions.
+    let road_period = match input.road_texture {
+        Some(_) => {
+            let mut widths = paved_width.clone();
+            widths.sort_by(f64::total_cmp);
+            widths.get(widths.len() / 2).copied().unwrap_or(UV_PERIOD).clamp(3., 7.)
+        }
+        None => UV_PERIOD,
+    };
     let pavement = input.pavement.filter(|p| p.edge || p.rough.is_some()).map(|spec| {
         let drop = spec.drop.as_ref().map(|d| {
             let resample = |v: &[f64]| {
@@ -1716,6 +1764,21 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             drop,
             quiet,
             flush,
+        )
+        .tied(
+            // The wear the ribbon draws on each of its sections (a metre), with the look's relief there.
+            input.road_look.filter(|(l, _)| input.road_texture.is_some() && l.surface.wear > 0.).map_or_else(
+                Vec::new,
+                |(l, origin)| {
+                    (0..=(line.length() / RIBBON_STEP).floor() as usize)
+                        .map(|i| {
+                            let route = i as f64 * RIBBON_STEP + origin - input.start + from;
+                            Some((look::Look::wear_variant(l.variant(route)), l.relief(route)))
+                        })
+                        .collect()
+                },
+            ),
+            road_period,
         )
         .uneven(input.road_look.map_or_else(Vec::new, |(l, origin)| {
             // As uneven as the road look draws the asphalt there, the mean over the look's ramp either way.
@@ -1972,6 +2035,23 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         return Err("the road band found no ground to follow".into());
     }
     control.say(&format!("{} road triangles replace {} ground triangles", road.len(), ground.len()));
+    if let Some((p, tied)) = pavement.as_ref().and_then(|p| p.wear().map(|t| (p, t))) {
+        // The relief tied to the drawn wear: its features by driveline s, offset (left +) and stage position, `*` those
+        // the lane's columns are moved onto.
+        let list: Vec<String> = tied
+            .centres(&|s| p.frame(s))
+            .iter()
+            .map(|(s, o, _, kind, columns)| {
+                let (c, t) = line.sample(*s);
+                let l = t[0].hypot(t[1]).max(1e-9);
+                let (x, y) = (c[0] - t[1] / l * o - origin[0], c[1] + t[0] / l * o - origin[1]);
+                format!("{kind}{columns}@{:.2}:{o:+.2}:{x:.2}:{y:.2}", s - start)
+            })
+            .collect();
+        let counts: Vec<String> = tied.counts().iter().map(|(k, with, all)| format!("{k} {with}/{all}")).collect();
+        control.say(&format!("relief: features with vertices of their own: {}", counts.join(", ")));
+        control.say(&format!("relief features (kind@s:offset:x:y): {}", list.join(" ")));
+    }
     control.check()?;
 
     // Collision: the fine ground and the road. The driveline's heights, the physics and the spawn come from it.
@@ -1987,15 +2067,6 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         let (z, _) = ground_near(&grid, p).ok_or("no ground under the start position")?;
         ([p[0], p[1], z], tangent)
     };
-    // The road's texture repeats once per its median width, so the photo keeps its proportions.
-    let road_period = match input.road_texture {
-        Some(_) => {
-            let mut widths = paved_width.clone();
-            widths.sort_by(f64::total_cmp);
-            widths.get(widths.len() / 2).copied().unwrap_or(UV_PERIOD).clamp(3., 7.)
-        }
-        None => UV_PERIOD,
-    };
     let (road_line, shift_line) =
         (Line { width: paved_width, ..line.clone() }, Line { width: paved_shift, ..line.clone() });
     // The look's road texture spans road::LONG periods; the stubs share it.
@@ -2003,13 +2074,14 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     // The asphalt ends at a gutter's inner edge: the strip lies over the outer part of the paved surface.
     let gutter_arc = |route: f64| route - input.gutters.map_or(0., |g| g.1) + input.start - from;
     let inset = input.gutters.map(|(runs, _)| crate::gutters::Inset::new(runs, &gutter_arc, road_line.length()));
-    let (ribbon, ribbon_edges) = ribbon_rows(&road_line, &shift_line, &grid, road_period, pavement.as_ref(), &|s| {
-        inset.as_ref().map_or([0.; 2], |i| i.at(s))
-    });
+    let (ribbon, ribbon_edges, ribbon_sections) =
+        ribbon_rows(&road_line, &shift_line, &grid, road_period, pavement.as_ref(), &|s| {
+            inset.as_ref().map_or([0.; 2], |i| i.at(s))
+        });
+    control.say(&format!("road ribbon: {} drawn triangles", ribbon.len()));
     // Each ribbon section's material: (light gain step, leaf level), a section being RIBBON_STEP long.
-    let per_section = (if pavement.is_some() { EDGED_COLUMNS } else { RIBBON_COLUMNS } - 1) * 2;
     let keys: Vec<(i32, usize)> = match look {
-        Some((l, route_from)) => (0..ribbon.len() / per_section)
+        Some((l, route_from)) => (0..ribbon_sections.last().map_or(0, |k| *k as usize + 1))
             .map(|i| l.variant(i as f64 * RIBBON_STEP + route_from - input.start + from))
             .collect(),
         None => Vec::new(),
@@ -2449,8 +2521,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     control.say(&format!("ground cracks: {} drawn-only filler triangles", cracks.len()));
     // The ribbon of a road look is split by section into its variants' materials (ROAD_VARIANT + index), the paint apart.
     let mut variants = BTreeMap::<(i32, usize), Vec<Triangle>>::new();
-    for (i, chunk) in ribbon.chunks(per_section).enumerate().filter(|_| look.is_some()) {
-        variants.entry(keys[i.min(keys.len() - 1)]).or_default().extend_from_slice(chunk);
+    for (t, i) in ribbon.iter().zip(&ribbon_sections).filter(|_| look.is_some()) {
+        variants.entry(keys[(*i as usize).min(keys.len() - 1)]).or_default().push(*t);
     }
     // With a road look the side roads take the material of the stage road's section beside them (the base material
     // has no light gain: it shows pale).

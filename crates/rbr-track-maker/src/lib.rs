@@ -71,6 +71,7 @@ pub mod profile;
 pub mod propindex;
 pub mod propmodel;
 pub mod props;
+pub mod relief;
 pub mod road;
 mod roaddirt;
 pub mod roadfit;
