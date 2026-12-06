@@ -32,10 +32,13 @@ pub struct Hedge {
     pub holes: f32,
 }
 
+/// A beech hedge keeps its dead leaves all winter: russet (R/G 1.37), not the soil brown it drew at [26, 21, 12] (R/G 1.24,
+/// beside the verge's soil, Chevron 4.95 km), as saturated and a little lighter: at R/G 1.5 it drew an orange wall, more
+/// saturated than any crown beside it (HSV saturation 0.64 against the oaks' 0.32, Chevron 4.45 km).
 pub const BEECH: Hedge = Hedge {
-    leaf: [26., 21., 12.],
+    leaf: [28.5, 20.8, 13.],
     tone: 0.22,
-    accent: [24., 23., 11.],
+    accent: [30., 22., 12.5],
     accent_share: 0.25,
     size: 0.0078,
     stretch: 1.9,
@@ -213,14 +216,18 @@ pub fn paint(out: &mut [[u8; 4]], big: usize, v: usize, h: &Hedge) {
     paint_rect(out, big, big, v, h, true, None);
 }
 
-/// A hedge face `w` by `h` texels (4 m by 2 m of it, say) that tiles sideways, opaque everywhere (`card` false), or a card's
-/// picture with the clear sky above the top line (`card` true, square). With `leaves` the leaves are photographed ones, each
-/// its own size (0.75-1.25 of the species') and shape.
+/// A hedge face `w` by `h` texels (4 m across; the foot's band, stems and thin spots are a 2 m face's whatever its
+/// height) that tiles sideways, opaque everywhere (`card` false), or a card's picture with the clear sky above the top
+/// line (`card` true, square). With `leaves` the leaves are photographed ones, each its own size (0.75-1.25 of the
+/// species') and shape.
 pub fn paint_rect(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedge, card: bool, leaves: Option<&Leaves>) {
     let big = w;
     let seed = v as u64 + 11;
     let bigf = w as f32;
     let hf = ht as f32;
+    // The picture's height in 2 m faces, and a texel row's share of a 2 m face up from the foot (0 at the foot).
+    let deep = if card { 1. } else { hf / (bigf / 2.) };
+    let up = |y: f32| (1. - y / hf) * deep;
     // Top line: a card-wide swell with a faster ripple, both zero at the ends.
     let top0 = if card { 0.2 * hf } else { -1e6 };
     let phase = [unit(seed, 1) * std::f32::consts::TAU, unit(seed, 2) * std::f32::consts::TAU];
@@ -234,7 +241,7 @@ pub fn paint_rect(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedge,
         let (u, w) = (x as f32 / bigf, y as f32 / hf);
         // Clumps of lighter and darker leaf over 6 and 20 cells, and the foot darker.
         let clump = 0.65 * blotch(u, w, 6, seed) + 0.35 * blotch(u, w, 20, seed + 7);
-        let foot = ((w - 0.82) / 0.18).clamp(0., 1.);
+        let foot = ((0.18 - up(y as f32)) / 0.18).clamp(0., 1.);
         ((1. - 0.5 * h.clump) + h.clump * clump) * (1. - 0.55 * foot * foot)
     };
     let paint_px = |out: &mut [[u8; 4]], x: usize, y: usize, rgb: [f32; 3], k: f32| {
@@ -247,6 +254,7 @@ pub fn paint_rect(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedge,
     // pockets of about 25 by 15 cm: its clipped-hedge size, 20-45 cm, read as a camouflage print at 20 m, and 15 by 3 cm
     // as static.
     let cells = if h.shag > 0. { THIN_CELLS_ROUGH } else { THIN_CELLS };
+    let cells = (cells.0, (cells.1 as f32 * deep).round() as usize);
     let thin = |x: f32, y: f32| {
         let (u, w) = (x / bigf, y / hf);
         ((blotch(u, w, cells.0, seed + 31) * 0.6 + blotch(u, w, cells.1, seed + 37) * 0.4 - THIN_AT + 0.1 * h.shag)
@@ -281,7 +289,7 @@ pub fn paint_rect(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedge,
             if layer >= 1 && unit(seed * 7919 + id, 8) < 0.9 * thin(cx, cy) {
                 continue;
             }
-            if unit(seed * 7919 + id, 9) < 0.7 * h.holes * (0.6 + 0.4 * (cy / hf)) {
+            if unit(seed * 7919 + id, 9) < 0.7 * h.holes * (0.6 + 0.4 * (1. - up(cy)).max(0.)) {
                 continue;
             }
             let angle = if h.lean >= 3. {
@@ -351,7 +359,7 @@ pub fn paint_rect(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedge,
     relief(out, &height, w, ht, layers as f32, 1. - ROUGH_CALM * h.shag);
     // A rough hedge's leaf grows in billows: domes lit on top, dark gaps between them, and the whole face darker down.
     if h.shag > 0. && !card {
-        billows(out, w, ht, seed, BILLOW * h.shag);
+        billows(out, w, ht, seed, BILLOW * h.shag, deep);
     }
     // See-through: where only the base or the deep twigs show, in the thin patches and toward the foot, the picture is clear.
     if h.holes > 0. && !card {
@@ -359,7 +367,7 @@ pub fn paint_rect(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedge,
             for x in 0..w {
                 let (u, v) = (x as f32 / bigf, y as f32 / hf);
                 let patch = blotch(u, v, 7, seed + 41) * 0.6 + blotch(u, v, 19, seed + 43) * 0.4;
-                let want = h.holes * (0.35 + 0.9 * ((v - 0.45) / 0.55).clamp(0., 1.));
+                let want = h.holes * (0.35 + 0.9 * ((0.55 - up(y as f32)) / 0.55).clamp(0., 1.));
                 if height[y * w + x] < 0.5 && patch < want {
                     out[y * w + x][3] = 0;
                 }
@@ -370,7 +378,7 @@ pub fn paint_rect(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedge,
     let stems = 60;
     for i in 0..stems {
         let x = (unit(seed, 100 + i as u64) * bigf) as usize;
-        let y0 = (hf * (0.84 + 0.1 * unit(seed, 200 + i as u64))) as usize;
+        let y0 = (hf - hf / deep * (0.16 - 0.1 * unit(seed, 200 + i as u64))) as usize;
         let wide = 1 + (unit(seed, 300 + i as u64) * 2.) as usize;
         for y in y0..ht {
             for dx in 0..wide {
@@ -390,9 +398,9 @@ const BILLOW_ASPECT: f32 = 0.65;
 /// How much lighter the face's top is than its foot (share): sky light falls on the top, the foot stands in shade.
 const BILLOW_FALL: f32 = 0.3;
 
-/// Shades a face picture's opaque texels by billows (a jittered grid of domes, tiling sideways) and a fall from top to foot,
-/// at `strength`, the mean lightness kept.
-fn billows(out: &mut [[u8; 4]], w: usize, ht: usize, seed: u64, strength: f32) {
+/// Shades a face picture's opaque texels by billows (a jittered grid of domes, tiling sideways) and a fall over the 2 m up
+/// from the foot (the picture `deep` 2 m faces high), at `strength`, the mean lightness kept.
+fn billows(out: &mut [[u8; 4]], w: usize, ht: usize, seed: u64, strength: f32, deep: f32) {
     let across = BILLOWS_ACROSS as i64;
     let cw = w as f32 / across as f32;
     let ch = cw * BILLOW_ASPECT;
@@ -416,7 +424,7 @@ fn billows(out: &mut [[u8; 4]], w: usize, ht: usize, seed: u64, strength: f32) {
             }
         }
         let dome = (0.5 + 0.5 * best.max(0.).powf(0.35)) * (1. - 0.3 * dy.clamp(-1., 1.));
-        dome * (1. + BILLOW_FALL * (0.5 - py / ht as f32))
+        dome * (1. + BILLOW_FALL * (((1. - py / ht as f32) * deep).min(1.) - 0.5))
     };
     let k: Vec<f32> = (0..w * ht).map(|i| factor(i % w, i / w)).collect();
     let opaque = out.iter().zip(&k).filter(|(t, _)| t[3] > 0);
@@ -460,6 +468,28 @@ fn wood(out: &mut [[u8; 4]], height: &mut [f32], w: usize, ht: usize, seed: u64,
         let len = per_metre * (0.1 + 0.25 * unit(id, 4));
         let width = 3 + (unit(id, 5) * 4.) as i64;
         fork(out, height, &put, [x, y], ang, len, 2, width, id, &mut Vec::new());
+    }
+}
+
+/// Pulls each opaque texel's hue toward the mean of `out`'s opaque texels, `keep` of its own left, its lightness (luma)
+/// kept: the leaves differ in light and dark more than in colour.
+pub fn calm_hue(out: &mut [[u8; 4]], keep: f32) {
+    let luma = |c: [f32; 3]| 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+    let (sum, n) = out
+        .iter()
+        .filter(|t| t[3] > 0)
+        .fold(([0f64; 3], 0f64), |(s, n), t| ([0, 1, 2].map(|i| s[i] + f64::from(t[i])), n + 1.));
+    if n == 0. {
+        return;
+    }
+    let mean = sum.map(|v| (v / n) as f32);
+    let mean_luma = luma(mean).max(1e-3);
+    for t in out.iter_mut().filter(|t| t[3] > 0) {
+        let own = [0, 1, 2].map(|i| f32::from(t[i]));
+        let k = luma(own) / mean_luma;
+        for i in 0..3 {
+            t[i] = (own[i] * keep + mean[i] * k * (1. - keep)).round().clamp(1., 255.) as u8;
+        }
     }
 }
 
@@ -969,6 +999,18 @@ mod tests {
     use super::*;
 
     /// A scan sheet of two leaves (ellipses) and a thin arc: the leaves are cut out on their own axes, the arc is not a leaf.
+    #[test]
+    fn a_calmed_picture_keeps_its_light_and_dark_and_loses_its_camouflage() {
+        let mut pic = vec![[60, 40, 20, 255], [20, 50, 20, 255], [30, 30, 30, 0], [10, 25, 10, 255]];
+        calm_hue(&mut pic, 0.45);
+        // The clear texel is untouched; each opaque one keeps its lightness, its red share nearer the others'.
+        assert_eq!(pic[2], [30, 30, 30, 0]);
+        let luma = |t: [u8; 4]| 0.299 * f32::from(t[0]) + 0.587 * f32::from(t[1]) + 0.114 * f32::from(t[2]);
+        let red = |t: [u8; 4]| f32::from(t[0]) / (f32::from(t[0]) + f32::from(t[1]) + f32::from(t[2]));
+        assert!((luma(pic[0]) - 43.8).abs() < 1. && (luma(pic[1]) - 37.6).abs() < 1.);
+        assert!(red(pic[0]) - red(pic[1]) < 0.5 * (0.5 - 0.222));
+    }
+
     #[test]
     fn leaves_are_cut_out_of_a_scan_and_thin_arcs_are_not() {
         let (w, h) = (512usize, 256usize);
