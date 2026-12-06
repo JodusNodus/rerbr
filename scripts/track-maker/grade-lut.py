@@ -2,17 +2,15 @@
 """A converted stage's colour grade as a 32 x 256 RGBA look-up table (`[ReRbrAir] grade`: x green 0..31, y blue * 16 +
 red, blue/red 0..15, display-coded), the composite's last step.
 
-    grade-lut.py OUT.png     writes the Spa Rally 2026 stages' sunlit autumn grade (sky partly, 09:30, day 290)
+    grade-lut.py OUT.png     writes the Spa Rally 2026 stages' sunlit autumn grade (sky dimpled, 09:30, day 290)
 
 Three steps on each node's colour:
 1. yellow-greens (hue 58-140) 10 degrees toward green, saturation x0.95, value x0.97 (20 degrees under the overcast
    November grade: under sun it turned the verges mint);
-2. chroma around the luma: lit greens (hue 70-170, luma over 0.2) keep 0.75, yellows, olives and straw (hue 35-65) 0.9; dark
-   olives (luma under 0.25, hue 40-85: crowns and hedges in shade) turn 20 degrees toward green with 1.25 their chroma;
-   the saturated blue of the sky (hue 190-260, saturation over 0.2, luma over 0.5) x1.5, pale blue highlights (white
-   walls in the sky's light, saturation under 0.12) keep 0.6;
-3. luma through a monotone curve (POINTS): shadows down about 15 % (crowns, conifers), mids up about 15 %, highlights
-   (sky, white walls) held under 0.82.
+2. chroma around the luma: lit greens (hue 70-170, luma over 0.2) keep 0.75, yellows, olives and straw (hue 35-65) 0.85;
+   dark olives (luma under 0.25, hue 40-85: crowns and hedges in shade) turn 20 degrees toward green with 1.25 their chroma;
+3. luma through a monotone curve (POINTS): shadows down 15-25 % (crowns, conifers, hedges read 1.2-1.3 of the video in
+   sun), mids up about 15 %, the sky and white walls down to light grey (0.816 -> 0.66), as the November grade.
 Measured on 57 pairs against the onboard video (Chevron and Theux, the stages' sky and air): notes/track-maker.md
 "Lighting, grade and brightness". The overcast November grade before it is this file at commit 9e2d846c.
 """
@@ -21,10 +19,9 @@ import sys
 import numpy as np
 from PIL import Image
 
-POINTS = [(0.0, 0.0), (0.06, 0.04), (0.11, 0.08), (0.2, 0.16), (0.3, 0.355), (0.42, 0.515), (0.5, 0.58), (0.62, 0.65),
-          (0.75, 0.7), (0.85, 0.75), (0.95, 0.82), (1.0, 1.0)]
-GREEN_TURN, GREEN_KEEP, YELLOW_KEEP, DARK_TURN, DARK_CHROMA = 10.0, 0.75, 0.9, 20.0, 1.25
-SKY_CHROMA, PALE_KEEP = 1.5, 0.6
+POINTS = [(0.0, 0.0), (0.06, 0.04), (0.11, 0.075), (0.2, 0.155), (0.3, 0.34), (0.42, 0.49), (0.5, 0.57), (0.62, 0.635),
+          (0.75, 0.655), (0.85, 0.69), (0.95, 0.76), (1.0, 1.0)]
+GREEN_TURN, GREEN_KEEP, YELLOW_KEEP, DARK_TURN, DARK_CHROMA = 10.0, 0.75, 0.85, 20.0, 1.25
 LUMA = np.array([0.299, 0.587, 0.114])
 
 
@@ -71,8 +68,6 @@ def grade(c):
     k = 1 + (GREEN_KEEP - 1) * ss(62, 72, h) * (1 - ss(165, 180, h)) * ss(0.16, 0.28, y)
     k = k + (YELLOW_KEEP - 1) * ss(30, 40, h) * (1 - ss(62, 72, h))
     k = 1 + (k - 1) * ss(0.04, 0.15, s)
-    blue = ss(190, 205, h) * (1 - ss(245, 260, h)) * ss(0.45, 0.6, y)
-    k = k * (1 + (SKY_CHROMA - 1) * blue * ss(0.2, 0.3, s)) * (1 + (PALE_KEEP - 1) * blue * (1 - ss(0.12, 0.2, s)))
     dark = (1 - ss(0.18, 0.35, y)) * ss(30, 45, h) * (1 - ss(75, 95, h)) * ss(0.04, 0.12, s)
     turned = from_hsv(h + DARK_TURN * dark, s, v)
     c = turned * (y / np.maximum(turned @ LUMA, 1e-6))[..., None]
