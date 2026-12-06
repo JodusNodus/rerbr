@@ -517,6 +517,7 @@ mod tests {
             cover: Cover::None,
             species: Default::default(),
             source,
+            hand_kind: false,
         }
     }
 

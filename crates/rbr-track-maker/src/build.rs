@@ -4879,6 +4879,7 @@ mod tests {
                     cover: Default::default(),
                     species: Default::default(),
                     source: crate::trees::Source::Lidar,
+                    hand_kind: false,
                 }
             })
             .collect();

@@ -754,6 +754,9 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   140), 38 of 40 trees checked in spruce stands stay (Theux 2.65-2.8 km left, Chevron 14.3-14.4 km). Conifers Chevron
   17 669 -> 13 333, Theux 9 791 -> 7 286. Not separated: the broadleaf front row of a spruce wood (`zz-theux04`, 13 of
   15 stay conifer); the bake holds no returns or intensity to tell them.
+- A hand kind wins (`TreePlacement::hand_kind`, set by a `tree_adds` entry or a `tree_edits` entry's `kind`; in memory only):
+  `conifers_in_stands`, the lone-conifer `CONIFER_GROUP` and the `OPEN_CONIFER_BROAD`/`FILL_CONIFER_BROAD` roll leave it
+  (a lone hand conifer at Chevron s6124 left drew as the claw-rooted field oak).
 - Conifers: crown radius ≥ `CONIFER_ASPECT` 0.2 h, width `TS_CONIFER_WIDTH` 0.7-2.6 (narrow LiDAR crowns made spires);
   `FILL_CONIFER_BROAD` 0.6 of fill and `OPEN_CONIFER_BROAD` 0.2 of open conifers draw as broadleaves (LiDAR said ~31 % conifer
   where the video is mixed), none in a spruce plantation (`SPRUCE_STAND`: 4+ detected crowns in the 3x3 10 m cells, 70 %+
@@ -828,7 +831,9 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   radius; drawn faces are flat cells under crests) plus `min(0.04 h, 0.3)` m, ≤ 0.9 m and 12 % h; shrubs ≤ `SHRUB_MOST` 6 %;
   broadleaves also `ROOT_SINK` 0.04 h + slope x 1.2 m (`ROOT_MAX`). Bake: `pinch_flare` (stamp ` flare3`) pulls in "mangrove"
   flares, `rootflare` adds 5 buttress lobes to straight trunks (zone `max(4 x trunk radius, 16 % h)` 1-2.4 m,
-  `rootflare::VERSION`).
+  `rootflare::VERSION`). Stilt roots (`rootflare::pull_stilts`, stamp ` stilts1`, run instead of both): base 0.3-1.2 m median
+  radius > 2 trunk radii (q25 at 2-4 m) and in < 20 of 24 directions about the foot; pulled to ≤ 1.25 trunk radii about the
+  2-4 m axis, faded out over 2-4 m. Only `petiolate_oak_tree` of the Chevron set's 17 broadleaves; claws gone at Theux s570, s4475.
   Roots (`treeset::root_exposure`, in `finish`): a near model's vertices within `ROOT_BAND` 1 m of its lowest and past `ROOT_OUT` 1.3 trunk
   radii from the axis must not stand over the lowest drawn ground below them: the tree sinks by the excess + 0.03 m, ≤ `ROOT_EXTRA_MAX` 0.8 m
   (drawn only; proof.py collision unchanged). On 9.8-10.6 km 17 % of 1245 near trees had roots over the ground (median 0.18 m, max 1.9).
