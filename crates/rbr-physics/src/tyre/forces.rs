@@ -57,8 +57,16 @@ pub fn rolling_torque(input: RollingInput) -> f64 {
 ///
 /// `model_weight` (ours, experimental) is the weight of a tyre model's forces (`super::model`), 0 without one: it
 /// moves each damping factor and the sliding weight's scale of the trail and the carcass offset toward 1, as the model
-/// carries its own carcass damping and trail. At 0 the code is the original's.
-pub fn solve_forces(f: &mut Frame, dt: f32, torque_in: Vec4, model_weight: f32) -> (Vec4, Vec4) {
+/// carries its own carcass damping and trail. At 0 the code is the original's. `model_normal_torque` is the model's
+/// torque about the normal axis (`super::model::ForceOutput::normal_torque`), which takes the hold torque's place by
+/// the weight; `None` keeps the hold's.
+pub fn solve_forces(
+    f: &mut Frame,
+    dt: f32,
+    torque_in: Vec4,
+    model_weight: f32,
+    model_normal_torque: Option<f32>,
+) -> (Vec4, Vec4) {
     let round24 = round_x87;
     let (deflection, torsion, radius) = (f.state.lateral_deflection, f.state.torsion_angle, f.state.effective_radius);
     let (sticking, sliding, normal_force) =
@@ -128,6 +136,10 @@ pub fn solve_forces(f: &mut Frame, dt: f32, torque_in: Vec4, model_weight: f32) 
         dt,
     });
     f.state.hold_direction = hold_out.direction;
-    let torque = scaled_sum(frame.normal, round24(hold_out.torque + trail_torque as f64) as f32, torque);
+    let hold_torque = match model_normal_torque {
+        None => hold_out.torque,
+        Some(t) => hold_out.torque + (f64::from(t) - hold_out.torque) * f64::from(model_weight),
+    };
+    let torque = scaled_sum(frame.normal, round24(hold_torque + trail_torque as f64) as f32, torque);
     (force, torque)
 }

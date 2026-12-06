@@ -50,6 +50,10 @@ impl Tyre<'_> {
             effective_radius: p.effective_radius,
             normal_force: fz,
             patch_length: patch,
+            // Not probed; nothing here reads the torque about the normal, and the wheel does not turn.
+            tread_width: 0.2,
+            rolling_axis: [0.0, 1.0, 0.0],
+            normal_axis: [0.0, 0.0, 1.0],
             grip: p.static_friction * k,
             stiffness_scale: 1.0,
             stiffness_factor: p.stiffness_factor,

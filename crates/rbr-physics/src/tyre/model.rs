@@ -2,7 +2,8 @@
 //! from it in place of NGP's sliding model's, blended by the weight it answers with, and `forces::solve_forces` takes
 //! the weight to leave the model's force undamped below 2 m/s; without one (the default) the step is NGP's. A model
 //! that answers with temperatures ([`ForceOutput::temperatures`]) takes the tread's surface and the tread from NGP's
-//! heat step ([`apply_temperatures`]).
+//! heat step ([`apply_temperatures`]); one that answers with a torque about the normal
+//! ([`ForceOutput::normal_torque`]) takes the place of NGP's hold torque by its weight.
 
 use std::f32::consts::TAU;
 
@@ -26,6 +27,12 @@ pub struct ForceInput {
     /// The normal force, N, and the contact patch's length, m.
     pub normal_force: f32,
     pub patch_length: f32,
+    /// The tread's width, m (`TreadWidth`).
+    pub tread_width: f32,
+    /// The contact frame's rolling and normal axes in world space: their turn between steps is the wheel's rotation
+    /// about the ground's normal (steering and the car's yaw), which a model of the patch's twist reads.
+    pub rolling_axis: [f32; 3],
+    pub normal_axis: [f32; 3],
     /// The grip NGP's peak takes: the static friction (the surface's, wet or dry, times the temperature grip) times the
     /// inclination's scale of the friction tables.
     pub grip: f32,
@@ -104,6 +111,9 @@ pub struct ForceOutput {
     pub soil_lateral: f32,
     /// The model's surface and tread temperatures after the step, K (`None`: NGP's heat step's).
     pub temperatures: Option<[f32; 2]>,
+    /// The patch's torque about the contact normal (`normal_axis`) on the wheel, N·m, in place of NGP's low-speed hold
+    /// torque by the weight (`forces::solve_forces`); `None` keeps NGP's hold.
+    pub normal_torque: Option<f32>,
 }
 
 /// A tyre model on one wheel's step: `None` leaves it NGP's.
@@ -151,6 +161,9 @@ pub fn input(
         effective_radius: st.effective_radius,
         normal_force: s.normal_force,
         patch_length: s.patch_length,
+        tread_width: d.tread_width,
+        rolling_axis: [s.contact_frame.rolling.x, s.contact_frame.rolling.y, s.contact_frame.rolling.z],
+        normal_axis: [s.contact_frame.normal.x, s.contact_frame.normal.y, s.contact_frame.normal.z],
         grip: s.static_friction * grip_scale,
         stiffness_scale,
         stiffness_factor: s.stiffness_factor,

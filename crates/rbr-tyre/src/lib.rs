@@ -2,6 +2,7 @@
 //! (`rbr_physics::tyre::model`) in NGP's tyre step (`rbr_step::ngp::tyre_model`). [`model`] builds one by name for
 //! a car's [`Wheel`]s; the host builds a fresh one at each start and asks it at each wheel's step.
 
+pub mod bore;
 pub mod brush;
 pub mod calibrate;
 pub mod car;

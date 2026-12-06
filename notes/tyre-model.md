@@ -332,13 +332,28 @@ Against NGP and the targets on the Fiesta Rally2 (`compare` summary; brush-v0 in
   replaced by `apply`). NGP's soil lateral force stays in the deflection at the model's share
   (`ForceOutput::soil_lateral`, 1 = NGP's whole; loose-v1 lowers it on gravel past 10 m/s sideways). With no model set,
   or w = 0, the code is NGP's: rsf_compare drive2/5 physics PASS 84084/84084, exit 0.
-- Hold torque (NGP's `hold.rs`, kept): a yaw stiction of the patch about the normal axis, `-900 N·m` times the
+- Hold torque (NGP's `hold.rs`): a yaw stiction of the patch about the normal axis, `-900 N·m` times the
   lateral component of a stored in-plane direction, the component capped at `min(0.3, Fz μk / 45000)` × sticking
   weight (the direction slips past it), relaxed at (v - 0.3 m/s) dt; it acts only when the sticking weight is above 0
-  (contact speed < 2 m/s). In game 7-13 N·m at the start hold, 10-33 N·m after a stop, 67-90 N·m peak per run. The
-  brush has no bore torque, so it adds what the brush lacks rather than fighting it (the (1 - w) scaling is gone): every
-  stop time within 0.01 s, reversal share within 0.01, rock-back within 10 mm, four-car finishes within 0.04 s
-  (2026-11-07).
+  (contact speed < 2 m/s). In game 7-13 N·m at the start hold, 10-33 N·m after a stop, 67-90 N·m peak per run. Kept on
+  soil; on hard surfaces bore-v1 takes its place (below).
+- Bore torque (bore-v1, 2026-12-06, branch `tyre/bore-v1`, not merged; `rbr_tyre::bore`, module comment for the sources):
+  Rill's TMeasy bore torque, R_B = 2/3 (L/2 + B/2)/2, its twist (v d_φ + R_B² k) φ' = R_B² k ω_n - v c_φ φ with k the
+  brush's mean secant slip stiffness, c_φ from the measured relaxation length (R_B² C̄₀ / (5a/6), about 4.1 kN·m/rad at
+  4 kN; Rill's own c R_B² gives three times the measured length), the slide R_B μFz √(1 - (F/μFz)²), van der Jagt's
+  rounding of the slide below 0.1 m/s. ω_n is the turn of the contact's rolling axis about the normal between steps
+  (`ForceInput::rolling_axis`, `normal_axis`); `ForceOutput::normal_torque` replaces the hold by the model's weight in
+  `solve_forces` (`None` keeps the hold: NGP's path untouched). Lab (4 kN, μ 1): slide 232 N·m (measured 200-260), the
+  loop's slope 4.1 kN·m/rad (3.5-4), past 0.9 of the slide by 8° from rest (5-8°), relaxation 62 mm (50-80), turn slip
+  at 0.2 m/s and 25/50/100 °/m 112/223/232 N·m (Beal & Brennan 130/195/240). In game: a steady net torque about the
+  normal at rest holds the car's pose in a two-step cycle (yaw ±0.015° per step, 360 Hz; a constant 15 N·m on every
+  wheel does it, ±15 cancelling across each axle or 5 N·m does not), which the twist, read off the pose, carried into
+  the steering torque (±0.5 per step); the torque handed back is the mean of two steps' (`bore::Twist`), leaving rms
+  0.04 / 0.003 / 0.012 per step (Fiesta / Golf / Escort; main 0.006 / 0.003 / 0.004). The pose's cycle stays (speed
+  0.003 m/s at rest on the Fiesta, none on the Golf). Stops from 8 m/s on RSF 568 (3 cars, brake held 4 s): stop
+  times within 0.04 s of main, rock-back 0.27-0.33 m/s (main 0.22-0.33); pad ramp and step steer at 80 km/h: peak g
+  within 0.1 %, step steer within the runs' noise. Not measured in game: the parking torque at the wheel (the driver
+  test), turn slip at walking pace.
 - Trail at rest (2026-11-12, ours): the brush's trail times `|v_long| / 0.5 m/s`, at most 1
   (`brush::trail_rolling_share`, `V_MIN`). `solve_forces` gives the trail's torque the sign of the longitudinal
   velocity and at w = 1 no longer scales it by NGP's sliding weight (0 at rest), so a car rocking on its carcass at
@@ -3623,6 +3638,10 @@ stays the untuned brush's. The table's model column is the brush before the mode
 
 ## Open
 
+- bore-v1 (branch `tyre/bore-v1`): the parking torque reaches NGP's steering torque unassisted (a car at rest
+  turning its wheels now feels the patch's 200-300 N·m at the tyre); whether force feedback takes it whole, without it
+  or through an assist is the user's call. The load law is Rill's (R_B from the patch); Gough's W^0.5/√p not tried.
+  The pose's two-step cycle at rest under a net torque about the normal (above) is the game's step, not traced.
 - Tyre temperatures ([Tyre temperatures](#tyre-temperatures)): the hot surface makes recovery past the limit harder
   (Golf and Escort full throttle now spin); a driver's test decides. Unmeasured: a slide's surface rise and decay
   (the 35 K in 1 s and τ 0.5 s are the model's alone), the wet road's conductance (wet cooling 3.7 K against 6-7 K,

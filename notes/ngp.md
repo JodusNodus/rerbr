@@ -197,7 +197,8 @@ Tyre model hook (the second part, `rbr-tyre`, `notes/tyre-model.md`): with a mod
 NGP's sliding solve already done, and blends its patch forces in by its weight (`rbr_physics::tyre::model::apply`):
 deflection `-(soil + Fy)/(cos·k_lat)` and torsion `-(R·Fx + soil)/k_tors`, so `solve_forces` gives the model's forces;
 trail, phases and friction forces likewise. Below 2 m/s `solve_forces` takes the model's weight and moves its damping
-factors and trail scale toward 1 by it; NGP's hold torque stays. With none set the code is NGP's.
+factors and trail scale toward 1 by it; NGP's hold torque stays unless the model answers with a torque about the
+normal (`ForceOutput::normal_torque`), which replaces it by the weight. With none set the code is NGP's.
 
 Aero and drivetrain loss hooks (ours, both experimental profiles; `notes/engine-model.md`, "Open";
 `notes/tyre-model.md`, "The experimental profiles' aero"): with an aero model set on the thread
