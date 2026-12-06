@@ -13,16 +13,35 @@ const FACE_METRES: f32 = 4.;
 const FRINGE: (usize, usize) = (2048, 512);
 /// The whole picture: the face over the tufts.
 pub const PICTURE: (usize, usize) = (FACE.0, FACE.1 + FRINGE.1);
+/// The face's share of the picture down: a texel under it is a tuft's or a swatch's, not the hull's.
+#[cfg(test)]
+pub const FACE_V: f32 = FACE.1 as f32 / PICTURE.1 as f32;
 /// Half-depth of the box at the foot and the profile (share of the height at 1, share of the depth): the sides go up
 /// straight, then round over into the top.
 const PROFILE: [(f32, f32); 6] = [(1.0, 0.0), (1.0, 0.45), (1.0, 0.86), (0.88, 0.95), (0.55, 0.995), (0.0, 1.0)];
+/// How far the body reaches below its base (m at a size of 1; a placement's size is 0.75 at the least, so 0.6 m): a
+/// section's base runs straight between the ground at its two joints (`hedgesets`'s chain), and its foot floated over the
+/// ground's bumps between them and over the lower side of a bank without it.
+pub const SKIRT: f32 = 0.8;
 const NORMALS: [(f32, f32); 6] = [(1., 0.), (1., 0.05), (1., 0.1), (0.7, 0.7), (0.3, 0.95), (0., 1.)];
-/// Body stations a metre, and a cap's rounding: how far it reaches (m), the shares of its length where stations stand.
-const PER_METRE: f32 = 4.;
-const CAP_LENGTH: f32 = 0.9;
-const CAP_STEPS: [f32; 5] = [0.3, 0.6, 0.82, 0.94, 1.];
-/// Share of the depth left at the end of a plain section (sections overlap, so bends round off).
-const END_TAPER: f32 = 0.8;
+/// Body stations a metre (with the tips', as many a section as the 4 a metre it had without them).
+const PER_METRE: f32 = 3.8;
+/// Share of a section's length at an open end that reaches into its neighbour (`hedgeset` lays the rest end to end), drawn
+/// in to [`TIP_DRAW`] of the depth and height at the very end so the neighbour's face covers it. Sections overlapping by 30 %
+/// with a 0.8 waist at each end drew a crease down the face and a sack between creases every 4 m (Theux 8.58 km,
+/// /tmp/spa26/sheet-theux-4.jpg).
+pub const TIP: f32 = 0.04;
+const TIP_DRAW: f32 = 0.85;
+/// A closed end is a flat face of the sides' picture, its edges rounded over this share of the height (the profile's top
+/// rounds over 14 %), at most [`EDGE_DEPTH`] of the half depth, in [`EDGE_STEPS`] stations. A cap of 0.9 m on an ellipse
+/// with the face's picture squeezed onto it drew a tall drum with a fan on its face (Chevron 4.95 km).
+const EDGE: f32 = 0.14;
+const EDGE_DEPTH: f32 = 0.6;
+const EDGE_STEPS: usize = 4;
+/// A rounded section (a row shorter than 1.5 times its height: a shrub, not a column) rounds off over half its length
+/// either way, its depth on an ellipse at these shares of the half length, its top falling by [`DOME_FALL`] of the height.
+const DOME_STEPS: [f32; 5] = [0.3, 0.6, 0.82, 0.94, 1.];
+const DOME_FALL: f32 = 0.45;
 /// Share of the section's height a rough hedge's hull reaches: the tufts standing on it make the rest of the crown. A
 /// clipped hedge's hull is its whole height ([`CLIP_TOP`]) and nothing stands over it: its tufts, shoots and face cards
 /// stood as ragged spikes and flat cards over a cut top (Chevron 4.95 km, /tmp/spa26/sec/chevron09/07/change-2.jpg).
@@ -34,25 +53,48 @@ const CLIP_TOP: f32 = 0.98;
 pub const OPEN_FROM: f32 = 2.6;
 const OPEN_HULL: f32 = 0.68;
 const OPEN_TUFTS: f32 = 14.;
-/// The share of a rough top's swing such a row keeps: its height varies by about 15 % over 2-4 m (a field hedge's 35 %
-/// read as a run of ridges that high).
+/// The share of a rough top's swing such a row keeps (its tufts make the rest).
 const OPEN_SWING: f32 = 0.45;
 /// How far the face bulges and dents (m), and how much more a rough hedge's (at `shag` 1: billows of leaf, not a cut face);
 /// a clipped face's, a few centimetres: its edges round off by about 0.1 m, its top stays flat.
 const LUMP: f32 = 0.07;
 const ROUGH_LUMP: f32 = 1.5;
 const CLIP_LUMP: f32 = 0.025;
-/// How much of a rough top's swing (height share) a clipped top keeps: a cut top is flat or gently rounded, not wavy.
-const CLIP_SWELL: f32 = 0.2;
+/// The lumps' waves: (radians a metre along, radians a unit up, share).
+const LUMPS: [(f32, f32, f32); 3] = [(7.3, 5., 0.5), (13.1, -9., 0.3), (23., 17., 0.2)];
 /// Bare sprigs and crowns a metre over a rough hedge's top, at least (at `shag` 1).
 const SPRIGS: f32 = 1.2;
+/// The levels a section's top ends at, [`LEVEL_SWING`] of the height apart on a rough hedge (at `shag` 1; a clipped one's
+/// are one level): `hedgeset` lays each section from the level its neighbour ends at, by smooth noise along the row, so the
+/// top wanders over the whole row with no step and no node at the joints. The video's lane rows wander by a few decimetres
+/// over several metres (Theux 8.58 and 8.9 km, Chevron 4.72 km).
+pub const LEVELS: usize = 3;
+const LEVEL_SWING: f32 = 0.22;
+/// Inside a section the top, the depth, the lean and each face's bulge vary by sines of 3, 4, 5 and 7 half waves over it
+/// (1.1-2.7 m on a 4 m section), zero at the joints only: one half wave, a dome a section, read as a sack every 4 m.
+const HARMONICS: [f32; 4] = [3., 4., 5., 7.];
+const WEIGHTS: [f32; 4] = [0.4, 0.3, 0.2, 0.1];
+/// The sines' reach: the top's share of the height (a rough top at `shag` 1, a clipped one), the depth's share, the lean (m),
+/// and a rough face's bulge out of its middle height (m at `shag` 1). At 0.06 of the height, 0.06 m of lean and no bulge a
+/// rough row read as a painted wall with a ruler-straight top and vertical faces (Theux 8.26 and 8.58 km, round 2); the
+/// video's grown-out rows wander by a few decimetres, lean and billow out (Theux 8.58 km, Chevron 4.72 km).
+const TOP_ROUGH: f32 = 0.1;
+const TOP_CLIP: f32 = 0.012;
+const DEPTH_SWAY: f32 = 0.08;
+const LEAN: f32 = 0.06;
+const LEAN_ROUGH: f32 = 0.2;
+const BULGE: f32 = 0.16;
 
-/// How a section's height, depth and lean wander along it: slow sines of 1-3 m (zero over the first 0.8 m of a plain end, so
-/// neighbours meet; a capped end rounds off by itself).
+/// How a section's height, depth and lean wander along it: from the level at one joint to the level at the other, with
+/// sines over its core (the part between the open ends' tips) zero at both joints.
 struct Shape {
-    phase: [f32; 8],
-    length: f32,
-    caps: Caps,
+    /// The top's level (share of the height off 1) at either end.
+    levels: [f32; 2],
+    amp: [[f32; 4]; 5],
+    /// The core's ends (t).
+    core: [f32; 2],
+    /// The share of the height's sines.
+    top: f32,
     /// The species' [`Hedge::shag`]: how much rougher than a clipped hedge.
     shag: f32,
     /// The share of the height's swing kept.
@@ -60,37 +102,47 @@ struct Shape {
 }
 
 impl Shape {
-    fn new(seed: usize, length: f32, caps: Caps, shag: f32, swing: f32) -> Self {
+    fn new(seed: usize, levels: [usize; 2], ends: Ends, shag: f32, swing: f32) -> Self {
+        let level = |l: usize| (l as f32 - 1.) * if shag > 0. { LEVEL_SWING * shag } else { 0. };
+        let (closed0, closed1) = ends.closed();
         Self {
-            phase: std::array::from_fn(|i| unit(seed as u64 * 31 + 5, i as u64) * std::f32::consts::TAU),
-            length,
-            caps,
+            levels: levels.map(level),
+            amp: std::array::from_fn(|o| {
+                std::array::from_fn(|i| (unit(seed as u64 * 31 + 5, (o * 4 + i) as u64) * 2. - 1.) * WEIGHTS[i])
+            }),
+            core: [if closed0 { 0. } else { TIP }, if closed1 { 1. } else { 1. - TIP }],
+            top: if shag > 0. { TOP_ROUGH * (0.5 + 0.5 * shag) } else { TOP_CLIP },
             shag,
             swing,
         }
     }
 
+    /// Where `t` lies in the core (0..1, held at the ends).
+    fn core(&self, t: f32) -> f32 {
+        ((t - self.core[0]) / (self.core[1] - self.core[0])).clamp(0., 1.)
+    }
+
+    fn wave(&self, o: usize, c: f32) -> f32 {
+        HARMONICS.iter().zip(&self.amp[o]).map(|(k, a)| a * (k * std::f32::consts::PI * c).sin()).sum()
+    }
+
     /// Height factor, depth factor and the top's lean across (m) at `t` (0..1 along the section).
     fn at(&self, t: f32) -> (f32, f32, f32) {
-        let along = t * self.length;
-        let ramp = |d: f32, capped: bool| if capped { 1. } else { (d / 0.8).clamp(0., 1.) };
-        let (a, b) = (ramp(along, self.caps.0), ramp(self.length - along, self.caps.1));
-        let e = a.min(b);
-        let e = e * e * (3. - 2. * e) * (1. + 0.2 * self.shag);
-        // A shaggy hedge's top swings further than a clipped one's, but in short ragged steps (a third of a metre to a metre)
-        // more than long swells: slopes of 2-3 m read as a run of ridges.
-        let rough = if self.shag > 0. { 1. + self.shag } else { CLIP_SWELL };
-        let w = |period: f32, p: f32| (along * std::f32::consts::TAU / period + self.phase[p as usize]).sin();
-        let step = unit(self.phase[0].to_bits() as u64, (along * 3.).round() as u64 + 900) * 2. - 1.;
-        // Rounded billows (|sin|: domes with sharp gaps) of 0.65-1.85 m over the steps: a flail-cut or grown hedge's top is
-        // masses of leaf, and steps alone read as a cut wall (v49).
-        let billow = (0.5 * w(1.3, 6.).abs() + 0.3 * w(2.3, 7.).abs() + 0.2 * w(3.7, 1.).abs()) * 2. - 1.;
-        let fine = self.shag * (0.04 * w(0.9, 6.) + 0.08 * billow + 0.1 * step);
+        let c = self.core(t);
+        let ramp = c * c * (3. - 2. * c);
+        let level = self.levels[0] + (self.levels[1] - self.levels[0]) * ramp;
+        let lean = LEAN + (LEAN_ROUGH - LEAN) * self.shag;
         (
-            1. + e * self.swing * (rough * (0.06 * w(1.2, 0.) + 0.03 * w(2.1, 1.) + 0.015 * w(3.3, 2.)) + fine),
-            1. + e * (0.10 * w(1.6, 3.) + 0.06 * w(0.9, 4.)),
-            e * 0.06 * w(2.6, 5.),
+            1. + self.swing * (level + self.top * self.wave(0, c)),
+            1. + DEPTH_SWAY * self.wave(1, c),
+            lean * self.wave(2, c),
         )
+    }
+
+    /// How far a rough face (`side` 0 at -z, 1 at +z) bulges out (m) at `t` along and `y` up (unit): most at mid height,
+    /// none at the foot or on the top.
+    fn bulge(&self, t: f32, y: f32, side: usize) -> f32 {
+        BULGE * self.shag * self.wave(3 + side, self.core(t)) * (std::f32::consts::PI * y.clamp(0., 1.)).sin()
     }
 }
 
@@ -116,6 +168,11 @@ const SWATCH: f32 = 48.;
 /// leaves' green, tan and brown read as a camouflage print at 10-40 m (red share's spread over 4 px blocks 2.5-2.8 x100 in
 /// our hedges against 1.5-2.0 in the video's, Chevron 4.45 and 4.97 km).
 const HUE_KEEP: f32 = 0.45;
+/// The share of the leaves' light and dark a clipped face keeps: in full the face's luma spread in driver's-eye shots was
+/// 26-29 against the video's 12.3 (Chevron 4.72 km) and 20.5 against 13.8 (4.45 km).
+pub const LIGHT_KEEP: f32 = 0.35;
+/// A rough (untrimmed) face's: at [`LIGHT_KEEP`] its leaves read as paint at 5-20 m (Theux 8.26-8.9 km, round 2).
+pub const ROUGH_LIGHT_KEEP: f32 = 0.7;
 
 /// Top left texel of the swatch row: the middle of the tuft sheet's last cell.
 fn swatch_origin() -> (usize, usize) {
@@ -123,9 +180,34 @@ fn swatch_origin() -> (usize, usize) {
     (FRINGE.0 - c + (c - 4 * SWATCH as usize) / 2, PICTURE.1 - c + (c - SWATCH as usize) / 2)
 }
 
-/// Which ends of a section are rounded off (the row's ends): `.0` the one at -x, `.1` the one at +x.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct Caps(pub bool, pub bool);
+/// Which ends of a section are closed: none (a section inside a row), the one at +x (a row's end; the row's first is laid
+/// turned round), both (a row of one section), or both and rounded off over the whole length (a shrub).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ends {
+    Open,
+    Last,
+    Both,
+    Round,
+}
+
+impl Ends {
+    /// Whether the end at -x and the one at +x are closed.
+    fn closed(self) -> (bool, bool) {
+        match self {
+            Self::Open => (false, false),
+            Self::Last => (false, true),
+            Self::Both | Self::Round => (true, true),
+        }
+    }
+}
+
+/// A section's hull top at the middle level and how far a level raises it, shares of the section's `height` (m at size 1)
+/// as rough as `shag`: what `hedgeset` levels neighbours by.
+pub fn top_line(shag: f32, height: f32) -> [f32; 2] {
+    let top = hull_top(shag, height);
+    let swing = if top < HULL_TOP { OPEN_SWING } else { 1. };
+    [top, if shag > 0. { top * swing * LEVEL_SWING * shag } else { 0. }]
+}
 
 /// Share of the section's height its hull reaches: clipped, rough, or a rough row's closed lower two thirds.
 fn hull_top(shag: f32, height: f32) -> f32 {
@@ -143,12 +225,14 @@ fn unit(a: u64, b: u64) -> f32 {
     ((z ^ (z >> 31)) >> 40) as f32 / 16_777_216.
 }
 
-/// A species' picture: the face (opaque, tiles sideways) over the sheet of alpha-cut tufts, of photographed `leaves` if given.
-pub fn picture(species: &Hedge, seed: usize, leaves: Option<&hedgeleaf::Leaves>) -> Vec<[u8; 4]> {
+/// A species' picture: the face (opaque, tiles sideways) over the sheet of alpha-cut tufts, of photographed `leaves` if given,
+/// keeping `light` of the leaves' light and dark ([`LIGHT_KEEP`], [`ROUGH_LIGHT_KEEP`]).
+pub fn picture(species: &Hedge, seed: usize, leaves: Option<&hedgeleaf::Leaves>, light: f32) -> Vec<[u8; 4]> {
     let mut rgba = vec![[0u8; 4]; PICTURE.0 * PICTURE.1];
     hedgeleaf::paint_rect(&mut rgba[..FACE.0 * FACE.1], FACE.0, FACE.1, seed, species, false, leaves);
     hedgeleaf::paint_fringe(&mut rgba[FACE.0 * FACE.1..], FRINGE.0, FRINGE.1, seed, species, leaves);
     hedgeleaf::calm_hue(&mut rgba, HUE_KEEP);
+    hedgeleaf::calm_light(&mut rgba, light);
     // The swatches: stem, leaf tip, grass, dry grass (atlas texels, as the leaves').
     let colours = [
         [52., 40., 25.],
@@ -168,9 +252,10 @@ pub fn picture(species: &Hedge, seed: usize, leaves: Option<&hedgeleaf::Leaves>)
 }
 
 /// The section of `length` x `height` x `depth` metres in the unit space ([`SourcePart`]: x along in -1..1, y up 0..1, z across)
-/// wearing `pic` ([`picture`]), of the form `shape` (its own lumps, bulges and tufts), rounded off at the ends `caps` says,
-/// as rough as `shag` ([`Hedge::shag`]: a field hedge's tufts are more, bigger and lean further out), with `crowns` bare
-/// twig crowns a metre standing out of the top (a rough hedge's picture only: [`hedgeleaf::CROWN_FROM`]).
+/// wearing `pic` ([`picture`]), of the form `shape` (its own lumps, bulges and tufts), closed as `ends` says, its top
+/// from the level `levels.0` at -x to `levels.1` at +x ([`LEVELS`]), as rough as `shag` ([`Hedge::shag`]: a field hedge's
+/// tufts are more, bigger and lean further out), with `crowns` bare twig crowns a metre standing out of the top (a rough
+/// hedge's picture only: [`hedgeleaf::CROWN_FROM`]).
 #[allow(clippy::too_many_arguments)]
 pub fn part(
     pic: &[[u8; 4]],
@@ -178,40 +263,30 @@ pub fn part(
     length: f32,
     height: f32,
     depth: f32,
-    caps: Caps,
+    ends: Ends,
+    levels: [usize; 2],
     shag: f32,
     crowns: f32,
 ) -> SourcePart {
     let seed = shape;
     let texture = (PICTURE.0 as u32, PICTURE.1 as u32, pic.iter().flatten().copied().collect::<Vec<u8>>());
     // The game reads v down the picture from its first row (the card renderer and the viewer alike). The face is laid from
-    // the foot up (its last rows are the dark foot): a 3.4 m section is one surface, where courses of a 1.6 m one stacked a
-    // foot band and a seam every course (Chevron 4.45 km).
-    let walked = |m: f32, total: f32| (1. - (total - m) / FACE_METRES).clamp(0., 1.) * FACE.1 as f32 / PICTURE.1 as f32;
-    // The profile as (z, y) in the unit space, both sides, base to base over the top; v by the metres walked from the middle.
+    // the foot up (its last rows are the dark foot) by the metres walked up the profile: a 3.4 m section is one surface,
+    // where courses of a 1.6 m one stacked a foot band and a seam every course (Chevron 4.45 km).
+    let face = FACE.1 as f32 / PICTURE.1 as f32;
+    let walked = |up: f32| (1. - up / FACE_METRES).clamp(0., 1.) * face;
+    // The profile as (z, y) in the unit space, both sides, base to base over the top.
     let half_unit = depth / length;
     let mut ring: Vec<(f32, f32, f32, f32)> = Vec::new(); // z, y (unit), nz, ny
+                                                          // The foot is the skirt's, below the base.
+    let below = |y: f32| if y > 0. { y } else { -SKIRT / height };
     for (&(d, y), &(nz, ny)) in PROFILE.iter().zip(&NORMALS) {
-        ring.push((-d * half_unit, y, -nz, ny));
+        ring.push((-d * half_unit, below(y), -nz, ny));
     }
     for (&(d, y), &(nz, ny)) in PROFILE.iter().zip(&NORMALS).rev().skip(1) {
-        ring.push((d * half_unit, y, nz, ny));
+        ring.push((d * half_unit, below(y), nz, ny));
     }
-    // Metres from the middle of the top along the profile.
-    let metres: Vec<f32> = {
-        let at = |k: usize| (ring[k].0 * length / 2., ring[k].1 * height);
-        let middle = PROFILE.len() - 1;
-        let mut walk = vec![0.; ring.len()];
-        for k in (0..middle).rev() {
-            let (a, b) = (at(k), at(k + 1));
-            walk[k] = walk[k + 1] + (a.0 - b.0).hypot(a.1 - b.1);
-        }
-        for k in middle + 1..ring.len() {
-            let (a, b) = (at(k), at(k - 1));
-            walk[k] = walk[k - 1] + (a.0 - b.0).hypot(a.1 - b.1);
-        }
-        walk
-    };
+    let middle = PROFILE.len() - 1;
     let mut p = SourcePart {
         positions: Vec::new(),
         normals: Vec::new(),
@@ -220,74 +295,173 @@ pub fn part(
         albedo: Some(texture),
         cut: None,
     };
-    // Stations along the section: (t, share of the depth, share of the height). A cap rounds off over CAP_LENGTH metres on
-    // an ellipse; a plain end narrows a little so the neighbour's overlap rounds a bend.
-    let cap = CAP_LENGTH / length;
-    let end_taper = 0.25 / length;
-    let lo = if caps.0 { cap } else { end_taper };
-    let hi = 1. - if caps.1 { cap } else { end_taper };
-    let mut stations: Vec<(f32, f32, f32)> = Vec::new();
-    let end = |u: f32, capped: bool| -> (f32, f32) {
-        // u: 0 where the end region starts, 1 at the tip.
-        if capped {
-            let f = (1. - u * u).max(0.).sqrt().max(0.05);
-            (f, 1. - 0.45 * (1. - f))
+    let (closed0, closed1) = ends.closed();
+    let half = depth / 2.;
+    // A closed end's rounding from where it starts: metres along, depth and top drawn in (m), metres walked round the side.
+    let rounding: Vec<[f32; 4]> = {
+        let drawn: Vec<[f32; 3]> = if ends == Ends::Round {
+            std::iter::once(0.)
+                .chain(DOME_STEPS)
+                .map(|u| {
+                    let f = (1. - u * u).max(0.).sqrt().max(0.05);
+                    [length / 2. * u, half * (1. - f), height * DOME_FALL * (1. - f)]
+                })
+                .collect()
         } else {
-            (1. - (1. - END_TAPER) * u * u, 1.)
-        }
+            let edge = (EDGE * height).min(EDGE_DEPTH * half);
+            (0..=EDGE_STEPS)
+                .map(|j| {
+                    let a = j as f32 / EDGE_STEPS as f32 * std::f32::consts::FRAC_PI_2;
+                    [edge * a.sin(), edge * (1. - a.cos()), edge * (1. - a.cos())]
+                })
+                .collect()
+        };
+        let mut round = 0.;
+        drawn
+            .iter()
+            .enumerate()
+            .map(|(j, d)| {
+                if j > 0 {
+                    round += (d[0] - drawn[j - 1][0]).hypot(d[1] - drawn[j - 1][1]);
+                }
+                [d[0], d[1], d[2], round]
+            })
+            .collect()
     };
-    if caps.0 {
-        for &u in CAP_STEPS.iter().rev() {
-            let (f, h) = end(u, true);
-            stations.push((cap * (1. - u), f, h));
+    let reach = rounding.last().map_or(0., |r| r[0]) / length;
+    // The picture across: the core's ends at its edges (the picture tiles sideways, so neighbours meet without a seam),
+    // `metres` a unit of it. Round a closed end it runs back from where the rounding starts, by the metres walked round
+    // (the top's middle by the metres along): the end's face wears the sides' leaf at their size.
+    let metres = length * (1. - 2. * TIP);
+    let u_at = |t: f32| (t - TIP) / (1. - 2. * TIP);
+    // Past the picture's edges (an open end's tip, mostly inside its neighbour) it is mirrored back, not smeared: a clamped
+    // edge drew a streaked collar at every joint where a tip showed (Theux 8.58 km).
+    let inside = |u: f32| {
+        (if u < 0. {
+            -u
+        } else if u > 1. {
+            2. - u
+        } else {
+            u
+        })
+        .clamp(0., 1.)
+    };
+    // Stations: t, shares of the depth and the height, and round a closed end where its picture starts, which way it runs
+    // and the metres along and round.
+    type Station = (f32, f32, f32, Option<[f32; 4]>);
+    let mut stations: Vec<Station> = Vec::new();
+    let (lo, hi) = (if closed0 { reach } else { TIP }, if closed1 { 1. - reach } else { 1. - TIP });
+    // Where the picture round the end at -x (`true`) or +x starts and which way it runs: back from where the rounding
+    // starts; a shrub's halves from the picture's edges, which meet in its middle (either way from there it is longer than
+    // the picture's half).
+    let start = |minus: bool| match (ends == Ends::Round, minus) {
+        (true, true) => (1., -1.),
+        (true, false) => (0., 1.),
+        (false, true) => (u_at(lo), 1.),
+        (false, false) => (u_at(hi), -1.),
+    };
+    if closed0 {
+        for r in rounding.iter().skip(1).rev() {
+            stations.push((
+                lo - r[0] / length,
+                1. - r[1] / half,
+                1. - r[2] / height,
+                Some([start(true).0, start(true).1, r[0], r[3]]),
+            ));
         }
     } else {
-        stations.push((0., end(1., false).0, 1.));
+        stations.push((0., TIP_DRAW, TIP_DRAW, None));
     }
-    let body = ((hi - lo) * length * PER_METRE).round().max(1.) as usize;
-    stations.extend((0..=body).map(|i| (lo + (hi - lo) * i as f32 / body as f32, 1., 1.)));
-    if caps.1 {
-        for &u in &CAP_STEPS {
-            let (f, h) = end(u, true);
-            stations.push((1. - cap * (1. - u), f, h));
+    let body = ((hi - lo) * length * PER_METRE).round() as usize;
+    if body == 0 {
+        stations.push((lo, 1., 1., None));
+    }
+    stations.extend((0..=body).filter(|_| body > 0).map(|i| (lo + (hi - lo) * i as f32 / body as f32, 1., 1., None)));
+    if closed1 {
+        for r in rounding.iter().skip(1) {
+            stations.push((
+                hi + r[0] / length,
+                1. - r[1] / half,
+                1. - r[2] / height,
+                Some([start(false).0, start(false).1, r[0], r[3]]),
+            ));
         }
     } else {
-        stations.push((1., end(1., false).0, 1.));
+        stations.push((1., TIP_DRAW, TIP_DRAW, None));
     }
     let top = hull_top(shag, height);
-    let shape = Shape::new(seed, length, caps, shag, if top < HULL_TOP { OPEN_SWING } else { 1. });
+    let shape = Shape::new(seed, levels, ends, shag, if top < HULL_TOP { OPEN_SWING } else { 1. });
     // An open row's hull is its closed core, lumped as a field hedge's half: whole it read as smooth sacks (Chevron 4.72 km).
     let lump_m = match () {
         _ if shag <= 0. => CLIP_LUMP,
         _ if top < HULL_TOP => LUMP * (1. + 0.5 * ROUGH_LUMP * shag),
         _ => LUMP * (1. + ROUGH_LUMP * shag),
     };
+    // The lumps: standing waves zero at the joints, two to a band so their nodes do not line up.
+    let core_m = length * (shape.core[1] - shape.core[0]);
+    let phase: Vec<f32> = (0..6).map(|i| unit(seed as u64 * 31 + 5, 20 + i) * std::f32::consts::TAU).collect();
+    let lumps = |c: f32, y: f32, side: usize| -> f32 {
+        LUMPS
+            .iter()
+            .enumerate()
+            .map(|(j, &(along, up, share))| {
+                let k = (along * core_m / std::f32::consts::PI).round().max(1.);
+                let ph = phase[side + j] + y * up;
+                let pi = std::f32::consts::PI;
+                share * ((k * pi * c).sin() * ph.cos() + ((k + 1.) * pi * c).sin() * ph.sin()) * 0.7
+            })
+            .sum()
+    };
     // Every other shape wears the picture mirrored: the sections of a row do not repeat one 4 m picture.
     let flip = seed % 2 == 1;
-    let total = metres[0];
-    let phase: Vec<f32> = (0..6).map(|i| unit(seed as u64 * 31 + 5, i) * std::f32::consts::TAU).collect();
-    for &(t, f_depth, f_height) in &stations {
+    let to_metres = |q: [f32; 3]| [q[0] * length / 2., q[1] * height, q[2] * length / 2.];
+    for &(t, f_depth, f_height, fold) in &stations {
         let (h_mul, d_mul, lean) = shape.at(t);
         let x = -1. + 2. * t;
-        let along = t * length;
+        let c = shape.core(t);
+        let first = p.positions.len();
         for (k, &(z, y, nz, ny)) in ring.iter().enumerate() {
             // Lumps: the face bulges and dents a few centimetres (more on the top), the foot stays put.
             let side = if k < PROFILE.len() { 0 } else { 3 };
-            let wave = 0.5 * (along * 7.3 + phase[side] + y * 5.).sin()
-                + 0.3 * (along * 13.1 + phase[side + 1] - y * 9.).sin()
-                + 0.2 * (along * 23. + phase[side + 2] + y * 17.).sin();
-            let lump = lump_m * wave * y.min(0.3) / 0.3 * (0.6 + 0.4 * ny);
+            let lump = lump_m * lumps(c, y, side) * y.clamp(0., 0.3) / 0.3 * (0.6 + 0.4 * ny);
             let yy = y * (1. + (h_mul * f_height * top - 1.) * ((y - 0.3) / 0.4).clamp(0., 1.));
+            let bulge = if shape.shag > 0. { nz * shape.bulge(t, y, usize::from(k >= PROFILE.len())) } else { 0. };
             p.positions.push([
                 x,
                 yy + ny * lump / height,
-                z * f_depth * d_mul + (nz * lump + lean * y * y) * 2. / length,
+                z * f_depth * d_mul + (nz * (lump + bulge) + lean * y * y) * 2. / length,
             ]);
             // Half true, half up: foliage is lit as a mass, not as a plank.
             let n = [0., 0.5 * ny + 0.5, 0.5 * nz];
             let l = (n[1] * n[1] + n[2] * n[2]).sqrt().max(1e-6);
             p.normals.push([0., n[1] / l, n[2] / l]);
-            p.uvs.push([if flip { 1. - t } else { t }, walked(metres[k], total)]);
+            let u = match fold {
+                None => u_at(t),
+                Some([from, way, along, round]) => {
+                    let w = (z.abs() / half_unit).min(1.);
+                    from + way * (along * (1. - w) + round * w) / metres
+                }
+            };
+            let u = inside(u);
+            p.uvs.push([if flip { 1. - u } else { u }, 0.]);
+        }
+        // v: the metres walked up each side from its foot (the top's middle from the left).
+        let ring_m: Vec<[f32; 3]> = p.positions[first..].iter().map(|&q| to_metres(q)).collect();
+        let step = |a: [f32; 3], b: [f32; 3]| (a[1] - b[1]).hypot(a[2] - b[2]);
+        // From the base: the skirt below it wears the foot's rows.
+        let mut up = -SKIRT;
+        for k in 0..=middle {
+            if k > 0 {
+                up += step(ring_m[k], ring_m[k - 1]);
+            }
+            p.uvs[first + k][1] = walked(up);
+        }
+        up = -SKIRT;
+        for k in (middle + 1..ring.len()).rev() {
+            if k + 1 < ring.len() {
+                up += step(ring_m[k], ring_m[k + 1]);
+            }
+            p.uvs[first + k][1] = walked(up);
         }
     }
     let r = ring.len() as u16;
@@ -297,6 +471,27 @@ pub fn part(
             p.indices.extend([a, b, c, a, c, d]);
         }
     }
+    // A closed end's face: a fan from the foot's middle over its last ring, the sides' picture laid flat on it, running on
+    // from where the rounding left it.
+    for (closed, s, way) in [(closed0, 0, -1f32), (closed1, stations.len() - 1, 1.)] {
+        let Some([from, back, _, round]) = stations[s].3.filter(|_| closed) else { continue };
+        let tip: Vec<[f32; 3]> = p.positions[s * r as usize..(s + 1) * r as usize].to_vec();
+        let wide = tip.iter().map(|q| q[2].abs()).fold(0., f32::max) * length / 2.;
+        let base = p.positions.len() as u16;
+        let n = std::f32::consts::FRAC_1_SQRT_2;
+        for q in std::iter::once([tip[0][0], tip[0][1], 0.]).chain(tip.iter().copied()) {
+            let m = to_metres(q);
+            let u = inside(from + back * (round + wide - m[2].abs()) / metres);
+            p.positions.push(q);
+            p.normals.push([way * n, n, 0.]);
+            p.uvs.push([if flip { 1. - u } else { u }, walked(m[1])]);
+        }
+        for k in 0..r - 1 {
+            let (a, b) = (base + 1 + k, base + 2 + k);
+            p.indices.extend(if way > 0. { [base, a, b] } else { [base, b, a] });
+        }
+    }
+    let stations: Vec<(f32, f32, f32)> = stations.iter().map(|s| (s.0, s.1, s.2)).collect();
     life(&mut p, seed as u64, [length, height, depth], &stations, &shape, top);
     fringe(&mut p, seed as u64, [length, height, depth], &stations, &shape, crowns, top);
     p
@@ -503,15 +698,17 @@ fn fringe(
             0.8,
         );
     }
-    // 3: out of the upper faces, leaning over: the bulges.
+    // 3: out of the upper faces, leaning over: the bulges, and a rough face's shoulder (more and bigger at `shag` 1: at a
+    // fifth fewer and smaller its top edge drew as one smooth rounded line, Theux 8.58 km).
     for side in [-1f32, 1.] {
-        let n = per(0.35 * (1. + 6. * shape.shag));
+        let n = per(0.35 * (1. + 8. * shape.shag));
         for i in 0..n {
             let t = first + (last - first) * (i as f32 + jit(3, i, side as u64 + 1)) / n as f32;
             let (fd, fh, lean) = place(t);
-            let up = 0.6 + 0.4 * jit(3, i, 12);
-            let size = 0.6 + 0.6 * jit(3, i, 13);
-            let z = side * (0.5 * depth * fd * 0.97 - 0.05) + lean * up * up;
+            let up = 0.6 + (0.4 + 0.05 * shape.shag) * jit(3, i, 12);
+            let size = (0.6 + 0.6 * jit(3, i, 13)) * (1. + 0.4 * shape.shag);
+            let bulge = shape.bulge(t, fh * up, usize::from(side > 0.));
+            let z = side * (0.5 * depth * fd * 0.97 - 0.05 + bulge) + lean * up * up;
             quad(
                 p,
                 i * 7 + 3 + side as u64,
@@ -611,9 +808,9 @@ mod tests {
     fn a_clipped_section_has_nothing_over_its_cut_top() {
         let pic = plain_picture();
         for (height, depth) in [(1.6, 0.8), (3.4, 1.5)] {
-            for caps in [Caps(false, false), Caps(false, true), Caps(true, true)] {
+            for ends in [Ends::Open, Ends::Last, Ends::Both] {
                 for seed in 0..6 {
-                    let p = part(&pic, seed, 4., height, depth, caps, 0., 0.);
+                    let p = part(&pic, seed, 4., height, depth, ends, [1, 1], 0., 0.);
                     let top = metres(&p, [4., height]).iter().map(|v| v[1]).fold(f32::MIN, f32::max);
                     assert!(top <= height + 0.1 && top >= height * 0.95, "{height} {seed}: {top}");
                 }
@@ -624,32 +821,146 @@ mod tests {
     #[test]
     fn a_tall_section_is_one_surface_with_one_foot() {
         let face = FACE.1 as f32 / PICTURE.1 as f32;
-        let p = part(&plain_picture(), 3, 4., 3.4, 1.5, Caps(false, false), 0., 0.);
+        let p = part(&plain_picture(), 3, 4., 3.4, 1.5, Ends::Open, [1, 1], 0., 0.);
         let hull: Vec<_> = p.positions.iter().zip(&p.uvs).filter(|(_, uv)| uv[1] <= face).collect();
         // The face's picture lies on the hull from the foot up, its foot rows at the foot only (courses repeated them
         // every 1.6 m).
         for (q, uv) in &hull {
             assert!(uv[1] >= 0.);
             let foot = (uv[1] - face).abs() < 1e-4;
-            assert_eq!(foot, q[1] * 3.4 < 1e-3, "{q:?} {uv:?}");
+            assert_eq!(foot, q[1] < 1e-3, "{q:?} {uv:?}");
         }
         assert!(hull.iter().any(|(q, _)| q[1] * 3.4 > 3.2));
     }
 
+    /// A triangle's corners in metres and texels.
+    type Tri = ([[f32; 3]; 3], [[f32; 2]; 3]);
+
+    /// The hull's triangles (the face picture's, not the tufts' or the swatches'), as metres and texels.
+    fn hull_triangles(p: &SourcePart, dims: [f32; 2]) -> Vec<Tri> {
+        let face = FACE.1 as f32 / PICTURE.1 as f32;
+        let m = metres(p, dims);
+        p.indices
+            .chunks_exact(3)
+            .map(|t| t.iter().map(|&i| i as usize))
+            .map(|mut t| {
+                let i = [t.next().unwrap(), t.next().unwrap(), t.next().unwrap()];
+                (i.map(|i| m[i]), i.map(|i| [p.uvs[i][0] * PICTURE.0 as f32, p.uvs[i][1] * PICTURE.1 as f32]))
+            })
+            .filter(|(_, uv)| uv.iter().all(|t| t[1] <= face * PICTURE.1 as f32 + 0.5))
+            .collect()
+    }
+
     #[test]
-    fn a_rows_end_is_closed() {
-        let p = part(&plain_picture(), 1, 4., 1.6, 0.8, Caps(true, true), 0., 0.);
-        let tip: Vec<_> = metres(&p, [4., 1.6]).into_iter().filter(|v| (v[0] + 2.).abs() < 1e-4).collect();
-        // The tip's ring is a sliver (its own lumps and the top's lean apart): no open end to look into.
-        let spread =
-            tip.iter().map(|v| v[2]).fold(f32::MIN, f32::max) - tip.iter().map(|v| v[2]).fold(f32::MAX, f32::min);
-        assert!(!tip.is_empty() && spread <= 0.1, "{tip:?}");
+    fn a_rows_end_is_closed_by_a_flat_face() {
+        for (height, depth) in [(1.6, 0.8), (3.4, 1.5)] {
+            let p = part(&plain_picture(), 1, 4., height, depth, Ends::Both, [1, 1], 0., 0.);
+            let tris = hull_triangles(&p, [4., height]);
+            // The triangles standing in the end's plane cover its last ring: nothing open to look into.
+            let at_tip = |v: &[f32; 3]| (v[0] + 2.).abs() < 1e-4;
+            let face: f32 = tris
+                .iter()
+                .filter(|(q, _)| q.iter().all(at_tip))
+                .map(|(q, _)| {
+                    0.5 * ((q[1][1] - q[0][1]) * (q[2][2] - q[0][2]) - (q[2][1] - q[0][1]) * (q[1][2] - q[0][2])).abs()
+                })
+                .sum();
+            assert!(face > 0.25 * height * depth, "{height}: {face}");
+        }
+    }
+
+    #[test]
+    fn a_clipped_faces_light_and_dark_is_calm_and_a_rough_ones_leafy() {
+        let spread = |species: &Hedge, light: f32| {
+            let pic = picture(species, 3, None, light);
+            let face: Vec<f32> = pic[..FACE.0 * FACE.1]
+                .iter()
+                .filter(|t| t[3] > 0)
+                .map(|t| 0.299 * f32::from(t[0]) + 0.587 * f32::from(t[1]) + 0.114 * f32::from(t[2]))
+                .collect();
+            let mean = face.iter().sum::<f32>() / face.len() as f32;
+            (face.iter().map(|l| (l - mean).powi(2)).sum::<f32>() / face.len() as f32).sqrt() / mean
+        };
+        for (name, species) in [("lane", hedgeleaf::LANE), ("privet", hedgeleaf::PRIVET), ("beech", hedgeleaf::BEECH)] {
+            // 0.076-0.087 at LIGHT_KEEP 0.35.
+            let calm = spread(&species, LIGHT_KEEP);
+            assert!(calm < 0.12, "{name}: luma spread {calm:.3} of the mean");
+        }
+        // A rough face keeps twice its clipped twin's spread: leaves, not paint.
+        let (calm, leafy) = (spread(&hedgeleaf::LANE, LIGHT_KEEP), spread(&hedgeleaf::LANE, ROUGH_LIGHT_KEEP));
+        assert!(leafy > 1.8 * calm, "{calm:.3} {leafy:.3}");
+    }
+
+    #[test]
+    fn an_ends_face_wears_the_sides_leaf_at_their_size() {
+        // The sides' picture: 2048 texels over the core's 3.68 m across, 512 a metre up.
+        let side = PICTURE.0 as f32 / (4. * (1. - 2. * TIP)) * 512.;
+        for (height, depth) in [(1.6, 0.8), (3.4, 1.5)] {
+            for ends in [Ends::Both, Ends::Round] {
+                let p = part(&plain_picture(), 2, 4., height, depth, ends, [1, 1], 0., 0.);
+                // The end's face and the rounded edges below the top: the top's corner is curved both ways, as a shrub's
+                // dome is over its upper half and at its tips.
+                let (pole, below) = if ends == Ends::Round { (1.9, 0.5) } else { (2.1, 0.8) };
+                let end = |v: &[f32; 3]| (1.4..pole).contains(&v[0].abs()) && v[1] < below * height;
+                let face = |v: &[f32; 3]| (v[0].abs() - 2.).abs() < 1e-4;
+                let tris = hull_triangles(&p, [4., height]);
+                let tris = tris.into_iter().filter(|(q, _)| q.iter().all(end) || q.iter().all(face));
+                for (q, uv) in tris {
+                    let cross = |a: [f32; 3], b: [f32; 3]| {
+                        [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+                    };
+                    let d = |a: [f32; 3], b: [f32; 3]| [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+                    let n = cross(d(q[0], q[1]), d(q[0], q[2]));
+                    let area = 0.5 * (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+                    if area < 2e-3 {
+                        continue;
+                    }
+                    let texels = 0.5
+                        * ((uv[1][0] - uv[0][0]) * (uv[2][1] - uv[0][1])
+                            - (uv[2][0] - uv[0][0]) * (uv[1][1] - uv[0][1]))
+                            .abs();
+                    // Neither fanned (squeezed) nor smeared: within about half and twice the sides' texels a square metre.
+                    let ratio = texels / area / side;
+                    assert!((0.3..=2.5).contains(&ratio), "{height} {ends:?}: {ratio} at {q:?} {uv:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn neighbours_meet_at_the_level_they_share() {
+        let pic = plain_picture();
+        for shag in [0., 0.8] {
+            let (a, b) = (
+                part(&pic, 4, 4., 1.6, 0.8, Ends::Open, [0, 2], shag, 0.),
+                part(&pic, 7, 4., 1.6, 0.8, Ends::Open, [2, 1], shag, 0.),
+            );
+            // The ring where each one's core ends: A's last before its tip, B's first after its tip.
+            let ring = |p: &SourcePart, x: f32| -> Vec<[f32; 3]> {
+                let face = FACE.1 as f32 / PICTURE.1 as f32;
+                metres(p, [4., 1.6])
+                    .into_iter()
+                    .zip(&p.uvs)
+                    .filter(|(v, uv)| (v[0] - x).abs() < 1e-3 && uv[1] <= face)
+                    .map(|(v, _)| v)
+                    .collect()
+            };
+            let (end, start) = (ring(&a, 2. - 4. * TIP), ring(&b, -2. + 4. * TIP));
+            assert_eq!(end.len(), start.len());
+            for (p, q) in end.iter().zip(&start) {
+                assert!((p[1] - q[1]).abs() < 2e-3 && (p[2] - q[2]).abs() < 2e-3, "{shag}: {p:?} {q:?}");
+            }
+            // ... and the higher level stands higher: the top wanders.
+            let top = |r: &[[f32; 3]]| r.iter().map(|v| v[1]).fold(f32::MIN, f32::max);
+            let low = top(&ring(&a, -2. + 4. * TIP));
+            assert!(shag == 0. || top(&end) > low + 0.15, "{low} {:?}", top(&end));
+        }
     }
 
     #[test]
     fn a_tall_rough_section_is_open_above_its_closed_two_thirds() {
         let face = FACE.1 as f32 / PICTURE.1 as f32;
-        let p = part(&plain_picture(), 2, 4., 3.4, 1.5, Caps(false, false), 0.8, 0.9);
+        let p = part(&plain_picture(), 2, 4., 3.4, 1.5, Ends::Open, [1, 1], 0.8, 0.9);
         let (hull, tufts): (Vec<_>, Vec<_>) = p.positions.iter().zip(&p.uvs).partition(|(_, uv)| uv[1] <= face);
         let hull_top = hull.iter().map(|(q, _)| q[1]).fold(f32::MIN, f32::max);
         assert!(hull_top < 0.9, "{hull_top}");
@@ -677,7 +988,8 @@ mod tests {
             ("twig", hedgeleaf::TWIG),
         ] {
             let photo = if matches!(name, "lane" | "twig") { "field" } else { name };
-            let pic = picture(&look, 0, leaves.get(photo).map(|(l, _)| l));
+            let light = if matches!(name, "lane" | "twig") { ROUGH_LIGHT_KEEP } else { LIGHT_KEEP };
+            let pic = picture(&look, 0, leaves.get(photo).map(|(l, _)| l), light);
             // The tufts over a sky grey, brightened as the renderer's gain brightens them, under the face's left half.
             let (cw, ch) = (1024usize, FACE.1 + FRINGE.1);
             let mut crop = Vec::new();
