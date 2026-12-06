@@ -1499,10 +1499,10 @@ fn air_grade(a: &BuildArgs) -> Result<Option<build::Air>, String> {
         return Err(format!("--air-clouds: clear, dimpled, partly, broken or heavy, not {clouds}"));
     }
     let hour = |c: &str| {
-        Some(c.split_once(':')?)
-            .filter(|(h, m)| h.parse::<u32>().is_ok_and(|h| h < 24) && m.parse::<u32>().is_ok_and(|m| m < 60))
+        c.split_once(':')
+            .is_some_and(|(h, m)| h.parse::<u32>().is_ok_and(|h| h < 24) && m.parse::<u32>().is_ok_and(|m| m < 60))
     };
-    if let Some(clock) = a.air_clock.as_deref().filter(|c| hour(c).is_none()) {
+    if let Some(clock) = a.air_clock.as_deref().filter(|c| !hour(c)) {
         return Err(format!("--air-clock: HH:MM, not {clock}"));
     }
     let day = a.air_day.map(|d| d as u32).filter(|d| (1..=365).contains(d));
