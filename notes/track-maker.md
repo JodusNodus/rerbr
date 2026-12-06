@@ -1237,6 +1237,19 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
 
 ## Lighting, grade and brightness
 
+- Sunlit pass (6 Dec, user: "a clearer sky more matching the reference pictures"): the stages now name their own sky,
+  hour and date (`[ReRbrAir]` `clouds=partly`, `clock=09:30`, `day=290`; the video's sun stands 19-20 deg up at compass
+  110-135 by its frames, so October morning) with `sun_stops=0.75`, `sky_tint=0.3`, `exposure=0.98` and the sunlit grade.
+  57 video pairs, installed stages on the merged viewer, ours / video luma (chroma), heavy 14:00 November grade -> the
+  stage's own sky: road 0.95 (0.76) -> 0.87 (0.93), verge 1.06 (1.13) -> 1.09 (1.01), field 0.82 (0.86) -> 0.86 (0.74),
+  crowns 0.98 -> 1.09, conifers 1.03 -> 1.02, hedges 1.03 -> 1.08, walls 0.84 -> 0.88, sky 0.93 (chroma 0.11) -> 1.02
+  (0.35); Lab b road +2.6 -> +2.8 (video +2.7), walls -0.6 -> -6.2 (video +0.7), sky -0.5 -> -5.0 (video -16.7).
+- Under `partly` the ground's blue cast is the cloud shadows: shaded ground gets only the sky's light (road b -4.6 at
+  14:00, `dimpled` with the sun on nearly all ground +1.1). `sky_tint` 0.3 greys that light (road b -2.0 -> +2.4, walls
+  -5.9 -> -4.0); a white balance in the LUT instead turns the sunlit spots yellow. The renderer exposes a fully sunlit
+  view `post::SUN_EXPOSURE` 1.5 stops down x the sunlit share of the ground in view, so sun read darker than cloud
+  (`dimpled` all classes ~0.8 of the video; `sun_stops` 0.75 +15 %). The low sun turns the road look's normal map into
+  cobbles: `finish.normal` 1.0 -> 0.4 takes the road's luma spread from 26 to 16 (Chevron 5-6 km piece).
 - Reference (5 Dec, Spa Rally 2026): Street View for brightness (diffuse light like ours), the onboard video as the ceiling
   (sunlit, auto-exposed: its class means already matched ours before this pass, its p95 and sky are the sun's). Class means
   on pairs at the same s (shots `--clouds heavy --clock 14:00 --enhance all,grass`), the before shot's masks for both builds,
@@ -1249,16 +1262,9 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   0b87ce9a), Theux s 1133/2428/5667/7610 `--clouds heavy` mean luma 121.0/105.0/122.7/118.5 -> 114.5/96.7/117.7/107.8
   (-5 to -11); `--clouds partly` 121.0/106.0/102.5/95.7 -> 124.8/112.2/105.1/98.0 (+2 to +6). The ratios above are not
   re-measured on it.
-- Grade: `scripts/track-maker/grade-lut.py` writes the November LUT (the old green grade, lit greens' chroma 0.7, yellows
-  and straw 0.85, dark olives toward green, mids up ~15 %, sky and white walls down to light grey); it is the composite's
-  last step, so a shot graded offline through it matched the build within 0.2 luma. 6 Dec (run 48 read grey, low in
-  contrast): keeps up from 0.5 / 0.75 and a steeper curve below the shoulder, run 47 simulated p95-p5 of non-sky 115 -> 118
-  (Street View 125), p95 141 -> 144, p5 27.3 (video 28.0). Greens 0.6 -> 0.7 (run 50 re-graded offline): the near green
-  ground (below the horizon, off the road, hue 55-170) reaches chroma 35.0 / 34.1 (Chevron / Theux; Street View's summer
-  46.9 / 48.2, x0.75 for November), at the cost of the verge class's chroma at 1.23 of the video's. Left: p95 against the video's 159 (the same curve top holds the
-  sky down), wooded verges 1.15 of Street View on run 50 (1.17-1.38 at Chevron 10.5-12.4 km; Street View's frames there look into the
-  woods): neither the fine sward under crowns (a flat bright green band) nor the `wood_grass` material at 0.78 (-3 to -6 %)
-  reached it.
+- Grade: `scripts/track-maker/grade-lut.py` writes the sunlit autumn LUT (greens turned 10 deg, lit greens' chroma 0.75,
+  yellows 0.9, sky blue over saturation 0.2 x1.5, pale blue highlights 0.6, shadows down ~15 %, mids up ~15 %, highlights
+  held under 0.82); the overcast November LUT (`spa26-grade-november-3.png`) is the file at 9e2d846c.
 - Verge and pasture grass (GPU grass, `meadow.rs`): with the meadow material the tall tufts (rank and verge kinds) keep
   `MATERIAL_KEEP.0` 0.8 of their chroma, the fine sward (pasture, mown) `.1` 0.65; tall tufts' dry blades lean
   `DRY_SHARE.0` 0.75 to straw, their green blades `TALL_GREEN` 0.3 to the olive, the sward's `SWARD_GREEN` 0.6 to the fresh
@@ -1284,13 +1290,13 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
 - November understorey grades (tree-set t12): `shrub` (shrub_02, the pale round bush) olive-brown [0.40,0.34,0.17] sat 0.6; `fern`
   rust [0.45,0.28,0.13]; bracken, bramble and scrub russet-olive ([0.52,0.36,0.19], [0.50,0.40,0.24], [0.45,0.40,0.22]), as in the
   video's Spa woods. The pale hedge masses at 11750 and 12150-12200 are not `hedge` tree-set entries (grading them changed nothing).
-- `[ReRbrAir]` keys (`build::Air`, `options.air`): `exposure` 1.04 on both Spa Rally 2026 stages with the November grade,
-  `saturation`, `sun_tint`, `grade` (32 x 256 RGBA LUT stored last in Textures.zip). Under overcast `aerosol`, `fog_color`,
-  `sky_tint` and `mist` do nothing (`skylight::sky_uniform` uses them only on clear days; overcast uses `GREY_AIR`).
+- `[ReRbrAir]` keys (`build::Air`, `options.air`): `exposure`, `saturation`, `sun_tint`, `grade` (32 x 256 RGBA LUT stored
+  last in Textures.zip), `sun_stops`, `sky_tint`, and the stage's own `clouds` (a `--clouds` word), `clock` (HH:MM, local
+  solar) and `day` (of the year: a BTB stage otherwise lies at day 110, April), which `--clouds` and `--clock` override.
+  Under overcast `aerosol`, `fog_color` and `mist` do nothing (`skylight::sky_uniform` uses them only on clear days; overcast uses `GREY_AIR`).
 - Weather: a BTB stage uses map 41's rows by `track.ini` `weather_good`/`weather_bad` (else `41M_crisp_clear`, `notes/btb.md`);
-  the build writes `weather_good=41O_M_norain_lightcloud`. Closest to the video is the launcher's Custom Overcast (`--clouds
-  heavy`); no dry heavy-cloud row exists (`lightfog_heavycloud` is a 1 km white-out), so overcast by default needs a `[ReRbrAir]`
-  clouds key in rbr-btb and the renderer. `--clouds broken` opens blue sky where the video is uniform grey.
+  the build writes `weather_good=41O_M_norain_lightcloud` (drawn without `--clouds` like `broken`). The sky a player gets by
+  default is the stage's `[ReRbrAir] clouds` (rbr-btb and the viewer, 6 Dec), else the row's.
 - Dead ends: matching the video's luma (video-tuned grades, `LIGHT` 2.6, road gains 0.09-0.16, the `air` LUT with saturation 0.9:
   crushed shadows, dark road and woods); a flat B x0.75 or ramped stage LUT (yellows the sky; small, stage-tuned).
 
