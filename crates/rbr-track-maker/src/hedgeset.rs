@@ -253,12 +253,24 @@ const FIELD_GAP_SHARE: f64 = 0.1;
 const FIELD_MIN_SIZE: f64 = 0.5;
 /// A rough row's top takes its level at each joint ([`hedgebox::LEVELS`]) from smooth noise of this many metres a step: it
 /// wanders over the whole row. Each section stood at its own height (a step of up to 35 % at every joint), drawn in at both
-/// ends: a chain of sacks (Theux 8.58 km).
-const LEVEL_SPAN: f64 = 6.;
+/// ends: a chain of sacks (Theux 8.58 km). The noise reaches [`LEVEL_REACH`] levels either way: at 6 m and 1.2 the top
+/// mostly held the middle level (a range of 0.12-0.2 of the height over 60 m, a ruler-straight top at Theux 8.26 km).
+const LEVEL_SPAN: f64 = 4.;
+const LEVEL_REACH: f64 = 1.8;
 /// A section's height is the row's over this many metres either side of its middle: neighbours differ by a few centimetres.
 const SIZE_SPAN: f64 = 6.;
 /// A row shorter than this many times its height is a shrub, not a column of hedge ([`Ends::Round`]; Theux 8.56 km).
 const SHRUB_ROW: f64 = 1.5;
+/// A clipped species' sections are also made sheared ([`HedgeSet::prototype`], made when first asked for): its vertices
+/// raised by this grade (metres a metre along, at a placement width of 1) times their distance along from its middle, up to
+/// [`SHEARS`] steps either way. A run's sections are chained, each from where the last one ends to the ground at its own
+/// end, so the bases and tops meet at every joint; level sections, each on the ground at its middle, stepped by the grade
+/// times their length (0.3-0.5 m at Theux 8.58 km).
+const SHEAR: f64 = 0.05;
+const SHEARS: i32 = 4;
+/// Where a run's chain ends this far (m) off the ground at a joint (a grade over [`SHEARS`] steps), the next section starts
+/// on the ground again.
+const RESTART: f64 = 0.25;
 
 /// What an overgrown (field) row is laid as when the field hedge has photographed leaves.
 const OVERGROWN: Species = Species::ClipLane;
@@ -523,6 +535,35 @@ pub struct HedgeSet {
     prototypes: HashMap<String, Prototype>,
     /// The field hedge has photographed leaves ([`LEAVES`]): overgrown rows are laid as it, not as hawthorn sections.
     field_photo: bool,
+    /// The sheared twins of the clipped sections that run on ([`SHEAR`]), by key: the section's key and the steps, made when
+    /// first asked for (each holds its own copy of the species' picture; only those laid are made).
+    sheared: HashMap<String, (String, i32, std::sync::OnceLock<Prototype>)>,
+}
+
+/// The key of `key`'s twin sheared by `steps` of [`SHEAR`].
+fn sheared_key(key: &str, steps: i32) -> String {
+    format!("{key}^{steps:+}")
+}
+
+/// `p` sheared by `steps` of [`SHEAR`]: each vertex raised by the grade times its metres along (the writer scales the unit
+/// mesh by `width` along and `height` up), its normal turned with the surface.
+fn shear(p: &Prototype, steps: i32) -> Prototype {
+    let k = (SHEAR * f64::from(steps) * p.width / p.height) as f32;
+    let mut q = p.clone();
+    let (mut low, mut high) = (f32::MAX, f32::MIN);
+    for part in &mut q.parts {
+        for (v, n) in part.positions.iter_mut().zip(&mut part.normals) {
+            v[1] += k * v[0];
+            (low, high) = (low.min(v[1]), high.max(v[1]));
+            let m = [n[0] - k * n[1], n[1], n[2]];
+            let l = (m[0] * m[0] + m[1] * m[1] + m[2] * m[2]).sqrt().max(1e-6);
+            *n = m.map(|c| c / l);
+        }
+    }
+    if high > low {
+        (q.low, q.high) = (low, high);
+    }
+    q
 }
 
 /// One view of `parts` from the side (azimuth 0) over the prototype's box, `CARD` square, the empty texels the mean colour.
@@ -568,7 +609,8 @@ impl HedgeSet {
         let path = dir.join("hedges.json");
         let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let json: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
-        let mut set = Self { sections: Vec::new(), prototypes: HashMap::new(), field_photo: false };
+        let mut set =
+            Self { sections: Vec::new(), prototypes: HashMap::new(), field_photo: false, sheared: HashMap::new() };
         // One model's prototypes and section; the models are independent, so they are made in parallel (in list order).
         type Model = Option<(String, Prototype, String, Prototype, Section)>;
         let one = |m: &serde_json::Value| -> Result<Model, String> {
@@ -664,6 +706,7 @@ impl HedgeSet {
         }
         set.field_photo = leaves.contains_key("field");
         set.add_clipped(&leaves);
+        set.add_shears();
         log(&format!("hedges: {} sections from {}", set.sections.len(), dir.display()));
         Ok(set)
     }
@@ -687,8 +730,9 @@ impl HedgeSet {
         ];
         // Each species' picture and each variant's sections are independent: made in parallel, inserted in order.
         use rayon::prelude::*;
-        let pictures: Vec<std::sync::OnceLock<Vec<[u8; 4]>>> =
-            species.iter().map(|_| std::sync::OnceLock::new()).collect();
+        // A rough species' picture keeps more of its leaves' light and dark than its cut twin's ([`hedgebox::ROUGH_LIGHT_KEEP`]).
+        let pictures: Vec<[std::sync::OnceLock<Vec<[u8; 4]>>; 2]> =
+            species.iter().map(|_| [std::sync::OnceLock::new(), std::sync::OnceLock::new()]).collect();
         // (species, tall, cut): every species' sections and its tall ones; the lane hedge's cut twins too. The low twiggy
         // hedge (at most 1.5 m) has no tall ones.
         let rough = |n: usize| matches!(species[n].0, Species::ClipLane | Species::ClipWild | Species::ClipTwig);
@@ -707,14 +751,16 @@ impl HedgeSet {
                 let dims = if tall { TALL } else { (length, height, depth) };
                 let form = if cut { (0., 0.) } else { (look.shag, *crowns) };
                 let name = format!("{name}{}{}", if tall { "tall" } else { "" }, if cut { "cut" } else { "" });
+                let light = if rough(n) && !cut { hedgebox::ROUGH_LIGHT_KEEP } else { hedgebox::LIGHT_KEEP };
                 let make = || {
-                    let pic = pictures[n]
-                        .get_or_init(|| crate::hedgebox::picture(look, *seed, leaves.get(*photo_of).map(|(l, _)| l)));
+                    let pic = pictures[n][usize::from(cut)].get_or_init(|| {
+                        crate::hedgebox::picture(look, *seed, leaves.get(*photo_of).map(|(l, _)| l), light)
+                    });
                     make_clip(pic, n, &name, dims, form)
                 };
                 // A species' picture and sections are a function of the code below and of the hedge modules: kept on disk by them.
                 let photo = leaves.get(*photo_of).map_or("", |(_, key)| key.as_str());
-                let inputs = format!("{n} {name} {dims:?} {form:?} {photo}");
+                let inputs = format!("{n} {name} {dims:?} {form:?} {photo} {light}");
                 let clip = crate::memo::bytes(
                     "hedge-clip",
                     &[inputs.as_bytes()],
@@ -740,8 +786,29 @@ impl HedgeSet {
         }
     }
 
+    /// The sheared twins' keys of every clipped section that runs on (plain or closed at one end; a row of one is not
+    /// chained).
+    fn add_shears(&mut self) {
+        let keys = self
+            .sections
+            .iter()
+            .filter_map(|s| Some((s, s.capped.as_ref()?)))
+            .flat_map(|(s, c)| std::iter::once(s.key.clone()).chain(c.ends.iter().cloned()));
+        let keys: Vec<String> = keys.collect();
+        for key in keys {
+            for steps in (-SHEARS..=SHEARS).filter(|&k| k != 0) {
+                self.sheared.insert(sheared_key(&key, steps), (key.clone(), steps, std::sync::OnceLock::new()));
+            }
+        }
+    }
+
+    /// A prototype by key, a sheared twin made when first asked for.
     pub fn prototype(&self, key: &str) -> Option<&Prototype> {
-        self.prototypes.get(key)
+        self.prototypes.get(key).or_else(|| {
+            let (base, steps, made) = self.sheared.get(key)?;
+            let base = self.prototypes.get(base)?;
+            Some(made.get_or_init(|| shear(base, *steps)))
+        })
     }
 
     pub fn len(&self) -> usize {
@@ -904,7 +971,10 @@ impl HedgeSet {
             section: &'s Section,
             centre: [f64; 2],
             heading: f64,
-            z: f64,
+            /// Its base at its start and its end (m): a chained section's runs straight between them.
+            ends: [f64; 2],
+            /// Its shear's steps ([`SHEAR`]), rising along the heading.
+            shear: i32,
             size: f64,
         }
         let pick_bits = |index: u64| bits.rotate_left((index % 61) as u32) ^ index;
@@ -917,6 +987,8 @@ impl HedgeSet {
         let count = (total / first_section.length).round().max(1.);
         let step = total / count;
         let mut s = 0.;
+        // Where the last section's base ends, while the run goes on.
+        let mut chain: Option<f64> = None;
         while total >= 1. && slots.len() < count as usize {
             let index = slots.len() as u64;
             let remaining = total - s;
@@ -934,92 +1006,142 @@ impl HedgeSet {
                 _ => GAP_SHARE,
             };
             let gap = s > 0. && remaining > step * 1.5 && crate::wear::hash(bits, 7000 + index) < gap_share;
-            slots.push(ground(centre[0], centre[1]).filter(|_| !gap).map(|z| {
+            let slot = ground(centre[0], centre[1]).filter(|_| !gap).map(|z| {
                 // The row's height here: a clipped row is cut to its said height, a rough one wanders by its levels.
                 let size = (smooth(s + step / 2.) / section.height)
                     .clamp(if field { FIELD_MIN_SIZE } else { MIN_SIZE }, MAX_SIZE);
                 // On a bank the box stands on the lower of its two faces' feet: on the centre's ground its downhill face
                 // floated over the slope (a grey slab on the cutting at s 9637).
                 let half = section.depth * size / 2.;
-                let z = [-half, half]
-                    .into_iter()
-                    .filter_map(|k| ground(centre[0] - heading.sin() * k, centre[1] + heading.cos() * k))
-                    .fold(z, f64::min);
-                Slot { s, step, section, centre, heading, z, size }
-            }));
+                let foot = |along: f64| {
+                    let (c, h) = at(along.clamp(0., total));
+                    let z = ground(c[0], c[1])?;
+                    Some(
+                        [-half, half]
+                            .into_iter()
+                            .filter_map(|k| ground(c[0] - h.sin() * k, c[1] + h.cos() * k))
+                            .fold(z, f64::min),
+                    )
+                };
+                let middle = foot(s + step / 2.).unwrap_or(z);
+                if section.capped.is_none() {
+                    return Slot { s, step, section, centre, heading, ends: [middle; 2], shear: 0, size };
+                }
+                // A clipped section runs on from where the last one ends (on the ground again past [`RESTART`]), sheared
+                // toward the ground at its own end.
+                let start = match (chain, foot(s)) {
+                    (Some(e), Some(g)) if (e - g).abs() <= RESTART => e,
+                    (_, Some(g)) => g,
+                    (Some(e), None) => e,
+                    (None, None) => middle,
+                };
+                let width = step / ((1. - 2. * f64::from(hedgebox::TIP)) * section.length * size);
+                let want = (foot(s + step).unwrap_or(start) - start) / step;
+                let shear = (want * width / SHEAR).round().clamp(-f64::from(SHEARS), f64::from(SHEARS)) as i32;
+                let end = start + SHEAR * f64::from(shear) / width * step;
+                Slot { s, step, section, centre, heading, ends: [start, end], shear, size }
+            });
+            chain = slot.as_ref().filter(|x| x.section.capped.is_some()).map(|x| x.ends[1]);
+            slots.push(slot);
             s += step;
         }
-        // Each section's top level at its two ends ([`hedgebox::LEVELS`]): at a joint the neighbours' tops meet at the row's
-        // top there (their own tops' mean and the wander, smooth noise of up to a level either way), each from its own ground,
-        // so a slope along the row leaves a step of half a level at most. A clipped row's sections have one level; a closed
-        // end takes the other end's.
-        let level_of = |slot: &Slot, target: f64| -> usize {
-            let [top, rise] = slot.section.top;
-            let own = slot.z + slot.size * slot.section.height * top;
-            if rise <= 0. {
-                return 1;
-            }
-            (1. + ((target - own) / (slot.size * slot.section.height * rise)).round()).clamp(0., (LEVELS - 1) as f64)
-                as usize
-        };
+        // Each section's top level at its two ends ([`hedgebox::LEVELS`]): at a joint the neighbours' tops meet (the pair of
+        // levels whose tops meet best, nearest the row's top there among those: their own tops' mean and the wander, smooth
+        // noise of up to a level either way). A clipped row's sections have one level; a closed end takes the other end's.
+        // Metres a unit of a section's mesh at a size of 1, as drawn (its tufts and crowns are inside its height).
+        let drawn = |section: &Section| self.prototypes.get(&section.key).map_or(section.height, |p| p.height);
         let mut levels: Vec<[Option<usize>; 2]> = vec![[None; 2]; slots.len()];
         for i in 1..slots.len() {
             let (Some(a), Some(b)) = (&slots[i - 1], &slots[i]) else { continue };
-            let own = |x: &Slot| x.z + x.size * x.section.height * x.section.top[0];
+            // A section's top at level `l` over its base at its end `e` (0 the start).
+            let top = |x: &Slot, e: usize, l: usize| {
+                x.ends[e] + x.size * drawn(x.section) * (x.section.top[0] + (l as f64 - 1.) * x.section.top[1])
+            };
             let rise =
-                0.5 * (a.size * a.section.height * a.section.top[1] + b.size * b.section.height * b.section.top[1]);
-            let wander = (crate::wear::noise(bits ^ 0x1e7e1, b.s / LEVEL_SPAN) * 2. - 1.) * 1.2 * rise;
-            let target = 0.5 * (own(a) + own(b)) + wander;
-            // The first at its level nearest the target, the second at its level nearest the first's top there.
-            let first = level_of(a, target);
-            let reached = own(a) + (first as f64 - 1.) * a.size * a.section.height * a.section.top[1];
+                0.5 * (a.size * drawn(a.section) * a.section.top[1] + b.size * drawn(b.section) * b.section.top[1]);
+            let wander = (crate::wear::noise(bits ^ 0x1e7e1, b.s / LEVEL_SPAN) * 2. - 1.) * LEVEL_REACH * rise;
+            let target = 0.5 * (top(a, 1, 1) + top(b, 0, 1)) + wander;
+            let cost = |&(p, q): &(usize, usize)| {
+                let (ta, tb) = (top(a, 1, p), top(b, 0, q));
+                (ta - tb).abs() + 0.25 * (0.5 * (ta + tb) - target).abs()
+            };
+            let (first, second) = if a.section.top[1] <= 0. || b.section.top[1] <= 0. {
+                (1, 1)
+            } else {
+                (0..LEVELS)
+                    .flat_map(|p| (0..LEVELS).map(move |q| (p, q)))
+                    .min_by(|x, y| cost(x).total_cmp(&cost(y)))
+                    .unwrap_or((1, 1))
+            };
             levels[i - 1][1] = Some(first);
-            levels[i][0] = Some(level_of(b, reached));
+            levels[i][0] = Some(second);
         }
-        // Each laid section, its heading's angle, its levels and whether a gap (or the row's start) lies before it.
-        let mut laid: Vec<(Placed<'a>, &'a Section, f64, [usize; 2], bool)> = Vec::new();
+        // Each laid section, its heading's angle, its levels, whether a gap (or the row's start) lies before it, its shear's
+        // steps and its base's ends.
+        struct Laid<'a> {
+            placed: Placed<'a>,
+            section: &'a Section,
+            angle: f64,
+            levels: [usize; 2],
+            broken: bool,
+            shear: i32,
+            ends: [f64; 2],
+        }
+        let mut laid: Vec<Laid<'a>> = Vec::new();
         for (i, slot) in slots.iter().enumerate() {
-            let Some(&Slot { step, section, centre, heading, z, size, .. }) = slot.as_ref() else { continue };
+            let Some(&Slot { step, section, centre, heading, ends, shear, size, .. }) = slot.as_ref() else { continue };
             let [a, b] = levels[i];
             let levels = [a.or(b).unwrap_or(1), b.or(a).unwrap_or(1)];
             let broken = i == 0 || slots[i - 1].is_none();
-            let last = laid.last().filter(|_| !broken).map(|l| (l.0.model, l.0.angle != l.2));
+            let last = laid.last().filter(|_| !broken).map(|l| (l.placed.model, l.placed.angle != l.angle));
             let Some((section, turned)) =
                 self.pick(kind, tall, pick_bits(i as u64), cell_bits, section.length, levels, last)
             else {
                 continue;
             };
-            let position = [centre[0], centre[1], z];
+            let position = [centre[0], centre[1], 0.5 * (ends[0] + ends[1])];
             let model = if near(position) { &section.key } else { &section.cards };
             // The section's core spans the step; its open ends' tips reach into the neighbours.
             let width = step / ((1. - 2. * f64::from(hedgebox::TIP)) * section.length * size);
             let angle = -heading + if turned { std::f64::consts::PI } else { 0. };
-            laid.push((Placed { model, position, size, width, angle }, section, -heading, levels, broken));
+            let placed = Placed { model, position, size, width, angle };
+            laid.push(Laid { placed, section, angle: -heading, levels, broken, shear, ends });
         }
         // Each run's ends closed: the first turned round (its closed end back), the last as laid; a run of one closed at
-        // both ends, or rounded off whole when the row is shorter than a shrub is high.
-        let starts: Vec<usize> = (0..laid.len()).filter(|&i| laid[i].4).chain(std::iter::once(laid.len())).collect();
+        // both ends (standing level on the lower of its ends), or rounded off whole when the row is shorter than a shrub is
+        // high.
+        let starts: Vec<usize> =
+            (0..laid.len()).filter(|&i| laid[i].broken).chain(std::iter::once(laid.len())).collect();
         for w in starts.windows(2) {
             let (a, b) = (w[0], w[1] - 1);
-            let close = |l: &mut (Placed<'a>, &'a Section, f64, [usize; 2], bool),
-                         model: fn(&'a Capped, usize) -> &'a str,
-                         level,
-                         turn: bool| {
-                if let Some(c) = l.1.capped.as_ref().filter(|_| l.0.model == l.1.key) {
-                    l.0.model = model(c, level);
-                    l.0.angle = l.2 + if turn { std::f64::consts::PI } else { 0. };
+            let close = |l: &mut Laid<'a>, model: fn(&'a Capped, usize) -> &'a str, level, turn: bool| {
+                if let Some(c) = l.section.capped.as_ref().filter(|_| l.placed.model == l.section.key) {
+                    l.placed.model = model(c, level);
+                    l.placed.angle = l.angle + if turn { std::f64::consts::PI } else { 0. };
                 }
             };
             if a == b {
                 let short = total < SHRUB_ROW * mean;
                 close(&mut laid[a], if short { |c, _| c.round.as_str() } else { |c, _| c.both.as_str() }, 0, false);
+                laid[a].shear = 0;
+                laid[a].placed.position[2] = laid[a].ends[0].min(laid[a].ends[1]);
             } else {
-                let (after, before) = (laid[a].3[1], laid[b].3[0]);
+                let (after, before) = (laid[a].levels[1], laid[b].levels[0]);
                 close(&mut laid[a], |c, l| c.ends[l].as_str(), after, true);
                 close(&mut laid[b], |c, l| c.ends[l].as_str(), before, false);
             }
         }
-        out.extend(laid.into_iter().map(|l| l.0));
+        // A sheared section is its sheared twin, the other way round when it is laid turned round.
+        for l in &mut laid {
+            let turned = l.placed.angle != l.angle;
+            let steps = if turned { -l.shear } else { l.shear };
+            if let Some((key, _)) =
+                self.sheared.get_key_value(&sheared_key(l.placed.model, steps)).filter(|_| steps != 0)
+            {
+                l.placed.model = key;
+            }
+        }
+        out.extend(laid.into_iter().map(|l| l.placed));
         out
     }
 }
@@ -1102,6 +1224,23 @@ fn clip_sections(
         .collect()
 }
 
+/// A set of clipped species' real sections on a plain picture: each (species, as rough as `shag`, the tall ones or not).
+#[cfg(test)]
+pub(crate) fn plain_set(kinds: &[(Species, f32, bool)]) -> HedgeSet {
+    let pic = vec![[40u8, 50, 30, 255]; hedgebox::PICTURE.0 * hedgebox::PICTURE.1];
+    let mut set =
+        HedgeSet { sections: Vec::new(), prototypes: HashMap::new(), field_photo: true, sheared: HashMap::new() };
+    for (i, &(species, shag, tall)) in kinds.iter().enumerate() {
+        let dims = if tall { TALL } else { (4., 1.6, 0.8) };
+        let name = format!("t{i}");
+        let (protos, keys) = make_clip(&pic, 4, &name, dims, (shag, 0.));
+        set.sections.extend(clip_sections(keys, &name, (species, shag <= 0., tall), dims, shag));
+        set.prototypes.extend(protos);
+    }
+    set.add_shears();
+    set
+}
+
 /// The levels of a species' plain sections, in order: a rough species' held at each level (three at the middle one, which
 /// the noise gives most) and one of each rise (laid turned round for the fall), so no run repeats one section; a clipped
 /// one's three at its one level.
@@ -1132,6 +1271,9 @@ fn make_clip(
     }));
     forms.push(("_both".into(), Ends::Both, [1, 1]));
     forms.push(("_round".into(), Ends::Round, [1, 1]));
+    // The first plain section's top (unit mesh) sets the scale up of all: each its own (its tufts' and crowns' reach) drew
+    // neighbours at heights a level apart.
+    let mut unit_top: Option<f32> = None;
     for (i, (suffix, ends, levels)) in forms.into_iter().enumerate() {
         let key = format!("clip_{name}{suffix}/clip_{name}{suffix}_LOD0");
         if protos.iter().any(|(k, _)| *k == key) {
@@ -1139,10 +1281,18 @@ fn make_clip(
             continue;
         }
         let part = hedgebox::part(pic, n * 32 + i, length, height, depth, ends, levels, shag, crowns);
+        // The writer scales the unit mesh to `width` over its widest span and `height` over its whole height: a unit along
+        // is half the length, a unit up the height over the first section's top (as it was before the skirt below the
+        // base, [`hedgebox::SKIRT`]).
+        let span = |k: usize| {
+            let (lo, hi) = part.positions.iter().fold((f32::MAX, f32::MIN), |(l, h), q| (l.min(q[k]), h.max(q[k])));
+            (lo, hi - lo)
+        };
+        let ((_, along), (_, deep), (low, tall)) = (span(0), span(2), span(1));
         let Some(mut p) = shared::prototype_styled(
             std::slice::from_ref(&part),
-            f64::from(length),
-            f64::from(height),
+            f64::from(length / 2. * along.max(deep)),
+            f64::from(height * tall / *unit_top.get_or_insert(tall + low.min(0.))),
             1.,
             false,
             treeset::CARD_STYLE,
@@ -1286,7 +1436,12 @@ mod tests {
             (crate::hedgeleaf::PRIVET, 0., 0.)
         };
         let photo = leaves.get(if wild { "field" } else { "privet" }).map(|(l, _)| l);
-        let pic = crate::hedgebox::picture(&look, 1, photo);
+        let pic = crate::hedgebox::picture(
+            &look,
+            1,
+            photo,
+            if wild { hedgebox::ROUGH_LIGHT_KEEP } else { hedgebox::LIGHT_KEEP },
+        );
         // `HEDGE_TALL=1`: the tall section ([`TALL`]).
         let (length, height, depth) = if std::env::var_os("HEDGE_TALL").is_some() { TALL } else { (4., 1.6, 0.8) };
         let part = hedgebox::part(&pic, 9, length, height, depth, Ends::Open, [1, 1], shag, crowns);
@@ -1348,7 +1503,7 @@ mod tests {
                 depth: 1.4,
             });
         }
-        HedgeSet { sections, prototypes, field_photo: false }
+        HedgeSet { sections, prototypes, field_photo: false, sheared: HashMap::new() }
     }
 
     #[test]
@@ -1435,22 +1590,20 @@ mod tests {
 
     /// A set of one clipped species' real sections on a plain picture, `shag` as rough, `tall` the tall ones.
     fn clip_set(species: Species, shag: f32, tall: bool) -> HedgeSet {
-        let pic = vec![[40u8, 50, 30, 255]; hedgebox::PICTURE.0 * hedgebox::PICTURE.1];
-        let dims = if tall { TALL } else { (4., 1.6, 0.8) };
-        let (protos, keys) = make_clip(&pic, 4, "t", dims, (shag, 0.));
-        let sections = clip_sections(keys, "t", (species, shag <= 0., tall), dims, shag);
-        HedgeSet { sections, prototypes: protos.into_iter().collect(), field_photo: true }
+        plain_set(&[(species, shag, tall)])
     }
 
     /// The top (m) of `placed` (rows laid east) at each 0.1 m along x: per placement its stations' highest hull vertices
     /// joined by straight lines (as the mesh is), the highest of the placements there; and per placement its top where its
     /// core begins and ends (west, east).
-    fn tops(set: &HedgeSet, placed: &[Placed], height: f64) -> (Vec<f64>, Vec<[f64; 2]>) {
+    fn tops(set: &HedgeSet, placed: &[Placed]) -> (Vec<f64>, Vec<[f64; 2]>) {
         let mut top = vec![f64::NAN; 700];
         let mut ends = Vec::new();
         for p in placed {
-            let part = &set.prototype(p.model).unwrap().parts[0];
-            let reach = 2. * p.size * p.width * p.angle.cos();
+            let proto = set.prototype(p.model).unwrap();
+            let part = &proto.parts[0];
+            let reach = proto.width * p.size * p.width * p.angle.cos();
+            let height = proto.height;
             let mut stations: Vec<(f64, f64)> = Vec::new();
             for q in part.positions.iter().zip(&part.uvs).filter(|(_, uv)| uv[1] <= hedgebox::FACE_V).map(|(q, _)| q) {
                 let (x, y) =
@@ -1482,9 +1635,9 @@ mod tests {
     fn a_rough_rows_top_wanders_with_no_period_and_no_step() {
         let set = clip_set(Species::ClipLane, 0.8, false);
         let spec = Spec { species: Some(Species::ClipLane), trimmed: Some(false) };
-        // On level ground and up a 1 in 25 slope (each section stands level), the neighbours' tops meet at a joint (a
-        // section's core ends where the next one's begins) within half a level's rise, 6 cm.
-        for (slope, most) in [(0., 0.01), (0.04, 0.06)] {
+        // On level ground and up a 1 in 25 slope, the neighbours' tops meet at a joint (a section's core ends where the
+        // next one's begins).
+        for (slope, most) in [(0., 0.01), (0.04, 0.03)] {
             // The top's autocorrelation over six 60 m rows, at lags of 0.1 m.
             let (mut num, mut den) = (vec![0f64; 70], 0f64);
             for row in 0..6 {
@@ -1492,7 +1645,7 @@ mod tests {
                 let ground = |e: f64, _: f64| Some(slope * e);
                 let placed = set.place_line(&[[0., n], [60., n]], &[1.6, 1.6], &spec, &ground, &|_| true);
                 assert!(placed.len() >= 13, "{}", placed.len());
-                let (top, ends) = tops(&set, &placed, 1.6);
+                let (top, ends) = tops(&set, &placed);
                 for (w, e) in placed.windows(2).zip(ends.windows(2)) {
                     let joined = (w[0].position[0] - w[1].position[0]).abs() < 4.01;
                     assert!(!joined || (e[0][1] - e[1][0]).abs() < most, "{slope}: {e:?}");
@@ -1507,12 +1660,72 @@ mod tests {
                 }
             }
             let r: Vec<f64> = num.iter().map(|v| v / den).collect();
-            // No peak at the section's length (4 m: lag 40) against 1.5 m either side. Up a slope the levels follow the
-            // ground (each section stands level) and the wander is mostly spent: its top is the slope's line within the
-            // smooth step's 1.5 cm a section.
+            // No peak at the section's length (4 m: lag 40) against 1.5 m either side.
             let peak = r[40] - (r[25] + r[55]) / 2.;
-            assert!(slope > 0. || peak <= 0.05, "{slope}: {:.2} {:.2} {:.2}", r[25], r[40], r[55]);
+            assert!(peak <= 0.05, "{slope}: {:.2} {:.2} {:.2}", r[25], r[40], r[55]);
         }
+    }
+
+    /// The top of a 60 m row against the ground's line under it, smoothed over a metre: how far it wanders (m, its
+    /// range), and the most a joint steps.
+    fn wander_and_step(set: &HedgeSet, placed: &[Placed], ground: &dyn Fn(f64) -> f64) -> (f64, f64) {
+        let (top, ends) = tops(set, placed);
+        let step = placed
+            .windows(2)
+            .zip(ends.windows(2))
+            .filter(|(w, _)| (w[0].position[0] - w[1].position[0]).abs() < 4.01)
+            .map(|(_, e)| (e[0][1] - e[1][0]).abs())
+            .fold(0., f64::max);
+        let rel: Vec<f64> = (30..570).map(|i| top[i] - ground(i as f64 * 0.1)).collect();
+        let smooth: Vec<f64> = (5..rel.len() - 5).map(|i| rel[i - 5..=i + 5].iter().sum::<f64>() / 11.).collect();
+        let (lo, hi) = smooth.iter().fold((f64::MAX, f64::MIN), |(l, h), v| (l.min(*v), h.max(*v)));
+        (hi - lo, step)
+    }
+
+    #[test]
+    fn a_row_follows_the_slope_with_no_step_at_its_joints() {
+        for (species, shag, tall, height) in [
+            (Species::ClipLane, 0.8, false, 1.6),
+            (Species::ClipHornbeam, 0., false, 1.6),
+            (Species::ClipWild, 0.8, true, 3.8),
+        ] {
+            let set = clip_set(species, shag, tall);
+            let spec = Spec { species: Some(species), trimmed: Some(shag <= 0.) };
+            // Grades up to 15 % either way, and a valley's (its grade turning from -12 % to 12 % over the row).
+            let grounds: [(&str, &dyn Fn(f64) -> f64); 6] = [
+                ("level", &|_| 0.),
+                ("5 %", &|e| 0.05 * e),
+                ("-10 %", &|e| -0.1 * e),
+                ("15 %", &|e| 0.15 * e),
+                ("valley", &|e| 0.12 * (e - 30.).powi(2) / 60.),
+                ("rolling", &|e| 0.8 * (e / 9.).sin()),
+            ];
+            for (name, g) in grounds {
+                let ground = |e: f64, _: f64| Some(g(e));
+                let placed = set.place_line(&[[0., 3.], [60., 3.]], &[height, height], &spec, &ground, &|_| true);
+                let (wander, step) = wander_and_step(&set, &placed, g);
+                eprintln!("{species:?} {name}: wander {wander:.3} step {step:.3}");
+                assert!(step < 0.08, "{species:?} {name}: a joint steps {step:.3}");
+                // A clipped top follows the ground within a few centimetres; a rough one wanders by its levels.
+                assert!(shag > 0. || wander < 0.25, "{species:?} {name}: {wander:.3}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_rough_rows_top_wanders_by_a_tenth_of_its_height() {
+        let set = clip_set(Species::ClipLane, 0.8, false);
+        let spec = Spec { species: Some(Species::ClipLane), trimmed: Some(false) };
+        let mut ranges = Vec::new();
+        for row in 0..6 {
+            let n = 100. * f64::from(row) + 3.;
+            let placed = set.place_line(&[[0., n], [60., n]], &[1.6, 1.6], &spec, &|_, _| Some(0.), &|_| true);
+            ranges.push(wander_and_step(&set, &placed, &|_| 0.).0 / 1.6);
+        }
+        let mean = ranges.iter().sum::<f64>() / ranges.len() as f64;
+        eprintln!("WANDER {ranges:.3?}");
+        // +-10-15 % of the height: a range of 0.2-0.3 of it (at 0.06 and a level of 0.1 the top ran near level).
+        assert!((0.2..=0.32).contains(&mean), "{ranges:?}");
     }
 
     #[test]
