@@ -177,14 +177,27 @@ pub fn clip_ways(ways: Vec<Way>, edits: &ed::Edits) -> Vec<Way> {
         .collect()
 }
 
-/// Drops the trees and the shrubs the discs cover; returns how many of each.
-pub fn drop_trees(placements: &mut Vec<TreePlacement>, edits: &ed::Edits) -> (usize, usize) {
+/// Drops the trees and the shrubs the discs cover; returns how many of each. A hand `tree_adds` entry a disc takes is
+/// logged in `warnings`: a disc centred on a hand oak took it with the survey's crowns round it (Theux 4.49 km).
+pub fn drop_trees(
+    placements: &mut Vec<TreePlacement>,
+    edits: &ed::Edits,
+    warnings: &mut Vec<String>,
+) -> (usize, usize) {
     let (mut trees, mut shrubs) = (0, 0);
     placements.retain(|t| {
         let shrub = t.kind == TreeKind::Shrub;
         let gone = edits.drops(if shrub { ed::Class::Shrubs } else { ed::Class::Trees }, t.e, t.n);
         if gone {
             *if shrub { &mut shrubs } else { &mut trees } += 1;
+            if t.source == crate::trees::Source::Added {
+                warnings.push(format!(
+                    "edits: a remove disc takes the hand-added {} at {:.1}, {:.1} (tree_adds)",
+                    t.kind.name(),
+                    t.e,
+                    t.n
+                ));
+            }
         }
         !gone
     });
@@ -791,7 +804,7 @@ mod tests {
         let mut edits = ed::Edits::new("TM_test");
         edits.remove.push(ed::Remove { e: 0., n: 0., r: 3., what: vec![ed::Class::Trees, ed::Class::Shrubs] });
         edits.remove.push(ed::Remove { e: 30., n: 0., r: 3., what: vec![ed::Class::Trees] });
-        assert_eq!(drop_trees(&mut placements, &edits), (2, 1));
+        assert_eq!(drop_trees(&mut placements, &edits, &mut Vec::new()), (2, 1));
         assert_eq!(placements.len(), 1);
     }
 
@@ -863,7 +876,9 @@ mod tests {
         // A removal disc over the remaining add drops it (discs run after the entries).
         let mut discs = ed::Edits::new("t");
         discs.remove.push(ed::Remove { e: 300., n: 300., r: 6., what: vec![ed::Class::Trees] });
-        assert_eq!(drop_trees(&mut placements, &discs), (1, 0));
+        let mut warnings = Vec::new();
+        assert_eq!(drop_trees(&mut placements, &discs, &mut warnings), (1, 0));
+        assert_eq!(warnings, ["edits: a remove disc takes the hand-added conifer at 300.0, 300.0 (tree_adds)"]);
         assert!(placements.iter().all(|t| t.e != 300.));
         // The generated tree and the hedge row otherwise stand.
         assert!(placements.iter().any(|t| t.e == 0.));
