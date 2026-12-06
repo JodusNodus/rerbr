@@ -182,8 +182,7 @@ pub struct Names {
 pub(crate) fn gain_texture(dir: &Path) -> Result<Vec<u8>, String> {
     let file = crate::road::find_diffuse(dir)?;
     let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-    let (w, h, mut rgba) =
-        rbr_btb_writer::textures::decode(&bytes).ok_or_else(|| format!("{}: not an image", file.display()))?;
+    let (w, h, mut rgba) = rbr_image::decode(&bytes).ok_or_else(|| format!("{}: not an image", file.display()))?;
     let luma = |t: &[u8]| 0.2126 * f32::from(t[0]) + 0.7152 * f32::from(t[1]) + 0.0722 * f32::from(t[2]);
     let mean = rgba.chunks_exact(4).map(luma).sum::<f32>() / (rgba.len() / 4).max(1) as f32;
     // Stone photos have pale mortar: its highlights are compressed (x / (1 + x)) so joints read as light grey, not
@@ -203,7 +202,7 @@ pub(crate) fn gain_texture(dir: &Path) -> Result<Vec<u8>, String> {
         t[..3].fill(v);
         t[3] = 255;
     }
-    Ok(rbr_btb_writer::textures::encode(false, w, h, rgba))
+    Ok(rbr_image::encode(false, w, h, rgba))
 }
 
 /// The stone photos whose highlights [`gain_texture`] compresses.
@@ -508,8 +507,7 @@ enum Warm {
 fn gain(dir: &Path, strength: f32, chroma: f32, warm: Warm) -> Result<Vec<u8>, String> {
     let file = crate::road::find_diffuse(dir)?;
     let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-    let (w, h, mut rgba) =
-        rbr_btb_writer::textures::decode(&bytes).ok_or_else(|| format!("{}: not an image", file.display()))?;
+    let (w, h, mut rgba) = rbr_image::decode(&bytes).ok_or_else(|| format!("{}: not an image", file.display()))?;
     let n = (rgba.len() / 4).max(1) as f32;
     let mut mean = [0f32; 3];
     for t in rgba.chunks_exact(4) {
@@ -549,9 +547,9 @@ fn gain(dir: &Path, strength: f32, chroma: f32, warm: Warm) -> Result<Vec<u8>, S
                 turned[(x * h + y) * 4..][..4].copy_from_slice(&rgba[(y * w + x) * 4..][..4]);
             }
         }
-        return Ok(rbr_btb_writer::textures::encode(false, h as u32, w as u32, turned));
+        return Ok(rbr_image::encode(false, h as u32, w as u32, turned));
     }
-    Ok(rbr_btb_writer::textures::encode(false, w, h, rgba))
+    Ok(rbr_image::encode(false, w, h, rgba))
 }
 
 /// A material for `ReRbrLayerHeight` from the folder's photos, a DXT5: the colour (`*diff*`) times the folder's
@@ -567,7 +565,7 @@ pub(crate) fn material_texture(dir: &Path, flat_height: bool) -> Result<Vec<u8>,
 fn material(dir: &Path, flat_height: bool, keep: f32) -> Result<Vec<u8>, String> {
     let read = |file: &Path| {
         let bytes = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
-        rbr_btb_writer::textures::decode(&bytes).ok_or_else(|| format!("{}: not an image", file.display()))
+        rbr_image::decode(&bytes).ok_or_else(|| format!("{}: not an image", file.display()))
     };
     let (w, h, mut rgba) = read(&crate::road::find_diffuse(dir)?)?;
     if let Some(grade) = material_grade(dir)? {
@@ -608,7 +606,7 @@ fn material(dir: &Path, flat_height: bool, keep: f32) -> Result<Vec<u8>, String>
         }
         _ => rgba.chunks_exact_mut(4).for_each(|t| t[3] = 128),
     }
-    Ok(rbr_btb_writer::textures::encode(true, w, h, rgba))
+    Ok(rbr_image::encode(true, w, h, rgba))
 }
 
 /// Colours of the folder's material (`*diff*` times its grade, display RGB) for the grass atlas's blades: its pixels at
@@ -617,9 +615,9 @@ pub(crate) fn material_samples(dir: &Path) -> Result<Vec<[f32; 3]>, String> {
     let file = crate::road::find_diffuse(dir)?;
     let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
     let (mut w, mut h, mut rgba) =
-        rbr_btb_writer::textures::decode(&bytes).ok_or_else(|| format!("{}: not an image", file.display()))?;
+        rbr_image::decode(&bytes).ok_or_else(|| format!("{}: not an image", file.display()))?;
     while w > 64 && h > 64 {
-        (w, h, rgba) = rbr_btb_writer::textures::half(w, h, &rgba);
+        (w, h, rgba) = rbr_image::half(w, h, &rgba);
     }
     let grade = material_grade(dir)?.unwrap_or([1.; 3]);
     let mut colours: Vec<[f32; 3]> =
@@ -868,7 +866,7 @@ mod tests {
         let height: Vec<u8> =
             (0..16 * 16).flat_map(|i| [(60 + (i % 16) * 4) as u8; 3].into_iter().chain([255])).collect();
         write_png(&dir.join("x_diff.png"), 16, 16, &colour);
-        let flat = |bytes: &[u8]| rbr_btb_writer::textures::decode(bytes).unwrap().2;
+        let flat = |bytes: &[u8]| rbr_image::decode(bytes).unwrap().2;
         // No height map: the alpha is the middle.
         let plain = flat(&material_texture(&dir, false).unwrap());
         assert!(plain.chunks_exact(4).all(|t| t[3] == 128 && t[1] > t[0] && t[0] > t[2]), "{:?}", &plain[..4]);

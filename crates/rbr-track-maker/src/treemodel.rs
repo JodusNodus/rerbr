@@ -10,8 +10,8 @@
 //! The mesh method ([`Method::MESH`], behind `--near-mesh`) keeps the source's own geometry: the solids decimated
 //! per part with their bark textures, and the foliage decimated by dropping leaf cards, keeping their alpha-cut
 //! textures and orientation, instead of voxel quads.
-use rbr_btb_writer::textures::Image;
 use rbr_btb_writer::trees::{render, Lod, ModelPart, Prototype, Sampler, SourcePart};
+use rbr_image::Image;
 use std::collections::{HashMap, HashSet};
 
 /// How a near model is built: the classic flat-colour trunk and sparse quads, the detailed bark-textured one, or the

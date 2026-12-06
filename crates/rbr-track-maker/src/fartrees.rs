@@ -5,7 +5,7 @@
 //! for clumps), which the build draws as crossed cards of the existing models, out to the far ring.
 use crate::trees::{Kind, TreePlacement};
 use rbr_btb_writer::assembly::{self, Builder};
-use rbr_btb_writer::{materials, textures, trees as shared};
+use rbr_btb_writer::{materials, trees as shared};
 
 /// One band of far trees: plan distance from the road's line, metres between trees, and the trees' size gain (a far
 /// tree stands for its neighbours: bigger and sparser, so the wood keeps its volume and the card count falls).
@@ -435,7 +435,7 @@ pub fn write(
         protos.push((key, p));
     }
     let atlas = Atlas::pack(&protos);
-    let texture = output.1.put(textures::encode(true, atlas.w, atlas.h, atlas.rgba.clone()), "dds")?;
+    let texture = output.1.put(rbr_image::encode(true, atlas.w, atlas.h, atlas.rgba.clone()), "dds")?;
     let material = "tmf\\trees".to_owned();
     materials::section(output.2, &material, &texture, true);
     output.3.push(material.clone());

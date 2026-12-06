@@ -242,7 +242,7 @@ triggers terminal AI trimming. Format, clippy and 13 tests pass, including all 1
   316.8 s, through the seam (`cause=Format`, max 1.4 m off the driveline, no false start). The layout's own gates and
   countdown placement were not compared.
 - Gunma's grass (`ksMultilayer`, 47,639 triangles) first rendered as flat white-grey patches on the verges although the report
-  listed no missing textures: its mask is an uncompressed A8R8G8B8 DDS, `textures::decode` could not read it, the bake
+  listed no missing textures: its mask is an uncompressed A8R8G8B8 DDS, `rbr_image::decode` could not read it, the bake
   returned `None` and the near-white diffuse was kept (`base_diffuse_only`). `decode` now falls back to `legacy_dds`
   (moved from `material.rs` to `rbr-btb-writer`'s `textures.rs`); both multilayer shaders bake and the verges are grass. Earlier
   stages whose multilayer masks are legacy DDS fell back the same way and are worth reconverting; the report's
@@ -296,7 +296,7 @@ date are still mirrored until they are converted again.
   `uv * mult` for `_objsp` (a per-axis pair, stored after the property's scalar) and at the world `(x,z) * mult` for the
   others. `multilayer::bake` writes the sum at the larger of the diffuse and mask sizes. World-space detail is
   baked with the mesh's average metres per UV unit (right scale, not exact position), and detail finer than the
-  baked pixel becomes its average. The multilayer, detail and far-tile bakes are BC7 (`textures::encode_bc7`, intel_tex_2
+  baked pixel becomes its average. The multilayer, detail and far-tile bakes are BC7 (`rbr_image::encode_bc7`, intel_tex_2
   `very_fast`): DXT1's 5:6:5 endpoints tinted smooth near-grey ground magenta and green (up to 35 % of a bake's texels
   more than 4/255 off in hue, 0.1 % in BC7). Roure `rbdo`: 28 s to 34 s, Textures.zip 699 MB to 884 MB, same 128
   textures. intel_tex_2's prebuilt library needs the C++ runtime named on Linux and macOS (rbr-ac-tracks build.rs). Materials whose textures exceed 4096 px (Mont Ventoux's, CréQuy's 109 MB
@@ -368,7 +368,7 @@ driveline points (`scripts/btb-shots.py`), against the previous build's stage.
 - `useDetail` 1 in `ksPerPixelMultiMap` and `_NMDetail` shades `diffuse * lerp(detail(uv * detailUVMultiplier), 1,
   diffuse.a)` on all four channels (the compiled `_ps.fxo` of both). `detail::bake` writes one repeat of the diffuse at the
   detail's resolution, at most 4096 px. The diffuse's alpha is the detail mask there: an opaque DXT1 encode turned texels
-  under half alpha into transparent black (Glava Zete's guardrails and walls were black), so `textures::encode` now
+  under half alpha into transparent black (Glava Zete's guardrails and walls were black), so `rbr_image::encode` now
   ignores alpha for DXT1.
 - World-space multilayer ground baked once per material had a texel of metres on Riudecanyes' road: a grey smear. It is
   now baked per drawn tile (`multilayer::bake_tile`): each texel takes the source UV for the diffuse and mask and the world
@@ -838,7 +838,7 @@ Evidence: the compiled AC shaders (`system/shaders/win/*_ps.fxo`, disassembled w
   weighted `SHEEN_STRENGTH` (0.1 after the low-sun calibration). Known: a patch decal lying on the road (Roure 6.5 km) takes no sheen.
 - Road material the collision calls gravel or dirt within 8 m of tarmac takes the tarmac's sheen (`puddles::mark_sheen`): Roure's shoulders showed as a dark band. Not fixed, accepted: Roure's visual-only road pad (6.5 km, over grass collision) and kerb strip (5 km, over wall collision), which carry no tarmac under them; cut-outs and blended decals take no sheen.
 - Into-sun glare (Sa Calobra 07:35, rock and wall recreations): the glare came from the Blinn-Phong highlight (`ksSpecular` 1, EXP 10) staying at 1 - weight under the sheen, not from the retail `with_specular` (which never runs on converted draws: they have a highlight). The sheen now replaces the highlight on tarmac. Road medians (grey of 255; diffuse alone / 0.35 / 0.5 / 1.0): rock near 7 / 88 / 118 / 191, mid 20 / 87 / 114 / 183 (mid/near 0.96 to 0.99, AC's about 1.1); wall near 19 / 42 / 51 / 81 (AC 59). `SHEEN_STRENGTH` 0.5, later 0.1 (above).
-- Haze (ours, 2026-11-19): every import writes `settings.ini` `[ReRbrAir]` `fog_color=0.74, 0.68, 0.62` and
+- Haze (ours, 2026-11-19; superseded 2026-12-03: `fog_color`, `aerosol` and `reach` are no longer read, the country's climate sets the clear air, `notes/renderer.md`): every import writes `settings.ini` `[ReRbrAir]` `fog_color=0.74, 0.68, 0.62` and
   `aerosol=0.2` and `mist=0` (`SETTINGS_INI`; see `notes/renderer.md`), so the sky and distance read warm grey instead of map 41's
   clean blue. Roure rbcl 13:00 stays mild (sky blue in clear gaps, pale only near the horizon). Sa Calobra 07:35 at 0.2:
   wall sky (201,206,211) top, (208,213,218) horizon (0.3: (200,206,212), (210,214,215); AC (187,196,211), (208,208,210)).

@@ -1,4 +1,4 @@
-// Particle billboards (`particles/gpu.rs`): one instance per particle, a quad from its centre and two half axes,
+// Particle billboards (`particles/gpu.rs`): one instance per drawn particle, a quad from its centre and two half axes,
 // textured from the sprite array, lit by the stage's ambient and sun, hazed like the stage, blended premultiplied so
 // that alpha-blended and additive particles share one sorted draw.
 
@@ -39,14 +39,16 @@ fn blended_alpha(rgb: vec3<f32>, alpha: f32) -> f32 {
 @group(0) @binding(1) var sprites: texture_2d_array<f32>;
 @group(0) @binding(2) var sprite_sampler: sampler;
 
-struct Instance {
-    @location(0) centre: vec3<f32>,
-    @location(1) layer: f32,
-    @location(2) axis_u: vec3<f32>,
-    @location(3) additive: f32,
-    @location(4) axis_v: vec3<f32>,
-    @location(5) color: vec4<f32>,
+// The billboards the compute built (`particles_sim.wgsl`): centre and layer, axis u and kind, axis v, colour; drawn in
+// the order of the sorted keys' slots.
+struct Billboard {
+    centre: vec4<f32>,
+    axis_u: vec4<f32>,
+    axis_v: vec4<f32>,
+    color: vec4<f32>,
 };
+@group(0) @binding(3) var<storage, read> billboards: array<Billboard>;
+@group(0) @binding(4) var<storage, read> order: array<vec2<u32>>;
 
 struct Out {
     @builtin(position) position: vec4<f32>,
@@ -82,43 +84,27 @@ fn haze_at(world: vec3<f32>) -> f32 {
 }
 
 @vertex
-fn vs_main(@builtin(vertex_index) corner: u32, instance: Instance) -> Out {
+fn vs_main(@builtin(vertex_index) corner: u32, @builtin(instance_index) drawn: u32) -> Out {
+    let instance = billboards[order[drawn].y];
     let x = f32(corner & 1u) * 2.0 - 1.0;
     let y = f32((corner >> 1u) & 1u) * 2.0 - 1.0;
-    let world = instance.centre + instance.axis_u * x + instance.axis_v * y;
+    let world = instance.centre.xyz + instance.axis_u.xyz * x + instance.axis_v.xyz * y;
     var out: Out;
     out.position = frame.view_projection * vec4<f32>(world, 1.0);
     out.uv = vec2<f32>(x * 0.5 + 0.5, 0.5 - y * 0.5);
-    out.layer = i32(instance.layer);
+    out.layer = i32(instance.centre.w);
     out.color = instance.color;
-    out.additive = instance.additive;
+    out.additive = instance.axis_u.w;
     out.haze = haze_at(world);
     out.world = world;
-    out.across = normalize(instance.axis_u);
-    out.up = normalize(instance.axis_v);
-    out.radius = max(length(instance.axis_u), length(instance.axis_v));
-    out.centre = instance.centre;
+    out.across = normalize(instance.axis_u.xyz);
+    out.up = normalize(instance.axis_v.xyz);
+    out.radius = max(length(instance.axis_u.xyz), length(instance.axis_v.xyz));
+    out.centre = instance.centre.xyz;
     return out;
 }
 
-@fragment
-fn fs_main(in: Out) -> @location(0) vec4<f32> {
-    return flat_colour(in, textureSample(sprites, sprite_sampler, in.uv, in.layer));
-}
-
-fn flat_colour(in: Out, texel: vec4<f32>) -> vec4<f32> {
-    let alpha = texel.a * in.color.a;
-    var rgb = graded(texel.rgb * in.color.rgb * frame.light.rgb);
-    if (in.additive > 0.5) {
-        // Additive light fades with the haze rather than turning fog-coloured.
-        return vec4<f32>(linear(rgb) * alpha * (1.0 - in.haze), 0.0);
-    }
-    rgb = mix(rgb, frame.fog_color.rgb, in.haze);
-    let blended = blended_alpha(rgb, alpha);
-    return vec4<f32>(linear(rgb) * blended, blended);
-}
-
-// Particles lit and soft (renderer addition, `effects.rs`, `Enhance::particles`; not the game's look). Each sprite
+// Particles lit and soft (renderer addition, `effects.rs`; not the game's look). Each sprite
 // is shaded as a soft ball: a normal from its uv; the sky's light from above and the ground's darker bounce from
 // below (`BOUNCE`); the sun wrapped round (`WRAP`), shaded by its cascades (dust in a tree's shadow is darker), dimmed
 // through the ball's dense middle (`SELF_SHADOW`) and scattered forward toward the eye where it is thin (`SCATTER`,
@@ -314,11 +300,7 @@ fn fs_soft(in: Out) -> @location(0) vec4<f32> {
     } else {
         rgb = graded(texel.rgb * in.color.rgb * (effects.ambient.rgb * sky + effects.sun_colour.rgb * sun + lamps));
     }
-    if (VOLUMETRICS) {
-        rgb = volume_lit_rgb(in.world, in.position, rgb);
-    } else {
-        rgb = mix(rgb, frame.fog_color.rgb, in.haze);
-    }
+    rgb = volume_lit_rgb(in.world, rgb);
     let blended = blended_alpha(rgb, alpha);
     return vec4<f32>(linear(rgb) * blended, blended);
 }
@@ -373,34 +355,10 @@ fn volume_march(world: vec3<f32>) -> VolumeFog {
     return fog;
 }
 
-// The volume's in-scattering and transmittance to whatever the frame shows at `clip` (the post pass's share
-// there): the lit froxels marched to the background's depth, like the composite's march (`volume_march` in
-// `post.wgsl`), or nothing over sky, where the composite applies none either.
-fn volume_share(clip: vec4<f32>) -> VolumeFog {
-    // `clip` is the fragment's framebuffer position (`scene_distance`'s convention).
-    let depth = textureLoad(effects_depth, clamp(vec2<i32>(clip.xy), vec2<i32>(0), vec2<i32>(textureDimensions(effects_depth)) - 1), 0);
-    var fog = VolumeFog(vec3<f32>(0.0), vec3<f32>(0.0), 1.0);
-    if (depth <= 0.0) {
-        return fog;
-    }
-    let uv = clip.xy * effects.screen.zw;
-    let w = effects.inverse_view_projection * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
-    let dist = min(distance(w.xyz / w.w, effects.eye.xyz), VOLUME_FAR);
-    for (var k = 0; k < 8; k++) {
-        fog = volume_step(fog, uv, volume_slice(dist * (f32(k) + 0.5) / 8.0), dist / 8.0);
-    }
-    return fog;
-}
-
-// `rgb` (display) at `world` through the volume, pre-compensated for the post pass: the composite applies the
-// background's share over this pixel (`fs_pre_fog`: the air mixed over the display colour, the dust and the lamps
-// added in linear), so the shader takes it back out for the particle's own share, which the composite then
-// restores (exactly for an opaque particle; the blend of a thin one is linear while the air's mix is not, close
-// enough for the thin ones). `clip` is the fragment's clip position, for the composite's share at its pixel.
-fn volume_lit_rgb(world: vec3<f32>, clip: vec4<f32>, rgb: vec3<f32>) -> vec3<f32> {
+// `rgb` (display) at `world` through the volume, fogged to its own depth, whole: the particle's alpha adds its coverage
+// to the frame's glass mask (`pipelines::alpha_writes`), which keeps the composite's fog off it (`volume_march` in
+// `post.wgsl`), over the frame, at half size laid over it, or in the upscaling's frame alike.
+fn volume_lit_rgb(world: vec3<f32>, rgb: vec3<f32>) -> vec3<f32> {
     let marched = volume_march(world);
-    let fog = volume_share(clip);
-    let want = linear(rgb * marched.transmittance + marched.air) + marched.own;
-    let shown = pow(max(want - fog.own, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2));
-    return (shown - fog.air) / max(fog.transmittance, 0.02);
+    return pow(linear(rgb * marched.transmittance + marched.air) + marched.own, vec3<f32>(1.0 / 2.2));
 }

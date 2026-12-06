@@ -9,7 +9,7 @@ use crate::corridor::Corridor;
 use crate::geometry::{bounds, lod_padding, scenery_tile, Triangle};
 use crate::materials;
 use crate::objects::Objects;
-use crate::textures::{self, Image};
+use rbr_image::Image;
 use std::collections::BTreeMap;
 
 /// Vertical cards drawn for each tree, at equal angles about its axis.
@@ -776,14 +776,14 @@ fn write_in(
             // only (the textures are not read again), so the whole set's textures are not held twice while writing.
             let made = load(tree.model).and_then(|mut p| {
                 let (w, h, rgba) = p.atlas.clone();
-                let texture = bank.put(textures::encode(true, w, h, rgba), "dds")?;
+                let texture = bank.put(rbr_image::encode(true, w, h, rgba), "dds")?;
                 let name = format!("{prefix}\\tree_{}", prototypes.len());
                 materials::section(materials, &name, &texture, true);
                 names.push(name.clone());
                 let mut parts = Vec::new();
                 for (i, part) in p.parts.iter_mut().enumerate() {
                     let (w, h, rgba) = std::mem::take(&mut part.texture);
-                    let texture = bank.put(textures::encode(true, w, h, rgba), "dds")?;
+                    let texture = bank.put(rbr_image::encode(true, w, h, rgba), "dds")?;
                     let name = format!("{prefix}\\tree_{}_{i}", prototypes.len());
                     materials::section(materials, &name, &texture, true);
                     names.push(name.clone());
@@ -793,7 +793,7 @@ fn write_in(
                 let mut reduced = Vec::new();
                 for (i, part) in p.lod.reduced.iter_mut().enumerate() {
                     let (w, h, rgba) = std::mem::take(&mut part.texture);
-                    let texture = bank.put(textures::encode(true, w, h, rgba), "dds")?;
+                    let texture = bank.put(rbr_image::encode(true, w, h, rgba), "dds")?;
                     let name = format!("{prefix}\\tree_{}_r{i}", prototypes.len());
                     materials::section(materials, &name, &texture, true);
                     names.push(name.clone());
@@ -894,7 +894,7 @@ fn write_in(
         let made: Vec<(&str, &Prototype)> =
             prototypes.iter().filter_map(|(key, made)| made.as_ref().map(|(p, ..)| (*key, p))).collect();
         let (atlas, rects) = packed(&made.iter().map(|(_, p)| &p.atlas).collect::<Vec<_>>());
-        let texture = bank.put(textures::encode(true, atlas.0, atlas.1, atlas.2), "dds")?;
+        let texture = bank.put(rbr_image::encode(true, atlas.0, atlas.1, atlas.2), "dds")?;
         let material = format!("{prefix}\\trees_packed");
         materials::section(materials, &material, &texture, true);
         names.push(material.clone());

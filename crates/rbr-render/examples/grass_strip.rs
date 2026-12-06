@@ -17,8 +17,8 @@
 
 use glam::{Vec2, Vec3, Vec3Swizzles};
 use rbr_formats::data::Data;
-use rbr_formats::dds::{self, Format};
-use rbr_render::stage::{self, Anchor, Image, Layer, Selection, TextureRef};
+use rbr_formats::dds;
+use rbr_render::stage::{self, Image, Layer, Selection, TextureRef};
 use std::collections::HashMap;
 use std::error::Error;
 use std::path::PathBuf;
@@ -46,14 +46,7 @@ impl Texels {
         let levels = dds.levels();
         let level = levels.iter().find(|l| l.width <= WIDEST).or(levels.last())?;
         let (width, height) = (level.width.max(4) as usize, level.height.max(4) as usize);
-        let mut rgba = vec![0; width * height * 4];
-        match dds.format {
-            Format::Dxt1 => texpresso::Format::Bc1.decompress(level.data, width, height, &mut rgba),
-            Format::Dxt3 => texpresso::Format::Bc2.decompress(level.data, width, height, &mut rgba),
-            Format::Dxt5 => texpresso::Format::Bc3.decompress(level.data, width, height, &mut rgba),
-            Format::Rgba8 => rgba = level.data.to_vec(),
-            Format::Bc7 => return None,
-        }
+        let rgba = rbr_image::dds_level_rgba(dds.format, level.data, width as u32, height as u32);
         (rgba.len() >= width * height * 4).then_some(Texels { width, height, rgba })
     }
 
@@ -169,7 +162,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             (-r..=r).flat_map(move |x| (-r..=r).map(move |z| (c.x as i32 + x, c.y as i32 + z)))
         })
         .collect();
-    for m in s.meshes.iter().filter(|m| m.anchor == Anchor::World && m.layer == Layer::Solid) {
+    for m in s.meshes.iter().filter(|m| m.layer == Layer::Solid) {
         for d in m.draws.iter().filter(|d| d.state.alpha_ref.is_none() && d.lod != stage::Lod::Far) {
             for t in m.indices[d.indices.clone()].chunks_exact(3) {
                 let v = [0, 1, 2].map(|k| &m.vertices[t[k] as usize]);

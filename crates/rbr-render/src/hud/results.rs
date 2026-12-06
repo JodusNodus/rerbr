@@ -6,7 +6,7 @@ use rbr_gameplay::flow::FlowMode;
 use rbr_gameplay::pause_menu::{self, Item, MenuState};
 use rbr_recording::menu::Menu as Record;
 
-use super::pause::Nav;
+use rbr_input::nav::Nav;
 
 const BUTTON: Vec2 = Vec2::new(220.0, 42.0);
 const GAP: f32 = 12.0;

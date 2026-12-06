@@ -12,8 +12,8 @@
 use super::mesh::{Draw, DrawState, Highlight, Layer, Layers, Light, Lod, Mesh, NormalMap, Sheen, Surface, Vertex};
 use super::placed::{self, bounds_and_cell, Instance, AMBIENT};
 use super::{
-    Address, Anchor, Cover, Error, GrassFx, GrassOccluder, LoadReport, Pose, Selection, Sky, Stage, StageTexture,
-    TextureName, TextureRef, TextureSet, Tint,
+    Address, Cover, Error, GrassFx, GrassOccluder, LoadReport, Pose, Selection, Sky, Stage, StageTexture, TextureName,
+    TextureRef, TextureSet, Tint,
 };
 use crate::atmosphere::Atmosphere;
 use glam::{Vec3, Vec3Swizzles};
@@ -57,10 +57,8 @@ const SOLID_REF: u8 = 199;
 /// The alpha test of a cut-out texture's one draw (ours): the half-covered contour of the original's blended fringe.
 /// Blended, the fringe wrote no depth, and the temporal anti-aliasing carried it by what lay behind: plants ghosted.
 const CUTOUT_REF: u8 = 127;
-/// How far over the driveline an author's own sky dome passes, metres: a mesh with faces that far over each of
-/// [`DOME_POINTS`] points of it is drawn as the sky ([`Layer::Sky`]).
-const DOME_CLEARANCE: f32 = 50.0;
-/// The driveline points a dome must pass over.
+/// The driveline points a dome must pass over: an author's own sky dome is a mesh with faces
+/// [`crate::sky_dome::CLEARANCE`] over each, drawn as the sky ([`Layer::Sky`]).
 const DOME_POINTS: usize = 5;
 /// How far, metres, a converted stage's drawn triangle may lie off its collision ground and still be on it
 /// ([`on_ground`]).
@@ -145,11 +143,11 @@ pub(super) fn load(maps: &Path, name: &str, selection: Selection) -> Result<Stag
     let mut grass_fx = scene.grass.clone().map(|settings| {
         let texture = texture(&settings.texture);
         let cover = settings.cover.as_ref().and_then(|(file, rect)| {
-            let (width, height, pixels) = scene.textures.bytes(file).and_then(|b| rbr_btb::scene::decode_image(&b))?;
+            let (width, height, pixels) = scene.textures.bytes(file).and_then(|b| rbr_image::decode_image(&b))?;
             let texels = pixels.chunks_exact(4).map(|p| p[0]).collect();
             // Its colour map, where the stage ships one (RGB over the same rectangle).
             let tint = settings.tint.as_ref().and_then(|(file, mix)| {
-                let (w, h, pixels) = scene.textures.bytes(file).and_then(|b| rbr_btb::scene::decode_image(&b))?;
+                let (w, h, pixels) = scene.textures.bytes(file).and_then(|b| rbr_image::decode_image(&b))?;
                 let rgb = pixels.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
                 Some(Tint { size: [w as usize, h as usize], rgb, mix: *mix })
             });
@@ -211,7 +209,6 @@ pub(super) fn load(maps: &Path, name: &str, selection: Selection) -> Result<Stag
                 .then_some(Surface { normal, highlight, sheen, light, layers });
             let state = |alpha_ref, blend| DrawState {
                 textures: [first, second],
-                shadow: None,
                 address: [Address::Wrap; 2],
                 second_texture: second.is_some(),
                 alpha_ref,
@@ -382,21 +379,19 @@ pub(super) fn load(maps: &Path, name: &str, selection: Selection) -> Result<Stag
     let collision = super::mark_wet_roads(&mut meshes, maps, name, selection, Some(&roads), loaded);
     phases::mark("stage: roads, wet roads");
 
-    // The sky is the sky map's (`rbr_btb::stage::SKY_MAP`): its section by the row's own words, in the retail
-    // `TrackSettings.ini`; without a row, its variant M's pick by the weather.
+    // The weather is the sky map's (`rbr_btb::stage::SKY_MAP`): the row's own words; without a row, its variant M's
+    // pick by the weather.
     let sky = selection.sky.and_then(Sky::named);
     let mut atmosphere = Atmosphere::load(rbr_btb::stage::SKY_STAGE, selection.weather.as_str(), sky.as_deref());
     if scene.sun_direction.is_some() {
         atmosphere.sun_direction = sun;
+        atmosphere.stated_sun = Some(sun);
     }
     if let Some(air) = scene.air {
         atmosphere.grade = air.grade.as_ref().and_then(|file| {
-            let (width, height, pixels) = scene.textures.bytes(file).and_then(|b| rbr_btb::scene::decode_image(&b))?;
+            let (width, height, pixels) = scene.textures.bytes(file).and_then(|b| rbr_image::decode_image(&b))?;
             (pixels.len() == crate::post::GRADE_BYTES && (width, height) == (32, 256)).then(|| pixels.into())
         });
-        atmosphere.haze_hue = air.fog_color.map(Vec3::from);
-        atmosphere.aerosol = air.aerosol;
-        atmosphere.haze_reach = air.reach.filter(|r| *r > 0.0);
         atmosphere.mist = air.mist;
         atmosphere.sky_tint = air.sky_tint;
         atmosphere.saturation = air.saturation;
@@ -543,14 +538,14 @@ fn model_vertices(mesh: &scene::Mesh, plan: &Plan) -> Vec<Vertex> {
         .collect()
 }
 
-/// Whether the triangles pass [`DOME_CLEARANCE`] over each of `points` (stage x and z): an author's sky dome, which,
+/// Whether the triangles pass [`crate::sky_dome::CLEARANCE`] over each of `points` (stage x and z): an author's sky dome, which,
 /// drawn as the stage, roofed it for the sun's shadows and the sky's occlusion (Cueva Santa, Savo).
 fn roofs(vertices: &[Vertex], indices: &[u32], points: &[Vec3]) -> bool {
     let at = |i: u32| Vec3::from(vertices[i as usize].position);
     let over = |p: &Vec3| {
         indices.chunks_exact(3).any(|t| {
             crate::sky_dome::height_over(&[at(t[0]), at(t[1]), at(t[2])], p.xz())
-                .is_some_and(|y| y > p.y + DOME_CLEARANCE)
+                .is_some_and(|y| y > p.y + crate::sky_dome::CLEARANCE)
         })
     };
     !points.is_empty() && points.iter().all(over)
@@ -690,7 +685,6 @@ impl Groups {
                 };
                 Mesh {
                     layer: group.layer,
-                    anchor: Anchor::World,
                     bounds,
                     cell,
                     vertices: group.vertices,
@@ -711,7 +705,6 @@ mod tests {
     fn objects_out_of_the_sun_cascades_get_meshes_of_their_own() {
         let state = DrawState {
             textures: [None; 2],
-            shadow: None,
             address: [Address::Wrap; 2],
             second_texture: false,
             alpha_ref: Some(CUTOUT_REF),
@@ -742,7 +735,6 @@ mod tests {
     fn state() -> DrawState {
         DrawState {
             textures: [None; 2],
-            shadow: None,
             address: [Address::Wrap; 2],
             second_texture: false,
             alpha_ref: None,

@@ -27,8 +27,9 @@ fn fs_depth(@builtin(position) clip: vec4<f32>) -> @builtin(frag_depth) f32 {
     return nearest;
 }
 
-// The layer laid over the frame (`layer_at`). Where no particle reached, the frame stays as it is: no blend to pay
-// for.
+// The layer laid over the frame (`layer_at`), its coverage (one less the transmittance) added to the frame's glass
+// mask as the particles drawn at the frame's size add theirs. Where no particle reached, the frame stays as it is: no
+// blend to pay for.
 @fragment
 fn fs_composite(@builtin(position) clip: vec4<f32>) -> @location(0) vec4<f32> {
     let pixel = vec2<i32>(clip.xy);
@@ -36,5 +37,5 @@ fn fs_composite(@builtin(position) clip: vec4<f32>) -> @location(0) vec4<f32> {
     if (layer.empty) {
         discard;
     }
-    return layer.over;
+    return vec4<f32>(layer.over.rgb, 1.0 - layer.over.a);
 }

@@ -1,5 +1,5 @@
-//! The stage's plants, for the sun's shadows and the light through their leaves: renderer additions behind
-//! [`crate::renderer::Enhance::lighting`], not the game's look. A plant is a connected piece of an cut-out draw's
+//! The stage's plants, for the sun's shadows and the light through their leaves: renderer additions, not the
+//! game's look. A plant is a connected piece of an cut-out draw's
 //! triangles whose part of the texture is cut out ([`cut_out`]; rocks, fences and trunks are cut-out draws
 //! too, with opaque textures, and the object atlases hold the stage's spectators, rocks and vans next to cut-out
 //! texels). Grass (plants lower than [`GRASS`]) casts no sun shadow: its flat cards' shadows show how flat they are.
@@ -168,17 +168,12 @@ fn texels_at(stage: &Stage, texture: TextureRef, widest: u32) -> Option<(usize, 
     let dds = dds::parse(bytes).ok()?;
     let levels = dds.levels();
     let level = levels.iter().find(|level| level.width <= widest).or(levels.last())?;
-    let bc = match dds.format {
-        Format::Dxt1 => texpresso::Format::Bc1,
-        Format::Dxt3 => texpresso::Format::Bc2,
-        Format::Dxt5 => texpresso::Format::Bc3,
-        Format::Rgba8 => return Some((level.width as usize, level.data.to_vec())),
+    let (width, height) = match dds.format {
         Format::Bc7 => return None,
+        Format::Rgba8 => (level.width, level.height),
+        _ => (level.width.max(4), level.height.max(4)),
     };
-    let (width, height) = (level.width.max(4) as usize, level.height.max(4) as usize);
-    let mut rgba = vec![0; width * height * 4];
-    bc.decompress(level.data, width, height, &mut rgba);
-    Some((width, rgba))
+    Some((width as usize, rbr_image::dds_level_rgba(dds.format, level.data, width, height)))
 }
 
 /// Pieces taller than this, metres, are not tested for structures ([`Marks::structure`]): tree lines and snowy firs
@@ -636,9 +631,7 @@ pub fn plants(stage: &Stage) -> Plants {
     let mut out = Vec::new();
     let mut images = BTreeMap::new();
     for mesh in stage.meshes.iter().filter(|mesh| {
-        mesh.anchor == crate::stage::Anchor::World
-            && !mesh.draws.iter().all(|draw| draw.lod == crate::stage::Lod::Close)
-            && !crate::fences::is_fence(mesh)
+        !mesh.draws.iter().all(|draw| draw.lod == crate::stage::Lod::Close) && !crate::fences::is_fence(mesh)
     }) {
         let trees = trees(mesh, plant);
         // Per tree, its parts by texture, each with its vertices renumbered.
@@ -911,7 +904,7 @@ fn pieces<'a>(
 #[cfg(test)]
 mod tests {
     use super::{green, pieces, read_marks, structure, write_marks, Cut, Marks, DRAWN, GREEN};
-    use crate::stage::{Address, Anchor, Draw, DrawState, Layer, Lod, Mesh, Vertex};
+    use crate::stage::{Address, Draw, DrawState, Layer, Lod, Mesh, Vertex};
     use bytemuck::Zeroable;
     use glam::Vec3;
 
@@ -932,7 +925,6 @@ mod tests {
             .collect();
         let state = DrawState {
             textures: [None, None],
-            shadow: None,
             address: [Address::Wrap; 2],
             second_texture: false,
             alpha_ref: Some(127),
@@ -949,7 +941,6 @@ mod tests {
         };
         let mesh = Mesh {
             layer: Layer::Solid,
-            anchor: Anchor::World,
             bounds: None,
             cell: None,
             indices: vec![0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7],

@@ -319,7 +319,14 @@ Mechanics in `impact.rs` (the step's strongest emit, ranged set, scream).
 
 ## Co-driver
 
-Mechanics in `codriver.rs` (phrase, queue, damage calls, countdown). Word ids: `rbr_gameplay::markers`.
+Mechanics in `codriver.rs` (damage calls, countdown), in the built-in voice; the pace notes are a pack's (below).
+
+- 1.02's co-driver voice is gone (user, 2026-12-03: it cannot say all the pacenotes): `audio.dat`'s pace-note words
+  (`CoDriver.ini`, `Numbers.ini`, `Speech\PaceNote`, `Speech\Number`) and 1.02's phrasing of PCN1 callouts are not
+  read or played. Gameplay still emits the callouts (PCN1) at 1.02's timing. The built-in pack covers every retail
+  stage: over the 86 retail `.dls` files (9490 keys) every spoken id and modifier has a take; only ids 13, 21, 23
+  and 24 (distance key, start, split, end) have none, and 1.02 said nothing for them either. Every 1.02 range word
+  (30-1000) has a built-in call (scratch check, 2026-12-03, not in code).
 
 - Damage call 8 (`gearbox_broke`) comes from the step's `CSigCarDamageSpeech` emits (SND1 `speech`, a bit per code,
   counted by the pure watch at 0x4ae0d0), not the handler's speech ring: about 24 damage functors step the ring
@@ -328,12 +335,22 @@ Mechanics in `codriver.rs` (phrase, queue, damage calls, countdown). Word ids: `
 
 ## Custom co-driver
 
+`custom_codriver::Choice` is the one choice (the `--codriver-*` flags `Choice::set`, voice from `PaceNote.ini` when absent; no
+`--codriver-mod`, or the voice `1.02` an old command line names, plays the built-in pack: `Choice::resolve`,
+`builtin_plugin`, the player's folder's `codrivers/Built-in`, else the crate's `sounds/codriver`); `CustomCoDriver::load` and `load_for_hud` take `(data, stage, choice, callout_time)` and look up the stage's notes themselves. The viewer loads twice (sound and HUD live apart: the player owns its co-driver, the HUD one has no voice) from the same choice and callout time.
 Mechanics in `custom_codriver.rs` (window, spoken call, sticky rules, preview in `preview.rs`, HUD integration);
 pack layout in `rbr_formats::pacenote`.
 
 - Test install (2026-10-26): all 17 styles and both range sets load the same packages, so the voice decides the words
   (`Janne Laahanen EnNu A`: Descriptive ids on numbered takes, `six_left` for EASYLEFT); the launcher hides the style
   and range rows when the sets say the same (data observation, not in code).
+- A style is written for one voice's file names. On the test install the Janne pack rewrote every style to its own
+  packages, so `english/male/steve` (stock names: `hairpin_left.ogg`, `120.ogg`) has files for 139 of 539 calls and
+  says almost nothing, as the plugin would; Janne has 466. Nothing is filled from other packages: their ids mean other
+  corners per style. The launcher pairs each voice with its best style by `codriver::coverage` and lists a voice
+  under 60 % in every style as incomplete (steve here); the summary says so with a "Use the built-in voice" button,
+  and "this style is made for another voice" for a style picked under Advanced (2026-12-04,
+  [cameras-hud-launcher.md](cameras-hud-launcher.md)). What the game plays for a voice and style is unchanged.
 - Owned copies: Janne V3 with Tanner LuppisV3 loads 1,154 samples without a game install configured; a 40 s constant-speed
   preview gives the same 47 calls and byte-identical WAV as the source pack (local copied-pack review, 2026-10-22).
 - Built-in pack (2026-12-01, user decisions): Kokoro-82M's (Apache-2.0) voice bm_daniel, rendered offline by
@@ -359,10 +376,30 @@ pack layout in `rbr_formats::pacenote`.
   of them Estonian stages using 1103-1917 (not in code). A re-render gives the same audio for every clip but four,
   where the Whisper check picks another take (`bumps`, `care`, `one_thousand`, `to_three_plus`); the committed
   takes were kept.
-- With a custom pack active the countdown and the damage calls stay 1.02's (`Models::step`: the countdown passes
-  through, `damage_calls` always runs, the custom mod only replaces the callouts). Disc-less players (no
-  `audio.dat`) get pack speech but no damage calls: the bank holds only the embedded sounds without the retail
-  bank. The viewer HUD follows the pack's fired calls without an audio device (`use_custom_hud`).
+- Built-in call styles (2026-12-02): five styles in the one pack, as the RallySimFans plugin ships its own
+  (`config/pacenotes/<style>.ini`, the plugin's names, which the launcher's Corner numbers row labels): `Rbr.ini`
+  (default, as above), `Numeric-Swapped.ini` ("Left six"), `Numeric-Descending.ini` (six tightest, "Six left"),
+  `Numeric-Descending-Swapped.ini` and `Descriptive.ini` (Janne Laahanen's Words: Hairpin, Bad, Square, K, Medium,
+  Fast, Easy, Flat; "Easy left"). The 73 calls that say a corner grade (`GRADE` in `build_pack.py`: corners, plus
+  and minus, "tightens to", "to", scale grades) are restyled per style from `calls.tsv`'s phrases, each style with its own call names
+  (`NS_`, `ND_`, `NDS_`, `DE_` plus the plugin's) so `strings.ini` says each style's texts; every other call and the
+  ranges are shared (`packages/calls.ini`). Each style defines every id of the default (`tests/builtin_pack.rs`).
+  73 new clips (+0.6 MB), 14 of them not heard as written by Whisper ("K" is said "kay", "Right two" heard
+  "ride 2"; not checked by ear). Not offered: Simple (a voice folder's name in the model, so a second set of clips)
+  and Numeric B (Square among the numbers). A pack with several styles starts on its default, whatever sorts first
+  (`CodriverMods::style_for`); `build_pack.py` keeps clips already in `--out` (`--fresh` renders all).
+- No aliasing (2026-12-02, after a drive heard "hairpin" for the half-step corners): every call says its own words;
+  the plugin's `+` grades read as "<grade> plus" as its texts do (`1 Left+` MINUS, `Hairpin Left+` VERYSLOW, `5 Left+`
+  QUICK, `4 Left+` EM, `6 Left+` FLATMINUS; before, hairpin, hairpin, five, four, "flat minus"), and Go straight,
+  Caution water, Deep dip (Finnish "sumppu", guessed), Jump dab, Over jump dab, "extra long" (the plugin's profane
+  text), Scale plus/minus each got theirs. Calls that share words are the community's one-clip twins (`TWINS`, the
+  NIU and NOLINK variants); `build_pack.py` stops on any other repeat. Runtime: a call with no take is skipped,
+  never filled from another voice (`Voice::skipped`, logged once at load: `co-driver: voice V has no take for
+  A, B: skipped`); a note whose id the pack lacks is silent. `tests/builtin_pack.rs` checks every style: nothing
+  skipped, no shared clip but the twins.
+- The countdown and the damage calls are `codriver.rs`'s, in the built-in voice whatever the pack
+  (`CoDriverBank::builtin`, install or not). The viewer HUD follows the pack's fired calls without an audio device
+  (`use_custom_hud`).
 - TTS co-driver (5b, research; 2026-12-01): one complete voice, no mixing. `scripts/codriver-tts/`
   holds the generator input (`vocabulary.tsv`: 712 clips ranked by usage from the MyPacenotes
   census, phrase wording from RBR CoPilot's MIT English with numbers as words, plus pack-only rows for

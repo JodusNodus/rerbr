@@ -278,15 +278,6 @@ impl<'a> Live<'a> {
     }
 }
 
-/// The game's `PC_InputFilter.ini` (empty without one: an RSF install renames it, so the built-in values apply).
-pub(super) fn install_filter_ini() -> Ini {
-    let text = Data::from_env()
-        .and_then(|data| ["PC_InputFilter.ini", "Root/PC_InputFilter.ini"].into_iter().find_map(|f| data.resolve(f)))
-        .and_then(|path| std::fs::read_to_string(path).ok())
-        .unwrap_or_default();
-    Ini::parse(&text)
-}
-
 /// The load settle the boot runs: the game from `Load` to the countdown, then with `go` the go's frames as the
 /// headless boot runs them (the second at `now`, a step's time). Returns the settled steps, the live start's step.
 fn settle(
@@ -320,12 +311,12 @@ fn settle(
     Ok(settled)
 }
 
-/// The game a live run steps: `stage` from `start`, with the input filter of the game's `PC_InputFilter.ini` (the
-/// wheel without its speed fade, [`Grid::without_wheel_fade`]); a profile's grid replaces it
-/// ([`Live::set_saves`]).
+/// The game a live run steps: `stage` from `start`, with the built-in input filter (the game's without a
+/// `PC_InputFilter.ini`, as RSF runs it; the wheel without its speed fade, [`Grid::without_wheel_fade`]); a profile's
+/// grid replaces it ([`Live::set_saves`]).
 fn new_game(start: Stage, stage: &StageData, dt: f32, settings: MarkerSettings) -> Game {
     let values = stage.track_values.clone();
-    let grid = Grid::from_settings(&install_filter_ini()).without_wheel_fade();
+    let grid = Grid::from_settings(&Ini::default()).without_wheel_fade();
     let game = Game::new(start, grid, &stage.markers, values, dt, 0.0, settings).with_finish_zone(stage.finish_zone);
     if stage.btb {
         game.with_forced_jump_start()

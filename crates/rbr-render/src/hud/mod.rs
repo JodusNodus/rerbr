@@ -220,6 +220,8 @@ pub struct Readout {
     /// The parts shown, and where and how large.
     pub parts: Parts,
     pub layout: layout::Layout,
+    /// The pace card's mode and size (`--pace-card`, `--pace-card-scale`).
+    pub pace: pace::PaceCard,
 }
 
 impl Readout {

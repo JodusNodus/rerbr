@@ -1,14 +1,14 @@
-//! Height fog under the physically based sky (`Enhance::lighting`, ours; `height_fogged` in `shader.wgsl`): a mist
+//! Height fog under the physically based sky (ours; `height_fogged` in `shader.wgsl`): a mist
 //! whose density falls off exponentially with the height above the stage's low ground, integrated along the view ray,
-//! lit by the sky's haze colour and the sun's in-scatter. The game has no height fog: its `TrackSettings.ini` sections
-//! give only the linear fog's range and colour, so the mist's visibility follows the section's `FogEnd` under fog, and
-//! otherwise our constants per weather word and time of day (dawn and dusk mist).
+//! lit by the sky's haze colour and the sun's in-scatter. The game has no height fog: the mist's visibility is the
+//! weather's under fog, rain or snow (`Atmosphere::visibility`, `atmosphere::Look`), or a share of an author's `FogEnd`,
+//! and otherwise our constants per weather word and time of day (dawn and dusk mist).
 
 use crate::atmosphere::{Atmosphere, Fog};
-use crate::stage::{Anchor, Layer, Mesh};
+use crate::stage::{Layer, Mesh};
 use glam::{Vec2, Vec3};
 
-/// The low ground's grid: each cell holds the lowest world-anchored solid vertex in it, metres a side.
+/// The low ground's grid: each cell holds the lowest solid vertex in it, metres a side.
 const CELL: f32 = 32.0;
 /// The mist's base is the mean low ground within this distance of the eye, metres (weighted to fade out at it, so it
 /// changes smoothly as the eye moves), less [`BELOW`]: the valleys' floors below the mean lie in the mist, the ridges
@@ -17,8 +17,9 @@ const AROUND: f32 = 400.0;
 const BELOW: f32 = 15.0;
 
 /// How far one sees through the mist at its base (cover 95%: optical depth 3), as a share of `FogEnd`, and how fast it
-/// thins with height (the scale height), metres, for each weather word of the section's name (ours). Under fog the mist
-/// is the whole fog (`fogged` in `shader.wgsl`), the sky included, so the land fades into it with no edge: a fog lying
+/// thins with height (the scale height), metres, for each weather word of the section's name (ours). The weather's fog
+/// sees its visibility (`Atmosphere::visibility`); the shares read an author's `FogEnd` as a visibility. Under fog the
+/// mist is the whole fog (`fogged` in `shader.wgsl`), the sky included, so the land fades into it with no edge: a fog lying
 /// in the valleys that the ridges rise out of, a thicker cloud base, and rain and snow falling through all the air. The
 /// fog sections see half and three quarters as far, as thick next to the road as the linear fog with a mist over it was.
 const HEAVY_FOG: (f32, f32) = (0.5, 150.0);
@@ -27,10 +28,10 @@ const PRECIPITATION: (f32, f32) = (1.0, 600.0);
 /// Clear sections: dawn and dusk mist hugging the valleys, and a faint ground haze by day.
 const MIST: (f32, f32) = (900.0, 22.0);
 const DAY_HAZE: (f32, f32) = (33000.0, 60.0);
-/// Our fog over any section (`Atmosphere::fog`): the light and heavy fogs, and with none a far haze that the far land
-/// and the sky still fade into alike.
-const OUR_LIGHT_FOG: (f32, f32) = (600.0, 250.0);
-const OUR_HEAVY_FOG: (f32, f32) = (150.0, 150.0);
+/// Our fog over any section (`Atmosphere::fog`): the light and heavy fogs at the weather words' visibilities, and with
+/// none a far haze that the far land and the sky still fade into alike.
+const OUR_LIGHT_FOG: (f32, f32) = (crate::atmosphere::LIGHT_FOG, 250.0);
+const OUR_HEAVY_FOG: (f32, f32) = (crate::atmosphere::HEAVY_FOG, 150.0);
 const OUR_NO_FOG: (f32, f32) = (12000.0, 1000.0);
 /// `hazy` sections see the day's haze this much nearer.
 const HAZY: f32 = 0.5;
@@ -59,6 +60,17 @@ pub(crate) fn is_volume(a: &Atmosphere) -> bool {
     }
 }
 
+/// The share of a linear `FogEnd` the mist sees at its base and the mist's scale height, by the section's weather word.
+fn kind(section: &str) -> (f32, f32) {
+    if section.contains("heavyfog") {
+        HEAVY_FOG
+    } else if section.contains("lightfog") {
+        LIGHT_FOG
+    } else {
+        PRECIPITATION
+    }
+}
+
 /// The mist's visibility at its base and its scale height, metres (the constants above).
 fn mist(a: &Atmosphere) -> (f32, f32) {
     match a.fog {
@@ -70,14 +82,8 @@ fn mist(a: &Atmosphere) -> (f32, f32) {
     let section = a.section.as_deref().unwrap_or("");
     let fog_end = a.fog_end.max(100.0);
     if a.use_fog {
-        let (share, height) = if section.contains("heavyfog") {
-            HEAVY_FOG
-        } else if section.contains("lightfog") {
-            LIGHT_FOG
-        } else {
-            PRECIPITATION
-        };
-        return (share * fog_end, height);
+        let (share, height) = kind(section);
+        return (a.visibility.unwrap_or(share * fog_end), height);
     }
     let elevation = a.sun_elevation.unwrap_or_else(|| (-a.sun_direction.y).asin().to_degrees());
     let [low, high] = if a.solar_hour.is_some_and(|h| h < 12.0) { MORNING } else { EVENING };
@@ -98,7 +104,7 @@ fn smooth(low: f32, high: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// The stage's low ground: the lowest world-anchored solid vertex in each [`CELL`] square.
+/// The stage's low ground: the lowest solid vertex in each [`CELL`] square.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Ground {
     /// The first cell's low x and z corner.
@@ -109,12 +115,12 @@ pub(crate) struct Ground {
 }
 
 impl Ground {
-    /// `None` without world-anchored solid meshes. Vertices off the stage ([`crate::coords::on_stage`]) are left out.
+    /// `None` without solid meshes. Vertices off the stage ([`crate::coords::on_stage`]) are left out.
     pub(crate) fn of(meshes: &[Mesh]) -> Option<Ground> {
         let points = || {
             meshes
                 .iter()
-                .filter(|m| m.anchor == Anchor::World && m.layer == Layer::Solid)
+                .filter(|m| m.layer == Layer::Solid)
                 .flat_map(|m| m.vertices.iter().map(|v| Vec3::from(v.position)))
                 .filter(|&p| crate::coords::on_stage(p))
         };
@@ -231,13 +237,16 @@ mod tests {
         assert!((heavy[0] - 3.0 / 300.0).abs() < 1e-6 && (rain[0] - 3.0 / 600.0).abs() < 1e-6);
         assert!(heavy[0] > light[0] && light[0] > rain[0]);
         assert!(heavy[1] == HEAVY_FOG.1 && heavy[1] < light[1] && light[1] < rain[1]);
+        // The weather words' fog sees its visibility, whatever the share.
+        let words = |name: &str| uniform(&Atmosphere::of_words(name), Some(&ground), Vec3::ZERO);
+        let thick = words("21O_M_heavyfog_heavycloud");
+        assert!((thick[0] - 3.0 / crate::atmosphere::HEAVY_FOG).abs() < 1e-6 && thick[1] == HEAVY_FOG.1);
     }
 
     #[test]
     fn the_base_is_the_mean_low_ground_about_the_eye() {
-        let mesh = |anchor, layer, points: &[[f32; 3]]| Mesh {
+        let mesh = |layer, points: &[[f32; 3]]| Mesh {
             layer,
-            anchor,
             bounds: None,
             cell: None,
             vertices: points
@@ -248,13 +257,12 @@ mod tests {
             draws: Vec::new(),
             sun_cascades: true,
         };
-        // A valley floor at 0 m and a ridge at 100 m (its tree tops at 120 m) 64 m east; a sky face and camera-anchored
-        // clouds far below, and stray vertices far off, which do not count.
+        // A valley floor at 0 m and a ridge at 100 m (its tree tops at 120 m) 64 m east; a sky face far below, and stray
+        // vertices far off, which do not count.
         let meshes = [
-            mesh(Anchor::World, Layer::Solid, &[[0.0, 0.0, 0.0], [64.0, 100.0, 0.0], [64.0, 120.0, 0.0]]),
-            mesh(Anchor::World, Layer::Solid, &[[-1e7, 0.0, 3e38], [f32::INFINITY, 0.0, 0.0]]),
-            mesh(Anchor::World, Layer::Sky, &[[0.0, -500.0, 0.0]]),
-            mesh(Anchor::Camera, Layer::Solid, &[[64.0, -500.0, 0.0]]),
+            mesh(Layer::Solid, &[[0.0, 0.0, 0.0], [64.0, 100.0, 0.0], [64.0, 120.0, 0.0]]),
+            mesh(Layer::Solid, &[[-1e7, 0.0, 3e38], [f32::INFINITY, 0.0, 0.0]]),
+            mesh(Layer::Sky, &[[0.0, -500.0, 0.0]]),
         ];
         let ground = Ground::of(&meshes).unwrap();
         assert_eq!(ground.columns, 3);

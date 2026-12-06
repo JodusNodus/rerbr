@@ -1,4 +1,4 @@
-//! How much sky each vertex of the interior set sees (renderer addition, ours: [`crate::renderer::Enhance::cabin`]).
+//! How much sky each vertex of the interior set sees (renderer addition, ours).
 //! The game lights the whole cabin with one ambient; here each interior vertex gets the share of its hemisphere that
 //! reaches out of the car past its opaque faces, both sets (`i_*` and the exterior shell), the glass counting as open.
 //! The cabin's ambient follows it (`cabin.wgsl`): footwells, the dash under its top and the seat folds go darker, faces

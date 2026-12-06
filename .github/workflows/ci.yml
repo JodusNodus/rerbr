@@ -15,10 +15,10 @@ jobs:
             test-data: true
           # Ubuntu 24.04 has no SDL3 package: it is built from source (cmake) and linked in, as the AppImage's.
           - os: ubuntu-24.04
-            features: --features rbr-render/sdl-static
+            features: --features rbr-input/sdl-static
           # SDL3 built from source as on Ubuntu (cmake and MSVC are on the runner), as the Windows zip's.
           - os: windows-latest
-            features: --features rbr-render/sdl-static
+            features: --features rbr-input/sdl-static
     runs-on: ${{ matrix.os }}
     steps:
       # The sources as committed (LF), not converted to CRLF by Git for Windows.

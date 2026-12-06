@@ -1,57 +1,29 @@
-//! The renderer's additions beyond the game's look ([`Enhance`]).
+//! The renderer's options ([`Enhance`]).
 
-/// Renderer additions beyond the game's look, off by default, for comparing against it (`viewer --enhance`).
+/// The renderer's options: what the launcher's presets and options vary (`viewer --enhance` and its other flags). Our
+/// lighting, the cabin's light, the soft decals, the flowing water and the anisotropic filtering are always drawn.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Enhance {
-    /// 16x anisotropic filtering on the stage textures (the ground at grazing angles stays sharp further out).
-    pub anisotropy: bool,
-    /// The cabin lit by the sky it sees and by the sun through the glass, in the in-car view (`cabin.wgsl`,
-    /// [`crate::car::cabin`]; ours), and the car's glass drawn from both sides ([`crate::car::Car::add_inner_glass`]).
-    pub cabin: bool,
-    /// The car's soft contact shadow, its own shape seen from above ([`GROUND_REACH`](super::shadows::GROUND_REACH)),
-    /// on the ground and the fences under it, in place of the game's shadow decal
-    /// ([`Renderer::set_car_shadow`](super::Renderer::set_car_shadow)).
-    pub contact: bool,
-    /// The stage's soft ground decals (the RSF stages' painted skid marks) alpha blended, as the game's object blend
-    /// state, in place of the 60/255 cut that turns them solid ([`crate::decals`]).
-    pub decals: bool,
     /// A grass field over the ground near the road, streamed about the eye, at its level ([`crate::grass`]; ours, a
     /// proof of concept: not in `all`; `grass` dense, `grass-light` light).
     pub grass: Option<crate::grass::Level>,
     /// Motion blur along each pixel's screen motion ([`crate::motion_blur`]; ours, experimental: not in `all`).
     /// Only with the temporal anti-aliasing.
     pub motion_blur: bool,
-    /// Our lighting in place of the game's look: the physically based sky, its haze and fog, sun shafts and volumetric
-    /// clouds with their shadows ([`crate::skylight`], [`crate::renderer::cloud_volume`]), real-time sun shadows near
-    /// the eye and sunlit foliage ([`SunShadow`](crate::sun::SunShadow)), the stage's ambient occlusion computed from
-    /// its geometry at load ([`crate::sky_occlusion`]) with the light the ground bounces, and the reflection probes
-    /// drawn at load along the driveline.
-    pub lighting: bool,
-    /// Our tyre marks in place of the game's skid marks: the tread's width swept along the travel, a rut, rubber,
-    /// a groove or flattened grass by the surface, longer trails ([`crate::tyre_marks`]).
-    pub marks: bool,
-    /// The camera-frustum-aligned volumetric fog volume in place of the height fog's near part and the light shafts'
-    /// pass ([`crate::volumetrics`]; ours, experimental: not in `all`). Needs [`Enhance::lighting`], whose height fog
-    /// and shadow cascades it reads.
-    pub volumetrics: bool,
-    /// The stage's rivers and lakes flowing along their texture scroll, rippling with time, shaded by their vertex
-    /// light and fading into their banks by their vertex alpha (`water_flowing` in `water.wgsl`; ours).
-    pub water: bool,
     /// The wet roads in wet weather: a film of water and puddles, larger in the ground's low spots, where the
     /// collision surface is road, and the ground about them soaked ([`crate::puddles`]; `wet_plus` in `water.wgsl`;
-    /// ours); in damp weather a drying road, a thinner film without puddles. Off, the wet stages keep 1.02's look.
+    /// ours); in damp weather a drying road, a thinner film without puddles. Off, the wet roads have no film or puddles.
     pub wet: bool,
     /// The windscreen seen from inside as glass (ours): its Fresnel loss, a thin dust film and specks lit by the sun,
-    /// wiper scratches and dried water spots (`pane` in `glass.wgsl`), and the cabin reflected in it, a mirror pass of
-    /// its own every frame ([`Renderer::set_windscreen_mirror`](super::Renderer::set_windscreen_mirror)).
+    /// wiper scratches and dried water spots (`pane` in `glass.wgsl`).
     pub windscreen: bool,
     /// The cockpit's mirrors drawn as mirrors ([`crate::mirrors`]; ours, `viewer --mirrors`, not in
     /// [`Enhance::NAMES`]), at [`Enhance::reflection_rate`] and [`Enhance::reflection_scale`].
     pub mirrors: bool,
-    /// How often the dynamic reflections update: the mirrors', the windscreen's (never more often than every 2nd
-    /// frame) and the surroundings cube's face (`viewer --reflection-rate`, not in [`Enhance::NAMES`]).
+    /// How often the dynamic reflections update: the mirrors' and the surroundings cube's face
+    /// (`viewer --reflection-rate`, not in [`Enhance::NAMES`]).
     pub reflection_rate: crate::mirrors::Rate,
-    /// Their resolution: the mirrors' and the windscreen's images, the surroundings cube's side and the wet roads'
+    /// Their resolution: the mirrors' images, the surroundings cube's side and the wet roads'
     /// trace (`viewer --reflection-res`, not in [`Enhance::NAMES`]).
     pub reflection_scale: ReflectionScale,
     /// The frame's anti-aliasing (`viewer --anti-aliasing`, not in [`Enhance::NAMES`]).
@@ -67,10 +39,12 @@ pub struct Enhance {
     pub debug_view: DebugView,
 }
 
-/// How much detail the additions draw at: [`Detail::High`], the frame as tuned, or [`Detail::Ultra`], finer and
-/// costlier for strong GPUs.
+/// How much detail the additions draw at: [`Detail::High`], the frame as tuned, [`Detail::Ultra`], finer and
+/// costlier for strong GPUs, or [`Detail::Low`], the same passes with smaller numbers for weak GPUs (the sun's maps
+/// at half the texels, fewer steps in the clouds' march and the ambient occlusion: [`Detail::low`]).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Detail {
+    Low,
     #[default]
     High,
     Ultra,
@@ -78,9 +52,14 @@ pub enum Detail {
 
 impl Detail {
     /// The choices offered, in the launcher's order.
-    pub const ALL: [Detail; 2] = [Detail::High, Detail::Ultra];
+    pub const ALL: [Detail; 3] = [Detail::Low, Detail::High, Detail::Ultra];
 
-    /// `high` or `ultra`.
+    /// Whether it is [`Detail::Low`], as the shaders' `LOW_DETAIL` constant.
+    pub(crate) fn low(self) -> f64 {
+        f64::from(u8::from(self == Detail::Low))
+    }
+
+    /// `low`, `high` or `ultra`.
     pub fn parse(text: &str) -> Option<Detail> {
         Detail::ALL.into_iter().find(|d| d.name() == text)
     }
@@ -88,6 +67,7 @@ impl Detail {
     /// Its [`Detail::parse`] name.
     pub fn name(self) -> &'static str {
         match self {
+            Detail::Low => "low",
             Detail::High => "high",
             Detail::Ultra => "ultra",
         }
@@ -244,63 +224,25 @@ impl DebugView {
 }
 
 impl Enhance {
-    pub const NAMES: [&str; 13] = [
-        "anisotropy",
-        "blur",
-        "cabin",
-        "contact",
-        "decals",
-        "grass",
-        "grass-light",
-        "lighting",
-        "marks",
-        "volumetrics",
-        "water",
-        "wet",
-        "windscreen",
-    ];
+    pub const NAMES: [&str; 5] = ["blur", "grass", "grass-light", "wet", "windscreen"];
 
-    /// A comma-separated list of [`Enhance::NAMES`], or `all` (every one but `grass` and `blur`).
+    /// A comma-separated list of [`Enhance::NAMES`], or `all` (every one but `grass` and `blur`). Removed names, of
+    /// additions always drawn now (our lighting, the cabin's light, the soft decals, the flowing water, the
+    /// anisotropic filtering, the soft car shadow, our tyre marks, the particles, the volumetric fog), are taken and
+    /// ignored, so that old replays' command lines still load.
     pub fn parse(list: &str) -> Option<Enhance> {
         let mut enhance = Enhance::default();
         for name in list.split(',') {
             match name {
-                "all" => {
-                    enhance = Enhance {
-                        anisotropy: true,
-                        motion_blur: enhance.motion_blur,
-                        cabin: true,
-                        contact: true,
-                        decals: true,
-                        grass: enhance.grass,
-                        lighting: true,
-                        marks: true,
-                        volumetrics: enhance.volumetrics,
-                        water: true,
-                        wet: true,
-                        windscreen: true,
-                        mirrors: enhance.mirrors,
-                        reflection_rate: enhance.reflection_rate,
-                        reflection_scale: enhance.reflection_scale,
-                        anti_aliasing: enhance.anti_aliasing,
-                        reflections: enhance.reflections,
-                        detail: enhance.detail,
-                        debug_view: enhance.debug_view,
-                    }
-                }
-                "anisotropy" => enhance.anisotropy = true,
+                "all" => enhance = Enhance { wet: true, windscreen: true, ..enhance },
                 "blur" => enhance.motion_blur = true,
-                "cabin" => enhance.cabin = true,
-                "contact" => enhance.contact = true,
-                "decals" => enhance.decals = true,
                 "grass" => enhance.grass = Some(crate::grass::Level::Dense),
                 "grass-light" => enhance.grass = Some(crate::grass::Level::Light),
-                "lighting" => enhance.lighting = true,
-                "marks" => enhance.marks = true,
-                "volumetrics" => enhance.volumetrics = true,
-                "water" => enhance.water = true,
                 "wet" => enhance.wet = true,
                 "windscreen" => enhance.windscreen = true,
+                // Removed switches, still in old replays' saved commands.
+                "anisotropy" | "cabin" | "contact" | "decals" | "lighting" | "marks" | "particles" | "volumetrics"
+                | "water" => {}
                 _ => return None,
             }
         }

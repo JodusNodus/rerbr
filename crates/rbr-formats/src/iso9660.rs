@@ -153,13 +153,11 @@ impl<R: Read + Seek> Seek for Extent<R> {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::io::Cursor;
-
+/// Builders of small images for tests (`fixture`): directory records, descriptors, and a whole image of files.
+#[cfg(any(test, feature = "fixture"))]
+pub mod fixture {
     /// A directory record for `name` at `sector`, `size` bytes long.
-    fn record(name: &[u8], sector: u32, size: u32, dir: bool) -> Vec<u8> {
+    pub fn record(name: &[u8], sector: u32, size: u32, dir: bool) -> Vec<u8> {
         let mut r = vec![0u8; 33];
         r[2..6].copy_from_slice(&sector.to_le_bytes());
         r[10..14].copy_from_slice(&size.to_le_bytes());
@@ -173,17 +171,46 @@ mod tests {
         r
     }
 
-    fn put(image: &mut [u8], sector: usize, bytes: &[u8]) {
+    pub fn put(image: &mut [u8], sector: usize, bytes: &[u8]) {
         image[sector * 2048..sector * 2048 + bytes.len()].copy_from_slice(bytes);
     }
 
-    fn descriptor(kind: u8, root: &[u8]) -> Vec<u8> {
+    pub fn descriptor(kind: u8, root: &[u8]) -> Vec<u8> {
         let mut d = vec![0u8; 2048];
         d[0] = kind;
         d[1..6].copy_from_slice(b"CD001");
         d[156..156 + root.len()].copy_from_slice(root);
         d
     }
+
+    /// An image with `files` (name, bytes) in its root, plain ISO 9660 names (upper case, `;1`).
+    pub fn flat(files: &[(&str, &[u8])]) -> Vec<u8> {
+        let sectors = |n: usize| n.div_ceil(2048).max(1);
+        let mut at = 19;
+        let mut records = vec![record(&[0], 18, 2048, true), record(&[1], 18, 2048, true)];
+        for (name, bytes) in files {
+            let name = format!("{};1", name.to_uppercase());
+            records.push(record(name.as_bytes(), at as u32, bytes.len() as u32, false));
+            at += sectors(bytes.len());
+        }
+        let mut image = vec![0u8; at * 2048];
+        put(&mut image, 16, &descriptor(1, &record(&[0], 18, 2048, true)));
+        put(&mut image, 17, &descriptor(255, &[]));
+        put(&mut image, 18, &records.concat());
+        let mut at = 19;
+        for (_, bytes) in files {
+            put(&mut image, at, bytes);
+            at += sectors(bytes.len());
+        }
+        image
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fixture::{descriptor, put, record};
+    use super::*;
+    use std::io::Cursor;
 
     /// Root (sector 20): `SUB/` (21) and `DATA1.HDR;1` (22, "hello"); `SUB` holds `A.;1` (23, "abc"). With
     /// `joliet`, a Joliet root (24) names them `data1.hdr`, `Sub/` (25) and `a`.

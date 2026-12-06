@@ -353,6 +353,12 @@ pub fn settings_text(folder: &Path, id: u32) -> Option<String> {
     (!stage_files::encrypted(&bytes)).then(|| String::from_utf8_lossy(&bytes).into_owned())
 }
 
+/// The section `section` of the stage's `TrackSettings<id>.ini` (case ignored): the author's own weather (its fog
+/// and `Comment`, which the renderer keeps as the stage's content).
+pub fn settings_section(folder: &Path, id: u32, section: &str) -> Option<ini::Section> {
+    ini::parse(&settings_text(folder, id)?).ok()?.into_iter().find(|s| s.name.eq_ignore_ascii_case(section))
+}
+
 /// The folder's `TextureFilenameMap<id>.ini` remap, empty when it has none.
 pub fn texture_map(folder: &Path, id: u32) -> Result<FilenameMap, String> {
     let Some(path) = stage_files::in_dir(folder, &format!("TextureFilenameMap{id}.ini")) else {
@@ -558,6 +564,10 @@ mod tests {
         assert_eq!(open(&folder).unwrap().weathers.len(), 0);
         std::fs::write(root.join("Maps").join("TrackSettings777.ini"), "[777M_E_crisp_clear]\r\n").unwrap();
         assert_eq!(open(&folder).unwrap().weathers.len(), 1);
+        std::fs::write(folder.join("TrackSettings777.ini"), "[777M_E_crisp_clear]\r\nComment=Night\r\n").unwrap();
+        let own = settings_section(&folder, 777, "777m_e_crisp_clear").unwrap();
+        assert_eq!(own.get("Comment"), Some("Night"));
+        assert!(settings_section(&folder, 777, "777M_E_hazy_clear").is_none());
         let _ = std::fs::remove_dir_all(&root);
     }
 

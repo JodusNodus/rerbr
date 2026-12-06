@@ -17,6 +17,7 @@ rbr-dirt-rally = { path = "../rbr-dirt-rally" }
 rbr-formats = { path = "../rbr-formats" }
 rbr-season = { path = "../rbr-season" }
 rbr-gameplay = { path = "../rbr-gameplay" }
+rbr-input = { path = "../rbr-input" }
 rbr-render = { path = "../rbr-render" }
 rbr-school = { path = "../rbr-school" }
 rbr-session = { path = "../rbr-session" }
@@ -40,6 +41,7 @@ zip = { version = "9.0.1", default-features = false }
 rars = { version = "0.13", default-features = false }
 
 [dev-dependencies]
+rbr-formats = { path = "../rbr-formats", features = ["fixture"] }
 rars = { version = "0.13", default-features = false, features = ["write"] }
 rbr-ac-tracks = { path = "../rbr-ac-tracks", features = ["fixture"] }
 sevenz-rust2 = { version = "0.24", default-features = false, features = ["compress"] }

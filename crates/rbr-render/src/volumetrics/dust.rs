@@ -141,8 +141,9 @@ impl DustTrail {
             let ry = blob.radius * view_projection.y_axis.y / w;
             let fx0 = ((ndc.x - rx) * 0.5 + 0.5) * tx as f32;
             let fx1 = ((ndc.x + rx) * 0.5 + 0.5) * tx as f32;
-            let fy0 = ((ndc.y - ry) * 0.5 + 0.5) * ty as f32;
-            let fy1 = ((ndc.y + ry) * 0.5 + 0.5) * ty as f32;
+            // Rows count down from the top, as the light pass's froxels do (`froxel_ray`).
+            let fy0 = (0.5 - (ndc.y + ry) * 0.5) * ty as f32;
+            let fy1 = (0.5 - (ndc.y - ry) * 0.5) * ty as f32;
             if fx1 < 0.0 || fx0 >= tx as f32 || fy1 < 0.0 || fy0 >= ty as f32 {
                 continue;
             }
@@ -278,5 +279,20 @@ mod tests {
         // The nearest blob of the middle tile comes first.
         let middle = (ty / 2 * tx + tx / 2) * TILE_BLOBS;
         assert_eq!(lists[middle], 0);
+    }
+
+    #[test]
+    fn rows_count_down_from_the_top_as_the_froxels_do() {
+        let eye = Vec3::new(0.0, 2.0, -10.0);
+        let view_projection =
+            crate::coords::perspective(1.2, 16.0 / 9.0, 0.1) * crate::coords::view_matrix(eye, Vec3::Z);
+        let mut trail = DustTrail::new();
+        // Low on the screen: under the eye's height, ahead.
+        trail.push(vec![birth([0.0, -1.0, 0.0])]);
+        trail.update(2.0);
+        let binned = trail.bin(eye, view_projection);
+        let (tx, ty) = TILES;
+        let rows: Vec<usize> = (0..tx * ty).filter(|&t| binned[t] > 0).map(|t| t / tx).collect();
+        assert!(!rows.is_empty() && rows.iter().all(|&row| row > ty / 2), "{rows:?}");
     }
 }

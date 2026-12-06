@@ -181,22 +181,6 @@ impl Source for Nsis {
         }
         Ok(())
     }
-
-    fn read(&self, entry: &Entry) -> Result<Vec<u8>, Fail> {
-        if let Some(item) = self.items.iter().find(|i| i.path == entry.path) {
-            let mut bytes = Vec::new();
-            self.container.files(&[item.offset], &mut |_, reader| {
-                reader.read_to_end(&mut bytes).map(drop).map_err(|e| e.to_string())
-            })?;
-            return Ok(bytes);
-        }
-        let n = self
-            .nested
-            .iter()
-            .find(|n| entry.path.starts_with(&n.into))
-            .ok_or_else(|| format!("{}: not in {}", entry.path.join("/"), self.path.display()))?;
-        n.source.read(&Entry { path: entry.path[n.into.len()..].to_vec(), size: entry.size })
-    }
 }
 
 pub fn open(path: &Path) -> Option<Result<Box<dyn Source>, Fail>> {

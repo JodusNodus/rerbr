@@ -65,7 +65,6 @@ fn playback(frames: &[Vec<u8>]) -> Playback {
         chase_fov: CHASE_FOV_DEGREES.to_radians(),
         head: crate::head::Head::new(true),
         probe: None,
-        shadow: None,
         mirrors: Vec::new(),
         lead: None,
     }

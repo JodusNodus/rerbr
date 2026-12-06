@@ -12,10 +12,10 @@ use rbr_recording::tyre::Tyre;
 use super::camera_page::Moved;
 use super::layout::{Layout, SCALES};
 use super::model::{CarStatus, HudView, Lamp, Message, Note};
-use super::pause::Nav;
 use super::telemetry::TracePoint;
 use super::{pace, Hud, Part, Parts, Readout};
 use crate::live::RaceHud;
+use rbr_input::nav::Nav;
 
 const PANEL: Color32 = Color32::from_rgba_premultiplied(10, 10, 12, 220);
 const TEXT: Color32 = Color32::from_gray(235);
@@ -139,7 +139,7 @@ pub fn sample(base: Readout) -> Readout {
         }
     });
     let state = HudView {
-        note: pace::symbol(2).map(|symbol| (Note { symbol, flags: 0, called: 60.0, at: None }, 1.0)),
+        note: pace::symbol(2).map(|symbol| (Note { symbol, flags: 0, called: 60.0, at: None, linked: false }, 1.0)),
         note_distance: Some(40.0),
         lamps: Some([Lamp::On, Lamp::Off, Lamp::Off, Lamp::Off, Lamp::Off]),
         flash_on: true,

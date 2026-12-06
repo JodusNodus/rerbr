@@ -71,25 +71,12 @@ pub struct Rgba {
 
 impl Rgba {
     pub fn decode(dds: &dds::Dds) -> Rgba {
-        let (width, height) = (dds.width as usize, dds.height as usize);
-        let data = dds.levels()[0].data;
-        let mut pixels = vec![0u8; width * height * 4];
-        let bc = match dds.format {
-            Format::Dxt1 => texpresso::Format::Bc1,
-            Format::Dxt3 => texpresso::Format::Bc2,
-            Format::Dxt5 => texpresso::Format::Bc3,
-            Format::Rgba8 => {
-                let len = pixels.len();
-                pixels.copy_from_slice(&data[..len]);
-                return Rgba { width: dds.width, height: dds.height, pixels };
-            }
-            Format::Bc7 => {
-                eprintln!("dds: a BC7 texture is not decoded on the CPU, drawn flat");
-                pixels.fill(128);
-                return Rgba { width: dds.width, height: dds.height, pixels };
-            }
+        let pixels = if dds.format == Format::Bc7 {
+            eprintln!("dds: a BC7 texture is not decoded on the CPU, drawn flat");
+            vec![128; (dds.width * dds.height * 4) as usize]
+        } else {
+            rbr_image::dds_level_rgba(dds.format, dds.levels()[0].data, dds.width, dds.height)
         };
-        bc.decompress(data, width, height, &mut pixels);
         Rgba { width: dds.width, height: dds.height, pixels }
     }
 

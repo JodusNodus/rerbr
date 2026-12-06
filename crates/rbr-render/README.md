@@ -16,21 +16,25 @@ scripts/launcher.sh   # live drives: the launcher runs viewer --live rbr-standal
 - `stage/`: `.lbs` meshes, render states, textures
 - `visibility`: visibility cells
 - `renderer/`: wgpu passes, pipelines, `Enhance`
-- `atmosphere`: `TrackSettings.ini` section
+- `atmosphere`: a stage's light and haze from its weather row
 - `relight`: time of day
-- `skylight`, `height_fog`, `light_shafts`: sky and lighting (`lighting`)
+- `skylight`, `height_fog`: sky and lighting
+- `volumetrics`: volumetric fog, the froxel volume
 - `sun`, `foliage`: sun cascades, plants
 - `post`: HDR post pass, the composite's sharpening under TAA
 - `taa`: temporal anti-aliasing (the default; upscales below 100 % render scale); `renderer/motion`: its motion pass
 - `motion_blur`: opt-in motion blur along each pixel's screen motion (`--enhance blur`, with TAA)
 - `effects`, `puddles`: GPU rain, wet roads
 - `car/`: car loading, parts, cabin bake
-- `car_shadow`: shadow decal
 - `lights`: lamps
 - `damage`, `damage_parts`, `crack_decal`, `dirt`: damage visuals
 - `particles/`: particles
 - `glass/`: windscreen and wipers
-- `skidmarks`, `skidmarks_pass`: tyre marks
+- `skidmarks_pass`, `tyre_marks`: our tyre marks
+- `grass`: grass field near the road (`--enhance grass`)
+- `mirrors`: cockpit mirrors
+- `upscale`: textures upscaled at load
+- `rescue/`: rescue helicopter
 - `ghost`: ghost car
 - `characters/`: stage characters, scripted events, crew
 - `fences/`: fence cloth
@@ -41,7 +45,6 @@ scripts/launcher.sh   # live drives: the launcher runs viewer --live rbr-standal
 - `camera`, `views`, `game_camera`, `camera_prefs`: cameras
 - `stage_probe`: camera `.col` probes
 - `hud/`: egui HUD
-- `bindings`, `devices`, `shifter`, `ffb`: controls
 - `sound`: live sound
 - `present`, `profile`: presentation, timing
 - `shader_check`: WGSL to SPIR-V test

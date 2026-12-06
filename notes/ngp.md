@@ -229,7 +229,7 @@ about `+0x9a0` times `+0x9c0`/`+0x9c4` (`inv_arm`, `inv_rack` from 0x53b900; nam
 (`HandleDamage`, `HandleNoise`) never reaches DirectInput.
 
 NGP keeps the torque and gate and changes the curve and output (`ngp::ffb::curve`, NGP's `0x10042120`; `sensitivity`,
-`rbr_gameplay::ffb::{magnitude, dead_zone, racing_gate}`, `rbr_render::ffb::Wheel`; launcher `[ffb]`,
+`rbr_gameplay::ffb::{magnitude, dead_zone, racing_gate}`, `rbr_input::ffb::Wheel`; launcher `[ffb]`,
 `rbr-standalone --ffb-sensitivity G,T,S`, `--trace-out` `.ext` vs `harness/rsf_compare.py`):
 
 - The racing gate's exe detail, past `0x5403e0` case 0xb (`0x5407b2`, called from 778 `0x1003c3eb`): it holds when `[[0x8951d0] + 4]` is set
@@ -248,7 +248,7 @@ NGP keeps the torque and gate and changes the curve and output (`ngp::ffb::curve
 - Ours: the viewer's pause menu and end page hold the wheel at 0 (`Wheel::set_paused`): a step record already on its
   way when the process pauses would otherwise set the last driving force again.
 - Per car (ours, 2026-11-03): each car's own sensitivities live in the launcher settings' `[ffb_cars]`
-  (`rbr_render::ffb::CarSensitivity`, by the car's key: the launcher's `--car-key`, a pack car's `pack-<pack>`;
+  (`rbr_input::ffb::CarSensitivity`, by the car's key: the launcher's `--car-key`, a pack car's `pack-<pack>`;
   an older `[ffb]` `sensitivity_car<id>` reads as `rsf-<id>`, which the launcher moves to the pack key), set on the launcher's Controls page ("Force feedback per car", with a one-off import of
   `rallysimfans_personal.ini`'s) and on the pause menu's Force feedback page (`hud::ffb_page`, the drive's surface
   only). The launcher passes the car's own as `--ffb-sensitivity`. A change in the pause menu takes effect at once in
@@ -257,7 +257,7 @@ NGP keeps the torque and gate and changes the curve and output (`ngp::ffb::curve
   `1 - (1 - |f|)^(p0 / p)` (`ffb::reshape`, exact for NGP's curve: `S` scales by `p / p0`); NGP's car keeps `p0`
   until the next drive, restarts included. A Yaris (RSF car 107) at the global 280 % gravel was heavier than RSF's
   own 352 % for it (user report, 2026-11-03).
-- Steering load (ours, 2026-11-08; `rbr_render::ffb::load`, `Loads`, `[ffb_load]`): tracked and shown, never applied
+- Steering load (ours, 2026-11-08; `rbr_input::ffb::load`, `Loads`, `[ffb_load]`): tracked and shown, never applied
   (user decision 2026-11-08: no setting changes by itself).
   - Why: the cars' steering torque differs about 4× at the same grip. r40 circle on map 85 tarmac, 24 RSF cars: the
     filtered `T` at 0.5 g is 44 (Porsche 911 SC RS, S 75) to 182-184 (Fiesta and GR Yaris Rally2, S 105); at 100 %
@@ -284,7 +284,7 @@ NGP keeps the torque and gate and changes the curve and output (`ngp::ffb::curve
     and at the 500 % cap in 6. Under 1 % maxed out is reached at 80-315 %, the p90 then at 0.81-0.90. At 0.65 it is
     above the setting in 8 of 22 and at the cap in 1, the wheel maxed out 0.4 % at most at the suggestion; the
     page's advice reads good for 18, lower for 3, raise for 1.
-- Smoothing (ours, 2026-11-12; `rbr_render::ffb::smooth`, `[ffb] smoothing`, 0-10 ms (user, 2026-11-12), default 0 = NGP's own, the
+- Smoothing (ours, 2026-11-12; `rbr_input::ffb::smooth`, `[ffb] smoothing`, 0-10 ms (user, 2026-11-12), default 0 = NGP's own, the
   levels sent unchanged): one pole on the magnitude in the wheel thread, by the thread's measured interval, before
   the dead zone; a pause drops it to 0 at once. Set on the launcher's Controls page and the pause menu's Force
   feedback page (live, `Wheel::set_smoothing`), for every car.
@@ -296,7 +296,7 @@ NGP keeps the torque and gate and changes the curve and output (`ngp::ffb::curve
     0.73, 6.5; 15 ms 0.59, 3.7; 20 ms 0.49, 2.9; 30 ms 0.36, 2.0. Below 3 Hz the rms stays within
     1 % (0.4286 to 0.4267); the force trails by about the value. Two poles at the same lag did no better. Not tried
     on a wheel.
-- Linearity (ours, 2026-11-12; `rbr_render::ffb::shape`): the wheel's force is that share of a line in the steering
+- Linearity (ours, 2026-11-12; `rbr_input::ffb::shape`): the wheel's force is that share of a line in the steering
   torque and the rest of NGP's curve. The line is `0.65 x / x(0.65, p)` from the curve inverted, equal to the curve
   at force 0.65 (`load::TARGET`) and held at 1 from 1.54 times that torque, where the curve gives 0.80. Since
   2026-11-13 (user: two models, NGP's without a linearity control or the force from the tyres mapped straight) it is
@@ -424,7 +424,7 @@ NGP keeps the torque and gate and changes the curve and output (`ngp::ffb::curve
     grass 0.070; at 5-30 Hz 68-73 % of it on gravel and tarmac, 50 % on snow; p99 0.25-0.32, at the limit on
     0.00-0.44 % of steps. Not tried on a wheel.
 
-NGP 7.5.779's device calls (RSS1 EFF1 of drive1/2; ours in `rbr_render::ffb::Wheel`): the exe's `CreateFFB`
+NGP 7.5.779's device calls (RSS1 EFF1 of drive1/2; ours in `rbr_input::ffb::Wheel`): the exe's `CreateFFB`
 (`DIEFF_CARTESIAN | DIEFF_OBJECTIDS`, axes `0x1000002`, `0x1000102`, gain 10000, infinite); NGP's thread only
 `SetParameters(0x20000141)` (`DIEFF_CARTESIAN | DIEFF_OBJECTOFFSETS`, two axes, {1, 0}), about every 1.15 ms
 (Sleep(1) under Wine, ~810/s), the same value again 78 % of the time, no smoothing; no `DIPROP_AUTOCENTER` /
@@ -468,13 +468,13 @@ step). End to end (2026-10-21, det-audi66 playback): all 34981 RSF driving sets 
 magnitude's level, the 23068 steps both sent matched; step end to wheel p50/p90/p99 0.59/1.06/1.22 ms RSF vs
 0.58/1.04/1.22 ms ours (file, not live loop; Wine QPC ±0.1 ms).
 
-`rotation` (ours, `rbr_render::wheel_rotation`): lock-to-lock degrees to the wheel sysfs `range`, launcher on
+`rotation` (ours, `rbr_input::wheel_rotation`): lock-to-lock degrees to the wheel sysfs `range`, launcher on
 change and viewer at live start: the setting or the car's lock up to it. RSF sets it per car from
 `cars_data.json` `steering_wheel` through vendor tools (`RSFControlConfig.exe`), outside the game (sysfs `range`
 540 before and after drive2). Car lock = `MaxSteeringLock x 720` degrees (`wheel_rotation::car_degrees`); RSF's
 `steering_wheel` matched for every NGP car in `cars-rsf` (Yaris Rally2 479.52 -> RSF 479).
 
-Soft lock (ours, 2026-11-24, `rbr_render::soft_lock`, `[ffb] wheel_rotation`, launcher Controls "Wheel's own
+Soft lock (ours, 2026-11-24, `rbr_input::soft_lock`, `[ffb] wheel_rotation`, launcher Controls "Wheel's own
 rotation"): the wheel's own lock-to-lock W, given by the player (its software's, or written to `range` where the
 driver takes it and read back). A drive's rotation R below W: the input thread scales the steering axis by W/R before
 the game's poll (full lock at R, clamped) and the force thread adds a stop past it, full force 4 degrees in, damped
@@ -482,7 +482,7 @@ the game's poll (full lock at R, clamped) and the force thread adds a stop past 
 force, paused or not. R at or above W (1050 car, 900 wheel): full lock at the wheel's end, no stop. Unknown W: the
 `range` path only.
 
-`rev_lights` (ours, 2026-11-21, `rbr_render::wheel_lights`, `[ffb] rev_lights`, on by default; launcher Controls
+`rev_lights` (ours, 2026-11-21, `rbr_input::wheel_lights`, `[ffb] rev_lights`, on by default; launcher Controls
 "Rev lights"): the wheel's five LEDs fill over the last 1500 rpm before SHF1's upshift point for the gear (the rev
 limit without one) and flash at 4 Hz past it; dark while paused, at the stage result and after the drive; every
 30 ms, written on a change. Linux: the wheel driver's LED class (`leds/*::RPM1`-`RPM5`, hid-lg4ff and new-lg4ff;
@@ -515,7 +515,7 @@ module docs; drive observations only:
 
 ## H-shifter
 
-`crates/rbr-render/src/shifter.rs` (opt-in; model, thresholds and grind pitch in its docs), per-car gearbox by car
+`crates/rbr-input/src/shifter.rs` (opt-in; model, thresholds and grind pitch in its docs), per-car gearbox by car
 name (`[gearbox]`, `rbr-launcher/src/settings.rs`), grind sample `Shifter_Error.wav`
 (`rbr-launcher/src/command.rs`). After real gearboxes and iRacing's two-step model (EdRacing's gear shift guide);
 tolerances and rates are tuned, not measured. No RBRControls `CarInfo.ini` lookup (user decision): gvrc's car list

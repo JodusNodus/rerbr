@@ -13,7 +13,7 @@ use crate::coords::DEPTH_CLEAR;
 use crate::perf_log;
 use crate::post::SCENE_FORMAT;
 use crate::profile::Profiler;
-use crate::stage::{Anchor, Layer, Lod};
+use crate::stage::{Layer, Lod};
 use crate::sun;
 use crate::visibility::CELL_REACH;
 use glam::{Mat4, Vec3};
@@ -33,8 +33,8 @@ pub struct FrameStats {
 }
 
 impl Renderer {
-    /// Draws the stage into `target` (`size` pixels). World-anchored meshes use `view_projection`;
-    /// camera-anchored ones use `sky_view_projection` (the same projection with the view's rotation only).
+    /// Draws the stage into `target` (`size` pixels). The meshes use `view_projection`; the sky's draw
+    /// `sky_view_projection` (the same projection with the view's rotation only).
     /// The caller submits `encoder`.
     pub fn render(
         &mut self,
@@ -77,28 +77,18 @@ impl Renderer {
             let scene = if self.taa.is_some() { output } else { size };
             // The froxel volume's grid follows the render size; the post pass and the effects rebind its remade
             // lit froxels with it.
-            if let Some(volume) = &mut self.volumetrics {
-                volume.bind(&self.device, size);
-                self.post.set_volume(Some(volume.lit().clone()));
-            }
+            self.volumetrics.bind(&self.device, size);
+            self.post.set_volume(self.volumetrics.lit().clone());
             self.post.resize(&self.device, scene, &self.depth_view);
-            if let Some(shafts) = &mut self.light_shafts {
-                shafts.resize(&self.device, &self.post.scene, size, &self.depth_view);
-            }
-            if let Some(effects) = &mut self.effects {
-                let volume = self.volumetrics.as_ref().map(|volume| volume.lit().clone());
-                effects.resize(&self.device, &self.depth_view, volume);
-            }
-            self.particle_target = self.effects.as_ref().and_then(|effects| {
-                let reduced = |depth: &wgpu::TextureView| effects.reduced_group(&self.device, depth);
-                crate::particle_target::ParticleTarget::new(&self.device, size, &self.depth_view, reduced)
-            });
+            self.effects.resize(&self.device, &self.depth_view, self.volumetrics.lit().clone());
+            let reduced = |depth: &wgpu::TextureView| self.effects.reduced_group(&self.device, depth);
+            self.particle_target =
+                crate::particle_target::ParticleTarget::new(&self.device, size, &self.depth_view, reduced);
             self.sun_mask.resize(&self.device, &self.depth_view, size);
             // After the mask: the paint's reflections read its contact shading.
             if let Some(ssr) = &mut self.screen_reflection {
                 ssr.resize(&self.device, SCENE_FORMAT, size, &self.depth_view, self.sun_mask.contact());
             }
-            self.cloud_volume.resize(&self.device, &self.depth_view, size);
             if let (Some(taa), Some(motion)) = (&mut self.taa, &mut self.motion) {
                 motion.resize(&self.device, size);
                 taa.resize(&self.device, size, output, &self.depth_view, motion.view());
@@ -111,15 +101,15 @@ impl Renderer {
                 }
             }
         }
-        // Under the temporal anti-aliasing the main view's draws are jittered; the sun's cascades, the mirrors and
-        // the light shafts keep the view.
+        // Under the temporal anti-aliasing the main view's draws are jittered; the sun's cascades and the mirrors
+        // keep the view.
         let shift = self.taa.as_mut().map_or(Mat4::IDENTITY, crate::taa::Taa::begin);
         let drawn = [shift * view_projection, shift * sky_view_projection];
         self.prepare_motion(view_projection, first);
         // At night the moon casts them (`sun_direction` is the moon's then), fitted to every view of the frame and drawn
         // with its first.
         let (light, quality, eye) = (self.shadow_light(), self.sun_quality(), self.camera(view_projection).0);
-        let made = (self.enhance.lighting && first)
+        let made = first
             .then(|| sun::cascades(&frame_view.view_projections(), light, quality, self.ortho.map(|(eye, _)| eye)));
         if first {
             self.cascades = made.as_ref().map(|(cascades, _)| *cascades);
@@ -150,7 +140,7 @@ impl Renderer {
             self.world_drawn = world;
         }
         let lamps_light = self.lamps_light();
-        self.lamp_matrix = self.sun.as_ref().filter(|_| lamps_light).and_then(|_| self.lamp_shadow_matrix());
+        self.lamp_matrix = lamps_light.then(|| self.lamp_shadow_matrix()).flatten();
         if first {
             let (eye, forward) = self.camera(view_projection);
             self.stream_grass(eye, forward);
@@ -161,14 +151,14 @@ impl Renderer {
         let blocking = profiler.as_ref().is_some_and(Profiler::blocking);
         let stats = std::thread::scope(|scope| {
             let casting = || {
-                self.sun.as_ref().filter(|_| first).map(|sun| Casting {
+                first.then(|| Casting {
                     meshes: &self.meshes,
                     buffers: &self.buffers,
-                    sun,
+                    sun: &self.sun,
                     queue: &self.queue,
                 })
             };
-            let range = self.sun_range.as_ref().filter(|_| first && self.cascades.is_some());
+            let range = (first && self.cascades.is_some()).then_some(&self.sun_range);
             // The sun's maps depend on nothing else in the frame: unless profiling, another thread records and encodes
             // them from here (wgpu encodes a command buffer when it is finished) while this one prepares the frame and
             // records the first mirror; they are submitted before the first submission that reads them.
@@ -204,15 +194,12 @@ impl Renderer {
             }
             let day = self.day_light();
             let street = self.street_lamps(crate::camera::eye(effects_view), crate::effects::AIR_STREET);
-            if let Some(effects) = &mut self.effects {
-                let cascades = self.cascades.as_ref();
-                effects.set_inside(!self.outside_view);
-                effects.set_cabin_mask(self.cabin_mask.zip(self.car_body));
-                effects.set_street(street);
-                // Without the shadows the lamps light the dust and the snow unshadowed, as before.
-                let lamp = self.lamp_matrix.filter(|_| self.enhance.lighting);
-                effects.update(&self.queue, effects_view, self.time, size, (&lit, level), cascades, lamp, day);
-            }
+            let cascades = self.cascades.as_ref();
+            self.effects.set_inside(!self.outside_view);
+            self.effects.set_cabin_mask(self.cabin_mask.zip(self.car_body));
+            self.effects.set_street(street);
+            let lamp = self.lamp_matrix;
+            self.effects.update(&self.queue, effects_view, self.time, size, (&lit, level), cascades, lamp, day);
             // Without the reflections the glass reads the resolved frame from its own target ([`Renderer::draw_frame`]).
             if let (Some(pass), None) = (&mut self.glass, &self.screen_reflection) {
                 if pass.active() {
@@ -233,9 +220,18 @@ impl Renderer {
                 span(&mut profiler, &mut scene_encoder, "dials", t);
             }
             // The large writes so far (the car's moving parts, the grass, the drops, the dials') in a submission of their
-            // own: the sun's maps, the reflection cube and the mirrors read them before the scene.
-            if let Some(uploads) = self.uploads.take() {
-                self.queue.submit([uploads]);
+            // own: the sun's maps, the reflection cube and the mirrors read them before the scene. With them the
+            // particles' steps and the view's billboards, which the mirrors and the frame draw.
+            let particles = self.particles.as_mut().map(|particles| {
+                let mut encoder = self.device.create_command_encoder(&Default::default());
+                let t = mark(&mut profiler, &mut encoder);
+                particles.compute(&mut encoder);
+                span(&mut profiler, &mut encoder, "particles, compute", t);
+                encoder.finish()
+            });
+            let uploads = self.uploads.take();
+            if uploads.is_some() || particles.is_some() {
+                self.queue.submit(uploads.into_iter().chain(particles));
             }
             if let (Some(casting), true) = (casting(), blocking) {
                 let t = mark(&mut profiler, &mut scene_encoder);
@@ -270,6 +266,13 @@ impl Renderer {
         if let Some(taa) = &mut self.taa {
             taa.prepare(&self.queue, view_projection, self.outside_view);
         }
+        // The froxel volume takes the unjittered view (the temporal anti-aliasing does not smooth it; its own history
+        // and slice jitter do). Lit before the particles over the resolve, which march it: after them they read the
+        // last frame's froxels.
+        let t = mark(&mut profiler, encoder);
+        let params = self.volume_params(view_projection);
+        self.volumetrics.draw(&self.queue, encoder, view_projection, self.time, &params);
+        span(&mut profiler, encoder, "volumetrics", t);
         // Upscaling, the rain and the particles go into the frame (the depth's size), which the resolve adds over the
         // gathered frame; else over the resolve.
         let upscaling = self.taa.as_ref().is_some_and(crate::taa::Taa::upscaling);
@@ -277,16 +280,16 @@ impl Renderer {
             taa.keep(encoder);
             if self.late_effects() {
                 let t = mark(&mut profiler, encoder);
-                self.draw_late_effects(encoder, taa.raw(), view_projection, false);
+                self.draw_late_effects(encoder, taa.raw(), false);
                 span(&mut profiler, encoder, "particles, rain", t);
             }
         }
         // Else in rain on a tall frame the mist's half-size layer is drawn first, and the resolve lays it over the frame.
-        let mist = (self.particle_target.as_ref().zip(self.effects.as_ref()))
-            .filter(|(_, effects)| !upscaling && self.late_effects() && effects.rain() > 0.0)
-            .inspect(|(target, effects)| {
+        let mist = (self.particle_target.as_ref())
+            .filter(|_| !upscaling && self.late_effects() && self.effects.rain() > 0.0)
+            .inspect(|target| {
                 let t = mark(&mut profiler, encoder);
-                target.draw_mist((&self.queue, encoder), effects);
+                target.draw_mist((&self.queue, encoder), &self.effects);
                 span(&mut profiler, encoder, "particles, rain", t);
             })
             .is_some();
@@ -308,72 +311,39 @@ impl Renderer {
             }
             if self.late_effects() && !upscaling {
                 let t = mark(&mut profiler, encoder);
-                self.draw_late_effects(encoder, &self.post.scene, view_projection, mist);
+                self.draw_late_effects(encoder, &self.post.scene, mist);
                 span(&mut profiler, encoder, "particles, rain", t);
             }
         }
-        // The froxel volume takes the unjittered view where the march took it (the temporal anti-aliasing resolved
-        // above does not smooth it; its own history and slice jitter do), and replaces the march: with it, the light
-        // shafts' pass stays off (`None`).
-        if self.volumetrics.is_some() {
-            let t = mark(&mut profiler, encoder);
-            let params = self.volume_params(view_projection);
-            if let Some(volume) = &mut self.volumetrics {
-                volume.draw(&self.queue, encoder, view_projection, self.time, &params);
-            }
-            span(&mut profiler, encoder, "volumetrics", t);
-        }
-        // The march takes the unjittered view (the temporal anti-aliasing resolved above does not smooth it;
-        // its own jitter and blur do), the sun's colour from the sky's tables, and its cascades.
-        let sun = self.skylight_on().then(|| self.air_sun(view_projection)).flatten();
-        if let Some(shafts) = &self.light_shafts {
-            // Without the sun's march, the lamps' light in the air (at night and at dusk).
-            let lamps = self.air_lamps();
-            let lit = lamps.iter().any(|l| l.colour[..3].iter().any(|&c| c > 0.0));
-            let beams = (sun.is_none() && lit).then(|| {
-                let (eye, _) = self.camera(view_projection);
-                // The air is at least as thick as the height fog drawn around the eye (its density there).
-                let mist = crate::height_fog::uniform(&self.atmosphere, self.fog_ground.as_ref(), eye);
-                // Without the shadows the beams shine unshadowed, as before.
-                let lamp = self.lamp_matrix.filter(|_| self.enhance.lighting).unwrap_or(Mat4::ZERO);
-                crate::light_shafts::Beams {
-                    inverse_view_projection: view_projection.inverse(),
-                    eye,
-                    air: crate::light_shafts::air(&self.atmosphere).max(mist[0] * mist[3]),
-                    phase: crate::light_shafts::beam_phase(&self.atmosphere),
-                    lamps,
-                    lamp,
-                }
-            });
-            let t = mark(&mut profiler, encoder);
-            shafts.draw(&self.queue, encoder, self.post.shafts(), sun.as_ref(), beams.as_ref());
-            span(&mut profiler, encoder, "light shafts", t);
-        }
         let cabin_depths = if self.outside_view { [0.0; 2] } else { crate::post::cabin_depths(view_projection) };
         let mut conditions = crate::post::conditions(&self.atmosphere);
-        let mut sunlit = crate::post::Sunlit::default();
         // The volume's march measures the frame's depth from the meter's eye (`volume_depth` in `post.wgsl`), day
         // and night alike (the metering only reads the inverse for the clouds' shadow, which stays off without
         // the day).
-        if self.volumetrics.is_some() {
-            sunlit.inverse = view_projection.inverse();
-            sunlit.eye = camera::eye(view_projection);
-        }
+        let mut sunlit = crate::post::Sunlit {
+            inverse: view_projection.inverse(),
+            eye: camera::eye(view_projection),
+            ..Default::default()
+        };
         // With the sky's tables the stage's light is physical, pre-exposed by theirs.
         if let Some(day) = self.day_light() {
             conditions.pre_exposure = day.sun[3];
             // A sunlit day under our sun lighting is exposed `SUN_EXPOSURE` stops down, as much as the clouds leave
             // the ground in view sunlit (`cs_meter`).
-            if self.enhance.lighting {
-                let share = day.sun_share(-self.atmosphere.sun_direction.y);
-                sunlit = crate::post::Sunlit {
-                    stops: self.atmosphere.sun_stops.unwrap_or(crate::post::SUN_EXPOSURE) * share,
-                    inverse: view_projection.inverse(),
-                    clouds: self.shadow_params.get(),
-                    to_sun: -self.atmosphere.sun_direction,
-                    eye: camera::eye(view_projection),
-                };
+            let share = day.sun_share(-self.atmosphere.sun_direction.y);
+            // An overcast day is exposed down and a snow stage up, as far as the day's light holds.
+            let daylight = crate::post::daylight(day.level(-self.atmosphere.sun_direction.y));
+            if crate::skylight::snowy(&self.atmosphere) {
+                conditions.exposure *= crate::post::SNOW_EXPOSURE.powf(daylight);
             }
+            sunlit = crate::post::Sunlit {
+                stops: self.atmosphere.sun_stops.unwrap_or(crate::post::SUN_EXPOSURE) * share,
+                inverse: view_projection.inverse(),
+                clouds: self.cloud_volume.shadow_params(),
+                to_sun: -self.atmosphere.sun_direction,
+                eye: camera::eye(view_projection),
+                cloud: crate::post::cloud_stops(&self.atmosphere, daylight),
+            };
         }
         let t = mark(&mut profiler, encoder);
         let viewport = frame_view.at.map(|(x, y)| [x, y, output.0, output.1]);
@@ -393,12 +363,15 @@ impl Renderer {
         sky_view_projection: Mat4,
     ) -> FrameStats {
         let shadow_matrices = self.shadow_matrices();
+        // What of the clouds is due, before the frame's uniforms take the shadow map's parameters.
+        if let Some(day) = self.day_light().filter(|_| self.cloud_volume.on()) {
+            let (eye, _) = self.camera(view_projection);
+            self.cloud_volume.update(&self.queue, &self.atmosphere, [day.sun, day.sky], eye);
+        }
         self.write_frames(view_projection, sky_view_projection, shadow_matrices, View::Main);
 
         let t = mark(profiler, encoder);
-        // The contact layer only under `Enhance::contact`.
-        let layers = 1 + usize::from(self.enhance.contact);
-        for (layer, pipeline) in self.shadow_layers.iter().zip(&self.shadow_pipelines).take(layers) {
+        for (layer, pipeline) in self.shadow_layers.iter().zip(&self.shadow_pipelines) {
             if shadow_matrices.is_none() {
                 break;
             }
@@ -442,9 +415,7 @@ impl Renderer {
         let glass = self.glass.as_ref().is_some_and(|g| g.active());
         // The effects' draws over the kept frame, if any this frame.
         let effects = !self.late_effects()
-            && self.effects.as_ref().is_some_and(|effects| {
-                self.particles.as_ref().is_some_and(|p| !p.is_empty()) || effects.precipitating()
-            });
+            && (self.particles.as_ref().is_some_and(|p| !p.is_empty()) || self.effects.precipitating());
         let stats = match &self.screen_reflection {
             // The glass reads the resolved frame: resolve into its own, then draw it over the kept frame. The effects
             // read the depth, so they go over the kept frame too.
@@ -453,24 +424,23 @@ impl Renderer {
                     true => self.glass.as_ref().and_then(|g| g.own_scene()).expect("made above"),
                     false => resolved,
                 };
-                let (stats, _) =
-                    self.draw_scene(encoder, [scene, &self.depth_view], view_projection, View::Main, [true; 2]);
+                let (stats, _) = self.draw_scene(encoder, [scene, &self.depth_view], view_projection, View::Main, true);
                 span(profiler, encoder, "scene", t);
                 let t = mark(profiler, encoder);
                 self.draw_over(encoder, resolved, scene, scene);
                 span(profiler, encoder, "particles, glass, rain", t);
                 stats
             }
-            // The post pass reads the depth (the metering, the light shafts and the lamps' beams).
+            // The post pass reads the depth (the metering and the volume's march).
             None => {
                 let (stats, _) =
-                    self.draw_scene(encoder, [resolved, &self.depth_view], view_projection, View::Main, [false, true]);
+                    self.draw_scene(encoder, [resolved, &self.depth_view], view_projection, View::Main, true);
                 span(profiler, encoder, "scene", t);
                 stats
             }
             Some(ssr) => {
                 let levels = [&ssr.levels[0], &self.depth_view];
-                let (stats, later) = self.draw_scene(encoder, levels, view_projection, View::Main, [true; 2]);
+                let (stats, later) = self.draw_scene(encoder, levels, view_projection, View::Main, true);
                 span(profiler, encoder, "scene", t);
                 let t = mark(profiler, encoder);
                 self.draw_reflections(encoder, ssr, resolved, view_projection, &later);
@@ -497,7 +467,7 @@ impl Renderer {
         lens: &wgpu::TextureView,
     ) {
         if let Some(glass) = &self.glass {
-            glass.compute(&self.device, encoder);
+            glass.compute(&self.device, &self.queue, encoder);
         }
         let attachment = self.over_attachment(encoder, target, scene);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -516,56 +486,39 @@ impl Renderer {
             self.draw_effects(&mut pass);
         }
         if let Some(glass) = &self.glass {
-            glass.draw(&self.device, &mut pass, lens, (&self.mirrors.view, &self.mirrors.uniform));
+            glass.draw(&self.device, &mut pass, lens);
         }
     }
 
     /// Whether the rain and the particles go over the temporal anti-aliasing's resolve rather than into the frame it
     /// gathers: they write no depth, so the history cannot carry them (they would smear and fade).
     pub(super) fn late_effects(&self) -> bool {
-        self.taa.is_some() && self.effects.is_some()
+        self.taa.is_some()
     }
 
     /// Draws the rain and the particles over the resolved `scene`, in the unjittered view: on a tall frame the mist
     /// and the soft billboards at half its size (`crate::particle_target`).
-    fn draw_late_effects(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        scene: &wgpu::TextureView,
-        view_projection: Mat4,
-        mist_laid: bool,
-    ) {
+    fn draw_late_effects(&self, encoder: &mut wgpu::CommandEncoder, scene: &wgpu::TextureView, mist_laid: bool) {
         let (particles, lamps) = (self.particles.as_ref(), self.lamps_light());
-        let reduced = self.particle_target.as_ref().zip(self.effects.as_ref()).is_some_and(|(target, effects)| {
+        let reduced = self.particle_target.as_ref().is_some_and(|target| {
             let [scene, depth] = [scene, &self.depth_view];
-            target.draw((&self.queue, encoder), [scene, depth], effects, particles, lamps, view_projection, mist_laid)
+            target.draw((&self.queue, encoder), [scene, depth], &self.effects, particles, lamps, mist_laid)
         });
         if !reduced {
             self.draw_effects(&mut crate::particle_target::effects_pass(encoder, scene, &self.depth_view));
         }
     }
 
-    /// Draws the rain and the particles into `pass`, which reads the depth: lit and soft with the effects
-    /// ([`Enhance::particles`](super::Enhance::particles)), else the particles as the game's.
+    /// Draws the rain and the particles, lit and soft, into `pass`, which reads the depth.
     pub(super) fn draw_effects(&self, pass: &mut wgpu::RenderPass<'_>) {
-        match &self.effects {
-            Some(effects) => {
-                effects.draw_rain(pass);
-                if let Some(particles) = &self.particles {
-                    particles.draw_soft(pass, effects.group(), self.lamps_light());
-                }
-            }
-            None => {
-                if let Some(particles) = &self.particles {
-                    particles.draw(pass);
-                }
-            }
+        self.effects.draw_rain(pass);
+        if let Some(particles) = &self.particles {
+            particles.draw_soft(pass, self.effects.group(), self.lamps_light());
         }
     }
 
     /// Draws the sky and the meshes `view` shows of `view_projection` into `[target, depth]`. `keep` is whether
-    /// passes follow that draw over the frame (the particles, then, are theirs), and whether the depth is stored after
-    /// the pass (the reflections, the effects and the post pass read it). Gives the meshes of the car's glass it left
+    /// the depth is stored after the pass (the reflections, the effects and the post pass read it). Gives the meshes of the car's glass it left
     /// for [`Renderer::draw_car_glass`].
     pub(super) fn draw_scene(
         &self,
@@ -573,11 +526,11 @@ impl Renderer {
         [target, depth]: [&wgpu::TextureView; 2],
         view_projection: Mat4,
         view: View,
-        keep: [bool; 2],
+        keep: bool,
     ) -> (FrameStats, Vec<(&GpuMesh, f32)>) {
-        let depth_store = if keep[1] { wgpu::StoreOp::Store } else { wgpu::StoreOp::Discard };
-        // The temporal anti-aliasing's mask starts clear (`pipelines::alpha_writes`).
-        let colour_clear = match view == View::Main && self.taa.is_some() {
+        let depth_store = if keep { wgpu::StoreOp::Store } else { wgpu::StoreOp::Discard };
+        // The main frame's glass mask starts clear (`pipelines::alpha_writes`).
+        let colour_clear = match view == View::Main {
             true => wgpu::Color { a: 0.0, ..CLEAR_COLOR },
             false => CLEAR_COLOR,
         };
@@ -585,19 +538,9 @@ impl Renderer {
         // With the sun's mask the main view's prepass is a pass of its own, whose depth the mask is worked out from
         // before the rest is drawn over it.
         let masked = view == View::Main && self.sun_mask.on();
-        let cloud_volume = self.cloud_volume_shown();
-        let faces_hidden = self.cloud_faces_hidden();
-        // The clouds march before the stage is drawn; with the mask after the prepass, whose depth they skip.
-        let draw_clouds = |encoder: &mut wgpu::CommandEncoder, depth_fresh: bool| {
-            if view == View::Main && cloud_volume {
-                let (eye, _) = self.camera(view_projection);
-                let aim = (eye, view_projection * Mat4::from_translation(eye));
-                let frame = (&self.frames[0].bind_group, &self.atmosphere);
-                self.cloud_volume.draw(&self.queue, encoder, frame, aim, depth_fresh);
-            }
-        };
-        if !masked {
-            draw_clouds(encoder, false);
+        // The clouds where they are due ([`CloudVolume::update`](super::cloud_volume::CloudVolume::update)).
+        if view == View::Main {
+            self.cloud_volume.draw(encoder, &self.frames[0].bind_group);
         }
         // The grass made on the GPU for this view (the main view's before its frame, `Renderer::draw_frame`).
         let grass_view = match view {
@@ -630,26 +573,19 @@ impl Renderer {
         // The sky lies behind everything, so it is drawn after the opaque meshes, where they left the clear depth (its
         // pipelines' `Equal` test at the viewport's depth 0): the frame is the same as with the sky first, but the
         // pixels they cover are not shaded. It goes in before the first mesh it could show through, one that blends or
-        // writes no depth. The backdrop (the world-anchored sky faces but a sky dome) goes in last, at its own depth
+        // writes no depth. The backdrop (the sky faces but a sky dome) goes in last, at its own depth
         // (`uniforms::BACKDROP_NEAR` at the least), over the sky and what lies farther: its faces hide each other by their
         // depth, not by their order (560 Nechanice's far tree-line strip painted over its near one), and the stage
         // within the game's reach is never covered.
-        let (sky, shown): (Vec<_>, Vec<_>) = shown
-            .into_iter()
-            .filter(|(mesh, _)| !(faces_hidden && mesh.anchor == Anchor::Camera))
-            .partition(|(mesh, _)| mesh.layer == Layer::Sky);
-        let (backdrop, sky): (Vec<_>, Vec<_>) =
-            sky.into_iter().partition(|(mesh, _)| mesh.anchor == Anchor::World && !mesh.sky_dome);
+        let (sky, shown): (Vec<_>, Vec<_>) = shown.into_iter().partition(|(mesh, _)| mesh.layer == Layer::Sky);
+        let (backdrop, sky): (Vec<_>, Vec<_>) = sky.into_iter().partition(|(mesh, _)| !mesh.sky_dome);
         let behind = shown
             .iter()
             .position(|(mesh, _)| mesh.draws.iter().any(|draw| draw.pipeline.blend || !draw.pipeline.depth_write))
             .unwrap_or(shown.len());
         // The main view lays the alpha-tested draws' depth first ([`DrawPass`]), within [`PREPASS_REACH`]; with the
-        // sun's mask all the world's opaque draws (the camera-anchored ones are in another frame). Depth only, so in
-        // any order: by pipeline and bind group, for fewer switches.
-        let laid = |mesh: &GpuMesh, distance: f32| {
-            view == View::Main && if masked { mesh.anchor == Anchor::World } else { distance <= PREPASS_REACH }
-        };
+        // sun's mask all the opaque draws. Depth only, so in any order: by pipeline and bind group, for fewer switches.
+        let laid = |distance: f32| view == View::Main && (masked || distance <= PREPASS_REACH);
         let inside = self.in_car(view);
         // In the car with the screen-space reflections the car's glass ([`car_glass`]) goes in once the rays are
         // traced ([`Renderer::draw_car_glass`]): where it covers the stage the frame's depth is the stage's, and a ray
@@ -659,7 +595,7 @@ impl Renderer {
         pass.set_bind_group(2, self.sun_mask.group(), &[]);
         let mut prepass: Vec<_> = shown
             .iter()
-            .filter(|&&(mesh, distance)| laid(mesh, distance))
+            .filter(|&&(_, distance)| laid(distance))
             .flat_map(|&(mesh, distance)| {
                 // The car's lit draws only outside it, but for the cabin's interior set inside it (its contact shading).
                 let draws = mesh.draws.iter().filter(move |draw| {
@@ -670,14 +606,14 @@ impl Renderer {
             .collect();
         prepass.sort_by(|(_, a, a_pipeline), (_, b, b_pipeline)| (a_pipeline, &a.group).cmp(&(b_pipeline, &b.group)));
         for (mesh, draw, pipeline) in prepass {
-            pass.set_bind_group(0, &self.frames[frame_index(mesh.anchor, mesh.layer)].bind_group, &[]);
+            pass.set_bind_group(0, &self.frames[frame_index(mesh.layer)].bind_group, &[]);
             pass.set_pipeline(pipeline);
             pass.set_bind_group(1, &draw.group, &[]);
             bound.draw(&mut pass, mesh, draw);
         }
         if let Some((made, slot, draw)) = grass.filter(|_| view == View::Main) {
             if let Some([pipeline, _]) = &draw.prepassed {
-                pass.set_bind_group(0, &self.frames[frame_index(Anchor::World, Layer::Solid)].bind_group, &[]);
+                pass.set_bind_group(0, &self.frames[frame_index(Layer::Solid)].bind_group, &[]);
                 pass.set_pipeline(pipeline);
                 pass.set_bind_group(1, &draw.group, &[]);
                 made.draw(&mut pass, slot);
@@ -687,7 +623,6 @@ impl Renderer {
         if masked {
             drop(pass);
             self.sun_mask.draw(encoder, &self.queue, &self.frames[0].bind_group, view_projection);
-            draw_clouds(encoder, true);
             pass = Self::stage_pass(
                 encoder,
                 frame,
@@ -708,12 +643,12 @@ impl Renderer {
             |pass: &mut wgpu::RenderPass<'_>, bound: &mut Bound<'_>, meshes: &[(&GpuMesh, f32)], lit_first: bool| {
                 for &(mesh, distance) in meshes {
                     stats.meshes_drawn += usize::from(!lit_first);
-                    pass.set_bind_group(0, &self.frames[frame_index(mesh.anchor, mesh.layer)].bind_group, &[]);
+                    pass.set_bind_group(0, &self.frames[frame_index(mesh.layer)].bind_group, &[]);
                     for draw in mesh.draws.iter().filter(|draw| draw.lod.shows(distance)) {
                         if (laid_first && opaque_lit(draw)) != lit_first || (glass_later && car_glass(mesh, draw)) {
                             continue;
                         }
-                        let after_prepass = draw.prepassed.is_some() && laid(mesh, distance);
+                        let after_prepass = draw.prepassed.is_some() && laid(distance);
                         pass.set_pipeline(pipeline_of(draw, inside, lamps_light, after_prepass));
                         pass.set_bind_group(1, &draw.group, &[]);
                         bound.draw(pass, mesh, draw);
@@ -729,7 +664,7 @@ impl Renderer {
         draw_meshes(&mut pass, &mut bound, &shown[..behind], false);
         // The grass made on the GPU, with the opaque stage (in the main view over the depth its prepass laid).
         if let Some((made, slot, draw)) = grass {
-            pass.set_bind_group(0, &self.frames[frame_index(Anchor::World, Layer::Solid)].bind_group, &[]);
+            pass.set_bind_group(0, &self.frames[frame_index(Layer::Solid)].bind_group, &[]);
             pass.set_pipeline(pipeline_of(draw, inside, lamps_light, view == View::Main && draw.prepassed.is_some()));
             pass.set_bind_group(1, &draw.group, &[]);
             made.draw(&mut pass, slot);
@@ -752,20 +687,8 @@ impl Renderer {
         if let Some(marks) = &self.skid_marks {
             marks.draw(&mut pass, &self.queue, view_projection, light, lamps);
         }
-        if let Some(shadow) = &self.car_shadow {
-            shadow.draw(&mut pass, &self.queue, view_projection, light, lamps);
-        }
         if let Some(bulbs) = &self.lamp_bulbs {
             bulbs.draw(&mut pass, &self.queue, view_projection, size.height, self.lamp_glow());
-        }
-        // The main view without reflections ends here; with them, the particles go over the reflections. The mirrors
-        // draw the game's particles, unless the effects are on: then theirs go in the soft pass after the scene's
-        // (`Renderer::draw_mirrors`), as the main view's, for the wheel spray's wisps are made for it.
-        let flat_mirror = view.mirror() && self.effects.is_none();
-        if let (Some(particles), true) =
-            (&self.particles, (view == View::Main && !keep[0] && !self.late_effects()) || flat_mirror)
-        {
-            particles.draw(&mut pass);
         }
         let glass =
             shown.into_iter().filter(|&(mesh, _)| glass_later && mesh.draws.iter().any(|draw| car_glass(mesh, draw)));
@@ -799,7 +722,7 @@ impl Renderer {
         pass.set_bind_group(2, self.sun_mask.group(), &[]);
         let (mut bound, lamps_light) = (Bound::new(&self.buffers), self.lamps_light());
         for &(mesh, distance) in glass {
-            pass.set_bind_group(0, &self.frames[frame_index(mesh.anchor, mesh.layer)].bind_group, &[]);
+            pass.set_bind_group(0, &self.frames[frame_index(mesh.layer)].bind_group, &[]);
             for draw in mesh.draws.iter().filter(|draw| draw.lod.shows(distance) && car_glass(mesh, draw)) {
                 // Not laid by the prepass, which takes only draws that write depth.
                 pass.set_pipeline(pipeline_of(draw, true, lamps_light, false));
@@ -850,11 +773,10 @@ impl Renderer {
 
     /// The froxel volume's light for `view_projection` (unjittered): the sun's colour from the sky's tables and its
     /// cascades, the clouds' shadow, the height fog and the lamps ([`crate::volumetrics::Params`]). At night the
-    /// lamps light the volume (the car's and the nearest stage lamps', shadowed by the headlights' map), so the
-    /// beams' pass stays off: the stage lamps that light the air today keep working in the volume.
+    /// lamps light the volume (the car's and the nearest stage lamps', shadowed by the headlights' map).
     fn volume_params(&self, view_projection: Mat4) -> crate::volumetrics::Params {
         let eye = camera::eye(view_projection);
-        let strength = crate::light_shafts::sun_strength(&self.atmosphere).unwrap_or(0.0);
+        let strength = crate::air::sun_strength(&self.atmosphere).unwrap_or(0.0);
         // The sky's light following the day's light, as the analytic fog's sky. After dark the night sky's own:
         // the fog's colour is a stale daytime value then, the moon's light alone some fifteen times too bright.
         // The sky's tables dim with the day's level once the pre-exposure stops, as the stage's light does. They
@@ -862,7 +784,7 @@ impl Renderer {
         // times the fog's `MIST_SKY` share, as the analytic fog's.
         let level = self.game_light().1;
         let fog_volume = crate::height_fog::is_volume(&self.atmosphere);
-        let mist_sky = crate::light_shafts::MIST_SKY[usize::from(fog_volume)];
+        let mist_sky = crate::air::MIST_SKY[usize::from(fog_volume)];
         // Where the tables hold the day's sky the light pass samples the haze per froxel (`haze_table` in
         // `volume.wgsl`), and the fitted ambient below is only the fallback for the first frames. At night the
         // moonlit haze stays out (a night fog volume takes the clear branch's dim moonlit up-irradiance).
@@ -880,27 +802,27 @@ impl Renderer {
                 let (m, s) = (c.matrices, crate::sun::SPLITS);
                 ([m[0], m[1], m[2], c.far], [s[0], s[1], s[2], crate::sun::FAR_REACH], 1.0)
             });
-        // The lamps light the air where the beams' pass would draw them: only while the sun does not march
-        // (`air_sun`; at dusk with the sun up the analytic frame shows the sun's shafts, not the beams).
-        let sun_marches = self.skylight_on() && self.day_light().is_some() && strength > 0.0;
+        // The lamps light the air only while the sun does not (at dusk with the sun up the sun's light shows,
+        // not the lamps').
+        let sun_marches = self.day_light().is_some() && strength > 0.0;
         let (lamps, (street_light, street)) = if sun_marches {
             ([super::LampUniform::default(); super::MAX_LAMPS], ([0.0; 4], [[0.0; 4]; 2 * super::MAX_STREET]))
         } else {
             (self.air_lamps(), self.street_lamps(eye, crate::effects::AIR_STREET))
         };
         // Without the shadows the lamps light unshadowed, as the beams did.
-        let lamp = self.lamp_matrix.filter(|_| self.enhance.lighting).unwrap_or(Mat4::ZERO);
+        let lamp = self.lamp_matrix.unwrap_or(Mat4::ZERO);
         crate::volumetrics::Params {
             sun_direction: self.atmosphere.sun_direction,
             sun_strength: strength,
             ambient,
             height_fog: crate::height_fog::uniform(&self.atmosphere, self.fog_ground.as_ref(), eye),
-            base_air: crate::light_shafts::air(&self.atmosphere),
+            base_air: crate::air::air(&self.atmosphere),
             splits: [splits[0], splits[1], splits[2]],
             far_reach: splits[3],
             matrices,
             shade,
-            clouds: self.shadow_params.get(),
+            clouds: self.cloud_volume.shadow_params(),
             lamps,
             lamp_matrix: lamp,
             street_light,
@@ -908,37 +830,6 @@ impl Renderer {
             mist_sky,
             haze_table,
         }
-    }
-
-    /// The sun's march through the air ([`crate::light_shafts::Sun`]): with the sky's tables by day under a sky
-    /// that is not overcast, the sun's colour from them and its cascades (`None` without them: no shade). `None`
-    /// where the sun does not march (night, overcast, still down): the lamps' beams draw instead, or nothing.
-    fn air_sun(&mut self, view_projection: Mat4) -> Option<crate::light_shafts::Sun> {
-        let strength = crate::light_shafts::sun_strength(&self.atmosphere)?;
-        let day = self.day_light()?;
-        let (eye, _) = self.camera(view_projection);
-        let (matrices, splits, shade) =
-            self.cascades.as_ref().map_or(([Mat4::IDENTITY; 4], [f32::INFINITY; 4], 0.0), |c| {
-                let (m, s) = (c.matrices, crate::sun::SPLITS);
-                ([m[0], m[1], m[2], c.far], [s[0], s[1], s[2], crate::sun::FAR_REACH], 1.0)
-            });
-        let frame = self.air_frame;
-        self.air_frame = self.air_frame.wrapping_add(1);
-        Some(crate::light_shafts::Sun {
-            inverse_view_projection: view_projection.inverse(),
-            eye,
-            direction: self.atmosphere.sun_direction,
-            colour: Vec3::new(day.sun[0], day.sun[1], day.sun[2]),
-            strength,
-            height_fog: crate::height_fog::uniform(&self.atmosphere, self.fog_ground.as_ref(), eye),
-            fog_volume: crate::height_fog::is_volume(&self.atmosphere),
-            base_air: crate::light_shafts::air(&self.atmosphere),
-            matrices,
-            splits,
-            shade,
-            clouds: self.shadow_params.get(),
-            frame,
-        })
     }
 
     /// When the lamps light the stage: at night and at dusk.
@@ -962,8 +853,7 @@ impl Renderer {
         }
     }
 
-    /// The light on the skid marks and the car's shadow decal, whose colours are the game's for the lit ground (ours):
-    /// at night the moon's (`Atmosphere::moonlight`), at dusk the fading day's.
+    /// The light on our tyre marks (ours): at night the moon's (`Atmosphere::moonlight`), at dusk the fading day's.
     fn mark_light(&self) -> Vec3 {
         if let Some(day) = self.day_light() {
             return Vec3::splat(day.level(self.atmosphere.sun_direction.y));

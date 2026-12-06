@@ -135,17 +135,16 @@ const MOON_SHADE: f32 = 0.4;
 // lamps all of it.
 const MOON_SATURATION: f32 = 0.5;
 
-// An unlit stage draw's colour at night from its textures `surface`: lit by the moon, under the baked light map `baked`
-// (1 where the map is sunlit), or with the sun's shadows on, in the moon's own shadows (the cascades, cast along
-// `frame.sun`, the moon's), its colour faded (`MOON_SATURATION`); and by the lamps.
-fn night_lit(surface: vec3<f32>, baked: f32, v: VertexOut, front: bool, lamps: vec3<f32>) -> vec3<f32> {
+// An unlit stage draw's colour at night from its textures `surface`: lit by the moon, in the moon's own shadows (the
+// cascades, cast along `frame.sun`, the moon's), its colour faded (`MOON_SATURATION`); and by the lamps.
+fn night_lit(surface: vec3<f32>, v: VertexOut, front: bool, lamps: vec3<f32>) -> vec3<f32> {
     let has_normal = dot(v.normal, v.normal) > 1e-8;
     let n = select(vec3<f32>(0.0, 1.0, 0.0), normalize(v.normal) * select(-1.0, 1.0, front), has_normal);
     let albedo = night_albedo(surface, v);
     let grey = vec3<f32>(dot(albedo, vec3<f32>(0.2126, 0.7152, 0.0722)));
-    let moon = mix(grey, albedo, MOON_SATURATION) * baked * frame.moon.rgb * moon_lit(v.world, n, has_normal);
-    // The clouds and the backdrop: moonlit only.
-    if (camera_anchored() || distance(v.world, frame.eye.xyz) > 400.0) {
+    let moon = mix(grey, albedo, MOON_SATURATION) * frame.moon.rgb * moon_lit(v.world, n, has_normal);
+    // The backdrop: moonlit only.
+    if (distance(v.world, frame.eye.xyz) > 400.0) {
         return moon;
     }
     return moon + lamp_albedo(surface, v) * lamp_knee(lamps);
@@ -155,7 +154,7 @@ fn night_lit(surface: vec3<f32>, baked: f32, v: VertexOut, front: bool, lamps: v
 // turned from it (foliage cards take light from both sides), fading to 1 where the cascades do not reach.
 fn moon_lit(world: vec3<f32>, n: vec3<f32>, has_normal: bool) -> f32 {
     let near = sun_reach(world);
-    if (near == 0.0 || camera_anchored()) {
+    if (near == 0.0) {
         return 1.0;
     }
     var facing = 1.0;

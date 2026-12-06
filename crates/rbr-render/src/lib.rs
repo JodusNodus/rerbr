@@ -1,4 +1,4 @@
-//! Renderer for Richard Burns Rally stages (milestone 1: one stage, free-fly viewer).
+//! Renderer for Richard Burns Rally stages.
 //!
 //! Stage data is read only through `rbr-formats` (see [`stage`]). Conventions for the camera and
 //! the vertex data live in [`coords`]. [`camera`] holds the free-fly camera and the frustum used to
@@ -6,13 +6,13 @@
 //!
 //! Notes: `notes/formats.md` "Shaders and vertex layouts" (render states, texture roles), `notes/formats.md` "Stage geometry".
 
+pub mod actors;
+mod air;
 pub mod atmosphere;
-pub mod bindings;
 mod bounce;
 pub mod camera;
 pub mod camera_prefs;
 pub mod car;
-pub mod car_shadow;
 pub mod characters;
 pub mod console;
 pub mod coords;
@@ -21,15 +21,12 @@ pub mod curved;
 pub mod damage;
 pub mod damage_parts;
 pub mod decals;
-pub mod devices;
 pub mod dials;
 pub mod dirt;
 mod effects;
 pub mod fences;
-pub mod ffb;
 pub mod foliage;
 pub mod game_camera;
-pub mod gamepads;
 pub mod ghost;
 pub mod glass;
 mod gpu_util;
@@ -38,7 +35,6 @@ pub mod head;
 mod height_fog;
 pub mod hud;
 pub mod icon;
-mod light_shafts;
 pub mod lights;
 pub mod live;
 pub mod mirrors;
@@ -55,18 +51,15 @@ mod profile;
 mod puddles;
 pub mod relight;
 pub mod renderer;
+pub mod rescue;
 pub mod roadside;
 pub mod school_demo;
-mod sdl;
 #[cfg(test)]
 mod shader_check;
-pub mod shifter;
-pub mod skidmarks;
 pub mod skidmarks_pass;
 mod sky_dome;
 mod sky_occlusion;
 mod skylight;
-pub mod soft_lock;
 pub mod sound;
 pub mod stage;
 pub mod stage_lamps;
@@ -86,5 +79,3 @@ pub mod verge;
 pub mod views;
 pub mod visibility;
 mod volumetrics;
-pub mod wheel_lights;
-pub mod wheel_rotation;

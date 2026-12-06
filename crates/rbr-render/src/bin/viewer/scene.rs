@@ -3,13 +3,14 @@
 use crate::args::{Args, HudOptions};
 use crate::loading::Step;
 use rbr_formats::data::Data;
+use rbr_input::controls::Controls;
 use rbr_recording::detach::{DoorAngle, PartPose};
+use rbr_render::actors::{self, Actors};
 use rbr_render::atmosphere::Rain;
 use rbr_render::camera::Orbit;
 use rbr_render::camera_prefs;
 use rbr_render::car::{self, CarReport};
-use rbr_render::characters::incar::Crew;
-use rbr_render::characters::{self, Characters};
+use rbr_render::characters::{self, incar::Crew};
 use rbr_render::damage::{Cracks, MeshDamage};
 use rbr_render::dials::Dials;
 use rbr_render::fences;
@@ -18,7 +19,7 @@ use rbr_render::glass;
 use rbr_render::hud::model::{CustomKey, HudModel};
 use rbr_render::hud::pace;
 use rbr_render::hud::school;
-use rbr_render::live::{Controls, Live};
+use rbr_render::live::Live;
 use rbr_render::mirrors;
 use rbr_render::particles;
 use rbr_render::playback::{Drive, Playback};
@@ -29,7 +30,7 @@ use rbr_render::stage::{self, Mesh, Stage};
 use rbr_render::stage_probe::StageProbe;
 use rbr_render::upscale;
 use rbr_render::views::Mounts;
-use rbr_sound::custom_codriver::{self, CustomCoDriver};
+use rbr_sound::custom_codriver::CustomCoDriver;
 use std::path::Path;
 
 /// What the viewer shows: a stage, with the car on it when `--car` names one, or the car alone under
@@ -48,11 +49,11 @@ pub struct Scene {
     /// The player's camera choices for the car.
     pub cameras: camera_prefs::Session,
     /// The car's force-feedback sensitivities, which the pause menu sets.
-    pub ffb: rbr_render::ffb::Session,
+    pub ffb: rbr_input::ffb::Session,
     /// The particles a drive throws.
     pub particles: Option<particles::Drawn>,
-    /// The stage's characters (`rbr_render::characters`).
-    pub characters: Option<Characters>,
+    /// The stage's characters and, with a drive, the rescue helicopter.
+    pub actors: Actors,
     /// The driver and co-driver in the car, with the playback.
     pub crew: Option<Crew>,
     /// The windscreen's water and wipers in the in-car views.
@@ -72,8 +73,6 @@ pub struct Scene {
     pub school_demo: Option<Demo>,
     /// How much sun gets into the cabin, with the cabin light (`car::cabin::SunIn`).
     pub cabin_sun: Option<car::cabin::SunIn>,
-    /// The bulkhead under the windscreen, drawn only in its reflection (`glass::bulkhead`).
-    pub bulkhead: Option<Mesh>,
     /// The car's shape the in-car view draws no particles in, with the playback.
     pub cabin_mask: Option<rbr_render::particles::cabin::CabinMask>,
     /// The grass streamed about the eye (`--enhance grass`, [`rbr_render::grass`]).
@@ -88,6 +87,37 @@ pub struct Scene {
 }
 
 impl Scene {
+    /// `stage` with nothing on it: no car, drive or camera of its own, the options' HUD and echoes.
+    fn bare(stage: Stage, args: &Args) -> Scene {
+        Scene {
+            stage,
+            orbit: None,
+            chase: false,
+            playback: None,
+            live: None,
+            mounts: None,
+            cameras: Default::default(),
+            ffb: Default::default(),
+            particles: None,
+            actors: Actors::default(),
+            crew: None,
+            glass: None,
+            precipitation: None,
+            fences: None,
+            dials: None,
+            needles: None,
+            hud: args.hud,
+            ghost: None,
+            school_demo: None,
+            cabin_sun: None,
+            cabin_mask: None,
+            grass: None,
+            roadside: None,
+            echoes: args.roadside,
+            stage_lamps: Default::default(),
+        }
+    }
+
     /// The renderer for the scene: its stage, the car, the weather's rain or snow and the live drive's scenery poses.
     /// `progress` takes the share of the stage's meshes made ([`Renderer::with_progress`]).
     pub fn renderer(
@@ -110,9 +140,6 @@ impl Scene {
         renderer.set_precipitation(self.precipitation);
         renderer.set_cabin_sun(self.cabin_sun.clone());
         renderer.set_cabin_mask(self.cabin_mask);
-        if let Some(index) = self.bulkhead.as_ref().and_then(|b| self.stage.meshes.iter().position(|m| m == b)) {
-            renderer.set_reflected_only(index);
-        }
         if let Some(grass) = &self.grass {
             renderer.set_grass(grass.clone());
         }
@@ -193,8 +220,8 @@ fn load_scene<'scope, 'env>(
 ) -> Result<Scene, String> {
     let error = |e: car::Error| e.to_string();
     let car_key = args.pack_car.key.clone().or_else(|| args.car.as_deref().map(camera_prefs::car_key));
-    let started = args.live.as_deref().map_or([100; 3], rbr_render::ffb::started);
-    let ffb = rbr_render::ffb::Session::load(args.bindings_file.as_deref(), car_key.clone(), &args.ffb, started);
+    let started = args.live.as_deref().map_or([100; 3], rbr_input::ffb::started);
+    let ffb = rbr_input::ffb::Session::load(args.bindings_file.as_deref(), car_key.clone(), &args.ffb, started);
     let cameras = camera_prefs::Session::load(args.cameras.as_deref(), car_key);
     if (args.drive.is_some() || args.live.is_some()) && (args.stage.is_none() || args.car.is_none()) {
         return Err("--drive and --live need a stage and --car".to_owned());
@@ -215,52 +242,25 @@ fn load_scene<'scope, 'env>(
         (None, Some(name)) => {
             progress(Step::Car);
             let mut car = car::load(data, name, car::placement_at(None), car::Set::Exterior, false).map_err(error)?;
-            if args.enhance.cabin {
-                car.add_inner_glass();
-            }
+            car.add_inner_glass();
             damage_static(&mut car, args);
             let car = car.at_rest();
             let (lo, hi) = car.bounds().ok_or("the car has no geometry")?;
             let orbit = Orbit::framing(lo, hi, args.fov);
             let (stage, report) = car.into_stage(args.selection);
             report_car(&report);
-            Ok(Scene {
-                stage,
-                orbit: Some(orbit),
-                chase: false,
-                playback: None,
-                live: None,
-                mounts: None,
-                cameras: camera_prefs::Session::default(),
-                ffb: Default::default(),
-                particles: None,
-                characters: None,
-                crew: None,
-                glass: None,
-                precipitation: None,
-                fences: None,
-                dials: None,
-                needles: None,
-                hud: args.hud,
-                ghost: None,
-                school_demo: None,
-                cabin_sun: None,
-                bulkhead: None,
-                cabin_mask: None,
-                grass: None,
-                roadside: None,
-                echoes: args.roadside,
-                stage_lamps: Default::default(),
-            })
+            Ok(Scene { orbit: Some(orbit), ..Scene::bare(stage, args) })
         }
         (stage_name, car_name) => {
             let name = stage_name.as_deref().unwrap_or(stage::DEFAULT_STAGE);
+            // The stage's collision probe, for the actors, the cameras and the roadside, loads meanwhile.
+            let probe = scope.spawn(move || StageProbe::load(data, name).map(std::sync::Arc::new));
             let maps = data.install().join("Maps");
             progress(Step::Stage);
             let mut stage = stage::load(&maps, name, args.selection).map_err(|e| e.to_string())?;
-            let grass = args.enhance.grass.filter(|_| args.enhance.lighting);
+            let grass = args.enhance.grass;
             // The grass field needs the surfaces marked; so does a converted stage's road sheen (the roads only).
-            if grass.is_some() || (args.enhance.lighting && stage.has_sheen()) {
+            if grass.is_some() || stage.has_sheen() {
                 stage.mark_surfaces(&maps, grass.is_some());
             }
             rbr_btb::phases::mark("viewer: stage load + mark surfaces");
@@ -276,10 +276,6 @@ fn load_scene<'scope, 'env>(
             if stage.atmosphere.rain.is_some_and(|rain| rain != Rain::None) {
                 stage.atmosphere.clouds = args.clouds.or(Some(rbr_render::atmosphere::Clouds::Heavy));
             }
-            // The sun's shadows take the light maps' place (`sun_shadow.w` in `shader.wgsl`): not loaded.
-            if args.enhance.lighting {
-                stage.texture_names.retain(|texture, _| texture.set != stage::TextureSet::Shadow);
-            }
             stage.load_textures(&maps).map_err(|e| e.to_string())?;
             let day_clock = Some(light(args, &mut stage, name));
             rbr_btb::phases::mark("viewer: day light");
@@ -287,9 +283,7 @@ fn load_scene<'scope, 'env>(
                 let replaced = stage.apply_texture_pack(dir, |_| true);
                 eprintln!("texture pack {}: {replaced} stage textures replaced", dir.display());
             }
-            if args.enhance.decals {
-                rbr_render::decals::blend_ground_decals(&mut stage);
-            }
+            rbr_render::decals::blend_ground_decals(&mut stage);
             let stage_lamps = rbr_render::stage_lamps::take(&mut stage);
             if !stage_lamps.is_empty() {
                 eprintln!("stage lamps: {}", stage_lamps.len());
@@ -300,17 +294,20 @@ fn load_scene<'scope, 'env>(
             });
             rbr_btb::phases::mark("viewer: stage lamps, grass field build");
             progress(Step::Characters);
-            let mut characters = load_characters(data, name, &mut stage, args);
+            let probe = probe.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+            // With a drive: the roadside the helicopter lands clear of, the engine's reflections follow and the body
+            // brushes.
+            let drive = car_name.is_some() && (args.drive.is_some() || args.live.is_some());
+            let roadside = drive.then(|| rbr_render::roadside::Roadside::load(data, name, probe.clone()));
+            let mut actors = load_actors(data, name, &mut stage, probe.clone(), args, roadside.as_ref());
             // Before the car: the playback keeps the car's mesh indices.
-            let fences = if args.fences { fences::load(data, &mut stage, args.retail_fences) } else { None };
+            let fences = if args.fences { fences::load(data, &mut stage) } else { None };
             let (mut playback, mut live, mut mounts, mut crew, mut car_bounds, mut ghost, mut dials) =
                 (None, None, None, None, None, None, None);
             let mut needles = None;
             let mut school_demo = None;
-            let mut roadside = None;
             let mut cabin_sun = None;
             let mut tints = glass::Tints::default();
-            let mut bulkhead = None;
             if let Some(car_name) = car_name {
                 match (&args.drive, &args.live) {
                     (None, None) => {
@@ -323,7 +320,7 @@ fn load_scene<'scope, 'env>(
                             lit(&day_clock),
                         )
                         .map_err(error)?;
-                        car.set_headlamp_year(args.car_year.filter(|_| args.enhance.lighting));
+                        car.set_headlamp_year(args.car_year);
                         damage_static(&mut car, args);
                         report_car(&car.at_rest().add_to_stage(&mut stage));
                     }
@@ -343,24 +340,20 @@ fn load_scene<'scope, 'env>(
                                 .map(|(process, drive, detached, demo)| (Some(process), drive, detached, demo)),
                             (None, None) => unreachable!(),
                         });
-                        let probe = scope.spawn(|| StageProbe::load(data, name).map(std::sync::Arc::new));
                         progress(Step::Car);
                         let mut car =
                             car::load(data, car_name, car::placement_at(None), car::Set::Exterior, lit(&day_clock))
                                 .map_err(error)?;
-                        car.set_headlamp_year(args.car_year.filter(|_| args.enhance.lighting));
-                        if args.enhance.cabin {
-                            car.add_inner_glass();
-                        }
+                        car.set_headlamp_year(args.car_year);
+                        car.add_inner_glass();
                         let (model, damage) = (car.meshes.clone(), car.damage.clone());
                         let (lamp_points, (lo, hi)) =
                             (car.lamp_points.clone(), car.bounds().ok_or("the car has no geometry")?);
                         report_car(&car.add_to_stage(&mut stage));
                         // Both sets are in the stage before the playback looks up their meshes: adding sorts it.
-                        let cabin = args.enhance.cabin.then_some(model.as_slice());
-                        let (mut interior, mut interior_damage, sun_in, window_tints, under_glass) =
-                            add_interior(data, car_name, &mut stage, cabin, args.enhance.windscreen, lit(&day_clock))?;
-                        (cabin_sun, tints, bulkhead) = (sun_in, window_tints, under_glass);
+                        let (mut interior, mut interior_damage, sun_in, window_tints) =
+                            add_interior(data, car_name, &mut stage, &model, lit(&day_clock))?;
+                        (cabin_sun, tints) = (sun_in, window_tints);
                         car::follow_dents(&interior, &mut interior_damage, &model, &damage);
                         let rsf = args
                             .pack_car
@@ -376,7 +369,7 @@ fn load_scene<'scope, 'env>(
                         for _ in 1..args.gauge_mode {
                             dials.iter_mut().for_each(Dials::next_mode);
                         }
-                        if let Some(root) = rsf.as_deref().filter(|_| args.enhance.cabin && dials.is_some()) {
+                        if let Some(root) = rsf.as_deref().filter(|_| dials.is_some()) {
                             mark_gauges(root, car_name, &mut stage, &mut interior);
                         }
                         // Before the mirrors are marked: marking copies their vertices where they are, so the views
@@ -399,11 +392,6 @@ fn load_scene<'scope, 'env>(
                         live = process;
                         school_demo = demo;
                         let mut loaded = Playback::load(data, car_name, &stage, &model, &damage, drive)?;
-                        let probe = probe.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic));
-                        roadside = Some(rbr_render::roadside::Roadside::load(data, name, probe.clone()));
-                        if let Some(characters) = &mut characters {
-                            characters.set_probe(probe.clone());
-                        }
                         loaded.set_probe(probe);
                         loaded.chase_fov = args.chase_fov;
                         loaded.add_interior(&stage, &interior, &interior_damage)?;
@@ -458,9 +446,6 @@ fn load_scene<'scope, 'env>(
                 }
                 _ => None,
             };
-            if let (Some(drawn), true) = (&mut particles, args.enhance.marks) {
-                drawn.particles.lay_tyre_marks();
-            }
             // The particles hold the collision ground they use; the stage keeps none.
             stage.collision = None;
             // A recording's lamps and tyre payloads, when given (`particles::sidecar`).
@@ -481,11 +466,9 @@ fn load_scene<'scope, 'env>(
                 }
                 _ => None,
             };
-            if let Some(characters) = &mut characters {
-                characters.locate(&stage);
-                if let (Some(glass), Some(playback)) = (&glass, &playback) {
-                    characters.set_windscreen(glass.windscreen().clone(), playback.model_to_car());
-                }
+            actors.locate(&stage);
+            if let (Some(characters), Some(glass), Some(playback)) = (&mut actors.characters, &glass, &playback) {
+                characters.set_windscreen(glass.windscreen().clone(), playback.model_to_car());
             }
             if let Some(crew) = &mut crew {
                 crew.locate(&stage);
@@ -499,8 +482,6 @@ fn load_scene<'scope, 'env>(
                 .zip(mounts.as_ref())
                 .map(|((lo, hi), m)| rbr_render::particles::cabin::CabinMask::new(lo, hi, m.cockpit.eye));
             Ok(Scene {
-                stage,
-                orbit: None,
                 chase: car_name.is_some(),
                 playback,
                 live,
@@ -508,23 +489,21 @@ fn load_scene<'scope, 'env>(
                 cameras,
                 ffb,
                 particles,
-                characters,
+                actors,
                 crew,
                 glass,
                 precipitation,
                 fences,
                 dials,
                 needles,
-                hud: args.hud,
                 ghost,
                 school_demo,
                 cabin_sun,
-                bulkhead,
                 cabin_mask,
                 grass,
                 roadside,
-                echoes: args.roadside,
                 stage_lamps,
+                ..Scene::bare(stage, args)
             })
         }
     }
@@ -590,12 +569,9 @@ fn start_live(
     }
     let mut drive = process.parse(&first)?;
     // A school lesson's drive resolves its failed end's reasons through the English table (unknown keys
-    // are skipped at the panel; without it the verdict shows no reasons).
+    // are skipped at the panel).
     if process.hud_model.view().school.is_some() {
-        match rbr_formats::strings::english(data) {
-            Ok(strings) => process.hud_model.set_school_strings(strings),
-            Err(e) => eprintln!("school reasons unavailable: {e}"),
-        }
+        process.hud_model.set_school_strings(rbr_formats::strings::english());
     }
     // `--at N`: N more frames with no keys pressed, before the screenshot; with `--at-drive` each frame sends the
     // recording's control of the step it feeds, so the first one goes through the countdown's frames, which step nothing.
@@ -670,16 +646,26 @@ fn light(args: &Args, stage: &mut Stage, name: &str) -> relight::Clock {
         "relight: bake sun {:.3}, strength {:.3}, r {:.3}, open {:.3}",
         bake.bake_sun, bake.strength, bake.r, bake.open
     );
-    stage.atmosphere.sun_direction = relight::own_sun(&bake, stage.atmosphere.sun_direction);
-    // The clock and the relight anchor on the stage's own sun (the section's where the fit does not hold).
+    // A converted stage's scene or an RSF author's section may state the bake's sun; retail stages have the fit's.
+    let stated = stage.atmosphere.stated_sun;
+    stage.atmosphere.sun_direction = relight::own_sun(&bake, stated, stage.atmosphere.sun_direction);
+    // The clock and the relight anchor on the stage's own sun.
     let bake = relight::Relight { bake_sun: -stage.atmosphere.sun_direction, ..bake };
     // Every stage draws through the relight (`relit` in `shader.wgsl`).
     stage.atmosphere.relight = args.relight.then_some(bake);
     let (map, letter) = clock_stage(name);
     let letter = stage.atmosphere.section.as_deref().map_or(letter, section_letter);
-    let base = stage.atmosphere.clone();
     let (at, country, stage_name, snow) = &args.stage_place;
     let site = relight::site(map, *at, country.as_deref(), stage_name, *snow);
+    // The launcher names an RSF stage by its track file, so its country is read from the stage's folder.
+    let rsf = || rbr_formats::stage_files::folder(name).and_then(|f| rbr_formats::rsf::open(f).ok());
+    let rsf = rsf().filter(|_| country.is_none() && map != 0);
+    let (place_country, place_snow) = match &rsf {
+        Some(rsf) => (rsf.country.as_deref(), rsf.surface == Some(rbr_formats::rsf::Surface::Snow)),
+        None => (country.as_deref(), *snow),
+    };
+    stage.atmosphere.climate = relight::climate(map, place_country, place_snow);
+    let base = stage.atmosphere.clone();
     // `--clock` wins, then `--sun`, then a championship or start-time command's own clock (the bake's, as before), then
     // the time of day the section's comment or the stage's name states, else the bake's hour.
     let own_clock = args.live.as_ref().is_some_and(|c| c.iter().any(|a| a == "--start-time" || a == "--championship"));
@@ -687,7 +673,7 @@ fn light(args: &Args, stage: &mut Stage, name: &str) -> relight::Clock {
     let stated = base.stated_time.filter(|_| args.clock.is_none() && sun.is_none() && !own_clock);
     let start = args.clock.or(sun.map(|moment| moment.hour(site)));
     let start = start.or(stated.map(|(word, _)| relight::stated_hour(word, site)));
-    let mut clock = relight::Clock::new(base, bake, site, letter, start, args.relight).physical(args.enhance.lighting);
+    let mut clock = relight::Clock::new(base, bake, site, letter, start, args.relight);
     if let Some(moment @ (relight::Moment::Best | relight::Moment::Golden)) = sun {
         let started = std::time::Instant::now();
         let sunlit = rbr_render::sunlit::Sunlit::of(stage);
@@ -731,50 +717,39 @@ fn light(args: &Args, stage: &mut Stage, name: &str) -> relight::Clock {
     clock
 }
 
-/// The HUD follows the custom co-driver's fired calls instead of the stage's notes when a custom voice calls the
-/// notes (`--codriver-mod` without `--no-codriver`): the choice the sound starts with (`start_sound`), stepped
+/// The HUD follows the co-driver pack's fired calls instead of the stage's notes when it calls the notes (the
+/// `--codriver-mod` pack or the built-in one, without `--no-codriver`): the choice the sound starts with (`start_sound`), stepped
 /// without an audio device, so the screen follows the voice even when the sound is off. On an error (on stderr)
 /// the 1.02 notes stay.
 pub(crate) fn use_custom_hud(process: &mut Live, args: &Args, data: &Data, command: &[String]) {
-    let Some(m) = args.codriver_mod.as_ref().filter(|_| args.codriver) else { return };
+    let Some(choice) = args.codriver_mod.as_ref().filter(|_| args.codriver) else { return };
     let Some(stage) = args.stage.as_deref() else { return };
-    let Some(choice) = m.choice() else { return };
-    let load = || {
-        let dls = if choice.notes.is_none() { custom_codriver::stage_notes(data, stage)? } else { Vec::new() };
-        CustomCoDriver::load_for_hud(&choice, dls, crate::args::callout_time(command))
-    };
-    let driver = match load() {
+    let driver = match CustomCoDriver::load_for_hud(data, stage, choice, crate::args::callout_time(command)) {
         Ok(driver) => driver,
         Err(e) => return eprintln!("viewer: custom HUD: {e}"),
     };
-    let keys: Vec<CustomKey> = driver
-        .notes()
-        .iter()
-        .filter_map(|note| Some(CustomKey { distance: note.distance, symbol: pace::custom_symbol(note)? }))
+    let notes = driver.notes();
+    let keys: Vec<CustomKey> = (0..notes.len())
+        .filter_map(|k| Some(CustomKey { distance: notes[k].distance, symbol: pace::custom_symbol_in(notes, k)? }))
         .collect();
-    eprintln!("viewer: custom HUD: {} notes ({})", keys.len(), choice.voice);
+    eprintln!("viewer: custom HUD: {} notes", keys.len());
     process.set_custom(driver, keys);
 }
 
-/// The stage's characters, with their meshes in `stage`; `None` (reported) when they do not load.
-fn load_characters(data: &Data, name: &str, stage: &mut Stage, args: &Args) -> Option<Characters> {
-    let options = characters::load::Options { birdstrike: args.birdstrike, seed: args.seed };
-    match Characters::load_with(data, name, stage, options) {
-        Ok(mut characters) => {
-            characters.set_rescue_step(args.rescue_at);
-            let r = &characters.report;
-            eprintln!(
-                "characters: {} of {} items placed ({} other group variants, {} declined by Load, {} scripted events), \
-                 failed {:?}, unmodelled calls {:?}",
-                r.spawned, r.items, r.other_variant, r.declined, r.scripted, r.failed, r.unknown_calls
-            );
-            Some(characters)
-        }
-        Err(e) => {
-            eprintln!("characters: not loaded: {e}");
-            None
-        }
-    }
+/// The stage's characters and, with the drive's `roadside`, the rescue helicopter, with their meshes in `stage`.
+fn load_actors(
+    data: &Data,
+    name: &str,
+    stage: &mut Stage,
+    probe: Option<std::sync::Arc<StageProbe>>,
+    args: &Args,
+    roadside: Option<&rbr_render::roadside::Roadside>,
+) -> Actors {
+    // Ours: a snow stage (its folder says so, or its off-road ground is snow) leaves our crowd's summer clothes out.
+    let winter = args.stage_place.3 || stage.snow_ground;
+    let options = characters::load::Options { birdstrike: args.birdstrike, seed: args.seed, winter };
+    let rescue = roadside.map(|roadside| actors::Rescue { posts: roadside.posts(), at: args.rescue_at });
+    Actors::load(data, name, stage, probe, options, rescue)
 }
 
 /// The car's driver and co-driver, with their meshes in `stage`; `None` (reported) when they do not load. The wheel
@@ -814,37 +789,28 @@ fn damage_static(car: &mut car::Car, args: &Args) {
     car.crack(&cracks);
 }
 
-/// The interior set's meshes, what damage does to them, with the cabin light how much sun gets into the cabin, what its
-/// windows let through, and with the windscreen's effects the bulkhead in its reflection.
-type Interior = (Vec<Mesh>, Vec<MeshDamage>, Option<car::cabin::SunIn>, glass::Tints, Option<Mesh>);
+/// The interior set's meshes, what damage does to them, how much sun gets into the cabin (none when the cabin's shade
+/// finds no light), and what its windows let through.
+type Interior = (Vec<Mesh>, Vec<MeshDamage>, Option<car::cabin::SunIn>, glass::Tints);
 
 /// Adds the car's interior set, for the in-car views, to `stage` and returns its meshes and what damage does to them.
-/// With the cabin light, `exterior`, the exterior set's meshes, shade it (`car::cabin`), and it returns how much sun
-/// gets into the cabin. With the windscreen's effects it adds the bulkhead under the glass after the cabin light's bake,
-/// for the windscreen's reflection only (`glass::bulkhead`).
+/// `exterior`, the exterior set's meshes, shade it (`car::cabin`), and it returns how much sun gets into the cabin.
 fn add_interior(
     data: &Data,
     car_name: &str,
     stage: &mut Stage,
-    exterior: Option<&[Mesh]>,
-    windscreen: bool,
+    exterior: &[Mesh],
     lit: bool,
 ) -> Result<Interior, String> {
     let mut interior = car::load(data, car_name, car::placement_at(None), car::Set::Interior, lit)
         .map_err(|e| e.to_string())?
         .after_textures_of(stage);
-    let sun_in = exterior
-        .and_then(|exterior| car::cabin::bake(&mut interior.meshes, &interior.damage, exterior, &interior.textures));
+    let sun_in = car::cabin::bake(&mut interior.meshes, &interior.damage, exterior, &interior.textures);
     if let Some(sun_in) = &sun_in {
         eprintln!("cabin: mean sky share {:.3}", sun_in.sky);
     }
-    let bulkhead = glass::bulkhead(&interior.meshes, &interior.damage).filter(|_| windscreen);
-    if let Some(bulkhead) = &bulkhead {
-        interior.meshes.push(bulkhead.clone());
-        interior.damage.push(MeshDamage::default());
-    }
     let tints = glass::Tints::measure(&interior.meshes, &interior.damage, &interior.textures);
-    let meshes = (interior.meshes.clone(), interior.damage.clone(), sun_in, tints, bulkhead);
+    let meshes = (interior.meshes.clone(), interior.damage.clone(), sun_in, tints);
     let report = interior.add_to_stage(stage);
     eprintln!(
         "car interior set (in-car views): {} meshes drawn, {} missing textures, {} bad triangles",
@@ -910,7 +876,7 @@ fn clock_stage(name: &str) -> (u32, char) {
     (if btb { 0 } else { rbr_render::stage::map_number(name).unwrap_or(0) }, letter)
 }
 
-/// The bake's letter of a `TrackSettings.ini` section: `54E_crisp_clear` is `E`, `54O_E_norain_lightcloud` is `E`.
+/// The bake's letter of a weather row: `54E_crisp_clear` is `E`, `54O_E_norain_lightcloud` is `E`.
 fn section_letter(section: &str) -> char {
     let rest = section.trim_start_matches(|c: char| c.is_ascii_digit());
     let mut chars = rest.chars();
@@ -922,10 +888,7 @@ fn section_letter(section: &str) -> char {
 }
 
 fn report_load(stage: &Stage) {
-    eprintln!(
-        "atmosphere: TrackSettings.ini section {}",
-        stage.atmosphere.section.as_deref().unwrap_or("none (defaults)")
-    );
+    eprintln!("atmosphere: weather row {}", stage.atmosphere.section.as_deref().unwrap_or("none (defaults)"));
     eprintln!(
         "{}: {} meshes, {} draws, {} triangles, {} textures",
         stage.name,
