@@ -1125,8 +1125,11 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   `fence_tile01` (orange); posts `mb_fencestolpe`; feet in stage axes (e - origin, ground, n - origin), each post's box to
   the next one's top (1.1 m), colour 0xffd4d4d4. Every retail `.fnc` (86) writes back byte for byte. Chevron 12.5-13.0
   (/tmp/spa26/rallygen/sheet-fnc.jpg, old mesh left, cloth right): "fences: 4 lines, 31 posts, 3/3 textures"; no net shot.
-  Only the viewer given `<folder>/track-1_M` reads it: the launcher's `rbr_btb::stage::prepare` copies map 41's `.fnc` into
-  the prepared folder, so the game shows none until it takes the folder's (that file also goes to physics memory, `load_fence`).
+  `rbr_btb::stage::prepare` copies it into the prepared folder in place of map 41's (`OWN_FENCES`; no other BTB folder
+  carries one), so the game draws it and physics loads it (`load_fence`): cloth that reads the car and never pushes it
+  (notes/physics.md "Scenery"). The tape (type 0, `g_fenceTypes` flag 1) tears at a column stretched past 0.2 m, as the
+  retail tapes (track-10_O's group 0,4,0,1); the net (type 2, flag 0, as Liptakov's seven 2,5,1,0 groups) does not tear
+  but its posts break loose past 0.5 m and the line falls: neither is a wall.
   `FenceType::RallyTape`/`Net` are the only type change; the editor's fence picker lists its kinds, so it is untouched.
   Everything else is a `model` prop whose id starts `rally/`, drawn by the build alone (`edits::kind` maps it to
   `props::Kind::Rally`, `edits::models` skips it): no props index entry, no file, no editor preview. Ids and JSON
