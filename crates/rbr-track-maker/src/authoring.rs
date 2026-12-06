@@ -337,6 +337,7 @@ pub fn prop_row(kind: crate::props::Kind, e: f64, n: f64, yaw: f64, exact: bool)
         Kind::Bales(Bales { count, pyramid, wrap }) => {
             format!("{} x {} {}", count, if pyramid { "pyramid" } else { "row" }, word(wrap))
         }
+        Kind::Rally(item) => format!("{item:?}").to_lowercase(),
     };
     serde_json::json!({"kind": crate::props::name(kind), "e": cm(e), "n": cm(n),
         "yaw": (yaw * 10.).round() / 10., "exact": exact, "detail": detail})
