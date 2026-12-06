@@ -2778,10 +2778,14 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         // With the verge look a wooded verge is leaf litter to the edge on the patches ([`woods_verge_patch`]), the same
         // patches where the GPU sward gives way below. Past the roadside the litter fades out (see `CLASS_NEAR`), but
         // only where the crown cover is low: closed woods keep their floor at any distance, and the roadside keeps its
-        // litter everywhere. `fade` is the cover fade's weight. The forest floor is whole wherever the crowns' litter
+        // litter everywhere. `fade` is the cover fade's weight. A hand stretch's kind owns its ground (`Side::owns_ground`). The forest floor is whole wherever the crowns' litter
         // reaches (as a bare side's below): at the crowns' partial cover a lawn showed through it (Theux s2150 right).
         let litter: [f64; 3] = std::array::from_fn(|k| {
-            let floor = sward.side(t.pos[k][0], t.pos[k][1]).and_then(|s| s.floor);
+            let side = sward.side(t.pos[k][0], t.pos[k][1]);
+            if side.is_some_and(crate::sward::Side::owns_ground) {
+                return 0.;
+            }
+            let floor = side.and_then(|s| s.floor);
             let patch = if verge_look && litter_patches(floor) { woods_verge_patch(t.pos[k]) } else { 0. };
             let far = ramp(along.clearance(t.pos[k][0], t.pos[k][1]).unwrap_or(f64::MAX), CLASS_NEAR.0, CLASS_NEAR.1);
             let fade =

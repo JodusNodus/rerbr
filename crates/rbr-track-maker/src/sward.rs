@@ -62,6 +62,13 @@ impl Side {
     pub fn spares_lines(self) -> bool {
         self.kind == Kind::Mown || (self.hand && self.kind == Kind::Grazed)
     }
+
+    /// Whether a hand stretch's kind owns the ground over the side's whole reach, canopy or not: grass ground, no woods'
+    /// litter (all but `none`). Under trees a hand verge or mown stretch drew the litter floor with a 1.5 m green strip
+    /// (Chevron s2440-2500 left; Street View has short grass 4-5 m to the trees).
+    pub fn owns_ground(self) -> bool {
+        self.hand && self.kind != Kind::None
+    }
 }
 
 /// Metres from the paved edge a side's kind holds over (the GPU grass's rank verge reaches as far).
@@ -377,8 +384,11 @@ mod tests {
             (map.at(2.2, 4.), map.at(7.2, 4.), map.at(2.2, -4.)),
             (Some(Kind::None), Some(Kind::Verge), Some(Kind::Grazed))
         );
-        // A hand stretch is its own sward, never the floor.
-        assert!(map.side(7.2, 4.).unwrap().floor.is_none());
+        // A hand stretch is its own sward, never the floor, and owns its ground under the crowns; a default or a hand
+        // `none` does not.
+        assert!(map.side(7.2, 4.).is_some_and(|s| s.floor.is_none() && s.owns_ground()));
+        assert!(!map.side(2.2, 4.).unwrap().owns_ground());
+        assert!(!Side { hand: true, ..Side::of(Kind::None) }.owns_ground());
         // Crowns over the verge: the forest floor whatever stands there (a scrub row, a barrier, a building), its strip
         // continuous under lighter crowns, narrow under dense ones; a closed wood is bare.
         let light = Around { crown_share: 0.3, verge_share: 0.2, wooded: true, ..Default::default() };
