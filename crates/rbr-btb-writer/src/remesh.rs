@@ -134,11 +134,11 @@ pub trait Layout: Sync {
     fn tolerance(&self) -> f64 {
         TOL_HEIGHT
     }
-    /// A feature of the road's own at arc length `s` (a section whose columns [`Layout::offsets`] put at `offsets`): the
-    /// most the written rows may lie apart there, metres (under [`FINE`] rows are added between the fine sections), and
-    /// the columns' places there, heights read from the band between its fine sections. None (the default): the band as
-    /// the fine sections give it.
-    fn feature(&self, _s: f64, _offsets: &[f64; COLUMNS]) -> Option<(f64, [f64; COLUMNS])> {
+    /// A feature of the road's own at arc length `s` (a section whose columns [`Layout::offsets`] put at `offsets`, the
+    /// next fine section at `next`): the arc lengths in `s..next` of rows that must be written (added between the fine
+    /// sections), and the columns' places at `s`, heights read from the band between its fine sections. None (the
+    /// default): the band as the fine sections give it.
+    fn feature(&self, _s: f64, _next: f64, _offsets: &[f64; COLUMNS]) -> Option<(Vec<f64>, [f64; COLUMNS])> {
         None
     }
 }
@@ -281,10 +281,16 @@ pub fn build_with(line: &Line, ground: &Grid, layout: Option<&dyn Layout>) -> Su
     // The faces' winding, from the level's faces sampled.
     let down = raw.iter().flatten().flatten().filter(|r| r.2).count() * 2 > n * COLUMNS - missing;
     let mut mask: Vec<[bool; COLUMNS]> = raw.iter().map(|r| r.map(|r| r.is_some())).collect();
-    let mut steps = vec![f64::INFINITY; n];
-    // A layout's features: closer rows and columns of their own, heights read from the band between the fine sections.
-    let features: Vec<Option<(f64, [f64; COLUMNS])>> = match layout {
-        Some(l) => sections.iter().map(|sec| l.feature(sec.s, &sec.offsets)).collect(),
+    let mut must = vec![false; n];
+    // A layout's features: rows and columns of their own, heights read from the band between the fine sections.
+    type Feature = Option<(Vec<f64>, [f64; COLUMNS])>;
+    let features: Vec<Feature> = match layout {
+        Some(l) => (0..n)
+            .map(|i| {
+                let next = sections.get(i + 1).map_or(f64::INFINITY, |n| n.s);
+                l.feature(sections[i].s, next, &sections[i].offsets)
+            })
+            .collect(),
         None => Vec::new(),
     };
     if let (Some(layout), true) = (layout, features.iter().any(Option::is_some)) {
@@ -299,25 +305,25 @@ pub fn build_with(line: &Line, ground: &Grid, layout: Option<&dyn Layout>) -> Su
                 _ => Some(heights[i][j]? * (1.0 - f) + heights[i][j + 1]? * f),
             }
         };
-        let (mut rows, mut rises, mut seen, mut most) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-        for i in 0..n {
-            let step = |f: Option<(f64, [f64; COLUMNS])>| f.map_or(f64::INFINITY, |f| f.0);
-            let parts = match step(features[i]).min(step(features.get(i + 1).copied().flatten())) {
-                s if i + 1 < n && s < FINE => (FINE / s.max(FINE / 16.0)).ceil() as usize,
-                _ => 1,
-            };
-            for k in 0..parts {
-                let f = k as f64 / parts as f64;
-                let (mut sec, feature) = if k == 0 {
-                    (Section { offsets: sections[i].offsets, ..section(sections[i].s).0 }, features[i])
+        let (mut rows, mut rises, mut seen, mut needed) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        for (i, feature) in features.iter().enumerate() {
+            let own = feature.as_ref().map(|f| f.0.as_slice()).unwrap_or_default();
+            let at = std::iter::once((0.0, feature.as_ref().map(|f| f.1)));
+            let added = own.iter().filter(|_| i + 1 < n).filter_map(|&r| {
+                let f = (r - sections[i].s) / (sections[i + 1].s - sections[i].s);
+                (f > 1e-6 && f < 1.0 - 1e-6).then_some((f, None))
+            });
+            for (f, places) in at.chain(added) {
+                let mut sec = if f == 0.0 {
+                    Section { offsets: sections[i].offsets, ..section(sections[i].s).0 }
                 } else {
                     let mut sec = section(sections[i].s + (sections[i + 1].s - sections[i].s) * f).0;
                     sec.offsets = layout.offsets(sec.s, reach[i].0, reach[i].1);
-                    let feature = layout.feature(sec.s, &sec.offsets);
-                    (sec, feature)
+                    sec
                 };
-                let moved = feature.map(|f| f.1).filter(|p| *p != sec.offsets);
-                if k == 0 && moved.is_none() {
+                let places = if f == 0.0 { places } else { layout.feature(sec.s, sec.s, &sec.offsets).map(|f| f.1) };
+                let moved = places.filter(|p| *p != sec.offsets);
+                if f == 0.0 && moved.is_none() {
                     rises.push(heights[i]);
                     seen.push(mask[i]);
                 } else {
@@ -326,19 +332,20 @@ pub fn build_with(line: &Line, ground: &Grid, layout: Option<&dyn Layout>) -> Su
                     }
                     let row: [Option<f64>; COLUMNS] = std::array::from_fn(|j| {
                         let a = base(i, sec.offsets[j])?;
-                        if k == 0 {
+                        if f == 0.0 {
                             return Some(a);
                         }
                         Some(a * (1.0 - f) + base(i + 1, sec.offsets[j])? * f)
                     });
-                    seen.push(std::array::from_fn(|j| row[j].is_some() && mask[i][j] && (k == 0 || mask[i + 1][j])));
+                    seen.push(std::array::from_fn(|j| row[j].is_some() && mask[i][j] && (f == 0.0 || mask[i + 1][j])));
                     rises.push(row);
                 }
-                most.push(step(feature));
+                // A row of the feature's own at a fine section is written too.
+                needed.push(f > 0.0 || own.iter().any(|&r| (r - sec.s).abs() <= 1e-6 * FINE));
                 rows.push(sec);
             }
         }
-        (sections, heights, mask, steps) = (rows, rises, seen, most);
+        (sections, heights, mask, must) = (rows, rises, seen, needed);
     }
     let n = sections.len();
 
@@ -379,7 +386,7 @@ pub fn build_with(line: &Line, ground: &Grid, layout: Option<&dyn Layout>) -> Su
             && b + 1 - a <= most
             && mask[b] == mask[a]
             && mask[b + 1] == mask[a]
-            && sections[b + 1].s - sections[a].s <= steps[a..=b + 1].iter().fold(f64::INFINITY, |m, s| m.min(*s)) + 1e-9
+            && !must[b]
             && fits(a, b + 1)
         {
             b += 1;
