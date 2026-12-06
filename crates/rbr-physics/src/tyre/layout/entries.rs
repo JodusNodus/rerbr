@@ -98,7 +98,7 @@ pub fn compute_slip<S: TyreStore>(store: &mut S, tyre: S::Tyre, velocity: [f32; 
 
 /// `CScratch::SolveForces (dt, force*, torque*)`: the force and the torque, which adds to the caller's `torque_in`.
 pub fn solve_forces<S: TyreStore>(store: &mut S, tyre: S::Tyre, dt: f32, torque_in: Vec4) -> (Vec4, Vec4) {
-    on_frame(store, tyre, |f| forces::solve_forces(f, dt, torque_in, 0.0))
+    on_frame(store, tyre, |f| forces::solve_forces(f, dt, torque_in, 0.0, None))
 }
 
 /// `CScratch::FillOutputs (velocity*, debug_words*, divisor)`.
