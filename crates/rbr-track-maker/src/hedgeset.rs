@@ -471,8 +471,8 @@ pub fn stubs(points: &[Point], rows: &[Row]) -> Vec<Row> {
     out
 }
 
-/// The species a stub is laid in: its nearest row's within [`STUB_KIN`] m (the row's own, as `place_line` picks it), else a
-/// green one by the stub's hash (privet, hornbeam, conifer: the village's hedges are dark green).
+/// The species a stub is laid in: its nearest row's within [`STUB_KIN`] m (the row's own, as `place_line` picks it), else an
+/// untyped clipped row's by the stub's hash.
 /// `field_photo` as [`HedgeSet::field_photo`].
 pub fn stub_species(stub: &Row, rows: &[Row], field_photo: bool) -> Species {
     let mid = stub.line[0];
@@ -487,8 +487,17 @@ pub fn stub_species(stub: &Row, rows: &[Row], field_photo: bool) -> Species {
         let spec = Spec { species: None, trimmed: Some(r.neat) };
         return HedgeSet::kind(&spec, hash(r.line[0][0], r.line[0][1]), field_photo).0;
     }
-    [Species::ClipPrivet, Species::ClipHornbeam, Species::ClipConifer][(hash(mid[0], mid[1]) % 3) as usize]
+    HedgeSet::kind(&Spec { species: None, trimmed: Some(true) }, hash(mid[0], mid[1]), field_photo).0
 }
+
+/// Whether an untyped clipped row whose hash is `bits` keeps the kind it drew before [`HedgeSet::kind`] left copper beech,
+/// privet and conifer to typed rows (its hornbeam share).
+pub fn kept_kind(bits: u64) -> bool {
+    UNTYPED_HORNBEAM.contains(&(bits % 20))
+}
+
+/// The hash shares (of 20) of an untyped clipped row that are hornbeam; the rest are the lane's thorn or hazel, cut.
+const UNTYPED_HORNBEAM: std::ops::RangeInclusive<u64> = 10..=15;
 
 fn distance_to_segment(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
     let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
@@ -747,19 +756,19 @@ impl HedgeSet {
         self.field_photo
     }
 
-    /// The row's species and upkeep for `spec`, by the hash of its first point: trimmed rows one of the clipped village
-    /// species, overgrown ones the field hedge when it has photographed leaves, else hawthorn sections (a row is one
+    /// The row's species and upkeep for `spec`, by the hash of its first point: trimmed rows hornbeam or the lane's cut
+    /// hedge, overgrown ones the field hedge when it has photographed leaves, else hawthorn sections (a row is one
     /// species, its sections differ in state).
     fn kind(spec: &Spec, bits: u64, field_photo: bool) -> (Species, bool) {
         let trimmed = spec.trimmed.unwrap_or((bits >> 8).is_multiple_of(3));
         // Hazel, beech and blackthorn sections are loaded but not chosen: their generated leaf (0.3-0.4 m cards, yellow or
         // copper) was never seen to hold up beside the road; only the hawthorn and privet leaf was checked.
         let species = spec.species.unwrap_or(match (trimmed, bits % 20) {
-            // Mostly green and olive; beech a minority.
-            (true, 0..=2) => Species::ClipBeech,
-            (true, 3..=9) => Species::ClipPrivet,
-            (true, 10..=15) => Species::ClipHornbeam,
-            (true, _) => Species::ClipConifer,
+            // An untyped clipped row is one of the lane's common kinds: hornbeam, or thorn or hazel cut (the lane
+            // picture). Copper beech, privet and conifer only where an entry names them: by the hash an untyped 5 m row
+            // drew as a copper beech wall where the video has hazel (Chevron 4.4 km).
+            (true, b) if UNTYPED_HORNBEAM.contains(&b) => Species::ClipHornbeam,
+            (true, _) => Species::ClipLane,
             // The field hedges: the clipped mesh with photographed leaf, rougher (the generated hawthorn sections' leaves
             // drew three times too big beside the road).
             (false, _) if field_photo => OVERGROWN,
@@ -1103,6 +1112,17 @@ fn clip_from_bytes(bytes: &[u8]) -> Option<Clip> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_untyped_clipped_row_is_a_lane_kind_and_copper_beech_only_where_named() {
+        let untyped = Spec { species: None, trimmed: Some(true) };
+        let kinds: Vec<Species> = (0..400u64).map(|b| HedgeSet::kind(&untyped, b, true).0).collect();
+        assert!(kinds.iter().all(|k| matches!(k, Species::ClipLane | Species::ClipHornbeam)));
+        assert!(kinds.contains(&Species::ClipLane) && kinds.contains(&Species::ClipHornbeam));
+        assert!((0..400u64).all(|b| kept_kind(b) == (HedgeSet::kind(&untyped, b, true).0 == Species::ClipHornbeam)));
+        let named = Spec { species: Some(Species::ClipBeech), ..untyped };
+        assert_eq!(HedgeSet::kind(&named, 1, true), (Species::ClipBeech, true));
+    }
 
     #[test]
     fn a_hand_hedge_names_its_clipped_species() {

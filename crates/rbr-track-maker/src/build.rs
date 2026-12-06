@@ -3422,7 +3422,11 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             &trims,
             input.edits.map_or(&[], |a| a.edits.overgrown.as_slice()),
         );
-        let treeset::HedgeRows { placed: hedge_rows, replaced, standards, neat_overgrown } = rows;
+        let treeset::HedgeRows { placed: hedge_rows, replaced, standards, neat_overgrown, untyped } = rows;
+        control.say(&format!(
+            "hedge rows: {} clipped rows untyped (hornbeam or cut thorn by the hash), {} of them were copper beech, privet or conifer",
+            untyped[0], untyped[1]
+        ));
         if neat_overgrown > 0 {
             control.say(&format!(
                 "warning: {neat_overgrown} trimmed hedge rows inside `overgrown` entries left as trimmed"
