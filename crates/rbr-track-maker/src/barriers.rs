@@ -49,6 +49,13 @@ const PILLAR_WALL: f64 = 6.;
 /// A wall's piers stand every this many stations ([`RAIL_STEP`] m apart).
 const PIER_EVERY: usize = 4;
 
+/// A run of a rally tape's or net's stakes (`net`), their feet `(e, n, ground)`: a line of the stage's `.fnc`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RallyLine {
+    pub net: bool,
+    pub feet: Vec<P>,
+}
+
 /// The drawn faces by material and the collision faces.
 #[derive(Default)]
 pub struct Drawn {
@@ -63,10 +70,8 @@ pub struct Drawn {
     pub tape: Vec<Triangle>,
     /// A bar fence's round posts and tubes (galvanised steel).
     pub bars: Vec<Triangle>,
-    /// A rally's barrier tape, its UVs running along the stripes of [`crate::rally::tape_texture`].
-    pub rally_tape: Vec<Triangle>,
-    /// A rally's safety net, its UVs tiling [`crate::rally::net_texture`].
-    pub net: Vec<Triangle>,
+    /// A rally's tapes and nets: runs of stakes' feet, drawn by the renderer from the stage's `.fnc` ([`RallyLine`]).
+    pub rally: Vec<RallyLine>,
     pub collision: Vec<Triangle>,
     /// A guard rail's beam and posts with UVs into the rail atlas ([`RAIL_STEEL_UV`], [`RAIL_POST_UV`]), in place of
     /// `steel` and `post` when the build textures the listed rails.
@@ -290,11 +295,10 @@ pub enum Infill {
     /// A galvanised tubular field gate or bar fence: round posts every [`BAR_STEP`] m and [`BAR_TUBES`] tubes from
     /// [`BAR_FOOT`] m to the top.
     Bars,
-    /// A rally's barrier tape: wooden stakes every [`RALLY_STEP`] m, at most [`RALLY_STAKE`] m high, and one red and white
-    /// tape [`RALLY_TAPE_DROP`] m under their tops; the stakes never collide (made to give way).
+    /// A rally's red and white barrier tape on stakes every [`RALLY_STEP`] m: only their feet ([`Drawn::rally`]), the
+    /// renderer draws the line from the stage's `.fnc`; nothing collides (made to give way).
     RallyTape,
-    /// A rally's orange safety net: stakes every [`NET_STEP`] m, at most [`RALLY_STAKE`] m high, and a net from
-    /// [`NET_FOOT`] m to [`RALLY_TAPE_DROP`] m under their tops; never colliding.
+    /// A rally's orange safety net on stakes every [`NET_STEP`] m, as [`Infill::RallyTape`].
     Net,
 }
 
@@ -317,14 +321,9 @@ const BAR_POST: f64 = 0.035;
 const BAR_TUBE: f64 = 0.02;
 const BAR_TUBES: usize = 5;
 const BAR_FOOT: f64 = 0.25;
-/// Rally tape stakes stand 4-6 m apart and about 1.2 m high, the tape near 1 m (spectator areas in the Spa Rally's photos).
+/// Rally tape stakes stand 4-6 m apart (spectator areas in the Spa Rally's photos), a net's closer.
 pub const RALLY_STEP: f64 = 5.;
 pub const NET_STEP: f64 = 2.5;
-pub const RALLY_STAKE: f64 = 1.2;
-pub const RALLY_TAPE_DROP: f64 = 0.15;
-/// Barrier tape is 75 mm wide.
-const RALLY_TAPE_WIDTH: f64 = 0.075;
-pub const NET_FOOT: f64 = 0.05;
 
 /// [`pasture`] with the posts' material `(concrete, height, infill)` chosen: the picket fence's slats and the paddock's boards go
 /// to `post`, the mesh's wires to `steel`, the electric fence's posts and tapes to `tape`, the bar fence's posts and tubes to
@@ -340,7 +339,6 @@ pub fn pasture_with(
     let (radius, half) = match infill {
         Infill::Rails => (0.071, 0.05),
         Infill::Tape => (0.021, 0.015),
-        Infill::RallyTape | Infill::Net => (0.028, 0.02),
         Infill::Bars => (BAR_POST, BAR_POST),
         _ if concrete => (0.071, 0.05),
         _ => (0.064, 0.045),
@@ -356,7 +354,6 @@ pub fn pasture_with(
     let rally = matches!(infill, Infill::RallyTape | Infill::Net);
     let height = match infill {
         Infill::Tape => height.min(TAPE_POST),
-        _ if rally => height.min(RALLY_STAKE),
         _ => height,
     };
     let wires = if height == POST_HEIGHT { PASTURE_WIRES } else { PASTURE_WIRES.map(|w| w * height / POST_HEIGHT) };
@@ -376,6 +373,14 @@ pub fn pasture_with(
             })
             .map(|p| if skip(p) { None } else { ground(p[0], p[1]).map(|z| [p[0], p[1], z]) })
             .collect();
+        if rally {
+            // The runs of stakes between missing ones, for the `.fnc`.
+            let net = infill == Infill::Net;
+            for run in posts.split(Option::is_none).filter(|r| r.len() > 1) {
+                out.rally.push(RallyLine { net, feet: run.iter().flatten().copied().collect() });
+            }
+            continue;
+        }
         // Posts lean and differ in height and tone (drawn only; the collision of those within reach stays upright, so
         // theirs lean at most 1.5 degrees). Picket, mesh, paddock, tape and bar fences keep straight posts.
         let wired = infill == Infill::Wires;
@@ -387,7 +392,7 @@ pub fn pasture_with(
                     if !wired {
                         l.per_metre = [0.; 2];
                     }
-                    if rally || matches!(infill, Infill::Rails | Infill::Tape | Infill::Bars) {
+                    if matches!(infill, Infill::Rails | Infill::Tape | Infill::Bars) {
                         // Boards, tapes and tubes are fixed at the posts' tops: the posts stand even.
                         l.height = 1.;
                     }
@@ -412,22 +417,11 @@ pub fn pasture_with(
                 let tone = if concrete { wear::POST_TONES.len() - 1 } else { l.tone };
                 wear::retone(&mut out.post[start..], tone, wear::POST_TONES.len());
             }
-            if !rally && reach(p[0], p[1]) <= COLLIDE_REACH {
+            if reach(p[0], p[1]) <= COLLIDE_REACH {
                 let (a, b) = ([p[0] - half, p[1]], [p[0] + half, p[1]]);
                 prism(&mut out.collision, a, b, [p[2] - 0.1; 2], [p[2] + height; 2], half, Some(wall));
             }
         }
-        // Metres along the line at each post (a missing post counts a step), for the rally tape's stripes.
-        let along: Vec<f64> = std::iter::once(0.)
-            .chain(posts.windows(2).map(|s| match (s[0], s[1]) {
-                (Some(a), Some(b)) => (b[0] - a[0]).hypot(b[1] - a[1]),
-                _ => step,
-            }))
-            .scan(0., |sum, d| {
-                *sum += d;
-                Some(*sum)
-            })
-            .collect();
         for (span, s) in posts.windows(2).enumerate() {
             let (Some(a), Some(b)) = (s[0], s[1]) else { continue };
             let k = span as u64;
@@ -516,17 +510,8 @@ pub fn pasture_with(
                         sagging_band(&mut out.tape, pa, pb, sag, TAPE_WIDTH);
                     }
                 }
-                Infill::RallyTape => {
-                    // Along the line the stripes run on from span to span (`u` in metres).
-                    let h = height - RALLY_TAPE_DROP;
-                    let sag = 0.03 + 0.04 * hash(seed, 1700 + k);
-                    let u = along[span];
-                    striped_band(&mut out.rally_tape, [a[0], a[1], a[2] + h], [b[0], b[1], b[2] + h], sag, u);
-                }
-                Infill::Net => {
-                    let top = height - RALLY_TAPE_DROP;
-                    net_panel(&mut out.net, a, b, [NET_FOOT, top], 0.02 + 0.03 * hash(seed, 1800 + k), along[span]);
-                }
+                // Their lines went to `out.rally` above.
+                Infill::RallyTape | Infill::Net => {}
                 Infill::Bars => {
                     let gap = (height - BAR_TUBE - BAR_FOOT) / (BAR_TUBES - 1) as f64;
                     for r in 0..BAR_TUBES {
@@ -1252,40 +1237,6 @@ fn sagging_band(out: &mut Vec<Triangle>, a: P, b: P, sag: f64, thick: f64) {
     let mid = [(a[0] + b[0]) / 2., (a[1] + b[1]) / 2., (a[2] + b[2]) / 2. - sag];
     band(out, a, mid, thick);
     band(out, mid, b, thick);
-}
-
-/// A rally tape from `a` to `b` hanging `sag` m in the middle (two halves, both faces), `u0` metres along its line at `a`:
-/// `u` runs in metres, `v` across the tape.
-fn striped_band(out: &mut Vec<Triangle>, a: P, b: P, sag: f64, u0: f64) {
-    let mid = [(a[0] + b[0]) / 2., (a[1] + b[1]) / 2., (a[2] + b[2]) / 2. - sag];
-    let half = (b[0] - a[0]).hypot(b[1] - a[1]) / 2.;
-    for (p, q, u) in [(a, mid, u0), (mid, b, u0 + half)] {
-        let corners = [p, q, [q[0], q[1], q[2] + RALLY_TAPE_WIDTH], [p[0], p[1], p[2] + RALLY_TAPE_WIDTH]];
-        let (u, w) = (u as f32, (u + half) as f32);
-        let uv = [[u, 1.], [w, 1.], [w, 0.], [u, 0.]];
-        let n = [-(b[1] - a[1]), b[0] - a[0], 0.];
-        out.extend(quad(corners, uv, n, None));
-        out.extend(quad(corners, uv, n.map(|v| -v), None));
-    }
-}
-
-/// A net between the stakes at `a` and `b` from `z[0]` to `z[1]` m over their feet, its top sagging `sag` m in the
-/// middle (two halves, both faces), `u0` metres along its line at `a`: `u` and `v` run in metres.
-fn net_panel(out: &mut Vec<Triangle>, a: P, b: P, z: [f64; 2], sag: f64, u0: f64) {
-    let mid = [(a[0] + b[0]) / 2., (a[1] + b[1]) / 2., (a[2] + b[2]) / 2.];
-    let half = (b[0] - a[0]).hypot(b[1] - a[1]) / 2.;
-    let at = |p: P, h: f64| [p[0], p[1], p[2] + h];
-    for (p, q, u, sags) in [(a, mid, u0, [0., sag]), (mid, b, u0 + half, [sag, 0.])] {
-        let (tp, tq) = (z[1] - sags[0], z[1] - sags[1]);
-        let corners = [at(p, z[0]), at(q, z[0]), at(q, tq), at(p, tp)];
-        let (u, w) = (u as f32, (u + half) as f32);
-        // `v` in metres down from the top's height at the stakes.
-        let foot = (z[1] - z[0]) as f32;
-        let uv = [[u, foot], [w, foot], [w, (z[1] - tq) as f32], [u, (z[1] - tp) as f32]];
-        let n = [-(b[1] - a[1]), b[0] - a[0], 0.];
-        out.extend(quad(corners, uv, n, None));
-        out.extend(quad(corners, uv, n.map(|v| -v), None));
-    }
 }
 
 /// A wire from `a` to `b` hanging `sag` m in the middle, as two tubes.

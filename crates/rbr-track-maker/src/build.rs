@@ -4142,15 +4142,6 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 &mut names,
             )?;
         }
-        // A rally's tapes and nets: striped and cut-out textures repeating along their lines.
-        let rally: Vec<propmodel::Piece> = [
-            ("rally_tape", crate::rally::tape_texture(), false, &hand.rally_tape),
-            ("rally_net", crate::rally::net_texture(), true, &hand.net),
-        ]
-        .into_iter()
-        .map(|(key, texture, alpha, t)| propmodel::Piece { key: key.into(), texture, alpha, triangles: t.clone() })
-        .collect();
-        n += propmodel::write(&rally, origin, &mut objects, &mut bank, &mut sections, &mut names)?;
         drawn_triangles += n;
         control.say(&format!(
             "edits: {} fences, {} walls, {} ground patches: {n} triangles, {} collision",
@@ -4323,11 +4314,13 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         if !rally.is_empty() {
             let of = |name: &str| rally.iter().filter(|i| i.name() == name).count();
             control.say(&format!(
-                "rally: {} crowds and {} marshal posts ({} people, {} triangles), {} arrow and {} caution boards, {} anti-cut boards, {} anti-cut posts, {} beacons, {} water barriers, {} square bales",
+                "rally: {} crowds, {} marshal posts and {} photographers ({} people drawn, {} triangles; {} figures in crowd.json), {} arrow and {} caution boards, {} anti-cut boards, {} anti-cut posts, {} beacons, {} water barriers, {} square bales",
                 of("crowd"),
                 of("marshal"),
+                of("photographer"),
                 p.figures,
                 p.people.len(),
+                p.crowd.len(),
                 of("arrow board"),
                 of("caution board"),
                 of("anti-cut board"),
@@ -4514,6 +4507,24 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     let called = pacenotes::notes(&line.points, &line.at, start, finish);
     write("pacenotes.ini", ini::stage_notes(false, (start, finish, line.length()), std::iter::empty(), &called))?;
     write("spawn.ini", ini::spawn_ini(spawn, heading, origin))?;
+    // A rally's tapes and nets as the renderer's cloth fence lines, its people for the renderer's figures; a build
+    // without them leaves none from an earlier one.
+    let sidecar = |file: &str, bytes: Option<Vec<u8>>| {
+        let path = folder.join(file);
+        match bytes {
+            Some(bytes) => std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display())),
+            None => std::fs::remove_file(&path).or_else(|e| {
+                if e.kind() == std::io::ErrorKind::NotFound {
+                    Ok(())
+                } else {
+                    Err(format!("{}: {e}", path.display()))
+                }
+            }),
+        }
+    };
+    sidecar(crate::rally::FNC_FILE, (!hand.rally.is_empty()).then(|| crate::rally::fnc(&hand.rally, origin)))?;
+    let figures = street.as_ref().map_or(&[][..], |d| &d.crowd[..]);
+    sidecar(crate::rally::CROWD_FILE, (!figures.is_empty()).then(|| crate::rally::crowd_json(figures, origin)))?;
     let mut tree_credit = (trees > 0).then(|| treeset::CREDIT.to_string());
     if let Some(extra) = tree_extra {
         tree_credit = Some(tree_credit.map_or(extra.clone(), |c| format!("{c}; {extra}")));

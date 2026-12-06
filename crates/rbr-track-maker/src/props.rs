@@ -292,6 +292,8 @@ pub struct Drawn {
     pub people: Vec<Triangle>,
     /// How many figures `people` holds.
     pub figures: usize,
+    /// The people the renderer stands its figures in for (`crowd.json`).
+    pub crowd: Vec<crate::rally::Figure>,
     pub collision: Vec<Triangle>,
     /// The props placed, and the lamps.
     pub placed: Vec<Kind>,

@@ -1,9 +1,11 @@
 //! A rally's own furniture (`notes/track-maker.md`, "Rally furniture"): spectators and marshals, junction arrow and
 //! caution boards, anti-cut boards and posts, water barriers and square bales, placed by the edits as library model props
-//! whose id starts `rally/` ([`Item::parse`]) and drawn here in code (no file, no props index entry); and the textures of
-//! the edits' `rally_tape` and `net` fences ([`tape_texture`], [`net_texture`]).
+//! whose id starts `rally/` ([`Item::parse`]) and drawn here in code (no file, no props index entry). Two files beside the
+//! stage's hand its parts to the renderer: the edits' `rally_tape` and `net` fences as cloth lines in [`FNC_FILE`]
+//! ([`fnc`]), and the people near the road (marshals, photographers, groups of up to [`FIGURES_MAX`]) as figures in
+//! [`CROWD_FILE`] ([`crowd_json`]).
 //!
-//! People are low-poly figures (about 100 triangles each) in flat colours from [`PALETTE`]: no free photo cut-outs of
+//! Bigger crowds are low-poly figures (about 100 triangles each) in flat colours from [`PALETTE`]: no free photo cut-outs of
 //! people are CC0, and the CC0 3D people found weigh about 13k triangles each (`/tmp/spa26/rallygen/DESIGN.md`). A group
 //! stands in loose clumps of 2 to 5, each figure on its own ground, facing the group's front within 40 degrees, the same
 //! at each build from the entry's place. People, boards and posts never collide; water barriers and square bales do.
@@ -12,7 +14,6 @@ use crate::lines::tube;
 use crate::props::{board, cuboid, poly, post, Context, Drawn};
 use crate::wear::{self, hash, place_seed};
 use rbr_btb_writer::geometry::Triangle;
-use rbr_btb_writer::textures::Image;
 
 /// The prefix of the edits' model ids drawn here.
 pub const PREFIX: &str = "rally/";
@@ -27,8 +28,12 @@ pub const TAPE_BEHIND: f64 = 1.;
 pub const TAPE_NEAR: f64 = 3.;
 /// A figure is left out within this distance (m) outside the paved strip (or on it).
 pub const ROAD_KEEP: f64 = 0.8;
-/// A rally tape's red and white stripes: each this wide (m).
-pub const STRIPE: f64 = 0.25;
+/// Groups of up to this many people go to [`CROWD_FILE`] as figures; bigger ones are drawn.
+pub const FIGURES_MAX: u8 = 5;
+/// The stage's fence lines, which the renderer reads (`<folder>/track-1_M.fnc`).
+pub const FNC_FILE: &str = "track-1_M.fnc";
+/// The people the renderer stands its figures in for ([`crowd_json`]).
+pub const CROWD_FILE: &str = "crowd.json";
 
 /// A junction arrow board's direction.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,6 +52,8 @@ pub enum Item {
     Crowd(u8),
     /// `marshal[_yellow][_pair]`: one marshal or two in an orange (yellow) vest.
     Marshal { yellow: bool, pair: bool },
+    /// `photographer`: one, for the renderer's figures only.
+    Photographer,
     /// `arrow_left|right|straight[_orange]`, `caution[_orange]`: a 0.6 x 0.4 m board on a stake, yellow or orange.
     Board { arrow: Arrow, orange: bool },
     /// `anticut_board`: a 1.0 x 0.5 m board in red and white diagonal bands on two stakes.
@@ -95,13 +102,19 @@ impl Item {
             "water_barrier_red" => Item::WaterBarrier { red: true },
             "water_barrier_white" => Item::WaterBarrier { red: false },
             "bale_square" => Item::SquareBale,
+            "photographer" => Item::Photographer,
             _ => return None,
         })
     }
 
     /// Whether it is people (each figure settles on its own ground, no wear tilt).
     pub fn people(self) -> bool {
-        matches!(self, Item::Crowd(_) | Item::Marshal { .. })
+        matches!(self, Item::Crowd(_) | Item::Marshal { .. } | Item::Photographer)
+    }
+
+    /// Whether its people go to [`CROWD_FILE`] as the renderer's figures instead of being drawn.
+    pub fn figures(self) -> bool {
+        matches!(self, Item::Crowd(n) if n <= FIGURES_MAX) || matches!(self, Item::Marshal { .. } | Item::Photographer)
     }
 
     /// Half extents (across the front, along it) of its footprint, metres.
@@ -109,6 +122,7 @@ impl Item {
         match self {
             Item::Crowd(n) => [(f64::from(n) * CROWD_SPREAD / 2.).max(0.75), CROWD_DEPTH / 2.],
             Item::Marshal { pair, .. } => [if pair { 0.9 } else { 0.3 }, 0.3],
+            Item::Photographer => [0.3, 0.3],
             Item::Board { .. } => [0.3, 0.05],
             Item::AntiCutBoard => [0.5, 0.05],
             Item::AntiCutPost => [0.06, 0.06],
@@ -122,6 +136,7 @@ impl Item {
         match self {
             Item::Crowd(_) => "crowd",
             Item::Marshal { .. } => "marshal",
+            Item::Photographer => "photographer",
             Item::Board { arrow: Arrow::Caution, .. } => "caution board",
             Item::Board { .. } => "arrow board",
             Item::AntiCutBoard => "anti-cut board",
@@ -133,41 +148,49 @@ impl Item {
     }
 }
 
-/// Barrier tape: [`STRIPE`] m of red then white, the texture spanning one metre along `u` (the tape's UVs run in metres).
-pub fn tape_texture() -> Image {
-    let (w, h) = (64u32, 4u32);
-    let rgba = (0..w * h)
-        .flat_map(|i| {
-            let x = f64::from(i % w) + 0.5;
-            let red = ((x / f64::from(w) / STRIPE).floor() as i64) % 2 == 0;
-            if red {
-                [196, 22, 24, 255]
-            } else {
-                [236, 236, 230, 255]
-            }
-        })
-        .collect();
-    (w, h, rgba)
+/// A person the renderer stands a figure in for: `kind` `spectator`, `marshal` or `photographer`, its feet `at` (e, n,
+/// ground) and the compass heading (degrees clockwise from north) it faces.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Figure {
+    pub kind: &'static str,
+    pub at: P,
+    pub yaw: f64,
 }
 
-/// Orange barrier net, one metre square (the net's UVs run in metres): horizontal strands 3 cm apart, upright ones
-/// 6 cm apart and staggered by row, the openings cut out by alpha.
-pub fn net_texture() -> Image {
-    let n = 128u32;
-    let rgba = (0..n * n)
-        .flat_map(|i| {
-            let (x, y) = (i % n, i / n);
-            let row = y / 8;
-            let across = y % 8 < 3;
-            let upright = (x + if row % 2 == 1 { 4 } else { 0 }) % 8 < 2;
-            if across || upright {
-                [232, 92, 18, 255]
-            } else {
-                [0, 0, 0, 0]
-            }
+/// `[e, n, height]` in the stage's axes (y up, as the `.lbs` and `.fnc`): `[e - origin e, height, n - origin n]`.
+fn stage_axes(p: P, origin: [f64; 2]) -> [f32; 3] {
+    [(p[0] - origin[0]) as f32, p[2] as f32, (p[1] - origin[1]) as f32]
+}
+
+/// The `.fnc` of a rally's tapes and nets ([`FNC_FILE`]): a line per run of stakes, the retail tape (fence type 0, post
+/// type 4) in Belgian red and white (`fence_tile02`) and net (type 2, post type 5) in orange (`fence_tile01`) on wooden
+/// posts (`mb_fencestolpe`); the renderer makes its textures from those names.
+pub fn fnc(lines: &[crate::barriers::RallyLine], origin: [f64; 2]) -> Vec<u8> {
+    use rbr_btb_writer::fnc;
+    let groups = lines
+        .iter()
+        .map(|l| {
+            let feet: Vec<[f32; 3]> = l.feet.iter().map(|&p| stage_axes(p, origin)).collect();
+            // [fence type, post type, its texture, the post's texture]
+            fnc::line(if l.net { [2, 5, 2, 0] } else { [0, 4, 1, 0] }, &feet)
         })
         .collect();
-    (n, n, rgba)
+    let textures = ["mb_fencestolpe", "fence_tile02", "fence_tile01"].map(fnc::name).to_vec();
+    fnc::write(&fnc::FncFile { groups, textures, ignored_tail: Vec::new() })
+}
+
+/// [`CROWD_FILE`]: a JSON array, one person a line, `{"kind": "marshal", "at": [x, y, z], "yaw": 271.5}`, `at` the feet in
+/// the stage's axes ([`stage_axes`]: metres east of the origin, height, metres north) and `yaw` the compass heading it
+/// faces (degrees clockwise from north, as the edits' yaw).
+pub fn crowd_json(figures: &[Figure], origin: [f64; 2]) -> Vec<u8> {
+    let rows: Vec<String> = figures
+        .iter()
+        .map(|f| {
+            let [x, y, z] = stage_axes(f.at, origin);
+            format!(r#"  {{"kind": "{}", "at": [{x:.2}, {y:.2}, {z:.2}], "yaw": {:.1}}}"#, f.kind, f.yaw)
+        })
+        .collect();
+    format!("[\n{}\n]\n", rows.join(",\n")).into_bytes()
 }
 
 /// The figures' colours (sRGB, 0 to 1): skins, hair, trousers, muted November jackets, bright jackets, vests, chairs.
@@ -533,8 +556,9 @@ fn turned(f: [f64; 2], deg: f64) -> [f64; 2] {
     [f[0] * c + f[1] * s, -f[0] * s + f[1] * c]
 }
 
-/// People at `p` (a crowd or marshals), each on its own ground, none within [`ROAD_KEEP`] m of the paved strip; the
-/// figures drawn.
+/// People at `p` (a crowd, marshals or a photographer), each on its own ground, none within [`ROAD_KEEP`] m of the paved
+/// strip: drawn, or as the renderer's figures in `d.crowd` ([`Item::figures`]); the figures drawn. Main's animated figures
+/// can take over the drawn ones here.
 fn people(d: &mut Drawn, item: Item, p: P, r: [f64; 2], f: [f64; 2], ctx: &Context) -> usize {
     let seed = place_seed(p[0], p[1]);
     let (spots, looks): (Vec<([f64; 2], f64)>, Vec<Look>) = match item {
@@ -554,7 +578,13 @@ fn people(d: &mut Drawn, item: Item, p: P, r: [f64; 2], f: [f64; 2], ctx: &Conte
                 (0..spots.len() as u64).map(|k| Look::marshal(seed ^ (k + 7).wrapping_mul(0x51ED), yellow)).collect();
             (spots, looks)
         }
+        Item::Photographer => (vec![([0., 0.], 0.)], vec![Look::spectator(seed)]),
         _ => return 0,
+    };
+    let kind = match item {
+        Item::Marshal { .. } => "marshal",
+        Item::Photographer => "photographer",
+        _ => "spectator",
     };
     let mut drawn = 0;
     for ((at, turn), look) in spots.into_iter().zip(looks) {
@@ -565,6 +595,11 @@ fn people(d: &mut Drawn, item: Item, p: P, r: [f64; 2], f: [f64; 2], ctx: &Conte
         }
         let Some(z) = (ctx.ground)(q[0], q[1]) else { continue };
         let face = turned(f, turn);
+        if item.figures() {
+            let yaw = face[0].atan2(face[1]).to_degrees().rem_euclid(360.);
+            d.crowd.push(Figure { kind, at: [q[0], q[1], z], yaw });
+            continue;
+        }
         let fr = Frame { foot: [q[0], q[1], z - 0.02], r: [-face[1], face[0]], f: face };
         figure(&mut d.people, &fr, &look);
         drawn += 1;
@@ -665,7 +700,7 @@ fn anticut_post(d: &mut Drawn, p: P) {
 /// people drawn.
 pub fn draw(d: &mut Drawn, item: Item, p: P, r: [f64; 2], f: [f64; 2], wall: Option<u32>, ctx: &Context) -> usize {
     match item {
-        Item::Crowd(_) | Item::Marshal { .. } => return people(d, item, p, r, f, ctx),
+        Item::Crowd(_) | Item::Marshal { .. } | Item::Photographer => return people(d, item, p, r, f, ctx),
         Item::Board { arrow, orange } => arrow_board(d, arrow, orange, p, r, f),
         Item::AntiCutBoard => anticut_board(d, p, r, f),
         Item::AntiCutPost => anticut_post(d, p),
@@ -771,11 +806,6 @@ mod tests {
         let edge = drawn(Item::Crowd(20), 3.2, &[]);
         assert!(edge.figures < 20);
         assert!(edge.people.iter().flat_map(|t| t.pos).all(|p| p[1] > 3. + ROAD_KEEP - 0.45));
-        // Marshals: one or two, in vests.
-        assert_eq!(drawn(Item::Marshal { yellow: false, pair: true }, 6., &[]).figures, 2);
-        let vest = tone(VESTS[1]);
-        let m = drawn(Item::Marshal { yellow: true, pair: false }, 6., &[]);
-        assert!(m.figures == 1 && m.people.iter().any(|t| t.uv[0] == vest));
     }
 
     #[test]
@@ -824,13 +854,41 @@ mod tests {
     }
 
     #[test]
-    fn the_tape_is_striped_and_the_net_is_cut_out() {
-        let (w, h, tape) = tape_texture();
-        assert_eq!(tape.len(), (w * h * 4) as usize);
-        let red = tape.chunks(4).filter(|p| p[0] > 150 && p[1] < 60).count();
-        assert_eq!(red * 2, (w * h) as usize);
-        let (n, _, net) = net_texture();
-        let open = net.chunks(4).filter(|p| p[3] == 0).count() as f64 / f64::from(n * n);
-        assert!((0.3..0.7).contains(&open), "{open}");
+    fn marshals_photographers_and_small_groups_are_the_renderers_figures() {
+        let pair = drawn(Item::Marshal { yellow: false, pair: true }, 6., &[]);
+        assert!(pair.people.is_empty() && pair.figures == 0);
+        assert_eq!(pair.crowd.iter().map(|f| f.kind).collect::<Vec<_>>(), ["marshal"; 2]);
+        // Facing the road (south) within 15 degrees, on the ground.
+        assert!(pair.crowd.iter().all(|f| (f.yaw - 180.).abs() <= 15. && f.at[2] == 10.), "{:?}", pair.crowd);
+        assert_eq!(drawn(Item::Photographer, 6., &[]).crowd[0].kind, "photographer");
+        let five = drawn(Item::Crowd(FIGURES_MAX), 8., &[]);
+        assert!(five.people.is_empty() && five.crowd.len() == 5 && five.crowd.iter().all(|f| f.kind == "spectator"));
+        assert!(drawn(Item::Crowd(FIGURES_MAX + 1), 8., &[]).crowd.is_empty());
+        let json = String::from_utf8(crowd_json(&pair.crowd[..1], [-100., 50.])).unwrap();
+        let rows: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let at = &rows[0]["at"];
+        assert_eq!(rows[0]["kind"], "marshal");
+        // Stage axes: east of the origin, height, north of it.
+        assert!((at[0].as_f64().unwrap() - (pair.crowd[0].at[0] + 100.)).abs() < 0.01);
+        assert_eq!(at[1], 10.);
+        assert!((at[2].as_f64().unwrap() - (pair.crowd[0].at[1] - 50.)).abs() < 0.01);
+    }
+
+    #[test]
+    fn tapes_and_nets_are_fnc_lines_in_stage_axes() {
+        use crate::barriers::RallyLine;
+        let lines = [
+            RallyLine { net: false, feet: vec![[105., 52., 10.], [110., 52., 10.5]] },
+            RallyLine { net: true, feet: vec![[100., 60., 9.], [100., 62.5, 9.]] },
+        ];
+        let file = rbr_formats::fnc::parse(&fnc(&lines, [100., 50.])).unwrap();
+        let words = |g: &rbr_formats::fnc::FncGroup| [g.fence_type, g.post_type, g.material, g.rail_material];
+        assert_eq!(file.groups.iter().map(words).collect::<Vec<_>>(), [[0, 4, 1, 0], [2, 5, 2, 0]]);
+        assert_eq!(file.groups[0].posts[1].position, [10., 10.5, 2.]);
+        let name = |t: &Vec<u8>| String::from_utf8_lossy(t).trim_end_matches('\0').to_string();
+        assert_eq!(
+            file.textures.iter().map(name).collect::<Vec<_>>(),
+            ["mb_fencestolpe", "fence_tile02", "fence_tile01"]
+        );
     }
 }

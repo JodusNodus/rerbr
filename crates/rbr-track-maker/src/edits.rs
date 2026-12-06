@@ -510,9 +510,8 @@ pub struct Hand {
     pub tape: Vec<Triangle>,
     /// Galvanised bar fences' posts and tubes.
     pub bars: Vec<Triangle>,
-    /// A rally's barrier tapes and safety nets (their stakes are in `wood`), UVs in metres along and down.
-    pub rally_tape: Vec<Triangle>,
-    pub net: Vec<Triangle>,
+    /// A rally's barrier tapes and safety nets: their stakes' runs, for the stage's `.fnc`.
+    pub rally: Vec<crate::barriers::RallyLine>,
     /// Stone photo faces and their photo coordinates (`drystone`, `mortared_stone`).
     pub stone: Vec<Triangle>,
     pub stone_layers: Vec<Corners>,
@@ -572,8 +571,7 @@ pub fn hand_barriers(
         out.wire.extend(d.steel);
         out.tape.extend(d.tape);
         out.bars.extend(d.bars);
-        out.rally_tape.extend(d.rally_tape);
-        out.net.extend(d.net);
+        out.rally.extend(d.rally);
         out.collision.extend(d.collision);
         out.fences += 1;
     }
@@ -1078,28 +1076,20 @@ mod tests {
     }
 
     #[test]
-    fn rally_tapes_and_nets_draw_on_stakes_that_never_collide() {
+    fn rally_tapes_and_nets_are_runs_of_stakes_for_the_fnc() {
         let edits = ed::Edits::from_json(
             r#"{"version": 2, "fences": [{"line": [[0, 5], [20, 5]], "type": "rally_tape", "height": 2},
-                {"line": [[0, 9], [10, 9]], "type": "net"}]}"#,
+                {"line": [[0, 9], [10, 9]], "type": "net"}, {"line": [[0, 1], [20, 1]], "type": "rally_tape"}]}"#,
         )
         .unwrap();
         let ground = |_: f64, _: f64| Some(10.);
+        // A stake on the paved strip (here n < 2.3) is left out: the third line has none.
         let hand = hand_barriers(&edits, &ground, &|_, n| n - 2., &|_, n| n, &|_| false, 7);
-        assert!(hand.collision.is_empty() && !hand.wood.is_empty() && hand.wire.is_empty());
-        // Stakes stand at most 1.2 m; the tape hangs from 0.15 m under their tops, sagging a few centimetres.
-        let top = |ts: &[Triangle]| ts.iter().flat_map(|t| t.pos).map(|p| p[2]).fold(f64::MIN, f64::max);
-        assert!(top(&hand.wood) <= 11.2 + 1e-9, "{}", top(&hand.wood));
-        assert!((top(&hand.rally_tape) - (11.05 + 0.075)).abs() < 1e-9, "{}", top(&hand.rally_tape));
-        // Five stakes 5 m apart: four spans of two halves, both faces; the stripes' `u` runs on in metres to 20.
-        assert_eq!(hand.rally_tape.len(), 4 * 2 * 2 * 2);
-        let u = hand.rally_tape.iter().flat_map(|t| t.uv).map(|uv| uv[0]).fold(f32::MIN, f32::max);
-        assert!((u - 20.).abs() < 0.01, "{u}");
-        // The net: stakes every 2.5 m, the mesh from 0.05 m to 1.05 m, `v` in metres down from its top.
-        assert_eq!(hand.net.len(), 4 * 2 * 2 * 2);
-        let lo = hand.net.iter().flat_map(|t| t.pos).map(|p| p[2]).fold(f64::MAX, f64::min);
-        assert!((lo - 10.05).abs() < 1e-9 && (top(&hand.net) - 11.05).abs() < 1e-9);
-        assert!(hand.net.iter().flat_map(|t| t.uv).all(|uv| (0. ..=1.01).contains(&uv[1])));
+        assert!(hand.collision.is_empty() && hand.wood.is_empty() && hand.wire.is_empty());
+        let runs: Vec<(bool, usize)> = hand.rally.iter().map(|l| (l.net, l.feet.len())).collect();
+        // Stakes every 5 m (the tape) and 2.5 m (the net), both ends included, on the ground.
+        assert_eq!(runs, [(false, 5), (true, 5)]);
+        assert!(hand.rally.iter().flat_map(|l| &l.feet).all(|p| p[2] == 10.));
     }
 
     #[test]
