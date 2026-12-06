@@ -498,7 +498,7 @@ fn make(
 /// The cards a prototype is drawn with: [`CARDS`], a crossed pair where its atlas is two square views side by side
 /// (small plants, drawn cheaper), or one card (2 triangles) where the atlas is a single square view (a strip of low
 /// growth along a verge, stretched across a long card).
-fn card_count(proto: &Prototype) -> usize {
+pub fn card_count(proto: &Prototype) -> usize {
     if proto.lod.cards > 0 {
         proto.lod.cards
     } else if proto.atlas.1 > 0 && proto.atlas.0 == proto.atlas.1 {

@@ -840,8 +840,16 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   Chevron s600-1400 (/tmp/spa26/lanes/woods-topdown.png): of the LiDAR's 51 crowns within 2 m of the edge the bake keeps 14
   (`trees::off_road` drops within 3 m of the route line), the clearing cut 57 crowns and moved 33, and the near test moved
   153 of 170 models back (median 0.9 m) and left 17 out: the "boughs under 3 m" rule moved whole trees, cut nothing. Lab
-  0.5-1.5 km: clearing 57/33/2 -> 2/2/0, near band left out 17 -> 9; Chevron 8.0-8.5 byte-equal. Open: the bake's edge
-  crowns (a rebake), cutting the low boughs per model rather than moving the tree.
+  0.5-1.5 km: clearing 57/33/2 -> 2/2/0, near band left out 17 -> 9; Chevron 8.0-8.5 byte-equal.
+- Lanes under closed crowns (`treeset::cut`): a lane's blocked tree that no turn clears stays at its LiDAR place, `+x`
+  toward the road, with what of it lies past 1.5 trunk radii on that side and under `LANE_CLEAR` 3.5 m + 0.3 m over the
+  road cut away (foliage triangles with any corner in the zone, bark with its middle there; the reduced mesh and the cards'
+  texels the same), at a 1/16 of its height (`CUT_LEVELS`; a tree under the clear height keeps its bank side); only then
+  it moves. Clear height from the video at Chevron s730 (opening top 2.2 m over a 1.1 m camera). Each (model, level) is
+  a model of its own (`Entry::cuts`, key `^cutN`). Lab, rebaked trees (now -> after; per 100 m within 2 m of the edge):
+  Chevron 0.5-1.5 121 cut, 1.4 -> 2.9 (LiDAR 7.7 incl. 3.3 over the asphalt); 13.2-14.0 38 cut, 2.2 -> 3.3; Theux 2.0-2.5
+  93 cut, 6.5 -> 10.0; instanced near triangles -2 %, near objects +60-70 % (single-instance cut twins); Chevron 8.0-8.5
+  byte-equal. Trunk radius is the 10th percentile 3-12 % up (the median there was the large maple's low boughs).
 - Clearing (`clearing::clear`): placements against the paved edge; shrub cards `SHRUB_GAP` 1 m off (cut, moved ≤ 2.5 m, or
   dropped); trunks ≥ 1 m; crowns starting under 4 m keep 0.5 m; tall broadleaves may overhang; inside bends (radius < 60 m) shrubs
   over 0.9 m within 2 m move back or are cut. `clearing::blocks` (`Roadside::probe`, `BLOCK_LOW/HIGH/SIDE`): a near model with

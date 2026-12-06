@@ -3741,8 +3741,12 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 by
             };
             let before = tally(&placed);
-            let moved: usize =
-                placed.par_iter_mut().map(|p| usize::from(models.unblock(p, &away, ground, &blocked, lane(p)))).sum();
+            // A lane's blocked tree is cut where it stands at the road's height by it (`treeset::cut`).
+            let road = |p: &shared_trees::Placed| side.probe([p.position[0], p.position[1]]).map(|(_, z)| z);
+            let done: Vec<_> =
+                placed.par_iter_mut().map(|p| models.unblock(p, &away, ground, &blocked, lane(p), road(p))).collect();
+            let moved = done.iter().filter(|d| **d == treeset::Unblocked::Moved).count();
+            let cut = done.iter().filter(|d| **d == treeset::Unblocked::Cut).count();
             // Cards of a tree whose mesh reaches over the road were a flat blob of the tree's whole view at the driver's shoulder
             // (Chevron s 10750): within [`BLOCKED_DROP`] m of the paved edge such a tree is left out.
             let before_drop = placed.len();
@@ -3764,6 +3768,12 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 "near band ({} m): cards by rule [cards-only, coarse trunk, over the road] {before:?} -> {after:?}; {moved} trees moved back to keep their mesh",
                 treeset::ROADSIDE_BAND
             ));
+            if cut > 0 {
+                control.say(&format!(
+                    "lanes under closed crowns: {cut} trees stand where they are, their boughs under {} m over the lane cut",
+                    treeset::LANE_CLEAR
+                ));
+            }
         }
         if input.near_mesh {
             let capable = |p: &shared_trees::Placed| {
