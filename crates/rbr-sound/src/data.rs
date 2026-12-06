@@ -291,6 +291,31 @@ impl Wave {
     }
 }
 
+/// The level every co-driver voice plays at: the RMS of its speech, dBFS (ours: as decoded, packs range from -16,
+/// the built-in, to -4.5).
+pub const SPEECH_LEVEL: f32 = -12.0;
+
+/// Brings a voice's clips to [`SPEECH_LEVEL`] with one gain, so its takes keep their levels relative to each other.
+/// The RMS is over the 20 ms frames above -50 dBFS (the pauses left out).
+pub fn level_speech(clips: &mut [Wave]) {
+    let gate = (32768.0f64 * 32768.0) * 1e-5;
+    let (mut energy, mut frames) = (0.0f64, 0usize);
+    for clip in clips.iter() {
+        for frame in clip.samples.chunks_exact((clip.rate / 50).max(1) as usize) {
+            let e = frame.iter().map(|&s| f64::from(s) * f64::from(s)).sum::<f64>() / frame.len() as f64;
+            if e > gate {
+                (energy, frames) = (energy + e, frames + 1);
+            }
+        }
+    }
+    if frames == 0 {
+        return;
+    }
+    let rms_db = 10.0 * (energy / frames as f64 / (32768.0 * 32768.0)).log10();
+    let gain = 10f64.powf((f64::from(SPEECH_LEVEL) - rms_db) / 20.0) as f32;
+    clips.iter_mut().flat_map(|clip| &mut clip.samples).for_each(|s| *s *= gain);
+}
+
 /// A clip of the built-in co-driver's voice (`sounds/codriver`).
 macro_rules! daniel {
     ($name:literal) => {
@@ -340,9 +365,11 @@ impl CoDriverBank {
     /// `notes/standalone-plan.md` "Direction").
     pub fn builtin() -> Result<CoDriverBank, String> {
         let decode = |bytes: &&[u8]| Wave::decode_ogg(bytes);
-        let numbers = BUILTIN_NUMBERS.iter().map(decode).collect::<Result<_, _>>()?;
-        let damage =
+        let mut numbers: Vec<Wave> = BUILTIN_NUMBERS.iter().map(decode).collect::<Result<_, _>>()?;
+        let mut damage: Vec<Wave> =
             std::iter::once(Ok(Wave::default())).chain(BUILTIN_DAMAGE.iter().map(decode)).collect::<Result<_, _>>()?;
+        level_speech(&mut numbers);
+        level_speech(&mut damage);
         Ok(CoDriverBank { numbers, damage })
     }
 }
@@ -792,6 +819,19 @@ mod tests {
         for wave in bank.numbers.iter().chain(&bank.damage[1..]) {
             assert!(wave.rate > 0 && wave.samples.len() > wave.rate as usize / 10, "a clip under 0.1 s");
         }
+    }
+
+    /// A voice comes to the speech level with one gain; its pauses are left out of the measure.
+    #[test]
+    fn a_voice_is_brought_to_the_speech_level() {
+        let tone = |amp: f32| (0..8000).map(|i| amp * (i as f32 * 0.3).sin()).chain([0.0; 8000]).collect();
+        let mut clips = [Wave { rate: 8000, samples: tone(1000.0) }, Wave { rate: 8000, samples: tone(2000.0) }];
+        level_speech(&mut clips);
+        let speech: Vec<f32> = clips.iter().flat_map(|c| c.samples[..8000].to_vec()).collect();
+        let rms = (speech.iter().map(|&s| s * s).sum::<f32>() / speech.len() as f32).sqrt() / 32768.0;
+        assert!((20.0 * rms.log10() - SPEECH_LEVEL).abs() < 0.05, "{}", 20.0 * rms.log10());
+        let peak = |c: &Wave| c.samples.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+        assert!((peak(&clips[1]) / peak(&clips[0]) - 2.0).abs() < 1e-3, "the takes keep their levels");
     }
 
     #[test]

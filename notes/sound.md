@@ -397,6 +397,10 @@ pack layout in `rbr_formats::pacenote`.
   never filled from another voice (`Voice::skipped`, logged once at load: `co-driver: voice V has no take for
   A, B: skipped`); a note whose id the pack lacks is silent. `tests/builtin_pack.rs` checks every style: nothing
   skipped, no shared clip but the twins.
+- Level (ours, 2026-12-06, user: the built-in voice was too quiet against other packs): every voice plays at
+  `data::SPEECH_LEVEL` (-12 dBFS RMS over 20 ms frames above -50 dBFS) with one gain per voice (`level_speech`, at
+  `Voice::load`, and on the countdown and damage calls). As decoded the packs' median speech was -16 (built-in),
+  -5.9 (Janne EnNu A), -4.5 (JanneLaahanen), -9.2 (steve), -14.5 (christophe); levelled -11.7 to -13.6.
 - The countdown and the damage calls are `codriver.rs`'s, in the built-in voice whatever the pack
   (`CoDriverBank::builtin`, install or not). The viewer HUD follows the pack's fired calls without an audio device
   (`use_custom_hud`).
