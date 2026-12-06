@@ -638,6 +638,11 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   cover tall from 0.25 m. Lab tallies and tufts before -> after: Chevron 2-3 km rank 1250 -> 822, verge 1555 -> 691, grazed
   478 -> 1694, tufts 1808 -> 778; Theux 7.5-8.0 rank 399 -> 203, tufts 925 -> 605; Theux 4.0-4.5 rank 148 -> 57, tufts
   1899 -> 822 (`verge/before-after.jpg`). Open: clipped against rough hedges are not told apart (a band stands at both).
+  Under the woods (`Cover::shade_roadside`): within `sward::REACH` 8 m of the strip a texel that is fine (or the short
+  edge) is cleared with a chance rising from crown coverage 0.25 to 0.75 (`SHADED`, the `WOODS_REACH` 6.5 m crown measure
+  the ground's litter uses); a rank band keeps its grass. The pale mint band under crowns (Chevron s1460, s14190, s14300)
+  is not this cover: an all-zero cover map leaves it pixel for pixel (mean [115,116,94] both), grass off it is the ground
+  [107,130,82]; the renderer grows those blades by a path not traced (/tmp/spa26/verge/REPORT.md).
 - The road look's `rails` and `gutters` lists take the `--guardrails` and `--gutters` files' entries (same fields, read by their parsers) and join those lists in `cli.rs` before the route metres become arcs.
 - Verge tufts (`grass.rs`): crossed pairs (`trees::card_count`: two square views make a pair, 4 triangles), procedural blades
   (`grass::atlas`), `LODOut` 80 m, no collision. A candidate every 0.5 m 0.6-3 m outside the edge, kept by `KEEP_DENSE` 0.4 on a verge,

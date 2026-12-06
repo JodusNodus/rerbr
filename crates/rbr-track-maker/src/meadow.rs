@@ -162,9 +162,9 @@ impl Cover {
 
     /// Takes the woods' crown cover (`cover(e, n)`, 0 to 1) over the texels within `crate::sward::REACH` of the paved
     /// strip (after [`Cover::block`]): [`Cover::png`] grows no fine sward there under or beside the crowns ([`SHADED`]).
-    /// The renderer draws the cover-map's cards in the atlas's colours unshaded by the woods: under crowns the fine sward
-    /// read 25-30 % brighter and bluer than in the open, a mint strip along every wooded verge (Chevron s1460, s14190,
-    /// s14300: [140, 159, 109] against the open pasture's [108, 124, 86]).
+    /// Under crowns the renderer's fine sward read 25-30 % brighter and bluer than in the open (Chevron s1460, s14190,
+    /// s14300: [140, 159, 109] against the open pasture's [108, 124, 86]); that mint strip stays with an all-zero cover
+    /// map (Chevron 13.9-14.45 km, 6 Dec), so it is the renderer's, not this cover's.
     pub fn shade_roadside(&mut self, cover: &dyn Fn(f64, f64) -> f32) {
         let (w, strip) = (self.size[0], self.strip_distance());
         for (i, &d) in strip.iter().enumerate() {
