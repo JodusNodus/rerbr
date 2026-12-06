@@ -468,6 +468,7 @@ impl Renderer {
         }
         self.sun_mask.restart();
         self.cascades_drawn = Default::default();
+        self.cloud_volume.restart();
     }
 
     /// The next frame meters the exposure outright, as a first frame does (a cut to another place: a screenshot server's).

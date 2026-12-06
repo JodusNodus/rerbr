@@ -318,6 +318,13 @@ impl CloudVolume {
         p.due.set(due);
     }
 
+    /// Forgets the panoramas: the next [`CloudVolume::update`] marches them whole about its eye, as a first frame does.
+    pub(super) fn restart(&self) {
+        if let Some(p) = &self.passes {
+            p.cache.set(None);
+        }
+    }
+
     /// Draws what [`CloudVolume::update`] found due. `frame` is the frame's group 0.
     pub(super) fn draw(&self, encoder: &mut wgpu::CommandEncoder, frame: &wgpu::BindGroup) {
         let Some(p) = &self.passes else { return };
