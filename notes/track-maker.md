@@ -1238,15 +1238,16 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
 ## Lighting, grade and brightness
 
 - Sunlit pass (6 Dec, user: "a clearer sky more matching the reference pictures"): the stages now name their own sky,
-  hour and date (`[ReRbrAir]` `clouds=partly`, `clock=09:30`, `day=290`; the video's sun stands 19-20 deg up at compass
-  110-135 by its frames, so October morning) with `sun_stops=0.75`, `sky_tint=0.3`, `exposure=0.98` and the sunlit grade.
-  57 video pairs, installed stages on the merged viewer, ours / video luma (chroma), heavy 14:00 November grade -> the
-  stage's own sky: road 0.95 (0.76) -> 0.87 (0.93), verge 1.06 (1.13) -> 1.09 (1.01), field 0.82 (0.86) -> 0.86 (0.74),
-  crowns 0.98 -> 1.09, conifers 1.03 -> 1.02, hedges 1.03 -> 1.08, walls 0.84 -> 0.88, sky 0.93 (chroma 0.11) -> 1.02
-  (0.35); Lab b road +2.6 -> +2.8 (video +2.7), walls -0.6 -> -6.2 (video +0.7), sky -0.5 -> -5.0 (video -16.7).
-- Under `partly` the ground's blue cast is the cloud shadows: shaded ground gets only the sky's light (road b -4.6 at
-  14:00, `dimpled` with the sun on nearly all ground +1.1). `sky_tint` 0.3 greys that light (road b -2.0 -> +2.4, walls
-  -5.9 -> -4.0); a white balance in the LUT instead turns the sunlit spots yellow. The renderer exposes a fully sunlit
+  hour and date (`[ReRbrAir]` `clouds=dimpled`, `clock=09:30`, `day=290`; the video's sun stands 19-20 deg up at compass
+  110-135 by its frames, so October morning, and lights nearly every spot) with `sun_stops=0.75`, `sky_tint=0.3`,
+  `exposure=1.04` and the dimpled grade. 57 video pairs, lab copies of the installed stages on this branch's viewer,
+  ours / video luma (chroma), heavy 14:00 November grade -> the stage's own sky: road 0.95 (0.76) -> 0.88 (1.02), open
+  0.91, wooded 0.79; verge 1.06 (1.13) -> 1.10 (0.97); field 0.82 (0.86) -> 0.87 (0.71); crowns 0.98 -> 1.10; conifers
+  1.03 -> 1.04; hedges 1.03 -> 1.09; walls 0.84 -> 0.86; sky 0.93 (chroma 0.11) -> 1.00 (0.27); Lab b road +2.6 -> +2.2
+  (video +2.7), walls -0.6 -> -6.2 (video +0.7, the same under the November grade: the light's), sky -0.5 -> -3.6 (video
+  -16.7). `partly` with a sky-boosting grade gave the same means with sky chroma 0.35 but more blue in shade.
+- The ground's blue cast is shade lit only by the sky: cloud shadows under `partly` (road b -4.6 at 14:00), long tree
+  shadows under `dimpled` at 09:30 (road b -4.4). `sky_tint` 0.3 greys that light (dimpled road b -4.4 -> +2.0); a white balance in the LUT instead turns the sunlit spots yellow. The renderer exposes a fully sunlit
   view `post::SUN_EXPOSURE` 1.5 stops down x the sunlit share of the ground in view, so sun read darker than cloud
   (`dimpled` all classes ~0.8 of the video; `sun_stops` 0.75 +15 %). The low sun turns the road look's normal map into
   cobbles: `finish.normal` 1.0 -> 0.4 takes the road's luma spread from 26 to 16 (Chevron 5-6 km piece).
@@ -1262,9 +1263,8 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   0b87ce9a), Theux s 1133/2428/5667/7610 `--clouds heavy` mean luma 121.0/105.0/122.7/118.5 -> 114.5/96.7/117.7/107.8
   (-5 to -11); `--clouds partly` 121.0/106.0/102.5/95.7 -> 124.8/112.2/105.1/98.0 (+2 to +6). The ratios above are not
   re-measured on it.
-- Grade: `scripts/track-maker/grade-lut.py` writes the sunlit autumn LUT (greens turned 10 deg, lit greens' chroma 0.75,
-  yellows 0.9, sky blue over saturation 0.2 x1.5, pale blue highlights 0.6, shadows down ~15 %, mids up ~15 %, highlights
-  held under 0.82); the overcast November LUT (`spa26-grade-november-3.png`) is the file at 9e2d846c.
+- Grade: `scripts/track-maker/grade-lut.py` writes the dimpled-sky autumn LUT (greens turned 10 deg, lit greens' chroma
+  0.75, yellows 0.85, shadows down 15-25 %, mids up ~15 %, highlights as the November grade); the overcast November LUT (`spa26-grade-november-3.png`) is the file at 9e2d846c.
 - Verge and pasture grass (GPU grass, `meadow.rs`): with the meadow material the tall tufts (rank and verge kinds) keep
   `MATERIAL_KEEP.0` 0.8 of their chroma, the fine sward (pasture, mown) `.1` 0.65; tall tufts' dry blades lean
   `DRY_SHARE.0` 0.75 to straw, their green blades `TALL_GREEN` 0.3 to the olive, the sward's `SWARD_GREEN` 0.6 to the fresh
