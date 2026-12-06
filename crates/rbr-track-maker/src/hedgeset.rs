@@ -194,6 +194,8 @@ pub struct Section {
     species: Species,
     trimmed: bool,
     state: State,
+    /// A tall row's section ([`TALL`]): one volume to 5 m.
+    tall: bool,
     /// Metres long, high and deep at a size of 1.
     pub length: f64,
     pub height: f64,
@@ -269,14 +271,12 @@ const STUB_KIN: f64 = 8.;
 const LINE_SHARE: f64 = 0.8;
 /// The most a row's section is scaled up (its depth grows with it: 1.9 m high sections are 1.4 m deep).
 const MAX_SIZE: f64 = 1.5;
-/// A row this much taller than its section at [`MAX_SIZE`] (a hand-set hedge of 3.5-5 m: Street View's clipped conifer
-/// and beech walls, Chevron 2.6 km) gets up to two more courses of the same section over the first, each [`TALL_INSET`]
-/// of the size below so the courses' faces do not lie in one plane, rising at most [`TALL_RISE`] of its size over the
-/// one below (the rest overlaps: at 0.94 the lumpy top of one course and the open foot of the next left gaps to see
-/// through), the last's top at the row's height.
-const TALL_FROM: f64 = 1.1;
-const TALL_INSET: f64 = 0.96;
-const TALL_RISE: f64 = 0.7;
+/// A clipped species' tall section (m long, high and deep at size 1, the depth of a 5 m row's 2.2 m at size 1.5): a row
+/// of [`TALL_ROW`] m (its mean) or more is laid in it, one volume from foot to top. Courses of the 1.6 m section stacked
+/// over one another drew a wall of slabs, a seam and a dark foot band between courses and a stepped top (Chevron 4.45 km,
+/// /tmp/spa26/shots-chevron-extra48/s04450.png).
+const TALL: (f32, f32, f32) = (4., 3.4, 1.5);
+const TALL_ROW: f64 = 2.6;
 /// The least a row's section is scaled (a 2 m section drawn at 1.5 m): the LiDAR under-reads thin hedges (1.1 m at Chevron s 5300, a trimmed 1.6 m hedge in the video), and a smaller one shows the fence and verge under it.
 const MIN_SIZE: f64 = 0.75;
 
@@ -615,6 +615,7 @@ impl HedgeSet {
                 species,
                 trimmed,
                 state,
+                tall: false,
                 length: num("length_m")?,
                 height: num("height_m")?,
                 depth: num("depth_m").unwrap_or(1.4),
@@ -644,7 +645,9 @@ impl HedgeSet {
         Ok(set)
     }
 
-    /// The clipped box sections of every village species ([`crate::hedgebox`]), 4 m long, 1.6 m high, 0.8 m deep at size 1.
+    /// The clipped box sections of every village species ([`crate::hedgebox`]), 4 m long, 1.6 m high, 0.8 m deep at size 1,
+    /// and each species' [`TALL`] one. The lane hedge's are rough (flailed) and cut too: a hand hedge of hawthorn,
+    /// blackthorn or hazel said `trimmed` is the lane's picture on a clipped section, flat-sided and flat-topped.
     fn add_clipped(&mut self, leaves: &HashMap<String, (crate::hedgeleaf::Leaves, String)>) {
         use crate::hedgeleaf::{self, Hedge};
         let (length, height, depth) = (4f32, 1.6f32, 0.8f32);
@@ -663,21 +666,32 @@ impl HedgeSet {
         use rayon::prelude::*;
         let pictures: Vec<std::sync::OnceLock<Vec<[u8; 4]>>> =
             species.iter().map(|_| std::sync::OnceLock::new()).collect();
-        let jobs: Vec<(usize, usize)> =
-            (0..species.len()).flat_map(|n| (0..CLIP_VARIANTS).map(move |v| (n, v))).collect();
+        // (species, variant, tall, cut): every species' variants and its tall section; the lane hedge's cut twins too.
+        let rough = |n: usize| matches!(species[n].0, Species::ClipLane | Species::ClipWild | Species::ClipTwig);
+        let jobs: Vec<(usize, usize, bool, bool)> = (0..species.len())
+            .flat_map(|n| {
+                let cuts: &[bool] = if species[n].0 == Species::ClipLane { &[false, true] } else { &[false] };
+                cuts.iter().flat_map(move |&cut| {
+                    (0..CLIP_VARIANTS).map(move |v| (n, v, false, cut)).chain(std::iter::once((n, 0, true, cut)))
+                })
+            })
+            .collect();
         type Made = (Vec<(String, Prototype)>, Section);
         let made: Vec<Made> = jobs
             .par_iter()
-            .map(|&(n, variant)| -> Made {
+            .map(|&(n, variant, tall, cut)| -> Made {
                 let (kind, name, look, (photo_of, seed), crowns) = &species[n];
+                let dims = if tall { TALL } else { (length, height, depth) };
+                let form = if cut { (0., 0.) } else { (look.shag, *crowns) };
+                let name = format!("{name}{}{}", if tall { "tall" } else { "" }, if cut { "cut" } else { "" });
                 let make = || {
                     let pic = pictures[n]
                         .get_or_init(|| crate::hedgebox::picture(look, *seed, leaves.get(*photo_of).map(|(l, _)| l)));
-                    make_clip(pic, n, variant, name, (length, height, depth), (look.shag, *crowns))
+                    make_clip(pic, n, variant, &name, dims, form)
                 };
                 // A species' picture and variant are a function of the code below and of the hedge modules: kept on disk by them.
                 let photo = leaves.get(*photo_of).map_or("", |(_, key)| key.as_str());
-                let inputs = format!("{n} {variant} {name} {length:?} {height:?} {depth:?} {CLIP_VARIANTS} {photo}");
+                let inputs = format!("{n} {variant} {name} {dims:?} {form:?} {CLIP_VARIANTS} {photo}");
                 let clip = crate::memo::bytes(
                     "hedge-clip",
                     &[inputs.as_bytes()],
@@ -700,11 +714,12 @@ impl HedgeSet {
                     cards: format!("clip_{name}/clip_{name}_LOD0~cards"),
                     capped: Some([end, both]),
                     species: *kind,
-                    trimmed: !matches!(kind, Species::ClipLane | Species::ClipWild | Species::ClipTwig),
+                    trimmed: cut || !rough(n),
                     state: State::Full,
-                    length: f64::from(length),
-                    height: f64::from(height),
-                    depth: f64::from(depth),
+                    tall,
+                    length: f64::from(dims.0),
+                    height: f64::from(dims.1),
+                    depth: f64::from(dims.2),
                 };
                 (protos, section)
             })
@@ -753,15 +768,25 @@ impl HedgeSet {
         (species, trimmed)
     }
 
-    /// A section of `species` and `trimmed` at a place whose hash is `bits`: a state by the species' shares (a run shares
-    /// one state by its `cell_bits`, mostly), then a length.
-    fn pick(&self, (species, trimmed): (Species, bool), bits: u64, cell_bits: u64, length: f64) -> Option<&Section> {
+    /// A section of `species` and `trimmed`, `tall` where the species has one, at a place whose hash is `bits`: a state by
+    /// the species' shares (a run shares one state by its `cell_bits`, mostly), then a length.
+    fn pick(
+        &self,
+        (species, trimmed): (Species, bool),
+        tall: bool,
+        bits: u64,
+        cell_bits: u64,
+        length: f64,
+    ) -> Option<&Section> {
         let of = |species, trimmed: Option<bool>| -> Vec<&Section> {
             self.sections.iter().filter(|s| s.species == species && trimmed.is_none_or(|t| s.trimmed == t)).collect()
         };
         let mut pool = of(species, Some(trimmed));
         if pool.is_empty() {
             pool = of(species, None);
+        }
+        if pool.iter().any(|s| s.tall == tall) {
+            pool.retain(|s| s.tall == tall);
         }
         if pool.is_empty() {
             return None;
@@ -798,7 +823,7 @@ impl HedgeSet {
         ground: &dyn Fn(f64, f64) -> Option<f64>,
         near: &dyn Fn([f64; 3]) -> bool,
     ) -> Vec<Placed<'a>> {
-        let (mut out, mut upper) = (Vec::new(), [Vec::new(), Vec::new()]);
+        let mut out = Vec::new();
         let Some(first) = line.first() else { return out };
         let cell_bits = hash((first[0] / 60.).floor() * 60., (first[1] / 60.).floor() * 60.);
         let bits = hash(first[0], first[1]);
@@ -825,6 +850,8 @@ impl HedgeSet {
         } else {
             kind
         };
+        // A tall row is laid in the species' tall section, one volume from foot to top.
+        let tall = mean >= TALL_ROW;
         let total: f64 = line.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
         let height_at = |s: f64| -> f64 {
             let mut left = s;
@@ -843,7 +870,7 @@ impl HedgeSet {
         while total - s >= 1. {
             let remaining = total - s;
             let wanted = if remaining >= 5. { 5. } else { 3. };
-            let Some(section) = self.pick(kind, bits.rotate_left((index % 61) as u32) ^ index, cell_bits, wanted)
+            let Some(section) = self.pick(kind, tall, bits.rotate_left((index % 61) as u32) ^ index, cell_bits, wanted)
             else {
                 break;
             };
@@ -871,9 +898,9 @@ impl HedgeSet {
                 let own = ((hash(centre[0], centre[1]) >> 24) & 0xFFFF) as f64 / 65_536.;
                 // The top wanders along the row: the hedge is cut higher here, left to grow there.
                 // A clipped run's height varies inside each section ([`crate::hedgebox`]'s shape, zero at the ends), so between
-                // sections it stays near level: a step in the top there reads as a box.
+                // sections it stays level: a step in the top there reads as a box, and the row is cut to its said height.
                 let calm = if section.trimmed {
-                    0.35
+                    0.
                 } else if field {
                     // A field hedge's top wanders inside each section; a step between sections reads as a seam.
                     0.55
@@ -906,26 +933,11 @@ impl HedgeSet {
                 let model = if near(position) { &section.key } else { &section.cards };
                 let width = step * OVERLAP / (section.length * size);
                 out.push(Placed { model, position, size, width, angle: -heading });
-                // A row taller than a section at its largest: further courses over the first, up to the row's height.
-                let (mut top, mut over) = (size, size);
-                for course in &mut upper {
-                    if wanted <= top * TALL_FROM {
-                        break;
-                    }
-                    over *= TALL_INSET;
-                    top = wanted.min(top + over * TALL_RISE);
-                    let position = [position[0], position[1], position[2] + (top - over) * section.height];
-                    course.push(Placed { model, position, size: over, width: width * size / over, angle: -heading });
-                }
             }
             s += step;
             index += 1;
         }
         self.round_ends(&mut out);
-        for mut course in upper {
-            self.round_ends(&mut course);
-            out.extend(course);
-        }
         out
     }
 
@@ -1145,9 +1157,20 @@ mod tests {
         };
         let photo = leaves.get(if wild { "field" } else { "privet" }).map(|(l, _)| l);
         let pic = crate::hedgebox::picture(&look, 1, photo);
-        let part = crate::hedgebox::part(&pic, 9, 4., 1.6, 0.8, crate::hedgebox::Caps(false, false), shag, crowns);
+        // `HEDGE_TALL=1`: the tall section ([`TALL`]).
+        let (length, height, depth) = if std::env::var_os("HEDGE_TALL").is_some() { TALL } else { (4., 1.6, 0.8) };
+        let part =
+            crate::hedgebox::part(&pic, 9, length, height, depth, crate::hedgebox::Caps(false, false), shag, crowns);
         eprintln!("section: {} triangles", part.indices.len() / 3);
-        let p = shared::prototype_styled(std::slice::from_ref(&part), 4., 1.6, 1., false, treeset::CARD_STYLE).unwrap();
+        let p = shared::prototype_styled(
+            std::slice::from_ref(&part),
+            f64::from(length),
+            f64::from(height),
+            1.,
+            false,
+            treeset::CARD_STYLE,
+        )
+        .unwrap();
         let sampler = Sampler::new(&part);
         for (name, az) in [("0", 0f32), ("30", 0.52), ("60", 1.05), ("90", 1.57)] {
             let (w, h) = (1600u32, 400u32);
@@ -1188,6 +1211,7 @@ mod tests {
                 species,
                 trimmed: true,
                 state,
+                tall: false,
                 length,
                 height: 2.,
                 depth: 1.4,
@@ -1226,6 +1250,35 @@ mod tests {
             let depth = set.sections.iter().find(|s| s.key == p.model).unwrap().depth * p.size;
             assert!((p.position[2] + 0.5 * (p.position[0] + depth / 2.)).abs() < STAGGER, "{p:?}");
         }
+    }
+
+    #[test]
+    fn a_tall_row_is_one_volume_and_a_clipped_top_is_level() {
+        let mut set = set();
+        let key = "HawthornTall".to_string();
+        let q = crate::treeset::synthetic().prototype("synthetic/conifer").cloned().unwrap();
+        set.prototypes.insert(key.clone(), q);
+        set.sections.push(Section {
+            key: key.clone(),
+            cards: key.clone(),
+            capped: None,
+            species: Species::Hawthorn,
+            trimmed: true,
+            state: State::Full,
+            tall: true,
+            length: 4.,
+            height: 3.4,
+            depth: 1.5,
+        });
+        let spec = Spec { species: Some(Species::Hawthorn), trimmed: Some(true) };
+        let line = [[0., 0.], [0., 30.]];
+        // A 5 m row: tall sections standing on the ground, none stacked over another (courses drew seams).
+        let tall = set.place_line(&line, &[5., 5.], &spec, &|_, _| Some(1.), &|_| true);
+        assert!(!tall.is_empty() && tall.iter().all(|p| p.model == key && (p.position[2] - 1.).abs() < 1e-9));
+        assert!(tall.iter().all(|p| (p.size * 3.4 - 5.).abs() < 0.11), "{tall:?}");
+        // A clipped row's sections are all cut to its height: no step between them on level ground.
+        let low = set.place_line(&line, &[1.6, 1.6], &spec, &|_, _| Some(1.), &|_| true);
+        assert!(low.iter().all(|p| p.model != key && (p.size - 0.8).abs() < 1e-9), "{low:?}");
     }
 
     #[test]
