@@ -730,6 +730,14 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   `cull_clumps` on meshes; twigs grown into the card atlas, `grow_twigs`, `TWIG_SEEDS` 0.05, depth 5); `twighaze::add` grows 110 x
   `twigs` branchlets (1-2 m curved ribbons ending at leaf cards) on half-leafed meshes, whose sparse cards read as flies;
   `treeset::airy` keeps `AIRY_KEEP` 0.4 of a bare scan card's crown texels (solid beige walls before).
+- Conifer only in a conifer stand (`treeset::conifers_in_stands`, on the survey's trees before the edits, 6 Dec): a survey
+  conifer with fewer than `CONIFER_STAND` 3 detected (not fill) conifer crowns in its 3 x 3 cells of 10 m, or with them
+  under half of the detected crowns there, is a broadleaf, its crown at least 0.2 h (2-4 m). The leaf-off ground share
+  (`kind_at`, the fill's over 2 m) called tall narrow broadleaves in lanes and broadleaf woods conifers and the wall rule
+  drew them as cypress columns: hand re-kinds of `zz-chevron11/14`, `zz-theux11` 45 of 51 turn (all hand re-kinds 116 of
+  140), 38 of 40 trees checked in spruce stands stay (Theux 2.65-2.8 km left, Chevron 14.3-14.4 km). Conifers Chevron
+  17 669 -> 13 333, Theux 9 791 -> 7 286. Not separated: the broadleaf front row of a spruce wood (`zz-theux04`, 13 of
+  15 stay conifer); the bake holds no returns or intensity to tell them.
 - Conifers: crown radius ≥ `CONIFER_ASPECT` 0.2 h, width `TS_CONIFER_WIDTH` 0.7-2.6 (narrow LiDAR crowns made spires);
   `FILL_CONIFER_BROAD` 0.6 of fill and `OPEN_CONIFER_BROAD` 0.2 of open conifers draw as broadleaves (LiDAR said ~31 % conifer
   where the video is mixed), none in a spruce plantation (`SPRUCE_STAND`: 4+ detected crowns in the 3x3 10 m cells, 70 %+
