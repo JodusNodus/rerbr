@@ -3145,6 +3145,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 .partition(|w| w.kind == osm::Barrier::Fence);
             // The roadside's sward first: a mown or hand-grazed side's line takes no band (`rank_along`).
             meadow.sward_cells(sward.cells());
+            // (the side kinds' measure of the woods: the crowns grown by the litter's reach, `sward::Around::wooded`)
+            meadow.shade_roadside(&|e, n| crowns.as_ref().map_or(0., |c| c.coverage(e, n, litter_reach)));
             meadow.rank_along(others.iter().map(|w| w.line.as_slice()), crate::meadow::MARGIN);
             meadow.rank_along(
                 fences.iter().map(|w| w.line.as_slice()).chain(fence_lines.iter().map(|(_, l)| l.as_slice())),

@@ -62,6 +62,8 @@ pub struct Cover {
     rank: Vec<bool>,
     /// The roadside's sward where it is set ([`Cover::sward_cells`]).
     sides: Vec<Option<crate::sward::Side>>,
+    /// The woods' crown cover over the roadside's texels, 0 to 1 ([`Cover::shade_roadside`]).
+    shade: Vec<f32>,
 }
 
 impl Cover {
@@ -92,6 +94,7 @@ impl Cover {
             classed: true,
             rank: vec![false; size[0] * size[1]],
             sides: vec![None; size[0] * size[1]],
+            shade: vec![0.; size[0] * size[1]],
         }
     }
 
@@ -153,6 +156,22 @@ impl Cover {
                 for x in texel(corner[0], 0)..texel(corner[0] + size, 0).min(w) {
                     self.sides[y * w + x] = Some(kind);
                 }
+            }
+        }
+    }
+
+    /// Takes the woods' crown cover (`cover(e, n)`, 0 to 1) over the texels within `crate::sward::REACH` of the paved
+    /// strip (after [`Cover::block`]): [`Cover::png`] grows no fine sward there under or beside the crowns ([`SHADED`]).
+    /// The renderer draws the cover-map's cards in the atlas's colours unshaded by the woods: under crowns the fine sward
+    /// read 25-30 % brighter and bluer than in the open, a mint strip along every wooded verge (Chevron s1460, s14190,
+    /// s14300: [140, 159, 109] against the open pasture's [108, 124, 86]).
+    pub fn shade_roadside(&mut self, cover: &dyn Fn(f64, f64) -> f32) {
+        let (w, strip) = (self.size[0], self.strip_distance());
+        for (i, &d) in strip.iter().enumerate() {
+            if d > 0. && f64::from(d) <= crate::sward::REACH {
+                let at =
+                    [self.corner[0] + ((i % w) as f64 + 0.5) * TEXEL, self.corner[1] + ((i / w) as f64 + 0.5) * TEXEL];
+                self.shade[i] = cover(at[0], at[1]);
             }
         }
     }
@@ -461,10 +480,20 @@ impl Cover {
                         // The first texels off the strip are short whatever the kind (real verges are driven over
                         // or mown for 0.2-0.5 m, the tall growth behind: /tmp/spa26/verge/REPORT.md); a hand height
                         // keeps its tall edge.
+                        let edge = height.is_none() && strip[i] < EDGE_SHORT;
                         if height.is_some() && rough && beside(x, y, &|j| self.blocked[j]) {
                             texels[i] = texels[i].min(RANK_EDGE);
-                        } else if height.is_none() && strip[i] < EDGE_SHORT {
+                        } else if edge {
                             texels[i] = fine_share(from, Sward::Lawn, wander);
+                        }
+                        // No fine sward under or beside the woods' crowns, thinning out over the cover's ramp (a single
+                        // roadside tree leaves no hard disc): the ground's verge and the cards carry it there.
+                        let (a, b) = SHADED;
+                        if (!rough || edge)
+                            && kind.is_some()
+                            && hash(x, y) < ((self.shade[i] - a) / (b - a)).clamp(0., 1.)
+                        {
+                            texels[i] = 0;
                         }
                     }
                 }
@@ -520,6 +549,9 @@ fn fine_share(from: f32, sward: Sward, wander: f32) -> u8 {
     (share * 254.).round() as u8
 }
 
+/// The woods' crown cover ([`Cover::shade_roadside`]) over which the roadside's fine sward thins out from all to none:
+/// with the crowns grown by the litter's reach (6.5 m) the ramp is about 2-3 m wide.
+const SHADED: (f32, f32) = (0.25, 0.75);
 /// The class of a hand stretch's tall texel beside the paved strip, which the renderer's grass on the strip's edge takes:
 /// all but tall tufts.
 const RANK_EDGE: u8 = 10;
@@ -1332,6 +1364,40 @@ mod tests {
         // A verge without a hand height is the fine sward: its tufts are the cards'.
         let verge = column(Side::of(Kind::Verge));
         assert!(verge[20..].iter().all(|&t| t == 0 || t == 254), "{verge:?}");
+    }
+
+    #[test]
+    fn no_fine_sward_grows_under_the_woods_crowns_by_the_road_but_a_rank_band_does() {
+        use crate::sward::{Kind, Side};
+        // A strip along y = 10, grazed to its south, rank to its north; crowns over x 0-10, open over x 10-20.
+        let mut cover = Cover::new([0., 0., 20., 20.]);
+        cover.close_sward();
+        let stations: Vec<_> = (0..40)
+            .map(|i| crate::verge::Station {
+                centre: [i as f64 * 0.5, 10.],
+                normal: [0., 1.],
+                left: 0.5,
+                right: 0.5,
+                paint: [true; 2],
+            })
+            .collect();
+        cover.block(&stations, 0.);
+        let green = [90u8, 104, 60, 255].repeat(40 * 40);
+        cover.paint(&green, 40, 40, [0., 0.], 20., [0., 0., 20., 20.], None, None, &|_, _| 1.);
+        let cells = (0..20).flat_map(|x| {
+            (0..20).map(move |y| ([x as f64, y as f64], 1., Side::of(if y < 10 { Kind::Grazed } else { Kind::Rank })))
+        });
+        cover.sward_cells(cells);
+        cover.shade_roadside(&|e, _| if e < 10. { 1. } else { 0. });
+        let png = cover.png().unwrap();
+        let mut reader = png::Decoder::new(std::io::Cursor::new(&png)).read_info().unwrap();
+        let mut texels = vec![0; reader.output_buffer_size().unwrap()];
+        reader.next_frame(&mut texels).unwrap();
+        let at = |x: usize, y: usize| texels[y * 40 + x];
+        // (rows from the south; the strip's are 19 and 20, row 21 the north's short edge)
+        assert!((0..20).all(|x| (4..19).all(|y| at(x, y) == 0) && at(x, 21) == 0), "fine sward under the crowns");
+        assert!((20..40).all(|x| (4..19).all(|y| at(x, y) == 254)), "the open pasture keeps its sward");
+        assert!((0..20).all(|x| (23..36).all(|y| at(x, y) != 0)), "the rank band keeps its grass");
     }
 
     #[test]
