@@ -671,6 +671,9 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   woods' (`litter::Crowns`): Chevron s1460 right (a house, a willow) has none within 8 m and stays mown; s14225 left has
   crowns 1-1.5 m out on half its stations, which are floor. Lab tufts' triangles before -> after: Chevron 1.0-2.5 km
   11808 -> 9376, 13.9-14.45 km 7564 -> 5464, Theux 2.0-3.0 km 14652 -> 11464; Chevron s2191 pixel-equal.
+  A hand `verges` stretch of any kind but `none` owns its side's ground over the whole reach, canopy or not
+  (`sward::Side::owns_ground`: no woods' litter): Chevron s2440-2500 left (hand mown) drew litter with a 1.5 m strip,
+  Street View has short grass 4-5 m to the trees; it is grass ground to the trees now.
 - The road look's `rails` and `gutters` lists take the `--guardrails` and `--gutters` files' entries (same fields, read by their parsers) and join those lists in `cli.rs` before the route metres become arcs.
 - Verge tufts (`grass.rs`): crossed pairs (`trees::card_count`: two square views make a pair, 4 triangles), procedural blades
   (`grass::atlas`), `LODOut` 80 m, no collision. A candidate every 0.5 m 0.6-3 m outside the edge, kept by `KEEP_DENSE` 0.4 on a verge,
