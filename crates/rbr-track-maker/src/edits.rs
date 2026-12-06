@@ -177,14 +177,27 @@ pub fn clip_ways(ways: Vec<Way>, edits: &ed::Edits) -> Vec<Way> {
         .collect()
 }
 
-/// Drops the trees and the shrubs the discs cover; returns how many of each.
-pub fn drop_trees(placements: &mut Vec<TreePlacement>, edits: &ed::Edits) -> (usize, usize) {
+/// Drops the trees and the shrubs the discs cover; returns how many of each. A hand `tree_adds` entry a disc takes is
+/// logged in `warnings`: a disc centred on a hand oak took it with the survey's crowns round it (Theux 4.49 km).
+pub fn drop_trees(
+    placements: &mut Vec<TreePlacement>,
+    edits: &ed::Edits,
+    warnings: &mut Vec<String>,
+) -> (usize, usize) {
     let (mut trees, mut shrubs) = (0, 0);
     placements.retain(|t| {
         let shrub = t.kind == TreeKind::Shrub;
         let gone = edits.drops(if shrub { ed::Class::Shrubs } else { ed::Class::Trees }, t.e, t.n);
         if gone {
             *if shrub { &mut shrubs } else { &mut trees } += 1;
+            if t.source == crate::trees::Source::Added {
+                warnings.push(format!(
+                    "edits: a remove disc takes the hand-added {} at {:.1}, {:.1} (tree_adds)",
+                    t.kind.name(),
+                    t.e,
+                    t.n
+                ));
+            }
         }
         !gone
     });
@@ -613,11 +626,12 @@ pub fn patch_cover(
                 let (x0, y0) = (lo[0] + i as f64 * step, lo[1] + j as f64 * step);
                 let c = [x0 + step / 2., y0 + step / 2.];
                 let corners = [[x0, y0 + step], [x0 + step, y0 + step], [x0 + step, y0], [x0, y0]];
-                if !p.contains(c[0], c[1]) || corners.iter().all(|q| clear(q[0], q[1]) < COVER_EDGE) {
+                let inside = corners.iter().any(|q| p.contains(q[0], q[1]));
+                if !(inside || p.contains(c[0], c[1])) || corners.iter().all(|q| clear(q[0], q[1]) < COVER_EDGE) {
                     continue;
                 }
                 let corner = |x: f64, y: f64| {
-                    let [x, y] = off_the_strip(clear, [x, y]);
+                    let [x, y] = off_the_strip(clear, on_the_outline(&p.polygon, [x, y], p.contains(x, y)));
                     ground(x, y).map(|z| [x, y, z + COVER_LIFT])
                 };
                 let (Some(a), Some(b), Some(c2), Some(d)) =
@@ -631,6 +645,34 @@ pub fn patch_cover(
     }
     out
 }
+
+/// `q`, a cell's corner, where the cover's edge lies: inside the polygon it stays; outside, it moves to the outline's
+/// nearest point and from there [`RAGGED`] out or in, by the corner. Whole 0.5 m cells drew the edge as a saw-tooth
+/// (Chevron s3547-3567 left: a gravel patch's edge against the verge).
+fn on_the_outline(polygon: &[[f64; 2]], q: [f64; 2], inside: bool) -> [f64; 2] {
+    if inside {
+        return q;
+    }
+    let ring = polygon.iter().chain(polygon.first()).copied().collect::<Vec<_>>();
+    let nearest = ring.windows(2).fold((f64::MAX, q), |best, w| {
+        let d = [w[1][0] - w[0][0], w[1][1] - w[0][1]];
+        let t = (((q[0] - w[0][0]) * d[0] + (q[1] - w[0][1]) * d[1]) / (d[0] * d[0] + d[1] * d[1]).max(1e-12))
+            .clamp(0., 1.);
+        let b = [w[0][0] + d[0] * t, w[0][1] + d[1] * t];
+        let far = (q[0] - b[0]).hypot(q[1] - b[1]);
+        if far < best.0 {
+            (far, b)
+        } else {
+            best
+        }
+    });
+    let (far, b) = nearest;
+    let k = RAGGED[0] + (RAGGED[1] - RAGGED[0]) * crate::wear::hash(97, crate::wear::place_seed(q[0], q[1]));
+    [b[0] + (q[0] - b[0]) / far.max(1e-9) * k, b[1] + (q[1] - b[1]) / far.max(1e-9) * k]
+}
+
+/// A cover's edge lies this far outside its polygon (negative: inside), metres, by the corner: an irregular edge.
+const RAGGED: [f64; 2] = [-0.1, 0.25];
 
 /// A patch cover lies this far over the ground (the ground's triangles between a cell's corners rose through it at 3 cm
 /// on a sloping apron) and ends this far outside the paved strip.
@@ -762,7 +804,7 @@ mod tests {
         let mut edits = ed::Edits::new("TM_test");
         edits.remove.push(ed::Remove { e: 0., n: 0., r: 3., what: vec![ed::Class::Trees, ed::Class::Shrubs] });
         edits.remove.push(ed::Remove { e: 30., n: 0., r: 3., what: vec![ed::Class::Trees] });
-        assert_eq!(drop_trees(&mut placements, &edits), (2, 1));
+        assert_eq!(drop_trees(&mut placements, &edits, &mut Vec::new()), (2, 1));
         assert_eq!(placements.len(), 1);
     }
 
@@ -834,7 +876,9 @@ mod tests {
         // A removal disc over the remaining add drops it (discs run after the entries).
         let mut discs = ed::Edits::new("t");
         discs.remove.push(ed::Remove { e: 300., n: 300., r: 6., what: vec![ed::Class::Trees] });
-        assert_eq!(drop_trees(&mut placements, &discs), (1, 0));
+        let mut warnings = Vec::new();
+        assert_eq!(drop_trees(&mut placements, &discs, &mut warnings), (1, 0));
+        assert_eq!(warnings, ["edits: a remove disc takes the hand-added conifer at 300.0, 300.0 (tree_adds)"]);
         assert!(placements.iter().all(|t| t.e != 300.));
         // The generated tree and the hedge row otherwise stand.
         assert!(placements.iter().any(|t| t.e == 0.));
@@ -1044,6 +1088,22 @@ mod tests {
         )
         .unwrap();
         let cover = patch_cover(&edits, &|_, _| Some(3.), &|_, n| n - 4.);
+        // A slanted edge: the cells it crosses end on the outline, within RAGGED of it, irregularly (whole cells: a
+        // saw-tooth, corners up to 0.35 m out).
+        let slanted = ed::Edits::from_json(
+            r#"{"version": 2, "patches": [{"polygon": [[0, 10], [10, 0], [20, 10], [10, 20]], "ground": "gravel"}]}"#,
+        )
+        .unwrap();
+        let ragged = patch_cover(&slanted, &|_, _| Some(0.), &|_, _| 10.);
+        let poly = &slanted.patches[0];
+        let out: Vec<f64> = ragged[0]
+            .iter()
+            .flat_map(|t| t.pos)
+            .filter(|p| !poly.contains(p[0], p[1]))
+            .map(|p| crate::trees::distance_to(&[[0., 10.], [10., 0.], [20., 10.], [10., 20.], [0., 10.]], p[0], p[1]))
+            .collect();
+        assert!(out.iter().all(|d| *d <= RAGGED[1] + 1e-9), "{:?}", out.iter().fold(0f64, |a, b| a.max(*b)));
+        assert!(out.iter().any(|d| *d > 0.15) && out.iter().any(|d| *d < 0.05));
         // Gravel: cells (0.5 m) of the 10 x 10 polygon with a corner off the strip (n over 4): 20 x 16 cells, two
         // triangles each, and the row at the strip's edge begins 5 cm off it.
         assert_eq!((cover[0].len(), cover[2].len(), cover[3].len()), (20 * 16 * 2, 20 * 16 * 2, 0));

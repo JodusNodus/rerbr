@@ -17,25 +17,35 @@ const TO: f64 = 3.;
 const STEP: f64 = 0.5;
 /// A tuft's width over its height (low, high).
 const ASPECT: (f64, f64) = (0.55, 0.9);
-/// Share of the candidates kept in the open, beside rough ground and among buildings.
+/// Share of the candidates kept on the verge and beside rough ground (none on grazed or mown ground).
 const KEEP: f64 = 0.2;
 const KEEP_ROUGH: f64 = 0.6;
-const KEEP_MOWN: f64 = 0.05;
-/// The shares (open, rough, grazed) without the strips.
-const KEEP_DENSE: (f64, f64, f64) = (0.4, 0.9, 0.1);
+/// The shares (verge, rough) without the strips.
+const KEEP_DENSE: (f64, f64) = (0.4, 0.9);
+/// The tufts' heights against the models' (0.25-0.75 m) on the verge and in a rank band: the video's wood edges and
+/// left verges are 0.15-0.3 m of broken tufts, its rank bands against scrub, hedges and fences 0.4-0.6 m (40 spots on
+/// Chevron and Theux, /tmp/spa26/verge/REPORT.md); at 1 and 1.35 they stood 0.5-0.8 m along nearly every edge.
+const VERGE_HEIGHT: f64 = 0.55;
+const RANK_HEIGHT: f64 = 1.15;
+/// The short edge: within `SHORT_EDGE.0` m of the paved edge no tuft is over `SHORT_EDGE.2` m, from there it may rise to its
+/// own height over `SHORT_EDGE.1` m. Real verges are driven over or mown for 0.2-0.5 m, the tall growth behind (both
+/// stages' video and Street View; the clumps standing at the asphalt read as a wall).
+pub const SHORT_EDGE: (f64, f64, f64) = (0.3, 0.5, 0.1);
 /// Metres a tuft's or a strip's card keeps off the paved edge.
 const CLEAR: f64 = 0.15;
-/// The share of tufts that lean over the paved edge, and how far their card reaches past it (m).
-const OVERHANG_SHARE: f64 = 0.25;
-const OVERHANG: f64 = 0.12;
-/// The paved-edge fringe's heights (m), how far its cards reach over the edge at most, and the share of its patches kept in
-/// the open and under the woods.
-const FRINGE_HEIGHT: (f64, f64) = (0.15, 0.38);
+/// The paved-edge fringe's heights (m, under [`SHORT_EDGE`]'s), how far its cards reach over the edge at most, and the
+/// share of its patches kept in the open and under the woods.
+const FRINGE_HEIGHT: (f64, f64) = (0.05, 0.1);
 const FRINGE_LEAN: f64 = 0.12;
 const FRINGE_OPEN: f64 = 0.95;
 const FRINGE_WOODS: f64 = 0.5;
-/// The fringe on grazed ground: the share of it kept and its height against the others' (Theux 7.45 km left).
-const FRINGE_GRAZED: (f64, f64) = (0.3, 0.5);
+/// The share of the fringe kept on grazed ground (Theux 7.45 km left) and on the forest floor's short strip.
+const FRINGE_GRAZED: f64 = 0.3;
+/// The forest floor's tufts (`sward::Side::floor`): the share of the candidates kept and their heights (m). Under the
+/// crowns the video and Street View have sparse, broken tufts of 0.15-0.3 m about 2-5 m apart over the litter (Chevron
+/// s1450-1475, s14300; Theux s2150, s2725, s3150; /tmp/spa26/canopy/REPORT.md); the verge's 0.4 a station stood as a band.
+const FLOOR_KEEP: f64 = 0.15;
+const FLOOR_HEIGHT: (f64, f64) = (0.15, 0.3);
 /// The far distance (m) the cards are drawn to: a tuft is a few cm of blade a texel.
 pub const LOD: f64 = 80.;
 /// The far distance (m) the strips are drawn to.
@@ -327,8 +337,9 @@ pub struct Context<'a> {
     /// Metres from the stage road's paved edge, negative on it (the nearest of the road anywhere, so the inside of a tight
     /// bend and the road's other leg count too).
     pub clear: &'a dyn Fn(f64, f64) -> f64,
-    /// The sward's kind there (`crate::sward`): rank at a hedge's foot, short where mown or grazed, none on a bare edge.
-    pub sward: &'a dyn Fn(f64, f64) -> crate::sward::Kind,
+    /// The sward there (`crate::sward`): rank at a hedge's foot, short where mown or grazed, none on a bare edge; a hand
+    /// stretch's tuft height.
+    pub sward: &'a dyn Fn(f64, f64) -> crate::sward::Side,
     /// Under and beside the woods with the ground's materials: the green blades and broad-leaved weeds keep the dull
     /// olive (the `shade` models) there, where the meadow's green would stand out of the litter.
     pub shaded: &'a dyn Fn(f64, f64) -> bool,
@@ -336,7 +347,7 @@ pub struct Context<'a> {
     pub photo: bool,
     /// No strips between the tufts (`--verge-grass tufts`): the tufts carry the rough band, kept at [`KEEP_DENSE`].
     pub dense: bool,
-    /// Some tufts lean over the paved edge ([`OVERHANG`]); off, none does.
+    /// A low fringe leans over the paved edge ([`FRINGE_LEAN`]); off, none.
     pub lean: bool,
     /// Where a bridge deck is (the ground under it is the valley): no fringe there.
     pub bridge: &'a dyn Fn(f64, f64) -> bool,
@@ -350,6 +361,13 @@ pub struct Tuft {
     pub height: f64,
     pub width: f64,
     pub angle: f64,
+}
+
+/// A tuft's height `d` m off the paved edge whose own is `height`: at most [`SHORT_EDGE`]'s in its first metres, rising to
+/// its own behind them.
+pub fn edge_height(height: f64, d: f64) -> f64 {
+    let (short, rise, most) = SHORT_EDGE;
+    height.min(most + (height - most).max(0.) * ((d - short) / rise).clamp(0., 1.))
 }
 
 /// The tufts along the stations' two edges.
@@ -366,19 +384,17 @@ pub fn place(stations: &[Station], cx: &Context) -> Vec<Tuft> {
             let t = extent + FROM + unit(h, 0) * (TO - FROM);
             let off = sign * t;
             let (e, n) = (st.centre[0] + st.normal[0] * off, st.centre[1] + st.normal[1] * off);
-            // A bare edge has none, a lawn is mown to its edge.
-            let kind = (cx.sward)(e, n);
-            if matches!(kind, crate::sward::Kind::None | crate::sward::Kind::Mown) {
+            // A bare edge has none, a lawn and a pasture are cut short to their edge.
+            let sward = (cx.sward)(e, n);
+            if sward.kind.short() {
                 continue;
             }
-            let (rough, grazed) = (kind == crate::sward::Kind::Rank, kind == crate::sward::Kind::Grazed);
-            let (open, rough_keep, grazed_keep) = if cx.dense { KEEP_DENSE } else { (KEEP, KEEP_ROUGH, KEEP_MOWN) };
-            let keep = if rough {
-                rough_keep
-            } else if grazed {
-                grazed_keep
-            } else {
-                open
+            let rough = sward.kind == crate::sward::Kind::Rank;
+            let (open, rough_keep) = if cx.dense { KEEP_DENSE } else { (KEEP, KEEP_ROUGH) };
+            let keep = match () {
+                _ if sward.floor.is_some() => FLOOR_KEEP,
+                _ if rough => rough_keep,
+                _ => open,
             };
             if unit(h, 16) >= keep {
                 continue;
@@ -389,37 +405,29 @@ pub fn place(stations: &[Station], cx: &Context) -> Vec<Tuft> {
                 r if r < 0.9 => (1, 0.3 + unit(h, 40) * 0.35),
                 _ => (2, 0.4 + unit(h, 40) * 0.35),
             };
-            let height = if rough {
-                height * 1.35
-            } else if grazed {
-                height * 0.5
-            } else {
-                height
+            // A hand stretch's height holds to the edge; else the kind's, short at the edge.
+            let height = match sward.height {
+                Some(own) => own * (0.85 + 0.3 * unit(h, 24)),
+                None if sward.floor.is_some() => FLOOR_HEIGHT.0 + unit(h, 40) * (FLOOR_HEIGHT.1 - FLOOR_HEIGHT.0),
+                None => height * if rough { RANK_HEIGHT } else { VERGE_HEIGHT },
             };
             // A clump of tussock grass is about as wide as tall or narrower: wider cards stretch the blades into a fan.
-            let width = if cx.photo { height } else { (ASPECT.0 + unit(h, 48) * (ASPECT.1 - ASPECT.0)) * height };
+            let aspect = if cx.photo { 1. } else { ASPECT.0 + unit(h, 48) * (ASPECT.1 - ASPECT.0) };
             // The crossed cards turn freely, so a tuft reaches half its width every way: one reaching the road moves out
             // until it clears it, and is dropped where it still does not (the inside of a tight bend).
-            // Some tufts lean over the asphalt's edge (drawn only, 3 cm lip): their card ends [`OVERHANG`] m past it.
-            let over = cx.lean && unit(h, 56) < OVERHANG_SHARE && width / 2. > OVERHANG + 0.06;
-            let (e, n) = if over {
-                let off = sign * (extent + width / 2. - OVERHANG);
-                (st.centre[0] + st.normal[0] * off, st.centre[1] + st.normal[1] * off)
-            } else {
-                (e, n)
-            };
-            let reach = if over { width / 2. - OVERHANG } else { width / 2. + CLEAR };
+            let reach = aspect * height / 2. + CLEAR;
             let out_by = (reach - (cx.clear)(e, n)).max(0.);
             let (e, n) = (e + st.normal[0] * sign * out_by, n + st.normal[1] * sign * out_by);
             if (cx.clear)(e, n) < reach - 1e-6 || (cx.blocked)(e, n) {
                 continue;
             }
             let Some(z) = (cx.ground)(e, n) else { continue };
+            let height = if sward.height.is_some() { height } else { edge_height(height, (cx.clear)(e, n)) };
             out.push(Tuft {
                 model: if matches!(model, 0 | 2) && (cx.shaded)(e, n) { 3 } else { model },
                 position: [e, n, z - 0.03],
                 height,
-                width,
+                width: aspect * height,
                 angle: unit(h, 8) * std::f64::consts::TAU,
             });
         }
@@ -451,23 +459,28 @@ fn fringe(stations: &[Station], cx: &Context, out: &mut Vec<Tuft>) {
                 ]
             };
             let probe = at(sign * (extent + 0.3));
-            // None at a bare or a mown edge, low and sparse on grazed ground (a slightly ragged edge).
-            let grazed = match (cx.sward)(probe[0], probe[1]) {
-                crate::sward::Kind::None | crate::sward::Kind::Mown => continue,
-                kind => kind == crate::sward::Kind::Grazed,
-            };
+            // None at a bare or a mown edge, sparse on grazed ground (a slightly ragged edge); a hand height holds here.
+            let sward = (cx.sward)(probe[0], probe[1]);
+            if matches!(sward.kind, crate::sward::Kind::None | crate::sward::Kind::Mown) {
+                continue;
+            }
+            let grazed = sward.kind == crate::sward::Kind::Grazed;
             let woods = (cx.shaded)(probe[0], probe[1]);
             // Patches 1-3 m long with gaps between them (two stretched noises).
             let patch = 0.55 * crate::road::noise(41 + side, probe[0] / 1.3, probe[1] / 3.1, 1 << 24, 1 << 24)
                 + 0.45 * crate::road::noise(43 + side, probe[0] / 2.9, probe[1] / 1.2, 1 << 24, 1 << 24);
-            let share = if woods { FRINGE_WOODS } else { FRINGE_OPEN } * if grazed { FRINGE_GRAZED.0 } else { 1. };
+            let share = if woods { FRINGE_WOODS } else { FRINGE_OPEN }
+                * if grazed || sward.floor.is_some() { FRINGE_GRAZED } else { 1. };
             if patch < 0.3 || unit(h, 16) >= share * ((patch - 0.3) / 0.15).min(1.) {
                 continue;
             }
-            let height = (FRINGE_HEIGHT.0 + unit(h, 32) * (FRINGE_HEIGHT.1 - FRINGE_HEIGHT.0))
-                * if grazed { FRINGE_GRAZED.1 } else { 1. };
+            let height = match sward.height {
+                Some(own) => own * (0.6 + 0.4 * unit(h, 32)),
+                None => FRINGE_HEIGHT.0 + unit(h, 32) * (FRINGE_HEIGHT.1 - FRINGE_HEIGHT.0),
+            };
             let width = if cx.photo { height } else { 0.8 * height };
-            let lean = 0.03 + unit(h, 40) * (FRINGE_LEAN - 0.03);
+            // (its root stays off the asphalt)
+            let lean = (0.03 + unit(h, 40) * (FRINGE_LEAN - 0.03)).min(width / 2.);
             let [e, n] = at(sign * (extent + width / 2. - lean));
             let reach = width / 2. - lean;
             if (cx.clear)(e, n) < reach - 1e-6 || (cx.blocked)(e, n) || (cx.bridge)(e, n) {
@@ -683,8 +696,9 @@ pub fn strips(stations: &[Station], cx: &Context) -> Vec<Strip> {
                 if chord < 0.8 {
                     continue;
                 }
-                let kind = (cx.sward)(mid[0], mid[1]);
-                if matches!(kind, crate::sward::Kind::None | crate::sward::Kind::Mown) {
+                let side = (cx.sward)(mid[0], mid[1]);
+                let kind = side.kind;
+                if matches!(kind, crate::sward::Kind::None | crate::sward::Kind::Mown) || side.floor.is_some() {
                     continue;
                 }
                 let (rough, mown) = (kind == crate::sward::Kind::Rank, kind.short());
@@ -797,7 +811,7 @@ mod tests {
             ground: &ground,
             blocked: &blocked,
             clear: &clear,
-            sward: &|_, _| crate::sward::Kind::Verge,
+            sward: &|_, _| crate::sward::Side::of(crate::sward::Kind::Verge),
             shaded: &open,
             photo: false,
             dense: false,
@@ -807,13 +821,13 @@ mod tests {
         let tufts = place(&stations, &cx);
         assert!(tufts.len() > 20, "{}", tufts.len());
         for t in &tufts {
-            let off = t.position[1];
+            let off = t.position[1].abs();
             assert!((2.9..=6. + 1e-9).contains(&off), "{off}");
-            // No card reaches the road, however it turns, but the leaning ones' by [`OVERHANG`].
-            assert!(off - 3. >= t.width / 2. - OVERHANG - 1e-9, "{off} {}", t.width);
+            // No card reaches the road, however it turns, but the fringe's by its lean; within the short edge none is
+            // over its height.
+            assert!(off - 3. >= t.width / 2. - FRINGE_LEAN - 1e-9, "{off} {}", t.width);
+            assert!(t.height <= edge_height(1., off - 3.) + 1e-9, "{off} {}", t.height);
         }
-        let leaning = tufts.iter().filter(|t| t.position[1] - 3. < t.width / 2. + CLEAR - 1e-9).count();
-        assert!(leaning > 0, "{leaning} of {}", tufts.len());
         // The fringe adds small tufts at the edge, none where it is off or a bridge is.
         let plain = place(&stations, &Context { lean: false, ..cx });
         assert!(tufts.len() > plain.len() + 10, "{} {}", tufts.len(), plain.len());
@@ -840,7 +854,7 @@ mod tests {
             ground: &ground,
             blocked: &open,
             clear: &clear,
-            sward: &|_, _| crate::sward::Kind::Verge,
+            sward: &|_, _| crate::sward::Side::of(crate::sward::Kind::Verge),
             shaded: &open,
             photo: false,
             dense: false,
@@ -858,6 +872,62 @@ mod tests {
         let shaded = place(&stations, &Context { shaded: &woods, ..cx });
         assert!(drawn.iter().any(|t| t.model == 0) && drawn.iter().any(|t| t.model == 2));
         assert!(shaded.iter().all(|t| matches!(t.model, 1 | 3)));
+    }
+
+    #[test]
+    fn each_kind_draws_its_measured_height_and_a_hand_height_holds_to_the_edge() {
+        use crate::sward::{Kind, Side};
+        let stations: Vec<Station> = (0..400)
+            .map(|i| Station { centre: [i as f64 * 0.5, 0.], normal: [0., 1.], left: 3., right: 3., paint: [true; 2] })
+            .collect();
+        let ground = |_: f64, _: f64| Some(0.);
+        let open = |_: f64, _: f64| false;
+        let clear = |_: f64, n: f64| n.abs() - 3.;
+        let tufts = |side: Side| {
+            let sward = move |_: f64, _: f64| side;
+            let cx = Context {
+                ground: &ground,
+                blocked: &open,
+                clear: &clear,
+                sward: &sward,
+                shaded: &open,
+                photo: false,
+                dense: true,
+                lean: true,
+                bridge: &|_, _| false,
+            };
+            place(&stations, &cx)
+        };
+        // The mean height of the tufts standing past the short edge.
+        let mean = |t: &[Tuft]| {
+            let behind: Vec<f64> = t.iter().filter(|t| t.position[1].abs() - 3. > 0.8).map(|t| t.height).collect();
+            behind.iter().sum::<f64>() / behind.len() as f64
+        };
+        let (verge, rank) = (tufts(Side::of(Kind::Verge)), tufts(Side::of(Kind::Rank)));
+        assert!((0.17..0.3).contains(&mean(&verge)), "{}", mean(&verge));
+        // The forest floor: sparse tufts of 0.15-0.3 m, fewer than the verge's (the fringe's too), none under 0.1 m past the short edge.
+        let floor = tufts(Side { floor: Some(0.4), ..Side::of(Kind::Verge) });
+        let tall = |t: &[Tuft]| t.iter().filter(|t| t.height > FRINGE_HEIGHT.1 + 1e-9).count();
+        assert!(floor.iter().all(|t| t.height <= FLOOR_HEIGHT.1 + 1e-9), "{floor:?}");
+        assert!(floor.iter().filter(|t| t.position[1].abs() - 3. > 0.8).all(|t| t.height >= FLOOR_HEIGHT.0 - 1e-9));
+        assert!(tall(&floor) * 2 < tall(&verge) && floor.len() * 2 < verge.len(), "{} {}", floor.len(), verge.len());
+        assert!((0.2..0.25).contains(&mean(&floor)), "{}", mean(&floor));
+        assert!((0.4..0.6).contains(&mean(&rank)), "{}", mean(&rank));
+        // Grazed and mown: nothing over the short edge's height (the grazed fringe only).
+        for kind in [Kind::Grazed, Kind::Mown] {
+            assert!(tufts(Side::of(kind)).iter().all(|t| t.height <= SHORT_EDGE.2 + 1e-9), "{kind:?}");
+        }
+        // Every tuft within the first 0.3 m is short; a hand height stands there too.
+        for t in verge.iter().chain(&rank) {
+            assert!(t.position[1].abs() - 3. > SHORT_EDGE.0 || t.height <= SHORT_EDGE.2 + 1e-9, "{t:?}");
+        }
+        let hand = tufts(Side { kind: Kind::Verge, hand: true, height: Some(0.5), floor: None });
+        assert!(hand.iter().all(|t| t.height <= 0.5 * 1.15 + 1e-9 && t.height >= 0.5 * 0.6 - 1e-9));
+        assert!(hand.iter().any(|t| t.position[1].abs() - 3. < SHORT_EDGE.0 && t.height > 0.25));
+        let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
+        assert!(
+            near(edge_height(0.5, 0.2), 0.1) && near(edge_height(0.5, 0.55), 0.3) && near(edge_height(0.5, 1.), 0.5)
+        );
     }
 
     #[test]
@@ -914,7 +984,7 @@ mod tests {
             ground: &ground,
             blocked: &open,
             clear: &clear,
-            sward: &|_, _| crate::sward::Kind::Verge,
+            sward: &|_, _| crate::sward::Side::of(crate::sward::Kind::Verge),
             shaded: &open,
             photo: false,
             dense: false,

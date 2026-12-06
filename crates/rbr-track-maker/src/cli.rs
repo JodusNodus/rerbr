@@ -1060,6 +1060,12 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         None => Vec::new(),
     };
     {
+        let (kinded, turned) = treeset::conifers_in_stands(std::mem::take(&mut placements));
+        let stay = kinded.iter().filter(|t| t.kind == trees::Kind::Conifer).count();
+        say!("conifers: {stay} in conifer stands, {turned} outside one are broadleaves");
+        placements = kinded;
+    }
+    {
         let plan: Vec<[f64; 2]> = line.points.iter().map(|p| [p[0], p[1]]).collect();
         let side = |e, n| crate::poles::side_of(&plan, e, n);
         let (merged, clumps, absorbed) = crate::solitary::merge(std::mem::take(&mut placements), &side);
@@ -1235,7 +1241,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     if let Some((_, e)) = &edits {
         let before = placements.clone();
         crate::edits::apply_trees(&mut placements, e, &|e, n| bare(e, n), &mut v2);
-        (trees_dropped, shrubs_dropped) = crate::edits::drop_trees(&mut placements, e);
+        (trees_dropped, shrubs_dropped) = crate::edits::drop_trees(&mut placements, e, &mut v2.warnings);
         felled = crate::edits::felled(before, &placements);
         say!("edits: {} trees taken away; where they stood in a wood the ground stays its floor", felled.len());
         if !e.covers.is_empty() {
