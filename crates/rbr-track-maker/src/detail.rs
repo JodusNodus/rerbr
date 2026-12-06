@@ -24,6 +24,9 @@ const S_BANK: (&str, f64) = ("bank_soil", 2.5);
 /// moss, schist), tiling over these metres (litter, face), with the gains' strength and the share of the photo's own
 /// colour they keep.
 const CHROMA_LITTER: (f64, f32, f32) = (1.875, 1.5, 0.6);
+/// The share of the woods' litter material's chroma it keeps (with `--ground-material`): at all of it the floor read
+/// orange-tan, R/G 1.21-1.24 (Spa Rally 2026 run 50, Theux 0.5 and 0.8 km) against Street View's wet litter at 1.04.
+const LITTER_KEEP: f32 = 0.55;
 const CHROMA_FACE: (f64, f32, f32) = (2.5, 1.4, 0.5);
 const CHROMA_BANK: (f32, f32) = (1.4, 0.6);
 const S_GRASS: (&str, f64) = ("mud_grass", 2.5);
@@ -218,7 +221,7 @@ pub fn load_pack(pack: &Pack) -> Result<Detail, String> {
     if pack.height.is_some() {
         let [(grass, _), (rock, _)] = pack.ground_pair();
         let woods = pack.woods_pair().map(|[(litter, _), (face, _)]| {
-            Ok::<_, String>((material_texture(&litter, false)?, material_texture(&face, false)?))
+            Ok::<_, String>((material(&litter, false, LITTER_KEEP)?, material_texture(&face, false)?))
         });
         return Ok(Detail {
             grass: material_texture(&grass, false)?,
@@ -557,6 +560,11 @@ fn gain(dir: &Path, strength: f32, chroma: f32, warm: Warm) -> Result<Vec<u8>, S
 /// flat 0.5: for the open field photos, whose per-pixel heights would decide the height mix texel by texel (speckled
 /// borders) instead of blending parcels. Litter, rock, faces and banks keep their relief.
 pub(crate) fn material_texture(dir: &Path, flat_height: bool) -> Result<Vec<u8>, String> {
+    material(dir, flat_height, 1.)
+}
+
+/// [`material_texture`] keeping the share `keep` of the graded colour's chroma about its luma.
+fn material(dir: &Path, flat_height: bool, keep: f32) -> Result<Vec<u8>, String> {
     let read = |file: &Path| {
         let bytes = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
         rbr_btb_writer::textures::decode(&bytes).ok_or_else(|| format!("{}: not an image", file.display()))
@@ -566,6 +574,14 @@ pub(crate) fn material_texture(dir: &Path, flat_height: bool) -> Result<Vec<u8>,
         for t in rgba.chunks_exact_mut(4) {
             for k in 0..3 {
                 t[k] = (f32::from(t[k]) * grade[k]).round().clamp(0., 255.) as u8;
+            }
+        }
+    }
+    if keep != 1. {
+        for t in rgba.chunks_exact_mut(4) {
+            let luma = 0.2126 * f32::from(t[0]) + 0.7152 * f32::from(t[1]) + 0.0722 * f32::from(t[2]);
+            for v in &mut t[..3] {
+                *v = (luma + (f32::from(*v) - luma) * keep).round().clamp(0., 255.) as u8;
             }
         }
     }
