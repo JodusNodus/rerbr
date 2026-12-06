@@ -1118,10 +1118,15 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   (wood_post_wire, concrete_post_wire, mesh, picket, post_rail: square posts 2.5 m apart and three boards to `height`, tape: white plastic posts 4.5 m apart at most 1.05 m and two white tapes at 0.55 and 0.95 m in `PROP_WHITE`, bars: round galvanised posts 3 m apart and five tubes from 0.25 m to `height` in `STEEL_COLOUR`, `hbars`), `poles` (line, wood|concrete|none, height 8, wires, lamp: `props::hand_lamps` puts the pole lamp's head on each, no houses needed; `poles::with_hand` merges them into the poles set: replace within `ANCHOR_NEAR` keeping spans, add after the surveyed, `none` removes within 3 m; a file without spans stores `link` of the surveyed plus the hand spans, so a surveyed pole the build drops leaves its gap unbridged), `walls` (drystone, mortared_stone, concrete, rendered), `covers`, `trims`, `parapets` (e, n within 30 m of a deck point names the bridge; `left`/`right` stone|railing|none as driven, the deck line runs the route's way; railing: `deck::RAILS` 0.35/0.68/1.0 m, 0.03 m tubes, 0.08 m posts every 2 rows (~2 m), 0.1 m in from the edge, flat `railing<rrggbb>` material, default `RAILING_GREEN` #3f6b4a; it keeps the stone parapet's collision faces, `none` has none; unmatched entries warn, one log line lists the changed bridges), `model_tints` (`id`, `tint` [r, g, b] 0-1.5: `propmodel::tint` multiplies the texture of that model's pieces once, so every instance, placed or substituted, takes it; no match logs `matched nothing`).
   Order: additions, entries' removals, overrides, then discs over all of it. Viewer tools exist for fences, walls, covers,
   patches.
-- Rally furniture (`rally`, 6 Dec; design and people candidates: /tmp/spa26/rallygen/DESIGN.md). Fences `rally_tape` (wood
-  stakes every 5 m, at most 1.2 m, one 75 mm tape 0.15 m under their tops sagging 3-7 cm, red and white 0.25 m stripes from a
-  generated texture, UVs in metres along the line, 1.6 tris a metre and about 10 a stake) and `net` (stakes every 2.5 m, orange
-  mesh from 0.05 m to 0.15 m under the tops, a generated alpha cut-out tiling 1 m, both faces); their stakes never collide.
+- Rally furniture (`rally`, 6 Dec; design and people candidates: /tmp/spa26/rallygen/DESIGN.md). Fences `rally_tape`
+  (stakes every 5 m) and `net` (every 2.5 m) are not drawn by the build: their runs of stakes (a stake on the paved strip
+  breaks a run) go to the stage's `track-1_M.fnc` (`rally::fnc`, `rbr_btb_writer::fnc`), which the renderer draws as cloth
+  that a drive tears: tape as retail fence type 0, post type 4, `fence_tile02` (red and white diagonal); net type 2, post 5,
+  `fence_tile01` (orange); posts `mb_fencestolpe`; feet in stage axes (e - origin, ground, n - origin), each post's box to
+  the next one's top (1.1 m), colour 0xffd4d4d4. Every retail `.fnc` (86) writes back byte for byte. Chevron 12.5-13.0
+  (/tmp/spa26/rallygen/sheet-fnc.jpg, old mesh left, cloth right): "fences: 4 lines, 31 posts, 3/3 textures"; no net shot.
+  Only the viewer given `<folder>/track-1_M` reads it: the launcher's `rbr_btb::stage::prepare` copies map 41's `.fnc` into
+  the prepared folder, so the game shows none until it takes the folder's (that file also goes to physics memory, `load_fence`).
   `FenceType::RallyTape`/`Net` are the only type change; the editor's fence picker lists its kinds, so it is untouched.
   Everything else is a `model` prop whose id starts `rally/`, drawn by the build alone (`edits::kind` maps it to
   `props::Kind::Rally`, `edits::models` skips it): no props index entry, no file, no editor preview. Ids and JSON
@@ -1140,15 +1145,20 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   a folding chair, bare heads, hoods, beanies, bobble hats and caps, muted jackets with one in seven bright, dark trousers.
   No CC0 photo cut-outs of modern people exist that we found; Quaternius' Universal Base Characters are CC0 only in the 2025
   zip and about 13k tris each (the upgrade if these read as mannequins).
-  People's drawing is one place: `rally::people` turns a crowd or marshal entry into spots (position, facing, look) and
-  calls `figure` per spot into `Drawn::people` (written as `rpeople`); main's animated figures can take over there.
+  People's drawing is one place: `rally::people` turns a crowd, marshal or photographer entry into spots (position,
+  facing, look); marshals, `photographer` (figures only) and crowds of up to 5 (`FIGURES_MAX`) go to the stage's
+  `crowd.json` for the renderer's animated figures, bigger crowds are drawn as `rpeople`. `crowd.json` is a JSON array, one
+  person a line: `{"kind": "spectator|marshal|photographer", "at": [x, y, z], "yaw": 271.5}`, `at` the feet in stage axes
+  (m east of the origin, ground height, m north of it), `yaw` the compass heading it faces (degrees clockwise from north,
+  as the edits' yaw, turned toward the road where the entry faces it). The renderer does not read it yet (main's hook in
+  `characters::load`). A build without either file's content removes the file an earlier build left.
   Wrapped bales (not straw) carry two band seams, rings in the end faces' tone (48 tris a bale), for the chicanes.
   Placement files for both stages: /tmp/spa26/rallygen/rally-chevron.json, rally-theux.json (`gen_rally.py` beside them):
   the survey's tapes as `rally_tape`, its crowds, marshals (pairs) and arrows as `rally/` ids facing the road, the chicane
   bales wrapped white, the Jevoumont boards as beacons, and the two uncaptioned-layout chicanes (inferred): Chevron s4030
   bale centred 1.6 m left (gap 3.2 m on the asphalt), s4042 1.3 m right (2.5 m asphalt plus the left verge); Theux s1305
   0.9 m right (1.8 m track plus the left verge), s1320 0.8 m left (2.6 m plus the right verge). Proof Chevron 12.5-13.0 and
-  Theux 6.6-7.1 km: /tmp/spa26/rallygen/sheet.jpg. A row of wrapped bales lies end to end and reads as one long tube with
+  Theux 6.6-7.1 km (tape still the old meshes): /tmp/spa26/rallygen/sheet.jpg. A row of wrapped bales lies end to end and reads as one long tube with
   seams. No START/FINISH/STOP banners: a board with lettering needs text drawing the props do not have.
   Lab piece Theux 6.5-7.0 km, one of each (/tmp/spa26/rallygen/sheet.jpg, 6 Dec): people read as people at 15-30 m and as
   mannequins at 3 m; tape, net, boards and barriers read at 30 m. The first palette drew jackets pastel and trousers light
