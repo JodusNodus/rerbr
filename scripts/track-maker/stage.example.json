@@ -12,7 +12,7 @@
     "bake.props is a hand list's file (the OSM furniture stands with it) or \"osm\" for the furniture alone.",
     "Everything under options is `--key-with-dashes value` of `build`.",
     "options.road_source defaults to lidar; set it to picc when sources.picc contains the surveyed VOB road edges.",
-    "options.air is an object of [ReRbrAir] keys (saturation, exposure, sun_tint as \"R, G, B\", grade as a 32 x 256 RGBA PNG path),",
+    "options.air is an object of [ReRbrAir] keys (saturation, exposure, sun_tint as \"R, G, B\", grade as a 32 x 256 RGBA PNG path, sun_stops, sky_tint, clouds, clock as \"HH:MM\", day),",
     "one --air-<key> flag each; without it the stage is unchanged."
   ],
   "name": "TM_example",

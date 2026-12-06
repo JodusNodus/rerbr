@@ -192,12 +192,21 @@ pub type GroundImage<'a> = &'a (dyn Fn([f64; 2], f64, u32) -> Option<(u32, u32, 
 
 /// A converted stage's colour grade (`[ReRbrAir]` of `settings.ini`): `saturation` and `exposure` scale the
 /// post pass's own, `sun_tint` tints the sun's direct light at unit luminance, and `grade` is a 32 x 256 RGBA PNG
-/// (x green, y blue * 16 + red) the composite samples as its 3D look-up table. Absent keys leave the frame as
-/// it was; without the option the stage's files are byte-identical.
+/// (x green, y blue * 16 + red) the composite samples as its 3D look-up table. `sun_stops` is how many stops down a
+/// fully sunlit view is exposed (the renderer's 1.5 when absent), `sky_tint` how much of its colour the sky's light on the
+/// stage keeps (1, the renderer's, when absent; 0 grey); `clouds` (a `viewer --clouds` word), `clock`
+/// (`HH:MM`, local solar) and `day` (of the year) are the sky, hour and date the stage is driven at when the player
+/// names none. Absent keys leave the frame as it was; without the option the stage's files are byte-identical.
+#[derive(Default)]
 pub struct Air {
     pub saturation: Option<f32>,
     pub exposure: Option<f32>,
     pub sun_tint: Option<[f32; 3]>,
+    pub sun_stops: Option<f32>,
+    pub sky_tint: Option<f32>,
+    pub clouds: Option<String>,
+    pub clock: Option<String>,
+    pub day: Option<u32>,
     pub grade: Option<Vec<u8>>,
 }
 
@@ -214,6 +223,21 @@ impl Air {
         }
         if let Some([r, g, b]) = self.sun_tint {
             ini += &format!("sun_tint={r}, {g}, {b}\n");
+        }
+        if let Some(stops) = self.sun_stops {
+            ini += &format!("sun_stops={stops}\n");
+        }
+        if let Some(tint) = self.sky_tint {
+            ini += &format!("sky_tint={tint}\n");
+        }
+        if let Some(clouds) = &self.clouds {
+            ini += &format!("clouds={clouds}\n");
+        }
+        if let Some(clock) = &self.clock {
+            ini += &format!("clock={clock}\n");
+        }
+        if let Some(day) = self.day {
+            ini += &format!("day={day}\n");
         }
         if let Some(grade) = grade {
             ini += &format!("grade={grade}\n");
@@ -5264,7 +5288,7 @@ mod tests {
 
     #[test]
     fn no_air_keeps_the_fixed_settings() {
-        let air = Air { saturation: None, exposure: None, sun_tint: None, grade: None };
+        let air = Air::default();
         assert_eq!(air.settings(None), SETTINGS_INI);
         // The empty option writes the same file.
         let options = options("air-none");
@@ -5286,12 +5310,20 @@ mod tests {
 
     #[test]
     fn air_settings_carries_its_keys() {
-        let air = Air { saturation: Some(0.82), exposure: Some(0.9), sun_tint: Some([1., 0.97, 0.92]), grade: None };
-        assert_eq!(
-            air.settings(None),
-            format!("{SETTINGS_INI}saturation=0.82\nexposure=0.9\nsun_tint=1, 0.97, 0.92\n")
-        );
-        assert!(air.settings(Some("ac_00000.png")).ends_with("sun_tint=1, 0.97, 0.92\ngrade=ac_00000.png\n"));
+        let air = Air {
+            saturation: Some(0.82),
+            exposure: Some(0.9),
+            sun_tint: Some([1., 0.97, 0.92]),
+            sun_stops: Some(0.75),
+            sky_tint: Some(0.3),
+            clouds: Some("partly".into()),
+            clock: Some("14:00".into()),
+            day: Some(290),
+            grade: None,
+        };
+        let keys = "saturation=0.82\nexposure=0.9\nsun_tint=1, 0.97, 0.92\nsun_stops=0.75\nsky_tint=0.3\nclouds=partly\nclock=14:00\nday=290\n";
+        assert_eq!(air.settings(None), format!("{SETTINGS_INI}{keys}"));
+        assert!(air.settings(Some("ac_00000.png")).ends_with("day=290\ngrade=ac_00000.png\n"));
     }
 
     #[test]
@@ -5314,7 +5346,7 @@ mod tests {
     fn an_air_grade_writes_its_settings_and_lut() {
         let options = options("air");
         let mut i = input(&plane);
-        i.air = Some(Air { saturation: Some(0.82), exposure: Some(0.9), sun_tint: None, grade: Some(lut_png()) });
+        i.air = Some(Air { saturation: Some(0.82), exposure: Some(0.9), grade: Some(lut_png()), ..Air::default() });
         let report = build(&i, &options).unwrap();
         let settings = std::fs::read_to_string(report.folder.join("settings.ini")).unwrap();
         assert!(settings.contains("saturation=0.82\nexposure=0.9\n"), "{settings}");
