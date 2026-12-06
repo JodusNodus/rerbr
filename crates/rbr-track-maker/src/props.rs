@@ -326,6 +326,9 @@ pub struct Context<'a> {
     pub faces: Option<&'a SignFaces>,
     /// The lines of the edits' rally tapes and nets, which people stand behind.
     pub tapes: &'a [Vec<[f64; 2]>],
+    /// Marshals, photographers and small crowds as the renderer's figures (`crowd.json`), not drawn
+    /// ([`crate::rally::Item::figures`]; `--rally-people figures`).
+    pub rally_figures: bool,
 }
 
 /// Every drawn list of `d` (not the collision or the textured pieces): the flat-coloured props.
@@ -925,7 +928,16 @@ mod tests {
     }
 
     fn context<'a>(clear: &'a dyn Fn(f64, f64) -> f64, reach: &'a dyn Fn(f64, f64) -> f64) -> Context<'a> {
-        Context { ground: &flat, clear, reach, travel: &|_, _| [1., 0.], wall: 7, faces: None, tapes: &[] }
+        Context {
+            ground: &flat,
+            clear,
+            reach,
+            travel: &|_, _| [1., 0.],
+            wall: 7,
+            faces: None,
+            tapes: &[],
+            rally_figures: false,
+        }
     }
 
     fn spec(kind: Furniture, e: f64, n: f64) -> Spec {

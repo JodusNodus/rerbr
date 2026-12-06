@@ -1146,8 +1146,9 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   No CC0 photo cut-outs of modern people exist that we found; Quaternius' Universal Base Characters are CC0 only in the 2025
   zip and about 13k tris each (the upgrade if these read as mannequins).
   People's drawing is one place: `rally::people` turns a crowd, marshal or photographer entry into spots (position,
-  facing, look); marshals, `photographer` (figures only) and crowds of up to 5 (`FIGURES_MAX`) go to the stage's
-  `crowd.json` for the renderer's animated figures, bigger crowds are drawn as `rpeople`. `crowd.json` is a JSON array, one
+  facing, look). With `--rally-people figures` (stage.json `options.rally_people`; default `mesh` draws everyone, no
+  file) marshals, `photographer` and crowds of up to 5 (`FIGURES_MAX`) go to the stage's `crowd.json` for the renderer's
+  animated figures instead of being drawn; bigger crowds are always drawn as `rpeople`. `crowd.json` is a JSON array, one
   person a line: `{"kind": "spectator|marshal|photographer", "at": [x, y, z], "yaw": 271.5}`, `at` the feet in stage axes
   (m east of the origin, ground height, m north of it), `yaw` the compass heading it faces (degrees clockwise from north,
   as the edits' yaw, turned toward the road where the entry faces it). The renderer does not read it yet (main's hook in

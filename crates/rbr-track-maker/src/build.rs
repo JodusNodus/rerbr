@@ -317,6 +317,9 @@ pub struct Input<'a> {
     /// With `verge_grass`, the long strips of blades between the tufts; without them the tufts are denser
     /// ([`crate::grass::Context::dense`]).
     pub verge_strips: bool,
+    /// Marshals, photographers and crowds of up to 5 go to `crowd.json` for the renderer's figures instead of being
+    /// drawn (`--rally-people figures`; [`props::Context::rally_figures`]).
+    pub rally_figures: bool,
     /// A folder with an asphalt photo (`*diff*.jpg`) for the road, tinted to the imagery's road colour (needs
     /// `ground_image`; else a grey); `None` for the flat colour.
     pub road_texture: Option<&'a Path>,
@@ -1556,6 +1559,7 @@ fn street_props(
         wall,
         faces: input.sign_faces,
         tapes: &tapes,
+        rally_figures: input.rally_figures,
     };
     let mut drawn = props::build(&specs, &lamp_poles, footprints, &ctx);
     // The edits' poles with a lamp carry its head wherever they stand.
@@ -4909,6 +4913,7 @@ mod tests {
             tracks: &[],
             verge_grass: false,
             verge_strips: false,
+            rally_figures: false,
             lod_reach: 1.,
             road_texture: None,
             road_look: None,

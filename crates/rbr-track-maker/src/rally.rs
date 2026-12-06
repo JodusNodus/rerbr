@@ -595,7 +595,7 @@ fn people(d: &mut Drawn, item: Item, p: P, r: [f64; 2], f: [f64; 2], ctx: &Conte
         }
         let Some(z) = (ctx.ground)(q[0], q[1]) else { continue };
         let face = turned(f, turn);
-        if item.figures() {
+        if ctx.rally_figures && item.figures() {
             let yaw = face[0].atan2(face[1]).to_degrees().rem_euclid(360.);
             d.crowd.push(Figure { kind, at: [q[0], q[1], z], yaw });
             continue;
@@ -732,8 +732,12 @@ mod tests {
         Some(10.)
     }
 
-    /// The road runs along n = 0, its paved strip |n| < 3; a rally tape at n = 6 if `tapes`.
+    /// The road runs along n = 0, its paved strip |n| < 3; a rally tape at n = 6 if `tapes`. Small groups as figures.
     fn drawn(item: Item, n: f64, tapes: &[Vec<[f64; 2]>]) -> Drawn {
+        drawn_as(item, n, tapes, true)
+    }
+
+    fn drawn_as(item: Item, n: f64, tapes: &[Vec<[f64; 2]>], rally_figures: bool) -> Drawn {
         let clear = |_: f64, n: f64| n.abs() - 3.;
         let reach = |_: f64, n: f64| n.abs();
         let ctx = Context {
@@ -744,6 +748,7 @@ mod tests {
             wall: 7,
             faces: None,
             tapes,
+            rally_figures,
         };
         // Facing the road (south).
         build(&[Spec { kind: Kind::Rally(item), e: 0., n, face: Some([0., -1.]), exact: true }], &[], &[], &ctx)
@@ -864,6 +869,9 @@ mod tests {
         let five = drawn(Item::Crowd(FIGURES_MAX), 8., &[]);
         assert!(five.people.is_empty() && five.crowd.len() == 5 && five.crowd.iter().all(|f| f.kind == "spectator"));
         assert!(drawn(Item::Crowd(FIGURES_MAX + 1), 8., &[]).crowd.is_empty());
+        // `--rally-people mesh` (the default) draws them all, in vests.
+        let mesh = drawn_as(Item::Marshal { yellow: true, pair: true }, 6., &[], false);
+        assert!(mesh.crowd.is_empty() && mesh.figures == 2 && mesh.people.iter().any(|t| t.uv[0] == tone(VESTS[1])));
         let json = String::from_utf8(crowd_json(&pair.crowd[..1], [-100., 50.])).unwrap();
         let rows: serde_json::Value = serde_json::from_str(&json).unwrap();
         let at = &rows[0]["at"];
