@@ -235,6 +235,10 @@ pub const GRADE_BROADLEAF: [f32; 3] = lit([0.24, 0.22, 0.11]);
 pub const GRADE_SHRUB: [f32; 3] = lit([0.11, 0.13, 0.085]);
 /// Trimmed village hedges: darker and warmer than the shrub grade: at that gain the boxes render pale teal-grey (the dark atlas is lifted by the renderer), the video's are dark olive.
 pub const GRADE_NEAT: [f32; 3] = lit([0.12, 0.12, 0.06]);
+/// The chroma a painted trimmed hedge's card box keeps and the gain on its texels ([`crate::hedgeleaf`]'s colours are the
+/// meshes', the cards light darker): the same colours on cards drew a box of one bright green, saturation 0.44-0.57 and
+/// luma 37-64 against the hedge meshes' 0.31 and 77, the conifer crowns' 0.30 (Chevron 1.46 and 4.9 km).
+const NEAT_CARD: (f32, f32) = (0.42, 1.35);
 /// Brown bracken and bramble litter of a wood's floor in November (the understorey shrubs lower than [`BRACKEN_BELOW`]).
 pub const GRADE_BRACKEN: [f32; 3] = lit([0.1, 0.095, 0.058]);
 pub const BRACKEN_BELOW: f64 = 1.5;
@@ -1238,7 +1242,8 @@ fn load_shrub_cards(
     };
     let look = if tag == "fern" { &FERN_LOOK } else { &shag(tag).unwrap_or(BOX) };
     let (path, posed) = model_file(assets, key)?;
-    let stamp = format!("{} bush{SHRUB_VERSION} view{SHRUB_VIEW} grade{grade:?} {tag}", cache_key(&path)?);
+    let stamp =
+        format!("{} bush{SHRUB_VERSION} view{SHRUB_VIEW} grade{grade:?} {tag} {:?}", cache_key(&path)?, look.trimmed);
     let bush_key = format!("{key}#bush{tag}");
     if let Some((p, _)) = restore(cache, &bush_key, &stamp) {
         return Ok(p);
@@ -3583,7 +3588,7 @@ impl TreeSet {
                         let mut p = graded_leaves_bark(p, grade, e.bark);
                         let w = p.atlas.0 as usize;
                         crown::bleed(&mut p.atlas.2, w, BLEED);
-                        let mut p = desaturated(p, e.sat);
+                        let mut p = desaturated(p, e.sat, 1.);
                         if e.state == TreeState::Bare && !e.cards_only {
                             p = halved(p);
                         }
@@ -3683,11 +3688,18 @@ impl TreeSet {
                 }
                 let name = bush_name(&key, &e.tag);
                 let bush_key = format!("{name}#ts{cls}");
+                let (chroma, gain) = if look.trimmed.is_some() { NEAT_CARD } else { (1., 1.) };
                 let started = std::time::Instant::now();
                 let (path, parts, width, height) = self.ts_prims(&e.folder, &e.node, e.up_z, false)?;
                 let grade = e.grade.unwrap_or_else(|| (set.grade)(&key, &e.tag));
-                let stamp =
-                    format!("{} shrub{cls}{} upz{} grade{grade:?} ts{TS_COMPOSE}", cache_key(&path)?, e.tag, e.up_z);
+                // A painted trimmed hedge's picture follows its species' colours, so they are part of the stamp.
+                let stamp = format!(
+                    "{} shrub{cls}{} upz{} grade{grade:?} ts{TS_COMPOSE} {:?}",
+                    cache_key(&path)?,
+                    e.tag,
+                    e.up_z,
+                    look.trimmed
+                );
                 // The mesh (`--near-mesh`) of a trimmed box stays cards; the rest is the source plant, lit as the atlas is.
                 let attach = |p: &mut Prototype| -> Result<(), String> {
                     if class == ShrubClass::Neat {
@@ -3702,7 +3714,7 @@ impl TreeSet {
                 };
                 if let Some((mut p, _)) = restore(cache, &bush_key, &stamp) {
                     attach(&mut p)?;
-                    models.add(Kind::Shrub, &name, desaturated(p, e.sat));
+                    models.add(Kind::Shrub, &name, desaturated(p, e.sat * chroma, gain));
                     continue;
                 }
                 let p = shared::prototype_styled(&parts, width, height, BRIGHTNESS, false, CARD_STYLE)
@@ -3711,7 +3723,7 @@ impl TreeSet {
                 let mut p =
                     finish_shrub(cache, &bush_key, &stamp, started, &name, p, &parts, 0., grade, &rows, &look, log)?;
                 attach(&mut p)?;
-                models.add(Kind::Shrub, &name, desaturated(p, e.sat));
+                models.add(Kind::Shrub, &name, desaturated(p, e.sat * chroma, gain));
             }
         }
         Ok(())
@@ -4003,7 +4015,8 @@ fn halved(mut p: Prototype) -> Prototype {
     p
 }
 
-fn desaturated(mut p: Prototype, keep: f32) -> Prototype {
+/// `p`'s textures with `keep` of their chroma, times `gain`.
+fn desaturated(mut p: Prototype, keep: f32, gain: f32) -> Prototype {
     let textures = std::iter::once(&mut p.atlas)
         .chain(p.parts.iter_mut().chain(p.lod.reduced.iter_mut()).map(|part| &mut part.texture));
     for (_, _, rgba) in textures {
@@ -4013,7 +4026,7 @@ fn desaturated(mut p: Prototype, keep: f32) -> Prototype {
             }
             let m = 0.2126 * f32::from(texel[0]) + 0.7152 * f32::from(texel[1]) + 0.0722 * f32::from(texel[2]);
             (0..3).for_each(|k| {
-                texel[k] = (m + (f32::from(texel[k]) - m) * keep).round().clamp(0., 255.) as u8;
+                texel[k] = (gain * (m + (f32::from(texel[k]) - m) * keep)).round().clamp(0., 255.) as u8;
             });
         }
     }
