@@ -772,15 +772,17 @@ fn write_in(
             continue;
         }
         if !prototypes.contains_key(tree.model) {
-            let made = load(tree.model).and_then(|p| {
+            // The parts' textures move into their encoding: the copy kept here holds the geometry and the card atlas
+            // only (the textures are not read again), so the whole set's textures are not held twice while writing.
+            let made = load(tree.model).and_then(|mut p| {
                 let (w, h, rgba) = p.atlas.clone();
                 let texture = bank.put(textures::encode(true, w, h, rgba), "dds")?;
                 let name = format!("{prefix}\\tree_{}", prototypes.len());
                 materials::section(materials, &name, &texture, true);
                 names.push(name.clone());
                 let mut parts = Vec::new();
-                for (i, part) in p.parts.iter().enumerate() {
-                    let (w, h, rgba) = part.texture.clone();
+                for (i, part) in p.parts.iter_mut().enumerate() {
+                    let (w, h, rgba) = std::mem::take(&mut part.texture);
                     let texture = bank.put(textures::encode(true, w, h, rgba), "dds")?;
                     let name = format!("{prefix}\\tree_{}_{i}", prototypes.len());
                     materials::section(materials, &name, &texture, true);
@@ -789,8 +791,8 @@ fn write_in(
                 }
                 // The reduced mesh's textures are its own (its atlas tiles are fewer).
                 let mut reduced = Vec::new();
-                for (i, part) in p.lod.reduced.iter().enumerate() {
-                    let (w, h, rgba) = part.texture.clone();
+                for (i, part) in p.lod.reduced.iter_mut().enumerate() {
+                    let (w, h, rgba) = std::mem::take(&mut part.texture);
                     let texture = bank.put(textures::encode(true, w, h, rgba), "dds")?;
                     let name = format!("{prefix}\\tree_{}_r{i}", prototypes.len());
                     materials::section(materials, &name, &texture, true);
