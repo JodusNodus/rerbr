@@ -594,8 +594,13 @@ const EDGE_INSET: f64 = 0.35;
 /// Metres between a strip's sections, and along the paint texture.
 const STEP: f64 = 0.5;
 const PAINT_PERIOD: f64 = 4.;
-/// Roads narrower than this (paved width, metres) carry no edge lines.
-const EDGE_MIN_WIDTH: f64 = 3.6;
+/// An edge marking is drawn where the road's asphalt (the paved width less the gutters' strips in it) is this wide,
+/// metres: a marking is explicit data (it was 3.6 m of paved width; Chevron s5250-5430, 2026's rebuilt road between
+/// concrete strips, has solid edge lines on the video).
+const EDGE_MIN_ASPHALT: f64 = 2.6;
+/// Beside a gutter an edge line's near side lies this far inside the strip's inner edge, on the asphalt (the video's
+/// white line runs on the asphalt beside the concrete), metres.
+const BESIDE_GUTTER: f64 = 0.12;
 
 /// One strip of paint from arc `a` to `b` of the course, its middle `offset(s)` left of the road's middle, `width` wide.
 fn strip(
@@ -752,8 +757,16 @@ fn dashes((from, to): (f64, f64), (period, dash): (f64, f64)) -> impl Iterator<I
 }
 
 /// The paint of `look`'s markings over the road, in the course's arc lengths: `to_arc` maps the markings' arcs to them.
-/// `line` carries the paved width, `shift` the strip's middle's offset (as the ribbon's).
-pub fn paint(look: &Look, to_arc: &dyn Fn(f64) -> f64, line: &Line, shift: &Line, grid: &Grid) -> Vec<Triangle> {
+/// `line` carries the paved width, `shift` the strip's middle's offset (as the ribbon's), `inset` the gutters' strips
+/// inside the paved edges (`[right, left]` metres at an arc, `gutters::Inset`).
+pub fn paint(
+    look: &Look,
+    to_arc: &dyn Fn(f64) -> f64,
+    line: &Line,
+    shift: &Line,
+    grid: &Grid,
+    inset: &dyn Fn(f64) -> [f64; 2],
+) -> Vec<Triangle> {
     let mut out = Vec::new();
     let length = line.length();
     for m in &look.markings {
@@ -782,13 +795,19 @@ pub fn paint(look: &Look, to_arc: &dyn Fn(f64) -> f64, line: &Line, shift: &Line
                 let mut run: Option<f64> = None;
                 let mut s = a;
                 while s <= b + STEP {
-                    let wide = s <= b && line.width_at(s) >= EDGE_MIN_WIDTH;
+                    let asphalt = |s: f64| line.width_at(s) - inset(s).iter().sum::<f64>();
+                    let wide = s <= b && asphalt(s) >= EDGE_MIN_ASPHALT;
                     match (wide, run) {
                         (true, None) => run = Some(s),
                         (false, Some(from)) => {
-                            let offset = |s: f64| shift.width_along(s) + side * (line.width_along(s) / 2. - EDGE_INSET);
+                            let width = m.width.unwrap_or(EDGE_WIDTH);
+                            let offset = |s: f64| {
+                                let strip = inset(s)[usize::from(side > 0.)];
+                                let into = if strip > 0. { strip + BESIDE_GUTTER + width / 2. } else { 0. };
+                                shift.width_along(s) + side * (line.width_along(s) / 2. - EDGE_INSET.max(into))
+                            };
                             let to = if s > b { b } else { s - STEP };
-                            strip(&mut out, (from, to), m.width.unwrap_or(EDGE_WIDTH), &offset, line, grid);
+                            strip(&mut out, (from, to), width, &offset, line, grid);
                             run = None;
                         }
                         _ => {}
@@ -907,7 +926,7 @@ mod tests {
                 Marking { centre: true, from: 62., to: 65., sides: vec![], dash: Some(WARNING_DASH), width: None },
             ],
         };
-        let triangles = paint(&look, &|r| r, &line, &shift, &grid);
+        let triangles = paint(&look, &|r| r, &line, &shift, &grid, &|_| [0.; 2]);
         let centre: Vec<_> =
             triangles.iter().filter(|t| t.pos.iter().all(|p| p[1].abs() < 0.1 && p[0] < 45.)).collect();
         // Dashes at 12.5, 25, 37.5 (on the route's metres, not from 10): three of 5 sections, 2 triangles each.
@@ -926,6 +945,42 @@ mod tests {
         for t in &triangles {
             assert!(t.normal()[2] < 0. && t.pos.iter().all(|p| (p[2] - LIFT).abs() < 1e-9));
         }
+    }
+
+    #[test]
+    fn beside_gutters_an_edge_line_lies_on_the_asphalt_and_stays_while_it_is_wide_enough() {
+        let flat = |pos| Triangle { pos, uv: [[0.; 2]; 3], normal: [[0.; 3]; 3], material: None };
+        let floor = [
+            flat([[-10., -10., 0.], [200., -10., 0.], [-10., 10., 0.]]),
+            flat([[200., -10., 0.], [200., 10., 0.], [-10., 10., 0.]]),
+        ];
+        let grid = Grid::new(floor.iter().collect(), 4.);
+        let mut look = Look::parse(r#"{"markings":[{"kind":"edge","from":0,"to":100}]}"#).unwrap();
+        look.markings[0].sides = vec![-1., 1.];
+        let lines = |paved: f64, inset: [f64; 2]| {
+            let line = Line::new((0..=40).map(|i| [f64::from(i) * 2.5, 0., 0.]).collect(), vec![paved; 41]);
+            let shift = Line { width: vec![0.; 41], ..line.clone() };
+            let ys: Vec<f64> = paint(&look, &|r| r, &line, &shift, &grid, &|_| inset)
+                .iter()
+                .flat_map(|t| t.pos)
+                .filter(|p| (40. ..60.).contains(&p[0]))
+                .map(|p| p[1])
+                .collect();
+            ys
+        };
+        // 4.3 m paved with 0.35 and 0.45 m strips (3.5 m of asphalt, Chevron s5250-5430): both lines, each 0.12 m
+        // inside its strip's inner edge (right at -2.15 + 0.45, left at 2.15 - 0.35).
+        let ys = lines(4.3, [0.45, 0.35]);
+        let right = ys.iter().filter(|y| **y < 0.).fold(f64::MIN, |a, y| a.max(*y));
+        let left = ys.iter().filter(|y| **y > 0.).fold(f64::MAX, |a, y| a.min(*y));
+        assert!((right - (-2.15 + 0.45 + BESIDE_GUTTER + EDGE_WIDTH)).abs() < 1e-6, "{right}");
+        assert!((left - (2.15 - 0.35 - BESIDE_GUTTER - EDGE_WIDTH)).abs() < 1e-6, "{left}");
+        // Without strips 0.35 m inside the paved edge as before; drawn on 2.6 m of asphalt (3.2 m with 0.3 m strips, or
+        // 2.6 m without), none on less.
+        let plain = lines(5., [0.; 2]);
+        assert!(plain.iter().all(|y| (y.abs() - (2.5 - EDGE_INSET)).abs() <= EDGE_WIDTH / 2. + 1e-6));
+        assert!(!lines(3.2, [0.3; 2]).is_empty() && !lines(2.6, [0.; 2]).is_empty());
+        assert!(lines(3.0, [0.3; 2]).is_empty() && lines(2.5, [0.; 2]).is_empty());
     }
 
     #[test]
@@ -990,7 +1045,7 @@ mod tests {
                 width: None,
             }],
         };
-        let triangles = paint(&look, &|r| r, &line, &shift, &grid);
+        let triangles = paint(&look, &|r| r, &line, &shift, &grid, &|_| [0.; 2]);
         let end = triangles.iter().flat_map(|t| t.pos).map(|p| p[0]).fold(f64::MIN, f64::max);
         assert!((end - 60.3).abs() < 1e-9, "{end}");
     }

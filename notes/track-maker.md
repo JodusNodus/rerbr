@@ -426,7 +426,7 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
 - DXT hue: dark textures land on coarse 5:6:5 steps (pink, lilac, green blocks). The worn road is stored `road::STORE` 2x brighter
   with `ReRbrLight` / 2^2.2; `textures::encode_fine` is cluster fit and `textures::hue_refit` refits every DXT5 block on its mean
   hue (`HUE_WEIGHT` 12, transparent texels skipped). BC7 is exact but the renderer reads its alpha as opaque (props use it).
-- Paint (`road::paint`): 13 cm edge lines 0.35 m inside the edge on roads ≥ 3.6 m, 12 cm dashed centre (2 m dash, 4 m gap), 4 cm
+- Paint (`road::paint`): 13 cm edge lines 0.35 m inside the edge where the asphalt (paved less gutter strips) is ≥ 2.6 m (was paved ≥ 3.6 m; a marking is explicit data), beside a gutter 0.12 m inside its inner edge on the asphalt (`look::BESIDE_GUTTER`), 12 cm dashed centre (2 m dash, 4 m gap), 4 cm
   over the collision, drawn only. An edge line's run reaches its marking's end (it closed a step short: two markings that abut left up
   to 0.5 m unpainted, Chevron route 11317). Chevron has paint only at 9.7-11.3 km (route m ±30): right edge line, a faint thin left line,
   short dashed centre runs, solid centre 11225-11295.

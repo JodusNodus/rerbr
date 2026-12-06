@@ -2105,7 +2105,11 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         }
         control.say(&format!("shoulder: {} drawn-only triangles", shoulders.values().map(Vec::len).sum::<usize>()));
     }
-    let marks = look.map(|(l, _)| look::paint(l, &to_arc, &road_line, &shift_line, &grid)).unwrap_or_default();
+    let marks = look
+        .map(|(l, _)| {
+            look::paint(l, &to_arc, &road_line, &shift_line, &grid, &|s| inset.as_ref().map_or([0.; 2], |i| i.at(s)))
+        })
+        .unwrap_or_default();
     // The side roads' and tracks' aprons and the sections' hand-set dirt (which the grip does not see).
     let drawn_mouths: Vec<look::Mouth> = mouths
         .iter()
