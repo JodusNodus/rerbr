@@ -88,11 +88,10 @@ fn dialog(painter: &Painter, screen: Rect, title: &str, text: &str, footer: &str
 mod tests {
     use super::*;
 
-    /// The texts are the English table's (`RBR_DATA`, `RBR_PATCH`).
+    /// The texts are the English table's.
     #[test]
     fn the_texts_are_the_games() {
-        let Some(data) = rbr_formats::data::Data::from_env() else { return };
-        let Ok(strings) = rbr_formats::strings::english(&data) else { return };
+        let strings = rbr_formats::strings::english();
         let game = |key: &str| strings.get(key).unwrap().trim_end().to_owned();
         assert_eq!(message_text(MessageBox::RetireBystand), game("MSG_RETIRE_BYSTAND"));
         assert_eq!(message_text(MessageBox::RetireOffstage), game("MSG_RETIRE_OFFSTAGE"));

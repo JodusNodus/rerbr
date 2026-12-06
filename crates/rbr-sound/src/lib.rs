@@ -5,8 +5,8 @@
 //!   and diff whine, the turbo and the blow-off valve ([`car`]), the tyre loops and off-road rattles ([`tyre`]), the
 //!   impacts ([`impact`]), the tyres on grass and the vegetation against the body (ours, [`verge`]), the
 //!   suspension's squeaks and knocks ([`suspension`]), the broken driveshaft's clunks ([`driveshaft`]), the exhaust
-//!   pops, bangs and the engine fire ([`exhaust`]), the co-driver's pace notes, countdown and damage calls
-//!   ([`codriver`]) or a co-driver mod's calls ([`custom_codriver`]), the wind, birds, siren and rain around the car
+//!   pops, bangs and the engine fire ([`exhaust`]), the co-driver's countdown and damage calls ([`codriver`]) and
+//!   a co-driver pack's pace notes ([`custom_codriver`]), the wind, birds, siren and rain around the car
 //!   ([`world`]), and the
 //!   rescue helicopter, bird hit and rally incident ([`scripted`]); [`Models`] runs them all on one step's [`Inputs`]
 //!   and the camera's [`Scene`];
@@ -104,7 +104,7 @@ pub struct Models {
     pub drive_shafts: DriveShafts,
     pub exhaust: Exhaust,
     pub codriver: CoDriver,
-    /// A co-driver mod, calling the notes instead of 1.02's co-driver (whose countdown and damage calls stay).
+    /// The co-driver pack calling the notes (the countdown and damage calls are `codriver`'s); none: no notes said.
     pub custom: Option<CustomCoDriver>,
     pub world: World,
     pub scripted: Scripted,
@@ -205,8 +205,7 @@ impl Models {
         out.extend(self.effects.step(sound, stopped, inside, precipitation, STEP, || rng.rand()));
         calls.extend(fire);
         calls.iter_mut().for_each(|c| *c = ngp_call(*c));
-        let callouts = if self.custom.is_some() { &[][..] } else { &inputs.callouts };
-        out.extend(self.codriver.step(sound, callouts, inputs.countdown));
+        out.extend(self.codriver.step(sound, inputs.countdown));
         if let (Some(custom), Some(x)) = (&mut self.custom, inputs.driveline) {
             out.extend(custom.step(x, sound.speed, || rng.rand()));
         }
@@ -412,7 +411,7 @@ impl Player {
         self.models.fmod = Some(car);
     }
 
-    /// Calls the notes with a co-driver mod instead of 1.02's co-driver, muted as the co-driver switch is. The
+    /// Calls the notes with a co-driver pack, muted as the co-driver switch is. The
     /// samples are copied before taking the mixer lock; only the swap runs under it.
     pub fn use_codriver(&mut self, mut custom: CustomCoDriver) {
         let prepared: Vec<Arc<data::Wave>> = custom.samples().iter().cloned().map(Arc::new).collect();

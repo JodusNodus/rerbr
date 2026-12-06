@@ -8,7 +8,7 @@ use super::shadows::{
 };
 use super::Renderer;
 use crate::lights::Lamp;
-use crate::stage::{Anchor, Layer};
+use crate::stage::Layer;
 use crate::sun::{self, Cascades};
 use bytemuck::{bytes_of, Pod, Zeroable};
 use glam::Mat4;
@@ -87,12 +87,12 @@ pub(super) struct FrameUniform {
     /// Fog colour, and `w` the most it covers (0 for unfogged draws;
     /// [`Atmosphere::haze`](crate::atmosphere::Atmosphere::haze)).
     fog_color: [f32; 4],
-    /// Fog start and end, metres, and `z` 1 for the camera-anchored draws (the clouds fade toward the horizon).
+    /// `w` the depth scale of the physically based sky's haze (`sky_seen`: `Superbowl_Scale` for the backdrop, else
+    /// 1); `x`, `y` and `z` unused.
     fog_range: [f32; 4],
-    /// `y` how far the camera-anchored draws fade into the sky
-    /// ([`Atmosphere::cloud_haze`](crate::atmosphere::Atmosphere::cloud_haze)); `x` 1 when the sky's draw lays the
-    /// volumetric clouds' image over it, 2 their dome; `w` for the backdrop, how near the eye it is drawn at the least,
-    /// metres ([`BACKDROP_NEAR`]), else 0; `z` unused.
+    /// `x` 1 when the sky's draw lays the volumetric clouds' image over it, 2 their dome; `z` the textures' mip bias
+    /// ([`Renderer::upscale_bias`]); `w` for the backdrop, how near the eye it is drawn at the least, metres
+    /// ([`BACKDROP_NEAR`]), else 0; `y` unused.
     haze: [f32; 4],
     zenith: [f32; 4],
     /// The direction the sunlight travels, and `w` 1 to draw the sun's glow in the sky.
@@ -122,9 +122,7 @@ pub(super) struct FrameUniform {
     /// ([`Renderer::set_car_dirt`], [`Look`](crate::dirt::Look)); `z` how much sun gets into the cabin
     /// ([`Renderer::set_cabin_sun`]); `w` unused.
     wetness: [f32; 4],
-    /// `x` 1 for [`Enhance::lighting`](super::Enhance::lighting) (the sky's tables, the cascades with the baked light
-    /// maps left out, the computed occlusion, the clouds), `y` 1 for [`Enhance::water`](super::Enhance::water), `z` 1
-    /// for [`Enhance::wet`](super::Enhance::wet).
+    /// `x` and `y` unused, `z` 1 for [`Enhance::wet`](super::Enhance::wet), `w` the dither's phase.
     enhance: [f32; 4],
     /// Stage space to the sun's cascades' clip spaces ([`SunShadow`](crate::sun::SunShadow)).
     sun_matrices: [[[f32; 4]; 4]; 4],
@@ -156,10 +154,10 @@ pub(super) struct FrameUniform {
     /// ([`crate::relight::Relight`]).
     dusk: [f32; 4],
     /// `x` the clouds' cover ([`Atmosphere::cloud_layer`](crate::atmosphere::Atmosphere::cloud_layer)), `y` unused, `z`
-    /// and `w` their drift, metres a second ([`cloud_volume::drift`](super::cloud_volume::drift)).
+    /// and `w` the wind's direction ([`cloud_volume::field`](super::cloud_volume::field)).
     clouds: [f32; 4],
-    /// The physically based sky (`sky_lut.wgsl`): `x` 1 when its tables are drawn ([`crate::skylight`]), `y` the sine
-    /// of the sun's true elevation, `z` 1 in the stage's frame, `w` 1 when the height fog is the whole fog
+    /// The physically based sky (`sky_lut.wgsl`, [`crate::skylight`]): `x` unused, `y` the sine of the sun's true
+    /// elevation, `z` 1 in the stage's frame, `w` 1 when the height fog is the whole fog
     /// ([`crate::height_fog::is_volume`]).
     skylight: [f32; 4],
     /// The height fog ([`crate::height_fog::uniform`]): `x` its density at the base, per metre (0: none), `y` its
@@ -214,13 +212,13 @@ pub(crate) const MAX_LAMPS: usize = 8;
 impl FrameUniform {
     /// Only the inputs the cloud survey reads. Lighting is neutral: the survey measures transmittance, before
     /// exposure or terrain. `control` can sweep the weather input while holding the cloud type and field fixed.
-    pub(super) fn cloud_survey(a: &crate::atmosphere::Atmosphere, eye: glam::Vec3, time: f32, control: f32) -> Self {
-        let (drift, start) = super::cloud_volume::drift(a);
+    pub(super) fn cloud_survey(a: &crate::atmosphere::Atmosphere, eye: glam::Vec3, control: f32) -> Self {
+        let (wind, start) = super::cloud_volume::field(a);
         Self {
             eye: eye.extend(1.0).to_array(),
             sun: a.sun_direction.extend(f32::from(u8::from(!a.overcast()))).to_array(),
-            wind: [time, start[0], 0.0, start[1]],
-            clouds: [control, 0.0, drift[0], drift[1]],
+            wind: [0.0, start[0], 0.0, start[1]],
+            clouds: [control, 0.0, wind[0], wind[1]],
             day_sun: [1.0; 4],
             day_sky: [1.0; 4],
             ..Self::zeroed()
@@ -251,26 +249,24 @@ impl LampUniform {
     }
 }
 
-/// The frame uniform and its bind group: world-anchored stage draws, camera-anchored ones (the clouds), and the
-/// world-anchored sky faces (the superbowl backdrop, hazed over
-/// [`Atmosphere::superbowl_fog`](crate::atmosphere::Atmosphere::superbowl_fog)).
+/// The frame uniform and its bind group: the stage's draws, the sky's own draw (`fs_sky`, the view's rotation only)
+/// and the sky faces (the superbowl backdrop).
 pub(super) struct FrameBinding {
     pub(super) buffer: wgpu::Buffer,
     pub(super) bind_group: wgpu::BindGroup,
 }
 
 /// The index of a mesh's [`FrameBinding`] in [`Renderer::frames`].
-pub(super) fn frame_index(anchor: Anchor, layer: Layer) -> usize {
-    match (anchor, layer) {
-        (Anchor::Camera, _) => 1,
-        (Anchor::World, Layer::Sky) => 2,
-        (Anchor::World, _) => 0,
+/// The stage's draws take the first, the sky faces the third; the second is the sky's own draw's (`fs_sky`).
+pub(super) fn frame_index(layer: Layer) -> usize {
+    match layer {
+        Layer::Sky => 2,
+        _ => 0,
     }
 }
 
 impl Renderer {
-    /// Writes the three frame uniforms for `view`: the world-anchored draws, the camera-anchored ones and the
-    /// backdrop. `shadow_matrices` are the car shadow map's (`None`: no shadow); the main view and the mirrors let the
+    /// Writes the three frame uniforms for `view`: the stage's draws, the sky's and the backdrop's. `shadow_matrices` are the car shadow map's (`None`: no shadow); the main view and the mirrors let the
     /// lit draws read the reflection cube once it holds the stage.
     pub(super) fn write_frames(
         &self,
@@ -316,13 +312,9 @@ impl Renderer {
         // With the physical light the game's light follows the day's (`Renderer::game_light`).
         let (lit, _) = self.game_light();
         let a = &lit;
-        let (drift, _) = super::cloud_volume::drift(a);
+        let (wind, _) = super::cloud_volume::field(a);
         let day = self.day_light();
-        // The haze covers the world-anchored draws only; the camera-anchored clouds are the sky.
-        let stage_fog = [a.fog_start, a.fog_end];
-        // Under fog with the physically based haze the backdrop takes the stage's range, so that it fades out behind it.
-        let superbowl_fog = if self.enhance.lighting && a.use_fog { stage_fog } else { a.superbowl_fog() };
-        // The shadow falls on the world-anchored draws only, not on the clouds or the backdrop.
+        // The shadow falls on the stage's draws only, not on the sky or the backdrop.
         let [shadow_matrix, ground_matrix] = shadow_matrices.unwrap_or_default();
         let (shadow, ground) = shadow_matrices.map_or(([0.0; 4], [0.0; 4]), |_| {
             // Both views have the same width; the ground view's depth scale is its z axis.
@@ -331,11 +323,7 @@ impl Renderer {
             (
                 [(a.car_shadow * SHADOW_SCALE).min(SHADOW_MOST), 1.0, shadow_step, 0.0],
                 [
-                    if self.enhance.contact {
-                        a.car_deep_shadow * if self.outside_view { GROUND_SCALE } else { GROUND_SCALE_COCKPIT }
-                    } else {
-                        0.0
-                    },
+                    a.car_deep_shadow * if self.outside_view { GROUND_SCALE } else { GROUND_SCALE_COCKPIT },
                     ground_step,
                     GROUND_REACH[0] * depth,
                     GROUND_REACH[1] * depth,
@@ -368,8 +356,6 @@ impl Renderer {
             (true, true) => OVERCAST_SHADE,
         };
         let sun_step = if overcast { OVERCAST_BLUR } else { 1.0 } / self.sun_quality().size as f32;
-        // The camera-anchored frame marks its draws (the clouds) to fade toward the horizon and into the sky.
-        let skylight = self.skylight_on();
         let true_sun = a.sun_elevation.map_or(-a.sun_direction.y, |e| e.to_radians().sin());
         let height_fog = crate::height_fog::uniform(a, self.fog_ground.as_ref(), eye);
         let volume = f32::from(u8::from(crate::height_fog::is_volume(a)));
@@ -400,12 +386,12 @@ impl Renderer {
         let car_bounds = self.car_bounds();
         let (street_light, street) = self.street_lamps(eye, MAX_STREET);
         let mut uniforms = [FrameUniform::zeroed(); 3];
-        for (index, (slot, (matrix, haze, [start, end], (shadow, ground), anchored, depth))) in uniforms
+        for (index, (slot, (matrix, haze, (shadow, ground), depth))) in uniforms
             .iter_mut()
             .zip([
-                (view_projection, a.haze(), stage_fog, (shadow, ground), 0.0, 1.0),
-                (sky_view_projection, 0.0, stage_fog, ([0.0; 4], [0.0; 4]), 1.0, 1.0),
-                (view_projection, a.haze(), superbowl_fog, ([0.0; 4], [0.0; 4]), 0.0, depth_scale),
+                (view_projection, a.haze(), (shadow, ground), 1.0),
+                (sky_view_projection, 0.0, ([0.0; 4], [0.0; 4]), 1.0),
+                (view_projection, a.haze(), ([0.0; 4], [0.0; 4]), depth_scale),
             ])
             .enumerate()
         {
@@ -414,10 +400,10 @@ impl Renderer {
                 inverse_view_projection: matrix.inverse().to_cols_array_2d(),
                 eye: eye.extend(1.0).to_array(),
                 fog_color: a.fog_color.extend(haze).to_array(),
-                fog_range: [start, end, anchored, depth],
+                fog_range: [0.0, 0.0, 0.0, depth],
                 haze: [
                     if index == 1 { cloud_image } else { 0.0 },
-                    a.cloud_haze(),
+                    0.0,
                     self.upscale_bias(view),
                     if index == 2 { BACKDROP_NEAR } else { 0.0 },
                 ],
@@ -433,12 +419,7 @@ impl Renderer {
                 ground_box: boxes[1],
                 reflection: [reflection, f32::from(u8::from(self.in_car(view))), probes, surroundings],
                 wetness: [self.wetness, dirt.level, cabin_sun, 0.0],
-                enhance: [
-                    f32::from(self.enhance.lighting),
-                    f32::from(self.enhance.water),
-                    f32::from(self.enhance.wet),
-                    self.dither_phase(view),
-                ],
+                enhance: [0.0, 0.0, f32::from(self.enhance.wet), self.dither_phase(view)],
                 sun_matrices: [cascades.matrices[0], cascades.matrices[1], cascades.matrices[2], cascades.far]
                     .map(|m| m.to_cols_array_2d()),
                 sun_shadow: [sun_strength, sun_step, f32::from(u8::from(overcast)), 0.0],
@@ -458,8 +439,8 @@ impl Renderer {
                 relight: a.relight.map_or([0.0; 4], |r| r.bake_sun.extend(r.strength).to_array()),
                 relight_light: a.relight.map_or([1.0; 4], |r| r.sun.extend(r.ambient).to_array()),
                 dusk: a.relight.map_or([1.0, 1.0, 1.0, 0.0], |r| r.tint.extend(r.lamps).to_array()),
-                clouds: [a.cloud_layer(), 0.0, drift[0], drift[1]],
-                skylight: [f32::from(u8::from(skylight)), true_sun, f32::from(u8::from(index == 0)), volume],
+                clouds: [a.cloud_layer(), self.cloud_volume.fade(), wind[0], wind[1]],
+                skylight: [0.0, true_sun, f32::from(u8::from(index == 0)), volume],
                 height_fog,
                 car_body: self.car_body.unwrap_or_default().to_cols_array_2d(),
                 moon: a.moonlight().extend(a.night_level()).to_array(),
@@ -469,7 +450,7 @@ impl Renderer {
                     car_bounds.map_or(0.0, |(low, _)| low.y),
                     f32::from(u8::from(car_bounds.is_some())),
                 ],
-                ground_grid: self.ground_light.as_ref().map_or([0.0; 4], |g| g.grid),
+                ground_grid: self.ground_light.grid,
                 day_sun: day.map_or([0.0; 4], |d| d.sun),
                 day_sky: day.map_or([0.0; 4], |d| d.sky),
                 moon_disc: a
@@ -478,14 +459,7 @@ impl Renderer {
                     .to_array(),
                 // The shadow map is drawn for the main eye: the main view's frames carry its parameters, the
                 // other views the main view's (a frame stale before its own are written).
-                cloud_shadow: match view {
-                    View::Main => {
-                        let params = super::cloud_volume::shadow_params(eye, cloud_volume);
-                        self.shadow_params.set(params);
-                        params
-                    }
-                    _ => self.shadow_params.get(),
-                },
+                cloud_shadow: self.cloud_volume.shadow_params(),
                 car_dirt: [dirt.colour[0], dirt.colour[1], dirt.colour[2], dirt.sheen],
                 cabin: cabin.0,
                 cabin_seen: cabin.1,

@@ -6,7 +6,7 @@ use rbr_formats::cars;
 use rbr_formats::data::Data;
 use rbr_recording::pose::CarPose;
 pub use rbr_sound::custom_codriver::Choice;
-use rbr_sound::custom_codriver::{self, CustomCoDriver};
+use rbr_sound::custom_codriver::CustomCoDriver;
 pub use rbr_sound::data::Wave;
 pub use rbr_sound::mixer::Volumes;
 pub use rbr_sound::{Events, Player, Scene, Sky};
@@ -71,17 +71,16 @@ pub fn use_fmod(player: &mut Player, path: &std::path::Path) {
     }
 }
 
-/// Calls the pace notes with the co-driver mod `choice` instead of 1.02's, for the stage `stage` (a name or path, its
-/// `.dls` the notes without a `choice.notes` file) and the call-out distance `callout_time`; on an error (on stderr) the
-/// 1.02 co-driver stays.
+/// Calls the pace notes with the co-driver pack `choice`, for the stage `stage` (a name or path, its `.dls` the notes
+/// without a `choice.notes` file) and the call-out distance `callout_time`; on an error (on stderr) no notes are said.
 pub fn use_codriver(player: &mut Player, data: &Data, stage: &str, choice: &Choice, callout_time: f32) {
-    let load = || {
-        let dls = if choice.notes.is_none() { custom_codriver::stage_notes(data, stage)? } else { Vec::new() };
-        CustomCoDriver::load(choice, dls, callout_time)
-    };
-    match load() {
+    match CustomCoDriver::load(data, stage, choice, callout_time) {
         Ok(custom) => {
-            eprintln!("viewer: sound: co-driver {} ({} samples)", choice.voice, custom.samples().len());
+            eprintln!(
+                "viewer: sound: co-driver {} ({} samples)",
+                choice.voice().unwrap_or_default(),
+                custom.samples().len()
+            );
             player.use_codriver(custom);
         }
         Err(e) => eprintln!("viewer: co-driver mod: {e}"),
@@ -246,8 +245,8 @@ impl SchoolSpeech {
     }
 }
 
-/// The sound's scripted events from the characters' `events` and the helicopter body at `helicopter` (stage frame,
-/// `Characters::rescue_position`).
+/// The sound's scripted events from the characters' and the rescue helicopter's `events` and its body at `helicopter`
+/// (stage frame, [`crate::rescue::Helicopter::position`]).
 pub fn events(events: &[Event], helicopter: Option<Vec3>) -> Events {
     let physics = |p: Vec3| [p.x, p.z, p.y];
     Events {

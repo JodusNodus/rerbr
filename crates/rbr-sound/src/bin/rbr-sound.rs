@@ -32,8 +32,8 @@
 //! `--no-fmod` plays slot 5's retail sound instead, the 1.02 reference for A/B renders; `--car-pack`
 //! with `--car-model`, `--car-bank` and `--car-key` drives a pack car the launcher resolved.
 //! `--codriver-mod`
-//! calls the notes with a co-driver mod (`rbr_sound::custom_codriver`), its Pacenote plugin folder: the voice (default
-//! `PaceNote.ini`'s), the style and range set when the notes name none (default `Rbr.ini`), and the stage's note file
+//! calls the notes with a co-driver pack (`rbr_sound::custom_codriver`; without it the built-in pack), its Pacenote
+//! plugin folder: the voice (default `PaceNote.ini`'s), the style and range set when the notes name none (default `Rbr.ini`), and the stage's note file
 //! (default the stage's `.dls` keys), at the profile's default callout distance. `RBR_DATA` and `RBR_PATCH` are
 //! passed on.
 
@@ -51,6 +51,7 @@ use rbr_recording::pose::{car_pose, CarPose};
 use rbr_recording::realtime;
 use rbr_recording::sound::Inputs;
 use rbr_recording::{Frames, CONTROL_BYTES, HEADER_BYTES, WHEELS, WHEEL_BYTES};
+use rbr_sound::custom_codriver::{Choice, CustomCoDriver};
 use rbr_sound::data::CarBank;
 use rbr_sound::mixer::Mixer;
 use rbr_sound::reflections::{Roadside, Side};
@@ -106,18 +107,9 @@ struct Args {
     default_bank: bool,
     solo: Option<usize>,
     volumes: rbr_sound::mixer::Volumes,
-    codriver_mod: Option<CodriverMod>,
+    codriver_mod: Option<Choice>,
     poses: Option<PathBuf>,
     roadside: Option<PathBuf>,
-}
-
-/// `--codriver-mod` and its options.
-struct CodriverMod {
-    plugin: PathBuf,
-    voice: Option<String>,
-    style: String,
-    ranges: String,
-    notes: Option<PathBuf>,
 }
 
 fn args() -> Result<Args, String> {
@@ -130,9 +122,7 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
     let mut args =
         Args { seconds: 60.0, camera: Camera::Chase, codriver: true, volume: 1.0, fmod: true, ..Args::default() };
     let (mut recording, mut out, mut ngp_physics, mut standalone) = (None, None, None, None);
-    let (mut plugin, mut voice, mut pacenotes) = (None, None, None);
-    let mut style = rbr_sound::custom_codriver::DEFAULT_STYLE.to_owned();
-    let mut ranges = rbr_sound::custom_codriver::DEFAULT_RANGES.to_owned();
+    let mut choice = Choice::default();
     while let Some(arg) = it.next() {
         let mut value = || it.next().ok_or_else(|| format!("{arg} needs a value"));
         match arg.as_str() {
@@ -180,11 +170,7 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
                 )
             }
             "--from" => args.from = value()?.parse().map_err(|e| format!("--from: {e}"))?,
-            "--codriver-mod" => plugin = Some(PathBuf::from(value()?)),
-            "--codriver-voice" => voice = Some(value()?),
-            "--codriver-style" => style = value()?,
-            "--codriver-ranges" => ranges = value()?,
-            "--pacenotes" => pacenotes = Some(PathBuf::from(value()?)),
+            flag if Choice::FLAGS.contains(&flag) => choice.set(flag, value()?),
             other => return Err(format!("unknown argument {other}")),
         }
     }
@@ -206,7 +192,7 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
         args.car = Some(rbr_formats::car_pack::SLOT.to_string());
     }
     args.pack_car.check(args.rsf_car.is_some())?;
-    args.codriver_mod = plugin.map(|plugin| CodriverMod { plugin, voice, style, ranges, notes: pacenotes });
+    args.codriver_mod = choice.resolve();
     Ok(args)
 }
 
@@ -300,9 +286,13 @@ fn sky(map: u32, preset: u32, btb: Option<u32>, stage: Option<&str>) -> Result<(
     Ok((sky, weather.stage()))
 }
 
-/// The stage's `.dls` table-6 spheres (none when the file is missing).
+/// The stage's `.dls` table-6 spheres (none when the file is missing). A converted stage is a path (`--btb`): its
+/// own file beside it.
 fn spheres(data: &Data, stage: &str) -> Result<Vec<Sphere>, String> {
-    let Some(path) = data.resolve(&format!("Maps/{stage}.dls")) else { return Ok(Vec::new()) };
+    let own = PathBuf::from(format!("{stage}.dls"));
+    let found =
+        if own.is_absolute() { own.is_file().then_some(own) } else { data.resolve(&format!("Maps/{stage}.dls")) };
+    let Some(path) = found else { return Ok(Vec::new()) };
     let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let dls = rbr_formats::dls::parse(&bytes).map_err(|e| format!("{stage}.dls: {e}"))?;
     Ok(dls.spheres.iter().map(|s| Sphere { center: s.center, radius: s.radius }).collect())
@@ -616,21 +606,11 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
     let bank = CarBank::load(data, car_index)?;
     let mut models = Models::new(&bank, sky, spheres);
     models.codriver.muted = !args.codriver;
-    if let Some(m) = &args.codriver_mod {
-        let voice = m.voice.clone().or_else(|| rbr_formats::pacenote::codriver::settings(&m.plugin).voice);
-        let choice = rbr_sound::custom_codriver::Choice {
-            plugin: m.plugin.clone(),
-            voice: voice.ok_or("--codriver-mod: no voice (PaceNote.ini names none)")?,
-            style: m.style.clone(),
-            ranges: m.ranges.clone(),
-            notes: m.notes.clone(),
-        };
-        let dls =
-            if choice.notes.is_none() { rbr_sound::custom_codriver::stage_notes(data, &stage)? } else { Vec::new() };
+    if let Some(choice) = &args.codriver_mod {
         let callout_time = rbr_gameplay::markers::MarkerSettings::default().callout_distance;
-        let mut custom = rbr_sound::custom_codriver::CustomCoDriver::load(&choice, dls, callout_time)?;
+        let mut custom = CustomCoDriver::load(data, &stage, choice, callout_time)?;
         custom.muted = !args.codriver;
-        eprintln!("rbr-sound: co-driver {} ({} samples)", choice.voice, custom.samples().len());
+        eprintln!("rbr-sound: co-driver {} ({} samples)", choice.voice()?, custom.samples().len());
         models.custom = Some(custom);
     }
     let mut camera = args.camera;
@@ -882,7 +862,8 @@ mod tests {
         assert_eq!((args.solo, args.car, args.rsf_car), (None, None, None));
         assert_eq!(args.pack_car, rbr_formats::car_pack::Flags::default());
         assert_eq!(args.volumes, rbr_sound::mixer::Volumes::default());
-        assert!(args.codriver_mod.is_none());
+        let builtin = rbr_sound::custom_codriver::builtin_plugin();
+        assert_eq!(args.codriver_mod.map(|c| c.plugin), builtin, "the built-in pack");
         assert_eq!(
             args.standalone.file_name().unwrap(),
             format!("rbr-standalone{}", std::env::consts::EXE_SUFFIX).as_str()

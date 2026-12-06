@@ -1,6 +1,5 @@
-// Our tyre marks (`tyre_marks.rs`, `SkidPass::tyres`; renderer addition `marks`): procedural, no texture. The blend
-// keeps `ground * alpha + rgb`, so a mark darkens the lit ground under it by its alpha and adds the light dust or snow
-// it pushed up as its colour, lit as the ground is. Per corner (`skidmarks_pass.rs` `tyre_vertices`): `uv.x` across in
+// Our tyre marks (`tyre_marks.rs`, `SkidPass::tyres`): procedural, no texture. The blend keeps `ground * alpha + rgb`,
+// so a mark darkens the lit ground under it by its alpha and adds the light dust or snow it pushed up as its colour, lit as the ground is. Per corner (`skidmarks_pass.rs` `tyre_vertices`): `uv.x` across in
 // half tread widths (the tyre's edges at 1, the berms beyond), `uv.y` along in metres; `cell` the kind (0 loose, 1
 // tarmac, 2 snow, 3 grass), wetness, slide and swept width in metres; `rgba` the strength, fade and looseness.
 

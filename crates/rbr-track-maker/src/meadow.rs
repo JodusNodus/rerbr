@@ -1133,7 +1133,7 @@ pub fn atlas() -> Vec<u8> {
 
 /// [`atlas`] with the green blades in `greens` ([`atlas_rgba_with`]).
 pub fn atlas_with(greens: Option<&[[f32; 3]]>) -> Vec<u8> {
-    rbr_btb_writer::textures::encode(true, (CELL * COLUMNS) as u32, (CELL * ROWS) as u32, atlas_rgba_with(greens))
+    rbr_image::encode(true, (CELL * COLUMNS) as u32, (CELL * ROWS) as u32, atlas_rgba_with(greens))
 }
 
 /// Metres a clump is tall at `size = 1`'s renderer cell scale: the renderer's cell is `0.09 * sqrt(size)` metres

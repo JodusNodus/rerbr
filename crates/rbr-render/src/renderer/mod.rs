@@ -18,7 +18,6 @@ use crate::start_board::{self, StartBoard, StartLamp};
 use crate::sun::{self, Cascades, SunShadow};
 use crate::uploads::Uploads;
 use glam::{Mat4, Vec3, Vec4};
-use rbr_formats::dds::{self, Format};
 use std::collections::{BTreeMap, HashMap};
 
 mod bounce;
@@ -61,7 +60,6 @@ use reflection::{Reflection, ScreenReflection};
 #[cfg(test)]
 pub(crate) use shadows::RANGE_SHADER;
 use sun_mask::SunMask;
-pub(crate) use textures::dds_texture;
 use uniforms::FrameBinding;
 pub(crate) use uniforms::{LampUniform, MAX_LAMPS, MAX_STREET};
 pub use views::FrameView;
@@ -98,9 +96,9 @@ pub struct Renderer {
     grass_made: Option<crate::grass::made::Made>,
     grass_cards: wgpu::BindGroupLayout,
     atmosphere: Atmosphere,
-    /// The ground's light seen from above ([`crate::bounce`], with [`Enhance::lighting`]); the stage's light off itself
-    /// is drawn into its vertices at load.
-    ground_light: Option<bounce::Ground>,
+    /// The ground's light seen from above ([`crate::bounce`]); the stage's light off itself is drawn into its vertices
+    /// at load.
+    ground_light: bounce::Ground,
     /// How wet the stage's weather is ([`FrameUniform::wetness`]).
     wetness: f32,
     /// The car's dirt ([`Renderer::set_car_dirt`]).
@@ -126,33 +124,29 @@ pub struct Renderer {
     /// The share of the target's width and height the frame is drawn at (1: all of it).
     render_scale: f32,
     depth_view: wgpu::TextureView,
-    /// The sun's shadow over the main view, from its depth (with [`Enhance::lighting`]).
+    /// The sun's shadow over the main view, from its depth.
     sun_mask: SunMask,
-    /// The volumetric clouds over the main view's sky (with [`Enhance::lighting`]).
+    /// The volumetric clouds over the main view's sky.
     cloud_volume: cloud_volume::CloudVolume,
-    /// The shadow map's parameters ([`cloud_volume::shadow_params`]) of the main view's frame being drawn: the map is
-    /// drawn for the main eye, so the mirrors and the cubes read these rather than their own eye's. The frames before
-    /// the main view's read the last frame's.
-    shadow_params: std::cell::Cell<[f32; 4]>,
     /// The car's sun and contact shadows ([`SHADOW_SIZE`](shadows::SHADOW_SIZE), [`GROUND_REACH`](shadows::GROUND_REACH)): the map's two
-    /// layers, the pipelines that draw into them, and the frame binding those read (the world-anchored frame's buffer
+    /// layers, the pipelines that draw into them, and the frame binding those read (the frame's buffer
     /// without the map).
     shadow_layers: [wgpu::TextureView; 2],
     shadow_pipelines: [wgpu::RenderPipeline; 2],
     reflection: Reflection,
     /// The stage around the car to the old reach, for its light and the wet roads' and the water's reflections.
     surroundings: Reflection,
-    /// The surroundings baked along the driveline in its place ([`Enhance::lighting`]).
+    /// The surroundings baked along the driveline in its place.
     probes: probes::Probes,
-    /// The physically based sky's tables ([`Enhance::lighting`]; bound in every frame, drawn only with it).
+    /// The physically based sky's tables.
     skylight: SkyLight,
-    /// The low ground the height fog settles on (`None` without [`Enhance::lighting`]).
+    /// The low ground the height fog settles on (`None` on a stage without one).
     fog_ground: Option<crate::height_fog::Ground>,
     shadow_frame: wgpu::BindGroup,
     /// The car's shadow map's depth range per block, redrawn with it.
     shadow_range: shadows::ShadowRange,
-    /// The sun's first cascade's depth range per block, redrawn with it (`None` without the cascades).
-    sun_range: Option<shadows::ShadowRange>,
+    /// The sun's first cascade's depth range per block, redrawn with it.
+    sun_range: shadows::ShadowRange,
     /// `None` when no draw reflects ([`reflects`]) and the car has no paint that does (`reflection::paint_reflects`).
     screen_reflection: Option<ScreenReflection>,
     post: Post,
@@ -162,17 +156,14 @@ pub struct Renderer {
     motion: Option<motion::Motion>,
     /// The motion blur over the temporal anti-aliasing's resolve (`None` unless [`Enhance::motion_blur`]).
     motion_blur: Option<crate::motion_blur::MotionBlur>,
-    /// `None` unless [`Enhance::lighting`] ([`crate::light_shafts`]).
-    light_shafts: Option<crate::light_shafts::LightShafts>,
-    /// `None` unless [`Enhance::volumetrics`](Enhance::volumetrics) ([`crate::volumetrics`]), in place of the light
-    /// shafts' pass and the height fog's near part.
-    volumetrics: Option<crate::volumetrics::Volume>,
-    /// `None` unless [`Enhance::particles`].
-    effects: Option<Effects>,
+    /// The volumetric fog, the only fog of our lighting ([`crate::volumetrics`]); it takes the height fog's near part
+    /// and the sun's and the lamps' light in the air.
+    volumetrics: crate::volumetrics::Volume,
+    /// The rain and snow, and the particles' light and depth ([`crate::effects`]).
+    effects: Effects,
     /// The soft particles' target at half a tall frame's size ([`crate::particle_target`]).
     particle_target: Option<crate::particle_target::ParticleTarget>,
-    /// `None` unless [`Enhance::lighting`].
-    sun: Option<SunShadow>,
+    sun: SunShadow,
     /// The sun's cascades for the frame being drawn, `None` when there are none (no sun, or an overcast sky).
     cascades: Option<Cascades>,
     /// The low and high corners of the stage and its backdrop (their vertices [`crate::coords::on_stage`]); the world
@@ -185,11 +176,8 @@ pub struct Renderer {
     far_drawn: Option<sun::FarDrawn>,
     /// What the second and third cascades hold ([`sun::CascadesDrawn`]).
     cascades_drawn: sun::CascadesDrawn,
-    /// The skid marks ([`crate::skidmarks_pass`]), made by the first [`Renderer::set_skid_marks`] or
-    /// [`Renderer::set_tyre_marks`].
+    /// Our tyre marks ([`crate::skidmarks_pass`]), made by the first [`Renderer::set_tyre_marks`].
     skid_marks: Option<crate::skidmarks_pass::SkidPass>,
-    /// The game's car shadow decal ([`crate::car_shadow`]), made by the first [`Renderer::set_car_shadow`].
-    car_shadow: Option<crate::skidmarks_pass::SkidPass>,
     /// The stage's lamps ([`Renderer::set_stage_lamps`]): they light the stage at night and at dusk, and their bulbs
     /// glow ([`crate::stage_lamps_pass`]).
     stage_lamps: Vec<crate::stage_lamps::StageLamp>,
@@ -200,8 +188,6 @@ pub struct Renderer {
     glass: Option<glass::gpu::Pass>,
     /// Seconds since the start ([`Renderer::set_time`]).
     time: f32,
-    /// The light shafts' marches drawn (the jitter's frame, [`crate::light_shafts::Sun`]).
-    air_frame: u32,
     /// The car's lit lamps at night ([`Renderer::set_lamps`]).
     lamps: [LampUniform; MAX_LAMPS],
     /// The headlights' shadow map's clip matrix for the frame being drawn, `None` without one.
@@ -227,24 +213,25 @@ pub struct Renderer {
 }
 
 impl Renderer {
-    /// The particle billboards of the next frames, with `sprites` (the pass is made on the first call).
-    pub fn set_particles(&mut self, sprites: &particles::gpu::Sprites, billboards: &[particles::sim::Billboard]) {
+    /// The particles' work for the GPU since the last call and the view they face, with `sprites` (the pass is made on
+    /// the first call).
+    pub fn set_particles(
+        &mut self,
+        sprites: &particles::gpu::Sprites,
+        work: particles::sim::Work,
+        facing: particles::sim::Facing,
+    ) {
         let pass = self.particles.get_or_insert_with(|| {
-            let effects = self.effects.as_ref().map(|effects| &effects.layout);
-            // The soft pipelines sample the volume exactly when the effects bind its views (both under
-            // `Enhance::particles` with the volume running).
-            let volumetrics = self.volumetrics.is_some();
             particles::gpu::Pass::new(
                 &self.device,
                 &self.queue,
                 SCENE_FORMAT,
                 DEPTH_FORMAT,
                 sprites,
-                effects,
-                volumetrics,
+                &self.effects.layout,
             )
         });
-        pass.set(&self.device, &mut self.uploads, billboards);
+        pass.set(&self.device, &mut self.uploads, work, facing);
     }
 
     /// The additions drawn.
@@ -264,10 +251,9 @@ impl Renderer {
 
     /// The windscreen's drops of the next frames (the pass is made on the first call).
     pub fn set_glass(&mut self, drops: &[glass::gpu::Drop], wipers: glass::gpu::Wipers) {
-        let pass = self.glass.get_or_insert_with(|| {
-            let sun_map = self.sun.as_ref().map_or_else(|| sun::placeholder(&self.device), |sun| sun.view.clone());
-            glass::gpu::Pass::new(&self.device, SCENE_FORMAT, DEPTH_FORMAT, &sun_map)
-        });
+        let pass = self
+            .glass
+            .get_or_insert_with(|| glass::gpu::Pass::new(&self.device, SCENE_FORMAT, DEPTH_FORMAT, &self.sun.view));
         pass.set(&self.device, &mut self.uploads, drops);
         pass.set_wipers(wipers);
     }
@@ -279,40 +265,6 @@ impl Renderer {
         }
     }
 
-    /// Lays the car's shadow decal ([`crate::car_shadow::decal`]) on `probe`'s ground for the car's body frame `frame`
-    /// (physics axes) and the section's `Car_Deep_Shadow_Alpha`, with `texture` (`car_dpshad2.tga`) on the first call.
-    /// Under [`Enhance::contact`] the contact shadow stands in for it.
-    pub fn set_car_shadow(
-        &mut self,
-        texture: &rbr_formats::tga::Image,
-        probe: &crate::stage_probe::StageProbe,
-        frame: Mat4,
-    ) {
-        if self.enhance.contact {
-            return;
-        }
-        let corners = crate::car_shadow::decal(probe, frame, self.atmosphere.car_deep_shadow);
-        let shadow = self.car_shadow.get_or_insert_with(|| {
-            let image = dds::Dds {
-                width: texture.width,
-                height: texture.height,
-                format: Format::Rgba8,
-                mip_count: 1,
-                data: &texture.rgba,
-            };
-            crate::skidmarks_pass::SkidPass::decal(&self.device, &self.queue, SCENE_FORMAT, &image)
-        });
-        shadow.set_corners(&self.device, &mut self.uploads, &corners);
-    }
-
-    /// Sets the skid marks to draw from `quads`, with `texture` (`skidmarks.dds`) on the first call.
-    pub fn set_skid_marks(&mut self, texture: &dds::Dds, quads: &[crate::skidmarks::Quad]) {
-        let marks = self.skid_marks.get_or_insert_with(|| {
-            crate::skidmarks_pass::SkidPass::new(&self.device, &self.queue, SCENE_FORMAT, texture)
-        });
-        marks.set_quads(&self.device, &mut self.uploads, quads);
-    }
-
     /// Sets the stage's lamps ([`crate::stage_lamps::take`]): their light and their bulbs.
     pub fn set_stage_lamps(&mut self, lamps: &[crate::stage_lamps::StageLamp]) {
         self.stage_lamps = lamps.to_vec();
@@ -320,11 +272,10 @@ impl Renderer {
             (!lamps.is_empty()).then(|| crate::stage_lamps_pass::BulbPass::new(&self.device, SCENE_FORMAT, lamps));
     }
 
-    /// Sets our tyre marks to draw from `quads` (`Enhance::marks`, in place of the skid marks).
+    /// Sets our tyre marks to draw from `quads`.
     pub fn set_tyre_marks(&mut self, quads: &[crate::tyre_marks::Quad]) {
-        let marks = self
-            .skid_marks
-            .get_or_insert_with(|| crate::skidmarks_pass::SkidPass::tyres(&self.device, &self.queue, SCENE_FORMAT));
+        let marks =
+            self.skid_marks.get_or_insert_with(|| crate::skidmarks_pass::SkidPass::tyres(&self.device, SCENE_FORMAT));
         marks.set_tyre_quads(&self.device, &mut self.uploads, quads);
     }
 
@@ -407,27 +358,15 @@ impl Renderer {
         }
     }
 
-    /// The light and haze from here on (a stage's clock, `relight::Clock`). The renderer's resources for a time of
-    /// day are made with it only when the stage's atmosphere at [`Renderer::new`] had a relight or was night.
-    /// Whether the frame reads the physically based sky's tables ([`Enhance::lighting`]).
-    fn skylight_on(&self) -> bool {
-        self.enhance.lighting
-    }
-
-    /// Whether the sun is hidden: under an overcast sky with the sky's tables ([`Atmosphere::overcast`]), else as the
-    /// game under `UseFog`.
+    /// Whether the sun is hidden: under an overcast sky ([`Atmosphere::overcast`]).
     pub(super) fn sunless(&self) -> bool {
-        if self.skylight_on() {
-            self.atmosphere.overcast()
-        } else {
-            self.atmosphere.use_fog
-        }
+        self.atmosphere.overcast()
     }
 
     /// Draws the sky's tables for the atmosphere when it changed, in a submission of their own, before the reflection
     /// cube's faces read them.
     fn update_skylight(&self, profiler: &mut Option<Profiler>) {
-        let Some(sky) = self.skylight_on().then(|| skylight::sky_uniform(&self.atmosphere)).flatten() else {
+        let Some(sky) = skylight::sky_uniform(&self.atmosphere) else {
             return;
         };
         if self.skylight.holds(&sky) {
@@ -440,24 +379,17 @@ impl Renderer {
         self.queue.submit([encoder.finish()]);
     }
 
-    /// The day's light from the sky's tables ([`skylight::DayLight`]), when the frame reads them.
+    /// The day's light from the sky's tables ([`skylight::DayLight`]), once they are drawn.
     fn day_light(&self) -> Option<skylight::DayLight> {
-        self.skylight_on().then(|| self.skylight.day(&self.device)).flatten()
+        self.skylight.day(&self.device)
     }
 
-    /// Whether the volumetric clouds are drawn in place of the game's cloud faces: with the sky's tables, by day and
-    /// night.
+    /// Whether the volumetric clouds are drawn: once the sky's tables are, by day and night.
     pub(super) fn cloud_volume_shown(&self) -> bool {
-        self.cloud_volume.on() && self.day_light().is_some()
+        self.day_light().is_some()
     }
 
-    /// Whether the game's cloud faces are left out: under the volumetric clouds, and with a cover chosen over the
-    /// section's ([`Atmosphere::clouds`]), whose faces would show the section's sky.
-    pub(super) fn cloud_faces_hidden(&self) -> bool {
-        self.cloud_volume_shown() || (self.atmosphere.clouds.is_some() && self.skylight_on())
-    }
-
-    /// Sets the time in seconds the moving parts of the frame are drawn at (water, rain, clouds, stars).
+    /// Sets the time in seconds the moving parts of the frame are drawn at (water, rain, stars).
     pub fn set_time(&mut self, seconds: f32) {
         self.time = seconds;
     }
@@ -471,9 +403,7 @@ impl Renderer {
             *slot = LampUniform::of(&lamp);
         }
         let air = self.air_lamps();
-        if let Some(effects) = &mut self.effects {
-            effects.set_lamps(air);
-        }
+        self.effects.set_lamps(air);
     }
 
     /// The lamps as they light the air: the dust, the spray, the rain and the fog take them as the stage does, all at
@@ -521,9 +451,7 @@ impl Renderer {
             taa.reset();
         }
         self.sun_mask.reset_history();
-        if let Some(volume) = &mut self.volumetrics {
-            volume.invalidate();
-        }
+        self.volumetrics.invalidate();
         self.reset_parked();
     }
 
@@ -540,7 +468,7 @@ impl Renderer {
         }
         self.sun_mask.restart();
         self.cascades_drawn = Default::default();
-        self.air_frame = 0;
+        self.cloud_volume.restart();
     }
 
     /// The next frame meters the exposure outright, as a first frame does (a cut to another place: a screenshot server's).
@@ -549,18 +477,14 @@ impl Renderer {
     }
 
     /// Drains the wheel spray's dry-dust emission since the last frame into the volumetric fog's dust trail
-    /// ([`Particles::take_dust_births`]): nothing unless [`Enhance::volumetrics`](Enhance::volumetrics).
+    /// ([`Particles::take_dust_births`]).
     pub fn feed_dust_from(&mut self, particles: &mut particles::Particles) {
-        if let Some(volume) = &mut self.volumetrics {
-            volume.feed(particles.take_dust_births());
-        }
+        self.volumetrics.feed(particles.take_dust_births());
     }
 
     /// The dust's colour (linear), from the stage's road, for the volume's dust ([`Particles::dust`]).
     pub fn set_dust_colour(&mut self, colour: [f32; 3]) {
-        if let Some(volume) = &mut self.volumetrics {
-            volume.set_dust_colour(colour);
-        }
+        self.volumetrics.set_dust_colour(colour);
     }
 
     /// Gathers the temporal anti-aliasing's resolve (in [`MotionBlur::target`](crate::motion_blur::MotionBlur::target))
@@ -587,33 +511,28 @@ impl Renderer {
         self.cabin_mask = mask;
     }
 
-    /// How much sun gets into the car's cabin by its direction ([`Enhance::cabin`], `crate::car::cabin::SunIn`), which
+    /// How much sun gets into the car's cabin by its direction (`crate::car::cabin::SunIn`), which
     /// the cabin light bounces off its sunlit faces.
     pub fn set_cabin_sun(&mut self, sun_in: Option<crate::car::cabin::SunIn>) {
         self.cabin_sun = sun_in;
     }
 
-    /// The rain or snow ([`Enhance::particles`]; `None` for none).
+    /// The rain or snow (`None` for none).
     pub fn set_precipitation(&mut self, precipitation: Option<particles::Precipitation>) {
-        if let Some(effects) = &mut self.effects {
-            effects.set_precipitation(precipitation);
-        }
+        self.effects.set_precipitation(precipitation);
     }
 
     /// The eye's velocity in stage space, metres per second, for the rain's streaks in frames that do not move on in
-    /// time ([`Enhance::particles`]; a screenshot). Moving frames measure it.
+    /// time (a screenshot). Moving frames measure it.
     pub fn set_eye_velocity(&mut self, velocity: Vec3) {
-        if let Some(effects) = &mut self.effects {
-            effects.set_velocity(velocity);
-        }
+        self.effects.set_velocity(velocity);
     }
 
-    /// The wind uniform ([`FrameUniform::wind`]): x the time, z how hard rain lands on the wet roads
-    /// ([`Enhance::particles`]).
+    /// The wind uniform ([`FrameUniform::wind`]): x the time, z how hard rain lands on the wet roads.
     fn wind(&self) -> [f32; 4] {
-        let rain = self.effects.as_ref().map_or(0.0, |effects| effects.rain());
+        let rain = self.effects.rain();
         let landing = if self.wetness >= 1.0 { rain } else { 0.0 };
-        let (_, start) = cloud_volume::drift(&self.atmosphere);
+        let (_, start) = cloud_volume::field(&self.atmosphere);
         [self.time, start[0], landing, start[1]]
     }
 }

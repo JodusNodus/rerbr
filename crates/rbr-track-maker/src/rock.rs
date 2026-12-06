@@ -365,8 +365,8 @@ mod tests {
             rgba.extend([c[0], c[1], c[2]].map(|v| v.round() as u8));
             rgba.push(255);
         }
-        let dds = rbr_btb_writer::textures::encode(false, w, w, rgba.clone());
-        let (_, _, back) = rbr_btb_writer::textures::decode(&dds).unwrap();
+        let dds = rbr_image::encode(false, w, w, rgba.clone());
+        let (_, _, back) = rbr_image::decode(&dds).unwrap();
         // Hue spread: the standard deviation of R/G and B/G over pixels brighter than 8.
         let spread = |px: &[u8]| {
             let r: Vec<(f32, f32)> = px

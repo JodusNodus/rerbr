@@ -111,7 +111,7 @@ pub fn experimental_section(
     ui: &mut Ui,
     physics: &mut PhysicsProfile,
     session: Option<PhysicsProfile>,
-    ffb: &mut rbr_render::ffb::Options,
+    ffb: &mut rbr_input::ffb::Options,
 ) {
     kit::group_label(ui, "Experimental", None);
     kit::panel(ui, |rows| {

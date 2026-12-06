@@ -11,21 +11,24 @@
 //! (`crate::sun`) they are not used.
 
 use crate::atmosphere::{Atmosphere, TimeWord};
-use crate::stage::{Anchor, Layer, Mesh, Stage, Vertex};
+use crate::stage::{Layer, Mesh, Stage, Vertex};
 use glam::Vec3;
 
-/// The fit's correlation from which its sun is the bake's: below it (Loch Ard N, 51N, 63N, the unbaked RSF stages)
-/// the section's `SunDir` stays.
+/// The fit's correlation from which its sun is the bake's even over a sun the stage states (Loch Ard N, 51N, 63N, 21O,
+/// the unbaked RSF stages fit below it).
 pub const FIT_HOLDS: f32 = 0.35;
 
 /// The stage's own sun, as `Atmosphere::sun_direction`: the bake's where the fit holds, so the drawn sun and its
-/// shadows match the baked light (40 retail variants' `SunDir` lie over 20 degrees off it, 69M/N and the British M
-/// clones over 100), else the section's `sun_direction`.
-pub fn own_sun(bake: &Relight, sun_direction: Vec3) -> Vec3 {
-    if bake.r >= FIT_HOLDS {
-        -bake.bake_sun
-    } else {
-        sun_direction
+/// shadows match the baked light; below [`FIT_HOLDS`] the sun the stage's author states (a converted stage's scene,
+/// an RSF section's `SunDir`; `Atmosphere::stated_sun`), else (retail) still the fit's while there is one (r above 0),
+/// else `fallback`. A retail overcast bake (21O, r 0.31) has no sun to fit: its sun lies where the fit happens to
+/// point, which the 1.02 `SunDir` (no longer read) did not.
+pub fn own_sun(bake: &Relight, stated: Option<Vec3>, fallback: Vec3) -> Vec3 {
+    match stated {
+        _ if bake.r >= FIT_HOLDS => -bake.bake_sun,
+        Some(stated) => stated,
+        None if bake.r > 0.0 => -bake.bake_sun,
+        None => fallback,
     }
 }
 
@@ -53,7 +56,7 @@ pub struct Relight {
 /// normals as `sun::with_normals` makes them: the best correlation over directions 5 degrees apart above the horizon.
 pub fn fit(stage: &Stage) -> Relight {
     let (mut faces, mut ys) = (Vec::new(), Vec::new());
-    for mesh in stage.meshes.iter().filter(|m| m.layer == Layer::Solid && m.anchor == Anchor::World) {
+    for mesh in stage.meshes.iter().filter(|m| m.layer == Layer::Solid) {
         let mut normals = vec![Vec3::ZERO; mesh.vertices.len()];
         let mut used = vec![false; mesh.vertices.len()];
         for draw in mesh.draws.iter().filter(|d| d.state.shade.is_none() && d.state.alpha_ref.is_none()) {
@@ -150,7 +153,7 @@ impl Ground {
         let faces: Vec<(Vec3, Vec3)> = stage
             .meshes
             .iter()
-            .filter(|m| m.layer == Layer::Solid && m.anchor == Anchor::World)
+            .filter(|m| m.layer == Layer::Solid)
             .flat_map(|mesh| {
                 mesh.draws
                     .iter()
@@ -249,6 +252,31 @@ pub fn site(map: u32, at: Option<(f32, f32)>, country: Option<&str>, name: &str,
         110.0 // April
     };
     (latitude, longitude, day)
+}
+
+/// The climate of a stage's place (ours), which picks its clear day's air (`skylight::Climate`): the 1.02 rallies by
+/// the map's number as [`site`] places them, any other stage by its `country` (an ISO code); a `snow` stage, and a
+/// place not known, clean air.
+pub fn climate(map: u32, country: Option<&str>, snow: bool) -> crate::skylight::Climate {
+    use crate::skylight::Climate::*;
+    match map {
+        10..=19 | 93..=98 | 41..=49 | 80 | 81 => return Clean, // arctic, Mont Blanc
+        20..=29 | 71..=79 | 82..=89 | 51..=59 => return Maritime, // british, Hokkaido
+        31..=39 => return Arid,                                // Western Australia
+        61..=69 => return Continental,                         // USA
+        _ => {}
+    }
+    if snow {
+        return Clean;
+    }
+    match country.unwrap_or("").to_ascii_uppercase().as_str() {
+        "GB" | "IE" | "PT" | "NL" | "BE" | "JP" | "NZ" => Maritime,
+        "AU" | "AR" | "CY" | "GR" | "KE" | "LB" | "MX" => Arid,
+        "DE" | "ES" | "CZ" | "HU" | "IT" | "LT" | "LV" | "PL" | "RO" | "SK" | "SM" | "UA" | "US" | "CN" | "BR"
+        | "MG" | "EE" => Continental,
+        // FI, SE, NO, CH, AT, SI, MC, CA and the unknown; FR, whose Joux Verte photograph the clean air is set by.
+        _ => Clean,
+    }
 }
 
 /// The rally region of each country RallySimFans gives its stages, by ISO code: latitude and longitude (ours, rounded).
@@ -455,8 +483,7 @@ pub fn hour_at(latitude: f32, day: f32, elevation: f32, morning: bool) -> f32 {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Daylight {
     /// Toward the sun by day (at least 2 degrees up, for the sky and the shadows; `elevation` is the real one), toward
-    /// the moon at night (a full moon opposite the sun, as far up as the sun is down, 10 to 60 degrees); with the
-    /// physical light ([`Clock::physical`]) the moon's from [`MOON_FROM`].
+    /// the moon from [`MOON_FROM`] ([`Daylight::moon`]).
     pub toward: Vec3,
     pub elevation: f32,
     /// The sun's colour times its strength: white high up, warm and fading toward the horizon, none below.
@@ -468,9 +495,9 @@ pub struct Daylight {
     pub tint: Vec3,
     /// How much the car's lamps light the stage: none by day (from [`LAMPS_FROM` up), all at [`NIGHT`].
     pub lamps: f32,
-    /// The sun below [`NIGHT`]: drawn as night (`Atmosphere::night`).
+    /// The sun below [`PHYSICAL_NIGHT`]: drawn as night (`night.wgsl`).
     pub night: bool,
-    /// With the physical light from [`MOON_FROM`], the moon's real place and phase ([`lunar`]); `toward` is then toward
+    /// From [`MOON_FROM`], the moon's real place and phase ([`lunar`]); `toward` is then toward
     /// it (at least 2 degrees up).
     pub moon: Option<Moon>,
 }
@@ -490,7 +517,7 @@ pub const NIGHT: f32 = -7.0;
 /// The sun's elevation, degrees, below which the car's lamps light the stage: the lamps ramp in from here
 /// down to [`NIGHT`], where they are at full (`Daylight::lamps`). A rally car runs its pods into the dusk.
 pub const LAMPS_FROM: f32 = 6.0;
-/// With the physical light ([`Clock::physical`]), the end of astronomical twilight, where the twilight sky's light is
+/// The end of astronomical twilight, where the twilight sky's light is
 /// under the night sky's own (airglow and stars, 0.002 lux); the moon lights the stage from [`MOON_FROM`], where the
 /// sun's light has gone.
 pub const PHYSICAL_NIGHT: f32 = -18.0;
@@ -524,18 +551,9 @@ pub struct Clock {
     /// Degrees added to the path's elevation: the bake's over the path's at the bake's hour when started without a
     /// time, else none.
     lift: f32,
-    /// The night's and the moon's start for the physical light (the sky's tables and the moon's light in lux,
-    /// `skylight::moon_light`), else the game-bright light's ([`NIGHT`]).
-    physical: bool,
 }
 
 impl Clock {
-    /// The clock for the physical light (`Enhance::lighting`): night from [`PHYSICAL_NIGHT`], the moon from
-    /// [`MOON_FROM`].
-    pub fn physical(self, physical: bool) -> Clock {
-        Clock { physical, ..self }
-    }
-
     /// The clock at `site` ([`site`]) from `start` (local solar hour; `None` for the bake's sun).
     pub fn new(
         base: Atmosphere,
@@ -577,7 +595,6 @@ impl Clock {
             base,
             start: start.unwrap_or(bake_hour),
             lift: if start.is_none() { bake_elevation - solar(latitude, day, bake_hour).0 } else { 0.0 },
-            physical: false,
         }
     }
 
@@ -588,14 +605,12 @@ impl Clock {
         // Compass azimuth runs clockwise seen from above; `azimuth` here from +x toward +z, the other way.
         let turned = self.bake_azimuth - (compass - self.bake_compass);
         let warm = Vec3::new(1.0, 0.55, 0.3).lerp(Vec3::ONE, smooth(0.0, 25.0, elevation));
-        let night = elevation < if self.physical { PHYSICAL_NIGHT } else { NIGHT };
-        let moon = if self.physical { elevation < MOON_FROM } else { night };
-        let lunar = (self.physical && moon).then(|| lunar(self.latitude, self.longitude, self.day, hour));
+        let night = elevation < PHYSICAL_NIGHT;
+        let lunar = (elevation < MOON_FROM).then(|| lunar(self.latitude, self.longitude, self.day, hour));
         let (ambient, tint) = ambient_at(elevation);
         Daylight {
             toward: match lunar {
                 Some((up, compass, _)) => toward(self.bake_azimuth - (compass - self.bake_compass), up.max(2.0)),
-                None if moon => toward(turned + 180.0, (-elevation).clamp(10.0, 60.0)),
                 None => toward(turned, elevation.max(2.0)),
             },
             elevation,
@@ -620,23 +635,17 @@ impl Clock {
         a.sun_direction = -day.toward;
         a.sun_elevation = Some(day.elevation);
         a.moon = day.moon;
-        // The physical light dims the game's light with the day's own (`skylight::DayLight::parts`): only the sun's
-        // colour here, the moon's white.
-        if self.physical {
-            a.diffuse *= if day.sun.max_element() > 0.0 { day.sun / day.sun.max_element() } else { Vec3::ONE };
-        } else {
-            a.diffuse *= day.sun;
-            a.ambient *= day.ambient * day.tint;
-            a.fog_color *= day.ambient * day.sun.lerp(Vec3::ONE, 0.6).max(Vec3::splat(0.3));
-        }
+        // The light dims the game's light with the day's own (`skylight::DayLight::parts`): only the sun's colour
+        // here, the moon's white.
+        a.diffuse *= if day.sun.max_element() > 0.0 { day.sun / day.sun.max_element() } else { Vec3::ONE };
         if day.sun.max_element() < 0.05 {
             a.car_shadow = 0.0;
         }
         let mut bake = Relight { sun: day.sun, ambient: day.ambient, tint: day.tint, lamps: day.lamps, ..self.bake };
         if day.night {
-            // At night (`night.wgsl`) the stage's colour is the albedo the moon and the lamps light. The physical light
-            // keeps the day's light and fog, dimmed by the day's own.
-            a = if self.physical { Atmosphere { night: true, car_shadow: 0.0, ..a } } else { a.night() };
+            // At night (`night.wgsl`) the stage's colour is the albedo the moon and the lamps light, keeping the day's
+            // light and fog, dimmed by the day's own.
+            a = Atmosphere { night: true, car_shadow: 0.0, ..a };
             (bake.ambient, bake.tint, bake.lamps) = (1.0, Vec3::ONE, 0.0);
         }
         a.relight = self.relight.then_some(bake);
@@ -733,6 +742,20 @@ fn slope(xs: &[f32], ys: &[f32]) -> (f32, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_climate_follows_the_rally_or_the_country() {
+        use crate::skylight::Climate::*;
+        assert_eq!(
+            [10, 21, 33, 45, 54, 65].map(|map| climate(map, None, false)),
+            [Clean, Maritime, Arid, Clean, Maritime, Continental]
+        );
+        assert_eq!(
+            [Some("gb"), Some("GR"), Some("DE"), Some("FR"), Some("FI"), None].map(|c| climate(500, c, false)),
+            [Maritime, Arid, Continental, Clean, Clean, Clean]
+        );
+        assert_eq!(climate(500, Some("DE"), true), Clean, "a snow stage's air is clean");
+    }
 
     #[test]
     fn open_ground_is_the_light_most_vertices_keep_without_the_sun() {

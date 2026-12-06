@@ -80,10 +80,6 @@ impl Source for Split {
     ) -> Result<(), Fail> {
         self.inner.extract(wanted, dest, progress)
     }
-
-    fn read(&self, entry: &Entry) -> Result<Vec<u8>, Fail> {
-        self.inner.read(entry)
-    }
 }
 
 /// A part's first part (`mod.7z.003` gives `mod.7z.001`), or `None` when `path` is no part.
@@ -139,7 +135,7 @@ mod tests {
             assert_eq!(names, ["Maps/a.bin", "b.txt"], "{}", part.display());
             assert_eq!(source.name(), "mod.7z");
             let entry = source.entries().iter().find(|e| e.path == ["b.txt"]).unwrap();
-            assert_eq!(source.read(entry).unwrap(), b"bee");
+            assert_eq!(crate::content::source::read(&*source, entry).unwrap(), b"bee");
         }
         let out = dir.join("out");
         let source = open_source(&parts[1]).unwrap();

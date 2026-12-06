@@ -38,7 +38,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let Some(stage::Image::Dds(bytes)) = s.textures.get(&t).and_then(|t| t.image.as_ref()) else { continue };
             let Ok(dds) = rbr_formats::dds::parse(bytes) else { continue };
             let level = &dds.levels()[0];
-            let rgba = rbr_render::upscale::decompress(dds.format, level.data, level.width, level.height);
+            let rgba = rbr_image::dds_level_rgba(dds.format, level.data, level.width, level.height);
             let tally = all.entry(format!("{:?}", dds.format)).or_default();
             tally.textures += 1;
             tally.triangles += count;

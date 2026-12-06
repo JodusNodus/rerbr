@@ -4,18 +4,19 @@ use std::str::FromStr;
 
 use rbr_formats::ini;
 use rbr_gameplay::race_options::DamageLevel;
-use rbr_render::bindings::Bindings;
+use rbr_input::bindings::Bindings;
+use rbr_input::ffb;
+use rbr_input::shifter::{CarBox, Engagement};
 use rbr_render::camera_prefs::CameraPrefs;
 use rbr_render::coords;
-use rbr_render::ffb;
 use rbr_render::glass::model::Switch;
 use rbr_render::hud::layout::{Layout, SCALES};
 use rbr_render::hud::model::STACK_MAX;
+use rbr_render::hud::pace::{CardMode, PaceCard, CARD_SCALES};
 use rbr_render::hud::Parts;
 use rbr_render::mirrors::Rate;
 use rbr_render::present::Present;
 use rbr_render::renderer::{AntiAliasing, Detail, ReflectionScale};
-use rbr_render::shifter::{CarBox, Engagement};
 
 use crate::catalog::{Car, TyreChoice, WEARS};
 use crate::ghosts::GhostChoice;
@@ -106,7 +107,7 @@ pub struct Settings {
     pub tyres_volume: Option<f32>,
     /// The co-driver calls the pace notes (`viewer --no-codriver` when off).
     pub codriver: Option<bool>,
-    /// The co-driver mod's voice (`1.02` the original co-driver; none: the plugin's) and its call style
+    /// The co-driver pack's voice (none: the pack's) and its call style
     /// (`viewer --codriver-voice`, `--codriver-style`). The range set is the plugin's default and the stage notes
     /// are picked by themselves, so neither is saved.
     pub codriver_voice: Option<String>,
@@ -124,6 +125,9 @@ pub struct Settings {
     pub fps: Option<bool>,
     /// The pace stack's notes (`viewer --pace-stack`, 0 to 8).
     pub pace_stack: Option<u8>,
+    /// The pace card's mode and size (`viewer --pace-card`, `--pace-card-scale`), kept as `pace_card` and
+    /// `pace_card_scale`.
+    pub pace_card: Option<PaceCard>,
     /// The working dials (`viewer --no-dials` when off).
     pub dials: Option<bool>,
     /// The HUD's parts shown (`viewer --hud-hide`, `--hud-show`), kept as the hidden ones' list (`hud_hide`) and the
@@ -135,11 +139,9 @@ pub struct Settings {
     /// The wiper switch at the start (`viewer --wipers`).
     pub wipers: Option<Switch>,
     /// The Quality section's switches ([`Graphics`]), each kept under its name.
-    pub lighting: Option<bool>,
     pub grass: Option<Grass>,
     pub windscreen: Option<bool>,
     pub motion_blur: Option<bool>,
-    pub volumetrics: Option<bool>,
     /// One of [`RENDER_SCALES`].
     pub render_scale: Option<u32>,
     /// The frame's anti-aliasing (`viewer --anti-aliasing`): `taa` or `off`, the latter only with a 100% render
@@ -222,10 +224,10 @@ pub struct Settings {
     pub physics: Option<PhysicsProfile>,
     pub bindings: Bindings,
     pub ffb: ffb::Options,
-    /// Each car's own force-feedback sensitivity (`[ffb_cars]`, `rbr_render::ffb::CarSensitivity`): the viewer owns
+    /// Each car's own force-feedback sensitivity (`[ffb_cars]`, `rbr_input::ffb::CarSensitivity`): the viewer owns
     /// it while driving, the launcher carries it over and the Controls page edits it.
     pub ffb_cars: ffb::CarSensitivity,
-    /// Each car's steering load per surface (`[ffb_load]`, `rbr_render::ffb::Loads`): the viewer tracks it, the
+    /// Each car's steering load per surface (`[ffb_load]`, `rbr_input::ffb::Loads`): the viewer tracks it, the
     /// launcher carries it over and shows it.
     pub ffb_load: ffb::Loads,
     /// The viewer's camera choices (`[camera]`, `rbr_render::camera_prefs`): the viewer writes them, the launcher
@@ -439,6 +441,9 @@ impl Settings {
     pub fn parse(text: &str) -> Settings {
         let sections = ini::parse(text).unwrap_or_default();
         let launcher = Launcher { section: sections.iter().find(|s| s.name == "launcher") };
+        // 1.02's co-driver is gone: a file that chose it gets the built-in pack.
+        let voice = launcher.word("codriver_voice");
+        let retail = voice.as_deref() == Some(rbr_sound::custom_codriver::RETAIL_VOICE);
         Settings {
             car: launcher.get("car"),
             map: launcher.number("map"),
@@ -477,9 +482,13 @@ impl Settings {
             effects_volume: launcher.ranged("effects_volume", 0.0..=MAX_GROUP_VOLUME),
             tyres_volume: launcher.ranged("tyres_volume", 0.0..=MAX_GROUP_VOLUME),
             codriver: launcher.on_off("codriver"),
-            codriver_voice: launcher.word("codriver_voice"),
+            codriver_voice: voice.filter(|_| !retail),
             codriver_style: launcher.word("codriver_style"),
-            codriver_pack: launcher.word("codriver_pack"),
+            codriver_pack: if retail {
+                Some(crate::codriver_packs::BUILTIN_PACK.to_owned())
+            } else {
+                launcher.word("codriver_pack")
+            },
             builtin_pack: launcher.word("builtin_pack"),
             hud: launcher.on_off("hud"),
             mph: launcher.get("units").and_then(|v| match v.as_str() {
@@ -489,6 +498,13 @@ impl Settings {
             }),
             fps: launcher.on_off("fps"),
             pace_stack: launcher.number("pace_stack").filter(|n| *n <= STACK_MAX),
+            pace_card: match (launcher.get("pace_card"), launcher.number::<u16>("pace_card_scale")) {
+                (None, None) => None,
+                (mode, scale) => Some(PaceCard {
+                    mode: mode.and_then(|m| CardMode::parse(&m)).unwrap_or_default(),
+                    scale: scale.filter(|s| CARD_SCALES.contains(s)).unwrap_or(100),
+                }),
+            },
             dials: launcher.on_off("dials"),
             hud_hide: match (launcher.get("hud_hide"), launcher.get("hud_show")) {
                 (None, None) => None,
@@ -503,11 +519,9 @@ impl Settings {
                     .ok(),
             },
             wipers: launcher.parsed("wipers", Switch::parse),
-            lighting: launcher.on_off("lighting"),
             grass: launcher.choice("grass"),
             windscreen: launcher.on_off("windscreen"),
             motion_blur: launcher.on_off("motion_blur"),
-            volumetrics: launcher.on_off("volumetrics"),
             render_scale: launcher.number("render_scale").filter(|v| RENDER_SCALES.contains(v)),
             anti_aliasing: launcher.parsed("anti_aliasing", AntiAliasing::parse),
             wet_roads: launcher.choice("wet_roads"),
@@ -522,7 +536,8 @@ impl Settings {
             }),
             reflection_rate: launcher
                 .parsed("reflection_updates", Rate::parse)
-                .or_else(|| launcher.parsed("mirrors", Rate::parse)),
+                // The old `mirrors` word's rate; its `off` is the mirrors', not the reflections'.
+                .or_else(|| launcher.parsed("mirrors", Rate::parse).filter(|rate| !rate.off())),
             reflection_scale: launcher.parsed("reflection_resolution", ReflectionScale::parse),
             fullscreen: launcher.on_off("fullscreen"),
             triple: launcher.on_off("triple"),
@@ -621,6 +636,8 @@ impl Settings {
             ("units", self.mph.map(|v| if v { "mph" } else { "kmh" }.to_owned())),
             ("fps", on_off_text(self.fps)),
             ("pace_stack", text(self.pace_stack)),
+            ("pace_card", self.pace_card.map(|c| c.mode.name().to_owned())),
+            ("pace_card_scale", self.pace_card.filter(|c| c.scale != 100).map(|c| c.scale.to_string())),
             ("wipers", self.wipers.map(|v| v.name().to_owned())),
             ("dials", on_off_text(self.dials)),
             ("hud_hide", self.hud_hide.and_then(|p| p.hidden())),
@@ -668,11 +685,9 @@ impl Settings {
             ("hdr", on_off_text(self.hdr)),
             ("start_time", self.start_time.map(StartTime::to_text)),
             ("perf_log", on_off_text(self.perf_log)),
-            ("lighting", on_off_text(self.lighting)),
             ("grass", choice(self.grass)),
             ("windscreen", on_off_text(self.windscreen)),
             ("motion_blur", on_off_text(self.motion_blur)),
-            ("volumetrics", on_off_text(self.volumetrics)),
         ] {
             if let Some(v) = value {
                 out.push_str(&format!("{key} = {v}\n"));
@@ -763,15 +778,14 @@ mod tests {
             mph: Some(true),
             fps: Some(true),
             pace_stack: Some(2),
+            pace_card: Some(PaceCard { mode: CardMode::Card, scale: 150 }),
             dials: Some(false),
             hud_hide: Some(Parts::hiding("progress,car").unwrap()),
             hud_layout: Some(Layout { scale: 125, ..Layout::parse("dash:-40,0").unwrap() }),
             wipers: Some(Switch::Intermittent),
-            lighting: Some(false),
             grass: Some(Grass::Dense),
             windscreen: Some(false),
             motion_blur: Some(true),
-            volumetrics: Some(true),
             render_scale: Some(75),
             anti_aliasing: Some(AntiAliasing::Off),
             wet_roads: Some(WetRoads::Low),
@@ -938,20 +952,17 @@ mod tests {
         for key in ["notes_pack", "notes_set", "my_pacenotes", "codriver_ranges", "particles"] {
             assert!(!saved.contains(key), "{key}");
         }
-        assert!(text.contains("hud = off\nunits = mph\nfps = on\npace_stack = 2\nwipers = intermittent\n"));
+        assert!(text.contains("hud = off\nunits = mph\nfps = on\npace_stack = 2\npace_card = card\npace_card_scale = 150\nwipers = intermittent\n"));
         assert!(text.contains("wipers = intermittent\ndials = off\nhud_hide = progress,car\n"), "{text}");
-        assert!(
-            text.contains(
-                "perf_log = on\nlighting = off\ngrass = dense\nwindscreen = off\nmotion_blur = on\n\
-                 volumetrics = on\n"
-            ),
-            "{text}"
-        );
-        // The soft car shadow and the tyre marks are always on and the cockpit light follows the lighting: their keys
-        // are no longer read, nor written back.
-        let old = Settings::parse("[launcher]\ncontact = off\nmarks = off\ncabin = off\n");
+        assert!(text.contains("perf_log = on\ngrass = dense\nwindscreen = off\nmotion_blur = on\n"), "{text}");
+        // The soft car shadow, the tyre marks, the cockpit light and our lighting are always on: their keys are no
+        // longer read, nor written back.
+        let old =
+            Settings::parse("[launcher]\ncontact = off\nmarks = off\ncabin = off\nvolumetrics = on\nlighting = off\n");
         assert_eq!(old, Settings::default());
-        assert!(["contact", "marks", "cabin"].iter().all(|key| !old.to_text().contains(key)));
+        assert!(["contact", "marks", "cabin", "volumetrics", "lighting"]
+            .iter()
+            .all(|key| !old.to_text().contains(key)));
         assert!(text.contains("start_time = baked\nperf_log = on\n"), "{text}");
         assert_eq!(Settings::parse("[launcher]\nperf_log = maybe\n").perf_log, None);
         assert_eq!(Settings::parse("").perf_log, None);
@@ -1085,6 +1096,8 @@ mod tests {
                 "units = mph\n",
                 "fps = on\n",
                 "pace_stack = 2\n",
+                "pace_card = card\n",
+                "pace_card_scale = 150\n",
                 "wipers = intermittent\n",
                 "dials = off\n",
                 "hud_hide = progress,car\n",
@@ -1130,11 +1143,9 @@ mod tests {
                 "hdr = on\n",
                 "start_time = baked\n",
                 "perf_log = on\n",
-                "lighting = off\n",
                 "grass = dense\n",
                 "windscreen = off\n",
                 "motion_blur = on\n",
-                "volumetrics = on\n",
                 "\n",
                 "[controls]\n",
                 "h-shifter = normal\n",
@@ -1364,6 +1375,10 @@ mod tests {
         );
         // Empty strings are dropped.
         assert_eq!(Settings::parse("[launcher]\ncodriver_voice = \n").codriver_voice, None);
+        // A file that chose 1.02's co-driver, gone, gets the built-in pack.
+        let retail = Settings::parse("[launcher]\ncodriver_voice = 1.02\ncodriver_pack = luppis\n");
+        assert_eq!(retail.codriver_voice, None);
+        assert_eq!(retail.codriver_pack.as_deref(), Some(crate::codriver_packs::BUILTIN_PACK));
         assert_eq!(Settings::parse("[launcher]\ninstall_folder = \n").install_folder, None);
         // Empty lists are empty; blanks and words that do not parse are skipped.
         assert_eq!(Settings::parse("[launcher]\nrecent_cars = \n").recent_cars, Vec::<String>::new());

@@ -1350,7 +1350,7 @@ const YELLOW_RAIL_COLOUR: [f32; 4] = [0.72, 0.62, 0.30, 1.];
 /// The stone walls' colours: [`wear::STONE_TONES`], the first being the old flat colour.
 fn stone_texture() -> Vec<u8> {
     let (w, h, rgba) = wear::strip(&wear::STONE_TONES);
-    textures::encode(false, w, h, rgba)
+    rbr_image::encode(false, w, h, rgba)
 }
 /// Walls, fences and guard rails are drawn within this distance (m) of the driveline.
 const BARRIER_DRAW: f64 = 150.;
@@ -1648,7 +1648,7 @@ fn write_flat(
         let picture = match tones {
             Some(tones) => {
                 let (w, h, rgba) = wear::strip(&tones);
-                textures::encode(false, w, h, rgba)
+                rbr_image::encode(false, w, h, rgba)
             }
             None => textures::flat(colour),
         };
@@ -3505,7 +3505,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 spent[1] += started.elapsed().as_secs_f64();
             }
             let started = std::time::Instant::now();
-            let texture = bank.put(textures::encode(false, w, h, rgba), "dds")?;
+            let texture = bank.put(rbr_image::encode(false, w, h, rgba), "dds")?;
             spent[2] += started.elapsed().as_secs_f64();
             let started = std::time::Instant::now();
             own = format!("tm\\g{}_{}_{}", RING_LETTER[*ring], cell.0, cell.1);
@@ -3763,7 +3763,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         ));
         let reach = input.lod_reach;
         let load = |key: &str| {
-            let p = if input.near_mesh { models.banded_prototype(key) } else { models.prototype(key).cloned() };
+            let p = if input.near_mesh { models.banded_prototype(key) } else { models.drawn(key) };
             // A shrub's own mesh range (the trees' is the bands' below).
             p.map(|mut p| {
                 p.lod.mesh_range *= reach;
@@ -3793,6 +3793,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             written.model_triangles,
             written.reduced_triangles
         ));
+        if let Some((made, possible, pictures)) = models.hedges().map(|h| h.shared()) {
+            control.say(&format!("hedges: {made} of {possible} sheared twins drawn, on {pictures} shared pictures"));
+        }
     }
     if input.verge_grass {
         let stub_near = |e: f64, n: f64| {
@@ -4190,7 +4193,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     let mut tex_credits: Vec<propmodel::Credit> = Vec::new();
     if let Some((models, _)) = input.model_props {
         // A subrect of a baked atlas texture (v = 0 at the top) as its own image.
-        let crop = |id: &str, rect: [f32; 4]| -> Option<rbr_btb_writer::textures::Image> {
+        let crop = |id: &str, rect: [f32; 4]| -> Option<rbr_image::Image> {
             let (w, h, rgba) = models.get(id).ok()?.parts.first()?.texture.clone();
             let (x0, x1) = ((rect[0] * w as f32) as usize, ((rect[2] * w as f32).ceil() as usize).min(w as usize));
             let (y0, y1) = ((rect[1] * h as f32) as usize, ((rect[3] * h as f32).ceil() as usize).min(h as usize));
@@ -4714,10 +4717,10 @@ fn write_buildings(
     // The detail look fills its own swatches; without it the palette is the old one, byte for byte.
     let picture = if set.detail {
         let (w, h, rgba) = buildings::palette_with_tones(&set.extra, &set.tones);
-        textures::encode(false, w, h, rgba)
+        rbr_image::encode(false, w, h, rgba)
     } else {
         let (w, h, rgba) = buildings::palette_with(&set.extra);
-        textures::encode(false, w, h, rgba)
+        rbr_image::encode(false, w, h, rgba)
     };
     let mut n = write_photo_layers_at(
         "buildings",

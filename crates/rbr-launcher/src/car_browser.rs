@@ -833,6 +833,9 @@ fn facts(
         }
         rows.row("Drive", |ui| _ = ui.label(row.drive.map_or("unknown", Drive::label)));
         rows.row("Source", |ui| browser::fact_value(ui, content, &source(car)));
+        if let Some(also) = car.found_in.get(1..).filter(|also| !also.is_empty()) {
+            rows.row("Also in", |ui| browser::fact_value(ui, content, &also.join(", ")));
+        }
         rows.row("Model", |ui| {
             match &row.model {
                 Model::Own => ui.label("Own model"),

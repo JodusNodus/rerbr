@@ -56,7 +56,7 @@ pub fn texture(kind: DirtKind, side: f64, strength: f64, seed: u64) -> Vec<u8> {
             rgba[o + 3] = (alpha * 255.).round() as u8;
         }
     }
-    rbr_btb_writer::textures::encode_fine(true, W, H, rgba)
+    rbr_image::encode_fine(true, W, H, rgba)
 }
 
 /// Loose chippings at the side they lie at (the middle's strip likewise): single grey-brown stones (a texel of twice the
@@ -113,7 +113,7 @@ fn gravel(side: f64, strength: f64, seed: u64, w: u32, h: u32) -> Vec<u8> {
             rgba[o + 3] = (alpha * 255.).round() as u8;
         }
     }
-    rbr_btb_writer::textures::encode_fine(true, w, h, rgba)
+    rbr_image::encode_fine(true, w, h, rgba)
 }
 
 /// The chippings' colour, grey-brown (lit by the section's gain like the road, whose texture is stored 2x with its light

@@ -1,7 +1,7 @@
 //! The kinds of content the Add knows, one module each: how to recognise it in a [`Source`], and how to add it. A new
 //! kind is one module here and one line in the registry (`super::KINDS`).
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::source::{Entry, Source};
@@ -49,8 +49,6 @@ pub struct Item<'a> {
 pub struct Known {
     /// The numbers of the listed maps: the retail ones, the game folder's stages, the player's BTB and added stages.
     pub numbers: Vec<u32>,
-    /// The game's `Maps/TrackSettings.ini`, whose weathers a stage without its own borrows.
-    pub weather: Option<PathBuf>,
     /// The cars a skin can dress.
     pub cars: Vec<skin::Target>,
 }

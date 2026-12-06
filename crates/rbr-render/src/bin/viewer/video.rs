@@ -7,8 +7,8 @@
 //! after TO.
 
 use crate::args::Args;
-use crate::draw::{dial_values, draw_car, draw_particles, readout, scripted_camera, step_characters};
-use crate::scene::{take_damage, Scene};
+use crate::draw::{choose_camera, draw_world, readout, take_live, update_dials};
+use crate::scene::Scene;
 use crate::screenshot::view_projections;
 use glam::Mat4;
 use rbr_formats::data::Data;
@@ -54,7 +54,7 @@ pub fn render(
     let gpu = renderer::request_gpu(&instance, None)?;
     let format = wgpu::TextureFormat::Rgba8Unorm;
     let mut renderer = scene.renderer(&gpu, format, args.enhance, args.render_scale, &mut |_| {});
-    let mut overlay = Overlay::with_hud(&gpu.device, format, Box::new(Stock::new(data, args.retail_pace_icons)));
+    let mut overlay = Overlay::with_hud(&gpu.device, format, Box::new(Stock::default()));
     // The live drive's sound with no device, rendered into a WAV that is muxed in at the end (`Encoder`); a WebP
     // clip and a `--video-span` carry no sound.
     let silent = is_webp(path) || args.video_span.is_some();
@@ -148,7 +148,6 @@ pub fn render(
             }
             // The frame's scene hears the sound stepped since the last frame, and the samples it fills.
             if let (Some(audio), Some(pending)) = (&mut audio, &mut pending) {
-                let helicopter = scene.characters.as_ref().and_then(|c| c.rescue_position());
                 audio.player.set_water(scene.particles.as_ref().map(|p| rbr_render::sound::water(&p.particles)));
                 audio.player.set_glass(scene.glass.as_mut().map(rbr_render::sound::glass));
                 if let Some(playback) = &scene.playback {
@@ -156,7 +155,7 @@ pub fn render(
                     let verge = rbr_render::sound::verge(particles, scene.roadside.as_ref(), &playback.sample().car);
                     audio.player.set_verge(verge);
                 }
-                audio.step(audio_scene(scene, args, shown), pending, &rbr_render::sound::events(&events, helicopter));
+                audio.step(audio_scene(scene, args, shown), pending, &scene.actors.sound(&events));
                 audio.samples(periods)?;
             }
             let readout =
@@ -216,21 +215,8 @@ fn take_answer(scene: &mut Scene, pending: Option<&mut Vec<rbr_sound::Inputs>>, 
     let drive = live.parse(&frame)?;
     let playback = scene.playback.as_mut().ok_or("the live process ended")?;
     playback.push(drive);
-    take_damage(playback, live);
-    if let Some(ghost) = &mut scene.ghost {
-        let penalties = live.hud.race.map_or(0.0, |race| race.penalties);
-        ghost.observe(live.splits.as_ref(), penalties, playback.sample().step);
-    }
-    playback.reverse = live.hud.gear == 0;
-    if let Some(lamps) = live.lamps {
-        playback.set_lamps(lamps);
-    }
-    if live.take_rescue_call() {
-        if let Some(characters) = &mut scene.characters {
-            characters.call_rescue();
-        }
-    }
     let sounds = live.take_sounds();
+    take_live(scene, true);
     if let Some(pending) = pending {
         pending.extend(sounds);
     }
@@ -263,46 +249,20 @@ fn draw_frame(
             renderer.set_eye_velocity((here - there) / (now - then) as f32);
         }
     }
-    let mut events = Vec::new();
-    if let Some(characters) = &mut scene.characters {
-        let race = scene.live.as_ref().and_then(|l| l.hud.race);
-        events = step_characters(characters, scene.playback.as_ref(), f64::from(t), race);
-    }
-    // The game's start orbit replaces the view until the go, and the helicam while the helicopter runs.
-    let camera_record = scene.live.as_ref().and_then(|live| live.hud.camera);
-    let (heli, flip, _) = scripted_camera(scene.characters.as_ref());
-    let before = *shown;
-    *shown = Shown::of(scene.cameras.start_view(args.view), camera_record, heli, flip);
-    if !before.same_camera(*shown) {
-        renderer.reset_history();
-    }
+    let view = scene.cameras.start_view(args.view);
+    let (now_shown, events) = choose_camera(scene, renderer, view, Some(*shown), false, f64::from(t), args.look_back);
+    *shown = now_shown;
     let camera = match (args.flyby, &scene.playback) {
         (Some(offset), Some(playback)) => Some(playback.flyby(offset)),
         _ => args.camera,
     };
-    if let Some(playback) = &mut scene.playback {
-        playback.follow_cameras(shown.swing(), args.look_back);
-    }
     let aspect = size.0 as f32 / size.1 as f32;
     let (view_projection, _) = match camera {
         Some(camera) => (camera.view_projection(args.fov, aspect), camera.sky_view_projection(args.fov, aspect)),
         None => views(scene, args, *shown, size),
     };
-    if let Some(characters) = &mut scene.characters {
-        characters.apply(renderer, &[view_projection]);
-    }
-    draw_particles(scene, renderer, view_projection);
-    draw_car(scene, renderer, *shown, false);
-    if let (Some(ghost), Some(playback)) = (&mut scene.ghost, &scene.playback) {
-        let hud = rbr_render::ghost::hud_time(scene.live.as_ref());
-        ghost.apply(renderer, playback, hud, view_projection);
-    }
-    if let (Some(drawn), Some(playback)) = (&mut scene.fences, &scene.playback) {
-        drawn.draw(renderer, playback, &[view_projection]);
-    }
-    if let (Some(dials), Some(playback)) = (&mut scene.dials, &scene.playback) {
-        dials.update(&dial_values(playback, scene.live.as_ref()), Some(1.0 / args.video_fps), renderer);
-    }
+    draw_world(scene, renderer, &[view_projection], 0, *shown, None, false);
+    update_dials(scene, renderer, Some(1.0 / args.video_fps));
     renderer.set_start_clock(scene.live.as_ref().and_then(|l| l.hud_model.view().start_clock));
     renderer.set_start_lamps(scene.live.as_ref().and_then(|l| l.hud.race.as_ref()));
     if let Some(live) = &scene.live {
@@ -347,8 +307,7 @@ impl Audio {
 fn audio_scene(scene: &Scene, args: &Args, shown: Shown) -> AudioScene {
     match (&scene.playback, &scene.mounts) {
         (Some(playback), Some(mounts)) => {
-            let (_, _, scripted) = scripted_camera(scene.characters.as_ref());
-            let lens = shown.lens(playback, mounts, scripted, ChaseLook::default(), args.fov);
+            let lens = shown.lens(playback, mounts, scene.actors.camera().2, ChaseLook::default(), args.fov);
             rbr_render::sound::scene(
                 &lens,
                 &playback.sample().car,

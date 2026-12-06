@@ -77,16 +77,16 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 | Tyres, suspension, impacts | done | run the frame finish read-only |
 | Wind, rain, ambient, scripted sounds | done | trace `E25Rain::Render90`; listen live |
 | Music | out | - |
-| Stage, sky, car rendering | done | - |
+| Stage, sky, car rendering (our lighting only; the retail look removed 2026-12-03) | done | - |
 | HUD, messages, dash lamps, pace-note symbols, units | done | result page from a real finish |
 | RBRHUD working dials | done | oil, tyre health fixed; `Damage` unverified |
 | Particles | partial | rates against a capture |
-| Skid marks | done | - |
+| Tyre marks (ours; the 1.02 skid marks removed 2026-12-03) | done | - |
 | Car lights | partial | recordings without live data infer brake only (the gear and lamp words are heap; a replay's sidecar covers reverse and damage) |
 | Deformation, cracks, detached parts, dirt | partial | door-detach crash drive (the renderer hangs/detaches doors by DOR1/DET1; no natural detach found yet) |
 | Interactive scenery, fences | done | - |
-| Stage characters, in-car crew, car-flip marshals | done | original run: game captures |
-| Rescue helicopter, bird strike | done | original run: clip orientation |
+| Stage characters (animals, birds); our crowd, marshals, photographers (ours since 2026-12-03, where the stage places people since 2026-12-04) and flip helpers; our in-car crew (ours since 2026-12-03, every car) | done | animals: original run; crowd: captures |
+| Rescue helicopter (ours since 2026-12-03, every stage), bird strike | done | bird strike: original run, clip orientation |
 | Rain and snow particles | done | - |
 | Windscreen, wipers | partial | crack normal map, camera dirt |
 | Night mode, render enhancements | done (ours) | - |
@@ -120,8 +120,16 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 
 ## Decisions
 
+- 2026-12-03 (user): the retail look (the renderer with `lighting` off) is removed: our lighting is the only way the
+  renderer draws. Its passes, shader branches, cloud faces and shadow light maps went; `--enhance lighting,cabin,
+  anisotropy,decals,water` and the saved `lighting` key are accepted and ignored ([renderer.md](renderer.md),
+  "Enhancements"; [standalone.md](standalone.md)).
+- 2026-12-03 (user): the windscreen's reflection of the cabin is removed (its mirror pass, about 1.2 ms a frame at
+  1080p, and the bulkhead drawn only in it): over a dark dash it barely showed, and the pass mirrored the printed sun
+  strip into itself. A curved-glass proof of concept (depth march, branch `render/windscreen-reflection-bake`) looked
+  the same to the eye ([renderer.md](renderer.md), "Windscreen and wipers").
 - 2026-12-01: the volumetric fog lands as an opt-in experimental first step (`Enhance::volumetrics`, `--enhance
-  volumetrics`, not in `all`, needs `lighting`; [renderer.md](renderer.md)): one lit froxel volume composited per
+  volumetrics`; since 2026-12-02 it is the only fog of `lighting`, the opt-in and the old shafts' pass gone; [renderer.md](renderer.md)): one lit froxel volume composited per
   pixel, replacing the height fog's near part and the light shafts when on, byte-identical off. Review fixed the
   clear-weather whiteout (the tables' up-irradiance overstated the horizon 8x: horizon ambient), the night beige
   (the stage lamps' share), the red night sky (no tail-lamp halo), the thin fog veil (the horizon read back from
@@ -129,10 +137,11 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
   fog carries god-rays and the trail; the cockpit liner keeps a +11 glare lift (open). The launcher's Graphics switch waits for the look follow-ups
   (per-froxel sky-LUT ambient, the shaded air's dimming of the frame).
 - 2026-12-01 (user): files identical across installs are read only from the embedded copy, never from disc
-  (embedded-only: `prime.lsp`, `nice_w`/`bad_w`/`track_w`/`times.ini`, `ai/ai.ini`, `aidrv.ini`, the complete
-  `TrackSettings.ini`); files installs modify stay install-first with the embedded copy as fallback
+  (embedded-only: `prime.lsp`, `nice_w`/`bad_w`/`track_w`/`times.ini`, `ai/ai.ini`, `aidrv.ini`; `TrackSettings.ini` until phase 6e, which stopped reading it); files installs modify stay install-first with the embedded copy as fallback
   (`Cars/Cars.ini`, `bstrings.eng`, `track-41_M.fnc`). What the retail file holds decides: used geometry is an
   asset and is never embedded.
+- 2026-12-03: `bstrings.eng` is embedded-only: the 1.02/RSF table differs from retail only in keys we never show
+  (`notes/standalone.md` "Standalone data layer").
 - 2026-12-01 (user): generated tables of small functional game data may be committed, with a generator script and a retail test (`prime_lsp.rs` first, `scripts/gen-prime-lsp.py`); assets (textures, models, animations, sounds, speech, binaries) are never committed.
 - 2026-11-21: the step-replay and snapshot stack is retired (`replay.py`, `replay-fpu`, `snapshot_reference.py`, `load_*_refs.py`, `compose_load.py`, `ngp_init_diff.py`, the snapshot data set, the Rust snapshot reader and its tests, the `round_trip` tool, the load tests' `RBR_LOAD_OUT` patches, `rbr-standalone --dump-image`). The recorded-drive gate is the oracle. The plugin's snapshot code (`RBRRecompSnapshot.txt`, `RBRRecompSessionSnaps.on`) is removed too; the committed load vectors (`crates/rbr-physics/tests/vectors`) stay as frozen references.
 - 2026-11-07 (user): an opt-in experimental physics, "ReRBR experimental (built on NGP 7)" (ours; the launcher's
@@ -159,7 +168,7 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
   Settings page does not offer it, `scripts/launcher.sh --physics experimental-brush` drives it for a session (unsaved).
 - 2026-11-03 (user): ReRBR needs no 1.02 patch: the 1.02 exe's data words it reads are committed, generated
   (`rbr_formats::exe_data`, `scripts/gen-exe-data.py`, [physics.md](physics.md#exe-data)); the patch's
-  `audio.ini` amps and its one script change are built in. The disc setup asks for the disc and NGP only.
+  `audio.ini` amps and its one script change are built in. The disc setup asked for the disc and NGP only (retired 2026-12-03 for the DVD import, [sources.md](sources.md)).
 - 2026-11-01 (user): development runs on one Linux x86_64 PC: no test machine, no ssh; the harness runs the original
   locally under Wine, its folders in `dev.env` ([verification.md](verification.md#dev-setup)).
 - 2026-11-01 (user): dawn and golden hour keep part of the low sun's warmth: the eye's white balance adapts less to

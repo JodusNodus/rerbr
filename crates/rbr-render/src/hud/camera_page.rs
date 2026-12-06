@@ -7,12 +7,12 @@
 //! Up and Down pick a row, Left and Right change it; the select acts on Reset and Done, and the back returns to the
 //! menu's first page.
 
-use super::pause::Nav;
 use crate::camera_prefs::{Cockpit, Nudges, CHASE_STEP, FOV_STEP, REACH, STEP, TILT_REACH, TILT_STEP};
 use crate::coords::FOV_RANGE_DEGREES;
 use crate::game_camera::Settings;
 use crate::views::{CarView, Nudge};
 use egui::{Align2, Color32, FontId, Pos2, Rect, Vec2};
+use rbr_input::nav::Nav;
 
 const PANEL: Color32 = Color32::from_rgba_premultiplied(10, 10, 12, 220);
 const TEXT: Color32 = Color32::from_gray(235);

@@ -124,6 +124,7 @@ pub fn objects_before_car(data: &Data, mem: &Mem, map: u32) -> Result<u32, Strin
     };
     let scripts = Scripts::open(data);
     let mut objects = DUMMY_OBJECTS;
+    let mut skipped = Vec::new();
     for i in 1..=5 {
         // `E01ResolveA` (0x43cdd0): the rally's folder's script, else the common one.
         let file = format!("load_car_flip{i}.lua");
@@ -135,8 +136,11 @@ pub fn objects_before_car(data: &Data, mem: &Mem, map: u32) -> Result<u32, Strin
         };
         match flip_objects(data, &text).map_err(|e| format!("{file} ({folder}): {e}"))? {
             Some(count) => objects += count,
-            None => eprintln!("flip spectators skipped: {file} ({folder}): a spectator model is not installed"),
+            None => skipped.push(file),
         }
+    }
+    if !skipped.is_empty() {
+        eprintln!("flip spectators skipped ({folder}): {}: a spectator model is not installed", skipped.join(", "));
     }
     Ok(objects)
 }

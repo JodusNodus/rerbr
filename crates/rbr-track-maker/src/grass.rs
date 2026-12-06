@@ -5,8 +5,8 @@
 //! same twice. Denser and taller beside what the line says is rough (shrubs and hedges, fences, walls), sparse where
 //! buildings stand near (mown), none on yards, drives, side-road stubs and buildings.
 use crate::verge::Station;
-use rbr_btb_writer::textures::Image;
 use rbr_btb_writer::trees::{Placed, Prototype};
+use rbr_image::Image;
 use std::collections::HashSet;
 use std::path::Path;
 

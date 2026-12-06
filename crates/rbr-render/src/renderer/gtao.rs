@@ -1,13 +1,13 @@
-//! Ground-truth ambient occlusion in place of the old contact shading ([`Enhance::lighting`](super::Enhance::lighting);
-//! ours, `gtao.wgsl`): half the frame's size, from the depth the prepass laid, resolved over its own history
+//! Ground-truth ambient occlusion in place of the old contact shading (ours,
+//! `gtao.wgsl`): half the frame's size, from the depth the prepass laid, resolved over its own history
 //! (reprojected by the previous frame's matrix, kept within the neighbours' range), into the texture the stage's
 //! draws read as their contact shading ([`SunMask`](super::sun_mask::SunMask)): the visibility, and the view distance
 //! it stands at for the stage's bilateral upsample.
 
-use super::pipelines::{texture_entry, TEXTURE};
+use super::pipelines::{texture_entry, Context, TEXTURE};
 use crate::gpu_util::{self, UNIFORM};
 use bytemuck::{bytes_of, Pod, Zeroable};
-use glam::Mat4;
+use glam::{DMat4, Mat4};
 use std::cell::Cell;
 
 pub(super) const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
@@ -22,6 +22,7 @@ const PHASES: u32 = 16;
 #[repr(C)]
 struct Run {
     previous: [[f32; 4]; 4],
+    relative: [[f32; 4]; 4],
     run: [f32; 4],
 }
 
@@ -70,18 +71,20 @@ impl Gtao {
     /// The passes over `frame_layout` and the sun mask's depth group `depth_layout`, at half of `size`.
     pub(super) fn new(
         device: &wgpu::Device,
-        shader: &wgpu::ShaderModule,
+        context: &Context,
         [frame_layout, depth_layout]: [&wgpu::BindGroupLayout; 2],
         size: (u32, u32),
     ) -> Gtao {
+        let (shader, constants) = (&context.shader, [("LOW_DETAIL", context.low_detail)]);
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("gtao"),
             entries: &[texture_entry(14, TEXTURE), texture_entry(15, TEXTURE), texture_entry(16, UNIFORM)],
         });
         let layouts = [frame_layout, &layout, depth_layout];
         let targets = [Some(FORMAT.into())];
-        let pipeline =
-            |entry| gpu_util::full_screen_pipeline(device, entry, shader, ("vs_sky", entry), &layouts, &targets, &[]);
+        let pipeline = |entry| {
+            gpu_util::full_screen_pipeline(device, entry, shader, ("vs_sky", entry), &layouts, &targets, &constants)
+        };
         let uniform = gpu_util::uniform_buffer(device, "gtao", std::mem::size_of::<Run>());
         Gtao {
             raw_pipeline: pipeline("fs_gtao"),
@@ -142,6 +145,7 @@ impl Gtao {
         self.frame.set(n.wrapping_add(1));
         let run = Run {
             previous: previous.unwrap_or(view_projection).to_cols_array_2d(),
+            relative: relative_inverse(view_projection).to_cols_array_2d(),
             run: [(n % PHASES + 1) as f32, RADIUS, POWER, f32::from(u8::from(previous.is_none()))],
         };
         queue.write_buffer(&self.uniform, 0, bytes_of(&run));
@@ -206,6 +210,14 @@ impl History {
         };
         History { groups: [group(&history), group(raw)], texture }
     }
+}
+
+/// The clip space to the eye's offset (the world's axes, the eye at the origin), worked out in `f64`: rebuilt in the
+/// world's `f32` far out on a stage, a near face's millimetre steps (the bonnet a metre off) round into a grid of false
+/// occlusion.
+fn relative_inverse(view_projection: Mat4) -> Mat4 {
+    let eye = crate::camera::eye(view_projection).as_dvec3();
+    (view_projection.as_dmat4() * DMat4::from_translation(eye)).inverse().as_mat4()
 }
 
 const ATTACHMENT: wgpu::TextureUsages =

@@ -50,8 +50,7 @@ impl Form {
         }
         let home = self.here();
         let numbers = self.catalog.maps.iter().chain(&self.catalog.unlisted).map(|m| m.number).collect();
-        let weather = self.data.resolve("Maps\\TrackSettings.ini");
-        let known = Known { numbers, weather, cars: self.skin_targets() };
+        let known = Known { numbers, cars: self.skin_targets() };
         self.start_run(move |report, cancel| super::run(&home, &known, &paths, report, cancel));
     }
 
@@ -142,7 +141,7 @@ impl Form {
             _ => None,
         });
         if let Some(disc) = disc {
-            self.disc_setup.set_disc(&disc);
+            self.sources_ui.offer(disc);
             self.page = Page::Settings;
         }
         self.show_import(outcomes);
@@ -173,7 +172,7 @@ impl Form {
                 }
             }
             Goto::Disc(disc) => {
-                self.disc_setup.set_disc(disc);
+                self.sources_ui.offer(disc.clone());
                 self.page = Page::Settings;
             }
             _ => self.page = goto.page().map_or(self.page, |(page, _)| page),

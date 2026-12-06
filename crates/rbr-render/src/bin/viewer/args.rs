@@ -2,24 +2,25 @@
 
 use glam::Vec3;
 use rbr_formats::car_pack;
+use rbr_input::bindings::Bindings;
+use rbr_input::ffb;
+use rbr_input::nav::Nav;
+use rbr_input::shifter::CarBox;
 use rbr_render::atmosphere::{Clouds, Fog, Rain};
-use rbr_render::bindings::Bindings;
 use rbr_render::camera::FreeFly;
 use rbr_render::coords;
 use rbr_render::damage::{self, Zones};
-use rbr_render::ffb;
 use rbr_render::ghost;
 use rbr_render::glass;
 use rbr_render::hud::layout::{Layout, SCALES};
 use rbr_render::hud::model::STACK_MAX;
-use rbr_render::hud::pause::Nav;
+use rbr_render::hud::pace::{CardMode, PaceCard, CARD_SCALES};
 use rbr_render::hud::Parts;
 use rbr_render::mirrors::Rate;
 use rbr_render::playback::CHASE_FOV_DEGREES;
 use rbr_render::present::Present;
 use rbr_render::relight;
 use rbr_render::renderer::{AntiAliasing, DebugView, Detail, Enhance, ReflectionScale, Reflections};
-use rbr_render::shifter::CarBox;
 use rbr_render::stage::{Selection, Sky, Wear, Weather};
 use rbr_render::triple::{Curved, Rig, Screens};
 use rbr_render::views::CarView;
@@ -106,8 +107,9 @@ pub struct Args {
     /// `--default-bank`: a pack car with an FMOD bank plays the generated default bank instead (a pack car
     /// without one always does), for A/B renders.
     pub default_bank: bool,
-    /// `--codriver-mod`: a Pacenote plugin's co-driver in place of 1.02's (`rbr_sound::custom_codriver`).
-    pub codriver_mod: Option<CodriverMod>,
+    /// `--codriver-mod`: the Pacenote plugin whose co-driver says the notes (`rbr_sound::custom_codriver`); without it
+    /// the built-in pack.
+    pub codriver_mod: Option<rbr_sound::custom_codriver::Choice>,
     /// `--crack`: damage events (code, functor index) that crack the windows.
     pub cracks: Vec<(u32, u32)>,
     /// `--textures`: a texture pack replacing stage and car textures.
@@ -117,7 +119,7 @@ pub struct Args {
     pub upscale: Option<PathBuf>,
     /// `--cache DIR`: what the load works out and keeps between loads ([`rbr_render::foliage::use_cache`]).
     pub cache: Option<PathBuf>,
-    /// `--enhance`: renderer additions beyond the game's look; `--mirrors` the cockpit's mirrors; `--reflection-rate`
+    /// `--enhance`: the renderer's options ([`Enhance::NAMES`]); `--mirrors` the cockpit's mirrors; `--reflection-rate`
     /// and `--reflection-res` how often the dynamic reflections update and at what resolution (by `--detail` when not
     /// given: high every 3rd frame at 50 %, ultra every frame at 100 %); `--anti-aliasing` the frame's anti-aliasing;
     /// `--reflections` the screen-space reflections; `--detail` the additions' detail.
@@ -130,7 +132,7 @@ pub struct Args {
     /// stage's road, `relight::Clock::best`); `--clock` over it.
     pub sun: Option<relight::Moment>,
     pub relight: bool,
-    /// `--fog off|light|heavy`: our fog over the section's (`Atmosphere::fog`; with `--enhance lighting`).
+    /// `--fog off|light|heavy`: our fog over the section's (`Atmosphere::fog`).
     pub fog: Option<Fog>,
     /// `--clouds clear|partly|light|heavy`: our cloud cover over the section's (`Atmosphere::clouds`).
     pub clouds: Option<Clouds>,
@@ -181,8 +183,6 @@ pub struct Args {
     pub quit_after: Option<(f32, QuitFrom)>,
     /// `--no-fences` clears it.
     pub fences: bool,
-    /// `--retail-fences`: read the fence textures from fence.dat (development A/B), not ours.
-    pub retail_fences: bool,
     /// The working dials of a community car with RBRHUD gauges (`rbr_render::dials`); `--no-dials` clears it. `--gauge-mode N`:
     /// the gauge mode they start in (1 on; the gauge mode key cycles it).
     pub dials: bool,
@@ -198,8 +198,6 @@ pub struct Args {
     /// `--pause-menu MOVES`: the screenshot shows the pause menu, opened and then moved through `MOVES` (`u` up, `d`
     /// down, `l` left, `r` right, `e` select, `b` back; `-` none).
     pub pause_menu: Option<Vec<Nav>>,
-    /// `--retail-pace-icons`: the install's pace sprites in place of our vector icons (development A/B).
-    pub retail_pace_icons: bool,
     /// `--no-hud`, `--mph`, `--fps`, `--pace-stack`, `--hud-hide` and `--hud-show`.
     pub hud: HudOptions,
     /// `--ghost`, `--save-ghost`, `--best-ghost` and `--ghost-weather`.
@@ -214,7 +212,7 @@ pub struct Args {
     /// `--car-gearbox`: the car's gearbox for the advanced H-shifter; `--grind-sound`: its grind.
     pub car_gearbox: Option<CarBox>,
     pub grind_sound: Option<PathBuf>,
-    /// `--car-lock DEG`: the car's lock-to-lock rotation (`rbr_render::wheel_rotation::car_degrees` of its setup), the
+    /// `--car-lock DEG`: the car's lock-to-lock rotation (`rbr_input::wheel_rotation::car_degrees` of its setup), the
     /// wheel's when the rotation is per car.
     pub car_lock: Option<u16>,
 }
@@ -226,31 +224,6 @@ pub fn callout_time(command: &[String]) -> f32 {
         .position(|a| a == "--callout-distance")
         .and_then(|i| command.get(i + 1)?.parse().ok())
         .unwrap_or(rbr_gameplay::markers::MarkerSettings::default().callout_distance)
-}
-
-/// `--codriver-mod DIR` and its options: the plugin folder, `--codriver-voice` (else `PaceNote.ini`'s),
-/// `--codriver-style` and `--codriver-ranges` (else `Rbr.ini`), and the stage's `--pacenotes` file (else its `.dls`).
-#[derive(Debug, Clone, PartialEq)]
-pub struct CodriverMod {
-    pub plugin: PathBuf,
-    pub voice: Option<String>,
-    pub style: String,
-    pub ranges: String,
-    pub notes: Option<PathBuf>,
-}
-
-impl CodriverMod {
-    /// The co-driver it names, with `--codriver-voice` else `PaceNote.ini`'s voice; `None` (on stderr) without one.
-    pub fn choice(&self) -> Option<rbr_sound::custom_codriver::Choice> {
-        let voice = self.voice.clone().or_else(|| rbr_formats::pacenote::codriver::settings(&self.plugin).voice);
-        let Some(voice) = voice else {
-            eprintln!("viewer: co-driver mod: no voice (PaceNote.ini names none)");
-            return None;
-        };
-        let (plugin, style, ranges, notes) =
-            (self.plugin.clone(), self.style.clone(), self.ranges.clone(), self.notes.clone());
-        Some(rbr_sound::custom_codriver::Choice { plugin, voice, style, ranges, notes })
-    }
 }
 
 /// What `--quit-after`'s seconds count from.
@@ -272,12 +245,129 @@ pub struct HudOptions {
     pub fps: bool,
     /// `--pace-stack N`: the pace stack's notes (`PN_STACK`, 0 to 8 here, 4 in the game; 0, its default, hides it).
     pub stack: u8,
+    /// `--pace-card off|card|then`, `--pace-card-scale PERCENT`: the pace card (ours, `rbr_render::hud::pace`).
+    pub card: PaceCard,
     /// `--hud-hide LIST`, `--hud-show LIST`: the HUD's parts shown (`rbr_render::hud::Part`), all but the telemetry by
     /// default.
     pub parts: Parts,
     /// `--hud-layout PART:X,Y;...`, `--hud-scale PERCENT`: where the parts stand and how large
     /// (`rbr_render::hud::layout`).
     pub layout: Layout,
+}
+
+impl Default for HudOptions {
+    fn default() -> Self {
+        HudOptions {
+            show: true,
+            mph: false,
+            fps: false,
+            stack: 0,
+            card: PaceCard::default(),
+            parts: Parts::default(),
+            layout: Layout::default(),
+        }
+    }
+}
+
+/// The options without flags: the viewer's defaults. `codriver_mod` stays `None` here; [`parse_args`] resolves the
+/// built-in pack.
+impl Default for Args {
+    fn default() -> Self {
+        Args {
+            stage: None,
+            stage_place: (None, None, String::new(), false),
+            car: None,
+            rsf_car: None,
+            car_year: None,
+            pack_car: car_pack::Flags::default(),
+            drive: None,
+            at: None,
+            at_periods: 1,
+            at_drive: None,
+            live: None,
+            bindings: Bindings::default(),
+            ffb: ffb::Options::default(),
+            bindings_file: None,
+            screenshot: None,
+            video: None,
+            video_fps: 60.0,
+            video_span: None,
+            camera: None,
+            edit: None,
+            review: None,
+            review_pins: Vec::new(),
+            serve: None,
+            headless: false,
+            watch: false,
+            props_index: None,
+            tree_set: None,
+            map_data: None,
+            flyby: None,
+            size: None,
+            fov: coords::FOV_DEGREES.to_radians(),
+            chase_fov: CHASE_FOV_DEGREES.to_radians(),
+            cameras: None,
+            selection: Selection::default(),
+            view: None,
+            damage: None,
+            sound: true,
+            volume: 1.0,
+            volumes: rbr_sound::mixer::Volumes::default(),
+            codriver: true,
+            default_bank: false,
+            codriver_mod: None,
+            cracks: Vec::new(),
+            textures: None,
+            upscale: None,
+            cache: None,
+            enhance: Enhance::default(),
+            clock: None,
+            sun: None,
+            relight: true,
+            fog: None,
+            clouds: None,
+            precipitation: None,
+            render_scale: 1.0,
+            present: Present::default(),
+            max_fps: None,
+            pacing: true,
+            fullscreen: false,
+            screens: None,
+            screen_aspect: None,
+            triple_monitors: None,
+            hdr: false,
+            title: None,
+            particles: true,
+            frames: 0,
+            profile: false,
+            perf_log: None,
+            sequence: 0,
+            sequence_step: 1,
+            time: 0.0,
+            birdstrike: false,
+            rescue_at: None,
+            seed: 0,
+            quit_after: None,
+            fences: true,
+            dials: true,
+            gauge_mode: 1,
+            hide_wheel: false,
+            roadside: true,
+            wipers: glass::model::Switch::default(),
+            look_back: false,
+            pause_menu: None,
+            hud: HudOptions::default(),
+            ghost: None,
+            save_ghost: None,
+            best_ghost: None,
+            save_replay: None,
+            replay: None,
+            ghost_weather: Default::default(),
+            car_gearbox: None,
+            grind_sound: None,
+            car_lock: None,
+        }
+    }
 }
 
 /// `--help`'s text.
@@ -302,14 +392,14 @@ pub const USAGE: &str = "usage: RBR_DATA=<install> [RBR_PATCH=<patch>] viewer [S
               --triple DIAGONAL,BEZEL,DISTANCE[,ANGLE|auto] (inches, mm, cm, degrees)  --triple-monitors LEFT,CENTRE,RIGHT
               --curved DIAGONAL,RADIUS,DISTANCE (inches, mm, cm)  --screen-aspect W:H|DECIMAL
               --title TEXT  --pause-menu MOVES  --debug-view MODE
-  look:       --weather dry|damp|wet  --wear new|normal|worn  --sky SECTION  --fog off|light|heavy  --wipers off|intermittent|continuous|auto
+  look:       --weather dry|damp|wet  --wear new|normal|worn  --sky ROW  --fog off|light|heavy  --wipers off|intermittent|continuous|auto
               --clouds clear|partly|light|heavy  --precipitation none|light|moderate|heavy
               --present mailbox|fifo|immediate  --max-fps N  --pacing on|off  --hdr
-              --enhance LIST  --mirrors on|off  --reflection-rate 1|2|3  --reflection-res 50|75|100  --anti-aliasing taa|off  --reflections high|medium|low|off  --detail high|ultra  --render-scale S  --textures DIR  --upscale-textures DIR  --cache DIR  --no-particles  --no-fences  --retail-fences  --no-dials  --gauge-mode N  --hide-wheel
+              --enhance LIST  --mirrors on|off  --reflection-rate 1|2|3|off  --reflection-res 50|75|100  --anti-aliasing taa|off  --reflections high|medium|low|off  --detail low|high|ultra  --render-scale S  --textures DIR  --upscale-textures DIR  --cache DIR  --no-particles  --no-fences  --no-dials  --gauge-mode N  --hide-wheel
               --clock HH:MM  --sun best|golden|midday|dusk|night  --no-relight
   sound, HUD: --no-sound  --no-roadside  --volume V  --volumes E,C,F,T  --no-codriver  --default-bank  --no-hud  --mph  --fps
               --codriver-mod DIR  --codriver-voice NAME  --codriver-style FILE  --codriver-ranges FILE  --pacenotes FILE
-              --retail-pace-icons  --pace-stack N  --hud-hide clock,progress,pace,splits,dash,inputs,car,messages  --hud-show tyres,trace
+              --pace-card off|card|then  --pace-card-scale 50..200  --pace-stack N  --hud-hide clock,progress,pace,splits,dash,inputs,car,messages  --hud-show tyres,trace
               --hud-layout PART:X,Y;...  --hud-scale 50..200
   events:     --birdstrike  --rescue-at STEP  --seed N
   runs:       --screenshot PNG  --video FILE[.webp]  --video-fps N  --video-span FROM,TO  --frames N  --profile  --perf-log DIR  --sequence N  --sequence-step N  --time S  --quit-after S|go+S|end+S
@@ -329,98 +419,18 @@ pub fn parse_aspect(text: &str) -> Option<f32> {
 }
 
 pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
-    let mut stage = None;
-    let mut car = None;
-    let mut rsf_car = None;
-    let mut pack_car = car_pack::Flags::default();
-    let mut car_year = None;
-    let mut drive = None;
-    let mut at = None;
-    let mut live: Option<Vec<String>> = None;
-    let mut bindings = Bindings::default();
-    let mut ffb_options = ffb::Options::default();
-    let mut bindings_file = None;
-    let mut screenshot = None;
-    let mut video = None;
-    let mut video_fps = 60.0;
-    let mut video_span = None;
-    let mut camera = None;
-    let mut edit = None;
-    let mut review = None;
-    let mut review_pins = Vec::new();
-    let (mut serve, mut headless, mut watch) = (None, false, false);
+    let mut a = Args::default();
+    // Parsed into `a.screens`, `a.enhance` and `a.codriver_mod` after the loop.
+    let (mut triple, mut curved) = (None, None);
     let mut fov_given = false;
-    let mut props_index = None;
-    let mut tree_set = None;
-    let mut map_data = None;
-    let mut flyby = None;
-    let mut at_periods = 1;
-    let mut size = None;
-    let mut fov = coords::FOV_DEGREES;
-    let mut chase_fov = CHASE_FOV_DEGREES;
-    let mut triple = None;
-    let mut triple_monitors = None;
-    let mut curved = None;
-    let mut screen_aspect = None;
-    let mut cameras = None;
-    let mut selection = Selection::default();
-    let mut view = None;
-    let mut damage = None;
-    let mut cracks = Vec::new();
-    let mut textures = None;
-    let mut upscale = None;
-    let mut cache = None;
     let mut enhance = Enhance::default();
     let mut mirrors = false;
     let (mut mirrors_rate, mut reflection_rate, mut reflection_scale) = (None, None, None);
     let mut anti_aliasing = AntiAliasing::default();
     let mut reflections = Reflections::default();
     let mut detail = Detail::default();
-    let (mut clock, mut sun, mut relight) = (None, None, true);
-    let mut fog = None;
-    let mut clouds = None;
-    let mut precipitation = None;
-    let mut render_scale = 1.0;
-    let mut present = Present::default();
-    let mut max_fps = None;
-    let mut pacing = true;
-    let mut particles = true;
-    let (mut ghost, mut save_ghost, mut best_ghost, mut ghost_weather) = (None, None, None, Default::default());
-    let (mut save_replay, mut replay) = (None, None);
-    let (mut sound, mut volume, mut codriver) = (true, 1.0, true);
-    let mut default_bank = false;
-    let mut volumes = rbr_sound::mixer::Volumes::default();
-    let (mut codriver_mod, mut codriver_voice, mut pacenotes) = (None, None, None);
-    let mut codriver_style = rbr_sound::custom_codriver::DEFAULT_STYLE.to_owned();
-    let mut codriver_ranges = rbr_sound::custom_codriver::DEFAULT_RANGES.to_owned();
-    let mut frames = 0;
-    let mut sequence = 0;
-    let mut sequence_step = 1;
-    let mut profile = false;
-    let mut perf_log = None;
-    let mut time = 0.0;
-    let mut birdstrike = false;
-    let mut rescue_at = None;
-    let mut seed = 0;
-    let mut quit_after = None;
-    let mut fences = true;
-    let mut retail_fences = false;
-    let mut dials = true;
-    let mut gauge_mode = 1;
-    let mut hide_wheel = false;
-    let mut roadside = true;
-    let mut wipers = glass::model::Switch::default();
-    let mut look_back = false;
-    let mut fullscreen = false;
-    let mut hdr = false;
-    let mut title = None;
-    let mut pause_menu = None;
-    let mut retail_pace_icons = false;
-    let mut hud =
-        HudOptions { show: true, mph: false, fps: false, stack: 0, parts: Parts::default(), layout: Layout::default() };
-    let mut at_drive = None;
-    let (mut car_gearbox, mut grind_sound, mut car_lock) = (None, None, None);
     let mut debug_view = DebugView::default();
+    let mut choice = rbr_sound::custom_codriver::Choice::default();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--help" | "-h" => {
@@ -431,18 +441,17 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                 println!("viewer {}", env!("CARGO_PKG_VERSION"));
                 std::process::exit(0);
             }
-            "--no-particles" => particles = false,
-            "--no-fences" => fences = false,
-            "--retail-fences" => retail_fences = true,
-            "--no-dials" => dials = false,
-            "--hide-wheel" => hide_wheel = true,
-            "--no-roadside" => roadside = false,
+            "--no-particles" => a.particles = false,
+            "--no-fences" => a.fences = false,
+            "--no-dials" => a.dials = false,
+            "--hide-wheel" => a.hide_wheel = true,
+            "--no-roadside" => a.roadside = false,
             "--gauge-mode" => {
                 let value = args.next().ok_or("--gauge-mode needs a mode, 1 on")?;
-                gauge_mode = value.parse().ok().filter(|&n| n >= 1).ok_or(format!("--gauge-mode {value}: 1 on"))?;
+                a.gauge_mode = value.parse().ok().filter(|&n| n >= 1).ok_or(format!("--gauge-mode {value}: 1 on"))?;
             }
-            "--look-back" => look_back = true,
-            "--fullscreen" => fullscreen = true,
+            "--look-back" => a.look_back = true,
+            "--fullscreen" => a.fullscreen = true,
             "--triple" => {
                 let value = args.next().ok_or("--triple needs DIAGONAL,BEZEL,DISTANCE[,ANGLE]")?;
                 triple = Some(Rig::parse(&value).ok_or_else(|| {
@@ -457,7 +466,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
             }
             "--screen-aspect" => {
                 let value = args.next().ok_or("--screen-aspect needs W:H or a decimal")?;
-                screen_aspect = Some(
+                a.screen_aspect = Some(
                     parse_aspect(&value)
                         .ok_or_else(|| format!("--screen-aspect {value}: needs W:H or a decimal above 0"))?,
                 );
@@ -466,10 +475,10 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                 let value = args.next().ok_or("--triple-monitors needs LEFT,CENTRE,RIGHT")?;
                 let names: Vec<String> = value.split(',').map(|name| name.trim().to_owned()).collect();
                 let names = <[String; 3]>::try_from(names).ok().filter(|names| names.iter().all(|n| !n.is_empty()));
-                triple_monitors = Some(names.ok_or_else(|| format!("--triple-monitors {value}: needs three names"))?);
+                a.triple_monitors = Some(names.ok_or_else(|| format!("--triple-monitors {value}: needs three names"))?);
             }
-            "--hdr" => hdr = true,
-            "--title" => title = Some(args.next().ok_or("--title needs a text")?),
+            "--hdr" => a.hdr = true,
+            "--title" => a.title = Some(args.next().ok_or("--title needs a text")?),
             "--pause-menu" => {
                 let value = args.next().ok_or("--pause-menu needs moves (u, d, l, r, e, b) or -")?;
                 let nav = |c| match c {
@@ -481,24 +490,24 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                     'b' => Ok(Nav::Back),
                     c => Err(format!("--pause-menu: {c}?")),
                 };
-                pause_menu = Some(value.chars().filter(|&c| c != '-').map(nav).collect::<Result<_, _>>()?);
+                a.pause_menu = Some(value.chars().filter(|&c| c != '-').map(nav).collect::<Result<_, _>>()?);
             }
             "--wipers" => {
                 let value = args.next().ok_or("--wipers needs off, intermittent, continuous or auto")?;
-                wipers = glass::model::Switch::parse(&value).ok_or(format!("--wipers: {value}?"))?;
+                a.wipers = glass::model::Switch::parse(&value).ok_or(format!("--wipers: {value}?"))?;
             }
-            "--save-replay" => save_replay = Some(PathBuf::from(args.next().ok_or("--save-replay needs a file")?)),
-            "--replay" => replay = Some(PathBuf::from(args.next().ok_or("--replay needs a file")?)),
-            "--ghost" => ghost = Some(PathBuf::from(args.next().ok_or("--ghost needs a ghost file")?)),
-            "--save-ghost" => save_ghost = Some(PathBuf::from(args.next().ok_or("--save-ghost needs a file")?)),
-            "--best-ghost" => best_ghost = Some(PathBuf::from(args.next().ok_or("--best-ghost needs a file")?)),
+            "--save-replay" => a.save_replay = Some(PathBuf::from(args.next().ok_or("--save-replay needs a file")?)),
+            "--replay" => a.replay = Some(PathBuf::from(args.next().ok_or("--replay needs a file")?)),
+            "--ghost" => a.ghost = Some(PathBuf::from(args.next().ok_or("--ghost needs a ghost file")?)),
+            "--save-ghost" => a.save_ghost = Some(PathBuf::from(args.next().ok_or("--save-ghost needs a file")?)),
+            "--best-ghost" => a.best_ghost = Some(PathBuf::from(args.next().ok_or("--best-ghost needs a file")?)),
             "--ghost-weather" => {
-                ghost_weather = ghost::parse_weather(&args.next().ok_or("--ghost-weather needs eight words")?)?
+                a.ghost_weather = ghost::parse_weather(&args.next().ok_or("--ghost-weather needs eight words")?)?
             }
-            "--video" => video = Some(PathBuf::from(args.next().ok_or("--video needs a path")?)),
+            "--video" => a.video = Some(PathBuf::from(args.next().ok_or("--video needs a path")?)),
             "--video-fps" => {
                 let value = args.next().ok_or("--video-fps needs a rate")?;
-                video_fps = value
+                a.video_fps = value
                     .parse()
                     .ok()
                     .filter(|r: &f32| r.is_finite() && *r > 0.0)
@@ -509,13 +518,13 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                 let (from, to) = value.split_once(',').ok_or(format!("--video-span {value}: needs FROM,TO"))?;
                 let parsed = |s: &str| s.parse::<f32>().ok().filter(|n| n.is_finite());
                 match (parsed(from), parsed(to)) {
-                    (Some(from), Some(to)) if from >= 0.0 && to > from => video_span = Some((from, to)),
+                    (Some(from), Some(to)) if from >= 0.0 && to > from => a.video_span = Some((from, to)),
                     _ => return Err(format!("--video-span {value}: needs FROM,TO seconds with 0 <= FROM < TO")),
                 }
             }
             "--screenshot" => {
                 let path = args.next().ok_or("--screenshot needs a path")?;
-                screenshot = Some(PathBuf::from(path));
+                a.screenshot = Some(PathBuf::from(path));
             }
             "--camera" => {
                 let value = args.next().ok_or("--camera needs ex,ey,ez,fx,fy,fz")?;
@@ -527,89 +536,91 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                 let [ex, ey, ez, fx, fy, fz] = numbers[..] else {
                     return Err(format!("--camera {value}: needs six numbers"));
                 };
-                camera = Some(FreeFly::looking_along(Vec3::new(ex, ey, ez), Vec3::new(fx, fy, fz)));
+                a.camera = Some(FreeFly::looking_along(Vec3::new(ex, ey, ez), Vec3::new(fx, fy, fz)));
             }
-            "--review" => review = Some(PathBuf::from(args.next().ok_or("--review needs a file")?)),
-            "--serve" => serve = Some(PathBuf::from(args.next().ok_or("--serve needs a socket path")?)),
-            "--headless" => headless = true,
-            "--watch" => watch = true,
-            "--review-pin" => review_pins.push(args.next().ok_or("--review-pin needs S[@X,Y][=TEXT]")?),
-            "--edit" => edit = Some(PathBuf::from(args.next().ok_or("--edit needs a file")?)),
-            "--props-index" => props_index = Some(PathBuf::from(args.next().ok_or("--props-index needs a file")?)),
-            "--tree-set" => tree_set = Some(PathBuf::from(args.next().ok_or("--tree-set needs a file")?)),
-            "--map-data" => map_data = Some(PathBuf::from(args.next().ok_or("--map-data needs a folder")?)),
+            "--review" => a.review = Some(PathBuf::from(args.next().ok_or("--review needs a file")?)),
+            "--serve" => a.serve = Some(PathBuf::from(args.next().ok_or("--serve needs a socket path")?)),
+            "--headless" => a.headless = true,
+            "--watch" => a.watch = true,
+            "--review-pin" => a.review_pins.push(args.next().ok_or("--review-pin needs S[@X,Y][=TEXT]")?),
+            "--edit" => a.edit = Some(PathBuf::from(args.next().ok_or("--edit needs a file")?)),
+            "--props-index" => a.props_index = Some(PathBuf::from(args.next().ok_or("--props-index needs a file")?)),
+            "--tree-set" => a.tree_set = Some(PathBuf::from(args.next().ok_or("--tree-set needs a file")?)),
+            "--map-data" => a.map_data = Some(PathBuf::from(args.next().ok_or("--map-data needs a folder")?)),
             "--flyby" => {
                 let value = args.next().ok_or("--flyby needs ahead,side,height")?;
                 let numbers = value.split(',').map(str::parse).collect::<Result<Vec<f32>, _>>();
                 let numbers = numbers.map_err(|e| format!("--flyby {value}: {e}"))?;
-                flyby =
+                a.flyby =
                     Some(<[f32; 3]>::try_from(numbers).map_err(|_| format!("--flyby {value}: needs three numbers"))?);
             }
             "--size" => {
                 let value = args.next().ok_or("--size needs WxH")?;
                 let parsed = value.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
-                size = Some(parsed.ok_or_else(|| format!("--size {value}: needs WxH"))?);
+                a.size = Some(parsed.ok_or_else(|| format!("--size {value}: needs WxH"))?);
             }
             "--fov" => {
                 let value = args.next().ok_or("--fov needs degrees")?;
                 let range = coords::FOV_RANGE_DEGREES;
                 let degrees = value.parse().ok().filter(|degrees| range.contains(degrees));
-                fov_given = true;
-                fov = degrees
+                let degrees: f32 = degrees
                     .ok_or_else(|| format!("--fov {value}: needs {} to {} degrees", range.start(), range.end()))?;
+                a.fov = degrees.to_radians();
+                fov_given = true;
             }
             "--chase-fov" => {
                 let value = args.next().ok_or("--chase-fov needs degrees")?;
                 let range = coords::FOV_RANGE_DEGREES;
-                chase_fov = value.parse().ok().filter(|degrees| range.contains(degrees)).ok_or_else(|| {
+                let degrees: f32 = value.parse().ok().filter(|degrees| range.contains(degrees)).ok_or_else(|| {
                     format!("--chase-fov {value}: needs {} to {} degrees", range.start(), range.end())
                 })?;
+                a.chase_fov = degrees.to_radians();
             }
-            "--cameras" => cameras = Some(PathBuf::from(args.next().ok_or("--cameras needs a file")?)),
+            "--cameras" => a.cameras = Some(PathBuf::from(args.next().ok_or("--cameras needs a file")?)),
             "--view" => {
                 let value = args.next().ok_or("--view needs a view name")?;
-                view = Some(CarView::parse(&value).ok_or_else(|| {
+                a.view = Some(CarView::parse(&value).ok_or_else(|| {
                     let names: Vec<&str> = CarView::ALL.iter().map(|v| v.name()).collect();
                     format!("unknown view {value}; use {}", names.join(", "))
                 })?);
             }
             "--car" => {
                 let name = args.next().ok_or("--car needs a car name")?;
-                car = Some(name);
+                a.car = Some(name);
             }
-            "--rsf-car" => rsf_car = Some(args.next().ok_or("--rsf-car needs a pack or an id")?),
+            "--rsf-car" => a.rsf_car = Some(args.next().ok_or("--rsf-car needs a pack or an id")?),
             "--car-year" => {
                 let value = args.next().ok_or("--car-year needs a year")?;
-                car_year = Some(value.parse().map_err(|_| format!("--car-year: {value} is not a year"))?);
+                a.car_year = Some(value.parse().map_err(|_| format!("--car-year: {value} is not a year"))?);
             }
             flag @ ("--car-pack" | "--car-model" | "--car-bank" | "--car-key" | "--car-skin") => {
                 let value = args.next().ok_or(format!("{flag} needs a value"))?;
-                assert!(pack_car.take(flag, &value));
+                assert!(a.pack_car.take(flag, &value));
             }
             "--drive" => {
                 let path = args.next().ok_or("--drive needs a recording file")?;
-                drive = Some(PathBuf::from(path));
+                a.drive = Some(PathBuf::from(path));
             }
             "--live" => {
-                live = Some(args.by_ref().collect());
+                a.live = Some(args.by_ref().collect());
             }
             "--bindings" => {
                 let path = args.next().ok_or("--bindings needs a file")?;
                 let text = std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;
-                bindings = Bindings::parse(&text);
-                ffb_options = ffb::Options::parse(&text);
-                bindings_file = Some(PathBuf::from(path));
+                a.bindings = Bindings::parse(&text);
+                a.ffb = ffb::Options::parse(&text);
+                a.bindings_file = Some(PathBuf::from(path));
             }
             "--car-gearbox" => {
                 let value = args.next().ok_or("--car-gearbox needs synchro, dog or sequential")?;
-                car_gearbox =
+                a.car_gearbox =
                     Some(CarBox::parse_arg(&value).ok_or(format!("--car-gearbox {value}: synchro|dog|sequential"))?);
             }
             "--car-lock" => {
                 let value = args.next().ok_or("--car-lock needs degrees")?;
-                car_lock = Some(value.parse().map_err(|_| format!("--car-lock {value}: degrees"))?);
+                a.car_lock = Some(value.parse().map_err(|_| format!("--car-lock {value}: degrees"))?);
             }
-            "--grind-sound" => grind_sound = Some(PathBuf::from(args.next().ok_or("--grind-sound needs a WAV")?)),
+            "--grind-sound" => a.grind_sound = Some(PathBuf::from(args.next().ok_or("--grind-sound needs a WAV")?)),
             "--debug-view" => {
                 let value = args.next().ok_or("--debug-view needs a mode")?;
                 debug_view = DebugView::parse(&value)
@@ -617,11 +628,11 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
             }
             "--damage" => {
                 let value = args.next().ok_or("--damage needs zone:value pairs")?;
-                damage = Some(damage::parse_zones(&value).map_err(|e| format!("--damage: {e}"))?);
+                a.damage = Some(damage::parse_zones(&value).map_err(|e| format!("--damage: {e}"))?);
             }
             "--crack" => {
                 let value = args.next().ok_or("--crack needs code:index pairs")?;
-                cracks = damage::parse_events(&value).map_err(|e| format!("--crack: {e}"))?;
+                a.cracks = damage::parse_events(&value).map_err(|e| format!("--crack: {e}"))?;
             }
             "--mirrors" => {
                 let value = args.next().ok_or("--mirrors needs on or off")?;
@@ -633,8 +644,9 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                 };
             }
             "--reflection-rate" => {
-                let value = args.next().ok_or("--reflection-rate needs 1, 2 or 3")?;
-                reflection_rate = Some(Rate::parse(&value).ok_or(format!("--reflection-rate {value}: 1, 2 or 3"))?);
+                let value = args.next().ok_or("--reflection-rate needs 1, 2, 3 or off")?;
+                reflection_rate =
+                    Some(Rate::parse(&value).ok_or(format!("--reflection-rate {value}: 1, 2, 3 or off"))?);
             }
             "--reflection-res" => {
                 let value = args.next().ok_or("--reflection-res needs 50, 75 or 100")?;
@@ -651,34 +663,34 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                     Reflections::parse(&value).ok_or(format!("--reflections {value}: high, medium, low or off"))?;
             }
             "--detail" => {
-                let value = args.next().ok_or("--detail needs high or ultra")?;
-                detail = Detail::parse(&value).ok_or(format!("--detail {value}: high or ultra"))?;
+                let value = args.next().ok_or("--detail needs low, high or ultra")?;
+                detail = Detail::parse(&value).ok_or(format!("--detail {value}: low, high or ultra"))?;
             }
             "--enhance" => {
                 let value = args.next().ok_or("--enhance needs a list")?;
                 enhance = Enhance::parse(&value)
                     .ok_or_else(|| format!("--enhance {value}: use all or {}", Enhance::NAMES.join(", ")))?;
             }
-            "--no-relight" => relight = false,
+            "--no-relight" => a.relight = false,
             "--clock" => {
                 let value = args.next().ok_or("--clock needs HH:MM")?;
                 let hour = value
                     .split_once(':')
                     .and_then(|(h, m)| Some(h.parse::<f32>().ok()? + m.parse::<f32>().ok()? / 60.0))
                     .ok_or(format!("--clock {value}: use HH:MM"))?;
-                clock = Some(hour);
+                a.clock = Some(hour);
             }
             "--sun" => {
                 let value = args.next().ok_or("--sun needs a moment")?;
-                sun = Some(relight::Moment::parse(&value).ok_or(format!("--sun {value}: use a moment of the day"))?);
+                a.sun = Some(relight::Moment::parse(&value).ok_or(format!("--sun {value}: use a moment of the day"))?);
             }
             "--time" => {
                 let value = args.next().ok_or("--time needs seconds")?;
-                time = value.parse().map_err(|e| format!("--time {value}: {e}"))?;
+                a.time = value.parse().map_err(|e| format!("--time {value}: {e}"))?;
             }
             "--render-scale" => {
                 let value = args.next().ok_or("--render-scale needs a share")?;
-                render_scale = value
+                a.render_scale = value
                     .parse()
                     .ok()
                     .filter(|s| (0.25..=1.0).contains(s))
@@ -686,10 +698,11 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
             }
             "--present" => {
                 let value = args.next().ok_or("--present needs a mode")?;
-                present = Present::parse(&value).ok_or(format!("--present {value}: use mailbox, fifo or immediate"))?;
+                a.present =
+                    Present::parse(&value).ok_or(format!("--present {value}: use mailbox, fifo or immediate"))?;
             }
             "--pacing" => {
-                pacing = match args.next().as_deref() {
+                a.pacing = match args.next().as_deref() {
                     Some("on") => true,
                     Some("off") => false,
                     _ => return Err("--pacing needs on or off".into()),
@@ -697,7 +710,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
             }
             "--max-fps" => {
                 let value = args.next().ok_or("--max-fps needs a rate")?;
-                max_fps = Some(
+                a.max_fps = Some(
                     value
                         .parse()
                         .ok()
@@ -707,112 +720,122 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
             }
             "--frames" => {
                 let value = args.next().ok_or("--frames needs a count")?;
-                frames = value.parse().map_err(|e| format!("--frames {value}: {e}"))?;
+                a.frames = value.parse().map_err(|e| format!("--frames {value}: {e}"))?;
             }
-            "--profile" => profile = true,
-            "--perf-log" => perf_log = Some(PathBuf::from(args.next().ok_or("--perf-log needs a folder")?)),
+            "--profile" => a.profile = true,
+            "--perf-log" => a.perf_log = Some(PathBuf::from(args.next().ok_or("--perf-log needs a folder")?)),
             "--sequence" => {
                 let value = args.next().ok_or("--sequence needs a count")?;
-                sequence = value.parse().map_err(|e| format!("--sequence {value}: {e}"))?;
+                a.sequence = value.parse().map_err(|e| format!("--sequence {value}: {e}"))?;
             }
             "--sequence-step" => {
                 let value = args.next().ok_or("--sequence-step needs a count")?;
-                sequence_step = value.parse().map_err(|e| format!("--sequence-step {value}: {e}"))?;
+                a.sequence_step = value.parse().map_err(|e| format!("--sequence-step {value}: {e}"))?;
             }
             "--textures" => {
                 let path = args.next().ok_or("--textures needs a pack folder")?;
-                textures = Some(PathBuf::from(path));
+                a.textures = Some(PathBuf::from(path));
             }
             "--upscale-textures" => {
-                upscale = Some(PathBuf::from(args.next().ok_or("--upscale-textures needs the upscaler's folder")?));
+                a.upscale = Some(PathBuf::from(args.next().ok_or("--upscale-textures needs the upscaler's folder")?));
             }
-            "--cache" => cache = Some(PathBuf::from(args.next().ok_or("--cache needs a folder")?)),
-            "--no-sound" => sound = false,
+            "--cache" => a.cache = Some(PathBuf::from(args.next().ok_or("--cache needs a folder")?)),
+            "--no-sound" => a.sound = false,
             "--volume" => {
                 let value = args.next().ok_or("--volume needs a number")?;
-                volume = value
+                a.volume = value
                     .parse()
                     .ok()
                     .filter(|v: &f32| (0.0..=4.0).contains(v))
                     .ok_or_else(|| format!("--volume {value}: needs 0 to 4"))?;
             }
-            "--volumes" => volumes = rbr_sound::mixer::Volumes::parse(&args.next().ok_or("--volumes needs E,C,F,T")?)?,
-            "--no-codriver" => codriver = false,
-            "--default-bank" => default_bank = true,
-            "--codriver-mod" => codriver_mod = Some(PathBuf::from(args.next().ok_or("--codriver-mod needs a folder")?)),
-            "--codriver-voice" => codriver_voice = Some(args.next().ok_or("--codriver-voice needs a name")?),
-            "--codriver-style" => codriver_style = args.next().ok_or("--codriver-style needs a file")?,
-            "--codriver-ranges" => codriver_ranges = args.next().ok_or("--codriver-ranges needs a file")?,
-            "--pacenotes" => pacenotes = Some(PathBuf::from(args.next().ok_or("--pacenotes needs a file")?)),
-            "--retail-pace-icons" => retail_pace_icons = true,
-            "--no-hud" => hud.show = false,
-            "--mph" => hud.mph = true,
-            "--fps" => hud.fps = true,
+            "--volumes" => {
+                a.volumes = rbr_sound::mixer::Volumes::parse(&args.next().ok_or("--volumes needs E,C,F,T")?)?
+            }
+            "--no-codriver" => a.codriver = false,
+            "--default-bank" => a.default_bank = true,
+            flag if rbr_sound::custom_codriver::Choice::FLAGS.contains(&flag) => {
+                choice.set(flag, args.next().ok_or_else(|| format!("{flag} needs a value"))?)
+            }
+            "--no-hud" => a.hud.show = false,
+            "--mph" => a.hud.mph = true,
+            "--fps" => a.hud.fps = true,
             "--pace-stack" => {
                 let value = args.next().ok_or("--pace-stack needs 0 to 8")?;
-                hud.stack = value
+                a.hud.stack = value
                     .parse()
                     .ok()
                     .filter(|n| *n <= STACK_MAX)
                     .ok_or(format!("--pace-stack {value}: 0 to {STACK_MAX}"))?;
             }
+            "--pace-card" => {
+                let value = args.next().ok_or("--pace-card needs off, card or then")?;
+                a.hud.card.mode = CardMode::parse(&value).ok_or(format!("--pace-card {value}: off, card or then"))?;
+            }
+            "--pace-card-scale" => {
+                let value = args.next().ok_or("--pace-card-scale needs a percentage")?;
+                let wrong =
+                    || format!("--pace-card-scale {value}: {} to {} (percent)", CARD_SCALES.start(), CARD_SCALES.end());
+                a.hud.card.scale = value.parse().ok().filter(|s| CARD_SCALES.contains(s)).ok_or_else(wrong)?;
+            }
             "--hud-hide" | "--hud-show" => {
                 let list = args.next().ok_or(format!("{arg} needs a list of HUD parts"))?;
-                hud.parts = hud.parts.with(&list, arg == "--hud-show")?;
+                a.hud.parts = a.hud.parts.with(&list, arg == "--hud-show")?;
             }
             "--hud-layout" => {
-                let scale = hud.layout.scale;
-                hud.layout = Layout { scale, ..Layout::parse(&args.next().ok_or("--hud-layout needs PART:X,Y;...")?)? };
+                let scale = a.hud.layout.scale;
+                a.hud.layout =
+                    Layout { scale, ..Layout::parse(&args.next().ok_or("--hud-layout needs PART:X,Y;...")?)? };
             }
             "--hud-scale" => {
                 let value = args.next().ok_or("--hud-scale needs a percentage")?;
                 let wrong = || format!("--hud-scale {value}: {} to {} (percent)", SCALES.start(), SCALES.end());
-                hud.layout.scale = value.parse().ok().filter(|s| SCALES.contains(s)).ok_or_else(wrong)?;
+                a.hud.layout.scale = value.parse().ok().filter(|s| SCALES.contains(s)).ok_or_else(wrong)?;
             }
-            "--at-drive" => at_drive = Some(PathBuf::from(args.next().ok_or("--at-drive needs a recording")?)),
+            "--at-drive" => a.at_drive = Some(PathBuf::from(args.next().ok_or("--at-drive needs a recording")?)),
             "--at" => {
                 let value = args.next().ok_or("--at needs a step counter")?;
-                at = Some(value.parse().map_err(|e| format!("--at {value}: {e}"))?);
+                a.at = Some(value.parse().map_err(|e| format!("--at {value}: {e}"))?);
             }
             "--at-periods" => {
                 let value = args.next().ok_or("--at-periods needs a count")?;
-                at_periods =
+                a.at_periods =
                     value.parse().ok().filter(|n| *n >= 1).ok_or(format!("--at-periods {value}: 1 or more"))?;
             }
             "--sky" => {
-                let value = args.next().ok_or("--sky needs a TrackSettings.ini section")?;
-                selection.sky =
+                let value = args.next().ok_or("--sky needs a weather row (54O_E_lightrain_heavycloud)")?;
+                a.selection.sky =
                     Some(Sky::parse(&value).ok_or_else(|| format!("--sky {value}: not a weather section"))?);
             }
             "--fog" => {
                 let value = args.next().ok_or("--fog needs off, light or heavy")?;
-                fog = Some(Fog::parse(&value).ok_or_else(|| format!("--fog {value}: use off, light or heavy"))?);
+                a.fog = Some(Fog::parse(&value).ok_or_else(|| format!("--fog {value}: use off, light or heavy"))?);
             }
             "--precipitation" => {
                 let value = args.next().ok_or("--precipitation needs none, light, moderate or heavy")?;
-                precipitation = Some(
+                a.precipitation = Some(
                     Rain::parse(&value)
                         .ok_or_else(|| format!("--precipitation {value}: use none, light, moderate or heavy"))?,
                 );
             }
             "--clouds" => {
                 let value = args.next().ok_or("--clouds needs clear, partly, light or heavy")?;
-                clouds = Some(
+                a.clouds = Some(
                     Clouds::parse(&value)
                         .ok_or_else(|| format!("--clouds {value}: use clear, partly, light or heavy"))?,
                 );
             }
             "--weather" => {
                 let value = args.next().ok_or("--weather needs dry, damp or wet")?;
-                selection.weather =
+                a.selection.weather =
                     Weather::parse(&value).ok_or_else(|| format!("unknown weather {value}; use dry, damp or wet"))?;
             }
             "--wear" => {
                 let value = args.next().ok_or("--wear needs new, normal or worn")?;
-                selection.wear =
+                a.selection.wear =
                     Wear::parse(&value).ok_or_else(|| format!("unknown wear {value}; use new, normal or worn"))?;
             }
-            "--birdstrike" => birdstrike = true,
+            "--birdstrike" => a.birdstrike = true,
             "--quit-after" => {
                 let value = args.next().ok_or("--quit-after needs seconds")?;
                 let (seconds, from) = match value.split_once('+') {
@@ -820,209 +843,116 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                     Some(("end", s)) => (s, QuitFrom::End),
                     _ => (value.as_str(), QuitFrom::Open),
                 };
-                quit_after = Some((seconds.parse().map_err(|e| format!("--quit-after {value}: {e}"))?, from));
+                a.quit_after = Some((seconds.parse().map_err(|e| format!("--quit-after {value}: {e}"))?, from));
             }
             "--seed" => {
                 let value = args.next().ok_or("--seed needs a number")?;
-                seed = value.parse().map_err(|e| format!("--seed {value}: {e}"))?;
+                a.seed = value.parse().map_err(|e| format!("--seed {value}: {e}"))?;
             }
             "--rescue-at" => {
                 let value = args.next().ok_or("--rescue-at needs a step counter")?;
-                rescue_at = Some(value.parse().map_err(|e| format!("--rescue-at {value}: {e}"))?);
+                a.rescue_at = Some(value.parse().map_err(|e| format!("--rescue-at {value}: {e}"))?);
             }
             option if option.starts_with("--") => return Err(format!("unknown option {option}\n{USAGE}")),
             _ => {
-                if stage.replace(arg).is_some() {
+                if a.stage.replace(arg).is_some() {
                     return Err("more than one stage named".to_owned());
                 }
             }
         }
     }
     // The review's default is the driver's view of `shots.py`.
-    let fov = if review.is_some() && !fov_given { crate::review::FOV } else { fov };
-    let (fov, chase_fov) = (fov.to_radians(), chase_fov.to_radians());
-    let screens = match (triple, curved) {
+    if a.review.is_some() && !fov_given {
+        a.fov = crate::review::FOV.to_radians();
+    }
+    a.screens = match (triple, curved) {
         (Some(_), Some(_)) => return Err("--curved takes no --triple".to_owned()),
-        (None, Some(_)) if triple_monitors.is_some() => return Err("--curved takes no --triple-monitors".to_owned()),
+        (None, Some(_)) if a.triple_monitors.is_some() => return Err("--curved takes no --triple-monitors".to_owned()),
         (triple, curved) => triple.map(Screens::Triple).or(curved.map(Screens::Curved)),
     };
     // A video renders its replay back to back: the live command runs it with `--replay-pace free`.
     // A replay screenshot runs the same way: headless, the answers read back to back (`scene::start_live`).
-    if video.is_some() && screenshot.is_some() {
+    if a.video.is_some() && a.screenshot.is_some() {
         return Err("--video takes no --screenshot".to_owned());
     }
-    if let Some(command) = live.as_mut().filter(|_| video.is_some() || screenshot.is_some()) {
+    if let Some(command) = a.live.as_mut().filter(|_| a.video.is_some() || a.screenshot.is_some()) {
         if command.iter().any(|a| a == "--replay") && !command.iter().any(|a| a == "--replay-pace") {
             command.extend(["--replay-pace".to_owned(), "free".to_owned()]);
         }
-        if video.is_some() && !command.iter().any(|a| a == "--replay") {
+        if a.video.is_some() && !command.iter().any(|a| a == "--replay") {
             return Err("--video needs --replay in the live command (it renders a replay)".to_owned());
         }
     }
-    pack_car.check(rsf_car.is_some())?;
+    a.pack_car.check(a.rsf_car.is_some())?;
     // A stage folder (RallySimFans, `rbr_formats::rsf`): its default variant. One it cannot load (encrypted) says why.
-    let mut stage_place = (None, None, String::new(), false);
-    let stage = match stage {
+    a.stage = match a.stage.take() {
         Some(dir) if Path::new(&dir).is_dir() => {
             let rsf = rbr_formats::rsf::open(Path::new(&dir))?;
             if let Some(problem) = &rsf.problem {
                 return Err(format!("RSF stage {}: {problem}", rsf.id));
             }
             let letter = rsf.default_variant().ok_or(format!("{dir}: no stage variant"))?;
-            stage_place =
+            a.stage_place =
                 (None, rsf.country.clone(), rsf.name.clone(), rsf.surface == Some(rbr_formats::rsf::Surface::Snow));
             Some(rsf.stage(letter))
         }
         stage => stage,
     };
     // A BTB stage (a prepared `track-<n>_M`): its folder's `track.ini`.
-    if let Some(track) = stage.as_deref().and_then(rbr_render::stage::btb_track) {
+    if let Some(track) = a.stage.as_deref().and_then(rbr_render::stage::btb_track) {
         let name = Some(track.info.name.trim()).filter(|n| !n.is_empty()).unwrap_or(&track.name).to_owned();
         let snow = rbr_btb::stage::surface(&track) == Some("snow");
-        stage_place =
-            (track.info.place.map(|[lat, lon]| (lat as f32, lon as f32)), track.info.country.clone(), name, snow);
+        // Without its own `countrycode`, the RSF stage list's country for its number, as the launcher's (`btb::list`).
+        let listed = || {
+            let number = rbr_formats::stage_files::parts(a.stage.as_deref()?)?.0;
+            let root = std::env::var_os("RBR_RSF")?;
+            rbr_formats::rsf::stage_list(Path::new(&root)).remove(&number)?.remove("short_country")
+        };
+        let country = track.info.country.clone().or_else(listed);
+        let country = country.map(|c| c.trim().to_uppercase()).filter(|c| !c.is_empty());
+        a.stage_place = (track.info.place.map(|[lat, lon]| (lat as f32, lon as f32)), country, name, snow);
     }
     // The force model is the stepping process's (`rbr-standalone --ffb-tyres`, `--ffb-levers`, `--ffb-surface`): with
     // the tyres' the wheel maps it as a line.
-    let given = |flag: &str| live.as_ref().is_some_and(|c: &Vec<String>| c.iter().any(|a| a == flag));
-    (ffb_options.tyres, ffb_options.levers, ffb_options.surface) =
-        (given("--ffb-tyres"), given("--ffb-levers"), given("--ffb-surface"));
-    if review.is_some() && edit.is_some() {
+    let given = |flag: &str| a.live.as_ref().is_some_and(|c: &Vec<String>| c.iter().any(|a| a == flag));
+    (a.ffb.tyres, a.ffb.levers, a.ffb.surface) = (given("--ffb-tyres"), given("--ffb-levers"), given("--ffb-surface"));
+    // Without the flags the reflections update and draw as the detail does.
+    let (rate, scale) = match detail {
+        Detail::Low | Detail::High => (Rate::default(), ReflectionScale::default()),
+        Detail::Ultra => (Rate::ALL[0], ReflectionScale::Full),
+    };
+    let rate = reflection_rate.or(mirrors_rate).unwrap_or(rate);
+    a.enhance = Enhance {
+        // The live reflections off take the mirrors with them.
+        mirrors: mirrors && !rate.off(),
+        reflection_rate: rate,
+        reflection_scale: reflection_scale.unwrap_or(scale),
+        anti_aliasing,
+        reflections,
+        detail,
+        debug_view,
+        ..enhance
+    };
+    a.codriver_mod = choice.resolve();
+    if a.review.is_some() && a.edit.is_some() {
         return Err("--review and --edit are two modes: give one".to_owned());
     }
-    if !review_pins.is_empty() && review.is_none() {
+    if !a.review_pins.is_empty() && a.review.is_none() {
         return Err("--review-pin needs --review".to_owned());
     }
-    if (headless || watch) && serve.is_none() {
+    if (a.headless || a.watch) && a.serve.is_none() {
         return Err("--headless and --watch need --serve SOCKET".to_owned());
     }
-    if props_index.is_some() && edit.is_none() {
+    if a.props_index.is_some() && a.edit.is_none() {
         return Err("--props-index needs --edit".to_owned());
     }
-    if tree_set.is_some() && edit.is_none() {
+    if a.tree_set.is_some() && a.edit.is_none() {
         return Err("--tree-set needs --edit".to_owned());
     }
-    if map_data.is_some() && edit.is_none() {
+    if a.map_data.is_some() && a.edit.is_none() {
         return Err("--map-data needs --edit".to_owned());
     }
-    Ok(Args {
-        stage,
-        stage_place,
-        car,
-        rsf_car,
-        car_year,
-        drive,
-        at,
-        at_drive,
-        at_periods,
-        flyby,
-        live,
-        bindings,
-        ffb: ffb_options,
-        bindings_file,
-        screenshot,
-        video,
-        video_fps,
-        video_span,
-        camera,
-        edit,
-        review,
-        review_pins,
-        serve,
-        headless,
-        watch,
-        props_index,
-        tree_set,
-        map_data,
-        size,
-        fov,
-        chase_fov,
-        cameras,
-        selection,
-        view,
-        damage,
-        cracks,
-        textures,
-        upscale,
-        cache,
-        enhance: {
-            // Without the flags the reflections update and draw as the detail does.
-            let (rate, scale) = match detail {
-                Detail::High => (Rate::default(), ReflectionScale::default()),
-                Detail::Ultra => (Rate::ALL[0], ReflectionScale::Full),
-            };
-            Enhance {
-                mirrors,
-                reflection_rate: reflection_rate.or(mirrors_rate).unwrap_or(rate),
-                reflection_scale: reflection_scale.unwrap_or(scale),
-                anti_aliasing,
-                reflections,
-                detail,
-                debug_view,
-                ..enhance
-            }
-        },
-        clock,
-        sun,
-        relight,
-        fog,
-        clouds,
-        precipitation,
-        render_scale,
-        present,
-        max_fps,
-        pacing,
-        fullscreen,
-        screens,
-        screen_aspect,
-        triple_monitors,
-        hdr,
-        title,
-        particles,
-        sound,
-        volume,
-        volumes,
-        codriver,
-        default_bank,
-        codriver_mod: codriver_mod.map(|plugin| CodriverMod {
-            plugin,
-            voice: codriver_voice,
-            style: codriver_style,
-            ranges: codriver_ranges,
-            notes: pacenotes,
-        }),
-        frames,
-        profile,
-        perf_log,
-        sequence,
-        sequence_step,
-        time,
-        birdstrike,
-        rescue_at,
-        seed,
-        quit_after,
-        fences,
-        retail_fences,
-        dials,
-        gauge_mode,
-        hide_wheel,
-        roadside,
-        wipers,
-        look_back,
-        pause_menu,
-        retail_pace_icons,
-        hud,
-        ghost,
-        save_ghost,
-        best_ghost,
-        save_replay,
-        replay,
-        ghost_weather,
-        pack_car,
-        car_gearbox,
-        grind_sound,
-        car_lock,
-    })
+    Ok(a)
 }
 
 #[cfg(test)]
@@ -1031,6 +961,42 @@ mod tests {
 
     fn parse(line: &str) -> Result<Args, String> {
         parse_args(line.split_whitespace().map(str::to_owned))
+    }
+
+    /// Every viewer command in the launcher's golden (`rbr-launcher/src/testdata/commands.txt`, what `rerbr
+    /// --command` prints) parses, and the flags it gives land.
+    #[test]
+    fn the_launchers_commands_parse() {
+        let golden = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rbr-launcher/src/testdata/commands.txt");
+        let golden = std::fs::read_to_string(golden).unwrap();
+        let bindings = std::env::temp_dir().join(format!("viewer-args-{}.ini", std::process::id()));
+        std::fs::write(&bindings, "").unwrap();
+        let cases: Vec<&str> = golden.split("== ").skip(1).collect();
+        assert!(cases.len() > 10);
+        for case in cases {
+            let (name, lines) = case.split_once('\n').unwrap();
+            let mut words: Vec<String> = lines.lines().filter(|l| !l.starts_with("RBR_")).map(str::to_owned).collect();
+            if let Some(at) = words.iter().position(|w| w == "--bindings") {
+                words[at + 1] = bindings.display().to_string();
+            }
+            let given = |flag: &str| words.iter().take_while(|w| *w != "--live").position(|w| w == flag);
+            let value = |flag: &str| given(flag).map(|at| words[at + 1].as_str());
+            let args = parse_args(words.clone().into_iter()).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(args.stage.as_deref(), Some(words[0].as_str()), "{name}");
+            assert_eq!(args.car.as_deref(), value("--car"), "{name}");
+            let degrees = |flag| value(flag).map(|v| v.parse::<f32>().unwrap().to_radians());
+            assert_eq!(Some(args.fov), degrees("--fov"), "{name}");
+            assert_eq!(Some(args.chase_fov), degrees("--chase-fov"), "{name}");
+            assert_eq!(args.enhance.detail.name(), value("--detail").unwrap(), "{name}");
+            assert_eq!(args.fullscreen, given("--fullscreen").is_some(), "{name}");
+            assert_eq!(args.hud.show, given("--no-hud").is_none(), "{name}");
+            assert_eq!(args.codriver, given("--no-codriver").is_none(), "{name}");
+            assert_eq!(args.screens.is_some(), given("--triple").or(given("--curved")).is_some(), "{name}");
+            assert_eq!(args.bindings_file.as_deref(), Some(bindings.as_path()), "{name}");
+            let live = &words[words.iter().position(|w| w == "--live").unwrap() + 1..];
+            assert_eq!(args.live.as_deref(), Some(live), "{name}");
+        }
+        let _ = std::fs::remove_file(&bindings);
     }
 
     #[test]
@@ -1077,9 +1043,12 @@ mod tests {
     }
 
     #[test]
-    fn retail_pace_icons_are_an_opt_in_development_choice() {
-        assert!(!parse("track-54_E").unwrap().retail_pace_icons);
-        assert!(parse("track-54_E --retail-pace-icons").unwrap().retail_pace_icons);
+    fn the_pace_card_is_on_with_its_then_chip_by_default() {
+        let card = parse("track-54_E").unwrap().hud.card;
+        assert_eq!((card.mode, card.scale), (CardMode::CardThen, 100));
+        let card = parse("track-54_E --pace-card card --pace-card-scale 150").unwrap().hud.card;
+        assert_eq!((card.mode, card.scale), (CardMode::Card, 150));
+        assert!(parse("track-54_E --pace-card big").is_err() && parse("track-54_E --pace-card-scale 20").is_err());
     }
 
     #[test]
@@ -1270,11 +1239,25 @@ mod tests {
         }
     }
 
+    /// Old replays' `--enhance` lists name removed switches (`lighting`, `cabin`, `anisotropy`, `decals`, `water`,
+    /// `contact`, `marks`, `particles`, `volumetrics`): they still load.
+    #[test]
+    fn the_removed_enhance_names_are_ignored() {
+        let old = "anisotropy,cabin,contact,decals,lighting,marks,particles,volumetrics,water";
+        assert_eq!(
+            parse(&format!("track-54_E --enhance {old}")).unwrap().enhance,
+            parse("track-54_E").unwrap().enhance
+        );
+        let wet = parse(&format!("track-54_E --enhance {old},wet")).unwrap().enhance;
+        assert_eq!(wet, parse("track-54_E --enhance wet").unwrap().enhance);
+    }
+
     #[test]
     fn detail_defaults_to_high() {
         assert_eq!(parse("track-54_E").unwrap().enhance.detail, Detail::High);
         assert_eq!(parse("--detail ultra --enhance all").unwrap().enhance.detail, Detail::Ultra);
-        for bad in ["--detail low", "--detail"] {
+        assert_eq!(parse("--detail low").unwrap().enhance.detail, Detail::Low);
+        for bad in ["--detail medium", "--detail"] {
             assert!(parse(bad).is_err(), "{bad}");
         }
     }
@@ -1288,6 +1271,8 @@ mod tests {
         assert_eq!(of("track-54_E"), (false, 3, "50"));
         assert_eq!(of("--detail ultra"), (false, 1, "100"));
         assert_eq!(of("--mirrors on --reflection-rate 2 --reflection-res 75"), (true, 2, "75"));
+        // Off takes the mirrors with it.
+        assert_eq!(of("--mirrors on --reflection-rate off"), (false, 0, "50"));
         // The old rate word means on, and sets the rate unless the new flag is there.
         assert_eq!(of("--mirrors 2"), (true, 2, "50"));
         assert_eq!(of("--mirrors 1 --reflection-rate 3 --detail ultra"), (true, 3, "100"));
@@ -1333,7 +1318,8 @@ mod tests {
 
     #[test]
     fn codriver_mod_takes_its_options() {
-        assert_eq!(parse("track-54_E").unwrap().codriver_mod, None);
+        let builtin = rbr_sound::custom_codriver::builtin_plugin();
+        assert_eq!(parse("track-54_E").unwrap().codriver_mod.map(|c| c.plugin), builtin, "the built-in pack");
         let args = parse("--codriver-mod /p --codriver-voice a/b --codriver-style N.ini --pacenotes /n.ini").unwrap();
         let m = args.codriver_mod.unwrap();
         assert_eq!((m.plugin, m.voice.as_deref(), m.style.as_str()), (PathBuf::from("/p"), Some("a/b"), "N.ini"));

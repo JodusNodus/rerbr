@@ -60,7 +60,7 @@ impl Photo {
         let path = dir.join(name);
         let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let (w, h, rgba) =
-            rbr_btb::scene::decode_image(&bytes).ok_or_else(|| format!("{}: not an image", path.display()))?;
+            rbr_image::decode_image(&bytes).ok_or_else(|| format!("{}: not an image", path.display()))?;
         Ok(Self::new(shrink(&rgba, w as usize, h as usize)))
     }
 
@@ -127,13 +127,13 @@ impl MudDetail {
 
     /// A hand-set mud apron centred at route arc `arc` (`side` and `strength` as `roaddirt::texture`'s). A DXT5 `.dds`.
     pub fn hand(&self, side: f64, strength: f64, arc: f64) -> Vec<u8> {
-        rbr_btb_writer::textures::encode_fine(true, W, H, self.rgba(Kind::Hand, side, strength, arc))
+        rbr_image::encode_fine(true, W, H, self.rgba(Kind::Hand, side, strength, arc))
     }
 
     /// A side road's or track's mouth apron at `arc`: the coat fans from the mouth's edge (`side` +1 left, -1 right)
     /// and runs on in the wheel tracks. A DXT5 `.dds`.
     pub fn mouth(&self, side: f64, strength: f64, arc: f64) -> Vec<u8> {
-        rbr_btb_writer::textures::encode_fine(true, W, H, self.rgba(Kind::Mouth, side, strength, arc))
+        rbr_image::encode_fine(true, W, H, self.rgba(Kind::Mouth, side, strength, arc))
     }
 
     fn rgba(&self, kind: Kind, side: f64, strength: f64, arc: f64) -> Vec<u8> {

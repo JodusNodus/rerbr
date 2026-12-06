@@ -81,8 +81,7 @@ pub fn btb_picture(folder: &Path, id: Option<u32>) -> Option<Pixels> {
     let rsf = id.or_else(|| names.iter().find_map(leading)).and_then(|id| rsf_screenshot(folder.parent()?, id));
     let splash = rbr_btb::track::Track::open(folder).ok().and_then(|t| t.info.splashscreen);
     let file = |name: &str| {
-        let (width, height, rgba) =
-            rbr_btb::scene::decode_image(&std::fs::read(stage_files::in_dir(folder, name)?).ok()?)?;
+        let (width, height, rgba) = rbr_image::decode_image(&std::fs::read(stage_files::in_dir(folder, name)?).ok()?)?;
         Some((width as usize, height as usize, rgba))
     };
     rsf.or_else(|| splash.iter().chain(&names).find_map(|name| file(name))).map(|picture| retail_shape(&picture))
@@ -187,17 +186,11 @@ fn rsf_poster(folder: &Path, id: u32) -> Option<Pixels> {
 pub fn decode(dds: &dds::Dds, widest: u32) -> Option<Pixels> {
     let levels = dds.levels();
     let level = levels.iter().find(|l| l.width <= widest).or(levels.last())?;
-    let (width, height) = (level.width as usize, level.height as usize);
-    let bc = match dds.format {
-        Format::Dxt1 => texpresso::Format::Bc1,
-        Format::Dxt3 => texpresso::Format::Bc2,
-        Format::Dxt5 => texpresso::Format::Bc3,
-        Format::Rgba8 => return Some((width, height, level.data.get(..width * height * 4)?.to_vec())),
-        Format::Bc7 => return None,
-    };
-    let mut rgba = vec![0u8; width * height * 4];
-    bc.decompress(level.data, width, height, &mut rgba);
-    Some((width, height, rgba))
+    if dds.format == Format::Bc7 {
+        return None;
+    }
+    let rgba = rbr_image::dds_level_rgba(dds.format, level.data, level.width, level.height);
+    Some((level.width as usize, level.height as usize, rgba))
 }
 
 /// The part of the page inside `rect` (left, top, right, bottom in 0..1).

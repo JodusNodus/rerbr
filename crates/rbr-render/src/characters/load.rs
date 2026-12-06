@@ -2,11 +2,12 @@
 //! clips the scripts name, and the meshes added to the stage (rbr-recomp `notes/stage-characters.md`, sections 1 and 2).
 
 use super::anim::{Clip, Skeleton, Skin};
+use super::figures::Kind;
 use super::random;
 use super::script::{Host, Lua, Value};
 use crate::stage::{
-    Address, Anchor, Bounds, Draw, DrawState, FaceRole, Image, Layer, Lod, Mesh, Shade, Stage, StageTexture,
-    TextureRef, TextureSet, Vertex,
+    Address, Bounds, Draw, DrawState, FaceRole, Image, Layer, Lod, Mesh, Shade, Stage, StageTexture, TextureRef,
+    TextureSet, Vertex,
 };
 use glam::Vec3;
 use rbr_formats::data::Data;
@@ -24,7 +25,7 @@ const RALLY_FOLDER_LAST: u32 = 7;
 
 /// Lighting of the character faces (ours: the `Texture` shader the models name is not traced). Lit like the car by
 /// the section's ambient and sun, without a highlight.
-const SHADE: Shade = Shade {
+pub(super) const SHADE: Shade = Shade {
     ka: 1.0,
     kd: 0.8,
     ks: 0.0,
@@ -40,7 +41,7 @@ const SHADE: Shade = Shade {
     finish: None,
 };
 /// Alpha test of faces with an opacity map (ours, as the object lanes').
-const ALPHA_REF: u8 = 60;
+pub(super) const ALPHA_REF: u8 = 60;
 
 /// What a load script asked for (`app:LoadCharacter`, `app:LoadAnimation`, `app:AddAnimationToCharacter`).
 #[derive(Debug, Default)]
@@ -104,6 +105,8 @@ pub struct ModelMesh {
     /// The skeleton node named as the mesh's own node (`Driver` for the driver), which unskinned vertices follow.
     pub node: Option<usize>,
     pub template: Mesh,
+    /// When it draws (ours: a crowd figure's near and far meshes, [`super::figures`]); `Always` for the retail ones.
+    pub lod: Lod,
 }
 
 /// One placed character.
@@ -131,7 +134,10 @@ pub struct Report {
     pub other_variant: usize,
     /// Items whose `Load` returned other than 0 (`load_birdstrike` 199 times in 200).
     pub declined: usize,
-    /// Characters of the scripted events: bird strikes, car-flip spectators and the rescue helicopter.
+    /// Items whose person (spectator, photographer, marshal) one of our figures stands in for ([`person`]; the
+    /// retail model not loaded).
+    pub people: usize,
+    /// Characters of the scripted events: bird strikes (the car-flip spectators are our crowd's).
     pub scripted: usize,
     /// Items that failed to load, with the reason.
     pub failed: BTreeMap<String, usize>,
@@ -146,10 +152,38 @@ pub struct Loaded {
     pub spawns: Vec<Spawn>,
     pub runs: HashMap<String, Chunk>,
     pub report: Report,
-    /// `rand()` after the load's draws, for the scripted events.
-    pub crt: random::CrtRand,
     /// The stage's visibility cells.
     pub cells: Vec<super::cells::Cell>,
+    /// The hand-placed people our figures stand in for ([`super::crowd`]).
+    pub(super) people: Vec<Person>,
+}
+
+/// A `(2, 14)` item whose model is a person: where the stage's author put it, its turn (the model's front made ours,
+/// [`person`]) and what it is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Person {
+    pub id: u32,
+    pub kind: Kind,
+    pub position: Vec3,
+    pub degrees: Vec3,
+    /// Turned toward the road instead of as the item (its load script missing: the items stand unturned, 0 degrees,
+    /// on 125-Sardian).
+    pub face_road: bool,
+}
+
+impl Loaded {
+    /// Nothing loaded (ours: where the retail scripts are missing).
+    pub(super) fn empty() -> Loaded {
+        Loaded {
+            models: Vec::new(),
+            clips: Vec::new(),
+            spawns: Vec::new(),
+            runs: HashMap::new(),
+            report: Report::default(),
+            cells: Vec::new(),
+            people: Vec::new(),
+        }
+    }
 }
 
 /// The scripts archive (the 1.02 patch's when present, else the retail one patched as 1.02), by lowercase path.
@@ -224,10 +258,12 @@ pub struct Options {
     pub birdstrike: bool,
     /// The race start's `time(NULL)` that seeds `rand()` and `LuaRandom` ([`random`]; ours: a fixed default).
     pub seed: u32,
+    /// A snow stage: our crowd without the figures in summer clothes (ours, [`super::figures`]).
+    pub winter: bool,
 }
 
 /// Loads the characters of stage `name` and adds their meshes and textures to `stage`: the stage's items, then the
-/// characters the exe loads itself (the car-flip spectators and the rescue helicopter, [`Role`]).
+/// characters the exe loads itself (the car-flip spectators, [`Role`]; the rescue helicopter is ours, [`crate::rescue`]).
 pub fn load(data: &Data, name: &str, stage: &mut Stage, options: Options) -> Result<Loaded, String> {
     let lbs_path = rbr_formats::stage_files::file_in(&data.install().join("Maps"), name, "lbs");
     let bytes = std::fs::read(&lbs_path).map_err(|e| format!("{}: {e}", lbs_path.display()))?;
@@ -262,8 +298,8 @@ pub fn load(data: &Data, name: &str, stage: &mut Stage, options: Options) -> Res
             spawns: Vec::new(),
             runs: HashMap::new(),
             report: Report::default(),
-            crt: random::CrtRand::srand(options.seed),
             cells: super::cells::cells(&parsed),
+            people: Vec::new(),
         },
     };
     // `PickRand` (0x445c70): each group's `{id, kind, rand() % count}`.
@@ -302,22 +338,29 @@ pub fn load(data: &Data, name: &str, stage: &mut Stage, options: Options) -> Res
             }
         }
     }
-    // `E03CarFlipInit` (0x445380): five spectators unless the map is in the exe's list.
-    if !no_flip_map(map) {
-        for i in 1..=5 {
-            let load_name = format!("load_car_flip{i}.lua");
-            if loader.spawn(i, &load_name, "run_car_flip.lua", (Vec3::ZERO, Vec3::ZERO), Role::Flip(i as usize - 1)) {
-                loader.loaded.report.scripted += 1;
-            }
-        }
-    }
-    // `CPC_RescueHelicopter::Vf18` (0x452290) loads it when called; here with the stage.
-    if loader.spawn(0, "load_rescuechopper.lua", "run_rescuechopper.lua", (Vec3::ZERO, Vec3::ZERO), Role::Rescue) {
-        loader.loaded.report.scripted += 1;
-    }
+    // `E03CarFlipInit` (0x445380)'s five car-flip spectators are our crowd's ([`super::crowd`]).
     stage.textures.extend(loader.assets.textures);
-    loader.loaded.crt = loader.crt;
     Ok(loader.loaded)
+}
+
+/// Which of our figures stands in for a load script's model (or a missing script's name) when it is a person: a
+/// spectator, a photographer or a marshal (`Sgs\<rally>_spectator_00.sgs`, `_media_`, `_marshal_`, the RSF stages'
+/// `male*.sgs`: the countdown marshal, the finish walkers, the time card writer); `None` for an animal, a prop or a
+/// set piece's crashed driver. With it, the model's front against the item's turn about y, degrees: the
+/// `*_flip.sgs` models face the other way (of the 1.02 stages' people within 12 m of the driveline, 241 of 242
+/// `_flip` ones face away from it at the item's turn, 1254 of 1279 others toward it).
+pub(super) fn person(model: &str) -> Option<(Kind, f32)> {
+    let file = model.rsplit(['/', '\\']).next().unwrap_or(model).to_ascii_lowercase();
+    let kind = if file.contains("marshal") || file.starts_with("male") {
+        Kind::Marshal
+    } else if file.contains("media") {
+        Kind::Media
+    } else if file.contains("spectator") {
+        Kind::Spectator
+    } else {
+        return None;
+    };
+    Some((kind, if file.contains("_flip") { 180.0 } else { 0.0 }))
 }
 
 /// The run script of the stage's bird-strike items.
@@ -326,7 +369,7 @@ pub const BIRDSTRIKE: &str = "run_birdstrike.lua";
 /// The maps `E03CarFlipInit` loads no flip spectators on: the `i32`s from 0x72ace0 to 0x72ad34 of the exe.
 const NO_FLIP_MAPS: (u32, u32) = (0x0072_ACE0, 0x0072_AD34);
 
-fn no_flip_map(map: u32) -> bool {
+pub(super) fn no_flip_map(map: u32) -> bool {
     (NO_FLIP_MAPS.0..NO_FLIP_MAPS.1).step_by(4).any(|at| exe_data::u32(at) == Some(map))
 }
 
@@ -337,8 +380,6 @@ pub enum Role {
     Stage,
     /// Car-flip spectator `n` of five (`load_car_flip<n + 1>.lua`, impl +0xcc + 4n).
     Flip(usize),
-    /// The rescue helicopter.
-    Rescue,
 }
 
 /// The state of one load.
@@ -363,10 +404,7 @@ impl Loader<'_> {
                 self.loaded.report.spawned += 1;
                 true
             }
-            Ok(None) => {
-                self.loaded.report.declined += 1;
-                false
-            }
+            Ok(None) => false,
             Err(reason) => {
                 *self.loaded.report.failed.entry(reason).or_default() += 1;
                 false
@@ -382,8 +420,16 @@ impl Loader<'_> {
         (position, degrees): (Vec3, Vec3),
         role: Role,
     ) -> Result<Option<Spawn>, String> {
-        let load_path =
-            self.scripts.resolve(&self.folder, load_name).ok_or_else(|| format!("no load script {load_name}"))?;
+        let Some(load_path) = self.scripts.resolve(&self.folder, load_name) else {
+            // Ours: a missing load script whose own name is a person's (RSF's `Generic Objects` spectators, not
+            // installed with the stage) is our figure too, its `Load` not run.
+            if let Some((kind, _)) = person(load_name).filter(|_| role == Role::Stage) {
+                self.loaded.report.people += 1;
+                self.loaded.people.push(Person { id, kind, position, degrees, face_road: true });
+                return Ok(None);
+            }
+            return Err(format!("no load script {load_name}"));
+        };
         let run_path = self.scripts.resolve(&self.folder, run_name);
         let chunk = self.scripts.chunk(&load_path).ok_or_else(|| format!("{load_path} does not parse"))?;
         let birdstrike = self.options.birdstrike;
@@ -398,6 +444,21 @@ impl Loader<'_> {
         let requests = host.requests;
         self.loaded.report.unknown_calls.extend(requests.unknown.iter().cloned());
         if result != Some(0.0) {
+            self.loaded.report.declined += 1;
+            return Ok(None);
+        }
+        // Ours: a person is one of our figures where the item stands ([`super::crowd`]); the script has drawn its
+        // numbers, so the other items' picks stay the game's.
+        if let Some((kind, front)) = requests.model.as_ref().and_then(|m| person(&m[0])).filter(|_| role == Role::Stage)
+        {
+            self.loaded.report.people += 1;
+            self.loaded.people.push(Person {
+                id,
+                kind,
+                position,
+                degrees: degrees + Vec3::Y * front,
+                face_road: false,
+            });
             return Ok(None);
         }
         let scale = self.lua.global("scale").and_then(Value::number).unwrap_or(1.0) as f32;
@@ -457,7 +518,7 @@ impl<'m> Geometry<'m> {
     }
 }
 
-/// A static mesh of a character model (the rescue helicopter's parts) as a mesh skinned whole to its node: the rest
+/// A static mesh of a character model as a mesh skinned whole to its node: the rest
 /// vertices are placed as the car loader places a part ([`crate::coords::part_to_car`]) and follow the node's pose
 /// from its bind matrix in the node table. Ours: how LocoMotion moves a static mesh with its node is not traced.
 fn rigid(skeleton: &Skeleton, table: &sgs::Hierarchy, mesh: &sgc::Mesh, template: Mesh) -> ModelMesh {
@@ -477,6 +538,7 @@ fn rigid(skeleton: &Skeleton, table: &sgs::Hierarchy, mesh: &sgc::Mesh, template
         skin: Skin { nodes: vec![node], inverse_bind: vec![bind.inverse()], missing: usize::from(node.is_none()) },
         node,
         template,
+        lod: Lod::Always,
     }
 }
 
@@ -545,6 +607,7 @@ impl<'a> Assets<'a> {
                         skin: Skin::bind(&skeleton, &mesh.skin),
                         node: skeleton.find(&mesh.node.name),
                         template,
+                        lod: Lod::Always,
                     });
                 }
                 sgs::Element::StaticMesh(mesh) => {
@@ -643,7 +706,6 @@ impl<'a> Assets<'a> {
             .collect();
         Mesh {
             layer: Layer::Solid,
-            anchor: Anchor::World,
             bounds: Some(Bounds { center: Vec3::ZERO, half_extent: Vec3::ONE }),
             cell: None,
             vertices,
@@ -668,22 +730,24 @@ impl<'a> Assets<'a> {
 
     /// A texture of one colour under `name` (ours, not a game file), made once.
     pub(super) fn plain(&mut self, name: &str, colour: [u8; 4]) -> TextureRef {
-        let key = self.texture(name);
-        self.textures
-            .insert(key, StageTexture { request: name.to_owned(), image: Some(Image::Solid(colour)), glow: None });
-        key
+        self.ours(name, Image::Solid(colour))
     }
 
-    /// The file a loaded texture was read from.
-    pub(super) fn file(&self, key: TextureRef) -> Option<&str> {
-        self.textures.get(&key).map(|texture| texture.request.as_str())
+    /// A texture of ours (not a game file) under `name`, made once (no file read): the crowd's images.
+    pub(super) fn ours(&mut self, name: &str, image: Image) -> TextureRef {
+        if let Some(&key) = self.texture_keys.get(&format!("ours:{name}")) {
+            return key;
+        }
+        let key = TextureRef { set: TextureSet::Character, index: self.first_texture + self.texture_keys.len() as u32 };
+        self.texture_keys.insert(format!("ours:{name}"), key);
+        self.textures.insert(key, StageTexture { request: name.to_owned(), image: Some(image), glow: None });
+        key
     }
 }
 
 fn draw_state(texture: Option<TextureRef>, opacity: bool) -> DrawState {
     DrawState {
         textures: [texture, None],
-        shadow: None,
         address: [Address::Wrap; 2],
         second_texture: false,
         alpha_ref: opacity.then_some(ALPHA_REF),
@@ -697,5 +761,20 @@ fn draw_state(texture: Option<TextureRef>, opacity: bool) -> DrawState {
         shade: Some(SHADE),
         specular: None,
         surface: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn people_by_their_model_or_script() {
+        assert_eq!(person("Sgs\\ho_marshal_02.sgs"), Some((Kind::Marshal, 0.0)));
+        assert_eq!(person("Sgs\\us_media_02_flip.sgs"), Some((Kind::Media, 180.0)));
+        assert_eq!(person("Sgs\\male_01.sgs"), Some((Kind::Marshal, 0.0)));
+        assert_eq!(person("MAPS/GENERIC OBJECTS/SCRIPTS/load_spectator_standard_01.lua"), Some((Kind::Spectator, 0.0)));
+        assert_eq!(person("Sgs\\deer_01.sgs"), None);
+        assert_eq!(person("Sgs\\crashdriver_male_0.sgs"), None);
     }
 }

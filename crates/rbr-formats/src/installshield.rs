@@ -74,6 +74,11 @@ pub struct File {
 }
 
 impl File {
+    /// The volume (`data<n>.cab`) its bytes start in.
+    pub fn volume(&self) -> u16 {
+        self.volume
+    }
+
     /// Whether it holds a file: unshield skips the others.
     pub fn is_valid(&self) -> bool {
         self.flags & INVALID == 0 && !self.name.is_empty() && self.offset != 0
@@ -387,48 +392,17 @@ impl Md5 {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use flate2::{Compress, Compression, FlushCompress};
-    use std::io::Cursor;
-
-    fn md5(bytes: &[u8]) -> [u8; 16] {
-        let mut m = Md5::default();
-        m.update(bytes);
-        m.finish()
-    }
-
-    fn hex(b: [u8; 16]) -> String {
-        b.iter().map(|b| format!("{b:02x}")).collect()
-    }
-
-    #[test]
-    fn md5_matches_rfc_1321() {
-        assert_eq!(hex(md5(b"")), "d41d8cd98f00b204e9800998ecf8427e");
-        assert_eq!(hex(md5(b"abc")), "900150983cd24fb0d6963f7d28e17f72");
-        let long = b"12345678901234567890123456789012345678901234567890123456789012345678901234567890";
-        assert_eq!(hex(md5(long)), "57edf4a22be3c955ac49da2e2107b67a");
-    }
-
-    /// Raw deflate chunks of up to 64 KiB of `bytes`, each with its length, as the cabinets store them.
-    fn chunks(bytes: &[u8]) -> Vec<u8> {
-        let mut out = Vec::new();
-        for part in bytes.chunks(1 << 16) {
-            let mut z = Compress::new(Compression::default(), false);
-            let mut chunk = Vec::with_capacity(part.len() + 64);
-            z.compress_vec(part, &mut chunk, FlushCompress::Sync).unwrap();
-            out.extend_from_slice(&(chunk.len() as u16).to_le_bytes());
-            out.extend_from_slice(&chunk);
-        }
-        out
-    }
+/// Builders of small cabinets for tests (`fixture`): a header with the given folders, files and groups, its volumes,
+/// and a whole set of stored files.
+#[cfg(any(test, feature = "fixture"))]
+pub mod fixture {
+    use super::{Md5, SIGNATURE};
 
     /// A file for [`header`]: name, folder index, flags, size, stored size, offset, volume, its bytes' MD5.
-    type Spec = (&'static str, u16, u16, u64, u64, u64, u16, [u8; 16]);
+    pub type Spec = (&'static str, u16, u16, u64, u64, u64, u16, [u8; 16]);
 
     /// A version 7 header with folders `dirs`, the files `files` and the groups (name, first, last file).
-    fn header(dirs: &[&str], files: &[Spec], groups: &[(&str, i32, i32)]) -> Vec<u8> {
+    pub fn header(dirs: &[&str], files: &[Spec], groups: &[(&str, i32, i32)]) -> Vec<u8> {
         let base = 0x200usize;
         let mut h = vec![0u8; 0x4000];
         h[0..4].copy_from_slice(&SIGNATURE.to_le_bytes());
@@ -480,7 +454,7 @@ mod tests {
 
     /// A volume: the common header, the volume header (first file: index, offset, sizes; last file: the same) and the
     /// data from 0x200.
-    fn volume(first: (u32, u64, u64, u64), last: (u32, u64, u64, u64), data: &[u8]) -> Vec<u8> {
+    pub fn volume(first: (u32, u64, u64, u64), last: (u32, u64, u64, u64), data: &[u8]) -> Vec<u8> {
         let mut v = vec![0u8; 0x200];
         v[0..4].copy_from_slice(&SIGNATURE.to_le_bytes());
         let h = 20;
@@ -491,6 +465,75 @@ mod tests {
         }
         v.extend_from_slice(data);
         v
+    }
+
+    /// A group's files for [`stored`]: folder, name, bytes.
+    pub type Files<'a> = &'a [(&'a str, &'a str, &'a [u8])];
+
+    /// A cabinet set of stored files in one volume: `data1.hdr`'s and `data1.cab`'s bytes. Each group is a name and
+    /// its files (folder as the header names it, `Maps\\Sub`, empty for the group's top; name; bytes).
+    pub fn stored(groups: &[(&str, Files)]) -> (Vec<u8>, Vec<u8>) {
+        let leak = |s: &str| -> &'static str { Box::leak(s.to_owned().into_boxed_str()) };
+        let mut dirs: Vec<&str> = vec![""];
+        let (mut files, mut ranges, mut data) = (Vec::new(), Vec::new(), Vec::new());
+        for (group, list) in groups {
+            let first = files.len() as i32;
+            for (dir, name, bytes) in list.iter() {
+                let at = dirs.iter().position(|d| d == dir).unwrap_or_else(|| {
+                    dirs.push(leak(dir));
+                    dirs.len() - 1
+                });
+                let mut md5 = Md5::default();
+                md5.update(bytes);
+                let size = bytes.len() as u64;
+                files.push((leak(name), at as u16, 0, size, size, 0x200 + data.len() as u64, 1, md5.finish()));
+                data.extend_from_slice(bytes);
+            }
+            ranges.push((leak(group), first, files.len() as i32 - 1));
+        }
+        let last = files.len().saturating_sub(1) as u32;
+        let end = files.last().map_or((0, 0), |f| (f.5, f.3));
+        let cab = volume((0, 0x200, 0, 0), (last, end.0, 0, end.1), &data);
+        (header(&dirs, &files, &ranges), cab)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fixture::{header, volume, Spec};
+    use super::*;
+    use flate2::{Compress, Compression, FlushCompress};
+    use std::io::Cursor;
+
+    fn md5(bytes: &[u8]) -> [u8; 16] {
+        let mut m = Md5::default();
+        m.update(bytes);
+        m.finish()
+    }
+
+    fn hex(b: [u8; 16]) -> String {
+        b.iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    #[test]
+    fn md5_matches_rfc_1321() {
+        assert_eq!(hex(md5(b"")), "d41d8cd98f00b204e9800998ecf8427e");
+        assert_eq!(hex(md5(b"abc")), "900150983cd24fb0d6963f7d28e17f72");
+        let long = b"12345678901234567890123456789012345678901234567890123456789012345678901234567890";
+        assert_eq!(hex(md5(long)), "57edf4a22be3c955ac49da2e2107b67a");
+    }
+
+    /// Raw deflate chunks of up to 64 KiB of `bytes`, each with its length, as the cabinets store them.
+    fn chunks(bytes: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        for part in bytes.chunks(1 << 16) {
+            let mut z = Compress::new(Compression::default(), false);
+            let mut chunk = Vec::with_capacity(part.len() + 64);
+            z.compress_vec(part, &mut chunk, FlushCompress::Sync).unwrap();
+            out.extend_from_slice(&(chunk.len() as u16).to_le_bytes());
+            out.extend_from_slice(&chunk);
+        }
+        out
     }
 
     #[test]

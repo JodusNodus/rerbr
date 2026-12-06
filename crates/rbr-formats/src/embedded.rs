@@ -32,7 +32,6 @@ mod tests {
     fn every_file_the_readers_take_is_embedded() {
         for name in [
             "Cars/Cars.ini",
-            "Maps/TrackSettings.ini",
             "Maps/track-41_M.fnc",
             "Maps/track-41_M.ini",
             "Misc/ai/ai.ini",

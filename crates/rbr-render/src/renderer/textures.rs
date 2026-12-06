@@ -32,8 +32,6 @@ pub(super) enum Source {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) struct BindKey {
     textures: [Source; 2],
-    /// The shadow light map (`White` when the draw has none or it is missing: no shadow).
-    shadow: Source,
     address: [Address; 2],
     second_texture: bool,
     pub(super) alpha_ref: Option<u8>,
@@ -153,14 +151,8 @@ pub(super) fn bind_key(state: &DrawState, views: &Views) -> BindKey {
     };
     let first = if state.alpha_ref.is_some() || state.blend { Source::Clear } else { Source::White };
     let (normal, highlight, sheen) = state.surface.map_or((None, None, None), |s| (s.normal, s.highlight, s.sheen));
-    // A missing light map means no shadow.
-    let shadow = match state.shadow {
-        Some(texture) if loaded.contains_key(&texture) => Source::Texture(texture),
-        _ => Source::White,
-    };
     BindKey {
         textures: [source(state.textures[0], first), source(state.textures[1], Source::Clear)],
-        shadow,
         address: state.address,
         second_texture: state.second_texture,
         alpha_ref: state.alpha_ref,
@@ -335,7 +327,6 @@ pub(super) fn bind_group(
             view(views.get(key.textures[1])),
             wgpu::BindingResource::Sampler(samplers.get(key.address[0], key.address[1])),
             mode_buffer.as_entire_binding(),
-            view(views.get(key.shadow)),
             view(views.get(key.specular)),
             view(glow),
             view(views.get(key.normal)),
@@ -381,57 +372,18 @@ pub(super) fn solid_texture(device: &wgpu::Device, queue: &wgpu::Queue, texel: [
     texture
 }
 
-/// A single-channel light map (`R8Unorm`): one level of `width * height` texels.
-pub(super) fn luminance_texture(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    width: u32,
-    height: u32,
-    pixels: &[u8],
-) -> wgpu::Texture {
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("shadow"),
-        size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::R8Unorm,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-    });
-    queue.write_texture(
-        wgpu::TexelCopyTextureInfo {
-            texture: &texture,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
-        pixels,
-        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width), rows_per_image: Some(height) },
-        wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
-    );
-    texture
-}
-
 /// A texture with its whole mip chain, uploaded level by level, from the first level the device can hold (a GPU
 /// under 484's 16384-texel backdrop takes it from its next level). A block-compressed texture whose size is not
 /// whole blocks (a 2x2 one on a community stage), which the GPU cannot hold compressed, is decoded to one RGBA level.
 pub(crate) fn dds_texture(device: &wgpu::Device, queue: &wgpu::Queue, dds: &dds::Dds) -> wgpu::Texture {
     let edge = dds.format.block_edge();
     if !dds.width.is_multiple_of(edge) || !dds.height.is_multiple_of(edge) {
-        let (width, height) = (dds.width as usize, dds.height as usize);
-        let bc = match dds.format {
-            Format::Dxt1 => Some(texpresso::Format::Bc1),
-            Format::Dxt3 => Some(texpresso::Format::Bc2),
-            Format::Dxt5 => Some(texpresso::Format::Bc3),
-            Format::Rgba8 => unreachable!("plain texels are whole blocks"),
-            Format::Bc7 => None,
+        let rgba = if dds.format == Format::Bc7 {
+            eprintln!("dds: a {}x{} BC7 texture is not whole blocks, drawn flat", dds.width, dds.height);
+            vec![128; (dds.width * dds.height * 4) as usize]
+        } else {
+            rbr_image::dds_level_rgba(dds.format, dds.levels()[0].data, dds.width, dds.height)
         };
-        let mut rgba = vec![128u8; width * height * 4];
-        match bc {
-            Some(bc) => bc.decompress(dds.levels()[0].data, width, height, &mut rgba),
-            None => eprintln!("dds: a {}x{} BC7 texture is not whole blocks, drawn flat", dds.width, dds.height),
-        }
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("dds rgba"),
             size: wgpu::Extent3d { width: dds.width, height: dds.height, depth_or_array_layers: 1 },

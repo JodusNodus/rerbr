@@ -16,7 +16,7 @@ use crate::foliage;
 use crate::parallel::in_parallel;
 use crate::relight::Ground;
 use crate::stage::placed::{Group, Instance, Placed};
-use crate::stage::{Anchor, Draw, Lod, Mesh, Vertex};
+use crate::stage::{Draw, Lod, Mesh, Vertex};
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat3, Vec2, Vec3};
 use std::collections::HashMap;
@@ -40,7 +40,6 @@ fn model_meshes(placed: &Placed) -> Vec<Mesh> {
             }
             Mesh {
                 layer: crate::stage::Layer::Solid,
-                anchor: Anchor::World,
                 bounds: None,
                 cell: None,
                 vertices: m.vertices.clone(),
@@ -277,8 +276,7 @@ fn probe(vertices: &[Vertex], instance: &Instance) -> Vertex {
 }
 
 /// The instanced meshes' storage buffers, bound with the frame (bindings 21 and 22): the ambient records
-/// ([`record_count`]) when the lighting bakes them ([`Ambient`]), and the crowns, one per placement, when the draws are
-/// lit ([`crowns`]); one empty word else. And which models are exact ([`exact_models`]).
+/// ([`record_count`], [`Ambient`]) and the crowns, one per placement ([`crowns`]); one empty word without models. And which models are exact ([`exact_models`]).
 pub(super) struct Storage {
     pub(super) records: wgpu::Buffer,
     pub(super) crowns: wgpu::Buffer,
@@ -287,8 +285,8 @@ pub(super) struct Storage {
 }
 
 impl Storage {
-    pub(super) fn new(device: &wgpu::Device, placed: &Placed, bakes: bool, lit: bool) -> Storage {
-        let bakes = bakes && !placed.groups.is_empty();
+    pub(super) fn new(device: &wgpu::Device, placed: &Placed) -> Storage {
+        let bakes = !placed.groups.is_empty();
         let exact = exact_models(placed);
         if !placed.groups.is_empty() {
             let records = record_count(placed, &exact);
@@ -305,7 +303,7 @@ impl Storage {
         };
         Storage {
             records: buffer("instanced ambient", if bakes { record_count(placed, &exact) } else { 0 }, 16),
-            crowns: buffer("instanced crowns", if lit { placed.instances.len() } else { 0 }, 48),
+            crowns: buffer("instanced crowns", placed.instances.len(), 48),
             bakes,
             exact,
         }
@@ -327,31 +325,25 @@ pub(super) struct Models {
 }
 
 impl Models {
-    /// Uploads the models of `placed` ([`model_meshes`]), the instances and their headers. For the `lit` draws their
-    /// vertices are prepared ([`prepared_model`]) and their crowns written into `storage` ([`crowns`]); a plant's
-    /// vertices take the `ground`'s normal under their placement.
+    /// Uploads the models of `placed` ([`model_meshes`]), the instances and their headers. Their vertices are prepared
+    /// ([`prepared_model`]) and their crowns written into `storage` ([`crowns`]); a plant's vertices take the `ground`'s
+    /// normal under their placement.
     pub(super) fn new<'a>(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         placed: &Placed,
         storage: &Storage,
-        lit: bool,
         ground: Option<&Ground>,
         plant: impl Fn(&Draw) -> Option<&'a foliage::Cut> + Copy + Sync,
     ) -> Models {
         let meshes = model_meshes(placed);
-        let (vertices, crowns) = if lit {
-            let models: Vec<_> = meshes.iter().zip(model_scales(placed)).zip(&storage.exact).collect();
-            let vertices = in_parallel(&models, |&((mesh, scale), &exact)| {
-                prepared_model(crate::sun::with_normals(mesh), mesh, scale, ground.is_some(), !exact, plant)
-            });
-            let slices: Vec<&[Vertex]> = vertices.iter().map(Vec::as_slice).collect();
-            let crowns = self::crowns(placed, &storage.exact, &meshes, &slices, plant);
-            queue.write_buffer(&storage.crowns, 0, bytemuck::cast_slice(&crown_words(&crowns)));
-            (vertices, crowns)
-        } else {
-            (meshes.iter().map(|mesh| mesh.vertices.clone()).collect(), Vec::new())
-        };
+        let models: Vec<_> = meshes.iter().zip(model_scales(placed)).zip(&storage.exact).collect();
+        let vertices = in_parallel(&models, |&((mesh, scale), &exact)| {
+            prepared_model(crate::sun::with_normals(mesh), mesh, scale, ground.is_some(), !exact, plant)
+        });
+        let slices: Vec<&[Vertex]> = vertices.iter().map(Vec::as_slice).collect();
+        let crowns = self::crowns(placed, &storage.exact, &meshes, &slices, plant);
+        queue.write_buffer(&storage.crowns, 0, bytemuck::cast_slice(&crown_words(&crowns)));
         let mut packing = Packing::default();
         let at: Vec<(MeshSlot, u32)> =
             meshes.iter().zip(&vertices).map(|(mesh, v)| packing.add(device, v, &mesh.indices, false)).collect();
@@ -410,8 +402,6 @@ impl Models {
             cell: group.cell.map(b),
             visible: true,
             outside: None,
-            reflected: false,
-            anchor: Anchor::World,
             layer: group.layer,
             slot: self.at[group.model].0,
             draws,

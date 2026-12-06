@@ -22,7 +22,7 @@ pub struct Placed {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Model {
     /// As the mesh's placements would be expanded, but untransformed: positions and normals local, colour's alpha the
-    /// lerp weight, the rest of the colour left to the instance's light ([`Instance::shade`]).
+    /// lerp weight, the rest of the colour left to the instance's light ([`Instance::place`]).
     pub vertices: Vec<Vertex>,
     pub indices: Vec<u32>,
 }

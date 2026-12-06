@@ -200,17 +200,17 @@ pub fn skin_vertex(
     position: Vec3,
     normal: Vec3,
 ) -> (Vec3, Vec3) {
-    let (mut p, mut n, mut total) = (Vec3::ZERO, Vec3::ZERO, 0.0);
+    // The weighted sum of the matrices, then one transform: the same sum, a quarter of the work.
+    let (mut m, mut total) = (Mat4::ZERO, 0.0);
     for (bone, w) in weight.bones() {
-        let Some(&m) = bone.and_then(|bone| palette.get(bone)) else { continue };
-        p += m.transform_point3(position) * w;
-        n += m.transform_vector3(normal) * w;
+        let Some(&bone) = bone.and_then(|bone| palette.get(bone)) else { continue };
+        m += bone * w;
         total += w;
     }
     if total == 0.0 {
-        return (rigid.transform_point3(position), rigid.transform_vector3(normal).normalize_or_zero());
+        m = rigid;
     }
-    (p, n.normalize_or_zero())
+    (m.transform_point3(position), m.transform_vector3(normal).normalize_or_zero())
 }
 
 #[cfg(test)]

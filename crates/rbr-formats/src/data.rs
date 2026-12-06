@@ -9,6 +9,10 @@
 //! entry replaces the slot's in [`Data::car_slots`], and `Cars\` paths the install lacks resolve under its root. A
 //! car's skin ([`Data::with_skin`], any car's) holds files over its model folder's.
 //!
+//! Further game folders ([`Data::with_layers`], `RBR_DATA_LAYERS`: the launcher's other RBR-family sources,
+//! `notes/sources.md`) answer what the install and the patch lack, in their order, before the car root. Without
+//! layers nothing changes.
+//!
 //! Our own fallback files come last, after the car root ([`crate::embedded`], `notes/standalone.md` "Standalone
 //! data layer"): the repo's `base/` tree, compiled into the binary. Retail and patch always win, so nothing
 //! changes while an install is present.
@@ -16,11 +20,16 @@
 use crate::cars;
 use std::path::{Path, PathBuf};
 
+/// The environment variable [`Data::from_env`] reads the layers from: a path list, as `PATH`.
+pub const LAYERS_ENV: &str = "RBR_DATA_LAYERS";
+
 /// The install root and the patch overlay, if any.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Data {
     install: PathBuf,
     patch: Option<PathBuf>,
+    /// Further game folders, read after the install in their order.
+    layers: Vec<PathBuf>,
     car: Option<(PathBuf, cars::CarEntry)>,
     /// The model folder a skin dresses (`Cars\\<model>`) and the skin's folder.
     skin: Option<(String, PathBuf)>,
@@ -28,7 +37,17 @@ pub struct Data {
 
 impl Data {
     pub fn new(install: impl Into<PathBuf>, patch: Option<PathBuf>) -> Data {
-        Data { install: install.into(), patch, car: None, skin: None }
+        Data { install: install.into(), patch, layers: Vec::new(), car: None, skin: None }
+    }
+
+    /// The data with the game folders `layers` after the install, each file from the first that has it.
+    pub fn with_layers(self, layers: Vec<PathBuf>) -> Data {
+        Data { layers, ..self }
+    }
+
+    /// The further game folders ([`Data::with_layers`]).
+    pub fn layers(&self) -> &[PathBuf] {
+        &self.layers
     }
 
     /// The data with car `entry` in its slot (`entry.index`), its files under `root` (the RSF install).
@@ -57,10 +76,12 @@ impl Data {
         entries
     }
 
-    /// The data named by `RBR_DATA` (and `RBR_PATCH`, if set). `None` when `RBR_DATA` is not set.
+    /// The data named by `RBR_DATA` (and `RBR_PATCH`, and the path list `RBR_DATA_LAYERS`, if set). `None` when
+    /// `RBR_DATA` is not set.
     pub fn from_env() -> Option<Data> {
         let install = std::env::var_os("RBR_DATA")?;
-        Some(Data::new(install, std::env::var_os("RBR_PATCH").map(PathBuf::from)))
+        let layers = std::env::var_os(LAYERS_ENV).map(|v| std::env::split_paths(&v).collect()).unwrap_or_default();
+        Some(Data::new(install, std::env::var_os("RBR_PATCH").map(PathBuf::from)).with_layers(layers))
     }
 
     /// The install root.
@@ -132,7 +153,7 @@ impl Data {
         Some(bytes.to_vec())
     }
 
-    /// [`resolve`](Self::resolve) with which layer answered: `skin`, `patch`, `install`, `install-top` or
+    /// [`resolve`](Self::resolve) with which layer answered: `skin`, `patch`, `install`, `install-top`, `layer` or
     /// `car-root` (`missing` when none did).
     fn resolve_in(&self, dos_path: &str) -> (&'static str, Option<PathBuf>) {
         if let Some(found) = self.skin_file(dos_path) {
@@ -147,9 +168,12 @@ impl Data {
             return ("install", Some(found));
         }
         let top = dos_path.strip_prefix("Root\\").or_else(|| dos_path.strip_prefix("Root/"));
-        if let Some(top) = top {
-            if let Some(found) = cars::resolve(&self.install, top) {
-                return ("install-top", Some(found));
+        if let Some(found) = top.and_then(|top| cars::resolve(&self.install, top)) {
+            return ("install-top", Some(found));
+        }
+        for layer in &self.layers {
+            if let Some(found) = cars::resolve(layer, dos_path).or_else(|| cars::resolve(layer, top?)) {
+                return ("layer", Some(found));
             }
         }
         let car = (|| {
@@ -278,6 +302,21 @@ mod tests {
         assert_eq!(read(&skinned, "Cars\\Fiesta\\fiesta_shader_settings_clear.ini"), "skin");
         assert_eq!(read(&skinned, "Cars\\Fiesta\\Textures\\glass.dds"), "car");
         assert!(skinned.resolve("Cars\\Cars.ini").unwrap().starts_with(&install));
+    }
+
+    /// A layer answers only what the install lacks, the first layer before the next, its `Root\` files at its top too.
+    #[test]
+    fn layers_answer_what_the_install_lacks_in_order() {
+        let install = tree("layers-install", &[("Maps/track-10_O.lbs", "install")]);
+        let first = tree("layers-first", &[("Maps/track-10_O.lbs", "first"), ("audio.dat", "first")]);
+        let second = tree("layers-second", &[("audio.dat", "second"), ("Maps/track-11_O.lbs", "second")]);
+        let data = Data::new(&install, None).with_layers(vec![first.clone(), second.clone()]);
+        let read = |path: &str| std::fs::read_to_string(data.resolve(path).expect(path)).unwrap();
+        assert_eq!(read("Maps\\track-10_O.lbs"), "install");
+        assert_eq!(read("Root\\audio.dat"), "first");
+        assert_eq!(read("Maps\\track-11_O.lbs"), "second");
+        assert_eq!(data.resolve_in("Maps\\track-11_O.lbs").0, "layer");
+        assert_eq!(data.resolve("Maps\\track-12_O.lbs"), None);
     }
 
     #[test]

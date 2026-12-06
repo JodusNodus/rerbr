@@ -27,7 +27,7 @@ fn main() {
         &tune,
     )
     .unwrap();
-    let (w, h, rgba) = rbr_btb_writer::textures::decode(&dds).unwrap();
+    let (w, h, rgba) = rbr_image::decode(&dds).unwrap();
     // The first two widths, or with FULL set all of it.
     let rows = if std::env::var("FULL").is_ok() { h } else { h / 4 } as usize;
     let file = std::fs::File::create(&a[2]).unwrap();

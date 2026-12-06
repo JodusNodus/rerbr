@@ -1,5 +1,5 @@
 // The car's lamps at night (renderer addition, `Atmosphere::night` and dusk, `lights::Lamp`), appended to `shader.wgsl` (with
-// `night.wgsl`), to the effects (`effects.wgsl`), the light shafts and the skid marks: a lamp, the shape of a
+// `night.wgsl`), to the effects (`effects.wgsl`), the volume (`volumetrics/volume.wgsl`) and the skid marks: a lamp, the shape of a
 // headlight's beam, and the light it gives a surface.
 
 // One lamp (`LampUniform` in `renderer/uniforms.rs`): xyz its position, w 1 when lit; the way it points, w 1 for a headlight's
@@ -55,6 +55,10 @@ fn beam(lamp: Lamp, from_lamp: vec3<f32>) -> f32 {
 
 // The most the lamps light a drop or a particle in the air, a soft knee (`lamps_at` in `effects.wgsl`).
 const AIR_KNEE: f32 = 1.5;
+// The share of a lamp's light the air scatters toward the eye per unit of its scattering: the stage's `NIGHT_ALBEDO`
+// times a quarter (the stage's light leaves out Lambert's 1 / pi, the phase's 1 / (4 pi)). The beams' pass
+// (`fs_beams`) and the volume's lamps (`lamp_light` in `volume.wgsl`) both take it, so the air glows alike either way.
+const BEAM_AIR: f32 = 0.045 * 0.25;
 
 fn lamp_glow(light: vec3<f32>) -> vec3<f32> {
     return AIR_KNEE * light / (AIR_KNEE + light);

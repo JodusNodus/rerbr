@@ -26,7 +26,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use crate::car_packs::{self, Added, Download, BANKS, MODEL, PHYSICS};
-use crate::disc_install;
+
 use crate::job::{with_path, Counter, Job, Progress, Report, Temp};
 use crate::kit;
 use crate::ngp_install;
@@ -226,8 +226,8 @@ pub(crate) fn fetch(agent: &ureq::Agent, url: &str, dest: &Path, count: &mut Cou
     out.flush().map_err(|e| error(&e))
 }
 
-/// Downloads NGP's package into the folder `dir`: its path (for `disc_install`'s setup, which reads it).
-pub fn download_ngp_package(dir: &Path, report: Report<'_>, cancel: &AtomicBool) -> Result<PathBuf, Fail> {
+/// Downloads NGP's package into the folder `dir`: its path.
+fn download_ngp_package(dir: &Path, report: Report<'_>, cancel: &AtomicBool) -> Result<PathBuf, Fail> {
     report(&Progress { step: "Reading the car list", ..Progress::default() });
     let url = read_list(LIST_URL)?.ngp.ok_or("gvrc.de's list names no NGP package")?;
     let package = dir.join(file_name(&url).ok_or("a bad NGP link")?);
@@ -351,7 +351,7 @@ pub fn ngp_cli(home: &Path, args: &[String]) -> Result<(), String> {
         return Err("usage: rerbr --download-ngp".into());
     }
     let to = home.join(ngp_install::KEPT);
-    download_ngp_to(&to, &disc_install::print_steps(), &AtomicBool::new(false))?;
+    download_ngp_to(&to, &crate::sources::import::print_steps(), &AtomicBool::new(false))?;
     println!("NGP 7.4.778's NGP.dll and physics.rbz saved in {}", to.display());
     Ok(())
 }

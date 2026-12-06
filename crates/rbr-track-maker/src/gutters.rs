@@ -347,7 +347,7 @@ pub fn texture(base: [f32; 3]) -> Vec<u8> {
             (0..3).for_each(|i| rgba[o + i] = (c[i].clamp(0., 1.) * 255.).round() as u8);
         }
     }
-    rbr_btb_writer::textures::encode_fine(false, W, H, rgba)
+    rbr_image::encode_fine(false, W, H, rgba)
 }
 
 #[cfg(test)]

@@ -4,7 +4,6 @@
 //! the reflection cubes, the mirrors, the grass about the eye). Like-sized views share the rest of the targets: each
 //! view's commands are submitted before the next is drawn ([`Renderer::render_view`]).
 
-use super::cloud_volume::CloudHistory;
 use super::gtao::GtaoHistory;
 use super::Renderer;
 use glam::Mat4;
@@ -12,7 +11,7 @@ use glam::Mat4;
 /// One of a frame's views for [`Renderer::render_view`].
 #[derive(Debug, Clone, Copy)]
 pub struct FrameView<'a> {
-    /// Every view of the frame, each its view-projection and the sky's (the camera-anchored meshes').
+    /// Every view of the frame, each its view-projection and the sky's (the view's rotation only).
     pub views: &'a [(Mat4, Mat4)],
     /// The view drawn, of `views`; each keeps its own history.
     pub index: usize,
@@ -39,7 +38,6 @@ impl FrameView<'_> {
 pub(super) struct Parked {
     taa: Option<crate::taa::Taa>,
     motion: Option<(Mat4, Mat4)>,
-    clouds: Option<CloudHistory>,
     gtao: Option<GtaoHistory>,
 }
 
@@ -54,13 +52,11 @@ impl Renderer {
         }
         let incoming = match self.parked[index].take() {
             Some(parked) => parked,
-            None => Parked { taa: self.fresh_taa(), motion: None, clouds: None, gtao: None },
+            None => Parked { taa: self.fresh_taa(), motion: None, gtao: None },
         };
-        let size = (&self.depth_view, self.depth_size);
         let outgoing = Parked {
             taa: std::mem::replace(&mut self.taa, incoming.taa),
             motion: self.motion.as_mut().and_then(|motion| motion.exchange(incoming.motion)),
-            clouds: self.cloud_volume.exchange(&self.device, incoming.clouds, size),
             gtao: self.sun_mask.exchange(&self.device, incoming.gtao),
         };
         self.parked[self.view] = Some(outgoing);

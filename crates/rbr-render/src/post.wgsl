@@ -33,7 +33,8 @@ struct Meter {
     // sharpening (`sharpened`); `w` an HDR display's headroom (`HDR`).
     grade: vec4<f32>,
     // `x`: the EV100 the scene is taken as metered at (`post::Post::fixed_ev`, for comparisons); 0 metered; `y` in the
-    // in-car view the depth (reversed) nearer than which a pixel is the car's (`post::CAR_REACH`).
+    // in-car view the depth (reversed) nearer than which a pixel is the car's (`post::CAR_REACH`); `z` the overcast
+    // day's exposure offset, stops (`post::cloud_stops`), which holds where the sunny one (`to_sun.w`) is less.
     fixed: vec4<f32>,
     // What tells the share of the view the sun lights (`post::Sunlit`): the view's inverse, the clouds' shadow map's
     // parameters (`volume_shadow`; zero without the map), the way to the sun and, in `w`, the sunny day's exposure
@@ -46,17 +47,13 @@ struct Meter {
 }
 
 @group(1) @binding(1) var<storage, read> exposure: Exposure;
-// The light shafts (`light_shafts.wgsl`), added with `SHAFTS` (a pipeline override, so the composite without them is
-// built as before).
-@group(1) @binding(2) var shafts_map: texture_2d<f32>;
-// The frame's depth (reversed), which the shafts' depth (their alpha) is matched against (`shafts_at`).
+// The frame's depth (reversed).
 @group(1) @binding(3) var composite_depth: texture_depth_2d;
 // A stage's colour look-up table (`[ReRbrAir]` `grade`, `Atmosphere::grade`), 32 green x 16 red x 16 blue nodes
 // (`graded`); one white node, never read, without it.
 @group(1) @binding(5) var grade_lut: texture_3d<f32>;
 // Whether the stage has a look-up table: a pipeline override, so the composite without one is built as before.
 override GRADE: bool = false;
-override SHAFTS: bool = false;
 // What `viewer --debug-view` passes through (`renderer::DebugView`, `cabin_debug` in `cabin.wgsl`): 0 the shaded
 // scene, else the cabin's debug grey, already in display grey. A pipeline override, so the composite without it is
 // built as before.
@@ -75,7 +72,7 @@ override HDR: bool = false;
 // The volumetric clouds' shadow map (`renderer::cloud_volume`), for the sunlit share of the view (`cs_histogram`).
 @group(1) @binding(6) var meter_clouds: texture_2d<f32>;
 // The froxel volume's lit froxels (`volumetrics`, ours), which the composite marches front-to-back to the frame's
-// depth here (`volume_march`); a 1x1x1 dummy without it, never read without it.
+// depth here (`volume_march`).
 @group(1) @binding(7) var volume_lit: texture_3d<f32>;
 
 // The glare chain's levels (`post::LEVELS`); `fs_glare_up` sums them.
@@ -145,10 +142,18 @@ const ROD_STRENGTH: f32 = 0.5;
 // part of what it sees, a single exposure cannot, and the lamps' beam on the road at night is several stops over the
 // dark the meter exposes for. Where the frame's broad light, the glare chain's sum of blurs, is exposed more than
 // `LOCAL_FROM` stops over `KEY`, `LOCAL_GIVE` of the excess is taken off the exposure there; the detail within it stays.
-// A day's sky seldom reaches it. 0.8 since 2026-11-16 (0.6 before): the night beam's patch and the low sun's sky
+// A sunny day's sky seldom reaches it, an overcast day's does. 0.8 since 2026-11-16 (0.6 before): the night beam's patch and the low sun's sky
 // clipped less (Gabiria night chase 3.5 to 2.3% of the frame, Comb I golden 12 to 3%), the frames' means within 3 levels.
-const LOCAL_FROM: f32 = 2.0;
+// From 2.5 stops by day since 2026-12-05 (2 before): at 2 it began under a white surface's light (white paint, a road's
+// lines and an overcast sky sit 2.5 to 3.5 stops over the metered ground) and greyed it (a white Delta's roof under
+// an overcast sky 228 of 255, 239 at 2.5, 243 at 3); at 3 the view out of a cabin clipped (621 overcast cockpit: 0.1,
+// 0.7 and 2.9% of the frame at 2, 2.5 and 3) and sunlit snow too (Vargasen: 0.3, 0.6, 1.5%).
+// The broad light counts at a pixel no more than `LOCAL_OWN` stops over the pixel's own light (ours, 2026-12-05): a
+// blur knows no edges, so the dark beside a bright thing was exposed down with it (the asphalt along a white line, a
+// white car's glass and trim, the trees before an overcast sky: a dark halo).
+const LOCAL_FROM: f32 = 2.5;
 const LOCAL_GIVE: f32 = 0.8;
+const LOCAL_OWN: f32 = 1.0;
 // Against the night's headlights (ours, 2026-11-19): with the adapting light's EV100 under `LOCAL_NIGHT.x` the local
 // exposure starts at 1 stop and takes 0.9 of the excess, fading to the day's values by `LOCAL_NIGHT.y`. At the day's
 // values the beam's white wall hid the road (Luceram rain and Sardian cockpits, 3.5 and 6.8 % of the windscreen
@@ -460,7 +465,7 @@ fn cs_meter(@builtin(local_invocation_index) index: u32) {
     // clouds' map or ground in view): a view in a cloud's shadow is exposed as the cloud's light, not the sun's.
     let ground = f32(atomicExchange(&meter_histogram[BINS], 0u));
     let sunlit = f32(atomicExchange(&meter_histogram[BINS + 1u], 0u));
-    let sunny = exp2(-meter.to_sun.w * select(1.0, sunlit / ground, ground > 0.0));
+    let sunny = exp2(-max(meter.to_sun.w * select(1.0, sunlit / ground, ground > 0.0), meter.fixed.z));
     let light = select(metered(), log2(exp2(meter.fixed.x) * CALIBRATION / 100.0), meter.fixed.x > 0.0);
     let outside = aimed(light);
     let held = outside.x;
@@ -500,43 +505,8 @@ fn in_cabin(uv: vec2<f32>) -> bool {
     return true;
 }
 
-// The shafts' map (a quarter of the frame's size) at `uv`: its four texels around `uv` weighted bilinearly and by how
-// near their depth (alpha: each texel's, `fs_beams`' and `fs_march`'s) is to the frame's here, so that the lamps' beams
-// and the shaded air stop at the edges of what stands in front of them.
-fn shafts_at(uv: vec2<f32>) -> vec3<f32> {
-    let size = vec2<i32>(textureDimensions(shafts_map));
-    let p = uv * vec2<f32>(size) - 0.5;
-    let base = vec2<i32>(floor(p));
-    let f = fract(p);
-    let a = textureLoad(shafts_map, clamp(base, vec2<i32>(0), size - 1), 0);
-    let b = textureLoad(shafts_map, clamp(base + vec2<i32>(1, 0), vec2<i32>(0), size - 1), 0);
-    let c = textureLoad(shafts_map, clamp(base + vec2<i32>(0, 1), vec2<i32>(0), size - 1), 0);
-    let d = textureLoad(shafts_map, clamp(base + vec2<i32>(1, 1), vec2<i32>(0), size - 1), 0);
-    var w = vec4<f32>((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
-    // Four texels of one depth (open sky, a cleared map) share the depth weight, which cancels: the plain
-    // bilinear sum, without the frame's depth, the costly read.
-    let texel_depth = vec4<f32>(a.a, b.a, c.a, d.a);
-    if (any(texel_depth != vec4<f32>(a.a))) {
-        let depth_size = vec2<i32>(textureDimensions(composite_depth));
-        let depth = textureLoad(composite_depth, clamp(vec2<i32>(uv * vec2<f32>(depth_size)), vec2<i32>(0), depth_size - 1), 0);
-        let off = abs(texel_depth - depth) / max(max(texel_depth, vec4<f32>(depth)), vec4<f32>(1e-6));
-        w *= exp(-off * off * 100.0) + 1e-3;
-    }
-    let sum = a.rgb * w.x + b.rgb * w.y + c.rgb * w.z + d.rgb * w.w;
-    return sum / max(w.x + w.y + w.z + w.w, 1e-6);
-}
-
-// The view distance of `uv` at reversed depth `depth`, through the meter's inverse view-projection
-// (`Sunlit::inverse`, the frame's unjittered view even without the day's light when the volume runs). Untouched by
-// the volume: the shafts' path keeps whatever it read before.
-fn linear_depth(uv: vec2<f32>, depth: f32) -> f32 {
-    let clip = meter.inverse * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
-    let origin = meter.inverse * vec4<f32>(0.0, 0.0, 0.0, 1.0);
-    return distance(clip.xyz / clip.w, origin.xyz / origin.w);
-}
-
 // The view distance of `uv` at reversed depth `depth` from the meter's eye (`Sunlit::eye`): the volume's march
-// length. (Not `linear_depth`, whose origin the shafts' path keeps as it was.)
+// length.
 fn volume_depth(uv: vec2<f32>, depth: f32) -> f32 {
     let clip = meter.inverse * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
     return distance(clip.xyz / clip.w, meter.eye.xyz);
@@ -580,15 +550,25 @@ struct Fog {
 // through `uv` marches the slice coordinates straight). Sky pixels (reversed depth 0) take none: the stage keeps
 // their whole analytic mist (`sky_misted`). The march stops at the range either way.
 fn volume_march(uv: vec2<f32>) -> Fog {
-    let size = textureDimensions(composite_depth);
-    let depth = textureLoad(composite_depth, clamp(vec2<i32>(uv * vec2<f32>(size)), vec2<i32>(0), vec2<i32>(size) - 1), 0);
+    let size = vec2<i32>(textureDimensions(composite_depth));
+    let pixel = clamp(vec2<i32>(uv * vec2<f32>(size)), vec2<i32>(0), size - 1);
+    var depth = textureLoad(composite_depth, pixel, 0);
+    // A sky pixel next to the stage takes the nearest depth about it: the resolved colour holds thin far twigs over
+    // the sky that this frame's (jittered) depth missed, and unfogged they showed as black specks along the tree
+    // line. The sky there is near the haze's colour already, so fogging it too changes little.
     if (depth <= 0.0) {
-        return Fog(vec3<f32>(0.0), vec3<f32>(0.0), 1.0);
+        for (var k = 0; k < 9; k++) {
+            let at = clamp(pixel + vec2<i32>(k % 3 - 1, k / 3 - 1), vec2<i32>(0), size - 1);
+            depth = max(depth, textureLoad(composite_depth, at, 0));
+        }
     }
+    // The sky carries its own haze, so over it the march adds only the lamps' light in the air before it; without it
+    // the lit fog ended at the skyline in a hard edge.
+    let sky = depth <= 0.0;
     // The cabin holds no air: nothing nearer than the windscreen, with a margin, marches. A depth threshold
     // alone flip-flops along iso-contours on the pillars (their depth straddles it); the analytic fog instead
     // ramps in world distance, so the march skips the near metres outright, where its haze is invisible anyway.
-    let dist = min(volume_depth(uv, depth), VOLUME_FAR);
+    let dist = select(min(volume_depth(uv, depth), VOLUME_FAR), VOLUME_FAR, sky);
     if (dist < CABIN_MARGIN) {
         return Fog(vec3<f32>(0.0), vec3<f32>(0.0), 1.0);
     }
@@ -609,13 +589,15 @@ fn volume_march(uv: vec2<f32>) -> Fog {
     // The glass over the stage (the car's panes, and the sun strip and visors printed on them): the march's fog is
     // for the air the stage is seen through, and the glass dims it as it dims the stage (an opaque print keeps it
     // out altogether, as without the volume, where the dark glass lies over the fogged stage). The temporal resolve
-    // keeps the glass's opacity in the scene's alpha (`taa.wgsl`, the glass mask: 0 over the opaque draws, which
-    // write no alpha); without it every draw writes its own alpha, so the march leaves the fog whole
-    // (`meter.grade.z` is the sharpening, 0 without the anti-aliasing). Linear in the opacity: an opaque print
+    // keeps the glass's opacity in the scene's alpha (`taa.wgsl`; without it the frame holds it alike), the glass
+    // mask: 0 over the opaque draws, which write no alpha (`pipelines::alpha_writes`); the soft particles and the
+    // rain add their coverage, as they fog themselves. Linear in the opacity: an opaque print
     // keeps the fog out altogether, a clean pane keeps it whole; the opaque glass sits at the eye, not at the depth
     // behind it, so the march neither fogs it nor dims it by the air beyond.
-    let glass = select(
-        0.0, clamp(textureSampleLevel(source, linear_sampler, uv, 0.0).a, 0.0, 1.0), meter.grade.z > 0.0);
+    let glass = clamp(textureSampleLevel(source, linear_sampler, uv, 0.0).a, 0.0, 1.0);
+    if (sky) {
+        return Fog(vec3<f32>(0.0), own * (1.0 - glass), 1.0);
+    }
     return Fog(air * (1.0 - glass), own * (1.0 - glass), mix(transmittance, 1.0, glass));
 }
 
@@ -669,7 +651,7 @@ fn graded(shown: vec3<f32>) -> vec3<f32> {
 @fragment
 fn fs_composite(v: Out) -> @location(0) vec4<f32> {
     // The cabin debug view (`viewer --debug-view`): the cabin's pixels carry their debug grey (`cabin_debug` in
-    // `cabin.wgsl`), already in display grey, so they bypass the sharpening, the glare, the shafts, the exposure,
+    // `cabin.wgsl`), already in display grey, so they bypass the sharpening, the glare, the exposure,
     // the rod vision, the local exposure and the tone curve, and read as drawn. Every other pixel draws as normal.
     if (DEBUG_VIEW != 0u && in_cabin(v.uv)) {
         return vec4<f32>(max(textureSampleLevel(source, linear_sampler, v.uv, 0.0).rgb, vec3<f32>(0.0)), 1.0);
@@ -679,15 +661,13 @@ fn fs_composite(v: Out) -> @location(0) vec4<f32> {
     // The chain's levels carry the glare (exposed) and the frame's luminance; the glare takes its light from the scene
     // (the levels' weights, `glare_weight`, summed: `Exposure::spread`).
     var lit = scene * (1.0 - exposure.spread) + bloomed.rgb / exposure.value;
-    if (SHAFTS) {
-        lit += shafts_at(v.uv);
-    }
     // Rod vision (`rod_vision`) on the light in cd/m2, over what it adds to white at the adapting luminance: the
     // exposure meters the cones' light, the rods shift the hues and the light between colours.
     let pre = max(meter.pre_exposure, 1e-12);
     lit = rod_vision(lit / pre) * pre / exposure.white;
     // Local exposure (`LOCAL_FROM`).
-    let broad = log2(max(bloomed.a / LEVELS * exposure.value, 1e-9) / KEY);
+    let own = luminance(lit) * exposure.value * exp2(LOCAL_OWN);
+    let broad = log2(max(min(bloomed.a / LEVELS * exposure.value, own), 1e-9) / KEY);
     let ev100 = log2(max(exposure.adapting, 1e-6) * 100.0 / CALIBRATION);
     let night = 1.0 - smoothstep(LOCAL_NIGHT.x, LOCAL_NIGHT.y, ev100);
     let begin = mix(LOCAL_FROM, LOCAL_NIGHT_FROM, night);

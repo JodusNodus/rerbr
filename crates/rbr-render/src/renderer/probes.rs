@@ -1,4 +1,4 @@
-//! Reflection probes (ours, with [`Enhance::lighting`](super::Enhance::lighting)): cubes of the stage drawn once at
+//! Reflection probes (ours): cubes of the stage drawn once at
 //! load along the driveline, in place of the surroundings cube drawn around the car every few frames. Each pixel that
 //! reads the surroundings (the car's light, the wet roads, the water's missed rays, the cabin) blends the grid's four
 //! surrounding cell centres' probes (`surrounding` in `shader.wgsl`), continuously across cell boundaries. A cell holds
@@ -39,18 +39,17 @@ pub(super) struct Probes {
 }
 
 impl Probes {
-    /// The probes along `driveline` (stage space) when `on`, as many as the device's array layers hold; else none,
-    /// with a placeholder cube. A probe's side is the first halving of the surroundings cube's `cube_side` texels, so
+    /// The probes along `driveline` (stage space), as many as the device's array layers hold (none on a stage without
+    /// one, with a placeholder cube). A probe's side is the first halving of the surroundings cube's `cube_side` texels, so
     /// its levels are the cube's from 1.
     pub(super) fn new(
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
         driveline: &[Vec3],
-        on: bool,
         cube_side: u32,
     ) -> Probes {
         let most = MOST.min(device.limits().max_texture_array_layers as usize / 6);
-        let points = if on { place(driveline, most) } else { Vec::new() };
+        let points = place(driveline, most);
         let (size, mips) = if points.is_empty() { (1, 1) } else { (cube_side / 2, cube_side.ilog2()) };
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("probes"),

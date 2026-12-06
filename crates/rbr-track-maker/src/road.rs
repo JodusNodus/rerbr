@@ -92,8 +92,7 @@ fn soften_cracks(rgba: &mut [u8]) {
 pub fn texture(dir: &Path, target: [f32; 3], edged: bool) -> Result<Vec<u8>, String> {
     let file = find_diffuse(dir)?;
     let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-    let (w, h, mut rgba) =
-        rbr_btb_writer::textures::decode(&bytes).ok_or_else(|| format!("{}: not an image", file.display()))?;
+    let (w, h, mut rgba) = rbr_image::decode(&bytes).ok_or_else(|| format!("{}: not an image", file.display()))?;
     soften_cracks(&mut rgba);
     let texels = (w * h) as f64;
     let mean = [0, 1, 2].map(|k| rgba.chunks_exact(4).map(|t| f64::from(t[k])).sum::<f64>() / texels / 255.);
@@ -115,7 +114,7 @@ pub fn texture(dir: &Path, target: [f32; 3], edged: bool) -> Result<Vec<u8>, Str
         }
         t[3] = (alpha * 255.).round() as u8;
     }
-    Ok(rbr_btb_writer::textures::encode(true, w, h, rgba))
+    Ok(rbr_image::encode(true, w, h, rgba))
 }
 
 /// Periods of the road's width one long texture runs over, along the road: the photo's shifts and the overlays below
@@ -275,9 +274,9 @@ fn texture_long_tuned_made(
     // Range-fit DXT tints this dark near-grey texture magenta and green in blocks once the light gain lifts it (BC7
     // would not, but the renderer reads its alpha as opaque and the road's ragged edge needs the alpha): cluster fit.
     Ok(if tune.wear > 0. {
-        rbr_btb_writer::textures::encode_fine(true, SIDE, SIDE * LONG, out)
+        rbr_image::encode_fine(true, SIDE, SIDE * LONG, out)
     } else {
-        rbr_btb_writer::textures::encode(true, SIDE, SIDE * LONG, out)
+        rbr_image::encode(true, SIDE, SIDE * LONG, out)
     })
 }
 
@@ -291,8 +290,7 @@ pub fn texture_long_pixels(
 ) -> Result<Vec<u8>, String> {
     let file = find_diffuse(dir)?;
     let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-    let (w, h, mut rgba) =
-        rbr_btb_writer::textures::decode(&bytes).ok_or_else(|| format!("{}: not an image", file.display()))?;
+    let (w, h, mut rgba) = rbr_image::decode(&bytes).ok_or_else(|| format!("{}: not an image", file.display()))?;
     // An unpaved lane ([`crate::roadwear::UNPAVED`], `dir` a gravel photo): the photo's own stones at full contrast,
     // the wheel paths pressed pale and fine, loose stone and leaves down the middle and along the ragged edges.
     let loose = tune.wear > 0. && tune.variant == crate::roadwear::UNPAVED;
@@ -647,7 +645,7 @@ pub fn shoulder_texture(litter: f32, store: f64) -> Vec<u8> {
             rgba[o + 3] = (alpha * 255.).round() as u8;
         }
     }
-    rbr_btb_writer::textures::encode_fine(true, W, H, rgba)
+    rbr_image::encode_fine(true, W, H, rgba)
 }
 
 /// A mouth's dirt apron: gravel (pale warm grey stones) or mud where a side road or an unpaved track meets the road, `W` texels across the
@@ -702,7 +700,7 @@ pub fn dirt_texture(gravel: bool, side: f64, strength: f64, seed: u64) -> Vec<u8
             rgba[o + 3] = (alpha * 255.).round() as u8;
         }
     }
-    rbr_btb_writer::textures::encode_fine(true, W, H, rgba)
+    rbr_image::encode_fine(true, W, H, rgba)
 }
 
 /// Damp patches darkening the road: a 64 x 512 strip, 4 m along it, tiling along; `level` 0..2 (light, medium,
@@ -728,7 +726,7 @@ pub fn damp_texture(level: usize) -> Vec<u8> {
             rgba[o + 3] = (alpha * 255.).round() as u8;
         }
     }
-    rbr_btb_writer::textures::encode(true, W, H, rgba)
+    rbr_image::encode(true, W, H, rgba)
 }
 
 /// The road's normal map: procedural aggregate relief at the long texture's own size ([`SIDE`] x [`SIDE`] * [`LONG`],
@@ -776,7 +774,7 @@ fn normal_texture_made(strength: f64, wear: f64, variant: usize) -> Vec<u8> {
             rgba[o + 3] = 255;
         }
     }
-    rbr_btb_writer::textures::encode(false, w, h, rgba)
+    rbr_image::encode(false, w, h, rgba)
 }
 
 /// The paint's texture, for road markings: a 64 x 512 strip, the line across, 4 m along it, worn and speckled to bare
@@ -799,7 +797,7 @@ pub fn paint(fresh: f64) -> Vec<u8> {
             rgba[o + 3] = (alpha.clamp(0., 1.) * 255.).round().min(PAINT_ALPHA) as u8;
         }
     }
-    rbr_btb_writer::textures::encode(true, W, H, rgba)
+    rbr_image::encode(true, W, H, rgba)
 }
 
 /// The paint's most alpha: under the transparent technique's alpha test (`alpha >= 200`, `rbr_btb::scene::Technique`),
@@ -918,7 +916,7 @@ mod tests {
     fn dirt_damp_and_normal_textures_have_the_sizes_and_alpha_claimed() {
         for gravel in [false, true] {
             let file = dirt_texture(gravel, 1., 0.8, 7);
-            let (w, h, rgba) = rbr_btb_writer::textures::decode(&file).unwrap();
+            let (w, h, rgba) = rbr_image::decode(&file).unwrap();
             assert_eq!((w, h), (96, 256));
             // Strongest at the mouth's own edge and middle, fading out.
             let at = |x: u32, y: u32| rgba[((y * w + x) * 4 + 3) as usize];
@@ -936,7 +934,7 @@ mod tests {
         }
         for level in 0..3 {
             let file = damp_texture(level);
-            let (w, h, rgba) = rbr_btb_writer::textures::decode(&file).unwrap();
+            let (w, h, rgba) = rbr_image::decode(&file).unwrap();
             assert_eq!((w, h), (64, 512));
             let mean: f64 = rgba.chunks_exact(4).map(|t| f64::from(t[3])).sum::<f64>() / (rgba.len() / 4) as f64 / 255.;
             assert!(mean > 0.05 && mean < 0.6, "level {level}: {mean}");
@@ -952,7 +950,7 @@ mod tests {
             assert!(part > clear, "level {level}: {part} partial against {clear} clear");
         }
         let file = normal_texture(1., 1., 0);
-        let (w, h, rgba) = rbr_btb_writer::textures::decode(&file).unwrap();
+        let (w, h, rgba) = rbr_image::decode(&file).unwrap();
         assert_eq!((w, h), (SIDE, SIDE * LONG));
         // Nearly flat on average (128, 128), with relief either way.
         let (mut lo, mut hi) = (255u8, 0u8);
@@ -965,7 +963,7 @@ mod tests {
 
     #[test]
     fn the_shoulder_texture_starts_dark_and_opaque_and_fades_with_partials_in_the_majority() {
-        let (w, h, rgba) = rbr_btb_writer::textures::decode(&shoulder_texture(0.1, 2.)).unwrap();
+        let (w, h, rgba) = rbr_image::decode(&shoulder_texture(0.1, 2.)).unwrap();
         let (w, h) = (w as usize, h as usize);
         let col = |x: usize| (0..h).map(|y| &rgba[(y * w + x) * 4..][..4]).collect::<Vec<_>>();
         let rim = col(1);

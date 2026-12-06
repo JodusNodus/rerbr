@@ -1,6 +1,6 @@
 use super::*;
 use crate::camera::FreeFly;
-use crate::stage::{Address, Anchor, DrawState, FaceRole, Layer, Lod, Shade, Vertex};
+use crate::stage::{Address, DrawState, FaceRole, Layer, Lod, Shade, Vertex};
 use bytemuck::Zeroable;
 
 /// The cockpit's eye in the tests' model space (the car looks along `-z`).
@@ -15,7 +15,6 @@ fn mesh(triangles: &[[Vec3; 3]], normal: Vec3, glass: bool) -> Mesh {
         .collect();
     Mesh {
         layer: Layer::Solid,
-        anchor: Anchor::World,
         bounds: None,
         cell: None,
         indices: (0..vertices.len() as u32).collect(),
@@ -23,7 +22,6 @@ fn mesh(triangles: &[[Vec3; 3]], normal: Vec3, glass: bool) -> Mesh {
             indices: 0..vertices.len(),
             state: DrawState {
                 textures: [None, None],
-                shadow: None,
                 address: [Address::Wrap; 2],
                 second_texture: false,
                 alpha_ref: None,
@@ -66,11 +64,10 @@ fn rates_parse_name_and_take_turns() {
         assert_eq!(Rate::parse(&rate.name()), Some(rate));
     }
     assert_eq!(Rate::parse("4"), None);
+    assert!(Rate::parse("off").is_some_and(Rate::off));
     assert_eq!(Rate::default().every(), 3);
     let every = |n: u32| Rate::parse(&n.to_string()).unwrap();
     assert!((0..6).all(|frame| every(1).due(1, frame)));
-    // The windscreen's never more often than every 2nd frame.
-    assert_eq!([1, 2, 3].map(|n| every(n).at_most_every(2).every()), [2, 2, 3]);
     // Every 2nd frame: two mirrors in turn, one a frame.
     let two: Vec<[bool; 2]> = (0..4).map(|f| [0, 1].map(|k| every(2).due(k, f))).collect();
     assert_eq!(two, [[true, false], [false, true], [true, false], [false, true]]);

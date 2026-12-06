@@ -106,8 +106,8 @@ mod tests {
         let pool = chimney_smoke(&sim, 1).map(|def| sim.add_pool(def));
         let emitters = TrackEmitters { rows: vec![Row { at: Vec3::new(10.0, 0.0, 0.0), reach2: 100.0 }], pool };
         emitters.step(&mut sim, Vec3::new(-0.5, 0.0, 0.0), 1.0);
-        assert_eq!(sim.count(), 0, "past 10 m");
+        assert_eq!(sim.spawned().len(), 0, "past 10 m");
         emitters.step(&mut sim, Vec3::new(5.0, 0.0, 0.0), 1.0);
-        assert_eq!(sim.count(), SMOKE_RATE as usize, "within 10 m");
+        assert_eq!(sim.spawned().len(), SMOKE_RATE as usize, "within 10 m");
     }
 }

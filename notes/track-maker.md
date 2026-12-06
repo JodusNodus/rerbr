@@ -1231,6 +1231,10 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   field 0.87 -> 0.99, sky 1.28 -> 1.02 (208 -> 166); ground / sky 0.40 -> 0.57; hedges 61 -> 71, crowns 46 -> 54 (video
   48); chroma / video: verge 1.32 -> 0.82, field 1.24 -> 0.83. Over the video in the open: non-sky 1.18, road 1.11 (the
   video's road is backlit, Street View's 129).
+- These figures are the pre-merge viewer's. With main merged (6 Dec, its overcast exposure half a stop down, 5300c887,
+  0b87ce9a), Theux s 1133/2428/5667/7610 `--clouds heavy` mean luma 121.0/105.0/122.7/118.5 -> 114.5/96.7/117.7/107.8
+  (-5 to -11); `--clouds partly` 121.0/106.0/102.5/95.7 -> 124.8/112.2/105.1/98.0 (+2 to +6). The ratios above are not
+  re-measured on it.
 - Grade: `scripts/track-maker/grade-lut.py` writes the November LUT (the old green grade, lit greens' chroma 0.7, yellows
   and straw 0.85, dark olives toward green, mids up ~15 %, sky and white walls down to light grey); it is the composite's
   last step, so a shot graded offline through it matched the build within 0.2 luma. 6 Dec (run 48 read grey, low in

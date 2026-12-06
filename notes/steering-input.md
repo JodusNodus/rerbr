@@ -2,7 +2,7 @@
 
 How a gamepad stick and the keys become the steering the car gets, so that both feel good on every surface without
 changing the physics. Issue #6 (gamepads: triggers, a steering filter, vibration). Code: `rbr_gameplay::steering`
-(the shaping and the cells), `rbr_gameplay::filter` (the hook), `rbr_render::devices` (the stick's gate and dead
+(the shaping and the cells), `rbr_gameplay::filter` (the hook), `rbr_input::devices` (the stick's gate and dead
 zone), `rbr-standalone` `--stick-steering`/`--key-steering`, the launcher's Controls page. The 1.02 filter and poll are
 in [gameplay.md](gameplay.md) "Input filter" and "Device poll".
 
@@ -17,7 +17,8 @@ in [gameplay.md](gameplay.md) "Input filter" and "Device poll".
   step. That is #6's complaint.
 - The retail `PC_InputFilter.ini`: keys rise 3.0/s, fall 5.0/s, fade 0.5 at 27 m/s; stick parabolic (the identity
   curve: `lin` 1, no terms), fade 0.5 at 27 m/s, no rates; axis inactive, fade 0.3 at 35 m/s. RSF renames the file, and
-  the built-in grid's keys run at a tenth of those rates (0.3/s, 0.5/s): about 3 s to full lock.
+  the built-in grid's keys run at a tenth of those rates (0.3/s, 0.5/s): about 3 s to full lock. Live play always takes
+  the built-in grid (the file is not read, 2026-12-02); the launcher always passes our key and stick rates over it.
 - The fade's speed is `notify_a`'s: forward speed times `1 - min(|sideways| / sin 60, 1)` of the velocity's
   direction, so a slide counts as slower (0 at 60 degrees of slip). That is the original's only grip-like input.
 - The recorded drives store the payload after the filter (FRM1), and `--boot` never runs it: nothing here moves the
@@ -43,7 +44,7 @@ step; the last two need only the input.
 
 Two layers, both ours, both on the input side:
 
-1. The device (viewer, `rbr_render::devices`): a stick is an axis of a device SDL or evdev calls a gamepad (evdev:
+1. The device (viewer, `rbr_input::devices`): a stick is an axis of a device SDL or evdev calls a gamepad (evdev:
    `BTN_SOUTH`; SDL: `SDL_IsGamepad` and its mapping's `leftx`/`lefty`, `rightx`/`righty`) with a partner axis. Its
    value is read as a square gate with the partner, then the dead zone and saturation (`[steering]`
    `stick_dead_zone`, `stick_saturation`, percent); the poll's cell becomes 1 (`CELL_STICK`). The payload carries the
