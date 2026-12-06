@@ -30,8 +30,8 @@ pub const TAPE_NEAR: f64 = 3.;
 pub const ROAD_KEEP: f64 = 0.8;
 /// Groups of up to this many people go to [`CROWD_FILE`] as figures; bigger ones are drawn.
 pub const FIGURES_MAX: u8 = 5;
-/// The stage's fence lines, which the renderer reads (`<folder>/track-1_M.fnc`).
-pub const FNC_FILE: &str = "track-1_M.fnc";
+/// The stage's fence lines, which the renderer and the prepared stage read (`<folder>/track-1_M.fnc`).
+pub const FNC_FILE: &str = rbr_btb::stage::OWN_FENCES;
 /// The people the renderer stands its figures in for ([`crowd_json`]).
 pub const CROWD_FILE: &str = "crowd.json";
 
