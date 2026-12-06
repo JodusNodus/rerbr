@@ -1970,6 +1970,9 @@ pub struct HedgeRows<'a> {
     pub replaced: Vec<usize>,
     pub standards: Vec<TreePlacement>,
     pub neat_overgrown: usize,
+    /// The clipped rows no entry types (their kind by the hash), and how many of them changed kind when copper beech,
+    /// privet and conifer were left to typed rows.
+    pub untyped: [usize; 2],
 }
 
 /// The clipped foot kept under an overgrown row's crowns (m), a standard's spacing along the row (m), the lowest point that can
@@ -2511,6 +2514,7 @@ impl Models {
             named.push(trim.filter(|x| x.trimmed).and_then(|x| hedgeset::Species::clipped(&x.kind)));
         }
         let (mut placed, mut used, mut promoted, mut neat_overgrown) = (Vec::new(), Vec::new(), Vec::new(), 0);
+        let mut untyped = [0; 2];
         let found = hedgeset::rows(&points);
         let stubs = hedgeset::stubs(&points, &found);
         let kins: Vec<_> = stubs.iter().map(|s| Some(hedgeset::stub_species(s, &found, set.field_photo()))).collect();
@@ -2519,6 +2523,10 @@ impl Models {
             // The species a trimmed hand hedge names, else a stub's kin, else by the row's hash.
             let species = row.used.first().and_then(|&k| named[k]).or(if n >= rows { kins[n - rows] } else { None });
             let spec = Spec { species, trimmed: Some(row.neat) };
+            if n < rows && species.is_none() && row.neat {
+                untyped[0] += 1;
+                untyped[1] += usize::from(!hedgeset::kept_kind(hash(row.line[0][0], row.line[0][1])));
+            }
             // One or two lone shrubs of a trimmed look stand as a box in a pasture or a yard, not as a hedge: the video shows
             // such places as open fence line, so they are not drawn.
             if n >= rows && row.neat && row.used.len() <= NEAT_STUB_MIN {
@@ -2655,7 +2663,7 @@ impl Models {
             placed.extend(set.place_line(&row.line, &heights, &spec, ground, near));
             used.extend(row.used.iter().map(|&k| at[k]));
         }
-        HedgeRows { placed, replaced: used, standards: promoted, neat_overgrown }
+        HedgeRows { placed, replaced: used, standards: promoted, neat_overgrown, untyped }
     }
 
     /// Whether a tree-set manifest drives the models.
