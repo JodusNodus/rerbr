@@ -658,6 +658,17 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   the ground's litter uses); a rank band keeps its grass. The pale mint band under crowns (Chevron s1460, s14190, s14300)
   is not this cover: an all-zero cover map leaves it pixel for pixel (mean [115,116,94] both), grass off it is the ground
   [107,130,82]; the renderer grows those blades by a path not traced (/tmp/spa26/verge/REPORT.md).
+- Forest floor (6 Dec, 20 spots under trees on both stages' video and Street View, /tmp/spa26/canopy/REPORT.md): the
+  real sides under or beside trees are litter, soil, moss and ivy from the asphalt or from 0.3-0.5 m of short grass,
+  sparse 0.15-0.3 m tufts; ours drew a 2-4 m lawn to the trunks (the ground's grass layer to `VERGE_LITTER_LOOK` 1.2-3 m,
+  mown by a house, grazed before a scrub's rank band). Now `sward::default_side`: a side whose point 1.5 m out is
+  `wooded` (the woods' crowns grown by the litter's reach) is `none` under a closed wood, else the forest floor
+  (`Side::floor`, kind `verge`) before buildings, barriers and scrub rows; a hand stretch still wins. The floor: litter
+  whole from `sward::FLOOR_STRIP` 0.1-0.5 m (`build::verge_litter`; at 0.4-0.8 the corners' blend drew 0.6-0.9 m), no
+  olive verge band, GPU cover 0, tufts `grass::FLOOR_KEEP` 0.15 of 0.15-0.3 m, fringe x0.3, no strips. Lab tallies and
+  tuft triangles before -> after: Chevron 1.0-2.5 km rank 1812 -> 561, mown 1321 -> 779, floor 2366, 11524 -> 6724;
+  Theux 2.0-3.0 km rank 1960 -> 281, floor 2078, 14652 -> 5236. Open sides are unchanged (Chevron s2191 looking right
+  pixel-equal); views that hold a changed side differ a little everywhere, the sky too (likely the exposure).
 - The road look's `rails` and `gutters` lists take the `--guardrails` and `--gutters` files' entries (same fields, read by their parsers) and join those lists in `cli.rs` before the route metres become arcs.
 - Verge tufts (`grass.rs`): crossed pairs (`trees::card_count`: two square views make a pair, 4 triangles), procedural blades
   (`grass::atlas`), `LODOut` 80 m, no collision. A candidate every 0.5 m 0.6-3 m outside the edge, kept by `KEEP_DENSE` 0.4 on a verge,
