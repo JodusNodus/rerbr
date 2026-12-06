@@ -897,20 +897,11 @@ pub(crate) fn ribbon_rows(
             turn / (at(b) - at(a)).max(1e-9)
         })
         .collect();
-    // The ribbon's rows: one a metre, and the band's in the windows of the wear's relief.
-    let windows = pavement.and_then(|p| p.wear()).map_or_else(Vec::new, |t| t.windows());
-    let inside = |s: f64| windows.iter().any(|(w, _)| s >= w[0] && s <= w[1]);
+    // The ribbon's rows: one a metre, and the wear's relief's own; the band's columns where it moves them.
+    let (own, spans) = pavement.and_then(|p| p.wear()).map_or_else(|| (&[][..], Vec::new()), |t| t.windows());
+    let inside = |s: f64| spans.iter().any(|w| s >= w[0] && s <= w[1]);
     let mut stations: Vec<(f64, Option<usize>)> = (0..n).map(|i| (at(i), Some(i))).collect();
-    for (w, step) in &windows {
-        let mut k = (w[0].max(0.) / step).ceil() as i64;
-        while k as f64 * step <= w[1].min(length) {
-            let s = k as f64 * step;
-            if s.fract() != 0. {
-                stations.push((s, None));
-            }
-            k += 1;
-        }
-    }
+    stations.extend(own.iter().filter(|s| (0. ..length).contains(*s) && s.fract() != 0.).map(|&s| (s, None)));
     stations.sort_by(|a, b| a.0.total_cmp(&b.0));
     stations.dedup_by(|b, a| b.0 == a.0);
     let mut rows = Vec::with_capacity(stations.len());
@@ -953,7 +944,7 @@ pub(crate) fn ribbon_rows(
                 }
             }
             let base = p.offsets(s, l, r);
-            let places = p.feature(s, &base).map_or(base, |f| f.1);
+            let places = p.feature(s, s, &base).map_or(base, |f| f.1);
             let frame = p.frame(s);
             let offsets: Vec<f64> = places[SIDE - 3..=SIDE + 3].to_vec();
             let us = offsets.iter().map(|o| ((o - frame[0]) / frame[1]) as f32).collect();
@@ -2043,7 +2034,6 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     if let Some((p, tied)) = pavement.as_ref().and_then(|p| p.wear().map(|t| (p, t))) {
         // The relief tied to the drawn wear: its features by driveline s, offset (left +) and stage position, `*` those
         // the lane's columns are moved onto.
-        let (count, shared) = tied.shared();
         let list: Vec<String> = tied
             .centres(&|s| p.frame(s))
             .iter()
@@ -2051,10 +2041,11 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 let (c, t) = line.sample(*s);
                 let l = t[0].hypot(t[1]).max(1e-9);
                 let (x, y) = (c[0] - t[1] / l * o - origin[0], c[1] + t[0] / l * o - origin[1]);
-                format!("{kind}{}@{:.2}:{o:+.2}:{x:.2}:{y:.2}", if *columns { "*" } else { "" }, s - start)
+                format!("{kind}{columns}@{:.2}:{o:+.2}:{x:.2}:{y:.2}", s - start)
             })
             .collect();
-        control.say(&format!("relief: {count} features tied to the wear, {shared} carried at a deeper one's columns"));
+        let counts: Vec<String> = tied.counts().iter().map(|(k, with, all)| format!("{k} {with}/{all}")).collect();
+        control.say(&format!("relief: features with vertices of their own: {}", counts.join(", ")));
         control.say(&format!("relief features (kind@s:offset:x:y): {}", list.join(" ")));
     }
     control.check()?;

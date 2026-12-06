@@ -350,8 +350,20 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   pair on this mesh (five spectra tried: the present one is the best). Fresh and new keep their heights bit for bit
   (`the_fresh_and_the_new_road_keep_their_heights`). The mesh: 5 lane vertices across (1.25 m apart on a 5 m lane),
   sampled every 0.25 m along and cut to 1.0-2.4 m by the chord tolerance: a pothole 0.4-0.8 m wide needs about 0.15-0.2 m
-  both ways (about 25 lane columns), so the potholes are drawn only and nowhere driven (the drawn ones repeat with the
-  texture, the field is by map position: not shared).
+  both ways (about 25 lane columns): see the tied relief below for what carries them now.
+- Relief tied to the drawn wear (6 Dec, `relief.rs`, road look `relief` 0..2, default 1; 0 is the surface before, bit for
+  bit): heights at the texel the texture draws (`roadwear::patches`, `holes`, `alligator_zone`): open pothole a bowl 30
+  mm at pit 1 (flank 0.225 m, grade under 20 %), filled one a 6 mm dome or dish, square and cut a fill of up to 8 mm (2/3
+  settled), trench settled 5-12 mm, lips over 0.1 m; a 3 mm RMS short field (cells 0.5 / 1 m) on alligator, 4 mm on
+  unpaved. Vertices of their own (`remesh::Layout::feature`, the ribbon takes the same rows): open potholes rows at most
+  0.15 m apart and the lane's three inner columns (centre minus a 0.5 m ring on Theux 7.5-8.0: -17 mm mean, was +2);
+  utility cuts one row at the top of each lip (the ramp runs out to the band's next row, up to about 1 m); trenches the
+  inner columns on their sides, no rows (a wheel path through the middle reads the full fill; one feature has the columns
+  at a time, so on the piece 9 of 33 trenches). Squares and filled potholes: offset at the band's own rows only (a square's
+  step reads about 70 % across). Cost (collision plus ribbon): the piece 17,620 -> 27,520 (+56 %); per stage from the
+  look's condition lengths, upper bounds at a 3 m period: Theux about +50 % (unpaved field 12.5, open 11.9, cuts and
+  trenches 15.5, offsets 10), Chevron about +40 %. A row costs about 47 triangles. Frame rate not measured. IRI tied
+  (`roughness_per_condition`): worn 3.5, patched 6.1, rough 8.6, unpaved 10.3 m/km (fresh, new unchanged).
 - Texture: Poly Haven `clean_asphalt` 2k (user: `asphalt_02` "isn't right"; the video's tarmac is uniform, fine, mid-dark). u once
   over the width, v every median width. Mean colour: the look's `albedo` (else the ortho's grey road pixels, measured per build,
   so pieces differ) x `road::DAMP` x `ROAD_GAIN` 0.97, desaturated by `build::ROAD_KEEP` 0.65. Long texture `road::texture_long`

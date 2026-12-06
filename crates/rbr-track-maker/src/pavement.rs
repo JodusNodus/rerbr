@@ -373,8 +373,8 @@ impl Layout for Pavement {
         out
     }
 
-    fn feature(&self, s: f64, offsets: &[f64; COLUMNS]) -> Option<(f64, [f64; COLUMNS])> {
-        self.tied.as_ref()?.feature(s, offsets, self.frame(s))
+    fn feature(&self, s: f64, next: f64, offsets: &[f64; COLUMNS]) -> Option<(Vec<f64>, [f64; COLUMNS])> {
+        self.tied.as_ref()?.feature(s, next, offsets, self.frame(s))
     }
 
     fn allowance(&self, width: f64, offset: f64) -> f64 {
@@ -655,7 +655,7 @@ mod tests {
             tied.centres(&|s| pave.frame(s)).into_iter().filter(|c| (20. ..220.).contains(&c.0))
         {
             // Those that share a deeper one's columns are carried as the mesh allows.
-            if kind != "open" || !columns {
+            if kind != "open" || columns != "*" {
                 continue;
             }
             assert!(texel(s, o).pit > 0.5, "the texture draws no pit at {s} {o}");
@@ -665,16 +665,17 @@ mod tests {
             pits += 1;
         }
         assert!(pits >= 3, "{pits}");
-        // A patched road's repairs: the texture's fill at the centre, and where the lane's columns lie on it the band's step
-        // at its end the drawn one.
+        // A patched road's repairs: the texture's fill at the centre; a cut's or a square's step at its end across the lane
+        // the drawn one where it has rows; a trench's dip under its middle where the lane's columns lie on it.
         let (pave, triangles) = band(None, Some((2, 1.)));
+        let (_, plain) = band(None, None);
         let tied = pave.wear().unwrap();
         let wear = crate::roadwear::Wear::generate(2);
-        let mut squares = 0;
+        let (mut steps, mut trenches) = (0, 0);
         for (s, o, _, kind, columns) in
             tied.centres(&|s| pave.frame(s)).into_iter().filter(|c| (20. ..220.).contains(&c.0))
         {
-            if kind != "square" && kind != "trench" {
+            if kind == "open" || kind == "filled" || columns == "~" {
                 continue;
             }
             let f = pave.frame(s);
@@ -683,35 +684,61 @@ mod tests {
                 wear.at((u * f64::from(TEXELS)) as u32, (v * f64::from(TEXELS)) as u32).shade != 1.,
                 "no fill drawn at {s}"
             );
-            // Along the road from the centre to the cut across the lane (the tied height fallen to nothing): the step the
-            // band's rows carry there is the fill's; across, the cut along the lane (one column on it) for the record.
             let fill = tied.height(s, o, [1000. + s, 500. + o], f);
             let at = |q: f64, r: f64| tied.height(q, r, [1000. + q, 500. + r], pave.frame(q));
+            if kind == "trench" && columns == "*" {
+                // Under its middle: the band against the band without the tied relief.
+                let dip = height(&triangles, 1000. + s, 500. + o) - height(&plain, 1000. + s, 500. + o);
+                println!(
+                    "trench at {s:.2} {o:+.2}: fill {:+.1} mm, the band's dip under its middle {:+.1} mm",
+                    fill * 1e3,
+                    dip * 1e3
+                );
+                assert!((dip - fill).abs() < 0.2 * fill.abs(), "{s}: {dip} against {fill}");
+                trenches += 1;
+                continue;
+            }
+            if kind == "trench" {
+                continue;
+            }
+            // Along the road from the centre to the cut across the lane (the tied height fallen to nothing).
             let Some(end) = (1..1000).map(|k| s + f64::from(k) * 0.01).find(|&q| at(q, o).abs() < 1e-5) else {
                 continue;
             };
-            let step =
-                height(&triangles, 1000. + end - 0.2, 500. + o) - height(&triangles, 1000. + end + 0.1, 500. + o);
-            let side = if o > 0. { -1. } else { 1. };
-            let across = (1..200).map(|k| o + side * f64::from(k) * 0.01).find(|&q| at(s, q).abs() < 1e-5);
-            let lip = across.map_or(f64::NAN, |c| {
-                height(&triangles, 1000. + s, 500. + c - side * 0.15)
-                    - height(&triangles, 1000. + s, 500. + c + side * 0.15)
-            });
+            // Overlapping another feature (the fill there not its own): the step is the other's too.
+            if (at(end - 0.2, o) - fill).abs() > 1e-4 {
+                continue;
+            }
+            // The step between the band's last row on the whole fill and its first one past the lip where the hand-cut side
+            // wobbles (0.025 periods either way): the drawn one.
+            let rows: std::collections::BTreeSet<i64> = triangles
+                .iter()
+                .flat_map(|t| t.pos)
+                .filter(|p| (p[0] - 1000. - end).abs() < 3.5)
+                .map(|p| ((p[0] - 1000.) * 1e4).round() as i64)
+                .collect();
+            let rows: Vec<f64> = rows.into_iter().map(|r| r as f64 * 1e-4).collect();
+            let (Some(top), Some(next)) = (
+                rows.iter().rev().find(|&&q| q < end && (at(q, o) - fill).abs() < 1e-4),
+                rows.iter().find(|&&q| q >= end + 0.15),
+            ) else {
+                continue;
+            };
+            let step = height(&triangles, 1000. + top, 500. + o) - height(&triangles, 1000. + next, 500. + o);
+            let drawn = at(*top, o) - at(*next, o);
             println!(
-                "{kind} at {s:.2} {o:+.2} (columns {columns}): fill {:+.1} mm, step at its end {end:.2}: {:+.1} mm, across its side: {:+.1} mm",
+                "{kind}{columns} at {s:.2} {o:+.2}: fill {:+.1} mm, the band's step from row {top:.2} to {next:.2}: {:+.1} mm (drawn {:+.1})",
                 fill * 1e3,
                 step * 1e3,
-                lip * 1e3
+                drawn * 1e3
             );
-            // Where its columns went to a deeper feature it is carried as the mesh allows.
-            if columns {
-                let drawn = at(end - 0.2, o) - at(end + 0.1, o);
-                assert!(drawn.abs() > 0.002 && (step - drawn).abs() < 0.0015, "{s}: {step} against {drawn}");
-                squares += 1;
+            // Across the lane a cut has the columns there; a square only where the lane's columns lie on it.
+            if kind == "cut" || columns == "*" {
+                assert!((step - drawn).abs() < 0.0015, "{s}: {step} against {drawn}");
+                steps += 1;
             }
         }
-        assert!(squares >= 3, "{squares}");
+        assert!(steps >= 3 && trenches >= 3, "{steps} {trenches}");
     }
 
     #[test]
