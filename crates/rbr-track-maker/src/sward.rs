@@ -111,8 +111,15 @@ pub const FLOOR_OVER: f64 = 0.2;
 /// (Chevron s1250 left 0.5: short grass at the asphalt in the video).
 pub const FLOOR_DENSE: f64 = 0.6;
 
-/// A side's default sward (side 0 left, 1 right) from its point `t` m off the paved edge, as [`Map::new`] asks it.
-pub type SideDefault<'a> = dyn Fn(usize, &dyn Fn(f64) -> [f64; 2]) -> Side + 'a;
+/// Metres along the road either way over which a side's forest floor is decided by the most of its stations
+/// ([`smooth`]): per 0.5 m station the floor test flipped in blocks of 5-15 m with hard seams across the verge where the
+/// video has one verge along the whole wood edge (Chevron s730 both sides, s1460 left, s14225 left: 17 of 34 stations).
+pub const FLOOR_ALONG: f64 = 10.;
+/// Metres along the road over which the ground changes where a forest floor meets grass ([`blend`]), centred on the seam.
+pub const FLOOR_BLEND: f64 = 6.;
+
+/// What stands about a side (side 0 left, 1 right) from its point `t` m off the paved edge, as [`Map::new`] asks it.
+pub type SideDefault<'a> = dyn Fn(usize, &dyn Fn(f64) -> [f64; 2]) -> Around + 'a;
 
 /// What stands about a side, for [`default_kind`].
 #[derive(Clone, Copy, Debug, Default)]
@@ -140,7 +147,7 @@ pub struct Around {
 /// drew a flat lawn to the trunks (Chevron s1250 left, s1460 left; /tmp/spa26/canopy/REPORT.md). Elsewhere
 /// [`default_kind`].
 pub fn default_side(a: &Around) -> Side {
-    if !a.wooded || a.verge_share < FLOOR_OVER {
+    if !under_crowns(a) {
         return Side::of(default_kind(a));
     }
     if a.crown_share >= CLOSED {
@@ -148,6 +155,76 @@ pub fn default_side(a: &Around) -> Side {
     }
     let strip = if a.crown_share >= FLOOR_DENSE { FLOOR_STRIP.0 } else { FLOOR_STRIP.1 };
     Side { floor: Some(strip), ..Side::of(Kind::Verge) }
+}
+
+/// The floor test: the woods' crowns over the side's verge ([`FLOOR_OVER`] of its first [`VERGE_CROWNS`] m), a closed
+/// wood's side too.
+fn under_crowns(a: &Around) -> bool {
+    a.wooded && a.verge_share >= FLOOR_OVER
+}
+
+/// One side's sward along the road from what stands about each station (`None`: a hand stretch's station), `step` m
+/// apart: [`default_side`] with the floor decided by the most of the side's stations within [`FLOOR_ALONG`] m by the
+/// floor test (closed woods' too), ties keeping the station's own, and its strip likewise by the most of those under the
+/// crowns. A closed wood's station keeps its own (none); a hand stretch's station is left out and ends the count.
+pub fn smooth(around: &[Option<Around>], step: f64) -> Vec<Option<Side>> {
+    let reach = (FLOOR_ALONG / step).round() as usize;
+    let near = |i: usize| {
+        let ahead = around[i + 1..].iter().take(reach).map_while(Option::as_ref);
+        around[..i].iter().rev().take(reach).map_while(Option::as_ref).chain(ahead)
+    };
+    // Whether `yes` holds for more of `of` than not, a tie keeping `own`.
+    let most = |yes: usize, of: usize, own: bool| 2 * yes > of || (2 * yes == of && own);
+    (0..around.len())
+        .map(|i| {
+            let a = around[i].as_ref()?;
+            let own = default_side(a);
+            if own.kind == Kind::None {
+                return Some(own);
+            }
+            let under: Vec<&Around> = near(i).chain([a]).filter(|b| under_crowns(b)).collect();
+            if !most(under.len(), near(i).count() + 1, under_crowns(a)) {
+                return Some(Side::of(default_kind(a)));
+            }
+            let dense = under.iter().filter(|b| b.crown_share >= FLOOR_DENSE).count();
+            let strip =
+                if most(dense, under.len(), a.crown_share >= FLOOR_DENSE) { FLOOR_STRIP.0 } else { FLOOR_STRIP.1 };
+            Some(Side { floor: Some(strip), ..Side::of(Kind::Verge) })
+        })
+        .collect()
+}
+
+/// A forest floor's short grass strip (m) and its share of the ground (0 to 1), as [`blend`] gives them.
+pub type Floor = (f64, f64);
+
+/// One side's forest floor share of the ground along the road (`sides` from [`smooth`], `step` m apart): where a floor
+/// and a default's grass meet, it goes from 1 to 0 linearly over [`FLOOR_BLEND`] m about the seam halfway between
+/// their stations, with the floor's strip (m) on both sides; whole on the floor elsewhere, none on grass. A closed wood
+/// (none) and a hand stretch end it: they own their ground.
+pub fn blend(sides: &[Option<Side>], step: f64) -> Vec<Option<Floor>> {
+    let open = |i: usize| sides[i].filter(|s| s.kind != Kind::None);
+    let reach = (FLOOR_BLEND / 2. / step + 0.5) as usize;
+    (0..sides.len())
+        .map(|i| {
+            let own = open(i)?;
+            // The nearest station the other way within reach, either side, until a closed wood or a hand stretch.
+            let other = |dir: isize| {
+                (1..=reach)
+                    .map_while(|k| {
+                        Some((k, open(i.checked_add_signed(dir * k as isize).filter(|&j| j < sides.len())?)?))
+                    })
+                    .find(|(_, s)| s.floor.is_some() != own.floor.is_some())
+            };
+            let seam = [other(-1), other(1)].into_iter().flatten().min_by_key(|(k, _)| *k);
+            let share = |k: usize| ((k as f64 - 0.5) * step / FLOOR_BLEND).min(0.5);
+            match (own.floor, seam) {
+                (Some(strip), None) => Some((strip, 1.)),
+                (Some(strip), Some((k, _))) => Some((strip, 0.5 + share(k))),
+                (None, Some((k, s))) => s.floor.map(|strip| (strip, 0.5 - share(k))),
+                (None, None) => None,
+            }
+        })
+        .collect()
 }
 
 /// A side's default kind where no crowns stand over its verge: mown by a building (a village's hedges have short grass to
@@ -189,15 +266,16 @@ pub struct Stretch {
     pub height: Option<f64>,
 }
 
-/// The sward along the road, by place.
+/// The sward along the road, by place, and the forest floor's strip and share of the ground there ([`blend`]).
 #[derive(Default)]
 pub struct Map {
-    cells: HashMap<(i64, i64), Side>,
+    cells: HashMap<(i64, i64), (Side, Option<Floor>)>,
 }
 
 impl Map {
     /// Each station side's kind over the ground from its paved edge to [`REACH`]: the last of `stretches` that holds
-    /// there, else `default(side, at)`, `at(t)` the side's point `t` m off the edge. Where that default is grazed or verge
+    /// there, else the default from what stands there (`default(side, at)`, `at(t)` the side's point `t` m off the edge)
+    /// [`smooth`]ed along the side. Where that default is grazed or verge
     /// and a fence (`fence(e, n)`, within [`FENCE_STEP`] of one) runs within the reach, the ground beyond the fence is left
     /// to the field (no kind): the video's pastures are short to the fence (Chevron s2191 and s2678 right, Theux s4047 and
     /// s4371 left), where the uncut verge to the fence drew a tall band. Where it is rank, the first point out that `rank`
@@ -211,17 +289,28 @@ impl Map {
         fence: &dyn Fn(f64, f64) -> bool,
         rank: &dyn Fn(f64, f64) -> bool,
     ) -> Map {
+        let point = |st: &Station, side: usize, off: f64| {
+            let t = if side == 0 { st.left + off } else { -(st.right + off) };
+            [st.centre[0] + st.normal[0] * t, st.centre[1] + st.normal[1] * t]
+        };
+        let hand = |i: usize, side: usize| {
+            stretches.iter().rfind(|s| s.sides[side] && (s.from..=s.to).contains(&(i as f64 * step)))
+        };
+        let defaults: [_; 2] = std::array::from_fn(|side| {
+            let around: Vec<Option<Around>> = (stations.iter().enumerate())
+                .map(|(i, st)| hand(i, side).is_none().then(|| default(side, &|off| point(st, side, off))))
+                .collect();
+            let sides = smooth(&around, step);
+            let floors = blend(&sides, step);
+            (sides, floors)
+        });
         let mut cells = HashMap::new();
         for (i, st) in stations.iter().enumerate() {
-            let arc = i as f64 * step;
-            for (side, sign, extent) in [(0usize, 1., st.left), (1, -1., st.right)] {
-                let at = |off: f64| {
-                    let t = sign * (extent + off);
-                    [st.centre[0] + st.normal[0] * t, st.centre[1] + st.normal[1] * t]
-                };
-                let hand = stretches.iter().rfind(|s| s.sides[side] && (s.from..=s.to).contains(&arc));
+            for (side, (sides, floors)) in defaults.iter().enumerate() {
+                let at = |off: f64| point(st, side, off);
+                let hand = hand(i, side);
                 let sward = hand.map_or_else(
-                    || default(side, &at),
+                    || sides[i].expect("a default where no hand stretch holds"),
                     |s| Side { kind: s.kind, hand: true, height: s.height, floor: None },
                 );
                 let kind = sward.kind;
@@ -241,7 +330,7 @@ impl Map {
                     let t = k as f64 * CELL / 2.;
                     let p = at(t);
                     if let Some(kind) = lay(kind, hand.is_some(), split, t) {
-                        cells.insert(cell(p[0], p[1]), Side { kind, ..sward });
+                        cells.insert(cell(p[0], p[1]), (Side { kind, ..sward }, floors[i]));
                     }
                 }
             }
@@ -256,12 +345,17 @@ impl Map {
 
     /// The sward at a place, none beyond the road's sides.
     pub fn side(&self, e: f64, n: f64) -> Option<Side> {
-        self.cells.get(&cell(e, n)).copied()
+        self.cells.get(&cell(e, n)).map(|c| c.0)
+    }
+
+    /// The forest floor's strip (m) and share of the ground at a place ([`blend`]), none off the floor and its ends.
+    pub fn floor(&self, e: f64, n: f64) -> Option<Floor> {
+        self.cells.get(&cell(e, n)).and_then(|c| c.1)
     }
 
     /// Every cell's south-west corner, size (m) and sward.
     pub fn cells(&self) -> impl Iterator<Item = ([f64; 2], f64, Side)> + '_ {
-        self.cells.iter().map(|(&(x, y), &k)| ([x as f64 * CELL, y as f64 * CELL], CELL, k))
+        self.cells.iter().map(|(&(x, y), &(k, _))| ([x as f64 * CELL, y as f64 * CELL], CELL, k))
     }
 
     /// How many stations' sides (of `stations`) hold each kind, in [`Kind`]'s order, and how many are the forest floor,
@@ -310,7 +404,7 @@ mod tests {
         let fence = |_: f64, n: f64| (n - 5.).abs() < FENCE_STEP;
         let none = |_: f64, _: f64| false;
         let stretch = Stretch { from: 5., to: 10., sides: [true, false], kind: Kind::Grazed, height: None };
-        let map = Map::new(&stations, 0.5, &[stretch], &|_, _| Side::of(Kind::Grazed), &fence, &none);
+        let map = Map::new(&stations, 0.5, &[stretch], &|_, _| Around::default(), &fence, &none);
         // Before the fence grazed to it, beyond it nothing set; the right side has no fence: grazed.
         assert_eq!(
             (map.at(2.2, 3.5), map.at(2.2, 6.5), map.at(2.2, -6.5)),
@@ -322,19 +416,20 @@ mod tests {
         assert!(!map.side(2.2, 3.5).unwrap().spares_lines());
         // Rank by a hedge along y = 6 (4 m off the edge): grazed to 1 m before it, rank to 0.5 m past it, then the field.
         let hedge = |_: f64, n: f64| (n - 6.).abs() < FENCE_STEP;
-        let map = Map::new(&stations, 0.5, &[], &|_, _| Side::of(Kind::Rank), &none, &hedge);
+        let rank = |_: usize, _: &dyn Fn(f64) -> [f64; 2]| Around { barrier: true, ..Default::default() };
+        let map = Map::new(&stations, 0.5, &[], &rank, &none, &hedge);
         assert_eq!(
             (map.at(2.2, 3.5), map.at(2.2, 5.5), map.at(2.2, 6.2), map.at(2.2, 8.5)),
             (Some(Kind::Grazed), Some(Kind::Rank), Some(Kind::Rank), None)
         );
         // A fence takes the hedge's place; with neither in reach the side is grazed.
-        let map = Map::new(&stations, 0.5, &[], &|_, _| Side::of(Kind::Rank), &fence, &none);
+        let map = Map::new(&stations, 0.5, &[], &rank, &fence, &none);
         assert_eq!((map.at(2.2, 3.5), map.at(2.2, 4.5), map.at(2.2, 7.)), (Some(Kind::Grazed), Some(Kind::Rank), None));
-        let map = Map::new(&stations, 0.5, &[], &|_, _| Side::of(Kind::Rank), &none, &none);
+        let map = Map::new(&stations, 0.5, &[], &rank, &none, &none);
         assert_eq!(map.at(2.2, 4.5), Some(Kind::Grazed));
         // A hand rank stretch with a height holds its whole reach and carries the height.
         let stretch = Stretch { from: 0., to: 20., sides: [true, true], kind: Kind::Rank, height: Some(0.3) };
-        let map = Map::new(&stations, 0.5, &[stretch], &|_, _| Side::of(Kind::Grazed), &fence, &hedge);
+        let map = Map::new(&stations, 0.5, &[stretch], &|_, _| Around::default(), &fence, &hedge);
         assert_eq!(map.side(2.2, 7.5), Some(Side { kind: Kind::Rank, hand: true, height: Some(0.3), floor: None }));
     }
 
@@ -345,8 +440,7 @@ mod tests {
             .map(|i| Station { centre: [i as f64 * 0.5, 0.], normal: [0., 1.], left: 2., right: 2., paint: [true; 2] })
             .collect();
         let stretch = Stretch { from: 5., to: 10., sides: [true, false], kind: Kind::Rank, height: None };
-        let default =
-            |side: usize, _: &dyn Fn(f64) -> [f64; 2]| Side::of(if side == 0 { Kind::Grazed } else { Kind::Verge });
+        let default = |side: usize, _: &dyn Fn(f64) -> [f64; 2]| Around { shrub_row: side == 1, ..Default::default() };
         let map = Map::new(&stations, 0.5, &[stretch], &default, &|_, _| false, &|_, _| false);
         assert_eq!(
             (map.at(2.2, 4.), map.at(7.2, 4.), map.at(7.2, 9.7)),
@@ -370,13 +464,13 @@ mod tests {
         let default = |_: usize, at: &dyn Fn(f64) -> [f64; 2]| {
             let wooded = covered(at(1.5)[0], at(1.5)[1]);
             // The understorey makes a shrub row everywhere in the wood.
-            default_side(&Around {
+            Around {
                 shrub_row: wooded,
                 crown_share: crown_share(at, &covered, REACH),
                 verge_share: crown_share(at, &covered, VERGE_CROWNS),
                 wooded,
                 ..Default::default()
-            })
+            }
         };
         let stretch = Stretch { from: 5., to: 10., sides: [true, false], kind: Kind::Verge, height: None };
         let map = Map::new(&stations, 0.5, &[stretch], &default, &|_, _| false, &|_, _| false);
@@ -413,8 +507,78 @@ mod tests {
         assert_eq!(default_side(&Around { shrub_row: true, ..open }), Side::of(Kind::Verge));
         assert_eq!(default_side(&open), Side::of(Kind::Grazed));
         // The floor is laid over the side's reach and counted.
-        let map = Map::new(&stations, 0.5, &[], &|_, _| floor(0.4), &|_, _| false, &|_, _| false);
+        let map = Map::new(&stations, 0.5, &[], &|_, _| light, &|_, _| false, &|_, _| false);
         assert!(map.side(2.2, 9.).is_some_and(|s| s.floor.is_some()));
         assert_eq!(map.tally(&stations).1, 82);
+    }
+
+    #[test]
+    fn a_wooded_sides_floor_is_decided_by_most_of_its_stations_within_ten_metres() {
+        let (lit, dark) = (
+            Around { crown_share: 0.5, verge_share: 0.4, wooded: true, ..Default::default() },
+            Around { crown_share: 0.65, verge_share: 0.4, wooded: true, ..Default::default() },
+        );
+        let (grass, closed) = (Around { verge_share: 0.1, ..lit }, Around { crown_share: 0.8, ..lit });
+        let floor = |strip: f64| Some(Side { floor: Some(strip), ..Side::of(Kind::Verge) });
+        // A wood edge 40 m long whose floor test flips every 3-7 m (under dense crowns two thirds of it), then 20 m of
+        // pasture: one floor along the whole edge with the dense strip, one seam, where the counts turn.
+        let edge: Vec<Option<Around>> = (0..120)
+            .map(|i| match i {
+                80.. => Some(Around::default()),
+                _ if i % 20 >= 14 => Some(grass),
+                _ if i % 3 == 0 => Some(lit),
+                _ => Some(dark),
+            })
+            .collect();
+        let sides = smooth(&edge, 0.5);
+        assert!(sides[..60].iter().all(|&s| s == floor(FLOOR_STRIP.0)), "{sides:?}");
+        assert!(sides[100..].iter().all(|&s| s == Some(Side::of(Kind::Grazed))));
+        assert_eq!(
+            sides.windows(2).filter(|w| w[0].unwrap().floor.is_some() != w[1].unwrap().floor.is_some()).count(),
+            1
+        );
+        // A tie keeps the station's own; a closed wood keeps its none and counts as under the crowns for the others.
+        assert_eq!(smooth(&[Some(lit), Some(grass)], 0.5), [floor(FLOOR_STRIP.1), Some(Side::of(Kind::Verge))]);
+        assert_eq!(
+            smooth(&[Some(grass), Some(closed), Some(closed)], 0.5)[..2],
+            [floor(FLOOR_STRIP.0), Some(Side::of(Kind::None))]
+        );
+        // A hand stretch's station is left out and ends the count: the grass past it holds against the floor before it.
+        let hand = smooth(&[Some(lit), Some(lit), Some(lit), Some(lit), None, Some(grass), Some(lit)], 0.5);
+        assert_eq!((hand[4], hand[5]), (None, Some(Side::of(Kind::Verge))));
+    }
+
+    #[test]
+    fn where_a_floor_meets_grass_the_ground_changes_over_six_metres() {
+        let floor = Some(Side { floor: Some(FLOOR_STRIP.1), ..Side::of(Kind::Verge) });
+        let grass = Some(Side::of(Kind::Verge));
+        // 20 m of floor then 20 m of grass, stations 0.5 m apart: the share falls from 1 to 0 over the 6 m about the seam.
+        let shares: Vec<f64> =
+            blend(&[[floor; 40], [grass; 40]].concat(), 0.5).iter().map(|f| f.map_or(0., |f| f.1)).collect();
+        assert!(shares.windows(2).all(|w| w[1] <= w[0]) && shares[33] == 1. && shares[46] == 0., "{shares:?}");
+        assert!(shares[34] < 1. && shares[45] > 0. && (shares[39] + shares[40] - 1.).abs() < 1e-12);
+        assert_eq!(blend(&[floor, grass], 0.5)[1].map(|f| f.0), Some(FLOOR_STRIP.1));
+        // A closed wood or a hand stretch ends it: they own their ground.
+        // (a hand stretch's station is none in `smooth`'s sides)
+        for end in [Some(Side::of(Kind::None)), None] {
+            let ended = blend(&[floor, end, grass], 0.5);
+            assert_eq!((ended[0], ended[2]), (Some((FLOOR_STRIP.1, 1.)), None), "{end:?}");
+        }
+        // The map carries the share by place: a floor along x < 10 on the left, grass beyond.
+        let stations: Vec<Station> = (0..41)
+            .map(|i| Station { centre: [i as f64 * 0.5, 0.], normal: [0., 1.], left: 2., right: 2., paint: [true; 2] })
+            .collect();
+        let default = |side: usize, at: &dyn Fn(f64) -> [f64; 2]| {
+            let wood = Around { crown_share: 0.5, verge_share: 0.4, wooded: true, ..Default::default() };
+            if side == 0 && at(1.5)[0] < 10. {
+                wood
+            } else {
+                Around::default()
+            }
+        };
+        let map = Map::new(&stations, 0.5, &[], &default, &|_, _| false, &|_, _| false);
+        let share = |x: f64| map.floor(x, 4.).map_or(0., |f| f.1);
+        assert_eq!((share(2.2), share(16.2), map.floor(5., -4.)), (1., 0., None));
+        assert!(share(9.2) > 0.5 && share(9.2) < 1. && share(10.2) > 0. && share(10.2) < 0.5);
     }
 }

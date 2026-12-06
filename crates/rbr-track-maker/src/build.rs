@@ -134,6 +134,16 @@ fn verge_litter(edge: f64, floor: Option<f64>, look: Option<f64>) -> f64 {
     }
 }
 
+/// A ground value where the forest floor holds `share` of it (`sward::Map::floor`): `floor` where whole, `grass` where
+/// none, linear between, each asked only where it counts (a side off the floor's ends reads as before).
+fn mix(share: f64, floor: impl Fn() -> f64, grass: impl Fn() -> f64) -> f64 {
+    match share {
+        s if s >= 1. => floor(),
+        s if s <= 0. => grass(),
+        s => floor() * s + grass() * (1. - s),
+    }
+}
+
 /// Whether the woods' litter patches ([`woods_verge_patch`]) may cut a side's verge: not a forest floor's continuous
 /// short strip beside lighter crowns (Chevron s1275 left: a green edge under the tree in the video; the patches cut the
 /// strip into blobs), under dense crowns ([`crate::sward::FLOOR_STRIP`].0) and elsewhere yes.
@@ -2654,7 +2664,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             let built = crate::grass::near(&built, 8., [e, n], 1);
             let crown_share = crate::sward::crown_share(at, &covered, crate::sward::REACH);
             let verge_share = crate::sward::crown_share(at, &covered, crate::sward::VERGE_CROWNS);
-            crate::sward::default_side(&crate::sward::Around {
+            crate::sward::Around {
                 barrier,
                 scrub_row,
                 shrub_row,
@@ -2662,7 +2672,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 crown_share,
                 verge_share,
                 wooded: wooded(e, n),
-            })
+            }
         };
         let stretches: Vec<crate::sward::Stretch> = look.map_or_else(Vec::new, |(l, _)| {
             let stretch = |v: &look::Verge| crate::sward::Stretch {
@@ -2767,13 +2777,15 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         });
         // The litter reaches the road in patches and leaves grass between them (`VERGE_JITTER` m either way, 2.2 m patches);
         // on the forest floor it comes in past the short grass strip (`sward::FLOOR_STRIP`), its patches to the asphalt.
+        // Where a floor ends along the road the two blend by its share (`sward::Map::floor`).
         let verge = t.pos.map(|p| {
             if on_lane(p[0], p[1]) {
                 return 1.;
             }
             let edge = along.clearance(p[0], p[1]).unwrap_or(f64::MAX);
-            let floor = sward.side(p[0], p[1]).and_then(|s| s.floor);
-            verge_litter(edge, floor, verge_look.then(|| VERGE_JITTER * (2. * patches(78, p) - 1.)))
+            let (strip, share) = sward.floor(p[0], p[1]).unwrap_or_default();
+            let look = verge_look.then(|| VERGE_JITTER * (2. * patches(78, p) - 1.));
+            mix(share, || verge_litter(edge, Some(strip), look), || verge_litter(edge, None, look))
         });
         // With the verge look a wooded verge is leaf litter to the edge on the patches ([`woods_verge_patch`]), the same
         // patches where the GPU sward gives way below. Past the roadside the litter fades out (see `CLASS_NEAR`), but
@@ -2785,12 +2797,13 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             if side.is_some_and(crate::sward::Side::owns_ground) {
                 return 0.;
             }
-            let floor = side.and_then(|s| s.floor);
-            let patch = if verge_look && litter_patches(floor) { woods_verge_patch(t.pos[k]) } else { 0. };
+            let (strip, share) = sward.floor(t.pos[k][0], t.pos[k][1]).unwrap_or_default();
+            let patch_of = |floor| if verge_look && litter_patches(floor) { woods_verge_patch(t.pos[k]) } else { 0. };
+            let patch = mix(share, || patch_of(Some(strip)), || patch_of(None));
             let far = ramp(along.clearance(t.pos[k][0], t.pos[k][1]).unwrap_or(f64::MAX), CLASS_NEAR.0, CLASS_NEAR.1);
             let fade =
                 1. - ramp(f64::from(cover_grid.as_ref().map_or(0., |g| g.at(t.pos[k][0], t.pos[k][1]))), 0.3, 0.6);
-            let base = if litter[k] > 0. && floor.is_some() { 1. } else { litter[k] };
+            let base = if litter[k] > 0. { mix(share, || 1., || litter[k]) } else { litter[k] };
             base * verge[k].max(patch) * (1. - far * fade)
         });
         // Only beside the road: the far hillsides keep the meadow (and the picture's own colour).
@@ -2801,10 +2814,11 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         // The roadside verge: olive-straw patches beside the paved edge instead of the meadow's lime (see `VERGE_BAND`).
         let verge_band = t.pos.map(|p| {
             let edge = along.clearance(p[0], p[1]).unwrap_or(f64::MAX);
-            if !verge_look || !sward.side(p[0], p[1]).is_some_and(|s| !s.kind.short() && s.floor.is_none()) {
+            if !verge_look || !sward.side(p[0], p[1]).is_some_and(|s| !s.kind.short()) {
                 return 0.;
             }
-            (1. - ramp(edge, VERGE_BAND.0, VERGE_BAND.1)) * ramp(patches(77, p), 0.2, 0.55)
+            let share = sward.floor(p[0], p[1]).map_or(0., |f| f.1);
+            mix(share, || 0., || (1. - ramp(edge, VERGE_BAND.0, VERGE_BAND.1)) * ramp(patches(77, p), 0.2, 0.55))
         });
         let bank = detail.as_ref().is_some_and(|d| d.has_bank());
         let hand = t.pos.map(on_hand_grass);
@@ -4757,6 +4771,18 @@ mod tests {
         assert_eq!((verge_litter(3., None, Some(0.)), verge_litter(1.5, None, Some(1.5))), (1., 1.));
     }
 
+    #[test]
+    fn where_a_forest_floor_ends_its_ground_blends_into_the_grass_by_its_share() {
+        // Whole and none ask one side only (an open side reads as before); between, linear.
+        let unasked = || -> f64 { panic!("asked") };
+        assert_eq!((mix(1., || 0.3, unasked), mix(0., unasked, || 0.7)), (0.3, 0.7));
+        assert!((mix(0.25, || 1., || 0.) - 0.25).abs() < 1e-12);
+        // Halfway along the seam the litter 0.4 m out is between the floor's (whole past its strip) and the verge's (none).
+        let at = |share: f64| mix(share, || verge_litter(0.7, Some(0.2), None), || verge_litter(0.7, None, None));
+        assert_eq!((at(1.), at(0.)), (1., 0.));
+        assert!((at(0.5) - 0.5).abs() < 1e-12);
+    }
+
     const X0: f64 = 700_000.;
     const Y0: f64 = 600_000.;
     const RADIUS: f64 = 12.;
@@ -4879,6 +4905,7 @@ mod tests {
                     cover: Default::default(),
                     species: Default::default(),
                     source: crate::trees::Source::Lidar,
+                    hand_kind: false,
                 }
             })
             .collect();
