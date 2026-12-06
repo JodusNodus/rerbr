@@ -1399,6 +1399,7 @@ const BALE_COLOURS: [([f32; 4], [f32; 4]); 4] = [
 ];
 const LOG_END_COLOUR: [f32; 4] = [0.62, 0.47, 0.28, 1.];
 const PROP_RED: [f32; 4] = [0.72, 0.08, 0.08, 1.];
+const PROP_ORANGE: [f32; 4] = [0.95, 0.42, 0.06, 1.];
 /// Signs, furniture and chevron boards are drawn within this distance (m).
 const PROP_DRAW: f64 = 400.;
 
@@ -1539,6 +1540,12 @@ fn street_props(
         specs.extend(crate::edits::specs(applied.edits));
     }
     let footprints = input.buildings.map_or(&[][..], |b| &b.footprints[..]);
+    let tapes: Vec<Vec<[f64; 2]>> = input.edits.map_or_else(Vec::new, |a| {
+        let rally = |f: &&rbr_stage_edits::Fence| {
+            matches!(f.kind, rbr_stage_edits::FenceType::RallyTape | rbr_stage_edits::FenceType::Net)
+        };
+        a.edits.fences.iter().filter(rally).map(|f| f.line.clone()).collect()
+    });
     let reach = |e: f64, n: f64| nearest(road, e, n).0;
     let travel = |e: f64, n: f64| tangent(nearest(road, e, n).1);
     let ctx = props::Context {
@@ -1548,6 +1555,7 @@ fn street_props(
         travel: &travel,
         wall,
         faces: input.sign_faces,
+        tapes: &tapes,
     };
     let mut drawn = props::build(&specs, &lamp_poles, footprints, &ctx);
     // The edits' poles with a lamp carry its head wherever they stand.
@@ -4131,6 +4139,15 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 &mut names,
             )?;
         }
+        // A rally's tapes and nets: striped and cut-out textures repeating along their lines.
+        let rally: Vec<propmodel::Piece> = [
+            ("rally_tape", crate::rally::tape_texture(), false, &hand.rally_tape),
+            ("rally_net", crate::rally::net_texture(), true, &hand.net),
+        ]
+        .into_iter()
+        .map(|(key, texture, alpha, t)| propmodel::Piece { key: key.into(), texture, alpha, triangles: t.clone() })
+        .collect();
+        n += propmodel::write(&rally, origin, &mut objects, &mut bank, &mut sections, &mut names)?;
         drawn_triangles += n;
         control.say(&format!(
             "edits: {} fences, {} walls, {} ground patches: {n} triangles, {} collision",
@@ -4258,6 +4275,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             ("pyellow", PROP_YELLOW, &p.yellow[..], 0),
             ("plog", LOG_COLOUR, &p.log[..], 0),
             ("pend", LOG_END_COLOUR, &p.end[..], 0),
+            ("porange", PROP_ORANGE, &p.orange[..], 0),
+            ("rpeople", PROP_WHITE, &p.people[..], 0),
         ];
         let bale_pieces: Vec<_> = ["bwhite", "bgreen", "bblack", "bstraw"]
             .iter()
@@ -4296,13 +4315,31 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             p.placed.iter().map(|k| if let props::Kind::Bales(b) = k { usize::from(b.count) } else { 0 }).sum::<usize>(),
             p.collision.len()
         ));
+        let rally: Vec<crate::rally::Item> =
+            p.placed.iter().filter_map(|k| if let props::Kind::Rally(i) = k { Some(*i) } else { None }).collect();
+        if !rally.is_empty() {
+            let of = |name: &str| rally.iter().filter(|i| i.name() == name).count();
+            control.say(&format!(
+                "rally: {} crowds and {} marshal posts ({} people, {} triangles), {} arrow and {} caution boards, {} anti-cut boards, {} anti-cut posts, {} water barriers, {} square bales",
+                of("crowd"),
+                of("marshal"),
+                p.figures,
+                p.people.len(),
+                of("arrow board"),
+                of("caution board"),
+                of("anti-cut board"),
+                of("anti-cut post"),
+                of("water barrier"),
+                of("square bale"),
+            ));
+        }
         if let Some(applied) = input.edits {
             let placed = |f: &dyn Fn(&props::Kind) -> bool| p.placed_exact.iter().filter(|k| f(k)).count();
             let furniture = |k: osm::Furniture| placed(&|x| *x == props::Kind::Furniture(k));
             control.say(&format!(
                 "edits: {} of {} props placed ({} signs, {} chevrons, {} markers, {} lamp posts, {} log stacks, {} bale stacks, {} benches, {} bollards, {} post boxes, {} baskets)",
                 edit_props,
-                applied.edits.props.iter().filter(|p| !matches!(p.kind, rbr_stage_edits::Kind::Model { .. })).count(),
+                applied.edits.props.iter().filter(|p| crate::edits::kind(&p.kind).is_some()).count(),
                 placed(&|x| matches!(x, props::Kind::Sign(_))),
                 placed(&|x| matches!(x, props::Kind::Chevron(_))),
                 placed(&|x| matches!(x, props::Kind::Marker)),
@@ -4508,6 +4545,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 rbr_stage_edits::FenceType::PostRail => "post and rail",
                 rbr_stage_edits::FenceType::Tape => "electric tape",
                 rbr_stage_edits::FenceType::Bars => "tubular bars",
+                rbr_stage_edits::FenceType::RallyTape => "rally tape",
+                rbr_stage_edits::FenceType::Net => "rally net",
             };
             let wall_detail = |w: &rbr_stage_edits::Wall| match w.kind {
                 rbr_stage_edits::WallType::Drystone => "drystone",

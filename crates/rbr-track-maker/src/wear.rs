@@ -198,8 +198,9 @@ pub fn tones_of(name: &str, colour: [f32; 4]) -> Option<Vec<[f32; 3]>> {
         "bpost" | "fwood" | "hwood" => Some(POST_TONES.to_vec()),
         "pole" => Some(POLE_TONES.to_vec()),
         "cpole" => Some(CONCRETE_TONES.to_vec()),
+        "rpeople" => Some(crate::rally::PALETTE.to_vec()),
         "pwhite" | "pred" | "pblack" | "psteel" | "pwood" | "pblue" | "pyellow" | "plog" | "pend" | "bwhite"
-        | "bgreen" | "bblack" | "bstraw" | "bwhiteend" | "bgreenend" | "bblackend" | "bstrawend" => {
+        | "bgreen" | "bblack" | "bstraw" | "bwhiteend" | "bgreenend" | "bblackend" | "bstrawend" | "porange" => {
             Some(JITTER.iter().map(|(warm, l)| [0, 1, 2].map(|k| colour[k] * warm[k] * l)).collect())
         }
         _ => None,

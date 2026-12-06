@@ -3,7 +3,7 @@
 //! from a short list read off the onboard video (`--props`), and lamp heads on the LiDAR's poles inside villages.
 //! Hand lists read off the video (`--props` file) add warning, regulatory and direction signs, marker posts, lamp posts and log stacks.
 //! Round bales (silage in white, green or black wrap, or straw) stand in rows or pyramids; the video shows no anti-cut furniture,
-//! so none is made (`notes/track-maker.md`).
+//! so none is generated (`notes/track-maker.md`): a rally's own (people, boards, barriers) comes from the edits (`rally`).
 //! A prop stands at least [`CLEARANCE`] m outside the paved strip (one mapped on the road is moved out, one deeper than 2 m
 //! in is dropped); its post, bench, box or basket collides on the ground surface id, a board does not (it is above a bumper).
 use crate::barriers::settle;
@@ -12,6 +12,7 @@ use crate::lines::tube;
 use crate::osm::{Furniture, Node};
 use crate::poles::Pole;
 use crate::propmodel;
+use crate::rally::Item;
 use crate::signfaces::SignFaces;
 use crate::wear;
 use rbr_btb_writer::geometry::Triangle;
@@ -247,6 +248,8 @@ pub enum Kind {
     Logs(u8),
     /// A stack of round bales.
     Bales(Bales),
+    /// A rally's furniture or people (an edits model id under `rally/`).
+    Rally(crate::rally::Item),
 }
 
 /// What wraps a round bale.
@@ -283,6 +286,12 @@ pub struct Drawn {
     /// Bale wrap by [`Wrap`] (white, green, black, straw), and the darker end faces.
     pub bale: [Vec<Triangle>; 4],
     pub bale_end: [Vec<Triangle>; 4],
+    /// Orange boards.
+    pub orange: Vec<Triangle>,
+    /// People, their UVs picking colours from [`crate::rally::PALETTE`].
+    pub people: Vec<Triangle>,
+    /// How many figures `people` holds.
+    pub figures: usize,
     pub collision: Vec<Triangle>,
     /// The props placed, and the lamps.
     pub placed: Vec<Kind>,
@@ -313,12 +322,14 @@ pub struct Context<'a> {
     pub wall: u32,
     /// Belgian sign faces (`--sign-faces`), `None` for flat plates.
     pub faces: Option<&'a SignFaces>,
+    /// The lines of the edits' rally tapes and nets, which people stand behind.
+    pub tapes: &'a [Vec<[f64; 2]>],
 }
 
 /// Every drawn list of `d` (not the collision or the textured pieces): the flat-coloured props.
 fn drawn_lists(d: &mut Drawn) -> Vec<&mut Vec<Triangle>> {
-    let Drawn { white, red, black, steel, wood, blue, yellow, log, end, bale, bale_end, .. } = d;
-    let mut lists = vec![white, red, black, steel, wood, blue, yellow, log, end];
+    let Drawn { white, red, black, steel, wood, blue, yellow, log, end, bale, bale_end, orange, .. } = d;
+    let mut lists = vec![white, red, black, steel, wood, blue, yellow, log, end, orange];
     lists.extend(bale.iter_mut());
     lists.extend(bale_end.iter_mut());
     lists
@@ -358,17 +369,17 @@ pub fn specs(nodes: &[Node]) -> Vec<Spec> {
     nodes.iter().map(|n| Spec { kind: Kind::Furniture(n.kind), e: n.e, n: n.n, face: None, exact: false }).collect()
 }
 
-fn lift(p: P, d: [f64; 2], k: f64, z: f64) -> P {
+pub(crate) fn lift(p: P, d: [f64; 2], k: f64, z: f64) -> P {
     [p[0] + d[0] * k, p[1] + d[1] * k, p[2] + z]
 }
 
 /// A front-facing rectangle `x0..x1` (to the viewer's right) by `y0..y1` (up) over `foot`, `off` m towards the viewer.
-fn board(out: &mut Vec<Triangle>, foot: P, r: [f64; 2], f: [f64; 2], x: [f64; 2], y: [f64; 2], off: f64) {
+pub(crate) fn board(out: &mut Vec<Triangle>, foot: P, r: [f64; 2], f: [f64; 2], x: [f64; 2], y: [f64; 2], off: f64) {
     poly(out, foot, r, f, &[[x[0], y[0]], [x[1], y[0]], [x[1], y[1]], [x[0], y[1]]], off);
 }
 
 /// A convex polygon (viewer's right, up) over `foot`, fanned, its front towards `f`.
-fn poly(out: &mut Vec<Triangle>, foot: P, r: [f64; 2], f: [f64; 2], pts: &[[f64; 2]], off: f64) {
+pub(crate) fn poly(out: &mut Vec<Triangle>, foot: P, r: [f64; 2], f: [f64; 2], pts: &[[f64; 2]], off: f64) {
     let at = |q: [f64; 2]| {
         let base = lift(foot, f, off, q[1]);
         [base[0] + r[0] * q[0], base[1] + r[1] * q[0], base[2]]
@@ -381,7 +392,15 @@ fn poly(out: &mut Vec<Triangle>, foot: P, r: [f64; 2], f: [f64; 2], pts: &[[f64;
     }
 }
 
-fn cuboid(out: &mut Vec<Triangle>, foot: P, r: [f64; 2], f: [f64; 2], half: [f64; 2], top: f64, material: Option<u32>) {
+pub(crate) fn cuboid(
+    out: &mut Vec<Triangle>,
+    foot: P,
+    r: [f64; 2],
+    f: [f64; 2],
+    half: [f64; 2],
+    top: f64,
+    material: Option<u32>,
+) {
     let c = |sx: f64, sy: f64, z: f64| {
         [
             foot[0] + r[0] * half[0] * sx + f[0] * half[1] * sy,
@@ -399,7 +418,7 @@ fn cuboid(out: &mut Vec<Triangle>, foot: P, r: [f64; 2], f: [f64; 2], half: [f64
     out.extend(quad(hi, UV, [0., 0., 1.], material));
 }
 
-fn post(out: &mut Vec<Triangle>, foot: P, height: f64, radius: f64, material: Option<u32>) {
+pub(crate) fn post(out: &mut Vec<Triangle>, foot: P, height: f64, radius: f64, material: Option<u32>) {
     tube(
         out,
         [foot[0], foot[1], foot[2] - 0.15],
@@ -745,6 +764,7 @@ fn half_extent(kind: Kind) -> [f64; 2] {
         Kind::Chevron(_) => [0.4, 0.1],
         Kind::Marker => [0.07, 0.05],
         Kind::Logs(len) => [f64::from(len) / 2., 1.25],
+        Kind::Rally(item) => item.half_extent(),
         Kind::Bales(b) => {
             let across = bale_slots(b).iter().map(|s| s.0.abs()).fold(0., f64::max);
             [across + BALE / 2., BALE / 2.]
@@ -782,6 +802,7 @@ pub fn name(kind: Kind) -> &'static str {
         Kind::LampPost => "lamp post",
         Kind::Logs(_) => "log stack",
         Kind::Bales(_) => "bale stack",
+        Kind::Rally(item) => item.name(),
     }
 }
 
@@ -827,6 +848,15 @@ pub fn build(specs: &[Spec], poles: &[Pole], footprints: &[Vec<[f64; 2]>], ctx: 
             Kind::LampPost => lamp_post(&mut d, p, r, f, wall),
             Kind::Logs(len) => logs(&mut d, len, p, r, f, wall),
             Kind::Bales(b) => bales(&mut d, b, p, r, f, wall, ctx.ground),
+            Kind::Rally(item) => {
+                // Boards, posts and people never collide.
+                let wall = wall.filter(|_| matches!(item, Item::WaterBarrier { .. } | Item::SquareBale));
+                d.figures += crate::rally::draw(&mut d, item, p, r, f, wall, ctx);
+                if item.people() {
+                    // Each figure stands on its own ground: no tilt of the group.
+                    continue;
+                }
+            }
         }
         weather(&mut d, &before, p, wall.is_some());
     }
@@ -886,7 +916,7 @@ mod tests {
     }
 
     fn context<'a>(clear: &'a dyn Fn(f64, f64) -> f64, reach: &'a dyn Fn(f64, f64) -> f64) -> Context<'a> {
-        Context { ground: &flat, clear, reach, travel: &|_, _| [1., 0.], wall: 7, faces: None }
+        Context { ground: &flat, clear, reach, travel: &|_, _| [1., 0.], wall: 7, faces: None, tapes: &[] }
     }
 
     fn spec(kind: Furniture, e: f64, n: f64) -> Spec {

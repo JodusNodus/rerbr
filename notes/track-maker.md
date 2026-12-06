@@ -1116,6 +1116,27 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   (wood_post_wire, concrete_post_wire, mesh, picket, post_rail: square posts 2.5 m apart and three boards to `height`, tape: white plastic posts 4.5 m apart at most 1.05 m and two white tapes at 0.55 and 0.95 m in `PROP_WHITE`, bars: round galvanised posts 3 m apart and five tubes from 0.25 m to `height` in `STEEL_COLOUR`, `hbars`), `poles` (line, wood|concrete|none, height 8, wires, lamp: `props::hand_lamps` puts the pole lamp's head on each, no houses needed; `poles::with_hand` merges them into the poles set: replace within `ANCHOR_NEAR` keeping spans, add after the surveyed, `none` removes within 3 m; a file without spans stores `link` of the surveyed plus the hand spans, so a surveyed pole the build drops leaves its gap unbridged), `walls` (drystone, mortared_stone, concrete, rendered), `covers`, `trims`, `parapets` (e, n within 30 m of a deck point names the bridge; `left`/`right` stone|railing|none as driven, the deck line runs the route's way; railing: `deck::RAILS` 0.35/0.68/1.0 m, 0.03 m tubes, 0.08 m posts every 2 rows (~2 m), 0.1 m in from the edge, flat `railing<rrggbb>` material, default `RAILING_GREEN` #3f6b4a; it keeps the stone parapet's collision faces, `none` has none; unmatched entries warn, one log line lists the changed bridges), `model_tints` (`id`, `tint` [r, g, b] 0-1.5: `propmodel::tint` multiplies the texture of that model's pieces once, so every instance, placed or substituted, takes it; no match logs `matched nothing`).
   Order: additions, entries' removals, overrides, then discs over all of it. Viewer tools exist for fences, walls, covers,
   patches.
+- Rally furniture (`rally`, 6 Dec; design and people candidates: /tmp/spa26/rallygen/DESIGN.md). Fences `rally_tape` (wood
+  stakes every 5 m, at most 1.2 m, one 75 mm tape 0.15 m under their tops sagging 3-7 cm, red and white 0.25 m stripes from a
+  generated texture, UVs in metres along the line, 1.6 tris a metre and about 10 a stake) and `net` (stakes every 2.5 m, orange
+  mesh from 0.05 m to 0.15 m under the tops, a generated alpha cut-out tiling 1 m, both faces); their stakes never collide.
+  `FenceType::RallyTape`/`Net` are the only type change; the editor's fence picker lists its kinds, so it is untouched.
+  Everything else is a `model` prop whose id starts `rally/`, drawn by the build alone (`edits::kind` maps it to
+  `props::Kind::Rally`, `edits::models` skips it): no props index entry, no file, no editor preview. Ids and JSON
+  `{"kind": "model", "id": "rally/crowd_20", "e": .., "n": .., "yaw": FACING}`:
+  `crowd_N` (1-200 people; footprint N x 0.5 m across `yaw`, the point at its front middle, up to 3 m deep behind it, one row
+  for 5, about three for 60; clumps of 2-5 with gaps, each figure on its own ground, turned within 40 degrees; figures move
+  1 m behind a rally tape or net within 3 m and are left out within 0.8 m of the paved strip), `marshal[_yellow][_pair]`
+  (orange or yellow vest, one or two 1-1.4 m apart), `arrow_left|right|straight[_orange]` and `caution[_orange]` (0.6 x 0.4 m
+  yellow or orange board on a 1.3 m stake, black arrow or "!", about 40 tris), `anticut_board` (1.0 x 0.5 m, red diagonal bands
+  on white, two 0.75 m stakes), `anticut_post` (1 m, four red and white bands), `water_barrier_red|white` (1.0 x 0.45 x 0.8 m)
+  and `bale_square` (2.4 x 1.2 x 0.9 m straw). Round straw bales are `bales` with `wrap: straw`; concrete barriers the
+  index's Poly Haven models. People, boards and posts never collide; water barriers and square bales take a box within 15 m.
+  People: procedural figures of 80-140 triangles in one `rpeople` palette strip (`rally::PALETTE`): heights 1.55-1.9 m, one in
+  twelve a child of 1.1-1.4 m, builds 0.88-1.14, arms down, in pockets, crossed or raising a phone, one in fourteen seated on
+  a folding chair, bare heads, hoods, beanies, bobble hats and caps, muted jackets with one in seven bright, dark trousers.
+  No CC0 photo cut-outs of modern people exist that we found; Quaternius' Universal Base Characters are CC0 only in the 2025
+  zip and about 13k tris each (the upgrade if these read as mannequins).
 - A tree entry's `species` reaches the tree set's pick (`trees::Species`, `TreeSet::place`): the first species word (birch,
   beech, oak, ash, maple, poplar; willow and alder as birch, hornbeam as beech, sycamore and hazel as maple) keeps the
   manifest's models with that word in their folder or node, in the season's state or else one with less leaf, never more (an ash the

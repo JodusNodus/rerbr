@@ -61,7 +61,8 @@ pub fn face(yaw: f64) -> [f64; 2] {
     [a.sin(), a.cos()]
 }
 
-/// The procedural prop an edit's kind draws as; `None` for a library model (`propmodel` draws those).
+/// The procedural prop an edit's kind draws as; `None` for a library model (`propmodel` draws those) other than a
+/// `rally/` one.
 pub fn kind(k: &ed::Kind) -> Option<Kind> {
     use props::{Shape, Symbol, Tint, Wrap};
     Some(match *k {
@@ -103,7 +104,8 @@ pub fn kind(k: &ed::Kind) -> Option<Kind> {
         ed::Kind::Bollard => Kind::Furniture(Furniture::Bollard),
         ed::Kind::PostBox => Kind::Furniture(Furniture::PostBox),
         ed::Kind::WasteBasket => Kind::Furniture(Furniture::WasteBasket),
-        ed::Kind::Model { .. } => return None,
+        // Ids under `rally/` are drawn in code (`rally`), not read from the props index.
+        ed::Kind::Model { ref id, .. } => Kind::Rally(crate::rally::Item::parse(id)?),
     })
 }
 
@@ -122,7 +124,7 @@ pub fn models(edits: &ed::Edits) -> Vec<propmodel::Placed> {
         .props
         .iter()
         .filter_map(|p| match &p.kind {
-            ed::Kind::Model { id, scale } => {
+            ed::Kind::Model { id, scale } if crate::rally::Item::parse(id).is_none() => {
                 Some(propmodel::Placed { id: id.clone(), e: p.e, n: p.n, yaw: p.yaw, scale: *scale })
             }
             _ => None,
@@ -508,6 +510,9 @@ pub struct Hand {
     pub tape: Vec<Triangle>,
     /// Galvanised bar fences' posts and tubes.
     pub bars: Vec<Triangle>,
+    /// A rally's barrier tapes and safety nets (their stakes are in `wood`), UVs in metres along and down.
+    pub rally_tape: Vec<Triangle>,
+    pub net: Vec<Triangle>,
     /// Stone photo faces and their photo coordinates (`drystone`, `mortared_stone`).
     pub stone: Vec<Triangle>,
     pub stone_layers: Vec<Corners>,
@@ -548,6 +553,8 @@ pub fn hand_barriers(
             ed::FenceType::PostRail => (false, Infill::Rails),
             ed::FenceType::Tape => (false, Infill::Tape),
             ed::FenceType::Bars => (false, Infill::Bars),
+            ed::FenceType::RallyTape => (false, Infill::RallyTape),
+            ed::FenceType::Net => (false, Infill::Net),
         };
         let d = barriers::pasture_with(
             std::slice::from_ref(&f.line),
@@ -565,6 +572,8 @@ pub fn hand_barriers(
         out.wire.extend(d.steel);
         out.tape.extend(d.tape);
         out.bars.extend(d.bars);
+        out.rally_tape.extend(d.rally_tape);
+        out.net.extend(d.net);
         out.collision.extend(d.collision);
         out.fences += 1;
     }
@@ -1066,6 +1075,44 @@ mod tests {
         // Posts collide (within 15 m of the road), boards and tapes never: every collision face is a post's.
         let posts = |n: f64| hand.collision.iter().filter(|t| t.pos.iter().all(|p| (p[1] - n).abs() < 0.1)).count();
         assert!(posts(5.) > 0 && posts(9.) > 0 && posts(5.) + posts(9.) == hand.collision.len());
+    }
+
+    #[test]
+    fn rally_tapes_and_nets_draw_on_stakes_that_never_collide() {
+        let edits = ed::Edits::from_json(
+            r#"{"version": 2, "fences": [{"line": [[0, 5], [20, 5]], "type": "rally_tape", "height": 2},
+                {"line": [[0, 9], [10, 9]], "type": "net"}]}"#,
+        )
+        .unwrap();
+        let ground = |_: f64, _: f64| Some(10.);
+        let hand = hand_barriers(&edits, &ground, &|_, n| n - 2., &|_, n| n, &|_| false, 7);
+        assert!(hand.collision.is_empty() && !hand.wood.is_empty() && hand.wire.is_empty());
+        // Stakes stand at most 1.2 m; the tape hangs from 0.15 m under their tops, sagging a few centimetres.
+        let top = |ts: &[Triangle]| ts.iter().flat_map(|t| t.pos).map(|p| p[2]).fold(f64::MIN, f64::max);
+        assert!(top(&hand.wood) <= 11.2 + 1e-9, "{}", top(&hand.wood));
+        assert!((top(&hand.rally_tape) - (11.05 + 0.075)).abs() < 1e-9, "{}", top(&hand.rally_tape));
+        // Five stakes 5 m apart: four spans of two halves, both faces; the stripes' `u` runs on in metres to 20.
+        assert_eq!(hand.rally_tape.len(), 4 * 2 * 2 * 2);
+        let u = hand.rally_tape.iter().flat_map(|t| t.uv).map(|uv| uv[0]).fold(f32::MIN, f32::max);
+        assert!((u - 20.).abs() < 0.01, "{u}");
+        // The net: stakes every 2.5 m, the mesh from 0.05 m to 1.05 m, `v` in metres down from its top.
+        assert_eq!(hand.net.len(), 4 * 2 * 2 * 2);
+        let lo = hand.net.iter().flat_map(|t| t.pos).map(|p| p[2]).fold(f64::MAX, f64::min);
+        assert!((lo - 10.05).abs() < 1e-9 && (top(&hand.net) - 11.05).abs() < 1e-9);
+        assert!(hand.net.iter().flat_map(|t| t.uv).all(|uv| (0. ..=1.01).contains(&uv[1])));
+    }
+
+    #[test]
+    fn rally_ids_draw_in_code_and_other_models_from_the_index() {
+        let rally = ed::Kind::Model { id: "rally/crowd_20".into(), scale: 1. };
+        assert_eq!(kind(&rally), Some(Kind::Rally(crate::rally::Item::Crowd(20))));
+        assert_eq!(kind(&ed::Kind::Model { id: "rally/nothing".into(), scale: 1. }), None);
+        let mut edits = ed::Edits::new("t");
+        for id in ["rally/arrow_left", "polyhaven/barrel_01"] {
+            edits.props.push(ed::Prop { e: 0., n: 0., yaw: 0., kind: ed::Kind::Model { id: id.into(), scale: 1. } });
+        }
+        assert_eq!(specs(&edits).len(), 1);
+        assert_eq!(models(&edits).iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["polyhaven/barrel_01"]);
     }
 
     #[test]
