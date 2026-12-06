@@ -1143,7 +1143,13 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   People's drawing is one place: `rally::people` turns a crowd or marshal entry into spots (position, facing, look) and
   calls `figure` per spot into `Drawn::people` (written as `rpeople`); main's animated figures can take over there.
   Wrapped bales (not straw) carry two band seams, rings in the end faces' tone (48 tris a bale), for the chicanes.
-  Placement files for both stages: /tmp/spa26/rallygen/rally-chevron.json, rally-theux.json (`gen_rally.py` beside them).
+  Placement files for both stages: /tmp/spa26/rallygen/rally-chevron.json, rally-theux.json (`gen_rally.py` beside them):
+  the survey's tapes as `rally_tape`, its crowds, marshals (pairs) and arrows as `rally/` ids facing the road, the chicane
+  bales wrapped white, the Jevoumont boards as beacons, and the two uncaptioned-layout chicanes (inferred): Chevron s4030
+  bale centred 1.6 m left (gap 3.2 m on the asphalt), s4042 1.3 m right (2.5 m asphalt plus the left verge); Theux s1305
+  0.9 m right (1.8 m track plus the left verge), s1320 0.8 m left (2.6 m plus the right verge). Proof Chevron 12.5-13.0 and
+  Theux 6.6-7.1 km: /tmp/spa26/rallygen/sheet.jpg. A row of wrapped bales lies end to end and reads as one long tube with
+  seams. No START/FINISH/STOP banners: a board with lettering needs text drawing the props do not have.
   Lab piece Theux 6.5-7.0 km, one of each (/tmp/spa26/rallygen/sheet.jpg, 6 Dec): people read as people at 15-30 m and as
   mannequins at 3 m; tape, net, boards and barriers read at 30 m. The first palette drew jackets pastel and trousers light
   grey at 15 m, so both are darker. Hedges stand 1.5-2 m off the paved edge on that stretch: a board or crowd laid at a fixed
