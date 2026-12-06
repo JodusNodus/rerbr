@@ -279,6 +279,12 @@ pub const FILL_CONIFER_BROAD: f64 = 0.6;
 /// plantation: its conifers stay conifers, fill or not (P16 7500-8000: 465 fill conifers, 245 among 80 % detected
 /// conifers, drew as lime broadleaves where the video has near-black walls).
 const SPRUCE_STAND: (usize, f64) = (4, 0.7);
+/// A survey conifer is one only in a conifer stand: `.0` or more detected (not fill) conifer crowns in its 3 x 3 cells of
+/// 10 m, at least `.1` of the detected crowns there. Elsewhere (lone trees, rows by the road, hedge lines, broadleaf
+/// woods) the leaf-off ground share calls tall narrow broadleaves conifers: of the 51 the section designers re-kinded by
+/// hand (Chevron 5.5-5.9 and 7.0-7.1 km, Theux 5.6-6.0 km) 45 turn; of 40 trees checked in spruce stands on the video and
+/// Street View (Theux 2.65-2.8 km left, Chevron 14.3-14.4 km) 38 stay.
+pub const CONIFER_STAND: (usize, f64) = (3, 0.5);
 /// A conifer this tall (m) among woods neighbours is a spruce stand's, the dark wall of the video: it keeps its conifer draw.
 pub const WALL_CONIFER: f64 = 15.;
 /// Where a stand's conifer crown starts, as a share of its height: dark to the ground, no bare trunk or roots standing.
@@ -3755,6 +3761,17 @@ impl TreeSet {
         };
         let wood = t.fill || density >= WOOD_NEIGHBOURS;
         let stand = crate::stands::at(t.e, t.n, wood);
+        // A hand broadleaf of `BIG_TREE` m or more outside a wood is a field giant the designer saw in leaf: it draws by the
+        // survey's solitary rule below. By the position's roll the 20 m hand oak at Theux 4.49 km drew bare, its
+        // species' broadest bare model a claw-rooted scan, where the video has a full oak over the lane.
+        let giant;
+        let t = if t.source == crate::trees::Source::Added && t.kind == Kind::Broadleaf && t.height >= BIG_TREE && !wood
+        {
+            giant = TreePlacement { source: crate::trees::Source::Solitary, ..*t };
+            &giant
+        } else {
+            t
+        };
         // A lone field giant ([`crate::solitary`]) is the video's dark full oak, whatever its stand.
         let solitary = t.source == crate::trees::Source::Solitary;
         let follows = !solitary && (hash(t.n, t.e) >> 50) % 100 < crate::stands::FOLLOW;
@@ -4141,6 +4158,28 @@ fn stand_density(trees: &[TreePlacement]) -> impl Fn(&TreePlacement) -> usize {
     let all = neighbours(trees, |t| t.kind != Kind::Shrub);
     let grown = neighbours(trees, |t| t.kind != Kind::Shrub && t.source != crate::trees::Source::Hedge);
     move |t| if t.source == crate::trees::Source::Hedge { all(t) } else { grown(t) }
+}
+
+/// The survey's placements with every conifer outside a conifer stand ([`CONIFER_STAND`]) a broadleaf, and how many
+/// turned. A turned crown is at least a fill broadleaf's (0.2 of the height, 2-4 m): a conifer's crown is narrow (the fill
+/// gives it 0.12 h), and the hand re-kinds of 19-29 m trees drew 4.5-6 m crowns. Run on the survey's trees before the
+/// hand edits, so a hand kind still wins.
+pub fn conifers_in_stands(trees: Vec<TreePlacement>) -> (Vec<TreePlacement>, usize) {
+    let crowns = neighbours(&trees, |t| !t.fill && t.kind != Kind::Shrub);
+    let conifers = neighbours(&trees, |t| !t.fill && t.kind == Kind::Conifer);
+    let stand = |t: &TreePlacement| {
+        let c = conifers(t);
+        c >= CONIFER_STAND.0 && c as f64 >= CONIFER_STAND.1 * crowns(t) as f64
+    };
+    let turn: Vec<bool> = trees.iter().map(|t| t.kind == Kind::Conifer && !stand(t)).collect();
+    let turned = turn.iter().filter(|&&b| b).count();
+    let broadleaf = |t: TreePlacement| TreePlacement {
+        kind: Kind::Broadleaf,
+        crown_radius: t.crown_radius.max((0.2 * t.height).clamp(2., 4.)),
+        ..t
+    };
+    let trees = trees.into_iter().zip(turn).map(|(t, turn)| if turn { broadleaf(t) } else { t }).collect();
+    (trees, turned)
 }
 
 /// [`stand_density`] over the trees that pass `keep`.
@@ -4989,6 +5028,34 @@ mod tests {
     }
 
     #[test]
+    fn a_big_hand_broadleaf_outside_a_wood_draws_full_as_a_field_giant() {
+        let dir = std::env::temp_dir().join("rbr-treeset-hand");
+        let _ = std::fs::remove_dir_all(&dir);
+        let (set, models) = treeset_models(&dir);
+        let near = |_: &TreePlacement, _: [f64; 3]| true;
+        let blocks = |_: &[[f64; 3]]| false;
+        let ground = |_: f64, _: f64| Some(100.);
+        let models_of = |height: f64, density: usize| -> Vec<&str> {
+            (0..60)
+                .map(|i| {
+                    let t = TreePlacement {
+                        source: Source::Added,
+                        ..tree(700. + f64::from(i) * 7.3, 900., height, 6., Kind::Broadleaf)
+                    };
+                    set.place(&t, &models, (density, false, false), false, Reach::First, &near, &blocks, &ground)
+                        .unwrap()
+                        .model
+                })
+                .collect()
+        };
+        // Open: every 18 m hand tree is full; in a wood, or under `BIG_TREE`, the position's roll stays.
+        assert!(models_of(18., 1).iter().all(|m| *m == "ts:bfull:scene"));
+        assert!(models_of(18., 18).contains(&"ts:bbare:scene"));
+        assert!(models_of(8., 1).contains(&"ts:bbare:scene"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_mature_conifer_takes_the_broad_family_and_a_larch_roll_the_larch() {
         let dir = std::env::temp_dir().join("rbr-treeset-picks");
         let _ = std::fs::remove_dir_all(&dir);
@@ -5032,6 +5099,34 @@ mod tests {
         let group = neighbours(&trees, |t| t.kind == Kind::Conifer);
         assert_eq!(group(&trees[0]), 5);
         assert_eq!(group(&trees[6]), 1);
+    }
+
+    #[test]
+    fn a_conifer_outside_a_conifer_stand_is_a_broadleaf() {
+        // A spruce stand: four detected conifers and a fill one among a broadleaf, in one 10 m cell's neighbours.
+        let mut trees: Vec<_> =
+            (0..4).map(|i| tree(1000. + f64::from(i) * 4., 2005., 30., 3., Kind::Conifer)).collect();
+        trees.push(TreePlacement { fill: true, ..tree(1006., 2001., 28., 2.8, Kind::Conifer) });
+        trees.push(tree(1010., 2009., 20., 4., Kind::Broadleaf));
+        // A lane's row: a narrow 25 m "conifer" with two conifers among five broadleaves, and a fill one beside them.
+        trees.extend((0..5).map(|i| tree(3000. + f64::from(i) * 5., 2005., 20., 5., Kind::Broadleaf)));
+        trees.extend((0..2).map(|i| tree(3002. + f64::from(i) * 5., 2002., 25., 2.5, Kind::Conifer)));
+        trees.push(TreePlacement { fill: true, ..tree(3012., 2008., 22., 2.6, Kind::Conifer) });
+        // A lone conifer and a shrub.
+        trees.push(tree(5000., 2005., 18., 2., Kind::Conifer));
+        trees.push(tree(5003., 2005., 2., 1., Kind::Shrub));
+        let (kinded, turned) = conifers_in_stands(trees.clone());
+        let kinds: Vec<Kind> = kinded.iter().map(|t| t.kind).collect();
+        assert_eq!(
+            kinds[..6],
+            [Kind::Conifer, Kind::Conifer, Kind::Conifer, Kind::Conifer, Kind::Conifer, Kind::Broadleaf]
+        );
+        assert!(kinded[6..14].iter().all(|t| t.kind == Kind::Broadleaf), "{kinds:?}");
+        assert_eq!((kinds[14], kinds[15], turned), (Kind::Broadleaf, Kind::Shrub, 4));
+        // A turned crown is a broadleaf's: a 25 m tree's 2.5 m crown is 4 m; a wide one keeps its own.
+        assert_eq!((kinded[11].crown_radius, kinded[13].crown_radius, kinded[4].crown_radius), (4., 4., 2.8));
+        let wide = conifers_in_stands(vec![tree(0., 0., 23., 8.4, Kind::Conifer)]).0;
+        assert_eq!((wide[0].kind, wide[0].crown_radius), (Kind::Broadleaf, 8.4));
     }
 
     #[test]
