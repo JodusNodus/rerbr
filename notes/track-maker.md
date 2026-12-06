@@ -1137,6 +1137,10 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   a folding chair, bare heads, hoods, beanies, bobble hats and caps, muted jackets with one in seven bright, dark trousers.
   No CC0 photo cut-outs of modern people exist that we found; Quaternius' Universal Base Characters are CC0 only in the 2025
   zip and about 13k tris each (the upgrade if these read as mannequins).
+  Lab piece Theux 6.5-7.0 km, one of each (/tmp/spa26/rallygen/sheet.jpg, 6 Dec): people read as people at 15-30 m and as
+  mannequins at 3 m; tape, net, boards and barriers read at 30 m. The first palette drew jackets pastel and trousers light
+  grey at 15 m, so both are darker. Hedges stand 1.5-2 m off the paved edge on that stretch: a board or crowd laid at a fixed
+  4.5 m or more stood inside them; place by the verge (the survey's laterals), not a fixed offset.
 - A tree entry's `species` reaches the tree set's pick (`trees::Species`, `TreeSet::place`): the first species word (birch,
   beech, oak, ash, maple, poplar; willow and alder as birch, hornbeam as beech, sycamore and hazel as maple) keeps the
   manifest's models with that word in their folder or node, in the season's state or else one with less leaf, never more (an ash the
