@@ -132,6 +132,7 @@ mod tests {
             cover: Default::default(),
             species: Default::default(),
             source: Source::Lidar,
+            hand_kind: false,
         }
     }
 

@@ -2807,9 +2807,9 @@ impl Models {
                 if t.kind != Kind::Shrub {
                     if let Some(ts) = self.treeset.as_ref() {
                         // A conifer with few conifer neighbours (a hedgerow's or a lane's single spruces among broadleaves, not a
-                        // stand or a clump) is a broadleaf: the video's hedgerows are oaks and birches.
+                        // stand or a clump) is a broadleaf: the video's hedgerows are oaks and birches. A hand kind stays.
                         let lone;
-                        let t = if t.kind == Kind::Conifer && conifer_group(t) < CONIFER_GROUP {
+                        let t = if t.kind == Kind::Conifer && !t.hand_kind && conifer_group(t) < CONIFER_GROUP {
                             lone = TreePlacement {
                                 kind: Kind::Broadleaf,
                                 crown_radius: t.crown_radius.clamp(2., 5.),
@@ -3748,7 +3748,7 @@ impl TreeSet {
             return None;
         }
         // A fill conifer (canopy no crown reaches) is a guess from leaf-off returns under a closed canopy; the video's
-        // woods are mostly broadleaves among the spruce, so a hashed share of them is drawn as broadleaves.
+        // woods are mostly broadleaves among the spruce, so a hashed share of them is drawn as broadleaves; a hand kind stays.
         let reclassed;
         let stand_wall = t.height >= WALL_CONIFER && density >= WOOD_NEIGHBOURS;
         let broad = if stand_wall || spruce {
@@ -3758,7 +3758,7 @@ impl TreeSet {
         } else {
             OPEN_CONIFER_BROAD
         };
-        let t = if t.kind == Kind::Conifer && (hash(t.n, t.e) >> 32) % 100 < (broad * 100.) as u64 {
+        let t = if t.kind == Kind::Conifer && !t.hand_kind && (hash(t.n, t.e) >> 32) % 100 < (broad * 100.) as u64 {
             let radius = if t.fill { (0.2 * t.height).clamp(2., 4.) } else { t.crown_radius.clamp(2., 5.) };
             reclassed = TreePlacement { kind: Kind::Broadleaf, crown_radius: radius, ..*t };
             &reclassed
@@ -4169,7 +4169,7 @@ fn stand_density(trees: &[TreePlacement]) -> impl Fn(&TreePlacement) -> usize {
 /// The survey's placements with every conifer outside a conifer stand ([`CONIFER_STAND`]) a broadleaf, and how many
 /// turned. A turned crown is at least a fill broadleaf's (0.2 of the height, 2-4 m): a conifer's crown is narrow (the fill
 /// gives it 0.12 h), and the hand re-kinds of 19-29 m trees drew 4.5-6 m crowns. Run on the survey's trees before the
-/// hand edits, so a hand kind still wins.
+/// hand edits (`cli`), so a hand kind still wins; a placement with a hand kind already is left as it is.
 pub fn conifers_in_stands(trees: Vec<TreePlacement>) -> (Vec<TreePlacement>, usize) {
     let crowns = neighbours(&trees, |t| !t.fill && t.kind != Kind::Shrub);
     let conifers = neighbours(&trees, |t| !t.fill && t.kind == Kind::Conifer);
@@ -4177,7 +4177,7 @@ pub fn conifers_in_stands(trees: Vec<TreePlacement>) -> (Vec<TreePlacement>, usi
         let c = conifers(t);
         c >= CONIFER_STAND.0 && c as f64 >= CONIFER_STAND.1 * crowns(t) as f64
     };
-    let turn: Vec<bool> = trees.iter().map(|t| t.kind == Kind::Conifer && !stand(t)).collect();
+    let turn: Vec<bool> = trees.iter().map(|t| t.kind == Kind::Conifer && !t.hand_kind && !stand(t)).collect();
     let turned = turn.iter().filter(|&&b| b).count();
     let broadleaf = |t: TreePlacement| TreePlacement {
         kind: Kind::Broadleaf,
@@ -4285,6 +4285,7 @@ pub fn read_placements(text: &str) -> Result<Vec<TreePlacement>, String> {
                 cover: Default::default(),
                 species: Default::default(),
                 source: Source::Lidar,
+                hand_kind: false,
             })
         })
         .collect()
@@ -4374,6 +4375,7 @@ mod tests {
             cover: Default::default(),
             species: Default::default(),
             source: Source::Lidar,
+            hand_kind: false,
         };
         assert_eq!(grown_shrub(&shrub(0.8, false)), 0.8);
         assert!((grown_shrub(&shrub(1.5, false)) - 1.5 * SHRUB_HEIGHT_GAIN).abs() < 1e-9);
@@ -4509,6 +4511,7 @@ mod tests {
             cover: Default::default(),
             species: Default::default(),
             source: Source::Lidar,
+            hand_kind: false,
         };
         let shapes: Vec<Option<f64>> = (0..400).map(|i| hedge_shape(&hedge(i), false)).collect();
         let gaps = shapes.iter().filter(|s| s.is_none()).count();
@@ -4583,6 +4586,7 @@ mod tests {
             cover: Default::default(),
             species: Default::default(),
             source: Source::Lidar,
+            hand_kind: false,
         }
     }
 
@@ -5058,6 +5062,42 @@ mod tests {
         assert!(models_of(18., 1).iter().all(|m| *m == "ts:bfull:scene"));
         assert!(models_of(18., 18).contains(&"ts:bbare:scene"));
         assert!(models_of(8., 1).contains(&"ts:bbare:scene"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_hand_kind_wins_over_the_draws_re_kinding() {
+        let dir = std::env::temp_dir().join("rbr-treeset-handkind");
+        let _ = std::fs::remove_dir_all(&dir);
+        let (set, mut models) = treeset_models(&dir);
+        // Lone 12 m conifers 100 m apart, in the open: the lone-conifer rule (`CONIFER_GROUP`) and the open roll
+        // (`OPEN_CONIFER_BROAD`) draw the survey's as broadleaves, a hand kind's as conifers.
+        let lone: Vec<_> = (0..20).map(|i| tree(1000. + f64::from(i) * 100., 900., 12., 2., Kind::Conifer)).collect();
+        let hand: Vec<_> = lone.iter().map(|t| TreePlacement { hand_kind: true, ..*t }).collect();
+        let near = |_: &TreePlacement, _: [f64; 3]| true;
+        let blocks = |_: &[[f64; 3]]| false;
+        let ground = |_: f64, _: f64| Some(100.);
+        let conifer = |m: &str| ["ts:broad:scene", "ts:narrow:scene", "ts:larch:scene"].contains(&m);
+        let rolled: Vec<_> = lone
+            .iter()
+            .map(|t| {
+                set.place(t, &models, (1, false, false), false, Reach::Far, &near, &blocks, &ground).unwrap().model
+            })
+            .collect();
+        assert!(rolled.iter().any(|m| !conifer(m)), "{rolled:?}");
+        for t in &hand {
+            let placed = set.place(t, &models, (1, false, false), false, Reach::Far, &near, &blocks, &ground).unwrap();
+            assert!(conifer(placed.model), "{}", placed.model);
+        }
+        models.treeset = Some(set);
+        let drawn = |trees: &[TreePlacement]| -> Vec<String> {
+            models.place(trees, &ground, &near, &blocks, &|_| false, &[]).iter().map(|p| p.model.to_string()).collect()
+        };
+        assert!(drawn(&lone).iter().all(|m| !conifer(m)));
+        assert!(drawn(&hand).iter().all(|m| conifer(m)));
+        // The survey's re-kinding before the edits leaves a hand kind too.
+        let (kinded, turned) = conifers_in_stands(vec![lone[0], hand[0]]);
+        assert_eq!((kinded[0].kind, kinded[1].kind, turned), (Kind::Broadleaf, Kind::Conifer, 1));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

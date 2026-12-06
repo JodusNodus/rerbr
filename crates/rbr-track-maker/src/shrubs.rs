@@ -190,6 +190,7 @@ pub fn detect(
             cover: Default::default(),
             species: Default::default(),
             source: crate::trees::Source::Lidar,
+            hand_kind: false,
         });
     }
     // Hedges: the line seeds on the returns' mean, kept [`HEDGE_SPACING`] m from any shrub placed.
@@ -218,6 +219,7 @@ pub fn detect(
             cover: Default::default(),
             species: Default::default(),
             source: crate::trees::Source::Lidar,
+            hand_kind: false,
         });
     }
     out
@@ -520,6 +522,7 @@ mod tests {
             cover: Default::default(),
             species: Default::default(),
             source: crate::trees::Source::Lidar,
+            hand_kind: false,
         };
         let line = [[0., 0.], [100., 0.]];
         // Flat, except a bank rising 1 m a metre from 6 m north of the line.

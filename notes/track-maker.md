@@ -754,6 +754,9 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   140), 38 of 40 trees checked in spruce stands stay (Theux 2.65-2.8 km left, Chevron 14.3-14.4 km). Conifers Chevron
   17 669 -> 13 333, Theux 9 791 -> 7 286. Not separated: the broadleaf front row of a spruce wood (`zz-theux04`, 13 of
   15 stay conifer); the bake holds no returns or intensity to tell them.
+- A hand kind wins (`TreePlacement::hand_kind`, set by a `tree_adds` entry or a `tree_edits` entry's `kind`; in memory only):
+  `conifers_in_stands`, the lone-conifer `CONIFER_GROUP` and the `OPEN_CONIFER_BROAD`/`FILL_CONIFER_BROAD` roll leave it
+  (a lone hand conifer at Chevron s6124 left drew as the claw-rooted field oak).
 - Conifers: crown radius ≥ `CONIFER_ASPECT` 0.2 h, width `TS_CONIFER_WIDTH` 0.7-2.6 (narrow LiDAR crowns made spires);
   `FILL_CONIFER_BROAD` 0.6 of fill and `OPEN_CONIFER_BROAD` 0.2 of open conifers draw as broadleaves (LiDAR said ~31 % conifer
   where the video is mixed), none in a spruce plantation (`SPRUCE_STAND`: 4+ detected crowns in the 3x3 10 m cells, 70 %+
