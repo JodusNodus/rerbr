@@ -223,10 +223,19 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   (`build::Paved`), at least 2.4 m wide (`NARROWEST_ROAD`; the PICC-primary fit's strip at least 2.2 m, `roadfit::NARROWEST`) and 1 m either side of the driveline. Floors were 2.8 and 2.5 until 5 Dec: Street View looking down puts Theux's farm lanes at 2.0-2.1 m (s1300, s1875, s8475; the photo 2.0 m at s9300-9350), and the floor raised a third of Theux's stations (/tmp/spa26/width). `paved::extents` smooths width (median 31, sigma 15
   m) and middle (median 21, sigma 8 m) apart; `paved::trim_bulges` pulls an edge to the 200 m running median where a station is
   over 1 m wider; `paved::wobble` is logged. The driveline's own jitter limits edge straightness.
+- Lanes inside PICC's pair (`paved::lanes_inside`, the paved pass only; the line pass keeps the pair): off the look's
+  centre-marked stretches, where the pair is under `LANE_WIDEST` 6 m, the strip is the pair less `LANE_MARGIN` 0.15 m. Road
+  check stations (6 Dec, /tmp/spa26/lanes/REPORT.md): PICC is 0.48 m wider than Street View looking down but 0.06-0.16
+  wider than the photo (its widths are whole 0.25 m pixels); margins 0.10-0.15 put the most stations within 0.2 m of the
+  footage (48 -> 67 of 141, rule alone), 0.3 m and more put 7-34 stations 0.3 m further off; the LiDAR intensity edge as
+  the inner bound did worse (50, 9 further off). Plan of the driveline unchanged; its height moves up to 4.5 cm (the road's
+  levelling follows the paved width).
 - Hand widths (the road look's `widths`, `from`/`to` route metres, `width` m clamped 1.8-12): the paved width over the stretch
   about the fit's middle, eased over `paved::EASE` 10 m beyond each end, no floor or cap (`paved::hand_widths`, after the
   extents). For a place where the survey and the fit disagree with the video (Chevron 2900-3000: Street View looking down
   4.15-4.44 m at s2925, the fit 5.0 m; /tmp/spa26/width).
+  A hand width is the asphalt's: over gutters the paved width is the entry plus the strips' insets (Street View measures
+  between the pale strips, Chevron s2800, s3300; PICC's edge holds them, PICC - SV about 1.0 m there).
 - OSM assist (`--osm-roads guide`): a strip over 2.5 m from the mapped way is dropped and a missing one takes the way's centre at
   the median width; across a side road's mouth each edge is held to the line of the edges before and after (+0.4 m). OSM follows
   the asphalt better than the bench (0.32 against 0.62 m median) but the line is never moved onto it (off the road at 2.64, 8.81,
@@ -824,6 +833,14 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   The 4 Dec bake's other missing edge trees (9.5-9.6 km right) are the same rule from the route line, which lies 3.5 m or more
   right of the drawn road there. In `clearing::clear` a trunk within `BLOCK_SIDE` 0.3 m of the asphalt goes, and a `fill` shrub within
   `EDGE_REACH` 8 m of the edge under a LiDAR crown of `CANOPY` 4 m+ goes (lab 9.4-10.1 km: 958).
+- Woods over lanes (paved under `clearing::LANE` 4.5 m; centre-lined roads are 4.25 m+): `clearing::clear_lanes` keeps a
+  trunk `LANE_TRUNK_GAP` 0.6 m off the asphalt (1 m elsewhere), stands a crown over the asphalt at that gap instead of dropping
+  it, and leaves broadleaf crowns whole; a blocked near model turns (8 headings, `UNBLOCK_TURNS`) before it moves back. Why,
+  Chevron s600-1400 (/tmp/spa26/lanes/woods-topdown.png): of the LiDAR's 51 crowns within 2 m of the edge the bake keeps 14
+  (`trees::off_road` drops within 3 m of the route line), the clearing cut 57 crowns and moved 33, and the near test moved
+  153 of 170 models back (median 0.9 m) and left 17 out: the "boughs under 3 m" rule moved whole trees, cut nothing. Lab
+  0.5-1.5 km: clearing 57/33/2 -> 2/2/0, near band left out 17 -> 9; Chevron 8.0-8.5 byte-equal. Open: the bake's edge
+  crowns (a rebake), cutting the low boughs per model rather than moving the tree.
 - Clearing (`clearing::clear`): placements against the paved edge; shrub cards `SHRUB_GAP` 1 m off (cut, moved ≤ 2.5 m, or
   dropped); trunks ≥ 1 m; crowns starting under 4 m keep 0.5 m; tall broadleaves may overhang; inside bends (radius < 60 m) shrubs
   over 0.9 m within 2 m move back or are cut. `clearing::blocks` (`Roadside::probe`, `BLOCK_LOW/HIGH/SIDE`): a near model with
