@@ -46,15 +46,15 @@ pub struct Side {
     pub kind: Kind,
     pub hand: bool,
     pub height: Option<f64>,
-    /// The forest floor (a [`Kind::Verge`] default under or beside the woods' crowns): the woods' litter from
-    /// [`FLOOR_STRIP`] off the paved edge, a short grass strip before it, sparse low tufts over it, no GPU sward.
-    pub floor: bool,
+    /// The forest floor (a [`Kind::Verge`] default under the woods' crowns) and its short grass strip's width (m,
+    /// [`FLOOR_STRIP`]): the woods' litter past the strip, sparse low tufts over it, no GPU sward.
+    pub floor: Option<f64>,
 }
 
 impl Side {
     /// A default's kind, no hand stretch, not the woods' floor.
     pub fn of(kind: Kind) -> Side {
-        Side { kind, hand: false, height: None, floor: false }
+        Side { kind, hand: false, height: None, floor: None }
     }
 
     /// Whether the sward is cut to the foot of a hedge, wall or fence: mown, or grazed by hand (the stretch's word
@@ -80,12 +80,29 @@ pub const CLOSED: f64 = 0.7;
 pub const RANK_BAND: (f64, f64) = (1., 0.5);
 /// The tufts' height a hand stretch may give (m).
 pub const HEIGHT: (f64, f64) = (0.03, 1.);
-/// The forest floor's short grass strip: the woods' litter comes in from `.0` m off the paved edge and is whole at `.1`.
-/// Under the crowns the video and Street View have litter, soil, moss and ivy from the asphalt or from a strip of short
-/// grass of 0.3-0.5 m (Chevron s725, s1450-1475, s14225-14300; Theux s2150, s2725, s3100-3150; /tmp/spa26/canopy/REPORT.md),
-/// where the grass ground ran 1.2-3 m out (`build::VERGE_LITTER_LOOK`) and drew a lawn to the trunks. The ground's
-/// corners blend the layers over their triangles: at 0.4-0.8 m the drawn strip was 0.6-0.9 m wide (Chevron s1460).
-pub const FLOOR_STRIP: (f64, f64) = (0.1, 0.5);
+/// The forest floor's short grass strip (m) under dense crowns and under lighter ones ([`FLOOR_DENSE`]); the woods'
+/// litter is whole [`FLOOR_RAMP`] m past it, so the lighter strip draws about 0.4 m wide (at 0.4 it drew 0.6-0.8 m,
+/// Chevron s1250 left). Under the crowns the video and Street View have litter, soil, moss and
+/// ivy from the asphalt under dense woods (Chevron s1460 left, s14300 left; Theux s2150, s3150) and a strip of short
+/// grass of 0.3-0.5 m at wood edges and tree rows over banks (Chevron s725, s1275 left, s1475 right; Theux s2725 right;
+/// /tmp/spa26/canopy/REPORT.md), where the grass ground ran 1.2-3 m out (`build::VERGE_LITTER_LOOK`) and drew a lawn to
+/// the trunks.
+pub const FLOOR_STRIP: (f64, f64) = (0.1, 0.2);
+/// Metres over which the floor's litter comes in past its strip: the ground's corners blend the layers over their
+/// triangles (at 0.4-0.8 m the drawn strip was 0.6-0.9 m wide, Chevron s1460).
+pub const FLOOR_RAMP: f64 = 0.4;
+/// The first metres off the paved edge whose share under the crowns' discs ([`crown_share`], samples every 0.5 m) makes a
+/// wooded side the forest floor at [`FLOOR_OVER`] or more (one sample: a crown within about 2.25 m of the asphalt). A
+/// wood standing back with open sky over the verge keeps its grass: of the 34 stations 3-20 m ahead the floor holds 7 at
+/// Chevron s2191 left (grass, nettle and bramble in the video; 31 before), 30 at s1460 left, 24 at s14300 left and 20 at
+/// Theux s2700 left (litter); 17 at s14225 left (grass in the video), whose crowns stand 1-1.5 m out on half its
+/// stations. Over 3 m: 11, 33, 30, 24 and 18.
+pub const VERGE_CROWNS: f64 = 2.5;
+pub const FLOOR_OVER: f64 = 0.2;
+/// The share of a floor side's first [`REACH`] m under crowns from which it is dense, litter to the asphalt (Chevron s1460
+/// left 0.69, s14300 left 0.75, Theux s2700 left 0.69); below it a wood edge or a tree row with a continuous strip
+/// (Chevron s1250 left 0.5: short grass at the asphalt in the video).
+pub const FLOOR_DENSE: f64 = 0.6;
 
 /// A side's default sward (side 0 left, 1 right) from its point `t` m off the paved edge, as [`Map::new`] asks it.
 pub type SideDefault<'a> = dyn Fn(usize, &dyn Fn(f64) -> [f64; 2]) -> Side + 'a;
@@ -103,34 +120,49 @@ pub struct Around {
     pub built: bool,
     /// The share of the side's first [`REACH`] m under crowns ([`crown_share`]).
     pub crown_share: f64,
+    /// The share of its first [`VERGE_CROWNS`] m under them.
+    pub verge_share: f64,
     /// Under or near the woods' crowns (grown by the litter's reach).
     pub wooded: bool,
 }
 
-/// A side's default sward. Under a closed wood's crowns none ([`CLOSED`]: the video's wooded sides are leaf litter and a
-/// brown bank to the asphalt, Chevron 9.0-10.0 km, where every one drew a green tufted band); under or beside lighter
-/// woods the forest floor ([`Side::floor`]) whatever else stands there: the video's and Street View's sides under trees
-/// are litter, soil, moss and ivy with sparse 0.15-0.3 m tufts, by a house too (Chevron s1460 both sides), where the
-/// buildings' mown sward, the scrub's grazed lawn before its rank band and the verge drew a flat lawn to the trunks
-/// (Chevron s1250, s1460, s14190; Theux s2150: /tmp/spa26/canopy/REPORT.md). Elsewhere mown by a building (a village's
-/// hedges have short grass to their foot: Chevron s5114, Theux s2428, s5019), rank at a barrier or a scrub row ([`Map::new`]
-/// lays it as a band against it, [`RANK_BAND`]), the verge left since summer by a row of understorey bushes, else grazed.
+/// A side's default sward. Where the woods' crowns stand over the verge ([`FLOOR_OVER`] of its first [`VERGE_CROWNS`]
+/// m) the forest floor ([`Side::floor`]) whatever else stands there, none under a closed wood ([`CLOSED`]): the video's
+/// and Street View's sides under trees are litter, soil, moss and ivy with sparse 0.15-0.3 m tufts, by a house too (litter
+/// lies there in November), where the buildings' mown sward, the scrub's grazed lawn before its rank band and the verge
+/// drew a flat lawn to the trunks (Chevron s1250 left, s1460 left; /tmp/spa26/canopy/REPORT.md). Elsewhere
+/// [`default_kind`].
 pub fn default_side(a: &Around) -> Side {
-    let kind = match () {
-        _ if a.crown_share >= CLOSED => Kind::None,
-        _ if a.wooded => Kind::Verge,
-        _ if a.built => Kind::Mown,
-        _ if a.barrier || a.scrub_row => Kind::Rank,
-        _ if a.shrub_row => Kind::Verge,
-        _ => Kind::Grazed,
-    };
-    Side { floor: a.wooded && kind == Kind::Verge, ..Side::of(kind) }
+    if !a.wooded || a.verge_share < FLOOR_OVER {
+        return Side::of(default_kind(a));
+    }
+    if a.crown_share >= CLOSED {
+        return Side::of(Kind::None);
+    }
+    let strip = if a.crown_share >= FLOOR_DENSE { FLOOR_STRIP.0 } else { FLOOR_STRIP.1 };
+    Side { floor: Some(strip), ..Side::of(Kind::Verge) }
 }
 
-/// The share of a side's first [`REACH`] m under crowns: `at(t)` is the point `t` m out from the paved edge, `covered(e, n)`
+/// A side's default kind where no crowns stand over its verge: mown by a building (a village's hedges have short grass to
+/// their foot: Chevron s5114, Theux s2428, s5019), rank at a barrier or a scrub row ([`Map::new`] lays it as a band
+/// against it, [`RANK_BAND`]), none under a closed wood's crowns ([`CLOSED`]: the video's wooded sides are leaf litter
+/// and a brown bank to the asphalt, Chevron 9.0-10.0 km, where every one drew a green tufted band), the verge left since
+/// summer by a wood standing back or by a row of understorey bushes (wood edges 0.1-0.2 m at the asphalt, 0.2-0.4 m
+/// broken tufts at 1-2 m: Chevron s2191 left, s7062, Theux s5343), else grazed.
+pub fn default_kind(a: &Around) -> Kind {
+    match () {
+        _ if a.built => Kind::Mown,
+        _ if a.barrier || a.scrub_row => Kind::Rank,
+        _ if a.crown_share >= CLOSED => Kind::None,
+        _ if a.wooded || a.shrub_row => Kind::Verge,
+        _ => Kind::Grazed,
+    }
+}
+
+/// The share of a side's first `reach` m under crowns: `at(t)` is the point `t` m out from the paved edge, `covered(e, n)`
 /// whether a crown is over it; sampled every half cell from a quarter cell out.
-pub fn crown_share(at: &dyn Fn(f64) -> [f64; 2], covered: &dyn Fn(f64, f64) -> bool) -> f64 {
-    let samples = (REACH / (CELL / 2.)) as usize;
+pub fn crown_share(at: &dyn Fn(f64) -> [f64; 2], covered: &dyn Fn(f64, f64) -> bool, reach: f64) -> f64 {
+    let samples = (reach / (CELL / 2.)) as usize;
     let under = (0..samples)
         .filter(|&k| {
             let p = at((k as f64 + 0.5) * CELL / 2.);
@@ -183,7 +215,7 @@ impl Map {
                 let hand = stretches.iter().rfind(|s| s.sides[side] && (s.from..=s.to).contains(&arc));
                 let sward = hand.map_or_else(
                     || default(side, &at),
-                    |s| Side { kind: s.kind, hand: true, height: s.height, floor: false },
+                    |s| Side { kind: s.kind, hand: true, height: s.height, floor: None },
                 );
                 let kind = sward.kind;
                 // The first point out from the edge that `of` holds, asked only where the default splits.
@@ -234,7 +266,7 @@ impl Map {
                 let t = sign * (extent + 1.5);
                 if let Some(s) = self.side(st.centre[0] + st.normal[0] * t, st.centre[1] + st.normal[1] * t) {
                     count[s.kind as usize] += 1;
-                    floor += usize::from(s.floor);
+                    floor += usize::from(s.floor.is_some());
                 }
             }
         }
@@ -296,7 +328,7 @@ mod tests {
         // A hand rank stretch with a height holds its whole reach and carries the height.
         let stretch = Stretch { from: 0., to: 20., sides: [true, true], kind: Kind::Rank, height: Some(0.3) };
         let map = Map::new(&stations, 0.5, &[stretch], &|_, _| Side::of(Kind::Grazed), &fence, &hedge);
-        assert_eq!(map.side(2.2, 7.5), Some(Side { kind: Kind::Rank, hand: true, height: Some(0.3), floor: false }));
+        assert_eq!(map.side(2.2, 7.5), Some(Side { kind: Kind::Rank, hand: true, height: Some(0.3), floor: None }));
     }
 
     #[test]
@@ -322,7 +354,7 @@ mod tests {
     }
 
     #[test]
-    fn under_the_woods_crowns_a_side_is_their_floor_unless_a_hand_stretch_says_otherwise() {
+    fn under_the_woods_crowns_over_the_verge_a_side_is_their_floor_unless_a_hand_stretch_says_otherwise() {
         // A road east along y = 0, 4 m wide; crowns over the left side from y = 2 to 8 (6 of its first 8 m), none on the right.
         let stations: Vec<Station> = (0..41)
             .map(|i| Station { centre: [i as f64 * 0.5, 0.], normal: [0., 1.], left: 2., right: 2., paint: [true; 2] })
@@ -333,7 +365,8 @@ mod tests {
             // The understorey makes a shrub row everywhere in the wood.
             default_side(&Around {
                 shrub_row: wooded,
-                crown_share: crown_share(at, &covered),
+                crown_share: crown_share(at, &covered, REACH),
+                verge_share: crown_share(at, &covered, VERGE_CROWNS),
                 wooded,
                 ..Default::default()
             })
@@ -345,26 +378,33 @@ mod tests {
             (Some(Kind::None), Some(Kind::Verge), Some(Kind::Grazed))
         );
         // A hand stretch is its own sward, never the floor.
-        assert!(!map.side(7.2, 4.).unwrap().floor);
-        // Under lighter cover (half the reach) the side is the forest floor, whatever stands there: a scrub row, a
-        // barrier, a building. A closed wood is bare.
-        let light = Around { crown_share: 0.5, wooded: true, ..Default::default() };
-        let floor = Side { floor: true, ..Side::of(Kind::Verge) };
+        assert!(map.side(7.2, 4.).unwrap().floor.is_none());
+        // Crowns over the verge: the forest floor whatever stands there (a scrub row, a barrier, a building), its strip
+        // continuous under lighter crowns, narrow under dense ones; a closed wood is bare.
+        let light = Around { crown_share: 0.3, verge_share: 0.2, wooded: true, ..Default::default() };
+        let floor = |strip: f64| Side { floor: Some(strip), ..Side::of(Kind::Verge) };
         for a in [light, Around { scrub_row: true, ..light }, Around { barrier: true, built: true, ..light }] {
-            assert_eq!(default_side(&a), floor, "{a:?}");
+            assert_eq!(default_side(&a), floor(FLOOR_STRIP.1), "{a:?}");
         }
-        let closed = Around { crown_share: 0.75, wooded: true, ..Default::default() };
+        assert_eq!(default_side(&Around { crown_share: 0.65, ..light }), floor(FLOOR_STRIP.0));
+        let closed = Around { crown_share: 0.75, verge_share: 1., wooded: true, ..Default::default() };
         assert_eq!(default_side(&Around { scrub_row: true, built: true, ..closed }), Side::of(Kind::None));
+        // A wood standing back with open sky over the verge keeps the kind it had: the verge, mown by a building, rank
+        // at a scrub row.
+        let back = Around { verge_share: 0., ..light };
+        assert_eq!(default_side(&back), Side::of(Kind::Verge));
+        assert_eq!(default_side(&Around { built: true, ..back }), Side::of(Kind::Mown));
+        assert_eq!(default_side(&Around { scrub_row: true, ..back }), Side::of(Kind::Rank));
         // Away from the woods: a village's hedge is mown to its foot, a scrub row rank, a row of understorey bushes the
-        // verge left since summer (not the floor), the open grazed.
-        let open = Around::default();
+        // verge left since summer, the open grazed (crowns over the verge alone are not the woods').
+        let open = Around { verge_share: 1., ..Around::default() };
         assert_eq!(default_side(&Around { built: true, barrier: true, ..open }), Side::of(Kind::Mown));
         assert_eq!(default_side(&Around { scrub_row: true, shrub_row: true, ..open }), Side::of(Kind::Rank));
         assert_eq!(default_side(&Around { shrub_row: true, ..open }), Side::of(Kind::Verge));
         assert_eq!(default_side(&open), Side::of(Kind::Grazed));
         // The floor is laid over the side's reach and counted.
-        let map = Map::new(&stations, 0.5, &[], &|_, _| floor, &|_, _| false, &|_, _| false);
-        assert!(map.side(2.2, 9.).is_some_and(|s| s.floor));
+        let map = Map::new(&stations, 0.5, &[], &|_, _| floor(0.4), &|_, _| false, &|_, _| false);
+        assert!(map.side(2.2, 9.).is_some_and(|s| s.floor.is_some()));
         assert_eq!(map.tally(&stations).1, 82);
     }
 }
