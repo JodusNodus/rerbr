@@ -1377,6 +1377,8 @@ struct Entry {
     fill: f64,
     /// A tree-set model too heavy for a near model (a multi-million-triangle photoscans): always its cards twin.
     cards_only: bool,
+    /// The keys of its cut twins ([`cut`]) at levels 1 to [`CUT_LEVELS`], in order; none for a shrub.
+    cuts: Vec<String>,
 }
 
 /// The placed tree of `entry` (one of a candidate pool's groups) at `t` on ground height `z`: the model scaled to the
@@ -1501,6 +1503,126 @@ const UNBLOCK_STEP: f64 = 0.5;
 const UNBLOCK_STEPS: usize = 4;
 /// Headings a blocked mesh tree on a lane tries at each place ([`Models::unblock`]).
 const UNBLOCK_TURNS: usize = 8;
+/// Metres over the asphalt a lane under closed crowns is clear to: the onboard video at Chevron s730 has the tunnel's
+/// opening top 55 px over the horizon where the lane's 4 m edges are 25 px a metre, 2.2 m over a 1.1 m camera (the road
+/// 45 px under the horizon at 40 px a metre). A rally car is 1.4 m.
+pub const LANE_CLEAR: f64 = 3.5;
+/// Metres a cut ([`cut`]) keeps clear over [`LANE_CLEAR`].
+const CUT_MARGIN: f64 = 0.3;
+/// A cut lands on a whole share 1 / `CUT_LEVELS` of the model's height (0.4-1.3 m on the lanes' 7-20 m trees), so a
+/// stage holds few cut twins (each is a model of its own). A tree lower than the clear height keeps its bank side only
+/// (Chevron 0.5-1.5 km: 27 of the 64 trees within 2 m of the edge were 4-10 m, moved back when a cut was held to 7/8).
+const CUT_LEVELS: usize = 16;
+/// A cut keeps everything within this many trunk radii of the axis ([`trunk_radius`]).
+const CUT_TRUNK: f32 = 1.5;
+/// What a cut twin's key adds to its tree's, before the level.
+const CUT_KEY: &str = "^cut";
+
+/// The trunk's radius in the unit mesh's `x, z` (0 without a trunk part): the tenth percentile of the distances from the
+/// axis of [`trunk_part`]'s vertices 3-12 % up the model, so its branches and root flare do not count (the median there was
+/// the tree set's large maple's low boughs, 0.17 of its half width; 12-25 % up, 0.32).
+fn trunk_radius(p: &Prototype) -> f32 {
+    let Some(trunk) = trunk_part(p) else { return 0. };
+    let mut r: Vec<f32> =
+        trunk.positions.iter().filter(|v| (0.03..0.12).contains(&v[1])).map(|v| v[0].hypot(v[2])).collect();
+    r.sort_by(f32::total_cmp);
+    r.get(r.len() / 10).copied().unwrap_or(0.)
+}
+
+/// `parts` without their triangles in the zone `x > keep`, `y < below` (unit mesh): a cut-out (foliage) triangle with any
+/// corner in it, an opaque (bark) one with its middle in it, so the trunk stays whole where a bough leaves it. Unused
+/// vertices go too (the road's test reads every vertex, [`vertices`]).
+fn cut_parts(parts: &[shared::ModelPart], keep: f32, below: f32) -> Vec<shared::ModelPart> {
+    let zone = |v: [f32; 3]| v[0] > keep && v[1] < below;
+    parts
+        .iter()
+        .map(|m| {
+            let opaque = m.texture.2.chunks_exact(4).all(|t| t[3] == 255);
+            let at = |i: u16| m.positions[usize::from(i)];
+            let mut new = vec![u16::MAX; m.positions.len()];
+            let mut out = shared::ModelPart {
+                texture: m.texture.clone(),
+                positions: Vec::new(),
+                normals: Vec::new(),
+                uvs: Vec::new(),
+                indices: Vec::new(),
+            };
+            for t in m.indices.chunks_exact(3) {
+                let cut = if opaque {
+                    let c = |k: usize| (at(t[0])[k] + at(t[1])[k] + at(t[2])[k]) / 3.;
+                    zone([c(0), c(1), c(2)])
+                } else {
+                    t.iter().any(|&i| zone(at(i)))
+                };
+                if cut {
+                    continue;
+                }
+                for &i in t {
+                    let i = usize::from(i);
+                    if new[i] == u16::MAX {
+                        new[i] = out.positions.len() as u16;
+                        out.positions.push(m.positions[i]);
+                        out.normals.push(m.normals[i]);
+                        out.uvs.push(m.uvs[i]);
+                    }
+                    out.indices.push(new[i]);
+                }
+            }
+            out
+        })
+        .filter(|m| !m.indices.is_empty())
+        .collect()
+}
+
+/// `p` as a lane's tree under closed crowns stands (Chevron s730-1217, s13394-13881: trunks at the bank, crowns meeting
+/// over the lane, the lane clear to about [`LANE_CLEAR`]): what of it lies on its `+x` side past [`CUT_TRUNK`] trunk radii
+/// and under `level` / [`CUT_LEVELS`] of its height is cut away, from the near and the reduced mesh ([`cut_parts`]) and,
+/// with the same zone, from its cards' pictures (each card's texels whose place along it lies in the zone, made clear), so
+/// every distance draws the same tree. Placed with `+x` toward the road ([`Models::unblock`]).
+pub fn cut(p: &Prototype, level: usize) -> Prototype {
+    let below = level as f32 / CUT_LEVELS as f32;
+    let keep = trunk_radius(p) * CUT_TRUNK;
+    let mut out = Prototype {
+        parts: cut_parts(&p.parts, keep, below),
+        lod: shared::Lod { reduced: cut_parts(&p.lod.reduced, keep, below), ..p.lod.clone() },
+        ..p.clone()
+    };
+    let cards = shared::card_count(p);
+    let (w, h, rgba) = &mut out.atlas;
+    let (w, h) = (*w as usize, *h as usize);
+    if rgba.len() != w * h * 4 || cards == 0 || w % cards != 0 {
+        return out;
+    }
+    let view = w / cards;
+    for card in 0..cards {
+        // A card lies along the model's `x` turned by half a turn over the cards ([`shared::card_triangles`]).
+        let along = (std::f32::consts::PI * card as f32 / cards as f32).cos();
+        for y in 0..h {
+            let up = p.low + (1. - (y as f32 + 0.5) / h as f32) * (p.high - p.low);
+            if up >= below {
+                continue;
+            }
+            for x in 0..view {
+                let t = (2. * (x as f32 + 0.5) / view as f32 - 1.) * p.radius;
+                if t * along > keep {
+                    rgba[(y * w + card * view + x) * 4 + 3] = 0;
+                }
+            }
+        }
+    }
+    out
+}
+
+/// What [`Models::unblock`] did to a tree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unblocked {
+    /// Nothing: it was not over the road, or nothing cleared it.
+    No,
+    /// Turned, moved back or narrowed.
+    Moved,
+    /// Left where it stands, its low boughs over the lane cut ([`cut`]).
+    Cut,
+}
 
 /// The models a stage's trees are drawn from.
 pub struct Models {
@@ -2377,13 +2499,22 @@ impl Models {
             span: p.span,
             fill,
             cards_only,
+            cuts: if kind == Kind::Shrub {
+                Vec::new()
+            } else {
+                (1..=CUT_LEVELS).map(|level| format!("{key}{CUT_KEY}{level}")).collect()
+            },
         });
         self.prototypes.insert(key.to_owned(), p);
     }
 
     /// [`Models::prototype`] as the banded writer draws it (`--near-mesh`): a tree (not a shrub or a hedge) keeps two of its
     /// four baked views, the first and the one a quarter turn on, as its crossed pair of cards ([`crossed_pair`]).
+    /// A cut twin ([`cut`]) is its tree's crossed pair, cut.
     pub fn banded_prototype(&self, key: &str) -> Option<Prototype> {
+        if let Some((entry, level)) = self.cut_of(key) {
+            return self.prototype(&entry.key).map(|p| cut(&crossed_pair(p), level));
+        }
         let p = self.prototype(key)?;
         let tree = self.entries.iter().any(|e| (e.key == key || e.cards == key) && e.kind != Kind::Shrub);
         if tree {
@@ -2391,6 +2522,12 @@ impl Models {
         } else {
             self.drawn(key)
         }
+    }
+
+    /// The tree and the level of a cut twin's key ([`Entry::cuts`]).
+    fn cut_of(&self, key: &str) -> Option<(&Entry, usize)> {
+        let (base, level) = key.rsplit_once(CUT_KEY)?;
+        Some((self.entries.iter().find(|e| e.key == base)?, level.parse().ok()?))
     }
 
     /// [`Models::prototype`] as the writer draws it, owned: a hedge section with its species' picture on
@@ -2416,9 +2553,11 @@ impl Models {
     /// A tree drawn as cards because its model reached over the road stands as its mesh again if moving its trunk away from
     /// the road (`away(x, y)`: the plan's unit vector from the road, its ground `ground`) by up to
     /// [`UNBLOCK_STEPS`] x [`UNBLOCK_STEP`] m clears it. With `turn` (a lane, `clearing::LANE`) it first turns about its
-    /// trunk where it stands, then at each step, in [`UNBLOCK_TURNS`] headings: a model's low boughs lie on one side, so a
-    /// turn keeps the trunk at the bank and the high boughs over the lane (Chevron s600-1400: 153 of 170 trees over the
-    /// road were moved back up to 2 m, 17 left out). Whether `p` was moved.
+    /// trunk where it stands, in [`UNBLOCK_TURNS`] headings: a model's low boughs lie on one side, so a turn keeps the trunk
+    /// at the bank and the high boughs over the lane. Still over the road, a lane's tree with the road's height `road` by it
+    /// stays where the LiDAR has it, turned with its `+x` toward the road and cut ([`cut`]) to [`LANE_CLEAR`] plus
+    /// [`CUT_MARGIN`] over the road: moved back, the woods stood off the lane (Chevron 0.5-1.5 km, with the rebaked crowns:
+    /// 64 trees started within 2 m of the edge, 15 stayed). Only then does it move, turning at each step.
     pub fn unblock<'a>(
         &'a self,
         p: &mut Placed<'a>,
@@ -2426,14 +2565,15 @@ impl Models {
         ground: &(dyn Fn(f64, f64) -> Option<f64> + Sync),
         blocks: &(dyn Fn(&[[f64; 3]]) -> bool + Sync),
         turn: bool,
-    ) -> bool {
+        road: Option<f64>,
+    ) -> Unblocked {
         if self.cards_because(p, blocks) != Some(CardsBecause::Blocked) {
-            return false;
+            return Unblocked::No;
         }
-        let Some(entry) = self.entries.iter().find(|e| e.cards == p.model) else { return false };
-        let Some(proto) = self.prototype(&entry.key) else { return false };
+        let Some(entry) = self.entries.iter().find(|e| e.cards == p.model) else { return Unblocked::No };
+        let Some(proto) = self.prototype(&entry.key) else { return Unblocked::No };
         let [x, y, z] = p.position;
-        let (Some(dir), Some(base)) = (away([x, y]), ground(x, y)) else { return false };
+        let (Some(dir), Some(base)) = (away([x, y]), ground(x, y)) else { return Unblocked::No };
         let turns = if turn { UNBLOCK_TURNS } else { 1 };
         for step in usize::from(!turn)..=UNBLOCK_STEPS {
             let d = step as f64 * UNBLOCK_STEP;
@@ -2444,7 +2584,23 @@ impl Models {
                 let moved = Placed { model: &entry.key, position: [x, y, g - (base - z)], angle, ..*p };
                 if !blocks(&vertices(&moved, proto)) {
                     *p = moved;
-                    return true;
+                    return Unblocked::Moved;
+                }
+            }
+            if let Some(road) = road.filter(|_| turn && step == 0) {
+                let over = (road + LANE_CLEAR + CUT_MARGIN - z) / (p.size * proto.height);
+                let level = ((over * CUT_LEVELS as f64).ceil().max(1.) as usize).min(CUT_LEVELS);
+                if let Some(key) = entry.cuts.get(level - 1) {
+                    // The model's `+x` lies along `(cos, -sin)` of the angle ([`vertices`]): toward the road.
+                    let angle = dir[1].atan2(-dir[0]);
+                    let keep = trunk_radius(proto) * CUT_TRUNK;
+                    let parts = cut_parts(&proto.parts, keep, level as f32 / CUT_LEVELS as f32);
+                    let bare = Prototype { atlas: (0, 0, Vec::new()), parts, lod: shared::Lod::default(), ..*proto };
+                    let at = Placed { model: key, angle, ..*p };
+                    if !blocks(&vertices(&at, &bare)) {
+                        *p = at;
+                        return Unblocked::Cut;
+                    }
                 }
             }
         }
@@ -2454,10 +2610,10 @@ impl Models {
             let narrowed = Placed { model: &entry.key, width: p.width * UNBLOCK_NARROW.powi(step), ..*p };
             if !blocks(&vertices(&narrowed, proto)) {
                 *p = narrowed;
-                return true;
+                return Unblocked::Moved;
             }
         }
-        false
+        Unblocked::No
     }
 
     pub fn prototype(&self, key: &str) -> Option<&Prototype> {
@@ -4576,6 +4732,7 @@ mod tests {
             span: 5.,
             fill: 1.,
             cards_only: false,
+            cuts: Vec::new(),
         };
         let t = tree(0., 0., 15., 3., Kind::Broadleaf);
         // Foliage from 0.5 of the model; wanted from 0.3: scaled by 0.7/0.5, the top still at 15 m.
@@ -4705,6 +4862,64 @@ mod tests {
     }
 
     #[test]
+    fn a_lane_tree_keeps_its_place_and_crown_and_loses_its_low_boughs_over_the_lane() {
+        // An 18 m tree, 6 m wide: a trunk on the axis, low boughs (2.7 m up) on all four sides, a crown over them.
+        let bough =
+            |x: f32, z: f32, y: f32| [[x, y - 0.05, z], [x + 0.02, y + 0.05, z], [x - 0.02, y + 0.05, z + 0.02]];
+        let mut leaves = Vec::new();
+        for (x, z, y) in [(0.6, 0., 0.15), (-0.6, 0., 0.15), (0., 0.6, 0.15), (0., -0.6, 0.15), (0.6, 0., 0.8)] {
+            leaves.extend(bough(x, z, y));
+        }
+        let part = |texture: Image, positions: Vec<[f32; 3]>| shared::ModelPart {
+            texture,
+            normals: vec![[0., 1., 0.]; positions.len()],
+            uvs: vec![[0., 0.]; positions.len()],
+            indices: (0..positions.len() as u16).collect(),
+            positions,
+        };
+        let trunk = vec![[0.03, 0.05, 0.], [-0.03, 0.05, 0.], [0., 0.07, 0.03]];
+        let mut p = shared::prototype_cards(&[quad(1.)], 6., 18., 1.).unwrap();
+        p.parts = vec![part((2, 2, vec![255; 16]), trunk), part((1, 1, vec![0; 4]), leaves)];
+        // Its cards: a crossed pair of opaque pictures 32 texels square, the unit mesh's width and height.
+        (p.atlas, p.lod.cards, p.radius, p.low, p.high) = ((64, 32, vec![255; 64 * 32 * 4]), 2, 1., 0., 1.);
+        let mut models = synthetic();
+        models.add(Kind::Broadleaf, "m/broadleaf", p.clone());
+        // The road east of the trunk from 0.5 m, at the trunk's height: nothing of it under 3 m over the asphalt.
+        let blocks = |v: &[[f64; 3]]| v.iter().any(|v| v[0] > 0.5 && v[2] < 103.);
+        let stands = Placed { model: "m/broadleaf~cards", position: [0., 0., 100.], size: 1., width: 1., angle: 1. };
+        let east = |_: [f64; 2]| Some([-1., 0.]);
+        let mut placed = stands;
+        assert_eq!(models.unblock(&mut placed, &east, &|_, _| Some(100.), &blocks, true, Some(100.)), Unblocked::Cut);
+        // It stands where it stood, turned with its `+x` east, cut to 3.8 m: level 4 of 16 (4.5 m).
+        assert_eq!((placed.position, placed.size, placed.width), (stands.position, 1., 1.));
+        assert_eq!((placed.model, placed.angle), ("m/broadleaf^cut4", 0.));
+        let drawn = models.banded_prototype(placed.model).unwrap();
+        let v = vertices(&placed, &drawn);
+        assert!(!blocks(&v));
+        // The trunk, the crown over the lane and the low boughs west, north and south stay; only the east bough goes.
+        assert_eq!(drawn.parts.len(), 2);
+        assert_eq!(drawn.parts[1].indices.len(), 12);
+        assert!(v.iter().any(|v| v[0] > 1.5 && v[2] > 110.) && v.iter().any(|v| v[0] < -1.5 && v[2] < 103.));
+        assert!([1., -1.].iter().all(|side| v.iter().any(|v| v[1] * side > 1.5 && v[2] < 103.)));
+        // Its cards agree: the first card's east half is clear under the cut, its west half and the crossed card are not.
+        let full = crossed_pair(&p);
+        let (w, h, rgba) = &drawn.atlas;
+        let (view, h) = (*w as usize / 2, *h as usize);
+        let alpha = |atlas: &[u8], x: usize, y: usize| atlas[(y * 2 * view + x) * 4 + 3];
+        let low = h - 1 - h / 16;
+        let texels = [(view * 7 / 8, low), (view / 8, low), (view * 7 / 8, h / 8), (view + view * 7 / 8, low)];
+        assert!(texels.iter().all(|&(x, y)| alpha(&full.atlas.2, x, y) > 0));
+        assert_eq!(texels.map(|(x, y)| alpha(rgba, x, y) > 0), [false, true, true, true]);
+        // A main road's tree (no turn) is never cut; a tree lower than the clear height (3.6 m) keeps its bank side.
+        let mut main = stands;
+        let done = models.unblock(&mut main, &east, &|_, _| Some(100.), &blocks, false, Some(100.));
+        assert!(done != Unblocked::Cut && !main.model.contains(CUT_KEY));
+        let mut small = Placed { size: 0.2, position: [0.3, 0., 100.], ..stands };
+        let done = models.unblock(&mut small, &east, &|_, _| Some(100.), &blocks, true, Some(100.));
+        assert_eq!((done, small.model), (Unblocked::Cut, "m/broadleaf^cut16"));
+    }
+
+    #[test]
     fn a_model_that_reaches_into_the_clear_zone_is_drawn_as_cards() {
         let mut p = shared::prototype_cards(&[quad(1.)], 6., 18., 1.).unwrap();
         p.parts = vec![shared::ModelPart {
@@ -4744,7 +4959,10 @@ mod tests {
         let limit = 0.7 * reach(&Placed { model: "m/broadleaf", ..placed });
         let blocks = |v: &[[f64; 3]]| v.iter().any(|v| (v[0] - 1.).abs() > limit);
         assert!(placed.model.ends_with("~cards"));
-        assert!(models.unblock(&mut placed, &|_| Some([0., 1.]), &|_, _| Some(100.), &blocks, false));
+        assert_eq!(
+            models.unblock(&mut placed, &|_| Some([0., 1.]), &|_, _| Some(100.), &blocks, false, None),
+            Unblocked::Moved
+        );
         assert!(!placed.model.ends_with("~cards") && reach(&placed) <= limit, "{placed:?}");
         // On a lane it first turns where it stands: the bough toward the road (here the side it reaches to as placed) turns
         // away, the trunk and the width stay.
@@ -4754,7 +4972,10 @@ mod tests {
         let toward = vertices(&mesh, proto)[0];
         let (dx, dy) = (toward[0] - x, toward[1] - y);
         let roadward = |v: &[[f64; 3]]| v.iter().any(|v| (v[0] - x) * dx + (v[1] - y) * dy > 0.);
-        assert!(models.unblock(&mut turned, &|_| Some([0., 1.]), &|_, _| Some(100.), &roadward, true));
+        assert_eq!(
+            models.unblock(&mut turned, &|_| Some([0., 1.]), &|_, _| Some(100.), &roadward, true, None),
+            Unblocked::Moved
+        );
         assert!(!turned.model.ends_with("~cards") && turned.position == mesh.position && turned.width == mesh.width);
         assert!(!roadward(&vertices(&turned, proto)) && turned.angle != mesh.angle);
     }
@@ -4946,6 +5167,7 @@ mod tests {
             coarse: 0.677,
             fill: 1.,
             cards_only: false,
+            cuts: Vec::new(),
         };
         let proto = |w: u32| Prototype {
             atlas: (2, 2, vec![0; 16]),
