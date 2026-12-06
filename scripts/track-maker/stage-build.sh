@@ -7,7 +7,9 @@
 # flags stage.py makes of stage.json, into the player's tracks folder, logging to STAGE_DIR/logs/. --piece builds only that
 # route stretch under --name (never the stage's own name; the piece takes the full stage's driveline s when it is built
 # with --full-stage, as segment.sh does). --print prints the command and stops. Extra flags come last and win. RBR_SCOPE, if set, is a command
-# prefix for cargo and the build (for example "systemd-run --user --scope --quiet -p MemoryMax=10G --").
+# prefix for cargo and the build (for example "systemd-run --user --scope --quiet -p MemoryMax=10G --"). RBR_TM_BIN, if set,
+# is the rbr-track-maker binary to run, and cargo is not run (a copy per worktree, so builds sharing one cargo target
+# run side by side without cargo).
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -36,7 +38,7 @@ elif [[ -n $NAME ]]; then
     EXTRA=(--name "$NAME" "${EXTRA[@]}")
 fi
 mapfile -d '' FLAGS < <(python3 -I "$ROOT/scripts/track-maker/stage.py" "$DIR" flags "${FLAGS_ARGS[@]}")
-CMD=("$ROOT/target/release/rbr-track-maker" build "${FLAGS[@]}")
+CMD=("${RBR_TM_BIN:-$ROOT/target/release/rbr-track-maker}" build "${FLAGS[@]}")
 if [[ -n $NAME && ${#PIECE[@]} -gt 0 ]]; then
     # --name given for a piece replaces the stage's own name in the flag list
     for i in "${!CMD[@]}"; do [[ ${CMD[i]} == --name ]] && CMD[i+1]=$NAME; done
@@ -52,7 +54,7 @@ fi
 
 # shellcheck disable=SC2206
 SCOPE=(${RBR_SCOPE:-})
-(cd "$ROOT" && "${SCOPE[@]}" cargo build --release -j "${RBR_JOBS:-6}" -p rbr-track-maker)
+[[ -n ${RBR_TM_BIN:-} ]] || (cd "$ROOT" && "${SCOPE[@]}" cargo build --release -j "${RBR_JOBS:-6}" -p rbr-track-maker)
 mkdir -p "$DIR/logs"
 LOG=$DIR/logs/${NAME:-$STAGE}-$(date +%Y%m%d-%H%M%S).log
 echo "log: $LOG"
