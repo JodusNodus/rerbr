@@ -1,0 +1,245 @@
+//! The first start, three steps in the window's look: where the files go (`data_folder`), where the stages and cars
+//! come from (the first source, `sources`), and what is still needed to drive (Settings' readiness rows, the form's
+//! `Page::Welcome`, without the sidebar). Steps one and two come before there is a form, the third once it has loaded.
+
+use std::path::{Path, PathBuf};
+
+use egui::{Align, Layout, RichText, Ui};
+
+use crate::data_folder::Chooser;
+use crate::kit::{self, Rows};
+use crate::pages::Page;
+use crate::sources::{self, List, Source};
+use crate::theme::{self, GOOD, PAGE, TEXT, TEXT_2, TEXT_3, WARN};
+use crate::Form;
+
+/// The steps' column at most this wide, centred.
+const WIDTH: f32 = 640.0;
+const STEPS: [&str; 3] = ["Your files", "Your game", "Ready to drive"];
+
+/// Steps one and two: the files' folder, then the first source.
+#[derive(Default)]
+pub struct Welcome {
+    /// On step two.
+    pub game: bool,
+    /// The disc image's import and the outcome of Add folder….
+    pub sources: sources::ui::Panel,
+    /// The install found in the usual places, offered first.
+    pub found: Option<PathBuf>,
+    /// Why the saved list did not load.
+    pub error: String,
+}
+
+impl Welcome {
+    /// The steps offering `found` first; with a saved list that did not load (`error`), on step two saying why.
+    pub fn new(found: Option<PathBuf>, error: String) -> Welcome {
+        Welcome { game: !error.is_empty(), found, error, ..Welcome::default() }
+    }
+
+    /// Steps one and two over the window, the files being in `player`; the list chosen on step two.
+    pub fn ui(&mut self, ctx: &egui::Context, player: &Path, folder: &mut Chooser) -> Option<List> {
+        let mut list = None;
+        page(ctx, |ui| match self.game {
+            false => self.files_step(ui, player, folder),
+            true => list = self.game_step(ui, player),
+        });
+        list
+    }
+
+    fn files_step(&mut self, ui: &mut Ui, player: &Path, folder: &mut Chooser) {
+        steps(ui, 0);
+        heading(
+            ui,
+            "Where should ReRBR keep your files?",
+            "Your settings, saves and replays, and what you add: cars, stages, an imported disc. They can take tens \
+             of GB, so choose a drive with room.",
+        );
+        let offered = Chooser::offered();
+        kit::panel(ui, |rows| {
+            rows.full(|ui| {
+                ui.add(
+                    egui::Label::new(RichText::new(player.display().to_string()).font(theme::mono(12.5))).truncate(),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if offered && ui.button("Change…").clicked() {
+                        folder.change(player);
+                    }
+                });
+            });
+        });
+        ui.add_space(4.0);
+        kit::hint(ui, if offered { "You can move them later in Settings." } else { "RERBR_HOME sets this folder." });
+        actions(ui, |ui| {
+            if ui.add(kit::primary_button("Continue", None)).clicked() {
+                self.game = true;
+            }
+        });
+    }
+
+    fn game_step(&mut self, ui: &mut Ui, player: &Path) -> Option<List> {
+        let mut list = None;
+        let one = |source| Some(List { sources: vec![source] });
+        steps(ui, 1);
+        heading(
+            ui,
+            "Where do your stages and cars come from?",
+            "ReRBR plays Richard Burns Rally's stages and cars with NGP 7's physics. Choose one; you can add more in \
+             Settings later.",
+        );
+        let busy = self.sources.busy();
+        if let Some(found) = &self.found {
+            kit::group_label(ui, "Found on this computer", None);
+            kit::panel(ui, |rows| {
+                option(rows, "Richard Burns Rally with NGP", &found.display().to_string(), |ui| {
+                    if ui.add_enabled(!busy, kit::primary_button("Use this folder", None)).clicked() {
+                        list = one(Source::folder(found.clone()));
+                    }
+                });
+            });
+            ui.add_space(14.0);
+            kit::group_label(ui, "Or choose another", None);
+        }
+        let sources = &mut self.sources;
+        kit::panel(ui, |rows| {
+            rows.disabled_if(busy, |rows| {
+                let folder = "Richard Burns Rally or RallySimFans. ReRBR only reads it and never changes it.";
+                option(rows, "Your game folder", folder, |ui| {
+                    if let Some(source) = sources.add_folder_button(ui) {
+                        list = one(source);
+                    }
+                });
+                let disc = "An .iso of the retail DVD. What ReRBR needs is copied into your files once.";
+                option(rows, "The game's DVD image", disc, |ui| sources.import_button(ui, player));
+                let none = "Community cars and stages you add yourself, with NGP downloaded for you.";
+                option(rows, "No game", none, |ui| {
+                    if ui.button("Start without RBR").clicked() {
+                        list = Some(List::default());
+                    }
+                });
+            });
+        });
+        ui.add_space(8.0);
+        if busy {
+            ui.horizontal(|ui| {
+                if let Some(source) = sources.progress_ui(ui) {
+                    list = one(source);
+                }
+            });
+        }
+        sources.status_ui(ui);
+        if !self.error.is_empty() {
+            ui.add(egui::Label::new(RichText::new(&self.error).color(WARN)).wrap());
+        }
+        ui.add_space(24.0);
+        if ui.add_enabled(!busy, egui::Button::new("Back")).clicked() {
+            self.game = false;
+        }
+        list
+    }
+}
+
+impl Form {
+    /// The first start's last step: what is still needed to drive, then on to Drive (or Settings, to finish later).
+    pub fn welcome_page(&mut self, ui: &mut Ui) {
+        let issue = self.readiness();
+        let ready = issue.is_none();
+        // The rows don't cover a missing program: said under them.
+        let incomplete = issue.filter(|_| self.missing_programs().next().is_some());
+        column(ui, |ui| {
+            steps(ui, 2);
+            match ready {
+                true => heading(ui, "Ready to drive", "Everything is in place. You can change any of it in Settings."),
+                false => heading(
+                    ui,
+                    "Almost ready",
+                    "Each row says what is missing and how to fix it. You can also finish this later in Settings.",
+                ),
+            }
+            self.readiness_panel(ui);
+            if let Some(issue) = &incomplete {
+                ui.add_space(8.0);
+                ui.add(egui::Label::new(RichText::new(format!("⚠ {}", issue.text)).color(WARN)).wrap());
+            }
+            if self.catalog.maps.is_empty() {
+                ui.add_space(4.0);
+                kit::hint(ui, "No stages yet: add some on Import once the window has opened.");
+            }
+            actions(ui, |ui| match ready {
+                true => {
+                    if ui.add(kit::primary_button("Start driving", None)).clicked() {
+                        self.page = Page::Drive;
+                    }
+                }
+                false => {
+                    if ui.button("Finish later").clicked() {
+                        self.page = Page::Settings;
+                    }
+                }
+            });
+        });
+    }
+}
+
+/// A page of its own over the window, in its look, with [`column`]'s content.
+pub fn page(ctx: &egui::Context, content: impl FnOnce(&mut Ui)) {
+    theme::apply(ctx);
+    let frame = egui::Frame::new().fill(PAGE);
+    ctx.root_ui(|root| _ = egui::CentralPanel::default().frame(frame).show(root, |ui| column(ui, content)));
+}
+
+/// `content` in a centred column at most [`WIDTH`] wide, scrolling.
+fn column(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
+    egui::ScrollArea::vertical().id_salt("welcome").auto_shrink([false, false]).show(ui, |ui| {
+        let width = (ui.available_width() - 48.0).min(WIDTH);
+        let side = ((ui.available_width() - width) / 2.0).max(0.0);
+        ui.add_space(48.0);
+        ui.horizontal(|ui| {
+            ui.add_space(side);
+            ui.vertical(|ui| {
+                ui.set_width(width);
+                content(ui);
+            });
+        });
+        ui.add_space(24.0);
+    });
+}
+
+/// The three steps, the ones done ticked and step `at` lit.
+fn steps(ui: &mut Ui, at: usize) {
+    ui.horizontal(|ui| {
+        for (i, name) in STEPS.iter().enumerate() {
+            if i > 0 {
+                ui.label(RichText::new("—").color(TEXT_3));
+            }
+            let (mark, color) = match i.cmp(&at) {
+                std::cmp::Ordering::Less => ("✔".to_owned(), GOOD),
+                std::cmp::Ordering::Equal => ((i + 1).to_string(), TEXT),
+                std::cmp::Ordering::Greater => ((i + 1).to_string(), TEXT_3),
+            };
+            ui.label(RichText::new(format!("{mark}  {name}")).size(12.5).family(theme::medium()).color(color));
+        }
+    });
+    ui.add_space(20.0);
+}
+
+/// A step's title and what it is about.
+pub fn heading(ui: &mut Ui, title: &str, about: &str) {
+    ui.label(RichText::new(title).font(theme::title()).color(TEXT));
+    ui.add_space(6.0);
+    ui.add(egui::Label::new(RichText::new(about).color(TEXT_2)).wrap());
+    ui.add_space(20.0);
+}
+
+/// A choice's row: what it is, a line about it, and its button on the right.
+fn option(rows: &mut Rows, label: &str, about: &str, button: impl FnOnce(&mut Ui)) {
+    rows.full(|ui| {
+        kit::label_over(ui, label, about, TEXT_2, 170.0);
+        ui.with_layout(Layout::right_to_left(Align::Center), button);
+    });
+}
+
+/// The step's buttons, right-aligned under it (added right to left).
+pub fn actions(ui: &mut Ui, buttons: impl FnOnce(&mut Ui)) {
+    ui.add_space(24.0);
+    ui.horizontal(|ui| ui.with_layout(Layout::right_to_left(Align::Center), buttons));
+}

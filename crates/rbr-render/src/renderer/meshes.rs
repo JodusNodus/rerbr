@@ -5,7 +5,7 @@ use super::pipelines::{Pipe, PipelineKey};
 use super::textures::BindKey;
 use super::Renderer;
 use crate::coords::{interactive_pose_matrix, physics_pose_to_stage};
-use crate::stage::{Anchor, Bounds, InteractivePose, Layer, Lod, Mesh, Vertex};
+use crate::stage::{Bounds, InteractivePose, Layer, Lod, Mesh, Vertex};
 use crate::visibility;
 use bytemuck::cast_slice;
 use glam::{Mat4, Quat, Vec3};
@@ -24,10 +24,6 @@ pub(super) struct GpuMesh {
     /// For the car's parts, whether the outside views would draw it ([`Renderer::set_outside_visible`]): the door
     /// mirrors' passes draw those (`View::Mirror`).
     pub(super) outside: Option<bool>,
-    /// Drawn only in the in-car mirrors' passes (the windscreen's reflection, the centre mirror), casting no shadow
-    /// ([`Renderer::set_reflected_only`]).
-    pub(super) reflected: bool,
-    pub(super) anchor: Anchor,
     pub(super) layer: Layer,
     /// Where its vertices and indices are ([`Packing`]); its draws' index ranges are in the shared index buffer.
     pub(super) slot: MeshSlot,
@@ -41,7 +37,7 @@ pub(super) struct GpuMesh {
     pub(super) car: bool,
     /// A sky dome over the stage ([`crate::sky_dome`]): drawn, but no caster (and left out under `Enhance::sky`).
     pub(super) sky_dome: bool,
-    /// For the backdrop's meshes (world-anchored sky faces, which have no `bounds`: the views draw them at the far
+    /// For the backdrop's meshes (sky faces, which have no `bounds`: the views draw them at the far
     /// plane), the centre and half extents of their vertices, by which the views and the sun's maps cull them.
     pub(super) backdrop_bounds: Option<(Vec3, Vec3)>,
     /// Casts into the sun's near cascades ([`Mesh::sun_cascades`]); the far layer, the lamps' and the bakes take it
@@ -56,9 +52,8 @@ impl GpuMesh {
     /// Whether `view` draws the mesh.
     pub(super) fn shown_in(&self, view: super::frame::View) -> bool {
         match view {
-            super::frame::View::Mirror { side: true } => !self.reflected && self.outside.unwrap_or(self.visible),
-            super::frame::View::Mirror { side: false } => self.visible,
-            _ => self.visible && !self.reflected,
+            super::frame::View::Mirror { side: true } => self.outside.unwrap_or(self.visible),
+            _ => self.visible,
         }
     }
 
@@ -110,7 +105,7 @@ pub(super) struct MeshBuffers {
     pub(super) indices: wgpu::Buffer,
     /// How many vertices `vertices` holds.
     pub(super) vertex_count: u32,
-    /// The vertex ranges of the backdrop's meshes (world-anchored sky faces), which the sky's occlusion weighs against
+    /// The vertex ranges of the backdrop's meshes (sky faces), which the sky's occlusion weighs against
     /// the backdrop alone.
     pub(super) backdrop: Vec<Range<u32>>,
     /// Vertices in world space, which the bakes of the sky's occlusion and the bounce write into: false for the packs of
@@ -387,7 +382,7 @@ impl Renderer {
     pub fn set_grass(&mut self, field: Arc<crate::grass::Field>) {
         // Its one draw holds the pipelines and the texture.
         let Some(mesh) = self.meshes.iter().position(|m| m.draws.iter().any(|d| d.pipeline.made)) else { return };
-        let light = if self.ground_light.is_some() { self.grass_light(&field) } else { Vec::new() };
+        let light = self.grass_light(&field);
         self.grass_made = Some(crate::grass::made::Made::new(&self.device, field, light, mesh, &self.grass_cards));
     }
 
@@ -501,17 +496,6 @@ impl Renderer {
     pub fn set_outside_visible(&mut self, index: usize, visible: bool) {
         if let Some(Some(slot)) = self.slots.get(index) {
             self.meshes[*slot].outside = Some(visible);
-        }
-    }
-
-    /// Draws stage mesh `index` only in the in-car mirrors' passes, with no shadow (`glass::bulkhead`; after
-    /// [`Renderer::set_car`]).
-    pub fn set_reflected_only(&mut self, index: usize) {
-        if let Some(Some(slot)) = self.slots.get(index) {
-            let mesh = &mut self.meshes[*slot];
-            mesh.reflected = true;
-            mesh.draws.iter_mut().for_each(|draw| draw.casts_shadow = false);
-            self.casters = casters(&self.meshes);
         }
     }
 

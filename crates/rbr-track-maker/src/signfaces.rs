@@ -4,7 +4,7 @@
 //! existing procedural plates with them in place of the flat colours (the geometry is unchanged); without the flag the
 //! plates stay flat.
 use crate::props::SignCode;
-use rbr_btb_writer::textures::Image;
+use rbr_image::Image;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -33,7 +33,7 @@ impl SignFaces {
             return hit.clone();
         }
         let bytes = std::fs::read(self.dir.join(format!("{}.png", code.as_str()))).ok()?;
-        let face = rbr_btb_writer::textures::decode(&bytes);
+        let face = rbr_image::decode(&bytes);
         self.cache.borrow_mut().insert(code, face.clone());
         face
     }

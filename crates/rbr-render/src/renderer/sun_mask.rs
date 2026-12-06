@@ -1,4 +1,4 @@
-//! The sun's shadow and the occlusion over the main view ([`Enhance::lighting`](super::Enhance::lighting); ours),
+//! The sun's shadow and the occlusion over the main view (ours),
 //! worked out from the depth and the normals every opaque stage draw laid first (`fs_prepass`) and read back by those
 //! draws' shading (`SUN_MASK`): the sun's share per pixel (`fs_sun_mask`; the soft shadows' search and taps run once
 //! per pixel there, out of the stage's shader), and the ground-truth occlusion per 2x2 pixels ([`Gtao`]).
@@ -82,7 +82,7 @@ impl SunMask {
                 ),
             ],
         });
-        let passes = context.lighting.then(|| {
+        let passes = Some({
             let empty = gpu_util::layout(device, "sun mask", &[]);
             let layouts = [frame_layout, &empty, &depth_layout];
             let constants =
@@ -104,7 +104,7 @@ impl SunMask {
         });
         let size = if passes.is_some() { size } else { (1, 1) };
         let ranges = ranges.cloned().unwrap_or_else(|| no_ranges(device));
-        let gtao = passes.is_some().then(|| Gtao::new(device, &context.shader, [frame_layout, &depth_layout], size));
+        let gtao = passes.is_some().then(|| Gtao::new(device, context, [frame_layout, &depth_layout], size));
         let targets = Targets::new(device, (&layout, &depth_layout), (depth, &ranges), size, gtao.as_ref());
         SunMask { layout, depth_layout, passes, targets, ranges, gtao }
     }
@@ -165,7 +165,7 @@ impl SunMask {
     }
 
     /// Works the mask and the occlusion out from the depth and normals the main view's prepass stored, with the
-    /// world-anchored `frame`.
+    /// `frame`.
     pub(super) fn draw(
         &self,
         encoder: &mut wgpu::CommandEncoder,

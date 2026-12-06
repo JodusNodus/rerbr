@@ -6,7 +6,7 @@ unless stated. Gameplay timing: [gameplay.md](gameplay.md). Detail dropped here:
 ## Cameras
 
 Chase builder, settings and start orbit in `rbr_render::game_camera`; car views in `rbr_render::views` (modes 1, 3,
-4, 5, 8, 10, 13, CH_CAM, seat shake); helicopter and flip cameras in `rbr_render::characters::scripted`; the go in
+4, 5, 8, 10, 13, CH_CAM, seat shake); the helicam in `rbr_render::rescue` (ours), the flip camera in `rbr_render::characters::scripted`; the go in
 [gameplay.md](gameplay.md). Mode numbers are the game's.
 
 - One camera host (`E15CamHost`, app +0x70): mode +0x00, matrix +0xcc, FOV in degrees +0x2c0, near +0x290, far +0x294 (300.0).
@@ -103,9 +103,27 @@ Model and rules in `rbr_render::hud::model`, sprites in `hud::pace`, layout in `
   box-height arrows (straight run, circular bend of 10/28/48/70/95/180 degrees for 6 to H, a small number badge at the
   foot); a smooth-S twisty, narrows with a direction arrow, a hump crest (bump and jump share it), three ford waves, a
   caution triangle, double-chevron flat, an arch bridge and a dashed straight. Same box/tint/alpha and left mirroring
-  as the sprites, a dark outline under each stroke. The menu bank's `GEN_BOX_PACE_VERSION1_*` sprites are read only
-  by `viewer --retail-pace-icons` (development A/B). Contact sheet: `cargo run -p rbr-render --example pace_sheet`
-  (`--sprites`, `--scale N`, `--out FILE`); retail/pass 2/pass 3 in `/tmp/pace-icons/sheet-compare3.png`.
+  as the sprites, a dark outline under each stroke (alpha-scaled like the colour). Each kind has the sprite's own base colour (`base_colour`, measured from the menu bank: green easy 1-2, flat, straight; yellow 3-4, twisty, narrows, crest; red 5-6; orange caution; blue water; bridge white as the sprite is near black) times `symbol.colour`, as the sprite's texels are. The menu bank's `GEN_BOX_PACE_VERSION1_*` sprites are not read
+  (`viewer --retail-pace-icons`, the A/B, removed 2026-12-03, user decision). Contact sheet: `cargo run -p rbr-render
+  --example pace_sheet` (`--scale N`, `--out FILE`).
+- Pace card (ours, 2026-12-02; `hud::stock::card`, state in `HudModel` `Card`): the default pace display, replacing the
+  old centre note. One card under the progress bar (the `pace` part, movable and scaled with the HUD): only the
+  call's symbol with its marks and the metres left (snapped as the game's countdown): no bar, no words (simplified
+  2026-12-02 on the user's call). It appears with the call (the same `callout` as
+  the note and the stack, so it follows the audio call time), fades in over 0.25 s and out over 0.5 s from the car
+  passing the note's distance (a note without one holds 4 s); nothing is drawn between calls, a new call replaces it.
+  The "then" chip shows the next key within 120 m of the shown note (distance only: a time rule would need the speed
+  ahead), at any distance when the call is linked (a custom co-driver's fired call ending with an AND, INTO or ONTO,
+  `HudCall::link`, or such a note between it and the next symbol note), with a small arrow between card and chip; the chip is the next symbol alone (no word, distance or marks).
+  The link words and the plugin's modifier calls (CUT, DONTCUT, LONG, TIGHTENS, TIGHTENSBAD, MAYBE) are no notes of
+  their own, on the card or the stack (`pace::custom_symbol` gives none): a modifier marks the corner before it within
+  2 m (LuppisV3's 1110 files write every one 0.1 m after its corner, a second 0.1 m after the first; a few 0.1 m
+  before it, which then mark the next corner), with the 1.02 modifier bits of the key's flags, as bold marks in a column
+  down the corner icon's outer side, at most two, most important first (`Mods::shown`, `pace_vector::marks`:
+  don't cut a barred ring, else cut a chevron; tightens a hook, bad with a dot; long an arc; maybe none); the sprite
+  path (A/B) has none. `viewer --pace-card off|card|then` (default then), `--pace-card-scale 50..200`; the launcher's Pace card row
+  (`pace_card`, `pace_card_scale`). `--pace-stack N` stays the right-edge column (classic, 0 by default); not on the
+  pause menu's HUD page.
 - The game's 3D notes (`AID_MARKER`) are not drawn (dropped 2026-10-27).
 - The minidash and digidash art is not drawn (not in code).
 - Telemetry parts (ours, 2026-11-12; `hud::telemetry`, drawn by `hud::stock::telemetry`), off unless shown: `viewer
@@ -184,24 +202,30 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   --tyre-tuning` stays for the tyre research ([tyre-model.md](tyre-model.md#experimental-tuning)).
 
 - The game's quality settings and music are not offered (user decisions).
-- One game folder (user decision 2026-11-04): everything is read from the game folder in use (`Paths::game_root`:
-  `RBR_RSF` when set, else the game data folder), its plugins and community content with it. A saved `rsf_root`
-  is ignored and dropped on save.
+- Sources (user decisions 2026-12-03, [sources.md](sources.md)): Settings › General lists the sources in the
+  player's order (`sources.ini`, the player's folder first); the first game folder is the game data, the others
+  `Data` layers; the plugins and RSF cars come from `Paths::game_root` (`RBR_RSF` when set, else the first RSF
+  source, else the game data folder). Before, one game folder (user decision 2026-11-04); a saved `rsf_root` is
+  ignored and dropped on save.
 - The co-driver is set up on the Co-drivers page, not per drive (user decision 2026-10-29); the drive pages don't show
   or link it (user, 2026-11-18).
-- The player picks the co-driver as they think of one: Co-driver (off, the original, or a language), Calls (how the
-  corners are said), then Voice (who says them); Said as (`"6 Left"` or `"Left 6"`) and Grades (every grade or
-  Simple) only when the calls come both ways (user decision 2026-11-22, over picking the person first;
-  `codriver_packs::{choices, catalog}`). Each call style is a V3 install of its own (a pack, or RSF's plugin): its
-  texts name the preview's 8 corners tightest to fastest (`choices::Ladder`, `HP` read as Hairpin), grouped as
-  Numbers (one word at most among the inner six, as Square or 90), Numbers and words, or Words; numbers in words
-  count (French `un, deux`). `catalog` (Luppis's V3 list, 18 packs) names a folder's person and language, and lists
-  each pack's calls as read from its downloads (13 packs; Czech, Paolo Lombardi, Hrenovalke and SpaCry unread): what
-  no source has is listed in each dropdown as "Not added yet", opening Get more with its packs first. A folder is
-  checked for the corners in its install's style: missing some lists as incomplete, none is left out (RSF's
-  `english`, `german`, `JanneLaahanen`). A pick keeps as much of the rest as the new choice has (`choices::closest`).
-  The choices are scanned with the packs (load, import, remove: 0.47 s with Janne's 42 English installs, release
-  build); switching re-reads only the chosen pack (`reselect_codriver`, 30 ms).
+- The voice drives the co-driver (user decisions 2026-12-04, over picking the calls first): Co-driver (off or a
+  language; 1.02's voice is gone, `notes/sound.md`), then Voice, the built-in one first. Each voice plays its best
+  style: the largest share of calls with a take (`codriver::coverage`), a tie keeping the current style, then the
+  default (`choices::best`, `Choice::fit`); `PaceNote.ini` names no style. Calls and Said as (`"6 Left"` or
+  `"Left 6"`) show only when the voice speaks (60 % of the calls) several styles that say the corners otherwise (the
+  built-in pack); Corner numbers (`style_label`, every style file) sits in a folded Advanced. A voice under 60 % in
+  every style is listed under a folded "Incomplete voices" with its count ("steve: 139 of 539 calls"); one with no
+  take at all is left out. A missing or incomplete chosen voice is said in the summary with a "Use the built-in
+  voice" button, never switched. At load (and on a pack switch) a saved style the voice does not speak (not its best,
+  under 60 %) becomes its best, with one log line (`Choice::repair`). The coverage of every voice in every style is
+  read with the packs (load, import, remove), never per draw. A style's texts name the preview's 8 corners tightest
+  to fastest (`choices::Ladder`, `HP` read as Hairpin), grouped as Numbers (one word at most among the inner six, as Square or 90), Numbers and words, or Words;
+  numbers in words count (French `un, deux`). `catalog` (Luppis's V3 list, 18 packs) names a folder's person and
+  language, and lists each pack's calls as read from its downloads (13 packs; Czech, Paolo Lombardi, Hrenovalke and
+  SpaCry unread): languages and people no source has are listed as "Not added yet", opening Get more with its packs
+  first. A language pick takes the closest voice (`choices::closest`); switching re-reads only the chosen pack
+  (`reselect_codriver`, 30 ms).
 - The stage notes are automatic (user decision 2026-11-16, `codriver_packs::pick_notes`): with a custom voice, over
   every owned pack and the RSF MyPacenotes, the set covering the most stages (ties: owned pack, then name), in it the
   highest `_<n>` version,
@@ -223,7 +247,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   A solid 7z's entries are slices of one stream: `archive::extract_seven` reads through the ones it leaves out, or
   every later one fails its CRC (sevenz-rust2 0.24 does not skip them itself);
   NGP car pieces (physics, model and banks dropped together) as one `car_packs::Download`; NGP's package to
-  `NGP 7.4.778/`; a disc opens the disc setup filled in; a car skin to its car (`content/kind/skin.rs`, below).
+  `NGP 7.4.778/`; a disc image is offered for import on the Sources list; a car skin to its car (`content/kind/skin.rs`, below).
   Refused with the reason: `.rar`, non-NSIS installers, encrypted stages, a lone model or banks, anything else. The
   Downloads folder is not scanned (user, 2026-11-18): only what is dropped or chosen is added. Links: RSF's stage download, BTBfin, RBR Czech's
   stage list (its installers are read, never run).
@@ -244,8 +268,25 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   `physics.rbz` in `<files>/NGP 7.4.778/` and writes no game folder, RSF's 7.5.779 or a plain 1.02 alike; the
   sidebar's status area offers the download from every page, and with both NGP paths unset a kept copy is used
   (`ngp_install::KEPT`; user decision 2026-11-03); `--download-ngp` too. No player path writes an existing game or
-  RSF folder (audit 2026-11-03; the disc setup makes a new one), and the Game folder row says so; with no `HOME`/
+  RSF folder (audit 2026-11-03; the DVD import writes only into `<files>/sources/`), and the Sources list says so; with no `HOME`/
   `APPDATA` the player's folder falls back to the launcher's own folder (`home::dir`).
+- First start (user decision 2026-12-05, `welcome.rs`): three steps in the redesign's look, centred, no sidebar:
+  1 Your files (the files' folder with Change…), 2 Your game (the install found as the primary choice, then Add
+  folder, the DVD image, no game; `sources::ui::Panel`'s pieces), 3 Ready to drive (`Page::Welcome` on the form:
+  Settings' `readiness_panel` plus a missing program, which no row covers; Start driving, or Finish later to
+  Settings). A saved list that does not load opens on step 2 with why. Get cars… stays on step 3; the cars offer
+  and the gamepad's Controls offer wait until it is left. Shots: `first-start*.png`.
+- Files' folder moved (issue #11, `data_folder.rs`): Settings' footer and the first start's page have Change… (not
+  with `RERBR_HOME`, nor while a drive runs). The platform's folder keeps `location.txt` naming the new one
+  (`rbr_btb::player::LOCATION`, read by every program through `player_folder`). A folder with ReRBR files is used as
+  it is; an empty one gets the files, else its new `ReRBR` folder; one inside the files' folder is refused. The form
+  is saved and dropped (its jobs stop), each entry is renamed, else copied with progress; `launcher-settings.ini` and
+  `sources.ini` paths into the old folder follow (NGP paths, the imported disc); until `location.txt` is written a
+  failure or Cancel puts it all back; `btb/`, `pad/`, `cache/`, `logs/`, `rerbr.log` stay and are removed (built
+  again; prepared stages name their folder); the launcher starts again (`$APPIMAGE` on Linux). A moved folder that
+  is not there at the start is not made anew: a page offers Try again, another folder or the default; the GUI-less
+  flags fail. Evidence: `data_folder` tests (plan, path follow, move and back, cancelled copy), a cross-filesystem
+  move to `/dev/shm` and back, `--screenshot` `data-folder-*.png`.
 - Shell (user decision 2026-11-18, the redesign; `pages.rs`, `sidebar.rs`, `theme.rs`, `kit.rs`): a 220 px sidebar
   in place of the tab rows and the status bar. Drive (Rally, Circuit, Championship, School), Library
   (Cars and Stages with their counts, Co-drivers, Replays (user, 2026-11-18)), a status area (game folder found, Experimental physics, the
@@ -263,7 +304,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   Open link per outcome, Clear, "What you can add" (`content::SUPPORTED`, `ARCHIVES`, `REFUSED`: a row for each kind in
   `KINDS`, so a new kind adds one), and the DiRT Rally card (`dirt_page.rs`, also the top row of Get more stages:
   `notes/dirt-rally.md` "Launcher import")) takes every drop; on another page the result is a toast (`Add::toast`, `kit::toast`) linking to Import. Open in
-  Stages shows the stage in Library › Stages (`StagesPage::show_stage`); a disc opens Settings › General's disc setup.
+  Stages shows the stage in Library › Stages (`StagesPage::show_stage`); a disc opens Settings › General's Sources list offering its import.
   Geist and Geist Mono are bundled (`assets/fonts`, OFL), egui's fonts stay as fallbacks for
   ★ ⚠ ▼ ↵. Default window 1280×760.
 - Window sizes (`responsive.rs`, 2026-12-02): the window's smallest size is 1024×640 (`MIN_WINDOW`, default 1280×760);
@@ -321,7 +362,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   launcher draws only at 4 Hz (`POLL`: its exit), with no rescan and the car turntable still; otherwise the Drive
   page's turntable redraws at 10 Hz (one turn in 6 s; 20 Hz cost about 6% of a core).
 - Joysticks off Linux (2026-11-12, issue #6; not run on macOS or Windows, the library type-checks for Windows): SDL3's
-  joysticks (`devices::sdl`, `rbr_render::sdl`) in place of gilrs-core, whose macOS layer found no DualSense on macOS
+  joysticks (`devices::sdl`, `rbr_input::sdl`) in place of gilrs-core, whose macOS layer found no DualSense on macOS
   27, wired or over Bluetooth (cause not found; it drops a device without a word when a property read fails). The
   axes and buttons are SDL's, in its order, the hats left out as on Linux; polled, SDL's events off. Bindings saved
   on macOS or Windows before name gilrs's axes and buttons and are set again. On Linux the same code reads what
@@ -331,7 +372,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   plugged in on the thread that first started its joysticks, so the viewer opens the menus' gamepads on the main
   thread before the wheel and the input thread. The viewer looks for a bound joystick missing at the open every
   second and opens everything again in the same context when it shows up (`Input::find_missing`).
-- The menus' gamepad (`rbr_render::gamepads`, 2026-11-12): SDL3's gamepads on every platform in place of gilrs: the
+- The menus' gamepad (`rbr_input::gamepads`, 2026-11-12): SDL3's gamepads on every platform in place of gilrs: the
   d-pad, South and East of each, polled once a frame (18 µs on Linux), a held d-pad repeating after 400 ms every
   80 ms (a uinput pad: Down at the press and again from 400 ms, Select and Back once a press). A wheel SDL has no
   gamepad mapping for moves nothing.
@@ -599,12 +640,10 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
 
 Form in `rbr-launcher/src/settings.rs`, folder in `rbr-launcher/src/home.rs`.
 
-- Quality keys (`graphics_page::Graphics`): `lighting`, `particles`, `grass`, `windscreen`,
-  `motion_blur` (`--enhance blur`, user decision 2026-11-11: an option, off by default), `wet_roads`, `detail` (`high`, or `ultra` for the Graphics page's "Sharper shadows" switch), `mirrors` (`on`/`off`), `reflection_updates` (`1`, `2`, `3`: "Reflection updates", every frame, 2nd, 3rd; `viewer --reflection-rate`) and `reflection_resolution` (`50`, `75`, `100`: "Reflection resolution"; `--reflection-res`); unset takes the Ultra preset. Presets: Low mirrors off, every 3rd, 50 %; Medium every 3rd, 50 %; High every 2nd, 75 %; Ultra every frame, 100 % (user decision 2026-11-25; `Quality::graphics`). A file from before: `mirrors = 1|2|3` reads as on at that rate when there is no `reflection_updates`, `off` as off (`settings` tests). The preset box is not stored: it shows the preset the
-  keys match, else Custom; presets leave `motion_blur` and the render scale alone (`Quality::over`). `contact` and `marks` are always on (`ALWAYS_ON`, user decision 2026-11-19); their saved keys are not read. `cabin` (the cockpit light) follows `lighting` (one switch, "Sky, sun, shadows and cockpit light", user decision 2026-11-19; the saved key is not read). A saved `surfaces` (the removed scanned surfaces) is not read. `grass` is `off`, `light`
-  or `dense` (`graphics_page::Grass`; the earlier `on`/`off` switch's `on` is not read, so it takes the default) and draws
-  only with `lighting` (`viewer`: the grass level and lighting): "Grass by the road" is greyed out while lighting is off,
-  its saved value kept.
+- Quality keys (`graphics_page::Graphics`): `grass`, `windscreen`,
+  `motion_blur` (`--enhance blur`, user decision 2026-11-11: an option, off by default), `wet_roads`, `detail` (`low`, `high` or `ultra`: "Lighting detail", Low, Normal or Sharper shadows; 2026-12-03), `mirrors` (`on`/`off`), `reflection_updates` (`1`, `2`, `3`, `off`: "Reflection updates", every frame, 2nd, 3rd, or no live reflections: the car reflects the probes baked at load and the mirrors are off; `viewer --reflection-rate`) and `reflection_resolution` (`50`, `75`, `100`: "Reflection resolution"; `--reflection-res`); unset takes the Ultra preset. Presets: Low our lighting at detail low (user decision 2026-12-03: was the game's look), no grass, wet roads, windscreen or mirrors, reflection updates off, 50 %; Medium every 3rd, 50 %; High every 2nd, 75 %; Ultra every frame, 100 % (user decision 2026-11-25; `Quality::graphics`). A file from before: `mirrors = 1|2|3` reads as on at that rate when there is no `reflection_updates`, `off` as off (`settings` tests). The preset box is not stored: it shows the preset the
+  keys match, else Custom; presets leave `motion_blur` and the render scale alone (`Quality::over`). The soft car shadow and our tyre marks are always drawn (user decision 2026-11-19; the `contact` and `marks` names left `ALWAYS_ON` and the viewer 2026-12-03, `--enhance` still accepting and ignoring them); their saved keys are not read. Our lighting is the only look (user decision 2026-12-03: the retail look removed); the saved `lighting` and `cabin` keys are not read, and `--enhance` accepts and ignores `lighting`, `cabin`, `anisotropy`, `decals` and `water` (always on). A Low preset with nothing to add passes no `--enhance`. A saved `surfaces` (the removed scanned surfaces) is not read. `grass` is `off`, `light`
+  or `dense` (`graphics_page::Grass`; the earlier `on`/`off` switch's `on` is not read, so it takes the default).
 - `perf_log` defaults off; on, the viewer logs with `viewer --perf-log <files folder>/logs` (`home::LOGS`, shown on the Graphics page).
 - Every viewer start takes `--cache <files folder>/cache` (`home::CACHE`): the foliage shape test's marks kept between
   loads (`notes/renderer.md`, vegetation).

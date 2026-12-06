@@ -24,7 +24,7 @@ use crate::parallel::in_parallel;
 use crate::particles::wheel_spray::ground::smoothstep;
 use crate::puddles::{self, GROUND_MARK};
 use crate::stage::{
-    Address, Anchor, Cover, Draw, DrawState, GrassOccluder, Image, Layer, Lod, Mesh, Stage, StageTexture, TextureName,
+    Address, Cover, Draw, DrawState, GrassOccluder, Image, Layer, Lod, Mesh, Stage, StageTexture, TextureName,
     TextureRef, TextureSet, Vertex, OBJECT_ALPHA_REF,
 };
 use glam::{Mat4, Vec2, Vec3, Vec3Swizzles, Vec4Swizzles};
@@ -534,9 +534,7 @@ pub fn add(stage: &mut Stage, level: Level) -> Option<Field> {
         return None;
     }
     // A converted stage's marked materials: the grass grows on them alone, drawn from the atlas it ships if it loaded.
-    let marked = |m: &Mesh, d: &Draw| {
-        m.anchor == Anchor::World && m.layer == Layer::Solid && d.state.grass.is_some() && d.state.alpha_ref.is_none()
-    };
+    let marked = |m: &Mesh, d: &Draw| m.layer == Layer::Solid && d.state.grass.is_some() && d.state.alpha_ref.is_none();
     let fx_stage = stage.grass_fx.is_some() && stage.meshes.iter().any(|m| m.draws.iter().any(|d| marked(m, d)));
     let grows = |m: &Mesh, d: &Draw| if fx_stage { marked(m, d) } else { puddles::ground(m, d) };
     let line = Line::new(&stage.driveline);
@@ -593,7 +591,7 @@ pub fn add(stage: &mut Stage, level: Level) -> Option<Field> {
     let mut tiles: HashMap<(i32, i32), Vec<u32>> = HashMap::new();
     // The grass's mesh goes before the first blended mesh, which moves the meshes from there on by one.
     let blended = stage.meshes.iter().position(|m| m.layer == Layer::Blended).unwrap_or(stage.meshes.len());
-    let meshes = stage.meshes.iter().enumerate().filter(|(_, m)| m.anchor == Anchor::World && m.layer == Layer::Solid);
+    let meshes = stage.meshes.iter().enumerate().filter(|(_, m)| m.layer == Layer::Solid);
     for (index, mesh) in meshes {
         let (own, index) = (index, if index < blended { index } else { index + 1 });
         for draw in mesh.draws.iter().filter(|d| d.lod != Lod::Far && grows(mesh, d)) {
@@ -835,7 +833,6 @@ fn density([share, full, fade, reach]: [f32; 4], distance: f32) -> f32 {
 fn made_mesh(texture: TextureRef) -> Mesh {
     let state = DrawState {
         textures: [Some(texture), None],
-        shadow: None,
         address: [Address::Clamp; 2],
         second_texture: false,
         alpha_ref: Some(OBJECT_ALPHA_REF),
@@ -852,7 +849,6 @@ fn made_mesh(texture: TextureRef) -> Mesh {
     };
     Mesh {
         layer: Layer::Solid,
-        anchor: Anchor::World,
         bounds: None,
         cell: None,
         draws: vec![Draw { indices: 0..0, state, lod: Lod::Close }],
@@ -995,7 +991,7 @@ fn track_atlas(dds: &[u8]) -> Option<(Vec<u8>, Vec3, Vec2)> {
     let file = dds::parse(plain.as_deref().unwrap_or(dds)).ok()?;
     let level = file.levels().into_iter().next()?;
     let (width, height) = (level.width as usize, level.height as usize);
-    let pixels = crate::upscale::decompress(file.format, level.data, level.width, level.height);
+    let pixels = rbr_image::dds_level_rgba(file.format, level.data, level.width, level.height);
     let (mut sum, mut weight) = (0.0, 0.0);
     for t in pixels.chunks_exact(4) {
         let marker = t[0].max(t[2]) as f32 <= 0.1 * f32::from(t[1]);
@@ -1440,7 +1436,7 @@ mod tests {
         let (bytes, mean, size) = track_atlas(&file).unwrap();
         let file = dds::parse(&bytes).unwrap();
         let level = file.levels()[0];
-        let texels = crate::upscale::decompress(file.format, level.data, level.width, level.height);
+        let texels = rbr_image::dds_level_rgba(file.format, level.data, level.width, level.height);
         let (left, right) = (&texels[4 * 16 * 8..][..4], &texels[(16 * 8 + 12) * 4..][..4]);
         assert!(left[0] < 10 && left[1] > 180 && left[2] < 10 && right[0] > 160 && right[2] < 110);
         assert!((mean.x - 200.0 / 255.0).abs() < 0.03 && size == Vec2::new(16.0, 16.0));

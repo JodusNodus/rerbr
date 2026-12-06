@@ -13,7 +13,7 @@ use crate::litter::Crowns;
 use crate::propmodel::Piece;
 use crate::trees::{Kind, TreePlacement};
 use rbr_btb_writer::geometry::Triangle;
-use rbr_btb_writer::textures::Image;
+use rbr_image::Image;
 use std::collections::BTreeSet;
 
 /// The world cells' side, m, and how far from the road they are looked at.

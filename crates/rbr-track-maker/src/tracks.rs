@@ -155,7 +155,7 @@ fn one(t: &Track, grid: &Grid, hint: &(dyn Fn(f64, f64) -> Option<f64> + Sync)) 
 fn photo(folder: &Path) -> Result<(u32, u32, Vec<u8>), String> {
     let file = crate::road::find_diffuse(folder)?;
     let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-    rbr_btb_writer::textures::decode(&bytes).ok_or_else(|| format!("{}: not an image", file.display()))
+    rbr_image::decode(&bytes).ok_or_else(|| format!("{}: not an image", file.display()))
 }
 
 fn smooth(a: f64, b: f64, x: f64) -> f64 {
@@ -220,7 +220,7 @@ pub fn textures_in(grass: &Path, rock: &Path, gravel: Option<&Path>) -> Result<(
             gravel[k + 3] = (edge.clamp(0., 1.) * 255.) as u8;
         }
     }
-    let encode = |rgba| rbr_btb_writer::textures::encode(true, w, h, rgba);
+    let encode = |rgba| rbr_image::encode(true, w, h, rgba);
     Ok((encode(ruts), encode(gravel)))
 }
 

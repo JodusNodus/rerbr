@@ -23,7 +23,7 @@ use rbr_btb_writer::geometry::{Triangle, SCENERY_CELL};
 use rbr_btb_writer::gltf::{Gltf, ScenePrimitive};
 use rbr_btb_writer::materials;
 use rbr_btb_writer::objects::Objects;
-use rbr_btb_writer::textures::{self, Image};
+use rbr_image::Image;
 use rbr_stage_edits::Index;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -74,7 +74,7 @@ fn srgb(linear: f32) -> u8 {
 /// `image` halved until it fits [`TEXTURE_CAP`].
 fn capped(mut image: Image) -> Image {
     while image.0.max(image.1) > TEXTURE_CAP {
-        image = textures::half(image.0, image.1, &image.2);
+        image = rbr_image::half(image.0, image.1, &image.2);
     }
     image
 }
@@ -448,9 +448,9 @@ pub fn tint(pieces: &mut [Piece], id: &str, tint: [f64; 3]) -> bool {
 fn dds(piece: &Piece) -> Vec<u8> {
     let (w, h, rgba) = piece.texture.clone();
     if piece.key.starts_with("bank-") {
-        return textures::encode_bc7(piece.alpha, w, h, rgba);
+        return rbr_image::encode_bc7(piece.alpha, w, h, rgba);
     }
-    textures::encode(piece.alpha, w, h, rgba)
+    rbr_image::encode(piece.alpha, w, h, rgba)
 }
 
 /// Writes the pieces as meshes, one per scenery cell and texture; the triangles written. `names` lists the stage's

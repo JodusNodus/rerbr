@@ -1,4 +1,4 @@
-// Ground-truth ambient occlusion in place of the old contact shading (`renderer::gtao`, `Enhance::lighting`, ours),
+// Ground-truth ambient occlusion in place of the old contact shading (`renderer::gtao`, ours),
 // appended to `shader.wgsl`. After Jimenez et al. 2016, "Practical Real-Time Strategies for Accurate Indirect
 // Occlusion", and Intel's XeGTAO (MIT) for the slice set-up: per half-size texel a few slices through the view vector,
 // in each the highest horizon either way from the depth, integrated against the face's cosine. Never the sun's: the
@@ -12,6 +12,8 @@
 struct GtaoRun {
     // The previous frame's `frame.view_projection`.
     previous: mat4x4<f32>,
+    // The clip space to the offset from the eye (`renderer::gtao::relative_inverse`).
+    relative: mat4x4<f32>,
     // `x` the frame's number, `y` the radius in metres, `z` the power the visibility is raised to, `w` 1 where there is
     // no history (the first frame, a resize).
     run: vec4<f32>,
@@ -21,8 +23,10 @@ struct GtaoRun {
 @group(1) @binding(15) var gtao_history: texture_2d<f32>;
 @group(1) @binding(16) var<uniform> gtao: GtaoRun;
 
-const GTAO_SLICES: i32 = 2;
-const GTAO_STEPS: i32 = 5;
+// `Detail::Low`: fewer steps here and in the clouds' march (`cloud_volume.wgsl`). Here one slice of 4 steps.
+override LOW_DETAIL: bool = false;
+override GTAO_SLICES: i32 = select(2, 1, LOW_DETAIL);
+override GTAO_STEPS: i32 = select(5, 4, LOW_DETAIL);
 // The most the radius spans in pixels (the taps past it cost cache misses).
 const GTAO_MOST_PIXELS: f32 = 64.0;
 // Where the horizon's weight starts to fall off, as a share of the radius (XeGTAO's 0.615 of it ends at zero).
@@ -32,6 +36,23 @@ const GTAO_PI: f32 = 3.14159265;
 fn gtao_ign(p: vec2<i32>, phase: f32, shift: f32) -> f32 {
     let q = vec2<f32>(p) + 5.588238 * phase + shift;
     return fract(52.9829189 * fract(dot(q, vec2<f32>(0.06711056, 0.00583715))));
+}
+
+// The pixel `p` at `depth` as its offset from the eye: the world's `mask_world` loses a near face's millimetres.
+fn gtao_offset(p: vec2<i32>, depth: f32) -> vec3<f32> {
+    let uv = (vec2<f32>(p) + 0.5) / vec2<f32>(textureDimensions(scene_depth));
+    let w = gtao.relative * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
+    return w.xyz / w.w;
+}
+
+// What a pixel step along `axis` is from the offset `at` (`depth_step`'s rule: the shorter of ahead and behind).
+fn gtao_step(at: vec3<f32>, p: vec2<i32>, axis: vec2<i32>) -> vec3<f32> {
+    let last = vec2<i32>(textureDimensions(scene_depth)) - 1;
+    let after = clamp(p + axis, vec2<i32>(0), last);
+    let before = clamp(p - axis, vec2<i32>(0), last);
+    let ahead = gtao_offset(after, textureLoad(scene_depth, after, 0)) - at;
+    let behind = at - gtao_offset(before, textureLoad(scene_depth, before, 0));
+    return select(behind, ahead, dot(ahead, ahead) < dot(behind, behind));
 }
 
 // The view distance at `world` (the clip w).
@@ -62,14 +83,15 @@ fn fs_gtao(v: SkyOut) -> @location(0) vec4<f32> {
     }
     let reach = min(pixels, GTAO_MOST_PIXELS);
 
-    // The face's normal from the depth (as `contact_light`), toward the eye.
-    var normal = cross(depth_step(world, p, vec2<i32>(0, 1)), depth_step(world, p, vec2<i32>(1, 0)));
+    // The face's normal from the depth (as `contact_light`), toward the eye, in offsets from the eye.
+    let here = gtao_offset(p, depth);
+    var normal = cross(gtao_step(here, p, vec2<i32>(0, 1)), gtao_step(here, p, vec2<i32>(1, 0)));
     normal = select(vec3<f32>(0.0, 1.0, 0.0), normalize(normal), dot(normal, normal) > 1e-12);
-    let to_eye = normalize(frame.eye.xyz - world);
+    let to_eye = normalize(-here);
     normal *= select(-1.0, 1.0, dot(normal, to_eye) >= 0.0);
     // What a pixel step right and down is in the world at this depth.
-    let right = mask_world(p + vec2<i32>(1, 0), depth) - world;
-    let down = mask_world(p + vec2<i32>(0, 1), depth) - world;
+    let right = gtao_offset(p + vec2<i32>(1, 0), depth) - here;
+    let down = gtao_offset(p + vec2<i32>(0, 1), depth) - here;
 
     let falloff_range = GTAO_FALLOFF * radius;
     let falloff_mul = -1.0 / falloff_range;
@@ -106,7 +128,7 @@ fn fs_gtao(v: SkyOut) -> @location(0) vec4<f32> {
                 if (d == 0.0) {
                     continue;
                 }
-                let delta = mask_world(q, d) - world;
+                let delta = gtao_offset(q, d) - here;
                 let length_delta = length(delta);
                 if (length_delta < 1e-4) {
                     continue;

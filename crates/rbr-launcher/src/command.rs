@@ -12,16 +12,16 @@ use rbr_gameplay::crt::CrtRand;
 use rbr_gameplay::markers::MarkerSettings;
 use rbr_gameplay::race_options::RaceOptions;
 use rbr_gameplay::weather::{self, Draws, Preset, Weather};
+use rbr_input::shifter::CarBox;
 use rbr_render::glass::model::Switch;
 use rbr_render::renderer::{AntiAliasing, Detail, Enhance, Reflections};
-use rbr_render::shifter::CarBox;
 use rbr_render::triple::{Curved, Rig};
 use rbr_school::Lesson;
 use rbr_sound::mixer::Volumes;
 
 use crate::catalog::{self, Car, Stage, TyreChoice};
 use crate::ghosts;
-use crate::graphics_page::{Graphics, Grass, HudChoice, WetRoads, ALWAYS_ON};
+use crate::graphics_page::{Graphics, Grass, HudChoice, WetRoads};
 use crate::screen_page::Screens;
 use crate::settings::{clock_text, wetness_name, Clouds, Fog, Rain};
 use crate::times::Road;
@@ -39,7 +39,7 @@ pub fn clock_args(start: Option<u32>) -> Vec<String> {
     start.map_or_else(Vec::new, |minutes| vec!["--clock".into(), clock_text(minutes)])
 }
 
-/// The Environment's extra arguments: the viewer's `--sky` (the row's exact `TrackSettings.ini` section) and
+/// The Environment's extra arguments: the viewer's `--sky` (the row's words) and
 /// `--fog`, `--clouds` and `--precipitation` (ours, still editable with a ghost), and `rbr-standalone`'s `--wetness` (the override; a ghost keeps its
 /// own wetness). The viewer's `--weather` word and the auto tyre already follow the override through the weather.
 ///
@@ -119,17 +119,15 @@ pub fn render_scale_args(percent: u32) -> Vec<String> {
     }
 }
 
-/// The `viewer --enhance` list of the additions `graphics` turn on, and those always on.
+/// The `viewer --enhance` list of the additions `graphics` turn on (empty with none).
 pub fn enhance_list(graphics: &Graphics) -> String {
     let on = |name: &str| match name {
         "blur" => graphics.motion_blur,
-        "volumetrics" => graphics.volumetrics && graphics.lighting,
         "grass" => graphics.grass == Grass::Dense,
         "grass-light" => graphics.grass == Grass::Light,
         "windscreen" => graphics.windscreen,
-        "cabin" | "lighting" => graphics.lighting,
         "wet" => graphics.wet_roads != WetRoads::Off,
-        name => ALWAYS_ON.contains(&name),
+        _ => false,
     };
     Enhance::NAMES.into_iter().filter(|name| on(name)).collect::<Vec<_>>().join(",")
 }
@@ -167,6 +165,13 @@ impl CodriverMods {
             .to_owned()
     }
 
+    /// The style that plays when `wanted` is set: it (any case) when the plugin has it, else the default style
+    /// (a pack with several styles starts on its default, whatever sorts first), else the first.
+    pub fn style_for(&self, wanted: &str) -> Option<String> {
+        let named = |name: &str| self.styles.iter().find(|s| s.eq_ignore_ascii_case(name));
+        named(wanted).or_else(|| named(rbr_sound::custom_codriver::DEFAULT_STYLE)).or(self.styles.first()).cloned()
+    }
+
     /// The plugin of the game folder `root`, or `None` without one.
     pub fn scan(root: &str) -> Option<Self> {
         let dir = codriver::plugin_dir(Path::new(root.trim()))?;
@@ -189,19 +194,11 @@ impl CodriverMods {
         Some(Self { dir, voices, styles, ranges, default_voice })
     }
 
-    /// The voice `choice` names: the plugin's default when unset, none for the original 1.02 co-driver
-    /// ([`ORIGINAL_VOICE`]).
+    /// The voice `choice` names: the plugin's default when unset.
     pub fn voice(&self, choice: Option<&str>) -> Option<String> {
-        match choice {
-            Some(ORIGINAL_VOICE) => None,
-            Some(voice) => Some(voice.to_owned()),
-            None => self.default_voice.clone().or_else(|| codriver::settings(&self.dir).voice),
-        }
+        choice.map(str::to_owned).or_else(|| self.default_voice.clone()).or_else(|| codriver::settings(&self.dir).voice)
     }
 }
-
-/// The voice choice for the original 1.02 co-driver.
-pub const ORIGINAL_VOICE: &str = "1.02";
 
 /// The viewer's co-driver mod arguments without the stage notes: the plugin with the voice, style and range set.
 pub fn codriver_base_args(mods: &CodriverMods, voice: Option<&str>, style: &str) -> Vec<String> {
@@ -322,7 +319,7 @@ impl ViewerLaunch {
         };
         let mut args: Vec<String> = vec![stage.name.clone(), "--car".into(), folder];
         args.extend(pack_car_args(car, skin.as_ref()));
-        // The year picks the car's headlamp type (the viewer's `Enhance::lighting`).
+        // The year picks the car's headlamp type.
         args.extend(car.year.iter().flat_map(|year| ["--car-year".to_owned(), year.to_string()]));
         args.extend(vec![
             "--weather".into(),
@@ -354,6 +351,10 @@ impl ViewerLaunch {
         if hud.stack > 0 {
             args.extend(["--pace-stack".into(), hud.stack.to_string()]);
         }
+        if hud.card != Default::default() {
+            args.extend(["--pace-card".into(), hud.card.mode.name().into()]);
+            args.extend(["--pace-card-scale".into(), hud.card.scale.to_string()]);
+        }
         if !hud.dials {
             args.push("--no-dials".into());
         }
@@ -373,7 +374,10 @@ impl ViewerLaunch {
             let path = path.display().to_string();
             args.extend(["--bindings".into(), path.clone(), "--cameras".into(), path]);
         }
-        args.extend(["--enhance".into(), enhance_list(graphics)]);
+        let enhance = enhance_list(graphics);
+        if !enhance.is_empty() {
+            args.extend(["--enhance".into(), enhance]);
+        }
         args.extend([
             "--live".into(),
             standalone.display().to_string(),
@@ -798,7 +802,7 @@ impl Form {
         };
         let title = ["--title".to_owned(), format!("{map} · {}", car.name)];
         // The car's lock, the wheel's rotation when it is per car.
-        let lock = self.setup.steering_lock().map(rbr_render::wheel_rotation::car_degrees);
+        let lock = self.setup.steering_lock().map(rbr_input::wheel_rotation::car_degrees);
         let car_lock = lock.into_iter().flat_map(|d| ["--car-lock".to_owned(), d.to_string()]);
         // Every live start records a replay next to the player's files (watched again with `viewer --replay`).
         let replay = replay_args(&self.here(), &stage.name);
@@ -969,9 +973,10 @@ mod tests {
     use rbr_formats::data::Data;
     use rbr_gameplay::race_options::{DamageLevel, DriverAids};
     use rbr_gameplay::weather::Season;
+    use rbr_input::shifter::Engagement;
     use rbr_render::hud::layout::Layout;
+    use rbr_render::hud::pace::{CardMode, PaceCard};
     use rbr_render::hud::Parts;
-    use rbr_render::shifter::Engagement;
     use std::path::PathBuf;
 
     /// A non-empty environment variable.
@@ -1269,6 +1274,7 @@ mod tests {
                 mph: true,
                 fps: true,
                 stack: 3,
+                card: PaceCard { mode: CardMode::Card, scale: 125 },
                 dials: false,
                 parts: Parts::hiding("inputs,car").unwrap().with("trace", true).unwrap(),
                 layout: Layout { scale: 125, ..Layout::parse("dash:-40,0").unwrap() },
@@ -1285,8 +1291,8 @@ mod tests {
         assert_eq!(
             args.join(" "),
             "track-54_O --car COROLLA --weather wet --size 1280x720 --fov 65 --chase-fov 65 --volume 0.5 --volumes 0.5,1,1.5,2 --no-codriver \
-             --no-hud --mph --wipers continuous --fps --pace-stack 3 --no-dials --hud-hide inputs,car --hud-show trace --hud-scale 125 --hud-layout dash:-40,0 --bindings /l/launcher-settings.ini \
-             --cameras /l/launcher-settings.ini --enhance anisotropy,contact,decals,marks,water --live /b/rbr-standalone --live --boot --weather 2 --wear worn --tyre 5 \
+             --no-hud --mph --wipers continuous --fps --pace-stack 3 --pace-card card --pace-card-scale 125 --no-dials --hud-hide inputs,car --hud-show trace --hud-scale 125 --hud-layout dash:-40,0 --bindings /l/launcher-settings.ini \
+             --cameras /l/launcher-settings.ini --live /b/rbr-standalone --live --boot --weather 2 --wear worn --tyre 5 \
              --stage track-54_O --car 6 --data /d --callout-distance 4 --marker-threshold 25 \
              --damage safe --auto-gears off --gear-guard on --neutral-lock off --clutch-help on --setup /l/setup-current.lsp"
         );
@@ -1302,14 +1308,14 @@ mod tests {
             weather,
             tyre: 5,
             volume: 0.5,
-            graphics: Graphics { lighting: true, ..Quality::Low.graphics() },
+            graphics: Graphics { motion_blur: true, ..Quality::Low.graphics() },
             wipers: Switch::Auto,
             ..base()
         }
         .args()
         .join(" ");
         assert!(args.contains("--boot --weather 1 --wear worn"), "{args}");
-        assert!(args.contains("--enhance anisotropy,cabin,contact,decals,lighting,marks,water --live "), "{args}");
+        assert!(args.contains("--enhance blur --live "), "{args}");
         assert!(
             args.ends_with(
                 "--season-row 167 --damage realistic --auto-gears on --gear-guard off --neutral-lock on --clutch-help off"
@@ -1402,6 +1408,7 @@ mod tests {
             all_cars: Vec::new(),
             unlisted: Vec::new(),
             renamed: Vec::new(),
+            found_in: Default::default(),
             maps: vec![Map {
                 number: 54,
                 stages: vec![Stage { name: "track-54_O".into(), map: 54, letter: 'O' }],
@@ -1414,6 +1421,8 @@ mod tests {
         let paths = || Paths {
             data: here.join("data"),
             patch: None,
+            layers: Vec::new(),
+            rsf: None,
             viewer: PathBuf::from("/bin/viewer"),
             standalone: PathBuf::from("/bin/rbr-standalone"),
             settings: here.join(SETTINGS_FILE),
@@ -1562,7 +1571,7 @@ mod tests {
         assert_eq!(value(&standalone, "--weather").as_deref(), Some("2"));
         assert_eq!(value(&standalone, "--wear").as_deref(), Some("normal"));
         let lock = viewer.iter().position(|a| a == "--car-lock").map(|at| viewer[at + 1].clone());
-        assert_eq!(lock, form.setup.steering_lock().map(|l| rbr_render::wheel_rotation::car_degrees(l).to_string()));
+        assert_eq!(lock, form.setup.steering_lock().map(|l| rbr_input::wheel_rotation::car_degrees(l).to_string()));
         std::fs::remove_dir_all(&here).unwrap();
     }
 
@@ -1578,7 +1587,6 @@ mod tests {
         let tail = "--codriver-style Rbr.ini --codriver-ranges Rbr.ini";
         assert_eq!(args(None), format!("{head} english/steve {tail}"));
         assert_eq!(args(Some("Janne")), format!("{head} Janne {tail}"));
-        assert_eq!(args(Some(ORIGINAL_VOICE)), "");
         std::fs::remove_dir_all(&tmp).unwrap();
     }
 
@@ -1623,11 +1631,8 @@ mod tests {
 
     #[test]
     fn the_enhance_list_names_what_the_viewer_takes() {
-        assert_eq!(enhance_list(&Quality::Low.graphics()), "anisotropy,contact,decals,marks,water");
-        assert_eq!(
-            enhance_list(&DEFAULT_GRAPHICS),
-            "anisotropy,cabin,contact,decals,grass,lighting,marks,water,wet,windscreen"
-        );
+        assert_eq!(enhance_list(&Quality::Low.graphics()), "");
+        assert_eq!(enhance_list(&DEFAULT_GRAPHICS), "grass,wet,windscreen");
         // Ultra is every addition.
         assert_eq!(Enhance::parse(&enhance_list(&Quality::Ultra.graphics())), Enhance::parse("all,grass"));
         for preset in Quality::ALL {
@@ -1636,17 +1641,9 @@ mod tests {
         assert_eq!(Quality::of(Graphics { grass: Grass::Off, ..DEFAULT_GRAPHICS }), None);
         // The motion blur is off until asked for, and no preset's business.
         let blurred = Graphics { motion_blur: true, ..Quality::Low.graphics() };
-        assert_eq!(enhance_list(&blurred), "anisotropy,blur,contact,decals,marks,water");
+        assert_eq!(enhance_list(&blurred), "blur");
         assert_eq!(Quality::of(blurred), Some(Quality::Low));
         assert!(Quality::High.over(blurred).motion_blur);
-        // The volumetric fog likewise, and only with the lighting.
-        let fogged = Graphics { volumetrics: true, ..DEFAULT_GRAPHICS };
-        assert!(enhance_list(&fogged).contains(",volumetrics,"));
-        assert_eq!(Quality::of(fogged), Some(Quality::Ultra));
-        assert_eq!(
-            enhance_list(&Graphics { volumetrics: true, ..Quality::Low.graphics() }),
-            enhance_list(&Quality::Low.graphics())
-        );
     }
 
     /// The advanced H-shifter takes the car's gearbox and the grind from RBRControls' folder.
@@ -1853,8 +1850,8 @@ mod tests {
         }
     }
 
-    /// The installed voice and Tanner notes reach the viewer; choosing the original voice or disabling calls
-    /// removes the mod without changing the stepping process's arguments.
+    /// The installed voice and Tanner notes reach the viewer; choosing another voice or disabling calls changes
+    /// the mod's arguments, not the stepping process's.
     #[test]
     fn the_builtin_codriver_is_the_default_on_tanner() {
         let (Some(data), Some(patch), Some(ngp), Some(rsf)) =
@@ -1882,7 +1879,7 @@ mod tests {
         assert_eq!(value(&defaults, "--pacenotes"), notes.map(|p| p.file.display().to_string()));
         let stepping = defaults[defaults.iter().position(|a| a == "--live").unwrap()..].to_vec();
 
-        // An explicitly chosen retail voice drives the install's plugin, as today's default did.
+        // An explicitly chosen voice of the install's plugin drives it.
         form.codriver_pack = None;
         form.codriver_voice = Some(voice.clone());
         form.reselect_codriver();
@@ -1898,11 +1895,8 @@ mod tests {
         assert_eq!(value(&custom, "--codriver-style").as_deref(), Some("Numeric.ini"));
         assert_eq!(value(&custom, "--codriver-ranges").as_deref(), Some("Rbr.ini"));
         assert!(value(&custom, "--pacenotes").is_none());
+        assert_eq!(&custom[custom.iter().position(|a| a == "--live").unwrap()..], stepping);
 
-        form.codriver_voice = Some(ORIGINAL_VOICE.into());
-        let original = launch(&mut form);
-        assert!(value(&original, "--codriver-mod").is_none());
-        assert_eq!(&original[original.iter().position(|a| a == "--live").unwrap()..], stepping);
         form.codriver_voice = None;
         form.codriver = false;
         let muted = launch(&mut form);
@@ -1980,12 +1974,7 @@ mod tests {
         let again = launch(&mut form);
         assert_eq!(value(&again, "--codriver-mod"), Some(pack.display().to_string()));
         assert_eq!(&again[again.iter().position(|a| a == "--live").unwrap()..], stepping);
-        // The original voice and mute keep working with local packs chosen.
-        form.codriver_voice = Some(ORIGINAL_VOICE.into());
-        let original = launch(&mut form);
-        assert!(value(&original, "--codriver-mod").is_none());
-        assert_eq!(&original[original.iter().position(|a| a == "--live").unwrap()..], stepping);
-        form.codriver_voice = None;
+        // Mute keeps working with local packs chosen.
         form.codriver = false;
         let muted = launch(&mut form);
         assert!(muted.iter().any(|a| a == "--no-codriver"));
@@ -2016,10 +2005,6 @@ mod tests {
         assert!(saved.contains("codriver_pack = second\n"), "{saved}");
         assert!(!saved.contains("codriver_voice"), "{saved}");
         assert!(saved.contains("codriver_style = Voice.ini\n"), "{saved}");
-        // The explicit 1.02 choice survives a pack switch.
-        form.codriver_voice = Some(ORIGINAL_VOICE.into());
-        form.normalize_codriver();
-        assert_eq!(form.codriver_voice.as_deref(), Some(ORIGINAL_VOICE));
         std::fs::remove_dir_all(&root).unwrap();
     }
 

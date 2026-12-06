@@ -13,12 +13,11 @@ struct Frame {
     eye: vec4<f32>,
     // rgb, and w the most the fog covers (0: not fogged).
     fog_color: vec4<f32>,
-    // x start, y end (metres); z 1 for the camera-anchored draws (the clouds); w the depth scale of the physically
-    // based sky's haze (`sky_seen`: `Superbowl_Scale` for the backdrop, else 1).
+    // x start, y end (metres); z unused; w the depth scale of the physically based sky's haze (`sky_seen`:
+    // `Superbowl_Scale` for the backdrop, else 1).
     fog_range: vec4<f32>,
     // x 1 when the sky's draw lays the volumetric clouds' image over the sky (`cloud_volume_over`, the main view), 2
-    // their dome (`cloud_dome_over`, the reflections and mirrors); y how far the
-    // camera-anchored draws (the clouds) fade into the sky (`Atmosphere::cloud_haze`); z the textures' mip bias when the
+    // their dome (`cloud_dome_over`, the reflections and mirrors); y unused; z the textures' mip bias when the
     // temporal anti-aliasing upscales the frame (`Renderer::upscale_bias`); w for the backdrop, how near the eye it is
     // drawn at the least (`BACKDROP_NEAR`), else 0.
     haze: vec4<f32>,
@@ -64,7 +63,7 @@ struct Frame {
     // The world layer (`sun::world`, `world_lit`): stage space to its clip space, and x 1 with it, y its texel, metres.
     world_matrix: mat4x4<f32>,
     world_shadow: vec4<f32>,
-    // x the time in seconds; z how hard rain lands on the wet roads and the water (`rain_rings`, `Enhance::particles`).
+    // x the time in seconds; z how hard rain lands on the wet roads and the water (`rain_rings`).
     wind: vec4<f32>,
     // Night (renderer addition, `night.wgsl`): x 1 at night, y 1 when the headlights' shadow map (`lamp_matrix`, stage
     // space to its clip space) is drawn into its layer of `sun_map` (`LAMP_LAYER`); the car's lamps. z 1 in a mirror's pass
@@ -78,7 +77,7 @@ struct Frame {
     relight_light: vec4<f32>,
     // The ambient light's colour, and w how much the car's lamps light the stage by day (dusk; `relight.rs`).
     dusk: vec4<f32>,
-    // The clouds (`cloud_volume.wgsl`, ours): x their cover (0 to 1), y unused, zw their drift, metres a second.
+    // The clouds (`cloud_volume.wgsl`, ours): x their cover (0 to 1), y the share of the panorama faded from (`cloud_over`), zw the wind's direction.
     clouds: vec4<f32>,
     // The physically based sky (`sky_lut.wgsl`, ours): x 1 when its tables are drawn, y the sine of the sun's true
     // elevation, z 1 in the stage's frame, w 1 when the height fog is the whole fog (`height_fog::is_volume`).
@@ -246,20 +245,12 @@ fn layers_draw() -> bool {
     return select(mode.layer.x != 0.0, DRAW_LAYERS, KNOWN);
 }
 
-// The draw's frame uniform (`renderer::uniforms::frame_index`): 0 the world's (the stage and the car), 1 the
-// camera-anchored clouds', 2 the sky faces'; past 2 the frame says at run time (`fog_range.z`, `skylight.z`). As with
-// `LIT`, the code of the other frames held registers.
+// The draw's frame uniform (`renderer::uniforms::frame_index`): 0 the world's (the stage and the car), 2 the sky
+// faces' (1, the sky's own draw, draws no mesh); past 2 the frame says at run time (`skylight.z`). As with `LIT`, the
+// code of the other frames held registers.
 override FRAME_KIND: u32 = 3u;
 
-// The camera-anchored draws (the clouds), which fade toward the horizon and into the sky.
-fn camera_anchored() -> bool {
-    if (FRAME_KIND > 2u) {
-        return frame.fog_range.z != 0.0;
-    }
-    return FRAME_KIND == 1u;
-}
-
-// The stage's own frame, not the sky faces' or the clouds'.
+// The stage's own frame, not the sky faces'.
 fn stage_frame() -> bool {
     if (FRAME_KIND > 2u) {
         return frame.skylight.z != 0.0;
@@ -278,9 +269,6 @@ fn in_car() -> bool {
     }
     return INSIDE == 1u;
 }
-// True with the flowing water or the puddles (`renderer::Enhance::water`, `wet`; `water.wgsl`): without them the shader
-// is built as before they were added (their branches, even untaken, moved a few pixels of water by a level).
-override WATER_PLUS: bool = false;
 // The car's lamps light the stage's draws (`renderer::PipelineKey::lamps`).
 override LAMPS: bool = false;
 // The stage has our grass field (`renderer::Enhance::grass`, `grass.rs`): the ground under it is thatched (`thatch`).
@@ -288,10 +276,6 @@ override GRASS: bool = false;
 // The main view's draws after the depth prepass read the sun's shadow from its mask (`sun_mask.wgsl`), at the pixel
 // `fs_main` or `fs_clouded` shades (`renderer::sun_mask`).
 override SUN_MASK: bool = false;
-// The camera-frustum-aligned fog volume holds the air nearer than its range (`VOLUME_FAR` in `sky_lut.wgsl`): the
-// height fog's near part is cut here and applied by the post pass instead (`renderer::Enhance::volumetrics`,
-// `crate::volumetrics`). Without it the shader is built as before: the analytic fog covers the whole way.
-override VOLUMETRICS: bool = false;
 // How many levels finer the surroundings cube is than the 128-texel cube the levels below are counted in (1 at
 // `Detail::Ultra`, 256 texels).
 override CUBE_SHIFT: f32 = 0.0;
@@ -334,18 +318,17 @@ struct Probes {
 @group(1) @binding(1) var texture1: texture_2d<f32>;
 @group(1) @binding(2) var texture_sampler: sampler;
 @group(1) @binding(3) var<uniform> mode: Mode;
-@group(1) @binding(4) var shadow_texture: texture_2d<f32>;
-@group(1) @binding(5) var specular_texture: texture_2d<f32>;
-@group(1) @binding(6) var glow_texture: texture_2d<f32>;
+@group(1) @binding(4) var specular_texture: texture_2d<f32>;
+@group(1) @binding(5) var glow_texture: texture_2d<f32>;
 // A BTB normal map (`stage::Surface::normal`; 1 white texel elsewhere, unread).
-@group(1) @binding(7) var normal_texture: texture_2d<f32>;
+@group(1) @binding(6) var normal_texture: texture_2d<f32>;
 // A multilayer material's mask, four details and diffuse (`stage::Layers`; 1 white texel elsewhere, unread).
-@group(1) @binding(8) var layer_mask: texture_2d<f32>;
-@group(1) @binding(9) var layer_detail0: texture_2d<f32>;
-@group(1) @binding(10) var layer_detail1: texture_2d<f32>;
-@group(1) @binding(11) var layer_detail2: texture_2d<f32>;
-@group(1) @binding(12) var layer_detail3: texture_2d<f32>;
-@group(1) @binding(13) var layer_diffuse: texture_2d<f32>;
+@group(1) @binding(7) var layer_mask: texture_2d<f32>;
+@group(1) @binding(8) var layer_detail0: texture_2d<f32>;
+@group(1) @binding(9) var layer_detail1: texture_2d<f32>;
+@group(1) @binding(10) var layer_detail2: texture_2d<f32>;
+@group(1) @binding(11) var layer_detail3: texture_2d<f32>;
+@group(1) @binding(12) var layer_diffuse: texture_2d<f32>;
 
 // Textures 0 and 1's mip bias: the draw's, and the upscale's.
 fn texture_bias() -> f32 {
@@ -404,8 +387,7 @@ struct VertexOut {
 }
 
 // `VertexOut` and how much of the sun a cloud takes there (`cloud_shadow`), for the volumetric clouds
-// (`Enhance::lighting`, `vs_clouded`): the clouds are kilometres across, so per vertex. A separate entry point, so the
-// frame without them is the same as before they were added (an extra output moved a few edge pixels).
+// (`vs_clouded`): the clouds are kilometres across, so per vertex.
 struct CloudedOut {
     @invariant @builtin(position) clip: vec4<f32>,
     @location(0) color: vec4<f32>,
@@ -431,17 +413,8 @@ fn drawn(v: VertexIn, instance: u32) -> VertexIn {
 }
 
 @vertex
-fn vs_main(v: VertexIn) -> VertexOut {
-    return vertex(drawn(v, v.instance));
-}
-
-@vertex
 fn vs_clouded(v: VertexIn) -> CloudedOut {
-    var moved = drawn(v, v.instance);
-    if (camera_anchored()) {
-        moved.position = cloud_turn(v.position);
-    }
-    let o = vertex(moved);
+    let o = vertex(drawn(v, v.instance));
     return CloudedOut(
         o.clip, o.color, o.uv0, o.uv1, o.uv2, o.world, o.normal, o.specular, o.sky, o.bounce_sun, o.bounce_sky, o.wet,
         cloud_shadow(o.world),
@@ -561,11 +534,6 @@ fn instanced(v: VertexIn, i: InstanceIn, vertex: u32) -> VertexIn {
 
 // The entry points read `vertex_index` themselves, as `instance_index` (`drawn`): naga's HLSL adds the draw's base
 // vertex only where an entry point reads it.
-@vertex
-fn vs_main_placed(v: VertexIn, i: InstanceIn, @builtin(vertex_index) index: u32) -> VertexOut {
-    return vertex(instanced(v, i, index));
-}
-
 @vertex
 fn vs_clouded_placed(v: VertexIn, i: InstanceIn, @builtin(vertex_index) index: u32) -> CloudedOut {
     let o = vertex(instanced(v, i, index));
@@ -706,12 +674,6 @@ fn grass_dithered(v: VertexOut) -> bool {
 // A colour packed as `bounce.wgsl` packs it: three 10-bit shares of 0 to 2.
 fn bounce_light(w: u32) -> vec3<f32> {
     return vec3<f32>(vec3<u32>(w, w >> 10u, w >> 20u) & vec3<u32>(1023u)) * (2.0 / 1023.0);
-}
-
-@fragment
-fn fs_main(v: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-    pixel = vec2<i32>(v.clip.xy);
-    return shade(v, front, 0.0);
 }
 
 @fragment
@@ -934,12 +896,8 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         if (ALPHA_TEST && mode.alpha_test != 0u && a <= mode.alpha_ref) { discard; }
         return vec4<f32>(v.color.rgb * first.rgb, a);
     }
-    if (WATER_PLUS && water_draw() && frame.enhance.y != 0.0) {
-        let surface = water_flowing(v);
-        return vec4<f32>(graded(fogged(surface.rgb, v.world)), surface.a);
-    }
     if (water_draw()) {
-        let surface = water_surface(v.world);
+        let surface = water_flowing(v);
         return vec4<f32>(graded(fogged(surface.rgb, v.world)), surface.a);
     }
     // The textures' colour, then lit by the vertex light.
@@ -958,8 +916,8 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
     if (layers_draw()) {
         surface = layered(v);
     }
-    // The backdrop (the world-anchored sky faces' frame) gets detail its stretched texture lacks.
-    if (!stage_frame() && !camera_anchored()) {
+    // The backdrop (the sky faces' frame) gets detail its stretched texture lacks.
+    if (!stage_frame()) {
         surface = surface * backdrop_detail(v.world);
     }
     // The near ground gets the fine structure its thinly spread texture lacks (`terrain_detail`).
@@ -1000,7 +958,7 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
     }
     let night = frame.night.x != 0.0;
     // With the computed occlusion the stage's light is ours (`own_light`), its sun shadowed by what hides the sun.
-    let own = computed_occlusion() && day_on() && !camera_anchored();
+    let own = computed_occlusion() && day_on();
     // The texture's linear albedo, which under our physical light is brought to the measured ranges (`albedo_remap`).
     var albedo = pow(surface, vec3<f32>(2.2));
     if (own) {
@@ -1088,7 +1046,7 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         colour = relit(v) * surface * (0.5 * (mode.tint.x + mode.tint.y));
     }
     // Our wet road (`wet_plus`), with the puddles' addition in wet and damp weather where the surface takes it.
-    let wet = WATER_PLUS && frame.enhance.z != 0.0 && frame.wetness.x > 0.0;
+    let wet = frame.enhance.z != 0.0 && frame.wetness.x > 0.0;
     let wet_road = wet && detail_draw() && v.wet.x > 0.0;
     if (own && specular_draw() && !wet_road) {
         colour = with_specular(colour, v, front, sun_seen);
@@ -1110,15 +1068,13 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         }
         colour = colour + shine;
     }
-    // The shadow light map multiplies the colour (`color = (base + spec) * shadow.rgb`, `notes/formats.md` "Shaders and vertex layouts"). With the
-    // sun's shadows on (`enhance.x`) it is not used: their cascades and far layer cast for any sun, and the moon.
-    let baked = select(textureSample(shadow_texture, texture_sampler, v.uv2).r, 1.0, frame.enhance.x != 0.0);
+    // The game's shadow light maps are not used: the sun's cascades and far layer cast for any sun, and the moon.
     // How much the sun's shadows reach here (`sun_light` below fades out with it).
     let near_sun = sun_reach(v.world);
     // The car's lamps (`lamp_sum`) at night and at dusk (`frame.dusk.w`, ours), as at night over the fading daylight:
     // with our light in lux (`lamp_lux`: over pi a white face's luminance, pre-exposed), added in linear light.
     var lamps = vec3<f32>(0.0);
-    if (LAMPS && !camera_anchored() && (night || frame.dusk.w > 0.01)) {
+    if (LAMPS && (night || frame.dusk.w > 0.01)) {
         let has_normal = dot(v.normal, v.normal) > 1e-8;
         let n = select(vec3<f32>(0.0, 1.0, 0.0), normalize(v.normal) * select(-1.0, 1.0, front), has_normal);
         lamps = lamp_sum(v.world, n, mode.cutout != 0u);
@@ -1130,9 +1086,9 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         let lux = lamp_lux(lamps) * frame.day_sun.w / SKY_PI;
         colour = pow(pow(colour, vec3<f32>(2.2)) + albedo * lux, vec3<f32>(1.0 / 2.2));
     } else if (night) {
-        colour = night_lit(surface, baked, v, front, lamps);
+        colour = night_lit(surface, v, front, lamps);
     } else {
-        colour = colour * baked + lamp_albedo(surface, v) * lamp_knee(lamps) * frame.dusk.w;
+        colour = colour + lamp_albedo(surface, v) * lamp_knee(lamps) * frame.dusk.w;
     }
     // A pixel's size across the view at the point, metres (the rain's splashes, `splashes`; in uniform control flow).
     var pixel = 0.0;
@@ -1143,7 +1099,7 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         // The light on the road: its lit colour's luminance over its albedo's (a white face's, as the splashes take it).
         let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
         let light = dot(graded(colour), luma) / max(dot(albedo, luma), 0.01);
-        colour = wet_plus(colour, v, light, pixel);
+        colour = wet_plus(colour, v, light, pixel, select(-1.0, sun_seen, own));
     }
     // The near ground (`stage::DrawState::ground`) gets fine detail where its textures are blurred.
     if (detail_draw()) {
@@ -1182,20 +1138,6 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         }
     }
     colour = backlit(colour, first.rgb, v.uv0, 1.0);
-    // Camera-anchored draws (the clouds, `frame.fog_range.z` 1) fade out toward the horizon and take on the sky's
-    // colour there, so the cloud domes have no visible rim (renderer choice). Their texture and vertex colour are
-    // lit by `CLOUD_LIGHT`, dimmed at dusk as the sky is (`sky_light`; 1 without `--clock`), so that they and the water
-    // and wet roads that reflect them do not stay bright over a darkened stage (ours). Under fog they fade into the sky by `frame.haze.y` (the game fogs them by
-    // `SkyboxSaturation`, `Atmosphere::cloud_haze`).
-    if (camera_anchored()) {
-        let dir = normalize(v.world);
-        // With the physically based sky the domes' brightest clouds stay below white (`SKY_CLOUD_LIGHT`), so that
-        // the sky through the canopy is not a white hole.
-        colour = colour * select(CLOUD_LIGHT, SKY_CLOUD_LIGHT, sky_on()) * day_level();
-        alpha = alpha * smoothstep(0.03, 0.2, dir.y);
-        colour = mix(colour, sky(dir, 0.0), 0.5 * (1.0 - smoothstep(0.0, 0.35, dir.y)));
-        colour = mix(colour, sky(dir, 0.0), frame.haze.y);
-    }
     return vec4<f32>(graded(fogged(colour, v.world)), alpha);
 }
 
@@ -1282,7 +1224,7 @@ fn rim_layer(metal: f32, nr: vec3<f32>, view: vec3<f32>, mirrored: vec3<f32>, co
 }
 
 // A lit draw's colour (`lit_class` 1 to 4: the car's paint, glass, lit lamps and cracks, the characters), with
-// `under_cloud` of the sun taken by a cloud. Never water, a sky face nor camera-anchored, with no specular map, and no
+// `under_cloud` of the sun taken by a cloud. Never water nor a sky face, with no specular map, and no
 // lamps' light on it (`lamp_sum` is the stage's).
 fn shade_car(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
     let first = textureSampleBias(texture0, texture_sampler, v.uv0, texture_bias());
@@ -1301,10 +1243,6 @@ fn shade_car(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
     let night = frame.night.x != 0.0;
     // The game's vertex light (the relight is the stage's, `relit`).
     var colour = v.color.rgb * surface;
-    // The shadow light map multiplies the colour (`color = (base + spec) * shadow.rgb`, `notes/formats.md` "Shaders and vertex layouts"). With the
-    // sun's shadows on (`enhance.x`) it is not used: their cascades and far layer cast for any sun, and the moon.
-    let baked = select(textureSample(shadow_texture, texture_sampler, v.uv2).r, 1.0, frame.enhance.x != 0.0);
-    colour = colour * baked;
     var n = normalize(v.normal) * select(-1.0, 1.0, front);
     // A converted car's normal map (`stage::Surface::normal`, ours) bends the normal the light and the reflections take; its
     // diffuse's alpha, where the draw is not blended, is then the specular strength (`gloss`).
@@ -1607,13 +1545,13 @@ fn sky_share(v: VertexOut) -> f32 {
 // Whether the stage's ambient occlusion is the computed one (`sky_occlusion.rs`): with the relight, which gives the
 // open ground's light it scales (`frame.night.w`).
 fn computed_occlusion() -> bool {
-    return frame.enhance.x != 0.0 && frame.night.w > 0.0;
+    return frame.night.w > 0.0;
 }
 
 fn relit(v: VertexOut) -> vec3<f32> {
     let c = v.color.rgb;
     let computed = computed_occlusion();
-    if ((frame.relight.w == 0.0 && !computed) || camera_anchored()) {
+    if (frame.relight.w == 0.0 && !computed) {
         return c;
     }
     // Draws without a normal (the interactive props: signs, boards) are taken as facing up.
@@ -1626,10 +1564,7 @@ fn relit(v: VertexOut) -> vec3<f32> {
     // draws take it); the bake keeps only its hue.
     var ambient = vec3<f32>(max(luminance - frame.relight.w * before, RELIGHT_FLOOR * luminance));
     if (computed) {
-        ambient = vec3<f32>(frame.night.w * (1.0 - v.sky.z));
-        if (sky_on()) {
-            ambient = ambient * sky_ambient(sky_direction(v.sky.xy, n));
-        }
+        ambient = vec3<f32>(frame.night.w * (1.0 - v.sky.z)) * sky_ambient(sky_direction(v.sky.xy, n));
     }
     let lit = ambient * frame.relight_light.w * frame.dusk.rgb + frame.relight.w * after * frame.relight_light.rgb;
     return c / luminance * lit;
@@ -1789,21 +1724,6 @@ fn tuft_normal(v: VertexOut, up: vec3<f32>) -> vec3<f32> {
 // Whether the frame has the day's light from the sky's tables (`own_light`).
 fn day_on() -> bool {
     return frame.day_sky.w > 0.0;
-}
-
-// The day's level for the clouds, in display level: with the day's light, its mean on open faces (as `day_light` in
-// `skylight.wgsl` takes it) over noon's (`DAY_MEAN`, 1 until the pre-exposure stops at the night's in twilight;
-// `skylight::DayLight::level`), else the clock's ambient (`relight::Daylight`).
-const DAY_MEAN: f32 = 1.158;
-
-fn day_level() -> vec3<f32> {
-    if (day_on()) {
-        let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
-        let up = abs(frame.sun.y);
-        let mean = dot(frame.day_sky.rgb, luma) + dot(frame.day_sun.rgb, luma) * (1.0 + up) * 0.25;
-        return vec3<f32>(pow(mean / DAY_MEAN, 1.0 / 2.2));
-    }
-    return frame.relight_light.w * frame.dusk.rgb;
 }
 
 // The share of the sun `v` gets past the stage (the cascades where they reach, past them the world layer, when the sky
@@ -1978,11 +1898,6 @@ const LENS_COAT: f32 = 3.0;
 const LENS_LUMA: vec2<f32> = vec2<f32>(0.3, 0.6);
 const LENS_BOWL_ROUGHNESS: f32 = 0.15;
 const RIM_ROUGHNESS: f32 = 0.3;
-
-// The clouds' light (ours): the vertex colours of the cloud faces peak at 128 (0.5) and darken toward the
-// undersides; the game's extinction and in-scatter terms that scale and add to them (`CloudsSingleTexture.vso`,
-// `c55`-`c66`) are not reproduced. Doubled, a face's lit side is the texture's white.
-const CLOUD_LIGHT: f32 = 2.0;
 
 // The car paint's clear coat with the day's light (ours): a smooth dielectric (F0 0.04) of `COAT_ROUGHNESS` (GGX's),
 // reflecting `paint_mirrored` by Karis's environment BRDF over the paint, which gets what it does not reflect. Its
@@ -2256,7 +2171,7 @@ fn light_sum(n: vec3<f32>, sunlit: f32, ambient: vec3<f32>, world: vec3<f32>, k:
     let sun = select(frame.diffuse.rgb, frame.day_sun.rgb, day);
     var hemisphere = vec3<f32>(0.8 + 0.2 * n.y);
     // Outside the car (the in-car view's interior keeps the game's light, or the cabin's own).
-    if (sky_on() && !in_car()) {
+    if (!in_car()) {
         hemisphere = sky_ambient(n);
     }
     // With the ground's maps (`bounce.rs`) the sky above the horizon and the ground below it apart: the ground's light
@@ -2272,13 +2187,9 @@ fn light_sum(n: vec3<f32>, sunlit: f32, ambient: vec3<f32>, world: vec3<f32>, k:
 }
 
 // The light of the sky above the horizon alone on a face turned `n`, relative to an up-facing one's, in the colour
-// of the sky along `toward` (the sky the face sees): with the physically based sky as `sky_ambient` makes it from
-// `open_sky_irradiance` (up-facing the same), without its floor, which stood for the ground below; else an even
-// overcast's, (1 + n.y) / 2.
+// of the sky along `toward` (the sky the face sees), as `sky_ambient` makes it from `open_sky_irradiance` (up-facing
+// the same), without its floor, which stood for the ground below.
 fn open_sky_light(n: vec3<f32>, toward: vec3<f32>) -> vec3<f32> {
-    if (!sky_on()) {
-        return vec3<f32>(0.5 + 0.5 * n.y);
-    }
     let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
     let mean = max(sky_tables.sh[0].rgb, vec3<f32>(1e-6));
     let e = open_sky_irradiance(toward) / mean * dot(mean, luma);
@@ -2365,11 +2276,11 @@ fn surroundings(n: vec3<f32>, at: vec3<f32>) -> vec4<f32> {
     let cells = probe_cells(at);
     let around = ungraded(surrounding_in(look, 5.0, cells));
     // With the physically based sky, the open sky as blurred as the cube's level (`sky_reflected`).
-    let open = open_sky(look, 1.0);
+    let open = sky_reflected(look, 1.0);
     let ambient = mix(vec3<f32>(dot(around, luma) / max(dot(open, luma), 1e-3)), around / max(open, vec3<f32>(1e-3)), AMBIENT_TINT);
     let to_sun = -frame.sun.xyz;
     let toward = ungraded(surrounding_in(to_sun, 3.0, cells));
-    let seen = dot(toward, luma) / max(dot(open_sky(to_sun, 0.6), luma), 1e-3);
+    let seen = dot(toward, luma) / max(dot(sky_reflected(to_sun, 0.6), luma), 1e-3);
     return vec4<f32>(clamp(ambient, vec3<f32>(0.3), vec3<f32>(1.2)), mix(SUN_LEAST, 1.0, smoothstep(SUN_SEEN.x, SUN_SEEN.y, seen)));
 }
 
@@ -2447,15 +2358,6 @@ fn surrounding_in(dir: vec3<f32>, level: f32, cells: ProbeCells) -> vec3<f32> {
     let c = textureSampleLevel(probe_cubes, reflection_sampler, dir, cells.probes.z, lod).rgb;
     let d = textureSampleLevel(probe_cubes, reflection_sampler, dir, cells.probes.w, lod).rgb;
     return mix(mix(a, b, cells.blend.x), mix(c, d, cells.blend.x), cells.blend.y);
-}
-
-// The open sky along `dir`: `sky_reflected` by `roughness` under the physically based sky, else `sky`. A branch, not a
-// `select`, which would work out both.
-fn open_sky(dir: vec3<f32>, roughness: f32) -> vec3<f32> {
-    if (sky_on()) {
-        return sky_reflected(dir, roughness);
-    }
-    return sky(dir, 1.0);
 }
 
 // The roads' specular reflection with the day's light (`own_light`, ours): a dielectric (F0 0.04) of the road's
@@ -2558,22 +2460,27 @@ fn rough_dielectric(colour: vec3<f32>, v: VertexOut, n: vec3<f32>, roughness: f3
     }
     let occlusion = specular_occlusion(seen, nv, roughness);
     let sky = pow(sky_reflected(reflect(-view, n), roughness), vec3<f32>(2.2)) * occlusion;
-    // The sun's highlight.
+    let linear = pow(colour, vec3<f32>(2.2)) * (1.0 - reflectance) + sky * reflectance + ggx_sun(n, view, roughness, sun_seen);
+    return pow(linear, vec3<f32>(1.0 / 2.2));
+}
+
+// The sun's highlight (linear light) on a dielectric (F0 0.04) of `roughness` facing `n`, seen along `view` (toward
+// the eye): GGX, Smith's height-correlated visibility, Schlick's Fresnel, `sun_seen` of it past the shadows.
+fn ggx_sun(n: vec3<f32>, view: vec3<f32>, roughness: f32, sun_seen: f32) -> vec3<f32> {
     let to_sun = -frame.sun.xyz;
     let nl = dot(n, to_sun);
-    var sun = vec3<f32>(0.0);
-    if (nl > 0.0 && sun_seen > 0.0) {
-        let h = normalize(to_sun + view);
-        let nh = max(dot(n, h), 0.0);
-        let a2 = pow(roughness, 4.0);
-        let d = a2 / (SKY_PI * pow(nh * nh * (a2 - 1.0) + 1.0, 2.0));
-        let a = roughness * roughness;
-        let vis = 0.5 / (nl * (nv * (1.0 - a) + a) + nv * (nl * (1.0 - a) + a));
-        let f = 0.04 + 0.96 * pow(1.0 - max(dot(view, h), 0.0), 5.0);
-        sun = frame.day_sun.rgb * SKY_PI * d * vis * f * nl * sun_seen;
+    if (nl <= 0.0 || sun_seen <= 0.0) {
+        return vec3<f32>(0.0);
     }
-    let linear = pow(colour, vec3<f32>(2.2)) * (1.0 - reflectance) + sky * reflectance + sun;
-    return pow(linear, vec3<f32>(1.0 / 2.2));
+    let nv = max(dot(n, view), 1e-3);
+    let h = normalize(to_sun + view);
+    let nh = max(dot(n, h), 0.0);
+    let a2 = pow(roughness, 4.0);
+    let d = a2 / (SKY_PI * pow(nh * nh * (a2 - 1.0) + 1.0, 2.0));
+    let a = roughness * roughness;
+    let vis = 0.5 / (nl * (nv * (1.0 - a) + a) + nv * (nl * (1.0 - a) + a));
+    let f = 0.04 + 0.96 * pow(1.0 - max(dot(view, h), 0.0), 5.0);
+    return frame.day_sun.rgb * SKY_PI * d * vis * f * nl * sun_seen;
 }
 
 // The stage's specular highlight (slots 6 and 8, `notes/formats.md` "Shaders and vertex layouts"): `4 * sat(t2.rgb * S * strength)` with the specular
@@ -2603,20 +2510,9 @@ fn road_shine(v: VertexOut) -> vec3<f32> {
     return 4.0 * clamp(map * s * v.specular.z, vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
-// Water (renderer choice: the game's water texture keys are unresolved, `rbr-render/README.md` (git 9c28c0b8)): a level surface rippled by two
-// octaves of value noise (about 1.4 and 0.4 m, `RIPPLE` the slope, fading with distance so far water does not
-// shimmer), reflecting the sky by water's Fresnel (F0 0.02), over a dark body (`WATER_BODY`, lit by the stage's
-// ambient and sun) that lets the bed show through when looked at from above, and in clear weather a glint of the sun.
-// Only the sky is drawn for reflection, so reflections within `BANKS` of the horizon, where the banks and trees would
-// be, turn to a dull bank colour (`BANK`, lit like the body).
-const RIPPLE: f32 = 0.12;
 const WATER_BODY: vec3<f32> = vec3<f32>(0.08, 0.10, 0.09);
 const BANKS: f32 = 0.7;
 const BANK: vec3<f32> = vec3<f32>(0.22, 0.22, 0.17);
-
-fn ripple_height(p: vec2<f32>) -> f32 {
-    return 0.6 * value_noise(vec3<f32>(p * 0.7, 0.0)) + 0.4 * value_noise(vec3<f32>(p * 2.3, 0.5));
-}
 
 // What water reflects along `mirrored` (`BANKS`, `BANK`), lit by `daylight`.
 fn mirrored_light(mirrored: vec3<f32>, daylight: vec3<f32>) -> vec3<f32> {
@@ -2671,7 +2567,7 @@ fn soak(colour: vec3<f32>, amount: f32) -> vec3<f32> {
     return saturated * mix(1.0, WET_DARKEN, amount);
 }
 
-// Rain landing on standing water (renderer addition, `Enhance::particles`; not the game's look): rings spreading from
+// Rain landing on standing water (renderer addition; not the game's look): rings spreading from
 // where drops land, about `LANDING_RATE` a second in each `LANDING_CELL` square at full rain (fewer in lighter rain),
 // tilting the water's normal by `standing` (0 on the thin film, where drops leave no rings; 1 on puddles and water) so
 // its reflections shiver. Two offset grids, each ring tested in its cell's neighbours; gone where the distance over
@@ -2718,32 +2614,6 @@ fn rain_rings(n: vec3<f32>, world: vec3<f32>, standing: f32) -> vec3<f32> {
         }
     }
     return normalize(n + vec3<f32>(tilt.x, 0.0, tilt.y) * LANDING_TILT * fade);
-}
-
-// The rippled water surface's normal at `world`.
-fn water_normal(world: vec3<f32>) -> vec3<f32> {
-    let p = world.xz;
-    let step = 0.05;
-    let h = ripple_height(p);
-    let strength = RIPPLE / (1.0 + distance(world, frame.eye.xyz) / 40.0) / step;
-    let slope = strength * vec2<f32>(ripple_height(p + vec2<f32>(step, 0.0)) - h, ripple_height(p + vec2<f32>(0.0, step)) - h);
-    return rain_rings(normalize(vec3<f32>(-slope.x, 1.0, -slope.y)), world, 1.0);
-}
-
-fn water_surface(world: vec3<f32>) -> vec4<f32> {
-    let view = normalize(frame.eye.xyz - world);
-    let n = water_normal(world);
-    let nv = clamp(dot(n, view), 0.0, 1.0);
-    let f = water_fresnel(n, view);
-    let mirrored = reflect(-view, n);
-    let to_sun = -frame.sun.xyz;
-    let daylight = frame.ambient.rgb + frame.diffuse.rgb * max(to_sun.y, 0.0);
-    let body = WATER_BODY * daylight;
-    // The body hides the bed more at a grazing view; the reflection covers what it reflects.
-    let body_alpha = mix(0.6, 0.95, 1.0 - nv);
-    let alpha = body_alpha * (1.0 - f) + f;
-    let colour = body * body_alpha * (1.0 - f) + mirrored_light(mirrored, daylight) * f + glint(mirrored);
-    return vec4<f32>(colour / alpha, clamp(alpha, 0.0, 1.0));
 }
 
 // Screen-space reflections (renderer choice, `renderer::ScreenReflection`): the water, and the wet roads' film, drawn
@@ -2985,7 +2855,7 @@ const BACKDROP_LIFT: f32 = 80.0;
 const BACKDROP_REACH: f32 = 400.0;
 
 fn lifted(world: vec3<f32>) -> vec3<f32> {
-    if (stage_frame() || camera_anchored()) {
+    if (stage_frame()) {
         return world;
     }
     let along = min(BACKDROP_LIFT / max(-frame.sun.y, 0.01), BACKDROP_REACH);
@@ -3253,77 +3123,43 @@ fn car_contact(world: vec3<f32>) -> f32 {
 // the tone curve (so they are taken back through its inverse), or the sky before the cube is drawn.
 fn reflected(dir: vec3<f32>, level: f32) -> vec3<f32> {
     if (frame.reflection.x == 0.0) {
-        if (sky_on()) {
-            return sky_reflected(dir, level / 7.0);
-        }
-        return sky(dir, 1.0);
+        return sky_reflected(dir, level / 7.0);
     }
-    if (LIGHTING && frame.reflection.z != 0.0) {
+    if (frame.reflection.z != 0.0) {
         return ungraded(surrounding_in(dir, level, car_cells()));
     }
     return ungraded(textureSampleLevel(reflection_cube, reflection_sampler, dir, level).rgb);
 }
 
-// Linear fog by the distance to the eye, covering at most `frame.fog_color.w`. Under fog (the section's or ours) with
-// `Enhance::lighting` the height fog alone (`height_fog.rs`), the same over the stage, the backdrop and the sky, so the
+// Linear fog by the distance to the eye, covering at most `frame.fog_color.w`. Under fog (the section's or ours)
+// the height fog alone (`height_fog.rs`), the same over the stage, the backdrop and the sky, so the
 // land fades into the sky as into a volume of fog, thinning with the height, rather than to an edge. The backdrop takes
 // it at its own distance, as the stage does: some of its tree lines stand 50 to 100 m from the road (122 Bruchsal).
 fn fogged(colour: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
-    let volume = LIGHTING && frame.enhance.x != 0.0 && frame.skylight.w != 0.0 && frame.height_fog.x > 0.0;
+    let volume = frame.skylight.w != 0.0 && frame.height_fog.x > 0.0;
     if (volume) {
-        if (camera_anchored()) {
-            return sky_misted(colour, normalize(world));
-        }
         let d = max(distance(world, frame.eye.xyz), 1e-3);
         let dir = (world - frame.eye.xyz) / d;
-        // With the volume, the whole-fog case keeps only the far part too: the cover past the range over the
-        // transmittance to it, as `height_fog_cover_beyond`.
-        if (VOLUMETRICS) {
-            let cover = clamp(height_fog_cover_at(world.y, d), 0.0, 1.0 - 1e-4);
-            let near = clamp(
-                height_fog_cover_at(frame.eye.y + dir.y * VOLUME_FAR, VOLUME_FAR), 0.0, 1.0 - 1e-4);
-            let beyond = select(1.0 - (1.0 - cover) / (1.0 - near), 0.0, d <= VOLUME_FAR);
-            return mix(colour, height_fog_light(dir, haze_colour(dir)), beyond);
-        }
-        return mix(colour, height_fog_light(dir, haze_colour(dir)), height_fog_cover_at(world.y, d));
+        // The volume holds the near part: the whole-fog case keeps only the far part, the cover past the range over
+        // the transmittance to it, as `height_fog_cover_beyond`.
+        let cover = clamp(height_fog_cover_at(world.y, d), 0.0, 1.0 - 1e-4);
+        let near = clamp(height_fog_cover_at(frame.eye.y + dir.y * VOLUME_FAR, VOLUME_FAR), 0.0, 1.0 - 1e-4);
+        let beyond = select(1.0 - (1.0 - cover) / (1.0 - near), 0.0, d <= VOLUME_FAR);
+        return mix(colour, height_fog_light(dir, haze_colour(dir)), beyond);
     }
-    let range = max(frame.fog_range.y - frame.fog_range.x, 1.0);
-    var f = vec3<f32>(clamp((distance(world, frame.eye.xyz) - frame.fog_range.x) / range, 0.0, 1.0));
-    var haze = frame.fog_color.rgb;
-    var seen = world;
-    if (frame.enhance.x != 0.0 && !camera_anchored()) {
-        // The physically based sky's haze is the section's own (`skylight::FOG_COVER`), so it replaces the linear fog.
-        // Otherwise never thinner than the linear fog, whose end hides what lies past it. A clear sky's haze takes the
-        // backdrop nearer than it lies (`sky_share`); fog takes it where it lies, so that it fades out behind the stage.
-        // The aerial table holds the overcast sky's haze too (lit by the deck, `cs_aerial`): without the sun the
-        // section's linear fog (its `FogEnd`, often under 1 km) veiled the far land in the horizon's white.
-        if (sky_on()) {
-            seen = sky_seen(world);
-            let h = sky_haze(seen);
-            f = h[0];
-            haze = h[1];
-        } else {
-            f = max(aerial(distance(world, frame.eye.xyz) / frame.fog_range.y), f);
-            haze = haze_colour(normalize(world - frame.eye.xyz));
-        }
-    }
-    let hazed = mix(colour, haze, frame.fog_color.w * f);
-    if (LIGHTING && frame.height_fog.x > 0.0 && !camera_anchored()) {
+    // The physically based sky's haze is the section's own (`skylight::FOG_COVER`), so it replaces the linear fog. A
+    // clear sky's haze takes the backdrop nearer than it lies (`sky_share`); fog takes it where it lies, so that it
+    // fades out behind the stage. The aerial table holds the overcast sky's haze too (lit by the deck, `cs_aerial`):
+    // without the sun the section's linear fog (its `FogEnd`, often under 1 km) veiled the far land in the horizon's
+    // white.
+    let seen = sky_seen(world);
+    let h = sky_haze(seen);
+    let haze = h[1];
+    let hazed = mix(colour, haze, frame.fog_color.w * h[0]);
+    if (frame.height_fog.x > 0.0) {
         return height_fogged(hazed, seen, haze);
     }
     return hazed;
-}
-
-// Aerial perspective (renderer addition, `Enhance::lighting`): the haze thickens exponentially from the eye rather than
-// linearly from the fog's start, reaching 90% of the linear fog's cover at its end (`AERIAL_DENSITY`), and blue fades first
-// (`EXTINCTION`), so the middle distance already softens and the far distance goes blue-grey. `fogged` keeps it at
-// least the linear fog's cover.
-const EXTINCTION: vec3<f32> = vec3<f32>(0.85, 1.0, 1.2);
-// Optical depth at the fog's end: 2.3 covers 90% of the linear fog's cover there.
-const AERIAL_DENSITY: f32 = 2.3;
-
-fn aerial(depth: f32) -> vec3<f32> {
-    return 1.0 - exp(-AERIAL_DENSITY * max(depth, 0.0) * EXTINCTION);
 }
 
 // The haze's colour along `dir`: the sky behind it at the horizon (so it matches the sky's gradient, warmer and
@@ -3337,7 +3173,7 @@ fn haze_colour(dir: vec3<f32>) -> vec3<f32> {
         let phase = (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * mu, 1.5) / 12.0;
         let light = sunlight();
         // With the physically based sky, none once the sun has set: `frame.sun` is then toward the moon.
-        let up = select(1.0, smoothstep(-0.02, 0.03, frame.skylight.y), sky_on());
+        let up = smoothstep(-0.02, 0.03, frame.skylight.y);
         colour = colour + 0.25 * min(phase, 2.0) * up * light / max(max(light.r, light.g), light.b);
     }
     return colour;
@@ -3369,7 +3205,7 @@ fn vs_sky(@builtin(vertex_index) i: u32) -> SkyOut {
     return out;
 }
 
-// The view direction from the rotation-only (camera-anchored) clip matrix: the fog colour at and below the horizon,
+// The view direction from the rotation-only clip matrix: the fog colour at and below the horizon,
 // the zenith colour overhead, and a soft glow toward the sun under a clear sky.
 @fragment
 fn fs_sky(v: SkyOut) -> @location(0) vec4<f32> {
@@ -3380,18 +3216,18 @@ fn fs_sky(v: SkyOut) -> @location(0) vec4<f32> {
     // past the backdrop (from a crest, or over the photo panoramas some stages stand round the stage, 462 Odry): the
     // horizon's light goes on there instead, as without them, and no stars, moon or sun.
     var base = sky(dir, 0.0);
-    if (sky_on() && dir.y < SKY_HORIZON) {
+    if (dir.y < SKY_HORIZON) {
         base = sky_light(normalize(vec3<f32>(dir.x, SKY_HORIZON, dir.z)));
     }
     var colour: vec3<f32>;
     if (frame.haze.x == 1.0) {
-        colour = cloud_volume_over(base, v.ndc);
+        colour = cloud_volume_over(base, dir);
     } else if (frame.haze.x == 2.0) {
         colour = cloud_dome_over(base, dir);
     } else {
         colour = base;
     }
-    if (LIGHTING && frame.height_fog.x > 0.0) {
+    if (frame.height_fog.x > 0.0) {
         colour = sky_misted(colour, dir);
     }
     return vec4<f32>(graded(colour), 1.0);
@@ -3418,14 +3254,10 @@ fn sky(dir: vec3<f32>, ground: f32) -> vec3<f32> {
         // around it, as a camera sees the sun.
         let toward = max(mu, 0.0);
         var glow = 0.9 * pow(toward, 3000.0) + 0.3 * pow(toward, 200.0);
-        var disc = smoothstep(0.99988, 0.99993, mu);
-        var shown = mix(vec3<f32>(1.0), sun_colour, 0.25) * 1.5 * SUN_HDR;
-        if (sky_on()) {
-            disc = sun_disc(mu);
-            shown = ungraded(capped(PI * frame.day_sun.rgb / SUN_SOLID_ANGLE));
-        }
-        // With the physically based sky, the sun's true elevation: no disc once it has set, and the light is the moon's.
-        if (sky_on() && frame.skylight.y < -0.005) {
+        var disc = sun_disc(mu);
+        let shown = ungraded(capped(PI * frame.day_sun.rgb / SUN_SOLID_ANGLE));
+        // The sun's true elevation: no disc once it has set, and the light is the moon's.
+        if (frame.skylight.y < -0.005) {
             glow = 0.0;
             disc = 0.0;
             if (moon_up()) {
@@ -3527,60 +3359,12 @@ fn sky_light(dir: vec3<f32>) -> vec3<f32> {
         return night_sky_light(dir);
     }
     // The tables hold the overcast sky too (`overcast_light` in `skylight.wgsl`).
-    if (sky_on()) {
-        return sky_table_light(dir);
-    }
-    let up = clamp(dir.y, 0.0, 1.0);
-    let to_sun = -frame.sun.xyz;
-    let mu = clamp(dot(dir, to_sun), -1.0, 1.0);
-    if (frame.sun.w == 0.0) {
-        return frame.fog_color.rgb * (1.0 + 0.1 * sqrt(up) + 0.12 * pow(max(mu, 0.0), 6.0));
-    }
-    let horizon = mix(frame.fog_color.rgb, vec3<f32>(1.0), 0.5);
-    let relative = daylight(up, mu, to_sun.y);
-    var colour = mix(horizon, frame.zenith.rgb, pow(up, 0.45)) * (0.85 + 0.15 * min(relative, 3.0));
-    // Below the horizon (the backdrop of the car shown alone) the haze stays the plain horizon colour.
-    colour = mix(colour, mix(horizon, frame.fog_color.rgb, 0.5), clamp(-dir.y * 4.0, 0.0, 1.0));
-    let light = sunlight();
-    let sun_colour = light / max(max(light.r, light.g), light.b);
-    let warmth = 0.6 * clamp((relative - 2.0) / 6.0, 0.0, 1.0) * (1.0 - clamp(to_sun.y, 0.0, 1.0));
-    colour = mix(colour, colour * sun_colour, warmth);
-    // At dusk (`relight.rs`, ours) the sky dims and turns bluer with the ambient light, less toward the sun.
-    let level = frame.relight_light.w * frame.dusk.rgb;
-    return colour * mix(level, vec3<f32>(1.0), 0.6 * pow(max(mu, 0.0), 4.0) * (1.0 - up));
-}
-
-const TURBIDITY: f32 = 2.5;
-
-// The Perez sky distribution with coefficients A to E, for a view at zenith cosine `cos_theta` and angle `gamma` from
-// the sun.
-fn perez(cos_theta: f32, gamma: f32, a: f32, b: f32, c: f32, d: f32, e: f32) -> f32 {
-    let cos_gamma = cos(gamma);
-    return (1.0 + a * exp(b / max(cos_theta, 0.01))) * (1.0 + c * exp(d * gamma) + e * cos_gamma * cos_gamma);
-}
-
-// Preetham's sky luminance for a view with sine of elevation `up` and cosine `mu` to the sun, relative to the zenith's,
-// for a sun at elevation sine `sun_up`: 1 overhead, about 2 at the horizon and 4 to 10 next to the sun.
-fn daylight(up: f32, mu: f32, sun_up: f32) -> f32 {
-    let t = TURBIDITY;
-    let a = 0.1787 * t - 1.4630;
-    let b = -0.3554 * t + 0.4275;
-    let c = -0.0227 * t + 5.3251;
-    let d = 0.1206 * t - 2.5771;
-    let e = -0.0670 * t + 0.3703;
-    let sun_zenith = min(acos(clamp(sun_up, 0.0, 1.0)), 1.55);
-    return perez(up, acos(mu), a, b, c, d, e) / perez(1.0, sun_zenith, a, b, c, d, e);
+    return sky_table_light(dir);
 }
 
 // The colour of the sunlight after crossing the air toward the sun: Rayleigh optical depths for red, green and blue
 // (5.8, 13.5 and 33.1 per 1000 km over an 8 km scale height) and a little grey haze, over the Kasten and Young air
 // mass.
 fn sunlight() -> vec3<f32> {
-    if (sky_on()) {
-        return sky_table_sunlight();
-    }
-    let y = clamp(-frame.sun.y, 0.0, 1.0);
-    let elevation = degrees(asin(y));
-    let mass = 1.0 / (y + 0.50572 * pow(elevation + 6.07995, -1.6364));
-    return exp(-vec3<f32>(0.076, 0.138, 0.295) * mass);
+    return sky_table_sunlight();
 }

@@ -245,7 +245,7 @@ fn texel_colour(car: &Car, mesh: &rbr_render::stage::Mesh, draws: &[&rbr_render:
         let texture = car.textures.get(&draw.state.textures[0]?)?;
         let Some(Image::Dds(bytes)) = &texture.image else { continue };
         let dds = rbr_formats::dds::parse(bytes).ok()?;
-        let rgba = rbr_render::upscale::decompress(dds.format, dds.data, dds.width, dds.height);
+        let rgba = rbr_image::dds_level_rgba(dds.format, dds.data, dds.width, dds.height);
         for t in mesh.indices[draw.indices.clone()].chunks_exact(3) {
             let uv = t.iter().map(|&i| glam::Vec2::from(mesh.vertices[i as usize].uv0)).sum::<glam::Vec2>() / 3.0;
             let x = (uv.x.rem_euclid(1.0) * dds.width as f32) as usize % dds.width as usize;

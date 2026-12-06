@@ -1,11 +1,6 @@
-// The physically based sky in the stage shader (renderer addition, `Enhance::lighting`, ours), appended to
-// `shader.wgsl`: the tables `skylight.wgsl` fills (`skylight.rs`) read back. The sky's light, the haze between the eye
-// and the stage, the sunlight's colour, and the sky's irradiance and blurred reflection for the lit draws. By day under
-// clear sections only (`frame.skylight.x`); under an overcast sky (`UseFog`) the sky keeps the fog's colour, and the
-// irradiance and the cube follow it.
-
-// True with `Enhance::lighting` (a pipeline override, so that the frame without it is built as before).
-override LIGHTING: bool = false;
+// The physically based sky in the stage shader (ours), appended to `shader.wgsl`: the tables `skylight.wgsl` fills
+// (`skylight.rs`) read back. The sky's light, the haze between the eye and the stage, the sunlight's colour, and the
+// sky's irradiance and blurred reflection for the lit draws; the tables hold the overcast sky too.
 
 struct SkyTables {
     // The irradiance as nine spherical harmonics, relative to an up-facing surface's (luminance 1).
@@ -28,8 +23,6 @@ const SKY_PI: f32 = 3.14159265;
 const SKY_AERIAL_REACH: f32 = 12.0;
 // The sky cube's blurriest level (`skylight::CUBE_LEVELS` - 1).
 const SKY_CUBE_TOP: f32 = 5.0;
-// The game's cloud faces' light under the physically based sky (`CLOUD_LIGHT` in `shader.wgsl` otherwise).
-const SKY_CLOUD_LIGHT: f32 = 1.7;
 // How far the mist the sky takes reaches, metres: about the backdrop's foot under a clear sky; under fog all the way, so
 // that the sky is what the farthest land fades into (`sky_mist_reach`).
 const SKY_BACKDROP: f32 = 3000.0;
@@ -46,14 +39,7 @@ fn sky_mist_reach() -> f32 {
 // here, exactly as without it.
 fn sky_misted(colour: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
     let sky = sky_light(normalize(vec3<f32>(dir.x, clamp(dir.y, 0.02, 0.3), dir.z)));
-    if (VOLUMETRICS) {
-        return mix(colour, height_fog_light(dir, sky), height_fog_cover(dir, sky_mist_reach()));
-    }
-    return height_mist(colour, dir, sky_mist_reach(), sky);
-}
-
-fn sky_on() -> bool {
-    return LIGHTING && frame.skylight.x != 0.0;
+    return mix(colour, height_fog_light(dir, sky), height_fog_cover(dir, sky_mist_reach()));
 }
 
 // The tables' coordinates of a stage-space direction: azimuth from the sun's, and the elevation squeezed toward the
@@ -187,14 +173,11 @@ fn height_fog_cover_at(height: f32, distance: f32) -> f32 {
 // elevation) the moon's lobe while it is up (`frame.sun` is then toward it, and the sky its moonlit sky).
 fn height_fog_light(dir: vec3<f32>, sky: vec3<f32>) -> vec3<f32> {
     var scatter = select(MIST_SKY.x, MIST_SKY.y, frame.skylight.w != 0.0);
-    if (frame.sun.w != 0.0 && (frame.night.x == 0.0 || sky_on())) {
+    if (frame.sun.w != 0.0) {
         let mu = dot(dir, -frame.sun.xyz);
         let b = 1.0 + MIST_G * MIST_G - 2.0 * MIST_G * mu;
         let phase = (1.0 - MIST_G * MIST_G) / (b * sqrt(b));
-        var up = 1.0;
-        if (sky_on()) {
-            up = select(smoothstep(-0.02, 0.03, frame.skylight.y), frame.moon_disc.w, moon_up());
-        }
+        let up = select(smoothstep(-0.02, 0.03, frame.skylight.y), frame.moon_disc.w, moon_up());
         scatter = scatter + MIST_SUN * min(phase, 4.0) * up;
     }
     return sky * scatter;
@@ -218,10 +201,7 @@ fn height_fog_cover_beyond(dir: vec3<f32>, distance: f32) -> f32 {
 }
 
 fn height_mist(colour: vec3<f32>, dir: vec3<f32>, distance: f32, sky: vec3<f32>) -> vec3<f32> {
-    if (VOLUMETRICS) {
-        return mix(colour, height_fog_light(dir, sky), height_fog_cover_beyond(dir, distance));
-    }
-    return mix(colour, height_fog_light(dir, sky), height_fog_cover(dir, distance));
+    return mix(colour, height_fog_light(dir, sky), height_fog_cover_beyond(dir, distance));
 }
 
 // `fogged`'s height fog over the hazed colour at `world`, lit by the haze's light `haze`.

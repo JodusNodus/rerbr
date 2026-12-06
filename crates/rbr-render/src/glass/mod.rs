@@ -32,7 +32,7 @@ pub use mud::Mud;
 
 use std::collections::BTreeMap;
 
-use glam::{Mat3, Mat4, Vec2, Vec3};
+use glam::{Mat3, Vec2, Vec3};
 use rbr_formats::data::Data;
 use rbr_formats::sgc;
 
@@ -40,7 +40,7 @@ use crate::car;
 use crate::coords;
 use crate::damage::{self, MeshDamage};
 use crate::parallel::in_parallel;
-use crate::stage::{Bounds, Draw, DrawState, Mesh, StageTexture, TextureRef, Vertex};
+use crate::stage::{Mesh, StageTexture, TextureRef};
 use model::{Glass, Wiper};
 
 /// The windscreen and wiper parts of the interior set, and of the exterior set.
@@ -211,22 +211,6 @@ impl Windscreen {
     pub fn at_fraction(&self, f: Vec2) -> Vec3 {
         let [lo, hi] = self.bounds;
         self.point(lo + (hi - lo) * f.clamp(Vec2::ZERO, Vec2::ONE), 0.0)
-    }
-
-    /// The chart's mean plane over its bounds, by model space to stage space `to_stage`, facing the cabin: the
-    /// windscreen as a mirror (`renderer::mirrors`). Its reflected view starts at the glass's innermost point: the
-    /// curved glass's edges lie inside the mean plane, and from it the bonnet's rear strip beyond the glass showed in
-    /// the cabin's reflection (M3 E36, golden sun: a bright yellow band over the dash).
-    pub fn mirror(&self, to_stage: Mat4) -> crate::mirrors::Placed {
-        let [lo, hi] = self.bounds;
-        let corner = |x: f32, y: f32| to_stage.transform_point3(self.origin + self.axes[0] * x + self.axes[1] * y);
-        let innermost = self.heights.iter().flatten().fold(0.0f32, |least, &h| least.min(h));
-        crate::mirrors::Placed {
-            corners: [corner(lo.x, lo.y), corner(hi.x, lo.y), corner(hi.x, hi.y), corner(lo.x, hi.y)],
-            normal: -to_stage.transform_vector3(self.axes[2]).normalize(),
-            past: crate::mirrors::NEAR_PAST + innermost,
-            side: false,
-        }
     }
 
     /// The chart's width over its height.
@@ -487,67 +471,6 @@ struct Corner {
     edge: f32,
 }
 
-/// How far the bulkhead ([`bulkhead`]) hangs below the windscreen's foot, metres.
-const BULKHEAD_DEPTH: f32 = 0.6;
-/// The bulkhead's vertex colour over the face it copies: the dark of the cabin behind the dash.
-const BULKHEAD_COLOUR: [u8; 4] = [10, 10, 10, 255];
-
-/// The bulkhead under the windscreen (ours) for the interior set `meshes` (model space, `damage` per mesh): a dark
-/// strip hanging from the glass's foot, drawn as the set's first opaque lit face, in the windscreen's reflection only
-/// ([`Renderer::set_reflected_only`]). The sets leave gaps between the dash and the glass that the driver never sees
-/// past; the reflection does, and showed the road under the car and the sky through them (Clio Rally3, Wythop). On
-/// an upright windscreen it hangs in front of the footwell (Escort Mk II). `None` without a windscreen part.
-pub fn bulkhead(meshes: &[Mesh], damage: &[MeshDamage]) -> Option<Mesh> {
-    let front = damage::window_slot(WINDSCREEN)?;
-    let triangles: Vec<[Vec3; 3]> = (meshes.iter().zip(damage))
-        .filter(|(_, d)| d.window == Some(front))
-        .flat_map(|(mesh, _)| {
-            mesh.indices
-                .chunks_exact(3)
-                .map(|t| [t[0], t[1], t[2]].map(|i| Vec3::from(mesh.vertices[i as usize].position)))
-        })
-        .collect();
-    let w = Windscreen::new(&triangles)?;
-    let lit = |draw: &&Draw| draw.state.shade.is_some_and(|shade| !shade.glass()) && !draw.state.blend;
-    let (source, draw) = meshes.iter().find_map(|mesh| Some((mesh, mesh.draws.iter().find(lit)?)))?;
-    // The glass's foot: a cell below each column's lowest cell on the glass, so that it reaches past where the glass
-    // ends between the grid's cells.
-    let [lo, hi] = w.bounds;
-    let cell = (hi - lo) / Vec2::new(GRID[0] as f32, GRID[1] as f32);
-    let foot: Vec<Vec3> = (0..GRID[0])
-        .filter_map(|x| {
-            let i = (0..GRID[1]).map(|y| y * GRID[0] + x).find(|&i| w.heights[i].is_some())?;
-            let at = cell_centre([lo, hi], i) - Vec2::new(0.0, cell.y * 1.5);
-            Some(w.origin + w.axes[0] * at.x + w.axes[1] * at.y + w.axes[2] * w.heights[i]?)
-        })
-        .collect();
-    if foot.len() < 2 {
-        return None;
-    }
-    // Facing the cabin (the model's back is `+z`), both sides drawn; one of the copied face's vertices, which with the
-    // cabin light's bake (`car::cabin::bake`, run before) sees no sky, as the dark behind the dash.
-    let mut like = source.vertices[source.indices[draw.indices.start] as usize];
-    if like.specular[1] >= car::cabin::INTERIOR {
-        like.specular[2] = 1.0;
-    }
-    let vertex = |p: Vec3| Vertex { position: p.to_array(), color: BULKHEAD_COLOUR, normal: [0.0, 0.0, 1.0], ..like };
-    let vertices: Vec<Vertex> =
-        foot.iter().flat_map(|&p| [vertex(p), vertex(p + Vec3::NEG_Y * BULKHEAD_DEPTH)]).collect();
-    let indices: Vec<u32> = (0..foot.len() as u32 - 1)
-        .flat_map(|k| [2 * k, 2 * k + 1, 2 * k + 2, 2 * k + 2, 2 * k + 1, 2 * k + 3])
-        .collect();
-    let (low, high) =
-        vertices.iter().fold((Vec3::MAX, Vec3::MIN), |(l, h), v| (l.min(v.position.into()), h.max(v.position.into())));
-    let draw = Draw { indices: 0..indices.len(), state: DrawState { cull_back: false, ..draw.state }, ..draw.clone() };
-    Some(Mesh {
-        bounds: Some(Bounds { center: (low + high) * 0.5, half_extent: (high - low) * 0.5 }),
-        vertices,
-        indices,
-        draws: vec![draw],
-        ..source.clone()
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::mud::pane_cells;
@@ -662,62 +585,5 @@ mod tests {
         let cells = pane_cells(&glass, &w, &film_corners(&glass, &w), &samples, 0.0);
         let packed = |d: &gpu::Drop| (0..25).map(|k| (d.tint[k / 8] >> (4 * (k % 8))) & 15).collect::<Vec<_>>();
         assert!(cells.iter().map(packed).any(|s| s.contains(&1) && s.contains(&13)), "strip 1/15, clear 13/15");
-    }
-
-    #[test]
-    fn the_bulkhead_hangs_from_the_windscreen_s_foot_as_the_cabin_s_first_lit_face() {
-        use crate::stage::{Address, Anchor, FaceRole, Layer, Lod, Shade};
-        use bytemuck::Zeroable;
-        let mesh = |triangles: &[[Vec3; 3]], blend: bool, shade: Option<Shade>| {
-            let vertices: Vec<Vertex> = triangles
-                .iter()
-                .flatten()
-                .map(|&p| Vertex { position: p.into(), color: [200; 4], ..Vertex::zeroed() })
-                .collect();
-            let state = DrawState {
-                textures: [None, None],
-                shadow: None,
-                address: [Address::Wrap; 2],
-                second_texture: false,
-                alpha_ref: None,
-                mip_bias: false,
-                ground: false,
-                grass: None,
-                cull_back: true,
-                blend,
-                depth_test: true,
-                depth_write: !blend,
-                shade,
-                specular: None,
-                surface: None,
-            };
-            Mesh {
-                layer: Layer::Solid,
-                anchor: Anchor::World,
-                bounds: None,
-                cell: None,
-                indices: (0..vertices.len() as u32).collect(),
-                draws: vec![Draw { indices: 0..vertices.len(), state, lod: Lod::Always }],
-                vertices,
-                sun_cascades: true,
-            }
-        };
-        let up = Vec3::new(0.0, 0.53, 0.85) * 0.8;
-        let (a, b) = (Vec3::new(0.7, 0.72, -2.13), Vec3::new(-0.7, 0.72, -2.13));
-        let glass = mesh(
-            &[[a, b, b + up], [a, b + up, a + up]],
-            true,
-            Some(Shade { role: FaceRole::Glass, ..Shade::default() }),
-        );
-        let dash = mesh(&[[Vec3::ZERO, Vec3::X, Vec3::Z]], false, Some(Shade::default()));
-        let windscreen = MeshDamage { window: damage::window_slot(WINDSCREEN), ..MeshDamage::default() };
-        let hung = bulkhead(&[glass.clone(), dash], &[windscreen, MeshDamage::default()]).unwrap();
-        let (top, bottom) = (hung.vertices[0].position, hung.vertices[1].position);
-        assert!((top[1] - 0.72).abs() < 0.03 && (top[2] + 2.13).abs() < 0.05, "at the foot: {top:?}");
-        assert!((bottom[1] - (top[1] - BULKHEAD_DEPTH)).abs() < 1e-5 && bottom[2] == top[2], "straight down");
-        let draw = &hung.draws[0];
-        assert!(!draw.state.blend && !draw.state.cull_back && draw.indices == (0..hung.indices.len()));
-        assert_eq!(hung.vertices[0].color, BULKHEAD_COLOUR);
-        assert!(bulkhead(&[glass], &[MeshDamage::default()]).is_none(), "no windscreen part");
     }
 }

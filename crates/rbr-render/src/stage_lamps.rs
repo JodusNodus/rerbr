@@ -8,7 +8,7 @@
 //! (`stage_lamps_pass`); the sprites, the game's painted beams, are no longer drawn (`Renderer::set_stage_lamps`).
 
 use crate::foliage::test_texels;
-use crate::stage::{Anchor, Stage, TextureRef, Vertex};
+use crate::stage::{Stage, TextureRef, Vertex};
 use glam::{Vec2, Vec3};
 use std::collections::HashMap;
 
@@ -131,9 +131,6 @@ pub fn take(stage: &mut Stage) -> Vec<StageLamp> {
     let mut shapes: HashMap<TextureRef, Option<Shape>> = HashMap::new();
     let mut found: Vec<StageLamp> = Vec::new();
     for m in 0..stage.meshes.len() {
-        if stage.meshes[m].anchor != Anchor::World {
-            continue;
-        }
         let mut kept = Vec::with_capacity(stage.meshes[m].draws.len());
         for draw in std::mem::take(&mut stage.meshes[m].draws) {
             let Some((texture, shape)) = sprite(stage, &mut shapes, &draw.state) else {
@@ -201,7 +198,7 @@ fn sprite_shape(stage: &Stage, texture: TextureRef) -> Option<Shape> {
 
 /// Whether a draw's state is a light sprite's: an object's alpha-tested draw with one texture (not the ground's).
 fn is_sprite_state(state: &crate::stage::DrawState) -> bool {
-    state.alpha_ref.is_some() && state.textures[1].is_none() && state.shade.is_none() && state.shadow.is_none()
+    state.alpha_ref.is_some() && state.textures[1].is_none() && state.shade.is_none()
 }
 
 /// The lamp of one sprite triangle: the world point at the texture's peak uv when the triangle holds it.

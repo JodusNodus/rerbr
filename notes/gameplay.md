@@ -34,7 +34,7 @@ and `poll/wine.rs` (Proton path, G923 lattice, rest values); NGP additions in `c
   The game flips a settling axis's 0 to 1 (pedal pinned until touched), and a released button's or the combined
   axis's part too. Settled axes are unchanged. Tests: `an_inverted_pedal_reads_zero_until_it_has_moved_twice`,
   `invert_leaves_a_button_pedal_alone`.
-- Ours, not the game's: the live poll (`rbr_render::devices::Input`) ends an axis's settling at once when its device has
+- Ours, not the game's: the live poll (`rbr_input::devices::Input`) ends an axis's settling at once when its device has
   reported it (`Joysticks::first`: SDL's `SDL_GetJoystickAxisInitialState` off Linux, evdev's changed-or-`actual` on
   it). An unreported axis holds the centre placeholder, which the settling exists to wait out; a device that reports
   only on change used to need two moves before its first press counted. Test: `a_settled_axis_reads_at_once`.
@@ -59,7 +59,7 @@ NGP's handler (`CarControl::ngp`); a replay entry still goes through the quantiz
 `ControlPath`, the single-step gate and the unread event copies (`generated_control`, `checkpoint`, `marker_fired`,
 `time_card`, `elapsed`, `clock`) are removed.
 
-- RSF renames the install's file to `PC_InputFilter.ini.bak`, leaving the built-in grid, whose digital steering runs at a tenth of the retail file's rates (not in code).
+- RSF renames the install's file to `PC_InputFilter.ini.bak`, leaving the built-in grid, whose digital steering runs at a tenth of the retail file's rates. Live play always takes the built-in grid and never reads the file (user, 2026-12-02); keys and stick get our rates (`--key-steering`, `--stick-steering`, steering-input.md).
 - Live play takes the profile grid from `--saves`/`--profile` on the NGP path only; FRM1 holds the payload after the filter, so `--boot` never runs it.
 
 ## Stage states
@@ -105,7 +105,7 @@ byte again).
 ## Scripted events
 
 Gameplay effects in `stage.rs`/`game.rs` (HELPCALL path, `CSigCarProblem`, stuck test) and
-`rbr_render::characters::scripted` (flip spectators, helicopter, bird hit, marshals); randomness in the race clock
+`rbr_render::characters::scripted` (flip spectators, bird hit, marshals) and `rbr_render::rescue` (our helicopter); randomness in the race clock
 path (`--seed` is the viewer's). Evidence drives: `drive-rcv-help-corolla-34`, `-stuck-206-64`,
 `-retire-impreza00-45` (checks in `rbr-gameplay/tests/race_clock_peek.rs`,
 `rbr-render/tests/scripted_data.rs`).

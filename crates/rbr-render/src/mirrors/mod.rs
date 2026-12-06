@@ -18,7 +18,7 @@ use glam::{Mat4, Vec2, Vec3, Vec4};
 use std::collections::HashMap;
 
 /// How often the dynamic reflections are updated (`viewer --reflection-rate`, the launcher's "Reflection updates"):
-/// the mirrors', the windscreen's and the surroundings cube's.
+/// the mirrors', the windscreen's and the surroundings cube's; or [`Rate::OFF`], none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rate(u32);
 
@@ -30,27 +30,33 @@ impl Default for Rate {
 }
 
 impl Rate {
-    /// The rates offered, in the launcher's order: every frame, every 2nd, every 3rd.
-    pub const ALL: [Rate; 3] = [Rate(1), Rate(2), Rate(3)];
+    /// The rates offered, in the launcher's order: every frame, every 2nd, every 3rd, off.
+    pub const ALL: [Rate; 4] = [Rate(1), Rate(2), Rate(3), Rate::OFF];
+    /// No live reflections (the Low preset's): the surroundings cube is never drawn, so the car's paint and glass
+    /// reflect the probes baked at load, and the mirrors are off (they show the sky).
+    pub const OFF: Rate = Rate(0);
 
-    /// `1`, `2` or `3`.
+    /// `1`, `2`, `3` or `off`.
     pub fn parse(text: &str) -> Option<Rate> {
         Rate::ALL.into_iter().find(|rate| rate.name() == text)
     }
 
     /// Its [`Rate::parse`] name.
     pub fn name(self) -> String {
-        self.0.to_string()
+        match self {
+            Rate::OFF => "off".to_owned(),
+            Rate(n) => n.to_string(),
+        }
     }
 
-    /// The frames between one update and the next (1 to 3).
+    /// The frames between one update and the next (1 to 3; 0 when [`Rate::OFF`]).
     pub fn every(self) -> u32 {
         self.0
     }
 
-    /// This rate, but no more often than every `n`th frame.
-    pub fn at_most_every(self, n: u32) -> Rate {
-        Rate(self.0.max(n))
+    /// Whether it is [`Rate::OFF`].
+    pub fn off(self) -> bool {
+        self == Rate::OFF
     }
 
     /// Whether item `index` is drawn on frame `frame`: the items take turns.
@@ -502,7 +508,7 @@ pub struct View {
     /// glass's box on screen, flipped left to right (so that the reflection keeps the triangles' winding) and with
     /// its near plane on the glass.
     pub view_projection: Mat4,
-    /// The same for the camera-anchored draws (the main view's turned only).
+    /// The same for the sky's draw (the main view's turned only).
     pub sky_view_projection: Mat4,
     /// The glass's box on the main view's screen, in pixels (at most [`MOST`], and as dense as [`DENSEST`]): its texture's
     /// size.
@@ -520,7 +526,7 @@ const STEP: u32 = 32;
 /// drawn as on this one and magnified (at 4K two thirds of its pixels' side, the passes being mostly fill).
 pub const DENSEST: u32 = 1440;
 
-/// The view of the glass `placed`, from the main view `view_projection` (and its camera-anchored `sky_view_projection`)
+/// The view of the glass `placed`, from the main view `view_projection` (and its sky's `sky_view_projection`)
 /// drawn at `screen` pixels, its image at `resolution` times the screen's density (the reflection resolution,
 /// [`ReflectionScale::fraction`](crate::renderer::ReflectionScale::fraction)): `None` when the glass is behind the eye,
 /// turned away, or off screen.

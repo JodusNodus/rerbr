@@ -91,6 +91,8 @@ pub enum Page {
     Graphics,
     /// The install folder, the physics, the telemetry and the advanced paths.
     Settings,
+    /// The first start's last step (`welcome`): what is still needed to drive; no sidebar, in no group.
+    Welcome,
 }
 
 impl Page {
@@ -140,8 +142,6 @@ impl Page {
     }
 }
 
-/// The width of the fields' labels, the same on every section.
-const LABEL: f32 = 130.0;
 /// A dropdown choice: every value offered, its settings word and its label; parsing searches the offered words.
 /// (Switch and Present parse case-insensitively, and Rate's word is not a static table, so those three keep
 /// their own parsing and use [`combo`] with an explicit label.)
@@ -190,11 +190,6 @@ pub fn start_button(label: &str) -> kit::PrimaryButton<'_> {
     kit::primary_button(label, None)
 }
 
-/// A section's fields: a label and its field a row, the labels lined up across sections.
-pub fn fields<R>(ui: &mut egui::Ui, id: &str, rows: impl FnOnce(&mut egui::Ui) -> R) -> R {
-    egui::Grid::new(id).num_columns(2).spacing([16.0, 8.0]).min_col_width(LABEL).show(ui, rows).inner
-}
-
 /// Why Start cannot run, and what fixes it.
 #[derive(Clone, PartialEq)]
 pub struct Issue {
@@ -224,13 +219,13 @@ impl Fix {
 }
 
 /// What the launcher says without NGP's archive.
-pub const NO_NGP: &str = "This game folder has no NGP; ReRBR needs NGP 7.4.778.";
+pub const NO_NGP: &str = "No NGP in your sources; ReRBR needs NGP 7.4.778.";
 /// Why ReRBR needs NGP 7.4.778 and what its download changes, under the Settings page's NGP row.
 pub const NGP_WHY: &str = "ReRBR's physics is verified against NGP 7.4.778 only. Its download keeps NGP.dll and \
                            physics.rbz in ReRBR's folder; nothing installed changes.";
 /// What the launcher says without a car NGP drives.
 pub const NO_CARS: &str = "No cars yet. Download cars from gvrc.de's NGP car packs on Library > Cars, or \
-                          choose a game folder with community cars.";
+                          add a source with community cars (Sources in Settings > General).";
 /// What the player sees when the viewer or `rbr-standalone` is missing; the paths go to the log
 /// ([`Form::log_missing_programs`]).
 const INCOMPLETE: &str = "ReRBR is incomplete: its driving window or physics program is missing. Reinstall ReRBR.";
@@ -245,7 +240,7 @@ impl Form {
     }
 
     /// The viewer and `rbr-standalone`, when missing.
-    fn missing_programs(&self) -> impl Iterator<Item = &Path> {
+    pub(crate) fn missing_programs(&self) -> impl Iterator<Item = &Path> {
         [&self.paths.viewer, &self.paths.standalone].into_iter().map(|p| p.as_path()).filter(|p| !p.is_file())
     }
 
@@ -366,7 +361,7 @@ impl Form {
         self.controls.poll(&mut self.bindings, running);
         // The first start with a gamepad and nothing bound to it: the Controls page is shown, once the game
         // is ready to drive (Settings says what it lacks first).
-        if !running && self.readiness().is_none() && self.controls.offer(&self.bindings) {
+        if !running && self.page != Page::Welcome && self.readiness().is_none() && self.controls.offer(&self.bindings) {
             self.page = Page::Controls;
         }
         // While the viewer runs the window wakes only for its exit (`POLL`): the car turntable stands still and the
@@ -386,7 +381,6 @@ impl Form {
         let old_telemetry = self.telemetry_udp.clone();
         let old_head_gasket = (self.head_gasket, self.physics);
         let old_car_picks = (self.gearboxes.clone(), self.skins.chosen.clone());
-        let old_folder = self.install_folder.clone();
         let old_recent = (self.recent_cars.clone(), self.recent_maps.clone(), self.favourite_maps.clone());
         let old_codriver =
             (self.codriver, self.codriver_voice.clone(), self.codriver_style.clone(), self.codriver_pack.clone());
@@ -394,7 +388,8 @@ impl Form {
         let browsers_open = (self.stage_browser.open, self.car_browser.open, self.circuit_browser.open);
         let old_circuit = (self.circuit.map, self.circuit.laps);
         let readiness = self.readiness();
-        if let Some(page) = self.nav_ui(ctx) {
+        let nav = if self.page == Page::Welcome { None } else { self.nav_ui(ctx) };
+        if let Some(page) = nav {
             if page == Page::Replays {
                 self.replays.refresh(&self.here());
             }
@@ -458,7 +453,6 @@ impl Form {
             || old_head_gasket != (self.head_gasket, self.physics)
             || old_car_picks != (self.gearboxes.clone(), self.skins.chosen.clone())
             || old_graphics != self.graphics_key()
-            || old_folder != self.install_folder
             || old_recent != (self.recent_cars.clone(), self.recent_maps.clone(), self.favourite_maps.clone())
             || old_codriver
                 != (self.codriver, self.codriver_voice.clone(), self.codriver_style.clone(), self.codriver_pack.clone())
@@ -527,6 +521,7 @@ impl Form {
             Page::Stages => self.stages_page(ui),
             Page::Codrivers => self.codrivers_page(ui),
             Page::Import => self.import_page(ui),
+            Page::Welcome => self.welcome_page(ui),
             Page::Settings | Page::Controls | Page::Graphics => {
                 if let Some(page) = self.settings_header(ui) {
                     self.page = page;

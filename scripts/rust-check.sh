@@ -11,7 +11,7 @@
 # RUST_CHECK_ALL=1 checks every crate (the daily full run).
 # The tests read RBR_DATA, RBR_PATCH, RBR_RECORDINGS and the others in docs/development.md "Set up"; unset, the tests
 # that need them skip, and the first line names them.
-# When rbr-render is checked, input_check replays every RSF session in $RBR_RECORDINGS/rsf that has a profile and car
+# When rbr-input is checked, input_check replays every RSF session in $RBR_RECORDINGS/rsf that has a profile and car
 # control calls (notes/verification.md, "Input chain check").
 # Usage: scripts/rust-check.sh
 set -uo pipefail
@@ -98,7 +98,7 @@ if [ ${#crates[@]} -gt 0 ]; then
     check test tests "${crates[@]}"
 fi
 input_sessions() {
-    cargo build -j "$jobs" --release -q -p rbr-render --bin input_check || return 1
+    cargo build -j "$jobs" --release -q -p rbr-input --bin input_check || return 1
     local session status
     for session in "$RBR_RECORDINGS"/rsf/*/; do
         target/release/input_check "$session"
@@ -106,7 +106,7 @@ input_sessions() {
         [ $status = 0 ] || [ $status = 3 ] || return 1
     done
 }
-if [ -d "${RBR_RECORDINGS:-}/rsf" ] && { [ "$all" = 1 ] || [[ " ${crates[*]} " == *" rbr-render "* ]]; }; then
+if [ -d "${RBR_RECORDINGS:-}/rsf" ] && { [ "$all" = 1 ] || [[ " ${crates[*]} " == *" rbr-input "* ]]; }; then
     export -f input_sessions; export jobs
     check input_check bash -c input_sessions
 fi

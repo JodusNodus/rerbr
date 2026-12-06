@@ -8,7 +8,6 @@
 //! texture index, `u32` index count and `u16` indices, `u32` vertex count and 44-byte vertices (position, normal, UV,
 //! 12 bytes unread), and a 12 byte trailer. Positions are the tree scaled into `x, z` in -1..1 and `y` in 0..1;
 //! `tree.ini` `WIDTH` is its full width and `HEIGHT` its height, in metres at a `size` of 1.
-use rbr_btb_writer::textures;
 use rbr_btb_writer::trees::{self as shared, Placed, Prototype, SourcePart};
 use std::collections::BTreeMap;
 use std::io::Read;
@@ -212,7 +211,7 @@ pub fn prototype(path: &Path) -> Result<Prototype, String> {
     // has 0.95 for a leaf albedo of 0.07). The pictures are lit by ReRBR as an ordinary texture is: relative to 0.3.
     let brightness =
         (value("SHADING", "BRIGHTNESS").and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.3) / 0.3).clamp(0.5, 4.);
-    let image = |name: &String| files.get(&name.to_lowercase()).and_then(|b| textures::decode(b));
+    let image = |name: &String| files.get(&name.to_lowercase()).and_then(|b| rbr_image::decode(b));
     let parts: Vec<_> = mesh
         .parts
         .iter()

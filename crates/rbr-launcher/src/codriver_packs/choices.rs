@@ -1,28 +1,31 @@
 //! The voice folders of every source (the RallySimFans install's plugin, each owned pack) as the Co-drivers page
-//! offers them: by language, then how they call the corners, then who speaks. A V3 pack installs one call style
-//! each (its corners file and its texts), so a folder calls as its source does: how the texts say the preview's
+//! offers them: by language, then who speaks, each in the style it speaks best. A V3 pack installs one call style
+//! each (its corners file and its texts), so a folder calls as its source's style does: how the texts say the preview's
 //! corners (`rbr_sound::preview::LADDER`), tightest to fastest ([`Ladder`]). The catalogue ([`catalog`]) names a
 //! folder's person and language; any other folder is a person of its own, in the language its path or its install
-//! names. Each folder is checked for the preview's corners in its source's style: one missing some is incomplete,
-//! one with none is left out. What the catalogue has and no source does is offered to get. Read at rescan, never
-//! per draw.
+//! names. Each folder is checked against every style of its source (`codriver::coverage`): it plays its best, and one
+//! with a take for under 60 % of any style's calls is incomplete; one with no take at all is left out. What the
+//! catalogue has and no source does is offered to get. Read at rescan, never per draw.
 
 use std::collections::HashMap;
 use std::path::Path;
 
 use rbr_formats::pacenote::codriver;
 use rbr_formats::stage_files;
+use rbr_sound::custom_codriver::DEFAULT_STYLE;
 use rbr_sound::preview::LADDER;
 
 use super::catalog::{self, Pack, PACKS};
+use super::{BUILTIN_PACK, FEW_CALLS};
 
-/// A voice source: an owned pack (none: the RallySimFans install), its plugin folder and voice folders, and the
-/// style and range set it plays.
+/// A voice source: an owned pack (none: the RallySimFans install), its plugin folder, voice folders and styles, the
+/// style chosen now (a tie keeps it) and the range set it plays.
 pub struct Source<'a> {
     pub pack: Option<&'a str>,
     pub dir: &'a Path,
     pub voices: &'a [String],
-    pub style: &'a str,
+    pub styles: &'a [String],
+    pub current: &'a str,
     pub ranges: &'a str,
 }
 
@@ -45,17 +48,6 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 3] = [Kind::Numbers, Kind::Hybrid, Kind::Words];
-
-    /// Its heading in the Calls list.
-    pub fn heading(self) -> &'static str {
-        match self {
-            Kind::Numbers => "Numbers",
-            Kind::Hybrid => "Numbers and words (hybrid)",
-            Kind::Words => "Words (descriptive)",
-        }
-    }
-
     /// Its name before a ladder.
     pub fn name(self) -> &'static str {
         match self {
@@ -154,9 +146,64 @@ fn ladder(calls: &codriver::Calls, strings: &HashMap<String, String>) -> Option<
     Some(Ladder { grades, said: said[said.len() - 2].to_owned() })
 }
 
-/// One voice folder of one source as the page offers it: who speaks it in which language, how its source calls the
-/// corners (none: its texts do not say them all), whether that is a simple version (only the plain grades, `Simple`
-/// in the folder's name), and how many of the preview's corners it has a recording for.
+/// Whether two ladders say the same grades (or neither says them all).
+fn same_grades(a: &Option<Ladder>, b: &Option<Ladder>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => a.same_grades(b),
+        (a, b) => a.is_none() && b.is_none(),
+    }
+}
+
+/// How a voice fits one style of its source: the calls (with the range set's) it has a take for, of how many, and
+/// how the style says the preview's corners.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Fit {
+    pub style: String,
+    pub have: usize,
+    pub total: usize,
+    pub ladder: Option<Ladder>,
+}
+
+impl Fit {
+    fn share(&self) -> f64 {
+        if self.total == 0 {
+            return 0.0;
+        }
+        self.have as f64 / self.total as f64
+    }
+
+    /// Whether the voice speaks the style: a take for at least [`FEW_CALLS`] of its calls.
+    pub fn good(&self) -> bool {
+        self.total > 0 && self.share() >= f64::from(FEW_CALLS)
+    }
+
+    pub fn same_grades(&self, other: &Fit) -> bool {
+        same_grades(&self.ladder, &other.ladder)
+    }
+
+    pub fn direction_first(&self) -> Option<bool> {
+        self.ladder.as_ref().map(Ladder::direction_first)
+    }
+}
+
+/// The fit a voice speaks best: the largest share of calls with a take; a tie keeps the style `current`, then the
+/// plugin's default style, then the first.
+pub fn best<'a>(fits: impl IntoIterator<Item = &'a Fit>, current: &str) -> Option<&'a Fit> {
+    let rank =
+        |f: &Fit| (f.share(), f.style.eq_ignore_ascii_case(current), f.style.eq_ignore_ascii_case(DEFAULT_STYLE));
+    let mut best: Option<&Fit> = None;
+    for fit in fits {
+        if best.is_none_or(|b| rank(fit).partial_cmp(&rank(b)) == Some(std::cmp::Ordering::Greater)) {
+            best = Some(fit);
+        }
+    }
+    best
+}
+
+/// One voice folder of one source as the page offers it: who speaks it in which language, the style it speaks best
+/// (`fit`) and how it fits each of its source's styles, how that style calls the corners (none: its texts do not say
+/// them all), whether it is a simple version (only the plain grades, `Simple` in the folder's name), and how many of
+/// the preview's corners it has a recording for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Choice {
     pub pack: Option<String>,
@@ -166,6 +213,8 @@ pub struct Choice {
     pub ladder: Option<Ladder>,
     pub simple: bool,
     pub corners: usize,
+    pub fit: Fit,
+    pub fits: Vec<Fit>,
 }
 
 impl Choice {
@@ -178,12 +227,16 @@ impl Choice {
         self.pack.as_deref() == pack && self.folder == folder
     }
 
+    /// The style to play instead of `style` with this voice: its best, when `style` is neither its best nor one it
+    /// speaks (a take for 60 % of its calls), or not its source's.
+    pub fn repair(&self, style: &str) -> Option<&str> {
+        let fits = self.fits.iter().find(|f| f.style.eq_ignore_ascii_case(style)).is_some_and(Fit::good);
+        (!fits && !self.fit.style.eq_ignore_ascii_case(style)).then_some(self.fit.style.as_str())
+    }
+
     /// Whether it says the grades `other` says (or neither says them all).
     pub fn same_grades(&self, other: &Choice) -> bool {
-        match (&self.ladder, &other.ladder) {
-            (Some(a), Some(b)) => a.same_grades(b),
-            (a, b) => a.is_none() && b.is_none(),
-        }
+        same_grades(&self.ladder, &other.ladder)
     }
 
     pub fn direction_first(&self) -> Option<bool> {
@@ -239,16 +292,30 @@ fn language(folder: &str, install: Option<&str>) -> String {
     }
 }
 
-/// The choices of the `sources`: the catalogued people first in the catalogue's order, then the other folders by
-/// name, each in its sources' order.
+/// The choices of the `sources`: the built-in voice first, the catalogued people next in the catalogue's order, then
+/// the other folders by name, each in its sources' order.
 pub fn choices(sources: &[Source]) -> Vec<Choice> {
     let mut found = Vec::new();
     for source in sources {
-        let calls = codriver::load(source.dir, source.style, source.ranges).ok();
-        let ladder = calls.as_ref().and_then(|c| ladder(c, &codriver::strings(source.dir)));
+        let strings = codriver::strings(source.dir);
+        let styles: Vec<(&String, codriver::Calls, Option<Ladder>)> = (source.styles.iter())
+            .filter_map(|style| {
+                let calls = codriver::load(source.dir, style, source.ranges).ok()?;
+                let ladder = ladder(&calls, &strings);
+                Some((style, calls, ladder))
+            })
+            .collect();
         let install = codriver::settings(source.dir).language;
         for folder in source.voices {
-            let corners = match (&calls, codriver::voice_dir(source.dir, folder)) {
+            let fits: Vec<Fit> = (styles.iter())
+                .filter_map(|(style, calls, ladder)| {
+                    let (have, total) = codriver::coverage(source.dir, folder, calls)?;
+                    Some(Fit { style: (*style).clone(), have, total, ladder: ladder.clone() })
+                })
+                .collect();
+            let Some(fit) = best(&fits, source.current).filter(|f| f.have > 0).cloned() else { continue };
+            let calls = styles.iter().find(|(style, ..)| **style == fit.style).map(|(_, calls, _)| calls);
+            let corners = match (calls, codriver::voice_dir(source.dir, folder)) {
                 (Some(calls), Some(path)) => {
                     let recorded = |file: &String| stage_files::in_dir(&path, file).is_some();
                     LADDER
@@ -258,22 +325,25 @@ pub fn choices(sources: &[Source]) -> Vec<Choice> {
                 }
                 _ => 0,
             };
-            if corners == 0 {
-                continue;
-            }
             let (person, language) = match catalog::find(folder) {
                 Some((pack, voice)) => (voice.person.to_owned(), pack.language.to_owned()),
+                None if source.pack == Some(BUILTIN_PACK) => {
+                    (super::builtin::NAME.to_owned(), language(folder, install.as_deref()))
+                }
                 None => (folder.clone(), language(folder, install.as_deref())),
             };
             let name = folder.rsplit(['/', '\\']).next().unwrap_or(folder);
             let simple = name.split_whitespace().any(|w| w.eq_ignore_ascii_case("simple"));
             let pack = source.pack.map(str::to_owned);
-            let choice =
-                Choice { pack, folder: folder.clone(), person, language, ladder: ladder.clone(), simple, corners };
+            let ladder = fit.ladder.clone();
+            let choice = Choice { pack, folder: folder.clone(), person, language, ladder, simple, corners, fit, fits };
             found.push((catalog::rank(folder), choice));
         }
     }
-    found.sort_by(|a, b| (a.0.is_none(), a.0, &a.1.person).cmp(&(b.0.is_none(), b.0, &b.1.person)));
+    let key = |(rank, c): &(Option<usize>, Choice)| {
+        (c.pack.as_deref() != Some(BUILTIN_PACK), rank.is_none(), *rank, c.person.clone())
+    };
+    found.sort_by_key(key);
     found.into_iter().map(|(_, c)| c).collect()
 }
 
@@ -285,25 +355,8 @@ pub fn languages(choices: &[Choice]) -> Vec<&str> {
     out
 }
 
-/// The calls of the choices in `language`, one choice for each (the first): by kind (those not said last), most
-/// people first.
-pub fn calls_in<'a>(choices: &'a [Choice], language: &str) -> Vec<&'a Choice> {
-    let here: Vec<&Choice> = choices.iter().filter(|c| c.language == language).collect();
-    let mut out: Vec<(&Choice, usize)> = Vec::new();
-    for c in &here {
-        if !out.iter().any(|(o, _)| o.same_grades(c)) {
-            let mut people: Vec<&str> = here.iter().filter(|o| o.same_grades(c)).map(|o| o.person.as_str()).collect();
-            people.sort_unstable();
-            people.dedup();
-            out.push((c, people.len()));
-        }
-    }
-    out.sort_by_key(|(c, people)| (c.kind().is_none(), c.kind(), std::cmp::Reverse(*people)));
-    out.into_iter().map(|(c, _)| c).collect()
-}
-
-/// The choice passing `keep` most like `current`: complete first, then the same grades, kind, person, order and
-/// simplicity, else the first in the list.
+/// The choice passing `keep` most like `current`: one speaking its best style first, then complete, then the same
+/// grades, kind, person, order and simplicity, else the first in the list.
 pub fn closest<'a>(
     choices: &'a [Choice],
     current: Option<&Choice>,
@@ -311,6 +364,7 @@ pub fn closest<'a>(
 ) -> Option<&'a Choice> {
     let score = |c: &Choice| match current {
         Some(now) => [
+            c.fit.good(),
             c.complete(),
             c.same_grades(now),
             c.kind() == now.kind(),
@@ -318,9 +372,9 @@ pub fn closest<'a>(
             c.direction_first() == now.direction_first(),
             c.simple == now.simple,
         ],
-        None => [c.complete(), false, false, false, false, false],
+        None => [c.fit.good(), c.complete(), false, false, false, false, false],
     };
-    let mut best: Option<(&Choice, [bool; 6])> = None;
+    let mut best: Option<(&Choice, [bool; 7])> = None;
     for c in choices.iter().filter(|c| keep(c)) {
         let s = score(c);
         if best.is_none_or(|(_, b)| s > b) {
@@ -345,28 +399,6 @@ pub fn languages_to_get(choices: &[Choice]) -> Vec<&'static str> {
 /// The catalogue's packs in `language`.
 pub fn packs_in(language: &str) -> Vec<&'static Pack> {
     PACKS.iter().filter(|p| p.language == language).collect()
-}
-
-/// The calls in `language` the catalogue has and no choice says: each with the packs that have it, by kind.
-pub fn calls_to_get(choices: &[Choice], language: &str) -> Vec<(Ladder, Vec<&'static Pack>)> {
-    let said: Vec<&Ladder> =
-        choices.iter().filter(|c| c.language == language).filter_map(|c| c.ladder.as_ref()).collect();
-    let mut out: Vec<(Ladder, Vec<&'static Pack>)> = Vec::new();
-    for pack in packs_in(language) {
-        for calls in pack.styles {
-            let ladder = Ladder::parse(calls.grades, calls.said);
-            if said.iter().any(|s| s.same_grades(&ladder)) {
-                continue;
-            }
-            match out.iter_mut().find(|(l, _)| l.same_grades(&ladder)) {
-                Some((_, packs)) if !packs.iter().any(|p| std::ptr::eq(*p, pack)) => packs.push(pack),
-                Some(_) => {}
-                None => out.push((ladder, vec![pack])),
-            }
-        }
-    }
-    out.sort_by_key(|(l, packs)| (l.kind(), std::cmp::Reverse(packs.len())));
-    out
 }
 
 /// The people the catalogue has calling as `current` in its language and no choice has so: each with their pack.
@@ -416,8 +448,8 @@ mod tests {
         }
     }
 
-    fn source<'a>(pack: Option<&'a str>, dir: &'a Path, voices: &'a [String]) -> Source<'a> {
-        Source { pack, dir, voices, style: "Rbr.ini", ranges: "Rbr.ini" }
+    fn source<'a>(pack: Option<&'a str>, dir: &'a Path, voices: &'a [String], styles: &'a [String]) -> Source<'a> {
+        Source { pack, dir, voices, styles, current: "Rbr.ini", ranges: "Rbr.ini" }
     }
 
     const NUMERIC_A: [&str; 8] = ["HP", "1", "2", "3", "4", "5", "6", "Flat"];
@@ -433,14 +465,15 @@ mod tests {
         plugin(&a, Some(NUMERIC_A), &[("RitaFullonV3 (benofficial2)", all), ("Janne Laahanen EnNu A Simple NF", all)]);
         plugin(&b, Some(NUMERIC_B), &[("RitaFullonV3 (benofficial2)", all)]);
         let voices = [rsf.as_path(), &a, &b].map(codriver::voices);
+        let styles = ["Rbr.ini".to_owned()];
         let choices = choices(&[
-            source(None, &rsf, &voices[0]),
-            source(Some("A"), &a, &voices[1]),
-            source(Some("B"), &b, &voices[2]),
+            source(None, &rsf, &voices[0], &styles),
+            source(Some("A"), &a, &voices[1], &styles),
+            source(Some("B"), &b, &voices[2], &styles),
         ]);
         let people: Vec<(&str, &str)> = choices.iter().map(|c| (c.person.as_str(), c.language.as_str())).collect();
-        // The catalogued people first, then the others; the folder with no corner is left out. An uncatalogued
-        // folder takes its path's language, else its install's.
+        // The catalogued people first, then the others; the folder with only a distance is incomplete. An
+        // uncatalogued folder takes its path's language, else its install's.
         assert_eq!(
             people,
             [
@@ -448,18 +481,17 @@ mod tests {
                 ("Rita Fullon", "English"),
                 ("Rita Fullon", "English"),
                 ("Unknown", "English"),
+                ("english", "English"),
                 ("french/male/christophe", "French"),
             ]
         );
+        assert!(!choices[4].fit.good() && choices[4].corners == 0 && choices[3].fit.good());
         assert!(choices[0].simple && !choices[1].simple);
         assert_eq!(choices[1].ladder.as_ref().unwrap().text(), "Hairpin, 1, 2, 3, 4, 5, 6, Flat");
         assert_eq!(choices[2].ladder.as_ref().unwrap().said, "5 Left");
         assert!(choices[0].same_grades(&choices[1]) && !choices[0].calls_as(&choices[1]));
-        assert!(choices[3].ladder.is_none() && !choices[4].complete());
+        assert!(choices[3].ladder.is_none() && !choices[5].complete());
         assert_eq!(languages(&choices), ["English", "French"]);
-        // Rita's A and Janne's say the same grades: one entry, the most people first.
-        let calls: Vec<&str> = calls_in(&choices, "English").iter().map(|c| c.folder.as_str()).collect();
-        assert_eq!(calls, ["Janne Laahanen EnNu A Simple NF", "RitaFullonV3 (benofficial2)", "Unknown"]);
         // Picking: the same person's other calls; another language's closest.
         let b = closest(&choices, Some(&choices[1]), |c| c.ladder.as_ref().is_some_and(|l| l.grades[2] == "Square"));
         assert_eq!(b.unwrap().pack.as_deref(), Some("B"));
@@ -531,17 +563,11 @@ mod tests {
             ladder: ladder(grades, said),
             simple: false,
             corners: LADDER.len(),
+            fit: Fit { style: "Rbr.ini".into(), have: 1, total: 1, ladder: ladder(grades, said) },
+            fits: Vec::new(),
         };
         let choices = [rita(&NUMERIC_A, "6 Left")];
         assert!(languages_to_get(&choices).contains(&"French") && !languages_to_get(&choices).contains(&"English"));
-        // English descriptive and Numeric B are Janne's (and benofficial2's) to get; Numeric A is here.
-        let calls = calls_to_get(&choices, "English");
-        let words = calls.iter().find(|(l, _)| l.kind() == Kind::Words).unwrap();
-        assert_eq!(words.1.iter().map(|p| p.by).collect::<Vec<_>>(), ["Janne Laahanen"]);
-        let listed = |grades: &[&str; 8]| Ladder::parse(&grades.join(", "), "");
-        let b = calls.iter().find(|(l, _)| l.same_grades(&listed(&NUMERIC_B))).unwrap();
-        assert!(b.1.len() >= 4, "{:?}", b.1.iter().map(|p| p.title).collect::<Vec<_>>());
-        assert!(!calls.iter().any(|(l, _)| l.same_grades(&listed(&NUMERIC_A))));
         // Numeric A, number first, is said by others too; direction first only by Janne.
         let people: Vec<&str> = voices_to_get(&choices, &choices[0]).iter().map(|(p, _)| *p).collect();
         assert!(
@@ -550,5 +576,78 @@ mod tests {
         let first = rita(&NUMERIC_A, "Left 6");
         let people: Vec<&str> = voices_to_get(&choices, &first).iter().map(|(p, _)| *p).collect();
         assert_eq!(people, ["Janne Laahanen"]);
+    }
+
+    /// A plugin with two styles, `Rbr.ini` naming the takes `<id>.ogg` and `Other.ini` naming them `o<id>.ogg` (every
+    /// ladder corner and one distance each), and voice folders with the given files.
+    fn two_styles(dir: &Path, folders: &[(&str, &[&str])]) {
+        for (style, prefix) in [("Rbr.ini", ""), ("Other.ini", "o")] {
+            let calls: String = (LADDER.iter())
+                .map(|id| format!("[PACENOTE::C{id}]\nid={id}\nSounds=1\nSnd0={prefix}{id}.ogg\n"))
+                .collect();
+            write(&dir.join("config/pacenotes").join(style), &calls);
+        }
+        write(&dir.join("config/ranges/Rbr.ini"), "[RANGE::100]\nSounds=1\nSnd0=100.ogg\n");
+        for (folder, prefixes) in folders {
+            write(&dir.join("sounds").join(folder).join("100.ogg"), "OggS");
+            for prefix in *prefixes {
+                for id in LADDER {
+                    write(&dir.join("sounds").join(folder).join(format!("{prefix}{id}.ogg")), "OggS");
+                }
+            }
+        }
+    }
+
+    /// Each voice plays the style it has the most takes for (a tie keeps the current style, then the default);
+    /// under 60 % of every style is incomplete; a saved style is repaired only when the voice does not speak it.
+    #[test]
+    fn a_voice_plays_its_best_style() {
+        let root = crate::test_dir("codriver-best-style");
+        two_styles(&root, &[("plain", &[""]), ("other", &["o"]), ("both", &["", "o"]), ("few", &[])]);
+        let voices = codriver::voices(&root);
+        let styles = codriver::styles(&root);
+        let found = |current: &str| {
+            let source =
+                Source { pack: Some("p"), dir: &root, voices: &voices, styles: &styles, current, ranges: "Rbr.ini" };
+            choices(&[source])
+        };
+        let all = found("Rbr.ini");
+        let voice = |name: &str| all.iter().find(|c| c.folder == name).unwrap();
+        assert_eq!(voice("plain").fit.style, "Rbr.ini");
+        assert_eq!(voice("other").fit.style, "Other.ini");
+        assert_eq!((voice("other").fit.have, voice("other").fit.total), (9, 9));
+        assert_eq!(voice("both").fit.style, "Rbr.ini", "a tie keeps the current style");
+        let tie = found("Other.ini");
+        assert_eq!(tie.iter().find(|c| c.folder == "both").unwrap().fit.style, "Other.ini");
+        let gone = found("Gone.ini");
+        assert_eq!(gone.iter().find(|c| c.folder == "both").unwrap().fit.style, "Rbr.ini", "then the default");
+        // A distance only: 1 of 9 calls, listed but incomplete.
+        assert_eq!((voice("few").fit.have, voice("few").fit.total, voice("few").fit.good()), (1, 9, false));
+        assert!(voice("plain").fit.good());
+        // Repair: a style the voice does not speak becomes its best; one it speaks, or its best, stays.
+        assert_eq!(voice("other").repair("Rbr.ini"), Some("Other.ini"));
+        assert_eq!(voice("other").repair("Missing.ini"), Some("Other.ini"));
+        assert_eq!(voice("plain").repair("Rbr.ini"), None);
+        assert_eq!(voice("both").repair("Other.ini"), None);
+        assert_eq!(voice("few").repair(&voice("few").fit.style), None);
+        // The good styles that say the corners otherwise: none here (no texts), one ladder.
+        assert!(voice("both").fits.iter().all(|f| f.good() && f.ladder.is_none()));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The built-in pack's voice is listed first, before the catalogued people.
+    #[test]
+    fn the_built_in_voice_comes_first() {
+        let root = crate::test_dir("codriver-builtin-first");
+        let (a, b) = (root.join("a"), root.join("b"));
+        plugin(&a, Some(NUMERIC_A), &[("RitaFullonV3 (benofficial2)", LADDER.len())]);
+        plugin(&b, Some(NUMERIC_A), &[("zzz", LADDER.len())]);
+        let voices = [a.as_path(), &b].map(codriver::voices);
+        let styles = ["Rbr.ini".to_owned()];
+        let found =
+            choices(&[source(Some("A"), &a, &voices[0], &styles), source(Some(BUILTIN_PACK), &b, &voices[1], &styles)]);
+        let folders: Vec<&str> = found.iter().map(|c| c.folder.as_str()).collect();
+        assert_eq!(folders, ["zzz", "RitaFullonV3 (benofficial2)"]);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -11,7 +11,7 @@
 //! `texCoord` per material, `baseColorFactor`, `COLOR_0`, normalised or float attributes, 8-, 16- and 32-bit indices,
 //! triangle lists. Skins, morphs and animations are not applied: a skinned mesh is read in its bind pose, its node's
 //! transform ignored (as the specification has it).
-use crate::textures::Image;
+use rbr_image::Image;
 use serde_json::Value;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -534,7 +534,7 @@ fn decode_image(bytes: &[u8], what: &str) -> Result<Image, String> {
     if bytes.starts_with(&[0xFF, 0xD8]) {
         return decode_jpeg_bytes(bytes.to_vec(), what);
     }
-    crate::textures::decode(bytes).ok_or_else(|| format!("{what}: not a JPEG or PNG"))
+    rbr_image::decode(bytes).ok_or_else(|| format!("{what}: not a JPEG or PNG"))
 }
 
 /// A JPEG's RGBA texels, opaque.

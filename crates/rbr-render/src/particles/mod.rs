@@ -1,8 +1,9 @@
 //! Particles (`notes/renderer.md` "Particles"): our own emitters (dust, spray, exhaust, bush strikes, chimney smoke)
 //! driven by the car's wheels, its exhaust and the stage, drawn as camera-facing sprites we generate.
 //!
-//! - [`sim`]: the pure simulation (pools, emission, motion, billboards), deterministic per seed.
-//! - [`builtin`]: the pools' looks, our skid table and texture.
+//! - [`sim`]: the pools and the births, deterministic per seed, and the work queued for the GPU.
+//! - [`compute`]: the particles on the GPU: births, motion, billboards and their order.
+//! - [`builtin`]: the pools' looks.
 //! - [`wheel_spray`]: what the wheels throw, by surface, wetness, slip and speed.
 //! - [`ground`]: the surface under a wheel for playback (`.col` and `.mat`).
 //! - [`gpu`]: the billboard pass.
@@ -11,12 +12,13 @@
 //! each), so their state is a function of the frames seen: a screenshot at a step replays the [`WARM_UP`] frames before
 //! it. In live mode the standalone's PTC1 record gives each step's tyre payloads (`rbr_recording::particles`); for a
 //! recording its replay gives them ([`sidecar`]), else [`Particles::follow`] makes them from the recorded poses
-//! ([`Particles::payloads_from_poses`], ours). The same payloads step the skid marks ([`crate::skidmarks`]), so a
+//! ([`Particles::payloads_from_poses`], ours). The same payloads step our tyre marks ([`crate::tyre_marks`]), so a
 //! drive, a live run and a jump all lay them alike.
 
 pub mod builtin;
 pub mod cabin;
 pub mod car;
+pub mod compute;
 pub mod damping;
 pub mod gpu;
 pub mod ground;
@@ -39,23 +41,22 @@ use crate::dirt::{self, Spray, Thrown};
 use crate::live::Live;
 use crate::playback::{Playback, Sample};
 use crate::renderer::Renderer;
-use crate::skidmarks::SkidMarks;
 use crate::stage::{sky_map, Selection, Stage};
 use crate::tyre_marks::TyreMarks;
 use car::CarEffects;
 use damping::Damping;
 use ground::Ground;
-use sim::{Billboard, Facing, Simulation};
+use sim::{Facing, Simulation};
 use track::TrackEmitters;
 use weather::{TrackWeather, Wind};
 use wheel_spray::WheelSpray;
 
 /// The physics step of one frame, seconds.
 const STEP: f32 = rbr_recording::STEP_SECONDS;
-/// Ours: the game's frame time the per-frame sums are taken at (the tyre counts, the exhaust, the rain's trail, the
-/// skid marks' accumulator). The game adds its last rendered frame's time (`E83System` +0x94) once a signal or a frame,
-/// so its particle counts and mark spacing follow its frame rate; ours are those of the game at 60 frames a second,
-/// one live answer (a 7 ms frame, under 1.02 and NGP alike) being one of its physics steps.
+/// Ours: the game's frame time the per-frame sums are taken at (the tyre counts, the exhaust, the rain's trail). The
+/// game adds its last rendered frame's time (`E83System` +0x94) once a signal or a frame, so its particle counts and
+/// mark spacing follow its frame rate; ours are those of the game at 60 frames a second, one live answer (a 7 ms
+/// frame, under 1.02 and NGP alike) being one of its physics steps.
 pub const GAME_FRAME: f32 = 1.0 / 60.0;
 /// Frames replayed before a jump in the drive (a screenshot, a seek): 4 s.
 pub const WARM_UP: usize = (4.0 / STEP) as usize;
@@ -86,7 +87,7 @@ pub(crate) fn table_lerp<const N: usize>(keys: &[f32; N], vals: &[f32; N], x: f3
     vals[N - 1]
 }
 
-/// Ours: half the contact patch's width, m, for the edges of a playback payload (the skid marks' trail width).
+/// Ours: half the contact patch's width, m, for the edges of a playback payload (the tyre marks' trail width).
 const TYRE_HALF_WIDTH: f32 = 0.1;
 /// Ours: the exhaust's particles per second at idle and at full throttle, where the frame has no `CSigExhaust`
 /// (playback).
@@ -110,7 +111,7 @@ impl Precipitation {
         }
     }
 
-    /// The `TrackSettings.ini` section's weather preset (weather ids 3, 4, 6 and 7: `lightrain`, `heavyrain`,
+    /// The weather row's preset (weather ids 3, 4, 6 and 7: `lightrain`, `heavyrain`,
     /// `lightsnow`, `heavysnow`) gives rain or snow at amount 50 or 100. The wetness of the surfaces plays no part.
     pub fn of(section: Option<&str>) -> Option<Precipitation> {
         let (rain, snow) = crate::atmosphere::Rain::preset(section)?;
@@ -148,10 +149,8 @@ pub struct Particles {
     damping: Damping,
     /// The game's own tyre payloads and events by step, for playback ([`sidecar`], [`Particles::set_recorded`]).
     recorded: HashMap<u32, Step>,
-    /// The skid marks the wheels lay; `None` once our tyre marks replace them.
-    pub marks: Option<SkidMarks>,
-    /// Our tyre marks, in place of the skid marks ([`Particles::lay_tyre_marks`]).
-    pub tyre_marks: Option<TyreMarks>,
+    /// Our tyre marks.
+    pub tyre_marks: TyreMarks,
     /// The last frame followed, and the step it had.
     last: Option<(usize, u32)>,
     /// The tyre spray of every frame up to the last followed, for the car's dirt ([`crate::dirt`]).
@@ -177,7 +176,7 @@ pub struct Particles {
 }
 
 /// What [`Particles::load`] builds the particles for: the stage (`track-54_E`) and its `selection`, the
-/// `TrackSettings.ini` section, the car (its `Cars.ini` folder, for the exhaust), the rain chosen, and whether to read
+/// weather row, the car (its `Cars.ini` folder, for the exhaust), the rain chosen, and whether to read
 /// the game's particle files (`retail`, the development A/B) instead of the built-in particles.
 #[derive(Clone, Copy)]
 pub struct Scene<'a> {
@@ -190,7 +189,7 @@ pub struct Scene<'a> {
 }
 
 impl Particles {
-    /// The particles of `stage` (`track-54_E`) for `selection`, the `TrackSettings.ini` section `section` and the car
+    /// The particles of `stage` (`track-54_E`) for `selection`, the weather row `section` and the car
     /// `car` (its `Cars.ini` folder, for the exhaust), on the stage's collision ground `ground` when it is built
     /// ([`Stage::collision`](crate::stage::Stage::collision)). The wheel spray starts in a neutral dust and no
     /// puddles ([`Particles::use_wheel_spray`]).
@@ -216,13 +215,14 @@ impl Particles {
             .unwrap_or_default();
         let car_effects = CarEffects::new(&mut sim);
         let damping = Damping::new(&sim);
+        let wheel_spray = WheelSpray::new(&mut sim, wheel_spray::NEUTRAL_DUST, false, false);
         eprintln!(
-            "particles: {} emitters, {:?}, ground {}",
+            "particles: {} emitters ({} slots), {:?}, ground {}",
             sim.pools.len(),
+            sim.capacity(),
             precipitation,
             if ground.is_some() { "loaded" } else { "missing" },
         );
-        let wheel_spray = WheelSpray::new(&mut sim, wheel_spray::NEUTRAL_DUST, false, false);
         Particles {
             sim,
             ground,
@@ -233,8 +233,7 @@ impl Particles {
             car: car_effects,
             damping,
             recorded: HashMap::new(),
-            marks: Some(SkidMarks::new(builtin::skidmarks())),
-            tyre_marks: None,
+            tyre_marks: TyreMarks::new(),
             last: None,
             spray: Spray::default(),
             live: VecDeque::new(),
@@ -282,13 +281,6 @@ impl Particles {
         self.last = None;
     }
 
-    /// Lays our tyre marks in place of the game's skid marks (`Enhance::marks`).
-    pub fn lay_tyre_marks(&mut self) {
-        self.marks = None;
-        self.tyre_marks = Some(TyreMarks::new());
-        self.last = None;
-    }
-
     /// Rebuilds the wheel spray in the measured dust ([`Particles::dust`]); `puddles` when the renderer draws them,
     /// `film` its wet tarmac. Nothing was emitted yet.
     pub fn use_wheel_spray(&mut self, puddles: bool, film: bool) {
@@ -318,12 +310,7 @@ impl Particles {
                 self.sim.clear();
                 self.car.reset();
                 self.wheel_spray.clear();
-                if let Some(marks) = &mut self.marks {
-                    marks.reset();
-                }
-                if let Some(marks) = &mut self.tyre_marks {
-                    marks.reset();
-                }
+                self.tyre_marks.reset();
                 self.track.warm(&mut self.sim, eye, STEP * 10.0);
                 self.eye = eye;
                 let first = index.saturating_sub(WARM_UP);
@@ -400,12 +387,7 @@ impl Particles {
             self.event(event, &pose);
         }
         self.car.step(&mut self.sim, &pose, dt);
-        if let Some(marks) = &mut self.marks {
-            marks.step(&payloads, GAME_FRAME * dt / STEP);
-        }
-        if let Some(marks) = &mut self.tyre_marks {
-            marks.step(&payloads, from_game);
-        }
+        self.tyre_marks.step(&payloads, from_game);
         let splats = self.wheel_spray.feed(&mut self.sim, &payloads, &pose, dt, from_game);
         self.water = self.wheel_spray.water();
         if let (Some((pool, point)), 0) = (self.exhaust, exhausts) {
@@ -422,19 +404,15 @@ impl Particles {
         (mass, Thrown { bow: splats, ..thrown })
     }
 
-    /// The rescue helicopter's dust (`CRescueHelicopter::Burst`, [`crate::characters::Characters::take_smoke`]):
+    /// The rescue helicopter's dust (`CRescueHelicopter::Burst`, [`crate::rescue::Helicopter::take_smoke`]):
     /// one particle of `emitter` at each point (physics axes) with its velocity, thrown when [`Particles::follow`]
     /// steps the playback frame given with it. `Activate` cut the emitter's particle life to a fifth
-    /// ([`crate::characters::scripted::SMOKE_LIFE`]) and set its intermediate alpha by rally; here on its first throw.
-    pub fn rescue_smoke(
-        &mut self,
-        smoke: crate::characters::scripted::Smoke,
-        particles: Vec<crate::characters::Thrown>,
-    ) {
+    /// ([`crate::rescue::dust::SMOKE_LIFE`]) and set its intermediate alpha by rally; here on its first throw.
+    pub fn rescue_smoke(&mut self, smoke: crate::rescue::dust::Smoke, particles: Vec<crate::rescue::dust::Thrown>) {
         let Some(pool) = self.sim.find(smoke.emitter) else { return };
         if self.rescue_pools.insert(pool) {
             let look = &mut self.sim.pools[pool].def.look;
-            look.life *= crate::characters::scripted::SMOKE_LIFE;
+            look.life *= crate::rescue::dust::SMOKE_LIFE;
             look.colors[1][3] = smoke.mid_alpha;
         }
         self.smoke.extend(particles.into_iter().map(|(frame, at, velocity)| (frame, pool, at, velocity)));
@@ -485,7 +463,7 @@ impl Particles {
     /// The wheels' tyre values made from the recorded poses (ours): the patch under the wheel's anchor, the surface
     /// there ([`Ground`]), the contact by the anchor's height over it, and a mass flow from the slip speed: the wheel's
     /// ground speed against its rolling speed (the recorded roll's rate) and its sideways speed. The slip also stands
-    /// for the rubber the skid marks take (ours: depth and dirt are 0, the poses hold neither).
+    /// for the rubber the tyre marks take (ours: depth and dirt are 0, the poses hold neither).
     pub fn payloads_from_poses(&self, sample: &Sample, previous: Option<&Sample>) -> Vec<TyreParticles> {
         let car = &sample.car;
         let car_velocity = Vec3::from(car.velocity);
@@ -524,20 +502,12 @@ impl Particles {
             })
             .collect()
     }
-
-    /// The billboards for a frame seen with `view_projection`, back to front; `layer` maps a sprite id to a texture
-    /// layer ([`gpu::Sprites::layer`]).
-    pub fn billboards(&self, view_projection: Mat4, layer: impl Fn(u32) -> Option<u32>) -> Vec<Billboard> {
-        self.sim.billboards(facing(view_projection), layer)
-    }
 }
 
 /// A stage's particles with their sprites, as the viewer draws them.
 pub struct Drawn {
     pub particles: Particles,
     pub sprites: gpu::Sprites,
-    /// Our skid texture's texels ([`builtin::skid_texture`]).
-    skid_texture: Vec<u8>,
 }
 
 impl Drawn {
@@ -558,11 +528,11 @@ impl Drawn {
         for (id, rgba) in wheel_spray::sprites::all() {
             sprites.insert(id, rgba);
         }
-        Drawn { particles, sprites, skid_texture: builtin::skid_texture() }
+        Drawn { particles, sprites }
     }
 
-    /// Follows the drive to its current frame (with the live process's tyre payloads) and gives `renderer` the
-    /// billboards seen with `view_projection`.
+    /// Follows the drive to its current frame (with the live process's tyre payloads) and gives `renderer` the work
+    /// queued for the GPU and the view `view_projection` the billboards face.
     pub fn draw(
         &mut self,
         renderer: &mut Renderer,
@@ -576,43 +546,25 @@ impl Drawn {
         let started = std::time::Instant::now();
         let from = self.particles.last.map_or(0, |(last, _)| last);
         self.particles.follow(playback, crate::camera::eye(view_projection));
-        if let Some(marks) = &self.particles.marks {
-            let dds = rbr_formats::dds::Dds {
-                width: builtin::SKID_WIDTH,
-                height: builtin::SKID_HEIGHT,
-                format: rbr_formats::dds::Format::Rgba8,
-                mip_count: 1,
-                data: &self.skid_texture,
-            };
-            renderer.set_skid_marks(&dds, &marks.quads());
-        }
-        if let Some(marks) = &self.particles.tyre_marks {
-            renderer.set_tyre_marks(&marks.quads());
-        }
+        renderer.set_tyre_marks(&self.particles.tyre_marks.quads());
         let followed = started.elapsed();
-        let billboards = self.view(renderer, view_projection);
+        let work = self.particles.sim.take(|id| self.sprites.layer(id));
+        let (births, steps) = (work.births.len(), work.steps.len());
+        renderer.set_particles(&self.sprites, work, facing(view_projection));
         if std::env::var_os("RBR_PARTICLES_TIMING").is_some() {
-            let steps = playback.index().abs_diff(from).min(WARM_UP);
+            let frames = playback.index().abs_diff(from).min(WARM_UP);
             eprintln!(
-                "particles: {} alive, {steps} steps followed in {followed:?}, {} billboards built in {:?}",
-                self.particles.sim.count(),
-                billboards,
+                "particles: {frames} frames followed in {followed:?} ({births} births, {steps} steps queued in {:?})",
                 started.elapsed() - followed
             );
-            for pool in self.particles.sim.pools.iter().filter(|p| !p.particles.is_empty()) {
-                let first = pool.particles[0].position;
-                eprintln!("particles:   {} {} alive, first at {first:.2}", pool.def.name, pool.particles.len());
-            }
         }
         renderer.set_car_dirt(self.particles.spray.car(playback.index(), self.particles.dust));
     }
 
-    /// Gives `renderer` the billboards seen with `view_projection` (each of a triple screen's views its own, after
-    /// [`Drawn::draw`] followed the drive); their count.
-    pub fn view(&self, renderer: &mut Renderer, view_projection: Mat4) -> usize {
-        let billboards = self.particles.billboards(view_projection, |id| self.sprites.layer(id));
-        renderer.set_particles(&self.sprites, &billboards);
-        billboards.len()
+    /// Faces the billboards to `view_projection` (each of a triple screen's views its own, after [`Drawn::draw`]
+    /// followed the drive).
+    pub fn view(&self, renderer: &mut Renderer, view_projection: Mat4) {
+        renderer.set_particles(&self.sprites, sim::Work::default(), facing(view_projection));
     }
 }
 
@@ -717,7 +669,7 @@ mod tests {
         let mut ini = std::fs::File::create(dir.join("Cars").join("TESTCAR").join("testcar.ini")).unwrap();
         writeln!(ini, "[Point_exhaust1]\nPos = 0.0 0.5 1.0\n[Point_engine]\nPos = 0.0 0.0 0.5").unwrap();
         let data = Data::new(&dir, None);
-        // Heavy rain on a tarmac stage with the car: exhaust and skid marks.
+        // Heavy rain on a tarmac stage with the car: exhaust.
         let rain = Particles::load(
             &data,
             "track-41_M",
@@ -727,7 +679,6 @@ mod tests {
             None,
             None,
         );
-        assert!(rain.marks.is_some(), "our skid table");
         assert!(rain.exhaust.is_some(), "the car's Point_exhaust1");
         assert_eq!(rain.precipitation(), Some(Precipitation { snow: false, intensity: 1.0 }));
         // Snow without a car: no exhaust.

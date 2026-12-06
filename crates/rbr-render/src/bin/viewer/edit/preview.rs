@@ -121,7 +121,7 @@ pub fn load(path: &Path, unit: f64) -> Result<(Vec<Upload>, [f32; 3]), String> {
             let mut albedo = material.and_then(|m| m.albedo.clone());
             if let Some(image) = &mut albedo {
                 while image.0.max(image.1) > TEXTURE_CAP {
-                    let (w, h, rgba) = rbr_btb_writer::textures::half(image.0, image.1, &image.2);
+                    let (w, h, rgba) = rbr_image::half(image.0, image.1, &image.2);
                     *image = (w, h, rgba);
                 }
             }

@@ -5,6 +5,7 @@ use rbr_render::camera_prefs;
 use rbr_render::coords;
 use rbr_render::hud::layout::Layout;
 use rbr_render::hud::model::STACK_MAX;
+use rbr_render::hud::pace::{CardMode, PaceCard, CARD_SCALES};
 use rbr_render::hud::{Part, Parts};
 use rbr_render::mirrors::Rate;
 use rbr_render::present::Present;
@@ -21,14 +22,11 @@ use crate::Form;
 /// update (`--reflection-rate`, `--reflection-res`). Each is kept under its own key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Graphics {
-    pub lighting: bool,
     pub grass: Grass,
-    /// The windscreen as glass from inside, and the dash reflected in it (`windscreen`).
+    /// The windscreen as glass from inside (`windscreen`).
     pub windscreen: bool,
     /// The motion blur (`blur`), which no preset changes: a taste, off unless asked for.
     pub motion_blur: bool,
-    /// The volumetric fog (`volumetrics`, experimental), which no preset changes: off unless asked for.
-    pub volumetrics: bool,
     pub wet_roads: WetRoads,
     pub detail: Detail,
     pub mirrors: bool,
@@ -37,10 +35,6 @@ pub struct Graphics {
     /// Their resolution (`--reflection-res`).
     pub reflection_scale: ReflectionScale,
 }
-
-/// The additions always on, as they cost next to nothing: 16x anisotropic filtering, the soft decals, the flowing
-/// water, the soft car shadow and our tyre marks.
-pub const ALWAYS_ON: [&str; 5] = ["anisotropy", "contact", "decals", "marks", "water"];
 
 /// A new install's choices: the Ultra preset.
 pub const DEFAULT_GRAPHICS: Graphics = Quality::Ultra.graphics();
@@ -53,7 +47,7 @@ impl Default for Graphics {
 }
 
 /// Our grass by the road (`--enhance grass-light` or `grass`, [`rbr_render::grass::Level`]): none, light (half the
-/// clumps, to 100 m) or dense (all of them, to 300 m). Drawn only with the lighting.
+/// clumps, to 100 m) or dense (all of them, to 300 m).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Grass {
     Off,
@@ -130,7 +124,8 @@ impl Choice for Detail {
     }
     fn label(self) -> &'static str {
         match self {
-            Detail::High => "Off",
+            Detail::Low => "Low",
+            Detail::High => "Normal",
             Detail::Ultra => "Sharper shadows",
         }
     }
@@ -139,7 +134,8 @@ impl Choice for Detail {
 /// The Quality section's presets (their cost: `notes/renderer.md` "Cost on an M3 Pro").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Quality {
-    /// The game's look with the free additions.
+    /// Our lighting at low detail ([`Detail::Low`]), without grass, the wet roads, the windscreen's glass, the
+    /// mirrors or the live reflections ([`Rate::OFF`]: the car reflects the probes baked at load).
     Low,
     /// Our lighting, light grass and every addition but the windscreen's glass; the wet roads without the scenery's
     /// reflections, the reflections updated every third frame at half size.
@@ -155,11 +151,9 @@ impl Quality {
     /// Its choices.
     pub const fn graphics(self) -> Graphics {
         let high = Graphics {
-            lighting: true,
             grass: Grass::Light,
             windscreen: true,
             motion_blur: false,
-            volumetrics: false,
             wet_roads: WetRoads::High,
             detail: Detail::High,
             mirrors: true,
@@ -168,12 +162,12 @@ impl Quality {
         };
         match self {
             Quality::Low => Graphics {
-                lighting: false,
+                detail: Detail::Low,
                 grass: Grass::Off,
                 windscreen: false,
                 wet_roads: WetRoads::Off,
                 mirrors: false,
-                reflection_rate: Rate::ALL[2],
+                reflection_rate: Rate::OFF,
                 reflection_scale: ReflectionScale::Half,
                 ..high
             },
@@ -195,9 +189,9 @@ impl Quality {
         }
     }
 
-    /// Its choices over `kept`, whose motion blur and volumetric fog stay.
+    /// Its choices over `kept`, whose motion blur stays.
     pub const fn over(self, kept: Graphics) -> Graphics {
-        Graphics { motion_blur: kept.motion_blur, volumetrics: kept.volumetrics, ..self.graphics() }
+        Graphics { motion_blur: kept.motion_blur, ..self.graphics() }
     }
 
     /// The preset `graphics` are, if any.
@@ -244,6 +238,7 @@ fn scale_label((percent, anti_aliasing): (u32, AntiAliasing)) -> String {
 /// A reflection rate's label.
 fn rate_label(rate: Rate) -> &'static str {
     match rate.every() {
+        0 => "Off",
         1 => "Every frame",
         2 => "Every 2nd frame",
         _ => "Every 3rd frame",
@@ -323,6 +318,8 @@ pub struct HudChoice {
     pub fps: bool,
     /// The pace stack's notes, 0 to 8 (the game's `PN_STACK` stops at 4; 0, its default, hides it).
     pub stack: u8,
+    /// The pace card (`--pace-card`, `--pace-card-scale`).
+    pub card: PaceCard,
     /// The working dials of the RSF cars with RBRHUD gauges in the install (on by default).
     pub dials: bool,
     /// The HUD's parts shown (all but the telemetry by default).
@@ -353,6 +350,7 @@ impl Default for HudChoice {
             mph: false,
             fps: false,
             stack: 0,
+            card: PaceCard::default(),
             dials: true,
             parts: Parts::default(),
             layout: Layout::default(),
@@ -582,8 +580,17 @@ impl Form {
                 kit::segmented(ui, "speed unit", &mut self.hud.mph, &[(false, "km/h"), (true, "mph")]);
             });
 
-            let tip = "The next notes stacked at the right of the screen (0: none)";
-            rows.row("Shown notes", |ui| {
+            let tip =
+                "The call being driven to, in a card under the progress bar for as long as it matters: the way left \
+                       to it, and with Card + then the next note when it follows closely";
+            rows.row("Pace card", |ui| {
+                let modes = CardMode::ALL.map(|m| (m, m.label()));
+                kit::segmented(ui, "pace card", &mut self.hud.card.mode, &modes).on_hover_text(tip);
+                ui.add(DragValue::new(&mut self.hud.card.scale).range(CARD_SCALES).suffix(" %"));
+            });
+
+            let tip = "Classic: the next notes stacked at the right of the screen (0: none)";
+            rows.row("Pace stack", |ui| {
                 ui.add(DragValue::new(&mut self.hud.stack).range(0..=STACK_MAX).prefix("stack ")).on_hover_text(tip);
             });
         });
@@ -631,7 +638,7 @@ impl Form {
         kit::group_label(ui, "Quality", None);
         let g = &mut self.graphics;
         kit::panel(ui, |rows| {
-            let tip = "Sets the choices below. Low: the game's look. Medium: all but Windscreen, with light grass, \
+            let tip = "Sets the choices below. Low: the sky, sun and shadows at low detail, no live reflections, nothing else. Medium: all but Windscreen, with light grass, \
                        wet roads at low, the reflections every third frame at 50 %. High: all but Sharper shadows, \
                        with light grass, the reflections every 2nd frame at 75 %. Ultra: all, with dense grass, \
                        the reflections every frame at 100 %. The render scale and motion blur \
@@ -650,14 +657,6 @@ impl Form {
                     .on_hover_text(tip);
             });
 
-            let tip = "A physically based sky and light for the time of day, with moving volumetric clouds, haze and \
-                       mist, sun shafts, real-time sun shadows and sunlit foliage, ambient occlusion and bounced light \
-                       worked out from the stage when it loads, and reflection probes. In the cockpit, the sun only through \
-                       the glass, the roof, pillars and dash shading each other, darker footwells and corners, a sheen \
-                       on the dash, and the headlights' glow at night. The costliest choice: up to \
-                       half the frame time on a dry day, and a few seconds longer to load";
-            rows.switch_row("Sky, sun, shadows and cockpit light", None, &mut g.lighting).on_hover_text(tip);
-
             let tip = "In wet weather, a film of water and puddles on the roads, the ground about them soaked. Low: \
                        they reflect the stage's baked reflections and the sky. Medium and High: also the scenery on \
                        screen, on the wet roads and on rivers and lakes, Medium grainier. Off: the game's wet roads. \
@@ -667,42 +666,39 @@ impl Form {
             });
 
             let tip = "In the cockpit: the windscreen as real glass, a faint dust film and specks the sun lights up, \
-                       wiper scratches and dried water spots, and the dash reflected in it. About 1.5 to 2 ms a frame \
-                       (the reflection draws the cabin and the stage behind it once more)";
+                       wiper scratches and dried water spots. A fraction of a millisecond a frame";
             rows.switch_row("Windscreen glass effects", None, &mut g.windscreen).on_hover_text(tip);
 
             let tip = "A field of grass blades over the grassy ground within 40 m of the road, swaying in the wind, \
                        made on the graphics card every frame. Light: half the blades, as thick to about 40 m of the \
                        camera and fading out by 100 m; about 0.2 GB of video memory. Dense: all of them, as thick to \
-                       about 200 m and fading out by 300 m; about 0.25 GB. Needs Sky, sun and shadows. Costly, Dense \
-                       the most";
-            let lit = g.lighting;
+                       about 200 m and fading out by 300 m; about 0.25 GB. Costly, Dense the most";
             rows.row("Grass by the road", |ui| {
-                ui.add_enabled_ui(lit, |ui| combo(ui, "grass", None, &mut g.grass, Grass::ALL, Grass::label)).inner
-            })
-            .on_hover_text(tip)
-            .on_disabled_hover_text(tip);
+                combo(ui, "grass", None, &mut g.grass, Grass::ALL, Grass::label).on_hover_text(tip);
+            });
 
-            let tip = "For strong GPUs: sun shadows at twice the texels (sharper shadows of posts, cables and \
-                       trunks). Needs Sky, sun and shadows. Some more frame time, and video memory on long stages";
-            let mut sharp = g.detail == Detail::Ultra;
-            rows.switch_row("Sharper shadows", None, &mut sharp).on_hover_text(tip);
-            g.detail = if sharp { Detail::Ultra } else { Detail::High };
+            let tip = "How fine the sky, sun and shadows are drawn. Low, for weak GPUs: softer sun shadows (half the \
+                       texels) and fewer steps in the clouds and the ambient occlusion. Sharper shadows, for strong \
+                       GPUs: sun shadows at twice the texels (sharper shadows of posts, cables and trunks), some more \
+                       frame time, and video memory on long stages";
+            rows.row("Lighting detail", |ui| {
+                combo(ui, "detail", None, &mut g.detail, &Detail::ALL, Detail::label).on_hover_text(tip);
+            });
 
             let tip = "In the cockpit: the rear-view and door mirrors show the stage, the car and the cars behind. \
                        Costly in the rain, which they draw too. Off: they only reflect the sky. How often and how \
                        sharp: the two choices below";
             rows.switch_row("Mirrors", None, &mut g.mirrors).on_hover_text(tip);
 
-            let tip = "How often the reflections update: the mirrors (each in turn), the windscreen's (at most every \
-                       2nd frame) and the surroundings the car's paint and glass reflect. Every frame is the \
-                       smoothest and costs the most";
+            let tip = "How often the reflections update: the mirrors (each in turn) and the surroundings the car's \
+                       paint and glass reflect. Every frame is the smoothest and costs the most. Off: no live reflections, \
+                       the car reflects the stage as it was captured at load and the mirrors are off";
             rows.row("Reflection updates", |ui| {
                 combo(ui, "reflection updates", None, &mut g.reflection_rate, &Rate::ALL, rate_label)
                     .on_hover_text(tip);
             });
 
-            let tip = "How sharp the reflections are: the mirrors' and the windscreen's images, the surroundings in \
+            let tip = "How sharp the reflections are: the mirrors' images, the surroundings in \
                        the car's paint and glass (a cube of 128, 192 or 256 texels), and at 100 % the wet roads' \
                        reflections at full size (50 and 75 %: half). At 100 % the cockpit's bonnet and chrome mirror \
                        the surroundings as the outside view does. Costs frame time and video memory";
@@ -729,20 +725,12 @@ impl Form {
                 "Needs the temporal anti-aliasing (render scale 100% (TAA)): without its \
                                        history there is nothing to gather",
             );
-
-            let tip = "Experimental: the mist, the dust and the lamps' beams as one lit volume of air, with the sun's \
-                       shafts through the trees, in place of the flat fog near the car. The presets leave it as it is";
-            let lit = g.lighting;
-            rows.disabled_if(!lit, |rows| {
-                rows.switch_row("Volumetric fog (experimental)", None, &mut g.volumetrics).on_hover_text(tip)
-            })
-            .on_disabled_hover_text("Needs the lighting");
         });
         ui.add_space(4.0);
         kit::hint(
             ui,
-            "Additions beyond the game's look. The stage always draws at its highest quality; sharp distant textures, \
-             soft decals, flowing water, the soft car shadow and realistic tyre marks are always on.",
+            "Our lighting's detail and additions. The stage's own meshes and textures always draw in full; sharp \
+             distant textures, soft decals, flowing water, the soft car shadow and realistic tyre marks are always on.",
         );
     }
 

@@ -3,7 +3,7 @@
 //! and along the road's lower edges. The game's own puddle quads (`.col` list A) are not used: only 10 of the 43
 //! retail maps have them (gravel stages, none on tarmac).
 //!
-//! The road is every world-anchored, opaque, unlit near ground draw (`DrawState::ground`) with a specular map, over all
+//! The road is every opaque, unlit near ground draw (`DrawState::ground`) with a specular map, over all
 //! meshes, since the stage splits it into chunks; measured against the road only (with the terrain about it, the
 //! whole road lay below its banks). Each vertex is compared with the mean height of the
 //! ground vertices in the 3 x 3 cells about it at two scales ([`CELLS`]), measured from the vertex's tangent plane
@@ -16,7 +16,7 @@
 
 use crate::parallel::in_parallel;
 use crate::particles::ground::{Ground, Hit};
-use crate::stage::{Anchor, Draw, Layer, Mesh, TextureRef, Vertex};
+use crate::stage::{Draw, Layer, Mesh, TextureRef, Vertex};
 use glam::{Vec3, Vec3Swizzles};
 use rbr_formats::lsp_keys::{Class, KEYS};
 use std::collections::{HashMap, HashSet};
@@ -35,15 +35,11 @@ const CELLS: [(f32, f32); 2] = [(1.0, 0.6), (4.0, 0.4)];
 /// The depth below the mean, metres, that counts as fully low.
 const DEEP: f32 = 0.08;
 
-/// Whether `draw` of `mesh` is the ground: world-anchored, opaque and unlit, the near ground ([`DrawState::ground`]).
+/// Whether `draw` of `mesh` is the ground: opaque and unlit, the near ground ([`DrawState::ground`]).
 ///
 /// [`DrawState::ground`]: crate::stage::DrawState::ground
 pub(crate) fn ground(mesh: &Mesh, draw: &Draw) -> bool {
-    mesh.anchor == Anchor::World
-        && mesh.layer == Layer::Solid
-        && draw.state.shade.is_none()
-        && draw.state.alpha_ref.is_none()
-        && draw.state.ground
+    mesh.layer == Layer::Solid && draw.state.shade.is_none() && draw.state.alpha_ref.is_none() && draw.state.ground
 }
 
 /// The share of the wet film a ground of surface `name` takes (ours): tarmac all, gravel and dirt half, the rest
@@ -442,7 +438,7 @@ pub(crate) fn mark_sheen(meshes: &mut [Mesh], roads: &Roads) {
         for draw in &mesh.draws {
             let sheen = draw.state.surface.is_some_and(|s| s.sheen.is_some());
             let on_road = draw.state.textures[0].is_some_and(|t| roads.textures.contains(&t));
-            if !sheen || mesh.anchor != Anchor::World {
+            if !sheen {
                 continue;
             }
             for &i in &mesh.indices[draw.indices.clone()] {
@@ -618,7 +614,6 @@ mod tests {
         };
         let state = crate::stage::DrawState {
             textures: textures.map(|t| t.map(|index| TextureRef { set: crate::stage::TextureSet::Stage, index })),
-            shadow: None,
             address: [crate::stage::Address::Wrap; 2],
             second_texture: textures[1].is_some(),
             alpha_ref: None,
@@ -635,7 +630,6 @@ mod tests {
         };
         Mesh {
             layer: Layer::Solid,
-            anchor: Anchor::World,
             bounds: None,
             cell: None,
             vertices: vec![

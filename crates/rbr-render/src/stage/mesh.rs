@@ -1,7 +1,7 @@
 //! The stage's draw data (meshes, vertices, draws and their render state) and how [`super::load`] builds it from the
 //! `.lbs` geometry blocks, object items, interactive objects, sky faces and water.
 
-use super::{Anchor, LoadReport, Pose, TextureRef, OBJECT_ALPHA_REF};
+use super::{LoadReport, Pose, TextureRef, OBJECT_ALPHA_REF};
 use crate::coords::rgba_from_d3dcolor;
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
@@ -20,7 +20,6 @@ pub enum Layer {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Mesh {
     pub layer: Layer,
-    pub anchor: Anchor,
     /// Bounds for culling. `None` for the sky, which is always drawn.
     pub bounds: Option<Bounds>,
     /// The `.lbs` visibility cell of a geometry block or object item (`crate::visibility`): drawn only while the
@@ -148,8 +147,6 @@ impl Lod {
 pub struct DrawState {
     /// Texture 0 and texture 1. `None` means no texture (vertex colour only).
     pub textures: [Option<TextureRef>; 2],
-    /// Shadow light map, multiplied into the colour (slots 7 and 8; `notes/formats.md` "Shaders and vertex layouts").
-    pub shadow: Option<TextureRef>,
     /// Address modes for U and V.
     pub address: [Address; 2],
     /// The second texture blends in by its alpha and the vertex alpha (`double` shader types).
@@ -181,7 +178,7 @@ pub struct DrawState {
 }
 
 /// What a BTB `Bump` or `Specular` effect adds to the diffuse (`rbr_btb::scene::Effect`), drawn with the renderer's own
-/// light only (`Enhance::lighting`; the vertex light of the plain draw stays the effects' `0.4 + N.L`).
+/// light.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Surface {
     pub normal: Option<NormalMap>,
@@ -511,8 +508,6 @@ pub enum Image {
     Dds(Vec<u8>),
     /// A flat RGBA texel used by a renderer stand-in, never read from the game files.
     Solid([u8; 4]),
-    /// A shadow light map: `width * height` `L8` texels.
-    Shadow { width: u32, height: u32, pixels: Vec<u8> },
     /// A block-compressed `.dds` the dials draw on ([`crate::dials`]): the renderer keeps it as their base and samples
     /// a render target made from it ([`crate::renderer::Renderer::draw_dials`]). `glow` is the gauge's emissive mask, a
     /// `.dds` whose alpha is how much of each texel glows (`backlit` in `shader.wgsl`); `display` when its gauge has no
@@ -604,11 +599,9 @@ pub(super) fn block_mesh(block: &lbs::GeometryBlock, report: &mut LoadReport) ->
             }
         }
         if indices.len() > first {
-            // Texture 0 with the vertex colour, and texture 1 blended in when the chunk has two. The shadow
-            // light map needs the shadow uv (`slot_layout`, slots 7 and 8), so it is only read from those views.
+            // Texture 0 with the vertex colour, and texture 1 blended in when the chunk has two. The game's shadow
+            // light maps (slots 7 and 8) are not read: the sun's shadows take their place.
             let textures = [0, 1].map(|i| chunk.textures.get(i).copied().map(TextureRef::stage));
-            let shadow =
-                (matches!(chunk.view, 7 | 8) && chunk.shadow).then(|| TextureRef::shadow(chunk.shadow_texture));
             let specular =
                 (matches!(chunk.view, 6 | 8) && chunk.specular).then(|| TextureRef::specular(chunk.specular_texture));
             let lod = Lod::of_list(chunk.list);
@@ -616,7 +609,6 @@ pub(super) fn block_mesh(block: &lbs::GeometryBlock, report: &mut LoadReport) ->
                 indices: first..indices.len(),
                 state: DrawState {
                     textures,
-                    shadow,
                     address: [Address::Wrap; 2],
                     second_texture: textures[1].is_some(),
                     alpha_ref: None,
@@ -639,7 +631,6 @@ pub(super) fn block_mesh(block: &lbs::GeometryBlock, report: &mut LoadReport) ->
 
     Mesh {
         layer: Layer::Solid,
-        anchor: Anchor::World,
         bounds: Some(Bounds {
             center: Vec3::from(block.bounds.center),
             half_extent: Vec3::from(block.bounds.half_extent),
@@ -669,7 +660,6 @@ pub(super) fn object_mesh(item: &lbs::ObjectItem, report: &mut LoadReport) -> Me
             report.skipped_draws += 1;
             return Mesh {
                 layer: Layer::Solid,
-                anchor: Anchor::World,
                 bounds: Some(bounds_of(item.bounds)),
                 cell: None,
                 vertices: Vec::new(),
@@ -681,7 +671,6 @@ pub(super) fn object_mesh(item: &lbs::ObjectItem, report: &mut LoadReport) -> Me
     };
     let state = DrawState {
         textures: [item.texture_index().map(TextureRef::stage), None],
-        shadow: None,
         address: [address(kind.slot0), address(kind.slot1)],
         second_texture: false,
         alpha_ref: Some(OBJECT_ALPHA_REF),
@@ -706,7 +695,6 @@ pub(super) fn object_mesh(item: &lbs::ObjectItem, report: &mut LoadReport) -> Me
 pub(super) fn interactive_mesh(object: &lbs::InteractiveObject<'_>, report: &mut LoadReport) -> Mesh {
     let mut mesh = Mesh {
         layer: Layer::Solid,
-        anchor: Anchor::World,
         bounds: None,
         cell: None,
         vertices: Vec::new(),
@@ -725,7 +713,6 @@ pub(super) fn interactive_mesh(object: &lbs::InteractiveObject<'_>, report: &mut
         };
         let state = DrawState {
             textures: [item.texture0.map(TextureRef::stage), None],
-            shadow: None,
             address: [Address::Wrap; 2],
             second_texture: false,
             alpha_ref: Some(OBJECT_ALPHA_REF),
@@ -763,7 +750,6 @@ pub(super) fn interactive_mesh(object: &lbs::InteractiveObject<'_>, report: &mut
 pub(super) fn face_mesh(item: &lbs::SkyItem, report: &mut LoadReport) -> Mesh {
     let state = DrawState {
         textures: [item.texture0.map(TextureRef::stage), item.texture1.map(TextureRef::stage)],
-        shadow: None,
         address: [Address::Wrap; 2],
         second_texture: item.texture1.is_some(),
         alpha_ref: Some(OBJECT_ALPHA_REF),
@@ -783,7 +769,7 @@ pub(super) fn face_mesh(item: &lbs::SkyItem, report: &mut LoadReport) -> Mesh {
 
 /// Water vertex declarations 29/30 (`ShaderManager.cpp`, `g_vsDecls[35]` / `[89]`) put position at
 /// byte 0, D3DCOLOR at 24, and TEXCOORD0 at 28. The flat texture supplies the stand-in colour and alpha.
-/// The declaration strides are 48 and 56 bytes. Only `Enhance::water` reads the rest (`water_flowing` in
+/// The declaration strides are 48 and 56 bytes. Only the flowing water reads the rest (`water_flowing` in
 /// `shader.wgsl`; the default water shader uses the position only): the normal at 12 (up in retail), the colour
 /// (grey shade, alpha 0 at the banks in retail), the second layer's coordinates at 36 in `uv1`, and each layer's
 /// scroll (texture coordinates per second) in `uv2` and `specular`. The game scrolls the first layer by `key10`'s
@@ -847,7 +833,6 @@ pub(super) fn water_mesh(item: &lbs::SurfaceItem<'_>, report: &mut LoadReport) -
             indices: 0..indices.len(),
             state: DrawState {
                 textures: [Some(TextureRef::water_stand_in()), None],
-                shadow: None,
                 address: [Address::Wrap; 2],
                 second_texture: false,
                 alpha_ref: Some(0),
@@ -865,16 +850,7 @@ pub(super) fn water_mesh(item: &lbs::SurfaceItem<'_>, report: &mut LoadReport) -
             lod: Lod::Always,
         }]
     };
-    Mesh {
-        layer: Layer::Blended,
-        anchor: Anchor::World,
-        bounds: None,
-        cell: None,
-        vertices,
-        indices,
-        draws,
-        sun_cascades: true,
-    }
+    Mesh { layer: Layer::Blended, bounds: None, cell: None, vertices, indices, draws, sun_cascades: true }
 }
 
 /// Vertex fields of a sky item: 24-byte vertices (flags 0x15) have texcoord0 at 16; 32-byte vertices
@@ -911,18 +887,7 @@ fn buffer_mesh(
     }
     let draws =
         if indices.is_empty() { Vec::new() } else { vec![Draw { indices: 0..indices.len(), state, lod: Lod::Always }] };
-    Mesh { layer, anchor: Anchor::World, bounds: None, cell: None, vertices, indices, draws, sun_cascades: true }
-}
-
-/// A camera-anchored mesh: drawn at infinity, so it is never culled.
-pub(super) fn camera_mesh(
-    buffers: &lbs::Buffers,
-    fields: SlotLayout,
-    layer: Layer,
-    state: DrawState,
-    report: &mut LoadReport,
-) -> Mesh {
-    Mesh { anchor: Anchor::Camera, ..buffer_mesh(buffers, fields, layer, state, report) }
+    Mesh { layer, bounds: None, cell: None, vertices, indices, draws, sun_cascades: true }
 }
 
 /// A `(2,10)` visibility cell's box: its first vector is the centre, its second the half extent (the game's tests,

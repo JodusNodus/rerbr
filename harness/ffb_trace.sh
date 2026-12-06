@@ -1,7 +1,7 @@
 #!/bin/bash
 # Device traces of the wheel's force feedback, without ptrace or root:
 # harness/ffb_trace.c preloaded into the process that writes to the wheel's /dev/input/event* (Proton's winedevice
-# for RSF, rbr-render's ffb_play example for ours) logs every EVIOCSFF, EVIOCRMFF and EV_FF write
+# for RSF, rbr-input's ffb_play example for ours) logs every EVIOCSFF, EVIOCRMFF and EV_FF write
 # (notes/ngp.md "Force feedback"; harness/ffb_trace.py reads the logs). The wheel turns by itself: keep runs short.
 #
 #   harness/ffb_trace.sh rsf NAME SECS AUTO [PLAYBACK] RSF starts AUTO ("map car weather tyre"), driven by PLAYBACK
@@ -10,7 +10,7 @@
 #                                                      /tmp/rbr-rsf-run.lock), then is stopped; FFB=1 binds the profile so
 #                                                      NGP sends force feedback, FAST=1 plays at the game's pace (rsf-session.sh)
 #   harness/ffb_trace.sh probe NAME FILE                Proton's dinput plays FILE as NGP calls it (harness/probes/ffb_replay.c)
-#   harness/ffb_trace.sh ours NAME FILE                 rbr_render::ffb::Wheel plays FILE (`seconds magnitude` lines,
+#   harness/ffb_trace.sh ours NAME FILE                 rbr_input::ffb::Wheel plays FILE (`seconds magnitude` lines,
 #                                                      ffb_trace.py magnitudes) under the same lock
 #   harness/ffb_trace.sh fetch NAME DIR                 the trace (and an RSF run's session.bin) to DIR
 #
@@ -93,7 +93,7 @@ case $cmd in
     build
     out=$trace/$name
     rm -rf "$out" && mkdir -p "$out"
-    nice -n 10 cargo build -q --release -j 4 --manifest-path "$root/Cargo.toml" -p rbr-render --example ffb_play
+    nice -n 10 cargo build -q --release -j 4 --manifest-path "$root/Cargo.toml" -p rbr-input --example ffb_play
     cp "$file" "$trace/$name.magnitudes"
     exec 9>"$lock"
     flock -n 9 || { echo "another run holds $lock" >&2; exit 1; }

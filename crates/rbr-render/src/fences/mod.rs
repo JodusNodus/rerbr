@@ -3,18 +3,19 @@
 //!
 //! Each line is one stage mesh: its spans as quads between the particle columns (post to post, every layer), its
 //! posts as thin four-sided rods from the top particle to the foot (`CFenceRenderer::EmitPosts` 0x604610,
-//! `EmitRails` 0x604960, `E90Seg::Emit` 0x606270, `E91EmitStates` 0x607c90). The textures are the `.fnc`'s names
-//! in `Textures/fence.dat` (`CFenceRenderer::LoadTextures` 0x6058c0): the span's by the line's material, the post's
-//! by its rail material; the uvs are the fence type's (`g_fenceTypes`). Ours: the vertex colour is the `.fnc`
+//! `EmitRails` 0x604960, `E90Seg::Emit` 0x606270, `E91EmitStates` 0x607c90). The textures are ours, made in code
+//! ([`stand_in`]) for the `.fnc`'s names, which the game reads from `Textures/fence.dat`
+//! (`CFenceRenderer::LoadTextures` 0x6058c0): the span's by the line's material, the post's by its rail material; the
+//! uvs are the fence type's (`g_fenceTypes`). Ours: the vertex colour is the `.fnc`
 //! post colour blended along the span for the moving cloth too (the game's moving spans are white), the end quads
 //! from each post to the first inner column are drawn, the alpha test is the stage objects', and the car's contact
-//! shadow (ours, `--enhance contact`) falls on them as on the ground. The game's `RenderShadows` (0x605670,
-//! `crate::car_shadow`, the default) lays `car_dpshad2.tga` on the `.col` faces under the car, which hold no fences.
+//! shadow (ours) falls on them as on the ground. The game's `RenderShadows` (0x605670) lays `car_dpshad2.tga` on the
+//! `.col` faces under the car, which hold no fences.
 //!
-//! Ours (with [`crate::renderer::Enhance::lighting`]'s own light): the vertices carry their normals, the cloth's smooth
+//! Ours: the vertices carry their normals, the cloth's smooth
 //! across each span, the posts' round, and [`FENCE`], so that `shader.wgsl` lights the side seen and the light follows
 //! the cloth's folds; a span, thin plastic tape or net or wire strands thinner than a pixel, lets [`THROUGH`] of the
-//! light on its other side through. Without it they are lit as before, as facing up. Not the plants' light
+//! light on its other side through. Not the plants' light
 //! ([`crate::foliage`], `relight::Ground::on_foliage`).
 //!
 //! A drive (`--drive`, `--live`) steps the cloth once per frame (one physics step, its own length) with the car's
@@ -26,7 +27,7 @@ pub mod cloth;
 
 use glam::{Mat4, Vec3};
 use rbr_formats::data::Data;
-use rbr_formats::{dat, fnc};
+use rbr_formats::fnc;
 
 use crate::camera::Frustum;
 use crate::coords;
@@ -34,7 +35,7 @@ use crate::particles::weather::{TrackWeather, Wind};
 use crate::playback::{Playback, Sample};
 use crate::renderer::{mesh_bounds, Renderer};
 use crate::stage::{
-    Address, Anchor, Draw, DrawState, Image, Layer, Lod, Mesh, Stage, StageTexture, TextureRef, TextureSet, Vertex,
+    Address, Draw, DrawState, Image, Layer, Lod, Mesh, Stage, StageTexture, TextureRef, TextureSet, Vertex,
     OBJECT_ALPHA_REF,
 };
 use cloth::{CarShape, Fences, Line, TYPES};
@@ -61,8 +62,7 @@ pub struct Loaded {
 
 /// Reads the stage's `.fnc` and its textures, and adds a mesh per line, at rest, to `stage` (before the car, whose
 /// mesh indices the playback keeps). `None`, reported on stderr, when the stage has no fences.
-/// Our procedural textures are used unless `retail` asks for `Textures/fence.dat`'s (development A/B).
-pub fn load(data: &Data, stage: &mut Stage, retail: bool) -> Option<Loaded> {
+pub fn load(data: &Data, stage: &mut Stage) -> Option<Loaded> {
     let path = rbr_formats::stage_files::file_in(&data.install().join("Maps"), &stage.name, "fnc");
     let file =
         match std::fs::read(&path).map_err(|e| e.to_string()).and_then(|b| fnc::parse(&b).map_err(|e| e.to_string())) {
@@ -75,7 +75,7 @@ pub fn load(data: &Data, stage: &mut Stage, retail: bool) -> Option<Loaded> {
     if file.groups.is_empty() {
         return None;
     }
-    let textures = textures(data, &file.textures, retail);
+    let textures = textures(&file.textures);
     let fences = Fences::new(&file);
     let meshes: Vec<Mesh> = fences.lines.iter().map(mesh).collect();
     eprintln!(
@@ -93,36 +93,18 @@ pub fn load(data: &Data, stage: &mut Stage, retail: bool) -> Option<Loaded> {
     Some(Loaded { fences, meshes })
 }
 
-/// The `.fnc`'s texture names (fixed width, NUL padded) as our procedural textures ([`stand_in`]). With `retail`
-/// they come from `Textures/fence.dat` (development A/B against ours), a missing one still taking ours.
-fn textures(data: &Data, names: &[Vec<u8>], retail: bool) -> Vec<StageTexture> {
-    let path = if retail { data.resolve("Textures\\fence.dat") } else { None };
-    let bytes = path.as_deref().and_then(|path| std::fs::read(path).ok()).unwrap_or_default();
-    let entries = dat::parse(&bytes).unwrap_or_default();
+/// The `.fnc`'s texture names (fixed width, NUL padded) as our procedural textures ([`stand_in`]).
+fn textures(names: &[Vec<u8>]) -> Vec<StageTexture> {
     names
         .iter()
         .map(|name| {
             let name = String::from_utf8_lossy(name.split(|&b| b == 0).next().unwrap_or(&[])).into_owned();
-            let file = format!("{name}.dds");
-            let image = entries
-                .iter()
-                .find(|e| !e.is_dir && e.path.rsplit(['/', '\\']).next().is_some_and(|n| n.eq_ignore_ascii_case(&file)))
-                .and_then(|e| dat::file_data(&bytes, e))
-                .filter(|b| rbr_formats::dds::parse(b).is_ok())
-                .map(|b| Image::Dds(b.to_vec()));
-            if retail && image.is_none() {
-                eprintln!("fences: no texture {file} in fence.dat; ours");
-            }
-            StageTexture {
-                request: format!("Textures\\{file}"),
-                image: image.or_else(|| Some(stand_in(&name))),
-                glow: None,
-            }
+            StageTexture { request: format!("Textures\\{name}.dds"), image: Some(stand_in(&name)), glow: None }
         })
         .collect()
 }
 
-/// A procedural stand-in for a missing fence texture (ours, drawn in code, never a game file).
+/// The fence texture `name` stands for, ours (drawn in code, never a game file).
 ///
 /// Matches the retail textures' look: per-country tape colours and patterns, wooden posts with grain and a
 /// coloured band, safety nets with alpha cut-outs, barbed wire strands. All seeded, deterministic, no
@@ -541,7 +523,6 @@ fn mesh(line: &Line) -> Mesh {
         indices: range,
         state: DrawState {
             textures: [Some(TextureRef { set: TextureSet::Fence, index: texture }), None],
-            shadow: None,
             address: [Address::Wrap; 2],
             second_texture: false,
             alpha_ref: Some(OBJECT_ALPHA_REF),
@@ -564,7 +545,6 @@ fn mesh(line: &Line) -> Mesh {
         .collect();
     Mesh {
         layer: Layer::Solid,
-        anchor: Anchor::World,
         bounds: mesh_bounds(&vertices),
         cell: None,
         vertices,

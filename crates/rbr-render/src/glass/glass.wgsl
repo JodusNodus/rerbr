@@ -48,20 +48,6 @@ fn linear(colour: vec3<f32>) -> vec3<f32> {
 @group(0) @binding(2) var scene_sampler: sampler;
 @group(0) @binding(3) var sun_map: texture_depth_2d_array;
 @group(0) @binding(4) var sun_sampler: sampler_comparison;
-// The mirrors' images and views (`mirrors.wgsl`); the last is the windscreen's, the cabin reflected in it
-// (`renderer::mirrors`).
-struct MirrorView {
-    view_projection: mat4x4<f32>,
-    scale: vec4<f32>,
-}
-
-struct MirrorViews {
-    views: array<MirrorView, 5>,
-}
-
-@group(0) @binding(5) var mirror_images: texture_2d_array<f32>;
-@group(0) @binding(6) var<uniform> mirror_views: MirrorViews;
-const WINDSCREEN_MIRROR: u32 = 4u;
 // The beads' squares (`bead_square`, `gpu::Pass::squares`): per pane and layer where its table lies in `squares`.
 struct Table {
     // The lowest square's number, and the squares across and up.
@@ -77,13 +63,13 @@ struct Table {
     landed: f32,
     pad: f32,
 }
-@group(0) @binding(7) var<storage, read> tables: array<Table>;
-@group(0) @binding(8) var<storage, read> squares: array<vec4<u32>>;
+@group(0) @binding(5) var<storage, read> tables: array<Table>;
+@group(0) @binding(6) var<storage, read> squares: array<vec4<u32>>;
 // `bead_squares`' own bindings (group 1), the same table written (`squares` is its reader).
 @group(1) @binding(0) var<storage, read_write> made: array<vec4<u32>>;
 // What a film cell's noise is over the glass, baked once (`bake_statics`): per pane kind (windscreen, side window) the
 // waves' slope (xy), the blotch (z) and the outside's mottle (w), `STATIC_TEXELS` a cell, sampled across the cells.
-@group(0) @binding(9) var statics: texture_2d_array<f32>;
+@group(0) @binding(7) var statics: texture_2d_array<f32>;
 @group(1) @binding(1) var baked: texture_storage_2d_array<rgba16float, write>;
 const STATIC_TEXELS: f32 = 16.0;
 
@@ -883,9 +869,6 @@ fn mud_inside(in: Out, rim: f32, soft: f32) -> vec4<f32> {
 //   it, reaches the eye (the cone `dot(t, sun - view) = 0` about its tangent `t`), so the lit arcs line up through the
 //   pivot toward the sun.
 const PANE_F0: f32 = 0.04;
-// The share of the faces' reflection of the cabin drawn (ours, the user's call: a less reflective interior; in full
-// the light dash and the wheel veiled the view; 0.5 still did in the Fiat 131's tan dash, 2026-11-27).
-const CABIN_REFLECTED: f32 = 0.3;
 // A pane cell's `edge` at 1, metres (`glass::gpu::PANE_EDGE`).
 const PANE_EDGE: f32 = 0.05;
 // The dust: the share of the sun's light on the pane it scatters toward the eye (a forward lobe, `DUST_G`, and a broad
@@ -1108,11 +1091,6 @@ fn pane(in: Out, per_pixel: mat2x2<f32>) -> vec4<f32> {
         through *= 1.0 - 0.08 * residue;
     }
     light = veil(light, in.position.xy, through);
-    // The cabin reflected in the inner face, and in the outer seen through it and its texture twice (a sun strip
-    // keeps only the inner face's), `CABIN_REFLECTED` of it.
-    if (in.seed == 0.0) {
-        light += fresnel * (1.0 + through * tint * tint) * reflected(in.world) * CABIN_REFLECTED;
-    }
     return vec4<f32>(light, 1.0 - through) * glass;
 }
 
@@ -1133,15 +1111,3 @@ fn veil(light: vec3<f32>, pixel: vec2<f32>, through: f32) -> vec3<f32> {
     return light * (most * (1.0 - exp(-l / most)) / max(l, 1e-6));
 }
 
-// The windscreen's mirror image at `world` on its pane (the image drawn reflected across the pane's mean plane, which
-// the pane's cells lie in), linear; nothing without one.
-fn reflected(world: vec3<f32>) -> vec3<f32> {
-    let view = mirror_views.views[WINDSCREEN_MIRROR];
-    if (view.scale.z == 0.0) {
-        return vec3<f32>(0.0);
-    }
-    let clip = view.view_projection * vec4<f32>(world, 1.0);
-    let ndc = clip.xy / max(clip.w, 1e-6);
-    let uv = clamp(vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5), vec2<f32>(0.0), vec2<f32>(1.0)) * view.scale.xy;
-    return textureSampleLevel(mirror_images, scene_sampler, uv, WINDSCREEN_MIRROR, 0.0).rgb;
-}

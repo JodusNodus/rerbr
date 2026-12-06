@@ -182,13 +182,13 @@ impl TextureBank {
             // Only where `ReRbrLight` can take the gain back.
             if let Some(((w, h, rgba), gain)) = multilayer::bake(model, index, metres, light(mat).is_some()) {
                 self.baked.insert(mat.shader.clone());
-                return Ok((self.put(textures::encode_bc7(false, w, h, rgba), "dds")?, false, gain));
+                return Ok((self.put(rbr_image::encode_bc7(false, w, h, rgba), "dds")?, false, gain));
             }
             self.simplified.insert(mat.shader.clone());
         } else if mat.property("useDetail", 0.) > 0. {
             if let Some((w, h, rgba)) = detail::bake(model, index) {
                 self.baked.insert(mat.shader.clone());
-                return Ok((self.put(textures::encode_bc7(is_transparent(mat), w, h, rgba), "dds")?, false, 1.));
+                return Ok((self.put(rbr_image::encode_bc7(is_transparent(mat), w, h, rgba), "dds")?, false, 1.));
             }
             self.simplified.insert(mat.shader.clone());
         }
@@ -232,11 +232,11 @@ impl TextureBank {
             };
             // Validate DDS support; decode/re-encode formats the renderer cannot upload directly.
             let bytes = if extension == "dds" && rbr_formats::dds::parse(data).is_err() {
-                if let Some((w, h, rgba)) = textures::legacy_dds(data) {
+                if let Some((w, h, rgba)) = rbr_image::legacy_dds(data) {
                     rbr_formats::dds::rgba8_file(w, h, &rgba)
                 } else {
-                    let (w, h, rgba) = textures::decode(data).ok_or_else(|| format!("unsupported texture {name}"))?;
-                    textures::encode(alpha, w, h, rgba)
+                    let (w, h, rgba) = rbr_image::decode(data).ok_or_else(|| format!("unsupported texture {name}"))?;
+                    rbr_image::encode(alpha, w, h, rgba)
                 }
             } else {
                 data.clone()
@@ -297,7 +297,7 @@ impl TextureBank {
                 (*self.sizes.entry((name.clone(), data.len())).or_insert_with(|| {
                     match rbr_formats::dds::parse(data) {
                         Ok(dds) => Some((dds.width, dds.height)),
-                        Err(_) => textures::decode(data).map(|(w, h, _)| (w, h)),
+                        Err(_) => rbr_image::decode(data).map(|(w, h, _)| (w, h)),
                     }
                 }))?;
             if w > multilayer::LIMIT || h > multilayer::LIMIT {
@@ -383,11 +383,11 @@ impl TextureBank {
         if let Some(file) = self.aliases.get(&alias) {
             return Ok(Some(file.clone()));
         }
-        let Some((w, h, rgba)) = model.textures.get(name).and_then(|d| textures::decode(d)) else {
+        let Some((w, h, rgba)) = model.textures.get(name).and_then(|d| rbr_image::decode(d)) else {
             return Ok(None);
         };
         let grey = rgba.chunks_exact(4).flat_map(|t| [t[0], t[0], t[0], 255]).collect();
-        let file = self.put(textures::encode(false, w, h, grey), "dds")?;
+        let file = self.put(rbr_image::encode(false, w, h, grey), "dds")?;
         self.aliases.insert(alias, file.clone());
         Ok(Some(file))
     }
@@ -404,7 +404,7 @@ pub fn is_placeholder(model: &Model, mat: &Material) -> bool {
 /// Whether the model's texture `name` is a one-pixel PNG.
 fn is_one_pixel(model: &Model, name: &str) -> bool {
     model.textures.get(name).is_some_and(|d| {
-        d.len() <= 512 && d.starts_with(b"\x89PNG") && textures::decode(d).is_some_and(|(w, h, _)| w * h == 1)
+        d.len() <= 512 && d.starts_with(b"\x89PNG") && rbr_image::decode(d).is_some_and(|(w, h, _)| w * h == 1)
     })
 }
 
@@ -438,11 +438,11 @@ fn alpha_from_normal(mat: &Material) -> bool {
 /// The diffuse (`colour`, else the material's own) of a material whose alpha AC takes from its normal map
 /// ([`alpha_from_normal`]) with that alpha, as a DXT5 `.dds`: Roure's pines and Prunières' road edges (diffuse alpha
 /// 0) keep their cut-out. `None` for other materials or without a normal map.
-fn cut_by_normal(model: &Model, mat: &Material, colour: Option<textures::Image>) -> Option<Vec<u8>> {
+fn cut_by_normal(model: &Model, mat: &Material, colour: Option<rbr_image::Image>) -> Option<Vec<u8>> {
     if !alpha_from_normal(mat) {
         return None;
     }
-    let decode = |slot: &str| textures::decode(model.textures.get(mat.textures.get(slot)?)?);
+    let decode = |slot: &str| rbr_image::decode(model.textures.get(mat.textures.get(slot)?)?);
     let (w, h, normal) = decode("txNormal")?;
     let diffuse = match colour {
         Some(colour) => colour,
@@ -680,7 +680,7 @@ mod tests {
             ..Material::default()
         };
         let alpha =
-            |bytes: Vec<u8>| textures::decode(&bytes).unwrap().2.chunks_exact(4).map(|t| t[3]).collect::<Vec<_>>();
+            |bytes: Vec<u8>| rbr_image::decode(&bytes).unwrap().2.chunks_exact(4).map(|t| t[3]).collect::<Vec<_>>();
         assert_eq!(alpha(cut_by_normal(&model, &on("ksPerPixelMultiMap_AT", "n"), None).unwrap()), [0, 255, 0, 255]);
         // Prunières' road edges: the diffuse's alpha is 0 throughout, the normal map's still cuts.
         let clear = Some((2, 2, [200, 100, 50, 0].repeat(4)));

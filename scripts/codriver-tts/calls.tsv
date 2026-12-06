@@ -1,5 +1,6 @@
 # The built-in co-driver's calls: Pacenote plugin call name, id (empty: a named plugin call or 1.02 modifier, matched by
 # name), link (the link word said before this call when it follows closely), and the phrase the voice says.
+# Every id has a phrase of its own except where the plugin's own pack plays one clip for both (the NIU and NOLINK twins, listed in build_pack.py's docstring).
 # Corners follow the Descriptive convention the note sources use (hairpin, one to six, flat; id 1/10, the 90, says
 # "two"). Names and ids are the Pacenote plugin's; build_pack.py renders one clip per distinct phrase.
 # name	id	link	phrase
@@ -19,18 +20,18 @@ EASYLEFT	5	INTO	Six left
 EASYRIGHT	6	INTO	Six right
 FLATLEFT	26	INTO	Flat left
 FLATRIGHT	25	INTO	Flat right
-FLATLEFTMINUS	2056	INTO	Flat minus left
-FLATRIGHTMINUS	2050	INTO	Flat minus right
-QUICKLEFT	2057	INTO	Five left
-QUICKRIGHT	2051	INTO	Five right
-EMLEFT	2058	INTO	Four left
-EMRIGHT	2052	INTO	Four right
+FLATLEFTMINUS	2056	INTO	Six plus left
+FLATRIGHTMINUS	2050	INTO	Six plus right
+QUICKLEFT	2057	INTO	Five plus left
+QUICKRIGHT	2051	INTO	Five plus right
+EMLEFT	2058	INTO	Four plus left
+EMRIGHT	2052	INTO	Four plus right
 PLUSLEFT	2059	INTO	Three plus left
 PLUSRIGHT	2053	INTO	Three plus right
-MINUSLEFT	2060	INTO	Hairpin left
-MINUSRIGHT	2054	INTO	Hairpin right
-VERYSLOWLEFT	2061	INTO	Hairpin left
-VERYSLOWRIGHT	2055	INTO	Hairpin right
+MINUSLEFT	2060	INTO	One plus left
+MINUSRIGHT	2054	INTO	One plus right
+VERYSLOWLEFT	2061	INTO	Hairpin plus left
+VERYSLOWRIGHT	2055	INTO	Hairpin plus right
 ACUTE_LEFT	2040	INTO	Acute left
 ACUTE_RIGHT	2041	INTO	Acute right
 SQUARE_LEFT_PLUS	2263	INTO	Two plus left
@@ -62,12 +63,12 @@ CREST_TO_LEFT	2245	INTO	Crest to left
 CREST_TO_RIGHT	2246	INTO	Crest to right
 JUMP	20	INTO	Jump
 SMALL_JUMP	2087	INTO	Small jump
-JUMP_DAB	2107	INTO	Small jump
+JUMP_DAB	2107	INTO	Jump dab
 DOUBLE_JUMP	2196	INTO	Double jump
 JUMP_MAYBE	2188	INTO	Jump maybe
 BIG_JUMP	2516	INTO	Big jump
 OVER_JUMP	2108	INTO	Over jump
-OVER_JUMP_DAB	2190	INTO	Over small jump
+OVER_JUMP_DAB	2190	INTO	Over jump dab
 OVER_SMALL_JUMP	2189	INTO	Over small jump
 OVER_BIG_JUMP	2088	INTO	Over big jump
 BUMP	19	INTO	Bump
@@ -75,7 +76,7 @@ BUMPS	300	INTO	Bumps
 TO_BUMP	2092	INTO	To bump
 BUMPS_OVER	2237	INTO	Over bumps
 OVER_ROCKS	2238	INTO	Over rocks
-SUMPPU	2185	INTO	Dip
+SUMPPU	2185	INTO	Deep dip
 BIG_SUMPPU	2219	INTO	Big dip
 SMALL_SUMPPU	2220	INTO	Small dip
 TIGHTENSSUMPPU	2187		Tightens into dip
@@ -83,7 +84,7 @@ FORD	17	INTO	Ford
 BRIDGE	27	INTO	Bridge
 ONTO_BRIDGE	2210	INTO	Onto bridge
 OVER_BRIDGE	200	INTO	Over bridge
-GOSTRAIGHT	28	INTO	Straight
+GOSTRAIGHT	28	INTO	Go straight
 KEEPRIGHT	29		Keep right
 KEEPLEFT	30		Keep left
 KEEPMIDDLE	31		Keep middle
@@ -106,7 +107,7 @@ NIU_SLIPPY	277	INTO	Slippy
 VERY_SLIPPY	2217	INTO	Very slippy
 BLACK_ICE	2260	INTO	Black ice
 BRAKE	217	INTO	Brake
-CAUTION_WATER		INTO	Water
+CAUTION_WATER		INTO	Caution water
 DONTCUT			Don't cut
 CUT			Cut
 LIGHT_CUT	218		Cut slightly
@@ -124,7 +125,7 @@ TIGHTENSTOONE	2006		Tightens to one
 TIGHTENSTOHP	2007		Tightens to hairpin
 TIGHTENSTOACUTE	2027		Tightens to acute
 TIGHTENSTOPLUS	2065		Tightens to three plus
-TIGHTENSTOMINUS	2066		Tightens to hairpin
+TIGHTENSTOMINUS	2066		Tightens to one plus
 TIGHTENSTOSQUARE_PLUS	2264		Tightens to two plus
 TOFIVE	2009		To five
 TOFOUR	2010		To four
@@ -132,16 +133,16 @@ TOTHREE	2011		To three
 TOTWO	2012		To two
 TOONE	2013		To one
 TOPLUS	2071		To three plus
-TOMINUS	2072		To hairpin
+TOMINUS	2072		To one plus
 TOSQUARE_PLUS	2265		To two plus
 OPENSTIGHTENS	2018		Opens then tightens
 TIGHTENSOPENS	2019		Tightens then opens
-TIGHTENSFUCKINGLONG	2250		Tightens very long
+TIGHTENSFUCKINGLONG	2250		Tightens extra long
 TIGHT	251		Tight
 OPENS	298		Opens
 OPENSLITTLE	2032		Opens slightly
 OPENSLONG	2033		Opens long
-OPENSFUCKINGLONG	2252		Opens very long
+OPENSFUCKINGLONG	2252		Opens extra long
 LONG			Long
 MAYBE			Maybe
 AND			And
@@ -154,7 +155,7 @@ FINISH	22		Finish
 TO_FINISH	2105		To finish
 # The rest of the Pacenote plugin's English ids (config/pacenotes/packages, every style): the extended,
 # numeric-scale, construction, surface and N/A or NIU calls. Phrases are the plugin's English strings without "(N/A)"
-# and "(NIU)", numbers as words, scale grades in the ladder above (QUICK five, EM four, MINUS and VERYSLOW hairpin),
+# and "(NIU)", numbers as words, the half steps as the plugin's own texts say them (`1 Left+` = "One plus left": VERYSLOW hairpin plus, MINUS one plus, SQUARE two plus, PLUS three plus, EM four plus, QUICK five plus, FLATMINUS six plus),
 # DIST<n+1> as n metres, and English for the Finnish NIU strings. Left out: LINE_CHANGE (9999), NIU_HAE, NIU_HANG.
 LEFT	120	INTO	Left
 RIGHT	121	INTO	Right
@@ -338,8 +339,8 @@ OPENSVERYLONG	2034		Opens very long
 OPENSEARLY	2035		Opens early
 OPENSATJUNCTION	2036		Opens at junction
 OPENSOVERCREST	2037		Opens over crest
-SCALEPLUS	2038		Plus
-SCALEMINUS	2039		Minus
+SCALEPLUS	2038		Scale plus
+SCALEMINUS	2039		Scale minus
 TIGHTENSEARLY	2042		Tightens early
 TIGHTENSLONG	2044		Tightens long
 TIGHTENSVERYLONG	2045		Tightens very long
@@ -347,25 +348,25 @@ TIGHTENSATJUNCTION	2046		Tightens at junction
 TIGHTENSOVERCREST	2047		Tightens over crest
 WALK	2048		Walk
 NEAT	2049		Neat
-TIGHTENSTOFLATMINUS	2062		Tightens to flat minus
-TIGHTENSTOQUICK	2063		Tightens to five
-TIGHTENSTOEM	2064		Tightens to four
-TIGHTENSTOVERYSLOW	2067		Tightens to hairpin
-TOFLATMINUS	2068		To flat minus
-TOQUICK	2069		To five
-TOEM	2070		To four
-TOVERYSLOW	2073		To hairpin
-FLATMINUS_SCALE	2074	INTO	Flat minus
+TIGHTENSTOFLATMINUS	2062		Tightens to six plus
+TIGHTENSTOQUICK	2063		Tightens to five plus
+TIGHTENSTOEM	2064		Tightens to four plus
+TIGHTENSTOVERYSLOW	2067		Tightens to hairpin plus
+TOFLATMINUS	2068		To six plus
+TOQUICK	2069		To five plus
+TOEM	2070		To four plus
+TOVERYSLOW	2073		To hairpin plus
+FLATMINUS_SCALE	2074	INTO	Six plus
 EASY_SCALE	2075	INTO	Six
-QUICK_SCALE	2076	INTO	Five
+QUICK_SCALE	2076	INTO	Five plus
 FAST_SCALE	2077	INTO	Five
-EM_SCALE	2078	INTO	Four
+EM_SCALE	2078	INTO	Four plus
 PLUS_SCALE	2079	INTO	Three plus
 K_SCALE	2080	INTO	Three
 SQUARE_SCALE	2081	INTO	Two
-MINUS_SCALE	2082	INTO	Hairpin
+MINUS_SCALE	2082	INTO	One plus
 SLOW_SCALE	2083	INTO	One
-VERYSLOW_SCALE	2084	INTO	Hairpin
+VERYSLOW_SCALE	2084	INTO	Hairpin plus
 REMEMBER	2085		Remember
 PATIENT	2086		Patient
 RUT	2091		Rut

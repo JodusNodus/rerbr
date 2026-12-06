@@ -121,8 +121,6 @@ pub enum Material {
 /// What the speech voice says (rbr-recomp `notes/sound.md` 10.3): each is one sample, played back to back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Speech {
-    /// A pace-note word id (`Word5880` 0x4b5880): a random take of its bank.
-    Word(u32),
     /// `NUMBER::NUMBERS` sample `n - 1` (the countdown's numbers).
     Number(u32),
     /// A damage call (`audio\speech\broken\eng\<name>.ogg`), by its code 1-8.

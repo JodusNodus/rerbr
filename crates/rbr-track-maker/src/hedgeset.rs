@@ -10,8 +10,8 @@ use crate::hedgebox::{self, Ends, LEVELS};
 use crate::treemodel;
 use crate::treeset::{self, hash};
 use rbr_btb_writer::gltf::Gltf;
-use rbr_btb_writer::textures::Image;
 use rbr_btb_writer::trees::{self as shared, Placed, Prototype, Sampler};
+use rbr_image::Image;
 use std::collections::HashMap;
 use std::path::Path;
 

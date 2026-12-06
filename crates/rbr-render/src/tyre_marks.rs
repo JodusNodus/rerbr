@@ -1,5 +1,5 @@
-//! Tyre marks (renderer addition `marks`, ours, not the game's look), as a pure model: per wheel, a trail of
-//! cross-sections laid from the same per-step [`TyreParticles`] payloads the 1.02 marks take ([`crate::skidmarks`]).
+//! Tyre marks (ours, in place of the game's skid marks), as a pure model: per wheel, a trail of cross-sections laid
+//! from the per-step [`TyreParticles`] payloads the 1.02 marks take.
 //! [`crate::skidmarks_pass`] draws the [`Quad`]s (`tyre_marks.wgsl`).
 //!
 //! - Width: a real rally tyre's tread ([`TREAD_LOOSE`], [`TREAD_TARMAC`]) swept along the direction of travel, so a

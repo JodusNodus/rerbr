@@ -1073,6 +1073,42 @@ dependencies = [
 ]
 
 [[package]]
+name = "gltf"
+version = "1.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e3ce1918195723ce6ac74e80542c5a96a40c2b26162c1957a5cd70799b8cacf7"
+dependencies = [
+ "byteorder",
+ "gltf-json",
+ "lazy_static",
+ "serde_json",
+]
+
+[[package]]
+name = "gltf-derive"
+version = "1.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "14070e711538afba5d6c807edb74bcb84e5dbb9211a3bf5dea0dfab5b24f4c51"
+dependencies = [
+ "inflections",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "gltf-json"
+version = "1.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e6176f9d60a7eab0a877e8e96548605dedbde9190a7ae1e80bbcc1c9af03ab14"
+dependencies = [
+ "gltf-derive",
+ "serde",
+ "serde_derive",
+ "serde_json",
+]
+
+[[package]]
 name = "glutin_wgl_sys"
 version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1242,6 +1278,12 @@ dependencies = [
  "equivalent",
  "hashbrown 0.17.1",
 ]
+
+[[package]]
+name = "inflections"
+version = "1.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a257582fdcde896fd96463bf2d40eefea0580021c0712a0e2b028b60b47a837a"
 
 [[package]]
 name = "intel_tex_2"
@@ -2408,6 +2450,7 @@ dependencies = [
  "rbr-btb",
  "rbr-btb-writer",
  "rbr-formats",
+ "rbr-image",
  "serde_json",
  "zip",
 ]
@@ -2416,24 +2459,20 @@ dependencies = [
 name = "rbr-btb"
 version = "0.1.0"
 dependencies = [
- "png",
  "rbr-formats",
+ "rbr-image",
  "zip",
- "zune-core",
- "zune-jpeg",
 ]
 
 [[package]]
 name = "rbr-btb-writer"
 version = "0.1.0"
 dependencies = [
- "bcdec_rs",
- "intel_tex_2",
  "png",
  "rbr-btb",
  "rbr-formats",
+ "rbr-image",
  "serde_json",
- "texpresso",
  "zip",
  "zune-core",
  "zune-jpeg",
@@ -2455,6 +2494,7 @@ dependencies = [
  "rbr-btb",
  "rbr-btb-writer",
  "rbr-formats",
+ "rbr-image",
  "serde_json",
  "texpresso",
  "zip",
@@ -2488,6 +2528,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "rbr-image"
+version = "0.1.0"
+dependencies = [
+ "bcdec_rs",
+ "intel_tex_2",
+ "png",
+ "rbr-formats",
+ "texpresso",
+ "zune-core",
+ "zune-jpeg",
+]
+
+[[package]]
+name = "rbr-input"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "rbr-formats",
+ "rbr-gameplay",
+ "rbr-recording",
+ "sdl3-sys",
+ "windows 0.62.2",
+ "winit",
+]
+
+[[package]]
 name = "rbr-launcher"
 version = "0.1.0-alpha.8"
 dependencies = [
@@ -2504,6 +2570,7 @@ dependencies = [
  "rbr-dirt-rally",
  "rbr-formats",
  "rbr-gameplay",
+ "rbr-input",
  "rbr-recording",
  "rbr-render",
  "rbr-school",
@@ -2541,7 +2608,6 @@ dependencies = [
 name = "rbr-render"
 version = "0.1.0"
 dependencies = [
- "bcdec_rs",
  "block2 0.6.2",
  "bytemuck",
  "chrono",
@@ -2550,6 +2616,7 @@ dependencies = [
  "flate2",
  "futures-executor",
  "glam",
+ "gltf",
  "hound",
  "image",
  "libc",
@@ -2558,17 +2625,19 @@ dependencies = [
  "objc2-metal 0.3.2",
  "objc2-quartz-core 0.3.2",
  "png",
+ "rayon",
  "rbr-btb",
  "rbr-btb-writer",
  "rbr-counters",
  "rbr-formats",
  "rbr-gameplay",
+ "rbr-image",
+ "rbr-input",
  "rbr-physics",
  "rbr-recording",
  "rbr-school",
  "rbr-sound",
  "rbr-stage-edits",
- "sdl3-sys",
  "serde",
  "serde_json",
  "sha2",
@@ -2576,7 +2645,6 @@ dependencies = [
  "wayland-client",
  "wayland-protocols",
  "wgpu",
- "windows 0.62.2",
  "windows-sys 0.61.2",
  "winit",
  "winresource",
@@ -2671,6 +2739,7 @@ dependencies = [
  "rbr-btb",
  "rbr-btb-writer",
  "rbr-formats",
+ "rbr-image",
  "rbr-stage-edits",
  "serde_json",
  "ureq",

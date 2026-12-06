@@ -1,10 +1,9 @@
-// The skid marks (`skidmarks_pass.rs`): textured, alpha-blended ground strips. The texture is the atlas cell of the
-// record's texture index; v tiles along the trail inside the cell, u runs across the mark.
+// The tyre marks' common part (`skidmarks_pass.rs`; their fragment in `tyre_marks.wgsl`): ground strips.
 
 struct View {
     view_projection: mat4x4<f32>,
-    // The light on the marks, whose colours are the game's for the lit ground (`SkidPass::draw`): 1 by day, the moon's
-    // at night; and the car's lamps, which add theirs (`lamps.wgsl`, appended; none by day).
+    // The light on the marks (`SkidPass::draw`): 1 by day, the moon's at night; and the car's lamps, which add theirs
+    // (`lamps.wgsl`, appended; none by day).
     light: vec4<f32>,
     lamps: array<Lamp, 8>,
     // The eye, stage space (the tyre marks', `tyre_marks.wgsl`).
@@ -12,8 +11,6 @@ struct View {
 }
 
 @group(0) @binding(0) var<uniform> view: View;
-@group(1) @binding(0) var skid_texture: texture_2d<f32>;
-@group(1) @binding(1) var skid_sampler: sampler;
 
 // The target holds linear colour, which the post pass tone-maps, so display colour is linearised as `graded` in
 // `shader.wgsl` does.
@@ -49,20 +46,4 @@ fn lit(world: vec3<f32>) -> vec3<f32> {
         sum += lamp_toward(lamp, world) * lamp_facing(vec3<f32>(0.0, 1.0, 0.0), normalize(lamp.position.xyz - world), false);
     }
     return view.light.rgb + lamp_knee(sum);
-}
-
-@fragment
-fn fs_skid(v: VertexOut) -> @location(0) vec4<f32> {
-    let across = clamp(v.uv.x, 0.0, 1.0);
-    let along = fract(v.uv.y);
-    let texel = textureSampleLevel(skid_texture, skid_sampler, v.cell.xy + vec2<f32>(across, along) * v.cell.zw, 0.0);
-    return vec4<f32>(linear(v.rgba.rgb * texel.rgb) * lit(v.world), v.rgba.a * texel.a);
-}
-
-// The car's shadow decal (`car_shadow.rs`): the whole texture, which the sampler clamps at its clear edges, so a
-// ground face larger than the decal's rectangle shows it once.
-@fragment
-fn fs_decal(v: VertexOut) -> @location(0) vec4<f32> {
-    let texel = textureSampleLevel(skid_texture, skid_sampler, v.uv, 0.0);
-    return vec4<f32>(linear(v.rgba.rgb * texel.rgb) * lit(v.world), v.rgba.a * texel.a);
 }

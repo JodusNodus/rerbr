@@ -87,7 +87,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let gpu = renderer::request_gpu(&instance, None)?;
     let format = wgpu::TextureFormat::Rgba8Unorm;
     let mut renderer = Renderer::new(&gpu, format, &stage, Default::default());
-    let mut overlay = Overlay::with_hud(&gpu.device, format, Box::new(stock::Stock::new(&data, false)));
+    let mut overlay = Overlay::with_hud(&gpu.device, format, Box::new(stock::Stock::default()));
     let captures = [
         (
             "split.png",

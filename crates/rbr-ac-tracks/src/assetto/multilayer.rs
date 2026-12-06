@@ -8,7 +8,7 @@
 //! metres per UV unit, so the detail has the right scale but not the exact position. Detail finer than the baked
 //! resolution becomes its average colour.
 use crate::assetto::kn5::{Material, Model};
-use rbr_btb_writer::textures::{self, Image};
+use rbr_image::Image;
 
 /// Bakes above this size on either side are not made; the base diffuse is kept. The renderer takes what the GPU does
 /// (ReRBR's largest stage texture is 16384 px) and the bake needs `4 * width * height` bytes for each map it holds.
@@ -60,7 +60,7 @@ fn tiles(mat: &Material, metres: [f64; 2]) -> [[f64; 2]; 4] {
 
 pub(super) fn texture(model: &Model, mat: &Material, slot: &str) -> Option<Image> {
     let data = model.textures.get(mat.textures.get(slot)?).filter(|d| !d.is_empty())?;
-    textures::decode(data)
+    rbr_image::decode(data)
 }
 
 /// Bilinear RGBA sample at `(u, v)` in 0..1, repeating or clamped to the edge.
@@ -87,7 +87,7 @@ pub(super) fn sample(image: &Image, u: f64, v: f64, repeat: bool) -> [f32; 4] {
 /// The detail halved while it stays at least `target` texels wide and high: finer would only alias.
 pub(super) fn fit(mut image: Image, target: [f64; 2]) -> Image {
     while image.0 > 1 && image.1 > 1 && f64::from(image.0 / 2) >= target[0] && f64::from(image.1 / 2) >= target[1] {
-        image = textures::half(image.0, image.1, &image.2);
+        image = rbr_image::half(image.0, image.1, &image.2);
     }
     image
 }
@@ -197,7 +197,7 @@ impl Layers {
         for slot in LAYERS {
             let mut chain = vec![texture(model, mat, slot)?];
             while let Some(last) = chain.last().filter(|i| i.0 > 1 && i.1 > 1) {
-                chain.push(textures::half(last.0, last.1, &last.2));
+                chain.push(rbr_image::half(last.0, last.1, &last.2));
             }
             details.push(chain);
         }

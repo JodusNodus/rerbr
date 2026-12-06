@@ -3,8 +3,8 @@
 use egui::{Align, Color32, ComboBox, CornerRadius, Frame, Key, Layout, Margin, RichText, Sense, Stroke, Ui};
 use rbr_gameplay::race_options::{DamageLevel, Skill};
 use rbr_gameplay::weather::{self, Preset, Weather};
+use rbr_input::shifter::{CarBox, Engagement};
 use rbr_render::glass::model::Switch;
-use rbr_render::shifter::{CarBox, Engagement};
 
 use crate::browser::{self, STAR};
 use crate::car_browser::{self, Target};
@@ -746,7 +746,9 @@ impl Form {
             let weathers = if good == bad { good } else { format!("good {good} · bad {bad}") };
             let ghost =
                 if ghosts::ghost_files(&records, row.number).is_empty() { "none yet" } else { "kept from your drives" };
-            vec![("Weather", weathers), ("Ghost", ghost.to_owned())]
+            let mut facts = vec![("Weather", weathers), ("Ghost", ghost.to_owned())];
+            facts.extend(catalog.also_in_fact(row.number));
+            facts
         };
         let env = stage_browser::Env {
             maps: &self.catalog.maps,

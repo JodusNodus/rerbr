@@ -1,6 +1,7 @@
-//! The camera-frustum-aligned volumetric fog volume ("froxel volume", ours, a renderer addition under
-//! [`Enhance::volumetrics`](crate::renderer::Enhance::volumetrics)): one participating medium for the air, lit once
-//! and sampled by the scene, in place of the height fog's near part and the light shafts' pass when enabled.
+//! The camera-frustum-aligned volumetric fog volume ("froxel volume", ours, a renderer
+//! addition): one participating medium for the air, lit once
+//! and sampled by the scene: the only fog of our lighting (the height fog's near part, the sun's shafts and the
+//! lamps' beams all come from it).
 //!
 //! After Wronski's "Volumetric Fog" (Assassin's Creed 4, SIGGRAPH 2014): 3D textures aligned to the view frustum
 //! with exponential depth slices, a light pass over the froxels, and a front-to-back integration into in-scattering
@@ -155,9 +156,12 @@ impl Volume {
         self.dust_colour = colour;
     }
 
-    /// Newborn dust blobs from the wheel spray's dry-dust emission ([`DustBirth`]).
+    /// Newborn dust blobs from the wheel spray's dry-dust emission ([`DustBirth`]). The spray throws in the physics
+    /// frame (z up); the trail lives in stage space (y up), as the light pass samples it.
     pub(crate) fn feed(&mut self, births: Vec<DustBirth>) {
-        self.trail.push(births);
+        use glam::Vec3Swizzles;
+        let staged = births.into_iter().map(|b| DustBirth { centre: b.centre.xzy(), velocity: b.velocity.xzy() });
+        self.trail.push(staged.collect());
     }
 
     /// The history is stale (a cut, a teleport, a resize): the next frame takes no history.
@@ -269,7 +273,7 @@ impl Volume {
     }
 }
 
-/// A 1x1x1 placeholder 3D view, until [`Volume::resize`] makes the grid's.
+/// A 1x1x1 placeholder 3D view, until [`Volume::bind`] makes the grid's.
 fn dummy_3d(device: &wgpu::Device) -> wgpu::TextureView {
     device
         .create_texture(&wgpu::TextureDescriptor {
@@ -323,8 +327,7 @@ fn bind_light(
     })
 }
 
-/// The frame's light for [`Volume::draw`]: the sun, the clouds' shadow, the height fog and the lamps, as the light
-/// shafts' march takes them ([`crate::light_shafts::Sun`], [`crate::light_shafts::Beams`]).
+/// The frame's light for [`Volume::draw`]: the sun, the clouds' shadow, the height fog and the lamps, .
 pub(crate) struct Params {
     pub sun_direction: Vec3,
     pub sun_strength: f32,
@@ -333,7 +336,7 @@ pub(crate) struct Params {
     /// overstates the horizon fourfold once the sun is low, so this scales them to the horizon by [`HORIZON`]
     /// (fitted). Where the tables hold the day's sky the light pass samples them per froxel instead
     /// (`haze_table` in `volume.wgsl`), and `haze_table` (below) carries whether it does. Times
-    /// the fog's [`MIST_SKY`](crate::light_shafts) share (1 under a fog volume, 0.55 under a clear sky), as the
+    /// the fog's [`MIST_SKY`](crate::air) share (1 under a fog volume, 0.55 under a clear sky), as the
     /// analytic fog's (`height_fog_light`'s `sky`). The game's fog colour will not do: a stale daytime value
     /// after dark, and twice the tables' by day. The night sky's own after dark.
     pub ambient: Vec3,
@@ -342,7 +345,7 @@ pub(crate) struct Params {
     pub haze_table: f32,
     /// The height fog's uniform ([`crate::height_fog::uniform`]).
     pub height_fog: [f32; 4],
-    /// The air's base density per metre ([`crate::light_shafts::air`]).
+    /// The air's base density per metre ([`crate::air::air`]).
     pub base_air: f32,
     /// Each sun cascade's far distance, and the far layer's reach.
     pub splits: [f32; 3],
