@@ -674,6 +674,13 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   A hand `verges` stretch of any kind but `none` owns its side's ground over the whole reach, canopy or not
   (`sward::Side::owns_ground`: no woods' litter): Chevron s2440-2500 left (hand mown) drew litter with a 1.5 m strip,
   Street View has short grass 4-5 m to the trees; it is grass ground to the trees now.
+  The floor holds along a side (`sward::smooth`): a default station is floor when most of its side's stations within
+  `FLOOR_ALONG` 10 m pass the floor test (closed woods count, ties keep its own), its strip by the most of those; a
+  closed wood keeps `none`, a hand stretch is left out and ends the count. Per station it flipped in 5-15 m blocks with
+  hard seams (Chevron s730 right 7 seams in 17 m, now 0 between floor and grass; s14225 left). Where a floor meets a
+  default's grass the ground (litter, patches, olive band) blends linearly over `FLOOR_BLEND` 6 m about the seam
+  (`sward::blend`, `Map::floor`, `build::mix`); tufts and GPU cover still switch at the station. Not at a closed wood
+  or a hand stretch. /tmp/spa26/floor/REPORT.md.
 - The road look's `rails` and `gutters` lists take the `--guardrails` and `--gutters` files' entries (same fields, read by their parsers) and join those lists in `cli.rs` before the route metres become arcs.
 - Verge tufts (`grass.rs`): crossed pairs (`trees::card_count`: two square views make a pair, 4 triangles), procedural blades
   (`grass::atlas`), `LODOut` 80 m, no collision. A candidate every 0.5 m 0.6-3 m outside the edge, kept by `KEEP_DENSE` 0.4 on a verge,
