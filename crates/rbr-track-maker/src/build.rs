@@ -4320,7 +4320,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         if !rally.is_empty() {
             let of = |name: &str| rally.iter().filter(|i| i.name() == name).count();
             control.say(&format!(
-                "rally: {} crowds and {} marshal posts ({} people, {} triangles), {} arrow and {} caution boards, {} anti-cut boards, {} anti-cut posts, {} water barriers, {} square bales",
+                "rally: {} crowds and {} marshal posts ({} people, {} triangles), {} arrow and {} caution boards, {} anti-cut boards, {} anti-cut posts, {} beacons, {} water barriers, {} square bales",
                 of("crowd"),
                 of("marshal"),
                 p.figures,
@@ -4329,6 +4329,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 of("caution board"),
                 of("anti-cut board"),
                 of("anti-cut post"),
+                of("anti-cut beacon"),
                 of("water barrier"),
                 of("square bale"),
             ));

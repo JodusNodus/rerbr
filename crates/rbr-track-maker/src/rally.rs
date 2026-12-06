@@ -53,6 +53,8 @@ pub enum Item {
     AntiCutBoard,
     /// `anticut_post`: a 1 m round post in four red and white bands.
     AntiCutPost,
+    /// `anticut_beacon`: an upright 0.25 x 1.0 m panel in red and white diagonal bands on a black foot.
+    AntiCutBeacon,
     /// `water_barrier_red|white`: a 1.0 x 0.45 x 0.8 m plastic block.
     WaterBarrier { red: bool },
     /// `bale_square`: a 2.4 x 1.2 x 0.9 m block of straw.
@@ -89,6 +91,7 @@ impl Item {
         Some(match name {
             "anticut_board" => Item::AntiCutBoard,
             "anticut_post" => Item::AntiCutPost,
+            "anticut_beacon" => Item::AntiCutBeacon,
             "water_barrier_red" => Item::WaterBarrier { red: true },
             "water_barrier_white" => Item::WaterBarrier { red: false },
             "bale_square" => Item::SquareBale,
@@ -109,6 +112,7 @@ impl Item {
             Item::Board { .. } => [0.3, 0.05],
             Item::AntiCutBoard => [0.5, 0.05],
             Item::AntiCutPost => [0.06, 0.06],
+            Item::AntiCutBeacon => [0.2, 0.2],
             Item::WaterBarrier { .. } => [0.5, 0.23],
             Item::SquareBale => [1.2, 0.6],
         }
@@ -122,6 +126,7 @@ impl Item {
             Item::Board { .. } => "arrow board",
             Item::AntiCutBoard => "anti-cut board",
             Item::AntiCutPost => "anti-cut post",
+            Item::AntiCutBeacon => "anti-cut beacon",
             Item::WaterBarrier { .. } => "water barrier",
             Item::SquareBale => "square bale",
         }
@@ -614,23 +619,37 @@ fn diagonal_band(pts: &[[f64; 2]], lo: f64, hi: f64) -> Vec<[f64; 2]> {
     clip(pts, &|q| hi - q[0] - q[1])
 }
 
-/// An anti-cut board: 1.0 x 0.5 m, white with red bands 0.14 m wide on the diagonal, on two stakes 0.75 m high.
+/// White board `x` by `y` (viewer right, up) facing `f`, `off` m towards it, with red bands on the diagonal 0.4 m apart in
+/// x + y (0.28 m across them, half red).
+fn striped(d: &mut Drawn, p: P, r: [f64; 2], f: [f64; 2], (x, y): ([f64; 2], [f64; 2]), off: f64) {
+    board(&mut d.white, p, r, f, x, y, off);
+    let rect = [[x[0], y[0]], [x[1], y[0]], [x[1], y[1]], [x[0], y[1]]];
+    for k in -6..8 {
+        let lo = f64::from(k) * 0.4 - 0.9;
+        let band = diagonal_band(&rect, lo, lo + 0.2);
+        if band.len() >= 3 {
+            poly(&mut d.red, p, r, f, &band, off + 0.005);
+        }
+    }
+}
+
+/// An anti-cut board: 1.0 x 0.5 m, white with red diagonal bands, on two stakes 0.75 m high.
 fn anticut_board(d: &mut Drawn, p: P, r: [f64; 2], f: [f64; 2]) {
     for x in [-0.4, 0.4] {
         post(&mut d.wood, [p[0] + r[0] * x, p[1] + r[1] * x, p[2]], 0.75, 0.03, None);
     }
-    let (x, y) = ([-0.5, 0.5], [0.22, 0.72]);
-    board(&mut d.white, p, r, f, x, y, 0.04);
-    board(&mut d.wood, p, [-r[0], -r[1]], [-f[0], -f[1]], x, y, -0.035);
-    let rect = [[x[0], y[0]], [x[1], y[0]], [x[1], y[1]], [x[0], y[1]]];
-    for k in -4..8 {
-        // Bands 0.4 m apart in x + y: 0.28 m across them, half red.
-        let lo = f64::from(k) * 0.4 - 0.9;
-        let band = diagonal_band(&rect, lo, lo + 0.2);
-        if band.len() >= 3 {
-            poly(&mut d.red, p, r, f, &band, 0.045);
-        }
-    }
+    let xy = ([-0.5, 0.5], [0.22, 0.72]);
+    striped(d, p, r, f, xy, 0.04);
+    board(&mut d.wood, p, [-r[0], -r[1]], [-f[0], -f[1]], xy.0, xy.1, -0.035);
+}
+
+/// A roadworks beacon (the boards at Theux s6967-6978, video t745): an upright 0.25 x 1.0 m panel striped on both faces,
+/// on a black foot.
+fn anticut_beacon(d: &mut Drawn, p: P, r: [f64; 2], f: [f64; 2]) {
+    cuboid(&mut d.black, p, r, f, [0.2, 0.2], 0.08, None);
+    let xy = ([-0.125, 0.125], [0.1, 1.1]);
+    striped(d, p, r, f, xy, 0.01);
+    striped(d, p, [-r[0], -r[1]], [-f[0], -f[1]], xy, 0.01);
 }
 
 /// An anti-cut post: 1 m, 6 cm round, in four bands from a red foot.
@@ -650,6 +669,7 @@ pub fn draw(d: &mut Drawn, item: Item, p: P, r: [f64; 2], f: [f64; 2], wall: Opt
         Item::Board { arrow, orange } => arrow_board(d, arrow, orange, p, r, f),
         Item::AntiCutBoard => anticut_board(d, p, r, f),
         Item::AntiCutPost => anticut_post(d, p),
+        Item::AntiCutBeacon => anticut_beacon(d, p, r, f),
         Item::WaterBarrier { red } => {
             let out = if red { &mut d.red } else { &mut d.white };
             cuboid(out, p, r, f, [0.5, 0.225], 0.5, None);
@@ -705,6 +725,7 @@ mod tests {
         assert_eq!(Item::parse("rally/arrow_right_orange"), Some(Item::Board { arrow: Arrow::Right, orange: true }));
         assert_eq!(Item::parse("rally/caution"), Some(Item::Board { arrow: Arrow::Caution, orange: false }));
         assert_eq!(Item::parse("rally/anticut_board"), Some(Item::AntiCutBoard));
+        assert_eq!(Item::parse("rally/anticut_beacon"), Some(Item::AntiCutBeacon));
         assert_eq!(Item::parse("rally/water_barrier_white"), Some(Item::WaterBarrier { red: false }));
         assert_eq!(Item::parse("rally/bale_square"), Some(Item::SquareBale));
         assert_eq!(Item::parse("polyhaven/bale_square"), None);
@@ -778,6 +799,7 @@ mod tests {
             Item::Board { arrow: Arrow::Caution, orange: true },
             Item::AntiCutBoard,
             Item::AntiCutPost,
+            Item::AntiCutBeacon,
         ] {
             let d = drawn(item, 5., &[]);
             assert!(d.collision.is_empty(), "{item:?}");

@@ -1132,13 +1132,18 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   (orange or yellow vest, one or two 1-1.4 m apart), `arrow_left|right|straight[_orange]` and `caution[_orange]` (0.6 x 0.4 m
   yellow or orange board on a 1.3 m stake, black arrow or "!", about 40 tris), `anticut_board` (1.0 x 0.5 m, red diagonal bands
   on white, two 0.75 m stakes), `anticut_post` (1 m, four red and white bands), `water_barrier_red|white` (1.0 x 0.45 x 0.8 m)
-  and `bale_square` (2.4 x 1.2 x 0.9 m straw). Round straw bales are `bales` with `wrap: straw`; concrete barriers the
+  and `bale_square` (2.4 x 1.2 x 0.9 m straw), `anticut_beacon` (upright 0.25 x 1.0 m panel striped both sides on a black foot:
+  the Jevoumont boards, Theux s6967-6978, video t745). Round straw bales are `bales` with `wrap: straw`; concrete barriers the
   index's Poly Haven models. People, boards and posts never collide; water barriers and square bales take a box within 15 m.
   People: procedural figures of 80-140 triangles in one `rpeople` palette strip (`rally::PALETTE`): heights 1.55-1.9 m, one in
   twelve a child of 1.1-1.4 m, builds 0.88-1.14, arms down, in pockets, crossed or raising a phone, one in fourteen seated on
   a folding chair, bare heads, hoods, beanies, bobble hats and caps, muted jackets with one in seven bright, dark trousers.
   No CC0 photo cut-outs of modern people exist that we found; Quaternius' Universal Base Characters are CC0 only in the 2025
   zip and about 13k tris each (the upgrade if these read as mannequins).
+  People's drawing is one place: `rally::people` turns a crowd or marshal entry into spots (position, facing, look) and
+  calls `figure` per spot into `Drawn::people` (written as `rpeople`); main's animated figures can take over there.
+  Wrapped bales (not straw) carry two band seams, rings in the end faces' tone (48 tris a bale), for the chicanes.
+  Placement files for both stages: /tmp/spa26/rallygen/rally-chevron.json, rally-theux.json (`gen_rally.py` beside them).
   Lab piece Theux 6.5-7.0 km, one of each (/tmp/spa26/rallygen/sheet.jpg, 6 Dec): people read as people at 15-30 m and as
   mannequins at 3 m; tape, net, boards and barriers read at 30 m. The first palette drew jackets pastel and trousers light
   grey at 15 m, so both are darker. Hedges stand 1.5-2 m off the paved edge on that stretch: a board or crowd laid at a fixed

@@ -741,6 +741,13 @@ fn bales(
         let z = ground(e, n).unwrap_or(p[2]) - 0.05 + BALE / 2. + layer as f64 * BALE * 0.866;
         let end = |k: f64| [e + axis[0] * k * BALE / 2., n + axis[1] * k * BALE / 2., z];
         tube(&mut d.bale[w], end(-1.), end(1.), BALE / 2., BALE / 2., 12, false, None);
+        if b.wrap != Wrap::Straw {
+            // The film's band seams: two thin rings in the end faces' darker tone.
+            for k in [-0.4, 0.4] {
+                let (a, c) = (end(k - 0.025), end(k + 0.025));
+                tube(&mut d.bale_end[w], a, c, BALE / 2. + 0.006, BALE / 2. + 0.006, 12, false, None);
+            }
+        }
         for k in [-1., 1.] {
             let c = end(k);
             for i in 0..12 {
@@ -1001,9 +1008,10 @@ mod tests {
         assert!(!d.red.is_empty() && !d.blue.is_empty() && !d.black.is_empty() && !d.end.is_empty());
         assert!(!d.log.is_empty() && !d.collision.is_empty());
         assert!(d.collision.iter().all(|t| t.pos.iter().all(|p| p[1] >= 3.9)));
-        // A pyramid of 6 (rows of 3, 2, 1) in green, a lone bale in white: 48 triangles each, a box (5 faces) each on the road side.
-        assert_eq!((d.bale[1].len(), d.bale_end[1].len()), (6 * 24, 6 * 24));
-        assert_eq!((d.bale[0].len(), d.bale_end[0].len()), (24, 24));
+        // A pyramid of 6 (rows of 3, 2, 1) in green, a lone bale in white: 48 triangles each and two wrap seams of 24, a box
+        // (5 faces) each on the road side.
+        assert_eq!((d.bale[1].len(), d.bale_end[1].len()), (6 * 24, 6 * (24 + 48)));
+        assert_eq!((d.bale[0].len(), d.bale_end[0].len()), (24, 24 + 48));
         let top = d.bale[1].iter().flat_map(|t| t.pos).map(|p| p[2]).fold(0., f64::max);
         // Tilted a degree or two and sunk a few centimetres by `weather`.
         assert!((top - (10. + 0.6 + 2. * 1.2 * 0.866 + 0.6 - 0.05)).abs() < 0.25, "{top}");
@@ -1040,5 +1048,20 @@ mod tests {
         assert_eq!(d.red.len(), 2);
         assert_eq!(d.white.len(), 2 + 2 * 2);
         assert!(!d.collision.is_empty());
+    }
+
+    #[test]
+    fn a_wrapped_bale_shows_two_band_seams_and_straw_none() {
+        let clear = |_: f64, n: f64| n - 3.;
+        let near = |_: f64, n: f64| n;
+        let ends = |wrap: Wrap| {
+            let kind = Kind::Bales(Bales { count: 1, pyramid: false, wrap });
+            let d = build(&[Spec { kind, e: 0., n: 6., face: None, exact: true }], &[], &[], &context(&clear, &near));
+            d.bale_end[wrap as usize].len()
+        };
+        // Two end discs of 12 triangles; a seam is a ring of 12 quads.
+        assert_eq!(ends(Wrap::Straw), 24);
+        assert_eq!(ends(Wrap::White), 24 + 2 * 24);
+        assert_eq!(ends(Wrap::Green), 24 + 2 * 24);
     }
 }
