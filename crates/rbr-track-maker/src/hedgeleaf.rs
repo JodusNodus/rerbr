@@ -4,7 +4,7 @@
 //! the same level), the foot is darker with stems showing.
 
 /// One species' look. Colours are atlas texels (0..255, after the renderer's light gain is accounted for by the manifest's grade 1).
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct Hedge {
     /// Leaf colour, and how far a leaf's lightness strays from it (share).
     pub leaf: [f32; 3],
@@ -32,13 +32,13 @@ pub struct Hedge {
     pub holes: f32,
 }
 
-/// A beech hedge keeps its dead leaves all winter: russet (R/G 1.37), not the soil brown it drew at [26, 21, 12] (R/G 1.24,
-/// beside the verge's soil, Chevron 4.95 km), as saturated and a little lighter: at R/G 1.5 it drew an orange wall, more
-/// saturated than any crown beside it (HSV saturation 0.64 against the oaks' 0.32, Chevron 4.45 km).
+/// A beech hedge keeps its dead leaves all winter: russet (R/G 1.19), dull under November cloud: at [28.5, 20.8, 13] it
+/// drew HSV saturation 0.55 against the oaks' 0.31 (Chevron 4.95 km), at R/G 1.5 an orange wall (0.64, Chevron 4.45 km);
+/// at most 1.3 times the oaks'.
 pub const BEECH: Hedge = Hedge {
-    leaf: [28.5, 20.8, 13.],
+    leaf: [28., 23.5, 20.5],
     tone: 0.22,
-    accent: [30., 22., 12.5],
+    accent: [29., 23.5, 19.5],
     accent_share: 0.25,
     size: 0.0078,
     stretch: 1.9,
@@ -49,10 +49,12 @@ pub const BEECH: Hedge = Hedge {
     twigs: 0.,
     holes: 0.,
 };
+/// The evergreen kinds (privet, laurel, box; conifer below): a November evergreen's dark, dull green, as the lane hedge's
+/// lightness, no more saturated than the stage's conifer crowns (0.30): before, fresh leaf ([27, 38, 21]).
 pub const PRIVET: Hedge = Hedge {
-    leaf: [27., 38., 21.],
+    leaf: [25., 31., 23.5],
     tone: 0.22,
-    accent: [36., 45., 22.],
+    accent: [29., 33., 24.],
     accent_share: 0.2,
     size: 0.0065,
     stretch: 1.8,
@@ -64,9 +66,9 @@ pub const PRIVET: Hedge = Hedge {
     holes: 0.,
 };
 pub const CONIFER: Hedge = Hedge {
-    leaf: [18., 27., 18.],
+    leaf: [20., 26., 20.],
     tone: 0.2,
-    accent: [26., 36., 22.],
+    accent: [24., 30., 22.5],
     accent_share: 0.15,
     size: 0.009,
     stretch: 2.6,
@@ -77,10 +79,12 @@ pub const CONIFER: Hedge = Hedge {
     twigs: 0.,
     holes: 0.,
 };
+/// A clipped hornbeam in November: olive going brown, its leaf kept, as dull and light as the lane hedge (before, fresh
+/// leaf [34, 38, 19]).
 pub const HORNBEAM: Hedge = Hedge {
-    leaf: [34., 38., 19.],
+    leaf: [30., 31.5, 25.],
     tone: 0.22,
-    accent: [48., 42., 20.],
+    accent: [33., 30., 23.5],
     accent_share: 0.3,
     size: 0.008,
     stretch: 1.8,
@@ -391,8 +395,9 @@ pub fn paint_rect(out: &mut [[u8; 4]], w: usize, ht: usize, v: usize, h: &Hedge,
 
 /// How strongly a rough hedge's billows shade its face (at `shag` 1), how many billows across the face (4 m: about 0.7 m
 /// each) and their height over their width. The video's lane hedges read as rounded masses of leaf, light above and dark in
-/// the gaps; an even fine texture read as a flat wall of static (v49, s 397, 6698, 12777).
-const BILLOW: f32 = 1.;
+/// the gaps; an even fine texture read as a flat wall of static (v49, s 397, 6698, 12777). At 1 the face's luma spread
+/// was 20.5 against the video's 13.8 (Chevron 4.45 km) and 30 against 12.5 (4.72 km).
+const BILLOW: f32 = 0.6;
 const BILLOWS_ACROSS: usize = 6;
 const BILLOW_ASPECT: f32 = 0.65;
 /// How much lighter the face's top is than its foot (share): sky light falls on the top, the foot stands in shade.
@@ -490,6 +495,22 @@ pub fn calm_hue(out: &mut [[u8; 4]], keep: f32) {
         for i in 0..3 {
             t[i] = (own[i] * keep + mean[i] * k * (1. - keep)).round().clamp(1., 255.) as u8;
         }
+    }
+}
+
+/// Pulls each opaque texel's luma toward the mean luma of `out`'s opaque texels, `keep` of its own spread left, its colour
+/// kept.
+pub fn calm_light(out: &mut [[u8; 4]], keep: f32) {
+    let luma = |t: &[u8; 4]| 0.299 * f32::from(t[0]) + 0.587 * f32::from(t[1]) + 0.114 * f32::from(t[2]);
+    let (sum, n) = out.iter().filter(|t| t[3] > 0).fold((0f64, 0f64), |(s, n), t| (s + f64::from(luma(t)), n + 1.));
+    if n == 0. {
+        return;
+    }
+    let mean = (sum / n) as f32;
+    for t in out.iter_mut().filter(|t| t[3] > 0) {
+        let l = luma(t).max(1e-3);
+        let k = (mean + (l - mean) * keep) / l;
+        (0..3).for_each(|i| t[i] = (f32::from(t[i]) * k).round().clamp(1., 255.) as u8);
     }
 }
 
@@ -997,6 +1018,31 @@ fn crown(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The picture's mean colour (`paint_rect`, drawn leaf, the hue calmed as `hedgebox` does): HSV saturation, luma.
+    fn mean_look(h: &Hedge) -> (f32, f32) {
+        let (w, ht) = (512, 512);
+        let mut pic = vec![[0u8; 4]; w * ht];
+        paint_rect(&mut pic, w, ht, 3, h, false, None);
+        calm_hue(&mut pic, 0.45);
+        let n = pic.len() as f32;
+        let m = [0, 1, 2].map(|i| pic.iter().map(|t| f32::from(t[i])).sum::<f32>() / n);
+        let (hi, lo) = (m.iter().copied().fold(0., f32::max), m.iter().copied().fold(f32::MAX, f32::min));
+        ((hi - lo) / hi, luma(m))
+    }
+
+    #[test]
+    fn the_green_kinds_are_a_dull_evergreen_and_beech_a_dull_russet() {
+        // The stage's conifer crowns render at saturation 0.30, its oaks 0.31; a picture renders about 0.03 above its own
+        // (the lane hedge: 0.31 in the picture, 0.34 drawn, Chevron 1.46 km).
+        let (_, lane) = mean_look(&LANE);
+        for (name, h) in [("privet", PRIVET), ("conifer", CONIFER), ("hornbeam", HORNBEAM)] {
+            let (sat, l) = mean_look(&h);
+            assert!(sat <= 0.27 && (0.75..=1.1).contains(&(l / lane)), "{name}: {sat} {l} against {lane}");
+        }
+        let (sat, _) = mean_look(&BEECH);
+        assert!(sat <= 0.31 * 1.3 - 0.03, "beech {sat}");
+    }
 
     /// A scan sheet of two leaves (ellipses) and a thin arc: the leaves are cut out on their own axes, the arc is not a leaf.
     #[test]
