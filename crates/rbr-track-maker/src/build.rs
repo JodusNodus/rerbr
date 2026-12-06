@@ -317,6 +317,9 @@ pub struct Input<'a> {
     /// With `verge_grass`, the long strips of blades between the tufts; without them the tufts are denser
     /// ([`crate::grass::Context::dense`]).
     pub verge_strips: bool,
+    /// Marshals, photographers and crowds of up to 5 go to `crowd.json` for the renderer's figures instead of being
+    /// drawn (`--rally-people figures`; [`props::Context::rally_figures`]).
+    pub rally_figures: bool,
     /// A folder with an asphalt photo (`*diff*.jpg`) for the road, tinted to the imagery's road colour (needs
     /// `ground_image`; else a grey); `None` for the flat colour.
     pub road_texture: Option<&'a Path>,
@@ -1399,6 +1402,7 @@ const BALE_COLOURS: [([f32; 4], [f32; 4]); 4] = [
 ];
 const LOG_END_COLOUR: [f32; 4] = [0.62, 0.47, 0.28, 1.];
 const PROP_RED: [f32; 4] = [0.72, 0.08, 0.08, 1.];
+const PROP_ORANGE: [f32; 4] = [0.95, 0.42, 0.06, 1.];
 /// Signs, furniture and chevron boards are drawn within this distance (m).
 const PROP_DRAW: f64 = 400.;
 
@@ -1539,6 +1543,12 @@ fn street_props(
         specs.extend(crate::edits::specs(applied.edits));
     }
     let footprints = input.buildings.map_or(&[][..], |b| &b.footprints[..]);
+    let tapes: Vec<Vec<[f64; 2]>> = input.edits.map_or_else(Vec::new, |a| {
+        let rally = |f: &&rbr_stage_edits::Fence| {
+            matches!(f.kind, rbr_stage_edits::FenceType::RallyTape | rbr_stage_edits::FenceType::Net)
+        };
+        a.edits.fences.iter().filter(rally).map(|f| f.line.clone()).collect()
+    });
     let reach = |e: f64, n: f64| nearest(road, e, n).0;
     let travel = |e: f64, n: f64| tangent(nearest(road, e, n).1);
     let ctx = props::Context {
@@ -1548,6 +1558,8 @@ fn street_props(
         travel: &travel,
         wall,
         faces: input.sign_faces,
+        tapes: &tapes,
+        rally_figures: input.rally_figures,
     };
     let mut drawn = props::build(&specs, &lamp_poles, footprints, &ctx);
     // The edits' poles with a lamp carry its head wherever they stand.
@@ -4261,6 +4273,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             ("pyellow", PROP_YELLOW, &p.yellow[..], 0),
             ("plog", LOG_COLOUR, &p.log[..], 0),
             ("pend", LOG_END_COLOUR, &p.end[..], 0),
+            ("porange", PROP_ORANGE, &p.orange[..], 0),
+            ("rpeople", PROP_WHITE, &p.people[..], 0),
         ];
         let bale_pieces: Vec<_> = ["bwhite", "bgreen", "bblack", "bstraw"]
             .iter()
@@ -4299,13 +4313,34 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             p.placed.iter().map(|k| if let props::Kind::Bales(b) = k { usize::from(b.count) } else { 0 }).sum::<usize>(),
             p.collision.len()
         ));
+        let rally: Vec<crate::rally::Item> =
+            p.placed.iter().filter_map(|k| if let props::Kind::Rally(i) = k { Some(*i) } else { None }).collect();
+        if !rally.is_empty() {
+            let of = |name: &str| rally.iter().filter(|i| i.name() == name).count();
+            control.say(&format!(
+                "rally: {} crowds, {} marshal posts and {} photographers ({} people drawn, {} triangles; {} figures in crowd.json), {} arrow and {} caution boards, {} anti-cut boards, {} anti-cut posts, {} beacons, {} water barriers, {} square bales",
+                of("crowd"),
+                of("marshal"),
+                of("photographer"),
+                p.figures,
+                p.people.len(),
+                p.crowd.len(),
+                of("arrow board"),
+                of("caution board"),
+                of("anti-cut board"),
+                of("anti-cut post"),
+                of("anti-cut beacon"),
+                of("water barrier"),
+                of("square bale"),
+            ));
+        }
         if let Some(applied) = input.edits {
             let placed = |f: &dyn Fn(&props::Kind) -> bool| p.placed_exact.iter().filter(|k| f(k)).count();
             let furniture = |k: osm::Furniture| placed(&|x| *x == props::Kind::Furniture(k));
             control.say(&format!(
                 "edits: {} of {} props placed ({} signs, {} chevrons, {} markers, {} lamp posts, {} log stacks, {} bale stacks, {} benches, {} bollards, {} post boxes, {} baskets)",
                 edit_props,
-                applied.edits.props.iter().filter(|p| !matches!(p.kind, rbr_stage_edits::Kind::Model { .. })).count(),
+                applied.edits.props.iter().filter(|p| crate::edits::kind(&p.kind).is_some()).count(),
                 placed(&|x| matches!(x, props::Kind::Sign(_))),
                 placed(&|x| matches!(x, props::Kind::Chevron(_))),
                 placed(&|x| matches!(x, props::Kind::Marker)),
@@ -4476,6 +4511,24 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     let called = pacenotes::notes(&line.points, &line.at, start, finish);
     write("pacenotes.ini", ini::stage_notes(false, (start, finish, line.length()), std::iter::empty(), &called))?;
     write("spawn.ini", ini::spawn_ini(spawn, heading, origin))?;
+    // A rally's tapes and nets as the renderer's cloth fence lines, its people for the renderer's figures; a build
+    // without them leaves none from an earlier one.
+    let sidecar = |file: &str, bytes: Option<Vec<u8>>| {
+        let path = folder.join(file);
+        match bytes {
+            Some(bytes) => std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display())),
+            None => std::fs::remove_file(&path).or_else(|e| {
+                if e.kind() == std::io::ErrorKind::NotFound {
+                    Ok(())
+                } else {
+                    Err(format!("{}: {e}", path.display()))
+                }
+            }),
+        }
+    };
+    sidecar(crate::rally::FNC_FILE, (!hand.rally.is_empty()).then(|| crate::rally::fnc(&hand.rally, origin)))?;
+    let figures = street.as_ref().map_or(&[][..], |d| &d.crowd[..]);
+    sidecar(crate::rally::CROWD_FILE, (!figures.is_empty()).then(|| crate::rally::crowd_json(figures, origin)))?;
     let mut tree_credit = (trees > 0).then(|| treeset::CREDIT.to_string());
     if let Some(extra) = tree_extra {
         tree_credit = Some(tree_credit.map_or(extra.clone(), |c| format!("{c}; {extra}")));
@@ -4511,6 +4564,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 rbr_stage_edits::FenceType::PostRail => "post and rail",
                 rbr_stage_edits::FenceType::Tape => "electric tape",
                 rbr_stage_edits::FenceType::Bars => "tubular bars",
+                rbr_stage_edits::FenceType::RallyTape => "rally tape",
+                rbr_stage_edits::FenceType::Net => "rally net",
             };
             let wall_detail = |w: &rbr_stage_edits::Wall| match w.kind {
                 rbr_stage_edits::WallType::Drystone => "drystone",
@@ -4858,6 +4913,7 @@ mod tests {
             tracks: &[],
             verge_grass: false,
             verge_strips: false,
+            rally_figures: false,
             lod_reach: 1.,
             road_texture: None,
             road_look: None,
