@@ -123,6 +123,17 @@ fn ramp(x: f64, a: f64, b: f64) -> f64 {
     t * t * (3. - 2. * t)
 }
 
+/// The woods' litter's weight `edge` m off the paved edge, before its patches: on the forest floor (`sward::Side::floor`)
+/// from its short grass strip ([`crate::sward::FLOOR_STRIP`]), else from [`VERGE_LITTER`], or with the verge look from
+/// [`VERGE_LITTER_LOOK`] moved by `look`'s jitter (m).
+fn verge_litter(edge: f64, floor: bool, look: Option<f64>) -> f64 {
+    match (floor, look) {
+        (true, _) => ramp(edge, crate::sward::FLOOR_STRIP.0, crate::sward::FLOOR_STRIP.1),
+        (false, Some(jitter)) => ramp(edge + jitter, VERGE_LITTER_LOOK.0, VERGE_LITTER_LOOK.1),
+        (false, None) => ramp(edge, VERGE_LITTER.0, VERGE_LITTER.1),
+    }
+}
+
 /// Where a wooded verge is leaf litter rather than grass, 0 to 1 (lumpy patches): the ground's litter and the GPU sward's
 /// gaps share it.
 fn woods_verge_patch(p: [f64; 3]) -> f64 {
@@ -2594,8 +2605,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     // (only the field the shares need: `Input` as a whole is not `Sync`)
     let in_rock = input.rock;
     // The roadside's sward (`crate::sward`), read by the ground's verge band, the GPU grass's cover and the tufts. By
-    // what stands there (`sward::default_kind`): rank at the foot of a row of shrubs, a hedge, a wall or a guard rail, mown
-    // by a building, none (litter) under a closed wood's crowns, the verge left since summer under lighter woods, else
+    // what stands there (`sward::default_side`): none (litter) under a closed wood's crowns, the forest floor under or
+    // beside lighter woods, rank at the foot of a row of shrubs, a hedge, a wall or a guard rail, mown by a building, else
     // grazed or cut to the asphalt: the video's pasture lanes have short grass to the edge and to the fence's posts (Theux
     // 7.6-7.9 km), where every open verge drew rank. The road look's `verges` set a stretch by hand.
     let sward = {
@@ -2634,9 +2645,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             let [scrub_row, shrub_row] = shrub_rows(e, n);
             let barrier = crate::grass::near(&barrier_cells, 2., [e, n], 1);
             let built = crate::grass::near(&built, 8., [e, n], 1);
-            // (only asked where it can decide)
-            let crown_share = if barrier || scrub_row || built { 0. } else { crate::sward::crown_share(at, &covered) };
-            crate::sward::default_kind(&crate::sward::Around {
+            let crown_share = crate::sward::crown_share(at, &covered);
+            crate::sward::default_side(&crate::sward::Around {
                 barrier,
                 scrub_row,
                 shrub_row,
@@ -2702,9 +2712,10 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             }
         };
         let map = crate::sward::Map::new(&stations, verge::STEP, &stretches, &default, &fence, &rank);
-        let [none, mown, grazed, left, rank] = map.tally(&stations);
+        let ([none, mown, grazed, left, rank], floor) = map.tally(&stations);
         control.say(&format!(
-            "sward: station sides none {none}, mown {mown}, grazed {grazed}, verge {left}, rank {rank}; {} hand stretches",
+            "sward: station sides none {none}, mown {mown}, grazed {grazed}, verge {left} (forest floor {floor}), rank {rank}; \
+             {} hand stretches",
             stretches.len()
         ));
         map
@@ -2745,26 +2756,29 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             let (crisp, soft) = (map.shares(p[0], p[1]), map.soft_open(p[0], p[1]));
             std::array::from_fn(|c| crisp[c] * (1. - f) + soft[c] * f)
         });
-        // The litter reaches the road in patches and leaves grass between them (`VERGE_JITTER` m either way, 2.2 m patches).
+        // The litter reaches the road in patches and leaves grass between them (`VERGE_JITTER` m either way, 2.2 m patches);
+        // on the forest floor it comes in past the short grass strip (`sward::FLOOR_STRIP`), its patches to the asphalt.
         let verge = t.pos.map(|p| {
             if on_lane(p[0], p[1]) {
                 return 1.;
             }
             let edge = along.clearance(p[0], p[1]).unwrap_or(f64::MAX);
-            let jitter = if verge_look { VERGE_JITTER * (2. * patches(78, p) - 1.) } else { 0. };
-            let from = if verge_look { VERGE_LITTER_LOOK } else { VERGE_LITTER };
-            ramp(edge + jitter, from.0, from.1)
+            let floor = sward.side(p[0], p[1]).is_some_and(|s| s.floor);
+            verge_litter(edge, floor, verge_look.then(|| VERGE_JITTER * (2. * patches(78, p) - 1.)))
         });
         // With the verge look a wooded verge is leaf litter to the edge on the patches ([`woods_verge_patch`]), the same
         // patches where the GPU sward gives way below. Past the roadside the litter fades out (see `CLASS_NEAR`), but
         // only where the crown cover is low: closed woods keep their floor at any distance, and the roadside keeps its
-        // litter everywhere. `fade` is the cover fade's weight.
+        // litter everywhere. `fade` is the cover fade's weight. The forest floor is whole wherever the crowns' litter
+        // reaches (as a bare side's below): at the crowns' partial cover a lawn showed through it (Theux s2150 right).
         let litter: [f64; 3] = std::array::from_fn(|k| {
             let patch = if verge_look { woods_verge_patch(t.pos[k]) } else { 0. };
             let far = ramp(along.clearance(t.pos[k][0], t.pos[k][1]).unwrap_or(f64::MAX), CLASS_NEAR.0, CLASS_NEAR.1);
             let fade =
                 1. - ramp(f64::from(cover_grid.as_ref().map_or(0., |g| g.at(t.pos[k][0], t.pos[k][1]))), 0.3, 0.6);
-            litter[k] * verge[k].max(patch) * (1. - far * fade)
+            let floor = litter[k] > 0. && sward.side(t.pos[k][0], t.pos[k][1]).is_some_and(|s| s.floor);
+            let base = if floor { 1. } else { litter[k] };
+            base * verge[k].max(patch) * (1. - far * fade)
         });
         // Only beside the road: the far hillsides keep the meadow (and the picture's own colour).
         let wood_grass = t.pos.map(|p| match &crowns {
@@ -2774,7 +2788,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         // The roadside verge: olive-straw patches beside the paved edge instead of the meadow's lime (see `VERGE_BAND`).
         let verge_band = t.pos.map(|p| {
             let edge = along.clearance(p[0], p[1]).unwrap_or(f64::MAX);
-            if !verge_look || !sward.at(p[0], p[1]).is_some_and(|k| !k.short()) {
+            if !verge_look || !sward.side(p[0], p[1]).is_some_and(|s| !s.kind.short() && !s.floor) {
                 return 0.;
             }
             (1. - ramp(edge, VERGE_BAND.0, VERGE_BAND.1)) * ramp(patches(77, p), 0.2, 0.55)
@@ -4716,6 +4730,15 @@ fn write_photo_layers_at(
 mod tests {
     use super::*;
     use std::sync::{atomic::AtomicBool, Arc};
+
+    #[test]
+    fn the_forest_floors_litter_comes_in_past_its_short_strip_and_the_verges_metres_out() {
+        // The floor: grass for the first 0.1 m, litter whole from 0.5 m; the verge look's grass to 1.2 m and more.
+        assert_eq!((verge_litter(0.05, true, Some(0.)), verge_litter(0.5, true, None)), (0., 1.));
+        assert!(verge_litter(0.3, true, None) > 0.2);
+        assert_eq!((verge_litter(1.1, false, Some(0.)), verge_litter(0.7, false, None)), (0., 0.));
+        assert_eq!((verge_litter(3., false, Some(0.)), verge_litter(1.5, false, Some(1.5))), (1., 1.));
+    }
 
     const X0: f64 = 700_000.;
     const Y0: f64 = 600_000.;
