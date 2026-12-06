@@ -426,7 +426,7 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
 - DXT hue: dark textures land on coarse 5:6:5 steps (pink, lilac, green blocks). The worn road is stored `road::STORE` 2x brighter
   with `ReRbrLight` / 2^2.2; `textures::encode_fine` is cluster fit and `textures::hue_refit` refits every DXT5 block on its mean
   hue (`HUE_WEIGHT` 12, transparent texels skipped). BC7 is exact but the renderer reads its alpha as opaque (props use it).
-- Paint (`road::paint`): 13 cm edge lines 0.35 m inside the edge on roads ≥ 3.6 m, 12 cm dashed centre (2 m dash, 4 m gap), 4 cm
+- Paint (`road::paint`): 13 cm edge lines 0.35 m inside the edge where the asphalt (paved less gutter strips) is ≥ 2.6 m (was paved ≥ 3.6 m; a marking is explicit data), beside a gutter 0.12 m inside its inner edge on the asphalt (`look::BESIDE_GUTTER`), 12 cm dashed centre (2 m dash, 4 m gap), 4 cm
   over the collision, drawn only. An edge line's run reaches its marking's end (it closed a step short: two markings that abut left up
   to 0.5 m unpainted, Chevron route 11317). Chevron has paint only at 9.7-11.3 km (route m ±30): right edge line, a faint thin left line,
   short dashed centre runs, solid centre 11225-11295.
@@ -440,7 +440,10 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   against 3.2-3.5 m of asphalt between the strips on the 2023 photo, Street View 4.4-4.6 m; /tmp/spa26/width, 5 Dec).
   Collision on the road id (concrete counts as road). Per entry `kind`: `flush` (default) lies on the road from its inner
   edge out, falling at most 8 % where the surface is lower, closed at the paved edge by a vertical skirt (drawn only, the
-  texture's dark side) 5 cm into the ground; collision on the same profile, middle 1 cm over (no step). (Laid outside the
+  texture's dark side) 5 cm into the ground; collision on the same profile, middle 1 cm over (no step). Drawn 3 mm over
+  the drawn asphalt (`RIBBON_LIFT` + 0.003); beside it the ribbon's chamfer reaches only 5 cm under it (`gutters::JOINT`)
+  and the road texture's u keeps the paved edges, so its dark frayed edge lies under the strip. (At 1 cm proud with the
+  frayed edge beside it the strip read as a raised kerb from the seat: Chevron s3566-3600, lab 3.5-4.0 km.) (Laid outside the
   edge it once lay level at `h.max(z0)` while Chevron's verge fell 2-3 cm by its outer edge: it read as a raised kerb.)
   `kerb`: `height` 0.10 (0.05-0.15) over the asphalt, `width` the top's, the face to the road chamfered over 5 cm inside
   the top, the back at the paved edge down to the ground; collision the same shape.
@@ -1063,7 +1066,10 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
 - Gravel and dirt `patches` are a drawn cover (`edits::patch_cover`): 0.5 m cells 6 cm over the drawn surface (the collision
   grid's, not the bare LiDAR ground: the band by the road is remeshed and a cover on the bare ground sank under it), their
   corners on the paved strip moved out to 5 cm of its edge by `Roadside::probe` (the line's nearest point scalloped the edge
-  0.5 m), no GPU grass on them. Their picture is the land-class pack's `yard` photo with its `grade`: a pack with a tan yard
+  0.5 m), no GPU grass on them. Cells a polygon's edge crosses are kept, their outside corners moved to the outline's
+  nearest point and from there -0.1 to +0.25 m out by the corner (`edits::RAGGED`): whole cells drew the edge as a
+  saw-tooth (Chevron s3547-3567 left). The edge is irregular, not soft: the cover material has no alpha (a soft edge needs
+  one). Their picture is the land-class pack's `yard` photo with its `grade`: a pack with a tan yard
   draws pale sand (Chevron 3.45 km against Street View's mid-grey chippings; pack g2: Ground032 graded 0.32, 0.322, 0.335).
 - Wall tones against the video (Chevron 8.6 km): the brick swatch is 106, 60, 50 (140, 82, 66 drew orange-pink, 130, 88, 71
   on screen beside stone's 96, 96, 87) and `walls: brick` takes a hand `colour` like render and cladding (a `colour` without `walls` tints the building's own brick, render or shed cladding, stone untouched: `buildings::styled`; hand colours enter the palette raw, the built-in walls at `STONE_GAIN` 0.6, so the default brick is #3f241e); a hand `concrete`

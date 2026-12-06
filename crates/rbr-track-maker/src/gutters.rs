@@ -45,10 +45,15 @@ const CHAMFER: f64 = 0.05;
 /// The most a flush strip falls across, outwards, where the surface under it is lower than its inner edge; what is left
 /// closes the strip's outer skirt. At `h.max(z0)` (level over falling ground) the strips floated as raised kerbs.
 const CROSS_FALL: f64 = 0.08;
-/// Drawn over the collision surface (the road ribbon's 2 cm and 1 cm more); a flush strip's collision middle column lies
-/// [`MID_LIFT`] over the surface and its edges on it, so a wheel meets no step.
+/// A kerb is drawn over the collision surface by the road ribbon's 2 cm and 1 cm more; a flush strip's collision middle
+/// column lies [`MID_LIFT`] over the surface and its edges on it, so a wheel meets no step.
 const LIFT: f64 = 0.03;
 const MID_LIFT: f64 = 0.01;
+/// A flush strip is drawn 3 mm over the drawn asphalt (`build::RIBBON_LIFT`), whose edge reaches [`JOINT`] metres under
+/// it: at [`LIFT`], a centimetre proud, with the asphalt's dark frayed edge beside it, it read as a raised kerb from the
+/// seat (Chevron s3566-3600; Street View s3575 looking down: level, a joint line between).
+const FLUSH_LIFT: f64 = crate::build::RIBBON_LIFT + 0.003;
+pub(crate) const JOINT: f64 = 0.05;
 /// The outer skirt reaches this far under the ground, so no gap shows where the drawn ground's triangles differ.
 const SINK: f64 = 0.05;
 /// Metres between sections, along which the strip narrows from nothing at each end of a run, and per texture repeat.
@@ -173,7 +178,7 @@ fn section(
                 point(at(width / 2.), z(width / 2.), TOP / 2., up, Some(MID_LIFT)),
                 point(rim, top, TOP, up, Some(0.)),
                 point(rim, top, SIDE, side, None),
-                point(rim, foot - SINK - LIFT, 1., side, None),
+                point(rim, foot - SINK - FLUSH_LIFT, 1., side, None),
             ];
             (points, &[(0, 1), (1, 2), (3, 4)])
         }
@@ -228,6 +233,7 @@ pub fn build(runs: &[Run], to_arc: &dyn Fn(f64) -> f64, line: &Line, shift: &Lin
     for run in &owned(runs) {
         let (a, b) = (to_arc(run.from).max(0.), to_arc(run.to).min(line.length()));
         let sign = if run.left { 1. } else { -1. };
+        let lift = if run.kind == Kind::Flush { FLUSH_LIFT } else { LIFT };
         let pieces = ((b - a) / PIECE).ceil().max(0.) as usize;
         for k in 0..pieces {
             let (pa, pb) = (a + (b - a) * k as f64 / pieces as f64, a + (b - a) * (k + 1) as f64 / pieces as f64);
@@ -274,7 +280,7 @@ pub fn build(runs: &[Run], to_arc: &dyn Fn(f64) -> f64, line: &Line, shift: &Lin
                             normal: t.map(|(p, _)| p.normal),
                             material: None,
                         };
-                        let shown = face(&|_| LIFT);
+                        let shown = face(&|_| lift);
                         if area(&shown) < 1e-6 {
                             continue;
                         }
@@ -404,12 +410,15 @@ mod tests {
         let ys: Vec<f64> =
             out.collision.iter().flat_map(|t| t.pos).filter(|p| (p[0] - 40.).abs() < 1e-6).map(|p| p[1]).collect();
         assert!(ys.iter().any(|y| (y + 2.).abs() < 1e-9) && ys.iter().any(|y| (y + 2.5).abs() < 1e-9), "{ys:?}");
-        // The top LIFT over the road; the skirt at the paved edge from there to under the ground, facing out.
+        // The top within 5 mm of the drawn asphalt; the skirt at the paved edge from there to under the ground, facing out.
         for t in out.pieces.iter().flat_map(|p| &p.1) {
             if t.uv.iter().all(|uv| uv[0] <= TOP) {
-                assert!(t.pos.iter().all(|p| (p[2] - LIFT).abs() < 1e-9) && t.normal()[2] < 1e-12);
+                assert!(t.pos.iter().all(|p| (p[2] - FLUSH_LIFT).abs() < 1e-9) && t.normal()[2] < 1e-12);
+                assert!((0. ..=0.005).contains(&(FLUSH_LIFT - crate::build::RIBBON_LIFT)));
             } else {
-                assert!(t.pos.iter().all(|p| p[2] <= LIFT + 1e-9 && p[2] >= -SINK - 1e-9 && (p[1] + 2.5).abs() < 1e-9));
+                let skirt =
+                    |p: &[f64; 3]| p[2] <= FLUSH_LIFT + 1e-9 && p[2] >= -SINK - 1e-9 && (p[1] + 2.5).abs() < 1e-9;
+                assert!(t.pos.iter().all(skirt));
                 assert!(t.normal()[2].abs() < 1e-9 && t.normal()[1] > 0., "{t:?}");
             }
         }
@@ -435,6 +444,26 @@ mod tests {
         let ys = out.collision.iter().flat_map(|t| t.pos).map(|p| p[1]);
         assert!((ys.fold(f64::MAX, f64::min) + 2.5).abs() < 1e-9);
         assert!(out.collision.iter().flat_map(|t| t.pos).all(|p| p[2] >= -1e-9 && p[2] <= MID_LIFT + 1e-9));
+    }
+
+    #[test]
+    fn beside_a_flush_gutter_the_asphalt_reaches_only_its_joint_under_it_and_keeps_its_middle_texture() {
+        let (grid, line, shift) = road(0.);
+        let runs = [Run { from: 20., to: 60., left: false, width: 0.5, kind: Kind::Flush }];
+        let inset = Inset::new(&runs, &|r| r, line.length());
+        let at: Vec<f64> = (0..=40).map(|i| f64::from(i) * 2.5).collect();
+        let spec = crate::pavement::Spec { edge: true, rough: None, drop: None };
+        let plan = at.iter().map(|&s| [s, 0.]).collect();
+        let pavement =
+            crate::pavement::Pavement::new(&spec, &at, plan, &[5.; 41], &[0.; 41], None, Vec::new(), [vec![], vec![]]);
+        let (ribbon, _, _) = crate::build::ribbon_rows(&line, &shift, &grid, 4., Some(&pavement), &|s| inset.at(s));
+        let near = |x: f64| ribbon.iter().flat_map(|t| t.pos.into_iter().zip(t.uv)).filter(move |(p, _)| p[0] == x);
+        // At the run's middle the asphalt's last column is JOINT under the strip (whose inner edge is at y = -2), its
+        // u past the texture's frayed edge (0.15 of the width); away from the run, the chamfer outside the paved edge.
+        let (y, u) = near(40.).map(|(p, uv)| (p[1], uv[0])).fold((0., 1.), |a, b| if b.0 < a.0 { b } else { a });
+        assert!((y + 2. + JOINT).abs() < 1e-9 && u > 0.08, "{y} {u}");
+        assert!(near(10.).all(|(p, uv)| p[1] > -2.5 - 0.25 && uv[0] >= 0.));
+        assert!(near(10.).any(|(p, uv)| p[1] < -2.5 && uv[0] == 0.));
     }
 
     #[test]
