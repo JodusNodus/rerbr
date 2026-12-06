@@ -659,16 +659,18 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   is not this cover: an all-zero cover map leaves it pixel for pixel (mean [115,116,94] both), grass off it is the ground
   [107,130,82]; the renderer grows those blades by a path not traced (/tmp/spa26/verge/REPORT.md).
 - Forest floor (6 Dec, 20 spots under trees on both stages' video and Street View, /tmp/spa26/canopy/REPORT.md): the
-  real sides under or beside trees are litter, soil, moss and ivy from the asphalt or from 0.3-0.5 m of short grass,
-  sparse 0.15-0.3 m tufts; ours drew a 2-4 m lawn to the trunks (the ground's grass layer to `VERGE_LITTER_LOOK` 1.2-3 m,
-  mown by a house, grazed before a scrub's rank band). Now `sward::default_side`: a side whose point 1.5 m out is
-  `wooded` (the woods' crowns grown by the litter's reach) is `none` under a closed wood, else the forest floor
-  (`Side::floor`, kind `verge`) before buildings, barriers and scrub rows; a hand stretch still wins. The floor: litter
-  whole from `sward::FLOOR_STRIP` 0.1-0.5 m (`build::verge_litter`; at 0.4-0.8 the corners' blend drew 0.6-0.9 m), no
-  olive verge band, GPU cover 0, tufts `grass::FLOOR_KEEP` 0.15 of 0.15-0.3 m, fringe x0.3, no strips. Lab tallies and
-  tuft triangles before -> after: Chevron 1.0-2.5 km rank 1812 -> 561, mown 1321 -> 779, floor 2366, 11524 -> 6724;
-  Theux 2.0-3.0 km rank 1960 -> 281, floor 2078, 14652 -> 5236. Open sides are unchanged (Chevron s2191 looking right
-  pixel-equal); views that hold a changed side differ a little everywhere, the sky too (likely the exposure).
+  real sides under trees are litter, soil, moss and ivy from the asphalt (dense woods) or from 0.3-0.5 m of short grass
+  (wood edges, tree rows over banks), sparse 0.15-0.3 m tufts; ours drew a 2-4 m lawn to the trunks (the ground's grass
+  layer to `VERGE_LITTER_LOOK` 1.2-3 m, mown by a house, grazed before a scrub's rank band). Now `sward::default_side`: a
+  `wooded` side with a crown disc over its first `VERGE_CROWNS` 2.5 m (`FLOOR_OVER`, one 0.5 m sample) is `none` under a
+  closed wood, else the forest floor (`Side::floor`, kind `verge`, the strip's width), before buildings, barriers and
+  scrub; a wood standing back keeps `default_kind` (Chevron s2191 left: 7 of 34 stations floor, was 31); a hand stretch
+  wins. The floor: litter whole `FLOOR_RAMP` 0.4 m past the strip, `FLOOR_STRIP` 0.1 m with the litter patches under
+  dense crowns (8 m share >= `FLOOR_DENSE` 0.6), 0.2 m and no patches beside lighter ones (draws about 0.4 m continuous);
+  no olive band, GPU cover 0, tufts `grass::FLOOR_KEEP` 0.15 of 0.15-0.3 m, fringe x0.3, no strips. The crowns are the
+  woods' (`litter::Crowns`): Chevron s1460 right (a house, a willow) has none within 8 m and stays mown; s14225 left has
+  crowns 1-1.5 m out on half its stations, which are floor. Lab tufts' triangles before -> after: Chevron 1.0-2.5 km
+  11808 -> 9376, 13.9-14.45 km 7564 -> 5464, Theux 2.0-3.0 km 14652 -> 11464; Chevron s2191 pixel-equal.
 - The road look's `rails` and `gutters` lists take the `--guardrails` and `--gutters` files' entries (same fields, read by their parsers) and join those lists in `cli.rs` before the route metres become arcs.
 - Verge tufts (`grass.rs`): crossed pairs (`trees::card_count`: two square views make a pair, 4 triangles), procedural blades
   (`grass::atlas`), `LODOut` 80 m, no collision. A candidate every 0.5 m 0.6-3 m outside the edge, kept by `KEEP_DENSE` 0.4 on a verge,
