@@ -1110,12 +1110,16 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   field 0.87 -> 0.99, sky 1.28 -> 1.02 (208 -> 166); ground / sky 0.40 -> 0.57; hedges 61 -> 71, crowns 46 -> 54 (video
   48); chroma / video: verge 1.32 -> 0.82, field 1.24 -> 0.83. Over the video in the open: non-sky 1.18, road 1.11 (the
   video's road is backlit, Street View's 129).
-- Grade: `scripts/track-maker/grade-lut.py` writes the November LUT (the old green grade, lit greens' chroma 0.6, yellows
+- Grade: `scripts/track-maker/grade-lut.py` writes the November LUT (the old green grade, lit greens' chroma 0.7, yellows
   and straw 0.85, dark olives toward green, mids up ~15 %, sky and white walls down to light grey); it is the composite's
   last step, so a shot graded offline through it matched the build within 0.2 luma. 6 Dec (run 48 read grey, low in
   contrast): keeps up from 0.5 / 0.75 and a steeper curve below the shoulder, run 47 simulated p95-p5 of non-sky 115 -> 118
-  (Street View 125), p95 141 -> 144, p5 27.3 (video 28.0). Left: p95 against the video's 159 (the same curve top holds the
-  sky down), wooded verges 1.31 of Street View (lit grass by dark lanes).
+  (Street View 125), p95 141 -> 144, p5 27.3 (video 28.0). Greens 0.6 -> 0.7 (run 50 re-graded offline): the near green
+  ground (below the horizon, off the road, hue 55-170) reaches chroma 35.0 / 34.1 (Chevron / Theux; Street View's summer
+  46.9 / 48.2, x0.75 for November), at the cost of the verge class's chroma at 1.23 of the video's. Left: p95 against the video's 159 (the same curve top holds the
+  sky down), wooded verges 1.15 of Street View on run 50 (1.17-1.38 at Chevron 10.5-12.4 km; Street View's frames there look into the
+  woods): neither the fine sward under crowns (a flat bright green band) nor the `wood_grass` material at 0.78 (-3 to -6 %)
+  reached it.
 - Verge and pasture grass (GPU grass, `meadow.rs`): with the meadow material the tall tufts (rank and verge kinds) keep
   `MATERIAL_KEEP.0` 0.8 of their chroma, the fine sward (pasture, mown) `.1` 0.65; tall tufts' dry blades lean
   `DRY_SHARE.0` 0.75 to straw, their green blades `TALL_GREEN` 0.3 to the olive, the sward's `SWARD_GREEN` 0.6 to the fresh
@@ -1123,11 +1127,14 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   (hue 30-75) had the video's R/G (1.03-1.05 against 0.96-1.03) but B/G 0.72-0.78 against Street View's 0.45-0.57: the
   seed heads' tan (now 132-146, 120-130, 62-72) and the dead brown (now 108, 92, 52) were grey-pink. Chevron 5-6.5 piece
   B/G 0.63-0.67 after. The near pasture is mostly the ground material: the sward's keeps moved its chroma 20 -> 23 only
-  (Street View's 47, x0.75 for summer -> November gives a target of 32-35). Chevron s 5900-6425 verge RGB before / after / video: (51-71, 64-90, 31-48) / (68-93, 70-99, 51-75) /
+  (Street View's 47, x0.75 for summer -> November gives a target of 32-35). The material's own grade is green (R/G
+  0.63); the render before the grade is olive (R/G 0.97), so the grade's green keep is the lever, not the pack. Chevron s 5900-6425 verge RGB before / after / video: (51-71, 64-90, 31-48) / (68-93, 70-99, 51-75) /
   (78-116, 85-118, 63-78). The verge cards' colours (`grass.rs`) and `meadow::KEEP` (without materials) changed nothing on
   these stages.
 - Warm classes (6 Dec): leaf litter `litter::LITTER` [1.12, 0.95, 0.7], `ORANGE` [1.22, 0.92, 0.6] (were [1.18, 0.88, 0.52],
-  [1.38, 0.9, 0.38]: bright orange-tan) and `detail::CHROMA_LITTER` keep 0.6: Theux 0.5-1.1 km litter R/G 1.21 -> 1.15
+  [1.38, 0.9, 0.38]: bright orange-tan) and `detail::CHROMA_LITTER` keep 0.6 (both only without `--ground-material`;
+  with it the floor is the woods' litter material, which keeps `detail::LITTER_KEEP` 0.55 of its chroma: Theux 0.5 and
+  0.8 km floor R/G 1.21-1.24 -> 1.08-1.09, B/G 0.67 -> 0.78): Theux 0.5-1.1 km litter R/G 1.21 -> 1.15
   (Street View's wet litter 130, 125, 89 at Chevron 8.05 km, R/G 1.04). Brick `WALLS[15]` 90, 68, 58 (was 106, 60, 50): the
   Chevron 8.6 km house R/G 1.66 -> 1.28, Street View's 1.30. Red tiles draw `TINTS` [1.27, 0.91, 0.8] but are still matched in
   the photo by the old red ([`PHOTO_TINTS`]); `TERRACOTTA` 64, 43, 37. The road reads R 6-7 over G and B (mauve) against Street

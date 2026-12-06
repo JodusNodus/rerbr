@@ -21,7 +21,7 @@ from PIL import Image
 
 POINTS = [(0.0, 0.0), (0.06, 0.06), (0.11, 0.115), (0.3, 0.34), (0.42, 0.47), (0.5, 0.56), (0.62, 0.635),
           (0.75, 0.655), (0.85, 0.69), (0.95, 0.76), (1.0, 1.0)]
-GREEN_KEEP, YELLOW_KEEP, DARK_TURN, DARK_CHROMA = 0.6, 0.85, 20.0, 1.25
+GREEN_KEEP, YELLOW_KEEP, DARK_TURN, DARK_CHROMA = 0.7, 0.85, 20.0, 1.25
 LUMA = np.array([0.299, 0.587, 0.114])
 
 
