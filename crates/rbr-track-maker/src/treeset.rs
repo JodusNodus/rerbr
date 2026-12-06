@@ -1499,6 +1499,8 @@ pub enum CardsBecause {
 /// A blocked mesh tree moves away from the road in steps of [`UNBLOCK_STEP`] m, at most [`UNBLOCK_STEPS`] of them.
 const UNBLOCK_STEP: f64 = 0.5;
 const UNBLOCK_STEPS: usize = 4;
+/// Headings a blocked mesh tree on a lane tries at each place ([`Models::unblock`]).
+const UNBLOCK_TURNS: usize = 8;
 
 /// The models a stage's trees are drawn from.
 pub struct Models {
@@ -2413,13 +2415,17 @@ impl Models {
 
     /// A tree drawn as cards because its model reached over the road stands as its mesh again if moving its trunk away from
     /// the road (`away(x, y)`: the plan's unit vector from the road, its ground `ground`) by up to
-    /// [`UNBLOCK_STEPS`] x [`UNBLOCK_STEP`] m clears it. Whether `p` was moved.
+    /// [`UNBLOCK_STEPS`] x [`UNBLOCK_STEP`] m clears it. With `turn` (a lane, `clearing::LANE`) it first turns about its
+    /// trunk where it stands, then at each step, in [`UNBLOCK_TURNS`] headings: a model's low boughs lie on one side, so a
+    /// turn keeps the trunk at the bank and the high boughs over the lane (Chevron s600-1400: 153 of 170 trees over the
+    /// road were moved back up to 2 m, 17 left out). Whether `p` was moved.
     pub fn unblock<'a>(
         &'a self,
         p: &mut Placed<'a>,
         away: &(dyn Fn([f64; 2]) -> Option<[f64; 2]> + Sync),
         ground: &(dyn Fn(f64, f64) -> Option<f64> + Sync),
         blocks: &(dyn Fn(&[[f64; 3]]) -> bool + Sync),
+        turn: bool,
     ) -> bool {
         if self.cards_because(p, blocks) != Some(CardsBecause::Blocked) {
             return false;
@@ -2428,14 +2434,18 @@ impl Models {
         let Some(proto) = self.prototype(&entry.key) else { return false };
         let [x, y, z] = p.position;
         let (Some(dir), Some(base)) = (away([x, y]), ground(x, y)) else { return false };
-        for step in 1..=UNBLOCK_STEPS {
+        let turns = if turn { UNBLOCK_TURNS } else { 1 };
+        for step in usize::from(!turn)..=UNBLOCK_STEPS {
             let d = step as f64 * UNBLOCK_STEP;
             let (x, y) = (x + dir[0] * d, y + dir[1] * d);
             let Some(g) = ground(x, y) else { continue };
-            let moved = Placed { model: &entry.key, position: [x, y, g - (base - z)], ..*p };
-            if !blocks(&vertices(&moved, proto)) {
-                *p = moved;
-                return true;
+            for k in usize::from(step == 0)..turns {
+                let angle = p.angle + std::f64::consts::TAU * k as f64 / turns as f64;
+                let moved = Placed { model: &entry.key, position: [x, y, g - (base - z)], angle, ..*p };
+                if !blocks(&vertices(&moved, proto)) {
+                    *p = moved;
+                    return true;
+                }
             }
         }
         // Still over the road: the crown is narrowed where it stands (a tree at the verge with a broad crown was a flat
@@ -4734,8 +4744,19 @@ mod tests {
         let limit = 0.7 * reach(&Placed { model: "m/broadleaf", ..placed });
         let blocks = |v: &[[f64; 3]]| v.iter().any(|v| (v[0] - 1.).abs() > limit);
         assert!(placed.model.ends_with("~cards"));
-        assert!(models.unblock(&mut placed, &|_| Some([0., 1.]), &|_, _| Some(100.), &blocks));
+        assert!(models.unblock(&mut placed, &|_| Some([0., 1.]), &|_, _| Some(100.), &blocks, false));
         assert!(!placed.model.ends_with("~cards") && reach(&placed) <= limit, "{placed:?}");
+        // On a lane it first turns where it stands: the bough toward the road (here the side it reaches to as placed) turns
+        // away, the trunk and the width stay.
+        let mut turned = models.place(&trees, &|_, _| Some(100.), &|_, _| true, &|_| true, &|_| false, &[])[0];
+        let mesh = Placed { model: "m/broadleaf", ..turned };
+        let [x, y, _] = mesh.position;
+        let toward = vertices(&mesh, proto)[0];
+        let (dx, dy) = (toward[0] - x, toward[1] - y);
+        let roadward = |v: &[[f64; 3]]| v.iter().any(|v| (v[0] - x) * dx + (v[1] - y) * dy > 0.);
+        assert!(models.unblock(&mut turned, &|_| Some([0., 1.]), &|_, _| Some(100.), &roadward, true));
+        assert!(!turned.model.ends_with("~cards") && turned.position == mesh.position && turned.width == mesh.width);
+        assert!(!roadward(&vertices(&turned, proto)) && turned.angle != mesh.angle);
     }
 
     #[test]

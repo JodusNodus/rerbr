@@ -561,6 +561,10 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let hand_look = a.road_look.as_deref().map(crate::look::Look::load).transpose()?;
     let loose = hand_look.as_ref().map_or_else(Vec::new, crate::look::Look::loose);
     // The look's hand widths over the route metres this cut covers (as `hand_lists_to_arc` cuts its lists).
+    // Where it paints a centre line, and the gutters (the file's and its own): a hand width is the asphalt between them.
+    let centred = hand_look.as_ref().map_or_else(Vec::new, crate::look::Look::centred);
+    let mut hand_gutters = a.gutters.as_deref().map(crate::gutters::load).transpose()?.unwrap_or_default();
+    hand_gutters.extend(hand_look.as_ref().map_or(&[][..], |l| &l.gutters[..]).iter().cloned());
     let hand_widths: Vec<crate::look::Width> =
         hand_look.map(|l| l.widths.into_iter().filter(|w| w.from <= hi && w.to >= lo).collect()).unwrap_or_default();
     let lane_ways = if loose.is_empty() || matches!(a.osm_roads.as_deref(), None | Some("off")) {
@@ -713,7 +717,20 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
                     &edges,
                     &lanes(&line),
                 );
-                let mut strips = strips;
+                // On lanes PICC's pair is the asphalt's outer bound (`paved::lanes_inside`); the line pass above keeps it.
+                let centred: Vec<(f64, f64)> = centred
+                    .iter()
+                    .map(|&(a, b)| (route_to_arc(&full, &line, a), route_to_arc(&full, &line, b)))
+                    .collect();
+                let inside = paved::lanes_inside(&strips, &centred);
+                let narrowed = inside.iter().zip(&strips).filter(|(a, b)| a != b).count();
+                let mut strips = inside;
+                say!(
+                    "lane widths: {narrowed} of {} stations off the look's centre lines take PICC's pair less {} m \
+                     (none without centre lines)",
+                    strips.len(),
+                    paved::LANE_MARGIN
+                );
                 let mut clamped = 0;
                 if let Some(g) = guide.as_ref().filter(|_| use_stubs) {
                     (strips, clamped) = osmroads::clamp_mouths(&strips, &g.ways, &g.stubs);
@@ -745,7 +762,8 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         if !by_hand.is_empty() {
             say!("road look: {} hand widths", by_hand.len());
         }
-        let extents = paved::hand_widths(extents, &by_hand);
+        let inset = crate::gutters::Inset::new(&hand_gutters, &|s| route_to_arc(&full, &line, s), line.length());
+        let extents = paved::hand_widths(extents, &by_hand, &|s| inset.at(s).iter().sum());
         let [lo, hi] = paved::at_points(&line, &extents);
         say!("paved edges' second difference over 2 m stations, rms {:.4} m", paved::wobble(&extents));
         let mut widths: Vec<f64> = lo.iter().zip(&hi).map(|(l, h)| h - l).collect();
@@ -1217,8 +1235,14 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     };
     {
         // The paved edge from the line: half the strip's width and its offset (as the build's `clearance`).
-        let (kept, c) =
-            crate::clearing::clear(std::mem::take(&mut placements), &line, &paved_half(paved.as_ref(), &line));
+        let lane: Vec<bool> =
+            paved.as_ref().map_or_else(Vec::new, |p| p.width.iter().map(|w| *w < crate::clearing::LANE).collect());
+        let (kept, c) = crate::clearing::clear_lanes(
+            std::mem::take(&mut placements),
+            &line,
+            &paved_half(paved.as_ref(), &line),
+            &lane,
+        );
         say!(
             "verge: shrubs {} narrowed, {} moved out or back, {} cut low, {} dropped to keep their cards {} m off the paved edge; trees {} crowns cut, {} moved, {} dropped; {} fill shrubs under LiDAR crowns within {} m left out",
             c.shrubs_trimmed, c.shrubs_moved, c.shrubs_lowered, c.shrubs_dropped, crate::clearing::SHRUB_GAP,
