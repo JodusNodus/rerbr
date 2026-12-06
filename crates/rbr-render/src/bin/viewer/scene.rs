@@ -265,7 +265,8 @@ fn load_scene<'scope, 'env>(
             }
             rbr_btb::phases::mark("viewer: stage load + mark surfaces");
             stage.atmosphere.fog = args.fog;
-            stage.atmosphere.clouds = args.clouds;
+            // `--clouds`, else the stage's own (`[ReRbrAir]` `clouds`).
+            stage.atmosphere.clouds = args.clouds.or(stage.atmosphere.clouds);
             // The rain or snow, decided once: `--precipitation`, else ours by the road's wetness (`Rain::of_weather`).
             // The sky, the particles, the glass and the sound all take it ([`Scene::precipitation`]). Ours falls from
             // an overcast sky, whatever the section's (its sun stayed out over it), unless `--clouds` says otherwise.
@@ -657,6 +658,7 @@ fn light(args: &Args, stage: &mut Stage, name: &str) -> relight::Clock {
     let letter = stage.atmosphere.section.as_deref().map_or(letter, section_letter);
     let (at, country, stage_name, snow) = &args.stage_place;
     let site = relight::site(map, *at, country.as_deref(), stage_name, *snow);
+    let site = stage.atmosphere.stated_day.map_or(site, |day| (site.0, site.1, day));
     // The launcher names an RSF stage by its track file, so its country is read from the stage's folder.
     let rsf = || rbr_formats::stage_files::folder(name).and_then(|f| rbr_formats::rsf::open(f).ok());
     let rsf = rsf().filter(|_| country.is_none() && map != 0);
@@ -667,12 +669,14 @@ fn light(args: &Args, stage: &mut Stage, name: &str) -> relight::Clock {
     stage.atmosphere.climate = relight::climate(map, place_country, place_snow);
     let base = stage.atmosphere.clone();
     // `--clock` wins, then `--sun`, then a championship or start-time command's own clock (the bake's, as before), then
-    // the time of day the section's comment or the stage's name states, else the bake's hour.
+    // the hour a converted stage states, then the time of day the section's comment or the stage's name states, else
+    // the bake's hour.
     let own_clock = args.live.as_ref().is_some_and(|c| c.iter().any(|a| a == "--start-time" || a == "--championship"));
     let sun = args.sun.filter(|_| args.clock.is_none());
     let stated = base.stated_time.filter(|_| args.clock.is_none() && sun.is_none() && !own_clock);
     let start = args.clock.or(sun.map(|moment| moment.hour(site)));
-    let start = start.or(stated.map(|(word, _)| relight::stated_hour(word, site)));
+    let stage_clock = base.stated_clock.filter(|_| args.clock.is_none() && sun.is_none() && !own_clock);
+    let start = start.or(stage_clock).or(stated.map(|(word, _)| relight::stated_hour(word, site)));
     let mut clock = relight::Clock::new(base, bake, site, letter, start, args.relight);
     if let Some(moment @ (relight::Moment::Best | relight::Moment::Golden)) = sun {
         let started = std::time::Instant::now();
@@ -707,6 +711,7 @@ fn light(args: &Args, stage: &mut Stage, name: &str) -> relight::Clock {
     let source = match (args.clock, sun) {
         (Some(_), _) => "clock",
         (None, Some(moment)) => moment.word(),
+        (None, None) if stage_clock.is_some() => "stage",
         (None, None) => stated.map_or("bake", |(_, from)| from.label()),
     };
     eprintln!(
