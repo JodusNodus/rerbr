@@ -10,6 +10,7 @@ use crate::hedgebox::{self, Ends, LEVELS};
 use crate::treemodel;
 use crate::treeset::{self, hash};
 use rbr_btb_writer::gltf::Gltf;
+use rbr_btb_writer::textures::Image;
 use rbr_btb_writer::trees::{self as shared, Placed, Prototype, Sampler};
 use std::collections::HashMap;
 use std::path::Path;
@@ -536,8 +537,15 @@ pub struct HedgeSet {
     /// The field hedge has photographed leaves ([`LEAVES`]): overgrown rows are laid as it, not as hawthorn sections.
     field_photo: bool,
     /// The sheared twins of the clipped sections that run on ([`SHEAR`]), by key: the section's key and the steps, made when
-    /// first asked for (each holds its own copy of the species' picture; only those laid are made).
+    /// first asked for (only those laid are made).
     sheared: HashMap<String, (String, i32, std::sync::OnceLock<Prototype>)>,
+    /// The clipped species' pictures ([`hedgebox::picture`], 2048 x 2560 RGBA: 21 MB), one for each species and look. A
+    /// clipped section and its sheared twins hold only the picture's size on their part; [`HedgeSet::drawn`] puts it on.
+    /// Each held its own copy: 135 sections and every sheared twin laid (118 on Chevron 4.5-5.0 km); the full Chevron
+    /// build passed 20 GB.
+    pictures: Vec<Image>,
+    /// The picture (an index into `pictures`) of each clipped section, by key.
+    picture_of: HashMap<String, usize>,
 }
 
 /// The key of `key`'s twin sheared by `steps` of [`SHEAR`].
@@ -604,13 +612,23 @@ fn side_card(parts: &[shared::SourcePart], p: &Prototype) -> (u32, u32, Vec<u8>)
 }
 
 impl HedgeSet {
+    fn empty(field_photo: bool) -> Self {
+        Self {
+            sections: Vec::new(),
+            prototypes: HashMap::new(),
+            field_photo,
+            sheared: HashMap::new(),
+            pictures: Vec::new(),
+            picture_of: HashMap::new(),
+        }
+    }
+
     /// Loads every section in `dir/hedges.json`.
     pub fn load(dir: &Path, log: &dyn Fn(&str)) -> Result<Self, String> {
         let path = dir.join("hedges.json");
         let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let json: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
-        let mut set =
-            Self { sections: Vec::new(), prototypes: HashMap::new(), field_photo: false, sheared: HashMap::new() };
+        let mut set = Self::empty(false);
         // One model's prototypes and section; the models are independent, so they are made in parallel (in list order).
         type Model = Option<(String, Prototype, String, Prototype, Section)>;
         let one = |m: &serde_json::Value| -> Result<Model, String> {
@@ -731,7 +749,7 @@ impl HedgeSet {
         // Each species' picture and each variant's sections are independent: made in parallel, inserted in order.
         use rayon::prelude::*;
         // A rough species' picture keeps more of its leaves' light and dark than its cut twin's ([`hedgebox::ROUGH_LIGHT_KEEP`]).
-        let pictures: Vec<[std::sync::OnceLock<Vec<[u8; 4]>>; 2]> =
+        let mut pictures: Vec<[std::sync::OnceLock<Vec<[u8; 4]>>; 2]> =
             species.iter().map(|_| [std::sync::OnceLock::new(), std::sync::OnceLock::new()]).collect();
         // (species, tall, cut): every species' sections and its tall ones; the lane hedge's cut twins too. The low twiggy
         // hedge (at most 1.5 m) has no tall ones.
@@ -752,35 +770,49 @@ impl HedgeSet {
                 let form = if cut { (0., 0.) } else { (look.shag, *crowns) };
                 let name = format!("{name}{}{}", if tall { "tall" } else { "" }, if cut { "cut" } else { "" });
                 let light = if rough(n) && !cut { hedgebox::ROUGH_LIGHT_KEEP } else { hedgebox::LIGHT_KEEP };
-                let make = || {
-                    let pic = pictures[n][usize::from(cut)].get_or_init(|| {
-                        crate::hedgebox::picture(look, *seed, leaves.get(*photo_of).map(|(l, _)| l), light)
-                    });
-                    make_clip(pic, n, &name, dims, form)
-                };
                 // A species' picture and sections are a function of the code below and of the hedge modules: kept on disk by them.
+                let sources = [
+                    include_str!("hedgeset.rs"),
+                    include_str!("hedgebox.rs"),
+                    include_str!("hedgeleaf.rs"),
+                    include_str!("../../rbr-btb-writer/src/trees.rs"),
+                    include_str!("../../rbr-btb-writer/src/textures.rs"),
+                ];
                 let photo = leaves.get(*photo_of).map_or("", |(_, key)| key.as_str());
+                let pic = pictures[n][usize::from(cut)].get_or_init(|| {
+                    let make = || crate::hedgebox::picture(look, *seed, leaves.get(*photo_of).map(|(l, _)| l), light);
+                    let inputs = format!("{n} {cut} {photo} {light}");
+                    crate::memo::bytes("hedge-picture", &[inputs.as_bytes()], &sources, || {
+                        Ok(make().into_iter().flatten().collect())
+                    })
+                    .ok()
+                    .filter(|bytes| bytes.len() == hedgebox::PICTURE.0 * hedgebox::PICTURE.1 * 4)
+                    .map(|bytes| bytes.chunks_exact(4).map(|t| [t[0], t[1], t[2], t[3]]).collect())
+                    .unwrap_or_else(make)
+                });
+                let make = || make_clip(pic, n, &name, dims, form);
                 let inputs = format!("{n} {name} {dims:?} {form:?} {photo} {light}");
-                let clip = crate::memo::bytes(
-                    "hedge-clip",
-                    &[inputs.as_bytes()],
-                    &[
-                        include_str!("hedgeset.rs"),
-                        include_str!("hedgebox.rs"),
-                        include_str!("hedgeleaf.rs"),
-                        include_str!("../../rbr-btb-writer/src/trees.rs"),
-                        include_str!("../../rbr-btb-writer/src/textures.rs"),
-                    ],
-                    || Ok(clip_to_bytes(&make())),
-                )
-                .ok()
-                .and_then(|bytes| clip_from_bytes(&bytes))
-                .unwrap_or_else(make);
+                let clip =
+                    crate::memo::bytes("hedge-clip", &[inputs.as_bytes()], &sources, || Ok(clip_to_bytes(&make())))
+                        .ok()
+                        .and_then(|bytes| clip_from_bytes(&bytes))
+                        .unwrap_or_else(make);
                 let (protos, keys) = clip;
                 (protos, clip_sections(keys, &name, (*kind, cut || !rough(n), tall), dims, form.0))
             })
             .collect();
-        for (protos, sections) in made {
+        // One picture for each species and look, shared by its sections (the tall ones too).
+        let mut index = HashMap::new();
+        for (&(n, _, cut), (protos, sections)) in jobs.iter().zip(made) {
+            let i = *index.entry((n, cut)).or_insert_with(|| {
+                let pic = pictures[n][usize::from(cut)].take().expect("made with its sections");
+                let (w, h) = (hedgebox::PICTURE.0 as u32, hedgebox::PICTURE.1 as u32);
+                self.pictures.push((w, h, pic.into_iter().flatten().collect()));
+                self.pictures.len() - 1
+            });
+            for (key, _) in protos.iter().filter(|(_, p)| !p.parts.is_empty()) {
+                self.picture_of.insert(key.clone(), i);
+            }
             self.prototypes.extend(protos);
             self.sections.extend(sections);
         }
@@ -802,13 +834,31 @@ impl HedgeSet {
         }
     }
 
-    /// A prototype by key, a sheared twin made when first asked for.
+    /// A prototype by key, a sheared twin made when first asked for. A clipped section's part holds its picture's size
+    /// only ([`HedgeSet::drawn`] puts the picture on).
     pub fn prototype(&self, key: &str) -> Option<&Prototype> {
         self.prototypes.get(key).or_else(|| {
             let (base, steps, made) = self.sheared.get(key)?;
             let base = self.prototypes.get(base)?;
             Some(made.get_or_init(|| shear(base, *steps)))
         })
+    }
+
+    /// A prototype by key as it is drawn: [`HedgeSet::prototype`] with its species' picture on a clipped section's (or its
+    /// sheared twin's) part, a copy the writer encodes and drops.
+    pub fn drawn(&self, key: &str) -> Option<Prototype> {
+        let mut p = self.prototype(key)?.clone();
+        let base = self.sheared.get(key).map_or(key, |(base, ..)| base.as_str());
+        if let Some(&i) = self.picture_of.get(base) {
+            p.parts.iter_mut().for_each(|part| part.texture = self.pictures[i].clone());
+        }
+        Some(p)
+    }
+
+    /// The sheared twins made (laid) and the possible ones, and the shared pictures.
+    pub fn shared(&self) -> (usize, usize, usize) {
+        let made = self.sheared.values().filter(|(.., made)| made.get().is_some()).count();
+        (made, self.sheared.len(), self.pictures.len())
     }
 
     pub fn len(&self) -> usize {
@@ -1228,15 +1278,19 @@ fn clip_sections(
 #[cfg(test)]
 pub(crate) fn plain_set(kinds: &[(Species, f32, bool)]) -> HedgeSet {
     let pic = vec![[40u8, 50, 30, 255]; hedgebox::PICTURE.0 * hedgebox::PICTURE.1];
-    let mut set =
-        HedgeSet { sections: Vec::new(), prototypes: HashMap::new(), field_photo: true, sheared: HashMap::new() };
+    let mut set = HedgeSet::empty(true);
     for (i, &(species, shag, tall)) in kinds.iter().enumerate() {
         let dims = if tall { TALL } else { (4., 1.6, 0.8) };
         let name = format!("t{i}");
         let (protos, keys) = make_clip(&pic, 4, &name, dims, (shag, 0.));
         set.sections.extend(clip_sections(keys, &name, (species, shag <= 0., tall), dims, shag));
+        for (key, _) in protos.iter().filter(|(_, p)| !p.parts.is_empty()) {
+            set.picture_of.insert(key.clone(), 0);
+        }
         set.prototypes.extend(protos);
     }
+    let size = (hedgebox::PICTURE.0 as u32, hedgebox::PICTURE.1 as u32);
+    set.pictures.push((size.0, size.1, pic.into_iter().flatten().collect()));
     set.add_shears();
     set
 }
@@ -1308,8 +1362,10 @@ fn make_clip(
             protos.push((format!("clip_{name}/clip_{name}_LOD0~cards"), far));
         }
         p.atlas = (CARD, CARD, vec![0; (CARD * CARD * 4) as usize]);
+        // The picture is the species' one, held once by the set ([`HedgeSet::drawn`]): the part keeps only its size.
+        let (w, h, _) = part.albedo.unwrap_or_default();
         p.parts = vec![shared::ModelPart {
-            texture: part.albedo.unwrap_or_default(),
+            texture: (w, h, Vec::new()),
             positions: part.positions,
             normals: part.normals,
             uvs: part.uvs,
@@ -1503,7 +1559,7 @@ mod tests {
                 depth: 1.4,
             });
         }
-        HedgeSet { sections, prototypes, field_photo: false, sheared: HashMap::new() }
+        HedgeSet { sections, prototypes, ..HedgeSet::empty(false) }
     }
 
     #[test]
@@ -1586,6 +1642,33 @@ mod tests {
         let len = (pair.line[1][0] - pair.line[0][0]).hypot(pair.line[1][1] - pair.line[0][1]);
         assert!((len - 3.).abs() < 1e-6 && pair.line[0][1].abs() < 1e-6, "{pair:?}");
         assert!(stubs.iter().any(|r| r.used == [2]));
+    }
+
+    #[test]
+    fn a_section_and_its_sheared_twins_share_one_picture() {
+        let set = plain_set(&[(Species::ClipLane, 0.8, false), (Species::ClipLane, 0.8, true)]);
+        let pic = (
+            hedgebox::PICTURE.0 as u32,
+            hedgebox::PICTURE.1 as u32,
+            [40u8, 50, 30, 255].repeat(set.pictures[0].2.len() / 4),
+        );
+        assert_eq!((set.pictures.len(), &set.pictures[0]), (1, &pic));
+        let capped = set.sections[0].capped.as_ref().unwrap();
+        for key in [&set.sections[0].key, &capped.ends[0], &capped.round, &set.sections.last().unwrap().key] {
+            for key in
+                [key.clone(), sheared_key(key, 3), sheared_key(key, -4)].iter().filter(|k| set.prototype(k).is_some())
+            {
+                // The kept one holds no texels; the drawn one is the picture on the same geometry.
+                let (kept, drawn) = (set.prototype(key).unwrap(), set.drawn(key).unwrap());
+                assert!(kept.parts[0].texture.2.is_empty(), "{key}");
+                assert_eq!(drawn.parts[0].texture, pic, "{key}");
+                assert_eq!(
+                    (&drawn.parts[0].positions, &drawn.parts[0].indices),
+                    (&kept.parts[0].positions, &kept.parts[0].indices)
+                );
+            }
+        }
+        assert!(set.shared().0 > 0);
     }
 
     /// A set of one clipped species' real sections on a plain picture, `shag` as rough, `tall` the tall ones.
