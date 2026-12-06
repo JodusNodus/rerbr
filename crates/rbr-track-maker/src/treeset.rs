@@ -2384,7 +2384,17 @@ impl Models {
     pub fn banded_prototype(&self, key: &str) -> Option<Prototype> {
         let p = self.prototype(key)?;
         let tree = self.entries.iter().any(|e| (e.key == key || e.cards == key) && e.kind != Kind::Shrub);
-        Some(if tree { crossed_pair(p) } else { p.clone() })
+        if tree {
+            Some(crossed_pair(p))
+        } else {
+            self.drawn(key)
+        }
+    }
+
+    /// [`Models::prototype`] as the writer draws it, owned: a hedge section with its species' picture on
+    /// ([`crate::hedgeset::HedgeSet::drawn`]).
+    pub fn drawn(&self, key: &str) -> Option<Prototype> {
+        self.prototypes.get(key).cloned().or_else(|| self.hedges.as_ref()?.drawn(key))
     }
 
     /// The rule that draws the placed tree `p` as its cards twin although it stands where it could be a mesh (`None`: it

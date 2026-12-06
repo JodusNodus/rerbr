@@ -3755,7 +3755,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         ));
         let reach = input.lod_reach;
         let load = |key: &str| {
-            let p = if input.near_mesh { models.banded_prototype(key) } else { models.prototype(key).cloned() };
+            let p = if input.near_mesh { models.banded_prototype(key) } else { models.drawn(key) };
             // A shrub's own mesh range (the trees' is the bands' below).
             p.map(|mut p| {
                 p.lod.mesh_range *= reach;
@@ -3785,6 +3785,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             written.model_triangles,
             written.reduced_triangles
         ));
+        if let Some((made, possible, pictures)) = models.hedges().map(|h| h.shared()) {
+            control.say(&format!("hedges: {made} of {possible} sheared twins drawn, on {pictures} shared pictures"));
+        }
     }
     if input.verge_grass {
         let stub_near = |e: f64, n: f64| {
