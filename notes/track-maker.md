@@ -584,8 +584,8 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   GPU grass only adds flecks past 0.3 m. With a `verge` folder in the ground-class pack (Grass006 grade [0.62 0.485 0.51]: olive, luma ~58 like
   the meadow's; none: the build is as before, byte for byte) pool entry `detail::VERGE` takes the meadow, crop and lawn share within `VERGE_BAND`
   2.5-5 m of the paved edge in patches (`build::patches`: two lumpy noises stretched across each other, 1.6 x 4.1 and 4.7 x 1.9 m, plus an 11 m one);
-  the woods' litter reaches the edge in the same kind of patches (`VERGE_JITTER` 1.2 m); 25 % of tufts lean 0.12 m over the paved edge
-  (`grass::OVERHANG`, `Context::lean`, drawn only), and `grass::fringe` adds two small tufts (0.15-0.38 m, leaning up to 0.12 m over the edge) per 0.5 m
+  the woods' litter reaches the edge in the same kind of patches (`VERGE_JITTER` 1.2 m); `grass::fringe` (`Context::lean`, drawn only)
+  adds two small tufts (0.05-0.1 m since 6 Dec, the short edge; 0.15-0.38 m before; leaning up to 0.12 m over the edge, root off it) per 0.5 m
   station and side in noise patches with gaps (half as many under the woods, shade model; none by gutters, bridges, blocked ground); the woods'
   GPU grass cover comes in from 0.9-2.8 m instead of 1.5-3.5 m (`VERGE_GRASS_NEAR`), except on `build::woods_verge_patch` (the same
   patches, ramp 0.1-0.4), where the crown cover reaches the edge for both the ground's litter and the sward (that sward band was the
@@ -598,8 +598,8 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   lane's edge and the GPU grass keeps the woods' weight there (Theux's forest lanes in the video: earth and leaf litter to
   the wheel tracks; `verge/verge-121407-0.jpg` trial, pasture frames unchanged).
 - Roadside sward (`sward.rs`): each station side has one kind over `REACH` 8 m from the paved edge, read by the tufts, the GPU
-  grass's cover and the ground's verge band: `rank` by a hedge, scrub, wall or barrier (tufts `KEEP_DENSE` 0.9, x1.35; cover
-  rank from the edge), `mown` by buildings and `grazed` in the open (tufts 0.1, x0.5; cover fine, no olive band), `verge` under
+  grass's cover and the ground's verge band: `rank` by a hedge, scrub, wall or barrier (until 6 Dec across the reach, now a
+  band: Verge heights below), `mown` by buildings and `grazed` in the open (cover fine, no olive band), `verge` under
   the side's own crowns (as before), `none` (no grass). Closed wood (5 Dec, `sward::default_kind`): a side whose first 8 m are
   under the woods' crown discs for `CLOSED` 0.7 or more (`crown_share`, 16 points per station) is `none` (litter to the edge),
   after barriers, scrub rows of non-`fill` shrubs and buildings; the understorey's `fill` shrubs alone made 70-100 % of the
@@ -635,10 +635,33 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   crowns verge, grazed. Chevron 5.5-6.7 (`sheet-chevron.jpg`, spots 5600-6575): grazed 3895 -> 160 sides, verge 85 -> 3242,
   tufts 3332 -> 6831 (staging 6357). Theux 7.2-7.95: grazed 1597 -> 484, verge 121 -> 396, tufts 3627 -> 4359; there the
   rule makes 7.63 and 7.78 km left a tall band to the fence where the video's pasture is short to the asphalt.
+- Verge heights (6 Dec, 40 spots on both stages' video and Street View against the full builds, /tmp/spa26/verge/REPORT.md):
+  the video's verges are short (0.05-0.1 m) for 0.3-0.5 m from the asphalt nearly everywhere; pasture short to the fence
+  with a fringe at the wire; clipped hedges and village hedges short to the foot; wood edges 0.1-0.3 m broken tufts; rank
+  0.4-0.6 m only as a band about 1 m wide against scrub or bramble. Ours stood 0.5-0.8 m as a closed wall from the asphalt on
+  nearly every edge. Now: every kind but `none` is short at the edge (tufts `grass::SHORT_EDGE`: at most 0.1 m within 0.3 m,
+  rising to their own height over 0.5 m; GPU cover texels within `meadow::EDGE_SHORT` 0.75 m of the strip fine, the
+  renderer's ring takes them); `verge` tufts x`VERGE_HEIGHT` 0.55 (0.14-0.41, mean ~0.24 m) over the fine GPU sward (the
+  verge is no longer the GPU's rough class: its tall row is 0.25-0.57 m); `rank` tufts x`RANK_HEIGHT` 1.15 (mean ~0.5 m);
+  grazed no tufts, fringe 0.3 as often. Default (`sward::default_kind`): mown by a building first (a village's hedge mown
+  to its foot), rank at a barrier or scrub row, none under a closed wood, verge under lighter woods or by understorey rows,
+  else grazed; a fence ends a grazed or verge side (grazed to the fence, was verge); a rank side is laid as a band
+  (`sward::RANK_BAND` 1 m before to 0.5 m past the first hedge, wall or rail line, non-`fill` shrub crown or fence out from
+  the edge, grazed before it, the field beyond; grazed where none is in reach). A hand `mown` or `grazed` stretch takes no
+  hedge, wall or wire band (`Side::spares_lines`; only mown fences were spared: Theux 7600-7830 right and 4995-5385 left
+  drew tall tufts at a hedge's foot). A hand stretch's `height` (0.03-1 m) sets its tufts' height to the edge, its GPU
+  cover tall from 0.25 m. Lab tallies and tufts before -> after: Chevron 2-3 km rank 1250 -> 822, verge 1555 -> 691, grazed
+  478 -> 1694, tufts 1808 -> 778; Theux 7.5-8.0 rank 399 -> 203, tufts 925 -> 605; Theux 4.0-4.5 rank 148 -> 57, tufts
+  1899 -> 822 (`verge/before-after.jpg`). Open: clipped against rough hedges are not told apart (a band stands at both).
+  Under the woods (`Cover::shade_roadside`): within `sward::REACH` 8 m of the strip a texel that is fine (or the short
+  edge) is cleared with a chance rising from crown coverage 0.25 to 0.75 (`SHADED`, the `WOODS_REACH` 6.5 m crown measure
+  the ground's litter uses); a rank band keeps its grass. The pale mint band under crowns (Chevron s1460, s14190, s14300)
+  is not this cover: an all-zero cover map leaves it pixel for pixel (mean [115,116,94] both), grass off it is the ground
+  [107,130,82]; the renderer grows those blades by a path not traced (/tmp/spa26/verge/REPORT.md).
 - The road look's `rails` and `gutters` lists take the `--guardrails` and `--gutters` files' entries (same fields, read by their parsers) and join those lists in `cli.rs` before the route metres become arcs.
 - Verge tufts (`grass.rs`): crossed pairs (`trees::card_count`: two square views make a pair, 4 triangles), procedural blades
   (`grass::atlas`), `LODOut` 80 m, no collision. A candidate every 0.5 m 0.6-3 m outside the edge, kept by `KEEP_DENSE` 0.4 on a verge,
-  0.9 on rank (x1.35 taller), 0.1 on grazed (x0.5), none on mown, by the side's sward kind; width `ASPECT` 0.55-0.9 of height; mix
+  0.9 on rank, none on grazed or mown (heights by kind and the short edge: Verge heights above), by the side's sward kind; width `ASPECT` 0.55-0.9 of height; mix
   grass/straw/weed 78/12/10 %, heights 0.25-0.75 m; `grass::GAIN` 0.58. A tuft clears the edge by half its width + 0.15 m
   (`grass::Context::clear`); none on yards, footprints, stubs; walls and fences block within `WALL_GAP` 0.35 m.
 - `--tuft-cards DIR`: photographed clumps `DIR/<key>-<card>.png` (`grass`, `straw`, `weed`, `shade`; `grass::photo_atlas`); v1 are

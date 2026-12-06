@@ -35,8 +35,11 @@
 //! overrides the line's width. Drawn only: no collision, no surface ids.
 //! `verges` set the sward beside the road by hand over a stretch (`side` left, right or both, the default): `kind` is
 //! `none` (a bare gravel or dirt edge), `mown` (short and even, as by houses), `grazed` (pasture cut or grazed to the
-//! asphalt: short sward, few low tufts), `verge` (left since summer: middling tufts on rank grass) or `rank` (tall and
-//! partly dead, as at a hedge's foot). Without one the build decides by what stands there (`crate::sward`). Drawn only.
+//! asphalt and to the foot of a hedge or fence: short sward, a sparse low fringe), `verge` (left since summer: broken
+//! tufts of 0.15-0.3 m) or `rank` (0.4-0.6 m, tall and partly dead, as at a hedge's foot). Every kind but `none` is short
+//! for the first 0.3 m from the asphalt. `height` (metres, 0.03-1, optional) sets the side's tufts' height in place of
+//! the kind's, to the asphalt's edge (mown and grazed draw no tufts but the grazed fringe). Without one the build
+//! decides by what stands there (`crate::sward`). Drawn only.
 //! `rails` and `gutters` are guard rails and gutters as the `--guardrails` and `--gutters` files give them (the same
 //! fields, read by [`crate::barriers::rails_from_json`] and [`crate::gutters::parse`]), drawn with the files' entries.
 //! `widths` set the paved width by hand over a stretch (metres, 1.8-12): about the fitted strip's middle, eased in over
@@ -138,13 +141,14 @@ fn quantised(t: [f32; 3]) -> [f32; 3] {
     t.map(|c| (c * 32.).round() / 32.)
 }
 
-/// A stretch of verge whose sward is set by hand: the sides it holds for (left, right) and the kind.
+/// A stretch of verge whose sward is set by hand: the sides it holds for (left, right), the kind and the tufts' height.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Verge {
     pub from: f64,
     pub to: f64,
     pub sides: [bool; 2],
     pub kind: crate::sward::Kind,
+    pub height: Option<f64>,
 }
 
 /// A stretch whose paved width is set by hand, metres.
@@ -395,7 +399,12 @@ impl Look {
             let kind = v.get("kind").and_then(Value::as_str).and_then(crate::sward::Kind::parse);
             let kind =
                 kind.ok_or_else(|| format!("verge kind none, mown, grazed, verge or rank, not {:?}", v.get("kind")))?;
-            look.verges.push(Verge { from, to, sides, kind });
+            let height = match number(v, "height") {
+                Some(h) if (crate::sward::HEIGHT.0..=crate::sward::HEIGHT.1).contains(&h) => Some(h),
+                Some(h) => return Err(format!("verge height {h} m: between 0.03 and 1")),
+                None => None,
+            };
+            look.verges.push(Verge { from, to, sides, kind, height });
         }
         for v in json.get("widths").and_then(Value::as_array).into_iter().flatten() {
             let (from, to) = range(v)?;
@@ -843,14 +852,15 @@ mod tests {
         assert!(Look::parse(r#"{"markings":[{"kind":"centre","style":"wavy","from":0,"to":1}]}"#).is_err());
         assert!(Look::parse(r#"{"verges":[{"kind":"lawn","from":0,"to":1}]}"#).is_err());
         let verges = Look::parse(
-            r#"{"verges":[{"kind":"grazed","side":"left","from":5,"to":9},{"kind":"rank","from":0,"to":1}]}"#,
+            r#"{"verges":[{"kind":"grazed","side":"left","from":5,"to":9},{"kind":"rank","from":0,"to":1,"height":0.45}]}"#,
         )
         .unwrap()
         .verges;
         assert_eq!(
-            (verges[0].sides, verges[0].kind, verges[1].sides),
-            ([true, false], crate::sward::Kind::Grazed, [true, true])
+            (verges[0].sides, verges[0].kind, verges[1].sides, verges[0].height, verges[1].height),
+            ([true, false], crate::sward::Kind::Grazed, [true, true], None, Some(0.45))
         );
+        assert!(Look::parse(r#"{"verges":[{"kind":"verge","from":0,"to":1,"height":1.5}]}"#).is_err());
         let m = Look::parse(
             r#"{"markings":[{"kind":"edge","side":"left","from":0,"to":1,"width":0.08},{"kind":"centre","style":"solid","from":0,"to":1}]}"#,
         )
