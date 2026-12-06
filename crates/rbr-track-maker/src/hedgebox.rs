@@ -803,8 +803,11 @@ mod tests {
         assert!(hull.iter().any(|(q, _)| q[1] * 3.4 > 3.2));
     }
 
+    /// A triangle's corners in metres and texels.
+    type Tri = ([[f32; 3]; 3], [[f32; 2]; 3]);
+
     /// The hull's triangles (the face picture's, not the tufts' or the swatches'), as metres and texels.
-    fn hull_triangles(p: &SourcePart, dims: [f32; 2]) -> Vec<([[f32; 3]; 3], [[f32; 2]; 3])> {
+    fn hull_triangles(p: &SourcePart, dims: [f32; 2]) -> Vec<Tri> {
         let face = FACE.1 as f32 / PICTURE.1 as f32;
         let m = metres(p, dims);
         p.indices

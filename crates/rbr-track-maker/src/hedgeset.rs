@@ -1465,7 +1465,7 @@ mod tests {
                 for bin in (w[0].0 / 0.1).ceil() as usize..=(w[1].0 / 0.1).floor() as usize {
                     let x = bin as f64 * 0.1;
                     let y = w[0].1 + (w[1].1 - w[0].1) * (x - w[0].0) / (w[1].0 - w[0].0).max(1e-9);
-                    if bin < top.len() && !(top[bin] >= y) {
+                    if bin < top.len() && (top[bin].is_nan() || top[bin] < y) {
                         top[bin] = y;
                     }
                 }
