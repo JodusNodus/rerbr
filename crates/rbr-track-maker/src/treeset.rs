@@ -3761,6 +3761,17 @@ impl TreeSet {
         };
         let wood = t.fill || density >= WOOD_NEIGHBOURS;
         let stand = crate::stands::at(t.e, t.n, wood);
+        // A hand broadleaf of `BIG_TREE` m or more outside a wood is a field giant the designer saw in leaf: it draws by the
+        // survey's solitary rule below. By the position's roll the 20 m hand oak at Theux 4.49 km drew bare, its
+        // species' broadest bare model a claw-rooted scan, where the video has a full oak over the lane.
+        let giant;
+        let t = if t.source == crate::trees::Source::Added && t.kind == Kind::Broadleaf && t.height >= BIG_TREE && !wood
+        {
+            giant = TreePlacement { source: crate::trees::Source::Solitary, ..*t };
+            &giant
+        } else {
+            t
+        };
         // A lone field giant ([`crate::solitary`]) is the video's dark full oak, whatever its stand.
         let solitary = t.source == crate::trees::Source::Solitary;
         let follows = !solitary && (hash(t.n, t.e) >> 50) % 100 < crate::stands::FOLLOW;
@@ -5013,6 +5024,34 @@ mod tests {
         assert_eq!(Species::parse("oak / ash"), Species::Oak);
         assert_eq!(Species::parse("Hazel"), Species::Maple);
         assert_eq!(Species::parse("young spruce"), Species::Any);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_big_hand_broadleaf_outside_a_wood_draws_full_as_a_field_giant() {
+        let dir = std::env::temp_dir().join("rbr-treeset-hand");
+        let _ = std::fs::remove_dir_all(&dir);
+        let (set, models) = treeset_models(&dir);
+        let near = |_: &TreePlacement, _: [f64; 3]| true;
+        let blocks = |_: &[[f64; 3]]| false;
+        let ground = |_: f64, _: f64| Some(100.);
+        let models_of = |height: f64, density: usize| -> Vec<&str> {
+            (0..60)
+                .map(|i| {
+                    let t = TreePlacement {
+                        source: Source::Added,
+                        ..tree(700. + f64::from(i) * 7.3, 900., height, 6., Kind::Broadleaf)
+                    };
+                    set.place(&t, &models, (density, false, false), false, Reach::First, &near, &blocks, &ground)
+                        .unwrap()
+                        .model
+                })
+                .collect()
+        };
+        // Open: every 18 m hand tree is full; in a wood, or under `BIG_TREE`, the position's roll stays.
+        assert!(models_of(18., 1).iter().all(|m| *m == "ts:bfull:scene"));
+        assert!(models_of(18., 18).contains(&"ts:bbare:scene"));
+        assert!(models_of(8., 1).contains(&"ts:bbare:scene"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

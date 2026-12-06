@@ -1094,6 +1094,11 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   manifest has in leaf only stood in summer leaf in November, Theux 8.1 km: such a tree takes the unnamed pick); a
   species no model carries falls back to the kind's pick. It was dropped before: named birches drew as oaks (Theux 0.4 km,
   /tmp/spa26/species/species-124620-0.jpg).
+- A hand `tree_adds` broadleaf of `BIG_TREE` 9 m or more outside a wood (not fill, under `WOOD_NEIGHBOURS`) draws by the
+  solitary rule (`TreeSet::place`: full, broadest model, outside its stand's mix); smaller ones and those in a wood keep
+  the position's leaf-state roll. The 20 m hand oak at Theux s4489 rolled bare, and its species' broadest bare model in
+  the green stand is a claw-rooted scan (6 Dec; a survey tree there would roll the same). A remove disc that takes a hand
+  add logs `edits: a remove disc takes the hand-added ...` (`edits::drop_trees`).
 - Gravel and dirt `patches` are a drawn cover (`edits::patch_cover`): 0.5 m cells 6 cm over the drawn surface (the collision
   grid's, not the bare LiDAR ground: the band by the road is remeshed and a cover on the bare ground sank under it), their
   corners on the paved strip moved out to 5 cm of its edge by `Roadside::probe` (the line's nearest point scalloped the edge
