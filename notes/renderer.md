@@ -320,6 +320,12 @@ geometry `triple::Curved`, warp `curved` (`curved.wgsl`). User doc `docs/screens
 - `reload` re-runs `scene::load`, the renderer, grass wait, warm-up and probe bake (the same unit as the loading thread) on the kept GPU device; the pipelines are rebuilt (no cache), so a reload costs a load (7.3 s on a 187 MB TM piece against 7.5 s a one-shot), the gain is the shots after it (80 ms to 1.3 s) and one process. Headless drops the old stage first (one in memory).
 - `--watch`: a thread polls the stage folder twice a second (file names, sizes, times, the folder's inode) and asks for a reload once it changed and held still for 1.5 s (a whole-folder swap included); the camera is kept.
 - Client: `~/rerbr-tracks/night-tools/vctl` (outside the repo).
+- Measured 6 Dec (`--clouds heavy --clock 14:00 --enhance all,grass`, 1280x720): load 10 s on a 1 km TM piece, 21 s on
+  full Theux; a shot at a place not shot since the load 0.55 s (piece) and 3.2 s (Theux), mostly the grass tiles in
+  reach baked for that frame (`wait_for_grass`), at a place shot before 0.08 s (piece) to 0.8 s; RSS held 1.5-1.9 GB
+  (peak 2.8) on the piece, 4.5 GB (peak 5.4) on Theux. Shots match `shots.py`'s of the same camera bit for bit.
+- With `--edit FILE --props-index FILE` an `edit add` of a `model` prop shows in the very next `shot` (0.2 s); without
+  `--props-index` the preview draws nothing (`Library.path` unset).
 
 ## Faithful and ours
 
