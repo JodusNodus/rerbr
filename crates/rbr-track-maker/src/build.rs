@@ -3678,6 +3678,10 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 let q = road_line.points[i];
                 (d > 1e-6).then(|| [(p[0] - q[0]) / d, (p[1] - q[1]) / d])
             };
+            // On a lane (`clearing::LANE`) a blocked tree turns before it moves.
+            let lane = |p: &shared_trees::Placed| {
+                road_line.width[nearest(&road_line, p.position[0], p.position[1]).1] < crate::clearing::LANE
+            };
             // Each tree's rule and move are its own: worked out in parallel, counted and applied in order.
             use rayon::prelude::*;
             let tally = |placed: &[shared_trees::Placed]| {
@@ -3702,7 +3706,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             };
             let before = tally(&placed);
             let moved: usize =
-                placed.par_iter_mut().map(|p| usize::from(models.unblock(p, &away, ground, &blocked))).sum();
+                placed.par_iter_mut().map(|p| usize::from(models.unblock(p, &away, ground, &blocked, lane(p)))).sum();
             // Cards of a tree whose mesh reaches over the road were a flat blob of the tree's whole view at the driver's shoulder
             // (Chevron s 10750): within [`BLOCKED_DROP`] m of the paved edge such a tree is left out.
             let before_drop = placed.len();

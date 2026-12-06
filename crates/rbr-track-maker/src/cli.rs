@@ -1220,8 +1220,14 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     };
     {
         // The paved edge from the line: half the strip's width and its offset (as the build's `clearance`).
-        let (kept, c) =
-            crate::clearing::clear(std::mem::take(&mut placements), &line, &paved_half(paved.as_ref(), &line));
+        let lane: Vec<bool> =
+            paved.as_ref().map_or_else(Vec::new, |p| p.width.iter().map(|w| *w < crate::clearing::LANE).collect());
+        let (kept, c) = crate::clearing::clear_lanes(
+            std::mem::take(&mut placements),
+            &line,
+            &paved_half(paved.as_ref(), &line),
+            &lane,
+        );
         say!(
             "verge: shrubs {} narrowed, {} moved out or back, {} cut low, {} dropped to keep their cards {} m off the paved edge; trees {} crowns cut, {} moved, {} dropped; {} fill shrubs under LiDAR crowns within {} m left out",
             c.shrubs_trimmed, c.shrubs_moved, c.shrubs_lowered, c.shrubs_dropped, crate::clearing::SHRUB_GAP,

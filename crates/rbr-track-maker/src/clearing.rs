@@ -106,9 +106,31 @@ fn bend_radii(line: &Line) -> Vec<(f64, f64)> {
         .collect()
 }
 
+/// A road whose paved strip is narrower than this (m) is a lane: its woods close over it ([`clear_lanes`], the near
+/// models' turn in `treeset::Models::unblock`). The centre-lined roads are 4.25 m and more (Chevron p5 4.25, Theux 4.75),
+/// the lanes 3.3-4.0 at Chevron s600-1400 and s5500-6000.
+pub const LANE: f64 = 4.5;
+/// On a lane a trunk stands this far (m) off the asphalt at least: the trunk's own radius (0.2-0.3 m) clear of
+/// [`BLOCK_SIDE`]. The video's lanes (Chevron s730, s1217, s5601) have trunks and banks at the asphalt's edge.
+pub const LANE_TRUNK_GAP: f64 = 0.6;
+
 /// Cuts every shrub and tree of `placements` back from the paved edge as the module says: `half[i]` is the paved edge's
 /// distance (m) from `line`'s point `i`.
 pub fn clear(placements: Vec<TreePlacement>, line: &Line, half: &[f64]) -> (Vec<TreePlacement>, Counts) {
+    clear_lanes(placements, line, half, &[])
+}
+
+/// [`clear`], where `lane[i]` says `line`'s point `i` is on a lane ([`LANE`]; none where `lane` is empty). There a tree
+/// (not a shrub) keeps its trunk [`LANE_TRUNK_GAP`] off the asphalt, a crown over the asphalt (the LiDAR's crown of a
+/// verge tree leaning over the lane) stands its trunk at that gap rather than going, and a broadleaf's crown is not cut:
+/// the near model's own test cuts only what reaches 0.3-3 m over the asphalt ([`blocks`]). At Chevron s600-1400 the
+/// clearing cut 57 crowns and moved 33 trees to keep low crowns 0.5 m off the edge and trunks 1 m.
+pub fn clear_lanes(
+    placements: Vec<TreePlacement>,
+    line: &Line,
+    half: &[f64],
+    lane: &[bool],
+) -> (Vec<TreePlacement>, Counts) {
     const CELL_SIZE: f64 = 8.;
     let cell = |v: f64| (v / CELL_SIZE).floor() as i64;
     let mut segments = HashMap::<(i64, i64), Vec<usize>>::new();
@@ -204,7 +226,19 @@ pub fn clear(placements: Vec<TreePlacement>, line: &Line, half: &[f64]) -> (Vec<
                 }
                 return Some(t);
             }
-            if c < BLOCK_SIDE {
+            if lane.get(at).copied().unwrap_or(false) {
+                if c < LANE_TRUNK_GAP {
+                    if LANE_TRUNK_GAP - c > TREE_MOVE {
+                        counts.trees_dropped += 1;
+                        return None;
+                    }
+                    out(&mut t, LANE_TRUNK_GAP);
+                    counts.trees_moved += 1;
+                }
+                if t.kind == Kind::Broadleaf {
+                    return Some(t);
+                }
+            } else if c < BLOCK_SIDE {
                 counts.trees_dropped += 1;
                 return None;
             }
@@ -376,5 +410,31 @@ mod tests {
         let outer = at(30. + 5.);
         assert!((kept[1].e, kept[1].n, kept[1].height) == (outer.e, outer.n, 2.), "{kept:?}");
         assert!(kept[0].n != at(30. - 5.).n, "{kept:?}");
+    }
+
+    #[test]
+    fn on_a_lane_a_trunk_stands_at_the_edge_and_a_broadleaf_keeps_its_crown() {
+        let (line, half) = straight();
+        let input = vec![
+            placed(1., Kind::Broadleaf, 12., 4.),
+            placed(3.5, Kind::Broadleaf, 8., 3.),
+            placed(3.5, Kind::Conifer, 10., 2.5),
+            placed(-4.5, Kind::Shrub, 2., 1.5),
+        ];
+        let (kept, c) = clear_lanes(input.clone(), &line, &half, &[true; 11]);
+        let keys = |v: &[TreePlacement]| v.iter().map(|t| (t.e, t.n, t.crown_radius, t.height)).collect::<Vec<_>>();
+        assert_eq!(kept.len(), 4, "{kept:?}");
+        // The crown over the asphalt stands at the edge, whole; 1 m off, the low crown is kept whole too.
+        assert!((kept[0].n - 2.5 - LANE_TRUNK_GAP).abs() < 1e-9 && kept[0].crown_radius == 4.);
+        assert!(kept[1].n == 3.5 && kept[1].crown_radius == 3.);
+        // A conifer's crown and a shrub keep the rules of every road.
+        let key = |t: &TreePlacement| (t.e, t.n, t.crown_radius, t.height);
+        assert_eq!(key(&kept[2]), key(&clear(vec![input[2]], &line, &half).0[0]));
+        assert_eq!(key(&kept[3]), key(&clear(vec![input[3]], &line, &half).0[0]));
+        assert_eq!(c.trees_dropped, 0);
+        // Off a lane the crown over the asphalt goes and the low crown is cut, as before.
+        let (kept, c) = clear_lanes(input.clone(), &line, &half, &[false; 11]);
+        assert_eq!((kept.len(), c.trees_dropped), (3, 1));
+        assert_eq!(keys(&clear(input, &line, &half).0), keys(&kept));
     }
 }
