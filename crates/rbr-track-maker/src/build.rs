@@ -2569,6 +2569,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 to: to_arc(v.to),
                 sides: v.sides,
                 kind: v.kind,
+                height: v.height,
             };
             l.verges.iter().map(stretch).collect()
         });
@@ -2586,7 +2587,39 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             crate::sward::FENCE_STEP,
         );
         let fence = |e: f64, n: f64| crate::grass::near(&fences, crate::sward::FENCE_STEP, [e, n], 1);
-        let map = crate::sward::Map::new(&stations, verge::STEP, &stretches, &default, &fence);
+        // What a rank side's band grows up: a hedge, wall or rail's line, or the crown of a shrub that is no understorey.
+        let lines = crate::grass::cells(
+            input
+                .barriers
+                .into_iter()
+                .flatten()
+                .filter(|w| w.kind != osm::Barrier::Fence)
+                .flat_map(|w| barriers::stations(&w.line, crate::sward::FENCE_STEP)),
+            crate::sward::FENCE_STEP,
+        );
+        let mut scrub = HashMap::<(i64, i64), Vec<[f64; 3]>>::new();
+        for t in input
+            .trees
+            .into_iter()
+            .flat_map(|(t, _)| t.iter().filter(|t| t.kind == crate::trees::Kind::Shrub && !t.fill))
+        {
+            scrub.entry(((t.e / 2.).floor() as i64, (t.n / 2.).floor() as i64)).or_default().push([
+                t.e,
+                t.n,
+                t.crown_radius,
+            ]);
+        }
+        let rank = |e: f64, n: f64| {
+            crate::grass::near(&lines, crate::sward::FENCE_STEP, [e, n], 1) || {
+                let (x, y) = ((e / 2.).floor() as i64, (n / 2.).floor() as i64);
+                (x - 1..=x + 1)
+                    .flat_map(|i| (y - 1..=y + 1).map(move |j| (i, j)))
+                    .filter_map(|c| scrub.get(&c))
+                    .flatten()
+                    .any(|s| (s[0] - e).hypot(s[1] - n) <= s[2])
+            }
+        };
+        let map = crate::sward::Map::new(&stations, verge::STEP, &stretches, &default, &fence, &rank);
         let [none, mown, grazed, left, rank] = map.tally(&stations);
         control.say(&format!(
             "sward: station sides none {none}, mown {mown}, grazed {grazed}, verge {left}, rank {rank}; {} hand stretches",
@@ -3110,13 +3143,12 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 .iter()
                 .filter(|w| w.kind != osm::Barrier::GuardRail)
                 .partition(|w| w.kind == osm::Barrier::Fence);
-            // The roadside's sward first: a mown side's fence takes no band (`rank_along`).
+            // The roadside's sward first: a mown or hand-grazed side's line takes no band (`rank_along`).
             meadow.sward_cells(sward.cells());
-            meadow.rank_along(others.iter().map(|w| w.line.as_slice()), crate::meadow::MARGIN, false);
+            meadow.rank_along(others.iter().map(|w| w.line.as_slice()), crate::meadow::MARGIN);
             meadow.rank_along(
                 fences.iter().map(|w| w.line.as_slice()).chain(fence_lines.iter().map(|(_, l)| l.as_slice())),
                 crate::meadow::WIRE_MARGIN,
-                true,
             );
         }
     }
@@ -3661,7 +3693,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             blocked: &blocked,
             clear: &|e, n| clearance(&road_line, &shift_line, e, n),
             // (none set: the field beyond a fence near the edge)
-            sward: &|e, n| sward.at(e, n).unwrap_or(crate::sward::Kind::Grazed),
+            sward: &|e, n| sward.side(e, n).unwrap_or(crate::sward::Side::of(crate::sward::Kind::Grazed)),
             shaded: &|e, n| {
                 input.ground_material.is_some()
                     && crowns.as_ref().is_some_and(|c| {
