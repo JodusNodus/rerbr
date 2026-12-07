@@ -2219,7 +2219,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     };
     // Unpaved tracks: drawn only, on the same ground.
     let (track_ruts, track_gravel) = match &far_grid {
-        Some(g) if draw_tracks => crate::tracks::build(input.tracks, g, input.bare.unwrap_or(input.ground)),
+        Some(g) if draw_tracks => crate::tracks::build(input.tracks, g, input.bare.unwrap_or(input.ground), &|e, n| {
+            clearance(&road_line, &shift_line, e, n)
+        }),
         _ => (Vec::new(), Vec::new()),
     };
     if !input.tracks.is_empty() {

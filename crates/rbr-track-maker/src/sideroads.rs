@@ -11,7 +11,9 @@ use rbr_btb_writer::road::Line;
 const LIFT: f64 = 0.01;
 /// The stub starts this far inside the stage road's paved edge (`osmroads::side_roads`); its collision starts at the edge.
 const OVERLAP: f64 = 0.6;
-/// The first metre of a stub is sunk under the stage road's own ribbon, so the two never z-fight.
+/// The first metre of a stub lies half the ribbon's lift lower, between the ground and the stage road's own ribbon, so
+/// it never z-fights with the road and still covers the ground where the road's drawn edge falls short of it (sunk the
+/// whole lift it lay in the ground: a grass band between the two roads, green wedges on the junction).
 const SINK: f64 = 1.;
 /// A branch lies this far under the road it leaves where the two overlap, metres.
 /// Most a flank runs back from the start to the stage road's edge, metres.
@@ -112,7 +114,7 @@ pub fn build(roads: &[SideRoad], line: &Line, grid: &Grid, period: f64, road_id:
         for t in &mut triangles {
             for p in &mut t.pos {
                 if behind(p) {
-                    p[2] -= RIBBON_LIFT;
+                    p[2] -= RIBBON_LIFT / 2.;
                     continue;
                 }
                 if r.branch {

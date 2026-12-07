@@ -94,7 +94,11 @@ pub fn quantile(values: &[f64], q: f64) -> f64 {
 
 /// Whether a way is a road a car drives (the classes whose side roads are drawn): a track only with a paved surface.
 pub fn drivable(h: &Highway) -> bool {
-    let closed = matches!(h.access.as_deref(), Some("private" | "no" | "customers" | "delivery"))
+    // A private road is as much there as a public one (the stage itself runs on some); an untagged private service
+    // way is a farm's or a yard's own, gravel as `tracks` draws it.
+    let own = h.access.as_deref() == Some("private") && h.class == "service" && h.surface.is_none();
+    let closed = own
+        || matches!(h.access.as_deref(), Some("no" | "customers" | "delivery"))
         || matches!(h.service.as_deref(), Some("parking_aisle" | "driveway" | "drive-through" | "emergency_access"));
     // An unpaved way is a track to draw (`tracks`), not a road ribbon.
     if closed || h.surface.as_deref().is_some_and(|s| crate::yards::tagged(s).is_some()) {
@@ -189,6 +193,8 @@ const ALONG: f64 = 30.;
 /// A way has left the stage road once it is this far from the line, reached within [`LEAVE_WITHIN`] metres of its foot.
 const LEAVE: f64 = 3.5;
 const LEAVE_WITHIN: isize = 25;
+/// ...or, where the line itself turns there, once it has gained what [`ALONG`] degrees would over this many metres.
+const GAIN_OVER: isize = 20;
 
 /// The side roads of `ways` that meet `line` (the fitted stage line): where a drivable way comes within [`TOUCH`] of it at
 /// more than [`ALONG`] degrees and leaves it (not a way the line runs along).
@@ -211,13 +217,37 @@ pub fn stubs(line: &Line, ways: &[Highway]) -> Vec<Stub> {
                 continue;
             }
             let end = (k..pts.len()).find(|&j| near[j].1 > TOUCH).unwrap_or(pts.len());
-            let k0 = (k..end).min_by(|&a, &b| near[a].1.total_cmp(&near[b].1)).unwrap();
+            let nearest = |a: usize, b: usize| (a..=b).min_by(|&a, &b| near[a].1.total_cmp(&near[b].1)).unwrap();
+            // ...of a stretch's end: the point nearest that end among those as near the line as its nearest (to 0.3 m).
+            let foot = |a: usize, b: usize, last: bool| {
+                let most = near[nearest(a, b)].1 + 0.3;
+                let mut within = (a..=b).filter(|&i| near[i].1 <= most);
+                if last { within.next_back() } else { within.next() }.unwrap()
+            };
+            // The feet: a way leaves the road at both ends of each stretch it lies on it (under LEAVE), from the stretch's
+            // point nearest the line within reach of that end. A crossing has one short stretch, so one foot both ways;
+            // a way the line follows and then turns off leaves it far from the run's nearest point.
+            let mut feet: Vec<(usize, isize)> = Vec::new();
+            let mut j = k;
+            while j < end {
+                if near[j].1 >= LEAVE {
+                    j += 1;
+                    continue;
+                }
+                let last = (j..end).find(|&i| near[i].1 >= LEAVE).unwrap_or(end) - 1;
+                let within = LEAVE_WITHIN as usize - 1;
+                feet.push((foot(last.saturating_sub(within).max(j), last, true), 1));
+                feet.push((foot(j, (j + within).min(last), false), -1));
+                j = last + 1;
+            }
+            if feet.is_empty() {
+                let k0 = nearest(k, end - 1);
+                feet = vec![(k0, 1), (k0, -1)];
+            }
             k = end;
-            let s = near[k0].0;
             let near_line = |q: &[f64; 2]| rbr_btb_writer::road::project(line, [q[0], q[1], 0.]).1;
-            let (p, t) = line.sample(s);
-            let tangent = [t[0] / t[0].hypot(t[1]).max(1e-9), t[1] / t[0].hypot(t[1]).max(1e-9)];
-            for dir in [1isize, -1] {
+            for (k0, dir) in feet {
+                let s = near[k0].0;
                 let at = |n: isize| k0.checked_add_signed(dir * n).filter(|&j| j < pts.len());
                 // Out from the foot to where the way leaves the road (LEAVE m from the line), then on while it keeps leaving.
                 let Some(leave) = (0..=LEAVE_WITHIN).find(|&n| at(n).is_some_and(|j| near[j].1 >= LEAVE)) else {
@@ -231,7 +261,11 @@ pub fn stubs(line: &Line, ways: &[Highway]) -> Vec<Stub> {
                     / t_there[0].hypot(t_there[1]).max(1e-9))
                 .abs()
                 .min(1.);
-                if cos.acos().to_degrees() <= ALONG {
+                // Where the line turns off the way, the tangent at the foot of the leaving point is already turning with it:
+                // there the way counts as leaving when it gains the distance a way at ALONG degrees would.
+                let gains = at(leave + GAIN_OVER)
+                    .is_some_and(|j| near[j].1 - near[l0].1 >= GAIN_OVER as f64 * ALONG.to_radians().sin());
+                if cos.acos().to_degrees() <= ALONG && !gains {
                     continue;
                 }
                 let mut points = vec![pts[k0]];
@@ -250,8 +284,11 @@ pub fn stubs(line: &Line, ways: &[Highway]) -> Vec<Stub> {
                 if (points.len() as f64) < if drive { DRIVE_SHORTEST } else { SHORTEST } || running {
                     continue;
                 }
-                let b = l1;
-                let side = tangent[0] * (pts[b][1] - p[1]) - tangent[1] * (pts[b][0] - p[0]);
+                // Its side: of the line where the leaving point lies beside it, by the tangent a little on (at the foot the
+                // way a turning line has just left runs straight down the tangent).
+                let (q, sq) = (pts[l1], near[l1].0);
+                let (p, t) = (line.sample(sq).0, line.sample((sq + 3.).min(line.length())).1);
+                let side = t[0] * (q[1] - p[1]) - t[1] * (q[0] - p[0]);
                 out.push(Stub { drive, s, side: if side >= 0. { 1. } else { -1. }, way: i, points });
             }
         }
@@ -834,6 +871,19 @@ mod tests {
     }
 
     #[test]
+    fn a_road_the_line_follows_and_turns_off_goes_on_as_a_side_road() {
+        // East for 100 m on the way, then left up a lane: the way goes straight on for another 100 m.
+        let points: Vec<[f64; 3]> =
+            (0..=100).map(|i| [f64::from(i), 0., 0.]).chain((1..=100).map(|i| [100., f64::from(i), 0.])).collect();
+        let line = Line::new(points, vec![4.; 201]);
+        let found = stubs(&line, &[way(1, vec![[0., 0.], [200., 0.]])]);
+        assert_eq!(found.len(), 1, "{found:?}");
+        let on = &found[0];
+        assert!((on.s - 100.).abs() < 4. && on.side == -1., "{} {}", on.s, on.side);
+        assert!(on.points.last().unwrap()[0] > 190.);
+    }
+
+    #[test]
     fn roads_crossing_a_side_road_branch_off_it_both_ways_and_a_paved_driveway_is_a_short_drawn_only_road() {
         let line = Line::new((0..=100).map(|i| [f64::from(i), 0., 0.]).collect(), vec![4.; 101]);
         let tee = way(1, vec![[50., 0.], [50., 100.]]);
@@ -893,14 +943,16 @@ mod tests {
     }
 
     #[test]
-    fn driveways_and_private_ways_are_no_side_roads() {
+    fn driveways_and_closed_ways_are_no_side_roads() {
         let mut h = way(1, vec![[0., 0.], [10., 0.]]);
         assert!(drivable(&h));
         h.service = Some("driveway".into());
         assert!(!drivable(&h));
         h.service = None;
         h.access = Some("private".into());
-        assert!(!drivable(&h));
+        assert!(drivable(&h), "a private road is drawn like any other");
+        h.class = "service".into();
+        assert!(!drivable(&h), "an untagged private service way is a yard's own");
         h.access = Some("destination".into());
         h.class = "track".into();
         assert!(!drivable(&h), "a track needs a paved surface");

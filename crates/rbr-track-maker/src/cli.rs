@@ -835,7 +835,15 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
             say!("yards: {} track and drive strips, {} areas within {} m of the road", y.strips, y.areas, yards::REACH);
             if a.ground_detail.is_some() {
                 let skip: Vec<i64> = side_roads.iter().map(|r| r.way).collect();
-                tracks = tracks::select(&ways, &skip, &line);
+                // The paved edge's offset from the line, as the side roads take it.
+                let edge = |s: f64, side: f64| match &paved {
+                    Some(p) => {
+                        let i = line.at.partition_point(|&a| a < s).min(line.at.len() - 1);
+                        p.width[i] / 2. + side * p.shift[i]
+                    }
+                    None => line.width_at(s) / 2.,
+                };
+                tracks = tracks::select(&ways, &skip, &line, &edge);
                 for t in &tracks {
                     let s = rbr_btb_writer::road::project(&line, [t.points[0][0], t.points[0][1], 0.]).0;
                     say!(

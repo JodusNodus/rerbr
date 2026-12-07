@@ -28,11 +28,14 @@ pub struct Track {
 pub const REACH: f64 = 80.;
 /// A run shorter than this is not drawn, metres.
 const SHORTEST: f64 = 8.;
-/// Clear of the paved edge by this much at the start, metres.
-const GAP: f64 = 0.8;
+/// A run starts this far inside the paved edge, metres: the track's mouth meets the asphalt (0.8 m clear of it, a grass
+/// strip lay between every track and the road). Its vertices that near the paved strip lie [`SINK`] lower, under the
+/// road's ribbon.
+const INSIDE: f64 = 0.5;
+const SINK: f64 = crate::build::RIBBON_LIFT / 2.;
 /// Width at the road's mouth grows by [`FLARE`] over [`FLARE_LENGTH`]; the last [`TAPER_LENGTH`] metres narrow to [`TAPER`].
-const FLARE: f64 = 0.4;
-const FLARE_LENGTH: f64 = 5.;
+const FLARE: f64 = 0.8;
+const FLARE_LENGTH: f64 = 6.;
 const TAPER_LENGTH: f64 = 8.;
 const TAPER: f64 = 0.5;
 /// Metres per texture repeat along the ribbon (a whole number of the photo's tiles).
@@ -69,9 +72,10 @@ pub fn style(h: &Highway) -> Option<(Kind, f64)> {
     Some((kind, h.width.map_or(width, |w| w.clamp(1.2, 6.))))
 }
 
-/// The tracks of `ways` within [`REACH`] of the stage `line`, each run starting beside the paved edge (the road's
-/// half width plus [`GAP`]), the end nearer the road first. `skip` lists ways drawn as side roads.
-pub fn select(ways: &[Highway], skip: &[i64], line: &Line) -> Vec<Track> {
+/// The tracks of `ways` within [`REACH`] of the stage `line`, each run starting [`INSIDE`] the paved edge (`edge(s, side)`:
+/// its offset from the line at arc `s`, left of travel +1), the end nearer the road first. `skip` lists ways drawn as
+/// side roads.
+pub fn select(ways: &[Highway], skip: &[i64], line: &Line, edge: &dyn Fn(f64, f64) -> f64) -> Vec<Track> {
     let mut out = Vec::new();
     for h in ways.iter().filter(|h| !skip.contains(&h.id)) {
         let Some((kind, width)) = style(h) else { continue };
@@ -80,7 +84,9 @@ pub fn select(ways: &[Highway], skip: &[i64], line: &Line) -> Vec<Track> {
             .iter()
             .map(|p| {
                 let (s, d) = rbr_btb_writer::road::project(line, [p[0], p[1], 0.]);
-                d - line.width_at(s) / 2. - GAP
+                let (q, t) = line.sample(s);
+                let left = t[0] * (p[1] - q[1]) - t[1] * (p[0] - q[0]) >= 0.;
+                d - edge(s, if left { 1. } else { -1. }) + INSIDE
             })
             .collect();
         let mut k = 0;
@@ -104,15 +110,26 @@ pub fn select(ways: &[Highway], skip: &[i64], line: &Line) -> Vec<Track> {
 }
 
 /// The ribbons of `tracks` on `grid`, one list per kind `(ruts, gravel)`; a track ends where the surface does.
-/// `hint` is a height near the ground at a point, to pick the surface among overlapping ones.
+/// `hint` is a height near the ground at a point, to pick the surface among overlapping ones; `clearance` how far a
+/// point lies outside the stage road's paved strip (negative inside).
 pub fn build(
     tracks: &[Track],
     grid: &Grid,
     hint: &(dyn Fn(f64, f64) -> Option<f64> + Sync),
+    clearance: &(dyn Fn(f64, f64) -> f64 + Sync),
 ) -> (Vec<Triangle>, Vec<Triangle>) {
     use rayon::prelude::*;
     // Each track is its own: drawn on every thread, taken in the list's order.
-    let drawn: Vec<Vec<Triangle>> = tracks.par_iter().map(|t| one(t, grid, hint)).collect();
+    let drawn: Vec<Vec<Triangle>> = tracks
+        .par_iter()
+        .map(|t| {
+            let mut drawn = one(t, grid, hint);
+            for p in drawn.iter_mut().flat_map(|t| t.pos.iter_mut()).filter(|p| clearance(p[0], p[1]) < 0.3) {
+                p[2] -= SINK;
+            }
+            drawn
+        })
+        .collect();
     let (mut ruts, mut gravel) = (Vec::new(), Vec::new());
     for (t, drawn) in tracks.iter().zip(drawn) {
         match t.kind {
@@ -275,8 +292,9 @@ mod tests {
         let line = Line::new((0..=100).map(|i| [f64::from(i), 0., 0.]).collect(), vec![5.; 101]);
         let mut h = way("track", None, Some("grade3"));
         h.line = vec![[50., -30.], [50., 30.]];
-        let t = select(&[h], &[], &line);
+        let t = select(&[h], &[], &line, &|s, _| line.width_at(s) / 2.);
         assert_eq!(t.len(), 2);
-        assert!(t.iter().all(|t| t.points.len() > 25 && (t.points[0][1].abs() - 3.3).abs() < 1.1));
+        // Half a metre inside the paved edge (2.5 m off the line).
+        assert!(t.iter().all(|t| t.points.len() > 25 && (t.points[0][1].abs() - 2.).abs() < 0.6));
     }
 }
