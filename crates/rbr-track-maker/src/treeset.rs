@@ -713,6 +713,10 @@ fn ts_rows(rows: &Rows) -> Vec<(f32, f32, Vec<f32>)> {
 /// The tree-set's bush composition version, in the bush cache stamp: rows and looks are not graded, so a composition
 /// change alone would restore the old bake.
 const TS_COMPOSE: u32 = 18;
+/// A tree-set shrub's colour maps always take its mean `COLOR_0` (glTF's multiplier of the map) times this: the gravel pack's
+/// hazel keeps its autumn colour there over a white leaf map (228, 228, 226) and drew a grey-white bush, [99, 102, 87] beside
+/// the ivy hedge's [54, 60, 40] (Chevron s12420 R, Theux s9229 R); at 1 it drew [31, 31, 24], at 1.8 [64, 60, 46].
+const SHRUB_COLOUR_GAIN: f32 = 1.8;
 /// A trimmed hedge's box in its card: sides and top (shares of the card), the foliage of the rows reaches 0.8 of the height.
 const NEAT_BOX: (f32, f32) = (0.04, 0.22);
 /// Twigs standing out of the foliage's top (a leaf-off hedge's ragged crown): how many across a card, and their length as a
@@ -3653,13 +3657,14 @@ impl TreeSet {
     }
 
     /// The unit-fit parts of the manifest's `folder`/`node` (the whole scene where `node` is none). A named mesh loads
-    /// as one, else its subtree; `up_z` meshes are authored Z-up.
+    /// as one, else its subtree; `up_z` meshes are authored Z-up. With `vertex_colour` the colour maps take the primitives'
+    /// mean `COLOR_0` times that gain ([`vertex_coloured`]).
     fn ts_prims(
         &self,
         folder: &str,
         node: &Option<String>,
         up_z: bool,
-        vertex_colour: bool,
+        vertex_colour: Option<f32>,
     ) -> Result<(PathBuf, Vec<SourcePart>, f64, f64), String> {
         let path = manifest_gltf(&self.base, folder)?;
         let gltf = Gltf::open(&path)?;
@@ -3682,9 +3687,9 @@ impl TreeSet {
             }
         }
         let mut materials = gltf.materials.clone();
-        if vertex_colour {
+        if let Some(gain) = vertex_colour {
             for p in &mut prims {
-                p.material = vertex_coloured(p, &mut materials);
+                p.material = vertex_coloured(p, &mut materials, gain);
             }
         }
         let (parts, width, height) =
@@ -3717,7 +3722,7 @@ impl TreeSet {
                         };
                         let started = std::time::Instant::now();
                         let (path, mut parts, width, height) =
-                            self.ts_prims(&e.folder, &e.node, e.up_z, e.vertex_colour)?;
+                            self.ts_prims(&e.folder, &e.node, e.up_z, e.vertex_colour.then_some(1.))?;
                         let vc = if e.vertex_colour { " vcol" } else { "" };
                         // The broadleaves' root flares are drawn pulled in towards the trunk (see [`pinch_flare`]): its own cache key.
                         // A base on stilt roots is pulled in instead (`rootflare::pull_stilts`): its own cache key.
@@ -3907,11 +3912,12 @@ impl TreeSet {
                 let bush_key = format!("{name}#ts{cls}");
                 let (chroma, gain) = if look.trimmed.is_some() { NEAT_CARD } else { (1., 1.) };
                 let started = std::time::Instant::now();
-                let (path, parts, width, height) = self.ts_prims(&e.folder, &e.node, e.up_z, false)?;
+                let (path, parts, width, height) =
+                    self.ts_prims(&e.folder, &e.node, e.up_z, Some(SHRUB_COLOUR_GAIN))?;
                 let grade = e.grade.unwrap_or_else(|| (set.grade)(&key, &e.tag));
                 // A painted trimmed hedge's picture follows its species' colours, so they are part of the stamp.
                 let stamp = format!(
-                    "{} shrub{cls}{} upz{} grade{grade:?} ts{TS_COMPOSE} {:?}",
+                    "{} shrub{cls}{} upz{} grade{grade:?} ts{TS_COMPOSE} vcol{SHRUB_COLOUR_GAIN} {:?}",
                     cache_key(&path)?,
                     e.tag,
                     e.up_z,
@@ -4168,11 +4174,11 @@ fn bush_name(key: &str, tag: &str) -> String {
 
 /// A [`Primitive`] as a [`ScenePrimitive`] (no vertex colours, its own material).
 /// A new material for `p`: its own colour map times the mean of the primitive's `COLOR_0` (the pack's autumn leaf and bark
-/// colours; the map itself is white or grey). The primitive's material where it has no vertex colours.
-fn vertex_coloured(p: &ScenePrimitive, materials: &mut Vec<Material>) -> Option<usize> {
+/// colours; the map itself is white or grey), times `gain`. The primitive's material where it has no vertex colours.
+fn vertex_coloured(p: &ScenePrimitive, materials: &mut Vec<Material>, gain: f32) -> Option<usize> {
     let (Some(m), false) = (p.material, p.colours.is_empty()) else { return p.material };
     let n = p.colours.len() as f32;
-    let mean: [f32; 3] = std::array::from_fn(|k| p.colours.iter().map(|c| c[k]).sum::<f32>() / n);
+    let mean: [f32; 3] = std::array::from_fn(|k| gain * p.colours.iter().map(|c| c[k]).sum::<f32>() / n);
     let mut material = materials[m].clone();
     if let Some((_, _, rgba)) = &mut material.albedo {
         for texel in rgba.chunks_exact_mut(4) {
@@ -4567,13 +4573,45 @@ mod tests {
         let m = std::env::var("TS_MANIFEST").unwrap();
         let ts = TreeSet::load(Path::new(&m), Path::new("/nonexistent")).unwrap();
         for e in ts.trees.iter().filter(|e| e.kind == Kind::Broadleaf) {
-            let Ok((_, mut parts, w, h)) = ts.ts_prims(&e.folder, &e.node, e.up_z, e.vertex_colour) else { continue };
+            let Ok((_, mut parts, w, h)) = ts.ts_prims(&e.folder, &e.node, e.up_z, e.vertex_colour.then_some(1.))
+            else {
+                continue;
+            };
             pinch_flare(&mut parts, w, h);
             eprintln!("{} {:?}: {w:.1} x {h:.1} m", e.folder, e.node);
             let before: usize = parts.iter().map(|p| p.indices.len()).sum();
             crate::rootflare::root_flare(&mut parts, w, h, &|p| shared::Sampler::new(p).cut_out());
             eprintln!("  indices {before} -> {}", parts.iter().map(|p| p.indices.len()).sum::<usize>());
         }
+    }
+
+    #[test]
+    fn a_white_map_takes_its_mean_vertex_colour_times_the_gain() {
+        let white = rbr_btb_writer::gltf::Material {
+            name: "leaves".into(),
+            albedo: Some((1, 1, vec![228, 228, 226, 255])),
+            cut: None,
+            factor: [1.; 4],
+            masked: true,
+        };
+        let prim = |colours: Vec<[f32; 4]>| rbr_btb_writer::gltf::ScenePrimitive {
+            positions: Vec::new(),
+            normals: Vec::new(),
+            uvs: Vec::new(),
+            colours,
+            indices: Vec::new(),
+            material: Some(0),
+        };
+        let mut materials = vec![white];
+        let autumn = prim(vec![[0.4, 0.3, 0.1, 1.], [0.5, 0.35, 0.14, 1.]]);
+        let at = super::vertex_coloured(&autumn, &mut materials, super::SHRUB_COLOUR_GAIN).unwrap();
+        let texel = |m: &[rbr_btb_writer::gltf::Material], i: usize| m[i].albedo.as_ref().unwrap().2[..4].to_vec();
+        let g = super::SHRUB_COLOUR_GAIN;
+        let want = [0.45, 0.325, 0.12].map(|c: f32| (228. * c * g).round() as u8);
+        assert_eq!(texel(&materials, at), vec![want[0], want[1], want[2], 255]);
+        // No vertex colours: the material as it is.
+        assert_eq!(super::vertex_coloured(&prim(Vec::new()), &mut materials, g), Some(0));
+        assert_eq!(texel(&materials, 0), vec![228, 228, 226, 255]);
     }
 
     #[test]

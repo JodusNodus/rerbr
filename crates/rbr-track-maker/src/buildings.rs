@@ -1797,6 +1797,8 @@ pub struct Set {
     pub extra: Vec<[u8; 3]>,
     /// The wear tones of the detail look (drifted wall and roof colours, worn paint), painted by [`palette_with_tones`].
     pub tones: Tones,
+    /// Of `tones`, the hand colours' (the first ones).
+    pub hand_tones: usize,
 }
 
 pub struct Context<'a> {
@@ -1860,10 +1862,20 @@ fn restyle(shape: Shape, ring: &[V], ground: &dyn Fn(f64, f64) -> Option<f64>, s
 
 type Look = (usize, bool, [f32; 2], [f32; 2], (Surface, Surface));
 
+/// A hand colour is the wall as seen (sampled from the video or Street View); the swatch is its albedo at this share, the
+/// pre-darkening the built-in swatches have: the render draws a wall about twice its swatch, and a shed written #5a4330
+/// (90, 67, 48) drew a pale tan [169, 139, 116] (Chevron s12920 L, zz-chevron25).
+const SEEN_ALBEDO: f32 = 0.5;
+
+/// The swatch colour of a hand colour `c` seen in a photo ([`SEEN_ALBEDO`]).
+fn albedo(c: [u8; 3]) -> [u8; 3] {
+    c.map(|v| (f32::from(v) * SEEN_ALBEDO).round() as u8)
+}
+
 /// The wall pick, house flag, wall and roof swatches and surfaces with a hand-edited style's choices in place of `base`'s.
 fn styled(s: &ed::Style, base: Look, extra: &mut Vec<[u8; 3]>) -> Look {
     let (mut wall, mut house, mut uv_wall, mut uv_roof, mut surfaces) = base;
-    let rgb = s.rgb();
+    let rgb = s.rgb().map(albedo);
     match s.walls {
         Some(ed::Walls::Stone) => {
             if RENDER.contains(&wall) || wall == 15 {
@@ -1948,6 +1960,15 @@ pub fn make(footprints: &[Footprint], cloud: &Cloud, ctx: &Context) -> Set {
     let mut set = Set { detail: ctx.detail, ..Default::default() };
     let mut offsets = Vec::new();
     let mut palette = (0, palette_with_detail(&[]).2);
+    // The hand colours take the first tones, one each, exact: the palette holds `wear::CAPACITY` and a full one gives the
+    // nearest there is, so a late hand colour drew another building's (Theux s4695: zz-theux09's brown brick #5a443b drew
+    // grey [49, 52, 54], 148 of 148 tones taken on a 0.35 km piece). Sorted: the same build gives the same palette.
+    if ctx.detail {
+        let hand: std::collections::BTreeSet<[u8; 3]> =
+            ctx.styles.values().filter_map(|s| s.rgb()).map(albedo).collect();
+        hand.into_iter().for_each(|c| _ = set.tones.index(c));
+        set.hand_tones = set.tones.colours.len();
+    }
     for f in footprints {
         // The road's edge: any ring point (every 2 m) nearer than the width's half plus the clearance drops it.
         let n = f.ring.len();
@@ -2084,9 +2105,14 @@ pub fn make(footprints: &[Footprint], cloud: &Cloud, ctx: &Context) -> Set {
         if palette.0 != set.extra.len() {
             palette = (set.extra.len(), palette_with_detail(&set.extra).2);
         }
+        // A wall in a hand colour (its own swatch, not a stone wall the colour left alone) takes that colour's tone.
+        let hand = style
+            .and_then(ed::Style::rgb)
+            .and_then(|c| set.extra.iter().position(|&x| x == albedo(c)))
+            .is_some_and(|i| swatch((EXTRA_BASE + i).min(255)) == uv_wall);
         let mut wear = ctx
             .detail
-            .then(|| worn::Wear::new(&mut set.tones, &palette.1, f.id, f.ring.len(), uv_wall, uv_roof, &shape));
+            .then(|| worn::Wear::new(&mut set.tones, &palette.1, f.id, f.ring.len(), uv_wall, uv_roof, &shape, hand));
         let Some(mut m) = mesh(
             &f.ring,
             &shape,
@@ -2343,6 +2369,40 @@ mod tests {
     }
 
     #[test]
+    fn hand_colours_take_the_first_tones_exact_before_the_generated_houses() {
+        let ground = |_: f64, _: f64| Some(100.);
+        let line = Line::new((0..=400).map(|i| [f64::from(i), 0., 0.]).collect(), vec![4.5; 401]);
+        // Three hundred generated houses first (their drifted tones), then the hand one, in a colour drifts never make.
+        let mut all: Vec<Footprint> = (0..300)
+            .map(|k| {
+                let at = rect(f64::from(k % 75) * 5., 20. + f64::from(k / 75) * 8., 4., 4.);
+                Footprint { id: 100 + i64::from(k), ..footprint(at) }
+            })
+            .collect();
+        all.push(footprint(rect(30., 60., 10., 6.)));
+        let seen = [0x5a, 0x43, 0x30];
+        let style =
+            ed::Style { walls: Some(ed::Walls::Cladding), colour: Some("#5a4330".into()), ..ed::Style::default() };
+        let styles = HashMap::from([(5, style)]);
+        let ctx = Context {
+            line: &line,
+            half: &[],
+            ground: &ground,
+            colour: &|_| None,
+            styles: &styles,
+            surf: false,
+            detail: true,
+        };
+        let set = make(&all, &Cloud::default(), &ctx);
+        assert!(set.tones.colours.len() > 20);
+        assert_eq!((set.hand_tones, set.tones.colours[0]), (1, albedo(seen)));
+        // Its walls draw that tone, no drifted copy of it was asked for.
+        assert!(set.drawn.iter().any(|t| t.uv[0] == wear::uv(0, 8.)));
+        let near = |c: &[u8; 3]| (0..3).all(|k| (i32::from(c[k]) - i32::from(albedo(seen)[k])).abs() <= 4);
+        assert_eq!(set.tones.colours.iter().filter(|c| near(c)).count(), 1);
+    }
+
+    #[test]
     fn a_hand_style_sets_the_eave_the_pitch_and_the_colours() {
         let ground = |_: f64, _: f64| Some(100.);
         let line = Line::new((0..=100).map(|i| [f64::from(i), 0., 0.]).collect(), vec![4.5; 101]);
@@ -2375,13 +2435,13 @@ mod tests {
         // 6 m eaves over the ground, a 45 degree roof over half the 6 m width (the ridge runs along the long side), the
         // chimney's rise left out: the ridge is near 100 + 6 + 3 = 109.
         assert!(styled > plain && (styled - 109.).abs() < 1.5, "{plain} {styled}");
-        assert_eq!(set.extra, [[0x30, 0x40, 0x50], TERRACOTTA]);
+        assert_eq!(set.extra, [albedo([0x30, 0x40, 0x50]), TERRACOTTA]);
         let (_, _, rgba) = palette_with(&set.extra);
         let at = |i: usize| {
             let o = ((((i / 16) as u32 * SWATCH) * 16 * SWATCH + (i % 16) as u32 * SWATCH) * 4) as usize;
             [rgba[o], rgba[o + 1], rgba[o + 2]]
         };
-        assert_eq!(at(EXTRA_BASE), [0x30, 0x40, 0x50]);
+        assert_eq!(at(EXTRA_BASE), [0x18, 0x20, 0x28]);
         assert_eq!(palette().2, palette_with(&[]).2);
         // Storeys: three floors of 2.8 m.
         let by_storeys = ed::Style { storeys: Some(3.), pitch: Some(0.), ..ed::Style::default() };
@@ -2390,7 +2450,7 @@ mod tests {
     }
 
     #[test]
-    fn a_colour_alone_tints_brick_render_and_sheds_but_not_stone() {
+    fn a_seen_colour_alone_tints_brick_render_and_sheds_at_half_but_not_stone() {
         let colour = ed::Style { colour: Some("#6b3a2e".into()), ..ed::Style::default() };
         let roof = swatch(SLATE_TINT * 16 + SLATE_COLUMN);
         let look = |wall: usize, house: bool, surface: Surface| {
@@ -2401,7 +2461,8 @@ mod tests {
         for (wall, house, surface) in
             [(15, true, Surface::Brick), (RENDER[0], true, Surface::Stone), (0, false, Surface::Metal)]
         {
-            assert_eq!(look(wall, house, surface), (swatch(EXTRA_BASE), vec![[0x6b, 0x3a, 0x2e]]));
+            // The seen colour, halved to the albedo.
+            assert_eq!(look(wall, house, surface), (swatch(EXTRA_BASE), vec![[54, 29, 23]]));
         }
         assert_eq!(look(0, true, Surface::Stone), (swatch(WALL_BASE), vec![]));
     }
