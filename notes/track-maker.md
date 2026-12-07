@@ -667,7 +667,11 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   edge) is cleared with a chance rising from crown coverage 0.25 to 0.75 (`SHADED`, the `WOODS_REACH` 6.5 m crown measure
   the ground's litter uses); a rank band keeps its grass. The pale mint band under crowns (Chevron s1460, s14190, s14300)
   is not this cover: an all-zero cover map leaves it pixel for pixel (mean [115,116,94] both), grass off it is the ground
-  [107,130,82]; the renderer grows those blades by a path not traced (/tmp/spa26/verge/REPORT.md).
+  [107,130,82]; the renderer grows those blades by a path not traced (/tmp/spa26/verge/REPORT.md). It is the renderer's
+  bare-ground colour (`far_field` keeps the ground's own near the eye with GPU grass on; track-maker/render-mint
+  12fd32ea, not merged: s14190 [138,159,112] -> [109,125,84]); the sward's kinds are right there (7 Dec, Chevron
+  13.2-14.0: the 338 grass verge sides are wooded with crowns 1.5-2 m back, verge share 0 at s13394 left, where the
+  video has dark green growth, not litter; the shade's cover off changes nothing on screen).
 - Forest floor (6 Dec, 20 spots under trees on both stages' video and Street View, /tmp/spa26/canopy/REPORT.md): the
   real sides under trees are litter, soil, moss and ivy from the asphalt (dense woods) or from 0.3-0.5 m of short grass
   (wood edges, tree rows over banks), sparse 0.15-0.3 m tufts; ours drew a 2-4 m lawn to the trunks (the ground's grass
