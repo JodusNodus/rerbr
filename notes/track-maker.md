@@ -1416,14 +1416,14 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   tree-set role a flat probe colour, or toggle one option a build.
 - Review player (`scripts/track-maker/review/`, Spa pack folders, proof of concept): `spa26-review` serves a page with our
   stage | Street View | the onboard on the video's clock (each pane on or off), notes saved at the video's second with
-  driveline s and route metre into `spa26-KEY/review-notes.json`. The stage pane is live (`L`: one headless viewer started
-  on demand through the slot, a frame a request at the playhead, 11-24 fps on new ground and about 40 on seen ground at
-  960x540, A/D/W/S look around, the installed build, reloaded after a rebuild) or `spa26-review-ride`'s video (a frame
-  per 1/15 s of the onboard at `alignment-dl.json`'s s, 47 min a stage). Street View: `spa26-review-sv` lists every
-  panorama (free metadata every 5 m, one image each looking along the route). The viewer's part: `shot` to a `.rgb` path
-  writes raw RGB rows (the PNG was most of a small shot), and `"keep": true` renders the next frame of a moving camera
-  (`Renderer::next_still`: exposure metered, no blur from the step, histories and cascades carried on) in place of a
-  first frame. Needs the machine's `heavy`, `spa26-slot` and `spa26-streetview` (`SPA26_TOOLS`, not in the repository).
+  driveline s and route metre into `spa26-KEY/review-notes.json`. The stage pane is live: one headless viewer started on
+  demand through the slot, a frame a request at the playhead (11-24 fps on new ground and about 40 on seen ground at
+  960x540 on Theux, 8 and 37 on Chevron), A/D/W/S look around, always the installed build, reloaded after a rebuild.
+  Street View: `spa26-review-sv` lists every panorama (free metadata every 5 m, one image each looking along the
+  route). The viewer's part: `shot` to a `.rgb` path writes raw RGB rows (the PNG was most of a small shot), and
+  `"keep": true` renders the next frame of a moving camera (`Renderer::next_still`: exposure metered, no blur from the
+  step, histories and cascades carried on) in place of a first frame. Needs the machine's `heavy`, `spa26-slot` and
+  `spa26-streetview` (`SPA26_TOOLS`, not in the repository).
 
 ## Build speed
 
