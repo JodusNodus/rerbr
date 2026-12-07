@@ -97,7 +97,7 @@ Mechanics in `engine.rs` (inputs, bank, slew, crossfade, grains, `MixScale`, out
   Impreza WRC S9, Escort Cosworth, 208 Rally4 and BMW M1 crackle (6.2-21 dB, bursts of 4-9 peaks/s 9 dB over the
   recording's median), the Fiesta Rally2's overrun loops are steady (2.8-4.5 dB, 0-1.5 peaks/s), as are the Fiesta
   R5's (the same recordings), Fabia R5's and 208 R2's. Before the first word (the run's first lift) and on cars
-  turbo cars without anti-lag the crackle still fires on lifts (on a bank that mutes it, unheard). NGP's sound is byte-identical (rbr-sound render of an NGP
+  without anti-lag (turbo cars only since 2026-12-07) the crackle still fires on lifts (on a bank that mutes it, unheard). NGP's sound is byte-identical (rbr-sound render of an NGP
   drive). Cars without anti-lag under the model: byte-identical (Golf II GTI 16V).
 - Real anti-lag (evidence for `GAP`, `ALS_GAIN`; onsets of 2-8 kHz energy in 5 ms frames 9 dB (roadside) or
   5 dB (on board) over the median of the 0.5 s around, grouped into bursts at gaps under 0.4 s; not in code): a VW
