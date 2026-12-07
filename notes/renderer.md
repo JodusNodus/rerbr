@@ -148,6 +148,18 @@ rbr-recomp `rust/rbr-render/README.md`, `notes/visual-enhancements.md`.
   (parallax: a fence's wire against what is behind it) the new frame's share rises to 0.7 from 0.75 to 4 pixels
   (`parallax_share`; still and turning views keep their history). The grass's wind sway is removed (no motion vectors).
   User drove it; not measured. Next if needed: the car exempt from the parallax rule, depth rejection.
+  Uncovered scenery (2026-12-07, user: the roadside smears when turning, Chevron cockpit): scenery coming out from
+  behind something nearer (the A-pillar, the cage, the mirror, a trunk) fetched that thing's history, and the colour
+  clip let it through as copies of its edge trailing over a hedge. Both resolves now keep each output pixel's distance
+  along the view's axis (the 3x3's nearest; `R16Float`, a third target swapped with the history; `Taa.depth` holds the
+  depth's terms, `taa::depth_terms`) and take the new frame where the farthest of the four kept about the reprojected
+  point falls short of the point's previous distance by 1.1 to 1.3 times the 3x3's own range (`uncovered`,
+  `UNCOVERED`; `RBR_TAA_DEBUG=depth` shows it). The user's replay of Chevron (Spa Rally 2026), Fiat 131 cockpit, 4K,
+  `--at 30000 --sequence 60 --sequence-step 4`, against `--anti-aliasing off`: the pillar's ghost lines over the hedge
+  gone at 100 % and at 67 %, dash and cabin unchanged. Autopilot sequences at twice the motion (1080p, 532 chase, Odry
+  chase, Pirttikulma cockpit): Laplacian variance 4 to 14 % up, within 3.6/255 RMSE of before, no new difference from
+  the no-AA frames; a side window whose scenery moves more than its width a frame is taken new whole. The chase views
+  never showed it (nothing in front of the scenery). Pass time not measured.
   Glass over the car (the dash below the windscreen, the cabin behind the windows, lamp lenses) gathers as the rest:
   the mask takes the frame new only where the stage is behind the glass (2026-10-31). The lower windscreen (alpha about
   0.9 at its grazing angle) was taken new every frame, its dash edges and reflected cabin never smoothed; its
