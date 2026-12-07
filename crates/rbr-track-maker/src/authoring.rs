@@ -519,6 +519,7 @@ mod tests {
             species: Default::default(),
             source,
             hand_kind: false,
+            leaves: None,
         }
     }
 

@@ -156,6 +156,7 @@ pub fn understorey(
                 species: Default::default(),
                 source: Source::Scatter,
                 hand_kind: false,
+                leaves: None,
             });
         }
     }
@@ -242,6 +243,7 @@ mod tests {
             species: Default::default(),
             source: Source::Lidar,
             hand_kind: false,
+            leaves: None,
         };
         let trees: Vec<TreePlacement> = (0..400).map(|i| tree(f64::from(i))).collect();
         let twins = infill(&trees, &|e, _| e, &|_, _| Some(0.));

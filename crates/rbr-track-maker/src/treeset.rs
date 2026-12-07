@@ -124,6 +124,10 @@ fn is_tall(t: &TreePlacement) -> bool {
 }
 const TALL_BASE: f64 = 0.4;
 const TALL_START: f64 = 0.5;
+/// The widest a long-bole model ([`TALL_BASE`]) is drawn against its own proportions: the width scales its trunk and its
+/// lean with the crown, and a forest photo scan widened 1.9-2.2 times to a broad LiDAR crown stood as thick grey trunks
+/// leaning over the lane (Theux s3076 right: birch 2.2, ash 1.9), where the video has straight slim stems.
+const STEM_WIDTH: f64 = 1.3;
 /// A near model whose trunk triangles' median edge at the tree's size is over this (m) is drawn as cards: the trunk's
 /// triangle count does not grow with the tree, so its limbs read as flat slabs.
 pub const COARSE_EDGE: f64 = 0.5;
@@ -141,8 +145,9 @@ pub const EDGE_REACH: f64 = 16.;
 /// The first row by the road: trees within this of the road's line (the paved edge plus about 12 m) take no `"row": "back"`
 /// tree-set entries (our generated species models stand behind the photoscanned ones).
 pub const FIRST_ROW: f64 = EDGE_REACH;
-/// Within this of the road a wood stand takes the open ground's leaf states (full / half / bare 4 / 3 / 2, a tall tree
-/// never bare): a giant bare tree beside the road reads as dead timber (s 6100, 11882); deeper in the woods keep 4 / 2 / 4.
+/// Within this of the road a wood stand takes the open ground's leaf states (full / half / bare 4 / 3 / 2; in the first
+/// row a tall tree never bare): a giant bare tree beside the road reads as dead timber (s 6100, 11882); deeper in the woods
+/// keep 4 / 2 / 4.
 pub const ROADSIDE_OPEN: f64 = 30.;
 /// Beyond this (m) of the road a broadleaf is a crossed card seen across a slope: its crown starts at [`DISTANT_START`] of its
 /// height and spreads [`DISTANT_GAIN`] wider, so the crowns tile a canopy instead of standing as pale flat caps on bare poles.
@@ -3988,7 +3993,15 @@ impl TreeSet {
         // Conifers keep their needles: every conifer placement takes the full families. A broadleaf takes its leaf state's:
         // the video's November is about half full crowns, the rest half-leafed and bare twigs, in the open and in the
         // woods alike (sweep-7 drew woods 70 % full, and dense orange at that).
-        let state = if t.kind == Kind::Conifer || solitary {
+        let state = if t.kind == Kind::Conifer {
+            TreeState::Full
+        } else if let Some(leaves) = t.leaves {
+            match leaves {
+                rbr_stage_edits::Leaves::Full => TreeState::Full,
+                rbr_stage_edits::Leaves::Half => TreeState::Half,
+                rbr_stage_edits::Leaves::Bare => TreeState::Bare,
+            }
+        } else if solitary {
             TreeState::Full
         } else {
             // The video survey's shares: about 48 % full, 10 % half, 42 % bare, the small crowns of hedgerows and
@@ -4005,6 +4018,12 @@ impl TreeSet {
             }
             // The woods are in leaf: the video's stands are full crowns with a bare birch group now and then.
             weights = woods(weights);
+            // A crown of the first row is the near view of the road: in leaf or half, never bare twigs on a grey trunk
+            // where the video has green crowns (Chevron s8523 left, a 27.5 m oak 10 m off; s10472 right; Theux s2785-2828
+            // both sides, 15 of the 22 broadleaves within 14 m bare). A hedgerow's trees and small crowns keep their share.
+            if reach == Reach::First && t.height >= SMALL_CROWN && t.source != crate::trees::Source::Hedge {
+                weights[2] = 0;
+            }
             [TreeState::Full, TreeState::Half, TreeState::Bare][pick_by(hash(t.n, t.e) >> 8, &weights)]
         };
         let open = !t.fill && density < WOOD_NEIGHBOURS;
@@ -4108,6 +4127,11 @@ impl TreeSet {
         let weights: Vec<u64> = allowed.iter().map(|&i| picked[i].weight).collect();
         let variant = allowed[pick_by(hash(t.e, t.n) >> 8, &weights)];
         let (_, size, width, angle) = choose_within(t, &[dims[variant]], TS_CONIFER_WIDTH);
+        let width = if t.kind == Kind::Broadleaf && groups[variant][0].crown_base >= TALL_BASE {
+            width.min(STEM_WIDTH)
+        } else {
+            width
+        };
         Some(finish(
             t,
             z,
@@ -4491,6 +4515,7 @@ pub fn read_placements(text: &str) -> Result<Vec<TreePlacement>, String> {
                 species: Default::default(),
                 source: Source::Lidar,
                 hand_kind: false,
+                leaves: None,
             })
         })
         .collect()
@@ -4581,6 +4606,7 @@ mod tests {
             species: Default::default(),
             source: Source::Lidar,
             hand_kind: false,
+            leaves: None,
         };
         assert_eq!(grown_shrub(&shrub(0.8, false)), 0.8);
         assert!((grown_shrub(&shrub(1.5, false)) - 1.5 * SHRUB_HEIGHT_GAIN).abs() < 1e-9);
@@ -4717,6 +4743,7 @@ mod tests {
             species: Default::default(),
             source: Source::Lidar,
             hand_kind: false,
+            leaves: None,
         };
         let shapes: Vec<Option<f64>> = (0..400).map(|i| hedge_shape(&hedge(i), false)).collect();
         let gaps = shapes.iter().filter(|s| s.is_none()).count();
@@ -4793,6 +4820,7 @@ mod tests {
             species: Default::default(),
             source: Source::Lidar,
             hand_kind: false,
+            leaves: None,
         }
     }
 
@@ -5341,23 +5369,29 @@ mod tests {
         let near = |_: &TreePlacement, _: [f64; 3]| true;
         let blocks = |_: &[[f64; 3]]| false;
         let ground = |_: f64, _: f64| Some(100.);
-        let models_of = |height: f64, density: usize| -> Vec<&str> {
+        let models_of = |height: f64, density: usize, leaves| -> Vec<&str> {
             (0..60)
                 .map(|i| {
                     let t = TreePlacement {
                         source: Source::Added,
+                        leaves,
                         ..tree(700. + f64::from(i) * 7.3, 900., height, 6., Kind::Broadleaf)
                     };
-                    set.place(&t, &models, (density, false, false), false, Reach::First, &near, &blocks, &ground)
+                    set.place(&t, &models, (density, false, false), false, Reach::Roadside, &near, &blocks, &ground)
                         .unwrap()
                         .model
                 })
                 .collect()
         };
-        // Open: every 18 m hand tree is full; in a wood, or under `BIG_TREE`, the position's roll stays.
-        assert!(models_of(18., 1).iter().all(|m| *m == "ts:bfull:scene"));
-        assert!(models_of(18., 18).contains(&"ts:bbare:scene"));
-        assert!(models_of(8., 1).contains(&"ts:bbare:scene"));
+        // Open: every 18 m hand tree is full; in a wood, or under `BIG_TREE`, the position's roll stays (past the first
+        // row, where a tall crown is never bare) for a tree no entry gives a leaf state.
+        assert!(models_of(18., 1, None).iter().all(|m| *m == "ts:bfull:scene"));
+        assert!(models_of(18., 18, None).contains(&"ts:bbare:scene"));
+        assert!(models_of(8., 1, None).contains(&"ts:bbare:scene"));
+        // A hand leaf state holds wherever the tree stands.
+        use rbr_stage_edits::Leaves;
+        assert!(models_of(8., 18, Some(Leaves::Full)).iter().all(|m| *m == "ts:bfull:scene"));
+        assert!(models_of(18., 1, Some(Leaves::Bare)).iter().all(|m| *m == "ts:bbare:scene"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -5643,11 +5677,40 @@ mod tests {
         // In the woods: mostly full crowns (the video's woods are in leaf), a bare stand now and then.
         let deep = count(Reach::Far, 18.);
         assert!(deep[0] > 170 && deep[2] > 10 && deep[2] < 90, "{deep:?}");
-        // Within the roadside reach: the same woods' weights, tall trees included.
-        for reach in [Reach::Roadside, Reach::First] {
-            let tall = count(reach, 18.);
-            assert!(tall[2] > 10 && tall[2] <= deep[2] + 25, "{tall:?} {deep:?}");
+        // Within the roadside reach: the same woods' weights, tall trees included; in the first row none bare but the small
+        // crowns.
+        let tall = count(Reach::Roadside, 18.);
+        assert!(tall[2] > 10 && tall[2] <= deep[2] + 25, "{tall:?} {deep:?}");
+        let first = count(Reach::First, 18.);
+        assert!(first[2] == 0 && first[0] > 170, "{first:?}");
+        assert!(count(Reach::First, 6.)[2] > 10);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_long_bole_model_is_not_widened_past_its_stem_width() {
+        let dir = std::env::temp_dir().join("rbr-treeset-stem");
+        let _ = std::fs::remove_dir_all(&dir);
+        let (set, mut models) = treeset_models(&dir);
+        let near = |_: &TreePlacement, _: [f64; 3]| true;
+        let blocks = |_: &[[f64; 3]]| false;
+        let ground = |_: f64, _: f64| Some(100.);
+        // A 25 m broadleaf under a 20 m crown: the full model (11 m across at 15 m) would take the widest range.
+        let widths = |models: &Models| -> Vec<f64> {
+            (0..40)
+                .filter_map(|i| {
+                    let t = tree(1000. + f64::from(i) * 37., 5000., 25., 20., Kind::Broadleaf);
+                    set.place(&t, models, (1, false, false), false, Reach::First, &near, &blocks, &ground)
+                })
+                .map(|p| p.width)
+                .collect()
+        };
+        assert!(widths(&models).iter().any(|&w| w > 2.), "{:?}", widths(&models));
+        for e in models.entries.iter_mut().filter(|e| e.kind == Kind::Broadleaf) {
+            e.crown_base = TALL_BASE;
         }
+        let long = widths(&models);
+        assert!(!long.is_empty() && long.iter().all(|&w| w <= STEM_WIDTH), "{long:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

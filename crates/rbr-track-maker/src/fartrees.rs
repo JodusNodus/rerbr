@@ -165,6 +165,7 @@ fn tree(e: f64, n: f64, z: f64, kind: Kind, band: Band, seed: f64, low: f64) -> 
         species: Default::default(),
         source: crate::trees::Source::Lidar,
         hand_kind: false,
+        leaves: None,
     }
 }
 

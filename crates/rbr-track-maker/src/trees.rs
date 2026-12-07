@@ -80,6 +80,8 @@ pub struct TreePlacement {
     /// A hand entry set the kind (a `tree_adds` entry, or a `tree_edits` entry's `kind`): the draw's re-kinding rules
     /// leave it.
     pub hand_kind: bool,
+    /// A hand entry's leaf state (a `tree_adds` tree full, a `tree_edits` entry's `leaves`): the draw's roll leaves it.
+    pub leaves: Option<rbr_stage_edits::Leaves>,
 }
 
 /// The species a hand entry names for a tree: the tree set's models of that name are taken for it
@@ -567,6 +569,7 @@ pub fn detect_with_canopy(
             species: Default::default(),
             source: Source::Lidar,
             hand_kind: false,
+            leaves: None,
         });
     }
     // Fill: where the canopy is closed but no crown reaches (the crowns are discs, the regions are not, and a tree under
@@ -602,6 +605,7 @@ pub fn detect_with_canopy(
             species: Default::default(),
             source: Source::Lidar,
             hand_kind: false,
+            leaves: None,
         });
     }
     (out, Some(Canopy { grid, chm }))
@@ -1021,6 +1025,7 @@ mod tests {
             species: Default::default(),
             source: Source::Lidar,
             hand_kind: false,
+            leaves: None,
         };
         let line = [[0., 0.], [100., 0.]];
         // A tree 3.5 m from the line (about 1 m past the edge of a 5 m road) stays: the build holds it off the edge.

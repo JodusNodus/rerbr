@@ -299,6 +299,7 @@ mod tests {
             species: Default::default(),
             source: crate::trees::Source::Lidar,
             hand_kind: false,
+            leaves: None,
         }
     }
     fn straight() -> (Line, Vec<f64>) {
@@ -403,6 +404,7 @@ mod tests {
                 species: Default::default(),
                 source: crate::trees::Source::Lidar,
                 hand_kind: false,
+                leaves: None,
             }
         };
         let (kept, c) = clear(vec![at(30. - 5.), at(30. + 5.)], &line, &half);

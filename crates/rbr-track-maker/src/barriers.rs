@@ -618,6 +618,7 @@ pub fn fill_hedges(
                 species: Default::default(),
                 source: crate::trees::Source::Hedge,
                 hand_kind: false,
+                leaves: None,
             });
             grid.entry((cell(p[0]), cell(p[1]))).or_default().push(p);
             added += 1;
@@ -684,6 +685,7 @@ pub fn stand_hedges(
                 species: Default::default(),
                 source: crate::trees::Source::Hedge,
                 hand_kind: false,
+                leaves: None,
             });
             standing.entry((cell(p[0]), cell(p[1]))).or_default().push(p);
         }
@@ -1493,6 +1495,7 @@ mod tests {
             species: Default::default(),
             source: crate::trees::Source::Lidar,
             hand_kind: false,
+            leaves: None,
         }
     }
 

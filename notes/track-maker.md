@@ -667,7 +667,11 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   edge) is cleared with a chance rising from crown coverage 0.25 to 0.75 (`SHADED`, the `WOODS_REACH` 6.5 m crown measure
   the ground's litter uses); a rank band keeps its grass. The pale mint band under crowns (Chevron s1460, s14190, s14300)
   is not this cover: an all-zero cover map leaves it pixel for pixel (mean [115,116,94] both), grass off it is the ground
-  [107,130,82]; the renderer grows those blades by a path not traced (/tmp/spa26/verge/REPORT.md).
+  [107,130,82]; the renderer grows those blades by a path not traced (/tmp/spa26/verge/REPORT.md). It is the renderer's
+  bare-ground colour (`far_field` keeps the ground's own near the eye with GPU grass on; track-maker/render-mint
+  12fd32ea, not merged: s14190 [138,159,112] -> [109,125,84]); the sward's kinds are right there (7 Dec, Chevron
+  13.2-14.0: the 338 grass verge sides are wooded with crowns 1.5-2 m back, verge share 0 at s13394 left, where the
+  video has dark green growth, not litter; the shade's cover off changes nothing on screen).
 - Forest floor (6 Dec, 20 spots under trees on both stages' video and Street View, /tmp/spa26/canopy/REPORT.md): the
   real sides under trees are litter, soil, moss and ivy from the asphalt (dense woods) or from 0.3-0.5 m of short grass
   (wood edges, tree rows over banks), sparse 0.15-0.3 m tufts; ours drew a 2-4 m lawn to the trunks (the ground's grass
@@ -992,6 +996,20 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   Bare and half crowns grow a twig dome (`twighaze`: branchlets plus single-ribbon tufts at the dropped cards' places, drawn after the grade in
   a fixed mid grey-brown `TWIG_TONE`); bare atlases are halved. Colour (olive/yellow/orange 40/40/20) and the bare list are manifest data. Each extra
   entry or variant is its own atlas (about 4-8 MB): keep the lists short.
+- Near view (7 Dec, findings 291, 293d, 295a, 296a/b): a broadleaf of `SMALL_CROWN` 8 m or more in the first row
+  (`Reach::First`), not a hedgerow's, takes no bare weight (full or half; a bare stand's turn half): the roll drew giants
+  by the road as bare grey trunks where the video has green crowns (Chevron s8070, s8523 left, s10472 right; Theux
+  s2700-2830). Bare broadleaves within 14 m before -> after: Theux 2.6-3.2 82 -> 23 of 354, Chevron 10.3-11.1 113 -> 16
+  of 478, Chevron 8.0-8.6 124 -> 61 of 530 (the rest small crowns and hedgerows). A long-bole model (`TALL_BASE`) is
+  drawn at most `STEM_WIDTH` 1.3 times its own width: the width scales its trunk and lean too, and the forest scans
+  widened 1.9-2.2 to a broad LiDAR crown stood as thick grey leaning trunks (Theux s3076 right); width over 1.3 within
+  14 m 75 -> 45, 94 -> 19, 109 -> 43. Open: there (section edits off) the 40 m LiDAR conifers with 9-12.8 m crowns at
+  s3095-3110 are re-kinded broadleaves drawn as the ash scan at size 1.66: at width 1.09 (was 1.88) the trunk is
+  thinner but still leans, the scan's own lean at 40 m (/tmp/spa26/bough/hand.jpg). Sheet /tmp/spa26/bough/leaf.jpg. A hand `kind: conifer` on a 32.9 m LiDAR
+  broadleaf (Theux s2828) draws a spruce; the s2758 "claw-rooted oak" (finding 296b) was not reproduced.
+- A hand leaf state holds (finding 300, `TreePlacement::leaves`, before the field-giant rule): a `tree_adds` broadleaf is
+  full, a `tree_edits` entry's `leaves` (full, half, bare) sets any tree's, a hand tree included; hand broadleaves at
+  Theux s2700-2800 right rolled leafless by their place and no edit could say otherwise.
 - Twig domes by range: near crowns (5-25 m) get finer, more branchlets, zigzag tufts (strips, 45 % of the tufts) in a dark flank-lit tone; the twig part's normals lean out
   along the flank (straight-up normals took the whole sky and the twigs read cream); reduced (mid-range) domes are 0.8 x twigs at 2 x width in a mid tone;
   a wood-only bare model (a scan with no leaf cards) grows twigs from its upper limbs (it stood as a snag). Objects.zip +6 % per piece.
@@ -1140,7 +1158,7 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   every source, grass by centre, generated props; `what` with `fences`, `walls` or `guardrails` cuts lines, `edits::clip_line`).
 - Version 2 (a v1 file reads as v2): `building_edits`/`building_adds` (`to`, `yaw`, `size [w, d]`, `remove`, `eave` or `storeys`,
   `pitch`, `roof` slate|terracotta|fibre_cement|metal, `walls` stone|render|brick|cladding, `colour`; adds 10 x 8 m, 2 storeys,
-  slate, 35°, stone), `tree_edits`/`tree_adds` (kind, `species` text, `height`, `crown`, `to`, `remove`), `hedges` (line, height,
+  slate, 35°, stone), `tree_edits`/`tree_adds` (kind, `species` text, `height`, `crown`, `to`, `remove`; `tree_edits` `leaves` full, half or bare, every `tree_adds` tree full), `hedges` (line, height,
   width, trimmed), `patches` (gravel|dirt|lawn|pasture; gravel 17 and dirt 133 also set the surface id within 40 m), `fences`
   (wood_post_wire, concrete_post_wire, mesh, picket, post_rail: square posts 2.5 m apart and three boards to `height`, tape: white plastic posts 4.5 m apart at most 1.05 m and two white tapes at 0.55 and 0.95 m in `PROP_WHITE`, bars: round galvanised posts 3 m apart and five tubes from 0.25 m to `height` in `STEEL_COLOUR`, `hbars`), `poles` (line, wood|concrete|none, height 8, wires, lamp: `props::hand_lamps` puts the pole lamp's head on each, no houses needed; `poles::with_hand` merges them into the poles set: replace within `ANCHOR_NEAR` keeping spans, add after the surveyed, `none` removes within 3 m; a file without spans stores `link` of the surveyed plus the hand spans, so a surveyed pole the build drops leaves its gap unbridged), `walls` (drystone, mortared_stone, concrete, rendered), `covers`, `trims`, `parapets` (e, n within 30 m of a deck point names the bridge; `left`/`right` stone|railing|none as driven, the deck line runs the route's way; railing: `deck::RAILS` 0.35/0.68/1.0 m, 0.03 m tubes, 0.08 m posts every 2 rows (~2 m), 0.1 m in from the edge, flat `railing<rrggbb>` material, default `RAILING_GREEN` #3f6b4a; it keeps the stone parapet's collision faces, `none` has none; unmatched entries warn, one log line lists the changed bridges), `model_tints` (`id`, `tint` [r, g, b] 0-1.5: `propmodel::tint` multiplies the texture of that model's pieces once, so every instance, placed or substituted, takes it; no match logs `matched nothing`).
   Order: additions, entries' removals, overrides, then discs over all of it. Viewer tools exist for fences, walls, covers,
