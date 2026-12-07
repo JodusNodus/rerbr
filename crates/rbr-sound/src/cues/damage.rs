@@ -3,8 +3,10 @@
 //! - The windows: a `CSigCarDamage` emit of code 3 cracks the windscreen ([`Extra::GlassCrack`]), code 4 hits a side
 //!   or the rear window ([`Extra::GlassHit`]), louder with the force over [`GLASS_FORCE`], at most one every
 //!   [`GLASS_GAP`] s (a scrape emits nearly every step).
-//! - The bodywork ([`Extra::LooseBodywork`]): by the HUD's bodywork status (`Damage::body`), the speed over
-//!   [`BODY_SPEED`] m/s and how rough the road is (the struts' mean speed, as the cabin's rattle).
+//! - The bodywork ([`Extra::LooseBodywork`]): by the HUD's bodywork status (`Damage::body`) over [`BODY_LEVEL`]
+//!   (silent at "light", which the first touch of a bank gives: the rattle then ran for the rest of the drive; user,
+//!   2026-12-07), the speed over [`BODY_SPEED`] m/s and how rough the road is (the struts' mean speed, as the cabin's
+//!   rattle).
 //! - A wheel or tyre reaching the status "lost" ([`LOST`]) bursts once ([`Extra::Puncture`]); while it is lost and on
 //!   tarmac, the rim grinds by the wheel's speed over [`RIM_SPEED`] m/s ([`Extra::RimTarmac`]: the recording is a rim
 //!   on tarmac, so loose ground stays silent).
@@ -21,6 +23,8 @@ use super::{follow, play, ramp, struts, Step};
 const GLASS_FORCE: [f32; 2] = [500.0, 5000.0];
 const GLASS_GAP: f32 = 0.4;
 const GLASS_GAIN: f32 = 1.0;
+/// The bodywork status from which the body rattles (light, 0.25) to the loudest (lost).
+const BODY_LEVEL: [f32; 2] = [0.25, 1.0];
 const BODY_SPEED: [f32; 2] = [3.0, 25.0];
 const BODY_ROUGH: [f32; 2] = [0.04, 0.25];
 const BODY_SMOOTH: f32 = 0.35;
@@ -57,7 +61,7 @@ impl Damage {
         self.rough = if now < self.rough { follow(self.rough, 0.0, at.dt, BODY_RELEASE) } else { now };
         let damage = at.context.damage;
         let rough = BODY_SMOOTH + (1.0 - BODY_SMOOTH) * ramp(BODY_ROUGH, self.rough);
-        let body = damage.map_or(0.0, |d| d.body.clamp(0.0, 1.0));
+        let body = damage.map_or(0.0, |d| ramp(BODY_LEVEL, d.body));
         out.push(play(Extra::LooseBodywork, BODY_GAIN * body * ramp(BODY_SPEED, speed) * rough, 1.0));
 
         let tyres = damage.map(|d| d.tyres);
@@ -132,7 +136,8 @@ mod tests {
         assert_eq!(body(0.0, 30.0), 0.0);
         assert_eq!(body(1.0, 0.0), 0.0);
         assert!((body(1.0, 30.0) - BODY_GAIN).abs() < 1e-6);
-        assert!(body(0.5, 30.0) < body(1.0, 30.0));
+        assert!(body(0.5, 30.0) > 0.0 && body(0.5, 30.0) < body(1.0, 30.0));
+        assert_eq!(body(0.25, 30.0), 0.0, "light damage");
     }
 
     #[test]

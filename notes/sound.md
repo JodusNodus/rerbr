@@ -254,8 +254,8 @@ Mechanics in `tyre.rs` (loops, rumble, gravel hits, rattles, software path, low-
   turbo, co-driver, physics or gameplay changes). Rolling/skid loops per surface, a rumble and a wetness loop, 7
   off-road rattles and 14 gravel hits (28 files, 2.2 MB), mono 16-bit 44.1 kHz with equal-power loop crossfades
   (wrap jump 0-3x the mean step, no clicks). Sources CC0 1.0 / CC BY 4.0 Freesound HQ previews only (or
-  synthesis for the rumble); builder `scripts/make-contact-sounds.py` (downloads to a fresh /tmp, never the
-  repo), credits in `sounds/CREDITS.md`. Sources match retail `audio.dat` RMS within ~3 dB (gravel -11.6, tarmac
+  synthesis for the rumble); builder `scripts/make-contact-sounds.py` (removed 2026-12-07 with its last files,
+  now the ElevenLabs set's; in git history), credits in `sounds/CREDITS.md`. Sources match retail `audio.dat` RMS within ~3 dB (gravel -11.6, tarmac
   -14.9, snow -12.6, skid tarmac -7.9, rumble -9.5, wetness -9.1, offroad -14.2, grus -17.9 dBFS). With `audio.dat`
   present the retail voices play: renders byte-identical (3 drives, SHA256). In-game (disc-less BTB autopilot
   drives, 14-20 m/s SND1 speed): tyres solo -13.6 (tarmac) to -15.5 dB (gravel, snow), rumble inside -19 to -23 dB
@@ -512,7 +512,7 @@ candidates the user has not chosen (not embedded).
   knocks play), and by verdict wet road, skid tarmac, water splash, body scrape, cabin rain, wipers (candidates). The
   rest of the unused takes play as extras (next section).
 - Old fill kept: siren (the take's wail is 1-2 dB over its own noise), engine fire (a sparse campfire crackle: 37 dB
-  crest, retail's is a -10 dBFS roar), rumble, wetness, off-road rattles, and the shared voices above.
+  crest, retail's is a -10 dBFS roar), and the shared voices above.
 - Levels: loops and longer one-shots at retail's file RMS, our shared voices at the file they stand in for, all
   within 1 dB, through a look-ahead limiter (at most 8 dB by default). Retail's short effects are clipped dense
   bursts the takes cannot reach: gear changes, pops, bangs, dog rings and driveshafts are matched by the loudest
@@ -532,6 +532,33 @@ candidates the user has not chosen (not embedded).
   disc-less, the new set's mixes are within 1.2 dB of main's fill, snow in the car 1.7 dB quieter (the cabin stones
   lose more to the shell filter). Listening set `/tmp/elevenlabs-set/listen/index.html` (not kept). Not judged by
   ear yet but the user's verdicts above.
+
+### Tone, decay and the re-cut hits (2026-12-07, branch `sound/drive-feedback`)
+
+The user's first drives with the set (three replays, the Spa stages in rain, in the car): off-road sounds weird and
+crackling, the car's inside "a bit off, like the engine", impacts poor, pops too quiet. The set was level-matched
+only. Measured per mixer layer on the Fiesta replay (`rbr-sound --replay --solo`, 136 s, in the car) against the
+install's voices, and per file:
+
+- Tone: the tarmac roll 6-7 dB over at 100-160 Hz (the engine's firing note) and 4-6 under at 300-400 Hz, the loops
+  3 dB under from 200 Hz to 1.6 kHz, the gravel roll and the off-road fill 10-15 dB brighter above 2.5 kHz, the wind
+  34 dB brighter, the pops 5-10 dB duller. Now each row's `tone` holds its 1.02 voice's band shares (octaves for
+  one-shots, third octaves for loops) and the builder equalises the cut onto them (+12 / -30 dB a band). A file's
+  worst band error fell from 18.7 dB (median) to 5; every layer of the drive is within 3 dB of the install's in
+  every third octave and within 0.4 dB overall (loops, tyres, wheel, shots). The whole in-car mix (viewer render)
+  is within 2 dB a band but 40 Hz at speed (+2.5, the cabin's air).
+- Decay (`shape`, one-shots): the crashes started 25-47 ms after the file's start and held their level; the bangs
+  were one 20 ms pop where 1.02's hold 100-200 ms. Hits are cut 3 ms before their onset, brought to the 1.02 voice's
+  loudest 50 ms (limiter, then `clip`, a tanh clipper: 1.02's are clipped bursts) and turned down along its decay
+  (the time within 6 dB and within 20 dB of its loudest).
+- Crashes: 20 from five takes by weight (light knock, underbody, barrier, rock, heavy impact). Off-road knocks,
+  rumble and wetness are now takes as well (underbody and light knock; the gravel roll's later stretch; the wet-road
+  take), each at its voice's tone. Bangs: the take's first pop over the underbody or heavy-impact hit (`mix`).
+- The bodywork rattle ran 60-75 % of each drive from the first touch: silent at "light" now. On these stages
+  (BTB: no vegetation placements) the verge never played; elsewhere a bush no longer plays the branch crack and a
+  tree's are 0.25 s apart at least.
+- Not judged by ear. Left: the stones' low end (the take has none under 800 Hz, the boost stops at 12 dB), the
+  squeaks (1.6 kHz creaks where 1.02's are 12-15 kHz chirps), wetness 1.1 dB under.
 
 ## Extras, cues and the frame context (ours, 2026-12-07, branch `sound/architecture`)
 
@@ -571,7 +598,7 @@ impreza03 chase, 60 s each).
 | `BrakeSqueal` | `cues::car` | brake pedal 0.05-0.4, rising 0.3-1.5 m/s, gone by 5-10 m/s, 0.15 s follow |
 | `CoolingFan` | `cues::car` | after 15 m/s was passed: on 3 s into a standstill, off above 8 m/s |
 | `GlassCrack`, `GlassHit` | `cues::damage` | `CSigCarDamage` code 3 (windscreen), 4 (side or rear window); one per 0.4 s |
-| `LooseBodywork` | `cues::damage` | bodywork level x speed 3-25 m/s x road roughness (struts, as the rattle) |
+| `LooseBodywork` | `cues::damage` | bodywork level over "light" (medium a third, lost full) x speed 3-25 m/s x road roughness (struts, as the rattle) |
 | `Puncture`, `RimTarmac` | `cues::damage` | a wheel reaching status 4 (lost) bursts once; lost and on tarmac, the rim by wheel speed 1-20 m/s |
 | `Mud` | `cues::ground` | the wheels' mud shares x speed 1-15 m/s, by power, two wheels full |
 | `CabinWind` (cabin) | `cues::weather` | 30-160 km/h, over 1.02's wind voice |

@@ -52,7 +52,7 @@ macro_rules! set {
     };
 }
 /// Ours: the disc-less tyre/contact voices (`sounds/CREDITS.md`): the rolling and skid loops per surface (the
-/// ElevenLabs set), the underbody rumble and the wetness swish (loops), the off-road rattles (`make-contact-sounds.py`)
+/// ElevenLabs set), the underbody rumble and the wetness swish (loops, `make-contact-sounds.py`), the off-road knocks
 /// and the gravel hits (one-shots, the ElevenLabs set). They fill the matching retail voices when `Root/audio.dat`
 /// is absent ([`CarBank::surfaces`], [`CarBank::rumble`], [`CarBank::wetness`], [`CarBank::offroad`],
 /// [`CarBank::grus`]); with the install present the retail voices play and these stay unused.
@@ -61,17 +61,9 @@ const SKID_GRAVEL: &[u8] = set!("skid_gravel");
 const ROLL_TARMAC: &[u8] = set!("roll_tarmac");
 const ROLL_SNOW: &[u8] = set!("roll_snow");
 const SKID_SNOW: &[u8] = set!("skid_snow");
-const RUMBLE: &[u8] = include_bytes!("../sounds/rumble.wav");
-const WETNESS: &[u8] = include_bytes!("../sounds/wetness.wav");
-const OFFROAD: [&[u8]; 7] = [
-    include_bytes!("../sounds/offroad1.wav"),
-    include_bytes!("../sounds/offroad2.wav"),
-    include_bytes!("../sounds/offroad3.wav"),
-    include_bytes!("../sounds/offroad4.wav"),
-    include_bytes!("../sounds/offroad5.wav"),
-    include_bytes!("../sounds/offroad6.wav"),
-    include_bytes!("../sounds/offroad7.wav"),
-];
+const RUMBLE: &[u8] = set!("rumble");
+const WETNESS: &[u8] = set!("wetness");
+const OFFROAD: [&[u8]; 7] = set!("offroad"; 1 2 3 4 5 6 7);
 const GRUS: [&[u8]; 20] = set!("grus"; 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 18 19 20);
 /// Ours, disc-less only (the ElevenLabs set): the ranged crashes (`IMPACT::RANGED`, light knocks to heavy), and the
 /// gravel hits heard in the car (`cabin_stones`, the [`GRUS`] lengths and levels; [`CarBank::grus_inside`]), which

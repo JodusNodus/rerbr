@@ -14,7 +14,7 @@ The candidates the user has not chosen (not embedded) build the same way to any 
 
 Deterministic (no randomness). Each row: cut `start`-`end` s of the take (mixed to mono), high-pass `hp` / low-pass
 `lp` Hz (zero-phase, 2nd-order Butterworth magnitude), a high shelf `shelf` (`Hz:dB`), resample to 44100 Hz at
-playback rate `pitch` (above 1 higher and shorter), then:
+playback rate `pitch` (above 1 higher and shorter), the tone `tone` (below), then:
 
 - `shot`: fades in/out (`fade_in`, `fade_out` ms, raised cosine);
 - `loop`: the level's slow wander divided out over `flatten` ms (limited to +-3 dB; 0 none), and the loop's end
@@ -25,6 +25,25 @@ Then the level: `level` is `rms` (the whole file's RMS), `win:S` (the loudest S 
 `target` dBFS, reached with a look-ahead peak limiter at -1 dBFS (1 ms attack; 40 ms release on a loop, where it runs
 around the seam, 5 ms on a one-shot). The targets are the retail voices' measured levels (`audio.dat`, per file where retail has a
 set) or, for our own voices shared with the retail path, the level of the file it stands in for.
+
+`tone` gives the file the tone balance of the voice it stands in for: the share of that voice's energy in each band
+from 31.5 Hz to 16 kHz (dB, measured from `audio.dat`; `x` where the voice is too short to tell), ten numbers for
+octave bands (the one-shots) or thirty for third octaves (the loops: an octave does not place a whine's partials).
+The cut's own shares are moved onto them by a smooth zero-phase equaliser (linear between the band centres over
+log frequency, at most +12 dB and -30 dB a band, four passes). Without it a take keeps its own balance, which
+level alone does not make sit in the mix: the tarmac roll boomed at the engine's firing note, the wind hissed, the
+gravel crackled (user, 2026-12-07).
+
+`clip` is the most dB a file is pushed into a soft clipper (tanh at the ceiling) once the limiter has done its
+`limit` and the level is still short: retail's pops, bangs and crashes are clipped bursts a limiter alone leaves 2 to
+5 dB under.
+
+`shape` (`hold:fall` s) is a one-shot's decay, measured on the voice it stands in for: how long its level (20 ms
+RMS) stays within 6 dB of its loudest, and within 20 dB. After the level step the file is turned down wherever it is
+over that line, so a hit brought up to a clipped burst's level still dies away as one.
+
+A one-shot may be two takes laid over each other: `source` `a.wav+b.wav`, `start` `s1+s2` (`end` is the first's),
+each at the same peak before the second is turned by `mix` dB, then treated as one cut.
 
 The report prints, per file: length, RMS and its target, peak, the limiter's largest gain reduction, and for loops
 the seam checks (`seam`): the sample step at the wrap against its neighbours', and the level step and spectral flux
@@ -74,6 +93,46 @@ def filt(x, rate, hp, lp, shelf):
         f0, db = (float(v) for v in shelf.split(":"))
         h *= 10 ** (db / 20 * (1 / (1 + (f0 / f) ** 2)))
     return np.fft.irfft(np.fft.rfft(x) * h, n)
+
+
+TONE_RANGE = (-30.0, 12.0)  # the most a band is cut and raised, dB
+TONE_PASSES = 4
+
+
+def bands(count):
+    """`count` band centres from 31.5 Hz up, Hz, and their width in octaves: 10 are octaves, 30 third octaves."""
+    width = 10 / count
+    return [31.5 * 2 ** (k * width) for k in range(count)], width
+
+
+def band_shares(x, count):
+    """Each of `count` bands' share of `x`'s energy, dB; NaN where the band holds fewer than three FFT bins."""
+    centres, width = bands(count)
+    spectrum = np.abs(np.fft.rfft(x)) ** 2
+    f = np.fft.rfftfreq(len(x), 1 / SR)
+    inside = [(f >= c / 2 ** (width / 2)) & (f < c * 2 ** (width / 2)) for c in centres]
+    total = sum(spectrum[m].sum() for m in inside) + 1e-30
+    return np.array([10 * np.log10(spectrum[m].sum() / total + 1e-12) if m.sum() >= 3 else np.nan for m in inside])
+
+
+def tone(seg, lead, length, target):
+    """`seg` equalised so its cut (`length` samples from `lead`) has the band shares `target` (`x` skips a band)."""
+    want = np.array([np.nan if v == "x" else float(v) for v in target.split(",")])
+    centres, _ = bands(len(want))
+    f = np.maximum(np.fft.rfftfreq(len(seg), 1 / SR), 1.0)
+    spectrum = np.fft.rfft(seg)
+    gain = np.zeros(len(want))
+    y = seg
+    for _ in range(TONE_PASSES):
+        step = want - band_shares(y[lead:lead + length], len(want))
+        known = ~np.isnan(step)
+        if not known.any():
+            return seg
+        # A band neither side can tell takes its nearest neighbour's step.
+        step = np.interp(np.arange(len(want)), np.flatnonzero(known), step[known])
+        gain = np.clip(gain + step, *TONE_RANGE)
+        y = np.fft.irfft(spectrum * 10 ** (np.interp(np.log2(f), np.log2(centres), gain) / 20), len(seg))
+    return y
 
 
 def resample(x, rate, pitch):
@@ -166,9 +225,10 @@ def measure(x, level):
     raise SystemExit(f"level {level}")
 
 
-def set_level(x, level, target, loop, max_limit):
-    """The gain that brings `x` to `target` through the limiter, its peak gain reduction held to `max_limit` dB:
-    where that falls short, the file stays under the target."""
+def set_level(x, level, target, loop, max_limit, max_clip):
+    """The gain that brings `x` to `target` through the limiter, its peak gain reduction held to `max_limit` dB.
+    Where that falls short, up to `max_clip` dB more into a soft clipper (tanh at the ceiling), as retail's short
+    effects are clipped; where that falls short too, the file stays under the target."""
     cap = 10 ** ((CEILING_DB + max_limit) / 20) / np.abs(x).max()
     gain = 10 ** ((target - measure(x, level)) / 20)
     for _ in range(12):
@@ -178,7 +238,32 @@ def set_level(x, level, target, loop, max_limit):
         if abs(err) < 0.05 or (err > 0 and gain >= cap):
             break
         gain *= 10 ** (err / 20)
+    ceiling = 10 ** (CEILING_DB / 20)
+    limited = y
+    for more in np.arange(0.5, max_clip + 0.01, 0.5):
+        if measure(y, level) >= target - 0.05:
+            break
+        y = ceiling * np.tanh(limited * 10 ** (more / 20) / ceiling)
     return y, gr
+
+
+def level_db(x, s):
+    """`x`'s level over a moving window of `s` seconds, dB under its loudest."""
+    w = max(1, int(s * SR))
+    e = 10 * np.log10(np.convolve(x ** 2, np.ones(w) / w, mode="same") + 1e-24)
+    return e - e.max()
+
+
+def shape(y, hold_fall):
+    """`y` held to a one-shot's decay, `hold:fall` s from its start: full level to `hold`, then falling in a straight
+    line (dB) through 20 dB under at `fall`. Only ever turned down, where it is over that line: the limiter and the
+    clipper bring a hit's body up to a clipped burst's level and its tail with it."""
+    hold, fall = (float(v) for v in hold_fall.split(":"))
+    t = np.arange(len(y)) / SR
+    line = np.minimum(0.0, -20 * (t - hold) / max(fall - hold, 0.02))
+    over = np.maximum(0.0, level_db(y, 0.02) - line)
+    w = int(0.01 * SR)
+    return y * 10 ** (-np.convolve(over, np.ones(w) / w, mode="same") / 20)
 
 
 def seam(y):
@@ -207,20 +292,41 @@ def seam(y):
     return jump, lvl, ratio
 
 
-def build(row, src):
-    rate, x = read_take(os.path.join(src, row["source"]))
-    start, end = float(row["start"]), float(row["end"])
+def take(row, src, source, start, end, loop):
+    """The row's cut of one take, filtered and resampled, with the padding around it: the samples, and where the cut
+    starts in them."""
+    rate, x = read_take(os.path.join(src, source))
     pitch = float(row["pitch"] or 1)
-    loop = row["kind"] == "loop"
     xf = float(row["xfade"] or 0) / 1000
     pad = 0.25
     extra = (xf + SEARCH_S + 0.05) * pitch if loop else 0.0
     a = max(0, int((start - pad) * rate))
     b = min(len(x), int((end + extra + pad) * rate))
     seg = filt(x[a:b], rate, float(row["hp"] or 0), float(row["lp"] or 0), row["shelf"])
-    seg = resample(seg, rate, pitch)
-    lead = int(round((start - a / rate) / pitch * SR))
-    length = int(round((end - start) / pitch * SR))
+    return resample(seg, rate, pitch), int(round((start - a / rate) / pitch * SR))
+
+
+def build(row, src):
+    sources, starts = row["source"].split("+"), [float(v) for v in row["start"].split("+")]
+    end = float(row["end"])
+    pitch = float(row["pitch"] or 1)
+    loop = row["kind"] == "loop"
+    xf = float(row["xfade"] or 0) / 1000
+    length = int(round((end - starts[0]) / pitch * SR))
+    seg, lead = take(row, src, sources[0], starts[0], end, loop)
+    if len(sources) == 2 and not loop:
+        # The second take under the first: both from their starts, at the first's peak, the second turned by `mix` dB.
+        under, at = take(row, src, sources[1], starts[1], starts[1] + end - starts[0], loop)
+        pre = min(lead, at)
+        seg, under = seg[lead - pre:], under[at - pre:]
+        n = min(len(seg), len(under))
+        peak = [np.abs(v[pre:pre + length]).max() + 1e-12 for v in (seg, under)]
+        seg = seg[:n] + under[:n] * peak[0] / peak[1] * 10 ** (float(row["mix"] or 0) / 20)
+        lead = pre
+    elif len(sources) != 1:
+        raise SystemExit(f"{row['out']}: one take, or two for a one-shot")
+    if row["tone"]:
+        seg = tone(seg, lead, length, row["tone"])
     if loop:
         seg = seg[lead:lead + length + int((xf + SEARCH_S + 0.05) * SR)]
         if float(row["flatten"] or 0):
@@ -229,7 +335,9 @@ def build(row, src):
     else:
         y = fades(seg[lead:lead + length], float(row["fade_in"] or 0), float(row["fade_out"] or 0))
         corr = None
-    y, gr = set_level(y, row["level"], float(row["target"]), loop, float(row["limit"] or MAX_LIMIT_DB))
+    y, gr = set_level(y, row["level"], float(row["target"]), loop, float(row["limit"] or MAX_LIMIT_DB), float(row["clip"] or 0))
+    if row["shape"] and not loop:
+        y = shape(y, row["shape"])
     return y, gr, corr
 
 
@@ -254,6 +362,8 @@ def main():
     os.makedirs(args.out, exist_ok=True)
     with open(args.table, newline="") as f:
         rows = [r for r in csv.DictReader((line for line in f if not line.startswith("#")), delimiter="\t")]
+    for row in rows:
+        row.update({k: row.get(k) or "" for k in ("tone", "mix", "clip", "shape")})
     report = []
     for row in rows:
         if args.only and not row["out"].startswith(args.only):
