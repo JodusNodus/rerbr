@@ -65,6 +65,17 @@ fn track_54_people_are_our_figures() {
     );
     let ours = states.iter().filter(|s| s.load.starts_with("ours:crowd")).count();
     assert_eq!(ours, characters.report.people, "one figure per hand-placed person");
+    // The sound hears them in groups, in the physics frame: stage (x, y, z) is physics (x, z, y).
+    use rbr_render::sound::Role;
+    let groups = rbr_render::people::groups(&stage, Some(&characters));
+    assert_eq!(groups.iter().map(|g| g.count as usize).sum::<usize>(), ours);
+    let roles: Vec<_> = groups.iter().map(|g| g.role).collect();
+    assert!(roles.contains(&Role::Marshal) && roles.contains(&Role::Photographer), "{roles:?}");
+    for g in groups.iter() {
+        let at = glam::Vec3::new(g.at[0], g.at[2], g.at[1]);
+        let near = |s: &&rbr_render::characters::State| s.position.distance(at) <= rbr_render::people::REACH;
+        assert!(states.iter().filter(|s| s.load.starts_with("ours:crowd")).any(|s| near(&s)), "{g:?}");
+    }
 }
 
 /// The RSF sample stages that name `start_animation2` (101, 138, 140): their retail countdown marshal

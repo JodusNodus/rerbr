@@ -14,6 +14,10 @@
 //!   voices' distance from the camera) into stereo frames, and [`device`] sends them to the audio output through
 //!   cpal.
 //!
+//! Ours on top, in our set only: the extras ([`extras`], the sounds 1.02 has no voice for, one table) played by the
+//! cues ([`cues`], pure rules per part of the drive), which read the step and the frame's [`Context`] ([`context`]:
+//! what the host sees of the car and the stage, set once a frame with [`Player::set_context`]).
+//!
 //! The sound is NGP 7.4.778's (its NSD1 record, [`Inputs::ngp`]): the models take NGP's patches of the 1.02 sound code:
 //! the engine voice's low rpm and the whine caps from NGP.dll ([`car`], [`exhaust`]), the tyres' second surface, road
 //! list and skid threshold ([`tyre::wheel`]), the max distances NGP's fix of `E30DXSound` +0x74 gives (1.02's sets the

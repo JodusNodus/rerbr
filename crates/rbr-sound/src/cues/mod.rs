@@ -83,8 +83,9 @@ impl Cues {
                 return gain > 0.0;
             }
             let last = &mut self.sent[extra as usize];
-            // A loop never commanded is silent already.
-            let same = *last == Some(*command) || (last.is_none() && gain <= 0.0);
+            // A silent loop stays silent whatever its pitch and side; one never commanded is silent already.
+            let silent = |c: &Option<Command>| !matches!(c, Some(Command::Extra { gain, .. }) if *gain > 0.0);
+            let same = *last == Some(*command) || (gain <= 0.0 && silent(last));
             *last = Some(*command);
             !same
         });
@@ -125,6 +126,9 @@ pub(crate) mod tests {
         assert_eq!(cues.step(&step(&fast, &scene, &context)), []);
         let stopped = cues.step(&step(&sound, &scene, &context));
         assert_eq!(gain(&stopped, Extra::CabinWind), Some(0.0));
+        // Silent, its pitch moving with the speed: nothing to send.
+        let slow = Sound { speed: 5.0, ..Sound::default() };
+        assert_eq!(cues.step(&step(&slow, &scene, &context)), []);
     }
 
     /// No cue asks for more than twice a recording's level, whatever the step.

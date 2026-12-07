@@ -15,10 +15,10 @@ use crate::voice::Command;
 
 use super::{follow, play, ramp, Step};
 
-const WIND_KMH: [f32; 2] = [40.0, 180.0];
-const WIND_GAIN: f32 = 0.6;
+const WIND_KMH: [f32; 2] = [30.0, 160.0];
+const WIND_GAIN: f32 = 0.8;
 const WIND_PITCH: [f32; 2] = [0.9, 1.15];
-const RAIN_GAIN: f32 = 0.8;
+const RAIN_GAIN: f32 = 0.5;
 const THUNDER_RAIN: f32 = 100.0;
 const THUNDER_FIRST: [f32; 2] = [15.0, 45.0];
 const THUNDER_EVERY: [f32; 2] = [30.0, 90.0];
@@ -51,7 +51,7 @@ impl Weather {
     pub fn step(&mut self, at: &Step, out: &mut Vec<Command>) {
         let wind = ramp(WIND_KMH, at.sound.speed.abs() * 3.6);
         let pitch = WIND_PITCH[0] + (WIND_PITCH[1] - WIND_PITCH[0]) * wind;
-        out.push(play(Extra::CabinWind, WIND_GAIN * wind.powf(1.5), pitch));
+        out.push(play(Extra::CabinWind, WIND_GAIN * wind, pitch));
 
         out.push(play(Extra::OutsideRain, RAIN_GAIN * (at.sky.rain * 0.01).clamp(0.0, 1.0).sqrt(), 1.0));
 
@@ -98,8 +98,8 @@ mod tests {
     fn the_cabin_air_rises_with_speed() {
         let wind =
             |kmh: f32| gain(&run(&mut Weather::default(), kmh / 3.6, Sky::default(), 0.0, 0.01), Extra::CabinWind);
-        assert_eq!(wind(30.0), Some(0.0));
-        assert!(wind(100.0).unwrap() > 0.0 && wind(100.0) < wind(160.0));
+        assert_eq!(wind(20.0), Some(0.0));
+        assert!(wind(100.0).unwrap() > 0.0 && wind(100.0) < wind(150.0));
         assert_eq!(wind(200.0), Some(WIND_GAIN));
     }
 

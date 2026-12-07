@@ -76,6 +76,7 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 | Engine, transmission, turbo, pops | done | harness hook for `CEngine +0x101c` |
 | Tyres, suspension, impacts | done | run the frame finish read-only |
 | Wind, rain, ambient, scripted sounds | done | trace `E25Rain::Render90`; listen live |
+| Extras (ours, our set only: handbrake, brake squeal, fan, windows, loose bodywork, burst tyre and rim, mud, cabin air, rain outside, thunder, woods, crowd) | wired (`notes/sound.md` "Extras, cues and the frame context") | not judged by ear; whether NGP's status 4 is a flat tyre |
 | Music | out | - |
 | Stage, sky, car rendering (our lighting only; the retail look removed 2026-12-03) | done | - |
 | HUD, messages, dash lamps, pace-note symbols, units | done | result page from a real finish |
