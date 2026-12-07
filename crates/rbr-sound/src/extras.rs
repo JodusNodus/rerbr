@@ -1,0 +1,161 @@
+//! The extras (ours): the sounds 1.02 has no voice for, in one table. A row names the sound, its file under
+//! `sounds/extras/` (built by `scripts/make-elevenlabs-set.py` from `scripts/elevenlabs-extras.tsv`, credited in
+//! `sounds/CREDITS.md`), whether it loops, where it is heard from ([`Heard`]) and which volume option scales it
+//! ([`Bus`]). The cues (`crate::cues`) command them with [`Command::Extra`](crate::voice::Command::Extra) and the
+//! mixer plays every one the same way (`mixer::Mixer::extra`), so a new sound is a row here and a rule in a cue.
+//!
+//! The files are embedded, so a row without its file does not build. They belong to our set: a bank from the
+//! install's `audio.dat` has none ([`bank`] is not called), no cue runs, and the retail mix stays as it was.
+
+use crate::data::Wave;
+
+/// Where an extra is heard from.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Heard {
+    /// Made in the cabin: heard there only, as recorded.
+    Cabin,
+    /// At the car: from a camera outside, at the car's side with the distance gain of `range` (min and max, m);
+    /// in the car through the shell, a low-pass at `shell` Hz (`None`: as recorded).
+    Car { range: (f32, f32), shell: Option<f32> },
+    /// Out on the stage: the cue gives its distance gain and side. In the car it comes through the shell
+    /// ([`SHELL`]) at `inside` of its level.
+    World { inside: f32 },
+}
+
+/// The shell's low-pass on the stage's sounds heard in the car, Hz.
+pub const SHELL: f32 = 1500.0;
+
+/// The volume option an extra takes (`mixer::Volumes`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Bus {
+    Effects,
+    Tyres,
+}
+
+/// One row of the table.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Def {
+    /// The file under `sounds/extras/`.
+    pub file: &'static str,
+    /// A loop (commanded every step, silent at gain 0) or a one-shot (played once per command).
+    pub looped: bool,
+    pub heard: Heard,
+    pub bus: Bus,
+}
+
+macro_rules! extras {
+    ($($(#[$doc:meta])* $name:ident: $kind:ident $file:literal, $bus:ident, $heard:expr;)+) => {
+        /// The extras by name.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+        pub enum Extra {
+            $($(#[$doc])* $name),+
+        }
+
+        impl Extra {
+            pub const ALL: &'static [Extra] = &[$(Extra::$name),+];
+
+            /// The extra's row.
+            pub fn def(self) -> Def {
+                match self {
+                    $(Extra::$name => Def {
+                        file: concat!($file, ".wav"),
+                        looped: extras!(@looped $kind),
+                        heard: $heard,
+                        bus: Bus::$bus,
+                    }),+
+                }
+            }
+
+            fn bytes(self) -> &'static [u8] {
+                match self {
+                    $(Extra::$name => include_bytes!(concat!("../sounds/extras/", $file, ".wav"))),+
+                }
+            }
+        }
+    };
+    (@looped Loop) => { true };
+    (@looped Shot) => { false };
+}
+
+extras! {
+    /// The air around the cabin at speed (`cues::weather`).
+    CabinWind: Loop "cabin_wind", Effects, Heard::Cabin;
+    /// Rain falling on the stage, heard outside the car (`cues::weather`; in the car `world::cabin_rain` plays).
+    OutsideRain: Loop "outside_rain", Effects, Heard::World { inside: 0.0 };
+    /// The woods' birds and air, where the roadside is wooded (`cues::weather`).
+    Forest: Loop "forest", Effects, Heard::World { inside: 0.25 };
+    /// Spectators along the road (`cues::crowd`).
+    Spectators: Loop "spectators", Effects, Heard::World { inside: 0.5 };
+    /// A wheel on its rim on tarmac (`cues::damage`).
+    RimTarmac: Loop "rim_tarmac", Tyres, Heard::Car { range: (3.0, 60.0), shell: Some(2500.0) };
+    /// Damaged panels rattling (`cues::damage`).
+    LooseBodywork: Loop "loose_bodywork", Effects, Heard::Car { range: (2.0, 30.0), shell: None };
+    /// Tyres in wet dirt (`cues::ground`).
+    Mud: Loop "mud", Tyres, Heard::Car { range: (2.0, 30.0), shell: Some(1200.0) };
+    /// The radiator fan at a standstill (`cues::car`).
+    CoolingFan: Loop "cooling_fan", Effects, Heard::Car { range: (2.0, 20.0), shell: Some(600.0) };
+    /// The brakes squealing at low speed (`cues::car`).
+    BrakeSqueal: Loop "brake_squeal", Effects, Heard::Car { range: (3.0, 40.0), shell: Some(3000.0) };
+    /// The handbrake lever pulled (`cues::car`).
+    Handbrake: Shot "handbrake", Effects, Heard::Cabin;
+    /// A side or rear window hit, and a window cracking (`cues::damage`).
+    GlassHit: Shot "glass_hit", Effects, Heard::Car { range: (2.0, 20.0), shell: None };
+    GlassCrack: Shot "glass_crack", Effects, Heard::Car { range: (2.0, 30.0), shell: None };
+    /// Thunder in heavy rain (`cues::weather`).
+    Thunder: Shot "thunder", Effects, Heard::World { inside: 0.6 };
+    /// A marshal's whistle, a photographer's shutter, a fan's air horn and cowbells (`cues::crowd`).
+    Whistle: Shot "whistle", Effects, Heard::World { inside: 0.4 };
+    Shutter: Shot "shutter", Effects, Heard::World { inside: 0.15 };
+    AirHorn: Shot "air_horn", Effects, Heard::World { inside: 0.5 };
+    Cowbells: Shot "cowbells", Effects, Heard::World { inside: 0.4 };
+    /// A tyre bursting (`cues::damage`).
+    Puncture: Shot "puncture", Tyres, Heard::Car { range: (3.0, 60.0), shell: Some(2500.0) };
+}
+
+/// Every extra's recording, decoded (our set's bank, `data::CarBank::extras`).
+pub fn bank() -> Result<Vec<(Extra, Wave)>, String> {
+    Extra::ALL
+        .iter()
+        .map(|&e| Wave::decode(e.bytes()).map(|w| (e, w)).map_err(|err| format!("{}: {err}", e.def().file)))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every row's file decodes, is not silent and is credited (`sounds/CREDITS.md`), and no file under
+    /// `sounds/extras/` is left without a row.
+    #[test]
+    fn every_extra_has_its_file_and_its_credit() {
+        let credits = include_str!("../sounds/CREDITS.md");
+        let bank = bank().unwrap();
+        assert_eq!(bank.len(), Extra::ALL.len());
+        for (extra, wave) in &bank {
+            let file = extra.def().file;
+            assert!(wave.samples.iter().any(|s| s.abs() > 100.0), "{file} is silent");
+            assert!(credits.contains(&format!("extras/{file}")), "{file} has no line in sounds/CREDITS.md");
+        }
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("sounds/extras");
+        let mut on_disk: Vec<String> =
+            std::fs::read_dir(folder).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        on_disk.sort();
+        let mut rows: Vec<&str> = Extra::ALL.iter().map(|e| e.def().file).collect();
+        rows.sort();
+        assert_eq!(on_disk, rows);
+    }
+
+    /// The loops are long enough to loop without a rhythm, the one-shots short enough to be events.
+    #[test]
+    fn loops_and_shots_have_their_lengths() {
+        for (extra, wave) in bank().unwrap() {
+            let seconds = wave.samples.len() as f32 / wave.rate as f32;
+            let def = extra.def();
+            if def.looped {
+                assert!(seconds >= 2.5, "{}: {seconds} s", def.file);
+            } else {
+                assert!(seconds <= 8.0, "{}: {seconds} s", def.file);
+            }
+        }
+    }
+}

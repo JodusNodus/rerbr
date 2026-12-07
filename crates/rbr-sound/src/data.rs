@@ -313,6 +313,9 @@ impl SchoolBank {
 /// Everything one car's sound plays.
 #[derive(Debug, Clone)]
 pub struct CarBank {
+    /// Ours: the extras' recordings (`crate::extras`), our set's only; empty from the install's `audio.dat`, which
+    /// leaves the cues off.
+    pub extras: Vec<(crate::extras::Extra, Wave)>,
     /// NGP's road membership table, read from the player's plugin.
     pub road_surfaces: Vec<u32>,
     pub engine: Arc<eng::Engine>,
@@ -494,6 +497,7 @@ impl CarBank {
         let mut motor = Wave::decode(WIPER_MOTOR)?;
         motor.samples.truncate(motor.rate as usize * 2 / 5);
         Ok(CarBank {
+            extras: crate::extras::bank()?,
             road_surfaces,
             engine: Arc::new(eng::Engine {
                 version: 0x100,
@@ -632,6 +636,7 @@ impl CarBank {
                 .map_err(|e| format!("{file}: {e}"))
         };
         Ok(CarBank {
+            extras: Vec::new(),
             road_surfaces,
             engine,
             transmission: wave("CAR::TRANSMISSION", "Transmission")?,

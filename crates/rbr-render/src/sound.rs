@@ -5,18 +5,21 @@ use glam::Vec3;
 use rbr_formats::cars;
 use rbr_formats::data::Data;
 use rbr_recording::pose::CarPose;
+pub use rbr_sound::context::{Controls, Damage, Group, Role};
 pub use rbr_sound::custom_codriver::Choice;
 use rbr_sound::custom_codriver::CustomCoDriver;
 pub use rbr_sound::data::Wave;
 pub use rbr_sound::mixer::Volumes;
-pub use rbr_sound::{Events, Player, Scene, Sky};
+pub use rbr_sound::{Context, Events, Player, Scene, Sky};
 
 use crate::camera::Lens;
 use crate::characters::scripted::Event;
 use crate::glass::{self, model::Kind as Lying};
+use crate::hud::model::{CarStatus, BODYWORK};
 use crate::hud::school::{self, State as SchoolState};
 use crate::particles::wheel_spray::{self, ground::Kind};
 use crate::particles::Particles;
+use crate::playback::Sample;
 use crate::roadside::Roadside;
 
 /// The `Cars/Cars.ini` index of the car in folder `name` (`COROLLA`), or `None`.
@@ -107,6 +110,40 @@ pub fn scene(lens: &Lens, car: &CarPose, inside: bool, replay: bool, roadside: O
         roadside,
         ..Scene::default()
     }
+}
+
+/// The frame's context for the sound (`rbr_sound::Context`, ours), everything it hears besides the steps' records,
+/// read from what the frame shows and never written: the water under the wheels ([`water`]), the mud ([`mud`]), the
+/// windscreen ([`glass`]), the verge ([`verge`]) and the woods about the car ([`Roadside::woods`]), the drive's
+/// `sample` for the brake and handbrake controls, the HUD's car `status` for the damage, and the stage's `people`.
+/// Each part is left at its default without its source, which plays as 1.02 does.
+pub fn context(
+    particles: Option<&Particles>,
+    glass: Option<&mut glass::Drawn>,
+    roadside: Option<&Roadside>,
+    sample: Option<&Sample>,
+    status: Option<CarStatus>,
+    people: &std::sync::Arc<[Group]>,
+) -> Context {
+    Context {
+        water: particles.map(water),
+        glass: glass.map(self::glass),
+        verge: sample.and_then(|s| verge(particles, roadside, &s.car)),
+        controls: sample.map_or_else(Controls::default, |s| Controls { brake: s.control[1], handbrake: s.control[2] }),
+        damage: status.map(|s| Damage { body: f32::from(s.systems[BODYWORK]) / 4.0, tyres: s.tyres }),
+        mud: particles.map_or([0.0; 4], mud),
+        woods: roadside.zip(sample).map_or(0.0, |(r, s)| r.woods(Vec3::from(s.car.position).truncate())),
+        people: people.clone(),
+    }
+}
+
+/// Each wheel's share in mud for the sound (`rbr_sound::cues::ground`, ours) from the particles' last frame: dirt
+/// under it, by its wetness (damp half, wet all) and more the softer it is.
+pub fn mud(particles: &Particles) -> [f32; 4] {
+    particles.wheel_water().map(|w| match w.ground.kind {
+        Kind::Dirt => w.ground.wet * (0.5 + 0.5 * w.ground.loose),
+        _ => 0.0,
+    })
 }
 
 /// Each wheel's water for the sound (`rbr_sound::tyre::Water`, ours) from the particles' last frame: the puddle depth

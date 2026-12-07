@@ -84,6 +84,8 @@ pub struct Scene {
     pub echoes: bool,
     /// The stage's lamps (`rbr_render::stage_lamps`).
     pub stage_lamps: Vec<rbr_render::stage_lamps::StageLamp>,
+    /// The people standing along the stage, as the sound hears them (`rbr_sound::cues::crowd`).
+    pub people: std::sync::Arc<[rbr_render::sound::Group]>,
 }
 
 impl Scene {
@@ -115,6 +117,7 @@ impl Scene {
             roadside: None,
             echoes: args.roadside,
             stage_lamps: Default::default(),
+            people: Default::default(),
         }
     }
 

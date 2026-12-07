@@ -271,11 +271,14 @@ impl App {
                         self.scene.roadside.as_ref().filter(|_| self.scene.echoes),
                     ));
                 }
-                sound.set_water(self.scene.particles.as_ref().map(|p| rbr_render::sound::water(&p.particles)));
-                sound.set_glass(self.scene.glass.as_mut().map(rbr_render::sound::glass));
-                let particles = self.scene.particles.as_ref().map(|p| &p.particles);
-                let car = &playback.sample().car;
-                sound.set_verge(rbr_render::sound::verge(particles, self.scene.roadside.as_ref(), car));
+                sound.set_context(rbr_render::sound::context(
+                    self.scene.particles.as_ref().map(|p| &p.particles),
+                    self.scene.glass.as_mut(),
+                    self.scene.roadside.as_ref(),
+                    Some(playback.sample()),
+                    self.scene.live.as_ref().and_then(|live| live.hud.car),
+                    &self.scene.people,
+                ));
                 sounds.iter().for_each(|s| sound.step(s));
                 self.school_frame = self.school_frame.wrapping_add(1);
                 let frame = self.school_frame;

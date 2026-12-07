@@ -25,6 +25,8 @@
 
 pub mod car;
 pub mod codriver;
+pub mod context;
+pub mod cues;
 pub mod custom_codriver;
 pub mod data;
 pub mod default_bank;
@@ -33,6 +35,7 @@ pub mod driveshaft;
 pub mod effects;
 pub mod engine;
 pub mod exhaust;
+pub mod extras;
 pub mod fmod;
 pub mod impact;
 pub mod menu;
@@ -55,6 +58,8 @@ pub use rbr_recording::sound::{Inputs, Sound};
 
 use crate::car::Car;
 use crate::codriver::CoDriver;
+pub use crate::context::Context;
+use crate::cues::Cues;
 use crate::custom_codriver::CustomCoDriver;
 use crate::data::CarBank;
 use crate::driveshaft::DriveShafts;
@@ -116,6 +121,11 @@ pub struct Models {
     /// The car's FMOD bank, playing instead of the 1.02 engine, turbo and transmission voices (`fmod`, ours).
     /// A car without its own bank gets the default engine bank here instead (`default_bank`).
     pub fmod: Option<FmodCar>,
+    /// The extras' cues (ours, [`cues`]); `None` without their recordings (the install's bank), so nothing of them
+    /// is commanded.
+    pub cues: Option<Cues>,
+    /// The frame's context ([`Models::set_context`]).
+    context: Context,
     /// The random numbers the models pick with (ours; the original uses the CRT `rand()`).
     rng: Rng,
     /// The part of a game frame ([`tyre::FRAME_RATE`]) not yet run.
@@ -154,11 +164,22 @@ impl Models {
             scripted: Scripted::new(bank.scripted_gains),
             effects: Effects::new(bank.effect_gains, bank.dog_rings.len()),
             fmod: None,
+            cues: (!bank.extras.is_empty()).then(Cues::default),
+            context: Context::default(),
             rng: Rng::new(0x51d2),
             frame: 0.0,
             listener: None,
             listener_velocity: [0.0; 3],
         }
+    }
+
+    /// The car and the stage as the host sees them at a frame ([`Context`]): the water, the glass and the verge
+    /// go to their models, as a new frame's; the cues read the rest.
+    pub fn set_context(&mut self, mut context: Context) {
+        self.tyres.set_water(context.water);
+        self.effects.set_glass(context.glass.take());
+        self.verges.set(context.verge);
+        self.context = context;
     }
 
     /// The commands for one step's inputs, with the camera and the car at `scene`.
@@ -209,6 +230,10 @@ impl Models {
         let stopped = EngineNoise::from_payload(&sound.engine, min_rpm).stopped;
         let precipitation = self.world.sky.precipitation;
         out.extend(self.effects.step(sound, stopped, inside, precipitation, STEP, || rng.rand()));
+        if let Some(cues) = &mut self.cues {
+            let (impacts, context, sky) = (&inputs.impacts[..], &self.context, self.world.sky);
+            out.extend(cues.step(&cues::Step { sound, impacts, scene, context, sky, dt: STEP }));
+        }
         calls.extend(fire);
         calls.iter_mut().for_each(|c| *c = ngp_call(*c));
         out.extend(self.codriver.step(sound, inputs.countdown));
@@ -243,6 +268,9 @@ impl Models {
         }
         self.car.doors_off = [false; 2];
         self.listener = None;
+        if let Some(cues) = &mut self.cues {
+            cues.restart();
+        }
     }
 
     /// The commands for the scripted events of a step (the helicopter, bird strikes, the rescue call).
@@ -338,21 +366,10 @@ impl Player {
         }
     }
 
-    /// Each wheel's water as the renderer sees it (ours, [`tyre::Water`]); `None`, the default, plays 1.02's splash.
-    pub fn set_water(&mut self, water: Option<[tyre::Water; 4]>) {
-        self.models.tyres.set_water(water);
-    }
-
-    /// The windscreen as the renderer's glass model shows it after a frame (ours, [`effects::Glass`]): the wipers
-    /// and splats play from it; `None`, the default, plays 1.02's wipers.
-    pub fn set_glass(&mut self, glass: Option<effects::Glass>) {
-        self.models.effects.set_glass(glass);
-    }
-
-    /// The car at the verge as the renderer sees it (ours, [`verge::Verge`]); `None`, the default, plays nothing of
-    /// it.
-    pub fn set_verge(&mut self, verge: Option<verge::Verge>) {
-        self.models.verges.set(verge);
+    /// The car and the stage as the host sees them at a frame (ours, [`Context`]): the water under the wheels, the
+    /// windscreen, the verge, the controls, the damage and the people. The default plays as 1.02 does.
+    pub fn set_context(&mut self, context: Context) {
+        self.models.set_context(context);
     }
 
     /// One physics step's inputs.
@@ -589,6 +606,74 @@ mod tests {
         assert_eq!(branches, 6);
         let grass = |c: &Command| matches!(c, Command::Loop { voice: voice::Loop::Grass, gain, .. } if *gain > 0.0);
         assert!(with.iter().any(grass) && !without.iter().any(grass));
+    }
+
+    /// The cues add their own commands and leave every other command as it was: the same drive with them off gives
+    /// the same commands but the extras. The install's bank runs no cue.
+    #[test]
+    fn the_cues_add_the_extras_and_change_nothing_else() {
+        let Some(data) = Data::from_env() else {
+            eprintln!("skipping: RBR_DATA is not set");
+            return;
+        };
+        let bank = CarBank::load_with(&data, 0, true).unwrap();
+        let people = [context::Group { role: context::Role::Spectator, at: [30.0, 5.0, 0.0], count: 20 }];
+        let run = |cues: bool| {
+            let mut models = Models::new(&bank, Sky::from_weather(4, 3), Vec::new());
+            assert!(models.cues.is_some());
+            if !cues {
+                models.cues = None;
+            }
+            let mut inputs = Inputs::default();
+            (0..2000)
+                .flat_map(|step| {
+                    inputs.sound.speed = (step as f32 * 0.02).min(30.0);
+                    for block in &mut inputs.sound.tyres {
+                        (block[0x14], block[0x17], block[9], block[2]) =
+                            (1, 1, inputs.sound.speed.to_bits(), 2f32.to_bits());
+                    }
+                    inputs.sound.strut_velocity = [0.2; 4];
+                    if step % 4 == 0 {
+                        models.set_context(Context {
+                            controls: context::Controls {
+                                brake: 0.0,
+                                handbrake: f32::from(u8::from(step % 800 > 400)),
+                            },
+                            damage: Some(context::Damage {
+                                body: 0.75,
+                                tyres: [0, 0, if step > 1000 { 4 } else { 0 }, 0],
+                            }),
+                            mud: [0.8; 4],
+                            people: people.as_slice().into(),
+                            ..Context::default()
+                        });
+                    }
+                    let x = step as f32 * 0.03;
+                    let scene = Scene {
+                        listener: [x, 0.0, 1.0],
+                        car: [x, 0.0, 0.0],
+                        inside: step % 600 < 300,
+                        ..Scene::default()
+                    };
+                    models.step(&inputs, &scene)
+                })
+                .collect::<Vec<_>>()
+        };
+        let (with, without) = (run(true), run(false));
+        let extra = |c: &Command| matches!(c, Command::Extra { .. });
+        assert!(!without.iter().any(extra));
+        assert_eq!(with.iter().filter(|c| !extra(c)).copied().collect::<Vec<_>>(), without);
+        let played = |e: extras::Extra| {
+            with.iter().any(|c| matches!(c, Command::Extra { extra, gain, .. } if *extra == e && *gain > 0.0))
+        };
+        use extras::Extra::*;
+        for e in [Handbrake, LooseBodywork, Puncture, Mud, Spectators, OutsideRain] {
+            assert!(played(e), "{e:?}");
+        }
+        if data.audio_dat().is_some() {
+            let retail = CarBank::load_with(&data, 0, false).unwrap();
+            assert!(Models::new(&retail, Sky::default(), Vec::new()).cues.is_none());
+        }
     }
 
     /// The player's posted commands play as the mixer applying them at once did: the same samples, block for block,

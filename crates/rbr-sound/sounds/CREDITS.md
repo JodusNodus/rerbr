@@ -74,3 +74,30 @@ tarmac squeal, the splashes, the scrape, the knocks, the in-car rain and the wip
 | `ranged07.wav` to `ranged20.wav` | `heavy_impact_01.wav` | 3: A heavy car body hitting a bank at speed, a deep thump with crumpling metal (earlier wording). |
 | `bird1.wav` to `bird7.wav` | `bird_call_01.wav` | 28: One small songbird singing a short clear phrase in a forest, a few metres away. |
 | `scream1.wav`, `scream2.wav`, `scream3.wav` | `driver_grunt_01.wav` | 39: One short male grunt of effort and surprise on an impact, close, inside a car. |
+
+## Extras (`sounds/extras/`)
+
+The sounds 1.02 has no voice for (`extras.rs`, played by the cues, `cues/`), in our set only. ElevenLabs Sound Effects
+takes as the set above (same date, same pending licence), built by `scripts/make-elevenlabs-set.py` from
+`scripts/elevenlabs-extras.tsv` (cut, high-pass, fades, loop crossfade, level) into mono 16-bit 44.1 kHz.
+
+| File | Take (cut) | Prompt |
+|---|---|---|
+| `extras/cabin_wind.wav` | `cabin_wind_01.wav` (1.4-6.4 s, loop) | 6: Steady wind noise inside a closed car at speed: an even low rumble with a soft broadband hiss, constant level. |
+| `extras/outside_rain.wav` | `outside_rain_01.wav` (0.4-8.4 s, loop) | 31: Steady light rain falling on a forest and a tarmac road, heard outdoors, constant level. |
+| `extras/forest.wav` | `forest_ambience_01.wav` (0.4-14.4 s, loop) | 27: A calm pine forest in the morning: soft distant birdsong, gentle breeze, even level. |
+| `extras/spectators.wav` | `spectators_01.wav` (0.4-7.4 s, loop) | 11: A small group of spectators in a forest by a road, cheering, whooping and clapping. No car, no engine. |
+| `extras/rim_tarmac.wav` | `rim_tarmac_01.wav` (1.0-6.0 s, loop) | 55: A bare metal wheel rim grinding along asphalt at steady speed: a constant harsh metallic grinding. |
+| `extras/loose_bodywork.wav` | `loose_bodywork_01.wav` (1.6-6.6 s, loop) | 56: A loose car bumper and panels rattling and buzzing steadily while driving on a rough road. |
+| `extras/mud.wav` | `mud_01.wav` (1.6-6.6 s, loop) | 62: Car tyres churning steadily through thick wet mud: a constant sticky squelching. |
+| `extras/cooling_fan.wav` | `cooling_fan_01.wav` (5.2-11.2 s, loop) | 26: A car's electric radiator fan running steadily after the engine stops: an even airy whir. |
+| `extras/brake_squeal.wav` | `brake_squeal_01.wav` (5.5-8.5 s, loop) | 18: A car's disc brake squealing as it slows to a stop: a single high squeal that holds briefly and fades. |
+| `extras/handbrake.wav` | `handbrake_01.wav` (0.22-0.8 s, one-shot) | 5: A hydraulic rally handbrake lever pulled hard and let go inside a car: a firm mechanical clack and a short ratchet click. |
+| `extras/glass_hit.wav` | `glass_hit_01.wav` (0.0-0.4 s, one-shot) | 20: A stone hitting a car windscreen: one sharp glass tick with a small ring. |
+| `extras/glass_crack.wav` | `glass_crack_01.wav` (0.08-1.6 s, one-shot) | 21: A thick glass pane cracking under pressure, one sharp crack and a splintering spiderweb crackle. |
+| `extras/thunder.wav` | `thunder_01.wav` (0.6-7.9 s, one-shot) | 32: Distant thunder: one long low rolling rumble that fades out. |
+| `extras/whistle.wav` | `whistle_01.wav` (1.18-2.0 s, one-shot) | 35: One short sharp whistle blast from a marshal, outdoors in a forest. |
+| `extras/shutter.wav` | `camera_shutter_01.wav` (0.19-0.6 s, one-shot) | 36: A professional DSLR camera shutter firing a fast burst of four photos. |
+| `extras/puncture.wav` | `puncture_01.wav` (4.08-7.0 s, one-shot) | 53: A car tyre bursting: one sharp pop followed by a fast hiss of escaping air. |
+| `extras/air_horn.wav` | `air_horn_01.wav` (4.18-6.9 s, one-shot) | 68: A rally fan blowing a handheld gas air horn twice in a forest, at some distance. |
+| `extras/cowbells.wav` | `cowbells_01.wav` (3.8-7.8 s, one-shot) | 69: Spectators ringing a few cowbells by a rally road, outdoors, at some distance. |

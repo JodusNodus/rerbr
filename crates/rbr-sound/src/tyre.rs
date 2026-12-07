@@ -204,6 +204,13 @@ pub(crate) fn distance(sig: &[u32; 24], at: [f32; 3]) -> f32 {
     (0..3).map(|i| (f32::from_bits(sig[0xc + i]) - at[i]).powi(2)).sum::<f32>().sqrt()
 }
 
+/// A wheel on the ground for the cues (`crate::cues`): its speed over it, m/s, and whether its surface's first
+/// material is tarmac; `None` in the air.
+pub(crate) fn contact(sig: &[u32; 24]) -> Option<(f32, bool)> {
+    (sig[CONTACT] != 0)
+        .then(|| (f32::from_bits(sig[SPEED]), material(surface_row(sig[SURFACE])[1]) == Material::Tarmac))
+}
+
 /// One wheel's surface voices for a step.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WheelSound {
