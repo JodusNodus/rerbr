@@ -471,6 +471,16 @@ impl Renderer {
         self.cloud_volume.restart();
     }
 
+    /// The next frame as a still of a moving camera (a caller stepping along a path, frame after frame): the exposure
+    /// metered outright and no motion blur from the step, while the anti-aliasing's history, the cascades and the
+    /// clouds carry on, so the frame costs what a window's frame costs.
+    pub fn next_still(&mut self) {
+        self.reset_exposure();
+        if let Some(blur) = &mut self.motion_blur {
+            blur.restart();
+        }
+    }
+
     /// The next frame meters the exposure outright, as a first frame does (a cut to another place: a screenshot server's).
     pub fn reset_exposure(&mut self) {
         self.post.reset_exposure();
