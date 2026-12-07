@@ -1,12 +1,11 @@
-// The props library's models drawn in the 3D view: placed `model` props and the Place prop tool's ghost, as
-// their glTF files have them (the bake's frame and seating, so the preview is what the build draws).
-// The overlay's wire boxes stay for missing ids and while a file fails to load.
+// The props library's models drawn in the 3D view of a serve `shot`: the placed `model` props, as their glTF files
+// have them (the bake's frame and seating, so the preview is what the build draws). An id the index does not list,
+// and a file that fails to load, draw nothing.
 //
 // The GPU side is one small forward pass after the scene: one pipeline, per-primitive textures, per-draw uniforms,
 // the renderer's depth for occlusion. Lighting is a fixed sun over sRGB albedo (a preview, not the stage pipeline).
 
-use super::geo;
-use super::{Editor, Item, Tool};
+use super::Editor;
 use glam::{Mat4, Vec3};
 use rbr_stage_edits::Kind;
 use std::collections::HashMap;
@@ -57,7 +56,7 @@ pub fn model_matrix_shifted(base: Vec3, yaw: f64, scale: f64, shift: [f32; 3]) -
     model_matrix(base, yaw, scale) * f * Mat4::from_translation(-Vec3::from(shift)) * f
 }
 
-/// One instance to draw: the library id, where it stands, and whether it is the tool's ghost (translucent).
+/// One instance to draw: the library id and where it stands.
 /// The matrix is made at draw time (the model's centring shift only loads with its file).
 #[derive(Clone, Debug)]
 pub struct Instance {
@@ -65,7 +64,6 @@ pub struct Instance {
     pub base: Vec3,
     pub yaw: f64,
     pub scale: f64,
-    pub ghost: bool,
 }
 
 /// A primitive ready to upload: interleaved position/normal/uv/colour (12 floats a vertex).
@@ -161,8 +159,7 @@ struct Gpu<'a> {
     format: wgpu::TextureFormat,
 }
 
-/// One preview draw: the frame's encoder, target and depth, and where the view goes.
-#[allow(clippy::too_many_arguments)]
+/// One preview draw: the frame's encoder, target and depth, and the view.
 pub struct Draw<'a> {
     pub device: &'a wgpu::Device,
     pub queue: &'a wgpu::Queue,
@@ -171,7 +168,6 @@ pub struct Draw<'a> {
     pub depth: &'a wgpu::TextureView,
     pub format: wgpu::TextureFormat,
     pub view_projection: Mat4,
-    pub viewport: Option<(u32, u32, u32, u32)>,
 }
 
 /// A loaded model: its uploaded primitives and its centring shift (the bake's `shift`).
@@ -377,42 +373,22 @@ fn upload_prim(device: &wgpu::Device, queue: &wgpu::Queue, pass: &Pass, upload: 
 }
 
 impl Editor {
-    /// The instances to preview: every placed library model (a missing id or a failed load keeps its overlay
-    /// box), and the Place prop tool's ghost at the pointer.
+    /// The instances to preview: every placed library model (a missing id or a failed load draws nothing).
     fn preview_instances(&mut self) -> Vec<Instance> {
         let mut instances = Vec::new();
-        let eye = self.view.map(|v| v.eye);
         for index in 0..self.doc.edits.props.len() {
-            let (id, yaw, scale) = match &self.doc.edits.props[index].kind {
-                Kind::Model { id, scale } => (id.clone(), self.doc.edits.props[index].yaw, *scale),
-                _ => continue,
-            };
-            if self.hidden.contains(&Item::Prop(index)) {
-                continue;
-            }
-            let Some(base) = self.anchor(Item::Prop(index)) else { continue };
-            if eye.is_some_and(|eye| base.distance(eye) > super::ui::FAR) {
-                continue;
-            }
-            instances.push(Instance { id, base, yaw, scale, ghost: false });
-        }
-        if self.tool == Tool::Prop && self.pointer.is_some() {
-            if let Kind::Model { .. } = &self.kind {
-                if let (Some(id), Some(hit), Some(view)) = (self.library.chosen.clone(), self.hover, self.view) {
-                    let yaw = (geo::heading(hit, view.eye) + self.yaw_offset).rem_euclid(360.0);
-                    instances.push(Instance { id, base: hit, yaw, scale: self.library.scale, ghost: true });
-                }
-            }
+            let prop = &self.doc.edits.props[index];
+            let Kind::Model { id, scale } = &prop.kind else { continue };
+            let (id, scale, e, n, yaw) = (id.clone(), *scale, prop.e, prop.n, prop.yaw);
+            let base = self.model_base(&id, e, n, yaw, scale);
+            instances.push(Instance { id, base, yaw, scale });
         }
         instances
     }
 
     /// Draws the preview instances into `target` over the scene (`depth` occludes them): the models' files
-    /// load on first sight. Nothing draws without the props index, in map mode, or past the overlay's reach.
+    /// load on first sight. Nothing draws without the props index.
     pub fn draw_preview(&mut self, draw: Draw<'_>) {
-        if self.map.is_some() {
-            return;
-        }
         let Some(dir) = self.library.path.clone().and_then(|p| p.parent().map(Path::to_path_buf)) else {
             return;
         };
@@ -420,7 +396,7 @@ impl Editor {
         if instances.is_empty() {
             return;
         }
-        // The files each drawn id names (an id missing from the index keeps its overlay box).
+        // The files each drawn id names (an id missing from the index draws nothing).
         let mut files: HashMap<String, (String, f64)> = HashMap::new();
         for instance in &instances {
             if let Some(model) = self.library.index.get(&instance.id) {
@@ -443,21 +419,17 @@ impl Editor {
             }),
             ..Default::default()
         });
-        if let Some((x, y, w, h)) = draw.viewport {
-            pass.set_viewport(x as f32, y as f32, w as f32, h as f32, 0.0, 1.0);
-            pass.set_scissor_rect(x, y, w, h);
-        }
         for instance in &instances {
             let Some((file, unit)) = files.get(&instance.id) else { continue };
             let (prims, shift) = self.preview.prims(gpu, &dir, &instance.id, *unit, file);
             let pass_state = self.preview.pass.clone().expect("preview pass made while uploading");
             pass.set_pipeline(&pass_state.pipeline);
-            // The view-projection and the ghost's alpha hold for the instance; the cut-out flag per primitive.
+            // The view-projection and the alpha hold for the instance; the cut-out flag per primitive.
             let matrix = model_matrix_shifted(instance.base, instance.yaw, instance.scale, shift);
             let mut words = [0.0f32; 36];
             words[0..16].copy_from_slice(&draw.view_projection.to_cols_array());
             words[16..32].copy_from_slice(&matrix.to_cols_array());
-            words[32] = if instance.ghost { 0.55 } else { 1.0 };
+            words[32] = 1.0;
             for prim in &prims {
                 words[33] = if prim.masked { 1.0 } else { 0.0 };
                 draw.queue.write_buffer(&pass_state.uniforms, 0, bytemuck::cast_slice(&words));

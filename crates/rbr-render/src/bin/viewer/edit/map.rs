@@ -8,7 +8,7 @@
 use glam::Mat4;
 
 use super::read_origin;
-use crate::review::line::Line;
+use crate::line::Line;
 
 /// The stage's driveline in the map's frame (metres east and north, `s` the full stage's).
 pub struct MapLine {
@@ -84,34 +84,11 @@ impl MapView {
         ]
     }
 
-    /// The map position (e, n) under the pixel (x right, y down).
-    pub fn map(&self, x: f64, y: f64) -> [f64; 2] {
-        let mpp = self.metres_per_pixel();
-        [
-            self.centre[0] + (x - f64::from(self.size[0]) / 2.0) * mpp,
-            self.centre[1] - (y - f64::from(self.size[1]) / 2.0) * mpp,
-        ]
-    }
-
     /// The map bounds in view: `[e0, n0, e1, n1]` (south-west to north-east).
     pub fn bounds(&self) -> [f64; 4] {
         let mpp = self.metres_per_pixel();
         let (hw, hh) = (self.span_m / 2.0, mpp * f64::from(self.size[1]) / 2.0);
         [self.centre[0] - hw, self.centre[1] - hh, self.centre[0] + hw, self.centre[1] + hh]
-    }
-
-    /// Zooms about the pixel `(x, y)` by `factor` (under 1: closer), keeping that pixel's map position.
-    pub fn zoom_about(&mut self, x: f64, y: f64, factor: f64) {
-        let before = self.map(x, y);
-        self.span_m = (self.span_m * factor).clamp(10.0, 20_000.0);
-        let after = self.map(x, y);
-        self.centre = [self.centre[0] + before[0] - after[0], self.centre[1] + before[1] - after[1]];
-    }
-
-    /// Pans by the pixel delta `(dx, dy)` (the ground follows the pointer).
-    pub fn pan_by(&mut self, dx: f64, dy: f64) {
-        let mpp = self.metres_per_pixel();
-        self.centre = [self.centre[0] - dx * mpp, self.centre[1] + dy * mpp];
     }
 }
 
@@ -193,20 +170,6 @@ impl Layer {
             Layer::Edits => "edits",
         }
     }
-}
-
-/// The nearest of `items` (map positions with their payload) to `(e, n)`, within `max_m` metres, with its distance.
-pub fn nearest_within<T>(
-    items: impl IntoIterator<Item = ([f64; 2], T)>,
-    e: f64,
-    n: f64,
-    max_m: f64,
-) -> Option<(T, f64)> {
-    items
-        .into_iter()
-        .map(|(p, t)| (t, (p[0] - e).hypot(p[1] - n)))
-        .filter(|(_, d)| *d <= max_m)
-        .min_by(|a, b| a.1.total_cmp(&b.1))
 }
 
 /// The straight-down view-projection over the map's centre (viewer-world `origin` is the stage's map origin): the eye
@@ -362,7 +325,7 @@ mod tests {
     }
 
     #[test]
-    fn pixels_round_trip_and_north_is_up() {
+    fn pixels_put_north_up_and_east_right() {
         let v = view();
         // 0.25 m a pixel; the centre pixel is the centre.
         assert!((v.metres_per_pixel() - 0.25).abs() < 1e-12);
@@ -370,24 +333,6 @@ mod tests {
         // East is right, north is up (smaller y).
         assert_eq!(v.pixel(1100.0, 2000.0), [800.0, 300.0]);
         assert_eq!(v.pixel(1000.0, 2100.0), [400.0, -100.0]);
-        for (e, n) in [(900.0, 1900.0), (1075.5, 2033.25)] {
-            let [x, y] = v.pixel(e, n);
-            let [e2, n2] = v.map(x, y);
-            assert!((e - e2).abs() + (n - n2).abs() < 1e-9, "{e} {n}");
-        }
-    }
-
-    #[test]
-    fn zooming_keeps_the_cursor_s_ground_and_panning_follows_the_pointer() {
-        let mut v = view();
-        v.zoom_about(600.0, 100.0, 0.5);
-        assert!((v.span_m - 100.0).abs() < 1e-9);
-        // The cursor's ground (1050, 2050) is still under the cursor.
-        let [e, n] = v.map(600.0, 100.0);
-        assert!((e - 1050.0).abs() + (n - 2050.0).abs() < 1e-9, "{e} {n}");
-        v.pan_by(40.0, -20.0);
-        // The ground follows the pointer: 40 px right and 20 px up (at 0.125 m/px) move the centre left and down.
-        assert!((v.centre[0] - 1020.0).abs() < 1e-9 && (v.centre[1] - 2022.5).abs() < 1e-9, "{:?}", v.centre);
     }
 
     #[test]
@@ -401,13 +346,6 @@ mod tests {
         assert!(Layer::defaults().contains(&Layer::Edits));
         assert!(Layer::all().contains(&Layer::Verge));
         assert!(Layer::all().contains(&Layer::Osm));
-    }
-
-    #[test]
-    fn the_nearest_item_within_reach_wins() {
-        let items = [([0.0, 0.0], "a"), ([5.0, 0.0], "b"), ([2.0, 0.0], "c")];
-        assert_eq!(nearest_within(items.into_iter(), 3.0, 0.0, 2.0), Some(("c", 1.0)));
-        assert_eq!(nearest_within(items.into_iter(), 3.0, 0.0, 0.5), None);
     }
 
     #[test]

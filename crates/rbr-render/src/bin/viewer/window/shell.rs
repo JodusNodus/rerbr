@@ -4,7 +4,6 @@ use crate::args::Args;
 use crate::draw::start_camera;
 use crate::edit::Editor;
 use crate::loading::{Loaded, Loading};
-use crate::review::Review;
 use crate::screenshot::SIZE;
 use crate::triple::{self, Side};
 use rbr_formats::data::Data;
@@ -34,19 +33,10 @@ pub fn run_window(
     fmod_bank: Option<PathBuf>,
     default_bank: Option<rbr_sound::fmod::FmodCar>,
     edit: Option<Editor>,
-    review: Option<Review>,
 ) -> Result<(), String> {
     let event_loop = EventLoop::new().map_err(|e| e.to_string())?;
-    let mut viewer = Viewer {
-        args: Arc::new(args),
-        data,
-        fmod_bank,
-        default_bank,
-        edit,
-        review,
-        phase: Phase::Opening,
-        failed: None,
-    };
+    let mut viewer =
+        Viewer { args: Arc::new(args), data, fmod_bank, default_bank, edit, phase: Phase::Opening, failed: None };
     event_loop.run_app(&mut viewer).map_err(|e| e.to_string())?;
     viewer.failed.map_or(Ok(()), Err)
 }
@@ -59,10 +49,8 @@ struct Viewer {
     fmod_bank: Option<PathBuf>,
     /// The generated default bank instead, when the car has none (or `--default-bank` forces it).
     default_bank: Option<rbr_sound::fmod::FmodCar>,
-    /// The edit mode (`--edit`), handed to the app.
+    /// The stage's edits (`--edit`, with `--serve`), handed to the app for the socket's commands.
     edit: Option<Editor>,
-    /// The review mode (`--review`), handed to the app.
-    review: Option<Review>,
     phase: Phase,
     /// Why the window or the load failed.
     failed: Option<String>,
@@ -85,9 +73,8 @@ impl Viewer {
         let args = Arc::clone(&self.args);
         let args = &*args;
         let Shell { window, surface, config, stale, gpu, overlay, screens, sides, .. } = shell;
-        let (edit, review) = (self.edit.take(), self.review.take());
+        let edit = self.edit.take();
         let camera = start_camera(&scene.stage, scene.chase);
-        let camera = edit.as_ref().map_or(camera, |_| Editor::start(args.camera, camera));
         let running = Running {
             window,
             surface,
@@ -102,7 +89,7 @@ impl Viewer {
             curved: None,
             sides,
         };
-        let mut app = App::new(scene, args, sound, running, self.data.clone(), edit, review);
+        let mut app = App::new(scene, args, sound, running, self.data.clone(), edit);
         if let Some(socket) = &args.serve {
             let watch = args.watch.then(|| crate::serve::stage_folder(args)).flatten();
             match crate::serve::Server::start(socket, watch) {

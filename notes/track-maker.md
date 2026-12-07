@@ -1157,7 +1157,7 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
 
 ## Edits
 
-`rbr_stage_edits::Edits`, written by the viewer's edit mode; `--edits` repeats or names a folder, merged in file-name order with a
+`rbr_stage_edits::Edits`, written by the viewer's serve `edit` command; `--edits` repeats or names a folder, merged in file-name order with a
 warning per pair of entries two files address (the last file wins a field). Positions are map metres (e, n); the physics frame is
 (e - origin[0], n - origin[1]). Generated objects are addressed by class and position (building 4 m, inside a footprint first, or
 OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing`. Without `--edits` the build is byte-identical.
@@ -1188,9 +1188,9 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   (notes/physics.md "Scenery"). The tape (type 0, `g_fenceTypes` flag 1) tears at a column stretched past 0.2 m, as the
   retail tapes (track-10_O's group 0,4,0,1); the net (type 2, flag 0, as Liptakov's seven 2,5,1,0 groups) does not tear
   but its posts break loose past 0.5 m and the line falls: neither is a wall.
-  `FenceType::RallyTape`/`Net` are the only type change; the editor's fence picker lists its kinds, so it is untouched.
+  `FenceType::RallyTape`/`Net` are the only type change.
   Everything else is a `model` prop whose id starts `rally/`, drawn by the build alone (`edits::kind` maps it to
-  `props::Kind::Rally`, `edits::models` skips it): no props index entry, no file, no editor preview. Ids and JSON
+  `props::Kind::Rally`, `edits::models` skips it): no props index entry, no file, no preview. Ids and JSON
   `{"kind": "model", "id": "rally/crowd_20", "e": .., "n": .., "yaw": FACING}`:
   `crowd_N` (1-200 people; footprint N x 0.5 m across `yaw`, the point at its front middle, up to 3 m deep behind it, one row
   for 5, about three for 60; clumps of 2-5 with gaps, each figure on its own ground, turned within 40 degrees; figures move
@@ -1257,41 +1257,23 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   (Chevron s 14368-14420). Gravel and dirt patches stay covers on their class's photo.
 - Chevron's local files: `bake/edits/` (`hedges.json` trims, `cover.json`, `props-models.json` empty), `bake/props-full.json`,
   `bake/guardrails-chevron.json`, `bake/fences-chevron.json`, `bake/gutters-chevron.json`, `bake/road-look.json`.
-- Editor map: `--objects FILE` dumps every placed object after all filters (13-18 MB/km); `viewer STAGE/track-1_M --edit FILE`, M
-  toggles a north-up orthographic map with layers and an e, n, s, lateral readout; every edit tool works in plan. Over the socket
-  (`scripts/track-maker/editor.py`): `map` (PNG + JSON transform), `objects`, `edit`, `where`. Renderer hook
-  `render_offscreen_ortho`. Backdrops (Shift+B cycles, socket `"backdrop"`, editor.py `--backdrop`): stage, the cached ortho
-  (`cache/ortho`), a baked LiDAR picture (`rbr-track-maker lidar-map --route R --from KM --to KM --lidar DIR --cache DIR`,
-  666 tiles in 99 s for Chevron, into `cache/lidar-map`), plain; the OSM `osm` layer (highways, buildings, barriers,
-  land use, furniture) from `cache/osm`. The project folder is `--map-data DIR`, else `tm-build.json`'s `source`.
-- Editor Blender basics (M1): Blender's default dark theme on egui; a header bar (View/Select/Add), a toolbar (T), a sidebar
-  (N) with an Item tab of every field of the selection (position, yaw, height, width, kind, trimmed, eave, storeys,
-  pitch, roof, walls, colour...), an outliner of all edits by kind with select and hide, a status bar with the mode's
-  key hints and the e, n, s, lateral readout. MMB orbits the selection or the cursor's point, Shift+MMB pans, wheel
-  dollies to the cursor, Ctrl+MMB zooms; numpad 1/3/7 (Ctrl opposite) axis views with the map as the top ortho,
-  numpad 5 a long-lens stand-in for ortho (true ortho is the map), numpad . frames the selection, Home frames all;
-  fly/walk is Shift+Backquote (WASD and right-drag look only then). LMB select, Shift+LMB toggle, B/drag box, A all,
-  Alt+A none, Ctrl+I invert; G/R/S modal transforms with X/Y/Z locks, typed values, Ctrl snap, LMB/Enter confirm,
-  Esc cancel; X/Delete deletes through a confirm, Shift+D duplicates and grabs, H/Alt+H hides, Ctrl+Z / Ctrl+Shift+Z
-  (and Ctrl+Y) undo/redo. Q/E still turn 15°, Ctrl+D copies, Ctrl+S saves, M maps, Tab folds.
-- Asset browser (M2): kind `library model` opens the catalogue (`--props-index FILE`): category combo, a search box, 64 px
-  thumbnail rows (drag into the stage or pick-to-place; missing-file ids draw as placeholders), the licence, position, yaw,
-  model and scale. Thumbnails are headless Blender Cycles PNGs (`scripts/track-maker/prop-thumbs.py`, 160 px, 28/36 of
-  mat7); the stage tree set comes from `--tree-set FILE`. Socket `edit` has a `tool` op (tool, and `model` to set the
-  palette). Headless UI shots rebuild thumbnails per shot (`clear_thumbs`: handles belong to one egui context).
-- Model preview (P2, `viewer/edit/preview.rs` + `preview.wgsl`): placed library models draw as their real glTF in the
-  3D view (windowed and headless `shot`), occluded by the scene's depth; the Place prop ghost draws translucent.
-  The matrices reuse the bake's frame and seating plus its bbox centring (`model_matrix_shifted`), so the preview is
-  what the build draws. One forward pass after the scene (own pipeline, per-primitive textures, sRGB-direct fixed
-  sun, cut-out discard); hooks only: `Renderer::depth_view` (+`DEPTH_FORMAT` public), the draw call in
-  `window/frame.rs` and the `shot` overlay closure, and the `rbr-btb-writer` dep (no new parser). Fixed with it: the
-  headless UI overlay passed raw pixels where the window passes points, so every 3D marker was misplaced in
-  `shot ui:true` (M1/M2 shots included); `ui_over` now passes the window's points. Untested: the ghost (headless has
-  no pointer) and triple-screen side views.
-- Review (`viewer STAGE/track-1_M --review FILE`, `viewer/review/`, presentation only): walk the driveline (1.2 m up, points s±8,
-  2° down; Up/Down 5 m, Shift 50, PgUp/PgDn 250, F free fly), pin comments with a 1280x720 shot. File `{"version": 1, "comments":
-  [{id, created, stage, build, s, camera, fov, point, ray, text, status open|fixed|wontfix|question, screenshot, after?,
-  reply?}]}`; unknown fields kept, watched and merged, written via rename. Headless `--screenshot --review-pin S[@X,Y][=TEXT]`.
+- Editor map: `--objects FILE` dumps every placed object after all filters (13-18 MB/km). Over the socket of
+  `viewer STAGE/track-1_M --serve SOCK --headless [--edit FILE]` (`scripts/track-maker/editor.py` starts and drives it):
+  `map` (a north-up orthographic PNG with layers, plus a JSON sidecar of the pixel transform), `objects` (what stands where,
+  with the edits format's addressing), `where` (s to e, n and back), and with `--edit` `edit` (add, move, set, remove, undo,
+  redo, save: one `Doc` with its undo, the file written only by `save`). The editing window and the review mode were removed
+  (7 Dec 2026; `--edit` without `--serve` is an error). Renderer hook `render_offscreen_ortho`. Backdrops (socket `"backdrop"`,
+  editor.py `--backdrop`): stage, the cached ortho (`cache/ortho`), a baked LiDAR picture (`rbr-track-maker lidar-map --route R
+  --from KM --to KM --lidar DIR --cache DIR`, 666 tiles in 99 s for Chevron, into `cache/lidar-map`), plain; the OSM `osm`
+  layer (highways, buildings, barriers, land use, furniture) from `cache/osm`. The project folder is `--map-data DIR`, else
+  `tm-build.json`'s `source`.
+- Model preview (`viewer/edit/preview.rs` + `preview.wgsl`): with `--edit` and `--props-index FILE` (the index
+  `props-index` writes), the placed `model` props draw as their real glTF in a serve `shot`, occluded by the scene's depth;
+  an id the index lacks, or a file that fails to load, draws nothing. The matrices reuse the bake's frame and seating plus
+  its bbox centring (`model_matrix_shifted`), so the preview is what the build draws. One forward pass after the scene (own
+  pipeline, per-primitive textures, sRGB-direct fixed sun, cut-out discard); hooks only: `Renderer::depth_view` (+`DEPTH_FORMAT`
+  public) and the `shot` overlay closure. The footing probes start from height 0 (the editor knows no camera). The window
+  does not draw them (no window editor any more).
 
 ## Lighting, grade and brightness
 

@@ -1,5 +1,5 @@
-//! The editor's serve commands: the same top-down map and edits over the socket that the window's map mode
-//! shows, so agents drive the viewer without it.
+//! The editor's serve commands: the top-down map, the placed objects, s and map positions, and the edits file, over the
+//! socket.
 //!
 //! ```text
 //! {"cmd":"map","centre":[e,n],"span_m":400,"size":[1280,720],"layers":["driveline","buildings"],"path":"/abs/x.png"}
@@ -17,7 +17,7 @@
 //!   ("left", "right" or "both", default "both"; `radius` of the line, default 60; `limit` most 20000, default 2000)
 //!   each object with the edits format's addressing (a `list` with `e`, `n`), so an agent feeds it to an edit
 //! {"cmd":"edit","op":"add","list":"tree_edits","item":{"e":..,"n":..,"remove":true}}  add | move | set | remove,
-//!   undo, redo, save, through the same `Doc` as the panel (headless has no autosave: use save)
+//!   undo, redo, save, through the edits `Doc` (the file is written only by save)
 //! {"cmd":"where","s":5100}  the map e, n, z and compass heading there; `{"e":E,"n":N}` gives s and the lateral
 //!   offset back
 //! ```
@@ -347,7 +347,7 @@ pub fn where_cmd(target: &mut Target, command: &Value) -> Result<Value, String> 
     }
 }
 
-/// The edits file through the same `Doc` as the panel.
+/// The edits file through its `Doc`.
 pub fn edit_cmd(target: &mut Target, command: &Value) -> Result<Value, String> {
     let Some(editor) = target.editor.as_mut() else {
         return Err("edit needs --edit FILE".to_owned());
@@ -364,7 +364,7 @@ pub fn edit_cmd(target: &mut Target, command: &Value) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::review::line::Line;
+    use crate::line::Line;
 
     fn line() -> MapLine {
         // North 100 m, then east 100 m, every 10 m: s 0..200.
