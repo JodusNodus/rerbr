@@ -9,9 +9,11 @@
 //!   ([`BRUSH_DEPTH`]) times its density, and the bushes under the wheels ([`Verge::brush`], [`BRUSH_WHEELS`]), at
 //!   most 1; the speed ([`LOOP_SPEED`]: a slow push through a bush is quiet); and each new contact's burst, which
 //!   falls to the drag along the body ([`DRAG`], [`BURST`]), so a hedge is heard bush by bush.
-//! - Branch hits (`Shot::Branch`): the body meeting a bendable tree, or (softer, [`BUSH_HIT`]) a bush, it was not
-//!   touching at the last frame, by the speed ([`HIT_SPEED`]); the samples are taken in turn, not from the random
-//!   numbers, so the other sounds stay as without the verge.
+//! - Branch hits (`Shot::Branch`): the body meeting a bendable tree it was not touching at the last frame, by the
+//!   speed ([`HIT_SPEED`]), at most one every [`HIT_GAP`] s; the samples are taken in turn, not from the random
+//!   numbers, so the other sounds stay as without the verge. A bush gives none: the recording is a branch cracking
+//!   against a panel, and a hedge was a string of cracks (user, 2026-12-07: too much cracking); its burst in the
+//!   loops is the bush.
 //!
 //! All three play with the tyres' distance gain on the side the vegetation stands on from the camera ([`Touch::at`];
 //! bushes under the wheels alone at the car). In the car the loops come through a low-pass of their own and the hits
@@ -65,14 +67,13 @@ const BURST: f32 = 0.1;
 const QUIET: f32 = 1e-4;
 /// The top of the loops' pitch rise, m/s (108 km/h).
 const PITCH_TOP: f32 = 30.0;
-/// A new contact's hit: [`HIT_GAIN`] by the speed over [`HIT_SPEED`] m/s (7 to 72 km/h), a bush's times its density
-/// and [`BUSH_HIT`]; none below the first speed; at most [`HITS`] a frame.
+/// A bendable tree's hit on a new contact: [`HIT_GAIN`] by the speed over [`HIT_SPEED`] m/s (7 to 72 km/h); none
+/// below the first speed, nor within [`HIT_GAP`] s of the last.
 const HIT_GAIN: f32 = 0.5;
 const HIT_SPEED: [f32; 2] = [2.0, 20.0];
-const BUSH_HIT: f32 = 0.5;
-const HITS: usize = 2;
-/// A hit's pitch: lower for a denser bush or a tree's branches, higher with speed.
-const HIT_PITCH: [f32; 2] = [0.9, 1.1];
+const HIT_GAP: f32 = 0.25;
+/// A hit's pitch, higher with speed.
+const HIT_PITCH: [f32; 2] = [0.81, 0.99];
 
 fn smoothstep([from, to]: [f32; 2], x: f32) -> f32 {
     let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
@@ -99,6 +100,8 @@ pub struct Verges {
     /// The branch samples (`data::CarBank::branches`) and the hits made, which pick them in turn.
     pub samples: usize,
     hits: usize,
+    /// Seconds until the next hit may play ([`HIT_GAP`]).
+    wait: f32,
 }
 
 impl Verges {
@@ -137,18 +140,18 @@ impl Verges {
             self.contact = 0.0;
         }
         self.burst *= (-dt / BURST).exp();
+        self.wait = (self.wait - dt).max(0.0);
         let mut hits = Vec::new();
         if std::mem::take(&mut self.fresh) {
             let pace = smoothstep(HIT_SPEED, speed);
             for t in touches.clone().filter(|t| !self.last.contains(&t.id)) {
-                let heavy = if t.branches { 1.0 } else { t.density };
-                self.burst = self.burst.max(heavy);
-                if hits.len() < HITS && pace > 0.0 && self.samples > 0 {
-                    let gain = HIT_GAIN * pace * if t.branches { 1.0 } else { BUSH_HIT * t.density };
-                    let pitch = pitch(HIT_PITCH, speed) * (1.0 - 0.1 * heavy);
+                self.burst = self.burst.max(if t.branches { 1.0 } else { t.density });
+                if t.branches && self.wait == 0.0 && pace > 0.0 && self.samples > 0 {
                     let shot = Shot::Branch(self.hits % self.samples);
+                    let (gain, pitch) = (HIT_GAIN * pace, pitch(HIT_PITCH, speed));
                     hits.push(Command::HitAt { shot, gain, pitch, distance, pan: side(t.at) });
                     self.hits += 1;
+                    self.wait = HIT_GAP;
                 }
             }
             self.last = touches.map(|t| t.id).collect();
@@ -235,13 +238,13 @@ mod tests {
         let out = verges.step(20.0, 0.0, 10.0, side);
         assert_eq!(loops(&out), [0.0, 0.0]);
         assert!(hits(&out).is_empty());
-        // Into a bush: the brush by depth at the burst, and a soft hit on entering it.
+        // Into a bush: the brush by depth at the burst, and no hit.
         let bush =
             Verge { touches: [touch(7, 0.25, false), None, None, None, None, None, None, None], ..Verge::default() };
         verges.set(Some(bush));
         let out = verges.step(30.0, 0.0, 10.0, side);
         assert!((loops(&out)[1] - BRUSH_GAIN * 0.5).abs() < 1e-6, "{out:?}");
-        assert_eq!(hits(&out), vec![(0, HIT_GAIN * BUSH_HIT)]);
+        assert!(hits(&out).is_empty());
         // Still in it: the burst falls toward the drag within a frame, no new hit (steps without a new frame neither).
         verges.set(Some(bush));
         let out = verges.step(30.0, 0.0, 0.007, side);
@@ -250,12 +253,18 @@ mod tests {
         let out = verges.step(30.0, 0.0, 10.0, side);
         assert!((loops(&out)[1] - BRUSH_GAIN * 0.5 * DRAG).abs() < 1e-6, "{out:?}");
         assert!(hits(&out).is_empty());
-        // A bendable tree's branches: a full hit, the next sample in turn.
+        // A bendable tree's branches: a hit, the samples in turn; a second tree within the gap gives none.
         let mut tree = bush;
         tree.touches[1] = touch(9, 0.1, true);
         verges.set(Some(tree));
         let out = verges.step(30.0, 0.0, 10.0, side);
-        assert_eq!(hits(&out), vec![(1, HIT_GAIN)]);
+        assert_eq!(hits(&out), vec![(0, HIT_GAIN)]);
+        tree.touches[2] = touch(10, 0.1, true);
+        verges.set(Some(tree));
+        assert!(hits(&verges.step(30.0, 0.0, 0.5 * HIT_GAP, side)).is_empty());
+        tree.touches[3] = touch(11, 0.1, true);
+        verges.set(Some(tree));
+        assert_eq!(hits(&verges.step(30.0, 0.0, HIT_GAP, side)), vec![(1, HIT_GAIN)]);
         // Bushes under the wheels brush too: two wheels in dense ones are full, no hit; quieter when slower.
         verges.set(Some(Verge { brush: [1.0, 0.5, 0.0, 0.0], ..Verge::default() }));
         let under = verges.step(30.0, 0.0, 10.0, side);
@@ -293,6 +302,7 @@ mod tests {
         let right = pans(&verges.step(30.0, 0.0, 0.007, side));
         assert!(right.len() == 3 && right.iter().all(|p| (p - 0.8).abs() < 1e-6), "{right:?}");
         // One on the left as well, twice as deep: the loops between them by the depths, its hit on the left.
+        verges.step(30.0, 0.0, HIT_GAP, side);
         verge.touches[1] = tree(2, -0.5, 0.2);
         verges.set(Some(verge));
         let both = pans(&verges.step(30.0, 0.0, 0.007, side));

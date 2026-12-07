@@ -329,8 +329,8 @@ def main():
                          noise_db=-20, wobble=0.05)
     write("cooler.wav", norm(cool, -11.3), -11.3)
 
-    # Gravel hits: not written (the contact voices' recorded `grus01..14.wav`, `make-contact-sounds.py`, are the
-    # embedded ones); still drawn so the seeded voices after them stay the same.
+    # Gravel hits: not written (the ElevenLabs set's are the embedded ones); still drawn so the seeded voices after
+    # them stay the same.
     grus_lens = [0.06, 0.03, 0.04, 0.04, 0.05, 0.06, 0.12, 0.07, 0.07, 0.07,
                  0.11, 0.12, 0.22, 0.23, 0.28, 0.21, 0.28, 0.32, 0.28, 0.24]
     for i, dur in enumerate(grus_lens, 1):
