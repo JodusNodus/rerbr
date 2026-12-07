@@ -105,7 +105,9 @@ impl Renderer {
                 .flat_map(|(k, &at)| (0..6).map(move |face| (batch * BATCH + k, face, face_views(at, face))))
                 .collect();
             let uniforms: Vec<FrameUniform> = (faces.iter())
-                .flat_map(|&(.., (view_projection, sky))| self.frame_uniforms(view_projection, sky, None, View::Probe))
+                .flat_map(|&(.., (view_projection, sky))| {
+                    self.frame_uniforms(view_projection, sky, None, View::Probe, r.size)
+                })
                 .collect();
             let staging = wgpu::util::DeviceExt::create_buffer_init(
                 &self.device,
