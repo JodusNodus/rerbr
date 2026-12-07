@@ -187,7 +187,12 @@ mod tests {
     fn every_kind_makes_a_texture_and_sides_shape_it() {
         // Soil closes the edge, leaves the wheel paths and (when strong) lies down the middle.
         let soil = |u: f64, strength: f64| soil_cover(u, 0.5, 0., strength, 3, 1., 0.9);
-        assert!(soil(0.01, 0.6) > 0.9 && soil(0.3, 0.6) < 0.1 && soil(0.5, 0.2) < 0.1, "{} {}", soil(0.01, 0.6), soil(0.3, 0.6));
+        assert!(
+            soil(0.01, 0.6) > 0.9 && soil(0.3, 0.6) < 0.1 && soil(0.5, 0.2) < 0.1,
+            "{} {}",
+            soil(0.01, 0.6),
+            soil(0.3, 0.6)
+        );
         for kind in [DirtKind::Mud, DirtKind::Gravel, DirtKind::Leaves, DirtKind::Soil] {
             let a = texture(kind, 1., 0.8, 3);
             assert!(!a.is_empty());

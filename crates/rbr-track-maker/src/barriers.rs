@@ -418,7 +418,16 @@ pub fn pasture_with(
             } else {
                 // Wooden stakes on a wire fence differ in girth; sawn and concrete posts are of a size.
                 let (r, sides) = if wired && !concrete { (radius * l.girth, 5) } else { (radius, 4) };
-                tube(&mut out.post, [p[0], p[1], p[2] - 0.15], top, r, r * if sides == 5 { 0.85 } else { 1. }, sides, true, None);
+                tube(
+                    &mut out.post,
+                    [p[0], p[1], p[2] - 0.15],
+                    top,
+                    r,
+                    r * if sides == 5 { 0.85 } else { 1. },
+                    sides,
+                    true,
+                    None,
+                );
                 let tone = if concrete { wear::POST_TONES.len() - 1 } else { l.tone };
                 wear::retone(&mut out.post[start..], tone, wear::POST_TONES.len());
             }
@@ -1452,7 +1461,13 @@ pub fn build(
                 (Barrier::Fence, Some(p)) => {
                     let start = out.post.len();
                     let l = leans[i];
-                    leaning_post(&mut out.post, *p, (FENCE_WIRES[1] + 0.1) * l.height, FENCE_POST * l.girth, l.per_metre);
+                    leaning_post(
+                        &mut out.post,
+                        *p,
+                        (FENCE_WIRES[1] + 0.1) * l.height,
+                        FENCE_POST * l.girth,
+                        l.per_metre,
+                    );
                     wear::retone(&mut out.post[start..], l.tone, wear::POST_TONES.len());
                 }
                 (Barrier::GuardRail, Some(p)) if i % 2 == 0 => {

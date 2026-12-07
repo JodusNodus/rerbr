@@ -1176,7 +1176,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     // the hand rows run across every drive and track mouth as mapped, where the real hedge has its opening.
     let off_roads = |placements: &mut Vec<trees::TreePlacement>, shrubs_only: bool| {
         let roads = side_roads.iter().map(|r| (r.points.as_slice(), r.width / 2. + 1.5));
-        let ways: Vec<(&[[f64; 2]], f64, [f64; 4])> = roads
+        let ways: Vec<_> = roads
             .chain(tracks.iter().map(|t| (t.points.as_slice(), t.width / 2. + 1.)))
             .map(|(points, reach)| (points, reach, trees::bounds(points)))
             .collect();
