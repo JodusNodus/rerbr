@@ -50,15 +50,14 @@
 <body>
 <header>
   <select id="stage" title="Stage"></select>
-  <button id="p0" class="on">Our stage<kbd>1</kbd></button>
+  <button id="p0" class="on" title="Rendered now by a viewer on this machine, on the build that is installed. A and D look left and right, W and S up and down, R looks ahead again.">Our stage<kbd>1</kbd></button>
   <button id="p1" class="on">Street View<kbd>2</kbd></button>
   <button id="p2" class="on">Video<kbd>3</kbd></button>
-  <button id="live" title="Our stage rendered now by a viewer on the build that is installed, in place of the recorded stage video. A and D look left and right, W and S up and down, R looks ahead again.">Live stage<kbd>L</kbd></button>
   <button id="mute" class="on">Muted</button>
   <span class="read">video <b id="rt">0:00.0</b> · driveline <b id="rs">0</b> m · route <b id="rm">0</b> m · section <b id="rsec">0</b></span>
 </header>
 <div id="panes">
-    <div class="pane" id="pane0"><img id="ours" alt=""><video id="o" muted preload="auto" playsinline hidden></video><span class="tag">Our stage</span><span class="info" id="i0"></span><div class="none" id="n0"></div></div>
+    <div class="pane" id="pane0"><img id="ours" alt=""><span class="tag">Our stage</span><span class="info" id="i0"></span><div class="none" id="n0"></div></div>
     <div class="pane" id="pane1"><img id="sv" alt=""><span class="tag">Street View</span><span class="info" id="i1"></span><div class="none" id="n1"></div></div>
     <div class="pane" id="pane2"><video id="v" muted preload="auto" playsinline></video><span class="tag">Video</span></div>
 </div>
@@ -85,9 +84,9 @@
 </div>
 <script>
 const $ = id => document.getElementById(id);
-const v = $("v"), o = $("o");
-let M = null, key = null, shown = [true, true, true], lastOurs = -1, lastSv = null;
-let live = false, look = [0, 0], liveUrl = null, liveAt = "", liveNote = "", liveFps = 0;
+const v = $("v");
+let M = null, key = null, shown = [true, true, true], lastSv = null;
+let look = [0, 0], liveUrl = null, liveAt = "", liveNote = "", liveFps = 0;
 
 const interp = (map, x, a, b) => {  // map rows [.., ..]: column a -> column b, linear, clamped
   if (x <= map[0][a]) return map[0][b];
@@ -104,52 +103,36 @@ const nearest = (list, x, f = e => e) => {  // sorted list: the entry nearest x
   return Math.abs(f(list[lo]) - x) <= Math.abs(f(list[hi]) - x) ? list[lo] : list[hi];
 };
 const clock = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, "0")}`;
-const pad5 = s => "s" + String(s).padStart(5, "0") + ".jpg";
 
 async function load(k) {
   key = k;
   M = await (await fetch(`/meta/${k}`)).json();
   $("stage").innerHTML = M.keys.map(x => `<option${x === k ? " selected" : ""}>${x}</option>`).join("");
   v.src = `/video/${k}`;
-  lastOurs = -1; lastSv = null;
-  ride(); status();
+  lastSv = null; liveAt = ""; look = [0, 0]; $("ours").removeAttribute("src");
+  status();
   v.addEventListener("loadedmetadata", () => { $("seek").max = v.duration; v.currentTime = Math.max(M.s[0][0], 6); marks(); }, { once: true });
   list();
 }
 
 function status() {
-  const r = M.ride, old = M.build && M.build !== M.installed ? `, older than the installed build ${M.installed}: press L for live` : "";
-  $("status").textContent = (live ? `live stage (${M.installed})` : (r ? `stage video ${r.fps} fps` : `${M.frames.length} stage stills`) + ` (${M.build || "none rendered"}${old})`)
-    + `, ${M.sv.length} Street View panoramas`;
+  $("status").textContent = `stage build ${M.installed}, ${M.sv.length} Street View panoramas`;
 }
-async function liveLoop() {  // the live pane: one frame after another at the playhead, as fast as the viewer renders them
+async function liveLoop() {  // our stage: one frame after another at the playhead, as fast as the viewer renders them
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   let n = 0, since = performance.now();
   for (;;) {
-    if (!live || !shown[0] || !M || !v.readyState) { await sleep(150); continue; }
+    if (!shown[0] || !M || !v.readyState) { await sleep(150); continue; }
     const s = interp(M.s, v.currentTime, 0, 1), at = `${key}?s=${s.toFixed(2)}&yaw=${look[0]}&pitch=${look[1]}`;
     if (at === liveAt) { await sleep(25); continue; }
     try {
       const r = await fetch(`/live/${at}`);
-      if (!r.ok) { const why = (await r.json()).wait; liveNote = why === "starting" ? "Starting the live viewer (about half a minute)" : "Live viewer: " + why; await sleep(1000); continue; }
+      if (!r.ok) { const why = (await r.json()).wait; liveNote = why === "starting" ? "Starting the stage viewer (about half a minute)" : "Stage viewer: " + why; await sleep(1000); continue; }
       const url = URL.createObjectURL(await r.blob());
       $("ours").src = url; if (liveUrl) URL.revokeObjectURL(liveUrl); liveUrl = url; liveAt = at; liveNote = "";
       if (++n === 10) { liveFps = 10000 / (performance.now() - since); n = 0; since = performance.now(); }
-    } catch (e) { liveNote = "Live viewer: no answer from the server"; await sleep(1000); }
+    } catch (e) { liveNote = "Stage viewer: no answer from the server"; await sleep(1000); }
   }
-}
-function ride() {  // the stage's ride-along video on the onboard's clock, when rendered; the stills until then
-  const r = live ? null : M.ride;
-  o.hidden = !r; $("ours").hidden = !!r;
-  if (r && o.dataset.v !== `${M.build}-${r.v}`) { o.dataset.v = `${M.build}-${r.v}`; o.src = `/ride/${key}/${M.build}?v=${r.v}`; }
-  if (!r) { o.removeAttribute("src"); delete o.dataset.v; }
-}
-function follow() {  // keeps the stage video on the onboard's second
-  if (!o.readyState) return;
-  if (o.playbackRate !== v.playbackRate) o.playbackRate = v.playbackRate;
-  const t = Math.min(v.currentTime, (o.duration || 1e9) - 0.05), off = Math.abs(o.currentTime - t);
-  if (v.paused || v.seeking) { if (!o.paused) o.pause(); if (off > 0.02 && !o.seeking) o.currentTime = t; }
-  else { if (o.paused) o.play().catch(() => {}); if (off > 0.15 * Math.max(1, v.playbackRate) && !o.seeking) o.currentTime = t; }
 }
 function tick() {
   if (M && v.readyState) {
@@ -158,21 +141,9 @@ function tick() {
     $("rt").textContent = clock(t); $("rs").textContent = s.toFixed(0); $("rm").textContent = m.toFixed(0);
     $("rsec").textContent = Math.floor(s / 500);
     $("at").textContent = `${clock(t)} · s ${s.toFixed(0)}`;
-    if (shown[0] && live) {
-      $("n0").textContent = liveAt.startsWith(key + "?") ? "" : liveNote || "Starting the live viewer";
-      $("i0").textContent = `live, s ${s.toFixed(0)}` + (look[0] || look[1] ? `, looking ${Math.abs(look[0])}° ${look[0] < 0 ? "left" : "right"}${look[1] ? ", " + Math.abs(look[1]) + "° " + (look[1] > 0 ? "up" : "down") : ""}` : "") + (v.paused ? "" : `, ${liveFps.toFixed(0)} fps`);
-    }
-    else if (shown[0] && M.ride) { follow(); $("n0").textContent = ""; $("i0").textContent = `s ${s.toFixed(0)}`; }
-    else if (shown[0]) {
-      const f = nearest(M.frames, s);
-      if (f === null) $("n0").textContent = "No stage frames rendered yet";
-      else if (f !== lastOurs) {
-        lastOurs = f; $("n0").textContent = "";
-        $("ours").src = `/ours/${key}/${M.build}/${pad5(f)}`;
-        const i = M.frames.indexOf(f);
-        for (const g of M.frames.slice(i + 1, i + 4)) new Image().src = `/ours/${key}/${M.build}/${pad5(g)}`;
-      }
-      if (f !== null) $("i0").textContent = `frame at s ${f}` + (Math.abs(f - s) > 15 ? ` (${Math.abs(f - s).toFixed(0)} m off)` : "");
+    if (shown[0]) {
+      $("n0").textContent = liveAt.startsWith(key + "?") ? "" : liveNote || "Starting the stage viewer";
+      $("i0").textContent = `s ${s.toFixed(0)}` + (look[0] || look[1] ? `, looking ${Math.abs(look[0])}° ${look[0] < 0 ? "left" : "right"}${look[1] ? ", " + Math.abs(look[1]) + "° " + (look[1] > 0 ? "up" : "down") : ""}` : "") + (v.paused ? "" : `, ${liveFps.toFixed(0)} fps`);
     }
     if (shown[1]) {
       const e = nearest(M.sv, m, e => e.m), d = e ? Math.abs(e.m - m) : 0;  // always the nearest panorama there is
@@ -218,14 +189,13 @@ function save() {
   const text = $("text").value.trim();
   if (!text) return;
   const t = v.currentTime;
-  post({ add: { t, s: interp(M.s, t, 0, 1), m: interp(M.m, t, 0, 1), text, build: M.build } });
+  post({ add: { t, s: interp(M.s, t, 0, 1), m: interp(M.m, t, 0, 1), text, build: M.installed } });
   $("text").value = ""; $("text").blur();
 }
 
-const toggle = i => { shown[i] = !shown[i]; $("p" + i).classList.toggle("on", shown[i]); $("pane" + i).classList.toggle("off", !shown[i]); lastOurs = -1; lastSv = null; };
+const toggle = i => { shown[i] = !shown[i]; $("p" + i).classList.toggle("on", shown[i]); $("pane" + i).classList.toggle("off", !shown[i]); lastSv = null; };
 const play = () => v.paused ? v.play() : v.pause();
-const setLive = on => { live = on; $("live").classList.toggle("on", on); liveAt = ""; lastOurs = -1; look = [0, 0]; if (on) { o.pause(); $("ours").removeAttribute("src"); } ride(); status(); };
-const turn = (yaw, pitch) => { if (live) look = yaw === null ? [0, 0] : [Math.max(-180, Math.min(180, look[0] + yaw)), Math.max(-30, Math.min(40, look[1] + pitch))]; };
+const turn = (yaw, pitch) => { look = yaw === null ? [0, 0] : [Math.max(-180, Math.min(180, look[0] + yaw)), Math.max(-30, Math.min(40, look[1] + pitch))]; };
 const jump = dt => { v.currentTime = Math.min(Math.max(v.currentTime + dt, 0), v.duration || 0); };
 const move = ds => { v.currentTime = interp(M.s, interp(M.s, v.currentTime, 0, 1) + ds, 1, 0); };
 const rate = step => { const r = $("rate"); r.selectedIndex = Math.min(Math.max(r.selectedIndex + step, 0), r.options.length - 1); v.playbackRate = +r.value; };
@@ -233,7 +203,6 @@ const rate = step => { const r = $("rate"); r.selectedIndex = Math.min(Math.max(
 [0, 1, 2].forEach(i => $("p" + i).onclick = () => toggle(i));
 $("mute").onclick = () => { v.muted = !v.muted; $("mute").classList.toggle("on", v.muted); $("mute").textContent = v.muted ? "Muted" : "Sound on"; };
 $("play").onclick = play;
-$("live").onclick = () => setLive(!live);
 v.onplay = v.onpause = () => { $("play").firstChild.textContent = v.paused ? "Play" : "Pause"; };
 $("seek").oninput = () => { v.currentTime = +$("seek").value; };
 $("seek").onchange = () => $("seek").blur();
@@ -259,7 +228,6 @@ document.onkeydown = e => {
   else if (k === ".") move(10);
   else if (k === "1" || k === "2" || k === "3") toggle(+k - 1);
   else if (k === "n" || k === "N") { v.pause(); $("text").focus(); }
-  else if (k === "l" || k === "L") setLive(!live);
   else if (k === "a" || k === "A") turn(-15, 0);
   else if (k === "d" || k === "D") turn(15, 0);
   else if (k === "w" || k === "W") turn(0, 5);
@@ -268,13 +236,10 @@ document.onkeydown = e => {
   else return;
   e.preventDefault();
 };
-setInterval(async () => {  // frames still being rendered show up without a reload
+setInterval(async () => {  // a rebuild, or more Street View, shows up without a reload
   if (!key) return;
   const m = await (await fetch(`/meta/${key}`)).json();
-  if (m.build !== M.build || m.frames.length !== M.frames.length || m.sv.length !== M.sv.length || (m.ride && m.ride.v) !== (M.ride && M.ride.v)) {
-    M.frames = m.frames; M.build = m.build; M.sv = m.sv; M.ride = m.ride; M.installed = m.installed; lastOurs = -1; lastSv = null;
-    ride(); status();
-  }
+  if (m.installed !== M.installed || m.sv.length !== M.sv.length) { M.installed = m.installed; M.sv = m.sv; lastSv = null; liveAt = ""; status(); }
 }, 15000);
 load(new URLSearchParams(location.search).get("stage") || "theux").then(tick);
 liveLoop();

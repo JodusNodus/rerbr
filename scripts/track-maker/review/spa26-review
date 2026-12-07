@@ -4,11 +4,9 @@
 Our stage | Street View | the onboard video, on the video's clock: each pane can be shown or hidden, and a note is
 saved at the video's second with its driveline s and route metre.
 - video: ~/rerbr-tracks/spa26-KEY/reference/onboard-720p.mp4;
-- our stage: spa26-review-ride's ride.mp4 on the video's clock (~/rerbr-tracks/review-frames/KEY-<build stamp>/, the newest
-  folder), else the stills by spa26-review-frames (sNNNNN.jpg there);
 - Street View: reference/review-sv.json by spa26-review-sv (cached images only, nothing is fetched here);
 - notes: ~/rerbr-tracks/spa26-KEY/review-notes.json.
-- our stage, live: one headless viewer of the installed stage, started on the first /live request (through the slot,
+- our stage: one headless viewer of the installed stage, started on the first /live request (through the slot,
   SLOT_GB 8) and stopped after LIVE_IDLE s without one; each request renders the driver's view at a driveline s (and a
   look to the side), so the pane follows the playhead on the build that is installed now, nothing rendered ahead.
   REVIEW_VIEWER names another viewer than staging's (it must take `.rgb` shots with `keep`).
@@ -133,11 +131,6 @@ class Live:
 LIVE = Live()
 
 
-def frames_dir(key):
-    d = sorted((ROOT / "review-frames").glob(f"{key}-*"), key=lambda p: p.stat().st_mtime)
-    return d[-1] if d else None
-
-
 def notes_path(key):
     return ROOT / f"spa26-{key}/review-notes.json"
 
@@ -149,16 +142,12 @@ def notes(key):
 
 def meta(key):
     ref = ROOT / f"spa26-{key}/reference"
-    fd = frames_dir(key)
     sv = ref / "review-sv.json"
     return {
         "key": key, "keys": KEYS,
         "s": json.load(open(ref / "alignment-dl.json"))["map"],  # [video second, driveline s]
         "m": json.load(open(ref / "alignment.json"))["map"],     # [video second, route metre]
-        "frames": sorted(int(f.name[1:6]) for f in fd.glob("s[0-9]*.jpg") if ".tmp" not in f.name) if fd else [],
-        "build": fd.name if fd else None,
-        "installed": f"{key}-{installed(key)}",  # the build on disk now: the live pane shows it, a ride video may be older
-        "ride": dict(json.load(open(fd / "ride.json")), v=int((fd / "ride.mp4").stat().st_mtime)) if fd and (fd / "ride.mp4").exists() and (fd / "ride.json").exists() else None,
+        "installed": f"{key}-{installed(key)}",  # the build on disk now, which the stage pane shows
         "sv": [e for e in json.load(open(sv)) if e.get("file")] if sv.exists() else [],
         "notes": notes(key),
     }
@@ -220,8 +209,6 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(meta(key))
         if p[0] == "video":
             return self.file(ROOT / f"spa26-{key}/reference/onboard-720p.mp4", "video/mp4")
-        if p[0] == "ours" and len(p) == 4 and re.fullmatch(rf"{key}-[\d-]+", p[2]) and re.fullmatch(r"s\d{5}\.jpg", p[3]):
-            return self.file(ROOT / "review-frames" / p[2] / p[3], "image/jpeg")
         if p[0] == "live":
             q = dict(x.split("=", 1) for x in self.path.partition("?")[2].split("&") if "=" in x)
             try:
@@ -229,8 +216,6 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError, OSError) as e:
                 jpeg, why = None, str(e)
             return self.send(jpeg, "image/jpeg") if jpeg else self.send({"wait": why}, code=503)
-        if p[0] == "ride" and len(p) == 3 and re.fullmatch(rf"{key}-[\d-]+", p[2]):
-            return self.file(ROOT / "review-frames" / p[2] / "ride.mp4", "video/mp4", "no-cache")
         if p[0] == "sv" and len(p) == 3 and re.fullmatch(r"[\w-]+\.jpg", p[2]):
             return self.file(SV / p[2], "image/jpeg")
         self.send({"error": "not found"}, code=404)
