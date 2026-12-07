@@ -53,6 +53,8 @@ fn moss(c: [u8; 3], amount: f64) -> [u8; 3] {
 }
 
 impl<'a> Wear<'a> {
+    /// `hand`: the wall colour is a hand edit's, drawn as its one tone (no drift): see [`super::make`].
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         tones: &'a mut Tones,
         palette: &'a [u8],
@@ -61,6 +63,7 @@ impl<'a> Wear<'a> {
         uv_wall: [f32; 2],
         uv_roof: [f32; 2],
         shape: &Shape,
+        hand: bool,
     ) -> Wear<'a> {
         let seed = wear::id_seed(id);
         let colour = |uv: [f32; 2]| colour_at(palette, uv);
@@ -77,7 +80,11 @@ impl<'a> Wear<'a> {
                 } else {
                     0
                 };
-                tones.drifted(base, 0.045 * f64::from((house + facade).clamp(-3, 3)), 0.03 * warm)
+                if hand {
+                    tones.index(base)
+                } else {
+                    tones.drifted(base, 0.045 * f64::from((house + facade).clamp(-3, 3)), 0.03 * warm)
+                }
             })
             .collect();
         // The roof: a tone per slope (additive too, slates are dark), moss on those facing north.

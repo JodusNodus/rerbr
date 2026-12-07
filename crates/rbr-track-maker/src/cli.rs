@@ -1647,6 +1647,14 @@ fn make_buildings(
         "buildings: {} OSM and {} LiDAR-only drawn ({} gabled, {} flat, {} of default height, {} colliding); {} dropped for the road, {} without ground; ground offset (class 2 - stage) median {:+.2} m; {} triangles",
         set.osm, set.lidar_only, set.gabled, set.flat, set.defaulted, set.colliding, set.dropped_near_road, set.no_ground, set.ground_offset, set.drawn.len()
     );
+    if set.detail {
+        say!(
+            "buildings: {} of {} tones in hand colours, {} taken in all",
+            set.hand_tones,
+            crate::wear::CAPACITY,
+            set.tones.colours.len()
+        );
+    }
     for (id, d) in &set.dropped_ids {
         say!("buildings: {id} dropped, {d:+.1} m from the road's half width");
     }

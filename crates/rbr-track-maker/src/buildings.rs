@@ -1797,6 +1797,8 @@ pub struct Set {
     pub extra: Vec<[u8; 3]>,
     /// The wear tones of the detail look (drifted wall and roof colours, worn paint), painted by [`palette_with_tones`].
     pub tones: Tones,
+    /// Of `tones`, the hand colours' (the first ones).
+    pub hand_tones: usize,
 }
 
 pub struct Context<'a> {
@@ -1958,6 +1960,15 @@ pub fn make(footprints: &[Footprint], cloud: &Cloud, ctx: &Context) -> Set {
     let mut set = Set { detail: ctx.detail, ..Default::default() };
     let mut offsets = Vec::new();
     let mut palette = (0, palette_with_detail(&[]).2);
+    // The hand colours take the first tones, one each, exact: the palette holds `wear::CAPACITY` and a full one gives the
+    // nearest there is, so a late hand colour drew another building's (Theux s4695: zz-theux09's brown brick #5a443b drew
+    // grey [49, 52, 54], 148 of 148 tones taken on a 0.35 km piece). Sorted: the same build gives the same palette.
+    if ctx.detail {
+        let hand: std::collections::BTreeSet<[u8; 3]> =
+            ctx.styles.values().filter_map(|s| s.rgb()).map(albedo).collect();
+        hand.into_iter().for_each(|c| _ = set.tones.index(c));
+        set.hand_tones = set.tones.colours.len();
+    }
     for f in footprints {
         // The road's edge: any ring point (every 2 m) nearer than the width's half plus the clearance drops it.
         let n = f.ring.len();
@@ -2094,9 +2105,14 @@ pub fn make(footprints: &[Footprint], cloud: &Cloud, ctx: &Context) -> Set {
         if palette.0 != set.extra.len() {
             palette = (set.extra.len(), palette_with_detail(&set.extra).2);
         }
+        // A wall in a hand colour (its own swatch, not a stone wall the colour left alone) takes that colour's tone.
+        let hand = style
+            .and_then(ed::Style::rgb)
+            .and_then(|c| set.extra.iter().position(|&x| x == albedo(c)))
+            .is_some_and(|i| swatch((EXTRA_BASE + i).min(255)) == uv_wall);
         let mut wear = ctx
             .detail
-            .then(|| worn::Wear::new(&mut set.tones, &palette.1, f.id, f.ring.len(), uv_wall, uv_roof, &shape));
+            .then(|| worn::Wear::new(&mut set.tones, &palette.1, f.id, f.ring.len(), uv_wall, uv_roof, &shape, hand));
         let Some(mut m) = mesh(
             &f.ring,
             &shape,
@@ -2350,6 +2366,40 @@ mod tests {
         let (c, u, h) = min_rect(&pts).unwrap();
         assert!((c[0] - 10.).abs() < 1e-9 && (c[1] - 3.).abs() < 1e-9 && (u[0].abs() - 1.).abs() < 1e-9);
         assert!((h[0] - 10.).abs() < 1e-9 && (h[1] - 3.).abs() < 1e-9);
+    }
+
+    #[test]
+    fn hand_colours_take_the_first_tones_exact_before_the_generated_houses() {
+        let ground = |_: f64, _: f64| Some(100.);
+        let line = Line::new((0..=400).map(|i| [f64::from(i), 0., 0.]).collect(), vec![4.5; 401]);
+        // Three hundred generated houses first (their drifted tones), then the hand one, in a colour drifts never make.
+        let mut all: Vec<Footprint> = (0..300)
+            .map(|k| {
+                let at = rect(f64::from(k % 75) * 5., 20. + f64::from(k / 75) * 8., 4., 4.);
+                Footprint { id: 100 + i64::from(k), ..footprint(at) }
+            })
+            .collect();
+        all.push(footprint(rect(30., 60., 10., 6.)));
+        let seen = [0x5a, 0x43, 0x30];
+        let style =
+            ed::Style { walls: Some(ed::Walls::Cladding), colour: Some("#5a4330".into()), ..ed::Style::default() };
+        let styles = HashMap::from([(5, style)]);
+        let ctx = Context {
+            line: &line,
+            half: &[],
+            ground: &ground,
+            colour: &|_| None,
+            styles: &styles,
+            surf: false,
+            detail: true,
+        };
+        let set = make(&all, &Cloud::default(), &ctx);
+        assert!(set.tones.colours.len() > 20);
+        assert_eq!((set.hand_tones, set.tones.colours[0]), (1, albedo(seen)));
+        // Its walls draw that tone, no drifted copy of it was asked for.
+        assert!(set.drawn.iter().any(|t| t.uv[0] == wear::uv(0, 8.)));
+        let near = |c: &[u8; 3]| (0..3).all(|k| (i32::from(c[k]) - i32::from(albedo(seen)[k])).abs() <= 4);
+        assert_eq!(set.tones.colours.iter().filter(|c| near(c)).count(), 1);
     }
 
     #[test]
