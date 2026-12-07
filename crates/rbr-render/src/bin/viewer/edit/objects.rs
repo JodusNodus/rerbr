@@ -76,7 +76,6 @@ pub struct Objects {
     pub barriers: Vec<Way>,
     pub rails: Vec<Way>,
     pub fences: Vec<Way>,
-    pub edit_lines: Vec<Way>,
     pub props: Vec<Prop>,
     pub models: Vec<Prop>,
     pub lamps: Vec<[f64; 2]>,
@@ -189,7 +188,6 @@ impl Objects {
             barriers: ways("barriers"),
             rails: ways("rails"),
             fences: ways("fences"),
-            edit_lines: ways("edit_lines"),
             props: props("props"),
             models: v["models"]
                 .as_array()
@@ -223,15 +221,6 @@ impl Objects {
         })
     }
 
-    /// Whether the dump holds anything at all (an old labels-era file has buildings and trees only).
-    pub fn is_empty(&self) -> bool {
-        self.buildings.is_empty()
-            && self.plants.is_empty()
-            && self.barriers.is_empty()
-            && self.props.is_empty()
-            && self.poles.is_empty()
-    }
-
     /// The label of a building: its OSM way id, or `lidar` and the cluster's number (as `labels` names it).
     pub fn building_name(id: i64) -> String {
         if id > 0 {
@@ -239,25 +228,6 @@ impl Objects {
         } else {
             format!("lidar {}", -id)
         }
-    }
-
-    /// Counts per layer (the map reply's `drawn`).
-    pub fn counts(&self) -> Vec<(&'static str, usize)> {
-        vec![
-            ("buildings", self.buildings.len()),
-            ("trees", self.plants.len()),
-            ("barriers", self.barriers.len()),
-            ("rails", self.rails.len()),
-            ("fences", self.fences.len()),
-            ("edit_lines", self.edit_lines.len()),
-            ("props", self.props.len()),
-            ("models", self.models.len()),
-            ("lamps", self.lamps.len()),
-            ("poles", self.poles.len()),
-            ("wires", self.wires.len()),
-            ("tufts", self.tufts.len()),
-            ("strips", self.strips.len()),
-        ]
     }
 }
 
@@ -320,7 +290,6 @@ mod tests {
         assert_eq!((o.poles[0].e, o.poles[0].pylon), (30., false));
         assert_eq!(o.tufts[0].model.as_str(), "grass");
         assert!(o.rails.is_empty() && o.wires.is_empty());
-        assert!(!o.is_empty());
     }
 
     #[test]

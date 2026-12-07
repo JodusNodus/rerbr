@@ -1,4 +1,4 @@
-//! The stage's driveline as the review's rail: the camera positions along it and the `--camera` strings.
+//! The stage's driveline as a rail: the camera positions along it and the `--camera` strings.
 
 use glam::Vec3;
 use rbr_render::camera::FreeFly;
@@ -58,11 +58,6 @@ impl Line {
         s.clamp(a, b)
     }
 
-    /// `s` moved by `delta`, held within the line.
-    pub fn step(&self, s: f64, delta: f64) -> f64 {
-        self.clamp(s + delta)
-    }
-
     /// The point (physics frame) at `s`, interpolated, the ends held (as numpy's interp).
     pub fn at(&self, s: f64) -> [f64; 3] {
         let s = self.clamp(s);
@@ -102,11 +97,4 @@ impl Line {
 pub fn camera_string(camera: &FreeFly) -> String {
     let (p, f) = (camera.position, camera.forward());
     format!("{:.3},{:.3},{:.3},{:.5},{:.5},{:.5}", p.x, p.y, p.z, f.x, f.y, f.z)
-}
-
-/// The camera of a `--camera` string.
-pub fn parse_camera(text: &str) -> Option<FreeFly> {
-    let v: Vec<f32> = text.split(',').map(|v| v.trim().parse().ok()).collect::<Option<_>>()?;
-    let [ex, ey, ez, fx, fy, fz] = v[..] else { return None };
-    Some(FreeFly::looking_along(Vec3::new(ex, ey, ez), Vec3::new(fx, fy, fz)))
 }

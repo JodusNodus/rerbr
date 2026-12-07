@@ -101,15 +101,6 @@ pub fn available(data: Option<&MapData>) -> Vec<Backdrop> {
     out
 }
 
-/// The next offered backdrop after `current` (B cycles them in order); an unknown one restarts the cycle.
-pub fn next(current: Backdrop, data: Option<&MapData>) -> Backdrop {
-    let offered = available(data);
-    match offered.iter().position(|&b| b == current) {
-        Some(i) => offered[(i + 1) % offered.len()],
-        Option::None => offered[0],
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -126,12 +117,8 @@ mod tests {
     }
 
     #[test]
-    fn cycling_offers_what_the_cache_holds() {
+    fn the_cache_offers_the_stage_and_plain_backdrops_at_least() {
         assert_eq!(available(Option::None), [Backdrop::Stage, Backdrop::None]);
-        assert_eq!(next(Backdrop::Stage, Option::None), Backdrop::None);
-        assert_eq!(next(Backdrop::None, Option::None), Backdrop::Stage);
-        // An unknown current backdrop restarts the cycle.
-        assert_eq!(next(Backdrop::Ortho, Option::None), Backdrop::Stage);
     }
 
     #[test]

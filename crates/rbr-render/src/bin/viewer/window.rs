@@ -1,11 +1,9 @@
 //! The window: its event loop, and each frame of the drive or the free-fly camera.
 
-mod edit;
 mod feed;
 mod frame;
 mod input;
 mod results;
-mod review;
 mod serve;
 mod shell;
 
@@ -15,7 +13,6 @@ use crate::args::{Args, QuitFrom};
 use crate::edit::Editor;
 use crate::latency::Latency;
 use crate::pacer::Pacer;
-use crate::review::Review;
 use crate::scene::Scene;
 use crate::shown::{self};
 use crate::triple::{CurvedCache, Side};
@@ -201,10 +198,8 @@ pub struct App {
     went: Option<Instant>,
     /// When the live race was first seen over (`--quit-after end+S`).
     ended: Option<Instant>,
-    /// The edit mode (`--edit`): the stage's edits, placed with the pointer ([`edit`]).
+    /// The stage's edits (`--edit`): what the serve `edit` command changes ([`edit`]).
     edit: Option<Editor>,
-    /// The review mode (`--review`): comments pinned along the stage's driveline ([`review`]).
-    review: Option<Review>,
     /// `--serve`: the socket's commands, run between frames ([`serve`]).
     serve: Option<serve::Hosted>,
     /// The live drive's pause menu, while it is open (the drive is paused).
@@ -230,7 +225,6 @@ impl App {
         running: Running,
         data: Data,
         edit: Option<Editor>,
-        review: Option<Review>,
     ) -> App {
         let view = scene.cameras.start_view(args.view);
         let ffb = args.ffb.clone();
@@ -344,7 +338,6 @@ impl App {
             went: None,
             ended: None,
             edit,
-            review,
             serve: None,
             menu: None,
             demo: None,
@@ -409,9 +402,6 @@ impl ApplicationHandler for App {
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
         let events = perf_log::span("window events");
-        if self.edit_event(&event) || self.review_event(&event) {
-            return;
-        }
         match event {
             WindowEvent::CloseRequested => {
                 self.finish_ghost();
@@ -521,12 +511,6 @@ impl ApplicationHandler for App {
 
     fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
         let _events = perf_log::span("window events");
-        if let DeviceEvent::MouseMotion { delta: (dx, dy) } = &event {
-            // The edit mode's middle-mouse navigation takes the motion first.
-            if self.edit_motion(*dx, *dy) {
-                return;
-            }
-        }
         if let (true, DeviceEvent::MouseMotion { delta: (dx, dy) }) = (self.looking, &event) {
             let (yaw, pitch) = (
                 *dx as f32 * LOOK_SENSITIVITY,

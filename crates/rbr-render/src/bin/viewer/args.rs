@@ -62,23 +62,17 @@ pub struct Args {
     /// `--video-span FROM,TO`: only the game seconds in `[FROM, TO]` are encoded (the render stops after TO).
     pub video_span: Option<(f32, f32)>,
     pub camera: Option<FreeFly>,
-    /// `--edit FILE`: the edit mode (`crate::edit`) on a track-maker stage, the stage's edits in FILE.
+    /// `--edit FILE` (with `--serve`): the stage's edits in FILE, which the socket's `edit` command changes and saves
+    /// (`crate::edit`).
     pub edit: Option<PathBuf>,
-    /// `--review FILE`: the review mode (`crate::review`) on a track-maker stage, the comments in FILE.
-    pub review: Option<PathBuf>,
-    /// `--review-pin S[@X,Y][=TEXT]` / `--review-pin #ID=TEXT` (with `--screenshot`): a headless pin at line position S
-    /// (at the pixel X,Y of its 1280x720 view), or the text of comment ID; the review's scripted seam.
-    pub review_pins: Vec<String>,
     /// `--serve SOCKET`: a Unix socket taking JSON-line commands (`crate::serve`); `--headless` without a window, `--watch`
     /// reloading the stage when its folder changes.
     pub serve: Option<PathBuf>,
     pub headless: bool,
     pub watch: bool,
-    /// `--props-index FILE`: the props library's index the edit mode's palette lists (with `--edit`).
+    /// `--props-index FILE`: the props library's index, for the library models `shot` draws (with `--edit`).
     pub props_index: Option<PathBuf>,
-    /// `--tree-set FILE`: the tree-set manifest whose entries the edit mode's Tree tool suggests (with `--edit`).
-    pub tree_set: Option<PathBuf>,
-    /// `--map-data DIR`: the track-maker stage's project folder for the edit mode's map imagery (the orthophoto,
+    /// `--map-data DIR`: the track-maker stage's project folder for the `map` command's imagery (the orthophoto,
     /// the LiDAR backdrop and the OSM overlay); else the installed stage's `tm-build.json` `source` names it.
     pub map_data: Option<PathBuf>,
     /// `--flyby AHEAD,SIDE,HEIGHT`: the screenshot's camera stands that far ahead of the car, to its right and above it
@@ -294,13 +288,10 @@ impl Default for Args {
             video_span: None,
             camera: None,
             edit: None,
-            review: None,
-            review_pins: Vec::new(),
             serve: None,
             headless: false,
             watch: false,
             props_index: None,
-            tree_set: None,
             map_data: None,
             flyby: None,
             size: None,
@@ -380,14 +371,12 @@ pub const USAGE: &str = "usage: RBR_DATA=<install> [RBR_PATCH=<patch>] viewer [S
               --bindings INI  --ghost FILE  --save-ghost FILE  --best-ghost FILE  --ghost-weather WORDS
               --car-gearbox synchro|dog|sequential  --grind-sound WAV  --car-lock DEG
               --save-replay FILE (with --live)  --replay FILE [ARGS...] (watches a replay, extras override)
-  edit:       --edit FILE  (a track-maker stage folder's track-1_M: fly (WASD, Space/C, Shift, right-drag), place props and
-              removal discs into FILE, the edits `rbr-track-maker build --edits` applies; --camera sets the start)
-              --props-index FILE  (with --edit: the props library's index, `rbr-track-maker props-index`, for Library model)
-              --tree-set FILE  (with --edit: the tree-set manifest whose entries the Tree tool suggests)
-              --map-data DIR  (with --edit: the stage's project folder for the map's ortho, LiDAR and OSM layers)
-  review:     --review FILE  (a track-maker stage folder's track-1_M: walk its driveline, pin comments with shots into FILE; fov 75)
-              --review-pin S[@X,Y][=TEXT]  --review-pin #ID=TEXT  (with --screenshot: pins and edits without a window)
-  serve:      --serve SOCKET [--headless] [--watch]  (JSON-line commands on a Unix socket: goto, camera, shot, reload, load, state, quit)
+  edit:       --edit FILE  (with --serve: a track-maker stage folder's track-1_M; the socket's `edit` command changes and
+              saves the edits in FILE, the edits `rbr-track-maker build --edits` applies)
+              --props-index FILE  (with --edit: the props library's index, `rbr-track-maker props-index`, for the library
+              models `shot` draws)
+              --map-data DIR  (with --edit: the stage's project folder for the `map` command's ortho, LiDAR and OSM layers)
+  serve:      --serve SOCKET [--headless] [--watch]  (JSON-line commands on a Unix socket: goto, camera, shot, map, objects, where, edit, reload, load, state, quit)
   view:       --view NAME  --cameras INI  --fov DEG  --chase-fov DEG  --camera EX,EY,EZ,FX,FY,FZ  --flyby AHEAD,SIDE,HEIGHT  --size WxH  --fullscreen  --look-back
               --triple DIAGONAL,BEZEL,DISTANCE[,ANGLE|auto] (inches, mm, cm, degrees)  --triple-monitors LEFT,CENTRE,RIGHT
               --curved DIAGONAL,RADIUS,DISTANCE (inches, mm, cm)  --screen-aspect W:H|DECIMAL
@@ -422,7 +411,6 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
     let mut a = Args::default();
     // Parsed into `a.screens`, `a.enhance` and `a.codriver_mod` after the loop.
     let (mut triple, mut curved) = (None, None);
-    let mut fov_given = false;
     let mut enhance = Enhance::default();
     let mut mirrors = false;
     let (mut mirrors_rate, mut reflection_rate, mut reflection_scale) = (None, None, None);
@@ -538,14 +526,11 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                 };
                 a.camera = Some(FreeFly::looking_along(Vec3::new(ex, ey, ez), Vec3::new(fx, fy, fz)));
             }
-            "--review" => a.review = Some(PathBuf::from(args.next().ok_or("--review needs a file")?)),
             "--serve" => a.serve = Some(PathBuf::from(args.next().ok_or("--serve needs a socket path")?)),
             "--headless" => a.headless = true,
             "--watch" => a.watch = true,
-            "--review-pin" => a.review_pins.push(args.next().ok_or("--review-pin needs S[@X,Y][=TEXT]")?),
             "--edit" => a.edit = Some(PathBuf::from(args.next().ok_or("--edit needs a file")?)),
             "--props-index" => a.props_index = Some(PathBuf::from(args.next().ok_or("--props-index needs a file")?)),
-            "--tree-set" => a.tree_set = Some(PathBuf::from(args.next().ok_or("--tree-set needs a file")?)),
             "--map-data" => a.map_data = Some(PathBuf::from(args.next().ok_or("--map-data needs a folder")?)),
             "--flyby" => {
                 let value = args.next().ok_or("--flyby needs ahead,side,height")?;
@@ -566,7 +551,6 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                 let degrees: f32 = degrees
                     .ok_or_else(|| format!("--fov {value}: needs {} to {} degrees", range.start(), range.end()))?;
                 a.fov = degrees.to_radians();
-                fov_given = true;
             }
             "--chase-fov" => {
                 let value = args.next().ok_or("--chase-fov needs degrees")?;
@@ -861,10 +845,6 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
             }
         }
     }
-    // The review's default is the driver's view of `shots.py`.
-    if a.review.is_some() && !fov_given {
-        a.fov = crate::review::FOV.to_radians();
-    }
     a.screens = match (triple, curved) {
         (Some(_), Some(_)) => return Err("--curved takes no --triple".to_owned()),
         (None, Some(_)) if a.triple_monitors.is_some() => return Err("--curved takes no --triple-monitors".to_owned()),
@@ -934,20 +914,16 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
         ..enhance
     };
     a.codriver_mod = choice.resolve();
-    if a.review.is_some() && a.edit.is_some() {
-        return Err("--review and --edit are two modes: give one".to_owned());
-    }
-    if !a.review_pins.is_empty() && a.review.is_none() {
-        return Err("--review-pin needs --review".to_owned());
-    }
     if (a.headless || a.watch) && a.serve.is_none() {
         return Err("--headless and --watch need --serve SOCKET".to_owned());
     }
+    if a.edit.is_some() && a.serve.is_none() {
+        return Err(
+            "--edit: the editing window was removed; --edit works with --serve SOCKET (its `edit` command)".to_owned()
+        );
+    }
     if a.props_index.is_some() && a.edit.is_none() {
         return Err("--props-index needs --edit".to_owned());
-    }
-    if a.tree_set.is_some() && a.edit.is_none() {
-        return Err("--tree-set needs --edit".to_owned());
     }
     if a.map_data.is_some() && a.edit.is_none() {
         return Err("--map-data needs --edit".to_owned());
@@ -997,6 +973,12 @@ mod tests {
             assert_eq!(args.live.as_deref(), Some(live), "{name}");
         }
         let _ = std::fs::remove_file(&bindings);
+    }
+
+    #[test]
+    fn edit_works_with_serve_only() {
+        assert!(parse("track-54_E --edit e.json --serve /tmp/s.sock --headless").is_ok());
+        assert!(parse("track-54_E --edit e.json").err().is_some_and(|e| e.contains("--serve")));
     }
 
     #[test]
@@ -1069,16 +1051,6 @@ mod tests {
         for bad in ["--chase-fov 29", "--chase-fov 121", "--chase-fov wide", "--chase-fov"] {
             assert!(parse(bad).is_err(), "{bad}");
         }
-    }
-
-    #[test]
-    fn the_review_mode_starts_at_the_drivers_fov_and_excludes_the_edit_mode() {
-        let args = parse("track-54_E --review r.json --review-pin 100 --review-pin #2=text").unwrap();
-        assert_eq!(args.fov, 75.0f32.to_radians());
-        assert_eq!(args.review_pins, ["100", "#2=text"]);
-        assert_eq!(parse("track-54_E --review r.json --fov 60").unwrap().fov, 60.0f32.to_radians());
-        assert!(parse("track-54_E --review r.json --edit e.json").is_err());
-        assert!(parse("track-54_E --review-pin 100").is_err());
     }
 
     #[test]

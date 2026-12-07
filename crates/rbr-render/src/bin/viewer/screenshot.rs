@@ -2,8 +2,6 @@
 
 use crate::args::Args;
 use crate::draw::{car_lens, choose_camera, demo_hint, draw_world, readout, start_camera, update_dials};
-use crate::edit::Editor;
-use crate::review::Review;
 use crate::scene::Scene;
 use crate::triple;
 use glam::Mat4;
@@ -32,13 +30,7 @@ use std::time::{Duration, Instant};
 /// Window and screenshot size, pixels.
 pub const SIZE: (u32, u32) = (1280, 720);
 
-pub fn screenshot(
-    scene: &mut Scene,
-    args: &Args,
-    path: &Path,
-    mut edit: Option<Editor>,
-    mut review: Option<Review>,
-) -> Result<(), Box<dyn Error>> {
+pub fn screenshot(scene: &mut Scene, args: &Args, path: &Path) -> Result<(), Box<dyn Error>> {
     let Args { camera, fov, enhance, frames, time, .. } = *args;
     let view = scene.cameras.start_view(args.view);
     let menu = match (&scene.live, &args.pause_menu) {
@@ -146,14 +138,6 @@ pub fn screenshot(
         let (views, centre) = triple::views(&lens, args.screens.as_ref(), screen, args.screen_aspect);
         let view_projections: Vec<_> = views.iter().map(|&(view_projection, _)| view_projection).collect();
         let (view_projection, sky_view_projection) = views[centre];
-        if let Some(edit) = &mut edit {
-            let scale = size.1 as f32 / rbr_render::hud::REFERENCE_HEIGHT;
-            edit.set_view(view_projection, &lens, glam::Vec2::new(size.0 as f32, size.1 as f32) / scale);
-        }
-        if let Some(review) = &mut review {
-            let scale = size.1 as f32 / rbr_render::hud::REFERENCE_HEIGHT;
-            review.set_view(view_projection, glam::Vec2::new(size.0 as f32, size.1 as f32) / scale);
-        }
         // The live drive's lamps on the car; the school demo draws the player's car at the replay's pose instead.
         if let (Some(playback), None) = (&mut scene.playback, &demo) {
             playback.reverse = scene.live.as_ref().is_some_and(|live| live.hud.gear == 0);
@@ -179,9 +163,6 @@ pub fn screenshot(
             renderer.bake_probes();
             rbr_btb::phases::mark("bake: probes");
         }
-        if let (Some(review), 0) = (&mut review, shot) {
-            review.script(&args.review_pins, &mut renderer, format);
-        }
         if frames > 0 && shot == 0 {
             time_frames(&gpu, &mut renderer, format, screen, (view_projection, sky_view_projection), args)?;
         }
@@ -196,8 +177,6 @@ pub fn screenshot(
             if let Some(ride) = demo_ride {
                 demo_hint(ctx, ride);
             }
-            edit.iter_mut().for_each(|e| e.paint(ctx));
-            review.iter_mut().for_each(|r| r.paint(ctx));
         };
         let pixels = match &args.screens {
             None => {
