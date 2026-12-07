@@ -815,8 +815,12 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   `<cache>/trees/<folder>__<node>.png`.
 - Near models (`treemodel`): default voxel (≤ 1800 trunk triangles in one flat colour, ≤ 600 foliage voxels, `NEAR_VERSION`),
   within `TREE_MODEL_RANGE` 40 m and `NEAR_REACH` 20 m of the line (fill 6 m); `Method::DETAILED` (`--near-detail`: bark atlas,
-  900 voxels, ~6.6 k a model); `MESH` (solids to 15 k, foliage to 30 k, 60 k vertex stop); `REDUCED` (`REDUCED_SHARE` 0.12, quads
-  grown up to 2.2x; bump `REDUCED_VERSION`); `SHRUB`. The renderer culls placements by visibility cell, not each by distance:
+  900 voxels, ~6.6 k a model); `MESH` (trunk by quadric edge collapse to `MESH_TRUNK` 5 k, seams, boundaries and boles kept,
+  stopping short where it must, else commit 1's clustering to 15 k when lower: 18 Theux trunks stop short, median 14.7 k;
+  foliage to 15 k; `drop_inner_twigs` drops thin twigs wholly inside a full-leaf crown, innermost first, to the target; twig
+  haze 10 k; 60 k vertex stop; bump `NEAR_MESH_VERSION`); `REDUCED` (`REDUCED_SHARE` 0.10, trunk clustered to 6 k, haze 400, quads
+  grown; bump `REDUCED_VERSION`); `SHRUB`. Task 8: Theux s 2.6-3.2 km full 27.0 -> 24.0 M, reduced 4.9 -> 1.6 M placed triangles;
+  no change seen at 10 m (/tmp/spa26/bough/t8/final-10m.jpg). The renderer culls placements by visibility cell, not each by distance:
   every instance of a visible cell counts, so near reach, not range, bounds the cost.
 - Bands (`--near-mesh`, the user's rule): a tree within `ROADSIDE_BAND` 40 m of the paved edge is its mesh to `MESH_FULL` 100 m,
   the reduced mesh to `MESH_REDUCED` 200 m (was 300), two crossed cards beyond, packed from `MESH_PACKED` 300 m (`treeset::crossed_pair`); every other tree two crossed cards
