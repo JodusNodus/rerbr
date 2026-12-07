@@ -837,9 +837,9 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   the cascades. All the tree cards hidden: -0.6 ms; all cards and reduced meshes hidden: scene 9.2.
 - Edge trees (5 Dec): the bake (`trees::off_road`) dropped every tree within road half + 1 = 5.5 m of the route line, about
   2.5 m past the paved edge: Chevron 9.0-10.0/3.0-3.2 km lost 100 of 355 LiDAR trees within 8 m of the edge, the 1-3 m trunks
-  (/tmp/spa26/woods/MEASURE.md). It now drops trees as shrubs, within 3 m of the line. A stage gets them without a rebake (which could move
-  trees its hand edits stand against) by `scripts/track-maker/edge-trees.py STAGE OUT`: the baked trees unchanged plus only
-  the trees the new rule adds (a road-half-7 bake reproduces Chevron's baked trees, 4005 of 4005); 1 km about 16 s, 1.3 GB.
+  (/tmp/spa26/woods/MEASURE.md). It now drops trees as shrubs, within 3 m of the line. A rebake can move trees a stage's hand edits stand
+  against: Chevron got the new trees without one (the baked trees unchanged plus only the ones the new rule adds; a road-half-7
+  bake reproduced its baked trees, 4005 of 4005) from a one-off script, since removed.
   The 4 Dec bake's other missing edge trees (9.5-9.6 km right) are the same rule from the route line, which lies 3.5 m or more
   right of the drawn road there. In `clearing::clear` a trunk within `BLOCK_SIDE` 0.3 m of the asphalt goes, and a `fill` shrub within
   `EDGE_REACH` 8 m of the edge under a LiDAR crown of `CANOPY` 4 m+ goes (lab 9.4-10.1 km: 958).
