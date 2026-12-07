@@ -439,6 +439,13 @@ NGP keeps the torque and gate and changes the curve and output (`ngp::ffb::curve
     gravel+tarmac 0.0613 (0.0604), gravel+grass 0.0711 (0.0652); the synthetic fills 10-30 Hz where the mesh falls off
     (on tarmac 77 % of the synthetic at 10-30 Hz against 54 % of the mesh's); at the limit 0.00-0.21 %. Physics PASS
     with it on for drive2/5, drive1/2 and rsf-test1/1. Not tried on a wheel.
+  - The grain's own band (ours, 2026-12-07): the synthetic part through 5-150 Hz, NGP's part kept at 5-30 Hz (its
+    40-150 Hz is contact buzz, not road). The step records carry the force 720 times a second to the viewer's reader
+    thread and the wheel thread sends at `rate` (1000), so 150 Hz gets through (fact: `rbr-render` `Live::on_step`,
+    `rbr-input` `ffb::run`); the old "a frame's force" limit is NGP's, which emits once per drawn frame. drive1/2
+    tarmac, above 8 m/s, both fronts on tarmac, the texture column of `--steer-breakdown`: median rms of 0.25 s
+    windows 3.73 to 3.89 (+4 %), share above 30 Hz 0.20 to 0.24; physics PASS (gate). Small because ISO A/B tarmac
+    is fine-grained at millimetres: the grain's level, not its band, holds tarmac back. Not tried on a wheel.
 
 NGP 7.5.779's device calls (RSS1 EFF1 of drive1/2; ours in `rbr_input::ffb::Wheel`): the exe's `CreateFFB`
 (`DIEFF_CARTESIAN | DIEFF_OBJECTIDS`, axes `0x1000002`, `0x1000102`, gain 10000, infinite); NGP's thread only

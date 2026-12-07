@@ -1,7 +1,9 @@
 //! `--ffb-surface W` (ours, a trial; `notes/ngp.md` "Force feedback"): the road's texture added to the force from the
-//! tyres. Two parts share one band and one soft limit: NGP's own front-wheel torque parts about the steering axis
-//! (their braking, drive and vertical forces, `steer_parts`), which carry the ground's roughness down to what the
-//! physics mesh resolves, and a synthetic road profile below the mesh's resolution, which the mesh cannot carry. The
+//! tyres. Two parts, each through its own band, share one soft limit: NGP's own front-wheel torque parts about the
+//! steering axis (their braking, drive and vertical forces, `steer_parts`), which carry the ground's roughness down to
+//! what the physics mesh resolves, at [`LOW_HZ`]-[`HIGH_HZ`] (above it NGP's torque carries contact buzz, not road),
+//! and a synthetic road profile below the mesh's resolution, which the mesh cannot carry, at [`LOW_HZ`]-
+//! [`GRAIN_HIGH_HZ`]: the force reaches the wheel every physics step (720 a second), so the fine grain gets through. The
 //! mesh already holds the long waves (its median triangle edge is 2.5 m on track-11_O, 41_M and 54_E, measured
 //! in-repo), so the synthetic profile holds only wavelengths under 2 m and the mesh's own bumps are not doubled.
 //! Its spectrum follows ISO 8608: displacement PSD `G_d(n) = G_d(n0) (n/n0)^-2`, `n0 = 0.1` cycles/m. Reads the memory,
@@ -18,9 +20,13 @@ use rbr_step::runner::CAR_PTR;
 use crate::steer_parts::{parts, steps, vertical_lever};
 use crate::tyre_ffb::WHEELS;
 
-/// The band's edges, Hz: below the lower the pull, above the higher the buzz.
+/// The band's edges, Hz: below the lower the pull, above the higher the buzz of NGP's own torque.
 const LOW_HZ: f32 = 5.0;
 const HIGH_HZ: f32 = 30.0;
+
+/// The synthetic grain's upper edge, Hz (ours: the step records carry the force 720 times a second, so 150 Hz is well
+/// under their Nyquist; past it a wheel's motor and belt pass little, and the patch has averaged the road's grain out).
+const GRAIN_HIGH_HZ: f32 = 150.0;
 
 /// The soft limit, times the car's sensitivity `S` (NGP's torque's p90 is about 0.36 `S` on the recorded drives).
 const LIMIT: f32 = 0.3;
@@ -33,8 +39,8 @@ const N0: f32 = 0.1;
 /// mesh resolves).
 const N_LO: f32 = 0.5;
 
-/// The shortest wave, cycles/m: 0.1 m (guess: under the contact patch's averaging length, and past what the 5-30 Hz
-/// band reaches at rally speeds).
+/// The shortest wave, cycles/m: 0.1 m (guess: about the contact patch's length, which averages shorter waves out; at
+/// 15 m/s it is the 150 Hz band edge).
 const N_HI: f32 = 10.0;
 
 /// The profile's sine components (guess: enough that each octave holds about seven components; more is smoother at
@@ -118,11 +124,34 @@ pub fn force_change(stiffness: f32, z: f32, load: f32) -> f32 {
     (stiffness * z).max(-load)
 }
 
-/// The texture's filter: its low-pass and high-pass stages' states and its value, in the units of NGP's torque.
+/// One band-pass: a one-pole low-pass, then a one-pole high-pass.
 #[derive(Clone, Copy, Default)]
-struct State {
+struct Band {
     low: f32,
     high: f32,
+}
+
+impl Band {
+    /// Steps the band by `x` with the low-pass and high-pass coefficients `low` and `high`; returns its output.
+    fn step(&mut self, x: f32, low: f32, high: f32) -> f32 {
+        let last = self.low;
+        self.low += (x - self.low) * low;
+        self.high = high * (self.high + self.low - last);
+        self.high
+    }
+}
+
+/// The one-pole coefficients of the band `lo_hz`-`hi_hz` at steps of `dt` s: (low-pass, high-pass).
+fn coefficients(lo_hz: f32, hi_hz: f32, dt: f32) -> (f32, f32) {
+    let pole = |hz: f32| 1.0 / (2.0 * std::f32::consts::PI * hz);
+    (dt / (pole(hi_hz) + dt), pole(lo_hz) / (pole(lo_hz) + dt))
+}
+
+/// The texture's filters, NGP's part's and the grain's, and its value, in the units of NGP's torque.
+#[derive(Clone, Copy, Default)]
+struct State {
+    mesh: Band,
+    grain: Band,
     value: f32,
     /// The car's travelled distance (m) the synthetic profile has reached: advanced by the forward speed each step,
     /// so the profile is a function of the distance and the temporal frequency follows speed by itself (`f = v n`).
@@ -146,9 +175,8 @@ impl Texture {
         let rack = mem.steering_rack_ratio(car);
         let limit = LIMIT * mem.max_ff_torque(car);
         let forward = mem.forward_speed(car);
-        let pole = |hz: f32| 1.0 / (2.0 * std::f32::consts::PI * hz);
-        let low = dt / (pole(HIGH_HZ) + dt);
-        let high = pole(LOW_HZ) / (pole(LOW_HZ) + dt);
+        let (mesh_low, mesh_high) = coefficients(LOW_HZ, HIGH_HZ, dt);
+        let (grain_low, grain_high) = coefficients(LOW_HZ, GRAIN_HIGH_HZ, dt);
         let mut s = self.state.get();
         for step in steps(torques) {
             let sum: f64 = step.iter().filter_map(parts).map(|p| p.longitudinal + p.vertical).sum();
@@ -159,10 +187,9 @@ impl Texture {
                     synthetic += add;
                 }
             }
-            let last = s.low;
-            s.low += (rack * (sum + synthetic) as f32 - s.low) * low;
-            s.high = high * (s.high + s.low - last);
-            s.value = limit * (s.high / limit).tanh();
+            let texture = s.mesh.step(rack * sum as f32, mesh_low, mesh_high)
+                + s.grain.step(rack * synthetic as f32, grain_low, grain_high);
+            s.value = limit * (texture / limit).tanh();
         }
         self.state.set(s);
     }
@@ -204,28 +231,41 @@ fn synthetic_wheel(mem: &Mem, car: u32, torque: &SteerTorque, s: f64) -> Option<
 mod tests {
     use super::*;
 
-    /// The band's two poles pass a 15 Hz wave about whole, and hold a steady input (the pull) and a 120 Hz one down.
-    #[test]
-    fn the_band_keeps_the_texture_and_drops_the_pull_and_the_buzz() {
+    /// The peak output of a band (`lo_hz`-`hi_hz`) over the second half of 10 s of `input`, at the game's step.
+    fn band_gain(lo_hz: f32, hi_hz: f32, input: &dyn Fn(f32) -> f32) -> f32 {
         let dt = 1.0 / 720.0;
-        let pole = |hz: f32| 1.0 / (2.0 * std::f32::consts::PI * hz);
-        let (low, high) = (dt / (pole(super::HIGH_HZ) + dt), pole(super::LOW_HZ) / (pole(super::LOW_HZ) + dt));
-        let gain = |input: &dyn Fn(f32) -> f32| {
-            let (mut l, mut h, mut peak) = (0.0f32, 0.0f32, 0.0f32);
-            for k in 0..7200 {
-                let last = l;
-                l += (input(k as f32 * dt) - l) * low;
-                h = high * (h + l - last);
-                if k > 3600 {
-                    peak = peak.max(h.abs());
-                }
+        let (low, high) = coefficients(lo_hz, hi_hz, dt);
+        let (mut band, mut peak) = (Band::default(), 0.0f32);
+        for k in 0..7200 {
+            let y = band.step(input(k as f32 * dt), low, high);
+            if k > 3600 {
+                peak = peak.max(y.abs());
             }
-            peak
-        };
-        let wave = |hz: f32| move |t: f32| (2.0 * std::f32::consts::PI * hz * t).sin();
+        }
+        peak
+    }
+
+    fn wave(hz: f32) -> impl Fn(f32) -> f32 {
+        move |t: f32| (2.0 * std::f32::consts::PI * hz * t).sin()
+    }
+
+    /// NGP's part's band passes a 15 Hz wave about whole, and holds a steady input (the pull) and a 120 Hz one down.
+    #[test]
+    fn the_mesh_band_keeps_the_texture_and_drops_the_pull_and_the_buzz() {
+        let gain = |input: &dyn Fn(f32) -> f32| band_gain(LOW_HZ, HIGH_HZ, input);
         assert!(gain(&wave(15.0)) > 0.7, "{}", gain(&wave(15.0)));
         assert!(gain(&|_| 1.0) < 0.01, "{}", gain(&|_| 1.0));
         assert!(gain(&wave(120.0)) < 0.3, "{}", gain(&wave(120.0)));
+    }
+
+    /// The grain's band passes 15 Hz about whole and 100 Hz at 0.7 (one pole at 150 Hz, stepped 720 times a second),
+    /// where NGP's part's band passes under 0.3, and still holds the pull down.
+    #[test]
+    fn the_grain_band_keeps_the_fine_grain() {
+        let gain = |input: &dyn Fn(f32) -> f32| band_gain(LOW_HZ, GRAIN_HIGH_HZ, input);
+        assert!(gain(&wave(15.0)) > 0.9, "{}", gain(&wave(15.0)));
+        assert!(gain(&wave(100.0)) > 0.65, "{}", gain(&wave(100.0)));
+        assert!(gain(&|_| 1.0) < 0.01, "{}", gain(&|_| 1.0));
     }
 
     /// The profile's PSD slope is about -2 over its bands, and its level matches each class within 15 % of an `n^-2`
