@@ -1059,7 +1059,9 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
 - `--building-detail` (drawn only): facade styles from tag, size, roof and ortho (schist, stone with surrounds, brick, render with
   shutters, slate-hung, boarded barns, clad sheds), velux, dormers, bargeboards, chimney pots, steps, base course, gutters,
   downpipes, ridge capping, apron with gravel fringe, window reveals, per-house and per-facade tones (`wear::Tones` from swatch
-  176), rain streaks, north-slope moss, worn paint (`buildings/worn.rs`, `SOFT_HIGHLIGHTS`). Detail swatches at 250-255 keep the
+  176; 148 of them, two a swatch to 249, a track maker layout: a full palette gives the nearest tone, and a 0.35 km piece fills
+  it, so the hand colours take the first tones, one exact undrifted tone each: Theux 14, Chevron at most 32; zz-theux09's brick
+  #5a443b had drawn another house's grey [49,52,54] at s4695), rain streaks, north-slope moss, worn paint (`buildings/worn.rs`, `SOFT_HIGHLIGHTS`). Detail swatches at 250-255 keep the
   default palette byte-identical.
 - Barriers: OSM `barrier=wall|retaining_wall|city_wall|fence|hedge|guard_rail` within 120 m (`barriers_<E>_<N>.json`); `osm+picc`
   adds PICC `CTR`/`MUA` within 30 m, drawn only, ids negative (OSM's shrub drop is not applied: PICC fences run in hedges). Walls
@@ -1240,7 +1242,7 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   one). Their picture is the land-class pack's `yard` photo with its `grade`: a pack with a tan yard
   draws pale sand (Chevron 3.45 km against Street View's mid-grey chippings; pack g2: Ground032 graded 0.32, 0.322, 0.335).
 - Wall tones against the video (Chevron 8.6 km): the brick swatch is 106, 60, 50 (140, 82, 66 drew orange-pink, 130, 88, 71
-  on screen beside stone's 96, 96, 87) and `walls: brick` takes a hand `colour` like render and cladding (a `colour` without `walls` tints the building's own brick, render or shed cladding, stone untouched: `buildings::styled`; hand colours enter the palette raw, the built-in walls at `STONE_GAIN` 0.6, so the default brick is #3f241e); a hand `concrete`
+  on screen beside stone's 96, 96, 87) and `walls: brick` takes a hand `colour` like render and cladding (a `colour` without `walls` tints the building's own brick, render or shed cladding, stone untouched: `buildings::styled`; hand colours are the seen colour (sampled from the video or Street View) and enter the palette at `SEEN_ALBEDO` 0.5 since 7 Dec: raw, #5a4330 drew a pale tan shed [169,139,116], halved [85,70,61] (Chevron s12920 L); the built-in walls at `STONE_GAIN` 0.6, so the default brick is #3f241e); a hand `concrete`
   wall is 0.43, 0.43, 0.41 (the posts' 0.66 drew it near white).
 - A hand edit's terracotta roof (`buildings::TERRACOTTA`) is 70, 40, 32: a roof draws at about twice its swatch, so
   158, 82, 58 drew 238, 171, 138 (bright orange) where the video's sunlit tiles are 164, 102, 88; now 161, 103, 90
