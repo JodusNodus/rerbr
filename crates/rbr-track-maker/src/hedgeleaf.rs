@@ -34,11 +34,13 @@ pub struct Hedge {
 
 /// A beech hedge keeps its dead leaves all winter: russet (R/G 1.19), dull under November cloud: at [28.5, 20.8, 13] it
 /// drew HSV saturation 0.55 against the oaks' 0.31 (Chevron 4.95 km), at R/G 1.5 an orange wall (0.64, Chevron 4.45 km);
-/// at most 1.3 times the oaks'.
+/// at most 1.3 times the oaks'. At [28, 23.5, 20.5] it was a grey brown 17 % darker than the lane hedge's picture and drew
+/// near-black; the video's November beech rows are a light russet, [151, 129, 89] (R/G 1.17, B/G 0.69) beside a pasture
+/// of [125, 143, 83] (Theux 7.93 km R, 7.61 km). Now the lane's lightness, its blue kept at B/G 0.79 by the cap above.
 pub const BEECH: Hedge = Hedge {
-    leaf: [28., 23.5, 20.5],
+    leaf: [34., 29., 23.],
     tone: 0.22,
-    accent: [29., 23.5, 19.5],
+    accent: [35., 29., 22.],
     accent_share: 0.25,
     size: 0.0078,
     stretch: 1.9,
@@ -1040,8 +1042,8 @@ mod tests {
             let (sat, l) = mean_look(&h);
             assert!(sat <= 0.27 && (0.75..=1.1).contains(&(l / lane)), "{name}: {sat} {l} against {lane}");
         }
-        let (sat, _) = mean_look(&BEECH);
-        assert!(sat <= 0.31 * 1.3 - 0.03, "beech {sat}");
+        let (sat, l) = mean_look(&BEECH);
+        assert!(sat <= 0.31 * 1.3 - 0.03 && (0.9..=1.1).contains(&(l / lane)), "beech {sat} {l} against {lane}");
     }
 
     /// A scan sheet of two leaves (ellipses) and a thin arc: the leaves are cut out on their own axes, the arc is not a leaf.
