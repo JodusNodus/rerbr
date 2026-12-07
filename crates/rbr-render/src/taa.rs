@@ -47,6 +47,15 @@ struct Uniform {
     output: [f32; 4],
     jitter: [f32; 4],
     params: [f32; 4],
+    depth: [f32; 4],
+}
+
+/// The terms `(a, b)` of a perspective view-projection's depth: a point `d` along the view's axis has depth
+/// `a + b / d`, so `d = b / (depth - a)`.
+fn depth_terms(view_projection: Mat4) -> (f32, f32) {
+    let (z, w) = (view_projection.row(2), view_projection.row(3));
+    let a = z.truncate().dot(w.truncate()) / w.truncate().length_squared();
+    (a, z.w - a * w.w)
 }
 
 /// Element `i` (from 1) of the Halton sequence of base `b`, in 0..1.
@@ -108,7 +117,8 @@ pub(crate) struct Taa {
     size: (u32, u32),
     output: (u32, u32),
     last: Option<Last>,
-    /// `RBR_TAA_DEBUG=motion` or `mask`: show the motion or the car glass's mask instead of the frame (0: the frame).
+    /// `RBR_TAA_DEBUG=motion`, `mask` or `depth`: show the motion, the car glass's mask or the uncovered share
+    /// instead of the frame (0: the frame).
     debug: f32,
 }
 
@@ -121,6 +131,8 @@ struct Targets {
     opaque: wgpu::Texture,
     /// The resolved frames, the output's size: the one [`Taa::current`] holds the latest.
     history: [wgpu::TextureView; 2],
+    /// How far along the view's axis each output pixel's surface was, metres: the next frame's `uncovered`.
+    distances: [wgpu::TextureView; 2],
     /// Reading history `i` (and the frame and its depth).
     groups: [wgpu::BindGroup; 2],
 }
@@ -135,15 +147,19 @@ impl Taa {
         depth: &wgpu::TextureView,
         motion: &wgpu::TextureView,
     ) -> Taa {
-        let layout =
-            gpu_util::layout(device, "taa", &[UNIFORM, TEXTURE, depth_binding(), TEXTURE, FILTERING, TEXTURE, TEXTURE]);
+        let layout = gpu_util::layout(
+            device,
+            "taa",
+            &[UNIFORM, TEXTURE, depth_binding(), TEXTURE, FILTERING, TEXTURE, TEXTURE, TEXTURE],
+        );
         let module = gpu_util::shader(device, "taa", SHADER);
         let layer_layout = gpu_util::layout(device, "taa mist", &[depth_binding(), TEXTURE]);
         let target = Some(wgpu::ColorTargetState::from(SCENE_FORMAT));
+        let distance = Some(wgpu::ColorTargetState::from(wgpu::TextureFormat::R16Float));
         let pipelines =
             [("fs_taa", vec![&layout]), ("fs_upscale", vec![&layout]), ("fs_taa_mist", vec![&layout, &layer_layout])]
                 .map(|(entry, layouts)| {
-                    let targets = [target.clone(), target.clone()];
+                    let targets = [target.clone(), target.clone(), distance.clone()];
                     gpu_util::full_screen_pipeline(device, entry, &module, ("vs_full", entry), &layouts, &targets, &[])
                 });
         let uniform = gpu_util::uniform_buffer(device, "taa", size_of::<Uniform>());
@@ -166,6 +182,7 @@ impl Taa {
             debug: match std::env::var("RBR_TAA_DEBUG").as_deref() {
                 Ok("motion") => 1.0,
                 Ok("mask") => 2.0,
+                Ok("depth") => 3.0,
                 _ => 0.0,
             },
         }
@@ -257,6 +274,8 @@ impl Taa {
         uniform.jitter = [self.jitter.x, self.jitter.y, scale, BLEND * scale / KERNEL_AREA];
         let reset = f32::from(u8::from(last.is_none()));
         uniform.params = [BLEND, CLIP_SIGMAS, reset, self.debug];
+        let (a, b) = depth_terms(view_projection);
+        uniform.depth = [a, b, 0.0, 0.0];
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
         self.last = Some(Last { view_projection, outside });
     }
@@ -275,7 +294,11 @@ impl Taa {
         };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("taa"),
-            color_attachments: &[attachment(scene), attachment(&self.targets.history[write])],
+            color_attachments: &[
+                attachment(scene),
+                attachment(&self.targets.history[write]),
+                attachment(&self.targets.distances[write]),
+            ],
             ..Default::default()
         });
         pass.set_bind_group(0, &self.targets.groups[self.current], &[]);
@@ -322,6 +345,20 @@ fn targets(
     let opaque = texture("taa frame kept", if size == output { (1, 1) } else { size });
     let opaque_view = opaque.create_view(&Default::default());
     let history = [0, 1].map(|_| texture("taa history", output).create_view(&Default::default()));
+    let distances = [0, 1].map(|_| {
+        device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("taa distance"),
+                size: wgpu::Extent3d { width: output.0.max(1), height: output.1.max(1), depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::R16Float,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
+            .create_view(&Default::default())
+    });
     // The resolve reads the frame (upscaling, its copy before the effects) and, upscaling, the frame with them.
     let frame = if size == output { &raw_view } else { &opaque_view };
     let groups = [0, 1].map(|read| {
@@ -334,10 +371,11 @@ fn targets(
             Sampler(sampler),
             TextureView(motion),
             TextureView(&raw_view),
+            TextureView(&distances[read]),
         ];
         gpu_util::bind_group(device, "taa", layout, &resources)
     });
-    Targets { raw, raw_view, opaque, history, groups }
+    Targets { raw, raw_view, opaque, history, distances, groups }
 }
 
 #[cfg(test)]
@@ -381,6 +419,20 @@ mod tests {
         let eye = crate::camera::eye(shift(Vec2::new(0.4, -0.3), (640, 360)) * view_projection);
         assert!((eye - Vec3::new(3.0, 1.0, -2.0)).length() < 1e-3, "{eye}");
     }
+
+    #[test]
+    fn the_depth_terms_recover_the_distance() {
+        let view_projection = crate::coords::reversed(1.0, 1.5, 0.1)
+            * Mat4::from_rotation_y(0.4)
+            * Mat4::from_translation(Vec3::new(-3.0, -1.0, 2.0));
+        let (a, b) = depth_terms(view_projection);
+        for p in [Vec4::new(0.3, -0.2, 5.0, 1.0), Vec4::new(10.0, 4.0, 200.0, 1.0)] {
+            let clip = view_projection * p;
+            assert!(clip.w > 0.0, "{clip}");
+            let d = b / (clip.z / clip.w - a);
+            assert!(((d - clip.w) / clip.w).abs() < 1e-3, "{d} vs {}", clip.w);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -388,5 +440,5 @@ crate::shader_check::wgsl_layout!(
     the_taa_keeps_the_shaders_layout,
     SHADER,
     "Taa",
-    Uniform { view_to_prev, size, output, jitter, params }
+    Uniform { view_to_prev, size, output, jitter, params, depth }
 );

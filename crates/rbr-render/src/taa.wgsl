@@ -9,7 +9,9 @@
 //   * history: the previous output there (Catmull-Rom, 5 bilinear taps), clipped in YCoCg to the neighbourhood's
 //     variance box (Salvi 2016) within its range, the box tightened where the pixel moves;
 //   * blend: a tenth of the new frame, more where the history was clipped hard or the pixel moves fast; all of it
-//     after a reset (a cut, a resize).
+//     after a reset (a cut, a resize). Where the history belonged to something nearer than the point now seen (the
+//     distances kept per pixel fall short of it), the point was hidden last frame, so the new frame is taken: no
+//     trails of the nearer thing's edge (scenery coming out from behind a pillar, a trunk, the car).
 // The car's glass (its blended draws, the panes' mud) moves with the car and what shows through it with the stage: its
 // opacity in the frame's alpha (`pipelines::alpha_writes`) is a mask, kept in the history's alpha, and where the
 // glass is opaque now or was there the frame is taken new; not where the car is behind it (the dash below the
@@ -31,8 +33,10 @@ struct Taa {
     // frame's share per unit of its samples' weight (`taa.rs`).
     jitter: vec4<f32>,
     // x the new frame's base share, y the clip box's half size (sigmas), z 1 = reset, w 1 = show the motion, 2 = the
-    // mask.
+    // mask, 3 = the uncovered share.
     params: vec4<f32>,
+    // The depth's terms: a point `d` along the view's axis has depth x + y / d.
+    depth: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> t: Taa;
@@ -45,6 +49,8 @@ struct Taa {
 @group(0) @binding(5) var motion: texture_2d<f32>;
 // Upscaling, the frame with the rain and the particles (`scene` is it before them, `Taa::keep`); else the frame.
 @group(0) @binding(6) var over: texture_2d<f32>;
+// How far along the view's axis the surface each pixel of the history resolved was (`Resolved.distance`), metres.
+@group(0) @binding(7) var distances: texture_2d<f32>;
 
 struct Out {
     @builtin(position) position: vec4<f32>,
@@ -54,6 +60,8 @@ struct Resolved {
     // The post pass's scene, and the next frame's history (the same).
     @location(0) frame: vec4<f32>,
     @location(1) history: vec4<f32>,
+    // How far the pixel's surface is (the 3x3's nearest), for the next frame's `uncovered`.
+    @location(2) distance: f32,
 };
 
 @vertex
@@ -175,6 +183,40 @@ fn previous_uv(pixel: vec2<i32>, uv: vec2<f32>, here: vec4<f32>) -> vec3<f32> {
     return vec3<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5, 0.0);
 }
 
+// How far along the view's axis a point of depth `z` (reversed) is.
+fn distance_at(z: f32) -> f32 {
+    return t.depth.y / max(z - t.depth.x, 1.0e-7);
+}
+
+// How far the point seen at pixel `pixel` (clip `here`) was in the previous frame: carried by the views for what
+// stays put, its distance now for what moves of itself.
+fn previous_distance(pixel: vec2<i32>, here: vec4<f32>) -> f32 {
+    let d = distance_at(here.z);
+    if (textureLoad(motion, pixel, 0).z > 0.5) {
+        return d;
+    }
+    return d * (t.view_to_prev * here).w;
+}
+
+// How much the history at `prev` belonged to something nearer than the point now seen, which was `expected` away:
+// 0 to 1 as the farthest of the four distances kept about `prev` falls short of it by `UNCOVERED`, past the 3x3's
+// own range `slope` (farthest over nearest: ground seen at a grazing angle spans much in a pixel). There the point
+// was hidden last frame (scenery coming out from behind a pillar, a trunk, the car), and the colour clip alone let
+// the history through as trails of the nearer thing's edge.
+const UNCOVERED: vec2<f32> = vec2<f32>(1.1, 1.3);
+
+fn uncovered(prev: vec2<f32>, expected: f32, slope: f32) -> f32 {
+    let base = vec2<i32>(floor(prev * t.output.xy - 0.5));
+    let last = vec2<i32>(t.output.xy) - 1;
+    var held = 0.0;
+    for (var y = 0; y <= 1; y++) {
+        for (var x = 0; x <= 1; x++) {
+            held = max(held, textureLoad(distances, clamp(base + vec2<i32>(x, y), vec2<i32>(0), last), 0).r);
+        }
+    }
+    return smoothstep(UNCOVERED.x, UNCOVERED.y, expected / (max(held, 1.0e-3) * slope));
+}
+
 @fragment
 fn fs_taa(in: Out) -> Resolved {
     return resolved(in);
@@ -200,13 +242,14 @@ fn resolved(in: Out) -> Resolved {
     let uv = in.position.xy * t.size.zw;
     let s0 = tone(load_scene(pixel));
     let mask = clamp(textureLoad(scene, pixel, 0).a, 0.0, 1.0);
-    if (t.params.w > 1.5) {
+    let own = distance_at(textureLoad(depth, pixel, 0));
+    if (t.params.w > 1.5 && t.params.w < 2.5) {
         let c = vec4<f32>(vec3<f32>(mask), mask);
-        return Resolved(c, c);
+        return Resolved(c, c, own);
     }
     let fresh = vec4<f32>(untone(s0), mask);
     if (t.params.z > 0.5) {
-        return Resolved(fresh, fresh);
+        return Resolved(fresh, fresh, own);
     }
     // The 3x3 about the pixel (the cross alone left a loose box on foliage's thin, varied detail): its moments, its
     // range, and its nearest point (the largest depth, reversed), whose motion the pixel takes, so that an edge moves
@@ -246,14 +289,20 @@ fn resolved(in: Out) -> Resolved {
     let previous = previous_uv(nearest, uv, vec4<f32>(ndc, near, 1.0));
     let prev = previous.xy;
     let motion = prev - uv;
-    if (t.params.w > 0.5) {
+    if (t.params.w > 0.5 && t.params.w < 1.5) {
         let c = vec4<f32>(abs(motion) * 50.0, 0.0, mask);
-        return Resolved(c, c);
+        return Resolved(c, c, distance_at(near));
     }
     let behind = previous_uv(farthest, uv, vec4<f32>(ndc, far, 1.0)).xy;
     let parallax = length((prev - behind) * t.size.xy);
     if (any(prev < vec2<f32>(0.0)) || any(prev > vec2<f32>(1.0))) {
-        return Resolved(fresh, fresh);
+        return Resolved(fresh, fresh, distance_at(near));
+    }
+    let slope = distance_at(far) / distance_at(near);
+    let hidden = uncovered(prev, previous_distance(nearest, vec4<f32>(ndc, near, 1.0)), slope);
+    if (t.params.w > 2.5) {
+        let c = vec4<f32>(vec3<f32>(hidden), mask);
+        return Resolved(c, c, distance_at(near));
     }
     let kept = history_at(prev);
     let held = to_ycocg(tone(kept.rgb));
@@ -265,11 +314,12 @@ fn resolved(in: Out) -> Resolved {
     let moved = length((clipped - held) / max(m1.x, 0.02));
     var share = clamp(t.params.x + 0.25 * clamp(moved, 0.0, 1.0) + 0.3 * moving(speed), 0.03, 1.0);
     share = max(share, parallax_share(parallax));
+    share = max(share, hidden);
     // Clean glass (alpha below GLASS.x) gathers as the rest; mud and drops (GLASS.y) are taken new, but not over the car,
     // which moves with them.
     share = max(share, smoothstep(GLASS.x, GLASS.y, max(mask, kept.a)) * (1.0 - previous.z));
     let c = vec4<f32>(untone(mix(from_ycocg(clipped), s0, share)), mask);
-    return Resolved(c, c);
+    return Resolved(c, c, distance_at(near));
 }
 
 // The upscale (`fs_upscale`, the frame drawn below the output's size; after Qualcomm's Snapdragon Game Super Resolution
@@ -338,9 +388,9 @@ fn fs_upscale(in: Out) -> Resolved {
     let sampled = catmull_rom(scene, (p + t.jitter.xy) * t.size.zw, t.size).rgb;
     let alone = clamp(tone(select(sampled, vec3<f32>(0.0), sampled != sampled)), low, high);
     let mask = clamp(textureLoad(scene, clamp(base, vec2<i32>(0), last), 0).a, 0.0, 1.0);
-    if (t.params.w > 1.5) {
+    if (t.params.w > 1.5 && t.params.w < 2.5) {
         let c = vec4<f32>(vec3<f32>(mask), mask);
-        return Resolved(c, c);
+        return Resolved(c, c, distance_at(near));
     }
     // What the rain and the particles changed, added to the frame and not to the history: their light, and their
     // coverage to the glass mask (which keeps the composite's fog off them, `volume_march` in `post.wgsl`).
@@ -351,12 +401,18 @@ fn fs_upscale(in: Out) -> Resolved {
     let previous = previous_uv(nearest, uv, vec4<f32>(ndc, near, 1.0));
     let prev = previous.xy;
     let motion = prev - uv;
-    if (t.params.w > 0.5) {
+    if (t.params.w > 0.5 && t.params.w < 1.5) {
         let c = vec4<f32>(abs(motion) * 50.0, 0.0, mask);
-        return Resolved(c, c);
+        return Resolved(c, c, distance_at(near));
     }
     var c = fresh;
     if (t.params.z < 0.5 && all(prev >= vec2<f32>(0.0)) && all(prev <= vec2<f32>(1.0))) {
+        let slope = distance_at(far) / distance_at(near);
+        let hidden = uncovered(prev, previous_distance(nearest, vec4<f32>(ndc, near, 1.0)), slope);
+        if (t.params.w > 2.5) {
+            let c = vec4<f32>(vec3<f32>(hidden), mask);
+            return Resolved(c, c, distance_at(near));
+        }
         let kept = history_at(prev);
         let held = to_ycocg(tone(kept.rgb));
         let speed = length(motion * t.output.xy);
@@ -373,9 +429,10 @@ fn fs_upscale(in: Out) -> Resolved {
         // Near and far moving apart (a fence's wire, a branch), as in `fs_taa`, in output pixels.
         let behind = previous_uv(farthest, uv, vec4<f32>(ndc, far, 1.0)).xy;
         taken = max(taken, parallax_share(length((prev - behind) * t.output.xy)));
+        taken = max(taken, hidden);
         // The glass's mud and drops, as in `fs_taa`.
         taken = max(taken, smoothstep(GLASS.x, GLASS.y, max(mask, kept.a)) * (1.0 - previous.z));
         c = vec4<f32>(untone(mix(gathers, alone, taken)), mask);
     }
-    return Resolved(vec4<f32>(max(c.rgb + effects.rgb, vec3<f32>(0.0)), clamp(mask + effects.a, 0.0, 1.0)), c);
+    return Resolved(vec4<f32>(max(c.rgb + effects.rgb, vec3<f32>(0.0)), clamp(mask + effects.a, 0.0, 1.0)), c, distance_at(near));
 }

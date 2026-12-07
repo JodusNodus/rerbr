@@ -36,7 +36,7 @@
 //! ignored.
 //! Night is a time of day: `--clock HH:MM` after dusk (the stage lit by the moon and the car's lamps).
 //! `--anti-aliasing taa|off` is the frame's anti-aliasing: one sample a pixel jittered and gathered over the frames (the
-//! default; `RBR_TAA_DEBUG=motion` or `mask` shows its motion or glass mask), or one sample a pixel, the cut-outs
+//! default; `RBR_TAA_DEBUG=motion`, `mask` or `depth` shows its motion, glass mask or uncovered share), or one sample a pixel, the cut-outs
 //! alpha-tested as in 1.02.
 //! `--reflections high|medium|low|off` the screen-space reflections' rays a pixel and steps a ray (4 and 64, 2 and 48,
 //! 1 and 32), or none.
