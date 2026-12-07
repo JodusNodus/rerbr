@@ -1793,13 +1793,13 @@ mod tests {
     }
 
     /// The Source dropdown closed on "All sources", on the longest label and open: `DIR/stage-source-*.png`
-    /// (`RBR_LAUNCHER_SOURCE_SHOTS`, default `/tmp/catalog-by-source`). Look at them: the dropdown fits its width
+    /// (`RBR_LAUNCHER_SOURCE_SHOTS=DIR`, needs a graphics adapter). Look at them: the dropdown fits its width
     /// next to the other dropdowns at the default window size.
     #[test]
     fn source_screenshots() {
-        let dir = std::env::var_os("RBR_LAUNCHER_SOURCE_SHOTS")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| "/tmp/catalog-by-source".into());
+        let Some(dir) = std::env::var_os("RBR_LAUNCHER_SOURCE_SHOTS").map(std::path::PathBuf::from) else {
+            return;
+        };
         let (maps, rows) = source_maps();
         let mut previews = Previews::new(rbr_formats::data::Data::new("/nonexistent", None));
         for (name, source) in [("all", None), ("selected", Some(Source::AssettoCorsa))] {
