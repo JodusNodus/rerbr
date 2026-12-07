@@ -35,7 +35,7 @@ m before the start line, stage d = s - 50) unless marked "route m": the cleaned 
 
 - Name `rbr-track-maker`; projects live in `RBR_TRACKS` (set in `dev.env`), never in git.
 - Shared assembly: `rbr_btb_writer::assembly` holds the mesh `Builder`, `Course` (kept stretch, origin), `snap_to_ground`,
-  `collision_meshes`, `timing_keys`. DiRT uses all of them; AC uses the last three and keeps its own builder (tied to its tile
+  `collision_meshes`. DiRT uses all of them; AC uses the last two and keeps its own builder (tied to its tile
   bakes) and course setup (keeps the source arc, no ring closing). Evidence: DiRT Hell rallycross and Ghymno 01 route 0, AC Glava
   Zete (plain and `--remesh`) and Bremgarten `--circuit` byte-identical before and after.
 - A Python step is allowed for classifiers. It only writes masks into the bake; the Rust build reads masks and runs no ML.
@@ -95,7 +95,7 @@ sheets). Same sources and bake files always give the same stage; agents edit bak
 - `stage-new.sh [--dry] [--like OTHER] DIR ROUTE.geojson FROM TO TM_NAME`: layout, `stage.json` (`--like`: OTHER's options and
   packs, no bake files or edits), the cache's osm/ortho/dem/trees as links into `RBR_SHARED_CACHE` (they are keyed by map
   square or model: stages on the same roads fetch once), `picc-fetch.py`, `lidar-fetch.py link`, then `trees` and
-  `poles --picc`; prints what is left by hand. Spa 2026 (4 stages) set up with it by hand first, then this. Chevron's `trees` file is a
+  `poles --picc`; prints what is left by hand. Chevron's `trees` file is a
   chain of variants (understorey, hedges) of the raw output, not reproduced by the script.
 - `stage-build.sh DIR [--piece FROM TO --name TM_piece] [--print] [flags]`: rebuilds the release binary, builds the stage or a
   piece (with `--full-stage` when the full stage is installed), logs to `DIR/logs/`; `RBR_SCOPE` is a command prefix (memory cap).
@@ -112,9 +112,9 @@ sheets). Same sources and bake files always give the same stage; agents edit bak
 - `where --stage DIR [--route F] (--s M | --route-m M) [--lateral L] [--json]`: e, n, z, heading and route metre (`hand lists` /
   `list_m`) of a full-stage s (L + right; a piece adds its `s_offset`). `where --alignment IN --out OUT --shift M` rewrites
   alignment.json (video second to route m) as full s minus the shift. Both directions take the nearest point of the other
-  line, as the build's `cli::route_to_arc` (6 Dec): a window s-80..s+30 clamped where route m ran over 30 m ahead of s (Spa
-  2026 Chevron 8-14.4 km, 50-88 m; Theux past 7.5 km), 18-56 m off the route and folding at hairpins (13.3, 13.5, 14.25
-  km), so lists written with it drew up to ~100 m early (`/tmp/spa26/route/misplaced.json`). No metre past 30 m off.
+  line, as the build's `cli::route_to_arc` (an earlier window s-80..s+30 clamped where route m ran over 30 m ahead of s, Spa 2026
+  Chevron 8-14.4 km and Theux past 7.5 km, folding at hairpins, so lists written with it drew up to ~100 m early). No metre past
+  30 m off.
 - `locate --stage DIR --lidar DIR (--s M | --d M | --t SEC --alignment FILE) (--pixel X,Y | --map E,N[,Z]) [--what --objects FILE]
   [--height] [--yaw]`: the video camera (1.3 m up, 16.5° up, HFOV 100, 1280x720) ray-marched over a 0.5 m grid of the highest
   LiDAR return (not power lines; no LiDAR: the road plane); `--what` names the building prism or tree hit. Linear lens, grazing
@@ -176,7 +176,7 @@ sheets). Same sources and bake files always give the same stage; agents edit bak
 Fetch, route, profile fit, remesh, ground and cover, trees and buildings, write (`driveline_ini`, `pacenotes::notes_with`,
 `spawn_ini`, `write_provenance`), check. `geo` matches SPW's GeometryServer to 1 mm; `pmtiles` reads v3 by byte range; `dem`
 caches `<cache>/dem/<z>/<x>/<y>.webp`. Milestone exit: driveline within ~0.5 m of the real road centre, no vertical-acceleration
-spikes on smooth tarmac, a crest, a junction and a fast kink right against the footage (`stage-sweep.sh`, `preview::viewpoints`).
+spikes on smooth tarmac, a crest, a junction and a fast kink right against the footage (`stage-sweep.sh`).
 
 ## Route and road fit
 
@@ -197,22 +197,20 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
 - Straight across (`profile::level`, `CORE` 1 m, `CROWN` 8 % to `LANE` 1.5 m, `BANK` 1.5 m): across its width the road is a straight
   line at the crossfall of its middle 2 m plus the terrain's own shape, soft-limited (tanh) to 8 cm a metre from the line out to
   1.5 m, so 12 cm at most at any width: small shapes pass as surveyed, a bank does not. The ground returns to the terrain's over
-  1.5 m past the edge. The limit is the narrow stations' own shape (to 3.2 m wide: median 5 cm a metre, a tenth over 10); a first
-  limit of 2.5 cm a metre flattened those (the user: "some non flat shape is perfect and normal and expected"). Cause: where the fitted width reached past the real shelf (widening at apexes and
-  junctions, up to the 9 m cap) the edges took the bank's or the fill's height and the road was a dish (the user, 4 Dec 2026:
-  "very concave on side of tight hilly points", Theux most). Street View, Theux route 2045 m: a flat lane cut into the slope, bank
-  up one side, fill down the other. `build --section-dump FILE` writes width, crossfall and each edge's height over that line
-  every 2 m and stops. Theux, edge off the line before: route 1.79-2.34 km median 18 cm, most 127 (route 1852 m, 7 m
-  wide); 3.84-4.34 km 8, most 52; 8.24-8.85 km 28, most 138 (9 m wide). The crossfall
-  stays the terrain's (to 24 % in the S-bend at route 3.94-4.00 km, banked on the onboard; no Street View there).
+  1.5 m past the edge. The limit is the narrow stations' own shape (to 3.2 m wide: median 5 cm a metre, a tenth over 10); 2.5 cm
+  a metre flattened those (the user: "some non flat shape is perfect and normal and expected"). Why: where the fitted width
+  reached past the real shelf (widening at apexes and junctions, up to the 9 m cap) the edges took the bank's or the fill's
+  height and the road was a dish (the user, 4 Dec 2026: "very concave on side of tight hilly points", Theux most); Street View
+  (Theux route 2045 m) shows a flat lane cut into the slope, bank up one side, fill down the other. `build --section-dump FILE`
+  writes width, crossfall and each edge's height over that line every 2 m and stops. The crossfall stays the terrain's (to 24 %
+  in the S-bend at route 3.94-4.00 km, banked on the onboard; no Street View there).
 - A road's cut bank (`detail::CUT_BANK`, 3 to 8 m from the paved edge): the face `BANK` leaves at the road's edge is 40 degrees and
   more, and the slope's own rules drew it as rock in brown teeth (`rock_share` is the face's: the two halves of a cell
   either side of 30 degrees) and thinned its grass to a bare flat. Street View's banks there are grass (Theux route 1840,
   2045 m). Within 3 m of the edge the slope alone calls no rock (`detail::slope_rock`; the survey's rock faces stay)
-  and does not thin the grass (`build`'s cover), both in full from 8 m. Judged on pieces against Street View from its
-  own camera (`spa26-svpairs`: the station found on the driveline by its place; route metres are the driveline's).
+  and does not thin the grass (`build`'s cover), both in full from 8 m.
 - Bridge openings (`build.rs` `open`) look up the two grounds only inside each `Bridge::bounds` grown by `profile::reach`
-  (the levelling's read radius); elsewhere they agree bit for bit. Pieces over both bridges byte-identical; it was 312 s of v44's build.
+  (the levelling's read radius); elsewhere they agree bit for bit. Pieces over both bridges are byte-identical; the unlimited lookup cost 312 s of a full build.
 - `keep_under_band` (`build.rs`): on a narrow shelf (km 11.6-11.9) ground faces kept across the band's edge rose 1-2 cm over it;
   their unsettled corners are lowered until none of 91 test points is above the band. A corner comes down by the most any face
   needs, in every face on it (lowering per face cracked the ground along the edge).
@@ -220,21 +218,22 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   m along x 8 m across, median per 0.75 m window every 0.25 m, asphalt level the 25th percentile within 2.5 m of the line, verge
   the 85th, threshold half way, contrast ≥ 180; the strip is the darker run holding or nearest the line, 1.5-9 m; found at 81 %
   (canopy elsewhere). The strip's middle is not the bench's (-2.0/+1.3 m p10/p90), so ribbon and road collision centre on it
-  (`build::Paved`), at least 2.4 m wide (`NARROWEST_ROAD`; the PICC-primary fit's strip at least 2.2 m, `roadfit::NARROWEST`) and 1 m either side of the driveline. Floors were 2.8 and 2.5 until 5 Dec: Street View looking down puts Theux's farm lanes at 2.0-2.1 m (s1300, s1875, s8475; the photo 2.0 m at s9300-9350), and the floor raised a third of Theux's stations (/tmp/spa26/width). `paved::extents` smooths width (median 31, sigma 15
-  m) and middle (median 21, sigma 8 m) apart; `paved::trim_bulges` pulls an edge to the 200 m running median where a station is
+  (`build::Paved`), at least 2.4 m wide (`NARROWEST_ROAD`; the PICC-primary fit's strip at least 2.2 m, `roadfit::NARROWEST`) and 1 m
+  either side of the driveline: Street View looking down puts Theux's farm lanes at 2.0-2.1 m (s1300, s1875, s8475; the photo 2.0 m
+  at s9300-9350), and higher floors raised a third of Theux's stations. `paved::extents` smooths width (median 31, sigma 15 m)
+  and middle (median 21, sigma 8 m) apart; `paved::trim_bulges` pulls an edge to the 200 m running median where a station is
   over 1 m wider; `paved::wobble` is logged. The driveline's own jitter limits edge straightness.
 - Lanes inside PICC's pair (`paved::lanes_inside`, the paved pass only; the line pass keeps the pair): off the look's
   centre-marked stretches, where the pair is under `LANE_WIDEST` 6 m, the strip is the pair less `LANE_MARGIN` 0.15 m (only on
-  a stage whose look paints centre lines at all: Wanne and Spa unchanged until theirs are read; the build logs `lane widths`). Road
-  check stations (6 Dec, /tmp/spa26/lanes/REPORT.md): PICC is 0.48 m wider than Street View looking down but 0.06-0.16
-  wider than the photo (its widths are whole 0.25 m pixels); margins 0.10-0.15 put the most stations within 0.2 m of the
-  footage (48 -> 67 of 141, rule alone), 0.3 m and more put 7-34 stations 0.3 m further off; the LiDAR intensity edge as
-  the inner bound did worse (50, 9 further off). Plan of the driveline unchanged; its height moves up to 4.5 cm (the road's
-  levelling follows the paved width).
+  a stage whose look paints centre lines at all; the build logs `lane widths`). Road check stations: PICC is 0.48 m wider than
+  Street View looking down but 0.06-0.16 wider than the photo (its widths are whole 0.25 m pixels); margins 0.10-0.15 put the
+  most stations within 0.2 m of the footage (67 of 141), 0.3 m and more put 7-34 stations 0.3 m further off; the LiDAR intensity
+  edge as the inner bound did worse. Plan of the driveline unchanged; its height moves up to 4.5 cm (the road's levelling follows
+  the paved width).
 - Hand widths (the road look's `widths`, `from`/`to` route metres, `width` m clamped 1.8-12): the paved width over the stretch
   about the fit's middle, eased over `paved::EASE` 10 m beyond each end, no floor or cap (`paved::hand_widths`, after the
   extents). For a place where the survey and the fit disagree with the video (Chevron 2900-3000: Street View looking down
-  4.15-4.44 m at s2925, the fit 5.0 m; /tmp/spa26/width).
+  4.15-4.44 m at s2925, the fit 5.0 m).
   A hand width is the asphalt's: over gutters the paved width is the entry plus the strips' insets (Street View measures
   between the pale strips, Chevron s2800, s3300; PICC's edge holds them, PICC - SV about 1.0 m there).
 - OSM assist (`--osm-roads guide`): a strip over 2.5 m from the mapped way is dropped and a missing one takes the way's centre at
@@ -243,7 +242,7 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   12.7 km).
 - PICC-primary fit (`roadfit.rs`, `--road-source picc`, opt-in): a 2 m dynamic path on `VOB` edge pairs (95.3 % of stations,
   longest gap 74 m), LiDAR, canopy-aware ortho, OSM and smoothness in the gaps; `paved::extents_fitted` keeps surveyed edges. Edge
-  error p50/p90 0.39/1.23 -> 0.16/0.76 m, width bias +0.27 -> +0.01 m; full build valid (fullest cell 64 515 of 65 536). Not
+  error p50/p90 0.16/0.76 m (the bench's 0.39/1.23), width bias +0.01 m (+0.27); full build valid (fullest cell 64 515 of 65 536). Not
   default: the driveline leaves the strip at 20.8 % of stations in km 3.5-4.2 (2.33 m max); recentre jointly before switching.
 - Road line on the strip (`centre::line`, `--road-line paved`, default with `--road-source picc`): the bench fit took verges,
   drives and yards (its middle over 1 m off PICC's centre at 30 % of stations) and kept 20-160 m swings: S-bends of 1-2 m over
@@ -251,7 +250,7 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   first PICC-primary pass's strip middles and is smoothed by a third-difference penalty (Whittaker, lambda 200 on 2 m stations:
   straights and arcs free, so bends keep their radius); surveyed stations weigh 1, unsurveyed ones within 40 m of a survey
   nothing (bridged: junction mouths), deeper ones up to 0.1; then `limit_curvature`. Pieces: wiggle 1.44 -> 0.02 m rms at
-  0.85-1.25 km, hairpin exit at 7.9 km on the road (was 3.1 m inside), 6.75-7.30 km 0.05 m; the line is 0.5 % shorter there.
+  0.85-1.25 km, hairpin exit at 7.9 km on the road (3.1 m inside before); the line is 0.5 % shorter there.
   Changes the driveline, road collision and pacenotes.
 - A published line far off the road (`RoadEdges::onto_survey`, with `--road-source picc`, before the fit): where the route lies
   over 5 m beside the PICC road's middle the build's line is moved onto it (2 m stations, the neighbouring edge pair nearest
@@ -259,14 +258,13 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   60 m before). The fits reach 8-9 m: Chevron's route runs +11.0 m beside the N-road at 9362-9678 and -11.2 m at 9846-10474,
   where the fit drew a 3 m strip under the bank and left the driveline on the bank (now 6.7 m, p10 6.2, as PICC's). Route
   metres stay the published line's (`route_to_arc` projects), the moved line starts from the whole route so a piece gets the
-  stage's. Other Spa routes with such stretches (python scan of route against PICC): Theux -12.2 m at 3986 and -7.1 at
-  1676, Wanne +6.6 at 7734, Spa -8.1 at 5824 and -6.1 at 3548 and 9816.
-  An unpaved lane (5 Dec): the survey holds no forest lane, so along the road look's unpaved stretches a station without a
+  stage's. Other Spa routes have such stretches: Theux -12.2 m at 3986 and -7.1 at 1676, Wanne +6.6 at 7734, Spa -8.1 at 5824
+  and -6.1 at 3548 and 9816.
+  An unpaved lane: the survey holds no forest lane, so along the road look's unpaved stretches a station without a
   surveyed pair takes the crossing of OSM's unpaved ways (`osmroads::unpaved`: a loose `surface`, or a `track` not grade 1;
   no paths) as the middle, and the line moves from 1.5 m off it (`LANE_FROM`). Theux's route (vertices 110-164 m apart in
   the forest) ran up to 11.5 m beside its lane at 346-1268, through the trees, and the lane drew as a parallel gravel
-  track strip with its trees dropped (LiDAR backdrop with the route and OSM's way over it: the lane is on the way); now
-  moved at 302-824 (-11.2 m), 874-1312 (-13.5 m), 2444-2798 (+4.5 m), 2858-3024 (+5.4 m).
+  track strip with its trees dropped; now moved at 302-824 (-11.2 m), 874-1312 (-13.5 m), 2444-2798 (+4.5 m), 2858-3024 (+5.4 m).
 - Route ends: the stage keeps 50 m of road before `from` and 40 m after `to` (`Course::new`), or `build --margin M`
   (stage.json `margin`, the full stage only; `trees` and `poles` take it too) M at both ends, as far as the route goes: 200
   (user, 3 Dec) hides the road's ends from the start line and past the finish. A published line runs start to finish
@@ -274,12 +272,12 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   they lie on (straightest at junctions, no paths, no turn over 110°). Spa 2026: `--before 210 --after 210` (210.0-210.3 m
   added at all eight ends, `bake/route-extended.geojson`), `from` 0.21, `to` the extended length less 0.21, `margin` 200.
   A stage without `margin` keeps its driveline s (TM_chevron's sheets and lists are in it).
-- Start and finish are route metres like the hand lists (`--from`/`--to` through `route_to_arc`); they were the line's arcs
-  `from - lo`, `to - lo`, which drift from the route where the line is longer or shorter (Chevron: the fit 13655 m, the
-  centred line 13546 m, the route 13608 m; the finish at arc 13550 sat 112 m before the route's 13.55 km). Chevron's finish is
-  the route's last metre, rally-maps' finish point (13.608 km): the onboard's chequered flag icon (1011 s) appears where the
-  road leaves the open field into the wood at the forest track's mouth with its round no-entry sign (OSM way 44028118 node 20,
-  tracks 153658417 and 1416913854). `bake/route-extended.geojson` (stage data) adds 153 m of that OSM way for the run-out.
+- Start and finish are route metres like the hand lists (`--from`/`--to` through `route_to_arc`), not the line's arcs `from - lo`,
+  `to - lo`, which drift from the route where the line is longer or shorter (Chevron: the fit 13655 m, the centred line 13546 m,
+  the route 13608 m). Chevron's finish is the route's last metre, rally-maps' finish point (13.608 km): the onboard's chequered
+  flag icon (1011 s) appears where the road leaves the open field into the wood at the forest track's mouth with its round
+  no-entry sign (OSM way 44028118 node 20, tracks 153658417 and 1416913854). `bake/route-extended.geojson` (stage data) adds
+  153 m of that OSM way for the run-out.
 - Bridges: the terrain is bare earth, so a bridge is a dip. `bridge::find` raises dips over 2 m under a chord ≤ 30 m to the chord
   (width + 0.5 m, 1:1 sides); `bridge::refine` takes extent, height and width from class 10 (12+ returns a metre): 2.7 km deck 33
   m, 9.4 km 31 m (OSM ways 916773019, 342138355); ends rise at 3 %. `deck`: ground opened to the bare valley, slab 0.6 m, parapets
@@ -308,22 +306,22 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   stretch's datum; zero on the strip and 0.7 m past it (from 0.25 m, ground faces lay under the wheel tracks), held to 5 m, faded
   to 7 m, zero in empty bins, near stubs and under decks; added to `ground` and `bare`. `ditch::despike`: a bin over 0.25 m above
   the median of ±4 stations takes it (shrubs read as ground made 1 m mounds). +40 % collision; 10-20 cm ditches are not reached.
-- Whole stage now: creases p99 1.14/1.10°, steps over 2 mm 1/km (on 25 % grade breaks the chord fit's step is about twice the
+- Whole stage: creases p99 1.14/1.10°, steps over 2 mm 1/km (on 25 % grade breaks the chord fit's step is about twice the
   tolerance; accepted), autopilot 901.31 s; converted AC stages about 1°. Collision tolerance 3.5 mm (4 mm gave a 65 k cell).
-- Road base (4 Dec, user: "the feel of every piece of road to match between real life and our game"; Spa 2026 road crops against shots, `night-tools/spa26-roadpairs`): untinted the road rendered pale and mottled (shot luma 113-178 whatever the section gain) with crack networks at nearly every spot; the real lanes are an even mid grey, cracks rare, the N-road new dark asphalt with whole white lines. `road-look-auto.py`'s settings: tint [0.66, 0.68, 0.72], `surface.contrast` 0.15, `mouths` 0.3 (0.8 browned whole junctions), paint 0.7 and `finish.paint_fresh` 1 (`road::paint(fresh)`: whole, whiter lines; 0 keeps the worn ones). Main roads (OSM primary/secondary runs and hand-marked stretches) get `condition` new (`roadwear::NEW`, variant 4: no fills, no cracks but the edge's; never drawn by `variant_at`), litter 0.1, tint [0.82, 0.82, 0.84] and no generated damp. Pieces TM_lab_c1b (1.55-1.85) and TM_lab_c8c (8.35-8.70) against the video: /tmp/spa26/roadlab/lab-*.jpg. A kept look file keeps its own settings: drop its `tint`, `mouths`, `surface`, `finish` to take these.
+- Road base (user, 4 Dec: "the feel of every piece of road to match between real life and our game"): untinted the road rendered pale and mottled (shot luma 113-178 whatever the section gain) with crack networks at nearly every spot; the real lanes are an even mid grey, cracks rare, the N-road new dark asphalt with whole white lines. `road-look-auto.py`'s settings: tint [0.66, 0.68, 0.72], `surface.contrast` 0.15, `mouths` 0.3 (0.8 browned whole junctions), paint 0.7 and `finish.paint_fresh` 1 (`road::paint(fresh)`: whole, whiter lines; 0 keeps the worn ones). Main roads (OSM primary/secondary runs and hand-marked stretches) get `condition` new (`roadwear::NEW`, variant 4: no fills, no cracks but the edge's; never drawn by `variant_at`), litter 0.1, tint [0.82, 0.82, 0.84] and no generated damp. A kept look file keeps its own settings: drop its `tint`, `mouths`, `surface`, `finish` to take these.
 - No baked damp (user, 4 Dec 2026: "i dont think we should have damp spots baked in, we can have dirty spots baked in, but damp etc is more up to the weather settings a user chooses"): `road-look-auto.py` makes no `damp` ranges (they also set surface id 53 on the collision), the wear texture's damp blotches under leaf litter are gone (`road::texture_long_tuned`); a look's hand `damp` list still draws. Dirt (mouths, hand `dirt`, mud detail) stays.
-- Unpaved stage road (`road-look-auto.py --osm`): 100 m or more on a way with a loose `surface` (compacted, gravel... -> grip gravel 17; ground, dirt... or an untagged `track` not grade 1 -> dirt 133) becomes generated sections with that grip, a brown tint [0.85, 0.72, 0.56] over the look's own (about [0.56, 0.49, 0.40] in all) and the rough condition (no mud coat: a pale dry film by design, it drew a sand road); a run carries over up to 150 m with no way in reach (Theux's coarse line) and ends at a paved way. Theux 2026: 346-1268 and 2468-2967 (the onboard's forest tracks); none on Chevron, Wanne, Spa. The same carry joins the main-road paint over short gaps (Chevron 5235 -> 5310 m). An unpaved stretch is a lane (5 Dec, Theux 346-1268 against the onboard): the strip's width prior there is 2.6 m (3.2 until 5 Dec: Theux s1125 drew 3.25 m, the photo reads 2.5), sigma 0.4, uncapped (`roadfit` `LANE_WIDTH`; the look's loose stretches reach the fit as arcs: without survey edges the fit fell to its usual 5.2 m, found 5.0 m, now 3.2), and it draws as wear variant 5 `roadwear::UNPAVED` whatever condition it names: the surf pack's gravel photo at full contrast in the look's colour, pale pressed wheel paths, a darker loose middle strip with leaves, the full edge wander, no cracks or repairs, unevenness 4 (the rough road's). Still the road's ribbon: no ruts in the geometry. A grass crown (look `crown`, 0..1 of the width at its widest; `Look::crown`: 0.25 on an unpaved stretch naming none, else 0; `road::crown`) is drawn in the road texture: a ragged band about the middle, its half-width wandering between half and all of the crown's, breaking off for a few metres (about a fifth of the length), in `verge::MUD`'s hue (the verge's November olive-straw) at 0.7 of the road's luma with moss patches and pale blade streaks, the bed showing through by 25-70 % (drawn whole at 0.85 it read as a green carpet); beside it the wheel tracks are 6 % darker than the bed instead of 10 % paler. Drawn only: collision, grip and unevenness as before. Its step (1/20) is part of the material key (`CROWN_STEPS`). Why: the onboard's farm and forest tracks (Theux s 868, s 1133) have a grass and moss strip between two stony wheel tracks; ours were an even gravel bed. Generated damp patches are strength 0.28 (0.4 read as oil blotches on Wanne 5.4 km, Chevron 11.4 km, Spa 1.9 km).
+- Unpaved stage road (`road-look-auto.py --osm`): 100 m or more on a way with a loose `surface` (compacted, gravel... -> grip gravel 17; ground, dirt... or an untagged `track` not grade 1 -> dirt 133) becomes generated sections with that grip, a brown tint [0.85, 0.72, 0.56] over the look's own (about [0.56, 0.49, 0.40] in all) and the rough condition (no mud coat: a pale dry film by design, it drew a sand road); a run carries over up to 150 m with no way in reach (Theux's coarse line) and ends at a paved way. Theux 2026: 346-1268 and 2468-2967 (the onboard's forest tracks); none on Chevron, Wanne, Spa. The same carry joins the main-road paint over short gaps (Chevron 5235 -> 5310 m). An unpaved stretch is a lane (Theux 346-1268 against the onboard): the strip's width prior there is 2.6 m, sigma 0.4, uncapped (`roadfit` `LANE_WIDTH`; the look's loose stretches reach the fit as arcs), and it draws as wear variant 5 `roadwear::UNPAVED` whatever condition it names: the surf pack's gravel photo at full contrast in the look's colour, pale pressed wheel paths, a darker loose middle strip with leaves, the full edge wander, no cracks or repairs, unevenness 4 (the rough road's). Still the road's ribbon: no ruts in the geometry. A grass crown (look `crown`, 0..1 of the width at its widest; `Look::crown`: 0.25 on an unpaved stretch naming none, else 0; `road::crown`) is drawn in the road texture: a ragged band about the middle, its half-width wandering between half and all of the crown's, breaking off for a few metres (about a fifth of the length), in `verge::MUD`'s hue (the verge's November olive-straw) at 0.7 of the road's luma with moss patches and pale blade streaks, the bed showing through by 25-70 % (drawn whole at 0.85 it read as a green carpet); beside it the wheel tracks are 6 % darker than the bed instead of 10 % paler. Drawn only: collision, grip and unevenness as before. Its step (1/20) is part of the material key (`CROWN_STEPS`). Why: the onboard's farm and forest tracks (Theux s 868, s 1133) have a grass and moss strip between two stony wheel tracks; ours were an even gravel bed. Generated damp patches are strength 0.28 (0.4 read as oil blotches on Wanne 5.4 km, Chevron 11.4 km, Spa 1.9 km).
 - Surface ids: verges `ground_surface` 113 `Grass_Soft_Dry` (mu ~0.63; tarmac 1.26). `--yards osm`: tracks within half their width
   `Dirt_Hard_Dry` 133, drives, farmyards and unpaved ways `Gravel_Fine_Shallow_Dry` 17, a `surface` tag decides; areas cached
   `<cache>/osm/yards_<E>_<N>.json`; dry ids only. Unpaved-surface ways are not `drivable` (they are tracks).
 - Grip ladder (`grip.rs`, collision ids only, by centroid after yards and patches; `physics=` stays tarmac). NGP static friction
   (`rbr-tyre-lab` materials): road 37 1.300, paved edge 45 1.268, damp 53 1.235, dirty 85 1.188, open verge 133 0.840, woods verge
   141 0.800, grass 113 0.700. 45 on the band's edge strips; 85 within 5.5 m of a mouth (to 10.5 m) and on leafy road under crowns
-  in 30 m patches; 65 and 69 only where a stretch is patched or rough (a drawn rough is worn since 5 Dec: Theux 219 m,
-  Chevron 49 m, Spa 1250 m, Wanne 1344 m of unnamed stretches lost 69); 53 in 30 m patches of the look's damp ranges; 133 within 0.9 m of the edge in the open, 141 within 1.2 m under
+  in 30 m patches; 65 and 69 only where a stretch is patched or rough
+  53 in 30 m patches of the look's damp ranges; 133 within 0.9 m of the edge in the open, 141 within 1.2 m under
   crowns; 85 also where a stretch's hand `dirt` of mud or gravel lies and the stretch names no `grip` (`grip::Dirt`: gravel at
   the side it lies at by `roaddirt::fan`, mud over the lane, a share of triangles of `DIRT_COVER` 1.6 x amount x the fan's mean over the triangle's reach across, by an
-  even draw per 0.5 m cell; Theux 6.9-7.5 km, gravel 0.2-0.4: dirty 1076 -> 1240 m2, about 100 of them lane triangles, the rest edge strip; user, 5 Dec: "dirt/gravel/bumpy
+  even draw per 0.5 m cell; user: "dirt/gravel/bumpy
   tarmac should all be there. Inconsistent grip level is realistic"; damp stays a weather choice: no default). Weather rows from `surfaces::weathers`. One MAP per mesh: the edge band cannot be finer than a column's wedge.
 
 ## Road surface
@@ -355,20 +353,20 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   tarmac families differ in it (medium 1.6, coarse 2 times fine's amplitude, at a lower frequency) and in friction, so
   a patched stretch's lane is `Tarmac_Medium_Clean` 65 (-1.9 %) and a rough one's `Tarmac_Coarse_Clean` 69 (-3.8 %),
   their paved edge the family's sprinkled id (`grip::WORN`).
-- Felt per condition (5 Dec, `pavement::tests::measure`: the band re-meshed over flat ground on a 240 m straight, wheel
-  paths at +-0.75 m every 5 cm over 200 m, the terrain's own 3 m/km added; `roughness_per_condition` prints and holds it).
-  IRI before -> now: fresh 3.2 -> 3.2, worn 3.3 -> 3.5, patched 3.5 -> 5.0, rough 4.2 -> 8.1, unpaved 4.2 -> 8.1, new 3.1
-  -> 3.1 m/km (`roadwear::UNEVEN` 1, 1.5 -> 2.5, 2.5 -> 5.3, 4 -> 9.3, 0.8, 4 -> 9.45; the old note's 3.2/3.8/4.9 were the
-  field's index before the mesh: its 3.5 mm chords lose part of it). RMS against a 10 m mean 3.1 / 3.5 / 5.1 / 8.5 / 8.6
-  mm. The lane's sag (`RUT`) scales with the unevenness only to `RUT_MAX` 2.5: at 9 it sank columns 7 cm against their
-  neighbours. Largest height difference between neighbouring lane vertices (orchestrator's bound 45 mm): worn 18 / 24,
-  patched 24 / 32, rough 35 / 44.5, unpaved 36 / 44.9 mm along / across (grades 1.9 / 2.6 / 3.6 / 3.6 %, no steps); the
-  unpaved lane stops at the bound (8.1 m/km, 10 asked; 11.8 gave 10.1 at 52 mm). IRI 8 cannot stay under 3 cm a vertex
-  pair on this mesh (five spectra tried: the present one is the best). Fresh and new keep their heights bit for bit
-  (`the_fresh_and_the_new_road_keep_their_heights`). The mesh: 5 lane vertices across (1.25 m apart on a 5 m lane),
-  sampled every 0.25 m along and cut to 1.0-2.4 m by the chord tolerance: a pothole 0.4-0.8 m wide needs about 0.15-0.2 m
-  both ways (about 25 lane columns): see the tied relief below for what carries them now.
-- Relief tied to the drawn wear (6 Dec, `relief.rs`, road look `relief` 0..2, default 1; 0 is the surface before, bit for
+- Felt per condition (`pavement::tests::measure`: the band re-meshed over flat ground on a 240 m straight, wheel paths at ±0.75 m
+  every 5 cm over 200 m, the terrain's own 3 m/km added; `roughness_per_condition` prints and holds it). IRI with the relief off
+  (`relief` 0): fresh 3.2, worn 3.5, patched 5.0, rough 8.1, unpaved 8.1, new 3.1 m/km (`roadwear::UNEVEN` 1, 2.5, 5.3, 9.3,
+  0.8, 9.45: the mesh's 3.5 mm chords lose part of the field's index); with the relief tied to the drawn wear (below, the
+  default): worn 3.5, patched 6.1, rough 8.6, unpaved 10.3 (fresh, new unchanged). RMS against a 10 m mean 3.1 / 3.5 / 5.1 / 8.5 /
+  8.6 mm. The lane's sag (`RUT`) scales with the unevenness only to `RUT_MAX` 2.5: at 9 it sank columns 7 cm against their
+  neighbours. Largest height difference between neighbouring lane vertices (orchestrator's bound 45 mm): worn 18 / 24, patched
+  24 / 32, rough 35 / 44.5, unpaved 36 / 44.9 mm along / across (grades 1.9 / 2.6 / 3.6 / 3.6 %, no steps); the unpaved lane stops
+  at the bound (8.1 m/km, 10 asked; 11.8 gave 10.1 at 52 mm). IRI 8 cannot stay under 3 cm a vertex pair on this mesh (five
+  spectra tried: the present one is the best). Fresh and new keep their heights bit for bit
+  (`the_fresh_and_the_new_road_keep_their_heights`). The mesh: 5 lane vertices across (1.25 m apart on a 5 m lane), sampled every
+  0.25 m along and cut to 1.0-2.4 m by the chord tolerance: a pothole 0.4-0.8 m wide needs about 0.15-0.2 m both ways (about 25
+  lane columns): the tied relief below carries them.
+- Relief tied to the drawn wear (`relief.rs`, road look `relief` 0..2, default 1; 0 is the surface before, bit for
   bit): heights at the texel the texture draws (`roadwear::patches`, `holes`, `alligator_zone`): open pothole a bowl 30
   mm at pit 1 (flank 0.225 m, grade under 20 %), filled one a 6 mm dome or dish, square and cut a fill of up to 8 mm (2/3
   settled), trench settled 5-12 mm, lips over 0.1 m; a 3 mm RMS short field (cells 0.5 / 1 m) on alligator, 4 mm on
@@ -379,8 +377,7 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   at a time, so on the piece 9 of 33 trenches). Squares and filled potholes: offset at the band's own rows only (a square's
   step reads about 70 % across). Cost (collision plus ribbon): the piece 17,620 -> 27,520 (+56 %); per stage from the
   look's condition lengths, upper bounds at a 3 m period: Theux about +50 % (unpaved field 12.5, open 11.9, cuts and
-  trenches 15.5, offsets 10), Chevron about +40 %. A row costs about 47 triangles. Frame rate not measured. IRI tied
-  (`roughness_per_condition`): worn 3.5, patched 6.1, rough 8.6, unpaved 10.3 m/km (fresh, new unchanged).
+  trenches 15.5, offsets 10), Chevron about +40 %. A row costs about 47 triangles. Frame rate not measured.
 - Texture: Poly Haven `clean_asphalt` 2k (user: `asphalt_02` "isn't right"; the video's tarmac is uniform, fine, mid-dark). u once
   over the width, v every median width. Mean colour: the look's `albedo` (else the ortho's grey road pixels, measured per build,
   so pieces differ) x `road::DAMP` x `ROAD_GAIN` 0.97, desaturated by `build::ROAD_KEEP` 0.65. Long texture `road::texture_long_tuned`
@@ -394,67 +391,67 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   meshes vanish. Overlays take values through `Look::values` (the gain step key gave 5x light). Chevron: tint [1 1 1],
   contrast 0.35, grain 0.6, tracks 0.9, leaves 0.35, wear 1.0, mouths 0.8, normal 1.0, paint 0.2, gains about 0.15-0.78 (road luma
   ~110).
-- Conditions read apart (5 Dec, brief "road wear"; lab Chevron 5.95-6.55 with `lab-look.json`, 100 m of each condition,
-  sheets reference | before | after /tmp/spa26/wear/sheet-a6.jpg (eye at +5, +35, +65 m and down), down-view strip
-  /tmp/spa26/wear/strip-a3.jpg; before all
-  five drew the same even grey and gravel 0.2-0.7 drew nothing). Worn: paler (`roadwear::TONE` 1.08), aggregate speckle
-  x1.6 (`GRAIN`), wheel paths 7 % paler (`TRACKS` -0.6), 3 cracks and one centre seam (was 30 cracks, 5 sealed). Patched:
-  3 strips and 5 squares plus the cut across, 45 % of the fills paler (x1.14-1.24), the rest darker (x0.70-0.86), each
-  cut sealed by a whole dark band (`seal` 0.4), 12 cracks. Rough: 3 open potholes (a dark pit x0.5-0.6 of wet fines and
-  gravel, a lobed outline of 2nd/3rd/5th harmonics, a ragged rim of dark loose stone, sunk in the normal map: `Texel::pit`)
-  and 4 filled ones (darker bitumen x0.74-0.82, a polygon of 5-7 cut sides) per repeat, 0.3-0.8 m, at the edges and wheel
-  paths; no paler fill (`pale` 0); alligator cracking in irregular patches along the wheel paths and edges
-  (`alligator_zone`, under `ALLIGATOR_SHARE` 40 % of the road; Voronoi cells over sites jittered across 24-texel cells,
-  0.1-0.3 m, a quarter of the borders left whole so cells merge), not thinned by the cracks' calm stretches; ravelled
-  patches with loose chippings. Why (finding of 5 Dec, Theux s 7610 and s 1781 at the driver's eye): the 13-texel net
-  over about half the lane read as setts, and a pale round fill (x1.1-1.18, an ellipse) as a manhole cover; Street View
-  (Theux s 7575-7625, 1700-1750) has worn asphalt broken in places, dark pits and dark fills; no dark wheel bands
-  (`TRACKS` 0); edge bites x3 (`BITES`). Fresh and new draw byte for byte as before. `variant_at` never draws rough any
-  more (a drawn 3 is worn): potholes lie only where a stretch names rough (moves Spa 13, Wanne 11, Theux 4, Chevron 2
-  unnamed stretches to worn; they also lose `grip::WORN`'s coarse id 69).
+- Conditions read apart (brief "road wear"; lab Chevron 5.95-6.55 with `lab-look.json`, 100 m of each condition; before, all
+  five drew the same even grey and gravel 0.2-0.7 drew nothing). Worn: paler (`roadwear::TONE` 1.08), aggregate speckle x1.6
+  (`GRAIN`), wheel paths 7 % paler (`TRACKS` -0.6), 3 cracks and one centre seam. Patched: 3 strips and 5 squares plus the cut
+  across, 45 % of the fills paler (x1.14-1.24), the rest darker (x0.70-0.86), each cut sealed by a whole dark band (`seal` 0.4),
+  12 cracks. Rough: 3 open potholes (a dark pit x0.5-0.6 of wet fines and gravel, a lobed outline of 2nd/3rd/5th harmonics, a
+  ragged rim of dark loose stone, sunk in the normal map: `Texel::pit`) and 4 filled ones (darker bitumen x0.74-0.82, a polygon of
+  5-7 cut sides) per repeat, 0.3-0.8 m, at the edges and wheel paths; no paler fill (`pale` 0); alligator cracking in irregular
+  patches along the wheel paths and edges (`alligator_zone`, under `ALLIGATOR_SHARE` 40 % of the road; Voronoi cells over sites
+  jittered across 24-texel cells, 0.1-0.3 m, a quarter of the borders left whole so cells merge), not thinned by the cracks'
+  calm stretches; ravelled patches with loose chippings. Why (Theux s 7610 and s 1781 at the driver's eye): a 13-texel net over
+  about half the lane read as setts, and a pale round fill (x1.1-1.18, an ellipse) as a manhole cover; Street View (Theux s
+  7575-7625, 1700-1750) has worn asphalt broken in places, dark pits and dark fills; no dark wheel bands (`TRACKS` 0); edge
+  bites x3 (`BITES`). Fresh and new draw as plain asphalt. `variant_at` never draws rough (a drawn 3 is worn): potholes lie only
+  where a stretch names rough (those stretches also lose `grip::WORN`'s coarse id 69).
 - Hand gravel (`roaddirt::gravel`, 192 x 512 texels an apron): single grey-brown stones about 2 cm ([0.345 0.33 0.30], about
   1.2x the road's rendered luma; [0.42 0.40 0.355] as an even band read as a cream kerb) over a faint dusty film, their
   density 0.15 + 1.1 x amount at the edge falling off over 0.035 + 0.12 x amount of the width, the reach wandering by half
-  and gaps along: 0.2 a sparse scatter at the edge, 0.5 a broken band, 0.7 a dense one (/tmp/spa26/wear/gravel-a6.jpg).
-  The apron's u runs from the road's right edge to its left (`look::cover`): hand gravel and leaves were drawn on the
-  side opposite the one named; both are mirrored right now (the grip's `fan` was right). Side-road mouths share the
-  old convention (`road::dirt_texture` for gravel mouths, `muddetail::mouth_shape` for mud ones): unmeasured, the lab's
-  one track mouth (route 6248, right) draws no visible fan at `mouths` 0.3.
-- Wear (`roadwear.rs`): four variants (`roadwear::Profile`, `variant_at`; plain A 35 %, plain B 30 %, patched 20 %, trench 15 %),
-  own seeds, crack walks along edges and wheel tracks in stretches, saw-cut repairs (`roadwear::patches`; fresh x0.66-0.75, old
-  x0.83-0.89 or 1.08-1.13, 3.5 cm seam), wheel paths 11 % darker and 40 % smoothed, `road::fine_chip` grain (one hue).
-- Repairs read as faint tone shifts, not boxes: fresh x0.80-0.86, old x0.90-0.95 or 1.04-1.08, 2-3 squares a repeat, cut sides wavy (3 cm
-  at 0.15 m), seam 0.45 and `MUD` 0.105, `EDGE_DIM` 0.2, alpha over 10 cm so the verge overlaps the rim (the video's lane has soft muddy
-  edges, warm brown-grey tarmac: the farm lane's mud mouths carry it, the tarmac itself is neutral).
+  and gaps along: 0.2 a sparse scatter at the edge, 0.5 a broken band, 0.7 a dense one. The apron's u runs from the road's
+  right edge to its left (`look::cover`): hand gravel and leaves lie on the side they name (they were drawn opposite until
+  mirrored; the grip's `fan` was right). Side-road mouths share the old convention (`road::dirt_texture` for gravel mouths,
+  `muddetail::mouth_shape` for mud ones): unmeasured, the lab's one track mouth (route 6248, right) draws no visible fan at
+  `mouths` 0.3.
+- Wear (`roadwear.rs`): six variants (`roadwear::VARIANTS`: fresh, worn, patched, rough, new, unpaved); `variant_at` draws 35 %,
+  30 %, 20 % and 15 % of the first four (`SHARES`), a drawn rough turning worn; own seeds, crack walks along edges and wheel
+  tracks in stretches, saw-cut repairs (`roadwear::patches`; 3.5 cm seam), wheel paths 11 % darker and 40 % smoothed,
+  `road::fine_chip` grain (one hue). Repairs read as tone shifts, not boxes: cut sides wavy (3 cm at 0.15 m); `MUD` and
+  `EDGE_DIM` at the rim, alpha over 10 cm so the verge overlaps the rim (the video's lane has soft muddy edges and warm
+  brown-grey tarmac: the farm lane's mud mouths carry it, the tarmac itself is neutral).
 - Driving distance: worn roads take broad tone drifts (2-3 m across, 4-8 m along, +-7 %) over small blotches (+-2.5 %), wheel bands modulated slowly
   along the road (long polished or damp runs), cracks 0.42 dark (plain variants: 14 cracks, 2 sealed, thinner brush). The render's road hue follows `tint` x `albedo` (median of the eroded road mask, R/G, B/G): Chevron's warm tint [1.12 0.985 0.82] read 1.12-1.14 / 0.79-0.82
   against the video's 1.04-1.10 / 0.86-0.95, so it is [1 1 1] now with `albedo` [0.72 0.655 0.59] (neutral tint costs about 15 % luma: raise the albedo to keep it). Crequy's road reads R/G 1.05, B/G 0.95.
-- Edge: `roadwear::edge` bites at most `BITE` 0.015 of the width (0.05 drew a scalloped, broken edge; user 2 Dec "rough but straighter", "a little dirty is good, just not broken asphalt"), a worn road keeps `road::WORN_WANDER` 0.35 of the wander; the dirt band (0.075) stays. Chevron has the raised edge off (`road_edge: off`, user 2 Dec "remove the raised road thing"), and a colour grade `bake/grade-green-s4.png` (`bake/grade-green-lut.py 20 0.95 0.97`: yellow-greens 20° toward green; user 2 Dec, "greener, but subtler"; the material grades moved the render 3-7 levels only, /tmp/drive/grass-subtle.jpg); grit darkens to `roadwear::MUD` 0.085 at the rim with flecks, `EDGE_DIM`
-  0.3 (user: "whats that dark line at the transition"); stones 45 % road-toned, 35 % brown, 20 % dark; chips no longer brighten
-  (they made a pale 0.3 m rim); alpha dithered per texel. Partials must outnumber clear texels, or a translucent material tips
-  into cutout (`scene::alpha`) and dark texels render black: dirt and damp carry an alpha floor.
+- Edge: `roadwear::edge` bites at most `BITE` 0.015 of the width (0.05 drew a scalloped, broken edge; user 2 Dec "rough but
+  straighter", "a little dirty is good, just not broken asphalt"), a worn road keeps `road::WORN_WANDER` 0.35 of the wander; the
+  dirt band (0.075) stays. Chevron has the raised edge off (`road_edge: off`, user 2 Dec "remove the raised road thing"), and a
+  colour grade `bake/grade-green-s4.png` (`bake/grade-green-lut.py 20 0.95 0.97`: yellow-greens 20° toward green; user 2 Dec,
+  "greener, but subtler"; the material grades moved the render 3-7 levels only); grit darkens to `roadwear::MUD` at the rim with
+  flecks, `EDGE_DIM` 0.12 (user: "whats that dark line at the transition"); stones 45 % road-toned, 35 % brown, 20 % dark; chips
+  no longer brighten (they made a pale 0.3 m rim); alpha dithered per texel. Partials must outnumber clear texels, or a
+  translucent material tips into cutout (`scene::alpha`) and dark texels render black: dirt and damp carry an alpha floor.
 - DXT hue: dark textures land on coarse 5:6:5 steps (pink, lilac, green blocks). The worn road is stored `road::STORE` 2x brighter
-  with `ReRbrLight` / 2^2.2; `textures::encode_fine` is cluster fit and `textures::hue_refit` refits every DXT5 block on its mean
-  hue (`HUE_WEIGHT` 12, transparent texels skipped). BC7 is exact but the renderer reads its alpha as opaque (props use it).
-- Paint (`road::paint`): 13 cm edge lines 0.35 m inside the edge where the asphalt (paved less gutter strips) is ≥ 2.6 m (was paved ≥ 3.6 m; a marking is explicit data), beside a gutter 0.12 m inside its inner edge on the asphalt (`look::BESIDE_GUTTER`), 12 cm dashed centre (2 m dash, 4 m gap), 4 cm
-  over the collision, drawn only. An edge line's run reaches its marking's end (it closed a step short: two markings that abut left up
-  to 0.5 m unpainted, Chevron route 11317). Chevron has paint only at 9.7-11.3 km (route m ±30): right edge line, a faint thin left line,
-  short dashed centre runs, solid centre 11225-11295.
-  The paint texture's worn white (alpha 0.9 over a 22-45 % blot threshold, tone 0.62-0.76) with the look's `finish.paint` 0.3 reads as worn paint at 5-30 m; at
-  the old 0.75 / 0.38-0.62 / 0.48-0.64 and gain 0.2 the right edge line was a broken faint dotted line (the video's is nearly continuous 9850-11250, faint only
-  about 10500-10700). Chevron's paved width there: 6.2-6.8 m (PICC edges and LiDAR extents agree), the joint refit says 6.2-7.2.
+  with `ReRbrLight` / 2^2.2; `rbr_image::encode_fine` is cluster fit and refits every DXT5 block on its mean hue (`hue_refit`,
+  `HUE_WEIGHT` 12, transparent texels skipped). BC7 is exact but the renderer reads its alpha as opaque (props use it).
+- Paint (`road::paint`): 13 cm edge lines 0.35 m inside the edge where the asphalt (paved less gutter strips) is ≥ 2.6 m (a
+  marking is explicit data), beside a gutter 0.12 m inside its inner edge on the asphalt (`look::BESIDE_GUTTER`), 12 cm dashed
+  centre (2 m dash, 4 m gap), 4 cm over the collision, drawn only. An edge line's run reaches its marking's end (two markings
+  that abut left up to 0.5 m unpainted, Chevron route 11317). Chevron has paint only at 9.7-11.3 km (route m ±30): right edge
+  line, a faint thin left line, short dashed centre runs, solid centre 11225-11295. The paint texture's worn white (alpha 0.9
+  over a 22-45 % blot threshold, tone 0.62-0.76) with the look's `finish.paint` 0.3 reads as worn paint at 5-30 m (a heavier
+  texture drew a broken faint dotted line; the video's right edge line is nearly continuous 9850-11250, faint only about
+  10500-10700). Chevron's paved width there: 6.2-6.8 m (PICC edges and LiDAR extents agree), the joint refit says 6.2-7.2.
 - Gutters (`gutters.rs`): concrete "filet d'eau" 0.25-0.5 m over the outer part of the paved surface, its outer edge on
   the paved edge, narrowing over 4 m at the ends; the asphalt ribbon ends at its inner edge (`gutters::Inset`), the paved
   edge, collision extent, verge, fences and driveline stay. Why: PICC's road edge (the paved strip's source) already takes
   the strips in; laid outside it they were counted twice (Chevron route 4975-5200: paved 4.6-5.3 m + 0.6 m of gutters
-  against 3.2-3.5 m of asphalt between the strips on the 2023 photo, Street View 4.4-4.6 m; /tmp/spa26/width, 5 Dec).
+  against 3.2-3.5 m of asphalt between the strips on the 2023 photo, Street View 4.4-4.6 m).
   Collision on the road id (concrete counts as road). Per entry `kind`: `flush` (default) lies on the road from its inner
   edge out, falling at most 8 % where the surface is lower, closed at the paved edge by a vertical skirt (drawn only, the
   texture's dark side) 5 cm into the ground; collision on the same profile, middle 1 cm over (no step). Drawn 3 mm over
   the drawn asphalt (`RIBBON_LIFT` + 0.003); beside it the ribbon's chamfer reaches only 5 cm under it (`gutters::JOINT`)
   and the road texture's u keeps the paved edges, so its dark frayed edge lies under the strip. (At 1 cm proud with the
-  frayed edge beside it the strip read as a raised kerb from the seat: Chevron s3566-3600, lab 3.5-4.0 km.) (Laid outside the
-  edge it once lay level at `h.max(z0)` while Chevron's verge fell 2-3 cm by its outer edge: it read as a raised kerb.)
+  frayed edge beside it the strip read as a raised kerb from the seat: Chevron s3566-3600, lab 3.5-4.0 km.)
   `kerb`: `height` 0.10 (0.05-0.15) over the asphalt, `width` the top's, the face to the road chamfered over 5 cm inside
   the top, the back at the paved edge down to the ground; collision the same shape.
   Of two entries overlapping on one side the later owns the overlap (look entries come after the file's): a kerb entry
@@ -471,8 +468,8 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
 - Dead ends: `asphalt_02` (light, busy; its long crack tiled into an endless wheel-track line), `asphalt_floor`, `asphalt_track`,
   `asphalt_pit_lane`, the original stages' `ho_road01_a`; gains fitted to the video's exposure; `SIDE` 1024 (+12-21 MB a piece, no
   gain at 2-90 m); wheel-track crazing (read as paving); elliptical tar patches (off under wear); a verge feather in
-  `verge::paint` (0.5 m pixels); a second diffuse colour on the deck (specular blue-white); `ROAD_GAIN` 0.76 (a dip in fine road
-  detail, cause not found).
+  `verge::paint` (0.5 m pixels); a second diffuse colour on the deck (specular blue-white); a lower `ROAD_GAIN` (a dip in fine
+  road detail, cause not found).
 
 ## Near ground look
 
