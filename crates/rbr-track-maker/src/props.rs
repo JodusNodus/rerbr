@@ -261,7 +261,7 @@ pub enum Wrap {
     Straw,
 }
 
-/// A stack of 1.2 m round bales lying on their side: `count` of them in a row along the road or a pyramid (rows of one fewer
+/// A stack of 1.2 m round bales: `count` of them standing on end in a row along the road, or lying in a pyramid (rows of one fewer
 /// each, axes towards the road).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Bales {
@@ -733,18 +733,22 @@ fn bales(
     ground: &dyn Fn(f64, f64) -> Option<f64>,
 ) {
     let w = b.wrap as usize;
-    // A row lies along the road, a pyramid's bales point at it.
-    let axis = if b.pyramid { f } else { r };
-    let side = [-axis[1], axis[0]];
+    // A pyramid's bales lie pointing at the road; a row's stand on their flat ends, as wrapped bales are set down in a
+    // yard (lying in a row they read as rollers about to leave).
+    let (axis, u, v) = if b.pyramid {
+        ([f[0], f[1], 0.], [-f[1], f[0], 0.], [0., 0., 1.])
+    } else {
+        ([0., 0., 1.], [r[0], r[1], 0.], [f[0], f[1], 0.])
+    };
     let rim = |c: P, k: usize| {
         let t = std::f64::consts::TAU * k as f64 / 12.;
-        [c[0] + side[0] * BALE / 2. * t.cos(), c[1] + side[1] * BALE / 2. * t.cos(), c[2] + BALE / 2. * t.sin()]
+        std::array::from_fn(|i| c[i] + BALE / 2. * (u[i] * t.cos() + v[i] * t.sin()))
     };
     for (x, layer) in bale_slots(b) {
         let (e, n) = (p[0] + r[0] * x, p[1] + r[1] * x);
         // The layer above sits in the notch of the two below: 0.87 of a bale higher.
         let z = ground(e, n).unwrap_or(p[2]) - 0.05 + BALE / 2. + layer as f64 * BALE * 0.866;
-        let end = |k: f64| [e + axis[0] * k * BALE / 2., n + axis[1] * k * BALE / 2., z];
+        let end = |k: f64| -> P { std::array::from_fn(|i| [e, n, z][i] + axis[i] * k * BALE / 2.) };
         tube(&mut d.bale[w], end(-1.), end(1.), BALE / 2., BALE / 2., 12, false, None);
         if b.wrap != Wrap::Straw {
             // The film's band seams: two thin rings in the end faces' darker tone.
@@ -756,7 +760,7 @@ fn bales(
         for k in [-1., 1.] {
             let c = end(k);
             for i in 0..12 {
-                let tri = quad([c, rim(c, i), rim(c, i + 1), c], UV, [axis[0] * k, axis[1] * k, 0.], None);
+                let tri = quad([c, rim(c, i), rim(c, i + 1), c], UV, axis.map(|a| a * k), None);
                 d.bale_end[w].push(tri[0]);
             }
         }

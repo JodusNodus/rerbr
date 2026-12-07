@@ -37,7 +37,7 @@ LOOK = {  # damp November asphalt; `albedo` fixes the colour the gains are measu
     "finish": {"normal": 1.0, "paint": 0.7, "paint_fresh": 1.0},
 }
 # A painted main road is a resurfaced one: dark, even, no repairs or cracks, swept clean by traffic, whole white lines.
-MAIN = {"condition": "new", "litter": 0.1, "tint": [0.82, 0.82, 0.84]}
+MAIN = {"condition": "new", "litter": 0.1, "tint": [0.82, 0.82, 0.84], "dirt": None}  # swept by its traffic
 
 
 def stations(route):
@@ -79,6 +79,8 @@ def sections(points, counts, length, step):
         gain = min(GAINS, key=lambda g: abs(math.log(g) - math.log(0.446) + 0.078 * n))
         out.append({"from": round(lo), "to": round(hi), "gain": gain, "litter": 0.9 if n >= 5 else 0.5 if n >= 2.5 else 0.1,
                     "_trees": round(n, 1)})
+        if n >= 2.5:  # a lane under trees: wet soil and leaf mould along its edges, down its middle in a wood
+            out[-1]["dirt"] = {"kind": "soil", "amount": 0.55 if n >= 5 else 0.35, "side": "both"}
     return out
 
 
@@ -86,7 +88,7 @@ GRAVEL = {"compacted", "gravel", "fine_gravel", "pebblestone", "unpaved"}
 DIRT = {"ground", "dirt", "earth", "mud", "grass", "sand", "woodchips"}
 # what a `character` entry sets on its sections (`crown` only where named: its default is the build's)
 CHARACTER = ("tint", "condition", "dirt", "litter", "gain", "grip", "crown")
-UNPAVED = {"tint": [0.85, 0.72, 0.56], "condition": "rough"}  # no mud coat: it is a pale dry film on tarmac, and drew a sand road
+UNPAVED = {"tint": [0.85, 0.72, 0.56], "condition": "rough", "dirt": None}  # no mud coat: it is a pale dry film on tarmac, and drew a sand road
 
 
 def main_road(tags):
@@ -221,6 +223,7 @@ def main(argv):
     centred = merged([m["from"], m["to"]] for m in (keep or {}).get("markings", []) if m["kind"] == "centre")
     # a stretch with a hand centre line is a main road too (an edge line alone is not: lanes have them at a house or a bend)
     fill = dressed(fill, mains + [[a, b, [True]] for a, b in centred], lambda _: dict(MAIN, _osm="main"))
+    fill = [{k: v for k, v in s.items() if v is not None} for s in fill]
     # The road's character read off the video, over hand and generated sections alike (a generated one stays generated).
     read = [c for c in (keep or {}).get("character", []) if "_off" not in c]
     look["sections"] = dressed(sorted((keep or {}).get("sections", []) + fill, key=lambda s: s["from"]),

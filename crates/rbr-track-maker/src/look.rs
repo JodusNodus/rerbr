@@ -19,7 +19,7 @@
 //! `condition` is `fresh`, `worn`, `patched`, `rough` or `new` (the wear variants 0 to 4 of [`crate::roadwear`]: plain with
 //! old fills and few cracks, plain with other cracks, new patches and a cut across, a trench and more cracks, a
 //! resurfaced road without any);
-//! `dirt` {`kind` mud, gravel or leaves, `amount` 0..1, `side` left, right, both or centre} draws a cover along the
+//! `dirt` {`kind` mud, gravel, leaves or soil (a lane's dirty edges and middle), `amount` 0..1, `side` left, right, both or centre} draws a cover along the
 //! section from its aprons' textures (drawn only, no surface ids); `grip` (`clean`, `edge`, `damp` or `dirty`) sets the
 //! collision's surface id on the section's paved strip (the road's own, 45, 53 or 85), thinning out over [`RAMP`] at its ends;
 //! `crown` (0..1) draws a strip of low grass and moss down the middle, the share of the width it takes at its widest
@@ -98,6 +98,9 @@ pub enum DirtKind {
     Mud,
     Gravel,
     Leaves,
+    /// Soil and leaf mould washed and blown onto a lane: thick along the edges it lies at and down the middle, the
+    /// wheel paths swept clear.
+    Soil,
 }
 
 /// Dirt on the road: how much (0..1) and where across it: `side` +1 the left edge, -1 the right, 0 both, 2 the middle.
@@ -315,7 +318,8 @@ impl Look {
                             Some("mud") => DirtKind::Mud,
                             Some("gravel") => DirtKind::Gravel,
                             Some("leaves") => DirtKind::Leaves,
-                            other => return Err(format!("dirt kind mud, gravel or leaves, not {other:?}")),
+                            Some("soil") => DirtKind::Soil,
+                            other => return Err(format!("dirt kind mud, gravel, leaves or soil, not {other:?}")),
                         },
                         amount: number(d, "amount").unwrap_or(0.5).clamp(0., 1.),
                         side: match d.get("side").and_then(Value::as_str) {

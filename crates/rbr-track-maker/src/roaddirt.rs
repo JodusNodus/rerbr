@@ -22,6 +22,8 @@ pub fn texture(kind: DirtKind, side: f64, strength: f64, seed: u64) -> Vec<u8> {
         // About 0.75x the road's rendered luma: the dirt layer takes the section's full gain while the road
         // texture is stored 2x with its light divided back, so the bytes sit well under the road's.
         DirtKind::Mud => ([0.27, 0.21, 0.14], 0.06),
+        // Wet soil and leaf mould: darker than the lane.
+        DirtKind::Soil => ([0.105, 0.09, 0.066], 0.03),
         _ => ([0.26, 0.17, 0.08], 0.06),
     };
     let mut rgba = vec![0u8; (W * H * 4) as usize];
@@ -36,6 +38,8 @@ pub fn texture(kind: DirtKind, side: f64, strength: f64, seed: u64) -> Vec<u8> {
             let fine = noise(seed + 4, u * 48., v * 96., 48, 96);
             let cover = if kind == DirtKind::Mud {
                 mud_cover(u, v, side, strength, seed, along, broad)
+            } else if kind == DirtKind::Soil {
+                soil_cover(u, v, side, strength, seed, along, broad)
             } else {
                 1.6 * strength * fan(1. - u, side) * along * (0.3 + 0.7 * smooth(0.25, 0.75, broad))
             };
@@ -43,6 +47,8 @@ pub fn texture(kind: DirtKind, side: f64, strength: f64, seed: u64) -> Vec<u8> {
             let alpha = (0.04 + 0.96 * (cover * 1.3).clamp(0., 1.)).clamp(0., 1.);
             let agg = rnd(seed + 2, i64::from(x), i64::from(y));
             let lift = match kind {
+                // Bits of leaf in the soil, in clumps of texels.
+                DirtKind::Soil if agg > 0.93 => stone * (1. + 2. * rnd(seed + 3, i64::from(x), i64::from(y))),
                 DirtKind::Leaves => (rnd(seed + 3, i64::from(x / 3), i64::from(y / 3)) - 0.5) * 2. * stone * 1.4,
                 _ if agg > 0.972 => stone,
                 _ if agg < 0.028 => -stone * 0.8,
@@ -153,13 +159,36 @@ fn mud_cover(u: f64, v: f64, side: f64, strength: f64, seed: u64, along: f64, br
     strength * along * rim * patch * (wash + 0.85 * bands * tread + middle)
 }
 
+/// Soil's cover 0..~1: closed along the edge it lies at (`side` as [`fan`]'s; the apron's u runs from the road's right
+/// edge to its left) over a ragged band of 5 % of the width plus 14 % x `strength`, a broken strip down the middle from
+/// strength 0.3 (the middle alone with `side` 2), and a thin film between; the wheel paths stay the lane's.
+fn soil_cover(u: f64, v: f64, side: f64, strength: f64, seed: u64, along: f64, broad: f64) -> f64 {
+    let d = match side {
+        s if s > 1.5 => f64::INFINITY,
+        s if s > 0.5 => 1. - u,
+        s if s < -0.5 => u,
+        _ => u.min(1. - u),
+    };
+    let reach = (0.05 + 0.14 * strength) * (0.3 + 1.4 * noise(seed + 7, u * 3., v * 14., 3, 14));
+    // Thick at the very edge, thinning inwards to nothing: no outline.
+    let edge = smooth(reach, 0., d).powf(1.5) * 1.25;
+    let width = 0.04 + 0.07 * strength;
+    let strip = (-((u - 0.5) / width).powi(2)).exp()
+        * smooth(0.35, 0.6, noise(seed + 8, 0.5, v * 6., 1, 6) * 0.6 + broad * 0.4)
+        * if side > 1.5 { 1. } else { smooth(0.3, 0.6, strength) * 0.6 };
+    along * (edge.max(strip) + 0.12 * strength * broad)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn every_kind_makes_a_texture_and_sides_shape_it() {
-        for kind in [DirtKind::Mud, DirtKind::Gravel, DirtKind::Leaves] {
+        // Soil closes the edge, leaves the wheel paths and (when strong) lies down the middle.
+        let soil = |u: f64, strength: f64| soil_cover(u, 0.5, 0., strength, 3, 1., 0.9);
+        assert!(soil(0.01, 0.6) > 0.9 && soil(0.3, 0.6) < 0.1 && soil(0.5, 0.2) < 0.1, "{} {}", soil(0.01, 0.6), soil(0.3, 0.6));
+        for kind in [DirtKind::Mud, DirtKind::Gravel, DirtKind::Leaves, DirtKind::Soil] {
             let a = texture(kind, 1., 0.8, 3);
             assert!(!a.is_empty());
             assert_ne!(a, texture(kind, 1., 0.2, 3));

@@ -29,9 +29,12 @@ const RETAINING: f64 = 1.5;
 const CITY: f64 = 2.;
 /// Shrubs this close (m) to a wall or fence are the barrier's own returns.
 pub const SHRUB_REACH: f64 = 2.5;
-/// Survey and OSM fences are field fences: thin posts far apart (the video's electric and sheep wire, posts 5-8 m apart) and two wires.
+/// Survey and OSM fences are field fences: split stakes far apart (the video's sheep wire, posts 5-8 m apart) and two
+/// wires. A stake's radius is [`FENCE_POST`] x its girth (0.75-1.45: 7 to 13 cm across; 5 cm square posts read as
+/// surveyor's pegs), and [`STICKS`] of the spans have a thin crooked stick wired in between the posts.
 const FENCE_STEP: f64 = 5.;
-const FENCE_POST: f64 = 0.025;
+const FENCE_POST: f64 = 0.045;
+const STICKS: f64 = 0.4;
 const FENCE_WIRES: [f64; 2] = [0.55, 1.0];
 const RAIL_STEP: f64 = 2.;
 /// A fence wire's ribbon height (m): 3 cm read as white rails from the road (PICC's fences, km 4.3-4.9), the video's are
@@ -413,7 +416,9 @@ pub fn pasture_with(
             } else if infill == Infill::Bars {
                 tube(&mut out.bars, [p[0], p[1], p[2] - 0.15], top, radius, radius, 8, true, None);
             } else {
-                tube(&mut out.post, [p[0], p[1], p[2] - 0.15], top, radius, radius, 4, true, None);
+                // Wooden stakes on a wire fence differ in girth; sawn and concrete posts are of a size.
+                let (r, sides) = if wired && !concrete { (radius * l.girth, 5) } else { (radius, 4) };
+                tube(&mut out.post, [p[0], p[1], p[2] - 0.15], top, r, r * if sides == 5 { 0.85 } else { 1. }, sides, true, None);
                 let tone = if concrete { wear::POST_TONES.len() - 1 } else { l.tone };
                 wear::retone(&mut out.post[start..], tone, wear::POST_TONES.len());
             }
@@ -1281,25 +1286,28 @@ struct Lean2 {
     per_metre: [f64; 2],
     height: f64,
     tone: usize,
+    /// The stake's thickness against the fence's own.
+    girth: f64,
 }
 
 impl Default for Lean2 {
     fn default() -> Self {
-        Lean2 { per_metre: [0.; 2], height: 1., tone: 0 }
+        Lean2 { per_metre: [0.; 2], height: 1., tone: 0, girth: 1. }
     }
 }
 
 impl Lean2 {
-    /// A post at `p`: 1 to 3 degrees off upright (0.4 to 1.5 where it collides: the collision stays upright), 12 per cent
-    /// taller or shorter.
+    /// A post at `p`: 1.5 to 6.5 degrees off upright, most of them little (0.4 to 1.5 where it collides: the collision
+    /// stays upright), 12 per cent taller or shorter.
     fn of(p: P, near: bool) -> Lean2 {
         let seed = place_seed(p[0], p[1]);
-        let deg = if near { 0.4 + 1.1 * hash(seed, 1) } else { 1. + 2. * hash(seed, 1) };
+        let deg = if near { 0.4 + 1.1 * hash(seed, 1) } else { 1.5 + 5. * hash(seed, 1).powi(2) };
         let (dir, k) = (hash(seed, 2) * std::f64::consts::TAU, deg.to_radians().tan());
         Lean2 {
             per_metre: [dir.cos() * k, dir.sin() * k],
             height: 0.88 + 0.24 * hash(seed, 3),
             tone: wear::post_tone(hash(seed, 4)),
+            girth: 0.75 + 0.7 * hash(seed, 5),
         }
     }
 
@@ -1312,7 +1320,7 @@ impl Lean2 {
 /// [`post`] leaning by `per_metre` (horizontal offset per metre of height).
 fn leaning_post(out: &mut Vec<Triangle>, p: P, height: f64, radius: f64, per_metre: [f64; 2]) {
     let top = [p[0] + per_metre[0] * height, p[1] + per_metre[1] * height, p[2] + height];
-    tube(out, [p[0], p[1], p[2] - 0.15], top, radius, radius * 0.8, 4, false, None);
+    tube(out, [p[0], p[1], p[2] - 0.15], top, radius, radius * 0.8, 5, true, None);
 }
 
 /// A thin band `thick` m tall from `a` to `b`, seen from both sides.
@@ -1444,7 +1452,7 @@ pub fn build(
                 (Barrier::Fence, Some(p)) => {
                     let start = out.post.len();
                     let l = leans[i];
-                    leaning_post(&mut out.post, *p, (FENCE_WIRES[1] + 0.1) * l.height, FENCE_POST, l.per_metre);
+                    leaning_post(&mut out.post, *p, (FENCE_WIRES[1] + 0.1) * l.height, FENCE_POST * l.girth, l.per_metre);
                     wear::retone(&mut out.post[start..], l.tone, wear::POST_TONES.len());
                 }
                 (Barrier::GuardRail, Some(p)) if i % 2 == 0 => {
@@ -1475,6 +1483,16 @@ pub fn build(
                         let sag = 0.03 + 0.07 * hash(seed, 1000 + k * 4 + wi as u64) + slack;
                         let (pa, pb) = (leans[span].attach(a, h), leans[span + 1].attach(b, h));
                         sagging_band(&mut out.wire, pa, pb, sag, WIRE);
+                    }
+                    if hash(seed, 1100 + k) < STICKS {
+                        // A stick in the span: thin, shorter than the posts, leaning its own way.
+                        let t = 0.3 + 0.4 * hash(seed, 1200 + k);
+                        let foot: P = std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t);
+                        let l = Lean2::of(foot, false);
+                        let start = out.post.len();
+                        let tall = FENCE_WIRES[1] * (0.8 + 0.25 * hash(seed, 1300 + k));
+                        leaning_post(&mut out.post, foot, tall, 0.012 + 0.01 * l.girth, l.per_metre.map(|v| v * 1.5));
+                        wear::retone(&mut out.post[start..], l.tone, wear::POST_TONES.len());
                     }
                 }
                 Barrier::GuardRail => {
