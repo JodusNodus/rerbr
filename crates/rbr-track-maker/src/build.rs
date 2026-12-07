@@ -3593,6 +3593,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             .copied()
             .collect();
         control.say(&format!("trees: {} placements thinned at the edge", thinned.len()));
+        // (counted here: the hedge rows' standards and the scattered understorey join `thinned` below, and the difference
+        // after them underflowed, Chevron run 69: 18446744073709551109)
+        let edge_left = placements.len() - thinned.len();
         // The trees a hand `overhang` entry lets stand with their boughs over the road.
         let overhang = input.edits.map_or(&[][..], |a| a.edits.overhang.as_slice());
         // The edits' height trims, after the ones every hand hedge implies: the last over a shrub wins.
@@ -3638,7 +3641,6 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 .collect()
         };
         control.say(&format!("hedge rows: {} sections replace {} hedge shrubs", hedge_rows.len(), replaced.len()));
-        let mut scattered = 0;
         // The yellow and green stands' mid layer of shrubs and young trees (drawn only, like every placement).
         let thinned: Vec<TreePlacement> = if input.tree_scatter && models.has_tree_set() {
             let ground = input.bare.unwrap_or(input.ground);
@@ -3650,8 +3652,17 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             let twins =
                 crate::stands::infill(&thinned, &|e, n| clearance(&road_line, &shift_line, e, n), &|e, n| ground(e, n));
             control.say(&format!("infill: {} canopy twins on the slopes past the near band", twins.len()));
-            scattered = scatter.len() + twins.len();
-            thinned.into_iter().chain(scatter).chain(twins).collect()
+            // The edits' `remove` discs take them too (`shrubs`, `trees`), and the placement dump lists them: a giant
+            // fern at Chevron s1222 R could not be taken off (finding 292).
+            let mut grown: Vec<TreePlacement> = scatter.into_iter().chain(twins).collect();
+            if let Some(a) = input.edits {
+                let (trees, shrubs) = crate::edits::drop_trees(&mut grown, a.edits, &mut Vec::new());
+                control.say(&format!("edits: remove discs take {trees} trees and {shrubs} shrubs of the understorey"));
+            }
+            if options.dump_objects {
+                dump.trees.extend(grown.iter().map(crate::authoring::tree_row));
+            }
+            thinned.into_iter().chain(grown).collect()
         } else {
             thinned
         };
@@ -3793,10 +3804,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             edge_cards += 1;
         }
         placed.extend(hedge_rows);
-        control.say(&format!(
-            "forest edge: {edge_cards} card trees narrowed, {} understorey shrubs left out",
-            placements.len() + scattered - thinned.len() - replaced.len()
-        ));
+        control.say(&format!("forest edge: {edge_cards} card trees narrowed, {edge_left} understorey shrubs left out"));
         control.say(&format!(
             "near models: {} of {} placed trees; {} more drawn as cards, their model reaching into the road's clear zone",
             placed.iter().filter(|p| !p.model.ends_with("~cards")).count(),
