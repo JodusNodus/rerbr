@@ -76,7 +76,8 @@ impl Method {
         grow: false,
     };
     /// The mesh model at [`REDUCED_SHARE`] of its triangles, for the middle distance (100-300 m).
-    pub const REDUCED: Self = Self { share: REDUCED_SHARE, grow: true, ..Self::MESH };
+    pub const REDUCED: Self =
+        Self { share: REDUCED_SHARE, grow: true, trunk_triangles: REDUCED_TRUNK_OF, ..Self::MESH };
     /// A shrub, fern or bramble near the road (`--near-mesh`): the source plant's own geometry, light.
     pub const SHRUB: Self = Self { trunk_triangles: SHRUB_TRUNK, foliage: SHRUB_FOLIAGE, grow: true, ..Self::MESH };
 }
@@ -84,8 +85,12 @@ impl Method {
 /// A shrub's mesh: at most this many triangles of stems and of foliage (about 300-1500 a plant).
 pub const SHRUB_TRUNK: usize = 400;
 pub const SHRUB_FOLIAGE: usize = 1200;
-/// The reduced mesh keeps this share of the full mesh's triangles, per part kind (trunk, foliage).
-pub const REDUCED_SHARE: f32 = 0.12;
+/// The reduced mesh keeps this share of the full mesh's triangles, per part kind (trunk, foliage): at 0.12 of 15 k and
+/// 30 k a scan kept 2.7 k (17.8 k with its twig haze), at 0.10 about 1.6 k, the same at 60-120 m (task 8, Theux 2.6-3.2).
+pub const REDUCED_SHARE: f32 = 0.1;
+/// The reduced trunk's share is of at most this many triangles (the full trunk's [`MESH_TRUNK`] bole and boughs are lost
+/// at 100 m: 600 triangles read the same there).
+const REDUCED_TRUNK_OF: usize = 6000;
 /// The most a kept foliage quad grows (about its centre) to cover the dropped ones.
 const REDUCED_GROWTH: f32 = 2.2;
 
@@ -102,11 +107,13 @@ pub const DETAIL_TRUNK: usize = 3000;
 /// The detailed method's quads overlap, so crowns read solid where the card's are dense.
 /// (Each quad pictures a wider window than its footprint: every point of the crown is covered by several quads.)
 pub const DETAIL_REACH: f32 = 2.0;
-/// The mesh method's budgets: decimated solids with bark, decimated leaf cards with cut-outs (about 45 k triangles a
-/// prototype; low-poly showcase models keep all of their geometry, scans thin to this; foliage capped so disjoint quads
-/// stay within 16-bit indices). Budgets lifted per the brief: performance doesn't matter, realism does.
+/// The mesh method's budgets: decimated solids with bark, decimated leaf cards with cut-outs (low-poly showcase models keep
+/// all of their geometry, scans thin to this). The trunk's clustering twists slender boles into blades below 15 k (task 8,
+/// Theux s 2800 birch at 6 k).
 pub const MESH_TRUNK: usize = 15000;
-pub const MESH_FOLIAGE: usize = 30000;
+/// Leaf cards kept: 15 k reads as 30 k did at 10 m (task 8, Theux s 2650 and Chevron s 12500); 8 k thinned the crowns, and
+/// 5 k grown to cover read as big flakes.
+pub const MESH_FOLIAGE: usize = 15000;
 /// Side of a cluster's tile in the atlas, texels, and the border of it that is only filler against mip bleed.
 const TILE: u32 = 32;
 const BORDER: u32 = 2;

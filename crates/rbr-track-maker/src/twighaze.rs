@@ -16,7 +16,7 @@ const POLYLINES: f32 = 110.;
 /// A branchlet's length (m), width at its base (m), and ribbons; its bend up and aside (shares of its length).
 const BRANCHLET: (f32, f32) = (1., 2.);
 const BRANCHLET_WIDTH: f32 = 0.05;
-const SEGMENTS: usize = 5;
+const SEGMENTS: usize = 3;
 const BEND_UP: f32 = 0.08;
 const BEND_SIDE: f32 = 0.12;
 /// A branchlet's foot this near (m) the bark is joined to it.
@@ -34,6 +34,9 @@ const TUFT_WIDTH: f32 = 0.035;
 const NEAR_PIECES: usize = 3;
 /// A near crown's share of the tufts.
 const NEAR_TUFTS: f32 = 0.45;
+/// Triangles of a branchlet: its join, its segments and its four forks, each a crossed ribbon.
+const BRANCHLET_TRIANGLES: usize = 4 * (1 + SEGMENTS + 4);
+
 /// A twig ribbon's normal: out along the crown's flank, and up.
 const TWIG_FLANK: f32 = 0.9;
 const TWIG_UP: f32 = 0.25;
@@ -70,7 +73,8 @@ fn centroids(part: &ModelPart) -> impl Iterator<Item = V3> + '_ {
 
 /// `parts` (a model's, before the leaves were thinned; `kept`: the same after) with a twig part appended: `twigs` scales the
 /// count, `thick` the widths (a reduced model's twigs read from further), `tone` is their final colour (not graded again: red
-/// above green, so it is no leaf). `width` and `height` are the tree's metres.
+/// above green, so it is no leaf). `width` and `height` are the tree's metres. Past `budget` triangles the branchlets and
+/// tufts are fewer and wider (by the square root of the cut), so the haze keeps about its cover with fewer twigs.
 #[allow(clippy::too_many_arguments)]
 pub fn add(
     parts: &mut Vec<ModelPart>,
@@ -81,6 +85,7 @@ pub fn add(
     thick: f32,
     tone: [u8; 3],
     salt: f64,
+    budget: usize,
 ) {
     let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
     for p in full.iter().flat_map(|p| p.positions.iter()) {
@@ -128,7 +133,14 @@ pub fn add(
         [c[0], low, c[1]]
     };
     let rnd = |a: f64, b: f64| ((hash(a + salt, b) >> 24) & 0xFFFF) as f32 / 65_536.;
-    let count = (POLYLINES * twigs).round() as usize;
+    // A near crown's tufts are fewer: dense, they ball up into a nest seen from under the crown; its branchlets carry the
+    // structure. A near crown's tuft twig is a zigzag of more pieces.
+    let near = thick < 1.5;
+    let pieces = if near { NEAR_PIECES } else { 2 };
+    let (count, tufts) = (POLYLINES * twigs, TUFTS * twigs * if near { NEAR_TUFTS } else { 1. });
+    let wanted = count * BRANCHLET_TRIANGLES as f32 + tufts * (TUFT_TWIGS * pieces * 2) as f32;
+    let cut = (budget as f32 / wanted.max(1.)).min(1.);
+    let (count, tufts, thick) = ((count * cut).round() as usize, (tufts * cut).round() as usize, thick / cut.sqrt());
     // Outward from the axis in the plan, a unit vector.
     let outward = |p: V3| {
         let (x, z) = (p[0] - axis[0], p[2] - axis[2]);
@@ -210,7 +222,7 @@ pub fn add(
             points.push(q);
             width *= 0.85;
         }
-        // Short twigs fork off the last third of the branchlet and at its tip, out and up, two ribbons each.
+        // Short twigs fork off the last third of the branchlet and at its tip, out and up, one ribbon each.
         let forks: [(usize, f32); 4] = [(SEGMENTS - 2, -1.), (SEGMENTS - 1, 1.), (SEGMENTS, 1.), (SEGMENTS, -1.)];
         for (f, (n, turn)) in forks.into_iter().enumerate() {
             let from = points[n];
@@ -218,17 +230,13 @@ pub fn add(
             let angle = turn * (0.6 + 0.5 * r(20. + f as f64));
             let dir = [0, 1, 2].map(|k| grow[k] * angle.cos() + side[k] * angle.sin() + if k == 1 { 0.25 } else { 0. });
             let dir = unit(dir);
-            let mid = [0, 1, 2].map(|k| from[k] + dir[k] * len_m * 0.5 + side[k] * (r(30. + f as f64) - 0.5) * 0.1);
             let end = [0, 1, 2].map(|k| from[k] + dir[k] * len_m + if k == 1 { 0.04 * len_m } else { 0. });
-            ribbon(&[from, mid], TWIG_WIDTH * thick, true);
-            ribbon(&[mid, end], TWIG_WIDTH * thick * 0.6, true);
+            ribbon(&[from, end], TWIG_WIDTH * thick * 0.8, true);
         }
     }
     // Tufts: from the places of the crown's cards (dropped ones too), twigs out in every direction, kinked once: a dome of fine
     // twigs through the crown's volume, no thick limb among them.
-    // A near crown's tufts are fewer: dense, they ball up into a nest seen from under the crown; its branchlets carry the structure.
-    let tufts = if thick < 1.5 { NEAR_TUFTS } else { 1. };
-    for i in 0..(TUFTS * twigs * tufts).round() as usize {
+    for i in 0..tufts {
         let h = hash(i as f64 + salt, 7.5);
         let root = all[(h >> 16) as usize % all.len()];
         let r = |k: f64| rnd(i as f64 + 5000., k);
@@ -239,8 +247,7 @@ pub fn add(
             let flat = (1. - b * b).sqrt();
             let mut dir = unit([a.cos() * flat + out[0] * 0.5, b * 0.7 + 0.2, a.sin() * flat + out[1] * 0.5]);
             let length = TUFT_LEN.0 + (TUFT_LEN.1 - TUFT_LEN.0) * q(42.);
-            // A twig is a zigzag of short pieces (a near crown's: more, each turning), not a straight spoke.
-            let pieces = if thick < 1.5 { NEAR_PIECES } else { 2 };
+            // A twig is a zigzag of short pieces, each turning, not a straight spoke.
             let mut chain = vec![root];
             for k in 0..pieces {
                 let step = length / pieces as f32 * if k == 0 { 1.2 } else { 1. };
@@ -282,13 +289,35 @@ mod tests {
         let leaves = part([60, 120, 30, 255], true, vec![[0.8, 1., 0.], [0.9, 1., 0.1], [0.8, 0.9, 0.1]]);
         let full = vec![bark.clone(), leaves];
         let mut parts = full.clone();
-        add(&mut parts, &full, 6., 12., 1., 1., [100, 90, 78], 1.);
+        add(&mut parts, &full, 6., 12., 1., 1., [100, 90, 78], 1., usize::MAX);
         let twigs = parts.last().unwrap();
         assert_eq!(parts.len(), 3);
         assert_eq!(twigs.texture.0, TILE);
         assert!(twigs.indices.len() > 100 && twigs.indices.iter().all(|&i| usize::from(i) < twigs.positions.len()));
         let mut bare = vec![bark.clone()];
-        add(&mut bare, &[bark], 6., 12., 1., 1., [100, 90, 78], 1.);
+        add(&mut bare, &[bark], 6., 12., 1., 1., [100, 90, 78], 1., usize::MAX);
         assert_eq!(bare.len(), 2);
+    }
+
+    #[test]
+    fn a_haze_past_its_budget_keeps_within_it_with_fewer_wider_twigs() {
+        let bark = part([90, 70, 50, 255], false, vec![[0., 0., 0.], [0.1, 0.5, 0.], [0., 0.5, 0.1]]);
+        let leaves = part([60, 120, 30, 255], true, vec![[0.8, 1., 0.], [0.9, 1., 0.1], [0.8, 0.9, 0.1]]);
+        let full = vec![bark, leaves];
+        let haze = |budget| {
+            let mut parts = full.clone();
+            add(&mut parts, &full, 6., 12., 1., 1., [100, 90, 78], 1., budget);
+            parts.pop().unwrap()
+        };
+        let (all, cut) = (haze(usize::MAX), haze(1000));
+        assert!(
+            all.indices.len() / 3 > 4000 && cut.indices.len() / 3 <= 1000,
+            "{} {}",
+            all.indices.len(),
+            cut.indices.len()
+        );
+        // A branchlet's first ribbon is wider by the square root of the cut.
+        let across = |p: &ModelPart| super::len(sub(p.positions[1], p.positions[0]));
+        assert!(across(&cut) > 1.5 * across(&all), "{} {}", across(&cut), across(&all));
     }
 }

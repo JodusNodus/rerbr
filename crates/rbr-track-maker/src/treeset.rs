@@ -219,7 +219,7 @@ const NEAR_VERSION: u32 = 2;
 /// The detailed near model's version (`--near-detail`): its own key, the default path's cache untouched.
 const NEAR_DETAIL_VERSION: u32 = 3;
 /// The mesh near model's version (`--near-mesh`): its own key, the other paths' caches untouched.
-const NEAR_MESH_VERSION: u32 = 5;
+const NEAR_MESH_VERSION: u32 = 6;
 /// The cards are baked finer than the shared default and shaded by `relief` ([`shared::CardStyle`]).
 pub const CARD_STYLE: shared::CardStyle = shared::CardStyle { view: 512, relief: true, tall: 768 };
 /// The textures are photographs: no brightening, as for the writer's gain of 0.3.
@@ -588,6 +588,10 @@ const NEAR_THICK: f32 = 0.7;
 /// A reduced (mid-distance) crown's twigs: wide ribbons read straight and spiky at 10-30 m, so more and finer than 0.4 x 3.
 const REDUCED_TWIGS: f32 = 0.8;
 const REDUCED_THICK: f32 = 2.0;
+/// The twig haze's triangles, at most, near and reduced: uncapped a bare crown's haze was 12-17 k near and 7-16 k reduced,
+/// more than its trunk and leaves (full Theux, task 8); 10 k near reads the same at 10 m, 3-6 k as fewer, coarser sticks.
+const NEAR_HAZE: usize = 10000;
+const REDUCED_HAZE: usize = 400;
 /// ... in a tone a little above the near crown's (a pale one read as a snag at 25 m).
 const REDUCED_TWIG_TONE: [u8; 3] = [40, 36, 32];
 /// ... and their colour, after the grade: lit as a flank, at 52/47/42 they rendered a pale grey-lilac mesh where the video's
@@ -1919,7 +1923,7 @@ fn near_path(cache: &Path, key: &str, detail: bool, mesh: bool) -> PathBuf {
 }
 
 /// The reduced mesh's version (`--near-mesh`): its own file beside the mesh near model's, so that one is never rewritten.
-const REDUCED_VERSION: u32 = 1;
+const REDUCED_VERSION: u32 = 2;
 
 fn reduced_stamp(near_stamp: &str) -> String {
     format!("reduced{REDUCED_VERSION} share{} {near_stamp}", treemodel::REDUCED_SHARE)
@@ -3832,6 +3836,7 @@ impl TreeSet {
                                 NEAR_THICK,
                                 NEAR_TWIG_TONE,
                                 salt as f64,
+                                NEAR_HAZE,
                             );
                             crate::twighaze::add(
                                 &mut p.lod.reduced,
@@ -3842,6 +3847,7 @@ impl TreeSet {
                                 REDUCED_THICK,
                                 REDUCED_TWIG_TONE,
                                 salt as f64,
+                                REDUCED_HAZE,
                             );
                         }
                         log(&format!("tree-set {}: graded in {:.1} s", e.folder, started.elapsed().as_secs_f64()));
