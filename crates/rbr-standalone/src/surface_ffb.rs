@@ -167,6 +167,11 @@ impl Texture {
         self.state.set(s);
     }
 
+    /// Back to the stage start: no travelled distance, the filter at rest.
+    pub fn reset(&self) {
+        self.state.set(State::default());
+    }
+
     /// The texture's torque, in the units of NGP's.
     pub fn torque(&self) -> f32 {
         self.weight * self.state.get().value
