@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Spa 2026 review</title>
+<style>
+  :root { --bg: #15171a; --panel: #1e2126; --line: #30353d; --text: #dfe3e8; --dim: #8b939e; --accent: #e8b23a; --on: #2f6f4f; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, sans-serif; }
+  body { display: flex; flex-direction: column; }
+  button, select, input { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 4px 10px; }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--dim); }
+  button.on { background: var(--on); border-color: var(--on); }
+  kbd { font: 12px ui-monospace, monospace; color: var(--dim); margin-left: 6px; }
+  header { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  header .read { margin-left: auto; font: 13px ui-monospace, monospace; color: var(--dim); }
+  header .read b { color: var(--text); font-weight: 600; }
+  #panes { flex: 1; min-height: 0; display: flex; gap: 6px; padding: 6px; align-items: center; justify-content: center; }
+  .pane { flex: 1; min-width: 0; position: relative; background: #000; border: 1px solid var(--line); aspect-ratio: 16 / 9; max-height: 100%; }
+  .pane.off { display: none; }
+  .pane img, .pane video { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .pane .tag { position: absolute; left: 6px; top: 6px; background: #000a; padding: 1px 7px; border-radius: 3px; font-size: 12px; }
+  .pane .info { position: absolute; left: 6px; bottom: 6px; background: #000a; padding: 1px 7px; border-radius: 3px; font-size: 12px; color: var(--dim); }
+  .pane .none { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--dim); }
+  #notes { height: 190px; border-top: 1px solid var(--line); display: flex; min-height: 0; }
+  #list { flex: 1; overflow-y: auto; }
+  .note { padding: 5px 12px; border-bottom: 1px solid var(--line); cursor: pointer; display: flex; gap: 14px; align-items: baseline; }
+  .note:hover { background: var(--panel); }
+  .note.near { border-left: 3px solid var(--accent); padding-left: 9px; }
+  .note .at { font: 12px ui-monospace, monospace; color: var(--dim); display: flex; gap: 8px; flex: none; }
+  .note .do { margin-left: auto; display: flex; gap: 4px; flex: none; }
+  .note .do button { padding: 0 6px; font-size: 12px; color: var(--dim); }
+  .note .txt { white-space: pre-wrap; overflow-wrap: anywhere; }
+  #list .empty { padding: 10px 12px; color: var(--dim); }
+  #add { width: 380px; flex: none; padding: 8px 12px; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+  #add textarea { width: 100%; flex: 1; resize: vertical; font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 6px; }
+  #add .row { display: flex; gap: 8px; align-items: center; color: var(--dim); font-size: 12px; }
+  #add .row button { margin-left: auto; }
+  footer { border-top: 1px solid var(--line); padding: 8px 12px; }
+  #bar { position: relative; height: 26px; }
+  #bar input { position: absolute; inset: 0; width: 100%; margin: 0; padding: 0; border: 0; background: none; accent-color: var(--accent); }
+  #marks { position: absolute; left: 8px; right: 8px; top: 0; height: 6px; pointer-events: none; }
+  #marks i { position: absolute; top: 0; width: 2px; height: 6px; background: var(--accent); }
+  #ctl { display: flex; gap: 8px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
+  #ctl .sp { margin-left: auto; color: var(--dim); font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <select id="stage" title="Stage"></select>
+  <button id="p0" class="on">Our stage<kbd>1</kbd></button>
+  <button id="p1" class="on">Street View<kbd>2</kbd></button>
+  <button id="p2" class="on">Video<kbd>3</kbd></button>
+  <button id="live" title="Our stage rendered now by a viewer on the build that is installed, in place of the recorded stage video. A and D look left and right, W and S up and down, R looks ahead again.">Live stage<kbd>L</kbd></button>
+  <button id="mute" class="on">Muted</button>
+  <span class="read">video <b id="rt">0:00.0</b> · driveline <b id="rs">0</b> m · route <b id="rm">0</b> m · section <b id="rsec">0</b></span>
+</header>
+<div id="panes">
+    <div class="pane" id="pane0"><img id="ours" alt=""><video id="o" muted preload="auto" playsinline hidden></video><span class="tag">Our stage</span><span class="info" id="i0"></span><div class="none" id="n0"></div></div>
+    <div class="pane" id="pane1"><img id="sv" alt=""><span class="tag">Street View</span><span class="info" id="i1"></span><div class="none" id="n1"></div></div>
+    <div class="pane" id="pane2"><video id="v" muted preload="auto" playsinline></video><span class="tag">Video</span></div>
+</div>
+<footer>
+  <div id="bar"><div id="marks"></div><input id="seek" type="range" min="0" max="1" step="0.05" value="0"></div>
+  <div id="ctl">
+    <button id="play">Play<kbd>Space</kbd></button>
+    <button data-dt="-5">−5 s<kbd>Shift ←</kbd></button>
+    <button data-dt="-1">−1 s<kbd>←</kbd></button>
+    <button data-dt="1">+1 s<kbd>→</kbd></button>
+    <button data-dt="5">+5 s<kbd>Shift →</kbd></button>
+    <button data-ds="-10">−10 m<kbd>,</kbd></button>
+    <button data-ds="10">+10 m<kbd>.</kbd></button>
+    <select id="rate" title="Speed (↑ ↓)"><option>0.25</option><option>0.5</option><option selected>1</option><option>2</option><option>4</option><option>8</option></select>
+    <span class="sp" id="status"></span>
+  </div>
+</footer>
+<div id="notes">
+  <div id="add">
+    <textarea id="text" placeholder="Note at this moment (N). Enter saves, Shift+Enter adds a line, Esc leaves."></textarea>
+    <div class="row"><span id="at"></span><span id="nh"></span><button id="save">Save note</button></div>
+  </div>
+  <div id="list"></div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const v = $("v"), o = $("o");
+let M = null, key = null, shown = [true, true, true], lastOurs = -1, lastSv = null;
+let live = false, look = [0, 0], liveUrl = null, liveAt = "", liveNote = "", liveFps = 0;
+
+const interp = (map, x, a, b) => {  // map rows [.., ..]: column a -> column b, linear, clamped
+  if (x <= map[0][a]) return map[0][b];
+  let lo = 0, hi = map.length - 1;
+  if (x >= map[hi][a]) return map[hi][b];
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; (map[mid][a] <= x ? lo = mid : hi = mid); }
+  const p = map[lo], q = map[hi];
+  return q[a] === p[a] ? p[b] : p[b] + (q[b] - p[b]) * (x - p[a]) / (q[a] - p[a]);
+};
+const nearest = (list, x, f = e => e) => {  // sorted list: the entry nearest x
+  let lo = 0, hi = list.length - 1;
+  if (hi < 0) return null;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; (f(list[mid]) <= x ? lo = mid : hi = mid); }
+  return Math.abs(f(list[lo]) - x) <= Math.abs(f(list[hi]) - x) ? list[lo] : list[hi];
+};
+const clock = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, "0")}`;
+const pad5 = s => "s" + String(s).padStart(5, "0") + ".jpg";
+
+async function load(k) {
+  key = k;
+  M = await (await fetch(`/meta/${k}`)).json();
+  $("stage").innerHTML = M.keys.map(x => `<option${x === k ? " selected" : ""}>${x}</option>`).join("");
+  v.src = `/video/${k}`;
+  lastOurs = -1; lastSv = null;
+  ride(); status();
+  v.addEventListener("loadedmetadata", () => { $("seek").max = v.duration; v.currentTime = Math.max(M.s[0][0], 6); marks(); }, { once: true });
+  list();
+}
+
+function status() {
+  const r = M.ride, old = M.build && M.build !== M.installed ? `, older than the installed build ${M.installed}: press L for live` : "";
+  $("status").textContent = (live ? `live stage (${M.installed})` : (r ? `stage video ${r.fps} fps` : `${M.frames.length} stage stills`) + ` (${M.build || "none rendered"}${old})`)
+    + `, ${M.sv.length} Street View panoramas`;
+}
+async function liveLoop() {  // the live pane: one frame after another at the playhead, as fast as the viewer renders them
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  let n = 0, since = performance.now();
+  for (;;) {
+    if (!live || !shown[0] || !M || !v.readyState) { await sleep(150); continue; }
+    const s = interp(M.s, v.currentTime, 0, 1), at = `${key}?s=${s.toFixed(2)}&yaw=${look[0]}&pitch=${look[1]}`;
+    if (at === liveAt) { await sleep(25); continue; }
+    try {
+      const r = await fetch(`/live/${at}`);
+      if (!r.ok) { const why = (await r.json()).wait; liveNote = why === "starting" ? "Starting the live viewer (about half a minute)" : "Live viewer: " + why; await sleep(1000); continue; }
+      const url = URL.createObjectURL(await r.blob());
+      $("ours").src = url; if (liveUrl) URL.revokeObjectURL(liveUrl); liveUrl = url; liveAt = at; liveNote = "";
+      if (++n === 10) { liveFps = 10000 / (performance.now() - since); n = 0; since = performance.now(); }
+    } catch (e) { liveNote = "Live viewer: no answer from the server"; await sleep(1000); }
+  }
+}
+function ride() {  // the stage's ride-along video on the onboard's clock, when rendered; the stills until then
+  const r = live ? null : M.ride;
+  o.hidden = !r; $("ours").hidden = !!r;
+  if (r && o.dataset.v !== `${M.build}-${r.v}`) { o.dataset.v = `${M.build}-${r.v}`; o.src = `/ride/${key}/${M.build}?v=${r.v}`; }
+  if (!r) { o.removeAttribute("src"); delete o.dataset.v; }
+}
+function follow() {  // keeps the stage video on the onboard's second
+  if (!o.readyState) return;
+  if (o.playbackRate !== v.playbackRate) o.playbackRate = v.playbackRate;
+  const t = Math.min(v.currentTime, (o.duration || 1e9) - 0.05), off = Math.abs(o.currentTime - t);
+  if (v.paused || v.seeking) { if (!o.paused) o.pause(); if (off > 0.02 && !o.seeking) o.currentTime = t; }
+  else { if (o.paused) o.play().catch(() => {}); if (off > 0.15 * Math.max(1, v.playbackRate) && !o.seeking) o.currentTime = t; }
+}
+function tick() {
+  if (M && v.readyState) {
+    const t = v.currentTime, s = interp(M.s, t, 0, 1), m = interp(M.m, t, 0, 1);
+    if (document.activeElement !== $("seek")) $("seek").value = t;
+    $("rt").textContent = clock(t); $("rs").textContent = s.toFixed(0); $("rm").textContent = m.toFixed(0);
+    $("rsec").textContent = Math.floor(s / 500);
+    $("at").textContent = `${clock(t)} · s ${s.toFixed(0)}`;
+    if (shown[0] && live) {
+      $("n0").textContent = liveAt.startsWith(key + "?") ? "" : liveNote || "Starting the live viewer";
+      $("i0").textContent = `live, s ${s.toFixed(0)}` + (look[0] || look[1] ? `, looking ${Math.abs(look[0])}° ${look[0] < 0 ? "left" : "right"}${look[1] ? ", " + Math.abs(look[1]) + "° " + (look[1] > 0 ? "up" : "down") : ""}` : "") + (v.paused ? "" : `, ${liveFps.toFixed(0)} fps`);
+    }
+    else if (shown[0] && M.ride) { follow(); $("n0").textContent = ""; $("i0").textContent = `s ${s.toFixed(0)}`; }
+    else if (shown[0]) {
+      const f = nearest(M.frames, s);
+      if (f === null) $("n0").textContent = "No stage frames rendered yet";
+      else if (f !== lastOurs) {
+        lastOurs = f; $("n0").textContent = "";
+        $("ours").src = `/ours/${key}/${M.build}/${pad5(f)}`;
+        const i = M.frames.indexOf(f);
+        for (const g of M.frames.slice(i + 1, i + 4)) new Image().src = `/ours/${key}/${M.build}/${pad5(g)}`;
+      }
+      if (f !== null) $("i0").textContent = `frame at s ${f}` + (Math.abs(f - s) > 15 ? ` (${Math.abs(f - s).toFixed(0)} m off)` : "");
+    }
+    if (shown[1]) {
+      const e = nearest(M.sv, m, e => e.m), d = e ? Math.abs(e.m - m) : 0;  // always the nearest panorama there is
+      $("n1").textContent = e ? "" : "No Street View on this stage";
+      $("i1").textContent = e ? `${e.date}, ${d < 3 ? "here" : d.toFixed(0) + " m " + (e.m > m ? "ahead" : "behind")}` : "";
+      $("i1").style.color = d > 30 ? "var(--accent)" : "";
+      if (e && e !== lastSv) {
+        lastSv = e; $("sv").src = `/sv/${key}/${e.file}`;
+        const i = M.sv.indexOf(e);
+        for (const g of M.sv.slice(i + 1, i + 3)) new Image().src = `/sv/${key}/${g.file}`;
+      }
+    }
+    for (const n of document.querySelectorAll(".note")) n.classList.toggle("near", Math.abs(+n.dataset.t - t) < 1.5);
+  }
+  requestAnimationFrame(tick);
+}
+
+function list() {
+  $("nh").textContent = `${M.notes.length} note${M.notes.length === 1 ? "" : "s"}`;
+  $("list").innerHTML = M.notes.length ? "" : `<div class="empty">No notes yet. Pause where something is wrong and press N.</div>`;
+  for (const n of M.notes) {
+    const d = document.createElement("div");
+    d.className = "note"; d.dataset.t = n.t;
+    d.innerHTML = `<div class="at"><span>${clock(n.t)}</span><span>s ${n.s.toFixed(0)}</span><span>sec ${Math.floor(n.s / 500)}</span></div><div class="txt"></div><div class="do"><button title="Edit">edit</button><button title="Delete">×</button></div>`;
+    d.querySelector(".txt").textContent = n.text;
+    d.onclick = () => { v.pause(); v.currentTime = n.t; };
+    const [edit, del] = d.querySelectorAll("button");
+    edit.onclick = e => { e.stopPropagation(); const text = prompt("Note", n.text); if (text !== null) post({ edit: { id: n.id, text } }); };
+    del.onclick = e => { e.stopPropagation(); if (confirm("Delete this note?")) post({ delete: n.id }); };
+    $("list").append(d);
+  }
+  marks();
+}
+function marks() {
+  if (!v.duration) return;
+  $("marks").innerHTML = M.notes.map(n => `<i style="left:${100 * n.t / v.duration}%"></i>`).join("");
+}
+async function post(body) {
+  M.notes = await (await fetch(`/notes/${key}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
+  list();
+}
+function save() {
+  const text = $("text").value.trim();
+  if (!text) return;
+  const t = v.currentTime;
+  post({ add: { t, s: interp(M.s, t, 0, 1), m: interp(M.m, t, 0, 1), text, build: M.build } });
+  $("text").value = ""; $("text").blur();
+}
+
+const toggle = i => { shown[i] = !shown[i]; $("p" + i).classList.toggle("on", shown[i]); $("pane" + i).classList.toggle("off", !shown[i]); lastOurs = -1; lastSv = null; };
+const play = () => v.paused ? v.play() : v.pause();
+const setLive = on => { live = on; $("live").classList.toggle("on", on); liveAt = ""; lastOurs = -1; look = [0, 0]; if (on) { o.pause(); $("ours").removeAttribute("src"); } ride(); status(); };
+const turn = (yaw, pitch) => { if (live) look = yaw === null ? [0, 0] : [Math.max(-180, Math.min(180, look[0] + yaw)), Math.max(-30, Math.min(40, look[1] + pitch))]; };
+const jump = dt => { v.currentTime = Math.min(Math.max(v.currentTime + dt, 0), v.duration || 0); };
+const move = ds => { v.currentTime = interp(M.s, interp(M.s, v.currentTime, 0, 1) + ds, 1, 0); };
+const rate = step => { const r = $("rate"); r.selectedIndex = Math.min(Math.max(r.selectedIndex + step, 0), r.options.length - 1); v.playbackRate = +r.value; };
+
+[0, 1, 2].forEach(i => $("p" + i).onclick = () => toggle(i));
+$("mute").onclick = () => { v.muted = !v.muted; $("mute").classList.toggle("on", v.muted); $("mute").textContent = v.muted ? "Muted" : "Sound on"; };
+$("play").onclick = play;
+$("live").onclick = () => setLive(!live);
+v.onplay = v.onpause = () => { $("play").firstChild.textContent = v.paused ? "Play" : "Pause"; };
+$("seek").oninput = () => { v.currentTime = +$("seek").value; };
+$("seek").onchange = () => $("seek").blur();
+$("rate").onchange = () => { v.playbackRate = +$("rate").value; $("rate").blur(); };
+$("stage").onchange = () => { load($("stage").value); $("stage").blur(); };
+$("save").onclick = save;
+document.querySelectorAll("[data-dt]").forEach(b => b.onclick = () => jump(+b.dataset.dt));
+document.querySelectorAll("[data-ds]").forEach(b => b.onclick = () => move(+b.dataset.ds));
+$("text").onkeydown = e => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); save(); }
+  if (e.key === "Escape") $("text").blur();
+  e.stopPropagation();
+};
+document.onkeydown = e => {
+  if (["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName) && e.target.id !== "seek") return;
+  const k = e.key;
+  if (k === " ") play();
+  else if (k === "ArrowLeft") jump(e.shiftKey ? -5 : -1);
+  else if (k === "ArrowRight") jump(e.shiftKey ? 5 : 1);
+  else if (k === "ArrowUp") rate(1);
+  else if (k === "ArrowDown") rate(-1);
+  else if (k === ",") move(-10);
+  else if (k === ".") move(10);
+  else if (k === "1" || k === "2" || k === "3") toggle(+k - 1);
+  else if (k === "n" || k === "N") { v.pause(); $("text").focus(); }
+  else if (k === "l" || k === "L") setLive(!live);
+  else if (k === "a" || k === "A") turn(-15, 0);
+  else if (k === "d" || k === "D") turn(15, 0);
+  else if (k === "w" || k === "W") turn(0, 5);
+  else if (k === "s" || k === "S") turn(0, -5);
+  else if (k === "r" || k === "R") turn(null);
+  else return;
+  e.preventDefault();
+};
+setInterval(async () => {  // frames still being rendered show up without a reload
+  if (!key) return;
+  const m = await (await fetch(`/meta/${key}`)).json();
+  if (m.build !== M.build || m.frames.length !== M.frames.length || m.sv.length !== M.sv.length || (m.ride && m.ride.v) !== (M.ride && M.ride.v)) {
+    M.frames = m.frames; M.build = m.build; M.sv = m.sv; M.ride = m.ride; M.installed = m.installed; lastOurs = -1; lastSv = null;
+    ride(); status();
+  }
+}, 15000);
+load(new URLSearchParams(location.search).get("stage") || "theux").then(tick);
+liveLoop();
+</script>
+</body>
+</html>
