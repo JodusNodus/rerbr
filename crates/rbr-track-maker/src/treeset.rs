@@ -2906,20 +2906,26 @@ impl Models {
         let yellow_floor: Vec<_> = all_shrubs.iter().filter(|g| yst(g)).cloned().collect();
         let yellow_mix = crate::stands::MIXES.iter().position(|m| m.0 == "yellow");
         let green_mix = crate::stands::MIXES.iter().position(|m| m.0 == "green");
+        let fern = |g: &Vec<&Entry>| self.shrub_set.fern.iter().any(|k| k == &g[0].base);
         let shrubs: Vec<_> = all_shrubs
             .iter()
             // Ferns are low clumps for the wood floor, not plain shrubs: kept out so a tall fill shrub never draws
-            // one yards tall.
+            // one yards tall (Chevron s1222 R: a 3.4 m scattered shrub drew the 0.95 m male fern scaled 3.5 times, a
+            // torn stripe). The set's own ferns keep their plain key, the tree-set's end in `#tsfern`.
             .filter(|g| {
-                !bracken(g) && !g[0].key.contains("#shag") && !neat_key(g) && !g[0].key.ends_with("#tsfern") && !yst(g)
+                !bracken(g)
+                    && !g[0].key.contains("#shag")
+                    && !neat_key(g)
+                    && !g[0].key.ends_with("#tsfern")
+                    && !fern(g)
+                    && !yst(g)
             })
             .cloned()
             .collect();
         let neats: Vec<_> = all_shrubs.iter().filter(|g| neat_key(g)).cloned().collect();
         // One species a run: each trimmed look as its own one-entry list, picked by the hedge's 24 m cell below.
         let neat_runs: Vec<Vec<Vec<&Entry>>> = neats.iter().map(|g| vec![g.clone()]).collect();
-        let ferns: Vec<_> =
-            all_shrubs.iter().filter(|g| self.shrub_set.fern.iter().any(|k| k == &g[0].base)).cloned().collect();
+        let ferns: Vec<_> = all_shrubs.iter().filter(|g| fern(g)).cloned().collect();
         let by_name: HashMap<&str, &Vec<&Entry>> = all_shrubs.iter().map(|g| (g[0].key.as_str(), g)).collect();
         let named = |names: &[String]| -> Vec<Vec<&Entry>> {
             names.iter().filter_map(|n| by_name.get(n.as_str())).map(|g| (*g).clone()).collect()
@@ -4979,6 +4985,21 @@ mod tests {
         );
         assert!(!turned.model.ends_with("~cards") && turned.position == mesh.position && turned.width == mesh.width);
         assert!(!roadward(&vertices(&turned, proto)) && turned.angle != mesh.angle);
+    }
+
+    #[test]
+    fn a_tall_fill_shrub_never_draws_a_fern() {
+        let mut models = synthetic();
+        let p = shared::prototype_cards(&[quad(1.)], 1., 1., 1.).unwrap();
+        models.add(Kind::Shrub, "plain", p.clone());
+        models.add(Kind::Shrub, "fern", p);
+        models.shrub_set.fern = vec!["fern".to_owned()];
+        let shrubs: Vec<_> = (0..60)
+            .map(|i| TreePlacement { fill: true, ..tree(f64::from(i) * 7.3, 11., 3.4, 1.35, Kind::Shrub) })
+            .collect();
+        let placed = models.place(&shrubs, &|_, _| Some(100.), &|_, _| true, &|_| false, &|_| false, &[]);
+        assert_eq!(placed.len(), 60);
+        assert!(placed.iter().all(|p| p.model.starts_with("plain")), "{placed:?}");
     }
 
     #[test]
