@@ -902,7 +902,7 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
 - Detection (`shrubs`, in `trees`): a 1 m grid seed whose 2 m disc holds ≥ 3 returns (class 0 at 0.5-3 m; class 4 under 3 m only
   where none reaches 3.5 m within a metre), densest first, 2 m apart, none near class 1/9. Elongated seeds (axis ratio > 4) are
   fences unless ≥ 30 returns (hedges; the histogram is bimodal, 5-10 against 125-160) with a mean ≥ `HEDGE_MIN_MEAN` 0.8 m (wire
-  fences 0.6). Height the highest return; `SHRUB_CLEARANCE` 3 m from the line (trees 5.5). Leaf-off returns miss hedge tops:
+  fences 0.6). Height the highest return; `SHRUB_CLEARANCE` 1.5 m from the line. Leaf-off returns miss hedge tops:
   `SHRUB_HEIGHT_GAIN` 1.3 (cap 3.2) via `shrub_gain` (1.0 under 0.9 m to 1.3 at 1.5 m); hedges ≤ `HEDGE_MAX` 2.8 m and 1.3 x their
   highest return.
 - Understorey: in a wood (`wood_cells`) class 0 counts from 0.3 m and class 4 to 2.6 m, kept within `UNDERSTOREY_REACH` 28 m
@@ -915,35 +915,31 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
 - Cards: 8 triangles, no collision. `treeset::bushy` composes each 512 texel view (`SHRUB_VIEW`) from mirrored copies
   (`shrub_02`'s own card is one thin sapling); `organic`/`clump` cut 3-5 lobes and satellites, ragged outline (`SHRUB_RAGGED`),
   gaps (`SHRUB_HOLES`), lean and spread (`SHRUB_LEAN`, `SHRUB_SPREAD`), 9 twigs. Looks per 12 m cell `#shag`, `#shagyellow`,
-  `#shagbrown`, `#shagbare` (weights 4/2/1/6: November's roadside bushes are mostly bare twigs; `shagbare` 70 twigs, plain tree-set shrubs 40; the bush cache is keyed by `TS_COMPOSE`, bump it with a look change); open broadleaves under 8 m (`SMALL_CROWN`) take full/half/bare 2/3/4, larger ones 4/3/2; `hedge_shape` (height x0.75-1.25 over 9 m, 9 % openings); within `NEAT_REACH` 25 m of a building
+  `#shagbrown`, `#shagbare` (weights 4/2/1/6: November's roadside bushes are mostly bare twigs; `shagbare` 70 twigs, plain tree-set shrubs 40; the bush cache is keyed by `TS_COMPOSE`, bump it with a look change); open broadleaves under 8 m (`SMALL_CROWN`) take full/half/bare 2/3/4, larger ones 4/3/2; `hedge_shape` (height x0.75-1.25 over 9 m, 9 % openings); within `NEAT_REACH` 12 m of a building
   `#neat` trimmed boxes (`rounded`, `NEAT_CONTRAST` 0.8, `NEAT_WIDEN` 1.4, `flatten`). On slopes shrubs sink by the drop across
-  `SLOPE_SINK` 1.0 of the radius and low cover (`SLOPE_LOW`, < 1.5 m) narrows (flat card bases stacked into terraces). Bumps:
-  `SHRUB_VERSION` 15, `TS_COMPOSE` 12. `Models::load` skips `add_shrubs` when the manifest names every class (an empty list meant
+  `SLOPE_SINK` 1.0 of the radius and low cover (`SLOPE_LOW`, < 1.5 m) narrows (flat card bases stacked into terraces).
+  `Models::load` skips `add_shrubs` when the manifest names every class (an empty list meant
   all, and the default boxes drew beside the manifest's).
-- The pale grey-green "foam" bush was the tree set's `hedge` entry Hazel (autumn)_74 (grade [0.3275 0.3275 0.2233], sat 0.45: grey, nothing
-  green or brown in it); grade [0.30 0.27 0.13], sat 0.6 reads olive-brown at the same luma (tan [0.34 0.29 0.14] read yellow, [0.26 0.22 0.11] too dark).
+- The tree set's `hedge` entry Hazel (autumn)_74 reads olive-brown at grade [0.30 0.27 0.13], sat 0.6 (grade [0.3275 0.3275 0.2233], sat 0.45 drew a pale grey-green "foam" bush; tan [0.34 0.29 0.14] read yellow, [0.26 0.22 0.11] too dark).
 - Shrub meshes (`--near-mesh`): within `SHRUB_BAND` 15 m of the edge, the plant's light mesh (`Method::SHRUB`, stems ≤ 400,
   foliage ≤ 1200 triangles, `<bush key>.shrubmesh`) to `SHRUB_MESH_RANGE` 60 m. Neat boxes and hedge side cards stay cards.
-- Tall hand hedges: a hedge shrub draws at most `HEDGE_MAX` 2.8 m (the LiDAR's 3-4 m 'shrubs' are small trees) and a row's section scales at most `MAX_SIZE` 1.5 (about 2.85 m), so an edits `hedges` entry of 3.5-5 m drew at 2.5 m (22 such entries in the Spa 2026 stages). Now such an entry, and every `trimmed` hand hedge, implies a height trim along its line (`edits::hedge_trims`, before the edits' own trims; level when trimmed, down to 0.85 let grow: without a trim over it a clipped hedge away from houses drew as a flailed field row under twig crowns, 9 such on Chevron), and a row of mean `hedgeset::TALL_ROW` 2.6 m or more is laid in its species' tall section (`TALL` 4 x 3.4 x 1.5 m at size 1, to 5.1 m): one volume. The courses it replaced (up to three of the 1.6 m section) drew a wall of slabs with a seam, a dark foot band at each course and a stepped top (Chevron 4.45 km, Theux 8.9 km). A trimmed hand hedge's `type` names its clipped species (`Species::clipped`: conifer, thuja, leyland, cypress, spruce, yew; hornbeam; beech; privet, laurel, box; carried on the implied trim's `type`): it was drawn by the row's hash, so Street View's dark conifer wall at Chevron 2.65 km stood as copper beech.
-- Hedge look (6 Dec, task hedges): the face picture is 4 x 4 m and laid from the foot up (`hedgebox::FACE`; foot band, stems and thin spots stay a 2 m face's), so a tall section shows one foot. A clipped section (`shag` 0) is its hull alone (`CLIP_TOP` 0.98, swell 0.2 of a rough one's, lumps 2.5 cm) with foot tufts: no top tufts, shoots or face cards (they stood as spikes and flat cards, Chevron 4.95 km), and a trimmed row's sections are cut level (`calm` 0). A trimmed hawthorn, blackthorn or hazel hand hedge takes the lane picture on cut sections (`ClipLane` twins `cut`). A rough section from `OPEN_FROM` 2.6 m keeps its hull to `OPEN_HULL` 0.68 and stands `OPEN_TUFTS` 14 leaf tufts a metre in the upper third, its top swing `OPEN_SWING` 0.45. Every picture's hue is pulled to its mean (`HUE_KEEP` 0.45, lightness kept): the red share's spread over 4 px blocks was 2.5-2.8 x100 against the video's 1.5-2.0, after 2.0-2.4. Beech [28.5, 20.8, 13] (R/G 1.37, was 1.24: soil brown; 1.5 drew orange). Odd shapes wear the face mirrored. An untyped clipped row is hornbeam (hash 10-15 of 20) or the lane's cut thorn (`HedgeSet::kind`); copper beech, privet and conifer only where an entry names them (user, 6 Dec): 168 of 251 untyped clipped rows change kind on Chevron, 167/240 Theux, 98/153 Wanne, 134/195 Spa (the build's `hedge rows: ... untyped` line). Open: the beech hedge's HSV saturation 0.57 is above the oaks' 0.31 beside it (before 0.50); a short tall row seen end-on stands as a column (Theux 8.56 km).
-- Hedge rows, round 2 (6 Dec, task hedges2): a row is laid in equal steps (`round(total / length)` sections; `width` scales depth too, so an odd last section drew deeper) of sections whose tops end at one of `hedgebox::LEVELS` 3 levels: neighbours share the level at a joint (smoothstep between, sines of 3-7 half waves zero at the joints), the level chosen by noise along the row (`LEVEL_SPAN` 6 m), so the top wanders with no period and no step on level ground (one rounded top per section drew a chain of sacks, Theux 8.58 km, Chevron 4.72 km). Open ends reach `TIP` 0.04 into the neighbour with the picture mirrored. A run's ends are `_end{level}` / `_both` sections closed by a flat face of the sides' picture at its size, rounded over `EDGE` 0.14 of the height (an ellipse cap drew a drum with a fanned face, Chevron 4.95 km); a run shorter than `SHRUB_ROW` 1.5 x its height is `_round`, a dome. Pictures keep `LIGHT_KEEP` 0.35 of their luma spread (left row at 4.72 km 27.4 -> 19.8 against the video's 12.3 in shade). The bright green box at Chevron 1.46 and 4.9 km was the tree set's `neat` card box (ivy entry, tags `neat*`, painted by `hedgeleaf::species`, its cache stamp blind to the colours): `treeset::NEAT_CARD` keeps 0.42 of its chroma at 1.35 x (saturation 0.44-0.56 -> 0.27). Open: on a slope along the row the level sections still step at the joints (Theux 8.26, 8.58 km); rows split by the source show their closed ends side by side (Chevron 4.72 km left).
-- Hedge rows, round 3 (6 Dec, task hedges3): a run's clipped sections are chained: each starts where the last ends (on the ground again past `hedgeset::RESTART` 0.25 m) and is sheared toward the ground at its own end (`SHEAR` 5 % steps to `SHEARS` 4; the twins `KEY^+N` made when first laid, each holding its picture), over `hedgebox::SKIRT` 0.8 below the base; joints step 0 m on 5-15 % grades, valleys and rolling ground (level sections stepped 0.3-0.5 m, Theux 8.58 km). Rough faces keep `ROUGH_LIGHT_KEEP` 0.7 of the leaves' light and dark (clipped 0.35: rough rows read as paint), face crops 11.5 -> 14.3 luma std near (video 12.3 in shade). A rough top wanders over `LEVEL_SPAN` 4 m by `LEVEL_REACH` 1.8 levels of `LEVEL_SWING` 0.22, `TOP_ROUGH` 0.1: a 60 m row's top ranges 0.2 of its height (0.09-0.16 before); faces lean `LEAN_ROUGH` 0.2 m and bulge `BULGE` 0.16 m; 3.3 % more triangles a section. An `overgrown` entry overrides the build's trimmed look by a house (a hand `trimmed` trim stays): two rows at Chevron 5.7-5.86 km drew as clipped walls; a read body is at most `treeset::READ_BODY_MAX` 3 m and its crowns take heights over the entry's range. Open: a flailed row at 20-40 m still reads as a flat dark wall (Theux 8.9 km).
-- A hand hedge is a row of its own: `hedgeset::Point::own` (from the trim over the shrub when it is `trimmed` or has a `min_height`; 0 for a generated shrub) and `rows` chains only points of one `own`. Chained into the generated row beside it, the row's species was the first point's, so a trimmed hand hedge's `type` was lost wherever a generated row began first (Theux 5.7 km: a clipped hawthorn drew privet green 46, 67, 38; on its own row 50, 54, 35 against the video's 51, 56, 49). `Species::clipped` maps hawthorn, blackthorn and hazel to the flailed lane hedge (`ClipLane`). An unnamed trimmed hand hedge still takes its species by the hash of its own first point now, so some changed species with this (Theux 5.85 km left turned copper beech, which draws near soil brown 45, 37, 21: open).
-- A hand hedge's `height` is over the drawn ground under its line, not over the road: `edits::apply_trees` stands each shrub at `ground(e, n)` with the entry's height and its row's sections take those heights. On a bank it reads high from the driver's eye: Theux s2446-2475 left, the 1.4 m privet (sections 1.61 x 0.87 = 1.40 m) stands on a bank 0.6-0.8 m over the verge, its top 2.0-2.2 m over the road, seen from about 6 m as the "3 m wall" of finding 267a (OSM way 1319859333's own shrubs were already dropped by the entry's `covers`). Write the height over the bank's top: the video's height over the road minus the bank. No `height_from: road` option: the implied trims (`edits::hedge_trims`) are one height a segment, so a height over the road would need a trim height that changes along the line.
-- A said height holds: every hand hedge implies its trim (`edits::hedge_trims`; a clipped one level, one let grow down to 0.85), a trim of any kind makes its shrubs a row of their own, and such a row that is not neat, has no `overgrown` entry and is under `hedgeset::LANE_TALL` 2.4 m grows out at its said heights: the body is the row's heights (a lane row's is 2 x, 2.2-3.8 m), its shoots reach `SAID_SHOOTS` 1.3 x the mean (4.5-6.5 m), no standards. By the hash a 1.3-2.2 m entry drew flailed, low, or a 3 m body under 5 m crowns (Theux 7.3 km: a 4 m tower for 'about 2 m', /tmp/spa26/hold/hold2-theux14-141637-0.jpg; Chevron 1.65-1.7 km: the bank's hedgerow at its said 2.2 m and the clipped 2.8 m hornbeam beside it now seen, hold2-chevron03-141732-0.jpg). Drawn level as a flailed row it was tamer than the video's loose hedgerows. Open: the step at 2.4 m (a said 2.5 m draws the lane row's 3.8 m body under crowns).
-- Tall hand rows, as measured (7 Dec, lab, Theux s8750-8850 by the lane): a `hedges` entry let grow at 2.45 m and at 4 m both draw the lane row's 3.8 m body (`LANE_BODY_MAX`) under 4.5-6.5 m crowns every 9-16 m (row means 2.41 and 3.40, so neither is said); off the lane (over `LANE_REACH` 8 m) the hash draws it 0.9 m under 3-5 m trees (60 %) or flailed at 2.2 m. Hand shrub `tree_adds` are no hedge: no trim, each capped at `HEDGE_MAX` 2.8 m times its shape (0.5-1.3), and a line of them is a row by the usual rules: zz-theux17's 4-5.8 m hazel and hawthorn at s8905 make rows of mean 1.75 and 1.93 that rolled flailed low (1.5 m) and grown out. A height over 3.8 m by the lane needs an `overgrown` entry (its crowns take the entry's range).
-- Hedges, task 5 (7 Dec): a row of a hand hedge's or a trim's points (`own` != 0) has no hashed section gap (`hedgeset::Spec::whole`): Theux s6647-6651 left, a trimmed hawthorn's ClipLane 5 % gap left 4 m out between two closed ends, its shrubs every 0.9 m. A clipped section rounds over from 0.72 of its height (`hedgebox::CLIP_PROFILE`; 0.86 drew a flat-topped box, finding 304), lumps 6 cm (`CLIP_LUMP`, was 2.5) and its top wanders `TOP_CLIP` 0.03; its normals lean with the lumps' slope. Beech [34, 29, 23] (lane hedge's lightness; was [28, 23.5, 20.5], 17 % darker and greyer). The near-black faces are the renderer's light: a hull is lit as an opaque wall (sun on its sunward face, sky and bounce only on the other; crowns and tufts get a wrap and light through), Theux s6638 sunward face [86, 91, 63], shaded [24, 29, 21]; tilting the hull normals up moved the shaded beech at s7933 [34, 29, 22] -> [32, 27, 21]. No edit drops an OSM hedge by its way id: a hand `hedges` entry drops every standing shrub within its `width` of its line (`Hedge::covers`), a `remove` disc cuts hand rows too.
-- Edits `overhang` (`{e, n, radius?}`, default 3 m): the trees whose model's plan has its middle within the radius keep their boughs over the road (`clearing::overhangs`, read by both of the build's `blocks` tests, so such a tree is neither drawn as cards, moved back, narrowed nor left out). A designer's override of the clearance rule: one entry over the whole of Theux 7.95-8.65 km took the near band's 74 trees over the road, 69 moved back and 5 left out to 0, 0, 0.
+- Tall hand hedges: a hedge shrub draws at most `HEDGE_MAX` 2.8 m (the LiDAR's 3-4 m 'shrubs' are small trees) and a row's section scales at most `MAX_SIZE` 1.5 (about 2.85 m). An edits `hedges` entry of 3.5-5 m therefore implies a height trim along its line, as does every `trimmed` hand hedge (`edits::hedge_trims`, before the edits' own trims; level when trimmed, down to 0.85 let grow: without a trim a clipped hedge away from houses drew as a flailed field row under twig crowns), and a row of mean `hedgeset::TALL_ROW` 2.6 m or more is laid in its species' tall section (`TALL` 4 x 3.4 x 1.5 m at size 1, to 5.1 m): one volume (courses of the 1.6 m section drew a wall of slabs with a seam, a dark foot band at each course and a stepped top). A trimmed hand hedge's `type` names its clipped species (`Species::clipped`: conifer, thuja, leyland, cypress, spruce, yew; hornbeam; beech; privet, laurel, box; carried on the implied trim's `type`); by the row's hash Street View's dark conifer wall (Chevron 2.65 km) stood as copper beech.
+- Hedge look: the face picture is 4 x 4 m and laid from the foot up (`hedgebox::FACE_METRES`; foot band, stems and thin spots stay a 2 m face's), so a tall section shows one foot. A clipped section (`shag` 0) is its hull alone (`CLIP_TOP` 0.98, swell 0.2 of a rough one's, lumps `CLIP_LUMP` 6 cm, rounded over from 0.72 of its height by `CLIP_PROFILE`, its top wandering `TOP_CLIP` 0.03, normals leaning with the lumps' slope) with foot tufts: no top tufts, shoots or face cards (they stood as spikes and flat cards), and a trimmed row's sections are cut level (`calm` 0). A trimmed hawthorn, blackthorn or hazel hand hedge takes the lane picture on cut sections (`ClipLane` twins `cut`). A rough section from `OPEN_FROM` 2.6 m keeps its hull to `OPEN_HULL` 0.68 and stands `OPEN_TUFTS` 14 leaf tufts a metre in the upper third, its top swing `OPEN_SWING` 0.45. Every picture's hue is pulled to its mean (`HUE_KEEP` 0.45, lightness kept): the red share's spread over 4 px blocks is 2.0-2.4 x100 against the video's 1.5-2.0. Beech leaf [34, 29, 23] (the lane hedge's lightness; the video's November beech is a light russet [151, 129, 89], R/G 1.17; R/G 1.5 drew orange, [28, 23.5, 20.5] near-black). Odd shapes wear the face mirrored. An untyped clipped row is hornbeam (hash 10-15 of 20) or the lane's cut thorn (`HedgeSet::kind`); copper beech, privet and conifer only where an entry names them (user, 6 Dec; the build's `hedge rows: ... untyped` line counts them). Open: the beech hedge's HSV saturation is above the oaks' beside it; a short tall row seen end-on stands as a column (Theux 8.56 km). The near-black faces are the renderer's light: a hull is lit as an opaque wall (sun on its sunward face, sky and bounce only on the other; crowns and tufts get a wrap and light through), Theux s6638 sunward face [86, 91, 63], shaded [24, 29, 21].
+- Hedge rows: a row is laid in equal steps (`round(total / length)` sections; `width` scales depth too, so an odd last section drew deeper) of sections whose tops end at one of `hedgebox::LEVELS` 3 levels: neighbours share the level at a joint (smoothstep between, sines of 3-7 half waves zero at the joints), the level chosen by noise along the row (`LEVEL_SPAN` 4 m), so the top wanders with no period and no step on level ground (one rounded top per section drew a chain of sacks). Open ends reach `TIP` 0.04 into the neighbour with the picture mirrored. A run's ends are `_end{level}` / `_both` sections closed by a flat face of the sides' picture at its size, rounded over `EDGE` 0.14 of the height (an ellipse cap drew a drum with a fanned face); a run shorter than `SHRUB_ROW` 1.5 x its height is `_round`, a dome. Pictures keep `LIGHT_KEEP` 0.35 of their luma spread (clipped), rough faces `ROUGH_LIGHT_KEEP` 0.7 (clipped 0.35 read rough rows as paint); face crops luma std 14.3 near (video 12.3 in shade). The bright green box at Chevron 1.46 and 4.9 km was the tree set's `neat` card box (ivy entry, tags `neat*`, painted by `hedgeleaf::species`, its cache stamp blind to the colours): `treeset::NEAT_CARD` keeps 0.42 of its chroma at 1.35 x. Open: rows split by the source show their closed ends side by side (Chevron 4.72 km left).
+- Chained sections: a run's clipped sections are chained: each starts where the last ends (on the ground again past `hedgeset::RESTART` 0.25 m) and is sheared toward the ground at its own end (`SHEAR` 5 % steps to `SHEARS` 4; the twins `KEY^+N` made when first laid, each holding its picture), over `hedgebox::SKIRT` 0.8 below the base; joints step 0 m on 5-15 % grades, valleys and rolling ground (level sections stepped 0.3-0.5 m). A rough top wanders over `LEVEL_SPAN` by `LEVEL_REACH` 1.8 levels of `LEVEL_SWING` 0.22, `TOP_ROUGH` 0.1: a 60 m row's top ranges 0.2 of its height; faces lean `LEAN_ROUGH` 0.2 m and bulge `BULGE` 0.16 m; 3.3 % more triangles a section. An `overgrown` entry overrides the build's trimmed look by a house (a hand `trimmed` trim stays); a read body is at most `treeset::READ_BODY_MAX` 3 m and its crowns take heights over the entry's range. Open: a flailed row at 20-40 m still reads as a flat dark wall (Theux 8.9 km); on a slope along the row the level sections still step at the joints (Theux 8.26, 8.58 km).
+- A hand hedge is a row of its own: `hedgeset::Point::own` (from the trim over the shrub when it is `trimmed` or has a `min_height`; 0 for a generated shrub) and `rows` chains only points of one `own`: chained into the generated row beside it, the row's species was the first point's, so a trimmed hand hedge's `type` was lost. `Species::clipped` maps hawthorn, blackthorn and hazel to the flailed lane hedge (`ClipLane`). An unnamed trimmed hand hedge takes its species by the hash of its own first point, so a copper beech (near soil brown 45, 37, 21) can appear where none was meant (Theux 5.85 km left: open). A row of a hand hedge's or a trim's points (`own` != 0) has no hashed section gap (`hedgeset::Spec::whole`).
+- A hand hedge's `height` is over the drawn ground under its line, not over the road: `edits::apply_trees` stands each shrub at `ground(e, n)` with the entry's height and its row's sections take those heights. On a bank it reads high from the driver's eye (Theux s2446-2475 left: a 1.4 m privet on a bank 0.6-0.8 m over the verge has its top 2.0-2.2 m over the road). Write the height over the bank's top: the video's height over the road minus the bank. No `height_from: road` option: the implied trims (`edits::hedge_trims`) are one height a segment, so a height over the road would need a trim height that changes along the line.
+- A said height holds: every hand hedge implies its trim (`edits::hedge_trims`; a clipped one level, one let grow down to 0.85), a trim of any kind makes its shrubs a row of their own, and such a row that is not neat, has no `overgrown` entry and is under `hedgeset::LANE_TALL` 2.4 m grows out at its said heights: the body is the row's heights (a lane row's is 2 x, 2.2-3.8 m), its shoots reach `SAID_SHOOTS` 1.3 x the mean (4.5-6.5 m), no standards. By the hash a 1.3-2.2 m entry drew flailed, low, or a 3 m body under 5 m crowns (Theux 7.3 km: a 4 m tower for 'about 2 m'). Open: the step at 2.4 m (a said 2.5 m draws the lane row's 3.8 m body under crowns). A `hedges` entry let grow at 2.45 m and at 4 m both draw the lane row's 3.8 m body (`LANE_BODY_MAX`) under 4.5-6.5 m crowns every 9-16 m (Theux s8750-8850 by the lane); off the lane (over `LANE_REACH` 8 m) the hash draws it 0.9 m under 3-5 m trees (60 %) or flailed at 2.2 m. Hand shrub `tree_adds` are no hedge: no trim, each capped at `HEDGE_MAX` times its shape (0.5-1.3), and a line of them is a row by the usual rules (zz-theux17's 4-5.8 m hazel and hawthorn at s8905 make rows of mean 1.75 and 1.93 that rolled flailed low and grown out). A height over 3.8 m by the lane needs an `overgrown` entry (its crowns take the entry's range). No edit drops an OSM hedge by its way id except `remove_osm`: a hand `hedges` entry drops every standing shrub within its `width` of its line (`Hedge::covers`), a `remove` disc cuts hand rows too.
 - Hedge rows (`--hedge-sections DIR`, `hedgeset::rows`): hedge shrubs (not fill or cover, ≥ 1 m; trimmed from 0.5 m) chain at
   links ≤ 2.3 m; a path ≥ 6 m with 80 % of the chain within 2.9 m is a row; trimmed blobs are cut into rows one at a time;
   leftovers become capped stubs (`hedgeset::stubs`, the nearest row's species within 8 m, never a lone beech). `place_line` lays
-  3-5 m sections in equal steps (`MIN_SIZE` 0.75; round 2 below), hiding shrubs within 2.1 m. Trimmed
+  3-5 m sections in equal steps (`MIN_SIZE` 0.75), hiding shrubs within 2.1 m. Trimmed
   rows are clipped meshes (`hedgebox.rs`: `Shape` wander of height ±15 %, depth and lean, `HULL_TOP` 0.9, `LUMP` 7 cm, ends
   `_end{level}`/`_both`/`_round`, crown tuft `fringe` 9 a metre) with a procedural tileable leaf picture (`hedgeleaf.rs`, 2048
-  x 1536, `relief`, `THIN_AT`), species beech, privet, hornbeam, conifer (`TRIMMED_CONTRAST` 0.8, `PRIVET_CONTRAST` 0.5).
+  x 1536, `relief`, `THIN_AT`), species beech, privet, hornbeam, conifer (`TRIMMED_CONTRAST` 0.8).
   `leaves.json` beside `hedges.json` names ambientCG `LeafSet` scans per species (`cut_leaves`; drawn ellipses read as rice
-  grains). Field rows were `ClipField` (now `ClipLane`; olive `FIELD` [50,50,24], copper [58,42,20], 7 % gaps, 30 % height swing over 6 m),
-  untrimmed rows of mean 1.7 m or more (`hedgeset::WILD_FROM`) are no sections but a clipped foot (`WILD_FOOT` 0.9 m) under
+  grains).
+  Untrimmed rows of mean 1.7 m or more (`hedgeset::WILD_FROM`) are no sections but a clipped foot (`WILD_FOOT` 0.9 m) under
   tree-set broadleaf crowns on their points (`treeset::hedge_rows`): small trees 1.3x, 3-5 m every 9-17 m, standards 1.5x,
   4.5-7 m every 20-60 m where a point is 3 m+ (5-10 m spacing cost Objects.zip +10.6 %). Where the LiDAR has a row low that the
   video shows tall (6200 right: 1.7-2.5 m against 3-6 m), a stage edits `overgrown` entry (`{polygon, height?: [lo, hi]}`; rows
@@ -951,37 +947,31 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   `video-match.py pair` (5500 left looked tall on the unmatched 50 m frame, not on the matched one). The dark stubs right of 5100
   are `neat` by `NEAT_REACH` to a farm's footprint. Privet is a generated section (`species-trees.py --hedges --hedge-species
   privet`); Chevron's `hedge_sections` is `rbr-tracks/assets/species-hedges2` (old sections plus privet).
-- Hedge look (field `FIELD`, now `LANE`, below): camouflage came from the photographed leaves' own green/tan (`KEEP` 0.35 of `own`, texel ratio clamp 0.8-1.25),
-  layer light 0.8+0.05/layer, `relief` 0.55-1.25, dark base 0.58, `THIN_AT` 0.74, leaf [52,52,36] (B/G 0.7, was 0.48), size 0.0058; swatch luma std/mean 0.53 -> 0.34, mean luma kept.
-- Hedge types (2 Dec, user: maintained and unmaintained, big and small): `hedgeset::upkeep` keeps each untrimmed row one way by
+- Hedge types (user, 2 Dec: maintained and unmaintained, big and small): `hedgeset::upkeep` keeps each untrimmed row one way by
   where it stands, its LiDAR mean and its hash: `Clipped` (garden, by a house), `Flailed` (`ClipLane`, `LANE`; lane 1.5-2.4 m,
   field 1.3-2.2 m, `kept_height`), `Low` (`ClipTwig`, `TWIG`: 0.9-1.5 m, twigs and see-through foot), `Overgrown` (`ClipWild`
   body, lane 2.2-3.8 m, under hedgerow trees). Lane rows 50/35/15 % grown/flailed/low, 2.4 m+ always grown, under 1 m never;
-  field rows under `WILD_FROM` 65 % low. Faces: `LANE` leaf [31,36,33], `TWIG` [32,35,31] (R/G 0.92-0.95, B/G 0.75-0.82 in
-  the match, the video's hedges 0.82-1.1 / 0.74-0.89; the old `FIELD` khaki read 1.07 / 0.6), `wood` twigs at three depths,
-  rough thin spots `THIN_CELLS_ROUGH` 26 x 60 (the clipped 9 x 23 read as a camouflage print at 20 m). Hedgerow trees
-  (`Source::Hedge`) are full/half/bare 1/2/6 (`HEDGEROW_STATES`: full crowns that low were tan leaf cards, s 12875). The tan
-  straw bushes were the tree set's grades (shrub_02 [0.4,0.34,0.17]); `bake/tree-set-t15.json` greens and darkens shrub,
-  hedge, bramble and scrub grades. Open: long flailed rows still read as flat boxes (6198); the video's 4-5 m wall at 12826
-  is loose bank shrubs here.
-- Hedge shape (2 Dec, v49 read as flat walls of fine blue-grey static, P01 397, P14 6598, P26 12777): rough faces
-  (`shag` > 0) get `hedgeleaf::billows` (a jittered grid of domes, 6 across 4 m, lit on top, dark gaps, the top 30 %
-  lighter than the foot, mean kept), rough thin spots 16 x 14 cells (pockets of 25 x 15 cm), `LANE` leaf [30,36,25] size
-  0.0095 (7 cm leaves: 4.7 cm read as static at 10 m), `TWIG` [32,35,26] 0.008; the box's top billows (|sin| of 1.3, 2.3,
-  3.7 m) and its lumps 2.5x deeper at `shag` 1. Clipped hedges unchanged (all of it scales by `shag`). Open: the face is
-  stretched with the instance (sections are 1.6 m, lane rows up to 3.8 m), streaks on tall rows.
+  field rows under `WILD_FROM` 65 % low. Faces: `LANE` leaf [30,36,25] size 0.0095 (7 cm leaves: 4.7 cm read as static at 10 m),
+  `TWIG` [32,35,26] 0.008 (R/G 0.92-0.95, B/G 0.75-0.82 in the match, the video's hedges 0.82-1.1 / 0.74-0.89), `wood` twigs at
+  three depths. Rough faces (`shag` > 0) get `hedgeleaf::billows` (a jittered grid of domes, 6 across 4 m, lit on top, dark
+  gaps, the top 30 % lighter than the foot, mean kept) and thin spots `THIN_CELLS_ROUGH` 16 x 14 (pockets of 25 x 15 cm; the
+  clipped 9 x 23 read as a camouflage print at 20 m); the box's top billows (|sin| of 1.3, 2.3, 3.7 m) and its lumps 2.5x deeper
+  at `shag` 1; all of it scales by `shag`. Hedgerow trees (`Source::Hedge`) are full/half/bare 1/2/6 (`HEDGEROW_STATES`: full
+  crowns that low were tan leaf cards). The tan straw bushes were the tree set's grades (shrub_02 [0.4,0.34,0.17]);
+  `bake/tree-set-t15.json` greens and darkens shrub, hedge, bramble and scrub grades. Open: long flailed rows still read as flat
+  boxes (6198); the video's 4-5 m wall at 12826 is loose bank shrubs here; the face is stretched with the instance (sections are
+  1.6 m, lane rows up to 3.8 m): streaks on tall rows.
 - Hedges on banks (2 Dec): a box stands on the lower of its two faces' feet (it stood on the centre's ground, the downhill
   face floating: grey slabs on the cutting at s 9637), and a shrub on ground steeper than `HEDGE_STEEP` 1.0 (45°, over 1.4 m)
   is no hedge's, it stays a bush (0.7 also took the bank-top lane hedge at 12777). Drawn only (proof PASS, 9.45-9.75 km).
-- Hedge shape: a field section's top is `Shape` swells (1.2-3.3 m, x1.6 at shag 1) plus short steps (0.3-1.7 m, `PER_METRE` 4), `FIELD_RAGGED` 0.2; the "pyramids" at 6250 were the long swells (flat `Shape` = a flat box). Trimmed looks come from `buildings::Set::dwellings` (houses of 50 m2+, not sheds or barns) within `NEAT_REACH`; trimmed stubs of 2 shrubs or fewer are dropped (`NEAT_STUB_MIN`: boxes in pastures).
-- Surveyed hedges (3 Dec, `--barriers osm+picc`): the PICC's `HAI` lines stand as even rows (`barriers::stand_hedges`): the
+- Hedge shape: a field section's top is `Shape` swells (1.2-3.3 m, x1.6 at shag 1) plus short steps (0.3-1.7 m, `PER_METRE` 3.8); the "pyramids" at 6250 were the long swells (flat `Shape` = a flat box). Trimmed looks come from `buildings::Set::dwellings` (houses of 50 m2+, not sheds or barns) within `NEAT_REACH`; trimmed stubs of 2 shrubs or fewer are dropped (`NEAT_STUB_MIN`: boxes in pastures).
+- Surveyed hedges (`--barriers osm+picc`): the PICC's `HAI` lines stand as even rows (`barriers::stand_hedges`): the
   shrubs within 1.6 m of a line are taken up and one stands every 1.2 m on it, 3-60 m from the route, as high as the
   tallest taken within two stations (1.4 m where the LiDAR has none); the rows then become sections as any hedge. Chevron
   2026: 10.2 km of `HAI` within 15 m of the line, 77 % of it had a plant within 2.5 m, but as loose bushes that chain into
-  no row. Piece 3.55-4.35 km: 2303 shrubs stand for 802 taken, 874 sections (777); the video's hedge walls at s 3537 right
-  and on the bank at 4008-4040 right are rows now (/tmp/spa26/hedge/ab-TM_try_h2-*.jpg: video | gaps filled only | rows).
-  Open: their height is the leaf-off LiDAR's (the 4 m wall at 3537 stands 2 m), and a neat hedge the survey lacks (3640
-  right) stays scrub. Changes what stands by the road (sections collide as before).
+  no row; piece 3.55-4.35 km: 802 shrubs taken, 2303 stand, 874 sections (777 before). Open: their height is the leaf-off
+  LiDAR's (the 4 m wall at 3537 stands 2 m), and a neat hedge the survey lacks (3640 right) stays scrub. Changes what stands
+  by the road (sections collide as before).
 - Renderer facts found on hedges: a mesh's x and z span half the section length either way; the shader turns a back face's normal,
   so thin triangles need straight-up normals; v reads down the picture from row 0; the writer draws every placement's card quad,
   so a near section's atlas must be clear.
@@ -999,29 +989,26 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   a flat 1.3 height gain.
 
 - Leaf state of broadleaves (survey: ~50 % full, 10 % half, 40 % bare): `stands::MIXES` give about 48/10/42 and every broadleaf over 8 m follows its stand,
-  tall roadside trees included (they were never bare, and half crowns were 3x too common); small crowns lean bare. Bare twigs: `BARE_TWIGS` 1.8 on the leafy meshes.
+  tall roadside trees included (they were never bare, and half crowns were 3x too common); small crowns lean bare. Bare twigs: `BARE_TWIGS` 1.5 on the leafy meshes.
   Bare and half crowns grow a twig dome (`twighaze`: branchlets plus single-ribbon tufts at the dropped cards' places, drawn after the grade in
   a fixed mid grey-brown `TWIG_TONE`); bare atlases are halved. Colour (olive/yellow/orange 40/40/20) and the bare list are manifest data. Each extra
   entry or variant is its own atlas (about 4-8 MB): keep the lists short.
-- Near view (7 Dec, findings 291, 293d, 295a, 296a/b): a broadleaf of `SMALL_CROWN` 8 m or more in the first row
-  (`Reach::First`), not a hedgerow's, takes no bare weight (full or half; a bare stand's turn half): the roll drew giants
-  by the road as bare grey trunks where the video has green crowns (Chevron s8070, s8523 left, s10472 right; Theux
-  s2700-2830). Bare broadleaves within 14 m before -> after: Theux 2.6-3.2 82 -> 23 of 354, Chevron 10.3-11.1 113 -> 16
-  of 478, Chevron 8.0-8.6 124 -> 61 of 530 (the rest small crowns and hedgerows). A long-bole model (`TALL_BASE`) is
-  drawn at most `STEM_WIDTH` 1.3 times its own width: the width scales its trunk and lean too, and the forest scans
-  widened 1.9-2.2 to a broad LiDAR crown stood as thick grey leaning trunks (Theux s3076 right); width over 1.3 within
-  14 m 75 -> 45, 94 -> 19, 109 -> 43. Open: there (section edits off) the 40 m LiDAR conifers with 9-12.8 m crowns at
-  s3095-3110 are re-kinded broadleaves drawn as the ash scan at size 1.66: at width 1.09 (was 1.88) the trunk is
-  thinner but still leans, the scan's own lean at 40 m (/tmp/spa26/bough/hand.jpg). Sheet /tmp/spa26/bough/leaf.jpg. A hand `kind: conifer` on a 32.9 m LiDAR
-  broadleaf (Theux s2828) draws a spruce; the s2758 "claw-rooted oak" (finding 296b) was not reproduced.
+- Near view (findings 291-296): a broadleaf of `SMALL_CROWN` 8 m or more in the first row (`Reach::First`), not a hedgerow's, takes
+  no bare weight (full or half; a bare stand's turn half): the roll drew giants by the road as bare grey trunks where the video has
+  green crowns (Chevron s8070, s8523 left, s10472 right; Theux s2700-2830). Bare broadleaves within 14 m fell from 82 to 23 of 354
+  (Theux 2.6-3.2) and from 113 to 16 of 478 (Chevron 10.3-11.1); the rest are small crowns and hedgerows. A long-bole model
+  (`TALL_BASE`) is drawn at most `STEM_WIDTH` 1.3 times its own width: the width scales its trunk and lean too, and the forest scans
+  widened 1.9-2.2 to a broad LiDAR crown stood as thick grey leaning trunks (Theux s3076 right). Open: the 40 m LiDAR conifers with
+  9-12.8 m crowns at Theux s3095-3110 are re-kinded broadleaves drawn as the ash scan at size 1.66; at width 1.09 the trunk is thinner
+  but still leans, the scan's own lean at 40 m. A hand `kind: conifer` on a 32.9 m LiDAR broadleaf (Theux s2828) draws a spruce; the
+  s2758 "claw-rooted oak" (finding 296b) was not reproduced.
 - A hand leaf state holds (finding 300, `TreePlacement::leaves`, before the field-giant rule): a `tree_adds` broadleaf is
   full, a `tree_edits` entry's `leaves` (full, half, bare) sets any tree's, a hand tree included; hand broadleaves at
   Theux s2700-2800 right rolled leafless by their place and no edit could say otherwise.
 - Twig domes by range: near crowns (5-25 m) get finer, more branchlets, zigzag tufts (strips, 45 % of the tufts) in a dark flank-lit tone; the twig part's normals lean out
   along the flank (straight-up normals took the whole sky and the twigs read cream); reduced (mid-range) domes are 0.8 x twigs at 2 x width in a mid tone;
   a wood-only bare model (a scan with no leaf cards) grows twigs from its upper limbs (it stood as a snag). Objects.zip +6 % per piece.
-- Woods colour: the woods keep 75 % of the rust, brown and bare stands (`WOODS_REMAP` 25, was 60); manifest data (t9): yellow/gold/copper/brown/umber leaf `sat` 0.68 (0.49), grades x1.06
-  and warmed, copper weight x3, umber +1. Measured on 5 woods frames: orange share 13-22 % to 20-34 %, green share 28 to 17 % at 8700, brightness not lower.
+- Woods colour: the woods keep 75 % of the rust, brown and bare stands (`WOODS_REMAP` 25); manifest data (t9): yellow/gold/copper/brown/umber leaf `sat` 0.68, grades x1.06 and warmed, copper weight x3, umber +1.
 - Distant canopy: a broadleaf over `DISTANT_REACH` 32 m from the road is a crossed card on a slope: crown start 0.08 (not 0.5/0.3), spread x1.25, never the forest-photo
   models (long bare bole, small cap: the pale flat-capped lollipops in rows across valleys), and it takes the manifest's dark twin (`shade` 0.75, leaning ochre x1.05/1/0.88)
   which is now the distant canopy's only; near stands take the lit entries. Textures.zip +2-12 % per piece, card triangles unchanged.
@@ -1029,13 +1016,15 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
 - Lane hedges: a hedge row within `LANE_REACH` 8 m of the paved edge turns wild from 1.2 m (leaf-off LiDAR undershoots lane hedges), keeps a 1.8-3.2 m
   body (1.6 x LiDAR) under small crowns every 6-11 m. Drawn only (collision and driveline identical, +0.1 % triangles). Masses the LiDAR does not hold at all
   (3400 right, 6600 left) need `overgrown` stage entries, not a rule.
-  Checked over the whole stage (all classes 1-12 m, 2-25 m out, 25 m stations): where the cloud holds a tall mass the build draws about as much (cloud cell cover 0.28,
-  drawn 0.34; 27 of 470 stations lack more than half); class 1 tall returns are the villages' houses (all inside OSM footprints), not vegetation. The missing masses
-  (3540-3650, 6640-6810 and 13010-13110 right) are not in the 2021-22 cloud: stage `hedges` entries (`bake/edits/pass5.json`), and the edge broadleaves at 9020-9030
-  right (conifer wall in the video, conifers behind in the data) are `tree_edits` to conifer.
-  P26's street (12500-12700): the data holds no walls (PICC `MUA` 26 m, OSM none; the enclosure is the barns, which the LiDAR places 6-8 m off the road) and few hedges (PICC `HAI` 479 m,
-  OSM 93 m within 30 m); the video's russet front hedge, left hedge at 12850 and tall right mass at 12550 are `hedges` entries (`bake/edits/pass6.json`). The 3950 barn is real (OSM footprint, LiDAR
-  class 1 from 3985 at 7.6 m left); the video shows its end behind an evergreen mass, an entry in front of it.
+  Over the whole stage (all classes 1-12 m, 2-25 m out, 25 m stations) where the cloud holds a tall mass the build draws about as
+  much (cloud cell cover 0.28, drawn 0.34; 27 of 470 stations lack more than half); class 1 tall returns are the villages' houses (all
+  inside OSM footprints), not vegetation. The masses the cloud lacks (3540-3650, 6640-6810 and 13010-13110 right) are stage `hedges`
+  entries (`bake/edits/pass5.json`), and the edge broadleaves at 9020-9030 right (conifer wall in the video, conifers behind in the
+  data) are `tree_edits` to conifer. P26's street (12500-12700): the data holds no walls (PICC `MUA` 26 m, OSM none; the enclosure is
+  the barns, which the LiDAR places 6-8 m off the road) and few hedges (PICC `HAI` 479 m, OSM 93 m within 30 m); the video's russet
+  front hedge, left hedge at 12850 and tall right mass at 12550 are `hedges` entries (`bake/edits/pass6.json`). The 3950 barn is
+  real (OSM footprint, LiDAR class 1 from 3985 at 7.6 m left); the video shows its end behind an evergreen mass, an entry in front
+  of it.
 ## Structures
 
 - Buildings (`--buildings`): OSM ways and single-outer relations within `--building-reach` (cached
@@ -1064,8 +1053,8 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   shutters, slate-hung, boarded barns, clad sheds), velux, dormers, bargeboards, chimney pots, steps, base course, gutters,
   downpipes, ridge capping, apron with gravel fringe, window reveals, per-house and per-facade tones (`wear::Tones` from swatch
   176; 148 of them, two a swatch to 249, a track maker layout: a full palette gives the nearest tone, and a 0.35 km piece fills
-  it, so the hand colours take the first tones, one exact undrifted tone each: Theux 14, Chevron at most 32; zz-theux09's brick
-  #5a443b had drawn another house's grey [49,52,54] at s4695), rain streaks, north-slope moss, worn paint (`buildings/worn.rs`, `SOFT_HIGHLIGHTS`). Detail swatches at 250-255 keep the
+  it, so the hand colours take the first tones, one exact undrifted tone each: Theux 14, Chevron at most 32
+  ), rain streaks, north-slope moss, worn paint (`buildings/worn.rs`, `SOFT_HIGHLIGHTS`). Detail swatches at 250-255 keep the
   default palette byte-identical.
 - Barriers: OSM `barrier=wall|retaining_wall|city_wall|fence|hedge|guard_rail` within 120 m (`barriers_<E>_<N>.json`); `osm+picc`
   adds PICC `CTR`/`MUA` within 30 m, drawn only, ids negative (OSM's shrub drop is not applied: PICC fences run in hedges). Walls
@@ -1095,8 +1084,7 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   top of a kept one (5 cm or less throughout) goes whatever its length. Whole stage: hand-OSM 0 m, hand-PICC ~1150 m over
   29 pairs, OSM-PICC ~110 m, PICC-PICC ~500 m (all separations checked against the video: single fences, no real doubles).
   Survey fences never collide and hand lines are never clipped (nothing outranks them), so collision is byte-identical;
-  drawn-only. 4.5-5.0 km piece: 964 m of 2522 m of fence lines dropped (all PICC), -4808 drawn triangles (-0.38 %),
-  proof PASS with collision and all inis identical.
+  drawn-only.
 - Poles (`poles`, `lines`): class 15 is only the HV line (one pylon at route 0.9 km); low-voltage poles are 2-10 class 0 returns
   up a 0.3 m column, wires never in the cloud. Pole = ≥ 2 class 0/1 returns within 0.75 m spanning 1.5 m, top ≥ 5.5 m, ≤ 3 other
   non-ground returns above 2.5 m within 3 m, ≤ 2 class 1 within 5 m; drawn top + 0.3, ≥ 7.5 m. `--picc` adds unmatched PICC poles
@@ -1119,13 +1107,11 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   (342 poles, 265 spans: 327 of 333 PICC POT in the corridor stand, 6 west of the start out of it; 11 OSM pole nodes added;
   36 medium-voltage (32 near OSM ways, 4 carried P03), 306 low-voltage). The old file's span overrides carry to P03 (OSM maps no line
   there; the video shows three wires along the road, s1300/s1500/s1600) with its 118-142 m spans; the line's continuation past s1500
-  and the s5684-5970 run's interleaved low-voltage poles stay per the generator's rules (reported, not verified).
-  Poles-mv: a concrete pole's cross-arm is galvanised steel (`lines.rs`: the video's MV arms at 4114-4314, 4440-4600 and
-  P03 1300-1600 are steel with three insulators; the old arm read as wood). Chevron's right-hand MV line 4066-4600 runs
-  joined in stage data (stored spans and 150 m allowances on both ends, the hook the generator already reads: PICC and OSM
-  nodes stand on both sides but OSM maps no way there and the gaps run 94-131 m, past the 90 m the generator spans;
-  no intermediate pole in PICC or the LiDAR at 4259-4390, the video shows the three wires crossing direct). P03's line
-  crosses right at 1600-1700 the same way (the two PICC poles there to MV, the bare one to 11 m; video-only, no OSM way).
+  and the s5684-5970 run's interleaved low-voltage poles follow the generator's rules (not verified).
+  A concrete pole's cross-arm is galvanised steel (`lines.rs`: the video's MV arms at 4114-4314, 4440-4600 and P03 1300-1600 are
+  steel with three insulators). Chevron's right-hand MV line 4066-4600 and P03's line at 1600-1700 run joined in stage data (stored
+  spans and 150 m allowances on both ends, the hook the generator already reads: PICC and OSM nodes stand on both sides but OSM
+  maps no way there and the gaps run 94-131 m, past the 90 m the generator spans; the video shows the three wires crossing direct).
 - Props (`--props osm|FILE`): OSM furniture within 40 m (`city_limit` boards with two dark name bars, give way, stop, benches);
   a FILE stands it too, and stage.json's `"props": "osm"` is the furniture alone (`stage-new.sh` writes it: a new stage has it
   from its first build);
@@ -1176,21 +1162,19 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   (wood_post_wire, concrete_post_wire, mesh, picket, post_rail: square posts 2.5 m apart and three boards to `height`, tape: white plastic posts 4.5 m apart at most 1.05 m and two white tapes at 0.55 and 0.95 m in `PROP_WHITE`, bars: round galvanised posts 3 m apart and five tubes from 0.25 m to `height` in `STEEL_COLOUR`, `hbars`), `poles` (line, wood|concrete|none, height 8, wires, lamp: `props::hand_lamps` puts the pole lamp's head on each, no houses needed; `poles::with_hand` merges them into the poles set: replace within `ANCHOR_NEAR` keeping spans, add after the surveyed, `none` removes within 3 m; a file without spans stores `link` of the surveyed plus the hand spans, so a surveyed pole the build drops leaves its gap unbridged), `walls` (drystone, mortared_stone, concrete, rendered), `covers`, `trims`, `parapets` (e, n within 30 m of a deck point names the bridge; `left`/`right` stone|railing|none as driven, the deck line runs the route's way; railing: `deck::RAILS` 0.35/0.68/1.0 m, 0.03 m tubes, 0.08 m posts every 2 rows (~2 m), 0.1 m in from the edge, flat `railing<rrggbb>` material, default `RAILING_GREEN` #3f6b4a; it keeps the stone parapet's collision faces, `none` has none; unmatched entries warn, one log line lists the changed bridges), `model_tints` (`id`, `tint` [r, g, b] 0-1.5: `propmodel::tint` multiplies the texture of that model's pieces once, so every instance, placed or substituted, takes it; no match logs `matched nothing`).
   Order: additions, entries' removals, overrides, then discs over all of it. Viewer tools exist for fences, walls, covers,
   patches.
-- Rally furniture (`rally`, 6 Dec; design and people candidates: /tmp/spa26/rallygen/DESIGN.md). Fences `rally_tape`
-  (stakes every 5 m) and `net` (every 2.5 m) are not drawn by the build: their runs of stakes (a stake on the paved strip
-  breaks a run) go to the stage's `track-1_M.fnc` (`rally::fnc`, `rbr_btb_writer::fnc`), which the renderer draws as cloth
-  that a drive tears: tape as retail fence type 0, post type 4, `fence_tile02` (red and white diagonal); net type 2, post 5,
-  `fence_tile01` (orange); posts `mb_fencestolpe`; feet in stage axes (e - origin, ground, n - origin), each post's box to
-  the next one's top (1.1 m), colour 0xffd4d4d4. Every retail `.fnc` (86) writes back byte for byte. Chevron 12.5-13.0
-  (/tmp/spa26/rallygen/sheet-fnc.jpg, old mesh left, cloth right): "fences: 4 lines, 31 posts, 3/3 textures"; no net shot.
-  `rbr_btb::stage::prepare` copies it into the prepared folder in place of map 41's (`OWN_FENCES`; no other BTB folder
+- Rally furniture (`rally`). Fences `rally_tape` (stakes every 5 m) and `net` (every 2.5 m) are not drawn by the build: their runs of
+  stakes (a stake on the paved strip breaks a run) go to the stage's `track-1_M.fnc` (`rally::fnc`, `rbr_btb_writer::fnc`), which the
+  renderer draws as cloth that a drive tears: tape as retail fence type 0, post type 4, `fence_tile02` (red and white diagonal); net
+  type 2, post 5, `fence_tile01` (orange); posts `mb_fencestolpe`; feet in stage axes (e - origin, ground, n - origin), each post's box
+  to the next one's top (1.1 m), colour 0xffd4d4d4. Every retail `.fnc` (86) writes back byte for byte. The net has not been checked
+  in a render. `rbr_btb::stage::prepare` copies it into the prepared folder in place of map 41's (`OWN_FENCES`; no other BTB folder
   carries one), so the game draws it and physics loads it (`load_fence`): cloth that reads the car and never pushes it
-  (notes/physics.md "Scenery"). The tape (type 0, `g_fenceTypes` flag 1) tears at a column stretched past 0.2 m, as the
-  retail tapes (track-10_O's group 0,4,0,1); the net (type 2, flag 0, as Liptakov's seven 2,5,1,0 groups) does not tear
-  but its posts break loose past 0.5 m and the line falls: neither is a wall.
-  `FenceType::RallyTape`/`Net` are the only type change; the editor's fence picker lists its kinds, so it is untouched.
-  Everything else is a `model` prop whose id starts `rally/`, drawn by the build alone (`edits::kind` maps it to
-  `props::Kind::Rally`, `edits::models` skips it): no props index entry, no file, no editor preview. Ids and JSON
+  (notes/physics.md "Scenery"). The tape (type 0, `g_fenceTypes` flag 1) tears at a column stretched past 0.2 m, as the retail tapes
+  (track-10_O's group 0,4,0,1); the net (type 2, flag 0, as Liptakov's seven 2,5,1,0 groups) does not tear but its posts break loose
+  past 0.5 m and the line falls: neither is a wall. `FenceType::RallyTape`/`Net` are the only type change; the editor's fence picker
+  lists its kinds, so it is untouched.
+  Everything else is a `model` prop whose id starts `rally/`, drawn by the build alone (`edits::kind` maps it to `props::Kind::Rally`,
+  `edits::models` skips it): no props index entry, no file, no editor preview. Ids and JSON
   `{"kind": "model", "id": "rally/crowd_20", "e": .., "n": .., "yaw": FACING}`:
   `crowd_N` (1-200 people; footprint N x 0.5 m across `yaw`, the point at its front middle, up to 3 m deep behind it, one row
   for 5, about three for 60; clumps of 2-5 with gaps, each figure on its own ground, turned within 40 degrees; figures move
@@ -1204,8 +1188,9 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   People: procedural figures of 80-140 triangles in one `rpeople` palette strip (`rally::PALETTE`): heights 1.55-1.9 m, one in
   twelve a child of 1.1-1.4 m, builds 0.88-1.14, arms down, in pockets, crossed or raising a phone, one in fourteen seated on
   a folding chair, bare heads, hoods, beanies, bobble hats and caps, muted jackets with one in seven bright, dark trousers.
-  No CC0 photo cut-outs of modern people exist that we found; Quaternius' Universal Base Characters are CC0 only in the 2025
-  zip and about 13k tris each (the upgrade if these read as mannequins).
+  They read as people at 15-30 m and as mannequins at 3 m; tape, net, boards and barriers read at 30 m. No CC0 photo cut-outs of
+  modern people exist that we found; Quaternius' Universal Base Characters are CC0 only in the 2025 zip and about 13k tris each (the
+  upgrade if these read as mannequins).
   People's drawing is one place: `rally::people` turns a crowd, marshal or photographer entry into spots (position,
   facing, look). With `--rally-people figures` (stage.json `options.rally_people`; default `mesh` draws everyone, no
   file) marshals, `photographer` and crowds of up to 5 (`FIGURES_MAX`) go to the stage's `crowd.json` for the renderer's
@@ -1214,24 +1199,17 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   (m east of the origin, ground height, m north of it), `yaw` the compass heading it faces (degrees clockwise from north,
   as the edits' yaw, turned toward the road where the entry faces it). The renderer does not read it yet (main's hook in
   `characters::load`). A build without either file's content removes the file an earlier build left.
-  Wrapped bales (not straw) carry two band seams, rings in the end faces' tone (48 tris a bale), for the chicanes.
-  Placement files for both stages: /tmp/spa26/rallygen/rally-chevron.json, rally-theux.json (`gen_rally.py` beside them):
-  the survey's tapes as `rally_tape`, its crowds, marshals (pairs) and arrows as `rally/` ids facing the road, the chicane
-  bales wrapped white, the Jevoumont boards as beacons, and the two uncaptioned-layout chicanes (inferred): Chevron s4030
-  bale centred 1.6 m left (gap 3.2 m on the asphalt), s4042 1.3 m right (2.5 m asphalt plus the left verge); Theux s1305
-  0.9 m right (1.8 m track plus the left verge), s1320 0.8 m left (2.6 m plus the right verge). Proof Chevron 12.5-13.0 and
-  Theux 6.6-7.1 km (tape still the old meshes): /tmp/spa26/rallygen/sheet.jpg. A row of wrapped bales lies end to end and reads as one long tube with
-  seams. No START/FINISH/STOP banners: a board with lettering needs text drawing the props do not have.
-  Lab piece Theux 6.5-7.0 km, one of each (/tmp/spa26/rallygen/sheet.jpg, 6 Dec): people read as people at 15-30 m and as
-  mannequins at 3 m; tape, net, boards and barriers read at 30 m. The first palette drew jackets pastel and trousers light
-  grey at 15 m, so both are darker. Hedges stand 1.5-2 m off the paved edge on that stretch: a board or crowd laid at a fixed
-  4.5 m or more stood inside them; place by the verge (the survey's laterals), not a fixed offset.
+  Wrapped bales (not straw) carry two band seams, rings in the end faces' tone (48 tris a bale), for the chicanes; a row of them
+  lies end to end and reads as one long tube with seams. No START/FINISH/STOP banners: a board with lettering needs text drawing
+  the props do not have. The stages' placement files (stage data, made by `gen_rally.py`) put the survey's tapes as `rally_tape`, its
+  crowds, marshals and arrows as `rally/` ids facing the road, the chicane bales wrapped white and the Jevoumont boards as beacons.
+  Place boards and crowds by the verge (the survey's laterals), not a fixed offset: hedges stand 1.5-2 m off the paved edge on
+  Theux 6.5-7.0 and a fixed 4.5 m or more stood inside them.
 - A tree entry's `species` reaches the tree set's pick (`trees::Species`, `TreeSet::place`): the first species word (birch,
   beech, oak, ash, maple, poplar; willow and alder as birch, hornbeam as beech, sycamore and hazel as maple) keeps the
   manifest's models with that word in their folder or node, in the season's state or else one with less leaf, never more (an ash the
   manifest has in leaf only stood in summer leaf in November, Theux 8.1 km: such a tree takes the unnamed pick); a
-  species no model carries falls back to the kind's pick. It was dropped before: named birches drew as oaks (Theux 0.4 km,
-  /tmp/spa26/species/species-124620-0.jpg).
+  species no model carries falls back to the kind's pick. It was dropped before: named birches drew as oaks (Theux 0.4 km).
 - A hand `tree_adds` broadleaf of `BIG_TREE` 9 m or more outside a wood (not fill, under `WOOD_NEIGHBOURS`) draws by the
   solitary rule (`TreeSet::place`: full, broadest model, outside its stand's mix); smaller ones and those in a wood keep
   the position's leaf-state roll. The 20 m hand oak at Theux s4489 rolled bare, and its species' broadest bare model in
@@ -1245,16 +1223,18 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   saw-tooth (Chevron s3547-3567 left). The edge is irregular, not soft: the cover material has no alpha (a soft edge needs
   one). Their picture is the land-class pack's `yard` photo with its `grade`: a pack with a tan yard
   draws pale sand (Chevron 3.45 km against Street View's mid-grey chippings; pack g2: Ground032 graded 0.32, 0.322, 0.335).
-- Wall tones against the video (Chevron 8.6 km): the brick swatch is 106, 60, 50 (140, 82, 66 drew orange-pink, 130, 88, 71
-  on screen beside stone's 96, 96, 87) and `walls: brick` takes a hand `colour` like render and cladding (a `colour` without `walls` tints the building's own brick, render or shed cladding, stone untouched: `buildings::styled`; hand colours are the seen colour (sampled from the video or Street View) and enter the palette at `SEEN_ALBEDO` 0.5 since 7 Dec: raw, #5a4330 drew a pale tan shed [169,139,116], halved [85,70,61] (Chevron s12920 L); the built-in walls at `STONE_GAIN` 0.6, so the default brick is #3f241e); a hand `concrete`
-  wall is 0.43, 0.43, 0.41 (the posts' 0.66 drew it near white).
-- A hand edit's terracotta roof (`buildings::TERRACOTTA`) is 70, 40, 32: a roof draws at about twice its swatch, so
-  158, 82, 58 drew 238, 171, 138 (bright orange) where the video's sunlit tiles are 164, 102, 88; now 161, 103, 90
-  (Theux 6.3 km, /tmp/spa26/roof/roof-close.jpg). The photo-classed red roofs take the tint row and were not at fault.
+- Wall tones against the video (Chevron 8.6 km): the brick swatch is 90, 68, 58 (106, 60, 50 was a saturated red, R/G 1.7; Street View's
+  is 1.3) and `walls: brick` takes a hand `colour` like render and cladding (a `colour` without `walls` tints the building's own brick,
+  render or shed cladding, stone untouched: `buildings::styled`). Hand colours are the seen colour (sampled from the video or Street
+  View) and enter the palette at `SEEN_ALBEDO` 0.5: raw, #5a4330 drew a pale tan shed [169,139,116], halved [85,70,61] (Chevron
+  s12920 L); the built-in walls are at `STONE_GAIN` 0.6, so the default brick is #3f241e. A hand `concrete` wall is 0.43, 0.43, 0.41
+  (the posts' 0.66 drew it near white).
+- A hand edit's terracotta roof (`buildings::TERRACOTTA`) is 64, 43, 37: a roof draws at about twice its swatch (the video's sunlit
+  tiles are 164, 102, 88 at Theux 6.3 km; 158, 82, 58 drew bright orange). The photo-classed red roofs take the tint row.
 - Lawn and pasture `patches` with the land-class photos (`--ground-class`): the ground's own class, not a cover. The patch sets the class
-  (`Map::zones`), its corners take no litter, woods' grass or verge look (`build::write` `hand_grass`), and its sward grows under the crowns
-  too. Before, a flat-coloured cover of 0.5 m cells lay 3 cm over the ground: staircase edges, the ground poking through, no tufts
-  (Chevron s 14368-14420). Gravel and dirt patches stay covers on their class's photo.
+  (`Map::zones`), its corners take no litter, woods' grass or verge look (`build::write` `hand_grass`), and its sward grows under the
+  crowns too (a flat-coloured cover of 0.5 m cells lay 3 cm over the ground: staircase edges, the ground poking through, no tufts).
+  Gravel and dirt patches stay covers on their class's photo.
 - Chevron's local files: `bake/edits/` (`hedges.json` trims, `cover.json`, `props-models.json` empty), `bake/props-full.json`,
   `bake/guardrails-chevron.json`, `bake/fences-chevron.json`, `bake/gutters-chevron.json`, `bake/road-look.json`.
 - Editor map: `--objects FILE` dumps every placed object after all filters (13-18 MB/km); `viewer STAGE/track-1_M --edit FILE`, M
