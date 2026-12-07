@@ -977,6 +977,75 @@ pub fn dedupe_fence_rows<F: Clone>(
 }
 
 /// Points along `line` every `step` metres or a little less, both ends included.
+/// A wall, fence or hedge is open this far either side of a road or track that crosses it, metres past its half width.
+const OPENING: f64 = 0.6;
+
+/// `ways` opened where the `crossings` (a side road's or a track's centre line and half width) run through them: the
+/// mapped barrier goes on across a drive's or a track's mouth, where the real one has its gateway. A way running along
+/// a crossing (under 60 degrees to it) is not cut. Returns the ways and the count of openings.
+pub fn open_at(ways: Vec<Way>, crossings: &[(&[[f64; 2]], f64)]) -> (Vec<Way>, usize) {
+    let boxes: Vec<[f64; 4]> = crossings.iter().map(|c| crate::trees::bounds(c.0)).collect();
+    let (mut out, mut opened) = (Vec::with_capacity(ways.len()), 0);
+    for w in ways {
+        let wb = crate::trees::bounds(&w.line);
+        let near: Vec<usize> = (0..crossings.len())
+            .filter(|&i| {
+                let (b, r) = (boxes[i], crossings[i].1 + OPENING);
+                wb[0] <= b[2] + r && wb[2] >= b[0] - r && wb[1] <= b[3] + r && wb[3] >= b[1] - r
+            })
+            .collect();
+        if near.is_empty() || w.line.len() < 2 {
+            out.push(w);
+            continue;
+        }
+        let pts = stations(&w.line, 0.5);
+        let heading = |line: &[[f64; 2]], k: usize| {
+            let (a, b) = (line[k.saturating_sub(1)], line[(k + 1).min(line.len() - 1)]);
+            let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+            [(b[0] - a[0]) / l, (b[1] - a[1]) / l]
+        };
+        let cut: Vec<bool> = (0..pts.len())
+            .map(|k| {
+                let p = pts[k];
+                near.iter().any(|&i| {
+                    let (line, half) = crossings[i];
+                    if crate::trees::distance_to(line, p[0], p[1]) > half + OPENING {
+                        return false;
+                    }
+                    let j = (0..line.len())
+                        .min_by(|&a, &b| {
+                            let d = |q: [f64; 2]| (q[0] - p[0]).hypot(q[1] - p[1]);
+                            d(line[a]).total_cmp(&d(line[b]))
+                        })
+                        .unwrap_or(0);
+                    let (h, c) = (heading(&pts, k), heading(line, j));
+                    (h[0] * c[0] + h[1] * c[1]).abs() < 0.5
+                })
+            })
+            .collect();
+        if !cut.contains(&true) {
+            out.push(w);
+            continue;
+        }
+        let mut k = 0;
+        while k < pts.len() {
+            if cut[k] {
+                k += 1;
+                continue;
+            }
+            let end = (k..pts.len()).find(|&j| cut[j]).unwrap_or(pts.len());
+            if end < pts.len() {
+                opened += 1;
+            }
+            if end - k >= 3 {
+                out.push(Way { line: pts[k..end].to_vec(), ..w.clone() });
+            }
+            k = end;
+        }
+    }
+    (out, opened)
+}
+
 pub(crate) fn stations(line: &[[f64; 2]], step: f64) -> Vec<[f64; 2]> {
     stations_with(line, step, None)
 }
@@ -1591,6 +1660,18 @@ mod tests {
         let line = &ways[0].1.line;
         assert!(line.iter().all(|p| p[1] < -4.1 && p[1] > -4.5), "{line:?}");
         assert_eq!((line.first().unwrap()[0], line.last().unwrap()[0]), (10., 30.));
+    }
+
+    #[test]
+    fn a_wall_opens_where_a_track_crosses_it_and_not_where_one_runs_along_it() {
+        let wall = Way { id: 1, kind: Barrier::Wall, line: vec![[0., 5.], [40., 5.]], height: None, half: None };
+        let across: Vec<[f64; 2]> = (0..=20).map(|i| [20., f64::from(i)]).collect();
+        let along: Vec<[f64; 2]> = (0..=40).map(|i| [f64::from(i), 5.5]).collect();
+        let (ways, opened) = open_at(vec![wall.clone()], &[(&across, 1.5)]);
+        assert_eq!((ways.len(), opened), (2, 1));
+        assert!(ways.iter().all(|w| w.line.iter().all(|p| (p[0] - 20.).abs() >= 2.)), "{ways:?}");
+        let (ways, opened) = open_at(vec![wall], &[(&along, 1.5)]);
+        assert_eq!((ways.len(), opened), (1, 0));
     }
 
     #[test]

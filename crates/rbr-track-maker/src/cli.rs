@@ -1172,27 +1172,25 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         }
         Some(other) => return Err(format!("--buildings: osm, osm+lidar or off, not {other}")),
     };
-    if !side_roads.is_empty() {
+    // Nothing stands on a side road or a track. Again after the hedges are in (`shrubs_only`): OSM's, the survey's and
+    // the hand rows run across every drive and track mouth as mapped, where the real hedge has its opening.
+    let off_roads = |placements: &mut Vec<trees::TreePlacement>, shrubs_only: bool| {
+        let roads = side_roads.iter().map(|r| (r.points.as_slice(), r.width / 2. + 1.5));
+        let ways: Vec<(&[[f64; 2]], f64, [f64; 4])> = roads
+            .chain(tracks.iter().map(|t| (t.points.as_slice(), t.width / 2. + 1.)))
+            .map(|(points, reach)| (points, reach, trees::bounds(points)))
+            .collect();
         let before = placements.len();
-        let boxes: Vec<[f64; 4]> = side_roads.iter().map(|r| trees::bounds(&r.points)).collect();
         placements.retain(|t| {
-            side_roads.iter().zip(&boxes).all(|(r, b)| {
-                let reach = r.width / 2. + 1.5;
-                trees::outside(*b, t.e, t.n, reach) || trees::distance_to(&r.points, t.e, t.n) > reach
-            })
+            (shrubs_only && t.kind != trees::Kind::Shrub)
+                || ways.iter().all(|(points, reach, b)| {
+                    trees::outside(*b, t.e, t.n, *reach) || trees::distance_to(points, t.e, t.n) > *reach
+                })
         });
-        say!("{} trees and shrubs on side roads dropped", before - placements.len());
-    }
-    if !tracks.is_empty() {
-        let before = placements.len();
-        let boxes: Vec<[f64; 4]> = tracks.iter().map(|r| trees::bounds(&r.points)).collect();
-        placements.retain(|t| {
-            tracks.iter().zip(&boxes).all(|(r, b)| {
-                let reach = r.width / 2. + 1.;
-                trees::outside(*b, t.e, t.n, reach) || trees::distance_to(&r.points, t.e, t.n) > reach
-            })
-        });
-        say!("{} trees and shrubs on tracks dropped", before - placements.len());
+        before - placements.len()
+    };
+    if !side_roads.is_empty() || !tracks.is_empty() {
+        say!("{} trees and shrubs on side roads and tracks dropped", off_roads(&mut placements, false));
     }
     let barrier_ways = match a.barriers.as_deref() {
         None | Some("off") => None,
@@ -1242,6 +1240,13 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
                 );
                 ways.extend(surveyed);
             }
+            let crossings: Vec<(&[[f64; 2]], f64)> = side_roads
+                .iter()
+                .map(|r| (r.points.as_slice(), r.width / 2.))
+                .chain(tracks.iter().map(|t| (t.points.as_slice(), t.width / 2.)))
+                .collect();
+            let (ways, opened) = barriers::open_at(ways, &crossings);
+            say!("barriers: {opened} openings where side roads and tracks cross walls, fences and hedges");
             Some(ways)
         }
         Some(other) => return Err(format!("--barriers: osm, osm+picc or off, not {other}")),
@@ -1295,6 +1300,9 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
             say!("edits: {} ground cover shrubs from {} entries", kept.len(), e.covers.len());
             placements.extend(kept);
         }
+    }
+    if !side_roads.is_empty() || !tracks.is_empty() {
+        say!("{} hedge shrubs across side roads and tracks dropped", off_roads(&mut placements, true));
     }
     for w in &v2.warnings {
         say!("{w}");
