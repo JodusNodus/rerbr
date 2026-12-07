@@ -9,14 +9,14 @@ use crate::trees::{Kind, TreePlacement};
 use std::collections::{HashMap, HashSet};
 
 /// Grid spacing (m) and the most a seed is jittered, either way.
-const STEP: f64 = 2.2;
+const STEP: f64 = 1.8;
 const JITTER: f64 = 0.6;
 /// Nearest (m) to the line, and the reach (m) where the fill has thinned out to nothing; full up to [`FULL`].
-pub const CLEARANCE: f64 = 4.;
+pub const CLEARANCE: f64 = 3.;
 pub const REACH: f64 = 28.;
 const FULL: f64 = 14.;
 /// Share of the grid's seeds kept where the fill is full.
-const KEEP: f64 = 0.55;
+const KEEP: f64 = 0.7;
 /// No fill within this distance (m) of a shrub that stands.
 const SPARE: f64 = 1.6;
 /// A seed lies under a crown when it is within this share of a wood tree's radius, and within [`EDGE`] more metres of it
@@ -186,7 +186,7 @@ mod tests {
         let under = fill(&trees, &line);
         assert!(under.len() > 20, "{}", under.len());
         for s in &under {
-            assert!(s.kind == Kind::Shrub && s.fill && (4. ..32.).contains(&s.n.abs()), "{s:?}");
+            assert!(s.kind == Kind::Shrub && s.fill && (3. ..32.).contains(&s.n.abs()), "{s:?}");
             // Under the crowns, or within the edge's 3 m of them.
             assert!((33. ..79.).contains(&s.e) && s.ground_z == 5., "{s:?}");
             assert!((0.5..2.4).contains(&s.height), "{s:?}");

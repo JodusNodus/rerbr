@@ -175,7 +175,7 @@ pub enum Reach {
     First,
 }
 pub const EDGE_WIDTH: (f64, f64) = (0.62, 1.);
-pub const EDGE_THIN: f64 = 0.35;
+pub const EDGE_THIN: f64 = 0.1;
 
 /// Whether the edge keeps the understorey fill shrub `t` (anything else is kept).
 pub fn edge_keeps(t: &TreePlacement) -> bool {

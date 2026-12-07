@@ -6,8 +6,9 @@
 //! ([`BEND_RADIUS`]) the first [`SIGHT_ZONE`] m carry only cover under [`LOW_HEIGHT`]: a taller shrub moves back, or is cut low.
 //! Trees keep the trunk [`TRUNK_GAP`] m off the edge and a crown that starts under [`HIGH_CROWN`] m keeps [`GAP`] m too (cut
 //! or moved back); a broadleaf whose crown starts higher may overhang. A tree whose trunk stands within [`BLOCK_SIDE`] m of the
-//! asphalt goes. Within [`EDGE_REACH`] m of the edge a `fill` shrub under a LiDAR crown of [`CANOPY`] m or more goes: the tree
-//! stands there, not a 2-3 m bush.
+//! asphalt goes. Within [`EDGE_REACH`] m of the edge a `fill` shrub of the LiDAR's under a crown of [`CANOPY`] m or more goes: the
+//! tree stands there, not a 2-3 m bush. The seeded understorey stays (taken out too, 4900 of Theux's 5247 seeds went and the
+//! woods' first 8 m were bare floor, where the onboard has growth to the lane's edge).
 use crate::trees::{Kind, TreePlacement};
 use rbr_btb_writer::road::Line;
 use std::collections::HashMap;
@@ -189,7 +190,8 @@ pub fn clear_lanes(
                 t.n += unit[1] * by;
             };
             if t.kind == Kind::Shrub {
-                if t.fill && c <= EDGE_REACH && under_crown(t.e, t.n) {
+                // (the seeded understorey stays: it is the wood's floor beside the road, not a misread crown)
+                if t.fill && t.source != crate::trees::Source::Understorey && c <= EDGE_REACH && under_crown(t.e, t.n) {
                     counts.fill_dropped += 1;
                     return None;
                 }
