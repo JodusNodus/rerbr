@@ -508,10 +508,13 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   Grass002 @L50/@L48 (Grass005 read flat lime), plough Ground051@L50, yard Gravel032@L70, leaf_litter ScatteredLeaves009@L30,
   rock_schist Rock036@L32, bank_soil Ground023@L28 (Ground047 read red). A pack symlinking `props-index.json` resolves models from
   the linked library (`propmodel::Index::open` canonicalises).
-- Woods' banks: the video's are orange-brown leaf litter with fine texture and scrub, moss and ivy mostly on the rock cuttings; ours were smooth
-  red-brown soil. `bank_soil` = Moss003 (tile 1.5 m) graded warm olive-brown ([0.56 0.325 0.39], luma of L28) gives the texture and keeps the brightness;
-  the bank paint's moss patches green it where steep and shaded. Grade [0.46 0.38 0.40] reads all-moss green, [0.66 0.31 0.36] rust; Ground042/072 change
-  little. Under the verge look the woods' litter starts at 1.2-3.0 m from the edge (`VERGE_LITTER_LOOK`) and reaches it only on the patches of `woods_verge_patch` (ramp 0.62-0.85 of the patch noise: a minority; at 0.1-0.4 it was nearly all of the verge, an orange strip with a few tufts along every wooded or hedged lane): Street View's lanes (Chevron 0.35-1.05 km every 100 m, `night-tools/spa26-svpairs`) have 1-2 m of green grass to the asphalt under trees too.
+- Woods' banks: the video's are orange-brown leaf litter with fine texture and scrub, moss and ivy mostly on the rock cuttings.
+  `bank_soil` = Moss003 (tile 1.5 m) graded warm olive-brown ([0.56 0.325 0.39], luma of L28) gives the texture and keeps the
+  brightness; the bank paint's moss patches green it where steep and shaded. Grade [0.46 0.38 0.40] reads all-moss green, [0.66 0.31
+  0.36] rust; Ground042/072 change little. Under the verge look the woods' litter starts at 1.2-3.0 m from the edge
+  (`VERGE_LITTER_LOOK`) and reaches it only on the patches of `woods_verge_patch` (ramp 0.62-0.85 of the patch noise: a minority;
+  at 0.1-0.4 it was nearly all of the verge, an orange strip with a few tufts along every wooded or hedged lane): Street View's
+  lanes (Chevron 0.35-1.05 km every 100 m) have 1-2 m of green grass to the asphalt under trees too.
 - Woods (ground materials): under crown coverage over 0.5 at `WOODS_REACH` 6.5 m the litter layer takes over (instead of
   `bank::GROW`), verge cards keep the olive (`shade`, `sshade` models) and GPU grass only comes in past `VERGE_GRASS`.
 - Woods verge: litter ramps from 0 at `VERGE_LITTER` 0.8 m to 1 at 2.5 m outside the paved edge (`Along::clearance`); beside trees
@@ -530,13 +533,13 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   The trees the hand edits take away (`edits::felled`, `Input::felled`) still count for the ground's crowns (`Input::crowns`:
   floor, paint, grip, shoulders, bank props): a clear-fell is the wood's floor with its logs and stumps, not meadow (Chevron
   13.3 km); a lone field tree taken away is no wood and leaves grass.
-- Litter (`litter.rs`): under crowns of trees with 3+ others within 12 m, `LITTER` 1.12/0.92/0.6 x luma held to 32-58, 0.7-1.15 of
+- Litter (`litter.rs`): under crowns of trees with 3+ others within 12 m, `LITTER` 1.12/0.95/0.7 x luma held to 32-58, 0.7-1.15 of
   the crown radius; `litter::floor_hue` drifts over 3-8 m. `Crowns::paint_bases` darkens a soft apron round every non-shrub tree ≥
   4 m (radius 1 + 0.03 h, to 2.2x, 70 % to a dark brown).
 - Leaf fall (`leaffall.rs`): copper carpet from 0.3 m inside the edge to `REACH` 9 m out under crowns; `STRIP_COVER` 0.55,
   `COPPER` 1.2/.93/.55, `BROWN` 1.02/.9/.62, `LUMA` 30, crowns through `WOOD` 0.45-0.9 (a lone tree leaves no strip), fading above
   10-24° (`BANK`), dark bank foot `FOOT`. With ground materials it barely shows (TINT).
-- Verge paint (`verge::paint`, with `--road-texture`): under crowns mud-grass `MUD` 0.93/1.0/0.56 from 0.4 m inside to 1.2 m
+- Verge paint (`verge::paint`, with `--road-texture`): under crowns mud-grass `MUD` 0.9/1.0/0.62 from 0.4 m inside to 1.2 m
   outside the edge at the pixel's own luma held to 8-52 (a floor of 40 lifted a lime band); in the open 0.3 m inside to 0.35 m
   outside of patchy warm grit (x1.0/0.86/0.66) so the field's green runs to the edge.
 - Rock (`rock.rs`): class-2 chords ≥ 1 m across, ≥ 55° and rising ≥ 3 m in half of ±2 stations over ≥ 8 m of road (Chevron: the
@@ -560,19 +563,16 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   `MEADOW_FAR` 0.9 to the meadow material's hue at its luma over `FAR_FIELD` 110 (`ortho::far_meadow`).
 - Far hills stay pale: the renderer's overcast haze (`GREY_AIR`, fog 150/152/153) decides; far albedo at black still renders luma
   82 against the video's ~50. Needs a renderer haze change.
-- No hard colour edges on distant fields (track-maker/far-fields): `far_meadow` pulls pasture toward the local mean in two
-  stages (feathered weight over `MEADOW_FEATHER` 16 m, local mean over `MEADOW_MEAN` 48 m, then `MEADOW_GLOBAL` 0.5 to the
-  global mean), so parcels read as one muted green with soft variation; near-layer borders blend over the blurred class grid
-  (`Map::soften`, 2 m cells, ±32 m, bilinear, sampled past `CLASS_NEAR` 40-65 m); litter fades past the roadside only where
-  the crown cover is low (`litter::CoverGrid`, 4 m cells blurred ±8 m, litter × (1 - dist-ramp × (1 - cover-ramp 0.3-0.6))):
-  closed woods keep their floor at any distance, scattered far trees lose their brown halos (s 13301 lone-tree halo with
-  stair-stepped edges gone, zoom-proven; litter-off toggle proved the halos are the litter layer). Luma parity vs base
-  within ±0.6 % at s 1415/13301/4811/5377 and ±0.31 % at s 9490/9588/9686/9734 (woods floor stays brown, base vs final diff
-  mean <0.7). Dead ends: flattening the litter photo's heights fixes far halo edges but moves near litter/grass flips, so
-  near banks grow grass patches against the video's brown (reverted: relief is leaf-scale-correct up close). Residual: the
-  dense-stand far edge still steps at 280 m grazing (weights are smooth: 15 m close-up is clean; minification of the
-  high-contrast litter photo), and the meadow photo stayed lime against the video's muted green (pack data): now
-  the bare ground's field look (`far_field`, below).
+- No hard colour edges on distant fields: `far_meadow` pulls pasture toward the local mean in two stages (feathered weight over
+  `MEADOW_FEATHER` 16 m, local mean over `MEADOW_MEAN` 48 m, then `MEADOW_GLOBAL` 0.5 to the global mean), so parcels read as one
+  muted green with soft variation; near-layer borders blend over the blurred class grid (`Map::soften`, 2 m cells, ±32 m,
+  bilinear, sampled past `CLASS_NEAR` 40-65 m); litter fades past the roadside only where the crown cover is low
+  (`litter::CoverGrid`, 4 m cells blurred ±8 m, litter × (1 - dist-ramp × (1 - cover-ramp 0.3-0.6))): closed woods keep their
+  floor at any distance, scattered far trees lose their brown halos (a litter-off toggle proved the halos are the litter layer).
+  Dead end: flattening the litter photo's heights fixes far halo edges but moves near litter/grass flips, so near banks grow
+  grass patches against the video's brown (reverted: relief is leaf-scale-correct up close). Residual: the dense-stand far edge
+  still steps at 280 m grazing (the weights are smooth: minification of the high-contrast litter photo), and the meadow photo
+  stayed lime against the video's muted green (pack data): see the bare ground's field look (`far_field`, Open).
 - Far trees (`fartrees.rs`): wood, conifer-share and thin-line masks from the vista and far tiles; trees jittered on a grid
   (density by wood x two noises of 40/150 m, none within 9 m of a LiDAR tree) in bands 200-1100 m (6 m grid, x1.25), 1.1-2.6 km
   (11 m, x1.9), 2.6-6 km (22 m, x2.8), drawn to 1.8/3.4/7 km; lines in bands 1-2. `fill` trees via `Models::place_rows`, crossed
@@ -581,9 +581,8 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   frosty or salmon). About +0.4-0.5 ms scene a view.
 - LiDAR trees' far cards (`Bands::packed`, `MESH_BANDS.packed` 300 m): from 300 m every model's cards come from one atlas of
   all models at half size (`trees_packed`, shelf-packed, 4 px gutters) in one object per scenery tile; nearer, each model keeps
-  its own cards. A material per model drew ~4 700 objects at open views; v43 vs packed on the full stage: draws 4763 -> 1630
-  (s1000), 5687 -> 1698 (s4000), CPU 14.7 -> 5.7 / 19.8 -> 6.4 ms a frame (GPU idle), GPU scene 6.5 -> 5.9 ms; woods views
-  unchanged (~1 000 draws). Shots identical at full res; Textures.zip +43 MB.
+  its own cards. A material per model drew ~4 700 objects at open views; packed, draws fell to ~1 650 and CPU 14.7-19.8 -> 5.7-6.4
+  ms a frame (GPU scene 6.5 -> 5.9 ms); woods views unchanged (~1 000 draws); Textures.zip +43 MB.
 - Dead ends: far unsharp mask (`CONTRAST_GAIN`, blotchy hills); `[ReRbrAir] reach=60`; `exposure` 0.7 (darkens ground, not sky).
 
 ## Grass
@@ -595,106 +594,86 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   the meadow's; none: the build is as before, byte for byte) pool entry `detail::VERGE` takes the meadow, crop and lawn share within `VERGE_BAND`
   2.5-5 m of the paved edge in patches (`build::patches`: two lumpy noises stretched across each other, 1.6 x 4.1 and 4.7 x 1.9 m, plus an 11 m one);
   the woods' litter reaches the edge in the same kind of patches (`VERGE_JITTER` 1.2 m); `grass::fringe` (`Context::lean`, drawn only)
-  adds two small tufts (0.05-0.1 m since 6 Dec, the short edge; 0.15-0.38 m before; leaning up to 0.12 m over the edge, root off it) per 0.5 m
+  adds two small tufts (0.05-0.1 m, the short edge; leaning up to 0.12 m over the edge, root off it) per 0.5 m
   station and side in noise patches with gaps (half as many under the woods, shade model; none by gutters, bridges, blocked ground); the woods'
   GPU grass cover comes in from 0.9-2.8 m instead of 1.5-3.5 m (`VERGE_GRASS_NEAR`), except on `build::woods_verge_patch` (the same
-  patches, ramp 0.1-0.4), where the crown cover reaches the edge for both the ground's litter and the sward (that sward band was the
-  lime strip along the woods' verges, P16-P24; not the ground class, tufts or shoulder: /tmp/verge/g4.jpg); in the woods the fringe's
+  patches), where the crown cover reaches the edge for both the ground's litter and the sward (that sward band was the
+  lime strip along the woods' verges, not the ground class, tufts or shoulder); in the woods the fringe's
   and the tufts' green blades and weeds take the shade model. Judge the verge with GPU grass on: `segment.sh` sheets use
   `--enhance all` (no grass, a flat material), `shots.sh` and `video-match.py` use `all,grass`. Edge cover: strip + 0.3 m margin + a texel's dilation
   (grass roots from ~0.3-0.5 m), the renderer's support rule drops clumps within 0.3 x radius of the cover edge. Cost about +0.4 % triangles, +0.1 MB Objects.zip per 0.4 km. Cost +3-6 MB Textures.zip (one material). The video's verge luma is at or under ours: the
   fix is hue (olive-straw) and patches, not brightness.
   On an unpaved stretch (`Look::loose`, `build` `on_lane`) there is no grass verge under the crowns: the litter reaches the
   lane's edge and the GPU grass keeps the woods' weight there (Theux's forest lanes in the video: earth and leaf litter to
-  the wheel tracks; `verge/verge-121407-0.jpg` trial, pasture frames unchanged).
+  the wheel tracks).
 - Roadside sward (`sward.rs`): each station side has one kind over `REACH` 8 m from the paved edge, read by the tufts, the GPU
-  grass's cover and the ground's verge band: `rank` by a hedge, scrub, wall or barrier (until 6 Dec across the reach, now a
-  band: Verge heights below), `mown` by buildings and `grazed` in the open (cover fine, no olive band), `verge` under
-  the side's own crowns (as before), `none` (no grass). Closed wood (5 Dec, `sward::default_kind`): a side whose first 8 m are
-  under the woods' crown discs for `CLOSED` 0.7 or more (`crown_share`, 16 points per station) is `none` (litter to the edge),
-  after barriers, scrub rows of non-`fill` shrubs and buildings; the understorey's `fill` shrubs alone made 70-100 % of the
-  closed woods' stations rank (Chevron lab 9.4-10.1 km: none 52 -> 771 station sides, rank 2286 -> 1345). The road look's `verges` (`from`, `to`, `side`, `kind`, route metres)
-  override it per stretch (converted to the cut's arcs with the look's other lists, `cli::hand_lists_to_arc`: until ed9543c0's
-  successor they were not, and no hand stretch ever matched; Wanne 0.95-1.65 km, 4 mown stretches: mown sides 206 -> 710). The fine sward is 0.08-0.12 m (`meadow::FULLER`.1 0.7, was 1.2: 0.14-0.2 m, which read as a rank
-  field in every pasture); a wire fence ranks 0.5 m about it (`WIRE_MARGIN`), a hedge or wall 1.5 m; no band where the sward on the fence's line is mown (hand or default; `rank_along`'s `spare_mown`, the sward set first): over Theux's hand-mown left verge (route 7575-7820) the band stood as tall tufts 1.5-2 m out (finding 211). Evidence: Theux 7.45 and
-  7.63 km left, pasture short to the asphalt in the video (`sward/sward4-theux14.jpg`); thinning the cover instead left blobs and
-  a hard edge at 8 m. Chevron 5.5-6.7 km changed little (tufts 9149 to 6357): its verges outside the fences are uncut in the
-  video and want `verges` stretches, not a default.
-  What draws a short side, by one layer off at a time (`swardscreen/measure-short.jpg`, `crop-*.jpg`): the GPU cover, not the
-  tufts. (1) The renderer's reach ring: a cell on a zero cover texel beside a grass texel grows (`rbr-render`
-  `Cover::reaches`) with class 0, all tall pieces, so a 0.5 m band of rank tufts runs along every paved edge whatever the
-  kind (set the ring texel fine and the band moved onto the asphalt). The renderer now gives that cell the most of its four
-  neighbours' classes (`Cover::class`, its own commit); the cover sets a rank or verge texel beside the strip to
-  `meadow::RANK_EDGE` 10, so those sides keep their tall edge and short ones have none. (2) The short sides' and the
-  field's fine share capped at 0.96: a tall tuft about every metre (the renderer keeps a tall pick at twice its row's share,
-  six tries). Now `meadow::Sward`: mown and lawn class 1.0, grazed and any field of grass past the roadside that is not crop
-  pasture (`PASTURE` 1.0, tussock patches 0.45 over noise 0.68-0.74, about a tenth), crop, verge, rank and hedge or wire
-  margins as before. Tufts: none on mown (`place`, `strips`, `fringe`), the fringe on grazed 0.3 as often and half as high
-  (`FRINGE_GRAZED`). Default rank needs a barrier point or two shrubs in the 6 m square (`SHRUB_ROW`), not one bush. Pieces
-  (rank sides, tufts) before -> after: Theux 7.2-7.95 1618 -> 1566, 4845 -> 3627; Chevron 5.5-6.7 1445 -> 1180, 6357 -> 3332;
-  Wanne 0.95-1.65 1543 -> 1299, 3571 -> 2328. On Theux 7.2-7.95 the rank the default still calls follows hedges and shrub rows
-  the scene draws (the video agrees but at 7.55 km left, where the scene's shrubs are not in the video). Sheets
-  `swardscreen/sheet-{theux,chevron,wanne,wanne03,wanne04,none}.jpg` (video | before | after; the shots need a viewer with
-  the renderer commit). A `none` side's ground is the woods' litter under or beside crowns, else the plough class's soil
-  (`build` `class_corners`): it drew the meadow's flat bright green (Chevron 11.69-11.85 km left, `sheet-none.jpg`). Still
-  open: the meadow/plough class boundary's texel steps show on even turf (Wanne 0.31-0.44 km left; the tall tufts hid them,
-  a tussock margin on the cover did not change them).
+  grass's cover and the ground's verge band: `rank` by a hedge, scrub, wall or barrier (a band: Verge heights below), `mown` by
+  buildings and `grazed` in the open (cover fine, no olive band), `verge` under the side's own crowns, `none` (no grass). Closed
+  wood (`sward::default_kind`): a side whose first 8 m are under the woods' crown discs for `CLOSED` 0.7 or more (`crown_share`,
+  16 points per station) is `none` (litter to the edge), after barriers, scrub rows of non-`fill` shrubs and buildings (the
+  understorey's `fill` shrubs alone made 70-100 % of the closed woods' stations rank). The road look's `verges` (`from`, `to`,
+  `side`, `kind`, route metres) override it per stretch (converted to the cut's arcs with the look's other lists,
+  `cli::hand_lists_to_arc`). The fine sward is 0.08-0.12 m (`meadow::FULLER`.1 0.7: 0.14-0.2 m read as a rank field in every
+  pasture); a wire fence ranks 0.5 m about it (`WIRE_MARGIN`), a hedge or wall 1.5 m; no band where the sward on the fence's line
+  is mown (hand or default, the sward set first): over Theux's hand-mown left verge (route 7575-7820) the band stood as tall
+  tufts 1.5-2 m out. Evidence: Theux 7.45 and 7.63 km left, pasture short to the asphalt in the video; thinning the cover
+  instead left blobs and a hard edge at 8 m. Chevron's verges outside the fences are uncut in the video and want `verges`
+  stretches, not a default.
+  What draws a short side is the GPU cover, not the tufts. (1) The renderer's reach ring: a cell on a zero cover texel beside a
+  grass texel grows (`rbr-render` `Cover::reaches`) with class 0, all tall pieces, so a 0.5 m band of rank tufts ran along every
+  paved edge whatever the kind; the renderer now gives that cell the most of its four neighbours' classes (`Cover::class`), and
+  the cover sets a rank or verge texel beside the strip to `meadow::RANK_EDGE` 10, so those sides keep their tall edge and short
+  ones have none. (2) The short sides' and the field's fine share was capped at 0.96: a tall tuft about every metre (the renderer
+  keeps a tall pick at twice its row's share, six tries). Now `meadow::Sward`: mown and lawn class 1.0, grazed and any field of
+  grass past the roadside that is not crop pasture (`PASTURE` 1.0, tussock patches 0.45 over noise 0.68-0.74, about a tenth),
+  crop, verge, rank and hedge or wire margins as before. Tufts: none on mown (`place`, `strips`, `fringe`), the fringe on grazed
+  0.3 as often and half as high (`FRINGE_GRAZED`). Default rank needs a barrier point or two shrubs in the 6 m square
+  (`SHRUB_ROW`), not one bush. A `none` side's ground is the woods' litter under or beside crowns, else the plough class's soil
+  (`build` `class_corners`; it drew the meadow's flat bright green). Open: the meadow/plough class boundary's texel steps show
+  on even turf (Wanne 0.31-0.44 km left; the tall tufts hid them, a tussock margin on the cover did not change them).
   A fence the build draws (surveyed, OSM or hand) within `REACH` on a grazed or verge default side splits it
   (`sward::Map::new`'s `fence`, searched out every `FENCE_STEP` 0.25 m): `verge` from the edge to the fence, the field's own
   beyond (no kind: pasture unless crop; tufts and the verge band take it as short). Order: hand, rank, mown, fence verge,
-  crowns verge, grazed. Chevron 5.5-6.7 (`sheet-chevron.jpg`, spots 5600-6575): grazed 3895 -> 160 sides, verge 85 -> 3242,
-  tufts 3332 -> 6831 (staging 6357). Theux 7.2-7.95: grazed 1597 -> 484, verge 121 -> 396, tufts 3627 -> 4359; there the
-  rule makes 7.63 and 7.78 km left a tall band to the fence where the video's pasture is short to the asphalt.
-- Verge heights (6 Dec, 40 spots on both stages' video and Street View against the full builds, /tmp/spa26/verge/REPORT.md):
-  the video's verges are short (0.05-0.1 m) for 0.3-0.5 m from the asphalt nearly everywhere; pasture short to the fence
-  with a fringe at the wire; clipped hedges and village hedges short to the foot; wood edges 0.1-0.3 m broken tufts; rank
-  0.4-0.6 m only as a band about 1 m wide against scrub or bramble. Ours stood 0.5-0.8 m as a closed wall from the asphalt on
-  nearly every edge. Now: every kind but `none` is short at the edge (tufts `grass::SHORT_EDGE`: at most 0.1 m within 0.3 m,
-  rising to their own height over 0.5 m; GPU cover texels within `meadow::EDGE_SHORT` 0.75 m of the strip fine, the
-  renderer's ring takes them); `verge` tufts x`VERGE_HEIGHT` 0.55 (0.14-0.41, mean ~0.24 m) over the fine GPU sward (the
-  verge is no longer the GPU's rough class: its tall row is 0.25-0.57 m); `rank` tufts x`RANK_HEIGHT` 1.15 (mean ~0.5 m);
-  grazed no tufts, fringe 0.3 as often. Default (`sward::default_kind`): mown by a building first (a village's hedge mown
-  to its foot), rank at a barrier or scrub row, none under a closed wood, verge under lighter woods or by understorey rows,
-  else grazed; a fence ends a grazed or verge side (grazed to the fence, was verge); a rank side is laid as a band
-  (`sward::RANK_BAND` 1 m before to 0.5 m past the first hedge, wall or rail line, non-`fill` shrub crown or fence out from
-  the edge, grazed before it, the field beyond; grazed where none is in reach). A hand `mown` or `grazed` stretch takes no
-  hedge, wall or wire band (`Side::spares_lines`; only mown fences were spared: Theux 7600-7830 right and 4995-5385 left
-  drew tall tufts at a hedge's foot). A hand stretch's `height` (0.03-1 m) sets its tufts' height to the edge, its GPU
-  cover tall from 0.25 m. Lab tallies and tufts before -> after: Chevron 2-3 km rank 1250 -> 822, verge 1555 -> 691, grazed
-  478 -> 1694, tufts 1808 -> 778; Theux 7.5-8.0 rank 399 -> 203, tufts 925 -> 605; Theux 4.0-4.5 rank 148 -> 57, tufts
-  1899 -> 822 (`verge/before-after.jpg`). Open: clipped against rough hedges are not told apart (a band stands at both).
+  crowns verge, grazed. Known limit: this rule makes Theux 7.63 and 7.78 km left a tall band to the fence where the video's
+  pasture is short to the asphalt.
+- Verge heights (40 spots on both stages' video and Street View against the full builds): the video's verges are short
+  (0.05-0.1 m) for 0.3-0.5 m from the asphalt nearly everywhere; pasture short to the fence with a fringe at the wire; clipped
+  hedges and village hedges short to the foot; wood edges 0.1-0.3 m broken tufts; rank 0.4-0.6 m only as a band about 1 m wide
+  against scrub or bramble. So every kind but `none` is short at the edge (tufts `grass::SHORT_EDGE`: at most 0.1 m within
+  0.3 m, rising to their own height over 0.5 m; GPU cover texels within `meadow::EDGE_SHORT` 0.75 m of the strip fine, the
+  renderer's ring takes them); `verge` tufts x`VERGE_HEIGHT` 0.55 (0.14-0.41, mean ~0.24 m) over the fine GPU sward (the verge
+  is not the GPU's rough class: its tall row is 0.25-0.57 m); `rank` tufts x`RANK_HEIGHT` 1.15 (mean ~0.5 m); grazed no tufts,
+  fringe 0.3 as often. Default (`sward::default_kind`): mown by a building first (a village's hedge mown to its foot), rank at a
+  barrier or scrub row, none under a closed wood, verge under lighter woods or by understorey rows, else grazed; a fence ends a
+  grazed or verge side; a rank side is laid as a band (`sward::RANK_BAND` 1 m before to 0.5 m past the first hedge, wall or rail
+  line, non-`fill` shrub crown or fence out from the edge, grazed before it, the field beyond; grazed where none is in reach). A
+  hand `mown` or `grazed` stretch takes no hedge, wall or wire band (`Side::spares_lines`). A hand stretch's `height` (0.03-1 m)
+  sets its tufts' height to the edge, its GPU cover tall from 0.25 m. Open: clipped against rough hedges are not told apart (a
+  band stands at both).
   Under the woods (`Cover::shade_roadside`): within `sward::REACH` 8 m of the strip a texel that is fine (or the short
   edge) is cleared with a chance rising from crown coverage 0.25 to 0.75 (`SHADED`, the `WOODS_REACH` 6.5 m crown measure
   the ground's litter uses); a rank band keeps its grass. The pale mint band under crowns (Chevron s1460, s14190, s14300)
-  is not this cover: an all-zero cover map leaves it pixel for pixel (mean [115,116,94] both), grass off it is the ground
-  [107,130,82]; the renderer grows those blades by a path not traced (/tmp/spa26/verge/REPORT.md). It is the renderer's
-  bare-ground colour (`far_field` keeps the ground's own near the eye with GPU grass on; track-maker/render-mint
-  12fd32ea, not merged: s14190 [138,159,112] -> [109,125,84]); the sward's kinds are right there (7 Dec, Chevron
-  13.2-14.0: the 338 grass verge sides are wooded with crowns 1.5-2 m back, verge share 0 at s13394 left, where the
-  video has dark green growth, not litter; the shade's cover off changes nothing on screen).
-- Forest floor (6 Dec, 20 spots under trees on both stages' video and Street View, /tmp/spa26/canopy/REPORT.md): the
-  real sides under trees are litter, soil, moss and ivy from the asphalt (dense woods) or from 0.3-0.5 m of short grass
-  (wood edges, tree rows over banks), sparse 0.15-0.3 m tufts; ours drew a 2-4 m lawn to the trunks (the ground's grass
-  layer to `VERGE_LITTER_LOOK` 1.2-3 m, mown by a house, grazed before a scrub's rank band). Now `sward::default_side`: a
-  `wooded` side with a crown disc over its first `VERGE_CROWNS` 2.5 m (`FLOOR_OVER`, one 0.5 m sample) is `none` under a
-  closed wood, else the forest floor (`Side::floor`, kind `verge`, the strip's width), before buildings, barriers and
-  scrub; a wood standing back keeps `default_kind` (Chevron s2191 left: 7 of 34 stations floor, was 31); a hand stretch
-  wins. The floor: litter whole `FLOOR_RAMP` 0.4 m past the strip, `FLOOR_STRIP` 0.1 m with the litter patches under
-  dense crowns (8 m share >= `FLOOR_DENSE` 0.6), 0.2 m and no patches beside lighter ones (draws about 0.4 m continuous);
-  no olive band, GPU cover 0, tufts `grass::FLOOR_KEEP` 0.15 of 0.15-0.3 m, fringe x0.3, no strips. The crowns are the
-  woods' (`litter::Crowns`): Chevron s1460 right (a house, a willow) has none within 8 m and stays mown; s14225 left has
-  crowns 1-1.5 m out on half its stations, which are floor. Lab tufts' triangles before -> after: Chevron 1.0-2.5 km
-  11808 -> 9376, 13.9-14.45 km 7564 -> 5464, Theux 2.0-3.0 km 14652 -> 11464; Chevron s2191 pixel-equal.
-  A hand `verges` stretch of any kind but `none` owns its side's ground over the whole reach, canopy or not
-  (`sward::Side::owns_ground`: no woods' litter): Chevron s2440-2500 left (hand mown) drew litter with a 1.5 m strip,
-  Street View has short grass 4-5 m to the trees; it is grass ground to the trees now.
-  The floor holds along a side (`sward::smooth`): a default station is floor when most of its side's stations within
-  `FLOOR_ALONG` 10 m pass the floor test (closed woods count, ties keep its own), its strip by the most of those; a
-  closed wood keeps `none`, a hand stretch is left out and ends the count. Per station it flipped in 5-15 m blocks with
-  hard seams (Chevron s730 right 7 seams in 17 m, now 0 between floor and grass; s14225 left). Where a floor meets a
-  default's grass the ground (litter, patches, olive band) blends linearly over `FLOOR_BLEND` 6 m about the seam
-  (`sward::blend`, `Map::floor`, `build::mix`); tufts and GPU cover still switch at the station. Not at a closed wood
-  or a hand stretch. /tmp/spa26/floor/REPORT.md.
+  is not this cover: an all-zero cover map leaves it pixel for pixel, grass off it is the ground; the renderer grows those
+  blades by a path not traced. It is the renderer's bare-ground colour (`far_field` keeps the ground's own near the eye with
+  GPU grass on; branch track-maker/render-mint 12fd32ea, not merged); the sward's kinds are right there (Chevron 13.2-14.0: the
+  338 grass verge sides are wooded with crowns 1.5-2 m back, verge share 0 at s13394 left, where the video has dark green
+  growth, not litter; the shade's cover off changes nothing on screen).
+- Forest floor (20 spots under trees on both stages' video and Street View): the real sides under trees are litter, soil, moss and
+  ivy from the asphalt (dense woods) or from 0.3-0.5 m of short grass (wood edges, tree rows over banks), sparse 0.15-0.3 m tufts;
+  ours drew a 2-4 m lawn to the trunks. `sward::default_side`: a `wooded` side with a crown disc over its first `VERGE_CROWNS`
+  2.5 m (`FLOOR_OVER`, one 0.5 m sample) is `none` under a closed wood, else the forest floor (`Side::floor`, kind `verge`, the
+  strip's width), before buildings, barriers and scrub; a wood standing back keeps `default_kind`; a hand stretch wins. The
+  floor: litter whole `FLOOR_RAMP` 0.4 m past the strip, `FLOOR_STRIP` 0.1 m with the litter patches under dense crowns (8 m
+  share >= `FLOOR_DENSE` 0.6), 0.2 m and no patches beside lighter ones (draws about 0.4 m continuous); no olive band, GPU cover
+  0, tufts `grass::FLOOR_KEEP` 0.15 of 0.15-0.3 m, fringe x0.3, no strips. The crowns are the woods' (`litter::Crowns`): Chevron
+  s1460 right (a house, a willow) has none within 8 m and stays mown. A hand `verges` stretch of any kind but `none` owns its
+  side's ground over the whole reach, canopy or not (`sward::Side::owns_ground`: no woods' litter): Chevron s2440-2500 left (hand
+  mown), where Street View has short grass 4-5 m to the trees. The floor holds along a side (`sward::smooth`): a default station
+  is floor when most of its side's stations within `FLOOR_ALONG` 10 m pass the floor test (closed woods count, ties keep its own),
+  its strip by the most of those; a closed wood keeps `none`, a hand stretch is left out and ends the count (per station it
+  flipped in 5-15 m blocks with hard seams). Where a floor meets a default's grass the ground (litter, patches, olive band)
+  blends linearly over `FLOOR_BLEND` 6 m about the seam (`sward::blend`, `Map::floor`, `build::mix`); tufts and GPU cover still
+  switch at the station. Not at a closed wood or a hand stretch.
 - The road look's `rails` and `gutters` lists take the `--guardrails` and `--gutters` files' entries (same fields, read by their parsers) and join those lists in `cli.rs` before the route metres become arcs.
 - Verge tufts (`grass.rs`): crossed pairs (`trees::card_count`: two square views make a pair, 4 triangles), procedural blades
   (`grass::atlas`), `LODOut` 80 m, no collision. A candidate every 0.5 m 0.6-3 m outside the edge, kept by `KEEP_DENSE` 0.4 on a verge,
@@ -716,18 +695,15 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   0.1 m put blades 0.4 m onto the asphalt). Thins over 25-45° slope, on rock, to 0.6 on stubble; in woods over `VERGE_GRASS`
   1.5-3.5 m from the edge.
 - Cover byte = fine-sward share (value/254, 255 default, 0 none; `fine_share`: lawn 0.92, else rank tall tufts by the road, 0.3
-  to `RANK` 3 m rising to 0.8 at 8 m (short grazed field), the slow noise moving it by `TUSSOCKS` ±0.25 (tussock patches); before
-  3 Dec the verge was fine and the field tufted, the video's other way round); `MARGIN` 1.5 m either side of fences, hedges and
+  to `RANK` 3 m rising to 0.8 at 8 m (short grazed field), the slow noise moving it by `TUSSOCKS` 0.8 (tussock patches)); `MARGIN` 1.5 m either side of fences, hedges and walls (not guard rails) is rank too (`Cover::rank_along`); the noise is 0.6 of an 11 m one and 0.4 of a 4 m one; renderer side `grass_made.wgsl`, `grass/made.rs`, old stages unchanged. `[ReRbrGrass] tint=PNG` (grass pixels' mean colour,
   walls (not guard rails) is rank too (`Cover::rank_along`); the noise is 0.6 of an 11 m one and 0.4 of a 4 m one, `TUSSOCKS` 0.8; renderer side `grass_made.wgsl`, `grass/made.rs`, old stages unchanged. `[ReRbrGrass] tint=PNG` (grass pixels' mean colour,
   smoothed ±4 m) with `TINT_MIX` 0.2, only without ground materials. With materials the blades take the meadow material's colours
-  (`detail::material_samples`, `meadow::atlas_with`, `MATERIAL_RAMP`), `DRY_SHARE` 0.15 (0.3 drew pale blotches).
-- Fuller sward (3 Dec, P10 4711-4868 /tmp/grass/g012.jpg, village /tmp/grass/gv.jpg, banks gb.jpg): the renderer's clump count
-  is set by its cell, so the pieces stand `FULLER` 2.0 (tall row: rank verges 0.3-0.5 m, /tmp/grass/tall.jpg) and 1.2 (fine) of
-  their old height and width: at 0.2 m the lime
-  material showed between them. Seed heads are November's, thin and grey-brown (`seed_head`; the pale tan panicles read as
-  orange flowers at 10-30 m); dock 0.1, fallen leaves 0.15, clover 0.25 of a piece's pick; the dry tall cells (straw, brown,
-  pale) 0.3 like the green ones; `DRY_SHARE` 0.65 in the tall tufts (dead stalks in the rank verge and tussocks), 0.12 in the
-  sward (/tmp/grass/g34.jpg, g4zoom.jpg). Grass luma 0 to -5 % at those spots, no collision change.
+  (`detail::material_samples`, `meadow::atlas_with`, `MATERIAL_RAMP`).
+- Fuller sward: the renderer's clump count is set by its cell, so the pieces stand `meadow::FULLER` (tall row 2.0: rank verges
+  0.3-0.5 m; fine 0.7) times their base height and width (at 0.2 m the lime material showed between them). Seed heads are
+  November's, thin and grey-brown (`seed_head`; the pale tan panicles read as orange flowers at 10-30 m); dock 0.1, fallen leaves
+  0.15, clover 0.25 of a piece's pick; the dry tall cells (straw, brown, pale) 0.3 like the green ones; `DRY_SHARE` 0.75 in the
+  tall tufts (dead stalks in the rank verge and tussocks), 0.12 in the sward. Grass luma 0 to -5 %, no collision change.
 - Renderer limits: atlas grass is capped at 48 clumps/m² (`Fx::density`), so clump size is set by the cell; its support rule
   leaves about 1.5 m bare at the paved edge.
 - Dead ends: brighter strip palettes (hard boards); a nearer strip row (cleared); smaller `size=` or clumps 0.55-1.2 (sparse under
@@ -749,8 +725,8 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   cards_only?, row?, vertex_colour?, variant?, stand?, jitter?, base_grade?}]` under `asset_dir`; named roles replace the default
   lists. `sat` (default `TS_DESAT` 0.3) is colour kept after the grade; `shade` the stand twin's gain; `row: back` keeps a model
   out of `FIRST_ROW` (= `EDGE_REACH` 16 m); `vertex_colour` multiplies maps by each primitive's mean `COLOR_0` (the gravel pack's
-  maps are white; tree entries opt in, shrub roles always take it, times `SHRUB_COLOUR_GAIN` 1.8: the hazel hedge entry drew a
-  grey-white bush, [99,102,87] beside the ivy's [54,60,40], now [64,60,46], Chevron s12420 R); `variant` grades one model several ways (`ts:folder:node#name`, one bake); `jitter` makes three copies (gain
+  maps are white; tree entries opt in, shrub roles always take it, times `SHRUB_COLOUR_GAIN` 1.8);
+  `variant` grades one model several ways (`ts:folder:node#name`, one bake); `jitter` makes three copies (gain
   0.9/1/1.1, hue ±3 %); `stand` lists mixes; `bark` gains bark against the leaf grade. Grades apply after the cache. Manifest
   grades are absolute: they do not follow `LIGHT` or default-grade retunes (that left every manifest shrub 4x darker once).
   Chevron's grades are fitted to target hue/sat/value by `gen_manifest.py` beside the stage-local copy (spruce hue ~120, yellow
@@ -782,32 +758,29 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
 - Conifers: crown radius ≥ `CONIFER_ASPECT` 0.2 h, width `TS_CONIFER_WIDTH` 0.7-2.6 (narrow LiDAR crowns made spires);
   `FILL_CONIFER_BROAD` 0.6 of fill and `OPEN_CONIFER_BROAD` 0.2 of open conifers draw as broadleaves (LiDAR said ~31 % conifer
   where the video is mixed), none in a spruce plantation (`SPRUCE_STAND`: 4+ detected crowns in the 3x3 10 m cells, 70 %+
-  conifer; P16 had 245 of 465 fill conifers among 80 % detected conifers drawn as lime broadleaves where the video has
-  near-black walls; 7637 now a spruce wall both sides, proof PASS 7.45-7.8 km); trees ≥ `MATURE_CONIFER` 12 m take the broadest family; cards `CONIFER_LIGHT` 1.3 top, 0.65 bottom,
-  0.7 inner.
+  conifer: they drew as lime broadleaves where the video has near-black walls); trees ≥ `MATURE_CONIFER` 12 m take the broadest
+  family; cards `CONIFER_LIGHT` 1.3 top, 0.65 bottom, 0.7 inner.
 - Crown fit: a model's foliage starts at `crown_base` (2nd percentile of cut-out vertices); trees are enlarged and sunk so it
   starts at `CROWN_START` 0.3 (broadleaf) or 0.12 (conifer) of the height. `crown_fill` measures the foliage share of the card
   (`tree_small_02` fills 0.5 and drew half-width lollipops); broadleaf width 0.5-2.2; `FIELD_CROWN_GAIN` 1.25 outside woods;
   broadleaves over `BIG_TREE` 9 m take a broad model; ≥ `TALL_BROADLEAF` 20 m take models whose foliage starts at ≥ 0.4.
   A tree with `WOOD_NEIGHBOURS` 6+ trees in its 3 x 3 cells of 10 m (`stand_density`) takes its stand's mix; a hedgerow's own
   promoted trees (`Source::Hedge`) count for one another only: a 31.7 m field oak beside a grown-out hazel row drew as a
-  stand's thin leaning stem (Chevron s 11054, with and without the row: `/tmp` sheets, board 87).
+  stand's thin leaning stem (Chevron s 11054).
 - Colour: `treeset::lit` multiplies the default grades (`GRADE_CONIFER`, `GRADE_BROADLEAF`, `GRADE_SHRUB`, `GRADE_BRACKEN`,
   `GRADE_NEAT`) and `TINTS` by `LIGHT` 3.4 and colour offsets by `LEAF_SAT` 0.45; `SHADE` 0.85 dark twin for fill trees and trees
   with 14+ neighbours in 3 x 3 cells of 10 m (`stand_density`); `TINTS` `bark` 0.25 (0.4 made bare crowns beige sheets);
   `BARK_HUE` 1.08/0.95/0.75 (lilac at 1.05/0.95/0.85, tan at 1.1/0.95/0.7); `graded_leaves` gives non-leafy texels grey-brown
   (bark went ochre); bare grades G ≥ R (R>G>B bark turned pink under the sky light). Very dark atlases do not render dark: grades
   of 0.035-0.09 came out pale sage, beige or mauve-grey.
-- Woods canopy (3 Dec): the video's big woods are gold and olive crowns with dark twigs; ours were flat pale cream. A tree-set
+- Woods canopy: the video's big woods are gold and olive crowns with dark twigs; ours were flat pale cream. A tree-set
   entry's `"wood": true|false` draws it only in a closed wood (`CLOSED_WOOD` 280 trees in the 5 x 5 cells of 30 m, ~125 a
-  hectare) or only outside one; the copies are the same models, so every pick (and collision) stays (proof PASS 10.45-10.95
-  and 1.2-1.6 km). Stand density (fill or 6 neighbours) made wood strips (s 1250-1341: 120-260) and a farm's group (30-40)
-  gold; P22 measures 315-670. Twig haze `NEAR_TWIG_TONE` 28/25/22, `REDUCED_TWIG_TONE` 40/36/32 (52/47/42 rendered a pale
-  grey-lilac mesh at 10734). Chevron t19d: woods copies sat x2.5 (cap 0.85), blue x0.75, bark x0.6, but the green ones
-  (gravel pack, maple yg/olive, ash fg, red oak and field beech halves) x1.5: at x2.5 near big leaves went lime (7637, 11650).
-  video-match canopy sat P22 0.21-0.26 -> 0.30-0.35 (video 0.34-0.55), P24 0.23-0.29 -> 0.33-0.41 (video 0.22-0.35).
-  Cost: Textures.zip +27-39 MB a piece, Objects.zip +0.3-6.5 MB, about +1.5 ms a frame in the woods (noisy). No effect:
-  `crownmesh::GAIN` 0.4/0.72/1.1/1.6 (from 0.55/0.8/1.1/1.5), means and luma spread unchanged at P22 and P24.
+  hectare) or only outside one; the copies are the same models, so every pick (and collision) stays. Stand density (fill or 6
+  neighbours) made wood strips and a farm's group gold. Twig haze `NEAR_TWIG_TONE` 28/25/22, `REDUCED_TWIG_TONE` 40/36/32
+  (52/47/42 rendered a pale grey-lilac mesh). Chevron t19d: woods copies sat x2.5 (cap 0.85), blue x0.75, bark x0.6, but the
+  green ones (gravel pack, maple yg/olive, ash fg, red oak and field beech halves) x1.5: at x2.5 near big leaves went lime.
+  video-match canopy sat 0.21-0.29 -> 0.30-0.41 (video 0.22-0.55). Cost: Textures.zip +27-39 MB a piece, Objects.zip +0.3-6.5
+  MB, about +1.5 ms a frame in the woods (noisy). No effect: changing `crownmesh::GAIN`'s four values.
 - Cards (`trees::CardStyle`, `treeset::CARD_STYLE`; the shared default stays VIEW 256 square for Assetto): 512 texel views (2x
   supersampled), conifers `tall` 768 (a square view squeezed spruce whorls 2.7x into vertical streaks); `trees::relief` depth
   shading (mean kept); `crown` passes after the cache: `finer`, `shade`, `bleed` (empty texels take leaf colour to 6 texels so
@@ -819,51 +792,47 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   stopping short where it must, else commit 1's clustering to 15 k when lower: 18 Theux trunks stop short, median 14.7 k;
   foliage to 15 k; `drop_inner_twigs` drops thin twigs wholly inside a full-leaf crown, innermost first, to the target; twig
   haze 10 k; 60 k vertex stop; bump `NEAR_MESH_VERSION`); `REDUCED` (`REDUCED_SHARE` 0.10, trunk clustered to 6 k, haze 400, quads
-  grown; bump `REDUCED_VERSION`); `SHRUB`. Task 8: Theux s 2.6-3.2 km full 27.0 -> 24.0 M, reduced 4.9 -> 1.6 M placed triangles;
-  no change seen at 10 m (/tmp/spa26/bough/t8/final-10m.jpg). The renderer culls placements by visibility cell, not each by distance:
+  grown; bump `REDUCED_VERSION`); `SHRUB`. Theux s 2.6-3.2 km full 27.0 -> 24.0 M, reduced 4.9 -> 1.6 M placed triangles;
+  no change seen at 10 m. The renderer culls placements by visibility cell, not each by distance:
   every instance of a visible cell counts, so near reach, not range, bounds the cost.
 - Bands (`--near-mesh`, the user's rule): a tree within `ROADSIDE_BAND` 40 m of the paved edge is its mesh to `MESH_FULL` 100 m,
-  the reduced mesh to `MESH_REDUCED` 200 m (was 300), two crossed cards beyond, packed from `MESH_PACKED` 300 m (`treeset::crossed_pair`); every other tree two crossed cards
+  the reduced mesh to `MESH_REDUCED` 200 m, two crossed cards beyond, packed from `MESH_PACKED` 300 m (`treeset::crossed_pair`); every other tree two crossed cards
   (4 triangles). Writer `write_banded(.., Bands)`, `Prototype.lod`. Cost: GPU scene 1.5-1.8x (woods 4.4 -> 7.8 ms at s 7500),
   frame triangles 2-3x. `crownmesh::toned` gives broadleaf meshes four stacked atlas copies (gain .55-1.5) by place in the crown
   and drops ~20 % of cards in noise hollows (the meshes were the dense blotchy wall at 15-100 m).
-- Woods cost (2 Dec; the user's 1 Dec drive, 3440x1440 x0.87, RX 9060 XT, its perf log and replay re-rendered offscreen over
-  s 7100-7300 against edited object lists): live GPU frame 30 ms in the woods at 7.0-8.5 km against 10-11 open (scene 14.2,
-  sun cascades 6.3, reflection cube 3.9). The reduced meshes ran to 300 m (450 drawn) under the packed cards (from ~300 drawn,
-  their tiles' padding): to 200 scene 14.1 -> 11.2, cube 2.9 -> 2.4, sun 5.1 -> 4.7, frames identical (`MESH_REDUCED` 200,
-  `MESH_PACKED` 300). Banded reduced meshes and cards past the mesh write `SunCascades=0` (sun 5.1 -> 4.3, identical): the
-  renderer ignores `ShadowCaster` (only `SunCascades=0` leaves the cascades), so every object cast, the far trees too
-  (outside the cascades' reach, no cost). No gain: full meshes to 50 m (-0.4 ms), cards to 200 m (-0.2), the far woods out of
-  the cascades. All the tree cards hidden: -0.6 ms; all cards and reduced meshes hidden: scene 9.2.
-- Edge trees (5 Dec): the bake (`trees::off_road`) dropped every tree within road half + 1 = 5.5 m of the route line, about
-  2.5 m past the paved edge: Chevron 9.0-10.0/3.0-3.2 km lost 100 of 355 LiDAR trees within 8 m of the edge, the 1-3 m trunks
-  (/tmp/spa26/woods/MEASURE.md). It now drops trees as shrubs, within 3 m of the line. A rebake can move trees a stage's hand edits stand
-  against: Chevron got the new trees without one (the baked trees unchanged plus only the ones the new rule adds; a road-half-7
-  bake reproduced its baked trees, 4005 of 4005) from a one-off script, since removed.
-  The 4 Dec bake's other missing edge trees (9.5-9.6 km right) are the same rule from the route line, which lies 3.5 m or more
-  right of the drawn road there. In `clearing::clear` a trunk within `BLOCK_SIDE` 0.3 m of the asphalt goes, and a `fill` shrub within
-  `EDGE_REACH` 8 m of the edge under a LiDAR crown of `CANOPY` 4 m+ goes (lab 9.4-10.1 km: 958).
+- Woods cost (the user's drive, 3440x1440 x0.87, RX 9060 XT, its perf log and replay re-rendered offscreen over s 7100-7300 against
+  edited object lists): live GPU frame 30 ms in the woods at 7.0-8.5 km against 10-11 open (scene 14.2, sun cascades 6.3,
+  reflection cube 3.9). Reduced meshes to 200 m instead of 300 (`MESH_REDUCED` 200, `MESH_PACKED` 300): scene 14.1 -> 11.2, cube
+  2.9 -> 2.4, sun 5.1 -> 4.7, frames identical. Banded reduced meshes and cards past the mesh write `SunCascades=0` (sun 5.1 ->
+  4.3, identical): the renderer ignores `ShadowCaster` (only `SunCascades=0` leaves the cascades), so every object cast, the far
+  trees too (outside the cascades' reach, no cost). No gain: full meshes to 50 m (-0.4 ms), cards to 200 m (-0.2), the far woods
+  out of the cascades. All the tree cards hidden: -0.6 ms; all cards and reduced meshes hidden: scene 9.2.
+- Edge trees: the bake (`trees::off_road`) drops trees as shrubs within 3 m of the route line (it used to drop every tree within
+  road half + 1 = 5.5 m, about 2.5 m past the paved edge: Chevron 9.0-10.0/3.0-3.2 km lost 100 of 355 LiDAR trees within 8 m of
+  the edge, the 1-3 m trunks). A rebake can move trees a stage's hand edits stand against. Where the route line lies 3.5 m or
+  more beside the drawn road (Chevron 9.5-9.6 km right) trees are still missing by the same rule. In `clearing::clear` a trunk
+  within `BLOCK_SIDE` 0.3 m of the asphalt goes, and a `fill` shrub within `EDGE_REACH` 8 m of the edge under a LiDAR crown of
+  `CANOPY` 4 m+ goes (lab 9.4-10.1 km: 958).
 - Woods over lanes (paved under `clearing::LANE` 4.5 m; centre-lined roads are 4.25 m+): `clearing::clear_lanes` keeps a
   trunk `LANE_TRUNK_GAP` 0.6 m off the asphalt (1 m elsewhere), stands a crown over the asphalt at that gap instead of dropping
   it, and leaves broadleaf crowns whole; a blocked near model turns (8 headings, `UNBLOCK_TURNS`) before it moves back. Why,
-  Chevron s600-1400 (/tmp/spa26/lanes/woods-topdown.png): of the LiDAR's 51 crowns within 2 m of the edge the bake keeps 14
-  (`trees::off_road` drops within 3 m of the route line), the clearing cut 57 crowns and moved 33, and the near test moved
-  153 of 170 models back (median 0.9 m) and left 17 out: the "boughs under 3 m" rule moved whole trees, cut nothing. Lab
-  0.5-1.5 km: clearing 57/33/2 -> 2/2/0, near band left out 17 -> 9; Chevron 8.0-8.5 byte-equal.
+  Chevron s600-1400: of the LiDAR's 51 crowns within 2 m of the edge the bake keeps 14 (`trees::off_road` drops within 3 m of
+  the route line), the clearing cut 57 crowns and moved 33, and the near test moved 153 of 170 models back (median 0.9 m) and
+  left 17 out: the "boughs under 3 m" rule moved whole trees, cut nothing. Now (lab 0.5-1.5 km) the clearing cuts 2 and moves
+  2, and the near band leaves 9 out.
 - Lanes under closed crowns (`treeset::cut`): a lane's blocked tree that no turn clears stays at its LiDAR place, `+x`
   toward the road, with what of it lies past 1.5 trunk radii on that side and under `LANE_CLEAR` 3.5 m + 0.3 m over the
   road cut away (foliage triangles with any corner in the zone, bark with its middle there; the reduced mesh and the cards'
   texels the same), at a 1/16 of its height (`CUT_LEVELS`), at most half of it (`CUT_MOST`: a 6.7 m maple cut whole on
   the road side lay on the bank like a felled tree, Theux s1785 L, run 68; at 3/4 too); only then it moves. Clear height from the video at Chevron s730 (opening top 2.2 m over a 1.1 m camera). Each (model, level) is
-  a model of its own (`Entry::cuts`, key `^cutN`). Lab, rebaked trees (now -> after; per 100 m within 2 m of the edge):
-  Chevron 0.5-1.5 20 cut, 1.4 -> 1.7 (LiDAR 7.7 incl. 3.3 over the asphalt; 121 cut, 2.9 with no cap); 13.2-14.0 20 cut,
-  2.2 -> 2.5; Theux 2.0-2.5 20 cut, 6.5 -> 6.8; instanced near triangles within +-3 %, near objects +10-35 % (cut twins
-  are single-instance models; +60-70 % with no cap); Chevron 8.0-8.5 byte-equal. Trunk radius is the 10th percentile 3-12 % up (the median there was the large maple's low boughs).
+  Lab: 20 trees cut on each of three pieces (Chevron 0.5-1.5 and 13.2-14.0, Theux 2.0-2.5 km); instanced near triangles within ±3 %,
+  near objects +10-35 % (cut twins are single-instance models; +60-70 % with no cap, where 121 trees were cut on Chevron 0.5-1.5).
+  Trunk radius is the 10th percentile 3-12 % up (the median there was the large maple's low boughs).
 - Clearing (`clearing::clear`): placements against the paved edge; shrub cards `SHRUB_GAP` 1 m off (cut, moved ≤ 2.5 m, or
   dropped); trunks ≥ 1 m; crowns starting under 4 m keep 0.5 m; tall broadleaves may overhang; inside bends (radius < 60 m) shrubs
   over 0.9 m within 2 m move back or are cut. `clearing::blocks` (`Roadside::probe`, `BLOCK_LOW/HIGH/SIDE`): a near model with
-  vertices 0.3-3 m over the asphalt or within 0.3 m of it draws as cards (4 m and 1 m took the verge trees' boughs over the lane
-  for trees in the way: Chevron 12.45-13.15 km left out 27 and moved 67, now 10 and 51; /tmp/spa26/base/base-chevron25.jpg); `Models::unblock` moves the trunk out in 0.5 m steps to 2
+  vertices 0.3-3 m over the asphalt or within 0.3 m of it draws as cards
+  (a 4 m / 1 m window took the verge trees' boughs over the lane for trees in the way); `Models::unblock` moves the trunk out in 0.5 m steps to 2
   m, then narrows the crown x0.8 up to 3 times, then drops it within `BLOCKED_DROP` 8 m (a 16 m-wide card stood beside the
   driver). `COARSE_EDGE` 0.5: a flat trunk with median edges over 0.5 m at its size draws as cards (0.3 made one card wall);
   `COARSE_TEXTURING` 1.5 m for the petiolate oak's textured trunk.
@@ -879,7 +848,7 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   Roots (`treeset::root_exposure`, in `finish`): a near model's vertices within `ROOT_BAND` 1 m of its lowest and past `ROOT_OUT` 1.3 trunk
   radii from the axis must not stand over the lowest drawn ground below them: the tree sinks by the excess + 0.03 m, ≤ `ROOT_EXTRA_MAX` 0.8 m
   (drawn only; proof.py collision unchanged). On 9.8-10.6 km 17 % of 1245 near trees had roots over the ground (median 0.18 m, max 1.9).
-- Solitary crowns (`solitary::merge`, 2 Dec): the leaf-off LiDAR detects half a field oak's crown and the canopy fill covers
+- Solitary crowns (`solitary::merge`): the leaf-off LiDAR detects half a field oak's crown and the canopy fill covers
   the rest with small trees (s 5999: a 14.9 m crown of 5 m and five fill crowns; 13224 three fill crowns, no detected one),
   so the video's lone giants drew as clumps of slender trees. A clump of touching crowns (discs within `GAP` 0.5 m) of at
   most 10, all broadleaf, on one side of the road, its tallest detected crown (else tallest fill) ≥ 10 m, at most 2 detected
@@ -894,7 +863,7 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   the hedge sections and models a tree set can name). Sketchfab rejects: non-native species, wrong season or
   form, Lombardy poplar (columns), full red oak 39138 (rust mushrooms), `crataegus_3`, `hawthorn_tree`, `hazelnut_bush` (flat leaf
   planes), fir_tree and Norway spruce 1943 (spires), gravel beech and hornbeam vertex-colour grades (salmon). Blue leaf gains (the
-  blue is the renderer's). `--yellow-floor` (hazel reads as pale lime blobs). `--tree-scatter` was too sparse to hide trunks
+  blue is the renderer's). `--tree-scatter` was too sparse to hide trunks
   until the understorey under every stand (cff4e2fc); Chevron has it on since v33.
 
 ## Shrubs and hedges
