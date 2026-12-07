@@ -1295,54 +1295,40 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
 
 ## Lighting, grade and brightness
 
-- Sunlit pass (6 Dec, user: "a clearer sky more matching the reference pictures"): the stages now name their own sky,
-  hour and date (`[ReRbrAir]` `clouds=dimpled`, `clock=09:30`, `day=290`; the video's sun stands 19-20 deg up at compass
-  110-135 by its frames, so October morning, and lights nearly every spot) with `sun_stops=0.75`, `sky_tint=0.3`,
-  `exposure=1.04` and the dimpled grade. 57 video pairs, lab copies of the installed stages on this branch's viewer,
-  ours / video luma (chroma), heavy 14:00 November grade -> the stage's own sky: road 0.95 (0.76) -> 0.87 (1.09), open
-  0.90, wooded 0.78; verge 1.06 (1.13) -> 1.10 (1.08); field 0.82 (0.86) -> 0.86 (0.78); crowns 0.98 -> 1.17; conifers
-  1.03 -> 1.12; hedges 1.03 (1.10) -> 1.10 (0.97); walls 0.84 -> 0.85; sky 0.93 (chroma 0.11) -> 0.98 (0.27); Lab b road
-  +2.6 -> +2.7 (video +2.7), walls -0.6 -> -5.9 (video +0.7, the same under the November grade: the light's), sky -0.5
-  -> -2.3 (video -16.7). `clear` draws the sky at chroma 0.39 (pale, no cumulus); a grade's sky boost (x2.5) reaches
-  0.35 and turns the walls b -9.
+- Sunlit pass (user, 6 Dec: "a clearer sky more matching the reference pictures"): the stages name their own sky, hour and
+  date (`[ReRbrAir]` `clouds=dimpled`, `clock=09:30`, `day=290`; the video's sun stands 19-20 deg up at compass 110-135 by its
+  frames, so October morning, and lights nearly every spot) with `sun_stops=0.75`, `sky_tint=0.3`, `exposure=1.04` and the
+  dimpled grade. On 57 video pairs ours / video luma is road 0.87 (open 0.90, wooded 0.78), verge 1.10, field 0.86, crowns
+  1.17, conifers 1.12, hedges 1.10, walls 0.85, sky 0.98 (the heavy 14:00 November grade: road 0.95, crowns 0.98, sky 0.93).
+  `clear` draws the sky at chroma 0.39 (pale, no cumulus); a grade's sky boost (x2.5) reaches 0.35 and turns the walls b -9.
 - Road look under the low sun: `finish.normal` 1.0 draws cobbles; 0.25 with `sheen` 0.3 and `surface.grain` 0.2 draws
   smooth asphalt (road luma spread at Chevron s5114 10.9 -> 4.0, s5601 24.5 -> 11.6; luma 93 -> 95, video 103).
 - The ground's blue cast is shade lit only by the sky: cloud shadows under `partly` (road b -4.6 at 14:00), long tree
   shadows under `dimpled` at 09:30 (road b -4.4). `sky_tint` 0.3 greys that light (dimpled road b -4.4 -> +2.0); a white
   balance in the LUT instead turns the sunlit spots yellow. The renderer exposes a fully sunlit view `post::SUN_EXPOSURE` 1.5 stops down x the sunlit share of the ground in view, so sun read darker than cloud
   (`dimpled` all classes ~0.8 of the video; `sun_stops` 0.75 +15 %).
-- Reference (5 Dec, Spa Rally 2026): Street View for brightness (diffuse light like ours), the onboard video as the ceiling
-  (sunlit, auto-exposed: its class means already matched ours before this pass, its p95 and sky are the sun's). Class means
-  on pairs at the same s (shots `--clouds heavy --clock 14:00 --enhance all,grass`), the before shot's masks for both builds,
-  the video's bands from its own horizon, its dashboard cut at y 0.80. Before -> after on 55 piece pairs (Chevron 5-6.5,
-  8-9, Theux 6.5-7.5; 43 open), ours / Street View: non-sky 0.81 -> 0.92, road 0.80 -> 0.88, verge 0.83 -> 0.99 (open 0.92),
-  field 0.87 -> 0.99, sky 1.28 -> 1.02 (208 -> 166); ground / sky 0.40 -> 0.57; hedges 61 -> 71, crowns 46 -> 54 (video
-  48); chroma / video: verge 1.32 -> 0.82, field 1.24 -> 0.83. Over the video in the open: non-sky 1.18, road 1.11 (the
-  video's road is backlit, Street View's 129).
-- These figures are the pre-merge viewer's. With main merged (6 Dec, its overcast exposure half a stop down, 5300c887,
-  0b87ce9a), Theux s 1133/2428/5667/7610 `--clouds heavy` mean luma 121.0/105.0/122.7/118.5 -> 114.5/96.7/117.7/107.8
-  (-5 to -11); `--clouds partly` 121.0/106.0/102.5/95.7 -> 124.8/112.2/105.1/98.0 (+2 to +6). The ratios above are not
-  re-measured on it.
-- Grade: `scripts/track-maker/grade-lut.py` writes the dimpled-sky autumn LUT (greens turned 10 deg, greens' chroma
-  0.75 at luma 0.2-0.3 rising to 0.95 over 0.45, yellows kept, shadows down 15-25 %, mids up ~15 %, highlights as the November grade); the overcast November LUT (`spa26-grade-november-3.png`) is the file at 9e2d846c.
+- Reference (Spa Rally 2026): Street View for brightness (diffuse light like ours), the onboard video as the ceiling (sunlit,
+  auto-exposed: its p95 and sky are the sun's). Class means on pairs at the same s (shots `--clouds heavy --clock 14:00 --enhance
+  all,grass`), the before shot's masks for both builds, the video's bands from its own horizon, its dashboard cut at y 0.80.
+  On 55 piece pairs ours / Street View: non-sky 0.92, road 0.88, verge 0.99 (open 0.92), field 0.99, sky 1.02; ground / sky
+  0.57; hedges 71, crowns 54 (video 48). Over the video in the open: non-sky 1.18, road 1.11 (the video's road is backlit,
+  Street View's 129).
+- These ratios are the pre-merge viewer's. With main merged (its overcast exposure half a stop down), Theux s 1133/2428/5667/7610
+  `--clouds heavy` mean luma fell 5-11 levels and `--clouds partly` rose 2-6; the ratios above are not re-measured on it.
+- Grade: `scripts/track-maker/grade-lut.py` writes the dimpled-sky autumn LUT (greens turned 10 deg, greens' chroma 0.75 at luma 0.2-0.3 rising to 0.95 over 0.45, yellows kept, shadows down 15-25 %, mids up ~15 %, highlights as the November grade); the overcast November LUT is `spa26-grade-november-3.png`.
 - Verge and pasture grass (GPU grass, `meadow.rs`): with the meadow material the tall tufts (rank and verge kinds) keep
-  `MATERIAL_KEEP.0` 0.8 of their chroma, the fine sward (pasture, mown) `.1` 0.65; tall tufts' dry blades lean
-  `DRY_SHARE.0` 0.75 to straw, their green blades `TALL_GREEN` 0.3 to the olive, the sward's `SWARD_GREEN` 0.6 to the fresh
-  green, and the dry pieces are drawn more often (`section` chances). 6 Dec: the tufts read pink-grey; their dry pixels
-  (hue 30-75) had the video's R/G (1.03-1.05 against 0.96-1.03) but B/G 0.72-0.78 against Street View's 0.45-0.57: the
-  seed heads' tan (now 132-146, 120-130, 62-72) and the dead brown (now 108, 92, 52) were grey-pink. Chevron 5-6.5 piece
-  B/G 0.63-0.67 after. The near pasture is mostly the ground material: the sward's keeps moved its chroma 20 -> 23 only
-  (Street View's 47, x0.75 for summer -> November gives a target of 32-35). The material's own grade is green (R/G
-  0.63); the render before the grade is olive (R/G 0.97), so the grade's green keep is the lever, not the pack. Chevron s 5900-6425 verge RGB before / after / video: (51-71, 64-90, 31-48) / (68-93, 70-99, 51-75) /
-  (78-116, 85-118, 63-78). The verge cards' colours (`grass.rs`) and `meadow::KEEP` (without materials) changed nothing on
-  these stages.
-- Warm classes (6 Dec): leaf litter `litter::LITTER` [1.12, 0.95, 0.7], `ORANGE` [1.22, 0.92, 0.6] (were [1.18, 0.88, 0.52],
-  [1.38, 0.9, 0.38]: bright orange-tan) and `detail::CHROMA_LITTER` keep 0.6 (both only without `--ground-material`;
-  with it the floor is the woods' litter material, which keeps `detail::LITTER_KEEP` 0.55 of its chroma: Theux 0.5 and
-  0.8 km floor R/G 1.21-1.24 -> 1.08-1.09, B/G 0.67 -> 0.78): Theux 0.5-1.1 km litter R/G 1.21 -> 1.15
-  (Street View's wet litter 130, 125, 89 at Chevron 8.05 km, R/G 1.04). Brick `WALLS[15]` 90, 68, 58 (was 106, 60, 50): the
-  Chevron 8.6 km house R/G 1.66 -> 1.28, Street View's 1.30. Red tiles draw `TINTS` [1.27, 0.91, 0.8] but are still matched in
-  the photo by the old red ([`PHOTO_TINTS`]); `TERRACOTTA` 64, 43, 37. The road reads R 6-7 over G and B (mauve) against Street
+  `MATERIAL_KEEP.0` 0.8 of their chroma, the fine sward (pasture, mown) `.1` 0.65; tall tufts' dry blades lean `DRY_SHARE.0` 0.75
+  to straw, their green blades `TALL_GREEN` 0.3 to the olive, the sward's `SWARD_GREEN` 0.6 to the fresh green, and the dry
+  pieces are drawn more often (`section` chances). The dry pixels aim at the video's R/G (1.03-1.05) and Street View's B/G
+  0.45-0.57 (seed heads' tan 132-146, 120-130, 62-72, dead brown 108, 92, 52; they were grey-pink): Chevron 5-6.5 piece B/G
+  0.63-0.67. The near pasture is mostly the ground material: the sward's keeps move its chroma little. The material's own
+  grade is green (R/G 0.63); the render before the grade is olive (R/G 0.97), so the grade's green keep is the lever, not the
+  pack. The verge cards' colours (`grass.rs`) and `meadow::KEEP` (without materials) changed nothing on these stages.
+- Warm classes: leaf litter `litter::LITTER` [1.12, 0.95, 0.7], `ORANGE` [1.22, 0.92, 0.6] and `detail::CHROMA_LITTER` keep 0.6
+  (both only without `--ground-material`; with it the floor is the woods' litter material, which keeps `detail::LITTER_KEEP`
+  0.55 of its chroma); Street View's wet litter is 130, 125, 89 (R/G 1.04, Chevron 8.05 km). Brick in `WALLS` is 90, 68, 58 (the
+  Chevron 8.6 km house R/G 1.28, Street View's 1.30). Red tiles draw `TINTS` [1.27, 0.91, 0.8] but are still matched in the
+  photo by the old red (`PHOTO_TINTS`); `TERRACOTTA` 64, 43, 37. The road reads R 6-7 over G and B (mauve) against Street
   View's neutral asphalt (128, 128, 125); `ROAD_KEEP` 0.35 made it bluer, not neutral (the asphalt photo's own cast).
 - Saturation: the renderer adds post vibrance (+25 % below saturation 0.35, `post.wgsl`) on top of the ortho grade, class tints,
   grass atlas and tint map, tree-set grades and `sat`, the road tint; all are pulled with luminance-preserving keeps
@@ -1371,19 +1357,7 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   `--bias M` (landmarks read the free path ~13 m ahead), `--where BIN STAGE`, tube 800/800. Use `alignment-dl.json` (converted by
   `where --alignment`), never alignment.json's route metres as s (up to 45 m short). About ±5-8 m at held-out landmarks, ±30 m in
   forests and 0-2 km; lags 30-40 m at 8.2-8.8 km. Rebuild command: `reference/README.md` (local).
-- Alignment dead ends (do not repeat): ground flow (windscreen marks); skyline against the LiDAR horizon (a `dsm` dump); PICC pole
-  columns (spacing ambiguity); forest strips by eye; `--search M` gradient correlation in video-compare (flat 0.1-0.25 peaks: our
-  trees are not the real ones). Structure from motion (v4: `scripts/video-sfm.py`, `video-pose.py`, venv
-  `~/rerbr-tracks/tools/align-venv` with pycolmap 4.2.1, torch ROCm and `TORCH_ROCM_AOTRITON_ENABLE_EXPERIMENTAL=1`, LightGlue):
-  LightGlue + incremental mapping in 60 s chunks at 10 fps registers every frame (SIFT fragments in woods) but loses up to 2.5x
-  scale per chunk on forward motion, so only 6 s windows fit (along ±5-10 m): no gain over v3. Within it: GLOMAP (scale collapses
-  100x+); OPENCV_FISHEYE (same drift; rolling shutter, which COLMAP cannot model, is the suspect); road-plane scale (asphalt
-  points in 11 % of frames); scale from road motion (LK + homography, 13-27 m/s per frame); LiDAR ICP of the SfM cloud (all
-  classes pull the eye to 0.2 m, ground-only biased by brush, cost flat within 1 m / 1°); 2D density fingerprint against LiDAR
-  non-ground (0.15-0.35, no peak); edge metrics (PICC "Voirie - Bord" are property lines, intensity asphalt is wider than the
-  grey, woods have edges everywhere); Depth Anything V2 metric outdoor Small (scale 1.0 near, 0.4-0.5 at 20-40 m, per frame
-  0.24-0.83). Not tried: sky/canopy line against LiDAR first returns, rolling-shutter-aware SfM. Work data
-  `reference/align4-work/` (local).
+- Alignment dead ends (do not repeat): ground flow (windscreen marks); skyline against the LiDAR horizon (a `dsm` dump); PICC pole columns (spacing ambiguity); forest strips by eye; `--search M` gradient correlation in video-compare (flat peaks: our trees are not the real ones). Structure from motion (`scripts/video-sfm.py`, `video-pose.py`, venv `~/rerbr-tracks/tools/align-venv` with pycolmap 4.2.1, torch ROCm and `TORCH_ROCM_AOTRITON_ENABLE_EXPERIMENTAL=1`, LightGlue): incremental mapping in 60 s chunks at 10 fps registers every frame but loses up to 2.5x scale per chunk on forward motion, so only 6 s windows fit (along ±5-10 m): no gain over the Viterbi alignment. Also failed: GLOMAP (scale collapses 100x+); OPENCV_FISHEYE (same drift; rolling shutter, which COLMAP cannot model, is the suspect); road-plane and road-motion scale; LiDAR ICP of the SfM cloud (cost flat within 1 m / 1°); 2D density fingerprint against LiDAR non-ground; edge metrics (PICC "Voirie - Bord" are property lines, woods have edges everywhere); Depth Anything V2 metric (scale 0.24-0.83 per frame). Not tried: sky/canopy line against LiDAR first returns, rolling-shutter-aware SfM. Work data `reference/align4-work/` (local).
 - `bash -c 'source scripts/dev-env.sh; python3 -I scripts/video-compare.py TM_chevron REFERENCE/alignment-dl.json'`: the viewer's
   fixed `--camera` (x, up, north) at each s, eye 1.2 m over the driveline, heading and slope plus 16.5° up, HFOV 100, under the
   video frame (rows 0-647; banner from 648); `--viewer-arg=--enhance --viewer-arg=all` for clouds. Frames always come from the
@@ -1398,8 +1372,8 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   the start's along; a ±24 m wide search replaces the ±12 m pose only if not weak, 0.03+ better and not at its bound (it locked on a
   woods silhouette at 2829). Cache `reference/match-poses.json`: compare builds on the same cached poses (`--refine` moves region
   numbers by up to 0.2). Regions: road, verge 0-2/2-6 m, bank, sky, canopy; luma, `rel` (over frame luma), R/G, B/G, saturation;
-  score and diff use `rel`, never absolute luma; diagnostics only, not a target (see Rules). 24 test spots: score 0.68 -> 0.77, road IoU 0.58 -> 0.78 where the video road is
-  found (13 of 24; the colour finder leaks on grey fields and dark verges). Baseline v29: `analysis/match/score-v29.json` (271 spots:
+  score and diff use `rel`, never absolute luma; diagnostics only, not a target (see Rules).
+  The colour finder leaks on grey fields and dark verges. Baseline v29: `analysis/match/score-v29.json` (271 spots:
   road 83, sky 131, weak 57; 40 min fresh, 4 min cached); median |video - render| rel 0.09-0.11 on road, verges and bank, sky 0.25,
   canopy 0.18. Along offsets: median |a| 10 m, p90 18 m, per-km medians +1 to +12 m, but neighbours 50 m apart differ by up to 40 m,
   so only the trend measures alignment-dl.json's error (a smoothness prior across spots is the next step).
@@ -1448,21 +1422,16 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   `clearing::blocks` probes only a vertex that can block; `treeset`'s `once` (the ground under a model's vertices,
   asked once a point in `root_exposure` and `foot_sink`); `meadow`'s cover asks the slope only of a pixel that grows
   (rows in parallel); `sideroads::clip_start` asks the flank's reach only of a vertex behind the start.
-- Measured (Chevron, 14.2 km, warm memo, 12 threads, 4 Dec): 1400 s at 4 threads before; 582 s with the parallel
-  steps and the corridor; 340 s with the shortcuts (CPU 55.6 -> 29.4 min), peak 12 GB (16.2 before the corridor), the
-  stage's files the same every time (zip CRCs, ini, json). Piece 6.9-7.7 km: 98 -> 54 -> 47 s.
+- Measured (Chevron, 14.2 km, warm memo, 12 threads): 245 s with the parallel steps, the corridor, the shortcuts and the terrain chart (CPU 17.5 min; 1400 s at 4 threads before any of them), peak 12 GB (16.2 before the corridor), the stage's files the same every time (zip CRCs, ini, json). Piece 6.9-7.7 km 38 s.
 - The terrain's lookup (`dem::Chart`, `cli.rs`'s `ground` and `far_ground`): `dem::Dem::height` is an inverse Lambert
   (an iteration: `pow`, `atan`, `sin`) and a Mercator a lookup, 45 % of the build's CPU (near the road a height is 19
   stations of two lookups, `profile::level`). The chart keeps the mosaic's pixel coordinates exact on a 64 m lattice and
-  reads between the nodes by a cubic: heights within 1e-10 m of the exact ones (the driveline's by 2e-11 m). Chevron
-  340 -> 245 s (CPU 29.4 -> 17.5 min), ground pictures 88 -> 34 s, piece 47 -> 38 s. NOT the same files: ground normals
+  reads between the nodes by a cubic: heights within 1e-10 m of the exact ones (the driveline's by 2e-11 m).
+  NOT the same files: ground normals
   and a few heights move by one `f32` step (3099 words of a 4.9 MB tile), one picture by a few bytes. A draw seeded by
   a height's bits is redrawn by such a change: the houses' blank window bays were (`shape.top.to_bits()`), now seeded
   by the house's place (`wear::place_seed`). Seed a draw by a place or an id, never by a computed height.
-- What is left (profile at 340 s): 76 of 115 samples have at most 3 busy threads; with the chart no step is over
-  14 s but the pictures (34 s): road line 9, yards 11, vista 14, fences 7, classes 7, edits 10, near band 8, cards 13,
-  verge grass 11, verge strips 8, 83 s of steps under 3.5 s. On one thread: `bankprops::build`, the bridges' `open`,
-  the vista's `cells`, `tracks::select`, the tree set's `graded`, the models' PNG decoding.
+- What is left (profile at 340 s, before the chart): no step but the pictures is over 14 s; on one thread: `bankprops::build`, the bridges' `open`, the vista's `cells`, `tracks::select`, the tree set's `graded`, the models' PNG decoding.
 - Profiling without perf (`perf_event_paranoid` 2): the build as gdb's child, a SIGINT every few seconds and
   `thread apply all bt` (binary with `debug = "line-tables-only"`); the stacks of the samples with few busy threads
   name the serial stretches.
@@ -1494,14 +1463,13 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
 - Woods: the yellow mass (video 63 % yellow-hue foliage, ours 27 % by a crude metric), a denser sapling mid layer, a crown-masked
   pose-matched metric. Hedges: overgrown 2-4 m twiggy hedgerows (6.1-6.2 km), section seams, cap smear.
 - Not done: a whole-stage build with every current option, in-game frame times, the game's own lighting.
-- Snags and cream tufts (task 19): the `Bare oak (autumn)_70` entry (gravel_rally_tree_pack) in the bare role made the pale thick-limbed dead snags with a twig dome; dropped in a stage copy of the tree set (`own/tree-set-t14.json`). Verge straw tufts are tinted at the meadow's luma and 6 % (were cream plumes). The other bare entries still read as sparse grey crowns at 3700/8000: not fixed.
-- Road repairs (roadwear.rs): fills had hard saw-cut edges, an outlined seam and 0.80-0.86 shade, read as dark rectangles. Now the edge is soft (about 3 cm), the seam faint and broken, fresh fills 0.90-0.94 and 40 % of them; lane repairs keep 0.05 road widths off the centre line (only the cut across the road spans it). The video's road at these spots shows no distinct patches.
-- Lone spruces (treeset.rs `CONIFER_GROUP`): a conifer with fewer than 3 conifers in its 3x3 10 m cells (fill or placed, any density) is drawn as a broadleaf; clumps of 3+ keep their needles (P09 4360-4470 field clumps of 3-6, the group-2 pair goes broadleaf too), verified P01 300-350 and P02 900 singles stay broadleaves, P06 walls unchanged. Near-road group 3-5 spruces (1800-1870, 3565-3615, 3745-3800, P06 2750) revert toward v44 under any P09-keeping threshold. Drawn-only: collision and physics identical (proof, 4.2-4.6).
-- Field hedge geometry (task 24, rough hedges only: `shag` > 0): tops swing more again (`FIELD_RAGGED` 0.35, `calm` 0.55, 0.22 steps, more gaps), more and bigger face and top tufts, `SPRIGS` bare crowns over every top, a milder face calming (`ROUGH_CALM` 0.4, `LEAF_CALM` 0.3), no extra lumps (3x lumps made smooth sacks). Since v37 the hedges flattened with 7456b66f (smaller swings, calmer stagger) and c619e6fe (softer leaf); the result only slightly loosens the tops and still reads as a blocky face, not the video's loose hedgerow: a face of real twig and leaf geometry would be needed.
-- Bare meadow ground (`far_field` in `shader.wgsl`, height-material ground only; `ortho::FIELD_LOOK` for the vista and far rings' pastures): where no grass cards stand over it the ground blurred to its material's mean, flat and 1.5 times brighter and bluer than the field beside it (Chevron s 7310, display values: field 81,95,50 near and 85,113,57 at 40-100 m, bare ground 111,139,81, std 7). The green ground takes the field's look (`FIELD_LOOK` 0.60,0.66,0.42 linear: 88,111,65 on screen) from 15 to 70 m from the eye, everywhere with grass off, with mottle (4/13 m, 10 %), patches (55/190 m, 8 %) and dry patches (30 % to straw). Why: the user's drive (4 Dec 2026), past the grass "the base texture is too neon green and just looks like a green flat". Attempts that changed nothing on screen: the same in `thatch` (applies at the grass share, past the reach only).
+- Snags and cream tufts: the `Bare oak (autumn)_70` entry (gravel_rally_tree_pack) in the bare role made pale thick-limbed dead snags with a twig dome; dropped in the stage's tree set. Verge straw tufts are tinted at the meadow's luma and 6 % (they were cream plumes). The other bare entries still read as sparse grey crowns at 3700/8000: not fixed.
+- Lone spruces (treeset.rs `CONIFER_GROUP`): a conifer with fewer than 3 conifers in its 3x3 10 m cells (fill or placed, any density) is drawn as a broadleaf; clumps of 3+ keep their needles. Drawn-only: collision and physics identical.
+- Field hedge geometry (rough hedges only: `shag` > 0): swinging tops, more and bigger face and top tufts, `SPRIGS` bare crowns over every top, a milder face calming (`ROUGH_CALM` 0.4, `LEAF_CALM` 0.3), no extra lumps (3x lumps made smooth sacks). It only slightly loosens the tops and still reads as a blocky face, not the video's loose hedgerow: a face of real twig and leaf geometry would be needed.
+- Bare meadow ground (`far_field` in `shader.wgsl`, height-material ground only; `ortho::FIELD_LOOK` for the vista and far rings' pastures): where no grass cards stand over it the ground blurred to its material's mean, flat and 1.5 times brighter and bluer than the field beside it (Chevron s 7310, display values: field 81,95,50 near, bare ground 111,139,81). The green ground takes the field's look (the shader's `FIELD_LOOK` 0.60,0.66,0.42 linear: 88,111,65 on screen) from 15 to 70 m from the eye, everywhere with grass off, with mottle (4/13 m, 10 %), patches (55/190 m, 8 %) and dry patches (30 % to straw). Why: the user's drive (4 Dec 2026), past the grass "the base texture is too neon green and just looks like a green flat". The same in `thatch` (applies at the grass share, past the reach only) changed nothing on screen.
 - LOD reach (`--lod-reach F`, stage option `lod_reach`, 1-3, default 1 = unchanged): multiplies the build's switch distances (near-mesh bands 100/200/300 m, the default model range 40-100 m, shrub meshes 60 m, verge tufts 80 m, strips 100 m); the renderer draws each 1.5 times further (`REACH`, rounded to 50 m) and swaps without a fade, a 128 m cell at a time. Why: the user's drive of the Spa 2026 stages (4 Dec 2026), "too much close lod changes, should happen further out". Cost not measured yet.
-- Road character (road-look-auto.py): a kept road look's `character` list is the road read off the video in stretches ({from, to, any of tint, condition, dirt, litter, gain, grip}), laid over hand and generated sections alike (a generated one stays generated). Entries overlap freely: every entry over a part applies, a later one's keys over an earlier one's (the first alone won; Chevron's list gave the same file both ways). Why: on the new even base every lane looked the same; Chevron 2026's onboard has pale worn lanes, patched ones, dark ones in the woods and the new N-road. A village street's concrete strips are `--gutters` (an `edging` marking was tried on a piece and dropped for it). The generated centre line is solid on bends tighter than 150 m (heading change over 20 m chords; 20 m past each end, 50 m and more) that turn 65 degrees or more in all: against Chevron's onboard every 125 m the solid bends turn 49-141 degrees and the dashed ones 13-62, so four of the six solid ones are found and no dashed one (without the turn rule 2.45 of 5.3 km came out solid, half of it wrongly).
+- Road character (road-look-auto.py): a kept road look's `character` list is the road read off the video in stretches ({from, to, any of tint, condition, dirt, litter, gain, grip}), laid over hand and generated sections alike (a generated one stays generated). Entries overlap freely: every entry over a part applies, a later one's keys over an earlier one's (the first alone won; Chevron's list gave the same file both ways). Why: on the new even base every lane looked the same; Chevron 2026's onboard has pale worn lanes, patched ones, dark ones in the woods and the new N-road. A village street's concrete strips are `--gutters` (an `edging` marking was tried on a piece and dropped for it). The generated centre line is solid on bends tighter than 150 m (heading change over 20 m chords; 20 m past each end, 50 m and more) that turn 65 degrees or more in all: against Chevron's onboard the solid bends turn 49-141 degrees and the dashed ones 13-62 (without the turn rule half of the 2.45 km that came out solid was wrong).
 - Hand-set road sections (look.rs, roaddirt.rs; all optional on a `sections` entry of the road look, absent: byte for byte): `tint` [r,g,b] multiplies the road's colour (its own texture; half of it over the first and last 10 m of a run: touching sections of the same tint, dirt kind and side, or grip are one run, so no seam inside a lane; `runs` in `Section`, converted to arcs with `from`/`to`); `condition` fresh|worn|patched|rough = wear variant 0|1|2|3; `dirt` {kind mud|gravel|leaves, amount 0..1, side left|right|both|centre}: aprons every 9 m (drawn only, not seen by the grip); gravel and leaves lie at the side they name and fall to a third 0.16 of the width in (`roaddirt::REACH`; with 0.45 gravel on both sides at 0.3 turned a whole lane beige, Theux 1525-1625 and 2967-3325), mud is a full-width wash with wheel bands whatever its side; `grip` clean|edge|damp|dirty|gravel|dirt = the road's own id, 45, 53, 85, and for an unpaved stretch of the stage road 17 (`Gravel_Fine_Shallow_Dry`) or 133 (`Dirt_Hard_Dry`; Theux 2026 runs 0.9 km on a forest track; drawn with `dirt` mud amount 1 and the mud pack until the ribbon has an unpaved texture), on the paved strip (thinning over the first and last 10 m): the only collision change.
-- Mesh foliage keeps its cut-outs (treemodel.rs `with_cut`): the near and shrub meshes' atlas (`bark_atlas`) took each part's albedo only, so a model whose leaves' alpha ships apart (`<material>_alpha_*`, Poly Haven and `species-trees.py`; the colour map a JPEG) drew every leaf card as an opaque square, and a crown of thousands of them shaded itself near-black (the species-photo forest models in the first row, P24 11487-11633, P20 9490-9734). Cut-out alpha copied in where the albedo is opaque; `NEAR_MESH_VERSION` 5, `SHRUB_MESH_VERSION` 2. t17 unchanged (its photo forest models are `cards_only`; /tmp/verge/s6-p.jpg columns 2-3). With it the species-photo beech/birch/ash forest models stand in the first row as meshes (Chevron tree set t18): straight stems under a lit canopy (P24 /tmp/verge/s9-p.jpg, P20 s8-w.jpg); about +1.5 ms a frame in those woods (720p headless, 18.0 to 19.5).
-- Mud on tarmac (muddetail.rs `--mud-detail DIR`: Poly Haven `brown_mud`, `brown_mud_dry`, `dirt_aerial_02`, CC0; opt-in, without it the procedural aprons build): the video's farm lanes (s 100-250, 11850-12450) are a whole-lane grey-brown coat, crumbly on the crown and edges, darker and compacted in the wheel tracks (0.8 m either side, 0.28 m half width), soil at the rims; no scattered lumps (hard lumps became 16 cm DXT squares). Each texel is a function of lane metres and route arc, and the aprons' alphas fade over their 2 m overlap as 1-(1-a)^w with weights summing to 1, so a section is one seamless strip. Bytes: dry coat 0.45/0.40/0.33, wet 0.27/0.25/0.22 (saturated browns render orange-tan under the lane's light), grain from the dry photo at 1.2 m. 176 x 528 texels per apron (2 cm). Proof 0-0.4 km: collision identical.
+- Mesh foliage keeps its cut-outs (treemodel.rs `with_cut`): the near and shrub meshes' atlas (`bark_atlas`) took each part's albedo only, so a model whose leaves' alpha ships apart (`<material>_alpha_*`, Poly Haven and `species-trees.py`; the colour map a JPEG) drew every leaf card as an opaque square, and a crown of thousands of them shaded itself near-black. Cut-out alpha is copied in where the albedo is opaque. With it the species-photo beech/birch/ash forest models stand in the first row as meshes (Chevron tree set t18): straight stems under a lit canopy; about +1.5 ms a frame in those woods (720p headless, 18.0 to 19.5).
+- Mud on tarmac (muddetail.rs `--mud-detail DIR`: Poly Haven `brown_mud`, `brown_mud_dry`, `dirt_aerial_02`, CC0; opt-in, without it the procedural aprons build): the video's farm lanes (s 100-250, 11850-12450) are a whole-lane grey-brown coat, crumbly on the crown and edges, darker and compacted in the wheel tracks (0.8 m either side, 0.28 m half width), soil at the rims; no scattered lumps (hard lumps became 16 cm DXT squares). Each texel is a function of lane metres and route arc, and the aprons' alphas fade over their 2 m overlap as 1-(1-a)^w with weights summing to 1, so a section is one seamless strip. Bytes: dry coat 0.45/0.40/0.33, wet 0.27/0.25/0.22 (saturated browns render orange-tan under the lane's light), grain from the dry photo at 1.2 m. 176 x 528 texels per apron (2 cm).
 - Road covers (look.rs `cover`: dirt aprons, damp patches) lie on the drawn ribbon (a Grid of its triangles), 1 and 1.5 cm over it, with columns every 0.5 m across: laid on the collision surface with two edge vertices, the ribbon (lifted up to 12 cm to clear bumps) covered half the lane's mud at s 100 along a jagged line.
