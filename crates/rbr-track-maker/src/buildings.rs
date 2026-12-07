@@ -1860,10 +1860,20 @@ fn restyle(shape: Shape, ring: &[V], ground: &dyn Fn(f64, f64) -> Option<f64>, s
 
 type Look = (usize, bool, [f32; 2], [f32; 2], (Surface, Surface));
 
+/// A hand colour is the wall as seen (sampled from the video or Street View); the swatch is its albedo at this share, the
+/// pre-darkening the built-in swatches have: the render draws a wall about twice its swatch, and a shed written #5a4330
+/// (90, 67, 48) drew a pale tan [169, 139, 116] (Chevron s12920 L, zz-chevron25).
+const SEEN_ALBEDO: f32 = 0.5;
+
+/// The swatch colour of a hand colour `c` seen in a photo ([`SEEN_ALBEDO`]).
+fn albedo(c: [u8; 3]) -> [u8; 3] {
+    c.map(|v| (f32::from(v) * SEEN_ALBEDO).round() as u8)
+}
+
 /// The wall pick, house flag, wall and roof swatches and surfaces with a hand-edited style's choices in place of `base`'s.
 fn styled(s: &ed::Style, base: Look, extra: &mut Vec<[u8; 3]>) -> Look {
     let (mut wall, mut house, mut uv_wall, mut uv_roof, mut surfaces) = base;
-    let rgb = s.rgb();
+    let rgb = s.rgb().map(albedo);
     match s.walls {
         Some(ed::Walls::Stone) => {
             if RENDER.contains(&wall) || wall == 15 {
@@ -2375,13 +2385,13 @@ mod tests {
         // 6 m eaves over the ground, a 45 degree roof over half the 6 m width (the ridge runs along the long side), the
         // chimney's rise left out: the ridge is near 100 + 6 + 3 = 109.
         assert!(styled > plain && (styled - 109.).abs() < 1.5, "{plain} {styled}");
-        assert_eq!(set.extra, [[0x30, 0x40, 0x50], TERRACOTTA]);
+        assert_eq!(set.extra, [albedo([0x30, 0x40, 0x50]), TERRACOTTA]);
         let (_, _, rgba) = palette_with(&set.extra);
         let at = |i: usize| {
             let o = ((((i / 16) as u32 * SWATCH) * 16 * SWATCH + (i % 16) as u32 * SWATCH) * 4) as usize;
             [rgba[o], rgba[o + 1], rgba[o + 2]]
         };
-        assert_eq!(at(EXTRA_BASE), [0x30, 0x40, 0x50]);
+        assert_eq!(at(EXTRA_BASE), [0x18, 0x20, 0x28]);
         assert_eq!(palette().2, palette_with(&[]).2);
         // Storeys: three floors of 2.8 m.
         let by_storeys = ed::Style { storeys: Some(3.), pitch: Some(0.), ..ed::Style::default() };
@@ -2390,7 +2400,7 @@ mod tests {
     }
 
     #[test]
-    fn a_colour_alone_tints_brick_render_and_sheds_but_not_stone() {
+    fn a_seen_colour_alone_tints_brick_render_and_sheds_at_half_but_not_stone() {
         let colour = ed::Style { colour: Some("#6b3a2e".into()), ..ed::Style::default() };
         let roof = swatch(SLATE_TINT * 16 + SLATE_COLUMN);
         let look = |wall: usize, house: bool, surface: Surface| {
@@ -2401,7 +2411,8 @@ mod tests {
         for (wall, house, surface) in
             [(15, true, Surface::Brick), (RENDER[0], true, Surface::Stone), (0, false, Surface::Metal)]
         {
-            assert_eq!(look(wall, house, surface), (swatch(EXTRA_BASE), vec![[0x6b, 0x3a, 0x2e]]));
+            // The seen colour, halved to the albedo.
+            assert_eq!(look(wall, house, surface), (swatch(EXTRA_BASE), vec![[54, 29, 23]]));
         }
         assert_eq!(look(0, true, Surface::Stone), (swatch(WALL_BASE), vec![]));
     }
