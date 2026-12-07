@@ -243,6 +243,9 @@ pub struct Stage {
     /// Where the road is, where the collision surfaces do not tell it from the ground about it (a BTB stage's): only
     /// that ground takes the wet film. `None`: the surfaces tell.
     pub roads: Option<Roads>,
+    /// The people a BTB stage's author stood along it as scenery, gathered into groups (`rbr_btb::people`, stage
+    /// space); empty on any other stage. Ours: the sound's crowd hears them ([`crate::people`]).
+    pub people: Vec<rbr_btb::people::Group>,
     pub report: LoadReport,
 }
 
@@ -653,6 +656,7 @@ pub fn load(maps: &Path, name: &str, selection: Selection) -> Result<Stage, Erro
         atmosphere,
         driveline: driveline(maps, name),
         roads: None,
+        people: Vec::new(),
         report,
     })
 }

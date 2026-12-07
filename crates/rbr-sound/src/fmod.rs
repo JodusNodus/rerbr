@@ -640,6 +640,8 @@ impl FmodCar {
             {
                 gain
             }
+            // Ours: the cabin's air over the wind voice goes with it.
+            Command::Extra { extra: crate::extras::Extra::CabinWind, gain, .. } if has(Role::Wind) => gain,
             _ => return,
         };
         *gain *= MUTED;

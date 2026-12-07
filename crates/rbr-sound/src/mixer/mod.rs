@@ -27,6 +27,7 @@ use rbr_formats::fmod::Bus;
 
 use crate::data::{CarBank, Distances, Wave};
 use crate::engine::{mix_gain, mix_scale, Engine, Rng};
+use crate::extras::{self, Bus as ExtraBus, Extra, Heard};
 use crate::reflections::Reflections;
 use crate::voice::{Command, Loop, Material, Repeat, Shot, Speech, WheelLoop};
 use crate::world::{distance_gain, DEFAULT_MAX_DISTANCE};
@@ -114,6 +115,9 @@ const RACE_SOUNDS: usize = 9;
 pub(crate) const HEADROOM: f32 = 0.5;
 /// Above this the output bends smoothly toward 1 instead of clipping (ours).
 const KNEE: f32 = 0.8;
+/// The extras' one-shots playing at once at most (ours, `crate::extras`): a new one past it is skipped. They are
+/// counted apart from the retail one-shots, whose places under [`SOUND_LIMIT`] they leave alone.
+const EXTRA_SHOTS: usize = 8;
 /// The most a repeated hit's pitch and gain stray from what the model asks, as a share (ours: the same sample at the
 /// same pitch many times a second sounds mechanical).
 const VARIATION: [f32; 2] = [0.04, 0.15];
@@ -361,6 +365,11 @@ pub struct Mixer {
     /// Ours: the recorded rain heard in the car, light and heavy ([`Command::CabinRain`]).
     cabin_rain: [LoopVoice; 2],
     banks: Banks,
+    /// Ours: the extras (`crate::extras`), empty but in our set: the loops' voices by extra (summed in the same order
+    /// on every run), the one-shots' recordings and those playing.
+    extra_loops: BTreeMap<Extra, LoopVoice>,
+    extra_shots: BTreeMap<Extra, Arc<Wave>>,
+    extra_playing: Vec<Playing>,
     playing: Vec<Playing>,
     /// One-shots and speech stopped early, fading out ([`Playing::stop`]).
     fading: Vec<Playing>,
@@ -405,7 +414,7 @@ type Bank<'a> = (&'a [Arc<Wave>], usize, Place, Option<Family>);
 impl Mixer {
     pub fn new(bank: &CarBank, rate: u32, volume: f32) -> Mixer {
         let voice = |wave: &Wave| LoopVoice { wave: Arc::new(seamless(wave)), pitch: 1.0, ..LoopVoice::default() };
-        let mut loops = BTreeMap::from([
+        let loops = BTreeMap::from([
             (Loop::Gearbox, voice(&bank.transmission)),
             (Loop::Diff, voice(&bank.transmission)),
             (Loop::Turbo, voice(&bank.turbo)),
@@ -419,10 +428,6 @@ impl Mixer {
             (Loop::Scrape, voice(&bank.scrape)),
             (Loop::Slide, voice(&bank.surfaces[0][1])),
         ]);
-        // Ours, our set only: without the sample there is no voice, so the retail mix stays as it was.
-        if !bank.cabin_rattle.samples.is_empty() {
-            loops.insert(Loop::CabinRattle, voice(&bank.cabin_rattle));
-        }
         let materials = [Material::Gravel, Material::Tarmac, Material::Snow];
         let banks = Banks {
             blow_off: shared(std::slice::from_ref(&bank.blow_off)),
@@ -485,6 +490,12 @@ impl Mixer {
             rain: Rain::new(rate),
             cabin_rain: bank.glass.rain.each_ref().map(voice),
             banks,
+            extra_loops: (bank.extras.iter().filter(|(e, _)| e.def().looped).map(|(e, w)| (*e, voice(w)))).collect(),
+            extra_shots: (bank.extras.iter())
+                .filter(|(e, _)| !e.def().looped)
+                .map(|(e, w)| (*e, Arc::new(w.clone())))
+                .collect(),
+            extra_playing: Vec::new(),
             playing: Vec::new(),
             fading: Vec::new(),
             speech: VecDeque::new(),
@@ -623,6 +634,7 @@ impl Mixer {
                         (p.gain, p.pitch) = (gain * placed * self.volumes.engine, pitch);
                     }
                 }
+                Command::Extra { extra, gain, pitch, pan } => self.extra(extra, gain, pitch, pan),
                 Command::Shot { shot, gain } => self.shot(shot, gain, None),
                 Command::ShotAt { shot, gain, pan } => self.shot(shot, gain, Some(pan)),
                 Command::Effect { shot, gain, pitch, repeat } => self.effect(shot, gain, pitch, repeat),
@@ -717,6 +729,42 @@ impl Mixer {
                         v.pitch = pitch;
                     }
                 }
+            }
+        }
+    }
+
+    /// An extra's command (`crate::extras`): where its row says it is heard from gives its distance gain, side and
+    /// filter; a loop takes them, a one-shot plays with them. Without the recording (the install's bank) nothing
+    /// plays.
+    fn extra(&mut self, extra: Extra, gain: f32, pitch: f32, pan: f32) {
+        let def = extra.def();
+        let option = match def.bus {
+            ExtraBus::Effects => self.volumes.effects,
+            ExtraBus::Tyres => self.volumes.tyres,
+        };
+        let (placed, pan, pitch, cutoff) = match def.heard {
+            Heard::Cabin => (f32::from(u8::from(self.inside)), 0.0, pitch, None),
+            Heard::Car { range, shell } => {
+                let cutoff = shell.filter(|_| self.inside);
+                (distance_gain(self.car_distance, range), self.car_pan, pitch * self.doppler, cutoff)
+            }
+            Heard::World { inside } if self.inside => (inside, pan, pitch, Some(extras::SHELL)),
+            Heard::World { .. } => (1.0, pan, pitch, None),
+        };
+        let gain = gain.max(0.0) * placed * option;
+        let low_pass = |cutoff: f32| OnePole::new(self.rate, cutoff);
+        if def.looped {
+            let Some(v) = self.extra_loops.get_mut(&extra) else { return };
+            (v.gain.target, v.pitch, v.pan) = (gain, pitch, pan);
+            match cutoff {
+                None => v.low_pass = None,
+                Some(cutoff) if v.low_pass.is_none() => v.low_pass = Some(low_pass(cutoff)),
+                Some(_) => {}
+            }
+        } else if let Some(wave) = self.extra_shots.get(&extra).filter(|_| gain > 0.0) {
+            if self.extra_playing.len() < EXTRA_SHOTS {
+                let low_pass = cutoff.map(low_pass);
+                self.extra_playing.push(Playing { pan, pitch, low_pass, ..Playing::new(wave.clone(), gain) });
             }
         }
     }
@@ -941,14 +989,7 @@ impl Mixer {
             Loop::Grass | Loop::Brush => Some(Place::Tire),
             // Ours (`crate::impact`): at the car, as the impacts.
             Loop::Scrape | Loop::Slide => Some(Place::Ranged),
-            // Ours (`crate::rattle`): the cockpit rattle plays in the car only, 2D.
-            Loop::Engine
-            | Loop::Wind
-            | Loop::Siren
-            | Loop::Helicopter
-            | Loop::Grind
-            | Loop::WiperMotor
-            | Loop::CabinRattle => None,
+            Loop::Engine | Loop::Wind | Loop::Siren | Loop::Helicopter | Loop::Grind | Loop::WiperMotor => None,
         };
         let placed = place.map(|p| (self.placed(p), self.car_pan));
         // The wind heard in the car comes through the cabin, as the tyres' roar (ours); the scrape rings the shell as
@@ -1023,7 +1064,7 @@ impl Mixer {
             || gain.next(k),
         );
         keep(&mut layer, out, play[1]);
-        for voice in self.loops.values_mut() {
+        for voice in self.loops.values_mut().chain(self.extra_loops.values_mut()) {
             voice.add(&mut layer, self.rate, self.k);
         }
         keep(&mut layer, out, play[2]);
@@ -1056,6 +1097,7 @@ impl Mixer {
         let rate = self.rate;
         self.since_ranged += out.len() as f32 / rate as f32;
         self.playing.retain_mut(|p| p.add(&mut layer, rate));
+        self.extra_playing.retain_mut(|p| p.add(&mut layer, rate));
         self.fading.retain_mut(|p| p.add(&mut layer, rate));
         keep(&mut layer, out, play[7]);
         // The speech voice: the next queued sample once the last has ended and the pause after it has passed (a
@@ -1144,13 +1186,44 @@ mod tests {
         assert_eq!(software_gain(41.0, TIRE_DISTANCES), 0.0);
     }
 
+    /// The extras play from our set only, each heard as its row says: the cabin's in the car only, the stage's on
+    /// the cue's side and through the shell in the car, the one-shots under their own budget.
+    #[test]
+    fn extras_play_in_our_set_as_their_rows_say() {
+        let Some(data) = rbr_formats::data::Data::from_env() else { return };
+        let bank = CarBank::load_with(&data, 0, true).unwrap();
+        let mut mixer = Mixer::new(&bank, 44_100, 1.0);
+        let play = |extra| Command::Extra { extra, gain: 1.0, pitch: 1.0, pan: 0.5 };
+        mixer.apply(&[Command::Inside(false), play(Extra::CabinWind), play(Extra::Spectators)]);
+        assert_eq!(mixer.extra_loops[&Extra::CabinWind].gain.target, 0.0);
+        let crowd = &mixer.extra_loops[&Extra::Spectators];
+        assert_eq!((crowd.gain.target, crowd.pan, crowd.low_pass.is_some()), (1.0, 0.5, false));
+        mixer.apply(&[Command::Inside(true), play(Extra::CabinWind), play(Extra::Spectators), play(Extra::Thunder)]);
+        let wind = &mixer.extra_loops[&Extra::CabinWind];
+        assert_eq!((wind.gain.target, wind.pan), (1.0, 0.0));
+        let crowd = &mixer.extra_loops[&Extra::Spectators];
+        assert_eq!((crowd.gain.target, crowd.pan, crowd.low_pass.is_some()), (0.5, 0.5, true));
+        assert_eq!(mixer.extra_playing.len(), 1);
+        (0..20).for_each(|_| mixer.apply(&[play(Extra::Whistle)]));
+        assert_eq!(mixer.extra_playing.len(), EXTRA_SHOTS);
+        assert!(mixer.playing.is_empty(), "the retail one-shots' count is left alone");
+        let mut out = vec![[0.0; 2]; 4410];
+        mixer.render(&mut out);
+        assert!(out.iter().any(|s| s != &[0.0; 2]) && out.iter().flatten().all(|s| s.is_finite()));
+        if data.audio_dat().is_some() {
+            let mut retail = Mixer::new(&CarBank::load_with(&data, 0, false).unwrap(), 44_100, 1.0);
+            retail.apply(&[Command::Inside(true), play(Extra::CabinWind), play(Extra::Thunder)]);
+            assert!(retail.extra_loops.is_empty() && retail.extra_playing.is_empty());
+        }
+    }
+
     /// Our set's stones play in the car and the retail ones outside; the rattle has a voice in our set only.
     #[test]
     fn our_set_has_its_own_stones_in_the_car_and_the_rattle() {
         let Some(data) = rbr_formats::data::Data::from_env() else { return };
         let bank = CarBank::load_with(&data, 0, true).unwrap();
         let mut mixer = Mixer::new(&bank, 44_100, 1.0);
-        assert!(mixer.loops.contains_key(&Loop::CabinRattle));
+        assert!(mixer.extra_loops.contains_key(&Extra::CabinRattle));
         let hit = Command::Hit { shot: Shot::Grus(3), gain: 1.0, pitch: 1.0, distance: 0.0 };
         let played = |mixer: &mut Mixer| {
             mixer.playing.clear();
@@ -1162,7 +1235,7 @@ mod tests {
         assert!(Arc::ptr_eq(&played(&mut mixer), &mixer.banks.grus_inside[3]));
         if data.audio_dat().is_some() {
             let retail = Mixer::new(&CarBank::load_with(&data, 0, false).unwrap(), 44_100, 1.0);
-            assert!(!retail.loops.contains_key(&Loop::CabinRattle));
+            assert!(retail.extra_loops.is_empty());
             assert!(retail.banks.grus_inside.is_empty());
         }
     }

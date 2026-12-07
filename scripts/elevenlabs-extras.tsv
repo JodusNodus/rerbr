@@ -1,0 +1,22 @@
+# The extras: sounds the retail game has no voice for (crates/rbr-sound/sounds/extras/, scripts/make-elevenlabs-set.py --table this --out that folder).
+# Columns as scripts/elevenlabs-set.tsv; `voice` names the Extra (crates/rbr-sound/src/extras.rs).
+out	source	start	end	kind	level	target	limit	hp	lp	shelf	pitch	fade_in	fade_out	xfade	flatten	voice
+cabin_rattle.wav	cabin_rattle_01.wav	6	12	loop	rms	-20.0		150						200	500	Extra: the cockpit rattling
+cabin_wind.wav	cabin_wind_01.wav	1.4	6.4	loop	rms	-20		60						300	500	Extra: in-car wind
+outside_rain.wav	outside_rain_01.wav	0.4	8.4	loop	rms	-24		80						300	500	Extra: rain outside the car
+forest.wav	forest_ambience_01.wav	0.4	14.4	loop	rms	-28		120						300	500	Extra: forest ambience bed
+spectators.wav	spectators_01.wav	0.4	7.4	loop	rms	-18		100						300	500	Extra: a group of spectators
+rim_tarmac.wav	rim_tarmac_01.wav	1.0	6.0	loop	rms	-14		60						300	500	Extra: a bare rim on the road
+loose_bodywork.wav	loose_bodywork_01.wav	1.6	6.6	loop	rms	-18		120						300	500	Extra: damaged panels rattling
+mud.wav	mud_01.wav	1.6	6.6	loop	rms	-20		60						300	500	Extra: tyres in wet dirt
+cooling_fan.wav	cooling_fan_01.wav	5.2	11.2	loop	rms	-26		80						300	500	Extra: radiator fan at a standstill
+brake_squeal.wav	brake_squeal_01.wav	5.5	8.5	loop	rms	-20		200						300	500	Extra: brake squeal
+handbrake.wav	handbrake_01.wav	0.22	0.8	shot	peak	-3		60				2	60			Extra: the handbrake lever
+glass_hit.wav	glass_hit_01.wav	0.0	0.4	shot	peak	-3		150				1	60			Extra: a hit on a window
+glass_crack.wav	glass_crack_01.wav	0.08	1.6	shot	peak	-3		100				2	150			Extra: a window cracking
+thunder.wav	thunder_01.wav	0.6	7.9	shot	rms	-18	12	30				50	600			Extra: distant thunder
+whistle.wav	whistle_01.wav	1.18	2.0	shot	rms	-16	12	300				2	80			Extra: a marshal's whistle
+shutter.wav	camera_shutter_01.wav	0.19	0.6	shot	rms	-22	12	200				2	40			Extra: a photographer's shutter
+puncture.wav	puncture_01.wav	4.08	7.0	shot	peak	-3		60				2	800			Extra: a tyre bursting
+air_horn.wav	air_horn_01.wav	4.18	6.9	shot	rms	-16	12	150				3	200			Extra: a fan's air horn
+cowbells.wav	cowbells_01.wav	3.8	7.8	shot	rms	-20	12	200				100	300			Extra: spectators' cowbells

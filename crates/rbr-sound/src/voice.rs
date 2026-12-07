@@ -33,8 +33,6 @@ pub enum Loop {
     Scrape,
     /// Ours (`crate::impact`): loose ground under a body sliding on it with no wheel down (the gravel skid loop).
     Slide,
-    /// Ours (`crate::rattle`): the cockpit rattling, in the car only (`data::CarBank::cabin_rattle`, our set only).
-    CabinRattle,
 }
 
 /// The one-shots.
@@ -194,6 +192,10 @@ pub enum Command {
     FmodEffect { bus: u16, effect: u8, param: u8, value: f32 },
     /// An FMOD bank's recording `wave` played once into bus `bus` (`None`: the master), as slot `slot`'s one-shot.
     FmodShot { wave: u16, gain: f32, pitch: f32, outside: bool, bus: Option<u16>, slot: Option<u16> },
+    /// Ours: an extra (`crate::extras`, the cues' sounds). A loop takes `gain` and `pitch` until the next command
+    /// (0 silences it); a one-shot plays once. `pan` is the side of an extra out on the stage, its distance gain
+    /// already in `gain`; one at the car or in the cabin takes the car's.
+    Extra { extra: crate::extras::Extra, gain: f32, pitch: f32, pan: f32 },
     /// The gain and pitch slot `slot`'s playing one-shots take now (FMOD follows a playing instrument's automations).
     FmodTrack { slot: u16, gain: f32, pitch: f32, outside: bool },
 }

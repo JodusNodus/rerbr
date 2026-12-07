@@ -43,6 +43,7 @@ pub mod needles;
 mod parallel;
 mod particle_target;
 pub mod particles;
+pub mod people;
 pub mod perf_log;
 pub mod playback;
 mod post;

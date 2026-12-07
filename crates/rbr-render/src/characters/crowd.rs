@@ -96,6 +96,8 @@ const APART: f32 = 0.8;
 
 /// Our crowd's object ids start here (clear of the `.lbs` items' and the triggers').
 const FIRST_ID: u32 = 0x4352_0000;
+/// What a figure's load script starts with; what it is there for follows ([`Kind`]'s name).
+pub(super) const LOAD: &str = "ours:crowd:";
 /// Figures further than this from every eye are not drawn, metres.
 pub(super) const FAR: f32 = 250.0;
 
@@ -179,7 +181,7 @@ pub(super) fn spawn(
         loaded.spawns.push(Spawn {
             id,
             key: format!("crowd_{}", person.id),
-            load: format!("ours:crowd:{:?}", spot.kind),
+            load: format!("{LOAD}{:?}", spot.kind),
             run: None,
             position: spot.position,
             degrees: Vec3::new(0.0, spot.yaw / 0.01745, 0.0),

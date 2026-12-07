@@ -702,6 +702,19 @@ impl Characters {
         }
     }
 
+    /// Our figures standing along the stage ([`crowd`]): what each is there for and where, stage space.
+    pub fn crowd(&self) -> impl Iterator<Item = (rbr_btb::people::Role, Vec3)> + '_ {
+        use rbr_btb::people::Role;
+        self.actors.iter().filter_map(|a| {
+            let role = match a.spawn.load.strip_prefix(crowd::LOAD)? {
+                "Marshal" => Role::Marshal,
+                "Media" => Role::Photographer,
+                _ => Role::Spectator,
+            };
+            Some((role, a.spawn.position))
+        })
+    }
+
     /// Each character's state, for reports and tests.
     pub fn states(&self) -> Vec<State<'_>> {
         self.actors

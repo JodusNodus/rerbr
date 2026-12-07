@@ -12,7 +12,6 @@ transmission.wav	transmission_whine_01.wav	2	3.4	loop	rms	-6.4	12	400	6000		0.77
 turbo.wav	turbo_whistle_01.wav	2	7	loop	rms	-19.3		200			3.33			120	300	CAR::OTHER Turbo (600 Hz whistle to retail's 2 kHz)
 cooler.wav	steam_01.wav	2	6	loop	rms	-11.3		250		4000:6				150	400	Effects cooler.wav (the broken cooler's hiss)
 grass.wav	grass_01.wav	1.5	6.5	loop	rms	-16.5		250						200	500	verge patter, Loop::Grass (ours, -16.5 as the old grass.wav)
-cabin_rattle.wav	cabin_rattle_01.wav	6	12	loop	rms	-20.0		150						200	500	cockpit rattle, Loop::CabinRattle (ours, new)
 brush.wav	brush_01.wav	6	10	loop	rms	-16.5		60						200		verge brush, Loop::Brush (ours, -16.5 as the old brush.wav)
 go.wav	countdown_01.wav	3.99	4.41	shot	rms	-12.2						5	30			SFX::INGAME GO
 ignition.wav	starter_01.wav	0.19	1.47	shot	rms	-22.5		60				5	200			CAR::IGNITION

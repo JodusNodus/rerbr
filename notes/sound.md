@@ -7,7 +7,8 @@ carry formulas and constants. Detail: rbr-recomp `notes/sound.md`, `notes/marks-
 ## Architecture
 
 Layers in `lib.rs` (models, mixer, `device`, `Player`), the mixer's rules in `mixer/mod.rs` (queue, limit, master
-gain, limiter, ours-divergences), distances in `world.rs`. The model is NGP 7.4.778's (`Inputs::ngp`); FMOD banks are
+gain, limiter, ours-divergences), distances in `world.rs`. Ours on top: the frame's `Context` from the host, the
+extras' table and the cues that play them ("Extras, cues and the frame context"). The model is NGP 7.4.778's (`Inputs::ngp`); FMOD banks are
 modelled only for cars that have one (`fmod`). The pipeline never writes physics or gameplay state.
 
 - Sound limit evidence: tanner in the car plays 1431 of 1607 gravel hits at 32 against 604 at 16 (not in code).
@@ -501,19 +502,15 @@ candidates the user has not chosen (not embedded).
   only.
 - Hooks of the second batch, our set only (the retail bank has neither, so nothing changes there): in the car the
   gravel hits play our `grus_inside01-20` (cut from the cabin-stones take at the retail `Grus` lengths and levels,
-  `mixer::bank_of`), still through the shell filter (`cabin_hit`); the cockpit rattle (`rattle.rs`,
-  `Loop::CabinRattle`, the cabin-rattle take, 6 s loop at -20 dBFS, 150 Hz high-pass): in the car only, 0.35 times
+  `mixer::bank_of`), still through the shell filter (`cabin_hit`); the cockpit rattle (`cues/cabin.rs`,
+  `Extra::CabinRattle`, an extra since 2026-12-07; the cabin-rattle take, 6 s loop at -20 dBFS, 150 Hz high-pass): in the car only, 0.35 times
   linear ramps of the speed (2-20 m/s) and of the four struts' mean speed (0.04-0.25 m/s, a smooth road at
   0.3 of the level; instant rise, 0.3 s fall), pitch 0.9-1.1 to 30 m/s. Strut speeds measured in the car at speed:
   0.05-0.10 m/s on tarmac and snow, 0.10-0.15 on gravel, 0.2-0.3 over bumps.
-- Second-batch takes with no slot yet (need data the sound side lacks): rock, fence, barrier and snowbank hits (the
-  object or material hit, not in the impact payload), puncture and rim on tarmac (SND1 has no puncture or rim
-  state), loose bodywork (a body-damage level in the sound inputs), wooden bridge and cattle grid (bridge or grid
-  surfaces or placements), mud (a mud surface class), air horn and cowbells (crowd triggers); wet road (kept by
-  verdict). First batch with no voice: cabin wind (one wind wave plays in and out of the car), outside rain
-  (synthesised stream), forest ambience, spectators, handbrake, brake squeal, glass hit and crack, thunder, whistle,
-  camera shutter, stone hit, cooling fan (the cooler is the steam take), and by verdict skid tarmac, water splash,
-  body scrape, underbody hit, cabin rain, wipers (candidates).
+- Takes with no voice: rock, fence, barrier and snowbank hits (the impact payload names no object or material),
+  wooden bridge and cattle grid (no such surface or placement), stone hit and underbody hit (the gravel hits and the
+  knocks play), and by verdict wet road, skid tarmac, water splash, body scrape, cabin rain, wipers (candidates). The
+  rest of the unused takes play as extras (next section).
 - Old fill kept: siren (the take's wail is 1-2 dB over its own noise), engine fire (a sparse campfire crackle: 37 dB
   crest, retail's is a -10 dBFS roar), rumble, wetness, off-road rattles, and the shared voices above.
 - Levels: loops and longer one-shots at retail's file RMS, our shared voices at the file they stand in for, all
@@ -535,6 +532,65 @@ candidates the user has not chosen (not embedded).
   disc-less, the new set's mixes are within 1.2 dB of main's fill, snow in the car 1.7 dB quieter (the cabin stones
   lose more to the shell filter). Listening set `/tmp/elevenlabs-set/listen/index.html` (not kept). Not judged by
   ear yet but the user's verdicts above.
+
+## Extras, cues and the frame context (ours, 2026-12-07, branch `sound/architecture`)
+
+Sounds 1.02 has no voice for, on one path. Our set only: a bank from the install's `audio.dat` has no extras, runs no
+cue and plays as before (SHA256-identical renders main against the branch, tanner-damage in the car and gravel
+impreza03 chase, 60 s each).
+
+- `extras.rs`: one table, a row per sound (file under `sounds/extras/`, loop or one-shot, where it is heard from, the
+  volume option). The files are embedded, so a row without its file does not build; a test holds every file to a
+  row and a line in `sounds/CREDITS.md`. Built by `scripts/make-elevenlabs-set.py --table
+  scripts/elevenlabs-extras.tsv --out crates/rbr-sound/sounds/extras`.
+- `Command::Extra { extra, gain, pitch, pan }` and `Mixer::extra` play them all. Heard `Cabin`: in the car only, as
+  recorded. `Car { range, shell }`: at the car's side with the distance gain of its range, in the car through a
+  low-pass at `shell` Hz. `World { inside }`: the cue gives distance gain and side; in the car a 1500 Hz low-pass at
+  `inside` of the level. Loops live in their own map, one-shots in their own list (8 at once, a ninth is skipped), so
+  the retail one-shots' count under the sound limit is untouched.
+- `cues/`: pure rules, one module per part of the drive, stepped by `Cues` after the retail models. They read
+  `cues::Step` (the SND1 record, the step's impacts, the scene, the frame's context, the sky) and keep only their own
+  state. The ones that pick have their own seeded numbers, so the shared `rng` and every retail command stay as they
+  were (test `the_cues_add_the_extras_and_change_nothing_else`). A loop is sent when it changes; `restart` clears the
+  passes, timers and damage seen.
+- `context.rs`: `Context`, everything the sound hears besides the step records, built once a frame by
+  `rbr_render::sound::context` and handed to `Player::set_context` (replaces `set_water`, `set_glass`,
+  `set_verge`): water, glass, verge, the brake and handbrake controls (`Sample::control[1]`, `[2]`), the damage
+  (the HUD's `CarStatus`: bodywork level / 4, each wheel's worst of wheel and tyre), each wheel's mud (dirt under it
+  times its wetness, more the softer), the woods (`Roadside::woods`: scenery 4 m tall or more within 30 m, 10 of
+  them full) and the people. The default plays as 1.02.
+- People (`rbr_render::people`, read at the stage's load): our figures on a 1.02 stage (`Characters::crowd`,
+  marshals and photographers; track 54: 14 people in 8 groups) and a BTB stage's scenery people
+  (`rbr_btb::people::groups`: placements whose material names people, a figure 1 head, a panel its width / 0.6 m, at
+  most 40; joined within 12 m; Bareyo: 235 people in 42 groups). No figure is added, moved or hidden for it.
+
+| Extra | Cue | Rule |
+| --- | --- | --- |
+| `CabinRattle` (cabin) | `cues::cabin` | speed 2-20 m/s x road roughness (the struts' mean speed), as before the move |
+| `Handbrake` (cabin) | `cues::car` | once per pull past 0.5, armed again under 0.2 |
+| `BrakeSqueal` | `cues::car` | brake pedal 0.05-0.4, rising 0.3-1.5 m/s, gone by 5-10 m/s, 0.15 s follow |
+| `CoolingFan` | `cues::car` | after 15 m/s was passed: on 3 s into a standstill, off above 8 m/s |
+| `GlassCrack`, `GlassHit` | `cues::damage` | `CSigCarDamage` code 3 (windscreen), 4 (side or rear window); one per 0.4 s |
+| `LooseBodywork` | `cues::damage` | bodywork level x speed 3-25 m/s x road roughness (struts, as the rattle) |
+| `Puncture`, `RimTarmac` | `cues::damage` | a wheel reaching status 4 (lost) bursts once; lost and on tarmac, the rim by wheel speed 1-20 m/s |
+| `Mud` | `cues::ground` | the wheels' mud shares x speed 1-15 m/s, by power, two wheels full |
+| `CabinWind` (cabin) | `cues::weather` | 30-160 km/h, over 1.02's wind voice |
+| `OutsideRain` | `cues::weather` | with rain, by the square root of its amount; silent in the car |
+| `Thunder` | `cues::weather` | heavy rain only: first after 15-45 s, then every 30-90 s, seeded |
+| `Forest` | `cues::weather` | the woods measure, 2 s follow; silent in rain or snow |
+| `Spectators` | `cues::crowd` | each spectator group by size (12 full), camera distance (10-120 m) and the car's (15-70 m) |
+| `AirHorn`, `Cowbells` | `cues::crowd` | a pass (car within 45 m above 8 m/s) of 3 or more spectators: a quarter of the passes each, 2.5 s apart |
+| `Whistle`, `Shutter` | `cues::crowd` | a pass of a marshal: 3 in 8; of a photographer: 3 to 5 frames 0.16 s apart |
+
+- Levels (not judged by ear): the extras alone render 30 to 49 dB under full scale (`cargo run -p rbr-sound
+  --example extras -- DIR`, scripted scenes in the car and outside). On drives with our set (branch minus main, 60 s):
+  the cabin's air 23 to 30 dB under the in-car mix at speed, the fan 19 to 22 dB under an idling car's mix, the
+  rain outside 14 to 25 dB under a chase mix. `rbr-sound` runs the cues with the default context (the cabin's air,
+  the windows, the rain, thunder, the fan); the rest needs the viewer's frame. `--log` lists the extras' commands
+  with the one-shots.
+- Unknown: whether NGP's wheel or tyre status 4 is a flat tyre in the physics (the HUD shows "Lost"; the burst and
+  the rim follow the HUD). No recording reaches it.
+- A 1.02 stage's `.lbs` has no spectator item, so its crowd cues are whistles and shutters only.
 
 ## FMOD cars (ours)
 

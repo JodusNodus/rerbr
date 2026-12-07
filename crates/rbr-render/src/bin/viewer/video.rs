@@ -148,13 +148,14 @@ pub fn render(
             }
             // The frame's scene hears the sound stepped since the last frame, and the samples it fills.
             if let (Some(audio), Some(pending)) = (&mut audio, &mut pending) {
-                audio.player.set_water(scene.particles.as_ref().map(|p| rbr_render::sound::water(&p.particles)));
-                audio.player.set_glass(scene.glass.as_mut().map(rbr_render::sound::glass));
-                if let Some(playback) = &scene.playback {
-                    let particles = scene.particles.as_ref().map(|p| &p.particles);
-                    let verge = rbr_render::sound::verge(particles, scene.roadside.as_ref(), &playback.sample().car);
-                    audio.player.set_verge(verge);
-                }
+                audio.player.set_context(rbr_render::sound::context(
+                    scene.particles.as_ref().map(|p| &p.particles),
+                    scene.glass.as_mut(),
+                    scene.roadside.as_ref(),
+                    scene.playback.as_ref().map(|p| p.sample()),
+                    scene.live.as_ref().and_then(|live| live.hud.car),
+                    &scene.people,
+                ));
                 audio.step(audio_scene(scene, args, shown), pending, &scene.actors.sound(&events));
                 audio.samples(periods)?;
             }
