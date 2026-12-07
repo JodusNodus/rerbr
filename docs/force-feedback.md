@@ -48,7 +48,9 @@ does nothing unless "From the tyres" is on.
 
 The "Force feedback: Road texture" switch adds the bumps the front wheels ride over to the force from the tyres. They
 come from the physics: NGP's own steering torque has them, in the wheels' braking, drive and vertical forces about the
-steering axis, which the force from the tyres leaves out. Only the 5-30 Hz part is added, so there is no steady pull
+steering axis, which the force from the tyres leaves out. A finer grain is added for what the physics mesh is too
+coarse to carry: it follows measured road roughness, so tarmac and snow hum finely while gravel and grass rattle, and
+its pitch rises with speed. Only the 5-30 Hz part is added, so there is no steady pull
 and no fine buzz, and it is capped, so hitting a rock kicks the wheel without slamming it to full force.
 
 Gravel and grass are about three times as rough as tarmac and snow, so the texture also tells you when a front wheel

@@ -40,6 +40,15 @@ fn to_car(v: V, world: [V; 2], car: [V; 2]) -> Option<V> {
     Some(add_scaled(add_scaled(a.map(|x| x * on[0]), u, on[1]), cross(a, u), on[2]))
 }
 
+/// The gain times the vertical force's lever about the steering axis (`gain` times the axis's inclination, the
+/// `k . (r x n)` the vertical part uses): turns a vertical force change into the add it would make. None for a
+/// wheel off the ground, whose contact is stale.
+pub fn vertical_lever(torque: &SteerTorque) -> Option<f64> {
+    let [_, _, n] = axes(torque)?;
+    let (r, k) = (d(torque.arm), d(torque.strut_dir));
+    Some(f64::from(torque.gain) * dot(k, cross(r, n)))
+}
+
 /// A steered wheel's add to the steering torque sum, split along the contact's axes: `n` the surface normal, `y` the
 /// axle across it, `x = y x n`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -215,5 +224,31 @@ mod tests {
         let far = caster(&SteerTorque { arm: f([2.0, -0.3, 2.0]), ..t }, radius).unwrap();
         assert!((far.abs() - gain * MAX_CASTER * 4100.0).abs() < 1.0, "{far}");
         assert_eq!(caster(&SteerTorque { on_ground: false, ..t }, radius), None);
+    }
+
+    /// The vertical lever is the vertical part over the force along the normal.
+    #[test]
+    fn the_vertical_lever_is_the_vertical_part_over_its_force() {
+        let m = rotation();
+        let axle = unit([0.98, 0.05, -0.15]).unwrap();
+        let travel = unit([0.05, 0.99, 0.12]).unwrap();
+        let normal = unit([0.03, 0.999, 0.02]).unwrap();
+        let t = SteerTorque {
+            wheel: 0,
+            on_ground: true,
+            force: f([310.0, 4100.0, -2900.0]),
+            torque: f([-880.0, 35.0, -95.0]),
+            arm: f([0.21, -0.52, 0.03]),
+            strut_dir: f(unit([0.12, 0.98, -0.14]).unwrap()),
+            axle: [f(axle), f(turn(&m, axle))],
+            travel: [f(travel), f(turn(&m, travel))],
+            normal: f(turn(&m, normal)),
+            gain: 9.5,
+            added: 0.0,
+        };
+        let p = parts(&t).unwrap();
+        let lever = vertical_lever(&t).unwrap();
+        assert!((lever * p.force[2] - p.vertical).abs() < 1e-9, "{lever} against {:?}", p.vertical);
+        assert_eq!(vertical_lever(&SteerTorque { on_ground: false, ..t }), None);
     }
 }

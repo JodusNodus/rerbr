@@ -262,6 +262,10 @@ impl<'a> Live<'a> {
         self.playback.runner.take_engine_fires();
         self.playback.runner.take_speech();
         self.playback.runner.take_damper_signals();
+        // The road texture's travelled distance and filter: back to the start, so a restart feels as its replay does.
+        if let Some(texture) = self.ffb_surface.as_ref() {
+            texture.reset();
+        }
         self.now = self.boot_now;
         self.answered = 0;
         self.waited = 0;
