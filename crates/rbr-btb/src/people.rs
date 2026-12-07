@@ -138,7 +138,7 @@ pub struct Group {
 /// joins the first group of its role whose middle is within `reach` metres on x and z, else starts one.
 /// Nearest the road first.
 pub fn groups(scene: &crate::scene::Scene, reach: f32) -> Vec<Group> {
-    let mut members: Vec<(Role, [f32; 3], u32, f32)> = Vec::new();
+    let mut members: Vec<Member> = Vec::new();
     for o in &scene.objects {
         if !o.visible {
             continue;
@@ -158,44 +158,33 @@ pub fn groups(scene: &crate::scene::Scene, reach: f32) -> Vec<Group> {
             members.push((role, position, count, road));
         }
     }
-    members.sort_by(|a, b| a.3.total_cmp(&b.3).then(a.1[0].total_cmp(&b.1[0])).then(a.1[2].total_cmp(&b.1[2])));
-    let mut out = gather(&members, reach);
-    out.sort_by(|a, b| {
-        a.road
-            .total_cmp(&b.road)
-            .then(a.position[0].total_cmp(&b.position[0]))
-            .then(a.position[2].total_cmp(&b.position[2]))
-    });
-    out
+    gather(members, reach)
 }
 
-fn gather(members: &[(Role, [f32; 3], u32, f32)], reach: f32) -> Vec<Group> {
+/// One people placement for [`gather`]: who, the feet, how many, and the metres to the road.
+pub type Member = (Role, [f32; 3], u32, f32);
+
+/// `members` gathered into groups, nearest the road first: taken nearest the road first, a member joins the first
+/// group of its role whose middle is within `reach` metres on x and z, else starts one.
+pub fn gather(mut members: Vec<Member>, reach: f32) -> Vec<Group> {
+    let by_road = |a: (f32, [f32; 3]), b: (f32, [f32; 3])| {
+        a.0.total_cmp(&b.0).then(a.1[0].total_cmp(&b.1[0])).then(a.1[2].total_cmp(&b.1[2]))
+    };
+    members.sort_by(|a, b| by_road((a.3, a.1), (b.3, b.1)));
     let mut out: Vec<Group> = Vec::new();
     for (role, feet, count, road) in members {
-        let mut at = None;
-        for (i, g) in out.iter().enumerate() {
-            if g.role != *role {
-                continue;
+        let within = |g: &Group| (g.position[0] - feet[0]).hypot(g.position[2] - feet[2]) <= reach;
+        match out.iter_mut().find(|g| g.role == role && within(g)) {
+            Some(g) => {
+                let total = (g.count + count) as f32;
+                g.position = std::array::from_fn(|c| (g.position[c] * g.count as f32 + feet[c] * count as f32) / total);
+                g.count += count;
+                g.road = g.road.min(road);
             }
-            let dx = g.position[0] - feet[0];
-            let dz = g.position[2] - feet[2];
-            if (dx * dx + dz * dz).sqrt() <= reach {
-                at = Some(i);
-                break;
-            }
-        }
-        if let Some(i) = at {
-            let total = out[i].count + *count;
-            let (n, m) = (out[i].count as f32, *count as f32);
-            for (p, f) in out[i].position.iter_mut().zip(feet.iter()) {
-                *p = (*p * n + *f * m) / total as f32;
-            }
-            out[i].count = total;
-            out[i].road = out[i].road.min(*road);
-        } else {
-            out.push(Group { role: *role, position: *feet, count: *count, road: *road });
+            None => out.push(Group { role, position: feet, count, road }),
         }
     }
+    out.sort_by(|a, b| by_road((a.road, a.position), (b.road, b.position)));
     out
 }
 
@@ -254,22 +243,14 @@ mod tests {
 
     #[test]
     fn gather_groups_people_standing_together() {
-        let members: [(Role, [f32; 3], u32, f32); 5] = [
+        let members: [Member; 5] = [
             (Role::Spectator, [0.0, 0.0, 0.0], 1, 5.0),
             (Role::Spectator, [2.0, 0.0, 0.0], 1, 5.0),
             (Role::Spectator, [4.0, 0.0, 1.0], 1, 5.0),
             (Role::Spectator, [100.0, 0.0, 0.0], 4, 3.0),
             (Role::Marshal, [1.0, 0.0, 0.0], 1, 6.0),
         ];
-        let mut sorted = members.to_vec();
-        sorted.sort_by(|a, b| a.3.total_cmp(&b.3).then(a.1[0].total_cmp(&b.1[0])).then(a.1[2].total_cmp(&b.1[2])));
-        let mut out = gather(&sorted, 10.0);
-        out.sort_by(|a, b| {
-            a.road
-                .total_cmp(&b.road)
-                .then(a.position[0].total_cmp(&b.position[0]))
-                .then(a.position[2].total_cmp(&b.position[2]))
-        });
+        let out = gather(members.to_vec(), 10.0);
         assert_eq!(out.len(), 3, "{out:?}");
         assert_eq!(out[0].role, Role::Spectator);
         assert!((out[0].position[0] - 100.0).abs() < 1e-4, "{:?}", out[0]);
