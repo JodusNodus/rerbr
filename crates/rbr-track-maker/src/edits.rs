@@ -293,6 +293,7 @@ pub fn apply_trees(
             species: t.species.as_deref().map_or_else(Default::default, crate::trees::Species::parse),
             source: crate::trees::Source::Added,
             hand_kind: true,
+            leaves: Some(ed::Leaves::Full),
         });
         counts.trees_added += 1;
     }
@@ -317,6 +318,7 @@ pub fn apply_trees(
                 species: Default::default(),
                 source: crate::trees::Source::Hedge,
                 hand_kind: false,
+                leaves: None,
             });
             counts.hedge_shrubs += 1;
         }
@@ -363,6 +365,7 @@ pub fn apply_trees(
         }
         p.height = t.height.unwrap_or(p.height);
         p.crown_radius = t.crown.unwrap_or(p.crown_radius);
+        p.leaves = t.leaves.or(p.leaves);
         if let Some([e, n]) = t.to {
             (p.e, p.n) = (e, n);
             p.ground_z = ground(e, n).unwrap_or(p.ground_z);
@@ -805,6 +808,7 @@ mod tests {
             species: Default::default(),
             source: crate::trees::Source::Lidar,
             hand_kind: false,
+            leaves: None,
         };
         let mut placements = vec![
             at(0., 0., TreeKind::Conifer),
@@ -845,6 +849,7 @@ mod tests {
             species: Default::default(),
             source: crate::trees::Source::Lidar,
             hand_kind: false,
+            leaves: None,
         }
     }
 
@@ -909,7 +914,7 @@ mod tests {
         let edits = ed::Edits::from_json(
             r#"{"version": 2,
             "tree_edits": [
-              {"e": 0.2, "n": 0, "kind": "broadleaf", "species": "oak", "height": 20, "crown": 5},
+              {"e": 0.2, "n": 0, "kind": "broadleaf", "species": "oak", "height": 20, "crown": 5, "leaves": "bare"},
               {"e": 10, "n": 1, "remove": true},
               {"e": 20, "n": 3, "kind": "conifer"},
               {"e": 0, "n": 0, "class": "shrub", "to": [1, 1]}],
@@ -939,6 +944,11 @@ mod tests {
         // A kind from a hand entry is marked as such (the draw's re-kinding leaves it); a move alone or a hedge is not.
         assert!(first.hand_kind && added.hand_kind);
         assert!(!placements[1].hand_kind && hedge.iter().all(|t| !t.hand_kind));
+        // A hand tree is full unless an entry says otherwise; the rest keep the draw's roll.
+        assert_eq!(
+            (added.leaves, first.leaves, placements[1].leaves),
+            (Some(ed::Leaves::Full), Some(ed::Leaves::Bare), None)
+        );
     }
 
     fn footprint(id: i64, x: f64, y: f64, w: f64, d: f64) -> Footprint {

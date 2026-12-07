@@ -148,6 +148,7 @@ pub fn fill(trees: &[TreePlacement], line: &[[f64; 2]]) -> Vec<TreePlacement> {
             species: Default::default(),
             source: crate::trees::Source::Understorey,
             hand_kind: false,
+            leaves: None,
         });
     }
     out
@@ -170,6 +171,7 @@ mod tests {
             species: Default::default(),
             source: crate::trees::Source::Lidar,
             hand_kind: false,
+            leaves: None,
         }
     }
 

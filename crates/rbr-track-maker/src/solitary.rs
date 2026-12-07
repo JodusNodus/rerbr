@@ -133,6 +133,7 @@ mod tests {
             species: Default::default(),
             source: Source::Lidar,
             hand_kind: false,
+            leaves: None,
         }
     }
 

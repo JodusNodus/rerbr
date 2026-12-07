@@ -348,6 +348,7 @@ mod tests {
             species: Default::default(),
             source: crate::trees::Source::Lidar,
             hand_kind: false,
+            leaves: None,
         }
     }
 

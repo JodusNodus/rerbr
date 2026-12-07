@@ -245,6 +245,17 @@ pub enum TreeKind {
     Shrub,
 }
 
+/// A broadleaf's leaf state in November, as a hand entry sets it (`tree_edits`' `leaves`; every `tree_adds` tree is
+/// full): without one the draw rolls it by the tree's place, and some hand trees drew leafless where the video has full
+/// crowns (Theux s2700-2800 right).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Leaves {
+    Full,
+    Half,
+    Bare,
+}
+
 /// What an override looks for: trees (conifers and broadleaves) or shrubs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -277,6 +288,8 @@ pub struct TreeEdit {
     /// Crown radius, metres.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crown: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leaves: Option<Leaves>,
 }
 
 /// A new tree or shrub; height and crown default by kind.

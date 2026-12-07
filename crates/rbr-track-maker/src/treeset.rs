@@ -3993,7 +3993,15 @@ impl TreeSet {
         // Conifers keep their needles: every conifer placement takes the full families. A broadleaf takes its leaf state's:
         // the video's November is about half full crowns, the rest half-leafed and bare twigs, in the open and in the
         // woods alike (sweep-7 drew woods 70 % full, and dense orange at that).
-        let state = if t.kind == Kind::Conifer || solitary {
+        let state = if t.kind == Kind::Conifer {
+            TreeState::Full
+        } else if let Some(leaves) = t.leaves {
+            match leaves {
+                rbr_stage_edits::Leaves::Full => TreeState::Full,
+                rbr_stage_edits::Leaves::Half => TreeState::Half,
+                rbr_stage_edits::Leaves::Bare => TreeState::Bare,
+            }
+        } else if solitary {
             TreeState::Full
         } else {
             // The video survey's shares: about 48 % full, 10 % half, 42 % bare, the small crowns of hedgerows and
@@ -4507,6 +4515,7 @@ pub fn read_placements(text: &str) -> Result<Vec<TreePlacement>, String> {
                 species: Default::default(),
                 source: Source::Lidar,
                 hand_kind: false,
+                leaves: None,
             })
         })
         .collect()
@@ -4597,6 +4606,7 @@ mod tests {
             species: Default::default(),
             source: Source::Lidar,
             hand_kind: false,
+            leaves: None,
         };
         assert_eq!(grown_shrub(&shrub(0.8, false)), 0.8);
         assert!((grown_shrub(&shrub(1.5, false)) - 1.5 * SHRUB_HEIGHT_GAIN).abs() < 1e-9);
@@ -4733,6 +4743,7 @@ mod tests {
             species: Default::default(),
             source: Source::Lidar,
             hand_kind: false,
+            leaves: None,
         };
         let shapes: Vec<Option<f64>> = (0..400).map(|i| hedge_shape(&hedge(i), false)).collect();
         let gaps = shapes.iter().filter(|s| s.is_none()).count();
@@ -4809,6 +4820,7 @@ mod tests {
             species: Default::default(),
             source: Source::Lidar,
             hand_kind: false,
+            leaves: None,
         }
     }
 
@@ -5357,11 +5369,12 @@ mod tests {
         let near = |_: &TreePlacement, _: [f64; 3]| true;
         let blocks = |_: &[[f64; 3]]| false;
         let ground = |_: f64, _: f64| Some(100.);
-        let models_of = |height: f64, density: usize| -> Vec<&str> {
+        let models_of = |height: f64, density: usize, leaves| -> Vec<&str> {
             (0..60)
                 .map(|i| {
                     let t = TreePlacement {
                         source: Source::Added,
+                        leaves,
                         ..tree(700. + f64::from(i) * 7.3, 900., height, 6., Kind::Broadleaf)
                     };
                     set.place(&t, &models, (density, false, false), false, Reach::Roadside, &near, &blocks, &ground)
@@ -5371,10 +5384,14 @@ mod tests {
                 .collect()
         };
         // Open: every 18 m hand tree is full; in a wood, or under `BIG_TREE`, the position's roll stays (past the first
-        // row, where a tall crown is never bare).
-        assert!(models_of(18., 1).iter().all(|m| *m == "ts:bfull:scene"));
-        assert!(models_of(18., 18).contains(&"ts:bbare:scene"));
-        assert!(models_of(8., 1).contains(&"ts:bbare:scene"));
+        // row, where a tall crown is never bare) for a tree no entry gives a leaf state.
+        assert!(models_of(18., 1, None).iter().all(|m| *m == "ts:bfull:scene"));
+        assert!(models_of(18., 18, None).contains(&"ts:bbare:scene"));
+        assert!(models_of(8., 1, None).contains(&"ts:bbare:scene"));
+        // A hand leaf state holds wherever the tree stands.
+        use rbr_stage_edits::Leaves;
+        assert!(models_of(8., 18, Some(Leaves::Full)).iter().all(|m| *m == "ts:bfull:scene"));
+        assert!(models_of(18., 1, Some(Leaves::Bare)).iter().all(|m| *m == "ts:bbare:scene"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
