@@ -1003,7 +1003,9 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   of 478, Chevron 8.0-8.6 124 -> 61 of 530 (the rest small crowns and hedgerows). A long-bole model (`TALL_BASE`) is
   drawn at most `STEM_WIDTH` 1.3 times its own width: the width scales its trunk and lean too, and the forest scans
   widened 1.9-2.2 to a broad LiDAR crown stood as thick grey leaning trunks (Theux s3076 right); width over 1.3 within
-  14 m 75 -> 45, 94 -> 19, 109 -> 43. Sheet /tmp/spa26/bough/leaf.jpg. A hand `kind: conifer` on a 32.9 m LiDAR
+  14 m 75 -> 45, 94 -> 19, 109 -> 43. Open: there (section edits off) the 40 m LiDAR conifers with 9-12.8 m crowns at
+  s3095-3110 are re-kinded broadleaves drawn as the ash scan at size 1.66: at width 1.09 (was 1.88) the trunk is
+  thinner but still leans, the scan's own lean at 40 m (/tmp/spa26/bough/hand.jpg). Sheet /tmp/spa26/bough/leaf.jpg. A hand `kind: conifer` on a 32.9 m LiDAR
   broadleaf (Theux s2828) draws a spruce; the s2758 "claw-rooted oak" (finding 296b) was not reproduced.
 - A hand leaf state holds (finding 300, `TreePlacement::leaves`, before the field-giant rule): a `tree_adds` broadleaf is
   full, a `tree_edits` entry's `leaves` (full, half, bare) sets any tree's, a hand tree included; hand broadleaves at
