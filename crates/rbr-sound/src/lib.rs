@@ -39,6 +39,7 @@ pub mod menu;
 pub mod mixer;
 mod posted;
 pub mod preview;
+pub mod rattle;
 pub mod reflections;
 pub mod scripted;
 pub mod suspension;
@@ -65,6 +66,7 @@ use crate::impact::Impacts;
 use crate::mixer::Mixer;
 pub use crate::mixer::Volumes;
 use crate::posted::Fed;
+use crate::rattle::Rattle;
 pub use crate::scripted::Events;
 use crate::scripted::Scripted;
 use crate::suspension::Suspension;
@@ -99,6 +101,8 @@ pub struct Models {
     pub tyres: Tyres,
     /// The tyres on grass and the vegetation against the body (ours, [`verge`]).
     pub verges: Verges,
+    /// The cockpit's rattle (ours, [`rattle`]; our set only).
+    pub rattle: Rattle,
     pub impacts: Impacts,
     pub suspension: Suspension,
     pub drive_shafts: DriveShafts,
@@ -133,6 +137,7 @@ impl Models {
                 tyres
             },
             verges: Verges::new(bank.branches.len()),
+            rattle: Rattle::new(!bank.cabin_rattle.samples.is_empty()),
             impacts: Impacts::new(g.ranged, g.scream, bank.ranged.len(), bank.screams.len()),
             suspension: Suspension::new(
                 [g.squeak, g.suspension, g.ranged],
@@ -191,6 +196,7 @@ impl Models {
         ));
         let side = |at| world::pan(scene.listener, scene.right, at);
         out.extend(self.verges.step(sound.speed, car_distance, STEP, side));
+        out.extend(self.rattle.step(sound, inside, STEP));
         out.extend(self.impacts.step(&inputs.impacts, sound.speed, inside, self.tyres.slide(), || rng.rand()));
         let wheels = std::array::from_fn(|k| tyre::distance(&sound.tyres[k], scene.listener));
         let (suspension, mut calls) = self.suspension.step(sound, inside, wheels, STEP, || rng.rand());

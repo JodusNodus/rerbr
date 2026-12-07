@@ -24,9 +24,6 @@ const SPLASHES: [&[u8]; 3] = [
     include_bytes!("../sounds/splash3.wav"),
 ];
 const WET_ROAD: &[u8] = include_bytes!("../sounds/wet_road.wav");
-/// Ours: the verge's recordings (`crate::verge`, `sounds/CREDITS.md`): the tyres' swish on grass and the body
-/// brushing through bushes, loops ([`CarBank::grass`], [`CarBank::brush`]), and branches slapping the body
-/// ([`CarBank::branches`]).
 /// Ours: the body's recordings (`sounds/CREDITS.md`): the bump stops' knocks, soft to hard
 /// ([`CarBank::bottomings`], `crate::suspension`), and the body scraping the road, a loop ([`CarBank::scrape`],
 /// `crate::impact`).
@@ -62,7 +59,6 @@ macro_rules! set {
 const ROLL_GRAVEL: &[u8] = set!("roll_gravel");
 const SKID_GRAVEL: &[u8] = set!("skid_gravel");
 const ROLL_TARMAC: &[u8] = set!("roll_tarmac");
-const DISCLESS_SKID_TARMAC: &[u8] = set!("skid_tarmac");
 const ROLL_SNOW: &[u8] = set!("roll_snow");
 const SKID_SNOW: &[u8] = set!("skid_snow");
 const RUMBLE: &[u8] = include_bytes!("../sounds/rumble.wav");
@@ -77,25 +73,18 @@ const OFFROAD: [&[u8]; 7] = [
     include_bytes!("../sounds/offroad7.wav"),
 ];
 const GRUS: [&[u8]; 20] = set!("grus"; 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 18 19 20);
-/// Ours, disc-less only (the ElevenLabs set): our voices the retail path plays from the recordings above, the
-/// puddle splashes, the bushes, the branches, the bump stops' knocks, the scrape, the heavy rain in the car and the
-/// wiper's wet strokes; and the ranged crashes (`IMPACT::RANGED`, light to heavy).
-const DISCLESS_SPLASHES: [&[u8]; 3] = set!("splash"; 1 2 3);
-const DISCLESS_BRUSH: &[u8] = set!("brush");
-const DISCLESS_BRANCHES: [&[u8]; 4] = set!("branch"; 1 2 3 4);
-const DISCLESS_THUDS: [&[u8]; 8] = set!("thud"; 1 2 3 4 5 6 7 8);
-const DISCLESS_SCRAPE: &[u8] = set!("scrape");
-const DISCLESS_RAIN_HEAVY: &[u8] = set!("rain_heavy");
-const DISCLESS_WIPER_WET: [&[u8]; 2] = set!("wiper_wet"; 1 2);
+/// Ours, disc-less only (the ElevenLabs set): the ranged crashes (`IMPACT::RANGED`, light knocks to heavy), and the
+/// gravel hits heard in the car (`cabin_stones`, the [`GRUS`] lengths and levels; [`CarBank::grus_inside`]) and the
+/// cockpit's rattle (a loop, [`CarBank::cabin_rattle`]), which the retail bank does not have.
 const RANGED: [&[u8]; 20] = set!("ranged"; 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 18 19 20);
-const GRASS: &[u8] = include_bytes!("../sounds/grass.wav");
-const BRUSH: &[u8] = include_bytes!("../sounds/brush.wav");
-const BRANCHES: [&[u8]; 4] = [
-    include_bytes!("../sounds/branch1.wav"),
-    include_bytes!("../sounds/branch2.wav"),
-    include_bytes!("../sounds/branch3.wav"),
-    include_bytes!("../sounds/branch4.wav"),
-];
+const GRUS_INSIDE: [&[u8]; 20] = set!("grus_inside"; 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 18 19 20);
+const CABIN_RATTLE: &[u8] = set!("cabin_rattle");
+/// Ours, for every install (the ElevenLabs set, `crate::verge`): long grass swishing along the body and the leaves
+/// brushing it, loops ([`CarBank::grass`], [`CarBank::brush`]), and branches slapping the body, eight from one take by
+/// pitch, level and start ([`CarBank::branches`]).
+const GRASS: &[u8] = set!("grass");
+const BRUSH: &[u8] = set!("brush");
+const BRANCHES: [&[u8]; 8] = set!("branch"; 1 2 3 4 5 6 7 8);
 /// Ours: the windscreen recordings embedded from `sounds/` (`sounds/CREDITS.md`, CC0 and CC-BY 4.0): [`GlassBank`].
 const WIPER_MOTOR: &[u8] = include_bytes!("../sounds/wiper_motor.wav");
 const WIPER_WET: [&[u8]; 2] = [include_bytes!("../sounds/wiper_wet1.wav"), include_bytes!("../sounds/wiper_wet2.wav")];
@@ -354,6 +343,10 @@ pub struct CarBank {
     /// the bump stops' knocks (ours, the embedded [`THUDS`] soft to hard; 1.02's are `CAR::SUSPENSION Sus1-4`, two
     /// samples twice) and `CAR::DRIVESHAFT DS1-13`.
     pub grus: Vec<Wave>,
+    /// Ours, our set only (empty in the retail bank): the gravel hits heard in the car, in place of [`CarBank::grus`]
+    /// there ([`GRUS_INSIDE`], `crate::mixer`), and the cockpit's rattle, a loop ([`CABIN_RATTLE`], `crate::rattle`).
+    pub grus_inside: Vec<Wave>,
+    pub cabin_rattle: Wave,
     pub squeaks: Vec<Wave>,
     pub bottomings: Vec<Wave>,
     pub drive_shafts: Vec<Wave>,
@@ -500,9 +493,6 @@ impl CarBank {
         // array; the motor loop would pile up as a one-shot, so it takes one stroke's worth of the whir.
         let mut motor = Wave::decode(WIPER_MOTOR)?;
         motor.samples.truncate(motor.rate as usize * 2 / 5);
-        let mut glass = GlassBank::embedded()?;
-        glass.wet = all(&DISCLESS_WIPER_WET)?;
-        glass.rain[1] = embedded(DISCLESS_RAIN_HEAVY)?;
         Ok(CarBank {
             road_surfaces,
             engine: Arc::new(eng::Engine {
@@ -517,21 +507,23 @@ impl CarBank {
             gear_changes: all(&GEAR_CHANGES)?,
             surfaces: [
                 [embedded(ROLL_GRAVEL)?, embedded(SKID_GRAVEL)?],
-                [embedded(ROLL_TARMAC)?, embedded(DISCLESS_SKID_TARMAC)?],
+                [embedded(ROLL_TARMAC)?, embedded(SKID_TARMAC)?],
                 [embedded(ROLL_SNOW)?, embedded(SKID_SNOW)?],
             ],
             offroad: all(&OFFROAD)?,
             rumble: embedded(RUMBLE)?,
             wetness: embedded(WETNESS)?,
-            splashes: all(&DISCLESS_SPLASHES)?,
+            splashes: all(&SPLASHES)?,
             wet_road: embedded(WET_ROAD)?,
             grass: embedded(GRASS)?,
-            brush: embedded(DISCLESS_BRUSH)?,
-            branches: all(&DISCLESS_BRANCHES)?,
-            scrape: embedded(DISCLESS_SCRAPE)?,
+            brush: embedded(BRUSH)?,
+            branches: all(&BRANCHES)?,
+            scrape: embedded(SCRAPE)?,
             grus: all(&GRUS)?,
+            grus_inside: all(&GRUS_INSIDE)?,
+            cabin_rattle: embedded(CABIN_RATTLE)?,
             squeaks: all(&SQUEAKS)?,
-            bottomings: all(&DISCLESS_THUDS)?,
+            bottomings: all(&THUDS)?,
             drive_shafts: all(&DRIVE_SHAFTS)?,
             exhaust_pops: all(&EXHAUST_POPS)?,
             pops: all(&POPS)?,
@@ -540,8 +532,8 @@ impl CarBank {
             ignition: embedded(IGNITION)?,
             dog_rings: all(&DOG_RINGS)?,
             cooler: embedded(COOLER)?,
-            wiper: [motor, embedded(DISCLESS_WIPER_WET[0])?, embedded(DISCLESS_WIPER_WET[1])?],
-            glass,
+            wiper: [motor, embedded(WIPER_WET[0])?, embedded(WIPER_WET[1])?],
+            glass: GlassBank::embedded()?,
             ranged: all(&RANGED)?,
             screams: all(&SCREAMS)?,
             go: embedded(GO)?,
@@ -658,6 +650,8 @@ impl CarBank {
             brush: Wave::decode(BRUSH)?,
             branches: BRANCHES.iter().map(|b| Wave::decode(b)).collect::<Result<_, _>>()?,
             grus: from_one(&impacts, "IMPACT::GRUS", "Snd")?,
+            grus_inside: Vec::new(),
+            cabin_rattle: Wave::default(),
             squeaks: from_one(&effects, "CAR::SQUEEKS", "Sqe")?,
             bottomings: THUDS.iter().map(|b| Wave::decode(b)).collect::<Result<_, _>>()?,
             scrape: Wave::decode(SCRAPE)?,
@@ -785,7 +779,10 @@ mod tests {
         let embedded = |bytes| Wave::decode(bytes).unwrap();
         assert_eq!(ours.wind, embedded(WIND));
         assert_eq!(ours.transmission, embedded(TRANSMISSION));
-        assert_eq!(ours.surfaces[1][1], embedded(DISCLESS_SKID_TARMAC));
+        assert_eq!(ours.grus_inside.len(), GRUS_INSIDE.len());
+        assert!(retail.grus_inside.is_empty() && retail.cabin_rattle.samples.is_empty());
+        // The user's verdict keeps the tarmac squeal for every bank.
+        assert_eq!(ours.surfaces[1][1], embedded(SKID_TARMAC));
         assert_eq!(ours.ranged.len(), RANGED.len());
         assert_ne!(ours.wind, retail.wind);
         assert!(!ours.engine.banks.is_empty());

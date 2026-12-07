@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The disc-less sound set from the user's ElevenLabs takes (`notes/sound.md` "Disc-less ElevenLabs set").
+"""Our sound set (the disc-less fill, `RERBR_OUR_SOUNDS=1`, and the verge for every install) from the user's ElevenLabs takes (`notes/sound.md` "Disc-less ElevenLabs set").
 
 Reads the 48 kHz stereo takes named in `scripts/elevenlabs-set.tsv` from SRC (read-only, outside the repo; run
 with `python3 -I`, the folder is downloaded data) and writes one mono 16-bit 44100 Hz WAV per table row to
@@ -7,6 +7,10 @@ with `python3 -I`, the folder is downloaded data) and writes one mono 16-bit 441
 
     python3 -I scripts/make-elevenlabs-set.py --src ~/Projects/rerbr-sound-sources/elevenlabs \
         [--out crates/rbr-sound/sounds/elevenlabs] [--report /tmp/elevenlabs-set/report.tsv]
+
+The candidates the user has not chosen (not embedded) build the same way to any folder::
+
+    python3 -I scripts/make-elevenlabs-set.py --src ... --table scripts/elevenlabs-candidates.tsv --out DIR
 
 Deterministic (no randomness). Each row: cut `start`-`end` s of the take (mixed to mono), high-pass `hp` / low-pass
 `lp` Hz (zero-phase, 2nd-order Butterworth magnitude), a high shelf `shelf` (`Hz:dB`), resample to 44100 Hz at

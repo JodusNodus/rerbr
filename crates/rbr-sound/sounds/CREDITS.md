@@ -1,10 +1,10 @@
 # Sound credits
 
 Recordings embedded in `rbr-sound` (`data.rs`, `include_bytes!`) for the water sounds (`tyre::Water`), the
-windscreen's wipers, splats and in-car rain (`data::GlassBank`), the verge (`verge.rs`), the bump stops' knocks
-(`suspension.rs`), the body's scrape (`impact.rs`) and the tyres' squeal on tarmac (`tyre.rs`), which play install or
-not; the disc-less fill of the retail voices when `audio.dat` is absent (`data.rs` `without_audio_dat`): the
-ElevenLabs set (`sounds/elevenlabs/`, below), plus the rumble, the wetness and the off-road rattles
+windscreen's wipers, splats and in-car rain (`data::GlassBank`), the bump stops' knocks (`suspension.rs`), the body's
+scrape (`impact.rs`), the tyres' squeal on tarmac (`tyre.rs`) and the verge (`verge.rs`, from the ElevenLabs set),
+which play install or not; the disc-less fill of the retail voices when `audio.dat` is absent or `RERBR_OUR_SOUNDS=1`
+(`data.rs` `without_audio_dat`): the ElevenLabs set (`sounds/elevenlabs/`, below), plus the rumble, the wetness and the off-road rattles
 (`scripts/make-contact-sounds.py`) and the siren and the engine fire (`scripts/make-discless-world.py`); and the
 default engine banks (`default_bank.rs` `sounds/engines/`, OGG Vorbis, built by `scripts/engine-banks/render.py`).
 1.02's co-driver comes from the player's own `audio.dat`, the engine from a default bank or an FMOD bank. All WAVs
@@ -20,9 +20,6 @@ synthesised (seeded NumPy, no source recording) or cut from the ElevenLabs takes
 | `rain_light.wav` | [Light Rain inside a car, driver seat](https://freesound.org/people/leocb/sounds/849916/) | leocb | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | 20.0-23.25 s, mixed to mono, 60 Hz high-pass, looped with a 250 ms crossfade, -22 dBFS RMS. |
 | `rain_heavy.wav` | [Rain on the roof of car inside 5](https://freesound.org/people/Cinetony/sounds/672703/) | Cinetony | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | 40.0-43.05 s, mixed to mono, 60 Hz high-pass, looped with a 250 ms crossfade, -24.7 dBFS RMS (peak-limited at -0.1 dBFS). |
 | `glass_splat1.wav`, `glass_splat2.wav`, `glass_splat3.wav` | [agua contra el auto.wav](https://freesound.org/people/Mirandat7/sounds/614993/) | Mirandat7 | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | The three buckets of water hitting the car (1.86-2.41 s, 7.70-8.25 s, 10.57-11.12 s), mixed to mono, 60 Hz high-pass, 5 ms fade in, 200 ms fade out, the loudest 0.1 s at -16 dBFS. |
-| `grass.wav` | [Hitting Tall Grass.wav](https://freesound.org/people/worthahep88/sounds/319208/), [Talll Grass Hits 2.wav](https://freesound.org/people/worthahep88/sounds/319215/) | worthahep88 | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | The verge's grass patter (`verge.rs`): the first 0.25 s of `branch1.wav` to `branch4.wav` (below), faded, laid down 45 times a second at random times, levels (0 to -12 dB) and pitches (0.8 to 1.3) over a 6 s loop that wraps, the level flattened (200 ms RMS), -16.5 dBFS RMS, peaks soft-limited (0.7 % of samples). In place of a loop of a person moving through high grass (Nox_Sound 559082), a steady hiss (user: not realistic; the patter is better). |
-| `brush.wav` | [foliage leaves rustle brush movement.flac](https://freesound.org/people/kyles/sounds/637547/) | kyles | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | The bushes against the body (`verge.rs`): 18.0-22.15 s, the steadiest stretch, mixed to mono, 60 Hz high-pass, the level flattened (100 ms RMS), looped with a 150 ms crossfade, -16.5 dBFS RMS, peaks soft-limited (0.6 % of samples). |
-| `branch1.wav` to `branch4.wav` | [Hitting Tall Grass.wav](https://freesound.org/people/worthahep88/sounds/319208/) (1, 2), [Talll Grass Hits 2.wav](https://freesound.org/people/worthahep88/sounds/319215/) (3, 4) | worthahep88 | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | Branches slapping the body (`verge.rs`): a stick hitting tall dry grass, the four strongest hits (0.26 s and 5.16 s; 0.40 s and 13.03 s), 0.45 s each, 80 Hz high-pass, 5 ms fade in, 200 ms fade out, the loudest 0.3 s at -18 dBFS RMS, peaks soft-limited (under 1 % of samples). |
 | `thud1.wav` to `thud8.wav` | [Bashing, Car Interior, Singles, A.wav](https://freesound.org/people/InspectorJ/sounds/273515/) | InspectorJ (www.jshaw.co.uk) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | The bump stops' knocks (`suspension.rs`), soft to hard: the bashes on a car's interior at 4.41 and 9.11 s (soft), 6.14 and 7.19 s (middle), 0.22, 1.18, 2.10 and 3.25 s (hard), each from 10 ms before to 120 ms after, mixed to mono, 35 Hz high-pass, 3 ms fade in, 100 ms fade out, peak at -1 dBFS. |
 | `scrape.wav` | [Metal Tool Drag1.aif](https://freesound.org/people/timgormly/sounds/170962/) | timgormly | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | The body scraping the road (`impact.rs`): a metal tool dragged over a concrete floor, 2.15-4.15 s, the steadiest stretch, mixed to mono, 60 Hz high-pass, the level flattened (100 ms RMS), looped with a 100 ms crossfade, -14 dBFS RMS, peaks soft-limited (0.05 % of samples). |
 | `skid_tarmac.wav` | [Chrysler LHS tire squeal 04 (04-25-2009).wav](https://freesound.org/people/audible-edge/sounds/71739/) | audible-edge | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | The tyres' skid loop on tarmac (`tyre.rs`): a 1996 Chrysler LHS circling the microphone with its tyres squealing, 3.0-9.0 s, 150 Hz high-pass, the level flattened (250 ms RMS), -12 dBFS RMS, peaks soft-limited (1.8 % of samples); the mixer makes the seam. |
@@ -44,23 +41,24 @@ kept outside the repo). Licence: **pending**, the user has not confirmed whether
 include commercial rights; free-plan takes must be regenerated before shipping). Built by
 `scripts/make-elevenlabs-set.py` from the 48 kHz stereo takes, mixed to mono, one row per file in
 `scripts/elevenlabs-set.tsv` (cut, filters, playback rate, fades, loop crossfade, level); `notes/sound.md` "Disc-less
-ElevenLabs set" lists the voices.
+ElevenLabs set" lists the voices. `scripts/elevenlabs-candidates.tsv` builds candidates that are not embedded (the
+tarmac squeal, the splashes, the scrape, the knocks, the in-car rain and the wipers; for listening only).
 
 | Files | Take | Prompt |
 |---|---|---|
 | `roll_gravel.wav` | `roll_gravel_01.wav` | 41: Car tyres rolling steadily over loose gravel heard from beside the wheel: constant crunching. |
 | `skid_gravel.wav` | `skid_gravel_01.wav` | 43: user's own prompt ("Constant gravel rubber ..."), text not recorded (take 02, raking loose gravel, not used). |
 | `roll_tarmac.wav` | `roll_tarmac_cabin_01.wav` | 40: Tyres rolling on smooth tarmac heard from inside a closed car: a steady even road hum. |
-| `skid_tarmac.wav` | `skid_tarmac_01.wav` | 42: User's own prompt ("Constant tarmac rubber ..."), text not recorded. |
 | `roll_snow.wav`, `skid_snow.wav` | `roll_snow_01.wav` | 44: Car tyres rolling on packed snow: a soft steady crunch and squeak, constant level. |
 | `wind.wav` | `outside_wind_01.wav` | 30: Steady wind across open fields and trees, heard outdoors, constant level, no strong gusts. |
 | `helicopter.wav` | `helicopter_01.wav` | 33: A medium helicopter hovering in place about 50 metres away: steady rotor thumps and turbine whine. |
 | `transmission.wav` | `transmission_whine_01.wav` | 16: The pure mechanical whine of a straight-cut racing gearbox at one steady speed, steady pitch and level. |
 | `turbo.wav` | `turbo_whistle_01.wav` | 17: A turbocharger spinning at constant boost: a steady high whistle and airy whoosh, constant pitch. |
-| `cooler.wav` | `cooling_fan_01.wav` | 26: A car's electric radiator fan running steadily after the engine stops: an even airy whir. |
-| `brush.wav` | `brush_01.wav` | 23: A car body pushing steadily through dense low bushes and grass: continuous swishing and rustling. |
-| `scrape.wav` | `body_scrape_01.wav` | 8: A sheet of painted car metal dragged steadily along rough rock and gravel: a continuous harsh grinding scrape. |
-| `rain_heavy.wav` | `cabin_rain_01.wav` | 7: Steady heavy rain falling on a car roof heard from inside the cabin: dense even drumming, constant level. |
+| `cooler.wav` | `steam_01.wav` | 57: A damaged car radiator venting steam: a steady hot hiss with small spits. |
+| `grass.wav` (every install) | `grass_01.wav` | 63: Car tyres rolling steadily over long dry grass: a constant soft swishing. |
+| `brush.wav` (every install) | `brush_01.wav` | 23: A car body pushing steadily through dense low bushes and grass: continuous swishing and rustling. |
+| `branch1.wav` to `branch8.wav` (every install) | `branch_hit_01.wav` | 22: A thick tree branch snapping against a car's metal panel: one sharp wooden crack with a thud. |
+| `cabin_rattle.wav` | `cabin_rattle_01.wav` | 64: The inside of a stripped rally car vibrating on a rough gravel road: steady rattles of the cage and dashboard. |
 | `go.wav` | `countdown_01.wav` | 38: Three short electronic beeps one second apart, then one long higher beep, clean pure tones. |
 | `ignition.wav` | `starter_01.wav` | 25: A car starter motor cranking for one second, then stopping. No engine catching. |
 | `blow_off.wav` | `blow_off_01.wav` | 10: Pneumatic air release hiss, one second, bright and sharp, like a truck air brake but smaller and faster. |
@@ -71,10 +69,8 @@ ElevenLabs set" lists the voices.
 | `epop1.wav` to `epop11.wav`, `pop1.wav` to `pop11.wav`, `bang1.wav` to `bang6.wav` | `antilag_pops_01.wav` | 15: Car exhaust backfire popping and crackling, a rapid series of loud sharp pops like small firecrackers. |
 | `squeak1.wav` to `squeak18.wav` | `suspension_squeak_01.wav` | 19: A car's suspension bush squeaking once as the body rocks over a bump: one short rubbery creak. |
 | `grus01.wav` to `grus20.wav` | `stone_spray_01.wav` | 2: Pouring a handful of gravel quickly onto a metal tray, a short rattling burst, close. |
-| `ranged01.wav` to `ranged20.wav` | `heavy_impact_01.wav` | 3: A heavy car body hitting a bank at speed, a deep thump with crumpling metal (earlier wording). |
+| `grus_inside01.wav` to `grus_inside20.wav` | `cabin_stones_01.wav` | 65: Gravel hitting the floor and wheel arches of a car heard from inside the cabin: steady muffled pattering. |
+| `ranged01.wav` to `ranged06.wav` | `light_knock_01.wav` | 51: A light knock on a car's plastic bumper: one small hollow tap-thud. |
+| `ranged07.wav` to `ranged20.wav` | `heavy_impact_01.wav` | 3: A heavy car body hitting a bank at speed, a deep thump with crumpling metal (earlier wording). |
 | `bird1.wav` to `bird7.wav` | `bird_call_01.wav` | 28: One small songbird singing a short clear phrase in a forest, a few metres away. |
 | `scream1.wav`, `scream2.wav`, `scream3.wav` | `driver_grunt_01.wav` | 39: One short male grunt of effort and surprise on an impact, close, inside a car. |
-| `splash1.wav`, `splash2.wav`, `splash3.wav` | `water_splash_01.wav` | 9: A car wheel hitting a deep puddle at speed: one wide splash with a heavy rush of water against a wheel arch. |
-| `branch1.wav` to `branch4.wav` | `branch_hit_01.wav` | 22: A thick tree branch snapping against a car's metal panel: one sharp wooden crack with a thud. |
-| `thud1.wav` to `thud8.wav` | `underbody_hit_01.wav` | 4: A car's metal underbody sump guard hitting the ground after a jump: one heavy dull metallic thud. |
-| `wiper_wet1.wav`, `wiper_wet2.wav` | `wipers_01.wav` | 24: A car windscreen wiper making one sweep across a wet screen: a soft rubber squeak and a motor whir. |

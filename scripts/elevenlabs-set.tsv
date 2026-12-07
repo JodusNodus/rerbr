@@ -1,20 +1,19 @@
-# The disc-less ElevenLabs set: one row per output file in crates/rbr-sound/sounds/elevenlabs/ (scripts/make-elevenlabs-set.py).
+# The ElevenLabs set: one row per output file in crates/rbr-sound/sounds/elevenlabs/ (scripts/make-elevenlabs-set.py).
 # Times in s of the take, filters in Hz, fades and crossfades in ms; pitch is the playback rate; target dBFS by level (rms, win:S, peak).
 out	source	start	end	kind	level	target	limit	hp	lp	shelf	pitch	fade_in	fade_out	xfade	flatten	voice
 roll_gravel.wav	roll_gravel_01.wav	3	7	loop	rms	-11.6		40						200	500	TIRE::SURFACES NormalGravel
 skid_gravel.wav	skid_gravel_01.wav	2.4	3.7	loop	rms	-9.7		40						150	200	TIRE::SURFACES SkidGravel
 roll_tarmac.wav	roll_tarmac_cabin_01.wav	2	6	loop	rms	-14.9		40						200	500	TIRE::SURFACES NormalTarmac
-skid_tarmac.wav	skid_tarmac_01.wav	0.55	2.25	loop	rms	-12.0		100						300	300	skid on tarmac (ours, -12 as the shared skid_tarmac.wav)
 roll_snow.wav	roll_snow_01.wav	7.5	9.7	loop	rms	-12.6		40						200	500	TIRE::SURFACES NormalSnow
 skid_snow.wav	roll_snow_01.wav	3	5.1	loop	rms	-9.9		60		900:5	1.15			200	500	TIRE::SURFACES SkidSnow (from the rolling take, 1.15x, +5 dB above 900 Hz)
 wind.wav	outside_wind_01.wav	4	8	loop	rms	-17.8		30						300	800	AMBIENTFX wind
 helicopter.wav	helicopter_01.wav	12.5	15.5	loop	rms	-18.8		30						150	500	heli_g
 transmission.wav	transmission_whine_01.wav	2	3.4	loop	rms	-6.4	12	400	6000		0.777			120	400	CAR::TRANSMISSION Transmission (955 Hz whine to retail's 742 Hz)
 turbo.wav	turbo_whistle_01.wav	2	7	loop	rms	-19.3		200			3.33			120	300	CAR::OTHER Turbo (600 Hz whistle to retail's 2 kHz)
-cooler.wav	cooling_fan_01.wav	4	6	loop	rms	-11.3		60						150	400	Effects cooler.wav
-brush.wav	brush_01.wav	6	10	loop	rms	-16.5		60						200		verge brush (ours, -16.5 as brush.wav)
-scrape.wav	body_scrape_01.wav	2.2	5.2	loop	rms	-14.0		60						150	300	impact scrape (ours, -14 as scrape.wav)
-rain_heavy.wav	cabin_rain_01.wav	5	8	loop	rms	-24.7		60						200	500	cabin rain heavy (ours, -24.7 as rain_heavy.wav)
+cooler.wav	steam_01.wav	2	6	loop	rms	-11.3		250		4000:6				150	400	Effects cooler.wav (the broken cooler's hiss)
+grass.wav	grass_01.wav	1.5	6.5	loop	rms	-16.5		250						200	500	verge patter, Loop::Grass (ours, -16.5 as the old grass.wav)
+cabin_rattle.wav	cabin_rattle_01.wav	6	12	loop	rms	-20.0		150						200	500	cockpit rattle, Loop::CabinRattle (ours, new)
+brush.wav	brush_01.wav	6	10	loop	rms	-16.5		60						200		verge brush, Loop::Brush (ours, -16.5 as the old brush.wav)
 go.wav	countdown_01.wav	3.99	4.41	shot	rms	-12.2						5	30			SFX::INGAME GO
 ignition.wav	starter_01.wav	0.19	1.47	shot	rms	-22.5		60				5	200			CAR::IGNITION
 blow_off.wav	blow_off_01.wav	0.095	0.3	shot	rms	-21.4		300				3	120			CAR::OTHER Valve
@@ -109,12 +108,12 @@ grus17.wav	stone_spray_01.wav	0.598	0.808	shot	rms	-16.5	12	300				1	60			IMPACT
 grus18.wav	stone_spray_01.wav	2.898	3.328	shot	rms	-15.3	12	300				1	60			IMPACT::GRUS Snd18
 grus19.wav	stone_spray_01.wav	3.198	3.748	shot	rms	-17.7	12	300				1	60			IMPACT::GRUS Snd19
 grus20.wav	stone_spray_01.wav	0	0.42	shot	rms	-19.5	12	300				1	60			IMPACT::GRUS Snd20
-ranged01.wav	heavy_impact_01.wav	1.031	1.306	shot	rms	-15.2		35			1.1	2	100.0			IMPACT::RANGED Snd0
-ranged02.wav	heavy_impact_01.wav	0.486	0.717	shot	rms	-13.1		35			1.1	2	84.0			IMPACT::RANGED Snd1
-ranged03.wav	heavy_impact_01.wav	1.85	2.07	shot	rms	-15.6		35			1.1	2	80.0			IMPACT::RANGED Snd2
-ranged04.wav	heavy_impact_01.wav	0.486	0.806	shot	rms	-12.2		35				2	128.0			IMPACT::RANGED Snd3
-ranged05.wav	heavy_impact_01.wav	1.85	2.19	shot	rms	-13.6		35				2	136.0			IMPACT::RANGED Snd4
-ranged06.wav	heavy_impact_01.wav	1.031	1.354	shot	rms	-13.9		35			0.95	2	136.0			IMPACT::RANGED Snd5
+ranged01.wav	light_knock_01.wav	1.385	1.635	shot	rms	-15.2	15	60				1	100.0			IMPACT::RANGED Snd0 (light knock)
+ranged02.wav	light_knock_01.wav	3.22	3.43	shot	rms	-13.1	15	60				1	84.0			IMPACT::RANGED Snd1 (light knock)
+ranged03.wav	light_knock_01.wav	9.195	9.395	shot	rms	-15.6	15	60				1	80.0			IMPACT::RANGED Snd2 (light knock)
+ranged04.wav	light_knock_01.wav	3.6	3.904	shot	rms	-12.2	15	60			0.95	1	128.0			IMPACT::RANGED Snd3 (light knock)
+ranged05.wav	light_knock_01.wav	9.505	9.828	shot	rms	-13.6	15	60			0.95	1	136.0			IMPACT::RANGED Snd4 (light knock)
+ranged06.wav	light_knock_01.wav	7.275	7.581	shot	rms	-13.9	15	60			0.9	1	136.0			IMPACT::RANGED Snd5 (light knock)
 ranged07.wav	heavy_impact_01.wav	4.105	4.415	shot	rms	-15.2		35				2	124.0			IMPACT::RANGED Snd6
 ranged08.wav	heavy_impact_01.wav	1.309	1.5735	shot	rms	-11.0		35			1.15	2	92.0			IMPACT::RANGED Snd7
 ranged09.wav	heavy_impact_01.wav	3.536	3.899	shot	rms	-11.9		35			1.1	2	132.0			IMPACT::RANGED Snd8
@@ -139,20 +138,31 @@ bird7.wav	bird_call_01.wav	3.45	4	shot	rms	-18.0		1500				15	80			AMBIENTFX bird
 scream1.wav	driver_grunt_01.wav	0.84	1.1	shot	rms	-13.3	12	80				5	80			IMPACT::SPEECH (grunt 1)
 scream2.wav	driver_grunt_01.wav	4.143	4.53	shot	rms	-7.6	12	80				5	80			IMPACT::SPEECH (grunt 2)
 scream3.wav	driver_grunt_01.wav	7.937	8.3	shot	rms	-10.5	12	80				5	80			IMPACT::SPEECH (grunt 3)
-splash1.wav	water_splash_01.wav	0.026	1.366	shot	win:0.3	-14.0		40				3	250			water splash 1 (ours, loudest 0.3 s at -14 as splash1.wav)
-splash2.wav	water_splash_01.wav	0.026	1.2496	shot	win:0.3	-14.0		40			0.92	3	250			water splash 2 (ours, loudest 0.3 s at -14 as splash2.wav)
-splash3.wav	water_splash_01.wav	0.026	1.2572	shot	win:0.3	-14.0		40			1.08	3	250			water splash 3 (ours, loudest 0.3 s at -14 as splash3.wav)
-branch1.wav	branch_hit_01.wav	0.491	0.941	shot	win:0.3	-18.0	12	80				3	200			verge branch 1 (ours, loudest 0.3 s at -18)
-branch2.wav	branch_hit_01.wav	0.491	0.896	shot	win:0.3	-18.0	12	80			0.9	3	200			verge branch 2 (ours, loudest 0.3 s at -18)
-branch3.wav	branch_hit_01.wav	0.491	0.986	shot	win:0.3	-18.0	12	80			1.1	3	200			verge branch 3 (ours, loudest 0.3 s at -18)
-branch4.wav	branch_hit_01.wav	0.491	0.9185	shot	win:0.3	-18.0	12	80			0.95	3	200			verge branch 4 (ours, loudest 0.3 s at -18)
-thud1.wav	underbody_hit_01.wav	1.312	1.6915	shot	peak	-1.0		35	1800		1.15	3	100			bump-stop knock 1 (ours, peak -1 as thud1.wav)
-thud2.wav	underbody_hit_01.wav	1.312	1.697	shot	peak	-1.0		35	2500		1.1	3	100			bump-stop knock 2 (ours, peak -1 as thud2.wav)
-thud3.wav	underbody_hit_01.wav	1.312	1.711	shot	peak	-1.0		35			1.05	3	100			bump-stop knock 3 (ours, peak -1 as thud3.wav)
-thud4.wav	underbody_hit_01.wav	1.312	1.712	shot	peak	-1.0		35				3	100			bump-stop knock 4 (ours, peak -1 as thud4.wav)
-thud5.wav	underbody_hit_01.wav	1.312	1.7205	shot	peak	-1.0		35			0.95	3	100			bump-stop knock 5 (ours, peak -1 as thud5.wav)
-thud6.wav	underbody_hit_01.wav	1.312	1.717	shot	peak	-1.0		35			0.9	3	100			bump-stop knock 6 (ours, peak -1 as thud6.wav)
-thud7.wav	underbody_hit_01.wav	1.312	1.762	shot	peak	-1.0		35				3	100			bump-stop knock 7 (ours, peak -1 as thud7.wav)
-thud8.wav	underbody_hit_01.wav	1.312	1.72	shot	peak	-1.0		35			0.85	3	100			bump-stop knock 8 (ours, peak -1 as thud8.wav)
-wiper_wet1.wav	wipers_01.wav	0.8	1.25	shot	win:0.05	-15.0		80				5	120			wiper stroke 1 (ours, loudest 50 ms at -15.0 as wiper_wet1.wav)
-wiper_wet2.wav	wipers_01.wav	1.52	1.97	shot	win:0.05	-18.0		80				5	120			wiper stroke 2 (ours, loudest 50 ms at -18.0 as wiper_wet2.wav)
+branch1.wav	branch_hit_01.wav	0.465	0.915	shot	win:0.3	-18.0	12	120				1	180			verge branch 1 (ours, loudest 0.3 s at -18.0)
+branch2.wav	branch_hit_01.wav	0.525	0.925	shot	win:0.3	-19.0	12	120				1	180			verge branch 2 (ours, loudest 0.3 s at -19.0)
+branch3.wav	branch_hit_01.wav	0.465	0.895	shot	win:0.3	-17.0	12	120			0.86	1	180			verge branch 3 (ours, loudest 0.3 s at -17.0)
+branch4.wav	branch_hit_01.wav	0.525	0.917	shot	win:0.3	-20.0	12	120			1.12	1	180			verge branch 4 (ours, loudest 0.3 s at -20.0)
+branch5.wav	branch_hit_01.wav	0.465	0.9134	shot	win:0.3	-19.5	12	120			1.18	1	180			verge branch 5 (ours, loudest 0.3 s at -19.5)
+branch6.wav	branch_hit_01.wav	0.525	0.93	shot	win:0.3	-17.5	12	120			0.9	1	180			verge branch 6 (ours, loudest 0.3 s at -17.5)
+branch7.wav	branch_hit_01.wav	0.465	0.9162	shot	win:0.3	-21.0	12	120			0.94	1	180			verge branch 7 (ours, loudest 0.3 s at -21.0)
+branch8.wav	branch_hit_01.wav	0.525	0.949	shot	win:0.3	-18.5	12	120			1.06	1	180			verge branch 8 (ours, loudest 0.3 s at -18.5)
+grus_inside01.wav	cabin_stones_01.wav	0.198	0.262	shot	rms	-22.4	12	150				1	25.6			IMPACT::GRUS Snd1 in the car
+grus_inside02.wav	cabin_stones_01.wav	0.783	0.815	shot	rms	-19.0	12	150				1	12.8			IMPACT::GRUS Snd2 in the car
+grus_inside03.wav	cabin_stones_01.wav	1.243	1.281	shot	rms	-16.5	12	150				1	15.2			IMPACT::GRUS Snd3 in the car
+grus_inside04.wav	cabin_stones_01.wav	1.683	1.722	shot	rms	-21.5	12	150				1	15.6			IMPACT::GRUS Snd4 in the car
+grus_inside05.wav	cabin_stones_01.wav	2.523	2.565	shot	rms	-12.5	12	150				1	16.8			IMPACT::GRUS Snd5 in the car
+grus_inside06.wav	cabin_stones_01.wav	2.893	2.941	shot	rms	-18.5	12	150				1	19.2			IMPACT::GRUS Snd6 in the car
+grus_inside07.wav	cabin_stones_01.wav	3.973	4.033	shot	rms	-16.6	12	150				1	24.0			IMPACT::GRUS Snd7 in the car
+grus_inside08.wav	cabin_stones_01.wav	4.443	4.563	shot	rms	-18.5	12	150				1	48.0			IMPACT::GRUS Snd8 in the car
+grus_inside09.wav	cabin_stones_01.wav	4.958	5.028	shot	rms	-18.4	12	150				1	28.000000000000004			IMPACT::GRUS Snd9 in the car
+grus_inside10.wav	cabin_stones_01.wav	5.458	5.528	shot	rms	-20.2	12	150				1	28.000000000000004			IMPACT::GRUS Snd10 in the car
+grus_inside11.wav	cabin_stones_01.wav	5.938	6.008	shot	rms	-14.9	12	150				1	28.000000000000004			IMPACT::GRUS Snd11 in the car
+grus_inside12.wav	cabin_stones_01.wav	6.723	6.833	shot	rms	-20.6	12	150				1	44.0			IMPACT::GRUS Snd12 in the car
+grus_inside13.wav	cabin_stones_01.wav	8.328	8.448	shot	rms	-14.3	12	150				1	48.0			IMPACT::GRUS Snd13 in the car
+grus_inside14.wav	cabin_stones_01.wav	7.928	8.198	shot	rms	-18.2	12	150				1	60			IMPACT::GRUS Snd14 in the car
+grus_inside15.wav	cabin_stones_01.wav	9.263	9.543	shot	rms	-20.0	12	150				1	60			IMPACT::GRUS Snd15 in the car
+grus_inside16.wav	cabin_stones_01.wav	2.398	2.808	shot	rms	-15.6	12	150				1	60			IMPACT::GRUS Snd16 in the car
+grus_inside17.wav	cabin_stones_01.wav	8.068	8.278	shot	rms	-16.5	12	150				1	60			IMPACT::GRUS Snd17 in the car
+grus_inside18.wav	cabin_stones_01.wav	7.788	8.218	shot	rms	-15.3	12	150				1	60			IMPACT::GRUS Snd18 in the car
+grus_inside19.wav	cabin_stones_01.wav	6.058	6.608	shot	rms	-17.7	12	150				1	60			IMPACT::GRUS Snd19 in the car
+grus_inside20.wav	cabin_stones_01.wav	4.898	5.318	shot	rms	-19.5	12	150				1	60			IMPACT::GRUS Snd20 in the car
