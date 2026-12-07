@@ -223,6 +223,9 @@ pub struct Capped {
 pub struct Spec {
     pub species: Option<Species>,
     pub trimmed: Option<bool>,
+    /// A hand hedge's or a trim's row: no hashed gap is left in it. Theux s6647-6651 left, a trimmed hawthorn entry drew a
+    /// 4 m section left out (a lane hedge's 5 %) between closed ends, its shrubs listed every 0.9 m.
+    pub whole: bool,
 }
 
 /// A hedge shrub the LiDAR or an OSM way left: where it stands, how high it is drawn and whether its hedge is trimmed.
@@ -509,10 +512,10 @@ pub fn stub_species(stub: &Row, rows: &[Row], field_photo: bool) -> Species {
         })
         .min_by(|a, b| a.0.total_cmp(&b.0));
     if let Some((_, r)) = near {
-        let spec = Spec { species: None, trimmed: Some(r.neat) };
+        let spec = Spec { species: None, trimmed: Some(r.neat), whole: false };
         return HedgeSet::kind(&spec, hash(r.line[0][0], r.line[0][1]), field_photo).0;
     }
-    HedgeSet::kind(&Spec { species: None, trimmed: Some(true) }, hash(mid[0], mid[1]), field_photo).0
+    HedgeSet::kind(&Spec { species: None, trimmed: Some(true), whole: false }, hash(mid[0], mid[1]), field_photo).0
 }
 
 /// Whether an untyped clipped row whose hash is `bits` keeps the kind it drew before [`HedgeSet::kind`] left copper beech,
@@ -1055,7 +1058,8 @@ impl HedgeSet {
                 (true, false) => FIELD_GAP_SHARE,
                 _ => GAP_SHARE,
             };
-            let gap = s > 0. && remaining > step * 1.5 && crate::wear::hash(bits, 7000 + index) < gap_share;
+            let gap =
+                !spec.whole && s > 0. && remaining > step * 1.5 && crate::wear::hash(bits, 7000 + index) < gap_share;
             let slot = ground(centre[0], centre[1]).filter(|_| !gap).map(|z| {
                 // The row's height here: a clipped row is cut to its said height, a rough one wanders by its levels.
                 let size = (smooth(s + step / 2.) / section.height)
@@ -1431,7 +1435,7 @@ mod tests {
 
     #[test]
     fn an_untyped_clipped_row_is_a_lane_kind_and_copper_beech_only_where_named() {
-        let untyped = Spec { species: None, trimmed: Some(true) };
+        let untyped = Spec { species: None, trimmed: Some(true), whole: false };
         let kinds: Vec<Species> = (0..400u64).map(|b| HedgeSet::kind(&untyped, b, true).0).collect();
         assert!(kinds.iter().all(|k| matches!(k, Species::ClipLane | Species::ClipHornbeam)));
         assert!(kinds.contains(&Species::ClipLane) && kinds.contains(&Species::ClipHornbeam));
@@ -1563,9 +1567,30 @@ mod tests {
     }
 
     #[test]
+    fn a_hand_row_has_no_hashed_gap() {
+        let set = set();
+        let line = [[0., 0.], [0., 600.]];
+        let covered = |whole: bool| -> f64 {
+            let spec = Spec { species: Some(Species::Hawthorn), trimmed: Some(true), whole };
+            let placed = set.place_line(&line, &[2., 2.], &spec, &|_, _| Some(1.), &|_| true);
+            placed
+                .iter()
+                .map(|p| {
+                    p.width
+                        * p.size
+                        * set.sections.iter().find(|s| s.key == p.model).unwrap().length
+                        * (1. - 2. * f64::from(hedgebox::TIP))
+                })
+                .sum()
+        };
+        assert!(covered(false) < 599., "{}", covered(false));
+        assert!((covered(true) - 600.).abs() < 1e-6, "{}", covered(true));
+    }
+
+    #[test]
     fn sections_run_end_to_end_along_a_line_and_fit_its_length() {
         let set = set();
-        let spec = Spec { species: Some(Species::Hawthorn), trimmed: Some(true) };
+        let spec = Spec { species: Some(Species::Hawthorn), trimmed: Some(true), whole: false };
         let line = [[0., 0.], [0., 12.3]];
         let placed = set.place_line(&line, &[2., 2.], &spec, &|_, _| Some(1.), &|_| true);
         assert!(placed.len() >= 2);
@@ -1619,7 +1644,7 @@ mod tests {
             height: 3.4,
             depth: 1.5,
         });
-        let spec = Spec { species: Some(Species::Hawthorn), trimmed: Some(true) };
+        let spec = Spec { species: Some(Species::Hawthorn), trimmed: Some(true), whole: false };
         let line = [[0., 0.], [0., 30.]];
         // A 5 m row: tall sections standing on the ground, none stacked over another (courses drew seams).
         let tall = set.place_line(&line, &[5., 5.], &spec, &|_, _| Some(1.), &|_| true);
@@ -1717,7 +1742,7 @@ mod tests {
     #[test]
     fn a_rough_rows_top_wanders_with_no_period_and_no_step() {
         let set = clip_set(Species::ClipLane, 0.8, false);
-        let spec = Spec { species: Some(Species::ClipLane), trimmed: Some(false) };
+        let spec = Spec { species: Some(Species::ClipLane), trimmed: Some(false), whole: false };
         // On level ground and up a 1 in 25 slope, the neighbours' tops meet at a joint (a section's core ends where the
         // next one's begins).
         for (slope, most) in [(0., 0.01), (0.04, 0.03)] {
@@ -1773,7 +1798,7 @@ mod tests {
             (Species::ClipWild, 0.8, true, 3.8),
         ] {
             let set = clip_set(species, shag, tall);
-            let spec = Spec { species: Some(species), trimmed: Some(shag <= 0.) };
+            let spec = Spec { species: Some(species), trimmed: Some(shag <= 0.), whole: false };
             // Grades up to 15 % either way, and a valley's (its grade turning from -12 % to 12 % over the row).
             let grounds: [(&str, &dyn Fn(f64) -> f64); 6] = [
                 ("level", &|_| 0.),
@@ -1798,7 +1823,7 @@ mod tests {
     #[test]
     fn a_rough_rows_top_wanders_by_a_tenth_of_its_height() {
         let set = clip_set(Species::ClipLane, 0.8, false);
-        let spec = Spec { species: Some(Species::ClipLane), trimmed: Some(false) };
+        let spec = Spec { species: Some(Species::ClipLane), trimmed: Some(false), whole: false };
         let mut ranges = Vec::new();
         for row in 0..6 {
             let n = 100. * f64::from(row) + 3.;
@@ -1814,7 +1839,7 @@ mod tests {
     #[test]
     fn a_short_tall_row_is_a_shrub_and_a_rows_ends_are_closed() {
         let set = clip_set(Species::ClipWild, 0.8, true);
-        let spec = Spec { species: Some(Species::ClipWild), trimmed: Some(false) };
+        let spec = Spec { species: Some(Species::ClipWild), trimmed: Some(false), whole: false };
         let round = &set.sections[0].capped.as_ref().unwrap().round;
         let short = set.place_line(&[[0., 0.], [4.5, 0.]], &[3.8, 3.8], &spec, &|_, _| Some(0.), &|_| true);
         assert!(short.len() == 1 && short[0].model == round, "{short:?}");
@@ -1829,7 +1854,7 @@ mod tests {
     #[test]
     fn a_line_under_a_metre_and_a_missing_species_give_nothing() {
         let set = set();
-        let spec = Spec { species: Some(Species::Hawthorn), trimmed: None };
+        let spec = Spec { species: Some(Species::Hawthorn), trimmed: None, whole: false };
         assert!(set.place_line(&[[0., 0.], [0.5, 0.]], &[2., 2.], &spec, &|_, _| Some(0.), &|_| true).is_empty());
         let hazel = Spec { species: Some(Species::Hazel), ..spec };
         assert!(set.place_line(&[[0., 0.], [9., 0.]], &[2., 2.], &hazel, &|_, _| Some(0.), &|_| true).is_empty());
