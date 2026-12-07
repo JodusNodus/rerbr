@@ -456,6 +456,8 @@ Mechanics in `scripted.rs` (helicopter, bird hit, incident) and `menu.rs` (servi
 
 ## Disc-less world and effects (ours, phase 4c, 2026-12-02)
 
+Superseded by the ElevenLabs set (below) for every voice but the siren and the fire; kept as the record of 4c.
+
 `CarBank::without_audio_dat` fills every non-contact, non-engine voice it left silent with our own embedded
 sounds (`sounds/CREDITS.md`, built by `scripts/make-discless-world.py`): Freesound CC0 previews where the voice
 is acoustic (wind, 7 birds, siren, helicopter hover loop, bonfire fire, VW starter cranking, two grunt screams),
@@ -469,6 +471,43 @@ of drive-tanner-damage, chase and cockpit, byte-identical base vs branch). Disc-
 `audio.dat`): base renders digital silence both cameras; branch plays wind/whine outside, cabin wind and gear
 clicks inside, plus the go beep (+31 dB in its 880 Hz band at the countdown's end), 16-18 birds and the gravel
 pops (`/tmp/discless-world/`). Loops wrap at 0.00xRMS (baked crossfades); renders are bit-reproducible.
+
+## Disc-less ElevenLabs set (ours, 2026-12-07, branch `sound/elevenlabs-set`)
+
+The user's ElevenLabs takes (46, 48 kHz stereo, `~/Projects/rerbr-sound-sources/elevenlabs/`, outside the repo;
+licence pending, `sounds/CREDITS.md`) replace the rejected disc-less fill. `scripts/make-elevenlabs-set.py` builds
+`sounds/elevenlabs/` (155 mono 16-bit 44.1 kHz WAVs, 6.8 MB) from `scripts/elevenlabs-set.tsv`, one row per file:
+cut, high/low-pass, shelf, playback rate, fades, loop end searched within 40 ms for the best match and crossfaded,
+level. Deterministic (rebuilt twice, same bytes).
+
+- Mapping (one take per voice set): tyre loops roll gravel/tarmac/snow and skid gravel/tarmac (skid snow is the
+  snow take at 1.15x, +5 dB above 900 Hz); wind (outside take), helicopter, transmission (955 Hz whine moved to
+  retail's 742 Hz) and turbo (600 Hz whistle moved to retail's 2 kHz: the mixer's pitch is a rate on the sample),
+  cooler; go (the countdown's long beep), ignition, blow-off, bird hit, 7 birds, 3 grunts; 3 gear changes, 13
+  driveshafts and 8 dog rings (one clunk / clank, pitch and sub-hit variants), 11 + 11 pops and 6 bangs (the 8 pops
+  of the antilag take), 18 squeaks (slices of two creaks), 20 gravel hits (stone spray: ticks and clusters, retail's
+  count); the ranged crashes, silent disc-less before (20 from the heavy-impact take, light to heavy). Our voices the
+  retail path shares get disc-less copies: splashes, brush, branches, bump-stop thuds (underbody hit), scrape,
+  heavy cabin rain, the wiper's wet strokes, the tarmac skid.
+- Old fill kept: siren (the take's wail is 1-2 dB over its own noise), engine fire (a sparse campfire crackle: 37 dB
+  crest, retail's is a -10 dBFS roar), rumble, wetness, off-road rattles, light cabin rain, wiper motor and dry
+  strokes, grass, wet road, glass splats. Takes with no voice: cabin wind (one wind wave plays in and out of the car),
+  outside rain (synthesised stream), forest ambience, spectators, handbrake, brake squeal, glass hit and crack,
+  thunder, whistle, camera shutter, stone hit (the stone spray is the gravel hits' one source).
+- Levels: loops and longer one-shots at retail's file RMS, the bump-stop thuds at peak -1, our shared voices at the
+  file they stand in for, all within 1 dB, through a look-ahead limiter (at most 8 dB by default). Retail's short
+  effects are clipped dense bursts the takes cannot reach: gear changes, pops, bangs, dog rings and driveshafts are
+  matched by the loudest 10 ms (or the retail file's length) with up to 15 dB of limiting, and still land under:
+  gear 2-3 -2.5 to -3 dB, pops -1 to -5.5, bangs -4.5 to -6.5, transmission -3.5 (whole-file RMS lower again).
+- Loops: every seam's sample step is 0.1-2.5x the steps around it, its level step and spectral flux rank under the
+  97th percentile of the loop's own (`--report`); doubled loops show no seam in a spectrogram.
+- `RERBR_OUR_SOUNDS=1` (`data::our_sounds`, read once): our set plays with `audio.dat` present; the install's
+  `.eng` engine, the car's filter, the amps and `Ingame.ini` distances stay, and the school's voice and the service
+  park still come from `audio.dat` (no replacement). The launcher's children inherit it.
+- With `audio.dat` and no switch the retail path is unchanged: SHA256-identical renders main against the branch
+  (60 s each: tanner-damage chase and cockpit, gravel impreza03 chase, wet corolla cockpit). With the switch the
+  mixes sit within 0.3 dB of retail (the engine leads); disc-less, the new set's mixes are within 1 dB of main's
+  fill (2-8 kHz share up to +5 dB in the car: brighter tyre and turbo loops). Listening set `/tmp/elevenlabs-set/listen/index.html` (not kept). Not judged by ear yet.
 
 ## FMOD cars (ours)
 
