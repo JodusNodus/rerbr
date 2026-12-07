@@ -1224,6 +1224,11 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
             };
             let filled = barriers::fill_hedges(&mut placements, &ways, &bare, &wanted);
             say!("barriers: {dropped} shrubs on walls and fences dropped, {filled} shrubs filled along hedges");
+            // Before the survey's rows: a PICC hedge line on the same hedge still stands (only the OSM way is named).
+            if let Some((_, e)) = edits.as_ref().filter(|(_, e)| !e.remove_osm.is_empty()) {
+                let (gone, shrubs) = barriers::drop_hedges(&mut placements, &mut ways, &e.remove_osm);
+                say!("edits: {gone} of {} named OSM hedge ways dropped with {shrubs} shrubs", e.remove_osm.len());
+            }
             if source == "osm+picc" {
                 let dir = a.picc.as_ref().ok_or("--barriers osm+picc needs --picc DIR")?;
                 let picc = crate::picc::read(dir)?;

@@ -627,6 +627,28 @@ pub fn fill_hedges(
     added
 }
 
+/// How far (m) from a surveyed hedge line its shrubs stand: the LiDAR scatters a hedge's returns about its line.
+const ON_HEDGE: f64 = 1.6;
+
+/// Drops the OSM hedge ways the edits' `remove_osm` names by id and the shrubs standing for them: their fill and the LiDAR's
+/// shrubs within [`ON_HEDGE`] of their lines. Understorey (`fill`) and ground cover shrubs stay; hand rows and the PICC rows
+/// stand later. A hand hedge's `covers` was the only way to take one, and it drew a row in its place (way 1319859333,
+/// Theux s2450); a `remove` disc cut hand rows too (finding 306).
+/// Returns how many ways and shrubs went.
+pub fn drop_hedges(placements: &mut Vec<TreePlacement>, ways: &mut Vec<Way>, ids: &[i64]) -> (usize, usize) {
+    let named = |w: &Way| w.kind == Barrier::Hedge && ids.contains(&w.id);
+    let gone: Vec<Way> = ways.iter().filter(|w| named(w)).cloned().collect();
+    ways.retain(|w| !named(w));
+    let before = placements.len();
+    placements.retain(|t| {
+        t.kind != Kind::Shrub
+            || t.fill
+            || t.cover != Default::default()
+            || !gone.iter().any(|w| w.line.windows(2).any(|s| distance([t.e, t.n], s[0], s[1]) <= ON_HEDGE))
+    });
+    (gone.len(), before - placements.len())
+}
+
 /// Stands each surveyed hedge line as an even row: the shrubs within [`ON_HEDGE`] m of it (the LiDAR scatters a hedge's
 /// returns about its line, and loose bushes do not chain into a row) are taken up and one stands every 1.2 m on the
 /// line where `wanted`, as high as the tallest taken within two stations (1.4 m where none stood). Fill and cover
@@ -638,7 +660,6 @@ pub fn stand_hedges(
     wanted: &dyn Fn(f64, f64) -> bool,
 ) -> (usize, usize) {
     const GAP: f64 = 1.2;
-    const ON_HEDGE: f64 = 1.6;
     let cell = |v: f64| (v / 2.).floor() as i64;
     let around = |p: [f64; 2]| {
         (cell(p[0]) - 1..=cell(p[0]) + 1).flat_map(move |x| (cell(p[1]) - 1..=cell(p[1]) + 1).map(move |y| (x, y)))
@@ -1508,6 +1529,24 @@ mod tests {
         assert_eq!(drop_shrubs(&mut placements, &mut ways), 5);
         assert_eq!(placements.len(), 6);
         assert_eq!(ways[0].height, Some(1.9));
+    }
+
+    #[test]
+    fn a_named_hedge_way_goes_with_its_shrubs_and_nothing_else() {
+        let mut ways = vec![
+            Way { id: 7, ..way(Barrier::Hedge, &[[0., 0.], [20., 0.]]) },
+            Way { id: 8, ..way(Barrier::Hedge, &[[0., 10.], [20., 10.]]) },
+            Way { id: 7, ..way(Barrier::Fence, &[[0., 20.], [20., 20.]]) },
+        ];
+        let mut placements = vec![shrub(5., 1.2, 1.4), shrub(5., 2.5, 1.4), shrub(5., 10., 1.4), shrub(5., 20., 1.)];
+        placements.push(TreePlacement { fill: true, ..shrub(9., 0.5, 1.) });
+        placements.push(TreePlacement { kind: Kind::Broadleaf, ..shrub(12., 0., 9.) });
+        let filled = fill_hedges(&mut placements, &ways[..1], &flat, &|_, _| true);
+        assert!(filled > 10);
+        assert_eq!(drop_hedges(&mut placements, &mut ways, &[7]), (1, filled + 1));
+        // The other hedge, the fence of the same id, the shrub 2.5 m off, the understorey and the tree stay.
+        assert_eq!(ways.iter().map(|w| w.id).collect::<Vec<_>>(), [8, 7]);
+        assert_eq!(placements.len(), 5);
     }
 
     #[test]

@@ -1157,6 +1157,10 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
 - `props` (`exact: true`: stand at (e, n), settled, warned within 0.5 m of the strip; sign, chevron, marker, lamp, logs, bales,
   bench, bollard, post_box, waste_basket, `model`; `yaw` = compass heading the front faces); `remove` discs (trees and shrubs of
   every source, grass by centre, generated props; `what` with `fences`, `walls` or `guardrails` cuts lines, `edits::clip_line`).
+- `remove_osm` (7 Dec): `{"remove_osm": [1319859333]}` drops the OSM hedge ways of these ids with the shrubs standing for
+  them: their fill and the plain LiDAR shrubs within 1.6 m of the line (`barriers::drop_hedges`, after the fill and before
+  the PICC rows). Understorey, ground cover, hand rows and a PICC line on the same hedge stay. Use it instead of rows of
+  `remove` discs, which cut hand hedges too (finding 306); the build logs `edits: N of M named OSM hedge ways dropped`.
 - Version 2 (a v1 file reads as v2): `building_edits`/`building_adds` (`to`, `yaw`, `size [w, d]`, `remove`, `eave` or `storeys`,
   `pitch`, `roof` slate|terracotta|fibre_cement|metal, `walls` stone|render|brick|cladding, `colour`; adds 10 x 8 m, 2 storeys,
   slate, 35°, stone), `tree_edits`/`tree_adds` (kind, `species` text, `height`, `crown`, `to`, `remove`; `tree_edits` `leaves` full, half or bare, every `tree_adds` tree full), `hedges` (line, height,

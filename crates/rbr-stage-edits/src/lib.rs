@@ -31,6 +31,8 @@
 //! - `hedges`: `{line: [[e, n], ...], type?, height?, width?, trimmed?}`: drops the generated shrubs within `width`
 //!   metres of the line, then stands a shrub every 1.2 m (0.9 trimmed) along it, `height` tall (default 1.8) and `width` wide
 //!   (default 1.2). `type` (hawthorn, beech, ...) is kept as text. `trimmed` makes the shrubs even.
+//! - `remove_osm`: `[way id, ...]`: the OSM hedge ways of these ids are dropped with their shrubs (their fill and the
+//!   LiDAR's within 1.6 m of the line); understorey, ground cover and hand rows stay.
 //! - `patches`: `{polygon: [[e, n], ...], ground: "lawn" | "pasture" | "gravel" | "dirt"}`: drops the verge grass and the
 //!   shrubs inside and draws the ground: `gravel` and `dirt` a tan or brown cover and the loose surface id of the yards
 //!   (`--yards`) under it, `lawn` and `pasture` a green tint (the surface stays the ground's).
@@ -114,6 +116,9 @@ pub struct Edits {
     pub tree_adds: Vec<TreeAdd>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hedges: Vec<Hedge>,
+    /// OSM hedge ways dropped by their id, with the shrubs standing for them (`remove_osm`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub remove_osm: Vec<i64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub patches: Vec<Patch>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -936,6 +941,7 @@ impl Edits {
             out.tree_edits.extend(e.tree_edits);
             out.tree_adds.extend(e.tree_adds);
             out.hedges.extend(e.hedges);
+            out.remove_osm.extend(e.remove_osm);
             out.patches.extend(e.patches);
             out.covers.extend(e.covers);
             out.trims.extend(e.trims);
@@ -1108,6 +1114,7 @@ mod tests {
                            {"e": 2, "n": 2, "class": "shrub", "remove": true}],
             "tree_adds": [{"e": 9, "n": 9, "kind": "shrub"}, {"e": 8, "n": 8}],
             "hedges": [{"line": [[0, 0], [10, 0]], "type": "beech", "trimmed": true}],
+            "remove_osm": [1319859333],
             "patches": [{"polygon": [[0, 0], [10, 0], [10, 10], [0, 10]], "ground": "gravel"}]
         }"##;
         let edits = Edits::from_json(text).unwrap();
@@ -1125,6 +1132,7 @@ mod tests {
         assert_eq!(edits.tree_adds[1].size(), (12., 4.));
         assert_eq!((edits.hedges[0].height, edits.hedges[0].width, edits.hedges[0].kind.as_str()), (1.8, 1.2, "beech"));
         assert_eq!(edits.patches[0].ground, Ground::Gravel);
+        assert_eq!(edits.remove_osm, [1319859333]);
         assert_eq!(Edits::from_json(&edits.to_json()).unwrap(), edits);
     }
 

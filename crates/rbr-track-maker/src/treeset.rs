@@ -128,6 +128,11 @@ const TALL_START: f64 = 0.5;
 /// lean with the crown, and a forest photo scan widened 1.9-2.2 times to a broad LiDAR crown stood as thick grey trunks
 /// leaning over the lane (Theux s3076 right: birch 2.2, ash 1.9), where the video has straight slim stems.
 const STEM_WIDTH: f64 = 1.3;
+/// The widest a long-bole model is drawn across against its own size at 1 (size times width; its height is the LiDAR's):
+/// its own lean grows with it. The forest photo models' tops stand 1.6-3.5 m off their foot at 26-34 m, and a 40 m LiDAR
+/// crown drew the forest ash 1.9 times across, its top 5-6 m out over the lane (Theux s3076-3110, conifers re-kinded
+/// broadleaf).
+const TALL_SPREAD: f64 = 1.3;
 /// A near model whose trunk triangles' median edge at the tree's size is over this (m) is drawn as cards: the trunk's
 /// triangle count does not grow with the tree, so its limbs read as flat slabs.
 pub const COARSE_EDGE: f64 = 0.5;
@@ -1409,6 +1414,8 @@ fn finish<'a>(
     // model enlarged to keep its top at that height, the crown starts at the kind's own share of it.
     let (size, sink) = crown_fit(t, entry, size, distant, wall);
     let width = width / (size / (t.height / entry.height)).max(1e-6);
+    let width =
+        if t.kind == Kind::Broadleaf && entry.crown_base >= TALL_BASE { width.min(TALL_SPREAD / size) } else { width };
     let position = [t.e, t.n, z - sink];
     let mut placed = Placed { model: &entry.key, position, size, width, angle };
     if entry.cards_only
@@ -5689,7 +5696,7 @@ mod tests {
     }
 
     #[test]
-    fn a_long_bole_model_is_not_widened_past_its_stem_width() {
+    fn a_long_bole_model_is_not_widened_past_its_stem_width_nor_its_tall_spread() {
         let dir = std::env::temp_dir().join("rbr-treeset-stem");
         let _ = std::fs::remove_dir_all(&dir);
         let (set, mut models) = treeset_models(&dir);
@@ -5697,21 +5704,25 @@ mod tests {
         let blocks = |_: &[[f64; 3]]| false;
         let ground = |_: f64, _: f64| Some(100.);
         // A 25 m broadleaf under a 20 m crown: the full model (11 m across at 15 m) would take the widest range.
-        let widths = |models: &Models| -> Vec<f64> {
+        let placed = |models: &Models| -> Vec<(f64, f64)> {
             (0..40)
                 .filter_map(|i| {
                     let t = tree(1000. + f64::from(i) * 37., 5000., 25., 20., Kind::Broadleaf);
                     set.place(&t, models, (1, false, false), false, Reach::First, &near, &blocks, &ground)
                 })
-                .map(|p| p.width)
+                .map(|p| (p.width, p.size))
                 .collect()
         };
-        assert!(widths(&models).iter().any(|&w| w > 2.), "{:?}", widths(&models));
+        let any = placed(&models);
+        assert!(any.iter().any(|&(w, _)| w > 2.) && any.iter().any(|&(w, s)| w * s > TALL_SPREAD), "{any:?}");
         for e in models.entries.iter_mut().filter(|e| e.kind == Kind::Broadleaf) {
             e.crown_base = TALL_BASE;
         }
-        let long = widths(&models);
-        assert!(!long.is_empty() && long.iter().all(|&w| w <= STEM_WIDTH), "{long:?}");
+        let long = placed(&models);
+        assert!(
+            !long.is_empty() && long.iter().all(|&(w, s)| w <= STEM_WIDTH && w * s <= TALL_SPREAD + 1e-9),
+            "{long:?}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
