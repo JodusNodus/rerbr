@@ -442,18 +442,53 @@ pub(crate) fn amps(data: &Data) -> Result<Amps, String> {
     Ok(Amps::read(&audio::parse_ini(&bytes).map_err(|e| format!("audio.ini: {e}"))?))
 }
 
+/// `RERBR_OUR_SOUNDS=1`: our embedded set plays the retail voices even with `audio.dat` present (ours; read once
+/// per process). The car's engine, its filter and the mix settings still come from the install
+/// ([`CarBank::load_with`]), as do the sounds with no replacement of ours: the rally school's voice
+/// (`Models::load_school`) and the service park's (`menu::MenuBank`).
+pub fn our_sounds() -> bool {
+    static OURS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *OURS.get_or_init(|| our_sounds_from(std::env::var_os("RERBR_OUR_SOUNDS").as_deref()))
+}
+
+/// The switch's value: set to `1`.
+fn our_sounds_from(value: Option<&std::ffi::OsStr>) -> bool {
+    value.is_some_and(|v| v == "1")
+}
+
 impl CarBank {
     /// Car `car`'s (the `Cars.ini` index, 0-7) sounds from `Root/audio.dat` and the amps ([`amps`]).
-    /// Without `audio.dat` (a disc-less setup) our embedded sounds fill the retail voices (tyre and contact
-    /// loops, stones, world, ambience and effects; [`ROLL_GRAVEL`], [`WIND`] et al.) with the FMOD bank playing the
-    /// engine and the built-in co-driver's countdown and damage calls ([`CoDriverBank::builtin`]).
+    /// Without `audio.dat` (a disc-less setup), or with [`our_sounds`], our embedded sounds fill the retail voices
+    /// (tyre and contact loops, stones, world, ambience and effects; [`ROLL_GRAVEL`], [`WIND`] et al.) with the FMOD
+    /// bank playing the engine and the built-in co-driver's countdown and damage calls ([`CoDriverBank::builtin`]).
     pub fn load(data: &Data, car: u32) -> Result<CarBank, String> {
+        Self::load_with(data, car, our_sounds())
+    }
+
+    /// [`load`](Self::load) with the switch given: `ours` plays our set with `audio.dat` present, keeping the
+    /// install's engine (`.eng`, for retail cars without an FMOD bank), the car's filter and the mix settings.
+    pub fn load_with(data: &Data, car: u32, ours: bool) -> Result<CarBank, String> {
         let Some(path) = data.audio_dat() else {
             eprintln!("sound: no Root/audio.dat: our embedded sounds play the retail voices");
             return Self::without_audio_dat(data);
         };
         let dat = AudioDat::open(&path)?;
-        CarBank::from_dat(&dat, car, amps(data)?, rbr_formats::ngp::load(data)?.road_surfaces.clone())
+        let retail = CarBank::from_dat(&dat, car, amps(data)?, rbr_formats::ngp::load(data)?.road_surfaces.clone())?;
+        if !ours {
+            return Ok(retail);
+        }
+        eprintln!("sound: our set (RERBR_OUR_SOUNDS)");
+        Ok(CarBank {
+            road_surfaces: retail.road_surfaces,
+            engine: retail.engine,
+            car: retail.car,
+            gains: retail.gains,
+            world_gains: retail.world_gains,
+            scripted_gains: retail.scripted_gains,
+            effect_gains: retail.effect_gains,
+            distances: retail.distances,
+            ..Self::without_audio_dat(data)?
+        })
     }
 
     /// The bank of our embedded sounds (see [`load`]).
@@ -728,6 +763,34 @@ mod tests {
             + OFFROAD.iter().map(|b| b.len()).sum::<usize>()
             + GRUS.iter().map(|b| b.len()).sum::<usize>();
         assert!(bytes < 3 * 1048576, "contact voices {bytes} bytes over 3 MB");
+    }
+
+    #[test]
+    fn our_sounds_is_switched_by_a_one() {
+        assert!(our_sounds_from(Some("1".as_ref())));
+        assert!(!our_sounds_from(Some("0".as_ref())));
+        assert!(!our_sounds_from(Some("".as_ref())));
+        assert!(!our_sounds_from(None));
+    }
+
+    /// With the install and the switch, our set plays the retail voices; the engine stays the install's.
+    #[test]
+    fn with_the_switch_our_set_plays_over_the_install() {
+        let Some(data) = rbr_formats::data::Data::from_env() else { return };
+        if data.audio_dat().is_none() {
+            return;
+        }
+        let retail = CarBank::load_with(&data, 0, false).expect("retail bank");
+        let ours = CarBank::load_with(&data, 0, true).expect("our bank");
+        let embedded = |bytes| Wave::decode(bytes).unwrap();
+        assert_eq!(ours.wind, embedded(WIND));
+        assert_eq!(ours.transmission, embedded(TRANSMISSION));
+        assert_eq!(ours.surfaces[1][1], embedded(DISCLESS_SKID_TARMAC));
+        assert_eq!(ours.ranged.len(), RANGED.len());
+        assert_ne!(ours.wind, retail.wind);
+        assert!(!ours.engine.banks.is_empty());
+        assert_eq!(ours.engine.banks.len(), retail.engine.banks.len());
+        assert_eq!(ours.car.engine, retail.car.engine);
     }
 
     /// Disc-less, the built-in co-driver says the countdown's one to three and every damage call.
