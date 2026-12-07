@@ -996,6 +996,15 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   Bare and half crowns grow a twig dome (`twighaze`: branchlets plus single-ribbon tufts at the dropped cards' places, drawn after the grade in
   a fixed mid grey-brown `TWIG_TONE`); bare atlases are halved. Colour (olive/yellow/orange 40/40/20) and the bare list are manifest data. Each extra
   entry or variant is its own atlas (about 4-8 MB): keep the lists short.
+- Near view (7 Dec, findings 291, 293d, 295a, 296a/b): a broadleaf of `SMALL_CROWN` 8 m or more in the first row
+  (`Reach::First`), not a hedgerow's, takes no bare weight (full or half; a bare stand's turn half): the roll drew giants
+  by the road as bare grey trunks where the video has green crowns (Chevron s8070, s8523 left, s10472 right; Theux
+  s2700-2830). Bare broadleaves within 14 m before -> after: Theux 2.6-3.2 82 -> 23 of 354, Chevron 10.3-11.1 113 -> 16
+  of 478, Chevron 8.0-8.6 124 -> 61 of 530 (the rest small crowns and hedgerows). A long-bole model (`TALL_BASE`) is
+  drawn at most `STEM_WIDTH` 1.3 times its own width: the width scales its trunk and lean too, and the forest scans
+  widened 1.9-2.2 to a broad LiDAR crown stood as thick grey leaning trunks (Theux s3076 right); width over 1.3 within
+  14 m 75 -> 45, 94 -> 19, 109 -> 43. Sheet /tmp/spa26/bough/leaf.jpg. A hand `kind: conifer` on a 32.9 m LiDAR
+  broadleaf (Theux s2828) draws a spruce; the s2758 "claw-rooted oak" (finding 296b) was not reproduced.
 - Twig domes by range: near crowns (5-25 m) get finer, more branchlets, zigzag tufts (strips, 45 % of the tufts) in a dark flank-lit tone; the twig part's normals lean out
   along the flank (straight-up normals took the whole sky and the twigs read cream); reduced (mid-range) domes are 0.8 x twigs at 2 x width in a mid tone;
   a wood-only bare model (a scan with no leaf cards) grows twigs from its upper limbs (it stood as a snag). Objects.zip +6 % per piece.
