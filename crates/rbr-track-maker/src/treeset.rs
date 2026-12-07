@@ -107,6 +107,11 @@ pub const BROADLEAF_WIDTH_RANGE: (f64, f64) = (0.5, 2.2);
 /// the crown regions of a stand tile the canopy and a solitary tree's is the whole of its spread, where the video's oaks
 /// and ashes are 0.7-1 of their height across, ours 0.4 (Chevron 6.5 km: 20 m, radius 4-7).
 pub const FIELD_CROWN_GAIN: f64 = 1.25;
+/// A closed wood's broadleaf in the first row by the road ([`FIRST_ROW`]), this tall (m) or more, is drawn this much wider
+/// again: the LiDAR's crown regions tile the canopy up to the lane's edge and leave the lane itself open to the sky,
+/// where the onboard's forest lanes run under a closed roof (Theux 0.9-1.4 km, 2.0-2.2 km).
+const TUNNEL_GAIN: f64 = 1.35;
+const TUNNEL_FROM: f64 = 12.;
 /// A filler broadleaf's crown gain: the woods' canopy closes over the slopes.
 const FILL_CROWN_GAIN: f64 = 1.3;
 /// A tall broadleaf (m) is a mature stand's: a bare bole to about half its height ([`TALL_START`]) in the video, so it takes
@@ -2992,6 +2997,14 @@ impl Models {
                 }
                 if t.kind == Kind::Broadleaf && first_row(t) == Reach::Distant {
                     grown.crown_radius *= DISTANT_GAIN;
+                }
+                // A closed wood's first row reaches over the lane: the crowns of both sides meet overhead.
+                if t.kind == Kind::Broadleaf
+                    && first_row(t) == Reach::First
+                    && t.height >= TUNNEL_FROM
+                    && woods(t) >= CLOSED_WOOD
+                {
+                    grown.crown_radius *= TUNNEL_GAIN;
                 }
                 // A trim clamps the drawn height after every other edit, whatever the shrub's source; trees stand as placed.
                 if let Some(x) = trim {
