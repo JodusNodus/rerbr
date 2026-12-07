@@ -2735,7 +2735,8 @@ impl Models {
             }
             // The species a trimmed hand hedge names, else a stub's kin, else by the row's hash.
             let species = row.used.first().and_then(|&k| named[k]).or(if n >= rows { kins[n - rows] } else { None });
-            let spec = Spec { species, trimmed: Some(neat) };
+            let whole = row.used.first().is_some_and(|&k| points[k].own != 0);
+            let spec = Spec { species, trimmed: Some(neat), whole };
             if n < rows && species.is_none() && neat {
                 untyped[0] += 1;
                 untyped[1] += usize::from(!hedgeset::kept_kind(hash(row.line[0][0], row.line[0][1])));

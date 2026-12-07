@@ -24,6 +24,10 @@ const PROFILE: [(f32, f32); 6] = [(1.0, 0.0), (1.0, 0.45), (1.0, 0.86), (0.88, 0
 /// ground's bumps between them and over the lower side of a bank without it.
 pub const SKIRT: f32 = 0.8;
 const NORMALS: [(f32, f32); 6] = [(1., 0.), (1., 0.05), (1., 0.1), (0.7, 0.7), (0.3, 0.95), (0., 1.)];
+/// A clipped hedge's profile and normals: its shoulders round over from 0.72 of the height, not 0.86. At 0.86 a trimmed
+/// row drew a hard flat-topped box; the video's clipped rows have a rounded top (Theux 9.35 km s6638 left, finding 304).
+const CLIP_PROFILE: [(f32, f32); 6] = [(1.0, 0.0), (1.0, 0.45), (1.0, 0.72), (0.9, 0.88), (0.6, 0.97), (0.0, 1.0)];
+const CLIP_NORMALS: [(f32, f32); 6] = [(1., 0.), (1., 0.05), (1., 0.15), (0.8, 0.6), (0.4, 0.92), (0., 1.)];
 /// Body stations a metre (with the tips', as many a section as the 4 a metre it had without them).
 const PER_METRE: f32 = 3.8;
 /// Share of a section's length at an open end that reaches into its neighbour (`hedgeset` lays the rest end to end), drawn
@@ -59,7 +63,8 @@ const OPEN_SWING: f32 = 0.45;
 /// a clipped face's, a few centimetres: its edges round off by about 0.1 m, its top stays flat.
 const LUMP: f32 = 0.07;
 const ROUGH_LUMP: f32 = 1.5;
-const CLIP_LUMP: f32 = 0.025;
+/// A clipped face's: 0.025 m drew a ruler-straight top; the video's trimmed tops wobble by about a hand (Theux s6638 left).
+const CLIP_LUMP: f32 = 0.06;
 /// The lumps' waves: (radians a metre along, radians a unit up, share).
 const LUMPS: [(f32, f32, f32); 3] = [(7.3, 5., 0.5), (13.1, -9., 0.3), (23., 17., 0.2)];
 /// Bare sprigs and crowns a metre over a rough hedge's top, at least (at `shag` 1).
@@ -79,7 +84,7 @@ const WEIGHTS: [f32; 4] = [0.4, 0.3, 0.2, 0.1];
 /// rough row read as a painted wall with a ruler-straight top and vertical faces (Theux 8.26 and 8.58 km, round 2); the
 /// video's grown-out rows wander by a few decimetres, lean and billow out (Theux 8.58 km, Chevron 4.72 km).
 const TOP_ROUGH: f32 = 0.1;
-const TOP_CLIP: f32 = 0.012;
+const TOP_CLIP: f32 = 0.03;
 const DEPTH_SWAY: f32 = 0.08;
 const LEAN: f32 = 0.06;
 const LEAN_ROUGH: f32 = 0.2;
@@ -280,10 +285,11 @@ pub fn part(
     let mut ring: Vec<(f32, f32, f32, f32)> = Vec::new(); // z, y (unit), nz, ny
                                                           // The foot is the skirt's, below the base.
     let below = |y: f32| if y > 0. { y } else { -SKIRT / height };
-    for (&(d, y), &(nz, ny)) in PROFILE.iter().zip(&NORMALS) {
+    let (profile, normals) = if shag <= 0. { (&CLIP_PROFILE, &CLIP_NORMALS) } else { (&PROFILE, &NORMALS) };
+    for (&(d, y), &(nz, ny)) in profile.iter().zip(normals) {
         ring.push((-d * half_unit, below(y), -nz, ny));
     }
-    for (&(d, y), &(nz, ny)) in PROFILE.iter().zip(&NORMALS).rev().skip(1) {
+    for (&(d, y), &(nz, ny)) in profile.iter().zip(normals).rev().skip(1) {
         ring.push((d * half_unit, below(y), nz, ny));
     }
     let middle = PROFILE.len() - 1;
@@ -431,10 +437,22 @@ pub fn part(
                 yy + ny * lump / height,
                 z * f_depth * d_mul + (nz * (lump + bulge) + lean * y * y) * 2. / length,
             ]);
-            // Half true, half up: foliage is lit as a mass, not as a plank.
+            // Half true, half up: foliage is lit as a mass, not as a plank. A clipped face's normal also leans with its
+            // lumps' slope, along and up, so the sun lights it in patches: with the profile's alone its face was one flat
+            // tone (Theux s6638, finding 304).
             let n = [0., 0.5 * ny + 0.5, 0.5 * nz];
-            let l = (n[1] * n[1] + n[2] * n[2]).sqrt().max(1e-6);
-            p.normals.push([0., n[1] / l, n[2] / l]);
+            let n = if shape.shag > 0. {
+                n
+            } else {
+                let (e, ramp) = (0.01, y.clamp(0., 0.3) / 0.3 * (0.6 + 0.4 * ny) * lump_m);
+                let along = ramp * (lumps(c + e, y, side) - lumps(c - e, y, side)) / (2. * e * core_m.max(1e-3));
+                let up = ramp * (lumps(c, y + e, side) - lumps(c, y - e, side)) / (2. * e * height);
+                // Up the face: the profile's tangent on this side.
+                let (tz, ty) = if nz < 0. { (ny, -nz) } else { (-ny, nz) };
+                [-along, n[1] - up * ty, n[2] - up * tz]
+            };
+            let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(1e-6);
+            p.normals.push([n[0] / l, n[1] / l, n[2] / l]);
             let u = match fold {
                 None => u_at(t),
                 Some([from, way, along, round]) => {
@@ -815,6 +833,28 @@ mod tests {
                     assert!(top <= height + 0.1 && top >= height * 0.95, "{height} {seed}: {top}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn a_clipped_top_rounds_over_and_its_face_leans_with_its_lumps() {
+        let pic = plain_picture();
+        let face = FACE.1 as f32 / PICTURE.1 as f32;
+        for (height, depth) in [(1.4, 1.2), (3.4, 1.5)] {
+            let p = part(&pic, 2, 4., height, depth, Ends::Open, [1, 1], 0., 0.);
+            let m = metres(&p, [4., height]);
+            let hull: Vec<usize> = (0..m.len()).filter(|&i| p.uvs[i][1] <= face && m[i][0].abs() < 1.8).collect();
+            let wide =
+                |lo: f32| hull.iter().filter(|&&i| m[i][1] > lo * height).map(|&i| m[i][2].abs()).fold(0., f32::max);
+            // Above 0.8 of the height the shoulders have drawn in (at 0.86 the old profile was still the full depth).
+            assert!(wide(0.8) < 0.95 * wide(0.), "{height}: {} of {}", wide(0.8), wide(0.));
+            // The face's normals lean along the row with its lumps: lit in patches, not one tone.
+            let along: Vec<f32> = hull.iter().map(|&i| p.normals[i][0].abs()).collect();
+            let leaning = along.iter().filter(|&&x| x > 0.05).count() as f32 / along.len() as f32;
+            assert!(leaning > 0.3, "{height}: {leaning}");
+            // A rough section's are the profile's alone.
+            let rough = part(&pic, 2, 4., height, depth, Ends::Open, [1, 1], 0.5, 0.);
+            assert!(rough.normals.iter().zip(&rough.uvs).filter(|(_, uv)| uv[1] <= face).all(|(n, _)| n[0] == 0.));
         }
     }
 
