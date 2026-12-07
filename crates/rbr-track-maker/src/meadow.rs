@@ -584,7 +584,7 @@ const TALL_FROM: f64 = 0.25;
 /// Pasture's fine share, its tussock patches' and the slow noise over which they lie (about a tenth of the field). At
 /// 0.97 a tall tuft stood every metre or so (the renderer keeps a tall pick at twice its row's share, six tries) and the
 /// field read as rough (Theux 7.63 km left): the roadside's low tufts are the verge tufts' (`grass::place`).
-const PASTURE: (f32, f32, f32) = (1., 0.45, 0.68);
+const PASTURE: (f32, f32, f32) = (1., 0.45, 0.6);
 
 /// The rank verge: tall tufts to the first metres off the paved strip, short sward from the second.
 const RANK: (f32, f32) = (3., 8.);
@@ -1166,7 +1166,7 @@ const CELL_METRES: f32 = 0.17;
 /// grass 0.08 to 0.12 m high with the ground's own grass between the clumps (at 1.2 the 0.14 to 0.2 m sward stood as a
 /// rough meadow on every pasture and lawn, where the video's are cropped: Theux 7.6-7.9 km,
 /// /tmp/spa26/sward/sward3-theux14.jpg).
-const FULLER: (f32, f32) = (2.0, 0.7);
+const FULLER: (f32, f32) = (2.0, 0.95);
 /// The renderer widens its cards by this much against their cell (`FX_WIDEN`): the atlas's cells are square, so a piece's
 /// width multiple takes it back.
 const WIDEN: f32 = 1.8;
