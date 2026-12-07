@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Build the disc-less tyre/contact voices for rbr-sound from CC0/CC BY 4.0 sources.
 
+Superseded by `scripts/make-elevenlabs-set.py` (the ElevenLabs set) for the rolling and skid loops and the gravel
+hits; this script still builds the rumble, the wetness and the off-road rattles and writes only those (`KEEP`).
+
 Reads the Freesound HQ preview MP3s from --src (a throwaway download dir, never the
 repo; see the SOURCES table) and writes mono 16-bit 44100 Hz WAVs to --out
 (crates/rbr-sound/sounds). Deterministic: no randomness, fixed cut ranges.
@@ -23,6 +26,7 @@ import wave
 import numpy as np
 
 SR = 44100
+KEEP = {"rumble", "wetness"} | {f"offroad{k}" for k in range(1, 8)}  # the files still embedded from this script
 
 # Retail RMS targets (dBFS), measured from audio.dat (contact_rms example, 2026-12-02):
 # NormalGravel -11.6, SkidGravel -9.7, NormalTarmac -14.9, SkidTarmac -7.9 (kept as
@@ -263,6 +267,8 @@ def main():
     total = 0
     print(f"{'file':<14} {'dur':>6} {'RMS':>7} {'peak':>6} {'specpk':>7} {'bytes':>8}")
     for name, (x, target) in files.items():
+        if name not in KEEP:
+            continue
         path = os.path.join(args.out, name + ".wav")
         write_wav(path, x)
         size = os.path.getsize(path)

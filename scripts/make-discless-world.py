@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Phase 4c: the disc-less world's sounds.
 
+Superseded by `scripts/make-elevenlabs-set.py` (the ElevenLabs set) for every voice but the siren and the fire,
+which this script still builds; it writes only those two (`KEEP`), the other voices are still made so the seeded
+ones keep their numbers.
+
 Builds every non-contact, non-engine voice `CarBank::without_audio_dat` left
 silent, from Freesound HQ previews (CC0 1.0, no login needed) and from
 procedural synthesis where that sounds as good (tonal/mechanical voices),
@@ -36,6 +40,7 @@ RNG = np.random.default_rng(0x4C44)
 SRC = os.environ.get("SRC", "/tmp/discless-src/dl")
 SND = os.environ.get("SND", "crates/rbr-sound/sounds")
 DBFS = 20 * np.log10(32768)  # measured retail RMS values are in raw-sample dB
+KEEP = {"siren.wav", "fire.wav"}  # the files still embedded from this script
 
 
 def read_seg(name, t0, t1):
@@ -122,6 +127,8 @@ def fft_filter(x, low=None, high=None, order=2.0):
 
 
 def write(name, x, target):
+    if name not in KEEP:
+        return
     x = np.asarray(x, dtype=np.float64)
     r = rms_dbfs(x)
     p = peak_dbfs(x)

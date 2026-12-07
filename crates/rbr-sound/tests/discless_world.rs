@@ -1,5 +1,5 @@
-//! The disc-less bank (`CarBank::without_audio_dat`, phase 4c): every filled voice
-//! plays, the out-of-scope and unfound ones stay silent. Needs no install: the
+//! The disc-less bank (`CarBank::without_audio_dat`, phase 4c and the ElevenLabs set): every filled
+//! voice plays. Needs no install: the
 //! `Data` sits on an empty dir, so `audio.dat` is missing.
 
 use rbr_formats::data::Data;
@@ -52,16 +52,21 @@ fn the_discless_bank_plays_the_world_and_effects() {
     assert!(bank.bangs.iter().all(sounding));
     assert!(sounding(&bank.fire));
     assert!(sounding(&bank.cooler));
-    assert_eq!(bank.grus.len(), 14);
+    assert_eq!(bank.grus.len(), 20);
     assert!(bank.grus.iter().all(sounding));
+    // Our set's in-car stones and cockpit rattle (the retail bank has neither).
+    assert_eq!(bank.grus_inside.len(), 20);
+    assert!(bank.grus_inside.iter().all(sounding));
+    assert!(sounding(&bank.cabin_rattle));
     assert_eq!(bank.squeaks.len(), 18);
     assert!(bank.squeaks.iter().all(sounding));
     // The 1.02 wiper timer path reads the bank's array (the glass path has its own).
     assert!(bank.wiper.iter().all(sounding));
-    // Screams grunt; the ranged crashes stay silent (no clean source, size budget).
-    assert_eq!(bank.screams.len(), 2);
+    // Screams grunt; the ranged crashes play, light to heavy.
+    assert_eq!(bank.screams.len(), 3);
     assert!(bank.screams.iter().all(sounding));
-    assert!(bank.ranged.is_empty());
+    assert_eq!(bank.ranged.len(), 20);
+    assert!(bank.ranged.iter().all(sounding));
     // Every filled voice sits in a sane level band (retail voices measure -24 to -6 dBFS).
     let filled: Vec<&Wave> = [&bank.wind, &bank.siren, &bank.helicopter, &bank.bird_hit, &bank.go]
         .into_iter()
@@ -75,11 +80,14 @@ fn the_discless_bank_plays_the_world_and_effects() {
         .chain(&bank.bangs)
         .chain([&bank.fire, &bank.ignition, &bank.cooler])
         .chain(&bank.grus)
+        .chain(&bank.grus_inside)
+        .chain([&bank.cabin_rattle])
         .chain(&bank.squeaks)
         .chain(&bank.screams)
+        .chain(&bank.ranged)
         .chain(&bank.wiper)
         .collect();
-    assert_eq!(filled.len(), 5 + 7 + 3 + 3 + 13 + 8 + 11 + 11 + 6 + 3 + 14 + 18 + 2 + 3);
+    assert_eq!(filled.len(), 5 + 7 + 3 + 3 + 13 + 8 + 11 + 11 + 6 + 3 + 20 + 20 + 1 + 18 + 3 + 20 + 3);
     for w in filled {
         let level = dbfs(w);
         assert!((-30.0..-3.0).contains(&level), "level {level:.1} dBFS");

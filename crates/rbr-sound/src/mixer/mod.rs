@@ -164,6 +164,8 @@ struct Banks {
     birds: Vec<Arc<Wave>>,
     bird_hit: Vec<Arc<Wave>>,
     grus: Vec<Arc<Wave>>,
+    /// Ours: the gravel hits heard in the car (`data::CarBank::grus_inside`), empty but in our set.
+    grus_inside: Vec<Arc<Wave>>,
     squeaks: Vec<Arc<Wave>>,
     bottomings: Vec<Arc<Wave>>,
     /// Ours: the embedded puddle splashes (`tyre::Water`) and branch hits (`crate::verge`).
@@ -403,7 +405,7 @@ type Bank<'a> = (&'a [Arc<Wave>], usize, Place, Option<Family>);
 impl Mixer {
     pub fn new(bank: &CarBank, rate: u32, volume: f32) -> Mixer {
         let voice = |wave: &Wave| LoopVoice { wave: Arc::new(seamless(wave)), pitch: 1.0, ..LoopVoice::default() };
-        let loops = BTreeMap::from([
+        let mut loops = BTreeMap::from([
             (Loop::Gearbox, voice(&bank.transmission)),
             (Loop::Diff, voice(&bank.transmission)),
             (Loop::Turbo, voice(&bank.turbo)),
@@ -417,6 +419,10 @@ impl Mixer {
             (Loop::Scrape, voice(&bank.scrape)),
             (Loop::Slide, voice(&bank.surfaces[0][1])),
         ]);
+        // Ours, our set only: without the sample there is no voice, so the retail mix stays as it was.
+        if !bank.cabin_rattle.samples.is_empty() {
+            loops.insert(Loop::CabinRattle, voice(&bank.cabin_rattle));
+        }
         let materials = [Material::Gravel, Material::Tarmac, Material::Snow];
         let banks = Banks {
             blow_off: shared(std::slice::from_ref(&bank.blow_off)),
@@ -428,6 +434,7 @@ impl Mixer {
             birds: shared(&bank.birds),
             bird_hit: shared(std::slice::from_ref(&bank.bird_hit)),
             grus: shared(&bank.grus),
+            grus_inside: shared(&bank.grus_inside),
             squeaks: shared(&bank.squeaks),
             bottomings: shared(&bank.bottomings),
             splashes: shared(&bank.splashes),
@@ -770,6 +777,10 @@ impl Mixer {
     /// [`Mixer::shot`] plays).
     fn bank_of(&self, shot: Shot) -> Option<Bank<'_>> {
         Some(match shot {
+            // Ours: in the car our set's own hits when it has them (still through the shell, `cabin_hit`).
+            Shot::Grus(i) if self.inside && !self.banks.grus_inside.is_empty() => {
+                (&self.banks.grus_inside, i, Place::Grus, None)
+            }
             Shot::Grus(i) => (&self.banks.grus, i, Place::Grus, None),
             Shot::Squeak(i) => (&self.banks.squeaks, i, Place::Default, None),
             Shot::Bottoming(i) => (&self.banks.bottomings, i, Place::Default, None),
@@ -930,7 +941,14 @@ impl Mixer {
             Loop::Grass | Loop::Brush => Some(Place::Tire),
             // Ours (`crate::impact`): at the car, as the impacts.
             Loop::Scrape | Loop::Slide => Some(Place::Ranged),
-            Loop::Engine | Loop::Wind | Loop::Siren | Loop::Helicopter | Loop::Grind | Loop::WiperMotor => None,
+            // Ours (`crate::rattle`): the cockpit rattle plays in the car only, 2D.
+            Loop::Engine
+            | Loop::Wind
+            | Loop::Siren
+            | Loop::Helicopter
+            | Loop::Grind
+            | Loop::WiperMotor
+            | Loop::CabinRattle => None,
         };
         let placed = place.map(|p| (self.placed(p), self.car_pan));
         // The wind heard in the car comes through the cabin, as the tyres' roar (ours); the scrape rings the shell as
@@ -1124,5 +1142,28 @@ mod tests {
         assert_eq!(software_gain(5.0, TIRE_DISTANCES), 1.0);
         assert_eq!(software_gain(25.0, TIRE_DISTANCES), 0.5);
         assert_eq!(software_gain(41.0, TIRE_DISTANCES), 0.0);
+    }
+
+    /// Our set's stones play in the car and the retail ones outside; the rattle has a voice in our set only.
+    #[test]
+    fn our_set_has_its_own_stones_in_the_car_and_the_rattle() {
+        let Some(data) = rbr_formats::data::Data::from_env() else { return };
+        let bank = CarBank::load_with(&data, 0, true).unwrap();
+        let mut mixer = Mixer::new(&bank, 44_100, 1.0);
+        assert!(mixer.loops.contains_key(&Loop::CabinRattle));
+        let hit = Command::Hit { shot: Shot::Grus(3), gain: 1.0, pitch: 1.0, distance: 0.0 };
+        let played = |mixer: &mut Mixer| {
+            mixer.playing.clear();
+            mixer.apply(&[hit]);
+            mixer.playing.last().map(|p| p.wave.clone()).unwrap()
+        };
+        assert!(Arc::ptr_eq(&played(&mut mixer), &mixer.banks.grus[3]));
+        mixer.apply(&[Command::Inside(true)]);
+        assert!(Arc::ptr_eq(&played(&mut mixer), &mixer.banks.grus_inside[3]));
+        if data.audio_dat().is_some() {
+            let retail = Mixer::new(&CarBank::load_with(&data, 0, false).unwrap(), 44_100, 1.0);
+            assert!(!retail.loops.contains_key(&Loop::CabinRattle));
+            assert!(retail.banks.grus_inside.is_empty());
+        }
     }
 }

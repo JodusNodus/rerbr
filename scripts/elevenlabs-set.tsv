@@ -1,0 +1,168 @@
+# The ElevenLabs set: one row per output file in crates/rbr-sound/sounds/elevenlabs/ (scripts/make-elevenlabs-set.py).
+# Times in s of the take, filters in Hz, fades and crossfades in ms; pitch is the playback rate; target dBFS by level (rms, win:S, peak).
+out	source	start	end	kind	level	target	limit	hp	lp	shelf	pitch	fade_in	fade_out	xfade	flatten	voice
+roll_gravel.wav	roll_gravel_01.wav	3	7	loop	rms	-11.6		40						200	500	TIRE::SURFACES NormalGravel
+skid_gravel.wav	skid_gravel_01.wav	2.4	3.7	loop	rms	-9.7		40						150	200	TIRE::SURFACES SkidGravel
+roll_tarmac.wav	roll_tarmac_cabin_01.wav	2	6	loop	rms	-14.9		40						200	500	TIRE::SURFACES NormalTarmac
+roll_snow.wav	roll_snow_01.wav	7.5	9.7	loop	rms	-12.6		40						200	500	TIRE::SURFACES NormalSnow
+skid_snow.wav	roll_snow_01.wav	3	5.1	loop	rms	-9.9		60		900:5	1.15			200	500	TIRE::SURFACES SkidSnow (from the rolling take, 1.15x, +5 dB above 900 Hz)
+wind.wav	outside_wind_01.wav	4	8	loop	rms	-17.8		30						300	800	AMBIENTFX wind
+helicopter.wav	helicopter_01.wav	12.5	15.5	loop	rms	-18.8		30						150	500	heli_g
+transmission.wav	transmission_whine_01.wav	2	3.4	loop	rms	-6.4	12	400	6000		0.777			120	400	CAR::TRANSMISSION Transmission (955 Hz whine to retail's 742 Hz)
+turbo.wav	turbo_whistle_01.wav	2	7	loop	rms	-19.3		200			3.33			120	300	CAR::OTHER Turbo (600 Hz whistle to retail's 2 kHz)
+cooler.wav	steam_01.wav	2	6	loop	rms	-11.3		250		4000:6				150	400	Effects cooler.wav (the broken cooler's hiss)
+grass.wav	grass_01.wav	1.5	6.5	loop	rms	-16.5		250						200	500	verge patter, Loop::Grass (ours, -16.5 as the old grass.wav)
+cabin_rattle.wav	cabin_rattle_01.wav	6	12	loop	rms	-20.0		150						200	500	cockpit rattle, Loop::CabinRattle (ours, new)
+brush.wav	brush_01.wav	6	10	loop	rms	-16.5		60						200		verge brush, Loop::Brush (ours, -16.5 as the old brush.wav)
+go.wav	countdown_01.wav	3.99	4.41	shot	rms	-12.2						5	30			SFX::INGAME GO
+ignition.wav	starter_01.wav	0.19	1.47	shot	rms	-22.5		60				5	200			CAR::IGNITION
+blow_off.wav	blow_off_01.wav	0.095	0.3	shot	rms	-21.4		300				3	120			CAR::OTHER Valve
+bird_hit.wav	bird_hit_01.wav	0.04	0.29	shot	win:0.01	-4.2		50				3	80			IMPACT::VARIOUS birdhit
+gear1.wav	gear_shift_01.wav	4.09	4.35	shot	rms	-13.6		60				1	60			CAR::TRANSMISSION GearChange1
+gear2.wav	gear_shift_01.wav	5.888	6.04	shot	win:0.01	-2.9	15	60				1	40			GearChange2
+gear3.wav	gear_shift_01.wav	3.1	3.21	shot	win:0.01	-3.2	15	60				1	30			GearChange3
+driveshaft1.wav	drivetrain_clunk_01.wav	8.383	8.503	shot	win:0.032	-6.8		40				1	50			CAR::DRIVESHAFT DS1
+driveshaft2.wav	drivetrain_clunk_01.wav	8.383	8.4934	shot	win:0.038	-8.7		40			0.92	1	50			CAR::DRIVESHAFT DS2
+driveshaft3.wav	drivetrain_clunk_01.wav	8.383	8.5126	shot	win:0.043	-8.5		40			1.08	1	50			CAR::DRIVESHAFT DS3
+driveshaft4.wav	drivetrain_clunk_01.wav	8.383	8.485	shot	win:0.044	-7.6		40			0.85	1	50			CAR::DRIVESHAFT DS4
+driveshaft5.wav	drivetrain_clunk_01.wav	8.383	8.521	shot	win:0.037	-8.0		40			1.15	1	50			CAR::DRIVESHAFT DS5
+driveshaft6.wav	drivetrain_clunk_01.wav	8.383	8.4982	shot	win:0.039	-6.6		40			0.96	1	50			CAR::DRIVESHAFT DS6
+driveshaft7.wav	drivetrain_clunk_01.wav	8.383	8.5078	shot	win:0.044	-7.7		40			1.04	1	50			CAR::DRIVESHAFT DS7
+driveshaft8.wav	drivetrain_clunk_01.wav	8.383	8.4886	shot	win:0.038	-7.1		40			0.88	1	50			CAR::DRIVESHAFT DS8
+driveshaft9.wav	drivetrain_clunk_01.wav	8.383	8.5174	shot	win:0.041	-7.7		40			1.12	1	50			CAR::DRIVESHAFT DS9
+driveshaft10.wav	drivetrain_clunk_01.wav	8.383	8.4958	shot	win:0.043	-7.2		40			0.94	1	50			CAR::DRIVESHAFT DS10
+driveshaft11.wav	drivetrain_clunk_01.wav	8.383	8.5102	shot	win:0.04	-7.4		40			1.06	1	50			CAR::DRIVESHAFT DS11
+driveshaft12.wav	drivetrain_clunk_01.wav	8.383	8.491	shot	win:0.044	-7.7		40			0.9	1	50			CAR::DRIVESHAFT DS12
+driveshaft13.wav	drivetrain_clunk_01.wav	8.383	8.515	shot	win:0.048	-7.8		40			1.1	1	50			CAR::DRIVESHAFT DS13
+dogring1.wav	dog_ring_01.wav	2.2935	2.3535	shot	win:0.01	-13.1	12	200				0.5	40			CAR::DOGRINGS DR1
+dogring2.wav	dog_ring_01.wav	2.385	2.445	shot	win:0.01	-10.1	12	200				0.5	40			CAR::DOGRINGS DR2
+dogring3.wav	dog_ring_01.wav	2.5291	2.5891	shot	win:0.01	-10.6	12	200				0.5	40			CAR::DOGRINGS DR3
+dogring4.wav	dog_ring_01.wav	2.6035	2.6635	shot	win:0.01	-12.6	12	200				0.5	40			CAR::DOGRINGS DR4
+dogring5.wav	dog_ring_01.wav	2.6243	2.6843	shot	win:0.01	-10.2	12	200				0.5	40			CAR::DOGRINGS DR5
+dogring6.wav	dog_ring_01.wav	2.7841	2.8441	shot	win:0.01	-8.8	12	200				0.5	40			CAR::DOGRINGS DR6
+dogring7.wav	dog_ring_01.wav	2.2935	2.3607	shot	win:0.01	-9.7	12	200			1.12	0.5	40			CAR::DOGRINGS DR7
+dogring8.wav	dog_ring_01.wav	2.385	2.439	shot	win:0.01	-11.3	12	200			0.9	0.5	40			CAR::DOGRINGS DR8
+epop1.wav	antilag_pops_01.wav	0.668	0.758	shot	win:0.01	-9.7	15	40				0.5	45			CAR::EXHAUST Pop1
+epop2.wav	antilag_pops_01.wav	1.2272	1.3172	shot	win:0.01	-8.7	15	40				0.5	45			CAR::EXHAUST Pop2
+epop3.wav	antilag_pops_01.wav	1.5135	1.6035	shot	win:0.01	-10.5	15	40				0.5	45			CAR::EXHAUST Pop3
+epop4.wav	antilag_pops_01.wav	1.6751	1.7651	shot	win:0.01	-11.3	15	40				0.5	45			CAR::EXHAUST Pop4
+epop5.wav	antilag_pops_01.wav	1.9013	1.9913	shot	win:0.01	-7.9	15	40				0.5	45			CAR::EXHAUST Pop5
+epop6.wav	antilag_pops_01.wav	2.0891	2.1791	shot	win:0.01	-7.9	15	40				0.5	45			CAR::EXHAUST Pop6
+epop7.wav	antilag_pops_01.wav	2.311	2.401	shot	win:0.01	-8.1	15	40				0.5	45			CAR::EXHAUST Pop7
+epop8.wav	antilag_pops_01.wav	2.4498	2.5398	shot	win:0.01	-8.3	15	40				0.5	45			CAR::EXHAUST Pop8
+epop9.wav	antilag_pops_01.wav	0.668	0.749	shot	win:0.01	-9.5	15	40			0.9	0.5	45			CAR::EXHAUST Pop9
+epop10.wav	antilag_pops_01.wav	1.9013	2.0003	shot	win:0.01	-8.7	15	40			1.1	0.5	45			CAR::EXHAUST Pop10
+epop11.wav	antilag_pops_01.wav	1.6751	1.7579	shot	win:0.01	-6.7	15	40			0.92	0.5	45			CAR::EXHAUST Pop11
+pop1.wav	antilag_pops_01.wav	1.9013	2.0179	shot	win:0.01	-5.9	15	40			1.06	0.5	50			CARn::EXHAUSTNEW Pop1
+pop2.wav	antilag_pops_01.wav	1.5135	1.6169	shot	win:0.01	-9.1	15	40			0.94	0.5	50			CARn::EXHAUSTNEW Pop2
+pop3.wav	antilag_pops_01.wav	0.668	0.7846	shot	win:0.01	-8.0	15	40			1.06	0.5	50			CARn::EXHAUSTNEW Pop3
+pop4.wav	antilag_pops_01.wav	2.0891	2.1925	shot	win:0.01	-9.3	15	40			0.94	0.5	50			CARn::EXHAUSTNEW Pop4
+pop5.wav	antilag_pops_01.wav	2.4498	2.5664	shot	win:0.01	-9.7	15	40			1.06	0.5	50			CARn::EXHAUSTNEW Pop5
+pop6.wav	antilag_pops_01.wav	1.2272	1.3306	shot	win:0.01	-10.4	15	40			0.94	0.5	50			CARn::EXHAUSTNEW Pop6
+pop7.wav	antilag_pops_01.wav	2.311	2.4276	shot	win:0.01	-9.0	15	40			1.06	0.5	50			CARn::EXHAUSTNEW Pop7
+pop8.wav	antilag_pops_01.wav	1.6751	1.7917	shot	win:0.01	-8.4	15	40			1.06	0.5	50			CARn::EXHAUSTNEW Pop8
+pop9.wav	antilag_pops_01.wav	0.668	0.7714	shot	win:0.01	-6.7	15	40			0.94	0.5	50			CARn::EXHAUSTNEW Pop9
+pop10.wav	antilag_pops_01.wav	2.311	2.41	shot	win:0.01	-6.6	15	40			0.9	0.5	50			CARn::EXHAUSTNEW Pop10
+pop11.wav	antilag_pops_01.wav	1.2272	1.3482	shot	win:0.01	-7.6	15	40			1.1	0.5	50			CARn::EXHAUSTNEW Pop11
+bang1.wav	antilag_pops_01.wav	0.668	1.118	shot	win:0.01	-3.4	15	40				0.5	120			CAR::BANGS bang1
+bang2.wav	antilag_pops_01.wav	1.2272	1.8572	shot	win:0.01	-4.1	15	40				0.5	120			CAR::BANGS bang2
+bang3.wav	antilag_pops_01.wav	1.9013	2.4613	shot	win:0.01	-4.0	15	40				0.5	120			CAR::BANGS bang3
+bang4.wav	antilag_pops_01.wav	1.5135	2.1025	shot	win:0.01	-3.5	15	40			0.95	0.5	120			CAR::BANGS bang4
+bang5.wav	antilag_pops_01.wav	2.311	2.881	shot	win:0.01	-4.2	15	40				0.5	120			CAR::BANGS bang5
+bang6.wav	antilag_pops_01.wav	1.6751	2.1161	shot	win:0.01	-3.8	15	40			1.05	0.5	120			CAR::BANGS bang6
+squeak1.wav	suspension_squeak_01.wav	1.66	1.72	shot	rms	-24.4		700				8	30			CAR::SQUEEKS Sqe1
+squeak2.wav	suspension_squeak_01.wav	1.85	1.91	shot	rms	-23.9		700				8	30			CAR::SQUEEKS Sqe2
+squeak3.wav	suspension_squeak_01.wav	2.45	2.52	shot	rms	-21.0		700				8	30			CAR::SQUEEKS Sqe3
+squeak4.wav	suspension_squeak_01.wav	2.55	2.63	shot	rms	-21.3		700				8	30			CAR::SQUEEKS Sqe4
+squeak5.wav	suspension_squeak_01.wav	2.65	2.75	shot	rms	-21.2		700				8	30			CAR::SQUEEKS Sqe5
+squeak6.wav	suspension_squeak_01.wav	2.78	2.9	shot	rms	-22.5		700				8	30			CAR::SQUEEKS Sqe6
+squeak7.wav	suspension_squeak_01.wav	4.9	5.02	shot	rms	-20.3		700				8	30			CAR::SQUEEKS Sqe7
+squeak8.wav	suspension_squeak_01.wav	5.03	5.16	shot	rms	-17.5		700				8	30			CAR::SQUEEKS Sqe8
+squeak9.wav	suspension_squeak_01.wav	5.17	5.3	shot	rms	-18.1		700				8	30			CAR::SQUEEKS Sqe9
+squeak10.wav	suspension_squeak_01.wav	5.31	5.43	shot	rms	-15.3		700				8	30			CAR::SQUEEKS Sqe10
+squeak11.wav	suspension_squeak_01.wav	2.52	2.63	shot	rms	-15.4		700			1.1	8	30			CAR::SQUEEKS Sqe11
+squeak12.wav	suspension_squeak_01.wav	4.95	5.112	shot	rms	-16.3		700			0.9	8	30			CAR::SQUEEKS Sqe12
+squeak13.wav	suspension_squeak_01.wav	5.2	5.398	shot	rms	-14.3		700			1.1	8	30			CAR::SQUEEKS Sqe13
+squeak14.wav	suspension_squeak_01.wav	2.7	2.799	shot	rms	-13.4		700			0.9	8	30			CAR::SQUEEKS Sqe14
+squeak15.wav	suspension_squeak_01.wav	2.48	2.636	shot	rms	-13.0		700			1.2	8	30			CAR::SQUEEKS Sqe15
+squeak16.wav	suspension_squeak_01.wav	5.1	5.2615	shot	rms	-11.7		700			0.95	8	30			CAR::SQUEEKS Sqe16
+squeak17.wav	suspension_squeak_01.wav	2.6	2.7995	shot	rms	-11.8		700			1.05	8	30			CAR::SQUEEKS Sqe17
+squeak18.wav	suspension_squeak_01.wav	5.25	5.394	shot	rms	-11.1		700			0.9	8	30			CAR::SQUEEKS Sqe18
+grus01.wav	stone_spray_01.wav	1.201	1.265	shot	rms	-22.4	12	300				1	25.6			IMPACT::GRUS Snd1
+grus02.wav	stone_spray_01.wav	1.229	1.261	shot	rms	-19.0	12	300				1	12.8			IMPACT::GRUS Snd2
+grus03.wav	stone_spray_01.wav	1.353	1.391	shot	rms	-16.5	12	300				1	15.2			IMPACT::GRUS Snd3
+grus04.wav	stone_spray_01.wav	1.411	1.45	shot	rms	-21.5	12	300				1	15.6			IMPACT::GRUS Snd4
+grus05.wav	stone_spray_01.wav	1.489	1.531	shot	rms	-12.5	12	300				1	16.8			IMPACT::GRUS Snd5
+grus06.wav	stone_spray_01.wav	1.513	1.561	shot	rms	-18.5	12	300				1	19.2			IMPACT::GRUS Snd6
+grus07.wav	stone_spray_01.wav	1.649	1.709	shot	rms	-16.6	12	300				1	24.0			IMPACT::GRUS Snd7
+grus08.wav	stone_spray_01.wav	1.851	1.971	shot	rms	-18.5	12	300				1	48.0			IMPACT::GRUS Snd8
+grus09.wav	stone_spray_01.wav	1.073	1.143	shot	rms	-18.4	12	300				1	28.000000000000004			IMPACT::GRUS Snd9
+grus10.wav	stone_spray_01.wav	0.973	1.043	shot	rms	-20.2	12	300				1	28.000000000000004			IMPACT::GRUS Snd10
+grus11.wav	stone_spray_01.wav	0.831	0.901	shot	rms	-14.9	12	300				1	28.000000000000004			IMPACT::GRUS Snd11
+grus12.wav	stone_spray_01.wav	1.353	1.452	shot	rms	-20.6	12	300			0.9	1	44.0			IMPACT::GRUS Snd12
+grus13.wav	stone_spray_01.wav	1.489	1.621	shot	rms	-14.3	12	300			1.1	1	48.0			IMPACT::GRUS Snd13
+grus14.wav	stone_spray_01.wav	0.358	0.628	shot	rms	-18.2	12	300				1	60			IMPACT::GRUS Snd14
+grus15.wav	stone_spray_01.wav	0.858	1.138	shot	rms	-20.0	12	300				1	60			IMPACT::GRUS Snd15
+grus16.wav	stone_spray_01.wav	2.528	2.938	shot	rms	-15.6	12	300				1	60			IMPACT::GRUS Snd16
+grus17.wav	stone_spray_01.wav	0.598	0.808	shot	rms	-16.5	12	300				1	60			IMPACT::GRUS Snd17
+grus18.wav	stone_spray_01.wav	2.898	3.328	shot	rms	-15.3	12	300				1	60			IMPACT::GRUS Snd18
+grus19.wav	stone_spray_01.wav	3.198	3.748	shot	rms	-17.7	12	300				1	60			IMPACT::GRUS Snd19
+grus20.wav	stone_spray_01.wav	0	0.42	shot	rms	-19.5	12	300				1	60			IMPACT::GRUS Snd20
+ranged01.wav	light_knock_01.wav	1.385	1.635	shot	rms	-15.2	15	60				1	100.0			IMPACT::RANGED Snd0 (light knock)
+ranged02.wav	light_knock_01.wav	3.22	3.43	shot	rms	-13.1	15	60				1	84.0			IMPACT::RANGED Snd1 (light knock)
+ranged03.wav	light_knock_01.wav	9.195	9.395	shot	rms	-15.6	15	60				1	80.0			IMPACT::RANGED Snd2 (light knock)
+ranged04.wav	light_knock_01.wav	3.6	3.904	shot	rms	-12.2	15	60			0.95	1	128.0			IMPACT::RANGED Snd3 (light knock)
+ranged05.wav	light_knock_01.wav	9.505	9.828	shot	rms	-13.6	15	60			0.95	1	136.0			IMPACT::RANGED Snd4 (light knock)
+ranged06.wav	light_knock_01.wav	7.275	7.581	shot	rms	-13.9	15	60			0.9	1	136.0			IMPACT::RANGED Snd5 (light knock)
+ranged07.wav	heavy_impact_01.wav	4.105	4.415	shot	rms	-15.2		35				2	124.0			IMPACT::RANGED Snd6
+ranged08.wav	heavy_impact_01.wav	1.309	1.5735	shot	rms	-11.0		35			1.15	2	92.0			IMPACT::RANGED Snd7
+ranged09.wav	heavy_impact_01.wav	3.536	3.899	shot	rms	-11.9		35			1.1	2	132.0			IMPACT::RANGED Snd8
+ranged10.wav	heavy_impact_01.wav	1.309	1.687	shot	rms	-10.6		35			1.05	2	144.0			IMPACT::RANGED Snd9
+ranged11.wav	heavy_impact_01.wav	4.105	4.456	shot	rms	-14.6		35			0.9	2	156.0			IMPACT::RANGED Snd10
+ranged12.wav	heavy_impact_01.wav	3.536	3.886	shot	rms	-12.6		35				2	140.0			IMPACT::RANGED Snd11
+ranged13.wav	heavy_impact_01.wav	1.309	1.789	shot	rms	-13.8		35				2	192.0			IMPACT::RANGED Snd12
+ranged14.wav	heavy_impact_01.wav	3.536	3.904	shot	rms	-12.6		35			0.92	2	160.0			IMPACT::RANGED Snd13
+ranged15.wav	heavy_impact_01.wav	1.309	1.822	shot	rms	-12.5		35			0.95	2	216.0			IMPACT::RANGED Snd14
+ranged16.wav	heavy_impact_01.wav	1.309	2.029	shot	rms	-11.8		35			0.9	2	250			IMPACT::RANGED Snd15
+ranged17.wav	heavy_impact_01.wav	3.536	4.1055	shot	rms	-12.1		35			0.85	2	250			IMPACT::RANGED Snd16
+ranged18.wav	heavy_impact_01.wav	1.309	1.9975	shot	rms	-11.0		35			0.85	2	250			IMPACT::RANGED Snd17
+ranged19.wav	heavy_impact_01.wav	1.309	2.005	shot	rms	-11.8		35			0.8	2	250			IMPACT::RANGED Snd18
+ranged20.wav	heavy_impact_01.wav	1.309	2.549	shot	rms	-13.4		35				2	250			IMPACT::RANGED Snd19
+bird1.wav	bird_call_01.wav	0.1	0.55	shot	rms	-18.1		1500				15	80			AMBIENTFX bird1
+bird2.wav	bird_call_01.wav	0.58	1.05	shot	rms	-18.7		1500				15	80			AMBIENTFX bird2
+bird3.wav	bird_call_01.wav	1.05	1.55	shot	rms	-16.9		1500				15	80			AMBIENTFX bird3
+bird4.wav	bird_call_01.wav	1.55	2	shot	rms	-23.8		1500				15	80			AMBIENTFX bird4
+bird5.wav	bird_call_01.wav	1.95	2.45	shot	rms	-20.1		1500				15	80			AMBIENTFX bird5
+bird6.wav	bird_call_01.wav	2.45	2.95	shot	rms	-23.2		1500				15	80			AMBIENTFX bird6
+bird7.wav	bird_call_01.wav	3.45	4	shot	rms	-18.0		1500				15	80			AMBIENTFX bird7
+scream1.wav	driver_grunt_01.wav	0.84	1.1	shot	rms	-13.3	12	80				5	80			IMPACT::SPEECH (grunt 1)
+scream2.wav	driver_grunt_01.wav	4.143	4.53	shot	rms	-7.6	12	80				5	80			IMPACT::SPEECH (grunt 2)
+scream3.wav	driver_grunt_01.wav	7.937	8.3	shot	rms	-10.5	12	80				5	80			IMPACT::SPEECH (grunt 3)
+branch1.wav	branch_hit_01.wav	0.465	0.915	shot	win:0.3	-18.0	12	120				1	180			verge branch 1 (ours, loudest 0.3 s at -18.0)
+branch2.wav	branch_hit_01.wav	0.525	0.925	shot	win:0.3	-19.0	12	120				1	180			verge branch 2 (ours, loudest 0.3 s at -19.0)
+branch3.wav	branch_hit_01.wav	0.465	0.895	shot	win:0.3	-17.0	12	120			0.86	1	180			verge branch 3 (ours, loudest 0.3 s at -17.0)
+branch4.wav	branch_hit_01.wav	0.525	0.917	shot	win:0.3	-20.0	12	120			1.12	1	180			verge branch 4 (ours, loudest 0.3 s at -20.0)
+branch5.wav	branch_hit_01.wav	0.465	0.9134	shot	win:0.3	-19.5	12	120			1.18	1	180			verge branch 5 (ours, loudest 0.3 s at -19.5)
+branch6.wav	branch_hit_01.wav	0.525	0.93	shot	win:0.3	-17.5	12	120			0.9	1	180			verge branch 6 (ours, loudest 0.3 s at -17.5)
+branch7.wav	branch_hit_01.wav	0.465	0.9162	shot	win:0.3	-21.0	12	120			0.94	1	180			verge branch 7 (ours, loudest 0.3 s at -21.0)
+branch8.wav	branch_hit_01.wav	0.525	0.949	shot	win:0.3	-18.5	12	120			1.06	1	180			verge branch 8 (ours, loudest 0.3 s at -18.5)
+grus_inside01.wav	cabin_stones_01.wav	0.198	0.262	shot	rms	-22.4	12	150				1	25.6			IMPACT::GRUS Snd1 in the car
+grus_inside02.wav	cabin_stones_01.wav	0.783	0.815	shot	rms	-19.0	12	150				1	12.8			IMPACT::GRUS Snd2 in the car
+grus_inside03.wav	cabin_stones_01.wav	1.243	1.281	shot	rms	-16.5	12	150				1	15.2			IMPACT::GRUS Snd3 in the car
+grus_inside04.wav	cabin_stones_01.wav	1.683	1.722	shot	rms	-21.5	12	150				1	15.6			IMPACT::GRUS Snd4 in the car
+grus_inside05.wav	cabin_stones_01.wav	2.523	2.565	shot	rms	-12.5	12	150				1	16.8			IMPACT::GRUS Snd5 in the car
+grus_inside06.wav	cabin_stones_01.wav	2.893	2.941	shot	rms	-18.5	12	150				1	19.2			IMPACT::GRUS Snd6 in the car
+grus_inside07.wav	cabin_stones_01.wav	3.973	4.033	shot	rms	-16.6	12	150				1	24.0			IMPACT::GRUS Snd7 in the car
+grus_inside08.wav	cabin_stones_01.wav	4.443	4.563	shot	rms	-18.5	12	150				1	48.0			IMPACT::GRUS Snd8 in the car
+grus_inside09.wav	cabin_stones_01.wav	4.958	5.028	shot	rms	-18.4	12	150				1	28.000000000000004			IMPACT::GRUS Snd9 in the car
+grus_inside10.wav	cabin_stones_01.wav	5.458	5.528	shot	rms	-20.2	12	150				1	28.000000000000004			IMPACT::GRUS Snd10 in the car
+grus_inside11.wav	cabin_stones_01.wav	5.938	6.008	shot	rms	-14.9	12	150				1	28.000000000000004			IMPACT::GRUS Snd11 in the car
+grus_inside12.wav	cabin_stones_01.wav	6.723	6.833	shot	rms	-20.6	12	150				1	44.0			IMPACT::GRUS Snd12 in the car
+grus_inside13.wav	cabin_stones_01.wav	8.328	8.448	shot	rms	-14.3	12	150				1	48.0			IMPACT::GRUS Snd13 in the car
+grus_inside14.wav	cabin_stones_01.wav	7.928	8.198	shot	rms	-18.2	12	150				1	60			IMPACT::GRUS Snd14 in the car
+grus_inside15.wav	cabin_stones_01.wav	9.263	9.543	shot	rms	-20.0	12	150				1	60			IMPACT::GRUS Snd15 in the car
+grus_inside16.wav	cabin_stones_01.wav	2.398	2.808	shot	rms	-15.6	12	150				1	60			IMPACT::GRUS Snd16 in the car
+grus_inside17.wav	cabin_stones_01.wav	8.068	8.278	shot	rms	-16.5	12	150				1	60			IMPACT::GRUS Snd17 in the car
+grus_inside18.wav	cabin_stones_01.wav	7.788	8.218	shot	rms	-15.3	12	150				1	60			IMPACT::GRUS Snd18 in the car
+grus_inside19.wav	cabin_stones_01.wav	6.058	6.608	shot	rms	-17.7	12	150				1	60			IMPACT::GRUS Snd19 in the car
+grus_inside20.wav	cabin_stones_01.wav	4.898	5.318	shot	rms	-19.5	12	150				1	60			IMPACT::GRUS Snd20 in the car
