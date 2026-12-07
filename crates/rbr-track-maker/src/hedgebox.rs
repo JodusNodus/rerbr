@@ -844,7 +844,8 @@ mod tests {
             let p = part(&pic, 2, 4., height, depth, Ends::Open, [1, 1], 0., 0.);
             let m = metres(&p, [4., height]);
             let hull: Vec<usize> = (0..m.len()).filter(|&i| p.uvs[i][1] <= face && m[i][0].abs() < 1.8).collect();
-            let wide = |lo: f32| hull.iter().filter(|&&i| m[i][1] > lo * height).map(|&i| m[i][2].abs()).fold(0., f32::max);
+            let wide =
+                |lo: f32| hull.iter().filter(|&&i| m[i][1] > lo * height).map(|&i| m[i][2].abs()).fold(0., f32::max);
             // Above 0.8 of the height the shoulders have drawn in (at 0.86 the old profile was still the full depth).
             assert!(wide(0.8) < 0.95 * wide(0.), "{height}: {} of {}", wide(0.8), wide(0.));
             // The face's normals lean along the row with its lumps: lit in patches, not one tone.
