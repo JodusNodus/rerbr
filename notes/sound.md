@@ -85,9 +85,9 @@ Mechanics in `engine.rs` (inputs, bank, slew, crossfade, grains, `MixScale`, out
   the NGP drive below gives at most 0.09. The NGP profile's SND1 is unchanged (tested). Same drive, 90 s: blow-offs 16
   against 7 from the 1.02 sim. The headless trace carries only `p[0]`, so it needs no change.
 - Anti-lag under the model (ours, realism, 2026-11-07; `exhaust::AntiLag`, `fmod::FmodCar::model_pop`): one source of
-  pops. From the first `MODEL_ANTI_LAG` word on, the crackle plays one burst of 0.3-0.7 s (`MODEL_BURST`) each time
-  the model's anti-lag starts, and only then (a lift no longer fires it), 0.1-0.35 s apart (`MODEL_GAP`), at the
-  misfire pops' gain (`MODEL_GAIN` 1; user 2026-11-07: the real rate and level, 0.04-0.25 s for as long as anti-lag
+  pops. From the first `MODEL_ANTI_LAG` word on, the crackle plays one burst of 0.3-0.7 s (`BURST`) each time
+  the model's anti-lag starts, and only then (a lift no longer fires it), 0.1-0.35 s apart (`GAP`), at the
+  misfire pops' gain (`ALS_GAIN` 1, 1.6 since 2026-12-07; user 2026-11-07: the real rate and level, 0.04-0.25 s for as long as anti-lag
   ran at 2.5 times, were too much to listen to); the
   word is no misfire (no 1.02 pop, bang or run from it) and ends a misfire's pop run; an FMOD bank's backfire plays
   each of those pops (`exhaustpop` 0.95 on its step, 0 between). A bank whose backfire event has no instruments
@@ -97,9 +97,9 @@ Mechanics in `engine.rs` (inputs, bank, slew, crossfade, grains, `MixScale`, out
   Impreza WRC S9, Escort Cosworth, 208 Rally4 and BMW M1 crackle (6.2-21 dB, bursts of 4-9 peaks/s 9 dB over the
   recording's median), the Fiesta Rally2's overrun loops are steady (2.8-4.5 dB, 0-1.5 peaks/s), as are the Fiesta
   R5's (the same recordings), Fabia R5's and 208 R2's. Before the first word (the run's first lift) and on cars
-  without anti-lag the crackle still fires on lifts (on a bank that mutes it, unheard). NGP's sound is byte-identical (rbr-sound render of an NGP
+  without anti-lag (turbo cars only since 2026-12-07) the crackle still fires on lifts (on a bank that mutes it, unheard). NGP's sound is byte-identical (rbr-sound render of an NGP
   drive). Cars without anti-lag under the model: byte-identical (Golf II GTI 16V).
-- Real anti-lag (evidence for `MODEL_GAP`, `MODEL_GAIN`; onsets of 2-8 kHz energy in 5 ms frames 9 dB (roadside) or
+- Real anti-lag (evidence for `GAP`, `ALS_GAIN`; onsets of 2-8 kHz energy in 5 ms frames 9 dB (roadside) or
   5 dB (on board) over the median of the 0.5 s around, grouped into bursts at gaps under 0.4 s; not in code): a VW
   Polo GTI R5 from the roadside (youtube.com/watch?v=Uv0AmwP-gSA, 523 s) gives 36 bursts of 7.3 bangs/s median (5.8
   to 9.6 at p25-p75), 0.48 s long median (1.39 max), the bangs 11 dB over the median (16 at p90); a Hyundai i20
@@ -115,9 +115,15 @@ Mechanics in `engine.rs` (inputs, bank, slew, crossfade, grains, `MixScale`, out
   bangs/s); 6.7-8.5 dB over in the car, 9.6-9.8 dB in the chase view (p90 15.7). Focus Mk II RS WRC 2006 (backfire on
   its `_ext` event), chase: its backfires in bursts of 6.8-9.9/s. NGP drive (FMOD and 1.02 voices) and the Golf II GTI
   16V under the model: byte-identical renders. Renders `/tmp/als-sound-renders/` (not kept).
-- Open: other cars' blow-off valves take the Fiesta Rally2's lift; whether the crackle should stay on lifts of cars
-  without anti-lag under the model; on banks with a backfire event and crackling overrun loops (Focus Mk II WRC
-  outside) the model's backfires play beside the loops' own crackle.
+- The lift's crackle (ours, 2026-12-07, branch `sound/lift-crackle`; user: too much crackling, not realistic, the
+  cracks not loud enough): a lift fired 0.35-0.9 s of pops 0.03-0.12 s apart at 0.45 of the misfire pops' gain on
+  every car, turbo or not. Now only a car whose turbo turns (`engine[2]` above 0) crackles on a lift, with the
+  model's burst (`BURST`, `GAP`), and every anti-lag pop plays at 1.6 (`ALS_GAIN`, +4 dB on November's 1). The
+  user's drives, in the car (`rbr-sound --replay --log`): Fiat 131 Abarth (no turbo, 400 s) 1125 pops, exhaust pops
+  and bangs to 346, all from the misfire word (197 steps of it); Fiesta WRC 2014 under the engine model (136 s) 109
+  as before, its 81 anti-lag pops at 0.8 for 0.5. Not judged by ear.
+- Open: other cars' blow-off valves take the Fiesta Rally2's lift; on banks with a backfire event and crackling
+  overrun loops (Focus Mk II WRC outside) the model's backfires play beside the loops' own crackle.
 
 ## Exhaust and car effects
 
