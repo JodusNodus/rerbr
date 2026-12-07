@@ -108,9 +108,11 @@ pub const DETAIL_TRUNK: usize = 3000;
 /// (Each quad pictures a wider window than its footprint: every point of the crown is covered by several quads.)
 pub const DETAIL_REACH: f32 = 2.0;
 /// The mesh method's budgets: decimated solids with bark, decimated leaf cards with cut-outs (low-poly showcase models keep
-/// all of their geometry, scans thin to this). The trunk's clustering twists slender boles into blades below 15 k (task 8,
-/// Theux s 2800 birch at 6 k).
-pub const MESH_TRUNK: usize = 15000;
+/// all of their geometry, scans thin to this). The trunk's edge collapse aims here; clustering twisted slender boles into
+/// blades below 15 k (task 8, Theux s 2800 birch at 6 k), the collapse keeps them and stops short (3-sided twig prisms).
+pub const MESH_TRUNK: usize = 5000;
+/// The trunk budget the clustering kept the boles at (commit 1), for a collapse that stopped short above it.
+const CLUSTER_TRUNK: usize = 15000;
 /// Leaf cards kept: 15 k reads as 30 k did at 10 m (task 8, Theux s 2650 and Chevron s 12500); 8 k thinned the crowns, and
 /// 5 k grown to cover read as big flakes.
 pub const MESH_FOLIAGE: usize = 15000;
@@ -160,7 +162,8 @@ pub fn reduce_with(parts: &[SourcePart], width: f64, height: f64, method: Method
         } else {
             method.trunk_triangles
         };
-        if let Some(p) = trunk_textured(parts, &solid, scale, budget, method.share > 0.) {
+        let collapsed = method.mesh && method.share == 0.;
+        if let Some(p) = trunk_textured(parts, &solid, scale, budget, method.share > 0., collapsed) {
             out.push(p);
         }
     } else if let Some(p) = trunk(parts, &solid, scale) {
@@ -303,7 +306,16 @@ const PART_FLOOR: usize = 64;
 /// The solid parts as one mesh of about `budget` triangles with the source's shape and bark: each part thinned by
 /// vertex clustering on its own (the budget shared by triangle count, so twigs do not coarsen the trunk), its texture
 /// downscaled into one atlas tile whose UVs the merged vertices take. Twigs stay twigs instead of joining one flat lump.
-fn trunk_textured(parts: &[SourcePart], solid: &[usize], scale: V3, budget: usize, reduced: bool) -> Option<ModelPart> {
+/// The full mesh model (`collapsed`) clusters only parts past their share of [`PRECLUSTER`], then collapses edges of all
+/// parts together ([`collapse`]) to `budget`: clustering alone twisted slender boles into blades.
+fn trunk_textured(
+    parts: &[SourcePart],
+    solid: &[usize],
+    scale: V3,
+    budget: usize,
+    reduced: bool,
+    collapsed: bool,
+) -> Option<ModelPart> {
     if solid.is_empty() {
         return None;
     }
@@ -364,35 +376,477 @@ fn trunk_textured(parts: &[SourcePart], solid: &[usize], scale: V3, budget: usiz
     let (atlas, tiles) = bark_atlas(parts, solid);
     let cols = (tiles.len() as u32).clamp(1, BARK_COLUMNS);
     let rows = (tiles.len() as u32).div_ceil(cols).max(1);
-    let (mut positions, mut normals, mut uvs, mut indices) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    for (n, &pi) in solid.iter().enumerate() {
-        let mut share = (budget * (parts[pi].indices.len() / 3) / total.max(1)).max(PART_FLOOR).min(budget);
-        if reduced {
-            // A reduced trunk keeps the budget's share, not the floor of every twig part.
-            share = (budget * (parts[pi].indices.len() / 3) / total.max(1)).max(8);
-        }
-        let (sums, tris) = cluster_part(pi, share);
+    let tile_uv = |n: usize, uv: [f32; 2]| {
         let (col, row) = tiles[n];
-        let mut used = HashMap::<u32, u16>::new();
-        for tri in tris {
-            for id in tri {
-                let v = *used.entry(id).or_insert_with(|| {
-                    let (p, n, uv, count) = sums[id as usize];
-                    let c = count as f32;
-                    let len = n.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-6);
-                    positions.push([p[0] / c / scale[0], p[1] / c / scale[1], p[2] / c / scale[2]]);
-                    normals.push(n.map(|v| v / len));
-                    uvs.push([(col as f32 + uv[0]) / cols as f32, (row as f32 + uv[1]) / rows as f32]);
-                    (positions.len() - 1) as u16
-                });
-                indices.push(v);
+        [(col as f32 + uv[0]) / cols as f32, (row as f32 + uv[1]) / rows as f32]
+    };
+    // Each part clustered to its share of `budget` on its own.
+    let clustered = |budget: usize| {
+        let (mut positions, mut normals, mut uvs, mut indices) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        for (tile, &pi) in solid.iter().enumerate() {
+            let mut share = (budget * (parts[pi].indices.len() / 3) / total.max(1)).max(PART_FLOOR).min(budget);
+            if reduced {
+                // A reduced trunk keeps the budget's share, not the floor of every twig part.
+                share = (budget * (parts[pi].indices.len() / 3) / total.max(1)).max(8);
+            }
+            let (sums, tris) = cluster_part(pi, share);
+            let mut used = HashMap::<u32, u16>::new();
+            for tri in tris {
+                for id in tri {
+                    let v = *used.entry(id).or_insert_with(|| {
+                        let (p, n, uv, count) = sums[id as usize];
+                        let c = count as f32;
+                        let len = n.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-6);
+                        positions.push([p[0] / c / scale[0], p[1] / c / scale[1], p[2] / c / scale[2]]);
+                        normals.push(n.map(|v| v / len));
+                        uvs.push(tile_uv(tile, uv));
+                        (positions.len() - 1) as u16
+                    });
+                    indices.push(v);
+                }
             }
         }
-    }
+        (positions, normals, uvs, indices)
+    };
+    let (positions, normals, uvs, indices) = if collapsed {
+        // Every part as metres, normals, UVs and triangles (clustered first only past its share of PRECLUSTER), the
+        // owning part's tile kept per vertex.
+        let (mut points, mut norms, mut maps, mut owner, mut tris) =
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        for (n, &pi) in solid.iter().enumerate() {
+            let part = &parts[pi];
+            let base = points.len() as u32;
+            let share = (PRECLUSTER * (part.indices.len() / 3) / total.max(1)).max(PART_FLOOR);
+            if part.indices.len() / 3 <= share {
+                points.extend(part.positions.iter().map(|&p| metres(p, scale)));
+                norms.extend(&part.normals);
+                maps.extend(&part.uvs);
+                tris.extend(part.indices.chunks_exact(3).map(|t| [0, 1, 2].map(|k| base + u32::from(t[k]))));
+            } else {
+                let (sums, kept) = cluster_part(pi, share);
+                for (p, nm, uv, count) in sums {
+                    points.push(p.map(|v| v / count as f32));
+                    norms.push(nm);
+                    maps.push(uv);
+                }
+                tris.extend(kept.into_iter().map(|t| t.map(|v| base + v)));
+            }
+            owner.resize(points.len(), n);
+        }
+        let kept = collapse(&points, &norms, &maps, &tris, budget);
+        let (mut positions, mut normals, mut uvs, mut indices) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        let mut used = HashMap::<u32, u16>::new();
+        for t in kept {
+            if positions.len() + 3 > usize::from(u16::MAX) {
+                break;
+            }
+            for v in t {
+                let i = v as usize;
+                let id = *used.entry(v).or_insert_with(|| {
+                    let len = norms[i].iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-6);
+                    positions.push([0, 1, 2].map(|k| points[i][k] / scale[k]));
+                    normals.push(norms[i].map(|v| v / len));
+                    uvs.push(tile_uv(owner[i], maps[i]));
+                    (positions.len() - 1) as u16
+                });
+                indices.push(id);
+            }
+        }
+        // Stopped short: commit 1's clustering where it ends lower (it kept the boles at CLUSTER_TRUNK).
+        let mesh = match indices.len() / 3 > budget {
+            true => Some(clustered(CLUSTER_TRUNK)).filter(|c| c.3.len() < indices.len()),
+            false => None,
+        }
+        .unwrap_or((positions, normals, uvs, indices));
+        if mesh.3.len() / 3 > budget {
+            SHORT_TRUNKS.lock().unwrap_or_else(|e| e.into_inner()).push(mesh.3.len() / 3);
+        }
+        mesh
+    } else {
+        clustered(budget)
+    };
     if indices.is_empty() {
         return None;
     }
     Some(ModelPart { texture: (atlas.0, atlas.1, atlas.2), positions, normals, uvs, indices })
+}
+
+/// The full mesh trunk's source triangles are clustered first to their share of this many, only past it (a 7 M triangle
+/// scan): the edge collapse's queue then holds about this many edges.
+const PRECLUSTER: usize = 60_000;
+/// A collapse may leave the surface (the merged faces' planes, RMS) by this share of the local branch radius ...
+const COLLAPSE_RADIUS: f32 = 0.25;
+/// ... clamped to this much (m): a twig under about 2 cm across may lose its cross-section, a bole keeps it within 3 cm.
+const COLLAPSE_FLOOR: f32 = 0.02;
+const COLLAPSE_CEILING: f32 = 0.03;
+/// A twig (local radius under [`COLLAPSE_FLOOR`]) may straighten by this much (m): its prisms' rings fold along it.
+const COLLAPSE_TWIG: f32 = 0.05;
+/// A collapse that turns a face's normal by more than this (cosine below it) is a flip or a twist: refused.
+const COLLAPSE_TURN: f64 = 0.3;
+/// An open boundary edge's plane (along the edge, across its face) against the faces' own planes.
+const BOUNDARY_WEIGHT: f64 = 10.;
+
+/// The triangles of each full mesh trunk that stopped short of its budget ([`collapse`] refused the rest), since the start.
+static SHORT_TRUNKS: std::sync::Mutex<Vec<usize>> = std::sync::Mutex::new(Vec::new());
+
+/// Full mesh trunks baked so far that stopped short of [`MESH_TRUNK`] (their collapses were refused before it), and
+/// their median triangles.
+pub fn short_trunks() -> (usize, usize) {
+    let mut short = SHORT_TRUNKS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    short.sort_unstable();
+    (short.len(), short.get(short.len() / 2).copied().unwrap_or(0))
+}
+
+type Quadric = [f64; 10];
+
+/// The area-weighted squared distance to the plane through `at` with unit normal `n`, as a quadric (Garland-Heckbert).
+fn quadric(n: [f64; 3], at: [f64; 3], w: f64) -> Quadric {
+    let d = -(n[0] * at[0] + n[1] * at[1] + n[2] * at[2]);
+    let [a, b, c] = n;
+    [a * a, a * b, a * c, a * d, b * b, b * c, b * d, c * c, c * d, d * d].map(|v| v * w)
+}
+
+fn quadric_at(q: &Quadric, [x, y, z]: [f64; 3]) -> f64 {
+    q[0] * x * x
+        + 2. * (q[1] * x * y + q[2] * x * z + q[3] * x + q[5] * y * z + q[6] * y + q[8] * z)
+        + q[4] * y * y
+        + q[7] * z * z
+        + q[9]
+}
+
+fn sub64(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn cross64(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+fn dot64(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+/// A face's unit normal and area, none when it is degenerate.
+fn face_plane(p: [[f64; 3]; 3]) -> Option<([f64; 3], f64)> {
+    let n = cross64(sub64(p[1], p[0]), sub64(p[2], p[0]));
+    let len = dot64(n, n).sqrt();
+    (len > 1e-12).then(|| (n.map(|v| v / len), len / 2.))
+}
+
+/// The triangles of `tris` (over `points` in metres, with `normals` and `uvs`) that remain after edge collapses to
+/// `target`, cheapest first by quadric error: each collapse moves one vertex onto a neighbour, so positions, normals and
+/// UVs stay the source's own. Vertices at one position are one; each of the moved vertex's UVs (two on a seam) goes to
+/// the UV the target has in a face they shared, so a seam vertex moves only along its seam (its other faces would take
+/// another island's UV: refused), and an open boundary's vertex only along it. A collapse is refused when it leaves the surface (the merged planes' RMS, or the
+/// moved faces' own planes) by more than
+/// [`COLLAPSE_RADIUS`] of the local branch radius (clamped to [`COLLAPSE_FLOOR`]..[`COLLAPSE_CEILING`]), turns a face
+/// past [`COLLAPSE_TURN`] or breaks the link condition (no hole, no fold); short of `target` when every one is refused.
+fn collapse(points: &[V3], normals: &[V3], uvs: &[[f32; 2]], tris: &[[u32; 3]], target: usize) -> Vec<[u32; 3]> {
+    if tris.len() <= target {
+        return tris.to_vec();
+    }
+    let mut at = HashMap::new();
+    let group: Vec<usize> = points
+        .iter()
+        .map(|p| {
+            let n = at.len();
+            *at.entry(p.map(f32::to_bits)).or_insert(n)
+        })
+        .collect();
+    let groups = at.len();
+    let (mut pos, mut normal) = (vec![[0f64; 3]; groups], vec![[0f64; 3]; groups]);
+    for (v, &g) in group.iter().enumerate() {
+        pos[g] = points[v].map(f64::from);
+        (0..3).for_each(|k| normal[g][k] += f64::from(normals[v][k]));
+    }
+    let corners = |t: &[u32; 3]| t.map(|v| group[v as usize]);
+    let mut faces = tris.to_vec();
+    let mut alive: Vec<bool> = faces.iter().map(|t| face_plane(corners(t).map(|g| pos[g])).is_some()).collect();
+    let mut around = vec![Vec::new(); groups];
+    let (mut q, mut weight) = (vec![[0f64; 10]; groups], vec![0f64; groups]);
+    let mut edges = HashMap::<(usize, usize), usize>::new();
+    for (f, t) in faces.iter().enumerate().filter(|(f, _)| alive[*f]) {
+        let g = corners(t);
+        let (n, area) = face_plane(g.map(|g| pos[g])).unwrap_or_default();
+        for k in 0..3 {
+            around[g[k]].push(f);
+            let plane = quadric(n, pos[g[0]], area);
+            (0..10).for_each(|i| q[g[k]][i] += plane[i]);
+            weight[g[k]] += area;
+            *edges.entry((g[k].min(g[(k + 1) % 3]), g[k].max(g[(k + 1) % 3]))).or_default() += 1;
+        }
+    }
+    // Open boundaries: a plane along each boundary edge, across its face, keeps the rim in place.
+    let mut boundary = vec![false; groups];
+    for t in faces.iter().zip(&alive).filter(|(_, a)| **a).map(|(t, _)| corners(t)) {
+        let (n, _) = face_plane(t.map(|g| pos[g])).unwrap_or_default();
+        for k in 0..3 {
+            let (a, b) = (t[k], t[(k + 1) % 3]);
+            if edges[&(a.min(b), a.max(b))] == 1 {
+                let along = sub64(pos[b], pos[a]);
+                let side = cross64(along, n);
+                let len = dot64(side, side).sqrt().max(1e-12);
+                let plane = quadric(side.map(|v| v / len), pos[a], dot64(along, along) * BOUNDARY_WEIGHT);
+                for g in [a, b] {
+                    (0..10).for_each(|i| q[g][i] += plane[i]);
+                    boundary[g] = true;
+                }
+            }
+        }
+    }
+    let neighbours = |g: usize, faces: &[[u32; 3]], alive: &[bool], around: &[Vec<usize>]| {
+        let mut n: Vec<usize> =
+            around[g].iter().filter(|&&f| alive[f]).flat_map(|&f| corners(&faces[f])).filter(|&h| h != g).collect();
+        n.sort_unstable();
+        n.dedup();
+        n
+    };
+    // The local branch radius: an edge's length over the turn of the normals along it (a ring of a tube: its radius).
+    let unit = |n: [f64; 3]| n.map(|v| v / dot64(n, n).sqrt().max(1e-12));
+    let mut radius: Vec<f64> = (0..groups)
+        .map(|g| {
+            neighbours(g, &faces, &alive, &around)
+                .into_iter()
+                .filter_map(|h| {
+                    let turn = dot64(unit(normal[g]), unit(normal[h])).clamp(-1., 1.).acos();
+                    let d = sub64(pos[h], pos[g]);
+                    (turn > 1e-3).then(|| dot64(d, d).sqrt() / turn)
+                })
+                .fold(f64::INFINITY, f64::min)
+        })
+        .collect();
+    let (mut version, mut dead) = (vec![0u32; groups], vec![false; groups]);
+    let mut heap = std::collections::BinaryHeap::new();
+    let push = |heap: &mut std::collections::BinaryHeap<_>, q: &[Quadric], version: &[u32], a: usize, b: usize| {
+        let mut sum = q[a];
+        (0..10).for_each(|i| sum[i] += q[b][i]);
+        let cost = quadric_at(&sum, pos[b]).max(0.);
+        heap.push(std::cmp::Reverse((cost.to_bits(), a, b, version[a], version[b])));
+    };
+    for g in 0..groups {
+        for h in neighbours(g, &faces, &alive, &around) {
+            push(&mut heap, &q, &version, g, h);
+        }
+    }
+    let mut left = alive.iter().filter(|a| **a).count();
+    'collapse: while left > target {
+        let Some(std::cmp::Reverse((cost, a, b, va, vb))) = heap.pop() else { break };
+        if dead[a] || dead[b] || version[a] != va || version[b] != vb {
+            continue;
+        }
+        // A twig (thinner than the floor) may lose its cross-section: its slivers turn freely.
+        let twig = radius[a].min(radius[b]) < f64::from(COLLAPSE_FLOOR);
+        let cap = if twig {
+            f64::from(COLLAPSE_TWIG)
+        } else {
+            (f64::from(COLLAPSE_RADIUS) * radius[a].min(radius[b]))
+                .clamp(f64::from(COLLAPSE_FLOOR), f64::from(COLLAPSE_CEILING))
+        };
+        if (f64::from_bits(cost) / (weight[a] + weight[b]).max(1e-12)).sqrt() > cap {
+            continue;
+        }
+        let (shared, others): (Vec<usize>, Vec<usize>) =
+            around[a].iter().copied().filter(|&f| alive[f]).partition(|&f| corners(&faces[f]).contains(&b));
+        if shared.is_empty() || (boundary[a] && shared.len() != 1) {
+            continue;
+        }
+        // The link condition: the two ends share only the far corners of their shared faces.
+        let near_b = neighbours(b, &faces, &alive, &around);
+        let common = neighbours(a, &faces, &alive, &around).into_iter().filter(|h| near_b.binary_search(h).is_ok());
+        if common.count() != shared.len() {
+            continue;
+        }
+        // Each UV of a goes to the vertex of b it shared a face with; a UV with none or two is a seam crossed.
+        let mut to = Vec::<([u32; 2], u32)>::new();
+        for &f in &shared {
+            let t = faces[f];
+            let (from, onto) =
+                (t.iter().find(|v| group[**v as usize] == a), t.iter().find(|v| group[**v as usize] == b));
+            let (Some(&from), Some(&onto)) = (from, onto) else { continue 'collapse };
+            let uv = uvs[from as usize].map(f32::to_bits);
+            match to.iter().find(|(k, _)| *k == uv) {
+                Some(&(_, m)) if uvs[m as usize] != uvs[onto as usize] => continue 'collapse,
+                Some(_) => {}
+                None => to.push((uv, onto)),
+            }
+        }
+        let onto = |v: u32| to.iter().find(|(k, _)| *k == uvs[v as usize].map(f32::to_bits)).map(|&(_, m)| m);
+        for &f in &others {
+            if faces[f].iter().any(|&v| group[v as usize] == a && onto(v).is_none()) {
+                continue 'collapse;
+            }
+            let g = corners(&faces[f]);
+            let moved = g.map(|h| if h == a { pos[b] } else { pos[h] });
+            // Neither degenerate, turned past COLLAPSE_TURN (a twig's slivers may) nor moved off its plane past the cap.
+            let kept = match (face_plane(g.map(|h| pos[h])), face_plane(moved)) {
+                (Some((was, _)), Some((now, _))) => {
+                    (twig || dot64(was, now) >= COLLAPSE_TURN) && dot64(was, sub64(pos[b], pos[a])).abs() <= cap
+                }
+                _ => false,
+            };
+            if !kept {
+                continue 'collapse;
+            }
+        }
+        for &f in &shared {
+            alive[f] = false;
+            left -= 1;
+        }
+        for &f in &others {
+            for v in faces[f].iter_mut().filter(|v| group[**v as usize] == a) {
+                *v = onto(*v).unwrap_or(*v);
+            }
+            around[b].push(f);
+        }
+        let qa = q[a];
+        (0..10).for_each(|i| q[b][i] += qa[i]);
+        weight[b] += weight[a];
+        radius[b] = radius[b].min(radius[a]);
+        dead[a] = true;
+        version[b] += 1;
+        for h in neighbours(b, &faces, &alive, &around) {
+            push(&mut heap, &q, &version, b, h);
+            push(&mut heap, &q, &version, h, b);
+        }
+    }
+    faces.into_iter().zip(alive).filter(|(_, a)| *a).map(|(t, _)| t).collect()
+}
+
+/// A twig dropped from a full crown lies this far (m) inside the leaf cards' envelope at least, all along it.
+const INNER_MARGIN: f32 = 1.;
+/// The envelope's sectors around the crown's axis and its height bands.
+const ENVELOPE_SECTORS: usize = 8;
+const ENVELOPE_BANDS: usize = 8;
+
+/// A full-leaf crown's mesh with its inner twigs dropped (bark parts of `parts`, a mesh near model `width` by `height` m):
+/// after [`collapse`] stopped short, a separate twig piece thinner than [`COLLAPSE_FLOOR`] (by its area over its length)
+/// whose every vertex lies [`INNER_MARGIN`] inside the leaf cards' envelope (per sector and height band about the axis, its
+/// neighbours' too) is hidden by leaves on all sides; dropped innermost first while the bark is above `target` triangles.
+/// Twigs reaching the crown's surface or hanging below it, and the bole and boughs, stay. Returns the triangles dropped.
+pub fn drop_inner_twigs(parts: &mut [ModelPart], width: f64, height: f64, target: usize) -> usize {
+    let (foliage, bark): (Vec<&mut ModelPart>, Vec<&mut ModelPart>) =
+        parts.iter_mut().partition(|p| crate::twighaze::is_foliage(p));
+    let all = |f: &dyn Fn(&ModelPart) -> usize| bark.iter().map(|p| f(p)).sum::<usize>();
+    if all(&|p| p.indices.len() / 3) <= target || foliage.is_empty() {
+        return 0;
+    }
+    let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+    for p in foliage.iter().map(|p| &**p).chain(bark.iter().map(|p| &**p)).flat_map(|p| p.positions.iter()) {
+        (0..3).for_each(|k| (lo[k], hi[k]) = (lo[k].min(p[k]), hi[k].max(p[k])));
+    }
+    let across = (hi[0] - lo[0]).max(hi[2] - lo[2]).max(1e-6);
+    let scale = [width as f32 / across, height as f32 / (hi[1] - lo[1]).max(1e-6), width as f32 / across];
+    let cards: Vec<V3> = foliage
+        .iter()
+        .flat_map(|p| p.indices.chunks_exact(3).map(|t| centroid_of(&p.positions, t)))
+        .map(|c| metres(c, scale))
+        .collect();
+    let n = cards.len() as f32;
+    let axis = cards.iter().fold([0f32; 2], |a, c| [a[0] + c[0] / n, a[1] + c[2] / n]);
+    let (bottom, top) = cards.iter().fold((f32::MAX, f32::MIN), |(b, t), c| (b.min(c[1]), t.max(c[1])));
+    // Where a point falls: its sector, its band, its distance from the axis.
+    let cell = |p: V3| {
+        let (x, z) = (p[0] - axis[0], p[2] - axis[1]);
+        let turn = (z.atan2(x) / std::f32::consts::TAU + 1.).fract();
+        let band = ((p[1] - bottom) / (top - bottom).max(1e-3) * ENVELOPE_BANDS as f32) as isize;
+        ((turn * ENVELOPE_SECTORS as f32) as usize % ENVELOPE_SECTORS, band, x.hypot(z))
+    };
+    let mut reach = [[0f32; ENVELOPE_SECTORS]; ENVELOPE_BANDS];
+    for &c in &cards {
+        let (s, b, r) = cell(c);
+        let b = b.clamp(0, ENVELOPE_BANDS as isize - 1) as usize;
+        reach[b][s] = reach[b][s].max(r);
+    }
+    // How deep a point lies: its distance over the envelope's (the least of its sector and band and their neighbours'),
+    // none outside it by the margin.
+    let depth = |p: V3| {
+        let (s, b, r) = cell(p);
+        if p[1] < bottom + INNER_MARGIN || p[1] > top - INNER_MARGIN || !(0..ENVELOPE_BANDS as isize).contains(&b) {
+            return None;
+        }
+        let around = (b - 1..=b + 1)
+            .filter(|b| (0..ENVELOPE_BANDS as isize).contains(b))
+            .flat_map(|b| [ENVELOPE_SECTORS - 1, 0, 1].map(|d| reach[b as usize][(s + d) % ENVELOPE_SECTORS]));
+        let wall = around.fold(f32::MAX, f32::min) - INNER_MARGIN;
+        (r <= wall).then(|| r / wall.max(1e-3))
+    };
+    let mut dropped = 0;
+    let mut left = all(&|p| p.indices.len() / 3);
+    for part in bark {
+        // Pieces: triangles joined by shared positions.
+        let mut at = HashMap::new();
+        let group: Vec<usize> = part
+            .positions
+            .iter()
+            .map(|p| {
+                let n = at.len();
+                *at.entry(p.map(f32::to_bits)).or_insert(n)
+            })
+            .collect();
+        let mut root: Vec<usize> = (0..at.len()).collect();
+        fn find(root: &mut [usize], mut x: usize) -> usize {
+            while root[x] != x {
+                root[x] = root[root[x]];
+                x = root[x];
+            }
+            x
+        }
+        for t in part.indices.chunks_exact(3) {
+            let (a, b, c) = (
+                find(&mut root, group[t[0] as usize]),
+                find(&mut root, group[t[1] as usize]),
+                find(&mut root, group[t[2] as usize]),
+            );
+            root[a] = c;
+            root[b] = c;
+        }
+        let mut pieces = HashMap::<usize, Vec<usize>>::new();
+        for (f, t) in part.indices.chunks_exact(3).enumerate() {
+            pieces.entry(find(&mut root, group[t[0] as usize])).or_default().push(f);
+        }
+        let tri = |f: usize| [0, 1, 2].map(|k| metres(part.positions[part.indices[f * 3 + k] as usize], scale));
+        let mut inner: Vec<(f32, Vec<usize>)> = pieces
+            .into_values()
+            .filter_map(|faces| {
+                let points: Vec<V3> = faces.iter().flat_map(|&f| tri(f)).collect();
+                let area: f64 =
+                    faces.iter().filter_map(|&f| face_plane(tri(f).map(|p| p.map(f64::from)))).map(|(_, a)| a).sum();
+                let length = (0..3)
+                    .map(|k| {
+                        points.iter().map(|p| p[k]).fold(f32::MIN, f32::max)
+                            - points.iter().map(|p| p[k]).fold(f32::MAX, f32::min)
+                    })
+                    .fold(0f32, f32::max);
+                let thin = area as f32 / (std::f32::consts::TAU * length.max(1e-3)) < COLLAPSE_FLOOR;
+                let deepest = points.iter().map(|&p| depth(p)).try_fold(0f32, |d, p| p.map(|p| d.max(p)))?;
+                thin.then_some((deepest, faces))
+            })
+            .collect();
+        inner.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut gone = HashSet::new();
+        for (_, faces) in inner {
+            if left <= target {
+                break;
+            }
+            left -= faces.len();
+            dropped += faces.len();
+            gone.extend(faces);
+        }
+        let kept: Vec<u16> = part
+            .indices
+            .chunks_exact(3)
+            .enumerate()
+            .filter(|(f, _)| !gone.contains(f))
+            .flat_map(|(_, t)| t.to_vec())
+            .collect();
+        part.indices = kept;
+    }
+    dropped
+}
+
+fn centroid_of(positions: &[V3], t: &[u16]) -> V3 {
+    let at = |i: u16| positions[usize::from(i)];
+    [0, 1, 2].map(|k| (at(t[0])[k] + at(t[1])[k] + at(t[2])[k]) / 3.)
 }
 
 /// One bark tile's origin, in tiles.
@@ -1009,5 +1463,142 @@ mod tests {
         assert_eq!(back[1].texture, parts[1].texture);
         assert!(from_bytes("b", &bytes).is_none());
         assert!(from_bytes("a", &bytes[..bytes.len() - 1]).is_none());
+    }
+
+    /// An open tube of `sides` around the y axis, radius `r`, `rings` rings up to 4 m; `seam` duplicates the first column
+    /// at u = 1 (a wrapped bark map's seam). Returns points, normals, UVs and triangles, outward wound.
+    type Tube = (Vec<V3>, Vec<V3>, Vec<[f32; 2]>, Vec<[u32; 3]>);
+
+    fn tube(sides: usize, rings: usize, r: f32, seam: bool) -> Tube {
+        let columns = sides + usize::from(seam);
+        let (mut points, mut normals, mut uvs, mut tris) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        for ring in 0..rings {
+            for c in 0..columns {
+                let a = std::f32::consts::TAU * (c % sides) as f32 / sides as f32;
+                points.push([a.cos() * r, 4. * ring as f32 / (rings - 1) as f32, a.sin() * r]);
+                normals.push([a.cos(), 0., a.sin()]);
+                uvs.push([c as f32 / sides as f32, ring as f32 / (rings - 1) as f32]);
+            }
+        }
+        for ring in 0..rings - 1 {
+            for c in 0..sides {
+                let at = |ring: usize, c: usize| (ring * columns + if seam { c } else { c % sides }) as u32;
+                let (a, b, d, e) = (at(ring, c), at(ring, c + 1), at(ring + 1, c), at(ring + 1, c + 1));
+                tris.extend([[a, d, b], [b, d, e]]);
+            }
+        }
+        (points, normals, uvs, tris)
+    }
+
+    #[test]
+    fn a_tube_collapses_to_its_target_and_stays_a_closed_round_tube_facing_out() {
+        let (points, normals, uvs, tris) = tube(24, 40, 0.2, false);
+        let kept = collapse(&points, &normals, &uvs, &tris, 300);
+        assert!(kept.len() <= 300 && kept.len() >= 48, "{}", kept.len());
+        let mut edges = HashMap::<(u32, u32), usize>::new();
+        for t in &kept {
+            let p = t.map(|v| points[v as usize].map(f64::from));
+            let c = [0, 1, 2].map(|k| (p[0][k] + p[1][k] + p[2][k]) / 3.);
+            // Round: no face cuts across the tube (a blade's centroid lies near the axis).
+            assert!(c[0].hypot(c[2]) > 0.2 * 0.95, "{c:?}");
+            // Facing out: no flipped face.
+            let n = cross64(sub64(p[1], p[0]), sub64(p[2], p[0]));
+            assert!(n[0] * c[0] + n[2] * c[2] > 0., "{t:?}");
+            for k in 0..3 {
+                let (a, b) = (t[k], t[(k + 1) % 3]);
+                *edges.entry((a.min(b), a.max(b))).or_default() += 1;
+            }
+        }
+        // Closed: every edge is shared by two faces but the two rims'.
+        for (&(a, b), &n) in &edges {
+            let y = [points[a as usize][1], points[b as usize][1]];
+            assert!(n == 2 || (n == 1 && y.iter().all(|&y| y == 0. || y == 4.)), "{a} {b} {n} {y:?}");
+        }
+    }
+
+    #[test]
+    fn a_seamed_tube_keeps_its_seam_and_no_face_spans_it() {
+        let (points, normals, uvs, tris) = tube(24, 40, 0.2, true);
+        let kept = collapse(&points, &normals, &uvs, &tris, 400);
+        assert!(kept.len() <= 400, "{}", kept.len());
+        let used: HashSet<u32> = kept.iter().flatten().copied().collect();
+        // The seam slid along itself: its kept heights have both copies, at u 0 and at u 1.
+        let seam = |c: u32| -> Vec<u32> { (0..40).filter(|ring| used.contains(&(ring * 25 + c))).collect() };
+        assert!(seam(0).len() >= 2 && seam(0) == seam(24), "{:?} {:?}", seam(0), seam(24));
+        for t in &kept {
+            let u = t.map(|v| uvs[v as usize][0]);
+            assert!(u.iter().fold(0f32, |m, &a| m.max(a)) - u.iter().fold(1f32, |m, &a| m.min(a)) < 0.5, "{u:?}");
+        }
+    }
+
+    #[test]
+    fn a_thin_twig_loses_its_cross_section_before_a_bole_loses_any() {
+        let (mut points, mut normals, mut uvs, mut tris) = tube(12, 20, 0.25, false);
+        let (twig, twig_normals, twig_uvs, twig_tris) = tube(12, 20, 0.005, false);
+        let base = points.len() as u32;
+        points.extend(twig.iter().map(|p| [p[0] + 2., p[1], p[2]]));
+        normals.extend(twig_normals);
+        uvs.extend(twig_uvs);
+        tris.extend(twig_tris.iter().map(|t| t.map(|v| v + base)));
+        let bole = |kept: &[[u32; 3]]| kept.iter().filter(|t| t[0] < base).count();
+        let kept = collapse(&points, &normals, &uvs, &tris, 30);
+        // Both fold their rings along them (no error), then the twig's sides go; the bole's 12 stay.
+        assert!(kept.iter().filter(|t| t[0] >= base).count() < 2 * 12);
+        assert!(bole(&kept) >= 2 * 12);
+        let lean = collapse(&points, &normals, &uvs, &tris, 10);
+        assert!(bole(&lean) >= 2 * 12, "a bole never thins to a blade: {}", bole(&lean));
+    }
+
+    #[test]
+    fn a_thin_twig_inside_a_full_crown_is_dropped_and_twigs_reaching_out_and_the_bole_stay() {
+        // A 3-sided prism from `a` to `b` of radius `r`, welded: 6 sides.
+        fn prism(positions: &mut Vec<V3>, indices: &mut Vec<u16>, a: V3, b: V3, r: f32) {
+            let first = positions.len() as u16;
+            for end in [a, b] {
+                for k in 0..3 {
+                    let t = k as f32 * std::f32::consts::TAU / 3.;
+                    positions.push([end[0], end[1] + r * t.cos(), end[2] + r * t.sin()]);
+                }
+            }
+            for k in 0..3u16 {
+                let (i, j) = (first + k, first + (k + 1) % 3);
+                indices.extend([i, j, j + 3, i, j + 3, i + 3]);
+            }
+        }
+        let part = |rgba: Vec<u8>, positions: Vec<V3>, indices: Vec<u16>| ModelPart {
+            texture: (2, 2, rgba),
+            normals: vec![[0., 1., 0.]; positions.len()],
+            uvs: vec![[0.5, 0.5]; positions.len()],
+            positions,
+            indices,
+        };
+        // Leaf cards on a shell 3 m out, 2 to 8 m up.
+        let (mut cards, mut card_indices) = (Vec::new(), Vec::new());
+        for s in 0..32 {
+            for b in 0..13 {
+                let (t, y) = (s as f32 * std::f32::consts::TAU / 32., 2. + b as f32 * 0.5);
+                let first = cards.len() as u16;
+                cards.extend([
+                    [3. * t.cos(), y, 3. * t.sin()],
+                    [3. * t.cos(), y + 0.1, 3. * t.sin()],
+                    [3.1 * t.cos(), y, 3.1 * t.sin()],
+                ]);
+                card_indices.extend([first, first + 1, first + 2]);
+            }
+        }
+        let mut leaf = [60u8, 120, 30, 255].repeat(4);
+        leaf[3] = 0;
+        let (mut positions, mut indices) = (Vec::new(), Vec::new());
+        prism(&mut positions, &mut indices, [0., 0., 0.], [0., 9., 0.], 0.3);
+        prism(&mut positions, &mut indices, [1., 5., 0.], [1.5, 5., 0.], 0.005);
+        prism(&mut positions, &mut indices, [0., 4., 1.], [0., 4., 3.5], 0.005);
+        let mut parts = vec![part(leaf, cards, card_indices), part([90, 70, 50, 255].repeat(4), positions, indices)];
+        assert!(crate::twighaze::is_foliage(&parts[0]) && !crate::twighaze::is_foliage(&parts[1]));
+        // The box is 6.6 m across and 9.6 m high: metres as given.
+        assert_eq!(drop_inner_twigs(&mut parts, 6.6, 9.6, usize::MAX), 0, "under the target nothing goes");
+        assert_eq!(drop_inner_twigs(&mut parts, 6.6, 9.6, 0), 6);
+        let kept: Vec<V3> = parts[1].indices.iter().map(|&i| parts[1].positions[usize::from(i)]).collect();
+        assert_eq!(kept.len(), 2 * 18);
+        assert!(kept.iter().all(|p| p[0] < 0.9 || p[0] > 1.6), "the inner twig is gone");
     }
 }

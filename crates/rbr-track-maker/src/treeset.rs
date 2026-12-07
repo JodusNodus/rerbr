@@ -219,7 +219,7 @@ const NEAR_VERSION: u32 = 2;
 /// The detailed near model's version (`--near-detail`): its own key, the default path's cache untouched.
 const NEAR_DETAIL_VERSION: u32 = 3;
 /// The mesh near model's version (`--near-mesh`): its own key, the other paths' caches untouched.
-const NEAR_MESH_VERSION: u32 = 6;
+const NEAR_MESH_VERSION: u32 = 7;
 /// The cards are baked finer than the shared default and shaded by `relief` ([`shared::CardStyle`]).
 pub const CARD_STYLE: shared::CardStyle = shared::CardStyle { view: 512, relief: true, tall: 768 };
 /// The textures are photographs: no brightening, as for the writer's gain of 0.3.
@@ -3818,6 +3818,17 @@ impl TreeSet {
                         if e.state == TreeState::Bare && !e.cards_only {
                             p = halved(p);
                         }
+                        // A full crown hides the twigs well inside it; half and bare crowns keep every twig.
+                        if e.state == TreeState::Full && !e.cards_only {
+                            let (w, h) = (p.width, p.height);
+                            let dropped = treemodel::drop_inner_twigs(&mut p.parts, w, h, treemodel::MESH_TRUNK);
+                            if dropped > 0 {
+                                log(&format!(
+                                    "tree-set {} {:?}: {dropped} inner twig triangles dropped",
+                                    e.folder, e.variant
+                                ));
+                            }
+                        }
                         if let Some((near, reduced)) = full {
                             log(&format!(
                                 "haze {} {:?} near {} parts, reduced {}",
@@ -3863,6 +3874,11 @@ impl TreeSet {
             let (name, key, crown, p) = made?;
             models.add_treeset(e.kind, &name, &key, crown, p, e.cards_only, self.shade);
         }
+        let (short, median) = treemodel::short_trunks();
+        log(&format!(
+            "tree-set: {short} trunks baked so far stopped short of {} triangles, median {median}",
+            treemodel::MESH_TRUNK
+        ));
         Ok(())
     }
 

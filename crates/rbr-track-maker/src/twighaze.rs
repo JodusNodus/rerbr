@@ -56,7 +56,7 @@ fn unit(a: V3) -> V3 {
 }
 
 /// A foliage part: cut-out (some texels clear) and mostly leaf. A scan's twig cards (opaque, with a cut-out) stay bark.
-fn is_foliage(part: &ModelPart) -> bool {
+pub(crate) fn is_foliage(part: &ModelPart) -> bool {
     let texels = part.texture.2.chunks_exact(4);
     let opaque = texels.clone().filter(|t| t[3] != 0).count();
     let leaves = texels.clone().filter(|t| t[3] != 0 && leafy(t)).count();
