@@ -861,7 +861,7 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   form, Lombardy poplar (columns), full red oak 39138 (rust mushrooms), `crataegus_3`, `hawthorn_tree`, `hazelnut_bush` (flat leaf
   planes), fir_tree and Norway spruce 1943 (spires), gravel beech and hornbeam vertex-colour grades (salmon). Blue leaf gains (the
   blue is the renderer's). `--tree-scatter` was too sparse to hide trunks
-  until the understorey under every stand (cff4e2fc); Chevron has it on since v33.
+  until the understorey under every stand; Chevron has it on.
 
 ## Shrubs and hedges
 
@@ -927,7 +927,7 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   `bake/tree-set-t15.json` greens and darkens shrub, hedge, bramble and scrub grades. Open: long flailed rows still read as flat
   boxes (6198); the video's 4-5 m wall at 12826 is loose bank shrubs here; the face is stretched with the instance (sections are
   1.6 m, lane rows up to 3.8 m): streaks on tall rows.
-- Hedges on banks (2 Dec): a box stands on the lower of its two faces' feet (it stood on the centre's ground, the downhill
+- Hedges on banks: a box stands on the lower of its two faces' feet (it stood on the centre's ground, the downhill
   face floating: grey slabs on the cutting at s 9637), and a shrub on ground steeper than `HEDGE_STEEP` 1.0 (45°, over 1.4 m)
   is no hedge's, it stays a bush (0.7 also took the bank-top lane hedge at 12777). Drawn only (proof PASS, 9.45-9.75 km).
 - Hedge shape: a field section's top is `Shape` swells (1.2-3.3 m, x1.6 at shag 1) plus short steps (0.3-1.7 m, `PER_METRE` 3.8); the "pyramids" at 6250 were the long swells (flat `Shape` = a flat box). Trimmed looks come from `buildings::Set::dwellings` (houses of 50 m2+, not sheds or barns) within `NEAT_REACH`; trimmed stubs of 2 shrubs or fewer are dropped (`NEAT_STUB_MIN`: boxes in pastures).
@@ -1055,29 +1055,27 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   up a 0.3 m column, wires never in the cloud. Pole = ≥ 2 class 0/1 returns within 0.75 m spanning 1.5 m, top ≥ 5.5 m, ≤ 3 other
   non-ground returns above 2.5 m within 3 m, ≤ 2 class 1 within 5 m; drawn top + 0.3, ≥ 7.5 m. `--picc` adds unmatched PICC poles
   with a non-vegetation return ≥ 4 m within 1.5 m (111 -> 157); `--picc-bare M` all at M m (339). `poles::link`: shortest first,
-  spans ≤ 90 m, two neighbours, no turn over 100°. Wood radius 0.07 m (0.22 at the foot, `UTILITY_POLE_COLOUR` [0.20 0.18 0.16]),
-  one in four concrete, insulators, three 0.016 m wires a span (sag span²/1800, ≤ 3 m), lean 0.5-2°; HV wires 12 cm. Poles within
-  15 m of the driveline collide. Thin wires dash in a still frame (no MSAA).
-  `poles::MAX_SPAN` is 90 m; a span over it needs `span` on both poles in `poles-picc.json` (optional, m) and a pole's `concrete` (optional bool)
-  overrides the hash; concrete poles are square, tapered (radius 0.2 to 0.11 m, thicker in proportion over 10 m), pale (`CONCRETE_TONES` 0.34);
-  a pole's `bundle` (optional bool) hangs one twisted low-voltage cable 0.45 m under its top, no cross-arm (a span to a three-wire pole
-  gathers its wires there). Chevron: `bake/poles-picc-concrete.json`, every pole concrete, all but the medium-voltage 20-23 bundled
-  (video: pale concrete poles, one cable). LiDAR class 15 holds only the HV line, so low-voltage spans have no point support (checked: 0 returns on all 102 spans);
-  the stage sets them from the video: poles 20-23 (route 1.1-1.4 km, 118-142 m spans, concrete, moved 6 m off the road).
+  spans ≤ `poles::MAX_SPAN` 90 m (a longer span needs `span` on both poles in `poles-picc.json`, optional, m), two neighbours, no
+  turn over 100°. Wood radius 0.07 m (0.22 at the foot, `UTILITY_POLE_COLOUR` [0.20 0.18 0.16]), one in four concrete (a pole's
+  optional `concrete` bool overrides the hash; concrete poles are square, tapered 0.2 to 0.11 m radius, pale `CONCRETE_TONES`
+  0.34, with a galvanised steel cross-arm: `lines.rs`), insulators, three 0.016 m wires a span (sag span²/1800, ≤ 3 m), lean
+  0.5-2°; HV wires 12 cm; a pole's optional `bundle` hangs one twisted low-voltage cable 0.45 m under its top, no cross-arm (a
+  span to a three-wire pole gathers its wires there). Poles within 15 m of the driveline collide. Thin wires dash in a still
+  frame (no MSAA).
   `poles --osm-power` (with `--cache DIR`): OSM `power=line|minor_line` ways and `power=pole|tower` nodes (Overpass, kept as
   `osm/power_*.json`); a pole within 6 m of a mapped way runs medium voltage (concrete, three wires, 11 m bare), every other pole
   low voltage (concrete, one cable, 9 m bare); medium-voltage spans follow the ways' order, low-voltage ones link along the road
   same side first (`poles::link_sided`), crossing only where no same-side neighbour continues. Mapped pole nodes on the ways with
   no PICC pole within 5 m join at 11 m; a surveyed pole on a returns column keeps the column. `Set` carries its `spans`; the build
-  draws those (dropping spans to poles it removes) and links only without them. Chevron: `spa-chevron-poles/own/poles-v2.json`
-  (342 poles, 265 spans: 327 of 333 PICC POT in the corridor stand, 6 west of the start out of it; 11 OSM pole nodes added;
-  36 medium-voltage (32 near OSM ways, 4 carried P03), 306 low-voltage). The old file's span overrides carry to P03 (OSM maps no line
-  there; the video shows three wires along the road, s1300/s1500/s1600) with its 118-142 m spans; the line's continuation past s1500
-  and the s5684-5970 run's interleaved low-voltage poles follow the generator's rules (not verified).
-  A concrete pole's cross-arm is galvanised steel (`lines.rs`: the video's MV arms at 4114-4314, 4440-4600 and P03 1300-1600 are
-  steel with three insulators). Chevron's right-hand MV line 4066-4600 and P03's line at 1600-1700 run joined in stage data (stored
-  spans and 150 m allowances on both ends, the hook the generator already reads: PICC and OSM nodes stand on both sides but OSM
-  maps no way there and the gaps run 94-131 m, past the 90 m the generator spans; the video shows the three wires crossing direct).
+  draws those (dropping spans to poles it removes) and links only without them.
+  Chevron: `spa-chevron-poles/own/poles-v2.json` (342 poles, 265 spans: 327 of 333 PICC POT in the corridor stand, 11 OSM pole
+  nodes added; 36 medium-voltage, 306 low-voltage). LiDAR holds no low-voltage spans (0 returns on all 102 checked), so the video
+  sets them: poles 20-23 (route 1.1-1.4 km, 118-142 m spans, concrete, moved 6 m off the road); `bake/poles-picc-concrete.json`
+  makes every pole concrete and bundles all but the medium-voltage 20-23 (video: pale concrete poles, one cable). The right-hand
+  MV line 4066-4600 and P03's line at 1600-1700 run joined in stage data (stored spans and 150 m allowances on both ends, the
+  hook the generator already reads: no OSM way there and the gaps run 94-131 m, past the 90 m the generator spans; the video shows
+  the three wires crossing direct). The line's continuation past s1500 and the s5684-5970 run's interleaved low-voltage poles
+  follow the generator's rules (not verified).
 - Props (`--props osm|FILE`): OSM furniture within 40 m (`city_limit` boards with two dark name bars, give way, stop, benches);
   a FILE stands it too, and stage.json's `"props": "osm"` is the furniture alone (`stage-new.sh` writes it: a new stage has it
   from its first build);
@@ -1117,7 +1115,7 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
 - `props` (`exact: true`: stand at (e, n), settled, warned within 0.5 m of the strip; sign, chevron, marker, lamp, logs, bales,
   bench, bollard, post_box, waste_basket, `model`; `yaw` = compass heading the front faces); `remove` discs (trees and shrubs of
   every source, grass by centre, generated props; `what` with `fences`, `walls` or `guardrails` cuts lines, `edits::clip_line`).
-- `remove_osm` (7 Dec): `{"remove_osm": [1319859333]}` drops the OSM hedge ways of these ids with the shrubs standing for
+- `remove_osm`: `{"remove_osm": [1319859333]}` drops the OSM hedge ways of these ids with the shrubs standing for
   them: their fill and the plain LiDAR shrubs within 1.6 m of the line (`barriers::drop_hedges`, after the fill and before
   the PICC rows). Understorey, ground cover, hand rows and a PICC line on the same hedge stay. Use it instead of rows of
   `remove` discs, which cut hand hedges too (finding 306); the build logs `edits: N of M named OSM hedge ways dropped`.
@@ -1152,11 +1150,11 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   the Jevoumont boards, Theux s6967-6978, video t745). Round straw bales are `bales` with `wrap: straw`; concrete barriers the
   index's Poly Haven models. People, boards and posts never collide; water barriers and square bales take a box within 15 m.
   People: procedural figures of 80-140 triangles in one `rpeople` palette strip (`rally::PALETTE`): heights 1.55-1.9 m, one in
-  twelve a child of 1.1-1.4 m, builds 0.88-1.14, arms down, in pockets, crossed or raising a phone, one in fourteen seated on
-  a folding chair, bare heads, hoods, beanies, bobble hats and caps, muted jackets with one in seven bright, dark trousers.
-  They read as people at 15-30 m and as mannequins at 3 m; tape, net, boards and barriers read at 30 m. No CC0 photo cut-outs of
-  modern people exist that we found; Quaternius' Universal Base Characters are CC0 only in the 2025 zip and about 13k tris each (the
-  upgrade if these read as mannequins).
+  twelve a child, varied builds and poses (arms down, in pockets, crossed, raising a phone; one in fourteen seated on a folding
+  chair), bare heads, hoods, beanies and caps, muted jackets with one in seven bright. They read as people at 15-30 m and as
+  mannequins at 3 m; tape, net, boards and barriers read at 30 m. No CC0 photo cut-outs of modern people exist that we found;
+  Quaternius' Universal Base Characters are CC0 only in the 2025 zip and about 13k tris each (the upgrade if these read as
+  mannequins).
   People's drawing is one place: `rally::people` turns a crowd, marshal or photographer entry into spots (position,
   facing, look). With `--rally-people figures` (stage.json `options.rally_people`; default `mesh` draws everyone, no
   file) marshals, `photographer` and crowds of up to 5 (`FIGURES_MAX`) go to the stage's `crowd.json` for the renderer's
@@ -1179,7 +1177,7 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
 - A hand `tree_adds` broadleaf of `BIG_TREE` 9 m or more outside a wood (not fill, under `WOOD_NEIGHBOURS`) draws by the
   solitary rule (`TreeSet::place`: full, broadest model, outside its stand's mix); smaller ones and those in a wood keep
   the position's leaf-state roll. The 20 m hand oak at Theux s4489 rolled bare, and its species' broadest bare model in
-  the green stand is a claw-rooted scan (6 Dec; a survey tree there would roll the same). A remove disc that takes a hand
+  the green stand is a claw-rooted scan (a survey tree there would roll the same). A remove disc that takes a hand
   add logs `edits: a remove disc takes the hand-added ...` (`edits::drop_trees`).
 - Gravel and dirt `patches` are a drawn cover (`edits::patch_cover`): 0.5 m cells 6 cm over the drawn surface (the collision
   grid's, not the bare LiDAR ground: the band by the road is remeshed and a cover on the bare ground sank under it), their
