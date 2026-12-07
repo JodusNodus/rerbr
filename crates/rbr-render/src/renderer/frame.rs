@@ -366,7 +366,7 @@ impl Renderer {
             let eye = camera::eye(view_projection);
             self.cloud_volume.update(&self.queue, &self.atmosphere, [day.sun, day.sky], eye);
         }
-        self.write_frames(view_projection, sky_view_projection, shadow_matrices, View::Main);
+        self.write_frames(view_projection, sky_view_projection, shadow_matrices, View::Main, self.depth_size.1);
 
         let t = mark(profiler, encoder);
         for (layer, pipeline) in self.shadow_layers.iter().zip(&self.shadow_pipelines) {
@@ -402,7 +402,7 @@ impl Renderer {
         // The main view's grass made on the GPU (`crate::grass::made`; the mirrors' in their passes).
         if let Some(made) = &self.grass_made {
             let t = mark(profiler, encoder);
-            made.make(encoder, &self.queue, 0, view_projection);
+            made.make(encoder, &self.queue, 0, view_projection, self.depth_size.1);
             span(profiler, encoder, "grass", t);
         }
 
@@ -422,7 +422,14 @@ impl Renderer {
                     true => self.glass.as_ref().and_then(|g| g.own_scene()).expect("made above"),
                     false => resolved,
                 };
-                let (stats, _) = self.draw_scene(encoder, [scene, &self.depth_view], view_projection, View::Main, true);
+                let (stats, _) = self.draw_scene(
+                    encoder,
+                    [scene, &self.depth_view],
+                    view_projection,
+                    View::Main,
+                    true,
+                    self.depth_size.1,
+                );
                 span(profiler, encoder, "scene", t);
                 let t = mark(profiler, encoder);
                 self.draw_over(encoder, resolved, scene, scene);
@@ -431,14 +438,21 @@ impl Renderer {
             }
             // The post pass reads the depth (the metering and the volume's march).
             None => {
-                let (stats, _) =
-                    self.draw_scene(encoder, [resolved, &self.depth_view], view_projection, View::Main, true);
+                let (stats, _) = self.draw_scene(
+                    encoder,
+                    [resolved, &self.depth_view],
+                    view_projection,
+                    View::Main,
+                    true,
+                    self.depth_size.1,
+                );
                 span(profiler, encoder, "scene", t);
                 stats
             }
             Some(ssr) => {
                 let levels = [&ssr.levels[0], &self.depth_view];
-                let (stats, later) = self.draw_scene(encoder, levels, view_projection, View::Main, true);
+                let (stats, later) =
+                    self.draw_scene(encoder, levels, view_projection, View::Main, true, self.depth_size.1);
                 span(profiler, encoder, "scene", t);
                 let t = mark(profiler, encoder);
                 self.draw_reflections(encoder, ssr, resolved, view_projection, &later);
@@ -525,6 +539,7 @@ impl Renderer {
         view_projection: Mat4,
         view: View,
         keep: bool,
+        height: u32,
     ) -> (FrameStats, Vec<(&GpuMesh, f32)>) {
         let depth_store = if keep { wgpu::StoreOp::Store } else { wgpu::StoreOp::Discard };
         // The main frame's glass mask starts clear (`pipelines::alpha_writes`).
@@ -549,7 +564,7 @@ impl Renderer {
         let grass =
             self.grass_made.as_ref().zip(grass_view).map(|(made, slot)| (made, slot, &self.meshes[made.mesh].draws[0]));
         if let Some((made, slot, _)) = grass.filter(|_| view != View::Main) {
-            made.make(encoder, &self.queue, slot, view_projection);
+            made.make(encoder, &self.queue, slot, view_projection, height);
         }
         let frame = wgpu::RenderPassColorAttachment {
             view: target,

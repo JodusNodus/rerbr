@@ -1779,13 +1779,25 @@ even in the distance" without the cost): replaced the CPU's tile meshes (`Ring`,
   cards keep their size at any distance and only their number changes (the rank dither past the full distance), so
   the field no longer stretches and shrinks as the eye nears it. The reach is now per view (`Level::in_view`, the
   view's `frame.grass` and `Cull.profile`): no farther than a 0.12 m card spans 1.5 lines of a 1080-line view
-  (`SPECK`), faded over its last 35%; chase at 65 degrees across 16:9 about 120 m, at most the level's 300 m. The
+  (`SPECK`), faded over its last 35%; chase at 65 degrees across 16:9 about 181 m, at most the level's 300 m. The
   ground's field look takes over as the cards go (`grass_cover` = the density's share). Shots against before
   (1080p): RSF and DiRT Rally unchanged (580, Gabiria, 621, Odry, Hafren: under 0.001 RMSE; their grass in view is
   within 60 m), Joux Verte 0.015 (its far slopes finer, no stretched streaks), Sa Calobra 0.0017. Replay videos
   (580, AC Thizy; before above after): unchanged near, the far verge band past ~80 m now ground; motion judged by the
   user, not measured. Cards made in the main view (`RERBR_GRASS_STATS`, game 10-16 s): 580 660-690k to 200-220k,
   Thizy 76-112k to 48-53k. Not done: the tiles still stream to the level's reach (most views stop far short of it).
+- Reach by the view's lines, least fade band, 1-line specks (2026-12-07, #11; `Level::in_view` takes the target's
+  render height, `Made::profile`/`make` and `write_frames`/`frame_uniforms`/`draw_scene` thread it: main
+  `depth_size.1`, a mirror its own size, a cube its side): lines = max(height, 1080), reach no farther than a
+  0.12 m card spans a line (`SPECK` = [0.12, 1.0]), fade from min(0.65 x reach, reach - 35 m) (`FADE_LEAST`),
+  clamped at 0. The 5 reference shots move where grass is in view past the old reach (RMSE, what changed): Luceram
+  cockpit 0.00097 (far bank gains cards), 621 cockpit 0.00025 (1 LSB over the frame), Joux chase 0.00022 (field
+  edge gains cards), 580 chase 0.000055 and Gabiria chase 0.000040 (road-ahead verge gains cards). Light views at
+  the 100 m cap unchanged. Reported case (Halenkovice 373, 14:00, at 9000, chase FOV 90): 1440p reach 76.8 to
+  153.6 m, fade 49.9 to 99.8 (debug print), RMSE 0.00396; 1080p reach 76.8 to 115.2 m, fade 49.9 to 74.9, RMSE
+  0.00390. `a_view_ends_the_field_where_its_cards_become_specks` extended (60 degrees high 112.2 m, 2160 lines
+  twice, 720 same as 1080, 65-degree chase about 181 m fading from 65%, 80 degrees high least band 77.2 m from
+  42.2 m, Light at 100 m from 65 m).
 
 Converted stages' grass dithered (2026-11-24, user report and pick; `grass_dithered` in `shader.wgsl`, `Level::profile`):
 CSP and DiRT Rally atlas cards (kinds 2 to 4) were squashed as they grew in (height by `grass_grown`, the picture's uv

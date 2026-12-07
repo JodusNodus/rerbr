@@ -180,7 +180,13 @@ impl Renderer {
                 _ => targets[k].insert(self.mirror_target(view.size)),
             };
             let pass = View::Mirror { side: placed.side };
-            self.write_frames(view.view_projection, view.sky_view_projection, self.shadow_matrices(), pass);
+            self.write_frames(
+                view.view_projection,
+                view.sky_view_projection,
+                self.shadow_matrices(),
+                pass,
+                view.size.1,
+            );
             if let Some(particles) = &self.particles {
                 particles.prepare(&self.queue, view.view_projection, &self.game_light().0);
             }
@@ -188,7 +194,7 @@ impl Renderer {
             let soft = self.particles.as_ref().is_some_and(|p| p.soft_billboards());
             let rain = (self.effects.precipitating() || soft).then_some((&self.effects, &target.effects));
             let attachments = [&target.resolved_view, &target.depth];
-            self.draw_scene(&mut encoder, attachments, view.view_projection, pass, rain.is_some());
+            self.draw_scene(&mut encoder, attachments, view.view_projection, pass, rain.is_some(), view.size.1);
             let reflect = mirrors::reflection(placed.corners.iter().sum::<glam::Vec3>() / 4.0, placed.normal);
             if let Some((effects, group)) = rain {
                 effects.write_mirror(&self.queue, view.view_projection, reflect, view.size);

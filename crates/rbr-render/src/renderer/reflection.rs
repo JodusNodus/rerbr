@@ -235,7 +235,7 @@ impl Renderer {
                 continue;
             }
             let (view_projection, sky_view_projection) = face_views(eye, face);
-            self.write_frames(view_projection, sky_view_projection, None, View::Reflection);
+            self.write_frames(view_projection, sky_view_projection, None, View::Reflection, REFLECTION_SIZE);
             let mut encoder = self.device.create_command_encoder(&Default::default());
             for &(r, view, label, ..) in due() {
                 let t = mark(profiler, &mut encoder);
@@ -256,7 +256,7 @@ impl Renderer {
         face: u32,
         view_projection: Mat4,
     ) {
-        self.draw_scene(encoder, [&r.faces[face as usize], &r.depth], view_projection, view, false);
+        self.draw_scene(encoder, [&r.faces[face as usize], &r.depth], view_projection, view, false, r.size);
         let layer = wgpu::TexelCopyTextureInfo {
             texture: &r.staging,
             mip_level: 0,

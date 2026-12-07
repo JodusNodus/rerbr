@@ -275,8 +275,9 @@ impl Renderer {
         sky_view_projection: Mat4,
         shadow_matrices: Option<[Mat4; 2]>,
         view: View,
+        height: u32,
     ) {
-        let uniforms = self.frame_uniforms(view_projection, sky_view_projection, shadow_matrices, view);
+        let uniforms = self.frame_uniforms(view_projection, sky_view_projection, shadow_matrices, view, height);
         for (frame, uniform) in self.frames.iter().zip(&uniforms) {
             self.queue.write_buffer(&frame.buffer, 0, bytes_of(uniform));
         }
@@ -307,6 +308,7 @@ impl Renderer {
         sky_view_projection: Mat4,
         shadow_matrices: Option<[Mat4; 2]>,
         view: View,
+        height: u32,
     ) -> [FrameUniform; 3] {
         let reflect = view.with_car();
         let eye = camera::eye(view_projection);
@@ -466,10 +468,9 @@ impl Renderer {
                 cabin_seen: cabin.1,
                 street_light,
                 street,
-                grass: self
-                    .grass_made
-                    .as_ref()
-                    .map_or(crate::grass::Level::uniform(self.enhance.grass), |made| made.profile(view_projection)),
+                grass: self.grass_made.as_ref().map_or(crate::grass::Level::uniform(self.enhance.grass), |made| {
+                    made.profile(view_projection, height)
+                }),
             };
             *slot = uniform;
         }

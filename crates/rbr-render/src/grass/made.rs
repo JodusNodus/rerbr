@@ -648,9 +648,9 @@ impl Made {
         }
     }
 
-    /// The field's profile in a view of `view_projection` ([`Level::in_view`]).
-    pub(crate) fn profile(&self, view_projection: Mat4) -> [f32; 4] {
-        self.field.level.in_view(view_projection)
+    /// The field's profile in a view of `view_projection` drawn `height` pixels high ([`Level::in_view`]).
+    pub(crate) fn profile(&self, view_projection: Mat4, height: u32) -> [f32; 4] {
+        self.field.level.in_view(view_projection, height)
     }
 
     /// Whether a frame that waits for its tiles ([`Made::waits`]) still misses some.
@@ -749,10 +749,11 @@ impl Made {
         queue: &wgpu::Queue,
         view: usize,
         view_projection: Mat4,
+        height: u32,
     ) {
         let Some(buffers) = self.views.get(view) else { return };
         let eye = crate::camera::eye(view_projection);
-        let profile = self.profile(view_projection);
+        let profile = self.profile(view_projection, height);
         let frustum = crate::camera::Frustum::from_view_projection(view_projection);
         // A tile's box takes its tallest cards and those overhanging it.
         let pad = Vec3::new(1.0, 2.0, 1.0);
