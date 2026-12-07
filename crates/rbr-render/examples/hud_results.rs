@@ -37,6 +37,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         atmosphere: Default::default(),
         driveline: Vec::new(),
         roads: None,
+        people: Vec::new(),
         report: Default::default(),
     };
     let mut renderer = Renderer::new(&gpu, format, &stage, Default::default());

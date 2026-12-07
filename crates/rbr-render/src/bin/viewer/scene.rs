@@ -303,6 +303,7 @@ fn load_scene<'scope, 'env>(
             let drive = car_name.is_some() && (args.drive.is_some() || args.live.is_some());
             let roadside = drive.then(|| rbr_render::roadside::Roadside::load(data, name, probe.clone()));
             let mut actors = load_actors(data, name, &mut stage, probe.clone(), args, roadside.as_ref());
+            let people = rbr_render::people::groups(&stage, actors.characters.as_ref());
             // Before the car: the playback keeps the car's mesh indices.
             let fences = if args.fences { fences::load(data, &mut stage) } else { None };
             let (mut playback, mut live, mut mounts, mut crew, mut car_bounds, mut ghost, mut dials) =
@@ -505,6 +506,7 @@ fn load_scene<'scope, 'env>(
                 cabin_mask,
                 grass,
                 roadside,
+                people,
                 stage_lamps,
                 ..Scene::bare(stage, args)
             })
