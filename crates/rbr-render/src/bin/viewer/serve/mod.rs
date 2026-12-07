@@ -9,6 +9,7 @@
 //! {"cmd":"camera","eye":[x,y,z],"dir":[x,y,z],"fov":75}              any camera, viewer world
 //! {"cmd":"shot","path":"/abs/x.png","settle":1,"size":[1280,720]}    the frame, after `settle` frames before it
 //! {"cmd":"shot","path":"/abs/x.png","ui":true}                      the frame with the editor's panels over it
+//! {"cmd":"shot","path":"/abs/x.rgb","settle":0}                      the frame's raw RGB rows, uncompressed (fast)
 //! {"cmd":"reload"}  {"cmd":"load","stage":"/abs/track-1_M"}          the stage again from disk, or another one
 //! {"cmd":"state"}  {"cmd":"quit"}
 //! ```
@@ -347,8 +348,14 @@ fn shot(target: &mut Target, command: &Value) -> Result<Value, String> {
     renderer.reset_history();
     let pixels =
         if command["ui"].as_bool().unwrap_or(false) { ui_over(target, size, views[0].0, pixels)? } else { pixels };
-    write_png(&path, size, &pixels, target.format)?;
-    Ok(json!({"ok": true, "path": path, "ms": started.elapsed().as_secs_f64() * 1000.0}))
+    // A path ending `.rgb` takes the frame's RGB rows as they are: no PNG to compress, for a caller that reads many
+    // frames a second (the PNG is most of a small shot's time).
+    if path.extension().is_some_and(|e| e == "rgb") {
+        std::fs::write(&path, to_rgb(&pixels, target.format)).map_err(|e| format!("{}: {e}", path.display()))?;
+    } else {
+        write_png(&path, size, &pixels, target.format)?;
+    }
+    Ok(json!({"ok": true, "path": path, "size": [size.0, size.1], "ms": started.elapsed().as_secs_f64() * 1000.0}))
 }
 
 /// The editor's panels and overlay over a `shot` frame (`shot ... "ui": true`), as the window draws them: the
