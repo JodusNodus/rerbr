@@ -30,22 +30,9 @@ pub fn cache_path(cache: &Path, e0: f64, n0: f64, side: f64, pixels: u32) -> Pat
     cache.join("ortho").join(format!("{size}")).join(format!("{e0}_{n0}_{side}.png"))
 }
 
-/// PNG bytes (RGB or RGBA, 8 bit) as RGBA.
+/// PNG bytes as RGBA.
 pub fn decode(bytes: &[u8]) -> Result<Image, String> {
-    let mut reader = png::Decoder::new(std::io::Cursor::new(bytes)).read_info().map_err(|e| format!("png: {e}"))?;
-    let mut data = vec![0; reader.output_buffer_size().ok_or("png: too large")?];
-    let info = reader.next_frame(&mut data).map_err(|e| format!("png: {e}"))?;
-    if info.bit_depth != png::BitDepth::Eight {
-        return Err("png: not 8 bit".into());
-    }
-    let rgba = match info.color_type {
-        png::ColorType::Rgba => data[..info.buffer_size()].to_vec(),
-        png::ColorType::Rgb => {
-            data[..info.buffer_size()].chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect()
-        }
-        other => return Err(format!("png: unexpected colour type {other:?}")),
-    };
-    Ok((info.width, info.height, rgba))
+    rbr_image::decode_png(bytes).map_err(|e| format!("png: {e}"))
 }
 
 #[cfg(feature = "fetch")]

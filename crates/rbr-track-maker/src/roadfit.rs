@@ -7,6 +7,7 @@
 //! [`crate::paved::strip`]'s station-by-station dark run takes it (Chevron 3.8 km: the right edge 2-5 m into a yard).
 //! The result is the same [`Strip`]s [`crate::paved::extents`] smooths.
 use crate::lidar;
+use crate::maths::quantile;
 use crate::ortho;
 use crate::osmroads::Sample;
 use crate::paved::{Cloud, Strip};
@@ -390,11 +391,6 @@ pub fn load(tiles: &[PathBuf], line: &Line, margin: f64) -> Result<(Cloud, Canop
     Ok((ground, Canopy { cells }))
 }
 
-fn quantile(values: &mut [f64], q: f64) -> f64 {
-    values.sort_by(f64::total_cmp);
-    values[((values.len() - 1) as f64 * q).round() as usize]
-}
-
 /// A bin's offset from the line (left of travel positive), and an edge's (edges lie between bins: edge `k` is the
 /// right side of bin `k`'s left neighbour).
 fn bin_at(i: usize) -> f64 {
@@ -537,6 +533,7 @@ pub fn picc_coverage(line: &Line, picc: &RoadEdges) -> Vec<PiccCoverage> {
 
 /// The paved strip along `line` at every [`STATION`]: the path of edge pairs that best fits each station's
 /// [`scores`] and `osm`'s centre line (samples at the same stations, if any).
+#[cfg(test)]
 pub fn strips(
     line: &Line,
     cloud: &Cloud,

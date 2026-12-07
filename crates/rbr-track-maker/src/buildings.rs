@@ -10,6 +10,7 @@
 //! Walls go from 0.5 m under the ground at each point of their foot to the roof's height over it.
 use crate::deck::quad;
 use crate::lidar;
+use crate::maths::quantile;
 use crate::osm::{area, Footprint};
 use crate::trees::{distance_to, Corridor};
 use crate::wear::{self, Tones};
@@ -288,14 +289,9 @@ impl Shape {
     }
 }
 
-fn median(v: &mut [f64]) -> f64 {
-    v.sort_by(f64::total_cmp);
-    v[v.len() / 2]
-}
-
 /// Fits the roof to `points` (e, n, z) inside `ring`, whose least rectangle is `(centre, u, half)`.
 fn fit(ring: &[V], points: &[P], centre: V, u: V) -> Shape {
-    let flat_top = median(&mut points.iter().map(|p| p[2]).collect::<Vec<_>>());
+    let flat_top = quantile(&mut points.iter().map(|p| p[2]).collect::<Vec<_>>(), 0.5);
     let flat_ss: f64 = points.iter().map(|p| (p[2] - flat_top).powi(2)).sum();
     let mut best = Shape { centre, n: [-u[1], u[0]], c: 0., k: 0., top: flat_top };
     let mut best_ss = flat_ss * 0.6;
@@ -644,7 +640,7 @@ fn eaves(ring: &[V]) -> Vec<V> {
 /// `ring` (counter-clockwise) moved out `dist` m: each corner along the bisector of its two edges' normals.
 fn offset_ring(ring: &[V], dist: f64) -> Vec<V> {
     let n = ring.len();
-    let sign = if ring_area(ring) < 0. { -1. } else { 1. };
+    let sign = if area(ring) < 0. { -1. } else { 1. };
     let normal = |a: V, b: V| {
         let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
         [sign * (b[1] - a[1]) / l, -sign * (b[0] - a[0]) / l]
@@ -657,16 +653,6 @@ fn offset_ring(ring: &[V], dist: f64) -> Vec<V> {
             [q[0] + (u[0] + v[0]) * k, q[1] + (u[1] + v[1]) * k]
         })
         .collect()
-}
-
-fn ring_area(ring: &[V]) -> f64 {
-    (0..ring.len())
-        .map(|i| {
-            let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
-            a[0] * b[1] - b[0] * a[1]
-        })
-        .sum::<f64>()
-        / 2.
 }
 
 /// A chimney on the ridge a quarter of its length from one end (the end by the ring's first corner), in the wall's colour.
@@ -2009,7 +1995,7 @@ pub fn make(footprints: &[Footprint], cloud: &Cloud, ctx: &Context) -> Set {
             .filter(|p| !inside(&f.ring, [p[0], p[1]]))
             .filter_map(|p| (ctx.ground)(p[0], p[1]).map(|g| p[2] - g))
             .collect();
-        let offset = if diffs.len() >= 5 { median(&mut diffs) } else { 0. };
+        let offset = if diffs.len() >= 5 { quantile(&mut diffs, 0.5) } else { 0. };
         offsets.push(offset);
         let offset = if offset.abs() < 1. { offset } else { 0. };
         let (shape, defaulted) = shape_of(f, cloud, ctx, offset);

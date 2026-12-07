@@ -118,7 +118,7 @@ impl Inset {
         let mut out = [0f64; 2];
         for (a, b, run) in self.0.iter().filter(|(a, b, _)| (*a..=*b).contains(&s)) {
             let side = usize::from(run.left);
-            out[side] = out[side].max(band(run, smooth(((s - a).min(b - s)) / TAPER)));
+            out[side] = out[side].max(band(run, ramp(0., 1., ((s - a).min(b - s)) / TAPER)));
         }
         out
     }
@@ -129,11 +129,6 @@ impl Inset {
 pub struct Drawn {
     pub pieces: Vec<(f64, Vec<Triangle>)>,
     pub collision: Vec<Triangle>,
-}
-
-fn smooth(t: f64) -> f64 {
-    let t = t.clamp(0., 1.);
-    t * t * (3. - 2. * t)
 }
 
 /// A point of a section across a strip: position, texture u, normal, lift of its collision over the drawn shape's
@@ -246,7 +241,7 @@ pub fn build(runs: &[Run], to_arc: &dyn Fn(f64) -> f64, line: &Line, shift: &Lin
                     let (p, q) = (line.sample((s - 0.5).max(0.)).0, line.sample((s + 0.5).min(line.length())).0);
                     let heading = (q[1] - p[1]).atan2(q[0] - p[0]);
                     let out = [-heading.sin() * sign, heading.cos() * sign];
-                    let taper = smooth(((s - a).min(b - s)) / TAPER);
+                    let taper = ramp(0., 1., ((s - a).min(b - s)) / TAPER);
                     let o = shift.width_along(s) * sign + line.width_along(s) / 2. - band(run, taper);
                     let edge = [c[0] + out[0] * o, c[1] + out[1] * o];
                     let surface = |p: [f64; 2], z: f64| grid.ground(p[0], p[1], z).filter(|(h, _)| (h - z).abs() < 0.6);

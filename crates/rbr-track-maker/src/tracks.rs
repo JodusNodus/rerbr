@@ -3,6 +3,7 @@
 //! tracks (and dirt) are two worn wheel ruts with grass between; grade 1-2 and gravel are a pale stony strip. The
 //! collision keeps the loose surface id `yards` gives; nothing here collides.
 use crate::build::ribbon;
+use crate::maths::smoothstep as smooth;
 use crate::osm::Highway;
 use rbr_btb_writer::geometry::{Grid, Triangle};
 use rbr_btb_writer::road::Line;
@@ -156,11 +157,6 @@ fn photo(folder: &Path) -> Result<(u32, u32, Vec<u8>), String> {
     let file = crate::road::find_diffuse(folder)?;
     let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
     rbr_image::decode(&bytes).ok_or_else(|| format!("{}: not an image", file.display()))
-}
-
-fn smooth(a: f64, b: f64, x: f64) -> f64 {
-    let t = ((x - a) / (b - a)).clamp(0., 1.);
-    t * t * (3. - 2. * t)
 }
 
 /// A strip's edge that wanders with v in whole turns, so the texture tiles.

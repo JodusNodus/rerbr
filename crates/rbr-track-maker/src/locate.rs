@@ -313,21 +313,8 @@ pub fn command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         }
     }
     let stage = stage.ok_or("locate: --stage DIR")?;
-    let build: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(stage.join("tm-build.json")).map_err(|e| format!("tm-build.json: {e}"))?,
-    )
-    .map_err(|e| format!("tm-build.json: {e}"))?;
-    let origin = [
-        build["origin"][0].as_f64().ok_or("tm-build.json: no origin")?,
-        build["origin"][1].as_f64().ok_or("tm-build.json: no origin")?,
-    ];
+    let (build, origin, line) = crate::authoring::read_stage(&stage)?;
     let start = build["start_m"].as_f64().unwrap_or(50.);
-    let line = read_driveline(
-        &std::fs::read_to_string(stage.join("driveline.ini")).map_err(|e| format!("driveline.ini: {e}"))?,
-    );
-    if line.len() < 2 {
-        return Err("driveline.ini: no points".into());
-    }
     let s = match (s, d, t) {
         (Some(s), None, None) => s,
         (None, Some(d), None) => d + start,

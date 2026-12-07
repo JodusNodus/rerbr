@@ -86,12 +86,6 @@ pub fn along(line: &Line, ways: &[Highway], step: f64) -> Vec<Sample> {
         .collect()
 }
 
-/// The paved strip's middle (raw, left of travel positive) nearest arc length `s`.
-pub fn paved_middle(strips: &[Strip], s: f64) -> Option<f64> {
-    let i = strips.partition_point(|t| t.s < s).min(strips.len().saturating_sub(1));
-    strips.get(i).and_then(|t| t.edges).map(|e| (e.0 + e.1) / 2.)
-}
-
 pub fn quantile(values: &[f64], q: f64) -> f64 {
     let mut v = values.to_vec();
     v.sort_by(f64::total_cmp);

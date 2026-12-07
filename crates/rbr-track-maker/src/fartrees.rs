@@ -3,6 +3,7 @@
 //! the woods are ([`crate::ortho::forest_weights`]) and where a thin dark line of trees runs between fields; trees are
 //! scattered over that as [`TreePlacement`]s in three bands (individual trees, then larger and sparser ones standing
 //! for clumps), which the build draws as crossed cards of the existing models, out to the far ring.
+use crate::maths::smoothstep as smooth;
 use crate::trees::{Kind, TreePlacement};
 use rbr_btb_writer::assembly::{self, Builder};
 use rbr_btb_writer::{materials, trees as shared};
@@ -128,11 +129,6 @@ fn noise(e: f64, n: f64, cell: f64, salt: u64) -> f64 {
     (c(0., 0.) * (1. - fx) + c(1., 0.) * fx) * (1. - fy) + (c(0., 1.) * (1. - fx) + c(1., 1.) * fx) * fy
 }
 
-fn smooth(x: f64, a: f64, b: f64) -> f64 {
-    let t = ((x - a) / (b - a)).clamp(0., 1.);
-    t * t * (3. - 2. * t)
-}
-
 /// What the placement asks of the build.
 pub struct Site<'a> {
     /// Plan distance from the road's line.
@@ -191,7 +187,7 @@ pub fn place(mask: &Mask, own: [f64; 4], site: &Site) -> [Vec<TreePlacement>; BA
                 let wood = f64::from(mask.wood(e, n));
                 // Woods are not even: clearings and denser stands at 40 and 150 m.
                 let patchy = 0.55 * noise(e, n, 40., 11) + 0.45 * noise(e, n, 150., 12);
-                let density = smooth(wood, 0.3, 0.75) * smooth(patchy, 0.12, 0.35);
+                let density = smooth(0.3, 0.75, wood) * smooth(0.12, 0.35, patchy);
                 if unit(e, n, salt + 2) >= density {
                     continue;
                 }
@@ -225,7 +221,7 @@ pub fn lines(mask: &Mask, own: [f64; 4], site: &Site) -> [Vec<TreePlacement>; LI
                 continue;
             }
             let line = f64::from(mask.line(e, n));
-            if unit(e, n, 33) >= smooth(line, 0.15, 0.6) * 0.7 {
+            if unit(e, n, 33) >= smooth(0.15, 0.6, line) * 0.7 {
                 continue;
             }
             let Some(z) = (site.ground)(e, n) else { continue };

@@ -7,7 +7,6 @@ use std::io::Cursor;
 use std::path::Path;
 
 const WEB_MERCATOR_MAX_LATITUDE: f64 = 85.051_128_779_806_6;
-const WEB_MERCATOR_RADIUS: f64 = 6_378_137.0;
 
 /// Decode Terrarium RGB or RGBA pixels to row-major elevations in metres.
 pub fn decode_terrarium(webp: &[u8]) -> Result<(u32, u32, Vec<f32>), String> {
@@ -240,12 +239,6 @@ impl Dem {
         };
         Chart { dem: self, origin, columns, rows, nodes: (0..columns * rows).map(node).collect() }
     }
-
-    /// Return the approximate ground resolution of one pixel at this latitude.
-    pub fn pixel_metres(&self, lat: f64) -> f64 {
-        let world_pixels = f64::from(self.tile_size) * 2.0_f64.powi(i32::from(self.zoom));
-        (2.0 * std::f64::consts::PI * WEB_MERCATOR_RADIUS / world_pixels) * lat.to_radians().cos()
-    }
 }
 
 /// A mosaic sampled at Lambert metres many times: a height by [`Dem::height`] is an inverse Lambert (an iteration) and
@@ -338,14 +331,6 @@ mod tests {
         // Outside the mosaic and far off the lattice: as the exact one.
         assert_eq!(chart.height(e0 + 50_000.0, n0), None);
         assert_eq!(chart.height(f64::NAN, n0), None);
-    }
-
-    #[test]
-    fn pixel_resolution_scales_with_latitude() {
-        let dem = Dem { zoom: 17, x0: 0, y0: 0, width: 1, height: 1, tile_size: 512, heights: vec![0.0] };
-        let equator = dem.pixel_metres(0.0);
-        assert!(equator > 0.59 && equator < 0.60);
-        assert!((dem.pixel_metres(60.0) / equator - 0.5).abs() < 1.0e-12);
     }
 
     #[test]
