@@ -19,7 +19,7 @@ Usage:
   rbr-track-maker build --route ROUTE.geojson --from KM --to KM --cache DIR [--name NAME] [--out DIR] [--replace] [--no-fit]
          [--width M] [--smooth M] [--zoom Z] [--vista M] [--terrain URL] [--ortho on|off] [--ground-detail DIR] [--paved-width lidar|off] [--near-res M] [--title TITLE]
          [--road-source lidar|picc [--road-line paved|fit]]
-         [--trees FILE.json --tree-models DIR [--hedge-sections DIR] [--tree-set FILE] [--near-detail] [--far-trees] [--bank-props] [--tree-scatter] [--yellow-floor]] [--poles FILE.json] [--road-texture DIR [--road-look FILE.json]] [--gutters FILE.json] [--buildings osm|osm+lidar --lidar DIR [--building-reach M] [--building-detail]] [--barriers osm|osm+picc [--picc DIR]] [--props osm|FILE.json] [--edits FILE.json|DIR ... [--props-index FILE.json] [--sign-faces DIR]] [--guardrails FILE.json] [--fences FILE.json] [--osm-roads guide|paved|sideroads|off] [--yards osm|off] [--understorey on|off] [--verge-grass on|off] [--rally-people mesh|figures]
+         [--trees FILE.json --tree-models DIR [--hedge-sections DIR] [--tree-set FILE] [--near-detail] [--far-trees] [--bank-props] [--tree-scatter]] [--poles FILE.json] [--road-texture DIR [--road-look FILE.json]] [--gutters FILE.json] [--buildings osm|osm+lidar --lidar DIR [--building-reach M] [--building-detail]] [--barriers osm|osm+picc [--picc DIR]] [--props osm|FILE.json] [--edits FILE.json|DIR ... [--props-index FILE.json] [--sign-faces DIR]] [--guardrails FILE.json] [--fences FILE.json] [--osm-roads guide|paved|sideroads|off] [--yards osm|off] [--understorey on|off] [--verge-grass on|off] [--rally-people mesh|figures]
 
 build writes the stretch FROM..TO km of the route (a GeoJSON LineString in WGS84, the first in the file) as a BTB
 stage: the road on the terrain, flat coloured, with its driveline, timing and pacenotes. The stage keeps 50 m before
@@ -40,7 +40,7 @@ flat green. --trees FILE.json (the output of `trees`) draws those trees as cross
 (fir_tree_01 a, b, c for conifers, tree_small_02 for broadleaves) read from --tree-models DIR (`DIR/<model>/<model>_1k.gltf`
 with its textures and `*_alpha_1k.png` cut-outs; required with --trees, no default). Each tree stands on the stage's
 ground at the LiDAR height; the models are baked once and kept in DIR/trees of --cache. Output defaults to the player's tracks
-folder. --hedge-sections DIR (with --trees, DIR/hedges.json: the generated hedge sections) lays the hedges (chains of shrubs a metre apart) as rows of 3-5 m sections along their lines instead of shrub points (opt-in). --tree-set FILE (with --trees and --tree-models DIR) draws the trees and shrubs from a JSON manifest of role -> models (each `{\"path\": FOLDER, ...}` a glTF folder under the manifest's `asset_dir`, else --tree-models DIR): the roles it names (conifer, larch, broadleaf, bare, half, poplar trees; shrub, bracken, hedge, neat, fern, bramble, scrub shrubs) replace the Poly Haven lists for those roles, every other role keeping the current models; without it the build is unchanged. --near-detail (with --trees) draws the near tree models with the source's bark texture and denser shaded foliage quads instead of the flat-colour trunk and sparse quads (opt-in; without it the build is unchanged). --near-mesh (with --trees) draws the near tree models as the source's own decimated geometry (trunk and branches with bark, leaf cards with their cut-outs, about 20 k triangles a prototype) instead of voxel quads (opt-in; without it the build is unchanged; with both flags the mesh wins). --far-trees (with --trees, --vista and the ortho; opt-in, drawn only) scatters crossed-card trees of the existing models over the woods the vista and far ring photos show, and rows of trees along thin dark lines between fields, beyond the LiDAR trees, out to 6 km (`fartrees`: three bands of larger and sparser trees, one atlas, one object per tile); collision, driveline and pacenotes are unchanged. --tree-scatter (with --trees and --tree-set; opt-in, drawn only) adds a mid layer of shrubs and young trees (2-8 m, 3.5+ m off the paved edge, not on ground over 30 deg) under the yellow and green stands of the woods (`stands::understorey`); --yellow-floor (with --tree-set) draws those stands' plain shrubs from the manifest's shrub entries tagged `yst` (hazel) instead of the plain list. --bank-props (with --trees; opt-in, drawn only) lays roots, stones, fallen branches and logs on and at the foot of the roadside banks under the woods' crowns (`bankprops`: stones, branches and logs are the props library's models when it holds them, roots are generated; nothing collides). --road-texture DIR draws the road with the asphalt photo (`*diff*.jpg`) in DIR (CC0 Poly Haven asphalt_02), tinted to the
+folder. --hedge-sections DIR (with --trees, DIR/hedges.json: the generated hedge sections) lays the hedges (chains of shrubs a metre apart) as rows of 3-5 m sections along their lines instead of shrub points (opt-in). --tree-set FILE (with --trees and --tree-models DIR) draws the trees and shrubs from a JSON manifest of role -> models (each `{\"path\": FOLDER, ...}` a glTF folder under the manifest's `asset_dir`, else --tree-models DIR): the roles it names (conifer, larch, broadleaf, bare, half, poplar trees; shrub, bracken, hedge, neat, fern, bramble, scrub shrubs) replace the Poly Haven lists for those roles, every other role keeping the current models; without it the build is unchanged. --near-detail (with --trees) draws the near tree models with the source's bark texture and denser shaded foliage quads instead of the flat-colour trunk and sparse quads (opt-in; without it the build is unchanged). --near-mesh (with --trees) draws the near tree models as the source's own decimated geometry (trunk and branches with bark, leaf cards with their cut-outs, about 20 k triangles a prototype) instead of voxel quads (opt-in; without it the build is unchanged; with both flags the mesh wins). --far-trees (with --trees, --vista and the ortho; opt-in, drawn only) scatters crossed-card trees of the existing models over the woods the vista and far ring photos show, and rows of trees along thin dark lines between fields, beyond the LiDAR trees, out to 6 km (`fartrees`: three bands of larger and sparser trees, one atlas, one object per tile); collision, driveline and pacenotes are unchanged. --tree-scatter (with --trees and --tree-set; opt-in, drawn only) adds a mid layer of shrubs and young trees (2-8 m, 3.5+ m off the paved edge, not on ground over 30 deg) under the yellow and green stands of the woods (`stands::understorey`); --bank-props (with --trees; opt-in, drawn only) lays roots, stones, fallen branches and logs on and at the foot of the roadside banks under the woods' crowns (`bankprops`: stones, branches and logs are the props library's models when it holds them, roots are generated; nothing collides). --road-texture DIR draws the road with the asphalt photo (`*diff*.jpg`) in DIR (CC0 Poly Haven asphalt_02), tinted to the
 ortho's median road colour x0.65 (damp), its edges ragged and fading into the verge; without it the road is a flat grey. --road-look FILE (JSON by route metres: `tint`, `sections` with `gain` and `litter`, `markings` of kind edge or centre; see look.rs) makes the road a long texture (40 m before it repeats) with wheel tracks, tar patches, joints and leaf litter, a light gain per section, and paint over the marked stretches (drawn only). Its damp detail (`mouths` dirt aprons at the side-road and track mouths, `damp` dark patches, `surface` wheel-track/leaf/grain tuning, `finish` normal map and dry sheen) is drawn texture and material only. --gutters FILE (JSON `gutters`: `from`, `to` route metres, `side` left or right, `width`; see gutters.rs) draws concrete gutters over the outer `width` of the paved surface (the asphalt ends at their inner edge, the paved edge stays), flush with it, road surface in the collision, no verge paint there.
 --paved-width lidar (the default with --lidar; off for the bench's width) draws the road and sets its collision's road surface over the paved strip the
 LiDAR's ground returns show (darker in intensity than the verge): its width and middle, smoothed along the road, at least
@@ -62,7 +62,6 @@ props-index scans DIR (the props library: Poly Haven folders with a SOURCE.json 
 
   rbr-track-maker osm-check --route ROUTE.geojson --from KM --to KM --cache DIR --out DIR [--lidar DIR]
   rbr-track-maker road-fit --route ROUTE.geojson --from KM --to KM --cache DIR --lidar DIR --out DIR [--picc DIR] [--osm-roads guide|paved|sideroads|off]
-  rbr-track-maker picc-road-check --route ROUTE.geojson --from KM --to KM --picc DIR --out FILE.csv
 
 osm-check writes the fitted line's offset to OSM's highway centre line (and the raw route's, and the LiDAR paved strip's middle) every 5 m as DIR/offsets.csv with ways.csv, fitted.csv and stubs.csv for scripts/osm-overlay.py, and prints the distributions, the places where they disagree and OSM's bridge, width and surface tags along the route.
 
@@ -134,7 +133,6 @@ pub fn run(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         Some("picc") => picc_command(args),
         Some("osm-check") => osm_check_command(args),
         Some("road-fit") => road_fit_command(args),
-        Some("picc-road-check") => picc_road_check_command(args),
         Some("props-index") => crate::propindex::command(args),
         Some("locate") => crate::locate::command(args),
         Some("where") => crate::authoring::command(args),
@@ -213,7 +211,6 @@ struct BuildArgs {
     far_trees: bool,
     bank_props: bool,
     tree_scatter: bool,
-    yellow_floor: bool,
     verge_cut: Option<String>,
     road_rough: Option<String>,
     lod_reach: Option<String>,
@@ -248,7 +245,6 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
             || flag == "--far-trees"
             || flag == "--bank-props"
             || flag == "--tree-scatter"
-            || flag == "--yellow-floor"
         {
             *(if flag == "--replace" {
                 &mut a.replace
@@ -264,8 +260,6 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
                 &mut a.bank_props
             } else if flag == "--tree-scatter" {
                 &mut a.tree_scatter
-            } else if flag == "--yellow-floor" {
-                &mut a.yellow_floor
             } else {
                 &mut a.near_mesh
             }) = true;
@@ -1065,11 +1059,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     };
     let models = match (&a.trees, &a.tree_models) {
         (Some(_), Some(dir)) => {
-            let tree_set = a
-                .tree_set
-                .as_deref()
-                .map(|m| treeset::TreeSet::load(m, dir).map(|t| t.with_yellow_floor(a.yellow_floor)))
-                .transpose()?;
+            let tree_set = a.tree_set.as_deref().map(|m| treeset::TreeSet::load(m, dir)).transpose()?;
             let mut models =
                 treeset::Models::load(dir, &cache.join("trees"), tree_set, a.near_detail, a.near_mesh, &|m| {
                     say!("{m}")
@@ -1506,8 +1496,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let report = build::build(&input, &options)?;
     if let Some(file) = &a.objects {
         let objects = report.objects.as_ref().expect("--objects: the build owes its dump");
-        std::fs::write(file, serde_json::to_string(objects).expect("json"))
-            .map_err(|e| format!("{}: {e}", file.display()))?;
+        crate::authoring::write_objects(file, objects)?;
     }
     println!("{report:?}");
     Ok(())
@@ -2048,65 +2037,6 @@ fn road_fit_command(args: impl IntoIterator<Item = String>) -> Result<(), String
             osmroads::quantile(&middles, 0.9)
         );
     }
-    Ok(())
-}
-
-fn picc_road_check_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
-    let a = parse(args)?;
-    let route = a.route.ok_or("--route required")?;
-    let (from_km, to_km) = (a.from.ok_or("--from required")?, a.to.ok_or("--to required")?);
-    let picc_dir = a.picc.ok_or("--picc required")?;
-    let out = a.out.ok_or("--out FILE.csv required")?;
-    let (_, full) = read_route(&route, from_km, to_km, 4.5, a.smooth.unwrap_or(2.))?;
-    let lo = (from_km * 1000. - 60.).max(0.);
-    let hi = (to_km * 1000. + 50.).min(full.length());
-    let line = cut(&full, lo, hi);
-    let source = crate::picc::road_edges(&picc_dir)?;
-    let edges = crate::roadfit::RoadEdges::new(&source);
-    let coverage = crate::roadfit::picc_coverage(&line, &edges);
-    let paired = coverage.iter().filter(|sample| sample.pairs > 0).count();
-    let crossed = coverage.iter().filter(|sample| sample.crossings > 0).count();
-    let mut gap_start = None;
-    let mut max_gap: f64 = 0.;
-    for sample in &coverage {
-        if sample.pairs == 0 {
-            gap_start.get_or_insert(sample.s);
-        } else if let Some(start) = gap_start.take() {
-            max_gap = max_gap.max(sample.s - start);
-        }
-    }
-    if let Some(start) = gap_start {
-        max_gap = max_gap.max(line.length() - start);
-    }
-    let mut text = String::from("route_m,line_s,x,y,tx,ty,crossings,pairs\n");
-    for sample in &coverage {
-        let (p, t) = line.sample(sample.s);
-        text.push_str(&format!(
-            "{:.1},{:.1},{:.2},{:.2},{:.4},{:.4},{},{}\n",
-            lo + sample.s,
-            sample.s,
-            p[0],
-            p[1],
-            t[0],
-            t[1],
-            sample.crossings,
-            sample.pairs
-        ));
-    }
-    if let Some(parent) = out.parent().filter(|p| !p.as_os_str().is_empty()) {
-        std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
-    }
-    std::fs::write(&out, text).map_err(|e| format!("{}: {e}", out.display()))?;
-    say!(
-        "PICC road edges: {} lines; {}/{} stations have crossings, {}/{} have plausible edge pairs ({:.1}%); longest pair-coverage gap {:.0} m",
-        source.len(),
-        crossed,
-        coverage.len(),
-        paired,
-        coverage.len(),
-        100. * paired as f64 / coverage.len().max(1) as f64,
-        max_gap
-    );
     Ok(())
 }
 

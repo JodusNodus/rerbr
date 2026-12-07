@@ -56,6 +56,7 @@ pub mod lines;
 pub mod litter;
 pub mod locate;
 pub mod look;
+pub mod maths;
 pub mod meadow;
 pub mod memo;
 pub mod muddetail;

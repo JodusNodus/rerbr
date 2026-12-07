@@ -640,6 +640,7 @@ fn bark_gain(gain: [f32; 3]) -> [f32; 3] {
 const BARK_BLUE: f32 = 0.8;
 
 /// [`graded`] with the bark (the texels that are not [`leafy`]) on [`bark_gain`] instead of the leaf grade.
+#[cfg(test)]
 pub fn graded_leaves(p: Prototype, gain: [f32; 3]) -> Prototype {
     graded_leaves_bark(p, gain, 1.)
 }
@@ -1939,12 +1940,8 @@ fn read_reduced(cache: &Path, key: &str, near_stamp: &str) -> Option<Vec<shared:
 }
 
 /// Model `key` (`<folder>/<node>`) from `assets`: its cards and its near model, each from `cache` when it is there, else
-/// made from the glTF and saved. `detail` (`--near-detail`) bakes the bark-textured near model under its own key.
-pub fn load_prototype(assets: &Path, cache: &Path, key: &str, log: &dyn Fn(&str)) -> Result<(Prototype, f64), String> {
-    load(assets, cache, key, true, false, false, log)
-}
-
-/// [`load_prototype`] with the detailed (`--near-detail`) or mesh (`--near-mesh`) near model.
+/// made from the glTF and saved. `detail` (`--near-detail`) bakes the bark-textured near model under its own key, `mesh`
+/// (`--near-mesh`) the mesh near model.
 fn load_prototype_detail(
     assets: &Path,
     cache: &Path,
@@ -2922,11 +2919,6 @@ impl Models {
         ];
         let bracken = |g: &Vec<&Entry>| g[0].key.ends_with("#bracken") || g[0].key.ends_with("#tsbracken");
         let neat_key = |g: &Vec<&Entry>| g[0].key.contains("#neat") || g[0].key.contains("#tsneat");
-        // The yellow understorey (manifest shrub entries tagged `yst`): the floor of a yellow stand.
-        let yst = |g: &Vec<&Entry>| g[0].key.contains("#yst");
-        let yellow_floor: Vec<_> = all_shrubs.iter().filter(|g| yst(g)).cloned().collect();
-        let yellow_mix = crate::stands::MIXES.iter().position(|m| m.0 == "yellow");
-        let green_mix = crate::stands::MIXES.iter().position(|m| m.0 == "green");
         let fern = |g: &Vec<&Entry>| self.shrub_set.fern.iter().any(|k| k == &g[0].base);
         let shrubs: Vec<_> = all_shrubs
             .iter()
@@ -2934,12 +2926,7 @@ impl Models {
             // one yards tall (Chevron s1222 R: a 3.4 m scattered shrub drew the 0.95 m male fern scaled 3.5 times, a
             // torn stripe). The set's own ferns keep their plain key, the tree-set's end in `#tsfern`.
             .filter(|g| {
-                !bracken(g)
-                    && !g[0].key.contains("#shag")
-                    && !neat_key(g)
-                    && !g[0].key.ends_with("#tsfern")
-                    && !fern(g)
-                    && !yst(g)
+                !bracken(g) && !g[0].key.contains("#shag") && !neat_key(g) && !g[0].key.ends_with("#tsfern") && !fern(g)
             })
             .cloned()
             .collect();
@@ -3098,16 +3085,6 @@ impl Models {
                                 hit
                             })
                             .map_or(&shrubs, |(_, g)| g)
-                    }
-                    (Kind::Shrub, _)
-                        if !yellow_floor.is_empty()
-                            && yellow_mix.is_some_and(|y| {
-                                let m = crate::stands::at(t.e, t.n, true).mix;
-                                m == y || green_mix == Some(m)
-                            })
-                            && (hash(t.n, t.e) >> 50) % 100 < crate::stands::FOLLOW =>
-                    {
-                        &yellow_floor
                     }
                     (Kind::Shrub, _) => &shrubs,
                 };
@@ -3379,16 +3356,9 @@ impl TreeSet {
                 return Err(format!("{name}: unknown role {key}"));
             }
         }
+        // The plain shrubs tagged `yst` (an older manifest's yellow understorey, drawn by the dropped `--yellow-floor`) stay out.
+        set.plain.retain(|s| s.tag != "yst");
         Ok(set)
-    }
-
-    /// Drops the plain shrubs tagged `yst` (the yellow understorey) unless `yellow_floor` (stage option `yellow_floor`,
-    /// `--yellow-floor`): they are baked and drawn only when asked for.
-    pub fn with_yellow_floor(mut self, yellow_floor: bool) -> Self {
-        if !yellow_floor {
-            self.plain.retain(|s| s.tag != "yst");
-        }
-        self
     }
 
     /// One entry's shared fields (`path`, `node`, `grade`, `up`). Records the folder's credit.
@@ -4589,24 +4559,6 @@ pub(crate) fn synthetic() -> Models {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    #[ignore]
-    fn flare_decisions() {
-        let m = std::env::var("TS_MANIFEST").unwrap();
-        let ts = TreeSet::load(Path::new(&m), Path::new("/nonexistent")).unwrap();
-        for e in ts.trees.iter().filter(|e| e.kind == Kind::Broadleaf) {
-            let Ok((_, mut parts, w, h)) = ts.ts_prims(&e.folder, &e.node, e.up_z, e.vertex_colour.then_some(1.))
-            else {
-                continue;
-            };
-            pinch_flare(&mut parts, w, h);
-            eprintln!("{} {:?}: {w:.1} x {h:.1} m", e.folder, e.node);
-            let before: usize = parts.iter().map(|p| p.indices.len()).sum();
-            crate::rootflare::root_flare(&mut parts, w, h, &|p| shared::Sampler::new(p).cut_out());
-            eprintln!("  indices {before} -> {}", parts.iter().map(|p| p.indices.len()).sum::<usize>());
-        }
-    }
-
     #[test]
     fn a_white_map_takes_its_mean_vertex_colour_times_the_gain() {
         let white = rbr_btb_writer::gltf::Material {

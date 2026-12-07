@@ -109,8 +109,8 @@ const SCATTER_CLEAR: f64 = 3.5;
 const SCATTER_SLOPE: f64 = 30.;
 
 /// The yellow and green stands' mid layer, drawn only: young trees and shrubs of 2-8 m a few metres from the canopy trees
-/// of the stand, enough to hide most lower trunks from about 20 m. `clear` is the distance from the paved edge. Stands
-/// take the `yst` shrub entries; positions come from the trees' own, so the same input gives the same shrubs.
+/// of the stand, enough to hide most lower trunks from about 20 m. `clear` is the distance from the paved edge. Positions
+/// come from the trees' own, so the same input gives the same shrubs.
 pub fn understorey(
     trees: &[TreePlacement],
     clear: &dyn Fn(f64, f64) -> f64,

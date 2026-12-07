@@ -39,10 +39,7 @@ pub(crate) fn find_diffuse(dir: &Path) -> Result<std::path::PathBuf, String> {
     found.into_iter().next().ok_or_else(|| format!("{}: no *diff*.jpg or .png", dir.display()))
 }
 
-pub(crate) fn smooth(a: f64, b: f64, x: f64) -> f64 {
-    let t = ((x - a) / (b - a)).clamp(0., 1.);
-    t * t * (3. - 2. * t)
-}
+pub(crate) use crate::maths::smoothstep as smooth;
 
 /// The share of [`wander`] a worn road's edge keeps (`roadwear::edge` roughens it): the whole read as a wavy edge.
 const WORN_WANDER: f64 = 0.35;
@@ -238,13 +235,7 @@ impl Default for Tune {
 /// seam, no repeat within the texture), `target` the mean colour, then along the road darker wheel tracks that wander,
 /// tar patches and joints, mottling, and at the edges `litter` (0..1) of leaves and dirt; the edges ragged and
 /// transparent as in [`texture`]. Its height is [`LONG`] times its width and the road's width runs once across.
-/// A DXT5 `.dds`.
-pub fn texture_long(dir: &Path, target: [f32; 3], litter: f32, edged: bool) -> Result<Vec<u8>, String> {
-    texture_long_tuned(dir, target, litter, edged, &Tune::default())
-}
-
-/// [`texture_long`], with the wheel tracks, leaves and grain of `tune` (`Tune::default` is [`texture_long`], byte
-/// for byte).
+/// The wheel tracks, leaves and grain are those of `tune`. A DXT5 `.dds`.
 pub fn texture_long_tuned(
     dir: &Path,
     target: [f32; 3],

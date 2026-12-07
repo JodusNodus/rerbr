@@ -30,22 +30,30 @@ pub struct Pose {
     pub s: f64,
 }
 
+/// A built stage's `tm-build.json`, its `origin` and the rows of its `driveline.ini`.
+type StageFiles = (serde_json::Value, [f64; 2], Vec<[f64; 7]>);
+
+pub(crate) fn read_stage(stage: &Path) -> Result<StageFiles, String> {
+    let build: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(stage.join("tm-build.json")).map_err(|e| format!("tm-build.json: {e}"))?,
+    )
+    .map_err(|e| format!("tm-build.json: {e}"))?;
+    let origin = [
+        build["origin"][0].as_f64().ok_or("tm-build.json: no origin")?,
+        build["origin"][1].as_f64().ok_or("tm-build.json: no origin")?,
+    ];
+    let rows = read_driveline(
+        &std::fs::read_to_string(stage.join("driveline.ini")).map_err(|e| format!("driveline.ini: {e}"))?,
+    );
+    if rows.len() < 2 {
+        return Err("driveline.ini: no points".into());
+    }
+    Ok((build, origin, rows))
+}
+
 impl Driveline {
     pub fn load(stage: &Path) -> Result<Driveline, String> {
-        let build: serde_json::Value = serde_json::from_str(
-            &std::fs::read_to_string(stage.join("tm-build.json")).map_err(|e| format!("tm-build.json: {e}"))?,
-        )
-        .map_err(|e| format!("tm-build.json: {e}"))?;
-        let origin = [
-            build["origin"][0].as_f64().ok_or("tm-build.json: no origin")?,
-            build["origin"][1].as_f64().ok_or("tm-build.json: no origin")?,
-        ];
-        let rows = read_driveline(
-            &std::fs::read_to_string(stage.join("driveline.ini")).map_err(|e| format!("driveline.ini: {e}"))?,
-        );
-        if rows.len() < 2 {
-            return Err("driveline.ini: no points".into());
-        }
+        let (build, origin, rows) = read_stage(stage)?;
         Ok(Driveline { rows, origin, offset: build["s_offset"].as_f64().unwrap_or(0.) })
     }
 
@@ -393,10 +401,9 @@ pub fn dump_json(d: &Dump) -> serde_json::Value {
     })
 }
 
-/// Writes the full placement dump (`--objects FILE`).
-pub fn write_objects(file: &Path, dump: &Dump) -> Result<(), String> {
-    std::fs::write(file, serde_json::to_string(&dump_json(dump)).expect("json"))
-        .map_err(|e| format!("{}: {e}", file.display()))
+/// Writes the placement dump `objects` (`authoring::dump_json`) to `file` (`--objects FILE`).
+pub fn write_objects(file: &Path, objects: &serde_json::Value) -> Result<(), String> {
+    std::fs::write(file, serde_json::to_string(objects).expect("json")).map_err(|e| format!("{}: {e}", file.display()))
 }
 
 pub const HELP: &str = "rbr-track-maker where --stage DIR [--route ROUTE.geojson] (--s M | --route-m M) [--lateral L] [--json]
@@ -561,7 +568,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("rbr-objects-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("objects.json");
-        write_objects(&path, &dump).unwrap();
+        write_objects(&path, &doc).unwrap();
         let objects = crate::labels::Objects::load(&path).unwrap();
         assert_eq!(objects.buildings.len(), 1);
         assert_eq!(objects.trees.len(), 1);

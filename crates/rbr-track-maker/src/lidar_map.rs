@@ -29,15 +29,6 @@ pub fn cache_path(cache: &Path, res: f64, e0: f64, n0: f64, side: f64) -> PathBu
     cache.join(SUBDIR).join(format!("{res}")).join(format!("{e0}_{n0}_{side}.png"))
 }
 
-/// Parses a tile file's name back to `(res, e0, n0, side)`; `None` for anything else in the folder.
-pub fn parse_name(dir_res: &str, name: &str) -> Option<(f64, f64, f64, f64)> {
-    let res: f64 = dir_res.parse().ok()?;
-    let bare = name.strip_suffix(".png")?;
-    let mut parts = bare.split('_');
-    let (e0, n0, side) = (parts.next()?.parse().ok()?, parts.next()?.parse().ok()?, parts.next()?.parse().ok()?);
-    parts.next().is_none().then_some((res, e0, n0, side))
-}
-
 /// The tile (its south-west corner) holding the map position `(e, n)` at tiles of `side` metres.
 pub fn tile_for(e: f64, n: f64, side: f64) -> (f64, f64) {
     ((e / side).floor() * side, (n / side).floor() * side)
@@ -45,11 +36,13 @@ pub fn tile_for(e: f64, n: f64, side: f64) -> (f64, f64) {
 
 /// The pixel column and row (fractions, row 0 north) of the map position `(e, n)` in the tile with south-west
 /// corner `(e0, n0)` and north edge `n1` at `res` metres per pixel.
+#[cfg(test)]
 pub fn pixel_of(e: f64, n: f64, e0: f64, n1: f64, res: f64) -> (f64, f64) {
     ((e - e0) / res, (n1 - n) / res)
 }
 
 /// The map position (e, n) under the pixel `(x, y)` (fractions, row 0 north) of that tile.
+#[cfg(test)]
 pub fn map_of(x: f64, y: f64, e0: f64, n1: f64, res: f64) -> (f64, f64) {
     (e0 + x * res, n1 - y * res)
 }
@@ -426,12 +419,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tile_names_round_trip_and_reject_strays() {
+    fn tile_names_say_their_resolution_corner_and_side() {
         let path = cache_path(Path::new("/c"), 0.5, 750_200.0, 622_100.0, 128.0);
         assert_eq!(path, Path::new("/c/lidar-map/0.5/750200_622100_128.png"));
-        assert_eq!(parse_name("0.5", "750200_622100_128.png"), Some((0.5, 750_200.0, 622_100.0, 128.0)));
-        assert_eq!(parse_name("0.5", "750200_622100.png"), None);
-        assert_eq!(parse_name("wide", "750200_622100_128.png"), None);
     }
 
     #[test]
