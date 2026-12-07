@@ -31,6 +31,8 @@ use crate::renderer::{depth_binding, TEXTURE};
 pub(crate) const SHADER: &str = concat!(include_str!("taa.wgsl"), include_str!("particle_layer.wgsl"));
 /// The new frame's base share of the history.
 const BLEND: f32 = 0.1;
+/// The kept distances' format ([`Targets::distances`]): metres to [`crate::coords::FAR`], to 1 in 2048.
+const DISTANCE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
 /// The clip box's half size, in standard deviations of the neighbourhood.
 const CLIP_SIGMAS: f32 = 1.25;
 /// How far the eye may move in a frame before the history is dropped, metres (200 km/h at 10 frames a second is 5.6).
@@ -155,7 +157,7 @@ impl Taa {
         let module = gpu_util::shader(device, "taa", SHADER);
         let layer_layout = gpu_util::layout(device, "taa mist", &[depth_binding(), TEXTURE]);
         let target = Some(wgpu::ColorTargetState::from(SCENE_FORMAT));
-        let distance = Some(wgpu::ColorTargetState::from(wgpu::TextureFormat::R16Float));
+        let distance = Some(wgpu::ColorTargetState::from(DISTANCE_FORMAT));
         let pipelines =
             [("fs_taa", vec![&layout]), ("fs_upscale", vec![&layout]), ("fs_taa_mist", vec![&layout, &layer_layout])]
                 .map(|(entry, layouts)| {
@@ -324,14 +326,14 @@ fn targets(
     [depth, motion]: [&wgpu::TextureView; 2],
     [size, output]: [(u32, u32); 2],
 ) -> Targets {
-    let texture = |label, (width, height): (u32, u32)| {
+    let texture = |label, (width, height): (u32, u32), format| {
         device.create_texture(&wgpu::TextureDescriptor {
             label: Some(label),
             size: wgpu::Extent3d { width: width.max(1), height: height.max(1), depth_or_array_layers: 1 },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: SCENE_FORMAT,
+            format,
             // The reflections pass copies into the frame (as into the post pass's scene); [`Taa::keep`] copies it.
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::TEXTURE_BINDING
@@ -340,25 +342,12 @@ fn targets(
             view_formats: &[],
         })
     };
-    let raw = texture("taa frame", size);
+    let raw = texture("taa frame", size, SCENE_FORMAT);
     let raw_view = raw.create_view(&Default::default());
-    let opaque = texture("taa frame kept", if size == output { (1, 1) } else { size });
+    let opaque = texture("taa frame kept", if size == output { (1, 1) } else { size }, SCENE_FORMAT);
     let opaque_view = opaque.create_view(&Default::default());
-    let history = [0, 1].map(|_| texture("taa history", output).create_view(&Default::default()));
-    let distances = [0, 1].map(|_| {
-        device
-            .create_texture(&wgpu::TextureDescriptor {
-                label: Some("taa distance"),
-                size: wgpu::Extent3d { width: output.0.max(1), height: output.1.max(1), depth_or_array_layers: 1 },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::R16Float,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            })
-            .create_view(&Default::default())
-    });
+    let history = [0, 1].map(|_| texture("taa history", output, SCENE_FORMAT).create_view(&Default::default()));
+    let distances = [0, 1].map(|_| texture("taa distance", output, DISTANCE_FORMAT).create_view(&Default::default()));
     // The resolve reads the frame (upscaling, its copy before the effects) and, upscaling, the frame with them.
     let frame = if size == output { &raw_view } else { &opaque_view };
     let groups = [0, 1].map(|read| {

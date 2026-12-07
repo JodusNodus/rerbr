@@ -434,5 +434,6 @@ fn fs_upscale(in: Out) -> Resolved {
         taken = max(taken, smoothstep(GLASS.x, GLASS.y, max(mask, kept.a)) * (1.0 - previous.z));
         c = vec4<f32>(untone(mix(gathers, alone, taken)), mask);
     }
-    return Resolved(vec4<f32>(max(c.rgb + effects.rgb, vec3<f32>(0.0)), clamp(mask + effects.a, 0.0, 1.0)), c, distance_at(near));
+    let shown = vec4<f32>(max(c.rgb + effects.rgb, vec3<f32>(0.0)), clamp(mask + effects.a, 0.0, 1.0));
+    return Resolved(shown, c, distance_at(near));
 }
