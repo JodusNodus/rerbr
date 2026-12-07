@@ -361,9 +361,14 @@ impl Cover {
         let mut sum = vec![[0f32; 4]; tw * th];
         for (i, c) in self.colour.iter().enumerate() {
             let n = f32::from(self.grass[i]);
+            let b = &mut sum[(i / w / TINT_BIN) * tw + (i % w) / TINT_BIN];
             if n > 0. {
-                let b = &mut sum[(i / w / TINT_BIN) * tw + (i % w) / TINT_BIN];
                 *b = [b[0] + c[0] as f32, b[1] + c[1] as f32, b[2] + c[2] as f32, b[3] + n];
+            } else if self.shade[i] >= WOOD_HERBS.0 {
+                // The woods' herb layer beside the road: its own green, as much as a texel of grass pixels.
+                let k = self.least.max(1) as f32;
+                let g = WOOD_HERB_COLOUR;
+                *b = [b[0] + g[0] * k, b[1] + g[1] * k, b[2] + g[2] * k, b[3] + k];
             }
         }
         for _ in 0..2 {
@@ -496,6 +501,17 @@ impl Cover {
                             texels[i] = 0;
                         }
                     }
+                    // The woods' herb layer: under the crowns beside the road (but on a hand stretch's short sward) patches of tall
+                    // growth stand from the lane's edge, where the onboard has ferns, bramble and grass between the
+                    // trunks (Theux 0.86-1.4 km; bare litter to the asphalt read as an open, swept wood).
+                    let hand = side.is_some_and(|s| s.hand && s.kind.short());
+                    if !hand && !self.blocked[i] && strip[i] >= EDGE_SHORT && self.shade[i] >= WOOD_HERBS.0 {
+                        let at = [self.corner[0] + (x as f64 + 0.5) * TEXEL, self.corner[1] + (y as f64 + 0.5) * TEXEL];
+                        let patch = 0.6 * noise(at[0] / 5., at[1] / 5., 31) + 0.4 * noise(at[0] / 1.7, at[1] / 1.7, 32);
+                        if patch >= WOOD_HERBS.1 {
+                            texels[i] = WOOD_HERBS.2;
+                        }
+                    }
                 }
             }
         }
@@ -552,6 +568,11 @@ fn fine_share(from: f32, sward: Sward, wander: f32) -> u8 {
 /// The woods' crown cover ([`Cover::shade_roadside`]) over which the roadside's fine sward thins out from all to none:
 /// with the crowns grown by the litter's reach (6.5 m) the ramp is about 2-3 m wide.
 const SHADED: (f32, f32) = (0.25, 0.75);
+/// The woods' herb layer beside the road: the crown cover from which it grows, the patch noise it grows over (about
+/// two thirds of the floor) and its class (two thirds fine sward: the tall tufts' straw seed heads read as a hay meadow under the trees).
+const WOOD_HERBS: (f32, f32, u8) = (0.5, 0.42, 170);
+/// The herb layer's own green for the tint map (display colour): the picture has litter there, no grass to take it from.
+const WOOD_HERB_COLOUR: [f32; 3] = [52., 84., 30.];
 /// The class of a hand stretch's tall texel beside the paved strip, which the renderer's grass on the strip's edge takes:
 /// all but tall tufts.
 const RANK_EDGE: u8 = 10;
@@ -1399,7 +1420,11 @@ mod tests {
         reader.next_frame(&mut texels).unwrap();
         let at = |x: usize, y: usize| texels[y * 40 + x];
         // (rows from the south; the strip's are 19 and 20, row 21 the north's short edge)
-        assert!((0..20).all(|x| (4..19).all(|y| at(x, y) == 0) && at(x, 21) == 0), "fine sward under the crowns");
+        // ...but for the woods' herb patches, which grow off the short edge.
+        let herbs = |v: u8| v == 0 || v == WOOD_HERBS.2;
+        assert!((0..20).all(|x| (4..19).all(|y| herbs(at(x, y))) && at(x, 21) == 0), "fine sward under the crowns");
+        let grown = (0..20).flat_map(|x| (4..19).map(move |y| (x, y))).filter(|&(x, y)| at(x, y) != 0).count();
+        assert!((60..260).contains(&grown), "herb patches over part of the floor: {grown} of 300");
         assert!((20..40).all(|x| (4..19).all(|y| at(x, y) == 254)), "the open pasture keeps its sward");
         assert!((0..20).all(|x| (23..36).all(|y| at(x, y) != 0)), "the rank band keeps its grass");
     }
