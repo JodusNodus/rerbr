@@ -1,5 +1,6 @@
 //! The paved strip found in the point cloud: asphalt returns are darker than grass in the laser's intensity.
 use crate::lidar;
+use crate::maths::quantile;
 use rbr_btb_writer::road::Line;
 use std::collections::HashMap;
 
@@ -137,11 +138,6 @@ const WIDEST: f64 = 9.;
 pub struct Strip {
     pub s: f64,
     pub edges: Option<(f64, f64)>,
-}
-
-fn quantile(values: &mut [f64], q: f64) -> f64 {
-    values.sort_by(f64::total_cmp);
-    values[((values.len() - 1) as f64 * q).round() as usize]
 }
 
 /// The paved strip of one cross-section of `(offset, intensity)` returns: the run of bins darker than half way between

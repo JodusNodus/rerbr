@@ -2,6 +2,7 @@
 //! canopy, not the floor under it, so a wood's floor came out as green as a pasture; the video's floors are brown litter
 //! (November). Each pixel within [`INNER`] of a crown's radius goes towards [`LITTER`] times its own (clamped)
 //! luminance, fading out to [`OUTER`] of it. Shrubs are left alone (hedges stand on the verge).
+use crate::maths::smoothstep_unit_f32 as smooth;
 use crate::rock::noise;
 use crate::trees::{Kind, TreePlacement};
 use std::collections::HashMap;
@@ -26,11 +27,6 @@ const CELL: f64 = 32.;
 /// pasture keeps its grass, as the video's do.
 const NEIGHBOURS: usize = 3;
 const STAND: f64 = 12.;
-
-fn smooth(t: f64) -> f32 {
-    let t = t.clamp(0., 1.) as f32;
-    t * t * (3. - 2. * t)
-}
 
 /// The litter's colour (multiples of luminance) at world metres `(e, n)`: brown, orange drifts of 4-9 m, moss patches of 3-6 m.
 pub(crate) fn floor_hue(e: f64, n: f64) -> [f32; 3] {

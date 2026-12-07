@@ -42,12 +42,8 @@ const STRENGTH: f32 = 1.0;
 /// Metres the crowns are taken wider for the banks: a cut's face lies under the edge of the trees on its top.
 pub const GROW: f64 = 4.;
 
+use crate::maths::smoothstep_unit_f32 as smooth;
 use crate::rock::noise;
-
-fn smooth(t: f64) -> f32 {
-    let t = t.clamp(0., 1.) as f32;
-    t * t * (3. - 2. * t)
-}
 
 /// A steep face (its share from [`FACE`].0 to .1 degrees) lies under the woods where their crowns taken [`FACE_GROW`] m
 /// wider cover it: a cut's face runs from the road up to the trees on its top, and its lower part, further than [`GROW`]

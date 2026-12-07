@@ -4,6 +4,7 @@
 //! [`OUTSIDE`] out of it goes towards [`MUD`] times its own (clamped) luminance, fully at the edge and fading out. In the
 //! open the verge is the field's own green to the edge: only [`OPEN_OUT`] of broken, warm grit (dirt that the road's
 //! crumbling edge leaves), so no dark band lies between the asphalt and the grass.
+use crate::maths::smoothstep_unit_f32 as smooth;
 use rbr_btb_writer::road::Line;
 
 /// Metres inside the paved edge (under the road texture's fade) and outside it the verge reaches.
@@ -66,11 +67,6 @@ pub fn mute(stations: &mut [Station], left: bool, a: f64, b: f64) {
             st.paint[usize::from(!left)] = false;
         }
     }
-}
-
-fn smooth(t: f64) -> f32 {
-    let t = t.clamp(0., 1.) as f32;
-    t * t * (3. - 2. * t)
 }
 
 /// Paints the verge into the `w` x `h` picture of the square `side` metres from `corner` (east, north of its south-west
