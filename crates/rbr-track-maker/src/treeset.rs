@@ -1377,7 +1377,7 @@ struct Entry {
     fill: f64,
     /// A tree-set model too heavy for a near model (a multi-million-triangle photoscans): always its cards twin.
     cards_only: bool,
-    /// The keys of its cut twins ([`cut`]) at levels 1 to [`CUT_LEVELS`], in order; none for a shrub.
+    /// The keys of its cut twins ([`cut`]) at levels 1 to [`CUT_MOST`], in order; none for a shrub.
     cuts: Vec<String>,
 }
 
@@ -1510,9 +1510,11 @@ pub const LANE_CLEAR: f64 = 3.5;
 /// Metres a cut ([`cut`]) keeps clear over [`LANE_CLEAR`].
 const CUT_MARGIN: f64 = 0.3;
 /// A cut lands on a whole share 1 / `CUT_LEVELS` of the model's height (0.4-1.3 m on the lanes' 7-20 m trees), so a
-/// stage holds few cut twins (each is a model of its own). A tree lower than the clear height keeps its bank side only
-/// (Chevron 0.5-1.5 km: 27 of the 64 trees within 2 m of the edge were 4-10 m, moved back when a cut was held to 7/8).
+/// stage holds few cut twins (each is a model of its own). It takes at most `CUT_MOST` of them, half the tree: a smaller
+/// one is moved. Cut to its whole height on the road side, a 6.7 m maple on the bank at Theux s1785 L kept its bank side's
+/// limbs and leaves only, a felled tree lying on the bank (run 68).
 const CUT_LEVELS: usize = 16;
+const CUT_MOST: usize = 8;
 /// A cut keeps everything within this many trunk radii of the axis ([`trunk_radius`]).
 const CUT_TRUNK: f32 = 1.5;
 /// What a cut twin's key adds to its tree's, before the level.
@@ -2502,7 +2504,7 @@ impl Models {
             cuts: if kind == Kind::Shrub {
                 Vec::new()
             } else {
-                (1..=CUT_LEVELS).map(|level| format!("{key}{CUT_KEY}{level}")).collect()
+                (1..=CUT_MOST).map(|level| format!("{key}{CUT_KEY}{level}")).collect()
             },
         });
         self.prototypes.insert(key.to_owned(), p);
@@ -2589,7 +2591,7 @@ impl Models {
             }
             if let Some(road) = road.filter(|_| turn && step == 0) {
                 let over = (road + LANE_CLEAR + CUT_MARGIN - z) / (p.size * proto.height);
-                let level = ((over * CUT_LEVELS as f64).ceil().max(1.) as usize).min(CUT_LEVELS);
+                let level = ((over * CUT_LEVELS as f64).ceil().max(1.) as usize).min(CUT_MOST + 1);
                 if let Some(key) = entry.cuts.get(level - 1) {
                     // The model's `+x` lies along `(cos, -sin)` of the angle ([`vertices`]): toward the road.
                     let angle = dir[1].atan2(-dir[0]);
@@ -4910,13 +4912,12 @@ mod tests {
         let texels = [(view * 7 / 8, low), (view / 8, low), (view * 7 / 8, h / 8), (view + view * 7 / 8, low)];
         assert!(texels.iter().all(|&(x, y)| alpha(&full.atlas.2, x, y) > 0));
         assert_eq!(texels.map(|(x, y)| alpha(rgba, x, y) > 0), [false, true, true, true]);
-        // A main road's tree (no turn) is never cut; a tree lower than the clear height (3.6 m) keeps its bank side.
-        let mut main = stands;
-        let done = models.unblock(&mut main, &east, &|_, _| Some(100.), &blocks, false, Some(100.));
-        assert!(done != Unblocked::Cut && !main.model.contains(CUT_KEY));
-        let mut small = Placed { size: 0.2, position: [0.3, 0., 100.], ..stands };
-        let done = models.unblock(&mut small, &east, &|_, _| Some(100.), &blocks, true, Some(100.));
-        assert_eq!((done, small.model), (Unblocked::Cut, "m/broadleaf^cut16"));
+        // A main road's tree (no turn) is never cut, nor a tree that would lose more than half its height (7.2 m tall).
+        for (size, turn) in [(1., false), (0.4, true)] {
+            let mut other = Placed { size, ..stands };
+            let done = models.unblock(&mut other, &east, &|_, _| Some(100.), &blocks, turn, Some(100.));
+            assert!(done != Unblocked::Cut && !other.model.contains(CUT_KEY));
+        }
     }
 
     #[test]
