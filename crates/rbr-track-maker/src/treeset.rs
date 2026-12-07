@@ -1414,7 +1414,8 @@ fn finish<'a>(
     // model enlarged to keep its top at that height, the crown starts at the kind's own share of it.
     let (size, sink) = crown_fit(t, entry, size, distant, wall);
     let width = width / (size / (t.height / entry.height)).max(1e-6);
-    let width = if t.kind == Kind::Broadleaf && entry.crown_base >= TALL_BASE { width.min(TALL_SPREAD / size) } else { width };
+    let width =
+        if t.kind == Kind::Broadleaf && entry.crown_base >= TALL_BASE { width.min(TALL_SPREAD / size) } else { width };
     let position = [t.e, t.n, z - sink];
     let mut placed = Placed { model: &entry.key, position, size, width, angle };
     if entry.cards_only
@@ -5718,7 +5719,10 @@ mod tests {
             e.crown_base = TALL_BASE;
         }
         let long = placed(&models);
-        assert!(!long.is_empty() && long.iter().all(|&(w, s)| w <= STEM_WIDTH && w * s <= TALL_SPREAD + 1e-9), "{long:?}");
+        assert!(
+            !long.is_empty() && long.iter().all(|&(w, s)| w <= STEM_WIDTH && w * s <= TALL_SPREAD + 1e-9),
+            "{long:?}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
