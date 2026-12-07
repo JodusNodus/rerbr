@@ -74,11 +74,10 @@ const OFFROAD: [&[u8]; 7] = [
 ];
 const GRUS: [&[u8]; 20] = set!("grus"; 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 18 19 20);
 /// Ours, disc-less only (the ElevenLabs set): the ranged crashes (`IMPACT::RANGED`, light knocks to heavy), and the
-/// gravel hits heard in the car (`cabin_stones`, the [`GRUS`] lengths and levels; [`CarBank::grus_inside`]) and the
-/// cockpit's rattle (a loop, [`CarBank::cabin_rattle`]), which the retail bank does not have.
+/// gravel hits heard in the car (`cabin_stones`, the [`GRUS`] lengths and levels; [`CarBank::grus_inside`]), which
+/// the retail bank does not have.
 const RANGED: [&[u8]; 20] = set!("ranged"; 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 18 19 20);
 const GRUS_INSIDE: [&[u8]; 20] = set!("grus_inside"; 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 18 19 20);
-const CABIN_RATTLE: &[u8] = set!("cabin_rattle");
 /// Ours, for every install (the ElevenLabs set, `crate::verge`): long grass swishing along the body and the leaves
 /// brushing it, loops ([`CarBank::grass`], [`CarBank::brush`]), and branches slapping the body, eight from one take by
 /// pitch, level and start ([`CarBank::branches`]).
@@ -347,9 +346,8 @@ pub struct CarBank {
     /// samples twice) and `CAR::DRIVESHAFT DS1-13`.
     pub grus: Vec<Wave>,
     /// Ours, our set only (empty in the retail bank): the gravel hits heard in the car, in place of [`CarBank::grus`]
-    /// there ([`GRUS_INSIDE`], `crate::mixer`), and the cockpit's rattle, a loop ([`CABIN_RATTLE`], `crate::rattle`).
+    /// there ([`GRUS_INSIDE`], `crate::mixer`).
     pub grus_inside: Vec<Wave>,
-    pub cabin_rattle: Wave,
     pub squeaks: Vec<Wave>,
     pub bottomings: Vec<Wave>,
     pub drive_shafts: Vec<Wave>,
@@ -525,7 +523,6 @@ impl CarBank {
             scrape: embedded(SCRAPE)?,
             grus: all(&GRUS)?,
             grus_inside: all(&GRUS_INSIDE)?,
-            cabin_rattle: embedded(CABIN_RATTLE)?,
             squeaks: all(&SQUEAKS)?,
             bottomings: all(&THUDS)?,
             drive_shafts: all(&DRIVE_SHAFTS)?,
@@ -656,7 +653,6 @@ impl CarBank {
             branches: BRANCHES.iter().map(|b| Wave::decode(b)).collect::<Result<_, _>>()?,
             grus: from_one(&impacts, "IMPACT::GRUS", "Snd")?,
             grus_inside: Vec::new(),
-            cabin_rattle: Wave::default(),
             squeaks: from_one(&effects, "CAR::SQUEEKS", "Sqe")?,
             bottomings: THUDS.iter().map(|b| Wave::decode(b)).collect::<Result<_, _>>()?,
             scrape: Wave::decode(SCRAPE)?,
@@ -785,7 +781,7 @@ mod tests {
         assert_eq!(ours.wind, embedded(WIND));
         assert_eq!(ours.transmission, embedded(TRANSMISSION));
         assert_eq!(ours.grus_inside.len(), GRUS_INSIDE.len());
-        assert!(retail.grus_inside.is_empty() && retail.cabin_rattle.samples.is_empty());
+        assert!(retail.grus_inside.is_empty() && retail.extras.is_empty());
         // The user's verdict keeps the tarmac squeal for every bank.
         assert_eq!(ours.surfaces[1][1], embedded(SKID_TARMAC));
         assert_eq!(ours.ranged.len(), RANGED.len());

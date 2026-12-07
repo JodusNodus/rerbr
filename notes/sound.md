@@ -502,8 +502,8 @@ candidates the user has not chosen (not embedded).
   only.
 - Hooks of the second batch, our set only (the retail bank has neither, so nothing changes there): in the car the
   gravel hits play our `grus_inside01-20` (cut from the cabin-stones take at the retail `Grus` lengths and levels,
-  `mixer::bank_of`), still through the shell filter (`cabin_hit`); the cockpit rattle (`rattle.rs`,
-  `Loop::CabinRattle`, the cabin-rattle take, 6 s loop at -20 dBFS, 150 Hz high-pass): in the car only, 0.35 times
+  `mixer::bank_of`), still through the shell filter (`cabin_hit`); the cockpit rattle (`cues/cabin.rs`,
+  `Extra::CabinRattle`, an extra since 2026-12-07; the cabin-rattle take, 6 s loop at -20 dBFS, 150 Hz high-pass): in the car only, 0.35 times
   linear ramps of the speed (2-20 m/s) and of the four struts' mean speed (0.04-0.25 m/s, a smooth road at
   0.3 of the level; instant rise, 0.3 s fall), pitch 0.9-1.1 to 30 m/s. Strut speeds measured in the car at speed:
   0.05-0.10 m/s on tarmac and snow, 0.10-0.15 on gravel, 0.2-0.3 over bumps.
@@ -566,6 +566,7 @@ impreza03 chase, 45 s each).
 
 | Extra | Cue | Rule |
 | --- | --- | --- |
+| `CabinRattle` (cabin) | `cues::cabin` | speed 2-20 m/s x road roughness (the struts' mean speed), as before the move |
 | `Handbrake` (cabin) | `cues::car` | once per pull past 0.5, armed again under 0.2 |
 | `BrakeSqueal` | `cues::car` | brake pedal 0.05-0.4, rising 0.3-1.5 m/s, gone by 5-10 m/s, 0.15 s follow |
 | `CoolingFan` | `cues::car` | after 15 m/s was passed: on 3 s into a standstill, off above 8 m/s |

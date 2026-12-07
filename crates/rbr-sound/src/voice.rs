@@ -33,8 +33,6 @@ pub enum Loop {
     Scrape,
     /// Ours (`crate::impact`): loose ground under a body sliding on it with no wheel down (the gravel skid loop).
     Slide,
-    /// Ours (`crate::rattle`): the cockpit rattling, in the car only (`data::CarBank::cabin_rattle`, our set only).
-    CabinRattle,
 }
 
 /// The one-shots.

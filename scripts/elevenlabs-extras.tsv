@@ -1,6 +1,7 @@
 # The extras: sounds the retail game has no voice for (crates/rbr-sound/sounds/extras/, scripts/make-elevenlabs-set.py --table this --out that folder).
 # Columns as scripts/elevenlabs-set.tsv; `voice` names the Extra (crates/rbr-sound/src/extras.rs).
 out	source	start	end	kind	level	target	limit	hp	lp	shelf	pitch	fade_in	fade_out	xfade	flatten	voice
+cabin_rattle.wav	cabin_rattle_01.wav	6	12	loop	rms	-20.0		150						200	500	Extra: the cockpit rattling
 cabin_wind.wav	cabin_wind_01.wav	1.4	6.4	loop	rms	-20		60						300	500	Extra: in-car wind
 outside_rain.wav	outside_rain_01.wav	0.4	8.4	loop	rms	-24		80						300	500	Extra: rain outside the car
 forest.wav	forest_ambience_01.wav	0.4	14.4	loop	rms	-28		120						300	500	Extra: forest ambience bed

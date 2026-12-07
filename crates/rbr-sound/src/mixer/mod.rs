@@ -414,7 +414,7 @@ type Bank<'a> = (&'a [Arc<Wave>], usize, Place, Option<Family>);
 impl Mixer {
     pub fn new(bank: &CarBank, rate: u32, volume: f32) -> Mixer {
         let voice = |wave: &Wave| LoopVoice { wave: Arc::new(seamless(wave)), pitch: 1.0, ..LoopVoice::default() };
-        let mut loops = BTreeMap::from([
+        let loops = BTreeMap::from([
             (Loop::Gearbox, voice(&bank.transmission)),
             (Loop::Diff, voice(&bank.transmission)),
             (Loop::Turbo, voice(&bank.turbo)),
@@ -428,10 +428,6 @@ impl Mixer {
             (Loop::Scrape, voice(&bank.scrape)),
             (Loop::Slide, voice(&bank.surfaces[0][1])),
         ]);
-        // Ours, our set only: without the sample there is no voice, so the retail mix stays as it was.
-        if !bank.cabin_rattle.samples.is_empty() {
-            loops.insert(Loop::CabinRattle, voice(&bank.cabin_rattle));
-        }
         let materials = [Material::Gravel, Material::Tarmac, Material::Snow];
         let banks = Banks {
             blow_off: shared(std::slice::from_ref(&bank.blow_off)),
@@ -993,14 +989,7 @@ impl Mixer {
             Loop::Grass | Loop::Brush => Some(Place::Tire),
             // Ours (`crate::impact`): at the car, as the impacts.
             Loop::Scrape | Loop::Slide => Some(Place::Ranged),
-            // Ours (`crate::rattle`): the cockpit rattle plays in the car only, 2D.
-            Loop::Engine
-            | Loop::Wind
-            | Loop::Siren
-            | Loop::Helicopter
-            | Loop::Grind
-            | Loop::WiperMotor
-            | Loop::CabinRattle => None,
+            Loop::Engine | Loop::Wind | Loop::Siren | Loop::Helicopter | Loop::Grind | Loop::WiperMotor => None,
         };
         let placed = place.map(|p| (self.placed(p), self.car_pan));
         // The wind heard in the car comes through the cabin, as the tyres' roar (ours); the scrape rings the shell as
@@ -1234,7 +1223,7 @@ mod tests {
         let Some(data) = rbr_formats::data::Data::from_env() else { return };
         let bank = CarBank::load_with(&data, 0, true).unwrap();
         let mut mixer = Mixer::new(&bank, 44_100, 1.0);
-        assert!(mixer.loops.contains_key(&Loop::CabinRattle));
+        assert!(mixer.extra_loops.contains_key(&Extra::CabinRattle));
         let hit = Command::Hit { shot: Shot::Grus(3), gain: 1.0, pitch: 1.0, distance: 0.0 };
         let played = |mixer: &mut Mixer| {
             mixer.playing.clear();
@@ -1246,7 +1235,7 @@ mod tests {
         assert!(Arc::ptr_eq(&played(&mut mixer), &mixer.banks.grus_inside[3]));
         if data.audio_dat().is_some() {
             let retail = Mixer::new(&CarBank::load_with(&data, 0, false).unwrap(), 44_100, 1.0);
-            assert!(!retail.loops.contains_key(&Loop::CabinRattle));
+            assert!(retail.extra_loops.is_empty());
             assert!(retail.banks.grus_inside.is_empty());
         }
     }

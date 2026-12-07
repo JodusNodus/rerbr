@@ -4,7 +4,7 @@
 //!   or the rear window ([`Extra::GlassHit`]), louder with the force over [`GLASS_FORCE`], at most one every
 //!   [`GLASS_GAP`] s (a scrape emits nearly every step).
 //! - The bodywork ([`Extra::LooseBodywork`]): by the HUD's bodywork status (`Damage::body`), the speed over
-//!   [`BODY_SPEED`] m/s and how rough the road is (the struts' mean speed, as `crate::rattle`).
+//!   [`BODY_SPEED`] m/s and how rough the road is (the struts' mean speed, as the cabin's rattle).
 //! - A wheel or tyre reaching the status "lost" ([`LOST`]) bursts once ([`Extra::Puncture`]); while it is lost and on
 //!   tarmac, the rim grinds by the wheel's speed over [`RIM_SPEED`] m/s ([`Extra::RimTarmac`]: the recording is a rim
 //!   on tarmac, so loose ground stays silent).

@@ -78,6 +78,8 @@ macro_rules! extras {
 }
 
 extras! {
+    /// The cockpit rattling on a rough road (`cues::cabin`).
+    CabinRattle: Loop "cabin_rattle", Effects, Heard::Cabin;
     /// The air around the cabin at speed (`cues::weather`).
     CabinWind: Loop "cabin_wind", Effects, Heard::Cabin;
     /// Rain falling on the stage, heard outside the car (`cues::weather`; in the car `world::cabin_rain` plays).
@@ -145,16 +147,21 @@ mod tests {
         assert_eq!(on_disk, rows);
     }
 
-    /// The loops are long enough to loop without a rhythm, the one-shots short enough to be events.
+    /// The loops are long enough to loop without a rhythm and sit in a level band (-30 to -12 dBFS RMS); the
+    /// one-shots are short enough to be events and peak above -12 dBFS, none clipping.
     #[test]
-    fn loops_and_shots_have_their_lengths() {
+    fn loops_and_shots_have_their_lengths_and_levels() {
+        let db = |x: f32| 20.0 * (x / 32768.0).max(1e-9).log10();
         for (extra, wave) in bank().unwrap() {
             let seconds = wave.samples.len() as f32 / wave.rate as f32;
-            let def = extra.def();
-            if def.looped {
-                assert!(seconds >= 2.5, "{}: {seconds} s", def.file);
+            let peak = db(wave.samples.iter().fold(0.0f32, |m, s| m.max(s.abs())));
+            let rms = db((wave.samples.iter().map(|s| s * s).sum::<f32>() / wave.samples.len() as f32).sqrt());
+            let file = extra.def().file;
+            assert!(peak < -0.5, "{file}: peak {peak:.1} dBFS");
+            if extra.def().looped {
+                assert!(seconds >= 2.5 && (-30.0..-12.0).contains(&rms), "{file}: {seconds} s, RMS {rms:.1} dBFS");
             } else {
-                assert!(seconds <= 8.0, "{}: {seconds} s", def.file);
+                assert!(seconds <= 8.0 && peak > -12.0, "{file}: {seconds} s, peak {peak:.1} dBFS");
             }
         }
     }

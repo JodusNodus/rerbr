@@ -14,6 +14,7 @@ use crate::extras::Extra;
 use crate::voice::Command;
 use crate::world::{Scene, Sky};
 
+pub mod cabin;
 pub mod car;
 pub mod crowd;
 pub mod damage;
@@ -46,7 +47,7 @@ pub(crate) fn follow(level: f32, target: f32, dt: f32, time: f32) -> f32 {
     level + (target - level) * (1.0 - (-dt / time).exp())
 }
 
-/// How rough the road is: the four struts' mean speed, m/s (`crate::rattle`'s measure).
+/// How rough the road is: the four struts' mean speed, m/s.
 pub(crate) fn struts(sound: &Sound) -> f32 {
     let mean = sound.strut_velocity.iter().map(|v| v.abs()).sum::<f32>() / 4.0;
     if mean.is_nan() {
@@ -59,6 +60,7 @@ pub(crate) fn struts(sound: &Sound) -> f32 {
 /// Every cue's state between steps.
 #[derive(Debug, Clone, Default)]
 pub struct Cues {
+    cabin: cabin::Cabin,
     car: car::Car,
     damage: damage::Damage,
     weather: weather::Weather,
@@ -71,6 +73,7 @@ impl Cues {
     /// The extras' commands for a step.
     pub fn step(&mut self, at: &Step) -> Vec<Command> {
         let mut out = Vec::new();
+        self.cabin.step(at, &mut out);
         self.car.step(at, &mut out);
         self.damage.step(at, &mut out);
         ground::step(at, &mut out);
@@ -127,7 +130,7 @@ pub(crate) mod tests {
         let stopped = cues.step(&step(&sound, &scene, &context));
         assert_eq!(gain(&stopped, Extra::CabinWind), Some(0.0));
         // Silent, its pitch moving with the speed: nothing to send.
-        let slow = Sound { speed: 5.0, ..Sound::default() };
+        let slow = Sound { speed: 1.0, ..Sound::default() };
         assert_eq!(cues.step(&step(&slow, &scene, &context)), []);
     }
 

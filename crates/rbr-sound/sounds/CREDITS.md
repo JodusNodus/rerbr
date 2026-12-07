@@ -58,7 +58,6 @@ tarmac squeal, the splashes, the scrape, the knocks, the in-car rain and the wip
 | `grass.wav` (every install) | `grass_01.wav` | 63: Car tyres rolling steadily over long dry grass: a constant soft swishing. |
 | `brush.wav` (every install) | `brush_01.wav` | 23: A car body pushing steadily through dense low bushes and grass: continuous swishing and rustling. |
 | `branch1.wav` to `branch8.wav` (every install) | `branch_hit_01.wav` | 22: A thick tree branch snapping against a car's metal panel: one sharp wooden crack with a thud. |
-| `cabin_rattle.wav` | `cabin_rattle_01.wav` | 64: The inside of a stripped rally car vibrating on a rough gravel road: steady rattles of the cage and dashboard. |
 | `go.wav` | `countdown_01.wav` | 38: Three short electronic beeps one second apart, then one long higher beep, clean pure tones. |
 | `ignition.wav` | `starter_01.wav` | 25: A car starter motor cranking for one second, then stopping. No engine catching. |
 | `blow_off.wav` | `blow_off_01.wav` | 10: Pneumatic air release hiss, one second, bright and sharp, like a truck air brake but smaller and faster. |
@@ -83,6 +82,7 @@ takes as the set above (same date, same pending licence), built by `scripts/make
 
 | File | Take (cut) | Prompt |
 |---|---|---|
+| `extras/cabin_rattle.wav` | `cabin_rattle_01.wav` (6-12 s, loop) | 64: The inside of a stripped rally car vibrating on a rough gravel road: steady rattles of the cage and dashboard. |
 | `extras/cabin_wind.wav` | `cabin_wind_01.wav` (1.4-6.4 s, loop) | 6: Steady wind noise inside a closed car at speed: an even low rumble with a soft broadband hiss, constant level. |
 | `extras/outside_rain.wav` | `outside_rain_01.wav` (0.4-8.4 s, loop) | 31: Steady light rain falling on a forest and a tarmac road, heard outdoors, constant level. |
 | `extras/forest.wav` | `forest_ambience_01.wav` (0.4-14.4 s, loop) | 27: A calm pine forest in the morning: soft distant birdsong, gentle breeze, even level. |
