@@ -537,7 +537,7 @@ candidates the user has not chosen (not embedded).
 
 Sounds 1.02 has no voice for, on one path. Our set only: a bank from the install's `audio.dat` has no extras, runs no
 cue and plays as before (SHA256-identical renders main against the branch, tanner-damage in the car and gravel
-impreza03 chase, 45 s each).
+impreza03 chase, 60 s each).
 
 - `extras.rs`: one table, a row per sound (file under `sounds/extras/`, loop or one-shot, where it is heard from, the
   volume option). The files are embedded, so a row without its file does not build; a test holds every file to a
