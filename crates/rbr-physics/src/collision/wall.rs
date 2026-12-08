@@ -119,7 +119,7 @@ pub fn query_wall_box<S: CollisionStore>(
     let (corner_at, bounds_at) = (f.corner, f.bounds);
     let mut corners = [[0.0; 2]; 2];
     for (corner, matrix) in corners.iter_mut().zip([a, b]) {
-        let frame = host.frame(f.frame_sp, this);
+        let frame = host.frame(this);
         host.fetch_x(f.fetch_sp, matrix, corner_at, frame);
         *corner = store.f32s(corner_at);
     }

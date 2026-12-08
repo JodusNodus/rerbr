@@ -127,8 +127,7 @@ struct Wall {
 }
 
 impl WallQueryHost for Wall {
-    // `frame`'s `sp` goes in the next commit (WallQueryHost::frame); the log no longer records sps.
-    fn frame(&mut self, _sp: u32, wall: u32) -> u32 {
+    fn frame(&mut self, wall: u32) -> u32 {
         self.log.push(("30", vec![wall]));
         0xf
     }
