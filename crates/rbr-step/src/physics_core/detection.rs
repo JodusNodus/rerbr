@@ -6,7 +6,7 @@ use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::layout;
 use rbr_physics::physics_core::layout::detect_calls::{self as detect, PenetrationHost};
 use rbr_physics::physics_core::layout::detector_hosts::{
-    BoxOut, CellOut, CollideHost, DetectorHost, GridOps, KernelTest,
+    BoxOut, CellOut, CollideHost, DetectorHost, GiantSpec, GridOps, KernelTest, L1PenL2,
 };
 use rbr_physics::physics_core::detect::Xy;
 
@@ -63,6 +63,28 @@ impl Detectors<'_> {
     fn slot(&self, sp: u32, entity: u32, offset: u32, args: &[u32]) -> u32 {
         let target = vslot(&self.mem, entity, offset);
         self.host.call_at(sp, target, entity, args).eax
+    }
+}
+
+impl Detectors<'_> {
+    /// The giant detector at the frame's object slot, staged from `spec`.
+    fn stage_giant(&mut self, spec: GiantSpec) -> u32 {
+        let giant = self.detector_frame() + 0x40;
+        self.mem.set_u32(giant, GIANT_VTABLE);
+        self.mem.set_u32(giant + 4, spec.owner);
+        self.mem.set_f32(giant + 0x10, spec.lo.x);
+        self.mem.set_f32(giant + 0x10 + 4, spec.lo.y);
+        self.mem.set_f32(giant + 0x10 + 8, spec.lo.z);
+        self.mem.set_f32(giant + 0x10 + 12, spec.lo.w);
+        self.mem.set_f32(giant + 0x20, spec.hi.x);
+        self.mem.set_f32(giant + 0x20 + 4, spec.hi.y);
+        self.mem.set_f32(giant + 0x20 + 8, spec.hi.z);
+        self.mem.set_f32(giant + 0x20 + 12, spec.hi.w);
+        self.mem.set_u32(giant + 0x30, 0);
+        self.mem.set_u32(giant + 0x34, 0);
+        self.mem.set_u32(giant + 0x38, spec.scale);
+        self.mem.set_u32(giant + 0x3c, spec.word);
+        giant
     }
 }
 
@@ -220,12 +242,27 @@ impl DetectorHost for Detectors<'_> {
         crate::collision::cell_word(self.host, mem, node)
     }
 
-    fn penetration_ctor(&mut self, sp: u32, at: u32, owner: u32, lo: u32, hi: u32, scale: u32, word: u32) {
-        self.host.call_at(sp, PENETRATION_CTOR, at, &[owner, lo, hi, scale, word]);
+    fn build_l1pen_l2(&mut self, owner: u32, lo: Vec4, hi: Vec4, scale: u32, word: u32) -> L1PenL2 {
+        let b = self.detector_frame();
+        self.mem.set_f32(b + 0x30, lo.x);
+        self.mem.set_f32(b + 0x30 + 4, lo.y);
+        self.mem.set_f32(b + 0x30 + 8, lo.z);
+        self.mem.set_f32(b + 0x30 + 12, lo.w);
+        self.mem.set_f32(b + 0x20, hi.x);
+        self.mem.set_f32(b + 0x20 + 4, hi.y);
+        self.mem.set_f32(b + 0x20 + 8, hi.z);
+        self.mem.set_f32(b + 0x20 + 12, hi.w);
+        self.host.call_at(b - 0x18, PENETRATION_CTOR, b + 0x90, &[owner, b + 0x30, b + 0x20, scale, word]);
+        L1PenL2
     }
 
     fn notify_filtered(&mut self, sp: u32, cell: u32, detector: u32) {
         crate::collision::call_grid(self.host, sp, NOTIFY_FILTERED, cell, &[detector]);
+    }
+
+    fn notify_l1pen_cell(&mut self, cell: u32, _l2: L1PenL2) {
+        let b = self.detector_frame();
+        crate::collision::call_grid(self.host, b - 8, NOTIFY_FILTERED, cell, &[b + 0x90]);
     }
 
     fn detect(&mut self, sp: u32, detector: u32, node: u32) {
@@ -234,6 +271,18 @@ impl DetectorHost for Detectors<'_> {
 
     fn walk(&mut self, sp: u32, entity: u32, detector: u32) {
         crate::entities::walk_at(self.host, &self.mem, sp, entity, crate::entities::EntityWalk::PreOrder(detector));
+    }
+
+    fn detect_giant(&mut self, spec: GiantSpec, node: u32) {
+        let b = self.detector_frame();
+        let giant = self.stage_giant(spec);
+        self.slot(b - 8, giant, 4, &[node]);
+    }
+
+    fn walk_giant(&mut self, entity: u32, spec: GiantSpec) {
+        let b = self.detector_frame();
+        let giant = self.stage_giant(spec);
+        crate::entities::walk_at(self.host, &self.mem, b - 8, entity, crate::entities::EntityWalk::PreOrder(giant));
     }
 
     fn visit_walls(&mut self, sp: u32, physics: u32, detector: u32) {
@@ -303,6 +352,7 @@ impl CollideHost for Detectors<'_> {
 
 const MIN_MAX: u32 = 0x4e0ae0;
 pub(super) const PENETRATION_CTOR: u32 = 0x5235b0;
+const GIANT_VTABLE: u32 = 0x0073_f5d0;
 const NOTIFY_FILTERED: u32 = 0x4e0080;
 pub(super) const VISIT_470: u32 = 0x526390;
 

@@ -1,10 +1,8 @@
 //! The collision detectors (`CL1`/`CL2` detectors, `E46_Kernel5bd0`, `PenCheck`, `Visit470`, `Work6a70`) and the
 //! edge-sweep words they read and write.
 
-use super::detect_calls::L2_PENETRATION_VTABLE;
-use super::detector_hosts::{BoxOut, CellOut, DetectorHost, GridOps, KernelTest};
+use super::detector_hosts::{BoxOut, CellOut, DetectorHost, GiantSpec, GridOps, KernelTest};
 use super::globals::physics;
-use super::lists::copy_vec4;
 use super::step_forward::{STEP_NODE_NEXT_AT, STEP_SCRATCH_AT, STEP_STATE_AT};
 use super::vectors::{set_vec3s, set_vec4s, vec3s};
 use crate::collision::layout::Vec4Pair;
@@ -62,7 +60,6 @@ pub(super) const STATE_BODIES_AT: u32 = 0x450;
 const STATE_WALLS_AT: u32 = 0x470;
 /// The detectors' vtables: `CL2GiganticPenetrationDetector`, `CL2PenetrationDetector` (its destructor stores it back),
 /// `E46L2Detector` and `E46L1PenDetector`.
-const GIANT_VTABLE: u32 = 0x0073_f5d0;
 const L2_VTABLE: u32 = 0x0073_f5a8;
 const L1_PEN_VTABLE: u32 = 0x0073_f5b4;
 /// The stack locals each detector's frame holds (its `LOCALS`, names ours).
@@ -138,49 +135,32 @@ pub fn giant_penetration_detect(mem: &mut Mem, host: &mut impl DetectorHost, thi
 }
 
 /// `E46L1PenDetector::Vf04` (0x525a20) on the detector at `this` (+4 the scale word, +8 a word, +0xc the state) with
-/// `other`; `entry` is its entry esp. With `other`'s grid enabled and its slot 0x10c set: its box (+0x30, +0x20), a
-/// `CL2PenetrationDetector` at +0x90 on it, notified by the box's cells (+0x80); then for each entity of the state's
-/// +0x470 list a `CL2GiganticPenetrationDetector` at +0x40 (owner `other`, the box, the two words) runs on the entity
-/// and on `other`'s children. The L2 detector's destructor ends it.
+/// `other`; `entry` is its entry esp. With `other`'s grid enabled and its slot 0x10c set: its box as values, a
+/// `CL2PenetrationDetector` built on it, notified by the box's cells; then for each entity of the state's +0x470
+/// list a `CL2GiganticPenetrationDetector` from the box values runs on the entity and on `other`'s children.
 pub fn l1_penetration_detect(mem: &mut Mem, host: &mut impl DetectorHost, this: u32, other: u32, entry: u32) {
-    const HI: u32 = 0x20;
-    const LO: u32 = 0x30;
-    const GIANT: u32 = 0x40;
-    const L2: u32 = 0x90;
     let b = detector_frame(entry, L1PEN_LOCALS);
     let grid = host.collision_grid(b - 4, other);
     if grid_disabled(mem, grid) || host.has_grid(other) == 0 {
         return;
     }
     let (lo, hi) = host.entity_box(other, BoxOut::L1Pen);
-    set_vec4s(mem, b + LO, &[lo]);
-    set_vec4s(mem, b + HI, &[hi]);
     let (scale, word) = (mem.u32(this + 4), mem.u32(this + 8));
-    host.penetration_ctor(b - 0x18, b + L2, other, b + LO, b + HI, scale, word);
+    let l2 = host.build_l1pen_l2(other, lo, hi, scale, word);
     let found = host.cells(Xy { x: lo.x, y: lo.y }, Xy { x: hi.x, y: hi.y }, CellOut::L1Pen);
     for k in 0..4 {
         let cell = found[k];
         if cell != 0 {
-            host.notify_filtered(b - 8, cell, b + L2);
+            host.notify_l1pen_cell(cell, l2);
         }
     }
     let mut node = mem.u32(mem.u32(this + 0xc) + STATE_WALLS_AT);
     while node != 0 {
-        let giant = b + GIANT;
-        let (scale, word) = (mem.u32(this + 4), mem.u32(this + 8));
-        mem.set_u32(giant, GIANT_VTABLE);
-        mem.set_u32(giant + 4, other);
-        copy_vec4(mem, b + LO, giant + 0x10);
-        copy_vec4(mem, b + HI, giant + 0x20);
-        mem.set_u32(giant + 0x30, 0);
-        mem.set_u32(giant + 0x34, 0);
-        mem.set_u32(giant + 0x38, scale);
-        mem.set_u32(giant + 0x3c, word);
-        host.detect(b - 8, giant, node);
-        host.walk(b - 8, other, giant);
+        let spec = GiantSpec { owner: other, lo, hi, scale, word };
+        host.detect_giant(spec, node);
+        host.walk_giant(other, spec);
         node = mem.u32(node + 0x10);
     }
-    mem.set_u32(b + L2, L2_PENETRATION_VTABLE);
     host.clear_ops(GridOps::L1PenL2Ops);
 }
 

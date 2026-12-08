@@ -27,6 +27,20 @@ pub enum CellOut {
     Kernel,
 }
 
+/// The L1 penetration detector's embedded L2 detector, built once per run: the port holds it opaquely,
+/// the impl maps it to the frame slots.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct L1PenL2;
+
+/// The giant detector's frame-built object, as values (name ours).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GiantSpec {
+    pub owner: u32,
+    pub lo: Vec4,
+    pub hi: Vec4,
+    pub scale: u32,
+    pub word: u32,
+}
 /// One grid-ops buffer of the detectors' frames (name ours). The fill (`grid_ops`) and the clear take one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
@@ -77,14 +91,21 @@ pub trait DetectorHost {
     fn clear_ops(&mut self, which: GridOps);
     /// `E45_M40C0` (0x5240c0): the four cells of the box between `lo` and `hi` (staged through `out` slots).
     fn cells(&mut self, lo: Xy, hi: Xy, out: CellOut) -> [u32; 4];
-    /// `CL2PenetrationDetector::Ctor` (0x5235b0) at `at`.
-    fn penetration_ctor(&mut self, sp: u32, at: u32, owner: u32, lo: u32, hi: u32, scale: u32, word: u32);
+    /// `CL2PenetrationDetector::Ctor` (0x5235b0): builds the L1 penetration detector's L2 detector from the
+    /// box values (`scale` is the scale word's bits).
+    fn build_l1pen_l2(&mut self, owner: u32, lo: Vec4, hi: Vec4, scale: u32, word: u32) -> L1PenL2;
     /// `CBodyLink::NotifyFiltered` (0x4e0080): the cell's bodies to the detector.
     fn notify_filtered(&mut self, sp: u32, cell: u32, detector: u32);
+    /// `CBodyLink::NotifyFiltered` (0x4e0080): the cell's bodies to the L1 penetration detector's L2 detector.
+    fn notify_l1pen_cell(&mut self, cell: u32, l2: L1PenL2);
     /// The detector's slot 1 (`Vf04`) with `node`.
     fn detect(&mut self, sp: u32, detector: u32, node: u32);
     /// `CEntity::E43_Walk1F0` (0x51a1f0): the detector on the entity's children.
     fn walk(&mut self, sp: u32, entity: u32, detector: u32);
+    /// The giant detector on `node`, built from `spec`.
+    fn detect_giant(&mut self, spec: GiantSpec, node: u32);
+    /// The giant detector on `entity`'s children, rebuilt from `spec`.
+    fn walk_giant(&mut self, entity: u32, spec: GiantSpec);
     /// `CPhysics::Visit470` (0x526390): the detector on the state's +0x470 list (the walls).
     fn visit_walls(&mut self, sp: u32, physics: u32, detector: u32);
     /// The probe kernel's tests of the entity at the cell node `node` (`kernel_collect`, whose frame is `frame`: the

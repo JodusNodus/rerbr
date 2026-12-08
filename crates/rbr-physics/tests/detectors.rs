@@ -6,7 +6,7 @@ use rbr_physics::math::vec::{Vec3, Vec4};
 use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::detectors::{fraction_overshoots, probe_box, step_fraction};
 use rbr_physics::physics_core::layout::detector_hosts::{
-    BoxOut, CellOut, CollideHost, DetectorHost, GridOps,
+    BoxOut, CellOut, CollideHost, DetectorHost, GiantSpec, GridOps, L1PenL2,
 };
 use rbr_physics::physics_core::layout::{self, KernelArgs};
 use rbr_physics::physics_core::detect::Xy;
@@ -103,17 +103,36 @@ impl DetectorHost for Script {
         );
         self.cells_out
     }
-    fn penetration_ctor(&mut self, sp: u32, at: u32, owner: u32, lo: u32, hi: u32, scale: u32, word: u32) {
-        self.call("ctor", Some(sp), &[at, owner, lo, hi, scale, word]);
+    fn build_l1pen_l2(&mut self, owner: u32, lo: Vec4, hi: Vec4, scale: u32, word: u32) -> L1PenL2 {
+        let mut args = vec![owner];
+        for v in [lo, hi] {
+            args.extend([v.x.to_bits(), v.y.to_bits(), v.z.to_bits(), v.w.to_bits()]);
+        }
+        args.extend([scale, word]);
+        self.call("ctor", None, &args);
+        L1PenL2
     }
     fn notify_filtered(&mut self, sp: u32, cell: u32, detector: u32) {
         self.call("notify", Some(sp), &[cell, detector]);
+    }
+    fn notify_l1pen_cell(&mut self, cell: u32, _l2: L1PenL2) {
+        self.call("notify", None, &[cell]);
     }
     fn detect(&mut self, sp: u32, detector: u32, node: u32) {
         self.call("detect", Some(sp), &[detector, node]);
     }
     fn walk(&mut self, sp: u32, entity: u32, detector: u32) {
         self.call("walk", Some(sp), &[entity, detector]);
+    }
+    fn detect_giant(&mut self, spec: GiantSpec, node: u32) {
+        let mut args = spec_args(&spec);
+        args.push(node);
+        self.call("detect", None, &args);
+    }
+    fn walk_giant(&mut self, entity: u32, spec: GiantSpec) {
+        let mut args = vec![entity];
+        args.extend(spec_args(&spec));
+        self.call("walk", None, &args);
     }
     fn visit_walls(&mut self, sp: u32, physics: u32, detector: u32) {
         self.call("visit", Some(sp), &[physics, detector]);
@@ -165,6 +184,15 @@ impl CollideHost for Script {
     fn post_contact(&mut self, target: u32, node: u32) {
         self.call("54", None, &[target, node]);
     }
+}
+
+fn spec_args(spec: &GiantSpec) -> Vec<u32> {
+    let mut args = vec![spec.owner];
+    for v in [spec.lo, spec.hi] {
+        args.extend([v.x.to_bits(), v.y.to_bits(), v.z.to_bits(), v.w.to_bits()]);
+    }
+    args.extend([spec.scale, spec.word]);
+    args
 }
 
 /// A zeroed block of `len` bytes at `at`.
@@ -341,17 +369,27 @@ fn l1_penetration_detector_builds_a_giant_detector_per_entity() {
     mem.set_u32(det + 8, 9);
     mem.set_u32(det + 0xc, STATE);
     mem.set_u32(STATE + 0x470, listed);
-    let b = frame(0x788);
     let mut host = Script::new(0);
     host.cells_out = [0x0330_0000, 0, 0, 0];
     layout::l1_penetration_detect(&mut mem, &mut host, det, other, ENTRY);
+    let lo = [(-1.0f32).to_bits(), (-1.0f32).to_bits(), (-1.0f32).to_bits(), 0];
+    let hi = [(1.0f32).to_bits(), (1.0f32).to_bits(), (1.0f32).to_bits(), 0];
     assert_eq!(host.names(), ["118", "10c", "120", "ctor", "cells", "notify", "detect", "walk", "clear"]);
-    assert_eq!(host.log[3], ("ctor", Some(b - 0x18), vec![b + 0x90, other, b + 0x30, b + 0x20, 1.0f32.to_bits(), 9]));
-    assert_eq!(host.log[6], ("detect", Some(b - 8), vec![b + 0x40, listed]));
-    assert_eq!(host.log[7], ("walk", Some(b - 8), vec![other, b + 0x40]));
-    let giant = [0, 4, 0x30, 0x34, 0x38, 0x3c].map(|k| mem.u32(b + 0x40 + k));
-    assert_eq!(giant, [0x0073_f5d0, other, 0, 0, 1.0f32.to_bits(), 9]);
-    assert_eq!(mem.u32(b + 0x90), 0x0073_f5c0);
+    let mut ctor = vec![other];
+    ctor.extend(lo);
+    ctor.extend(hi);
+    ctor.extend([1.0f32.to_bits(), 9]);
+    assert_eq!(host.log[3], ("ctor", None, ctor));
+    let mut detect = vec![other];
+    detect.extend(lo);
+    detect.extend(hi);
+    detect.extend([1.0f32.to_bits(), 9, listed]);
+    assert_eq!(host.log[6], ("detect", None, detect));
+    let mut walk = vec![other, other];
+    walk.extend(lo);
+    walk.extend(hi);
+    walk.extend([1.0f32.to_bits(), 9]);
+    assert_eq!(host.log[7], ("walk", None, walk));
 }
 
 #[test]
