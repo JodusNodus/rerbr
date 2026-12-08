@@ -498,85 +498,89 @@ pub(super) fn sim_f350_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(0, 0x20))
 }
 
-/// The original callees of `SimDA60` and `SimFD00`, through the host, at the stack pointers the layout gives.
-struct DetachHost<'a>(&'a dyn Host);
+/// The original callees of `SimDA60` and `SimFD00`, through the host. The struct holds the detach frame, which
+/// places the placement-only calls at the stack pointers the layout gives; the frame-address calls keep `sp`.
+struct DetachHost<'a> {
+    host: &'a dyn Host,
+    frame: u32,
+}
 
 impl layout::PoseToWorldCalls for DetachHost<'_> {
     fn compose_a(&mut self, _: &mut Mem, sp: u32, car: u32, [src, o2, out]: [u32; 3]) {
-        crate::entities::op(self.0, sp, car, Op::ComposeA { src, o2, out });
+        crate::entities::op(self.host, sp, car, Op::ComposeA { src, o2, out });
     }
 
     fn quat_mul(&mut self, _: &mut Mem, sp: u32, this: u32, b: u32, out: u32) {
-        self.0.call_at(sp, 0x483dd0, this, &[b, out]);
+        self.host.call_at(sp, 0x483dd0, this, &[b, out]);
     }
 }
 
 impl layout::DetachCalls for DetachHost<'_> {
-    fn pose_to_world(&mut self, mem: &mut Mem, sp: u32, body: u32) {
-        let esp = enter(self.0, mem, sp, &[]);
-        sim_da60(self.0, mem, esp, body);
+    fn pose_to_world(&mut self, mem: &mut Mem, body: u32) {
+        let esp = enter(self.host, mem, self.frame - 4, &[]);
+        sim_da60(self.host, mem, esp, body);
     }
 
     fn to_world(&mut self, _: &mut Mem, sp: u32, car: u32, local: u32, out: u32) {
-        self.0.call_at(sp, 0x4e68e0, car, &[local, out]);
+        self.host.call_at(sp, 0x4e68e0, car, &[local, out]);
     }
 
-    fn slot(&mut self, mem: &mut Mem, sp: u32, body: u32, slot: u32) {
+    fn slot(&mut self, mem: &mut Mem, body: u32, slot: u32) {
         let target = layout::vtable_target(mem, body, slot);
-        self.0.call_at(sp, target, body, &[]);
+        self.host.call_at(self.frame - 4, target, body, &[]);
     }
 
-    fn clear_accumulators(&mut self, mem: &mut Mem, _sp: u32, body: u32) {
+    fn clear_accumulators(&mut self, mem: &mut Mem, body: u32) {
         // `CSolid::E43ClearAcc` (0x529e60), a leaf called with exactly its words: no words written.
-        self.0.ran_direct();
-        entity_slots::clear_acc(self.0, mem, body);
+        self.host.ran_direct();
+        entity_slots::clear_acc(self.host, mem, body);
     }
 
-    fn unlink(&mut self, _: &mut Mem, sp: u32, link: u32) {
-        self.0.call_at(sp, 0x4e41a0, link, &[]);
+    fn unlink(&mut self, _: &mut Mem, link: u32) {
+        self.host.call_at(self.frame - 4, 0x4e41a0, link, &[]);
     }
 
-    fn init_walker_marks(&mut self, mem: &mut Mem, _sp: u32, body: u32) {
+    fn init_walker_marks(&mut self, mem: &mut Mem, body: u32) {
         // `CEntity::E43_InitBD0` (0x519bd0), a leaf called with exactly its words: no words written.
-        self.0.ran_direct();
+        self.host.ran_direct();
         layout::init_walker_marks(mem, body);
     }
 
-    fn cell_link_at(&mut self, _: &mut Mem, sp: u32, grid: u32, x: u32, y: u32) -> u32 {
-        self.0.call_at(sp, 0x4e03b0, grid, &[x, y]).eax
+    fn cell_link_at(&mut self, _: &mut Mem, grid: u32, x: u32, y: u32) -> u32 {
+        self.host.call_at(self.frame - 0xc, 0x4e03b0, grid, &[x, y]).eax
     }
 
-    fn move_to_cell(&mut self, _: &mut Mem, sp: u32, link: u32, cell: u32) {
-        self.0.call_at(sp, 0x4faeb0, 0, &[link, cell]);
+    fn move_to_cell(&mut self, _: &mut Mem, link: u32, cell: u32) {
+        self.host.call_at(self.frame - 0xc, 0x4faeb0, 0, &[link, cell]);
     }
 
-    fn file_in_state(&mut self, _: &mut Mem, sp: u32, state: u32, body: u32) {
-        self.0.call_at(sp, 0x5263d0, state, &[body]);
+    fn file_in_state(&mut self, _: &mut Mem, state: u32, body: u32) {
+        self.host.call_at(self.frame - 8, 0x5263d0, state, &[body]);
     }
 
     fn emit_detach(&mut self, _: &mut Mem, sp: u32, signal: u32, sig: u32) {
-        self.0.call_at(sp, 0x51f580, signal, &[sig]);
+        self.host.call_at(sp, 0x51f580, signal, &[sig]);
     }
 
     fn emit_event(&mut self, _: &mut Mem, sp: u32, signal: u32, event: u32) {
-        self.0.call_at(sp, 0x51f7c0, signal, &[event]);
+        self.host.call_at(sp, 0x51f7c0, signal, &[event]);
     }
 }
 
 impl layout::MountedDetachCalls for DetachHost<'_> {
     fn world_compose(&mut self, _: &mut Mem, sp: u32, car: u32, point: u32, out: u32) {
-        self.0.call_at(sp, 0x4e6950, car, &[point, out]);
+        self.host.call_at(sp, 0x4e6950, car, &[point, out]);
     }
 
     fn quat_norm(&mut self, _: &mut Mem, sp: u32, quat: u32, out: u32) {
-        self.0.call_at(sp, 0x4e4c70, quat, &[out]);
+        self.host.call_at(sp, 0x4e4c70, quat, &[out]);
     }
 }
 
 /// thiscall, no stack arguments: `CHingedRigidBody::SimFD00` (0x51fd00), the detach from the car (`layout::detach_from_car`).
 pub(super) fn sim_fd00_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let frame = aligned_frame(r.esp) - 0x90;
-    let mut calls = DetachHost(ctx.host);
+    let mut calls = DetachHost { host: ctx.host, frame };
     let eax = on_solids(ctx, |s| layout::detach_from_car(s, r.ecx, frame, &mut calls));
     Ok(Return::void(eax, 0))
 }
@@ -585,7 +589,7 @@ pub(super) fn sim_fd00_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 /// (`layout::mounted_detach`).
 pub(super) fn step_big_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let frame = aligned_frame(r.esp) - 0xb0;
-    let mut calls = DetachHost(ctx.host);
+    let mut calls = DetachHost { host: ctx.host, frame };
     let eax = on_solids(ctx, |s| layout::mounted_detach(s, r.ecx, frame, &mut calls));
     Ok(Return::void(eax, 0))
 }
@@ -593,7 +597,7 @@ pub(super) fn step_big_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 /// `CHingedRigidBody::SimDA60` (0x51da60) entered at `esp`, the body's pose through its car.
 fn sim_da60(host: &dyn Host, mem: &mut Mem, esp: u32, body: u32) {
     let frame = aligned_frame(esp) - 0x40;
-    let mut calls = DetachHost(host);
+    let mut calls = DetachHost { host, frame };
     with_solids(host, mem, |s| layout::pose_to_world(s, body, frame, &mut calls));
 }
 
