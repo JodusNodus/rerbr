@@ -3,9 +3,8 @@
 
 use rbr_physics::car_body::{accessors::signed_force, layout as car_layout, store::CarStore};
 use rbr_physics::engine_driveline::layout::{self as drive_layout, DriveView};
-use rbr_physics::math::vec::{clear_vec4, Vec4};
+use rbr_physics::math::vec::Vec4;
 use rbr_physics::mem::Mem;
-use rbr_physics::rigid_body::store::RigidStore;
 use rbr_physics::spring_damper::{StepInput, StepOutput};
 use rbr_physics::tyre::layout::{self as tyre_layout, entries, TyreView};
 use rbr_physics::tyre::tyres::TyreId;
@@ -18,7 +17,6 @@ use super::{
 use crate::car_body::on_held_car;
 use crate::collision::{RAY_CLEAR, RAY_SEEDS};
 use crate::entities::{Op, BODY_COMPOSE};
-use crate::rigid_body::with_solids;
 use crate::vcu::SET_DIRTY;
 use crate::{Ctx, Decline, Host, Regs, Return};
 use std::cell::Cell;
@@ -261,36 +259,6 @@ impl layout::StepCalls for Step<'_> {
 
     fn ground_probe(&mut self, this: u32, out: u32, normal: u32, sp: u32) -> u32 {
         self.wheel(sp, M3D520, this, &[out, normal])
-    }
-
-    // The vector callees (`collision/vectors.rs`' bindings, which make no call) run here on the runner, on the
-    // solids' store (their pointers may point into a solid: the car's angular velocity, the wheel's position).
-    fn clear_vec4(&mut self, at: u32, sp: u32) {
-        if sp != 0 {
-            return with_solids(self.host, &mut self.mem, |s| s.store_row(at, clear_vec4()));
-        }
-        self.on(sp, 0x465D80, at, &[]);
-    }
-
-    fn copy_vec4(&mut self, dst: u32, src: u32, sp: u32) {
-        if sp != 0 {
-            return with_solids(self.host, &mut self.mem, |s| s.store_row(dst, s.row(src)));
-        }
-        self.on(sp, 0x43C5B0, dst, &[src]);
-    }
-
-    fn cross(&mut self, a: u32, b: u32, out: u32, sp: u32) {
-        if sp != 0 {
-            return with_solids(self.host, &mut self.mem, |s| s.store_vec3(out, s.vec3(a).cross3(s.vec3(b))));
-        }
-        self.on(sp, 0x43C630, a, &[b, out]);
-    }
-
-    fn scale_vec4(&mut self, src: u32, factor: f32, out: u32, sp: u32) {
-        if sp != 0 {
-            return with_solids(self.host, &mut self.mem, |s| s.store_row(out, s.row(src).scale(factor)));
-        }
-        self.on(sp, 0x473CD0, src, &[factor.to_bits(), out]);
     }
 
     fn car_slot(&mut self, car: u32, args: &[u32], sp: u32) -> u32 {

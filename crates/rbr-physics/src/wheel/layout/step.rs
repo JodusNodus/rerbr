@@ -14,6 +14,7 @@ use super::typed::slot;
 use crate::car_body::layout as car_layout;
 use crate::entities::layout::ROOT_IDENTITY;
 use crate::fpu::round_x87;
+use crate::math::vec::{clear_vec4, Vec3, Vec4};
 use crate::physics_core::layout::SIGNAL_MANAGER;
 use crate::rigid_body::layout::{ANGULAR_VELOCITY, LINEAR_VELOCITY};
 use crate::spring_damper::{StepInput, StepOutput};
@@ -84,14 +85,6 @@ pub trait StepCalls {
     fn spin_cross(&mut self, this: u32, p: u32, sp: u32);
     /// `E51MultiTire::Emit` (0x53d0d0) of the tyre-particle signal `multi_tire`.
     fn emit_tyre_particles(&mut self, multi_tire: u32, sig: u32, sp: u32);
-    /// `E09Vec4::Clear` (0x465d80) on `at`; `sp` is the callee's entry stack pointer, as the asm's pushes leave it.
-    fn clear_vec4(&mut self, at: u32, sp: u32);
-    /// `E01Vec4::CopyFrom` (0x43c5b0): `dst` takes the vector at `src`.
-    fn copy_vec4(&mut self, dst: u32, src: u32, sp: u32);
-    /// `E01VecSetA::Cross` (0x43c630): `out` = `a x b`.
-    fn cross(&mut self, a: u32, b: u32, out: u32, sp: u32);
-    /// `CFloat3::Scale` (0x473cd0): `out` = `factor * src`, four lanes.
-    fn scale_vec4(&mut self, src: u32, factor: f32, out: u32, sp: u32);
 }
 
 /// The margins of the travel clamp below the bump stop and above the droop stop (0.05, 0.02 m), the bound of the strut's
@@ -128,8 +121,9 @@ pub fn wheel_step<S: WheelStore>(
     let car = mem.u32(this + CAR);
 
     // The travel: the strut's two stops bound it between their limits (the travel at +0x5bc).
-    calls.clear_vec4(f + 0x50, f - 4);
-    calls.clear_vec4(f + 0x40, f - 4);
+    // Vector helpers are pure locals (`crate::math::vec`): `clear` zeroes four lanes.
+    clear_vec4().store(mem, f + 0x50);
+    clear_vec4().store(mem, f + 0x40);
     mem.set_u32(f + 0xBC, def);
     mem.set_f32(f + 0x20, 0.0);
     mem.set_f32(f + 0x2C, 0.0);
@@ -163,7 +157,8 @@ pub fn wheel_step<S: WheelStore>(
     mem.set_u32(f + 0xA4, mem.u32(f + 0x64));
     mem.set_u32(f + 0xA8, mem.u32(f + 0x68));
     mem.set_u32(f + 0xAC, mem.u32(f + 0x6C));
-    calls.copy_vec4(f + 0x160, f + 0xA0, f - 8);
+    // `copy` takes four lanes.
+    Vec4::load(mem, f + 0xA0).store(mem, f + 0x160);
     mem.set_u32(f + 0x60, mem.solid_u32(this + MATRIX_ROW_1));
     mem.set_u32(f + 0x64, mem.solid_u32(this + MATRIX_ROW_1 + 4));
     mem.set_u32(f + 0x68, mem.solid_u32(this + MATRIX_ROW_1 + 8));
@@ -171,14 +166,15 @@ pub fn wheel_step<S: WheelStore>(
     mem.set_u32(f + 0xA4, mem.u32(f + 0x64));
     mem.set_u32(f + 0xA8, mem.u32(f + 0x68));
     mem.set_u32(f + 0xAC, mem.u32(f + 0x6C));
-    calls.copy_vec4(f + 0x120, f + 0xA0, f - 8);
+    Vec4::load(mem, f + 0xA0).store(mem, f + 0x120);
     calls.world_compose(car, this + HUB_POSITION, f + 0x80, f - 0xC);
     let g = mem.u32(ROOT_IDENTITY);
     car_walk(calls, car, f + 0x160, g, f + 0x150, f - 0x10);
     car_walk(calls, car, this + AXLE, g, this + WORLD_AXLE, f - 0x10);
     calls.carcass_edges(this, this + WORLD_AXLE, f + 0x80, f + 0x190, f + 0x170, f - 0x14);
-    calls.scale_vec4(f + 0x150, -1.0, this + PROBE_DIRECTION, f - 0xC);
-    calls.copy_vec4(this + WORLD_HUB, f + 0x80, f - 8);
+    // `scale` takes four lanes.
+    Vec4::load(mem, f + 0x150).scale(-1.0).store(mem, this + PROBE_DIRECTION);
+    Vec4::load(mem, f + 0x80).store(mem, this + WORLD_HUB);
     let wheel_index = mem.u32(this + WHEEL_INDEX);
     let spin = calls.spin_rate(car, wheel_index, f - 8);
     mem.set(this, slot::spin_rate, spin);
@@ -197,8 +193,8 @@ pub fn wheel_step<S: WheelStore>(
     } else {
         mem.set(this, slot::on_ground, 0);
         mem.set_f32(f + 0x34, 0.0);
-        calls.clear_vec4(f + 0xD0, f - 4);
-        calls.clear_vec4(f + 0x90, f - 4);
+        clear_vec4().store(mem, f + 0xD0);
+        clear_vec4().store(mem, f + 0x90);
         calls.set_penetration_depth(this + TYRE_SCRATCH, 0.0, f - 8);
         calls.set_tyre_active(this + TYRE_SCRATCH, 0, f - 8);
     }
@@ -218,7 +214,19 @@ fn ground_contact<S: WheelStore>(mem: &mut S, calls: &mut impl StepCalls, this: 
     calls.to_world(car, this + NEG_KNUCKLE_Z, f + 0x1C0, f - 0xC);
     let g = mem.u32(ROOT_IDENTITY);
     car_walk(calls, car, this + HUB_POSITION, g, f + 0xA0, f - 0x10);
-    calls.cross(car + ANGULAR_VELOCITY, f + 0xA0, f + 0xE0, f - 0xC);
+    // `cross` writes three lanes and leaves the fourth of its destination as it was.
+    {
+        let a = Vec3 {
+            x: mem.solid_f32(car + ANGULAR_VELOCITY),
+            y: mem.solid_f32(car + ANGULAR_VELOCITY + 4),
+            z: mem.solid_f32(car + ANGULAR_VELOCITY + 8),
+        };
+        let b = Vec3 { x: mem.f32(f + 0xA0), y: mem.f32(f + 0xA4), z: mem.f32(f + 0xA8) };
+        let c = a.cross3(b);
+        mem.set_f32(f + 0xE0, c.x);
+        mem.set_f32(f + 0xE4, c.y);
+        mem.set_f32(f + 0xE8, c.z);
+    }
     // The car's linear velocity, unless the car is the null object (`car == -0x1b0`).
     let pf = if car.wrapping_add(CAR_LINEAR_VELOCITY_TWEAK) == 0 { 0 } else { car + LINEAR_VELOCITY };
     for k in 0..3 {
@@ -231,13 +239,13 @@ fn ground_contact<S: WheelStore>(mem: &mut S, calls: &mut impl StepCalls, this: 
         let v = mem.f32(f + 0x1C0 + 4 * k) * s + mem.f32(f + 0xE0 + 4 * k);
         mem.set_f32(f + 0xE0 + 4 * k, v);
     }
-    calls.copy_vec4(this + HUB_VELOCITY, f + 0xE0, f - 8);
-    calls.clear_vec4(f + 0x1B0, f - 4);
-    calls.clear_vec4(f + 0x1A0, f - 4);
+    Vec4::load(mem, f + 0xE0).store(mem, this + HUB_VELOCITY);
+    clear_vec4().store(mem, f + 0x1B0);
+    clear_vec4().store(mem, f + 0x1A0);
     calls.init_sub_block(f + 0x280, f - 4);
-    calls.clear_vec4(f + 0x230, f - 4);
-    calls.clear_vec4(f + 0x1F0, f - 4);
-    calls.clear_vec4(f + 0x200, f - 4);
+    clear_vec4().store(mem, f + 0x230);
+    clear_vec4().store(mem, f + 0x1F0);
+    clear_vec4().store(mem, f + 0x200);
 
     mem.set_u32(f + 0x218, mem.u32(f + 0x88));
     mem.set_u32(f + 0x210, mem.u32(f + 0x80));
@@ -258,7 +266,7 @@ fn ground_contact<S: WheelStore>(mem: &mut S, calls: &mut impl StepCalls, this: 
             mem.set_f32(f + 0x180 + 4 * k, v);
         }
     } else {
-        calls.copy_vec4(f + 0x180, this + HUB_VELOCITY, f - 8);
+        Vec4::load(mem, this + HUB_VELOCITY).store(mem, f + 0x180);
     }
 
     let args = [
@@ -282,7 +290,7 @@ fn ground_contact<S: WheelStore>(mem: &mut S, calls: &mut impl StepCalls, this: 
     calls.tyre_step(this + TYRE_SCRATCH, args, f - 0x44);
     calls.edge_forces(this, f + 0x1B0, f + 0x1A0, f + 0x20, f - 0x10);
     mem.set_u32(f + 0x1E0, mem.u32(this + WHEEL_INDEX));
-    calls.copy_vec4(f + 0x220, f + 0x140, f - 8);
+    Vec4::load(mem, f + 0x140).store(mem, f + 0x220);
     let tag_1 = mem.u32(this + LAST_TAG_1);
     let tag_2 = mem.u32(this + LAST_TAG_2);
     let weight = mem.u32(this + LAST_WEIGHT);
@@ -407,7 +415,14 @@ fn spring_and_slip<S: WheelStore>(
     mem.set_f32(f + 0x110, v0);
     mem.set_f32(f + 0x114, v1);
     mem.set_f32(f + 0x118, v2);
-    calls.cross(f + 0x110, f + 0x50, f + 0xC0, f - 0xC);
+    {
+        let a = Vec3 { x: mem.f32(f + 0x110), y: mem.f32(f + 0x114), z: mem.f32(f + 0x118) };
+        let b = Vec3 { x: mem.f32(f + 0x50), y: mem.f32(f + 0x54), z: mem.f32(f + 0x58) };
+        let c = a.cross3(b);
+        mem.set_f32(f + 0xC0, c.x);
+        mem.set_f32(f + 0xC4, c.y);
+        mem.set_f32(f + 0xC8, c.z);
+    }
     for k in 0..3 {
         let v = mem.f32(f + 0xC0 + 4 * k) + mem.f32(f + 0x40 + 4 * k);
         mem.set_f32(f + 0xC0 + 4 * k, v);
@@ -419,7 +434,18 @@ fn spring_and_slip<S: WheelStore>(
         calls.add_steer_torque(car, v, f - 8);
         calls.steer_torque(&|| steer_torque(mem, this, f, v));
     }
-    calls.cross(this + HUB_POSITION, f + 0x50, f + 0x100, f - 0xC);
+    {
+        let a = Vec3 {
+            x: mem.solid_f32(this + HUB_POSITION),
+            y: mem.solid_f32(this + HUB_POSITION + 4),
+            z: mem.solid_f32(this + HUB_POSITION + 8),
+        };
+        let b = Vec3 { x: mem.f32(f + 0x50), y: mem.f32(f + 0x54), z: mem.f32(f + 0x58) };
+        let c = a.cross3(b);
+        mem.set_f32(f + 0x100, c.x);
+        mem.set_f32(f + 0x104, c.y);
+        mem.set_f32(f + 0x108, c.z);
+    }
     let v = mem.f32(f + 0x100) + mem.f32(f + 0x40);
     mem.set_f32(f + 0x40, v);
     let v = mem.f32(f + 0x104) + mem.f32(f + 0x44);
