@@ -1,10 +1,11 @@
 //! The detectors' `Vf04`s, the collide window and pass (`CPhysics::CollideWork`, `Work6a70`) and the penetration
 //! detector's constructor.
 
+use rbr_physics::math::vec::Vec4;
 use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::layout;
 use rbr_physics::physics_core::layout::detect_calls::{self as detect, PenetrationHost};
-use rbr_physics::physics_core::layout::detector_hosts::{CollideHost, DetectorHost, KernelTest};
+use rbr_physics::physics_core::layout::detector_hosts::{BoxOut, CollideHost, DetectorHost, KernelTest};
 
 use super::slots::vslot;
 use crate::collision::{BODY_GRID, E37_GRID_COPY, E45_CELL_QUERY};
@@ -96,15 +97,22 @@ impl DetectorHost for Detectors<'_> {
         crate::call_or_trivial(self.host, sp, vslot(&self.mem, entity, 0x34), entity, &[])
     }
 
-    fn entity_box(&mut self, sp: u32, entity: u32, lo: u32, hi: u32) {
+    fn entity_box(&mut self, entity: u32, which: BoxOut) -> (Vec4, Vec4) {
+        let b = self.detector_frame();
+        let (lo, hi) = match which {
+            BoxOut::L1Pen => (b + 0x30, b + 0x20),
+            BoxOut::L1Coll => (b + 0x40, b + 0x50),
+            BoxOut::L2Pen => (b + 0x40, b + 0x30),
+        };
+        let sp = b - 0xc;
         // `CEntity::Vf120`'s jump to a body's `CBody::Vf11C` enters at its own esp, with its words.
-        if vslot(&self.mem, entity, 0x120) == crate::entities::ENTITY_VF120
+        if !(vslot(&self.mem, entity, 0x120) == crate::entities::ENTITY_VF120
             && vslot(&self.mem, entity, 0x11c) == crate::collision::BODY_VF11C
-            && crate::collision::body_box_direct(&mut self.mem, sp, entity, lo, hi)
+            && crate::collision::body_box_direct(&mut self.mem, sp, entity, lo, hi))
         {
-            return;
+            self.slot(sp, entity, 0x120, &[lo, hi]);
         }
-        self.slot(sp, entity, 0x120, &[lo, hi]);
+        (Vec4::load(&self.mem, lo), Vec4::load(&self.mem, hi))
     }
 
     fn overlaps_box(&mut self, sp: u32, entity: u32, lo: u32, hi: u32) -> u32 {

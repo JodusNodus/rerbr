@@ -2,10 +2,10 @@
 //! the entry stack pointers the asm gives (0x5242c0, 0x525a20, 0x525bd0, 0x526ad0, 0x526cc0, 0x526d20), and the pure
 //! parts.
 
-use rbr_physics::math::vec::Vec3;
+use rbr_physics::math::vec::{Vec3, Vec4};
 use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::detectors::{fraction_overshoots, probe_box, step_fraction};
-use rbr_physics::physics_core::layout::detector_hosts::{CollideHost, DetectorHost};
+use rbr_physics::physics_core::layout::detector_hosts::{BoxOut, CollideHost, DetectorHost};
 use rbr_physics::physics_core::layout::{self, KernelArgs};
 
 /// Logs every call as (name, entry sp, arguments); answers the slot 0x118 with `grid`, the gates and the overlap with
@@ -53,8 +53,9 @@ impl DetectorHost for Script {
         self.call("34", Some(sp), &[entity]);
         0x34
     }
-    fn entity_box(&mut self, sp: u32, entity: u32, lo: u32, hi: u32) {
-        self.call("120", Some(sp), &[entity, lo, hi]);
+    fn entity_box(&mut self, entity: u32, which: BoxOut) -> (Vec4, Vec4) {
+        self.call("120", None, &[entity, which as u32]);
+        (Vec4 { x: -1.0, y: -1.0, z: -1.0, w: 0.0 }, Vec4 { x: 1.0, y: 1.0, z: 1.0, w: 0.0 })
     }
     fn overlaps_box(&mut self, sp: u32, entity: u32, lo: u32, hi: u32) -> u32 {
         self.call("cc", Some(sp), &[entity, lo, hi]);
@@ -468,7 +469,7 @@ fn l2_penetration_responds_on_the_owner_then_on_the_other() {
         ["118", "excl", "110", "120", "30", "30", "118", "ops", "d0", "30", "30", "118", "ops", "d0", "clear", "clear",]
     );
     let at = |i: usize| (host.log[i].1, host.log[i].2.clone());
-    assert_eq!(at(3), (Some(b - 0xc), vec![other, b + 0x40, b + 0x30]));
+    assert_eq!(at(3), (None, vec![other, BoxOut::L2Pen as u32]));
     assert_eq!(at(7), (Some(b - 0x10), vec![b + 0x700, 0, 0x30, 0x30]));
     assert_eq!(at(8), (Some(b - 0x10), vec![BODY, b + 0x18, other, 9]));
     assert_eq!(at(12), (Some(b - 0x10), vec![b + 0x50, 0, 0x30, 0x30]));

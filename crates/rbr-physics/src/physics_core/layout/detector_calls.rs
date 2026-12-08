@@ -2,7 +2,7 @@
 //! edge-sweep words they read and write.
 
 use super::detect_calls::L2_PENETRATION_VTABLE;
-use super::detector_hosts::{DetectorHost, KernelTest};
+use super::detector_hosts::{BoxOut, DetectorHost, KernelTest};
 use super::globals::physics;
 use super::lists::copy_vec4;
 use super::step_forward::{STEP_NODE_NEXT_AT, STEP_SCRATCH_AT, STEP_STATE_AT};
@@ -154,7 +154,9 @@ pub fn l1_penetration_detect(mem: &mut Mem, host: &mut impl DetectorHost, this: 
     if grid_disabled(mem, grid) || host.has_grid(other) == 0 {
         return;
     }
-    host.entity_box(b - 0xc, other, b + LO, b + HI);
+    let (lo, hi) = host.entity_box(other, BoxOut::L1Pen);
+    set_vec4s(mem, b + LO, &[lo]);
+    set_vec4s(mem, b + HI, &[hi]);
     let (scale, word) = (mem.u32(this + 4), mem.u32(this + 8));
     host.penetration_ctor(b - 0x18, b + L2, other, b + LO, b + HI, scale, word);
     host.cells(b - 0x10, b + LO, b + HI, b + CELLS);
@@ -354,7 +356,9 @@ pub fn l1_collision_detect(mem: &mut Mem, host: &mut impl DetectorHost, this: u3
     let frame = host.transform(b - 8, other);
     let grid = host.collision_grid(b - 0xc, other);
     host.grid_ops(b - 0x10, b + OPS, grid, frame, identity);
-    host.entity_box(b - 0xc, other, b + LO, b + HI);
+    let (box_lo, box_hi) = host.entity_box(other, BoxOut::L1Coll);
+    set_vec4s(mem, b + LO, &[box_lo]);
+    set_vec4s(mem, b + HI, &[box_hi]);
     let (scale, word) = (mem.u32(this + 4), mem.u32(this + 8));
     let hi = store_pair(mem, b + PAIR_HI, b + HI, mem.u32(ROOT_IDENTITY));
     let lo = store_pair(mem, b + PAIR_LO, b + LO, mem.u32(ROOT_IDENTITY));
@@ -412,7 +416,9 @@ pub fn l2_penetration_detect(mem: &mut Mem, host: &mut impl DetectorHost, this: 
     if host.grid_active(other) == 0 {
         return;
     }
-    host.entity_box(b - 0xc, other, b + CORNER_LO, b + CORNER_HI);
+    let (lo4, hi4) = host.entity_box(other, BoxOut::L2Pen);
+    set_vec4s(mem, b + CORNER_LO, &[lo4]);
+    set_vec4s(mem, b + CORNER_HI, &[hi4]);
     let [lo, hi] = [b + CORNER_LO, b + CORNER_HI].map(|at| vec3s::<1>(mem, at)[0]);
     let [near, far] = [this + 0x10, this + 0x20].map(|at| vec3s::<1>(mem, at)[0]);
     let first = near - hi;

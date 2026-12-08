@@ -5,7 +5,17 @@
 //! objects handed to the entity walk, so their frames are the original's (`detector_calls`); the calls they make are
 //! the host's, at the original's entry stack pointers.
 
+use crate::math::vec::Vec4;
 use crate::mem::Mem;
+
+/// Which detector's box slots `entity_box` stages through (name ours).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum BoxOut {
+    L1Pen,
+    L1Coll,
+    L2Pen,
+}
 /// The calls the detectors make, each with its callee's entry stack pointer `sp`. The entity slots are virtual (the
 /// C++ names them by their vtable offset; their meanings are not all known).
 pub trait DetectorHost {
@@ -18,8 +28,8 @@ pub trait DetectorHost {
     /// Slots 0x30 and 0x34: the entity's two transforms (`Vf30`, `Vf34`).
     fn transform(&mut self, sp: u32, entity: u32) -> u32;
     fn second_transform(&mut self, sp: u32, entity: u32) -> u32;
-    /// Slot 0x120: the entity's box, its corners to `lo` and `hi` (name ours).
-    fn entity_box(&mut self, sp: u32, entity: u32, lo: u32, hi: u32);
+    /// Slot 0x120: the entity's box, its corners as values (staged through `which` slots).
+    fn entity_box(&mut self, entity: u32, which: BoxOut) -> (Vec4, Vec4);
     /// Slot 0xcc: whether the entity overlaps the box of the two pair objects (name ours).
     fn overlaps_box(&mut self, sp: u32, entity: u32, lo: u32, hi: u32) -> u32;
     /// Slot 0x80: the entity's gate on its children and its parent's (nonzero passes) (name ours).
