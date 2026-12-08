@@ -2219,7 +2219,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     // Side-road stubs: drawn apart from the ribbon (the look keys the ribbon by section index), with the road's material.
     let stubs = match &far_grid {
         Some(g) if !input.side_roads.is_empty() => {
-            sideroads::build(input.side_roads, input.borders, &road_line, g, road_period, road_id)
+            // (the drawn stage road, which a through road the line turns off is laid over)
+            let over = Grid::new(ribbon.iter().collect(), 4.);
+            sideroads::build(input.side_roads, input.borders, &road_line, g, &over, &shift_line, road_period, road_id)
         }
         _ => sideroads::Drawn::default(),
     };
@@ -2241,8 +2243,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 let ahead = mouth >= on;
                 let ends = |m: &&look::Marking| if ahead { to_arc(m.to) - mouth } else { mouth - to_arc(m.from) };
                 if over.iter().all(|m| ends(m) <= TURN_PAINT) {
-                    let (lo, hi) =
-                        if ahead { (mouth - 2., mouth + TURN_PAINT) } else { (mouth - TURN_PAINT, mouth + 2.) };
+                    // (from where the through road's own ribbon and paint take over: `on`)
+                    let (lo, hi) = if ahead { (on, mouth + TURN_PAINT) } else { (mouth - TURN_PAINT, on) };
                     marks.retain(|t| {
                         let c = [0, 1].map(|k| t.pos.iter().map(|p| p[k]).sum::<f64>() / 3.);
                         !(lo..=hi).contains(&arc(c))
@@ -5267,7 +5269,16 @@ mod tests {
             open: false,
             follows: None,
         };
-        let drawn = crate::sideroads::build(&[road], &[], &line, &grid, UV_PERIOD, 7);
+        let drawn = crate::sideroads::build(
+            &[road],
+            &[],
+            &line,
+            &grid,
+            &grid,
+            &Line { width: vec![0.; line.points.len()], ..line.clone() },
+            UV_PERIOD,
+            7,
+        );
         assert!(
             drawn.drawn.len() > 80
                 && drawn.collision.len() + 40 >= drawn.drawn.len()

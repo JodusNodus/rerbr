@@ -1104,6 +1104,13 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   side road within 25° of the line's heading 25 m before or after a turn of 35° or more. It takes the stage road's width,
   material and markings there (`STUB_PAINT` 150 m), and the stage's paint stops at the mouth (Theux 330, 1850, 3690: before,
   the lane's look and no lines, "we are taking the side roads").
+- The through road is the continuous one (user, 8 Dec 2026: "when the track takes a side road, it often just looks like the
+  main road, but it isn't"): the stage ribbon curves through the junction in one piece, so the road going on read as a
+  branch. A `follows` road is laid over the stage ribbon (`settle` on the drawn ribbon's grid) from `LEAD` 20 m before the
+  followed point (45 m before the mouth: nearer, the strip already opens into the mouth and the lines stepped 1.5 m, Theux
+  3682), from the paved strip's middle and at its width there, straight to its first point; no clip, no sunk start. The
+  stage's paint stops there and the through road's own runs on. Left: a 0.3 m step of the lines and a tone seam at the
+  takeover (Theux 3665).
 - Main roads (`roadfit::mains_out`): stations on the look's centre-line arcs take the survey's first edge outside each fitted
   edge (to 14 m): the fit reaches 8 m and caps at 9, a two-lane road with hard strips came out one lane wide (Theux 3515-3707,
   888 stations). Edge lines sit 1.5 m in from 9 m of width.

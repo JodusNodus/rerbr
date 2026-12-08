@@ -29,6 +29,7 @@ const DRIVE_FLARE: f64 = 0.6;
 const FLARE_LENGTH: f64 = 9.;
 const TAPER_LENGTH: f64 = 10.;
 const TAPER: f64 = 0.5;
+const LEAD: f64 = 20.;
 
 /// A side road's drawn ribbon and its collision strip (road surface `road_id`).
 #[derive(Default)]
@@ -56,11 +57,14 @@ pub struct Road {
 
 /// The ribbons of `roads` on the surface `grid` (the stage's ground out to the drawn edge, and the road), `period` metres a
 /// texture repeat. A road ends where the surface does; only its first `solid` points collide. `line` is the stage line, for the surface's height at each start.
+#[allow(clippy::too_many_arguments)]
 pub fn build(
     roads: &[SideRoad],
     borders: &[Vec<[f64; 2]>],
     line: &Line,
     grid: &Grid,
+    over: &Grid,
+    middle: &Line,
     period: f64,
     road_id: u32,
 ) -> Drawn {
@@ -101,10 +105,28 @@ pub fn build(
         } else {
             FLARE
         };
-        let half = r.width / 2. + flare_most + r.shift.abs();
+        // A through road ([`SideRoad::follows`]) takes over from the stage road [`LEAD`] m further from the mouth than
+        // the point it follows (there the stage road is still whole: nearer, its edge already opens into the mouth and
+        // the lines stepped aside, Theux 3682): the middle of the paved strip there (`middle`: its offset left of the
+        // line), the line's own point, and the strip's width, which it keeps.
+        let through = r.follows.map(|f| {
+            let (s, _) = rbr_btb_writer::road::project(line, [f[0], f[1], 0.]);
+            let (s0, _) = rbr_btb_writer::road::project(line, [start[0], start[1], 0.]);
+            let s = (s + (s - s0).signum() * LEAD).clamp(0., line.length());
+            let ((p, t), off) = (line.sample(s), middle.width_at(s));
+            let l = t[0].hypot(t[1]).max(1e-9);
+            ([p[0] - t[1] / l * off, p[1] + t[0] / l * off], [p[0], p[1]], line.width_at(s))
+        });
+        let road_width = through.map_or(r.width, |t| t.2);
+        let half = road_width / 2. + flare_most + r.shift.abs();
         // Rows behind the start, enough for each flank to reach the stage road's edge.
         let back: Vec<[f64; 2]> = if r.branch {
             Vec::new()
+        } else if let Some((f, _, _)) = through {
+            // The road the line turns off is the junction's through road: it runs on from where the line was still
+            // on it, over the stage road's ribbon (which bends away under it), straight to its own first point.
+            let n = (start[0] - f[0]).hypot(start[1] - f[1]).ceil().max(1.) as usize;
+            (0..n).map(|k| [0, 1].map(|c| f[c] + (start[c] - f[c]) * k as f64 / n as f64)).collect()
         } else {
             let run = [-half, 0., half].map(|o| flank_reach(start, heading, o, line)).into_iter().fold(0., f64::max);
             (1..=run.ceil() as usize + 1)
@@ -139,22 +161,25 @@ pub fn build(
                 let to_end = (n - 1 - i) as f64;
                 let flare = flare_most * (1. - from_start / FLARE_LENGTH).max(0.).powi(2);
                 let t = if r.open || ended { 0. } else { (1. - to_end / TAPER_LENGTH).max(0.) };
-                (r.width + 2. * flare) * (1. - TAPER * t * t * (3. - 2. * t))
+                (road_width + 2. * flare) * (1. - TAPER * t * t * (3. - 2. * t))
             })
             .collect();
         let centre = Line::new(points, width);
         let shift = Line { width: vec![r.shift; centre.points.len()], ..centre.clone() };
         let mut triangles = ribbon(&centre, &shift, grid, period);
-        if !back.is_empty() {
+        if !back.is_empty() && r.follows.is_none() {
             clip_start(&mut triangles, start, heading, line, grid);
         }
         settle(&mut triangles, grid);
+        if r.follows.is_some() {
+            settle(&mut triangles, over);
+        }
         let d = {
             let (a, b) = (centre.points[0], centre.points[1]);
             let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
             [(b[0] - a[0]) / l, (b[1] - a[1]) / l]
         };
-        let behind = |p: &[f64; 3]| (p[0] - start[0]) * d[0] + (p[1] - start[1]) * d[1] < SINK;
+        let behind = |p: &[f64; 3]| r.follows.is_none() && (p[0] - start[0]) * d[0] + (p[1] - start[1]) * d[1] < SINK;
         for t in &mut triangles {
             for p in &mut t.pos {
                 if behind(p) {
@@ -206,7 +231,8 @@ pub fn build(
             triangles.extend(paved);
         }
         out.drawn.extend(triangles.iter().copied());
-        out.by_road.push(Road { start, triangles, follows: r.follows, from: back.len() as f64 + 1., centre, shift });
+        let from = if r.follows.is_some() { 1. } else { back.len() as f64 + 1. };
+        out.by_road.push(Road { start, triangles, follows: through.map(|t| t.1), from, centre, shift });
     }
     out
 }
