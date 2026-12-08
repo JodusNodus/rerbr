@@ -310,6 +310,8 @@ Evidence for every row: drive2 attempt 5 held (84084/84084), the poison build (a
 
 - `scripts/gate.sh`: drive2 attempt 5, the poison build (`rbr-step/poison`: held words poisoned, definitions watched,
   held across steps) and the drive with every aid on ([verification.md](verification.md#drives-and-the-gate-matrix)).
+- `scripts/physics-burndown.py`: per module, the frame slots, image accesses, stack-pointer arguments, calls by
+  address and bindings left (2026-12-08: 174 / 2907 / 512 / 329 / 458); `--against FILE` fails when a count grows.
 
 ## Physics core
 
