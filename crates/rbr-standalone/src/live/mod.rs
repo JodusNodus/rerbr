@@ -108,7 +108,7 @@ pub(crate) use picture::hud_gear;
 mod realtime;
 mod record;
 mod start;
-mod telemetry;
+pub(crate) mod telemetry;
 
 pub use start::RallyNext;
 pub use telemetry::Telemetry;
