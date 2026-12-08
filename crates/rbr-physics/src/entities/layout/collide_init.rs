@@ -1,17 +1,37 @@
 //! `CGround::VfE8` (0x51c6f0) and `E33Mat34::CollideInit` (0x51bd30).
 
 use super::frames::ROOT_IDENTITY;
-use crate::collision::layout::EVENT_SIZE;
 use crate::entities::collide;
 use crate::entities::ground::ProbeScratch;
-use crate::entities::store::EntityStore;
-use crate::math::vec::Vec4;
+use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
 use crate::stage;
 
-/// The calls `CollideInit` makes, each at its callee's entry stack pointer `sp` (the original's pushes), with `this`
-/// first. The vectors are in the original's frame. The impl holds the frame base `s`
-/// (`((entry - 4) & !0xF) - 0x860`), which places each call at the original's depth.
+/// A mesh query's hit: the point (w is the stack's residue, 0.0), the plane (the normal and its offset) and the
+/// contact's words and scale.
+#[derive(Clone, Copy, Debug)]
+pub struct QueryOut {
+    pub point: Vec4,
+    pub plane: Vec4,
+    pub words: [u32; 3],
+    pub t: f32,
+}
+
+/// A grid contact for `InitFull`: the composed point, the query's point, its plane, its words, its scale and bodyB.
+/// The zeros (`+0x3c`, `+0x40`) are always zero; the impl writes them.
+#[derive(Clone, Copy, Debug)]
+pub struct Contact {
+    pub point: Vec4,
+    pub hit: Vec4,
+    pub plane: Vec4,
+    pub words: [u32; 3],
+    pub scale: f32,
+    pub owner: u32,
+}
+
+/// The calls `CollideInit` makes. The impl holds the frame base `s` (`((entry - 4) & !0xF) - 0x860`), which places
+/// each call at the original's depth. The contact grid (`+0x190`) stays in the impl's scratch: the port never names
+/// it.
 pub trait CollideHost {
     /// `NTweak::CE36SubBlock::Init` (0x4f3e80) on the frame's query words (`+0x90`).
     fn init_block(&mut self);
@@ -25,33 +45,65 @@ pub trait CollideHost {
     fn grid_source(&mut self, body: u32) -> u32;
     /// `E37GridOps::M6610` (0x4f6610) on the frame's grid (`+0x190`) with `(source, transform, identity)`.
     fn build_grid(&mut self, source: u32, transform: u32, identity: u32);
-    /// `E01Vec4::CopyFrom` (0x43c5b0): the four floats at `from` to `to`.
-    fn copy_from(&mut self, sp: u32, to: u32, from: u32);
-    /// `E38Ops::M_D760X` (0x4fd760) on the host with `(a, b, out, 0)`. Non-zero on a hit.
-    fn ray_query(&mut self, sp: u32, host: u32, a: u32, b: u32, out: u32) -> u32;
-    /// `E38Ops::M_EBC0` (0x4febc0) on the host with `(a, out, 0)`. Non-zero on a hit.
-    fn fallback_query(&mut self, sp: u32, host: u32, a: u32, out: u32) -> u32;
+    /// The grid's point (`+0x20`).
+    fn grid_point(&mut self) -> Vec4;
+    /// The grid's first-pass box count.
+    fn grid_count(&mut self) -> u32;
+    /// The grid's second-pass pair count.
+    fn pair_count(&mut self) -> u32;
+    /// The `i`th second-pass pair's boxes, each four floats.
+    fn pair_boxes(&mut self, index: u32) -> (Vec4, Vec4);
+    /// `E01Vec4::CopyFrom` (0x43c5b0) of the query's point to the hit: the copy, as values.
+    fn copy_query_point(&mut self, query: Vec4) -> Vec4;
+    /// `E38Ops::M_D760X` (0x4fd760) of the point against the `i`th first-pass box. `None` on a miss.
+    fn query_first(&mut self, point: Vec4, index: u32) -> Option<QueryOut>;
+    /// `E38Ops::M_D760X` (0x4fd760) of the `i`th second-pass pair forward (`first` to `second`). `None` on a miss.
+    fn query_pair(&mut self, index: u32) -> Option<QueryOut>;
+    /// `E38Ops::M_D760X` (0x4fd760) of the `i`th second-pass pair backward (`second` to `first`). `None` on a miss.
+    fn query_pair_reverse(&mut self, index: u32) -> Option<QueryOut>;
+    /// `E38Ops::M_D760X` (0x4fd760) of the probe (`hit` to `contact`). `None` on a miss.
+    fn query_probe(&mut self, hit: Vec4, contact: Vec4) -> Option<QueryOut>;
+    /// `E38Ops::M_EBC0` (0x4febc0) of the point. `None` on a miss.
+    fn fallback_query(&mut self, point: Vec4) -> Option<QueryOut>;
     /// `E38RayClear` (0x4f6740) on the frame's grid (`+0x190`).
     fn ray_clear(&mut self);
-    /// `E33Mat34::ComposeA` (0x51b4c0) on the identity object with `(point, transform, out)`.
-    fn compose(&mut self, sp: u32, identity: u32, point: u32, transform: u32, out: u32);
-    /// `E36AllocEvent` (0x4f4f10, cdecl): a `size`-byte event, or 0.
-    fn alloc_event(&mut self, size: u32) -> u32;
-    /// `CCollisionEvent::InitFull` (0x4f50e0) on `event` with `(kind, body, contact, table, point, 0)`. Returns the
-    /// event.
-    fn init_event(&mut self, sp: u32, event: u32, kind: u32, body: u32, contact: u32, point: u32) -> u32;
-    /// `CColGrid::SampleB` (0x4e0950) on the grid with `(index, out_a, out_b)`.
-    fn vertex_sample(&mut self, sp: u32, grid: u32, index: u32, out_a: u32, out_b: u32);
-    /// `CColGrid::SampleA` (0x4e0840) on the grid with `(index, t, out_a, out_b)`.
-    fn edge_sample(&mut self, sp: u32, grid: u32, index: u32, t: f32, out_a: u32, out_b: u32);
+    /// `E33Mat34::ComposeA` (0x51b4c0) of the `i`th first-pass box through `transform`.
+    fn compose_edge(&mut self, index: u32, transform: u32) -> Vec4;
+    /// `E33Mat34::ComposeA` (0x51b4c0) of the point through `transform`.
+    fn compose_point(&mut self, point: Vec4, transform: u32) -> Vec4;
+    /// `E33Mat34::ComposeA` (0x51b4c0) of the contact through `transform`.
+    fn compose_contact(&mut self, contact: Vec4, transform: u32) -> Vec4;
+    /// `CCollisionEvent::InitFull` (0x4f50e0) of a grid contact (`+0x60`).
+    fn init_grid_event(&mut self, kind: u32, body: u32, contact: Contact) -> u32;
+    /// `CCollisionEvent::InitFull` (0x4f50e0) of a point contact (`+0x20`): the composed `point` with the query's
+    /// `hit`, `plane`, `words` and `t`, the pair `index` and, after the second pass, the normal source. The impl owns
+    /// the overlapping frame words.
+    fn init_point_event(
+        &mut self,
+        kind: u32,
+        body: u32,
+        point: Vec4,
+        hit: Vec4,
+        plane: Vec4,
+        words: [u32; 3],
+        t: f32,
+        pair_index: u32,
+        second_pass: bool,
+    ) -> u32;
+    /// `CColGrid::SampleB` (0x4e0950) of the `index`th box into the event at `event`.
+    fn vertex_sample(&mut self, event: u32, index: u32);
+    /// `CColGrid::SampleA` (0x4e0840) of the `index`th pair at `t` into the event at `event`.
+    fn edge_sample(&mut self, event: u32, index: u32, t: f32);
     /// The event sink's slot 1 (0x4fc9a0) with `event`.
     fn report(&mut self, sink: u32, event: u32);
-    /// `E11_VecLerp` (0x473c90) on `a` with `(b, t, out)`.
-    fn lerp(&mut self, sp: u32, a: u32, b: u32, t: f32, out: u32);
-    /// `E01Vec4::Normalize` (0x43c6a0) on the vector.
-    fn normalize(&mut self, sp: u32, vector: u32);
-    /// `CFloat3::Length` (0x473b30) of the vector (its x87 result).
-    fn length(&mut self, sp: u32, vector: u32) -> f32;
+    /// `E11_VecLerp` (0x473c90) of `a` and `b` at `t`.
+    fn lerp(&mut self, a: Vec4, b: Vec4, t: f32) -> Vec4;
+    /// `E01Vec4::Normalize` (0x43c6a0) of the direction.
+    fn normalize(&mut self, vector: Vec3) -> Vec3;
+    /// `CFloat3::Length` (0x473b30) of the hit to the second box: the length, as values.
+    fn to_second_length(&mut self, to_second: Vec3) -> f32;
+    /// `CFloat3::Length` (0x473b30) of the first to the second box: the length, as values.
+    fn span_length(&mut self, span: Vec3) -> f32;
 }
 
 /// The collision-system copy used by entity collisions and ground probes.
@@ -82,83 +134,6 @@ pub fn box_probe_frame(esp: u32) -> ProbeFrame {
 /// bodyA's flags (+0x60), which `CollideInit` reads between its passes (bit 3: the second pass runs).
 const BODY_FLAGS: u32 = 0x60;
 
-/// The grid's counts and edge pairs (`CColGrid`, 0x6B0 bytes): the second pass's count at
-/// +0x68C, the second pass's pairs of box indices as the bytes at +0x484 + 6i and +0x485 + 6i, the grid's point
-/// (+0x20) and its first pass's boxes (+0x40, 16 bytes each).
-const GRID_COUNT_SECOND: u32 = 0x68C;
-const GRID_PAIRS: u32 = 0x484;
-const GRID_PAIR_STRIDE: u32 = 6;
-const GRID_POINT: u32 = 0x20;
-const GRID_BOXES: u32 = 0x40;
-
-/// The two samples `SampleA`/`SampleB` write into a collision event (`CCollisionEvent`, +0xa4 and +0xa8).
-const EVENT_SAMPLES: [u32; 2] = [0xA4, 0xA8];
-
-/// `CollideInit`'s frame: `s` is esp after the prologue (`push ebp`, `and esp, -0x10`, the exception record, 0x848
-/// bytes of locals and three saved registers). The offsets are the asm's `esp`-relative ones.
-struct CollideFrame {
-    s: u32,
-}
-
-impl CollideFrame {
-    /// The query point: the grid's point, moved by the fallback without the second pass.
-    const POINT: u32 = 0x20;
-    /// The second pass's first box of the current pair (the slot then takes a hit's first length).
-    const PAIR_FIRST: u32 = 0x3C;
-    /// A second-pass hit's summed normals, then the direction to the probe.
-    const DIRECTION: u32 = 0x40;
-    /// The second pass's pair index.
-    const PAIR_INDEX: u32 = 0x5C;
-    /// The contact `InitFull` reads: the composed point (+0), the query's first four floats (+0x10, `InitFull`'s point),
-    /// the normal or plane (+0x20), the query's words at +0x28, +0x2c and +0x24 (+0x30, in that order), two zero words
-    /// (+0x3c, +0x40), a zero float (+0x44, the fallback's +0x30 word) and bodyB (+0x48). `CE36SubBlock::Init` clears
-    /// the block at +0x30 first.
-    const CONTACT: u32 = 0x60;
-    const HIT: u32 = 0x70;
-    const PLANE: u32 = 0x80;
-    const WORDS: u32 = 0x90;
-    const ZEROS: u32 = 0x9C;
-    const SCALE: u32 = 0xA4;
-    const OWNER: u32 = 0xA8;
-    /// The query's output and the reverse query's.
-    const OUT: u32 = 0xD0;
-    const REVERSE: u32 = 0x150;
-    /// The two vectors a second-pass hit measures: hit to the second box, and the first box to the second.
-    const TO_SECOND: u32 = 0x140;
-    const SPAN: u32 = 0x130;
-    /// The contact grid (`CColGrid`).
-    const GRID: u32 = 0x190;
-
-    fn at(&self, offset: u32) -> u32 {
-        self.s + offset
-    }
-}
-
-fn load3(mem: &Mem, at: u32) -> [f32; 3] {
-    mem.f32s(at)
-}
-
-fn store3(mem: &mut Mem, at: u32, v: [f32; 3]) {
-    for (k, x) in v.into_iter().enumerate() {
-        mem.set_f32(at + 4 * k as u32, x);
-    }
-}
-
-/// The query output's words the contact takes (+0x28, +0x2c, +0x24 to the contact's +0x30, +0x34, +0x38), as the
-/// asm's integer and SSE moves.
-fn store_query_words(mem: &mut Mem, f: &CollideFrame) {
-    let out = f.at(CollideFrame::OUT);
-    let words = [mem.u32(out + 0x28), mem.u32(out + 0x2C), mem.u32(out + 0x24)];
-    for (k, w) in words.into_iter().enumerate() {
-        mem.set_u32(f.at(CollideFrame::WORDS) + 4 * k as u32, w);
-    }
-}
-
-/// The query output's normal (+0x10, 16 bytes) to the contact's plane.
-fn store_query_normal(mem: &mut Mem, f: &CollideFrame) {
-    mem.copy(f.at(CollideFrame::PLANE), f.at(CollideFrame::OUT) + 0x10, 16);
-}
-
 /// `E33Mat34::CollideInit(a, b, c)` (0x51bd30, thiscall on bodyB, `ret 0xc`): bodyA is `body`, `sink` is `c`, `entry`
 /// is the entry esp. The gate boxes from bodyA's slot 0x120 must pass the host's segment gate; then the grid is built
 /// from bodyA's grid source and transform, and its point is queried against each first-pass box (a hit is a kind-4
@@ -167,10 +142,7 @@ fn store_query_normal(mem: &mut Mem, f: &CollideFrame) {
 /// hit the host's fallback query on the point gives a kind-4 contact at the point (moved by half the gate height when
 /// the second pass did not run). Every contact is reported to the sink. Returns 1 when one was, else 0 (eax).
 pub fn collide_init(host: &mut impl CollideHost, mem: &mut Mem, this: u32, body: u32, sink: u32, entry: u32) -> u32 {
-    let f = CollideFrame { s: ((entry - 4) & !0xF) - 0x860 };
-    let s = f.s;
-    let grid = f.at(CollideFrame::GRID);
-    let (point, out) = (f.at(CollideFrame::POINT), f.at(CollideFrame::OUT));
+    let _entry = entry;
     host.init_block();
     let (gate_a, gate_b) = host.gate_boxes(body);
     if host.segment_gate(collide_host(mem), gate_a, gate_b) == 0 {
@@ -180,179 +152,163 @@ pub fn collide_init(host: &mut impl CollideHost, mem: &mut Mem, this: u32, body:
     let transform = host.transform(body);
     let source = host.grid_source(body);
     host.build_grid(source, transform, identity);
-    host.copy_from(s - 8, point, grid + GRID_POINT);
-    let count = mem.grid_count(grid);
-    mem.set_f32(f.at(CollideFrame::SCALE), 0.0);
-    mem.set_u32(f.at(CollideFrame::OWNER), this);
-    mem.set_u32(f.at(CollideFrame::ZEROS), 0);
-    mem.set_u32(f.at(CollideFrame::ZEROS) + 4, 0);
+    let point = host.grid_point();
+    let count = host.grid_count();
     let mut hit = false;
     for i in 0..count {
-        let edge = grid + GRID_BOXES + 16 * i;
-        if host.ray_query(s - 0x14, collide_host(mem), point, edge, out) == 0 {
+        let Some(query) = host.query_first(point, i) else {
+            continue;
+        };
+        let hit_point = host.copy_query_point(query.point);
+        let composed = host.compose_edge(i, transform);
+        let contact = Contact {
+            point: composed,
+            hit: hit_point,
+            plane: query.plane,
+            words: query.words,
+            scale: 0.0,
+            owner: this,
+        };
+        let event = host.init_grid_event(collide::HIT_KIND, body, contact);
+        if event == 0 {
             continue;
         }
-        store_query_words(mem, &f);
-        store_query_normal(mem, &f);
-        let contact = f.at(CollideFrame::CONTACT);
-        let event = report_contact(host, mem, &f, body, edge, contact, collide::HIT_KIND);
-        let [a, b] = EVENT_SAMPLES.map(|k| event + k);
-        host.vertex_sample(s - 0x10, grid, i, a, b);
+        host.vertex_sample(event, i);
         host.report(sink, event);
         hit = true;
     }
     if mem.u32(body + BODY_FLAGS) & collide::SECOND_PASS == 0 {
-        if !hit && host.fallback_query(s - 0x10, collide_host(mem), point, out) != 0 {
-            fallback_hit(host, mem, &f, body, sink, gate_a, gate_b, true);
-            hit = true;
+        if !hit {
+            if let Some(query) = host.fallback_query(point) {
+                fallback_hit(host, body, sink, gate_a, gate_b, point, query, 0, true);
+                hit = true;
+            }
         }
     } else {
-        // The pair index and the pair's first box are frame words a fallback contact (at +0x20) spans.
-        mem.set_u32(f.at(CollideFrame::PAIR_INDEX), 0);
-        for i in 0..u32::from(mem.u8(grid + GRID_COUNT_SECOND)) {
-            let pair = grid + GRID_PAIRS + GRID_PAIR_STRIDE * i;
-            let first = grid + GRID_BOXES + 16 * u32::from(mem.u8(pair));
-            let second = grid + GRID_BOXES + 16 * u32::from(mem.u8(pair + 1));
-            mem.set_u32(f.at(CollideFrame::PAIR_FIRST), first);
-            hit |= pair_hit(host, mem, &f, body, sink, i, first, second);
-            mem.set_u32(f.at(CollideFrame::PAIR_INDEX), i + 1);
+        let pair_count = host.pair_count();
+        for i in 0..pair_count {
+            if pair_hit(host, body, sink, point, i, transform) {
+                hit = true;
+            }
         }
-        if !hit && host.fallback_query(s - 0x10, collide_host(mem), point, out) != 0 {
-            fallback_hit(host, mem, &f, body, sink, gate_a, gate_b, false);
-            hit = true;
+        if !hit {
+            if let Some(query) = host.fallback_query(point) {
+                fallback_hit(host, body, sink, gate_a, gate_b, point, query, pair_count, false);
+                hit = true;
+            }
         }
     }
     host.ray_clear();
     u32::from(hit)
 }
 
-/// A contact's common tail: `InitFull`'s point is the query output's first four floats (`CopyFrom`), bodyA's transform
-/// composes `at` into `contact`, and an allocated event is initialised with `kind`. Returns the event (0 when the
-/// allocation failed).
-fn report_contact(
-    host: &mut impl CollideHost,
-    mem: &Mem,
-    f: &CollideFrame,
-    body: u32,
-    at: u32,
-    contact: u32,
-    kind: u32,
-) -> u32 {
-    let s = f.s;
-    let hit = f.at(CollideFrame::HIT);
-    host.copy_from(s - 8, hit, f.at(CollideFrame::OUT));
-    compose_contact(host, mem, f, body, at, contact, kind)
-}
-
-fn compose_contact(
-    host: &mut impl CollideHost,
-    mem: &Mem,
-    f: &CollideFrame,
-    body: u32,
-    at: u32,
-    contact: u32,
-    kind: u32,
-) -> u32 {
-    let s = f.s;
-    let transform = host.transform(body);
-    host.compose(s - 0x10, mem.u32(ROOT_IDENTITY), at, transform, contact);
-    let event = host.alloc_event(EVENT_SIZE);
-    if event == 0 {
-        return 0;
-    }
-    host.init_event(s - 0x1C, event, kind, body, contact, f.at(CollideFrame::HIT))
-}
-
-/// The fallback hit (asm 0x51bf93 and 0x51c54d): the output's +0x30 float to the contact's scale, its normal to the
-/// plane, `CopyFrom` of its point, its words; without the second pass (`moved`) the point first moves against the normal
-/// by half the gate height. The contact is the point itself.
+/// The fallback hit: the contact is the point itself, moved against the normal by half the gate height without the
+/// second pass (`moved`).
+#[allow(clippy::too_many_arguments)]
 fn fallback_hit(
     host: &mut impl CollideHost,
-    mem: &mut Mem,
-    f: &CollideFrame,
     body: u32,
     sink: u32,
     gate_a: Vec4,
     gate_b: Vec4,
+    mut point: Vec4,
+    query: QueryOut,
+    pair_index: u32,
     moved: bool,
 ) {
-    let (s, out, point) = (f.s, f.at(CollideFrame::OUT), f.at(CollideFrame::POINT));
-    let scale = mem.u32(out + 0x30);
-    mem.set_u32(f.at(CollideFrame::SCALE), scale);
-    if !moved {
-        // After the second pass the asm keeps the normal copy's source pointer in the pair word, which the contact spans.
-        mem.set_u32(f.at(CollideFrame::PAIR_FIRST), out + 0x10);
-    }
-    store_query_normal(mem, f);
-    host.copy_from(s - 8, f.at(CollideFrame::HIT), out);
     if moved {
-        let normal = load3(mem, out + 0x10);
-        let moved = collide::fallback_point(load3(mem, point), normal, gate_a.z, gate_b.z);
-        store3(mem, point, moved);
+        let normal = query.plane;
+        let moved_point = collide::fallback_point(
+            [point.x, point.y, point.z],
+            [normal.x, normal.y, normal.z],
+            gate_a.z,
+            gate_b.z,
+        );
+        point = Vec4 { x: moved_point[0], y: moved_point[1], z: moved_point[2], w: point.w };
     }
-    store_query_words(mem, f);
-    let event = compose_contact(host, mem, f, body, point, point, collide::HIT_KIND);
-    host.report(sink, event);
+    let hit = host.copy_query_point(query.point);
+    let transform = host.transform(body);
+    let composed = host.compose_point(point, transform);
+    let event = host.init_point_event(
+        collide::HIT_KIND,
+        body,
+        composed,
+        hit,
+        query.plane,
+        query.words,
+        query.t,
+        pair_index,
+        !moved,
+    );
+    if event != 0 {
+        host.report(sink, event);
+    }
 }
 
-/// One second-pass box pair (asm 0x51c110-0x51c4f8): `first` to `second`, then on a hit `second` to `first` into the
-/// reverse output. Both hitting: the midpoint of the two outputs (`E11_VecLerp`), the direction from the summed normals
-/// (or, when they cancel, from the midpoint to the point), normalised, and the probe from the midpoint along it queried
-/// against the midpoint. A probe hit is the contact: its point, its words, and the query's normal or the plane through
-/// the hit; the event is sampled at the hit's fraction from `first` to `second`. Returns whether it reported one.
-#[allow(clippy::too_many_arguments)]
+/// One second-pass box pair: both directions hitting gives the midpoint, the direction from the summed normals (or,
+/// when they cancel, from the midpoint to the point), normalised, and the probe from the midpoint along it queried
+/// against the midpoint. A probe hit is the contact, sampled at the hit's fraction. Returns whether it reported one.
 fn pair_hit(
     host: &mut impl CollideHost,
-    mem: &mut Mem,
-    f: &CollideFrame,
     body: u32,
     sink: u32,
+    point: Vec4,
     index: u32,
-    first: u32,
-    second: u32,
+    transform: u32,
 ) -> bool {
-    let s = f.s;
-    let (out, reverse) = (f.at(CollideFrame::OUT), f.at(CollideFrame::REVERSE));
-    if host.ray_query(s - 0x14, collide_host(mem), first, second, out) == 0
-        || host.ray_query(s - 0x14, collide_host(mem), second, first, reverse) == 0
-    {
+    let (Some(query), Some(reverse)) = (host.query_pair(index), host.query_pair_reverse(index)) else {
         return false;
-    }
-    let (contact, direction) = (f.at(CollideFrame::CONTACT), f.at(CollideFrame::DIRECTION));
-    let sum = collide::normal_sum(load3(mem, out + 0x10), load3(mem, reverse + 0x10));
-    store3(mem, direction, sum);
-    host.lerp(s - 0x10, out, reverse, collide::MIDPOINT, contact);
+    };
+    let mid = host.lerp(query.point, reverse.point, collide::MIDPOINT);
+    let sum = collide::normal_sum(
+        [query.plane.x, query.plane.y, query.plane.z],
+        [reverse.plane.x, reverse.plane.y, reverse.plane.z],
+    );
     let cancel = collide::normals_cancel(sum);
-    if cancel {
-        let (p, mid) = (load3(mem, f.at(CollideFrame::POINT)), load3(mem, contact));
-        store3(mem, direction, std::array::from_fn(|k| p[k] - mid[k]));
-    }
-    host.normalize(s - 4, direction);
-    let (n, mid) = (load3(mem, direction), load3(mem, contact));
-    let hit = f.at(CollideFrame::HIT);
-    store3(mem, hit, collide::probe_point(mid, n));
-    if host.ray_query(s - 0x14, collide_host(mem), hit, contact, out) == 0 {
+    let direction = if cancel {
+        Vec3 { x: point.x - mid.x, y: point.y - mid.y, z: point.z - mid.z }
+    } else {
+        Vec3 { x: sum[0], y: sum[1], z: sum[2] }
+    };
+    let n = host.normalize(direction);
+    let probe = Vec4 { x: mid.x + n.x, y: mid.y + n.y, z: mid.z + n.z, w: 0.0 };
+    let Some(probe_query) = host.query_probe(probe, mid) else {
+        return false;
+    };
+    let hit = host.copy_query_point(probe_query.point);
+    let plane = if cancel {
+        probe_query.plane
+    } else {
+        let plane = collide::contact_plane([hit.x, hit.y, hit.z], [n.x, n.y, n.z]);
+        Vec4 { x: plane[0], y: plane[1], z: plane[2], w: plane[3] }
+    };
+    let composed = host.compose_contact(mid, transform);
+    let contact = Contact {
+        point: composed,
+        hit,
+        plane,
+        words: probe_query.words,
+        scale: 0.0,
+        owner: 0,
+    };
+    let event = host.init_grid_event(collide::PAIR_HIT_KIND, body, contact);
+    if event == 0 {
         return false;
     }
-    host.copy_from(s - 8, hit, out);
-    store_query_words(mem, f);
-    if cancel {
-        store_query_normal(mem, f);
-    } else {
-        let plane = collide::contact_plane(load3(mem, hit), n);
-        for (k, v) in plane.into_iter().enumerate() {
-            mem.set_f32(f.at(CollideFrame::PLANE) + 4 * k as u32, v);
-        }
-    }
-    let event = compose_contact(host, mem, f, body, contact, contact, collide::PAIR_HIT_KIND);
-    let (b, h, a) = (load3(mem, second), load3(mem, hit), load3(mem, first));
-    store3(mem, f.at(CollideFrame::TO_SECOND), std::array::from_fn(|k| b[k] - h[k]));
-    store3(mem, f.at(CollideFrame::SPAN), std::array::from_fn(|k| b[k] - a[k]));
-    let to_second = host.length(s - 0xC, f.at(CollideFrame::TO_SECOND));
-    mem.set_f32(f.at(CollideFrame::PAIR_FIRST), to_second);
-    let span = host.length(s - 0xC, f.at(CollideFrame::SPAN));
-    let [out_a, out_b] = EVENT_SAMPLES.map(|k| event + k);
-    host.edge_sample(s - 0x14, f.at(CollideFrame::GRID), index, to_second / span, out_a, out_b);
+    let (first, second) = host.pair_boxes(index);
+    let to_second = Vec3 {
+        x: second.x - hit.x,
+        y: second.y - hit.y,
+        z: second.z - hit.z,
+    };
+    let span = Vec3 {
+        x: second.x - first.x,
+        y: second.y - first.y,
+        z: second.z - first.z,
+    };
+    let to_second_len = host.to_second_length(to_second);
+    let span_len = host.span_length(span);
+    host.edge_sample(event, index, to_second_len / span_len);
     host.report(sink, event);
     true
 }

@@ -34,7 +34,7 @@ pub use classes::{
     GROUND_SINGLETON, GROUND_SIZE, GROUND_TWEAK_DICT, GROUND_TWEAK_MEMBERS, GROUND_VTABLE, HINGED_DEF_NAME,
     HINGED_TWEAK_DICT, MATERIAL_TWEAK_DICT,
 };
-pub use collide_init::{box_probe_frame, collide_init, CollideHost, ProbeFrame};
+pub use collide_init::{box_probe_frame, collide_init, CollideHost, Contact, ProbeFrame, QueryOut};
 pub use construct::{
     append_child, child_head, construct_base, construct_entity, construct_entity_def, construct_ground_def,
     construct_hinged, construct_hinged_def, ground_def_new, ground_make, hinged_def_new, new_hinged,
