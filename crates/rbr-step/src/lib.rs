@@ -491,7 +491,7 @@ pub(crate) mod tests {
             ("timing", 4),
             ("tyre", 10),
             ("vcu", 16),
-            ("wheel", 22),
+            ("wheel", 20),
         ];
         assert_eq!(counts.into_iter().collect::<Vec<_>>(), expected);
     }

@@ -8,14 +8,14 @@ use rbr_physics::mem::Mem;
 use rbr_physics::spring_damper::{StepInput, StepOutput};
 use rbr_physics::tyre::layout::{self as tyre_layout, entries, StepArgs, StepOut, TyreView};
 use rbr_physics::tyre::tyres::TyreId;
-use rbr_physics::wheel::layout::{self, CarXform, StrutCalls};
+use rbr_physics::wheel::layout::{self, CarXform, StrutCalls, WheelTuning};
 use rbr_physics::wheel::layout::{
     BLEND_OPS, HUB_POSITION, LAST_TAG_1, LAST_TAG_2, LAST_WEIGHT, NEG_KNUCKLE_Z, TYRE_SCRATCH, WHEEL_INDEX, WORLD_AXLE,
 };
 
 use super::{
-    call_wheel, on_wheel_store, on_wheels, set_dirty_held, Libm, M3AC50, M3AFB0, M3B900, M3D520,
-    SCRATCH_BELOW_ESP, UNK96E0, UNK97A0, UNK9900,
+    call_wheel, on_wheel_store, on_wheels, set_dirty_held, Init, Libm, M3AFB0, M3B900, M3D520,
+    SCRATCH_BELOW_ESP, UNK97A0, UNK9900,
 };
 use crate::car_body::on_held_car;
 use crate::collision::{RAY_CLEAR, RAY_SEEDS};
@@ -68,17 +68,19 @@ impl layout::RefreshCalls for Refresh<'_> {
 pub(super) fn ground_probe(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [out, normal, ..] = r.stack;
     let frame = ((r.esp - 4) & !0xF) - layout::PROBE_PROLOGUE;
-    let mut calls = Ground { mem: ctx.mem.clone(), host: ctx.host, sp: frame - 0x20 };
     let tuning = super::probe_tuning(ctx);
+    let mut calls = Ground { mem: ctx.mem.clone(), host: ctx.host, sp: frame - 0x20, tuning: tuning.wheel };
     let eax = on_wheels(ctx, |m| layout::ground_probe(m, &mut calls, r.ecx, frame, out, normal, tuning));
     Ok(Return::void(eax, 8))
 }
 
-/// The original callees of the ground probe. `sp` is the first callee's return slot, below the probe's scratch.
+/// The original callees of the ground probe. `sp` is the first callee's return slot, below the probe's scratch;
+/// `tuning` is the probe's per-car wheel constants for the table lerp.
 struct Ground<'a> {
     mem: Mem,
     host: &'a dyn Host,
     sp: u32,
+    tuning: WheelTuning,
 }
 
 impl Ground<'_> {
@@ -102,7 +104,13 @@ impl layout::GroundCalls for Ground<'_> {
     }
 
     fn table_lerp_pair(&mut self, wheel: u32) {
-        self.wheel(UNK96E0, wheel, &[]);
+        self.host.ran_direct();
+        // The binding's local below its return slot, where `Init` and the sector pick stage.
+        let li = self.sp - 0x10;
+        let mut init = Init { host: self.host, mem: self.mem.clone() };
+        let (mem, host) = (&mut self.mem, self.host);
+        let tuning = self.tuning;
+        on_wheel_store(host, mem, |m| layout::table_lerp_pair(&mut init, m, wheel, li, tuning));
     }
 
     fn query_box_faces(&mut self, object: u32, a: u32, b: u32) {
@@ -422,7 +430,10 @@ impl layout::StepCalls for Step<'_> {
     }
 
     fn apply_hub_torque(&mut self, this: u32, torque: f32) {
-        self.wheel(self.scratch - 8, M3AC50, this, &[torque.to_bits()]);
+        self.host.ran_direct();
+        let mut libm = Libm { host: self.host, eax: Cell::new(0) };
+        let (mem, host) = (&mut self.mem, self.host);
+        on_wheel_store(host, mem, |m| layout::apply_hub_torque(&mut libm, m, this, torque));
     }
 
     fn spin_cross(&mut self, this: u32) -> Vec3 {

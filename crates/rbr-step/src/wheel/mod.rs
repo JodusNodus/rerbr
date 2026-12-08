@@ -50,7 +50,6 @@ pub const E43VF20: u32 = 0x539090; // CWheel::E43Vf20 (vtable slot 8): clears tw
 pub const UNK9900: u32 = 0x539900; // CWheel::Unk9900: the material blend of two tags
 pub const E43VF6C: u32 = 0x539eb0; // CWheel::E43Vf6C (vtable slot 27): a tail call of CSolid::E43Vf6C
 pub const M3A9E0: u32 = 0x53a9e0; // E51Wheel::M3A9E0: the turn axis
-pub const M3AC50: u32 = 0x53ac50; // E51Wheel::M3AC50: the input setter
 pub const M3AEF0: u32 = 0x53aef0; // E51Wheel::M3AEF0: the walk and its gain
 pub const M3AFB0: u32 = 0x53afb0; // E51Wheel::M3AFB0: the spin's cross product
 pub const M3B900: u32 = 0x53b900; // E51Wheel::M3B900: the pose refresh
@@ -65,7 +64,7 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("wheel", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 22] = [
+pub static BINDINGS: [Binding; 20] = [
     bind(M3D520, "E51Wheel::M3D520", ground_probe),
     bind(E43VF5C, "CWheel::E43Vf5C", forward_to_car_and_clear),
     bind(E43VF58, "CWheel::E43Vf58", hook),
@@ -74,7 +73,6 @@ pub static BINDINGS: [Binding; 22] = [
     bind(UNK96E0, "CWheel::Unk96e0", table_lerp_pair),
     bind(M3B5B0, "E51Wheel::M3B5B0", embedded_dispatch),
     bind(M3D1C0, "E51Wheel::M3D1C0", new_sub_object),
-    bind(BLEND_OPS, "E50BlendOps::Blend", blend_ops),
     bind(M3DD30, "E51Wheel::M3DD30", wheel_step),
     bind(VF28, "CWheel::Vf28", finish),
     bind(
@@ -85,7 +83,6 @@ pub static BINDINGS: [Binding; 22] = [
     bind(E43VF20, "CWheel::E43Vf20", clear_and_forward),
     bind(UNK9900, "CWheel::Unk9900", blend_tags),
     bind(E43VF6C, "CWheel::E43Vf6C", forward_vf6c),
-    bind(M3AC50, "E51Wheel::M3AC50", set_input),
     bind(M3AFB0, "E51Wheel::M3AFB0", spin_cross),
     bind(M3B900, "E51Wheel::M3B900", refresh),
     bind(M3D030, "E51Wheel::M3D030", update_strut),
@@ -214,17 +211,6 @@ fn forward_to_car_and_clear(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> 
     Ok(Return::void(r.ecx.wrapping_add(0xA00), 0))
 }
 
-/// `E50BlendOps::Blend` (0x5381f0, thiscall, five stack words: `a`, `b` and the floats `c`, `d`, `e`; `ret 0x14`), the
-/// material blend `CWheel::Unk9900` makes.
-pub const BLEND_OPS: u32 = 0x5381F0;
-
-fn blend_ops(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, c, d, e, ..] = r.stack;
-    let (c, d, e) = (f32::from_bits(c), f32::from_bits(d), f32::from_bits(e));
-    layout::blend_ops(&mut ctx.mem, r.ecx, a, b, c, d, e);
-    Ok(Return::void(0, 0x14))
-}
-
 /// thiscall `(a, b, c)`, eax: 1 when an edge ray block is gated on (`layout::edge_forces`).
 fn update_sub_objects(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [a, b, c, ..] = r.stack;
@@ -291,10 +277,11 @@ fn copy_cf30(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(libm.eax.get(), 0xC))
 }
 
-/// `CE36SubBlock::Init` (0x4f3e80, thiscall) as the original calls it from `Unk96e0`.
-struct Init<'a> {
-    host: &'a dyn Host,
-    mem: Mem,
+/// `CE36SubBlock::Init` (0x4f3e80, thiscall) as the original calls it from `Unk96e0`, and from the probe's direct
+/// call of it: the init on an owned image clone, which shares the runner's bytes.
+pub(crate) struct Init<'a> {
+    pub(crate) host: &'a dyn Host,
+    pub(crate) mem: Mem,
 }
 
 impl SubBlockInit for Init<'_> {
@@ -401,7 +388,7 @@ impl SlotCalls for Slots<'_> {
 /// words below the frame, and the caller reads them there.
 fn blend_tags(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [x, y, z, ..] = r.stack;
-    let mut calls = Blends { mem: ctx.mem.clone(), host: ctx.host, wheel: r.ecx, out: r.esp - SCRATCH_BELOW_ESP };
+    let mut calls = Blends { mem: ctx.mem.clone(), host: ctx.host, out: r.esp - SCRATCH_BELOW_ESP };
     layout::blend_tags(&mut calls, &mut ctx.mem, r.ecx, x, y, f32::from_bits(z));
     Ok(Return::void(0, 0xC))
 }
@@ -411,7 +398,6 @@ fn blend_tags(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 struct Blends<'a> {
     mem: Mem,
     host: &'a dyn Host,
-    wheel: u32,
     out: u32,
 }
 
@@ -423,7 +409,8 @@ impl BlendCalls for Blends<'_> {
     }
 
     fn blend_materials(&mut self, ops: u32, s1: u32, s2: u32, a: f32, b: f32, z: f32) {
-        call_wheel(self.host, self.wheel, 0, BLEND_OPS, ops, &[s1, s2, a.to_bits(), b.to_bits(), z.to_bits()]);
+        self.host.ran_direct();
+        layout::blend_ops(&mut self.mem, ops, s1, s2, a, b, z);
     }
 }
 
@@ -467,14 +454,6 @@ impl SolidCalls for Solid<'_> {
     fn integrate(&mut self, wheel: u32, dt: f32) {
         self.0.call(rigid_body::E43VF6C, wheel, &[dt.to_bits()]);
     }
-}
-
-/// thiscall `(torque)`, `ret 4`: `E51Wheel::M3AC50`, `layout::apply_hub_torque` (name ours). eax is the last sine or
-/// cosine call's.
-fn set_input(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut libm = Libm { host: ctx.host, eax: Cell::new(0) };
-    on_wheels(ctx, |m| layout::apply_hub_torque(&mut libm, m, r.ecx, f32::from_bits(r.stack[0])));
-    Ok(Return::void(libm.eax.get(), 4))
 }
 
 /// The walk `E43PairWalk::MB560` makes for `M3AEF0` and `M3AFB0`: `a` is copied to the scratch below the frame, and the
