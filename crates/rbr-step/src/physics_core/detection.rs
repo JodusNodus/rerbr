@@ -6,8 +6,9 @@ use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::detect::Xy;
 use rbr_physics::physics_core::layout;
 use rbr_physics::physics_core::layout::detect_calls::{self as detect, PenetrationHost};
+use rbr_physics::entities::layout::ROOT_IDENTITY;
 use rbr_physics::physics_core::layout::detector_hosts::{
-    BoxOut, CellOut, CollideHost, DetectorHost, GiantSpec, GridOps, KernelTest, L1PenL2,
+    BoxOut, CellOut, CollideHost, DetectorHost, GiantSpec, GridOps, KernelTest, L1CollL2, L1PenL2,
 };
 
 use super::slots::vslot;
@@ -319,6 +320,62 @@ impl DetectorHost for Detectors<'_> {
     fn visit_walls(&mut self, sp: u32, physics: u32, detector: u32) {
         self.host.call_at(sp, VISIT_470, physics, &[detector]);
     }
+
+    fn l1coll_grid_old_ops(&mut self, other: u32) {
+        let b = self.detector_frame();
+        let identity = self.mem.u32(ROOT_IDENTITY);
+        let frame = self.second_transform(b - 8, other);
+        let grid = self.collision_grid(b - 0xc, other);
+        self.grid_ops(b - 0x10, b + 0x730, grid, frame, identity);
+    }
+
+    fn l1coll_grid_ops(&mut self, other: u32) {
+        let b = self.detector_frame();
+        let identity = self.mem.u32(ROOT_IDENTITY);
+        let frame = self.transform(b - 8, other);
+        let grid = self.collision_grid(b - 0xc, other);
+        self.grid_ops(b - 0x10, b + 0x80, grid, frame, identity);
+    }
+
+    fn build_l1coll_l2(&mut self, owner: u32, lo: Vec4, hi: Vec4, scale: u32, word: u32) -> L1CollL2 {
+        let b = self.detector_frame();
+        self.mem.set_f32(b + 0x40, lo.x);
+        self.mem.set_f32(b + 0x40 + 4, lo.y);
+        self.mem.set_f32(b + 0x40 + 8, lo.z);
+        self.mem.set_f32(b + 0x40 + 12, lo.w);
+        self.mem.set_f32(b + 0x50, hi.x);
+        self.mem.set_f32(b + 0x50 + 4, hi.y);
+        self.mem.set_f32(b + 0x50 + 8, hi.z);
+        self.mem.set_f32(b + 0x50 + 12, hi.w);
+        let identity = self.mem.u32(ROOT_IDENTITY);
+        let l2 = b + 0x18;
+        self.mem.set_u32(l2, L2_VTABLE);
+        self.mem.set_u32(l2 + 4, owner);
+        self.mem.set_u32(l2 + 8, b + 0x40);
+        self.mem.set_u32(l2 + 8 + 4, identity);
+        self.mem.set_u32(l2 + 0x10, b + 0x50);
+        self.mem.set_u32(l2 + 0x10 + 4, identity);
+        self.mem.set_u32(l2 + 0x18, b + 0x730);
+        self.mem.set_u32(l2 + 0x1c, b + 0x80);
+        self.mem.set_u32(l2 + 0x20, scale);
+        self.mem.set_u32(l2 + 0x24, word);
+        L1CollL2
+    }
+
+    fn notify_l1coll_cell(&mut self, cell: u32, _l2: L1CollL2) {
+        let b = self.detector_frame();
+        crate::collision::call_grid(self.host, b - 8, NOTIFY_FILTERED, cell, &[b + 0x18]);
+    }
+
+    fn detect_l2(&mut self, _l2: L1CollL2, node: u32) {
+        let b = self.detector_frame();
+        self.slot(b - 0x18, b + 0x18, 4, &[node]);
+    }
+
+    fn walk_l2(&mut self, _l2: L1CollL2, node: u32) {
+        let b = self.detector_frame();
+        crate::entities::walk_at(self.host, &self.mem, b - 0x18, node, crate::entities::EntityWalk::PreOrder(b + 0x18));
+    }
 }
 
 impl CollideHost for Detectors<'_> {
@@ -384,6 +441,7 @@ impl CollideHost for Detectors<'_> {
 const MIN_MAX: u32 = 0x4e0ae0;
 pub(super) const PENETRATION_CTOR: u32 = 0x5235b0;
 const GIANT_VTABLE: u32 = 0x0073_f5d0;
+const L2_VTABLE: u32 = 0x0073_f5a8;
 const NOTIFY_FILTERED: u32 = 0x4e0080;
 pub(super) const VISIT_470: u32 = 0x526390;
 

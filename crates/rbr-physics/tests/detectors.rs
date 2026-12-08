@@ -7,7 +7,7 @@ use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::detect::Xy;
 use rbr_physics::physics_core::detectors::{fraction_overshoots, probe_box, step_fraction};
 use rbr_physics::physics_core::layout::detector_hosts::{
-    BoxOut, CellOut, CollideHost, DetectorHost, GiantSpec, GridOps, L1PenL2,
+    BoxOut, CellOut, CollideHost, DetectorHost, GiantSpec, GridOps, L1CollL2, L1PenL2,
 };
 use rbr_physics::physics_core::layout::{self, KernelArgs};
 
@@ -145,6 +145,30 @@ impl DetectorHost for Script {
         let mut args = vec![entity];
         args.extend(spec_args(&spec));
         self.call("walk", None, &args);
+    }
+    fn l1coll_grid_old_ops(&mut self, other: u32) {
+        self.call("old_ops", None, &[other]);
+    }
+    fn l1coll_grid_ops(&mut self, other: u32) {
+        self.call("ops", None, &[other]);
+    }
+    fn build_l1coll_l2(&mut self, owner: u32, lo: Vec4, hi: Vec4, scale: u32, word: u32) -> L1CollL2 {
+        let mut args = vec![owner];
+        for v in [lo, hi] {
+            args.extend([v.x.to_bits(), v.y.to_bits(), v.z.to_bits(), v.w.to_bits()]);
+        }
+        args.extend([scale, word]);
+        self.call("ctor", None, &args);
+        L1CollL2
+    }
+    fn notify_l1coll_cell(&mut self, cell: u32, _l2: L1CollL2) {
+        self.call("notify", None, &[cell]);
+    }
+    fn detect_l2(&mut self, _l2: L1CollL2, node: u32) {
+        self.call("detect", None, &[node]);
+    }
+    fn walk_l2(&mut self, _l2: L1CollL2, node: u32) {
+        self.call("walk", None, &[node]);
     }
     fn visit_walls(&mut self, sp: u32, physics: u32, detector: u32) {
         self.call("visit", Some(sp), &[physics, detector]);
@@ -413,14 +437,13 @@ fn l1_collision_detector_fills_an_l2_detector() {
     mem.set_u32(det + 8, 5);
     let mut host = Script::new(0);
     layout::l1_collision_detect(&mut mem, &mut host, det, other, ENTRY);
-    let b = frame(0xde8);
-    let l2 = b + 0x18;
-    let words = [0, 4, 8, 0xc, 0x10, 0x14, 0x18, 0x1c, 0x20, 0x24].map(|k| mem.u32(l2 + k));
-    assert_eq!(
-        words,
-        [0x0073_f5a8, other, b + 0x40, 0x007c_0000, b + 0x50, 0x007c_0000, b + 0x730, b + 0x80, 2.0f32.to_bits(), 5]
-    );
-    assert_eq!(host.log.iter().find(|c| c.0 == "visit").unwrap(), &("visit", Some(b - 8), vec![PHYSICS, l2]));
+    assert_eq!(host.names(), ["118", "10c", "old_ops", "ops", "120", "ctor", "cells", "clear", "clear"]);
+    let mut ctor = vec![other];
+    for v in [-1.0f32, -1.0, -1.0, 0.0, 1.0, 1.0, 1.0, 0.0] {
+        ctor.push(v.to_bits());
+    }
+    ctor.extend([2.0f32.to_bits(), 5]);
+    assert_eq!(host.log.iter().find(|c| c.0 == "ctor").unwrap(), &("ctor", None, ctor));
 }
 
 #[test]

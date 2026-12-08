@@ -32,6 +32,10 @@ pub enum CellOut {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct L1PenL2;
 
+/// The L1 collision detector's embedded L2 detector, built once per run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct L1CollL2;
+
 /// The giant detector's frame-built object, as values (name ours).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GiantSpec {
@@ -112,6 +116,16 @@ pub trait DetectorHost {
     fn giant_overlaps(&mut self, other: u32, lo: Vec4, hi: Vec4) -> u32;
     /// The giant detector's penetration response with its grid ops and `other`.
     fn giant_pair_response(&mut self, owner: u32, other: u32, extra: u32) -> u32;
+    /// The L1 collision detector's two grid-ops fills on `other`'s frames.
+    fn l1coll_grid_old_ops(&mut self, other: u32);
+    fn l1coll_grid_ops(&mut self, other: u32);
+    /// The L1 collision detector's L2 detector, built from the box values (`scale` is the scale word's bits).
+    fn build_l1coll_l2(&mut self, owner: u32, lo: Vec4, hi: Vec4, scale: u32, word: u32) -> L1CollL2;
+    /// `CBodyLink::NotifyFiltered` (0x4e0080): the cell's bodies to the L1 collision detector's L2 detector.
+    fn notify_l1coll_cell(&mut self, cell: u32, l2: L1CollL2);
+    /// The L2 detector on `node` and on `node`'s children.
+    fn detect_l2(&mut self, l2: L1CollL2, node: u32);
+    fn walk_l2(&mut self, l2: L1CollL2, node: u32);
     /// `CPhysics::Visit470` (0x526390): the detector on the state's +0x470 list (the walls).
     fn visit_walls(&mut self, sp: u32, physics: u32, detector: u32);
     /// The probe kernel's tests of the entity at the cell node `node` (`kernel_collect`, whose frame is `frame`: the

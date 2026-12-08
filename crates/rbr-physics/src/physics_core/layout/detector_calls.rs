@@ -1,7 +1,7 @@
 //! The collision detectors (`CL1`/`CL2` detectors, `E46_Kernel5bd0`, `PenCheck`, `Visit470`, `Work6a70`) and the
 //! edge-sweep words they read and write.
 
-use super::detector_hosts::{BoxOut, CellOut, DetectorHost, GiantSpec, GridOps, KernelTest};
+use super::detector_hosts::{BoxOut, CellOut, DetectorHost, GiantSpec, GridOps, KernelTest, L1CollL2};
 use super::globals::physics;
 use super::step_forward::{STEP_NODE_NEXT_AT, STEP_SCRATCH_AT, STEP_STATE_AT};
 use super::vectors::{set_vec3s, set_vec4s, vec3s};
@@ -60,7 +60,6 @@ pub(super) const STATE_BODIES_AT: u32 = 0x450;
 const STATE_WALLS_AT: u32 = 0x470;
 /// The detectors' vtables: `CL2GiganticPenetrationDetector`, `CL2PenetrationDetector` (its destructor stores it back),
 /// `E46L2Detector` and `E46L1PenDetector`.
-const L2_VTABLE: u32 = 0x0073_f5a8;
 const L1_PEN_VTABLE: u32 = 0x0073_f5b4;
 /// The stack locals each detector's frame holds (its `LOCALS`, names ours).
 pub const GIANT_LOCALS: u32 = 0xda8;
@@ -284,59 +283,43 @@ pub fn kernel_entity(mem: &Mem, node: u32, has_bounds: impl Fn(u32) -> bool) -> 
 }
 
 /// `CL1CollisionDetector::Vf04` (0x526ad0) on the detector at `this` (+4 a float word, +8 a word) with `other`; `entry`
-/// is its entry esp. With `other`'s grid enabled and its slot 0x10c set: the grid ops of its frames (0x34 at +0x730,
-/// 0x30 at +0x80), its box (+0x40, +0x50, paired with the identity at +0x70 and +0x78), and an `E46L2Detector` at
-/// +0x18 (`other`, the two pairs, the two grid ops, the two words) notified by the box's cells (+0x60) and visited over
-/// the physics' +0x470 list.
+/// is its entry esp. With `other`'s grid enabled and its slot 0x10c set: the grid ops of its frames, its box as
+/// values, and an `E46L2Detector` built from them, notified by the box's cells and visited over the physics' +0x470
+/// list.
 pub fn l1_collision_detect(mem: &mut Mem, host: &mut impl DetectorHost, this: u32, other: u32, entry: u32) {
-    const L2: u32 = 0x18;
-    const LO: u32 = 0x40;
-    const HI: u32 = 0x50;
-    const PAIR_LO: u32 = 0x70;
-    const PAIR_HI: u32 = 0x78;
-    const OPS: u32 = 0x80;
-    const OLD_OPS: u32 = 0x730;
     let b = detector_frame(entry, L1COLL_LOCALS);
     let grid = host.collision_grid(b - 4, other);
     if grid_disabled(mem, grid) || host.has_grid(other) == 0 {
         return;
     }
-    let identity = mem.u32(ROOT_IDENTITY);
-    let frame = host.second_transform(b - 8, other);
-    let grid = host.collision_grid(b - 0xc, other);
-    host.grid_ops(b - 0x10, b + OLD_OPS, grid, frame, identity);
-    let identity = mem.u32(ROOT_IDENTITY);
-    let frame = host.transform(b - 8, other);
-    let grid = host.collision_grid(b - 0xc, other);
-    host.grid_ops(b - 0x10, b + OPS, grid, frame, identity);
+    host.l1coll_grid_old_ops(other);
+    host.l1coll_grid_ops(other);
     let (box_lo, box_hi) = host.entity_box(other, BoxOut::L1Coll);
-    set_vec4s(mem, b + LO, &[box_lo]);
-    set_vec4s(mem, b + HI, &[box_hi]);
     let (scale, word) = (mem.u32(this + 4), mem.u32(this + 8));
-    let hi = store_pair(mem, b + PAIR_HI, b + HI, mem.u32(ROOT_IDENTITY));
-    let lo = store_pair(mem, b + PAIR_LO, b + LO, mem.u32(ROOT_IDENTITY));
-    let l2 = b + L2;
-    mem.set_u32(l2, L2_VTABLE);
-    mem.set_u32(l2 + 4, other);
-    for (k, pair) in [lo, hi].into_iter().enumerate() {
-        let to = l2 + 8 + 8 * k as u32;
-        mem.set_u32(to, mem.u32(pair));
-        mem.set_u32(to + 4, mem.u32(pair + 4));
-    }
-    mem.set_u32(l2 + 0x18, b + OLD_OPS);
-    mem.set_u32(l2 + 0x1c, b + OPS);
-    mem.set_u32(l2 + 0x20, scale);
-    mem.set_u32(l2 + 0x24, word);
+    let l2 = host.build_l1coll_l2(other, box_lo, box_hi, scale, word);
     let found = host.cells(Xy { x: box_lo.x, y: box_lo.y }, Xy { x: box_hi.x, y: box_hi.y }, CellOut::L1Coll);
     for k in 0..4 {
         let cell = found[k];
         if cell != 0 {
-            host.notify_filtered(b - 8, cell, l2);
+            host.notify_l1coll_cell(cell, l2);
         }
     }
-    host.visit_walls(b - 8, physics(mem), l2);
+    visit_l2_walls(mem, host, physics(mem), l2);
     host.clear_ops(GridOps::L1CollOps);
     host.clear_ops(GridOps::L1CollOldOps);
+}
+
+/// The L1 collision detector's L2 detector on the physics' +0x470 list: on each entity without the skip flag and
+/// on its children.
+pub fn visit_l2_walls(mem: &mut Mem, host: &mut impl DetectorHost, physics: u32, l2: L1CollL2) {
+    let mut node = mem.u32(mem.u32(physics + STEP_STATE_AT) + STATE_WALLS_AT);
+    while node != 0 {
+        if mem.u8(node + ENTITY_FLAGS_AT) & VISIT_SKIP_FLAG == 0 {
+            host.detect_l2(l2, node);
+            host.walk_l2(l2, node);
+        }
+        node = mem.u32(node + STEP_NODE_NEXT_AT);
+    }
 }
 
 /// `CL2PenetrationDetector::Vf04` (0x524480) on the detector at `this` (+4 its owner, +0x10 and +0x20 its box corners,
