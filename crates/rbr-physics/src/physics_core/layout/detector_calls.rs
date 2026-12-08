@@ -107,8 +107,7 @@ pub fn giant_penetration_detect(mem: &mut Mem, host: &mut impl DetectorHost, thi
         return;
     }
     let grid = host.collision_grid(b - 4, other);
-    if grid_disabled(mem, grid) || host.exclusion_test(owner, other) == 0 || host.grid_active(other) == 0
-    {
+    if grid_disabled(mem, grid) || host.exclusion_test(owner, other) == 0 || host.grid_active(other) == 0 {
         return;
     }
     let owner = mem.u32(this + 4);
@@ -350,11 +349,7 @@ pub fn l1_collision_detect(mem: &mut Mem, host: &mut impl DetectorHost, this: u3
     mem.set_u32(l2 + 0x1c, b + OPS);
     mem.set_u32(l2 + 0x20, scale);
     mem.set_u32(l2 + 0x24, word);
-    let found = host.cells(
-        Xy { x: box_lo.x, y: box_lo.y },
-        Xy { x: box_hi.x, y: box_hi.y },
-        CellOut::L1Coll,
-    );
+    let found = host.cells(Xy { x: box_lo.x, y: box_lo.y }, Xy { x: box_hi.x, y: box_hi.y }, CellOut::L1Coll);
     for k in 0..4 {
         let cell = found[k];
         if cell != 0 {

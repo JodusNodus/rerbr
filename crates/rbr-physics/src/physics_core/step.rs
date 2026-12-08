@@ -102,9 +102,7 @@ pub fn step_forward<S: CoreStore>(
         store.set_step_index(step);
 
         let state = store.physics_state(this);
-        walk_slot(store, store.bodies_head(state), PRE_STEP_SLOT, |target, node| {
-            host.pre_step(target, node, base)
-        });
+        walk_slot(store, store.bodies_head(state), PRE_STEP_SLOT, |target, node| host.pre_step(target, node, base));
 
         stack.seed_integrate(store, base, this);
         step_bodies(store, host, this, base);

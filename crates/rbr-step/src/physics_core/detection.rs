@@ -3,12 +3,12 @@
 
 use rbr_physics::math::vec::Vec4;
 use rbr_physics::mem::Mem;
+use rbr_physics::physics_core::detect::Xy;
 use rbr_physics::physics_core::layout;
 use rbr_physics::physics_core::layout::detect_calls::{self as detect, PenetrationHost};
 use rbr_physics::physics_core::layout::detector_hosts::{
     BoxOut, CellOut, CollideHost, DetectorHost, GiantSpec, GridOps, KernelTest, L1PenL2,
 };
-use rbr_physics::physics_core::detect::Xy;
 
 use super::slots::vslot;
 use crate::collision::{BODY_GRID, E37_GRID_COPY, E45_CELL_QUERY};
@@ -33,14 +33,7 @@ struct Detectors<'a> {
 
 impl Detectors<'_> {
     fn new<'a>(ctx: &Ctx<'a>, entry: u32) -> Detectors<'a> {
-        Detectors {
-            mem: ctx.mem.clone(),
-            host: ctx.host,
-            entry,
-            frame: None,
-            vf_cc: None,
-            kernel: Default::default(),
-        }
+        Detectors { mem: ctx.mem.clone(), host: ctx.host, entry, frame: None, vf_cc: None, kernel: Default::default() }
     }
 
     /// The detectors with their frame: `entry` with `locals` words of locals.

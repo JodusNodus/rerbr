@@ -4,12 +4,12 @@
 
 use rbr_physics::math::vec::{Vec3, Vec4};
 use rbr_physics::mem::Mem;
+use rbr_physics::physics_core::detect::Xy;
 use rbr_physics::physics_core::detectors::{fraction_overshoots, probe_box, step_fraction};
 use rbr_physics::physics_core::layout::detector_hosts::{
     BoxOut, CellOut, CollideHost, DetectorHost, GiantSpec, GridOps, L1PenL2,
 };
 use rbr_physics::physics_core::layout::{self, KernelArgs};
-use rbr_physics::physics_core::detect::Xy;
 
 /// Logs every call as (name, entry sp, arguments); answers the slot 0x118 with `grid`, the gates and the overlap with
 /// 1, and the solver's fraction with `fraction`.
@@ -96,11 +96,7 @@ impl DetectorHost for Script {
         self.call("clear", None, &[which as u32]);
     }
     fn cells(&mut self, lo: Xy, hi: Xy, out: CellOut) -> [u32; 4] {
-        self.call(
-            "cells",
-            None,
-            &[lo.x.to_bits(), lo.y.to_bits(), hi.x.to_bits(), hi.y.to_bits(), out as u32],
-        );
+        self.call("cells", None, &[lo.x.to_bits(), lo.y.to_bits(), hi.x.to_bits(), hi.y.to_bits(), out as u32]);
         self.cells_out
     }
     fn build_l1pen_l2(&mut self, owner: u32, lo: Vec4, hi: Vec4, scale: u32, word: u32) -> L1PenL2 {

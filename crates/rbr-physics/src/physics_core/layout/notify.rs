@@ -90,11 +90,7 @@ pub trait RefileHost: FilingHost {
     fn parent_refile(&mut self, target: u32, parent: u32) -> Result<u32, HostUnavailable>;
 }
 
-pub fn refile_through_parent(
-    mem: &mut Mem,
-    host: &mut impl RefileHost,
-    this: u32,
-) -> Result<u32, HostUnavailable> {
+pub fn refile_through_parent(mem: &mut Mem, host: &mut impl RefileHost, this: u32) -> Result<u32, HostUnavailable> {
     let parent = mem.u32(this + ENTITY_PARENT);
     if parent == 0 {
         refile_entity(mem, host, this)?;
