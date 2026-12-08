@@ -39,8 +39,9 @@ impl DummyCalls for Script {
         }
     }
 
-    fn group_on_hit(&mut self, sp: u32, group: u32) {
-        self.log.push(("Group", sp, vec![group]));
+    fn group_on_hit(&mut self, group: u32) {
+        // The call takes no stack pointer; the 0 keeps the shared log shape.
+        self.log.push(("Group", 0, vec![group]));
     }
 }
 
@@ -80,7 +81,7 @@ fn dummy_span_test_fetches_both_origins_then_handles_a_hit() {
         vec![
             ("FetchX", frame - 0x10, vec![a, frame + 0x1c, IDENTITY]),
             ("FetchX", frame - 0x10, vec![b, frame + 0xc, IDENTITY]),
-            ("Group", frame - 0x8, vec![GROUP]),
+            ("Group", 0, vec![GROUP]),
         ]
     );
     assert_eq!(mem.u32(SPAN + 0x5c), 9);

@@ -110,10 +110,12 @@ pub(super) fn dummy_vf11c(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(0, 8))
 }
 
-/// The host calls of `CDummyObject::VfCC`: `FetchX` and the hit handler, each entered at the given stack pointer.
+/// The host calls of `CDummyObject::VfCC`: `FetchX` at its entry depth, and the hit handler, which the held
+/// span frame places.
 struct DummyCallsAt<'a> {
     host: &'a dyn Host,
     mem: Mem,
+    frame: layout::DummySpanFrame,
 }
 
 impl DummyCalls for DummyCallsAt<'_> {
@@ -121,8 +123,8 @@ impl DummyCalls for DummyCallsAt<'_> {
         crate::entities::op(self.host, sp, this, Op::FetchX { out, arg });
     }
 
-    fn group_on_hit(&mut self, sp: u32, group: u32) {
-        super::e90::build(self.host, &mut self.mem, sp, group);
+    fn group_on_hit(&mut self, group: u32) {
+        super::e90::build(self.host, &mut self.mem, self.frame.hit_sp, group);
     }
 }
 
@@ -131,7 +133,7 @@ impl DummyCalls for DummyCallsAt<'_> {
 pub(super) fn dummy_vf_cc(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [a, b, ..] = r.stack;
     let frame = aligned_frame(r.esp).wrapping_sub(0x3c);
-    let mut calls = DummyCallsAt { host: ctx.host, mem: ctx.mem.clone() };
+    let mut calls = DummyCallsAt { host: ctx.host, mem: ctx.mem.clone(), frame: layout::dummy_span_frame(frame) };
     layout::dummy_span_test(&mut ctx.mem, r.ecx, a, b, frame, &mut calls);
     Ok(Return::void(0, 8))
 }
