@@ -81,6 +81,17 @@ impl Detectors<'_> {
         detector
     }
 
+    /// The body-pair response both L2 collision halves run: the two grid ops with this run's frames and the
+    /// detector's words, as slot 0xd4's seven arguments on `first`.
+    fn body_pairs(&mut self, detector: u32, first: u32, second: u32, ops_c: u32, ops_d: u32) {
+        let b = self.detector_frame();
+        let frame = b - 0x14 - 0x20;
+        let r1 = self.transform(frame - 4, second);
+        let r2 = self.second_transform(frame - 4, second);
+        let words = [self.mem.u32(detector + 0x20), self.mem.u32(detector + 0x24)];
+        self.slot(frame - 0x20, first, 0xd4, &[ops_c, r2, ops_d, r1, second, words[0], words[1]]);
+    }
+
     /// The giant detector at the frame's object slot, staged from `spec`.
     fn stage_giant(&mut self, spec: GiantSpec) -> u32 {
         let giant = self.detector_frame() + 0x40;
@@ -170,8 +181,32 @@ impl DetectorHost for Detectors<'_> {
         self.slot(sp, entity, 0xd0, &[pair, other, extra])
     }
 
-    fn body_pair_response(&mut self, sp: u32, entity: u32, args: [u32; 7]) {
-        self.slot(sp, entity, 0xd4, &args);
+    fn l2coll_overlaps(&mut self, other: u32, lo: u32, hi: u32) -> u32 {
+        let b = self.detector_frame();
+        self.overlaps_box(b - 0xc, other, lo, hi)
+    }
+
+    fn l2coll_first_half(&mut self, detector: u32, owner: u32, other: u32, grid_d: u32, grid_b: u32) {
+        let b = self.detector_frame();
+        let identity = self.mem.u32(ROOT_IDENTITY);
+        let m34 = self.second_transform(b - 4, other);
+        self.grid_ops(b - 0x10, b + 0x1420, grid_d, identity, m34);
+        let m30 = self.transform(b - 4, other);
+        self.grid_ops(b - 0x10, b + 0x6c0, grid_b, identity, m30);
+        self.body_pairs(detector, owner, other, b + 0x1420, b + 0x6c0);
+    }
+
+    fn l2coll_second_half(&mut self, detector: u32, owner: u32, other: u32) {
+        let b = self.detector_frame();
+        let a = self.second_transform(b - 4, owner);
+        let inner = self.second_transform(b - 8, other);
+        let gate = self.collision_grid(b - 0xc, other);
+        self.grid_ops(b - 0x10, b + 0x10, gate, inner, a);
+        let b30 = self.transform(b - 4, owner);
+        let inner2 = self.transform_with(b - 8, other, b30);
+        let gate2 = self.collision_grid(b - 0xc, other);
+        self.grid_ops(b - 0x10, b + 0xd70, gate2, inner2, b30);
+        self.body_pairs(detector, other, owner, b + 0x10, b + 0xd70);
     }
 
     fn child_gate(&mut self, entity: u32) -> u32 {

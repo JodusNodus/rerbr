@@ -364,38 +364,12 @@ pub fn l2_penetration_detect(mem: &mut Mem, host: &mut impl DetectorHost, this: 
     host.clear_ops(GridOps::L2PenOwnerOps);
 }
 
-/// `E45PhysBody::M4250` (0x524250, stdcall, four arguments), run inside `E46L2Detector::Vf04` on the detector at `this`
-/// (+0x20 and +0x24 its words); `entry` is its entry esp. Its pairs (`d` with `b`'s slot 0x30, `c` with `b`'s slot
-/// 0x34) are the seven arguments of `a`'s slot 0xd4 with the two words. The pairs stay in the frame the original gave
-/// them: the callee gets them by value.
-pub fn body_pair_detect(
-    mem: &Mem,
-    host: &mut impl DetectorHost,
-    this: u32,
-    a: u32,
-    b: u32,
-    c: u32,
-    d: u32,
-    entry: u32,
-) {
-    let frame = entry - 0x20;
-    let r1 = host.transform(frame - 4, b);
-    let r2 = host.second_transform(frame - 4, b);
-    host.body_pair_response(frame - 0x20, a, [c, r2, d, r1, b, mem.u32(this + 0x20), mem.u32(this + 0x24)]);
-}
-
 /// `E46L2Detector::Vf04` (0x5257e0) on the detector at `this` (+4 its owner, +8 and +0x10 its box corners, +0x18 and
-/// +0x1c its grids) with `other`; `entry` is its entry esp. The frame is the original's: the `this` push and the
-/// `_chkstk` locals sit above the two saved registers, so `b` is `detector_frame`'s with 0x1ad8 locals. The gates
-/// (`other` not the owner, slot 0x110, the exclusion test, the parent gate, `other`'s grid not disabled) and the box
-/// test (slot 0xcc on `this` +8 and +0x10). Then, with the owner's and `other`'s grid ops, `body_pair_detect` (the
-/// owner as `a`, `other`, the two grid ops); and when `other`'s slot 0x118 answers, the mirrored grid ops and
-/// `body_pair_detect` the other way. The ray clears close it.
+/// +0x1c its grids, +0x20 and +0x24 its words) with `other`; `entry` is its entry esp. The gates (`other` not the
+/// owner, slot 0x110, the exclusion test, the parent gate, `other`'s grid not disabled) and the box test (slot 0xcc
+/// on `this` +8 and +0x10). Then, with the owner's and `other`'s grid ops, the pair response the owner way; and when
+/// `other`'s slot 0x118 answers, the mirrored grid ops and the pair response the other way. The ray clears close it.
 pub fn l2_collision_detect(mem: &mut Mem, host: &mut impl DetectorHost, this: u32, other: u32, entry: u32) {
-    const OPS_A: u32 = 0x10;
-    const OPS_B: u32 = 0x6c0;
-    const OPS_C: u32 = 0xd70;
-    const OPS_D: u32 = 0x1420;
     let b = detector_frame(entry, L2COLL_LOCALS);
     let owner = mem.u32(this + 4);
     if other == 0 || other == owner {
@@ -415,25 +389,13 @@ pub fn l2_collision_detect(mem: &mut Mem, host: &mut impl DetectorHost, this: u3
     if grid_disabled(mem, gate) {
         return;
     }
-    if host.overlaps_box(b - 0xc, other, this + 8, this + 0x10) == 0 {
+    if host.l2coll_overlaps(other, this + 8, this + 0x10) == 0 {
         return;
     }
-    let m34 = host.second_transform(b - 4, other);
-    host.grid_ops(b - 0x10, b + OPS_D, mem.u32(this + 0x18), mem.u32(ROOT_IDENTITY), m34);
-    let m30 = host.transform(b - 4, other);
-    host.grid_ops(b - 0x10, b + OPS_B, mem.u32(this + 0x1c), mem.u32(ROOT_IDENTITY), m30);
     let owner = mem.u32(this + 4);
-    body_pair_detect(mem, host, this, owner, other, b + OPS_D, b + OPS_B, b - 0x14);
+    host.l2coll_first_half(this, owner, other, mem.u32(this + 0x18), mem.u32(this + 0x1c));
     if host.collision_grid(b - 4, other) != 0 {
-        let a = host.second_transform(b - 4, owner);
-        let inner = host.second_transform(b - 8, other);
-        let gate = host.collision_grid(b - 0xc, other);
-        host.grid_ops(b - 0x10, b + OPS_A, gate, inner, a);
-        let b30 = host.transform(b - 4, owner);
-        let inner2 = host.transform_with(b - 8, other, b30);
-        let gate2 = host.collision_grid(b - 0xc, other);
-        host.grid_ops(b - 0x10, b + OPS_C, gate2, inner2, b30);
-        body_pair_detect(mem, host, this, other, owner, b + OPS_A, b + OPS_C, b - 0x14);
+        host.l2coll_second_half(this, owner, other);
         host.clear_ops(GridOps::L2CollCOps);
         host.clear_ops(GridOps::L2CollAOps);
     }

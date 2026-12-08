@@ -34,7 +34,7 @@ mod vectors;
 
 pub use collide_work::{advance_contact_bodies, advance_contact_bodies_remainder, collide_window};
 pub use detector_calls::{
-    body_pair_detect, detector_frame, edge_pairs, giant_penetration_detect, kernel_collect, kernel_entity,
+    detector_frame, edge_pairs, giant_penetration_detect, kernel_collect, kernel_entity,
     l1_collision_detect, l1_penetration_detect, l2_collision_detect, l2_penetration_detect, penetration_check,
     run_collision_detectors, set_cells, set_edge_result, visit_l2_walls, xy, KernelArgs, KernelEntity, GIANT_LOCALS,
     KERNEL_LOCALS, L1COLL_LOCALS, L1PEN_LOCALS, L2COLL_LOCALS, L2PEN_LOCALS,

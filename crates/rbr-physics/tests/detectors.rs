@@ -69,10 +69,15 @@ impl DetectorHost for Script {
         self.call("d0", Some(sp), &[entity, pair, other, extra]);
         self.d0_answer
     }
-    fn body_pair_response(&mut self, sp: u32, entity: u32, args: [u32; 7]) {
-        let mut args_ = vec![entity];
-        args_.extend_from_slice(&args);
-        self.call("d4", Some(sp), &args_);
+    fn l2coll_overlaps(&mut self, other: u32, lo: u32, hi: u32) -> u32 {
+        self.call("ov", None, &[other, lo, hi]);
+        1
+    }
+    fn l2coll_first_half(&mut self, detector: u32, owner: u32, other: u32, grid_d: u32, grid_b: u32) {
+        self.call("half1", None, &[detector, owner, other, grid_d, grid_b]);
+    }
+    fn l2coll_second_half(&mut self, detector: u32, owner: u32, other: u32) {
+        self.call("half2", None, &[detector, owner, other]);
     }
     fn giant_boxes(&mut self, owner: u32, other: u32) -> (Vec4, Vec4) {
         self.call("boxes", None, &[owner, other]);
@@ -566,49 +571,16 @@ fn e46_l2_runs_both_sides_in_the_original_order() {
     mem.set_u32(det + 0x24, 0x78);
     let mut host = Script::new(grid);
     layout::l2_collision_detect(&mut mem, &mut host, det, other, ENTRY);
-    let b = frame(0x1ad8);
-    let identity = 0x007c_0000;
-    let want: Vec<(&str, Option<u32>)> = vec![
-        ("110", None),
-        ("excl", None),
-        ("118", Some(b - 4)),
-        ("cc", Some(b - 0xc)),
-        ("34", Some(b - 4)),
-        ("ops", Some(b - 0x10)),
-        ("30", Some(b - 4)),
-        ("ops", Some(b - 0x10)),
-        ("30", Some(b - 0x38)),
-        ("34", Some(b - 0x38)),
-        ("d4", Some(b - 0x54)),
-        ("118", Some(b - 4)),
-        ("34", Some(b - 4)),
-        ("34", Some(b - 8)),
-        ("118", Some(b - 0xc)),
-        ("ops", Some(b - 0x10)),
-        ("30", Some(b - 4)),
-        ("30w", Some(b - 8)),
-        ("118", Some(b - 0xc)),
-        ("ops", Some(b - 0x10)),
-        ("30", Some(b - 0x38)),
-        ("34", Some(b - 0x38)),
-        ("d4", Some(b - 0x54)),
-        ("clear", None),
-        ("clear", None),
-        ("clear", None),
-        ("clear", None),
-    ];
-    assert_eq!(host.log.iter().map(|c| (c.0, c.1)).collect::<Vec<_>>(), want);
+    assert_eq!(
+        host.names(),
+        ["110", "excl", "118", "ov", "half1", "118", "half2", "clear", "clear", "clear", "clear"]
+    );
     let args = |i: usize| host.log[i].2.clone();
     assert_eq!(args(3), vec![other, det + 8, det + 0x10]);
-    assert_eq!(args(5), vec![b + 0x1420, grid, identity, 0x34]);
-    assert_eq!(args(7), vec![b + 0x6c0, grid, identity, 0x30]);
-    assert_eq!(args(10), vec![BODY, b + 0x1420, 0x34, b + 0x6c0, 0x30, other, 0x77, 0x78]);
-    assert_eq!(args(15), vec![b + 0x10, grid, 0x34, 0x34]);
-    assert_eq!(args(17), vec![other, 0x30]);
-    assert_eq!(args(19), vec![b + 0xd70, grid, 0x31, 0x30]);
-    assert_eq!(args(22), vec![other, b + 0x10, 0x34, b + 0xd70, 0x30, BODY, 0x77, 0x78]);
-    assert_eq!(args(23), vec![GridOps::L2CollCOps as u32]);
-    assert_eq!(args(26), vec![GridOps::L2CollDOps as u32]);
+    assert_eq!(args(4), vec![det, BODY, other, grid, grid]);
+    assert_eq!(args(6), vec![det, BODY, other]);
+    assert_eq!(args(7), vec![GridOps::L2CollCOps as u32]);
+    assert_eq!(args(10), vec![GridOps::L2CollDOps as u32]);
 }
 
 /// `CDummyObject::Vf11C`: the centre (+0x94) and half extents (+0xa0) make the box; the original stores y and z swapped.

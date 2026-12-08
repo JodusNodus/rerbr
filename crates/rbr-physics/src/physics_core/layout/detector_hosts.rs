@@ -97,8 +97,12 @@ pub trait DetectorHost {
     fn transform_with(&mut self, sp: u32, entity: u32, arg: u32) -> u32;
     /// Slot 0xd0: the penetration response with the pair object, the other entity and the detector's word (eax).
     fn pair_response(&mut self, sp: u32, entity: u32, pair: u32, other: u32, extra: u32) -> u32;
-    /// Slot 0xd4: the seven arguments of `CL2Pen`'s pair response (`E45SCC::SD4`).
-    fn body_pair_response(&mut self, sp: u32, entity: u32, args: [u32; 7]);
+    /// The L2 collision detector's box test on `other` with the detector's two pair objects.
+    fn l2coll_overlaps(&mut self, other: u32, lo: u32, hi: u32) -> u32;
+    /// The L2 collision detector's owner half: the owner's and `other`'s grid ops and their pair response.
+    fn l2coll_first_half(&mut self, detector: u32, owner: u32, other: u32, grid_d: u32, grid_b: u32);
+    /// The L2 collision detector's mirrored half, when `other`'s grid answers.
+    fn l2coll_second_half(&mut self, detector: u32, owner: u32, other: u32);
     /// `CEntity::E43_ExclF80` (0x519f80): 0 when the entity excludes `other`.
     fn exclusion_test(&mut self, entity: u32, other: u32) -> u32;
     /// `E37GridOps::M6610` (0x4f6610) on the grid ops at `at`.
