@@ -307,6 +307,22 @@ fn copy_def(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(0, 4))
 }
 
+// NGP's per-car tuning words (from `ngp/tuning.rs`): the VCU's shift and launch words.
+
+/// The VCU's shift cooldown, launch rpm and launch clutch band: NGP's per-car `10172db0`, `10172db4`, `10171ae4`,
+/// `10172338` and `101767c4`.
+pub(crate) fn vcu_tuning(ctx: &Ctx) -> rbr_physics::vcu::layout::Tuning {
+    let d = |a| data_f32(ctx, a);
+    rbr_physics::vcu::layout::Tuning {
+        cooldown: d(0x1017_2db0),
+        launch_rpm: d(0x1017_2db4),
+        clutch_from: d(0x1017_1ae4),
+        clutch_to: d(0x1017_2338),
+        clutch_slope: d(0x1017_67c4),
+        cut_margin: d(0x1017_1ab4),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -338,18 +354,3 @@ mod tests {
     }
 }
 
-// NGP's per-car tuning words (from `ngp/tuning.rs`): the VCU's shift and launch words.
-
-/// The VCU's shift cooldown, launch rpm and launch clutch band: NGP's per-car `10172db0`, `10172db4`, `10171ae4`,
-/// `10172338` and `101767c4`.
-pub(crate) fn vcu_tuning(ctx: &Ctx) -> rbr_physics::vcu::layout::Tuning {
-    let d = |a| data_f32(ctx, a);
-    rbr_physics::vcu::layout::Tuning {
-        cooldown: d(0x1017_2db0),
-        launch_rpm: d(0x1017_2db4),
-        clutch_from: d(0x1017_1ae4),
-        clutch_to: d(0x1017_2338),
-        clutch_slope: d(0x1017_67c4),
-        cut_margin: d(0x1017_1ab4),
-    }
-}
