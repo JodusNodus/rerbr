@@ -147,23 +147,14 @@ pub trait PlaneDiffHost {
 }
 
 /// The velocity of the contact point on the body less that on the partner.
-pub fn relative_point_velocity<S: CollisionStore>(
-    host: &mut impl PlaneDiffHost,
-    store: &mut S,
-    event: u32,
-) -> Vec3 {
+pub fn relative_point_velocity<S: CollisionStore>(host: &mut impl PlaneDiffHost, store: &mut S, event: u32) -> Vec3 {
     let body = side_velocity(host, store, event, Side::Body);
     let partner = side_velocity(host, store, event, Side::Partner);
     contact_solver::relative_velocity(body, partner)
 }
 
 /// One side of [`relative_point_velocity`]: the side's point velocity at the event's contact point, or zero.
-fn side_velocity<S: CollisionStore>(
-    host: &mut impl PlaneDiffHost,
-    store: &mut S,
-    event: u32,
-    side: Side,
-) -> Vec3 {
+fn side_velocity<S: CollisionStore>(host: &mut impl PlaneDiffHost, store: &mut S, event: u32, side: Side) -> Vec3 {
     let body = side_body(store, event, side);
     if body == 0 {
         Vec3::default()

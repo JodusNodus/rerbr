@@ -124,6 +124,7 @@ pub fn collect<S: CollisionStore>(
     let hi = Vec3 { x: centre[0] + 0.1, y: centre[1] + 0.1, z: centre[2] + 0.1 };
     let found = host.query_cells(store, lo, hi);
 
+    #[allow(clippy::needless_range_loop)]
     for index in 0..4 {
         if store.u32(count_out) > 7 {
             break;

@@ -280,7 +280,14 @@ impl ImpulseHost for RowCalls<'_> {
         unreachable!("contact rows never query")
     }
 
-    fn apply_impulse(&mut self, _event: u32, _impulse: f32, _slip_speed: f32, _vector: rbr_physics::math::vec::Vec4, _slip: rbr_physics::math::vec::Vec4) {
+    fn apply_impulse(
+        &mut self,
+        _event: u32,
+        _impulse: f32,
+        _slip_speed: f32,
+        _vector: rbr_physics::math::vec::Vec4,
+        _slip: rbr_physics::math::vec::Vec4,
+    ) {
         unreachable!("contact rows never impulse")
     }
 
@@ -356,7 +363,14 @@ impl ImpulseHost for EventCalls<'_> {
         (self.mem.f32(along_at), self.mem.f32(across_at))
     }
 
-    fn apply_impulse(&mut self, event: u32, impulse: f32, slip_speed: f32, vector: rbr_physics::math::vec::Vec4, slip: rbr_physics::math::vec::Vec4) {
+    fn apply_impulse(
+        &mut self,
+        event: u32,
+        impulse: f32,
+        slip_speed: f32,
+        vector: rbr_physics::math::vec::Vec4,
+        slip: rbr_physics::math::vec::Vec4,
+    ) {
         use rbr_physics::collision::layout::solve_event_frame;
         let f = solve_event_frame(self.esp);
         let (vector_at, slip_at) = (f.impulse, f.slip);

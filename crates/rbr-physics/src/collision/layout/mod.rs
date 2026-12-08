@@ -57,8 +57,8 @@ pub use events::{
     query_event_bodies, relative_point_velocity, store_payload, EventBodyHost, EVENT_SIZE,
 };
 pub use events::{
-    event_impulse_frame, event_query_frame, init_event_sp, point_velocity_frame, EventQueryFrame,
-    EventImpulseFrame, PointVelocityFrame,
+    event_impulse_frame, event_query_frame, init_event_sp, point_velocity_frame, EventImpulseFrame, EventQueryFrame,
+    PointVelocityFrame,
 };
 pub use grid_edges::{
     copy_grid, edge_edge_bounds, edge_edge_face, edge_edge_face_count, edge_edge_face_is_valid, edge_edge_hit_word,
@@ -74,9 +74,9 @@ pub use mesh_query::{
     world_axes_overlap, SystemFrame,
 };
 pub(in crate::collision) use mesh_query::{sweep_scratch, SweepScratch};
-pub use solver::{contact_row_frame, ContactRowFrame};
 pub use solver::ctor_solver;
 pub use solver::solve_event_frame;
+pub use solver::{contact_row_frame, ContactRowFrame};
 pub use typed::{
     CarCollision, CollisionImage, CollisionTyped, CollisionView, ContactCountObj, ContactRowObj, ContactRows,
     GridHitsObj, OffsetCountObj, OffsetRowObj, RowsHeadObj, Touched,

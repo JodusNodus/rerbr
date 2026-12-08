@@ -68,10 +68,12 @@ impl WallQueryHost for WallCorners<'_> {
         // The fetched corner at the frame's corner slot, read back immediately; the slot sits above
         // the fetch's stack pointer, which the call's words stay below.
         let out = layout::wall_box_frame(self.esp).corner;
-        crate::entities::op(self.host, layout::wall_box_frame(self.esp).fetch_sp, matrix, Op::FetchX {
-            out,
-            arg: frame,
-        });
+        crate::entities::op(
+            self.host,
+            layout::wall_box_frame(self.esp).fetch_sp,
+            matrix,
+            Op::FetchX { out, arg: frame },
+        );
         rbr_physics::math::vec::Vec4::load(&self.mem, out)
     }
 
@@ -101,7 +103,12 @@ impl WallSegmentHost for WallSlotE8<'_> {
         if hit == 0 {
             return None;
         }
-        Some([Vec4::load(&self.mem, out), Vec4::load(&self.mem, out + 0x10), Vec4::load(&self.mem, out + 0x20), Vec4::load(&self.mem, out + 0x30)])
+        Some([
+            Vec4::load(&self.mem, out),
+            Vec4::load(&self.mem, out + 0x10),
+            Vec4::load(&self.mem, out + 0x20),
+            Vec4::load(&self.mem, out + 0x30),
+        ])
     }
 }
 

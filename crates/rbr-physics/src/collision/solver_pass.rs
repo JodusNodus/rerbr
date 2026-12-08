@@ -292,15 +292,8 @@ pub fn solve_event<S: CollisionStore>(host: &mut impl ImpulseHost, store: &mut S
     let mut impulse_vector = normal.scale(impulse);
     if slips != 0 {
         let (along, across) = host.response_friction(event, direction, normal, slips);
-        impulse_vector = contact_solver::friction_impulse(
-            impulse_vector,
-            direction,
-            impulse,
-            slip.speed,
-            friction,
-            along,
-            across,
-        );
+        impulse_vector =
+            contact_solver::friction_impulse(impulse_vector, direction, impulse, slip.speed, friction, along, across);
     }
     host.apply_impulse(event, impulse, slip.speed, impulse_vector, slip.velocity);
     impulse

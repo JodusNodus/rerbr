@@ -78,34 +78,20 @@ impl CollectHost<CollisionView<'_>> for CollectCalls<'_> {
         self.host.call_at(frame.transform_sp, target, owner, &[]).eax
     }
 
-    fn transform_entry(
-        &mut self,
-        store: &mut CollisionView,
-        target: u32,
-        receiver: u32,
-        a: u32,
-        matrix: u32,
-        c: u32,
-    ) {
+    fn transform_entry(&mut self, store: &mut CollisionView, target: u32, receiver: u32, a: u32, matrix: u32, c: u32) {
         let frame = layout::entry::collect_frame(((self.esp - 4) & !0xF) - 0xF0);
         let mem = store.mem_mut();
         debug_assert!(target == MB560 || target != 0);
         let host = self.host;
         let sp = frame.transform_sp;
-        let run =
-            |mem: &mut Mem| crate::entities::transform_direct(host, mem, sp, target, receiver, [a, matrix, c]);
+        let run = |mem: &mut Mem| crate::entities::transform_direct(host, mem, sp, target, receiver, [a, matrix, c]);
         if crate::call_memo::call(host, mem, crate::call_memo::Key([sp, target, receiver, a, matrix, c]), run) {
             return;
         }
         self.host.call_at(sp, target, receiver, &[a, matrix, c]);
     }
 
-    fn transform_shape(
-        &mut self,
-        receiver: u32,
-        hit: u32,
-        matrix: u32,
-    ) -> rbr_physics::math::vec::Vec4 {
+    fn transform_shape(&mut self, receiver: u32, hit: u32, matrix: u32) -> rbr_physics::math::vec::Vec4 {
         use rbr_physics::collision::layout::entry::COMPOSE;
         let frame = layout::entry::collect_frame(((self.esp - 4) & !0xF) - 0xF0);
         // The cell slots are free since the query: the query's heads went out as values. They sit above the
@@ -133,7 +119,7 @@ impl CollectHost<CollisionView<'_>> for CollectCalls<'_> {
         scaled: rbr_physics::math::vec::Vec4,
         matrix: u32,
     ) -> rbr_physics::math::vec::Vec4 {
-        use rbr_physics::collision::layout::entry::{PAIR_WALK, CollectFrame};
+        use rbr_physics::collision::layout::entry::{CollectFrame, PAIR_WALK};
         let frame: CollectFrame = layout::entry::collect_frame(((self.esp - 4) & !0xF) - 0xF0);
         // The cell slots (free since the query) take the scaled input, the sphere slot (free on the box path)
         // the axis output. Both sit above the transform's stack pointer, which the call's words stay below.
@@ -142,9 +128,8 @@ impl CollectHost<CollisionView<'_>> for CollectCalls<'_> {
         scaled.store(&mut self.mem, input);
         let host = self.host;
         let sp = frame.transform_sp;
-        let run = |mem: &mut Mem| {
-            crate::entities::transform_direct(host, mem, sp, PAIR_WALK, receiver, [input, matrix, out])
-        };
+        let run =
+            |mem: &mut Mem| crate::entities::transform_direct(host, mem, sp, PAIR_WALK, receiver, [input, matrix, out]);
         let memo_hit = {
             let mem = &mut self.mem;
             crate::call_memo::call(host, mem, crate::call_memo::Key([sp, PAIR_WALK, receiver, input, matrix, out]), run)

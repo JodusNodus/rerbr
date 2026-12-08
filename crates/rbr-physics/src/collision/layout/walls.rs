@@ -28,12 +28,7 @@ pub(super) const WALL_LEAVES: u32 = 0x7c;
 /// The wall's segment contact: the four vectors on a hit. On a hit: the first vector to `c`, the second to `e`;
 /// the fourth's `y` to `d`, and `f`, `g` and `h` get 0. Returns 1 on a hit, else 0. The sub-block init runs in the
 /// caller, at the original's frame.
-pub fn brake_wall_contact(
-    host: &mut impl WallSegmentHost,
-    mem: &mut Mem,
-    this: u32,
-    args: [u32; 8],
-) -> u32 {
+pub fn brake_wall_contact(host: &mut impl WallSegmentHost, mem: &mut Mem, this: u32, args: [u32; 8]) -> u32 {
     let [a, b, c, d, e, f, g, h] = args;
     let Some(out) = host.segment_hit(this, a, b) else {
         return 0;
