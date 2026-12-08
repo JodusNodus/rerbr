@@ -1,7 +1,7 @@
 //! Reading the textures a [`Stage`] uses: the stage `.ini` names, `TextureFilenameMap.dat`, the `*_textures.rbz`
 //! archives and loose folders, RSF fallbacks and texture packs.
 
-use super::mesh::{Image, Mesh, StageTexture};
+use super::mesh::{Image, Layer, Mesh, StageTexture};
 use super::{read, Error, InteractiveInstance, Stage, TextureName, TextureRef, TextureSet, Weather, WATER_STAND_IN};
 use crate::parallel::in_parallel_with;
 use rbr_formats::rbz::{self, ZipArchive};
@@ -191,6 +191,7 @@ impl Stage {
         }
         self.report.missing_textures = missing;
         self.report.fallback_textures = fallbacks;
+        repair_sky_tails(self);
         Ok(())
     }
 
@@ -229,6 +230,27 @@ impl Stage {
     }
 }
 
+/// Repairs the defective mip tails of the backdrop's loaded textures ([`crate::upscale::repair_mip_tail`]): the
+/// ones the sky layer's draws sample as texture 0 (`DrawState::textures[0]`, the `texture0` `backdrop_detail` reads
+/// its mean from). A texture the ground shares (Halenkovice's `FARsat.dds`) is repaired too; the rest keep their
+/// bytes, since only the backdrop reads the last mip.
+fn repair_sky_tails(stage: &mut Stage) {
+    let sky: BTreeSet<TextureRef> = stage
+        .meshes
+        .iter()
+        .filter(|mesh| mesh.layer == Layer::Sky)
+        .flat_map(|mesh| &mesh.draws)
+        .filter_map(|draw| draw.state.textures[0])
+        .collect();
+    for key in sky {
+        if let Some(Image::Dds(bytes)) = stage.textures.get_mut(&key).and_then(|texture| texture.image.as_mut()) {
+            if let Some(fixed) = crate::upscale::repair_mip_tail(bytes) {
+                *bytes = fixed;
+            }
+        }
+    }
+}
+
 /// An RSF stage's request (`track-157_o_textures\dry\new\ah1.dds`, the stage's prefix `own` being `track-157_`) in
 /// the stage's other variants' and weathers' folders: its own variant's other weathers first, then each other
 /// variant's. Ours, inferred from the files: RSF stages leave some textures in another variant's archive (157's `O`
@@ -258,8 +280,6 @@ pub(super) fn decode(set: TextureSet, bytes: Vec<u8>) -> Option<Image> {
             let bytes = dds::with_mips(&bytes).unwrap_or(bytes);
             // Ours: the stored chain completed (the game keeps the 4 levels the files hold).
             let bytes = crate::upscale::with_block_mips(&bytes).unwrap_or(bytes);
-            // Ours: a defective mip tail repaired (Halenkovice's backdrop 1x1, transparent black).
-            let bytes = crate::upscale::repair_mip_tail(&bytes).unwrap_or(bytes);
             let readable = dds::parse(&bytes).is_ok();
             readable.then_some(Image::Dds(bytes))
         }

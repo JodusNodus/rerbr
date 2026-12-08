@@ -510,8 +510,9 @@ pub fn with_block_mips(bytes: &[u8]) -> Option<Vec<u8>> {
 /// A block-compressed file whose tail of small levels went dark rebuilt from the level above: each of the last
 /// three levels the alpha-weighted box filter of the one above, re-encoded in the file's format over the level's own
 /// bytes (their sizes do not change, the header is untouched). `None` when it is plain RGBA or BC7, does not end at
-/// 1x1, holds under four levels or its tail matches its levels. Halenkovice's backdrop (`FARsat.dds`, a transparent
-/// black 1x1 under sound 8x8 and 4x4 levels) read white through `backdrop_detail`'s division by the last mip.
+/// 1x1, holds under four levels or its tail matches its levels. Applied in `Stage::load_textures` to the textures
+/// the sky layer draws as texture 0. Halenkovice's backdrop (`FARsat.dds`, a transparent black 1x1 under sound 8x8
+/// and 4x4 levels) read white through `backdrop_detail`'s division by the last mip.
 pub fn repair_mip_tail(bytes: &[u8]) -> Option<Vec<u8>> {
     let file = dds::parse(bytes).ok()?;
     if !matches!(file.format, Format::Dxt1 | Format::Dxt3 | Format::Dxt5) {
@@ -533,8 +534,8 @@ pub fn repair_mip_tail(bytes: &[u8]) -> Option<Vec<u8>> {
     let reference = sum as f32 / (rgba.len() as f32 * 3.0 / 4.0) / 255.0;
     let texel = rbr_image::dds_level_rgba(file.format, last.data, 1, 1);
     let luminance = (u32::from(texel[0]) + u32::from(texel[1]) + u32::from(texel[2])) as f32 / (3.0 * 255.0);
-    let dark = luminance < 0.5 * reference || luminance > 2.0 * reference;
-    if !dark || (luminance - reference).abs() <= 8.0 / 255.0 {
+    let off = luminance < 0.5 * reference || luminance > 2.0 * reference;
+    if !off || (luminance - reference).abs() <= 8.0 / 255.0 {
         return None;
     }
     let start = dds::header(bytes).ok()?.start;
