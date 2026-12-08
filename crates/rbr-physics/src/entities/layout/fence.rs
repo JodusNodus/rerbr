@@ -128,7 +128,9 @@ pub trait FenceSegmentCalls {
     fn springs_init_span(&mut self, segment: u32, count: u32, mem: u32) -> u32;
     fn bends_init(&mut self, segment: u32, count: u32, mem: u32) -> u32;
     fn pins_init(&mut self, segment: u32, count: u32, mem: u32) -> u32;
-    fn add_particle(&mut self, sp: u32, segment: u32, pos: u32, inv_mass: f32) -> u32;
+    /// `E90Seg::AddParticle`, a leaf run as the port: the particle from the position and the inverse mass.
+    /// `pos` is the dummy's position, three floats.
+    fn add_particle(&mut self, segment: u32, pos: Vec3, inv_mass: f32) -> u32;
     /// `E90Seg::AddPin`, a leaf run as the port: no stack pointer.
     fn add_pin(&mut self, segment: u32, particle: u32);
     /// `E90Seg::AddSpring`, a leaf run as the port: the post and span
@@ -142,23 +144,25 @@ pub trait FenceSegmentCalls {
 /// destructor iterators over the segments (0x78 bytes each, with `E90Seg::E90Seg` and `E90Seg::~E90Seg`), and
 /// `operator delete`. `sp` is the callee's entry esp.
 pub trait SegmentPoolCalls {
-    /// The impl holds the `Init` frame, which places every call but `release`
-    /// (the destroy path enters at another depth) at the original's depth.
+    /// The impl holds the `Init` frame, which places every call at the original's depth. `release` is split: the
+    /// `Init` path deletes at `-0x24`, the destroy path at `-0x20`.
     fn allocate(&mut self, size: u32) -> u32;
     fn construct_all(&mut self, segments: u32, count: u32);
     fn destroy_all(&mut self, segments: u32, count: u32);
-    fn release(&mut self, sp: u32, block: u32);
+    /// `operator delete` (0x70c260) of the `Init` path's owned block (its `-0x24` words).
+    fn release_init(&mut self, block: u32);
+    /// `operator delete` (0x70c260) of the destroy path's owned storage (its `-0x20` words).
+    fn release_destroy(&mut self, block: u32);
 }
 
 /// `E90SegPool::Init` (0x601270): `count` segments from `block` when it is given (the cursor after them), else an owned
 /// `new[]` array (its count in the word before the segments, each constructed; the cursor is 0). An owned array from
-/// before is destroyed and deleted first. `frame` is the entry esp.
+/// before is destroyed and deleted first. The impl holds the `Init` frame, which places each call.
 pub fn init_segment_pool(
     mem: &mut Mem,
     pool: u32,
     count: u32,
     block: u32,
-    frame: u32,
     calls: &mut impl SegmentPoolCalls,
 ) -> u32 {
     mem.set_u32(pool, 0);
@@ -166,7 +170,7 @@ pub fn init_segment_pool(
     let owned = mem.u32(pool + 0xc);
     if mem.u8(pool + 8) == 0 && owned != 0 {
         calls.destroy_all(owned, mem.u32(owned - 4));
-        calls.release(frame - 0x24, owned - 4);
+        calls.release_init(owned - 4);
         mem.set_u32(pool + 0xc, 0);
     }
     if count == 0 {
@@ -214,25 +218,25 @@ pub fn construct_segment(mem: &mut Mem, seg: u32) -> u32 {
 }
 
 /// `E90Seg::~E90Seg` (0x601030, thiscall, no args): the pools at +0x40, +0x30 and +0x20 emptied (their owned storage
-/// deleted), the table's words cleared (its storage is not deleted), then the particle pool emptied. `frame` is the
-/// entry esp; `release` is `operator delete`.
-pub fn destroy_segment(mem: &mut Mem, seg: u32, frame: u32, calls: &mut impl SegmentPoolCalls) {
+/// deleted), the table's words cleared (its storage is not deleted), then the particle pool emptied. The impl holds
+/// the destroy frame, which places each `release_destroy`.
+pub fn destroy_segment(mem: &mut Mem, seg: u32, calls: &mut impl SegmentPoolCalls) {
     for pool in SEG_POOLS {
-        empty_segment_pool(mem, seg + pool, frame - 0x20, calls);
+        empty_segment_pool(mem, seg + pool, calls);
     }
     for at in [0x10, 0x14, 0x18, 0x1c] {
         mem.set_u32(seg + at, 0);
     }
-    empty_segment_pool(mem, seg, frame - 0x20, calls);
+    empty_segment_pool(mem, seg, calls);
 }
 
 /// One pool of `~E90Seg`: count and capacity cleared, owned storage deleted.
-fn empty_segment_pool(mem: &mut Mem, pool: u32, sp: u32, calls: &mut impl SegmentPoolCalls) {
+fn empty_segment_pool(mem: &mut Mem, pool: u32, calls: &mut impl SegmentPoolCalls) {
     mem.set_u32(pool, 0);
     mem.set_u32(pool + 4, 0);
     let storage = mem.u32(pool + 0xc);
     if mem.u8(pool + 8) == 0 && storage != 0 {
-        calls.release(sp, storage);
+        calls.release_destroy(storage);
         mem.set_u32(pool + 0xc, 0);
     }
 }
@@ -248,14 +252,13 @@ fn reset_pool(mem: &mut Mem, pool: u32) {
 }
 
 /// `CFenceHandler::BuildPost` (0x602fe0). The pool operations and particle/spring builders remain calls to their
-/// original helpers; this ports the order, arguments, frame positions and pointer setup around those calls.
+/// original helpers; this ports the order and arguments around those calls. The particle positions are locals.
 pub fn build_fence_post(
     mem: &mut Mem,
     handler: u32,
     post: u32,
     dummy: u32,
     mut block: u32,
-    frame: u32,
     calls: &mut impl FenceSegmentCalls,
 ) -> u32 {
     let group = mem.u32(dummy + 0xb0);
@@ -297,23 +300,25 @@ pub fn build_fence_post(
     }
 
     let row_step = height / rows.wrapping_sub(1) as f32;
-    let p = frame - 0x18;
     for layer in 0..layers {
         for row in 0..rows {
-            mem.set_f32(p, mem.f32(dummy + 0x6c));
             let y = (1.0f32 - layer_step * layer as f32) - row as f32 * row_step;
-            mem.set_f32(p + 4, y + mem.f32(dummy + 0x70));
-            mem.set_f32(p + 8, mem.f32(dummy + 0x74));
-            calls.add_particle(frame - 0x40, post, p, 0.1);
+            calls.add_particle(
+                post,
+                Vec3 {
+                    x: mem.f32(dummy + 0x6c),
+                    y: y + mem.f32(dummy + 0x70),
+                    z: mem.f32(dummy + 0x74),
+                },
+                0.1,
+            );
         }
     }
-    mem.set_f32(p, mem.f32(dummy + 0x6c));
-    mem.set_f32(p + 4, mem.f32(dummy + 0x70) + 1.1f32);
-    mem.set_f32(p + 8, mem.f32(dummy + 0x74));
-    let top = calls.add_particle(frame - 0x40, post, p, 0.1);
+    let p = Vec3 { x: mem.f32(dummy + 0x6c), y: mem.f32(dummy + 0x70) + 1.1f32, z: mem.f32(dummy + 0x74) };
+    let top = calls.add_particle(post, p, 0.1);
     calls.add_pin(post, top);
-    let fixed_a = calls.add_particle(frame - 0x40, post, p, 0.0);
-    let fixed_b = calls.add_particle(frame - 0x40, post, dummy + 0x6c, 0.0);
+    let fixed_a = calls.add_particle(post, p, 0.0);
+    let fixed_b = calls.add_particle(post, Vec3::load(mem, dummy + 0x6c), 0.0);
     calls.add_spring(post, top, fixed_a, 1, 0.1);
     let spring = calls.add_spring(post, top, fixed_b, 0, 1.0);
     calls.add_fixed(post, spring);
@@ -327,8 +332,8 @@ pub fn build_fence_post(
     block
 }
 
-/// `CFenceHandler::BuildSpan` (0x6029b0). Its helper calls stay at the original entry ESP offsets; the span's
-/// particle grid and spring creation order follow the native loop.
+/// `CFenceHandler::BuildSpan` (0x6029b0). The span's particle grid and spring creation order follow the native
+/// loop; the particle positions are locals.
 #[allow(clippy::assign_op_pattern)] // preserve the original floating-point operand order
 pub fn build_fence_span(
     mem: &mut Mem,
@@ -338,7 +343,6 @@ pub fn build_fence_span(
     next: u32,
     dummy: u32,
     mut block: u32,
-    frame: u32,
     calls: &mut impl FenceSegmentCalls,
 ) -> u32 {
     let group = mem.u32(dummy + 0xb0);
@@ -368,7 +372,6 @@ pub fn build_fence_span(
     let dx = mem.f32(mem.u32(dummy + 0x64) + 0x6c) - mem.f32(dummy + 0x6c);
     let dz = mem.f32(mem.u32(dummy + 0x64) + 0x74) - mem.f32(dummy + 0x74);
     let row_step = 0.0f32 - height / rows.wrapping_sub(1) as f32;
-    let p = frame - 0x18;
     let mut last = 0u32;
     for layer in 0..layers {
         let mut x = mem.f32(dummy + 0x6c);
@@ -378,10 +381,11 @@ pub fn build_fence_span(
             z = z + dz * step;
             x = x + step * dx;
             for row in 0..rows {
-                mem.set_f32(p, x);
-                mem.set_f32(p + 4, row_step * row as f32 + y);
-                mem.set_f32(p + 8, z);
-                last = calls.add_particle(frame - 0xa8, span, p, 1.0);
+                last = calls.add_particle(
+                    span,
+                    Vec3 { x, y: row_step * row as f32 + y, z },
+                    1.0,
+                );
                 calls.add_pin(span, last);
             }
             y = dy + y;
@@ -446,7 +450,8 @@ pub fn build_fence_span(
 
 /// The D3DX normalise `E90Seg::Init` calls (`_D3DXVec3Normalize@8`, 0x627235, stdcall): `out = normalize(v)`.
 pub trait SegmentInitCalls {
-    fn normalize(&mut self, sp: u32, out: u32, v: u32);
+    /// `D3DXVec3Normalize` of the direction or the side: the unit vector, three floats. A leaf run as the port.
+    fn normalize(&mut self, v: Vec3) -> Vec3;
 }
 
 /// The up vector `E90Seg::Init` uses (0x16fc524), and the bit 0 of 0x16fc530 that says it is stored.
@@ -462,9 +467,8 @@ fn neighbour_position(mem: &Mem, dummy: u32, link: u32) -> u32 {
 }
 
 /// `E90Seg::Init` (0x605b60, thiscall on the segment with `dummy`, ret 4): the owner dummy and cleared links, then the
-/// plane through the dummy along the fence line. The direction and side are normalised in the frame, through the D3DX
-/// calls at the original's stack positions (their vectors are in memory, as the original leaves them).
-pub fn init_segment(mem: &mut Mem, seg: u32, dummy: u32, frame: u32, calls: &mut impl SegmentInitCalls) {
+/// plane through the dummy along the fence line. The direction and side are normalised as values.
+pub fn init_segment(mem: &mut Mem, seg: u32, dummy: u32, calls: &mut impl SegmentInitCalls) {
     mem.set_u32(seg + 0x50, dummy);
     mem.set_u32(seg + 0x54, 0);
     mem.set_u32(seg + 0x58, 0);
@@ -476,16 +480,9 @@ pub fn init_segment(mem: &mut Mem, seg: u32, dummy: u32, frame: u32, calls: &mut
     let up = Vec3::load(mem, SEGMENT_UP);
     let a = neighbour_position(mem, dummy, 0x68);
     let b = neighbour_position(mem, dummy, 0x64);
-    let dir_at = frame - 0x1c;
-    let side_at = frame - 0x28;
-    let sp = frame - 0x3c;
 
-    (Vec3::load(mem, b) - Vec3::load(mem, a)).store(mem, dir_at);
-    calls.normalize(sp, dir_at, dir_at);
-    let dir = Vec3::load(mem, dir_at);
-    dir.cross3(up).store(mem, side_at);
-    calls.normalize(sp, side_at, side_at);
-    let side = Vec3::load(mem, side_at);
+    let dir = calls.normalize(Vec3::load(mem, b) - Vec3::load(mem, a));
+    let side = calls.normalize(dir.cross3(up));
     let plane = fence_span::plane(side.cross3(dir), Vec3::load(mem, dummy + 0x6c));
     for (k, v) in plane.into_iter().enumerate() {
         mem.set_f32(seg + 0x68 + 4 * k as u32, v);
@@ -609,11 +606,10 @@ pub fn init_spring_table(mem: &mut Mem, tab: u32, n: u32, block: u32, calls: &mu
     cursor
 }
 
-/// `_D3DXVec3Normalize@8` (0x627235, stdcall, ret 8): `out = normalize(v)`, returning `out`. The thunk jumps to the SSE
-/// variant the game's dispatch picked (`Vec3::normalize_d3dx`).
-pub fn d3dx_vec3_normalize(mem: &mut Mem, out: u32, v: u32) -> u32 {
-    (Vec3::load(mem, v).normalize_d3dx()).store(mem, out);
-    out
+/// `_D3DXVec3Normalize@8` (0x627235, stdcall, ret 8): the unit vector of `v`, three floats. The thunk jumps to the
+/// SSE variant the game's dispatch picked (`Vec3::normalize_d3dx`). A leaf run as the port.
+pub fn d3dx_vec3_normalize(v: Vec3) -> Vec3 {
+    v.normalize_d3dx()
 }
 
 // The segment's pools as (count, data, element size): `Next()` raises the count and returns the slot of the old
@@ -633,14 +629,13 @@ fn next_slot(mem: &mut Mem, seg: u32, pool: (u32, u32, u32)) -> u32 {
 }
 
 /// `E90Seg::AddParticle` (0x605f30, thiscall, `ret 8`): the next particle takes `pos` as its position and old position,
-/// a zero force and `inv_mass`. Returns the particle.
-pub fn add_particle(mem: &mut Mem, seg: u32, pos: u32, inv_mass: f32) -> u32 {
+/// a zero force and `inv_mass`. Returns the particle. A leaf run as the port.
+pub fn add_particle(mem: &mut Mem, seg: u32, pos: Vec3, inv_mass: f32) -> u32 {
     let p = next_slot(mem, seg, SEG_PARTS);
-    for k in 0..3 {
-        let lane = mem.u32(pos + 4 * k);
-        mem.set_u32(p + 4 * k, lane);
-        mem.set_u32(p + 0xc + 4 * k, lane);
-        mem.set_f32(p + 0x18 + 4 * k, 0.0);
+    for (k, lane) in [pos.x, pos.y, pos.z].into_iter().enumerate() {
+        mem.set_f32(p + 4 * k as u32, lane);
+        mem.set_f32(p + 0xc + 4 * k as u32, lane);
+        mem.set_f32(p + 0x18 + 4 * k as u32, 0.0);
     }
     mem.set_f32(p + 0x24, inv_mass);
     p

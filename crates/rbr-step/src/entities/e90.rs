@@ -1,7 +1,7 @@
 //! `E90Group`'s build (0x601270-0x602fe0): the segment, particle, spring, pin and bend pools.
 
 use rbr_physics::entities::layout;
-
+use rbr_physics::math::vec::Vec3;
 use rbr_physics::mem::Mem;
 
 use crate::enter;
@@ -19,7 +19,7 @@ impl E90BuildHost<'_> {
     fn build_post_at(&mut self, sp: u32, handler: u32, segment: u32, dummies: u32, mem: u32) -> u32 {
         let esp = enter(self.host, &mut self.mem, sp, &[segment, dummies, mem]);
         let mut calls = E90SegmentHost { host: self.host, mem: self.mem.clone(), frame: esp };
-        layout::build_fence_post(&mut self.mem, handler, segment, dummies, mem, esp, &mut calls)
+        layout::build_fence_post(&mut self.mem, handler, segment, dummies, mem, &mut calls)
     }
 }
 
@@ -36,7 +36,6 @@ impl rbr_physics::entities::layout::FenceGroupCalls for E90BuildHost<'_> {
             pool,
             count,
             mem,
-            esp,
             &mut E90SegPoolHost { host: self.host, frame: esp },
         )
     }
@@ -54,12 +53,12 @@ impl rbr_physics::entities::layout::FenceGroupCalls for E90BuildHost<'_> {
     fn build_span(&mut self, handler: u32, span: u32, prev: u32, post: u32, dummy: u32, mem: u32) -> u32 {
         let esp = enter(self.host, &mut self.mem, self.frame - 0x40, &[span, prev, post, dummy, mem]);
         let mut calls = E90SegmentHost { host: self.host, mem: self.mem.clone(), frame: esp };
-        layout::build_fence_span(&mut self.mem, handler, span, prev, post, dummy, mem, esp, &mut calls)
+        layout::build_fence_span(&mut self.mem, handler, span, prev, post, dummy, mem, &mut calls)
     }
 }
 
-/// The `Init` frame, which places the calls but `release`. On the destroy
-/// path the frame is unused (`release` keeps its stack pointer).
+/// The `Init` frame, which places each call at the original's depth. `release` is split: the `Init` path at `-0x24`,
+/// the destroy path at `-0x20`.
 struct E90SegPoolHost<'a> {
     host: &'a dyn Host,
     frame: u32,
@@ -87,7 +86,17 @@ impl rbr_physics::entities::layout::SegmentPoolCalls for E90SegPoolHost<'_> {
         self.host.call_at(self.frame - 0x30, VECTOR_DTOR, 0, &[segments, SEG_SIZE, count, SEG_DTOR]);
     }
 
-    fn release(&mut self, sp: u32, block: u32) {
+    fn release_init(&mut self, block: u32) {
+        self.release_at(self.frame - 0x24, block)
+    }
+
+    fn release_destroy(&mut self, block: u32) {
+        self.release_at(self.frame - 0x20, block)
+    }
+}
+
+impl E90SegPoolHost<'_> {
+    fn release_at(&mut self, sp: u32, block: u32) {
         self.host.call_at(sp, DELETE, 0, &[block]);
     }
 }
@@ -100,7 +109,7 @@ pub(super) fn e90_seg_ctor_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Declin
 
 /// thiscall, no args, `ret 0`: `E90Seg::~E90Seg` (0x601030), the pools emptied and their owned storage deleted.
 pub(super) fn e90_seg_dtor_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    layout::destroy_segment(&mut ctx.mem, r.ecx, r.esp, &mut E90SegPoolHost { host: ctx.host, frame: r.esp });
+    layout::destroy_segment(&mut ctx.mem, r.ecx, &mut E90SegPoolHost { host: ctx.host, frame: r.esp });
     Ok(Return::void(0, 0))
 }
 
@@ -108,8 +117,9 @@ impl E90SegmentHost<'_> {
     /// `E90Seg::Init` (0x605b60) entered at `sp`.
     fn init_at(&mut self, sp: u32, segment: u32, dummy: u32) {
         let esp = enter(self.host, &mut self.mem, sp, &[dummy]);
-        let mut calls = E90SegInitHost { host: self.host, mem: self.mem.clone() };
-        layout::init_segment(&mut self.mem, segment, dummy, esp, &mut calls);
+        let mut calls = E90SegInitHost { host: self.host };
+        layout::init_segment(&mut self.mem, segment, dummy, &mut calls);
+        let _ = esp;
     }
 
     /// `E90PartPool::Init` (0x6026a0) entered at `sp`.
@@ -171,7 +181,7 @@ impl rbr_physics::entities::layout::FenceSegmentCalls for E90SegmentHost<'_> {
         layout::init_pin_pool(&mut self.mem, segment, count, mem, &mut E90PoolHost { host: self.host, frame: esp })
     }
 
-    fn add_particle(&mut self, _sp: u32, segment: u32, pos: u32, inv_mass: f32) -> u32 {
+    fn add_particle(&mut self, segment: u32, pos: Vec3, inv_mass: f32) -> u32 {
         self.host.ran_direct();
         layout::add_particle(&mut self.mem, segment, pos, inv_mass)
     }
@@ -207,13 +217,12 @@ pub(super) fn build(host: &dyn Host, mem: &mut Mem, sp: u32, group: u32) {
 /// The D3DX normalise is a leaf called with exactly its words: run here as a run counted.
 struct E90SegInitHost<'a> {
     host: &'a dyn Host,
-    mem: Mem,
 }
 
 impl rbr_physics::entities::layout::SegmentInitCalls for E90SegInitHost<'_> {
-    fn normalize(&mut self, _sp: u32, out: u32, v: u32) {
+    fn normalize(&mut self, v: Vec3) -> Vec3 {
         self.host.ran_direct();
-        layout::d3dx_vec3_normalize(&mut self.mem, out, v);
+        layout::d3dx_vec3_normalize(v)
     }
 }
 
