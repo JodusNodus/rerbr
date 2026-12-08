@@ -275,7 +275,7 @@ fn by_address(mem: &Mem, addr: u32) -> Option<StandIn> {
         VECTOR_CTOR => StandIn::VectorCtor,
         VECTOR_DTOR => StandIn::VectorDtor,
         _ if addr == mem.u32(QUERY_PERFORMANCE_COUNTER) => StandIn::Counter,
-        _ if Some(addr) == crate::ngp::at(crate::ngp::OPERATOR_NEW) => StandIn::Allocate,
+        _ if Some(addr) == crate::ngp::at(crate::engine_driveline::OPERATOR_NEW) => StandIn::Allocate,
         _ => return None,
     })
 }

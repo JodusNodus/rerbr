@@ -701,7 +701,7 @@ pub enum Brake {
     /// `--brake-abs K`: a per-wheel ABS, the full pedal with each wheel's pressure scaled (`scale`, FL FR RL RR, 0-1)
     /// so its slip ratio from free rolling holds near `target` (`ABS_LIFT`, `ABS_BAND`, `ABS_DUMP`, `ABS_APPLY`).
     /// `free` sums each wheel's free-rolling |ωR| / v over the lift, `lift` counts its steps. The scales go to the
-    /// brake step through `rbr_step::ngp::set_brake_scale` (NGP cars only).
+    /// brake step through `rbr_step::engine_driveline::set_brake_scale` (NGP cars only).
     Abs { target: f32, scale: [f32; 4], free: [f32; 4], lift: u32 },
 }
 

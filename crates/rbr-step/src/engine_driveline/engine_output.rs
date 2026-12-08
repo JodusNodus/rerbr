@@ -6,11 +6,11 @@ use rbr_physics::engine_driveline::layout::{self, with_worker, EngineObjects, En
 use rbr_physics::engine_driveline::starter;
 use rbr_physics::mem::Mem;
 
-use crate::engine_driveline::{on_drive_in, on_engine};
+use super::{on_drive_in, on_engine};
 use crate::{Ctx, Decline, Host, Regs, Return};
 
-use super::address::{at, WALL_CLOCK};
-use super::f;
+use crate::ngp::{at, WALL_CLOCK};
+use crate::ngp::f;
 use crate::car_body::apply_atmosphere;
 
 /// NGP's starter, the rewrite of `CDrive::M6C90` that `Step1E0` calls at `0x50a25c`.

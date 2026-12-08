@@ -1,8 +1,6 @@
 //! NGP's per-car tuning words in its `.data`, read the way the ports tune themselves.
 
-use rbr_physics::car_body::atmosphere::Atmosphere;
 use rbr_physics::car_body::layout::slot as car_slot;
-use rbr_physics::engine_driveline::layout::EngineTuning;
 use rbr_physics::mem::Mem;
 use rbr_physics::tyre::heat_transfer::{Airflow, TyreShape, TyreThermal};
 use rbr_physics::tyre::layout::{
@@ -14,16 +12,11 @@ use rbr_physics::wheel::layout::{slot, ProbeTuning, WheelTuning};
 use crate::{Ctx, Host};
 
 use super::address::at;
-use super::{data_f32, SPLIT};
+use super::data_f32;
 
 /// NGP's per-car load thresholds of the wheel step (`10172f58`, `10172f5c`, `10172f60`; `wheel_step`).
 pub(crate) fn step_slip(ctx: &Ctx) -> [f32; 3] {
     [0x1017_2f58, 0x1017_2f5c, 0x1017_2f60].map(|a| data_f32(ctx, a))
-}
-
-/// The scale of `Step1E0`'s clutch input: NGP's per-car `10171aa4` (1.02's is 900).
-pub(crate) fn clutch_scale(ctx: &Ctx) -> f32 {
-    data_f32(ctx, 0x1017_1aa4)
 }
 
 /// The VCU's shift cooldown, launch rpm and launch clutch band: NGP's per-car `10172db0`, `10172db4`, `10171ae4`,
@@ -37,26 +30,6 @@ pub(crate) fn vcu_tuning(ctx: &Ctx) -> rbr_physics::vcu::layout::Tuning {
         clutch_to: d(0x1017_2338),
         clutch_slope: d(0x1017_67c4),
         cut_margin: d(0x1017_1ab4),
-    }
-}
-
-/// The engine stage's air and tuning words: NGP's `.data`.
-pub(crate) fn engine_tuning(ctx: &Ctx) -> EngineTuning {
-    let d = |a| data_f32(ctx, a);
-    EngineTuning {
-        air: Atmosphere {
-            temperature: d(0x1017_1adc),
-            pressure: d(0x1017_1ad8),
-            density: d(0x1017_1ae0),
-            inv_pressure: d(0x1017_67c8),
-            pressure_115: d(0x1017_67cc),
-            pressure_0987: d(0x1017_67d0),
-        },
-        band: [d(0x1017_1ac4), d(0x1017_1ac8)],
-        rev_gate: [d(0x1017_1aa8), d(0x1017_1aac), d(0x1017_1ab0)],
-        misfire_speed: d(0x1017_1ab8),
-        misfire_heat: d(0x1017_1ac0),
-        stall_speed: d(0x1017_1abc),
     }
 }
 
@@ -102,12 +75,6 @@ pub(crate) fn thermal_in(host: &dyn Host, m: &Mem, scratch: u32) -> TyreThermal 
 pub(crate) fn damper_step(mem: &Mem) -> rbr_physics::spring_damper::NgpStep {
     let word = |addr| mem.f32(at(addr).expect("hooked only with NGP"));
     rbr_physics::spring_damper::NgpStep { fade_threshold: word(0x1017_2ca8), fade_scale: word(0x1017_2cac) }
-}
-
-/// NGP's axle split for `M9BC0`'s leaves: under NGP `M9BC0` runs only from NGP's trampoline, and its calls of `M5FE0`
-/// and `M6260` go to NGP's rewrites.
-pub(crate) fn drive_split(ctx: &Ctx) -> f32 {
-    data_f32(ctx, SPLIT)
 }
 
 /// NGP's per-car wheel constants (`10171300`, `10171304`, `10171308`; the last NGP also writes into the ground
