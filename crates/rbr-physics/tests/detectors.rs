@@ -37,8 +37,8 @@ impl Script {
 }
 
 impl DetectorHost for Script {
-    fn collision_grid(&mut self, sp: u32, entity: u32) -> u32 {
-        self.call("118", Some(sp), &[entity]);
+    fn entity_grid(&mut self, entity: u32) -> u32 {
+        self.call("118", None, &[entity]);
         self.grid
     }
     fn grid_active(&mut self, entity: u32) -> u32 {
@@ -395,13 +395,13 @@ fn giant_detector_combines_the_box_and_responds() {
     mem.set_u32(det + 4, BODY);
     mem.set_u32(det + 0x3c, 7);
     let mut host = Script::new(0);
-    layout::giant_penetration_detect(&mut mem, &mut host, det, other, ENTRY);
+    layout::giant_penetration_detect(&mut mem, &mut host, det, other);
     // No grid on the owner: the second gate ends it.
     assert_eq!(host.names(), ["118"]);
     let grid = 0x0330_0000;
     block(&mut mem, grid, 0x700);
     let mut host = Script::new(grid);
-    layout::giant_penetration_detect(&mut mem, &mut host, det, other, ENTRY);
+    layout::giant_penetration_detect(&mut mem, &mut host, det, other);
     assert_eq!(host.names(), ["118", "118", "excl", "110", "boxes", "overlaps", "pair", "clear", "clear"]);
     let pair = host.log.iter().find(|c| c.0 == "pair").unwrap();
     assert_eq!(pair, &("pair", None, vec![BODY, other, 7]));
@@ -419,7 +419,7 @@ fn l1_penetration_detector_builds_a_giant_detector_per_entity() {
     mem.set_u32(STATE + 0x470, listed);
     let mut host = Script::new(0);
     host.cells_out = [0x0330_0000, 0, 0, 0];
-    layout::l1_penetration_detect(&mut mem, &mut host, det, other, ENTRY);
+    layout::l1_penetration_detect(&mut mem, &mut host, det, other);
     let lo = [(-1.0f32).to_bits(), (-1.0f32).to_bits(), (-1.0f32).to_bits(), 0];
     let hi = [(1.0f32).to_bits(), (1.0f32).to_bits(), (1.0f32).to_bits(), 0];
     assert_eq!(host.names(), ["118", "10c", "120", "ctor", "cells", "notify", "detect", "walk", "clear"]);
@@ -452,7 +452,7 @@ fn l1_collision_detector_fills_an_l2_detector() {
     mem.set_u32(BODY + 0x10, second);
     mem.set_u8(BODY + 0x60, 0x40);
     let mut host = Script::new(0);
-    layout::l1_collision_detect(&mut mem, &mut host, det, other, ENTRY);
+    layout::l1_collision_detect(&mut mem, &mut host, det, other);
     assert_eq!(
         host.names(),
         ["118", "10c", "old_ops", "ops", "120", "ctor", "cells", "detect", "walk", "clear", "clear"]
@@ -505,13 +505,13 @@ fn detectors_stop_at_a_disabled_grid() {
     mem.set_u32(grid + 0x67c, 1);
     mem.set_u32(det + 4, BODY);
     let mut host = Script::new(grid);
-    layout::l1_penetration_detect(&mut mem, &mut host, det, other, ENTRY);
-    layout::l1_collision_detect(&mut mem, &mut host, det, other, ENTRY);
+    layout::l1_penetration_detect(&mut mem, &mut host, det, other);
+    layout::l1_collision_detect(&mut mem, &mut host, det, other);
     assert_eq!(host.names(), ["118", "118"]);
     let mut host = Script::new(grid);
-    layout::giant_penetration_detect(&mut mem, &mut host, det, BODY, ENTRY);
+    layout::giant_penetration_detect(&mut mem, &mut host, det, BODY);
     assert!(host.log.is_empty());
-    layout::giant_penetration_detect(&mut mem, &mut host, det, other, ENTRY);
+    layout::giant_penetration_detect(&mut mem, &mut host, det, other);
     assert_eq!(host.names(), ["118", "118"]);
 }
 
@@ -545,7 +545,7 @@ fn l2_penetration_responds_on_the_owner_then_on_the_other() {
         mem.set_f32(det + 0x20 + 4 * i, 5.0);
     }
     let mut host = Script::new(0);
-    layout::l2_penetration_detect(&mut mem, &mut host, det, other, ENTRY);
+    layout::l2_penetration_detect(&mut mem, &mut host, det, other);
     assert_eq!(host.names(), ["118", "excl", "110", "120", "owner", "other", "clear", "clear"]);
     let at = |i: usize| (host.log[i].1, host.log[i].2.clone());
     assert_eq!(at(3), (None, vec![other, BoxOut::L2Pen as u32]));
@@ -556,7 +556,7 @@ fn l2_penetration_responds_on_the_owner_then_on_the_other() {
     // The owner's response answers nonzero: no response from the other, the owner's ops are cleared.
     let mut host = Script::new(0);
     host.d0_answer = 1;
-    layout::l2_penetration_detect(&mut mem, &mut host, det, other, ENTRY);
+    layout::l2_penetration_detect(&mut mem, &mut host, det, other);
     assert_eq!(host.names(), ["118", "excl", "110", "120", "owner", "clear"]);
 }
 
@@ -575,7 +575,7 @@ fn e46_l2_runs_both_sides_in_the_original_order() {
     mem.set_u32(det + 0x20, 0x77);
     mem.set_u32(det + 0x24, 0x78);
     let mut host = Script::new(grid);
-    layout::l2_collision_detect(&mut mem, &mut host, det, other, ENTRY);
+    layout::l2_collision_detect(&mut mem, &mut host, det, other);
     assert_eq!(
         host.names(),
         ["110", "excl", "118", "ov", "half1", "118", "half2", "clear", "clear", "clear", "clear"]

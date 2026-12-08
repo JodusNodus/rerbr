@@ -79,7 +79,7 @@ pub enum GridOps {
 /// C++ names them by their vtable offset; their meanings are not all known).
 pub trait DetectorHost {
     /// Slot 0x118: the entity's collision grid, 0 for none (name ours).
-    fn collision_grid(&mut self, sp: u32, entity: u32) -> u32;
+    fn entity_grid(&mut self, entity: u32) -> u32;
     /// Slot 0x110 (`CBody::Vf110`: its grid is active) and slot 0x10c (`CBody::Vf10C`: it has a grid), the gates the
     /// detectors test (nonzero passes).
     fn grid_active(&mut self, entity: u32) -> u32;

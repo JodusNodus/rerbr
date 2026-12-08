@@ -113,8 +113,9 @@ impl Detectors<'_> {
     }
 }
 
-impl DetectorHost for Detectors<'_> {
-    fn collision_grid(&mut self, sp: u32, entity: u32) -> u32 {
+impl Detectors<'_> {
+    /// Slot 0x118 at `sp`: the entity's collision grid, read from the image for bodies.
+    fn grid_at(&mut self, sp: u32, entity: u32) -> u32 {
         // A body's (the probes ask each body in their cells twice) is read here.
         // An entity's without a grid (`CEntity::Vf118`) is 0.
         let target = vslot(&self.mem, entity, 0x118);
@@ -125,6 +126,13 @@ impl DetectorHost for Detectors<'_> {
             };
         }
         self.slot(sp, entity, 0x118, &[])
+    }
+}
+
+impl DetectorHost for Detectors<'_> {
+    fn entity_grid(&mut self, entity: u32) -> u32 {
+        let b = self.detector_frame();
+        self.grid_at(b - 4, entity)
     }
 
     fn grid_active(&mut self, entity: u32) -> u32 {
@@ -216,7 +224,7 @@ impl DetectorHost for Detectors<'_> {
         let b = self.detector_frame();
         let identity = self.mem.u32(ROOT_IDENTITY);
         let frame = self.transform(b - 8, entity);
-        let grid = self.collision_grid(b - 0xc, entity);
+        let grid = self.grid_at(b - 0xc, entity);
         self.grid_ops(b - 0x10, record, grid, frame, identity);
     }
 
@@ -224,11 +232,11 @@ impl DetectorHost for Detectors<'_> {
         let b = self.detector_frame();
         let a = self.second_transform(b - 4, owner);
         let inner = self.second_transform(b - 8, other);
-        let gate = self.collision_grid(b - 0xc, other);
+        let gate = self.grid_at(b - 0xc, other);
         self.grid_ops(b - 0x10, b + 0x10, gate, inner, a);
         let b30 = self.transform(b - 4, owner);
         let inner2 = self.transform_with(b - 8, other, b30);
-        let gate2 = self.collision_grid(b - 0xc, other);
+        let gate2 = self.grid_at(b - 0xc, other);
         self.grid_ops(b - 0x10, b + 0xd70, gate2, inner2, b30);
         self.body_pairs(detector, other, owner, b + 0x10, b + 0xd70);
     }
@@ -261,11 +269,11 @@ impl DetectorHost for Detectors<'_> {
         let b = self.detector_frame();
         let other_frame = self.second_transform(b - 4, other);
         let frame = self.second_transform(b - 8, owner);
-        let grid = self.collision_grid(b - 0xc, owner);
+        let grid = self.grid_at(b - 0xc, owner);
         self.grid_ops(b - 0x10, b + 0x6f0, grid, frame, other_frame);
         let other_frame = self.transform(b - 4, other);
         let frame = self.transform(b - 8, owner);
-        let grid = self.collision_grid(b - 0xc, owner);
+        let grid = self.grid_at(b - 0xc, owner);
         self.grid_ops(b - 0x10, b + 0x40, grid, frame, other_frame);
         self.min_max(b - 0x10, b + 0x6f0, b + 0x40, b + 0x30, b + 0x20);
         (Vec4::load(&self.mem, b + 0x30), Vec4::load(&self.mem, b + 0x20))
@@ -392,7 +400,7 @@ impl DetectorHost for Detectors<'_> {
         let b = self.detector_frame();
         let identity = self.mem.u32(ROOT_IDENTITY);
         let frame = self.second_transform(b - 8, other);
-        let grid = self.collision_grid(b - 0xc, other);
+        let grid = self.grid_at(b - 0xc, other);
         self.grid_ops(b - 0x10, b + 0x730, grid, frame, identity);
     }
 
@@ -400,7 +408,7 @@ impl DetectorHost for Detectors<'_> {
         let b = self.detector_frame();
         let identity = self.mem.u32(ROOT_IDENTITY);
         let frame = self.transform(b - 8, other);
-        let grid = self.collision_grid(b - 0xc, other);
+        let grid = self.grid_at(b - 0xc, other);
         self.grid_ops(b - 0x10, b + 0x80, grid, frame, identity);
     }
 
@@ -469,7 +477,7 @@ impl DetectorHost for Detectors<'_> {
         let b = self.detector_frame();
         let ignored30 = self.transform(b - 4, other);
         let pad30 = self.transform(b - 8, owner);
-        let grid = self.collision_grid(b - 0xc, owner);
+        let grid = self.grid_at(b - 0xc, owner);
         self.grid_ops(b - 0x10, b + 0x700, grid, pad30, ignored30);
         self.mem.set_u32(b + 0x18, b + 0x700);
         self.mem.set_u32(b + 0x18 + 4, other);
@@ -480,7 +488,7 @@ impl DetectorHost for Detectors<'_> {
         let b = self.detector_frame();
         let pad30 = self.transform(b - 4, owner);
         let other30 = self.transform(b - 8, other);
-        let grid = self.collision_grid(b - 0xc, other);
+        let grid = self.grid_at(b - 0xc, other);
         self.grid_ops(b - 0x10, b + 0x50, grid, other30, pad30);
         self.mem.set_u32(b + 0x20, b + 0x50);
         self.mem.set_u32(b + 0x20 + 4, owner);
@@ -570,7 +578,7 @@ const NOTIFY_FILTERED: u32 = 0x4e0080;
 /// thiscall `(other)`: `CL2GiganticPenetrationDetector::Vf04`.
 pub(super) fn giant_vf04(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let mut calls = Detectors::with_frame(ctx, r.esp, layout::GIANT_LOCALS);
-    layout::giant_penetration_detect(&mut ctx.mem, &mut calls, r.ecx, r.stack[0], r.esp);
+    layout::giant_penetration_detect(&mut ctx.mem, &mut calls, r.ecx, r.stack[0]);
     Ok(Return::void(0, 4))
 }
 
@@ -589,21 +597,21 @@ pub(crate) fn detector_vf04(target: u32) -> Option<crate::BindingFn> {
 /// thiscall `(other)`: `CL2PenetrationDetector::Vf04`.
 pub(super) fn penetration_vf04(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let mut calls = Detectors::with_frame(ctx, r.esp, layout::L2PEN_LOCALS);
-    layout::l2_penetration_detect(&mut ctx.mem, &mut calls, r.ecx, r.stack[0], r.esp);
+    layout::l2_penetration_detect(&mut ctx.mem, &mut calls, r.ecx, r.stack[0]);
     Ok(Return::void(0, 4))
 }
 
 /// thiscall `(other)`: `E46L2Detector::Vf04`.
 pub(super) fn e46_l2_vf04(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let mut calls = Detectors::with_frame(ctx, r.esp, layout::L2COLL_LOCALS);
-    layout::l2_collision_detect(&mut ctx.mem, &mut calls, r.ecx, r.stack[0], r.esp);
+    layout::l2_collision_detect(&mut ctx.mem, &mut calls, r.ecx, r.stack[0]);
     Ok(Return::void(0, 4))
 }
 
 /// thiscall `(other)`: `E46L1PenDetector::Vf04`.
 pub(super) fn l1_pen_vf04(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let mut calls = Detectors::with_frame(ctx, r.esp, layout::L1PEN_LOCALS);
-    layout::l1_penetration_detect(&mut ctx.mem, &mut calls, r.ecx, r.stack[0], r.esp);
+    layout::l1_penetration_detect(&mut ctx.mem, &mut calls, r.ecx, r.stack[0]);
     Ok(Return::void(0, 4))
 }
 
@@ -619,7 +627,7 @@ pub(super) fn kernel_5bd0(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 /// thiscall `(other)`: `CL1CollisionDetector::Vf04`.
 pub(super) fn l1_collision_vf04(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let mut calls = Detectors::with_frame(ctx, r.esp, layout::L1COLL_LOCALS);
-    layout::l1_collision_detect(&mut ctx.mem, &mut calls, r.ecx, r.stack[0], r.esp);
+    layout::l1_collision_detect(&mut ctx.mem, &mut calls, r.ecx, r.stack[0]);
     Ok(Return::void(0, 4))
 }
 
