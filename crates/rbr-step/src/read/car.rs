@@ -72,3 +72,37 @@ pub fn wheel_speeds(runner: &Runner) -> [f32; 4] {
     let car = mem.u32(CAR_PTR);
     crate::wheel::wheel_speeds(runner, mem, car)
 }
+
+/// The poll's image inputs: whether the car is missing, the VCU's enable
+/// word and the drive's gear in use, each already resolved with the held
+/// typed state where it holds them (same `with_held` semantics as the
+/// standalone's previous `poll`: unheld image, no lowering).
+pub struct PollState {
+    pub car_missing: bool,
+    pub vcu_enabled: u32,
+    pub gear_in_use: u32,
+}
+
+/// The VCU and drive words for the input poll. Uses the unheld image, as
+/// before, with no new offsets (all addresses via layout helpers).
+pub fn poll_state(runner: &Runner) -> PollState {
+    use rbr_physics::car_body::layout::{drive_at, scratch_at};
+    use rbr_physics::engine_driveline::layout::{DriveObjects, DriveState};
+    use rbr_physics::vcu::layout::ScratchObj;
+    let mem = runner.unheld_image();
+    let car = mem.u32(CAR_PTR);
+    if car == 0 {
+        return PollState { car_missing: true, vcu_enabled: 0, gear_in_use: 0 };
+    }
+    let scratch = scratch_at(car);
+    let vcu_enabled = runner
+        .with_held(|t| t.car.vcu.is(scratch).then(|| t.car.vcu.unit.get().scratch.vcu_enabled))
+        .flatten()
+        .unwrap_or_else(|| ScratchObj::vcu_enabled.load(mem, scratch));
+    let state = DriveObjects::at(mem, drive_at(car)).state;
+    let gear_in_use = runner
+        .with_held(|t| (t.car.drive.image.state == state).then(|| t.car.drive.typed.borrow().state.gear as u32))
+        .flatten()
+        .unwrap_or_else(|| DriveState::load(mem, state).gear as u32);
+    PollState { car_missing: false, vcu_enabled, gear_in_use }
+}
