@@ -98,7 +98,7 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 | ReRBR replays (`.rrp`), history and video export | done (ours) | playback re-simulates logged frames; requires the drive's build, install and profile (the setup is kept beside the replay, `.rrp.setup`); `viewer --replay FILE --screenshot PNG --at N` draws the Nth answer headless (the replay runs `--replay-pace free`, not lockstep's `--frames -`) |
 | Original replays (`.rpl`), replay cameras and filters | out | - |
 | Ghost car (1.02; RSF ghosts not supported) | done | best-ghost store; original run: a ghost with a penalty |
-| NGP UDP telemetry (`--telemetry-udp`, [ngp.md](ngp.md#udp-telemetry)) | done | NGP's own packets not captured for a field-by-field compare; per frame after the step (NGP: per substep before it); no mph |
+| NGP UDP telemetry (`--telemetry-udp`, [ngp.md](ngp.md#udp-telemetry)) | done | equal to NGP 7.5.779's own packets field by field on four RSF sessions, throttle, brake and steering among them (handbrake and clutch were 0 in every session); `totalSteps` one less; per frame after the step (NGP: per substep before it); no mph |
 
 ## Input
 
@@ -127,6 +127,14 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
   against the recordings. Proposed order, not yet agreed: finish the structure refactor under the original as
   oracle, then pin our own run as the oracle (as the brush profiles are pinned), then deviate one named change at a
   time.
+- 2026-12-08 (user): the memory image is not kept: the goal is a modern game system. The physics' state lives in
+  Rust structs that own their parts (a car with its wheels, drive, engine and VCU; the world's bodies and props as
+  Rust collections), functions call each other directly, and presentation reads that state through a read API, not
+  the image. The recordings stay the oracle (the gate); "every non-stack word of the image equal" was a refactoring
+  check and goes subsystem by subsystem as its image goes. Order: the car first (its state is typed and held
+  already: readers off `Runner::image()`, direct calls, then built from the game's files without an image), then
+  the entity world (dispatch by kind in Rust, collision grids, pools and lists as collections), then `Mem`, the
+  bindings by address and the `layout` modules ([physics.md](physics.md), "Store seam").
 - 2026-12-08 (user): NGP is the only physics path. The physics is built as one codebase, 1.02's functions with
   NGP's changes in place, not as 1.02 with NGP beside it: code that only runs on a 1.02 image without NGP (the
   `is_ngp()` branches, the stock tuning values, the fallbacks to 1.02's bindings) is removed as it is met
