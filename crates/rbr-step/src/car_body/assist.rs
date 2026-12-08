@@ -101,18 +101,19 @@ pub(crate) fn assist_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, words
 pub(super) fn vf158x(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     struct Calls<'a> {
         host: &'a dyn Host,
+        entry: u32,
     }
     impl car::layout::CarSoftenCalls for Calls<'_> {
-        fn entity_name(&mut self, _mem: &Mem, target: u32, sp: u32, car: u32) {
-            self.host.call_at(sp, target, car, &[]);
+        fn entity_name(&mut self, _mem: &Mem, target: u32, car: u32) {
+            self.host.call_at(self.entry - 8, target, car, &[]);
         }
 
-        fn solid_soften(&mut self, _mem: &mut Mem, sp: u32, car: u32) -> u32 {
-            self.host.call_at(sp, 0x52c030, car, &[]).eax
+        fn solid_soften(&mut self, _mem: &mut Mem, car: u32) -> u32 {
+            self.host.call_at(self.entry, 0x52c030, car, &[]).eax
         }
     }
-    let mut calls = Calls { host: ctx.host };
-    let eax = car::layout::car_soften(&mut calls, &mut ctx.mem, r.ecx, r.esp);
+    let mut calls = Calls { host: ctx.host, entry: r.esp };
+    let eax = car::layout::car_soften(&mut calls, &mut ctx.mem, r.ecx);
     Ok(Return::void(eax, 0))
 }
 

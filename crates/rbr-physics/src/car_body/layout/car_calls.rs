@@ -154,21 +154,21 @@ pub fn outside_assistance<S: CarStore>(
 }
 
 /// The two calls in `CCar::Vf158x`: slot 0 on the car (the name getter, `CEntity::Vf00`) and the tail-call to the solid's
-/// slot 86 (`CSolid::E43Vf158`, `rigid_body::layout::solid_soften`).
+/// slot 86 (`CSolid::E43Vf158`, `rigid_body::layout::solid_soften`). The impl holds the soften's entry esp; the name
+/// enters 8 bytes below it, the solid's soften at it.
 pub trait CarSoftenCalls<S = Mem> {
-    fn entity_name(&mut self, mem: &S, target: u32, sp: u32, car: u32);
-    fn solid_soften(&mut self, mem: &mut S, sp: u32, car: u32) -> u32;
+    fn entity_name(&mut self, mem: &S, target: u32, car: u32);
+    fn solid_soften(&mut self, mem: &mut S, car: u32) -> u32;
 }
 
 const APP_ROOT_FLAG: u32 = 0x0165_9B68;
 
-/// `CCar::Vf158x` (0x4e5ee0; name ours: the car's soften): call the car's slot 0, set the app-root flag, then tail-call `CSolid::E43Vf158` with the
-/// original entry stack pointer.
-pub fn car_soften<S: CarStore>(calls: &mut impl CarSoftenCalls<S>, mem: &mut S, car: u32, entry: u32) -> u32 {
+/// `CCar::Vf158x` (0x4e5ee0; name ours: the car's soften): call the car's slot 0, set the app-root flag, then tail-call `CSolid::E43Vf158`.
+pub fn car_soften<S: CarStore>(calls: &mut impl CarSoftenCalls<S>, mem: &mut S, car: u32) -> u32 {
     let target = mem.u32(mem.u32(car));
-    calls.entity_name(mem, target, entry - 8, car);
+    calls.entity_name(mem, target, car);
     mem.set_u32(APP_ROOT_FLAG, 1);
-    calls.solid_soften(mem, entry, car)
+    calls.solid_soften(mem, car)
 }
 
 /// `E34_RetireA` (0x4e8fa0, `__fastcall` on the car, no args): the retire emit with the code 3 (its local, the word at
