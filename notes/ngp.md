@@ -72,7 +72,10 @@ their 1.02 vectors at `Precision::Pc24`; NGP ports are SSE, exe ports x87 (`test
 state to host calls are gone (a build that panicked in each ran the tests and ten recorded drives without a hit).
 Every run of the runner opens the NGP scope (`ngp::Scope`), the playback's emit-only path included: the recorded
 extra control emits ran without it and read 1.02's VCU tuning (drive2/5 frame 18849; the image is the same with
-NGP's). NGP base from the `CCar::CDef` key dict (`Options.ngp_base`; `rbr-step/src/ngp.rs`).
+NGP's). 1.02's own entries that NGP replaces are not bound: `CScratch::Step` (0x5360c0) and `CSpringDamper::Step`
+(0x52e090), whose NGP wrappers are bound and run the kernels, and `CDriveLine::SampleBig` (0x50b300, its port
+removed: NGP retargets both callers to its own search); none ran on the gate's drives (87M binding runs). The
+standalone has no branch on NGP's presence either (the boot fails without NGP). NGP base from the `CCar::CDef` key dict (`Options.ngp_base`; `rbr-step/src/ngp.rs`).
 
 Where NGP's parts live (moves only, no logic change): `spring_damper::bump_stop` (bump rubber, rebound scale,
 latch); `tyre::{heat_transfer, inclination, end_slips, step_scale}`; `engine_driveline::{brake, drive_wheels,

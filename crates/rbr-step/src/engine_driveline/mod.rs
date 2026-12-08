@@ -18,8 +18,8 @@ use crate::rigid_body::WALKER;
 pub(crate) use curves::row_value_of;
 use curves::{e12_sample_x, thunk_4f0};
 use engine_sim::{
-    drive_setup, intake_state_reset, link_worker, sample_big, set_cut_flags, set_options, set_scratch08, sim8cf0,
-    sim_e9a0, stall_guard, vec_lerp,
+    drive_setup, intake_state_reset, link_worker, set_cut_flags, set_options, set_scratch08, sim8cf0, sim_e9a0,
+    stall_guard, vec_lerp,
 };
 pub(crate) use engine_sim::{engine_pedal, engine_running, engine_step};
 pub(crate) use inputs::{clear_lanes, clutch_slip, m6db0, m6dd0, set_two};
@@ -51,7 +51,7 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("engine_driveline", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 32] = [
+pub static BINDINGS: [Binding; 31] = [
     bind(0x501fa0, "E39_MgrB_Word8", mgr_b_word8),
     bind(0x501fb0, "E39_MgrB_Entry", mgr_b_entry),
     bind(0x502060, "E39_MgrB_FieldAt", mgr_b_field_at),
@@ -80,7 +80,6 @@ pub static BINDINGS: [Binding; 32] = [
     bind(0x5180d0, "E43EngineSim::Sim80D0", intake_state_reset),
     bind(0x518cf0, "E43EngineSim::Sim8CF0", sim8cf0),
     bind(0x473c90, "E11_VecLerp", vec_lerp),
-    bind(0x50b300, "CDriveLine::SampleBig", sample_big),
     bind(0x508770, "CDrive::M8770", drive_setup),
     bind(0x503ab0, "E39_Link3AB0", link_worker),
     bind(0x50d300, "E41Plain::NopD300", nop_ret4),

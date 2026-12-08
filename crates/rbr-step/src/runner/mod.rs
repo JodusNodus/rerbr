@@ -77,11 +77,11 @@ pub(crate) const QUERY_PERFORMANCE_COUNTER: u32 = 0x729190;
 /// engine, NTweak, NGP) still writes its stack words.
 const IN_PLACE: [&str; 7] = ["entities", "wheel", "tyre", "spring_damper", "vcu", "collision", "rigid-body"];
 
-/// `CScratch::Step` (0x5360c0) and NGP's wrapper of it (`0x1005b660`): after each (or the wheel's direct call,
+/// NGP's wrapper of `CScratch::Step` (`0x1005b660`): after it (or the wheel's direct call,
 /// [`Host::tyre_stepped`]), with [`Runner::keep_tyre_particles`], the term its `FillOutputs` (0x532f10) folded into the
 /// tyre-noise block's word 1 is kept for the host ([`Runner::take_tyre_terms`]), since the frame finish that clears the
 /// word does not run here.
-const TYRE_STEPS: [u32; 2] = [0x5360c0, 0x1005_b660];
+const TYRE_STEP: u32 = 0x1005_b660;
 
 /// [`Runner::stack_words`] of a binding not run through the host yet, and of one that never runs as a plain call (the
 /// tyre steps and the watched emits, whose runs the host keeps something of).
@@ -248,7 +248,7 @@ impl Runner {
             stack_words: bound()
                 .iter()
                 .map(|b| {
-                    let host_only = TYRE_STEPS.contains(&b.addr) || WATCHED.contains(&b.addr);
+                    let host_only = b.addr == TYRE_STEP || WATCHED.contains(&b.addr);
                     Cell::new(if host_only { NOT_DIRECT } else { UNSEEN })
                 })
                 .collect(),
@@ -620,7 +620,7 @@ impl Runner {
     #[inline(always)]
     fn ran_bound(&self, slot: usize, addr: u32, regs: &Regs) {
         let b = bound()[slot];
-        if self.keep_tyre_particles && TYRE_STEPS.contains(&b.addr) {
+        if self.keep_tyre_particles && b.addr == TYRE_STEP {
             self.tyre_stepped(regs.ecx, f32::from_bits(regs.stack[1]));
         }
         if b.addr == addr {
