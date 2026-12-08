@@ -189,7 +189,11 @@ impl DetectorHost for Script {
         self.call("walk", None, &[node]);
     }
     fn kernel_overlaps(&mut self, entity: u32, lo: Vec3, hi: Vec3) -> u32 {
-        self.call("ov", None, &[entity, lo.x.to_bits(), lo.y.to_bits(), lo.z.to_bits(), hi.x.to_bits(), hi.y.to_bits(), hi.z.to_bits()]);
+        self.call(
+            "ov",
+            None,
+            &[entity, lo.x.to_bits(), lo.y.to_bits(), lo.z.to_bits(), hi.x.to_bits(), hi.y.to_bits(), hi.z.to_bits()],
+        );
         1
     }
     fn kernel_record(&mut self, entity: u32, record: u32) {
@@ -358,12 +362,6 @@ fn collide_work_ends_the_window_above_the_overshoot() {
     host.fraction = 1.5;
     layout::collide_window(&mut mem, &mut host, PHYSICS, 2.0, ENTRY);
     assert_eq!(host.names(), ["enter", "6a70", "exit", "t70", "sweep", "fraction", "t90", "post", "54", "48"]);
-}
-
-/// The base of a detector frame for `ENTRY` and `locals`: aligned below the saved ebp, the SEH record, the locals and
-/// three saved registers.
-fn frame(locals: u32) -> u32 {
-    ((ENTRY - 4) & !0xf) - 0xc - locals - 0xc
 }
 
 #[test]
@@ -576,10 +574,7 @@ fn e46_l2_runs_both_sides_in_the_original_order() {
     mem.set_u32(det + 0x24, 0x78);
     let mut host = Script::new(grid);
     layout::l2_collision_detect(&mut mem, &mut host, det, other);
-    assert_eq!(
-        host.names(),
-        ["110", "excl", "118", "ov", "half1", "118", "half2", "clear", "clear", "clear", "clear"]
-    );
+    assert_eq!(host.names(), ["110", "excl", "118", "ov", "half1", "118", "half2", "clear", "clear", "clear", "clear"]);
     let args = |i: usize| host.log[i].2.clone();
     assert_eq!(args(3), vec![other, det + 8, det + 0x10]);
     assert_eq!(args(4), vec![det, BODY, other, grid, grid]);
