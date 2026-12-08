@@ -358,10 +358,7 @@ pub type SyntheticInput = Option<(f32, f32, [u32; 2], f32, f32)>;
 
 /// [`synthetic_inputs`] for the wheels of `torques` (their `wheel` fields),
 /// in order. Lowers once.
-pub fn synthetic_batch(
-    runner: &Runner,
-    torques: &[rbr_physics::wheel::layout::SteerTorque],
-) -> Vec<SyntheticInput> {
+pub fn synthetic_batch(runner: &Runner, torques: &[rbr_physics::wheel::layout::SteerTorque]) -> Vec<SyntheticInput> {
     use rbr_physics::car_body::layout::wheel_list_at;
     use rbr_physics::tyre::layout::frame_of;
     use rbr_physics::wheel::layout::{surface_classes, TYRE_SCRATCH};
