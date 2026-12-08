@@ -192,7 +192,9 @@ impl DriveStepHost for Step1Calls<'_> {
 
 /// thiscall `(dt)`: `CDrive::Step1E0`, the drive's step, with the car forwarder (and NGP's rewrites) run by the host.
 pub(super) fn step1e0(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    crate::ngp::only()?;
+    if crate::ngp::only().is_err() {
+        panic!("without NGP: step1e0");
+    }
     let mut calls = Step1Calls { wheel: wheel_calls(ctx, r), gear: gear(ctx, r), host: ctx.host, this: r.ecx };
     let scale = clutch_scale(ctx);
     on_drive(ctx, r.ecx, |d| layout::step_drive(&mut calls, d, f(r.stack[0]), scale));

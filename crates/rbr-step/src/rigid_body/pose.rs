@@ -122,7 +122,9 @@ impl IntegrateHost for Pose<'_> {
 /// thiscall `(dt)`: the integrator pass (`CSolid::E43Vf6C`). The calls outside the body go through the original; the body
 /// is stored after the pass.
 pub(super) fn e43vf6c(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    crate::ngp::only()?;
+    if crate::ngp::only().is_err() {
+        panic!("without NGP: e43vf6c");
+    }
     let this = r.ecx;
     let def = Def::load(&ctx.mem, ctx.mem.u32(this + 0x34));
     let mut body = on_solids(ctx, |s| s.body(this));

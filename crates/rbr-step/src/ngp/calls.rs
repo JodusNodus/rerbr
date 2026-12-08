@@ -31,6 +31,6 @@ impl Call {
             Self::DamperSignal => (0x52de60, 0x100edb20),
             Self::TyreParticles => (0x53d0d0, 0x1005f8a0),
         };
-        super::at(ngp).unwrap_or(original)
+        super::at(ngp).unwrap_or_else(|| panic!("without NGP: Call::address"))
     }
 }

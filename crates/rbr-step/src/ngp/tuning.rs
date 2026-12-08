@@ -18,7 +18,9 @@ use super::{data_f32, SPLIT};
 
 /// NGP's per-car load thresholds of the wheel step (`10172f58`, `10172f5c`, `10172f60`; `wheel_step`).
 pub(crate) fn step_slip(ctx: &Ctx) -> Result<[f32; 3], Decline> {
-    only()?;
+    if only().is_err() {
+        panic!("without NGP: step_slip");
+    }
     Ok([0x1017_2f58, 0x1017_2f5c, 0x1017_2f60].map(|a| data_f32(ctx, a)))
 }
 
@@ -26,7 +28,7 @@ pub(crate) fn step_slip(ctx: &Ctx) -> Result<[f32; 3], Decline> {
 pub(crate) fn drag_factor(ctx: &Ctx) -> f32 {
     match at(FILE_BASE) {
         Some(_) => data_f32(ctx, 0x1017_147c),
-        None => rbr_physics::car_body::drag::DRAG_FACTOR,
+        None => panic!("without NGP: drag factor"),
     }
 }
 
@@ -34,7 +36,7 @@ pub(crate) fn drag_factor(ctx: &Ctx) -> f32 {
 pub(crate) fn clutch_scale(ctx: &Ctx) -> f32 {
     match at(FILE_BASE) {
         Some(_) => data_f32(ctx, 0x1017_1aa4),
-        None => rbr_physics::engine_driveline::drive_step::CLUTCH_SCALE,
+        None => panic!("without NGP: clutch scale"),
     }
 }
 
@@ -42,7 +44,7 @@ pub(crate) fn clutch_scale(ctx: &Ctx) -> f32 {
 /// impact threshold is NGP's data word 0x1017130c.
 pub(crate) fn damage_tuning(ctx: &Ctx) -> rbr_physics::car_body::damage::DamageTuning {
     if at(FILE_BASE).is_none() {
-        return rbr_physics::car_body::damage::DamageTuning::STOCK;
+        panic!("without NGP: damage tuning");
     }
     rbr_physics::car_body::damage::DamageTuning {
         engine_gate_limit: ctx.mem.ngp_runtime().expect("an NGP image has the boot's runtime").damage_gate_limit(),
@@ -54,7 +56,7 @@ pub(crate) fn damage_tuning(ctx: &Ctx) -> rbr_physics::car_body::damage::DamageT
 /// `10172338` and `101767c4` under NGP, else 1.02's constants.
 pub(crate) fn vcu_tuning(ctx: &Ctx) -> rbr_physics::vcu::layout::Tuning {
     if at(FILE_BASE).is_none() {
-        return rbr_physics::vcu::layout::Tuning::STOCK;
+        panic!("without NGP: VCU tuning");
     }
     let d = |a| data_f32(ctx, a);
     rbr_physics::vcu::layout::Tuning {
@@ -70,7 +72,7 @@ pub(crate) fn vcu_tuning(ctx: &Ctx) -> rbr_physics::vcu::layout::Tuning {
 /// The engine stage's air and tuning words: NGP's `.data` under NGP, else 1.02's constants.
 pub(crate) fn engine_tuning(ctx: &Ctx) -> EngineTuning {
     if at(FILE_BASE).is_none() {
-        return EngineTuning::STOCK;
+        panic!("without NGP: engine tuning");
     }
     let d = |a| data_f32(ctx, a);
     EngineTuning {
@@ -108,7 +110,9 @@ pub(crate) fn thermal(ctx: &Ctx, scratch: u32) -> Result<TyreThermal, Decline> {
 
 /// [`thermal`] on `host` and `m` (the wheel's direct call of `RelaxCount`).
 pub(crate) fn thermal_in(host: &dyn Host, m: &Mem, scratch: u32) -> Result<TyreThermal, Decline> {
-    only()?;
+    if only().is_err() {
+        panic!("without NGP: thermal");
+    }
     let data_f32 = |addr| m.f32(at(addr).expect("hooked only with NGP"));
     let (def, wheel) = (m.u32(scratch + 0x10), m.u32(scratch + 0x410));
     let (in_contact, material) =
@@ -132,14 +136,16 @@ pub(crate) fn thermal_in(host: &dyn Host, m: &Mem, scratch: u32) -> Result<TyreT
 /// NGP's edits to 1.02's `CSpringDamper::Step` (0x52e090) with its per-car fade words; declines without NGP.
 pub(crate) fn damper_step(mem: &Mem) -> Result<rbr_physics::spring_damper::NgpStep, Decline> {
     let word =
-        |addr| at(addr).map(|a| mem.f32(a)).ok_or(Decline::Unsupported("the port is NGP's; the image runs 1.02"));
-    Ok(rbr_physics::spring_damper::NgpStep { fade_threshold: word(0x1017_2ca8)?, fade_scale: word(0x1017_2cac)? })
+        |addr| at(addr).map(|a| mem.f32(a)).unwrap_or_else(|| panic!("without NGP: damper step"));
+    Ok(rbr_physics::spring_damper::NgpStep { fade_threshold: word(0x1017_2ca8), fade_scale: word(0x1017_2cac) })
 }
 
 /// NGP's axle split for `M9BC0`'s leaves (declines on 1.02): under NGP `M9BC0` runs only from NGP's trampoline, and its
 /// calls of `M5FE0` and `M6260` go to NGP's rewrites.
 pub(crate) fn drive_split(ctx: &Ctx) -> Result<f32, Decline> {
-    only()?;
+    if only().is_err() {
+        panic!("without NGP: drive split");
+    }
     Ok(data_f32(ctx, SPLIT))
 }
 

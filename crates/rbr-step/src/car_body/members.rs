@@ -126,7 +126,7 @@ pub(super) fn fwd18e20(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     if crate::ngp::is_ngp() {
         crate::ngp::engine_wrapper(ctx, &r)
     } else {
-        engine_driveline::engine_step(ctx, &r)
+        panic!("without NGP: Fwd18E20")
     }
 }
 

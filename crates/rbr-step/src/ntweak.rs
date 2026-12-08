@@ -141,7 +141,9 @@ impl ParseHost for Original<'_> {
 
 /// thiscall `(cursor*)`, eax 0: the walk over the group at the cursor's token.
 fn parse(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    crate::ngp::only()?;
+    if crate::ngp::only().is_err() {
+        panic!("without NGP: ntweak parse");
+    }
     let (this, cursor) = (r.ecx, r.stack[0]);
     let vtable = ctx.mem.u32(this);
     let Some(&(_, class)) = CLASSES.iter().find(|(v, _)| *v == vtable) else {
