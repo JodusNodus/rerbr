@@ -2,7 +2,7 @@
 //! edge-sweep words they read and write.
 
 use super::detect_calls::L2_PENETRATION_VTABLE;
-use super::detector_hosts::{BoxOut, DetectorHost, KernelTest};
+use super::detector_hosts::{BoxOut, CellOut, DetectorHost, KernelTest};
 use super::globals::physics;
 use super::lists::copy_vec4;
 use super::step_forward::{STEP_NODE_NEXT_AT, STEP_SCRATCH_AT, STEP_STATE_AT};
@@ -146,7 +146,6 @@ pub fn l1_penetration_detect(mem: &mut Mem, host: &mut impl DetectorHost, this: 
     const HI: u32 = 0x20;
     const LO: u32 = 0x30;
     const GIANT: u32 = 0x40;
-    const CELLS: u32 = 0x80;
     const L2: u32 = 0x90;
     const L2_OPS: u32 = 0x30;
     let b = detector_frame(entry, L1PEN_LOCALS);
@@ -159,9 +158,9 @@ pub fn l1_penetration_detect(mem: &mut Mem, host: &mut impl DetectorHost, this: 
     set_vec4s(mem, b + HI, &[hi]);
     let (scale, word) = (mem.u32(this + 4), mem.u32(this + 8));
     host.penetration_ctor(b - 0x18, b + L2, other, b + LO, b + HI, scale, word);
-    host.cells(b - 0x10, b + LO, b + HI, b + CELLS);
+    let found = host.cells(Xy { x: lo.x, y: lo.y }, Xy { x: hi.x, y: hi.y }, CellOut::L1Pen);
     for k in 0..4 {
-        let cell = mem.u32(b + CELLS + 4 * k);
+        let cell = found[k];
         if cell != 0 {
             host.notify_filtered(b - 8, cell, b + L2);
         }
@@ -209,7 +208,6 @@ pub fn kernel_collect(mem: &mut Mem, host: &mut impl DetectorHost, args: KernelA
     const PAIR_LO: u32 = 0x28;
     const LO: u32 = 0x30;
     const HI: u32 = 0x40;
-    const CELLS: u32 = 0x50;
     const OUT_ENTITIES: u32 = 4;
     const OUT_RECORDS: u32 = 0x30;
     const RECORD_SIZE: u32 = 0x6b0;
@@ -222,11 +220,11 @@ pub fn kernel_collect(mem: &mut Mem, host: &mut impl DetectorHost, args: KernelA
     let (lo, hi) = probe_box(va, vb);
     set_vec3s(mem, f + LO, &[lo]);
     set_vec3s(mem, f + HI, &[hi]);
-    host.cells(f - 0x10, f + LO, f + HI, f + CELLS);
+    let found = host.cells(Xy { x: lo.x, y: lo.y }, Xy { x: hi.x, y: hi.y }, CellOut::Kernel);
     store_pair(mem, f + PAIR_LO, f + LO, mem.u32(ROOT_IDENTITY));
     store_pair(mem, f + PAIR_HI, f + HI, mem.u32(ROOT_IDENTITY));
     for k in 0..4 {
-        let cell = mem.u32(f + CELLS + 4 * k);
+        let cell = found[k];
         if cell == 0 {
             continue;
         }
@@ -338,7 +336,6 @@ pub fn l1_collision_detect(mem: &mut Mem, host: &mut impl DetectorHost, this: u3
     const L2: u32 = 0x18;
     const LO: u32 = 0x40;
     const HI: u32 = 0x50;
-    const CELLS: u32 = 0x60;
     const PAIR_LO: u32 = 0x70;
     const PAIR_HI: u32 = 0x78;
     const OPS: u32 = 0x80;
@@ -374,9 +371,13 @@ pub fn l1_collision_detect(mem: &mut Mem, host: &mut impl DetectorHost, this: u3
     mem.set_u32(l2 + 0x1c, b + OPS);
     mem.set_u32(l2 + 0x20, scale);
     mem.set_u32(l2 + 0x24, word);
-    host.cells(b - 0x10, b + LO, b + HI, b + CELLS);
+    let found = host.cells(
+        Xy { x: box_lo.x, y: box_lo.y },
+        Xy { x: box_hi.x, y: box_hi.y },
+        CellOut::L1Coll,
+    );
     for k in 0..4 {
-        let cell = mem.u32(b + CELLS + 4 * k);
+        let cell = found[k];
         if cell != 0 {
             host.notify_filtered(b - 8, cell, l2);
         }

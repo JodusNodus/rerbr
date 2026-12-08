@@ -5,7 +5,8 @@ use rbr_physics::math::vec::Vec4;
 use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::layout;
 use rbr_physics::physics_core::layout::detect_calls::{self as detect, PenetrationHost};
-use rbr_physics::physics_core::layout::detector_hosts::{BoxOut, CollideHost, DetectorHost, KernelTest};
+use rbr_physics::physics_core::layout::detector_hosts::{BoxOut, CellOut, CollideHost, DetectorHost, KernelTest};
+use rbr_physics::physics_core::detect::Xy;
 
 use super::slots::vslot;
 use crate::collision::{BODY_GRID, E37_GRID_COPY, E45_CELL_QUERY};
@@ -163,11 +164,25 @@ impl DetectorHost for Detectors<'_> {
         crate::collision::ray_clear_at(self.host, &mut self.mem, at);
     }
 
-    fn cells(&mut self, sp: u32, lo: u32, hi: u32, out: u32) {
-        match crate::collision::box_cells_direct(self.host, &mut self.mem, lo, hi) {
-            Some(cells) => layout::set_cells(&mut self.mem, out, cells),
+    fn cells(&mut self, lo: Xy, hi: Xy, out: CellOut) -> [u32; 4] {
+        let f = self.detector_frame();
+        let (clo, chi, cout) = match out {
+            CellOut::L1Pen => (f + 0x30, f + 0x20, f + 0x80),
+            CellOut::L1Coll => (f + 0x40, f + 0x50, f + 0x60),
+            CellOut::Kernel => (f + 0x30, f + 0x40, f + 0x50),
+        };
+        self.mem.set_f32(clo, lo.x);
+        self.mem.set_f32(clo + 4, lo.y);
+        self.mem.set_f32(chi, hi.x);
+        self.mem.set_f32(chi + 4, hi.y);
+        match crate::collision::box_cells_direct(self.host, &mut self.mem, clo, chi) {
+            Some(found) => {
+                layout::set_cells(&mut self.mem, cout, found);
+                found
+            }
             None => {
-                crate::collision::call_grid(self.host, sp, E45_CELL_QUERY, 0, &[lo, hi, out]);
+                crate::collision::call_grid(self.host, f - 0x10, E45_CELL_QUERY, 0, &[clo, chi, cout]);
+                [0, 1, 2, 3].map(|k| self.mem.u32(cout + 4 * k))
             }
         }
     }

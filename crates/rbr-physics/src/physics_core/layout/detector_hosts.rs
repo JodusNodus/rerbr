@@ -7,6 +7,7 @@
 
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
+use crate::physics_core::detect::Xy;
 
 /// Which detector's box slots `entity_box` stages through (name ours).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -15,6 +16,15 @@ pub enum BoxOut {
     L1Pen,
     L1Coll,
     L2Pen,
+}
+
+/// Which detector's cell slots `cells` stages through (name ours).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum CellOut {
+    L1Pen,
+    L1Coll,
+    Kernel,
 }
 /// The calls the detectors make, each with its callee's entry stack pointer `sp`. The entity slots are virtual (the
 /// C++ names them by their vtable offset; their meanings are not all known).
@@ -48,8 +58,8 @@ pub trait DetectorHost {
     fn min_max(&mut self, sp: u32, at: u32, other: u32, lo: u32, hi: u32);
     /// `E38RayClear` (0x4f6740) on the grid ops at `at`.
     fn ray_clear(&mut self, sp: u32, at: u32);
-    /// `E45_M40C0` (0x5240c0): the four cells of the box between `lo` and `hi`, to `out`.
-    fn cells(&mut self, sp: u32, lo: u32, hi: u32, out: u32);
+    /// `E45_M40C0` (0x5240c0): the four cells of the box between `lo` and `hi` (staged through `out` slots).
+    fn cells(&mut self, lo: Xy, hi: Xy, out: CellOut) -> [u32; 4];
     /// `CL2PenetrationDetector::Ctor` (0x5235b0) at `at`.
     fn penetration_ctor(&mut self, sp: u32, at: u32, owner: u32, lo: u32, hi: u32, scale: u32, word: u32);
     /// `CBodyLink::NotifyFiltered` (0x4e0080): the cell's bodies to the detector.

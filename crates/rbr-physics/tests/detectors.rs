@@ -5,8 +5,9 @@
 use rbr_physics::math::vec::{Vec3, Vec4};
 use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::detectors::{fraction_overshoots, probe_box, step_fraction};
-use rbr_physics::physics_core::layout::detector_hosts::{BoxOut, CollideHost, DetectorHost};
+use rbr_physics::physics_core::layout::detector_hosts::{BoxOut, CellOut, CollideHost, DetectorHost};
 use rbr_physics::physics_core::layout::{self, KernelArgs};
+use rbr_physics::physics_core::detect::Xy;
 
 /// Logs every call as (name, entry sp, arguments); answers the slot 0x118 with `grid`, the gates and the overlap with
 /// 1, and the solver's fraction with `fraction`.
@@ -15,11 +16,12 @@ struct Script {
     grid: u32,
     fraction: f64,
     d0_answer: u32,
+    cells_out: [u32; 4],
 }
 
 impl Script {
     fn new(grid: u32) -> Self {
-        Script { log: Vec::new(), grid, fraction: 0.5, d0_answer: 0 }
+        Script { log: Vec::new(), grid, fraction: 0.5, d0_answer: 0, cells_out: [0; 4] }
     }
 
     /// `sp` is `None` for the calls that no longer take an entry stack pointer.
@@ -91,8 +93,13 @@ impl DetectorHost for Script {
     fn ray_clear(&mut self, sp: u32, at: u32) {
         self.call("clear", Some(sp), &[at]);
     }
-    fn cells(&mut self, sp: u32, lo: u32, hi: u32, out: u32) {
-        self.call("cells", Some(sp), &[lo, hi, out]);
+    fn cells(&mut self, lo: Xy, hi: Xy, out: CellOut) -> [u32; 4] {
+        self.call(
+            "cells",
+            None,
+            &[lo.x.to_bits(), lo.y.to_bits(), hi.x.to_bits(), hi.y.to_bits(), out as u32],
+        );
+        self.cells_out
     }
     fn penetration_ctor(&mut self, sp: u32, at: u32, owner: u32, lo: u32, hi: u32, scale: u32, word: u32) {
         self.call("ctor", Some(sp), &[at, owner, lo, hi, scale, word]);
@@ -288,8 +295,8 @@ fn kernel_collects_the_entities_that_pass() {
     mem.set_u32(node + 0xc, BODY);
     mem.set_u8(grid + 0x68d, 1);
     let f = frame(0x58);
-    mem.set_u32(f + 0x50, cell);
     let mut host = Script::new(grid);
+    host.cells_out = [cell, 0, 0, 0];
     let args = KernelArgs { center: a, half_size: b, mask: 8, excluded: 0, out };
     assert!(layout::kernel_collect(&mut mem, &mut host, args, ENTRY));
     assert_eq!((mem.u32(out), mem.u32(out + 4)), (1, BODY));
@@ -333,8 +340,8 @@ fn l1_penetration_detector_builds_a_giant_detector_per_entity() {
     mem.set_u32(det + 0xc, STATE);
     mem.set_u32(STATE + 0x470, listed);
     let b = frame(0x788);
-    mem.set_u32(b + 0x80, 0x0330_0000);
     let mut host = Script::new(0);
+    host.cells_out = [0x0330_0000, 0, 0, 0];
     layout::l1_penetration_detect(&mut mem, &mut host, det, other, ENTRY);
     assert_eq!(host.names(), ["118", "10c", "120", "ctor", "cells", "notify", "detect", "walk", "clear"]);
     assert_eq!(host.log[3], ("ctor", Some(b - 0x18), vec![b + 0x90, other, b + 0x30, b + 0x20, 1.0f32.to_bits(), 9]));
@@ -385,8 +392,8 @@ fn kernel_without_an_output_makes_no_call_and_stops_at_eight() {
         mem.set_u32(node, if k < 8 { node + 0x20 } else { 0 });
         mem.set_u32(node + 0xc, BODY);
     }
-    mem.set_u32(frame(0x58) + 0x50, cell);
     let mut host = Script::new(grid);
+    host.cells_out = [cell, 0, 0, 0];
     let args = KernelArgs { center: a, half_size: a + 0x10, mask: 0, excluded: 0, out };
     assert!(layout::kernel_collect(&mut mem, &mut host, args, ENTRY));
     assert_eq!(mem.u32(out), 8);
