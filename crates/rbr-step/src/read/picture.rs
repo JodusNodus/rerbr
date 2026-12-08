@@ -247,3 +247,44 @@ pub fn dash_state(runner: &Runner) -> DashState {
         engine_runs: engine_running(mem, engine) != 0,
     }
 }
+
+/// The trace's image inputs: the sound's first engine word, the Fmod gear,
+/// the steering force and sensitivity, with the recorded torque and muted
+/// words from the frame's car bytes. Plain values, no addresses. Lowers
+/// once, as the trace did (`Runner::image`).
+pub struct TraceState {
+    pub sound_engine0: u32,
+    pub gear: u32,
+    pub force: f32,
+    pub max_torque: f32,
+    pub recorded_torque: f32,
+    pub recorded_muted: bool,
+    pub tyre_slips: [u32; 4],
+}
+
+/// The trace's image inputs for `--trace-out`. `car_bytes` is the frame's
+/// car block (for the recorded NGP curve inputs); the rest lowers once.
+pub fn trace_state(runner: &Runner, car_bytes: &[u8]) -> TraceState {
+    use rbr_physics::car_body::layout::{FFB_MUTED_AT, slot};
+    use rbr_physics::car_body::store::CarStore;
+    let mem = runner.image();
+    let car = mem.u32(CAR_PTR);
+    use crate::read::picture_steering_force;
+    let sound = sound_record(runner, ([[0; rbr_recording::sound::DAMPER_WORDS]; 4], [0.0; 4]));
+    let gear = fmod_block(runner).gear as u32;
+    let u32_at = |at: usize| {
+        car_bytes
+            .get(at..at + 4)
+            .map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap()))
+    };
+    let f32_at = |at: usize| f32::from_bits(u32_at(at));
+    TraceState {
+        sound_engine0: sound.engine[0],
+        gear,
+        force: picture_steering_force(runner),
+        max_torque: mem.max_ff_torque(car),
+        recorded_torque: f32_at(slot::ffb_torque.at as usize),
+        recorded_muted: u32_at(FFB_MUTED_AT as usize) != 0,
+        tyre_slips: sound.tyres.map(|t| t[8]),
+    }
+}

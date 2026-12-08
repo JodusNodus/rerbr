@@ -7,6 +7,7 @@ use rbr_recording::hud::{Hud, HUD2_BYTES};
 use rbr_recording::{CONTROL_BYTES, HEADER_BYTES, WHEELS, WHEEL_BYTES};
 
 use super::*;
+use rbr_step::runner::CAR_PTR;
 use crate::physics::{on_big_stack, payload};
 use crate::stage::stage_data;
 use rbr_recording::pose;
@@ -669,19 +670,16 @@ fn an_rsf_car_boots_and_drives_under_ngp() {
 
 #[test]
 fn ngp_control_input_emit_adds_the_direct_gears_with_the_automatic_gearbox_off() {
-    // 0x100ed540: the car's VCU scratch +0x50 decides; the gear in use is the drive state's +0x54c.
-    let (car, state) = (0x10_0000, 0x30_0000);
-    let mut mem = Mem::new();
-    mem.set_u32(CAR_PTR, car);
-    mem.set_u32(car + 0x4b0 + 8, state);
-    mem.set_u32(state + 0x54c, 2);
-    mem.set_u32(car + 0x850 + 0x50, 0);
-    // Third gear (gear word 4) held, all eight bound.
+    // The VCU enable and gear in use come from `read::poll_state` (layout readers, covered elsewhere); the poll's
+    // direct-gear rule over them is pure.
+    use rbr_step::read::PollState;
+    // Third gear (gear word 4) held, all eight bound, VCU off, in second.
     let input = Input { gears_held: 1 << 4, gears_bound: 0xff, ..Input::default() };
-    let raw = poll(&input, &mem, None);
+    let state = PollState { car_missing: false, vcu_enabled: 0, gear_in_use: 2 };
+    let raw = poll(&input, &state);
     assert_eq!((raw.flags, raw.gear), (0x04, 5));
-    mem.set_u32(car + 0x850 + 0x50, 1);
-    assert_eq!(poll(&input, &mem, None).flags, 0);
+    let state = PollState { car_missing: false, vcu_enabled: 1, gear_in_use: 2 };
+    assert_eq!(poll(&input, &state).flags, 0);
 }
 
 /// `--live`: an NGP boot on the process's clock runs a frame per 1/720 s step with the newest input, sends a step
