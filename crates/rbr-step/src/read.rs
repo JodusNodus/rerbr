@@ -426,6 +426,56 @@ pub fn time_keeper(runner: &Runner) -> rbr_gameplay::timing::TimeKeeper {
     crate::runner::time_keeper(runner.image())
 }
 
+/// The drive's engine speed as the VCU reads it (the drive state's `+0x45c`):
+/// the held drive's, else the image's. Same semantics as the autopilot's
+/// previous `sense.engine` (unheld image, no lowering).
+pub fn drive_engine_speed(runner: &Runner) -> f32 {
+    use rbr_physics::engine_driveline::layout::DriveObjects;
+    let mem = runner.unheld_image();
+    let car = mem.u32(CAR_PTR);
+    let drive = rbr_physics::car_body::layout::drive_at(car);
+    let state = DriveObjects::at(mem, drive).state;
+    let held = |t: &rbr_physics::store::typed::Typed| {
+        let d = &t.car.drive;
+        (d.image.state == state).then(|| d.typed.borrow().state.engine_speed)
+    };
+    runner.with_held(held).flatten().unwrap_or_else(|| {
+        rbr_physics::engine_driveline::layout::DriveState::load(mem, state).engine_speed
+    })
+}
+
+/// The wheels' rim speeds `|ωR|` (m/s, FL FR RL RR), as the FMOD block reads
+/// them after the step. The held wheels' where held, else the image's.
+pub fn wheel_speeds(runner: &Runner) -> [f32; 4] {
+    let mem = runner.unheld_image();
+    let car = mem.u32(CAR_PTR);
+    crate::wheel::wheel_speeds(runner, mem, car)
+}
+
+/// The gearbox record after the step ([`rbr_recording::gearbox::Gearbox`]):
+/// the drive speed and the ratios. Lowers once, as the picture did.
+pub fn gearbox(runner: &Runner) -> rbr_recording::gearbox::Gearbox {
+    use rbr_physics::engine_driveline::layout::{DriveDef, DriveState, GearBand, WorkerDef};
+    let mem = runner.image();
+    let car = mem.u32(CAR_PTR);
+    let drive = rbr_physics::car_body::layout::drive_at(car);
+    let objects = DriveObjects::at(mem, drive);
+    rbr_recording::gearbox::Gearbox {
+        drive_speed: DriveState::load(mem, objects.state).drive_speed_key
+            * WorkerDef::load(mem, objects.def).ratio_gain,
+        count: DriveDef::load(mem, objects.def).gear_count,
+        ratios: std::array::from_fn(|g| GearBand::load(mem, objects.def, g as u32).ratio),
+    }
+}
+
+/// The car's rev limit, rad/s (the VCU definition's `RPMLimit`). Lowers once.
+pub fn rev_limit(runner: &Runner) -> f32 {
+    let mem = runner.image();
+    let car = mem.u32(CAR_PTR);
+    let vcu = mem.u32(rbr_physics::car_body::layout::scratch_at(car));
+    rbr_physics::vcu::layout::def(mem, vcu).rpm_limit * std::f32::consts::PI / 30.0
+}
+
 /// The car's damage handler address, via the layout helper (no new offset).
 fn damage_handler(mem: &rbr_physics::mem::Mem, car: u32) -> u32 {
     use rbr_physics::car_body::layout::DAMAGE_HANDLER;

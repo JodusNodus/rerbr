@@ -105,7 +105,7 @@ use rbr_step::runner::{Playback, CAR_BYTES, CAR_PTR};
 use std::panic::{self, AssertUnwindSafe};
 
 mod picture;
-pub(crate) use picture::{gearbox, hud_gear};
+pub(crate) use picture::hud_gear;
 mod realtime;
 mod record;
 mod start;
