@@ -4,9 +4,9 @@ use super::fields::{
     AXLE, BLEND_OPS, CAR, CAR_FORCE, CAR_SCRATCH, DAMAGE, DAMAGE_FACTOR, DAMAGE_STEERING, DAMAGE_TOP_MOUNT_UP, DEF,
     DEF_ANTI_ROLL_BAR_ID, DEF_ANTI_ROLL_BAR_SLOT, DEF_FLAGS, DEF_INVERSE_MASS, DEF_MAX_DEFORM_UP, DEF_PLATFORM_HEIGHT,
     DEF_TOP_MOUNT, DEF_TOP_MOUNT_DAMAGE_MAX_FORCE, DEF_TOP_MOUNT_DAMAGE_THRESHOLD, HUB_POSITION, HUB_VELOCITY,
-    LAST_TAG_1, LAST_TAG_2, LAST_WEIGHT, MATRIX_ROW_1, MATRIX_ROW_2, PROBE_DIRECTION, STRUT, STRUT_INNER_BUMP_POS,
-    STRUT_LENGTH, STRUT_OUTER_BUMP_POS, STRUT_TWEAK, STRUT_VEL_TWEAK, TYRE_SCRATCH, WHEEL_ANGLE, WHEEL_ANGLE_TWEAK,
-    WHEEL_INDEX, WORLD_AXLE, WORLD_DEF, WORLD_HUB,
+    LAST_TAG_1, MATRIX_ROW_1, MATRIX_ROW_2, PROBE_DIRECTION, STRUT, STRUT_INNER_BUMP_POS, STRUT_LENGTH,
+    STRUT_OUTER_BUMP_POS, STRUT_TWEAK, STRUT_VEL_TWEAK, TYRE_SCRATCH, WHEEL_ANGLE, WHEEL_ANGLE_TWEAK, WHEEL_INDEX,
+    WORLD_AXLE, WORLD_DEF, WORLD_HUB,
 };
 use super::refresh_pose::{DEF_IS_STEERED, NEG_KNUCKLE_Z};
 use super::store::WheelStore;
@@ -103,9 +103,9 @@ pub trait StepCalls {
     /// `+0xF0` and returns the three lanes; the caller stores them back to the frame (slice 3a mirror).
     fn spin_cross(&mut self, this: u32) -> Vec3;
     /// `E51MultiTire::Emit` (0x53d0d0) of the tyre-particle signal `multi_tire`, reading the sig block at the scratch
-    /// `+0x1E0` (the block the tyre step left, with the wheel index first). The physics side maintains the sig, the
-    /// normal copy at `+0x220` and the tags at `+0x280` exactly as stage 2 did (slice 3a mirror).
-    fn emit_tyre_particles(&mut self, multi_tire: u32);
+    /// `+0x1E0`. `normal` is the contact normal for the scratch `+0x220` copy, and the tags block and wheel index
+    /// come from the wheel words; the impl writes all three, exactly as stage 2 did (slice 3a mirror moved inside).
+    fn emit_tyre_particles(&mut self, this: u32, normal: Vec4, multi_tire: u32);
 }
 
 /// The margins of the travel clamp below the bump stop and above the droop stop (0.05, 0.02 m), the bound of the strut's
@@ -325,15 +325,9 @@ fn ground_contact<S: WheelStore>(
         crate::tyre::layout::store_output_block(mem.mem_mut(), f + 0x1E0, block);
     }
     let gated = calls.edge_forces(this, Vec4::load(mem, f + 0x1B0), Vec4::load(mem, f + 0x1A0), reaction);
-    mem.set_u32(f + 0x1E0, mem.u32(this + WHEEL_INDEX));
-    contact_normal.store(mem, f + 0x220); // `copy` takes four lanes.
-    let tag_1 = mem.u32(this + LAST_TAG_1);
-    let tag_2 = mem.u32(this + LAST_TAG_2);
-    let weight = mem.u32(this + LAST_WEIGHT);
-    mem.set_u32(f + 0x280, tag_1);
-    mem.set_u32(f + 0x284, tag_2);
-    mem.set_u32(f + 0x288, weight);
-    calls.emit_tyre_particles(mem.u32(SIGNAL_MANAGER) + STEP_TIRES_EMIT);
+    // Slice B5b: the emit dressing (the `+0x220` normal copy, the wheel index and the tags block) moves into the impl,
+    // written from the passed normal and the wheel words; the frame readers are the emit callee only.
+    calls.emit_tyre_particles(this, contact_normal, mem.u32(SIGNAL_MANAGER) + STEP_TIRES_EMIT);
 
     let r5 = calls.car_slot(car);
     let force_walk = calls.pair_walk(mem.u32(ROOT_IDENTITY), gated, r5);

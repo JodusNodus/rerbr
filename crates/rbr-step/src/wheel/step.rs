@@ -9,6 +9,7 @@ use rbr_physics::spring_damper::{StepInput, StepOutput};
 use rbr_physics::tyre::layout::{self as tyre_layout, entries, TyreView};
 use rbr_physics::tyre::tyres::TyreId;
 use rbr_physics::wheel::layout::{self, CarXform, StrutCalls};
+use rbr_physics::wheel::layout::{LAST_TAG_1, LAST_TAG_2, LAST_WEIGHT, WHEEL_INDEX};
 
 use super::{
     call_wheel, on_wheels, set_dirty_held, Libm, BLEND4, M3AB90, M3AC50, M3AFB0, M3B900, M3D460, M3D520,
@@ -485,14 +486,16 @@ impl layout::StepCalls for Step<'_> {
         Vec3 { x: self.mem.f32(f + 0xF0), y: self.mem.f32(f + 0xF4), z: self.mem.f32(f + 0xF8) }
     }
 
-    fn emit_tyre_particles(&mut self, multi_tire: u32) {
-        // 0x53D0D0, or NGP's 0x1005f8a0, which reads the wheel from esi
-        self.host.call_at(
-            self.scratch - 8,
-            crate::ngp::Call::TyreParticles.address(),
-            multi_tire,
-            &[self.scratch + 0x1E0],
-        );
+    fn emit_tyre_particles(&mut self, this: u32, normal: Vec4, multi_tire: u32) {
+        // 0x53D0D0, or NGP's 0x1005f8a0, which reads the wheel from esi. The impl owns the scratch words the particle
+        // signal needs: the normal copy at +0x220, the wheel index first in the +0x1E0 sig, and the tags at +0x280.
+        let f = self.scratch;
+        normal.store(&mut self.mem, f + 0x220);
+        self.mem.set_u32(f + 0x1E0, self.mem.u32(this + WHEEL_INDEX));
+        self.mem.set_u32(f + 0x280, self.mem.u32(this + LAST_TAG_1));
+        self.mem.set_u32(f + 0x284, self.mem.u32(this + LAST_TAG_2));
+        self.mem.set_u32(f + 0x288, self.mem.u32(this + LAST_WEIGHT));
+        self.host.call_at(f - 8, crate::ngp::Call::TyreParticles.address(), multi_tire, &[f + 0x1E0]);
     }
 }
 
