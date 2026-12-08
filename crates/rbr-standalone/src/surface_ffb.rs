@@ -208,7 +208,7 @@ fn synthetic_wheel(runner: &rbr_step::runner::Runner, torque: &SteerTorque, s: f
         return None;
     }
     let lever = vertical_lever(torque)?;
-    let (stiffness, load, classes, blend, soil) = read::synthetic_inputs(runner, torque.wheel as u32)?;
+    let (stiffness, load, classes, blend, soil) = read::synthetic_inputs(runner, torque.wheel)?;
     if stiffness.is_nan() || load.is_nan() || stiffness <= 0.0 || load <= 0.0 {
         return None;
     }
