@@ -132,20 +132,12 @@ pub struct GroundProbeOut {
     pub normal: Vec4,
 }
 
-/// `E51Wheel::M3DD30` (0x53dd30, thiscall, `dt` on the stack): the slot-96 step. `frame` is the body's `esp`: the asm's
-/// `[esp+k]` is `frame+k`, and the host calls get the frame's addresses, so the lanes the asm never writes keep the
-/// original's stack contents. `slip` is the tyre load thresholds and slope of the step's steering damage: NGP's per-car
-/// `10172f58`, `10172f5c` and `10172f60` (`0x53ea21`, `0x53ea2d`, `0x53ea45`). The x87 steps run at 53 bits, and the
-/// host calls go where NGP's patched calls go (the host's concern).
-pub fn wheel_step<S: WheelStore>(
-    mem: &mut S,
-    calls: &mut impl StepCalls,
-    this: u32,
-    dt: f32,
-    frame: u32,
-    slip: [f32; 3],
-) {
-    let f = frame;
+/// `E51Wheel::M3DD30` (0x53dd30, thiscall, `dt` on the stack): the slot-96 step. The step runs on named locals;
+/// `slip` is the tyre load thresholds and slope of the step's steering damage: NGP's per-car `10172f58`, `10172f5c`
+/// and `10172f60` (`0x53ea21`, `0x53ea2d`, `0x53ea45`). The x87 steps run at 53 bits, and the host calls go where
+/// NGP's patched calls go (the host's concern). The by-address callees still use the impl's scratch frame at the
+/// original offsets with the same `esp`, so each callee sees what it saw.
+pub fn wheel_step<S: WheelStore>(mem: &mut S, calls: &mut impl StepCalls, this: u32, dt: f32, slip: [f32; 3]) {
     let def = mem.u32(this + DEF);
     let car = mem.u32(this + CAR);
 
@@ -174,19 +166,19 @@ pub fn wheel_step<S: WheelStore>(
     mem.set_f32(this + STRUT_LENGTH, travel);
     calls.refresh(this, mem.f32(this + STRUT_LENGTH));
 
-    // Two rows of the wheel's matrix as locals. Lane 3 takes the frame's old `+0x6c` (RESIDUE, always 0), as the asm
-    // leaves that stack word.
+    // Two rows of the wheel's matrix as locals. Lane 3 is the frame's old `+0x6c` (RESIDUE, always 0: the binding
+    // wrote it and nothing else did), now a literal.
     let row2_copy = Vec4 {
         x: mem.solid_f32(this + MATRIX_ROW_2),
         y: mem.solid_f32(this + MATRIX_ROW_2 + 4),
         z: mem.solid_f32(this + MATRIX_ROW_2 + 8),
-        w: f32::from_bits(mem.u32(f + 0x6C)),
+        w: 0.0,
     };
     let row1_copy = Vec4 {
         x: mem.solid_f32(this + MATRIX_ROW_1),
         y: mem.solid_f32(this + MATRIX_ROW_1 + 4),
         z: mem.solid_f32(this + MATRIX_ROW_1 + 8),
-        w: f32::from_bits(mem.u32(f + 0x6C)),
+        w: 0.0,
     };
     let world_hub = calls.world_compose(car, this);
     let g = mem.u32(ROOT_IDENTITY);
@@ -216,7 +208,6 @@ pub fn wheel_step<S: WheelStore>(
             calls,
             this,
             dt,
-            f,
             car,
             row1_copy,
             contact_point,
@@ -267,7 +258,6 @@ fn ground_contact<S: WheelStore>(
     calls: &mut impl StepCalls,
     this: u32,
     dt: f32,
-    f: u32,
     car: u32,
     row1_copy: Vec4,
     contact_point: Vec4,
@@ -344,9 +334,6 @@ fn ground_contact<S: WheelStore>(
     if let Some(load) = out.sticking_load {
         sticking = load;
     }
-    if let Some(block) = &out.block {
-        crate::tyre::layout::store_output_block(mem.mem_mut(), f + 0x1E0, block);
-    }
     let gated = calls.edge_forces(this, out.force, out.torque, reaction);
     // Slice B5b: the emit dressing (the `+0x220` normal copy, the wheel index and the tags block) moves into the impl,
     // written from the passed normal and the wheel words; the frame readers are the emit callee only.
@@ -364,7 +351,6 @@ fn ground_contact<S: WheelStore>(
     let x1 = mem.f32(knuckle + 8) * force_walk.z;
     let x2 = mem.f32(knuckle + 4) * force_walk.y + x1;
     let x3 = x2 + force_walk.x * mem.f32(knuckle);
-    mem.set_f32(f + 0x34, x3);
     let neg = 0.0 - x3;
     let knuckle_step = Vec4 {
         x: mem.f32(knuckle) * neg + force_walk.x,

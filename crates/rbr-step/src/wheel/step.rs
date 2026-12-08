@@ -174,14 +174,13 @@ impl layout::GroundCalls for Ground<'_> {
 
 pub fn wheel_step(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     // The body's frame: `push ebp; mov ebp, esp; and esp, -0x10; sub esp, 0x284; push ebx, esi, edi` (0x290 bytes below the
-    // aligned `ebp`, which is the entry's `esp - 4`).
+    // aligned `ebp`, which is the entry's `esp - 4`). The impl keeps it as its scratch for the by-address callees;
+    // the physics step runs on locals and never sees it.
     let frame = ((r.esp - 4) & !0xF) - 0x290;
     let dt = f32::from_bits(r.stack[0]);
     let mut calls = Step { mem: ctx.mem.clone(), host: ctx.host, scratch: frame };
     let slip = crate::ngp::step_slip(ctx)?;
-    // The frame's `+0x6c` is read before anything writes it (lane 3 of the two matrix rows' copies).
-    ctx.mem.set_u32(frame + 0x6C, crate::RESIDUE);
-    on_wheels(ctx, |m| layout::wheel_step(m, &mut calls, r.ecx, dt, frame, slip));
+    on_wheels(ctx, |m| layout::wheel_step(m, &mut calls, r.ecx, dt, slip));
     Ok(Return::void(0, 4))
 }
 
