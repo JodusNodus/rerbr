@@ -2,6 +2,7 @@
 //! layout is the edge that translates those values to the game's memory.
 //! The operation order and unordered-comparison behavior are fixed.
 
+pub mod bump_stop;
 pub mod layout;
 pub mod store;
 pub mod strut;

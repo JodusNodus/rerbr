@@ -19,7 +19,6 @@ pub mod inclination;
 pub mod layout;
 pub mod material;
 pub mod outputs;
-pub mod spring;
 pub mod starter;
 pub mod step_wrapper;
 pub mod tag_blend;

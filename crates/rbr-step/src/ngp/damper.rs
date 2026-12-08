@@ -18,7 +18,7 @@ use super::{data_f32, f, SETTINGS};
 const GAME: u32 = 0x1017_4ba0;
 
 /// `0x10059f70` (thiscall on the strut, 1.02's six words, `ret 0x18`): NGP's wrapper of `CSpringDamper::Step`
-/// (`rbr_physics::ngp::spring`) around the ported `Step` and `UpdateForces`. eax is the strut's `+8`.
+/// (`rbr_physics::spring_damper::bump_stop`) around the ported `Step` and `UpdateForces`. eax is the strut's `+8`.
 pub(crate) fn spring_step(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let strut = r.ecx;
     let [a0, a1, a2, a3, a4, a5, ..] = r.stack;

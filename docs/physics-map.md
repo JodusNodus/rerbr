@@ -70,7 +70,7 @@ one loop.
    `wheel::refresh`), the ground probe (`wheel::layout::ground_probe`: three rays, surface tags blended by
    `ngp::tag_blend::blend`), the tyre (`tyre::step::step`, inside NGP's speed and surface scaling
    `ngp::step_wrapper`), then the strut (`spring_damper::layout::step`, with NGP's bump stop and rebound
-   `ngp::spring`) and the tyre's temperature relaxation.
+   `spring_damper::bump_stop`) and the tyre's temperature relaxation.
 7. **Collisions and contacts**, every step unless sub-stepping is set (`physics_core::pacing::contact_due`; off on
    every snapshot): `physics_core::contact_loop::collide_window` over a window of 20 steps (detect with
    `physics_core::layout::run_collision_detectors`, take the earliest event, back-step the bodies to it, solve,
@@ -97,7 +97,7 @@ next step's body pass (derived from the call order, not traced word by word).
 | Grip, friction curve | `tyre/friction_curve.rs`, `tyre/friction_limits.rs`, `tyre/grip.rs`, `ngp/outputs.rs` | `tyre::friction_curve::friction_curve`, `tyre::friction_limits::friction_limits`, `tyre::grip::limit_to_friction_circle`, `ngp::outputs::friction_limits` |
 | Tyre on surface, wetness, inclination | `tyre/surface.rs`, `tyre/soil.rs`, `ngp/inclination.rs` | `tyre::surface::surface_friction`, `tyre::soil::soil_drag`, `ngp::inclination::grip_scale` |
 | Suspension geometry | `wheel/refresh.rs`, `wheel/axes.rs` | `wheel::layout::refresh`, `wheel::layout::Wheel` (the wheels' typed state) |
-| Spring, bump stop, damper | `spring_damper/mod.rs`, `spring_damper/suspension.rs`, `spring_damper/strut.rs`, `ngp/spring.rs` | `spring_damper::step`, `spring_damper::suspension::Suspension`, `spring_damper::strut::Struts` (the typed state), `ngp::spring::bump_stop`, `ngp::spring::latch` |
+| Spring, bump stop, damper | `spring_damper/mod.rs`, `spring_damper/suspension.rs`, `spring_damper/strut.rs`, `spring_damper/bump_stop.rs` | `spring_damper::step`, `spring_damper::suspension::Suspension`, `spring_damper::strut::Struts` (the typed state), `spring_damper::bump_stop::bump_stop`, `spring_damper::bump_stop::latch` |
 | Anti-roll bars | `car_body/roll_bars.rs` | `car_body::roll_bars::update_roll_bars` |
 | Engine torque | `engine_driveline/engine.rs`, `engine_driveline/layout/engine_sim.rs`, `ngp/engine.rs` | `engine_driveline::engine::torque_curve`, `engine_driveline::layout::engine_step`, `ngp::engine::torque`, `engine_driveline::layout::EngineTyped` (the engine's typed state), `EngineDefinition` (its definition, held read only) |
 | Starter | `ngp/starter.rs` | `ngp::starter::starter` |
