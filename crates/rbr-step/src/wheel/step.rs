@@ -410,6 +410,12 @@ impl layout::StepCalls for Step<'_> {
         use rbr_physics::tyre::layout::StepOut;
         let f = self.scratch;
         let this = scratch.wrapping_sub(rbr_physics::wheel::layout::TYRE_SCRATCH);
+        // The physics side no longer touches the frame: the impl owns the scratch words. Zero the out slots and the
+        // sig-block words before the call, exactly as stage 2's pre-tyre clears did.
+        Vec4::default().store(&mut self.mem, f + 0x1B0);
+        Vec4::default().store(&mut self.mem, f + 0x1A0);
+        Vec4::default().store(&mut self.mem, f + 0x1F0);
+        Vec4::default().store(&mut self.mem, f + 0x200);
         // Write the frame inputs at the same offsets the original used.
         args.normal.store(&mut self.mem, f + 0x140);
         args.velocity.store(&mut self.mem, f + 0x180);

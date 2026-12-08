@@ -14,7 +14,7 @@ use super::typed::slot;
 use crate::car_body::layout as car_layout;
 use crate::entities::layout::ROOT_IDENTITY;
 use crate::fpu::round_x87;
-use crate::math::vec::{clear_vec4, Vec3, Vec4};
+use crate::math::vec::{Vec3, Vec4};
 use crate::physics_core::layout::SIGNAL_MANAGER;
 use crate::rigid_body::layout::{ANGULAR_VELOCITY, LINEAR_VELOCITY};
 use crate::spring_damper::{StepInput, StepOutput};
@@ -228,9 +228,6 @@ pub fn wheel_step<S: WheelStore>(
         // Off the ground the contact vectors stay zero; the steer hook reads them but never runs in production.
         (reaction, sticking, damage_t, knuckle_dot, knuckle_world) = (0.0, 0.0, 0.0, 0.0, Vec4::default());
         mem.set(this, slot::on_ground, 0);
-        mem.set_f32(f + 0x34, 0.0);
-        clear_vec4().store(mem, f + 0xD0);
-        clear_vec4().store(mem, f + 0x90);
         calls.set_penetration_depth(this + TYRE_SCRATCH, 0.0);
         calls.set_tyre_active(this + TYRE_SCRATCH, 0);
     }
@@ -305,12 +302,8 @@ fn ground_contact<S: WheelStore>(
         w: 0.0,
     };
     hub_vel.store(mem, this + HUB_VELOCITY);
-    clear_vec4().store(mem, f + 0x1B0);
-    clear_vec4().store(mem, f + 0x1A0);
+    // Slice 3d-b: the pre-tyre zeroing of the out slots lives in the impl now; the sig-block zeroes stay there too.
     calls.init_sub_block();
-    clear_vec4().store(mem, f + 0x230);
-    clear_vec4().store(mem, f + 0x1F0);
-    clear_vec4().store(mem, f + 0x200);
 
     // Slice B5a: the tyre dressing (the `+0x210` copy of the world hub and the `+0x260` zeroes) goes with no
     // replacement; the release checks decide whether the tyre callee reads the caller's frame. The relative
@@ -343,7 +336,7 @@ fn ground_contact<S: WheelStore>(
         axle: Vec4::load(mem, this + WORLD_AXLE),
         velocity: rel_vel,
         contact_point,
-        torque_in: Vec4::load(mem, f + 0x1A0),
+        torque_in: Vec4::default(),
     };
     let out = calls.tyre_step(this + TYRE_SCRATCH, args);
     let reaction = out.reaction_torque;
@@ -354,7 +347,7 @@ fn ground_contact<S: WheelStore>(
     if let Some(block) = &out.block {
         crate::tyre::layout::store_output_block(mem.mem_mut(), f + 0x1E0, block);
     }
-    let gated = calls.edge_forces(this, Vec4::load(mem, f + 0x1B0), Vec4::load(mem, f + 0x1A0), reaction);
+    let gated = calls.edge_forces(this, out.force, out.torque, reaction);
     // Slice B5b: the emit dressing (the `+0x220` normal copy, the wheel index and the tags block) moves into the impl,
     // written from the passed normal and the wheel words; the frame readers are the emit callee only.
     calls.emit_tyre_particles(this, contact_normal, mem.u32(SIGNAL_MANAGER) + STEP_TIRES_EMIT);
