@@ -883,6 +883,29 @@ const DAMP_VARIANT: usize = 400_000;
 const SHOULDER_VARIANT: usize = 500_000;
 /// The gutters' materials, one per light gain.
 const GUTTER_VARIANT: usize = 100_000;
+/// Where a track or drive leaves the stage road: the side (left of travel) and the arcs its mouth takes of the road's
+/// edge. No verge is painted and no verge grass stands across it: a green band lay between every drive and the asphalt
+/// (the user, 8 Dec 2026, Theux 4.87 km: "driveways don't all connect well").
+fn track_mouths(tracks: &[crate::tracks::Track], line: &Line, shift: &Line) -> Vec<(bool, f64, f64)> {
+    tracks
+        .iter()
+        .filter_map(|t| {
+            let (first, out) = (*t.points.first()?, t.points[t.points.len().min(8) - 1]);
+            let half = |s: f64| line.width_at(s) / 2. + shift.width_at(s).abs();
+            let off = |q: [f64; 2]| {
+                let s = rbr_btb_writer::road::project(line, [q[0], q[1], 0.]).0;
+                let p = line.sample(s).0;
+                (s, (q[0] - p[0]).hypot(q[1] - p[1]) - half(s))
+            };
+            let (s, (p, d)) = (off(first).0, line.sample(off(first).0));
+            // A run that starts at the edge and leaves it: a stretch of the road's own way beside it is no mouth.
+            let near = off(first).1 < 2. && off(out).1 > 2.5;
+            let left = d[0] * (out[1] - p[1]) - d[1] * (out[0] - p[0]) >= 0.;
+            near.then_some((left, s - t.width / 2. - 0.5, s + t.width / 2. + 0.5))
+        })
+        .collect()
+}
+
 /// The unpaved tracks' materials: wheel ruts and gravel.
 const TRACK_RUTS: usize = 200_000;
 const TRACK_GRAVEL: usize = 200_001;
@@ -3328,6 +3351,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             let left = t[0] * (q[1] - p[1]) - t[1] * (q[0] - p[0]) >= 0.;
             verge::mute(&mut verge_stations, left, lo - r.width / 2. - 2., hi + r.width / 2. + 2.);
         }
+        for (left, a, b) in track_mouths(input.tracks, &road_line, &shift_line) {
+            verge::mute(&mut verge_stations, left, a, b);
+        }
     }
     // The GPU grass's cover map (`--grass-fx`) over the near tiles, painted as their pictures are.
     let mut meadow = None;
@@ -3933,6 +3959,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         let mut grass_stations = verge::stations(&road_line, &shift_line);
         for run in input.gutters.map_or(&[][..], |g| g.0) {
             verge::mute(&mut grass_stations, run.left, gutter_arc(run.from), gutter_arc(run.to));
+        }
+        for (left, a, b) in track_mouths(input.tracks, &road_line, &shift_line) {
+            verge::mute(&mut grass_stations, left, a, b);
         }
         let bridge_lines: Vec<(Vec<[f64; 2]>, f64)> =
             input.bridges.iter().map(|b| (b.deck.points.iter().map(|p| [p[0], p[1]]).collect(), b.half)).collect();

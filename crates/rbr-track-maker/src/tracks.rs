@@ -28,6 +28,9 @@ pub struct Track {
 pub const REACH: f64 = 80.;
 /// A run shorter than this is not drawn, metres.
 const SHORTEST: f64 = 8.;
+/// A run that stays within this of the paved edge is not drawn, metres: where the way the stage follows lies off the
+/// paved strip it drew as slabs of gravel along the road's side (Theux route 1176 m, 31 m long, and 1249 m).
+const BESIDE: f64 = 4.;
 /// A run starts this far inside the paved edge, metres: the track's mouth meets the asphalt (0.8 m clear of it, a grass
 /// strip lay between every track and the road). Its vertices that near the paved strip lie [`SINK`] lower, under the
 /// road's ribbon.
@@ -97,7 +100,9 @@ pub fn select(ways: &[Highway], skip: &[i64], line: &Line, edge: &dyn Fn(f64, f6
             }
             let end = (k..pts.len()).find(|&j| away[j] < 0. || away[j] > REACH).unwrap_or(pts.len());
             let mut run: Vec<[f64; 2]> = pts[k..end].to_vec();
-            if run.len() as f64 >= SHORTEST {
+            // A run that never leaves the road's side is the stage's own way wandering off the paved strip, not a track.
+            let leaves = away[k..end].iter().any(|&a| a > BESIDE);
+            if run.len() as f64 >= SHORTEST && leaves {
                 if away[end - 1] < away[k] {
                     run.reverse();
                 }
