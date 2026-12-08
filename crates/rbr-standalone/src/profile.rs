@@ -14,11 +14,11 @@ pub struct Profile {
     pub tyre: &'static str,
     /// `--tyre-tuning`: the brush's experimental tuning (`rbr_tyre::Tuning`), the model's in every profile.
     pub tyre_tuning: Tuning,
-    /// The aero model (`rbr_step::ngp::set_aero_model`): `ngp` is NGP's downforce and drag; `--aero` sets another:
+    /// The aero model (`rbr_step::ngp::Models::set_aero`): `ngp` is NGP's downforce and drag; `--aero` sets another:
     /// `yaw` takes the front downforce and the drag with the car's sideslip, `wings` adds the drag of the downforce
     /// devices, `downforce` halves the file's downforce, and their sums joined by `+`.
     pub aero: &'static str,
-    /// The four-wheel-drive cars' drivetrain loss, percent (`rbr_step::ngp::set_four_wheel_drive_loss`): `None` is
+    /// The four-wheel-drive cars' drivetrain loss, percent (`rbr_step::ngp::Models::set_four_wheel_drive_loss`): `None` is
     /// the car file's `DriveTrainLoss_NGP` (12).
     pub drive_loss: Option<u32>,
 }

@@ -537,7 +537,7 @@ game").
   15.8 kPa, the Golf's fixed idle stop refilling it at about 37 kPa/s, zero crossing at 85 rad/s) and the engine above
   the wheels' speed, the engine rode the wheels to 0. NGP's idle model keeps that torque at or above 0, so its Golf
   idles at 89. Rule, with a model set only (`GearHost::clutch_holds_only_with_capacity`, set from
-  `rbr_step::ngp::engine_model_is_set`): relock only if `|(locked - old) * slip_gain_a / d - a| <= b`, else keep slipping with the word set to the real slip
+  `Models::engine_is_set` on the runner (`rbr_step::ngp::Models`): relock only if `|(locked - old) * slip_gain_a / d - a| <= b`, else keep slipping with the word set to the real slip
   direction (`tests/clutch_relock.rs`). Golf now idles 85-89 rad/s through the stop and 106 at a standstill. Shifts
   with a closed pedal (engine above the new gear's speed) now slip at the clutch's capacity instead of snapping: the
   Escort Mk II and Fiesta R2 reach 50 km/h 0.05 and 0.04 s sooner, the Rally2, Celica, Fiat and Golf the same to the

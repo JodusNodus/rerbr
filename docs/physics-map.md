@@ -138,7 +138,7 @@ The recorded drives are the only oracle: there is no per-call check against the 
 drive reaches is not checked ([verification.md](../notes/verification.md)). A new recording is the way to cover one.
 
 Experimental physics, which may differ from NGP, goes outside `rbr-physics`: engine models in `crates/rbr-engine`,
-tyre models in `crates/rbr-tyre`, hooked in through `rbr_step::ngp::set_engine_model`, `set_tyre_model`,
-`set_aero_model` and `set_four_wheel_drive_loss`, and chosen by `--physics` profiles
+tyre models in `crates/rbr-tyre`, hooked in through the runner's `rbr_step::ngp::Models` (one setter per system),
+and chosen by `--physics` profiles
 (`crates/rbr-standalone/src/profile.rs`). With no model set the code is NGP's. See
 [experimental-physics.md](experimental-physics.md) and [tyre-model.md](tyre-model.md).

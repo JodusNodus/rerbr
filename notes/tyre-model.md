@@ -321,7 +321,7 @@ Against NGP and the targets on the Fiesta Rally2 (`compare` summary; brush-v0 in
 ## In game
 
 - Seam: `rbr_physics::tyre::model` (`ForceInput`, `ForceOutput`, `apply`), asked in `tyre::step` after NGP's sliding
-  solve and the slip phase; `rbr_step::ngp::set_tyre_model` per thread, as the engine's. The model's forces become the
+  solve and the slip phase; `rbr_step::ngp::Models::set_tyre` on the runner, as the engine's. The model's forces become the
   deflection and torsion `solve_forces` turns back into them (in-game probe: `lateral_force` equals the model's to the
   f32). `solve_forces` takes the model's weight w as an argument: below 2 m/s (NGP's sticking weight > 0) its two
   damping factors and the sliding weight's scale of the trail and of the carcass offset torque become `1 - (1 -
