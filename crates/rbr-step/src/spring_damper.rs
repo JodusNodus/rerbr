@@ -81,7 +81,7 @@ fn copy_state_to_def(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(0, 4))
 }
 
-// NGP's spring and damper wrappers (from `ngp/damper.rs` and `ngp/tuning.rs`): the wrapper of
+// NGP's spring and damper wrappers: the wrapper of
 // `CSpringDamper::Step` around the ported `Step` and `UpdateForces`, the pressure-limited `DamperSolve`,
 // and the per-car fade words it tunes itself with.
 

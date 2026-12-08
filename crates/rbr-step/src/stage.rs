@@ -14,7 +14,7 @@ pub(crate) fn on_stage<T>(host: &dyn Host, mem: &Mem, run: impl FnOnce(&StageVie
     run(&StageView::new(Some(&*typed.stage), mem))
 }
 
-// NGP's material slot lookup (from `ngp/steps.rs`).
+// NGP's material slot lookup.
 
 /// `0x1004df40` (thiscall `(a, b)` on the slot): NGP's 16 by 16 sheet lookup.
 pub(crate) fn sample_slot(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {

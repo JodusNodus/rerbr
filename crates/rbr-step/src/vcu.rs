@@ -307,7 +307,7 @@ fn copy_def(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(0, 4))
 }
 
-// NGP's per-car tuning words (from `ngp/tuning.rs`): the VCU's shift and launch words.
+// NGP's per-car tuning words: the VCU's shift and launch words.
 
 /// The VCU's shift cooldown, launch rpm and launch clutch band: NGP's per-car `10172db0`, `10172db4`, `10171ae4`,
 /// `10172338` and `101767c4`.

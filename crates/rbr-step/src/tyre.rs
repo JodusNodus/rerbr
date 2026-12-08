@@ -205,7 +205,7 @@ fn emit_noise(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     })
 }
 
-// NGP's thermal words and wrapper steps (from `ngp/damper.rs`, `ngp/tuning.rs` and `ngp/steps.rs`): the heat
+// NGP's thermal words and wrapper steps: the heat
 // bindings that call `rbr_physics::tyre::heat_transfer`, the tyre's thermal words, and the step wrapper
 // around the ported `Step`.
 
