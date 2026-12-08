@@ -9,12 +9,13 @@ pub trait AllocHost {
     fn allocate(&mut self, bytes: u32) -> u32;
 }
 
-/// The calls `E37GridOps::M6610` (0x4f6610) makes, each at its callee's entry stack pointer `sp`: `E38RaySeeds`
+/// The calls `E37GridOps::M6610` (0x4f6610) makes: `E38RaySeeds`
 /// (0x4f6550) on a grid built from no source, and the copies of the grid's two blocks of `n` points in place through
 /// the transform `a` (`E43PairWalk` 0x51b460, whose walk is `RoutePairOneTwo`, and its twin 0x51b500,
-/// `RoutePairThreeFour`; thiscall on `a` with `(src, o2, dst, n)`).
+/// `RoutePairThreeFour`; thiscall on `a` with `(src, o2, dst, n)`). The implementation holds the entry esp and places
+/// each call where it was: the seeds at `entry - 0x14`, the copies at `entry - 0x28`.
 pub trait GridOpsHost {
-    fn ray_seeds(&mut self, sp: u32, grid: u32);
-    fn copy_blocks_one_two(&mut self, sp: u32, a: u32, src: u32, o2: u32, dst: u32, n: u32);
-    fn copy_blocks_three_four(&mut self, sp: u32, a: u32, src: u32, o2: u32, dst: u32, n: u32);
+    fn ray_seeds(&mut self, grid: u32);
+    fn copy_blocks_one_two(&mut self, a: u32, src: u32, o2: u32, dst: u32, n: u32);
+    fn copy_blocks_three_four(&mut self, a: u32, src: u32, o2: u32, dst: u32, n: u32);
 }

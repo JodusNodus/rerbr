@@ -194,8 +194,12 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
   (`rbr-step/src/wheel/step.rs`) keeps the original's frame as scratch for the callees still run by address (probe,
   compose, to-world, point velocity, carcass edges, edge forces, spin cross, hub torque, top mount, particle emit) and
   for the fallbacks. The tyre step's no-contact path leaves the sticking load (`+0x2c`) unwritten, so the impl zeroes
-  it first (dropping the zero diverges, drive2/5 step 18959; `frame-reads`: 418 of 8328 wheel steps read the zero). `edge_forces` leaves its torque argument as given. A fourth
-  lane the original takes from an unwritten stack word is 0.0 (`RESIDUE`).
+  it first (dropping the zero diverges, drive2/5 step 18959; `frame-reads`: 418 of 8328 wheel steps read the zero).
+  `edge_forces` leaves its torque argument as given. A fourth lane the original takes from an unwritten stack word is
+  0.0 (`RESIDUE`). In collision and entities the calls that only needed a stack pointer to be placed take none: their
+  impls hold the binding's entry `esp` and place each call at the original's offset. The calls that pass addresses in
+  the caller's frame still take `sp`, and so do those one method serves from several frames (the body walks'
+  `transform`, `grid`, `append`; the event bodies' `transform`; `SegmentPoolCalls::release`).
 - Typed allocations go through the stand-in allocator (`runner/heap.rs`: placement and log).
 
 ### Typed storage

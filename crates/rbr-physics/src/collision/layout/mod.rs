@@ -42,7 +42,7 @@ pub use body::{
     grid_edge_count, grid_hit_args, record_edge_hits_frame, reset_body, reset_bounds, select_grid, state_ctor,
     store_box_edge_hit, store_grid_hit, take_grid_flags, vtable_slot, Body, CtorHost, IDENTITY_WORKER_SLOT,
 };
-pub use body_contacts::{grid_contacts, pair_contacts};
+pub use body_contacts::{grid_contacts, grid_walk_frame, pair_contacts, pair_walk_frame};
 pub use cell_grid::{cell_grid_ctor, cell_link_at, move_to_cell, unlink, CellGrid, Link};
 pub use cell_table::{CellLink, CellTable};
 pub(in crate::collision) use col_grids::GRID_TAG;
@@ -59,7 +59,6 @@ pub use events::{
 pub(in crate::collision) use events::{
     event_impulse_frame, event_query_frame, init_event_sp, point_velocity_frame, EventQueryFrame,
 };
-pub(in crate::collision) use grid_edges::copy_grid_frame;
 pub use grid_edges::{
     copy_grid, edge_edge_bounds, edge_edge_face, edge_edge_face_count, edge_edge_face_is_valid, edge_edge_hit_word,
     edge_edge_sample_bytes, edge_edge_sample_dimensions, edge_edge_sample_indices, edge_edge_vertex_samples,
@@ -86,8 +85,8 @@ pub use vec_ops::{
     vec3_cross_dot, vec3_dot, vec3_normalize, vec3_scale, vec3_sub, vec3_sub_dot, vec4_copy_from, vec4_normalize,
     vec4_sub_stale, Vec4Pair,
 };
-pub use walls::{brake_wall_contact, query_wall_box, wall_probe, wall_raycast, wall_segment_hit};
-pub(in crate::collision) use walls::{probe_hits, wall_box_frame, wall_ends_frame};
+pub use walls::{brake_wall_contact, query_wall_box, wall_box_frame, wall_probe, wall_raycast, wall_segment_hit};
+pub(in crate::collision) use walls::{probe_hits, wall_ends_frame};
 
 /// The 16-aligned frame base of a function entered at `sp` (`push ebp; mov ebp, esp; and esp, -0x10`).
 fn aligned(sp: u32) -> u32 {

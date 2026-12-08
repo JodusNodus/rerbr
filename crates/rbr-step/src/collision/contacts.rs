@@ -121,10 +121,14 @@ impl EdgeHitsCalls for D8CallsAt<'_> {
         super::ray_clear_at(self.host, &mut self.mem.clone(), ray);
     }
 }
-/// CBody::VfD0's calls at the stack pointers the port gives; `mem` reads the entities' vtables.
+/// CBody::VfD0's calls: the frame addresses the port gives, except the four single-frame placement-only calls
+/// (`collide_init`, `grid_active` and `active` from the grid walk, `second_transform` from the pair walk), which
+/// the struct places from the binding's entry `esp` at the offsets the port passed. `mem` reads the entities'
+/// vtables.
 struct VfD0Calls<'a> {
     host: &'a dyn Host,
     mem: Mem,
+    esp: u32,
 }
 
 impl VfD0Calls<'_> {
@@ -143,7 +147,9 @@ impl GridContactHost for VfD0Calls<'_> {
         super::ray_clear_at(self.host, &mut self.mem, grid);
     }
 
-    fn collide_init(&mut self, sp: u32, other: u32, body: u32, list: u32) -> u32 {
+    fn collide_init(&mut self, other: u32, body: u32, list: u32) -> u32 {
+        // Grid walk only (`grid_contacts`): its `call_sp(4)`.
+        let sp = layout::grid_walk_frame(self.esp).call_sp(4);
         crate::entities::collide_init(self.host, sp, other, body, list)
     }
 
@@ -152,16 +158,18 @@ impl GridContactHost for VfD0Calls<'_> {
         crate::call_or_trivial(self.host, sp, target, entity, &[])
     }
 
-    fn grid_active(&mut self, sp: u32, entity: u32) -> u32 {
-        self.slot(sp, entity, 0x110, &[])
+    fn grid_active(&mut self, entity: u32) -> u32 {
+        // Grid walk only: its `call_sp(1)`.
+        self.slot(layout::grid_walk_frame(self.esp).call_sp(1), entity, 0x110, &[])
     }
 
     fn grid(&mut self, sp: u32, entity: u32) -> u32 {
         self.slot(sp, entity, 0x118, &[])
     }
 
-    fn active(&mut self, sp: u32, entity: u32) -> u32 {
-        self.slot(sp, entity, 0x80, &[])
+    fn active(&mut self, entity: u32) -> u32 {
+        // Grid walk only: its `call_sp(1)`.
+        self.slot(layout::grid_walk_frame(self.esp).call_sp(1), entity, 0x80, &[])
     }
 
     fn contact_query(&mut self, sp: u32, entity: u32, args: [u32; 8]) -> u32 {
@@ -250,7 +258,9 @@ impl GridContactHost for VfD0Calls<'_> {
 }
 
 impl PairContactHost for VfD0Calls<'_> {
-    fn second_transform(&mut self, sp: u32, entity: u32) -> u32 {
+    fn second_transform(&mut self, entity: u32) -> u32 {
+        // Pair walk only (`pair_contacts`): its `call_sp(1)`.
+        let sp = layout::pair_walk_frame(self.esp).call_sp(1);
         let target = self.mem.u32(self.mem.u32(entity) + 0x34);
         crate::call_or_trivial(self.host, sp, target, entity, &[])
     }
@@ -271,7 +281,7 @@ impl PairContactHost for VfD0Calls<'_> {
 /// when it appended an event.
 pub(super) fn body_vf_dc(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [a, b, other, _, list, ..] = r.stack;
-    let mut calls = VfD0Calls { host: ctx.host, mem: ctx.mem.clone() };
+    let mut calls = VfD0Calls { host: ctx.host, mem: ctx.mem.clone(), esp: r.esp };
     let eax = super::on_collision(ctx.host, &mut ctx.mem, |s| {
         layout::pair_contacts(&mut calls, s, r.ecx, a, b, other, list, r.esp)
     });
@@ -282,7 +292,7 @@ pub(super) fn body_vf_dc(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 /// contact (or `CollideInit`'s eax).
 pub(super) fn body_vf_d0(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [matrix, other, list, ..] = r.stack;
-    let mut calls = VfD0Calls { host: ctx.host, mem: ctx.mem.clone() };
+    let mut calls = VfD0Calls { host: ctx.host, mem: ctx.mem.clone(), esp: r.esp };
     let eax = super::on_collision(ctx.host, &mut ctx.mem, |s| {
         layout::grid_contacts(&mut calls, s, r.ecx, matrix, other, list, r.esp)
     });

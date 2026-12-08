@@ -51,16 +51,18 @@ pub(super) fn brake_wall_is_active(_ctx: &mut Ctx, _r: &Regs) -> Result<Return, 
     Ok(Return::void(wall::is_active(), 0))
 }
 
-/// The calls of `E34WallVf::VfCC`, at the entry stack pointers the port gives.
+/// The calls of `E34WallVf::VfCC`, holding the query's entry esp: the frame lookup goes at the frame's
+/// `frame_sp`, as the port passed; the fetches and the box query keep their sps.
 struct WallCorners<'a> {
     mem: Mem,
     host: &'a dyn Host,
+    esp: u32,
 }
 
 impl WallQueryHost for WallCorners<'_> {
-    fn frame(&mut self, sp: u32, wall: u32) -> u32 {
+    fn frame(&mut self, wall: u32) -> u32 {
         let target = self.mem.u32(self.mem.u32(wall) + 0x30);
-        crate::call_or_trivial(self.host, sp, target, wall, &[])
+        crate::call_or_trivial(self.host, layout::wall_box_frame(self.esp).frame_sp, target, wall, &[])
     }
 
     fn fetch_x(&mut self, sp: u32, corner: u32, out: u32, frame: u32) {
@@ -113,7 +115,7 @@ pub(super) fn brake_wall_vf_e8(ctx: &mut Ctx, r: &Regs) -> Result<Return, Declin
 /// meets the wall's leaves.
 pub(super) fn wall_vf_cc(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [a, b, ..] = r.stack;
-    let mut calls = WallCorners { mem: ctx.mem.clone(), host: ctx.host };
+    let mut calls = WallCorners { mem: ctx.mem.clone(), host: ctx.host, esp: r.esp };
     let eax = layout::query_wall_box(&mut calls, &mut ctx.mem, r.ecx, a, b, r.esp);
     Ok(Return::void(eax, 8))
 }

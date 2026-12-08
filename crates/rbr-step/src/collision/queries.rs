@@ -302,20 +302,24 @@ pub(super) fn face_query(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(eax, 12))
 }
 
-/// The calls of `E37GridOps::M6610`, at the entry stack pointers the port gives.
-struct GridOps<'a>(&'a dyn Host);
+/// The calls of `E37GridOps::M6610`, holding its entry esp: the seeds go at `entry - 0x14`, the copies at
+/// `entry - 0x28`, as the port passed.
+struct GridOps<'a> {
+    host: &'a dyn Host,
+    entry: u32,
+}
 
 impl GridOpsHost for GridOps<'_> {
-    fn ray_seeds(&mut self, sp: u32, grid: u32) {
-        self.0.call_at(sp, RAY_SEEDS, grid, &[]);
+    fn ray_seeds(&mut self, grid: u32) {
+        self.host.call_at(self.entry - 0x14, RAY_SEEDS, grid, &[]);
     }
 
-    fn copy_blocks_one_two(&mut self, sp: u32, a: u32, src: u32, o2: u32, dst: u32, n: u32) {
-        crate::entities::op(self.0, sp, a, Op::CopyBlocks { src, o2, dst, n, three_four: false });
+    fn copy_blocks_one_two(&mut self, a: u32, src: u32, o2: u32, dst: u32, n: u32) {
+        crate::entities::op(self.host, self.entry - 0x28, a, Op::CopyBlocks { src, o2, dst, n, three_four: false });
     }
 
-    fn copy_blocks_three_four(&mut self, sp: u32, a: u32, src: u32, o2: u32, dst: u32, n: u32) {
-        crate::entities::op(self.0, sp, a, Op::CopyBlocks { src, o2, dst, n, three_four: true });
+    fn copy_blocks_three_four(&mut self, a: u32, src: u32, o2: u32, dst: u32, n: u32) {
+        crate::entities::op(self.host, self.entry - 0x28, a, Op::CopyBlocks { src, o2, dst, n, three_four: true });
     }
 }
 
@@ -336,7 +340,7 @@ pub(super) fn grid_ops_m6610(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline>
     let [src, a, b, ..] = r.stack;
     let host = ctx.host;
     let eax = super::on_grids(host, &mut ctx.mem, &[r.ecx, src], |s| {
-        layout::copy_grid(&mut GridOps(host), s, r.ecx, src, a, b, r.esp)
+        layout::copy_grid(&mut GridOps { host, entry: r.esp }, s, r.ecx, src, a, b)
     })
     .ok_or(Decline::Unsupported("a grid with one point, or none with a source"))?;
     Ok(Return::void(eax, 12))

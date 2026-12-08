@@ -38,11 +38,12 @@ pub fn add_count(mem: &mut Mem, wall: u32, node: u32, delta: u32) {
     }
 }
 
-/// The calls `E34WallVf::VfCC` (0x4e42f0) makes, each at its callee's entry stack pointer `sp`: the wall's slot 12
-/// (`Vf30`, its frame), `E33Mat34::FetchX` (0x51b6c0, thiscall on a corner with `(out, frame)`) and
-/// `CBrakeWall::QueryBox` (0x4e3f10, thiscall on the wall with `(bounds, collector)`).
+/// The calls `E34WallVf::VfCC` (0x4e42f0) makes: the wall's slot 12 (`Vf30`, its frame), `E33Mat34::FetchX`
+/// (0x51b6c0, thiscall on a corner with `(out, frame)`) and `CBrakeWall::QueryBox` (0x4e3f10, thiscall on the wall
+/// with `(bounds, collector)`). The implementation holds the query's entry esp and places the frame lookup where it
+/// was (`frame_sp`, an aligned frame below the entry); the fetches and the box query keep their sps.
 pub trait WallQueryHost {
-    fn frame(&mut self, sp: u32, wall: u32) -> u32;
+    fn frame(&mut self, wall: u32) -> u32;
     fn fetch_x(&mut self, sp: u32, corner: u32, out: u32, frame: u32);
     fn query_box(&mut self, sp: u32, wall: u32, bounds: u32, collector: u32) -> u32;
 }

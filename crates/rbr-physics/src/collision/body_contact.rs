@@ -29,11 +29,11 @@ pub fn grid_contacts<S: CollisionStore>(
     let grid = f.at(GridWalkFrame::GRID);
     host.ray_seeds(f.call_sp(1), grid);
     if (store.entity_flags(other) as i8) < 0 {
-        let result = host.collide_init(f.call_sp(4), other, this, list);
+        let result = host.collide_init(other, this, list);
         host.ray_clear(f.call_sp(1), grid);
         return result;
     }
-    if host.grid_active(f.call_sp(1), other) == 0 {
+    if host.grid_active(other) == 0 {
         host.ray_clear(f.call_sp(1), grid);
         return 0;
     }
@@ -54,7 +54,7 @@ pub fn grid_contacts<S: CollisionStore>(
     let src = host.grid(f.call_sp(3), other);
     host.grid_copy(f.call_sp(4), other_grid, src, middle, last);
     copy_vec4(store, f.at(GridWalkFrame::BACK), store.grid_centre(other_grid));
-    let away = host.active(f.call_sp(1), other) != 0 || host.active(f.call_sp(1), this) == 0;
+    let away = host.active(other) != 0 || host.active(this) == 0;
     let mut result = 0;
     if store.world_flags() & WORLD_POINT_CONTACTS != 0 {
         let n = u32::from(store.grid_edge_count(grid));
@@ -305,7 +305,7 @@ pub fn pair_contacts<S: CollisionStore>(
     host.ray_seeds(f.call_sp(1), grid_a);
     host.ray_seeds(f.call_sp(1), grid_b);
     let src = host.grid(f.call_sp(1), other);
-    let transform = host.second_transform(f.call_sp(1), other);
+    let transform = host.second_transform(other);
     host.fetch_y(f.call_sp(3), a, grid_a, transform);
     let transform = host.transform(f.call_sp(1), other);
     host.fetch_y(f.call_sp(3), b, grid_b, transform);

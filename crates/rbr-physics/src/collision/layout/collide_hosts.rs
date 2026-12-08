@@ -2,23 +2,29 @@
 
 use crate::collision::grid_contact::ContactKind;
 
-/// Calls out of CBody::VfD0 (0x4e1eb0), each entered at `sp` as the original's. The vectors they take and write are
-/// in VfD0's frame; the slot calls are on the entity's vtable.
+/// Calls out of CBody::VfD0 (0x4e1eb0), each entered at `sp` as the original's, unless the implementation
+/// holds the binding's entry esp and places it where it was: `collide_init` (VfD0 only, at its grid walk's
+/// `call_sp(4)`), `grid_active` and `active` (VfD0 only, `call_sp(1)`), and `second_transform` (VfDC only, at its
+/// pair walk's `call_sp(1)`). The vectors they take and write are in VfD0's frame; the slot calls are on the
+/// entity's vtable.
 pub trait GridContactHost {
     /// `E38RaySeeds` (0x4f6550) on a grid in the frame.
     fn ray_seeds(&mut self, sp: u32, grid: u32);
     /// `E38RayClear` (0x4f6740) on a grid in the frame.
     fn ray_clear(&mut self, sp: u32, grid: u32);
-    /// `E33Mat34::CollideInit` (0x51bd30), thiscall on the other entity with `(body, 0, list)`: eax.
-    fn collide_init(&mut self, sp: u32, other: u32, body: u32, list: u32) -> u32;
+    /// `E33Mat34::CollideInit` (0x51bd30), thiscall on the other entity with `(body, 0, list)`: eax. VfD0's
+    /// grid walk only; the implementation places it at its `call_sp(4)`.
+    fn collide_init(&mut self, other: u32, body: u32, list: u32) -> u32;
     /// Slot 0x30 (`CEntity::Vf30`), thiscall on an entity: its transform.
     fn transform(&mut self, sp: u32, entity: u32) -> u32;
     /// Slot 0x110 (`CBody::Vf110` for a body), thiscall on an entity: eax, non-zero when its grid is active.
-    fn grid_active(&mut self, sp: u32, entity: u32) -> u32;
+    /// VfD0's grid walk only; the implementation places it at its `call_sp(1)`.
+    fn grid_active(&mut self, entity: u32) -> u32;
     /// Slot 0x118 (`CBody::Vf118` for a body), thiscall on an entity: its grid.
     fn grid(&mut self, sp: u32, entity: u32) -> u32;
-    /// Slot 0x80 (`E43Vf80`), thiscall on an entity: eax.
-    fn active(&mut self, sp: u32, entity: u32) -> u32;
+    /// Slot 0x80 (`E43Vf80`), thiscall on an entity: eax. VfD0's grid walk only; the implementation places it
+    /// at its `call_sp(1)`.
+    fn active(&mut self, entity: u32) -> u32;
     /// Slot 0xf0, thiscall on the other entity with `(desc_a, desc_b, hit, u, normal, t, material, material)`: eax,
     /// non-zero for a contact.
     fn contact_query(&mut self, sp: u32, entity: u32, args: [u32; 8]) -> u32;
@@ -70,8 +76,9 @@ pub trait GridContactHost {
 
 /// The calls CBody::VfDC (0x4e2850) makes beyond VfD0's, each entered at `sp` as the original's.
 pub trait PairContactHost: GridContactHost {
-    /// Slot 0x34 (`Vf34`), thiscall on an entity: its second transform.
-    fn second_transform(&mut self, sp: u32, entity: u32) -> u32;
+    /// Slot 0x34 (`Vf34`), thiscall on an entity: its second transform. VfDC's pair walk only; the
+    /// implementation places it at its `call_sp(1)`.
+    fn second_transform(&mut self, entity: u32) -> u32;
     /// `E37GridOps::EdgePair` (0x4f8560), thiscall on the frame's grid with ten words (two edges' ends, the hit, t, the
     /// normal, a scratch word, the grid again and 0): eax, non-zero for a hit.
     fn edge_pair(&mut self, sp: u32, grid: u32, args: [u32; 10]) -> u32;
