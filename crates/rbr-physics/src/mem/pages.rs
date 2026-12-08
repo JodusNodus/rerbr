@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 
-use super::{exe_reads, Backend};
+use super::{exe_reads, frame_reads, Backend};
 
 const PAGE: u32 = 0x1000;
 
@@ -111,18 +111,31 @@ impl Default for Pages {
     }
 }
 
+/// The trackers' hooks ([`exe_reads`], [`frame_reads`]): the word at `at` is read, or written.
+#[inline(always)]
+fn seen_read(at: u32) {
+    exe_reads::read(at);
+    frame_reads::read(at);
+}
+
+#[inline(always)]
+fn seen_write(at: u32) {
+    exe_reads::write(at);
+    frame_reads::write(at);
+}
+
 impl Pages {
     /// The word holding byte `at`, to read ([`exe_reads`]).
     #[inline]
     fn read_cell(&self, at: u32) -> &AtomicU32 {
-        exe_reads::read(at & !3);
+        seen_read(at & !3);
         self.cell(at)
     }
 
     /// The word holding byte `at`, to write ([`exe_reads`]).
     #[inline]
     fn write_cell(&self, at: u32) -> &AtomicU32 {
-        exe_reads::write(at & !3);
+        seen_write(at & !3);
         self.cell(at)
     }
 
@@ -208,7 +221,7 @@ impl Pages {
             if !self.mapped(at) {
                 return None;
             }
-            (0..N).for_each(|k| exe_reads::read(at + 4 * k as u32));
+            (0..N).for_each(|k| seen_read(at + 4 * k as u32));
             let cells = self.cells::<N>(at);
             return Some(std::array::from_fn(|k| cells[k].load(Ordering::Relaxed)));
         }
@@ -224,7 +237,7 @@ impl Pages {
         if !at.is_multiple_of(4) || o + 4 * N > PAGE as usize || !self.mapped(at) {
             return false;
         }
-        (0..N).for_each(|k| exe_reads::read(at + 4 * k as u32));
+        (0..N).for_each(|k| seen_read(at + 4 * k as u32));
         for (word, cell) in out.iter_mut().zip(self.cells::<N>(at)) {
             *word = cell.load(Ordering::Relaxed);
         }
@@ -240,7 +253,7 @@ impl Pages {
             return false;
         }
         self.touch(at);
-        (0..N).for_each(|k| exe_reads::write(at + 4 * k as u32));
+        (0..N).for_each(|k| seen_write(at + 4 * k as u32));
         for (cell, word) in self.cells::<N>(at).iter().zip(words) {
             cell.store(word, Ordering::Relaxed);
         }

@@ -784,6 +784,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
 
     // The stack.
     mem.map(STACK_LO, &vec![0; (STACK_HI - STACK_LO) as usize]);
+    rbr_physics::mem::frame_reads::start(STACK_LO..STACK_HI);
     built.push(("boot heap bytes", u64::from(heap.next.get() - HEAP_BASE)));
     Ok(Image {
         regions: pages.regions(),

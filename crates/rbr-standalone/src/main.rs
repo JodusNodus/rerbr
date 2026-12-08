@@ -146,6 +146,10 @@ fn main() -> ExitCode {
     if let Err(e) = rbr_physics::mem::exe_reads::dump() {
         eprintln!("RBR_EXE_READS: {e}");
     }
+    // A `frame-reads` build's stack accesses (`RBR_FRAME_READS`, `scripts/frame-reads.py`).
+    if let Err(e) = rbr_physics::mem::frame_reads::dump() {
+        eprintln!("RBR_FRAME_READS: {e}");
+    }
     code
 }
 

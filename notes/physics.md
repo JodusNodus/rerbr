@@ -312,6 +312,10 @@ Evidence for every row: drive2 attempt 5 held (84084/84084), the poison build (a
   held across steps) and the drive with every aid on ([verification.md](verification.md#drives-and-the-gate-matrix)).
 - `scripts/physics-burndown.py`: per module, the frame slots, image accesses, stack-pointer arguments, calls by
   address and bindings left (2026-12-08: 174 / 2907 / 512 / 329 / 458); `--against FILE` fails when a count grows.
+- `scripts/frame-reads.py` on a `frame-reads` build's dump (`--features rbr-physics/frame-reads`,
+  `RBR_FRAME_READS=FILE`, `RBR_FRAME_READS_OWNERS=ADDR,...`): who writes and reads each word of a binding's stack
+  frame, by native call path, and for a read where its value came from (`stale`: no write of this run). The map for
+  turning a frame into locals: 600 steps take 10 s.
 
 ## Physics core
 

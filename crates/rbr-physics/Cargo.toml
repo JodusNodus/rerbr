@@ -14,6 +14,8 @@ path = "src/lib.rs"
 poison = []
 # Tracking builds only: `mem::exe_reads` records the exe's words a run reads first (`scripts/gen-exe-data.py`).
 exe-reads = []
+# Tracking builds only: `mem::frame_reads` records who reads and writes each stack word (`scripts/frame-reads.py`).
+frame-reads = []
 
 [dependencies]
 rbr-formats = { path = "../rbr-formats" }

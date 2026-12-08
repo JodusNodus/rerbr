@@ -906,6 +906,7 @@ impl Runner {
     /// name `addr` as their caller (the driver's own emits).
     #[inline(always)]
     pub fn with_frame<T>(&self, addr: u32, regs: &Regs, f: impl FnOnce() -> T) -> T {
+        let _tracked = rbr_physics::mem::frame_reads::enter(addr, regs.esp);
         self.frames.borrow_mut().push((addr, Registers::of(regs)));
         let out = f();
         let depth = self.frames.borrow().len();
