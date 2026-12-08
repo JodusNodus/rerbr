@@ -23,16 +23,16 @@ pub trait CollideHost {
     fn transform(&mut self, body: u32) -> u32;
     /// bodyA's slot 0x118: the grid's source.
     fn grid_source(&mut self, body: u32) -> u32;
-    /// `E37GridOps::M6610` (0x4f6610) on the grid with `(source, transform, identity)`.
-    fn build_grid(&mut self, sp: u32, grid: u32, source: u32, transform: u32, identity: u32);
+    /// `E37GridOps::M6610` (0x4f6610) on the frame's grid (`+0x190`) with `(source, transform, identity)`.
+    fn build_grid(&mut self, source: u32, transform: u32, identity: u32);
     /// `E01Vec4::CopyFrom` (0x43c5b0): the four floats at `from` to `to`.
     fn copy_from(&mut self, sp: u32, to: u32, from: u32);
     /// `E38Ops::M_D760X` (0x4fd760) on the host with `(a, b, out, 0)`. Non-zero on a hit.
     fn ray_query(&mut self, sp: u32, host: u32, a: u32, b: u32, out: u32) -> u32;
     /// `E38Ops::M_EBC0` (0x4febc0) on the host with `(a, out, 0)`. Non-zero on a hit.
     fn fallback_query(&mut self, sp: u32, host: u32, a: u32, out: u32) -> u32;
-    /// `E38RayClear` (0x4f6740) on the grid.
-    fn ray_clear(&mut self, sp: u32, grid: u32);
+    /// `E38RayClear` (0x4f6740) on the frame's grid (`+0x190`).
+    fn ray_clear(&mut self);
     /// `E33Mat34::ComposeA` (0x51b4c0) on the identity object with `(point, transform, out)`.
     fn compose(&mut self, sp: u32, identity: u32, point: u32, transform: u32, out: u32);
     /// `E36AllocEvent` (0x4f4f10, cdecl): a `size`-byte event, or 0.
@@ -179,7 +179,7 @@ pub fn collide_init(host: &mut impl CollideHost, mem: &mut Mem, this: u32, body:
     let identity = mem.u32(ROOT_IDENTITY);
     let transform = host.transform(body);
     let source = host.grid_source(body);
-    host.build_grid(s - 0x10, grid, source, transform, identity);
+    host.build_grid(source, transform, identity);
     host.copy_from(s - 8, point, grid + GRID_POINT);
     let count = mem.grid_count(grid);
     mem.set_f32(f.at(CollideFrame::SCALE), 0.0);
@@ -222,7 +222,7 @@ pub fn collide_init(host: &mut impl CollideHost, mem: &mut Mem, this: u32, body:
             hit = true;
         }
     }
-    host.ray_clear(s - 4, grid);
+    host.ray_clear();
     u32::from(hit)
 }
 

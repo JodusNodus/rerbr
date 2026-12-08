@@ -62,8 +62,13 @@ impl CollideHost for CollideCalls<'_> {
         self.slot(self.s - 0xC, body, 0x118, &[])
     }
 
-    fn build_grid(&mut self, sp: u32, grid: u32, source: u32, transform: u32, identity: u32) {
-        crate::collision::call_grid(self.host, sp, E37_GRID_COPY, grid, &[source, transform, identity]);
+    fn build_grid(&mut self, source: u32, transform: u32, identity: u32) {
+        // The contact grid at `+0x190` (the port's `GRID`).
+        crate::collision::call_grid(self.host, self.s - 0x10, E37_GRID_COPY, self.s + 0x190, &[
+            source,
+            transform,
+            identity,
+        ]);
     }
 
     fn copy_from(&mut self, _sp: u32, to: u32, from: u32) {
@@ -78,8 +83,9 @@ impl CollideHost for CollideCalls<'_> {
         self.host.call_at(sp, FALLBACK_QUERY, host, &[a, out, 0]).eax
     }
 
-    fn ray_clear(&mut self, _sp: u32, grid: u32) {
-        crate::collision::ray_clear_at(self.host, &mut self.mem, grid);
+    fn ray_clear(&mut self) {
+        // The contact grid at `+0x190`.
+        crate::collision::ray_clear_at(self.host, &mut self.mem, self.s + 0x190);
     }
 
     fn compose(&mut self, sp: u32, identity: u32, point: u32, transform: u32, out: u32) {
