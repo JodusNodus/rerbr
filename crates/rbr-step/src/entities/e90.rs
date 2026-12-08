@@ -31,13 +31,7 @@ impl rbr_physics::entities::layout::FenceGroupCalls for E90BuildHost<'_> {
     /// `E90SegPool::Init` (0x601270).
     fn init(&mut self, pool: u32, count: u32, mem: u32) -> u32 {
         let esp = enter(self.host, &mut self.mem, self.frame - 0x2c, &[count, mem]);
-        layout::init_segment_pool(
-            &mut self.mem,
-            pool,
-            count,
-            mem,
-            &mut E90SegPoolHost { host: self.host, frame: esp },
-        )
+        layout::init_segment_pool(&mut self.mem, pool, count, mem, &mut E90SegPoolHost { host: self.host, frame: esp })
     }
 
     /// `CFenceHandler::BuildPost` (0x602fe0): the first post and the loop's posts.

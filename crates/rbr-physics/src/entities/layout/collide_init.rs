@@ -197,12 +197,8 @@ fn fallback_hit(
 ) {
     if moved {
         let normal = query.plane;
-        let moved_point = collide::fallback_point(
-            [point.x, point.y, point.z],
-            [normal.x, normal.y, normal.z],
-            gate_a.z,
-            gate_b.z,
-        );
+        let moved_point =
+            collide::fallback_point([point.x, point.y, point.z], [normal.x, normal.y, normal.z], gate_a.z, gate_b.z);
         point = Vec4 { x: moved_point[0], y: moved_point[1], z: moved_point[2], w: point.w };
     }
     let hit = host.copy_query_point(query.point);
@@ -227,14 +223,7 @@ fn fallback_hit(
 /// One second-pass box pair: both directions hitting gives the midpoint, the direction from the summed normals (or,
 /// when they cancel, from the midpoint to the point), normalised, and the probe from the midpoint along it queried
 /// against the midpoint. A probe hit is the contact, sampled at the hit's fraction. Returns whether it reported one.
-fn pair_hit(
-    host: &mut impl CollideHost,
-    body: u32,
-    sink: u32,
-    point: Vec4,
-    index: u32,
-    transform: u32,
-) -> bool {
+fn pair_hit(host: &mut impl CollideHost, body: u32, sink: u32, point: Vec4, index: u32, transform: u32) -> bool {
     let (Some(query), Some(reverse)) = (host.query_pair(index), host.query_pair_reverse(index)) else {
         return false;
     };
@@ -262,29 +251,14 @@ fn pair_hit(
         Vec4 { x: plane[0], y: plane[1], z: plane[2], w: plane[3] }
     };
     let composed = host.compose_contact(mid, transform);
-    let contact = Contact {
-        point: composed,
-        hit,
-        plane,
-        words: probe_query.words,
-        scale: 0.0,
-        owner: 0,
-    };
+    let contact = Contact { point: composed, hit, plane, words: probe_query.words, scale: 0.0, owner: 0 };
     let event = host.init_grid_event(collide::PAIR_HIT_KIND, body, contact);
     if event == 0 {
         return false;
     }
     let (first, second) = host.pair_boxes(index);
-    let to_second = Vec3 {
-        x: second.x - hit.x,
-        y: second.y - hit.y,
-        z: second.z - hit.z,
-    };
-    let span = Vec3 {
-        x: second.x - first.x,
-        y: second.y - first.y,
-        z: second.z - first.z,
-    };
+    let to_second = Vec3 { x: second.x - hit.x, y: second.y - hit.y, z: second.z - hit.z };
+    let span = Vec3 { x: second.x - first.x, y: second.y - first.y, z: second.z - first.z };
     let to_second_len = host.to_second_length(to_second);
     let span_len = host.span_length(span);
     host.edge_sample(event, index, to_second_len / span_len);

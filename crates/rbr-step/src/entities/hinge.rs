@@ -427,12 +427,7 @@ impl CarPathCalls for E4F0Host<'_> {
     }
 
     fn carry_pose(&mut self, x: u32, a: u32, b: u32) {
-        crate::entities::op(
-            self.host,
-            self.frame - 0x50,
-            x,
-            Op::ComposeA { src: a, o2: b, out: self.frame - 0x30 },
-        );
+        crate::entities::op(self.host, self.frame - 0x50, x, Op::ComposeA { src: a, o2: b, out: self.frame - 0x30 });
     }
 
     fn carry(&mut self, x: u32, a: u32, b: u32) {

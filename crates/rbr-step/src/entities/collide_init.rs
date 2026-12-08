@@ -50,12 +50,8 @@ impl CollideCalls<'_> {
         self.host.call_at(self.s - 0x10, FALLBACK_QUERY, system, &[a, out, 0]).eax
     }
 
-
-
     fn alloc_event_at(&mut self) -> u32 {
-        self.host
-            .call_at(self.s - 8, E36_ALLOC_EVENT, 0, &[rbr_physics::collision::layout::EVENT_SIZE])
-            .eax
+        self.host.call_at(self.s - 8, E36_ALLOC_EVENT, 0, &[rbr_physics::collision::layout::EVENT_SIZE]).eax
     }
 
     fn init_full_at(&mut self, event: u32, args: [u32; 6]) -> u32 {
@@ -107,11 +103,13 @@ impl CollideHost for CollideCalls<'_> {
     }
 
     fn build_grid(&mut self, source: u32, transform: u32, identity: u32) {
-        crate::collision::call_grid(self.host, self.s - 0x10, E37_GRID_COPY, self.grid(), &[
-            source,
-            transform,
-            identity,
-        ]);
+        crate::collision::call_grid(
+            self.host,
+            self.s - 0x10,
+            E37_GRID_COPY,
+            self.grid(),
+            &[source, transform, identity],
+        );
     }
 
     fn grid_point(&mut self) -> Vec4 {

@@ -158,13 +158,7 @@ pub trait SegmentPoolCalls {
 /// `E90SegPool::Init` (0x601270): `count` segments from `block` when it is given (the cursor after them), else an owned
 /// `new[]` array (its count in the word before the segments, each constructed; the cursor is 0). An owned array from
 /// before is destroyed and deleted first. The impl holds the `Init` frame, which places each call.
-pub fn init_segment_pool(
-    mem: &mut Mem,
-    pool: u32,
-    count: u32,
-    block: u32,
-    calls: &mut impl SegmentPoolCalls,
-) -> u32 {
+pub fn init_segment_pool(mem: &mut Mem, pool: u32, count: u32, block: u32, calls: &mut impl SegmentPoolCalls) -> u32 {
     mem.set_u32(pool, 0);
     mem.set_u32(pool + 4, 0);
     let owned = mem.u32(pool + 0xc);
@@ -305,11 +299,7 @@ pub fn build_fence_post(
             let y = (1.0f32 - layer_step * layer as f32) - row as f32 * row_step;
             calls.add_particle(
                 post,
-                Vec3 {
-                    x: mem.f32(dummy + 0x6c),
-                    y: y + mem.f32(dummy + 0x70),
-                    z: mem.f32(dummy + 0x74),
-                },
+                Vec3 { x: mem.f32(dummy + 0x6c), y: y + mem.f32(dummy + 0x70), z: mem.f32(dummy + 0x74) },
                 0.1,
             );
         }
@@ -381,11 +371,7 @@ pub fn build_fence_span(
             z = z + dz * step;
             x = x + step * dx;
             for row in 0..rows {
-                last = calls.add_particle(
-                    span,
-                    Vec3 { x, y: row_step * row as f32 + y, z },
-                    1.0,
-                );
+                last = calls.add_particle(span, Vec3 { x, y: row_step * row as f32 + y, z }, 1.0);
                 calls.add_pin(span, last);
             }
             y = dy + y;
