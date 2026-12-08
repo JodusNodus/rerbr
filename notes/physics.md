@@ -195,7 +195,11 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
   compose, to-world, point velocity, carcass edges, edge forces, spin cross, hub torque, top mount, particle emit) and
   for the fallbacks. The tyre step reads the sticking load at its out address (`+0x2c`), so the impl zeroes it first
   (dropping the zero diverges, drive2/5 step 18959). `edge_forces` leaves its torque argument as given. A fourth
-  lane the original takes from an unwritten stack word is 0.0 (`RESIDUE`).
+  lane the original takes from an unwritten stack word is 0.0 (`RESIDUE`). The collision grid ops (`GridOpsHost`),
+  the brake-wall frame lookup (`WallQueryHost::frame`) and the body walks' single-frame calls (`collide_init`,
+  `grid_active`, `active`, `second_transform`) take no `sp`: their impls hold the entry esp and place each call at
+  the offset the port passed (gate PASS). The walks' `transform`/`grid`/`append` and the event bodies' `transform`
+  stay on `sp`: their sites span offsets and frames.
 - Typed allocations go through the stand-in allocator (`runner/heap.rs`: placement and log).
 
 ### Typed storage
