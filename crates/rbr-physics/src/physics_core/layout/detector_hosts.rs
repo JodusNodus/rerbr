@@ -142,6 +142,10 @@ pub trait DetectorHost {
     /// The collision detectors' CL1 detector on `node` and on `node`'s children, from `spec`.
     fn detect_cl1(&mut self, spec: CL1Spec, node: u32);
     fn walk_cl1(&mut self, spec: CL1Spec, node: u32);
+    /// The L2 penetration detector's owner response with its grid ops and `other`; answers nonzero when it ran.
+    fn l2pen_owner_response(&mut self, owner: u32, other: u32, extra: u32) -> u32;
+    /// The L2 penetration detector's other response with its grid ops and the owner.
+    fn l2pen_other_response(&mut self, owner: u32, other: u32, extra: u32);
     /// The probe kernel's tests of the entity at the cell node `node` (`kernel_collect`, whose frame is `frame`: the
     /// flags against `mask` and `excluded`, the grid and its solid byte, the overlap with the box of the frame's
     /// pairs), answered by a host that knows how they come out, with the words their calls write written. `None`

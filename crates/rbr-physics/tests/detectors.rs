@@ -142,6 +142,13 @@ impl DetectorHost for Script {
     fn walk_cl1(&mut self, spec: CL1Spec, node: u32) {
         self.call("walk", None, &[spec.word, spec.solver, node]);
     }
+    fn l2pen_owner_response(&mut self, owner: u32, other: u32, extra: u32) -> u32 {
+        self.call("owner", None, &[owner, other, extra]);
+        self.d0_answer
+    }
+    fn l2pen_other_response(&mut self, owner: u32, other: u32, extra: u32) {
+        self.call("other", None, &[owner, other, extra]);
+    }
     fn detect_giant(&mut self, spec: GiantSpec, node: u32) {
         let mut args = spec_args(&spec);
         args.push(node);
@@ -527,32 +534,20 @@ fn l2_penetration_responds_on_the_owner_then_on_the_other() {
         mem.set_f32(det + 0x10 + 4 * i, -5.0);
         mem.set_f32(det + 0x20 + 4 * i, 5.0);
     }
-    let b = frame(0xdb8);
-    for i in 0..3 {
-        mem.set_f32(b + 0x40 + 4 * i, -1.0);
-    }
     let mut host = Script::new(0);
     layout::l2_penetration_detect(&mut mem, &mut host, det, other, ENTRY);
-    assert_eq!(
-        host.names(),
-        ["118", "excl", "110", "120", "30", "30", "118", "ops", "d0", "30", "30", "118", "ops", "d0", "clear", "clear",]
-    );
+    assert_eq!(host.names(), ["118", "excl", "110", "120", "owner", "other", "clear", "clear"]);
     let at = |i: usize| (host.log[i].1, host.log[i].2.clone());
     assert_eq!(at(3), (None, vec![other, BoxOut::L2Pen as u32]));
-    assert_eq!(at(7), (Some(b - 0x10), vec![b + 0x700, 0, 0x30, 0x30]));
-    assert_eq!(at(8), (Some(b - 0x10), vec![BODY, b + 0x18, other, 9]));
-    assert_eq!(at(12), (Some(b - 0x10), vec![b + 0x50, 0, 0x30, 0x30]));
-    assert_eq!(at(13), (Some(b - 0x10), vec![other, b + 0x20, BODY, 9]));
-    assert_eq!(at(14), (None, vec![GridOps::L2PenOtherOps as u32]));
-    assert_eq!(at(15), (None, vec![GridOps::L2PenOwnerOps as u32]));
-    assert_eq!((mem.u32(b + 0x18), mem.u32(b + 0x1c)), (b + 0x700, other));
-    assert_eq!((mem.u32(b + 0x20), mem.u32(b + 0x24)), (b + 0x50, BODY));
+    assert_eq!(at(4), (None, vec![BODY, other, 9]));
+    assert_eq!(at(5), (None, vec![BODY, other, 9]));
+    assert_eq!(at(6), (None, vec![GridOps::L2PenOtherOps as u32]));
+    assert_eq!(at(7), (None, vec![GridOps::L2PenOwnerOps as u32]));
     // The owner's response answers nonzero: no response from the other, the owner's ops are cleared.
     let mut host = Script::new(0);
     host.d0_answer = 1;
     layout::l2_penetration_detect(&mut mem, &mut host, det, other, ENTRY);
-    assert_eq!(host.names().len(), 10);
-    assert_eq!(host.log[9], ("clear", None, vec![GridOps::L2PenOwnerOps as u32]));
+    assert_eq!(host.names(), ["118", "excl", "110", "120", "owner", "clear"]);
 }
 
 /// `E46L2Detector::Vf04` with both sides: `other`'s slot 0x118 answers, so the mirrored grid ops and `E45PhysBody::M4250`

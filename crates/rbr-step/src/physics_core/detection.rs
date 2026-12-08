@@ -406,6 +406,28 @@ impl DetectorHost for Detectors<'_> {
         );
     }
 
+    fn l2pen_owner_response(&mut self, owner: u32, other: u32, extra: u32) -> u32 {
+        let b = self.detector_frame();
+        let ignored30 = self.transform(b - 4, other);
+        let pad30 = self.transform(b - 8, owner);
+        let grid = self.collision_grid(b - 0xc, owner);
+        self.grid_ops(b - 0x10, b + 0x700, grid, pad30, ignored30);
+        self.mem.set_u32(b + 0x18, b + 0x700);
+        self.mem.set_u32(b + 0x18 + 4, other);
+        self.pair_response(b - 0x10, owner, b + 0x18, other, extra)
+    }
+
+    fn l2pen_other_response(&mut self, owner: u32, other: u32, extra: u32) {
+        let b = self.detector_frame();
+        let pad30 = self.transform(b - 4, owner);
+        let other30 = self.transform(b - 8, other);
+        let grid = self.collision_grid(b - 0xc, other);
+        self.grid_ops(b - 0x10, b + 0x50, grid, other30, pad30);
+        self.mem.set_u32(b + 0x20, b + 0x50);
+        self.mem.set_u32(b + 0x20 + 4, owner);
+        self.pair_response(b - 0x10, other, b + 0x20, owner, extra);
+    }
+
     fn walk_l1_detector(&mut self, spec: L1DetectorSpec, node: u32) {
         let detector = self.stage_l1_detector(spec);
         crate::entities::walk_at(

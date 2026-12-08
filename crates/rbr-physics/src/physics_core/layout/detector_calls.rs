@@ -9,6 +9,7 @@ use super::step_forward::{STEP_NODE_NEXT_AT, STEP_SCRATCH_AT, STEP_STATE_AT};
 use super::vectors::{set_vec3s, set_vec4s, vec3s};
 use crate::collision::layout::Vec4Pair;
 use crate::entities::layout::ROOT_IDENTITY;
+use crate::math::vec::Vec3;
 use crate::mem::Mem;
 use crate::physics_core::detect::{EdgeBest, Xy, EDGE_START_DIST};
 use crate::physics_core::detectors::{all_below_zero, probe_box, probe_skips, PROBE_MAX_HITS};
@@ -325,18 +326,11 @@ pub fn visit_l2_walls(mem: &mut Mem, host: &mut impl DetectorHost, physics: u32,
 
 /// `CL2PenetrationDetector::Vf04` (0x524480) on the detector at `this` (+4 its owner, +0x10 and +0x20 its box corners,
 /// +0x6e4 the word the response takes) with `other`; `entry` is its entry esp. The gates (not the owner itself, `other`'s
-/// grid not disabled, the owner's exclusion test, the parent gate, `other`'s slot 0x110), `other`'s box (slot 0x120 to
-/// +0x40 and +0x30), and the two box tests (the owner's corner less `other`'s high corner, then the low corner less the
-/// owner's second corner, all three lanes below zero). Then the owner's grid ops and `other`'s, the response (slot 0xd0)
-/// on the owner with the pair of the owner's ops and `other`, and the same from `other`'s side when that answers zero.
+/// grid not disabled, the owner's exclusion test, the parent gate, `other`'s slot 0x110) and the two box tests from
+/// `other`'s box values (the owner's corner less `other`'s high corner, then the low corner less the owner's second
+/// corner, all three lanes below zero). Then the owner's response with its grid ops and `other`, and the same from
+/// `other`'s side when that answers zero.
 pub fn l2_penetration_detect(mem: &mut Mem, host: &mut impl DetectorHost, this: u32, other: u32, entry: u32) {
-    const CORNER_LO: u32 = 0x40;
-    const CORNER_HI: u32 = 0x30;
-    const DIFF: u32 = 0x20;
-    const PAIR_OWNER: u32 = 0x18;
-    const PAIR_OTHER: u32 = 0x20;
-    const OPS_OTHER: u32 = 0x50;
-    const OPS_OWNER: u32 = 0x700;
     let b = detector_frame(entry, L2PEN_LOCALS);
     let owner = mem.u32(this + 4);
     if owner == other {
@@ -354,34 +348,17 @@ pub fn l2_penetration_detect(mem: &mut Mem, host: &mut impl DetectorHost, this: 
         return;
     }
     let (lo4, hi4) = host.entity_box(other, BoxOut::L2Pen);
-    set_vec4s(mem, b + CORNER_LO, &[lo4]);
-    set_vec4s(mem, b + CORNER_HI, &[hi4]);
-    let [lo, hi] = [b + CORNER_LO, b + CORNER_HI].map(|at| vec3s::<1>(mem, at)[0]);
+    let [lo, hi] = [lo4, hi4].map(|v| Vec3 { x: v.x, y: v.y, z: v.z });
     let [near, far] = [this + 0x10, this + 0x20].map(|at| vec3s::<1>(mem, at)[0]);
-    let first = near - hi;
-    set_vec3s(mem, b + DIFF, &[first]);
-    if !all_below_zero(first) {
+    if !all_below_zero(near - hi) {
         return;
     }
-    let second = lo - far;
-    set_vec3s(mem, b + DIFF, &[second]);
-    if !all_below_zero(second) {
+    if !all_below_zero(lo - far) {
         return;
     }
-    let pad = mem.u32(this + 4);
-    let ignored30 = host.transform(b - 4, other);
-    let pad30 = host.transform(b - 8, pad);
-    let pad118 = host.collision_grid(b - 0xc, pad);
-    host.grid_ops(b - 0x10, b + OPS_OWNER, pad118, pad30, ignored30);
-    let pair = store_pair(mem, b + PAIR_OWNER, b + OPS_OWNER, other);
     let extra = mem.u32(this + 0x6e4);
-    if host.pair_response(b - 0x10, pad, pair, other, extra) == 0 {
-        let pad30 = host.transform(b - 4, pad);
-        let other30 = host.transform(b - 8, other);
-        let other118 = host.collision_grid(b - 0xc, other);
-        host.grid_ops(b - 0x10, b + OPS_OTHER, other118, other30, pad30);
-        let pair = store_pair(mem, b + PAIR_OTHER, b + OPS_OTHER, pad);
-        host.pair_response(b - 0x10, other, pair, pad, mem.u32(this + 0x6e4));
+    if host.l2pen_owner_response(owner, other, extra) == 0 {
+        host.l2pen_other_response(owner, other, extra);
         host.clear_ops(GridOps::L2PenOtherOps);
     }
     host.clear_ops(GridOps::L2PenOwnerOps);
