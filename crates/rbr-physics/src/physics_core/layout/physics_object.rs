@@ -71,24 +71,24 @@ pub const PENETRATION_NAME: u32 = 0x0073_f8d0;
 pub trait StepHost<S = Mem>: NodeHost<S> {
     /// The node slots at `target` (`layout::PRE_STEP_SLOT` and the others, names ours): S20 and S24 with `dt`, S48,
     /// S54 and S98 without.
-    fn pre_step(&mut self, entry_sp: u32, target: u32, node: u32, dt: f32);
-    fn post_bodies(&mut self, entry_sp: u32, target: u32, node: u32, dt: f32);
+    fn pre_step(&mut self, target: u32, node: u32, dt: f32);
+    fn post_bodies(&mut self, target: u32, node: u32, dt: f32);
     fn init_pass(&mut self, entry_sp: u32, target: u32, node: u32);
-    fn post_contact(&mut self, entry_sp: u32, target: u32, node: u32);
-    fn end_step(&mut self, entry_sp: u32, target: u32, node: u32);
+    fn post_contact(&mut self, target: u32, node: u32);
+    fn end_step(&mut self, target: u32, node: u32);
     /// The telemetry hooks (named by what they are given): 0x499e60 with the substep count, 0x499e90 after the
     /// solver.
-    fn telemetry_substep(&mut self, entry_sp: u32, receiver: u32, count: u32);
-    fn collide_window(&mut self, entry_sp: u32, physics: u32, window: f32);
+    fn telemetry_substep(&mut self, receiver: u32, count: u32);
+    fn collide_window(&mut self, physics: u32, window: f32);
     fn penetration_scope(&mut self, stack: layout::StepStack, physics: u32, telemetry: u32);
-    fn solver_clear_rows(&mut self, entry_sp: u32, solver: u32);
-    fn solver_hit_count(&mut self, entry_sp: u32, solver: u32) -> u32;
-    fn solver_sweep_events(&mut self, entry_sp: u32, solver: u32);
-    fn solver_step(&mut self, entry_sp: u32, solver: u32);
-    fn solver_pass(&mut self, entry_sp: u32, solver: u32);
-    fn solver_post(&mut self, entry_sp: u32, target: u32, solver: u32);
-    fn telemetry_after_solve(&mut self, entry_sp: u32, receiver: u32);
-    fn reset_drive_part(&mut self, entry_sp: u32, drive: u32);
+    fn solver_clear_rows(&mut self, solver: u32);
+    fn solver_hit_count(&mut self, solver: u32) -> u32;
+    fn solver_sweep_events(&mut self, solver: u32);
+    fn solver_step(&mut self, solver: u32);
+    fn solver_pass(&mut self, solver: u32);
+    fn solver_post(&mut self, target: u32, solver: u32);
+    fn telemetry_after_solve(&mut self, receiver: u32);
+    fn reset_drive_part(&mut self, drive: u32);
 }
 
 /// The front of a `CPhysics` at `this` built on `def` (see `PhysicsFront`).
