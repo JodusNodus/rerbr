@@ -387,6 +387,13 @@ geometry `triple::Curved`, warp `curved` (`curved.wgsl`). User doc `docs/screens
   484's backdrop is 16384 x 8192, RX 9060 XT allows 32768; checked capped at 8192, 2026-10-27).
 - Ours: ground detail noise, the backdrop's own texture as its detail (`backdrop_detail` in `shader.wgsl`), road
   shine on specular slots 6 and 8 (the game's formula, our `c90`); the wet film is the `wet` addition.
+- Ours: the backdrop's texture 0 with a defective mip tail repaired at load (`repair_mip_tail` in `upscale.rs`,
+  applied by `repair_sky_tails` in `stage/textures.rs` to the sky layer's `textures[0]` only, 2026-12-08): a 1x1
+  whose luminance is under half or over double the plain mean of the level 3 above the last (over 8/255 apart)
+  gets its last 3 levels rebuilt as the alpha-weighted box filter of the level above, re-encoded in place; the
+  detail factor is clamped to 1.6 (`BACKDROP_DETAIL_MAX`). Evidence: Halenkovice 373's `FARsat.dds` (transparent
+  black 1x1, 0.0 to 0.298) read white through the division by the last mip, now shaded hills (chase at 13000,
+  RMSE 3123); 11 textures repaired over every RSF stage; 41M and 462M byte-identical.
 - Shader hashes (`hash`, `landing_hash` in `shader.wgsl`, `soft_hash` in particles) are Hoskins's "Hash without Sine"
   (2026-11-01). The sine hash's large arguments came out differently on Metal and RADV, so the ground detail's
   patches (up to 22 %) and the exposure after them differed: the same shot at the same commit was mean 13-14 of 255
