@@ -54,3 +54,16 @@ pub fn entity_grid(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
         Kind::World(_) => rbr_physics::entities::layout::zero_hook(),
     }
 }
+
+/// Slot 0x10c "has grid": `CBody::Vf10C`'s flag for a body (the car, a solid, the car body, a hinged or a
+/// mounted body or a wheel: theirs, from their vtables, through the store the binding uses). The ground, a
+/// wall and a dummy object never receive this slot (their word is an unbound function): loud panic, never a
+/// silent fallback. Slot 0x114 stays by address: its call sites are the flag dispatch (`CEntity::E43VfD4`),
+/// not these gate helpers.
+pub fn has_grid(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
+    host.ran_direct();
+    match kind_of(mem, entity) {
+        Kind::Body(_) => rbr_physics::collision::layout::body_has_grid(mem, entity) as u32,
+        kind => panic!("has grid (slot 0x10c) on {kind:?} entity {entity:#x}"),
+    }
+}

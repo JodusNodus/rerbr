@@ -149,7 +149,7 @@ impl EntityGates for Detector<'_> {
     }
 
     fn has_grid(&mut self, entity: u32) -> u32 {
-        self.slot(self.b - 4, entity, 0x10c, &[])
+        crate::entities::dispatch::has_grid(self.host, &self.mem, entity)
     }
 
     fn child_gate(&mut self, entity: u32) -> u32 {
