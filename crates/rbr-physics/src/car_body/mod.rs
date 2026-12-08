@@ -3,6 +3,7 @@
 
 pub mod accessors;
 pub mod assist;
+pub mod atmosphere;
 pub mod body;
 pub mod body_grid;
 pub mod control;
@@ -10,9 +11,11 @@ pub mod controls;
 pub mod damage;
 pub mod damage_functors;
 pub mod damage_ops;
+pub mod downforce;
 pub mod drag;
 pub mod edge;
 pub mod emit;
+pub mod ffb_curve;
 pub mod forces;
 pub mod forward;
 pub mod helpers;

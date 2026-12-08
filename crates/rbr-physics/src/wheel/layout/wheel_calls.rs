@@ -14,14 +14,13 @@ use super::typed::slot;
 use crate::car_body::layout::slot as car_slot;
 use crate::car_body::transform::FRAME;
 use crate::math::vec::Vec4;
-use crate::ngp;
 use crate::rigid_body::layout::{ANGULAR_VELOCITY, LINEAR_VELOCITY};
 use crate::wheel::axes::{self, Trig};
 use crate::wheel::axis_force::{self, AxisForceIn};
 use crate::wheel::{contact, hub, ray, strut, walk};
 
 /// `M3D460` (0x53d460) on the ray block `blk`: when the CDef's flag bit is set, the block takes the CDef's pair tag for
-/// both tags and a zero weight (written before `M3D230`). Then the blend runs, NGP's (`ngp::layout::tag_blend`, its call
+/// both tags and a zero weight (written before `M3D230`). Then the blend runs, NGP's (`wheel::layout::tag_blend`, its call
 /// at `0x53d49d`; 1.02's `M3D230` is not run), and the difference `distance - total` is read (after the call) and stored
 /// at `+0x64`, limited by `ray::limit_ray` with `limit` and `floor`; its valid word and limit words follow.
 pub fn update_ray_block<S: WheelStore>(mem: &mut S, blk: u32, limit: f32, floor: f32) {
@@ -32,7 +31,7 @@ pub fn update_ray_block<S: WheelStore>(mem: &mut S, blk: u32, limit: f32, floor:
         mem.set_u32(blk + BLOCK_TAG_2, tag);
         mem.set_f32(blk + BLOCK_WEIGHT, 0.0);
     }
-    ngp::layout::tag_blend::update(mem.mem_mut(), blk);
+    super::tag_blend::update(mem.mem_mut(), blk);
     let d = mem.f32(blk + RAY_DISTANCE) - mem.f32(blk + BLOCK_TOTAL);
     let out = ray::limit_ray(d, limit, floor);
     mem.set_f32(blk + BLOCK_DIFF, out.difference);

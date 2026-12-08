@@ -3,7 +3,6 @@
 use crate::entities::material_table::{Indexed, MaterialEntry, MaterialTable};
 use crate::entities::store::SlotLookup;
 use crate::mem::Mem;
-use crate::ngp;
 use crate::stage::store::StageStore;
 
 /// Source record of `E44MatTable::Build`: the count at +0x700, the tags at +0x200, the low bytes at +0
@@ -48,11 +47,11 @@ pub fn fill_ones(mem: &mut Mem, at: u32) {
 }
 
 /// The material table's lookup by index: slot `index` of the table at `this`, if it has one. The slot sampling is
-/// NGP's (`ngp::layout::material`), which also reads `b`.
+/// NGP's (`stage::layout::material`), which also reads `b`.
 pub fn sample_indexed<S: StageStore + ?Sized>(store: &S, this: u32, index: u8, f: f32, b: f32) -> Indexed {
     match store.material_slot(this, index) {
         SlotLookup::NoTable => Indexed::NoTable,
         SlotLookup::OutOfRange => Indexed::OutOfRange,
-        SlotLookup::At(slot) => Indexed::Texel(ngp::layout::material::sample_slot(store, slot, f, b)),
+        SlotLookup::At(slot) => Indexed::Texel(crate::stage::layout::sample_slot(store, slot, f, b)),
     }
 }

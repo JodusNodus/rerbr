@@ -1,8 +1,8 @@
 //! `CEngine`'s objects: its definition, state, option block and tuning words.
 
 use super::drive_objects::Lane;
+use crate::car_body::atmosphere::Atmosphere;
 use crate::engine_driveline::store::EngineStore;
-use crate::ngp::atmosphere::Atmosphere;
 use crate::store::Raw;
 
 /// `CEngine`'s object pointers (rbr-recomp `notes/physics/engine-driveline.md` 2).
@@ -26,7 +26,7 @@ impl EngineObjects {
 }
 
 /// The engine stage's air and tuning words, which NGP repoints at its `.data` (rbr-recomp `notes/ngp.md`, "Engine"): the air
-/// at the car's height (`ngp::atmosphere`, updated before every engine step) and per-car words it rescales at load.
+/// at the car's height (`car_body::atmosphere`, updated before every engine step) and per-car words it rescales at load.
 /// 1.02's air words: 293.14, 101300, 1.2040719, 1/101300, 116495 and 100000.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EngineTuning {

@@ -1,107 +1,27 @@
-//! NGP's wrappers of the physics step's functions.
+//! NGP's drive wrapper, its axle worker and wheel leaves, the curve term, the drive line sample and the
+//! drive and engine tuning words.
 
+use super::{on_drive, on_drive_in};
+use crate::car_body::apply_downforce;
 use crate::car_body::read_car;
+use crate::ngp::at;
+use crate::ngp::{data_f32, f, SETTINGS, SPLIT};
 use crate::stage::on_stage;
+use crate::{Ctx, Decline, Host, Regs, Return};
+use rbr_physics::car_body::atmosphere::Atmosphere;
 use rbr_physics::car_body::layout::slot as car_slot;
-use rbr_physics::car_body::store::CarStore;
+use rbr_physics::engine_driveline::brake::{brake_step, Brake, BrakeIn};
+use rbr_physics::engine_driveline::drive_wheels as drive;
+use rbr_physics::engine_driveline::layout::line_search;
 use rbr_physics::engine_driveline::layout::{
-    curve_input_at, wheel_at, with_worker, BrakeBlock, CurveInput, DriveObjects,
+    curve_input_at, wheel_at, with_worker, BrakeBlock, CurveInput, DriveObjects, EngineTuning,
 };
 use rbr_physics::engine_driveline::store::DriveStore;
+use rbr_physics::engine_driveline::{axle, diff};
 use rbr_physics::mem::Mem;
-use rbr_physics::ngp::atmosphere::atmosphere;
-use rbr_physics::ngp::axle;
-use rbr_physics::ngp::brake::{brake_step, Brake, BrakeIn};
-use rbr_physics::ngp::diff;
-use rbr_physics::ngp::downforce::{downforce, DownforceIn, Path};
-use rbr_physics::ngp::drive;
-use rbr_physics::ngp::layout::{drive_line, material, tag_blend};
-use rbr_physics::ngp::outputs;
-use rbr_physics::ngp::step_wrapper::{self, SurfaceHeatPercent};
 use rbr_physics::store::Raw;
-use rbr_physics::tyre::layout::{self, entries};
 
-use crate::engine_driveline::{on_drive, on_drive_in};
-use crate::rigid_body::{set_solid_word, solid_f32};
-use crate::{Ctx, Decline, Host, Regs, Return};
-
-use super::address::{at, FILE_BASE};
-use super::{data_f32, f, SETTINGS, SPLIT};
-
-/// The words `0x1004b5a0` stores, in [`rbr_physics::ngp::atmosphere::Atmosphere`]'s order.
-const ATMOSPHERE_OUT: [u32; 6] = [0x1017_1adc, 0x1017_1ad8, 0x1017_1ae0, 0x1017_67c8, 0x1017_67cc, 0x1017_67d0];
-
-/// `0x1004b5a0` (cdecl, the car): the atmosphere at the car's height (`+0x148`), into NGP's `.data`. Leaves the car
-/// in eax (its first load).
-pub(crate) fn atmosphere_update(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let car = r.stack[0];
-    apply_atmosphere(ctx.host, &mut ctx.mem, car);
-    Ok(Return::void(car, 0))
-}
-
-/// `0x1004b5a0`'s work for `car`. The height is the car solid's position as `host` holds it
-/// ([`crate::rigid_body::solid_f32`]).
-pub(crate) fn apply_atmosphere(host: &dyn Host, m: &mut Mem, car: u32) {
-    let constants = rbr_physics::ngp::layout::atmosphere::constants(m, at(FILE_BASE).expect("NGP atmosphere"));
-    let a = atmosphere(solid_f32(host, m, car + 0x148), &constants);
-    let values = [a.temperature, a.pressure, a.density, a.inv_pressure, a.pressure_115, a.pressure_0987];
-    for (addr, v) in ATMOSPHERE_OUT.into_iter().zip(values) {
-        m.set_f32(at(addr).expect("hooked only with NGP"), v);
-    }
-}
-
-/// `0x10047040` (cdecl, `p`; the car is `*(*(p+8)+0x580)`): the downforce into the car's sums, and the drag factor.
-/// `eax` is what the original's path leaves: 8 (no downforce), the speed's direction (0, 1 or -1, no speed) or the
-/// wheel at `car+0x474` (applied).
-pub(crate) fn downforce_update(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(apply_downforce(ctx.host, &mut ctx.mem, r.stack[0]), 0))
-}
-
-/// `0x10047040`'s work for `p`; returns its eax. With an aero model set ([`super::Models`], ours), the file's
-/// downforce and the drag factor take its factors: for the car's sideslip, from the speed along its axis over its
-/// speed (+0x15fc), and for the file's downforce over its `Cd * A`. The car's speeds are its typed state's, as `host`
-/// holds it ([`crate::car_body::read_car`]); the sums (`+0x378`, the force accumulator's z, and `+0x310`, the solid's
-/// scratch) its solid's ([`crate::rigid_body::solid_f32`]).
-fn apply_downforce(host: &dyn Host, m: &mut Mem, p: u32) -> u32 {
-    let car = m.u32(m.u32(p + 8) + 0x580);
-    let def = m.u32(car + 0x34);
-    let dmg = m.u32(car + 0x9f4);
-    let mut i = DownforceIn {
-        damage: (dmg != 0).then(|| [m.u32(dmg + 0x3db4), m.u32(dmg + 0x3dbc)]),
-        front: m.f32(def + 0x1fc),
-        rear: m.f32(def + 0x20c),
-        density: m.f32(at(0x1017_1ae0).expect("hooked only with NGP")),
-        speed: read_car(host, m, car, car_slot::forward_speed),
-        wheel_arms: [0x470, 0x474, 0x478, 0x47c].map(|o| m.f32(m.u32(car + o) + 0x8b4)),
-        force_sum: solid_f32(host, m, car + 0x378),
-        moment_sum: solid_f32(host, m, car + 0x310),
-    };
-    let model = host.models().and_then(|m| m.aero()).map(|model| {
-        let cd_area = m.drag_coefficient(car) * m.frontal_area(car);
-        model.factors(i.speed, read_car(host, m, car, car_slot::speed), i.front + i.rear, cd_area)
-    });
-    if let Some((front, rear, _)) = model {
-        i.front *= front;
-        i.rear *= rear;
-    }
-    let mut o = downforce(&i);
-    if let Some((.., drag)) = model {
-        o.drag_factor *= drag;
-    }
-    m.set_f32(car + 0x4a4, o.speed_ratio_sq);
-    m.set_f32(car + 0x4a8, o.front_force);
-    m.set_f32(car + 0x4ac, o.rear_force);
-    set_solid_word(host, m, car + 0x378, o.force_sum.to_bits());
-    set_solid_word(host, m, car + 0x310, o.moment_sum.to_bits());
-    m.set_f32(at(0x1017_147c).expect("hooked only with NGP"), o.drag_factor);
-    match o.path {
-        Path::NoDownforce => 8,
-        Path::NoSpeed(direction) => direction as u32,
-        Path::Applied => m.u32(car + 0x474),
-    }
-}
-
-/// `0x10048d50` (thiscall on the drive, `dt`, `ret 4`): NGP's wrapper of `M9BC0` (`rbr_physics::ngp::diff`). The
+/// `0x10048d50` (thiscall on the drive, `dt`, `ret 4`): NGP's wrapper of `M9BC0` (`rbr_physics::engine_driveline::diff`). The
 /// downforce and the gain's loss, the diffs' lock torques for NGP's drivetrain types, then the wheel worker: NGP's axle
 /// worker `0x100487f0` for types 4 and 5 (ported), else `M9BC0` in the original through NGP's trampoline `0x10045df0`.
 pub(crate) fn drive_wrapper(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
@@ -170,7 +90,7 @@ fn axle_fits(m: &Mem, def: u32, g: u32) -> bool {
     })
 }
 
-/// `0x100487f0` (thiscall on the drive, `(dt, g)`, `ret 8`, void): NGP's axle worker (`rbr_physics::ngp::axle`).
+/// `0x100487f0` (thiscall on the drive, `(dt, g)`, `ret 8`, void): NGP's axle worker (`rbr_physics::engine_driveline::axle`).
 pub(crate) fn axle_worker(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [dt, g, ..] = r.stack;
     let def = DriveObjects::at(&ctx.mem, r.ecx).def;
@@ -182,10 +102,10 @@ pub(crate) fn axle_worker(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 }
 
 /// `0x10015fc0` (thiscall on the drive line, `(pos, x)`, `ret 8`, st0): NGP's `SampleBig` in doubles
-/// (`rbr_physics::ngp::drive_line`).
+/// (`rbr_physics::engine_driveline::line_search`).
 pub(crate) fn drive_line_sample(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let point = ctx.mem.f32s(r.stack[0]);
-    let v = on_stage(ctx.host, &ctx.mem, |line| drive_line::position_of(line, r.ecx, point, f(r.stack[1])));
+    let v = on_stage(ctx.host, &ctx.mem, |line| line_search::position_of(line, r.ecx, point, f(r.stack[1])));
     Ok(Return::float(f64::from(v), 8))
 }
 
@@ -193,7 +113,7 @@ pub(crate) fn drive_line_sample(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decli
 pub(crate) const CURVE_TERM: u32 = 0x1004_6880;
 
 /// `0x10046880` (thiscall on the drive, `(a1, c, n, x, dt)`, `ret 0x14`, st0): NGP's curve term
-/// (`rbr_physics::ngp::brake`), with 1.02's `Worker4060` ported.
+/// (`rbr_physics::engine_driveline::brake`), with 1.02's `Worker4060` ported.
 pub(crate) fn curve_term_binding(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [a1, c, n, x, dt, ..] = r.stack;
     let v = curve_term(&mut ctx.mem, ctx.host, r.ecx, [a1, c, n, x, dt])?;
@@ -292,73 +212,6 @@ pub(crate) fn curve_term(m: &mut Mem, host: &dyn Host, drive: u32, args: [u32; 5
 
 const WHEEL_WORKER: u32 = 0x1004_5df0;
 
-/// `0x1005b660` (thiscall on the scratch, 16 words, `ret 0x40`): NGP's wrapper of `CScratch::Step`
-/// (`rbr_physics::ngp::step_wrapper`) around the ported `Step`: [`tyre_step`].
-pub(crate) fn step_wrapper(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    tyre_step(ctx.host, &mut ctx.mem, r.ecx, &r.stack[..16])?;
-    Ok(Return::void(0, 0x40))
-}
-
-/// [`step_wrapper`]'s body on `host` and `mem` for the tyre whose scratch is at `scratch`, with the wrapper's sixteen
-/// stack words `stack`. Also the wheel step's direct call. On a decline the memory is as it was.
-pub(crate) fn tyre_step(host: &dyn Host, mem: &mut Mem, scratch: u32, stack: &[u32]) -> Result<(), Decline> {
-    let m = &*mem;
-    let settings = m.u32(m.u32(at(SETTINGS).expect("hooked only with NGP")));
-    if settings == 0 {
-        return Err(Decline::Unsupported("NGP's settings object is not made yet"));
-    }
-    let def = m.u32(scratch + 0x10);
-    let saved: [u32; 0x20] = m.u32s(def + 0x204);
-    let p = stack[4];
-    let k = step_wrapper::speed_factor(crate::tyre::read_tyre(host, scratch, |t| t.scratch.speed));
-    let percent = SurfaceHeatPercent {
-        class_2: m.u32(settings + 0xe98),
-        class_1: m.u32(settings + 0xea8),
-        class_3: m.u32(settings + 0xeb8),
-    };
-    let scale = step_wrapper::surface_scale(m.u32(p + 0x148), m.u32(def + 0xc), percent);
-    let words = [0x48, 0x58, 0x78].map(|o| m.u32(p + o));
-    for o in [0x48, 0x58, 0x78] {
-        mem.set_f32(p + o, k * mem.f32(p + o));
-    }
-    if let Some(s) = scale {
-        for o in (0x204..0x244).step_by(4) {
-            mem.set_f32(def + o, mem.f32(def + o) * s);
-        }
-    }
-    let ret = crate::tyre::step_in(host, mem, scratch, stack);
-    for (o, w) in (0x204..0x284).step_by(4).zip(saved) {
-        mem.set_u32(def + o, w);
-    }
-    if ret.is_err() {
-        // `Step` declined before writing: undo the speed factor too, so the original runs on the entry state.
-        for (o, w) in [0x48, 0x58, 0x78].into_iter().zip(words) {
-            mem.set_u32(p + o, w);
-        }
-    }
-    ret
-}
-
-/// `0x1005b4a0` (thiscall, `CScratch::ComputeOutputs`'s 17 stack words): the 1.02 function through NGP's call of the
-/// original, then its edits of the lateral and longitudinal end slips.
-pub(crate) fn compute_outputs(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let s = &r.stack;
-    let stiffnesses = crate::tyre::limit_stiffnesses(ctx, r.ecx, s[6]);
-    let (shares, scales) = ([f(s[1]), f(s[2])], [f(s[4]), f(s[5])]);
-    let input =
-        crate::tyre::on_tyre(ctx, r.ecx, |v, t| entries::friction_limits_input(v, t, stiffnesses, shares, scales))
-            .map_err(|_| Decline::Unsupported("index outside the frame"))?;
-    let out = outputs::friction_limits(&input);
-    layout::store_friction_limits(&mut ctx.mem, std::array::from_fn(|i| s[7 + i]), &out);
-    Ok(Return::void(0, 0x44))
-}
-
-/// `0x1005e8a0` (stdcall `(blk)`): NGP's rewrite of `M3D230`. Its eax (the CRT's leftovers) isn't modelled.
-pub(crate) fn tag_blend(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    tag_blend::update(&mut ctx.mem, r.stack[0]);
-    Ok(Return::void(0, 4))
-}
-
 /// `0x100458c0` (thiscall `(x)`): NGP's `M5FE0`.
 pub(crate) fn wheel_slip_value(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let split = data_f32(ctx, SPLIT);
@@ -375,8 +228,33 @@ pub(crate) fn wheel_latch(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(0, 4))
 }
 
-/// `0x1004df40` (thiscall `(a, b)` on the slot): NGP's 16 by 16 sheet lookup.
-pub(crate) fn sample_slot(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, ..] = r.stack;
-    Ok(Return::void(on_stage(ctx.host, &ctx.mem, |stage| material::sample_slot(stage, r.ecx, f(a), f(b))), 8))
+/// The scale of `Step1E0`'s clutch input: NGP's per-car `10171aa4` (1.02's is 900).
+pub(crate) fn clutch_scale(ctx: &Ctx) -> f32 {
+    data_f32(ctx, 0x1017_1aa4)
+}
+
+/// The engine stage's air and tuning words: NGP's `.data`.
+pub(crate) fn engine_tuning(ctx: &Ctx) -> EngineTuning {
+    let d = |a| data_f32(ctx, a);
+    EngineTuning {
+        air: Atmosphere {
+            temperature: d(0x1017_1adc),
+            pressure: d(0x1017_1ad8),
+            density: d(0x1017_1ae0),
+            inv_pressure: d(0x1017_67c8),
+            pressure_115: d(0x1017_67cc),
+            pressure_0987: d(0x1017_67d0),
+        },
+        band: [d(0x1017_1ac4), d(0x1017_1ac8)],
+        rev_gate: [d(0x1017_1aa8), d(0x1017_1aac), d(0x1017_1ab0)],
+        misfire_speed: d(0x1017_1ab8),
+        misfire_heat: d(0x1017_1ac0),
+        stall_speed: d(0x1017_1abc),
+    }
+}
+
+/// NGP's axle split for `M9BC0`'s leaves: under NGP `M9BC0` runs only from NGP's trampoline, and its calls of `M5FE0`
+/// and `M6260` go to NGP's rewrites.
+pub(crate) fn drive_split(ctx: &Ctx) -> f32 {
+    data_f32(ctx, SPLIT)
 }

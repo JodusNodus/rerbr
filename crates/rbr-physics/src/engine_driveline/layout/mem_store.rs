@@ -235,15 +235,6 @@ impl<R: Raw> EngineTables for R {
             .collect()
     }
 
-    fn load_entry(&self, at: u32) -> DriveLinePoint {
-        DriveLinePoint {
-            position: Vec4::load(self, at),
-            tangent: Vec4::load(self, at + 0x10),
-            distance: self.f32(at + 0x20),
-            tag: self.u32(at + 0x24),
-        }
-    }
-
     fn store_entry(&mut self, at: u32, e: DriveLinePoint) {
         e.position.store(self, at);
         e.tangent.store(self, at + 0x10);

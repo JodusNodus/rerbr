@@ -283,9 +283,9 @@ pub fn wheel_worker(
     dt: f32,
     split: f32,
 ) {
-    // The latch, the slip value and the clutch state are NGP's (`ngp::drive`).
-    let latch = |w: &mut DriveWorker, x| ngp::drive::wheel_latch(w, x, split);
-    let slip = |w: &mut DriveWorker, x| ngp::drive::wheel_slip_value(w, x, split);
+    // The latch, the slip value and the clutch state are NGP's (`super::drive_wheels`).
+    let latch = |w: &mut DriveWorker, x| super::drive_wheels::wheel_latch(w, x, split);
+    let slip = |w: &mut DriveWorker, x| super::drive_wheels::wheel_slip_value(w, x, split);
     if w.state.pending != 0 {
         reset_wheels(w, host);
     }
@@ -364,7 +364,7 @@ pub fn wheel_worker(
                 w.state.blocks[k].force.set(force);
             }
         }
-        ngp::drive::clutch_state(w);
+        super::drive_wheels::clutch_state(w);
     }
     w.state.drive.drive_speed_key = w.state.terms[0].value;
     for i in 0..4 {

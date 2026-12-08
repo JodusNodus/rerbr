@@ -104,7 +104,7 @@ pub fn ffb_force(runner: &Runner, torque: f32) -> f32 {
     let mem = runner.image();
     let car = mem.u32(CAR_PTR);
     let torque = if mem.override_timer(car) > 0.0 { 0.0 } else { torque };
-    rbr_physics::ngp::ffb::curve(torque, mem.ffb_muted(car), mem.max_ff_torque(car))
+    rbr_physics::car_body::ffb_curve::curve(torque, mem.ffb_muted(car), mem.max_ff_torque(car))
 }
 
 /// A wheel's tyre for the synthetic road profile: its vertical stiffness

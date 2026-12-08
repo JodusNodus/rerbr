@@ -29,7 +29,7 @@ const RECORD_LEN: u32 = 0x600;
 const NGP_FILE_BASE: u32 = 0x1000_0000;
 /// NGP's `.data` in this run's memory (`NGP_DATA` file words at `runtime::BASE`, `boot::NGP_DATA`).
 const NGP_DATA: (u32, usize) = (0x1017_1000 - NGP_FILE_BASE + rbr_physics::ngp::layout::runtime::BASE, 0x7000);
-/// NGP's per-car thermal words in its `.data` (`rbr_step::ngp::tuning`), as running addresses.
+/// NGP's per-car thermal words in its `.data` (`rbr_step::tyre`), as running addresses.
 const NGP_AIR: u32 = 0x1017_1adc - NGP_FILE_BASE + rbr_physics::ngp::layout::runtime::BASE;
 const NGP_RELAX: u32 = 0x1017_1478 - NGP_FILE_BASE + rbr_physics::ngp::layout::runtime::BASE;
 const NGP_FACTOR0: u32 = 0x1017_1470 - NGP_FILE_BASE + rbr_physics::ngp::layout::runtime::BASE;

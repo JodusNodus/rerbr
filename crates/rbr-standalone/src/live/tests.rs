@@ -143,7 +143,7 @@ fn ngp_ffb_sensitivity_reshapes_the_force_and_nothing_else() {
 }
 
 /// The viewer's Ignition action (its payload's aux bit, `CDrive+0x50`): an NGP engine stalled in first gear at idle
-/// stays stalled with the clutch in, and NGP's starter (`rbr_physics::ngp::starter`) restarts it while the ignition
+/// stays stalled with the clutch in, and NGP's starter (`rbr_physics::engine_driveline::starter`) restarts it while the ignition
 /// is held with the clutch in.
 #[test]
 fn an_ngp_engine_stalled_in_gear_restarts_on_the_held_ignition() {

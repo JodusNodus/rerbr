@@ -7,7 +7,7 @@
 //! (Game's application state after the step: the racing gate, `rbr_gameplay::ffb::racing_gate`, sends 0 outside
 //! state 1), `i32 magnitude`: what the wheel is sent for the step while the gate holds, `rbr_gameplay::ffb::{magnitude,
 //! dead_zone}` of the force with `--ffb-settings` and the payload's steering (NGP's thread keeps it past the gate's
-//! closing and sends it when the next attempt's gate opens), and `i32 recorded magnitude`: the same of NGP's curve (`rbr_physics::ngp::ffb::curve`) of the recorded
+//! closing and sends it when the next attempt's gate opens), and `i32 recorded magnitude`: the same of NGP's curve (`rbr_physics::car_body::ffb_curve::curve`) of the recorded
 //! car's filtered torque (`+0xaec`) and gate (`+0x1ec`) with our `S`, which leaves a physics difference out (i32
 //! minimum under 1.02).
 //! `--extra-payloads FILE` emits the payloads FILE lists for a step before the step's own: the control input's earlier
@@ -165,8 +165,11 @@ impl Trace {
         ext.extend(trace.tyre_slips);
         ext.push(trace.max_torque.to_bits());
         let sent = |force: f32| ffb::dead_zone(ffb::magnitude(force, settings), steering, settings) as u32;
-        let recorded =
-            sent(rbr_physics::ngp::ffb::curve(trace.recorded_torque, trace.recorded_muted, trace.max_torque));
+        let recorded = sent(rbr_physics::car_body::ffb_curve::curve(
+            trace.recorded_torque,
+            trace.recorded_muted,
+            trace.max_torque,
+        ));
         ext.extend([state.value(), sent(trace.force), recorded]);
         let header = [MAGIC, frame.pre, frame.post, frame.substeps, car_bytes];
         let frame_bytes: Vec<u8> =

@@ -81,7 +81,7 @@ pub fn downforce(i: &DownforceIn) -> DownforceOut {
         return out;
     }
     let v = i.speed;
-    let direction = super::sign(v);
+    let direction = crate::ngp::sign(v);
     if !(v.abs() > 0.0) {
         out.path = Path::NoSpeed(direction);
         return out;

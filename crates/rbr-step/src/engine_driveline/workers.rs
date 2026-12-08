@@ -5,8 +5,8 @@ use rbr_physics::engine_driveline::drive_worker::{FreeWheelHost, GearHost, MatIn
 use rbr_physics::engine_driveline::{drive_leaf, drive_worker, layout, mat4};
 use rbr_physics::mem::Mem;
 
+use super::clutch_scale;
 use super::{f, on_drive, CAR_GET30, EMIT_GEAR_CHANGE, FWD18E20, GEAR_CHANGE_SLOT, MATVEC, SIGNALS};
-use crate::ngp::clutch_scale;
 use crate::{Ctx, Decline, Host, Regs, Return};
 
 /// Runs a typed drive-worker port on the worker of the drive at `this` ([`on_drive`]): loads its view, runs the port,
@@ -107,7 +107,7 @@ fn gear<'a>(ctx: &Ctx<'a>, r: &Regs) -> Gear<'a> {
 pub(super) fn wheel_worker(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let mut host = wheel_calls(ctx, r);
     let dt = f(r.stack[0]);
-    let split = crate::ngp::drive_split(ctx);
+    let split = super::drive_split(ctx);
     with_worker(ctx, r.ecx, |w| drive_worker::wheel_worker(w, &mut host, dt, split));
     Ok(Return::void(0, 4))
 }
@@ -171,16 +171,16 @@ impl DriveStepHost for Step1Calls<'_> {
     }
 
     fn ngp_speed_term(&mut self, dt: f32) -> f32 {
-        crate::ngp::starter_step(&mut self.gear.mem, self.host, self.this, dt)
+        super::starter_step(&mut self.gear.mem, self.host, self.this, dt)
     }
 
     fn ngp_curve_term(&mut self, args: [u32; 4], dt: f32) -> f32 {
         let [a, b, c, d] = args;
         let args = [a, b, c, d, dt.to_bits()];
-        if let Ok(v) = crate::ngp::curve_term(&mut self.gear.mem, self.host, self.this, args) {
+        if let Ok(v) = super::curve_term(&mut self.gear.mem, self.host, self.this, args) {
             return v;
         }
-        let target = crate::ngp::at(crate::ngp::CURVE_TERM).expect("NGP drive step");
+        let target = crate::ngp::at(super::CURVE_TERM).expect("NGP drive step");
         self.host.call(target, self.this, &args).st0 as f32
     }
 

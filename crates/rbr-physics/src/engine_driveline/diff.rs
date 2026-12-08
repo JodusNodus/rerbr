@@ -1,11 +1,11 @@
 //! NGP's drivetrain diffs. For NGP's drivetrain types (4 to 7, the low nibble of the drive definition's
 //! `DriveTrain_NGP` word) the diffs' lock torques are set before the wheel worker runs (the original wheel worker,
-//! or [`super::axle`] for types 4 and 5), after the downforce ([`super::downforce`]) and the drive gain's loss
+//! or [`super::axle`] for types 4 and 5), after the downforce ([`crate::car_body::downforce`]) and the drive gain's loss
 //! ([`after_loss`]). The diff types are the word's next three nibbles, one per diff (the state's terms 0 to 2: centre,
 //! front, rear): 1 keeps the lock, 2 is open, 3 is locked, 4 is torque-biasing (a ratio from the car's lock values),
 //! 5 viscous. All SSE.
 
-use super::drive::split_factor;
+use super::drive_wheels::split_factor;
 use crate::engine_driveline::layout::DriveWorker;
 
 /// The drivetrain type: the word's low nibble (0 above 7).
@@ -47,7 +47,7 @@ pub struct DiffTuning {
     pub max_torque: [f32; 3],
     /// The drive damage block's enable word of each diff: a diff whose word is 0 opens unless it is locked (type 3).
     pub enabled: [u32; 3],
-    /// NGP's front/rear drive split ([`super::drive::split_factor`]) and the max torque word the viscous lock is
+    /// NGP's front/rear drive split ([`super::drive_wheels::split_factor`]) and the max torque word the viscous lock is
     /// scaled by.
     pub split: f32,
     pub viscous_gain: f32,

@@ -15,6 +15,7 @@ mod engine_figures;
 mod engine_objects;
 mod engine_sim;
 mod engine_typed;
+pub mod line_search;
 mod mem_store;
 mod present;
 mod setup;
@@ -39,8 +40,8 @@ pub use drive_calls::{
 };
 pub use drive_def::{DriveDefinition, DRIVE_DEF_BYTES};
 pub use drive_line::{
-    block_size, entries_held, entry_at, forward_distance_at, last_distance, point_at, sample, set_drive_line,
-    spline_at, tangent_lerp, COUNT_AT, MAX_ENTRIES, STRIDE,
+    block_size, entries_held, entry_at, forward_distance_at, last_distance, sample, spline_at, COUNT_AT, MAX_ENTRIES,
+    STRIDE,
 };
 pub use drive_objects::{Drive, DriveDef, DriveObjects, DriveState, IntLane, Lane};
 pub use drive_typed::{

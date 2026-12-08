@@ -3,6 +3,7 @@
 //! knows them; the ports work on the values. Each reads only its own words, so a window that maps part of the car still
 //! works.
 
+mod atmosphere;
 mod body_points;
 mod brakes;
 mod callees;
@@ -22,6 +23,7 @@ mod sensor;
 mod typed;
 pub mod wall_hit;
 
+pub use atmosphere::constants;
 pub use body_points::{reset_body_grid, scatter_points};
 pub use brakes::{brake_disc, brake_pressures, BrakeDisc, BrakePressures};
 pub use callees::{

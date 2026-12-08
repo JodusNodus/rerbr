@@ -60,7 +60,7 @@ refused (`validate`). RSF's 7.5.779 and later releases are checked, then added, 
   the original they stand for (`ngp::original_for`); hosts select named callees (`ngp::Call`) and relocate the NGP
   addresses to the snapshot's base.
 - `g_7c755c` (collision system): all 21 operands reading it point at a heap variable holding NGP's own copy (list
-  built at `0x1008c6d7`). The boot constructs three copies (`ngp::layout::stage::collision_copies`) and supplies
+  built at `0x1008c6d7`). The boot constructs three copies (`stage::layout::init::collision_copies`) and supplies
   their addresses directly in its runtime settings; `stage::layout::CollisionQuery` decodes operands only for
   snapshots.
 
@@ -77,13 +77,27 @@ NGP's). 1.02's own entries that NGP replaces are not bound: `CScratch::Step` (0x
 removed: NGP retargets both callers to its own search); none ran on the gate's drives (87M binding runs). The
 standalone has no branch on NGP's presence either (the boot fails without NGP). NGP base from the `CCar::CDef` key dict (`Options.ngp_base`; `rbr-step/src/ngp.rs`).
 
+Where NGP's parts live (moves only, no logic change): `spring_damper::bump_stop` (bump rubber, rebound scale,
+latch); `tyre::{heat_transfer, inclination, end_slips, step_scale}`; `engine_driveline::{brake, drive_wheels,
+axle, diff, starter, engine_output, line_search}`; `car_body::{atmosphere, downforce, ffb_curve}`;
+`wheel::tag_blend`; `stage::{material, layout::{material, init}}`. The step's NGP bindings live with the
+subsystem that holds the physics they call: `spring_damper` (spring and damper wrappers, `damper_step` tuning),
+`tyre` (heat bindings, thermal words, step wrapper, end slips), `engine_driveline::drive_wrapper` (drive wrapper,
+axle worker, wheel leaves, curve term, drive line sample, clutch/split/engine tuning) and `::engine_output`
+(starter, engine wrapper) plus `::brake_scale`, `car_body::aero` (atmosphere/downforce updates, drag factor) and
+`::damage_ops` (damage tuning) plus `::aero_model` and crate-level `models`, `wheel::tuning`, `vcu::vcu_tuning`,
+`stage::sample_slot`. What remains in the two `ngp` modules:
+`rbr-physics`: `sign`, `layout::car_init`, `layout::runtime` (the drive line's memory side is
+`engine_driveline::layout::line_search`, a module of its own beside 1.02's `point_at`); `rbr-step`: NGP.dll's
+addresses, `Call`, the binding table.
+
 ## Stepping
 
-- `MaxTimeStep` 1/720 s (`0x3ab60b61`, `ngp::layout::stage::stage_init`); load budget 150 -> 1500 at `0x482bc0`
+- `MaxTimeStep` 1/720 s (`0x3ab60b61`, `stage::layout::init::stage_init`); load budget 150 -> 1500 at `0x482bc0`
   (`rbr_gameplay::stage::NGP_LOAD_SUBSTEPS`), 38 settle frames of 40 (to step 1520).
 - The stage init writes one of two tables of 2740 words (`ngp::Tables::stage`): the first when `CDef+0x1607c`
   (`PhysicsRevision_NGP`) is 778, the second otherwise. RSF's 7.5.779 with its 779 drives as the first does, so ours
-  takes it for 778 and 779 (`ngp::layout::stage`, `REVISIONS`). Wrong pairing (779 rbz, 778's rule) settles
+  takes it for 778 and 779 (`stage::layout::init`, `REVISIONS`). Wrong pairing (779 rbz, 778's rule) settles
   apart from step 40 with half standing-start traction; matched, rsf-input1 (Fiesta Rally3, Falstone, 2026-10-25)
   and drive2/2 hold STA1 every step.
 - Collision: window `20 * dt` (`0x527447`, `physics_core::step`) and mask `counter & 0x13` (`0x527508`:
@@ -100,7 +114,7 @@ at PC=24). At 53 bits an x87 chain rounds once at its store and st0 returns stay
 
 ## Atmosphere
 
-`0x1004b5a0` (`ngp::atmosphere`), every engine step, from h = car z (`+0x148`), f32 with `pow` in double: T =
+`0x1004b5a0` (`car_body::atmosphere`), every engine step, from h = car z (`+0x148`), f32 with `pow` in double: T =
 293.15 - 0.0065 h (`10171adc`), p = 101300 (1 - 0.0065 h / 288.15)^5.255 (`10171ad8`), rho = p / (287 T)
 (`10171ae0`), `101767c8..d0` = 1/p, 1.15 p, 0.9871668 p. Weather does not enter. Read by the engine and heat
 models. Drag factor `1017147c` = 0.5 rho / 1.20407. Checked on Tanner (z 684.1458: p 93349.91, T 288.7030).
@@ -113,7 +127,7 @@ unquantized channels, mapped flags, a gear select only when it differs from the 
 `CCar::UpdateSeed` `0x4e91f0` and its own listener walk. Inline when byte `+0xd` is 0, else on an asio strand
 (untested). NGP's `NotifyFilt` emits only in replay mode, so replays stay quantized.
 
-- IGNITION is level-triggered (> 0.99, payload word 7 -> `CDrive+0x50`); the starter (`ngp::starter`) cranks
+- IGNITION is level-triggered (> 0.99, payload word 7 -> `CDrive+0x50`); the starter (`engine_driveline::starter`) cranks
   while held 0.5-2.5 s, timed by `QueryPerformanceCounter` in the game and simulation time in the port (they
   differ off real time). Reference
   drives must not press ignition (the test install starts idling, ~105 rad/s).
@@ -175,7 +189,7 @@ All 421 NGP files parse with `lsp::parse` unchanged: 153 new `*_NGP` keys, 15 ne
 - `SubTics` (-> `reserved_NGP`) and `vecDriveAxleJointPos_VF` (-> `vecPosOffset_NGP`) are renamed but NGP's files
   still use the old names, so the parser skips them.
 - `Features_NGP` (`r_*`): drivetrain type + diff types x 4096 (centre, front, rear) + feature x 65536 (0 2/3-way
-  dampers, 1 4-way, 2 progressive bump stops); the def's packed word `+0x640` (`ngp::diff`).
+  dampers, 1 4-way, 2 progressive bump stops); the def's packed word `+0x640` (`engine_driveline::diff`).
 
 ## Replacements
 
@@ -187,11 +201,11 @@ direct calls in `crates/rbr-physics/tests/ngp_engine.rs` (`scripts/ngp-engine-ve
 ### Engine wrapper
 
 Death and idle-table lookup (`1004b8e0`, jmp `0x4e6657`): `rbr-step/src/ngp.rs` (`engine_wrapper`,
-`engine_dies`), `ngp::engine`. Every car
+`engine_dies`), `engine_driveline::engine_output`. Every car
 has 10-15 idle knots (42 community cars, `physics.rbz` 13-15); 0 and 1 come only from patched snapshots.
 
 Engine model hook (the first part of ReRBR experimental physics (built on NGP 7), `rbr-engine`,
-`notes/engine-model.md`): with a model set on the runner (`rbr_step::ngp::Models::set_engine`, `rbr-standalone
+`notes/engine-model.md`): with a model set on the runner (`rbr_step::models::Models::set_engine`, `rbr-standalone
 --physics experimental`, whose profile names each system's model, `rbr-standalone/src/profile.rs`) the running engine's torque is the model's,
 whole (not over 1.05), in place of `ngp_engine::torque`; wear, death, the ring block, the atmosphere, `Sim8E20` and the not-running
 return stay, and the speed ring moves as NGP's formula moves it (idle model only), giving the model the stall. Inputs:
@@ -199,7 +213,7 @@ air pressure `10171ad8` and temperature `10171adc` (`apply_atmosphere`'s order),
 358-363 on slot 5's idle and rev, new every tenth step). With none set the code is NGP's (rsf_compare drive2/5 84084).
 
 Tyre model hook (the second part, `rbr-tyre`, `notes/tyre-model.md`): with a model set on the runner
-(`rbr_step::ngp::Models::set_tyre`), the tyre step (`rbr_physics::tyre::step`) asks it after the slip phase, with
+(`rbr_step::models::Models::set_tyre`), the tyre step (`rbr_physics::tyre::step`) asks it after the slip phase, with
 NGP's sliding solve already done, and blends its patch forces in by its weight (`rbr_physics::tyre::model::apply`):
 deflection `-(soil + Fy)/(cos·k_lat)` and torsion `-(R·Fx + soil)/k_tors`, so `solve_forces` gives the model's forces;
 trail, phases and friction forces likewise. Below 2 m/s `solve_forces` takes the model's weight and moves its damping
@@ -208,7 +222,7 @@ normal (`ForceOutput::normal_torque`), which replaces it by the weight. With non
 
 Aero and drivetrain loss hooks (ours, both experimental profiles; `notes/engine-model.md`, "Open";
 `notes/tyre-model.md`, "The experimental profiles' aero"): with an aero model set on the runner
-(`rbr_step::ngp::Models::set_aero`, `ngp/aero_model.rs`) NGP's downforce update takes its factors on the file's downforce,
+(`rbr_step::models::Models::set_aero`, `car_body/aero_model.rs`) NGP's downforce update takes its factors on the file's downforce,
 front and rear, and on the drag; with a loss set (`Models::set_four_wheel_drive_loss`) the drive wrapper's
 `after_loss` takes it in place of a four-wheel-drive car's smaller `DriveTrainLoss_NGP` (types 6 and 7, on the positive
 drive gain as NGP's). With none set the code is NGP's (rsf_compare drive2/5 84084).
@@ -235,7 +249,7 @@ about `+0x9a0` times `+0x9c0`/`+0x9c4` (`inv_arm`, `inv_rack` from 0x53b900; nam
 0x4e76c0). Per frame `EmitForce` 0x491930 -> `E28_GetFFBVal` 0x4c5f90 -> `m = trunc(-10000 x)` -> `SetFFBValue` 0x4c6b40. Rumble
 (`HandleDamage`, `HandleNoise`) never reaches DirectInput.
 
-NGP keeps the torque and gate and changes the curve and output (`ngp::ffb::curve`, NGP's `0x10042120`; `sensitivity`,
+NGP keeps the torque and gate and changes the curve and output (`car_body::ffb_curve::curve`, NGP's `0x10042120`; `sensitivity`,
 `rbr_gameplay::ffb::{magnitude, dead_zone, racing_gate}`, `rbr_input::ffb::Wheel`; launcher `[ffb]`,
 `rbr-standalone --ffb-sensitivity G,T,S`, `--trace-out` `.ext` vs `harness/rsf_compare.py`):
 
@@ -259,7 +273,7 @@ NGP keeps the torque and gate and changes the curve and output (`ngp::ffb::curve
   an older `[ffb]` `sensitivity_car<id>` reads as `rsf-<id>`, which the launcher moves to the pack key), set on the launcher's Controls page ("Force feedback per car", with a one-off import of
   `rallysimfans_personal.ini`'s) and on the pause menu's Force feedback page (`hud::ffb_page`, the drive's surface
   only). The launcher passes the car's own as `--ffb-sensitivity`. A change in the pause menu takes effect at once in
-  the viewer: FFB1 carries the surface NGP's car took its percentage by (`def + 0x44c0`, `ngp::ffb::surface`; snow on
+  the viewer: FFB1 carries the surface NGP's car took its percentage by (`def + 0x44c0`, `car_body::ffb_curve::surface`; snow on
   map 11, live test), and the wheel reshapes the force from the percentage the car started with `p0` to the new `p`,
   `1 - (1 - |f|)^(p0 / p)` (`ffb::reshape`, exact for NGP's curve: `S` scales by `p / p0`); NGP's car keeps `p0`
   until the next drive, restarts included. A Yaris (RSF car 107) at the global 280 % gravel was heavier than RSF's

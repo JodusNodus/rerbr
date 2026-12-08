@@ -16,9 +16,9 @@ use super::{
 };
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
-use crate::ngp::heat::TyreThermal;
 use crate::tyre::friction_limits::{FrictionLimits, LimitsInput};
 use crate::tyre::grip::GripInput;
+use crate::tyre::heat_transfer::TyreThermal;
 use crate::tyre::model::Model;
 use crate::tyre::output_block::OutputBlock;
 use crate::tyre::patch_forces::PatchForces;

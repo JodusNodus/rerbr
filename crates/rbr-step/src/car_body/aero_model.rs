@@ -1,5 +1,5 @@
-//! The aero model (ours, experimental) of a run ([`super::Models`]): NGP's downforce update ([`super::steps`]) takes
-//! its factors on the file's downforce, front and rear, and on the drag factor. The experimental profiles run
+//! The aero model (ours, experimental) of a run ([`crate::models::Models`]): NGP's downforce update
+//! ([`crate::car_body::aero`]) takes its factors on the file's downforce, front and rear, and on the drag factor. The experimental profiles run
 //! `wings+downforce`; `yaw` is a prototype. With none (the default) all are NGP's: the file's downforce, the drag of
 //! the car file's `Cd * A`, a road shell's whatever the downforce, and the front downforce and drag of a car that
 //! slides.
@@ -21,7 +21,7 @@
 //! file's 3.54 and 0.9-1.7 with half (`notes/tyre-model.md`, Aero). The wings' drag stays on the file's figure, which
 //! it was fitted with.
 
-use rbr_physics::ngp::downforce::{REFERENCE_DENSITY, REFERENCE_SPEED};
+use rbr_physics::car_body::downforce::{REFERENCE_DENSITY, REFERENCE_SPEED};
 
 /// The models' names (`ngp`: NGP's own).
 pub const AERO_NAMES: [&str; 8] =
@@ -41,7 +41,7 @@ const MIN_SPEED: f32 = 1.0;
 const WING_DRAG: f32 = 0.074;
 
 /// The factor on the files' downforce: the telemetry's 1.3-1.5 m^2 over the 2.4-3.1 m^2 the game's reads as.
-pub(super) const DOWNFORCE: f32 = 0.5;
+pub(crate) const DOWNFORCE: f32 = 0.5;
 
 /// The effects set.
 #[derive(Clone, Copy, PartialEq)]
@@ -51,7 +51,7 @@ pub(crate) struct Model {
     downforce: bool,
 }
 
-pub(super) const NGP: Model = Model { yaw: false, wings: false, downforce: false };
+pub(crate) const NGP: Model = Model { yaw: false, wings: false, downforce: false };
 
 /// The factors on the front downforce and on the drag at `sideslip_deg` of sideslip (unsigned).
 pub fn yaw_factors(sideslip_deg: f32) -> (f32, f32) {
@@ -72,7 +72,7 @@ pub fn wing_drag_factor(downforce: f32, cd_area: f32) -> f32 {
 
 impl Model {
     /// The model `name` names ([`AERO_NAMES`]).
-    pub(super) fn named(name: &str) -> Result<Self, String> {
+    pub(crate) fn named(name: &str) -> Result<Self, String> {
         if !AERO_NAMES.contains(&name) {
             return Err(format!("aero model {name}: one of {}", AERO_NAMES.join(", ")));
         }
@@ -83,7 +83,7 @@ impl Model {
     /// The factors on the front downforce, on the rear's and on the drag for a car with `forward` m/s along its axis
     /// of `speed` m/s, `downforce` N and `cd_area` from its file ([`wing_drag_factor`]; the damage to its aero parts
     /// not taken).
-    pub(super) fn factors(self, forward: f32, speed: f32, downforce: f32, cd_area: f32) -> (f32, f32, f32) {
+    pub(crate) fn factors(self, forward: f32, speed: f32, downforce: f32, cd_area: f32) -> (f32, f32, f32) {
         let cos = if speed > MIN_SPEED { (forward.abs() / speed).min(1.0) } else { 1.0 };
         let (front, yaw_drag) = if self.yaw { yaw_factors(cos.acos().to_degrees()) } else { (1.0, 1.0) };
         let level = if self.downforce { DOWNFORCE } else { 1.0 };

@@ -105,6 +105,5 @@ pub trait EngineTables: Raw {
     /// The `count` records of a blend table (the argument of `blend_tables`), described at `desc`. The count is the first
     /// table's, and the second table is read with the same count.
     fn blend_records(&self, desc: u32, count: usize) -> Vec<BlendRec>;
-    fn load_entry(&self, at: u32) -> DriveLinePoint;
     fn store_entry(&mut self, at: u32, e: DriveLinePoint);
 }

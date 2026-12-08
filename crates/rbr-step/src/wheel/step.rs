@@ -69,7 +69,7 @@ pub(super) fn ground_probe(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [out, normal, ..] = r.stack;
     let frame = ((r.esp - 4) & !0xF) - layout::PROBE_PROLOGUE;
     let mut calls = Ground { mem: ctx.mem.clone(), host: ctx.host, sp: frame - 0x20 };
-    let tuning = crate::ngp::probe_tuning(ctx);
+    let tuning = super::probe_tuning(ctx);
     let eax = on_wheels(ctx, |m| layout::ground_probe(m, &mut calls, r.ecx, frame, out, normal, tuning));
     Ok(Return::void(eax, 8))
 }
@@ -175,7 +175,7 @@ pub fn wheel_step(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let frame = ((r.esp - 4) & !0xF) - 0x290;
     let dt = f32::from_bits(r.stack[0]);
     let mut calls = Step { mem: ctx.mem.clone(), host: ctx.host, scratch: frame };
-    let slip = crate::ngp::step_slip(ctx);
+    let slip = super::step_slip(ctx);
     on_wheels(ctx, |m| layout::wheel_step(m, &mut calls, r.ecx, dt, slip));
     Ok(Return::void(0, 4))
 }
@@ -327,7 +327,7 @@ impl layout::StepCalls for Step<'_> {
     // NGP's wrapper (0x10059f70) as its binding runs it, on the held strut.
     fn spring_step(&mut self, strut: u32, input: StepInput) -> StepOutput {
         assert!(crate::spring_damper::holds_strut(self.host, strut), "{HELD}");
-        let forces = crate::ngp::spring(self.host, &mut self.mem, strut, input).expect("NGP's strut step");
+        let forces = crate::spring_damper::spring(self.host, &mut self.mem, strut, input).expect("NGP's strut step");
         self.host.ran_direct();
         forces
     }
@@ -342,7 +342,7 @@ impl layout::StepCalls for Step<'_> {
 
     // NGP's relaxation, as the binding runs it, with NGP's thermal words.
     fn relax_count(&mut self, scratch: u32, x: f32) {
-        let ngp = crate::ngp::thermal_in(self.host, &self.mem, scratch);
+        let ngp = crate::tyre::thermal_in(self.host, &self.mem, scratch);
         self.on_tyre(scratch, |t, id| entries::relax_and_count(t, id, x, &ngp))
     }
 
@@ -381,7 +381,7 @@ impl layout::StepCalls for Step<'_> {
             f + 0x1E0,
         ];
         assert!(crate::tyre::holds_tyre(self.host, scratch), "{HELD}");
-        crate::ngp::tyre_step(self.host, &mut self.mem, scratch, &stack).expect("NGP's tyre step");
+        crate::tyre::tyre_step(self.host, &mut self.mem, scratch, &stack).expect("NGP's tyre step");
         self.host.ran_direct();
         self.host.tyre_stepped(scratch, args.dt);
         StepOut {

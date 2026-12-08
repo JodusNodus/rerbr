@@ -12,7 +12,7 @@
 
 use super::store::StrutStore;
 use super::{Controller, DamperSignal, Definition, FadeState, NgpStep, SetupValues, State, StepInput, StepOutput};
-use crate::ngp::spring::{bump_stop, latch, rebound_scale, BumpRubber, Latch};
+use crate::spring_damper::bump_stop::{bump_stop, latch, rebound_scale, BumpRubber, Latch};
 
 /// The three effective damping values the strut's state carries.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

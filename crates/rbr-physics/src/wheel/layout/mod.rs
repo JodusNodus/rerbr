@@ -10,6 +10,7 @@ mod probe;
 mod refresh_pose;
 mod step;
 mod store;
+mod tag_blend;
 mod telemetry;
 mod typed;
 mod wheel_calls;
@@ -64,6 +65,7 @@ pub use refresh_pose::{
 };
 pub use step::{wheel_step, GroundProbeOut, SteerTorque, StepCalls};
 pub use store::WheelStore;
+pub use tag_blend::update;
 pub use telemetry::{wheel_strut, WheelStrut};
 pub use typed::{slot, CarWheels, Slot, Wheel, WheelView};
 pub use wheel_calls::{
