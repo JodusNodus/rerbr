@@ -1216,6 +1216,11 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   stretches of a few widths (`edge`'s `present`: a band all along is an outline, dark or light), and the plough material
   keeps 0.55 of its chroma at 0.78 of its brightness (`detail::SOIL_LOOK`; ploughed fields too). At 0.75 under a picture
   soil of (45, 41, 35) the band was a dark slate line. The shoulder ribbon was not in view there.
+- The shoulder strip under crowns is lit 1 + 0.4 x the section's litter (`road::shoulder_texture`; it tapers out under
+  closed cover, so it shows in thin woods): at 1.4 it drew twice as light as its soil, a pale kerb along the lane at
+  Theux 1345-1390 m once that lane was dark. Hand look there (`road-look.json`, the user's note 11, "should be more rugged
+  looking"; the video has a dark earth track with grass to its edges): broken asphalt under `soil` dirt 0.8 on both
+  sides, tint (0.82, 0.75, 0.66), crown 0.08, relief 1.5. Before it drew as pale clean concrete.
 - A broken lane's edge bites as a rough one's (`roadwear::BITES` 6 to 3; the user, Theux 1.53 km: "asphalt looks good, but
   the sides are too broken").
 - A side road has its own class's asphalt (`look::Look::side_key`): a main road the new variant, a service way or paved

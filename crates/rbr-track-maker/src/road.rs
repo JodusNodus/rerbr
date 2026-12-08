@@ -576,9 +576,11 @@ pub fn shoulder_texture(litter: f32, store: f64) -> Vec<u8> {
             let patch = noise(73, u * 3., f64::from(y) / 64., 1 << 20, i64::from(H / 64));
             let toward = smooth(0.0, 0.3, u);
             let moss = smooth(0.35, 0.85, u) * (0.4 + 0.6 * patch);
-            // Under crowns the carpet beside the road is lit leaves: the shoulder is lighter and leafier there.
+            // Under crowns the carpet beside the road is lit leaves: the shoulder is lighter and leafier there. At 1.4
+            // times the litter it drew twice as light as its soil, a pale kerb along a dark lane in a thin wood (Theux
+            // route 1345-1390 m beside the video's earth track with grass to its edge).
             let wooded = f64::from(litter.min(1.));
-            let lit = 1. + 1.4 * wooded;
+            let lit = 1. + 0.4 * wooded;
             let mut on_leaf = false;
             let k = (0.7 + 0.6 * b) * lit;
             // Soil, going olive outward where the verge's grass roots show through.
