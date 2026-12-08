@@ -52,16 +52,29 @@ impl CollectCalls<'_> {
 }
 
 impl CollectHost<CollisionView<'_>> for CollectCalls<'_> {
-    fn virtual_call(&mut self, store: &mut CollisionView, sp: u32, target: u32, args: &[u32]) -> u32 {
-        let mem = store.mem_mut();
-        if matches!(target, BODY_GRID | ENTITY_VF118 | NODE_OF) && sp != 0 {
+    fn collision_grid(&mut self, store: &mut CollisionView, owner: u32) -> u32 {
+        use rbr_physics::collision::layout::slots::GRID_SLOT;
+        let target = layout::vtable_slot(store.mem(), owner, GRID_SLOT);
+        // The getter-direct path the original takes for a non-zero `sp`: the entry esp is always non-zero here.
+        if matches!(target, BODY_GRID | ENTITY_VF118 | NODE_OF) && self.esp != 0 {
+            let mem = store.mem_mut();
             return match target {
-                BODY_GRID => Body::new(args[0]).grid(mem),
+                BODY_GRID => Body::new(owner).grid(mem),
                 ENTITY_VF118 => 0,
-                _ => rbr_physics::entities::layout::node_of(args[0]),
+                _ => rbr_physics::entities::layout::node_of(owner),
             };
         }
-        self.host.call_at(sp, target, args[0], &args[1..]).eax
+        let frame = layout::entry::collect_frame(((self.esp - 4) & !0xF) - 0xF0);
+        self.host.call_at(frame.pointer_sp, target, owner, &[]).eax
+    }
+
+    fn transform_receiver(&mut self, store: &mut CollisionView, owner: u32) -> u32 {
+        use rbr_physics::collision::layout::slots::TRANSFORM_SLOT;
+        let target = layout::vtable_slot(store.mem(), owner, TRANSFORM_SLOT);
+        let frame = layout::entry::collect_frame(((self.esp - 4) & !0xF) - 0xF0);
+        // The original shares its argument block with the transform's own call; the slot ignores the trailing
+        // words, so they are not passed.
+        self.host.call_at(frame.transform_sp, target, owner, &[]).eax
     }
 
     fn transform(&mut self, store: &mut CollisionView, sp: u32, target: u32, this: u32, a: u32, b: u32, c: u32) {

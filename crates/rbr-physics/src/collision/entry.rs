@@ -2,7 +2,6 @@
 
 use super::layout;
 use super::layout::entry::{collect_frame, COMPOSE, PAIR_WALK};
-use super::layout::slots::{GRID_SLOT, TRANSFORM_SLOT};
 use super::obb::{self, ObbFrame};
 use super::store::CollisionStore;
 use crate::mem::Mem;
@@ -49,8 +48,16 @@ pub fn obb_test<S: CollisionStore>(store: &mut S, object: u32, vector_at: u32, i
 /// arguments pushed there, and leaves below `sp` what the caller reads back.
 use crate::math::vec::{Vec3, Vec4};
 
+/// The body's collision grid, or 0; the transform's receiver, as the original's virtual calls answer them.
+/// The implementation holds the collect's entry esp and places each call where it was. The transform's extra
+/// arguments (`a`, `matrix`, `c`) are left for its own call: the receiver lookup ignores them, as the original's
+/// slot does.
 pub trait CollectHost<S = Mem> {
-    fn virtual_call(&mut self, mem: &mut S, sp: u32, target: u32, args: &[u32]) -> u32;
+    /// The body's grid (`GRID_SLOT`): direct on held state, else the host call. The entry esp being non-zero
+    /// keeps the getter-direct path the original takes (its `sp != 0`).
+    fn collision_grid(&mut self, store: &mut S, owner: u32) -> u32;
+    /// The transform's receiver (`TRANSFORM_SLOT` on `owner`).
+    fn transform_receiver(&mut self, store: &mut S, owner: u32) -> u32;
     fn transform(&mut self, mem: &mut S, sp: u32, target: u32, this: u32, a: u32, b: u32, c: u32);
     /// The cell query over the box `lo`..`hi`, as values; the four list heads, in order.
     fn query_cells(&mut self, store: &mut S, lo: Vec3, hi: Vec3) -> [u32; 4];
@@ -68,15 +75,14 @@ fn transform<S: CollisionStore>(
     sp: u32,
     host: &mut impl CollectHost<S>,
 ) {
-    let target = store.vtable_slot(owner, TRANSFORM_SLOT);
-    // Both calls share one argument block: the first call leaves the pushed words on the stack for the second.
-    let receiver = host.virtual_call(store, sp, target, &[owner, a, matrix, c]);
+    // The receiver lookup ignores `a`, `matrix` and `c`, as the original's slot does; they are left for the
+    // transform's own call.
+    let receiver = host.transform_receiver(store, owner);
     host.transform(store, sp, finish, receiver, a, matrix, c);
 }
 
-fn collision_pointer<S: CollisionStore>(store: &mut S, owner: u32, sp: u32, host: &mut impl CollectHost<S>) -> u32 {
-    let target = store.vtable_slot(owner, GRID_SLOT);
-    host.virtual_call(store, sp, target, &[owner])
+fn collision_pointer<S: CollisionStore>(store: &mut S, owner: u32, host: &mut impl CollectHost<S>) -> u32 {
+    host.collision_grid(store, owner)
 }
 
 /// Transforms the query box, traverses its four grid buckets, and collects box/sphere contacts. The body transforms,
@@ -101,7 +107,7 @@ pub fn collect<S: CollisionStore>(
     let entry = store.entry_frame(object);
 
     store.set_u32(count_out, 0);
-    if collision_pointer(store, body, f.pointer_sp, host) == 0 {
+    if collision_pointer(store, body, host) == 0 {
         return 0;
     }
 
@@ -123,7 +129,7 @@ pub fn collect<S: CollisionStore>(
         let mut node = if cell == 0 { 0 } else { store.cell_first(cell) };
         while node != 0 && store.u32(count_out) < 8 {
             let owner = store.node_owner(node);
-            let collision = collision_pointer(store, owner, f.pointer_sp, host);
+            let collision = collision_pointer(store, owner, host);
             if collision != 0 {
                 let hit = store.collision_shape(collision);
                 if hit != 0 {
