@@ -97,6 +97,28 @@ pub(super) fn e90_seg_dtor_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Declin
     Ok(Return::void(0, 0))
 }
 
+
+impl E90SegmentHost<'_> {
+    /// `E90Seg::Init` (0x605b60) entered at `sp`.
+    fn init_at(&mut self, sp: u32, segment: u32, dummy: u32) {
+        let esp = enter(self.host, &mut self.mem, sp, &[dummy]);
+        let mut calls = E90SegInitHost { host: self.host, mem: self.mem.clone() };
+        layout::init_segment(&mut self.mem, segment, dummy, esp, &mut calls);
+    }
+
+    /// `E90PartPool::Init` (0x6026a0) entered at `sp`.
+    fn parts_init_at(&mut self, sp: u32, segment: u32, count: u32, mem: u32) -> u32 {
+        let esp = enter(self.host, &mut self.mem, sp, &[count, mem]);
+        layout::init_particle_pool(&mut self.mem, segment, count, mem, esp, &mut E90PoolHost(self.host))
+    }
+
+    /// `E90PtrTab::Init` (0x6027a0) entered at `sp`.
+    fn springs_init_at(&mut self, sp: u32, segment: u32, count: u32, mem: u32) -> u32 {
+        let esp = enter(self.host, &mut self.mem, sp, &[count, mem]);
+        layout::init_spring_table(&mut self.mem, segment, count, mem, esp, &mut E90PoolHost(self.host))
+    }
+}
+
 /// The pool and segment adders, `E90Seg::Init` and the pool inits are not leaves: they keep their calls. The adders are
 /// leaves called with exactly the words they pop, which the host runs without writing them: run here as a run counted.
 /// The post or span build's frame, which places the single-depth calls.
@@ -108,20 +130,29 @@ struct E90SegmentHost<'a> {
 
 impl rbr_physics::entities::layout::FenceSegmentCalls for E90SegmentHost<'_> {
     /// `E90Seg::Init` (0x605b60).
-    fn init(&mut self, sp: u32, segment: u32, dummy: u32) {
-        let esp = enter(self.host, &mut self.mem, sp, &[dummy]);
-        let mut calls = E90SegInitHost { host: self.host, mem: self.mem.clone() };
-        layout::init_segment(&mut self.mem, segment, dummy, esp, &mut calls);
+    /// `E90Seg::Init` in the post (frame - 0x3c) and the span (frame - 0xa4).
+    fn init_post(&mut self, segment: u32, dummy: u32) {
+        self.init_at(self.frame - 0x3c, segment, dummy)
     }
 
-    fn parts_init(&mut self, sp: u32, segment: u32, count: u32, mem: u32) -> u32 {
-        let esp = enter(self.host, &mut self.mem, sp, &[count, mem]);
-        layout::init_particle_pool(&mut self.mem, segment, count, mem, esp, &mut E90PoolHost(self.host))
+    fn init_span(&mut self, segment: u32, dummy: u32) {
+        self.init_at(self.frame - 0xa4, segment, dummy)
     }
 
-    fn springs_init(&mut self, sp: u32, segment: u32, count: u32, mem: u32) -> u32 {
-        let esp = enter(self.host, &mut self.mem, sp, &[count, mem]);
-        layout::init_spring_table(&mut self.mem, segment, count, mem, esp, &mut E90PoolHost(self.host))
+    fn parts_init_post(&mut self, segment: u32, count: u32, mem: u32) -> u32 {
+        self.parts_init_at(self.frame - 0x40, segment, count, mem)
+    }
+
+    fn parts_init_span(&mut self, segment: u32, count: u32, mem: u32) -> u32 {
+        self.parts_init_at(self.frame - 0xa8, segment, count, mem)
+    }
+
+    fn springs_init_post(&mut self, segment: u32, count: u32, mem: u32) -> u32 {
+        self.springs_init_at(self.frame - 0x40, segment, count, mem)
+    }
+
+    fn springs_init_span(&mut self, segment: u32, count: u32, mem: u32) -> u32 {
+        self.springs_init_at(self.frame - 0xa8, segment, count, mem)
     }
 
     fn bends_init(&mut self, segment: u32, count: u32, mem: u32) -> u32 {
@@ -139,12 +170,12 @@ impl rbr_physics::entities::layout::FenceSegmentCalls for E90SegmentHost<'_> {
         layout::add_particle(&mut self.mem, segment, pos, inv_mass)
     }
 
-    fn add_pin(&mut self, _sp: u32, segment: u32, particle: u32) {
+    fn add_pin(&mut self, segment: u32, particle: u32) {
         self.host.ran_direct();
         layout::add_pin(&mut self.mem, segment, particle);
     }
 
-    fn add_spring(&mut self, _sp: u32, segment: u32, a: u32, b: u32, kind: u32, stiffness: f32) -> u32 {
+    fn add_spring(&mut self, segment: u32, a: u32, b: u32, kind: u32, stiffness: f32) -> u32 {
         self.host.ran_direct();
         layout::add_spring(&mut self.mem, segment, a, b, kind, stiffness)
     }

@@ -118,14 +118,22 @@ pub trait FenceSegmentCalls {
     /// single-depth calls (`bends_init` and `add_bend` run in the post only,
     /// `pins_init` in the span only, `add_fixed` once in the post); the rest
     /// keep `sp`.
-    fn init(&mut self, sp: u32, segment: u32, dummy: u32);
-    fn parts_init(&mut self, sp: u32, segment: u32, count: u32, mem: u32) -> u32;
-    fn springs_init(&mut self, sp: u32, segment: u32, count: u32, mem: u32) -> u32;
+    /// The post build's frame places each `*_post` call, the span build's
+    /// each `*_span` call, at the original's depths.
+    fn init_post(&mut self, segment: u32, dummy: u32);
+    fn init_span(&mut self, segment: u32, dummy: u32);
+    fn parts_init_post(&mut self, segment: u32, count: u32, mem: u32) -> u32;
+    fn parts_init_span(&mut self, segment: u32, count: u32, mem: u32) -> u32;
+    fn springs_init_post(&mut self, segment: u32, count: u32, mem: u32) -> u32;
+    fn springs_init_span(&mut self, segment: u32, count: u32, mem: u32) -> u32;
     fn bends_init(&mut self, segment: u32, count: u32, mem: u32) -> u32;
     fn pins_init(&mut self, segment: u32, count: u32, mem: u32) -> u32;
     fn add_particle(&mut self, sp: u32, segment: u32, pos: u32, inv_mass: f32) -> u32;
-    fn add_pin(&mut self, sp: u32, segment: u32, particle: u32);
-    fn add_spring(&mut self, sp: u32, segment: u32, a: u32, b: u32, kind: u32, stiffness: f32) -> u32;
+    /// `E90Seg::AddPin`, a leaf run as the port: no stack pointer.
+    fn add_pin(&mut self, segment: u32, particle: u32);
+    /// `E90Seg::AddSpring`, a leaf run as the port: the post and span
+    /// builds share it; it places no call.
+    fn add_spring(&mut self, segment: u32, a: u32, b: u32, kind: u32, stiffness: f32) -> u32;
     fn add_fixed(&mut self, segment: u32, spring: u32);
     fn add_bend(&mut self, segment: u32, spring: u32, particle: u32);
 }
@@ -257,9 +265,9 @@ pub fn build_fence_post(
     let layers = mem.u32(type_at + 0x24);
     let layer_step = mem.f32(type_at + 0x28);
 
-    calls.init(frame - 0x3c, post, dummy);
-    block = calls.parts_init(frame - 0x40, post, layers.wrapping_mul(rows).wrapping_add(3), block);
-    block = calls.springs_init(frame - 0x40, post + 0x10, 2, block);
+    calls.init_post(post, dummy);
+    block = calls.parts_init_post(post, layers.wrapping_mul(rows).wrapping_add(3), block);
+    block = calls.springs_init_post(post + 0x10, 2, block);
 
     reset_pool(mem, post + 0x20);
     mem.set_u32(post + 0x20, 0);
@@ -303,11 +311,11 @@ pub fn build_fence_post(
     mem.set_f32(p + 4, mem.f32(dummy + 0x70) + 1.1f32);
     mem.set_f32(p + 8, mem.f32(dummy + 0x74));
     let top = calls.add_particle(frame - 0x40, post, p, 0.1);
-    calls.add_pin(frame - 0x3c, post, top);
+    calls.add_pin(post, top);
     let fixed_a = calls.add_particle(frame - 0x40, post, p, 0.0);
     let fixed_b = calls.add_particle(frame - 0x40, post, dummy + 0x6c, 0.0);
-    calls.add_spring(frame - 0x48, post, top, fixed_a, 1, 0.1);
-    let spring = calls.add_spring(frame - 0x48, post, top, fixed_b, 0, 1.0);
+    calls.add_spring(post, top, fixed_a, 1, 0.1);
+    let spring = calls.add_spring(post, top, fixed_b, 0, 1.0);
     calls.add_fixed(post, spring);
     for layer in 0..layers {
         let parts = mem.u32(post + 0xc).wrapping_add(layer.wrapping_mul(rows).wrapping_mul(PARTICLE_SIZE));
@@ -343,14 +351,14 @@ pub fn build_fence_span(
     let inner = cols.wrapping_sub(2);
     let stiffness = mem.u32(type_at + 4);
 
-    calls.init(frame - 0xa4, span, dummy);
-    block = calls.parts_init(frame - 0xa8, span, inner.wrapping_mul(layers).wrapping_mul(rows), block);
+    calls.init_span(span, dummy);
+    block = calls.parts_init_span(span, inner.wrapping_mul(layers).wrapping_mul(rows), block);
     let spring_count = (rows
         .wrapping_sub(4)
         .wrapping_add(rows.wrapping_sub(1).wrapping_mul(cols.wrapping_sub(1)).wrapping_mul(4))
         .wrapping_add(cols))
     .wrapping_mul(layers);
-    block = calls.springs_init(frame - 0xa8, span + 0x10, spring_count, block);
+    block = calls.springs_init_span(span + 0x10, spring_count, block);
     reset_pool(mem, span + 0x20);
     reset_pool(mem, span + 0x30);
     block = calls.pins_init(span + 0x40, inner.wrapping_mul(layers).wrapping_mul(rows), block);
@@ -374,7 +382,7 @@ pub fn build_fence_span(
                 mem.set_f32(p + 4, row_step * row as f32 + y);
                 mem.set_f32(p + 8, z);
                 last = calls.add_particle(frame - 0xa8, span, p, 1.0);
-                calls.add_pin(frame - 0xa4, span, last);
+                calls.add_pin(span, last);
             }
             y = dy + y;
         }
@@ -384,10 +392,10 @@ pub fn build_fence_span(
         for _column in 1..inner {
             if rows != 1 && rows.wrapping_sub(1) < 0x8000_0000 {
                 for _row in 0..rows.wrapping_sub(1) {
-                    calls.add_spring(frame - 0xb0, span, q, q + PARTICLE_SIZE, stiffness, 1.0);
-                    calls.add_spring(frame - 0xb0, span, q, q + rows * PARTICLE_SIZE, 0, 1.0);
-                    calls.add_spring(frame - 0xb0, span, q, q + (rows + 1) * PARTICLE_SIZE, 0, 1.0);
-                    calls.add_spring(frame - 0xb0, span, q + PARTICLE_SIZE, q + rows * PARTICLE_SIZE, 0, 1.0);
+                    calls.add_spring(span, q, q + PARTICLE_SIZE, stiffness, 1.0);
+                    calls.add_spring(span, q, q + rows * PARTICLE_SIZE, 0, 1.0);
+                    calls.add_spring(span, q, q + (rows + 1) * PARTICLE_SIZE, 0, 1.0);
+                    calls.add_spring(span, q + PARTICLE_SIZE, q + rows * PARTICLE_SIZE, 0, 1.0);
                     q = q.wrapping_add(PARTICLE_SIZE);
                 }
             }
@@ -395,12 +403,12 @@ pub fn build_fence_span(
         }
         q = base.wrapping_add(rows.wrapping_sub(1).wrapping_mul(PARTICLE_SIZE));
         for _column in 1..inner {
-            calls.add_spring(frame - 0xb0, span, q, q + rows * PARTICLE_SIZE, 0, 1.0);
+            calls.add_spring(span, q, q + rows * PARTICLE_SIZE, 0, 1.0);
             q = q.wrapping_add(rows.wrapping_mul(PARTICLE_SIZE));
         }
         q = base.wrapping_add(inner.wrapping_sub(1).wrapping_mul(rows).wrapping_mul(PARTICLE_SIZE));
         for _row in 0..rows.wrapping_sub(1) {
-            calls.add_spring(frame - 0xb0, span, q, q + PARTICLE_SIZE, 0, 1.0);
+            calls.add_spring(span, q, q + PARTICLE_SIZE, 0, 1.0);
             q = q.wrapping_add(PARTICLE_SIZE);
         }
         let prev_parts = mem.u32(prev + 0xc).wrapping_add(layer.wrapping_mul(rows).wrapping_mul(PARTICLE_SIZE));
@@ -415,19 +423,19 @@ pub fn build_fence_span(
             let n1 = n0 + PARTICLE_SIZE;
             let l0 = last_row.wrapping_add(row.wrapping_mul(PARTICLE_SIZE));
             let l1 = l0 + PARTICLE_SIZE;
-            calls.add_spring(frame - 0xb0, span, p0, q0, 0, 1.0);
-            calls.add_spring(frame - 0xb0, span, p0, q1, 0, 1.0);
-            calls.add_spring(frame - 0xb0, span, p1, q0, 0, 1.0);
-            calls.add_spring(frame - 0xb0, span, n0, l0, 0, 1.0);
-            calls.add_spring(frame - 0xb0, span, n0, l1, 0, 1.0);
-            calls.add_spring(frame - 0xb0, span, n1, l0, 0, 1.0);
+            calls.add_spring(span, p0, q0, 0, 1.0);
+            calls.add_spring(span, p0, q1, 0, 1.0);
+            calls.add_spring(span, p1, q0, 0, 1.0);
+            calls.add_spring(span, n0, l0, 0, 1.0);
+            calls.add_spring(span, n0, l1, 0, 1.0);
+            calls.add_spring(span, n1, l0, 0, 1.0);
         }
         let last_prev = prev_parts.wrapping_add(rows.wrapping_sub(1).wrapping_mul(PARTICLE_SIZE));
         let last_base = base.wrapping_add(rows.wrapping_sub(1).wrapping_mul(PARTICLE_SIZE));
         let last_next = next_parts.wrapping_add(rows.wrapping_sub(1).wrapping_mul(PARTICLE_SIZE));
         let last_edge = last_row.wrapping_add(rows.wrapping_sub(1).wrapping_mul(PARTICLE_SIZE));
-        calls.add_spring(frame - 0xb0, span, last_prev, last_base, 0, 1.0);
-        calls.add_spring(frame - 0xb0, span, last_next, last_edge, 0, 1.0);
+        calls.add_spring(span, last_prev, last_base, 0, 1.0);
+        calls.add_spring(span, last_next, last_edge, 0, 1.0);
     }
     mem.set_u32(span + 0x58, next);
     mem.set_u32(span + 0x54, prev);
