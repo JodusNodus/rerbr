@@ -302,7 +302,7 @@ impl SubBlockInit for Init<'_> {
 /// payload). The eax it returns is the tyre block pointer, which the asm leaves there.
 fn table_lerp_pair(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let mut init = Init { host: ctx.host, mem: ctx.mem.clone() };
-    let tuning = if crate::ngp::is_ngp() { crate::ngp::wheel_tuning(ctx) } else { layout::WheelTuning::STOCK };
+    let tuning = crate::ngp::wheel_tuning(ctx);
     let li = r.esp.wrapping_sub(0x10);
     let block = on_wheels(ctx, |m| layout::table_lerp_pair(&mut init, m, r.ecx, li, tuning));
     Ok(Return::void(block, 0))
