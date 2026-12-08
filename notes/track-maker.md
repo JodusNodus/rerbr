@@ -1090,6 +1090,10 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   autopilot hit one); posts, poles, logs and bale boxes within 15 m collide. Lamp heads on LiDAR poles with 4+ buildings within 35
   m. Chevron is sparse: chevrons only at about 7.86, 8.48, 9.7 km, nothing at the ANTI-CUT spots, one wrapped-bale stack at 1.73
   km.
+- The `soil` dirt kind is not set by `road-look-auto.py` any more (8 Dec 2026): on every lane under trees its aprons drew as
+  dark jagged slabs along both edges from the seat (Theux 1835 against the video; user: "those dirty road verges look bad",
+  "all of it is still bad"), and ran across every junction. Without it the asphalt meets the grass. Judge roads from the
+  driver's view beside the video (`pairs`), not from aerial shots. A dirtier road belongs in the road's texture.
 - Junctions from the survey (user, 8 Dec 2026: "we should just have a realistic map, use satelite data"): PICC layer 20's
   lines (all but `PPI`, `picc::paved_borders`) are walls on a 0.25 m mask 24 m about each mouth; the ground flooded from the
   stage line's cells, within 9 m of either road (16 m on a second try: the square at Theux 4805), is the junction's asphalt

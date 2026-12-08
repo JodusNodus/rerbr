@@ -79,8 +79,6 @@ def sections(points, counts, length, step):
         gain = min(GAINS, key=lambda g: abs(math.log(g) - math.log(0.446) + 0.078 * n))
         out.append({"from": round(lo), "to": round(hi), "gain": gain, "litter": 0.9 if n >= 5 else 0.5 if n >= 2.5 else 0.1,
                     "_trees": round(n, 1)})
-        if n >= 2.5:  # a lane under trees: wet soil and leaf mould along its edges, down its middle in a wood
-            out[-1]["dirt"] = {"kind": "soil", "amount": 0.55 if n >= 5 else 0.35, "side": "both"}
     return out
 
 
