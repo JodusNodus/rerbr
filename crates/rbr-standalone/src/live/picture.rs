@@ -26,7 +26,6 @@ use rbr_recording::sound::{self, Sound, TyreMax, DAMPER_WORDS, MODEL_ANTI_LAG};
 use rbr_recording::splits::{Split, Splits};
 use rbr_recording::tyre::{self, Tyre};
 
-
 use crate::saves::Saves;
 use crate::stage::StageData;
 
@@ -401,9 +400,9 @@ pub fn race_hud(clock: RaceClock, penalties: f32) -> RaceHud {
 mod tests {
     use super::*;
     use rbr_physics::mem::Mem;
-    use rbr_step::runner::CAR_PTR;
     use rbr_physics::spring_damper::DamperSignal;
     use rbr_recording::sound::{CAR_WHEELS, WHEEL_STRUT, WHEEL_STRUT_VELOCITY};
+    use rbr_step::runner::CAR_PTR;
 
     #[test]
     fn the_model_s_turbo_takes_the_turbo_words_in_the_1_02_sim_s_units() {

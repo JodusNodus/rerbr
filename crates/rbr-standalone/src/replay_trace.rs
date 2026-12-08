@@ -121,7 +121,20 @@ pub fn front_wheels_header() -> String {
 /// A wheel's columns ([`WHEEL_HEADER`]) from [`rbr_step::read::replay_scratches`].
 fn wheel(scratch: Option<&rbr_physics::tyre::layout::Scratch>, axle: [f32; 3]) -> String {
     let Some(s) = scratch else {
-        return format!(" {:.5} {:.5} {:.1} {:.4} {:.4} {:.4} {:.3} {:.1} {:.1} {:.4} {:.3}", axle[0], axle[1], f32::NAN, f32::NAN, f32::NAN, f32::NAN, f32::NAN, f32::NAN, f32::NAN, f32::NAN, f32::NAN);
+        return format!(
+            " {:.5} {:.5} {:.1} {:.4} {:.4} {:.4} {:.3} {:.1} {:.1} {:.4} {:.3}",
+            axle[0],
+            axle[1],
+            f32::NAN,
+            f32::NAN,
+            f32::NAN,
+            f32::NAN,
+            f32::NAN,
+            f32::NAN,
+            f32::NAN,
+            f32::NAN,
+            f32::NAN
+        );
     };
     format!(
         " {:.5} {:.5} {:.1} {:.4} {:.4} {:.4} {:.3} {:.1} {:.1} {:.4} {:.3}",

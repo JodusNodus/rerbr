@@ -4,8 +4,8 @@
 //! of the typed state (`typed.rs`) and the block loads and stores (`kernels.rs`) are the only code that knows them;
 //! the physics works on the typed values.
 
-mod construct;
 pub mod built;
+mod construct;
 pub mod entries;
 mod frame;
 mod frame_inputs;
@@ -16,6 +16,7 @@ mod scratch_ctor;
 mod typed;
 
 pub use crate::tyre::slip::ContactAxes;
+pub use built::{inner_air_temperature, is_built};
 pub use construct::{
     construct_def, construct_options, construct_setup, construct_state, construct_tyre_type, copy_def_from,
     copy_setup_into_def, set_setup_type, SetupCopies,
@@ -27,7 +28,6 @@ pub use frame_inputs::{
     rolling_input, sector_input, soil_input, table_at,
 };
 pub use frame_types::{sig, ContactFrame, Frame, Indentation, Scratch, Segment, Setup, StateWords, SOIL_DENSITY};
-pub use built::{inner_air_temperature, is_built};
 pub use kernels::{
     clear_eight_floats, coefficients_from_words, emit_noise, load_contact_blocks, load_def_pointer,
     load_limit_stiffnesses, load_material, load_name_object, load_segment, load_state_pointer, load_step,

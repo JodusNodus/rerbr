@@ -1,5 +1,5 @@
-use rbr_physics::car_body::layout::slot as car_slot;
 use rbr_physics::car_body::layout::drive_line_position_at;
+use rbr_physics::car_body::layout::slot as car_slot;
 use rbr_physics::rigid_body::layout::{LINEAR_VELOCITY, POSITION};
 
 use crate::runner::{Runner, CAR_PTR};
@@ -101,7 +101,7 @@ pub fn poll_state(runner: &Runner) -> PollState {
         .unwrap_or_else(|| ScratchObj::vcu_enabled.load(mem, scratch));
     let state = DriveObjects::at(mem, drive_at(car)).state;
     let gear_in_use = runner
-        .with_held(|t| (t.car.drive.image.state == state).then(|| t.car.drive.typed.borrow().state.gear as u32))
+        .with_held(|t| (t.car.drive.image.state == state).then_some(t.car.drive.typed.borrow().state.gear))
         .flatten()
         .unwrap_or_else(|| DriveState::load(mem, state).gear as u32);
     PollState { car_missing: false, vcu_enabled, gear_in_use }

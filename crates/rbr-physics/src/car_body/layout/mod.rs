@@ -15,10 +15,10 @@ mod damage_handler;
 pub mod damage_handler_at;
 pub mod damage_tables;
 mod def;
-pub mod lights;
 mod lamps;
-mod sensor;
+pub mod lights;
 mod offsets;
+mod sensor;
 mod typed;
 pub mod wall_hit;
 
@@ -30,9 +30,8 @@ pub use callees::{
 pub use car::{
     attach_lights, cell_at, roll_bar_cell_at, roll_bar_force_at, solid_scratch_at, state_address, steer_slew_at,
     steer_target_at, steer_target_rate_at, steer_torque_sum_at, Real, ANGULAR_VELOCITY, DAMAGE_HANDLER, DIR_BACK,
-    FFB_MUTED_AT,
-    GRID_PUSHED, OVERLOAD_FLAG, OVERRIDE_TIMER, PARTIAL_CONTACT, SNAPSHOT_ON, SPEED, SPEED_PRE, STATE, STEER_INPUT,
-    STEER_TARGET_RATE, STEP_COUNT, VELOCITY, WALL_CONTACT, WALL_PENETRATION, WORLD,
+    FFB_MUTED_AT, GRID_PUSHED, OVERLOAD_FLAG, OVERRIDE_TIMER, PARTIAL_CONTACT, SNAPSHOT_ON, SPEED, SPEED_PRE, STATE,
+    STEER_INPUT, STEER_TARGET_RATE, STEP_COUNT, VELOCITY, WALL_CONTACT, WALL_PENETRATION, WORLD,
 };
 pub use car_calls::{
     add_steer_torque_sum, car_impulse, car_soften, drive_line_sample, edge_probe, lane_test, outside_assistance,
@@ -65,7 +64,6 @@ pub use damage_handler::{
     set_body_state, wear_gearbox, zone_scaled, DamageHitCalls, ImpactCalls,
 };
 pub use def::CarDef;
-pub use sensor::{sensor_battery, sensor_block_at, sensor_brakes, BATTERY_AT, BRAKES_AT};
 pub use lamps::lamp_words;
 pub use offsets::{
     all_receivers_at, control, damage_source_at, drive_line_position_at, emitter_busy_at, emitter_source_at, handler,
@@ -73,4 +71,5 @@ pub use offsets::{
     step_mark_timer_at, tweak_word_at, walk_source_at, BRAKE_AT, CAR_INIT_EMITTER_AT, PARTIAL_CONTACT_FLAG,
     PROBLEM_EMITTER_AT, RETIRE_EMITTER_AT, STAND_STILL_EMITTER_AT, THROTTLE_AT, TWEAK_BLOCK_WORDS,
 };
+pub use sensor::{sensor_battery, sensor_block_at, sensor_brakes, BATTERY_AT, BRAKES_AT};
 pub use typed::{cell_value_slot, slot, CarFields, CarOwn, CarState, CarView, Slot, STEP_MARK_STEERING};

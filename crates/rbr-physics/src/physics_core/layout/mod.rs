@@ -34,6 +34,7 @@ mod step_forward;
 pub mod typed;
 mod vectors;
 
+pub use awake::{awake_bodies, AwakeBody, INTERACTIVE_HANDLE_BASE};
 pub use collide_work::{advance_contact_bodies, advance_contact_bodies_remainder, collide_window};
 pub use detector_calls::{
     body_pair_detect, detector_frame, edge_pairs, giant_penetration_detect, kernel_collect, kernel_entity,
@@ -48,7 +49,6 @@ pub use globals::{
     ZERO_VEC4,
 };
 pub(crate) use globals::{COLLISION_GLOBAL, SIGNAL_MANAGER};
-pub use awake::{awake_bodies, AwakeBody, INTERACTIVE_HANDLE_BASE};
 pub use lists::{
     conn_owner, copy_vec4, emit_traps, f32, link_next, list_head, mounted_state, push_item, register_entity, set_f32,
     set_mounted_state, set_signal_guard, set_word, signal_count_at, signal_guard, signal_overflow, signal_slot,

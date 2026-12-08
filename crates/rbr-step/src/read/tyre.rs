@@ -143,9 +143,7 @@ pub fn damper_frame_mem(
 /// reset the physics step does not run: the strut addresses via layout (no
 /// new offsets), reset, then the emitted signals' frame. Uses the unheld
 /// image for the pointers, as before, lowering once after the reset.
-pub fn damper_payloads(
-    runner: &Runner,
-) -> ([[u32; rbr_recording::sound::DAMPER_WORDS]; 4], [f32; 4]) {
+pub fn damper_payloads(runner: &Runner) -> ([[u32; rbr_recording::sound::DAMPER_WORDS]; 4], [f32; 4]) {
     use rbr_physics::wheel::layout::STRUT;
     let struts = {
         let mem = runner.unheld_image();

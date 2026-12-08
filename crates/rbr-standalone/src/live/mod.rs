@@ -114,9 +114,7 @@ pub use telemetry::Telemetry;
 
 pub use realtime::{serve_frames, serve_realtime, serve_replay, Pace};
 
-use picture::{
-    callouts, last_per_wheel, pace_callouts, particle_events, race_hud, split_record, with_emits, Picture,
-};
+use picture::{callouts, last_per_wheel, pace_callouts, particle_events, race_hud, split_record, with_emits, Picture};
 
 /// The boot's stepping: the gameplay loop and the Rust physics, one substep per payload.
 pub struct Live<'a> {
@@ -663,8 +661,7 @@ impl<'a> Live<'a> {
         self.last.sound =
             with_emits(&self.last.sound, runner.take_engine_fires(), runner.take_speech(), pending.tyre_max);
         self.last.pace = pacenote::to_bytes(&callouts(&pending.marker_events, self.game.markers()));
-        self.last.events =
-            particle_events(&rbr_step::read::particle_state(&self.playback.runner));
+        self.last.events = particle_events(&rbr_step::read::particle_state(&self.playback.runner));
         let signals = self.playback.runner.take_hud_signals();
         let pace = pace_callouts(&pending.marker_events);
         self.last.flow = self.flow_record(&pending.flow);

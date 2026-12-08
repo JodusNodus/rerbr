@@ -148,6 +148,7 @@ impl Trace {
 
     /// One step: `frame`'s counters, the control fed (`None`: the recorded one), Game's state after the step, the
     /// force-feedback settings, our car and wheels in `mem`.
+    #[allow(clippy::too_many_arguments)]
     pub fn write(
         &mut self,
         frame: &Frame,
@@ -164,19 +165,12 @@ impl Trace {
         ext.extend(trace.tyre_slips);
         ext.push(trace.max_torque.to_bits());
         let sent = |force: f32| ffb::dead_zone(ffb::magnitude(force, settings), steering, settings) as u32;
-        let recorded = sent(rbr_physics::ngp::ffb::curve(
-            trace.recorded_torque,
-            trace.recorded_muted,
-            trace.max_torque,
-        ));
+        let recorded =
+            sent(rbr_physics::ngp::ffb::curve(trace.recorded_torque, trace.recorded_muted, trace.max_torque));
         ext.extend([state.value(), sent(trace.force), recorded]);
         let header = [MAGIC, frame.pre, frame.post, frame.substeps, car_bytes];
-        let frame_bytes: Vec<u8> = header
-            .iter()
-            .flat_map(|w| w.to_le_bytes())
-            .chain(control)
-            .chain(body.iter().copied())
-            .collect();
+        let frame_bytes: Vec<u8> =
+            header.iter().flat_map(|w| w.to_le_bytes()).chain(control).chain(body.iter().copied()).collect();
         let ext: Vec<u8> = ext.iter().flat_map(|w| w.to_le_bytes()).collect();
         self.frames
             .write_all(&frame_bytes)

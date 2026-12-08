@@ -7,10 +7,10 @@ use rbr_recording::hud::{Hud, HUD2_BYTES};
 use rbr_recording::{CONTROL_BYTES, HEADER_BYTES, WHEELS, WHEEL_BYTES};
 
 use super::*;
-use rbr_step::runner::CAR_PTR;
 use crate::physics::{on_big_stack, payload};
 use crate::stage::stage_data;
 use rbr_recording::pose;
+use rbr_step::runner::CAR_PTR;
 use std::io::Write;
 
 use rbr_recording::particles::PAYLOAD_BYTES;

@@ -29,13 +29,13 @@ pub fn door_angles(runner: &Runner) -> Vec<rbr_recording::detach::DoorAngle> {
 /// `INTERACTIVE_HANDLE_BASE` to `handle_end`, the stage's object count).
 /// Lowers once.
 pub fn interactive_poses(runner: &Runner, handle_end: u32) -> Vec<InteractivePose> {
-    use rbr_physics::physics_core::layout::{INTERACTIVE_HANDLE_BASE, awake_bodies};
+    use rbr_physics::physics_core::layout::{awake_bodies, INTERACTIVE_HANDLE_BASE};
     let mem = runner.image();
     awake_bodies(mem)
         .into_iter()
         .filter(|awake| awake.body.is_active != 0)
         .filter_map(|awake| {
-            ((INTERACTIVE_HANDLE_BASE..handle_end).contains(&awake.body.state_owner)).then(|| InteractivePose {
+            ((INTERACTIVE_HANDLE_BASE..handle_end).contains(&awake.body.state_owner)).then_some(InteractivePose {
                 handle: awake.body.state_owner,
                 position: [awake.body.position.x, awake.body.position.y, awake.body.position.z],
                 orientation: [
@@ -226,9 +226,11 @@ pub struct DashState {
 
 /// The dash's image inputs for DSH1. Lowers once, as the picture did.
 pub fn dash_state(runner: &Runner) -> DashState {
-    use rbr_physics::car_body::layout::{drive_line_position_at, engine_at, sensor_battery, sensor_block_at, sensor_brakes};
+    use rbr_physics::car_body::layout::{
+        drive_line_position_at, engine_at, sensor_battery, sensor_block_at, sensor_brakes,
+    };
     use rbr_physics::engine_driveline::layout::{
-        EngineObjects, EngineOptions, boost_pressure, coolant_temperature, engine_running,
+        boost_pressure, coolant_temperature, engine_running, EngineObjects, EngineOptions,
     };
     use rbr_physics::rigid_body::layout::car_motion;
     let mem = runner.image();
@@ -265,18 +267,14 @@ pub struct TraceState {
 /// The trace's image inputs for `--trace-out`. `car_bytes` is the frame's
 /// car block (for the recorded NGP curve inputs); the rest lowers once.
 pub fn trace_state(runner: &Runner, car_bytes: &[u8]) -> TraceState {
-    use rbr_physics::car_body::layout::{FFB_MUTED_AT, slot};
+    use rbr_physics::car_body::layout::{slot, FFB_MUTED_AT};
     use rbr_physics::car_body::store::CarStore;
     let mem = runner.image();
     let car = mem.u32(CAR_PTR);
     use crate::read::picture_steering_force;
     let sound = sound_record(runner, ([[0; rbr_recording::sound::DAMPER_WORDS]; 4], [0.0; 4]));
     let gear = fmod_block(runner).gear as u32;
-    let u32_at = |at: usize| {
-        car_bytes
-            .get(at..at + 4)
-            .map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap()))
-    };
+    let u32_at = |at: usize| car_bytes.get(at..at + 4).map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap()));
     let f32_at = |at: usize| f32::from_bits(u32_at(at));
     TraceState {
         sound_engine0: sound.engine[0],
