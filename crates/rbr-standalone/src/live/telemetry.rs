@@ -84,7 +84,7 @@ pub struct Stage {
     pub race_time: f32,
     /// The driveline distance, m; 0 off the driveline.
     pub drive_line_location: f32,
-    /// The finish key's distance less the driveline distance and the start key's, m; 0 off the driveline.
+    /// The finish key's distance less the driveline distance, m; 0 off the driveline.
     pub distance_to_end: f32,
 }
 
@@ -232,9 +232,7 @@ pub fn packet(mem: &Mem, game: &Game, frame: &Frame, total_steps: u32) -> Packet
     let distance = driveline::sample_x(frame.track, parameter);
     let keys = game.markers().keys();
     let key = |tag| keys.iter().find(|k| k.tag == tag).map(|k| k.distance);
-    let to_end = distance
-        .zip(key(rbr_formats::markers::TAG_FINISH))
-        .map(|(x, finish)| finish - x - key(rbr_formats::markers::TAG_START).unwrap_or(0.0));
+    let to_end = distance.zip(key(rbr_formats::markers::TAG_FINISH)).map(|(x, finish)| finish - x);
     let drive_state = mem.u32(car + CAR_DRIVE + DRIVE_STATE);
     let gear = match hud_gear(mem) {
         GEAR_UNSET => GEAR_UNSET_SHOWN,
@@ -417,6 +415,37 @@ impl Telemetry {
             }
             Err(_) => {}
         }
+    }
+}
+
+/// `--telemetry-out FILE` (a headless run, research tooling): our packet after each driving step as a `TLM1` record,
+/// the file `harness/telemetry_udp.py` captures the original's packets into, for a field-by-field compare.
+pub struct Capture {
+    file: std::io::BufWriter<std::fs::File>,
+    steps: u32,
+}
+
+impl Capture {
+    pub fn create(path: &std::path::Path) -> Result<Self, String> {
+        use std::io::Write;
+        let mut file =
+            std::io::BufWriter::new(std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?);
+        file.write_all(b"TLM1").map_err(|e| e.to_string())?;
+        Ok(Self { file, steps: 0 })
+    }
+
+    /// The packet after a driving step, stamped with the driving time in place of an arrival's.
+    pub fn write(&mut self, mem: &Mem, game: &Game, frame: &Frame) -> Result<(), String> {
+        use std::io::Write;
+        self.steps += 1;
+        let at = f64::from(self.steps) * f64::from(rbr_recording::STEP_SECONDS);
+        let bytes = packet(mem, game, frame, self.steps).to_bytes();
+        self.file.write_all(&at.to_le_bytes()).and_then(|()| self.file.write_all(&bytes)).map_err(|e| e.to_string())
+    }
+
+    pub fn finish(mut self) -> Result<(), String> {
+        use std::io::Write;
+        self.file.flush().map_err(|e| e.to_string())
     }
 }
 
