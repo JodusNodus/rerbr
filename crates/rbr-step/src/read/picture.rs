@@ -208,27 +208,23 @@ pub struct DashState {
     pub engine_runs: bool,
 }
 
-/// The dash's image inputs for DSH1. Lowers once, as the picture did.
+/// The dash's inputs (DSH1) after the step.
 pub fn dash_state(runner: &Runner) -> DashState {
-    use rbr_physics::car_body::layout::{
-        drive_line_position_at, engine_at, sensor_battery, sensor_block_at, sensor_brakes,
-    };
+    use rbr_physics::car_body::layout::{drive_line_position_at, engine_at, sensor_brakes_and_battery};
     use rbr_physics::engine_driveline::layout::{
-        boost_pressure, coolant_temperature, engine_running, EngineObjects, EngineOptions,
+        boost_pressure, coolant_temperature, engine_running, options_first_gate,
     };
-    use rbr_physics::rigid_body::layout::car_motion;
     let mem = runner.image();
     let car = mem.u32(CAR_PTR);
     let engine = engine_at(car);
-    let block = sensor_block_at(car);
-    let options = EngineObjects::at(mem, engine).options;
+    let (brakes, battery) = sensor_brakes_and_battery(mem, car);
     DashState {
         parameter: mem.f32(drive_line_position_at(car)),
-        motion: car_motion(mem, car),
+        motion: rbr_physics::rigid_body::layout::car_motion(mem, car),
         water: coolant_temperature(mem, engine) as f32,
-        brakes: sensor_brakes(mem, block),
-        engine: if options != 0 { EngineOptions::load(mem, options).first_gate } else { 0.0 },
-        battery: sensor_battery(mem, block),
+        brakes,
+        engine: options_first_gate(mem, engine),
+        battery,
         boost: boost_pressure(mem, engine),
         engine_runs: engine_running(mem, engine) != 0,
     }
