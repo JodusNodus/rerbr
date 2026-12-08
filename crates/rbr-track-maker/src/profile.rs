@@ -241,8 +241,8 @@ const BANK: f64 = 1.5;
 /// lane on a hillside is cut into the bank and filled on the valley side, not laid on the slope: the LiDAR terrain
 /// over the middle 2 m (the bank's foot and the fill's shoulder in it) read 7 % at Theux route 3955 m and to 14 % near it,
 /// and the lane was built at that (the user, 8 Dec 2026: "road shouldn't be this angled, it should be a bit cut into the
-/// right bank").
-const FALL: (f64, f64, f64) = (0.03, 0.3, 0.06);
+/// right bank"). At (0.03, 0.3, 0.06) it stood at 4 to 6 % there and still read as tilted (the user, the same day).
+const FALL: (f64, f64, f64) = (0.02, 0.15, 0.035);
 
 /// The crossfall the road is built at where the terrain's is `fall` ([`FALL`]).
 fn eased(fall: f64) -> f64 {
@@ -366,8 +366,8 @@ mod tests {
     #[test]
     fn a_steep_crossfall_is_eased_and_a_gentle_one_kept() {
         assert_eq!(eased(-0.02), -0.02);
-        assert!((eased(0.07) - 0.042).abs() < 1e-9 && (eased(-0.07) + 0.042).abs() < 1e-9);
-        assert_eq!(eased(0.3), 0.06);
+        assert!((eased(0.07) - 0.0275).abs() < 1e-9 && (eased(-0.07) + 0.0275).abs() < 1e-9);
+        assert_eq!(eased(0.3), 0.035);
     }
 
     use super::*;
