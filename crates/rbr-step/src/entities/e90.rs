@@ -14,6 +14,15 @@ struct E90BuildHost<'a> {
     frame: u32,
 }
 
+impl E90BuildHost<'_> {
+    /// `CFenceHandler::BuildPost` (0x602fe0) entered at `sp`.
+    fn build_post_at(&mut self, sp: u32, handler: u32, segment: u32, dummies: u32, mem: u32) -> u32 {
+        let esp = enter(self.host, &mut self.mem, sp, &[segment, dummies, mem]);
+        let mut calls = E90SegmentHost { host: self.host, mem: self.mem.clone(), frame: esp };
+        layout::build_fence_post(&mut self.mem, handler, segment, dummies, mem, esp, &mut calls)
+    }
+}
+
 impl rbr_physics::entities::layout::FenceGroupCalls for E90BuildHost<'_> {
     fn allocate(&mut self, size: u32) -> u32 {
         self.host.call_at(self.frame - 0x28, 0x70bec2, 0, &[size]).eax
@@ -25,11 +34,13 @@ impl rbr_physics::entities::layout::FenceGroupCalls for E90BuildHost<'_> {
         layout::init_segment_pool(&mut self.mem, pool, count, mem, esp, &mut E90SegPoolHost { host: self.host, frame: esp })
     }
 
-    /// `CFenceHandler::BuildPost` (0x602fe0).
-    fn build_post(&mut self, sp: u32, handler: u32, segment: u32, dummies: u32, mem: u32) -> u32 {
-        let esp = enter(self.host, &mut self.mem, sp, &[segment, dummies, mem]);
-        let mut calls = E90SegmentHost { host: self.host, mem: self.mem.clone(), frame: esp };
-        layout::build_fence_post(&mut self.mem, handler, segment, dummies, mem, esp, &mut calls)
+    /// `CFenceHandler::BuildPost` (0x602fe0): the first post and the loop's posts.
+    fn build_first_post(&mut self, handler: u32, segment: u32, dummies: u32, mem: u32) -> u32 {
+        self.build_post_at(self.frame - 0x30, handler, segment, dummies, mem)
+    }
+
+    fn build_next_post(&mut self, handler: u32, segment: u32, dummies: u32, mem: u32) -> u32 {
+        self.build_post_at(self.frame - 0x34, handler, segment, dummies, mem)
     }
 
     /// `CFenceHandler::BuildSpan` (0x6029b0).
@@ -153,7 +164,7 @@ impl rbr_physics::entities::layout::FenceSegmentCalls for E90SegmentHost<'_> {
 /// placement; the group loop and its segment/dummy links run through the typed layout port.
 pub(super) fn build(host: &dyn Host, mem: &mut Mem, sp: u32, group: u32) {
     let esp = enter(host, mem, sp, &[]);
-    layout::build_fence_group(mem, group, esp, &mut E90BuildHost { host, mem: mem.clone(), frame: esp });
+    layout::build_fence_group(mem, group, &mut E90BuildHost { host, mem: mem.clone(), frame: esp });
 }
 
 /// The D3DX normalise is a leaf called with exactly its words: run here as a run counted.

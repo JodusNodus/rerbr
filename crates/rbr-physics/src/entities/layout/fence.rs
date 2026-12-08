@@ -58,13 +58,15 @@ pub trait FenceGroupCalls {
     /// original's depth.
     fn allocate(&mut self, size: u32) -> u32;
     fn init(&mut self, pool: u32, count: u32, mem: u32) -> u32;
-    fn build_post(&mut self, sp: u32, handler: u32, segment: u32, dummies: u32, mem: u32) -> u32;
+    /// The first post enters at `frame - 0x30`, the loop's posts at `frame - 0x34`.
+    fn build_first_post(&mut self, handler: u32, segment: u32, dummies: u32, mem: u32) -> u32;
+    fn build_next_post(&mut self, handler: u32, segment: u32, dummies: u32, mem: u32) -> u32;
     fn build_span(&mut self, handler: u32, span: u32, prev: u32, post: u32, dummy: u32, mem: u32) -> u32;
 }
 
 /// `E90Group::Build` (0x601470): allocate and clear its block, initialize the segment pool, then build and link posts and
 /// spans. The fence handler's post and span construction remains in the original exe.
-pub fn build_fence_group(mem: &mut Mem, group: u32, frame: u32, calls: &mut impl FenceGroupCalls) {
+pub fn build_fence_group(mem: &mut Mem, group: u32, calls: &mut impl FenceGroupCalls) {
     if mem.u32(group + 0x3c) != 0 {
         return;
     }
@@ -88,7 +90,7 @@ pub fn build_fence_group(mem: &mut Mem, group: u32, frame: u32, calls: &mut impl
     let (mut prev, next_count) = next_segment(mem.u32(pool), mem.u32(pool + 0xc));
     mem.set_u32(pool, next_count);
     let dummies = mem.u32(group + 0xc);
-    let mut cursor = calls.build_post(frame - 0x30, FENCE_HANDLER, prev, dummies, mem_end);
+    let mut cursor = calls.build_first_post(FENCE_HANDLER, prev, dummies, mem_end);
 
     for i in 0..n.wrapping_sub(1) {
         let dummy = dummies.wrapping_add(i.wrapping_mul(DUMMY_SIZE));
@@ -96,7 +98,7 @@ pub fn build_fence_group(mem: &mut Mem, group: u32, frame: u32, calls: &mut impl
         mem.set_u32(pool, count);
         let (post, count) = next_segment(mem.u32(pool), mem.u32(pool + 0xc));
         mem.set_u32(pool, count);
-        cursor = calls.build_post(frame - 0x34, FENCE_HANDLER, post, mem.u32(dummy + 0x64), cursor);
+        cursor = calls.build_next_post(FENCE_HANDLER, post, mem.u32(dummy + 0x64), cursor);
         cursor = calls.build_span(FENCE_HANDLER, span, prev, post, dummy, cursor);
         mem.set_u32(prev + 0x58, span);
         mem.set_u32(span + 0x54, prev);
