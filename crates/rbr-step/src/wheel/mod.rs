@@ -42,18 +42,14 @@ pub const UNK96E0: u32 = 0x5396e0; // CWheel::Unk96e0: the two table lerps of th
 pub const M3D1C0: u32 = 0x53d1c0; // E51Wheel::M3D1C0: operator new(0x1420), then the sub-object's constructor
 pub const M3B5B0: u32 = 0x53b5b0; // E51Wheel::M3B5B0: CSolid::Vf40 on the wheel, then a tail jump to the embedded object's slot 17
 pub const M3D520: u32 = 0x53d520; // E51Wheel::M3D520: the ground probe (three ray casts, then the blend)
-pub const M3D460: u32 = 0x53d460; // E51Wheel::M3D460: blend the tags, then set the pose clamp flag
 pub const VF28: u32 = 0x53f230; // CWheel::Vf28: the finish of the step (reset, tyre tail, Step77, the emits, M3B880)
 /// E51Wheel::M3DD30 (the slot-96 step, vtable 0x180).
 pub const M3DD30: u32 = 0x53dd30;
 /// The tire-particle signal's Emit: the tyre-noise Emit's template.
 pub const E43VF20: u32 = 0x539090; // CWheel::E43Vf20 (vtable slot 8): clears two vectors, Vf40, then the solid's Vf20
-pub const BLEND4: u32 = 0x539180; // CWheel::Blend4: the two tyre-scaled blends
-pub const UNK9290: u32 = 0x539290; // CWheel::Unk9290: the frame pick into the caller's out
 pub const UNK9900: u32 = 0x539900; // CWheel::Unk9900: the material blend of two tags
 pub const E43VF6C: u32 = 0x539eb0; // CWheel::E43Vf6C (vtable slot 27): a tail call of CSolid::E43Vf6C
 pub const M3A9E0: u32 = 0x53a9e0; // E51Wheel::M3A9E0: the turn axis
-pub const M3AB90: u32 = 0x53ab90; // E51Wheel::M3AB90: the state lerp
 pub const M3AC50: u32 = 0x53ac50; // E51Wheel::M3AC50: the input setter
 pub const M3AEF0: u32 = 0x53aef0; // E51Wheel::M3AEF0: the walk and its gain
 pub const M3AFB0: u32 = 0x53afb0; // E51Wheel::M3AFB0: the spin's cross product
@@ -69,7 +65,7 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("wheel", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 26] = [
+pub static BINDINGS: [Binding; 22] = [
     bind(M3D520, "E51Wheel::M3D520", ground_probe),
     bind(E43VF5C, "CWheel::E43Vf5C", forward_to_car_and_clear),
     bind(E43VF58, "CWheel::E43Vf58", hook),
@@ -78,7 +74,6 @@ pub static BINDINGS: [Binding; 26] = [
     bind(UNK96E0, "CWheel::Unk96e0", table_lerp_pair),
     bind(M3B5B0, "E51Wheel::M3B5B0", embedded_dispatch),
     bind(M3D1C0, "E51Wheel::M3D1C0", new_sub_object),
-    bind(M3D460, "E51Wheel::M3D460", pose_flag),
     bind(BLEND_OPS, "E50BlendOps::Blend", blend_ops),
     bind(M3DD30, "E51Wheel::M3DD30", wheel_step),
     bind(VF28, "CWheel::Vf28", finish),
@@ -88,11 +83,8 @@ pub static BINDINGS: [Binding; 26] = [
         crate::tyre::signal_emit::<TYRE_PARTICLES_EMIT>,
     ),
     bind(E43VF20, "CWheel::E43Vf20", clear_and_forward),
-    bind(BLEND4, "CWheel::Blend4", blend4),
-    bind(UNK9290, "CWheel::Unk9290", pick_contact),
     bind(UNK9900, "CWheel::Unk9900", blend_tags),
     bind(E43VF6C, "CWheel::E43Vf6C", forward_vf6c),
-    bind(M3AB90, "E51Wheel::M3AB90", state_lerp),
     bind(M3AC50, "E51Wheel::M3AC50", set_input),
     bind(M3AFB0, "E51Wheel::M3AFB0", spin_cross),
     bind(M3B900, "E51Wheel::M3B900", refresh),
@@ -110,6 +102,17 @@ pub(crate) fn on_wheels<T>(ctx: &mut Ctx, run: impl FnOnce(&mut WheelView) -> T)
     let t = host.typed();
     let view = WheelView::new(&mut ctx.mem, Some(&t.car.wheels)).with_car(Some(&t.car.own)).with_defs(Some(&t.defs));
     run(&mut view.with_solids(Some(&t.solids)))
+}
+
+/// Runs `run` on the same store [`on_wheels`] builds, from `host` and `mem`: what a direct call of a wheel port
+/// runs on (no binding entered, counted with [`Host::ran_direct`] by the caller).
+pub(crate) fn on_wheel_store<T>(host: &dyn Host, mem: &mut Mem, run: impl FnOnce(&mut WheelView) -> T) -> T {
+    let t = host.typed();
+    let mut view = WheelView::new(mem, Some(&t.car.wheels))
+        .with_car(Some(&t.car.own))
+        .with_defs(Some(&t.defs))
+        .with_solids(Some(&t.solids));
+    run(&mut view)
 }
 
 /// Whether the host holds the wheel at `this` over a step ([`Host::typed`]).
@@ -394,20 +397,6 @@ impl SlotCalls for Slots<'_> {
     }
 }
 
-/// thiscall `(a, b, c, d)`, `ret 0x10`: `CWheel::Blend4`, `layout::carcass_edges`.
-fn blend4(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, c, d, ..] = r.stack;
-    on_wheels(ctx, |m| layout::carcass_edges(m, r.ecx, a, b, c, d));
-    Ok(Return::void(0, 0x10))
-}
-
-/// thiscall `(a, b, out)`, `ret 0xC`: `CWheel::Unk9290`, `layout::pick_contact` (name ours).
-fn pick_contact(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, out, ..] = r.stack;
-    on_wheels(ctx, |m| layout::pick_contact(m, r.ecx, a, b, out));
-    Ok(Return::void(0, 0xC))
-}
-
 /// thiscall `(x, y, z)`, `ret 0xC`: `CWheel::Unk9900`, `layout::blend_tags` (name ours). Its `BlendTable` writes two
 /// words below the frame, and the caller reads them there.
 fn blend_tags(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
@@ -480,12 +469,6 @@ impl SolidCalls for Solid<'_> {
     }
 }
 
-/// thiscall, plain `ret`: `E51Wheel::M3AB90`, `layout::deform_top_mount` (name ours).
-fn state_lerp(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    on_wheels(ctx, |m| layout::deform_top_mount(m, r.ecx));
-    Ok(Return::void(0, 0))
-}
-
 /// thiscall `(torque)`, `ret 4`: `E51Wheel::M3AC50`, `layout::apply_hub_torque` (name ours). eax is the last sine or
 /// cosine call's.
 fn set_input(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
@@ -522,13 +505,6 @@ fn spin_cross(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let mut walk = Walk { mem: ctx.mem.clone(), host: ctx.host, scratch: r.esp - SCRATCH_BELOW_ESP };
     on_wheels(ctx, |m| layout::spin_cross(&mut walk, m, r.ecx, r.stack[0]));
     Ok(Return::void(0, 4))
-}
-
-/// thiscall `(blk, limit, floor)`, `ret 0xC`: `E51Wheel::M3D460`, `layout::update_ray_block` (name ours).
-fn pose_flag(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [blk, b, c, ..] = r.stack;
-    layout::update_ray_block(&mut ctx.mem, blk, f32::from_bits(b), f32::from_bits(c));
-    Ok(Return::void(0, 0xC))
 }
 
 /// thiscall `(a, b, c)`, `ret 0xc`: `CWheel::UnkA860`, the tyre block and the two setters (`layout::tyre_tail_setup`)

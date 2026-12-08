@@ -14,8 +14,8 @@ use rbr_physics::wheel::layout::{
 };
 
 use super::{
-    call_wheel, on_wheels, set_dirty_held, Libm, BLEND4, M3AB90, M3AC50, M3AFB0, M3B900, M3D460, M3D520,
-    SCRATCH_BELOW_ESP, UNK9290, UNK96E0, UNK97A0, UNK9900,
+    call_wheel, on_wheel_store, on_wheels, set_dirty_held, Libm, M3AC50, M3AFB0, M3B900, M3D520,
+    SCRATCH_BELOW_ESP, UNK96E0, UNK97A0, UNK9900,
 };
 use crate::car_body::on_held_car;
 use crate::collision::{RAY_CLEAR, RAY_SEEDS};
@@ -148,8 +148,9 @@ impl layout::GroundCalls for Ground<'_> {
         self.call(target, hit, &[])
     }
 
-    fn update_ray_block(&mut self, wheel: u32, block: u32, limit: f32, floor: f32) {
-        self.wheel(M3D460, wheel, &[block, limit.to_bits(), floor.to_bits()]);
+    fn update_ray_block(&mut self, _wheel: u32, block: u32, limit: f32, floor: f32) {
+        self.host.ran_direct();
+        layout::update_ray_block(&mut self.mem, block, limit, floor);
     }
 
     fn segment_sweep(&mut self, object: u32, a: u32, b: u32, c: u32, d: u32) -> u32 {
@@ -157,7 +158,9 @@ impl layout::GroundCalls for Ground<'_> {
     }
 
     fn pick_contact(&mut self, wheel: u32, a: u32, b: u32, out: u32) {
-        self.wheel(UNK9290, wheel, &[a, b, out]);
+        self.host.ran_direct();
+        let (mem, host) = (&mut self.mem, self.host);
+        on_wheel_store(host, mem, |m| layout::pick_contact(m, wheel, a, b, out));
     }
 
     fn blend_tags(&mut self, wheel: u32, x: u32, y: u32, z: f32) {
@@ -394,9 +397,13 @@ impl layout::StepCalls for Step<'_> {
     }
 
     fn carcass_edges(&mut self, this: u32, hub: Vec4) {
+        self.host.ran_direct();
         let f = self.scratch;
         hub.store(&mut self.mem, f + 0x80);
-        self.wheel(f - 0x14, BLEND4, this, &[this + WORLD_AXLE, f + 0x80, f + 0x190, f + 0x170]);
+        let (mem, host) = (&mut self.mem, self.host);
+        on_wheel_store(host, mem, |m| {
+            layout::carcass_edges(m, this, this + WORLD_AXLE, f + 0x80, f + 0x190, f + 0x170)
+        });
     }
 
     fn edge_forces(&mut self, this: u32, force: Vec4, torque: Vec4, reaction: f32) -> Vec4 {
@@ -409,7 +416,9 @@ impl layout::StepCalls for Step<'_> {
     }
 
     fn deform_top_mount(&mut self, this: u32) {
-        self.wheel(self.scratch - 4, M3AB90, this, &[]);
+        self.host.ran_direct();
+        let (mem, host) = (&mut self.mem, self.host);
+        on_wheel_store(host, mem, |m| layout::deform_top_mount(m, this));
     }
 
     fn apply_hub_torque(&mut self, this: u32, torque: f32) {
