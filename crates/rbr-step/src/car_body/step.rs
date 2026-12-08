@@ -101,8 +101,8 @@ impl Receive for Receivers<'_> {
 /// `esp`.
 fn snapshot_body(host: &dyn Host, mem: &mut Mem, esp: u32, car: u32) {
     let frame = Frame::new(host, esp);
-    let mut calls = car_calls_at(&frame, mem, esp);
-    on_car_in(&frame, mem, |m| layout::snapshot(m, &mut calls, car, esp));
+    let mut calls = SnapshotHost { mem: mem.clone(), host: &frame, frame: ((esp - 4) & !0xf) - 0xa0 };
+    on_car_in(&frame, mem, |m| layout::snapshot(m, &mut calls, car))
 }
 
 /// `Snap9360` on `car` as the host's call at `sp`.
@@ -111,15 +111,36 @@ fn snapshot_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32) {
     snapshot_body(host, mem, esp, car);
 }
 
-impl<S: CarStore> layout::SnapshotCalls<S> for Car<'_> {
-    fn compose_body_into_world(&mut self, _mem: &mut S, sp: u32, car: u32, a: u32, out: u32) {
-        self.host.call_at(sp, 0x4e8130, car, &[a, out]);
+/// Snap9360's frame below its entry: the composed vector at +0x10, the payload at +0x40 (its first 16 bytes the
+/// residue fill). The compose runs at the original's stack pointer, the emit just below the frame.
+struct SnapshotHost<'a> {
+    mem: Mem,
+    host: &'a dyn Host,
+    frame: u32,
+}
+
+impl<S: CarStore> layout::SnapshotCalls<S> for SnapshotHost<'_> {
+    fn compose_body_into_world(&mut self, _mem: &mut S, car: u32, template: Vec4) -> Vec4 {
+        let (at, out) = (self.frame + 0x20, self.frame + 0x10);
+        Vec4::default().store(&mut self.mem, at);
+        template.store(&mut self.mem, out);
+        self.host.call_at(self.frame - 12, 0x4e8130, car, &[at, out]);
+        Vec4::load(&self.mem, out)
     }
 
-    fn emit_replay_state(&mut self, _mem: &mut S, sp: u32, emitter: u32, payload: u32) {
-        // The payload's first 16 bytes are not written.
-        crate::fill_residue(&mut self.mem, payload, 4);
-        self.host.call_at(sp, 0x4e85b0, emitter, &[payload]);
+    fn emit_replay_state(&mut self, _mem: &mut S, emitter: u32, payload: layout::SnapshotPayload) {
+        let at = self.frame + 0x40;
+        crate::fill_residue(&mut self.mem, at, 4);
+        payload.position.store(&mut self.mem, at + 0x10);
+        payload.orientation.store(&mut self.mem, at + 0x20);
+        self.mem.set_f32(at + 0x30, payload.steering);
+        for (i, pair) in payload.wheels.into_iter().enumerate() {
+            if let Some([travel, other]) = pair {
+                self.mem.set_f32(at + 0x34 + 8 * i as u32, travel);
+                self.mem.set_f32(at + 0x38 + 8 * i as u32, other);
+            }
+        }
+        self.host.call_at(self.frame - 8, 0x4e85b0, emitter, &[at]);
     }
 }
 
@@ -369,12 +390,10 @@ pub(super) fn step_car(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 
 /// thiscall, no args, `ret 0`: `CCar::Vf98x` (0x4e6dd0, the car's slot 38), the countdown worker (`layout::run_countdown`).
 pub(super) fn run_countdown(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = car_calls(ctx, r);
+    let mut calls = CountdownHost { mem: ctx.mem.clone(), host: ctx.host, frame: ((r.esp - 4) & !0xf) - 0x7c };
     let image = ctx.mem.clone();
     let residue = Some(crate::RESIDUE);
-    on_stage(ctx.host, &image, |line| {
-        on_car(ctx, |m| layout::run_countdown(m, line, &mut calls, r.ecx, r.esp, residue))
-    });
+    on_stage(ctx.host, &image, |line| on_car(ctx, |m| layout::run_countdown(m, line, &mut calls, r.ecx, residue)));
     Ok(Return::void(0, 0))
 }
 
@@ -383,8 +402,8 @@ pub(super) fn run_countdown(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> 
 /// the held solid's.
 fn vote_probe_body(host: &dyn Host, mem: &mut Mem, esp: u32, [a, b, c]: [u32; 3]) -> u32 {
     let frame = Frame::new(host, esp);
-    let mut calls = car_calls_at(&frame, mem, esp);
-    on_car_in(&frame, mem, |m| layout::vote_probe(m, &mut calls, esp, a, b, c))
+    let mut calls = SamplerHost { mem: mem.clone(), host: &frame, frame: ((esp - 4) & !0xf) - 0x2c, raw: c };
+    on_car_in(&frame, mem, |m| layout::vote_probe_at(m, &mut calls, a, b))
 }
 
 /// `Sampler54A0` as the host's call at `sp`.
@@ -393,59 +412,105 @@ pub(super) fn vote_probe_at(host: &dyn Host, mem: &mut Mem, sp: u32, args: [u32;
     vote_probe_body(host, mem, esp, args)
 }
 
-impl<S: CarStore> layout::VoteCalls<S> for Car<'_> {
-    fn vote(&mut self, mem: &mut S, sp: u32, probe_a: u32, probe_b: u32, raw: u32) -> u32 {
+/// `Sampler54A0`'s frame below its entry: the probes at +0x1c and +0xc; the vote enters 20 bytes below it and writes
+/// the caller's block at `raw`.
+struct SamplerHost<'a> {
+    mem: Mem,
+    host: &'a dyn Host,
+    frame: u32,
+    raw: u32,
+}
+
+impl<S: CarStore> layout::VoteCalls<S> for SamplerHost<'_> {
+    fn vote(&mut self, mem: &mut S, up: Vec4, down: Vec4) -> Option<Vec4> {
+        let (up_at, down_at) = (self.frame + 0x1c, self.frame + 0xc);
+        up.store(&mut self.mem, up_at);
+        down.store(&mut self.mem, down_at);
         let obj = rbr_physics::stage::layout::CollisionQuery::CarProbe.system(mem.mem());
         let target = mem.u32(mem.u32(obj));
-        self.host.call_at(sp, target, obj, &[probe_a, probe_b, raw]).eax
+        let hit = self.host.call_at(self.frame - 20, target, obj, &[up_at, down_at, self.raw]).eax != 0;
+        hit.then(|| Vec4::load(&self.mem, self.raw))
     }
 }
 
 /// thiscall `(sel, sample)`, `ret 8`: `CCar::S184` (0x4e5270), the car's slot 97 (`layout::respawn_pose`).
 pub(super) fn s184(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [sel, sample, ..] = r.stack;
-    let mut calls = car_calls(ctx, r);
-    on_car(ctx, |m| layout::respawn_pose(m, &mut calls, r.ecx, sel, sample, r.esp));
+    let mut calls = PoseHost { mem: ctx.mem.clone(), host: ctx.host, frame: ((r.esp - 4) & !0xf) - 0xc0 };
+    on_car(ctx, |m| {
+        let sel = Vec4::load(m, sel);
+        let sample = Vec3::load(m, sample);
+        let b_w = calls.mem.f32(calls.frame + 0x3c);
+        layout::respawn_pose(m, &mut calls, r.ecx, sel, sample, b_w)
+    });
     Ok(Return::void(0, 8))
 }
 
 /// thiscall `(a, b)`, `ret 8`: `CCar::Vf180` (0x4e9660), the car's slot 96, the respawn worker (`layout::respawn_car`).
 pub(super) fn respawn_car(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [a, b, ..] = r.stack;
-    let mut calls = car_calls(ctx, r);
-    on_car(ctx, |m| layout::respawn_car(m, &mut calls, r.ecx, a, b, r.esp));
+    let mut calls = WorkerHost { mem: ctx.mem.clone(), host: ctx.host, frame: ((r.esp - 4) & !0xf) - 0x50 };
+    on_car(ctx, |m| {
+        let a = Vec4::load(m, a);
+        let b = Vec4::load(m, b);
+        layout::respawn_car(m, &mut calls, r.ecx, a, b)
+    });
     Ok(Return::void(0, 8))
 }
 
-impl<S: CarStore> layout::RespawnPoseCalls<S> for Car<'_> {
-    fn respawn_car(&mut self, mem: &mut S, sp: u32, car: u32, a: u32, b: u32) {
+/// `Slot97`'s frame below its entry: the output vector at +0x60, the quaternion at +0x50; slot 96 enters 12 bytes
+/// below it. The basis `b`'s stale lane 3 (+0x3c) is read, never written.
+struct PoseHost<'a> {
+    mem: Mem,
+    host: &'a dyn Host,
+    frame: u32,
+}
+
+impl<S: CarStore> layout::RespawnPoseCalls<S> for PoseHost<'_> {
+    fn respawn_car(&mut self, mem: &mut S, car: u32, out: Vec4, quat: Vec4) {
+        let (out_at, quat_at) = (self.frame + 0x60, self.frame + 0x50);
+        out.store(&mut self.mem, out_at);
+        quat.store(&mut self.mem, quat_at);
         let target = mem.u32(mem.u32(car) + 0x180);
-        self.host.call_at(sp, target, car, &[a, b]);
+        self.host.call_at(self.frame - 12, target, car, &[out_at, quat_at]);
     }
 }
 
-impl<S: CarStore> layout::RespawnCalls<S> for Car<'_> {
-    fn refresh_rotation(&mut self, mem: &mut S, sp: u32, car: u32) {
+/// `Vf180`'s frame below its entry: the composed vector at +0x10, the emit payload at +0x30. The compose runs at
+/// the original's stack pointer, the others just below the frame.
+struct WorkerHost<'a> {
+    mem: Mem,
+    host: &'a dyn Host,
+    frame: u32,
+}
+
+impl<S: CarStore> layout::RespawnCalls<S> for WorkerHost<'_> {
+    fn refresh_rotation(&mut self, mem: &mut S, car: u32) {
         let obj = car + 0xE0;
         let target = mem.u32(mem.u32(obj) + 0x44);
-        self.host.call_at(sp, target, obj, &[]);
+        self.host.call_at(self.frame - 4, target, obj, &[]);
     }
 
-    fn compose_body_into_world(&mut self, _mem: &mut S, sp: u32, car: u32, a: u32, out: u32) {
-        self.host.call_at(sp, 0x4e8130, car, &[a, out]);
+    fn compose_body_into_world(&mut self, _mem: &mut S, car: u32) -> Vec4 {
+        let (at, out) = (self.frame + 0x20, self.frame + 0x10);
+        Vec4::default().store(&mut self.mem, at);
+        self.host.call_at(self.frame - 12, 0x4e8130, car, &[at, out]);
+        Vec4::load(&self.mem, out)
     }
 
-    fn clear_accumulators(&mut self, _mem: &mut S, sp: u32, car: u32) {
-        self.host.call_at(sp, 0x529e60, car, &[]);
+    fn clear_accumulators(&mut self, _mem: &mut S, car: u32) {
+        self.host.call_at(self.frame - 4, 0x529e60, car, &[]);
     }
 
-    fn wake(&mut self, mem: &mut S, sp: u32, car: u32) {
+    fn wake(&mut self, mem: &mut S, car: u32) {
         let target = mem.u32(mem.u32(car) + 0x90);
-        self.host.call_at(sp, target, car, &[]);
+        self.host.call_at(self.frame - 4, target, car, &[]);
     }
 
-    fn emit_respawn(&mut self, _mem: &mut S, sp: u32, emitter: u32, payload: u32) {
-        self.host.call_at(sp, 0x4e8830, emitter, &[payload]);
+    fn emit_respawn(&mut self, _mem: &mut S, emitter: u32, payload: Vec4) {
+        let at = self.frame + 0x30;
+        payload.store(&mut self.mem, at);
+        self.host.call_at(self.frame - 8, 0x4e8830, emitter, &[at]);
     }
 
     fn clear_contact_rows(&mut self, mem: &mut S, rows: u32) {
@@ -453,19 +518,42 @@ impl<S: CarStore> layout::RespawnCalls<S> for Car<'_> {
     }
 }
 
-impl<S: CarStore> layout::CountdownCalls<S> for Car<'_> {
-    fn respawn_pose(&mut self, mem: &mut S, sp: u32, car: u32, sel: u32, sample: u32) {
+/// `Vf98x`'s frame below its entry: the probe at +0x1c, the sample at +0xc, the voted block at +0x2c and the vote's
+/// output at +0x3c. The sampler's frame sits below it, entered 20 bytes under the countdown's.
+struct CountdownHost<'a> {
+    mem: Mem,
+    host: &'a dyn Host,
+    frame: u32,
+}
+
+impl<S: CarStore> layout::VoteCalls<S> for CountdownHost<'_> {
+    fn vote(&mut self, mem: &mut S, up: Vec4, down: Vec4) -> Option<Vec4> {
+        let raw = self.frame + 0x3c;
+        // The vote writes three lanes of its output and the hit's copy reads four: the fourth is the residue
+        // (notes/physics.md "Stack residue is behaviour"; it reaches car +0x14c through slot 97).
+        self.mem.set_u32(raw + 0xc, crate::RESIDUE);
+        let sampler = ((self.frame - 20 - 4) & !0xf) - 0x2c;
+        SamplerHost { mem: self.mem.clone(), host: self.host, frame: sampler, raw }.vote(mem, up, down)
+    }
+}
+
+impl<S: CarStore> layout::CountdownCalls<S> for CountdownHost<'_> {
+    fn respawn_pose(&mut self, mem: &mut S, car: u32, sel: Vec4, sample: Vec4) {
+        // On a miss the voted slot takes the probe copy; the callee takes the probe, so no reader reads it.
+        let (ans, at) = (self.frame + 0x2c, self.frame + 0xc);
+        sel.store(&mut self.mem, ans);
+        sample.store(&mut self.mem, at);
         let target = mem.u32(mem.u32(car) + 0x184);
-        self.host.call_at(sp, target, car, &[sel, sample]);
+        self.host.call_at(self.frame - 16, target, car, &[ans, at]);
     }
 
-    fn set_commanded_gear(&mut self, _mem: &mut S, sp: u32, drive: u32, value: u32) {
-        self.host.call_at(sp, vcu::M6840, drive, &[value]);
+    fn set_commanded_gear(&mut self, _mem: &mut S, drive: u32, value: u32) {
+        self.host.call_at(self.frame - 12, vcu::M6840, drive, &[value]);
     }
 
-    fn start_window(&mut self, mem: &mut S, sp: u32, car: u32) {
+    fn start_window(&mut self, mem: &mut S, car: u32) {
         let target = mem.u32(mem.u32(car) + 0x48);
-        self.host.call_at(sp, target, car, &[]);
+        self.host.call_at(self.frame - 8, target, car, &[]);
     }
 }
 
