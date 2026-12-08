@@ -433,10 +433,10 @@ fn parse(
             "--steer-breakdown" => args.steer_breakdown = Some(PathBuf::from(value)),
             "--aero" => {
                 aero = Some(
-                    *rbr_step::ngp::AERO_NAMES
+                    *rbr_step::car_body::AERO_NAMES
                         .iter()
                         .find(|n| **n == value)
-                        .ok_or(format!("--aero {value}: one of {}", rbr_step::ngp::AERO_NAMES.join(", ")))?,
+                        .ok_or(format!("--aero {value}: one of {}", rbr_step::car_body::AERO_NAMES.join(", ")))?,
                 )
             }
             "--tyre-tuning" => {

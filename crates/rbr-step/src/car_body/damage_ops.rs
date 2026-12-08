@@ -157,7 +157,7 @@ impl layout::DamageHitCalls for DamageHit<'_> {
 /// thiscall `(a1, a2, a3, dmg, a5, src_a, src_b, _)`, `ret 0x20`: `E36DamageOps::Slot1`, the impact on a zone.
 pub(super) fn damage_slot1(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let args = r.stack[..8].try_into().unwrap();
-    let tuning = crate::ngp::damage_tuning(ctx);
+    let tuning = damage_tuning(ctx);
     let eax = layout::apply_impact(&mut DamageHit(ctx.host), &mut ctx.mem, r.ecx, r.esp, args, tuning);
     Ok(Return::void(eax, 0x20))
 }
@@ -197,4 +197,13 @@ pub(super) fn damage_level_fractions(ctx: &mut Ctx, r: &Regs) -> Result<Return, 
     let mut calls = DamageOps(ctx.host);
     layout::damage_level_fractions(&mut calls, &mut ctx.mem, r.ecx, scratch(r));
     Ok(Return::void(0, 0))
+}
+
+/// Per-car damage thresholds. The boot's runtime holds the gate (NGP patches it into the immediate at 0x4f13a7). The
+/// impact threshold is NGP's data word 0x1017130c.
+pub(crate) fn damage_tuning(ctx: &Ctx) -> rbr_physics::car_body::damage::DamageTuning {
+    rbr_physics::car_body::damage::DamageTuning {
+        engine_gate_limit: ctx.mem.ngp_runtime().expect("an NGP image has the boot's runtime").damage_gate_limit(),
+        emit_impact: crate::ngp::data_f32(ctx, 0x1017_130c),
+    }
 }

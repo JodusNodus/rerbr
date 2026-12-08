@@ -7,6 +7,8 @@ use rbr_physics::car_body::layout::{CarView, Slot};
 use rbr_physics::mem::Mem;
 use rbr_physics::store::Value;
 
+mod aero;
+pub(crate) mod aero_model;
 mod assist;
 mod car_calls;
 mod damage_ops;
@@ -14,6 +16,8 @@ mod members;
 mod seed;
 mod step;
 
+pub(crate) use aero::{apply_atmosphere, apply_downforce, atmosphere_update, downforce_update, drag_factor};
+pub use aero_model::{wing_drag_factor, yaw_factors, AERO_NAMES};
 pub(crate) use assist::assist_at;
 use assist::{lane_test, retire_a, vf158x};
 use car_calls::{body_compose, compose_body_into_world, load_binary, refresh_edge, to_world, world_compose};
@@ -140,7 +144,7 @@ impl Host for Frame<'_> {
         self.host.emit_damper(strut, signal);
     }
 
-    fn models(&self) -> Option<&crate::ngp::Models> {
+    fn models(&self) -> Option<&crate::models::Models> {
         self.host.models()
     }
 

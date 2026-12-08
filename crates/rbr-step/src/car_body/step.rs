@@ -159,7 +159,7 @@ pub(super) fn apply_forces(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
         return Err(Decline::Unsupported("the frame global is unset (the original halts)"));
     }
     let mut calls = car_calls(ctx, r);
-    let factor = crate::ngp::drag_factor(ctx);
+    let factor = super::drag_factor(ctx);
     on_car(ctx, |m| forces::apply_forces(&mut calls, m, r.ecx, factor));
     Ok(Return::void(0, 0))
 }

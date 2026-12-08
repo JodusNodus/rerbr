@@ -21,23 +21,9 @@ pub(crate) fn step_slip(ctx: &Ctx) -> [f32; 3] {
     [0x1017_2f58, 0x1017_2f5c, 0x1017_2f60].map(|a| data_f32(ctx, a))
 }
 
-/// The drag factor `CCar::DragAndSpinDamp` reads: NGP's `1017147c`.
-pub(crate) fn drag_factor(ctx: &Ctx) -> f32 {
-    data_f32(ctx, 0x1017_147c)
-}
-
 /// The scale of `Step1E0`'s clutch input: NGP's per-car `10171aa4` (1.02's is 900).
 pub(crate) fn clutch_scale(ctx: &Ctx) -> f32 {
     data_f32(ctx, 0x1017_1aa4)
-}
-
-/// Per-car damage thresholds. The boot's runtime holds the gate (NGP patches it into the immediate at 0x4f13a7). The
-/// impact threshold is NGP's data word 0x1017130c.
-pub(crate) fn damage_tuning(ctx: &Ctx) -> rbr_physics::car_body::damage::DamageTuning {
-    rbr_physics::car_body::damage::DamageTuning {
-        engine_gate_limit: ctx.mem.ngp_runtime().expect("an NGP image has the boot's runtime").damage_gate_limit(),
-        emit_impact: data_f32(ctx, 0x1017_130c),
-    }
 }
 
 /// The VCU's shift cooldown, launch rpm and launch clutch band: NGP's per-car `10172db0`, `10172db4`, `10171ae4`,

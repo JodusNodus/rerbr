@@ -10,6 +10,7 @@ pub mod engine_driveline;
 pub mod entities;
 pub mod game_log;
 pub mod graph;
+pub mod models;
 pub mod ngp;
 pub mod ntweak;
 pub mod physics_core;
@@ -143,7 +144,7 @@ pub trait Host {
     /// host keeps the typed payload for the game, which reads it instead of the signal manager's words.
     fn emit_damper(&self, _strut: u32, _signal: rbr_physics::spring_damper::DamperSignal) {}
     /// The experimental physics models (ours) the run steps (`None`: NGP's, as with no model set).
-    fn models(&self) -> Option<&ngp::Models> {
+    fn models(&self) -> Option<&models::Models> {
         None
     }
     /// The typed storage the bindings run on: the car's, its solids', the physics core's, the stage's and the

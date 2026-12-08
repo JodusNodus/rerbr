@@ -11,7 +11,7 @@ use crate::{Ctx, Decline, Host, Regs, Return};
 
 use super::address::{at, WALL_CLOCK};
 use super::f;
-use super::steps::apply_atmosphere;
+use crate::car_body::apply_atmosphere;
 
 /// NGP's starter, the rewrite of `CDrive::M6C90` that `Step1E0` calls at `0x50a25c`.
 pub(crate) const STARTER: u32 = 0x1004_56c0;
@@ -75,7 +75,7 @@ pub(crate) const OPERATOR_NEW: u32 = 0x1011_fe32;
 /// NGP's emit wrapper ([`engine_dies`]). Declines (before any writes) when the speed ring would grow its map, or for
 /// an idle table of another class: neither occurs (`notes/ngp.md`, "Unreachable guards"). A block the ring's new entry
 /// needs is allocated first, through NGP's `operator new`, as `push_back` does. With an engine model set
-/// ([`super::Models`]) the running engine's torque is the model's as it gives it: NGP's division by 1.05 is its
+/// ([`crate::models::Models`]) the running engine's torque is the model's as it gives it: NGP's division by 1.05 is its
 /// formula's, and the car files' torque is the crank's (`notes/engine-model.md`, In game).
 pub(crate) fn engine_wrapper(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let engine = r.ecx;

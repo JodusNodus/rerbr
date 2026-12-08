@@ -1,5 +1,5 @@
 //! The experimental physics models (ours) a run steps in place of NGP 7's, one value on the [`Runner`](crate::runner::Runner):
-//! the engine model (`rbr_engine`), the tyre model (`rbr_tyre`), the aero model ([`super::aero_model`]) and the
+//! the engine model (`rbr_engine`), the tyre model (`rbr_tyre`), the aero model ([`crate::car_body::aero_model`]) and the
 //! four-wheel-drive drivetrain loss. The default is NGP's physics: nothing replaced. A snapshot restore leaves it
 //! alone: a restart calls the restarts below.
 
@@ -7,7 +7,7 @@ use std::cell::{Cell, RefCell};
 
 use rbr_physics::tyre::model::{ForceInput, Model as Forces};
 
-use super::aero_model;
+use crate::car_body::aero_model;
 
 /// The set of things "ours" can replace: one value per run, each system in its own cell (the tyre model's borrow
 /// below nests host calls, so one cell around the whole struct could double-borrow).
