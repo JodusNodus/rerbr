@@ -280,27 +280,23 @@ fn ground_contact<S: WheelStore>(
     clear_vec4().store(mem, f + 0x1F0);
     clear_vec4().store(mem, f + 0x200);
 
-    mem.set_u32(f + 0x218, mem.u32(f + 0x88));
-    mem.set_u32(f + 0x210, mem.u32(f + 0x80));
-    mem.set_u32(f + 0x214, mem.u32(f + 0x84));
-    mem.set_u32(f + 0x21C, mem.u32(f + 0x8C));
-    mem.set_f32(f + 0x268, 0.0);
-    mem.set_f32(f + 0x260, 0.0);
-    mem.set_u32(f + 0x28C, 0);
-    mem.set_f32(f + 0x274, 0.0);
-    mem.set_f32(f + 0x264, 0.0);
-    mem.set_f32(f + 0x278, 0.0);
-    mem.set_f32(f + 0x270, 0.0);
+    // Slice B5a: the tyre dressing (the `+0x210` copy of the world hub and the `+0x260` zeroes) goes with no
+    // replacement; the release checks decide whether the tyre callee reads the caller's frame. The relative
+    // velocity becomes a local with a zeroed w lane.
+    let rel_vel;
     let ground_body = mem.get(this, slot::ground_body);
     if ground_body != 0 {
-        calls.point_velocity(ground_body, contact_point);
-        let hub_lanes = [hub_vel.x, hub_vel.y, hub_vel.z];
-        for k in 0..3u32 {
-            let v = hub_lanes[k as usize] - mem.f32(f + 0x1D0 + 4 * k);
-            mem.set_f32(f + 0x180 + 4 * k, v);
-        }
+        let ground_vel = calls.point_velocity(ground_body, contact_point);
+        rel_vel = Vec4 {
+            x: hub_vel.x - ground_vel.x,
+            y: hub_vel.y - ground_vel.y,
+            z: hub_vel.z - ground_vel.z,
+            // The old `+0x18c` lane: stale stack residue in stage 2 (the rel loop wrote three lanes). Its only
+            // reader is the tyre call below.
+            w: 0.0,
+        };
     } else {
-        Vec4::load(mem, this + HUB_VELOCITY).store(mem, f + 0x180);
+        rel_vel = Vec4::load(mem, this + HUB_VELOCITY);
     }
 
     let args = StepArgs {
@@ -313,7 +309,7 @@ fn ground_contact<S: WheelStore>(
         copy_debug_words: crate::tyre::layout::load_step_flag(mem.mem()),
         normal: contact_normal,
         axle: Vec4::load(mem, this + WORLD_AXLE),
-        velocity: Vec4::load(mem, f + 0x180),
+        velocity: rel_vel,
         contact_point,
         torque_in: Vec4::load(mem, f + 0x1A0),
     };
