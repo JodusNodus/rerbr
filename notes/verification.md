@@ -158,7 +158,9 @@ never passes 0.3 m/s. An `AUTO` start loads slot 5's car from `Physics/s_i2003` 
 A game that ends 80 s after its start without a step (`physics stalled`, 0 stage attempts) shows "Could not find any
 compatible Direct3D devices" behind its window: `RichardBurnsRally.ini`'s `XRes`/`YRes` name a mode the connected
 screen does not have (set them to the screen's for the run). With `[NGP] udpTelemetry=1` and
-`harness/telemetry_udp.py capture` running, a session's packets are its `telemetry.tlm` (telem-idle1, telem-ngp3).
+`harness/telemetry_udp.py capture` running, a session's packets are its `telemetry.tlm` (telem-idle1, telem-ngp3, telem-keys1, telem-wheel1). Input without a
+driver in an `AUTO` start: keys through XTEST on Xwayland reach the default bindings' throttle, brake and gears
+(arrows up and down, A); a uinput joystick's X axis steers and its Y brakes (positive halves).
 
 The 1.02 drives below do not run in `rbr-standalone` (it steps NGP physics only); they feed viewer
 playback.

@@ -609,8 +609,14 @@ from NGP.dll 7.4.778 in Ghidra (fill `FUN_100cce60`); every field is exe memory,
     step in every pair but 12 of rpm's.
   - Fixed by it: `distanceToEnd` is the finish key's distance less the driveline's (the start key's is not taken
     off; ours was 91.43 m short on map 10).
-  - Not checked: the five controls (a playback and an idle car leave the filter's outputs 0) and a playback's
-    `raceTime` (the game's clock runs a step a frame there); both need a hand drive with the capture running.
+  - Controls (map 54, Evo II GrpA, the car standing, input injected: telem-keys1 the keyboard's throttle and
+    brake through XTEST, 27,053 pairs; telem-wheel1 a uinput joystick's steering and brake axes, 36,702 pairs):
+    `throttle`, `brake` and `steering` (0, 0.366 and 1 to the right) equal bit for bit but 2 to 4 pairs at each
+    edge (NGP's packet has the control of the step it is sent before); `gear` equal or ours earlier; 148 fields
+    equal in every pair on both, `distanceToEnd` among them.
+  - Not checked: `handbrake` and `clutch` (0 in every session; they lie between the checked words of the
+    filter's output), steering to the left, and a playback's `raceTime` (the game's clock runs a step a frame
+    there).
 
 ## Open items
 
