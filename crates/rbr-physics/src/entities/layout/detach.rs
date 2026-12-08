@@ -16,10 +16,15 @@ use crate::rigid_body::layout::SolidWords;
 /// The impl holds the impulse's frame; the car calls enter at the original's depths, and the exclusion
 /// (`E43_ExclA060`, a leaf run as the port) takes no stack pointer.
 pub trait ImpulseCalls {
-    fn xform(&mut self, sp: u32, car: u32, pose: u32, out: u32);
-    fn construct(&mut self, sp: u32, at: u32);
-    fn scale(&mut self, sp: u32, vector: u32, scalar: f32, out: u32);
-    fn car_impulse(&mut self, sp: u32, car: u32, args: [u32; 8]);
+    /// `CCar::ToWorld` (0x4e68e0) of the hinge pose through the car: the hinge axis, four floats.
+    fn xform(&mut self, car: u32, pose: u32) -> Vec4;
+    /// The constructor at `+0x?` (0x52f090) of the frame's scratch: no values, kept for the call's placement.
+    fn construct(&mut self);
+    /// `CFloat3::Scale` (0x473cd0) of the axis by the axial impulse: the scaled axis.
+    fn scale(&mut self, vector: Vec4, scalar: f32) -> Vec4;
+    /// The car's slot 0x128 with the impulse at `point`, the scaled axis and the magnitude: the hinge's axial part
+    /// to the car.
+    fn car_impulse(&mut self, car: u32, point: u32, scaled: Vec4, arg4: u32, magnitude: f32, arg7: u32);
     fn clear_car(&mut self, car: u32, body: u32);
     fn exclude(&mut self, body: u32, car: u32);
 }
@@ -33,33 +38,24 @@ pub fn apply_impulse_owned<S: SolidWords>(
     mem: &mut S,
     this: u32,
     args: [u32; 8],
-    frame: u32,
     calls: &mut impl ImpulseCalls,
 ) {
     let load = |mem: &S, at: u32| Vec4::from(mem.words::<4>(at).map(f32::from_bits));
     let car = mem.u32(this + 0x3d0);
     let def = mem.u32(this + 0x34);
-    let transformed = frame - 0x50;
-    calls.xform(frame - 0x7c, car, def + 0x2c0, transformed);
+    let t = calls.xform(car, def + 0x2c0);
 
     let point = args[0];
     let impulse = args[1];
     let p = load(mem, point);
     let b = load(mem, impulse);
     let origin = load(mem, this + 0x5c0);
-    let arm = Vec4 { x: p.x - origin.x, y: p.y - origin.y, z: p.z - origin.z, w: 0.0 };
-    let cross = arm.cross3(b);
-    for (i, lane) in [arm.x, arm.y, arm.z].into_iter().enumerate() {
-        mem.set_f32(frame - 0x40 + 4 * i as u32, lane);
-    }
-    for (i, lane) in [cross.x, cross.y, cross.z].into_iter().enumerate() {
-        mem.set_f32(frame - 0x30 + 4 * i as u32, lane);
-    }
-    let t = load(mem, transformed);
-    let c = Vec3 { x: mem.f32(frame - 0x30), y: mem.f32(frame - 0x2c), z: mem.f32(frame - 0x28) }.extend(0.0);
+    let arm = Vec3 { x: p.x - origin.x, y: p.y - origin.y, z: p.z - origin.z };
+    let cross = arm.cross3(b.xyz());
+    let c = cross.extend(0.0);
     let projection = hinge_impulse::torque_about_axis(t, c);
     let denominator = mem.f32(def + 0x4bc);
-    calls.construct(frame - 0x78, frame - 0x10);
+    calls.construct();
     let rate = mem.f32(this + 0x40c) + projection / denominator;
     mem.set_f32(this + 0x40c, rate);
 
@@ -67,16 +63,11 @@ pub fn apply_impulse_owned<S: SolidWords>(
     let dot = dot_impulse.z * t.z + dot_impulse.y * t.y;
     let dot = dot + dot_impulse.x * t.x;
     let (dot, clamped) = hinge_impulse::clamp_axial_impulse(dot, mem.f32(0x731d00), mem.f32(0x73d3bc));
-    let scaled = frame - 0x20;
-    calls.scale(frame - 0x7c, transformed, dot, scaled);
+    let scaled = calls.scale(t, dot);
 
     if mem.u32(def + 0x50c) == 0 {
         let passed_dot = hinge_impulse::car_magnitude(dot);
-        calls.car_impulse(
-            frame - 0x94,
-            mem.u32(this + 0x3d0),
-            hinge_impulse::car_impulse_args(point, scaled, args[4], passed_dot, args[7]),
-        );
+        calls.car_impulse(mem.u32(this + 0x3d0), point, scaled, args[4], passed_dot, args[7]);
     }
     if clamped && mem.u32(def + 0x50c) == 0 {
         let link = mem.u32(this + 0x650);

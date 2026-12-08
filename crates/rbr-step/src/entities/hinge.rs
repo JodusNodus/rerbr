@@ -9,6 +9,7 @@ use rbr_physics::entities::hinge_slip::SlipCalls;
 use rbr_physics::entities::hinge_solve::{ContactHandles, EntryTerms, Outcome, SolveCalls, SolveTerms};
 use rbr_physics::entities::layout;
 use rbr_physics::entities::store::HingeStore;
+use rbr_physics::math::vec::Vec4;
 use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::{self, layout::SignalHost};
 
@@ -442,21 +443,33 @@ struct F350Host<'a> {
 }
 
 impl rbr_physics::entities::layout::ImpulseCalls for F350Host<'_> {
-    fn xform(&mut self, sp: u32, car: u32, pose: u32, out: u32) {
-        self.host.call_at(sp, 0x4e68e0, car, &[pose, out]);
+    fn xform(&mut self, car: u32, pose: u32) -> Vec4 {
+        // The transformed axis at `-0x50`.
+        let out = self.frame - 0x50;
+        self.host.call_at(self.frame - 0x7c, 0x4e68e0, car, &[pose, out]);
+        Vec4::load(&self.mem, out)
     }
 
-    fn construct(&mut self, sp: u32, at: u32) {
-        self.host.call_at(sp, 0x52f090, at, &[0]);
+    fn construct(&mut self) {
+        // The scratch at `-0x10`, never read: keep the call's placement.
+        self.host.call_at(self.frame - 0x78, 0x52f090, self.frame - 0x10, &[0]);
     }
 
-    fn scale(&mut self, sp: u32, vector: u32, scalar: f32, out: u32) {
-        self.host.call_at(sp, 0x473cd0, vector, &[scalar.to_bits(), out]);
+    fn scale(&mut self, vector: Vec4, scalar: f32) -> Vec4 {
+        // The axis at `-0x50`, the scaled axis at `-0x20`.
+        let (at, out) = (self.frame - 0x50, self.frame - 0x20);
+        vector.store(&mut self.mem, at);
+        self.host.call_at(self.frame - 0x7c, 0x473cd0, at, &[scalar.to_bits(), out]);
+        Vec4::load(&self.mem, out)
     }
 
-    fn car_impulse(&mut self, sp: u32, car: u32, args: [u32; 8]) {
+    fn car_impulse(&mut self, car: u32, point: u32, scaled: Vec4, arg4: u32, magnitude: f32, arg7: u32) {
+        // The scaled axis at `-0x20`.
+        let scaled_at = self.frame - 0x20;
+        scaled.store(&mut self.mem, scaled_at);
         let target = layout::vtable_target(&self.mem, car, 0x128);
-        self.host.call_at(sp, target, car, &args);
+        let args = [point, scaled_at, 0, 0, arg4, magnitude.to_bits(), 0, arg7];
+        self.host.call_at(self.frame - 0x94, target, car, &args);
     }
 
     fn clear_car(&mut self, car: u32, body: u32) {
@@ -494,7 +507,7 @@ pub(super) fn sim_f350_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     }
     let frame = aligned_frame(r.esp);
     let mut calls = F350Host { mem: ctx.mem.clone(), host: ctx.host, frame };
-    on_solids(ctx, |s| layout::apply_impulse_owned(s, r.ecx, args, frame, &mut calls));
+    on_solids(ctx, |s| layout::apply_impulse_owned(s, r.ecx, args, &mut calls));
     Ok(Return::void(0, 0x20))
 }
 
