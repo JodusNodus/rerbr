@@ -22,10 +22,66 @@ pub(super) fn event_query_bodies(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decl
     Ok(Return::void(eax, 0x14))
 }
 
+/// The calls of `Emit4DC0` (0x4f4dc0), holding the entry esp: the impulse's eight words go at the
+/// original's slots, placed at the impulse's entry stack pointer.
+struct EmitCalls<'a> {
+    host: &'a dyn Host,
+    mem: Mem,
+    esp: u32,
+}
+
+impl EventBodyHost for EmitCalls<'_> {
+    fn transform(&mut self, sp: u32, target: u32, body: u32) -> u32 {
+        crate::call_or_trivial(self.host, sp, target, body, &[])
+    }
+
+    fn pair_walk(&mut self, sp: u32, event: u32, a: u32, b: u32, c: u32) {
+        crate::entities::op(self.host, sp, event, Op::Mb560 { a, b, c });
+    }
+
+    fn compose(&mut self, sp: u32, frame: u32, point: u32, body: u32, out: u32) {
+        crate::entities::op(self.host, sp, frame, Op::ComposeA { src: point, o2: body, out });
+    }
+
+    fn dot_products(&mut self, sp: u32, target: u32, body: u32, args: [u32; 6]) -> u32 {
+        self.host.call_at(sp, target, body, &args).eax
+    }
+
+    fn impulse(&mut self, impulse: rbr_physics::collision::events::EventImpulse) -> u32 {
+        use rbr_physics::collision::layout::slots::IMPULSE_SLOT;
+        let frame = layout::event_impulse_frame(self.esp);
+        let target = layout::vtable_slot(&self.mem, impulse.body, IMPULSE_SLOT);
+        // The impulse's eight words at the original's slots, placed at the impulse's stack pointer.
+        // `c` and `d` are the caller's vectors (or their negations); `a` and `b` its floats.
+        let (c_at, d_at) = (frame.negated_c, frame.negated_d);
+        impulse.c.store(&mut self.mem, c_at);
+        impulse.d.store(&mut self.mem, d_at);
+        let args = [
+            impulse.point,
+            c_at,
+            impulse.id,
+            impulse.word,
+            impulse.materials,
+            impulse.a.to_bits(),
+            impulse.b.to_bits(),
+            d_at,
+        ];
+        self.host.call_at(frame.impulse_sp, target, impulse.body, &args).eax
+    }
+}
+
 /// thiscall `(a, b, c, d)`, ret 0x10: `E37EvOps::Emit4DC0` (0x4f4dc0), eax as the original leaves it.
+/// `a` and `b` are the caller's floats, `c` and `d` its vectors.
 pub(super) fn apply_event_impulse(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [a, b, c, d, ..] = r.stack;
-    let eax = layout::apply_event_impulse(&mut Callees(ctx.host), &mut ctx.mem, r.ecx, [a, b, c, d], r.esp);
+    let args = rbr_physics::collision::events::EmitArgs {
+        a: f32::from_bits(a),
+        b: f32::from_bits(b),
+        c: rbr_physics::math::vec::Vec4::load(&ctx.mem, c),
+        d: rbr_physics::math::vec::Vec4::load(&ctx.mem, d),
+    };
+    let mut calls = EmitCalls { host: ctx.host, mem: ctx.mem.clone(), esp: r.esp };
+    let eax = on_collision(ctx.host, &mut ctx.mem, |s| layout::apply_event_impulse(&mut calls, s, r.ecx, args));
     Ok(Return::void(eax, 0x10))
 }
 
@@ -185,8 +241,9 @@ impl EventBodyHost for Callees<'_> {
         self.0.call_at(sp, target, body, &args).eax
     }
 
-    fn impulse(&mut self, sp: u32, target: u32, body: u32, args: [u32; 8]) -> u32 {
-        self.0.call_at(sp, target, body, &args).eax
+    fn impulse(&mut self, _impulse: rbr_physics::collision::events::EventImpulse) -> u32 {
+        // The query path never impulses; the emit path uses `EmitCalls` with the entry esp.
+        unreachable!("query never impulses")
     }
 }
 

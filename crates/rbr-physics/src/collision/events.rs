@@ -2,11 +2,26 @@
 
 use super::contact_solver;
 use super::layout::event_pool::partner_slot;
-use super::layout::slots::{DOT_PRODUCTS_SLOT, IMPULSE_SLOT, TRANSFORM_SLOT};
+use super::layout::slots::{DOT_PRODUCTS_SLOT, TRANSFORM_SLOT};
 use super::layout::{self, EventQueryFrame};
 use super::store::{CollisionStore, Side};
-use crate::math::vec::Vec3;
+use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
+
+/// The body's eight-word impulse query, as values: `point` and `materials` are addresses in the event,
+/// `c` and `d` the caller's vectors (the second side's negated), `a` and `b` its floats.
+#[derive(Clone, Copy, Debug)]
+pub struct EventImpulse {
+    pub body: u32,
+    pub point: u32,
+    pub c: Vec4,
+    pub id: u32,
+    pub word: u32,
+    pub materials: u32,
+    pub a: f32,
+    pub b: f32,
+    pub d: Vec4,
+}
 
 /// The queries and impulses an event runs on its bodies. Each is entered at `sp`, the caller's frame pointer for
 /// that call; `target` is the body's virtual slot. Every call returns its result.
@@ -20,7 +35,7 @@ pub trait EventBodyHost {
     /// The body's six-word query over the composed frames and arguments.
     fn dot_products(&mut self, sp: u32, target: u32, body: u32, args: [u32; 6]) -> u32;
     /// The body's eight-word impulse query.
-    fn impulse(&mut self, sp: u32, target: u32, body: u32, args: [u32; 8]) -> u32;
+    fn impulse(&mut self, impulse: EventImpulse) -> u32;
 }
 
 fn side_body<S: CollisionStore>(store: &S, event: u32, side: Side) -> u32 {
@@ -69,6 +84,15 @@ fn query_body<S: CollisionStore>(
     host.dot_products(frame.query_sp, store.vtable_slot(body, DOT_PRODUCTS_SLOT), body, [tc, ta, tb, c, d, e])
 }
 
+/// The caller's vectors of [`apply_event_impulse`], as values: `c` and `d` are its vectors, `a` and `b` its floats.
+#[derive(Clone, Copy, Debug)]
+pub struct EmitArgs {
+    pub a: f32,
+    pub b: f32,
+    pub c: Vec4,
+    pub d: Vec4,
+}
+
 /// Applies the event's impulse to its bodies, unless the event's suppression flags are set (returning the flags word
 /// then). The first body gets the impulse with the partner slot; the second with `c` and `d` negated. Returns the
 /// second body's result (0 without one).
@@ -76,37 +100,44 @@ pub fn apply_event_impulse<S: CollisionStore>(
     host: &mut impl EventBodyHost,
     store: &mut S,
     event: u32,
-    [a, b, c, d]: [u32; 4],
-    sp: u32,
+    args: EmitArgs,
 ) -> u32 {
     let flags = store.event_flags(event);
     if flags & 0x6000 != 0 {
         return flags;
     }
-    let frame = layout::event_impulse_frame(sp);
     let body_a = store.event_body(event);
     if body_a != 0 {
         let ids = store.event_ids(event);
         let (id, word) = partner_slot(ids.second[0], ids.second[1], ids.first[0], ids.first[1]);
-        let args = [store.event_point(event), c, id, word, store.event_materials_at(event, Side::Partner), a, b, d];
-        host.impulse(frame.impulse_sp, store.vtable_slot(body_a, IMPULSE_SLOT), body_a, args);
+        host.impulse(EventImpulse {
+            body: body_a,
+            point: store.event_point(event),
+            c: args.c,
+            id,
+            word,
+            materials: store.event_materials_at(event, Side::Partner),
+            a: args.a,
+            b: args.b,
+            d: args.d,
+        });
     }
     let body_b = store.event_partner(event);
     if body_b == 0 {
         return 0;
     }
-    let (ta, tb) = (frame.negated_d, frame.negated_c);
-    scaled(store, d, ta, -1.0);
     let [id, word] = store.event_ids(event).first;
-    scaled(store, c, tb, -1.0);
-    let args = [store.event_point(event), tb, id, word, store.event_materials_at(event, Side::Body), a, b, ta];
-    host.impulse(frame.impulse_sp, store.vtable_slot(body_b, IMPULSE_SLOT), body_b, args)
-}
-
-/// Stores the input vector scaled by `scale` at `output`.
-fn scaled<S: CollisionStore>(store: &mut S, input: u32, output: u32, scale: f32) {
-    let value = store.vec4(input).scale(scale);
-    store.store_vec4(output, value);
+    host.impulse(EventImpulse {
+        body: body_b,
+        point: store.event_point(event),
+        c: args.c.scale(-1.0),
+        id,
+        word,
+        materials: store.event_materials_at(event, Side::Body),
+        a: args.a,
+        b: args.b,
+        d: args.d.scale(-1.0),
+    })
 }
 
 /// A side's point-velocity query: the velocity of the body at the event's contact point.
