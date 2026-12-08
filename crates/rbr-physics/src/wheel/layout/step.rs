@@ -151,8 +151,8 @@ pub fn wheel_step<S: WheelStore>(
 
     // The travel: the strut's two stops bound it between their limits (the travel at +0x5bc).
     // Vector helpers are pure locals (`crate::math::vec`): `clear` zeroes four lanes.
-    clear_vec4().store(mem, f + 0x50);
-    clear_vec4().store(mem, f + 0x40);
+    let mut hub_force = Vec4::default();
+    let mut hub_torque = Vec4::default();
     // Slice B1: the head slots that only feed value calls are locals (`reaction`, `sticking`, `damage_t`); the dead
     // `+0xBC` def word and the unread `+0x1C` travel word go with no replacement.
     let strut = this + STRUT;
@@ -211,8 +211,19 @@ pub fn wheel_step<S: WheelStore>(
         (0, Vec4::default(), Vec4::default())
     };
     if ground != 0 {
-        (reaction, sticking, damage_t, knuckle_dot) =
-            ground_contact(mem, calls, this, dt, f, car, row1_copy, contact_point, contact_normal);
+        (reaction, sticking, damage_t, knuckle_dot) = ground_contact(
+            mem,
+            calls,
+            this,
+            dt,
+            f,
+            car,
+            row1_copy,
+            contact_point,
+            contact_normal,
+            &mut hub_force,
+            &mut hub_torque,
+        );
     } else {
         (reaction, sticking, damage_t, knuckle_dot) = (0.0, 0.0, 0.0, 0.0);
         mem.set(this, slot::on_ground, 0);
@@ -222,7 +233,22 @@ pub fn wheel_step<S: WheelStore>(
         calls.set_penetration_depth(this + TYRE_SCRATCH, 0.0);
         calls.set_tyre_active(this + TYRE_SCRATCH, 0);
     }
-    spring_and_slip(mem, calls, this, dt, f, car, def, slip, reaction, sticking, damage_t, knuckle_dot);
+    spring_and_slip(
+        mem,
+        calls,
+        this,
+        dt,
+        f,
+        car,
+        def,
+        slip,
+        reaction,
+        sticking,
+        damage_t,
+        knuckle_dot,
+        &mut hub_force,
+        &mut hub_torque,
+    );
 }
 
 /// The car's vtable slot 12, then `pair_walk` on its result with the same three (the asm leaves them on the stack
@@ -235,7 +261,8 @@ fn car_walk(calls: &mut impl StepCalls, car: u32, a: Vec4, b: u32) -> Vec4 {
 
 /// The branch of `wheel_step` with a ground contact (`M3D520` returned 1): the contact's frame and its force. Returns
 /// the tyre's reaction and sticking load with the damage dot `t` and the knuckle dot `x3` (the old `+0x20`, `+0x2C`,
-/// `+0x7C` and `+0x34` words).
+/// `+0x7C` and `+0x34` words). The hub force/torque accumulators arrive by `&mut` (zeroed by the caller).
+#[allow(clippy::too_many_arguments)]
 fn ground_contact<S: WheelStore>(
     mem: &mut S,
     calls: &mut impl StepCalls,
@@ -246,6 +273,8 @@ fn ground_contact<S: WheelStore>(
     row1_copy: Vec4,
     contact_point: Vec4,
     contact_normal: Vec4,
+    hub_force: &mut Vec4,
+    hub_torque: &mut Vec4,
 ) -> (f32, f32, f32, f32) {
     mem.set(this, slot::on_ground, 1);
     let knuckle_world = calls.to_world(car, this);
@@ -315,8 +344,6 @@ fn ground_contact<S: WheelStore>(
         torque_in: Vec4::load(mem, f + 0x1A0),
     };
     let out = calls.tyre_step(this + TYRE_SCRATCH, args);
-    out.force.store(mem, f + 0x1B0);
-    out.torque.store(mem, f + 0x1A0);
     let reaction = out.reaction_torque;
     let mut sticking = 0.0;
     if let Some(load) = out.sticking_load {
@@ -348,24 +375,19 @@ fn ground_contact<S: WheelStore>(
         z: mem.f32(knuckle + 8) * neg + force_walk.z,
         w: mem.f32(knuckle + 12) * neg + force_walk.w,
     };
-    let v = knuckle_step.x + mem.f32(f + 0x50);
-    mem.set_f32(f + 0x50, v);
-    let v = knuckle_step.y + mem.f32(f + 0x54);
-    mem.set_f32(f + 0x54, v);
-    let v = knuckle_step.z + mem.f32(f + 0x58);
-    mem.set_f32(f + 0x58, v);
-    let v = mem.f32(f + 0x40) + torque_walk.x;
-    mem.set_f32(f + 0x40, v);
-    let v = mem.f32(f + 0x44) + torque_walk.y;
-    mem.set_f32(f + 0x44, v);
-    let v = mem.f32(f + 0x48) + torque_walk.z;
-    mem.set_f32(f + 0x48, v);
+    hub_force.x = knuckle_step.x + hub_force.x;
+    hub_force.y = knuckle_step.y + hub_force.y;
+    hub_force.z = knuckle_step.z + hub_force.z;
+    hub_torque.x = hub_torque.x + torque_walk.x;
+    hub_torque.y = hub_torque.y + torque_walk.y;
+    hub_torque.z = hub_torque.z + torque_walk.z;
     calls.set_penetration_depth(this + TYRE_SCRATCH, mem.get(this, slot::speed_scale));
     (reaction, sticking, t, x3)
 }
 
 /// The common tail of `wheel_step`: the strut's spring, the force and its slip, the car's side forces, the damage, and
-/// the relaxation.
+/// the relaxation. The hub force/torque accumulators arrive by `&mut`.
+#[allow(clippy::too_many_arguments)]
 fn spring_and_slip<S: WheelStore>(
     mem: &mut S,
     calls: &mut impl StepCalls,
@@ -379,6 +401,8 @@ fn spring_and_slip<S: WheelStore>(
     sticking: f32,
     damage_t: f32,
     knuckle_dot: f32,
+    hub_force: &mut Vec4,
+    hub_torque: &mut Vec4,
 ) {
     let round24 = round_x87;
     let [slip_lo, slip_hi, slip_k] = slip;
@@ -418,12 +442,11 @@ fn spring_and_slip<S: WheelStore>(
     let q = (vel - old_vel) / dt / m;
     mem.set(this, slot::strut_velocity, vel);
     let s = knuckle_dot - q;
-    mem.set_u32(f + 0x3C, this + NEG_KNUCKLE_Z);
-    mem.set_u32(f + 0x18, f + 0x50);
-    for k in 0..4 {
-        let v = mem.f32(this + NEG_KNUCKLE_Z + 4 * k) * s + mem.f32(f + 0x50 + 4 * k);
-        mem.set_f32(f + 0x50 + 4 * k, v);
-    }
+    let knuckle = this + NEG_KNUCKLE_Z;
+    hub_force.x = mem.f32(knuckle) * s + hub_force.x;
+    hub_force.y = mem.f32(knuckle + 4) * s + hub_force.y;
+    hub_force.z = mem.f32(knuckle + 8) * s + hub_force.z;
+    hub_force.w = mem.f32(knuckle + 12) * s + hub_force.w;
     let p = vel * damping_coefficient;
     mem.set(this, slot::roll_bar_force, roll_bar);
     mem.set(this, slot::spring_force, spring_stop);
@@ -431,73 +454,68 @@ fn spring_and_slip<S: WheelStore>(
     let damper_sum = p + spring_stop + breakpoint_offset;
     mem.set(this, slot::damper_force, p + breakpoint_offset);
 
-    let v0 = mem.solid_f32(this + HUB_POSITION) - mem.def_f32(def, DEF_TOP_MOUNT);
-    let v1 = mem.solid_f32(this + HUB_POSITION + 4) - mem.def_f32(def, DEF_TOP_MOUNT + 4);
-    let v2 = mem.solid_f32(this + HUB_POSITION + 8) - mem.def_f32(def, DEF_TOP_MOUNT + 8);
-    mem.set_f32(f + 0x110, v0);
-    mem.set_f32(f + 0x114, v1);
-    mem.set_f32(f + 0x118, v2);
-    {
-        let a = Vec3 { x: mem.f32(f + 0x110), y: mem.f32(f + 0x114), z: mem.f32(f + 0x118) };
-        let b = Vec3 { x: mem.f32(f + 0x50), y: mem.f32(f + 0x54), z: mem.f32(f + 0x58) };
-        let c = a.cross3(b);
-        mem.set_f32(f + 0xC0, c.x);
-        mem.set_f32(f + 0xC4, c.y);
-        mem.set_f32(f + 0xC8, c.z);
-    }
-    for k in 0..3 {
-        let v = mem.f32(f + 0xC0 + 4 * k) + mem.f32(f + 0x40 + 4 * k);
-        mem.set_f32(f + 0xC0 + 4 * k, v);
-    }
+    let arm = Vec3 {
+        x: mem.solid_f32(this + HUB_POSITION) - mem.def_f32(def, DEF_TOP_MOUNT),
+        y: mem.solid_f32(this + HUB_POSITION + 4) - mem.def_f32(def, DEF_TOP_MOUNT + 4),
+        z: mem.solid_f32(this + HUB_POSITION + 8) - mem.def_f32(def, DEF_TOP_MOUNT + 8),
+    };
+    let cross1 = arm.cross3(Vec3 { x: hub_force.x, y: hub_force.y, z: hub_force.z });
+    // The add loop overwrote the cross slot (`+0xc0`), not the torque accumulator: the sum lives in its own local
+    // and `hub_torque` keeps the pre-cross torque for the later adds.
+    let cross1t = Vec3 { x: cross1.x + hub_torque.x, y: cross1.y + hub_torque.y, z: cross1.z + hub_torque.z };
     if mem.def_u32(def, DEF_IS_STEERED) != 0 {
         let dir = mem.get(this, slot::strut_dir);
-        let v = dir.z * mem.f32(f + 0xC8) + dir.y * mem.f32(f + 0xC4) + dir.x * mem.f32(f + 0xC0);
+        let v = dir.z * cross1t.z + dir.y * cross1t.y + dir.x * cross1t.x;
         let v = v * mem.get(this, slot::inv_arm) * mem.get(this, slot::inv_rack);
         calls.add_steer_torque(car, v);
-        calls.steer_torque(&|| steer_torque(mem, this, f, v));
+        calls.steer_torque(&|| {
+            let frame3 = |at: u32| mem.f32s::<3>(at);
+            SteerTorque {
+                wheel: mem.u32(this + WHEEL_INDEX),
+                on_ground: mem.get(this, slot::on_ground) != 0,
+                force: [hub_force.x, hub_force.y, hub_force.z],
+                torque: [hub_torque.x, hub_torque.y, hub_torque.z],
+                arm: [arm.x, arm.y, arm.z],
+                strut_dir: [dir.x, dir.y, dir.z],
+                axle: [frame3(this + AXLE), frame3(this + WORLD_AXLE)],
+                travel: [frame3(this + NEG_KNUCKLE_Z), frame3(f + 0x1C0)],
+                normal: frame3(f + 0x140),
+                gain: mem.get(this, slot::inv_arm) * mem.get(this, slot::inv_rack),
+                added: v,
+            }
+        });
     }
-    {
-        let a = Vec3 {
-            x: mem.solid_f32(this + HUB_POSITION),
-            y: mem.solid_f32(this + HUB_POSITION + 4),
-            z: mem.solid_f32(this + HUB_POSITION + 8),
-        };
-        let b = Vec3 { x: mem.f32(f + 0x50), y: mem.f32(f + 0x54), z: mem.f32(f + 0x58) };
-        let c = a.cross3(b);
-        mem.set_f32(f + 0x100, c.x);
-        mem.set_f32(f + 0x104, c.y);
-        mem.set_f32(f + 0x108, c.z);
+    let cross2 = Vec3 {
+        x: mem.solid_f32(this + HUB_POSITION),
+        y: mem.solid_f32(this + HUB_POSITION + 4),
+        z: mem.solid_f32(this + HUB_POSITION + 8),
     }
-    let v = mem.f32(f + 0x100) + mem.f32(f + 0x40);
-    mem.set_f32(f + 0x40, v);
-    let v = mem.f32(f + 0x104) + mem.f32(f + 0x44);
-    mem.set_f32(f + 0x44, v);
-    let v = mem.f32(f + 0x108) + mem.f32(f + 0x48);
-    mem.set_f32(f + 0x48, v);
+    .cross3(Vec3 { x: hub_force.x, y: hub_force.y, z: hub_force.z });
+    hub_torque.x = cross2.x + hub_torque.x;
+    hub_torque.y = cross2.y + hub_torque.y;
+    hub_torque.z = cross2.z + hub_torque.z;
     let axle_term = calls.axle_term(car, mem.u32(this + WHEEL_INDEX));
-    mem.set_f32(f + 0x38, round24(axle_term as f64 * AXLE_TERM_SCALE as f64) as f32);
+    let axle_scale = round24(axle_term as f64 * AXLE_TERM_SCALE as f64) as f32;
     let axle = this + AXLE;
-    mem.set_u32(f + 0x3C, axle);
-    mem.set_u32(f + 0x18, f + 0x40);
-    for k in 0..4 {
-        let v = mem.f32(axle + 4 * k) * mem.f32(f + 0x38) + mem.f32(f + 0x40 + 4 * k);
-        mem.set_f32(f + 0x40 + 4 * k, v);
-    }
-    calls.spin_cross(this);
-    let v = mem.f32(f + 0x50) + mem.f32(this + CAR_FORCE);
-    let d0 = mem.f32(f + 0x40) - mem.f32(f + 0xF0);
-    let d1 = mem.f32(f + 0x44) - mem.f32(f + 0xF4);
-    let d2 = mem.f32(f + 0x48) - mem.f32(f + 0xF8);
+    hub_torque.x = mem.f32(axle) * axle_scale + hub_torque.x;
+    hub_torque.y = mem.f32(axle + 4) * axle_scale + hub_torque.y;
+    hub_torque.z = mem.f32(axle + 8) * axle_scale + hub_torque.z;
+    hub_torque.w = mem.f32(axle + 12) * axle_scale + hub_torque.w;
+    let spin = calls.spin_cross(this);
+    let v = hub_force.x + mem.f32(this + CAR_FORCE);
+    let d0 = hub_torque.x - spin.x;
+    let d1 = hub_torque.y - spin.y;
+    let d2 = hub_torque.z - spin.z;
     mem.set_f32(this + CAR_FORCE, v);
-    let v = mem.f32(f + 0x54) + mem.f32(this + CAR_FORCE + 4);
+    let v = hub_force.y + mem.f32(this + CAR_FORCE + 4);
     mem.set_f32(this + CAR_FORCE + 4, v);
-    let v = mem.f32(f + 0x58) + mem.f32(this + CAR_FORCE + 8);
+    let v = hub_force.z + mem.f32(this + CAR_FORCE + 8);
     mem.set_f32(this + CAR_FORCE + 8, v);
-    mem.set_f32(f + 0x40, d0);
+    hub_torque.x = d0;
     mem.set_f32(this + CAR_SCRATCH, d0 + mem.f32(this + CAR_SCRATCH));
-    mem.set_f32(f + 0x44, d1);
+    hub_torque.y = d1;
     mem.set_f32(this + CAR_SCRATCH + 4, d1 + mem.f32(this + CAR_SCRATCH + 4));
-    mem.set_f32(f + 0x48, d2);
+    hub_torque.z = d2;
     mem.set_f32(this + CAR_SCRATCH + 8, d2 + mem.f32(this + CAR_SCRATCH + 8));
 
     let damage = mem.u32(this + DAMAGE);
@@ -519,8 +537,8 @@ fn spring_and_slip<S: WheelStore>(
         let v = mem.f32(damage + DAMAGE_FACTOR) * damage_t;
         calls.apply_hub_torque(this, v);
         let axle = this + AXLE;
-        let s = mem.f32(axle + 8) * mem.f32(f + 0x58) + mem.f32(axle + 4) * mem.f32(f + 0x54);
-        let s = s + mem.f32(f + 0x50) * mem.f32(axle);
+        let s = mem.f32(axle + 8) * hub_force.z + mem.f32(axle + 4) * hub_force.y;
+        let s = s + hub_force.x * mem.f32(axle);
         let x = 0.0 - s * mem.f32(damage + DAMAGE_FACTOR);
         if x > slip_lo {
             if x > slip_hi {
@@ -539,9 +557,8 @@ fn spring_and_slip<S: WheelStore>(
     let v = mem.f32(this + STRUT_LENGTH) - mem.f32(damage + DAMAGE_TOP_MOUNT_UP) * mem.def_f32(def, DEF_MAX_DEFORM_UP);
     calls.set_roll_bar_cell(car, mem.def_u32(def, DEF_ANTI_ROLL_BAR_ID), mem.def_u32(def, DEF_ANTI_ROLL_BAR_SLOT), v);
     let spin = calls.spin_rate(car, mem.u32(this + WHEEL_INDEX));
-    mem.set_f32(f + 0x18, round24(spin as f64 * dt as f64) as f32 + mem.f32(this + WHEEL_ANGLE));
+    mem.set_f32(this + WHEEL_ANGLE, round24(spin as f64 * dt as f64) as f32 + mem.f32(this + WHEEL_ANGLE));
     calls.set_dirty(this + WHEEL_ANGLE_TWEAK);
-    mem.set_f32(this + WHEEL_ANGLE, mem.f32(f + 0x18));
     let x = mem.f32(this + WHEEL_ANGLE);
     let wrapped = if x > ANGLE_WRAP {
         Some(x - ANGLE_WRAP)
@@ -551,9 +568,8 @@ fn spring_and_slip<S: WheelStore>(
         None
     };
     if let Some(v) = wrapped {
-        mem.set_f32(f + 0x18, v);
         calls.set_dirty(this + WHEEL_ANGLE_TWEAK);
-        mem.set_f32(this + WHEEL_ANGLE, mem.f32(f + 0x18));
+        mem.set_f32(this + WHEEL_ANGLE, v);
     }
     calls.relax_count(this + TYRE_SCRATCH, dt);
     let spin = calls.spin_rate(car, mem.u32(this + WHEEL_INDEX));
@@ -600,23 +616,4 @@ pub struct SteerTorque {
     /// `inv_arm * inv_rack`.
     pub gain: f32,
     pub added: f32,
-}
-
-/// The [`SteerTorque`] of the wheel `this` with the step's frame at `f`, at its `AddADC` of `added`.
-fn steer_torque<S: WheelStore>(mem: &S, this: u32, f: u32, added: f32) -> SteerTorque {
-    let v = |at: u32| mem.f32s::<3>(at);
-    let dir = mem.get(this, slot::strut_dir);
-    SteerTorque {
-        wheel: mem.u32(this + WHEEL_INDEX),
-        on_ground: mem.get(this, slot::on_ground) != 0,
-        force: v(f + 0x50),
-        torque: v(f + 0x40),
-        arm: v(f + 0x110),
-        strut_dir: [dir.x, dir.y, dir.z],
-        axle: [v(this + AXLE), v(this + WORLD_AXLE)],
-        travel: [v(this + NEG_KNUCKLE_Z), v(f + 0x1C0)],
-        normal: v(f + 0x140),
-        gain: mem.get(this, slot::inv_arm) * mem.get(this, slot::inv_rack),
-        added,
-    }
 }
