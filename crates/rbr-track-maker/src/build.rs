@@ -97,6 +97,8 @@ const FLUSH: f32 = 0.14;
 /// apart than the picture's pixels, and the materials mix by height: the band draws narrower than its ramp).
 const EDGE_SOIL: f64 = 1.6;
 const EDGE_SOIL_WOODS: f64 = 1.3;
+/// The crown cover over about 20 m from which a roadside is a wood's.
+const EDGE_SOIL_COVER: f32 = 0.45;
 /// A ground triangle with a side over this takes no edge soil, metres.
 const EDGE_SOIL_SPAN: f64 = 3.5;
 /// Shrubs within a 6 m square about a side's point that make its sward rank (`crate::sward`'s default): a row, not a bush.
@@ -2992,6 +2994,10 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             let patch_of = |floor| if verge_look && litter_patches(floor) { woods_verge_patch(t.pos[k]) } else { 0. };
             let patch = mix(share, || patch_of(Some(strip)), || patch_of(None));
             let far = ramp(along.clearance(t.pos[k][0], t.pos[k][1]).unwrap_or(f64::MAX), CLASS_NEAR.0, CLASS_NEAR.1);
+            // A garden's trees stand on its lawn at the roadside too (the lawn class is OSM's residential ground): the
+            // woods' floor under them drew a village's gardens brown (Theux route 4870 m from above, beside the aerial
+            // photo's lawns).
+            let far = far.max(f64::from(open[k][landclass::Class::Lawn as usize]));
             let fade =
                 1. - ramp(f64::from(cover_grid.as_ref().map_or(0., |g| g.at(t.pos[k][0], t.pos[k][1]))), 0.3, 0.6);
             let base = if litter[k] > 0. { mix(share, || 1., || litter[k]) } else { litter[k] };
@@ -3045,12 +3051,15 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             }
             // Under crowns the band is wide throughout (a lane in a wood has mud along both edges: Street View, Theux
             // route 2025 m; the woods' grass at the edge drew as lime blots on the litter), beside a mown side narrow.
-            let reach = match (woods[k], mown) {
+            // A wood is closed cover ([`litter::CoverGrid`]): under a garden's tree or beside a hedge the band is the
+            // open's (a brown stripe a metre wide ran along both edges through a village, Theux route 4880 m).
+            let wood = woods[k] && cover_grid.as_ref().is_some_and(|g| g.at(p[0], p[1]) >= EDGE_SOIL_COVER);
+            let reach = match (wood, mown) {
                 (true, _) => EDGE_SOIL_WOODS,
                 (_, true) => 0.6 * EDGE_SOIL * verge::soil_reach(p[0], p[1]),
                 _ => EDGE_SOIL * verge::soil_reach(p[0], p[1]),
             };
-            let clumps = if woods[k] { 0.4 } else { 0.8 };
+            let clumps = if wood { 0.4 } else { 0.8 };
             (1. - ramp(edge, 0.1, reach.max(0.2))) * (1. - clumps * ramp(patches(81, p), 0.5, 0.7))
         });
         // A yard that reaches the road (`landclass::Map::settle`) has no soil band and no verge on it.
@@ -3661,6 +3670,24 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                     .collect::<Vec<_>>()
             });
             let wood = hand_wood.as_deref().or(wood);
+            // ...and a garden's lawn under its trees, by the crowns' cover as the ground's litter there.
+            let lawn_wood = match (wood, &classes, &cover_grid) {
+                (Some(wood), Some(map), Some(cover)) => {
+                    let per_pixel = side / f64::from(w);
+                    let top = corner[1] + side;
+                    let weights = wood.iter().enumerate().map(|(i, &v)| {
+                        let e = corner[0] + ((i % w as usize) as f64 + 0.5) * per_pixel;
+                        let n = top - ((i / w as usize) as f64 + 0.5) * per_pixel;
+                        match v > 0. && map.class(e, n) == Some(landclass::Class::Lawn) {
+                            true => v * ramp(f64::from(cover.at(e, n)), 0.3, 0.6) as f32,
+                            false => v,
+                        }
+                    });
+                    Some(weights.collect::<Vec<_>>())
+                }
+                _ => None,
+            };
+            let wood = lawn_wood.as_deref().or(wood);
             counted = cover.map(|cover| {
                 cover.count(
                     &rgba,

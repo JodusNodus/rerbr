@@ -500,6 +500,15 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   all connect well"). On a yard's share the corners have no edge soil, verge band, woods' grass or litter
   (`build::class_corners`), and a yard over 0.5 % of a tile keeps one of its four material slots ahead of the third
   structural class (`detail::slots`): beside a wooded verge the drive's mouth drew as the first slot's leaf litter.
+- A yard at a house is led to the road (`landclass::Map::leads`): a yard component within `HOUSING` of a dwelling that
+  ends up to `YARD_LEAD` 6 m short of the shoulder gets a strip of yard 3 m wide along the shortest way over open
+  ground (Theux route 4900 m: Street View's block paving meets the asphalt, ours stopped at 2 m of lawn). Not used yet:
+  the survey's layer 20 has the drives' edges as open lines (`EPR`), the exact outline of every drive.
+- Housing ground under trees: on the lawn class (OSM's residential ground) the woods' litter and the grass's cut-out
+  under crowns go by the crown cover alone (`litter::CoverGrid`, 0.3-0.6), at the roadside too: a village's gardens drew
+  as brown forest floor under every garden tree (Theux route 4870 m from above, beside the aerial photo's lawns). The
+  wide soil band of a wood's road edge (`EDGE_SOIL_WOODS`) likewise needs closed cover (`EDGE_SOIL_COVER` 0.45): beside
+  a hedge or a garden's tree it is the open's.
 - Detail layers (`detail`, `ReRbrLayerUv`): `--ground-detail` Poly Haven `grass_ground` (2.5 m) and `rock_ground_02` (1.5 m, past
   30-50° on a vertical plane); `--woods-detail` `forest_leaves_02`, `rock_face_04`; surf packs override slots (`mud_grass`,
   `stone_rubble`, `stone_mossy`, `slate_roof`, `render_plaster`, `timber_boards`, `gravel`; woods `leaf_litter`, `rock_schist`,
