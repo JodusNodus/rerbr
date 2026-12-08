@@ -20,6 +20,7 @@ mod setup;
 mod step;
 mod tables;
 mod telemetry;
+mod present;
 mod worker;
 
 pub use construct::{
@@ -61,6 +62,7 @@ pub use engine_sim::{
 pub use engine_typed::{CarEngine, EngineImage, EngineObj, EngineStateObj, EngineTyped, EngineView};
 pub use setup::{drive_setup_into_def, link_worker, normalize_gear_rows, select_gear_rows};
 pub use telemetry::{engine_telemetry, EngineTelemetry};
+pub use present::{engine_noise, exhaust_words, ENGINE_SPEED_AT, NOISE_BYTES, STATE_FLOW_AT, STATE_NOISE_AT};
 pub use step::step_drive;
 pub use tables::{BlendKnot, CurveKnot, UnitSplit};
 pub use worker::{

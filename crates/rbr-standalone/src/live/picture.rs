@@ -24,10 +24,10 @@ use rbr_recording::pacenote::{self, Callout};
 use rbr_recording::particles::{self, PAYLOAD_BYTES};
 use rbr_recording::pose;
 use rbr_recording::shift::ShiftPoints;
-use rbr_recording::sound::{self, Sound, TyreMax, CAR_ENGINE, DAMPER_WORDS, ENGINE_STATE, MODEL_ANTI_LAG};
+use rbr_recording::sound::{self, Sound, TyreMax, CAR_ENGINE, DAMPER_WORDS, MODEL_ANTI_LAG};
 use rbr_recording::splits::{Split, Splits};
 use rbr_recording::tyre::{self, Tyre};
-use rbr_step::runner::{self, CAR_BYTES, CAR_PTR};
+use rbr_step::runner::{CAR_BYTES, CAR_PTR};
 
 use crate::saves::Saves;
 use crate::stage::StageData;
@@ -37,8 +37,6 @@ use crate::stage::StageData;
 /// `CDrive::Get4530`) and the engine speed from the engine state (`CCar` +0x690, then +8; its +0x188,
 /// `CEngine::GetState188`). The drive state's +0x45c, which `harness/live.py`'s `hud` reads, is the drive's engine
 /// speed the VCU reads (`CDrive::Get4520`); it agrees within a rad/s at idle.
-/// `CCar` +0x838: the light system (`CCarLightSystem`, `notes/renderer.md` "Lights").
-const CAR_LIGHTS: u32 = 0x838;
 /// `CCar` +0x17c: the parameter `E12_SampleX` (0x475ea0) turns into the driveline distance; `CEngine` +0x48: its
 /// option block.
 pub(super) const CAR_DRIVELINE_PARAMETER: u32 = 0x17c;
@@ -210,60 +208,11 @@ pub fn shift_points(runner: &rbr_step::runner::Runner) -> ShiftPoints {
     rbr_step::read::shift_points(runner)
 }
 
-/// The PEV1 record of a step: the damage, damping and engine-fire emits `runner` kept, then the engine's
-/// `CSigEngineNoise` words after the step (`rbr_recording::sound`'s engine state) and the exhaust's inputs (the state's
-/// +0x200 and the engine's +0x188, `particles::EXHAUST`).
-pub fn particle_events(runner: &runner::Runner) -> Vec<u8> {
-    let mut events = runner.take_particle_events();
-    let mem = runner.image();
-    // The engine is embedded in the car (`rbr_recording::sound`'s reader takes it so too).
-    let engine = mem.u32(CAR_PTR) + CAR_ENGINE;
-    let state = mem.u32(engine + ENGINE_STATE);
-    if state != 0 {
-        let mut noise = [0; particles::EVENT_PAYLOAD_BYTES];
-        if let Some(words) = mem.try_read(state + sound::STATE_NOISE, 0x30) {
-            noise[..0x30].copy_from_slice(&words);
-            events.push((particles::ENGINE_NOISE, noise));
-        }
-        let mut exhaust = [0; particles::EVENT_PAYLOAD_BYTES];
-        if let (Some(flow), Some(broken)) = (mem.try_read(state + 0x200, 4), mem.try_read(engine + 0x188, 4)) {
-            exhaust[..4].copy_from_slice(&flow);
-            exhaust[4..8].copy_from_slice(&broken);
-            events.push((particles::EXHAUST, exhaust));
-        }
-    }
-    if let Some(lights) = lights_event(mem) {
-        events.push((particles::LIGHTS, lights));
-    }
-    particles::events_record(&events)
-}
-
-/// The car's lamps (`particles::LIGHTS`): `CCarLightSystem` (car +0x838) points at its state (+8; each kind's switch
-/// at +0x2c + 0x10 * (kind - 1)) and the light block (+0x14; the lamp works and glass words of kind k at
-/// +0x1c + 0x20 * (k - 1), the master word at +0xdc). `None` before the car has them.
-pub fn lights_event(mem: &Mem) -> Option<[u8; particles::EVENT_PAYLOAD_BYTES]> {
-    let system = mem.u32(CAR_PTR) + CAR_LIGHTS;
-    let (state, block) = (mem.u32(system + 8), mem.u32(system + 0x14));
-    if state == 0 || block == 0 {
-        return None;
-    }
-    let word = |at: u32| mem.try_read(at, 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()));
-    let mut words = [0u32; 13];
-    for k in 0..6 {
-        words[k] = word(state + 0x2c + 0x10 * k as u32)?;
-        let group = block + 0x1c + 0x20 * k as u32;
-        for lamp in 0..4 {
-            let works = word(group + 8 * lamp)? != 0;
-            let glass = word(group + 8 * lamp + 4)? != 0;
-            words[7 + k] |= u32::from(works) << lamp | u32::from(glass) << (8 + lamp);
-        }
-    }
-    words[6] = word(block + 0xdc)?;
-    let mut out = [0; particles::EVENT_PAYLOAD_BYTES];
-    for (k, w) in words.iter().enumerate() {
-        out[4 * k..4 * k + 4].copy_from_slice(&w.to_le_bytes());
-    }
-    Some(out)
+/// The PEV1 record of a step from [`rbr_step::read::particle_state`] (the
+/// runner's emits plus the engine's noise and exhaust and the lamps): their
+/// `events_record` bytes.
+pub fn particle_events(events: &[(u32, [u8; particles::EVENT_PAYLOAD_BYTES])]) -> Vec<u8> {
+    particles::events_record(events)
 }
 
 /// The 1.02 sim's turbo speed over the model's on one drive, so the whine keeps the pitch range `rbr-sound`'s constants

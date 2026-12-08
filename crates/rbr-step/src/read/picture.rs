@@ -175,3 +175,37 @@ pub fn sound_record(
     sound.strut_velocity = velocity;
     sound
 }
+
+/// The particle events in the image's units: the runner's queued emits plus
+/// the engine's noise and exhaust and the lamps, each with its payload.
+/// Lowers once, as the picture did (`Runner::image`).
+pub fn particle_state(runner: &Runner) -> Vec<(u32, [u8; crate::runner::PARTICLE_EVENT_BYTES])> {
+    use rbr_physics::car_body::layout::{engine_at, lamp_words};
+    use rbr_physics::engine_driveline::layout::{engine_noise, exhaust_words, EngineObjects};
+    let mut events = runner.take_particle_events();
+    let mem = runner.image();
+    let car = mem.u32(CAR_PTR);
+    let engine = engine_at(car);
+    let state = EngineObjects::at(mem, engine).state;
+    if state != 0 {
+        if let Some(noise) = engine_noise(mem, state) {
+            let mut payload = [0; crate::runner::PARTICLE_EVENT_BYTES];
+            payload[..48].copy_from_slice(&noise);
+            events.push((rbr_recording::particles::ENGINE_NOISE, payload));
+        }
+        if let Some((flow, broken)) = exhaust_words(mem, state, engine) {
+            let mut payload = [0; crate::runner::PARTICLE_EVENT_BYTES];
+            payload[..4].copy_from_slice(&flow);
+            payload[4..8].copy_from_slice(&broken);
+            events.push((rbr_recording::particles::EXHAUST, payload));
+        }
+    }
+    if let Some(words) = lamp_words(mem, car) {
+        let mut payload = [0; crate::runner::PARTICLE_EVENT_BYTES];
+        for (k, w) in words.iter().enumerate() {
+            payload[4 * k..4 * k + 4].copy_from_slice(&w.to_le_bytes());
+        }
+        events.push((rbr_recording::particles::LIGHTS, payload));
+    }
+    events
+}
