@@ -13,7 +13,7 @@ Measured on the Ford Fiesta Rally2 (`--rsf-car Ford_Fiesta_Rally2_ngp7`), map 85
 step 8000; the sweep calls NGP's own `patch_forces`/`friction_limits` with the probed tables.
 
 - Grip chain: NGP's `Physics/physics.lsp` gives every surface myStatic 0.3 / myKinetic 0.225, but NGP's stage init
-  (`ngp::layout::stage::stage_init`, table `stage[0]` for revisions 778/779) overwrites the materials: tarmac fine
+  (`stage::layout::init::stage_init`, table `stage[0]` for revisions 778/779) overwrites the materials: tarmac fine
   clean dry (37) 1.30/1.04, soil 0. The car init (`ngp/layout/car_init.rs` `tyre()`) writes the kind's tyre preset
   (`Tables::tyres`, kind 0 tarmac dry) and `Performance_NGP` (the old `ReferenceFriction`) 1; load axis and
   stiffness tables scale with the car's mass ratio. Scratch static 1.29, kinetic 1.03 (temperature grip ~0.997);
@@ -1459,7 +1459,7 @@ the ±1 m mean is within 0.4 mm of the probe's wheel mean on every stage; RSF 34
 - Across: the stages make the verge deeper than the line (gravel at ±3 m 2-8 mm deeper on 104/345, 1 mm on 111),
   and RSF 345 changes the depth along the road (Fine Deep and Fine Shallow alternate, 9 against 17.5 mm).
 - Passes: nothing changes in a run. NGP's sheet lookup reads the `.mat` cells loaded at the start
-  (`ngp::layout::material::sample_slot`); the only variant is the entry the wear word picks at the load (new, normal,
+  (`stage::layout::material::sample_slot`); the only variant is the entry the wear word picks at the load (new, normal,
   worn; a season draws normal or worn, `rbr_gameplay::weather`). Worn moves the line on 104 22.5 → 19.4 mm (wheel
   tracks ±1 m 17.5 mm, centre 19.5, verge 24), on 111 9.0 → 13.6 mm (deeper), on track-11_O 18.6 → 14.6 mm; 345's
   entries are one map. The direction is each stage author's, not a scraped line.

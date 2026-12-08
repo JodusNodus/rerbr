@@ -15,7 +15,7 @@ use rbr_physics::engine_driveline::brake::{brake_step, Brake, BrakeIn};
 use rbr_physics::engine_driveline::diff;
 use rbr_physics::car_body::downforce::{downforce, DownforceIn, Path};
 use rbr_physics::engine_driveline::drive_wheels as drive;
-use rbr_physics::ngp::layout::{drive_line, material};
+use rbr_physics::ngp::layout::drive_line;
 use rbr_physics::wheel::layout::update as tag_blend_update;
 use rbr_physics::tyre::end_slips as outputs;
 use rbr_physics::tyre::step_scale::{self as step_wrapper, SurfaceHeatPercent};
@@ -379,5 +379,5 @@ pub(crate) fn wheel_latch(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 /// `0x1004df40` (thiscall `(a, b)` on the slot): NGP's 16 by 16 sheet lookup.
 pub(crate) fn sample_slot(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [a, b, ..] = r.stack;
-    Ok(Return::void(on_stage(ctx.host, &ctx.mem, |stage| material::sample_slot(stage, r.ecx, f(a), f(b))), 8))
+    Ok(Return::void(on_stage(ctx.host, &ctx.mem, |stage| rbr_physics::stage::layout::sample_slot(stage, r.ecx, f(a), f(b))), 8))
 }

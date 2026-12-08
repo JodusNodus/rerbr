@@ -17,7 +17,7 @@ use crate::entities::material_table::MaterialSlot;
 use crate::entities::store::SlotLookup;
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
-use crate::ngp::layout::material::SLOT_DATA;
+use super::material::SLOT_DATA;
 use crate::stage::store::StageStore;
 use crate::stage::typed::{DriveLine, LineEntry, Materials, Stage};
 

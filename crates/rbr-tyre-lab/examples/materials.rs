@@ -1,4 +1,4 @@
-//! Prints the surface materials NGP's stage init writes (`rbr_physics::ngp::layout::stage::stage_init`, the 778/779
+//! Prints the surface materials NGP's stage init writes (`rbr_physics::stage::layout::init::stage_init`, the 778/779
 //! table) for the given material ids: static and kinetic friction, their soil values, soil thickness, water factor
 //! and rolling resistance. `cargo run -p rbr-tyre-lab --example materials -- NGP_DLL [ID...]` (default: the tarmac
 //! and gravel ids), and each one's surface class (`+0x148`, the index of the tyre type's per-class base friction, wet

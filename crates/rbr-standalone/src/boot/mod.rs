@@ -36,7 +36,7 @@ use rbr_physics::entities;
 use rbr_physics::load::{self, car_grids, layout as load_layout, Registry};
 use rbr_physics::math::trig;
 use rbr_physics::mem::{Mem, Pages};
-use rbr_physics::ngp::layout::{car_init, runtime, stage as ngp_stage};
+use rbr_physics::{ngp::layout::{car_init, runtime}, stage::layout::{collision_copies, stage_init}};
 use rbr_physics::physics_core::layout as physics;
 use rbr_physics::physics_core::layout::physics_object::def_new_physics;
 use rbr_physics::stage::layout as stage;
@@ -777,7 +777,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     }
 
     let copies = [(); 3].map(|_| heap.take(stage::SYSTEM_SIZE));
-    ngp_stage::collision_copies(&mut mem, copies);
+    collision_copies(&mut mem, copies);
     mem.set_ngp_runtime(runtime::Runtime::new(copies, race.head_gasket_durability));
     // NGP's heap objects: the speed ring as the DLL's load makes it, and the idle table's block.
     car_init::speed_ring(&mut mem, NGP, heap.take(car_init::SPEED_RING_SIZE));
@@ -828,7 +828,7 @@ pub fn ngp_init(mem: &mut Mem, image: &Image) {
     // track-12_O), so the init runs with no manager.
     let replay = mem.u32(physics::TELEMETRY_GLOBAL);
     mem.set_u32(physics::TELEMETRY_GLOBAL, 0);
-    ngp_stage::stage_init(mem, physics::def_global(mem), tables);
+    stage_init(mem, physics::def_global(mem), tables);
     mem.set_u32(physics::TELEMETRY_GLOBAL, replay);
 }
 

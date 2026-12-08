@@ -5,7 +5,7 @@
 
 use crate::engine_driveline::drive_line::DriveLinePoint;
 use crate::entities::material_table::MaterialSlot;
-use crate::ngp::material::SIDE;
+use super::material::SIDE;
 
 /// A drive line entry as the table holds it: the point, then two words no reader names.
 #[derive(Clone, Copy, Debug, PartialEq)]

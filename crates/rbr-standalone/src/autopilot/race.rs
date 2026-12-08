@@ -15,7 +15,7 @@
 use rbr_formats::data::Data;
 use rbr_formats::lsp_keys::{Class, KEYS};
 use rbr_formats::{col, mat, stage_files};
-use rbr_physics::ngp::material::{cell, SIDE};
+use rbr_physics::stage::material::{cell, SIDE};
 
 use super::{distance, point, Placed, SpeedZone, CLEAR, PASSED};
 use rbr_formats::trk::DriveLineRecord;

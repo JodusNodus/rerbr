@@ -60,7 +60,7 @@ refused (`validate`). RSF's 7.5.779 and later releases are checked, then added, 
   the original they stand for (`ngp::original_for`); hosts select named callees (`ngp::Call`) and relocate the NGP
   addresses to the snapshot's base.
 - `g_7c755c` (collision system): all 21 operands reading it point at a heap variable holding NGP's own copy (list
-  built at `0x1008c6d7`). The boot constructs three copies (`ngp::layout::stage::collision_copies`) and supplies
+  built at `0x1008c6d7`). The boot constructs three copies (`stage::layout::init::collision_copies`) and supplies
   their addresses directly in its runtime settings; `stage::layout::CollisionQuery` decodes operands only for
   snapshots.
 
@@ -74,13 +74,21 @@ Every run of the runner opens the NGP scope (`ngp::Scope`), the playback's emit-
 extra control emits ran without it and read 1.02's VCU tuning (drive2/5 frame 18849; the image is the same with
 NGP's). NGP base from the `CCar::CDef` key dict (`Options.ngp_base`; `rbr-step/src/ngp.rs`).
 
+Where NGP's parts live (moves only, no logic change): `spring_damper::bump_stop` (bump rubber, rebound scale,
+latch); `tyre::{heat_transfer, inclination, end_slips, step_scale}`; `engine_driveline::{brake, drive_wheels,
+axle, diff, starter, engine_output, line_search}`; `car_body::{atmosphere, downforce, ffb_curve}`;
+`wheel::tag_blend`; `stage::{material, layout::{material, init}}`. What remains in the two `ngp` modules:
+`rbr-physics`: `sign`, `layout::car_init`, `layout::runtime` (plus `layout::drive_line`, whose move collides with
+1.02's `drive_line::point_at` re-export and awaits a decision); `rbr-step`: NGP.dll's addresses, `Call`, the
+binding table.
+
 ## Stepping
 
-- `MaxTimeStep` 1/720 s (`0x3ab60b61`, `ngp::layout::stage::stage_init`); load budget 150 -> 1500 at `0x482bc0`
+- `MaxTimeStep` 1/720 s (`0x3ab60b61`, `stage::layout::init::stage_init`); load budget 150 -> 1500 at `0x482bc0`
   (`rbr_gameplay::stage::NGP_LOAD_SUBSTEPS`), 38 settle frames of 40 (to step 1520).
 - The stage init writes one of two tables of 2740 words (`ngp::Tables::stage`): the first when `CDef+0x1607c`
   (`PhysicsRevision_NGP`) is 778, the second otherwise. RSF's 7.5.779 with its 779 drives as the first does, so ours
-  takes it for 778 and 779 (`ngp::layout::stage`, `REVISIONS`). Wrong pairing (779 rbz, 778's rule) settles
+  takes it for 778 and 779 (`stage::layout::init`, `REVISIONS`). Wrong pairing (779 rbz, 778's rule) settles
   apart from step 40 with half standing-start traction; matched, rsf-input1 (Fiesta Rally3, Falstone, 2026-10-25)
   and drive2/2 hold STA1 every step.
 - Collision: window `20 * dt` (`0x527447`, `physics_core::step`) and mask `counter & 0x13` (`0x527508`:

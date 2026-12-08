@@ -8,14 +8,14 @@
 //!
 //! The ground is the highest `.col` triangle under the point (within 0.5 m over the path's height plus 3 m), as
 //! `rbr-render`'s particle ground finds it. Each material's id is NGP's sheet lookup
-//! (`rbr_physics::ngp::material`): the run's 16 by 16 cells at the barycentric low and high nibble sums of the
+//! (`rbr_physics::stage::material`): the run's 16 by 16 cells at the barycentric low and high nibble sums of the
 //! triangle's corners over 15; the weight is attr `+6` over 31 (`notes/formats.md` "Collision"). Ours: the
 //! barycentric weights in the ground plane, not the probe's ray. Values stay on stdout.
 
 use std::collections::HashMap;
 
 use rbr_formats::{col, data::Data, mat, stage_files, trk};
-use rbr_physics::ngp::material::{cell, SIDE};
+use rbr_physics::stage::material::{cell, SIDE};
 
 const GRID: f32 = 4.0;
 
