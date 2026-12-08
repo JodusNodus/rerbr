@@ -101,8 +101,8 @@ impl Receive for Receivers<'_> {
 /// `esp`.
 fn snapshot_body(host: &dyn Host, mem: &mut Mem, esp: u32, car: u32) {
     let frame = Frame::new(host, esp);
-    let mut calls = car_calls_at(&frame, mem, esp);
-    on_car_in(&frame, mem, |m| layout::snapshot(m, &mut calls, car, esp));
+    let mut calls = SnapshotHost { mem: mem.clone(), host: &frame, frame: ((esp - 4) & !0xf) - 0xa0 };
+    on_car_in(&frame, mem, |m| layout::snapshot(m, &mut calls, car))
 }
 
 /// `Snap9360` on `car` as the host's call at `sp`.
@@ -111,15 +111,36 @@ fn snapshot_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32) {
     snapshot_body(host, mem, esp, car);
 }
 
-impl<S: CarStore> layout::SnapshotCalls<S> for Car<'_> {
-    fn compose_body_into_world(&mut self, _mem: &mut S, sp: u32, car: u32, a: u32, out: u32) {
-        self.host.call_at(sp, 0x4e8130, car, &[a, out]);
+/// Snap9360's frame below its entry: the composed vector at +0x10, the payload at +0x40 (its first 16 bytes the
+/// residue fill). The compose runs at the original's stack pointer, the emit just below the frame.
+struct SnapshotHost<'a> {
+    mem: Mem,
+    host: &'a dyn Host,
+    frame: u32,
+}
+
+impl<S: CarStore> layout::SnapshotCalls<S> for SnapshotHost<'_> {
+    fn compose_body_into_world(&mut self, _mem: &mut S, car: u32, template: Vec4) -> Vec4 {
+        let (at, out) = (self.frame + 0x20, self.frame + 0x10);
+        Vec4::default().store(&mut self.mem, at);
+        template.store(&mut self.mem, out);
+        self.host.call_at(self.frame - 12, 0x4e8130, car, &[at, out]);
+        Vec4::load(&self.mem, out)
     }
 
-    fn emit_replay_state(&mut self, _mem: &mut S, sp: u32, emitter: u32, payload: u32) {
-        // The payload's first 16 bytes are not written.
-        crate::fill_residue(&mut self.mem, payload, 4);
-        self.host.call_at(sp, 0x4e85b0, emitter, &[payload]);
+    fn emit_replay_state(&mut self, _mem: &mut S, emitter: u32, payload: layout::SnapshotPayload) {
+        let at = self.frame + 0x40;
+        crate::fill_residue(&mut self.mem, at, 4);
+        payload.position.store(&mut self.mem, at + 0x10);
+        payload.orientation.store(&mut self.mem, at + 0x20);
+        self.mem.set_f32(at + 0x30, payload.steering);
+        for (i, pair) in payload.wheels.into_iter().enumerate() {
+            if let Some([travel, other]) = pair {
+                self.mem.set_f32(at + 0x34 + 8 * i as u32, travel);
+                self.mem.set_f32(at + 0x38 + 8 * i as u32, other);
+            }
+        }
+        self.host.call_at(self.frame - 8, 0x4e85b0, emitter, &[at]);
     }
 }
 
