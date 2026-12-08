@@ -15,11 +15,15 @@ use crate::rigid_body::{set_solid_word, VF16_HELPER};
 use crate::{engine_driveline, Ctx, Decline, Host, Regs, Return};
 use rbr_physics::car_body::store::CarStore;
 
-struct Clear480Host<'a>(&'a dyn Host);
+struct Clear480Host<'a> {
+    host: &'a dyn Host,
+    frame: u32,
+}
 
 impl rbr_physics::entities::layout::ClearBodiesCalls for Clear480Host<'_> {
-    fn detach_body(&mut self, sp: u32, body: u32) -> u32 {
-        self.0.call_at(sp, 0x51fd00, body, &[]).eax
+    fn detach_body(&mut self, body: u32) -> u32 {
+        let sp = rbr_physics::entities::layout::clear_bodies_detach_sp(self.frame);
+        self.host.call_at(sp, 0x51fd00, body, &[]).eax
     }
 }
 
@@ -61,8 +65,8 @@ impl layout::CarImpulseCalls for Vf128xHost<'_> {
 
 /// thiscall `(tag)`, `ret 4`: clear matching body slots after the nested SimFD00 decision.
 pub(super) fn clear480(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = Clear480Host(ctx.host);
-    rbr_physics::entities::layout::clear_car_bodies(&mut ctx.mem, r.ecx, r.stack[0], r.esp, &mut calls);
+    let mut calls = Clear480Host { host: ctx.host, frame: r.esp };
+    rbr_physics::entities::layout::clear_car_bodies(&mut ctx.mem, r.ecx, r.stack[0], &mut calls);
     Ok(Return::void(0, 4))
 }
 
