@@ -27,7 +27,9 @@ pub fn takes_part(host: &dyn Host, mem: &mut Mem, entity: u32) -> u32 {
             crate::rigid_body::with_solids(host, mem, |s| rbr_physics::physics_core::layout::takes_part_word(s, entity))
         }
         Kind::Body(Body::CarBody) => car_body_takes_part(),
-        Kind::World(World::Ground | World::Wall | World::Dummy) => rbr_physics::entities::layout::zero_hook(),
+        Kind::World(World::Ground | World::Wall | World::Dummy | World::Water) => {
+            rbr_physics::entities::layout::zero_hook()
+        }
     }
 }
 
@@ -41,6 +43,7 @@ pub fn grid_active(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
         Kind::World(World::Ground) => rbr_physics::entities::ground::present() as u32,
         Kind::World(World::Wall) => rbr_physics::collision::layout::wall_tree::is_active(),
         Kind::World(World::Dummy) => rbr_physics::entities::dummy::present() as u32,
+        Kind::World(World::Water) => rbr_physics::collision::layout::solver_hosts::mesh_is_active(),
     }
 }
 
@@ -51,7 +54,9 @@ pub fn entity_grid(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
     host.ran_direct();
     match kind_of(mem, entity) {
         Kind::Body(_) => rbr_physics::collision::layout::Body::new(entity).grid(mem),
-        Kind::World(_) => rbr_physics::entities::layout::zero_hook(),
+        Kind::World(World::Ground | World::Wall | World::Dummy | World::Water) => {
+            rbr_physics::entities::layout::zero_hook()
+        }
     }
 }
 

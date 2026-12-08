@@ -25,6 +25,11 @@ pub const CGROUND_VTABLE: u32 = 0x0073_CF1C;
 pub const WALL_VTABLE: u32 = 0x0073_7E04;
 /// `CDummyObject`'s vtable (slot 0x110 `CDummyObject::Vf110`, 0x118 `CEntity::Vf118`).
 pub const DUMMY_VTABLE: u32 = 0x0074_F64C;
+/// `CCollisionMeshWater`'s vtable (slot 0x80 `CEntity::E43Vf80`, 0x110 `CCollisionMeshOpen::IsActive`, 0x118
+/// `CEntity::Vf118`): the stage's water meshes, which the school's lessons 4 and 16 meet in the collect (the
+/// five drives never do). Open meshes (`CCollisionMeshOpen`, 0x7395e4, same slots) are not added: nothing has
+/// been seen receiving a pilot slot through them.
+pub const WATER_VTABLE: u32 = 0x0073_974C;
 
 /// A rigid body of the car's world: the car, a prop solid, the car body, a hinged or mounted body, a wheel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,12 +42,13 @@ pub enum Body {
     Wheel,
 }
 
-/// The world's entities: the ground, a brake wall, a dummy object.
+/// The world's entities: the ground, a brake wall, a dummy object, a water mesh.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum World {
     Ground,
     Wall,
     Dummy,
+    Water,
 }
 
 /// The kind of an entity address, from its vtable word.
@@ -65,6 +71,7 @@ pub fn kind_of(mem: &Mem, entity: u32) -> Kind {
         CGROUND_VTABLE => Kind::World(World::Ground),
         WALL_VTABLE => Kind::World(World::Wall),
         DUMMY_VTABLE => Kind::World(World::Dummy),
+        WATER_VTABLE => Kind::World(World::Water),
         vtable => panic!("unknown entity vtable {vtable:#x} for entity {entity:#x}"),
     }
 }
