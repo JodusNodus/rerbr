@@ -107,12 +107,13 @@ pub fn damper_frame_mem(
     mem: &rbr_physics::mem::Mem,
     events: &[(u32, rbr_physics::spring_damper::DamperSignal)],
 ) -> ([[u32; rbr_recording::sound::DAMPER_WORDS]; 4], [f32; 4]) {
-    use rbr_recording::sound::{DAMPER_WORDS, WHEEL_DAMPER_SIGNAL, WHEEL_STRUT, WHEEL_STRUT_VELOCITY};
+    use rbr_physics::wheel::layout::{DAMPER_SIGNAL, STRUT, STRUT_VEL};
+    use rbr_recording::sound::DAMPER_WORDS;
     let car = mem.u32(CAR_PTR);
     let wheel_at = |k: usize| mem.u32(wheel_list_at(car, k as u32));
     let by_strut = |k: usize| {
         let wheel = wheel_at(k);
-        events.iter().find(|&&(strut, _)| strut == wheel + WHEEL_STRUT).map(|&(_, signal)| signal)
+        events.iter().find(|&&(strut, _)| strut == wheel + STRUT).map(|&(_, signal)| signal)
     };
     let words = std::array::from_fn(|k| match by_strut(k) {
         Some(signal) => [
@@ -127,13 +128,30 @@ pub fn damper_frame_mem(
             if wheel == 0 {
                 [0; DAMPER_WORDS]
             } else {
-                std::array::from_fn(|i| mem.u32(wheel + WHEEL_DAMPER_SIGNAL + 4 * i as u32))
+                std::array::from_fn(|i| mem.u32(wheel + DAMPER_SIGNAL + 4 * i as u32))
             }
         }
     });
     let velocity = std::array::from_fn(|k| match by_strut(k) {
         Some(signal) => signal.peak_velocity,
-        None => mem.f32(wheel_at(k) + WHEEL_STRUT_VELOCITY),
+        None => mem.f32(wheel_at(k) + STRUT_VEL),
     });
     (words, velocity)
+}
+
+/// SND1's damper payloads for a frame, with the wheel frame finish's damper
+/// reset the physics step does not run: the strut addresses via layout (no
+/// new offsets), reset, then the emitted signals' frame. Uses the unheld
+/// image for the pointers, as before, lowering once after the reset.
+pub fn damper_payloads(
+    runner: &Runner,
+) -> ([[u32; rbr_recording::sound::DAMPER_WORDS]; 4], [f32; 4]) {
+    use rbr_physics::wheel::layout::STRUT;
+    let struts = {
+        let mem = runner.unheld_image();
+        let car = mem.u32(CAR_PTR);
+        std::array::from_fn(|k| mem.u32(wheel_list_at(car, k as u32)) + STRUT)
+    };
+    runner.reset_strut_dampers(struts);
+    damper_frame(runner, &runner.take_damper_signals())
 }

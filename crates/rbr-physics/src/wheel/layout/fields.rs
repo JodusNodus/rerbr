@@ -277,6 +277,8 @@ pub const MAT_LERP_B: u32 = 0xB8;
 /// The wheel's strut, a `CSpringDamper` at `this+0xec4` (`RBR_E51_WheelB.cpp:131`, `M3D030`); its name object is read
 /// through `CBase`'s `m_name` (+4, `RBR_E48_NTweak.h:183`).
 pub const STRUT: u32 = 0xEC4;
+/// The damper signal words in the wheel (`WHEEL_DAMPER_SIGNAL` in the packet): the strut's +0x1c, five words.
+pub const DAMPER_SIGNAL: u32 = STRUT + 0x1c;
 pub const CBASE_NAME: u32 = 0x4;
 /// The `CBase` whose dirty flag `M3D030` sets (`this+0x5b0`).
 pub const STRUT_TWEAK: u32 = 0x5B0;

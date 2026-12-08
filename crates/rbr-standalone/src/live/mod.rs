@@ -99,7 +99,7 @@ use rbr_school::SchoolRun;
 use rbr_session::{LapRules, TimingEvent};
 #[cfg(test)]
 use rbr_step::runner;
-use rbr_step::runner::{Playback, CAR_BYTES, CAR_PTR};
+use rbr_step::runner::{Playback, CAR_BYTES};
 use std::panic::{self, AssertUnwindSafe};
 
 mod picture;
@@ -115,7 +115,7 @@ pub use telemetry::Telemetry;
 pub use realtime::{serve_frames, serve_realtime, serve_replay, Pace};
 
 use picture::{
-    callouts, damper_frame, last_per_wheel, pace_callouts, particle_events, race_hud, split_record, with_emits, Picture,
+    callouts, last_per_wheel, pace_callouts, particle_events, race_hud, split_record, with_emits, Picture,
 };
 
 /// The boot's stepping: the gameplay loop and the Rust physics, one substep per payload.
@@ -647,17 +647,8 @@ impl<'a> Live<'a> {
         let splits = split_record(&self.game, self.stage, self.saves.as_ref());
         // The wheel frame finish's damper reset, which the physics step does not run: emit each strut's payload
         // as a typed event and reset its words, so SND1 carries the frame's payloads as the original's signal
-        // traffic does.
-        let struts = {
-            // The wheels' pointers are not held: the image is lowered once, after the reset.
-            let mem = self.playback.runner.unheld_image();
-            let car = mem.u32(CAR_PTR);
-            std::array::from_fn(|k| {
-                mem.u32(car + rbr_recording::sound::CAR_WHEELS + 4 * k as u32) + rbr_recording::sound::WHEEL_STRUT
-            })
-        };
-        self.playback.runner.reset_strut_dampers(struts);
-        let dampers = damper_frame(&self.playback.runner, &self.playback.runner.take_damper_signals());
+        // traffic does ([`rbr_step::read::damper_payloads`], unheld pointers, lowered once after the reset).
+        let dampers = rbr_step::read::damper_payloads(&self.playback.runner);
         self.last = Picture::of(
             &self.playback.runner,
             race_hud(race_clock, self.penalties),
