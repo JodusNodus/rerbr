@@ -135,7 +135,7 @@ impl CurveInput {
 
 /// A wheel's brake block of the def (`c`, the block `Hook4160` reads): the curve
 /// row index (`+0xdc`) and the words NGP's brake reads as its per-wheel keys (`Brake*_NGP`, see
-/// [`crate::ngp::brake::Brake`]): the effective radius (`+0x6c`, the block gain of 1.02's curve workers), the ratio
+/// [`crate::engine_driveline::brake::Brake`]): the effective radius (`+0x6c`, the block gain of 1.02's curve workers), the ratio
 /// (`+0xec`), the piston area (`+0xcc`), the plate area (`+0x9c`), the internal convection (`+0xbc`), the heat
 /// absorption (`+0x8c`), the specific heat (`+0x7c`) and the mass (`+0x3c`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

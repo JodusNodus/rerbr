@@ -4,7 +4,7 @@
 //! and 3, where 1.02 takes a fixed quarter. The split factor comes back on the x87, so the product with the drive
 //! gain and the sum or difference after it run at NGP's 53-bit precision, rounded to f32 once.
 
-use super::sign;
+use crate::ngp::sign;
 use crate::engine_driveline::drive_leaf::{block_pair_gate, latch};
 use crate::engine_driveline::layout::DriveWorker;
 

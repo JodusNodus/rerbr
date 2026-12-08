@@ -110,7 +110,7 @@ unquantized channels, mapped flags, a gear select only when it differs from the 
 `CCar::UpdateSeed` `0x4e91f0` and its own listener walk. Inline when byte `+0xd` is 0, else on an asio strand
 (untested). NGP's `NotifyFilt` emits only in replay mode, so replays stay quantized.
 
-- IGNITION is level-triggered (> 0.99, payload word 7 -> `CDrive+0x50`); the starter (`ngp::starter`) cranks
+- IGNITION is level-triggered (> 0.99, payload word 7 -> `CDrive+0x50`); the starter (`engine_driveline::starter`) cranks
   while held 0.5-2.5 s, timed by `QueryPerformanceCounter` in the game and simulation time in the port (they
   differ off real time). Reference
   drives must not press ignition (the test install starts idling, ~105 rad/s).
@@ -172,7 +172,7 @@ All 421 NGP files parse with `lsp::parse` unchanged: 153 new `*_NGP` keys, 15 ne
 - `SubTics` (-> `reserved_NGP`) and `vecDriveAxleJointPos_VF` (-> `vecPosOffset_NGP`) are renamed but NGP's files
   still use the old names, so the parser skips them.
 - `Features_NGP` (`r_*`): drivetrain type + diff types x 4096 (centre, front, rear) + feature x 65536 (0 2/3-way
-  dampers, 1 4-way, 2 progressive bump stops); the def's packed word `+0x640` (`ngp::diff`).
+  dampers, 1 4-way, 2 progressive bump stops); the def's packed word `+0x640` (`engine_driveline::diff`).
 
 ## Replacements
 
@@ -184,7 +184,7 @@ direct calls in `crates/rbr-physics/tests/ngp_engine.rs` (`scripts/ngp-engine-ve
 ### Engine wrapper
 
 Death and idle-table lookup (`1004b8e0`, jmp `0x4e6657`): `rbr-step/src/ngp.rs` (`engine_wrapper`,
-`engine_dies`), `ngp::engine`. Every car
+`engine_dies`), `engine_driveline::engine_output`. Every car
 has 10-15 idle knots (42 community cars, `physics.rbz` 13-15); 0 and 1 come only from patched snapshots.
 
 Engine model hook (the first part of ReRBR experimental physics (built on NGP 7), `rbr-engine`,

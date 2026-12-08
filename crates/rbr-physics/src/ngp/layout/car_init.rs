@@ -11,7 +11,7 @@
 
 use crate::mem::Mem;
 use crate::ngp::atmosphere::atmosphere;
-use crate::ngp::diff::{diff_types, drive_type};
+use crate::engine_driveline::diff::{diff_types, drive_type};
 use crate::ngp::ffb;
 use rbr_formats::ngp::Tables;
 

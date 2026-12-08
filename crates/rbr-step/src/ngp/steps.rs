@@ -10,11 +10,11 @@ use rbr_physics::engine_driveline::layout::{
 use rbr_physics::engine_driveline::store::DriveStore;
 use rbr_physics::mem::Mem;
 use rbr_physics::ngp::atmosphere::atmosphere;
-use rbr_physics::ngp::axle;
-use rbr_physics::ngp::brake::{brake_step, Brake, BrakeIn};
-use rbr_physics::ngp::diff;
+use rbr_physics::engine_driveline::axle;
+use rbr_physics::engine_driveline::brake::{brake_step, Brake, BrakeIn};
+use rbr_physics::engine_driveline::diff;
 use rbr_physics::ngp::downforce::{downforce, DownforceIn, Path};
-use rbr_physics::ngp::drive;
+use rbr_physics::engine_driveline::drive_wheels as drive;
 use rbr_physics::ngp::layout::{drive_line, material, tag_blend};
 use rbr_physics::tyre::end_slips as outputs;
 use rbr_physics::tyre::step_scale::{self as step_wrapper, SurfaceHeatPercent};
@@ -101,7 +101,7 @@ fn apply_downforce(host: &dyn Host, m: &mut Mem, p: u32) -> u32 {
     }
 }
 
-/// `0x10048d50` (thiscall on the drive, `dt`, `ret 4`): NGP's wrapper of `M9BC0` (`rbr_physics::ngp::diff`). The
+/// `0x10048d50` (thiscall on the drive, `dt`, `ret 4`): NGP's wrapper of `M9BC0` (`rbr_physics::engine_driveline::diff`). The
 /// downforce and the gain's loss, the diffs' lock torques for NGP's drivetrain types, then the wheel worker: NGP's axle
 /// worker `0x100487f0` for types 4 and 5 (ported), else `M9BC0` in the original through NGP's trampoline `0x10045df0`.
 pub(crate) fn drive_wrapper(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
@@ -170,7 +170,7 @@ fn axle_fits(m: &Mem, def: u32, g: u32) -> bool {
     })
 }
 
-/// `0x100487f0` (thiscall on the drive, `(dt, g)`, `ret 8`, void): NGP's axle worker (`rbr_physics::ngp::axle`).
+/// `0x100487f0` (thiscall on the drive, `(dt, g)`, `ret 8`, void): NGP's axle worker (`rbr_physics::engine_driveline::axle`).
 pub(crate) fn axle_worker(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [dt, g, ..] = r.stack;
     let def = DriveObjects::at(&ctx.mem, r.ecx).def;
@@ -182,7 +182,7 @@ pub(crate) fn axle_worker(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 }
 
 /// `0x10015fc0` (thiscall on the drive line, `(pos, x)`, `ret 8`, st0): NGP's `SampleBig` in doubles
-/// (`rbr_physics::ngp::drive_line`).
+/// (`rbr_physics::engine_driveline::line_search`).
 pub(crate) fn drive_line_sample(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let point = ctx.mem.f32s(r.stack[0]);
     let v = on_stage(ctx.host, &ctx.mem, |line| drive_line::position_of(line, r.ecx, point, f(r.stack[1])));
@@ -193,7 +193,7 @@ pub(crate) fn drive_line_sample(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decli
 pub(crate) const CURVE_TERM: u32 = 0x1004_6880;
 
 /// `0x10046880` (thiscall on the drive, `(a1, c, n, x, dt)`, `ret 0x14`, st0): NGP's curve term
-/// (`rbr_physics::ngp::brake`), with 1.02's `Worker4060` ported.
+/// (`rbr_physics::engine_driveline::brake`), with 1.02's `Worker4060` ported.
 pub(crate) fn curve_term_binding(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [a1, c, n, x, dt, ..] = r.stack;
     let v = curve_term(&mut ctx.mem, ctx.host, r.ecx, [a1, c, n, x, dt])?;

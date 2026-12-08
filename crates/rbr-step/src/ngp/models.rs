@@ -106,7 +106,7 @@ impl Models {
         self.drive_loss.set(loss);
     }
 
-    /// The loss, percent, of a car of drivetrain type `kind` (`rbr_physics::ngp::diff::drive_type`: 6 and 7 drive all
+    /// The loss, percent, of a car of drivetrain type `kind` (`rbr_physics::engine_driveline::diff::drive_type`: 6 and 7 drive all
     /// four wheels) whose file gives `file`.
     pub(crate) fn loss(&self, kind: u32, file: u32) -> u32 {
         match self.drive_loss.get() {

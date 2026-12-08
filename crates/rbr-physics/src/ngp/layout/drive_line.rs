@@ -1,9 +1,9 @@
-//! The drive line in memory, [`crate::ngp::drive_line`]: NGP's sampler `0x10015fc0`, the target of the calls of
+//! The drive line in memory, [`crate::engine_driveline::line_search`]: NGP's sampler `0x10015fc0`, the target of the calls of
 //! `CDriveLine::SampleBig` (`0x50b300`) that NGP retargets (`CSolid::VfC8`, `E35CarOps::Step230`), with its own
 //! `ClampMix` `0x100161c0` and `BlendB` `0x10016aa0`; and NGP's `BlendB` and `LerpAt` rewrites at `CCar::Split17C`'s
 //! calls (`0x4e555f`, `0x4e5571`).
 
-use crate::ngp::drive_line::{hermite_point_f32, project, tangent_lerp_f32, Line, V3};
+use crate::engine_driveline::line_search::{hermite_point_f32, project, tangent_lerp_f32, Line, V3};
 use crate::stage::store::StageStore;
 
 /// The drive line at `line` in the stage's store: its entries' positions and tangents, in doubles.

@@ -3,7 +3,7 @@
 //! runs, [`torque`] adds NGP's engine braking and idle terms to 1.02's torque; the result is divided by 1.05
 //! ([`output`]). All SSE, in doubles where the original uses them.
 
-use super::sign;
+use crate::ngp::sign;
 use crate::fpu::round_x87;
 
 /// The bit of NGP's engine mode word (the car's ini) that adds the engine braking term.

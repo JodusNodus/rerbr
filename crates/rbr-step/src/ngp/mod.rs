@@ -40,7 +40,7 @@ use steps::{
 /// The pointer to NGP's settings object (`0x10013cd0` returns `*(*10174bb0)`).
 pub(crate) const SETTINGS: u32 = 0x1017_4bb0;
 
-/// NGP's per-car axle split (`rbr_physics::ngp::drive`).
+/// NGP's per-car axle split (`rbr_physics::engine_driveline::drive_wheels`).
 pub(crate) const SPLIT: u32 = 0x1017_1a90;
 
 pub(crate) fn f(word: u32) -> f32 {
