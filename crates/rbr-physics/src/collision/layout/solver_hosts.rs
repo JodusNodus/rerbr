@@ -1,6 +1,8 @@
 //! E38's host calls and constant getters: the collision system, the mesh queries and the contact solver call back into
 //! the host for the original's virtual calls.
 
+use crate::collision::events::Impulse;
+use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
 
 /// CCollisionMeshOpen::IsActive (0x4fb0b0): every open mesh is active, so eax is 1.
@@ -50,20 +52,23 @@ pub trait SolverHost {
     fn solve_event(&mut self, solver: u32, event: u32);
 }
 
-/// Calls out of E38Ops::M_C1A0 (0x4fc1a0) and M_BD30 (0x4fbd30), each entered at `sp` as the original's. The vectors
-/// they take and the floats they write are in the caller's frame.
+/// The call out of `E38Ops::M_BD30` (0x4fbd30).
+pub trait ContactRowHost {
+    /// `ComposeA` (0x51b4c0), thiscall on `frame` with `(point, body, out)`: the composed point.
+    fn compose(&mut self, frame: u32, point: u32, body: u32) -> Vec4;
+}
+
+/// The calls out of `E38Ops::M_C1A0` (0x4fc1a0), as values.
 pub trait ImpulseHost {
     /// `E37EvOps::PlaneDiff` (0x4f40f0), thiscall on the event: the velocity of the contact relative to the partner
-    /// (slot 0x140 of the body less the partner's); x, y and z to `out`.
-    fn relative_velocity(&mut self, sp: u32, event: u32, out: u32);
-    /// `E37EvOps::Query4390` (0x4f4390), thiscall on the event with `(direction, other, use_other, along, across)`: the
-    /// bodies' response to an impulse along `direction` (names ours), two floats.
-    #[allow(clippy::too_many_arguments)]
-    fn response(&mut self, sp: u32, event: u32, direction: u32, other: u32, use_other: u32, along: u32, across: u32);
-    /// `E37EvOps::Emit4DC0` (0x4f4dc0), thiscall on the event with `(impulse, slip_speed, vector, slip)`: applies the
-    /// impulse to both bodies (their slot 0x128) unless the event is suppressed.
-    #[allow(clippy::too_many_arguments)]
-    fn apply_impulse(&mut self, sp: u32, event: u32, impulse: f32, slip_speed: f32, vector: u32, slip: u32);
-    /// `ComposeA` (0x51b4c0), thiscall on `frame` with `(point, body, out)`.
-    fn compose(&mut self, sp: u32, frame: u32, point: u32, body: u32, out: u32);
+    /// (slot 0x140 of the body less the partner's).
+    fn relative_velocity(&mut self, event: u32) -> Vec3;
+    /// `E37EvOps::Query4390` (0x4f4390), thiscall on the event with `(normal, direction, slips, out, unused)`: the
+    /// bodies' response to an impulse along the normal (names ours).
+    fn response_normal(&mut self, event: u32, normal: Vec4, direction: Vec4, slips: u32) -> f32;
+    /// `Query4390` with `(direction, normal, slips, along, across)`: their response to one along the slip direction.
+    fn response_friction(&mut self, event: u32, normal: Vec4, direction: Vec4, slips: u32) -> (f32, f32);
+    /// `E37EvOps::Emit4DC0` (0x4f4dc0), thiscall on the event: applies the impulse to both bodies (their slot 0x128)
+    /// unless the event is suppressed.
+    fn apply_impulse(&mut self, event: u32, impulse: Impulse);
 }

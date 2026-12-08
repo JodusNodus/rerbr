@@ -34,20 +34,17 @@ pub use classes::{
     GROUND_SINGLETON, GROUND_SIZE, GROUND_TWEAK_DICT, GROUND_TWEAK_MEMBERS, GROUND_VTABLE, HINGED_DEF_NAME,
     HINGED_TWEAK_DICT, MATERIAL_TWEAK_DICT,
 };
-pub use collide_init::{box_probe_frame, collide_init, CollideHost, ProbeFrame};
+pub use collide_init::{collide_init, CollideHost};
 pub use construct::{
     append_child, child_head, construct_base, construct_entity, construct_entity_def, construct_ground_def,
     construct_hinged, construct_hinged_def, ground_def_new, ground_make, hinged_def_new, new_hinged,
     release_entity_def, sibling, EntityArgs, HINGED_DEF_SIZE, HINGED_SIZE,
 };
 pub use detach::{
-    apply_impulse_owned, detach_from_car, mounted_detach, pose_to_world, DetachCalls, ImpulseCalls, MountedDetachCalls,
-    PoseToWorldCalls,
+    apply_impulse_owned, detach_from_car, mounted_detach, pose_to_world, DetachCalls, DetachEvent, ImpulseCalls,
+    MountedDetachCalls, PoseToWorldCalls,
 };
-pub use entity_slots::{
-    clear_bodies_detach_sp, dummy_span_frame, load_excluder, overlaps_box, penetration_response, zero_hook,
-    DummySpanFrame,
-};
+pub use entity_slots::{load_excluder, overlaps_box, penetration_response, zero_hook};
 pub use fence::{
     add_bend, add_fixed, add_particle, add_pin, add_spring, build_fence_group, build_fence_post, build_fence_span,
     construct_segment, d3dx_vec3_normalize, destroy_segment, init_bend_pool, init_particle_pool, init_pin_pool,
