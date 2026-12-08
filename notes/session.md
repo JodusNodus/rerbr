@@ -31,7 +31,7 @@ stage loop calls the `Format` trait, so the trait lives in `rbr-gameplay` and th
 - Timing, finish, `RaceFlow` (three splits), `StageResult`, `record.rs` (keyed by stage id) and the ghost are all one
   start, N splits, one finish.
 - Progress is the car's distance along an open drive line (car `+0x17c`, searched in
-  `rbr-physics/src/ngp/drive_line.rs`); the line holds at most 10000 entries, so unrolling laps cannot work (the
+  `rbr-physics/src/engine_driveline/line_search.rs`); the line holds at most 10000 entries, so unrolling laps cannot work (the
   Nordschleife is about 8300 at 2.5 m).
 - A single lap already runs as a stage: the converter starts a loop 50 m before the start line and finishes 90 m before
   it (`beamng-rbrbtb` notes; the autopilot's Nordschleife run is 913.8 s).
@@ -59,8 +59,8 @@ existing types are built beside, not rewritten, since `FlowMode`/timing/ghost ty
 
 ## Progress value (audit for step 5)
 
-- Written only by the physics' step, from its previous value as the hint: `ngp::drive_line::project` (NGP's search;
-  the port of 1.02's `CDriveLine::SampleBig` is removed, NGP retargets its callers), a window of entries around the
+- Written only by the physics' step, from its previous value as the hint: `engine_driveline::line_search::project`
+  (NGP's search; the port of 1.02's `CDriveLine::SampleBig` is removed, NGP retargets its callers), a window of entries around the
   hint, clamped to 0 and `n - 1`. The seam handling (modular window, wrap) goes there.
 - Read (as a distance through `driveline::sample_x`, or `dot150`, the speed along the line): the timekeeper
   (`Game::record_step`), the marker ticker (`Game::tick_markers`), the HUD/telemetry/picture (`rbr-standalone`
@@ -81,10 +81,10 @@ existing types are built beside, not rewritten, since `FlowMode`/timing/ghost ty
   from a line marked closed): `Started`, a sector and a lap each lap, `Finished`, the drive ended with `EndCause::Format`.
 - Step 5, the closed line: a `.trk` drive line whose first record's two words are `trk::CLOSED_LINE_WORDS` ("LOOP",
   the entry's tag word, which nothing in the original reads) is closed: its last record repeats the first (position and
-  tangent) and `ngp::drive_line::project_closed` runs over its `count - 1` segments, the window and the segment before
+  tangent) and `engine_driveline::line_search::project_closed` runs over its `count - 1` segments, the window and the segment before
   the car wrapping at the seam (`Line::closed`, `StageStore::line_closed`, the tag read from the image and the typed
   stage). The progress value then runs `0..count - 1` and comes in at 0 again; the distance (`sample_x`) drops by the
-  lap length at the line. Open lines take the old path untouched. Checks: unit tests on a ring (`ngp::drive_line`),
+  lap length at the line. Open lines take the old path untouched. Checks: unit tests on a ring (`engine_driveline::line_search`),
   `tests/ngp_closed_line.rs` on the image, `scripts/gate.sh --hybrid --typed` PASS (84084/84084, 13 of 13 snapshots
   equal, the typed twins equal), vectors ok. No original drive of a closed line exists: its behaviour is ours, checked
   against the ring only.

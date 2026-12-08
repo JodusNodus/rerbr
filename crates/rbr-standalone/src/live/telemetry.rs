@@ -39,7 +39,7 @@ pub(super) const RPM: f32 = 9.549_296;
 const KMH: f32 = 3.6;
 /// The g NGP divides the linear accelerations by.
 const G: f32 = 9.81;
-/// `CCar` +0x520 and +0x530: the footbrake and handbrake pressures (`rbr_physics::ngp::brake::BrakeIn`'s inputs).
+/// `CCar` +0x520 and +0x530: the footbrake and handbrake pressures (`rbr_physics::engine_driveline::brake::BrakeIn`'s inputs).
 const CAR_FOOTBRAKE_PRESSURE: u32 = 0x520;
 const CAR_HANDBRAKE_PRESSURE: u32 = 0x530;
 /// Each wheel's brake disc words in the car (`CCar` +0xb90 +0x48 + 200 i): the friction layer's and the core's

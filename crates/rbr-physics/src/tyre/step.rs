@@ -25,8 +25,8 @@ use super::soil::soil_drag;
 use crate::fpu::{precision, round_x87, Precision};
 use crate::math::trig::{one_minus_x87_cos_f64, x87_cos};
 use crate::math::vec::Vec4;
-use crate::ngp::heat::TyreThermal;
-use crate::ngp::inclination;
+use crate::tyre::heat_transfer::TyreThermal;
+use crate::tyre::inclination;
 
 /// The speed (m/s) above which the torsional stiffness stops being reduced, over the 10 m/s it takes, and the factors of
 /// the reduction (0.1 at rest, 1 from 20 m/s on). NGP's output scale is 0.025 (1.02: 0.1).
@@ -54,7 +54,7 @@ fn no_contact(f: &mut Frame, a: &StepArgs) -> StepOut {
 /// One step of the wheel's tyre. Its outputs are the windows the vector test compares (`tests/tyre_vectors.rs`).
 ///
 /// `ngp` is NGP's state. The x87 chains (here and in the callees) run at 53 bits, the inclination wrappers
-/// (`ngp::inclination`) scale the blend pairs and heat lerps before the soil's drag and the heat factor around the heat
+/// (`tyre::inclination`) scale the blend pairs and heat lerps before the soil's drag and the heat factor around the heat
 /// step (NGP's wrapper restores the setup's tables afterwards: they are not stored here), the temperature grip scales
 /// the kinetic friction in place of the static one a second time (1.02 scales the static one twice), and the output
 /// scale is 0.025.

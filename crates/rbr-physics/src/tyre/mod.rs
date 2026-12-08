@@ -4,12 +4,15 @@
 
 pub mod contact_frame;
 pub mod contact_patch;
+pub mod end_slips;
 pub mod forces;
 pub mod friction_curve;
 pub mod friction_limits;
 pub mod grip;
 pub mod heat;
+pub mod heat_transfer;
 pub mod hold;
+pub mod inclination;
 pub mod layout;
 pub mod locate;
 pub mod material;
@@ -24,6 +27,7 @@ pub mod soil;
 pub mod solve;
 pub mod state;
 pub mod step;
+pub mod step_scale;
 pub mod store;
 pub mod surface;
 pub mod tyres;

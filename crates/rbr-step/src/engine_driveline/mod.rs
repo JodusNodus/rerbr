@@ -9,14 +9,24 @@ use rbr_physics::mem::Mem;
 
 use crate::{Binding, Ctx, Host};
 
+mod brake_scale;
 mod curves;
+mod drive_wrapper;
+mod engine_output;
 mod engine_sim;
 mod inputs;
 mod workers;
 
 use crate::rigid_body::WALKER;
+pub(crate) use brake_scale::scaled_pedal;
+pub use brake_scale::set_brake_scale;
 pub(crate) use curves::row_value_of;
 use curves::{e12_sample_x, thunk_4f0};
+pub(crate) use drive_wrapper::{
+    axle_worker, clutch_scale, curve_term, curve_term_binding, drive_line_sample, drive_split, drive_wrapper,
+    engine_tuning, wheel_latch, wheel_slip_value, CURVE_TERM,
+};
+pub(crate) use engine_output::{engine_wrapper, starter_binding, starter_step, ENGINE_WRAPPER, OPERATOR_NEW, STARTER};
 use engine_sim::{
     drive_setup, intake_state_reset, link_worker, set_cut_flags, set_options, set_scratch08, sim8cf0, sim_e9a0,
     stall_guard, vec_lerp,

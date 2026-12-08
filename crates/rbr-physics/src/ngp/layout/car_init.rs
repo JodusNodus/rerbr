@@ -9,10 +9,10 @@
 //! listener unlinks (`0x10042940`), the idle table's shared count (`0x101767ec`; nothing in the step reads it) and the
 //! game object's two words.
 
+use crate::car_body::atmosphere::atmosphere;
+use crate::car_body::ffb_curve as ffb;
+use crate::engine_driveline::diff::{diff_types, drive_type};
 use crate::mem::Mem;
-use crate::ngp::atmosphere::atmosphere;
-use crate::ngp::diff::{diff_types, drive_type};
-use crate::ngp::ffb;
 use rbr_formats::ngp::Tables;
 
 const FILE_BASE: u32 = 0x1000_0000;
@@ -264,7 +264,7 @@ fn scale_damage(mem: &mut Mem, car: u32, r: f32) {
     }
 }
 
-/// The words `0x1004b5a0` stores, in [`crate::ngp::atmosphere::Atmosphere`]'s order.
+/// The words `0x1004b5a0` stores, in [`crate::car_body::atmosphere::Atmosphere`]'s order.
 const ATMOSPHERE: [u32; 6] = [0x1017_1adc, 0x1017_1ad8, 0x1017_1ae0, 0x1017_67c8, 0x1017_67cc, 0x1017_67d0];
 
 /// rpm to rad/s (`0x10148a5c`).

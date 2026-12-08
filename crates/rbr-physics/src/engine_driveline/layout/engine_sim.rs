@@ -13,13 +13,13 @@ use super::engine_objects::{EngineObjects, EngineOptions, EngineOwn, EngineState
 
 use crate::engine_driveline::store::EngineStore;
 use crate::engine_driveline::{engine, sim};
+use crate::fpu;
 use crate::math::le_or_unordered;
 use crate::ntweak::DIRTY;
 use crate::physics_core::layout::{PHYSICS_GLOBAL, SIGNAL_MANAGER};
 use crate::spring_damper::store::DamperBlocks;
 use crate::spring_damper::{self, BlendTerms, UpdateTerms, WeightedValue};
 use crate::store::Raw;
-use crate::{fpu, ngp};
 
 /// `Sim8E20`'s cycle factor (0x73b6f4): 20.371832.
 const CYCLE_FACTOR: f32 = 20.371_832;
@@ -572,7 +572,7 @@ pub fn heat_step<S: EngineStore>(
         // NGP retargets this call (0x518a32) to its `DamperStep1` with the air temperature (0x1004d2f0).
         let cooling_rate = cooling.velocity_air_cooling * airflow + cooling.base_air_cooling;
         let (a, c, k) = (mem.f32(s + 0x20), cooling_rate, travel * cooling.radiator_area);
-        let g = f64::from(ngp::heat::heat_flow_to_air(a, 293.140_01, c, k, tuning.air.temperature));
+        let g = f64::from(crate::tyre::heat_transfer::heat_flow_to_air(a, 293.140_01, c, k, tuning.air.temperature));
         radiator_heat = x87(g * x as f64) as f32;
         spring_damper::layout::accumulate_heat_scaled(mem, d + COOLANT_HEAT, -radiator_heat, s + 0x1c);
     }

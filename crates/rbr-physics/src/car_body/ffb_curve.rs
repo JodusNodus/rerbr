@@ -12,11 +12,11 @@ pub fn curve(torque: f32, muted: bool, sensitivity: f32) -> f32 {
     }
     let exponent = torque.abs() * (100.0 / sensitivity);
     let p = f64::from(0.975f32).powf(f64::from(exponent)) as f32;
-    super::sign(torque) as f32 * (1.0 - p)
+    crate::ngp::sign(torque) as f32 * (1.0 - p)
 }
 
 /// The index of the ini's percentages (gravel, tarmac, snow) NGP takes for the car's surface word
-/// ([`super::layout::car_init::surface`]): 1 tarmac, 2 snow, else gravel.
+/// ([`crate::ngp::layout::car_init::surface`]): 1 tarmac, 2 snow, else gravel.
 pub fn surface_index(surface: u32) -> usize {
     match surface {
         1 => 1,

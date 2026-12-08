@@ -168,7 +168,7 @@ pub(super) fn fwd43c0(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 /// `add ecx, 0x690; jmp E43EngineSim::Sim8E20`.
 pub(super) fn fwd18e20(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let r = member(r, ENGINE_SIM);
-    crate::ngp::engine_wrapper(ctx, &r)
+    crate::engine_driveline::engine_wrapper(ctx, &r)
 }
 
 /// Calls `helper` on `this`, then slot 17 (`+0x44`) of the object at `this + at`, as the original's tail jump does.

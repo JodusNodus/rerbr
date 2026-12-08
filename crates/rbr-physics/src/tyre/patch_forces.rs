@@ -7,7 +7,6 @@ use super::friction_curve::{friction_curve, CurveInput};
 use super::friction_limits::{BlendPair, LimitsInput};
 use super::slip::slip_directions;
 use crate::fpu::round_x87;
-use crate::ngp;
 
 /// The weight of the sink depth per metre, and the pneumatic trail fractions it moves (`weight · slope + base`): from
 /// 1/3 to 1/4 of the half patch length for the linear part, and from 0.05 to -0.1 for the sliding part.
@@ -75,7 +74,7 @@ fn ratio(a: f32, c: f32, c3: f32) -> f32 {
     }
 }
 
-/// The patch forces. The limits are NGP's wrapper (`ngp::outputs`), and the x87 chains (and those of the callees) run
+/// The patch forces. The limits are NGP's wrapper (`tyre::end_slips`), and the x87 chains (and those of the callees) run
 /// at 53 bits.
 pub fn patch_forces(x: &PatchInput) -> PatchForces {
     let round24 = round_x87;
@@ -83,7 +82,7 @@ pub fn patch_forces(x: &PatchInput) -> PatchForces {
     // The first two slip directions. The third is overwritten by the sign below, so it is unused.
     let [lateral_share, longitudinal_share, _] =
         slip_directions(x.spin, x.lateral_velocity, x.longitudinal_velocity, x.effective_radius);
-    let limits = ngp::outputs::friction_limits(&LimitsInput {
+    let limits = super::end_slips::friction_limits(&LimitsInput {
         weight: x.weight,
         cornering_friction: x.tables[0],
         traction_friction: x.tables[1],

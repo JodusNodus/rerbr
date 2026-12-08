@@ -13,7 +13,7 @@ Measured on the Ford Fiesta Rally2 (`--rsf-car Ford_Fiesta_Rally2_ngp7`), map 85
 step 8000; the sweep calls NGP's own `patch_forces`/`friction_limits` with the probed tables.
 
 - Grip chain: NGP's `Physics/physics.lsp` gives every surface myStatic 0.3 / myKinetic 0.225, but NGP's stage init
-  (`ngp::layout::stage::stage_init`, table `stage[0]` for revisions 778/779) overwrites the materials: tarmac fine
+  (`stage::layout::init::stage_init`, table `stage[0]` for revisions 778/779) overwrites the materials: tarmac fine
   clean dry (37) 1.30/1.04, soil 0. The car init (`ngp/layout/car_init.rs` `tyre()`) writes the kind's tyre preset
   (`Tables::tyres`, kind 0 tarmac dry) and `Performance_NGP` (the old `ReferenceFriction`) 1; load axis and
   stiffness tables scale with the car's mass ratio. Scratch static 1.29, kinetic 1.03 (temperature grip ~0.997);
@@ -32,7 +32,7 @@ step 8000; the sweep calls NGP's own `patch_forces`/`friction_limits` with the p
 - Temperature: `RubMyFct` 0.838 at 20 °C, 1.0 near 65-85 °C, 0.85 at 130 °C, on 0.6 sector surface + 0.4 tread
   temperature; tread 337 K on the skidpad. Stiffness does not depend on temperature.
 - Wear lowers grip (`WearFtr` 0.95-0.975 times the sector's wear); stiffness does not depend on tread depth.
-- Inclination (`ngp::inclination::grip_scale`): 1.0 at 0°, 0.95 at +5°, 0.8875 at +10°, 1.05 from -5° to -10°, on the
+- Inclination (`tyre::inclination::grip_scale`): 1.0 at 0°, 0.95 at +5°, 0.8875 at +10°, 1.05 from -5° to -10°, on the
   cornering friction table only. Camber thrust: `patch_forces` takes 0.1 of the inclination's sine off the lateral
   slip, so C_γ is 0.094-0.098 of Cα, C_γ/Fz 2.61/1.71/1.34 per rad at 2/4/6 kN (lab `camber_pressure`, 1° slip ±1°);
   the step's clamp (`grip::clamp_deflection`) holds no force while the offset slip and the sliding disagree (|α| <
@@ -321,7 +321,7 @@ Against NGP and the targets on the Fiesta Rally2 (`compare` summary; brush-v0 in
 ## In game
 
 - Seam: `rbr_physics::tyre::model` (`ForceInput`, `ForceOutput`, `apply`), asked in `tyre::step` after NGP's sliding
-  solve and the slip phase; `rbr_step::ngp::Models::set_tyre` on the runner, as the engine's. The model's forces become the
+  solve and the slip phase; `rbr_step::models::Models::set_tyre` on the runner, as the engine's. The model's forces become the
   deflection and torsion `solve_forces` turns back into them (in-game probe: `lateral_force` equals the model's to the
   f32). `solve_forces` takes the model's weight w as an argument: below 2 m/s (NGP's sticking weight > 0) its two
   damping factors and the sliding weight's scale of the trail and of the carcass offset torque become `1 - (1 -
@@ -1459,7 +1459,7 @@ the ±1 m mean is within 0.4 mm of the probe's wheel mean on every stage; RSF 34
 - Across: the stages make the verge deeper than the line (gravel at ±3 m 2-8 mm deeper on 104/345, 1 mm on 111),
   and RSF 345 changes the depth along the road (Fine Deep and Fine Shallow alternate, 9 against 17.5 mm).
 - Passes: nothing changes in a run. NGP's sheet lookup reads the `.mat` cells loaded at the start
-  (`ngp::layout::material::sample_slot`); the only variant is the entry the wear word picks at the load (new, normal,
+  (`stage::layout::material::sample_slot`); the only variant is the entry the wear word picks at the load (new, normal,
   worn; a season draws normal or worn, `rbr_gameplay::weather`). Worn moves the line on 104 22.5 → 19.4 mm (wheel
   tracks ±1 m 17.5 mm, centre 19.5, verge 24), on 111 9.0 → 13.6 mm (deeper), on track-11_O 18.6 → 14.6 mm; 345's
   entries are one map. The direction is each stage author's, not a scraped line.
@@ -1896,7 +1896,7 @@ Research (2026-11-08); raw files outside the repository, derived figures per dri
   g). The 100 m circle's limit by the front value × 1 / 0.75 / 0.5 / 0.25 / 0: gravel 0.918 / 0.924 / 0.925 / 0.935 /
   0.935 g (NGP's tyre 0.916 / 0.916 / 0.926 / 0.928 / 0.936), tarmac 1.345 / 1.361 / 1.376 / 1.382 / 1.394 (NGP's tyre
   1.312 / 1.324 / 1.337 / 1.346 / 1.355), no peak inside the range: NGP's inclination scale
-  (`ngp::inclination::grip_scale`, 1 % of grip per degree leaning in to 5°, under both tyres and in a straight line too:
+  (`tyre::inclination::grip_scale`, 1 % of grip per degree leaning in to 5°, under both tyres and in a straight line too:
   gravel's full-pedal braking +2.1 % at × 0.5) pays for camber past the 2° Michelin gives its tarmac rally tyre
   (`michelin-pressure-2024`), where the tarmac default stands. The launcher's setup page words the value as the camber
   itself (`setup_page/editor.rs`, "Negative leans the wheel's top inward").
@@ -1933,7 +1933,7 @@ Research (2026-11-08); raw files outside the repository, derived figures per dri
   Practical Motoring 2016-12); no figures found.
 - The experimental profiles' aero (2026-11-11, user decisions: the brush profile, then `experimental`;
   `Profile::EXPERIMENTAL.aero` is `wings+downforce`, `--aero ngp` gives the files' back; the model in
-  `rbr_step::ngp::aero_model`, its fit in "The files' downforce against these" below). The i20 on material 49 on
+  `rbr_step::car_body::aero_model`, its fit in "The files' downforce against these" below). The i20 on material 49 on
   loose-v1, the files' aero / the profiles': the circles' limit at r 40 / 100 / 200 m 0.86 / 0.95 / 1.11 g at 68 / 112 /
   170 km/h against 0.83 / 0.88 / 0.90 at 67 / 108 / 153 (at NGP's sideways level, the soil force held from 6 m/s; now
   "Gravel's sideways level"), where Finland 2021's p90 of cornering on its cambered road is 1.17 / 1.06 / 0.99 and its
@@ -2899,7 +2899,7 @@ traces byte-identical). Runs and scripts outside the repository. ngp / experimen
   the six cars lie within 5 %, so no tyre, setup or aero value is needed to explain it; at the circle's 70 km/h the
   WRC cars' extra downforce over the Rally2's is ~1 % of the weight and their power does not act. Fix: the scored row
   reads the flat circle (done).
-- Aero (2026-11-09): NGP's downforce (`rbr_physics::ngp::downforce`) is the car's `FrontDownforce_NGP` /
+- Aero (2026-11-09): NGP's downforce (`rbr_physics::car_body::downforce`) is the car's `FrontDownforce_NGP` /
   `RearDownforce_NGP` at 150 km/h on the square of the speed along the car's axis (+0x15f8), so cos²β with sideslip
   (-7 % at 15°), the split fixed; the drag (`car_body::drag`) is Cd·A on the velocity, yaw-free. Fiesta Rally2 (RSF
   `common.lsp`): 1395 + 1705 N (ClA ≈ 3.0 m², 45 % front), Cd·A 0.78 m², 1431 kg: 22 % of the weight at 150 km/h,
@@ -2917,7 +2917,7 @@ traces byte-identical). Runs and scripts outside the repository. ngp / experimen
   aero makes the time 0.2 s fast at 9° body slip, up to 0.4 s (tarmac) / 0.3 s (loose) at 15° (Fig. 18), steady state
   only. Not in ReRBR (any physics): a sliding car keeps its front downforce and its drag.
 - Aero with sideslip, a prototype (2026-11-10, `--aero yaw` with an experimental profile, off by default;
-  `rbr_step::ngp::aero_model` on NGP's downforce update): my read of D&R's Figs 10 and 14 (model N at 0 / 15°, 8 /
+  `rbr_step::car_body::aero_model` on NGP's downforce update): my read of D&R's Figs 10 and 14 (model N at 0 / 15°, 8 /
   11 / 14 mm): front lift -1.30 / -0.25, -1.05 / -0.15, -0.85 / +0.05, about linear; rear -1.4, -1.7, -2.0 to -1.8;
   drag 2.85, 3.45, 3.8 to 4.4-4.6 (+54, +30, +21 %). So the front downforce × max(0, 1 - β/17°), the rear NGP's, the
   drag × (1 + 0.35 β/15°) held past 15° (no data there; a guess). `handling.py`, experimental-brush, 140 km/h,
@@ -3547,8 +3547,8 @@ are unchanged and left (Open).
 
 ### A per-wheel ABS in the brake test
 
-- Hook: `rbr_step::ngp::set_brake_scale` (thread-local, `None` by default) multiplies each wheel's pedal pressure
-  (`x + 0x60`) at `brake_step`'s one call site (`rbr-step/src/ngp/steps.rs`). Unset, the read is NGP's: rsf_compare
+- Hook: `rbr_step::engine_driveline::set_brake_scale` (thread-local, `None` by default) multiplies each wheel's pedal pressure
+  (`x + 0x60`) at `brake_step`'s one call site (`rbr-step/src/engine_driveline/drive_wrapper.rs`). Unset, the read is NGP's: rsf_compare
   drive2/5 physics 84084/84084 and the merge gate equal. Only the autopilot sets it, for one drive (NGP cars only).
 - Controller (`--brake-abs K`, `autopilot::Brake::Abs`): a 0.2 s declutched lift first, whose second half gives each
   wheel's free-rolling |ωR| / v (an ABS learns its rolling radii); then the full pedal, and each step (720 Hz) a

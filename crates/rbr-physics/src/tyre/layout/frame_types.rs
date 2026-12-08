@@ -233,7 +233,7 @@ pub struct Scratch {
     pub surface_heat_loss: f32,
     pub frictional_power: f32,
     pub wet_damping: f32,
-    /// `+0x4e8`: NGP's heat power term (`ngp::inclination`), unused by 1.02.
+    /// `+0x4e8`: NGP's heat power term (`tyre::inclination`), unused by 1.02.
     pub ngp_heat_power: f32,
     /// `+0x4f8`: the heat the tread loses to its sector's surface layer, W (the sector step's). `+0x4fc`: the heat the
     /// sidewalls lose, W (the relaxation's).
@@ -330,7 +330,7 @@ pub struct Setup {
     pub sidewall_height: f32,
     /// `+0x310`: `WetnessWearFtr`.
     pub wet_wear_factor: f32,
-    /// `+0x10c`: NGP's scale of the inclination heat factor (`ngp::inclination::heat_scale`).
+    /// `+0x10c`: NGP's scale of the inclination heat factor (`tyre::inclination::heat_scale`).
     pub inclination_heat_scale: f32,
     /// `+0x110`, `+0x11c`, `+0x128`: the mass and specific heat of the surface layer, the tread under it and the
     /// carcass (`accumulate_heat` divides by their product, the heat capacity, J/K).

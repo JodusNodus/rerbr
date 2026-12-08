@@ -5,9 +5,9 @@ use rbr_physics::engine_driveline::{engine, layout};
 use rbr_physics::math::vec::Vec4;
 use rbr_physics::mem::Mem;
 
+use super::engine_tuning;
 use super::{f, on_engine, E01LOG, FLOOR_S32_FORMAT, GRAPH_PUSH, SIGNALS, WALKER};
 use crate::entities::Op;
-use crate::ngp::engine_tuning;
 use crate::{Ctx, Decline, Host, Regs, Return};
 
 /// thiscall `(v)`, eax: the options pointer (`layout::set_options`).

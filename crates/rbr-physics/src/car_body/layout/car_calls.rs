@@ -11,14 +11,14 @@ use crate::car_body::edge::EdgeCalls;
 use crate::car_body::scratch_dispatch::ScratchDispatchCalls;
 use crate::car_body::store::{CarStore, Cell};
 use crate::car_body::{accessors, edge, scratch_dispatch, steering_ffb};
-use crate::engine_driveline::layout::spline_at;
+use crate::engine_driveline::layout::{line_search, spline_at};
 use crate::entities::layout::ROOT_IDENTITY;
 use crate::math::quat::{self};
 use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
 use crate::rigid_body::host::HostUnavailable;
 use crate::stage::store::StageStore;
-use crate::{fpu, ngp, ntweak, rigid_body};
+use crate::{fpu, ntweak, rigid_body};
 
 /// The native callees used by `CCar::Vf128x` (0x4e6100): `ComposeA` (the frame compose on `entity`), `Collide6000`
 /// (`edge_probe`) and `CSolid::E43Vf128` (`rigid_body::impulse::impulse`). The impl holds the impulse's frame; the
@@ -274,14 +274,14 @@ pub trait CountdownCalls<S = Mem>: VoteCalls<S> {
 /// `CCar::Split17C` (0x4e5530, `ret 8`; name ours: the drive line sample): the drive line's blend and lerp (normalized)
 /// at the index and fraction of `index` (the car's float at +0x17c, truncated as `cvttss2si` does it). The returned
 /// vectors' w lanes are `w` (the sampler and the vote store three lanes; the vote, `Normalize`, the hit's copy and
-/// slot 97 read four). NGP retargets both calls to its samplers in doubles (`ngp::layout::drive_line`), which write
+/// slot 97 read four). NGP retargets both calls to its samplers in doubles (`line_search`), which write
 /// three lanes and don't trap (1.02's `LerpAt` traps past the table's count). `line` holds the drive line.
 pub fn drive_line_sample(line: &impl StageStore, index: f32, w: f32) -> (Vec4, Vec4) {
     let i = fpu::trunc_i32(f64::from(index));
     let t = index - i as f32;
     let drive = line.drive_line();
-    let blend = ngp::layout::drive_line::point_at(line, drive, i, t);
-    let tangent = ngp::layout::drive_line::tangent_at(line, drive, i, t);
+    let blend = line_search::point_at(line, drive, i, t);
+    let tangent = line_search::tangent_at(line, drive, i, t);
     let vec3 = |v: [f32; 3]| Vec4 { x: v[0], y: v[1], z: v[2], w };
     (vec3(blend), vec3(tangent).normalize())
 }

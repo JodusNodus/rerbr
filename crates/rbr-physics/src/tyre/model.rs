@@ -8,7 +8,7 @@
 use std::f32::consts::TAU;
 
 use super::layout::Frame;
-use crate::ngp::heat::TyreThermal;
+use crate::tyre::heat_transfer::TyreThermal;
 
 /// What a tyre model reads at one step of a wheel in contact, after the temperature grip.
 #[derive(Clone, Copy, Debug, PartialEq)]

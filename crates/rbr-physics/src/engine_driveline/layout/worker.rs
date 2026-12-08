@@ -208,7 +208,7 @@ pub struct WorkerState {
     pub reset_count: Lane,
     /// The count of the latches (`+0x5a4`).
     pub latch_count: u32,
-    /// The count of the clutch state's changes (`+0x5a8`; names ours): `ngp::drive::clutch_state`
+    /// The count of the clutch state's changes (`+0x5a8`; names ours): `engine_driveline::drive_wheels::clutch_state`
     /// adds one when it changes a block while the pending word is clear.
     pub clutch_change_count: u32,
     /// The count of the wheel worker's repeats (`+0x5ac`).
