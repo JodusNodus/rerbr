@@ -236,7 +236,11 @@ fn junction(
 ) -> Option<(Vec<Triangle>, f64)> {
     let paved = Paved::new(start, road, borders, line)?;
     let (s0, _) = rbr_btb_writer::road::project(line, [start[0], start[1], 0.]);
-    Some((paved.triangles(line.sample(s0).0[2], grid, period), paved.on))
+    // The texture's grain runs along the side road (the stage road's own where the line turns off it).
+    let (a, b) = (road[0], road[road.len().min(12) - 1]);
+    let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+    let along = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+    Some((paved.triangles(line.sample(s0).0[2], along, grid, period), paved.on))
 }
 
 /// A junction's paved ground from the survey: the paved share about each node of a [`Paved::STEP`] grid of `m` by `m`
@@ -383,7 +387,7 @@ fn paved_within(
 
 impl Paved {
     /// The 0.5 contour of the paved share as triangles on `grid` (marching squares), about the height `hint`.
-    fn triangles(&self, hint: f64, grid: &Grid, period: f64) -> Vec<Triangle> {
+    fn triangles(&self, hint: f64, along: [f64; 2], grid: &Grid, period: f64) -> Vec<Triangle> {
         let (m, field, corner) = (self.m, &self.field, self.corner);
         let at = |x: usize, y: usize| [corner[0] + x as f64 * Self::STEP, corner[1] + y as f64 * Self::STEP];
         let mut out = Vec::new();
@@ -421,7 +425,13 @@ impl Paved {
                     let pos = [lifted[0], lifted[k], lifted[k + 1]];
                     out.push(Triangle {
                         pos,
-                        uv: pos.map(|p| [(p[0] / 4.) as f32, (p[1] / period) as f32]),
+                        uv: pos.map(|p| {
+                            let (x, y) = (p[0] - corner[0], p[1] - corner[1]);
+                            [
+                                ((x * along[1] - y * along[0]) / 4.) as f32,
+                                ((x * along[0] + y * along[1]) / period) as f32,
+                            ]
+                        }),
                         normal: [[0., 0., 1.]; 3],
                         material: None,
                     });

@@ -3317,6 +3317,16 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     for run in input.gutters.map_or(&[][..], |g| g.0) {
         verge::mute(&mut verge_stations, run.left, gutter_arc(run.from), gutter_arc(run.to));
     }
+    // No verge across a side road's mouth: the dark band cut the junction's asphalt from the stage road's.
+    if !verge_stations.is_empty() {
+        for r in input.side_roads.iter().filter(|r| !r.branch) {
+            let arcs = r.points.iter().take(12).map(|p| rbr_btb_writer::road::project(&road_line, [p[0], p[1], 0.]).0);
+            let (lo, hi) = arcs.fold((f64::MAX, f64::MIN), |(lo, hi), s| (lo.min(s), hi.max(s)));
+            let (q, (p, t)) = (r.points[r.points.len().min(12) - 1], road_line.sample(hi));
+            let left = t[0] * (q[1] - p[1]) - t[1] * (q[0] - p[0]) >= 0.;
+            verge::mute(&mut verge_stations, left, lo - r.width / 2. - 2., hi + r.width / 2. + 2.);
+        }
+    }
     // The GPU grass's cover map (`--grass-fx`) over the near tiles, painted as their pictures are.
     let mut meadow = None;
     if input.grass_fx.is_some() && input.ground_image.is_some() {

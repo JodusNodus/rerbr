@@ -1090,6 +1090,24 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   autopilot hit one); posts, poles, logs and bale boxes within 15 m collide. Lamp heads on LiDAR poles with 4+ buildings within 35
   m. Chevron is sparse: chevrons only at about 7.86, 8.48, 9.7 km, nothing at the ANTI-CUT spots, one wrapped-bale stack at 1.73
   km.
+- Junctions from the survey (user, 8 Dec 2026: "we should just have a realistic map, use satelite data"): PICC layer 20's
+  lines (all but `PPI`, `picc::paved_borders`) are walls on a 0.25 m mask 24 m about each mouth; the ground flooded from the
+  stage line's cells, within 9 m of either road (16 m on a second try: the square at Theux 4805), is the junction's asphalt
+  when under 8 % of its outline is open (`sideroads::Paved`, marching squares at 0.5 m, drawn and colliding, grain along the
+  side road); such a mouth has no flare. Theux: 16 of 30 mouths. A way with under 40 % of its first points on that ground is
+  not drawn.
+- The road going on (`Stub::follows`): the way the line ran on for 50 m, or (`straight_on`: OSM cuts ways at junctions) the
+  side road within 25° of the line's heading 25 m before or after a turn of 35° or more. It takes the stage road's width,
+  material and markings there (`STUB_PAINT` 150 m), and the stage's paint stops at the mouth (Theux 330, 1850, 3690: before,
+  the lane's look and no lines, "we are taking the side roads").
+- Main roads (`roadfit::mains_out`): stations on the look's centre-line arcs take the survey's first edge outside each fitted
+  edge (to 14 m): the fit reaches 8 m and caps at 9, a two-lane road with hard strips came out one lane wide (Theux 3515-3707,
+  888 stations). Edge lines sit 1.5 m in from 9 m of width.
+- Junction grounds graded (`roadbed`): the terrain is levelled across the stage road only, so a side road climbed the step at
+  its edge (Theux 1850: +0.6 m then -0.9 m within 4 m; not the verge cut, checked with `--verge-cut off`). `Bed`: straight
+  from the strip's edge to the terrain's 9 m mean 12 m out, that mean to 45 m, level across the road + 0.5 m, 2.5 m feather.
+  `Square`: the surveyed ground between strip and bed relaxed to the mean of its neighbours. Both in `with_cut`, so every
+  part of the build stands on them. No verge band across a mouth (`verge::mute`).
 - Side roads (`osmroads::stubs`, `sideroads`): a drivable way within 12 m of the line leaving it at over 30° or gaining 10 m on it over 20 m, at each end of every stretch it runs on the road (a road the route follows and turns off goes on as a side road: Theux 3322, 3720, 4023); private ways are drawn except untagged private `service`; the first metre lies half the ribbon's lift low (the whole lift left a grass band at the join); tracks start 0.5 m inside the paved edge (`tracks::INSIDE`); hedges, walls and fences open 0.6 m either side of a drive, track or side road crossing them at over 60° (`barriers::open_at`), trees and hedge shrubs on them dropped; width from the tag,
   else the LiDAR strips beyond the mouth, else by class (secondary 6, tertiary 5, unclassified/residential 4.5, service 3.5, track
   3 m). Collision on the first 45 m (`SideRoad::solid`, road id), drawn to `DRAWN_REACH` 152 m / `DRAWN_LENGTH` 260 m, narrowing
