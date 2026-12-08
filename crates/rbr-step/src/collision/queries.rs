@@ -29,10 +29,11 @@ pub(super) fn mesh_is_active(_ctx: &mut Ctx, _r: &Regs) -> Result<Return, Declin
     Ok(Return::void(solver_hosts::mesh_is_active(), 0))
 }
 
-/// The calls of `E36Collect` (0x4f3950), holding the entry esp: the transforms and the cell query run at the
-/// original's stack pointers below the frame; the lengths run direct.
+/// The calls of `E36Collect` (0x4f3950), holding the entry esp and the image: the transforms and the cell query
+/// run at the original's stack pointers below the frame, with the frame's slots as scratch; the lengths run direct.
 struct CollectCalls<'a> {
     host: &'a dyn Host,
+    mem: Mem,
     esp: u32,
 }
 
@@ -99,6 +100,33 @@ impl CollectHost<CollisionView<'_>> for CollectCalls<'_> {
         self.host.call_at(sp, target, receiver, &[a, matrix, c]);
     }
 
+    fn transform_shape(
+        &mut self,
+        receiver: u32,
+        hit: u32,
+        matrix: u32,
+    ) -> rbr_physics::math::vec::Vec4 {
+        use rbr_physics::collision::layout::entry::COMPOSE;
+        let frame = layout::entry::collect_frame(((self.esp - 4) & !0xF) - 0xF0);
+        // The cell slots are free since the query: the query's heads went out as values. They sit above the
+        // transform's stack pointer, which the call's words stay below. The value is read back immediately.
+        let out = frame.cells;
+        let host = self.host;
+        let sp = frame.transform_sp;
+        let run =
+            |mem: &mut Mem| crate::entities::transform_direct(host, mem, sp, COMPOSE, receiver, [hit, matrix, out]);
+        // The memo lives on the held image, as the entry transform's does.
+        let memo_hit = {
+            let mem = &mut self.mem;
+            crate::call_memo::call(host, mem, crate::call_memo::Key([sp, COMPOSE, receiver, hit, matrix, out]), run)
+        };
+        if memo_hit {
+            return rbr_physics::math::vec::Vec4::load(&self.mem, out);
+        }
+        self.host.call_at(sp, COMPOSE, receiver, &[hit, matrix, out]);
+        rbr_physics::math::vec::Vec4::load(&self.mem, out)
+    }
+
     fn transform(&mut self, store: &mut CollisionView, sp: u32, target: u32, this: u32, a: u32, b: u32, c: u32) {
         let mem = store.mem_mut();
         debug_assert!(target == MB560 || target != 0);
@@ -142,8 +170,9 @@ pub(super) fn collect(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     // after `push ebp; and esp, -0x10; sub esp, 0xe4` and its three pushes (0x4f3950-0x4f3964).
     let frame = ((r.esp - 4) & !0xF) - 0xF0;
     let host = ctx.host;
+    let mem = ctx.mem.clone();
     let eax = super::on_collision(host, &mut ctx.mem, |s| {
-        layout::entry::collect(s, frame, r.ecx, body, list_out, count_out, &mut CollectCalls { host, esp: r.esp })
+        layout::entry::collect(s, frame, r.ecx, body, list_out, count_out, &mut CollectCalls { host, mem, esp: r.esp })
     });
     Ok(Return::void(eax, 12))
 }

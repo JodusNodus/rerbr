@@ -61,6 +61,9 @@ pub trait CollectHost<S = Mem> {
     /// The entry's transforms (centre and axes, heap to heap): `target` is `COMPOSE`/`PAIR_WALK`.
     /// The implementation holds the entry esp and places the call at the transform's stack pointer.
     fn transform_entry(&mut self, store: &mut S, target: u32, receiver: u32, a: u32, matrix: u32, c: u32);
+    /// The shape's transform (`COMPOSE` with the heap `hit`): the box/sphere input, as a value.
+    /// The implementation reuses the cell slots as scratch, free since the query.
+    fn transform_shape(&mut self, receiver: u32, hit: u32, matrix: u32) -> Vec4;
     fn transform(&mut self, mem: &mut S, sp: u32, target: u32, this: u32, a: u32, b: u32, c: u32);
     /// The cell query over the box `lo`..`hi`, as values; the four list heads, in order.
     fn query_cells(&mut self, store: &mut S, lo: Vec3, hi: Vec3) -> [u32; 4];
@@ -150,7 +153,9 @@ pub fn collect<S: CollisionStore>(
                 let hit = store.collision_shape(collision);
                 if hit != 0 {
                     let contact = if !store.collision_is_sphere(collision) {
-                        transform(store, owner, hit, matrix, box_at, COMPOSE, f.transform_sp, host);
+                        let receiver = host.transform_receiver(store, owner);
+                        let value = host.transform_shape(receiver, hit, matrix);
+                        store.store_vec4(box_at, value);
                         let scaled = store.shape_axis(hit, 0).scale(store.shape_extent(hit, 0));
                         store.store_vec4(scaled_x, scaled);
                         transform(store, owner, scaled_x, matrix, axis_x, PAIR_WALK, f.transform_sp, host);
@@ -175,7 +180,9 @@ pub fn collect<S: CollisionStore>(
                         }
                         obb_test(store, object, box_at, count_out) != 0
                     } else {
-                        transform(store, owner, hit, matrix, sphere_at, COMPOSE, f.transform_sp, host);
+                        let receiver = host.transform_receiver(store, owner);
+                        let value = host.transform_shape(receiver, hit, matrix);
+                        store.store_vec4(sphere_at, value);
                         let radius = store.shape_extent(hit, 0);
                         store.set_f32(layout::sphere_input_radius(sphere_at), radius);
                         sphere_box(store, object, sphere_at, count_out) != 0
