@@ -2,10 +2,10 @@
 
 use super::contact_solver;
 use super::layout::event_pool::partner_slot;
-use super::layout::slots::{DOT_PRODUCTS_SLOT, IMPULSE_SLOT, POINT_VELOCITY_SLOT, TRANSFORM_SLOT};
+use super::layout::slots::{DOT_PRODUCTS_SLOT, IMPULSE_SLOT, TRANSFORM_SLOT};
 use super::layout::{self, EventQueryFrame};
 use super::store::{CollisionStore, Side};
-use crate::math::vec::{Vec3, Vec4};
+use crate::math::vec::Vec3;
 use crate::mem::Mem;
 
 /// The queries and impulses an event runs on its bodies. Each is entered at `sp`, the caller's frame pointer for
@@ -109,44 +109,36 @@ fn scaled<S: CollisionStore>(store: &mut S, input: u32, output: u32, scale: f32)
     store.store_vec4(output, value);
 }
 
-/// A side's point-velocity query: the velocity of the body at `point`, written to `out`.
+/// A side's point-velocity query: the velocity of the body at the event's contact point.
+/// Zero for a missing body, which runs no call.
 pub trait PlaneDiffHost {
-    fn point_velocity(&mut self, sp: u32, target: u32, body: u32, point: u32, out: u32);
+    fn point_velocity(&mut self, body: u32, point: u32) -> Vec3;
 }
 
-/// The velocity of the contact point on the body less that on the partner, x, y and z to `out` (its w is not
-/// written). Each side's velocity is queried into a scratch frame, or zero for a missing side. Returns `out`.
+/// The velocity of the contact point on the body less that on the partner.
 pub fn relative_point_velocity<S: CollisionStore>(
     host: &mut impl PlaneDiffHost,
     store: &mut S,
     event: u32,
-    out: u32,
-    sp: u32,
-) -> u32 {
-    let frame = layout::point_velocity_frame(sp);
-    let body = side_velocity(host, store, event, Side::Body, frame.body, frame.velocity_sp);
-    let partner = side_velocity(host, store, event, Side::Partner, frame.partner, frame.velocity_sp);
-    store.store_vec3(out, contact_solver::relative_velocity(body, partner));
-    out
+) -> Vec3 {
+    let body = side_velocity(host, store, event, Side::Body);
+    let partner = side_velocity(host, store, event, Side::Partner);
+    contact_solver::relative_velocity(body, partner)
 }
 
-/// One side of [`relative_point_velocity`]: the side's point velocity at the event's contact point into `at`, or zero.
+/// One side of [`relative_point_velocity`]: the side's point velocity at the event's contact point, or zero.
 fn side_velocity<S: CollisionStore>(
     host: &mut impl PlaneDiffHost,
     store: &mut S,
     event: u32,
     side: Side,
-    at: u32,
-    sp: u32,
 ) -> Vec3 {
     let body = side_body(store, event, side);
     if body == 0 {
-        store.store_vec4(at, Vec4::default());
+        Vec3::default()
     } else {
-        let target = store.vtable_slot(body, POINT_VELOCITY_SLOT);
-        host.point_velocity(sp, target, body, store.event_point(event), at);
+        host.point_velocity(body, store.event_point(event))
     }
-    store.vec3(at)
 }
 
 /// Initializes the event's fields in order with the 16 payload words, then resolves the two contact points through

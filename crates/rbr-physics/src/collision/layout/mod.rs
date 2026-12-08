@@ -56,8 +56,9 @@ pub use events::{
     apply_event_impulse, init_full, make_event_at, make_event_frame, make_event_payload, make_event_tail, prefill_pool,
     query_event_bodies, relative_point_velocity, store_payload, EventBodyHost, EVENT_SIZE,
 };
-pub(in crate::collision) use events::{
+pub use events::{
     event_impulse_frame, event_query_frame, init_event_sp, point_velocity_frame, EventQueryFrame,
+    EventImpulseFrame, PointVelocityFrame,
 };
 pub use grid_edges::{
     copy_grid, edge_edge_bounds, edge_edge_face, edge_edge_face_count, edge_edge_face_is_valid, edge_edge_hit_word,
@@ -73,7 +74,7 @@ pub use mesh_query::{
     world_axes_overlap, SystemFrame,
 };
 pub(in crate::collision) use mesh_query::{sweep_scratch, SweepScratch};
-pub(in crate::collision) use solver::contact_row_frame;
+pub use solver::{contact_row_frame, ContactRowFrame};
 pub use solver::ctor_solver;
 pub use solver::solve_event_frame;
 pub use typed::{
@@ -86,7 +87,7 @@ pub use vec_ops::{
     vec4_sub_stale, Vec4Pair,
 };
 pub use walls::{brake_wall_contact, query_wall_box, wall_box_frame, wall_probe, wall_raycast, wall_segment_hit};
-pub(in crate::collision) use walls::{probe_hits, wall_ends_frame};
+pub use walls::{probe_hits, wall_ends_frame, WallBoxFrame, WallEndsFrame};
 
 /// The 16-aligned frame base of a function entered at `sp` (`push ebp; mov ebp, esp; and esp, -0x10`).
 fn aligned(sp: u32) -> u32 {

@@ -5,6 +5,7 @@ use rbr_physics::collision::layout::solver_hosts::{ImpulseHost, SolverHost};
 use rbr_physics::collision::layout::CollisionView;
 use rbr_physics::collision::layout::EventBodyHost;
 use rbr_physics::collision::layout::{self, list};
+use rbr_physics::math::vec::Vec3;
 use rbr_physics::mem::Mem;
 use rbr_physics::store::Raw;
 
@@ -242,17 +243,40 @@ pub(super) fn min_contact_time(ctx: &mut Ctx, r: &Regs) -> Result<Return, Declin
     Ok(Return::float(f64::from(fraction), 0))
 }
 
-impl PlaneDiffHost for Callees<'_> {
-    fn point_velocity(&mut self, sp: u32, target: u32, body: u32, point: u32, out: u32) {
-        self.0.call_at(sp, target, body, &[point, out]);
+/// The calls of `PlaneDiff` (0x4f40f0), holding the entry esp: the point velocities go at the frame's
+/// body and partner slots, each placed at the velocity's entry stack pointer.
+struct PlaneDiffCalls<'a> {
+    host: &'a dyn Host,
+    mem: Mem,
+    esp: u32,
+}
+
+impl PlaneDiffHost for PlaneDiffCalls<'_> {
+    fn point_velocity(&mut self, body: u32, point: u32) -> Vec3 {
+        use rbr_physics::collision::layout::slots::POINT_VELOCITY_SLOT;
+        if body == 0 {
+            return Vec3::default();
+        }
+        let frame = layout::point_velocity_frame(self.esp);
+        let target = layout::vtable_slot(&self.mem, body, POINT_VELOCITY_SLOT);
+        // The body's slot is the scratch output; it is read back immediately, so both sides reuse it.
+        // It sits above the velocity's stack pointer, which the call's words stay below.
+        let out = frame.body;
+        self.host.call_at(frame.velocity_sp, target, body, &[point, out]);
+        Vec3 { x: self.mem.f32(out), y: self.mem.f32(out + 4), z: self.mem.f32(out + 8) }
     }
 }
 
 /// E37EvOps::PlaneDiff (0x4f40f0): thiscall on the event with `out`, ret 4; eax is `out`.
+/// The relative velocity's lane 3 is not written (three lanes); the caller's word stays.
 pub(super) fn plane_diff(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let out = r.stack[0];
-    let eax = layout::relative_point_velocity(&mut Callees(ctx.host), &mut ctx.mem, r.ecx, out, r.esp);
-    Ok(Return::void(eax, 4))
+    let mut calls = PlaneDiffCalls { host: ctx.host, mem: ctx.mem.clone(), esp: r.esp };
+    let velocity = on_collision(ctx.host, &mut ctx.mem, |s| layout::relative_point_velocity(&mut calls, s, r.ecx));
+    ctx.mem.set_f32(out, velocity.x);
+    ctx.mem.set_f32(out + 4, velocity.y);
+    ctx.mem.set_f32(out + 8, velocity.z);
+    Ok(Return::void(out, 4))
 }
 
 /// `E33MakeEvent` entered at `esp` with its nine words. Eax is the event, or 0.
