@@ -6,9 +6,8 @@ use super::detector_hosts::{
 };
 use super::globals::physics;
 use super::step_forward::{STEP_NODE_NEXT_AT, STEP_SCRATCH_AT, STEP_STATE_AT};
-use super::vectors::{set_vec3s, set_vec4s, vec3s};
+use super::vectors::{set_vec4s, vec3s};
 use crate::collision::layout::Vec4Pair;
-use crate::entities::layout::ROOT_IDENTITY;
 use crate::math::vec::Vec3;
 use crate::mem::Mem;
 use crate::physics_core::detect::{EdgeBest, Xy, EDGE_START_DIST};
@@ -84,12 +83,6 @@ fn grid_disabled(mem: &Mem, grid: u32) -> bool {
 
 /// `E33Mat34::Combine` and `E43PairWalk::MD70` (0x51ab90, 0x51ad70: the same code): the pair at `at` holds `first`
 /// and `second`; returns `at`.
-fn store_pair(mem: &mut Mem, at: u32, first: u32, second: u32) -> u32 {
-    mem.set_u32(at, first);
-    mem.set_u32(at + 4, second);
-    at
-}
-
 /// `CL2GiganticPenetrationDetector::Vf04` (0x5242c0) on the detector at `this` (+4 its owner, +0x3c its word) with
 /// `other`; `entry` is its entry esp. The gates (not the owner itself, the owner's grid, `other`'s grid enabled, the
 /// owner's exclusion test, `other`'s slot 0x110), the grid ops of the two entities' frames and their box union as
@@ -161,10 +154,6 @@ pub struct KernelArgs {
 pub fn kernel_collect(mem: &mut Mem, host: &mut impl DetectorHost, args: KernelArgs, entry: u32) -> bool {
     let KernelArgs { center, half_size, mask, excluded, out } = args;
 
-    const PAIR_HI: u32 = 0x20;
-    const PAIR_LO: u32 = 0x28;
-    const LO: u32 = 0x30;
-    const HI: u32 = 0x40;
     const OUT_ENTITIES: u32 = 4;
     const OUT_RECORDS: u32 = 0x30;
     const RECORD_SIZE: u32 = 0x6b0;
@@ -175,11 +164,7 @@ pub fn kernel_collect(mem: &mut Mem, host: &mut impl DetectorHost, args: KernelA
     mem.set_u32(out, 0);
     let [va, vb] = [center, half_size].map(|at| vec3s::<1>(mem, at)[0]);
     let (lo, hi) = probe_box(va, vb);
-    set_vec3s(mem, f + LO, &[lo]);
-    set_vec3s(mem, f + HI, &[hi]);
     let found = host.cells(Xy { x: lo.x, y: lo.y }, Xy { x: hi.x, y: hi.y }, CellOut::Kernel);
-    store_pair(mem, f + PAIR_LO, f + LO, mem.u32(ROOT_IDENTITY));
-    store_pair(mem, f + PAIR_HI, f + HI, mem.u32(ROOT_IDENTITY));
     for k in 0..4 {
         let cell = found[k];
         if cell == 0 {
@@ -199,8 +184,7 @@ pub fn kernel_collect(mem: &mut Mem, host: &mut impl DetectorHost, args: KernelA
                     !probe_skips(flags, mask, entity, excluded)
                         && host.collision_grid(f - 4, entity) != 0
                         && mem.u8(host.collision_grid(f - 4, mem.u32(node + CELL_NODE_ENTITY_AT)) + GRID_SOLID_AT) != 0
-                        && host.overlaps_box(f - 0xc, mem.u32(node + CELL_NODE_ENTITY_AT), f + PAIR_LO, f + PAIR_HI)
-                            != 0
+                        && host.kernel_overlaps(mem.u32(node + CELL_NODE_ENTITY_AT), lo, hi) != 0
                 }
             };
             if pass {
@@ -209,11 +193,7 @@ pub fn kernel_collect(mem: &mut Mem, host: &mut impl DetectorHost, args: KernelA
                 mem.set_u32(out, n + 1);
                 let record = out + n * RECORD_SIZE + OUT_RECORDS;
                 if record != 0 {
-                    let entity = mem.u32(node + CELL_NODE_ENTITY_AT);
-                    let identity = mem.u32(ROOT_IDENTITY);
-                    let frame = host.transform(f - 8, entity);
-                    let grid = host.collision_grid(f - 0xc, entity);
-                    host.grid_ops(f - 0x10, record, grid, frame, identity);
+                    host.kernel_record(mem.u32(node + CELL_NODE_ENTITY_AT), record);
                 }
             }
             node = host.cell_next(mem, node);

@@ -5,7 +5,7 @@
 //! objects handed to the entity walk, so their frames are the original's (`detector_calls`); the calls they make are
 //! the host's, at the original's entry stack pointers.
 
-use crate::math::vec::Vec4;
+use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
 use crate::physics_core::detect::Xy;
 
@@ -103,6 +103,10 @@ pub trait DetectorHost {
     fn l2coll_first_half(&mut self, detector: u32, owner: u32, other: u32, grid_d: u32, grid_b: u32);
     /// The L2 collision detector's mirrored half, when `other`'s grid answers.
     fn l2coll_second_half(&mut self, detector: u32, owner: u32, other: u32);
+    /// The kernel's box test on `entity` with the box corners.
+    fn kernel_overlaps(&mut self, entity: u32, lo: Vec3, hi: Vec3) -> u32;
+    /// The kernel's grid ops of `entity`'s frame to the heap `record`.
+    fn kernel_record(&mut self, entity: u32, record: u32);
     /// `CEntity::E43_ExclF80` (0x519f80): 0 when the entity excludes `other`.
     fn exclusion_test(&mut self, entity: u32, other: u32) -> u32;
     /// `E37GridOps::M6610` (0x4f6610) on the grid ops at `at`.

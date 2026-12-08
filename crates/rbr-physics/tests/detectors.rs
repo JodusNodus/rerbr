@@ -188,6 +188,13 @@ impl DetectorHost for Script {
     fn walk_l2(&mut self, _l2: L1CollL2, node: u32) {
         self.call("walk", None, &[node]);
     }
+    fn kernel_overlaps(&mut self, entity: u32, lo: Vec3, hi: Vec3) -> u32 {
+        self.call("ov", None, &[entity, lo.x.to_bits(), lo.y.to_bits(), lo.z.to_bits(), hi.x.to_bits(), hi.y.to_bits(), hi.z.to_bits()]);
+        1
+    }
+    fn kernel_record(&mut self, entity: u32, record: u32) {
+        self.call("record", None, &[entity, record]);
+    }
 }
 
 impl CollideHost for Script {
@@ -370,16 +377,14 @@ fn kernel_collects_the_entities_that_pass() {
     mem.set_u32(cell, node);
     mem.set_u32(node + 0xc, BODY);
     mem.set_u8(grid + 0x68d, 1);
-    let f = frame(0x58);
     let mut host = Script::new(grid);
     host.cells_out = [cell, 0, 0, 0];
     let args = KernelArgs { center: a, half_size: b, mask: 8, excluded: 0, out };
     assert!(layout::kernel_collect(&mut mem, &mut host, args, ENTRY));
     assert_eq!((mem.u32(out), mem.u32(out + 4)), (1, BODY));
-    assert_eq!(mem.u32(f + 0x28), f + 0x30);
-    assert_eq!(host.names(), ["cells", "118", "118", "cc", "30", "118", "ops"]);
-    assert_eq!(host.log[3], ("cc", Some(f - 0xc), vec![BODY, f + 0x28, f + 0x20]));
-    assert_eq!(host.log[6], ("ops", Some(f - 0x10), vec![out + 0x30, grid, 0x30, 0x007c_0000]));
+    assert_eq!(host.names(), ["cells", "118", "118", "ov", "record"]);
+    assert_eq!(host.log[3], ("ov", None, vec![BODY, 0, 0, 0, 0, 0, 0]));
+    assert_eq!(host.log[4], ("record", None, vec![BODY, out + 0x30]));
 }
 
 #[test]
@@ -488,7 +493,7 @@ fn kernel_without_an_output_makes_no_call_and_stops_at_eight() {
     let args = KernelArgs { center: a, half_size: a + 0x10, mask: 0, excluded: 0, out };
     assert!(layout::kernel_collect(&mut mem, &mut host, args, ENTRY));
     assert_eq!(mem.u32(out), 8);
-    assert_eq!(host.names().iter().filter(|&&n| n == "ops").count(), 8);
+    assert_eq!(host.names().iter().filter(|&&n| n == "record").count(), 8);
 }
 
 #[test]

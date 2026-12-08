@@ -2,7 +2,7 @@
 //! detector's constructor.
 
 use rbr_physics::entities::layout::ROOT_IDENTITY;
-use rbr_physics::math::vec::Vec4;
+use rbr_physics::math::vec::{Vec3, Vec4};
 use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::detect::Xy;
 use rbr_physics::physics_core::layout;
@@ -194,6 +194,30 @@ impl DetectorHost for Detectors<'_> {
         let m30 = self.transform(b - 4, other);
         self.grid_ops(b - 0x10, b + 0x6c0, grid_b, identity, m30);
         self.body_pairs(detector, owner, other, b + 0x1420, b + 0x6c0);
+    }
+
+    fn kernel_overlaps(&mut self, entity: u32, lo: Vec3, hi: Vec3) -> u32 {
+        let b = self.detector_frame();
+        self.mem.set_f32(b + 0x30, lo.x);
+        self.mem.set_f32(b + 0x30 + 4, lo.y);
+        self.mem.set_f32(b + 0x30 + 8, lo.z);
+        self.mem.set_f32(b + 0x40, hi.x);
+        self.mem.set_f32(b + 0x40 + 4, hi.y);
+        self.mem.set_f32(b + 0x40 + 8, hi.z);
+        let identity = self.mem.u32(ROOT_IDENTITY);
+        self.mem.set_u32(b + 0x28, b + 0x30);
+        self.mem.set_u32(b + 0x28 + 4, identity);
+        self.mem.set_u32(b + 0x20, b + 0x40);
+        self.mem.set_u32(b + 0x20 + 4, identity);
+        self.overlaps_box(b - 0xc, entity, b + 0x28, b + 0x20)
+    }
+
+    fn kernel_record(&mut self, entity: u32, record: u32) {
+        let b = self.detector_frame();
+        let identity = self.mem.u32(ROOT_IDENTITY);
+        let frame = self.transform(b - 8, entity);
+        let grid = self.collision_grid(b - 0xc, entity);
+        self.grid_ops(b - 0x10, record, grid, frame, identity);
     }
 
     fn l2coll_second_half(&mut self, detector: u32, owner: u32, other: u32) {
