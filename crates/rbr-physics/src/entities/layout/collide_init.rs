@@ -5,6 +5,7 @@ use crate::collision::layout::EVENT_SIZE;
 use crate::entities::collide;
 use crate::entities::ground::ProbeScratch;
 use crate::entities::store::EntityStore;
+use crate::math::vec::Vec4;
 use crate::mem::Mem;
 use crate::stage;
 
@@ -14,10 +15,10 @@ use crate::stage;
 pub trait CollideHost {
     /// `NTweak::CE36SubBlock::Init` (0x4f3e80) on the frame's query words (`+0x90`).
     fn init_block(&mut self);
-    /// bodyA's slot 0x120 (`CEntity::Vf120`): fills the two gate boxes `a` and `b`.
-    fn gate_boxes(&mut self, sp: u32, body: u32, a: u32, b: u32);
+    /// bodyA's slot 0x120 (`CEntity::Vf120`): the two gate boxes, each four floats.
+    fn gate_boxes(&mut self, body: u32) -> (Vec4, Vec4);
     /// The host's segment gate (0x4ff070) on `(a, b, 0)`. Non-zero when it passes.
-    fn segment_gate(&mut self, sp: u32, host: u32, a: u32, b: u32) -> u32;
+    fn segment_gate(&mut self, host: u32, a: Vec4, b: Vec4) -> u32;
     /// bodyA's slot 0x30: its transform.
     fn transform(&mut self, body: u32) -> u32;
     /// bodyA's slot 0x118: the grid's source.
@@ -119,9 +120,6 @@ impl CollideFrame {
     const ZEROS: u32 = 0x9C;
     const SCALE: u32 = 0xA4;
     const OWNER: u32 = 0xA8;
-    /// The gate boxes bodyA's slot 0x120 fills (`a`, then `b`).
-    const GATE_B: u32 = 0xB0;
-    const GATE_A: u32 = 0xC0;
     /// The query's output and the reverse query's.
     const OUT: u32 = 0xD0;
     const REVERSE: u32 = 0x150;
@@ -173,10 +171,9 @@ pub fn collide_init(host: &mut impl CollideHost, mem: &mut Mem, this: u32, body:
     let s = f.s;
     let grid = f.at(CollideFrame::GRID);
     let (point, out) = (f.at(CollideFrame::POINT), f.at(CollideFrame::OUT));
-    let (gate_a, gate_b) = (f.at(CollideFrame::GATE_A), f.at(CollideFrame::GATE_B));
     host.init_block();
-    host.gate_boxes(s - 0xC, body, gate_a, gate_b);
-    if host.segment_gate(s - 0x10, collide_host(mem), gate_a, gate_b) == 0 {
+    let (gate_a, gate_b) = host.gate_boxes(body);
+    if host.segment_gate(collide_host(mem), gate_a, gate_b) == 0 {
         return 0;
     }
     let identity = mem.u32(ROOT_IDENTITY);
@@ -206,7 +203,7 @@ pub fn collide_init(host: &mut impl CollideHost, mem: &mut Mem, this: u32, body:
     }
     if mem.u32(body + BODY_FLAGS) & collide::SECOND_PASS == 0 {
         if !hit && host.fallback_query(s - 0x10, collide_host(mem), point, out) != 0 {
-            fallback_hit(host, mem, &f, body, sink, true);
+            fallback_hit(host, mem, &f, body, sink, gate_a, gate_b, true);
             hit = true;
         }
     } else {
@@ -221,7 +218,7 @@ pub fn collide_init(host: &mut impl CollideHost, mem: &mut Mem, this: u32, body:
             mem.set_u32(f.at(CollideFrame::PAIR_INDEX), i + 1);
         }
         if !hit && host.fallback_query(s - 0x10, collide_host(mem), point, out) != 0 {
-            fallback_hit(host, mem, &f, body, sink, false);
+            fallback_hit(host, mem, &f, body, sink, gate_a, gate_b, false);
             hit = true;
         }
     }
@@ -269,7 +266,16 @@ fn compose_contact(
 /// The fallback hit (asm 0x51bf93 and 0x51c54d): the output's +0x30 float to the contact's scale, its normal to the
 /// plane, `CopyFrom` of its point, its words; without the second pass (`moved`) the point first moves against the normal
 /// by half the gate height. The contact is the point itself.
-fn fallback_hit(host: &mut impl CollideHost, mem: &mut Mem, f: &CollideFrame, body: u32, sink: u32, moved: bool) {
+fn fallback_hit(
+    host: &mut impl CollideHost,
+    mem: &mut Mem,
+    f: &CollideFrame,
+    body: u32,
+    sink: u32,
+    gate_a: Vec4,
+    gate_b: Vec4,
+    moved: bool,
+) {
     let (s, out, point) = (f.s, f.at(CollideFrame::OUT), f.at(CollideFrame::POINT));
     let scale = mem.u32(out + 0x30);
     mem.set_u32(f.at(CollideFrame::SCALE), scale);
@@ -281,9 +287,7 @@ fn fallback_hit(host: &mut impl CollideHost, mem: &mut Mem, f: &CollideFrame, bo
     host.copy_from(s - 8, f.at(CollideFrame::HIT), out);
     if moved {
         let normal = load3(mem, out + 0x10);
-        let a_z = mem.f32(f.at(CollideFrame::GATE_A) + 8);
-        let b_z = mem.f32(f.at(CollideFrame::GATE_B) + 8);
-        let moved = collide::fallback_point(load3(mem, point), normal, a_z, b_z);
+        let moved = collide::fallback_point(load3(mem, point), normal, gate_a.z, gate_b.z);
         store3(mem, point, moved);
     }
     store_query_words(mem, f);

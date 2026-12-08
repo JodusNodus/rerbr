@@ -2,6 +2,7 @@
 
 use rbr_physics::entities::layout;
 use rbr_physics::entities::layout::CollideHost;
+use rbr_physics::math::vec::Vec4;
 use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::layout::ZERO_VEC4;
 
@@ -37,12 +38,19 @@ impl CollideHost for CollideCalls<'_> {
         crate::car_body::init_sub_block(self.host, &mut self.mem, self.s + 0x90);
     }
 
-    fn gate_boxes(&mut self, sp: u32, body: u32, a: u32, b: u32) {
-        self.slot(sp, body, 0x120, &[a, b]);
+    fn gate_boxes(&mut self, body: u32) -> (Vec4, Vec4) {
+        // The gate boxes at `+0xc0` and `+0xb0` (the port's `GATE_A` and `GATE_B`).
+        let (a, b) = (self.s + 0xc0, self.s + 0xb0);
+        self.slot(self.s - 0xc, body, 0x120, &[a, b]);
+        (Vec4::load(&self.mem, a), Vec4::load(&self.mem, b))
     }
 
-    fn segment_gate(&mut self, sp: u32, host: u32, a: u32, b: u32) -> u32 {
-        self.host.call_at(sp, SEGMENT_GATE, host, &[a, b, 0]).eax
+    fn segment_gate(&mut self, host: u32, a: Vec4, b: Vec4) -> u32 {
+        // The gate boxes at `+0xc0` and `+0xb0`.
+        let (gate_a, gate_b) = (self.s + 0xc0, self.s + 0xb0);
+        a.store(&mut self.mem, gate_a);
+        b.store(&mut self.mem, gate_b);
+        self.host.call_at(self.s - 0x10, SEGMENT_GATE, host, &[gate_a, gate_b, 0]).eax
     }
 
     fn transform(&mut self, body: u32) -> u32 {
