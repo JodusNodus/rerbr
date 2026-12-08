@@ -8,7 +8,7 @@ and porting rules: [notes/physics.md](../../notes/physics.md). Checks against th
 ## Code style
 
 The crate is physics code in its own terms that produces the original's bits, not a transcription of the
-decompile. [`ngp/heat.rs`](src/ngp/heat.rs) is the reference.
+decompile. [`tyre/heat_transfer.rs`](src/tyre/heat_transfer.rs) is the reference.
 
 - Model code (a subsystem's modules outside `layout`) names physical quantities and roles: `carcass_radius`, `spin`,
   `slip_ratio`, `heat_flow_to_air`, `TyreShape`, with units in the docs. Inputs that belong together are a type.

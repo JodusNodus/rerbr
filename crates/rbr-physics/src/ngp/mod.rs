@@ -14,13 +14,9 @@ pub mod drive;
 pub mod drive_line;
 pub mod engine;
 pub mod ffb;
-pub mod heat;
-pub mod inclination;
 pub mod layout;
 pub mod material;
-pub mod outputs;
 pub mod starter;
-pub mod step_wrapper;
 pub mod tag_blend;
 
 /// NGP's sign: 0 for a zero, else -1 or 1 by the sign bit (NaN too, unlike 1.02's 0).

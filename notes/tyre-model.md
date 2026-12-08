@@ -32,7 +32,7 @@ step 8000; the sweep calls NGP's own `patch_forces`/`friction_limits` with the p
 - Temperature: `RubMyFct` 0.838 at 20 °C, 1.0 near 65-85 °C, 0.85 at 130 °C, on 0.6 sector surface + 0.4 tread
   temperature; tread 337 K on the skidpad. Stiffness does not depend on temperature.
 - Wear lowers grip (`WearFtr` 0.95-0.975 times the sector's wear); stiffness does not depend on tread depth.
-- Inclination (`ngp::inclination::grip_scale`): 1.0 at 0°, 0.95 at +5°, 0.8875 at +10°, 1.05 from -5° to -10°, on the
+- Inclination (`tyre::inclination::grip_scale`): 1.0 at 0°, 0.95 at +5°, 0.8875 at +10°, 1.05 from -5° to -10°, on the
   cornering friction table only. Camber thrust: `patch_forces` takes 0.1 of the inclination's sine off the lateral
   slip, so C_γ is 0.094-0.098 of Cα, C_γ/Fz 2.61/1.71/1.34 per rad at 2/4/6 kN (lab `camber_pressure`, 1° slip ±1°);
   the step's clamp (`grip::clamp_deflection`) holds no force while the offset slip and the sliding disagree (|α| <
@@ -1896,7 +1896,7 @@ Research (2026-11-08); raw files outside the repository, derived figures per dri
   g). The 100 m circle's limit by the front value × 1 / 0.75 / 0.5 / 0.25 / 0: gravel 0.918 / 0.924 / 0.925 / 0.935 /
   0.935 g (NGP's tyre 0.916 / 0.916 / 0.926 / 0.928 / 0.936), tarmac 1.345 / 1.361 / 1.376 / 1.382 / 1.394 (NGP's tyre
   1.312 / 1.324 / 1.337 / 1.346 / 1.355), no peak inside the range: NGP's inclination scale
-  (`ngp::inclination::grip_scale`, 1 % of grip per degree leaning in to 5°, under both tyres and in a straight line too:
+  (`tyre::inclination::grip_scale`, 1 % of grip per degree leaning in to 5°, under both tyres and in a straight line too:
   gravel's full-pedal braking +2.1 % at × 0.5) pays for camber past the 2° Michelin gives its tarmac rally tyre
   (`michelin-pressure-2024`), where the tarmac default stands. The launcher's setup page words the value as the camber
   itself (`setup_page/editor.rs`, "Negative leans the wheel's top inward").

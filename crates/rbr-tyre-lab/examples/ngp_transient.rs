@@ -43,7 +43,7 @@ use std::path::Path;
 
 use rbr_physics::fpu::{set_precision, Precision};
 use rbr_physics::mem::Mem;
-use rbr_physics::ngp::heat::{Airflow, TyreShape, TyreThermal};
+use rbr_physics::tyre::heat_transfer::{Airflow, TyreShape, TyreThermal};
 use rbr_physics::tyre::layout::{self, entries, Frame, WORDS};
 use rbr_physics::tyre::material::Material;
 use rbr_physics::tyre::model::{ForceInput, ForceOutput};

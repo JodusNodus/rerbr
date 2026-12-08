@@ -4,7 +4,7 @@ use rbr_physics::car_body::layout::slot as car_slot;
 use rbr_physics::engine_driveline::layout::EngineTuning;
 use rbr_physics::mem::Mem;
 use rbr_physics::ngp::atmosphere::Atmosphere;
-use rbr_physics::ngp::heat::{Airflow, TyreShape, TyreThermal};
+use rbr_physics::tyre::heat_transfer::{Airflow, TyreShape, TyreThermal};
 use rbr_physics::tyre::layout::{
     material_word, DEF_CARCASS_RADIUS, DEF_CARCASS_THICKNESS, DEF_DEBUG_ID, DEF_SIDEWALL_HEIGHT, DEF_TREAD_DEPTH,
     DEF_TREAD_WIDTH,

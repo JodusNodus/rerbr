@@ -69,7 +69,7 @@ one loop.
    `wheel::layout::wheel_step`: suspension geometry for the strut's travel (`wheel::layout::refresh`, model in
    `wheel::refresh`), the ground probe (`wheel::layout::ground_probe`: three rays, surface tags blended by
    `ngp::tag_blend::blend`), the tyre (`tyre::step::step`, inside NGP's speed and surface scaling
-   `ngp::step_wrapper`), then the strut (`spring_damper::layout::step`, with NGP's bump stop and rebound
+   `tyre::step_scale`), then the strut (`spring_damper::layout::step`, with NGP's bump stop and rebound
    `spring_damper::bump_stop`) and the tyre's temperature relaxation.
 7. **Collisions and contacts**, every step unless sub-stepping is set (`physics_core::pacing::contact_due`; off on
    every snapshot): `physics_core::contact_loop::collide_window` over a window of 20 steps (detect with
@@ -93,9 +93,9 @@ next step's body pass (derived from the call order, not traced word by word).
 | --- | --- | --- |
 | Tyre slip | `tyre/slip.rs` | `tyre::slip::compute_slip`, `weigh_models` (sticking against sliding), `tyre::tyres::Tyres` (the tyres' typed state) |
 | Tyre contact patch, normal force | `tyre/contact_patch.rs`, `tyre/solve.rs`, `tyre/forces.rs` | `tyre::contact_patch::contact_patch`, `tyre::forces::solve_forces` |
-| Tyre heat and wear | `tyre/heat.rs`, `tyre/relax.rs`, `ngp/heat.rs` | `tyre::heat::heat_step`, `tyre::relax::relax_sector`, `ngp::heat::TyreThermal` |
-| Grip, friction curve | `tyre/friction_curve.rs`, `tyre/friction_limits.rs`, `tyre/grip.rs`, `ngp/outputs.rs` | `tyre::friction_curve::friction_curve`, `tyre::friction_limits::friction_limits`, `tyre::grip::limit_to_friction_circle`, `ngp::outputs::friction_limits` |
-| Tyre on surface, wetness, inclination | `tyre/surface.rs`, `tyre/soil.rs`, `ngp/inclination.rs` | `tyre::surface::surface_friction`, `tyre::soil::soil_drag`, `ngp::inclination::grip_scale` |
+| Tyre heat and wear | `tyre/heat.rs`, `tyre/relax.rs`, `tyre/heat_transfer.rs` | `tyre::heat::heat_step`, `tyre::relax::relax_sector`, `tyre::heat_transfer::TyreThermal` |
+| Grip, friction curve | `tyre/friction_curve.rs`, `tyre/friction_limits.rs`, `tyre/grip.rs`, `tyre/end_slips.rs` | `tyre::friction_curve::friction_curve`, `tyre::friction_limits::friction_limits`, `tyre::grip::limit_to_friction_circle`, `tyre::end_slips::friction_limits` |
+| Tyre on surface, wetness, inclination | `tyre/surface.rs`, `tyre/soil.rs`, `tyre/inclination.rs` | `tyre::surface::surface_friction`, `tyre::soil::soil_drag`, `tyre::inclination::grip_scale` |
 | Suspension geometry | `wheel/refresh.rs`, `wheel/axes.rs` | `wheel::layout::refresh`, `wheel::layout::Wheel` (the wheels' typed state) |
 | Spring, bump stop, damper | `spring_damper/mod.rs`, `spring_damper/suspension.rs`, `spring_damper/strut.rs`, `spring_damper/bump_stop.rs` | `spring_damper::step`, `spring_damper::suspension::Suspension`, `spring_damper::strut::Struts` (the typed state), `spring_damper::bump_stop::bump_stop`, `spring_damper::bump_stop::latch` |
 | Anti-roll bars | `car_body/roll_bars.rs` | `car_body::roll_bars::update_roll_bars` |

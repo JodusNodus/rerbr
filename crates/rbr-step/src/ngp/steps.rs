@@ -16,8 +16,8 @@ use rbr_physics::ngp::diff;
 use rbr_physics::ngp::downforce::{downforce, DownforceIn, Path};
 use rbr_physics::ngp::drive;
 use rbr_physics::ngp::layout::{drive_line, material, tag_blend};
-use rbr_physics::ngp::outputs;
-use rbr_physics::ngp::step_wrapper::{self, SurfaceHeatPercent};
+use rbr_physics::tyre::end_slips as outputs;
+use rbr_physics::tyre::step_scale::{self as step_wrapper, SurfaceHeatPercent};
 use rbr_physics::store::Raw;
 use rbr_physics::tyre::layout::{self, entries};
 
@@ -293,7 +293,7 @@ pub(crate) fn curve_term(m: &mut Mem, host: &dyn Host, drive: u32, args: [u32; 5
 const WHEEL_WORKER: u32 = 0x1004_5df0;
 
 /// `0x1005b660` (thiscall on the scratch, 16 words, `ret 0x40`): NGP's wrapper of `CScratch::Step`
-/// (`rbr_physics::ngp::step_wrapper`) around the ported `Step`: [`tyre_step`].
+/// (`rbr_physics::tyre::step_scale`) around the ported `Step`: [`tyre_step`].
 pub(crate) fn step_wrapper(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     tyre_step(ctx.host, &mut ctx.mem, r.ecx, &r.stack[..16])?;
     Ok(Return::void(0, 0x40))

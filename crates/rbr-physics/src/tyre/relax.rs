@@ -4,10 +4,10 @@
 //!
 //! The order of each operation follows the original. The x87 chains round at 24 bits (`round24`); under NGP at 53.
 //! A value the original stores to memory as f32 and reloads is rounded to f32 here, too. The heat flows are NGP's
-//! (`ngp::heat`).
+//! (`tyre::heat_transfer`).
 
 use crate::fpu::round_x87;
-use crate::ngp::heat::{carcass_to_inner_air, conduction, heat_flow_to_air, sidewall_convection, TyreThermal};
+use crate::tyre::heat_transfer::{carcass_to_inner_air, conduction, heat_flow_to_air, sidewall_convection, TyreThermal};
 use crate::spring_damper::{accumulate_heat, force as gas_force, ForceTerms, HeatCapacity};
 
 /// The distance the surface's temperature gradient to the tread under it spans: 1 mm (1000 per metre).

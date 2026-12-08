@@ -1,7 +1,7 @@
 //! NGP's damper and spring wrappers with its heat steps.
 
 use rbr_physics::mem::Mem;
-use rbr_physics::ngp::heat;
+use rbr_physics::tyre::heat_transfer as heat;
 use rbr_physics::spring_damper::layout as damper_layout;
 use rbr_physics::spring_damper::suspension::{self, Environment};
 use rbr_physics::spring_damper::{StepInput, StepOutput};
