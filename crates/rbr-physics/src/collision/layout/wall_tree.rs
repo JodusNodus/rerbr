@@ -1,5 +1,6 @@
 //! Brake-wall query helpers from E33.
 
+use crate::math::vec::Vec4;
 use crate::mem::Mem;
 
 /// CBrakeWall::Vf88 (0x4e38e0) (name ours): the wall reports itself as available.
@@ -41,17 +42,20 @@ pub fn add_count(mem: &mut Mem, wall: u32, node: u32, delta: u32) {
 /// The calls `E34WallVf::VfCC` (0x4e42f0) makes: the wall's slot 12 (`Vf30`, its frame), `E33Mat34::FetchX`
 /// (0x51b6c0, thiscall on a corner with `(out, frame)`) and `CBrakeWall::QueryBox` (0x4e3f10, thiscall on the wall
 /// with `(bounds, collector)`). The implementation holds the query's entry esp and places the frame lookup where it
-/// was (`frame_sp`, an aligned frame below the entry); the fetches and the box query keep their sps.
+/// was; the fetches and the box query run at the original's stack pointer.
+///
+/// `fetch_x` is the corner's matrix row in the frame's coordinates; `query_box` takes the queried box as a value.
 pub trait WallQueryHost {
     fn frame(&mut self, wall: u32) -> u32;
-    fn fetch_x(&mut self, sp: u32, corner: u32, out: u32, frame: u32);
-    fn query_box(&mut self, sp: u32, wall: u32, bounds: u32, collector: u32) -> u32;
+    fn fetch_x(&mut self, matrix: u32, frame: u32) -> Vec4;
+    fn query_box(&mut self, wall: u32, bounds: Vec4, collector: u32) -> u32;
 }
 
-/// The call `CBrakeWall::VfF0` (0x4e3970) makes at its callee's entry stack pointer `sp`: the wall's slot 0xe8 (`VfE8`)
-/// with `(a, b, 0, out, 1)`, which fills the four vectors at `out` on a hit (eax non-zero).
+/// The call `CBrakeWall::VfF0` (0x4e3970) makes: the wall's slot 0xe8 (`VfE8`) with `(a, b)`, which answers the
+/// four vectors on a hit. The implementation holds `VfF0`'s entry esp for the sub-block init and places the call
+/// where it was.
 pub trait WallSegmentHost {
-    fn segment_hit(&mut self, sp: u32, wall: u32, a: u32, b: u32, out: u32) -> u32;
+    fn segment_hit(&mut self, wall: u32, a: u32, b: u32) -> Option<[Vec4; 4]>;
 }
 
 /// The original's call out of `E34WallVf::Raycast` (0x4e4570): the penetration signal's emit (0x4e4490, thiscall on
@@ -62,8 +66,9 @@ pub trait RaycastCalls {
     fn emit_penetration(&mut self, this: u32, out: u32);
 }
 
-/// The calls `CBrakeWall::VfE8` (0x4e3a10) makes at its callee's entry stack pointer `sp`: `E33Mat34::FetchX`
-/// (0x51b6c0) on each end point's matrix, into `out`, with the identity worker.
+/// The calls `CBrakeWall::VfE8` (0x4e3a10) makes: `E33Mat34::FetchX` (0x51b6c0) on each end point's matrix,
+/// with the identity worker. The implementation holds the segment test's entry esp and places each fetch where it
+/// was. Each fetch is the end's matrix row.
 pub trait WallEndsHost {
-    fn fetch_x(&mut self, sp: u32, matrix: u32, out: u32, worker: u32);
+    fn fetch_x(&mut self, matrix: u32, worker: u32) -> Vec4;
 }

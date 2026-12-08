@@ -7,7 +7,6 @@ use rbr_physics::collision::layout::{self};
 use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::layout::signal_emit;
 
-use super::Callees;
 use crate::entities::Op;
 use crate::rigid_body::solid_word;
 use crate::{Ctx, Decline, Host, Regs, Return, SignalCallees};
@@ -65,26 +64,44 @@ impl WallQueryHost for WallCorners<'_> {
         crate::call_or_trivial(self.host, layout::wall_box_frame(self.esp).frame_sp, target, wall, &[])
     }
 
-    fn fetch_x(&mut self, sp: u32, corner: u32, out: u32, frame: u32) {
-        crate::entities::op(self.host, sp, corner, Op::FetchX { out, arg: frame });
+    fn fetch_x(&mut self, matrix: u32, frame: u32) -> rbr_physics::math::vec::Vec4 {
+        // The fetched corner at the frame's corner slot, read back immediately; the slot sits above
+        // the fetch's stack pointer, which the call's words stay below.
+        let out = layout::wall_box_frame(self.esp).corner;
+        crate::entities::op(self.host, layout::wall_box_frame(self.esp).fetch_sp, matrix, Op::FetchX {
+            out,
+            arg: frame,
+        });
+        rbr_physics::math::vec::Vec4::load(&self.mem, out)
     }
 
-    fn query_box(&mut self, sp: u32, wall: u32, bounds: u32, collector: u32) -> u32 {
-        crate::enter_leaf(self.host, sp);
-        wall::query_box(&mut self.mem, wall, bounds, collector)
+    fn query_box(&mut self, wall: u32, bounds: rbr_physics::math::vec::Vec4, collector: u32) -> u32 {
+        let f = layout::wall_box_frame(self.esp);
+        bounds.store(&mut self.mem, f.bounds);
+        crate::enter_leaf(self.host, f.query_sp);
+        wall::query_box(&mut self.mem, wall, f.bounds, collector)
     }
 }
 
-/// CBrakeWall::VfF0's call of the wall's slot 0xe8.
+/// CBrakeWall::VfF0's call of the wall's slot 0xe8, holding `VfF0`'s entry esp: the sub-block init runs at the
+/// original's frame, and the segment hit at its stack pointer with its four-vector out below it.
 struct WallSlotE8<'a> {
     mem: Mem,
     host: &'a dyn Host,
+    esp: u32,
 }
 
 impl WallSegmentHost for WallSlotE8<'_> {
-    fn segment_hit(&mut self, sp: u32, wall: u32, a: u32, b: u32, out: u32) -> u32 {
+    fn segment_hit(&mut self, wall: u32, a: u32, b: u32) -> Option<[rbr_physics::math::vec::Vec4; 4]> {
+        use rbr_physics::math::vec::Vec4;
+        let frame = ((self.esp - 4) & !0xF) - 0x4c;
+        let (out, sp) = (frame + 0xc, frame - 0x1c);
         let target = self.mem.u32(self.mem.u32(wall) + 0xe8);
-        self.host.call_at(sp, target, wall, &[a, b, 0, out, 1]).eax
+        let hit = self.host.call_at(sp, target, wall, &[a, b, 0, out, 1]).eax;
+        if hit == 0 {
+            return None;
+        }
+        Some([Vec4::load(&self.mem, out), Vec4::load(&self.mem, out + 0x10), Vec4::load(&self.mem, out + 0x20), Vec4::load(&self.mem, out + 0x30)])
     }
 }
 
@@ -92,14 +109,26 @@ impl WallSegmentHost for WallSlotE8<'_> {
 pub(super) fn brake_wall_vf_f0(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let mut args = [0; 8];
     args.copy_from_slice(&r.stack[..8]);
-    let mut calls = WallSlotE8 { mem: ctx.mem.clone(), host: ctx.host };
-    let eax = layout::brake_wall_contact(&mut calls, &mut ctx.mem, r.ecx, args, r.esp);
+    let frame = ((r.esp - 4) & !0xF) - 0x4c;
+    rbr_physics::car_body::light::sub_block_init(&mut ctx.mem, frame + 0x2c);
+    let mut calls = WallSlotE8 { mem: ctx.mem.clone(), host: ctx.host, esp: r.esp };
+    let eax = layout::brake_wall_contact(&mut calls, &mut ctx.mem, r.ecx, args);
     Ok(Return::void(eax, 0x20))
 }
 
-impl WallEndsHost for Callees<'_> {
-    fn fetch_x(&mut self, sp: u32, matrix: u32, out: u32, worker: u32) {
-        crate::entities::op(self.0, sp, matrix, Op::FetchX { out, arg: worker });
+/// The fetches of `CBrakeWall::VfE8`, holding the segment test's entry esp: each end goes at the frame's
+/// first slot, placed at the fetch's stack pointer.
+struct EndFetches<'a> {
+    host: &'a dyn Host,
+    mem: Mem,
+    esp: u32,
+}
+
+impl WallEndsHost for EndFetches<'_> {
+    fn fetch_x(&mut self, matrix: u32, worker: u32) -> rbr_physics::math::vec::Vec4 {
+        let f = layout::wall_ends_frame(self.esp);
+        crate::entities::op(self.host, f.fetch_sp, matrix, Op::FetchX { out: f.first, arg: worker });
+        rbr_physics::math::vec::Vec4::load(&self.mem, f.first)
     }
 }
 
@@ -107,7 +136,8 @@ impl WallEndsHost for Callees<'_> {
 pub(super) fn brake_wall_vf_e8(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let mut args = [0; 5];
     args.copy_from_slice(&r.stack[..5]);
-    let eax = layout::wall_segment_hit(&mut Callees(ctx.host), &mut ctx.mem, r.ecx, args, r.esp);
+    let mut calls = EndFetches { host: ctx.host, mem: ctx.mem.clone(), esp: r.esp };
+    let eax = layout::wall_segment_hit(&mut calls, &mut ctx.mem, r.ecx, args);
     Ok(Return::void(eax, 0x14))
 }
 
@@ -116,6 +146,6 @@ pub(super) fn brake_wall_vf_e8(ctx: &mut Ctx, r: &Regs) -> Result<Return, Declin
 pub(super) fn wall_vf_cc(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [a, b, ..] = r.stack;
     let mut calls = WallCorners { mem: ctx.mem.clone(), host: ctx.host, esp: r.esp };
-    let eax = layout::query_wall_box(&mut calls, &mut ctx.mem, r.ecx, a, b, r.esp);
+    let eax = layout::query_wall_box(&mut calls, &mut ctx.mem, r.ecx, a, b);
     Ok(Return::void(eax, 8))
 }
