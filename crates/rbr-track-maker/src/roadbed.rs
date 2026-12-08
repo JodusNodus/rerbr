@@ -234,6 +234,7 @@ mod tests {
             branch: false,
             open: false,
             follows: None,
+            crosses: None,
         };
         let bed = Bed::new(&road, &line, &terrain).unwrap();
         let at = |x: f64, y: f64| bed.level(x, y, terrain(x, y).unwrap());

@@ -5398,6 +5398,7 @@ mod tests {
             branch: false,
             open: false,
             follows: None,
+            crosses: None,
         };
         let drawn = crate::sideroads::build(
             &[road],

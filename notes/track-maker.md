@@ -1128,6 +1128,14 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   running straight on at the hairpin; the user, 8 Dec 2026: "where is the road going straight?"). Over the stage ribbon its
   triangles are split in sixteen with each new vertex on the surface (`sideroads::refine`): metre rows of five columns lay
   as flat facets over the bend's twisted surface and `settle` raised them up to 0.3 m, slabs on the junction.
+- A crossing road (`Stub::crosses`, `osmroads::crossing`): another way a car drives (road or track, no driveway; the same
+  way too) leaves the line within 8 m of the stub's foot on the other side and goes on from the stub within 35°. Where the
+  road is as wide as the stage road there (to 0.5 m; a narrower lane ends at the edges) its ribbon starts on the other
+  side, 6 m from the line, and lies over the stage road's as a through road's does, kept over the stage road inside the
+  junction's paved ground; the first of two drawn roads carries it. Theux 4530 m: the lane to the farm goes on as a gravel
+  track, the survey outlines a four-way crossing and the stage ran through it unbroken (the user, 8 Dec 2026: "ours is the
+  one being broken up by another road passing through it"). Street View's frames there (12-27 m off the route) are taken
+  from the track that joins from the west, not from the stage road.
 - No verge (fringe, soil, paint) on a stage road edge that a junction's paved ground lies against (`Paved::covers` 0.6 m
   outside the edge): the mouth's mute covers a few metres, and round a hairpin the fringe ran on as a dark seam.
 - OSM furniture is moved off side roads (`osmroads::beside`, to `props::CLEARANCE` from the strip): a sign is a node of its

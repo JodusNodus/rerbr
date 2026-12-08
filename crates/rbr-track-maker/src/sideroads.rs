@@ -130,9 +130,10 @@ pub fn build(
         // Rows behind the start, enough for each flank to reach the stage road's edge.
         let back: Vec<[f64; 2]> = if r.branch {
             Vec::new()
-        } else if let Some((f, _, _, _)) = through {
+        } else if let Some(f) = through.map(|t| t.0).or(r.crosses) {
             // The road the line turns off is the junction's through road: it runs on from where the line was still
-            // on it, over the stage road's ribbon (which bends away under it), straight to its own first point.
+            // on it, over the stage road's ribbon (which bends away under it), straight to its own first point. A
+            // crossing road ([`SideRoad::crosses`]) likewise from the other side of the stage road.
             let n = (start[0] - f[0]).hypot(start[1] - f[1]).ceil().max(1.) as usize;
             (0..n).map(|k| [0, 1].map(|c| f[c] + (start[c] - f[c]) * k as f64 / n as f64)).collect()
         } else {
@@ -167,7 +168,12 @@ pub fn build(
             .map(|i| {
                 let from_start = i.saturating_sub(back.len()) as f64;
                 let to_end = (n - 1 - i) as f64;
-                let flare = flare_most * (1. - from_start / FLARE_LENGTH).max(0.).powi(2);
+                let flare = if r.crosses.is_some() && i < back.len() {
+                    // (a crossing road opens into its mouth from the far side on)
+                    flare_most * (i as f64 / back.len() as f64).powi(2)
+                } else {
+                    flare_most * (1. - from_start / FLARE_LENGTH).max(0.).powi(2)
+                };
                 let t = if r.open || ended { 0. } else { (1. - to_end / TAPER_LENGTH).max(0.) };
                 (road_width + 2. * flare) * (1. - TAPER * t * t * (3. - 2. * t))
             })
@@ -175,14 +181,16 @@ pub fn build(
         let centre = Line::new(points, width);
         let shift = Line { width: vec![r.shift; centre.points.len()], ..centre.clone() };
         let mut triangles = ribbon(&centre, &shift, grid, period);
-        if !back.is_empty() && r.follows.is_none() {
+        // (a through road and a crossing one lie over the stage road's ribbon)
+        let across = r.follows.is_some() || r.crosses.is_some();
+        if !back.is_empty() && !across {
             clip_start(&mut triangles, start, heading, line, grid);
         }
-        if r.follows.is_some() {
+        if across {
             triangles = refine(triangles, grid, over);
         }
         settle(&mut triangles, grid);
-        if r.follows.is_some() {
+        if across {
             settle(&mut triangles, over);
         }
         let d = {
@@ -190,7 +198,7 @@ pub fn build(
             let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
             [(b[0] - a[0]) / l, (b[1] - a[1]) / l]
         };
-        let behind = |p: &[f64; 3]| r.follows.is_none() && (p[0] - start[0]) * d[0] + (p[1] - start[1]) * d[1] < SINK;
+        let behind = |p: &[f64; 3]| !across && (p[0] - start[0]) * d[0] + (p[1] - start[1]) * d[1] < SINK;
         for t in &mut triangles {
             for p in &mut t.pos {
                 if behind(p) {
@@ -242,8 +250,13 @@ pub fn build(
             // Over the junction's own paved ground the ribbon is not drawn (that ground is, under it): its edges (soil,
             // a fading rim) lay across the junction as seams between slabs (Theux route 3835 m; the user, 8 Dec 2026:
             // "weird joining of road parts here").
+            // ...but for a crossing road's over the stage road: there it is the crossing road's surface that runs on.
             if let Some(ground) = &ground {
-                triangles.retain(|t| !t.pos.iter().all(|p| ground.covers(p[0], p[1])));
+                let on_stage = |t: &Triangle| {
+                    let c = [0, 1, 2].map(|k| t.pos.iter().map(|p| p[k]).sum::<f64>() / 3.);
+                    r.crosses.is_some() && over.ground(c[0], c[1], c[2]).is_some_and(|(h, _)| (h - c[2]).abs() < 1.)
+                };
+                triangles.retain(|t| on_stage(t) || !t.pos.iter().all(|p| ground.covers(p[0], p[1])));
             }
             triangles.extend(paved);
         }

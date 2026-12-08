@@ -903,13 +903,14 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     for r in &side_roads {
         let s = rbr_btb_writer::road::project(&line, [r.points[0][0], r.points[0][1], 0.]).0;
         say!(
-            "osm roads: side road at route {:.0} m: way {} {}, {:.1} m wide (shift {:+.1}), {} m long",
+            "osm roads: side road at route {:.0} m: way {} {}, {:.1} m wide (shift {:+.1}), {} m long{}",
             lo + s,
             r.way,
             r.class,
             r.width,
             r.shift,
-            r.points.len()
+            r.points.len(),
+            if r.crosses.is_some() { ", crosses the stage road" } else { "" }
         );
     }
     if guide.is_some() {

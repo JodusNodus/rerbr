@@ -165,6 +165,37 @@ pub struct Stub {
     /// The way is the road the line runs on before or after this junction: a point of it [`FOLLOWED`] m into that stretch.
     /// The side road is that road going on, with its look, width and markings.
     pub follows: Option<[f64; 2]>,
+    /// The road crosses the stage road ([`crossing`]): the point of the way it goes on as, on the other side.
+    pub crosses: Option<[f64; 2]>,
+}
+
+/// A way that goes on from a crossing is followed to this far from the line, metres; it leaves the line within
+/// [`CROSS_NEAR`] m of the stub's foot and goes on from the stub within [`CROSS_STRAIGHT`] degrees.
+const CROSS: f64 = 6.;
+const CROSS_NEAR: f64 = 8.;
+const CROSS_STRAIGHT: f64 = 35.;
+
+/// Where `stub`'s road crosses the stage road: another way a car drives (a road or a track, no driveway; the same way
+/// where OSM maps the crossing road as one) leaves the line by the stub's foot on the other side and goes straight on
+/// from the stub. That way's point [`CROSS`] m from the line.
+fn crossing(line: &Line, ways: &[Highway], stub: &Stub) -> Option<[f64; 2]> {
+    let (foot, out) = (stub.points[0], stub.points[stub.points.len().min(13) - 1]);
+    let away = [out[0] - foot[0], out[1] - foot[1]];
+    let project = |q: &[f64; 2]| rbr_btb_writer::road::project(line, [q[0], q[1], 0.]);
+    ways.iter().filter(|w| drivable(w) || (unpaved(w) && w.service.as_deref() != Some("driveway"))).find_map(|w| {
+        let pts = dense(&w.line);
+        let k = pts.iter().position(|q| (q[0] - foot[0]).hypot(q[1] - foot[1]) <= CROSS_NEAR)?;
+        [1isize, -1].into_iter().find_map(|dir| {
+            let far =
+                (1..=30).filter_map(|n| pts.get(k.checked_add_signed(dir * n)?)).find(|q| project(q).1 >= CROSS)?;
+            let (p, t) = line.sample(project(far).0);
+            let side = t[0] * (far[1] - p[1]) - t[1] * (far[0] - p[0]);
+            let on = [foot[0] - far[0], foot[1] - far[1]];
+            let cos =
+                (on[0] * away[0] + on[1] * away[1]) / on[0].hypot(on[1]).max(1e-9) / away[0].hypot(away[1]).max(1e-9);
+            (side * stub.side < 0. && cos >= CROSS_STRAIGHT.to_radians().cos()).then_some(*far)
+        })
+    })
 }
 
 /// The stage road's point [`FOLLOWED`] m before or after a junction at `s` where the line turns (by [`TURNS`] degrees or
@@ -330,9 +361,22 @@ pub fn stubs(line: &Line, ways: &[Highway]) -> Vec<Stub> {
                 let (p, t) = (line.sample(sq).0, line.sample((sq + 3.).min(line.length())).1);
                 let side = t[0] * (q[1] - p[1]) - t[1] * (q[0] - p[0]);
                 let follows = own.map(|j| pts[j]).or_else(|| if drive { None } else { straight_on(line, s, &points) });
-                out.push(Stub { drive, s, side: if side >= 0. { 1. } else { -1. }, way: i, points, follows });
+                out.push(Stub {
+                    drive,
+                    s,
+                    side: if side >= 0. { 1. } else { -1. },
+                    way: i,
+                    points,
+                    follows,
+                    crosses: None,
+                });
             }
         }
+    }
+    let crosses: Vec<Option<[f64; 2]>> =
+        out.iter().map(|s| (!s.drive && s.follows.is_none()).then(|| crossing(line, ways, s)).flatten()).collect();
+    for (s, c) in out.iter_mut().zip(crosses) {
+        s.crosses = c;
     }
     out
 }
@@ -459,6 +503,9 @@ pub struct SideRoad {
     pub open: bool,
     /// [`Stub::follows`].
     pub follows: Option<[f64; 2]>,
+    /// [`Stub::crosses`], for a road at least as wide as the stage road there: its surface runs on across the stage
+    /// road's (a narrower lane ends at the stage road's edges).
+    pub crosses: Option<[f64; 2]>,
 }
 
 /// `p` moved off `roads`: one standing within `clearance` m of a road's strip goes straight out to that distance from
@@ -493,6 +540,8 @@ const SIDE_SHIFT: f64 = 1.;
 const SIDE_SLACK: f64 = 1.5;
 /// The point cloud's strips count only where the road has left the stage road's mouth, metres from the stub's start.
 const SIDE_CLEAR: f64 = 8.;
+/// A crossing road counts as wide as the stage road when it is narrower by no more than this, metres.
+const CROSS_SLACK: f64 = 0.5;
 
 /// The stubs as side roads. Each starts where its way leaves the stage road's paved edge (`edge(s, side)`: the offset of the
 /// edge from the line, positive), joined to the foot of the junction by a straight piece when the foot lies outside it.
@@ -566,12 +615,21 @@ pub fn side_roads(
             .follows
             .map(|f| rbr_btb_writer::road::project(line, [f[0], f[1], 0.]).0)
             .map(|s| edge(s, 1.) + edge(s, -1.));
+        let width = own.unwrap_or(tag.unwrap_or(width));
+        // Of two drawn roads across one junction the first carries the crossing.
+        let crosses = st.crosses.filter(|c| {
+            width + CROSS_SLACK >= edge(st.s, 1.) + edge(st.s, -1.)
+                && !out
+                    .iter()
+                    .any(|r| r.crosses.is_some() && (r.points[0][0] - c[0]).hypot(r.points[0][1] - c[1]) < 2. * CROSS)
+        });
         out.push(SideRoad {
             follows: st.follows,
+            crosses,
             way: way.id,
             class: way.class.clone(),
             points,
-            width: own.unwrap_or(tag.unwrap_or(width)),
+            width,
             shift: if own.is_some() { 0. } else { shift },
             solid: if st.drive { 0 } else { STUB_LENGTH as usize + 1 },
             branch: false,
@@ -657,6 +715,7 @@ fn branches(line: &Line, ways: &[Highway], mut all: Vec<SideRoad>, mut used: Vec
                         branch: true,
                         open: false,
                         follows: None,
+                        crosses: None,
                     });
                 }
                 if made {
@@ -946,6 +1005,20 @@ mod tests {
     }
 
     #[test]
+    fn a_lane_that_goes_on_as_a_track_on_the_other_side_crosses_the_road_and_a_lone_one_does_not() {
+        // East along y = 0; a lane off to the south at x = 100 with a gravel track going on north, another at x = 200 alone.
+        let line = Line::new((0..=300).map(|i| [f64::from(i), 0., 0.]).collect(), vec![4.; 301]);
+        let track =
+            Highway { class: "track".into(), surface: Some("gravel".into()), ..way(3, vec![[100., 0.], [100., 40.]]) };
+        let ways = [way(1, vec![[100., 0.], [100., -60.]]), way(2, vec![[200., 0.], [200., -60.]]), track];
+        let found = stubs(&line, &ways);
+        let at = |x: f64| found.iter().find(|s| (s.s - x).abs() < 2.).unwrap_or_else(|| panic!("{found:?}"));
+        let far = at(100.).crosses.expect("a crossing");
+        assert!((far[0] - 100.).abs() < 0.5 && (far[1] - CROSS).abs() < 1.5, "{far:?}");
+        assert!(at(200.).crosses.is_none());
+    }
+
+    #[test]
     fn a_road_the_line_follows_and_turns_off_goes_on_as_a_side_road() {
         // East for 100 m on the way, then left up a lane: the way goes straight on for another 100 m.
         let points: Vec<[f64; 3]> =
@@ -1009,7 +1082,8 @@ mod tests {
         for st in spill.iter_mut().filter(|s| (56. ..=64.).contains(&s.s)) {
             st.edges = Some((-2., 7.));
         }
-        let stub = Stub { drive: false, s: 60., side: 1., way: 0, points: vec![[60., 0.]; 20], follows: None };
+        let stub =
+            Stub { drive: false, s: 60., side: 1., way: 0, points: vec![[60., 0.]; 20], follows: None, crosses: None };
         let (out, done) = assist(&spill, &samples, &ways, &[stub]);
         assert!(done.clamped >= 4);
         for st in out.iter().filter(|s| (56. ..=64.).contains(&s.s)) {
