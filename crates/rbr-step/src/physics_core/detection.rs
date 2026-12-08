@@ -5,7 +5,9 @@ use rbr_physics::math::vec::Vec4;
 use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::layout;
 use rbr_physics::physics_core::layout::detect_calls::{self as detect, PenetrationHost};
-use rbr_physics::physics_core::layout::detector_hosts::{BoxOut, CellOut, CollideHost, DetectorHost, KernelTest};
+use rbr_physics::physics_core::layout::detector_hosts::{
+    BoxOut, CellOut, CollideHost, DetectorHost, GridOps, KernelTest,
+};
 use rbr_physics::physics_core::detect::Xy;
 
 use super::slots::vslot;
@@ -160,7 +162,21 @@ impl DetectorHost for Detectors<'_> {
         self.host.call_at(sp, MIN_MAX, at, &[other, lo, hi]);
     }
 
-    fn ray_clear(&mut self, _sp: u32, at: u32) {
+    fn clear_ops(&mut self, which: GridOps) {
+        let b = self.detector_frame();
+        let at = match which {
+            GridOps::GiantOps => b + 0x40,
+            GridOps::GiantOldOps => b + 0x6f0,
+            GridOps::L1PenL2Ops => b + 0x90 + 0x30,
+            GridOps::L1CollOps => b + 0x80,
+            GridOps::L1CollOldOps => b + 0x730,
+            GridOps::L2PenOtherOps => b + 0x50,
+            GridOps::L2PenOwnerOps => b + 0x700,
+            GridOps::L2CollAOps => b + 0x10,
+            GridOps::L2CollBOps => b + 0x6c0,
+            GridOps::L2CollCOps => b + 0xd70,
+            GridOps::L2CollDOps => b + 0x1420,
+        };
         crate::collision::ray_clear_at(self.host, &mut self.mem, at);
     }
 

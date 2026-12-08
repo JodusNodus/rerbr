@@ -5,7 +5,9 @@
 use rbr_physics::math::vec::{Vec3, Vec4};
 use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::detectors::{fraction_overshoots, probe_box, step_fraction};
-use rbr_physics::physics_core::layout::detector_hosts::{BoxOut, CellOut, CollideHost, DetectorHost};
+use rbr_physics::physics_core::layout::detector_hosts::{
+    BoxOut, CellOut, CollideHost, DetectorHost, GridOps,
+};
 use rbr_physics::physics_core::layout::{self, KernelArgs};
 use rbr_physics::physics_core::detect::Xy;
 
@@ -90,8 +92,8 @@ impl DetectorHost for Script {
     fn min_max(&mut self, sp: u32, at: u32, other: u32, lo: u32, hi: u32) {
         self.call("minmax", Some(sp), &[at, other, lo, hi]);
     }
-    fn ray_clear(&mut self, sp: u32, at: u32) {
-        self.call("clear", Some(sp), &[at]);
+    fn clear_ops(&mut self, which: GridOps) {
+        self.call("clear", None, &[which as u32]);
     }
     fn cells(&mut self, lo: Xy, hi: Xy, out: CellOut) -> [u32; 4] {
         self.call(
@@ -322,7 +324,7 @@ fn giant_detector_combines_the_box_and_responds() {
     let mut host = Script::new(grid);
     layout::giant_penetration_detect(&mut mem, &mut host, det, other, ENTRY);
     let b = frame(0xda8);
-    assert_eq!(host.log.last().unwrap(), &("clear", Some(b - 4), vec![b + 0x6f0]));
+    assert_eq!(host.log.last().unwrap(), &("clear", None, vec![GridOps::GiantOldOps as u32]));
     let d0 = host.log.iter().find(|c| c.0 == "d0").unwrap();
     assert_eq!(d0, &("d0", Some(b - 0x10), vec![BODY, b + 0x18, other, 7]));
     assert_eq!((mem.u32(b + 0x10), mem.u32(b + 0x14)), (b + 0x20, other));
@@ -481,8 +483,8 @@ fn l2_penetration_responds_on_the_owner_then_on_the_other() {
     assert_eq!(at(8), (Some(b - 0x10), vec![BODY, b + 0x18, other, 9]));
     assert_eq!(at(12), (Some(b - 0x10), vec![b + 0x50, 0, 0x30, 0x30]));
     assert_eq!(at(13), (Some(b - 0x10), vec![other, b + 0x20, BODY, 9]));
-    assert_eq!(at(14), (Some(b - 4), vec![b + 0x50]));
-    assert_eq!(at(15), (Some(b - 4), vec![b + 0x700]));
+    assert_eq!(at(14), (None, vec![GridOps::L2PenOtherOps as u32]));
+    assert_eq!(at(15), (None, vec![GridOps::L2PenOwnerOps as u32]));
     assert_eq!((mem.u32(b + 0x18), mem.u32(b + 0x1c)), (b + 0x700, other));
     assert_eq!((mem.u32(b + 0x20), mem.u32(b + 0x24)), (b + 0x50, BODY));
     // The owner's response answers nonzero: no response from the other, the owner's ops are cleared.
@@ -490,7 +492,7 @@ fn l2_penetration_responds_on_the_owner_then_on_the_other() {
     host.d0_answer = 1;
     layout::l2_penetration_detect(&mut mem, &mut host, det, other, ENTRY);
     assert_eq!(host.names().len(), 10);
-    assert_eq!(host.log[9], ("clear", Some(b - 4), vec![b + 0x700]));
+    assert_eq!(host.log[9], ("clear", None, vec![GridOps::L2PenOwnerOps as u32]));
 }
 
 /// `E46L2Detector::Vf04` with both sides: `other`'s slot 0x118 answers, so the mirrored grid ops and `E45PhysBody::M4250`
@@ -535,10 +537,10 @@ fn e46_l2_runs_both_sides_in_the_original_order() {
         ("30", Some(b - 0x38)),
         ("34", Some(b - 0x38)),
         ("d4", Some(b - 0x54)),
-        ("clear", Some(b - 4)),
-        ("clear", Some(b - 4)),
-        ("clear", Some(b - 4)),
-        ("clear", Some(b - 4)),
+        ("clear", None),
+        ("clear", None),
+        ("clear", None),
+        ("clear", None),
     ];
     assert_eq!(host.log.iter().map(|c| (c.0, c.1)).collect::<Vec<_>>(), want);
     let args = |i: usize| host.log[i].2.clone();
@@ -550,8 +552,8 @@ fn e46_l2_runs_both_sides_in_the_original_order() {
     assert_eq!(args(17), vec![other, 0x30]);
     assert_eq!(args(19), vec![b + 0xd70, grid, 0x31, 0x30]);
     assert_eq!(args(22), vec![other, b + 0x10, 0x34, b + 0xd70, 0x30, BODY, 0x77, 0x78]);
-    assert_eq!(args(23), vec![b + 0xd70]);
-    assert_eq!(args(26), vec![b + 0x1420]);
+    assert_eq!(args(23), vec![GridOps::L2CollCOps as u32]);
+    assert_eq!(args(26), vec![GridOps::L2CollDOps as u32]);
 }
 
 /// `CDummyObject::Vf11C`: the centre (+0x94) and half extents (+0xa0) make the box; the original stores y and z swapped.

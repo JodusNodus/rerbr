@@ -26,6 +26,23 @@ pub enum CellOut {
     L1Coll,
     Kernel,
 }
+
+/// One grid-ops buffer of the detectors' frames (name ours). The fill (`grid_ops`) and the clear take one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum GridOps {
+    GiantOps,
+    GiantOldOps,
+    L1PenL2Ops,
+    L1CollOps,
+    L1CollOldOps,
+    L2PenOtherOps,
+    L2PenOwnerOps,
+    L2CollAOps,
+    L2CollBOps,
+    L2CollCOps,
+    L2CollDOps,
+}
 /// The calls the detectors make, each with its callee's entry stack pointer `sp`. The entity slots are virtual (the
 /// C++ names them by their vtable offset; their meanings are not all known).
 pub trait DetectorHost {
@@ -56,8 +73,8 @@ pub trait DetectorHost {
     fn grid_ops(&mut self, sp: u32, at: u32, grid: u32, frame: u32, other_frame: u32);
     /// `E33Vec4::MinMaxA` (0x4e0ae0) on the grid ops at `at`, with the other grid ops and the two outputs.
     fn min_max(&mut self, sp: u32, at: u32, other: u32, lo: u32, hi: u32);
-    /// `E38RayClear` (0x4f6740) on the grid ops at `at`.
-    fn ray_clear(&mut self, sp: u32, at: u32);
+    /// `E38RayClear` (0x4f6740) on one grid-ops buffer.
+    fn clear_ops(&mut self, which: GridOps);
     /// `E45_M40C0` (0x5240c0): the four cells of the box between `lo` and `hi` (staged through `out` slots).
     fn cells(&mut self, lo: Xy, hi: Xy, out: CellOut) -> [u32; 4];
     /// `CL2PenetrationDetector::Ctor` (0x5235b0) at `at`.

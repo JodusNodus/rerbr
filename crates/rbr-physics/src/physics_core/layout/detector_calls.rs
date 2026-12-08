@@ -2,7 +2,7 @@
 //! edge-sweep words they read and write.
 
 use super::detect_calls::L2_PENETRATION_VTABLE;
-use super::detector_hosts::{BoxOut, CellOut, DetectorHost, KernelTest};
+use super::detector_hosts::{BoxOut, CellOut, DetectorHost, GridOps, KernelTest};
 use super::globals::physics;
 use super::lists::copy_vec4;
 use super::step_forward::{STEP_NODE_NEXT_AT, STEP_SCRATCH_AT, STEP_STATE_AT};
@@ -133,8 +133,8 @@ pub fn giant_penetration_detect(mem: &mut Mem, host: &mut impl DetectorHost, thi
         let owner = mem.u32(this + 4);
         host.pair_response(b - 0x10, owner, pair, other, extra);
     }
-    host.ray_clear(b - 4, b + OPS);
-    host.ray_clear(b - 4, b + OLD_OPS);
+    host.clear_ops(GridOps::GiantOps);
+    host.clear_ops(GridOps::GiantOldOps);
 }
 
 /// `E46L1PenDetector::Vf04` (0x525a20) on the detector at `this` (+4 the scale word, +8 a word, +0xc the state) with
@@ -147,7 +147,6 @@ pub fn l1_penetration_detect(mem: &mut Mem, host: &mut impl DetectorHost, this: 
     const LO: u32 = 0x30;
     const GIANT: u32 = 0x40;
     const L2: u32 = 0x90;
-    const L2_OPS: u32 = 0x30;
     let b = detector_frame(entry, L1PEN_LOCALS);
     let grid = host.collision_grid(b - 4, other);
     if grid_disabled(mem, grid) || host.has_grid(other) == 0 {
@@ -182,7 +181,7 @@ pub fn l1_penetration_detect(mem: &mut Mem, host: &mut impl DetectorHost, this: 
         node = mem.u32(node + 0x10);
     }
     mem.set_u32(b + L2, L2_PENETRATION_VTABLE);
-    host.ray_clear(b - 4, b + L2 + L2_OPS);
+    host.clear_ops(GridOps::L1PenL2Ops);
 }
 
 /// The stack arguments of `E46_Kernel5bd0`.
@@ -383,8 +382,8 @@ pub fn l1_collision_detect(mem: &mut Mem, host: &mut impl DetectorHost, this: u3
         }
     }
     host.visit_walls(b - 8, physics(mem), l2);
-    host.ray_clear(b - 4, b + OPS);
-    host.ray_clear(b - 4, b + OLD_OPS);
+    host.clear_ops(GridOps::L1CollOps);
+    host.clear_ops(GridOps::L1CollOldOps);
 }
 
 /// `CL2PenetrationDetector::Vf04` (0x524480) on the detector at `this` (+4 its owner, +0x10 and +0x20 its box corners,
@@ -446,9 +445,9 @@ pub fn l2_penetration_detect(mem: &mut Mem, host: &mut impl DetectorHost, this: 
         host.grid_ops(b - 0x10, b + OPS_OTHER, other118, other30, pad30);
         let pair = store_pair(mem, b + PAIR_OTHER, b + OPS_OTHER, pad);
         host.pair_response(b - 0x10, other, pair, pad, mem.u32(this + 0x6e4));
-        host.ray_clear(b - 4, b + OPS_OTHER);
+        host.clear_ops(GridOps::L2PenOtherOps);
     }
-    host.ray_clear(b - 4, b + OPS_OWNER);
+    host.clear_ops(GridOps::L2PenOwnerOps);
 }
 
 /// `E45PhysBody::M4250` (0x524250, stdcall, four arguments), run inside `E46L2Detector::Vf04` on the detector at `this`
@@ -521,11 +520,11 @@ pub fn l2_collision_detect(mem: &mut Mem, host: &mut impl DetectorHost, this: u3
         let gate2 = host.collision_grid(b - 0xc, other);
         host.grid_ops(b - 0x10, b + OPS_C, gate2, inner2, b30);
         body_pair_detect(mem, host, this, other, owner, b + OPS_A, b + OPS_C, b - 0x14);
-        host.ray_clear(b - 4, b + OPS_C);
-        host.ray_clear(b - 4, b + OPS_A);
+        host.clear_ops(GridOps::L2CollCOps);
+        host.clear_ops(GridOps::L2CollAOps);
     }
-    host.ray_clear(b - 4, b + OPS_B);
-    host.ray_clear(b - 4, b + OPS_D);
+    host.clear_ops(GridOps::L2CollBOps);
+    host.clear_ops(GridOps::L2CollDOps);
 }
 
 /// `CPhysics::PenCheck` (0x526cc0) on the physics at `this`; `entry` is its entry esp. An `E46L1PenDetector` at
