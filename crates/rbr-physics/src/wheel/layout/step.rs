@@ -153,13 +153,11 @@ pub fn wheel_step<S: WheelStore>(
     // Vector helpers are pure locals (`crate::math::vec`): `clear` zeroes four lanes.
     clear_vec4().store(mem, f + 0x50);
     clear_vec4().store(mem, f + 0x40);
-    mem.set_u32(f + 0xBC, def);
-    mem.set_f32(f + 0x20, 0.0);
-    mem.set_f32(f + 0x2C, 0.0);
+    // Slice B1: the head slots that only feed value calls are locals (`reaction`, `sticking`, `damage_t`); the dead
+    // `+0xBC` def word and the unread `+0x1C` travel word go with no replacement.
     let strut = this + STRUT;
     let name = calls.strut_name(strut);
     let low = mem.f32(name + STRUT_INNER_BUMP_POS) - TRAVEL_LOW_MARGIN;
-    mem.set_f32(f + 0x7C, low);
     let name = calls.strut_name(strut);
     let travel_old = mem.f32(this + STRUT_LENGTH);
     let high = mem.f32(name + STRUT_OUTER_BUMP_POS) + TRAVEL_HIGH_MARGIN;
@@ -172,7 +170,6 @@ pub fn wheel_step<S: WheelStore>(
     } else {
         low
     };
-    mem.set_f32(f + 0x1C, travel);
     calls.set_dirty(this + STRUT_TWEAK);
     mem.set_f32(this + STRUT_LENGTH, travel);
     calls.refresh(this, mem.f32(this + STRUT_LENGTH));
@@ -211,7 +208,7 @@ pub fn wheel_step<S: WheelStore>(
     // The ground probe, when the world's flag is set and it finds a contact.
     let world = mem.u32(car_layout::WORLD);
     let probe_flags = mem.u32(world + WORLD_DEF);
-    mem.set_f32(f + 0x7C, 0.0);
+    let (reaction, sticking, damage_t);
     let ground = if mem.u32(probe_flags + DEF_FLAGS) & FLAG_PROBE != 0 {
         let probe = calls.ground_probe(this);
         probe.point.store(mem, f + 0x130);
@@ -221,8 +218,9 @@ pub fn wheel_step<S: WheelStore>(
         0
     };
     if ground != 0 {
-        ground_contact(mem, calls, this, dt, f, car);
+        (reaction, sticking, damage_t) = ground_contact(mem, calls, this, dt, f, car);
     } else {
+        (reaction, sticking, damage_t) = (0.0, 0.0, 0.0);
         mem.set(this, slot::on_ground, 0);
         mem.set_f32(f + 0x34, 0.0);
         clear_vec4().store(mem, f + 0xD0);
@@ -230,7 +228,7 @@ pub fn wheel_step<S: WheelStore>(
         calls.set_penetration_depth(this + TYRE_SCRATCH, 0.0);
         calls.set_tyre_active(this + TYRE_SCRATCH, 0);
     }
-    spring_and_slip(mem, calls, this, dt, f, car, def, slip);
+    spring_and_slip(mem, calls, this, dt, f, car, def, slip, reaction, sticking, damage_t);
 }
 
 /// The car's vtable slot 12, then `pair_walk` on its result with the same three (the asm leaves them on the stack
@@ -243,8 +241,16 @@ fn car_walk<S: WheelStore>(mem: &mut S, calls: &mut impl StepCalls, car: u32, a:
     mem.set_solid_vec4(c, out);
 }
 
-/// The branch of `wheel_step` with a ground contact (`M3D520` returned 1): the contact's frame and its force.
-fn ground_contact<S: WheelStore>(mem: &mut S, calls: &mut impl StepCalls, this: u32, dt: f32, f: u32, car: u32) {
+/// The branch of `wheel_step` with a ground contact (`M3D520` returned 1): the contact's frame and its force. Returns
+/// the tyre's reaction and sticking load with the damage dot `t` (the old `+0x20`, `+0x2C` and `+0x7C` words).
+fn ground_contact<S: WheelStore>(
+    mem: &mut S,
+    calls: &mut impl StepCalls,
+    this: u32,
+    dt: f32,
+    f: u32,
+    car: u32,
+) -> (f32, f32, f32) {
     mem.set(this, slot::on_ground, 1);
     calls.to_world(car, this).store(mem, f + 0x1C0);
     let g = mem.u32(ROOT_IDENTITY);
@@ -324,16 +330,15 @@ fn ground_contact<S: WheelStore>(mem: &mut S, calls: &mut impl StepCalls, this: 
     let out = calls.tyre_step(this + TYRE_SCRATCH, args);
     out.force.store(mem, f + 0x1B0);
     out.torque.store(mem, f + 0x1A0);
-    mem.set_f32(f + 0x20, out.reaction_torque);
+    let reaction = out.reaction_torque;
+    let mut sticking = 0.0;
     if let Some(load) = out.sticking_load {
-        mem.set_f32(f + 0x2C, load);
+        sticking = load;
     }
     if let Some(block) = &out.block {
         crate::tyre::layout::store_output_block(mem.mem_mut(), f + 0x1E0, block);
     }
-    calls
-        .edge_forces(this, Vec4::load(mem, f + 0x1B0), Vec4::load(mem, f + 0x1A0), mem.f32(f + 0x20))
-        .store(mem, f + 0x1B0);
+    calls.edge_forces(this, Vec4::load(mem, f + 0x1B0), Vec4::load(mem, f + 0x1A0), reaction).store(mem, f + 0x1B0);
     mem.set_u32(f + 0x1E0, mem.u32(this + WHEEL_INDEX));
     Vec4::load(mem, f + 0x140).store(mem, f + 0x220); // `copy` takes four lanes.
     let tag_1 = mem.u32(this + LAST_TAG_1);
@@ -360,7 +365,6 @@ fn ground_contact<S: WheelStore>(mem: &mut S, calls: &mut impl StepCalls, this: 
     let t = mem.f32(f + 0x98) * mem.f32(f + 0x128)
         + mem.f32(f + 0x94) * mem.f32(f + 0x124)
         + mem.f32(f + 0x90) * mem.f32(f + 0x120);
-    mem.set_f32(f + 0x7C, t);
     let knuckle = this + NEG_KNUCKLE_Z;
     let x1 = mem.f32(knuckle + 8) * mem.f32(f + 0xD8);
     let x2 = mem.f32(knuckle + 4) * mem.f32(f + 0xD4) + x1;
@@ -388,6 +392,7 @@ fn ground_contact<S: WheelStore>(mem: &mut S, calls: &mut impl StepCalls, this: 
     let v = mem.f32(f + 0x48) + mem.f32(f + 0x98);
     mem.set_f32(f + 0x48, v);
     calls.set_penetration_depth(this + TYRE_SCRATCH, mem.get(this, slot::speed_scale));
+    (reaction, sticking, t)
 }
 
 /// The common tail of `wheel_step`: the strut's spring, the force and its slip, the car's side forces, the damage, and
@@ -401,6 +406,9 @@ fn spring_and_slip<S: WheelStore>(
     car: u32,
     def: u32,
     slip: [f32; 3],
+    reaction: f32,
+    sticking: f32,
+    damage_t: f32,
 ) {
     let round24 = round_x87;
     let [slip_lo, slip_hi, slip_k] = slip;
@@ -546,7 +554,7 @@ fn spring_and_slip<S: WheelStore>(
             calls.deform_top_mount(this);
             mem.set(this, slot::damage_changed, 1);
         }
-        let v = mem.f32(damage + DAMAGE_FACTOR) * mem.f32(f + 0x7C);
+        let v = mem.f32(damage + DAMAGE_FACTOR) * damage_t;
         calls.apply_hub_torque(this, v);
         let axle = this + AXLE;
         let s = mem.f32(axle + 8) * mem.f32(f + 0x58) + mem.f32(axle + 4) * mem.f32(f + 0x54);
@@ -564,7 +572,7 @@ fn spring_and_slip<S: WheelStore>(
             mem.set(this, slot::damage_changed, 1);
         }
     }
-    calls.set_drive_pair(car, mem.u32(this + WHEEL_INDEX), mem.f32(f + 0x20), mem.f32(f + 0x2C));
+    calls.set_drive_pair(car, mem.u32(this + WHEEL_INDEX), reaction, sticking);
 
     let v = mem.f32(this + STRUT_LENGTH) - mem.f32(damage + DAMAGE_TOP_MOUNT_UP) * mem.def_f32(def, DEF_MAX_DEFORM_UP);
     calls.set_roll_bar_cell(car, mem.def_u32(def, DEF_ANTI_ROLL_BAR_ID), mem.def_u32(def, DEF_ANTI_ROLL_BAR_SLOT), v);
