@@ -83,17 +83,10 @@ impl Models {
 
     /// `run` with the set model's forces for the tyre at `tyre` (`None` without one), the input's surface classes and
     /// blend `surface` (`ForceInput::surface_classes`, which NGP's step leaves unknown).
-    pub(crate) fn with_tyre<T>(
-        &self,
-        tyre: u32,
-        surface: ([u32; 2], f32),
-        run: impl FnOnce(Option<Forces>) -> T,
-    ) -> T {
+    pub(crate) fn with_tyre<T>(&self, tyre: u32, surface: ([u32; 2], f32), run: impl FnOnce(Option<Forces>) -> T) -> T {
         let (surface_classes, surface_blend) = surface;
         match &mut *self.tyre.borrow_mut() {
-            Some(m) => {
-                run(Some(&mut |x| m.forces(tyre, &ForceInput { surface_classes, surface_blend, ..*x })))
-            }
+            Some(m) => run(Some(&mut |x| m.forces(tyre, &ForceInput { surface_classes, surface_blend, ..*x }))),
             None => run(None),
         }
     }
@@ -159,8 +152,7 @@ mod tests {
         models.set_aero("wings+downforce").unwrap();
         assert_eq!(models.model().unwrap().factors(30.0, 30.0, 3700.0, 0.9725), (DOWNFORCE, DOWNFORCE, wings));
         models.set_aero("downforce+yaw").unwrap();
-        let (slid, rear, _) =
-            models.model().unwrap().factors(30.0 * 10f32.to_radians().cos(), 30.0, 3700.0, 0.9725);
+        let (slid, rear, _) = models.model().unwrap().factors(30.0 * 10f32.to_radians().cos(), 30.0, 3700.0, 0.9725);
         assert_eq!((slid, rear), (front * DOWNFORCE, DOWNFORCE));
         assert!(models.set_aero("wing").is_err());
         models.set_aero("ngp").unwrap();

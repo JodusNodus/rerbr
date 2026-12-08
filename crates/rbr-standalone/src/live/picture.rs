@@ -173,6 +173,7 @@ pub fn damper_frame(mem: &Mem, events: &[(u32, DamperSignal)]) -> ([[u32; DAMPER
 }
 
 impl Picture {
+    #[allow(clippy::too_many_arguments)]
     pub fn of(
         mem: &Mem,
         race: RaceHud,
