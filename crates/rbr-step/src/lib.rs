@@ -482,7 +482,7 @@ pub(crate) mod tests {
             ("graph", 2),
             ("ngp", 21),
             ("ntweak", 4),
-            ("physics_core", 38),
+            ("physics_core", 37),
             ("rigid-body", 46),
             ("spring_damper", 4),
             ("timekeeper", 1),
