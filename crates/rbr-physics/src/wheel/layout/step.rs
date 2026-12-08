@@ -203,7 +203,7 @@ pub fn wheel_step<S: WheelStore>(
     // The ground probe, when the world's flag is set and it finds a contact.
     let world = mem.u32(car_layout::WORLD);
     let probe_flags = mem.u32(world + WORLD_DEF);
-    let (reaction, sticking, damage_t, knuckle_dot);
+    let (reaction, sticking, damage_t, knuckle_dot, knuckle_world);
     let (ground, contact_point, contact_normal) = if mem.u32(probe_flags + DEF_FLAGS) & FLAG_PROBE != 0 {
         let probe = calls.ground_probe(this);
         (probe.hit, probe.point, probe.normal)
@@ -211,7 +211,7 @@ pub fn wheel_step<S: WheelStore>(
         (0, Vec4::default(), Vec4::default())
     };
     if ground != 0 {
-        (reaction, sticking, damage_t, knuckle_dot) = ground_contact(
+        (reaction, sticking, damage_t, knuckle_dot, knuckle_world) = ground_contact(
             mem,
             calls,
             this,
@@ -225,7 +225,8 @@ pub fn wheel_step<S: WheelStore>(
             &mut hub_torque,
         );
     } else {
-        (reaction, sticking, damage_t, knuckle_dot) = (0.0, 0.0, 0.0, 0.0);
+        // Off the ground the contact vectors stay zero; the steer hook reads them but never runs in production.
+        (reaction, sticking, damage_t, knuckle_dot, knuckle_world) = (0.0, 0.0, 0.0, 0.0, Vec4::default());
         mem.set(this, slot::on_ground, 0);
         mem.set_f32(f + 0x34, 0.0);
         clear_vec4().store(mem, f + 0xD0);
@@ -238,7 +239,6 @@ pub fn wheel_step<S: WheelStore>(
         calls,
         this,
         dt,
-        f,
         car,
         def,
         slip,
@@ -248,6 +248,8 @@ pub fn wheel_step<S: WheelStore>(
         knuckle_dot,
         &mut hub_force,
         &mut hub_torque,
+        knuckle_world,
+        contact_normal,
     );
 }
 
@@ -275,7 +277,7 @@ fn ground_contact<S: WheelStore>(
     contact_normal: Vec4,
     hub_force: &mut Vec4,
     hub_torque: &mut Vec4,
-) -> (f32, f32, f32, f32) {
+) -> (f32, f32, f32, f32, Vec4) {
     mem.set(this, slot::on_ground, 1);
     let knuckle_world = calls.to_world(car, this);
     let g = mem.u32(ROOT_IDENTITY);
@@ -382,7 +384,7 @@ fn ground_contact<S: WheelStore>(
     hub_torque.y = hub_torque.y + torque_walk.y;
     hub_torque.z = hub_torque.z + torque_walk.z;
     calls.set_penetration_depth(this + TYRE_SCRATCH, mem.get(this, slot::speed_scale));
-    (reaction, sticking, t, x3)
+    (reaction, sticking, t, x3, knuckle_world)
 }
 
 /// The common tail of `wheel_step`: the strut's spring, the force and its slip, the car's side forces, the damage, and
@@ -393,7 +395,6 @@ fn spring_and_slip<S: WheelStore>(
     calls: &mut impl StepCalls,
     this: u32,
     dt: f32,
-    f: u32,
     car: u32,
     def: u32,
     slip: [f32; 3],
@@ -403,6 +404,8 @@ fn spring_and_slip<S: WheelStore>(
     knuckle_dot: f32,
     hub_force: &mut Vec4,
     hub_torque: &mut Vec4,
+    knuckle_world: Vec4,
+    contact_normal: Vec4,
 ) {
     let round24 = round_x87;
     let [slip_lo, slip_hi, slip_k] = slip;
@@ -478,8 +481,8 @@ fn spring_and_slip<S: WheelStore>(
                 arm: [arm.x, arm.y, arm.z],
                 strut_dir: [dir.x, dir.y, dir.z],
                 axle: [frame3(this + AXLE), frame3(this + WORLD_AXLE)],
-                travel: [frame3(this + NEG_KNUCKLE_Z), frame3(f + 0x1C0)],
-                normal: frame3(f + 0x140),
+                travel: [frame3(this + NEG_KNUCKLE_Z), [knuckle_world.x, knuckle_world.y, knuckle_world.z]],
+                normal: [contact_normal.x, contact_normal.y, contact_normal.z],
                 gain: mem.get(this, slot::inv_arm) * mem.get(this, slot::inv_rack),
                 added: v,
             }
