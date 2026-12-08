@@ -140,6 +140,10 @@ impl Host for Frame<'_> {
         self.host.emit_damper(strut, signal);
     }
 
+    fn models(&self) -> Option<&crate::ngp::Models> {
+        self.host.models()
+    }
+
     fn typed(&self) -> std::cell::Ref<'_, rbr_physics::store::typed::Typed> {
         self.host.typed()
     }

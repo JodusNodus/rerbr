@@ -927,7 +927,7 @@ fn the_engine_model_reads_the_car_s_engine_and_its_torque_drives() {
         let seen = Seen::default();
         let mut live = boot();
         let governor = Governor { idle: params.idle_speed, top: 0.6 * params.rev_limit, seen: seen.clone() };
-        rbr_step::ngp::set_engine_model(Some(Box::new(governor)));
+        live.playback.runner.models.set_engine(Some(Box::new(governor)));
         let throttle = QuantizedControl { throttle: 255, ..QuantizedControl::default() };
         let mut answers = Vec::new();
         for k in 0..n {
@@ -941,7 +941,7 @@ fn the_engine_model_reads_the_car_s_engine_and_its_torque_drives() {
             let want = rbr_physics::engine_driveline::drive_step::ratio_input(f64::from(torque));
             assert_eq!(taken.to_bits(), want.to_bits(), "step {k}: the drive took {taken} for {torque} N·m");
         }
-        rbr_step::ngp::set_engine_model(None);
+        live.playback.runner.models.set_engine(None);
         let seen = seen.lock().unwrap();
         let temperatures: std::collections::BTreeSet<u32> =
             seen.iter().map(|(i, _)| i.engine_temperature.to_bits()).collect();
@@ -1035,12 +1035,12 @@ fn snd1_s_turbo_words_follow_a_model_and_are_the_engine_s_without_one() {
         let governor = Governor { idle: params.idle_speed, top: 0.6 * params.rev_limit, seen: Seen::default() };
         let model = rbr_engine::Model::telemetry(&Turbo(Governor { seen: Seen::default(), ..governor }));
         let mut live = boot();
-        rbr_step::ngp::set_engine_model(Some(Box::new(Turbo(governor))));
+        live.playback.runner.models.set_engine(Some(Box::new(Turbo(governor))));
         drive(&mut live, &|sent, mut state| {
             super::picture::model_turbo(&mut state, &model);
             assert_eq!(sent.engine, state.engine);
         });
-        rbr_step::ngp::set_engine_model(None);
+        live.playback.runner.models.set_engine(None);
     });
 }
 

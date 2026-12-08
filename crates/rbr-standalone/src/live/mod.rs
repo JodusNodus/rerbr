@@ -676,6 +676,7 @@ impl<'a> Live<'a> {
             &tyres,
             &self.detach,
             dampers,
+            self.playback.runner.models.engine_telemetry(),
         );
         let runner = &self.playback.runner;
         self.last.sound =

@@ -131,7 +131,7 @@ pub fn fit_physics(playback: &Playback, profile: Profile, car: &rbr_engine::Car)
         "ngp" => None,
         name => rbr_engine::model(name, &layout::engine_params(playback, car.clone()))?,
     };
-    rbr_step::ngp::set_engine_model(engine);
+    playback.runner.models.set_engine(engine);
     let tyre = match profile.tyre {
         _ if !ngp => None,
         "ngp" => None,

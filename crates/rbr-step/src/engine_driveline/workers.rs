@@ -83,7 +83,7 @@ struct Gear<'a> {
 
 impl GearHost for Gear<'_> {
     fn clutch_holds_only_with_capacity(&self) -> bool {
-        crate::ngp::engine_model_is_set()
+        self.host.models().is_some_and(|m| m.engine_is_set())
     }
 
     fn car_signal_word(&mut self, car: u32) -> u32 {

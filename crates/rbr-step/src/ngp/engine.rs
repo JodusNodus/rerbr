@@ -10,7 +10,7 @@ use crate::engine_driveline::{on_drive_in, on_engine};
 use crate::{Ctx, Decline, Host, Regs, Return};
 
 use super::address::{at, WALL_CLOCK};
-use super::engine_model;
+
 use super::f;
 use super::steps::apply_atmosphere;
 
@@ -76,7 +76,7 @@ pub(crate) const OPERATOR_NEW: u32 = 0x1011_fe32;
 /// NGP's emit wrapper ([`engine_dies`]). Declines (before any writes) when the speed ring would grow its map, or for
 /// an idle table of another class: neither occurs (`notes/ngp.md`, "Unreachable guards"). A block the ring's new entry
 /// needs is allocated first, through NGP's `operator new`, as `push_back` does. With an engine model set on the
-/// thread ([`engine_model`]) the running engine's torque is the model's as it gives it: NGP's division by 1.05 is its
+/// ([`super::Models`]) the running engine's torque is the model's as it gives it: NGP's division by 1.05 is its
 /// formula's, and the car files' torque is the crank's (`notes/engine-model.md`, In game).
 pub(crate) fn engine_wrapper(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let engine = r.ecx;
@@ -148,7 +148,7 @@ pub(crate) fn engine_wrapper(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline>
             damage_b: m.f32(health_at + 0x60),
         },
     };
-    if engine_model::is_set() {
+    if ctx.host.models().is_some_and(|m| m.engine_is_set()) {
         // Ours, experimental: the model's torque in place of NGP's formula. NGP's stall history moves as the formula
         // moves it (under the idle model only) and gives the model the stall.
         let history = i.modes & ngp_engine::IDLE_MODEL_MODE != 0 && i.has_idle_table;
@@ -170,7 +170,7 @@ pub(crate) fn engine_wrapper(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline>
             stalled,
             engine_temperature,
         };
-        let v = engine_model::torque(&input).expect("a model is set");
+        let v = ctx.host.models().and_then(|m| m.torque(&input)).expect("a model is set");
         return Ok(Return::float(f64::from(v), 8));
     }
     // The table's two vectors (begin, end), read at knot slots as the lookup asks (`ngp_engine::idle_table_lookup`).

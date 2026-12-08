@@ -181,6 +181,8 @@ pub struct Runner {
     captures: Watch,
     /// NGP.dll's base in this image, 0 without NGP: the runs see it through [`crate::ngp::Scope`].
     pub ngp_base: u32,
+    /// The experimental physics models (ours) the runs step: one value, no hidden per-thread state.
+    pub models: crate::ngp::Models,
     /// The typed state from the first step on, held across steps: a step runs on it without a lift, [`Runner::image`]
     /// lowers it when it changed, [`Runner::image_mut`] lowers and drops it.
     held: RefCell<Option<Typed>>,
@@ -255,6 +257,7 @@ impl Runner {
             keep_tyre_particles: false,
             keep_steer_torques: false,
             steer_torques: RefCell::default(),
+            models: crate::ngp::Models::default(),
             captures: Watch::default(),
             ngp_base: 0,
             held: RefCell::default(),
@@ -979,6 +982,10 @@ impl Host for Runner {
 
     fn emit_damper(&self, strut: u32, signal: rbr_physics::spring_damper::DamperSignal) {
         self.captures.push_damper(strut, signal);
+    }
+
+    fn models(&self) -> Option<&crate::ngp::Models> {
+        Some(&self.models)
     }
 
     fn typed(&self) -> Ref<'_, Typed> {

@@ -164,6 +164,7 @@ impl<'a> Live<'a> {
             &[],
             detach,
             dampers,
+            playback.runner.models.engine_telemetry(),
         );
         let track = stage.track_values.clone();
         // The countdown's frames repeat this one: its dash is the car's as it stands (not an empty record, whose
@@ -241,7 +242,7 @@ impl<'a> Live<'a> {
         self.playback.runner.restore(&self.initial);
         self.game = self.initial_game.clone();
         // The models' state is their own, not in the memory: back to the stage start's, the car's calibration kept.
-        rbr_step::ngp::restart_engine_model();
+        self.playback.runner.models.restart_engine();
         rbr_step::ngp::restart_tyre_model();
         self.school.clone_from(&self.initial_school);
         self.laps.clone_from(&self.initial_laps);

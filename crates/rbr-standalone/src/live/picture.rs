@@ -181,6 +181,7 @@ impl Picture {
         tyres: &[[u8; PAYLOAD_BYTES]],
         detach: &[(u32, u32)],
         dampers: ([[u32; DAMPER_WORDS]; 4], [f32; 4]),
+        engine: Option<rbr_engine::Telemetry>,
     ) -> Self {
         let car = mem.u32(CAR_PTR);
         let hud = Hud {
@@ -217,7 +218,7 @@ impl Picture {
                         mem.try_read(at, 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
                     })
                 };
-                if let Some(model) = rbr_step::ngp::engine_model_telemetry() {
+                if let Some(model) = engine {
                     model_turbo(&mut sound, &model);
                 }
                 // The frame's damper payloads: the reset's emitted words, or the memory words where no reset ran.
