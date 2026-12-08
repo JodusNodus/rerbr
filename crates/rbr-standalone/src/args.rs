@@ -253,17 +253,20 @@ pub const USAGE: &str = "usage: rbr-standalone --recording X --stage NAME --boot
        -h, --help prints this text";
 
 pub fn args() -> Result<Args, String> {
-    parse(std::env::args().skip(1))
+    let env = |name| std::env::var_os(name).map(PathBuf::from);
+    parse(std::env::args().skip(1), env("RBR_DATA"), env("RBR_RSF"))
 }
 
-/// `args()` of `argv`: the command line as `Args`.
-fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
+/// `args()` of `argv`: the command line as `Args`, with the environment's `RBR_DATA` and `RBR_RSF`.
+fn parse(
+    mut it: impl Iterator<Item = String>,
+    mut data: Option<PathBuf>,
+    mut rsf_root: Option<PathBuf>,
+) -> Result<Args, String> {
     // The command line so far; the stage, the data and the championship options are computed below.
     let mut args = Args { steps: 30, ..Args::default() };
     let mut stage: Option<String> = None;
     let (mut stage_dir, mut rsf_stage): (Option<PathBuf>, Option<u32>) = (None, None);
-    let mut rsf_root = std::env::var_os("RBR_RSF").map(PathBuf::from);
-    let mut data = std::env::var_os("RBR_DATA").map(PathBuf::from);
     let (mut skill, mut championship_damage): (Option<Skill>, Option<DamageLevel>) = (None, None);
     let mut false_starts: Option<u8> = None;
     let mut ffb_settings: Option<rbr_gameplay::ffb::Settings> = None;
@@ -780,8 +783,6 @@ fn clock_time(value: &str) -> Option<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::ffi::OsString;
-    use std::sync::Mutex;
 
     #[test]
     fn a_start_time_reads_hours_and_minutes() {
@@ -789,46 +790,9 @@ mod tests {
         assert_eq!([clock_time("24:00"), clock_time("9:60"), clock_time("936")], [None; 3]);
     }
 
-    /// `RBR_DATA`/`RBR_RSF` held at `data`/`rsf` for the call, restored after.
-    static ENV_LOCK: Mutex<()> = Mutex::new(());
-
-    struct EnvGuard {
-        data: Option<OsString>,
-        rsf: Option<OsString>,
-    }
-
-    impl EnvGuard {
-        fn hold(data: Option<&str>, rsf: Option<&str>) -> Self {
-            let guard = EnvGuard { data: std::env::var_os("RBR_DATA"), rsf: std::env::var_os("RBR_RSF") };
-            match data {
-                Some(v) => std::env::set_var("RBR_DATA", v),
-                None => std::env::remove_var("RBR_DATA"),
-            }
-            match rsf {
-                Some(v) => std::env::set_var("RBR_RSF", v),
-                None => std::env::remove_var("RBR_RSF"),
-            }
-            guard
-        }
-    }
-
-    impl Drop for EnvGuard {
-        fn drop(&mut self) {
-            match self.data.take() {
-                Some(v) => std::env::set_var("RBR_DATA", v),
-                None => std::env::remove_var("RBR_DATA"),
-            }
-            match self.rsf.take() {
-                Some(v) => std::env::set_var("RBR_RSF", v),
-                None => std::env::remove_var("RBR_RSF"),
-            }
-        }
-    }
-
+    /// `parse` of `argv` with `RBR_DATA` at `data` and `RBR_RSF` at `rsf`.
     fn run(argv: &[&str], data: Option<&str>, rsf: Option<&str>) -> Result<Args, String> {
-        let _lock = ENV_LOCK.lock().unwrap();
-        let _env = EnvGuard::hold(data, rsf);
-        parse(argv.iter().map(|s| s.to_string()))
+        parse(argv.iter().map(|s| s.to_string()), data.map(PathBuf::from), rsf.map(PathBuf::from))
     }
 
     /// `run` of a whitespace-separated command line (no value holds a space).

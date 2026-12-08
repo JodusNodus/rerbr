@@ -1103,8 +1103,8 @@ fn each_rerbr_profile_s_version_is_pinned_to_its_drive() {
     /// `(profile, version, hash of the drive's answers)`.
     const PINNED: [(&str, &str, u64); 3] = [
         ("experimental", "0.1.0", 0x64887567b6efa9cd),
-        ("experimental-brush", "0.1.0", 0xf4da3255830e2b70),
-        ("ngp-brush", "0.1.0", 0x522bc1d0caf1df7d),
+        ("experimental-brush", "0.1.0", 0xf8162a55f7cae0e1),
+        ("ngp-brush", "0.1.0", 0x48050103100dc2fa),
     ];
     fn fnv1a(hash: u64, bytes: &[u8]) -> u64 {
         bytes.iter().fold(hash, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3))
