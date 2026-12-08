@@ -25,6 +25,13 @@ pub enum Class {
 const CLASSES: [Class; OPEN] = [Class::Meadow, Class::Crop, Class::Plough, Class::Lawn, Class::Yard];
 /// Texels with no class (under the paved strip and its margin): the verge classes' own, taken as meadow.
 const NONE: u8 = 255;
+/// Texels a yard grows over the road's shoulder and edge band to reach the asphalt ([`Map::settle`]).
+const YARD_REACH: usize = 3;
+/// A drive ([`Map::drives`]): bare ground of [`DRIVE_AREA`] texels, gone after [`DRIVE_WIDE`] rounds of taking its rim
+/// off (no wider than twice that, metres); it is at a house when it comes within [`HOUSING`] m of a dwelling.
+const HOUSING: f64 = 6.;
+const DRIVE_AREA: std::ops::RangeInclusive<usize> = 6..=1500;
+const DRIVE_WIDE: usize = 6;
 /// The colour the meadow and lawn tints keep (their luminance stays): at full colour the ground read B/R 0.52 against
 /// Crequy's fields at about 0.7, chroma 53 against 36.
 const OLIVE_KEEP: f32 = 0.35;
@@ -56,6 +63,15 @@ pub fn from_colour([r, g, b]: [f32; 3]) -> Class {
     }
 }
 
+/// Whether this colour (the orthophoto over 3 m) is bare ground: gravel, paving, dry soil. Not the grass's green, not
+/// shade, not saturated. A gravel drive (Theux route 2441 m: 142 135 126) and a stubble field (1239 m: 145 136 123)
+/// are one colour: what tells them apart is their shape and the house beside them ([`Map::drives`]).
+fn bare([r, g, b]: [f32; 3]) -> bool {
+    let (most, least) = (r.max(g).max(b), r.min(g).min(b));
+    let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    !(g >= r * 1.03 && g >= b * 1.10) && (115. ..215.).contains(&luma) && (most - least) / most.max(1.) < 0.14
+}
+
 /// The class a texel takes from its zone and its picture.
 fn decide(zone: Option<Zone>, colour: Class) -> Class {
     match (zone, colour) {
@@ -74,6 +90,9 @@ struct Tile {
     colour: Vec<u8>,
     zone: Vec<u8>,
     class: Vec<u8>,
+    /// The texel's own picture is bare ground ([`bare`]), and a dwelling stands within [`HOUSING`] m of it.
+    bare: Vec<bool>,
+    housing: Vec<bool>,
     /// The field (plough or crop, 1 + index into [`Map::fields`]) a texel belongs to, 0 for none.
     field: Vec<u32>,
     /// The open classes' shares on a coarse grid ([`SOFT_CELL`] m), blurred over [`SOFT_BLUR`] m across tiles
@@ -99,11 +118,13 @@ pub struct Field {
 pub struct Map {
     tiles: HashMap<(i64, i64), Tile>,
     fields: Vec<Field>,
+    /// The drives found ([`Map::drives`]) and their texels.
+    pub drives: (usize, usize),
 }
 
 impl Map {
     pub fn new() -> Map {
-        Map { tiles: HashMap::new(), fields: Vec::new() }
+        Map { tiles: HashMap::new(), fields: Vec::new(), drives: (0, 0) }
     }
 
     /// Adds the near tile `cell` from its picture (`w` x `h` RGBA rows from the north over the `side` metres square at
@@ -152,11 +173,23 @@ impl Map {
             colour: vec![NONE; SIDE * SIDE],
             zone: vec![0; SIDE * SIDE],
             class: vec![NONE; SIDE * SIDE],
+            bare: vec![false; SIDE * SIDE],
+            housing: vec![false; SIDE * SIDE],
             field: vec![0; SIDE * SIDE],
             soft: Vec::new(),
         });
         for ty in 0..SIDE as i64 {
             for tx in 0..SIDE as i64 {
+                // The texel's own colour, over 3 m: a drive is narrower than the class's window.
+                let mut own = [0f32; 4];
+                for (dy, dx) in (-1..=1).flat_map(|dy| (-1..=1).map(move |dx| (dy, dx))) {
+                    let s = sum[((ty + reach + dy) * n + tx + reach + dx) as usize];
+                    for k in 0..4 {
+                        own[k] += s[k];
+                    }
+                }
+                tile.bare[(ty as usize) * SIDE + tx as usize] =
+                    own[3] >= 4. && bare([own[0] / own[3], own[1] / own[3], own[2] / own[3]]);
                 // Window of 7 x 7 texels, a few metres.
                 let mut acc = [0f32; 4];
                 for dy in -reach..=reach {
@@ -221,6 +254,114 @@ impl Map {
         }
     }
 
+    /// Marks the texels with one of `dwellings` (outlines) within [`HOUSING`] m; no texel in a building of `footprints`
+    /// is bare ground (a roof is as grey as a yard).
+    pub fn housing(&mut self, dwellings: &[Vec<[f64; 2]>], footprints: &[Vec<[f64; 2]>]) {
+        let side = SIDE as i64;
+        let mut over = |ring: &[[f64; 2]], reach: f64, set: &mut dyn FnMut(&mut Tile, usize, f64, f64)| {
+            let b = crate::trees::bounds(ring);
+            let texels =
+                |lo: f64, hi: f64| ((lo - reach) / TEXEL).floor() as i64..=((hi + reach) / TEXEL).floor() as i64;
+            for ty in texels(b[1], b[3]) {
+                for tx in texels(b[0], b[2]) {
+                    if let Some(tile) = self.tiles.get_mut(&(tx.div_euclid(side), ty.div_euclid(side))) {
+                        let at = ty.rem_euclid(side) as usize * SIDE + tx.rem_euclid(side) as usize;
+                        set(tile, at, (tx as f64 + 0.5) * TEXEL, (ty as f64 + 0.5) * TEXEL);
+                    }
+                }
+            }
+        };
+        for ring in dwellings {
+            over(ring, HOUSING, &mut |tile, at, x, y| {
+                tile.housing[at] |= crate::trees::distance_to(ring, x, y) <= HOUSING;
+            });
+        }
+        for ring in footprints {
+            over(ring, 0., &mut |tile, at, x, y| {
+                tile.bare[at] &= !crate::yards::inside(ring, [x, y]);
+            });
+        }
+    }
+
+    /// Drives, which the class's window of 7 m blurs into the lawn about them: a patch of bare ground ([`bare`]) no
+    /// bigger or wider than a drive that runs from a house ([`Map::housing`]) to the road's shoulder, either end by way
+    /// of a yard the picture found. A field of stubble is the same colour and too big; the pale blots of a dry meadow
+    /// are drive-sized, and where the road or a track and a house 25 m off were enough, 527 of them drew as gravel along
+    /// Theux, blots of it in the fields at 1215 m (a track is OSM's yard: it leads on nothing).
+    fn drives(&mut self, level: &dyn Fn(f64, f64) -> u8) {
+        use std::collections::HashSet;
+        type Texel = (i64, i64);
+        let side = SIDE as i64;
+        let mut cells: Vec<Texel> = self.tiles.keys().copied().collect();
+        cells.sort_unstable();
+        let around = |(tx, ty): Texel| [(tx + 1, ty), (tx - 1, ty), (tx, ty + 1), (tx, ty - 1)];
+        let shoulder = |q: Texel| level((q.0 as f64 + 0.5) * TEXEL, (q.1 as f64 + 0.5) * TEXEL) >= 1;
+        let housed = |map: &Map, p: Texel| map.texel(p.0, p.1).is_some_and(|(t, i)| t.housing[i]);
+        let open = |map: &Map, p: Texel| {
+            map.texel(p.0, p.1).is_some_and(|(t, i)| t.bare[i] && t.class[i] != NONE && t.class[i] != Class::Yard as u8)
+        };
+        // A yard the picture found (not OSM's), and whether it comes to a house and to the shoulder.
+        let found = |map: &Map, p: Texel| {
+            map.texel(p.0, p.1).is_some_and(|(t, i)| t.class[i] == Class::Yard as u8 && t.zone[i] != Zone::Yard as u8)
+        };
+        let mut yards: HashMap<Texel, [bool; 2]> = HashMap::new();
+        let mut seen: HashSet<Texel> = HashSet::new();
+        for cell in cells {
+            for at in 0..SIDE * SIDE {
+                let start = (cell.0 * side + (at % SIDE) as i64, cell.1 * side + (at / SIDE) as i64);
+                if !open(self, start) || !seen.insert(start) {
+                    continue;
+                }
+                let (mut patch, mut stack) = (vec![start], vec![start]);
+                // Whether it comes to a house and to the road's shoulder.
+                let mut joins = [false; 2];
+                while let Some(p) = stack.pop() {
+                    joins[0] |= housed(self, p);
+                    for q in around(p) {
+                        joins[1] |= shoulder(q);
+                        if open(self, q) && seen.insert(q) {
+                            patch.push(q);
+                            stack.push(q);
+                        }
+                        if !found(self, q) {
+                            continue;
+                        }
+                        let yard = yards.get(&q).copied().unwrap_or_else(|| {
+                            let (mut all, mut stack, mut joins) = (HashSet::from([q]), vec![q], [false; 2]);
+                            while let Some(p) = stack.pop() {
+                                joins[0] |= housed(self, p);
+                                for r in around(p) {
+                                    joins[1] |= shoulder(r);
+                                    if all.len() < 5000 && found(self, r) && all.insert(r) {
+                                        stack.push(r);
+                                    }
+                                }
+                            }
+                            yards.extend(all.into_iter().map(|p| (p, joins)));
+                            joins
+                        });
+                        joins = [joins[0] || yard[0], joins[1] || yard[1]];
+                    }
+                }
+                if joins != [true; 2] || !DRIVE_AREA.contains(&patch.len()) {
+                    continue;
+                }
+                let mut left: HashSet<Texel> = patch.iter().copied().collect();
+                for _ in 0..DRIVE_WIDE {
+                    left = left.iter().copied().filter(|&p| around(p).iter().all(|q| left.contains(q))).collect();
+                }
+                if left.is_empty() {
+                    self.drives = (self.drives.0 + 1, self.drives.1 + patch.len());
+                    for (tx, ty) in patch {
+                        let tile = self.tiles.get_mut(&(tx.div_euclid(side), ty.div_euclid(side))).expect("a tile");
+                        tile.class[ty.rem_euclid(side) as usize * SIDE + tx.rem_euclid(side) as usize] =
+                            Class::Yard as u8;
+                    }
+                }
+            }
+        }
+    }
+
     /// Settles every texel's class from its zone and its picture. `level` says how near the paved strip a point is
     /// ([`Strip::level`]): within 0.6 m of its edge a texel has no class (the verge, which takes meadow's photo and
     /// grass), within 2 m a yard or plough the picture finds without OSM's say-so is the road's shoulder, so meadow.
@@ -252,6 +393,29 @@ impl Map {
                     }
                     tile.class[at] = if near >= 2 { NONE } else { class as u8 };
                 }
+            }
+        }
+        self.drives(level);
+        // A yard behind the shoulder reaches the road: a drive ends at the asphalt, not at a band of verge 2 m before it
+        // (Theux route 2441 and 4874 m; the user, 8 Dec 2026: "driveways dont all connect well"). The shoulder's and
+        // the edge band's texels beside a yard texel become yard, a texel a round.
+        for _ in 0..YARD_REACH {
+            let mut grown: Vec<((i64, i64), usize)> = Vec::new();
+            for (cell, tile) in &self.tiles {
+                let origin = [cell.0 * SIDE as i64, cell.1 * SIDE as i64];
+                for at in (0..SIDE * SIDE).filter(|&at| tile.class[at] != Class::Yard as u8) {
+                    let (tx, ty) = (origin[0] + (at % SIDE) as i64, origin[1] + (at / SIDE) as i64);
+                    let near = level((tx as f64 + 0.5) * TEXEL, (ty as f64 + 0.5) * TEXEL);
+                    let yard = |(dx, dy): (i64, i64)| {
+                        self.texel(tx + dx, ty + dy).is_some_and(|(t, i)| t.class[i] == Class::Yard as u8)
+                    };
+                    if (1..3).contains(&near) && [(1, 0), (-1, 0), (0, 1), (0, -1)].into_iter().any(yard) {
+                        grown.push((*cell, at));
+                    }
+                }
+            }
+            for (cell, at) in grown {
+                self.tiles.get_mut(&cell).expect("a tile of the map").class[at] = Class::Yard as u8;
             }
         }
         self.label();
@@ -729,6 +893,62 @@ mod tests {
         assert!(mid[0] > 0.3 && mid[4] > 0.3 && (mid[0] - 0.5).abs() < 0.2, "{mid:?}");
         // Off the map reads as meadow.
         assert_eq!(map.soft_open(10_000., 64.), [1., 0., 0., 0., 0.]);
+    }
+
+    #[test]
+    fn a_yard_behind_the_shoulder_reaches_the_road_and_a_meadow_does_not() {
+        // The road along y = 0: on the strip under 1 m, its edge band to 2 m, its shoulder to 4 m. A grey picture
+        // (yard) east of x = 64, a green one west of it.
+        let level = |_: f64, y: f64| match y {
+            y if y < 1. => 3,
+            y if y < 2. => 2,
+            y if y < 4. => 1,
+            _ => 0,
+        };
+        let mut rgba = Vec::new();
+        for _ in 0..128 {
+            for x in 0..128 {
+                rgba.extend(if x < 64 { [80u8, 110, 60, 255] } else { [140, 140, 142, 255] });
+            }
+        }
+        let mut map = Map::new();
+        map.add((0, 0), &rgba, 128, [0., 0.], 128., &|x, y| level(x, y) >= 1);
+        map.settle(&level);
+        assert_eq!(map.class(100.5, 10.5), Some(Class::Yard));
+        assert_eq!(map.class(100.5, 3.5), Some(Class::Yard), "the shoulder");
+        assert_eq!(map.class(100.5, 1.5), Some(Class::Yard), "the edge band");
+        assert_eq!(map.class(100.5, 0.5), None, "the strip");
+        assert_eq!(map.class(20.5, 3.5), Some(Class::Meadow));
+        assert_eq!(map.class(20.5, 1.5), None);
+    }
+
+    #[test]
+    fn a_bare_strip_from_a_house_to_the_road_is_a_drive_and_one_from_nowhere_is_not() {
+        // The road along y = 0 (strip, edge band, shoulder to 4 m), lawn all about, a house at y = 32 to 40 and two
+        // strips of gravel 3 m wide from the shoulder to y = 30: one to the house's door, one 40 m east of it.
+        let level = |_: f64, y: f64| match y {
+            y if y < 1. => 3,
+            y if y < 2. => 2,
+            y if y < 4. => 1,
+            _ => 0,
+        };
+        let mut rgba = Vec::new();
+        for py in 0..128 {
+            for x in 0..128 {
+                let gravel = (4..30).contains(&(127 - py)) && ((60..63).contains(&x) || (100..103).contains(&x));
+                rgba.extend(if gravel { [142u8, 135, 126, 255] } else { [80, 110, 60, 255] });
+            }
+        }
+        let house = vec![[55., 32.], [68., 32.], [68., 40.], [55., 40.]];
+        let mut map = Map::new();
+        map.add((0, 0), &rgba, 128, [0., 0.], 128., &|x, y| level(x, y) >= 1);
+        map.housing(std::slice::from_ref(&house), std::slice::from_ref(&house));
+        map.settle(&level);
+        assert_eq!(map.class(61.5, 15.5), Some(Class::Yard), "the drive");
+        assert_eq!(map.class(61.5, 2.5), Some(Class::Yard), "to the asphalt");
+        assert_eq!(map.class(101.5, 15.5), Some(Class::Meadow), "the strip from nowhere");
+        assert_eq!(map.class(80.5, 15.5), Some(Class::Meadow), "the lawn");
+        assert_eq!(map.drives.0, 1);
     }
 
     #[test]

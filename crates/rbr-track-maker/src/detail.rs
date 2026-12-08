@@ -813,10 +813,16 @@ pub fn slots(tally: &[f32; POOL]) -> [usize; 4] {
     chosen.sort_by(|&a, &b| tally[b].total_cmp(&tally[a]));
     let mut open: Vec<usize> = (0..crate::landclass::OPEN).filter(|&c| tally[c] > 0.).collect();
     open.sort_by(|&a, &b| tally[b].total_cmp(&tally[a]));
-    // The structural classes keep their slot; a tile of many classes drops the smallest open ones.
-    chosen.truncate(3);
+    // The structural classes keep their slot; a tile of many classes drops the smallest open ones. A yard keeps one
+    // from half a percent, before the third structural class: a drive is a few texels of a tile, and beside a wooded
+    // verge the litter, the verge and the woods' grass took three slots and the lawn the fourth, so the drive's mouth
+    // drew as the first slot's leaf litter (Theux route 2441 m).
+    let yard = crate::landclass::Class::Yard as usize;
+    let drive = tally[yard] > 0.005 * total;
+    chosen.truncate(if drive { 2 } else { 3 });
+    chosen.extend(drive.then_some(yard));
     for c in open {
-        if chosen.len() < 4 {
+        if chosen.len() < 4 && !chosen.contains(&c) {
             chosen.push(c);
         }
     }

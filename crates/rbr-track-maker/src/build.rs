@@ -3023,7 +3023,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             let crowned = crowns.as_ref().is_some_and(|c| c.coverage(t.pos[k][0], t.pos[k][1], litter_reach) > 0.);
             detail.as_ref().is_some_and(|d| d.has_litter()) && (crowned || wood_grass[k] > 0.)
         });
-        let litter = std::array::from_fn(|k| if bare[k] && woods[k] { 1. } else { litter[k] });
+        let litter: [f64; 3] = std::array::from_fn(|k| if bare[k] && woods[k] { 1. } else { litter[k] });
         // The soil along the paved edge ([`verge::soil_reach`]) under whatever grows beside it: the
         // plough class's share, whole at the edge, broken by clumps of the side's own ground.
         // (a wide triangle, as on a junction's levelled ground, would draw the band as a slab of soil)
@@ -3053,8 +3053,12 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             let clumps = if woods[k] { 0.4 } else { 0.8 };
             (1. - ramp(edge, 0.1, reach.max(0.2))) * (1. - clumps * ramp(patches(81, p), 0.5, 0.7))
         });
-        let wood_grass = std::array::from_fn(|k| if bare[k] { 0. } else { wood_grass[k] * (1. - edge_soil[k]) });
-        let verge_band = std::array::from_fn(|k| verge_band[k] * (1. - edge_soil[k]));
+        // A yard that reaches the road (`landclass::Map::settle`) has no soil band and no verge on it.
+        let yard: [f64; 3] = std::array::from_fn(|k| f64::from(open[k][landclass::Class::Yard as usize]));
+        let edge_soil: [f64; 3] = std::array::from_fn(|k| edge_soil[k] * (1. - yard[k]));
+        let wood_grass =
+            std::array::from_fn(|k| if bare[k] { 0. } else { wood_grass[k] * (1. - edge_soil[k]) * (1. - yard[k]) });
+        let verge_band = std::array::from_fn(|k| verge_band[k] * (1. - edge_soil[k]) * (1. - yard[k]));
         let open = std::array::from_fn(|k| {
             let mut soil = [0f32; landclass::OPEN];
             soil[landclass::Class::Plough as usize] = 1.;
@@ -3066,6 +3070,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             }
         });
         let off = |v: [f64; 3]| std::array::from_fn(|k| if hand[k] { 0. } else { v[k] });
+        // (nor the woods' floor: a drive under the trees beside it drew as leaf litter)
+        let litter: [f64; 3] = std::array::from_fn(|k| litter[k] * (1. - yard[k]));
         let (litter, wood_grass, verge_band) = (off(litter), off(wood_grass), off(verge_band));
         detail::class_corners(t, detail_origin, rock, litter, open, wood_grass, verge_band, bank, Some(&along))
     };
@@ -3126,7 +3132,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 .collect();
             map.zones(rings.into_iter());
         }
+        map.housing(dwellings_of(input), footprints_of(input));
         map.settle(&|x, y| strip.level(x, y));
+        control.say(&format!("ground: {} drives read off the picture, {} m2", map.drives.0, map.drives.1));
         map.soften();
         if let Ok(dir) = std::env::var("RBR_CLASS_DUMP") {
             for cell in &cells {

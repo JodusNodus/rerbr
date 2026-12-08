@@ -488,6 +488,18 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   times a class tint, `OLIVE_KEEP` 0.35 on meadow and lawn. `soil::paint` adds world-noise variation (tone drift, damp hollows,
   worn field borders, molehills, furrows and crop bands along the field's long axis at 1.5-2.6 m pitch). Grass grows on meadow,
   lawn, crop and verge, not plough, yard or under crowns (`Cover::paint`).
+- Drives (`landclass::Map::drives`, no hand data): a patch of bare ground in the ortho over 3 m (`bare`: not green, luma
+  115-215, saturation under 0.14) of 6-1500 m2, gone after 6 rounds of taking its rim off (under 12 m wide), that runs from a
+  house (within 6 m of a dwelling, `buildings.dwellings`) to the road's shoulder, either end by way of a yard the picture
+  found, is yard. The 7 m class window blurs a 3 m drive into the lawn about it; a gravel drive and a stubble field are one
+  colour (Theux 2441 m: 142 135 126, 1239 m: 145 136 123), so shape and the two ends decide. Roofs are left out (as grey as
+  a yard). With a house within 25 m and the road or a track as the only anchors 527 patches drew along Theux, the pale blots
+  of a dry meadow among them (1215 m); an OSM track's yard strip is no way to a house.
+- A yard reaches the road (`YARD_REACH` 3 texels over the shoulder and the edge band, which the picture cannot class: the
+  road's own pale shoulder reads as yard): every drive ended at 2 m of verge (the user, 8 Dec 2026: "oprit", "driveways dont
+  all connect well"). On a yard's share the corners have no edge soil, verge band, woods' grass or litter
+  (`build::class_corners`), and a yard over 0.5 % of a tile keeps one of its four material slots ahead of the third
+  structural class (`detail::slots`): beside a wooded verge the drive's mouth drew as the first slot's leaf litter.
 - Detail layers (`detail`, `ReRbrLayerUv`): `--ground-detail` Poly Haven `grass_ground` (2.5 m) and `rock_ground_02` (1.5 m, past
   30-50° on a vertical plane); `--woods-detail` `forest_leaves_02`, `rock_face_04`; surf packs override slots (`mud_grass`,
   `stone_rubble`, `stone_mossy`, `slate_roof`, `render_plaster`, `timber_boards`, `gravel`; woods `leaf_litter`, `rock_schist`,
