@@ -510,9 +510,8 @@ pub fn with_block_mips(bytes: &[u8]) -> Option<Vec<u8>> {
 /// A block-compressed file whose tail of small levels went dark rebuilt from the level above: each of the last
 /// three levels the alpha-weighted box filter of the one above, re-encoded in the file's format over the level's own
 /// bytes (their sizes do not change, the header is untouched). `None` when it is plain RGBA or BC7, does not end at
-/// 1x1, holds under four levels, its tail matches its levels or its trusted level is all clear. Halenkovice's
-/// backdrop (`FARsat.dds`, a transparent black 1x1 under sound 8x8 and 4x4 levels) read white through
-/// `backdrop_detail`'s division by the last mip.
+/// 1x1, holds under four levels or its tail matches its levels. Halenkovice's backdrop (`FARsat.dds`, a transparent
+/// black 1x1 under sound 8x8 and 4x4 levels) read white through `backdrop_detail`'s division by the last mip.
 pub fn repair_mip_tail(bytes: &[u8]) -> Option<Vec<u8>> {
     let file = dds::parse(bytes).ok()?;
     if !matches!(file.format, Format::Dxt1 | Format::Dxt3 | Format::Dxt5) {
@@ -526,21 +525,12 @@ pub fn repair_mip_tail(bytes: &[u8]) -> Option<Vec<u8>> {
     if last.width != 1 || last.height != 1 {
         return None;
     }
-    // The level three above the last (8x8 on a square texture): its alpha-weighted mean is the trust.
+    // The level three above the last (8x8 on a square texture): its plain mean is the trust. A sparse cutout's
+    // tail is dark at every level, so it matches and is left alone; only a tail that breaks from its chain fires.
     let trusted = &levels[levels.len() - 4];
     let rgba = rbr_image::dds_level_rgba(file.format, trusted.data, trusted.width, trusted.height);
-    let (mut r, mut g, mut b, mut a) = (0u64, 0u64, 0u64, 0u64);
-    for texel in rgba.chunks_exact(4) {
-        let alpha = u64::from(texel[3]);
-        r += u64::from(texel[0]) * alpha;
-        g += u64::from(texel[1]) * alpha;
-        b += u64::from(texel[2]) * alpha;
-        a += alpha;
-    }
-    if a == 0 {
-        return None;
-    }
-    let reference = (r + g + b) as f32 / (3 * a) as f32 / 255.0;
+    let sum: u32 = rgba.chunks_exact(4).map(|t| u32::from(t[0]) + u32::from(t[1]) + u32::from(t[2])).sum();
+    let reference = sum as f32 / (rgba.len() as f32 * 3.0 / 4.0) / 255.0;
     let texel = rbr_image::dds_level_rgba(file.format, last.data, 1, 1);
     let luminance = (u32::from(texel[0]) + u32::from(texel[1]) + u32::from(texel[2])) as f32 / (3.0 * 255.0);
     let dark = luminance < 0.5 * reference || luminance > 2.0 * reference;
@@ -765,6 +755,15 @@ mod tests {
     fn a_sound_mip_tail_is_left_as_it_is() {
         assert_eq!(repair_mip_tail(&encode(Format::Dxt5, 16, 16, half_grey())), None);
         assert_eq!(repair_mip_tail(&file(64)), None);
+    }
+
+    #[test]
+    fn a_sound_sparse_cutout_is_left_as_it_is() {
+        // A tenth opaque white, the rest transparent black: dark at every level, consistently.
+        let rgba: Vec<u8> = (0..16 * 16)
+            .flat_map(|i| if i % 10 == 0 { [255, 255, 255, 255] } else { [0, 0, 0, 0] })
+            .collect();
+        assert_eq!(repair_mip_tail(&encode(Format::Dxt5, 16, 16, rgba)), None);
     }
 
     #[test]
