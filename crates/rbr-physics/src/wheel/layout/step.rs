@@ -142,7 +142,8 @@ pub fn wheel_step<S: WheelStore>(mem: &mut S, calls: &mut impl StepCalls, this: 
     let mut hub_force = Vec4::default();
     let mut hub_torque = Vec4::default();
     // The head slots that only feed value calls are locals (`reaction`, `sticking`, `damage_t`; 0.0 off the
-    // ground). The dead `+0xBC` def word and the unread `+0x1C` travel word are gone.
+    // ground). The dead `+0xBC` def word and the unread `+0x1C` travel word are gone. The `+0x2c` sticking zero lives
+    // in the impl: it is the tyre step's out address, and it reads it (shown by the long-drive bisection).
     let strut = this + STRUT;
     let name = calls.strut_name(strut);
     let low = mem.f32(name + STRUT_INNER_BUMP_POS) - TRAVEL_LOW_MARGIN;

@@ -410,11 +410,14 @@ impl layout::StepCalls for Step<'_> {
         let f = self.scratch;
         let this = scratch.wrapping_sub(rbr_physics::wheel::layout::TYRE_SCRATCH);
         // The physics side no longer touches the frame: the impl owns the scratch words. Zero the out slots and the
-        // sig-block words before the call, exactly as stage 2's pre-tyre clears did.
+        // sig-block words before the call, exactly as stage 2's pre-tyre clears did. The `+0x2c` sticking word is the
+        // step's out address, and it reads it (sticking accumulates from the previous value): it stays zeroed here.
+        // The `+0x20` reaction word is write-only.
         Vec4::default().store(&mut self.mem, f + 0x1B0);
         Vec4::default().store(&mut self.mem, f + 0x1A0);
         Vec4::default().store(&mut self.mem, f + 0x1F0);
         Vec4::default().store(&mut self.mem, f + 0x200);
+        self.mem.set_f32(f + 0x2C, 0.0);
         // Write the frame inputs at the same offsets the original used.
         args.normal.store(&mut self.mem, f + 0x140);
         args.velocity.store(&mut self.mem, f + 0x180);
