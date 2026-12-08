@@ -39,11 +39,6 @@ impl Drop for Scope {
     }
 }
 
-/// Whether the image with NGP.dll at `base` runs NGP (`base` 0 is without it: 1.02).
-pub fn runs_ngp(base: u32) -> bool {
-    base != 0
-}
-
 /// NGP.dll's base in a memory image, 0 without NGP: under NGP the `CCar::CDef` key dict (`0x8ef73c`) points at NGP's
 /// copy of its table (file address `0x10171318`) instead of the exe's (`0x7c6578`, `notes/ngp.md` "Load path").
 pub fn base_in(mem: &Mem) -> u32 {
@@ -56,13 +51,13 @@ pub fn base_in(mem: &Mem) -> u32 {
 }
 
 /// NGP's trampolines to the original exe functions behind its patches (rbr-recomp `notes/ngp-replacements.md`, "Trampoline to
-/// the original"): each calls the exe function with its own arguments and returns its result.
-const TRAMPOLINES: [(u32, u32); 16] = [
+/// the original"): each calls the exe function with its own arguments and returns its result. The two to
+/// `CScratch::Step` (`0x1005b540`) and `CSpringDamper::Step` (`0x10059e80`) are not listed: NGP's wrappers of those
+/// steps are bound and run the kernels themselves.
+const TRAMPOLINES: [(u32, u32); 14] = [
     (0x1006_0140, 0x52_e760),
     (0x1005_b370, 0x53_20c0),
-    (0x1005_b540, 0x53_60c0),
     (0x1005_bb70, 0x53_4090),
-    (0x1005_9e80, 0x52_e090),
     (0x1005_98a0, 0x52_dd70),
     (0x1004_b800, 0x51_8e20),
     (0x1004_5df0, 0x50_9bc0),

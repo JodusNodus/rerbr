@@ -31,8 +31,8 @@ pub use curve::{
 };
 pub use drive_calls::{
     clear_drive_lanes, clear_lanes, copy_row, distance_at, drive_gate, mat4_inverse_transposed, mat4_mul_vec4,
-    project_point, set_diff_lock, set_wheel_offset_and_bias, table_entry_field_at, transpose_into, wheel_prev_force,
-    wheel_slip, DRIVE_SCRATCH,
+    set_diff_lock, set_wheel_offset_and_bias, table_entry_field_at, transpose_into, wheel_prev_force, wheel_slip,
+    DRIVE_SCRATCH,
 };
 pub use drive_def::{DriveDefinition, DRIVE_DEF_BYTES};
 pub use drive_line::{
