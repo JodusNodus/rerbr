@@ -20,7 +20,7 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("tyre", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 11] = [
+pub static BINDINGS: [Binding; 10] = [
     bind(0x532470, "CScratch::SetStateField", set_state_field),
     bind(0x533490, "CScratch::SetState48", set_state48),
     bind(0x534e70, "CScratch::BlendTable", blend_table),
@@ -30,7 +30,6 @@ pub static BINDINGS: [Binding; 11] = [
     bind(0x52db10, "NTweak::CBase::GetName", name_object),
     bind(0x5326b0, "TyreTail_Get10", tyre_tail10),
     bind(0x5326c0, "TyreTail_Get14", tyre_tail14),
-    bind(0x5360c0, "CScratch::Step", step),
     bind(0x534760, "CScratch::CopyDefFrom", copy_def_from),
 ];
 
@@ -138,12 +137,6 @@ fn tyre_tail10(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 /// thiscall `()`: the state pointer at +0x14 (eax).
 fn tyre_tail14(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(layout::load_state_pointer(&ctx.mem, r.ecx), 0))
-}
-
-/// thiscall with 16 stack words (`a` to `p`), `ret 0x40`: [`step_in`].
-fn step(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    step_in(ctx.host, &mut ctx.mem, r.ecx, &r.stack[..16])?;
-    Ok(Return::void(0, 0x40))
 }
 
 /// `Step` on the tyre whose scratch is at `scratch`, with its sixteen stack words `stack`, on `host` and `mem`: the

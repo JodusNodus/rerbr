@@ -1,14 +1,10 @@
 //! `CDrive`'s and `CDriveLine`'s small calls: the lanes, the drive line samples, the record getters and the
 //! `E39` matrix helpers.
 
-use super::drive_line;
 use super::drive_objects::{DriveObjects, Lane};
 use crate::engine_driveline::mat4;
 use crate::engine_driveline::store::{DriveStore, Part};
-use crate::fpu;
-use crate::math::ftol::trunc_i64;
 use crate::math::le_or_unordered;
-use crate::math::vec::Vec4;
 use crate::mem::Mem;
 use crate::ntweak::DIRTY;
 use crate::stage::store::StageStore;
@@ -40,92 +36,6 @@ pub fn clear_drive_lanes<S: DriveStore>(store: &mut S) {
 pub fn distance_at<S: StageStore + ?Sized>(line: &S, x: f32) -> Option<f32> {
     let this = line.drive_line();
     crate::engine_driveline::drive_line::interpolate_distance(line.line_count(this), |k| line.line_distance(this, k), x)
-}
-
-/// `CDriveLine::SampleBig` (0x50b300, thiscall `(pos, x)`, st0): the point at `pos` projected onto the drive line, as
-/// its arc position, bisected from the index `x`. `ps` is the point's three floats; the reads are the table's
-/// (`ClampMix`, `BlendB` and the entries' positions and tangents). The original traps where the index is outside the
-/// table, and so does this.
-pub fn project_point<S: StageStore + ?Sized>(line: &S, this: u32, ps: [f32; 3], x: f32) -> f32 {
-    let n = line.line_count(this) as i32;
-    if n == 0 {
-        return 0.0;
-    }
-    let ix = fpu::trunc_i32(x as f64);
-    assert!(ix >= 0, "CDriveLine::SampleBig: index {ix} outside the table (the original traps)");
-    let va = if ix < n { drive_line::point_at(line, this, x) } else { line.line_position(this, (n - 1) as u32) };
-    let d = Vec4 { x: va.x - ps[0], y: va.y - ps[1], z: va.z - ps[2], w: 0.0 };
-    let h = (d.length3() - 6.0) * 0.5;
-    let k = match trunc_i64(h as f64) as i32 {
-        k if k > 0 => k,
-        _ => 1,
-    };
-    // The asm's `jns` (0x50b3e2) tests the flags of `sub ebx, eax`: a negative start is 0 (`lea`/`mov` leave them).
-    let ib = ix.wrapping_sub(k).max(0);
-    let end = ix.wrapping_add(k);
-    let cnt = if end < n { end } else { n - 1 };
-    assert!((ib as u32) < n as u32, "CDriveLine::SampleBig: index {ib} outside the table (the original traps)");
-
-    // The nearest entry in ib..=cnt by squared distance from the point (the first wins a tie).
-    let offset = |k: i32| {
-        let q = line.line_position(this, k as u32);
-        [ps[0] - q.x, ps[1] - q.y, ps[2] - q.z]
-    };
-    let dist = |e: [f32; 3]| (e[2] * e[2] + e[1] * e[1]) + e[0] * e[0];
-    let first = ib;
-    let mut ib = ib;
-    let mut best = dist(offset(ib));
-    for u in first + 1..=cnt {
-        let dd = dist(offset(u));
-        if best > dd {
-            best = dd;
-            ib = u;
-        }
-    }
-    if ib != 0 {
-        if ib == n - 1 {
-            ib -= 1;
-        } else {
-            // A tangent that points back (its dot is negative) steps the entry back one.
-            let e = offset(ib);
-            let v = line.line_tangent(this, ib as u32);
-            if (v.y * e[1] + v.z * e[2]) + v.x * e[0] < 0.0 {
-                ib -= 1;
-            }
-        }
-    }
-    if ib + 1 >= n {
-        return (n - 1) as f32;
-    }
-
-    // The bisection between the two tangents of ib and ib + 1: the mid point, until it is close or the steps run out.
-    let v_lo = line.line_tangent(this, ib as u32);
-    let v_hi = line.line_tangent(this, (ib + 1) as u32);
-    let (mut lo, mut hi) = (0.0f32, 1.0f32);
-    let mut steps = 0;
-    loop {
-        let mid = (hi + lo) * 0.5;
-        let vb = drive_line::spline_at(line, this, ib, mid);
-        let d = [ps[0] - vb.x, ps[1] - vb.y, ps[2] - vb.z];
-        let w = v_lo.lerp(v_hi, mid);
-        let dot = (w.z * d[2] + w.y * d[1]) + d[0] * w.x;
-        let ad = if dot < 0.0 { -dot } else { dot };
-        let at = ib as f32 + mid;
-        if 0.01 >= ad {
-            return at;
-        }
-        let taken = steps;
-        steps += 1;
-        if taken as u32 > 8 {
-            return at;
-        }
-        // The asm's `jbe`: a NaN dot takes the lower bound too.
-        if !(dot > 0.0) {
-            hi = mid;
-        } else {
-            lo = mid;
-        }
-    }
 }
 
 /// `CDrive::M6DB0` (0x506db0): wheel `a`'s previous force, the float at `+0x64` of block `a` (0xc8 bytes) of the state at

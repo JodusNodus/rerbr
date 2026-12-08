@@ -17,16 +17,11 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("spring_damper", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 4] = [
+pub static BINDINGS: [Binding; 3] = [
     bind(0x52e010, "CSpringDamper::ResetOutputs", reset_outputs),
     bind(0x52e060, "CSpringDamper::UpdateAndReset", update_and_reset),
-    bind(0x52e090, "CSpringDamper::Step", step),
     bind(0x52dbd0, "CSpringDamper::CopyStateToDef", copy_state_to_def),
 ];
-
-fn f(bits: u32) -> f32 {
-    f32::from_bits(bits)
-}
 
 /// Runs `run` on the strut whose controller is `controller` (the original's `ecx`): in the typed storage the host
 /// holds ([`crate::Host::typed`]).
@@ -73,19 +68,6 @@ fn update_and_reset(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
         store.controller(strut).signal.owner_id
     });
     Ok(Return::void(owner_id, 0))
-}
-
-/// thiscall `(travel, coordinate, velocity, spring_force*, breakpoint*, damping*)`: the three outputs go to the
-/// caller's out pointers.
-fn step(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [travel, coordinate, velocity, spring_force, breakpoint, damping, ..] = r.stack;
-    let ngp = crate::ngp::damper_step(&ctx.mem);
-    let input = sd::StepInput { travel: f(travel), coordinate: f(coordinate), velocity: f(velocity) };
-    let out = on_strut(ctx, r.ecx, |store, strut| sd::strut::step(store, strut, input, ngp));
-    ctx.mem.set_f32(spring_force, out.spring_stop_force);
-    ctx.mem.set_f32(breakpoint, out.breakpoint_offset);
-    ctx.mem.set_f32(damping, out.damping_coefficient);
-    Ok(Return::void(0, 0x18))
 }
 
 /// thiscall `(setup)`, `ret 4`: `CSpringDamper::CopyStateToDef` (0x52dbd0), the setup into the strut's definition
