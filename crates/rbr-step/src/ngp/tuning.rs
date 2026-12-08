@@ -56,7 +56,7 @@ pub(crate) fn damage_tuning(ctx: &Ctx) -> rbr_physics::car_body::damage::DamageT
 /// `10172338` and `101767c4` under NGP, else 1.02's constants.
 pub(crate) fn vcu_tuning(ctx: &Ctx) -> rbr_physics::vcu::layout::Tuning {
     if at(FILE_BASE).is_none() {
-        panic!("without NGP: VCU tuning");
+        return rbr_physics::vcu::layout::Tuning::STOCK;
     }
     let d = |a| data_f32(ctx, a);
     rbr_physics::vcu::layout::Tuning {
