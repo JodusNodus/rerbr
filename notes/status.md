@@ -121,6 +121,10 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 
 ## Decisions
 
+- 2026-12-08 (user): NGP is the only physics path. The physics is built as one codebase, 1.02's functions with
+  NGP's changes in place, not as 1.02 with NGP beside it: code that only runs on a 1.02 image without NGP (the
+  `is_ngp()` branches, the stock tuning values, the fallbacks to 1.02's bindings) is removed as it is met
+  ([physics.md](physics.md), "Store seam").
 - 2026-12-03 (user): the retail look (the renderer with `lighting` off) is removed: our lighting is the only way the
   renderer draws. Its passes, shader branches, cloud faces and shadow light maps went; `--enhance lighting,cabin,
   anisotropy,decals,water` and the saved `lighting` key are accepted and ignored ([renderer.md](renderer.md),
