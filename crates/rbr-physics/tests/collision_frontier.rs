@@ -24,22 +24,23 @@ fn v(x: f32, y: f32, z: f32, w: f32) -> Vec4 {
     Vec4 { x, y, z, w }
 }
 
-/// The calls a scripted host saw: (name, entry sp, arguments).
-type Log = Vec<(&'static str, u32, Vec<u32>)>;
+/// The calls a scripted host saw: (name, arguments). The entry sps the port used to pass are gone: the real
+/// implementations hold the entry esp and place each call where it was (the release gate pins the addresses).
+type Log = Vec<(&'static str, Vec<u32>)>;
 
 /// Logs the calls; the copies leave the points as they are.
 #[derive(Default)]
 struct Ops(Log);
 
 impl GridOpsHost for Ops {
-    fn ray_seeds(&mut self, sp: u32, grid: u32) {
-        self.0.push(("seeds", sp, vec![grid]));
+    fn ray_seeds(&mut self, grid: u32) {
+        self.0.push(("seeds", vec![grid]));
     }
-    fn copy_blocks_one_two(&mut self, sp: u32, a: u32, src: u32, o2: u32, dst: u32, n: u32) {
-        self.0.push(("b460", sp, vec![a, src, o2, dst, n]));
+    fn copy_blocks_one_two(&mut self, a: u32, src: u32, o2: u32, dst: u32, n: u32) {
+        self.0.push(("b460", vec![a, src, o2, dst, n]));
     }
-    fn copy_blocks_three_four(&mut self, sp: u32, a: u32, src: u32, o2: u32, dst: u32, n: u32) {
-        self.0.push(("b500", sp, vec![a, src, o2, dst, n]));
+    fn copy_blocks_three_four(&mut self, a: u32, src: u32, o2: u32, dst: u32, n: u32) {
+        self.0.push(("b500", vec![a, src, o2, dst, n]));
     }
 }
 
@@ -60,13 +61,13 @@ fn grid_ops_copies_the_source_and_bounds_its_points() {
     let points = [v(1.0, -2.0, 3.0, 0.0), v(-1.0, 4.0, 5.0, 2.0), v(0.0, 0.0, -3.0, 1.0)];
     let mut mem = grids(&points);
     let mut host = Ops::default();
-    let eax = layout::copy_grid(&mut host, &mut mem, GRID, SRC, 0xa, 0xb, ENTRY);
+    let eax = layout::copy_grid(&mut host, &mut mem, GRID, SRC, 0xa, 0xb);
     assert_eq!(eax, Some(GRID));
     assert_eq!(
         host.0,
         vec![
-            ("b460", ENTRY - 0x28, vec![0xa, GRID + 0x40, 0xb, GRID + 0x40, 3]),
-            ("b500", ENTRY - 0x28, vec![0xa, GRID + 0x220, 0xb, GRID + 0x220, 3]),
+            ("b460", vec![0xa, GRID + 0x40, 0xb, GRID + 0x40, 3]),
+            ("b500", vec![0xa, GRID + 0x220, 0xb, GRID + 0x220, 3]),
         ]
     );
     assert_eq!(Vec4::load(&mem, GRID), v(-1.0, -2.0, -3.0, 0.0));
@@ -80,7 +81,7 @@ fn grid_ops_copies_the_source_and_bounds_its_points() {
 fn grid_ops_without_points_only_copies() {
     let mut mem = grids(&[]);
     let mut host = Ops::default();
-    assert_eq!(layout::copy_grid(&mut host, &mut mem, GRID, SRC, 0xa, 0xb, ENTRY), Some(GRID));
+    assert_eq!(layout::copy_grid(&mut host, &mut mem, GRID, SRC, 0xa, 0xb), Some(GRID));
     assert!(host.0.is_empty());
     assert_eq!(mem.f32(GRID + 0x3c), 6.0);
 }
@@ -89,9 +90,9 @@ fn grid_ops_without_points_only_copies() {
 fn grid_ops_without_a_source_seeds_the_rays() {
     let mut mem = grids(&[]);
     let mut host = Ops::default();
-    assert_eq!(layout::copy_grid(&mut host, &mut mem, GRID, 0, 0xa, 0xb, ENTRY), Some(GRID));
-    assert_eq!(host.0, vec![("seeds", ENTRY - 0x14, vec![GRID])]);
-    assert_eq!(layout::copy_grid(&mut host, &mut mem, 0, 0, 0xa, 0xb, ENTRY), Some(0));
+    assert_eq!(layout::copy_grid(&mut host, &mut mem, GRID, 0, 0xa, 0xb), Some(GRID));
+    assert_eq!(host.0, vec![("seeds", vec![GRID])]);
+    assert_eq!(layout::copy_grid(&mut host, &mut mem, 0, 0, 0xa, 0xb), Some(0));
     assert_eq!(host.0.len(), 1);
 }
 
@@ -99,7 +100,7 @@ fn grid_ops_without_a_source_seeds_the_rays() {
 fn grid_ops_declines_one_point_before_any_change() {
     let mut mem = grids(&[v(1.0, 1.0, 1.0, 1.0)]);
     let mut host = Ops::default();
-    assert_eq!(layout::copy_grid(&mut host, &mut mem, GRID, SRC, 0xa, 0xb, ENTRY), None);
+    assert_eq!(layout::copy_grid(&mut host, &mut mem, GRID, SRC, 0xa, 0xb), None);
     assert!(host.0.is_empty());
     assert_eq!(mem.u8(GRID + 0x68d), 0);
 }
@@ -126,18 +127,19 @@ struct Wall {
 }
 
 impl WallQueryHost for Wall {
-    fn frame(&mut self, sp: u32, wall: u32) -> u32 {
-        self.log.push(("30", sp, vec![wall]));
+    // `frame`'s `sp` goes in the next commit (WallQueryHost::frame); the log no longer records sps.
+    fn frame(&mut self, _sp: u32, wall: u32) -> u32 {
+        self.log.push(("30", vec![wall]));
         0xf
     }
-    fn fetch_x(&mut self, sp: u32, corner: u32, out: u32, frame: u32) {
-        self.log.push(("fetch", sp, vec![corner, out, frame]));
+    fn fetch_x(&mut self, _sp: u32, corner: u32, out: u32, frame: u32) {
+        self.log.push(("fetch", vec![corner, out, frame]));
         let [x, y] = self.corners.remove(0);
         self.mem.set_f32(out, x);
         self.mem.set_f32(out + 4, y);
     }
-    fn query_box(&mut self, sp: u32, wall: u32, bounds: u32, collector: u32) -> u32 {
-        self.log.push(("query", sp, vec![wall, bounds, collector]));
+    fn query_box(&mut self, _sp: u32, wall: u32, bounds: u32, collector: u32) -> u32 {
+        self.log.push(("query", vec![wall, bounds, collector]));
         self.hits
     }
 }
@@ -161,11 +163,11 @@ fn wall_vf_cc_queries_the_corners_box() {
     assert_eq!(
         log,
         vec![
-            ("30", frame - 4, vec![GRID]),
-            ("fetch", frame - 0xc, vec![0xa, frame + 0x20, 0xf]),
-            ("30", frame - 4, vec![GRID]),
-            ("fetch", frame - 0xc, vec![0xb, frame + 0x20, 0xf]),
-            ("query", frame - 0xc, vec![GRID, frame + 0x10, GRID + 0x7c]),
+            ("30", vec![GRID]),
+            ("fetch", vec![0xa, frame + 0x20, 0xf]),
+            ("30", vec![GRID]),
+            ("fetch", vec![0xb, frame + 0x20, 0xf]),
+            ("query", vec![GRID, frame + 0x10, GRID + 0x7c]),
         ]
     );
     assert_eq!(query_wall_box(vec![[1.0, 2.0], [5.0, -2.0]], 0).0, 0);
