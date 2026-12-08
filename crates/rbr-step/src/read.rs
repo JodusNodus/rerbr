@@ -247,3 +247,27 @@ pub fn load_substeps(runner: &Runner) -> u32 {
         None => rbr_gameplay::stage::LOAD_SUBSTEPS,
     }
 }
+
+/// The car's damage handler address, via the layout helper (no new offset).
+fn damage_handler(mem: &rbr_physics::mem::Mem, car: u32) -> u32 {
+    use rbr_physics::car_body::layout::DAMAGE_HANDLER;
+    mem.u32(car + DAMAGE_HANDLER)
+}
+
+/// Whether the car can still drive (`CCarDamageHandler::Test3B20`): the
+/// engine runs and two wheels are on. Reads the lowered image, as the
+/// previous callers passed `Runner::image()`.
+pub fn drivable(runner: &Runner) -> bool {
+    let mem = runner.image();
+    let car = mem.u32(CAR_PTR);
+    let handler = damage_handler(mem, car);
+    rbr_physics::car_body::damage::drivable(mem, handler)
+}
+
+/// The damage the car carries out of the stage, from the lowered image.
+pub fn carried_damage(runner: &Runner) -> rbr_gameplay::car_damage::CarriedDamage {
+    let mem = runner.image();
+    let car = mem.u32(CAR_PTR);
+    let handler = damage_handler(mem, car);
+    rbr_gameplay::car_damage::CarriedDamage::read(|at| mem.u32(handler + at))
+}

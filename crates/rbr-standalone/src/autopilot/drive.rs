@@ -452,7 +452,7 @@ pub fn drive(
     if let Some(log) = steer_log {
         log.finish()?;
     }
-    drove.out = Some(crate::rally::stage_out(live.mem(), live.game().end_now(), live.game().race_clock().jumped));
+    drove.out = Some(crate::rally::stage_out(live.runner(), live.game().end_now(), live.game().race_clock().jumped));
     Ok(drove)
 }
 
