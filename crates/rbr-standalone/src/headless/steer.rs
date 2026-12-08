@@ -26,15 +26,14 @@ use std::io::{BufWriter, Write};
 use std::path::Path;
 
 use rbr_gameplay::control::CarControl;
+use rbr_physics::car_body::layout::wheel_list_at;
 use rbr_physics::car_body::store::CarStore;
-use rbr_physics::mem::Mem;
 use rbr_physics::tyre::layout::frame_of;
 use rbr_physics::wheel::layout::{surface_classes, SteerTorque, ON_GROUND, TYRE_SCRATCH};
 use rbr_step::runner::CAR_PTR;
 
 use crate::steer_parts::{parts, steps};
 use crate::surface_ffb::Texture;
-use crate::tyre_ffb::WHEELS;
 
 /// An open breakdown.
 pub struct SteerLog {
@@ -63,21 +62,23 @@ impl SteerLog {
     /// The rows of the frame `pre` whose steps kept `torques`, with each step's control `controls` (by step).
     pub fn frame(
         &mut self,
-        mem: &Mem,
+        runner: &rbr_step::runner::Runner,
         pre: u32,
         torques: &[SteerTorque],
         controls: &[Option<CarControl>],
     ) -> Result<(), String> {
-        self.rows(mem, pre, torques, controls).map_err(|e| format!("{}: {e}", self.path))
+        self.rows(runner, pre, torques, controls).map_err(|e| format!("{}: {e}", self.path))
     }
 
     fn rows(
         &mut self,
-        mem: &Mem,
+        runner: &rbr_step::runner::Runner,
         pre: u32,
         torques: &[SteerTorque],
         controls: &[Option<CarControl>],
     ) -> std::io::Result<()> {
+        // Temporary: image for the remainingReads (to move to `read`); the signature no longer takes `&Mem`.
+        let mem = runner.image();
         let car = mem.u32(CAR_PTR);
         let steps = steps(torques);
         let Some(first) = steps.first() else { return Ok(()) };
@@ -97,7 +98,7 @@ impl SteerLog {
             writeln!(out)?;
         }
         let wheels = self.wheels.get_or_insert_with(|| first.iter().map(|t| t.wheel).collect());
-        self.texture.fold(mem, torques, self.dt);
+        self.texture.fold(runner, torques, self.dt);
         let speed = mem.speed(car);
         for (sub, step) in steps.iter().enumerate() {
             write!(out, "{pre},{sub},{speed}")?;
@@ -106,13 +107,13 @@ impl SteerLog {
                 None => write!(out, ",,,,")?,
             }
             if sub + 1 == steps.len() {
-                let tyres = crate::tyre_ffb::torque(mem, crate::tyre_ffb::SUGGESTED_TRAIL);
-                let levers = crate::tyre_ffb::geometry_torque(mem, step);
+                let tyres = crate::tyre_ffb::torque(runner, crate::tyre_ffb::SUGGESTED_TRAIL);
+                let levers = crate::tyre_ffb::geometry_torque(runner, step);
                 let yaw = mem.angular_velocity(car).z;
                 let (sum, forward) = (mem.steer_torque_sum(car).value, mem.forward_speed(car));
                 write!(out, ",{sum},{tyres},{levers},{yaw},{forward},{}", self.texture.torque())?;
                 for k in 0..4 {
-                    let wheel = mem.u32(car + WHEELS + 4 * k);
+                    let wheel = mem.u32(wheel_list_at(car, k));
                     if mem.u32(wheel + ON_GROUND) == 0 {
                         write!(out, "{}", ",".repeat(11))?;
                         continue;

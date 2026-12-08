@@ -78,7 +78,6 @@ use rbr_gameplay::markers::MarkerSettings;
 use rbr_gameplay::race_clock::RaceClock;
 use rbr_gameplay::stage::State;
 use rbr_gameplay::steering::Steering;
-use rbr_physics::car_body::layout::CarView;
 use rbr_physics::mem::Mem;
 use rbr_physics::store::typed::Typed;
 use rbr_recording::camera::{Camera, MODE_CHASE, MODE_START_ORBIT};
@@ -105,7 +104,7 @@ use rbr_step::runner::{Playback, CAR_BYTES, CAR_PTR};
 use std::panic::{self, AssertUnwindSafe};
 
 mod picture;
-pub(crate) use picture::{gearbox, hud_gear};
+pub(crate) use picture::hud_gear;
 mod realtime;
 mod record;
 mod start;
@@ -345,6 +344,11 @@ impl<'a> Live<'a> {
         self.playback.runner.image()
     }
 
+    /// The physics runner the live run steps: readers take it, not the image.
+    pub fn runner(&self) -> &rbr_step::runner::Runner {
+        &self.playback.runner
+    }
+
     /// Keeps the steering torque adds for [`Live::take_steer_torques`] (`--steer-breakdown` on the autopilot).
     pub(crate) fn keep_steer_torques(&mut self) {
         self.playback.runner.keep_steer_torques = true;
@@ -353,11 +357,6 @@ impl<'a> Live<'a> {
     /// The steering torque adds kept since the last call ([`rbr_step::runner::Runner::take_steer_torques`]).
     pub(crate) fn take_steer_torques(&self) -> Vec<rbr_physics::wheel::layout::SteerTorque> {
         self.playback.runner.take_steer_torques()
-    }
-
-    /// NGP's base address in the image.
-    pub(crate) fn ngp_base(&self) -> u32 {
-        self.playback.runner.ngp_base
     }
 
     /// The step clock (CLK1): the physics step and the load settle's steps.
@@ -449,28 +448,21 @@ impl<'a> Live<'a> {
     pub fn wheel_force(&self) -> f32 {
         let runner = &self.playback.runner;
         if let Some(trail) = self.ffb_tyres {
-            let (mem, adds) = (runner.image(), runner.take_steer_torques());
+            let adds = runner.take_steer_torques();
             let texture = self.ffb_surface.as_ref().map_or(0.0, |t| {
-                t.fold(mem, &adds, self.clock.step);
+                t.fold(runner, &adds, self.clock.step);
                 t.torque()
             });
             let tyres = match &self.ffb_levers {
                 Some(levers) => {
-                    levers.fold(mem, &adds);
-                    levers.torque(mem)
+                    levers.fold(runner, &adds);
+                    levers.torque(runner)
                 }
-                None => crate::tyre_ffb::torque(mem, trail),
+                None => crate::tyre_ffb::torque(runner, trail),
             };
-            return crate::tyre_ffb::force(mem, tyres + texture);
+            return crate::tyre_ffb::force(runner, tyres + texture);
         }
-        let mut mem = runner.unheld_image().clone();
-        let car = mem.u32(CAR_PTR);
-        let force = |mem: &mut Mem, t: Option<&Typed>| {
-            let view = CarView::new(mem, t.map(|t| &t.car.own), t.map(|t| &t.car.wheels));
-            let view = view.with_defs(t.map(|t| &t.defs)).with_solids(t.map(|t| &t.solids));
-            rbr_physics::car_body::steering_ffb::force(&view, car)
-        };
-        runner.with_held(|t| force(&mut mem, Some(t))).unwrap_or_else(|| force(&mut mem, None))
+        rbr_step::read::ngp_wheel_force(runner)
     }
 
     /// The start clock's time of day at the stage's start, s after midnight (`rbr_gameplay::weather::start_clock`); each
@@ -640,7 +632,7 @@ impl<'a> Live<'a> {
                 track: &self.track,
                 control: &self.control,
             };
-            telemetry.send(self.playback.runner.image(), &self.game, driving, &frame);
+            telemetry.send(&self.playback.runner, &self.game, driving, &frame);
         }
         Ok(substeps)
     }
@@ -667,9 +659,9 @@ impl<'a> Live<'a> {
             })
         };
         self.playback.runner.reset_strut_dampers(struts);
-        let dampers = damper_frame(self.playback.runner.image(), &self.playback.runner.take_damper_signals());
+        let dampers = damper_frame(&self.playback.runner, &self.playback.runner.take_damper_signals());
         self.last = Picture::of(
-            self.playback.runner.image(),
+            &self.playback.runner,
             race_hud(race_clock, self.penalties),
             &splits,
             self.stage.interactive_handle_end,

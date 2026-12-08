@@ -14,6 +14,7 @@ pub mod ngp;
 pub mod ntweak;
 pub mod physics_core;
 mod probe_cache;
+pub mod read;
 pub mod rigid_body;
 pub mod runner;
 pub mod spring_damper;

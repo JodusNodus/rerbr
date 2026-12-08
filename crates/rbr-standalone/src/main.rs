@@ -313,7 +313,7 @@ fn live(args: &Args, data: &Data, race: &boot::Race, stage: &StageData) -> ExitC
         };
         // The stage's end when the viewer closes: the rally's files (ours).
         rally::write(
-            &rally::stage_out(live.mem(), live.game().end_now(), live.game().race_clock().jumped),
+            &rally::stage_out(live.runner(), live.game().end_now(), live.game().race_clock().jumped),
             args.damage_out.as_deref(),
             args.result_out.as_deref(),
         )

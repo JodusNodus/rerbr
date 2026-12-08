@@ -225,7 +225,8 @@ pub struct Frame<'a> {
 }
 
 /// The packet after a frame's step, the `total_steps`th driving step.
-pub fn packet(mem: &Mem, game: &Game, frame: &Frame, total_steps: u32) -> Packet {
+pub fn packet(runner: &rbr_step::runner::Runner, game: &Game, frame: &Frame, total_steps: u32) -> Packet {
+    let mem = runner.image();
     let car = mem.u32(CAR_PTR);
     let word = |k: usize| f32::from_le_bytes(frame.control[4 * k..4 * k + 4].try_into().unwrap());
     let parameter = mem.f32(car + CAR_DRIVELINE_PARAMETER);
@@ -234,7 +235,7 @@ pub fn packet(mem: &Mem, game: &Game, frame: &Frame, total_steps: u32) -> Packet
     let key = |tag| keys.iter().find(|k| k.tag == tag).map(|k| k.distance);
     let to_end = distance.zip(key(rbr_formats::markers::TAG_FINISH)).map(|(x, finish)| finish - x);
     let drive_state = mem.u32(car + CAR_DRIVE + DRIVE_STATE);
-    let gear = match hud_gear(mem) {
+    let gear = match hud_gear(runner) {
         GEAR_UNSET => GEAR_UNSET_SHOWN,
         gear => gear as i32,
     };
@@ -404,9 +405,9 @@ impl Telemetry {
     }
 
     /// After a frame of `driving` driving steps: its packet.
-    pub fn send(&mut self, mem: &Mem, game: &Game, driving: u32, frame: &Frame) {
+    pub fn send(&mut self, runner: &rbr_step::runner::Runner, game: &Game, driving: u32, frame: &Frame) {
         self.steps += driving;
-        let bytes = packet(mem, game, frame, self.steps).to_bytes();
+        let bytes = packet(runner, game, frame, self.steps).to_bytes();
         match self.socket.send_to(&bytes, self.to) {
             Ok(_) => self.failing = false,
             Err(e) if !self.failing => {
@@ -435,11 +436,11 @@ impl Capture {
     }
 
     /// The packet after a driving step, stamped with the driving time in place of an arrival's.
-    pub fn write(&mut self, mem: &Mem, game: &Game, frame: &Frame) -> Result<(), String> {
+    pub fn write(&mut self, runner: &rbr_step::runner::Runner, game: &Game, frame: &Frame) -> Result<(), String> {
         use std::io::Write;
         self.steps += 1;
         let at = f64::from(self.steps) * f64::from(rbr_recording::STEP_SECONDS);
-        let bytes = packet(mem, game, frame, self.steps).to_bytes();
+        let bytes = packet(runner, game, frame, self.steps).to_bytes();
         self.file.write_all(&at.to_le_bytes()).and_then(|()| self.file.write_all(&bytes)).map_err(|e| e.to_string())
     }
 

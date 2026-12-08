@@ -254,7 +254,7 @@ pub fn run(
     let dt = image_dt.unwrap_or(DT);
     let values = stage.track_values.clone();
     let mut game = Game::new(
-        Stage::quick_race(stage.number, stage.car).load_ready_with(load_substeps(playback.runner.image())),
+        Stage::quick_race(stage.number, stage.car).load_ready_with(load_substeps(&playback.runner)),
         Grid::from_settings(&Ini::parse("")),
         &stage.markers,
         values,
@@ -431,7 +431,7 @@ pub fn run(
         }
         if let Some(log) = &mut steer_log {
             let controls: Vec<_> = events.substeps.iter().map(|s| s.control).collect();
-            log.frame(mem, frame.pre, &playback.runner.take_steer_torques(), &controls)?;
+            log.frame(&playback.runner, frame.pre, &playback.runner.take_steer_torques(), &controls)?;
         }
         if let Some(trace) = &mut trace_out {
             let state = game.stage().state();
@@ -444,7 +444,7 @@ pub fn run(
                 track: &stage.track_values,
                 control: &frame.control,
             };
-            telemetry.write(mem, &game, &packet)?;
+            telemetry.write(&playback.runner, &game, &packet)?;
         }
         let diff = compare.diff(mem, frame);
         out.pointers += diff.pointers;

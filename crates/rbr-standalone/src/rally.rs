@@ -7,10 +7,8 @@ use std::path::Path;
 
 use rbr_gameplay::car_damage::CarriedDamage;
 use rbr_gameplay::flow::StageEnd;
-use rbr_physics::car_body::{damage, layout::DAMAGE_HANDLER};
-use rbr_physics::mem::Mem;
 use rbr_season::rally::StageReport;
-use rbr_step::runner::CAR_PTR;
+use rbr_step::read;
 
 /// The stage's end as the rally takes it.
 #[derive(Debug, Clone, PartialEq)]
@@ -19,21 +17,18 @@ pub struct StageOut {
     pub result: StageReport,
 }
 
-/// The car's damage handler (`car + 0x9f4`).
-fn handler(mem: &Mem) -> u32 {
-    mem.u32(mem.u32(CAR_PTR) + DAMAGE_HANDLER)
+/// `CCarDamageHandler::Test3B20` on the car ([`read::drivable`]): the engine
+/// runs and two wheels are on.
+pub fn drivable(runner: &rbr_step::runner::Runner) -> bool {
+    read::drivable(runner)
 }
 
-/// `CCarDamageHandler::Test3B20` on the car in `mem`: the engine runs and two wheels are on.
-pub fn drivable(mem: &Mem) -> bool {
-    damage::drivable(mem, handler(mem))
-}
-
-/// The end of the stage: the car in `mem` and the race's `end`.
-pub fn stage_out(mem: &Mem, end: StageEnd, false_start: bool) -> StageOut {
-    let h = handler(mem);
-    let result = StageReport { end, drivable: damage::drivable(mem, h), false_start };
-    StageOut { damage: CarriedDamage::read(|at| mem.u32(h + at)), result }
+/// The end of the stage: the car in `runner` and the race's `end`
+/// ([`read::carried_damage`] + [`read::drivable`]).
+pub fn stage_out(runner: &rbr_step::runner::Runner, end: StageEnd, false_start: bool) -> StageOut {
+    let damage = read::carried_damage(runner);
+    let result = StageReport { end, drivable: read::drivable(runner), false_start };
+    StageOut { damage, result }
 }
 
 /// Reads a carried-damage file.

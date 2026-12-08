@@ -117,7 +117,7 @@ impl<'a> Live<'a> {
         eprintln!("rbr-standalone: boot built {}", built.join(", "));
         let dt = keeper_layout::max_time_step(playback.runner.image());
         let mut game = new_game(
-            Stage::quick_race(stage.number, stage.car).load_ready_with(load_substeps(playback.runner.image())),
+            Stage::quick_race(stage.number, stage.car).load_ready_with(load_substeps(&playback.runner)),
             stage,
             dt,
             settings,
@@ -155,9 +155,9 @@ impl<'a> Live<'a> {
     fn first_picture(playback: &Playback, game: &Game, stage: &StageData, detach: &[(u32, u32)]) -> Picture {
         let splits = split_record(game, stage, None);
         // Before any frame ran no reset has: the memory words stand as the step left them.
-        let dampers = damper_frame(playback.runner.image(), &[]);
+        let dampers = damper_frame(&playback.runner, &[]);
         let mut last = Picture::of(
-            playback.runner.image(),
+            &playback.runner,
             race_hud(game.race_clock(), 0.0),
             &splits,
             stage.interactive_handle_end,
