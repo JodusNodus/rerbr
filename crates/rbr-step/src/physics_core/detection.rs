@@ -1,14 +1,15 @@
 //! The detectors' `Vf04`s, the collide window and pass (`CPhysics::CollideWork`, `Work6a70`) and the penetration
 //! detector's constructor.
 
+use rbr_physics::entities::layout::ROOT_IDENTITY;
 use rbr_physics::math::vec::Vec4;
 use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::detect::Xy;
 use rbr_physics::physics_core::layout;
 use rbr_physics::physics_core::layout::detect_calls::{self as detect, PenetrationHost};
-use rbr_physics::entities::layout::ROOT_IDENTITY;
 use rbr_physics::physics_core::layout::detector_hosts::{
-    BoxOut, CellOut, CollideHost, DetectorHost, GiantSpec, GridOps, KernelTest, L1CollL2, L1DetectorSpec, L1PenL2,
+    BoxOut, CL1Spec, CellOut, CollideHost, DetectorHost, GiantSpec, GridOps, KernelTest, L1CollL2, L1DetectorSpec,
+    L1PenL2,
 };
 
 use super::slots::vslot;
@@ -68,6 +69,15 @@ impl Detectors<'_> {
         self.mem.set_f32(detector + 4, 1.0);
         self.mem.set_u32(detector + 8, spec.solver);
         self.mem.set_u32(detector + 0xc, spec.state);
+        detector
+    }
+
+    /// The collision detectors' CL1 detector at the entry's object slot, staged from `spec`.
+    fn stage_cl1(&mut self, spec: CL1Spec) -> u32 {
+        let detector = self.entry - 0xc;
+        self.mem.set_u32(detector, L1_COLLISION_VTABLE);
+        self.mem.set_u32(detector + 4, spec.word);
+        self.mem.set_u32(detector + 8, spec.solver);
         detector
     }
 
@@ -307,14 +317,6 @@ impl DetectorHost for Detectors<'_> {
         crate::collision::call_grid(self.host, b - 8, NOTIFY_FILTERED, cell, &[b + 0x90]);
     }
 
-    fn detect(&mut self, sp: u32, detector: u32, node: u32) {
-        self.slot(sp, detector, 4, &[node]);
-    }
-
-    fn walk(&mut self, sp: u32, entity: u32, detector: u32) {
-        crate::entities::walk_at(self.host, &self.mem, sp, entity, crate::entities::EntityWalk::PreOrder(detector));
-    }
-
     fn detect_giant(&mut self, spec: GiantSpec, node: u32) {
         let b = self.detector_frame();
         let giant = self.stage_giant(spec);
@@ -325,10 +327,6 @@ impl DetectorHost for Detectors<'_> {
         let b = self.detector_frame();
         let giant = self.stage_giant(spec);
         crate::entities::walk_at(self.host, &self.mem, b - 8, entity, crate::entities::EntityWalk::PreOrder(giant));
-    }
-
-    fn visit_walls(&mut self, sp: u32, physics: u32, detector: u32) {
-        self.host.call_at(sp, VISIT_470, physics, &[detector]);
     }
 
     fn l1coll_grid_old_ops(&mut self, other: u32) {
@@ -390,6 +388,22 @@ impl DetectorHost for Detectors<'_> {
     fn detect_l1_detector(&mut self, spec: L1DetectorSpec, node: u32) {
         let detector = self.stage_l1_detector(spec);
         self.slot(self.entry - 0x1c, detector, 4, &[node]);
+    }
+
+    fn detect_cl1(&mut self, spec: CL1Spec, node: u32) {
+        let detector = self.stage_cl1(spec);
+        self.slot(self.entry - 0x18, detector, 4, &[node]);
+    }
+
+    fn walk_cl1(&mut self, spec: CL1Spec, node: u32) {
+        let detector = self.stage_cl1(spec);
+        crate::entities::walk_at(
+            self.host,
+            &self.mem,
+            self.entry - 0x18,
+            node,
+            crate::entities::EntityWalk::PreOrder(detector),
+        );
     }
 
     fn walk_l1_detector(&mut self, spec: L1DetectorSpec, node: u32) {
@@ -469,8 +483,8 @@ pub(super) const PENETRATION_CTOR: u32 = 0x5235b0;
 const GIANT_VTABLE: u32 = 0x0073_f5d0;
 const L2_VTABLE: u32 = 0x0073_f5a8;
 const L1_PEN_VTABLE: u32 = 0x0073_f5b4;
+const L1_COLLISION_VTABLE: u32 = 0x0073_f7b0;
 const NOTIFY_FILTERED: u32 = 0x4e0080;
-pub(super) const VISIT_470: u32 = 0x526390;
 
 /// thiscall `(other)`: `CL2GiganticPenetrationDetector::Vf04`.
 pub(super) fn giant_vf04(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
@@ -543,17 +557,10 @@ pub(super) fn collide_window(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline>
     Ok(Return::void(passes, 4))
 }
 
-/// thiscall `(detector)`: `CPhysics::Visit470`.
-pub(super) fn visit_list470(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = Detectors::new(ctx, r.esp);
-    layout::visit_walls(&mut ctx.mem, &mut calls, r.ecx, r.stack[0], r.esp);
-    Ok(Return::void(0, 4))
-}
-
 /// thiscall `(word)`: `CPhysics::Work6a70`.
 pub(super) fn run_collision_detectors(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let mut calls = Detectors::new(ctx, r.esp);
-    layout::run_collision_detectors(&mut ctx.mem, &mut calls, r.ecx, r.stack[0], r.esp);
+    layout::run_collision_detectors(&mut ctx.mem, &mut calls, r.ecx, r.stack[0]);
     Ok(Return::void(0, 4))
 }
 

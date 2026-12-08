@@ -19,7 +19,7 @@ use crate::rigid_body::{BODY_EVENT_EMIT, E43VF64, E43VF6C, LOOKUP_TWIN, WALKER};
 pub(crate) use detection::detector_vf04;
 use detection::{
     collide_window, e46_l2_vf04, giant_vf04, kernel_5bd0, l1_collision_vf04, l1_pen_vf04, penetration_check,
-    penetration_ctor, penetration_vf04, run_collision_detectors, visit_list470, PENETRATION_CTOR, VISIT_470,
+    penetration_ctor, penetration_vf04, run_collision_detectors, PENETRATION_CTOR,
 };
 use mounted_body::{mounted_pose_update, mounted_set_state, mounted_vf64, mounted_vf6c};
 use passenger_step::{pull_run, spring_run, step_run};
@@ -62,7 +62,7 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("physics_core", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 38] = [
+pub static BINDINGS: [Binding; 37] = [
     bind(SPRING, "E45PSmalls::M29E0", spring_run),
     bind(PULL, "E45PSmalls::M2BC0", pull_run),
     bind(PASSENGER_STEP, "CPassenger::Step", step_run),
@@ -95,7 +95,6 @@ pub static BINDINGS: [Binding; 38] = [
     bind(0x528c20, "E46Mat::Mul", mat_mul),
     bind(0x529250, "CSolid::E43Vf60", accumulate_forces),
     bind(PENETRATION_CTOR, "CL2PenetrationDetector::Ctor", penetration_ctor),
-    bind(VISIT_470, "CPhysics::Visit470", visit_list470),
     bind(0x526a70, "CPhysics::Work6a70", run_collision_detectors),
     bind(0x525640, "CPhysics::Work5640", advance_contact_bodies),
     bind(0x525760, "CPhysics::Work5760", advance_contact_bodies_remainder),

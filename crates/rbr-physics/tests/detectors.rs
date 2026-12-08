@@ -7,7 +7,7 @@ use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::detect::Xy;
 use rbr_physics::physics_core::detectors::{fraction_overshoots, probe_box, step_fraction};
 use rbr_physics::physics_core::layout::detector_hosts::{
-    BoxOut, CellOut, CollideHost, DetectorHost, GiantSpec, GridOps, L1CollL2, L1DetectorSpec, L1PenL2,
+    BoxOut, CL1Spec, CellOut, CollideHost, DetectorHost, GiantSpec, GridOps, L1CollL2, L1DetectorSpec, L1PenL2,
 };
 use rbr_physics::physics_core::layout::{self, KernelArgs};
 
@@ -130,17 +130,17 @@ impl DetectorHost for Script {
     fn notify_l1pen_cell(&mut self, cell: u32, _l2: L1PenL2) {
         self.call("notify", None, &[cell]);
     }
-    fn detect(&mut self, sp: u32, detector: u32, node: u32) {
-        self.call("detect", Some(sp), &[detector, node]);
-    }
-    fn walk(&mut self, sp: u32, entity: u32, detector: u32) {
-        self.call("walk", Some(sp), &[entity, detector]);
-    }
     fn detect_l1_detector(&mut self, spec: L1DetectorSpec, node: u32) {
         self.call("detect", None, &[spec.solver, spec.state, node]);
     }
     fn walk_l1_detector(&mut self, spec: L1DetectorSpec, node: u32) {
         self.call("walk", None, &[spec.solver, spec.state, node]);
+    }
+    fn detect_cl1(&mut self, spec: CL1Spec, node: u32) {
+        self.call("detect", None, &[spec.word, spec.solver, node]);
+    }
+    fn walk_cl1(&mut self, spec: CL1Spec, node: u32) {
+        self.call("walk", None, &[spec.word, spec.solver, node]);
     }
     fn detect_giant(&mut self, spec: GiantSpec, node: u32) {
         let mut args = spec_args(&spec);
@@ -175,9 +175,6 @@ impl DetectorHost for Script {
     }
     fn walk_l2(&mut self, _l2: L1CollL2, node: u32) {
         self.call("walk", None, &[node]);
-    }
-    fn visit_walls(&mut self, sp: u32, physics: u32, detector: u32) {
-        self.call("visit", Some(sp), &[physics, detector]);
     }
 }
 
@@ -308,10 +305,7 @@ fn pen_check_runs_the_l1_detector_on_each_body() {
     layout::penetration_check(&mut mem, &mut host, PHYSICS);
     assert_eq!(
         host.log,
-        vec![
-            ("detect", None, vec![SCRATCH + 0x10, STATE, BODY]),
-            ("walk", None, vec![SCRATCH + 0x10, STATE, BODY]),
-        ]
+        vec![("detect", None, vec![SCRATCH + 0x10, STATE, BODY]), ("walk", None, vec![SCRATCH + 0x10, STATE, BODY]),]
     );
 }
 
@@ -391,10 +385,7 @@ fn giant_detector_combines_the_box_and_responds() {
     block(&mut mem, grid, 0x700);
     let mut host = Script::new(grid);
     layout::giant_penetration_detect(&mut mem, &mut host, det, other, ENTRY);
-    assert_eq!(
-        host.names(),
-        ["118", "118", "excl", "110", "boxes", "overlaps", "pair", "clear", "clear"]
-    );
+    assert_eq!(host.names(), ["118", "118", "excl", "110", "boxes", "overlaps", "pair", "clear", "clear"]);
     let pair = host.log.iter().find(|c| c.0 == "pair").unwrap();
     assert_eq!(pair, &("pair", None, vec![BODY, other, 7]));
 }
@@ -439,9 +430,18 @@ fn l1_collision_detector_fills_an_l2_detector() {
     block(&mut mem, det, 0x10);
     mem.set_u32(det + 4, 2.0f32.to_bits());
     mem.set_u32(det + 8, 5);
+    let second = BODY + 0x80;
+    mem.set_u32(STATE + 0x470, BODY);
+    mem.set_u32(BODY + 0x10, second);
+    mem.set_u8(BODY + 0x60, 0x40);
     let mut host = Script::new(0);
     layout::l1_collision_detect(&mut mem, &mut host, det, other, ENTRY);
-    assert_eq!(host.names(), ["118", "10c", "old_ops", "ops", "120", "ctor", "cells", "clear", "clear"]);
+    assert_eq!(
+        host.names(),
+        ["118", "10c", "old_ops", "ops", "120", "ctor", "cells", "detect", "walk", "clear", "clear"]
+    );
+    assert!(host.log.iter().any(|c| c == &("detect", None, vec![second])));
+    assert!(host.log.iter().any(|c| c == &("walk", None, vec![second])));
     let mut ctor = vec![other];
     for v in [-1.0f32, -1.0, -1.0, 0.0, 1.0, 1.0, 1.0, 0.0] {
         ctor.push(v.to_bits());
@@ -499,33 +499,16 @@ fn detectors_stop_at_a_disabled_grid() {
 }
 
 #[test]
-fn visit_470_skips_flagged_entities() {
-    let mut mem = world();
-    let second = BODY + 0x80;
-    mem.set_u32(STATE + 0x470, BODY);
-    mem.set_u32(BODY + 0x10, second);
-    mem.set_u8(BODY + 0x60, 0x40);
-    let mut host = Script::new(0);
-    layout::visit_walls(&mut mem, &mut host, PHYSICS, 0x0300_0000, ENTRY);
-    assert_eq!(
-        host.log,
-        vec![
-            ("detect", Some(ENTRY - 0x10), vec![0x0300_0000, second]),
-            ("walk", Some(ENTRY - 0x10), vec![second, 0x0300_0000]),
-        ]
-    );
-}
-
-#[test]
 fn work_6a70_runs_the_l1_collision_detector_on_each_body() {
     let mut mem = world();
     let mut host = Script::new(0);
-    layout::run_collision_detectors(&mut mem, &mut host, PHYSICS, 0x3f80_0000, ENTRY);
-    let det = ENTRY - 0xc;
-    assert_eq!([0, 4, 8].map(|k| mem.u32(det + k)), [0x0073_f7b0, 0x3f80_0000, SCRATCH + 0x10]);
+    layout::run_collision_detectors(&mut mem, &mut host, PHYSICS, 0x3f80_0000);
     assert_eq!(
         host.log,
-        vec![("detect", Some(ENTRY - 0x18), vec![det, BODY]), ("walk", Some(ENTRY - 0x18), vec![BODY, det]),]
+        vec![
+            ("detect", None, vec![0x3f80_0000, SCRATCH + 0x10, BODY]),
+            ("walk", None, vec![0x3f80_0000, SCRATCH + 0x10, BODY]),
+        ]
     );
 }
 

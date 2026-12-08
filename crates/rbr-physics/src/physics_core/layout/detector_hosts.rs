@@ -43,6 +43,13 @@ pub struct L1DetectorSpec {
     pub state: u32,
 }
 
+/// The collision detectors' CL1 detector, as values (name ours).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CL1Spec {
+    pub word: u32,
+    pub solver: u32,
+}
+
 /// The giant detector's frame-built object, as values (name ours).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GiantSpec {
@@ -109,10 +116,6 @@ pub trait DetectorHost {
     fn notify_filtered(&mut self, sp: u32, cell: u32, detector: u32);
     /// `CBodyLink::NotifyFiltered` (0x4e0080): the cell's bodies to the L1 penetration detector's L2 detector.
     fn notify_l1pen_cell(&mut self, cell: u32, l2: L1PenL2);
-    /// The detector's slot 1 (`Vf04`) with `node`.
-    fn detect(&mut self, sp: u32, detector: u32, node: u32);
-    /// `CEntity::E43_Walk1F0` (0x51a1f0): the detector on the entity's children.
-    fn walk(&mut self, sp: u32, entity: u32, detector: u32);
     /// The giant detector on `node`, built from `spec`.
     fn detect_giant(&mut self, spec: GiantSpec, node: u32);
     /// The giant detector on `entity`'s children, rebuilt from `spec`.
@@ -136,8 +139,9 @@ pub trait DetectorHost {
     /// The penetration check's L1 detector on `node` and on `node`'s children, from `spec`.
     fn detect_l1_detector(&mut self, spec: L1DetectorSpec, node: u32);
     fn walk_l1_detector(&mut self, spec: L1DetectorSpec, node: u32);
-    /// `CPhysics::Visit470` (0x526390): the detector on the state's +0x470 list (the walls).
-    fn visit_walls(&mut self, sp: u32, physics: u32, detector: u32);
+    /// The collision detectors' CL1 detector on `node` and on `node`'s children, from `spec`.
+    fn detect_cl1(&mut self, spec: CL1Spec, node: u32);
+    fn walk_cl1(&mut self, spec: CL1Spec, node: u32);
     /// The probe kernel's tests of the entity at the cell node `node` (`kernel_collect`, whose frame is `frame`: the
     /// flags against `mask` and `excluded`, the grid and its solid byte, the overlap with the box of the frame's
     /// pairs), answered by a host that knows how they come out, with the words their calls write written. `None`

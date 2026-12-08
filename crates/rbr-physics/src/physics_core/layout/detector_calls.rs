@@ -2,7 +2,7 @@
 //! edge-sweep words they read and write.
 
 use super::detector_hosts::{
-    BoxOut, CellOut, DetectorHost, GiantSpec, GridOps, KernelTest, L1CollL2, L1DetectorSpec,
+    BoxOut, CL1Spec, CellOut, DetectorHost, GiantSpec, GridOps, KernelTest, L1CollL2, L1DetectorSpec,
 };
 use super::globals::physics;
 use super::step_forward::{STEP_NODE_NEXT_AT, STEP_SCRATCH_AT, STEP_STATE_AT};
@@ -480,35 +480,14 @@ pub fn penetration_check(mem: &mut Mem, host: &mut impl DetectorHost, this: u32)
 /// The entity flag (byte +0x60) that keeps an entity of the +0x470 list from `CPhysics::Visit470`.
 const VISIT_SKIP_FLAG: u8 = 0x40;
 
-/// `CPhysics::Visit470(detector)` (0x526390) on the physics at `this`; `entry` is its entry esp. The detector runs on
-/// each entity of the state's +0x470 list without the skip flag, and on its children.
-pub fn visit_walls(mem: &mut Mem, host: &mut impl DetectorHost, this: u32, detector: u32, entry: u32) {
-    let mut node = mem.u32(mem.u32(this + STEP_STATE_AT) + STATE_WALLS_AT);
+/// `CPhysics::Work6a70(word)` (0x526a70) on the physics at `this`: a `CL1CollisionDetector` from the word and the
+/// solver at the scratch's +0x10 runs on each body of the state and on its children.
+pub fn run_collision_detectors(mem: &mut Mem, host: &mut impl DetectorHost, this: u32, word: u32) {
+    let spec = CL1Spec { word, solver: mem.u32(this + STEP_SCRATCH_AT) + 0x10 };
+    let mut node = mem.u32(mem.u32(this + STEP_STATE_AT) + STATE_BODIES_AT);
     while node != 0 {
-        if mem.u8(node + ENTITY_FLAGS_AT) & VISIT_SKIP_FLAG == 0 {
-            host.detect(entry - 0x10, detector, node);
-            host.walk(entry - 0x10, node, detector);
-        }
-        node = mem.u32(node + STEP_NODE_NEXT_AT);
-    }
-}
-
-/// `CL1CollisionDetector`'s vtable.
-const L1_COLLISION_VTABLE: u32 = 0x0073_f7b0;
-
-/// `CPhysics::Work6a70(word)` (0x526a70) on the physics at `this`; `entry` is its entry esp. A `CL1CollisionDetector`
-/// at entry-0xc (the word, the solver at the scratch's +0x10) runs on each body of the state and on its children.
-pub fn run_collision_detectors(mem: &mut Mem, host: &mut impl DetectorHost, this: u32, word: u32, entry: u32) {
-    let detector = entry - 0xc;
-    let solver = mem.u32(this + STEP_SCRATCH_AT) + 0x10;
-    let state = mem.u32(this + STEP_STATE_AT);
-    mem.set_u32(detector, L1_COLLISION_VTABLE);
-    mem.set_u32(detector + 4, word);
-    mem.set_u32(detector + 8, solver);
-    let mut node = mem.u32(state + STATE_BODIES_AT);
-    while node != 0 {
-        host.detect(entry - 0x18, detector, node);
-        host.walk(entry - 0x18, node, detector);
+        host.detect_cl1(spec, node);
+        host.walk_cl1(spec, node);
         node = mem.u32(node + STEP_NODE_NEXT_AT);
     }
 }
