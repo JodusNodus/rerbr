@@ -362,7 +362,9 @@ fn ground_contact<S: WheelStore>(
     let r5 = calls.car_slot(car);
     let force_walk = calls.pair_walk(mem.u32(ROOT_IDENTITY), gated, r5);
     let r4 = calls.car_slot(car);
-    let torque_walk = calls.pair_walk(mem.u32(ROOT_IDENTITY), Vec4::load(mem, f + 0x1A0), r4);
+    // Slice 3d-a: the torque walk tries the pre-edge tyre torque. If the release checks pass, the edge callee
+    // leaves its torque input alone and the frame word is redundant.
+    let torque_walk = calls.pair_walk(mem.u32(ROOT_IDENTITY), out.torque, r4);
 
     let t = torque_walk.z * row1_copy.z + torque_walk.y * row1_copy.y + torque_walk.x * row1_copy.x;
     let knuckle = this + NEG_KNUCKLE_Z;
