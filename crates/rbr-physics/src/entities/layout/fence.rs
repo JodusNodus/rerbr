@@ -487,7 +487,8 @@ pub fn init_segment(mem: &mut Mem, seg: u32, dummy: u32, frame: u32, calls: &mut
 pub trait ClothPoolCalls {
     fn allocate(&mut self, sp: u32, size: u32) -> u32;
     fn release(&mut self, sp: u32, block: u32);
-    fn construct(&mut self, sp: u32, element: u32);
+    /// `E90_PartCtor` takes no stack pointer (a leaf run as the port).
+    fn construct(&mut self, element: u32);
 }
 
 /// `E90Pool<T>::Free`, the prefix of each pool init: the count and capacity reset, and owned storage goes to
@@ -572,7 +573,7 @@ pub fn init_particle_pool(
     let data = calls.allocate(frame - 0x24, n.wrapping_mul(PARTICLE_SIZE));
     if data != 0 {
         for i in 0..n {
-            calls.construct(frame - 0x44, data.wrapping_add(i.wrapping_mul(PARTICLE_SIZE)));
+            calls.construct(data.wrapping_add(i.wrapping_mul(PARTICLE_SIZE)));
         }
     }
     mem.set_u32(pool + 0xc, data);

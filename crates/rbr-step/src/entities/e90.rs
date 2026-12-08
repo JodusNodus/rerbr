@@ -180,7 +180,7 @@ impl rbr_physics::entities::layout::ClothPoolCalls for E90PoolHost<'_> {
         self.0.call_at(sp, 0x70c27e, 0, &[block]);
     }
 
-    fn construct(&mut self, _sp: u32, _element: u32) {
+    fn construct(&mut self, _element: u32) {
         // `E90_PartCtor` (0x602220) is `mov eax, ecx; ret`, a leaf run without words.
         self.0.ran_direct();
     }
