@@ -58,11 +58,27 @@ pub trait CollectHost<S = Mem> {
     fn collision_grid(&mut self, store: &mut S, owner: u32) -> u32;
     /// The transform's receiver (`TRANSFORM_SLOT` on `owner`).
     fn transform_receiver(&mut self, store: &mut S, owner: u32) -> u32;
+    /// The entry's transforms (centre and axes, heap to heap): `target` is `COMPOSE`/`PAIR_WALK`.
+    /// The implementation holds the entry esp and places the call at the transform's stack pointer.
+    fn transform_entry(&mut self, store: &mut S, target: u32, receiver: u32, a: u32, matrix: u32, c: u32);
     fn transform(&mut self, mem: &mut S, sp: u32, target: u32, this: u32, a: u32, b: u32, c: u32);
     /// The cell query over the box `lo`..`hi`, as values; the four list heads, in order.
     fn query_cells(&mut self, store: &mut S, lo: Vec3, hi: Vec3) -> [u32; 4];
     /// The length of `vector`.
     fn length(&mut self, vector: Vec4) -> f32;
+}
+
+fn transform_entry<S: CollisionStore>(
+    store: &mut S,
+    owner: u32,
+    a: u32,
+    matrix: u32,
+    c: u32,
+    finish: u32,
+    host: &mut impl CollectHost<S>,
+) {
+    let receiver = host.transform_receiver(store, owner);
+    host.transform_entry(store, finish, receiver, a, matrix, c);
 }
 
 fn transform<S: CollisionStore>(
@@ -111,9 +127,9 @@ pub fn collect<S: CollisionStore>(
         return 0;
     }
 
-    transform(store, body, entry.centre_in, matrix, entry.centre_out, COMPOSE, f.transform_sp, host);
+    transform_entry(store, body, entry.centre_in, matrix, entry.centre_out, COMPOSE, host);
     for axis in 0..3 {
-        transform(store, body, entry.axes_in[axis], matrix, entry.axes_out[axis], PAIR_WALK, f.transform_sp, host);
+        transform_entry(store, body, entry.axes_in[axis], matrix, entry.axes_out[axis], PAIR_WALK, host);
     }
 
     let centre = store.entry_centre(object);
