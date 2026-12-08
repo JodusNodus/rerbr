@@ -11,7 +11,7 @@ use rbr_physics::physics_core::layout::{self, KernelArgs};
 /// Logs every call as (name, entry sp, arguments); answers the slot 0x118 with `grid`, the gates and the overlap with
 /// 1, and the solver's fraction with `fraction`.
 struct Script {
-    log: Vec<(&'static str, u32, Vec<u32>)>,
+    log: Vec<(&'static str, Option<u32>, Vec<u32>)>,
     grid: u32,
     fraction: f64,
     d0_answer: u32,
@@ -22,7 +22,8 @@ impl Script {
         Script { log: Vec::new(), grid, fraction: 0.5, d0_answer: 0 }
     }
 
-    fn call(&mut self, name: &'static str, sp: u32, args: &[u32]) {
+    /// `sp` is `None` for the calls that no longer take an entry stack pointer.
+    fn call(&mut self, name: &'static str, sp: Option<u32>, args: &[u32]) {
         self.log.push((name, sp, args.to_vec()));
     }
 
@@ -33,126 +34,126 @@ impl Script {
 
 impl DetectorHost for Script {
     fn collision_grid(&mut self, sp: u32, entity: u32) -> u32 {
-        self.call("118", sp, &[entity]);
+        self.call("118", Some(sp), &[entity]);
         self.grid
     }
     fn grid_active(&mut self, sp: u32, entity: u32) -> u32 {
-        self.call("110", sp, &[entity]);
+        self.call("110", Some(sp), &[entity]);
         1
     }
     fn has_grid(&mut self, sp: u32, entity: u32) -> u32 {
-        self.call("10c", sp, &[entity]);
+        self.call("10c", Some(sp), &[entity]);
         1
     }
     fn transform(&mut self, sp: u32, entity: u32) -> u32 {
-        self.call("30", sp, &[entity]);
+        self.call("30", Some(sp), &[entity]);
         0x30
     }
     fn second_transform(&mut self, sp: u32, entity: u32) -> u32 {
-        self.call("34", sp, &[entity]);
+        self.call("34", Some(sp), &[entity]);
         0x34
     }
     fn entity_box(&mut self, sp: u32, entity: u32, lo: u32, hi: u32) {
-        self.call("120", sp, &[entity, lo, hi]);
+        self.call("120", Some(sp), &[entity, lo, hi]);
     }
     fn overlaps_box(&mut self, sp: u32, entity: u32, lo: u32, hi: u32) -> u32 {
-        self.call("cc", sp, &[entity, lo, hi]);
+        self.call("cc", Some(sp), &[entity, lo, hi]);
         1
     }
     fn pair_response(&mut self, sp: u32, entity: u32, pair: u32, other: u32, extra: u32) -> u32 {
-        self.call("d0", sp, &[entity, pair, other, extra]);
+        self.call("d0", Some(sp), &[entity, pair, other, extra]);
         self.d0_answer
     }
     fn body_pair_response(&mut self, sp: u32, entity: u32, args: [u32; 7]) {
         let mut all = vec![entity];
         all.extend_from_slice(&args);
-        self.call("d4", sp, &all);
+        self.call("d4", Some(sp), &all);
     }
     fn child_gate(&mut self, sp: u32, entity: u32) -> u32 {
-        self.call("80", sp, &[entity]);
+        self.call("80", Some(sp), &[entity]);
         0
     }
     fn transform_with(&mut self, sp: u32, entity: u32, arg: u32) -> u32 {
-        self.call("30w", sp, &[entity, arg]);
+        self.call("30w", Some(sp), &[entity, arg]);
         0x31
     }
     fn exclusion_test(&mut self, sp: u32, entity: u32, other: u32) -> u32 {
-        self.call("excl", sp, &[entity, other]);
+        self.call("excl", Some(sp), &[entity, other]);
         1
     }
     fn grid_ops(&mut self, sp: u32, at: u32, grid: u32, frame: u32, other_frame: u32) {
-        self.call("ops", sp, &[at, grid, frame, other_frame]);
+        self.call("ops", Some(sp), &[at, grid, frame, other_frame]);
     }
     fn min_max(&mut self, sp: u32, at: u32, other: u32, lo: u32, hi: u32) {
-        self.call("minmax", sp, &[at, other, lo, hi]);
+        self.call("minmax", Some(sp), &[at, other, lo, hi]);
     }
     fn ray_clear(&mut self, sp: u32, at: u32) {
-        self.call("clear", sp, &[at]);
+        self.call("clear", Some(sp), &[at]);
     }
     fn cells(&mut self, sp: u32, lo: u32, hi: u32, out: u32) {
-        self.call("cells", sp, &[lo, hi, out]);
+        self.call("cells", Some(sp), &[lo, hi, out]);
     }
     fn penetration_ctor(&mut self, sp: u32, at: u32, owner: u32, lo: u32, hi: u32, scale: u32, word: u32) {
-        self.call("ctor", sp, &[at, owner, lo, hi, scale, word]);
+        self.call("ctor", Some(sp), &[at, owner, lo, hi, scale, word]);
     }
     fn notify_filtered(&mut self, sp: u32, cell: u32, detector: u32) {
-        self.call("notify", sp, &[cell, detector]);
+        self.call("notify", Some(sp), &[cell, detector]);
     }
     fn detect(&mut self, sp: u32, detector: u32, node: u32) {
-        self.call("detect", sp, &[detector, node]);
+        self.call("detect", Some(sp), &[detector, node]);
     }
     fn walk(&mut self, sp: u32, entity: u32, detector: u32) {
-        self.call("walk", sp, &[entity, detector]);
+        self.call("walk", Some(sp), &[entity, detector]);
     }
     fn visit_walls(&mut self, sp: u32, physics: u32, detector: u32) {
-        self.call("visit", sp, &[physics, detector]);
+        self.call("visit", Some(sp), &[physics, detector]);
     }
 }
 
 impl CollideHost for Script {
     fn chan_enter(&mut self, sp: u32, chan: u32, sample: u32, name: u32) {
-        self.call("enter", sp, &[chan, sample, name]);
+        self.call("enter", Some(sp), &[chan, sample, name]);
     }
     fn prof_exit(&mut self, sp: u32, chan: u32) {
-        self.call("exit", sp, &[chan]);
+        self.call("exit", Some(sp), &[chan]);
     }
-    fn run_collision_detectors(&mut self, sp: u32, physics: u32, word: u32) {
-        self.call("6a70", sp, &[physics, word]);
+    fn run_collision_detectors(&mut self, physics: u32, word: u32) {
+        self.call("6a70", None, &[physics, word]);
     }
-    fn telemetry_events(&mut self, sp: u32, receiver: u32, events: u32) {
-        self.call("t70", sp, &[receiver, events]);
+    fn telemetry_events(&mut self, receiver: u32, events: u32) {
+        self.call("t70", None, &[receiver, events]);
     }
     fn telemetry_after_solve(&mut self, sp: u32, receiver: u32) {
-        self.call("t90", sp, &[receiver]);
+        self.call("t90", Some(sp), &[receiver]);
     }
     fn solver_sweep_events(&mut self, sp: u32, solver: u32) {
-        self.call("sweep", sp, &[solver]);
+        self.call("sweep", Some(sp), &[solver]);
     }
     fn solver_fraction(&mut self, sp: u32, solver: u32) -> f64 {
-        self.call("fraction", sp, &[solver]);
+        self.call("fraction", Some(sp), &[solver]);
         self.fraction
     }
     fn solver_hit_count(&mut self, sp: u32, solver: u32) -> u32 {
-        self.call("hits", sp, &[solver]);
+        self.call("hits", Some(sp), &[solver]);
         3
     }
     fn solver_pass(&mut self, sp: u32, solver: u32) {
-        self.call("pass", sp, &[solver]);
+        self.call("pass", Some(sp), &[solver]);
     }
     fn solver_post(&mut self, sp: u32, target: u32, solver: u32) {
-        self.call("post", sp, &[target, solver]);
+        self.call("post", Some(sp), &[target, solver]);
     }
-    fn advance_contact_bodies(&mut self, sp: u32, physics: u32, fraction: f32) {
-        self.call("5640", sp, &[physics, fraction.to_bits()]);
+    fn advance_contact_bodies(&mut self, physics: u32, fraction: f32) {
+        self.call("5640", None, &[physics, fraction.to_bits()]);
     }
-    fn advance_contact_bodies_remainder(&mut self, sp: u32, physics: u32, window: f32) {
-        self.call("5760", sp, &[physics, window.to_bits()]);
+    fn advance_contact_bodies_remainder(&mut self, physics: u32, window: f32) {
+        self.call("5760", None, &[physics, window.to_bits()]);
     }
     fn init_pass(&mut self, sp: u32, target: u32, node: u32) {
-        self.call("48", sp, &[target, node]);
+        self.call("48", Some(sp), &[target, node]);
     }
     fn post_contact(&mut self, sp: u32, target: u32, node: u32) {
-        self.call("54", sp, &[target, node]);
+        self.call("54", Some(sp), &[target, node]);
     }
 }
 
@@ -230,7 +231,7 @@ fn pen_check_runs_the_l1_detector_on_each_body() {
     assert_eq!(mem.f32(det + 4), 1.0);
     assert_eq!(mem.u32(det + 8), SCRATCH + 0x10);
     assert_eq!(mem.u32(det + 0xc), STATE);
-    assert_eq!(host.log, vec![("detect", ENTRY - 0x1c, vec![det, BODY]), ("walk", ENTRY - 0x1c, vec![BODY, det]),]);
+    assert_eq!(host.log, vec![("detect", Some(ENTRY - 0x1c), vec![det, BODY]), ("walk", Some(ENTRY - 0x1c), vec![BODY, det]),]);
 }
 
 #[test]
@@ -250,10 +251,9 @@ fn collide_work_steps_once_and_counts() {
         ]
     );
     let sp = |name| host.log.iter().find(|c| c.0 == name).unwrap().1;
-    assert_eq!(sp("enter"), ENTRY - 0x40);
-    assert_eq!(sp("6a70"), ENTRY - 0x38);
-    assert_eq!(sp("exit"), ENTRY - 0x34);
-    assert_eq!(sp("54"), ENTRY - 0x30);
+    assert_eq!(sp("enter"), Some(ENTRY - 0x40));
+    assert_eq!(sp("exit"), Some(ENTRY - 0x34));
+    assert_eq!(sp("54"), Some(ENTRY - 0x30));
     assert_eq!(host.log[8].2, vec![PHYSICS, 0.5f32.to_bits()]);
     assert_eq!(host.log[11].2, vec![PHYSICS, 2.0f32.to_bits()]);
 }
@@ -292,8 +292,8 @@ fn kernel_collects_the_entities_that_pass() {
     assert_eq!((mem.u32(out), mem.u32(out + 4)), (1, BODY));
     assert_eq!(mem.u32(f + 0x28), f + 0x30);
     assert_eq!(host.names(), ["cells", "118", "118", "cc", "30", "118", "ops"]);
-    assert_eq!(host.log[3], ("cc", f - 0xc, vec![BODY, f + 0x28, f + 0x20]));
-    assert_eq!(host.log[6], ("ops", f - 0x10, vec![out + 0x30, grid, 0x30, 0x007c_0000]));
+    assert_eq!(host.log[3], ("cc", Some(f - 0xc), vec![BODY, f + 0x28, f + 0x20]));
+    assert_eq!(host.log[6], ("ops", Some(f - 0x10), vec![out + 0x30, grid, 0x30, 0x007c_0000]));
 }
 
 #[test]
@@ -312,9 +312,9 @@ fn giant_detector_combines_the_box_and_responds() {
     let mut host = Script::new(grid);
     layout::giant_penetration_detect(&mut mem, &mut host, det, other, ENTRY);
     let b = frame(0xda8);
-    assert_eq!(host.log.last().unwrap(), &("clear", b - 4, vec![b + 0x6f0]));
+    assert_eq!(host.log.last().unwrap(), &("clear", Some(b - 4), vec![b + 0x6f0]));
     let d0 = host.log.iter().find(|c| c.0 == "d0").unwrap();
-    assert_eq!(d0, &("d0", b - 0x10, vec![BODY, b + 0x18, other, 7]));
+    assert_eq!(d0, &("d0", Some(b - 0x10), vec![BODY, b + 0x18, other, 7]));
     assert_eq!((mem.u32(b + 0x10), mem.u32(b + 0x14)), (b + 0x20, other));
     assert_eq!((mem.u32(b + 0x18), mem.u32(b + 0x1c)), (b + 0x40, other));
 }
@@ -334,9 +334,9 @@ fn l1_penetration_detector_builds_a_giant_detector_per_entity() {
     let mut host = Script::new(0);
     layout::l1_penetration_detect(&mut mem, &mut host, det, other, ENTRY);
     assert_eq!(host.names(), ["118", "10c", "120", "ctor", "cells", "notify", "detect", "walk", "clear"]);
-    assert_eq!(host.log[3], ("ctor", b - 0x18, vec![b + 0x90, other, b + 0x30, b + 0x20, 1.0f32.to_bits(), 9]));
-    assert_eq!(host.log[6], ("detect", b - 8, vec![b + 0x40, listed]));
-    assert_eq!(host.log[7], ("walk", b - 8, vec![other, b + 0x40]));
+    assert_eq!(host.log[3], ("ctor", Some(b - 0x18), vec![b + 0x90, other, b + 0x30, b + 0x20, 1.0f32.to_bits(), 9]));
+    assert_eq!(host.log[6], ("detect", Some(b - 8), vec![b + 0x40, listed]));
+    assert_eq!(host.log[7], ("walk", Some(b - 8), vec![other, b + 0x40]));
     let giant = [0, 4, 0x30, 0x34, 0x38, 0x3c].map(|k| mem.u32(b + 0x40 + k));
     assert_eq!(giant, [0x0073_f5d0, other, 0, 0, 1.0f32.to_bits(), 9]);
     assert_eq!(mem.u32(b + 0x90), 0x0073_f5c0);
@@ -358,7 +358,7 @@ fn l1_collision_detector_fills_an_l2_detector() {
         words,
         [0x0073_f5a8, other, b + 0x40, 0x007c_0000, b + 0x50, 0x007c_0000, b + 0x730, b + 0x80, 2.0f32.to_bits(), 5]
     );
-    assert_eq!(host.log.iter().find(|c| c.0 == "visit").unwrap(), &("visit", b - 8, vec![PHYSICS, l2]));
+    assert_eq!(host.log.iter().find(|c| c.0 == "visit").unwrap(), &("visit", Some(b - 8), vec![PHYSICS, l2]));
 }
 
 #[test]
@@ -420,7 +420,7 @@ fn visit_470_skips_flagged_entities() {
     layout::visit_walls(&mut mem, &mut host, PHYSICS, 0x0300_0000, ENTRY);
     assert_eq!(
         host.log,
-        vec![("detect", ENTRY - 0x10, vec![0x0300_0000, second]), ("walk", ENTRY - 0x10, vec![second, 0x0300_0000]),]
+        vec![("detect", Some(ENTRY - 0x10), vec![0x0300_0000, second]), ("walk", Some(ENTRY - 0x10), vec![second, 0x0300_0000]),]
     );
 }
 
@@ -431,7 +431,7 @@ fn work_6a70_runs_the_l1_collision_detector_on_each_body() {
     layout::run_collision_detectors(&mut mem, &mut host, PHYSICS, 0x3f80_0000, ENTRY);
     let det = ENTRY - 0xc;
     assert_eq!([0, 4, 8].map(|k| mem.u32(det + k)), [0x0073_f7b0, 0x3f80_0000, SCRATCH + 0x10]);
-    assert_eq!(host.log, vec![("detect", ENTRY - 0x18, vec![det, BODY]), ("walk", ENTRY - 0x18, vec![BODY, det]),]);
+    assert_eq!(host.log, vec![("detect", Some(ENTRY - 0x18), vec![det, BODY]), ("walk", Some(ENTRY - 0x18), vec![BODY, det]),]);
 }
 
 /// `CL2PenetrationDetector::Vf04`: the gates, the box from slot 0x120 (lo at +0x40, hi at +0x30 of the frame), the two
@@ -460,13 +460,13 @@ fn l2_penetration_responds_on_the_owner_then_on_the_other() {
         ["118", "excl", "110", "120", "30", "30", "118", "ops", "d0", "30", "30", "118", "ops", "d0", "clear", "clear",]
     );
     let at = |i: usize| (host.log[i].1, host.log[i].2.clone());
-    assert_eq!(at(3), (b - 0xc, vec![other, b + 0x40, b + 0x30]));
-    assert_eq!(at(7), (b - 0x10, vec![b + 0x700, 0, 0x30, 0x30]));
-    assert_eq!(at(8), (b - 0x10, vec![BODY, b + 0x18, other, 9]));
-    assert_eq!(at(12), (b - 0x10, vec![b + 0x50, 0, 0x30, 0x30]));
-    assert_eq!(at(13), (b - 0x10, vec![other, b + 0x20, BODY, 9]));
-    assert_eq!(at(14), (b - 4, vec![b + 0x50]));
-    assert_eq!(at(15), (b - 4, vec![b + 0x700]));
+    assert_eq!(at(3), (Some(b - 0xc), vec![other, b + 0x40, b + 0x30]));
+    assert_eq!(at(7), (Some(b - 0x10), vec![b + 0x700, 0, 0x30, 0x30]));
+    assert_eq!(at(8), (Some(b - 0x10), vec![BODY, b + 0x18, other, 9]));
+    assert_eq!(at(12), (Some(b - 0x10), vec![b + 0x50, 0, 0x30, 0x30]));
+    assert_eq!(at(13), (Some(b - 0x10), vec![other, b + 0x20, BODY, 9]));
+    assert_eq!(at(14), (Some(b - 4), vec![b + 0x50]));
+    assert_eq!(at(15), (Some(b - 4), vec![b + 0x700]));
     assert_eq!((mem.u32(b + 0x18), mem.u32(b + 0x1c)), (b + 0x700, other));
     assert_eq!((mem.u32(b + 0x20), mem.u32(b + 0x24)), (b + 0x50, BODY));
     // The owner's response answers nonzero: no response from the other, the owner's ops are cleared.
@@ -474,7 +474,7 @@ fn l2_penetration_responds_on_the_owner_then_on_the_other() {
     host.d0_answer = 1;
     layout::l2_penetration_detect(&mut mem, &mut host, det, other, ENTRY);
     assert_eq!(host.names().len(), 10);
-    assert_eq!(host.log[9], ("clear", b - 4, vec![b + 0x700]));
+    assert_eq!(host.log[9], ("clear", Some(b - 4), vec![b + 0x700]));
 }
 
 /// `E46L2Detector::Vf04` with both sides: `other`'s slot 0x118 answers, so the mirrored grid ops and `E45PhysBody::M4250`
@@ -495,34 +495,34 @@ fn e46_l2_runs_both_sides_in_the_original_order() {
     layout::l2_collision_detect(&mut mem, &mut host, det, other, ENTRY);
     let b = frame(0x1ad8);
     let identity = 0x007c_0000;
-    let want: Vec<(&str, u32)> = vec![
-        ("110", b - 4),
-        ("excl", b - 8),
-        ("118", b - 4),
-        ("cc", b - 0xc),
-        ("34", b - 4),
-        ("ops", b - 0x10),
-        ("30", b - 4),
-        ("ops", b - 0x10),
-        ("30", b - 0x38),
-        ("34", b - 0x38),
-        ("d4", b - 0x54),
-        ("118", b - 4),
-        ("34", b - 4),
-        ("34", b - 8),
-        ("118", b - 0xc),
-        ("ops", b - 0x10),
-        ("30", b - 4),
-        ("30w", b - 8),
-        ("118", b - 0xc),
-        ("ops", b - 0x10),
-        ("30", b - 0x38),
-        ("34", b - 0x38),
-        ("d4", b - 0x54),
-        ("clear", b - 4),
-        ("clear", b - 4),
-        ("clear", b - 4),
-        ("clear", b - 4),
+    let want: Vec<(&str, Option<u32>)> = vec![
+        ("110", Some(b - 4)),
+        ("excl", Some(b - 8)),
+        ("118", Some(b - 4)),
+        ("cc", Some(b - 0xc)),
+        ("34", Some(b - 4)),
+        ("ops", Some(b - 0x10)),
+        ("30", Some(b - 4)),
+        ("ops", Some(b - 0x10)),
+        ("30", Some(b - 0x38)),
+        ("34", Some(b - 0x38)),
+        ("d4", Some(b - 0x54)),
+        ("118", Some(b - 4)),
+        ("34", Some(b - 4)),
+        ("34", Some(b - 8)),
+        ("118", Some(b - 0xc)),
+        ("ops", Some(b - 0x10)),
+        ("30", Some(b - 4)),
+        ("30w", Some(b - 8)),
+        ("118", Some(b - 0xc)),
+        ("ops", Some(b - 0x10)),
+        ("30", Some(b - 0x38)),
+        ("34", Some(b - 0x38)),
+        ("d4", Some(b - 0x54)),
+        ("clear", Some(b - 4)),
+        ("clear", Some(b - 4)),
+        ("clear", Some(b - 4)),
+        ("clear", Some(b - 4)),
     ];
     assert_eq!(host.log.iter().map(|c| (c.0, c.1)).collect::<Vec<_>>(), want);
     let args = |i: usize| host.log[i].2.clone();

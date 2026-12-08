@@ -78,10 +78,10 @@ pub fn collide_window<S: CoreStore>(
             budget -= 1;
             store.set_pass_count(this, store.pass_count(this).wrapping_add(1));
             host.chan_enter(stack.enter_sp(), chan, sample, COLLIDE_NAME);
-            host.run_collision_detectors(stack.worker_sp(), this, 0);
+            host.run_collision_detectors(this, 0);
             host.prof_exit(stack.call_sp(), chan);
             let events = store.scratch_events(this);
-            host.telemetry_events(stack.worker_sp(), store.telemetry(), events);
+            host.telemetry_events(store.telemetry(), events);
             host.solver_sweep_events(stack.call_sp(), store.solver(this));
             let fraction = host.solver_fraction(stack.call_sp(), store.solver(this));
             // The original stores the fraction in its argument slot, which it reuses for the clamped fraction.
@@ -102,14 +102,14 @@ pub fn collide_window<S: CoreStore>(
                 }
                 let step = step_fraction(fraction as f32, offset, left);
                 stack.record_fraction(store, step);
-                host.advance_contact_bodies(stack.worker_sp(), this, step);
+                host.advance_contact_bodies(this, step);
                 host.solver_pass(stack.call_sp(), store.solver(this));
                 let mut node = store.bodies_head(store.physics_state(this));
                 while node != 0 {
                     host.init_pass(stack.call_sp(), store.node_slot(node, INIT_PASS_SLOT), node);
                     node = store.node_next(node);
                 }
-                host.advance_contact_bodies_remainder(stack.worker_sp(), this, left);
+                host.advance_contact_bodies_remainder(this, left);
                 left = window_left(step, left);
             }
             host.telemetry_after_solve(stack.call_sp(), store.telemetry());
