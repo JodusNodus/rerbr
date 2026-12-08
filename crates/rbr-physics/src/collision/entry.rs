@@ -64,7 +64,9 @@ pub trait CollectHost<S = Mem> {
     /// The shape's transform (`COMPOSE` with the heap `hit`): the box/sphere input, as a value.
     /// The implementation reuses the cell slots as scratch, free since the query.
     fn transform_shape(&mut self, receiver: u32, hit: u32, matrix: u32) -> Vec4;
-    fn transform(&mut self, mem: &mut S, sp: u32, target: u32, this: u32, a: u32, b: u32, c: u32);
+    /// The scaled axis transform (`PAIR_WALK` with the frame `scaled`): both as values.
+    /// The implementation reuses the cell and sphere slots as scratch, free on the box path.
+    fn transform_scaled(&mut self, receiver: u32, scaled: Vec4, matrix: u32) -> Vec4;
     /// The cell query over the box `lo`..`hi`, as values; the four list heads, in order.
     fn query_cells(&mut self, store: &mut S, lo: Vec3, hi: Vec3) -> [u32; 4];
     /// The length of `vector`.
@@ -84,22 +86,6 @@ fn transform_entry<S: CollisionStore>(
     host.transform_entry(store, finish, receiver, a, matrix, c);
 }
 
-fn transform<S: CollisionStore>(
-    store: &mut S,
-    owner: u32,
-    a: u32,
-    matrix: u32,
-    c: u32,
-    finish: u32,
-    sp: u32,
-    host: &mut impl CollectHost<S>,
-) {
-    // The receiver lookup ignores `a`, `matrix` and `c`, as the original's slot does; they are left for the
-    // transform's own call.
-    let receiver = host.transform_receiver(store, owner);
-    host.transform(store, sp, finish, receiver, a, matrix, c);
-}
-
 fn collision_pointer<S: CollisionStore>(store: &mut S, owner: u32, host: &mut impl CollectHost<S>) -> u32 {
     host.collision_grid(store, owner)
 }
@@ -115,13 +101,11 @@ pub fn collect<S: CollisionStore>(
     count_out: u32,
     host: &mut impl CollectHost<S>,
 ) -> u32 {
-    // The box and the sphere are frame words: a callee's free stack is below the frame, so they keep across the
-    // host calls. The box's trailing words are reused for the scaled vectors and the first three transformed axes
-    // before the SAT input.
+    // The box, the sphere and the axes are frame words: a callee's free stack is below the frame, so they keep
+    // across the host calls.
     let f = collect_frame(frame);
     let (box_at, sphere_at) = (f.box_input, f.sphere_input);
     let [axis_x, axis_y, axis_z] = f.axes;
-    let [scaled_x, scaled_y, scaled_z] = f.scaled;
     let matrix = store.collide_matrix();
     let entry = store.entry_frame(object);
 
@@ -157,14 +141,14 @@ pub fn collect<S: CollisionStore>(
                         let value = host.transform_shape(receiver, hit, matrix);
                         store.store_vec4(box_at, value);
                         let scaled = store.shape_axis(hit, 0).scale(store.shape_extent(hit, 0));
-                        store.store_vec4(scaled_x, scaled);
-                        transform(store, owner, scaled_x, matrix, axis_x, PAIR_WALK, f.transform_sp, host);
+                        let value = host.transform_scaled(receiver, scaled, matrix);
+                        store.store_vec4(axis_x, value);
                         let scaled = store.shape_axis(hit, 1).scale(store.shape_extent(hit, 1));
-                        store.store_vec4(scaled_y, scaled);
-                        transform(store, owner, scaled_y, matrix, axis_y, PAIR_WALK, f.transform_sp, host);
+                        let value = host.transform_scaled(receiver, scaled, matrix);
+                        store.store_vec4(axis_y, value);
                         let scaled = store.shape_axis(hit, 2).scale(store.shape_extent(hit, 2));
-                        store.store_vec4(scaled_z, scaled);
-                        transform(store, owner, scaled_z, matrix, axis_z, PAIR_WALK, f.transform_sp, host);
+                        let value = host.transform_scaled(receiver, scaled, matrix);
+                        store.store_vec4(axis_z, value);
                         let lengths = [
                             host.length(store.vec4(axis_x)),
                             host.length(store.vec4(axis_y)),

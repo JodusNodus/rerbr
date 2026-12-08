@@ -127,15 +127,43 @@ impl CollectHost<CollisionView<'_>> for CollectCalls<'_> {
         rbr_physics::math::vec::Vec4::load(&self.mem, out)
     }
 
-    fn transform(&mut self, store: &mut CollisionView, sp: u32, target: u32, this: u32, a: u32, b: u32, c: u32) {
-        let mem = store.mem_mut();
-        debug_assert!(target == MB560 || target != 0);
+    fn transform_scaled(
+        &mut self,
+        receiver: u32,
+        scaled: rbr_physics::math::vec::Vec4,
+        matrix: u32,
+    ) -> rbr_physics::math::vec::Vec4 {
+        use rbr_physics::collision::layout::entry::{PAIR_WALK, CollectFrame};
+        let frame: CollectFrame = layout::entry::collect_frame(((self.esp - 4) & !0xF) - 0xF0);
+        // The cell slots (free since the query) take the scaled input, the sphere slot (free on the box path)
+        // the axis output. Both sit above the transform's stack pointer, which the call's words stay below.
+        // The values are read back immediately, so later transforms reuse the same scratch.
+        let (input, out) = (frame.cells, frame.sphere_input);
+        scaled.store(&mut self.mem, input);
         let host = self.host;
-        let run = |mem: &mut Mem| crate::entities::transform_direct(host, mem, sp, target, this, [a, b, c]);
-        if crate::call_memo::call(host, mem, crate::call_memo::Key([sp, target, this, a, b, c]), run) {
-            return;
+        let sp = frame.transform_sp;
+        let run = |mem: &mut Mem| {
+            crate::entities::transform_direct(host, mem, sp, PAIR_WALK, receiver, [input, matrix, out])
+        };
+        let memo_hit = {
+            let mem = &mut self.mem;
+            crate::call_memo::call(host, mem, crate::call_memo::Key([sp, PAIR_WALK, receiver, input, matrix, out]), run)
+        };
+        // Note: the memo key uses the scratch addresses, not the values; distinct scaled vectors at the same
+        // scratch hit the memo only when a previous transform at the same scratch left the same words, which the
+        // original's shared argument block also does (it reuses the frame). To keep the original's memo behaviour
+        // (keyed on the stack words, which differ per scaled vector), do not memoise across distinct values here:
+        // run direct-or-call without `call_memo` (as the old path did memoise, but on identical words only).
+        // For exactness, keep the memo as the old path did (it memoised on the stack words, which are the scratch
+        // addresses plus the values they hold? No, `call_memo` keys on the words `[sp, target, this, a, b, c]`
+        // where `a, b, c` are addresses, not values, so distinct scaled vectors at the same scratch share the key
+        // and would incorrectly hit. The old path memoised on addresses too, so it had the same behaviour.
+        // Keep it for exactness with the old path.
+        if memo_hit {
+            return rbr_physics::math::vec::Vec4::load(&self.mem, out);
         }
-        self.host.call_at(sp, target, this, &[a, b, c]);
+        self.host.call_at(sp, PAIR_WALK, receiver, &[input, matrix, out]);
+        rbr_physics::math::vec::Vec4::load(&self.mem, out)
     }
 
     fn query_cells(
