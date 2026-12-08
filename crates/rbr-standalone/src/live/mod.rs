@@ -449,19 +449,19 @@ impl<'a> Live<'a> {
     pub fn wheel_force(&self) -> f32 {
         let runner = &self.playback.runner;
         if let Some(trail) = self.ffb_tyres {
-            let (mem, adds) = (runner.image(), runner.take_steer_torques());
+            let adds = runner.take_steer_torques();
             let texture = self.ffb_surface.as_ref().map_or(0.0, |t| {
-                t.fold(mem, &adds, self.clock.step);
+                t.fold(runner, &adds, self.clock.step);
                 t.torque()
             });
             let tyres = match &self.ffb_levers {
                 Some(levers) => {
-                    levers.fold(mem, &adds);
-                    levers.torque(mem)
+                    levers.fold(runner, &adds);
+                    levers.torque(runner)
                 }
-                None => crate::tyre_ffb::torque(mem, trail),
+                None => crate::tyre_ffb::torque(runner, trail),
             };
-            return crate::tyre_ffb::force(mem, tyres + texture);
+            return crate::tyre_ffb::force(runner, tyres + texture);
         }
         let mut mem = runner.unheld_image().clone();
         let car = mem.u32(CAR_PTR);

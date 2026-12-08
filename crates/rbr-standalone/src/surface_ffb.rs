@@ -11,14 +11,10 @@
 
 use std::cell::Cell;
 
-use rbr_physics::car_body::store::CarStore;
-use rbr_physics::mem::Mem;
-use rbr_physics::tyre::layout::frame_of;
-use rbr_physics::wheel::layout::{surface_classes, SteerTorque, TYRE_SCRATCH};
-use rbr_step::runner::CAR_PTR;
+use rbr_physics::wheel::layout::SteerTorque;
+use rbr_step::read;
 
 use crate::steer_parts::{parts, steps, vertical_lever};
-use crate::tyre_ffb::WHEELS;
 
 /// The band's edges, Hz: below the lower the pull, above the higher the buzz of NGP's own torque.
 const LOW_HZ: f32 = 5.0;
@@ -169,12 +165,10 @@ impl Texture {
         Texture { weight, state: Cell::new(State::default()) }
     }
 
-    /// Folds the adds `torques` kept since the last call, each step of `dt` s, on the car in `mem`.
-    pub fn fold(&self, mem: &Mem, torques: &[SteerTorque], dt: f32) {
-        let car = mem.u32(CAR_PTR);
-        let rack = mem.steering_rack_ratio(car);
-        let limit = LIMIT * mem.max_ff_torque(car);
-        let forward = mem.forward_speed(car);
+    /// Folds the adds `torques` kept since the last call, each step of `dt` s, on the car in `runner`.
+    pub fn fold(&self, runner: &rbr_step::runner::Runner, torques: &[SteerTorque], dt: f32) {
+        let inputs = read::ffb_inputs(runner);
+        let (rack, limit, forward) = (inputs.rack_ratio, LIMIT * inputs.max_torque, inputs.forward_speed);
         let (mesh_low, mesh_high) = coefficients(LOW_HZ, HIGH_HZ, dt);
         let (grain_low, grain_high) = coefficients(LOW_HZ, GRAIN_HIGH_HZ, dt);
         let mut s = self.state.get();
@@ -183,7 +177,7 @@ impl Texture {
             s.distance += f64::from(forward) * f64::from(dt);
             let mut synthetic = 0.0;
             for torque in step.iter() {
-                if let Some(add) = synthetic_wheel(mem, car, torque, s.distance) {
+                if let Some(add) = synthetic_wheel(runner, torque, s.distance) {
                     synthetic += add;
                 }
             }
@@ -206,23 +200,19 @@ impl Texture {
 }
 
 /// The synthetic profile's torque add for one steered wheel's `torque` at travelled distance `s`: the elevation at
-/// the wheel's roughness through the tyre's vertical stiffness (bounded by its load), through the same lever the
-/// physics vertical part uses (the steering axis's inclination) -- the two front wheels' difference is the net torque.
-/// None for a wheel off the ground, or without a stiffness or a load to work on. Reads the memory, never writes it.
-fn synthetic_wheel(mem: &Mem, car: u32, torque: &SteerTorque, s: f64) -> Option<f64> {
+/// the wheel's roughness ([`read::synthetic_inputs`]) through the tyre's vertical stiffness (bounded by its load),
+/// through the same lever the physics vertical part uses (the steering axis's inclination) -- the two front wheels'
+/// difference is the net torque. None for a wheel off the ground, or without a stiffness or a load to work on.
+fn synthetic_wheel(runner: &rbr_step::runner::Runner, torque: &SteerTorque, s: f64) -> Option<f64> {
     if !torque.on_ground {
         return None;
     }
     let lever = vertical_lever(torque)?;
-    let wheel = mem.u32(car + WHEELS + 4 * torque.wheel);
-    let frame = frame_of(mem, wheel + TYRE_SCRATCH);
-    let stiffness = frame.state.vertical_stiffness;
-    let load = frame.scratch.normal_force;
+    let (stiffness, load, classes, blend, soil) = read::synthetic_inputs(runner, torque.wheel as u32)?;
     if stiffness.is_nan() || load.is_nan() || stiffness <= 0.0 || load <= 0.0 {
         return None;
     }
-    let (classes, blend) = surface_classes(mem, wheel + TYRE_SCRATCH);
-    let g0 = roughness(classes, blend, frame.scratch.soil_thickness);
+    let g0 = roughness(classes, blend, soil);
     let change = force_change(stiffness, elevation(g0, s, torque.wheel as usize), load);
     Some(lever * f64::from(change))
 }

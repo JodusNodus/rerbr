@@ -430,7 +430,7 @@ pub fn run(
         }
         if let Some(log) = &mut steer_log {
             let controls: Vec<_> = events.substeps.iter().map(|s| s.control).collect();
-            log.frame(mem, frame.pre, &playback.runner.take_steer_torques(), &controls)?;
+            log.frame(&playback.runner, frame.pre, &playback.runner.take_steer_torques(), &controls)?;
         }
         if let Some(trace) = &mut trace_out {
             let state = game.stage().state();
