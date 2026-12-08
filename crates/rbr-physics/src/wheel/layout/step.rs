@@ -23,10 +23,9 @@ use crate::tyre::layout::{StepArgs, StepOut};
 /// The host calls of `wheel_step`, one method per original callee (`car_slot` is the car's vtable slot 12, called with
 /// its arguments left on the stack for `pair_walk`, which pops them as the asm does).
 ///
-/// Slice 3a (bisection): the by-address callees take and return values, but the physics side still maintains the
-/// whole frame exactly as stage 2 did and the impl mirrors every input value back to the same scratch offset with the
-/// same `esp`. The image is therefore word-for-word the stage-2 one; 3b removes the frame writes group by group and
-/// 3c the impl mirror writes, each checked against the recordings.
+/// The host calls of the wheel step that `wheel_step` needs. Direct methods take values in and return values out;
+/// the by-address callees take values in and return values out too, and the impl stages them at the scratch frame's
+/// original offsets with the same `esp`, so each original callee sees what it saw.
 pub trait StepCalls {
     /// `CBase::GetName` (0x52db10) on the strut.
     fn strut_name(&mut self, strut: u32) -> u32;
@@ -36,8 +35,7 @@ pub trait StepCalls {
     /// original passes it; no frame slot is involved.
     fn refresh(&mut self, this: u32, travel: f32);
     /// `E51Wheel::M3D520` (0x53d520), the ground probe. The impl runs it with the scratch `+0x130`/`+0x140` outs and
-    /// the original `esp`, and returns the hit with the point and the normal; the caller stores them back to the
-    /// frame (slice 3a mirror).
+    /// the original `esp`, and returns the hit with the point and the normal.
     fn ground_probe(&mut self, this: u32) -> GroundProbeOut;
     /// The car's vtable slot 12 (`[[car] + 0x30]`): the walker for `pair_walk` (the original leaves its arguments
     /// on the stack for `MB560` to pop; the value version takes none, the impl keeps the fallback).
@@ -46,10 +44,10 @@ pub trait StepCalls {
     /// to `c`).
     fn pair_walk(&mut self, walker: u32, a: Vec4, b: u32) -> Vec4;
     /// `CCar::Xform6950` (0x4e6950, world compose). The impl runs it with the hub at `this + HUB_POSITION` and the
-    /// scratch `+0x80` out, and returns the composed hub; the caller stores it back to the frame (slice 3a mirror).
+    /// scratch `+0x80` out, and returns the composed hub.
     fn world_compose(&mut self, car: u32, this: u32) -> Vec4;
     /// `CCar::Xform68E0` (0x4e68e0, to world). The impl runs it with the knuckle at `this + NEG_KNUCKLE_Z` and the
-    /// scratch `+0x1C0` out, and returns the transformed knuckle; the caller stores it back (slice 3a mirror).
+    /// scratch `+0x1C0` out, and returns the transformed knuckle.
     fn to_world(&mut self, car: u32, this: u32) -> Vec4;
     /// `CCar::Fwd6DB0` (0x4e6600, through the thunk to `CDrive::M6DB0`): the spin rate of the car's wheel `wheel`; its st0
     /// result.
@@ -66,16 +64,15 @@ pub trait StepCalls {
     /// `CCar::AddADC` (0x4e6660, `car_body::layout::add_steer_torque_sum`): adds `v` to the steered wheels' torque sum.
     fn add_steer_torque(&mut self, car: u32, v: f32);
     /// Ours, read-only research tooling (`rbr-standalone --steer-breakdown`): the steered wheel's add `read` describes,
-    /// at its `AddADC`. Nothing by default; `read` reads the store and the frame, never writes them.
+    /// at its `AddADC`. Nothing by default; `read` reads the store, never writes it.
     fn steer_torque(&mut self, _read: &dyn Fn() -> SteerTorque) {}
     /// `CCar::SetA1C` (0x4e66a0, `car_body::layout::set_roll_bar_cell`): the anti-roll bar's cell `(id, slot)` takes `v`.
     fn set_roll_bar_cell(&mut self, car: u32, id: u32, slot: u32, v: f32);
     /// `CE36SubBlock::Init` (0x4f3e80): zeroes the three words at the scratch `+0x280` (the tyre-particle tags block).
-    /// The impl keeps the scratch frame (decision 3's mechanism) for the zero.
     fn init_sub_block(&mut self);
     /// `CSolid::Step76` (0x529c80, `rigid_body::solid_rows::point_velocity`) on the body `body`: the velocity of the
     /// point. The impl runs it with the point at the scratch `+0x130` and the out at `+0x1D0`, and returns the three
-    /// lanes; the caller stores them back to the frame (slice 3a mirror).
+    /// lanes.
     fn point_velocity(&mut self, body: u32, point: Vec4) -> Vec3;
     /// `CSpringDamper::Step` (0x52e090) on the strut: its three outputs for `input`.
     fn spring_step(&mut self, strut: u32, input: StepInput) -> StepOutput;
@@ -91,8 +88,7 @@ pub trait StepCalls {
     /// `this + WORLD_AXLE`, the hub mirrored to the scratch `+0x80`, and the plus/minus outs at `+0x190`/`+0x170`.
     fn carcass_edges(&mut self, this: u32, hub: Vec4);
     /// `CWheel::Unk97a0` (0x5397a0, [`edge_forces`](super::edge_forces)). The impl runs it with the force, torque and
-    /// reaction mirrored to the scratch `+0x1B0`/`+0x1A0`/`+0x20`, and returns the gated force; the caller stores it
-    /// back to the frame (slice 3a mirror).
+    /// reaction at the scratch `+0x1B0`/`+0x1A0`/`+0x20`, and returns the gated force.
     fn edge_forces(&mut self, this: u32, force: Vec4, torque: Vec4, reaction: f32) -> Vec4;
     /// `E51Wheel::M3AB90` (0x53ab90, [`deform_top_mount`](super::deform_top_mount)).
     fn deform_top_mount(&mut self, this: u32);
@@ -100,11 +96,11 @@ pub trait StepCalls {
     /// call's argument, as the original passes it.
     fn apply_hub_torque(&mut self, this: u32, torque: f32);
     /// `E51Wheel::M3AFB0` (0x53afb0, [`spin_cross`](super::spin_cross)). The impl runs it with the out at the scratch
-    /// `+0xF0` and returns the three lanes; the caller stores them back to the frame (slice 3a mirror).
+    /// `+0xF0` and returns the three lanes.
     fn spin_cross(&mut self, this: u32) -> Vec3;
     /// `E51MultiTire::Emit` (0x53d0d0) of the tyre-particle signal `multi_tire`, reading the sig block at the scratch
     /// `+0x1E0`. `normal` is the contact normal for the scratch `+0x220` copy, and the tags block and wheel index
-    /// come from the wheel words; the impl writes all three, exactly as stage 2 did (slice 3a mirror moved inside).
+    /// come from the wheel words; the impl writes all three.
     fn emit_tyre_particles(&mut self, this: u32, normal: Vec4, multi_tire: u32);
 }
 
@@ -145,8 +141,8 @@ pub fn wheel_step<S: WheelStore>(mem: &mut S, calls: &mut impl StepCalls, this: 
     // Vector helpers are pure locals (`crate::math::vec`): `clear` zeroes four lanes.
     let mut hub_force = Vec4::default();
     let mut hub_torque = Vec4::default();
-    // Slice B1: the head slots that only feed value calls are locals (`reaction`, `sticking`, `damage_t`); the dead
-    // `+0xBC` def word and the unread `+0x1C` travel word go with no replacement.
+    // The head slots that only feed value calls are locals (`reaction`, `sticking`, `damage_t`; 0.0 off the
+    // ground). The dead `+0xBC` def word and the unread `+0x1C` travel word are gone.
     let strut = this + STRUT;
     let name = calls.strut_name(strut);
     let low = mem.f32(name + STRUT_INNER_BUMP_POS) - TRAVEL_LOW_MARGIN;
@@ -292,12 +288,12 @@ fn ground_contact<S: WheelStore>(
         w: 0.0,
     };
     hub_vel.store(mem, this + HUB_VELOCITY);
-    // Slice 3d-b: the pre-tyre zeroing of the out slots lives in the impl now; the sig-block zeroes stay there too.
+    // The pre-tyre zeroing of the out slots lives in the impl, with the sig-block zeroes.
     calls.init_sub_block();
 
-    // Slice B5a: the tyre dressing (the `+0x210` copy of the world hub and the `+0x260` zeroes) goes with no
-    // replacement; the release checks decide whether the tyre callee reads the caller's frame. The relative
-    // velocity becomes a local with a zeroed w lane.
+    // The tyre dressing (the old `+0x210` copy of the world hub and the `+0x260` zeroes) is gone: the tyre callee
+    // does not read the caller's frame there. The relative velocity is a local with a zeroed w lane (the old
+    // `+0x18c`, stale stack residue in the original).
     let rel_vel;
     let ground_body = mem.get(this, slot::ground_body);
     if ground_body != 0 {
@@ -335,16 +331,17 @@ fn ground_contact<S: WheelStore>(
         sticking = load;
     }
     let gated = calls.edge_forces(this, out.force, out.torque, reaction);
-    // Slice B5b: the emit dressing (the `+0x220` normal copy, the wheel index and the tags block) moves into the impl,
-    // written from the passed normal and the wheel words; the frame readers are the emit callee only.
+    // The emit dressing (the `+0x220` normal copy, the wheel index and the tags block) lives in the impl, written
+    // from the passed normal and the wheel words.
     calls.emit_tyre_particles(this, contact_normal, mem.u32(SIGNAL_MANAGER) + STEP_TIRES_EMIT);
 
     let r5 = calls.car_slot(car);
-    let force_walk = calls.pair_walk(mem.u32(ROOT_IDENTITY), gated, r5);
+    let root_identity = mem.u32(ROOT_IDENTITY);
+    let force_walk = calls.pair_walk(root_identity, gated, r5);
     let r4 = calls.car_slot(car);
-    // Slice 3d-a: the torque walk tries the pre-edge tyre torque. If the release checks pass, the edge callee
-    // leaves its torque input alone and the frame word is redundant.
-    let torque_walk = calls.pair_walk(mem.u32(ROOT_IDENTITY), out.torque, r4);
+    // The edge callee leaves its torque input alone (shown by the recordings), so the torque walk takes the
+    // pre-edge tyre torque.
+    let torque_walk = calls.pair_walk(root_identity, out.torque, r4);
 
     let t = torque_walk.z * row1_copy.z + torque_walk.y * row1_copy.y + torque_walk.x * row1_copy.x;
     let knuckle = this + NEG_KNUCKLE_Z;
@@ -352,12 +349,8 @@ fn ground_contact<S: WheelStore>(
     let x2 = mem.f32(knuckle + 4) * force_walk.y + x1;
     let x3 = x2 + force_walk.x * mem.f32(knuckle);
     let neg = 0.0 - x3;
-    let knuckle_step = Vec4 {
-        x: mem.f32(knuckle) * neg + force_walk.x,
-        y: mem.f32(knuckle + 4) * neg + force_walk.y,
-        z: mem.f32(knuckle + 8) * neg + force_walk.z,
-        w: mem.f32(knuckle + 12) * neg + force_walk.w,
-    };
+    let force_lanes = [force_walk.x, force_walk.y, force_walk.z, force_walk.w];
+    let knuckle_step = Vec4::from(std::array::from_fn(|k| mem.f32(knuckle + (k as u32) * 4) * neg + force_lanes[k]));
     hub_force.x = knuckle_step.x + hub_force.x;
     hub_force.y = knuckle_step.y + hub_force.y;
     hub_force.z = knuckle_step.z + hub_force.z;
@@ -403,8 +396,8 @@ fn spring_and_slip<S: WheelStore>(
 
     let roll_bar =
         calls.roll_bar_force(car, mem.def_u32(def, DEF_ANTI_ROLL_BAR_ID), mem.def_u32(def, DEF_ANTI_ROLL_BAR_SLOT));
-    // Slice B6a: the spring value flow is locals; `knuckle_dot` is the old `+0x34` word (the knuckle dot on the
-    // ground, 0.0 otherwise).
+    // The spring value flow is locals; `knuckle_dot` is the old `+0x34` word (the knuckle dot on the ground, 0.0
+    // otherwise).
     let t = roll_bar + spring_stop + breakpoint_offset + knuckle_dot;
     let m = mem.def_f32(def, DEF_INVERSE_MASS);
     let num = t * m * dt + mem.get(this, slot::strut_velocity);
@@ -427,10 +420,11 @@ fn spring_and_slip<S: WheelStore>(
     mem.set(this, slot::strut_velocity, vel);
     let s = knuckle_dot - q;
     let knuckle = this + NEG_KNUCKLE_Z;
-    hub_force.x = mem.f32(knuckle) * s + hub_force.x;
-    hub_force.y = mem.f32(knuckle + 4) * s + hub_force.y;
-    hub_force.z = mem.f32(knuckle + 8) * s + hub_force.z;
-    hub_force.w = mem.f32(knuckle + 12) * s + hub_force.w;
+    let knuckle_pull: [f32; 4] = std::array::from_fn(|k| mem.f32(knuckle + (k as u32) * 4) * s);
+    hub_force.x = knuckle_pull[0] + hub_force.x;
+    hub_force.y = knuckle_pull[1] + hub_force.y;
+    hub_force.z = knuckle_pull[2] + hub_force.z;
+    hub_force.w = knuckle_pull[3] + hub_force.w;
     let p = vel * damping_coefficient;
     mem.set(this, slot::roll_bar_force, roll_bar);
     mem.set(this, slot::spring_force, spring_stop);
@@ -438,10 +432,16 @@ fn spring_and_slip<S: WheelStore>(
     let damper_sum = p + spring_stop + breakpoint_offset;
     mem.set(this, slot::damper_force, p + breakpoint_offset);
 
+    let hub_pos = Vec3 {
+        x: mem.solid_f32(this + HUB_POSITION),
+        y: mem.solid_f32(this + HUB_POSITION + 4),
+        z: mem.solid_f32(this + HUB_POSITION + 8),
+    };
+    let wheel_index = mem.u32(this + WHEEL_INDEX);
     let arm = Vec3 {
-        x: mem.solid_f32(this + HUB_POSITION) - mem.def_f32(def, DEF_TOP_MOUNT),
-        y: mem.solid_f32(this + HUB_POSITION + 4) - mem.def_f32(def, DEF_TOP_MOUNT + 4),
-        z: mem.solid_f32(this + HUB_POSITION + 8) - mem.def_f32(def, DEF_TOP_MOUNT + 8),
+        x: hub_pos.x - mem.def_f32(def, DEF_TOP_MOUNT),
+        y: hub_pos.y - mem.def_f32(def, DEF_TOP_MOUNT + 4),
+        z: hub_pos.z - mem.def_f32(def, DEF_TOP_MOUNT + 8),
     };
     let cross1 = arm.cross3(Vec3 { x: hub_force.x, y: hub_force.y, z: hub_force.z });
     // The add loop overwrote the cross slot (`+0xc0`), not the torque accumulator: the sum lives in its own local
@@ -455,7 +455,7 @@ fn spring_and_slip<S: WheelStore>(
         calls.steer_torque(&|| {
             let frame3 = |at: u32| mem.f32s::<3>(at);
             SteerTorque {
-                wheel: mem.u32(this + WHEEL_INDEX),
+                wheel: wheel_index,
                 on_ground: mem.get(this, slot::on_ground) != 0,
                 force: [hub_force.x, hub_force.y, hub_force.z],
                 torque: [hub_torque.x, hub_torque.y, hub_torque.z],
@@ -469,22 +469,18 @@ fn spring_and_slip<S: WheelStore>(
             }
         });
     }
-    let cross2 = Vec3 {
-        x: mem.solid_f32(this + HUB_POSITION),
-        y: mem.solid_f32(this + HUB_POSITION + 4),
-        z: mem.solid_f32(this + HUB_POSITION + 8),
-    }
-    .cross3(Vec3 { x: hub_force.x, y: hub_force.y, z: hub_force.z });
+    let cross2 = hub_pos.cross3(Vec3 { x: hub_force.x, y: hub_force.y, z: hub_force.z });
     hub_torque.x = cross2.x + hub_torque.x;
     hub_torque.y = cross2.y + hub_torque.y;
     hub_torque.z = cross2.z + hub_torque.z;
-    let axle_term = calls.axle_term(car, mem.u32(this + WHEEL_INDEX));
+    let axle_term = calls.axle_term(car, wheel_index);
     let axle_scale = round24(axle_term as f64 * AXLE_TERM_SCALE as f64) as f32;
     let axle = this + AXLE;
-    hub_torque.x = mem.f32(axle) * axle_scale + hub_torque.x;
-    hub_torque.y = mem.f32(axle + 4) * axle_scale + hub_torque.y;
-    hub_torque.z = mem.f32(axle + 8) * axle_scale + hub_torque.z;
-    hub_torque.w = mem.f32(axle + 12) * axle_scale + hub_torque.w;
+    let axle_pull: [f32; 4] = std::array::from_fn(|k| mem.f32(axle + (k as u32) * 4) * axle_scale);
+    hub_torque.x = axle_pull[0] + hub_torque.x;
+    hub_torque.y = axle_pull[1] + hub_torque.y;
+    hub_torque.z = axle_pull[2] + hub_torque.z;
+    hub_torque.w = axle_pull[3] + hub_torque.w;
     let spin = calls.spin_cross(this);
     let v = hub_force.x + mem.f32(this + CAR_FORCE);
     let d0 = hub_torque.x - spin.x;
@@ -536,11 +532,11 @@ fn spring_and_slip<S: WheelStore>(
             mem.set(this, slot::damage_changed, 1);
         }
     }
-    calls.set_drive_pair(car, mem.u32(this + WHEEL_INDEX), reaction, sticking);
+    calls.set_drive_pair(car, wheel_index, reaction, sticking);
 
     let v = mem.f32(this + STRUT_LENGTH) - mem.f32(damage + DAMAGE_TOP_MOUNT_UP) * mem.def_f32(def, DEF_MAX_DEFORM_UP);
     calls.set_roll_bar_cell(car, mem.def_u32(def, DEF_ANTI_ROLL_BAR_ID), mem.def_u32(def, DEF_ANTI_ROLL_BAR_SLOT), v);
-    let spin = calls.spin_rate(car, mem.u32(this + WHEEL_INDEX));
+    let spin = calls.spin_rate(car, wheel_index);
     mem.set_f32(this + WHEEL_ANGLE, round24(spin as f64 * dt as f64) as f32 + mem.f32(this + WHEEL_ANGLE));
     calls.set_dirty(this + WHEEL_ANGLE_TWEAK);
     let x = mem.f32(this + WHEEL_ANGLE);
@@ -556,7 +552,7 @@ fn spring_and_slip<S: WheelStore>(
         mem.set_f32(this + WHEEL_ANGLE, v);
     }
     calls.relax_count(this + TYRE_SCRATCH, dt);
-    let spin = calls.spin_rate(car, mem.u32(this + WHEEL_INDEX));
+    let spin = calls.spin_rate(car, wheel_index);
     mem.set(this, slot::end_spin_rate, spin);
 }
 
