@@ -162,7 +162,14 @@ pub struct Stub {
     pub side: f64,
     pub way: usize,
     pub points: Vec<[f64; 2]>,
+    /// The way is the road the line runs on before or after this junction: a point of it [`FOLLOWED`] m into that stretch.
+    /// The side road is that road going on, with its look, width and markings.
+    pub follows: Option<[f64; 2]>,
 }
+
+/// A stretch on the road this long makes the way the line's own road there, metres (of the way's points, a metre apart);
+/// its look is read this far into the stretch.
+const FOLLOWED: usize = 25;
 
 /// A way within this far of the line at its nearest sample touches it, metres.
 const TOUCH: f64 = 12.;
@@ -227,7 +234,7 @@ pub fn stubs(line: &Line, ways: &[Highway]) -> Vec<Stub> {
             // The feet: a way leaves the road at both ends of each stretch it lies on it (under LEAVE), from the stretch's
             // point nearest the line within reach of that end. A crossing has one short stretch, so one foot both ways;
             // a way the line follows and then turns off leaves it far from the run's nearest point.
-            let mut feet: Vec<(usize, isize)> = Vec::new();
+            let mut feet: Vec<(usize, isize, Option<usize>)> = Vec::new();
             let mut j = k;
             while j < end {
                 if near[j].1 >= LEAVE {
@@ -236,17 +243,18 @@ pub fn stubs(line: &Line, ways: &[Highway]) -> Vec<Stub> {
                 }
                 let last = (j..end).find(|&i| near[i].1 >= LEAVE).unwrap_or(end) - 1;
                 let within = LEAVE_WITHIN as usize - 1;
-                feet.push((foot(last.saturating_sub(within).max(j), last, true), 1));
-                feet.push((foot(j, (j + within).min(last), false), -1));
+                let own = last - j >= 2 * FOLLOWED;
+                feet.push((foot(last.saturating_sub(within).max(j), last, true), 1, own.then(|| last - FOLLOWED)));
+                feet.push((foot(j, (j + within).min(last), false), -1, own.then_some(j + FOLLOWED)));
                 j = last + 1;
             }
             if feet.is_empty() {
                 let k0 = nearest(k, end - 1);
-                feet = vec![(k0, 1), (k0, -1)];
+                feet = vec![(k0, 1, None), (k0, -1, None)];
             }
             k = end;
             let near_line = |q: &[f64; 2]| rbr_btb_writer::road::project(line, [q[0], q[1], 0.]).1;
-            for (k0, dir) in feet {
+            for (k0, dir, own) in feet {
                 let s = near[k0].0;
                 let at = |n: isize| k0.checked_add_signed(dir * n).filter(|&j| j < pts.len());
                 // Out from the foot to where the way leaves the road (LEAVE m from the line), then on while it keeps leaving.
@@ -289,7 +297,14 @@ pub fn stubs(line: &Line, ways: &[Highway]) -> Vec<Stub> {
                 let (q, sq) = (pts[l1], near[l1].0);
                 let (p, t) = (line.sample(sq).0, line.sample((sq + 3.).min(line.length())).1);
                 let side = t[0] * (q[1] - p[1]) - t[1] * (q[0] - p[0]);
-                out.push(Stub { drive, s, side: if side >= 0. { 1. } else { -1. }, way: i, points });
+                out.push(Stub {
+                    drive,
+                    s,
+                    side: if side >= 0. { 1. } else { -1. },
+                    way: i,
+                    points,
+                    follows: own.map(|j| pts[j]),
+                });
             }
         }
     }
@@ -416,6 +431,8 @@ pub struct SideRoad {
     pub branch: bool,
     /// Another road goes on from its far end (or the ground ends there): it is not narrowed.
     pub open: bool,
+    /// [`Stub::follows`].
+    pub follows: Option<[f64; 2]>,
 }
 
 /// Narrowest a side road is drawn, metres, and the most its paved middle lies off OSM's centre line.
@@ -493,12 +510,18 @@ pub fn side_roads(
                 shift = quantile(&middles, 0.5).clamp(-SIDE_SHIFT, SIDE_SHIFT);
             }
         }
+        // The road the line was on keeps the stage road's own paved width there.
+        let own = st
+            .follows
+            .map(|f| rbr_btb_writer::road::project(line, [f[0], f[1], 0.]).0)
+            .map(|s| edge(s, 1.) + edge(s, -1.));
         out.push(SideRoad {
+            follows: st.follows,
             way: way.id,
             class: way.class.clone(),
             points,
-            width: tag.unwrap_or(width),
-            shift,
+            width: own.unwrap_or(tag.unwrap_or(width)),
+            shift: if own.is_some() { 0. } else { shift },
             solid: if st.drive { 0 } else { STUB_LENGTH as usize + 1 },
             branch: false,
             open: false,
@@ -582,6 +605,7 @@ fn branches(line: &Line, ways: &[Highway], mut all: Vec<SideRoad>, mut used: Vec
                         solid: 0,
                         branch: true,
                         open: false,
+                        follows: None,
                     });
                 }
                 if made {
@@ -934,7 +958,7 @@ mod tests {
         for st in spill.iter_mut().filter(|s| (56. ..=64.).contains(&s.s)) {
             st.edges = Some((-2., 7.));
         }
-        let stub = Stub { drive: false, s: 60., side: 1., way: 0, points: vec![[60., 0.]; 20] };
+        let stub = Stub { drive: false, s: 60., side: 1., way: 0, points: vec![[60., 0.]; 20], follows: None };
         let (out, done) = assist(&spill, &samples, &ways, &[stub]);
         assert!(done.clamped >= 4);
         for st in out.iter().filter(|s| (56. ..=64.).contains(&s.s)) {

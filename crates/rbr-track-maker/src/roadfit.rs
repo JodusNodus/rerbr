@@ -613,6 +613,52 @@ fn strips_with_mode(
     (strips, used)
 }
 
+/// The survey's edges are looked for this far either side of the line on a main road, metres, and a main road is at most
+/// [`MAIN_WIDEST`] wide.
+const MAIN_REACH: f64 = 14.;
+const MAIN_WIDEST: f64 = 14.;
+/// A side with no edge for at most this many stations (a mouth, a drive) takes its neighbours'.
+const MAIN_GAP: usize = 25;
+
+/// `strips` with the stations on the `centred` arcs (where the road has a centre line: a main road) widened to the
+/// survey's edges: the first one outside each fitted edge. The fit looks [`REACH`] m either side of the line and takes
+/// no pair over [`WIDEST`], so a two-lane road with hard strips (11 m between the survey's edges, Theux 3515-3707) came
+/// out one lane wide beside the line, its centre dashes down that lane's middle. Returns the stations widened.
+pub fn mains_out(strips: &mut [crate::paved::Strip], centred: &[(f64, f64)], edges: &RoadEdges, line: &Line) -> usize {
+    let on = |s: f64| centred.iter().any(|c| (c.0..c.1).contains(&s));
+    let mut found: Vec<[Option<f64>; 2]> = strips
+        .iter()
+        .map(|st| match st.edges.filter(|_| on(st.s)) {
+            Some((lo, hi)) => {
+                let c = edges.crossings_within(line, st.s, MAIN_REACH);
+                [c.iter().copied().rfind(|o| *o <= lo + 0.3), c.iter().copied().find(|o| *o >= hi - 0.3)]
+            }
+            None => [None, None],
+        })
+        .collect();
+    for k in 0..2 {
+        let known: Vec<usize> = (0..found.len()).filter(|&i| found[i][k].is_some()).collect();
+        for w in known.windows(2).filter(|w| w[1] - w[0] > 1 && w[1] - w[0] <= MAIN_GAP) {
+            let (a, b) = (found[w[0]][k].unwrap(), found[w[1]][k].unwrap());
+            for i in w[0] + 1..w[1] {
+                if on(strips[i].s) {
+                    found[i][k] = Some(a + (b - a) * (i - w[0]) as f64 / (w[1] - w[0]) as f64);
+                }
+            }
+        }
+    }
+    let mut widened = 0;
+    for (st, f) in strips.iter_mut().zip(&found) {
+        let Some((lo, hi)) = st.edges else { continue };
+        let out = (f[0].unwrap_or(lo).min(lo), f[1].unwrap_or(hi).max(hi));
+        if out != (lo, hi) && out.1 - out.0 <= MAIN_WIDEST {
+            st.edges = Some(out);
+            widened += 1;
+        }
+    }
+    widened
+}
+
 /// The edge pairs `(lo, hi)` (edge indices, the strip covering bins `lo..hi`) over the stations that maximise the
 /// stations' scores less the priors and the edges' moves.
 fn best_path(

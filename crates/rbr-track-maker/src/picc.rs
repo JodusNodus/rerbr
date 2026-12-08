@@ -60,6 +60,18 @@ pub fn parse_layer(text: &str) -> Result<Vec<Feature>, String> {
 
 /// The surveyed road boundaries (`VOB`, excluding sidewalk edges) from PICC layer 20.
 pub fn road_edges(dir: &Path) -> Result<Vec<Vec<[f64; 2]>>, String> {
+    layer_20(dir, &|code, kind| code == "VOB" && kind != Some("BVT"))
+}
+
+/// Every surveyed border of paved ground from PICC layer 20: road and track edges (`VOB`, `CHB`), kerbs (`BRD`), traffic
+/// islands (`IDI`), pavements, parking and the lines across property entrances (`EPR`, which close the road's edge where
+/// a drive leaves it); not the zebra crossings (`PPI`), which lie across the road. What a junction's real outline is
+/// read from ([`crate::sideroads::junction`]).
+pub fn paved_borders(dir: &Path) -> Result<Vec<Vec<[f64; 2]>>, String> {
+    layer_20(dir, &|code, _| code != "PPI")
+}
+
+fn layer_20(dir: &Path, wanted: &dyn Fn(&str, Option<&str>) -> bool) -> Result<Vec<Vec<[f64; 2]>>, String> {
     let file = dir.join("layer-20.json");
     let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
     let json: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", file.display()))?;
@@ -68,7 +80,7 @@ pub fn road_edges(dir: &Path) -> Result<Vec<Vec<[f64; 2]>>, String> {
     let mut lines = Vec::new();
     for feature in features {
         let attributes = &feature["attributes"];
-        if attributes["NATUR_CODE"].as_str() != Some("VOB") || attributes["TYPE_CODE"].as_str() == Some("BVT") {
+        if !wanted(attributes["NATUR_CODE"].as_str().unwrap_or(""), attributes["TYPE_CODE"].as_str()) {
             continue;
         }
         if let Some(paths) = feature["geometry"]["paths"].as_array() {

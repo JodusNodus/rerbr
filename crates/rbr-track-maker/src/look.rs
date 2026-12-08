@@ -609,6 +609,10 @@ const WARNING_DASH: (f64, f64) = (2.5, 1.25);
 const EDGE_WIDTH: f64 = 0.13;
 const CENTRE_WIDTH: f64 = 0.15;
 const EDGE_INSET: f64 = 0.35;
+/// A road of this paved width and more has hard strips (cycle strips) outside its edge lines, which lie this far in
+/// (the aerial photo, Theux 3515-3707: 11 m between the survey's edges, the lines about 1.5 m inside them).
+const STRIPS_FROM: f64 = 9.;
+const STRIP_INSET: f64 = 1.5;
 /// Metres between a strip's sections, and along the paint texture.
 const STEP: f64 = 0.5;
 const PAINT_PERIOD: f64 = 4.;
@@ -822,7 +826,9 @@ pub fn paint(
                             let offset = |s: f64| {
                                 let strip = inset(s)[usize::from(side > 0.)];
                                 let into = if strip > 0. { strip + BESIDE_GUTTER + width / 2. } else { 0. };
-                                shift.width_along(s) + side * (line.width_along(s) / 2. - EDGE_INSET.max(into))
+                                // (a road this wide has hard strips outside its edge lines)
+                                let inset = if line.width_along(s) >= STRIPS_FROM { STRIP_INSET } else { EDGE_INSET };
+                                shift.width_along(s) + side * (line.width_along(s) / 2. - inset.max(into))
                             };
                             let to = if s > b { b } else { s - STEP };
                             strip(&mut out, (from, to), width, &offset, line, grid);

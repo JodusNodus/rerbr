@@ -332,6 +332,8 @@ pub struct Input<'a> {
     pub sign_faces: Option<&'a crate::signfaces::SignFaces>,
     /// Stubs of the side roads at junctions (`osmroads`): drawn as road ribbons, road surface in the collision.
     pub side_roads: &'a [SideRoad],
+    /// The survey's borders of paved ground (`picc::paved_borders`), for the junctions.
+    pub borders: &'a [Vec<[f64; 2]>],
     /// Gravel yards, farm drives and dirt tracks (`yards`): their ground triangles take a loose surface id.
     pub yards: Option<&'a crate::yards::Yards>,
     /// Unpaved ways drawn as ribbons (`tracks`; needs `ground_detail` for its photos).
@@ -1416,6 +1418,10 @@ const PROP_WHITE: [f32; 4] = [0.9, 0.9, 0.87, 1.];
 const PROP_BLUE: [f32; 4] = [0.05, 0.22, 0.6, 1.];
 const PROP_YELLOW: [f32; 4] = [0.92, 0.72, 0.08, 1.];
 const LOG_COLOUR: [f32; 4] = [0.26, 0.17, 0.1, 1.];
+/// A stage road marking that ends within this many metres of the mouth of the road it was painted for stops at the
+/// mouth; that road's own stub is painted this far.
+const TURN_PAINT: f64 = 60.;
+const STUB_PAINT: f64 = 150.;
 /// Bales stand at least this far (m) off the paved strip (their centres, half a bale more).
 const BALE_CLEARANCE: f64 = 2.6;
 const BALE_COLOURS: [([f32; 4], [f32; 4]); 4] = [
@@ -2213,10 +2219,50 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     // Side-road stubs: drawn apart from the ribbon (the look keys the ribbon by section index), with the road's material.
     let stubs = match &far_grid {
         Some(g) if !input.side_roads.is_empty() => {
-            sideroads::build(input.side_roads, &road_line, g, road_period, road_id)
+            sideroads::build(input.side_roads, input.borders, &road_line, g, road_period, road_id)
         }
         _ => sideroads::Drawn::default(),
     };
+    // A side road that goes on from the road the line was on is that road: its markings go on along it, and the stage
+    // road's stop where the line turns off it (they bent into the lane with the route, and the road went on unpainted).
+    let marks = match look {
+        Some((l, _)) => {
+            let mut marks = marks;
+            let arc = |p: [f64; 2]| rbr_btb_writer::road::project(&road_line, [p[0], p[1], 0.]).0;
+            for r in &stubs.by_road {
+                let Some(on) = r.follows.map(arc) else { continue };
+                let mouth = arc(r.start);
+                let over: Vec<&look::Marking> =
+                    l.markings.iter().filter(|m| (to_arc(m.from)..=to_arc(m.to)).contains(&on)).collect();
+                if over.is_empty() {
+                    continue;
+                }
+                // The stage road's paint from the mouth to the markings' end, where they end within TURN_PAINT of it.
+                let ahead = mouth >= on;
+                let ends = |m: &&look::Marking| if ahead { to_arc(m.to) - mouth } else { mouth - to_arc(m.from) };
+                if over.iter().all(|m| ends(m) <= TURN_PAINT) {
+                    let (lo, hi) =
+                        if ahead { (mouth - 2., mouth + TURN_PAINT) } else { (mouth - TURN_PAINT, mouth + 2.) };
+                    marks.retain(|t| {
+                        let c = [0, 1].map(|k| t.pos.iter().map(|p| p[k]).sum::<f64>() / 3.);
+                        !(lo..=hi).contains(&arc(c))
+                    });
+                }
+                let to = r.centre.length().min(r.from + STUB_PAINT);
+                let own = look::Look {
+                    markings: over.iter().map(|m| look::Marking { from: r.from, to, ..(*m).clone() }).collect(),
+                    ..l.clone()
+                };
+                let g = Grid::new(r.triangles.iter().collect(), 4.);
+                marks.extend(look::paint(&own, &|s| s, &r.centre, &r.shift, &g, &|_| [0.; 2]));
+            }
+            marks
+        }
+        None => marks,
+    };
+    if stubs.filled > 0 {
+        control.say(&format!("junctions: {} of {} side roads' mouths paved to the survey's borders, {} ways the survey has no road under left out", stubs.filled, stubs.by_road.len(), stubs.off_survey));
+    }
     // Unpaved tracks: drawn only, on the same ground.
     let (track_ruts, track_gravel) = match &far_grid {
         Some(g) if draw_tracks => crate::tracks::build(input.tracks, g, input.bare.unwrap_or(input.ground), &|e, n| {
@@ -2603,7 +2649,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     // With a road look the side roads take the material of the stage road's section beside them (the base material
     // has no light gain: it shows pale).
     if let Some((l, route_from)) = look {
-        for (start, triangles) in &stubs.by_road {
+        for r in &stubs.by_road {
+            // (the road the line was on: that road's section, not the one at the mouth, where the look changes)
+            let (start, triangles) = (r.follows.unwrap_or(r.start), &r.triangles);
             let s = rbr_btb_writer::road::project(&line, [start[0], start[1], 0.]).0;
             let key = l.variant(s + route_from - input.start + from);
             variants.entry(key).or_default().extend_from_slice(triangles);
@@ -4957,6 +5005,7 @@ mod tests {
             model_props: None,
             sign_faces: None,
             side_roads: &[],
+            borders: &[],
             yards: None,
             tracks: &[],
             verge_grass: false,
@@ -5206,8 +5255,9 @@ mod tests {
             solid: 46,
             branch: false,
             open: false,
+            follows: None,
         };
-        let drawn = crate::sideroads::build(&[road], &line, &grid, UV_PERIOD, 7);
+        let drawn = crate::sideroads::build(&[road], &[], &line, &grid, UV_PERIOD, 7);
         assert!(
             drawn.drawn.len() > 80
                 && drawn.collision.len() + 40 >= drawn.drawn.len()

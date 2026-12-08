@@ -700,6 +700,8 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         _ => (true, true),
     };
     let mut side_roads: Vec<osmroads::SideRoad> = Vec::new();
+    // The survey's borders of paved ground, for the junctions' real outlines.
+    let borders = a.picc.as_deref().map(crate::picc::paved_borders).transpose()?.unwrap_or_default();
     let mut cut_input = None;
     let paved = if pave {
         let (cloud, mut strips) = match road_source {
@@ -729,6 +731,8 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
                 let inside = paved::lanes_inside(&strips, &centred);
                 let narrowed = inside.iter().zip(&strips).filter(|(a, b)| a != b).count();
                 let mut strips = inside;
+                let widened = crate::roadfit::mains_out(&mut strips, &centred, &edges, &line);
+                say!("main roads: {widened} stations on the look's centre lines widened to the survey's edges");
                 say!(
                     "lane widths: {narrowed} of {} stations off the look's centre lines take PICC's pair less {} m \
                      (none without centre lines)",
@@ -1479,6 +1483,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         model_props: model_library.as_ref().map(|m| (m, model_placed.as_slice())),
         sign_faces: sign_faces.as_ref(),
         side_roads: &side_roads,
+        borders: &borders,
         yards: yards.as_ref(),
         tracks: &tracks,
         verge_grass,

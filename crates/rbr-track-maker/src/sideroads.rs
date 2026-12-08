@@ -20,10 +20,13 @@ const SINK: f64 = 1.;
 const BACK: f64 = 8.;
 const BRANCH_DROP: f64 = 0.008;
 
-/// Each side grows by [`FLARE`] metres at the mouth, back to nothing over [`FLARE_LENGTH`]; the last [`TAPER_LENGTH`] metres narrow
+/// Where the survey gives no junction ([`junction`]), each side grows by [`FLARE`] metres at the mouth (a drive's by
+/// [`DRIVE_FLARE`]), back to nothing over [`FLARE_LENGTH`] as a bell mouth (a square of
+/// the way left: a straight 1.5 m flare over 8 m read as a square join from the seat); the last [`TAPER_LENGTH`] metres narrow
 /// by the share [`TAPER`] (the stub ends where OSM's data and the stage's ground do, not where the road does).
-const FLARE: f64 = 1.5;
-const FLARE_LENGTH: f64 = 8.;
+const FLARE: f64 = 2.5;
+const DRIVE_FLARE: f64 = 0.6;
+const FLARE_LENGTH: f64 = 9.;
 const TAPER_LENGTH: f64 = 10.;
 const TAPER: f64 = 0.5;
 
@@ -31,14 +34,36 @@ const TAPER: f64 = 0.5;
 #[derive(Default)]
 pub struct Drawn {
     pub drawn: Vec<Triangle>,
-    /// The drawn triangles by road: its start (E, N) and the triangles, for the road look's materials.
-    pub by_road: Vec<([f64; 2], Vec<Triangle>)>,
+    /// The drawn triangles by road, for the road look's materials and markings.
+    pub by_road: Vec<Road>,
     pub collision: Vec<Triangle>,
+    /// Junctions whose paved ground the survey gave ([`junction`]).
+    pub filled: usize,
+    /// Side roads left out: the survey has no road under them.
+    pub off_survey: usize,
+}
+
+/// One side road as drawn: its start (E, N), triangles, [`SideRoad::follows`], and its centre and shift lines with the
+/// arc at which it leaves the stage road's strip.
+pub struct Road {
+    pub start: [f64; 2],
+    pub triangles: Vec<Triangle>,
+    pub follows: Option<[f64; 2]>,
+    pub centre: Line,
+    pub shift: Line,
+    pub from: f64,
 }
 
 /// The ribbons of `roads` on the surface `grid` (the stage's ground out to the drawn edge, and the road), `period` metres a
 /// texture repeat. A road ends where the surface does; only its first `solid` points collide. `line` is the stage line, for the surface's height at each start.
-pub fn build(roads: &[SideRoad], line: &Line, grid: &Grid, period: f64, road_id: u32) -> Drawn {
+pub fn build(
+    roads: &[SideRoad],
+    borders: &[Vec<[f64; 2]>],
+    line: &Line,
+    grid: &Grid,
+    period: f64,
+    road_id: u32,
+) -> Drawn {
     let mut out = Drawn::default();
     let mut built: Vec<[f64; 3]> = Vec::new();
     for r in roads {
@@ -57,7 +82,26 @@ pub fn build(roads: &[SideRoad], line: &Line, grid: &Grid, period: f64, road_id:
             let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
             [(b[0] - a[0]) / l, (b[1] - a[1]) / l]
         };
-        let half = r.width / 2. + FLARE + r.shift.abs();
+        // The junction's own paved ground from the survey, under both roads; with it the mouth has its real shape and the
+        // road no flare. A drive's mouth is hardly wider than the drive.
+        let (paved, on) = if r.branch {
+            (Vec::new(), 1.)
+        } else {
+            junction(start, &r.points, borders, line, grid, period).unwrap_or((Vec::new(), 1.))
+        };
+        // A way the survey has no road under is no road (OSM's lane starting up the main road's verge, Theux 3690).
+        if on < ON_ROAD {
+            out.off_survey += 1;
+            continue;
+        }
+        let flare_most = if !paved.is_empty() {
+            0.
+        } else if r.solid == 0 && !r.branch {
+            DRIVE_FLARE
+        } else {
+            FLARE
+        };
+        let half = r.width / 2. + flare_most + r.shift.abs();
         // Rows behind the start, enough for each flank to reach the stage road's edge.
         let back: Vec<[f64; 2]> = if r.branch {
             Vec::new()
@@ -93,7 +137,7 @@ pub fn build(roads: &[SideRoad], line: &Line, grid: &Grid, period: f64, road_id:
             .map(|i| {
                 let from_start = i.saturating_sub(back.len()) as f64;
                 let to_end = (n - 1 - i) as f64;
-                let flare = FLARE * (1. - from_start / FLARE_LENGTH).max(0.);
+                let flare = flare_most * (1. - from_start / FLARE_LENGTH).max(0.).powi(2);
                 let t = if r.open || ended { 0. } else { (1. - to_end / TAPER_LENGTH).max(0.) };
                 (r.width + 2. * flare) * (1. - TAPER * t * t * (3. - 2. * t))
             })
@@ -149,10 +193,208 @@ pub fn build(roads: &[SideRoad], line: &Line, grid: &Grid, period: f64, road_id:
             c.material = Some(road_id);
             out.collision.push(c);
         }
+        {
+            out.filled += usize::from(!paved.is_empty());
+            for t in &paved {
+                let mut c = *t;
+                for p in &mut c.pos {
+                    p[2] += LIFT;
+                }
+                c.material = Some(road_id);
+                out.collision.push(c);
+            }
+            triangles.extend(paved);
+        }
         out.drawn.extend(triangles.iter().copied());
-        out.by_road.push((start, triangles));
+        out.by_road.push(Road { start, triangles, follows: r.follows, from: back.len() as f64 + 1., centre, shift });
     }
     out
+}
+
+/// The junction's paved ground is looked for this far about the mouth, metres, and no further than [`BESIDE`] from either
+/// road's line (the survey's borders have gaps at gates and where two sheets meet: the ground would flood a field).
+const AROUND: f64 = 24.;
+const BESIDE: f64 = 9.;
+/// A junction is drawn from the survey when at most this share of its outline is the [`BESIDE`] limit and not a border.
+const OPEN_SHARE: f64 = 0.08;
+/// A side road is drawn when this share of its first points lies on the junction's surveyed ground (or within 2 m).
+const ON_ROAD: f64 = 0.4;
+
+/// The paved ground of the junction at `start` as the survey has it: everything between the borders (`picc::paved_borders`:
+/// road and track edges, kerbs, islands) that is reached from the two roads' lines, [`AROUND`] m about the mouth. It lies
+/// 0.3 of the ribbon's lift over the ground, under both roads' ribbons, so the corners between them, an oblique join's long
+/// flank and a triangle junction's middle are paved as built, where a flare drew every mouth alike. Nothing where the
+/// survey has no closed outline there.
+fn junction(
+    start: [f64; 2],
+    road: &[[f64; 2]],
+    borders: &[Vec<[f64; 2]>],
+    line: &Line,
+    grid: &Grid,
+    period: f64,
+) -> Option<(Vec<Triangle>, f64)> {
+    const FINE: f64 = 0.25;
+    let n = (2. * AROUND / FINE) as usize;
+    let corner = [start[0] - AROUND, start[1] - AROUND];
+    let cell = |p: [f64; 2]| {
+        let (x, y) = ((p[0] - corner[0]) / FINE, (p[1] - corner[1]) / FINE);
+        (x >= 0. && y >= 0. && (x as usize) < n && (y as usize) < n).then(|| y as usize * n + x as usize)
+    };
+    let mut wall = vec![false; n * n];
+    let mut any = false;
+    for b in borders {
+        for w in b.windows(2) {
+            // (a straight edge's vertices may stand a hundred metres apart: its box, not its ends)
+            let outside =
+                |k: usize| w[0][k].min(w[1][k]) > start[k] + AROUND || w[0][k].max(w[1][k]) < start[k] - AROUND;
+            if outside(0) || outside(1) {
+                continue;
+            }
+            let l = (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
+            for k in 0..=(l / (FINE / 2.)) as usize {
+                let f = if l > 0. { (k as f64 * FINE / 2. / l).min(1.) } else { 0. };
+                if let Some(i) = cell([w[0][0] + (w[1][0] - w[0][0]) * f, w[0][1] + (w[1][1] - w[0][1]) * f]) {
+                    wall[i] = true;
+                    any = true;
+                }
+            }
+        }
+    }
+    if !any {
+        return None;
+    }
+    // The two roads' lines about the mouth: what the ground stays beside.
+    let (s0, _) = rbr_btb_writer::road::project(line, [start[0], start[1], 0.]);
+    let stage: Vec<[f64; 2]> = (0..=(4. * AROUND) as usize)
+        .map(|k| (s0 - 2. * AROUND + k as f64).clamp(0., line.length()))
+        .map(|s| line.sample(s).0)
+        .map(|p| [p[0], p[1]])
+        .collect();
+    let lines: Vec<[f64; 2]> = stage.iter().chain(road.iter().take(2 * AROUND as usize)).copied().collect();
+    let centre = |i: usize| [corner[0] + ((i % n) as f64 + 0.5) * FINE, corner[1] + ((i / n) as f64 + 0.5) * FINE];
+    let beside = |i: usize| {
+        let c = centre(i);
+        (c[0] - start[0]).hypot(c[1] - start[1]) <= AROUND - 1.
+            && lines.iter().any(|p| (p[0] - c[0]).hypot(p[1] - c[1]) <= BESIDE)
+    };
+    // The ground reached from the stage road, which is fitted to the survey (OSM's line of the side road may lie metres
+    // beside the real one, in a field). Where the line cuts a corner it leaves the road for a few metres: of the
+    // grounds its points reach, the one most of them lie on is the road's.
+    let seeds: Vec<usize> = stage.iter().filter_map(|p| cell(*p)).filter(|&i| !wall[i] && beside(i)).collect();
+    let mut label = vec![0u16; n * n];
+    let mut grounds: Vec<(usize, usize)> = Vec::new();
+    for &seed in &seeds {
+        if label[seed] != 0 {
+            continue;
+        }
+        let id = grounds.len() as u16 + 1;
+        let (mut closed, mut open) = (0usize, 0usize);
+        let mut queue = vec![seed];
+        label[seed] = id;
+        while let Some(i) = queue.pop() {
+            let (x, y) = (i % n, i / n);
+            for (dx, dy) in [(1i64, 0i64), (-1, 0), (0, 1), (0, -1)] {
+                let (u, v) = (x as i64 + dx, y as i64 + dy);
+                if u < 0 || v < 0 || u >= n as i64 || v >= n as i64 {
+                    continue;
+                }
+                let j = v as usize * n + u as usize;
+                if label[j] != 0 {
+                    continue;
+                }
+                if wall[j] {
+                    closed += 1;
+                } else if !beside(j) {
+                    // The window's own rim is where the roads go on: not an opening.
+                    let c = centre(j);
+                    open += usize::from((c[0] - start[0]).hypot(c[1] - start[1]) <= AROUND - 1.);
+                } else {
+                    label[j] = id;
+                    queue.push(j);
+                }
+            }
+        }
+        grounds.push((closed, open));
+    }
+    let on = |id: usize| seeds.iter().filter(|&&i| usize::from(label[i]) == id + 1).count();
+    let road_ground = (0..grounds.len()).max_by_key(|&id| on(id))?;
+    let (closed, open) = grounds[road_ground];
+    if closed == 0 || open as f64 > OPEN_SHARE * (open + closed) as f64 {
+        return None;
+    }
+    let paved: Vec<bool> = label.iter().map(|&l| usize::from(l) == road_ground + 1).collect();
+    // The share of the side road's own first points on that ground, or within 2 m of it.
+    let near_paved = |p: &[f64; 2]| {
+        cell(*p).is_some_and(|i| {
+            let (x, y) = (i % n, i / n);
+            (y.saturating_sub(8)..(y + 9).min(n))
+                .any(|v| (x.saturating_sub(8)..(x + 9).min(n)).any(|u| paved[v * n + u]))
+        })
+    };
+    let head: Vec<&[f64; 2]> = road.iter().skip(3).take(AROUND as usize - 6).collect();
+    let on = head.iter().filter(|p| near_paved(p)).count() as f64 / head.len().max(1) as f64;
+    // The paved share about each node of a grid twice as coarse, and its 0.5 contour as triangles (marching squares).
+    let m = n / 2;
+    let share = |x: usize, y: usize| -> f64 {
+        let mut sum = 0;
+        for v in (2 * y).saturating_sub(1)..(2 * y + 1).min(n) {
+            for u in (2 * x).saturating_sub(1)..(2 * x + 1).min(n) {
+                sum += usize::from(paved[v * n + u] || (wall[v * n + u] && neighbours_paved(&paved, n, u, v)));
+            }
+        }
+        sum as f64 / 4.
+    };
+    let field: Vec<f64> = (0..m * m).map(|i| share(i % m, i / m)).collect();
+    let at = |x: usize, y: usize| [corner[0] + x as f64 * 2. * FINE, corner[1] + y as f64 * 2. * FINE];
+    let hint = line.sample(s0).0[2];
+    let mut out = Vec::new();
+    for y in 0..m - 1 {
+        for x in 0..m - 1 {
+            let corners = [(x, y), (x + 1, y), (x + 1, y + 1), (x, y + 1)];
+            let values = corners.map(|(u, v)| field[v * m + u]);
+            if values.iter().all(|v| *v < 0.5) {
+                continue;
+            }
+            let mut ring: Vec<[f64; 2]> = Vec::with_capacity(8);
+            for k in 0..4 {
+                let (a, b) = (at(corners[k].0, corners[k].1), at(corners[(k + 1) % 4].0, corners[(k + 1) % 4].1));
+                let (va, vb) = (values[k], values[(k + 1) % 4]);
+                if va >= 0.5 {
+                    ring.push(a);
+                }
+                if (va >= 0.5) != (vb >= 0.5) {
+                    let f = (0.5 - va) / (vb - va);
+                    ring.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]);
+                }
+            }
+            let lifted: Vec<[f64; 3]> = ring
+                .iter()
+                .filter_map(|p| {
+                    grid.ground(p[0], p[1], hint)
+                        .filter(|(h, _)| (h - hint).abs() < 6.)
+                        .map(|(h, _)| [p[0], p[1], h + RIBBON_LIFT * 0.3])
+                })
+                .collect();
+            if lifted.len() != ring.len() {
+                continue;
+            }
+            for k in 1..lifted.len().saturating_sub(1) {
+                let pos = [lifted[0], lifted[k], lifted[k + 1]];
+                out.push(Triangle {
+                    pos,
+                    uv: pos.map(|p| [(p[0] / 4.) as f32, (p[1] / period) as f32]),
+                    normal: [[0., 0., 1.]; 3],
+                    material: None,
+                });
+            }
+        }
+    }
+    Some((out, on))
+}
+
+/// Whether a border's cell has paved ground beside it (the border's own line is the paved ground's edge, not a gap in it).
+fn neighbours_paved(paved: &[bool], n: usize, u: usize, v: usize) -> bool {
+    (v.saturating_sub(1)..(v + 2).min(n)).any(|y| (u.saturating_sub(1)..(u + 2).min(n)).any(|x| paved[y * n + x]))
 }
 
 /// The run of an oblique mouth's flank at offset `o` (left of the way) back from its start along `d` until it meets the
