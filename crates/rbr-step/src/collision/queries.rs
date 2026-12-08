@@ -29,6 +29,77 @@ pub(super) fn mesh_is_active(_ctx: &mut Ctx, _r: &Regs) -> Result<Return, Declin
     Ok(Return::void(solver_hosts::mesh_is_active(), 0))
 }
 
+/// The calls of `E36Collect` (0x4f3950), holding the entry esp: the transforms and the cell query run at the
+/// original's stack pointers below the frame; the lengths run direct.
+struct CollectCalls<'a> {
+    host: &'a dyn Host,
+    esp: u32,
+}
+
+impl CollectCalls<'_> {
+    /// `E45_M40C0` over the box `lo`..`hi` to `cells`, as `Callees::cell_query`: the held table's cells as
+    /// values, written to the frame, else the call.
+    fn cell_query(&mut self, store: &mut CollisionView, lo: u32, hi: u32, cells: u32) {
+        let frame = layout::entry::collect_frame(((self.esp - 4) & !0xF) - 0xF0);
+        let mem = store.mem_mut();
+        match super::box_cells_direct(self.host, mem, lo, hi) {
+            Some(found) => rbr_physics::physics_core::layout::set_cells(mem, cells, found),
+            None => {
+                super::call_grid(self.host, frame.query_sp, E45_CELL_QUERY, 0, &[lo, hi, cells]);
+            }
+        }
+    }
+}
+
+impl CollectHost<CollisionView<'_>> for CollectCalls<'_> {
+    fn virtual_call(&mut self, store: &mut CollisionView, sp: u32, target: u32, args: &[u32]) -> u32 {
+        let mem = store.mem_mut();
+        if matches!(target, BODY_GRID | ENTITY_VF118 | NODE_OF) && sp != 0 {
+            return match target {
+                BODY_GRID => Body::new(args[0]).grid(mem),
+                ENTITY_VF118 => 0,
+                _ => rbr_physics::entities::layout::node_of(args[0]),
+            };
+        }
+        self.host.call_at(sp, target, args[0], &args[1..]).eax
+    }
+
+    fn transform(&mut self, store: &mut CollisionView, sp: u32, target: u32, this: u32, a: u32, b: u32, c: u32) {
+        let mem = store.mem_mut();
+        debug_assert!(target == MB560 || target != 0);
+        let host = self.host;
+        let run = |mem: &mut Mem| crate::entities::transform_direct(host, mem, sp, target, this, [a, b, c]);
+        if crate::call_memo::call(host, mem, crate::call_memo::Key([sp, target, this, a, b, c]), run) {
+            return;
+        }
+        self.host.call_at(sp, target, this, &[a, b, c]);
+    }
+
+    fn query_cells(
+        &mut self,
+        store: &mut CollisionView,
+        lo: rbr_physics::math::vec::Vec3,
+        hi: rbr_physics::math::vec::Vec3,
+    ) -> [u32; 4] {
+        let frame = layout::entry::collect_frame(((self.esp - 4) & !0xF) - 0xF0);
+        let mem = store.mem_mut();
+        mem.set_f32(frame.lo, lo.x);
+        mem.set_f32(frame.lo + 4, lo.y);
+        mem.set_f32(frame.lo + 8, lo.z);
+        mem.set_f32(frame.hi, hi.x);
+        mem.set_f32(frame.hi + 4, hi.y);
+        mem.set_f32(frame.hi + 8, hi.z);
+        self.cell_query(store, frame.lo, frame.hi, frame.cells);
+        let mem = store.mem();
+        [mem.u32(frame.cells), mem.u32(frame.cells + 4), mem.u32(frame.cells + 8), mem.u32(frame.cells + 12)]
+    }
+
+    fn length(&mut self, vector: rbr_physics::math::vec::Vec4) -> f32 {
+        self.host.ran_direct();
+        rbr_physics::math::vec::Vec3 { x: vector.x, y: vector.y, z: vector.z }.length3()
+    }
+}
+
 /// thiscall on the E36 object (`ecx`) with `(body, list**, count*)`; eax is the 0 or 1 result.
 pub(super) fn collect(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [body, list_out, count_out, ..] = r.stack;
@@ -37,7 +108,7 @@ pub(super) fn collect(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let frame = ((r.esp - 4) & !0xF) - 0xF0;
     let host = ctx.host;
     let eax = super::on_collision(host, &mut ctx.mem, |s| {
-        layout::entry::collect(s, frame, r.ecx, body, list_out, count_out, &mut Callees(host))
+        layout::entry::collect(s, frame, r.ecx, body, list_out, count_out, &mut CollectCalls { host, esp: r.esp })
     });
     Ok(Return::void(eax, 12))
 }
@@ -227,41 +298,6 @@ impl CellQueryHost<CollisionView<'_>> for Callees<'_> {
 impl AllocHost for Callees<'_> {
     fn allocate(&mut self, bytes: u32) -> u32 {
         self.0.call(OPERATOR_NEW, 0, &[bytes]).eax
-    }
-}
-
-impl CollectHost<CollisionView<'_>> for Callees<'_> {
-    fn virtual_call(&mut self, store: &mut CollisionView, sp: u32, target: u32, args: &[u32]) -> u32 {
-        let mem = store.mem_mut();
-        // The getters every body in the cells is asked (`CBody::Vf118`, `E43PairWalk::MFc00`) are read here on the
-        // runner.
-        if matches!(target, BODY_GRID | ENTITY_VF118 | NODE_OF) && sp != 0 {
-            return match target {
-                BODY_GRID => Body::new(args[0]).grid(mem),
-                ENTITY_VF118 => 0,
-                _ => rbr_physics::entities::layout::node_of(args[0]),
-            };
-        }
-        self.0.call_at(sp, target, args[0], &args[1..]).eax
-    }
-
-    fn transform(&mut self, store: &mut CollisionView, sp: u32, target: u32, this: u32, a: u32, b: u32, c: u32) {
-        let mem = store.mem_mut();
-        debug_assert!(target == MB560 || target != 0);
-        let host = self.0;
-        let run = |mem: &mut Mem| crate::entities::transform_direct(host, mem, sp, target, this, [a, b, c]);
-        if crate::call_memo::call(host, mem, crate::call_memo::Key([sp, target, this, a, b, c]), run) {
-            return;
-        }
-        self.0.call_at(sp, target, this, &[a, b, c]);
-    }
-
-    fn query_cells(&mut self, store: &mut CollisionView, sp: u32, lo: u32, hi: u32, cells: u32) {
-        self.cell_query(store, sp, lo, hi, cells);
-    }
-
-    fn length(&mut self, store: &CollisionView, _sp: u32, vector: u32) -> f32 {
-        super::length(self.0, store.mem(), vector)
     }
 }
 

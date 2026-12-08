@@ -47,11 +47,15 @@ pub fn obb_test<S: CollisionStore>(store: &mut S, object: u32, vector_at: u32, i
 
 /// The host calls of [`collect`]. `sp` is the callee's frame pointer at the call site: the callee reads the
 /// arguments pushed there, and leaves below `sp` what the caller reads back.
+use crate::math::vec::{Vec3, Vec4};
+
 pub trait CollectHost<S = Mem> {
     fn virtual_call(&mut self, mem: &mut S, sp: u32, target: u32, args: &[u32]) -> u32;
     fn transform(&mut self, mem: &mut S, sp: u32, target: u32, this: u32, a: u32, b: u32, c: u32);
-    fn query_cells(&mut self, mem: &mut S, sp: u32, lo: u32, hi: u32, cells: u32);
-    fn length(&mut self, mem: &S, sp: u32, vector: u32) -> f32;
+    /// The cell query over the box `lo`..`hi`, as values; the four list heads, in order.
+    fn query_cells(&mut self, store: &mut S, lo: Vec3, hi: Vec3) -> [u32; 4];
+    /// The length of `vector`.
+    fn length(&mut self, vector: Vec4) -> f32;
 }
 
 fn transform<S: CollisionStore>(
@@ -86,12 +90,10 @@ pub fn collect<S: CollisionStore>(
     count_out: u32,
     host: &mut impl CollectHost<S>,
 ) -> u32 {
-    // The query's arguments live in the frame: the lo and hi corners and the cells. The query writes only some
-    // cells, so the rest keep what the frame held. The box and the sphere are frame words too: a callee's free stack
-    // is below the frame, so they keep across the host calls. The box's trailing words are reused for the scaled
-    // vectors and the first three transformed axes before the SAT input.
+    // The box and the sphere are frame words: a callee's free stack is below the frame, so they keep across the
+    // host calls. The box's trailing words are reused for the scaled vectors and the first three transformed axes
+    // before the SAT input.
     let f = collect_frame(frame);
-    let (cells, lo, hi) = (f.cells, f.lo, f.hi);
     let (box_at, sphere_at) = (f.box_input, f.sphere_input);
     let [axis_x, axis_y, axis_z] = f.axes;
     let [scaled_x, scaled_y, scaled_z] = f.scaled;
@@ -109,17 +111,15 @@ pub fn collect<S: CollisionStore>(
     }
 
     let centre = store.entry_centre(object);
-    for (axis, center) in centre.into_iter().enumerate() {
-        store.set_f32(lo + axis as u32 * 4, center - 0.1);
-        store.set_f32(hi + axis as u32 * 4, center + 0.1);
-    }
-    host.query_cells(store, f.query_sp, lo, hi, cells);
+    let lo = Vec3 { x: centre[0] - 0.1, y: centre[1] - 0.1, z: centre[2] - 0.1 };
+    let hi = Vec3 { x: centre[0] + 0.1, y: centre[1] + 0.1, z: centre[2] + 0.1 };
+    let found = host.query_cells(store, lo, hi);
 
     for index in 0..4 {
         if store.u32(count_out) > 7 {
             break;
         }
-        let cell = store.u32(cells + index * 4);
+        let cell = found[index];
         let mut node = if cell == 0 { 0 } else { store.cell_first(cell) };
         while node != 0 && store.u32(count_out) < 8 {
             let owner = store.node_owner(node);
@@ -139,9 +139,9 @@ pub fn collect<S: CollisionStore>(
                         store.store_vec4(scaled_z, scaled);
                         transform(store, owner, scaled_z, matrix, axis_z, PAIR_WALK, f.transform_sp, host);
                         let lengths = [
-                            host.length(store, f.length_sp, axis_x),
-                            host.length(store, f.length_sp, axis_y),
-                            host.length(store, f.length_sp, axis_z),
+                            host.length(store.vec4(axis_x)),
+                            host.length(store.vec4(axis_y)),
+                            host.length(store.vec4(axis_z)),
                         ];
                         set_obb_extents(store, box_at, lengths);
                         for (vector, length) in [(axis_x, lengths[0]), (axis_y, lengths[1]), (axis_z, lengths[2])] {
