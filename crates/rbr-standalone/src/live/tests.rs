@@ -714,7 +714,7 @@ fn a_realtime_ngp_drive_steps_once_a_frame_and_replays_through_frames() {
         let log = std::env::temp_dir().join(format!("rbr-realtime-frames-{}.bin", std::process::id()));
         let file = Box::new(std::fs::File::create(&log).unwrap());
         let mut out = Vec::new();
-        let live = serve_realtime(live, reader, &mut out, None, Some(file)).unwrap();
+        let (live, long) = serve_realtime(live, reader, &mut out, None, Some(file)).unwrap();
         feeder.join().unwrap();
         // The first answer, then step records and answers.
         let (mut rest, mut steps, mut answers, mut answered) = (&out[..], Vec::new(), 0, 0);
@@ -731,11 +731,12 @@ fn a_realtime_ngp_drive_steps_once_a_frame_and_replays_through_frames() {
             rest = &rest[4 + 32 * poses..];
             answers += 1;
         }
-        // 432 frames in 0.6 s, fewer on a loaded machine (a frame that wakes late takes the steps it missed).
+        // 432 frames in 0.6 s, fewer on a loaded machine: a frame that wakes late takes the steps it missed, and
+        // only such a frame takes more than one.
         assert!(steps.len() > 100, "{} step records in 0.6 s", steps.len());
         assert!(steps.windows(2).all(|w| w[1].step > w[0].step));
-        let one = steps.windows(2).filter(|w| w[1].step == w[0].step + 1).count();
-        assert!(one * 4 >= steps.len() * 3, "{one} of {} frames one step", steps.len());
+        let many = steps.windows(2).filter(|w| w[1].step > w[0].step + 1).count() as u64;
+        assert!(many <= long, "{many} frames of more than one step, {long} woke late");
         assert_eq!(steps.last().unwrap().seq, 60);
         // An answer per 7 ms of game time, about one per five steps, and they count every step.
         let ran = live.next_step() - live.start;
