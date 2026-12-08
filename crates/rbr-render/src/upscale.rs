@@ -507,6 +507,83 @@ pub fn with_block_mips(bytes: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// A block-compressed file whose tail of small levels went dark rebuilt from the level above: each of the last
+/// three levels the alpha-weighted box filter of the one above, re-encoded in the file's format over the level's own
+/// bytes (their sizes do not change, the header is untouched). `None` when it is plain RGBA or BC7, does not end at
+/// 1x1, holds under four levels or its tail matches its levels. Applied in `Stage::load_textures` to the textures
+/// the sky layer draws as texture 0. Halenkovice's backdrop (`FARsat.dds`, a transparent black 1x1 under sound 8x8
+/// and 4x4 levels) read white through `backdrop_detail`'s division by the last mip.
+pub fn repair_mip_tail(bytes: &[u8]) -> Option<Vec<u8>> {
+    let file = dds::parse(bytes).ok()?;
+    if !matches!(file.format, Format::Dxt1 | Format::Dxt3 | Format::Dxt5) {
+        return None;
+    }
+    let levels = file.levels();
+    if levels.len() < 4 {
+        return None;
+    }
+    let last = levels.last()?;
+    if last.width != 1 || last.height != 1 {
+        return None;
+    }
+    // The level three above the last (8x8 on a square texture): its plain mean is the trust. A sparse cutout's
+    // tail is dark at every level, so it matches and is left alone; only a tail that breaks from its chain fires.
+    let trusted = &levels[levels.len() - 4];
+    let rgba = rbr_image::dds_level_rgba(file.format, trusted.data, trusted.width, trusted.height);
+    let sum: u32 = rgba.chunks_exact(4).map(|t| u32::from(t[0]) + u32::from(t[1]) + u32::from(t[2])).sum();
+    let reference = sum as f32 / (rgba.len() as f32 * 3.0 / 4.0) / 255.0;
+    let texel = rbr_image::dds_level_rgba(file.format, last.data, 1, 1);
+    let luminance = (u32::from(texel[0]) + u32::from(texel[1]) + u32::from(texel[2])) as f32 / (3.0 * 255.0);
+    let off = luminance < 0.5 * reference || luminance > 2.0 * reference;
+    if !off || (luminance - reference).abs() <= 8.0 / 255.0 {
+        return None;
+    }
+    let start = dds::header(bytes).ok()?.start;
+    let mut out = bytes.to_vec();
+    let mut at = start + levels[..levels.len() - 3].iter().map(|level| level.data.len()).sum::<usize>();
+    let (mut width, mut height, mut rgba) = (trusted.width, trusted.height, rgba);
+    for level in &levels[levels.len() - 3..] {
+        (width, height, rgba) = half_alpha(width, height, &rgba);
+        let format = bc(file.format);
+        let mut block = vec![0; format.compressed_size(width as usize, height as usize)];
+        let params = texpresso::Params { algorithm: texpresso::Algorithm::RangeFit, ..Default::default() };
+        format.compress(&rgba, width as usize, height as usize, params, &mut block);
+        if block.len() != level.data.len() {
+            return None;
+        }
+        out[at..at + block.len()].copy_from_slice(&block);
+        at += block.len();
+    }
+    Some(out)
+}
+
+/// The 2x2 box filter of `rgba`, the next mip level, weighted by alpha: a clear texel's black does not darken its
+/// neighbours. Each colour is the alpha-weighted mean, alpha the plain mean; a block with no alpha keeps zero rgb.
+fn half_alpha(width: u32, height: u32, rgba: &[u8]) -> (u32, u32, Vec<u8>) {
+    let (w, h) = ((width / 2).max(1), (height / 2).max(1));
+    let texel = |x: u32, y: u32| {
+        let i = ((y.min(height - 1) * width + x.min(width - 1)) * 4) as usize;
+        (rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3])
+    };
+    let mut out = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            let (mut r, mut g, mut b, mut a) = (0u32, 0u32, 0u32, 0u32);
+            for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                let (pr, pg, pb, pa) = texel(2 * x + dx, 2 * y + dy);
+                r += u32::from(pr) * u32::from(pa);
+                g += u32::from(pg) * u32::from(pa);
+                b += u32::from(pb) * u32::from(pa);
+                a += u32::from(pa);
+            }
+            // A block with no alpha keeps zero rgb.
+            let rgb = [r, g, b].map(|c| (c + a / 2).checked_div(a).unwrap_or(0));
+            out.extend([rgb[0], rgb[1], rgb[2], (a + 2) / 4].map(|v| v as u8));
+        }
+    }
+    (w, h, out)
+}
+
 /// Writes `rgba` as an RGBA8 PNG.
 pub fn write_png(path: &Path, width: u32, height: u32, rgba: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
     let mut encoder = png::Encoder::new(BufWriter::new(File::create(path)?), width, height);
@@ -636,6 +713,57 @@ mod tests {
         let packed = std::fs::metadata(&path).unwrap().len();
         assert_eq!(cache_size(&cache), 3 * packed);
         std::fs::remove_dir_all(&cache).unwrap();
+    }
+
+    /// Half opaque mid-grey, half transparent: its alpha-weighted mean is the grey.
+    fn half_grey() -> Vec<u8> {
+        (0..16 * 16).flat_map(|i| if i % 16 < 8 { [128, 128, 128, 255] } else { [0, 0, 0, 0] }).collect()
+    }
+
+    /// The byte ranges of the last three levels of `file` in it.
+    fn tail_ranges(file: &[u8]) -> Vec<(usize, usize)> {
+        let dds = dds::parse(file).unwrap();
+        let levels = dds.levels();
+        let mut at =
+            dds::header(file).unwrap().start + levels[..levels.len() - 3].iter().map(|l| l.data.len()).sum::<usize>();
+        levels[levels.len() - 3..]
+            .iter()
+            .map(|level| {
+                let range = (at, at + level.data.len());
+                at = range.1;
+                range
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_defective_mip_tail_is_rebuilt_from_the_level_above() {
+        let file = encode(Format::Dxt5, 16, 16, half_grey());
+        // The last three levels overwritten with transparent black, as Halenkovice's `FARsat.dds` holds them.
+        let mut bad = file.clone();
+        for (start, end) in tail_ranges(&file) {
+            bad[start..end].fill(0);
+        }
+        let fixed = repair_mip_tail(&bad).expect("the defective tail is repaired");
+        assert_eq!((fixed.len(), fixed[..128].to_vec()), (bad.len(), bad[..128].to_vec()), "header untouched");
+        let levels = dds::parse(&fixed).unwrap().levels();
+        assert_eq!(levels.len(), 5);
+        let texel = rbr_image::dds_level_rgba(Format::Dxt5, levels.last().unwrap().data, 1, 1);
+        assert!(texel.iter().all(|&v| (v as i16 - 128).abs() <= 16), "the 1x1 is the grey again: {texel:?}");
+    }
+
+    #[test]
+    fn a_sound_mip_tail_is_left_as_it_is() {
+        assert_eq!(repair_mip_tail(&encode(Format::Dxt5, 16, 16, half_grey())), None);
+        assert_eq!(repair_mip_tail(&file(64)), None);
+    }
+
+    #[test]
+    fn a_sound_sparse_cutout_is_left_as_it_is() {
+        // A tenth opaque white, the rest transparent black: dark at every level, consistently.
+        let rgba: Vec<u8> =
+            (0..16 * 16).flat_map(|i| if i % 10 == 0 { [255, 255, 255, 255] } else { [0, 0, 0, 0] }).collect();
+        assert_eq!(repair_mip_tail(&encode(Format::Dxt5, 16, 16, rgba)), None);
     }
 
     #[test]

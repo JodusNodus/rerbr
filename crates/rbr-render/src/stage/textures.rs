@@ -1,7 +1,7 @@
 //! Reading the textures a [`Stage`] uses: the stage `.ini` names, `TextureFilenameMap.dat`, the `*_textures.rbz`
 //! archives and loose folders, RSF fallbacks and texture packs.
 
-use super::mesh::{Image, Mesh, StageTexture};
+use super::mesh::{Image, Layer, Mesh, StageTexture};
 use super::{read, Error, InteractiveInstance, Stage, TextureName, TextureRef, TextureSet, Weather, WATER_STAND_IN};
 use crate::parallel::in_parallel_with;
 use rbr_formats::rbz::{self, ZipArchive};
@@ -191,6 +191,7 @@ impl Stage {
         }
         self.report.missing_textures = missing;
         self.report.fallback_textures = fallbacks;
+        repair_sky_tails(self);
         Ok(())
     }
 
@@ -226,6 +227,27 @@ impl Stage {
             }
         }
         replaced
+    }
+}
+
+/// Repairs the defective mip tails of the backdrop's loaded textures ([`crate::upscale::repair_mip_tail`]): the
+/// ones the sky layer's draws sample as texture 0 (`DrawState::textures[0]`, the `texture0` `backdrop_detail` reads
+/// its mean from). A texture the ground shares (Halenkovice's `FARsat.dds`) is repaired too; the rest keep their
+/// bytes, since only the backdrop reads the last mip.
+fn repair_sky_tails(stage: &mut Stage) {
+    let sky: BTreeSet<TextureRef> = stage
+        .meshes
+        .iter()
+        .filter(|mesh| mesh.layer == Layer::Sky)
+        .flat_map(|mesh| &mesh.draws)
+        .filter_map(|draw| draw.state.textures[0])
+        .collect();
+    for key in sky {
+        if let Some(Image::Dds(bytes)) = stage.textures.get_mut(&key).and_then(|texture| texture.image.as_mut()) {
+            if let Some(fixed) = crate::upscale::repair_mip_tail(bytes) {
+                *bytes = fixed;
+            }
+        }
     }
 }
 
