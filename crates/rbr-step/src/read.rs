@@ -14,7 +14,7 @@
 //! that already name the words.
 
 use rbr_physics::car_body::layout::slot as car_slot;
-use rbr_physics::car_body::layout::{drive_at, drive_line_position_at, engine_at, wheel_list_at};
+use rbr_physics::car_body::layout::{drive_at, drive_line_position_at, wheel_list_at};
 use rbr_physics::engine_driveline::layout::DriveObjects;
 use rbr_physics::rigid_body::layout::{LINEAR_VELOCITY, POSITION};
 
@@ -132,86 +132,36 @@ pub fn drive_gear(runner: &Runner) -> u32 {
     })
 }
 
-/// NGP's engine torque curve knots (engine speed rad/s, torque as a fraction
-/// of the max) for the car, as NGP's car init left them: the first knot and
-/// those with a positive value, skipping a speed within 1e-9 of the last.
-/// `None` unless the init converted the knots' rpm to rad/s (its mode word's
-/// bit 1). Lowers once, as the previous caller passed the lowered image.
-pub fn torque_knots(runner: &Runner) -> Option<Vec<(f32, f32)>> {
-    use rbr_physics::ngp::layout::car_init::Data;
-    // File address of NGP's engine-mode word; read through `Data` as before.
-    const NGP_ENGINE_MODES: u32 = 0x1017_67d4;
-    // Engine definition offsets after NGP's car init (key + 0xc,
-    // `data/ngp-lsp-keys.md`). Named here as the previous standalone did;
-    // the words live in the definition the init wrote.
-    const DEF_TORQUE_KNOTS: u32 = 0x2250;
+/// The engine's figures of the loaded car as NGP's car init left them. Lowers once.
+fn engine_figures(runner: &Runner) -> rbr_physics::engine_driveline::layout::EngineFigures {
     let mem = runner.image();
-    if mem.u32(Data { base: runner.ngp_base }.at(NGP_ENGINE_MODES)) & 2 == 0 {
-        return None;
-    }
-    let car = mem.u32(CAR_PTR);
-    let def = mem.u32(engine_at(car) + 4);
-    let mut knots: Vec<(f32, f32)> = Vec::new();
-    for k in 0..16 {
-        let at = def + DEF_TORQUE_KNOTS + 0x20 * k;
-        let (x, y) = (mem.f32(at), mem.f32(at + 0x10));
-        if (k == 0 || y > 0.0) && knots.last().is_none_or(|&(last, _)| (f64::from(x) - f64::from(last)).abs() >= 1e-9) {
-            knots.push((x, y));
-        }
-    }
-    Some(knots)
+    let ngp = rbr_physics::ngp::layout::car_init::Data { base: runner.ngp_base };
+    rbr_physics::engine_driveline::layout::engine_figures(mem, mem.u32(CAR_PTR), ngp)
 }
 
-/// The car's engine as NGP's car init left it, in physical units. Lowers
-/// once, as before.
+/// NGP's engine torque curve knots (engine speed rad/s, torque as a fraction of the max) for the car. `None` unless
+/// the init converted the knots' rpm to rad/s.
+pub fn torque_knots(runner: &Runner) -> Option<Vec<(f32, f32)>> {
+    let figures = engine_figures(runner);
+    figures.knots_in_rad_s.then_some(figures.torque_knots)
+}
+
+/// The car's engine as NGP's car init left it, in physical units, for `car`.
 pub fn engine_params(runner: &Runner, car: rbr_engine::Car) -> rbr_engine::Params {
-    use rbr_physics::ngp::layout::car_init::Data;
-    const DEF_TORQUE_KNOTS: u32 = 0x2250;
-    const DEF_CYLINDER_VOLUME: u32 = 0x2650;
-    const DEF_INLET_PIPE_AREA: u32 = 0x26d8;
-    const DEF_ENGINE_TYPE: u32 = 0x26f8;
-    const DEF_TORQUE_CUT: u32 = 0x283c;
-    const DRIVE_ENGINE_INERTIA: u32 = 0x664;
-    const DRIVE_GEARBOX_INERTIA_IN: u32 = 0x674;
-    const SETUP_OPTIONS: u32 = 0x7e_cd04;
-    const OPTIONS_IDLE_RPM: u32 = 0x13c0;
-    const OPTIONS_MAX_TORQUE: u32 = 0x13d0;
-    const OPTIONS_BRAKE_COEFFICIENT: u32 = 0x13e0;
-    const VCU_RPM_LIMIT: u32 = 0x188;
-    const NGP_ENGINE_MODES: u32 = 0x1017_67d4;
-    let mem = runner.image();
-    let car_at = mem.u32(CAR_PTR);
-    let engine = engine_at(car_at);
-    let def = mem.u32(engine + 4);
-    let drive_def = mem.u32(drive_at(car_at) + 4);
-    let options = mem.u32(SETUP_OPTIONS);
     let rad_s = |rpm: f32| rpm * std::f32::consts::PI / 30.0;
-    let converted = mem.u32(Data { base: runner.ngp_base }.at(NGP_ENGINE_MODES)) & 2 != 0;
-    let mut knots: Vec<(f32, f32)> = Vec::new();
-    for k in 0..16 {
-        let at = def + DEF_TORQUE_KNOTS + 0x20 * k;
-        let (x, y) = (mem.f32(at), mem.f32(at + 0x10));
-        let x = if converted { x } else { rad_s(x) };
-        if (k == 0 || y > 0.0) && knots.last().is_none_or(|&(last, _)| (f64::from(x) - f64::from(last)).abs() >= 1e-9) {
-            knots.push((x, y));
-        }
-    }
-    let torque_cut = mem.f32(def + DEF_TORQUE_CUT);
-    // VCU definition + RPMLimit via the VCU layout's scratch helper.
-    let vcu_def = mem.u32(rbr_physics::car_body::layout::scratch_at(car_at));
-    // `RPMLimit` lives at the VCU def's +0x188 (`rbr_physics::vcu::layout`).
-    let rev_limit = rad_s(mem.f32(vcu_def + VCU_RPM_LIMIT));
+    let f = engine_figures(runner);
+    let knot = |(x, y): (f32, f32)| (if f.knots_in_rad_s { x } else { rad_s(x) }, y);
     rbr_engine::Params {
-        torque_knots: knots,
-        max_torque: mem.u32(options + OPTIONS_MAX_TORQUE) as f32,
-        rev_limit,
-        idle_speed: rad_s(mem.u32(options + OPTIONS_IDLE_RPM) as f32),
-        brake_coefficient: mem.u32(options + OPTIONS_BRAKE_COEFFICIENT) as f32 / 100.0,
-        turbo: mem.u32(def + DEF_ENGINE_TYPE) & 1 != 0,
-        cylinder_volume: mem.f32(def + DEF_CYLINDER_VOLUME),
-        inlet_area: mem.f32(def + DEF_INLET_PIPE_AREA),
-        torque_cut: if torque_cut > 0.0 { torque_cut } else { 0.5 },
-        inertia: mem.f32(drive_def + DRIVE_ENGINE_INERTIA) + mem.f32(drive_def + DRIVE_GEARBOX_INERTIA_IN),
+        torque_knots: f.torque_knots.into_iter().map(knot).collect(),
+        max_torque: f.max_torque as f32,
+        rev_limit: rad_s(f.rpm_limit),
+        idle_speed: rad_s(f.idle_rpm as f32),
+        brake_coefficient: f.brake_percent as f32 / 100.0,
+        turbo: f.turbo,
+        cylinder_volume: f.cylinder_volume,
+        inlet_area: f.inlet_area,
+        torque_cut: if f.torque_cut > 0.0 { f.torque_cut } else { 0.5 },
+        inertia: f.inertia,
         car,
     }
 }
