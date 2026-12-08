@@ -45,10 +45,7 @@ pub fn car_state(runner: &Runner) -> CarState {
     let notify_at = car + car_slot::forward_speed.at;
     runner
         .with_held(|t| CarState {
-            driveline_parameter: t
-                .solids
-                .read(driveline_at)
-                .map_or_else(|| image(driveline_at), f32::from_bits),
+            driveline_parameter: t.solids.read(driveline_at).map_or_else(|| image(driveline_at), f32::from_bits),
             velocity: std::array::from_fn(|lane| {
                 let at = velocity_at(lane as u32);
                 t.solids.read(at).map_or_else(|| image(at), f32::from_bits)
@@ -57,11 +54,7 @@ pub fn car_state(runner: &Runner) -> CarState {
                 let at = position_at(lane as u32);
                 t.solids.read(at).map_or_else(|| image(at), f32::from_bits)
             }),
-            notify_a_speed: t
-                .car
-                .own
-                .read(car, car_slot::forward_speed)
-                .unwrap_or_else(|| image(notify_at)),
+            notify_a_speed: t.car.own.read(car, car_slot::forward_speed).unwrap_or_else(|| image(notify_at)),
         })
         .unwrap_or_else(|| CarState {
             driveline_parameter: image(driveline_at),
@@ -79,15 +72,10 @@ pub fn tyre_terms(runner: &Runner) -> Vec<(usize, Option<f32>)> {
     let mem = runner.unheld_image();
     let car = mem.u32(CAR_PTR);
     let wheels: [u32; 4] = std::array::from_fn(|k| mem.u32(wheel_list_at(car, k as u32)));
-    let scratch_of = |wheel: u32| {
-        wheel.wrapping_add(rbr_physics::wheel::layout::TYRE_SCRATCH)
-    };
+    let scratch_of = |wheel: u32| wheel.wrapping_add(rbr_physics::wheel::layout::TYRE_SCRATCH);
     let mut out = Vec::new();
     for (scratch, term) in runner.take_tyre_terms() {
-        if let Some(k) = wheels
-            .iter()
-            .position(|&w| w != 0 && scratch_of(w) == scratch)
-        {
+        if let Some(k) = wheels.iter().position(|&w| w != 0 && scratch_of(w) == scratch) {
             out.push((k, term));
         }
     }
@@ -136,8 +124,7 @@ pub fn drive_gear(runner: &Runner) -> u32 {
     let state = DriveObjects::at(mem, drive).state;
     let held = |t: &rbr_physics::store::typed::Typed| {
         let drive_typed = &t.car.drive;
-        (drive_typed.image.state == state)
-            .then(|| drive_typed.typed.borrow().state.commanded.value as u32)
+        (drive_typed.image.state == state).then(|| drive_typed.typed.borrow().state.commanded.value as u32)
     };
     runner.with_held(held).flatten().unwrap_or_else(|| {
         let v = rbr_physics::engine_driveline::layout::DriveState::load(mem, state);
@@ -168,11 +155,7 @@ pub fn torque_knots(runner: &Runner) -> Option<Vec<(f32, f32)>> {
     for k in 0..16 {
         let at = def + DEF_TORQUE_KNOTS + 0x20 * k;
         let (x, y) = (mem.f32(at), mem.f32(at + 0x10));
-        if (k == 0 || y > 0.0)
-            && knots
-                .last()
-                .is_none_or(|&(last, _)| (f64::from(x) - f64::from(last)).abs() >= 1e-9)
-        {
+        if (k == 0 || y > 0.0) && knots.last().is_none_or(|&(last, _)| (f64::from(x) - f64::from(last)).abs() >= 1e-9) {
             knots.push((x, y));
         }
     }
@@ -209,11 +192,7 @@ pub fn engine_params(runner: &Runner, car: rbr_engine::Car) -> rbr_engine::Param
         let at = def + DEF_TORQUE_KNOTS + 0x20 * k;
         let (x, y) = (mem.f32(at), mem.f32(at + 0x10));
         let x = if converted { x } else { rad_s(x) };
-        if (k == 0 || y > 0.0)
-            && knots
-                .last()
-                .is_none_or(|&(last, _)| (f64::from(x) - f64::from(last)).abs() >= 1e-9)
-        {
+        if (k == 0 || y > 0.0) && knots.last().is_none_or(|&(last, _)| (f64::from(x) - f64::from(last)).abs() >= 1e-9) {
             knots.push((x, y));
         }
     }
@@ -232,8 +211,7 @@ pub fn engine_params(runner: &Runner, car: rbr_engine::Car) -> rbr_engine::Param
         cylinder_volume: mem.f32(def + DEF_CYLINDER_VOLUME),
         inlet_area: mem.f32(def + DEF_INLET_PIPE_AREA),
         torque_cut: if torque_cut > 0.0 { torque_cut } else { 0.5 },
-        inertia: mem.f32(drive_def + DRIVE_ENGINE_INERTIA)
-            + mem.f32(drive_def + DRIVE_GEARBOX_INERTIA_IN),
+        inertia: mem.f32(drive_def + DRIVE_ENGINE_INERTIA) + mem.f32(drive_def + DRIVE_GEARBOX_INERTIA_IN),
         car,
     }
 }
@@ -372,13 +350,7 @@ pub fn synthetic_inputs(runner: &Runner, wheel: u32) -> Option<(f32, f32, [u32; 
     }
     let frame = frame_of(mem, addr + TYRE_SCRATCH);
     let (classes, blend) = surface_classes(mem, addr + TYRE_SCRATCH);
-    Some((
-        frame.state.vertical_stiffness,
-        frame.scratch.normal_force,
-        classes,
-        blend,
-        frame.scratch.soil_thickness,
-    ))
+    Some((frame.state.vertical_stiffness, frame.scratch.normal_force, classes, blend, frame.scratch.soil_thickness))
 }
 
 /// [`synthetic_inputs`] for the wheels of `torques` (their `wheel` fields),
@@ -439,9 +411,10 @@ pub fn drive_engine_speed(runner: &Runner) -> f32 {
         let d = &t.car.drive;
         (d.image.state == state).then(|| d.typed.borrow().state.engine_speed)
     };
-    runner.with_held(held).flatten().unwrap_or_else(|| {
-        rbr_physics::engine_driveline::layout::DriveState::load(mem, state).engine_speed
-    })
+    runner
+        .with_held(held)
+        .flatten()
+        .unwrap_or_else(|| rbr_physics::engine_driveline::layout::DriveState::load(mem, state).engine_speed)
 }
 
 /// The wheels' rim speeds `|ωR|` (m/s, FL FR RL RR), as the FMOD block reads
@@ -514,10 +487,7 @@ pub fn damper_frame_mem(
     let wheel_at = |k: usize| mem.u32(wheel_list_at(car, k as u32));
     let by_strut = |k: usize| {
         let wheel = wheel_at(k);
-        events
-            .iter()
-            .find(|&&(strut, _)| strut == wheel + WHEEL_STRUT)
-            .map(|&(_, signal)| signal)
+        events.iter().find(|&&(strut, _)| strut == wheel + WHEEL_STRUT).map(|&(_, signal)| signal)
     };
     let words = std::array::from_fn(|k| match by_strut(k) {
         Some(signal) => [
@@ -582,9 +552,8 @@ pub fn tyre_temperatures(runner: &Runner) -> [rbr_recording::tyre::Tyre; 4] {
         }
         let scratch = wheel + TYRE_SCRATCH;
         // Built check as before: the scratch's pointers are non-zero.
-        let built = [0x10u32, 0x14, 0x410, 0x414]
-            .iter()
-            .all(|at| mem.try_read(scratch + at, 4).is_some_and(|b| b != [0; 4]));
+        let built =
+            [0x10u32, 0x14, 0x410, 0x414].iter().all(|at| mem.try_read(scratch + at, 4).is_some_and(|b| b != [0; 4]));
         if !built {
             return rbr_recording::tyre::Tyre::default();
         }
@@ -594,8 +563,7 @@ pub fn tyre_temperatures(runner: &Runner) -> [rbr_recording::tyre::Tyre; 4] {
         let best = (0..friction.count() as i32)
             .max_by(|a, b| friction.at(*a).unwrap_or(0.0).total_cmp(&friction.at(*b).unwrap_or(0.0)));
         rbr_recording::tyre::Tyre {
-            surface: state.surface_temperature.iter().sum::<f32>()
-                / state.surface_temperature.len() as f32,
+            surface: state.surface_temperature.iter().sum::<f32>() / state.surface_temperature.len() as f32,
             tread: state.tread_temperature,
             grip: frame.scratch.temperature_grip,
             optimum: best.and_then(|i| axis.at(i)).unwrap_or(0.0),

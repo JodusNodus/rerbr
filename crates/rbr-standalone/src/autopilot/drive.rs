@@ -56,8 +56,8 @@ impl<'a> Pilot<'a> {
                     QuantizedControl { brake: 255, ..QuantizedControl::default() }
                 } else {
                     // A lesson ends by the school, not the card (lesson 10's map has no finish, its card a finish time).
-                    let finished =
-                        live.school().is_none() && rbr_step::read::time_keeper(live.runner()).card.finish_time.is_some();
+                    let finished = live.school().is_none()
+                        && rbr_step::read::time_keeper(live.runner()).card.finish_time.is_some();
                     let (step, sense) = (live.next_step(), sense(last?, live));
                     if step >= *report {
                         *report = step + driver.steps(PILOT_REPORT);
