@@ -12,13 +12,16 @@ use crate::physics_core::layout::{CELL_GRID_GLOBAL, INIT_PASS_SLOT, POST_CONTACT
 use crate::rigid_body::layout::SolidWords;
 
 /// The original callees of the impulse (`CHingedRigidBody::SimF350`), at their entry stack pointers.
+///
+/// The impl holds the impulse's frame; the car calls enter at the original's depths, and the exclusion
+/// (`E43_ExclA060`, a leaf run as the port) takes no stack pointer.
 pub trait ImpulseCalls {
     fn xform(&mut self, sp: u32, car: u32, pose: u32, out: u32);
     fn construct(&mut self, sp: u32, at: u32);
     fn scale(&mut self, sp: u32, vector: u32, scalar: f32, out: u32);
     fn car_impulse(&mut self, sp: u32, car: u32, args: [u32; 8]);
-    fn clear_car(&mut self, sp: u32, car: u32, body: u32);
-    fn exclude(&mut self, sp: u32, body: u32, car: u32);
+    fn clear_car(&mut self, car: u32, body: u32);
+    fn exclude(&mut self, body: u32, car: u32);
 }
 
 /// The owned-car path of `CHingedRigidBody::SimF350` (0x51f350): an impulse at a point changes the hinge rate by its
@@ -79,8 +82,8 @@ pub fn apply_impulse_owned<S: SolidWords>(
         let link = mem.u32(this + 0x650);
         mem.set_u32(link, 0);
         mem.set_u32(link + 4, 0);
-        calls.clear_car(frame - 0x78, car, this);
-        calls.exclude(frame - 0x78, this, car);
+        calls.clear_car(car, this);
+        calls.exclude(this, car);
     }
 }
 
@@ -130,24 +133,25 @@ pub fn pose_to_world<S: SolidWords>(mem: &mut S, this: u32, frame: u32, calls: &
 
 /// The original callees of the detach (`CHingedRigidBody::SimFD00`), at their entry stack pointers.
 pub trait DetachCalls {
-    /// `CHingedRigidBody::SimDA60` (0x51da60).
-    fn pose_to_world(&mut self, mem: &mut Mem, sp: u32, body: u32);
+    /// `CHingedRigidBody::SimDA60` (0x51da60). The impl holds the detach
+    /// frame; the pose enters at its original depth.
+    fn pose_to_world(&mut self, mem: &mut Mem, body: u32);
     /// `CCar::ToWorld` (0x4e68e0).
     fn to_world(&mut self, mem: &mut Mem, sp: u32, car: u32, local: u32, out: u32);
     /// The body's virtual slot at `slot` (no arguments).
-    fn slot(&mut self, mem: &mut Mem, sp: u32, body: u32, slot: u32);
+    fn slot(&mut self, mem: &mut Mem, body: u32, slot: u32);
     /// `CSolid::E43ClearAcc` (0x529e60).
-    fn clear_accumulators(&mut self, mem: &mut Mem, sp: u32, body: u32);
+    fn clear_accumulators(&mut self, mem: &mut Mem, body: u32);
     /// `E34Link10::UnlinkA` (0x4e41a0) on the body's entity link.
-    fn unlink(&mut self, mem: &mut Mem, sp: u32, link: u32);
+    fn unlink(&mut self, mem: &mut Mem, link: u32);
     /// `CEntity::E43_InitBD0` (0x519bd0).
-    fn init_walker_marks(&mut self, mem: &mut Mem, sp: u32, body: u32);
+    fn init_walker_marks(&mut self, mem: &mut Mem, body: u32);
     /// `CCellGrid::LookupTwin` (0x4e03b0) at the position's x and y words: returns the cell.
-    fn cell_link_at(&mut self, mem: &mut Mem, sp: u32, grid: u32, x: u32, y: u32) -> u32;
+    fn cell_link_at(&mut self, mem: &mut Mem, grid: u32, x: u32, y: u32) -> u32;
     /// The cell move (0x4faeb0, cdecl).
-    fn move_to_cell(&mut self, mem: &mut Mem, sp: u32, link: u32, cell: u32);
+    fn move_to_cell(&mut self, mem: &mut Mem, link: u32, cell: u32);
     /// `CPhysics::CState::RegWall` (0x5263d0).
-    fn file_in_state(&mut self, mem: &mut Mem, sp: u32, state: u32, body: u32);
+    fn file_in_state(&mut self, mem: &mut Mem, state: u32, body: u32);
     /// `CMultiSignal1<CSigDetachFromParent>::Emit` (0x51f580).
     fn emit_detach(&mut self, mem: &mut Mem, sp: u32, signal: u32, sig: u32);
     /// `CMultiSignal1<CSigMrRBodyEvent>::Emit` (0x51f7c0).
@@ -171,7 +175,7 @@ pub fn detach_from_car<S: SolidWords>(mem: &mut S, this: u32, frame: u32, calls:
     mem.set_word(frame + 0x14, this + BODY_ORIENTATION);
     mem.set_word(frame + 0x18, event + 0x40);
     copy_vec4(mem, event + 0x40, this + BODY_ORIENTATION);
-    calls.pose_to_world(mem.mem_mut(), frame - 4, this);
+    calls.pose_to_world(mem.mem_mut(), this);
     detach_tail(mem, this, frame, event, frame + 0x10, calls);
     1
 }
@@ -235,27 +239,27 @@ fn detach_tail<S: SolidWords>(mem: &mut S, this: u32, frame: u32, event: u32, si
             mem.set_word(this + at + 4 * k, lane.to_bits());
         }
     }
-    calls.slot(mem.mem_mut(), frame - 4, this, POST_CONTACT_SLOT);
-    calls.clear_accumulators(mem.mem_mut(), frame - 4, this);
+    calls.slot(mem.mem_mut(), this, POST_CONTACT_SLOT);
+    calls.clear_accumulators(mem.mem_mut(), this);
     let list = mem.word(this + BODY_LINK_LIST);
     if list != 0 {
         mem.set_word(list + 8, mem.word(list + 8).wrapping_sub(1));
-        calls.unlink(mem.mem_mut(), frame - 4, this + BODY_LINK);
+        calls.unlink(mem.mem_mut(), this + BODY_LINK);
     }
     mem.set_word(this + BODY_PARENT, 0);
     mem.set_word(this + HINGE_OWNER, 0);
-    calls.slot(mem.mem_mut(), frame - 4, this, BODY_EVENT_SLOT);
-    calls.init_walker_marks(mem.mem_mut(), frame - 4, this);
+    calls.slot(mem.mem_mut(), this, BODY_EVENT_SLOT);
+    calls.init_walker_marks(mem.mem_mut(), this);
     let (x, y) = (mem.word(this + BODY_POSITION), mem.word(this + BODY_POSITION + 4));
     let grid = mem.word(CELL_GRID_GLOBAL);
-    let cell = calls.cell_link_at(mem.mem_mut(), frame - 0xc, grid, x, y);
-    calls.move_to_cell(mem.mem_mut(), frame - 0xc, this + BODY_CELL_LINK, cell);
+    let cell = calls.cell_link_at(mem.mem_mut(), grid, x, y);
+    calls.move_to_cell(mem.mem_mut(), this + BODY_CELL_LINK, cell);
     let state = mem.word(physics_core::layout::physics(mem.mem()) + PHYSICS_STATE);
-    calls.file_in_state(mem.mem_mut(), frame - 8, state, this);
+    calls.file_in_state(mem.mem_mut(), state, this);
     let signals = mem.word(SIGNAL_MANAGER);
     mem.set_word(sig, mem.word(this + BODY_OWNER_WORD));
     calls.emit_detach(mem.mem_mut(), frame - 8, signals + DETACH_SIGNAL, sig);
-    calls.slot(mem.mem_mut(), frame - 4, this, INIT_PASS_SLOT);
+    calls.slot(mem.mem_mut(), this, INIT_PASS_SLOT);
     copy_vec4(mem, event + 0x10, this + BODY_POSITION);
     mem.set_word(frame + 0x14, this + BODY_ORIENTATION);
     mem.set_word(frame + 0x1c, event + 0x20);

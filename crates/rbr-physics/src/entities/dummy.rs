@@ -46,11 +46,11 @@ fn lane_overlaps(center: f32, c: f32, d: f32, half: f32) -> bool {
     round24(d as f64 + half as f64) > gap as f64
 }
 
-/// The calls the span test makes, each with the callee's frame pointer `sp`: the transform fetch
-/// on `this` into `out` with `arg`, and the hit handler on the group.
+/// The calls the span test makes: the transform fetch on `this` into `out` with `arg`, and the hit handler on
+/// the group (the impl holds the span frame, which places the group's build at the original's depth).
 pub trait DummyCalls {
     fn fetch_x(&mut self, sp: u32, this: u32, out: u32, arg: u32);
-    fn group_on_hit(&mut self, sp: u32, group: u32);
+    fn group_on_hit(&mut self, group: u32);
 }
 
 /// The dummy's box at `this`: the box's low and high corners, three floats each, to `lo` and `hi`.
@@ -82,7 +82,7 @@ pub fn dummy_span_test<S: EntityStore>(
     if !overlaps(center, half, c, d) {
         return;
     }
-    calls.group_on_hit(frame.hit_sp, store.dummy_group(this));
+    calls.group_on_hit(store.dummy_group(this));
     let span_segment = store.dummy_span(this);
     if span_segment != 0 {
         store.mark_segment_hit(span_segment);

@@ -18,9 +18,9 @@ pub trait CollideHost {
     /// The host's segment gate (0x4ff070) on `(a, b, 0)`. Non-zero when it passes.
     fn segment_gate(&mut self, sp: u32, host: u32, a: u32, b: u32) -> u32;
     /// bodyA's slot 0x30: its transform.
-    fn transform(&mut self, sp: u32, body: u32) -> u32;
+    fn transform(&mut self, body: u32) -> u32;
     /// bodyA's slot 0x118: the grid's source.
-    fn grid_source(&mut self, sp: u32, body: u32) -> u32;
+    fn grid_source(&mut self, body: u32) -> u32;
     /// `E37GridOps::M6610` (0x4f6610) on the grid with `(source, transform, identity)`.
     fn build_grid(&mut self, sp: u32, grid: u32, source: u32, transform: u32, identity: u32);
     /// `E01Vec4::CopyFrom` (0x43c5b0): the four floats at `from` to `to`.
@@ -34,7 +34,7 @@ pub trait CollideHost {
     /// `E33Mat34::ComposeA` (0x51b4c0) on the identity object with `(point, transform, out)`.
     fn compose(&mut self, sp: u32, identity: u32, point: u32, transform: u32, out: u32);
     /// `E36AllocEvent` (0x4f4f10, cdecl): a `size`-byte event, or 0.
-    fn alloc_event(&mut self, sp: u32, size: u32) -> u32;
+    fn alloc_event(&mut self, size: u32) -> u32;
     /// `CCollisionEvent::InitFull` (0x4f50e0) on `event` with `(kind, body, contact, table, point, 0)`. Returns the
     /// event.
     fn init_event(&mut self, sp: u32, event: u32, kind: u32, body: u32, contact: u32, point: u32) -> u32;
@@ -43,7 +43,7 @@ pub trait CollideHost {
     /// `CColGrid::SampleA` (0x4e0840) on the grid with `(index, t, out_a, out_b)`.
     fn edge_sample(&mut self, sp: u32, grid: u32, index: u32, t: f32, out_a: u32, out_b: u32);
     /// The event sink's slot 1 (0x4fc9a0) with `event`.
-    fn report(&mut self, sp: u32, sink: u32, event: u32);
+    fn report(&mut self, sink: u32, event: u32);
     /// `E11_VecLerp` (0x473c90) on `a` with `(b, t, out)`.
     fn lerp(&mut self, sp: u32, a: u32, b: u32, t: f32, out: u32);
     /// `E01Vec4::Normalize` (0x43c6a0) on the vector.
@@ -179,8 +179,8 @@ pub fn collide_init(host: &mut impl CollideHost, mem: &mut Mem, this: u32, body:
         return 0;
     }
     let identity = mem.u32(ROOT_IDENTITY);
-    let transform = host.transform(s - 8, body);
-    let source = host.grid_source(s - 0xC, body);
+    let transform = host.transform(body);
+    let source = host.grid_source(body);
     host.build_grid(s - 0x10, grid, source, transform, identity);
     host.copy_from(s - 8, point, grid + GRID_POINT);
     let count = mem.grid_count(grid);
@@ -200,7 +200,7 @@ pub fn collide_init(host: &mut impl CollideHost, mem: &mut Mem, this: u32, body:
         let event = report_contact(host, mem, &f, body, edge, contact, collide::HIT_KIND);
         let [a, b] = EVENT_SAMPLES.map(|k| event + k);
         host.vertex_sample(s - 0x10, grid, i, a, b);
-        host.report(s - 8, sink, event);
+        host.report(sink, event);
         hit = true;
     }
     if mem.u32(body + BODY_FLAGS) & collide::SECOND_PASS == 0 {
@@ -256,9 +256,9 @@ fn compose_contact(
     kind: u32,
 ) -> u32 {
     let s = f.s;
-    let transform = host.transform(s - 8, body);
+    let transform = host.transform(body);
     host.compose(s - 0x10, mem.u32(ROOT_IDENTITY), at, transform, contact);
-    let event = host.alloc_event(s - 8, EVENT_SIZE);
+    let event = host.alloc_event(EVENT_SIZE);
     if event == 0 {
         return 0;
     }
@@ -287,7 +287,7 @@ fn fallback_hit(host: &mut impl CollideHost, mem: &mut Mem, f: &CollideFrame, bo
     }
     store_query_words(mem, f);
     let event = compose_contact(host, mem, f, body, point, point, collide::HIT_KIND);
-    host.report(s - 8, sink, event);
+    host.report(sink, event);
 }
 
 /// One second-pass box pair (asm 0x51c110-0x51c4f8): `first` to `second`, then on a hit `second` to `first` into the
@@ -348,6 +348,6 @@ fn pair_hit(
     let span = host.length(s - 0xC, f.at(CollideFrame::SPAN));
     let [out_a, out_b] = EVENT_SAMPLES.map(|k| event + k);
     host.edge_sample(s - 0x14, f.at(CollideFrame::GRID), index, to_second / span, out_a, out_b);
-    host.report(s - 8, sink, event);
+    host.report(sink, event);
     true
 }

@@ -16,10 +16,12 @@ const RAY_QUERY: u32 = 0x4fd760; // E38Ops::M_D760X
 const FALLBACK_QUERY: u32 = 0x4febc0; // E38Ops::M_EBC0
 const VEC_LERP: u32 = 0x473c90; // E11_VecLerp
 
-/// `E33Mat34::CollideInit`'s calls at the original's stack pointers; `mem` reads bodyA's vtable.
+/// `E33Mat34::CollideInit`'s calls at the original's stack pointers; `s` is the frame base
+/// (`((entry - 4) & !0xf) - 0x860`, as the port's `CollideFrame`), which places each call.
 struct CollideCalls<'a> {
     host: &'a dyn Host,
     mem: Mem,
+    s: u32,
 }
 
 impl CollideCalls<'_> {
@@ -42,13 +44,13 @@ impl CollideHost for CollideCalls<'_> {
         self.host.call_at(sp, SEGMENT_GATE, host, &[a, b, 0]).eax
     }
 
-    fn transform(&mut self, sp: u32, body: u32) -> u32 {
+    fn transform(&mut self, body: u32) -> u32 {
         let target = layout::vtable_target(&self.mem, body, 0x30);
-        crate::call_or_trivial(self.host, sp, target, body, &[])
+        crate::call_or_trivial(self.host, self.s - 8, target, body, &[])
     }
 
-    fn grid_source(&mut self, sp: u32, body: u32) -> u32 {
-        self.slot(sp, body, 0x118, &[])
+    fn grid_source(&mut self, body: u32) -> u32 {
+        self.slot(self.s - 0xC, body, 0x118, &[])
     }
 
     fn build_grid(&mut self, sp: u32, grid: u32, source: u32, transform: u32, identity: u32) {
@@ -75,8 +77,8 @@ impl CollideHost for CollideCalls<'_> {
         crate::entities::op(self.host, sp, identity, Op::ComposeA { src: point, o2: transform, out });
     }
 
-    fn alloc_event(&mut self, sp: u32, size: u32) -> u32 {
-        self.host.call_at(sp, E36_ALLOC_EVENT, 0, &[size]).eax
+    fn alloc_event(&mut self, size: u32) -> u32 {
+        self.host.call_at(self.s - 8, E36_ALLOC_EVENT, 0, &[size]).eax
     }
 
     fn init_event(&mut self, sp: u32, event: u32, kind: u32, body: u32, contact: u32, point: u32) -> u32 {
@@ -93,8 +95,8 @@ impl CollideHost for CollideCalls<'_> {
         self.host.call_at(sp, COLGRID_SAMPLE_A, grid, &args);
     }
 
-    fn report(&mut self, sp: u32, sink: u32, event: u32) {
-        self.slot(sp, sink, 4, &[event]);
+    fn report(&mut self, sink: u32, event: u32) {
+        self.slot(self.s - 8, sink, 4, &[event]);
     }
 
     fn lerp(&mut self, sp: u32, a: u32, b: u32, t: f32, out: u32) {
@@ -113,7 +115,8 @@ impl CollideHost for CollideCalls<'_> {
 /// E33Mat34::CollideInit (0x51bd30): thiscall on bodyB with `(a, b, c)`, ret 0xc; eax is 1 when a contact was reported.
 pub(super) fn collide_init_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [body, _, sink, ..] = r.stack;
-    let mut calls = CollideCalls { host: ctx.host, mem: ctx.mem.clone() };
+    let s = ((r.esp - 4) & !0xF) - 0x860;
+    let mut calls = CollideCalls { host: ctx.host, mem: ctx.mem.clone(), s };
     let eax = layout::collide_init(&mut calls, &mut ctx.mem, r.ecx, body, sink, r.esp);
     Ok(Return::void(eax, 12))
 }
@@ -122,10 +125,11 @@ pub(super) fn collide_init_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Declin
 /// state, a Rust call at `sp` (its frame on the image below `sp`, as the call places it; none of the call's words, its
 /// binding not entered); elsewhere the call at `sp`.
 pub(crate) fn collide_init(host: &dyn Host, sp: u32, this: u32, body: u32, sink: u32) -> u32 {
+    let s = ((sp - 4) & !0xF) - 0x860;
     let args = [body, 0, sink];
     if sp != 0 {
         let eax = host.with_image(&mut |mem| {
-            let mut calls = CollideCalls { host, mem: mem.clone() };
+            let mut calls = CollideCalls { host, mem: mem.clone(), s };
             Some(layout::collide_init(&mut calls, mem, this, body, sink, sp))
         });
         host.ran_direct();
