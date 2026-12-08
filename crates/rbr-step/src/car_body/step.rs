@@ -21,6 +21,7 @@ use crate::enter;
 use crate::entities::{Op, REMOVE_EXCLUSION, SIM_FD00};
 use crate::physics_core::{MOUNTED_VF6C, PASSENGER_STEP};
 use crate::rigid_body::{DRIVE, E43VF6C, E46_IMPULSE640};
+#[allow(unused_imports)] // proof phase: the drive_speed fallback is a panic; restored or dropped after
 use crate::vcu::GET_4540;
 use crate::{physics_core, vcu, Ctx, Decline, Host, Regs, Return};
 use rbr_physics::car_body::store::CarStore;
@@ -328,7 +329,7 @@ impl<S: CarStore> StepCalls<S> for Car<'_> {
     fn drive_speed(&mut self, mem: &mut S, drive: u32) -> f32 {
         use rbr_physics::engine_driveline::{drive, store::DriveStore};
         if !crate::engine_driveline::is_held(self.host, drive) {
-            return self.host.call(GET_4540, drive, &[]).st0 as f32;
+            panic!("not held: car_body drive_speed");
         }
         self.host.ran_direct();
         crate::engine_driveline::on_drive_in(self.host, mem.mem_mut(), drive, |d| drive::drive_speed_key(&d.state()))

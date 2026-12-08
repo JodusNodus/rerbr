@@ -53,10 +53,10 @@ impl layout::RefreshCalls for Refresh<'_> {
     }
 
     fn tyre_def(&mut self, scratch: u32) -> u32 {
-        if goes_direct(self.host, crate::tyre::holds_tyre(self.host, scratch)) {
-            return tyre_layout::load_def_pointer(&self.mem, scratch);
+        if !goes_direct(self.host, crate::tyre::holds_tyre(self.host, scratch)) {
+            panic!("not held: wheel Refresh tyre_def");
         }
-        self.host.call(0x5326B0, scratch, &[]).eax
+        tyre_layout::load_def_pointer(&self.mem, scratch)
     }
 
     fn refresh_solid(&mut self, wheel: u32) -> u32 {
@@ -100,7 +100,7 @@ impl layout::GroundCalls for Ground<'_> {
     fn effective_radius(&mut self, scratch: u32) -> f32 {
         // The getter's state pointer is not read: the radius is the tyre's (`TyreTail_Get14`, direct on a held tyre).
         if !goes_direct(self.host, crate::tyre::holds_tyre(self.host, scratch)) {
-            self.call(0x5326C0, scratch, &[]);
+            panic!("not held: wheel Ground effective_radius");
         }
         crate::tyre::read_tyre(self.host, scratch, |t| t.state.effective_radius)
     }

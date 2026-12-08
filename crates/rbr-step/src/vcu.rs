@@ -166,11 +166,11 @@ impl VcuCallees<'_> {
 
 impl VcuCalls for VcuCallees<'_> {
     fn engine_speed(&mut self, drive: u32) -> f32 {
-        self.drive(drive, |d| drive::engine_speed(&d.state())).unwrap_or_else(|| self.host.engine_speed(drive))
+        self.drive(drive, |d| drive::engine_speed(&d.state())).unwrap_or_else(|| panic!("not held: VCU engine_speed"))
     }
 
     fn lock_speed(&mut self, drive: u32) -> f32 {
-        self.drive(drive, |d| drive::drive_speed_key(&d.state())).unwrap_or_else(|| self.host.lock_speed(drive))
+        self.drive(drive, |d| drive::drive_speed_key(&d.state())).unwrap_or_else(|| panic!("not held: VCU lock_speed"))
     }
 
     fn car_speed(&mut self, car: u32) -> f32 {
@@ -180,40 +180,40 @@ impl VcuCalls for VcuCallees<'_> {
                 self.host.host.ran_direct();
                 speed
             }
-            None => self.host.car_speed(car),
+            None => panic!("not held: VCU car_speed"),
         }
     }
 
     fn set_diff_lock(&mut self, drive: u32, channel: u32, value: f32) -> u32 {
         self.drive(drive, |d| driveline::set_diff_lock(d, channel, value))
-            .unwrap_or_else(|| self.host.set_diff_lock(drive, channel, value))
+            .unwrap_or_else(|| panic!("not held: VCU set_diff_lock"))
     }
 
     fn set_clutch_slip(&mut self, drive: u32, value: f32) -> u32 {
         self.drive(drive, |d| crate::engine_driveline::clutch_slip(d, value))
-            .map_or_else(|| self.host.set_clutch_slip(drive, value), |()| 0)
+            .map_or_else(|| panic!("not held: VCU set_clutch_slip"), |()| 0)
     }
 
     fn set_cut_flags(&mut self, engine: u32, flags: [u32; 4]) -> u32 {
         self.engine(engine, |e| driveline::set_cut_flags(e, engine, flags))
-            .unwrap_or_else(|| self.host.set_cut_flags(engine, flags))
+            .unwrap_or_else(|| panic!("not held: VCU set_cut_flags"))
     }
 
     fn set_engine_pedal(&mut self, engine: u32, value: f32) {
         if self.engine(engine, |e| crate::engine_driveline::engine_pedal(e, engine, value.to_bits())).is_none() {
-            self.host.set_engine_pedal(engine, value);
+            panic!("not held: VCU set_engine_pedal");
         }
     }
 
     fn set_brake_light(&mut self, lights: u32, on: bool) {
         if self.lights(|mem| car_layout::set_brake_light(mem, lights, on as u32)).is_none() {
-            self.host.set_brake_light(lights, on);
+            panic!("not held: VCU set_brake_light");
         }
     }
 
     fn set_neutral_light(&mut self, lights: u32, on: bool) {
         if self.lights(|mem| car_layout::set_neutral_light(mem, lights, on as u32)).is_none() {
-            self.host.set_neutral_light(lights, on);
+            panic!("not held: VCU set_neutral_light");
         }
     }
 
@@ -221,7 +221,7 @@ impl VcuCalls for VcuCallees<'_> {
     /// getters through `self`, as the binding runs it.
     fn query_slip(&mut self) -> bool {
         let Some((typed, mem)) = self.held.as_ref().filter(|(t, _)| t.car.vcu.is(self.host.scratch)) else {
-            return self.host.query_slip();
+            panic!("not held: VCU query_slip");
         };
         let (typed, mut mem) = (Ref::clone(typed), mem.clone());
         self.host.host.ran_direct();
@@ -358,8 +358,7 @@ fn set_commanded_gear(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let sp = r.esp - 12;
     let skipped = crate::engine_driveline::is_held(ctx.host, drive) && sp != 0;
     if !skipped {
-        let request = rbr_physics::engine_driveline::layout::gear_request_at(&ctx.mem, drive);
-        ctx.host.call_at(sp, SET_DIRTY, request, &[]);
+        panic!("not held: VCU set_commanded_gear");
     }
     crate::engine_driveline::on_drive(ctx, drive, |d| layout::set_commanded_gear(d, drive, value, skipped));
     Ok(Return::void(0, 4))

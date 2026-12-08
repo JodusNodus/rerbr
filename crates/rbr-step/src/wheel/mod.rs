@@ -121,7 +121,7 @@ pub(crate) fn holds_wheel(host: &dyn Host, this: u32) -> bool {
 pub(crate) fn call_wheel(host: &dyn Host, wheel: u32, sp: u32, target: u32, ecx: u32, args: &[u32]) -> crate::Called {
     let ours = BINDINGS.iter().any(|b| b.addr == target);
     let direct = if ours && holds_wheel(host, wheel) { host.call_in_place(sp, target, ecx, args) } else { None };
-    direct.unwrap_or_else(|| host.call_at(sp, target, ecx, args))
+    direct.unwrap_or_else(|| panic!("not held or not ours: call_wheel {target:#x}"))
 }
 
 /// The field `slot` of the wheel at `this` as a step leaves it at this point: the typed storage's while the host holds

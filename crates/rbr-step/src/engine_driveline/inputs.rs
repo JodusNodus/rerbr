@@ -20,7 +20,7 @@ pub(crate) fn clear_lanes(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     if is_held(ctx.host, drive) {
         on_drive(ctx, drive, |d| layout::clear_drive_lanes(d));
     } else {
-        layout::clear_lanes(&mut ctx.mem, r.ecx);
+        panic!("not held: drive clear_lanes");
     }
     Ok(Return::void(0, 0))
 }
