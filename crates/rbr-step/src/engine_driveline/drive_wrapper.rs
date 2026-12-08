@@ -12,13 +12,13 @@ use rbr_physics::car_body::atmosphere::Atmosphere;
 use rbr_physics::car_body::layout::slot as car_slot;
 use rbr_physics::engine_driveline::brake::{brake_step, Brake, BrakeIn};
 use rbr_physics::engine_driveline::drive_wheels as drive;
+use rbr_physics::engine_driveline::layout::line_search;
 use rbr_physics::engine_driveline::layout::{
     curve_input_at, wheel_at, with_worker, BrakeBlock, CurveInput, DriveObjects, EngineTuning,
 };
 use rbr_physics::engine_driveline::store::DriveStore;
 use rbr_physics::engine_driveline::{axle, diff};
 use rbr_physics::mem::Mem;
-use rbr_physics::ngp::layout::drive_line;
 use rbr_physics::store::Raw;
 
 /// `0x10048d50` (thiscall on the drive, `dt`, `ret 4`): NGP's wrapper of `M9BC0` (`rbr_physics::engine_driveline::diff`). The
@@ -105,7 +105,7 @@ pub(crate) fn axle_worker(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 /// (`rbr_physics::engine_driveline::line_search`).
 pub(crate) fn drive_line_sample(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let point = ctx.mem.f32s(r.stack[0]);
-    let v = on_stage(ctx.host, &ctx.mem, |line| drive_line::position_of(line, r.ecx, point, f(r.stack[1])));
+    let v = on_stage(ctx.host, &ctx.mem, |line| line_search::position_of(line, r.ecx, point, f(r.stack[1])));
     Ok(Return::float(f64::from(v), 8))
 }
 

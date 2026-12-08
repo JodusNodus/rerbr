@@ -87,9 +87,9 @@ axle worker, wheel leaves, curve term, drive line sample, clutch/split/engine tu
 (starter, engine wrapper) plus `::brake_scale`, `car_body::aero` (atmosphere/downforce updates, drag factor) and
 `::damage_ops` (damage tuning) plus `::aero_model` and crate-level `models`, `wheel::tuning`, `vcu::vcu_tuning`,
 `stage::sample_slot`. What remains in the two `ngp` modules:
-`rbr-physics`: `sign`, `layout::car_init`, `layout::runtime` (plus `layout::drive_line`, whose move collides with
-1.02's `drive_line::point_at` re-export and awaits a decision); `rbr-step`: NGP.dll's addresses, `Call`, the
-binding table.
+`rbr-physics`: `sign`, `layout::car_init`, `layout::runtime` (the drive line's memory side is
+`engine_driveline::layout::line_search`, a module of its own beside 1.02's `point_at`); `rbr-step`: NGP.dll's
+addresses, `Call`, the binding table.
 
 ## Stepping
 

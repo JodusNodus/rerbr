@@ -15,6 +15,7 @@ mod engine_figures;
 mod engine_objects;
 mod engine_sim;
 mod engine_typed;
+pub mod line_search;
 mod mem_store;
 mod setup;
 mod step;

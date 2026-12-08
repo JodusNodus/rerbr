@@ -3,5 +3,4 @@
 //! exe's addresses and the records' offsets; the model modules know none of them.
 
 pub mod car_init;
-pub mod drive_line;
 pub mod runtime;
