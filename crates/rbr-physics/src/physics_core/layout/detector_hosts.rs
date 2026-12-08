@@ -91,18 +91,18 @@ pub trait CollideHost {
     fn run_collision_detectors(&mut self, physics: u32, word: u32);
     /// The telemetry hooks (named by what they are given): 0x499e70 with the event list, 0x499e90 after the solver.
     fn telemetry_events(&mut self, receiver: u32, events: u32);
-    fn telemetry_after_solve(&mut self, sp: u32, receiver: u32);
+    fn telemetry_after_solve(&mut self, receiver: u32);
     /// The solver's sweep (0x4fbc20), its fraction (0x4fc500, the x87 result), its hit count (0x4fbca0), its pass
     /// (0x4fca20) and its slot 2 (`target`).
-    fn solver_sweep_events(&mut self, sp: u32, solver: u32);
-    fn solver_fraction(&mut self, sp: u32, solver: u32) -> f64;
-    fn solver_hit_count(&mut self, sp: u32, solver: u32) -> u32;
-    fn solver_pass(&mut self, sp: u32, solver: u32);
-    fn solver_post(&mut self, sp: u32, target: u32, solver: u32);
+    fn solver_sweep_events(&mut self, solver: u32);
+    fn solver_fraction(&mut self, solver: u32) -> f64;
+    fn solver_hit_count(&mut self, solver: u32) -> u32;
+    fn solver_pass(&mut self, solver: u32);
+    fn solver_post(&mut self, target: u32, solver: u32);
     /// `CPhysics::Work5640` (0x525640) with the fraction and `Work5760` (0x525760) with the window.
     fn advance_contact_bodies(&mut self, physics: u32, fraction: f32);
     fn advance_contact_bodies_remainder(&mut self, physics: u32, window: f32);
     /// The entity slots 0x48 and 0x54 (`target`) on `node` (`layout::INIT_PASS_SLOT`, `POST_CONTACT_SLOT`).
     fn init_pass(&mut self, sp: u32, target: u32, node: u32);
-    fn post_contact(&mut self, sp: u32, target: u32, node: u32);
+    fn post_contact(&mut self, target: u32, node: u32);
 }

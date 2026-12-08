@@ -202,34 +202,30 @@ impl CollideHost for Detectors<'_> {
         crate::call_or_trivial(self.host, self.collide_stack().worker_sp(), 0x499e70, receiver, &[events]);
     }
 
-    fn telemetry_after_solve(&mut self, sp: u32, receiver: u32) {
+    fn telemetry_after_solve(&mut self, _receiver: u32) {
         // A `ret`; nothing reads its words after it (the respawn countdown's sample lane 3 that the direct dispatch
-        // left the slot to is `crate::RESIDUE`).
-        if sp != 0 {
-            self.host.ran_direct();
-            return;
-        }
-        self.host.call_at(sp, 0x499e90, receiver, &[]);
+        // left the slot to is `crate::RESIDUE`). The call's esp is never zero, so this always skips it.
+        self.host.ran_direct();
     }
 
-    fn solver_sweep_events(&mut self, sp: u32, solver: u32) {
-        self.host.call_at(sp, 0x4fbc20, solver, &[]);
+    fn solver_sweep_events(&mut self, solver: u32) {
+        self.host.call_at(self.collide_stack().call_sp(), 0x4fbc20, solver, &[]);
     }
 
-    fn solver_fraction(&mut self, sp: u32, solver: u32) -> f64 {
-        self.host.call_at(sp, 0x4fc500, solver, &[]).st0
+    fn solver_fraction(&mut self, solver: u32) -> f64 {
+        self.host.call_at(self.collide_stack().call_sp(), 0x4fc500, solver, &[]).st0
     }
 
-    fn solver_hit_count(&mut self, sp: u32, solver: u32) -> u32 {
-        self.host.call_at(sp, 0x4fbca0, solver, &[]).eax
+    fn solver_hit_count(&mut self, solver: u32) -> u32 {
+        self.host.call_at(self.collide_stack().call_sp(), 0x4fbca0, solver, &[]).eax
     }
 
-    fn solver_pass(&mut self, sp: u32, solver: u32) {
-        self.host.call_at(sp, 0x4fca20, solver, &[]);
+    fn solver_pass(&mut self, solver: u32) {
+        self.host.call_at(self.collide_stack().call_sp(), 0x4fca20, solver, &[]);
     }
 
-    fn solver_post(&mut self, sp: u32, target: u32, solver: u32) {
-        self.host.call_at(sp, target, solver, &[]);
+    fn solver_post(&mut self, target: u32, solver: u32) {
+        self.host.call_at(self.collide_stack().call_sp(), target, solver, &[]);
     }
 
     fn advance_contact_bodies(&mut self, physics: u32, fraction: f32) {
@@ -244,8 +240,8 @@ impl CollideHost for Detectors<'_> {
         self.host.call_at(sp, target, node, &[]);
     }
 
-    fn post_contact(&mut self, sp: u32, target: u32, node: u32) {
-        self.host.call_at(sp, target, node, &[]);
+    fn post_contact(&mut self, target: u32, node: u32) {
+        self.host.call_at(self.collide_stack().slot_sp(), target, node, &[]);
     }
 }
 

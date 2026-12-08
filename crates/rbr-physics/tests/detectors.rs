@@ -123,25 +123,25 @@ impl CollideHost for Script {
     fn telemetry_events(&mut self, receiver: u32, events: u32) {
         self.call("t70", None, &[receiver, events]);
     }
-    fn telemetry_after_solve(&mut self, sp: u32, receiver: u32) {
-        self.call("t90", Some(sp), &[receiver]);
+    fn telemetry_after_solve(&mut self, receiver: u32) {
+        self.call("t90", None, &[receiver]);
     }
-    fn solver_sweep_events(&mut self, sp: u32, solver: u32) {
-        self.call("sweep", Some(sp), &[solver]);
+    fn solver_sweep_events(&mut self, solver: u32) {
+        self.call("sweep", None, &[solver]);
     }
-    fn solver_fraction(&mut self, sp: u32, solver: u32) -> f64 {
-        self.call("fraction", Some(sp), &[solver]);
+    fn solver_fraction(&mut self, solver: u32) -> f64 {
+        self.call("fraction", None, &[solver]);
         self.fraction
     }
-    fn solver_hit_count(&mut self, sp: u32, solver: u32) -> u32 {
-        self.call("hits", Some(sp), &[solver]);
+    fn solver_hit_count(&mut self, solver: u32) -> u32 {
+        self.call("hits", None, &[solver]);
         3
     }
-    fn solver_pass(&mut self, sp: u32, solver: u32) {
-        self.call("pass", Some(sp), &[solver]);
+    fn solver_pass(&mut self, solver: u32) {
+        self.call("pass", None, &[solver]);
     }
-    fn solver_post(&mut self, sp: u32, target: u32, solver: u32) {
-        self.call("post", Some(sp), &[target, solver]);
+    fn solver_post(&mut self, target: u32, solver: u32) {
+        self.call("post", None, &[target, solver]);
     }
     fn advance_contact_bodies(&mut self, physics: u32, fraction: f32) {
         self.call("5640", None, &[physics, fraction.to_bits()]);
@@ -152,8 +152,8 @@ impl CollideHost for Script {
     fn init_pass(&mut self, sp: u32, target: u32, node: u32) {
         self.call("48", Some(sp), &[target, node]);
     }
-    fn post_contact(&mut self, sp: u32, target: u32, node: u32) {
-        self.call("54", Some(sp), &[target, node]);
+    fn post_contact(&mut self, target: u32, node: u32) {
+        self.call("54", None, &[target, node]);
     }
 }
 
@@ -253,7 +253,6 @@ fn collide_work_steps_once_and_counts() {
     let sp = |name| host.log.iter().find(|c| c.0 == name).unwrap().1;
     assert_eq!(sp("enter"), Some(ENTRY - 0x40));
     assert_eq!(sp("exit"), Some(ENTRY - 0x34));
-    assert_eq!(sp("54"), Some(ENTRY - 0x30));
     assert_eq!(host.log[8].2, vec![PHYSICS, 0.5f32.to_bits()]);
     assert_eq!(host.log[11].2, vec![PHYSICS, 2.0f32.to_bits()]);
 }
