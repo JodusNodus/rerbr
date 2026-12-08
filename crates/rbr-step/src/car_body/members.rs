@@ -70,24 +70,35 @@ impl layout::EdgeProbeCalls for Collide6000Host<'_> {
     }
 }
 
+/// `CCar::Vf128x`'s frame: the composed point at -0x1c; the compose and the probe enter at -0x3c, the solid's
+/// impulse at -0x50.
+const IMPULSE_POINT_BELOW: u32 = 0x1c;
+const IMPULSE_CALLS_SP_BELOW: u32 = 0x3c;
+const IMPULSE_SOLID_SP_BELOW: u32 = 0x50;
+
 struct Vf128xHost<'a> {
     host: &'a dyn Host,
     mem: Mem,
+    frame: u32,
 }
 
 impl layout::CarImpulseCalls for Vf128xHost<'_> {
-    fn compose_frames(&mut self, sp: u32, this: u32, a: u32, car: u32, out: u32) {
-        crate::entities::op(self.host, sp, this, Op::ComposeA { src: a, o2: car, out });
+    fn compose_frames(&mut self, entity: u32, a: u32, car: u32) -> Vec4 {
+        let out = self.frame - IMPULSE_POINT_BELOW;
+        crate::entities::op(self.host, self.frame - IMPULSE_CALLS_SP_BELOW, entity, Op::ComposeA {
+            src: a,
+            o2: car,
+            out,
+        });
+        Vec4::load(&self.mem, out)
     }
 
-    fn edge_probe(&mut self, sp: u32, car: u32, m: u32, f1: u32, f2: u32) {
-        let [c_word, b_word] = collide6000_at(self.host, &mut self.mem, sp, car, m);
-        self.mem.set_u32(f2, c_word);
-        self.mem.set_u32(f1, b_word);
+    fn edge_probe(&mut self, car: u32, point: Vec4) -> [u32; 2] {
+        collide6000_value(self.host, &mut self.mem, self.frame - IMPULSE_CALLS_SP_BELOW, car, point)
     }
 
-    fn solid_impulse(&mut self, sp: u32, car: u32, args: [u32; 8]) {
-        self.host.call_at(sp, crate::rigid_body::E43VF128, car, &args);
+    fn solid_impulse(&mut self, car: u32, args: [u32; 8]) {
+        self.host.call_at(self.frame - IMPULSE_SOLID_SP_BELOW, crate::rigid_body::E43VF128, car, &args);
     }
 }
 
@@ -120,15 +131,12 @@ fn collide6000_value(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, dir: Vec
     collide6000_body(host, mem, esp, car, dir)
 }
 
-fn collide6000_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, m: u32) -> [u32; 2] {
-    collide6000_value(host, mem, sp, car, Vec4::load(mem, m))
-}
 
 /// thiscall eight words, `ret 0x20`: matrix compose, collision probe and solid impulse dispatch.
 pub(super) fn vf128x(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let args: [u32; 8] = r.stack[..8].try_into().expect("Vf128x has eight stack words");
-    let mut calls = Vf128xHost { host: ctx.host, mem: ctx.mem.clone() };
-    layout::car_impulse(&mut ctx.mem, r.ecx, args, r.esp, &mut calls);
+    let mut calls = Vf128xHost { host: ctx.host, mem: ctx.mem.clone(), frame: r.esp };
+    layout::car_impulse(&mut ctx.mem, r.ecx, args, &mut calls);
     Ok(Return::void(0, 0x20))
 }
 

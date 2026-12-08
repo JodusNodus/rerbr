@@ -21,34 +21,25 @@ use crate::stage::store::StageStore;
 use crate::{fpu, ngp, ntweak, rigid_body};
 
 /// The native callees used by `CCar::Vf128x` (0x4e6100): `ComposeA` (the frame compose on `entity`), `Collide6000`
-/// (`edge_probe`) and `CSolid::E43Vf128` (`rigid_body::impulse::impulse`).
+/// (`edge_probe`) and `CSolid::E43Vf128` (`rigid_body::impulse::impulse`). The impl holds the impulse's frame; the
+/// compose and the probe enter at the original's depth below it, and the solid's impulse at its own.
 pub trait CarImpulseCalls {
-    fn compose_frames(&mut self, sp: u32, entity: u32, a: u32, car: u32, out: u32);
-    fn edge_probe(&mut self, sp: u32, car: u32, m: u32, f1: u32, f2: u32);
-    fn solid_impulse(&mut self, sp: u32, car: u32, args: [u32; 8]);
+    /// `ComposeA` on `entity` with the vector at `a` through the car: the composed point.
+    fn compose_frames(&mut self, entity: u32, a: u32, car: u32) -> Vec4;
+    /// `Collide6000` on the composed point: the probe's two flag words (the words for `c` and `b`).
+    fn edge_probe(&mut self, car: u32, point: Vec4) -> [u32; 2];
+    /// `CSolid::E43Vf128` with the probe's flags in place of its third and fourth words.
+    fn solid_impulse(&mut self, car: u32, args: [u32; 8]);
 }
-
-/// `CCar::Vf128x`'s locals and call stack pointers, below its entry stack pointer: the composed point (`m`), the edge
-/// probe's two flag words, where the compose and the probe enter, and where the solid's impulse enters.
-const IMPULSE_POINT_BELOW: u32 = 0x1c;
-const IMPULSE_FLAG_A_BELOW: u32 = 0x20;
-const IMPULSE_FLAG_B_BELOW: u32 = 0x24;
-const IMPULSE_CALLS_SP_BELOW: u32 = 0x3c;
-const IMPULSE_SOLID_SP_BELOW: u32 = 0x50;
 
 /// `CCar::Vf128x` (name ours: the car's impulse): the point `a` composed from the root identity's frame into the car's,
 /// the edge probe on it, then the solid's impulse with the probe's two flags in place of its third and fourth words.
 /// Locals `m`, `f1`, and `f2` occupy the same addresses as the original frame, since both calls take their addresses.
-pub fn car_impulse<S: CarStore>(mem: &mut S, car: u32, args: [u32; 8], frame: u32, calls: &mut impl CarImpulseCalls) {
+pub fn car_impulse<S: CarStore>(mem: &mut S, car: u32, args: [u32; 8], calls: &mut impl CarImpulseCalls) {
     let [a, b, _, _, e, f, _, _] = args;
-    let m = frame - IMPULSE_POINT_BELOW;
-    let f1 = frame - IMPULSE_FLAG_A_BELOW;
-    let f2 = frame - IMPULSE_FLAG_B_BELOW;
-    mem.set_u32(f1, 0);
-    mem.set_u32(f2, 0);
-    calls.compose_frames(frame - IMPULSE_CALLS_SP_BELOW, mem.u32(ROOT_IDENTITY), a, car, m);
-    calls.edge_probe(frame - IMPULSE_CALLS_SP_BELOW, car, m, f1, f2);
-    calls.solid_impulse(frame - IMPULSE_SOLID_SP_BELOW, car, [a, b, mem.u32(f1), mem.u32(f2), e, f, args[6], args[7]]);
+    let point = calls.compose_frames(mem.u32(ROOT_IDENTITY), a, car);
+    let [flag_c, flag_b] = calls.edge_probe(car, point);
+    calls.solid_impulse(car, [a, b, flag_b, flag_c, e, f, args[6], args[7]]);
 }
 
 /// The native calls `CCar::Collide6000` makes: the car's grid (its vtable slot 0x118, `target`) and
