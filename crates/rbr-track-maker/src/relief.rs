@@ -197,8 +197,10 @@ impl Tied {
         length: f64,
         frame: &dyn Fn(f64) -> Frame,
     ) -> Option<Self> {
-        let metres: Vec<Option<(usize, f64)>> =
-            metres.into_iter().map(|m| m.filter(|(v, k)| *k > 0. && (matches!(v, 1..=3) || *v == UNPAVED))).collect();
+        let metres: Vec<Option<(usize, f64)>> = metres
+            .into_iter()
+            .map(|m| m.filter(|(v, k)| *k > 0. && (matches!(v, 1..=3) || *v == UNPAVED || *v == roadwear::BROKEN)))
+            .collect();
         if metres.iter().all(Option::is_none) {
             return None;
         }

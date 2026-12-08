@@ -453,8 +453,11 @@ impl Paved {
                         pos,
                         uv: pos.map(|p| {
                             let (x, y) = (p[0] - corner[0], p[1] - corner[1]);
+                            // Across, the texture's middle only, there and back every 8 m: its sides are the road's
+                            // edges (grit, a dark rim), which lay as stripes over a junction every 4 m.
+                            let across = ((x * along[1] - y * along[0]) / 8.).rem_euclid(1.);
                             [
-                                ((x * along[1] - y * along[0]) / 4.) as f32,
+                                (0.3 + 0.4 * (2. * across - 1.).abs()) as f32,
                                 ((x * along[0] + y * along[1]) / period) as f32,
                             ]
                         }),

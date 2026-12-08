@@ -298,7 +298,10 @@ impl Look {
                         Some("patched") => Some(2),
                         Some("rough") => Some(3),
                         Some("new") => Some(crate::roadwear::NEW),
-                        other => return Err(format!("condition fresh, worn, patched, rough or new, not {other:?}")),
+                        Some("broken") => Some(crate::roadwear::BROKEN),
+                        other => {
+                            return Err(format!("condition fresh, worn, patched, rough, broken or new, not {other:?}"))
+                        }
                     },
                 ),
                 tint: match v.get("tint").and_then(Value::as_array) {

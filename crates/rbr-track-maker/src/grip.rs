@@ -18,7 +18,7 @@ pub const DIRT: u32 = 133;
 /// The lane's id by the road's wear variant (`roadwear`), `None` the road's own: a patched stretch `Tarmac_Medium_Clean`
 /// (-1.9 %), a rough one `Tarmac_Coarse_Clean` (-3.8 %), whose bumps are 1.6 and 2 times the fine tarmac's. Their paved
 /// edge is the same family's sprinkled id, [`SPRINKLED`] over it.
-pub const WORN: [Option<u32>; crate::roadwear::VARIANTS] = [None, None, Some(65), Some(69), None, None];
+pub const WORN: [Option<u32>; crate::roadwear::VARIANTS] = [None, None, Some(65), Some(69), None, None, Some(69)];
 const SPRINKLED: u32 = 8;
 /// The share of a stretch's texels that hand-set mud or gravel of amount 1 makes dirty where it lies thickest (the
 /// drawn cover's own factor, `roaddirt::texture`).

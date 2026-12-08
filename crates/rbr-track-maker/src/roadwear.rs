@@ -48,34 +48,39 @@ pub(crate) struct Profile {
 }
 
 /// The number of wear variants ([`Wear::generate`] takes 0..VARIANTS).
-pub const VARIANTS: usize = 6;
+pub const VARIANTS: usize = 7;
 /// The new road's variant: no repairs, no cracks.
 pub const NEW: usize = 4;
 /// An unpaved lane's: loose stone, nothing of asphalt on it ([`crate::road::texture_long_pixels`] draws it apart). The
 /// road look's unpaved stretches (grip gravel or dirt) take it.
 pub const UNPAVED: usize = 5;
+/// A lane falling apart (the road look's `broken`): more of everything a rough one has, the binder gone in whole patches
+/// (mottled, the stone base showing), dark wet holes close together, the edges ravelled into a wide band of grit and soil
+/// (Street View, Theux s 1700-1835: with `rough` the lane still read as smooth tarmac with a few cracks; the user, 8 Dec
+/// 2026: "still too good asphalt").
+pub const BROKEN: usize = 6;
 
 /// Shares of the road (in 1/20) that take each variant when a stretch does not name one: plain A, plain B, patched,
 /// trench; the new road (no repairs, no cracks: a resurfaced main road) only where a stretch names it, the unpaved
 /// lane where the stretch is one.
-const SHARES: [usize; VARIANTS] = [7, 6, 4, 3, 0, 0];
+const SHARES: [usize; VARIANTS] = [7, 6, 4, 3, 0, 0, 0];
 
 /// How uneven each variant's asphalt is, a factor on the pavement's roughness (`--road-rough`): the road feels as it looks.
 /// With the field at 1 m/km and the terrain's own 3, the collision's wheel paths read 3.2 (fresh, new 3.1), 3.5 (worn),
 /// 5.0 (patched), 8.1 (rough) and 8.1 m/km (unpaved: held where neighbouring lane vertices reach 45 mm, short of 10)
 /// (`pavement::tests::measure`; the mesh's 3.5 mm chords lose some of the field, so the factors exceed the targets).
-pub const UNEVEN: [f64; VARIANTS] = [1., 2.5, 5.3, 9.3, 0.8, 9.45];
+pub const UNEVEN: [f64; VARIANTS] = [1., 2.5, 5.3, 9.3, 0.8, 9.45, 9.3];
 
 /// How dark each variant's wheel paths are, a factor on the look's `tracks` (negative: paler). A worn lane's wheel
 /// paths are the same tone or a little paler, polished (Chevron s 2525-2875); a broken chip-sealed lane has no dark
 /// bands (Chevron s 3475, Theux s 3025-3290). The unpaved lane draws its own.
-pub const TRACKS: [f64; VARIANTS] = [1., -0.6, 0.6, 0., 1., 1.];
+pub const TRACKS: [f64; VARIANTS] = [1., -0.6, 0.6, 0., 1., 1., 0.];
 /// Each variant's brightness, and its aggregate's speckle (a factor on the look's `grain`): worn asphalt is paler with
 /// its fine aggregate showing, a broken one ravelled.
-pub const TONE: [f64; VARIANTS] = [1., 1.08, 1., 1.03, 1., 1.];
-pub const GRAIN: [f64; VARIANTS] = [1., 1.6, 1.1, 1.5, 1., 1.];
+pub const TONE: [f64; VARIANTS] = [1., 1.08, 1., 1.03, 1., 1., 1.];
+pub const GRAIN: [f64; VARIANTS] = [1., 1.6, 1.1, 1.5, 1., 1., 1.9];
 /// How far each variant's edge crumbles in, a factor on [`edge`]'s bites: a broken lane's edge is ravelled.
-pub const BITES: [f64; VARIANTS] = [1., 1., 1., 3., 1., 1.];
+pub const BITES: [f64; VARIANTS] = [1., 1., 1., 3., 1., 1., 6.];
 
 /// The variant for the stretch starting at route metre `from`: a fixed draw, so a rebuilt piece keeps its roads. A
 /// drawn trench (the rough variant) is worn: potholes and broken edges lie only where a stretch names them.
@@ -141,6 +146,19 @@ pub(crate) fn profile(variant: usize) -> Profile {
             seal: 0.3,
             potholes: 3,
             filled: 4,
+            alligator: true,
+            ..plain
+        },
+        BROKEN => Profile {
+            trenches: 1,
+            squares: 2,
+            cracks: 40,
+            sealed: 1,
+            faded: false,
+            pale: 0.,
+            seal: 0.3,
+            potholes: 7,
+            filled: 5,
             alligator: true,
             ..plain
         },
@@ -366,6 +384,14 @@ impl Wear {
                     // The cracked patches hold dirt and water: a little darker than the sound road about them.
                     t.shade *= 1. - 0.1 * alligator_zone(base, u, v) as f32;
                 }
+                if variant == BROKEN {
+                    // The binder gone in patches metres long: darker where fines and water sit, paler where the stone
+                    // base lies bare and dry.
+                    let wet = smooth(0.5, 0.62, noise(91, u * 2.5, v * 2.2, 3, long * 11 / 5));
+                    let bare = smooth(0.55, 0.68, noise(92, u * 3.5, v * 3., 4, long * 3));
+                    t.shade *= (1. - 0.2 * wet as f32) * (1. + 0.14 * bare as f32 * (1. - wet as f32));
+                    t.smooth = t.smooth.max(0.5 * wet as f32);
+                }
                 // The edge's own crack, a few centimetres in, broken into runs.
                 let side = usize::from(u > 0.5);
                 let e = u.min(1. - u);
@@ -551,7 +577,9 @@ pub(crate) fn alligator_zone(base: u64, u: f64, v: f64) -> f64 {
     let patch = 0.6 * noise(73 + base, u * 4., v * 1.6, 4, long * 8 / 5)
         + 0.3 * noise(76 + base, u * 11., v * 5., 11, long * 5)
         + 0.1 * noise(78 + base, u * 40., v * 40., 40, long * 40);
-    smooth(0.5, 0.56, patch * (0.55 + 0.45 * lane))
+    // (a broken lane's net covers about twice the ground)
+    let from = if base == 1000 * BROKEN as u64 { 0.4 } else { 0.5 };
+    smooth(from, from + 0.06, patch * (0.55 + 0.45 * lane))
 }
 
 /// Loose chippings over a broken lane: single stones a centimetre or three, pale and dark, thickest at the edges and
@@ -582,7 +610,9 @@ pub fn edge(side: usize, u: f64, v: f64, e: f64, long: i64, bite: f64) -> (f64, 
     let mid = noise(81 + s, v * 24., u * 30., long * 24, 30) - 0.5;
     let fine = noise(82 + s, u * 140., v * 140., 140, long * 140) - 0.5;
     let shifted = e - BITE * bite * big - 0.012 * mid - 0.008 * fine;
-    let gravel = (1. - smooth(0.0, 0.075, shifted)) * (0.55 + 0.45 * noise(83 + s, v * 9., u * 9., long * 9, 9));
+    // (a broken lane's grit and soil reach twice as far in)
+    let reach = if bite > 4. { 0.16 } else { 0.075 };
+    let gravel = (1. - smooth(0.0, reach, shifted)) * (0.55 + 0.45 * noise(83 + s, v * 9., u * 9., long * 9, 9));
     (shifted, gravel.clamp(0., 1.))
 }
 
@@ -664,7 +694,8 @@ mod tests {
     fn only_a_rough_road_has_potholes_and_a_worn_one_hardly_a_crack() {
         let pits = |v: usize| Wear::generate(v).texels.iter().filter(|t| t.pit > 0.5).count();
         assert!(pits(3) > 0, "rough");
-        assert!((0..VARIANTS).filter(|v| *v != 3).all(|v| pits(v) == 0));
+        assert!(pits(BROKEN) > pits(3), "broken");
+        assert!((0..VARIANTS).filter(|v| *v != 3 && *v != BROKEN).all(|v| pits(v) == 0));
         let cracked = |v: usize| Wear::generate(v).texels.iter().filter(|t| t.groove > 0.3).count();
         let (worn, patched, rough) = (cracked(1), cracked(2), cracked(3));
         assert!(worn * 3 < patched && worn * 3 < rough, "{worn} {patched} {rough}");
