@@ -68,7 +68,7 @@ fn nop_a(_ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 pub(crate) struct VcuCallees<'a> {
     host: &'a dyn Host,
     scratch: u32,
-    held: Option<(Ref<'a, Typed>, Mem)>,
+    held: (Ref<'a, Typed>, Mem),
 }
 
 /// The step holds the car's state for the VCU's callees: its drive, engine and unit.
@@ -77,14 +77,16 @@ const HELD: &str = "the VCU runs on the held car";
 impl VcuCallees<'_> {
     /// `run` on the held drive at `drive`.
     fn drive<T>(&mut self, drive: u32, run: impl FnOnce(&mut DriveView) -> T) -> T {
-        let (typed, mem) = self.held.as_mut().filter(|(t, _)| t.car.drive.is(drive)).expect(HELD);
+        let (typed, mem) = &mut self.held;
+        assert!(typed.car.drive.is(drive), "{HELD}");
         self.host.ran_direct();
         run(&mut typed.car.drive.view(mem).with_defs(Some(&typed.defs)))
     }
 
     /// `run` on the held engine at `engine`.
     fn engine<T>(&mut self, engine: u32, run: impl FnOnce(&mut EngineView) -> T) -> T {
-        let (typed, mem) = self.held.as_mut().filter(|(t, _)| t.car.engine.is(engine)).expect(HELD);
+        let (typed, mem) = &mut self.held;
+        assert!(typed.car.engine.is(engine), "{HELD}");
         self.host.ran_direct();
         run(&mut typed.car.engine.view(mem).with_defs(Some(&typed.defs)))
     }
@@ -92,7 +94,8 @@ impl VcuCallees<'_> {
     /// `run` on the image (the step holds this unit, so `lights` is its car's): the light setters' words (the light
     /// block, its value headers and change words) are no typed state's, written where the binding writes them.
     fn lights<T>(&mut self, run: impl FnOnce(&mut Mem) -> T) -> T {
-        let (_, mem) = self.held.as_mut().filter(|(t, _)| t.car.vcu.is(self.scratch)).expect(HELD);
+        let (typed, mem) = &mut self.held;
+        assert!(typed.car.vcu.is(self.scratch), "{HELD}");
         self.host.ran_direct();
         run(mem)
     }
@@ -108,7 +111,7 @@ impl VcuCalls for VcuCallees<'_> {
     }
 
     fn car_speed(&mut self, car: u32) -> f32 {
-        let speed = self.held.as_ref().and_then(|(t, _)| t.car.own.read(car, car_slot::forward_speed)).expect(HELD);
+        let speed = self.held.0.car.own.read(car, car_slot::forward_speed).expect(HELD);
         self.host.ran_direct();
         speed
     }
@@ -141,7 +144,8 @@ impl VcuCalls for VcuCallees<'_> {
     /// The VCU's own query on the held unit (a second view of its `Cell`, the outer FlagDispatch's still open), its
     /// getters through `self`, as the binding runs it.
     fn query_slip(&mut self) -> bool {
-        let (typed, mem) = self.held.as_ref().filter(|(t, _)| t.car.vcu.is(self.scratch)).expect(HELD);
+        let (typed, mem) = &self.held;
+        assert!(typed.car.vcu.is(self.scratch), "{HELD}");
         let (typed, mut mem) = (Ref::clone(typed), mem.clone());
         self.host.ran_direct();
         let view = typed.car.vcu.view(&mut mem, Some(&typed.car.drive)).with_defs(Some(&typed.defs));
@@ -152,7 +156,7 @@ impl VcuCalls for VcuCallees<'_> {
 /// The callees of the VCU binding entered with `r`: on the typed state the host holds ([`HELD`]).
 fn calls<'a>(ctx: &Ctx<'a>, r: &Regs) -> VcuCallees<'a> {
     let host = ctx.host;
-    VcuCallees { host, scratch: r.ecx, held: Some((host.typed(), ctx.mem.clone())) }
+    VcuCallees { host, scratch: r.ecx, held: (host.typed(), ctx.mem.clone()) }
 }
 
 fn f(bits: u32) -> f32 {
@@ -273,9 +277,8 @@ fn apply_packet(ctx: &mut Ctx, r: &Regs, packet: rbr_physics::vcu::layout::Packe
 /// state's) and the port sets the flag ([`HELD`]).
 fn set_commanded_gear(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let (drive, value) = (r.ecx, r.stack[0]);
-    let skipped = crate::engine_driveline::is_held(ctx.host, drive) && r.esp - 12 != 0;
-    assert!(skipped, "{HELD}");
-    crate::engine_driveline::on_drive(ctx, drive, |d| layout::set_commanded_gear(d, drive, value, skipped));
+    assert!(crate::engine_driveline::is_held(ctx.host, drive), "{HELD}");
+    crate::engine_driveline::on_drive(ctx, drive, |d| layout::set_commanded_gear(d, drive, value));
     Ok(Return::void(0, 4))
 }
 

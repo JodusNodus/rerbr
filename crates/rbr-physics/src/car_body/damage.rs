@@ -192,9 +192,9 @@ pub fn ring_next(cur: u32) -> u32 {
     cur.wrapping_add(1) % 10
 }
 
-/// The impact path's two constants: the engine damage's limit (11000.0) and the impact above which a hit emits (500.0). NGP scales both per car at load (`notes/ngp.md` "Force feedback", the "0.94195 group" factor): it
-/// patches the engine damage's limit and points the emit test at a constant of its own.
-/// 1.02 has them as constants: 11000.0 and 500.0.
+/// The impact path's two constants: the engine damage's limit (11000.0 in 1.02) and the impact above which a hit
+/// emits (500.0 in 1.02). NGP scales both per car at load (`notes/ngp.md` "Force feedback", the "0.94195 group"
+/// factor): it patches the engine damage's limit and points the emit test at a constant of its own.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DamageTuning {
     pub engine_gate_limit: f32,

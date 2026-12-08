@@ -13,7 +13,7 @@ use rbr_physics::wheel::layout::{slot, ProbeTuning, WheelTuning};
 
 use crate::{Ctx, Host};
 
-use super::address::{at, FILE_BASE};
+use super::address::at;
 use super::{data_f32, SPLIT};
 
 /// NGP's per-car load thresholds of the wheel step (`10172f58`, `10172f5c`, `10172f60`; `wheel_step`).
@@ -41,11 +41,8 @@ pub(crate) fn damage_tuning(ctx: &Ctx) -> rbr_physics::car_body::damage::DamageT
 }
 
 /// The VCU's shift cooldown, launch rpm and launch clutch band: NGP's per-car `10172db0`, `10172db4`, `10171ae4`,
-/// `10172338` and `101767c4` under NGP, else 1.02's constants.
+/// `10172338` and `101767c4`.
 pub(crate) fn vcu_tuning(ctx: &Ctx) -> rbr_physics::vcu::layout::Tuning {
-    if at(FILE_BASE).is_none() {
-        return rbr_physics::vcu::layout::Tuning::STOCK;
-    }
     let d = |a| data_f32(ctx, a);
     rbr_physics::vcu::layout::Tuning {
         cooldown: d(0x1017_2db0),
