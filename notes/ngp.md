@@ -67,9 +67,12 @@ refused (`validate`). RSF's 7.5.779 and later releases are checked, then added, 
 ## Shape in the code
 
 One behaviour (NGP's): patched ports hold only the NGP arm with NGP state required; unchanged ports keep
-their 1.02 vectors at `Precision::Pc24`; NGP ports are SSE, exe ports x87 (`tests/ngp_*.rs`). NGP-only bindings
-decline on 1.02 snapshots (`ngp::only()`; vcu-cov.snap-2000 and vcu-arctic-snow.snap-4000 identical with those
-declined). NGP base from the `CCar::CDef` key dict (`Options.ngp_base`; `rbr-step/src/ngp.rs`).
+their 1.02 vectors at `Precision::Pc24`; NGP ports are SSE, exe ports x87 (`tests/ngp_*.rs`). The step has no
+"without NGP" branch: the selectors (`is_ngp()`, `ngp::only()`), the stock tuning values and the fallbacks from held
+state to host calls are gone (a build that panicked in each ran the tests and ten recorded drives without a hit).
+Every run of the runner opens the NGP scope (`ngp::Scope`), the playback's emit-only path included: the recorded
+extra control emits ran without it and read 1.02's VCU tuning (drive2/5 frame 18849; the image is the same with
+NGP's). NGP base from the `CCar::CDef` key dict (`Options.ngp_base`; `rbr-step/src/ngp.rs`).
 
 ## Stepping
 
