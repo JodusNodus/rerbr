@@ -5,9 +5,7 @@
 
 use crate::mem::Mem;
 
-use super::vec_ops::vec4_copy_from;
 use super::wall_tree::WallSegmentHost;
-use crate::math::vec::Vec4;
 
 pub use crate::collision::wall::{query_wall_box, wall_probe, wall_raycast, wall_segment_hit};
 
@@ -25,29 +23,16 @@ pub(super) const PENETRATION_EMITTER: u32 = 0xa780;
 pub(super) const WALL_LEAVES: u32 = 0x7c;
 
 /// `CBrakeWall::VfF0` (0x4e3970) (name ours): the wall's segment contact, on the wall at `this` with its eight pointer
-/// arguments `a`..`h`; `entry` is its entry
-/// esp. In the original's `and esp, -0x10` frame `CE36SubBlock::Init` clears the block at +0x2c, then `VfE8` fills the
-/// four vectors at +0xc. On a hit: `CopyFrom` of the first vector to `c`, the frame word at +8 points at the second,
-/// which goes to `e`; the fourth's `y` goes to `d`, and `f`, `g` and `h` get 0. Returns 1 on a hit, else 0 (eax).
-pub fn brake_wall_contact(
-    host: &mut impl WallSegmentHost,
-    mem: &mut Mem,
-    this: u32,
-    args: [u32; 8],
-    entry: u32,
-) -> u32 {
+/// arguments `a`..`h`. On a hit of `VfE8`, of its four vectors the first goes to `c` and the second to `e`, the
+/// fourth's `y` goes to `d`, and `f`, `g` and `h` get 0. Returns 1 on a hit, else 0 (eax).
+pub fn brake_wall_contact(host: &mut impl WallSegmentHost, mem: &mut Mem, this: u32, args: [u32; 8]) -> u32 {
     let [a, b, c, d, e, f, g, h] = args;
-    let frame = ((entry - 4) & !0xf) - 0x4c;
-    let out = frame + 0xc;
-    crate::car_body::light::sub_block_init(mem, frame + 0x2c);
-    if host.segment_hit(frame - 0x1c, this, a, b, out) == 0 {
+    let Some(out) = host.segment_hit(this, a, b) else {
         return 0;
-    }
-    vec4_copy_from(mem, c, out);
-    mem.set_u32(frame + 8, out + 0x10);
-    Vec4::load(mem, out + 0x10).store(mem, e);
-    let y = mem.u32(out + 0x34);
-    mem.set_u32(d, y);
+    };
+    out[0].store(mem, c);
+    out[1].store(mem, e);
+    mem.set_u32(d, out[3].y.to_bits());
     for at in [f, g, h] {
         mem.set_u32(at, 0);
     }

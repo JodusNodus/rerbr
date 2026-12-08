@@ -192,8 +192,8 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
   breaks); the entity lists (the sleeping list holds 3172-8217 nodes); the `.col` tree, mesh grids and water meshes;
   props. The wheel step (`wheel/layout/step.rs`) runs on locals with value calls; its `StepCalls` impl
   (`rbr-step/src/wheel/step.rs`) keeps the original's frame as scratch for the callees still run by address (probe,
-  compose, to-world, point velocity, carcass edges, edge forces, spin cross, hub torque, top mount, particle emit) and
-  for the fallbacks. The tyre step's no-contact path leaves the sticking load (`+0x2c`) unwritten, so the impl zeroes
+  compose, to-world, point velocity, carcass edges, edge forces, spin cross, hub torque, top mount, particle emit).
+  The tyre step's no-contact path leaves the sticking load (`+0x2c`) unwritten, so the impl zeroes
   it first (dropping the zero diverges, drive2/5 step 18959; `frame-reads`: 418 of 8328 wheel steps read the zero).
   The step's direct calls assert that the car's state is held and that NGP's strut and tyre steps run: their
   fallbacks (host calls of 1.02's or NGP's bindings) never ran on a recorded drive or a test and are gone.
@@ -201,7 +201,12 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
   0.0 (`RESIDUE`). In collision and entities the calls that only needed a stack pointer to be placed take none: their
   impls hold the binding's entry `esp` and place each call at the original's offset. The calls that pass addresses in
   the caller's frame still take `sp`, and so do those one method serves from several frames (the body walks'
-  `transform`, `grid`, `append`; the event bodies' `transform`; `SegmentPoolCalls::release`).
+  `transform`, `grid`, `append`; the event bodies' `transform`; `SegmentPoolCalls::release`). The collision helpers'
+  calls take and return values, their impls staging the vectors in the original frame's slots: the collect
+  (`CollectHost`: grids, transforms, cells, lengths), the wall queries, the event's impulse (`EventImpulseHost`, one
+  `Impulse` from the solver to the bodies), the point velocity, the contact row's compose and the solver's event
+  (`ImpulseHost`). Still by address there: the event bodies' query (`EventBodyHost`), the two body walks,
+  `correct_penetrations`, the ray and sample hosts.
 - Typed allocations go through the stand-in allocator (`runner/heap.rs`: placement and log).
 
 ### Typed storage

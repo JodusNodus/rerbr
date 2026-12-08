@@ -2,10 +2,9 @@
 
 use super::layout;
 use super::layout::entry::{collect_frame, COMPOSE, PAIR_WALK};
-use super::layout::slots::{GRID_SLOT, TRANSFORM_SLOT};
 use super::obb::{self, ObbFrame};
 use super::store::CollisionStore;
-use crate::mem::Mem;
+use crate::math::vec::{Vec3, Vec4};
 
 /// A separated sphere writes nothing. Otherwise the contact at `index` takes the sphere as its input, then its
 /// depth, position, cleared kind, and normal.
@@ -45,34 +44,24 @@ pub fn obb_test<S: CollisionStore>(store: &mut S, object: u32, vector_at: u32, i
     1
 }
 
-/// The host calls of [`collect`]. `sp` is the callee's frame pointer at the call site: the callee reads the
-/// arguments pushed there, and leaves below `sp` what the caller reads back.
-pub trait CollectHost<S = Mem> {
-    fn virtual_call(&mut self, mem: &mut S, sp: u32, target: u32, args: &[u32]) -> u32;
-    fn transform(&mut self, mem: &mut S, sp: u32, target: u32, this: u32, a: u32, b: u32, c: u32);
-    fn query_cells(&mut self, mem: &mut S, sp: u32, lo: u32, hi: u32, cells: u32);
-    fn length(&mut self, mem: &S, sp: u32, vector: u32) -> f32;
-}
-
-fn transform<S: CollisionStore>(
-    store: &mut S,
-    owner: u32,
-    a: u32,
-    matrix: u32,
-    c: u32,
-    finish: u32,
-    sp: u32,
-    host: &mut impl CollectHost<S>,
-) {
-    let target = store.vtable_slot(owner, TRANSFORM_SLOT);
-    // Both calls share one argument block: the first call leaves the pushed words on the stack for the second.
-    let receiver = host.virtual_call(store, sp, target, &[owner, a, matrix, c]);
-    host.transform(store, sp, finish, receiver, a, matrix, c);
-}
-
-fn collision_pointer<S: CollisionStore>(store: &mut S, owner: u32, sp: u32, host: &mut impl CollectHost<S>) -> u32 {
-    let target = store.vtable_slot(owner, GRID_SLOT);
-    host.virtual_call(store, sp, target, &[owner])
+/// The calls of [`collect`], as values. The implementation holds the collect's entry esp and places each call where
+/// the original makes it.
+pub trait CollectHost {
+    /// The body's collision grid (its slot `GRID_SLOT`), or 0.
+    fn collision_grid(&mut self, owner: u32) -> u32;
+    /// The receiver of the body's transforms (its slot `TRANSFORM_SLOT`).
+    fn transform_receiver(&mut self, owner: u32) -> u32;
+    /// A transform of the entry's own frame through `body`'s receiver, heap to heap: `target` (`COMPOSE` or
+    /// `PAIR_WALK`) of `from` to `to`.
+    fn transform_entry(&mut self, target: u32, body: u32, from: u32, matrix: u32, to: u32);
+    /// The shape's position at `hit`, transformed (`COMPOSE`).
+    fn transform_shape(&mut self, receiver: u32, hit: u32, matrix: u32) -> Vec4;
+    /// The box's scaled axis `axis` (0 to 2), transformed (`PAIR_WALK`).
+    fn transform_scaled(&mut self, receiver: u32, axis: usize, scaled: Vec4, matrix: u32) -> Vec4;
+    /// The cell query over the box `lo`..`hi`: the four list heads, in order.
+    fn query_cells(&mut self, lo: Vec3, hi: Vec3) -> [u32; 4];
+    /// The length of `vector`'s x, y and z.
+    fn length(&mut self, vector: Vec4) -> f32;
 }
 
 /// Transforms the query box, traverses its four grid buckets, and collects box/sphere contacts. The body transforms,
@@ -84,76 +73,55 @@ pub fn collect<S: CollisionStore>(
     body: u32,
     list_out: u32,
     count_out: u32,
-    host: &mut impl CollectHost<S>,
+    host: &mut impl CollectHost,
 ) -> u32 {
-    // The query's arguments live in the frame: the lo and hi corners and the cells. The query writes only some
-    // cells, so the rest keep what the frame held. The box and the sphere are frame words too: a callee's free stack
-    // is below the frame, so they keep across the host calls. The box's trailing words are reused for the scaled
-    // vectors and the first three transformed axes before the SAT input.
+    // The box and the sphere the tests read are frame words: a callee's free stack is below the frame, so they keep
+    // across the calls.
     let f = collect_frame(frame);
-    let (cells, lo, hi) = (f.cells, f.lo, f.hi);
     let (box_at, sphere_at) = (f.box_input, f.sphere_input);
-    let [axis_x, axis_y, axis_z] = f.axes;
-    let [scaled_x, scaled_y, scaled_z] = f.scaled;
     let matrix = store.collide_matrix();
     let entry = store.entry_frame(object);
 
     store.set_u32(count_out, 0);
-    if collision_pointer(store, body, f.pointer_sp, host) == 0 {
+    if host.collision_grid(body) == 0 {
         return 0;
     }
 
-    transform(store, body, entry.centre_in, matrix, entry.centre_out, COMPOSE, f.transform_sp, host);
+    host.transform_entry(COMPOSE, body, entry.centre_in, matrix, entry.centre_out);
     for axis in 0..3 {
-        transform(store, body, entry.axes_in[axis], matrix, entry.axes_out[axis], PAIR_WALK, f.transform_sp, host);
+        host.transform_entry(PAIR_WALK, body, entry.axes_in[axis], matrix, entry.axes_out[axis]);
     }
 
-    let centre = store.entry_centre(object);
-    for (axis, center) in centre.into_iter().enumerate() {
-        store.set_f32(lo + axis as u32 * 4, center - 0.1);
-        store.set_f32(hi + axis as u32 * 4, center + 0.1);
-    }
-    host.query_cells(store, f.query_sp, lo, hi, cells);
-
-    for index in 0..4 {
+    let [x, y, z] = store.entry_centre(object);
+    let lo = Vec3 { x: x - 0.1, y: y - 0.1, z: z - 0.1 };
+    let hi = Vec3 { x: x + 0.1, y: y + 0.1, z: z + 0.1 };
+    for cell in host.query_cells(lo, hi) {
         if store.u32(count_out) > 7 {
             break;
         }
-        let cell = store.u32(cells + index * 4);
         let mut node = if cell == 0 { 0 } else { store.cell_first(cell) };
         while node != 0 && store.u32(count_out) < 8 {
             let owner = store.node_owner(node);
-            let collision = collision_pointer(store, owner, f.pointer_sp, host);
+            let collision = host.collision_grid(owner);
             if collision != 0 {
                 let hit = store.collision_shape(collision);
                 if hit != 0 {
+                    let receiver = host.transform_receiver(owner);
+                    let position = host.transform_shape(receiver, hit, matrix);
                     let contact = if !store.collision_is_sphere(collision) {
-                        transform(store, owner, hit, matrix, box_at, COMPOSE, f.transform_sp, host);
-                        let scaled = store.shape_axis(hit, 0).scale(store.shape_extent(hit, 0));
-                        store.store_vec4(scaled_x, scaled);
-                        transform(store, owner, scaled_x, matrix, axis_x, PAIR_WALK, f.transform_sp, host);
-                        let scaled = store.shape_axis(hit, 1).scale(store.shape_extent(hit, 1));
-                        store.store_vec4(scaled_y, scaled);
-                        transform(store, owner, scaled_y, matrix, axis_y, PAIR_WALK, f.transform_sp, host);
-                        let scaled = store.shape_axis(hit, 2).scale(store.shape_extent(hit, 2));
-                        store.store_vec4(scaled_z, scaled);
-                        transform(store, owner, scaled_z, matrix, axis_z, PAIR_WALK, f.transform_sp, host);
-                        let lengths = [
-                            host.length(store, f.length_sp, axis_x),
-                            host.length(store, f.length_sp, axis_y),
-                            host.length(store, f.length_sp, axis_z),
-                        ];
+                        store.store_vec4(box_at, position);
+                        let axes = [0u32, 1, 2].map(|axis| {
+                            let scaled = store.shape_axis(hit, axis).scale(store.shape_extent(hit, axis));
+                            host.transform_scaled(receiver, axis as usize, scaled, matrix)
+                        });
+                        let lengths = axes.map(|axis| host.length(axis));
                         set_obb_extents(store, box_at, lengths);
-                        for (vector, length) in [(axis_x, lengths[0]), (axis_y, lengths[1]), (axis_z, lengths[2])] {
-                            let reciprocal = 1.0 / length;
-                            for lane in 0..4 {
-                                let value = store.f32(vector + lane * 4);
-                                store.set_f32(vector + lane * 4, reciprocal * value);
-                            }
+                        for ((at, axis), length) in f.axes.into_iter().zip(axes).zip(lengths) {
+                            store.store_vec4(at, axis.scale(1.0 / length));
                         }
                         obb_test(store, object, box_at, count_out) != 0
                     } else {
-                        transform(store, owner, hit, matrix, sphere_at, COMPOSE, f.transform_sp, host);
+                        store.store_vec4(sphere_at, position);
                         let radius = store.shape_extent(hit, 0);
                         store.set_f32(layout::sphere_input_radius(sphere_at), radius);
                         sphere_box(store, object, sphere_at, count_out) != 0

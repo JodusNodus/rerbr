@@ -12,7 +12,6 @@ use rbr_physics::collision::layout::wall_tree::WallQueryHost;
 use rbr_physics::math::vec::Vec4;
 use rbr_physics::mem::Mem;
 
-const ENTRY: u32 = 0x0200_0ffc;
 const GRID: u32 = 0x0100_0000;
 const SRC: u32 = 0x0110_0000;
 
@@ -117,12 +116,12 @@ fn bounds_and_half_extent_follow_minps_maxps() {
     assert_eq!(half, v(2.0, 0.5, 0.0, 2.5));
 }
 
-/// The wall's calls: its frame is `0xf`, each fetch writes the next corner's x and y to `out`, the query answers
-/// `hits`. `mem` shares the sequence's memory.
+/// The wall's calls: its frame is `0xf`, each fetch answers the next corner's x and y, the query answers `hits` and
+/// keeps the box it was asked.
 struct Wall {
-    mem: Mem,
     corners: Vec<[f32; 2]>,
     hits: u32,
+    bounds: [f32; 4],
     log: Log,
 }
 
@@ -131,31 +130,27 @@ impl WallQueryHost for Wall {
         self.log.push(("30", vec![wall]));
         0xf
     }
-    fn fetch_x(&mut self, _sp: u32, corner: u32, out: u32, frame: u32) {
-        self.log.push(("fetch", vec![corner, out, frame]));
+    fn fetch_x(&mut self, corner: u32, frame: u32) -> Vec4 {
+        self.log.push(("fetch", vec![corner, frame]));
         let [x, y] = self.corners.remove(0);
-        self.mem.set_f32(out, x);
-        self.mem.set_f32(out + 4, y);
+        v(x, y, 0.0, 0.0)
     }
-    fn query_box(&mut self, _sp: u32, wall: u32, bounds: u32, collector: u32) -> u32 {
-        self.log.push(("query", vec![wall, bounds, collector]));
+    fn query_box(&mut self, wall: u32, bounds: [f32; 4], collector: u32) -> u32 {
+        self.log.push(("query", vec![wall, collector]));
+        self.bounds = bounds;
         self.hits
     }
 }
 
 fn query_wall_box(corners: Vec<[f32; 2]>, hits: u32) -> (u32, Log, [f32; 4]) {
     let mut mem = common::shared_mem();
-    block(&mut mem, ENTRY - 0x100, 0x110);
-    let mut host = Wall { mem: mem.clone(), corners, hits, log: Vec::new() };
-    let eax = layout::query_wall_box(&mut host, &mut mem, GRID, 0xa, 0xb, ENTRY);
-    let frame = ((ENTRY - 4) & !0xf) - 0x30;
-    let bounds = [0, 4, 8, 0xc].map(|k| mem.f32(frame + 0x10 + k));
-    (eax, host.log, bounds)
+    let mut host = Wall { corners, hits, bounds: [0.0; 4], log: Vec::new() };
+    let eax = layout::query_wall_box(&mut host, &mut mem, GRID, 0xa, 0xb);
+    (eax, host.log, host.bounds)
 }
 
 #[test]
 fn wall_vf_cc_queries_the_corners_box() {
-    let frame = ((ENTRY - 4) & !0xf) - 0x30;
     let (eax, log, bounds) = query_wall_box(vec![[1.0, 2.0], [5.0, -2.0]], 7);
     assert_eq!(eax, 1);
     assert_eq!(bounds, [3.0, 0.0, 2.0, -2.0]);
@@ -163,10 +158,10 @@ fn wall_vf_cc_queries_the_corners_box() {
         log,
         vec![
             ("30", vec![GRID]),
-            ("fetch", vec![0xa, frame + 0x20, 0xf]),
+            ("fetch", vec![0xa, 0xf]),
             ("30", vec![GRID]),
-            ("fetch", vec![0xb, frame + 0x20, 0xf]),
-            ("query", vec![GRID, frame + 0x10, GRID + 0x7c]),
+            ("fetch", vec![0xb, 0xf]),
+            ("query", vec![GRID, GRID + 0x7c]),
         ]
     );
     assert_eq!(query_wall_box(vec![[1.0, 2.0], [5.0, -2.0]], 0).0, 0);
