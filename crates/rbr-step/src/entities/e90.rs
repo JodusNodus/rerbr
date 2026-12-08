@@ -22,7 +22,7 @@ impl rbr_physics::entities::layout::FenceGroupCalls for E90BuildHost<'_> {
     /// `E90SegPool::Init` (0x601270).
     fn init(&mut self, pool: u32, count: u32, mem: u32) -> u32 {
         let esp = enter(self.host, &mut self.mem, self.frame - 0x2c, &[count, mem]);
-        layout::init_segment_pool(&mut self.mem, pool, count, mem, esp, &mut E90SegPoolHost(self.host))
+        layout::init_segment_pool(&mut self.mem, pool, count, mem, esp, &mut E90SegPoolHost { host: self.host, frame: esp })
     }
 
     /// `CFenceHandler::BuildPost` (0x602fe0).
@@ -40,7 +40,12 @@ impl rbr_physics::entities::layout::FenceGroupCalls for E90BuildHost<'_> {
     }
 }
 
-struct E90SegPoolHost<'a>(&'a dyn Host);
+/// The `Init` frame, which places the calls but `release`. On the destroy
+/// path the frame is unused (`release` keeps its stack pointer).
+struct E90SegPoolHost<'a> {
+    host: &'a dyn Host,
+    frame: u32,
+}
 
 /// `E90Seg::E90Seg` and `E90Seg::~E90Seg`, the element functions of the segment array's iterators.
 const SEG_CTOR: u32 = 0x600ff0;
@@ -52,20 +57,20 @@ const DELETE: u32 = 0x70c260;
 const SEG_SIZE: u32 = 0x78;
 
 impl rbr_physics::entities::layout::SegmentPoolCalls for E90SegPoolHost<'_> {
-    fn allocate(&mut self, sp: u32, size: u32) -> u32 {
-        self.0.call_at(sp, 0x70bec2, 0, &[size]).eax
+    fn allocate(&mut self, size: u32) -> u32 {
+        self.host.call_at(self.frame - 0x24, 0x70bec2, 0, &[size]).eax
     }
 
-    fn construct_all(&mut self, sp: u32, segments: u32, count: u32) {
-        self.0.call_at(sp, VECTOR_CTOR, 0, &[segments, SEG_SIZE, count, SEG_CTOR, SEG_DTOR]);
+    fn construct_all(&mut self, segments: u32, count: u32) {
+        self.host.call_at(self.frame - 0x34, VECTOR_CTOR, 0, &[segments, SEG_SIZE, count, SEG_CTOR, SEG_DTOR]);
     }
 
-    fn destroy_all(&mut self, sp: u32, segments: u32, count: u32) {
-        self.0.call_at(sp, VECTOR_DTOR, 0, &[segments, SEG_SIZE, count, SEG_DTOR]);
+    fn destroy_all(&mut self, segments: u32, count: u32) {
+        self.host.call_at(self.frame - 0x30, VECTOR_DTOR, 0, &[segments, SEG_SIZE, count, SEG_DTOR]);
     }
 
     fn release(&mut self, sp: u32, block: u32) {
-        self.0.call_at(sp, DELETE, 0, &[block]);
+        self.host.call_at(sp, DELETE, 0, &[block]);
     }
 }
 
@@ -77,7 +82,7 @@ pub(super) fn e90_seg_ctor_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Declin
 
 /// thiscall, no args, `ret 0`: `E90Seg::~E90Seg` (0x601030), the pools emptied and their owned storage deleted.
 pub(super) fn e90_seg_dtor_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    layout::destroy_segment(&mut ctx.mem, r.ecx, r.esp, &mut E90SegPoolHost(ctx.host));
+    layout::destroy_segment(&mut ctx.mem, r.ecx, r.esp, &mut E90SegPoolHost { host: ctx.host, frame: r.esp });
     Ok(Return::void(0, 0))
 }
 

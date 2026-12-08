@@ -132,9 +132,11 @@ pub trait FenceSegmentCalls {
 /// destructor iterators over the segments (0x78 bytes each, with `E90Seg::E90Seg` and `E90Seg::~E90Seg`), and
 /// `operator delete`. `sp` is the callee's entry esp.
 pub trait SegmentPoolCalls {
-    fn allocate(&mut self, sp: u32, size: u32) -> u32;
-    fn construct_all(&mut self, sp: u32, segments: u32, count: u32);
-    fn destroy_all(&mut self, sp: u32, segments: u32, count: u32);
+    /// The impl holds the `Init` frame, which places every call but `release`
+    /// (the destroy path enters at another depth) at the original's depth.
+    fn allocate(&mut self, size: u32) -> u32;
+    fn construct_all(&mut self, segments: u32, count: u32);
+    fn destroy_all(&mut self, segments: u32, count: u32);
     fn release(&mut self, sp: u32, block: u32);
 }
 
@@ -153,7 +155,7 @@ pub fn init_segment_pool(
     mem.set_u32(pool + 4, 0);
     let owned = mem.u32(pool + 0xc);
     if mem.u8(pool + 8) == 0 && owned != 0 {
-        calls.destroy_all(frame - 0x30, owned, mem.u32(owned - 4));
+        calls.destroy_all(owned, mem.u32(owned - 4));
         calls.release(frame - 0x24, owned - 4);
         mem.set_u32(pool + 0xc, 0);
     }
@@ -168,10 +170,10 @@ pub fn init_segment_pool(
         return block.wrapping_add(count.wrapping_mul(SEGMENT_SIZE));
     }
     mem.set_u8(pool + 8, 0);
-    let raw = calls.allocate(frame - 0x24, count.wrapping_mul(SEGMENT_SIZE).wrapping_add(4));
+    let raw = calls.allocate(count.wrapping_mul(SEGMENT_SIZE).wrapping_add(4));
     let data = if raw != 0 {
         mem.set_u32(raw, count);
-        calls.construct_all(frame - 0x34, raw + 4, count);
+        calls.construct_all(raw + 4, count);
         raw + 4
     } else {
         0
