@@ -96,6 +96,9 @@ const VERGE_PATCH: f64 = 2.5;
 /// edge as well as the chamfer's foot: with the foot alone at 0.14 the soil stayed on the strip, a tan line 0.3 m wide
 /// between the road and a junction's asphalt (Theux route 3837 m).
 const FLUSH: f32 = 0.2;
+/// A chamfer's foot takes this much more, less towards the asphalt's edge (none from [`FLUSH_EDGE`] of the width in).
+const FLUSH_FOOT: f32 = 0.03;
+const FLUSH_EDGE: f32 = 0.05;
 /// The ground's soil along the paved edge reaches [`verge::soil_reach`] times this (the ground's corners stand further
 /// apart than the picture's pixels, and the materials mix by height: the band draws narrower than its ramp).
 const EDGE_SOIL: f64 = 1.6;
@@ -2273,8 +2276,12 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             let near = hand.iter().filter(|m| (m.arc - s).abs() <= look::DIRT_STEP);
             let Some(m) = near.min_by(|a, b| (a.arc - s).abs().total_cmp(&(b.arc - s).abs())) else { continue };
             let on_stub = Grid::new(r.triangles.iter().collect(), 4.);
-            let m = look::Mouth { arc: r.from + look::MOUTH_LENGTH / 2., ..m.clone() };
-            aprons.extend(look::dirt(&[m], &r.centre, &r.shift, &on_stub));
+            // (whole from the stage road's edge: its texture fades in over its first two metres)
+            let lead = look::MOUTH_LENGTH - look::DIRT_STEP;
+            let on = look::Mouth { arc: r.from + look::MOUTH_LENGTH / 2. - lead, ..m.clone() };
+            // It keeps the stage's arc: its texture's light is that section's (with the side road's own arc, a few
+            // metres, it took the stage's first section's: mud as dark as the asphalt under it, Theux route 4019 m).
+            aprons.extend(look::dirt(&[on], &r.centre, &r.shift, &on_stub).into_iter().map(|(_, t)| (m.clone(), t)));
         }
     }
     // A side road that goes on from the road the line was on is that road: its markings go on along it, and the stage
@@ -2743,7 +2750,11 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             let rim = !(FLUSH..=1. - FLUSH).contains(&u);
             let arc = || rbr_btb_writer::road::project(&road_line, [p[0], p[1], 0.]).0;
             if rim && !verge_stations.is_empty() && !verge::painted(&verge_stations, arc(), [p[0], p[1]]) {
-                c.uv[k][0] = u.clamp(FLUSH, 1. - FLUSH);
+                // (a chamfer's foot a little further in than the asphalt's edge: with both on one u the chamfer drew
+                // the texture's single column, a comb of bars along the edge)
+                let out = 1. - (u.min(1. - u) / FLUSH_EDGE).min(1.);
+                let inside = FLUSH + if pavement.is_some() { FLUSH_FOOT * out } else { 0. };
+                c.uv[k][0] = if u < 0.5 { inside } else { 1. - inside };
             }
         }
         c
@@ -3509,7 +3520,15 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             // The roadside's sward first: a mown or hand-grazed side's line takes no band (`rank_along`).
             meadow.sward_cells(sward.cells());
             // (the side kinds' measure of the woods: the crowns grown by the litter's reach, `sward::Around::wooded`)
-            meadow.shade_roadside(&|e, n| crowns.as_ref().map_or(0., |c| c.coverage(e, n, litter_reach)));
+            // A garden's trees are no wood: a lawn under them keeps its sward and a yard stays bare, neither grows the
+            // woods' herbs (ferns stood on a gravel yard and a lawn under its trees, Theux route 4800 m).
+            let garden = |e: f64, n: f64| {
+                use landclass::Class::{Lawn, Yard};
+                classes.as_ref().is_some_and(|m| matches!(m.class(e, n), Some(Lawn | Yard)))
+            };
+            meadow.shade_roadside(&|e, n| {
+                crowns.as_ref().filter(|_| !garden(e, n)).map_or(0., |c| c.coverage(e, n, litter_reach))
+            });
             meadow.rank_along(others.iter().map(|w| w.line.as_slice()), crate::meadow::MARGIN);
             meadow.rank_along(
                 fences.iter().map(|w| w.line.as_slice()).chain(fence_lines.iter().map(|(_, l)| l.as_slice())),

@@ -94,7 +94,8 @@ pub fn build(
         let paved = if r.branch {
             (Vec::new(), 1., None)
         } else {
-            junction(start, &r.points, borders, line, grid, period).unwrap_or((Vec::new(), 1., None))
+            let earlier: Vec<&Paved> = out.by_road.iter().filter_map(|r| r.ground.as_ref()).collect();
+            junction(start, &r.points, borders, line, grid, &earlier, period).unwrap_or((Vec::new(), 1., None))
         };
         let (paved, on, ground) = paved;
         // A way the survey has no road under is no road (OSM's lane starting up the main road's verge, Theux 3690).
@@ -304,11 +305,12 @@ fn junction(
     borders: &[Vec<[f64; 2]>],
     line: &Line,
     grid: &Grid,
+    earlier: &[&Paved],
     period: f64,
 ) -> Option<(Vec<Triangle>, f64, Option<Paved>)> {
     let paved = Paved::new(start, road, borders, line)?;
     let (s0, _) = rbr_btb_writer::road::project(line, [start[0], start[1], 0.]);
-    Some((paved.triangles(line.sample(s0).0[2], grid, period), paved.on, Some(paved)))
+    Some((paved.triangles(line.sample(s0).0[2], grid, earlier, period), paved.on, Some(paved)))
 }
 
 /// A junction's paved ground from the survey: the paved share about each node of a [`Paved::STEP`] grid of `m` by `m`
@@ -340,7 +342,8 @@ fn paved_within(
 ) -> Option<Paved> {
     const FINE: f64 = 0.25;
     let n = (2. * AROUND / FINE) as usize;
-    let corner = [start[0] - AROUND, start[1] - AROUND];
+    // (on the lattice every junction's nodes share)
+    let corner = [start[0] - AROUND, start[1] - AROUND].map(|v| (v / Paved::STEP).floor() * Paved::STEP);
     let cell = |p: [f64; 2]| {
         let (x, y) = ((p[0] - corner[0]) / FINE, (p[1] - corner[1]) / FINE);
         (x >= 0. && y >= 0. && (x as usize) < n && (y as usize) < n).then(|| y as usize * n + x as usize)
@@ -464,8 +467,13 @@ impl Paved {
             && self.field[v.round() as usize * self.m + u.round() as usize] >= 0.5
     }
 
-    /// The 0.5 contour of the paved share as triangles on `grid` (marching squares), about the height `hint`.
-    fn triangles(&self, hint: f64, grid: &Grid, period: f64) -> Vec<Triangle> {
+    /// The 0.5 contour of the paved share as triangles on `grid` (marching squares), about the height `hint`. A cell an
+    /// `earlier` junction's ground covers is
+    /// that junction's: two side roads a few metres apart each drew the mouth they share, the two grounds at one height
+    /// and each texture's phase its own, patches of one in the other like crazy paving (Theux route 4019 and 4025 m).
+    /// The nodes stand on one lattice and the texture lies by the ground's own coordinates, so where two grounds still
+    /// overlap (a cell on one's contour) they draw alike.
+    fn triangles(&self, hint: f64, grid: &Grid, earlier: &[&Paved], period: f64) -> Vec<Triangle> {
         let (m, field, corner) = (self.m, &self.field, self.corner);
         let at = |x: usize, y: usize| [corner[0] + x as f64 * Self::STEP, corner[1] + y as f64 * Self::STEP];
         let mut out = Vec::new();
@@ -474,6 +482,10 @@ impl Paved {
                 let corners = [(x, y), (x + 1, y), (x + 1, y + 1), (x, y + 1)];
                 let values = corners.map(|(u, v)| field[v * m + u]);
                 if values.iter().all(|v| *v < 0.5) {
+                    continue;
+                }
+                let taken = |g: &&Paved| corners.iter().all(|&(u, v)| g.covers(at(u, v)[0], at(u, v)[1]));
+                if earlier.iter().any(taken) {
                     continue;
                 }
                 let mut ring: Vec<[f64; 2]> = Vec::with_capacity(8);
@@ -501,15 +513,18 @@ impl Paved {
                 }
                 for k in 1..lifted.len().saturating_sub(1) {
                     let pos = [lifted[0], lifted[k], lifted[k + 1]];
+                    // (v wrapped by the triangle, so `f32` stays precise)
+                    let wrap = (pos[0][1] / period / 64.).floor() * 64.;
                     out.push(Triangle {
                         pos,
                         uv: pos.map(|p| {
-                            let (x, y) = (p[0] - corner[0], p[1] - corner[1]);
-                            // The texture's middle only, there and back every [`ACROSS`] m along the grid's x, its
-                            // length along the grid's y: its sides are the road's edges (grit, a dark rim) and wheel
-                            // tracks, which lay as stripes over a junction.
+                            let (x, y) = (p[0], p[1] - wrap * period);
+                            // The texture between its wheel tracks only, there and back every [`ACROSS`] m along
+                            // the grid's x, its length along the grid's y: its sides are the road's edges (grit, a
+                            // dark rim) and wheel tracks, which lay as stripes over a junction. (its middle fifth
+                            // alone lay half again as wide as on the road: streaks along the grid's x, Theux 3845 m)
                             let across = (x / ACROSS).rem_euclid(1.);
-                            [(0.4 + 0.2 * (2. * across - 1.).abs()) as f32, (y / period) as f32]
+                            [(0.32 + 0.36 * (2. * across - 1.).abs()) as f32, (y / period) as f32]
                         }),
                         normal: [[0., 0., 1.]; 3],
                         material: None,

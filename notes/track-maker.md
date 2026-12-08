@@ -1228,7 +1228,21 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   off): every ribbon column outside 0.2 of the width takes that u. Only the chamfer's foot took it (0.14) while the
   asphalt's own edge column kept its u, so with a pavement the soil stayed on the strip: a tan line 0.3 m wide between
   the stage road and the junction's asphalt on both sides (Theux route 3837 m, the user's note 33 "weird joining of road
-  parts here"; gone in the piece's view beside Street View). The paved ground counts from 0.2 m outside the edge.
+  parts here"; gone in the piece's view beside Street View). The paved ground counts from 0.2 m outside the edge. A
+  chamfer's foot takes 0.03 more than the edge (`FLUSH_FOOT`): on one u with it the chamfer drew a single texture column,
+  a comb of bars along the edge (Theux route 4019 m, close view).
+- Junction grounds (`sideroads::Paved`) stand on one 0.5 m lattice, their texture lies by the ground's own coordinates
+  (between the wheel tracks, u 0.32-0.68), and a cell an earlier junction's ground covers is not drawn again. Two side
+  roads 6 m apart (Theux route 4019 and 4025 m) each drew the mouth they share, at one height with each texture's own
+  phase: patches of one in the other, crazy paving from the seat (the user's note 36 spot). Raising the ground from 0.3
+  to 0.75 of the ribbon's lift changed nothing: it was not the terrain showing through.
+- A side road's hand-dirt apron (`build`, after `sideroads::build`) keeps the stage's arc and starts two metres before
+  the mouth: with the side road's own arc (a few metres) its texture took the light of the stage's first section, mud as
+  dark as the asphalt under it, so the apron of 8 Dec never showed; its texture also fades in over its first two metres
+  (Theux route 4019 m: mud now lies along the field road's first 9 m).
+- The woods' herb layer and its shade count no crowns over a lawn or a yard (`build`, `meadow::Cover::shade_roadside`):
+  a garden's trees are no wood. Ferns stood on a lawn and the lawn's sward thinned out under its trees (Theux route
+  4800 m, the user's note 41).
 - A broken lane's edge bites as a rough one's (`roadwear::BITES` 6 to 3; the user, Theux 1.53 km: "asphalt looks good, but
   the sides are too broken").
 - A side road has its own class's asphalt (`look::Look::side_key`): a main road the new variant, a service way or paved
