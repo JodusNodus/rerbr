@@ -327,7 +327,7 @@ impl layout::StepCalls for Step<'_> {
     // NGP's wrapper (0x10059f70) as its binding runs it, on the held strut.
     fn spring_step(&mut self, strut: u32, input: StepInput) -> StepOutput {
         assert!(crate::spring_damper::holds_strut(self.host, strut), "{HELD}");
-        let forces = crate::ngp::spring(self.host, &mut self.mem, strut, input).expect("NGP's strut step");
+        let forces = crate::spring_damper::spring(self.host, &mut self.mem, strut, input).expect("NGP's strut step");
         self.host.ran_direct();
         forces
     }

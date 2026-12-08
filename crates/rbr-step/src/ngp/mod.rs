@@ -4,12 +4,10 @@
 
 mod address;
 mod calls;
-mod damper;
 mod steps;
 mod tuning;
 
 pub(crate) use calls::Call;
-pub(crate) use damper::spring;
 
 pub(crate) use address::{at, FILE_BASE, WALL_CLOCK};
 pub use address::{base_in, file, file_at, original_for, set_wall_clock, Scope};
@@ -24,7 +22,7 @@ use crate::{Binding, Ctx};
 
 use crate::tyre::{compute_outputs, convection, damper_step1, damper_step1_scratch, damper_step2, step_wrapper};
 use crate::wheel::tag_blend;
-use damper::{damper_solve, spring_step};
+use crate::spring_damper::{damper_solve, spring_step};
 use steps::sample_slot;
 
 /// The pointer to NGP's settings object (`0x10013cd0` returns `*(*10174bb0)`).
