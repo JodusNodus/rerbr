@@ -195,6 +195,8 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
   compose, to-world, point velocity, carcass edges, edge forces, spin cross, hub torque, top mount, particle emit) and
   for the fallbacks. The tyre step's no-contact path leaves the sticking load (`+0x2c`) unwritten, so the impl zeroes
   it first (dropping the zero diverges, drive2/5 step 18959; `frame-reads`: 418 of 8328 wheel steps read the zero).
+  The step's direct calls assert that the car's state is held and that NGP's strut and tyre steps run: their
+  fallbacks (host calls of 1.02's or NGP's bindings) never ran on a recorded drive or a test and are gone.
   `edge_forces` leaves its torque argument as given. A fourth lane the original takes from an unwritten stack word is
   0.0 (`RESIDUE`). In collision and entities the calls that only needed a stack pointer to be placed take none: their
   impls hold the binding's entry `esp` and place each call at the original's offset. The calls that pass addresses in

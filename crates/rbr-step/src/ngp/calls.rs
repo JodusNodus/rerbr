@@ -13,8 +13,6 @@ pub(crate) enum Call {
     Retire,
     StandStill,
     DamperSignal,
-    SpringStep,
-    TyreStep,
     TyreParticles,
 }
 
@@ -31,8 +29,6 @@ impl Call {
             Self::Retire => (0x4e8770, 0x100ee6e0),
             Self::StandStill => (0x4e88f0, 0x100eda50),
             Self::DamperSignal => (0x52de60, 0x100edb20),
-            Self::SpringStep => (0x52e090, 0x10059f70),
-            Self::TyreStep => (0x5360c0, 0x1005b660),
             Self::TyreParticles => (0x53d0d0, 0x1005f8a0),
         };
         super::at(ngp).unwrap_or(original)
