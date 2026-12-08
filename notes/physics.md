@@ -340,8 +340,10 @@ Evidence for every row: drive2 attempt 5 held (84084/84084), the poison build (a
 
 - `scripts/gate.sh`: drive2 attempt 5, the poison build (`rbr-step/poison`: held words poisoned, definitions watched,
   held across steps) and the drive with every aid on ([verification.md](verification.md#drives-and-the-gate-matrix)).
-- `scripts/physics-burndown.py`: per module, the frame slots, image accesses, stack-pointer arguments, calls by
-  address and bindings left (2026-12-08: 174 / 2907 / 512 / 329 / 458); `--against FILE` fails when a count grows.
+- `scripts/physics-burndown.py`: per module, the frame slots, image accesses (in the model code and in the
+  `layout` files apart), stack-pointer arguments, calls by address and bindings left, and the image's readers
+  outside the physics (2026-12-08 morning: frame 174, image 2907, sp 512, host 329, bind 458; evening: frame 19,
+  model 384, layout 2473, sp 238, host 316, bind 454, 168 reads outside); `--against FILE` fails when a count grows.
 - `scripts/same-image.py BASE_BIN NEW_BIN [--steps N] [--physics NAME]`: for a change that must not change
   behaviour, whether two builds leave the same image after every step of a drive (every word outside the stack, held
   state lowered; `RBR_IMAGE_HASH`), and the words of the first step that differs. 3000 steps of both take 35 s; a
