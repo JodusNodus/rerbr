@@ -49,15 +49,7 @@ use crate::stage::StageData;
 /// `CEngine::GetState188`). The drive state's +0x45c, which `harness/live.py`'s `hud` reads, is the drive's engine
 /// speed the VCU reads (`CDrive::Get4520`); it agrees within a rad/s at idle.
 pub(super) const CAR_DRIVE: u32 = 0x4b0;
-/// The VCU definition (`CCar` +0x850) and its `Gear<N>Upshift`, `Gear<N>Downshift` and `RPMLimit` values
-/// (`rbr_physics::vcu::layout`).
-const CAR_VCU_DEF: u32 = 0x850;
-const VCU_UPSHIFT: u32 = 0x18;
-const VCU_DOWNSHIFT: u32 = 0x28;
-const VCU_GEAR_STRIDE: u32 = 0x20;
-const VCU_RPM_LIMIT: u32 = 0x188;
 pub(super) const DRIVE_STATE: u32 = 0x8;
-const STATE_GEAR: u32 = 0x54c;
 pub(super) const STATE_ENGINE_SPEED: u32 = 0x188;
 /// `CCar` +0x838: the light system (`CCarLightSystem`, `notes/renderer.md` "Lights").
 const CAR_LIGHTS: u32 = 0x838;
@@ -141,41 +133,18 @@ pub fn split_record(game: &Game, stage: &StageData, saves: Option<&Saves>) -> Sp
 }
 
 /// SND1's damper words and strut velocities for a frame: each wheel's emitted damper payload, falling back to its
-/// memory words for a strut with no event (before any reset ran).
-pub fn damper_frame(mem: &Mem, events: &[(u32, DamperSignal)]) -> ([[u32; DAMPER_WORDS]; 4], [f32; 4]) {
-    let car = mem.u32(CAR_PTR);
-    let by_strut = |k: usize| {
-        let wheel = mem.u32(car + CAR_WHEELS + 4 * k as u32);
-        events.iter().find(|&&(strut, _)| strut == wheel + WHEEL_STRUT).map(|&(_, signal)| signal)
-    };
-    let words = std::array::from_fn(|k| match by_strut(k) {
-        Some(signal) => [
-            signal.owner_id,
-            signal.peak_velocity.to_bits(),
-            signal.bump_velocity.to_bits(),
-            signal.droop_velocity.to_bits(),
-            signal.valid as u32,
-        ],
-        None => {
-            let wheel = mem.u32(car + CAR_WHEELS + 4 * k as u32);
-            if wheel == 0 {
-                [0; DAMPER_WORDS]
-            } else {
-                std::array::from_fn(|i| mem.u32(wheel + WHEEL_STRUT + 0x1c + 4 * i as u32))
-            }
-        }
-    });
-    let velocity = std::array::from_fn(|k| match by_strut(k) {
-        Some(signal) => signal.peak_velocity,
-        None => mem.f32(mem.u32(car + CAR_WHEELS + 4 * k as u32) + WHEEL_STRUT_VELOCITY),
-    });
-    (words, velocity)
+/// image words for a strut with no event ([`rbr_step::read::damper_frame`]).
+pub fn damper_frame(
+    runner: &rbr_step::runner::Runner,
+    events: &[(u32, DamperSignal)],
+) -> ([[u32; DAMPER_WORDS]; 4], [f32; 4]) {
+    rbr_step::read::damper_frame(runner, events)
 }
 
 impl Picture {
     #[allow(clippy::too_many_arguments)]
     pub fn of(
-        mem: &Mem,
+        runner: &rbr_step::runner::Runner,
         race: RaceHud,
         splits: &Splits,
         interactive_handle_end: u32,
@@ -184,9 +153,10 @@ impl Picture {
         dampers: ([[u32; DAMPER_WORDS]; 4], [f32; 4]),
         engine: Option<rbr_engine::Telemetry>,
     ) -> Self {
+        let mem = runner.image();
         let car = mem.u32(CAR_PTR);
         let hud = Hud {
-            gear: hud_gear(mem),
+            gear: hud_gear(runner),
             engine_speed: mem.f32(mem.u32(car + CAR_ENGINE + ENGINE_STATE) + STATE_ENGINE_SPEED),
             speed: f32::from_bits(mem.u32(car + CAR_SPEED)),
             race: Some(race),
@@ -232,8 +202,8 @@ impl Picture {
             dash: Dash::default().to_bytes(),
             flow: Flow::default().to_bytes(),
             ngp_sound: ngp_sound(mem),
-            gearbox: [gearbox(mem, car + CAR_DRIVE).to_bytes(), shift_points(mem, car).to_bytes()].concat(),
-            hub: [hub::record(hub_offsets(mem)), tyre::record(tyre_temperatures(mem))].concat(),
+            gearbox: [gearbox(runner).to_bytes(), shift_points(runner).to_bytes()].concat(),
+            hub: [hub::record(hub_offsets(runner)), tyre::record(tyre_temperatures(runner))].concat(),
             fmod_block: {
                 let block = FmodBlock::read_from(car, |at| {
                     mem.try_read(at, 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
@@ -255,66 +225,30 @@ impl Picture {
     }
 }
 
-/// Each wheel's tyre `HubOffset` (the tyre tail's `+0x6c`); 0 for a wheel or tail not yet built.
-pub fn hub_offsets(mem: &Mem) -> [f32; 4] {
-    let car = mem.u32(CAR_PTR);
-    let read = |at: u32| mem.try_read(at, 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
-    std::array::from_fn(|k| {
-        let tail = read(car + CAR_WHEELS + 4 * k as u32).filter(|&w| w != 0).and_then(|w| read(w + TYRE_DEF));
-        tail.filter(|&t| t != 0).and_then(|t| read(t + TYRE_DEF_HUB_OFFSET)).map_or(0.0, f32::from_bits)
-    })
+/// Each wheel's tyre `HubOffset` ([`rbr_step::read::hub_offsets`]); 0 for a wheel not built.
+pub fn hub_offsets(runner: &rbr_step::runner::Runner) -> [f32; 4] {
+    rbr_step::read::hub_offsets(runner)
 }
 
-/// Each wheel's tyre temperatures and wear for the HUD (TYR1), read from the tyre's frame after the step; zeros for a
-/// wheel or tyre not yet built.
-pub fn tyre_temperatures(mem: &Mem) -> [Tyre; 4] {
-    let car = mem.u32(CAR_PTR);
-    let read = |at: u32| mem.try_read(at, 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
-    std::array::from_fn(|k| {
-        let scratch = read(car + CAR_WHEELS + 4 * k as u32).filter(|&w| w != 0).map(|w| w + TYRE_SCRATCH);
-        let built = |s: &u32| [0x10, 0x14, 0x410, 0x414].iter().all(|at| read(s + at).is_some_and(|p| p != 0));
-        scratch.filter(built).map_or(Tyre::default(), |s| {
-            let frame = rbr_physics::tyre::layout::frame_of(mem, s);
-            let (state, setup) = (&frame.state, &frame.setup);
-            let (axis, friction) = (&setup.temperature_axis, &setup.rubber_friction_by_temperature);
-            let best = (0..friction.count() as i32)
-                .max_by(|a, b| friction.at(*a).unwrap_or(0.0).total_cmp(&friction.at(*b).unwrap_or(0.0)));
-            Tyre {
-                surface: state.surface_temperature.iter().sum::<f32>() / state.surface_temperature.len() as f32,
-                tread: state.tread_temperature,
-                grip: frame.scratch.temperature_grip,
-                optimum: best.and_then(|i| axis.at(i)).unwrap_or(0.0),
-                wear: frame.scratch.wear.iter().sum::<f32>() / frame.scratch.wear.len() as f32,
-            }
-        })
-    })
+/// Each wheel's tyre temperatures and wear for the HUD (TYR1)
+/// ([`rbr_step::read::tyre_temperatures`]); zeros for a wheel not built.
+pub fn tyre_temperatures(runner: &rbr_step::runner::Runner) -> [Tyre; 4] {
+    rbr_step::read::tyre_temperatures(runner)
 }
 
-/// The gear the HUD shows ([`CAR_DRIVE`], [`STATE_GEAR`]).
-pub fn hud_gear(mem: &Mem) -> u32 {
-    mem.u32(mem.u32(mem.u32(CAR_PTR) + CAR_DRIVE + DRIVE_STATE) + STATE_GEAR)
+/// The gear the HUD shows ([`rbr_step::read::hud_gear`]).
+pub fn hud_gear(runner: &rbr_step::runner::Runner) -> u32 {
+    rbr_step::read::hud_gear(runner)
 }
 
-/// The GBX1 record of the drive at `drive` (`CDrive`; its definition at +4, its state at +8).
-pub fn gearbox(mem: &Mem, drive: u32) -> Gearbox {
-    use rbr_physics::engine_driveline::layout::{DriveDef, DriveState, GearBand, WorkerDef};
-    let (def, state) = (mem.u32(drive + 4), mem.u32(drive + DRIVE_STATE));
-    Gearbox {
-        drive_speed: DriveState::load(mem, state).drive_speed_key * WorkerDef::load(mem, def).ratio_gain,
-        count: DriveDef::load(mem, def).gear_count,
-        ratios: std::array::from_fn(|g| GearBand::load(mem, def, g as u32).ratio),
-    }
+/// The GBX1 record after the step ([`rbr_step::read::gearbox`]).
+pub fn gearbox(runner: &rbr_step::runner::Runner) -> Gearbox {
+    rbr_step::read::gearbox(runner)
 }
 
-/// The SHF1 record of the car at `car`: its VCU definition's shift points and rev limit.
-pub fn shift_points(mem: &Mem, car: u32) -> ShiftPoints {
-    let def = mem.u32(car + CAR_VCU_DEF);
-    let at = |base: u32, gear: usize| mem.f32(def + base + VCU_GEAR_STRIDE * gear as u32);
-    ShiftPoints {
-        up: std::array::from_fn(|g| at(VCU_UPSHIFT, g)),
-        down: std::array::from_fn(|g| at(VCU_DOWNSHIFT, g)),
-        limit: mem.f32(def + VCU_RPM_LIMIT),
-    }
+/// The SHF1 record after the step ([`rbr_step::read::shift_points`]).
+pub fn shift_points(runner: &rbr_step::runner::Runner) -> ShiftPoints {
+    rbr_step::read::shift_points(runner)
 }
 
 /// The tagged NSD1 record under NGP: the words NGP's sound patches read (`rbr_recording::sound::NgpSound`).
@@ -686,7 +620,7 @@ mod tests {
         let signal =
             DamperSignal { owner_id: 7, peak_velocity: 3.5, bump_velocity: 0.5, droop_velocity: -0.25, valid: 1 };
         let events = [(wheels[1] + WHEEL_STRUT, signal)];
-        let (words, velocity) = damper_frame(&mem, &events);
+        let (words, velocity) = rbr_step::read::damper_frame_mem(&mem, &events);
         assert_eq!(words[0], [11, 12, 13, 14, 15]);
         assert_eq!(velocity[0], 2.5);
         assert_eq!(words[1], [7, 3.5f32.to_bits(), 0.5f32.to_bits(), (-0.25f32).to_bits(), 1]);

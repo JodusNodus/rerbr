@@ -640,7 +640,7 @@ impl<'a> Live<'a> {
                 track: &self.track,
                 control: &self.control,
             };
-            telemetry.send(self.playback.runner.image(), &self.game, driving, &frame);
+            telemetry.send(&self.playback.runner, &self.game, driving, &frame);
         }
         Ok(substeps)
     }
@@ -667,9 +667,9 @@ impl<'a> Live<'a> {
             })
         };
         self.playback.runner.reset_strut_dampers(struts);
-        let dampers = damper_frame(self.playback.runner.image(), &self.playback.runner.take_damper_signals());
+        let dampers = damper_frame(&self.playback.runner, &self.playback.runner.take_damper_signals());
         self.last = Picture::of(
-            self.playback.runner.image(),
+            &self.playback.runner,
             race_hud(race_clock, self.penalties),
             &splits,
             self.stage.interactive_handle_end,

@@ -476,6 +476,136 @@ pub fn rev_limit(runner: &Runner) -> f32 {
     rbr_physics::vcu::layout::def(mem, vcu).rpm_limit * std::f32::consts::PI / 30.0
 }
 
+/// SND1's damper words and strut velocities for a frame: each wheel's emitted
+/// damper payload, falling back to its image words for a strut with no event.
+/// Lowers once (same value as the previous `damper_frame` on the lowered image).
+pub fn damper_frame(
+    runner: &Runner,
+    events: &[(u32, rbr_physics::spring_damper::DamperSignal)],
+) -> ([[u32; rbr_recording::sound::DAMPER_WORDS]; 4], [f32; 4]) {
+    damper_frame_mem(runner.image(), events)
+}
+
+/// The damper frame from its image, for the standalone's tests (which build a
+/// `Mem` directly). Production calls [`damper_frame`].
+pub fn damper_frame_mem(
+    mem: &rbr_physics::mem::Mem,
+    events: &[(u32, rbr_physics::spring_damper::DamperSignal)],
+) -> ([[u32; rbr_recording::sound::DAMPER_WORDS]; 4], [f32; 4]) {
+    use rbr_physics::car_body::layout::wheel_list_at;
+    use rbr_recording::sound::{DAMPER_WORDS, WHEEL_DAMPER_SIGNAL, WHEEL_STRUT, WHEEL_STRUT_VELOCITY};
+    let car = mem.u32(CAR_PTR);
+    let wheel_at = |k: usize| mem.u32(wheel_list_at(car, k as u32));
+    let by_strut = |k: usize| {
+        let wheel = wheel_at(k);
+        events
+            .iter()
+            .find(|&&(strut, _)| strut == wheel + WHEEL_STRUT)
+            .map(|&(_, signal)| signal)
+    };
+    let words = std::array::from_fn(|k| match by_strut(k) {
+        Some(signal) => [
+            signal.owner_id,
+            signal.peak_velocity.to_bits(),
+            signal.bump_velocity.to_bits(),
+            signal.droop_velocity.to_bits(),
+            signal.valid as u32,
+        ],
+        None => {
+            let wheel = wheel_at(k);
+            if wheel == 0 {
+                [0; DAMPER_WORDS]
+            } else {
+                std::array::from_fn(|i| mem.u32(wheel + WHEEL_DAMPER_SIGNAL + 4 * i as u32))
+            }
+        }
+    });
+    let velocity = std::array::from_fn(|k| match by_strut(k) {
+        Some(signal) => signal.peak_velocity,
+        None => mem.f32(wheel_at(k) + WHEEL_STRUT_VELOCITY),
+    });
+    (words, velocity)
+}
+
+/// The gear the HUD shows: the drive state's gear. Lowers once.
+pub fn hud_gear(runner: &Runner) -> u32 {
+    use rbr_physics::engine_driveline::layout::{DriveObjects, DriveState};
+    let mem = runner.image();
+    let car = mem.u32(CAR_PTR);
+    let drive = rbr_physics::car_body::layout::drive_at(car);
+    let state = DriveObjects::at(mem, drive).state;
+    DriveState::load(mem, state).gear as u32
+}
+
+/// The SHF1 record's shift points and rev limit: the VCU definition's
+/// up/down shifts and `RPMLimit`. Lowers once.
+pub fn shift_points(runner: &Runner) -> rbr_recording::shift::ShiftPoints {
+    let mem = runner.image();
+    let car = mem.u32(CAR_PTR);
+    let def = mem.u32(rbr_physics::car_body::layout::scratch_at(car));
+    let lifted = rbr_physics::vcu::layout::def(mem, def);
+    rbr_recording::shift::ShiftPoints {
+        up: lifted.gear_upshift_rpm,
+        down: lifted.gear_downshift_rpm,
+        limit: lifted.rpm_limit,
+    }
+}
+
+/// Each wheel's tyre temperatures and wear for the HUD (TYR1), from the
+/// tyre's frame after the step; zeros for a wheel not built. Lowers once.
+pub fn tyre_temperatures(runner: &Runner) -> [rbr_recording::tyre::Tyre; 4] {
+    use rbr_physics::car_body::layout::wheel_list_at;
+    use rbr_physics::tyre::layout::frame_of;
+    use rbr_physics::wheel::layout::TYRE_SCRATCH;
+    let mem = runner.image();
+    let car = mem.u32(CAR_PTR);
+    std::array::from_fn(|k| {
+        let wheel = mem.u32(wheel_list_at(car, k as u32));
+        if wheel == 0 {
+            return rbr_recording::tyre::Tyre::default();
+        }
+        let scratch = wheel + TYRE_SCRATCH;
+        // Built check as before: the scratch's pointers are non-zero.
+        let built = [0x10u32, 0x14, 0x410, 0x414]
+            .iter()
+            .all(|at| mem.try_read(scratch + at, 4).is_some_and(|b| b != [0; 4]));
+        if !built {
+            return rbr_recording::tyre::Tyre::default();
+        }
+        let frame = frame_of(mem, scratch);
+        let (state, setup) = (&frame.state, &frame.setup);
+        let (axis, friction) = (&setup.temperature_axis, &setup.rubber_friction_by_temperature);
+        let best = (0..friction.count() as i32)
+            .max_by(|a, b| friction.at(*a).unwrap_or(0.0).total_cmp(&friction.at(*b).unwrap_or(0.0)));
+        rbr_recording::tyre::Tyre {
+            surface: state.surface_temperature.iter().sum::<f32>()
+                / state.surface_temperature.len() as f32,
+            tread: state.tread_temperature,
+            grip: frame.scratch.temperature_grip,
+            optimum: best.and_then(|i| axis.at(i)).unwrap_or(0.0),
+            wear: frame.scratch.wear.iter().sum::<f32>() / frame.scratch.wear.len() as f32,
+        }
+    })
+}
+
+/// Each wheel's tyre `HubOffset`, 0 for a wheel not built. Lowers once.
+pub fn hub_offsets(runner: &Runner) -> [f32; 4] {
+    use rbr_physics::car_body::layout::wheel_list_at;
+    let mem = runner.image();
+    let car = mem.u32(CAR_PTR);
+    std::array::from_fn(|k| {
+        let wheel = mem.u32(wheel_list_at(car, k as u32));
+        if wheel == 0 {
+            return 0.0;
+        }
+        let tail = mem.u32(wheel + rbr_physics::wheel::layout::TYRE_DEF);
+        if tail == 0 {
+            return 0.0;
+        }
+        mem.f32(tail + rbr_physics::wheel::layout::TYRE_DEF_HUB_OFFSET)
+    })
+}
+
 /// The car's damage handler address, via the layout helper (no new offset).
 fn damage_handler(mem: &rbr_physics::mem::Mem, car: u32) -> u32 {
     use rbr_physics::car_body::layout::DAMAGE_HANDLER;

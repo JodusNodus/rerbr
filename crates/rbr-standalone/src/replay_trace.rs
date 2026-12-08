@@ -79,7 +79,7 @@ impl ReplayTrace {
             word(2),
             word(3),
             word(4),
-            crate::live::hud_gear(mem),
+            crate::live::hud_gear(live.runner()),
             read_f32(car, DRIVELINE_OFFSET).unwrap_or(f32::NAN),
             card.last,
         );

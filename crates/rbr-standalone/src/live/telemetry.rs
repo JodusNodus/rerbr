@@ -225,7 +225,8 @@ pub struct Frame<'a> {
 }
 
 /// The packet after a frame's step, the `total_steps`th driving step.
-pub fn packet(mem: &Mem, game: &Game, frame: &Frame, total_steps: u32) -> Packet {
+pub fn packet(runner: &rbr_step::runner::Runner, game: &Game, frame: &Frame, total_steps: u32) -> Packet {
+    let mem = runner.image();
     let car = mem.u32(CAR_PTR);
     let word = |k: usize| f32::from_le_bytes(frame.control[4 * k..4 * k + 4].try_into().unwrap());
     let parameter = mem.f32(car + CAR_DRIVELINE_PARAMETER);
@@ -236,7 +237,7 @@ pub fn packet(mem: &Mem, game: &Game, frame: &Frame, total_steps: u32) -> Packet
         .zip(key(rbr_formats::markers::TAG_FINISH))
         .map(|(x, finish)| finish - x - key(rbr_formats::markers::TAG_START).unwrap_or(0.0));
     let drive_state = mem.u32(car + CAR_DRIVE + DRIVE_STATE);
-    let gear = match hud_gear(mem) {
+    let gear = match hud_gear(runner) {
         GEAR_UNSET => GEAR_UNSET_SHOWN,
         gear => gear as i32,
     };
@@ -406,9 +407,9 @@ impl Telemetry {
     }
 
     /// After a frame of `driving` driving steps: its packet.
-    pub fn send(&mut self, mem: &Mem, game: &Game, driving: u32, frame: &Frame) {
+    pub fn send(&mut self, runner: &rbr_step::runner::Runner, game: &Game, driving: u32, frame: &Frame) {
         self.steps += driving;
-        let bytes = packet(mem, game, frame, self.steps).to_bytes();
+        let bytes = packet(runner, game, frame, self.steps).to_bytes();
         match self.socket.send_to(&bytes, self.to) {
             Ok(_) => self.failing = false,
             Err(e) if !self.failing => {
