@@ -436,11 +436,11 @@ impl Capture {
     }
 
     /// The packet after a driving step, stamped with the driving time in place of an arrival's.
-    pub fn write(&mut self, mem: &Mem, game: &Game, frame: &Frame) -> Result<(), String> {
+    pub fn write(&mut self, runner: &rbr_step::runner::Runner, game: &Game, frame: &Frame) -> Result<(), String> {
         use std::io::Write;
         self.steps += 1;
         let at = f64::from(self.steps) * f64::from(rbr_recording::STEP_SECONDS);
-        let bytes = packet(mem, game, frame, self.steps).to_bytes();
+        let bytes = packet(runner, game, frame, self.steps).to_bytes();
         self.file.write_all(&at.to_le_bytes()).and_then(|()| self.file.write_all(&bytes)).map_err(|e| e.to_string())
     }
 

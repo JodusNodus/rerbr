@@ -444,7 +444,7 @@ pub fn run(
                 track: &stage.track_values,
                 control: &frame.control,
             };
-            telemetry.write(mem, &game, &packet)?;
+            telemetry.write(&playback.runner, &game, &packet)?;
         }
         let diff = compare.diff(mem, frame);
         out.pointers += diff.pointers;
