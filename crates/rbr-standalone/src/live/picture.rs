@@ -9,8 +9,6 @@ use rbr_gameplay::game::Game;
 use rbr_gameplay::markers::{self, MarkerEvent, MarkerTicker, PaceCallout, FIRED};
 use rbr_gameplay::race_clock::RaceClock;
 use rbr_gameplay::result::Outcome;
-use rbr_physics::car_body::store::CarStore;
-use rbr_physics::entities::store::HingeStore;
 use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::layout as physics_layout;
 use rbr_physics::rigid_body::layout::Body;
@@ -157,7 +155,7 @@ impl Picture {
             tyres: particles::record(tyres),
             events: particles::events_record(&[]),
             detached: detached_parts(mem, detach),
-            doors: door_angles(mem),
+            doors: door_angles(&rbr_step::read::door_angles(runner)),
             splits: splits.to_bytes(),
             steering: Steering {
                 force: rbr_step::read::picture_steering_force(runner),
@@ -475,18 +473,11 @@ pub fn detached_parts(mem: &Mem, detach: &[(u32, u32)]) -> Vec<u8> {
     detach::to_bytes(&poses)
 }
 
-/// The doors' hinge angles (`rbr_recording::detach::DOR1`): each attached door (the hinged bodies in the car's
-/// slots 0 and 1 whose slot is still set) with its hinge angle (`HingeStore::hinge_angle`, +0x3FC). The viewer
-/// hangs the doors by these; a detached door leaves this record and is drawn by its DET1 body.
-pub fn door_angles(mem: &Mem) -> Vec<u8> {
-    let car = mem.u32(CAR_PTR);
-    let angles: Vec<DoorAngle> = (0..2)
-        .filter_map(|i| {
-            let body = mem.hinged_body(car, i);
-            (body != 0).then(|| DoorAngle { part: i, angle: mem.hinge_angle(body) })
-        })
-        .collect();
-    detach::door_angles_to_bytes(&angles)
+/// The doors' hinge angles (`rbr_recording::detach::DOR1`) from [`rbr_step::read::door_angles`]:
+/// each attached door (the hinged bodies in the car's slots 0 and 1) with its hinge angle.
+/// The viewer hangs the doors by these; a detached door leaves this record and is drawn by its DET1 body.
+pub fn door_angles(angles: &[DoorAngle]) -> Vec<u8> {
+    detach::door_angles_to_bytes(angles)
 }
 
 /// The tyre payloads of a frame of several steps: each wheel's last, in emit order. The viewer's emitters take one

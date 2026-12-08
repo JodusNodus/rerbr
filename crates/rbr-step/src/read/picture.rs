@@ -1,5 +1,21 @@
 use crate::runner::{Runner, CAR_PTR};
 
+/// The doors' hinge angles for DOR1, in the image's units: each attached door
+/// (the hinged bodies in the car's slots 0 and 1) with its hinge angle.
+/// Lowers once, as the picture did (`Runner::image`).
+pub fn door_angles(runner: &Runner) -> Vec<rbr_recording::detach::DoorAngle> {
+    use rbr_physics::car_body::store::CarStore;
+    use rbr_physics::entities::store::HingeStore;
+    let mem = runner.image();
+    let car = mem.u32(CAR_PTR);
+    (0..2)
+        .filter_map(|i| {
+            let body = mem.hinged_body(car, i);
+            (body != 0).then(|| rbr_recording::detach::DoorAngle { part: i, angle: mem.hinge_angle(body) })
+        })
+        .collect()
+}
+
 /// The car's damage handler address, via the layout helper (no new offset).
 fn damage_handler(mem: &rbr_physics::mem::Mem, car: u32) -> u32 {
     use rbr_physics::car_body::layout::DAMAGE_HANDLER;
