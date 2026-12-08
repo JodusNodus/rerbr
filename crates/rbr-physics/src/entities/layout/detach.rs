@@ -34,12 +34,7 @@ pub trait ImpulseCalls {
 /// breaks the hinge (the link cleared, the body cleared from the car and excluded from it). Host calls and local buffers
 /// use the original's aligned frame base, which is `(entry_esp - 4) & !0xf`. On the solids' store: the hinge rate and
 /// the hinge point are the body's held words.
-pub fn apply_impulse_owned<S: SolidWords>(
-    mem: &mut S,
-    this: u32,
-    args: [u32; 8],
-    calls: &mut impl ImpulseCalls,
-) {
+pub fn apply_impulse_owned<S: SolidWords>(mem: &mut S, this: u32, args: [u32; 8], calls: &mut impl ImpulseCalls) {
     let load = |mem: &S, at: u32| Vec4::from(mem.words::<4>(at).map(f32::from_bits));
     let car = mem.u32(this + 0x3d0);
     let def = mem.u32(this + 0x34);
@@ -135,11 +130,7 @@ pub fn pose_to_world<S: SolidWords>(mem: &mut S, this: u32, calls: &mut impl Pos
     let car = mem.word(this + HINGE_OWNER);
     store4(mem, this + BODY_POSITION, calls.compose_a(car, this + BODY_POSITION, walker));
     let car = mem.word(this + HINGE_OWNER);
-    store4(
-        mem,
-        this + BODY_ORIENTATION,
-        calls.quat_mul_da60(car + BODY_ORIENTATION, this + BODY_ORIENTATION),
-    );
+    store4(mem, this + BODY_ORIENTATION, calls.quat_mul_da60(car + BODY_ORIENTATION, this + BODY_ORIENTATION));
     let pos = mem.words::<4>(this + BODY_POSITION);
     mem.set_words4(this + BODY_START_POSITION, pos);
     let orient = mem.words::<4>(this + BODY_ORIENTATION);
@@ -261,10 +252,8 @@ fn world_velocities<S: SolidWords>(mem: &mut S, this: u32, calls: &mut impl Deta
         let car = mem.word(this + HINGE_OWNER);
         let lanes = [world.x.to_bits(), world.y.to_bits(), world.z.to_bits()];
         for k in 0..3u32 {
-            let lane = hinge_detach::world_lane(
-                f32::from_bits(mem.word(car + at + 4 * k)),
-                f32::from_bits(lanes[k as usize]),
-            );
+            let lane =
+                hinge_detach::world_lane(f32::from_bits(mem.word(car + at + 4 * k)), f32::from_bits(lanes[k as usize]));
             mem.set_word(this + at + 4 * k, lane.to_bits());
         }
     }
