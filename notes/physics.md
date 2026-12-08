@@ -196,6 +196,11 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
   for the fallbacks. The tyre step reads the sticking load at its out address (`+0x2c`), so the impl zeroes it first
   (dropping the zero diverges, drive2/5 step 18959). `edge_forces` leaves its torque argument as given. A fourth
   lane the original takes from an unwritten stack word is 0.0 (`RESIDUE`).
+- The entities' placement-only calls take values: `CollideHost`'s transform, grid source, event alloc and report
+  (the impl holds the `CollideInit` frame), the detach's pose, slots, accumulators, unlink, walker marks, cell,
+  state and car-clear calls (the impl holds the detach frame), the impulse's car clear and exclusion, `Clear480`'s
+  detach, the dummy's group build and the cloth's element constructor; the fence post/span and pool splits name
+  each depth (`build_first/next_post`, `*_post`/`*_span`, per-pool allocators). Frame-address calls keep `sp`.
 - Typed allocations go through the stand-in allocator (`runner/heap.rs`: placement and log).
 
 ### Typed storage
