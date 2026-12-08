@@ -51,11 +51,17 @@ pub fn car_impulse<S: CarStore>(mem: &mut S, car: u32, args: [u32; 8], frame: u3
     calls.solid_impulse(frame - IMPULSE_SOLID_SP_BELOW, car, [a, b, mem.u32(f1), mem.u32(f2), e, f, args[6], args[7]]);
 }
 
-/// The native calls `CCar::Collide6000` makes: the car's grid (its vtable slot 0x118, `target`), and
-/// `E37GridOps::EdgeEdge` (0x4f8280) on that grid with its six stack arguments in the original's order.
+/// The native calls `CCar::Collide6000` makes: the car's grid (its vtable slot 0x118, `target`) and
+/// `E37GridOps::EdgeEdge` (0x4f8280) on that grid with the scaled direction and the origin staged in the frame's
+/// slots. The impl holds the probe's frame; the grid and the edge enter 28 bytes below its body, and the hits' grid
+/// 4 bytes below it.
 pub trait EdgeProbeCalls {
-    fn grid(&mut self, sp: u32, car: u32, target: u32) -> u32;
-    fn edge_edge(&mut self, sp: u32, grid: u32, args: [u32; 6]) -> u32;
+    /// The car's grid for the probe.
+    fn probe_grid(&mut self, car: u32) -> u32;
+    /// `E37GridOps::EdgeEdge` on the grid with the scaled direction and the origin: nonzero on a hit.
+    fn edge_edge(&mut self, grid: u32, dir: Vec4, origin: Vec4) -> u32;
+    /// The car's grid again for the hits.
+    fn hits_grid(&mut self, car: u32) -> u32;
     /// The grid's two sample bytes (+0x688, +0x689), read and cleared: the collision's (typed over a step).
     fn take_grid_hits(&mut self, mem: &mut Mem, grid: u32) -> [u8; 2] {
         let hits = [mem.u8(grid + 0x688), mem.u8(grid + 0x689)];
@@ -65,38 +71,25 @@ pub trait EdgeProbeCalls {
     }
 }
 
-/// `CCar::Collide6000` (0x4e6000, thiscall, `ret 0xc`): the edge probe along `a`, scaled to length 10 (cleared below
-/// 0.001), from the point (0, 0, 0.35) on the grid. On a hit `c` and `b` take the grid's flags at +0x689 and +0x688 and
-/// those flags are cleared; otherwise both are zero. The locals are at the original's body esp: the frame is aligned
-/// down to 16 bytes, then 0x58 and two saved registers sit below it.
+/// `CCar::Collide6000` (0x4e6000, thiscall, `ret 0xc`): the edge probe along `dir`, scaled to length 10 (cleared below
+/// 0.001), from the point (0, 0, 0.35) on the grid. Returns the grid's flags at +0x689 and +0x688 (in that order, the
+/// words for `c` and `b`), cleared on a hit, else two zeros.
 pub fn edge_probe<S: CarStore>(
     mem: &mut S,
     car: u32,
-    a: u32,
-    b: u32,
-    c: u32,
-    frame: u32,
+    dir: Vec4,
     calls: &mut impl EdgeProbeCalls,
-) {
-    let body = ((frame - 4) & !0xf) - 0x60;
-    let v40 = body + 0x30;
-    let v50 = body + 0x20;
-    let len = Vec3::load(mem, a).length3();
-    let scaled = if len <= 0.001 { Vec4::default() } else { Vec4::load(mem, a).scale(10.0 / len) };
-    scaled.store(mem, v40);
-    (Vec4 { z: 0.35, ..Vec4::default() }).store(mem, v50);
-    let target = mem.u32(mem.u32(car) + 0x118);
-    // The original pushes the six EdgeEdge arguments before its grid call, so both calls enter at `body - 28`.
-    let args = [v40, v50, body + 0x50, body + 0x1c, body + 0x40, body + 0x18];
-    let grid = calls.grid(body - 28, car, target);
-    if calls.edge_edge(body - 28, grid, args) != 0 {
-        let grid = calls.grid(body - 4, car, target);
+) -> [u32; 2] {
+    let len = dir.length3();
+    let scaled = if len <= 0.001 { Vec4::default() } else { dir.scale(10.0 / len) };
+    let origin = Vec4 { z: 0.35, ..Vec4::default() };
+    let grid = calls.probe_grid(car);
+    if calls.edge_edge(grid, scaled, origin) != 0 {
+        let grid = calls.hits_grid(car);
         let [first, second] = calls.take_grid_hits(mem.mem_mut(), grid);
-        mem.set_u32(c, u32::from(second));
-        mem.set_u32(b, u32::from(first));
+        [u32::from(second), u32::from(first)]
     } else {
-        mem.set_u32(c, 0);
-        mem.set_u32(b, 0);
+        [0, 0]
     }
 }
 
