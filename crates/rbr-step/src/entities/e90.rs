@@ -7,19 +7,21 @@ use rbr_physics::mem::Mem;
 use crate::enter;
 use crate::{Ctx, Decline, Host, Regs, Return};
 
+/// The group build's entry frame, which places the calls but `build_post`.
 struct E90BuildHost<'a> {
     host: &'a dyn Host,
     mem: Mem,
+    frame: u32,
 }
 
 impl rbr_physics::entities::layout::FenceGroupCalls for E90BuildHost<'_> {
-    fn allocate(&mut self, sp: u32, size: u32) -> u32 {
-        self.host.call_at(sp, 0x70bec2, 0, &[size]).eax
+    fn allocate(&mut self, size: u32) -> u32 {
+        self.host.call_at(self.frame - 0x28, 0x70bec2, 0, &[size]).eax
     }
 
     /// `E90SegPool::Init` (0x601270).
-    fn init(&mut self, sp: u32, pool: u32, count: u32, mem: u32) -> u32 {
-        let esp = enter(self.host, &mut self.mem, sp, &[count, mem]);
+    fn init(&mut self, pool: u32, count: u32, mem: u32) -> u32 {
+        let esp = enter(self.host, &mut self.mem, self.frame - 0x2c, &[count, mem]);
         layout::init_segment_pool(&mut self.mem, pool, count, mem, esp, &mut E90SegPoolHost(self.host))
     }
 
@@ -31,8 +33,8 @@ impl rbr_physics::entities::layout::FenceGroupCalls for E90BuildHost<'_> {
     }
 
     /// `CFenceHandler::BuildSpan` (0x6029b0).
-    fn build_span(&mut self, sp: u32, handler: u32, span: u32, prev: u32, post: u32, dummy: u32, mem: u32) -> u32 {
-        let esp = enter(self.host, &mut self.mem, sp, &[span, prev, post, dummy, mem]);
+    fn build_span(&mut self, handler: u32, span: u32, prev: u32, post: u32, dummy: u32, mem: u32) -> u32 {
+        let esp = enter(self.host, &mut self.mem, self.frame - 0x40, &[span, prev, post, dummy, mem]);
         let mut calls = E90SegmentHost { host: self.host, mem: self.mem.clone() };
         layout::build_fence_span(&mut self.mem, handler, span, prev, post, dummy, mem, esp, &mut calls)
     }
@@ -144,7 +146,7 @@ impl rbr_physics::entities::layout::FenceSegmentCalls for E90SegmentHost<'_> {
 /// placement; the group loop and its segment/dummy links run through the typed layout port.
 pub(super) fn build(host: &dyn Host, mem: &mut Mem, sp: u32, group: u32) {
     let esp = enter(host, mem, sp, &[]);
-    layout::build_fence_group(mem, group, esp, &mut E90BuildHost { host, mem: mem.clone() });
+    layout::build_fence_group(mem, group, esp, &mut E90BuildHost { host, mem: mem.clone(), frame: esp });
 }
 
 /// The D3DX normalise is a leaf called with exactly its words: run here as a run counted.
