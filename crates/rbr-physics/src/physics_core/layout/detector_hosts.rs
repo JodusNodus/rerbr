@@ -106,6 +106,12 @@ pub trait DetectorHost {
     fn detect_giant(&mut self, spec: GiantSpec, node: u32);
     /// The giant detector on `entity`'s children, rebuilt from `spec`.
     fn walk_giant(&mut self, entity: u32, spec: GiantSpec);
+    /// The giant detector's two grid-ops fills and their box union, as values.
+    fn giant_boxes(&mut self, owner: u32, other: u32) -> (Vec4, Vec4);
+    /// Whether `other` overlaps the box `(lo, hi)` (the giant's union).
+    fn giant_overlaps(&mut self, other: u32, lo: Vec4, hi: Vec4) -> u32;
+    /// The giant detector's penetration response with its grid ops and `other`.
+    fn giant_pair_response(&mut self, owner: u32, other: u32, extra: u32) -> u32;
     /// `CPhysics::Visit470` (0x526390): the detector on the state's +0x470 list (the walls).
     fn visit_walls(&mut self, sp: u32, physics: u32, detector: u32);
     /// The probe kernel's tests of the entity at the cell node `node` (`kernel_collect`, whose frame is `frame`: the

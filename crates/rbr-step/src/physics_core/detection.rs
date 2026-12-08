@@ -177,6 +177,44 @@ impl DetectorHost for Detectors<'_> {
         self.host.call_at(sp, MIN_MAX, at, &[other, lo, hi]);
     }
 
+    fn giant_boxes(&mut self, owner: u32, other: u32) -> (Vec4, Vec4) {
+        let b = self.detector_frame();
+        let other_frame = self.second_transform(b - 4, other);
+        let frame = self.second_transform(b - 8, owner);
+        let grid = self.collision_grid(b - 0xc, owner);
+        self.grid_ops(b - 0x10, b + 0x6f0, grid, frame, other_frame);
+        let other_frame = self.transform(b - 4, other);
+        let frame = self.transform(b - 8, owner);
+        let grid = self.collision_grid(b - 0xc, owner);
+        self.grid_ops(b - 0x10, b + 0x40, grid, frame, other_frame);
+        self.min_max(b - 0x10, b + 0x6f0, b + 0x40, b + 0x30, b + 0x20);
+        (Vec4::load(&self.mem, b + 0x30), Vec4::load(&self.mem, b + 0x20))
+    }
+
+    fn giant_overlaps(&mut self, other: u32, lo: Vec4, hi: Vec4) -> u32 {
+        let b = self.detector_frame();
+        self.mem.set_f32(b + 0x30, lo.x);
+        self.mem.set_f32(b + 0x30 + 4, lo.y);
+        self.mem.set_f32(b + 0x30 + 8, lo.z);
+        self.mem.set_f32(b + 0x30 + 12, lo.w);
+        self.mem.set_f32(b + 0x20, hi.x);
+        self.mem.set_f32(b + 0x20 + 4, hi.y);
+        self.mem.set_f32(b + 0x20 + 8, hi.z);
+        self.mem.set_f32(b + 0x20 + 12, hi.w);
+        self.mem.set_u32(b + 0x10, b + 0x20);
+        self.mem.set_u32(b + 0x10 + 4, other);
+        self.mem.set_u32(b + 0x18, b + 0x30);
+        self.mem.set_u32(b + 0x18 + 4, other);
+        self.overlaps_box(b - 0xc, other, b + 0x18, b + 0x10)
+    }
+
+    fn giant_pair_response(&mut self, owner: u32, other: u32, extra: u32) -> u32 {
+        let b = self.detector_frame();
+        self.mem.set_u32(b + 0x18, b + 0x40);
+        self.mem.set_u32(b + 0x18 + 4, other);
+        self.pair_response(b - 0x10, owner, b + 0x18, other, extra)
+    }
+
     fn clear_ops(&mut self, which: GridOps) {
         let b = self.detector_frame();
         let at = match which {

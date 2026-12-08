@@ -70,9 +70,25 @@ impl DetectorHost for Script {
         self.d0_answer
     }
     fn body_pair_response(&mut self, sp: u32, entity: u32, args: [u32; 7]) {
-        let mut all = vec![entity];
-        all.extend_from_slice(&args);
-        self.call("d4", Some(sp), &all);
+        let mut args_ = vec![entity];
+        args_.extend_from_slice(&args);
+        self.call("d4", Some(sp), &args_);
+    }
+    fn giant_boxes(&mut self, owner: u32, other: u32) -> (Vec4, Vec4) {
+        self.call("boxes", None, &[owner, other]);
+        (Vec4 { x: -1.0, y: -1.0, z: -1.0, w: 0.0 }, Vec4 { x: 1.0, y: 1.0, z: 1.0, w: 0.0 })
+    }
+    fn giant_overlaps(&mut self, other: u32, lo: Vec4, hi: Vec4) -> u32 {
+        let mut args = vec![other];
+        for v in [lo, hi] {
+            args.extend([v.x.to_bits(), v.y.to_bits(), v.z.to_bits(), v.w.to_bits()]);
+        }
+        self.call("overlaps", None, &args);
+        1
+    }
+    fn giant_pair_response(&mut self, owner: u32, other: u32, extra: u32) -> u32 {
+        self.call("pair", None, &[owner, other, extra]);
+        self.d0_answer
     }
     fn child_gate(&mut self, entity: u32) -> u32 {
         self.call("80", None, &[entity]);
@@ -347,12 +363,12 @@ fn giant_detector_combines_the_box_and_responds() {
     block(&mut mem, grid, 0x700);
     let mut host = Script::new(grid);
     layout::giant_penetration_detect(&mut mem, &mut host, det, other, ENTRY);
-    let b = frame(0xda8);
-    assert_eq!(host.log.last().unwrap(), &("clear", None, vec![GridOps::GiantOldOps as u32]));
-    let d0 = host.log.iter().find(|c| c.0 == "d0").unwrap();
-    assert_eq!(d0, &("d0", Some(b - 0x10), vec![BODY, b + 0x18, other, 7]));
-    assert_eq!((mem.u32(b + 0x10), mem.u32(b + 0x14)), (b + 0x20, other));
-    assert_eq!((mem.u32(b + 0x18), mem.u32(b + 0x1c)), (b + 0x40, other));
+    assert_eq!(
+        host.names(),
+        ["118", "118", "excl", "110", "boxes", "overlaps", "pair", "clear", "clear"]
+    );
+    let pair = host.log.iter().find(|c| c.0 == "pair").unwrap();
+    assert_eq!(pair, &("pair", None, vec![BODY, other, 7]));
 }
 
 #[test]

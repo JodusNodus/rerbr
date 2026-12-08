@@ -91,16 +91,9 @@ fn store_pair(mem: &mut Mem, at: u32, first: u32, second: u32) -> u32 {
 
 /// `CL2GiganticPenetrationDetector::Vf04` (0x5242c0) on the detector at `this` (+4 its owner, +0x3c its word) with
 /// `other`; `entry` is its entry esp. The gates (not the owner itself, the owner's grid, `other`'s grid enabled, the
-/// owner's exclusion test, `other`'s slot 0x110), the grid ops of the two entities' frames (0x34 at +0x6f0, 0x30 at
-/// +0x40), their box (`MinMaxA` to +0x30 and +0x20, paired with `other` at +0x18 and +0x10), and on an overlap the
-/// owner's response with the pair (+0x18: the grid ops at +0x40 and `other`).
+/// owner's exclusion test, `other`'s slot 0x110), the grid ops of the two entities' frames and their box union as
+/// values, and on an overlap the owner's response with its grid ops and `other`.
 pub fn giant_penetration_detect(mem: &mut Mem, host: &mut impl DetectorHost, this: u32, other: u32, entry: u32) {
-    const PAIR_HI: u32 = 0x10;
-    const PAIR_LO: u32 = 0x18;
-    const HI: u32 = 0x20;
-    const LO: u32 = 0x30;
-    const OPS: u32 = 0x40;
-    const OLD_OPS: u32 = 0x6f0;
     let b = detector_frame(entry, GIANT_LOCALS);
     let owner = mem.u32(this + 4);
     if owner == other || host.collision_grid(b - 4, owner) == 0 {
@@ -110,24 +103,9 @@ pub fn giant_penetration_detect(mem: &mut Mem, host: &mut impl DetectorHost, thi
     if grid_disabled(mem, grid) || host.exclusion_test(owner, other) == 0 || host.grid_active(other) == 0 {
         return;
     }
-    let owner = mem.u32(this + 4);
-    let other_frame = host.second_transform(b - 4, other);
-    let frame = host.second_transform(b - 8, owner);
-    let grid = host.collision_grid(b - 0xc, owner);
-    host.grid_ops(b - 0x10, b + OLD_OPS, grid, frame, other_frame);
-    let owner = mem.u32(this + 4);
-    let other_frame = host.transform(b - 4, other);
-    let frame = host.transform(b - 8, owner);
-    let grid = host.collision_grid(b - 0xc, owner);
-    host.grid_ops(b - 0x10, b + OPS, grid, frame, other_frame);
-    host.min_max(b - 0x10, b + OLD_OPS, b + OPS, b + LO, b + HI);
-    let hi = store_pair(mem, b + PAIR_HI, b + HI, other);
-    let lo = store_pair(mem, b + PAIR_LO, b + LO, other);
-    if host.overlaps_box(b - 0xc, other, lo, hi) != 0 {
-        let extra = mem.u32(this + 0x3c);
-        let pair = store_pair(mem, b + PAIR_LO, b + OPS, other);
-        let owner = mem.u32(this + 4);
-        host.pair_response(b - 0x10, owner, pair, other, extra);
+    let (lo, hi) = host.giant_boxes(owner, other);
+    if host.giant_overlaps(other, lo, hi) != 0 {
+        host.giant_pair_response(owner, other, mem.u32(this + 0x3c));
     }
     host.clear_ops(GridOps::GiantOps);
     host.clear_ops(GridOps::GiantOldOps);
