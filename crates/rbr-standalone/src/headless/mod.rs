@@ -253,7 +253,7 @@ pub fn run(
     let dt = image_dt.unwrap_or(DT);
     let values = stage.track_values.clone();
     let mut game = Game::new(
-        Stage::quick_race(stage.number, stage.car).load_ready_with(load_substeps(playback.runner.image())),
+        Stage::quick_race(stage.number, stage.car).load_ready_with(load_substeps(&playback.runner)),
         Grid::from_settings(&Ini::parse("")),
         &stage.markers,
         values,

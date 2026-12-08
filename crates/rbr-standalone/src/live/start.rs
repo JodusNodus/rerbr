@@ -117,7 +117,7 @@ impl<'a> Live<'a> {
         eprintln!("rbr-standalone: boot built {}", built.join(", "));
         let dt = keeper_layout::max_time_step(playback.runner.image());
         let mut game = new_game(
-            Stage::quick_race(stage.number, stage.car).load_ready_with(load_substeps(playback.runner.image())),
+            Stage::quick_race(stage.number, stage.car).load_ready_with(load_substeps(&playback.runner)),
             stage,
             dt,
             settings,
