@@ -258,6 +258,8 @@ pub(super) fn decode(set: TextureSet, bytes: Vec<u8>) -> Option<Image> {
             let bytes = dds::with_mips(&bytes).unwrap_or(bytes);
             // Ours: the stored chain completed (the game keeps the 4 levels the files hold).
             let bytes = crate::upscale::with_block_mips(&bytes).unwrap_or(bytes);
+            // Ours: a defective mip tail repaired (Halenkovice's backdrop 1x1, transparent black).
+            let bytes = crate::upscale::repair_mip_tail(&bytes).unwrap_or(bytes);
             let readable = dds::parse(&bytes).is_ok();
             readable.then_some(Image::Dds(bytes))
         }

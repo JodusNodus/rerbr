@@ -2802,6 +2802,7 @@ fn ground_share(v: VertexOut) -> f32 {
 // The flat tiling stretches down a steep face into streaks, so it fades out there too: none on the photo panoramas
 // some stages stand upright round the stage in place of terrain (462 Odry, 138 RSI, 166 Hradek).
 const BACKDROP_DETAIL: f32 = 0.6;
+const BACKDROP_DETAIL_MAX: f32 = 1.6;
 const BACKDROP_TILES: vec2<f32> = vec2<f32>(12.0, 47.0);
 
 fn backdrop_detail(world: vec3<f32>) -> f32 {
@@ -2818,7 +2819,7 @@ fn backdrop_detail(world: vec3<f32>) -> f32 {
         let texel = textureSample(texture0, texture_sampler, world.xz / tile + vec2<f32>(0.37 * f32(i))).rgb;
         detail += 0.5 * shown * flat * (dot(texel, vec3<f32>(0.333)) / mean - 1.0);
     }
-    return max(1.0 + BACKDROP_DETAIL * detail, 0.2);
+    return clamp(1.0 + BACKDROP_DETAIL * detail, 0.2, BACKDROP_DETAIL_MAX);
 }
 
 // How much the sun's cascades and far layer cover `world`: 1 near the eye, fading out over the far layer's outer fifth
