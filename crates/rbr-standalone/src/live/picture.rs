@@ -18,7 +18,6 @@ use rbr_physics::ngp::{ffb, layout::car_init};
 use rbr_physics::physics_core::layout as physics_layout;
 use rbr_physics::rigid_body::layout::Body;
 use rbr_physics::spring_damper::DamperSignal;
-use rbr_physics::wheel::layout::{TYRE_DEF, TYRE_DEF_HUB_OFFSET, TYRE_SCRATCH};
 use rbr_recording::damage::{self, Damage};
 use rbr_recording::dash::{Dash, StackKey};
 use rbr_recording::detach::{self, DoorAngle, PartPose};
@@ -33,8 +32,7 @@ use rbr_recording::particles::{self, PAYLOAD_BYTES};
 use rbr_recording::pose;
 use rbr_recording::shift::ShiftPoints;
 use rbr_recording::sound::{
-    self, FmodBlock, NgpSound, Sound, TyreMax, CAR_ENGINE, CAR_WHEELS, DAMPER_WORDS, ENGINE_STATE, MODEL_ANTI_LAG,
-    WHEEL_STRUT, WHEEL_STRUT_VELOCITY,
+    self, FmodBlock, NgpSound, Sound, TyreMax, CAR_ENGINE, DAMPER_WORDS, ENGINE_STATE, MODEL_ANTI_LAG,
 };
 use rbr_recording::splits::{Split, Splits};
 use rbr_recording::tyre::{self, Tyre};
@@ -565,6 +563,7 @@ pub fn race_hud(clock: RaceClock, penalties: f32) -> RaceHud {
 mod tests {
     use super::*;
     use rbr_physics::spring_damper::DamperSignal;
+    use rbr_recording::sound::{CAR_WHEELS, WHEEL_STRUT, WHEEL_STRUT_VELOCITY};
 
     #[test]
     fn the_model_s_turbo_takes_the_turbo_words_in_the_1_02_sim_s_units() {

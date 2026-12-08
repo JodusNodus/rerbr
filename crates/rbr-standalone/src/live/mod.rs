@@ -78,7 +78,6 @@ use rbr_gameplay::markers::MarkerSettings;
 use rbr_gameplay::race_clock::RaceClock;
 use rbr_gameplay::stage::State;
 use rbr_gameplay::steering::Steering;
-use rbr_physics::car_body::layout::CarView;
 use rbr_physics::mem::Mem;
 use rbr_physics::store::typed::Typed;
 use rbr_recording::camera::{Camera, MODE_CHASE, MODE_START_ORBIT};
@@ -463,14 +462,7 @@ impl<'a> Live<'a> {
             };
             return crate::tyre_ffb::force(runner, tyres + texture);
         }
-        let mut mem = runner.unheld_image().clone();
-        let car = mem.u32(CAR_PTR);
-        let force = |mem: &mut Mem, t: Option<&Typed>| {
-            let view = CarView::new(mem, t.map(|t| &t.car.own), t.map(|t| &t.car.wheels));
-            let view = view.with_defs(t.map(|t| &t.defs)).with_solids(t.map(|t| &t.solids));
-            rbr_physics::car_body::steering_ffb::force(&view, car)
-        };
-        runner.with_held(|t| force(&mut mem, Some(t))).unwrap_or_else(|| force(&mut mem, None))
+        rbr_step::read::ngp_wheel_force(runner)
     }
 
     /// The start clock's time of day at the stage's start, s after midnight (`rbr_gameplay::weather::start_clock`); each

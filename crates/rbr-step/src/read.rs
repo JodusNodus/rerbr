@@ -468,6 +468,22 @@ pub fn gearbox(runner: &Runner) -> rbr_recording::gearbox::Gearbox {
     }
 }
 
+/// NGP's steering force after the frame, without lowering the held typed
+/// state: the car's store over the held state where held, else the unheld
+/// image's. Same value as the standalone's previous NGP `wheel_force` path.
+pub fn ngp_wheel_force(runner: &Runner) -> f32 {
+    use rbr_physics::car_body::layout::CarView;
+    use rbr_physics::store::typed::Typed;
+    let mut mem = runner.unheld_image().clone();
+    let car = mem.u32(CAR_PTR);
+    let force = |mem: &mut rbr_physics::mem::Mem, t: Option<&Typed>| {
+        let view = CarView::new(mem, t.map(|t| &t.car.own), t.map(|t| &t.car.wheels));
+        let view = view.with_defs(t.map(|t| &t.defs)).with_solids(t.map(|t| &t.solids));
+        rbr_physics::car_body::steering_ffb::force(&view, car)
+    };
+    runner.with_held(|t| force(&mut mem, Some(t))).unwrap_or_else(|| force(&mut mem, None))
+}
+
 /// The car's rev limit, rad/s (the VCU definition's `RPMLimit`). Lowers once.
 pub fn rev_limit(runner: &Runner) -> f32 {
     let mem = runner.image();
