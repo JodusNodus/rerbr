@@ -112,16 +112,20 @@ pub fn build_fence_group(mem: &mut Mem, group: u32, frame: u32, calls: &mut impl
 /// Calls made by `CFenceHandler::BuildPost` and `BuildSpan`. The stack offsets are relative to the helper's entry
 /// ESP; keeping them here lets the binding reproduce the original's call sites.
 pub trait FenceSegmentCalls {
+    /// The impl holds the post or span build's frame, which places the
+    /// single-depth calls (`bends_init` and `add_bend` run in the post only,
+    /// `pins_init` in the span only, `add_fixed` once in the post); the rest
+    /// keep `sp`.
     fn init(&mut self, sp: u32, segment: u32, dummy: u32);
     fn parts_init(&mut self, sp: u32, segment: u32, count: u32, mem: u32) -> u32;
     fn springs_init(&mut self, sp: u32, segment: u32, count: u32, mem: u32) -> u32;
-    fn bends_init(&mut self, sp: u32, segment: u32, count: u32, mem: u32) -> u32;
-    fn pins_init(&mut self, sp: u32, segment: u32, count: u32, mem: u32) -> u32;
+    fn bends_init(&mut self, segment: u32, count: u32, mem: u32) -> u32;
+    fn pins_init(&mut self, segment: u32, count: u32, mem: u32) -> u32;
     fn add_particle(&mut self, sp: u32, segment: u32, pos: u32, inv_mass: f32) -> u32;
     fn add_pin(&mut self, sp: u32, segment: u32, particle: u32);
     fn add_spring(&mut self, sp: u32, segment: u32, a: u32, b: u32, kind: u32, stiffness: f32) -> u32;
-    fn add_fixed(&mut self, sp: u32, segment: u32, spring: u32);
-    fn add_bend(&mut self, sp: u32, segment: u32, spring: u32, particle: u32);
+    fn add_fixed(&mut self, segment: u32, spring: u32);
+    fn add_bend(&mut self, segment: u32, spring: u32, particle: u32);
 }
 
 /// The CRT calls `E90SegPool::Init` makes when it owns its array: `operator new`, the `eh vector` constructor and
@@ -266,7 +270,7 @@ pub fn build_fence_post(
         mem.set_u8(post + 0x28, 0);
         mem.set_u32(post + 0x2c, 0);
     }
-    block = calls.bends_init(frame - 0x40, post + 0x30, layers.wrapping_mul(rows), block);
+    block = calls.bends_init(post + 0x30, layers.wrapping_mul(rows), block);
 
     reset_pool(mem, post + 0x40);
     mem.set_u32(post + 0x40, 0);
@@ -300,11 +304,11 @@ pub fn build_fence_post(
     let fixed_b = calls.add_particle(frame - 0x40, post, dummy + 0x6c, 0.0);
     calls.add_spring(frame - 0x48, post, top, fixed_a, 1, 0.1);
     let spring = calls.add_spring(frame - 0x48, post, top, fixed_b, 0, 1.0);
-    calls.add_fixed(frame - 0x3c, post, spring);
+    calls.add_fixed(post, spring);
     for layer in 0..layers {
         let parts = mem.u32(post + 0xc).wrapping_add(layer.wrapping_mul(rows).wrapping_mul(PARTICLE_SIZE));
         for row in 0..rows {
-            calls.add_bend(frame - 0x40, post, spring, parts.wrapping_add(row.wrapping_mul(PARTICLE_SIZE)));
+            calls.add_bend(post, spring, parts.wrapping_add(row.wrapping_mul(PARTICLE_SIZE)));
         }
     }
     let _ = handler;
@@ -345,7 +349,7 @@ pub fn build_fence_span(
     block = calls.springs_init(frame - 0xa8, span + 0x10, spring_count, block);
     reset_pool(mem, span + 0x20);
     reset_pool(mem, span + 0x30);
-    block = calls.pins_init(frame - 0xa8, span + 0x40, inner.wrapping_mul(layers).wrapping_mul(rows), block);
+    block = calls.pins_init(span + 0x40, inner.wrapping_mul(layers).wrapping_mul(rows), block);
 
     let step = 1.0f32 / (cols as f32 - 1.0f32);
     let dy = (mem.f32(mem.u32(dummy + 0x64) + 0x70) - mem.f32(dummy + 0x70)) * step;

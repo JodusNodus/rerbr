@@ -28,14 +28,14 @@ impl rbr_physics::entities::layout::FenceGroupCalls for E90BuildHost<'_> {
     /// `CFenceHandler::BuildPost` (0x602fe0).
     fn build_post(&mut self, sp: u32, handler: u32, segment: u32, dummies: u32, mem: u32) -> u32 {
         let esp = enter(self.host, &mut self.mem, sp, &[segment, dummies, mem]);
-        let mut calls = E90SegmentHost { host: self.host, mem: self.mem.clone() };
+        let mut calls = E90SegmentHost { host: self.host, mem: self.mem.clone(), frame: esp };
         layout::build_fence_post(&mut self.mem, handler, segment, dummies, mem, esp, &mut calls)
     }
 
     /// `CFenceHandler::BuildSpan` (0x6029b0).
     fn build_span(&mut self, handler: u32, span: u32, prev: u32, post: u32, dummy: u32, mem: u32) -> u32 {
         let esp = enter(self.host, &mut self.mem, self.frame - 0x40, &[span, prev, post, dummy, mem]);
-        let mut calls = E90SegmentHost { host: self.host, mem: self.mem.clone() };
+        let mut calls = E90SegmentHost { host: self.host, mem: self.mem.clone(), frame: esp };
         layout::build_fence_span(&mut self.mem, handler, span, prev, post, dummy, mem, esp, &mut calls)
     }
 }
@@ -83,9 +83,11 @@ pub(super) fn e90_seg_dtor_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Declin
 
 /// The pool and segment adders, `E90Seg::Init` and the pool inits are not leaves: they keep their calls. The adders are
 /// leaves called with exactly the words they pop, which the host runs without writing them: run here as a run counted.
+/// The post or span build's frame, which places the single-depth calls.
 struct E90SegmentHost<'a> {
     host: &'a dyn Host,
     mem: Mem,
+    frame: u32,
 }
 
 impl rbr_physics::entities::layout::FenceSegmentCalls for E90SegmentHost<'_> {
@@ -106,13 +108,13 @@ impl rbr_physics::entities::layout::FenceSegmentCalls for E90SegmentHost<'_> {
         layout::init_spring_table(&mut self.mem, segment, count, mem, esp, &mut E90PoolHost(self.host))
     }
 
-    fn bends_init(&mut self, sp: u32, segment: u32, count: u32, mem: u32) -> u32 {
-        let esp = enter(self.host, &mut self.mem, sp, &[count, mem]);
+    fn bends_init(&mut self, segment: u32, count: u32, mem: u32) -> u32 {
+        let esp = enter(self.host, &mut self.mem, self.frame - 0x40, &[count, mem]);
         layout::init_bend_pool(&mut self.mem, segment, count, mem, esp, &mut E90PoolHost(self.host))
     }
 
-    fn pins_init(&mut self, sp: u32, segment: u32, count: u32, mem: u32) -> u32 {
-        let esp = enter(self.host, &mut self.mem, sp, &[count, mem]);
+    fn pins_init(&mut self, segment: u32, count: u32, mem: u32) -> u32 {
+        let esp = enter(self.host, &mut self.mem, self.frame - 0xa8, &[count, mem]);
         layout::init_pin_pool(&mut self.mem, segment, count, mem, esp, &mut E90PoolHost(self.host))
     }
 
@@ -131,12 +133,12 @@ impl rbr_physics::entities::layout::FenceSegmentCalls for E90SegmentHost<'_> {
         layout::add_spring(&mut self.mem, segment, a, b, kind, stiffness)
     }
 
-    fn add_fixed(&mut self, _sp: u32, segment: u32, spring: u32) {
+    fn add_fixed(&mut self, segment: u32, spring: u32) {
         self.host.ran_direct();
         layout::add_fixed(&mut self.mem, segment, spring);
     }
 
-    fn add_bend(&mut self, _sp: u32, segment: u32, spring: u32, particle: u32) {
+    fn add_bend(&mut self, segment: u32, spring: u32, particle: u32) {
         self.host.ran_direct();
         layout::add_bend(&mut self.mem, segment, spring, particle);
     }
