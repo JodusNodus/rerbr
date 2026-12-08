@@ -1219,8 +1219,16 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
 - The shoulder strip under crowns is lit 1 + 0.4 x the section's litter (`road::shoulder_texture`; it tapers out under
   closed cover, so it shows in thin woods): at 1.4 it drew twice as light as its soil, a pale kerb along the lane at
   Theux 1345-1390 m once that lane was dark. Hand look there (`road-look.json`, the user's note 11, "should be more rugged
-  looking"; the video has a dark earth track with grass to its edges): broken asphalt under `soil` dirt 0.8 on both
-  sides, tint (0.82, 0.75, 0.66), crown 0.08, relief 1.5. Before it drew as pale clean concrete.
+  looking"; the video has a dark earth track with grass to its edges, Street View a grey gravelly lane): broken asphalt
+  under `soil` dirt 0.5 on both sides, tint (0.86, 0.8, 0.72), crown 0.08, relief 1.5. Before it drew as pale clean
+  concrete. Beside Street View from 2.5 m up: `mud` 0.5 and `gravel` 0.6 both drew a smooth tan path (their film hides
+  the cracks); `soil` at its first colour (0.105, 0.09, 0.066) a black outline either side, at 0.8 a band 0.35 m wide.
+  The soil kind is now (0.17, 0.14, 0.10) (`roaddirt::texture`).
+- At a mouth or a junction's paved ground the road texture's edge is flush (`build::FLUSH`, the verge stations' `paint`
+  off): every ribbon column outside 0.2 of the width takes that u. Only the chamfer's foot took it (0.14) while the
+  asphalt's own edge column kept its u, so with a pavement the soil stayed on the strip: a tan line 0.3 m wide between
+  the stage road and the junction's asphalt on both sides (Theux route 3837 m, the user's note 33 "weird joining of road
+  parts here"; gone in the piece's view beside Street View). The paved ground counts from 0.2 m outside the edge.
 - A broken lane's edge bites as a rough one's (`roadwear::BITES` 6 to 3; the user, Theux 1.53 km: "asphalt looks good, but
   the sides are too broken").
 - A side road has its own class's asphalt (`look::Look::side_key`): a main road the new variant, a service way or paved

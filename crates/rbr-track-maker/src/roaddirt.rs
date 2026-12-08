@@ -22,8 +22,9 @@ pub fn texture(kind: DirtKind, side: f64, strength: f64, seed: u64) -> Vec<u8> {
         // About 0.75x the road's rendered luma: the dirt layer takes the section's full gain while the road
         // texture is stored 2x with its light divided back, so the bytes sit well under the road's.
         DirtKind::Mud => ([0.27, 0.21, 0.14], 0.06),
-        // Wet soil and leaf mould: darker than the lane.
-        DirtKind::Soil => ([0.105, 0.09, 0.066], 0.03),
+        // Wet soil and leaf mould: darker than the lane. At (0.105, 0.09, 0.066) its closed band along the edge drew
+        // as a black outline, a kerb either side of the lane (Theux 1345-1390 m beside Street View).
+        DirtKind::Soil => ([0.17, 0.14, 0.10], 0.03),
         _ => ([0.26, 0.17, 0.08], 0.06),
     };
     let mut rgba = vec![0u8; (W * H * 4) as usize];

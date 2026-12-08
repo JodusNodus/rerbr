@@ -91,8 +91,11 @@ const VERGE_GRASS_NEAR: (f64, f64) = (0.9, 2.8);
 /// `VERGE_PATCH` m (noise), so the meadow's lime shows between them.
 const VERGE_BAND: (f64, f64) = (2.5, 5.);
 const VERGE_PATCH: f64 = 2.5;
-/// The share of the road's width its texture is taken inside the rim at a mouth or a gutter.
-const FLUSH: f32 = 0.14;
+/// The share of the road's width its texture is taken inside the rim at a mouth or a gutter: past the edge's soil where
+/// it lies wide (`roadwear::edge`: its reach and the wash, about 0.19). Every column outside it takes it, the asphalt's
+/// edge as well as the chamfer's foot: with the foot alone at 0.14 the soil stayed on the strip, a tan line 0.3 m wide
+/// between the road and a junction's asphalt (Theux route 3837 m).
+const FLUSH: f32 = 0.2;
 /// The ground's soil along the paved edge reaches [`verge::soil_reach`] times this (the ground's corners stand further
 /// apart than the picture's pixels, and the materials mix by height: the band draws narrower than its ramp).
 const EDGE_SOIL: f64 = 1.6;
@@ -2716,9 +2719,12 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         // Nor where a junction's own paved ground lies against the edge: past the mouth's few metres the stage road's
         // fringe and soil ran on between the two asphalts as a dark seam (Theux route 1860 m, round the hairpin).
         for st in &mut verge_stations {
-            for (k, extent) in [(0, st.left + 0.6), (1, -st.right - 0.6)] {
-                let p = [0, 1].map(|c| st.centre[c] + st.normal[c] * extent);
-                let paved = |r: &sideroads::Road| r.ground.as_ref().is_some_and(|g| g.covers(p[0], p[1]));
+            for (k, extent) in [(0, st.left), (1, -st.right)] {
+                // (0.2 m out as well: a junction's long flank tapers to a sliver along the edge, Theux route 3837 m)
+                let at = |out: f64| [0, 1].map(|c| st.centre[c] + st.normal[c] * (extent + out * extent.signum()));
+                let paved = |r: &sideroads::Road| {
+                    r.ground.as_ref().is_some_and(|g| [0.2, 0.6].iter().any(|&out| g.covers(at(out)[0], at(out)[1])))
+                };
                 if stubs.by_road.iter().any(paved) {
                     st.paint[k] = false;
                 }
@@ -2734,10 +2740,10 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         let mut c = *t;
         for k in 0..3 {
             let (p, u) = (c.pos[k], c.uv[k][0]);
-            let rim = u <= 1e-4 || u >= 1. - 1e-4;
+            let rim = !(FLUSH..=1. - FLUSH).contains(&u);
             let arc = || rbr_btb_writer::road::project(&road_line, [p[0], p[1], 0.]).0;
             if rim && !verge_stations.is_empty() && !verge::painted(&verge_stations, arc(), [p[0], p[1]]) {
-                c.uv[k][0] = if u < 0.5 { FLUSH } else { 1. - FLUSH };
+                c.uv[k][0] = u.clamp(FLUSH, 1. - FLUSH);
             }
         }
         c
