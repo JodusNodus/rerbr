@@ -160,7 +160,7 @@ impl EntityGates for Detector<'_> {
     }
 
     fn child_gate(&mut self, entity: u32) -> u32 {
-        self.slot(self.b - 4, entity, 0x80, &[])
+        crate::entities::dispatch::takes_part(self.host, &mut self.mem, entity)
     }
 
     fn exclusion_test(&mut self, entity: u32, other: u32) -> u32 {

@@ -6,6 +6,7 @@
 use crate::Binding;
 
 mod collide_init;
+pub(crate) mod dispatch;
 mod e90;
 mod entity_slots;
 mod frame;

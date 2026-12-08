@@ -196,7 +196,6 @@ const RAYCAST: u32 = 0x4E4960;
 const RAYCAST_MANAGER: u32 = 0x7C63C8;
 const SCRATCH_NOP_A: u32 = 0x536F70;
 const DRIVE_NOP3B0: u32 = 0x5043B0;
-const SLOT_S80: u32 = 0x80;
 const SLOT_S90: u32 = 0x90;
 const BODY_TEST_1920: u32 = 0x521920;
 const BODY_TEST_1940: u32 = 0x521940;
@@ -296,7 +295,7 @@ impl<S: CarStore> StepCalls<S> for Car<'_> {
     }
 
     fn hinged_active(&mut self, _mem: &mut S, wheel: u32) -> u32 {
-        self.slot(wheel, SLOT_S80, &[]).eax
+        crate::entities::dispatch::takes_part(self.host, &mut self.mem, wheel)
     }
 
     fn hinged_inactive_step(&mut self, _mem: &mut S, wheel: u32) {

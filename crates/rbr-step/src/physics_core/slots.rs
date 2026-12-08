@@ -91,6 +91,10 @@ pub(super) fn reg_wall(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let object = r.stack[0];
     let host = ctx.host;
     let eax = layout::register_entity(&mut ctx.mem, r.ecx, object, |mem, slot| {
+        // Slot 0x80 ("takes part") goes to the kind dispatch; slots 0x8c and 0x88 stay by address.
+        if slot == 0x80 {
+            return crate::entities::dispatch::takes_part(host, mem, object) != 0;
+        }
         let target = mem.u32(mem.u32(object) + slot);
         host.call_at(r.esp - 0xc, target, object, &[]).eax != 0
     });

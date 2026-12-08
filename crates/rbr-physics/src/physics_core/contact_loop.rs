@@ -2,9 +2,7 @@
 
 use super::contact::event_before_step_end;
 use super::detectors::{fraction_overshoots, step_fraction, window_bounds, window_left};
-use super::layout::collide_work::{
-    CollideStack, COLLIDE_NAME, COLLIDE_SAMPLES, COLLIDE_SAMPLE_SIZE, EVENT_SOLIDS_AT, TAKES_PART_SLOT,
-};
+use super::layout::collide_work::{CollideStack, COLLIDE_NAME, COLLIDE_SAMPLES, COLLIDE_SAMPLE_SIZE, EVENT_SOLIDS_AT};
 use super::layout::contact_walk::SolidHost;
 use super::layout::detector_hosts::CollideHost;
 use super::layout::{INIT_PASS_SLOT, POST_CONTACT_SLOT, SOLVER_POST_SLOT};
@@ -18,7 +16,7 @@ pub fn advance_contact_bodies<S: CoreStore>(store: &mut S, host: &mut impl Solid
     while event != 0 {
         for at in EVENT_SOLIDS_AT {
             let solid = store.event_solid(event, at);
-            if host.takes_part(store.node_slot(solid, TAKES_PART_SLOT), solid) != 0 && store.solid_advanced(solid) {
+            if host.takes_part(solid) != 0 && store.solid_advanced(solid) {
                 let sample = store.event_penetration(event);
                 host.back_step(solid, sample);
             }
@@ -40,7 +38,7 @@ pub fn advance_contact_bodies_remainder<S: CoreStore>(
         if event_before_step_end(store.event_penetration(event)) {
             for at in EVENT_SOLIDS_AT {
                 let solid = store.event_solid(event, at);
-                if host.takes_part(store.node_slot(solid, TAKES_PART_SLOT), solid) != 0 && store.solid_advanced(solid) {
+                if host.takes_part(solid) != 0 && store.solid_advanced(solid) {
                     host.advance_rest(solid, window);
                 }
             }

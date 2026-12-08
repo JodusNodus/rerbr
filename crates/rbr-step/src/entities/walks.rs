@@ -15,34 +15,34 @@ use rbr_physics::mem::Mem;
 
 use super::frame::{frame_hook_at, FrameOwner};
 use super::WALK_PRE_ORDER;
-use crate::rigid_body::{held_solids, solid_gate_direct};
+use crate::rigid_body::held_solids;
 use crate::{Ctx, Decline, Host, Regs, Return};
 use rbr_physics::rigid_body::layout::SolidWords;
 
 /// Where a walk's calls enter, below the binding's entry esp (the return address's slot), as the original's pushes put
-/// them: `gate` for each child's gate, `call` for the child's slot, `name` for the walk's own name call.
+/// them: `call` for the child's slot (the gate goes to the kind dispatch, with no call), `name` for the walk's own
+/// name call.
 #[derive(Clone, Copy)]
 struct Depths {
-    gate: u32,
     call: u32,
     name: u32,
 }
 
-const fn depths(gate: u32, call: u32, name: u32) -> Depths {
-    Depths { gate, call, name }
+const fn depths(call: u32, name: u32) -> Depths {
+    Depths { call, name }
 }
 
-const VF48_DEPTHS: Depths = depths(8, 8, 0);
-const VF5C_DEPTHS: Depths = depths(8, 8, 0);
-const VF64_DEPTHS: Depths = depths(8, 8, 0);
-const VF20_DEPTHS: Depths = depths(12, 16, 0);
-const VF58_DEPTHS: Depths = depths(12, 16, 0);
-const INTEGRATE_DEPTHS: Depths = depths(12, 16, 8);
-/// The pre-order walk: its gate, then the functor's slot 1 and the descent, each with its arguments pushed after the
-/// saved esi (or edi): the gate at entry-12, the calls at entry-16.
-const PRE_ORDER_DEPTHS: Depths = depths(12, 16, 0);
+const VF48_DEPTHS: Depths = depths(8, 0);
+const VF5C_DEPTHS: Depths = depths(8, 0);
+const VF64_DEPTHS: Depths = depths(8, 0);
+const VF20_DEPTHS: Depths = depths(16, 0);
+const VF58_DEPTHS: Depths = depths(16, 0);
+const INTEGRATE_DEPTHS: Depths = depths(16, 8);
+/// The pre-order walk: the functor's slot 1 and the descent, each with its arguments pushed after the saved esi
+/// (or edi): the calls at entry-16.
+const PRE_ORDER_DEPTHS: Depths = depths(16, 0);
 /// The name walk: the state's slot 17 at entry-28, then the pre-order walk of the children at entry-32.
-const NAME_DEPTHS: Depths = depths(0, 32, 28);
+const NAME_DEPTHS: Depths = depths(32, 28);
 /// The name walk's functor object: the original's frame holds it at entry-20 (vtable, then the callback).
 const NAME_FUNCTOR_AT: u32 = 20;
 
@@ -79,10 +79,7 @@ impl Children for Walk<'_> {
     }
 
     fn gated(&mut self, child: u32) -> bool {
-        let target = layout::vtable_target(&self.mem, child, 0x80);
-        solid_gate_direct(self.host, &mut self.mem, target, child)
-            .unwrap_or_else(|| self.host.call_at(self.at(self.depths.gate), target, child, &[]).eax)
-            != 0
+        super::dispatch::takes_part(self.host, &mut self.mem, child) != 0
     }
 }
 

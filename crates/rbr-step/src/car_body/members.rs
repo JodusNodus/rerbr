@@ -190,7 +190,7 @@ pub(super) fn car_vf40x(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 
 /// thiscall `()`: `CCarBody::Vf80x` returns 1.
 pub(super) fn body_vf80x(_ctx: &mut Ctx, _r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(1, 0))
+    Ok(Return::void(crate::entities::dispatch::car_body_takes_part(), 0))
 }
 
 /// thiscall `()`: `CCarBody::Vf40x`, `CBody::Vf40` (0x4e1120) and then the slot of the state at `+0xd0`.
