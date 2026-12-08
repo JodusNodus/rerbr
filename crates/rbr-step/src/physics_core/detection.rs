@@ -8,7 +8,7 @@ use rbr_physics::physics_core::layout;
 use rbr_physics::physics_core::layout::detect_calls::{self as detect, PenetrationHost};
 use rbr_physics::entities::layout::ROOT_IDENTITY;
 use rbr_physics::physics_core::layout::detector_hosts::{
-    BoxOut, CellOut, CollideHost, DetectorHost, GiantSpec, GridOps, KernelTest, L1CollL2, L1PenL2,
+    BoxOut, CellOut, CollideHost, DetectorHost, GiantSpec, GridOps, KernelTest, L1CollL2, L1DetectorSpec, L1PenL2,
 };
 
 use super::slots::vslot;
@@ -61,6 +61,16 @@ impl Detectors<'_> {
 }
 
 impl Detectors<'_> {
+    /// The penetration check's L1 detector at the entry's object slot, staged from `spec`.
+    fn stage_l1_detector(&mut self, spec: L1DetectorSpec) -> u32 {
+        let detector = self.entry - 0x10;
+        self.mem.set_u32(detector, L1_PEN_VTABLE);
+        self.mem.set_f32(detector + 4, 1.0);
+        self.mem.set_u32(detector + 8, spec.solver);
+        self.mem.set_u32(detector + 0xc, spec.state);
+        detector
+    }
+
     /// The giant detector at the frame's object slot, staged from `spec`.
     fn stage_giant(&mut self, spec: GiantSpec) -> u32 {
         let giant = self.detector_frame() + 0x40;
@@ -376,6 +386,22 @@ impl DetectorHost for Detectors<'_> {
         let b = self.detector_frame();
         crate::entities::walk_at(self.host, &self.mem, b - 0x18, node, crate::entities::EntityWalk::PreOrder(b + 0x18));
     }
+
+    fn detect_l1_detector(&mut self, spec: L1DetectorSpec, node: u32) {
+        let detector = self.stage_l1_detector(spec);
+        self.slot(self.entry - 0x1c, detector, 4, &[node]);
+    }
+
+    fn walk_l1_detector(&mut self, spec: L1DetectorSpec, node: u32) {
+        let detector = self.stage_l1_detector(spec);
+        crate::entities::walk_at(
+            self.host,
+            &self.mem,
+            self.entry - 0x1c,
+            node,
+            crate::entities::EntityWalk::PreOrder(detector),
+        );
+    }
 }
 
 impl CollideHost for Detectors<'_> {
@@ -442,6 +468,7 @@ const MIN_MAX: u32 = 0x4e0ae0;
 pub(super) const PENETRATION_CTOR: u32 = 0x5235b0;
 const GIANT_VTABLE: u32 = 0x0073_f5d0;
 const L2_VTABLE: u32 = 0x0073_f5a8;
+const L1_PEN_VTABLE: u32 = 0x0073_f5b4;
 const NOTIFY_FILTERED: u32 = 0x4e0080;
 pub(super) const VISIT_470: u32 = 0x526390;
 
@@ -504,7 +531,7 @@ pub(super) fn l1_collision_vf04(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decli
 /// thiscall `()`: `CPhysics::PenCheck`.
 pub(super) fn penetration_check(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let mut calls = Detectors::new(ctx, r.esp);
-    layout::penetration_check(&mut ctx.mem, &mut calls, r.ecx, r.esp);
+    layout::penetration_check(&mut ctx.mem, &mut calls, r.ecx);
     Ok(Return::void(0, 0))
 }
 

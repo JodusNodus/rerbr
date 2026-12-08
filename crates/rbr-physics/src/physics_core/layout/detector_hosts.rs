@@ -36,6 +36,13 @@ pub struct L1PenL2;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct L1CollL2;
 
+/// The penetration check's L1 detector, as values (name ours).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct L1DetectorSpec {
+    pub solver: u32,
+    pub state: u32,
+}
+
 /// The giant detector's frame-built object, as values (name ours).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GiantSpec {
@@ -126,6 +133,9 @@ pub trait DetectorHost {
     /// The L2 detector on `node` and on `node`'s children.
     fn detect_l2(&mut self, l2: L1CollL2, node: u32);
     fn walk_l2(&mut self, l2: L1CollL2, node: u32);
+    /// The penetration check's L1 detector on `node` and on `node`'s children, from `spec`.
+    fn detect_l1_detector(&mut self, spec: L1DetectorSpec, node: u32);
+    fn walk_l1_detector(&mut self, spec: L1DetectorSpec, node: u32);
     /// `CPhysics::Visit470` (0x526390): the detector on the state's +0x470 list (the walls).
     fn visit_walls(&mut self, sp: u32, physics: u32, detector: u32);
     /// The probe kernel's tests of the entity at the cell node `node` (`kernel_collect`, whose frame is `frame`: the

@@ -1,7 +1,9 @@
 //! The collision detectors (`CL1`/`CL2` detectors, `E46_Kernel5bd0`, `PenCheck`, `Visit470`, `Work6a70`) and the
 //! edge-sweep words they read and write.
 
-use super::detector_hosts::{BoxOut, CellOut, DetectorHost, GiantSpec, GridOps, KernelTest, L1CollL2};
+use super::detector_hosts::{
+    BoxOut, CellOut, DetectorHost, GiantSpec, GridOps, KernelTest, L1CollL2, L1DetectorSpec,
+};
 use super::globals::physics;
 use super::step_forward::{STEP_NODE_NEXT_AT, STEP_SCRATCH_AT, STEP_STATE_AT};
 use super::vectors::{set_vec3s, set_vec4s, vec3s};
@@ -60,7 +62,6 @@ pub(super) const STATE_BODIES_AT: u32 = 0x450;
 const STATE_WALLS_AT: u32 = 0x470;
 /// The detectors' vtables: `CL2GiganticPenetrationDetector`, `CL2PenetrationDetector` (its destructor stores it back),
 /// `E46L2Detector` and `E46L1PenDetector`.
-const L1_PEN_VTABLE: u32 = 0x0073_f5b4;
 /// The stack locals each detector's frame holds (its `LOCALS`, names ours).
 pub const GIANT_LOCALS: u32 = 0xda8;
 pub const L1PEN_LOCALS: u32 = 0x788;
@@ -465,17 +466,13 @@ pub fn l2_collision_detect(mem: &mut Mem, host: &mut impl DetectorHost, this: u3
 
 /// `CPhysics::PenCheck` (0x526cc0) on the physics at `this`; `entry` is its entry esp. An `E46L1PenDetector` at
 /// entry-0x10 (scale 1, the solver at the scratch's +0x10, the state) runs on each body of the state and on its children.
-pub fn penetration_check(mem: &mut Mem, host: &mut impl DetectorHost, this: u32, entry: u32) {
-    let detector = entry - 0x10;
+pub fn penetration_check(mem: &mut Mem, host: &mut impl DetectorHost, this: u32) {
     let state = mem.u32(this + STEP_STATE_AT);
-    mem.set_u32(detector, L1_PEN_VTABLE);
-    mem.set_f32(detector + 4, 1.0);
-    mem.set_u32(detector + 8, mem.u32(this + STEP_SCRATCH_AT) + 0x10);
-    mem.set_u32(detector + 0xc, state);
+    let spec = L1DetectorSpec { solver: mem.u32(this + STEP_SCRATCH_AT) + 0x10, state };
     let mut node = mem.u32(state + STATE_BODIES_AT);
     while node != 0 {
-        host.detect(entry - 0x1c, detector, node);
-        host.walk(entry - 0x1c, node, detector);
+        host.detect_l1_detector(spec, node);
+        host.walk_l1_detector(spec, node);
         node = mem.u32(node + STEP_NODE_NEXT_AT);
     }
 }

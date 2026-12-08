@@ -7,7 +7,7 @@ use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::detect::Xy;
 use rbr_physics::physics_core::detectors::{fraction_overshoots, probe_box, step_fraction};
 use rbr_physics::physics_core::layout::detector_hosts::{
-    BoxOut, CellOut, CollideHost, DetectorHost, GiantSpec, GridOps, L1CollL2, L1PenL2,
+    BoxOut, CellOut, CollideHost, DetectorHost, GiantSpec, GridOps, L1CollL2, L1DetectorSpec, L1PenL2,
 };
 use rbr_physics::physics_core::layout::{self, KernelArgs};
 
@@ -135,6 +135,12 @@ impl DetectorHost for Script {
     }
     fn walk(&mut self, sp: u32, entity: u32, detector: u32) {
         self.call("walk", Some(sp), &[entity, detector]);
+    }
+    fn detect_l1_detector(&mut self, spec: L1DetectorSpec, node: u32) {
+        self.call("detect", None, &[spec.solver, spec.state, node]);
+    }
+    fn walk_l1_detector(&mut self, spec: L1DetectorSpec, node: u32) {
+        self.call("walk", None, &[spec.solver, spec.state, node]);
     }
     fn detect_giant(&mut self, spec: GiantSpec, node: u32) {
         let mut args = spec_args(&spec);
@@ -299,15 +305,13 @@ fn kernel_box_is_the_difference_and_the_sum() {
 fn pen_check_runs_the_l1_detector_on_each_body() {
     let mut mem = world();
     let mut host = Script::new(0);
-    layout::penetration_check(&mut mem, &mut host, PHYSICS, ENTRY);
-    let det = ENTRY - 0x10;
-    assert_eq!(mem.u32(det), 0x0073_f5b4);
-    assert_eq!(mem.f32(det + 4), 1.0);
-    assert_eq!(mem.u32(det + 8), SCRATCH + 0x10);
-    assert_eq!(mem.u32(det + 0xc), STATE);
+    layout::penetration_check(&mut mem, &mut host, PHYSICS);
     assert_eq!(
         host.log,
-        vec![("detect", Some(ENTRY - 0x1c), vec![det, BODY]), ("walk", Some(ENTRY - 0x1c), vec![BODY, det]),]
+        vec![
+            ("detect", None, vec![SCRATCH + 0x10, STATE, BODY]),
+            ("walk", None, vec![SCRATCH + 0x10, STATE, BODY]),
+        ]
     );
 }
 
