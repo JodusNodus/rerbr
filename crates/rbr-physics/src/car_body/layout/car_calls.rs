@@ -354,22 +354,25 @@ const BASIS_WEIGHT: f32 = 0.4;
 const SAMPLE_SCALE: f32 = -0.261_799_4;
 
 /// The calls `CCar::Slot97` (the car's vtable slot 97, 0x4e5270) makes out of its own body: the car's slot 96
-/// (`CCar::Vf180`), entered at `sp`, with the output vector and the quaternion on the stack.
+/// (`CCar::Vf180`), with the output vector and the quaternion. The impl holds the pose's frame and stages them in its
+/// slots.
 pub trait RespawnPoseCalls<S = Mem> {
-    fn respawn_car(&mut self, mem: &mut S, sp: u32, car: u32, a: u32, b: u32);
+    fn respawn_car(&mut self, mem: &mut S, car: u32, out: Vec4, quat: Vec4);
 }
 
-/// The calls `CCar::Vf180` (the car's slot 96, 0x4e9660) makes out of its own body, each entered at `sp`: slot 17 of the
-/// object at +0xe0 (`0x529a50`, `rigid_body::rotation::refresh_rotation`), `CCar::Xform8130` (0x4e8130),
+/// The calls `CCar::Vf180` (the car's slot 96, 0x4e9660) makes out of its own body: slot 17 of the object at +0xe0
+/// (`0x529a50`, `rigid_body::rotation::refresh_rotation`), `CCar::Xform8130` (0x4e8130),
 /// `CSolid::E43ClearAcc` (0x529e60, the accumulators' clear), the car's slot 36 (`CSolid::E43Vf90` 0x52bf30, the solid's
-/// wake, `rigid_body::layout::solid_wake`), and the respawn emit (0x4e8830) on the signal manager's emitter with the 16-byte payload's address.
+/// wake, `rigid_body::layout::solid_wake`), and the respawn emit (0x4e8830) on the signal manager's emitter with the
+/// 16-byte payload. The impl holds the worker's frame and stages the composed vector and the payload in its slots.
 pub trait RespawnCalls<S = Mem> {
     /// Slot 17 (`0x529a50`) of the object at `car + 0xe0`, thiscall on that object.
-    fn refresh_rotation(&mut self, mem: &mut S, sp: u32, car: u32);
-    fn compose_body_into_world(&mut self, mem: &mut S, sp: u32, car: u32, a: u32, out: u32);
-    fn clear_accumulators(&mut self, mem: &mut S, sp: u32, car: u32);
-    fn wake(&mut self, mem: &mut S, sp: u32, car: u32);
-    fn emit_respawn(&mut self, mem: &mut S, sp: u32, emitter: u32, payload: u32);
+    fn refresh_rotation(&mut self, mem: &mut S, car: u32);
+    /// `CCar::Xform8130` on the cleared vector: the world position of the body origin.
+    fn compose_body_into_world(&mut self, mem: &mut S, car: u32) -> Vec4;
+    fn clear_accumulators(&mut self, mem: &mut S, car: u32);
+    fn wake(&mut self, mem: &mut S, car: u32);
+    fn emit_respawn(&mut self, mem: &mut S, emitter: u32, payload: Vec4);
     /// Clears the body word of the car's pending contact rows at `rows` (the collision solver's: typed over a step).
     fn clear_contact_rows(&mut self, mem: &mut S, rows: u32)
     where
@@ -383,68 +386,57 @@ pub trait RespawnCalls<S = Mem> {
 /// the up vector (0, 0, 1): `a = normalize(s x up)`, `b = a x s`; the rows (`a`, `s`, `b`) become the quaternion `q`
 /// (`ToQuat`). The output vector is `sel + 0.4 * b`. With the car's word at +0x9f0 set, `q` is normalized after the
 /// product `(0.8 * s, 1) * q`... and +0x9f0 clears, with the output's z raised by 0.4. Then slot 96 takes the output and
-/// `q`. `entry` is the entry esp; the locals sit in the original's frame. Nothing happens for a null car. Only `ToQuat`
-/// takes the variant; the rest isn't checked under NGP.
+/// `q`. Nothing happens for a null car. Only `ToQuat` takes the variant; the rest isn't checked under NGP. `b_w` is
+/// the frame's stale lane 3 of the basis `b` (the original stages `b` in three lanes and reads four: the output's w,
+/// car `+0x14c`); the impl reads it from its frame without writing it first.
 pub fn respawn_pose<S: CarStore>(
     mem: &mut S,
     calls: &mut impl RespawnPoseCalls<S>,
     car: u32,
-    sel: u32,
-    sample: u32,
-    entry: u32,
+    sel: Vec4,
+    sample: Vec3,
+    b_w: f32,
 ) {
     if car == 0 {
         return;
     }
-    let frame = ((entry - 4) & !0xf) - 0xc0;
-    let s = Vec3::load(mem, sample);
+    let s = sample;
     let a = s.cross3(Vec3 { x: 0.0, y: 0.0, z: 1.0 });
-    a.store(mem, frame + 0x20);
-    let inv = 1.0 / a.length3();
-    let a4 = Vec4::load(mem, frame + 0x20).scale(inv);
-    a4.store(mem, frame + 0x20);
-    let b = Vec3 { x: a4.x, y: a4.y, z: a4.z }.cross3(s);
-    b.store(mem, frame + 0x30);
-    (Vec3 { x: a4.x, y: a4.y, z: a4.z }).store(mem, frame + 0x8c);
-    s.store(mem, frame + 0x98);
-    b.store(mem, frame + 0xa4);
-    mem.store_quat(frame + 0x50, quat::to_quat(&mem.load_mat3(frame + 0x8c)));
+    let a4 = a.scale(1.0 / a.length3());
+    let b = a4.cross3(s);
+    let q = quat::to_quat(&[[a4.x, a4.y, a4.z], [s.x, s.y, s.z], [b.x, b.y, b.z]]);
 
-    let out = Vec4::load(mem, sel).add_scaled(Vec4::load(mem, frame + 0x30), BASIS_WEIGHT);
-    out.store(mem, frame + 0x60);
+    let mut out = sel.add_scaled(Vec4 { x: b.x, y: b.y, z: b.z, w: b_w }, BASIS_WEIGHT);
+    let mut quat = Vec4 { x: q.x, y: q.y, z: q.z, w: q.w };
     if mem.partial_contact_flag(car) != 0 {
-        let scaled = Vec4 { x: s.x * SAMPLE_SCALE, y: s.y * SAMPLE_SCALE, z: s.z * SAMPLE_SCALE, w: 1.0 };
-        scaled.store(mem, frame + 0x70);
-        let product = quat::mul(mem.load_quat(frame + 0x70), mem.load_quat(frame + 0x50));
-        mem.store_quat(frame + 0x50, quat::normalize(product));
-        mem.set_f32(frame + 0x68, mem.f32(frame + 0x68) + BASIS_WEIGHT);
+        let scaled = quat::Quat { x: s.x * SAMPLE_SCALE, y: s.y * SAMPLE_SCALE, z: s.z * SAMPLE_SCALE, w: 1.0 };
+        let product = quat::normalize(quat::mul(scaled, q));
+        quat = Vec4 { x: product.x, y: product.y, z: product.z, w: product.w };
+        out.z += BASIS_WEIGHT;
         mem.set_partial_contact_flag(car, 0);
     }
-    calls.respawn_car(mem, frame - 12, car, frame + 0x60, frame + 0x50);
+    calls.respawn_car(mem, car, out, quat);
 }
 
 /// `CCar::Vf180(a, b)` (0x4e9660, thiscall, `ret 8`, the car's slot 96) (name ours): the respawn worker. `b` is the seed quaternion
 /// and `a` the output vector; the car takes the seed at +0x100 and `a` at +0x140, runs its clearing and transform
 /// calls, zeroes the vectors at +0x190, +0x1c0, +0xaa0 and +0xac0, and emits the respawn signal with `a` as its
-/// payload. `entry` is the entry esp.
-pub fn respawn_car<S: CarStore>(mem: &mut S, calls: &mut impl RespawnCalls<S>, car: u32, a: u32, b: u32, entry: u32) {
+/// payload.
+pub fn respawn_car<S: CarStore>(mem: &mut S, calls: &mut impl RespawnCalls<S>, car: u32, a: Vec4, b: Vec4) {
     if car == 0 {
         return;
     }
-    let frame = ((entry - 4) & !0xf) - 0x50;
-    store_solid_vec4(mem, car + 0x100, Vec4::load(mem, b));
-    store_solid_vec4(mem, car + 0x140, Vec4::load(mem, a));
-    calls.refresh_rotation(mem, frame - 4, car);
-    mem.zero_vec4(frame + 0x20);
-    calls.compose_body_into_world(mem, frame - 12, car, frame + 0x20, frame + 0x10);
+    store_solid_vec4(mem, car + 0x100, b);
+    store_solid_vec4(mem, car + 0x140, a);
+    calls.refresh_rotation(mem, car);
+    let composed = calls.compose_body_into_world(mem, car);
     let z = f32::from_bits(mem.word(car + 0x148));
-    mem.set_word(car + 0x148, ((z - mem.f32(frame + 0x18)) + z).to_bits());
-    calls.clear_accumulators(mem, frame - 4, car);
+    mem.set_word(car + 0x148, ((z - composed.z) + z).to_bits());
+    calls.clear_accumulators(mem, car);
     for at in [0x1C0, 0x190, 0xAA0, 0xAC0] {
         mem.zero_vec4(car + at);
     }
-    calls.wake(mem, frame - 4, car);
-    Vec4::load(mem, a).store(mem, frame + 0x30);
+    calls.wake(mem, car);
     let pending = mem.word(car + 0x274);
     if pending != 0 {
         calls.clear_contact_rows(mem, pending);
@@ -452,7 +444,7 @@ pub fn respawn_car<S: CarStore>(mem: &mut S, calls: &mut impl RespawnCalls<S>, c
     }
     mem.set_wall_contact(car, 0.0);
     let emitter = mem.u32(SIGNALS) + RESPAWN_EMITTER;
-    calls.emit_respawn(mem, frame - 8, emitter, frame + 0x30);
+    calls.emit_respawn(mem, emitter, a);
 }
 
 /// The animated-replay state signal's emitter, from the signal manager's base.

@@ -415,48 +415,83 @@ impl<S: CarStore> layout::VoteCalls<S> for SamplerHost<'_> {
 /// thiscall `(sel, sample)`, `ret 8`: `CCar::S184` (0x4e5270), the car's slot 97 (`layout::respawn_pose`).
 pub(super) fn s184(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [sel, sample, ..] = r.stack;
-    let mut calls = car_calls(ctx, r);
-    on_car(ctx, |m| layout::respawn_pose(m, &mut calls, r.ecx, sel, sample, r.esp));
+    let mut calls =
+        PoseHost { mem: ctx.mem.clone(), host: ctx.host, frame: ((r.esp - 4) & !0xf) - 0xc0 };
+    on_car(ctx, |m| {
+        let sel = Vec4::load(m, sel);
+        let sample = Vec3::load(m, sample);
+        let b_w = calls.mem.f32(calls.frame + 0x3c);
+        layout::respawn_pose(m, &mut calls, r.ecx, sel, sample, b_w)
+    });
     Ok(Return::void(0, 8))
 }
 
 /// thiscall `(a, b)`, `ret 8`: `CCar::Vf180` (0x4e9660), the car's slot 96, the respawn worker (`layout::respawn_car`).
 pub(super) fn respawn_car(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [a, b, ..] = r.stack;
-    let mut calls = car_calls(ctx, r);
-    on_car(ctx, |m| layout::respawn_car(m, &mut calls, r.ecx, a, b, r.esp));
+    let mut calls =
+        WorkerHost { mem: ctx.mem.clone(), host: ctx.host, frame: ((r.esp - 4) & !0xf) - 0x50 };
+    on_car(ctx, |m| {
+        let a = Vec4::load(m, a);
+        let b = Vec4::load(m, b);
+        layout::respawn_car(m, &mut calls, r.ecx, a, b)
+    });
     Ok(Return::void(0, 8))
 }
 
-impl<S: CarStore> layout::RespawnPoseCalls<S> for Car<'_> {
-    fn respawn_car(&mut self, mem: &mut S, sp: u32, car: u32, a: u32, b: u32) {
+/// `Slot97`'s frame below its entry: the output vector at +0x60, the quaternion at +0x50; slot 96 enters 12 bytes
+/// below it. The basis `b`'s stale lane 3 (+0x3c) is read, never written.
+struct PoseHost<'a> {
+    mem: Mem,
+    host: &'a dyn Host,
+    frame: u32,
+}
+
+impl<S: CarStore> layout::RespawnPoseCalls<S> for PoseHost<'_> {
+    fn respawn_car(&mut self, mem: &mut S, car: u32, out: Vec4, quat: Vec4) {
+        let (out_at, quat_at) = (self.frame + 0x60, self.frame + 0x50);
+        out.store(&mut self.mem, out_at);
+        quat.store(&mut self.mem, quat_at);
         let target = mem.u32(mem.u32(car) + 0x180);
-        self.host.call_at(sp, target, car, &[a, b]);
+        self.host.call_at(self.frame - 12, target, car, &[out_at, quat_at]);
     }
 }
 
-impl<S: CarStore> layout::RespawnCalls<S> for Car<'_> {
-    fn refresh_rotation(&mut self, mem: &mut S, sp: u32, car: u32) {
+/// `Vf180`'s frame below its entry: the composed vector at +0x10, the emit payload at +0x30. The compose runs at
+/// the original's stack pointer, the others just below the frame.
+struct WorkerHost<'a> {
+    mem: Mem,
+    host: &'a dyn Host,
+    frame: u32,
+}
+
+impl<S: CarStore> layout::RespawnCalls<S> for WorkerHost<'_> {
+    fn refresh_rotation(&mut self, mem: &mut S, car: u32) {
         let obj = car + 0xE0;
         let target = mem.u32(mem.u32(obj) + 0x44);
-        self.host.call_at(sp, target, obj, &[]);
+        self.host.call_at(self.frame - 4, target, obj, &[]);
     }
 
-    fn compose_body_into_world(&mut self, _mem: &mut S, sp: u32, car: u32, a: u32, out: u32) {
-        self.host.call_at(sp, 0x4e8130, car, &[a, out]);
+    fn compose_body_into_world(&mut self, _mem: &mut S, car: u32) -> Vec4 {
+        let (at, out) = (self.frame + 0x20, self.frame + 0x10);
+        Vec4::default().store(&mut self.mem, at);
+        self.host.call_at(self.frame - 12, 0x4e8130, car, &[at, out]);
+        Vec4::load(&self.mem, out)
     }
 
-    fn clear_accumulators(&mut self, _mem: &mut S, sp: u32, car: u32) {
-        self.host.call_at(sp, 0x529e60, car, &[]);
+    fn clear_accumulators(&mut self, _mem: &mut S, car: u32) {
+        self.host.call_at(self.frame - 4, 0x529e60, car, &[]);
     }
 
-    fn wake(&mut self, mem: &mut S, sp: u32, car: u32) {
+    fn wake(&mut self, mem: &mut S, car: u32) {
         let target = mem.u32(mem.u32(car) + 0x90);
-        self.host.call_at(sp, target, car, &[]);
+        self.host.call_at(self.frame - 4, target, car, &[]);
     }
 
-    fn emit_respawn(&mut self, _mem: &mut S, sp: u32, emitter: u32, payload: u32) {
-        self.host.call_at(sp, 0x4e8830, emitter, &[payload]);
+    fn emit_respawn(&mut self, _mem: &mut S, emitter: u32, payload: Vec4) {
+        let at = self.frame + 0x30;
+        payload.store(&mut self.mem, at);
+        self.host.call_at(self.frame - 8, 0x4e8830, emitter, &[at]);
     }
 
     fn clear_contact_rows(&mut self, mem: &mut S, rows: u32) {
