@@ -41,8 +41,8 @@ pub use construct::{
     release_entity_def, sibling, EntityArgs, HINGED_DEF_SIZE, HINGED_SIZE,
 };
 pub use detach::{
-    apply_impulse_owned, detach_from_car, mounted_detach, pose_to_world, DetachCalls, ImpulseCalls, MountedDetachCalls,
-    PoseToWorldCalls,
+    apply_impulse_owned, detach_from_car, mounted_detach, pose_to_world, DetachCalls, DetachEvent, ImpulseCalls,
+    MountedDetachCalls, PoseToWorldCalls,
 };
 pub use entity_slots::{
     clear_bodies_detach_sp, dummy_span_frame, load_excluder, overlaps_box, penetration_response, zero_hook,

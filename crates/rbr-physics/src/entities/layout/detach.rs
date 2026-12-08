@@ -18,7 +18,7 @@ use crate::rigid_body::layout::SolidWords;
 pub trait ImpulseCalls {
     /// `CCar::ToWorld` (0x4e68e0) of the hinge pose through the car: the hinge axis, four floats.
     fn xform(&mut self, car: u32, pose: u32) -> Vec4;
-    /// The constructor at `+0x?` (0x52f090) of the frame's scratch: no values, kept for the call's placement.
+    /// The constructor (0x52f090) of the frame's `-0x10` scratch: no values, kept for the call's placement.
     fn construct(&mut self);
     /// `CFloat3::Scale` (0x473cd0) of the axis by the axial impulse: the scaled axis.
     fn scale(&mut self, vector: Vec4, scalar: f32) -> Vec4;
@@ -100,35 +100,62 @@ const BODY_START_POSITION: u32 = 0x330;
 /// between slot 21 (`E47_Vf54Helper`, [`POST_CONTACT_SLOT`]) and slot 18 (`E43Vf48`, [`INIT_PASS_SLOT`]).
 const BODY_EVENT_SLOT: u32 = 0x90;
 
-/// The original callees of the pose to the world (`CHingedRigidBody::SimDA60`), at their entry stack pointers.
+fn load4<S: SolidWords>(mem: &S, at: u32) -> Vec4 {
+    Vec4::from(mem.words::<4>(at).map(f32::from_bits))
+}
+
+fn store4<S: SolidWords>(mem: &mut S, at: u32, v: Vec4) {
+    mem.set_words4(at, [v.x.to_bits(), v.y.to_bits(), v.z.to_bits(), v.w.to_bits()]);
+}
+
+/// A detach body event (kind 3): the owner, the pose before the detach and the pose after it.
+#[derive(Clone, Copy, Debug)]
+pub struct DetachEvent {
+    pub owner: u32,
+    pub before_position: Vec4,
+    pub before_orientation: Vec4,
+    pub after_position: Vec4,
+    pub after_orientation: Vec4,
+}
+
+/// The original callees of the pose to the world (`CHingedRigidBody::SimDA60`). The impl holds the pose frame, which
+/// places each call at the original's depth.
 pub trait PoseToWorldCalls {
-    /// `E33Mat34::ComposeA` (0x51b4c0) with the car as ecx.
-    fn compose_a(&mut self, mem: &mut Mem, sp: u32, car: u32, args: [u32; 3]);
-    /// `E15Shell::M83DD0` (0x483dd0) with the car's orientation as ecx.
-    fn quat_mul(&mut self, mem: &mut Mem, sp: u32, this: u32, b: u32, out: u32);
+    /// `E33Mat34::ComposeA` (0x51b4c0) of the body position through the car: the position in the world.
+    fn compose_a(&mut self, car: u32, src: u32, o2: u32) -> Vec4;
+    /// `E15Shell::M83DD0` (0x483dd0) of the body orientation through the car's: the orientation in the world.
+    /// Both are held addresses; the impl calls at the original's depth.
+    fn quat_mul_da60(&mut self, car_orient: u32, body_orient: u32) -> Vec4;
 }
 
 /// `CHingedRigidBody::SimDA60` (0x51da60): the body's position and orientation go to the world through its car, and the
-/// start pose takes them. `frame` is the original's esp after its prologue, `((entry - 4) & !0xf) - 0x40`.
-pub fn pose_to_world<S: SolidWords>(mem: &mut S, this: u32, frame: u32, calls: &mut impl PoseToWorldCalls) {
+/// start pose takes them.
+pub fn pose_to_world<S: SolidWords>(mem: &mut S, this: u32, calls: &mut impl PoseToWorldCalls) {
     let walker = mem.word(ROOT_IDENTITY);
     let car = mem.word(this + HINGE_OWNER);
-    calls.compose_a(mem.mem_mut(), frame - 0x10, car, [this + BODY_POSITION, walker, frame + 0x20]);
-    copy_vec4(mem, this + BODY_POSITION, frame + 0x20);
+    store4(mem, this + BODY_POSITION, calls.compose_a(car, this + BODY_POSITION, walker));
     let car = mem.word(this + HINGE_OWNER);
-    calls.quat_mul(mem.mem_mut(), frame - 0xc, car + BODY_ORIENTATION, this + BODY_ORIENTATION, frame + 0x30);
-    copy_vec4(mem, this + BODY_ORIENTATION, frame + 0x30);
-    copy_vec4(mem, this + BODY_START_POSITION, this + BODY_POSITION);
-    copy_vec4(mem, this + BODY_START_ORIENTATION, this + BODY_ORIENTATION);
+    store4(
+        mem,
+        this + BODY_ORIENTATION,
+        calls.quat_mul_da60(car + BODY_ORIENTATION, this + BODY_ORIENTATION),
+    );
+    let pos = mem.words::<4>(this + BODY_POSITION);
+    mem.set_words4(this + BODY_START_POSITION, pos);
+    let orient = mem.words::<4>(this + BODY_ORIENTATION);
+    mem.set_words4(this + BODY_START_ORIENTATION, orient);
 }
 
-/// The original callees of the detach (`CHingedRigidBody::SimFD00`), at their entry stack pointers.
+/// The original callees of the detach (`CHingedRigidBody::SimFD00`). The impl holds the detach frame, which
+/// places each call at the original's depth.
 pub trait DetachCalls {
     /// `CHingedRigidBody::SimDA60` (0x51da60). The impl holds the detach
     /// frame; the pose enters at its original depth.
     fn pose_to_world(&mut self, mem: &mut Mem, body: u32);
-    /// `CCar::ToWorld` (0x4e68e0).
-    fn to_world(&mut self, mem: &mut Mem, sp: u32, car: u32, local: u32, out: u32);
+    /// `CCar::ToWorld` (0x4e68e0) of the linear velocity through the car: the velocity in the world.
+    fn to_world_linear(&mut self, car: u32, local: u32) -> Vec4;
+    /// `CCar::ToWorld` (0x4e68e0) of the angular velocity through the car: the velocity in the world.
+    fn to_world_angular(&mut self, car: u32, local: u32) -> Vec4;
     /// The body's virtual slot at `slot` (no arguments).
     fn slot(&mut self, mem: &mut Mem, body: u32, slot: u32);
     /// `CSolid::E43ClearAcc` (0x529e60).
@@ -143,93 +170,108 @@ pub trait DetachCalls {
     fn move_to_cell(&mut self, mem: &mut Mem, link: u32, cell: u32);
     /// `CPhysics::CState::RegWall` (0x5263d0).
     fn file_in_state(&mut self, mem: &mut Mem, state: u32, body: u32);
-    /// `CMultiSignal1<CSigDetachFromParent>::Emit` (0x51f580).
-    fn emit_detach(&mut self, mem: &mut Mem, sp: u32, signal: u32, sig: u32);
-    /// `CMultiSignal1<CSigMrRBodyEvent>::Emit` (0x51f7c0).
-    fn emit_event(&mut self, mem: &mut Mem, sp: u32, signal: u32, event: u32);
+    /// `CMultiSignal1<CSigDetachFromParent>::Emit` (0x51f580) of `SimFD00`'s payload (its `+0x10` word).
+    fn emit_detach_fd00(&mut self, signal: u32, payload: u32);
+    /// `CMultiSignal1<CSigDetachFromParent>::Emit` (0x51f580) of `StepBig`'s payload (its `+0x18` word).
+    fn emit_detach_big(&mut self, signal: u32, payload: u32);
+    /// `CMultiSignal1<CSigMrRBodyEvent>::Emit` (0x51f7c0) of `SimFD00`'s event (its `+0x40` words).
+    fn emit_event_fd00(&mut self, signal: u32, event: DetachEvent);
+    /// `CMultiSignal1<CSigMrRBodyEvent>::Emit` (0x51f7c0) of `StepBig`'s event (its `+0x60` words).
+    fn emit_event_big(&mut self, signal: u32, event: DetachEvent);
 }
 
 /// `CHingedRigidBody::SimFD00` (0x51fd00), the detach: a body with a parent and an entity list leaves its car. Its pose
 /// and velocities go to the world, it leaves the car's list and is filed again in its cell and the physics state, and the
-/// detach signal and a body event (kind 3, before and after) are emitted. Returns 1 for a detach, else 0. `frame` is the
-/// original's esp after its prologue, `((entry - 4) & !0xf) - 0x90`; the event is at `frame + 0x40`.
-pub fn detach_from_car<S: SolidWords>(mem: &mut S, this: u32, frame: u32, calls: &mut impl DetachCalls) -> u32 {
+/// detach signal and a body event (kind 3, before and after) are emitted. Returns 1 for a detach, else 0.
+pub fn detach_from_car<S: SolidWords>(mem: &mut S, this: u32, calls: &mut impl DetachCalls) -> u32 {
     if mem.word(this + BODY_PARENT) == 0 || mem.word(this + BODY_LINK_LIST) == 0 {
         return 0;
     }
-    let event = frame + 0x40;
-    mem.set_word(event + 4, mem.word(this + BODY_OWNER_WORD));
-    mem.set_word(event, 3);
-    copy_vec4(mem, event + 0x30, this + BODY_POSITION);
-    // The original's pointer locals, as it leaves them.
-    mem.set_word(frame + 0x1c, this + 0xf0);
-    mem.set_word(frame + 0x14, this + BODY_ORIENTATION);
-    mem.set_word(frame + 0x18, event + 0x40);
-    copy_vec4(mem, event + 0x40, this + BODY_ORIENTATION);
+    let before_position = load4(mem, this + BODY_POSITION);
+    let before_orientation = load4(mem, this + BODY_ORIENTATION);
     calls.pose_to_world(mem.mem_mut(), this);
-    detach_tail(mem, this, frame, event, frame + 0x10, calls);
+    detach_tail_fd00(
+        mem,
+        this,
+        DetachEvent {
+            owner: mem.word(this + BODY_OWNER_WORD),
+            before_position,
+            before_orientation,
+            after_position: load4(mem, this + BODY_POSITION),
+            after_orientation: load4(mem, this + BODY_ORIENTATION),
+        },
+        calls,
+    );
     1
 }
 
 /// The calls the mounted detach (`CMountedRigidBody::StepBig`) makes besides the detach's (`DetachCalls`) and `M83DD0`
-/// (`PoseToWorldCalls`).
+/// (`PoseToWorldCalls`). The impl holds the mounted frame, which places each call at the original's depth.
 pub trait MountedDetachCalls: DetachCalls + PoseToWorldCalls {
-    /// `CCar::WorldCompose` (0x4e6950) with the car as ecx: the point at `point` into the world, into `out`.
-    fn world_compose(&mut self, mem: &mut Mem, sp: u32, car: u32, point: u32, out: u32);
-    /// `E34Quat::Norm` (0x4e4c70) on the quaternion at `quat`: its unit quaternion into `out`.
-    fn quat_norm(&mut self, mem: &mut Mem, sp: u32, quat: u32, out: u32);
+    /// `CCar::WorldCompose` (0x4e6950) of the body position through the car: the position in the world.
+    fn world_compose(&mut self, car: u32, point: u32) -> Vec4;
+    /// `E15Shell::M83DD0` (0x483dd0) of the body orientation through the car's: the turned orientation.
+    fn quat_mul_big(&mut self, car_orient: u32, body_orient: u32) -> Vec4;
+    /// `E34Quat::Norm` (0x4e4c70) of the turned orientation into the body: no values, kept for the call's placement.
+    /// The impl calls at the original's depth with the frame's turned orientation and the body's address.
+    fn quat_norm(&mut self, body_orient: u32, quat: Vec4);
 }
 
 /// `CMountedRigidBody::StepBig` (0x522100), the mounted body's detach: as `SimFD00`, with its own pose step. The position
 /// goes to the world through the car's `WorldCompose`, the orientation through `M83DD0` and `Norm`, and the start pose
-/// (+0x330, +0x2a0) takes the new pose; then the detach (`detach_tail`). Returns 1 for a detach, else 0. `frame` is the
-/// original's esp after its prologue, `((entry - 4) & !0xf) - 0xb0`; the event is at `frame + 0x60`, the detach payload
-/// at `frame + 0x18`, the composed position at `frame + 0x40` and the turned orientation at `frame + 0x50`.
-pub fn mounted_detach<S: SolidWords>(mem: &mut S, this: u32, frame: u32, calls: &mut impl MountedDetachCalls) -> u32 {
+/// (+0x330, +0x2a0) takes the new pose; then the detach. Returns 1 for a detach, else 0.
+pub fn mounted_detach<S: SolidWords>(mem: &mut S, this: u32, calls: &mut impl MountedDetachCalls) -> u32 {
     if mem.word(this + BODY_PARENT) == 0 || mem.word(this + BODY_LINK_LIST) == 0 {
         return 0;
     }
-    let event = frame + 0x60;
-    mem.set_word(event, 3);
-    mem.set_word(event + 4, mem.word(this + BODY_OWNER_WORD));
-    copy_vec4(mem, event + 0x30, this + BODY_POSITION);
-    // The original's pointer locals, as it leaves them.
-    mem.set_word(frame + 0x14, this + BODY_ORIENTATION);
-    mem.set_word(frame + 0x1c, event + 0x40);
-    copy_vec4(mem, event + 0x40, this + BODY_ORIENTATION);
+    let before_position = load4(mem, this + BODY_POSITION);
+    let before_orientation = load4(mem, this + BODY_ORIENTATION);
     let car = mem.word(this + HINGE_OWNER);
-    calls.world_compose(mem.mem_mut(), frame - 0xc, car, this + BODY_POSITION, frame + 0x40);
-    copy_vec4(mem, this + BODY_POSITION, frame + 0x40);
+    store4(mem, this + BODY_POSITION, calls.world_compose(car, this + BODY_POSITION));
     let car = mem.word(this + HINGE_OWNER);
-    calls.quat_mul(mem.mem_mut(), frame - 0xc, car + BODY_ORIENTATION, this + BODY_ORIENTATION, frame + 0x50);
-    calls.quat_norm(mem.mem_mut(), frame - 8, frame + 0x50, this + BODY_ORIENTATION);
-    copy_vec4(mem, this + BODY_START_POSITION, this + BODY_POSITION);
-    mem.set_word(frame + 0x14, this + BODY_ORIENTATION);
-    mem.set_word(frame + 0x1c, this + BODY_START_ORIENTATION);
-    copy_vec4(mem, this + BODY_START_ORIENTATION, this + BODY_ORIENTATION);
-    detach_tail(mem, this, frame, event, frame + 0x18, calls);
+    let turned = calls.quat_mul_big(car + BODY_ORIENTATION, this + BODY_ORIENTATION);
+    calls.quat_norm(this + BODY_ORIENTATION, turned);
+    let pos = mem.words::<4>(this + BODY_POSITION);
+    mem.set_words4(this + BODY_START_POSITION, pos);
+    let orient = mem.words::<4>(this + BODY_ORIENTATION);
+    mem.set_words4(this + BODY_START_ORIENTATION, orient);
+    detach_tail_big(
+        mem,
+        this,
+        DetachEvent {
+            owner: mem.word(this + BODY_OWNER_WORD),
+            before_position,
+            before_orientation,
+            after_position: load4(mem, this + BODY_POSITION),
+            after_orientation: load4(mem, this + BODY_ORIENTATION),
+        },
+        calls,
+    );
     1
 }
 
-/// The detach after the pose, shared by `SimFD00` and `CMountedRigidBody::StepBig`: the velocities go to the world, the
-/// body leaves its car's list and is filed again in its cell and the physics state, then the detach signal (its payload
-/// at `sig`) and the body event at `event` (kind 3; its after pose filled here) are emitted. `frame` is the caller's esp
-/// after its prologue: the calls and the locals are at the same depths in both.
-fn detach_tail<S: SolidWords>(mem: &mut S, this: u32, frame: u32, event: u32, sig: u32, calls: &mut impl DetachCalls) {
-    for (at, local) in [(BODY_LINEAR, frame + 0x30), (BODY_ANGULAR, frame + 0x20)] {
+/// The velocities into the world, on the solids' store: the linear and the angular go through the car, and the
+/// body's lanes take the car's lanes plus the world's.
+fn world_velocities<S: SolidWords>(mem: &mut S, this: u32, calls: &mut impl DetachCalls) {
+    let car = mem.word(this + HINGE_OWNER);
+    let linear = calls.to_world_linear(car, this + BODY_LINEAR);
+    let car = mem.word(this + HINGE_OWNER);
+    let angular = calls.to_world_angular(car, this + BODY_ANGULAR);
+    for (at, world) in [(BODY_LINEAR, linear), (BODY_ANGULAR, angular)] {
         let car = mem.word(this + HINGE_OWNER);
-        calls.to_world(mem.mem_mut(), frame - 0xc, car, this + at, local);
-    }
-    for (at, local) in [(BODY_LINEAR, frame + 0x30), (BODY_ANGULAR, frame + 0x20)] {
-        let car = mem.word(this + HINGE_OWNER);
-        for k in 0..3 {
+        let lanes = [world.x.to_bits(), world.y.to_bits(), world.z.to_bits()];
+        for k in 0..3u32 {
             let lane = hinge_detach::world_lane(
                 f32::from_bits(mem.word(car + at + 4 * k)),
-                f32::from_bits(mem.word(local + 4 * k)),
+                f32::from_bits(lanes[k as usize]),
             );
             mem.set_word(this + at + 4 * k, lane.to_bits());
         }
     }
+}
+
+/// The body leaves its car's list and is filed again in its cell and the physics state.
+fn file_again<S: SolidWords>(mem: &mut S, this: u32, calls: &mut impl DetachCalls) {
     calls.slot(mem.mem_mut(), this, POST_CONTACT_SLOT);
     calls.clear_accumulators(mem.mem_mut(), this);
     let list = mem.word(this + BODY_LINK_LIST);
@@ -247,20 +289,27 @@ fn detach_tail<S: SolidWords>(mem: &mut S, this: u32, frame: u32, event: u32, si
     calls.move_to_cell(mem.mem_mut(), this + BODY_CELL_LINK, cell);
     let state = mem.word(physics_core::layout::physics(mem.mem()) + PHYSICS_STATE);
     calls.file_in_state(mem.mem_mut(), state, this);
-    let signals = mem.word(SIGNAL_MANAGER);
-    mem.set_word(sig, mem.word(this + BODY_OWNER_WORD));
-    calls.emit_detach(mem.mem_mut(), frame - 8, signals + DETACH_SIGNAL, sig);
-    calls.slot(mem.mem_mut(), this, INIT_PASS_SLOT);
-    copy_vec4(mem, event + 0x10, this + BODY_POSITION);
-    mem.set_word(frame + 0x14, this + BODY_ORIENTATION);
-    mem.set_word(frame + 0x1c, event + 0x20);
-    copy_vec4(mem, event + 0x20, this + BODY_ORIENTATION);
-    let signals = mem.word(SIGNAL_MANAGER);
-    calls.emit_event(mem.mem_mut(), frame - 8, signals + BODY_EVENT_SIGNAL, event);
 }
 
-/// The 16 bytes at `from` copied to `to` on the solids' store (`E01Vec4` copies, `rep movsd` of four words).
-fn copy_vec4<S: SolidWords>(mem: &mut S, to: u32, from: u32) {
-    let words = mem.words::<4>(from);
-    mem.set_words4(to, words);
+/// The detach after the pose for `SimFD00`: the velocities, the filing, the detach signal (its `+0x10` payload) and
+/// the body event (its `+0x40` words).
+fn detach_tail_fd00<S: SolidWords>(mem: &mut S, this: u32, event: DetachEvent, calls: &mut impl DetachCalls) {
+    world_velocities(mem, this, calls);
+    file_again(mem, this, calls);
+    let signals = mem.word(SIGNAL_MANAGER);
+    calls.emit_detach_fd00(signals + DETACH_SIGNAL, mem.word(this + BODY_OWNER_WORD));
+    calls.slot(mem.mem_mut(), this, INIT_PASS_SLOT);
+    let signals = mem.word(SIGNAL_MANAGER);
+    calls.emit_event_fd00(signals + BODY_EVENT_SIGNAL, event);
+}
+
+/// The detach after the pose for `StepBig`: as `SimFD00`, with the payload at `+0x18` and the event at `+0x60`.
+fn detach_tail_big<S: SolidWords>(mem: &mut S, this: u32, event: DetachEvent, calls: &mut impl DetachCalls) {
+    world_velocities(mem, this, calls);
+    file_again(mem, this, calls);
+    let signals = mem.word(SIGNAL_MANAGER);
+    calls.emit_detach_big(signals + DETACH_SIGNAL, mem.word(this + BODY_OWNER_WORD));
+    calls.slot(mem.mem_mut(), this, INIT_PASS_SLOT);
+    let signals = mem.word(SIGNAL_MANAGER);
+    calls.emit_event_big(signals + BODY_EVENT_SIGNAL, event);
 }
