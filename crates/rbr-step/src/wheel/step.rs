@@ -3,7 +3,7 @@
 
 use rbr_physics::car_body::{accessors::signed_force, layout as car_layout, store::CarStore};
 use rbr_physics::engine_driveline::layout::{self as drive_layout, DriveView};
-use rbr_physics::math::vec::Vec4;
+use rbr_physics::math::vec::{Vec3, Vec4};
 use rbr_physics::mem::Mem;
 use rbr_physics::spring_damper::{StepInput, StepOutput};
 use rbr_physics::tyre::layout::{self as tyre_layout, entries, TyreView};
@@ -256,12 +256,15 @@ impl layout::StepCalls for Step<'_> {
         }
     }
 
-    fn refresh(&mut self, this: u32, travel: f32, sp: u32) {
-        self.wheel(sp, M3B900, this, &[travel.to_bits()]);
+    fn refresh(&mut self, this: u32, travel: f32) {
+        self.wheel(self.scratch - 8, M3B900, this, &[travel.to_bits()]);
     }
 
-    fn ground_probe(&mut self, this: u32, out: u32, normal: u32, sp: u32) -> u32 {
-        self.wheel(sp, M3D520, this, &[out, normal])
+    fn ground_probe(&mut self, this: u32) -> layout::GroundProbeOut {
+        let f = self.scratch;
+        let (out, normal) = (f + 0x130, f + 0x140);
+        let hit = self.wheel(f - 0xC, M3D520, this, &[out, normal]);
+        layout::GroundProbeOut { hit, point: Vec4::load(&self.mem, out), normal: Vec4::load(&self.mem, normal) }
     }
 
     fn car_slot(&mut self, car: u32) -> u32 {
@@ -285,12 +288,18 @@ impl layout::StepCalls for Step<'_> {
         Vec4::load(&self.mem, c)
     }
 
-    fn world_compose(&mut self, car: u32, a: u32, b: u32, sp: u32) {
-        self.on(sp, 0x4E6950, car, &[a, b]);
+    fn world_compose(&mut self, car: u32, this: u32) -> Vec4 {
+        let f = self.scratch;
+        let (a, b) = (this + rbr_physics::wheel::layout::HUB_POSITION, f + 0x80);
+        self.on(f - 0xC, 0x4E6950, car, &[a, b]);
+        Vec4::load(&self.mem, b)
     }
 
-    fn to_world(&mut self, car: u32, a: u32, b: u32, sp: u32) {
-        self.on(sp, 0x4E68E0, car, &[a, b]);
+    fn to_world(&mut self, car: u32, this: u32) -> Vec4 {
+        let f = self.scratch;
+        let (a, b) = (this + rbr_physics::wheel::layout::NEG_KNUCKLE_Z, f + 0x1C0);
+        self.on(f - 0xC, 0x4E68E0, car, &[a, b]);
+        Vec4::load(&self.mem, b)
     }
 
     // The car's members direct on the held car and drive, else through the host (same `esp` as the original).
@@ -340,8 +349,11 @@ impl layout::StepCalls for Step<'_> {
         crate::car_body::init_sub_block(self.host, &mut self.mem, self.scratch + 0x280);
     }
 
-    fn point_velocity(&mut self, body: u32, point: u32, out: u32, sp: u32) {
-        self.on(sp, 0x529C80, body, &[point, out]);
+    fn point_velocity(&mut self, body: u32, point: Vec4) -> Vec3 {
+        let f = self.scratch;
+        point.store(&mut self.mem, f + 0x130);
+        self.on(f - 0xC, 0x529C80, body, &[f + 0x130, f + 0x1D0]);
+        Vec3 { x: self.mem.f32(f + 0x1D0), y: self.mem.f32(f + 0x1D4), z: self.mem.f32(f + 0x1D8) }
     }
 
     // NGP's wrapper as its binding runs it, direct on the held strut; 0x52E090 (1.02, whose binding declines) and another
@@ -439,29 +451,48 @@ impl layout::StepCalls for Step<'_> {
         }
     }
 
-    fn carcass_edges(&mut self, this: u32, axle: u32, hub: u32, plus: u32, minus: u32, sp: u32) {
-        self.wheel(sp, BLEND4, this, &[axle, hub, plus, minus]);
+    fn carcass_edges(&mut self, this: u32, hub: Vec4) {
+        let f = self.scratch;
+        hub.store(&mut self.mem, f + 0x80);
+        self.wheel(
+            f - 0x14,
+            BLEND4,
+            this,
+            &[this + rbr_physics::wheel::layout::WORLD_AXLE, f + 0x80, f + 0x190, f + 0x170],
+        );
     }
 
-    fn edge_forces(&mut self, this: u32, a: u32, b: u32, c: u32, sp: u32) {
-        self.wheel(sp, UNK97A0, this, &[a, b, c]);
+    fn edge_forces(&mut self, this: u32, force: Vec4, torque: Vec4, reaction: f32) -> Vec4 {
+        let f = self.scratch;
+        force.store(&mut self.mem, f + 0x1B0);
+        torque.store(&mut self.mem, f + 0x1A0);
+        self.mem.set_f32(f + 0x20, reaction);
+        self.wheel(f - 0x10, UNK97A0, this, &[f + 0x1B0, f + 0x1A0, f + 0x20]);
+        Vec4::load(&self.mem, f + 0x1B0)
     }
 
-    fn deform_top_mount(&mut self, this: u32, sp: u32) {
-        self.wheel(sp, M3AB90, this, &[]);
+    fn deform_top_mount(&mut self, this: u32) {
+        self.wheel(self.scratch - 4, M3AB90, this, &[]);
     }
 
-    fn apply_hub_torque(&mut self, this: u32, torque: f32, sp: u32) {
-        self.wheel(sp, M3AC50, this, &[torque.to_bits()]);
+    fn apply_hub_torque(&mut self, this: u32, torque: f32) {
+        self.wheel(self.scratch - 8, M3AC50, this, &[torque.to_bits()]);
     }
 
-    fn spin_cross(&mut self, this: u32, p: u32, sp: u32) {
-        self.wheel(sp, M3AFB0, this, &[p]);
+    fn spin_cross(&mut self, this: u32) -> Vec3 {
+        let f = self.scratch;
+        self.wheel(f - 8, M3AFB0, this, &[f + 0xF0]);
+        Vec3 { x: self.mem.f32(f + 0xF0), y: self.mem.f32(f + 0xF4), z: self.mem.f32(f + 0xF8) }
     }
 
-    fn emit_tyre_particles(&mut self, multi_tire: u32, sig: u32, sp: u32) {
+    fn emit_tyre_particles(&mut self, multi_tire: u32) {
         // 0x53D0D0, or NGP's 0x1005f8a0, which reads the wheel from esi
-        self.host.call_at(sp, crate::ngp::Call::TyreParticles.address(), multi_tire, &[sig]);
+        self.host.call_at(
+            self.scratch - 8,
+            crate::ngp::Call::TyreParticles.address(),
+            multi_tire,
+            &[self.scratch + 0x1E0],
+        );
     }
 }
 
