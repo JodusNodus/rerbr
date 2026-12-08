@@ -17,6 +17,7 @@ pub mod damage_tables;
 mod def;
 pub mod lights;
 mod lamps;
+mod sensor;
 mod offsets;
 mod typed;
 pub mod wall_hit;
@@ -63,6 +64,7 @@ pub use damage_handler::{
     set_body_state, wear_gearbox, zone_scaled, DamageHitCalls, ImpactCalls,
 };
 pub use def::CarDef;
+pub use sensor::{sensor_battery, sensor_block_at, sensor_brakes, BATTERY_AT, BRAKES_AT};
 pub use lamps::lamp_words;
 pub use offsets::{
     all_receivers_at, control, damage_source_at, drive_line_position_at, emitter_busy_at, emitter_source_at, handler,

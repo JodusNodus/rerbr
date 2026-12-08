@@ -169,9 +169,17 @@ impl<'a> Live<'a> {
         let track = stage.track_values.clone();
         // The countdown's frames repeat this one: its dash is the car's as it stands (not an empty record, whose
         // zero battery and engine would light the warnings).
-        last.dash =
-            dash(playback.runner.image(), &stage.track, &track, game.markers().keys(), (None, None), &[], 0, None)
-                .to_bytes();
+        last.dash = dash(
+            &rbr_step::read::dash_state(&playback.runner),
+            &stage.track,
+            &track,
+            game.markers().keys(),
+            (None, None),
+            &[],
+            0,
+            None,
+        )
+        .to_bytes();
         last
     }
 

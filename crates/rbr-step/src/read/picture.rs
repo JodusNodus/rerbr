@@ -209,3 +209,41 @@ pub fn particle_state(runner: &Runner) -> Vec<(u32, [u8; crate::runner::PARTICLE
     }
     events
 }
+
+/// The dash's image inputs, in the image's units: the driveline parameter,
+/// the car's motion for the wrong-way test, the water, brake, engine,
+/// battery, boost and running words. Lowers once.
+pub struct DashState {
+    pub parameter: f32,
+    pub motion: rbr_physics::rigid_body::layout::CarMotion,
+    pub water: f32,
+    pub brakes: u32,
+    pub engine: f32,
+    pub battery: f32,
+    pub boost: f32,
+    pub engine_runs: bool,
+}
+
+/// The dash's image inputs for DSH1. Lowers once, as the picture did.
+pub fn dash_state(runner: &Runner) -> DashState {
+    use rbr_physics::car_body::layout::{drive_line_position_at, engine_at, sensor_battery, sensor_block_at, sensor_brakes};
+    use rbr_physics::engine_driveline::layout::{
+        EngineObjects, EngineOptions, boost_pressure, coolant_temperature, engine_running,
+    };
+    use rbr_physics::rigid_body::layout::car_motion;
+    let mem = runner.image();
+    let car = mem.u32(CAR_PTR);
+    let engine = engine_at(car);
+    let block = sensor_block_at(car);
+    let options = EngineObjects::at(mem, engine).options;
+    DashState {
+        parameter: mem.f32(drive_line_position_at(car)),
+        motion: car_motion(mem, car),
+        water: coolant_temperature(mem, engine) as f32,
+        brakes: sensor_brakes(mem, block),
+        engine: if options != 0 { EngineOptions::load(mem, options).first_gate } else { 0.0 },
+        battery: sensor_battery(mem, block),
+        boost: boost_pressure(mem, engine),
+        engine_runs: engine_running(mem, engine) != 0,
+    }
+}

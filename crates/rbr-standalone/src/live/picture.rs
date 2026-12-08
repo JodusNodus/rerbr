@@ -9,7 +9,6 @@ use rbr_gameplay::game::Game;
 use rbr_gameplay::markers::{self, MarkerEvent, MarkerTicker, PaceCallout, FIRED};
 use rbr_gameplay::race_clock::RaceClock;
 use rbr_gameplay::result::Outcome;
-use rbr_physics::mem::Mem;
 use rbr_physics::spring_damper::DamperSignal;
 use rbr_recording::damage::{self, Damage};
 use rbr_recording::dash::{Dash, StackKey};
@@ -22,12 +21,11 @@ use rbr_recording::hud::{Hud, RaceHud};
 use rbr_recording::live as records;
 use rbr_recording::pacenote::{self, Callout};
 use rbr_recording::particles::{self, PAYLOAD_BYTES};
-use rbr_recording::pose;
 use rbr_recording::shift::ShiftPoints;
-use rbr_recording::sound::{self, Sound, TyreMax, CAR_ENGINE, DAMPER_WORDS, MODEL_ANTI_LAG};
+use rbr_recording::sound::{self, Sound, TyreMax, DAMPER_WORDS, MODEL_ANTI_LAG};
 use rbr_recording::splits::{Split, Splits};
 use rbr_recording::tyre::{self, Tyre};
-use rbr_step::runner::{CAR_BYTES, CAR_PTR};
+
 
 use crate::saves::Saves;
 use crate::stage::StageData;
@@ -37,10 +35,6 @@ use crate::stage::StageData;
 /// `CDrive::Get4530`) and the engine speed from the engine state (`CCar` +0x690, then +8; its +0x188,
 /// `CEngine::GetState188`). The drive state's +0x45c, which `harness/live.py`'s `hud` reads, is the drive's engine
 /// speed the VCU reads (`CDrive::Get4520`); it agrees within a rad/s at idle.
-/// `CCar` +0x17c: the parameter `E12_SampleX` (0x475ea0) turns into the driveline distance; `CEngine` +0x48: its
-/// option block.
-pub(super) const CAR_DRIVELINE_PARAMETER: u32 = 0x17c;
-const ENGINE_OPTIONS: u32 = 0x48;
 
 #[derive(Clone, Copy)]
 pub struct ActiveInteractivePose {
@@ -262,7 +256,7 @@ pub fn with_emits(sound: &[u8], fires: u32, speech: u32, tyre_max: TyreMax) -> V
 /// with each key's driveline point.
 #[allow(clippy::too_many_arguments)]
 pub fn dash(
-    mem: &Mem,
+    state: &rbr_step::read::DashState,
     track: &[DriveLineRecord],
     values: &[f32],
     keys: &[MarkerKey],
@@ -271,16 +265,16 @@ pub fn dash(
     false_starts: u8,
     clock: Option<f32>,
 ) -> Dash {
-    use rbr_physics::engine_driveline::layout as engine;
-    let car = mem.u32(CAR_PTR);
     let at = |tag| keys.iter().find(|k| k.tag == tag).map(|k| k.distance);
-    let block = mem.u32(car + sound::CAR_SENSOR_BLOCK);
-    let options = mem.u32(car + CAR_ENGINE + ENGINE_OPTIONS);
-    let parameter = mem.f32(car + CAR_DRIVELINE_PARAMETER);
+    let parameter = state.parameter;
     let distance = driveline::sample_x(values, parameter);
-    let wrong_way = pose::car_pose(&mem.read(car, CAR_BYTES))
-        .zip(driveline::sample_direction(track, parameter))
-        .is_some_and(|(pose, along)| driveline::wrong_way(pose.velocity, pose.rotate([0.0, 1.0, 0.0]), along));
+    let pose = rbr_recording::pose::CarPose {
+        position: state.motion.position,
+        orientation: state.motion.orientation,
+        velocity: state.motion.linear_velocity,
+    };
+    let wrong_way = driveline::sample_direction(track, parameter)
+        .is_some_and(|along| driveline::wrong_way(pose.velocity, pose.rotate([0.0, 1.0, 0.0]), along));
     let stack = distance.map_or(Vec::new(), |x| {
         markers::pace_stack(keys, x)
             .into_iter()
@@ -296,12 +290,12 @@ pub fn dash(
         distance,
         start: at(TAG_START),
         finish: at(TAG_FINISH),
-        water: engine::coolant_temperature(mem, car + CAR_ENGINE) as f32,
-        brakes: mem.u32(block + 0x80) as f32,
-        engine: if options != 0 { mem.f32(options + 0x58) } else { 0.0 },
-        battery: mem.f32(block + 0x8c) * sound::BATTERY_SCALE,
-        boost: engine::boost_pressure(mem, car + CAR_ENGINE),
-        engine_runs: engine::engine_running(mem, car + CAR_ENGINE) != 0,
+        water: state.water,
+        brakes: state.brakes as f32,
+        engine: state.engine,
+        battery: state.battery * sound::BATTERY_SCALE,
+        boost: state.boost,
+        engine_runs: state.engine_runs,
         still: signals.0,
         problem: signals.1,
         splits: keys.iter().filter(|k| k.tag == TAG_SPLIT).map(|k| k.distance).collect(),
@@ -406,6 +400,8 @@ pub fn race_hud(clock: RaceClock, penalties: f32) -> RaceHud {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rbr_physics::mem::Mem;
+    use rbr_step::runner::CAR_PTR;
     use rbr_physics::spring_damper::DamperSignal;
     use rbr_recording::sound::{CAR_WHEELS, WHEEL_STRUT, WHEEL_STRUT_VELOCITY};
 
