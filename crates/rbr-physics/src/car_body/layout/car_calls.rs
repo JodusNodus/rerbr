@@ -255,49 +255,53 @@ pub fn refresh_edge<S: CarStore>(calls: &mut impl EdgeCalls, mem: &mut S, car: u
 /// The drive line's global (`g_1659184`): the table `CDriveLine::BlendB`, `LerpAt` and `Last` read.
 pub const DRIVE_LINE: u32 = 0x0165_9184;
 
-/// The calls `CCar::Sampler54A0` makes: the collision system's slot 0,
-/// `Vf00(probe_a, probe_b, raw)`, entered at `sp`. Its eax is the vote (nonzero on a hit).
+/// The vote `CCar::Sampler54A0` makes: the collision system's slot 0, `Vf00` on the two probes with the vote's
+/// output at `raw` (the caller's block: the vote writes past its first 16 bytes, which the motion probe reads at
+/// +0x34 and +0x38). The impl holds the sampler's frame and stages the probes in its slots.
 pub trait VoteCalls<S = Mem> {
-    fn vote(&mut self, mem: &mut S, sp: u32, probe_a: u32, probe_b: u32, raw: u32) -> u32;
+    /// `Vf00` on the probes with the vote's output at `raw`: nonzero on a hit.
+    fn vote(&mut self, mem: &mut S, up: Vec4, down: Vec4, raw: u32) -> u32;
 }
 
-/// The calls `CCar::Vf98x` makes out of its own body, each entered at `sp` (the original's pushes below its frame):
-/// the car's slot 97 (`S184`, 0x4e5270, `respawn_pose`) with the selected block and the sample, `CDrive::M6840` on the
-/// drive (`vcu::layout::set_commanded_gear`), and the car's slot 18 (`CSolid::E43Vf48`, the body's window start).
-pub trait CountdownCalls<S = Mem>: VoteCalls<S> {
-    fn respawn_pose(&mut self, mem: &mut S, sp: u32, car: u32, sel: u32, sample: u32);
-    fn set_commanded_gear(&mut self, mem: &mut S, sp: u32, drive: u32, value: u32);
-    fn start_window(&mut self, mem: &mut S, sp: u32, car: u32);
+/// The calls `CCar::Vf98x` makes: the sampler's vote on the probe, the car's slot 97 (`S184`, 0x4e5270,
+/// `respawn_pose`) with the selected block and the sample, `CDrive::M6840` on the drive
+/// (`vcu::layout::set_commanded_gear`), and the car's slot 18 (`CSolid::E43Vf48`, the body's window start). The impl
+/// holds the countdown's frame: the sampler's probes enter its depths below the frame, the other calls at the
+/// original's.
+pub trait CountdownCalls<S = Mem> {
+    /// The sampler's vote on the probe: the hit's first 16 bytes on a hit.
+    fn vote(&mut self, mem: &mut S, probe: Vec4) -> Option<Vec4>;
+    /// The car's slot 97 with the selected block and the sample.
+    fn respawn_pose(&mut self, mem: &mut S, car: u32, sel: Vec4, sample: Vec4);
+    /// `CDrive::M6840` on the drive with the value.
+    fn set_commanded_gear(&mut self, mem: &mut S, drive: u32, value: u32);
+    /// The car's slot 18, the body's window start.
+    fn start_window(&mut self, mem: &mut S, car: u32);
 }
 
-/// `CCar::Split17C(a, b)` (0x4e5530, `ret 8`; name ours: the drive line sample): `a` takes the drive line's blend at the index and fraction of the car's
-/// float at +0x17c (`BlendB`), `b` takes its lerp (`LerpAt`), and `b` is normalized. The index is truncated as
-/// `cvttss2si` does it. `LerpAt` traps past the table's count, so the port returns `None` there. NGP retargets both
-/// calls to its samplers in doubles (`ngp::layout::drive_line`), which write three lanes and don't trap (1.02's `LerpAt` traps
-/// past the table's count). `line` holds the drive line.
-pub fn drive_line_sample<S: CarStore>(mem: &mut S, line: &impl StageStore, car: u32, a: u32, b: u32) {
-    let fv = f32::from_bits(mem.drive_line_word(car));
-    let i = fpu::trunc_i32(f64::from(fv));
-    let t = fv - i as f32;
+/// `CCar::Split17C` (0x4e5530, `ret 8`; name ours: the drive line sample): the drive line's blend and lerp (normalized)
+/// at the index and fraction of `index` (the car's float at +0x17c, truncated as `cvttss2si` does it). The returned
+/// vectors' w lanes are `w` (the sampler and the vote store three lanes; the vote, `Normalize`, the hit's copy and
+/// slot 97 read four). NGP retargets both calls to its samplers in doubles (`ngp::layout::drive_line`), which write
+/// three lanes and don't trap (1.02's `LerpAt` traps past the table's count). `line` holds the drive line.
+pub fn drive_line_sample(line: &impl StageStore, index: f32, w: f32) -> (Vec4, Vec4) {
+    let i = fpu::trunc_i32(f64::from(index));
+    let t = index - i as f32;
     let drive = line.drive_line();
-    let store3 = |mem: &mut S, at: u32, v: [f32; 3]| (0..3).for_each(|k| mem.set_f32(at + 4 * k, v[k as usize]));
     let blend = ngp::layout::drive_line::point_at(line, drive, i, t);
-    store3(mem, a, blend);
-    let lerp = ngp::layout::drive_line::tangent_at(line, drive, i, t);
-    store3(mem, b, lerp);
-    Vec4::load(mem, b).normalize().store(mem, b);
+    let tangent = ngp::layout::drive_line::tangent_at(line, drive, i, t);
+    let vec3 = |v: [f32; 3]| Vec4 { x: v[0], y: v[1], z: v[2], w };
+    (vec3(blend), vec3(tangent).normalize())
 }
 
-/// `CCar::Sampler54A0(a, b, c)` (0x4e54a0, `ret 0xc`) (name ours): votes on the probe `a` lifted and dropped by 10 in its z lane,
-/// with `c` as the vote's output. On a hit `b` takes `c`'s first 16 bytes. `entry` is the sampler's entry esp; its
-/// locals sit in the original's frame below it. Returns 1 on a hit, else 0.
-pub fn vote_probe<S: CarStore>(mem: &mut S, calls: &mut impl VoteCalls<S>, entry: u32, a: u32, b: u32, c: u32) -> u32 {
-    let frame = ((entry - 4) & !0xf) - 0x2c;
-    let (probe_a, probe_b) = (frame + 0x1c, frame + 0xc);
+/// `CCar::Sampler54A0(a, b, c)` (0x4e54a0, `ret 0xc`) (name ours): votes on the probe at `a` lifted and dropped by
+/// 10 in its z lane, with `c` as the vote's output. On a hit `b` takes `c`'s first 16 bytes. `a`, `b` and `c` are the
+/// caller's addresses. Returns 1 on a hit, else 0.
+pub fn vote_probe<S: CarStore>(mem: &mut S, calls: &mut impl VoteCalls<S>, a: u32, b: u32, c: u32) -> u32 {
     let probe = solid_vec4(mem, a);
-    (Vec4 { z: probe.z + 10.0, ..probe }).store(mem, probe_a);
-    (Vec4 { z: probe.z - 10.0, ..probe }).store(mem, probe_b);
-    if calls.vote(mem, frame - 20, probe_a, probe_b, c) == 0 {
+    let up = Vec4 { z: probe.z + 10.0, ..probe };
+    let down = Vec4 { z: probe.z - 10.0, ..probe };
+    if calls.vote(mem, up, down, c) == 0 {
         return 0;
     }
     Vec4::load(mem, c).store(mem, b);
@@ -307,38 +311,30 @@ pub fn vote_probe<S: CarStore>(mem: &mut S, calls: &mut impl VoteCalls<S>, entry
 /// `CCar::Vf98x` (0x4e6dd0, thiscall, no args) (name ours). With the countdown `+0x15e4` at zero (ordered; NaN is not zero): the
 /// drive line's sample (`Split17C`) is negated, the sampler votes on the probe, and slot 97 takes the voted block (the
 /// probe on a miss) and the sample; then `M6840(1)` and slot 18. Otherwise the countdown falls by the app's tick and is
-/// stored as 0 when it goes negative (NaN stays). Nothing happens for a null car. `entry` is the entry esp; the frame is
-/// aligned as the original's. `line` holds the drive line. Lane 3 of the probe, the sample and the vote's output are
-/// frame words the original does not write (the sampler and the vote store three lanes; the vote, `Normalize`, the
-/// hit's copy and slot 97 read four: the pose's w, car `+0x14c`): `residue`, when given, is stored there first (the
-/// runner's, notes/physics.md "Stack residue is behaviour").
+/// stored as 0 when it goes negative (NaN stays). Nothing happens for a null car. `line` holds the drive line. `residue`,
+/// when given, is the w lane of the probe, the sample and the vote's output (frame words the original does not write:
+/// the sampler and the vote store three lanes; the vote, `Normalize`, the hit's copy and slot 97 read four: the pose's
+/// w, car `+0x14c`); without it the lane is 0 (the runner's, notes/physics.md "Stack residue is behaviour").
 pub fn run_countdown<S: CarStore>(
     mem: &mut S,
     line: &impl StageStore,
     calls: &mut impl CountdownCalls<S>,
     car: u32,
-    entry: u32,
     residue: Option<u32>,
 ) {
     if car == 0 {
         return;
     }
-    let frame = ((entry - 4) & !0xf) - 0x7c;
     let timer = mem.respawn_countdown(car);
     if timer == 0.0 {
-        let (probe, sample, ans, raw) = (frame + 0x1c, frame + 0xc, frame + 0x2c, frame + 0x3c);
-        if let Some(lane) = residue {
-            for at in [probe, sample, raw] {
-                mem.set_u32(at + 0xc, lane);
-            }
-        }
-        drive_line_sample(mem, line, car, probe, sample);
-        (Vec4::load(mem, sample).scale(-1.0)).store(mem, sample);
-        let hit = vote_probe(mem, calls, frame - 20, probe, ans, raw);
-        let sel = if hit != 0 { ans } else { probe };
-        calls.respawn_pose(mem, frame - 16, car, sel, sample);
-        calls.set_commanded_gear(mem, frame - 12, car + 0x4B0, 1);
-        calls.start_window(mem, frame - 8, car);
+        let lane = f32::from_bits(residue.unwrap_or(0));
+        let index = f32::from_bits(mem.drive_line_word(car));
+        let (blend, tangent) = drive_line_sample(line, index, lane);
+        let sample = tangent.scale(-1.0);
+        let sel = calls.vote(mem, blend).unwrap_or(blend);
+        calls.respawn_pose(mem, car, sel, sample);
+        calls.set_commanded_gear(mem, car + 0x4B0, 1);
+        calls.start_window(mem, car);
         return;
     }
     let tick = mem.f32(mem.u32(mem.u32(WORLD) + 0x24) + 0x1608C);

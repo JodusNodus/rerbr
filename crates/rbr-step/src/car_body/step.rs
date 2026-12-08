@@ -369,11 +369,12 @@ pub(super) fn step_car(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 
 /// thiscall, no args, `ret 0`: `CCar::Vf98x` (0x4e6dd0, the car's slot 38), the countdown worker (`layout::run_countdown`).
 pub(super) fn run_countdown(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = car_calls(ctx, r);
+    let mut calls =
+        CountdownHost { mem: ctx.mem.clone(), host: ctx.host, frame: ((r.esp - 4) & !0xf) - 0x7c };
     let image = ctx.mem.clone();
     let residue = Some(crate::RESIDUE);
     on_stage(ctx.host, &image, |line| {
-        on_car(ctx, |m| layout::run_countdown(m, line, &mut calls, r.ecx, r.esp, residue))
+        on_car(ctx, |m| layout::run_countdown(m, line, &mut calls, r.ecx, residue))
     });
     Ok(Return::void(0, 0))
 }
@@ -383,8 +384,8 @@ pub(super) fn run_countdown(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> 
 /// the held solid's.
 fn vote_probe_body(host: &dyn Host, mem: &mut Mem, esp: u32, [a, b, c]: [u32; 3]) -> u32 {
     let frame = Frame::new(host, esp);
-    let mut calls = car_calls_at(&frame, mem, esp);
-    on_car_in(&frame, mem, |m| layout::vote_probe(m, &mut calls, esp, a, b, c))
+    let mut calls = SamplerHost { mem: mem.clone(), host: &frame, frame: ((esp - 4) & !0xf) - 0x2c };
+    on_car_in(&frame, mem, |m| layout::vote_probe(m, &mut calls, a, b, c))
 }
 
 /// `Sampler54A0` as the host's call at `sp`.
@@ -393,11 +394,21 @@ pub(super) fn vote_probe_at(host: &dyn Host, mem: &mut Mem, sp: u32, args: [u32;
     vote_probe_body(host, mem, esp, args)
 }
 
-impl<S: CarStore> layout::VoteCalls<S> for Car<'_> {
-    fn vote(&mut self, mem: &mut S, sp: u32, probe_a: u32, probe_b: u32, raw: u32) -> u32 {
+/// `Sampler54A0`'s frame below its entry: the probes at +0x1c and +0xc; the vote enters 20 bytes below it.
+struct SamplerHost<'a> {
+    mem: Mem,
+    host: &'a dyn Host,
+    frame: u32,
+}
+
+impl<S: CarStore> layout::VoteCalls<S> for SamplerHost<'_> {
+    fn vote(&mut self, mem: &mut S, up: Vec4, down: Vec4, raw: u32) -> u32 {
+        let (up_at, down_at) = (self.frame + 0x1c, self.frame + 0xc);
+        up.store(&mut self.mem, up_at);
+        down.store(&mut self.mem, down_at);
         let obj = rbr_physics::stage::layout::CollisionQuery::CarProbe.system(mem.mem());
         let target = mem.u32(mem.u32(obj));
-        self.host.call_at(sp, target, obj, &[probe_a, probe_b, raw]).eax
+        self.host.call_at(self.frame - 20, target, obj, &[up_at, down_at, raw]).eax
     }
 }
 
@@ -453,19 +464,53 @@ impl<S: CarStore> layout::RespawnCalls<S> for Car<'_> {
     }
 }
 
-impl<S: CarStore> layout::CountdownCalls<S> for Car<'_> {
-    fn respawn_pose(&mut self, mem: &mut S, sp: u32, car: u32, sel: u32, sample: u32) {
+/// `Vf98x`'s frame below its entry: the probe at +0x1c, the sample at +0xc, the voted block at +0x2c and the vote's
+/// output at +0x3c. The sampler's frame sits 20 bytes below it (its entry, as the countdown calls it); the vote's
+/// probes enter that frame's depths.
+struct CountdownHost<'a> {
+    mem: Mem,
+    host: &'a dyn Host,
+    frame: u32,
+}
+
+impl CountdownHost<'_> {
+    /// The sampler's probe slots and the vote's entry below the countdown's frame.
+    fn sampler(&self) -> (u32, u32, u32) {
+        let sampler = ((self.frame - 20 - 4) & !0xf) - 0x2c;
+        (sampler + 0x1c, sampler + 0xc, sampler - 20)
+    }
+}
+
+impl<S: CarStore> layout::CountdownCalls<S> for CountdownHost<'_> {
+    fn vote(&mut self, mem: &mut S, probe: Vec4) -> Option<Vec4> {
+        let (up_at, down_at, sp) = self.sampler();
+        Vec4 { z: probe.z + 10.0, ..probe }.store(&mut self.mem, up_at);
+        Vec4 { z: probe.z - 10.0, ..probe }.store(&mut self.mem, down_at);
+        let obj = rbr_physics::stage::layout::CollisionQuery::CarProbe.system(mem.mem());
+        let target = mem.u32(mem.u32(obj));
+        let raw = self.frame + 0x3c;
+        if self.host.call_at(sp, target, obj, &[up_at, down_at, raw]).eax == 0 {
+            return None;
+        }
+        Some(Vec4::load(&self.mem, raw))
+    }
+
+    fn respawn_pose(&mut self, mem: &mut S, car: u32, sel: Vec4, sample: Vec4) {
+        // On a miss the voted slot takes the probe copy; the callee takes the probe, so no reader reads it.
+        let (ans, at) = (self.frame + 0x2c, self.frame + 0xc);
+        sel.store(&mut self.mem, ans);
+        sample.store(&mut self.mem, at);
         let target = mem.u32(mem.u32(car) + 0x184);
-        self.host.call_at(sp, target, car, &[sel, sample]);
+        self.host.call_at(self.frame - 16, target, car, &[ans, at]);
     }
 
-    fn set_commanded_gear(&mut self, _mem: &mut S, sp: u32, drive: u32, value: u32) {
-        self.host.call_at(sp, vcu::M6840, drive, &[value]);
+    fn set_commanded_gear(&mut self, _mem: &mut S, drive: u32, value: u32) {
+        self.host.call_at(self.frame - 12, vcu::M6840, drive, &[value]);
     }
 
-    fn start_window(&mut self, mem: &mut S, sp: u32, car: u32) {
+    fn start_window(&mut self, mem: &mut S, car: u32) {
         let target = mem.u32(mem.u32(car) + 0x48);
-        self.host.call_at(sp, target, car, &[]);
+        self.host.call_at(self.frame - 8, target, car, &[]);
     }
 }
 
