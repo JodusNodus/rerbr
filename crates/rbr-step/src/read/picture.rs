@@ -57,13 +57,16 @@ pub fn fmod_block(runner: &Runner) -> rbr_recording::sound::FmodBlock {
 
 /// The NSD1 record under NGP after the step. Lowers once.
 pub fn ngp_sound_record(runner: &Runner) -> Vec<u8> {
+    use rbr_physics::ngp::layout::car_init::Data;
     use rbr_recording::sound::{self, NgpSound};
     let mem = runner.image();
-    let base = match crate::ngp::base_in(mem) {
-        0 => rbr_physics::ngp::layout::runtime::BASE,
-        base => base,
+    let ngp = Data {
+        base: match crate::ngp::base_in(mem) {
+            0 => rbr_physics::ngp::layout::runtime::BASE,
+            base => base,
+        },
     };
-    let word = |file: u32| mem.f32(file - 0x1000_0000 + base);
+    let word = |file: u32| mem.f32(ngp.at(file));
     let ngp = NgpSound {
         gear_load_cap: word(sound::NGP_GEAR_LOAD_CAP),
         diff_load_cap: word(sound::NGP_DIFF_LOAD_CAP),

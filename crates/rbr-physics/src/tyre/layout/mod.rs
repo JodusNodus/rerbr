@@ -5,6 +5,7 @@
 //! the physics works on the typed values.
 
 mod construct;
+pub mod built;
 pub mod entries;
 mod frame;
 mod frame_inputs;
@@ -26,6 +27,7 @@ pub use frame_inputs::{
     rolling_input, sector_input, soil_input, table_at,
 };
 pub use frame_types::{sig, ContactFrame, Frame, Indentation, Scratch, Segment, Setup, StateWords, SOIL_DENSITY};
+pub use built::is_built;
 pub use kernels::{
     clear_eight_floats, coefficients_from_words, emit_noise, load_contact_blocks, load_def_pointer,
     load_limit_stiffnesses, load_material, load_name_object, load_segment, load_state_pointer, load_step,

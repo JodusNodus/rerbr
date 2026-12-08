@@ -56,10 +56,7 @@ pub fn tyre_temperatures(runner: &Runner) -> [rbr_recording::tyre::Tyre; 4] {
             return rbr_recording::tyre::Tyre::default();
         }
         let scratch = wheel + TYRE_SCRATCH;
-        // Built check as before: the scratch's pointers are non-zero.
-        let built =
-            [0x10u32, 0x14, 0x410, 0x414].iter().all(|at| mem.try_read(scratch + at, 4).is_some_and(|b| b != [0; 4]));
-        if !built {
+        if !rbr_physics::tyre::layout::is_built(mem, scratch) {
             return rbr_recording::tyre::Tyre::default();
         }
         let frame = frame_of(mem, scratch);
