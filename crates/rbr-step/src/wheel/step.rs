@@ -176,7 +176,7 @@ pub fn wheel_step(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     // aligned `ebp`, which is the entry's `esp - 4`).
     let frame = ((r.esp - 4) & !0xF) - 0x290;
     let dt = f32::from_bits(r.stack[0]);
-    let mut calls = Step { mem: ctx.mem.clone(), host: ctx.host };
+    let mut calls = Step { mem: ctx.mem.clone(), host: ctx.host, scratch: frame };
     let slip = crate::ngp::step_slip(ctx)?;
     // The frame's `+0x6c` is read before anything writes it (lane 3 of the two matrix rows' copies).
     ctx.mem.set_u32(frame + 0x6C, crate::RESIDUE);
@@ -194,10 +194,13 @@ fn goes_direct(host: &dyn Host, held: bool) -> bool {
     held
 }
 
-/// The host calls of `wheel_step`: each one is the original callee at its address, with `sp` below the frame.
+/// The host calls of `wheel_step`: direct methods run on held state with values; their host-call fallbacks (never
+/// fired on a recorded drive) and the by-address callees use the scratch frame at `scratch` (the original frame
+/// `((esp-4)&!0xF)-0x290`, same `esp` and slot offsets as the original, so the callee sees what it saw).
 struct Step<'a> {
     mem: Mem,
     host: &'a dyn Host,
+    scratch: u32,
 }
 
 impl Step<'_> {
@@ -240,16 +243,16 @@ impl Step<'_> {
 }
 
 impl layout::StepCalls for Step<'_> {
-    fn strut_name(&mut self, strut: u32, sp: u32) -> u32 {
+    fn strut_name(&mut self, strut: u32) -> u32 {
         if goes_direct(self.host, crate::spring_damper::holds_strut(self.host, strut)) {
             return tyre_layout::load_name_object(&self.mem, strut);
         }
-        self.on(sp, 0x52DB10, strut, &[])
+        self.on(self.scratch - 4, 0x52DB10, strut, &[])
     }
 
-    fn set_dirty(&mut self, object: u32, sp: u32) {
+    fn set_dirty(&mut self, object: u32) {
         if !set_dirty_held(self.host, object) {
-            self.on(sp, SET_DIRTY, object, &[]);
+            self.on(self.scratch - 4, SET_DIRTY, object, &[]);
         }
     }
 
@@ -261,15 +264,25 @@ impl layout::StepCalls for Step<'_> {
         self.wheel(sp, M3D520, this, &[out, normal])
     }
 
-    fn car_slot(&mut self, car: u32, args: &[u32], sp: u32) -> u32 {
-        // The car's vtable slot 12: `call [[car] + 0x30]`; the arguments stay on the stack for `pair_walk`.
+    fn car_slot(&mut self, car: u32) -> u32 {
+        // The car's vtable slot 12: `call [[car] + 0x30]` (a `ret` that leaves its arguments for `pair_walk`).
+        // The original passes its arguments through; the value version takes none, the fallback never fires on a
+        // recorded drive (the slot is the trivial getter).
         let vtable = self.mem.u32(car);
         let slot = self.mem.u32(vtable + 0x30);
-        crate::call_or_trivial(self.host, sp, slot, car, args)
+        crate::call_or_trivial(self.host, self.scratch - 8, slot, car, &[])
     }
 
-    fn pair_walk(&mut self, this: u32, a: u32, b: u32, c: u32, sp: u32) {
-        crate::entities::op(self.host, sp, this, Op::Mb560 { a, b, c });
+    fn pair_walk(&mut self, walker: u32, a: Vec4, b: u32) -> Vec4 {
+        // The value version of `MB560`: `a` carried from `walker`'s frame to `b`'s. The impl uses dead scratch slots
+        // (`+0x210` for `a`, `+0x230` for `c`: the world-hub copy and the output-block word no reader needs) with the
+        // same `esp` as the original, so no live frame word is clobbered; the physics side never sees the addresses.
+        // The direct (held) path runs with no call.
+        let f = self.scratch;
+        a.store(&mut self.mem, f + 0x210);
+        let c = f + 0x230;
+        crate::entities::op(self.host, f - 0x10, walker, Op::Mb560 { a: f + 0x210, b, c });
+        Vec4::load(&self.mem, c)
     }
 
     fn world_compose(&mut self, car: u32, a: u32, b: u32, sp: u32) {
@@ -280,28 +293,28 @@ impl layout::StepCalls for Step<'_> {
         self.on(sp, 0x4E68E0, car, &[a, b]);
     }
 
-    // The car's members direct on the held car and drive, else through the host.
-    fn spin_rate(&mut self, car: u32, wheel: u32, sp: u32) -> f32 {
+    // The car's members direct on the held car and drive, else through the host (same `esp` as the original).
+    fn spin_rate(&mut self, car: u32, wheel: u32) -> f32 {
         let direct = self.on_drive(car, |d| drive_layout::wheel_prev_force(d, wheel));
-        direct.unwrap_or_else(|| self.float(sp, 0x4E6600, car, &[wheel]))
+        direct.unwrap_or_else(|| self.float(self.scratch - 8, 0x4E6600, car, &[wheel]))
     }
 
-    fn axle_term(&mut self, car: u32, wheel: u32, sp: u32) -> f32 {
+    fn axle_term(&mut self, car: u32, wheel: u32) -> f32 {
         let direct = self.on_drive(car, |d| drive_layout::wheel_slip(d, wheel));
-        direct.unwrap_or_else(|| self.float(sp, 0x4E6610, car, &[wheel]))
+        direct.unwrap_or_else(|| self.float(self.scratch - 8, 0x4E6610, car, &[wheel]))
     }
 
-    fn set_drive_pair(&mut self, car: u32, wheel: u32, a: f32, b: f32, sp: u32) {
+    fn set_drive_pair(&mut self, car: u32, wheel: u32, a: f32, b: f32) {
         if self.on_drive(car, |d| drive_layout::set_wheel_offset_and_bias(d, wheel, a, b)).is_none() {
-            self.on(sp, 0x4E6620, car, &[wheel, a.to_bits(), b.to_bits()]);
+            self.on(self.scratch - 0x10, 0x4E6620, car, &[wheel, a.to_bits(), b.to_bits()]);
         }
     }
 
-    fn roll_bar_force(&mut self, car: u32, id: u32, slot: u32, sp: u32) -> f32 {
+    fn roll_bar_force(&mut self, car: u32, id: u32, slot: u32) -> f32 {
         let direct = on_held_car(self.host, &mut self.mem, car, |m| m.roll_bar_force(car, id));
         match direct {
             Some(lane) => signed_force(lane, slot != 0),
-            None => self.float(sp, 0x4E6730, car, &[id, slot]),
+            None => self.float(self.scratch - 0xC, 0x4E6730, car, &[id, slot]),
         }
     }
 
@@ -309,21 +322,22 @@ impl layout::StepCalls for Step<'_> {
         self.host.steer_torque(read);
     }
 
-    fn add_steer_torque(&mut self, car: u32, v: f32, sp: u32) {
+    fn add_steer_torque(&mut self, car: u32, v: f32) {
         if on_held_car(self.host, &mut self.mem, car, |m| car_layout::add_steer_torque_sum(m, car, v)).is_none() {
-            self.on(sp, 0x4E6660, car, &[v.to_bits()]);
+            self.on(self.scratch - 8, 0x4E6660, car, &[v.to_bits()]);
         }
     }
 
-    fn set_roll_bar_cell(&mut self, car: u32, id: u32, slot: u32, v: f32, sp: u32) {
+    fn set_roll_bar_cell(&mut self, car: u32, id: u32, slot: u32, v: f32) {
         if on_held_car(self.host, &mut self.mem, car, |m| car_layout::set_roll_bar_cell(m, car, id, slot, v)).is_none()
         {
-            self.on(sp, 0x4E66A0, car, &[id, slot, v.to_bits()]);
+            self.on(self.scratch - 0x10, 0x4E66A0, car, &[id, slot, v.to_bits()]);
         }
     }
 
-    fn init_sub_block(&mut self, this: u32, _sp: u32) {
-        crate::car_body::init_sub_block(self.host, &mut self.mem, this);
+    fn init_sub_block(&mut self) {
+        // Zeroes the scratch `+0x280` block (the tyre-particle tags), same offset as the original.
+        crate::car_body::init_sub_block(self.host, &mut self.mem, self.scratch + 0x280);
     }
 
     fn point_velocity(&mut self, body: u32, point: u32, out: u32, sp: u32) {
@@ -331,8 +345,8 @@ impl layout::StepCalls for Step<'_> {
     }
 
     // NGP's wrapper as its binding runs it, direct on the held strut; 0x52E090 (1.02, whose binding declines) and another
-    // car's strut through the host.
-    fn spring_step(&mut self, strut: u32, input: StepInput, out: [u32; 3], sp: u32) -> StepOutput {
+    // car's strut through the host (same `esp` and out slots as the original).
+    fn spring_step(&mut self, strut: u32, input: StepInput) -> StepOutput {
         if crate::ngp::is_ngp() && crate::spring_damper::holds_strut(self.host, strut) {
             if let Ok(forces) = crate::ngp::spring(self.host, &mut self.mem, strut, input) {
                 self.host.ran_direct();
@@ -341,49 +355,88 @@ impl layout::StepCalls for Step<'_> {
         }
         // 0x52E090, or NGP's 0x10059f70
         let StepInput { travel, coordinate, velocity } = input;
+        let out = [self.scratch + 0x24, self.scratch + 0x28, self.scratch + 0x30];
         let args = [travel.to_bits(), coordinate.to_bits(), velocity.to_bits(), out[0], out[1], out[2]];
-        self.on(sp, crate::ngp::Call::SpringStep.address(), strut, &args);
+        self.on(self.scratch - 0x1C, crate::ngp::Call::SpringStep.address(), strut, &args);
         let [spring_stop_force, breakpoint_offset, damping_coefficient] = out.map(|at| self.mem.f32(at));
         StepOutput { spring_stop_force, breakpoint_offset, damping_coefficient }
     }
 
-    fn set_tyre_active(&mut self, scratch: u32, v: u32, sp: u32) {
+    fn set_tyre_active(&mut self, scratch: u32, v: u32) {
         if self.on_tyre(scratch, |t, id| entries::set_active(t, id, v)).is_none() {
-            self.on(sp, 0x532470, scratch, &[v]);
+            self.on(self.scratch - 8, 0x532470, scratch, &[v]);
         }
     }
 
-    fn set_penetration_depth(&mut self, scratch: u32, v: f32, sp: u32) {
+    fn set_penetration_depth(&mut self, scratch: u32, v: f32) {
         if self.on_tyre(scratch, |t, id| entries::set_penetration_depth(t, id, v)).is_none() {
-            self.on(sp, 0x533490, scratch, &[v.to_bits()]);
+            self.on(self.scratch - 8, 0x533490, scratch, &[v.to_bits()]);
         }
     }
 
     // NGP's relaxation, as the binding runs it: direct with NGP's thermal words (none on a 1.02 image, where the
     // binding declines).
-    fn relax_count(&mut self, scratch: u32, x: f32, sp: u32) {
+    fn relax_count(&mut self, scratch: u32, x: f32) {
         if let Ok(ngp) = crate::ngp::thermal_in(self.host, &self.mem, scratch) {
             if self.on_tyre(scratch, |t, id| entries::relax_and_count(t, id, x, &ngp)).is_some() {
                 return;
             }
         }
-        self.on(sp, 0x5358C0, scratch, &[x.to_bits()]);
+        self.on(self.scratch - 8, 0x5358C0, scratch, &[x.to_bits()]);
     }
 
     // NGP's wrapper as its binding runs it, direct on the held tyre (its term kept, `Host::tyre_stepped`); a decline
     // leaves the memory as it was, and the host call runs. 0x5360C0 (1.02, whose binding declines) and another car's
-    // tyre through the host.
-    fn tyre_step(&mut self, scratch: u32, args: [u32; 16], sp: u32) {
+    // tyre through the host (same `esp` and slots as the original: the inputs at the scratch frame, the outputs read
+    // back into the returned struct; the block stays in the scratch for the particle emit, which still reads it).
+    fn tyre_step(
+        &mut self,
+        scratch: u32,
+        args: rbr_physics::tyre::layout::StepArgs,
+    ) -> rbr_physics::tyre::layout::StepOut {
+        use rbr_physics::tyre::layout::StepOut;
+        let f = self.scratch;
+        let this = scratch.wrapping_sub(rbr_physics::wheel::layout::TYRE_SCRATCH);
+        // Write the frame inputs at the same offsets the original used.
+        args.normal.store(&mut self.mem, f + 0x140);
+        args.velocity.store(&mut self.mem, f + 0x180);
+        args.contact_point.store(&mut self.mem, f + 0x130);
+        args.torque_in.store(&mut self.mem, f + 0x1A0);
+        let stack = [
+            args.spin.to_bits(),
+            args.dt.to_bits(),
+            args.hub_height.to_bits(),
+            args.slip_area_scale.to_bits(),
+            this + rbr_physics::wheel::layout::BLEND_OPS,
+            this + rbr_physics::wheel::layout::LAST_TAG_1,
+            f + 0x140,
+            f + 0x80,
+            this + rbr_physics::wheel::layout::WORLD_AXLE,
+            f + 0x180,
+            f + 0x130,
+            f + 0x1B0,
+            f + 0x1A0,
+            f + 0x20,
+            f + 0x2C,
+            f + 0x1E0,
+        ];
         if crate::ngp::is_ngp()
             && crate::tyre::holds_tyre(self.host, scratch)
-            && crate::ngp::tyre_step(self.host, &mut self.mem, scratch, &args).is_ok()
+            && crate::ngp::tyre_step(self.host, &mut self.mem, scratch, &stack).is_ok()
         {
             self.host.ran_direct();
-            self.host.tyre_stepped(scratch, f32::from_bits(args[1]));
-            return;
+            self.host.tyre_stepped(scratch, args.dt);
+        } else {
+            // 0x5360C0, or NGP's wrapper 0x1005b660
+            self.on(f - 0x44, crate::ngp::Call::TyreStep.address(), scratch, &stack);
         }
-        // 0x5360C0, or NGP's wrapper 0x1005b660
-        self.on(sp, crate::ngp::Call::TyreStep.address(), scratch, &args);
+        StepOut {
+            force: Vec4::load(&self.mem, f + 0x1B0),
+            torque: Vec4::load(&self.mem, f + 0x1A0),
+            reaction_torque: self.mem.f32(f + 0x20),
+            sticking_load: Some(self.mem.f32(f + 0x2C)),
+            block: None,
+        }
     }
 
     fn carcass_edges(&mut self, this: u32, axle: u32, hub: u32, plus: u32, minus: u32, sp: u32) {
