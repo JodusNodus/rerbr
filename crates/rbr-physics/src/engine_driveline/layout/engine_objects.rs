@@ -27,6 +27,7 @@ impl EngineObjects {
 
 /// The engine stage's air and tuning words, which NGP repoints at its `.data` (rbr-recomp `notes/ngp.md`, "Engine"): the air
 /// at the car's height (`ngp::atmosphere`, updated before every engine step) and per-car words it rescales at load.
+/// 1.02's air words: 293.14, 101300, 1.2040719, 1/101300, 116495 and 100000.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EngineTuning {
     pub air: Atmosphere,
@@ -42,26 +43,6 @@ pub struct EngineTuning {
     pub misfire_heat: f32,
     /// `SimECF0`'s stall guard speed, 40 rad/s (`0x73089c`); NGP's `10171abc`.
     pub stall_speed: f32,
-}
-
-impl EngineTuning {
-    /// 1.02's constants. Its air words: 293.14 (`0x73b5c8`), 101300 (`0x73b5cc` and the pushed `0x47c5da00`),
-    /// 1.2040719 (`0x73cac0`), 1/101300 (`0x73cab0`), 116495 (`0x73b5d0`) and 100000 (`0x73c9f4`).
-    pub const STOCK: Self = EngineTuning {
-        air: Atmosphere {
-            temperature: 293.140_01,
-            pressure: 101_300.0,
-            density: 1.204_071_9,
-            inv_pressure: 9.871_668_2e-6,
-            pressure_115: 116_495.0,
-            pressure_0987: 100_000.0,
-        },
-        band: [10_000.0, 20_000.0],
-        rev_gate: [500.0, 3500.0, 0.000_222_222_22],
-        misfire_speed: 80.0,
-        misfire_heat: 2_215_000.0,
-        stall_speed: 40.0,
-    };
 }
 
 /// `CEngine::CDef` members (rbr-recomp `notes/physics/renames/engine-driveline.csv`).
@@ -268,15 +249,5 @@ impl EngineOptions {
     /// Writes the words `SimD870` changes (the stall terms); the rest of the block keeps its bytes.
     pub fn store_stall_terms<S: EngineStore>(&self, mem: &mut S, at: u32) {
         mem.store_stall_terms(at, self)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn constants_are_the_originals() {
-        assert_eq!(EngineTuning::STOCK.air.density.to_bits(), 0x3f9a_1f07);
     }
 }

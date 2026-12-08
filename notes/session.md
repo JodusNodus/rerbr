@@ -59,9 +59,9 @@ existing types are built beside, not rewritten, since `FlowMode`/timing/ghost ty
 
 ## Progress value (audit for step 5)
 
-- Written only by the physics' step, from its previous value as the hint: `engine_driveline::layout::project_point`
-  (1.02, `CDriveLine::SampleBig` 0x50b180) and `ngp::drive_line::project` (NGP), each a window of entries around the
-  hint, clamped to 0 and `n - 1`. The seam handling (modular window, wrap) goes in both.
+- Written only by the physics' step, from its previous value as the hint: `ngp::drive_line::project` (NGP's search;
+  the port of 1.02's `CDriveLine::SampleBig` is removed, NGP retargets its callers), a window of entries around the
+  hint, clamped to 0 and `n - 1`. The seam handling (modular window, wrap) goes there.
 - Read (as a distance through `driveline::sample_x`, or `dot150`, the speed along the line): the timekeeper
   (`Game::record_step`), the marker ticker (`Game::tick_markers`), the HUD/telemetry/picture (`rbr-standalone`
   `live`), the autopilot (its inverse), replay playback, the school's lessons (`Format::drive_line_at`) and the
@@ -84,8 +84,7 @@ existing types are built beside, not rewritten, since `FlowMode`/timing/ghost ty
   tangent) and `ngp::drive_line::project_closed` runs over its `count - 1` segments, the window and the segment before
   the car wrapping at the seam (`Line::closed`, `StageStore::line_closed`, the tag read from the image and the typed
   stage). The progress value then runs `0..count - 1` and comes in at 0 again; the distance (`sample_x`) drops by the
-  lap length at the line. NGP's search only: 1.02's `SampleBig` (`project_point`) is not changed, a closed line under
-  it behaves as an open one. Open lines take the old path untouched. Checks: unit tests on a ring (`ngp::drive_line`),
+  lap length at the line. Open lines take the old path untouched. Checks: unit tests on a ring (`ngp::drive_line`),
   `tests/ngp_closed_line.rs` on the image, `scripts/gate.sh --hybrid --typed` PASS (84084/84084, 13 of 13 snapshots
   equal, the typed twins equal), vectors ok. No original drive of a closed line exists: its behaviour is ours, checked
   against the ring only.

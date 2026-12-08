@@ -95,8 +95,8 @@ impl core_layout::FilingHost for Wake<'_> {
 }
 
 impl core_layout::RefileHost for Wake<'_> {
-    fn parent_refile(&mut self, sp: u32, target: u32, parent: u32) -> Result<u32, HostUnavailable> {
-        Ok(self.host.call_at(sp, target, parent, &[]).eax)
+    fn parent_refile(&mut self, target: u32, parent: u32) -> Result<u32, HostUnavailable> {
+        Ok(self.host.call_at(self.frame - 0x10, target, parent, &[]).eax)
     }
 }
 

@@ -202,7 +202,7 @@ pub(super) fn grid_ray(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 
 /// `M_D760X`'s material table samples (0x520240): direct on the held stage's table, counted as a run (NGP's sampling;
 /// the binding reads nothing of the stack but its arguments, and the ray reads none of the call's words), else
-/// through the host (per call, 1.02, whose binding declines, and a table with no slots, whose eax is the caller's).
+/// through the host (a table with no slots, whose eax is the caller's).
 struct Samples<'a> {
     mem: Mem,
     host: &'a dyn Host,
@@ -210,17 +210,15 @@ struct Samples<'a> {
 
 impl SampleHost for Samples<'_> {
     fn sample(&mut self, byte: u32, low: f32, high: f32) -> u32 {
-        if crate::ngp::is_ngp() {
-            let found = on_stage(self.host, &self.mem, |s| sample_indexed(s, SAMPLE_TABLE, byte as u8, low, high));
-            let eax = match found {
-                Indexed::Texel(texel) => Some(texel),
-                Indexed::OutOfRange => Some(0),
-                Indexed::NoTable => None,
-            };
-            if let Some(eax) = eax {
-                self.host.ran_direct();
-                return eax;
-            }
+        let found = on_stage(self.host, &self.mem, |s| sample_indexed(s, SAMPLE_TABLE, byte as u8, low, high));
+        let eax = match found {
+            Indexed::Texel(texel) => Some(texel),
+            Indexed::OutOfRange => Some(0),
+            Indexed::NoTable => None,
+        };
+        if let Some(eax) = eax {
+            self.host.ran_direct();
+            return eax;
         }
         self.host.call(SAMPLE_INDEXED, SAMPLE_TABLE, &[byte, low.to_bits(), high.to_bits()]).eax
     }

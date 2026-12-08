@@ -283,7 +283,6 @@ pub(super) fn limit_update(host: &dyn Host, mem: &mut Mem, this: u32) {
 
 /// thiscall `(index, f, b)`: the material table lookup by index (0x520240). A missing table clears only al of eax.
 pub(super) fn sample_indexed_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    crate::ngp::only()?;
     let [index, f, b, ..] = r.stack;
     let (f, b) = (f32::from_bits(f), f32::from_bits(b));
     let found = on_stage(ctx.host, &ctx.mem, |stage| layout::sample_indexed(stage, r.ecx, index as u8, f, b));

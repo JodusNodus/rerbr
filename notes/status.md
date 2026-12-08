@@ -127,6 +127,14 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
   against the recordings. Proposed order, not yet agreed: finish the structure refactor under the original as
   oracle, then pin our own run as the oracle (as the brush profiles are pinned), then deviate one named change at a
   time.
+- 2026-12-08 (user): the memory image is not kept: the goal is a modern game system. The physics' state lives in
+  Rust structs that own their parts (a car with its wheels, drive, engine and VCU; the world's bodies and props as
+  Rust collections), functions call each other directly, and presentation reads that state through a read API, not
+  the image. The recordings stay the oracle (the gate); "every non-stack word of the image equal" was a refactoring
+  check and goes subsystem by subsystem as its image goes. Order: the car first (its state is typed and held
+  already: readers off `Runner::image()`, direct calls, then built from the game's files without an image), then
+  the entity world (dispatch by kind in Rust, collision grids, pools and lists as collections), then `Mem`, the
+  bindings by address and the `layout` modules ([physics.md](physics.md), "Store seam").
 - 2026-12-08 (user): NGP is the only physics path. The physics is built as one codebase, 1.02's functions with
   NGP's changes in place, not as 1.02 with NGP beside it: code that only runs on a 1.02 image without NGP (the
   `is_ngp()` branches, the stock tuning values, the fallbacks to 1.02's bindings) is removed as it is met

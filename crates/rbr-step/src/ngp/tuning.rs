@@ -11,39 +11,29 @@ use rbr_physics::tyre::layout::{
 };
 use rbr_physics::wheel::layout::{slot, ProbeTuning, WheelTuning};
 
-use crate::{Ctx, Decline, Host};
+use crate::{Ctx, Host};
 
-use super::address::{at, only, FILE_BASE};
+use super::address::at;
 use super::{data_f32, SPLIT};
 
 /// NGP's per-car load thresholds of the wheel step (`10172f58`, `10172f5c`, `10172f60`; `wheel_step`).
-pub(crate) fn step_slip(ctx: &Ctx) -> Result<[f32; 3], Decline> {
-    only()?;
-    Ok([0x1017_2f58, 0x1017_2f5c, 0x1017_2f60].map(|a| data_f32(ctx, a)))
+pub(crate) fn step_slip(ctx: &Ctx) -> [f32; 3] {
+    [0x1017_2f58, 0x1017_2f5c, 0x1017_2f60].map(|a| data_f32(ctx, a))
 }
 
-/// The drag factor `CCar::DragAndSpinDamp` reads: NGP's `1017147c` under NGP, else 1.02's 0.5.
+/// The drag factor `CCar::DragAndSpinDamp` reads: NGP's `1017147c`.
 pub(crate) fn drag_factor(ctx: &Ctx) -> f32 {
-    match at(FILE_BASE) {
-        Some(_) => data_f32(ctx, 0x1017_147c),
-        None => rbr_physics::car_body::drag::DRAG_FACTOR,
-    }
+    data_f32(ctx, 0x1017_147c)
 }
 
-/// The scale of `Step1E0`'s clutch input: NGP's per-car `10171aa4` under NGP, else 1.02's 900.
+/// The scale of `Step1E0`'s clutch input: NGP's per-car `10171aa4` (1.02's is 900).
 pub(crate) fn clutch_scale(ctx: &Ctx) -> f32 {
-    match at(FILE_BASE) {
-        Some(_) => data_f32(ctx, 0x1017_1aa4),
-        None => rbr_physics::engine_driveline::drive_step::CLUTCH_SCALE,
-    }
+    data_f32(ctx, 0x1017_1aa4)
 }
 
 /// Per-car damage thresholds. The boot's runtime holds the gate (NGP patches it into the immediate at 0x4f13a7). The
 /// impact threshold is NGP's data word 0x1017130c.
 pub(crate) fn damage_tuning(ctx: &Ctx) -> rbr_physics::car_body::damage::DamageTuning {
-    if at(FILE_BASE).is_none() {
-        return rbr_physics::car_body::damage::DamageTuning::STOCK;
-    }
     rbr_physics::car_body::damage::DamageTuning {
         engine_gate_limit: ctx.mem.ngp_runtime().expect("an NGP image has the boot's runtime").damage_gate_limit(),
         emit_impact: data_f32(ctx, 0x1017_130c),
@@ -51,11 +41,8 @@ pub(crate) fn damage_tuning(ctx: &Ctx) -> rbr_physics::car_body::damage::DamageT
 }
 
 /// The VCU's shift cooldown, launch rpm and launch clutch band: NGP's per-car `10172db0`, `10172db4`, `10171ae4`,
-/// `10172338` and `101767c4` under NGP, else 1.02's constants.
+/// `10172338` and `101767c4`.
 pub(crate) fn vcu_tuning(ctx: &Ctx) -> rbr_physics::vcu::layout::Tuning {
-    if at(FILE_BASE).is_none() {
-        return rbr_physics::vcu::layout::Tuning::STOCK;
-    }
     let d = |a| data_f32(ctx, a);
     rbr_physics::vcu::layout::Tuning {
         cooldown: d(0x1017_2db0),
@@ -67,11 +54,8 @@ pub(crate) fn vcu_tuning(ctx: &Ctx) -> rbr_physics::vcu::layout::Tuning {
     }
 }
 
-/// The engine stage's air and tuning words: NGP's `.data` under NGP, else 1.02's constants.
+/// The engine stage's air and tuning words: NGP's `.data`.
 pub(crate) fn engine_tuning(ctx: &Ctx) -> EngineTuning {
-    if at(FILE_BASE).is_none() {
-        return EngineTuning::STOCK;
-    }
     let d = |a| data_f32(ctx, a);
     EngineTuning {
         air: Atmosphere {
@@ -101,19 +85,18 @@ pub(crate) fn tyre_shape(m: &Mem, def: u32) -> TyreShape {
     }
 }
 
-/// What the tyre thermal steps of `scratch` read; they decline without NGP.
-pub(crate) fn thermal(ctx: &Ctx, scratch: u32) -> Result<TyreThermal, Decline> {
+/// What the tyre thermal steps of `scratch` read.
+pub(crate) fn thermal(ctx: &Ctx, scratch: u32) -> TyreThermal {
     thermal_in(ctx.host, &ctx.mem, scratch)
 }
 
 /// [`thermal`] on `host` and `m` (the wheel's direct call of `RelaxCount`).
-pub(crate) fn thermal_in(host: &dyn Host, m: &Mem, scratch: u32) -> Result<TyreThermal, Decline> {
-    only()?;
+pub(crate) fn thermal_in(host: &dyn Host, m: &Mem, scratch: u32) -> TyreThermal {
     let data_f32 = |addr| m.f32(at(addr).expect("hooked only with NGP"));
     let (def, wheel) = (m.u32(scratch + 0x10), m.u32(scratch + 0x410));
     let (in_contact, material) =
         crate::tyre::read_tyre(host, scratch, |t| (t.scratch.in_contact, material_word(&t.scratch, 0x0A)));
-    Ok(TyreThermal {
+    TyreThermal {
         air_temperature: data_f32(0x1017_1adc),
         relax_rate: data_f32(0x1017_1478),
         shape: tyre_shape(m, def),
@@ -126,21 +109,19 @@ pub(crate) fn thermal_in(host: &dyn Host, m: &Mem, scratch: u32) -> Result<TyreT
             boost: (in_contact != 0).then(|| f32::from_bits(material)),
             factors: [data_f32(0x1017_1470), data_f32(0x1017_1474)],
         },
-    })
+    }
 }
 
-/// NGP's edits to 1.02's `CSpringDamper::Step` (0x52e090) with its per-car fade words; declines without NGP.
-pub(crate) fn damper_step(mem: &Mem) -> Result<rbr_physics::spring_damper::NgpStep, Decline> {
-    let word =
-        |addr| at(addr).map(|a| mem.f32(a)).ok_or(Decline::Unsupported("the port is NGP's; the image runs 1.02"));
-    Ok(rbr_physics::spring_damper::NgpStep { fade_threshold: word(0x1017_2ca8)?, fade_scale: word(0x1017_2cac)? })
+/// NGP's edits to 1.02's `CSpringDamper::Step` (0x52e090) with its per-car fade words.
+pub(crate) fn damper_step(mem: &Mem) -> rbr_physics::spring_damper::NgpStep {
+    let word = |addr| mem.f32(at(addr).expect("hooked only with NGP"));
+    rbr_physics::spring_damper::NgpStep { fade_threshold: word(0x1017_2ca8), fade_scale: word(0x1017_2cac) }
 }
 
-/// NGP's axle split for `M9BC0`'s leaves (declines on 1.02): under NGP `M9BC0` runs only from NGP's trampoline, and its
-/// calls of `M5FE0` and `M6260` go to NGP's rewrites.
-pub(crate) fn drive_split(ctx: &Ctx) -> Result<f32, Decline> {
-    only()?;
-    Ok(data_f32(ctx, SPLIT))
+/// NGP's axle split for `M9BC0`'s leaves: under NGP `M9BC0` runs only from NGP's trampoline, and its calls of `M5FE0`
+/// and `M6260` go to NGP's rewrites.
+pub(crate) fn drive_split(ctx: &Ctx) -> f32 {
+    data_f32(ctx, SPLIT)
 }
 
 /// NGP's per-car wheel constants (`10171300`, `10171304`, `10171308`; the last NGP also writes into the ground

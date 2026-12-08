@@ -49,6 +49,7 @@ pub(super) fn entity_vf00(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 
 struct EntityVf158<'a> {
     host: &'a dyn Host,
+    sp: u32,
 }
 
 impl layout::FilingHost for EntityVf158<'_> {
@@ -64,18 +65,17 @@ impl layout::FilingHost for EntityVf158<'_> {
 impl layout::RefileHost for EntityVf158<'_> {
     fn parent_refile(
         &mut self,
-        sp: u32,
         target: u32,
         parent: u32,
     ) -> Result<u32, rbr_physics::rigid_body::host::HostUnavailable> {
-        Ok(self.host.call_at(sp, target, parent, &[]).eax)
+        Ok(self.host.call_at(self.sp, target, parent, &[]).eax)
     }
 }
 
 /// thiscall `()`: `CEntity::E43Vf158`, its own WallRel filing or its parent's slot 86.
 pub(super) fn entity_vf158(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut host = EntityVf158 { host: ctx.host };
-    let eax = layout::refile_through_parent(&mut ctx.mem, &mut host, r.ecx, r.esp)
+    let mut host = EntityVf158 { host: ctx.host, sp: r.esp };
+    let eax = layout::refile_through_parent(&mut ctx.mem, &mut host, r.ecx)
         .map_err(|_| Decline::Unsupported("entity slot-86 filing is not CSolid"))?;
     Ok(Return::void(eax, 0))
 }

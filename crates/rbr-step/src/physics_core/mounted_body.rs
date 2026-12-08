@@ -11,13 +11,16 @@ use crate::vcu::SET_DIRTY;
 use crate::{aligned_frame, Ctx, Decline, Host, Regs, Return};
 
 /// The calls of `CMountedRigidBody::Vf64`, at the entry stack pointers the port gives.
+/// The calls of `CMountedRigidBody::Vf64` and `Vf6c`, holding the frame the port runs them in.
 struct MountedCalls<'a> {
     mem: Mem,
     host: &'a dyn Host,
+    frame: u32,
 }
 
 impl MountedPullHost for MountedCalls<'_> {
-    fn solid_pull(&mut self, sp: u32, body: u32) -> u32 {
+    fn solid_pull(&mut self, body: u32) -> u32 {
+        let sp = layout::mounted_calls::PullFrame::new(self.frame).solid_sp();
         self.host.call_at(sp, E43VF64, body, &[]).eax
     }
 
@@ -38,15 +41,16 @@ impl MountedPullHost for MountedCalls<'_> {
 /// thiscall `()`: `CMountedRigidBody::Vf64`, the mounted body's pull towards its mount point (`layout::mounted_pull`).
 /// The original's frame is `((esp - 4) & !0xf) - 0x70`. A null CDef origin declines before any call.
 pub(super) fn mounted_vf64(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = MountedCalls { mem: ctx.mem.clone(), host: ctx.host };
     let frame = aligned_frame(r.esp) - 0x70;
+    let mut calls = MountedCalls { mem: ctx.mem.clone(), host: ctx.host, frame };
     let eax = super::on_core(ctx, |core| layout::mounted_pull(core, &mut calls, r.ecx, frame))
         .ok_or(Decline::Unsupported("the CDef's origin is the null sentinel"))?;
     Ok(Return::void(eax, 0))
 }
 
 impl MountedStepHost for MountedCalls<'_> {
-    fn solid_position_step(&mut self, sp: u32, body: u32, dt: f32) -> u32 {
+    fn solid_position_step(&mut self, body: u32, dt: f32) -> u32 {
+        let sp = layout::mounted_calls::StepFrame::new(self.frame).solid_sp();
         self.host.call_at(sp, E43VF6C, body, &[dt.to_bits()]).eax
     }
 
@@ -63,8 +67,8 @@ impl MountedStepHost for MountedCalls<'_> {
 /// thiscall `(dt)`, `ret 4`: `CMountedRigidBody::Vf6c`, the mounted body's step (`layout::mounted_position_step`). The original's
 /// frame is `((esp - 4) & !0xf) - 0xa0`.
 pub(super) fn mounted_vf6c(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = MountedCalls { mem: ctx.mem.clone(), host: ctx.host };
     let frame = aligned_frame(r.esp) - 0xa0;
+    let mut calls = MountedCalls { mem: ctx.mem.clone(), host: ctx.host, frame };
     let dt = f32::from_bits(r.stack[0]);
     let eax = super::on_core(ctx, |core| layout::mounted_position_step(core, &mut calls, r.ecx, dt, frame));
     Ok(Return::void(eax, 4))

@@ -53,10 +53,8 @@ impl layout::RefreshCalls for Refresh<'_> {
     }
 
     fn tyre_def(&mut self, scratch: u32) -> u32 {
-        if goes_direct(self.host, crate::tyre::holds_tyre(self.host, scratch)) {
-            return tyre_layout::load_def_pointer(&self.mem, scratch);
-        }
-        self.host.call(0x5326B0, scratch, &[]).eax
+        assert!(goes_direct(self.host, crate::tyre::holds_tyre(self.host, scratch)), "{HELD}");
+        tyre_layout::load_def_pointer(&self.mem, scratch)
     }
 
     fn refresh_solid(&mut self, wheel: u32) -> u32 {
@@ -99,9 +97,7 @@ impl Ground<'_> {
 impl layout::GroundCalls for Ground<'_> {
     fn effective_radius(&mut self, scratch: u32) -> f32 {
         // The getter's state pointer is not read: the radius is the tyre's (`TyreTail_Get14`, direct on a held tyre).
-        if !goes_direct(self.host, crate::tyre::holds_tyre(self.host, scratch)) {
-            self.call(0x5326C0, scratch, &[]);
-        }
+        assert!(goes_direct(self.host, crate::tyre::holds_tyre(self.host, scratch)), "{HELD}");
         crate::tyre::read_tyre(self.host, scratch, |t| t.state.effective_radius)
     }
 
@@ -179,7 +175,7 @@ pub fn wheel_step(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let frame = ((r.esp - 4) & !0xF) - 0x290;
     let dt = f32::from_bits(r.stack[0]);
     let mut calls = Step { mem: ctx.mem.clone(), host: ctx.host, scratch: frame };
-    let slip = crate::ngp::step_slip(ctx)?;
+    let slip = crate::ngp::step_slip(ctx);
     on_wheels(ctx, |m| layout::wheel_step(m, &mut calls, r.ecx, dt, slip));
     Ok(Return::void(0, 4))
 }
@@ -346,7 +342,7 @@ impl layout::StepCalls for Step<'_> {
 
     // NGP's relaxation, as the binding runs it, with NGP's thermal words.
     fn relax_count(&mut self, scratch: u32, x: f32) {
-        let ngp = crate::ngp::thermal_in(self.host, &self.mem, scratch).expect("NGP's tyre relaxation");
+        let ngp = crate::ngp::thermal_in(self.host, &self.mem, scratch);
         self.on_tyre(scratch, |t, id| entries::relax_and_count(t, id, x, &ngp))
     }
 

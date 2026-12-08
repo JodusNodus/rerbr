@@ -386,7 +386,6 @@ addr,module,rust_item
 0x50aec0,engine_driveline/layout/drive_line.rs,engine_driveline::layout::drive_line::set_drive_line
 0x50b0f0,engine_driveline/layout/drive_line.rs,engine_driveline::layout::drive_line::point_at
 0x50b180,engine_driveline/layout/drive_line.rs,engine_driveline::layout::drive_line::sample
-0x50b300,engine_driveline/layout/drive_calls.rs,engine_driveline::layout::drive_calls::project_point
 0x50bed0,engine_driveline/layout/construct.rs,engine_driveline::layout::construct::construct_engine_state
 0x50ced0,engine_driveline/sim.rs,engine_driveline::sim::blend_tables_checked
 0x50d090,engine_driveline/sim.rs,engine_driveline::sim::blend_tables

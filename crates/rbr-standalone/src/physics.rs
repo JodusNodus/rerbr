@@ -118,37 +118,26 @@ impl PhysicsStep for Runner<'_> {
 }
 
 /// `--physics` (`profile`) on the car in `playback`, `car` its identity: fresh models of the profile's systems for the
-/// runs on this thread (none for NGP 7's). A car without NGP keeps NGP 7's (said once on stderr).
+/// runs on this thread (none for NGP 7's).
 pub fn fit_physics(playback: &Playback, profile: Profile, car: &rbr_engine::Car) -> Result<(), String> {
-    static WITHOUT_NGP: std::sync::Once = std::sync::Once::new();
-    let ngp = rbr_step::ngp::runs_ngp(playback.runner.ngp_base);
-    if !ngp && !profile.is_ngp() {
-        let name = profile.name;
-        WITHOUT_NGP.call_once(|| eprintln!("rbr-standalone: --physics {name}: the car runs without NGP, no effect"));
-    }
     let engine = match profile.engine {
-        _ if !ngp => None,
         "ngp" => None,
         name => rbr_engine::model(name, &layout::engine_params(playback, car.clone()))?,
     };
     playback.runner.models.set_engine(engine);
     let tyre = match profile.tyre {
-        _ if !ngp => None,
         "ngp" => None,
         name => rbr_tyre::model(name, &layout::tyre_wheels(playback), &profile.tyre_tuning)?,
     };
     playback.runner.models.set_tyre(tyre);
-    playback.runner.models.set_four_wheel_drive_loss(profile.drive_loss.filter(|_| ngp));
-    playback.runner.models.set_aero(if ngp { profile.aero } else { "ngp" })
+    playback.runner.models.set_four_wheel_drive_loss(profile.drive_loss);
+    playback.runner.models.set_aero(profile.aero)
 }
 
 /// `--replay-tyre`: the tyre model `name` (`rbr_tyre::model`'s names, untuned) fitted afresh to the car in `playback`, in place of
-/// the profile's from this step on (research; a car without NGP keeps NGP 7's).
+/// the profile's from this step on (research).
 pub fn switch_tyre_model(playback: &Playback, name: &str) -> Result<(), String> {
-    let tyre = match rbr_step::ngp::runs_ngp(playback.runner.ngp_base) {
-        true => rbr_tyre::model(name, &layout::tyre_wheels(playback), &rbr_tyre::Tuning::MODEL)?,
-        false => None,
-    };
+    let tyre = rbr_tyre::model(name, &layout::tyre_wheels(playback), &rbr_tyre::Tuning::MODEL)?;
     playback.runner.models.set_tyre(tyre);
     Ok(())
 }

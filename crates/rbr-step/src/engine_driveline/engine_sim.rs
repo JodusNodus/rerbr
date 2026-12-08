@@ -1,7 +1,6 @@
 //! The engine (`CEngine`): its options, damper, torque, intake and turbo steps, and the `Sim8890`/`Sim8E20` walks.
 //! Each runs on the engine's store ([`on_engine`]): the typed engine a step holds, else the image.
 
-use crate::stage::on_stage;
 use rbr_physics::engine_driveline::{engine, layout};
 use rbr_physics::math::vec::Vec4;
 use rbr_physics::mem::Mem;
@@ -132,20 +131,12 @@ pub(super) fn sim8cf0(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 
 /// thiscall `(a, b)`, st0: one engine step (`layout::engine_step`); the walk and the sinks are host calls.
 pub(crate) fn engine_step(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    crate::ngp::only()?;
     let walk = Sim8890Calls { mem: ctx.mem.clone(), host: ctx.host, scratch: r.esp - 0x800 };
     let mut calls = Sim8E20Calls { mem: ctx.mem.clone(), host: ctx.host, walk };
     let tuning = engine_tuning(ctx);
     let [a, b, ..] = r.stack.map(f);
     let st0 = on_engine(ctx, r.ecx, |e| layout::engine_step(&mut calls, e, r.ecx, a, b, &tuning));
     Ok(Return::float(st0 as f64, 8))
-}
-
-/// thiscall `(pos, x)`, st0: the arc position of `pos` on the drive line (`layout::project_point`).
-pub(super) fn sample_big(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [pos, x, ..] = r.stack;
-    let point = ctx.mem.f32s(pos);
-    Ok(Return::float(on_stage(ctx.host, &ctx.mem, |line| layout::project_point(line, r.ecx, point, f(x))) as f64, 8))
 }
 
 /// thiscall `(b, s, out)`, eax = `out`: `out = this + (b - this) * s` (`Vec4::lerp`, the `E11_VecLerp` of the drive line).

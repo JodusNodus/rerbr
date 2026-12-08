@@ -87,22 +87,17 @@ pub fn refile_entity(mem: &mut Mem, host: &mut impl FilingHost, this: u32) -> Re
 /// `CEntity::E43Vf158` (0x519aa0): when the entity has no parent, file it again with its own slots; otherwise tail-call
 /// slot 86 on the parent at the same entry stack pointer.
 pub trait RefileHost: FilingHost {
-    fn parent_refile(&mut self, sp: u32, target: u32, parent: u32) -> Result<u32, HostUnavailable>;
+    fn parent_refile(&mut self, target: u32, parent: u32) -> Result<u32, HostUnavailable>;
 }
 
-pub fn refile_through_parent(
-    mem: &mut Mem,
-    host: &mut impl RefileHost,
-    this: u32,
-    sp: u32,
-) -> Result<u32, HostUnavailable> {
+pub fn refile_through_parent(mem: &mut Mem, host: &mut impl RefileHost, this: u32) -> Result<u32, HostUnavailable> {
     let parent = mem.u32(this + ENTITY_PARENT);
     if parent == 0 {
         refile_entity(mem, host, this)?;
         return Ok(0);
     }
     let target = vtable_target(mem, parent, 0x158);
-    host.parent_refile(sp, target, parent)
+    host.parent_refile(target, parent)
 }
 
 /// `E43HostRel::WallRel`'s calls (0x5276a0): the unlink, and the filing again with the entity's own slots.

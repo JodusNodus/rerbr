@@ -98,53 +98,51 @@ pub fn step_forward<S: CoreStore>(
         let substeps = store.step_counter(state).wrapping_add(1);
         store.set_step_counter(state, substeps);
         let telemetry = store.telemetry();
-        host.telemetry_substep(stack.loop_arg(), telemetry, substeps);
+        host.telemetry_substep(telemetry, substeps);
         store.set_step_index(step);
 
         let state = store.physics_state(this);
-        walk_slot(store, store.bodies_head(state), PRE_STEP_SLOT, |target, node| {
-            host.pre_step(stack.loop_arg(), target, node, base)
-        });
+        walk_slot(store, store.bodies_head(state), PRE_STEP_SLOT, |target, node| host.pre_step(target, node, base));
 
         stack.seed_integrate(store, base, this);
         step_bodies(store, host, this, base);
 
         let state = store.physics_state(this);
         walk_slot(store, store.bodies_head(state), POST_BODIES_SLOT, |target, node| {
-            host.post_bodies(stack.loop_arg(), target, node, base)
+            host.post_bodies(target, node, base)
         });
 
         let flags = store.step_flags();
         let state = store.physics_state(this);
         if pacing::contact_due(flags, store.step_counter(state)) {
             if flags & CHECK_COLLISIONS != 0 {
-                host.collide_window(stack.loop_arg(), this, scaled);
+                host.collide_window(this, scaled);
             }
 
             if store.step_flags() & CHECK_PENETRATIONS != 0 {
                 let telemetry = store.telemetry();
                 host.penetration_scope(stack, this, telemetry);
 
-                host.solver_clear_rows(stack.loop_void(), store.solver(this));
-                let hit = host.solver_hit_count(stack.loop_void(), store.solver(this));
+                host.solver_clear_rows(store.solver(this));
+                let hit = host.solver_hit_count(store.solver(this));
                 store.set_contact_hit(this, hit);
                 if hit != 0 {
-                    host.solver_sweep_events(stack.loop_void(), store.solver(this));
-                    host.solver_step(stack.loop_void(), store.solver(this));
-                    host.solver_pass(stack.loop_void(), store.solver(this));
+                    host.solver_sweep_events(store.solver(this));
+                    host.solver_step(store.solver(this));
+                    host.solver_pass(store.solver(this));
                 }
                 let telemetry = store.telemetry();
-                host.telemetry_after_solve(stack.loop_void(), telemetry);
+                host.telemetry_after_solve(telemetry);
                 let solver = store.solver(this);
-                host.solver_post(stack.loop_void(), store.node_slot(solver, SOLVER_POST_SLOT), solver);
+                host.solver_post(store.node_slot(solver, SOLVER_POST_SLOT), solver);
             }
 
             let solver = store.solver(this);
-            host.solver_post(stack.loop_void(), store.node_slot(solver, SOLVER_POST_SLOT), solver);
+            host.solver_post(store.node_slot(solver, SOLVER_POST_SLOT), solver);
 
             let state = store.physics_state(this);
             walk_slot(store, store.bodies_head(state), POST_CONTACT_SLOT, |target, node| {
-                host.post_contact(stack.loop_void(), target, node)
+                host.post_contact(target, node)
             });
 
             let state = store.physics_state(this);
@@ -158,7 +156,7 @@ pub fn step_forward<S: CoreStore>(
         while node != 0 {
             let next = store.node_next(node);
             let target = store.node_slot(node, END_STEP_SLOT);
-            host.end_step(stack.loop_void(), target, node);
+            host.end_step(target, node);
             node = next;
         }
 
@@ -171,7 +169,7 @@ pub fn step_forward<S: CoreStore>(
 
     let player = store.player_car();
     if player != 0 {
-        host.reset_drive_part(stack.reset_drive_part(), store.player_drive(player));
+        host.reset_drive_part(store.player_drive(player));
     }
     store.count_step_call();
     stack.seed_exit(store);
