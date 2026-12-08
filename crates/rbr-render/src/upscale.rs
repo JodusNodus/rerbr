@@ -760,9 +760,8 @@ mod tests {
     #[test]
     fn a_sound_sparse_cutout_is_left_as_it_is() {
         // A tenth opaque white, the rest transparent black: dark at every level, consistently.
-        let rgba: Vec<u8> = (0..16 * 16)
-            .flat_map(|i| if i % 10 == 0 { [255, 255, 255, 255] } else { [0, 0, 0, 0] })
-            .collect();
+        let rgba: Vec<u8> =
+            (0..16 * 16).flat_map(|i| if i % 10 == 0 { [255, 255, 255, 255] } else { [0, 0, 0, 0] }).collect();
         assert_eq!(repair_mip_tail(&encode(Format::Dxt5, 16, 16, rgba)), None);
     }
 
