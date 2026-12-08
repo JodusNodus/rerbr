@@ -188,17 +188,14 @@ pub fn wheel_step<S: WheelStore>(
         z: mem.solid_f32(this + MATRIX_ROW_1 + 8),
         w: f32::from_bits(mem.u32(f + 0x6C)),
     };
-    calls.world_compose(car, this);
-    // Slice B3: the impl's return values already sit at the scratch outs (same addresses, same `esp`), so the
-    // physics store-backs are redundant copies of the same words; drop them. The frame readers all still see the
-    // impl-written words.
+    let world_hub = calls.world_compose(car, this);
     let g = mem.u32(ROOT_IDENTITY);
     car_walk(mem, calls, car, row2_copy, g, f + 0x150);
     car_walk(mem, calls, car, mem.solid_vec4(this + AXLE), g, this + WORLD_AXLE);
-    calls.carcass_edges(this, Vec4::load(mem, f + 0x80));
+    calls.carcass_edges(this, world_hub);
     // `scale` takes four lanes.
     Vec4::load(mem, f + 0x150).scale(-1.0).store(mem, this + PROBE_DIRECTION);
-    Vec4::load(mem, f + 0x80).store(mem, this + WORLD_HUB);
+    world_hub.store(mem, this + WORLD_HUB);
     let wheel_index = mem.u32(this + WHEEL_INDEX);
     let spin = calls.spin_rate(car, wheel_index);
     mem.set(this, slot::spin_rate, spin);
@@ -243,7 +240,7 @@ fn ground_contact<S: WheelStore>(
     row1_copy: Vec4,
 ) -> (f32, f32, f32) {
     mem.set(this, slot::on_ground, 1);
-    calls.to_world(car, this);
+    let knuckle_world = calls.to_world(car, this);
     let g = mem.u32(ROOT_IDENTITY);
     car_walk(mem, calls, car, mem.solid_vec4(this + HUB_POSITION), g, f + 0xA0);
     // `cross` writes three lanes and leaves the fourth of its destination as it was.
@@ -267,8 +264,9 @@ fn ground_contact<S: WheelStore>(
     }
     let s = mem.get(this, slot::strut_velocity);
     mem.set_f32(f + 0x1C, s);
-    for k in 0..4 {
-        let v = mem.f32(f + 0x1C0 + 4 * k) * s + mem.f32(f + 0xE0 + 4 * k);
+    let knuckle_lanes = [knuckle_world.x, knuckle_world.y, knuckle_world.z, knuckle_world.w];
+    for k in 0..4u32 {
+        let v = knuckle_lanes[k as usize] * s + mem.f32(f + 0xE0 + 4 * k);
         mem.set_f32(f + 0xE0 + 4 * k, v);
     }
     Vec4::load(mem, f + 0xE0).store(mem, this + HUB_VELOCITY);
