@@ -243,7 +243,7 @@ impl<'a> Live<'a> {
         self.game = self.initial_game.clone();
         // The models' state is their own, not in the memory: back to the stage start's, the car's calibration kept.
         self.playback.runner.models.restart_engine();
-        rbr_step::ngp::restart_tyre_model();
+        self.playback.runner.models.restart_tyre();
         self.school.clone_from(&self.initial_school);
         self.laps.clone_from(&self.initial_laps);
         self.lap_events.clear();

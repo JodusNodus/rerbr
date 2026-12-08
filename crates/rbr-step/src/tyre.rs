@@ -151,15 +151,18 @@ fn step(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 pub(crate) fn step_in(host: &dyn Host, mem: &mut Mem, scratch: u32, stack: &[u32]) -> Result<(), Decline> {
     let ngp = crate::ngp::thermal_in(host, mem, scratch)?;
     // A tyre model also reads the wheel's surface classes (read only).
-    let surface = if crate::ngp::tyre_model_set() {
+    let surface = if host.models().is_some_and(|m| m.tyre_is_set()) {
         rbr_physics::wheel::layout::surface_classes(mem, scratch)
     } else {
         ([rbr_physics::tyre::model::UNKNOWN_CLASS; 2], 0.0)
     };
     let (args, ptrs) = layout::load_step(mem, stack);
-    let out = crate::ngp::with_tyre_model(scratch, surface, |model| {
-        frame(on_tyre_in(host, mem, scratch, |v, t| entries::step(v, t, &args, &ngp, model)))
-    })?;
+    let out = match host.models() {
+        Some(m) => m.with_tyre(scratch, surface, |model| {
+            frame(on_tyre_in(host, mem, scratch, |v, t| entries::step(v, t, &args, &ngp, model)))
+        })?,
+        None => frame(on_tyre_in(host, mem, scratch, |v, t| entries::step(v, t, &args, &ngp, None)))?,
+    };
     layout::store_step(mem, &ptrs, &out);
     Ok(())
 }
