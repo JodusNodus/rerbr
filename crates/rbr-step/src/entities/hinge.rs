@@ -2,6 +2,7 @@
 
 use rbr_physics::entities::hinge_advance;
 use rbr_physics::entities::hinge_car_transform::{self, CarPathCalls};
+use rbr_physics::entities::hinge_impulse;
 use rbr_physics::entities::hinge_pivot::PivotCalls;
 use rbr_physics::entities::hinge_pose::{PoseCalls, PoseState};
 use rbr_physics::entities::hinge_refresh::{self, RefreshCalls, RefreshState};
@@ -395,14 +396,12 @@ impl RefreshCalls for EfeHost<'_> {
 
 /// `SimE4F0`'s car path's calls on the original's objects, each at its depth below the frame (`frame_of`): the car's
 /// slot 12 (-0x48), the body's slot 12, `ComposeA` and `MB560` (-0x50), the car's slot 0x138 (-0x5c). The car is read from
-/// the body (`+0x44`) at each call, as the original reads it. The three scratch vectors are `frame - 0x30`,
-/// `frame - 0x20` and `frame - 0x10`, used in order for the three legs.
+/// the body (`+0x44`) at each call, as the original reads it.
 struct E4F0Host<'a> {
     mem: Mem,
     host: &'a dyn Host,
     this: u32,
     frame: u32,
-    leg: u8,
 }
 
 impl E4F0Host<'_> {
@@ -412,10 +411,7 @@ impl E4F0Host<'_> {
 }
 
 impl CarPathCalls for E4F0Host<'_> {
-    fn car_frame(&mut self) -> u32 {
-        // The scratch vectors in order: `-0x30`, `-0x20`, `-0x10`.
-        let buf = [self.frame - 0x30, self.frame - 0x20, self.frame - 0x10][self.leg as usize % 3];
-        self.leg += 1;
+    fn car_frame(&mut self, buf: u32) -> u32 {
         let car = self.car();
         let target = self.mem.u32(self.mem.u32(car) + 0x30);
         crate::call_or_trivial(self.host, self.frame - 0x48, target, car, &[buf])
@@ -426,14 +422,12 @@ impl CarPathCalls for E4F0Host<'_> {
         crate::call_or_trivial(self.host, self.frame - 0x50, target, self.this, &[v, u])
     }
 
-    fn carry_pose(&mut self, x: u32, a: u32, b: u32) {
-        crate::entities::op(self.host, self.frame - 0x50, x, Op::ComposeA { src: a, o2: b, out: self.frame - 0x30 });
+    fn carry_pose(&mut self, x: u32, a: u32, b: u32, c: u32) {
+        crate::entities::op(self.host, self.frame - 0x50, x, Op::ComposeA { src: a, o2: b, out: c });
     }
 
-    fn carry(&mut self, x: u32, a: u32, b: u32) {
-        // The second and third scratches in order: `-0x20` (second leg, `leg == 2`), then `-0x10`.
-        let out = if self.leg == 2 { self.frame - 0x20 } else { self.frame - 0x10 };
-        crate::entities::op(self.host, self.frame - 0x50, x, Op::Mb560 { a, b, c: out });
+    fn carry(&mut self, x: u32, a: u32, b: u32, c: u32) {
+        crate::entities::op(self.host, self.frame - 0x50, x, Op::Mb560 { a, b, c });
     }
 
     fn car_forward(&mut self, args: [u32; 6]) -> u32 {
@@ -475,7 +469,7 @@ impl rbr_physics::entities::layout::ImpulseCalls for F350Host<'_> {
         let scaled_at = self.frame - 0x20;
         scaled.store(&mut self.mem, scaled_at);
         let target = layout::vtable_target(&self.mem, car, 0x128);
-        let args = [point, scaled_at, 0, 0, arg4, magnitude.to_bits(), 0, arg7];
+        let args = hinge_impulse::car_impulse_args(point, scaled_at, arg4, magnitude, arg7);
         self.host.call_at(self.frame - 0x94, target, car, &args);
     }
 
@@ -500,8 +494,8 @@ pub(super) fn sim_e4f0_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
         return crate::rigid_body::e43vf138(ctx, r);
     }
     let frame = aligned_frame(r.esp);
-    let mut calls = E4F0Host { mem: ctx.mem.clone(), host: ctx.host, this: r.ecx, frame, leg: 0 };
-    let eax = hinge_car_transform::forward_through_car(&mut calls, args);
+    let mut calls = E4F0Host { mem: ctx.mem.clone(), host: ctx.host, this: r.ecx, frame };
+    let eax = hinge_car_transform::forward_through_car(&mut calls, args, [frame - 0x30, frame - 0x20, frame - 0x10]);
     Ok(Return::void(eax, 0x18))
 }
 
@@ -518,52 +512,51 @@ pub(super) fn sim_f350_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(0, 0x20))
 }
 
-/// The original callees of `SimDA60` and `SimFD00`, through the host. The struct holds the detach frame and a copy
-/// of memory for the scratch outputs; the calls enter at the original's depths.
+/// Where a detach's frame holds what its callees take by address, from the frame's base: 0 where the function has none.
+struct DetachSlots {
+    /// The position composed through the car.
+    composed: u32,
+    /// The orientation turned by the car's.
+    turned: u32,
+    /// The detach signal's payload.
+    payload: u32,
+    /// The body event.
+    event: u32,
+}
+
+const DA60_SLOTS: DetachSlots = DetachSlots { composed: 0x20, turned: 0x30, payload: 0, event: 0 };
+const FD00_SLOTS: DetachSlots = DetachSlots { composed: 0, turned: 0, payload: 0x10, event: 0x40 };
+const STEP_BIG_SLOTS: DetachSlots = DetachSlots { composed: 0x40, turned: 0x50, payload: 0x18, event: 0x60 };
+
+/// The original callees of `SimDA60`, `SimFD00` and `StepBig`, through the host. The struct holds the function's frame
+/// (its esp after the prologue) and where it keeps each value; the calls enter at the original's depths, the same in
+/// the three.
 struct DetachHost<'a> {
     mem: Mem,
     host: &'a dyn Host,
     frame: u32,
+    slots: DetachSlots,
 }
 
 impl DetachHost<'_> {
-    fn mem(&self) -> Mem {
-        self.mem.clone()
+    /// `CCar::ToWorld` (0x4e68e0) of the vector at `local` into the frame's `out`.
+    fn car_to_world(&mut self, car: u32, local: u32, out: u32) -> Vec4 {
+        self.host.call_at(self.frame - 0xc, 0x4e68e0, car, &[local, self.frame + out]);
+        Vec4::load(&self.mem, self.frame + out)
     }
 }
 
 impl layout::PoseToWorldCalls for DetachHost<'_> {
     fn compose_a(&mut self, car: u32, src: u32, o2: u32) -> Vec4 {
-        // The composed position at `+0x20`.
-        let out = self.frame + 0x20;
+        let out = self.frame + self.slots.composed;
         crate::entities::op(self.host, self.frame - 0x10, car, Op::ComposeA { src, o2, out });
-        Vec4::load(&self.mem(), out)
+        Vec4::load(&self.mem, out)
     }
 
-    fn quat_mul_da60(&mut self, car_orient: u32, body_orient: u32) -> Vec4 {
-        // The turned orientation at `+0x30`.
-        self.quat_mul_at(car_orient, body_orient, self.frame + 0x30)
-    }
-}
-
-impl DetachHost<'_> {
-    fn to_world_at(&mut self, car: u32, local: u32, out: u32) -> Vec4 {
-        self.host.call_at(self.frame - 0xc, 0x4e68e0, car, &[local, out]);
-        Vec4::load(&self.mem(), out)
-    }
-
-    fn quat_mul_at(&mut self, car_orient: u32, body_orient: u32, out: u32) -> Vec4 {
-        self.host.call_at(self.frame - 0xc, 0x483dd0, car_orient, &[body_orient, out]);
-        Vec4::load(&self.mem(), out)
-    }
-
-    fn emit_detach_at(&mut self, signal: u32, sig: u32, payload: u32) {
-        self.mem.set_u32(sig, payload);
-        self.host.call_at(self.frame - 8, 0x51f580, signal, &[sig]);
-    }
-
-    fn emit_event_at(&mut self, signal: u32, base: u32) {
-        self.host.call_at(self.frame - 8, 0x51f7c0, signal, &[base]);
+    fn quat_mul(&mut self, this: u32, b: u32) -> Vec4 {
+        let out = self.frame + self.slots.turned;
+        self.host.call_at(self.frame - 0xc, 0x483dd0, this, &[b, out]);
+        Vec4::load(&self.mem, out)
     }
 }
 
@@ -574,13 +567,11 @@ impl layout::DetachCalls for DetachHost<'_> {
     }
 
     fn to_world_linear(&mut self, car: u32, local: u32) -> Vec4 {
-        // The linear velocity at `+0x30`.
-        self.to_world_at(car, local, self.frame + 0x30)
+        self.car_to_world(car, local, 0x30)
     }
 
     fn to_world_angular(&mut self, car: u32, local: u32) -> Vec4 {
-        // The angular velocity at `+0x20`.
-        self.to_world_at(car, local, self.frame + 0x20)
+        self.car_to_world(car, local, 0x20)
     }
 
     fn slot(&mut self, mem: &mut Mem, body: u32, slot: u32) {
@@ -616,68 +607,43 @@ impl layout::DetachCalls for DetachHost<'_> {
         self.host.call_at(self.frame - 8, 0x5263d0, state, &[body]);
     }
 
-    fn emit_detach_fd00(&mut self, signal: u32, payload: u32) {
-        // The payload at `+0x10`.
-        self.emit_detach_at(signal, self.frame + 0x10, payload)
+    fn emit_detach(&mut self, signal: u32, owner: u32) {
+        let payload = self.frame + self.slots.payload;
+        self.mem.set_u32(payload, owner);
+        self.host.call_at(self.frame - 8, 0x51f580, signal, &[payload]);
     }
 
-    fn emit_detach_big(&mut self, signal: u32, payload: u32) {
-        // The payload at `+0x18`.
-        self.emit_detach_at(signal, self.frame + 0x18, payload)
-    }
-
-    fn emit_event_fd00(&mut self, signal: u32, event: layout::DetachEvent) {
-        // The event at `+0x40`: kind, owner, after pose at `+0x10`/`+0x20`, before pose at `+0x30`/`+0x40`.
-        let base = self.frame + 0x40;
-        self.write_event(base, event);
-        self.emit_event_at(signal, base)
-    }
-
-    fn emit_event_big(&mut self, signal: u32, event: layout::DetachEvent) {
-        // The event at `+0x60`.
-        let base = self.frame + 0x60;
-        self.write_event(base, event);
-        self.emit_event_at(signal, base)
-    }
-}
-
-impl DetachHost<'_> {
-    fn write_event(&mut self, base: u32, event: layout::DetachEvent) {
-        for (off, value) in [(0, 3), (4, event.owner)] {
-            self.mem.set_u32(base + off, value);
-        }
-        event.after_position.store(&mut self.mem, base + 0x10);
-        event.after_orientation.store(&mut self.mem, base + 0x20);
-        event.before_position.store(&mut self.mem, base + 0x30);
-        event.before_orientation.store(&mut self.mem, base + 0x40);
+    fn emit_event(&mut self, signal: u32, event: layout::DetachEvent) {
+        // The event: its kind (3), the owner, the pose after and the pose before. Its words 2 and 3 stay the stack's.
+        let at = self.frame + self.slots.event;
+        self.mem.set_u32(at, 3);
+        self.mem.set_u32(at + 4, event.owner);
+        event.after.position.store(&mut self.mem, at + 0x10);
+        event.after.orientation.store(&mut self.mem, at + 0x20);
+        event.before.position.store(&mut self.mem, at + 0x30);
+        event.before.orientation.store(&mut self.mem, at + 0x40);
+        self.host.call_at(self.frame - 8, 0x51f7c0, signal, &[at]);
     }
 }
 
 impl layout::MountedDetachCalls for DetachHost<'_> {
     fn world_compose(&mut self, car: u32, point: u32) -> Vec4 {
-        // The composed position at `+0x40`.
-        let out = self.frame + 0x40;
+        let out = self.frame + self.slots.composed;
         self.host.call_at(self.frame - 0xc, 0x4e6950, car, &[point, out]);
-        Vec4::load(&self.mem(), out)
+        Vec4::load(&self.mem, out)
     }
 
-    fn quat_mul_big(&mut self, car_orient: u32, body_orient: u32) -> Vec4 {
-        // The turned orientation at `+0x50`.
-        self.quat_mul_at(car_orient, body_orient, self.frame + 0x50)
-    }
-
-    fn quat_norm(&mut self, body_orient: u32, quat: Vec4) {
-        // The turned orientation at `+0x50`, normalized into the body.
-        let at = self.frame + 0x50;
+    fn quat_norm(&mut self, quat: Vec4, out: u32) {
+        let at = self.frame + self.slots.turned;
         quat.store(&mut self.mem, at);
-        self.host.call_at(self.frame - 8, 0x4e4c70, at, &[body_orient]);
+        self.host.call_at(self.frame - 8, 0x4e4c70, at, &[out]);
     }
 }
 
 /// thiscall, no stack arguments: `CHingedRigidBody::SimFD00` (0x51fd00), the detach from the car (`layout::detach_from_car`).
 pub(super) fn sim_fd00_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let frame = aligned_frame(r.esp) - 0x90;
-    let mut calls = DetachHost { mem: ctx.mem.clone(), host: ctx.host, frame };
+    let mut calls = DetachHost { mem: ctx.mem.clone(), host: ctx.host, frame, slots: FD00_SLOTS };
     let eax = on_solids(ctx, |s| layout::detach_from_car(s, r.ecx, &mut calls));
     Ok(Return::void(eax, 0))
 }
@@ -686,7 +652,7 @@ pub(super) fn sim_fd00_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 /// (`layout::mounted_detach`).
 pub(super) fn step_big_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let frame = aligned_frame(r.esp) - 0xb0;
-    let mut calls = DetachHost { mem: ctx.mem.clone(), host: ctx.host, frame };
+    let mut calls = DetachHost { mem: ctx.mem.clone(), host: ctx.host, frame, slots: STEP_BIG_SLOTS };
     let eax = on_solids(ctx, |s| layout::mounted_detach(s, r.ecx, &mut calls));
     Ok(Return::void(eax, 0))
 }
@@ -694,7 +660,7 @@ pub(super) fn step_big_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 /// `CHingedRigidBody::SimDA60` (0x51da60) entered at `esp`, the body's pose through its car.
 fn sim_da60(host: &dyn Host, mem: &mut Mem, esp: u32, body: u32) {
     let frame = aligned_frame(esp) - 0x40;
-    let mut calls = DetachHost { mem: mem.clone(), host, frame };
+    let mut calls = DetachHost { mem: mem.clone(), host, frame, slots: DA60_SLOTS };
     with_solids(host, mem, |s| layout::pose_to_world(s, body, &mut calls));
 }
 

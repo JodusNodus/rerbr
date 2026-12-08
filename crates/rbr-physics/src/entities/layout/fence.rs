@@ -142,17 +142,14 @@ pub trait FenceSegmentCalls {
 
 /// The CRT calls `E90SegPool::Init` makes when it owns its array: `operator new`, the `eh vector` constructor and
 /// destructor iterators over the segments (0x78 bytes each, with `E90Seg::E90Seg` and `E90Seg::~E90Seg`), and
-/// `operator delete`. `sp` is the callee's entry esp.
+/// `operator delete`. The impl holds the frame of `Init` or of `~E90Seg`, which places every call at the original's
+/// depth.
 pub trait SegmentPoolCalls {
-    /// The impl holds the `Init` frame, which places every call at the original's depth. `release` is split: the
-    /// `Init` path deletes at `-0x24`, the destroy path at `-0x20`.
     fn allocate(&mut self, size: u32) -> u32;
     fn construct_all(&mut self, segments: u32, count: u32);
     fn destroy_all(&mut self, segments: u32, count: u32);
-    /// `operator delete` (0x70c260) of the `Init` path's owned block (its `-0x24` words).
-    fn release_init(&mut self, block: u32);
-    /// `operator delete` (0x70c260) of the destroy path's owned storage (its `-0x20` words).
-    fn release_destroy(&mut self, block: u32);
+    /// `operator delete` (0x70c260) of an owned block.
+    fn release(&mut self, block: u32);
 }
 
 /// `E90SegPool::Init` (0x601270): `count` segments from `block` when it is given (the cursor after them), else an owned
@@ -164,7 +161,7 @@ pub fn init_segment_pool(mem: &mut Mem, pool: u32, count: u32, block: u32, calls
     let owned = mem.u32(pool + 0xc);
     if mem.u8(pool + 8) == 0 && owned != 0 {
         calls.destroy_all(owned, mem.u32(owned - 4));
-        calls.release_init(owned - 4);
+        calls.release(owned - 4);
         mem.set_u32(pool + 0xc, 0);
     }
     if count == 0 {
@@ -212,8 +209,7 @@ pub fn construct_segment(mem: &mut Mem, seg: u32) -> u32 {
 }
 
 /// `E90Seg::~E90Seg` (0x601030, thiscall, no args): the pools at +0x40, +0x30 and +0x20 emptied (their owned storage
-/// deleted), the table's words cleared (its storage is not deleted), then the particle pool emptied. The impl holds
-/// the destroy frame, which places each `release_destroy`.
+/// deleted), the table's words cleared (its storage is not deleted), then the particle pool emptied.
 pub fn destroy_segment(mem: &mut Mem, seg: u32, calls: &mut impl SegmentPoolCalls) {
     for pool in SEG_POOLS {
         empty_segment_pool(mem, seg + pool, calls);
@@ -230,7 +226,7 @@ fn empty_segment_pool(mem: &mut Mem, pool: u32, calls: &mut impl SegmentPoolCall
     mem.set_u32(pool + 4, 0);
     let storage = mem.u32(pool + 0xc);
     if mem.u8(pool + 8) == 0 && storage != 0 {
-        calls.release_destroy(storage);
+        calls.release(storage);
         mem.set_u32(pool + 0xc, 0);
     }
 }

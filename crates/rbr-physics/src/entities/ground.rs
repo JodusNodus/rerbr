@@ -3,7 +3,7 @@
 //! layout (`layout::classes`, `layout::construct_ground_def`, `layout::ground_make`).
 
 use super::store::EntityStore;
-use crate::math::vec::{Vec3, Vec4};
+use crate::math::vec::Vec3;
 
 /// The ground's flag slots report it present (four slots, one answer).
 pub fn present() -> bool {
@@ -35,18 +35,19 @@ pub fn contact(out: &[f32; 13], owner: u32) -> Contact {
     Contact { second: [out[4], out[5], out[6], out[7]], point: [out[10], out[11], out[9]], depth: out[12], owner }
 }
 
-/// The calls the box probe makes: the transform of the ground (a walk of its own, three floats), the host's box
-/// query (on `host`, the 13 floats on a hit) and the vector copy. The impl holds the probe frame, which places each
-/// call at the original's depth.
+/// The calls the box probe makes. The impl holds the probe frame, which places each call at the original's depth.
 pub trait ProbeCalls {
-    fn transform(&mut self, this: u32, arg: u32) -> Vec3;
-    fn query(&mut self, host: u32, first: Vec3, second: Vec3) -> Option<[f32; 13]>;
-    fn copy_vector(&mut self, to: u32, from: Vec4);
+    /// The transform fetches on `a`, then `b`, with `arg` (walks of their own): the two points.
+    fn transforms(&mut self, a: u32, b: u32, arg: u32) -> [Vec3; 2];
+    /// The host's box query between the points: its 13 floats on a hit.
+    fn query(&mut self, host: u32, points: [Vec3; 2]) -> Option<[f32; 13]>;
+    /// The copy of the query's first four floats to `to`.
+    fn copy_hit(&mut self, to: u32);
 }
 
 /// The ground probe on the ground `ground`, with transforms `a` and `b` and the record `d`: the fetch of both
-/// transforms, the host's query on them (its 13 floats on a hit), and on a hit the record: the copy of `out[0..4]`
-///, then the scatter ([`contact`]). Returns 1 on a hit, else 0.
+/// transforms, the host's query on them (its 13 floats on a hit), and on a hit the record: the copy of `out[0..4]`,
+/// then the scatter ([`contact`]). Returns 1 on a hit, else 0.
 pub fn box_probe<S: EntityStore>(
     store: &mut S,
     ground: u32,
@@ -56,12 +57,12 @@ pub fn box_probe<S: EntityStore>(
     calls: &mut impl ProbeCalls,
 ) -> u32 {
     let identity = store.identity();
-    let (first, second) = (calls.transform(a, identity), calls.transform(b, identity));
+    let points = calls.transforms(a, b, identity);
     let host = store.probe_host();
-    let Some(out) = calls.query(host, first, second) else {
+    let Some(out) = calls.query(host, points) else {
         return 0;
     };
-    calls.copy_vector(d, Vec4 { x: out[0], y: out[1], z: out[2], w: out[3] });
+    calls.copy_hit(d);
     store.store_probe_contact(d, &contact(&out, ground));
     1
 }

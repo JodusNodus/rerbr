@@ -45,11 +45,11 @@ fn lane_overlaps(center: f32, c: f32, d: f32, half: f32) -> bool {
     round24(d as f64 + half as f64) > gap as f64
 }
 
-/// The calls the span test makes: the transform fetch on `this` with `arg` (the origin, three floats), and the hit
-/// handler on the group (the impl holds the span frame, which places the fetch and the group's build at the
-/// original's depths).
+/// The calls the span test makes. The impl holds the span frame, which places them at the original's depths.
 pub trait DummyCalls {
-    fn dummy_origin(&mut self, this: u32, arg: u32) -> Vec3;
+    /// The transform fetches on `a`, then `b`, with `arg`: their origins.
+    fn origins(&mut self, a: u32, b: u32, arg: u32) -> [Vec3; 2];
+    /// The hit handler on the group.
     fn group_on_hit(&mut self, group: u32);
 }
 
@@ -65,7 +65,7 @@ pub fn dummy_box<S: EntityStore>(store: &mut S, this: u32, lo: u32, hi: u32) {
 /// runs and both segments get the hit flag (it stores to the post without a null check). Always returns 0.
 pub fn dummy_span_test<S: EntityStore>(store: &mut S, this: u32, a: u32, b: u32, calls: &mut impl DummyCalls) {
     let identity = store.identity();
-    let (origin_a, origin_b) = (calls.dummy_origin(a, identity), calls.dummy_origin(b, identity));
+    let [origin_a, origin_b] = calls.origins(a, b, identity);
     let (c, d) = span(origin_a, origin_b);
     let (center, half) = store.dummy_extents(this);
     if !overlaps(center, half, c, d) {

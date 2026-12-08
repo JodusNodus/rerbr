@@ -201,12 +201,20 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
   0.0 (`RESIDUE`). In collision and entities the calls that only needed a stack pointer to be placed take none: their
   impls hold the binding's entry `esp` and place each call at the original's offset. The calls that pass addresses in
   the caller's frame still take `sp`, and so do those one method serves from several frames (the body walks'
-  `transform`, `grid`, `append`; the event bodies' `transform`; `SegmentPoolCalls::release`). The collision helpers'
+  `transform`, `grid`, `append`; the event bodies' `transform`). The collision helpers'
   calls take and return values, their impls staging the vectors in the original frame's slots: the collect
   (`CollectHost`: grids, transforms, cells, lengths), the wall queries, the event's impulse (`EventImpulseHost`, one
   `Impulse` from the solver to the bodies), the point velocity, the contact row's compose and the solver's event
   (`ImpulseHost`). Still by address there: the event bodies' query (`EventBodyHost`), the two body walks,
-  `correct_penetrations`, the ray and sample hosts.
+  `correct_penetrations`, the ray and sample hosts. The same in entities: the dummy's span test (`DummyCalls`), the
+  ground's box probe (`ProbeCalls`), the fence builds (particle positions, the normalise), the hinge's impulse
+  (`ImpulseCalls`) and the detaches (`DetachCalls`, `PoseToWorldCalls`, `MountedDetachCalls`: one `DetachEvent` with
+  the pose before and after; `DetachSlots` gives each of the three frames' slots). The detaches' pointer locals are
+  no longer written (stack only). Still by address there: `CollideInit` (its contacts overlap frame words that
+  `InitFull` reads: `InitFull` has to take a contact value first; a conversion without that stopped the full drives
+  at their first prop contact, where 3000-step runs passed) and the hinge's car path (`CarPathCalls`, five buffers).
+  No recording reaches `SimFD00` and `SimDA60`, the impulse's car call and break, `Clear480`'s detach or the cloth and
+  segment pools' owned storage: those are checked by reading only.
 - Typed allocations go through the stand-in allocator (`runner/heap.rs`: placement and log).
 
 ### Typed storage
