@@ -1,8 +1,8 @@
 //! NGP's rewrite of `E51Wheel::M3D230` (`0x1005e8a0`, in `M3D460`'s call at `0x53d49d`): the blend of the tyre block's
-//! two material tags, [`crate::ngp::tag_blend`].
+//! two material tags, [`crate::wheel::tag_blend`].
 
 use crate::mem::Mem;
-use crate::ngp::tag_blend::{blend, Material};
+use crate::wheel::tag_blend::{blend, Material};
 use crate::physics_core::layout::material::tag_entry;
 use crate::wheel::layout::{
     BLOCK_BLEND, BLOCK_INPUT, BLOCK_PHASE, BLOCK_TAG_1, BLOCK_TAG_2, BLOCK_TOTAL, BLOCK_WEIGHT, DEF_MATERIALS,

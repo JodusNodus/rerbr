@@ -68,7 +68,7 @@ one loop.
 6. **Wheels and tyres.** The car's child walk (`entities::tree::walk_gated`) reaches each wheel's step,
    `wheel::layout::wheel_step`: suspension geometry for the strut's travel (`wheel::layout::refresh`, model in
    `wheel::refresh`), the ground probe (`wheel::layout::ground_probe`: three rays, surface tags blended by
-   `ngp::tag_blend::blend`), the tyre (`tyre::step::step`, inside NGP's speed and surface scaling
+   `wheel::tag_blend::blend`), the tyre (`tyre::step::step`, inside NGP's speed and surface scaling
    `tyre::step_scale`), then the strut (`spring_damper::layout::step`, with NGP's bump stop and rebound
    `spring_damper::bump_stop`) and the tyre's temperature relaxation.
 7. **Collisions and contacts**, every step unless sub-stepping is set (`physics_core::pacing::contact_due`; off on
@@ -112,7 +112,7 @@ next step's body pass (derived from the call order, not traced word by word).
 | Mass, inertia, integration | `rigid_body/force.rs`, `rigid_body/integrate.rs` | `rigid_body::force::force_pass`, `rigid_body::integrate::integrate`, `rigid_body::layout::Solid` (the solids' typed state, held over the step; their readers on its store, `rbr_step::rigid_body::on_solids`) |
 | Gravity | `physics_core/accumulate.rs`, `physics_core/math.rs` | `physics_core::accumulate::accumulate_forces`, `physics_core::math::gravity_force` |
 | Step pacing, physics clock | `physics_core/step.rs`, `physics_core/pacing.rs`, `physics_core/contact_loop.rs` | `physics_core::step::step_forward`, `physics_core::pacing::advance_time`, `physics_core::layout::Core` (the core's typed state: clock, substep counter, pass and hit counters) |
-| Ground surface, materials | `entities/ground.rs`, `entities/material_table.rs`, `ngp/material.rs`, `ngp/tag_blend.rs`, `stage/` | `entities::ground::box_probe`, `entities::material_table::MaterialTable`, `ngp::material::cell`, `ngp::tag_blend::blend`, `wheel::layout::ground_probe` |
+| Ground surface, materials | `entities/ground.rs`, `entities/material_table.rs`, `ngp/material.rs`, `wheel/tag_blend.rs`, `stage/` | `entities::ground::box_probe`, `entities::material_table::MaterialTable`, `ngp::material::cell`, `wheel::tag_blend::blend`, `wheel::layout::ground_probe` |
 | Stage world (`.col`, `.mat`, `.trk`) | `stage/`, `engine_driveline/drive_line.rs`, `engine_driveline/line_search.rs` | `stage::layout::load_col`, `engine_driveline::line_search::project` (drive line), `stage::typed::Stage` (what a step reads, typed) |
 | Collision grid | `collision/cells.rs`, `collision/mesh_grid.rs`, `physics_core/detect.rs`, `load/car_grids.rs` | `collision::mesh_grid::MeshGrid`, `collision::cells::point_cell`, `physics_core::detect::box_cells`, `collision::layout::{CellTable, CellLinks}` (the cell grid's header, slots, lists and cell links, typed) |
 | Collision response | `collision/contact_solver.rs`, `collision/solver_pass.rs`, `collision/obb.rs`, `collision/wall.rs` | `collision::contact_solver::normal_impulse`, `friction_impulse`, `collision::obb::obb_contact`, `collision::wall::wall_raycast`, `collision::layout::CarCollision` (the solver's rows and counts and the car's grids' hit bytes, typed) |

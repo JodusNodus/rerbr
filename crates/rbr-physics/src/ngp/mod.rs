@@ -7,7 +7,6 @@
 
 pub mod layout;
 pub mod material;
-pub mod tag_blend;
 
 /// NGP's sign: 0 for a zero, else -1 or 1 by the sign bit (NaN too, unlike 1.02's 0).
 pub fn sign(x: f32) -> i32 {

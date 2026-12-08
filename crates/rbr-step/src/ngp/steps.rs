@@ -15,7 +15,8 @@ use rbr_physics::engine_driveline::brake::{brake_step, Brake, BrakeIn};
 use rbr_physics::engine_driveline::diff;
 use rbr_physics::car_body::downforce::{downforce, DownforceIn, Path};
 use rbr_physics::engine_driveline::drive_wheels as drive;
-use rbr_physics::ngp::layout::{drive_line, material, tag_blend};
+use rbr_physics::ngp::layout::{drive_line, material};
+use rbr_physics::wheel::layout::update as tag_blend_update;
 use rbr_physics::tyre::end_slips as outputs;
 use rbr_physics::tyre::step_scale::{self as step_wrapper, SurfaceHeatPercent};
 use rbr_physics::store::Raw;
@@ -355,7 +356,7 @@ pub(crate) fn compute_outputs(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline
 
 /// `0x1005e8a0` (stdcall `(blk)`): NGP's rewrite of `M3D230`. Its eax (the CRT's leftovers) isn't modelled.
 pub(crate) fn tag_blend(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    tag_blend::update(&mut ctx.mem, r.stack[0]);
+    tag_blend_update(&mut ctx.mem, r.stack[0]);
     Ok(Return::void(0, 4))
 }
 
