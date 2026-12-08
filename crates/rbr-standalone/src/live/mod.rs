@@ -114,7 +114,7 @@ pub use telemetry::Telemetry;
 
 pub use realtime::{serve_frames, serve_realtime, serve_replay, Pace};
 
-use picture::{callouts, last_per_wheel, pace_callouts, particle_events, race_hud, split_record, with_emits, Picture};
+use picture::{callouts, last_per_wheel, pace_callouts, race_hud, split_record, with_emits, Picture};
 
 /// The boot's stepping: the gameplay loop and the Rust physics, one substep per payload.
 pub struct Live<'a> {
@@ -538,10 +538,7 @@ impl<'a> Live<'a> {
                 ..FrameInput::default()
             },
             Control::Input(input) => FrameInput {
-                raw: {
-                    let state = rbr_step::read::poll_state(&self.playback.runner);
-                    poll(&input, &state)
-                },
+                raw: poll(&input, &rbr_step::read::poll_state(&self.playback.runner)),
                 help_call: input.flags & CALL_FOR_HELP != 0,
                 acknowledge: input.flags & ACCEPT_MESSAGE != 0,
                 confirm: input.flags & ACCEPT_MESSAGE != 0,
@@ -661,7 +658,7 @@ impl<'a> Live<'a> {
         self.last.sound =
             with_emits(&self.last.sound, runner.take_engine_fires(), runner.take_speech(), pending.tyre_max);
         self.last.pace = pacenote::to_bytes(&callouts(&pending.marker_events, self.game.markers()));
-        self.last.events = particle_events(&rbr_step::read::particle_state(&self.playback.runner));
+        self.last.events = particles::events_record(&rbr_step::read::particle_state(&self.playback.runner));
         let signals = self.playback.runner.take_hud_signals();
         let pace = pace_callouts(&pending.marker_events);
         self.last.flow = self.flow_record(&pending.flow);
@@ -693,14 +690,10 @@ enum Control {
     Recorded(QuantizedControl, u32, u32),
 }
 
-/// The poll (`USInputManagerImpl::Tic`, 0x4cbf50) of the viewer's input from
-/// [`rbr_step::read::poll_state`] (already resolved with the held typed state
-/// where it holds them): the values as the devices give them and the filter's
-/// cell per channel; the call for help goes to the game's gate instead
-/// (`FrameInput::help_call`). NGP's poll (`0x1003c450`) writes a selected gear
-/// as the gear plus one, which its handler takes off again, and with the
-/// automatic gearbox off adds its direct gear rule ([`ngp_direct_gears`]) over
-/// the gear actions.
+/// The poll (`USInputManagerImpl::Tic`, 0x4cbf50) of the viewer's input: the values as the devices give them and the
+/// filter's cell per channel; the call for help goes to the game's gate instead (`FrameInput::help_call`). NGP's poll
+/// (`0x1003c450`) writes a selected gear as the gear plus one, which its handler takes off again, and with the automatic
+/// gearbox off (`state.vcu_enabled`) adds its direct gear rule ([`ngp_direct_gears`]) over the gear actions.
 fn poll(input: &Input, state: &rbr_step::read::PollState) -> Raw {
     let flags = u32::from(input.flags & !(CALL_FOR_HELP | ACCEPT_MESSAGE | RETIRE));
     let gear = input.gear.saturating_add(1);

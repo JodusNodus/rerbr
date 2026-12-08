@@ -81,7 +81,7 @@ impl ReplayTrace {
         for k in 0..4 {
             let block = &bytes[CAR_BYTES + k * WHEEL_BYTES..CAR_BYTES + (k + 1) * WHEEL_BYTES];
             let axle = pose::wheel_pose(block).map_or([f32::NAN; 3], |w| w.axle);
-            line += &wheel(scratches[k].as_ref(), axle);
+            line += &wheel(&scratches[k], axle);
         }
         writeln!(self.file, "{line}").map_err(|e| self.failed(e))?;
         self.probe.as_mut().map_or(Ok(()), |probe| probe.frame(mem, step, substeps))
@@ -101,7 +101,7 @@ pub fn front_wheels(runner: &rbr_step::runner::Runner) -> String {
         .map(|k| {
             let block = &bytes[CAR_BYTES + k * WHEEL_BYTES..CAR_BYTES + (k + 1) * WHEEL_BYTES];
             let axle = pose::wheel_pose(block).map_or([f32::NAN; 3], |w| w.axle);
-            wheel(scratches[k].as_ref(), axle)
+            wheel(&scratches[k], axle)
         })
         .chain(
             [crate::tyre_ffb::SUGGESTED_TRAIL, 0.0]
@@ -118,24 +118,8 @@ pub fn front_wheels_header() -> String {
         + " tyres aligning"
 }
 
-/// A wheel's columns ([`WHEEL_HEADER`]) from [`rbr_step::read::replay_scratches`].
-fn wheel(scratch: Option<&rbr_physics::tyre::layout::Scratch>, axle: [f32; 3]) -> String {
-    let Some(s) = scratch else {
-        return format!(
-            " {:.5} {:.5} {:.1} {:.4} {:.4} {:.4} {:.3} {:.1} {:.1} {:.4} {:.3}",
-            axle[0],
-            axle[1],
-            f32::NAN,
-            f32::NAN,
-            f32::NAN,
-            f32::NAN,
-            f32::NAN,
-            f32::NAN,
-            f32::NAN,
-            f32::NAN,
-            f32::NAN
-        );
-    };
+/// A wheel's columns ([`WHEEL_HEADER`]) from its tyre scratch.
+fn wheel(s: &rbr_physics::tyre::layout::Scratch, axle: [f32; 3]) -> String {
     format!(
         " {:.5} {:.5} {:.1} {:.4} {:.4} {:.4} {:.3} {:.1} {:.1} {:.4} {:.3}",
         axle[0],

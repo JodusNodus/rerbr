@@ -154,15 +154,11 @@ pub fn damper_payloads(runner: &Runner) -> ([[u32; rbr_recording::sound::DAMPER_
     damper_frame(runner, &runner.take_damper_signals())
 }
 
-/// Each wheel's tyre scratch for the replay trace, or `None` when the wheel
-/// is missing. Lowers once, as the trace did (`Runner::image`).
-pub fn replay_scratches(runner: &Runner) -> [Option<rbr_physics::tyre::layout::Scratch>; 4] {
+/// Each wheel's tyre scratch, for the replay trace's wheel columns.
+pub fn replay_scratches(runner: &Runner) -> [rbr_physics::tyre::layout::Scratch; 4] {
     use rbr_physics::tyre::layout::frame_of;
     use rbr_physics::wheel::layout::TYRE_SCRATCH;
     let mem = runner.image();
     let car = mem.u32(CAR_PTR);
-    std::array::from_fn(|k| {
-        let wheel = mem.u32(wheel_list_at(car, k as u32));
-        (wheel != 0).then(|| frame_of(mem, wheel + TYRE_SCRATCH).scratch)
-    })
+    std::array::from_fn(|k| frame_of(mem, mem.u32(wheel_list_at(car, k as u32)) + TYRE_SCRATCH).scratch)
 }

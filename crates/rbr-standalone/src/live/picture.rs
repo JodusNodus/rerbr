@@ -12,7 +12,7 @@ use rbr_gameplay::result::Outcome;
 use rbr_physics::spring_damper::DamperSignal;
 use rbr_recording::damage::{self, Damage};
 use rbr_recording::dash::{Dash, StackKey};
-use rbr_recording::detach::{self, DoorAngle, PartPose};
+use rbr_recording::detach;
 use rbr_recording::ffb::Steering;
 use rbr_recording::flow::Flow;
 use rbr_recording::gearbox::Gearbox;
@@ -29,19 +29,6 @@ use rbr_recording::tyre::{self, Tyre};
 use crate::saves::Saves;
 use crate::stage::StageData;
 
-/// What a HUD record reads, as `CCar::Sample9800` (0x4e9800) gives the dash its `CSigCarSensorData` (the HUD's receiver
-/// 0x573cc0 draws word 0 times 9.549 as the rpm): the gear from the drive state (`CCar` +0x4b0, then +8; its +0x54c,
-/// `CDrive::Get4530`) and the engine speed from the engine state (`CCar` +0x690, then +8; its +0x188,
-/// `CEngine::GetState188`). The drive state's +0x45c, which `harness/live.py`'s `hud` reads, is the drive's engine
-/// speed the VCU reads (`CDrive::Get4520`); it agrees within a rad/s at idle.
-
-#[derive(Clone, Copy)]
-pub struct ActiveInteractivePose {
-    pub handle: u32,
-    pub position: [f32; 3],
-    pub orientation: [f32; 4],
-}
-
 /// What the viewer draws from one step: the car and wheel bytes, the HUD record (HUD2, with the race clock), the
 /// damage record and the step's tyre-particle payloads (PTC1, `rbr_recording::particles`).
 #[derive(Clone)]
@@ -53,11 +40,11 @@ pub struct Picture {
     /// The step's other particle signals (PEV1, `rbr_recording::particles::events_record`).
     pub events: Vec<u8>,
     pub detached: Vec<u8>,
-    /// The attached doors' hinge angles (DOR1, [`door_angles`]).
+    /// The attached doors' hinge angles (DOR1, [`rbr_step::read::door_angles`]).
     pub doors: Vec<u8>,
     pub splits: Vec<u8>,
     pub steering: Vec<u8>,
-    pub scenery: Vec<ActiveInteractivePose>,
+    pub scenery: Vec<rbr_step::read::InteractivePose>,
     pub sound: Vec<u8>,
     pub pace: Vec<u8>,
     pub dash: Vec<u8>,
@@ -138,15 +125,15 @@ impl Picture {
             damage: damage.to_bytes(),
             tyres: particles::record(tyres),
             events: particles::events_record(&[]),
-            detached: detached_parts(&rbr_step::read::detached_poses(runner, detach)),
-            doors: door_angles(&rbr_step::read::door_angles(runner)),
+            detached: detach::to_bytes(&rbr_step::read::detached_poses(runner, detach)),
+            doors: detach::door_angles_to_bytes(&rbr_step::read::door_angles(runner)),
             splits: splits.to_bytes(),
             steering: Steering {
                 force: rbr_step::read::picture_steering_force(runner),
                 surface: Some(rbr_step::read::surface_index(runner)),
             }
             .to_bytes(),
-            scenery: active_interactive_poses(&rbr_step::read::interactive_poses(runner, interactive_handle_end)),
+            scenery: rbr_step::read::interactive_poses(runner, interactive_handle_end),
             sound: {
                 let mut sound = rbr_step::read::sound_record(runner, dampers);
                 if let Some(model) = engine {
@@ -199,13 +186,6 @@ pub fn gearbox(runner: &rbr_step::runner::Runner) -> Gearbox {
 /// The SHF1 record after the step ([`rbr_step::read::shift_points`]).
 pub fn shift_points(runner: &rbr_step::runner::Runner) -> ShiftPoints {
     rbr_step::read::shift_points(runner)
-}
-
-/// The PEV1 record of a step from [`rbr_step::read::particle_state`] (the
-/// runner's emits plus the engine's noise and exhaust and the lamps): their
-/// `events_record` bytes.
-pub fn particle_events(events: &[(u32, [u8; particles::EVENT_PAYLOAD_BYTES])]) -> Vec<u8> {
-    particles::events_record(events)
 }
 
 /// The 1.02 sim's turbo speed over the model's on one drive, so the whine keeps the pitch range `rbr-sound`'s constants
@@ -346,33 +326,6 @@ pub fn callouts(events: &[MarkerEvent], markers: &MarkerTicker) -> Vec<Callout> 
             }
         })
         .collect()
-}
-
-/// The awake interactive poses for SCN1 from [`rbr_step::read::interactive_poses`]
-/// (already filtered to the interactive handle range): their handles with positions and orientations.
-pub fn active_interactive_poses(poses: &[rbr_step::read::InteractivePose]) -> Vec<ActiveInteractivePose> {
-    poses
-        .iter()
-        .map(|pose| ActiveInteractivePose {
-            handle: pose.handle,
-            position: pose.position,
-            orientation: pose.orientation,
-        })
-        .collect()
-}
-
-/// The detached car parts that are awake (`rbr_recording::detach`) from
-/// [`rbr_step::read::detached_poses`] (already filtered to awake, parentless
-/// bodies whose handle is detachable): their DET1 bytes.
-pub fn detached_parts(poses: &[PartPose]) -> Vec<u8> {
-    detach::to_bytes(poses)
-}
-
-/// The doors' hinge angles (`rbr_recording::detach::DOR1`) from [`rbr_step::read::door_angles`]:
-/// each attached door (the hinged bodies in the car's slots 0 and 1) with its hinge angle.
-/// The viewer hangs the doors by these; a detached door leaves this record and is drawn by its DET1 body.
-pub fn door_angles(angles: &[DoorAngle]) -> Vec<u8> {
-    detach::door_angles_to_bytes(angles)
 }
 
 /// The tyre payloads of a frame of several steps: each wheel's last, in emit order. The viewer's emitters take one

@@ -1,7 +1,7 @@
 use crate::runner::{Runner, CAR_PTR};
 
-/// A scenery pose in the image's units: its key with its position and orientation.
-#[derive(Clone, Debug, PartialEq)]
+/// An interactive object's pose: its animation handle with its position and orientation.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct InteractivePose {
     pub handle: u32,
     pub position: [f32; 3],
@@ -24,54 +24,38 @@ pub fn door_angles(runner: &Runner) -> Vec<rbr_recording::detach::DoorAngle> {
         .collect()
 }
 
-/// The awake interactive poses in the image's units, filtered: the awake
-/// bodies whose animation handle is interactive (from
-/// `INTERACTIVE_HANDLE_BASE` to `handle_end`, the stage's object count).
-/// Lowers once.
+/// A body's position and orientation as the records carry them.
+fn pose_of(body: &rbr_physics::rigid_body::layout::Body) -> ([f32; 3], [f32; 4]) {
+    let (p, q) = (body.position, body.orientation);
+    ([p.x, p.y, p.z], [q.x, q.y, q.z, q.w])
+}
+
+/// The awake interactive objects' poses (SCN1): the awake bodies whose animation handle is interactive
+/// (`INTERACTIVE_HANDLE_BASE` to `handle_end`, the stage's object count).
 pub fn interactive_poses(runner: &Runner, handle_end: u32) -> Vec<InteractivePose> {
     use rbr_physics::physics_core::layout::{awake_bodies, INTERACTIVE_HANDLE_BASE};
-    let mem = runner.image();
-    awake_bodies(mem)
+    awake_bodies(runner.image())
         .into_iter()
         .filter(|awake| awake.body.is_active != 0)
-        .filter_map(|awake| {
-            ((INTERACTIVE_HANDLE_BASE..handle_end).contains(&awake.body.state_owner)).then_some(InteractivePose {
-                handle: awake.body.state_owner,
-                position: [awake.body.position.x, awake.body.position.y, awake.body.position.z],
-                orientation: [
-                    awake.body.orientation.x,
-                    awake.body.orientation.y,
-                    awake.body.orientation.z,
-                    awake.body.orientation.w,
-                ],
-            })
+        .filter(|awake| (INTERACTIVE_HANDLE_BASE..handle_end).contains(&awake.body.state_owner))
+        .map(|awake| {
+            let (position, orientation) = pose_of(&awake.body);
+            InteractivePose { handle: awake.body.state_owner, position, orientation }
         })
         .collect()
 }
 
-/// The detached parts in the image's units: the awake bodies whose animation
-/// handle is in `detach` (the boot's handle to body-part map), that are
-/// awake and have no parent. Lowers once.
+/// The detached car parts that are awake (DET1): the awake bodies whose animation handle is a detachable part's
+/// (`detach`, the boot's handle to part map) and whose parent is cleared.
 pub fn detached_poses(runner: &Runner, detach: &[(u32, u32)]) -> Vec<rbr_recording::detach::PartPose> {
     use rbr_physics::physics_core::layout::awake_bodies;
-    let mem = runner.image();
-    awake_bodies(mem)
+    awake_bodies(runner.image())
         .into_iter()
+        .filter(|awake| awake.body.is_active != 0 && awake.parent_cleared)
         .filter_map(|awake| {
-            detach
-                .iter()
-                .find(|(handle, _)| *handle == awake.body.state_owner)
-                .map(|&(_, part)| rbr_recording::detach::PartPose {
-                    part,
-                    position: [awake.body.position.x, awake.body.position.y, awake.body.position.z],
-                    orientation: [
-                        awake.body.orientation.x,
-                        awake.body.orientation.y,
-                        awake.body.orientation.z,
-                        awake.body.orientation.w,
-                    ],
-                })
-                .filter(|_| awake.body.is_active != 0 && awake.parent_cleared)
+            let &(_, part) = detach.iter().find(|(handle, _)| *handle == awake.body.state_owner)?;
+            let (position, orientation) = pose_of(&awake.body);
+            Some(rbr_recording::detach::PartPose { part, position, orientation })
         })
         .collect()
 }
