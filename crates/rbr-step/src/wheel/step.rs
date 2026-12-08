@@ -399,7 +399,7 @@ impl layout::StepCalls for Step<'_> {
         let f = self.scratch;
         let this = scratch.wrapping_sub(TYRE_SCRATCH);
         // The force out and the block's tail start at zero, and so does the sticking load, which the tyre step
-        // reads at its out address (it adds to it). The reaction's word is only written.
+        // leaves unwritten on its no-contact path.
         Vec4::default().store(&mut self.mem, f + 0x1B0);
         Vec4::default().store(&mut self.mem, f + 0x1F0);
         Vec4::default().store(&mut self.mem, f + 0x200);

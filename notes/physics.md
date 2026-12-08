@@ -193,8 +193,8 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
   props. The wheel step (`wheel/layout/step.rs`) runs on locals with value calls; its `StepCalls` impl
   (`rbr-step/src/wheel/step.rs`) keeps the original's frame as scratch for the callees still run by address (probe,
   compose, to-world, point velocity, carcass edges, edge forces, spin cross, hub torque, top mount, particle emit) and
-  for the fallbacks. The tyre step reads the sticking load at its out address (`+0x2c`), so the impl zeroes it first
-  (dropping the zero diverges, drive2/5 step 18959). `edge_forces` leaves its torque argument as given. A fourth
+  for the fallbacks. The tyre step's no-contact path leaves the sticking load (`+0x2c`) unwritten, so the impl zeroes
+  it first (dropping the zero diverges, drive2/5 step 18959; `frame-reads`: 418 of 8328 wheel steps read the zero). `edge_forces` leaves its torque argument as given. A fourth
   lane the original takes from an unwritten stack word is 0.0 (`RESIDUE`).
 - Typed allocations go through the stand-in allocator (`runner/heap.rs`: placement and log).
 
