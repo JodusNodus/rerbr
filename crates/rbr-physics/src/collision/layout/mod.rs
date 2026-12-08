@@ -42,7 +42,7 @@ pub use body::{
     grid_edge_count, grid_hit_args, record_edge_hits_frame, reset_body, reset_bounds, select_grid, state_ctor,
     store_box_edge_hit, store_grid_hit, take_grid_flags, vtable_slot, Body, CtorHost, IDENTITY_WORKER_SLOT,
 };
-pub use body_contacts::{grid_contacts, pair_contacts};
+pub use body_contacts::{grid_contacts, grid_walk_frame, pair_contacts, pair_walk_frame};
 pub use cell_grid::{cell_grid_ctor, cell_link_at, move_to_cell, unlink, CellGrid, Link};
 pub use cell_table::{CellLink, CellTable};
 pub(in crate::collision) use col_grids::GRID_TAG;
