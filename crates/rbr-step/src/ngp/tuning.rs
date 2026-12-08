@@ -1,15 +1,8 @@
 //! NGP's per-car tuning words in its `.data`, read the way the ports tune themselves.
 
-use rbr_physics::car_body::layout::slot as car_slot;
 use rbr_physics::mem::Mem;
-use rbr_physics::tyre::heat_transfer::{Airflow, TyreShape, TyreThermal};
-use rbr_physics::tyre::layout::{
-    material_word, DEF_CARCASS_RADIUS, DEF_CARCASS_THICKNESS, DEF_DEBUG_ID, DEF_SIDEWALL_HEIGHT, DEF_TREAD_DEPTH,
-    DEF_TREAD_WIDTH,
-};
-use rbr_physics::wheel::layout::slot;
 
-use crate::{Ctx, Host};
+use crate::Ctx;
 
 use super::address::at;
 use super::data_f32;
@@ -25,44 +18,6 @@ pub(crate) fn vcu_tuning(ctx: &Ctx) -> rbr_physics::vcu::layout::Tuning {
         clutch_to: d(0x1017_2338),
         clutch_slope: d(0x1017_67c4),
         cut_margin: d(0x1017_1ab4),
-    }
-}
-
-/// The tyre's heat-exchanging dimensions from its definition `def` (`*(scratch+0x10)`).
-pub(crate) fn tyre_shape(m: &Mem, def: u32) -> TyreShape {
-    TyreShape {
-        carcass_radius: m.f32(def + DEF_CARCASS_RADIUS),
-        tread_depth: m.f32(def + DEF_TREAD_DEPTH),
-        carcass_thickness: m.f32(def + DEF_CARCASS_THICKNESS),
-        tread_width: m.f32(def + DEF_TREAD_WIDTH),
-        sidewall_height: m.f32(def + DEF_SIDEWALL_HEIGHT),
-    }
-}
-
-/// What the tyre thermal steps of `scratch` read.
-pub(crate) fn thermal(ctx: &Ctx, scratch: u32) -> TyreThermal {
-    thermal_in(ctx.host, &ctx.mem, scratch)
-}
-
-/// [`thermal`] on `host` and `m` (the wheel's direct call of `RelaxCount`).
-pub(crate) fn thermal_in(host: &dyn Host, m: &Mem, scratch: u32) -> TyreThermal {
-    let data_f32 = |addr| m.f32(at(addr).expect("hooked only with NGP"));
-    let (def, wheel) = (m.u32(scratch + 0x10), m.u32(scratch + 0x410));
-    let (in_contact, material) =
-        crate::tyre::read_tyre(host, scratch, |t| (t.scratch.in_contact, material_word(&t.scratch, 0x0A)));
-    TyreThermal {
-        air_temperature: data_f32(0x1017_1adc),
-        relax_rate: data_f32(0x1017_1478),
-        shape: tyre_shape(m, def),
-        airflow: Airflow {
-            // NGP reads the definition's `DebugId` word as the tyre's kind.
-            kind: m.u32(def + DEF_DEBUG_ID),
-            spin: crate::wheel::read_wheel(host, m, wheel, slot::end_spin_rate),
-            car_speed: crate::car_body::read_car(host, m, m.u32(wheel + 0x7f4), car_slot::forward_speed),
-            // The boost is the material block's word 10 (`+0x1c8`) while in contact (`+0x480`).
-            boost: (in_contact != 0).then(|| f32::from_bits(material)),
-            factors: [data_f32(0x1017_1470), data_f32(0x1017_1474)],
-        },
     }
 }
 

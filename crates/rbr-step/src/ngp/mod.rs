@@ -13,8 +13,7 @@ pub(crate) use damper::spring;
 
 pub(crate) use address::{at, FILE_BASE, WALL_CLOCK};
 pub use address::{base_in, file, file_at, original_for, set_wall_clock, Scope};
-pub(crate) use steps::tyre_step;
-pub(crate) use tuning::{thermal, thermal_in, vcu_tuning};
+pub(crate) use tuning::vcu_tuning;
 
 use crate::car_body::{atmosphere_update, downforce_update};
 use crate::engine_driveline::{
@@ -23,9 +22,10 @@ use crate::engine_driveline::{
 };
 use crate::{Binding, Ctx};
 
-use damper::{convection, damper_solve, damper_step1, damper_step1_scratch, damper_step2, spring_step};
+use crate::tyre::{compute_outputs, convection, damper_step1, damper_step1_scratch, damper_step2, step_wrapper};
 use crate::wheel::tag_blend;
-use steps::{compute_outputs, sample_slot, step_wrapper};
+use damper::{damper_solve, spring_step};
+use steps::sample_slot;
 
 /// The pointer to NGP's settings object (`0x10013cd0` returns `*(*10174bb0)`).
 pub(crate) const SETTINGS: u32 = 0x1017_4bb0;

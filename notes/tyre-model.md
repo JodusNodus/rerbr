@@ -3548,7 +3548,7 @@ are unchanged and left (Open).
 ### A per-wheel ABS in the brake test
 
 - Hook: `rbr_step::engine_driveline::set_brake_scale` (thread-local, `None` by default) multiplies each wheel's pedal pressure
-  (`x + 0x60`) at `brake_step`'s one call site (`rbr-step/src/ngp/steps.rs`). Unset, the read is NGP's: rsf_compare
+  (`x + 0x60`) at `brake_step`'s one call site (`rbr-step/src/engine_driveline/drive_wrapper.rs`). Unset, the read is NGP's: rsf_compare
   drive2/5 physics 84084/84084 and the merge gate equal. Only the autopilot sets it, for one drive (NGP cars only).
 - Controller (`--brake-abs K`, `autopilot::Brake::Abs`): a 0.2 s declutched lift first, whose second half gives each
   wheel's free-rolling |ωR| / v (an ABS learns its rolling radii); then the full pedal, and each step (720 Hz) a

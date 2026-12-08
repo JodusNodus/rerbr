@@ -4,13 +4,11 @@ use rbr_physics::mem::Mem;
 use rbr_physics::spring_damper::layout as damper_layout;
 use rbr_physics::spring_damper::suspension::{self, Environment};
 use rbr_physics::spring_damper::{StepInput, StepOutput};
-use rbr_physics::tyre::heat_transfer as heat;
-
 use crate::spring_damper::on_strut_in;
 use crate::{Ctx, Decline, Host, Regs, Return};
 
 use super::address::at;
-use super::tuning::{damper_step, thermal, tyre_shape};
+use super::tuning::damper_step;
 use super::{data_f32, f, SETTINGS};
 
 /// NGP's game object (`*(*10174ba0)`, `0x10011cb0`), whose `+0x69c` bit 1 enables the progressive bump stop with the
@@ -73,43 +71,4 @@ pub(crate) fn damper_solve(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let pressure = data_f32(ctx, 0x1017_1ad8);
     let st0 = damper_layout::solve(&mut ctx.mem, state, f(input), pressure, f(divisor));
     Ok(Return::float_with_eax(state, f64::from(st0), 0))
-}
-
-/// `0x1004d2f0` (cdecl: a, b, c, d): [`heat::heat_flow_to_air`].
-pub(crate) fn damper_step1(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, c, d, ..] = r.stack;
-    let air = data_f32(ctx, 0x1017_1adc);
-    let st0 = heat::heat_flow_to_air(f(a), f(b), f(c), f(d), air);
-    Ok(Return::float_with_eax(r.eax, f64::from(st0), 0))
-}
-
-/// The tread segment's area (`0x1004d340`) of the scratch in `esi`, and the word it leaves in eax (`*(scratch+0x10)`).
-fn tread_segment_area(ctx: &Ctx, r: &Regs) -> (f32, u32) {
-    let def = ctx.mem.u32(r.esi + 0x10);
-    (tyre_shape(&ctx.mem, def).tread_segment_area(), def)
-}
-
-/// `0x1004d3c0` (cdecl: a, b, c; the scratch in esi): `DamperStep1` with the tread segment's area as d.
-pub(crate) fn damper_step1_scratch(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, c, ..] = r.stack;
-    let (area, eax) = tread_segment_area(ctx, r);
-    let air = data_f32(ctx, 0x1017_1adc);
-    let st0 = heat::heat_flow_to_air(f(a), f(b), f(c), area, air);
-    Ok(Return::float_with_eax(eax, f64::from(st0), 0))
-}
-
-/// `0x1004d380` (cdecl: a, b, unused c; the scratch in esi): [`heat::conduction`] through the tread segment.
-pub(crate) fn damper_step2(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, ..] = r.stack;
-    let (area, eax) = tread_segment_area(ctx, r);
-    Ok(Return::float_with_eax(eax, heat::conduction(f(a), f(b), area), 0))
-}
-
-/// `0x1004d410` (cdecl `(a, b, c, _)`, the scratch in esi): `DamperStep1` with NGP's convection term. Its eax (the
-/// CRT `pow`'s leftovers) isn't modelled.
-pub(crate) fn convection(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, c, ..] = r.stack;
-    let n = thermal(ctx, r.esi);
-    let st0 = heat::sidewall_convection(f(a), f(b), f(c), &n.shape, &n.airflow, n.air_temperature);
-    Ok(Return::float_with_eax(0, f64::from(st0), 0))
 }

@@ -342,7 +342,7 @@ impl layout::StepCalls for Step<'_> {
 
     // NGP's relaxation, as the binding runs it, with NGP's thermal words.
     fn relax_count(&mut self, scratch: u32, x: f32) {
-        let ngp = crate::ngp::thermal_in(self.host, &self.mem, scratch);
+        let ngp = crate::tyre::thermal_in(self.host, &self.mem, scratch);
         self.on_tyre(scratch, |t, id| entries::relax_and_count(t, id, x, &ngp))
     }
 
@@ -381,7 +381,7 @@ impl layout::StepCalls for Step<'_> {
             f + 0x1E0,
         ];
         assert!(crate::tyre::holds_tyre(self.host, scratch), "{HELD}");
-        crate::ngp::tyre_step(self.host, &mut self.mem, scratch, &stack).expect("NGP's tyre step");
+        crate::tyre::tyre_step(self.host, &mut self.mem, scratch, &stack).expect("NGP's tyre step");
         self.host.ran_direct();
         self.host.tyre_stepped(scratch, args.dt);
         StepOut {
