@@ -294,21 +294,20 @@ fn ground_contact<S: WheelStore>(
     // The tyre dressing (the old `+0x210` copy of the world hub and the `+0x260` zeroes) is gone: the tyre callee
     // does not read the caller's frame there. The relative velocity is a local with a zeroed w lane (the old
     // `+0x18c`, stale stack residue in the original).
-    let rel_vel;
     let ground_body = mem.get(this, slot::ground_body);
-    if ground_body != 0 {
+    let rel_vel = if ground_body != 0 {
         let ground_vel = calls.point_velocity(ground_body, contact_point);
-        rel_vel = Vec4 {
+        Vec4 {
             x: hub_vel.x - ground_vel.x,
             y: hub_vel.y - ground_vel.y,
             z: hub_vel.z - ground_vel.z,
             // The old `+0x18c` lane: stale stack residue in stage 2 (the rel loop wrote three lanes). Its only
             // reader is the tyre call below.
             w: 0.0,
-        };
+        }
     } else {
-        rel_vel = Vec4::load(mem, this + HUB_VELOCITY);
-    }
+        Vec4::load(mem, this + HUB_VELOCITY)
+    };
 
     let args = StepArgs {
         spin: mem.get(this, slot::spin_rate),
@@ -351,12 +350,12 @@ fn ground_contact<S: WheelStore>(
     let neg = 0.0 - x3;
     let force_lanes = [force_walk.x, force_walk.y, force_walk.z, force_walk.w];
     let knuckle_step = Vec4::from(std::array::from_fn(|k| mem.f32(knuckle + (k as u32) * 4) * neg + force_lanes[k]));
-    hub_force.x = knuckle_step.x + hub_force.x;
-    hub_force.y = knuckle_step.y + hub_force.y;
-    hub_force.z = knuckle_step.z + hub_force.z;
-    hub_torque.x = hub_torque.x + torque_walk.x;
-    hub_torque.y = hub_torque.y + torque_walk.y;
-    hub_torque.z = hub_torque.z + torque_walk.z;
+    hub_force.x += knuckle_step.x;
+    hub_force.y += knuckle_step.y;
+    hub_force.z += knuckle_step.z;
+    hub_torque.x += torque_walk.x;
+    hub_torque.y += torque_walk.y;
+    hub_torque.z += torque_walk.z;
     calls.set_penetration_depth(this + TYRE_SCRATCH, mem.get(this, slot::speed_scale));
     (reaction, sticking, t, x3, knuckle_world)
 }
@@ -421,10 +420,10 @@ fn spring_and_slip<S: WheelStore>(
     let s = knuckle_dot - q;
     let knuckle = this + NEG_KNUCKLE_Z;
     let knuckle_pull: [f32; 4] = std::array::from_fn(|k| mem.f32(knuckle + (k as u32) * 4) * s);
-    hub_force.x = knuckle_pull[0] + hub_force.x;
-    hub_force.y = knuckle_pull[1] + hub_force.y;
-    hub_force.z = knuckle_pull[2] + hub_force.z;
-    hub_force.w = knuckle_pull[3] + hub_force.w;
+    hub_force.x += knuckle_pull[0];
+    hub_force.y += knuckle_pull[1];
+    hub_force.z += knuckle_pull[2];
+    hub_force.w += knuckle_pull[3];
     let p = vel * damping_coefficient;
     mem.set(this, slot::roll_bar_force, roll_bar);
     mem.set(this, slot::spring_force, spring_stop);
@@ -470,17 +469,17 @@ fn spring_and_slip<S: WheelStore>(
         });
     }
     let cross2 = hub_pos.cross3(Vec3 { x: hub_force.x, y: hub_force.y, z: hub_force.z });
-    hub_torque.x = cross2.x + hub_torque.x;
-    hub_torque.y = cross2.y + hub_torque.y;
-    hub_torque.z = cross2.z + hub_torque.z;
+    hub_torque.x += cross2.x;
+    hub_torque.y += cross2.y;
+    hub_torque.z += cross2.z;
     let axle_term = calls.axle_term(car, wheel_index);
     let axle_scale = round24(axle_term as f64 * AXLE_TERM_SCALE as f64) as f32;
     let axle = this + AXLE;
     let axle_pull: [f32; 4] = std::array::from_fn(|k| mem.f32(axle + (k as u32) * 4) * axle_scale);
-    hub_torque.x = axle_pull[0] + hub_torque.x;
-    hub_torque.y = axle_pull[1] + hub_torque.y;
-    hub_torque.z = axle_pull[2] + hub_torque.z;
-    hub_torque.w = axle_pull[3] + hub_torque.w;
+    hub_torque.x += axle_pull[0];
+    hub_torque.y += axle_pull[1];
+    hub_torque.z += axle_pull[2];
+    hub_torque.w += axle_pull[3];
     let spin = calls.spin_cross(this);
     let v = hub_force.x + mem.f32(this + CAR_FORCE);
     let d0 = hub_torque.x - spin.x;
