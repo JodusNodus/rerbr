@@ -395,12 +395,14 @@ impl RefreshCalls for EfeHost<'_> {
 
 /// `SimE4F0`'s car path's calls on the original's objects, each at its depth below the frame (`frame_of`): the car's
 /// slot 12 (-0x48), the body's slot 12, `ComposeA` and `MB560` (-0x50), the car's slot 0x138 (-0x5c). The car is read from
-/// the body (`+0x44`) at each call, as the original reads it.
+/// the body (`+0x44`) at each call, as the original reads it. The three scratch vectors are `frame - 0x30`,
+/// `frame - 0x20` and `frame - 0x10`, used in order for the three legs.
 struct E4F0Host<'a> {
     mem: Mem,
     host: &'a dyn Host,
     this: u32,
     frame: u32,
+    leg: u8,
 }
 
 impl E4F0Host<'_> {
@@ -410,7 +412,10 @@ impl E4F0Host<'_> {
 }
 
 impl CarPathCalls for E4F0Host<'_> {
-    fn car_frame(&mut self, buf: u32) -> u32 {
+    fn car_frame(&mut self) -> u32 {
+        // The scratch vectors in order: `-0x30`, `-0x20`, `-0x10`.
+        let buf = [self.frame - 0x30, self.frame - 0x20, self.frame - 0x10][self.leg as usize % 3];
+        self.leg += 1;
         let car = self.car();
         let target = self.mem.u32(self.mem.u32(car) + 0x30);
         crate::call_or_trivial(self.host, self.frame - 0x48, target, car, &[buf])
@@ -421,12 +426,19 @@ impl CarPathCalls for E4F0Host<'_> {
         crate::call_or_trivial(self.host, self.frame - 0x50, target, self.this, &[v, u])
     }
 
-    fn carry_pose(&mut self, x: u32, a: u32, b: u32, c: u32) {
-        crate::entities::op(self.host, self.frame - 0x50, x, Op::ComposeA { src: a, o2: b, out: c });
+    fn carry_pose(&mut self, x: u32, a: u32, b: u32) {
+        crate::entities::op(
+            self.host,
+            self.frame - 0x50,
+            x,
+            Op::ComposeA { src: a, o2: b, out: self.frame - 0x30 },
+        );
     }
 
-    fn carry(&mut self, x: u32, a: u32, b: u32, c: u32) {
-        crate::entities::op(self.host, self.frame - 0x50, x, Op::Mb560 { a, b, c });
+    fn carry(&mut self, x: u32, a: u32, b: u32) {
+        // The second and third scratches in order: `-0x20` (second leg, `leg == 2`), then `-0x10`.
+        let out = if self.leg == 2 { self.frame - 0x20 } else { self.frame - 0x10 };
+        crate::entities::op(self.host, self.frame - 0x50, x, Op::Mb560 { a, b, c: out });
     }
 
     fn car_forward(&mut self, args: [u32; 6]) -> u32 {
@@ -493,8 +505,8 @@ pub(super) fn sim_e4f0_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
         return crate::rigid_body::e43vf138(ctx, r);
     }
     let frame = aligned_frame(r.esp);
-    let mut calls = E4F0Host { mem: ctx.mem.clone(), host: ctx.host, this: r.ecx, frame };
-    let eax = hinge_car_transform::forward_through_car(&mut calls, args, [frame - 0x30, frame - 0x20, frame - 0x10]);
+    let mut calls = E4F0Host { mem: ctx.mem.clone(), host: ctx.host, this: r.ecx, frame, leg: 0 };
+    let eax = hinge_car_transform::forward_through_car(&mut calls, args);
     Ok(Return::void(eax, 0x18))
 }
 

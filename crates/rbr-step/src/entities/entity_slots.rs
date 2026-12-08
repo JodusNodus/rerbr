@@ -9,7 +9,7 @@ use rbr_physics::entities::layout;
 use rbr_physics::entities::layout::DummyCalls;
 use rbr_physics::entities::slots::{self, FlagDispatch};
 use rbr_physics::entities::store::EntityStore;
-use rbr_physics::math::vec::{clear_vec4, Vec3};
+use rbr_physics::math::vec::{clear_vec4, Vec3, Vec4};
 use rbr_physics::mem::Mem;
 
 use super::EXCLUSION_TEST;
@@ -222,33 +222,50 @@ pub(super) fn ground_vf_cc(_ctx: &mut Ctx, _r: &Regs) -> Result<Return, Decline>
 }
 
 /// thiscall `(a, b, c, d, e)`, ret 0x14: `CGround::VfE8` (0x51c6f0), the ground's box probe (`layout::box_probe`).
+/// The frame is `FetchX`'s out words: the first at `-0x50`, the second at `-0x60`, the host's 13-float output at
+/// `-0x40`; the fetch at `-0x7c`, the query at `-0x80`, the copy at `-0x78`.
 pub(super) fn ground_vf_e8(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [a, b, _, record, ..] = r.stack;
-    let frame = layout::box_probe_frame(r.esp);
-    let mut calls = ProbeCallsAt { mem: ctx.mem.clone(), host: ctx.host, frame };
-    let eax = layout::box_probe(&mut ctx.mem, r.ecx, a, b, record, frame.scratch, &mut calls);
+    let frame = (r.esp - 4) & !0xf;
+    let mut calls = ProbeCallsAt { mem: ctx.mem.clone(), host: ctx.host, frame, fetch: false };
+    let eax = layout::box_probe(&mut ctx.mem, r.ecx, a, b, record, &mut calls);
     Ok(Return::void(eax, 0x14))
 }
 
-/// The calls of `CGround::VfE8` through the host, each at its entry stack pointer in the frame.
+/// The calls of `CGround::VfE8` through the host, each at its entry stack pointer in the frame. The two transforms go
+/// into `-0x50` then `-0x60` in order; the query reads them and writes its 13 floats to `-0x40`.
 struct ProbeCallsAt<'a> {
     mem: Mem,
     host: &'a dyn Host,
-    frame: layout::ProbeFrame,
+    frame: u32,
+    fetch: bool,
 }
 
 impl ground::ProbeCalls for ProbeCallsAt<'_> {
-    fn transform(&mut self, this: u32, out: u32, arg: u32) -> u32 {
-        crate::entities::op(self.host, self.frame.fetch_sp, this, Op::FetchX { out, arg })
+    fn transform(&mut self, this: u32, arg: u32) -> Vec3 {
+        // `a` into `-0x50`, `b` into `-0x60`.
+        let out = if !self.fetch { self.frame - 0x50 } else { self.frame - 0x60 };
+        self.fetch = !self.fetch;
+        crate::entities::op(self.host, self.frame - 0x7c, this, Op::FetchX { out, arg });
+        Vec3::load(&self.mem, out)
     }
 
-    fn query(&mut self, host: u32, first: u32, second: u32, out: u32) -> u32 {
+    fn query(&mut self, host: u32, first: Vec3, second: Vec3) -> Option<[f32; 13]> {
+        // The scratch already holds the fetched vectors from `transform`; write the values through so the host sees
+        // the same words even if the fetch ran direct.
+        let (first_at, second_at, out) = (self.frame - 0x50, self.frame - 0x60, self.frame - 0x40);
+        first.store(&mut self.mem, first_at);
+        second.store(&mut self.mem, second_at);
+        let _ = (first, second);
         let target = layout::vtable_target(&self.mem, host, 0);
-        self.host.call_at(self.frame.query_sp, target, host, &[first, second, out]).eax
+        let hit = self.host.call_at(self.frame - 0x80, target, host, &[first_at, second_at, out]).eax;
+        (hit != 0).then(|| self.mem.f32s::<13>(out))
     }
 
-    fn copy_vector(&mut self, to: u32, from: u32) {
-        self.host.call_at(self.frame.copy_sp, E01_VEC4_COPY_FROM, to, &[from]);
+    fn copy_vector(&mut self, to: u32, from: Vec4) {
+        // The scratch output already holds the query's floats; copy through the host at the original's depth.
+        let _ = from;
+        self.host.call_at(self.frame - 0x78, E01_VEC4_COPY_FROM, to, &[self.frame - 0x40]);
     }
 }
 

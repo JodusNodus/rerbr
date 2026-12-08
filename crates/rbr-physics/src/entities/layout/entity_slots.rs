@@ -48,8 +48,3 @@ impl Members for SetInMem<'_> {
         (1..=self.count).any(|i| self.mem.u32(self.set + 4 * i) == entity)
     }
 }
-
-/// The entry stack pointer of `CCar::Clear480`'s detach calls (`clear_car_bodies`, entered at `frame`).
-pub fn clear_bodies_detach_sp(frame: u32) -> u32 {
-    frame - 0x10
-}

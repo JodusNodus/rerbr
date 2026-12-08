@@ -2,7 +2,6 @@
 
 use super::frames::ROOT_IDENTITY;
 use crate::entities::collide;
-use crate::entities::ground::ProbeScratch;
 use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
 use crate::stage;
@@ -109,26 +108,6 @@ pub trait CollideHost {
 /// The collision-system copy used by entity collisions and ground probes.
 fn collide_host(mem: &Mem) -> u32 {
     stage::layout::CollisionQuery::EntityCollision.system(mem)
-}
-
-/// The frame of `CGround::VfE8` (`box_probe`) below its entry stack pointer `esp`: the scratch, and the entry stack
-/// pointers of its calls (`FetchX` on both transforms, the host's query, and `CopyFrom`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ProbeFrame {
-    pub scratch: ProbeScratch,
-    pub fetch_sp: u32,
-    pub query_sp: u32,
-    pub copy_sp: u32,
-}
-
-pub fn box_probe_frame(esp: u32) -> ProbeFrame {
-    let base = (esp - 4) & !0xf;
-    ProbeFrame {
-        scratch: ProbeScratch { first: base - 0x50, second: base - 0x60, out: base - 0x40 },
-        fetch_sp: base - 0x7c,
-        query_sp: base - 0x80,
-        copy_sp: base - 0x78,
-    }
 }
 
 /// bodyA's flags (+0x60), which `CollideInit` reads between its passes (bit 3: the second pass runs).
