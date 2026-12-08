@@ -159,12 +159,11 @@ impl GridContactHost for VfD0Calls<'_> {
     }
 
     fn grid_active(&mut self, entity: u32) -> u32 {
-        // Grid walk only: its `call_sp(1)`.
-        self.slot(layout::grid_walk_frame(self.esp).call_sp(1), entity, 0x110, &[])
+        crate::entities::dispatch::grid_active(self.host, &self.mem, entity)
     }
 
-    fn grid(&mut self, sp: u32, entity: u32) -> u32 {
-        self.slot(sp, entity, 0x118, &[])
+    fn grid(&mut self, entity: u32) -> u32 {
+        crate::entities::dispatch::entity_grid(self.host, &self.mem, entity)
     }
 
     fn active(&mut self, entity: u32) -> u32 {

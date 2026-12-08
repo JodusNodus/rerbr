@@ -30,3 +30,27 @@ pub fn takes_part(host: &dyn Host, mem: &mut Mem, entity: u32) -> u32 {
         Kind::World(World::Ground | World::Wall | World::Dummy) => rbr_physics::entities::layout::zero_hook(),
     }
 }
+
+/// Slot 0x110 "grid active": `CBody::Vf110`'s flag for a body (the car, a solid, the car body, a hinged
+/// or a mounted body or a wheel: theirs, from their vtables, through the store the binding uses); 1 for the
+/// ground, a wall or a dummy object (`CGround::Vf110`, `CBrakeWall::Vf110`, `CDummyObject::Vf110`).
+pub fn grid_active(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
+    host.ran_direct();
+    match kind_of(mem, entity) {
+        Kind::Body(_) => rbr_physics::collision::layout::body_grid_active(mem, entity) as u32,
+        Kind::World(World::Ground) => rbr_physics::entities::ground::present() as u32,
+        Kind::World(World::Wall) => rbr_physics::collision::layout::wall_tree::is_active(),
+        Kind::World(World::Dummy) => rbr_physics::entities::dummy::present() as u32,
+    }
+}
+
+/// Slot 0x118 "grid": `CBody::Vf118`'s pointer at `+0x64` for a body (the car, a solid, the car body, a
+/// hinged or a mounted body or a wheel: theirs, from their vtables); 0 (`CEntity::Vf118`) for the ground, a
+/// wall or a dummy object.
+pub fn entity_grid(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
+    host.ran_direct();
+    match kind_of(mem, entity) {
+        Kind::Body(_) => rbr_physics::collision::layout::Body::new(entity).grid(mem),
+        Kind::World(_) => rbr_physics::entities::layout::zero_hook(),
+    }
+}

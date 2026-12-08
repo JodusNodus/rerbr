@@ -358,8 +358,7 @@ struct MakeEventCalls<'a> {
 
 impl event::MakeEventHost<CollisionView<'_>> for MakeEventCalls<'_> {
     fn body_grid(&mut self, mem: &CollisionView, body: u32) -> u32 {
-        let target = layout::vtable_slot(mem.mem(), body, 0x118);
-        self.host.call_at(self.s - 4, target, body, &[]).eax
+        crate::entities::dispatch::entity_grid(self.host, mem.mem(), body)
     }
 
     fn alloc_event(&mut self, size: u32) -> u32 {

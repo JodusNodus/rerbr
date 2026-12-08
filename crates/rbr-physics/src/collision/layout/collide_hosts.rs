@@ -20,8 +20,9 @@ pub trait GridContactHost {
     /// Slot 0x110 (`CBody::Vf110` for a body), thiscall on an entity: eax, non-zero when its grid is active.
     /// VfD0's grid walk only; the implementation places it at its `call_sp(1)`.
     fn grid_active(&mut self, entity: u32) -> u32;
-    /// Slot 0x118 (`CBody::Vf118` for a body), thiscall on an entity: its grid.
-    fn grid(&mut self, sp: u32, entity: u32) -> u32;
+    /// Slot 0x118 (`CBody::Vf118` for a body): its grid. The step dispatches it on the entity's kind,
+    /// without the call.
+    fn grid(&mut self, entity: u32) -> u32;
     /// Slot 0x80 (`E43Vf80`), thiscall on an entity: eax. VfD0's grid walk only; the implementation places it
     /// at its `call_sp(1)`.
     fn active(&mut self, entity: u32) -> u32;
