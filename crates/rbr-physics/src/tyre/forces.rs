@@ -59,7 +59,7 @@ pub fn rolling_torque(input: RollingInput) -> f64 {
 /// moves each damping factor and the sliding weight's scale of the trail and the carcass offset toward 1, as the model
 /// carries its own carcass damping and trail. At 0 the code is the original's. `model_normal_torque` is the model's
 /// torque about the normal axis (`super::model::ForceOutput::normal_torque`), which takes the hold torque's place by
-/// the weight; `None` keeps the hold's.
+/// the weight; `None` keeps the hold's, which under a model releases a twist both ways (`HoldInput::both_ways`).
 pub fn solve_forces(
     f: &mut Frame,
     dt: f32,
@@ -134,6 +134,8 @@ pub fn solve_forces(
         normal: frame.normal,
         direction: f.state.hold_direction,
         dt,
+        // A model that leaves the hold in place (loose-v1 on soil) gets it without the original's one-way release.
+        both_ways: model_weight > 0.0 && model_normal_torque.is_none(),
     });
     f.state.hold_direction = hold_out.direction;
     let hold_torque = match model_normal_torque {

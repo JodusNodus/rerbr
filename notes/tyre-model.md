@@ -336,7 +336,9 @@ Against NGP and the targets on the Fiesta Rally2 (`compare` summary; brush-v0 in
   lateral component of a stored in-plane direction, the component capped at `min(0.3, Fz μk / 45000)` × sticking
   weight (the direction slips past it), relaxed at (v - 0.3 m/s) dt; it acts only when the sticking weight is above 0
   (contact speed < 2 m/s). In game 7-13 N·m at the start hold, 10-33 N·m after a stop, 67-90 N·m peak per run. Kept on
-  soil; on hard surfaces bore-v1 takes its place (below).
+  soil; on hard surfaces bore-v1 takes its place (below). The original relaxes only a positive component, so a twist
+  to the other side stays until the contact passes 2 m/s; under a model that keeps the hold (loose-v1) both signs
+  relax (`HoldInput::both_ways`, 2026-12-08, unit test only: not measured in game).
 - Bore torque (bore-v1, 2026-12-06, branch `tyre/bore-v1`, not merged; `rbr_tyre::bore`, module comment for the sources):
   Rill's TMeasy bore torque, R_B = 2/3 (L/2 + B/2)/2, its twist (v d_φ + R_B² k) φ' = R_B² k ω_n - v c_φ φ with k the
   brush's mean secant slip stiffness, c_φ from the measured relaxation length (R_B² C̄₀ / (5a/6), about 4.1 kN·m/rad at

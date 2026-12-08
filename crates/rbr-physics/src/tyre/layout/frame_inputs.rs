@@ -77,6 +77,7 @@ pub fn hold_input(f: &Frame, dt: f32) -> HoldInput {
         normal: s.contact_frame.normal,
         direction: st.hold_direction,
         dt,
+        both_ways: false,
     }
 }
 
