@@ -353,4 +353,3 @@ mod tests {
         assert!(table_blend(&mut ctx, &r).is_err());
     }
 }
-
