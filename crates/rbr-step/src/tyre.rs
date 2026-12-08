@@ -120,7 +120,7 @@ fn blend_table(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 
 /// thiscall `(dt)`: RelaxStep, then the counter at state+0x1c.
 fn relax_count(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let ngp = crate::ngp::thermal(ctx, r.ecx)?;
+    let ngp = crate::ngp::thermal(ctx, r.ecx);
     on_tyre(ctx, r.ecx, |v, t| entries::relax_and_count(v, t, f(r.stack[0]), &ngp));
     Ok(Return::void(0, 4))
 }
@@ -149,7 +149,7 @@ fn step(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 /// `Step` on the tyre whose scratch is at `scratch`, with its sixteen stack words `stack`, on `host` and `mem`: the
 /// arguments are loaded once, `Step` runs on the tyre, and its outputs are stored after the tyre.
 pub(crate) fn step_in(host: &dyn Host, mem: &mut Mem, scratch: u32, stack: &[u32]) -> Result<(), Decline> {
-    let ngp = crate::ngp::thermal_in(host, mem, scratch)?;
+    let ngp = crate::ngp::thermal_in(host, mem, scratch);
     // A tyre model also reads the wheel's surface classes (read only).
     let surface = if host.models().is_some_and(|m| m.tyre_is_set()) {
         rbr_physics::wheel::layout::surface_classes(mem, scratch)

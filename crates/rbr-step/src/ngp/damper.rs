@@ -48,7 +48,7 @@ pub(crate) fn spring(host: &dyn Host, mem: &mut Mem, strut: u32, input: StepInpu
         gap_offset: m.f32(car_def + 0x41c),
         rebound_ratio: m.f32(car_def + 0x1fc),
     };
-    let ngp = damper_step(m)?;
+    let ngp = damper_step(m);
     // The owned suspension runs the wrapper's logic on the strut's store.
     let out = on_strut_in(host, mem, strut, |store, id| {
         let mut suspension = suspension::Suspension::load(store, id);
@@ -109,7 +109,7 @@ pub(crate) fn damper_step2(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 /// CRT `pow`'s leftovers) isn't modelled.
 pub(crate) fn convection(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [a, b, c, ..] = r.stack;
-    let n = thermal(ctx, r.esi)?;
+    let n = thermal(ctx, r.esi);
     let st0 = heat::sidewall_convection(f(a), f(b), f(c), &n.shape, &n.airflow, n.air_temperature);
     Ok(Return::float_with_eax(0, f64::from(st0), 0))
 }

@@ -4,8 +4,6 @@ use std::cell::Cell;
 
 use rbr_physics::mem::Mem;
 
-use crate::Decline;
-
 pub(crate) const FILE_BASE: u32 = 0x1000_0000;
 
 /// NGP.dll's image size (`SizeOfImage` 0x1a2000), rounded up.
@@ -44,20 +42,6 @@ impl Drop for Scope {
 /// Whether the image with NGP.dll at `base` runs NGP (`base` 0 is without it: 1.02).
 pub fn runs_ngp(base: u32) -> bool {
     base != 0
-}
-
-/// Whether the running image runs NGP.
-pub(crate) fn is_ngp() -> bool {
-    runs_ngp(BASE.get())
-}
-
-/// Declines without NGP: the port is NGP's behaviour of a function NGP patches, so 1.02's port runs there.
-pub(crate) fn only() -> Result<(), Decline> {
-    if is_ngp() {
-        Ok(())
-    } else {
-        Err(Decline::Unsupported("the port is NGP's; the image runs 1.02"))
-    }
 }
 
 /// NGP.dll's base in a memory image, 0 without NGP: under NGP the `CCar::CDef` key dict (`0x8ef73c`) points at NGP's

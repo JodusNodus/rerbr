@@ -107,7 +107,7 @@ fn gear<'a>(ctx: &Ctx<'a>, r: &Regs) -> Gear<'a> {
 pub(super) fn wheel_worker(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let mut host = wheel_calls(ctx, r);
     let dt = f(r.stack[0]);
-    let split = crate::ngp::drive_split(ctx)?;
+    let split = crate::ngp::drive_split(ctx);
     with_worker(ctx, r.ecx, |w| drive_worker::wheel_worker(w, &mut host, dt, split));
     Ok(Return::void(0, 4))
 }
@@ -192,7 +192,6 @@ impl DriveStepHost for Step1Calls<'_> {
 
 /// thiscall `(dt)`: `CDrive::Step1E0`, the drive's step, with the car forwarder (and NGP's rewrites) run by the host.
 pub(super) fn step1e0(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    crate::ngp::only()?;
     let mut calls = Step1Calls { wheel: wheel_calls(ctx, r), gear: gear(ctx, r), host: ctx.host, this: r.ecx };
     let scale = clutch_scale(ctx);
     on_drive(ctx, r.ecx, |d| layout::step_drive(&mut calls, d, f(r.stack[0]), scale));

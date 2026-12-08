@@ -6,9 +6,6 @@ use super::layout::{DriveWorker, GearWork};
 
 /// The car forwarder's value is scaled by this.
 const FWD_SCALE: f32 = 1.05;
-/// The clutch torque's scale: the gain times this (NGP has a per-car value).
-pub const CLUTCH_SCALE: f32 = 900.0;
-
 /// The host calls of the drive step: the wheel and gear callees (their own traits), the car forwarder and NGP's
 /// replacements.
 pub trait DriveStepHost: GearHost + MatInverseHost + MatVecHost + FreeWheelHost {

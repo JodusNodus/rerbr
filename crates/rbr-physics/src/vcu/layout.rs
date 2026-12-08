@@ -119,17 +119,6 @@ pub struct Tuning {
     pub cut_margin: f32,
 }
 
-impl Tuning {
-    pub const STOCK: Tuning = Tuning {
-        cooldown: 0.05,
-        launch_rpm: 5000.0,
-        clutch_from: 200.0,
-        clutch_to: 275.0,
-        clutch_slope: -0.013333334,
-        cut_margin: 300.0,
-    };
-}
-
 /// The setup object (`CDef`). Only the fields the ported functions read are here.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Def {
@@ -721,14 +710,11 @@ pub fn apply_packet<S: VcuStore + DriveBlocks>(
 }
 
 /// `CDrive::M6840 (value)`, the drive's own: `SetDirty` on the gear request (the drive state's `+0x564`, whose dirty
-/// word is [`Gearbox::changed`]), then the commanded gear at `+0x570`. The caller makes the `SetDirty` call before
-/// this; `dirty` sets the flag here instead, where the caller skipped it (`SetDirty`'s one write is the flag, to 1).
-pub fn set_commanded_gear<S: DriveBlocks>(store: &mut S, drive: u32, value: u32, dirty: bool) {
+/// word is [`Gearbox::changed`]; `SetDirty`'s one write is the flag, to 1), then the commanded gear at `+0x570`.
+pub fn set_commanded_gear<S: DriveBlocks>(store: &mut S, drive: u32, value: u32) {
     let count = store.gear_count(drive);
     let mut gears = store.gearbox(drive);
-    if dirty {
-        gears.changed = 1;
-    }
+    gears.changed = 1;
     gears.commanded = super::gear::commanded_gear(count, value);
     store.store_gearbox(drive, &gears);
 }
