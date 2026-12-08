@@ -190,11 +190,11 @@ pub fn wheel_step<S: WheelStore>(
     };
     let world_hub = calls.world_compose(car, this);
     let g = mem.u32(ROOT_IDENTITY);
-    car_walk(mem, calls, car, row2_copy, g, f + 0x150);
-    car_walk(mem, calls, car, mem.solid_vec4(this + AXLE), g, this + WORLD_AXLE);
-    calls.carcass_edges(this, world_hub);
+    let row2_walk = car_walk(calls, car, row2_copy, g);
     // `scale` takes four lanes.
-    Vec4::load(mem, f + 0x150).scale(-1.0).store(mem, this + PROBE_DIRECTION);
+    row2_walk.scale(-1.0).store(mem, this + PROBE_DIRECTION);
+    mem.set_solid_vec4(this + WORLD_AXLE, car_walk(calls, car, mem.solid_vec4(this + AXLE), g));
+    calls.carcass_edges(this, world_hub);
     world_hub.store(mem, this + WORLD_HUB);
     let wheel_index = mem.u32(this + WHEEL_INDEX);
     let spin = calls.spin_rate(car, wheel_index);
@@ -204,9 +204,15 @@ pub fn wheel_step<S: WheelStore>(
     let world = mem.u32(car_layout::WORLD);
     let probe_flags = mem.u32(world + WORLD_DEF);
     let (reaction, sticking, damage_t);
-    let ground = if mem.u32(probe_flags + DEF_FLAGS) & FLAG_PROBE != 0 { calls.ground_probe(this).hit } else { 0 };
+    let (ground, contact_point, contact_normal) = if mem.u32(probe_flags + DEF_FLAGS) & FLAG_PROBE != 0 {
+        let probe = calls.ground_probe(this);
+        (probe.hit, probe.point, probe.normal)
+    } else {
+        (0, Vec4::default(), Vec4::default())
+    };
     if ground != 0 {
-        (reaction, sticking, damage_t) = ground_contact(mem, calls, this, dt, f, car, row1_copy);
+        (reaction, sticking, damage_t) =
+            ground_contact(mem, calls, this, dt, f, car, row1_copy, contact_point, contact_normal);
     } else {
         (reaction, sticking, damage_t) = (0.0, 0.0, 0.0);
         mem.set(this, slot::on_ground, 0);
@@ -220,12 +226,11 @@ pub fn wheel_step<S: WheelStore>(
 }
 
 /// The car's vtable slot 12, then `pair_walk` on its result with the same three (the asm leaves them on the stack
-/// for `MB560` to pop). The value version loads `a` before the call and stores the walk to `c`; `b` is the other
-/// entity. `a` may be a held solid (the hub position) or a frame value; `c` a frame slot or a wheel word.
-fn car_walk<S: WheelStore>(mem: &mut S, calls: &mut impl StepCalls, car: u32, a: Vec4, b: u32, c: u32) {
+/// for `MB560` to pop). The value version loads `a` before the call and returns the walk; `b` is the other entity.
+/// The caller stores the walk where stage 2's `c` went.
+fn car_walk(calls: &mut impl StepCalls, car: u32, a: Vec4, b: u32) -> Vec4 {
     let walker = calls.car_slot(car);
-    let out = calls.pair_walk(walker, a, b);
-    mem.set_solid_vec4(c, out);
+    calls.pair_walk(walker, a, b)
 }
 
 /// The branch of `wheel_step` with a ground contact (`M3D520` returned 1): the contact's frame and its force. Returns
@@ -238,38 +243,36 @@ fn ground_contact<S: WheelStore>(
     f: u32,
     car: u32,
     row1_copy: Vec4,
+    contact_point: Vec4,
+    contact_normal: Vec4,
 ) -> (f32, f32, f32) {
     mem.set(this, slot::on_ground, 1);
     let knuckle_world = calls.to_world(car, this);
     let g = mem.u32(ROOT_IDENTITY);
-    car_walk(mem, calls, car, mem.solid_vec4(this + HUB_POSITION), g, f + 0xA0);
+    let hub_walk = car_walk(calls, car, mem.solid_vec4(this + HUB_POSITION), g);
     // `cross` writes three lanes and leaves the fourth of its destination as it was.
-    {
+    let cross = {
         let a = Vec3 {
             x: mem.solid_f32(car + ANGULAR_VELOCITY),
             y: mem.solid_f32(car + ANGULAR_VELOCITY + 4),
             z: mem.solid_f32(car + ANGULAR_VELOCITY + 8),
         };
-        let b = Vec3 { x: mem.f32(f + 0xA0), y: mem.f32(f + 0xA4), z: mem.f32(f + 0xA8) };
-        let c = a.cross3(b);
-        mem.set_f32(f + 0xE0, c.x);
-        mem.set_f32(f + 0xE4, c.y);
-        mem.set_f32(f + 0xE8, c.z);
-    }
+        a.cross3(Vec3 { x: hub_walk.x, y: hub_walk.y, z: hub_walk.z })
+    };
     // The car's linear velocity, unless the car is the null object (`car == -0x1b0`).
     let pf = if car.wrapping_add(CAR_LINEAR_VELOCITY_TWEAK) == 0 { 0 } else { car + LINEAR_VELOCITY };
-    for k in 0..3 {
-        let v = mem.solid_f32(pf + 4 * k) + mem.f32(f + 0xE0 + 4 * k);
-        mem.set_f32(f + 0xE0 + 4 * k, v);
-    }
+    let hub_lin =
+        Vec3 { x: mem.solid_f32(pf) + cross.x, y: mem.solid_f32(pf + 4) + cross.y, z: mem.solid_f32(pf + 8) + cross.z };
     let s = mem.get(this, slot::strut_velocity);
-    mem.set_f32(f + 0x1C, s);
-    let knuckle_lanes = [knuckle_world.x, knuckle_world.y, knuckle_world.z, knuckle_world.w];
-    for k in 0..4u32 {
-        let v = knuckle_lanes[k as usize] * s + mem.f32(f + 0xE0 + 4 * k);
-        mem.set_f32(f + 0xE0 + 4 * k, v);
-    }
-    Vec4::load(mem, f + 0xE0).store(mem, this + HUB_VELOCITY);
+    let hub_vel = Vec4 {
+        x: knuckle_world.x * s + hub_lin.x,
+        y: knuckle_world.y * s + hub_lin.y,
+        z: knuckle_world.z * s + hub_lin.z,
+        // The old `+0xec` lane: a stale cross residue. Its only readers are the second loop's own w lane and the
+        // `HUB_VELOCITY` store's w lane below, and that word is never read and sits outside the compared trace.
+        w: 0.0,
+    };
+    hub_vel.store(mem, this + HUB_VELOCITY);
     clear_vec4().store(mem, f + 0x1B0);
     clear_vec4().store(mem, f + 0x1A0);
     calls.init_sub_block();
@@ -290,9 +293,10 @@ fn ground_contact<S: WheelStore>(
     mem.set_f32(f + 0x270, 0.0);
     let ground_body = mem.get(this, slot::ground_body);
     if ground_body != 0 {
-        calls.point_velocity(ground_body, Vec4::load(mem, f + 0x130));
-        for k in 0..3 {
-            let v = mem.f32(this + HUB_VELOCITY + 4 * k) - mem.f32(f + 0x1D0 + 4 * k);
+        calls.point_velocity(ground_body, contact_point);
+        let hub_lanes = [hub_vel.x, hub_vel.y, hub_vel.z];
+        for k in 0..3u32 {
+            let v = hub_lanes[k as usize] - mem.f32(f + 0x1D0 + 4 * k);
             mem.set_f32(f + 0x180 + 4 * k, v);
         }
     } else {
@@ -307,10 +311,10 @@ fn ground_contact<S: WheelStore>(
         material: crate::tyre::layout::load_material(mem.mem(), this + BLEND_OPS),
         debug_words: [mem.u32(this + LAST_TAG_1), mem.u32(this + LAST_TAG_1 + 4), mem.u32(this + LAST_TAG_1 + 8)],
         copy_debug_words: crate::tyre::layout::load_step_flag(mem.mem()),
-        normal: Vec4::load(mem, f + 0x140),
+        normal: contact_normal,
         axle: Vec4::load(mem, this + WORLD_AXLE),
         velocity: Vec4::load(mem, f + 0x180),
-        contact_point: Vec4::load(mem, f + 0x130),
+        contact_point,
         torque_in: Vec4::load(mem, f + 0x1A0),
     };
     let out = calls.tyre_step(this + TYRE_SCRATCH, args);
@@ -324,9 +328,9 @@ fn ground_contact<S: WheelStore>(
     if let Some(block) = &out.block {
         crate::tyre::layout::store_output_block(mem.mem_mut(), f + 0x1E0, block);
     }
-    calls.edge_forces(this, Vec4::load(mem, f + 0x1B0), Vec4::load(mem, f + 0x1A0), reaction);
+    let gated = calls.edge_forces(this, Vec4::load(mem, f + 0x1B0), Vec4::load(mem, f + 0x1A0), reaction);
     mem.set_u32(f + 0x1E0, mem.u32(this + WHEEL_INDEX));
-    Vec4::load(mem, f + 0x140).store(mem, f + 0x220); // `copy` takes four lanes.
+    contact_normal.store(mem, f + 0x220); // `copy` takes four lanes.
     let tag_1 = mem.u32(this + LAST_TAG_1);
     let tag_2 = mem.u32(this + LAST_TAG_2);
     let weight = mem.u32(this + LAST_WEIGHT);
@@ -336,44 +340,34 @@ fn ground_contact<S: WheelStore>(
     calls.emit_tyre_particles(mem.u32(SIGNAL_MANAGER) + STEP_TIRES_EMIT);
 
     let r5 = calls.car_slot(car);
-    {
-        let av = Vec4::load(mem, f + 0x1B0);
-        let out = calls.pair_walk(mem.u32(ROOT_IDENTITY), av, r5);
-        out.store(mem, f + 0xD0);
-    }
+    let force_walk = calls.pair_walk(mem.u32(ROOT_IDENTITY), gated, r5);
     let r4 = calls.car_slot(car);
-    {
-        let av = Vec4::load(mem, f + 0x1A0);
-        let out = calls.pair_walk(mem.u32(ROOT_IDENTITY), av, r4);
-        out.store(mem, f + 0x90);
-    }
+    let torque_walk = calls.pair_walk(mem.u32(ROOT_IDENTITY), Vec4::load(mem, f + 0x1A0), r4);
 
-    let t = mem.f32(f + 0x98) * row1_copy.z + mem.f32(f + 0x94) * row1_copy.y + mem.f32(f + 0x90) * row1_copy.x;
+    let t = torque_walk.z * row1_copy.z + torque_walk.y * row1_copy.y + torque_walk.x * row1_copy.x;
     let knuckle = this + NEG_KNUCKLE_Z;
-    let x1 = mem.f32(knuckle + 8) * mem.f32(f + 0xD8);
-    let x2 = mem.f32(knuckle + 4) * mem.f32(f + 0xD4) + x1;
-    let x3 = x2 + mem.f32(f + 0xD0) * mem.f32(knuckle);
-    mem.set_u32(f + 0x3C, knuckle);
+    let x1 = mem.f32(knuckle + 8) * force_walk.z;
+    let x2 = mem.f32(knuckle + 4) * force_walk.y + x1;
+    let x3 = x2 + force_walk.x * mem.f32(knuckle);
     mem.set_f32(f + 0x34, x3);
-    mem.set_u32(f + 0x38, f + 0x60);
     let neg = 0.0 - x3;
-    mem.set_f32(f + 0x18, neg);
-    mem.set_u32(f + 0x1C, f + 0xD0);
-    for k in 0..4 {
-        let v = mem.f32(knuckle + 4 * k) * neg + mem.f32(f + 0xD0 + 4 * k);
-        mem.set_f32(f + 0x60 + 4 * k, v);
-    }
-    let v = mem.f32(f + 0x60) + mem.f32(f + 0x50);
+    let knuckle_step = Vec4 {
+        x: mem.f32(knuckle) * neg + force_walk.x,
+        y: mem.f32(knuckle + 4) * neg + force_walk.y,
+        z: mem.f32(knuckle + 8) * neg + force_walk.z,
+        w: mem.f32(knuckle + 12) * neg + force_walk.w,
+    };
+    let v = knuckle_step.x + mem.f32(f + 0x50);
     mem.set_f32(f + 0x50, v);
-    let v = mem.f32(f + 0x64) + mem.f32(f + 0x54);
+    let v = knuckle_step.y + mem.f32(f + 0x54);
     mem.set_f32(f + 0x54, v);
-    let v = mem.f32(f + 0x68) + mem.f32(f + 0x58);
+    let v = knuckle_step.z + mem.f32(f + 0x58);
     mem.set_f32(f + 0x58, v);
-    let v = mem.f32(f + 0x40) + mem.f32(f + 0x90);
+    let v = mem.f32(f + 0x40) + torque_walk.x;
     mem.set_f32(f + 0x40, v);
-    let v = mem.f32(f + 0x44) + mem.f32(f + 0x94);
+    let v = mem.f32(f + 0x44) + torque_walk.y;
     mem.set_f32(f + 0x44, v);
-    let v = mem.f32(f + 0x48) + mem.f32(f + 0x98);
+    let v = mem.f32(f + 0x48) + torque_walk.z;
     mem.set_f32(f + 0x48, v);
     calls.set_penetration_depth(this + TYRE_SCRATCH, mem.get(this, slot::speed_scale));
     (reaction, sticking, t)
