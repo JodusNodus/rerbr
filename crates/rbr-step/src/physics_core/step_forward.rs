@@ -97,32 +97,32 @@ impl<S: Raw> NodeHost<S> for PhysicsStepCalls<'_> {
 }
 
 impl<S: Raw> core_physics::StepHost<S> for PhysicsStepCalls<'_> {
-    fn pre_step(&mut self, entry_sp: u32, target: u32, node: u32, dt: f32) {
-        self.host.call_at(entry_sp, target, node, &[dt.to_bits()]);
+    fn pre_step(&mut self, target: u32, node: u32, dt: f32) {
+        self.host.call_at(self.stack.loop_arg(), target, node, &[dt.to_bits()]);
     }
 
-    fn post_bodies(&mut self, entry_sp: u32, target: u32, node: u32, dt: f32) {
-        crate::call_or_trivial(self.host, entry_sp, target, node, &[dt.to_bits()]);
+    fn post_bodies(&mut self, target: u32, node: u32, dt: f32) {
+        crate::call_or_trivial(self.host, self.stack.loop_arg(), target, node, &[dt.to_bits()]);
     }
 
     fn init_pass(&mut self, entry_sp: u32, target: u32, node: u32) {
         self.host.call_at(entry_sp, target, node, &[]);
     }
 
-    fn post_contact(&mut self, entry_sp: u32, target: u32, node: u32) {
-        self.host.call_at(entry_sp, target, node, &[]);
+    fn post_contact(&mut self, target: u32, node: u32) {
+        self.host.call_at(self.stack.loop_void(), target, node, &[]);
     }
 
-    fn end_step(&mut self, entry_sp: u32, target: u32, node: u32) {
-        self.host.call_at(entry_sp, target, node, &[]);
+    fn end_step(&mut self, target: u32, node: u32) {
+        self.host.call_at(self.stack.loop_void(), target, node, &[]);
     }
 
-    fn telemetry_substep(&mut self, entry_sp: u32, receiver: u32, count: u32) {
-        crate::call_or_trivial(self.host, entry_sp, 0x499e60, receiver, &[count]);
+    fn telemetry_substep(&mut self, receiver: u32, count: u32) {
+        crate::call_or_trivial(self.host, self.stack.loop_arg(), 0x499e60, receiver, &[count]);
     }
 
-    fn collide_window(&mut self, entry_sp: u32, physics: u32, window: f32) {
-        self.host.call_at(entry_sp, 0x526d20, physics, &[window.to_bits()]);
+    fn collide_window(&mut self, physics: u32, window: f32) {
+        self.host.call_at(self.stack.loop_arg(), 0x526d20, physics, &[window.to_bits()]);
     }
 
     fn penetration_scope(&mut self, stack: layout::StepStack, physics: u32, telemetry: u32) {
@@ -148,36 +148,36 @@ impl<S: Raw> core_physics::StepHost<S> for PhysicsStepCalls<'_> {
         );
     }
 
-    fn solver_clear_rows(&mut self, entry_sp: u32, solver: u32) {
-        self.host.call_at(entry_sp, 0x4fb7f0, solver, &[]);
+    fn solver_clear_rows(&mut self, solver: u32) {
+        self.host.call_at(self.stack.loop_void(), 0x4fb7f0, solver, &[]);
     }
 
-    fn solver_hit_count(&mut self, entry_sp: u32, solver: u32) -> u32 {
-        self.host.call_at(entry_sp, 0x4fbca0, solver, &[]).eax
+    fn solver_hit_count(&mut self, solver: u32) -> u32 {
+        self.host.call_at(self.stack.loop_void(), 0x4fbca0, solver, &[]).eax
     }
 
-    fn solver_sweep_events(&mut self, entry_sp: u32, solver: u32) {
-        self.host.call_at(entry_sp, 0x4fbc20, solver, &[]);
+    fn solver_sweep_events(&mut self, solver: u32) {
+        self.host.call_at(self.stack.loop_void(), 0x4fbc20, solver, &[]);
     }
 
-    fn solver_step(&mut self, entry_sp: u32, solver: u32) {
-        self.host.call_at(entry_sp, 0x4fc590, solver, &[]);
+    fn solver_step(&mut self, solver: u32) {
+        self.host.call_at(self.stack.loop_void(), 0x4fc590, solver, &[]);
     }
 
-    fn solver_pass(&mut self, entry_sp: u32, solver: u32) {
-        self.host.call_at(entry_sp, 0x4fca20, solver, &[]);
+    fn solver_pass(&mut self, solver: u32) {
+        self.host.call_at(self.stack.loop_void(), 0x4fca20, solver, &[]);
     }
 
-    fn solver_post(&mut self, entry_sp: u32, target: u32, solver: u32) {
-        self.host.call_at(entry_sp, target, solver, &[]);
+    fn solver_post(&mut self, target: u32, solver: u32) {
+        self.host.call_at(self.stack.loop_void(), target, solver, &[]);
     }
 
-    fn telemetry_after_solve(&mut self, entry_sp: u32, receiver: u32) {
-        crate::call_or_trivial(self.host, entry_sp, 0x499e90, receiver, &[]);
+    fn telemetry_after_solve(&mut self, receiver: u32) {
+        crate::call_or_trivial(self.host, self.stack.loop_void(), 0x499e90, receiver, &[]);
     }
 
-    fn reset_drive_part(&mut self, entry_sp: u32, drive: u32) {
-        self.host.call_at(entry_sp, 0x504510, drive, &[]);
+    fn reset_drive_part(&mut self, drive: u32) {
+        self.host.call_at(self.stack.reset_drive_part(), 0x504510, drive, &[]);
     }
 }
 

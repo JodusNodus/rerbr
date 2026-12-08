@@ -21,7 +21,7 @@ pub fn mounted_pull<S: CoreStore>(
     let frame = PullFrame::new(frame);
     let owner = store.mounted_owner(this);
     if owner == 0 {
-        return Some(host.solid_pull(frame.solid_sp(), this));
+        return Some(host.solid_pull(this));
     }
     let key = store.gravity_key();
     if key == 0 {
@@ -57,7 +57,7 @@ pub fn mounted_position_step<S: CoreStore>(
 ) -> u32 {
     let frame = StepFrame::new(frame);
     if store.mounted_owner(this) == 0 {
-        return host.solid_position_step(frame.solid_sp(), this, dt);
+        return host.solid_position_step(this, dt);
     }
     let mount = store.mount_point(store.mounted_car(this));
     let step =
