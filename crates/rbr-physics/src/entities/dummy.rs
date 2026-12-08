@@ -1,6 +1,5 @@
 //! The dummy object (a fence post): the box it reports, the span test against a segment, and its presence answer.
 
-use super::layout;
 use super::store::EntityStore;
 use crate::fpu::round24;
 use crate::math::vec::Vec3;
@@ -46,10 +45,11 @@ fn lane_overlaps(center: f32, c: f32, d: f32, half: f32) -> bool {
     round24(d as f64 + half as f64) > gap as f64
 }
 
-/// The calls the span test makes: the transform fetch on `this` into `out` with `arg`, and the hit handler on
-/// the group (the impl holds the span frame, which places the group's build at the original's depth).
+/// The calls the span test makes. The impl holds the span frame, which places them at the original's depths.
 pub trait DummyCalls {
-    fn fetch_x(&mut self, sp: u32, this: u32, out: u32, arg: u32);
+    /// The transform fetches on `a`, then `b`, with `arg`: their origins.
+    fn origins(&mut self, a: u32, b: u32, arg: u32) -> [Vec3; 2];
+    /// The hit handler on the group.
     fn group_on_hit(&mut self, group: u32);
 }
 
@@ -61,23 +61,12 @@ pub fn dummy_box<S: EntityStore>(store: &mut S, this: u32, lo: u32, hi: u32) {
     store.store_vec3(hi, high);
 }
 
-/// The dummy's span test at `this`, with `frame` the frame's base: the two origins, the span and the overlap
-/// test. On a hit the group's handler runs and both segments get the hit flag (it stores to the post without a
-/// null check). Always returns 0.
-pub fn dummy_span_test<S: EntityStore>(
-    store: &mut S,
-    this: u32,
-    a: u32,
-    b: u32,
-    frame: u32,
-    calls: &mut impl DummyCalls,
-) {
+/// The dummy's span test at `this`: the two origins, the span and the overlap test. On a hit the group's handler
+/// runs and both segments get the hit flag (it stores to the post without a null check). Always returns 0.
+pub fn dummy_span_test<S: EntityStore>(store: &mut S, this: u32, a: u32, b: u32, calls: &mut impl DummyCalls) {
     let identity = store.identity();
-    let frame = layout::dummy_span_frame(frame);
-    let (origin_a, origin_b) = (frame.origin_a, frame.origin_b);
-    calls.fetch_x(frame.fetch_sp, a, origin_a, identity);
-    calls.fetch_x(frame.fetch_sp, b, origin_b, identity);
-    let (c, d) = span(Vec3::load(store, origin_a), Vec3::load(store, origin_b));
+    let [origin_a, origin_b] = calls.origins(a, b, identity);
+    let (c, d) = span(origin_a, origin_b);
     let (center, half) = store.dummy_extents(this);
     if !overlaps(center, half, c, d) {
         return;

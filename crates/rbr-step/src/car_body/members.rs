@@ -22,8 +22,8 @@ struct Clear480Host<'a> {
 
 impl rbr_physics::entities::layout::ClearBodiesCalls for Clear480Host<'_> {
     fn detach_body(&mut self, body: u32) -> u32 {
-        let sp = rbr_physics::entities::layout::clear_bodies_detach_sp(self.frame);
-        self.host.call_at(sp, 0x51fd00, body, &[]).eax
+        // The detach enters at `frame - 0x10`.
+        self.host.call_at(self.frame - 0x10, 0x51fd00, body, &[]).eax
     }
 }
 
