@@ -76,7 +76,7 @@ fn apply_downforce(host: &dyn Host, m: &mut Mem, p: u32) -> u32 {
         force_sum: solid_f32(host, m, car + 0x378),
         moment_sum: solid_f32(host, m, car + 0x310),
     };
-    let model = host.models().and_then(|m| m.model()).map(|model| {
+    let model = host.models().and_then(|m| m.aero()).map(|model| {
         let cd_area = m.drag_coefficient(car) * m.frontal_area(car);
         model.factors(i.speed, read_car(host, m, car, car_slot::speed), i.front + i.rear, cd_area)
     });

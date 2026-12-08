@@ -1,8 +1,7 @@
 //! The experimental physics models (ours) a run steps in place of NGP 7's, one value on the [`Runner`](crate::runner::Runner):
 //! the engine model (`rbr_engine`), the tyre model (`rbr_tyre`), the aero model ([`super::aero_model`]) and the
-//! four-wheel-drive drivetrain loss. The default is NGP's physics: nothing replaced. There is no hidden per-thread
-//! state: `Live::restart` leaves this alone (a snapshot restore does not touch it) and calls the restarts below,
-//! as the thread-locals' restarts ran there.
+//! four-wheel-drive drivetrain loss. The default is NGP's physics: nothing replaced. A snapshot restore leaves it
+//! alone: a restart calls the restarts below.
 
 use std::cell::{Cell, RefCell};
 
@@ -98,7 +97,7 @@ impl Models {
     }
 
     /// The aero model set, if any effect is.
-    pub(crate) fn model(&self) -> Option<aero_model::Model> {
+    pub(crate) fn aero(&self) -> Option<aero_model::Model> {
         Some(self.aero.get()).filter(|m| *m != aero_model::NGP)
     }
 
@@ -136,9 +135,9 @@ mod tests {
     fn no_model_no_factors_and_a_slow_car_has_no_sideslip() {
         use aero_model::{wing_drag_factor, DOWNFORCE};
         let models = Models::default();
-        assert!(models.model().is_none());
+        assert!(models.aero().is_none());
         models.set_aero("yaw").unwrap();
-        let yaw = models.model().unwrap();
+        let yaw = models.aero().unwrap();
         assert_eq!(yaw.factors(0.1, 0.5, 3700.0, 0.9725), (1.0, 1.0, 1.0));
         assert_eq!(yaw.factors(-30.0, 30.0, 3700.0, 0.9725), (1.0, 1.0, 1.0));
         let (front, rear, drag) = yaw.factors(30.0 * 10f32.to_radians().cos(), 30.0, 3700.0, 0.9725);
@@ -146,16 +145,16 @@ mod tests {
         assert_eq!(rear, 1.0);
         models.set_aero("wings").unwrap();
         let wings = wing_drag_factor(3700.0, 0.9725);
-        assert_eq!(models.model().unwrap().factors(20.0, 30.0, 3700.0, 0.9725), (1.0, 1.0, wings));
+        assert_eq!(models.aero().unwrap().factors(20.0, 30.0, 3700.0, 0.9725), (1.0, 1.0, wings));
         models.set_aero("wings+yaw").unwrap();
-        assert_eq!(models.model().unwrap().factors(30.0, 30.0, 0.0, 0.8), (1.0, 1.0, 1.0));
+        assert_eq!(models.aero().unwrap().factors(30.0, 30.0, 0.0, 0.8), (1.0, 1.0, 1.0));
         models.set_aero("wings+downforce").unwrap();
-        assert_eq!(models.model().unwrap().factors(30.0, 30.0, 3700.0, 0.9725), (DOWNFORCE, DOWNFORCE, wings));
+        assert_eq!(models.aero().unwrap().factors(30.0, 30.0, 3700.0, 0.9725), (DOWNFORCE, DOWNFORCE, wings));
         models.set_aero("downforce+yaw").unwrap();
-        let (slid, rear, _) = models.model().unwrap().factors(30.0 * 10f32.to_radians().cos(), 30.0, 3700.0, 0.9725);
+        let (slid, rear, _) = models.aero().unwrap().factors(30.0 * 10f32.to_radians().cos(), 30.0, 3700.0, 0.9725);
         assert_eq!((slid, rear), (front * DOWNFORCE, DOWNFORCE));
         assert!(models.set_aero("wing").is_err());
         models.set_aero("ngp").unwrap();
-        assert!(models.model().is_none());
+        assert!(models.aero().is_none());
     }
 }

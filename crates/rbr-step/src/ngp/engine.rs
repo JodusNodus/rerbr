@@ -10,7 +10,6 @@ use crate::engine_driveline::{on_drive_in, on_engine};
 use crate::{Ctx, Decline, Host, Regs, Return};
 
 use super::address::{at, WALL_CLOCK};
-
 use super::f;
 use super::steps::apply_atmosphere;
 
@@ -75,7 +74,7 @@ pub(crate) const OPERATOR_NEW: u32 = 0x1011_fe32;
 /// (`rbr_physics::ngp::engine`) around the ported `Sim8E20`. When the engine dies it emits the engine fire through
 /// NGP's emit wrapper ([`engine_dies`]). Declines (before any writes) when the speed ring would grow its map, or for
 /// an idle table of another class: neither occurs (`notes/ngp.md`, "Unreachable guards"). A block the ring's new entry
-/// needs is allocated first, through NGP's `operator new`, as `push_back` does. With an engine model set on the
+/// needs is allocated first, through NGP's `operator new`, as `push_back` does. With an engine model set
 /// ([`super::Models`]) the running engine's torque is the model's as it gives it: NGP's division by 1.05 is its
 /// formula's, and the car files' torque is the crank's (`notes/engine-model.md`, In game).
 pub(crate) fn engine_wrapper(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
