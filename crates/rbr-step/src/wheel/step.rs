@@ -14,8 +14,8 @@ use rbr_physics::wheel::layout::{
 };
 
 use super::{
-    call_wheel, on_wheel_store, on_wheels, set_dirty_held, Init, Libm, M3AFB0, M3B900, M3D520,
-    SCRATCH_BELOW_ESP, UNK97A0, UNK9900,
+    call_wheel, on_wheel_store, on_wheels, set_dirty_held, Init, Libm, Walk, M3B900, M3D520, SCRATCH_BELOW_ESP,
+    UNK9900,
 };
 use crate::car_body::on_held_car;
 use crate::collision::{RAY_CLEAR, RAY_SEEDS};
@@ -254,7 +254,15 @@ impl layout::StepCalls for Step<'_> {
     }
 
     fn refresh(&mut self, this: u32, travel: f32) {
-        self.wheel(self.scratch - 8, M3B900, this, &[travel.to_bits()]);
+        self.host.ran_direct();
+        let mut libm = Libm { host: self.host, eax: Cell::new(0) };
+        let mut calls = Refresh { mem: self.mem.clone(), host: self.host };
+        let (mem, host) = (&mut self.mem, self.host);
+        on_wheel_store(host, mem, |m| {
+            layout::deform_top_mount(m, this);
+            layout::wobble_axle(&mut libm, m, this);
+            layout::refresh(m, &mut calls, this, travel)
+        });
     }
 
     fn ground_probe(&mut self, this: u32) -> layout::GroundProbeOut {
@@ -414,12 +422,12 @@ impl layout::StepCalls for Step<'_> {
         });
     }
 
-    fn edge_forces(&mut self, this: u32, force: Vec4, torque: Vec4, reaction: f32) -> Vec4 {
+    fn edge_forces(&mut self, this: u32, force: Vec4) -> Vec4 {
+        self.host.ran_direct();
         let f = self.scratch;
         force.store(&mut self.mem, f + 0x1B0);
-        torque.store(&mut self.mem, f + 0x1A0);
-        self.mem.set_f32(f + 0x20, reaction);
-        self.wheel(f - 0x10, UNK97A0, this, &[f + 0x1B0, f + 0x1A0, f + 0x20]);
+        let (mem, host) = (&mut self.mem, self.host);
+        on_wheel_store(host, mem, |m| layout::edge_forces(m, this, f + 0x1B0));
         Vec4::load(&self.mem, f + 0x1B0)
     }
 
@@ -437,8 +445,11 @@ impl layout::StepCalls for Step<'_> {
     }
 
     fn spin_cross(&mut self, this: u32) -> Vec3 {
+        self.host.ran_direct();
         let f = self.scratch;
-        self.wheel(f - 8, M3AFB0, this, &[f + 0xF0]);
+        let mut walk = Walk { mem: self.mem.clone(), host: self.host, scratch: f - 0x800 };
+        let (mem, host) = (&mut self.mem, self.host);
+        on_wheel_store(host, mem, |m| layout::spin_cross(&mut walk, m, this, f + 0xF0));
         Vec3 { x: self.mem.f32(f + 0xF0), y: self.mem.f32(f + 0xF4), z: self.mem.f32(f + 0xF8) }
     }
 

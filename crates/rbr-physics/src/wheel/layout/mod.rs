@@ -48,7 +48,7 @@ pub use fields::{
 };
 pub use host::{
     blend_ops, construct, forward_integrate, hook, transform_call, BlendCalls, CarSlotCalls, CarXform, ConstructCalls,
-    EmbeddedCalls, EmitCalls, HookCalls, SlotCalls, SolidCalls, StrutCalls, SubBlockInit, SubCalls, WalkCalls,
+    EmbeddedCalls, EmitCalls, HookCalls, SlotCalls, SolidCalls, StrutCalls, SubBlockInit, WalkCalls,
 };
 pub use probe::{
     ground_probe, GroundCalls, ProbeTuning, WheelTuning, PROBE_FV, PROBE_HIT, PROBE_HIT_DIST, PROBE_PROLOGUE,

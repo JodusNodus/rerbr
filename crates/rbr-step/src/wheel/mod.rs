@@ -18,10 +18,10 @@ use rbr_physics::store::Value;
 use rbr_physics::wheel::axes::Trig;
 use rbr_physics::wheel::layout::{
     self, BlendCalls, CarSlotCalls, ConstructCalls, DefCopyCalls, EmbeddedCalls, HookCalls, Slot, SlotCalls,
-    SolidCalls, SubBlockInit, SubCalls, WalkCalls, WheelView,
+    SolidCalls, SubBlockInit, WalkCalls, WheelView,
 };
 
-use crate::{aligned_frame, physics_core, rigid_body, Binding, Ctx, Decline, Host, Regs, Return};
+use crate::{physics_core, rigid_body, Binding, Ctx, Decline, Host, Regs, Return};
 use std::cell::Cell;
 
 mod step;
@@ -35,7 +35,6 @@ pub(crate) use tuning::{probe_tuning, step_slip, tag_blend, wheel_tuning};
 
 pub const E43VF5C: u32 = 0x539a90; // CWheel::E43Vf5C: the car's slots 28 and 29, then the clears
 pub const E43VF58: u32 = 0x539a20; // CWheel::E43Vf58 (Hook): the wheel's slot 96, in its profiler scope
-pub const UNK97A0: u32 = 0x5397a0; // CWheel::Unk97a0: Unk94d0 on the gated sub-objects
 pub const COPY_CF30: u32 = 0x53cf30; // E51Wheel::CopyCF30: the CDef copies, with sin and cos of the angle
 pub const UNK9660: u32 = 0x539660; // CWheel::Unk9660: the phase pick of this+0x5ac, written to the caller's p
 pub const UNK96E0: u32 = 0x5396e0; // CWheel::Unk96e0: the two table lerps of the tyre block, from the pick
@@ -51,11 +50,9 @@ pub const UNK9900: u32 = 0x539900; // CWheel::Unk9900: the material blend of two
 pub const E43VF6C: u32 = 0x539eb0; // CWheel::E43Vf6C (vtable slot 27): a tail call of CSolid::E43Vf6C
 pub const M3A9E0: u32 = 0x53a9e0; // E51Wheel::M3A9E0: the turn axis
 pub const M3AEF0: u32 = 0x53aef0; // E51Wheel::M3AEF0: the walk and its gain
-pub const M3AFB0: u32 = 0x53afb0; // E51Wheel::M3AFB0: the spin's cross product
 pub const M3B900: u32 = 0x53b900; // E51Wheel::M3B900: the pose refresh
 pub const M3D030: u32 = 0x53d030; // E51Wheel::M3D030: the car frames, the axes, the strut's blend, M3B900, UpdateAndReset
 pub const UNKA860: u32 = 0x53a860; // CWheel::UnkA860: the tyre block, the strut's and the tyre scratch's setters
-pub const UNK94D0: u32 = 0x5394d0; // CWheel::Unk94d0: the split of Unk97a0's vector on a sub-object
 pub const M3B880: u32 = 0x53b880; // E51Wheel::M3B880: the strut's travel clamp, the end of Vf28
 /// `CTyre::CScratch::BlendTable` (thiscall, `ret 0x18`): the two blend coefficients into its two out pointers.
 const BLEND_TABLE: u32 = 0x534E70;
@@ -64,11 +61,10 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("wheel", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 20] = [
+pub static BINDINGS: [Binding; 17] = [
     bind(M3D520, "E51Wheel::M3D520", ground_probe),
     bind(E43VF5C, "CWheel::E43Vf5C", forward_to_car_and_clear),
     bind(E43VF58, "CWheel::E43Vf58", hook),
-    bind(UNK97A0, "CWheel::Unk97a0", update_sub_objects),
     bind(COPY_CF30, "E51Wheel::CopyCF30", copy_cf30),
     bind(UNK96E0, "CWheel::Unk96e0", table_lerp_pair),
     bind(M3B5B0, "E51Wheel::M3B5B0", embedded_dispatch),
@@ -83,11 +79,9 @@ pub static BINDINGS: [Binding; 20] = [
     bind(E43VF20, "CWheel::E43Vf20", clear_and_forward),
     bind(UNK9900, "CWheel::Unk9900", blend_tags),
     bind(E43VF6C, "CWheel::E43Vf6C", forward_vf6c),
-    bind(M3AFB0, "E51Wheel::M3AFB0", spin_cross),
     bind(M3B900, "E51Wheel::M3B900", refresh),
     bind(M3D030, "E51Wheel::M3D030", update_strut),
     bind(UNKA860, "CWheel::UnkA860", tyre_tail_setup),
-    bind(UNK94D0, "CWheel::Unk94d0", split_on_sub),
     bind(SUB_OBJECT_CTOR, "E51Wheel::Ctor", wheel_ctor),
 ];
 
@@ -186,37 +180,12 @@ impl CarSlotCalls for Calls<'_> {
     }
 }
 
-/// `Unk94d0` as the asm calls it: ecx is the wheel, the stack is the edge ray block, then the vector (written at
-/// `Unk97a0`'s local, its aligned frame's -0x10), `a`, `b` and `c`; the call enters at the frame's -0x58, as the
-/// original's.
-struct Sub<'a> {
-    mem: Mem,
-    host: &'a dyn Host,
-    frame: u32,
-}
-
-impl SubCalls for Sub<'_> {
-    fn edge_force(&mut self, wheel: u32, block: u32, v: Vec4, a: u32, b: u32, c: u32) {
-        let v_at = self.frame - 0x10;
-        v.store(&mut self.mem, v_at);
-        self.host.call_at(self.frame - 0x58, UNK94D0, wheel, &[block, v_at, a, b, c]);
-    }
-}
-
 /// thiscall `()`: the car's slots 28 and 29 with `this+0x9f0` and `this+0xa00`, then the two blocks cleared (name
 /// ours). The second `E09Vec4::Clear` leaves eax at its `this` argument, `this+0xa00`.
 fn forward_to_car_and_clear(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let mut calls = Calls { mem: ctx.mem.clone(), host: ctx.host };
     layout::forward_to_car_and_clear(&mut calls, &mut ctx.mem, r.ecx);
     Ok(Return::void(r.ecx.wrapping_add(0xA00), 0))
-}
-
-/// thiscall `(a, b, c)`, eax: 1 when an edge ray block is gated on (`layout::edge_forces`).
-fn update_sub_objects(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, c, ..] = r.stack;
-    let mut calls = Sub { mem: ctx.mem.clone(), host: ctx.host, frame: aligned_frame(r.esp) };
-    let gated = on_wheels(ctx, |m| layout::edge_forces(&mut calls, m, r.ecx, a, b, c));
-    Ok(Return::void(u32::from(gated), 0xC))
 }
 
 /// The three host calls `CopyCF30` makes (thiscall; the objects are the strut, the scratch and the CDef's base).
@@ -458,10 +427,10 @@ impl SolidCalls for Solid<'_> {
 
 /// The walk `E43PairWalk::MB560` makes for `M3AEF0` and `M3AFB0`: `a` is copied to the scratch below the frame, and the
 /// walk's output `c` is the scratch's next 16 bytes.
-struct Walk<'a> {
-    mem: Mem,
-    host: &'a dyn Host,
-    scratch: u32,
+pub(crate) struct Walk<'a> {
+    pub(crate) mem: Mem,
+    pub(crate) host: &'a dyn Host,
+    pub(crate) scratch: u32,
 }
 
 impl WalkCalls for Walk<'_> {
@@ -479,29 +448,12 @@ impl WalkCalls for Walk<'_> {
     }
 }
 
-/// thiscall `(p)`, `ret 4`: `E51Wheel::M3AFB0`, `layout::spin_cross` (name ours).
-fn spin_cross(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut walk = Walk { mem: ctx.mem.clone(), host: ctx.host, scratch: r.esp - SCRATCH_BELOW_ESP };
-    on_wheels(ctx, |m| layout::spin_cross(&mut walk, m, r.ecx, r.stack[0]));
-    Ok(Return::void(0, 4))
-}
-
 /// thiscall `(a, b, c)`, `ret 0xc`: `CWheel::UnkA860`, the tyre block and the two setters (`layout::tyre_tail_setup`)
 /// (name ours).
 fn tyre_tail_setup(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [a, b, c, ..] = r.stack;
     layout::tyre_tail_setup(&mut ctx.mem, r.ecx, a, b, c);
     Ok(Return::void(0, 0xC))
-}
-
-/// thiscall `(block, v, acc, b, c)`, `ret 0x14`: `CWheel::Unk94d0`, `layout::edge_force` (name ours). eax is the copy's
-/// destination.
-fn split_on_sub(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [block, v, acc, ..] = r.stack;
-    // The remainder's lane 3 is a frame word the original does not write: `crate::RESIDUE`.
-    let residue = f32::from_bits(crate::RESIDUE);
-    let eax = on_wheels(ctx, |m| layout::edge_force(m, r.ecx, block, v, acc, residue));
-    Ok(Return::void(eax, 0x14))
 }
 
 /// `CSolid::E43Vf90` (0x52bf30), the owner's wake the constructor calls (directly, 0x20 below its entry).
