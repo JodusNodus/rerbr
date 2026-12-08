@@ -189,3 +189,52 @@ pub fn picture_steering_force(runner: &Runner) -> f32 {
     let car = mem.u32(CAR_PTR);
     rbr_physics::car_body::steering_ffb::force(mem, car)
 }
+
+/// A wheel's steer-breakdown inputs: its scratch with the surface classes
+/// and blend, or `None` when the wheel is missing or not on the ground.
+/// Plain values, no addresses.
+pub struct SteerWheel {
+    pub scratch: rbr_physics::tyre::layout::Scratch,
+    pub classes: [u32; 2],
+    pub blend: f32,
+}
+
+/// The steer breakdown's image inputs: the rack, sensitivity, speed, yaw,
+/// torque sum and forward speed, with each wheel's steer inputs. Lowers
+/// once, as the breakdown did (`Runner::image`).
+pub struct SteerState {
+    pub rack_ratio: f32,
+    pub sensitivity: f32,
+    pub speed: f32,
+    pub yaw: f32,
+    pub sum: f32,
+    pub forward: f32,
+    pub wheels: [Option<SteerWheel>; 4],
+}
+
+/// The steer breakdown's image inputs. Lowers once.
+pub fn steer_state(runner: &Runner) -> SteerState {
+    use rbr_physics::car_body::layout::wheel_list_at;
+    use rbr_physics::car_body::store::CarStore;
+    use rbr_physics::tyre::layout::frame_of;
+    use rbr_physics::wheel::layout::{surface_classes, ON_GROUND, TYRE_SCRATCH};
+    let mem = runner.image();
+    let car = mem.u32(CAR_PTR);
+    SteerState {
+        rack_ratio: mem.steering_rack_ratio(car),
+        sensitivity: mem.max_ff_torque(car),
+        speed: mem.speed(car),
+        yaw: mem.angular_velocity(car).z,
+        sum: mem.steer_torque_sum(car).value,
+        forward: mem.forward_speed(car),
+        wheels: std::array::from_fn(|k| {
+            let wheel = mem.u32(wheel_list_at(car, k as u32));
+            if wheel == 0 || mem.u32(wheel + ON_GROUND) == 0 {
+                return None;
+            }
+            let scratch = frame_of(mem, wheel + TYRE_SCRATCH).scratch;
+            let (classes, blend) = surface_classes(mem, wheel + TYRE_SCRATCH);
+            Some(SteerWheel { scratch, classes, blend })
+        }),
+    }
+}
