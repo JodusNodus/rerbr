@@ -138,8 +138,8 @@ pub fn fit_physics(playback: &Playback, profile: Profile, car: &rbr_engine::Car)
         name => rbr_tyre::model(name, &layout::tyre_wheels(playback), &profile.tyre_tuning)?,
     };
     playback.runner.models.set_tyre(tyre);
-    rbr_step::ngp::set_four_wheel_drive_loss(profile.drive_loss.filter(|_| ngp));
-    rbr_step::ngp::set_aero_model(if ngp { profile.aero } else { "ngp" })
+    playback.runner.models.set_four_wheel_drive_loss(profile.drive_loss.filter(|_| ngp));
+    playback.runner.models.set_aero(if ngp { profile.aero } else { "ngp" })
 }
 
 /// `--replay-tyre`: the tyre model `name` (`rbr_tyre::model`'s names, untuned) fitted afresh to the car in `playback`, in place of

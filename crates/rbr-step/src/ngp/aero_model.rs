@@ -1,4 +1,4 @@
-//! The aero model (ours, experimental) of the runs on this thread: NGP's downforce update ([`super::steps`]) takes
+//! The aero model (ours, experimental) of a run ([`super::Models`]): NGP's downforce update ([`super::steps`]) takes
 //! its factors on the file's downforce, front and rear, and on the drag factor. The experimental profiles run
 //! `wings+downforce`; `yaw` is a prototype. With none (the default) all are NGP's: the file's downforce, the drag of
 //! the car file's `Cd * A`, a road shell's whatever the downforce, and the front downforce and drag of a car that
@@ -21,8 +21,6 @@
 //! file's 3.54 and 0.9-1.7 with half (`notes/tyre-model.md`, Aero). The wings' drag stays on the file's figure, which
 //! it was fitted with.
 
-use std::cell::Cell;
-
 use rbr_physics::ngp::downforce::{REFERENCE_DENSITY, REFERENCE_SPEED};
 
 /// The models' names (`ngp`: NGP's own).
@@ -43,31 +41,17 @@ const MIN_SPEED: f32 = 1.0;
 const WING_DRAG: f32 = 0.074;
 
 /// The factor on the files' downforce: the telemetry's 1.3-1.5 m^2 over the 2.4-3.1 m^2 the game's reads as.
-const DOWNFORCE: f32 = 0.5;
+pub(super) const DOWNFORCE: f32 = 0.5;
 
 /// The effects set.
 #[derive(Clone, Copy, PartialEq)]
-pub(super) struct Model {
+pub(crate) struct Model {
     yaw: bool,
     wings: bool,
     downforce: bool,
 }
 
-const NGP: Model = Model { yaw: false, wings: false, downforce: false };
-
-thread_local! {
-    static MODEL: Cell<Model> = const { Cell::new(NGP) };
-}
-
-/// The aero model the runs on this thread step from now on, by name ([`AERO_NAMES`]).
-pub fn set_aero_model(name: &str) -> Result<(), String> {
-    if !AERO_NAMES.contains(&name) {
-        return Err(format!("aero model {name}: one of {}", AERO_NAMES.join(", ")));
-    }
-    let has = |effect| name.split('+').any(|part| part == effect);
-    MODEL.set(Model { yaw: has("yaw"), wings: has("wings"), downforce: has("downforce") });
-    Ok(())
-}
+pub(super) const NGP: Model = Model { yaw: false, wings: false, downforce: false };
 
 /// The factors on the front downforce and on the drag at `sideslip_deg` of sideslip (unsigned).
 pub fn yaw_factors(sideslip_deg: f32) -> (f32, f32) {
@@ -86,12 +70,16 @@ pub fn wing_drag_factor(downforce: f32, cd_area: f32) -> f32 {
     1.0 + REFERENCE_DENSITY * WING_DRAG * lift_area * lift_area / cd_area
 }
 
-/// The model set, if any effect is.
-pub(super) fn model() -> Option<Model> {
-    Some(MODEL.get()).filter(|m| *m != NGP)
-}
-
 impl Model {
+    /// The model `name` names ([`AERO_NAMES`]).
+    pub(super) fn named(name: &str) -> Result<Self, String> {
+        if !AERO_NAMES.contains(&name) {
+            return Err(format!("aero model {name}: one of {}", AERO_NAMES.join(", ")));
+        }
+        let has = |effect| name.split('+').any(|part| part == effect);
+        Ok(Model { yaw: has("yaw"), wings: has("wings"), downforce: has("downforce") })
+    }
+
     /// The factors on the front downforce, on the rear's and on the drag for a car with `forward` m/s along its axis
     /// of `speed` m/s, `downforce` N and `cd_area` from its file ([`wing_drag_factor`]; the damage to its aero parts
     /// not taken).
@@ -128,30 +116,5 @@ mod tests {
         assert!((0.79..1.1).contains(&xsara) && (0.79..1.1).contains(&focus), "{xsara} {focus}");
         assert_eq!(wing_drag_factor(0.0, 0.8), 1.0);
         assert_eq!(wing_drag_factor(500.0, 0.0), 1.0);
-    }
-
-    #[test]
-    fn no_model_no_factors_and_a_slow_car_has_no_sideslip() {
-        assert!(model().is_none());
-        set_aero_model("yaw").unwrap();
-        let yaw = model().unwrap();
-        assert_eq!(yaw.factors(0.1, 0.5, 3700.0, 0.9725), (1.0, 1.0, 1.0));
-        assert_eq!(yaw.factors(-30.0, 30.0, 3700.0, 0.9725), (1.0, 1.0, 1.0));
-        let (front, rear, drag) = yaw.factors(30.0 * 10f32.to_radians().cos(), 30.0, 3700.0, 0.9725);
-        assert!((front - (1.0 - 10.0 / 17.0)).abs() < 1e-3 && (drag - 1.2333).abs() < 1e-3, "{front} {drag}");
-        assert_eq!(rear, 1.0);
-        set_aero_model("wings").unwrap();
-        let wings = wing_drag_factor(3700.0, 0.9725);
-        assert_eq!(model().unwrap().factors(20.0, 30.0, 3700.0, 0.9725), (1.0, 1.0, wings));
-        set_aero_model("wings+yaw").unwrap();
-        assert_eq!(model().unwrap().factors(30.0, 30.0, 0.0, 0.8), (1.0, 1.0, 1.0));
-        set_aero_model("wings+downforce").unwrap();
-        assert_eq!(model().unwrap().factors(30.0, 30.0, 3700.0, 0.9725), (DOWNFORCE, DOWNFORCE, wings));
-        set_aero_model("downforce+yaw").unwrap();
-        let (slid, rear, _) = model().unwrap().factors(30.0 * 10f32.to_radians().cos(), 30.0, 3700.0, 0.9725);
-        assert_eq!((slid, rear), (front * DOWNFORCE, DOWNFORCE));
-        assert!(set_aero_model("wing").is_err());
-        set_aero_model("ngp").unwrap();
-        assert!(model().is_none());
     }
 }

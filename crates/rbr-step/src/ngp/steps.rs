@@ -57,7 +57,7 @@ pub(crate) fn downforce_update(ctx: &mut Ctx, r: &Regs) -> Result<Return, Declin
     Ok(Return::void(apply_downforce(ctx.host, &mut ctx.mem, r.stack[0]), 0))
 }
 
-/// `0x10047040`'s work for `p`; returns its eax. With an aero model set (`super::aero_model`, ours), the file's
+/// `0x10047040`'s work for `p`; returns its eax. With an aero model set ([`super::Models`], ours), the file's
 /// downforce and the drag factor take its factors: for the car's sideslip, from the speed along its axis over its
 /// speed (+0x15fc), and for the file's downforce over its `Cd * A`. The car's speeds are its typed state's, as `host`
 /// holds it ([`crate::car_body::read_car`]); the sums (`+0x378`, the force accumulator's z, and `+0x310`, the solid's
@@ -76,7 +76,7 @@ fn apply_downforce(host: &dyn Host, m: &mut Mem, p: u32) -> u32 {
         force_sum: solid_f32(host, m, car + 0x378),
         moment_sum: solid_f32(host, m, car + 0x310),
     };
-    let model = super::aero_model::model().map(|model| {
+    let model = host.models().and_then(|m| m.model()).map(|model| {
         let cd_area = m.drag_coefficient(car) * m.frontal_area(car);
         model.factors(i.speed, read_car(host, m, car, car_slot::speed), i.front + i.rear, cd_area)
     });
@@ -122,7 +122,8 @@ pub(crate) fn drive_wrapper(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> 
         return Err(Decline::Unsupported("the axle's blocks or packs are out of range"));
     }
     apply_downforce(ctx.host, &mut ctx.mem, drive);
-    let loss = super::drive_loss::loss(kind, ctx.mem.u32(settings + 0xe88));
+    let file = ctx.mem.u32(settings + 0xe88);
+    let loss = ctx.host.models().map(|m| m.loss(kind, file)).unwrap_or(file);
     let tuning = (4..8).contains(&kind).then(|| {
         let m = &ctx.mem;
         let car = m.u32(state + 0x580);
