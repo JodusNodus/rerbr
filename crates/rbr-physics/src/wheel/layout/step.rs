@@ -174,29 +174,24 @@ pub fn wheel_step<S: WheelStore>(
     mem.set_f32(this + STRUT_LENGTH, travel);
     calls.refresh(this, mem.f32(this + STRUT_LENGTH));
 
-    // Two rows of the wheel's matrix, each loaded into the frame and copied to a frame slot. Lane 3 of each copy takes
-    // the frame's old `+0x6c`, as the asm leaves it.
-    mem.set_u32(f + 0x60, mem.solid_u32(this + MATRIX_ROW_2));
-    mem.set_u32(f + 0x64, mem.solid_u32(this + MATRIX_ROW_2 + 4));
-    mem.set_u32(f + 0x68, mem.solid_u32(this + MATRIX_ROW_2 + 8));
-    mem.set_u32(f + 0xA0, mem.u32(f + 0x60));
-    mem.set_u32(f + 0xA4, mem.u32(f + 0x64));
-    mem.set_u32(f + 0xA8, mem.u32(f + 0x68));
-    mem.set_u32(f + 0xAC, mem.u32(f + 0x6C));
-    // `copy` takes four lanes.
-    Vec4::load(mem, f + 0xA0).store(mem, f + 0x160);
-    mem.set_u32(f + 0x60, mem.solid_u32(this + MATRIX_ROW_1));
-    mem.set_u32(f + 0x64, mem.solid_u32(this + MATRIX_ROW_1 + 4));
-    mem.set_u32(f + 0x68, mem.solid_u32(this + MATRIX_ROW_1 + 8));
-    mem.set_u32(f + 0xA0, mem.u32(f + 0x60));
-    mem.set_u32(f + 0xA4, mem.u32(f + 0x64));
-    mem.set_u32(f + 0xA8, mem.u32(f + 0x68));
-    mem.set_u32(f + 0xAC, mem.u32(f + 0x6C));
-    Vec4::load(mem, f + 0xA0).store(mem, f + 0x120);
+    // Two rows of the wheel's matrix as locals. Lane 3 takes the frame's old `+0x6c` (RESIDUE, always 0), as the asm
+    // leaves that stack word.
+    let row2_copy = Vec4 {
+        x: mem.solid_f32(this + MATRIX_ROW_2),
+        y: mem.solid_f32(this + MATRIX_ROW_2 + 4),
+        z: mem.solid_f32(this + MATRIX_ROW_2 + 8),
+        w: f32::from_bits(mem.u32(f + 0x6C)),
+    };
+    let row1_copy = Vec4 {
+        x: mem.solid_f32(this + MATRIX_ROW_1),
+        y: mem.solid_f32(this + MATRIX_ROW_1 + 4),
+        z: mem.solid_f32(this + MATRIX_ROW_1 + 8),
+        w: f32::from_bits(mem.u32(f + 0x6C)),
+    };
     calls.world_compose(car, this).store(mem, f + 0x80);
     let g = mem.u32(ROOT_IDENTITY);
-    car_walk(mem, calls, car, f + 0x160, g, f + 0x150);
-    car_walk(mem, calls, car, this + AXLE, g, this + WORLD_AXLE);
+    car_walk(mem, calls, car, row2_copy, g, f + 0x150);
+    car_walk(mem, calls, car, mem.solid_vec4(this + AXLE), g, this + WORLD_AXLE);
     calls.carcass_edges(this, Vec4::load(mem, f + 0x80));
     // `scale` takes four lanes.
     Vec4::load(mem, f + 0x150).scale(-1.0).store(mem, this + PROBE_DIRECTION);
@@ -218,7 +213,7 @@ pub fn wheel_step<S: WheelStore>(
         0
     };
     if ground != 0 {
-        (reaction, sticking, damage_t) = ground_contact(mem, calls, this, dt, f, car);
+        (reaction, sticking, damage_t) = ground_contact(mem, calls, this, dt, f, car, row1_copy);
     } else {
         (reaction, sticking, damage_t) = (0.0, 0.0, 0.0);
         mem.set(this, slot::on_ground, 0);
@@ -232,12 +227,11 @@ pub fn wheel_step<S: WheelStore>(
 }
 
 /// The car's vtable slot 12, then `pair_walk` on its result with the same three (the asm leaves them on the stack
-/// for `MB560` to pop). The value version loads `a` and stores the walk to `c`; `b` is the other entity.
-fn car_walk<S: WheelStore>(mem: &mut S, calls: &mut impl StepCalls, car: u32, a: u32, b: u32, c: u32) {
-    // `a` may be a held solid (the hub position) or a frame slot; `c` a frame slot or a wheel word.
-    let av = mem.solid_vec4(a);
+/// for `MB560` to pop). The value version loads `a` before the call and stores the walk to `c`; `b` is the other
+/// entity. `a` may be a held solid (the hub position) or a frame value; `c` a frame slot or a wheel word.
+fn car_walk<S: WheelStore>(mem: &mut S, calls: &mut impl StepCalls, car: u32, a: Vec4, b: u32, c: u32) {
     let walker = calls.car_slot(car);
-    let out = calls.pair_walk(walker, av, b);
+    let out = calls.pair_walk(walker, a, b);
     mem.set_solid_vec4(c, out);
 }
 
@@ -250,11 +244,12 @@ fn ground_contact<S: WheelStore>(
     dt: f32,
     f: u32,
     car: u32,
+    row1_copy: Vec4,
 ) -> (f32, f32, f32) {
     mem.set(this, slot::on_ground, 1);
     calls.to_world(car, this).store(mem, f + 0x1C0);
     let g = mem.u32(ROOT_IDENTITY);
-    car_walk(mem, calls, car, this + HUB_POSITION, g, f + 0xA0);
+    car_walk(mem, calls, car, mem.solid_vec4(this + HUB_POSITION), g, f + 0xA0);
     // `cross` writes three lanes and leaves the fourth of its destination as it was.
     {
         let a = Vec3 {
@@ -362,9 +357,7 @@ fn ground_contact<S: WheelStore>(
         out.store(mem, f + 0x90);
     }
 
-    let t = mem.f32(f + 0x98) * mem.f32(f + 0x128)
-        + mem.f32(f + 0x94) * mem.f32(f + 0x124)
-        + mem.f32(f + 0x90) * mem.f32(f + 0x120);
+    let t = mem.f32(f + 0x98) * row1_copy.z + mem.f32(f + 0x94) * row1_copy.y + mem.f32(f + 0x90) * row1_copy.x;
     let knuckle = this + NEG_KNUCKLE_Z;
     let x1 = mem.f32(knuckle + 8) * mem.f32(f + 0xD8);
     let x2 = mem.f32(knuckle + 4) * mem.f32(f + 0xD4) + x1;
