@@ -613,7 +613,11 @@ pub fn edge(side: usize, u: f64, v: f64, e: f64, long: i64, bite: f64) -> (f64, 
     let shifted = e - BITE * bite * big - wash(side, u, v, long) - 0.012 * mid - 0.008 * fine;
     // (a broken lane's grit and soil reach twice as far in)
     let reach = if bite > 2. { 0.12 } else { 0.075 };
-    let gravel = (1. - smooth(0.0, reach, shifted)) * (0.55 + 0.45 * noise(83 + s, v * 9., u * 9., long * 9, 9));
+    // In stretches of a few widths hardly any lies there (the grass stands at the asphalt): a band all along the edge
+    // drew an outline round the road.
+    let present = 0.2 + 0.8 * smooth(0.35, 0.6, noise(91 + s, v * 0.5, side as f64 * 7.3, (long / 2).max(1), 5));
+    let gravel =
+        (1. - smooth(0.0, reach, shifted)) * (0.55 + 0.45 * noise(83 + s, v * 9., u * 9., long * 9, 9)) * present;
     (shifted, gravel.clamp(0., 1.))
 }
 
@@ -637,9 +641,11 @@ fn wash(side: usize, u: f64, v: f64, long: i64) -> f64 {
 /// the rim. With the darker mud (0.06, 0.047, 0.032) and 0.55 the chamfer and the shoulder's rim drew a near-black line
 /// 0.3-0.5 m wide along the edge that read as a gap under a raised slab: the road seemed to float (s 5315 close view).
 pub const MUD: [f64; 3] = [0.125, 0.10, 0.07];
-/// The soil lying on the asphalt's edge: the verge's ([`crate::verge`]'s soil band shows beside and through it). With
-/// (0.14, 0.115, 0.08), the rim's mud and a tenth more dimming the edge was a dark outline round a clean road.
-const SOIL: [f64; 3] = [0.18, 0.15, 0.105];
+/// The soil lying on the asphalt's edge, a film of earth and dust: the asphalt's own brightness under it, warmed to this
+/// hue. As a colour of its own it outlined the road: (0.14, 0.115, 0.08) with the rim's mud and a tenth more dimming a
+/// dark line round a clean road, (0.18, 0.15, 0.105) an orange one, lighter than the asphalt and the grass beside it
+/// (Theux route 1927 and 1943 m beside Street View; the user, 7 Dec 2026: "those dirty road verges look bad").
+const SOIL_HUE: [f64; 3] = [1.16, 1.0, 0.78];
 const EDGE_DIM: f64 = 0.05;
 
 /// The colour of the loose edge at a texel: soil, stones (road-toned, brown or dark) and mud flecks, mixed over `c` by
@@ -652,7 +658,8 @@ pub fn gravel_colour(c: [f64; 3], gravel: f64, x: u32, y: u32, shifted: f64) -> 
     // The band darkens toward the edge, so the road ends in a darker broken line rather than a tan strip ([`EDGE_DIM`]).
     let dim = 1. - EDGE_DIM * (1. - smooth(0.0, 0.09, shifted));
     let band = 1. - smooth(0.03, 0.08, shifted);
-    let soil = SOIL;
+    let luma = |c: [f64; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    let soil = SOIL_HUE.map(|h| h * luma(c) / luma(SOIL_HUE));
     let mud = MUD;
     let is_stone = a < 0.04 + 0.2 * gravel * gravel;
     let stone = 0.13 + 0.09 * b;
@@ -756,7 +763,11 @@ mod tests {
 
     #[test]
     fn the_edge_loses_ground_and_collects_gravel() {
-        let (e, gravel) = edge(0, 0.01, 0.3, 0.01, 8, 1.);
+        // (somewhere along the road: stretches of it are nearly clean)
+        let most = (0..80)
+            .map(|k| edge(0, 0.01, f64::from(k) * 0.1, 0.01, 8, 1.))
+            .fold((1f64, 0f64), |a, b| (a.0.min(b.0), a.1.max(b.1)));
+        let (e, gravel) = most;
         assert!(e < 0.01 && gravel > 0.3, "{e} {gravel}");
         assert!(edge(0, 0.3, 0.3, 0.3, 8, 1.).1 == 0.);
     }

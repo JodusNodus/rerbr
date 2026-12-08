@@ -20,8 +20,10 @@ const LUMA: (f32, f32) = (8., 52.);
 ///
 /// Street View, Theux route 1920 and 2025 m: a band of brown soil 0.2 to 0.8 m wide between the asphalt and the grass,
 /// tufts growing through it. Ours was the field's green to the edge with a warm tint (in the open) and a dark olive
-/// strip under the road texture's fringe: a clean lawn against an outlined road.
-const SOIL: [[f32; 3]; 2] = [[108., 86., 62.], [70., 56., 40.]];
+/// strip under the road texture's fringe: a clean lawn against an outlined road. With the ground's materials the picture
+/// only tints the soil's own (`detail::SOIL_LOOK`, by the renderer's power of about 0.15); (108, 86, 62) and
+/// (70, 56, 40) were lighter and more orange than Street View's soil.
+const SOIL: [[f32; 3]; 2] = [[76., 65., 54.], [56., 48., 39.]];
 const SOIL_OUT: (f64, f64) = (0.12, 0.8);
 const SOIL_STRENGTH: f32 = 0.9;
 /// How much of the way to the verge colour a pixel goes at the edge.
@@ -184,8 +186,8 @@ mod tests {
         assert_eq!(px(63.), [200, 200, 200]);
         assert_eq!(px(37.), [200, 200, 200]);
         assert!(px(47.)[1] < 100, "{:?}", px(47.));
-        // In the open, on 0.25 m pixels: soil just outside the edge (warmer than the field) where the band lies wide,
-        // the field's green where it is narrow or a clump grows, the field beyond.
+        // In the open, on 0.25 m pixels: soil just outside the edge (most of the field's green gone) where the band lies
+        // wide, the field's green where it is narrow or a clump grows, the field beyond.
         let (w, h) = (400, 400);
         let mut open = [60u8, 110, 50, 255].repeat((w * h) as usize);
         paint(&mut open, w, h, [0., 0.], 100., &stations(&road, &shift), None);
@@ -194,7 +196,7 @@ mod tests {
             open[from..from + w as usize * 4].chunks_exact(4).map(|p| [p[0], p[1], p[2]]).collect()
         };
         let edge = row(53.3);
-        assert!(edge.iter().any(|p| p[0] > p[1]) && edge.iter().any(|p| p[1] > p[0] + 20), "{:?}", &edge[..8]);
+        assert!(edge.iter().any(|p| p[1] < p[0] + 20) && edge.iter().any(|p| p[1] > p[0] + 40), "{:?}", &edge[..8]);
         assert!(row(56.).iter().all(|p| *p == [60, 110, 50]));
     }
 }

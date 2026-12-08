@@ -27,6 +27,13 @@ const CHROMA_LITTER: (f64, f32, f32) = (1.875, 1.5, 0.6);
 /// The share of the woods' litter material's chroma it keeps (with `--ground-material`): at all of it the floor read
 /// orange-tan, R/G 1.21-1.24 (Spa Rally 2026 run 50, Theux 0.5 and 0.8 km) against Street View's wet litter at 1.04.
 const LITTER_KEEP: f32 = 0.55;
+/// The soil material's (the `plough` class: ploughed fields and the soil along the road's edges) share of its chroma and
+/// of its brightness. As graded (to the meadow's lightness) it drew lighter than the asphalt and than the grass, which
+/// the renderer darkens to its field's look: an orange band along every road edge, luma 145 against the road's 110-135,
+/// R/G 1.17 (Theux route 1367, 1927 and 2189 m from Street View's camera; the user, 7 Dec 2026: "those dirty road
+/// verges look bad"). Street View's soil there is 0.45 to 0.85 of its road and near grey.
+/// At 0.75 under a picture soil of (45, 41, 35) the band was a dark slate line.
+pub(crate) const SOIL_LOOK: (f32, f32) = (0.55, 0.78);
 const CHROMA_FACE: (f64, f32, f32) = (2.5, 1.4, 0.5);
 const CHROMA_BANK: (f32, f32) = (1.4, 0.6);
 const S_GRASS: (&str, f64) = ("mud_grass", 2.5);
@@ -220,7 +227,7 @@ pub fn load_pack(pack: &Pack) -> Result<Detail, String> {
     if pack.height.is_some() {
         let [(grass, _), (rock, _)] = pack.ground_pair();
         let woods = pack.woods_pair().map(|[(litter, _), (face, _)]| {
-            Ok::<_, String>((material(&litter, false, LITTER_KEEP)?, material_texture(&face, false)?))
+            Ok::<_, String>((material(&litter, false, LITTER_KEEP, 1.)?, material_texture(&face, false)?))
         });
         return Ok(Detail {
             grass: material_texture(&grass, false)?,
@@ -558,11 +565,12 @@ fn gain(dir: &Path, strength: f32, chroma: f32, warm: Warm) -> Result<Vec<u8>, S
 /// flat 0.5: for the open field photos, whose per-pixel heights would decide the height mix texel by texel (speckled
 /// borders) instead of blending parcels. Litter, rock, faces and banks keep their relief.
 pub(crate) fn material_texture(dir: &Path, flat_height: bool) -> Result<Vec<u8>, String> {
-    material(dir, flat_height, 1.)
+    material(dir, flat_height, 1., 1.)
 }
 
-/// [`material_texture`] keeping the share `keep` of the graded colour's chroma about its luma.
-fn material(dir: &Path, flat_height: bool, keep: f32) -> Result<Vec<u8>, String> {
+/// [`material_texture`] keeping the share `keep` of the graded colour's chroma about its luma, at `level` times its
+/// brightness.
+fn material(dir: &Path, flat_height: bool, keep: f32, level: f32) -> Result<Vec<u8>, String> {
     let read = |file: &Path| {
         let bytes = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
         rbr_image::decode(&bytes).ok_or_else(|| format!("{}: not an image", file.display()))
@@ -575,11 +583,11 @@ fn material(dir: &Path, flat_height: bool, keep: f32) -> Result<Vec<u8>, String>
             }
         }
     }
-    if keep != 1. {
+    if keep != 1. || level != 1. {
         for t in rgba.chunks_exact_mut(4) {
             let luma = 0.2126 * f32::from(t[0]) + 0.7152 * f32::from(t[1]) + 0.0722 * f32::from(t[2]);
             for v in &mut t[..3] {
-                *v = (luma + (f32::from(*v) - luma) * keep).round().clamp(0., 255.) as u8;
+                *v = ((luma + (f32::from(*v) - luma) * keep) * level).round().clamp(0., 255.) as u8;
             }
         }
     }
@@ -687,6 +695,9 @@ impl Pool {
         let mut metres: Vec<f64> = Vec::new();
         let wood_grass = Some(dir.join(WOOD_GRASS_FOLDER)).filter(|d| d.is_dir());
         let photo = |folder: &Path, strength: f32, chroma: f32| match names.height {
+            Some(_) if folder.ends_with(CLASS_PHOTOS[crate::landclass::Class::Plough as usize].0) => {
+                material(folder, true, SOIL_LOOK.0, SOIL_LOOK.1)
+            }
             Some(_) => material_texture(folder, true),
             None => class_gain_warm(folder, strength, chroma),
         };

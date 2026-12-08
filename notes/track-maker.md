@@ -1198,6 +1198,15 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   (`roadwear::WASH`) so the ground's soil lies over the tarmac, its rim soil lighter (`roadwear::SOIL`), the edge's
   darkening halved. With `--ground-material` the near picture only tints the ground (power 0.1): soil painted into the
   picture alone (`verge::paint`) hardly shows, the material shares are what draws.
+- The soil's tone (Theux route 1367, 1927, 2189 m from Street View's camera, `--enhance all,grass` as the review player
+  draws): the band drew at luma 145, R/G 1.17, against the road's 110-135 and the grass's 134, an orange outline along
+  every edge; Street View's soil is 0.45-0.85 of its road and near grey. False colours on a piece showed two layers: the
+  road texture's own edge soil (a colour of its own, lighter than the asphalt) and the ground's plough material, which
+  the pack grades to the meadow's lightness while the renderer darkens only the green ground (`FIELD_LOOK`). Now the
+  road's edge soil is a film of the asphalt's own brightness in a warm hue (`roadwear::SOIL_HUE`), nearly absent in
+  stretches of a few widths (`edge`'s `present`: a band all along is an outline, dark or light), and the plough material
+  keeps 0.55 of its chroma at 0.78 of its brightness (`detail::SOIL_LOOK`; ploughed fields too). At 0.75 under a picture
+  soil of (45, 41, 35) the band was a dark slate line. The shoulder ribbon was not in view there.
 - A broken lane's edge bites as a rough one's (`roadwear::BITES` 6 to 3; the user, Theux 1.53 km: "asphalt looks good, but
   the sides are too broken").
 - A side road has its own class's asphalt (`look::Look::side_key`): a main road the new variant, a service way or paved
