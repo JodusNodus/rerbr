@@ -13,8 +13,8 @@ pub trait DetectorHost {
     fn collision_grid(&mut self, sp: u32, entity: u32) -> u32;
     /// Slot 0x110 (`CBody::Vf110`: its grid is active) and slot 0x10c (`CBody::Vf10C`: it has a grid), the gates the
     /// detectors test (nonzero passes).
-    fn grid_active(&mut self, sp: u32, entity: u32) -> u32;
-    fn has_grid(&mut self, sp: u32, entity: u32) -> u32;
+    fn grid_active(&mut self, entity: u32) -> u32;
+    fn has_grid(&mut self, entity: u32) -> u32;
     /// Slots 0x30 and 0x34: the entity's two transforms (`Vf30`, `Vf34`).
     fn transform(&mut self, sp: u32, entity: u32) -> u32;
     fn second_transform(&mut self, sp: u32, entity: u32) -> u32;
@@ -23,7 +23,7 @@ pub trait DetectorHost {
     /// Slot 0xcc: whether the entity overlaps the box of the two pair objects (name ours).
     fn overlaps_box(&mut self, sp: u32, entity: u32, lo: u32, hi: u32) -> u32;
     /// Slot 0x80: the entity's gate on its children and its parent's (nonzero passes) (name ours).
-    fn child_gate(&mut self, sp: u32, entity: u32) -> u32;
+    fn child_gate(&mut self, entity: u32) -> u32;
     /// Slot 0x30 called with one argument (`E34Call12_1::S30`).
     fn transform_with(&mut self, sp: u32, entity: u32, arg: u32) -> u32;
     /// Slot 0xd0: the penetration response with the pair object, the other entity and the detector's word (eax).
@@ -31,7 +31,7 @@ pub trait DetectorHost {
     /// Slot 0xd4: the seven arguments of `CL2Pen`'s pair response (`E45SCC::SD4`).
     fn body_pair_response(&mut self, sp: u32, entity: u32, args: [u32; 7]);
     /// `CEntity::E43_ExclF80` (0x519f80): 0 when the entity excludes `other`.
-    fn exclusion_test(&mut self, sp: u32, entity: u32, other: u32) -> u32;
+    fn exclusion_test(&mut self, entity: u32, other: u32) -> u32;
     /// `E37GridOps::M6610` (0x4f6610) on the grid ops at `at`.
     fn grid_ops(&mut self, sp: u32, at: u32, grid: u32, frame: u32, other_frame: u32);
     /// `E33Vec4::MinMaxA` (0x4e0ae0) on the grid ops at `at`, with the other grid ops and the two outputs.

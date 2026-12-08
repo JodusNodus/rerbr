@@ -18,6 +18,8 @@ struct Detectors<'a> {
     mem: Mem,
     host: &'a dyn Host,
     entry: u32,
+    /// The detector frame the port's slots live in, `None` for the entry-relative bindings.
+    frame: Option<u32>,
     /// The probe kernel's last direct `CBody::VfCC` (`kernel_collect` writes none of the words its fetches read or
     /// write while it walks the cells), `None` elsewhere.
     vf_cc: Option<Option<crate::collision::VfCcCorners>>,
@@ -31,9 +33,22 @@ impl Detectors<'_> {
             mem: ctx.mem.clone(),
             host: ctx.host,
             entry,
+            frame: None,
             vf_cc: None,
             kernel: Default::default(),
         }
+    }
+
+    /// The detectors with their frame: `entry` with `locals` words of locals.
+    fn with_frame<'a>(ctx: &Ctx<'a>, entry: u32, locals: u32) -> Detectors<'a> {
+        let mut calls = Detectors::new(ctx, entry);
+        calls.frame = Some(layout::detector_frame(entry, locals));
+        calls
+    }
+
+    /// The frame the detector's calls run in.
+    fn detector_frame(&self) -> u32 {
+        self.frame.expect("a detector frame")
     }
 
     /// The contact loop's stack for the entry esp this struct holds.
@@ -61,15 +76,16 @@ impl DetectorHost for Detectors<'_> {
         self.slot(sp, entity, 0x118, &[])
     }
 
-    fn grid_active(&mut self, sp: u32, entity: u32) -> u32 {
+    fn grid_active(&mut self, entity: u32) -> u32 {
+        let sp = self.detector_frame() - 4;
         if vslot(&self.mem, entity, 0x110) == crate::collision::BODY_VF110 && sp != 0 {
             return rbr_physics::collision::layout::body_grid_active(&self.mem, entity) as u32;
         }
         self.slot(sp, entity, 0x110, &[])
     }
 
-    fn has_grid(&mut self, sp: u32, entity: u32) -> u32 {
-        self.slot(sp, entity, 0x10c, &[])
+    fn has_grid(&mut self, entity: u32) -> u32 {
+        self.slot(self.detector_frame() - 4, entity, 0x10c, &[])
     }
 
     fn transform(&mut self, sp: u32, entity: u32) -> u32 {
@@ -111,15 +127,16 @@ impl DetectorHost for Detectors<'_> {
         self.slot(sp, entity, 0xd4, &args);
     }
 
-    fn child_gate(&mut self, sp: u32, entity: u32) -> u32 {
-        self.slot(sp, entity, 0x80, &[])
+    fn child_gate(&mut self, entity: u32) -> u32 {
+        self.slot(self.detector_frame() - 4, entity, 0x80, &[])
     }
 
     fn transform_with(&mut self, sp: u32, entity: u32, arg: u32) -> u32 {
         crate::call_or_trivial(self.host, sp, vslot(&self.mem, entity, 0x30), entity, &[arg])
     }
 
-    fn exclusion_test(&mut self, sp: u32, entity: u32, other: u32) -> u32 {
+    fn exclusion_test(&mut self, entity: u32, other: u32) -> u32 {
+        let sp = self.detector_frame() - 8;
         if let Some(eax) = crate::entities::exclusion_test_direct(self.host, &mut self.mem, sp, entity, other) {
             return eax;
         }
@@ -252,7 +269,7 @@ pub(super) const VISIT_470: u32 = 0x526390;
 
 /// thiscall `(other)`: `CL2GiganticPenetrationDetector::Vf04`.
 pub(super) fn giant_vf04(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = Detectors::new(ctx, r.esp);
+    let mut calls = Detectors::with_frame(ctx, r.esp, layout::GIANT_LOCALS);
     layout::giant_penetration_detect(&mut ctx.mem, &mut calls, r.ecx, r.stack[0], r.esp);
     Ok(Return::void(0, 4))
 }
@@ -271,21 +288,21 @@ pub(crate) fn detector_vf04(target: u32) -> Option<crate::BindingFn> {
 
 /// thiscall `(other)`: `CL2PenetrationDetector::Vf04`.
 pub(super) fn penetration_vf04(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = Detectors::new(ctx, r.esp);
+    let mut calls = Detectors::with_frame(ctx, r.esp, layout::L2PEN_LOCALS);
     layout::l2_penetration_detect(&mut ctx.mem, &mut calls, r.ecx, r.stack[0], r.esp);
     Ok(Return::void(0, 4))
 }
 
 /// thiscall `(other)`: `E46L2Detector::Vf04`.
 pub(super) fn e46_l2_vf04(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = Detectors::new(ctx, r.esp);
+    let mut calls = Detectors::with_frame(ctx, r.esp, layout::L2COLL_LOCALS);
     layout::l2_collision_detect(&mut ctx.mem, &mut calls, r.ecx, r.stack[0], r.esp);
     Ok(Return::void(0, 4))
 }
 
 /// thiscall `(other)`: `E46L1PenDetector::Vf04`.
 pub(super) fn l1_pen_vf04(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = Detectors::new(ctx, r.esp);
+    let mut calls = Detectors::with_frame(ctx, r.esp, layout::L1PEN_LOCALS);
     layout::l1_penetration_detect(&mut ctx.mem, &mut calls, r.ecx, r.stack[0], r.esp);
     Ok(Return::void(0, 4))
 }
@@ -294,14 +311,14 @@ pub(super) fn l1_pen_vf04(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 pub(super) fn kernel_5bd0(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [a, b, mask, excluded, out, ..] = r.stack;
     let args = layout::KernelArgs { center: a, half_size: b, mask, excluded, out };
-    let mut calls = Detectors { vf_cc: Some(None), ..Detectors::new(ctx, r.esp) };
+    let mut calls = Detectors { vf_cc: Some(None), ..Detectors::with_frame(ctx, r.esp, layout::KERNEL_LOCALS) };
     let any = layout::kernel_collect(&mut ctx.mem, &mut calls, args, r.esp);
     Ok(Return::void(any as u32, 0x14))
 }
 
 /// thiscall `(other)`: `CL1CollisionDetector::Vf04`.
 pub(super) fn l1_collision_vf04(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = Detectors::new(ctx, r.esp);
+    let mut calls = Detectors::with_frame(ctx, r.esp, layout::L1COLL_LOCALS);
     layout::l1_collision_detect(&mut ctx.mem, &mut calls, r.ecx, r.stack[0], r.esp);
     Ok(Return::void(0, 4))
 }

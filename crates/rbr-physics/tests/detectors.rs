@@ -37,12 +37,12 @@ impl DetectorHost for Script {
         self.call("118", Some(sp), &[entity]);
         self.grid
     }
-    fn grid_active(&mut self, sp: u32, entity: u32) -> u32 {
-        self.call("110", Some(sp), &[entity]);
+    fn grid_active(&mut self, entity: u32) -> u32 {
+        self.call("110", None, &[entity]);
         1
     }
-    fn has_grid(&mut self, sp: u32, entity: u32) -> u32 {
-        self.call("10c", Some(sp), &[entity]);
+    fn has_grid(&mut self, entity: u32) -> u32 {
+        self.call("10c", None, &[entity]);
         1
     }
     fn transform(&mut self, sp: u32, entity: u32) -> u32 {
@@ -69,16 +69,16 @@ impl DetectorHost for Script {
         all.extend_from_slice(&args);
         self.call("d4", Some(sp), &all);
     }
-    fn child_gate(&mut self, sp: u32, entity: u32) -> u32 {
-        self.call("80", Some(sp), &[entity]);
+    fn child_gate(&mut self, entity: u32) -> u32 {
+        self.call("80", None, &[entity]);
         0
     }
     fn transform_with(&mut self, sp: u32, entity: u32, arg: u32) -> u32 {
         self.call("30w", Some(sp), &[entity, arg]);
         0x31
     }
-    fn exclusion_test(&mut self, sp: u32, entity: u32, other: u32) -> u32 {
-        self.call("excl", Some(sp), &[entity, other]);
+    fn exclusion_test(&mut self, entity: u32, other: u32) -> u32 {
+        self.call("excl", None, &[entity, other]);
         1
     }
     fn grid_ops(&mut self, sp: u32, at: u32, grid: u32, frame: u32, other_frame: u32) {
@@ -231,7 +231,10 @@ fn pen_check_runs_the_l1_detector_on_each_body() {
     assert_eq!(mem.f32(det + 4), 1.0);
     assert_eq!(mem.u32(det + 8), SCRATCH + 0x10);
     assert_eq!(mem.u32(det + 0xc), STATE);
-    assert_eq!(host.log, vec![("detect", Some(ENTRY - 0x1c), vec![det, BODY]), ("walk", Some(ENTRY - 0x1c), vec![BODY, det]),]);
+    assert_eq!(
+        host.log,
+        vec![("detect", Some(ENTRY - 0x1c), vec![det, BODY]), ("walk", Some(ENTRY - 0x1c), vec![BODY, det]),]
+    );
 }
 
 #[test]
@@ -419,7 +422,10 @@ fn visit_470_skips_flagged_entities() {
     layout::visit_walls(&mut mem, &mut host, PHYSICS, 0x0300_0000, ENTRY);
     assert_eq!(
         host.log,
-        vec![("detect", Some(ENTRY - 0x10), vec![0x0300_0000, second]), ("walk", Some(ENTRY - 0x10), vec![second, 0x0300_0000]),]
+        vec![
+            ("detect", Some(ENTRY - 0x10), vec![0x0300_0000, second]),
+            ("walk", Some(ENTRY - 0x10), vec![second, 0x0300_0000]),
+        ]
     );
 }
 
@@ -430,7 +436,10 @@ fn work_6a70_runs_the_l1_collision_detector_on_each_body() {
     layout::run_collision_detectors(&mut mem, &mut host, PHYSICS, 0x3f80_0000, ENTRY);
     let det = ENTRY - 0xc;
     assert_eq!([0, 4, 8].map(|k| mem.u32(det + k)), [0x0073_f7b0, 0x3f80_0000, SCRATCH + 0x10]);
-    assert_eq!(host.log, vec![("detect", Some(ENTRY - 0x18), vec![det, BODY]), ("walk", Some(ENTRY - 0x18), vec![BODY, det]),]);
+    assert_eq!(
+        host.log,
+        vec![("detect", Some(ENTRY - 0x18), vec![det, BODY]), ("walk", Some(ENTRY - 0x18), vec![BODY, det]),]
+    );
 }
 
 /// `CL2PenetrationDetector::Vf04`: the gates, the box from slot 0x120 (lo at +0x40, hi at +0x30 of the frame), the two
@@ -495,8 +504,8 @@ fn e46_l2_runs_both_sides_in_the_original_order() {
     let b = frame(0x1ad8);
     let identity = 0x007c_0000;
     let want: Vec<(&str, Option<u32>)> = vec![
-        ("110", Some(b - 4)),
-        ("excl", Some(b - 8)),
+        ("110", None),
+        ("excl", None),
         ("118", Some(b - 4)),
         ("cc", Some(b - 0xc)),
         ("34", Some(b - 4)),

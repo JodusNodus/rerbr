@@ -65,10 +65,17 @@ const STATE_WALLS_AT: u32 = 0x470;
 const GIANT_VTABLE: u32 = 0x0073_f5d0;
 const L2_VTABLE: u32 = 0x0073_f5a8;
 const L1_PEN_VTABLE: u32 = 0x0073_f5b4;
+/// The stack locals each detector's frame holds (its `LOCALS`, names ours).
+pub const GIANT_LOCALS: u32 = 0xda8;
+pub const L1PEN_LOCALS: u32 = 0x788;
+pub const KERNEL_LOCALS: u32 = 0x58;
+pub const L1COLL_LOCALS: u32 = 0xde8;
+pub const L2PEN_LOCALS: u32 = 0xdb8;
+pub const L2COLL_LOCALS: u32 = 0x1ad8;
 
 /// The `[esp]` of a detector's body: `push ebp; mov ebp, esp; and esp, -0x10`, the three words of its SEH record,
 /// `sub esp, locals` and three saved registers. The frame offsets below are from it.
-fn detector_frame(entry: u32, locals: u32) -> u32 {
+pub fn detector_frame(entry: u32, locals: u32) -> u32 {
     ((entry - 4) & !0xf) - 0xc - locals - 0xc
 }
 
@@ -91,20 +98,19 @@ fn store_pair(mem: &mut Mem, at: u32, first: u32, second: u32) -> u32 {
 /// +0x40), their box (`MinMaxA` to +0x30 and +0x20, paired with `other` at +0x18 and +0x10), and on an overlap the
 /// owner's response with the pair (+0x18: the grid ops at +0x40 and `other`).
 pub fn giant_penetration_detect(mem: &mut Mem, host: &mut impl DetectorHost, this: u32, other: u32, entry: u32) {
-    const LOCALS: u32 = 0xda8;
     const PAIR_HI: u32 = 0x10;
     const PAIR_LO: u32 = 0x18;
     const HI: u32 = 0x20;
     const LO: u32 = 0x30;
     const OPS: u32 = 0x40;
     const OLD_OPS: u32 = 0x6f0;
-    let b = detector_frame(entry, LOCALS);
+    let b = detector_frame(entry, GIANT_LOCALS);
     let owner = mem.u32(this + 4);
     if owner == other || host.collision_grid(b - 4, owner) == 0 {
         return;
     }
     let grid = host.collision_grid(b - 4, other);
-    if grid_disabled(mem, grid) || host.exclusion_test(b - 8, owner, other) == 0 || host.grid_active(b - 4, other) == 0
+    if grid_disabled(mem, grid) || host.exclusion_test(owner, other) == 0 || host.grid_active(other) == 0
     {
         return;
     }
@@ -137,16 +143,15 @@ pub fn giant_penetration_detect(mem: &mut Mem, host: &mut impl DetectorHost, thi
 /// +0x470 list a `CL2GiganticPenetrationDetector` at +0x40 (owner `other`, the box, the two words) runs on the entity
 /// and on `other`'s children. The L2 detector's destructor ends it.
 pub fn l1_penetration_detect(mem: &mut Mem, host: &mut impl DetectorHost, this: u32, other: u32, entry: u32) {
-    const LOCALS: u32 = 0x788;
     const HI: u32 = 0x20;
     const LO: u32 = 0x30;
     const GIANT: u32 = 0x40;
     const CELLS: u32 = 0x80;
     const L2: u32 = 0x90;
     const L2_OPS: u32 = 0x30;
-    let b = detector_frame(entry, LOCALS);
+    let b = detector_frame(entry, L1PEN_LOCALS);
     let grid = host.collision_grid(b - 4, other);
-    if grid_disabled(mem, grid) || host.has_grid(b - 4, other) == 0 {
+    if grid_disabled(mem, grid) || host.has_grid(other) == 0 {
         return;
     }
     host.entity_box(b - 0xc, other, b + LO, b + HI);
@@ -197,7 +202,7 @@ pub struct KernelArgs {
 /// grid ops of their frame 0x30 from +0x30, 0x6b0 bytes each). Returns whether any did (eax).
 pub fn kernel_collect(mem: &mut Mem, host: &mut impl DetectorHost, args: KernelArgs, entry: u32) -> bool {
     let KernelArgs { center, half_size, mask, excluded, out } = args;
-    const LOCALS: u32 = 0x58;
+
     const PAIR_HI: u32 = 0x20;
     const PAIR_LO: u32 = 0x28;
     const LO: u32 = 0x30;
@@ -209,7 +214,7 @@ pub fn kernel_collect(mem: &mut Mem, host: &mut impl DetectorHost, args: KernelA
     if out == 0 {
         return false;
     }
-    let f = detector_frame(entry, LOCALS);
+    let f = detector_frame(entry, KERNEL_LOCALS);
     mem.set_u32(out, 0);
     let [va, vb] = [center, half_size].map(|at| vec3s::<1>(mem, at)[0]);
     let (lo, hi) = probe_box(va, vb);
@@ -328,7 +333,6 @@ pub fn kernel_entity(mem: &Mem, node: u32, has_bounds: impl Fn(u32) -> bool) -> 
 /// +0x18 (`other`, the two pairs, the two grid ops, the two words) notified by the box's cells (+0x60) and visited over
 /// the physics' +0x470 list.
 pub fn l1_collision_detect(mem: &mut Mem, host: &mut impl DetectorHost, this: u32, other: u32, entry: u32) {
-    const LOCALS: u32 = 0xde8;
     const L2: u32 = 0x18;
     const LO: u32 = 0x40;
     const HI: u32 = 0x50;
@@ -337,9 +341,9 @@ pub fn l1_collision_detect(mem: &mut Mem, host: &mut impl DetectorHost, this: u3
     const PAIR_HI: u32 = 0x78;
     const OPS: u32 = 0x80;
     const OLD_OPS: u32 = 0x730;
-    let b = detector_frame(entry, LOCALS);
+    let b = detector_frame(entry, L1COLL_LOCALS);
     let grid = host.collision_grid(b - 4, other);
-    if grid_disabled(mem, grid) || host.has_grid(b - 4, other) == 0 {
+    if grid_disabled(mem, grid) || host.has_grid(other) == 0 {
         return;
     }
     let identity = mem.u32(ROOT_IDENTITY);
@@ -385,7 +389,6 @@ pub fn l1_collision_detect(mem: &mut Mem, host: &mut impl DetectorHost, this: u3
 /// owner's second corner, all three lanes below zero). Then the owner's grid ops and `other`'s, the response (slot 0xd0)
 /// on the owner with the pair of the owner's ops and `other`, and the same from `other`'s side when that answers zero.
 pub fn l2_penetration_detect(mem: &mut Mem, host: &mut impl DetectorHost, this: u32, other: u32, entry: u32) {
-    const LOCALS: u32 = 0xdb8;
     const CORNER_LO: u32 = 0x40;
     const CORNER_HI: u32 = 0x30;
     const DIFF: u32 = 0x20;
@@ -393,20 +396,20 @@ pub fn l2_penetration_detect(mem: &mut Mem, host: &mut impl DetectorHost, this: 
     const PAIR_OTHER: u32 = 0x20;
     const OPS_OTHER: u32 = 0x50;
     const OPS_OWNER: u32 = 0x700;
-    let b = detector_frame(entry, LOCALS);
+    let b = detector_frame(entry, L2PEN_LOCALS);
     let owner = mem.u32(this + 4);
     if owner == other {
         return;
     }
     let grid = host.collision_grid(b - 4, other);
-    if grid_disabled(mem, grid) || host.exclusion_test(b - 8, owner, other) == 0 {
+    if grid_disabled(mem, grid) || host.exclusion_test(owner, other) == 0 {
         return;
     }
     let parent = mem.u32(other + 0x44);
-    if parent != 0 && host.child_gate(b - 4, other) == 0 && host.child_gate(b - 4, parent) != 0 {
+    if parent != 0 && host.child_gate(other) == 0 && host.child_gate(parent) != 0 {
         return;
     }
-    if host.grid_active(b - 4, other) == 0 {
+    if host.grid_active(other) == 0 {
         return;
     }
     host.entity_box(b - 0xc, other, b + CORNER_LO, b + CORNER_HI);
@@ -469,24 +472,23 @@ pub fn body_pair_detect(
 /// owner as `a`, `other`, the two grid ops); and when `other`'s slot 0x118 answers, the mirrored grid ops and
 /// `body_pair_detect` the other way. The ray clears close it.
 pub fn l2_collision_detect(mem: &mut Mem, host: &mut impl DetectorHost, this: u32, other: u32, entry: u32) {
-    const LOCALS: u32 = 0x1ad8;
     const OPS_A: u32 = 0x10;
     const OPS_B: u32 = 0x6c0;
     const OPS_C: u32 = 0xd70;
     const OPS_D: u32 = 0x1420;
-    let b = detector_frame(entry, LOCALS);
+    let b = detector_frame(entry, L2COLL_LOCALS);
     let owner = mem.u32(this + 4);
     if other == 0 || other == owner {
         return;
     }
-    if host.grid_active(b - 4, other) == 0 {
+    if host.grid_active(other) == 0 {
         return;
     }
-    if host.exclusion_test(b - 8, owner, other) == 0 {
+    if host.exclusion_test(owner, other) == 0 {
         return;
     }
     let parent = mem.u32(other + 0x44);
-    if parent != 0 && host.child_gate(b - 4, other) == 0 && host.child_gate(b - 4, parent) != 0 {
+    if parent != 0 && host.child_gate(other) == 0 && host.child_gate(parent) != 0 {
         return;
     }
     let gate = host.collision_grid(b - 4, other);
