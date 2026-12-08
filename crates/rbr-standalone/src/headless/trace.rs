@@ -173,8 +173,11 @@ impl Trace {
         ext.push(mem.max_ff_torque(car).to_bits());
         let sent = |force: f32| ffb::dead_zone(ffb::magnitude(force, settings), steering, settings) as u32;
         let word = |at: usize| u32::from_le_bytes(frame.car[at..at + 4].try_into().unwrap());
-        let recorded =
-            sent(rbr_physics::car_body::ffb_curve::curve(f32::from_bits(word(0xaec)), word(0x1ec) != 0, mem.max_ff_torque(car)));
+        let recorded = sent(rbr_physics::car_body::ffb_curve::curve(
+            f32::from_bits(word(0xaec)),
+            word(0x1ec) != 0,
+            mem.max_ff_torque(car),
+        ));
         ext.extend([state.value(), sent(force), recorded]);
         let header = [MAGIC, frame.pre, frame.post, frame.substeps, car_bytes];
         let frame_bytes: Vec<u8> = header.iter().flat_map(|w| w.to_le_bytes()).chain(control).chain(body).collect();

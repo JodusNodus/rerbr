@@ -1,8 +1,8 @@
 //! `CEngine`'s objects: its definition, state, option block and tuning words.
 
 use super::drive_objects::Lane;
-use crate::engine_driveline::store::EngineStore;
 use crate::car_body::atmosphere::Atmosphere;
+use crate::engine_driveline::store::EngineStore;
 use crate::store::Raw;
 
 /// `CEngine`'s object pointers (rbr-recomp `notes/physics/engine-driveline.md` 2).

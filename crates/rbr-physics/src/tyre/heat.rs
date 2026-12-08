@@ -6,8 +6,8 @@
 //! share minus the passed-down share as an f32 before the x87 expression that uses it.
 
 use crate::fpu::round_x87;
-use crate::tyre::heat_transfer::{heat_flow_to_air, TyreThermal};
 use crate::spring_damper::{accumulate_heat, HeatCapacity};
+use crate::tyre::heat_transfer::{heat_flow_to_air, TyreThermal};
 
 /// The temperature above which the tread is hot, K (NGP's 40 °C; 1.02's is 60 °C).
 const HOT_ABOVE: f32 = 40.0;

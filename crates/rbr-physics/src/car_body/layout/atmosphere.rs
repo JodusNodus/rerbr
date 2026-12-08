@@ -1,7 +1,7 @@
 //! The atmosphere's immutable coefficients in NGP 7.4.778's read-only data.
 
-use crate::mem::Mem;
 use crate::car_body::atmosphere::AtmosphereConstants;
+use crate::mem::Mem;
 
 /// Read from the boot's DLL mapping at `base`.
 pub fn constants(mem: &Mem, base: u32) -> AtmosphereConstants {

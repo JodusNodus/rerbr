@@ -9,6 +9,7 @@
 
 use std::ops::Range;
 
+use super::material::SLOT_DATA;
 use super::{DRIVE_LINE, MATERIAL_TABLE};
 use crate::engine_driveline::drive_line::DriveLinePoint;
 use crate::engine_driveline::layout::{entries_held, entry_at, COUNT_AT, MAX_ENTRIES};
@@ -17,7 +18,6 @@ use crate::entities::material_table::MaterialSlot;
 use crate::entities::store::SlotLookup;
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
-use super::material::SLOT_DATA;
 use crate::stage::store::StageStore;
 use crate::stage::typed::{DriveLine, LineEntry, Materials, Stage};
 

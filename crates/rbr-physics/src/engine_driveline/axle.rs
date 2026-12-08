@@ -4,9 +4,9 @@
 //! only (their dirty words stay), indexes the active flags by `g + 1`, and the other axle's wheels take the free-wheel
 //! step. All SSE.
 
-use crate::ngp::sign;
 use crate::engine_driveline::drive_worker::{bump_dirty, free_wheel_step};
 use crate::engine_driveline::layout::DriveWorker;
+use crate::ngp::sign;
 
 const HALF: f32 = 0.5;
 

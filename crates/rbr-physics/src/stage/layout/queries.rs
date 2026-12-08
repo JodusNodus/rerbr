@@ -1,12 +1,12 @@
 //! The stage's reads on the image: the collision-system selection, and `Mem`'s [`StageStore`].
 
+use super::material::SLOT_DATA;
 use super::DRIVE_LINE;
 use crate::engine_driveline::layout::{entry_at, COUNT_AT};
 use crate::entities::layout::{SLOT_SIZE, TABLE_COUNT, TABLE_SELF};
 use crate::entities::store::SlotLookup;
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
-use super::material::SLOT_DATA;
 use crate::stage::material::SIDE;
 use crate::stage::store::StageStore;
 

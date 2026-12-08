@@ -1,10 +1,10 @@
 //! NGP's starter and engine wrapper.
 
 use rbr_physics::car_body::layout::slot as car_slot;
-use rbr_physics::engine_driveline::layout::{self, with_worker, EngineObjects, EngineOwn, EngineState};
-use rbr_physics::mem::Mem;
 use rbr_physics::engine_driveline::engine_output::{self as ngp_engine, EngineDamage, TorqueIn};
+use rbr_physics::engine_driveline::layout::{self, with_worker, EngineObjects, EngineOwn, EngineState};
 use rbr_physics::engine_driveline::starter;
+use rbr_physics::mem::Mem;
 
 use crate::engine_driveline::{on_drive_in, on_engine};
 use crate::{Ctx, Decline, Host, Regs, Return};

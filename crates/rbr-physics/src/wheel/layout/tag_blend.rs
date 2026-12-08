@@ -2,12 +2,12 @@
 //! two material tags, [`crate::wheel::tag_blend`].
 
 use crate::mem::Mem;
-use crate::wheel::tag_blend::{blend, Material};
 use crate::physics_core::layout::material::tag_entry;
 use crate::wheel::layout::{
     BLOCK_BLEND, BLOCK_INPUT, BLOCK_PHASE, BLOCK_TAG_1, BLOCK_TAG_2, BLOCK_TOTAL, BLOCK_WEIGHT, DEF_MATERIALS,
     MAT_GAIN, MAT_LERP_A, MAT_LERP_B, MAT_PERIOD,
 };
+use crate::wheel::tag_blend::{blend, Material};
 
 /// The physics definition (`g_1659b6c`); NGP skips the blend while it is 0.
 const PHYSICS_DEF: u32 = 0x0165_9b6c;

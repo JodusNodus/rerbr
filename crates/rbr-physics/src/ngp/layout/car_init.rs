@@ -9,10 +9,10 @@
 //! listener unlinks (`0x10042940`), the idle table's shared count (`0x101767ec`; nothing in the step reads it) and the
 //! game object's two words.
 
-use crate::mem::Mem;
 use crate::car_body::atmosphere::atmosphere;
-use crate::engine_driveline::diff::{diff_types, drive_type};
 use crate::car_body::ffb_curve as ffb;
+use crate::engine_driveline::diff::{diff_types, drive_type};
+use crate::mem::Mem;
 use rbr_formats::ngp::Tables;
 
 const FILE_BASE: u32 = 0x1000_0000;

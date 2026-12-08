@@ -13,13 +13,13 @@ use super::engine_objects::{EngineObjects, EngineOptions, EngineOwn, EngineState
 
 use crate::engine_driveline::store::EngineStore;
 use crate::engine_driveline::{engine, sim};
+use crate::fpu;
 use crate::math::le_or_unordered;
 use crate::ntweak::DIRTY;
 use crate::physics_core::layout::{PHYSICS_GLOBAL, SIGNAL_MANAGER};
 use crate::spring_damper::store::DamperBlocks;
 use crate::spring_damper::{self, BlendTerms, UpdateTerms, WeightedValue};
 use crate::store::Raw;
-use crate::fpu;
 
 /// `Sim8E20`'s cycle factor (0x73b6f4): 20.371832.
 const CYCLE_FACTOR: f32 = 20.371_832;

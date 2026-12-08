@@ -36,10 +36,13 @@ use rbr_physics::entities;
 use rbr_physics::load::{self, car_grids, layout as load_layout, Registry};
 use rbr_physics::math::trig;
 use rbr_physics::mem::{Mem, Pages};
-use rbr_physics::{ngp::layout::{car_init, runtime}, stage::layout::{collision_copies, stage_init}};
 use rbr_physics::physics_core::layout as physics;
 use rbr_physics::physics_core::layout::physics_object::def_new_physics;
 use rbr_physics::stage::layout as stage;
+use rbr_physics::{
+    ngp::layout::{car_init, runtime},
+    stage::layout::{collision_copies, stage_init},
+};
 use rbr_school::{Bank, Lesson, SchoolRun};
 use rbr_session::{Course, EndRule, LapRules};
 use rbr_step::runner::Runner;
