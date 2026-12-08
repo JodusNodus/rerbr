@@ -1,14 +1,14 @@
 //! NGP's atmosphere and downforce updates, and the drag factor.
 
-use rbr_physics::car_body::layout::slot as car_slot;
 use super::read_car;
-use crate::ngp::{at, FILE_BASE};
 use crate::ngp::data_f32;
+use crate::ngp::{at, FILE_BASE};
 use crate::rigid_body::{set_solid_word, solid_f32};
 use crate::{Ctx, Decline, Host, Regs, Return};
-use rbr_physics::car_body::store::CarStore;
 use rbr_physics::car_body::atmosphere::atmosphere;
 use rbr_physics::car_body::downforce::{downforce, DownforceIn, Path};
+use rbr_physics::car_body::layout::slot as car_slot;
+use rbr_physics::car_body::store::CarStore;
 use rbr_physics::mem::Mem;
 
 /// The words `0x1004b5a0` stores, in [`rbr_physics::car_body::atmosphere::Atmosphere`]'s order.

@@ -9,9 +9,9 @@ use rbr_physics::mem::Mem;
 use super::{on_drive_in, on_engine};
 use crate::{Ctx, Decline, Host, Regs, Return};
 
-use crate::ngp::{at, WALL_CLOCK};
-use crate::ngp::f;
 use crate::car_body::apply_atmosphere;
+use crate::ngp::f;
+use crate::ngp::{at, WALL_CLOCK};
 
 /// NGP's starter, the rewrite of `CDrive::M6C90` that `Step1E0` calls at `0x50a25c`.
 pub(crate) const STARTER: u32 = 0x1004_56c0;

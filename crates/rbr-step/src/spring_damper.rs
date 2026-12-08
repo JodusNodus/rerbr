@@ -4,8 +4,8 @@
 //! no caller reads, given as 0.
 
 use rbr_physics::spring_damper as sd;
-use rbr_physics::spring_damper::layout::{self, StrutView};
 use rbr_physics::spring_damper::layout as damper_layout;
+use rbr_physics::spring_damper::layout::{self, StrutView};
 use rbr_physics::spring_damper::store::StrutStore;
 use rbr_physics::spring_damper::strut::StrutId;
 use rbr_physics::spring_damper::suspension::{self, Environment};

@@ -4,23 +4,22 @@
 
 mod address;
 mod calls;
-mod steps;
 
 pub(crate) use calls::Call;
 
-pub(crate) use address::{at, FILE_BASE, WALL_CLOCK};
-pub use address::{base_in, file, file_at, original_for, set_wall_clock, Scope};
 use crate::car_body::{atmosphere_update, downforce_update};
 use crate::engine_driveline::{
     axle_worker, curve_term_binding, drive_line_sample, drive_wrapper, engine_wrapper, starter_binding, wheel_latch,
     wheel_slip_value, CURVE_TERM, ENGINE_WRAPPER, STARTER,
 };
 use crate::{Binding, Ctx};
+pub(crate) use address::{at, FILE_BASE, WALL_CLOCK};
+pub use address::{base_in, file, file_at, original_for, set_wall_clock, Scope};
 
+use crate::spring_damper::{damper_solve, spring_step};
+use crate::stage::sample_slot;
 use crate::tyre::{compute_outputs, convection, damper_step1, damper_step1_scratch, damper_step2, step_wrapper};
 use crate::wheel::tag_blend;
-use crate::spring_damper::{damper_solve, spring_step};
-use steps::sample_slot;
 
 /// The pointer to NGP's settings object (`0x10013cd0` returns `*(*10174bb0)`).
 pub(crate) const SETTINGS: u32 = 0x1017_4bb0;

@@ -80,7 +80,13 @@ standalone has no branch on NGP's presence either (the boot fails without NGP). 
 Where NGP's parts live (moves only, no logic change): `spring_damper::bump_stop` (bump rubber, rebound scale,
 latch); `tyre::{heat_transfer, inclination, end_slips, step_scale}`; `engine_driveline::{brake, drive_wheels,
 axle, diff, starter, engine_output, line_search}`; `car_body::{atmosphere, downforce, ffb_curve}`;
-`wheel::tag_blend`; `stage::{material, layout::{material, init}}`. What remains in the two `ngp` modules:
+`wheel::tag_blend`; `stage::{material, layout::{material, init}}`. The step's NGP bindings live with the
+subsystem that holds the physics they call: `spring_damper` (spring and damper wrappers, `damper_step` tuning),
+`tyre` (heat bindings, thermal words, step wrapper, end slips), `engine_driveline::drive_wrapper` (drive wrapper,
+axle worker, wheel leaves, curve term, drive line sample, clutch/split/engine tuning) and `::engine_output`
+(starter, engine wrapper) plus `::brake_scale`, `car_body::aero` (atmosphere/downforce updates, drag factor) and
+`::damage_ops` (damage tuning) plus `::aero_model` and crate-level `models`, `wheel::tuning`, `vcu::vcu_tuning`,
+`stage::sample_slot`. What remains in the two `ngp` modules:
 `rbr-physics`: `sign`, `layout::car_init`, `layout::runtime` (plus `layout::drive_line`, whose move collides with
 1.02's `drive_line::point_at` re-export and awaits a decision); `rbr-step`: NGP.dll's addresses, `Call`, the
 binding table.

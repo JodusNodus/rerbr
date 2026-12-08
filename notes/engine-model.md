@@ -561,7 +561,7 @@ game").
   0.32 / 0.24 (8-70 % over); the whole torque on the file's aero and loss 0.59 / 0.50 / 0.43 / 0.34 / 0.27 (19-86 %
   over). Both experimental profiles take the aero `wings+downforce` (`notes/tyre-model.md`, "The experimental profiles'
   aero") and, on a four-wheel-drive car, a 17 % loss in place of its file's smaller `DriveTrainLoss_NGP`
-  (`Profile::drive_loss`, `rbr_step::ngp::drive_loss`: NGP's loss, on the positive drive gain only, so not with the
+  (`Profile::drive_loss`, `rbr_step::models::Models::drive_loss`: NGP's loss, on the positive drive gain only, so not with the
   throttle shut; the installed 4WD files all carry 12, the 2WD ones 8-10 and keep them, no telemetry of one). At the
   wheels a 4WD car is then 1 % under ngp's (0.83 against 0.88 / 1.05), a 2WD car 5 % over. `experimental`: 0.55 / 0.44 /
   0.34 / 0.25 / 0.16 g (8-16 % over), the fit's wheel power 237-246 kW at 6000-7500 rpm (the real 221-234), the start to

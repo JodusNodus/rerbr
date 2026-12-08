@@ -10,7 +10,6 @@
 //! with `Outside` leaves the tyre as it was, so the original runs.
 
 use rbr_physics::car_body::layout::slot as car_slot;
-use rbr_physics::wheel::layout::slot as wheel_slot;
 use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::layout::signal_emit;
 use rbr_physics::tyre::end_slips as outputs;
@@ -21,6 +20,7 @@ use rbr_physics::tyre::layout::{
 };
 use rbr_physics::tyre::step_scale::{self as step_wrapper, SurfaceHeatPercent};
 use rbr_physics::tyre::tyres::{Tyre, TyreId};
+use rbr_physics::wheel::layout::slot as wheel_slot;
 
 use crate::ngp::{at, data_f32, SETTINGS};
 use crate::{Binding, Ctx, Decline, Host, Regs, Return, SignalCallees};

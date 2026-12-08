@@ -30,8 +30,8 @@ mod tuning;
 use crate::entities::Op;
 use crate::runner::TYRE_PARTICLES_EMIT;
 pub use step::wheel_step;
-pub(crate) use tuning::{probe_tuning, step_slip, tag_blend, wheel_tuning};
 use step::{finish, ground_probe, refresh, update_strut};
+pub(crate) use tuning::{probe_tuning, step_slip, tag_blend, wheel_tuning};
 
 pub const E43VF5C: u32 = 0x539a90; // CWheel::E43Vf5C: the car's slots 28 and 29, then the clears
 pub const E43VF58: u32 = 0x539a20; // CWheel::E43Vf58 (Hook): the wheel's slot 96, in its profiler scope
