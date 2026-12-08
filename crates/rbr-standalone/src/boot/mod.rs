@@ -397,6 +397,7 @@ const DAMAGE_SLOTS: u32 = 0x10;
 /// The stack: the control payload at its bottom, `StepForward`'s return slot near its top.
 const STACK_LO: u32 = 0x0010_0000;
 const STACK_HI: u32 = 0x0020_0000;
+pub(crate) const STACK: std::ops::Range<u32> = STACK_LO..STACK_HI;
 const STEP_SLOT: u32 = STACK_HI - 0x1000;
 /// `CCar::UpdateA720` (0x4ea720).
 const UPDATE_A720: u32 = 0x004E_A720;
@@ -784,7 +785,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
 
     // The stack.
     mem.map(STACK_LO, &vec![0; (STACK_HI - STACK_LO) as usize]);
-    rbr_physics::mem::frame_reads::start(STACK_LO..STACK_HI);
+    rbr_physics::mem::frame_reads::start(STACK);
     built.push(("boot heap bytes", u64::from(heap.next.get() - HEAP_BASE)));
     Ok(Image {
         regions: pages.regions(),

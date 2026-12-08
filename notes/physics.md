@@ -312,6 +312,10 @@ Evidence for every row: drive2 attempt 5 held (84084/84084), the poison build (a
   held across steps) and the drive with every aid on ([verification.md](verification.md#drives-and-the-gate-matrix)).
 - `scripts/physics-burndown.py`: per module, the frame slots, image accesses, stack-pointer arguments, calls by
   address and bindings left (2026-12-08: 174 / 2907 / 512 / 329 / 458); `--against FILE` fails when a count grows.
+- `scripts/same-image.py BASE_BIN NEW_BIN [--steps N] [--physics NAME]`: for a change that must not change
+  behaviour, whether two builds leave the same image after every step of a drive (every word outside the stack, held
+  state lowered; `RBR_IMAGE_HASH`), and the words of the first step that differs. 3000 steps of both take 35 s; a
+  build against itself is the same.
 - `scripts/frame-reads.py` on a `frame-reads` build's dump (`--features rbr-physics/frame-reads`,
   `RBR_FRAME_READS=FILE`, `RBR_FRAME_READS_OWNERS=ADDR,...`): who writes and reads each word of a binding's stack
   frame, by native call path, and for a read where its value came from (`stale`: no write of this run). The map for

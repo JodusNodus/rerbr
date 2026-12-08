@@ -197,6 +197,17 @@ impl Pages {
         self.flat.epoch.fetch_add(1, Ordering::Relaxed)
     }
 
+    /// The pages something wrote after `epoch` ended, ascending (after epoch 0: every mapped page).
+    pub fn pages_written_after(&self, epoch: u64) -> impl Iterator<Item = u32> + '_ {
+        let pages = (0..PAGES).map(|p| (p as u32).wrapping_mul(PAGE));
+        pages.filter(move |&at| self.mark(at).load(Ordering::Relaxed) > epoch)
+    }
+
+    /// The words of the page at `at`.
+    pub fn page_words(&self, at: u32) -> impl Iterator<Item = u32> + '_ {
+        (0..PAGE / 4).map(move |k| self.cell((at & !(PAGE - 1)) + 4 * k).load(Ordering::Relaxed))
+    }
+
     /// Whether something wrote the page holding `at` after `epoch` ended ([`Pages::end_epoch`]).
     #[inline]
     pub fn written_after(&self, at: u32, epoch: u64) -> bool {

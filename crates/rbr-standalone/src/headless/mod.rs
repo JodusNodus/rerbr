@@ -31,6 +31,7 @@ use crate::boot;
 use crate::physics::{boot_playback, chain, fit_physics, load_substeps, run_guarded, sample, why, Runner, DT};
 use crate::stage::StageData;
 
+mod image_hash;
 mod report;
 pub(crate) mod steer;
 mod trace;
@@ -234,6 +235,7 @@ pub fn run(
         fit_physics(&playback, profile, car)?;
     }
     let mut trace_out = hooks.trace_out.map(Trace::create).transpose()?;
+    let mut image_hash = image_hash::ImageHash::from_env(crate::boot::STACK)?;
     let mut steer_log =
         hooks.steer_breakdown.map(|p| steer::SteerLog::create(p, image_dt.unwrap_or(DT))).transpose()?;
     playback.runner.keep_steer_torques = steer_log.is_some();
@@ -420,6 +422,9 @@ pub fn run(
             out.control_diff.get_or_insert((frame.pre, word));
         }
         let mem = playback.runner.image();
+        if let Some(hash) = &mut image_hash {
+            hash.step(mem)?;
+        }
         if out.keeper_diff.is_none() {
             out.keeper_diff = keeper_difference(&game, mem).map(|d| (Some(frame.pre), d));
         }
