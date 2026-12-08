@@ -9,10 +9,11 @@ use crate::mem::Mem;
 use crate::stage;
 
 /// The calls `CollideInit` makes, each at its callee's entry stack pointer `sp` (the original's pushes), with `this`
-/// first. The vectors are in the original's frame.
+/// first. The vectors are in the original's frame. The impl holds the frame base `s`
+/// (`((entry - 4) & !0xF) - 0x860`), which places each call at the original's depth.
 pub trait CollideHost {
-    /// `NTweak::CE36SubBlock::Init` (0x4f3e80) on the block.
-    fn init_block(&mut self, sp: u32, block: u32);
+    /// `NTweak::CE36SubBlock::Init` (0x4f3e80) on the frame's query words (`+0x90`).
+    fn init_block(&mut self);
     /// bodyA's slot 0x120 (`CEntity::Vf120`): fills the two gate boxes `a` and `b`.
     fn gate_boxes(&mut self, sp: u32, body: u32, a: u32, b: u32);
     /// The host's segment gate (0x4ff070) on `(a, b, 0)`. Non-zero when it passes.
@@ -173,7 +174,7 @@ pub fn collide_init(host: &mut impl CollideHost, mem: &mut Mem, this: u32, body:
     let grid = f.at(CollideFrame::GRID);
     let (point, out) = (f.at(CollideFrame::POINT), f.at(CollideFrame::OUT));
     let (gate_a, gate_b) = (f.at(CollideFrame::GATE_A), f.at(CollideFrame::GATE_B));
-    host.init_block(s - 4, f.at(CollideFrame::WORDS));
+    host.init_block();
     host.gate_boxes(s - 0xC, body, gate_a, gate_b);
     if host.segment_gate(s - 0x10, collide_host(mem), gate_a, gate_b) == 0 {
         return 0;

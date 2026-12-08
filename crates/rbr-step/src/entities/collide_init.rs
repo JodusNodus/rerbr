@@ -32,8 +32,9 @@ impl CollideCalls<'_> {
 }
 
 impl CollideHost for CollideCalls<'_> {
-    fn init_block(&mut self, _sp: u32, block: u32) {
-        crate::car_body::init_sub_block(self.host, &mut self.mem, block);
+    fn init_block(&mut self) {
+        // The frame's query words at `+0x90` (the port's `WORDS`).
+        crate::car_body::init_sub_block(self.host, &mut self.mem, self.s + 0x90);
     }
 
     fn gate_boxes(&mut self, sp: u32, body: u32, a: u32, b: u32) {
