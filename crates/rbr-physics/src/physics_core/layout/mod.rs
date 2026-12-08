@@ -13,6 +13,8 @@ pub mod mounted_ctor;
 pub mod mounted_pose;
 pub mod setup;
 
+pub mod awake;
+
 pub mod contact_walk;
 pub mod detect_calls;
 pub mod detector_hosts;
@@ -46,6 +48,7 @@ pub use globals::{
     ZERO_VEC4,
 };
 pub(crate) use globals::{COLLISION_GLOBAL, SIGNAL_MANAGER};
+pub use awake::{awake_bodies, AwakeBody, INTERACTIVE_HANDLE_BASE};
 pub use lists::{
     conn_owner, copy_vec4, emit_traps, f32, link_next, list_head, mounted_state, push_item, register_entity, set_f32,
     set_mounted_state, set_signal_guard, set_word, signal_count_at, signal_guard, signal_overflow, signal_slot,

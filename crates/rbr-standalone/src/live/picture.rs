@@ -10,8 +10,6 @@ use rbr_gameplay::markers::{self, MarkerEvent, MarkerTicker, PaceCallout, FIRED}
 use rbr_gameplay::race_clock::RaceClock;
 use rbr_gameplay::result::Outcome;
 use rbr_physics::mem::Mem;
-use rbr_physics::physics_core::layout as physics_layout;
-use rbr_physics::rigid_body::layout::Body;
 use rbr_physics::spring_damper::DamperSignal;
 use rbr_recording::damage::{self, Damage};
 use rbr_recording::dash::{Dash, StackKey};
@@ -45,10 +43,6 @@ const CAR_LIGHTS: u32 = 0x838;
 /// option block.
 pub(super) const CAR_DRIVELINE_PARAMETER: u32 = 0x17c;
 const ENGINE_OPTIONS: u32 = 0x48;
-const INTERACTIVE_HANDLE_BASE: u32 = 0x9c40;
-/// `CHingedRigidBody::SimFD00` and `CMountedRigidBody::StepBig` clear a detached body's parent (`BODY_PARENT`,
-/// `rbr-physics` `entities::layout`).
-const BODY_PARENT: u32 = 0x44;
 
 #[derive(Clone, Copy)]
 pub struct ActiveInteractivePose {
@@ -140,7 +134,6 @@ impl Picture {
         dampers: ([[u32; DAMPER_WORDS]; 4], [f32; 4]),
         engine: Option<rbr_engine::Telemetry>,
     ) -> Self {
-        let mem = runner.image();
         let hud = Hud {
             gear: hud_gear(runner),
             engine_speed: rbr_step::read::hud_engine_speed(runner),
@@ -154,7 +147,7 @@ impl Picture {
             damage: damage.to_bytes(),
             tyres: particles::record(tyres),
             events: particles::events_record(&[]),
-            detached: detached_parts(mem, detach),
+            detached: detached_parts(&rbr_step::read::detached_poses(runner, detach)),
             doors: door_angles(&rbr_step::read::door_angles(runner)),
             splits: splits.to_bytes(),
             steering: Steering {
@@ -162,7 +155,7 @@ impl Picture {
                 surface: Some(rbr_step::read::surface_index(runner)),
             }
             .to_bytes(),
-            scenery: active_interactive_poses(mem, interactive_handle_end),
+            scenery: active_interactive_poses(&rbr_step::read::interactive_poses(runner, interactive_handle_end)),
             sound: {
                 let mut sound = rbr_step::read::sound_record(runner, dampers);
                 if let Some(model) = engine {
@@ -413,64 +406,24 @@ pub fn callouts(events: &[MarkerEvent], markers: &MarkerTicker) -> Vec<Callout> 
         .collect()
 }
 
-/// The bodies of `CPhysics::CState`'s +0x450 list, in list order: the already-stepped awake solids.
-pub fn awake_nodes(mem: &Mem) -> Vec<u32> {
-    let physics = physics_layout::physics_global(mem);
-    if physics == 0 {
-        return Vec::new();
-    }
-    let state = physics_layout::state_of(mem, physics);
-    if state == 0 {
-        return Vec::new();
-    }
-    let list = physics_layout::entity_list(state, false, true, false);
-    let mut node = mem.u32(list);
-    let count = mem.u32(list + 8).min(100_000);
-    let mut nodes = Vec::new();
-    for _ in 0..count {
-        if node == 0 {
-            break;
-        }
-        nodes.push(node);
-        node = mem.u32(node + 0x10);
-    }
-    nodes
-}
-
-/// Reads the already-stepped awake solids from `CPhysics::CState`'s +0x450 list. `CSolid::Vf28`
-/// sends the same key, position (+0x140) and orientation (+0x100) in `CSigSolidGeneralState`.
-pub fn active_interactive_poses(mem: &Mem, handle_end: u32) -> Vec<ActiveInteractivePose> {
-    awake_nodes(mem)
-        .into_iter()
-        .filter_map(|node| {
-            let body = Body::load(mem, node);
-            (body.is_active != 0 && (INTERACTIVE_HANDLE_BASE..handle_end).contains(&body.state_owner)).then_some(
-                ActiveInteractivePose {
-                    handle: body.state_owner,
-                    position: [body.position.x, body.position.y, body.position.z],
-                    orientation: [body.orientation.x, body.orientation.y, body.orientation.z, body.orientation.w],
-                },
-            )
+/// The awake interactive poses for SCN1 from [`rbr_step::read::interactive_poses`]
+/// (already filtered to the interactive handle range): their handles with positions and orientations.
+pub fn active_interactive_poses(poses: &[rbr_step::read::InteractivePose]) -> Vec<ActiveInteractivePose> {
+    poses
+        .iter()
+        .map(|pose| ActiveInteractivePose {
+            handle: pose.handle,
+            position: pose.position,
+            orientation: pose.orientation,
         })
         .collect()
 }
 
-/// The detached car parts that are awake (`rbr_recording::detach`): the awake bodies whose animation object is a
-/// detachable part's handle (`detach`, from the boot) and whose parent is cleared.
-pub fn detached_parts(mem: &Mem, detach: &[(u32, u32)]) -> Vec<u8> {
-    let poses: Vec<PartPose> = awake_nodes(mem)
-        .into_iter()
-        .filter_map(|node| {
-            let body = Body::load(mem, node);
-            let &(_, part) = detach.iter().find(|(handle, _)| *handle == body.state_owner)?;
-            (body.is_active != 0 && mem.u32(node + BODY_PARENT) == 0).then_some(PartPose {
-                part,
-                position: [body.position.x, body.position.y, body.position.z],
-                orientation: [body.orientation.x, body.orientation.y, body.orientation.z, body.orientation.w],
-            })
-        })
-        .collect();
-    detach::to_bytes(&poses)
+/// The detached car parts that are awake (`rbr_recording::detach`) from
+/// [`rbr_step::read::detached_poses`] (already filtered to awake, parentless
+/// bodies whose handle is detachable): their DET1 bytes.
+pub fn detached_parts(poses: &[PartPose]) -> Vec<u8> {
+    detach::to_bytes(poses)
 }
 
 /// The doors' hinge angles (`rbr_recording::detach::DOR1`) from [`rbr_step::read::door_angles`]:
