@@ -168,7 +168,7 @@ impl Cover {
     pub fn shade_roadside(&mut self, cover: &dyn Fn(f64, f64) -> f32) {
         let (w, strip) = (self.size[0], self.strip_distance());
         for (i, &d) in strip.iter().enumerate() {
-            if d > 0. && f64::from(d) <= crate::sward::REACH {
+            if d > 0. && f64::from(d) <= HERB_REACH {
                 let at =
                     [self.corner[0] + ((i % w) as f64 + 0.5) * TEXEL, self.corner[1] + ((i / w) as f64 + 0.5) * TEXEL];
                 self.shade[i] = cover(at[0], at[1]);
@@ -570,7 +570,14 @@ fn fine_share(from: f32, sward: Sward, wander: f32) -> u8 {
 const SHADED: (f32, f32) = (0.25, 0.75);
 /// The woods' herb layer beside the road: the crown cover from which it grows, the patch noise it grows over (about
 /// two thirds of the floor) and its class (two thirds fine sward: the tall tufts' straw seed heads read as a hay meadow under the trees).
-const WOOD_HERBS: (f32, f32, u8) = (0.5, 0.42, 170);
+///
+/// The user, 7 and 8 Dec 2026 (Theux 1.36, 2.02, 3.05, 3.85 km): "more ground cover": with the patches over two thirds of
+/// the floor (0.42) to 8 m of the lane the wood beside it still read as bare litter (Street View, route 2045 m: green to
+/// the trunks and beyond). Now over nine tenths of it, to [`HERB_REACH`], and from a crown cover of 0.2: under thin
+/// conifers (0.2 to 0.5) neither the sward nor the herbs grew and the litter lay bare.
+const WOOD_HERBS: (f32, f32, u8) = (0.2, 0.3, 170);
+/// Metres from the paved strip the woods' crown cover is taken over, and so the herb layer grows.
+const HERB_REACH: f64 = 20.;
 /// The herb layer's own green for the tint map (display colour): the picture has litter there, no grass to take it from.
 const WOOD_HERB_COLOUR: [f32; 3] = [52., 84., 30.];
 /// The class of a hand stretch's tall texel beside the paved strip, which the renderer's grass on the strip's edge takes:
@@ -1429,7 +1436,7 @@ mod tests {
         let herbs = |v: u8| v == 0 || v == WOOD_HERBS.2;
         assert!((0..20).all(|x| (4..19).all(|y| herbs(at(x, y))) && at(x, 21) == 0), "fine sward under the crowns");
         let grown = (0..20).flat_map(|x| (4..19).map(move |y| (x, y))).filter(|&(x, y)| at(x, y) != 0).count();
-        assert!((60..260).contains(&grown), "herb patches over part of the floor: {grown} of 300");
+        assert!((60..295).contains(&grown), "herb patches over most of the floor: {grown} of 300");
         assert!((20..40).all(|x| (4..19).all(|y| at(x, y) >= 180)), "the open pasture keeps its sward");
         assert!((0..20).all(|x| (23..36).all(|y| at(x, y) != 0)), "the rank band keeps its grass");
     }

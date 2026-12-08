@@ -1133,6 +1133,10 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   "driveways don't all connect well"). Only a run that leaves the road counts.
 - The stage's own way is no track (`tracks::BESIDE`): a run that stays within 4 m of the paved edge is not drawn; where
   the way the stage follows lies off the paved strip it drew as slabs of gravel along the road (Theux route 1176 m and 1249 m).
+- Woods' herb layer wider (`meadow::WOOD_HERBS` 0.2 / 0.3, `HERB_REACH` 20 m; was crown cover 0.5, patches 0.42, 8 m): the
+  floor beside the lane read as bare litter where Street View is green to the trunks (Theux route 1365, 2045, 3050 m; the
+  user, 7 and 8 Dec 2026: "more ground cover"). Frame time of the wider layer not measured. Theux's hand verge `none` on
+  2032-2078 removed for the same notes.
 - Side roads (`osmroads::stubs`, `sideroads`): a drivable way within 12 m of the line leaving it at over 30° or gaining 10 m on it over 20 m, at each end of every stretch it runs on the road (a road the route follows and turns off goes on as a side road: Theux 3322, 3720, 4023); private ways are drawn except untagged private `service`; the first metre lies half the ribbon's lift low (the whole lift left a grass band at the join); tracks start 0.5 m inside the paved edge (`tracks::INSIDE`); hedges, walls and fences open 0.6 m either side of a drive, track or side road crossing them at over 60° (`barriers::open_at`), trees and hedge shrubs on them dropped; width from the tag,
   else the LiDAR strips beyond the mouth, else by class (secondary 6, tertiary 5, unclassified/residential 4.5, service 3.5, track
   3 m). Collision on the first 45 m (`SideRoad::solid`, road id), drawn to `DRAWN_REACH` 152 m / `DRAWN_LENGTH` 260 m, narrowing
