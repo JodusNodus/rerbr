@@ -188,7 +188,10 @@ pub fn wheel_step<S: WheelStore>(
         z: mem.solid_f32(this + MATRIX_ROW_1 + 8),
         w: f32::from_bits(mem.u32(f + 0x6C)),
     };
-    calls.world_compose(car, this).store(mem, f + 0x80);
+    calls.world_compose(car, this);
+    // Slice B3: the impl's return values already sit at the scratch outs (same addresses, same `esp`), so the
+    // physics store-backs are redundant copies of the same words; drop them. The frame readers all still see the
+    // impl-written words.
     let g = mem.u32(ROOT_IDENTITY);
     car_walk(mem, calls, car, row2_copy, g, f + 0x150);
     car_walk(mem, calls, car, mem.solid_vec4(this + AXLE), g, this + WORLD_AXLE);
@@ -204,14 +207,7 @@ pub fn wheel_step<S: WheelStore>(
     let world = mem.u32(car_layout::WORLD);
     let probe_flags = mem.u32(world + WORLD_DEF);
     let (reaction, sticking, damage_t);
-    let ground = if mem.u32(probe_flags + DEF_FLAGS) & FLAG_PROBE != 0 {
-        let probe = calls.ground_probe(this);
-        probe.point.store(mem, f + 0x130);
-        probe.normal.store(mem, f + 0x140);
-        probe.hit
-    } else {
-        0
-    };
+    let ground = if mem.u32(probe_flags + DEF_FLAGS) & FLAG_PROBE != 0 { calls.ground_probe(this).hit } else { 0 };
     if ground != 0 {
         (reaction, sticking, damage_t) = ground_contact(mem, calls, this, dt, f, car, row1_copy);
     } else {
@@ -247,7 +243,7 @@ fn ground_contact<S: WheelStore>(
     row1_copy: Vec4,
 ) -> (f32, f32, f32) {
     mem.set(this, slot::on_ground, 1);
-    calls.to_world(car, this).store(mem, f + 0x1C0);
+    calls.to_world(car, this);
     let g = mem.u32(ROOT_IDENTITY);
     car_walk(mem, calls, car, mem.solid_vec4(this + HUB_POSITION), g, f + 0xA0);
     // `cross` writes three lanes and leaves the fourth of its destination as it was.
@@ -296,10 +292,7 @@ fn ground_contact<S: WheelStore>(
     mem.set_f32(f + 0x270, 0.0);
     let ground_body = mem.get(this, slot::ground_body);
     if ground_body != 0 {
-        let ground_vel = calls.point_velocity(ground_body, Vec4::load(mem, f + 0x130));
-        mem.set_f32(f + 0x1D0, ground_vel.x);
-        mem.set_f32(f + 0x1D4, ground_vel.y);
-        mem.set_f32(f + 0x1D8, ground_vel.z);
+        calls.point_velocity(ground_body, Vec4::load(mem, f + 0x130));
         for k in 0..3 {
             let v = mem.f32(this + HUB_VELOCITY + 4 * k) - mem.f32(f + 0x1D0 + 4 * k);
             mem.set_f32(f + 0x180 + 4 * k, v);
@@ -333,7 +326,7 @@ fn ground_contact<S: WheelStore>(
     if let Some(block) = &out.block {
         crate::tyre::layout::store_output_block(mem.mem_mut(), f + 0x1E0, block);
     }
-    calls.edge_forces(this, Vec4::load(mem, f + 0x1B0), Vec4::load(mem, f + 0x1A0), reaction).store(mem, f + 0x1B0);
+    calls.edge_forces(this, Vec4::load(mem, f + 0x1B0), Vec4::load(mem, f + 0x1A0), reaction);
     mem.set_u32(f + 0x1E0, mem.u32(this + WHEEL_INDEX));
     Vec4::load(mem, f + 0x140).store(mem, f + 0x220); // `copy` takes four lanes.
     let tag_1 = mem.u32(this + LAST_TAG_1);
@@ -511,10 +504,7 @@ fn spring_and_slip<S: WheelStore>(
         let v = mem.f32(axle + 4 * k) * mem.f32(f + 0x38) + mem.f32(f + 0x40 + 4 * k);
         mem.set_f32(f + 0x40 + 4 * k, v);
     }
-    let spin = calls.spin_cross(this);
-    mem.set_f32(f + 0xF0, spin.x);
-    mem.set_f32(f + 0xF4, spin.y);
-    mem.set_f32(f + 0xF8, spin.z);
+    calls.spin_cross(this);
     let v = mem.f32(f + 0x50) + mem.f32(this + CAR_FORCE);
     let d0 = mem.f32(f + 0x40) - mem.f32(f + 0xF0);
     let d1 = mem.f32(f + 0x44) - mem.f32(f + 0xF4);
