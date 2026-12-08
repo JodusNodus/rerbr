@@ -9,7 +9,7 @@ use rbr_physics::entities::layout;
 use rbr_physics::entities::layout::DummyCalls;
 use rbr_physics::entities::slots::{self, FlagDispatch};
 use rbr_physics::entities::store::EntityStore;
-use rbr_physics::math::vec::clear_vec4;
+use rbr_physics::math::vec::{clear_vec4, Vec3};
 use rbr_physics::mem::Mem;
 
 use super::EXCLUSION_TEST;
@@ -110,31 +110,37 @@ pub(super) fn dummy_vf11c(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(0, 8))
 }
 
-/// The host calls of `CDummyObject::VfCC`: `FetchX` at its entry depth, and the hit handler, which the held
-/// span frame places.
+/// The host calls of `CDummyObject::VfCC`: `FetchX` at its entry depth, and the hit handler, which the held frame
+/// places. The frame is `FetchX`'s out words: `origin_a` at `+0x1c`, `origin_b` at `+0xc`, the fetch at `-0x10` and
+/// the build at `-0x8`.
 struct DummyCallsAt<'a> {
     host: &'a dyn Host,
     mem: Mem,
-    frame: layout::DummySpanFrame,
+    frame: u32,
+    origin: u32,
 }
 
 impl DummyCalls for DummyCallsAt<'_> {
-    fn fetch_x(&mut self, sp: u32, this: u32, out: u32, arg: u32) {
-        crate::entities::op(self.host, sp, this, Op::FetchX { out, arg });
+    fn dummy_origin(&mut self, this: u32, arg: u32) -> Vec3 {
+        // Alternate the two origin slots, as the original does: `a` into `+0x1c`, `b` into `+0xc`.
+        let out = self.origin;
+        self.origin = if out == self.frame + 0x1c { self.frame + 0xc } else { self.frame + 0x1c };
+        crate::entities::op(self.host, self.frame - 0x10, this, Op::FetchX { out, arg });
+        Vec3::load(&self.mem, out)
     }
 
     fn group_on_hit(&mut self, group: u32) {
-        super::e90::build(self.host, &mut self.mem, self.frame.hit_sp, group);
+        super::e90::build(self.host, &mut self.mem, self.frame - 0x8, group);
     }
 }
 
 /// thiscall `(a, b)`: `CDummyObject::VfCC` (0x6009b0), the overlap of the dummy's box with the span of the two origins.
-/// It returns 0 on every path. The original's frame is `FetchX`'s out words: `frame` is its base (see `layout`).
+/// It returns 0 on every path. The original's frame is `FetchX`'s out words: `frame` is its base.
 pub(super) fn dummy_vf_cc(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [a, b, ..] = r.stack;
     let frame = aligned_frame(r.esp).wrapping_sub(0x3c);
-    let mut calls = DummyCallsAt { host: ctx.host, mem: ctx.mem.clone(), frame: layout::dummy_span_frame(frame) };
-    layout::dummy_span_test(&mut ctx.mem, r.ecx, a, b, frame, &mut calls);
+    let mut calls = DummyCallsAt { host: ctx.host, mem: ctx.mem.clone(), frame, origin: frame + 0x1c };
+    layout::dummy_span_test(&mut ctx.mem, r.ecx, a, b, &mut calls);
     Ok(Return::void(0, 8))
 }
 

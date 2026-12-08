@@ -45,8 +45,7 @@ pub use detach::{
     MountedDetachCalls, PoseToWorldCalls,
 };
 pub use entity_slots::{
-    clear_bodies_detach_sp, dummy_span_frame, load_excluder, overlaps_box, penetration_response, zero_hook,
-    DummySpanFrame,
+    clear_bodies_detach_sp, load_excluder, overlaps_box, penetration_response, zero_hook,
 };
 pub use fence::{
     add_bend, add_fixed, add_particle, add_pin, add_spring, build_fence_group, build_fence_post, build_fence_span,
