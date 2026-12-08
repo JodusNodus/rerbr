@@ -65,12 +65,7 @@ pub trait EdgeProbeCalls {
 /// `CCar::Collide6000` (0x4e6000, thiscall, `ret 0xc`): the edge probe along `dir`, scaled to length 10 (cleared below
 /// 0.001), from the point (0, 0, 0.35) on the grid. Returns the grid's flags at +0x689 and +0x688 (in that order, the
 /// words for `c` and `b`), cleared on a hit, else two zeros.
-pub fn edge_probe<S: CarStore>(
-    mem: &mut S,
-    car: u32,
-    dir: Vec4,
-    calls: &mut impl EdgeProbeCalls,
-) -> [u32; 2] {
+pub fn edge_probe<S: CarStore>(mem: &mut S, car: u32, dir: Vec4, calls: &mut impl EdgeProbeCalls) -> [u32; 2] {
     let len = dir.length3();
     let scaled = if len <= 0.001 { Vec4::default() } else { dir.scale(10.0 / len) };
     let origin = Vec4 { z: 0.35, ..Vec4::default() };
@@ -255,22 +250,19 @@ pub fn refresh_edge<S: CarStore>(calls: &mut impl EdgeCalls, mem: &mut S, car: u
 /// The drive line's global (`g_1659184`): the table `CDriveLine::BlendB`, `LerpAt` and `Last` read.
 pub const DRIVE_LINE: u32 = 0x0165_9184;
 
-/// The vote `CCar::Sampler54A0` makes: the collision system's slot 0, `Vf00` on the two probes with the vote's
-/// output at `raw` (the caller's block: the vote writes past its first 16 bytes, which the motion probe reads at
-/// +0x34 and +0x38). The impl holds the sampler's frame and stages the probes in its slots.
+/// The vote `CCar::Sampler54A0` makes: the collision system's slot 0, `Vf00` on the two probes. The impl holds the
+/// sampler's frame, stages the probes in its slots and knows the caller's block the vote writes (the vote writes
+/// past its first 16 bytes, which the motion probe reads at +0x34 and +0x38).
 pub trait VoteCalls<S = Mem> {
-    /// `Vf00` on the probes with the vote's output at `raw`: nonzero on a hit.
-    fn vote(&mut self, mem: &mut S, up: Vec4, down: Vec4, raw: u32) -> u32;
+    /// `Vf00` on the probes: the first 16 bytes of the vote's output on a hit.
+    fn vote(&mut self, mem: &mut S, up: Vec4, down: Vec4) -> Option<Vec4>;
 }
 
-/// The calls `CCar::Vf98x` makes: the sampler's vote on the probe, the car's slot 97 (`S184`, 0x4e5270,
-/// `respawn_pose`) with the selected block and the sample, `CDrive::M6840` on the drive
-/// (`vcu::layout::set_commanded_gear`), and the car's slot 18 (`CSolid::E43Vf48`, the body's window start). The impl
-/// holds the countdown's frame: the sampler's probes enter its depths below the frame, the other calls at the
-/// original's.
-pub trait CountdownCalls<S = Mem> {
-    /// The sampler's vote on the probe: the hit's first 16 bytes on a hit.
-    fn vote(&mut self, mem: &mut S, probe: Vec4) -> Option<Vec4>;
+/// The calls `CCar::Vf98x` makes beside the sampler's vote: the car's slot 97 (`S184`, 0x4e5270, `respawn_pose`)
+/// with the selected block and the sample, `CDrive::M6840` on the drive (`vcu::layout::set_commanded_gear`), and the
+/// car's slot 18 (`CSolid::E43Vf48`, the body's window start). The impl holds the countdown's frame; the sampler's
+/// frame sits below it.
+pub trait CountdownCalls<S = Mem>: VoteCalls<S> {
     /// The car's slot 97 with the selected block and the sample.
     fn respawn_pose(&mut self, mem: &mut S, car: u32, sel: Vec4, sample: Vec4);
     /// `CDrive::M6840` on the drive with the value.
@@ -294,17 +286,20 @@ pub fn drive_line_sample(line: &impl StageStore, index: f32, w: f32) -> (Vec4, V
     (vec3(blend), vec3(tangent).normalize())
 }
 
-/// `CCar::Sampler54A0(a, b, c)` (0x4e54a0, `ret 0xc`) (name ours): votes on the probe at `a` lifted and dropped by
-/// 10 in its z lane, with `c` as the vote's output. On a hit `b` takes `c`'s first 16 bytes. `a`, `b` and `c` are the
-/// caller's addresses. Returns 1 on a hit, else 0.
-pub fn vote_probe<S: CarStore>(mem: &mut S, calls: &mut impl VoteCalls<S>, a: u32, b: u32, c: u32) -> u32 {
+/// `CCar::Sampler54A0` (0x4e54a0, `ret 0xc`) (name ours): votes on `probe` lifted and dropped by 10 in its z lane.
+/// The hit (the first 16 bytes of the vote's output) on a hit.
+pub fn vote_probe<S: CarStore>(mem: &mut S, calls: &mut impl VoteCalls<S>, probe: Vec4) -> Option<Vec4> {
+    calls.vote(mem, Vec4 { z: probe.z + 10.0, ..probe }, Vec4 { z: probe.z - 10.0, ..probe })
+}
+
+/// [`vote_probe`] as the motion probe calls it: the probe at `a` (the car's position, through the solids' store);
+/// on a hit `b` takes the hit. Returns 1 on a hit, else 0.
+pub fn vote_probe_at<S: CarStore>(mem: &mut S, calls: &mut impl VoteCalls<S>, a: u32, b: u32) -> u32 {
     let probe = solid_vec4(mem, a);
-    let up = Vec4 { z: probe.z + 10.0, ..probe };
-    let down = Vec4 { z: probe.z - 10.0, ..probe };
-    if calls.vote(mem, up, down, c) == 0 {
+    let Some(hit) = vote_probe(mem, calls, probe) else {
         return 0;
-    }
-    Vec4::load(mem, c).store(mem, b);
+    };
+    hit.store(mem, b);
     1
 }
 
@@ -331,7 +326,7 @@ pub fn run_countdown<S: CarStore>(
         let index = f32::from_bits(mem.drive_line_word(car));
         let (blend, tangent) = drive_line_sample(line, index, lane);
         let sample = tangent.scale(-1.0);
-        let sel = calls.vote(mem, blend).unwrap_or(blend);
+        let sel = vote_probe(mem, calls, blend).unwrap_or(blend);
         calls.respawn_pose(mem, car, sel, sample);
         calls.set_commanded_gear(mem, car + 0x4B0, 1);
         calls.start_window(mem, car);

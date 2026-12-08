@@ -85,16 +85,17 @@ struct Vf128xHost<'a> {
 impl layout::CarImpulseCalls for Vf128xHost<'_> {
     fn compose_frames(&mut self, entity: u32, a: u32, car: u32) -> Vec4 {
         let out = self.frame - IMPULSE_POINT_BELOW;
-        crate::entities::op(self.host, self.frame - IMPULSE_CALLS_SP_BELOW, entity, Op::ComposeA {
-            src: a,
-            o2: car,
-            out,
-        });
+        crate::entities::op(
+            self.host,
+            self.frame - IMPULSE_CALLS_SP_BELOW,
+            entity,
+            Op::ComposeA { src: a, o2: car, out },
+        );
         Vec4::load(&self.mem, out)
     }
 
     fn edge_probe(&mut self, car: u32, point: Vec4) -> [u32; 2] {
-        collide6000_value(self.host, &mut self.mem, self.frame - IMPULSE_CALLS_SP_BELOW, car, point)
+        collide6000_at(self.host, &mut self.mem, self.frame - IMPULSE_CALLS_SP_BELOW, car, point)
     }
 
     fn solid_impulse(&mut self, car: u32, args: [u32; 8]) {
@@ -113,7 +114,7 @@ pub(super) fn clear480(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 pub(super) fn collide6000(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [a, b, c, ..] = r.stack;
     let dir = Vec4::load(&ctx.mem, a);
-    let [c_word, b_word] = collide6000_value(ctx.host, &mut ctx.mem, r.esp, r.ecx, dir);
+    let [c_word, b_word] = collide6000_body(ctx.host, &mut ctx.mem, r.esp, r.ecx, dir);
     ctx.mem.set_u32(c, c_word);
     ctx.mem.set_u32(b, b_word);
     Ok(Return::void(0, 0xc))
@@ -124,13 +125,12 @@ fn collide6000_body(host: &dyn Host, mem: &mut Mem, esp: u32, car: u32, dir: Vec
     layout::edge_probe(mem, car, dir, &mut calls)
 }
 
-/// `Collide6000` on `car` as the host's call at `sp`: enters its frame and runs the probe on `dir`, returning the
-/// words for `c` and `b`.
-fn collide6000_value(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, dir: Vec4) -> [u32; 2] {
+/// `Collide6000` on `car` as the host's call at `sp`: the probe on `dir`, the words for `c` and `b`. The call's three
+/// argument words (addresses in the caller's frame) are not written: the probe takes its values.
+fn collide6000_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, dir: Vec4) -> [u32; 2] {
     let esp = enter(host, mem, sp, &[]);
     collide6000_body(host, mem, esp, car, dir)
 }
-
 
 /// thiscall eight words, `ret 0x20`: matrix compose, collision probe and solid impulse dispatch.
 pub(super) fn vf128x(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
