@@ -1493,6 +1493,9 @@ fn street_props(
     };
     let mut specs = props::specs(&pi.nodes);
     specs.retain(|s| nearest(road, s.e, s.n).0 <= BARRIER_DRAW);
+    for s in &mut specs {
+        [s.e, s.n] = crate::osmroads::beside(input.side_roads, [s.e, s.n], props::CLEARANCE);
+    }
     for &(s, right) in &pi.chevrons {
         let Some(i) = (0..line.points.len())
             .filter(|&i| (line.at[i] + from - s).abs() < 2.5)
@@ -2707,6 +2710,17 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             let (q, (p, t)) = (r.points[r.points.len().min(12) - 1], road_line.sample(hi));
             let left = t[0] * (q[1] - p[1]) - t[1] * (q[0] - p[0]) >= 0.;
             verge::mute(&mut verge_stations, left, lo - r.width / 2. - 2., hi + r.width / 2. + 2.);
+        }
+        // Nor where a junction's own paved ground lies against the edge: past the mouth's few metres the stage road's
+        // fringe and soil ran on between the two asphalts as a dark seam (Theux route 1860 m, round the hairpin).
+        for st in &mut verge_stations {
+            for (k, extent) in [(0, st.left + 0.6), (1, -st.right - 0.6)] {
+                let p = [0, 1].map(|c| st.centre[c] + st.normal[c] * extent);
+                let paved = |r: &sideroads::Road| r.ground.as_ref().is_some_and(|g| g.covers(p[0], p[1]));
+                if stubs.by_road.iter().any(paved) {
+                    st.paint[k] = false;
+                }
+            }
         }
         for (left, a, b) in track_mouths(input.tracks, &road_line, &shift_line) {
             verge::mute(&mut verge_stations, left, a, b);

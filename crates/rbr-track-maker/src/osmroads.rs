@@ -461,6 +461,31 @@ pub struct SideRoad {
     pub follows: Option<[f64; 2]>,
 }
 
+/// `p` moved off `roads`: one standing within `clearance` m of a road's strip goes straight out to that distance from
+/// its edge, on the side it stands (the right of the road's direction for one on its middle). OSM maps a sign as a node
+/// of the way it belongs to: a village's board stood in the middle of its lane (Theux route 1860 m).
+pub fn beside(roads: &[SideRoad], p: [f64; 2], clearance: f64) -> [f64; 2] {
+    for r in roads {
+        let reach = r.width / 2. + clearance;
+        if crate::trees::outside(crate::trees::bounds(&r.points), p[0], p[1], reach) {
+            continue;
+        }
+        let nearest = r.points.windows(2).map(|w| {
+            let (v, u) = ([w[1][0] - w[0][0], w[1][1] - w[0][1]], [p[0] - w[0][0], p[1] - w[0][1]]);
+            let t = ((u[0] * v[0] + u[1] * v[1]) / (v[0] * v[0] + v[1] * v[1]).max(1e-12)).clamp(0., 1.);
+            let q = [w[0][0] + v[0] * t, w[0][1] + v[1] * t];
+            ((p[0] - q[0]).hypot(p[1] - q[1]), q, v)
+        });
+        let Some((d, q, v)) = nearest.min_by(|a, b| a.0.total_cmp(&b.0)) else { continue };
+        if d < reach {
+            let l = v[0].hypot(v[1]).max(1e-9);
+            let out = if d > 0.05 { [(p[0] - q[0]) / d, (p[1] - q[1]) / d] } else { [v[1] / l, -v[0] / l] };
+            return [q[0] + out[0] * reach, q[1] + out[1] * reach];
+        }
+    }
+    p
+}
+
 /// Narrowest a side road is drawn, metres, and the most its paved middle lies off OSM's centre line.
 const SIDE_NARROWEST: f64 = 2.5;
 const SIDE_SHIFT: f64 = 1.;

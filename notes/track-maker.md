@@ -1111,6 +1111,20 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   3682), from the paved strip's middle and at its width there, straight to its first point; no clip, no sunk start. The
   stage's paint stops there and the through road's own runs on. Left: a 0.3 m step of the lines and a tone seam at the
   takeover (Theux 3665).
+- A through road's rows start at the line's height where they start (45 m back along the stage road), not the mouth's: on a
+  slope the first row found no ground within 1.5 m and the road was silently not drawn (Theux 1740 and 1860 m, 10 %: the lane
+  running straight on at the hairpin; the user, 8 Dec 2026: "where is the road going straight?"). Over the stage ribbon its
+  triangles are split in sixteen with each new vertex on the surface (`sideroads::refine`): metre rows of five columns lay
+  as flat facets over the bend's twisted surface and `settle` raised them up to 0.3 m, slabs on the junction.
+- No verge (fringe, soil, paint) on a stage road edge that a junction's paved ground lies against (`Paved::covers` 0.6 m
+  outside the edge): the mouth's mute covers a few metres, and round a hairpin the fringe ran on as a dark seam.
+- OSM furniture is moved off side roads (`osmroads::beside`, to `props::CLEARANCE` from the strip): a sign is a node of its
+  way, and the village board at Theux 1860 m stood in the middle of the lane.
+- Did not work at Theux 1860 m (taken out): grading the side road's bed from the terrain before the stage road's levelling,
+  tying it to the strip's edge height for 4 m, and carrying the band's offset from the terrain (0.2 m at the apex: the
+  re-mesher smooths each column along the road) into the ground about the mouth. None changed the view; the seam seen was
+  the stage ribbon's fringe on the junction ground. Left there: the levelled terrain's ridge outside the apex under the
+  junction ground at the hedge's foot (`profile::level` carries the bank of the leg before the bend round it).
 - Main roads (`roadfit::mains_out`): stations on the look's centre-line arcs take the survey's first edge outside each fitted
   edge (to 14 m): the fit reaches 8 m and caps at 9, a two-lane road with hard strips came out one lane wide (Theux 3515-3707,
   888 stations). Edge lines sit 1.5 m in from 9 m of width.

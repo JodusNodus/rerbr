@@ -55,6 +55,8 @@ pub struct Road {
     pub centre: Line,
     pub shift: Line,
     pub from: f64,
+    /// The junction's paved ground from the survey ([`junction`]), drawn with the road.
+    pub ground: Option<Paved>,
 }
 
 /// The ribbons of `roads` on the surface `grid` (the stage's ground out to the drawn edge, and the road), `period` metres a
@@ -82,7 +84,6 @@ pub fn build(
             let (_, i) = crate::build::nearest(line, start[0], start[1]);
             line.points[i][2]
         };
-        let mut z = hint;
         let heading = {
             let (a, b) = (r.points[0], r.points[r.points.len().min(4) - 1]);
             let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
@@ -118,14 +119,18 @@ pub fn build(
             let s = (s + (s - s0).signum() * LEAD).clamp(0., line.length());
             let ((p, t), off) = (line.sample(s), middle.width_at(s));
             let l = t[0].hypot(t[1]).max(1e-9);
-            ([p[0] - t[1] / l * off, p[1] + t[0] / l * off], [p[0], p[1]], line.width_at(s))
+            ([p[0] - t[1] / l * off, p[1] + t[0] / l * off], [p[0], p[1]], line.width_at(s), p[2])
         });
+        // The rows start at the line's height where they start: a through road's first row lies up to 50 m back along
+        // the stage road, and on a slope the mouth's height is none of its ground's (the first row found no ground and
+        // the road was not drawn: the lane running straight on at the hairpin, Theux route 1860 m).
+        let mut z = through.map_or(hint, |t| t.3);
         let road_width = through.map_or(r.width, |t| t.2);
         let half = road_width / 2. + flare_most + r.shift.abs();
         // Rows behind the start, enough for each flank to reach the stage road's edge.
         let back: Vec<[f64; 2]> = if r.branch {
             Vec::new()
-        } else if let Some((f, _, _)) = through {
+        } else if let Some((f, _, _, _)) = through {
             // The road the line turns off is the junction's through road: it runs on from where the line was still
             // on it, over the stage road's ribbon (which bends away under it), straight to its own first point.
             let n = (start[0] - f[0]).hypot(start[1] - f[1]).ceil().max(1.) as usize;
@@ -172,6 +177,9 @@ pub fn build(
         let mut triangles = ribbon(&centre, &shift, grid, period);
         if !back.is_empty() && r.follows.is_none() {
             clip_start(&mut triangles, start, heading, line, grid);
+        }
+        if r.follows.is_some() {
+            triangles = refine(triangles, grid, over);
         }
         settle(&mut triangles, grid);
         if r.follows.is_some() {
@@ -249,6 +257,7 @@ pub fn build(
             from,
             centre,
             shift,
+            ground,
         });
     }
     out
@@ -534,6 +543,42 @@ fn clip_start(triangles: &mut [Triangle], start: [f64; 2], d: [f64; 2], line: &L
             *p = [q[0], q[1], z];
         }
     }
+}
+
+/// A through road's ribbon where it lies over the stage road's, in quarters of its triangles' sides, each new vertex on
+/// the surface under it. The stage road bends away under it and falls: metre rows of five columns lay as flat facets
+/// over that twisted surface, and [`settle`] raised them clear of it by up to 0.3 m, slabs standing on the junction
+/// (Theux route 1860 m, the lane running straight on at a hairpin on a 10 % slope).
+fn refine(triangles: Vec<Triangle>, grid: &Grid, over: &Grid) -> Vec<Triangle> {
+    let near = |g: &Grid, p: &[f64; 3]| g.ground(p[0], p[1], p[2]).map(|(h, _)| h).filter(|h| (h - p[2]).abs() < 0.5);
+    let split = |t: Triangle| {
+        let mid = |a: usize, b: usize| {
+            let mut p: [f64; 3] = std::array::from_fn(|k| (t.pos[a][k] + t.pos[b][k]) / 2.);
+            if let Some(z) = [near(grid, &p), near(over, &p)].into_iter().flatten().reduce(f64::max) {
+                p[2] = z + RIBBON_LIFT;
+            }
+            let uv = std::array::from_fn(|k| (t.uv[a][k] + t.uv[b][k]) / 2.);
+            let normal = std::array::from_fn(|k| (t.normal[a][k] + t.normal[b][k]) / 2.);
+            (p, uv, normal)
+        };
+        let corner = |i: usize| (t.pos[i], t.uv[i], t.normal[i]);
+        let (ab, bc, ca) = (mid(0, 1), mid(1, 2), mid(2, 0));
+        [[corner(0), ab, ca], [ab, corner(1), bc], [ca, bc, corner(2)], [ab, bc, ca]].map(|v| Triangle {
+            pos: v.map(|c| c.0),
+            uv: v.map(|c| c.1),
+            normal: v.map(|c| c.2),
+            ..t
+        })
+    };
+    triangles
+        .into_iter()
+        .flat_map(|t| {
+            if !t.pos.iter().any(|p| near(over, p).is_some()) {
+                return vec![t];
+            }
+            split(t).into_iter().flat_map(split).collect()
+        })
+        .collect()
 }
 
 /// Where the ground between a ribbon's vertices rises over the ribbon (a crease the five columns and the metre rows miss; at
