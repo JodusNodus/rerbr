@@ -237,6 +237,19 @@ const LANE: f64 = 1.5;
 /// shoulder of its fill.
 const BANK: f64 = 1.5;
 
+/// The terrain's crossfall a lane keeps whole, the share it keeps of what is over that, and the most it is built at. A
+/// lane on a hillside is cut into the bank and filled on the valley side, not laid on the slope: the LiDAR terrain
+/// over the middle 2 m (the bank's foot and the fill's shoulder in it) read 7 % at Theux route 3955 m and to 14 % near it,
+/// and the lane was built at that (the user, 8 Dec 2026: "road shouldn't be this angled, it should be a bit cut into the
+/// right bank").
+const FALL: (f64, f64, f64) = (0.03, 0.3, 0.06);
+
+/// The crossfall the road is built at where the terrain's is `fall` ([`FALL`]).
+fn eased(fall: f64) -> f64 {
+    let over = (fall.abs() - FALL.0).max(0.);
+    fall.signum() * (fall.abs() - over + over * FALL.1).min(FALL.2)
+}
+
 /// How far from a point `level(line, ground)` reads `ground`, metres: the Gaussian's span along the line, and the
 /// faded offset at both the point and the samples. Where two grounds agree within this of a point, their levelled
 /// heights there are the same.
@@ -278,7 +291,7 @@ pub fn level<'a>(
             let (p, t) = line.sample(i as f64 * LEVEL_STEP);
             let l = t[0].hypot(t[1]).max(1e-9);
             let at = |d: f64| ground(p[0] - t[1] / l * d, p[1] + t[0] / l * d);
-            Some((at(CORE)? - at(-CORE)?) / (2. * CORE))
+            Some(eased((at(CORE)? - at(-CORE)?) / (2. * CORE)))
         })
         .collect();
     let falls: Vec<Option<f64>> = (0..raw.len() as i64)
@@ -350,6 +363,13 @@ pub fn level<'a>(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_steep_crossfall_is_eased_and_a_gentle_one_kept() {
+        assert_eq!(eased(-0.02), -0.02);
+        assert!((eased(0.07) - 0.042).abs() < 1e-9 && (eased(-0.07) + 0.042).abs() < 1e-9);
+        assert_eq!(eased(0.3), 0.06);
+    }
+
     use super::*;
 
     /// A road 5 m wide cut into a 30 % slope, its middle 3 m left of a straight line along x.

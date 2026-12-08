@@ -1207,10 +1207,11 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
             .collect();
         let before = placements.len();
         placements.retain(|t| {
+            // (nor on a junction's surveyed asphalt: a tree stood in the square at Theux 4800)
             (shrubs_only && t.kind != trees::Kind::Shrub)
-                || ways.iter().all(|(points, reach, b)| {
+                || (ways.iter().all(|(points, reach, b)| {
                     trees::outside(*b, t.e, t.n, *reach) || trees::distance_to(points, t.e, t.n) > *reach
-                })
+                }) && !squares.iter().any(|q| q.paved(t.e, t.n)))
         });
         before - placements.len()
     };

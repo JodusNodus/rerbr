@@ -1119,6 +1119,15 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   from the strip's edge to the terrain's 9 m mean 12 m out, that mean to 45 m, level across the road + 0.5 m, 2.5 m feather.
   `Square`: the surveyed ground between strip and bed relaxed to the mean of its neighbours. Both in `with_cut`, so every
   part of the build stands on them. No verge band across a mouth (`verge::mute`).
+- No tree on a junction's asphalt (8 Dec 2026): placements on a surveyed junction ground (`roadbed::Square::paved`) are
+  dropped with those on the side roads (a broadleaf stood in the square at Theux route 4800 m).
+- Crossfall eased (`profile::eased`, `FALL`): the lane keeps the terrain's crossfall to 3 %, 0.3 of what is over it, 6 % at
+  most, so on a hillside it is cut into the bank and filled on the valley side (Theux route 3955 m read 7 %, to 14 % near it;
+  the user, 8 Dec 2026: "shouldn't be this angled, it should be a bit cut into the right bank").
+- Pasture tufts spread (`meadow::PASTURE`, `PASTURE_DRIFT`): a few tall tufts everywhere (fine share 0.93) and the tussock
+  patches (0.72) drifting in over half the field, in place of all fine sward with a tenth of the field at 0.45 behind a hard
+  edge (the user, 8 Dec 2026, Theux 1.12 km: "patches of placed grass, they should be more spread throughout fields"). The
+  roadside's hand-set short stretches stay fine sward.
 - Side roads (`osmroads::stubs`, `sideroads`): a drivable way within 12 m of the line leaving it at over 30° or gaining 10 m on it over 20 m, at each end of every stretch it runs on the road (a road the route follows and turns off goes on as a side road: Theux 3322, 3720, 4023); private ways are drawn except untagged private `service`; the first metre lies half the ribbon's lift low (the whole lift left a grass band at the join); tracks start 0.5 m inside the paved edge (`tracks::INSIDE`); hedges, walls and fences open 0.6 m either side of a drive, track or side road crossing them at over 60° (`barriers::open_at`), trees and hedge shrubs on them dropped; width from the tag,
   else the LiDAR strips beyond the mouth, else by class (secondary 6, tertiary 5, unclassified/residential 4.5, service 3.5, track
   3 m). Collision on the first 45 m (`SideRoad::solid`, road id), drawn to `DRAWN_REACH` 152 m / `DRAWN_LENGTH` 260 m, narrowing

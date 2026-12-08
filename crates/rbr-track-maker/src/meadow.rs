@@ -479,7 +479,7 @@ impl Cover {
                         // roadside's short sward has none.
                         let wander =
                             0.6 * noise(at[0] / 11., at[1] / 11., 21) + 0.4 * noise(at[0] / 4., at[1] / 4., 22);
-                        let wander = if short { 0.5 } else { wander };
+                        let sward = if short && sward == Sward::Pasture { Sward::Lawn } else { sward };
                         texels[i] = fine_share(from, sward, wander);
                         // The renderer grows the grass a texel onto the strip with the class of the grass beside it.
                         // The first texels off the strip are short whatever the kind (real verges are driven over
@@ -554,7 +554,7 @@ fn fine_share(from: f32, sward: Sward, wander: f32) -> u8 {
     let share = match sward {
         Sward::Lawn => 1.,
         Sward::Pasture => {
-            let patch = ((wander - PASTURE.2) / 0.06).clamp(0., 1.);
+            let patch = ((wander - PASTURE.2) / PASTURE_DRIFT).clamp(0., 1.);
             PASTURE.0 + (PASTURE.1 - PASTURE.0) * patch
         }
         Sward::Rough => {
@@ -584,7 +584,12 @@ const TALL_FROM: f64 = 0.25;
 /// Pasture's fine share, its tussock patches' and the slow noise over which they lie (about a tenth of the field). At
 /// 0.97 a tall tuft stood every metre or so (the renderer keeps a tall pick at twice its row's share, six tries) and the
 /// field read as rough (Theux 7.63 km left): the roadside's low tufts are the verge tufts' (`grass::place`).
-const PASTURE: (f32, f32, f32) = (1., 0.45, 0.6);
+///
+/// The user, 8 Dec 2026 (Theux 1.12 km): "there are some patches of placed grass, they should be more spread throughout
+/// fields": with all fine sward but a tenth of the field at 0.45 behind a hard edge the tufts stood in blots on a bare
+/// lawn. Now a few tufts everywhere and the patches drifting in over [`PASTURE_DRIFT`] of the noise, over half the field.
+const PASTURE: (f32, f32, f32) = (0.93, 0.72, 0.4);
+const PASTURE_DRIFT: f32 = 0.3;
 
 /// The rank verge: tall tufts to the first metres off the paved strip, short sward from the second.
 const RANK: (f32, f32) = (3., 8.);
@@ -1425,7 +1430,7 @@ mod tests {
         assert!((0..20).all(|x| (4..19).all(|y| herbs(at(x, y))) && at(x, 21) == 0), "fine sward under the crowns");
         let grown = (0..20).flat_map(|x| (4..19).map(move |y| (x, y))).filter(|&(x, y)| at(x, y) != 0).count();
         assert!((60..260).contains(&grown), "herb patches over part of the floor: {grown} of 300");
-        assert!((20..40).all(|x| (4..19).all(|y| at(x, y) == 254)), "the open pasture keeps its sward");
+        assert!((20..40).all(|x| (4..19).all(|y| at(x, y) >= 180)), "the open pasture keeps its sward");
         assert!((0..20).all(|x| (23..36).all(|y| at(x, y) != 0)), "the rank band keeps its grass");
     }
 
@@ -1439,7 +1444,7 @@ mod tests {
             fine_share(40., Sward::Lawn, 0.9),
         );
         assert!(
-            verge < 90 && crop > 190 && pasture > 240 && tussock < 120 && lawn == 254,
+            verge < 90 && crop > 190 && pasture > 215 && tussock < 200 && tussock < pasture && lawn == 254,
             "{verge} {crop} {pasture} {tussock} {lawn}"
         );
         let all = [Sward::Lawn, Sward::Pasture, Sward::Rough];

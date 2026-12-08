@@ -91,18 +91,21 @@ pub struct Square {
     m: usize,
     /// Per node: the graded height and its weight.
     nodes: Vec<(f64, f64)>,
+    /// The nodes on the paved ground itself.
+    paved: Vec<bool>,
     stage: Vec<([f64; 2], f64)>,
 }
 
 impl Bed {
-    pub fn square(&self, paved: &Paved, height: &dyn Fn(f64, f64) -> Option<f64>) -> Square {
+    pub fn square(&self, paved_ground: &Paved, height: &dyn Fn(f64, f64) -> Option<f64>) -> Square {
         const STEP: f64 = Paved::STEP;
-        let m = paved.m;
-        let at = |i: usize| [paved.corner[0] + (i % m) as f64 * STEP, paved.corner[1] + (i / m) as f64 * STEP];
+        let m = paved_ground.m;
+        let at =
+            |i: usize| [paved_ground.corner[0] + (i % m) as f64 * STEP, paved_ground.corner[1] + (i / m) as f64 * STEP];
         let clear = |p: [f64; 2]| self.clear(p[0], p[1]);
         // The nodes' heights: `None` off the paved ground; `fixed` on the stage road and along the bed's middle.
         let mut value: Vec<Option<f64>> =
-            (0..m * m).map(|i| (paved.field[i] >= 0.5).then(|| height(at(i)[0], at(i)[1])).flatten()).collect();
+            (0..m * m).map(|i| (paved_ground.field[i] >= 0.5).then(|| height(at(i)[0], at(i)[1])).flatten()).collect();
         let mut fixed = vec![false; m * m];
         for i in 0..m * m {
             if value[i].is_none() {
@@ -132,6 +135,7 @@ impl Bed {
             }
         }
         // Out over the feather: each ring takes its graded neighbours' mean and a smaller weight.
+        let paved: Vec<bool> = value.iter().map(Option::is_some).collect();
         let rings = (FEATHER / STEP) as usize;
         let mut nodes: Vec<Option<(f64, f64)>> = value.iter().map(|v| v.map(|v| (v, 1.))).collect();
         for ring in 1..=rings {
@@ -148,7 +152,7 @@ impl Bed {
             }
         }
         // The window's rim is where the roads go on: back to the terrain towards it.
-        let middle = [paved.corner[0] + Paved::AROUND, paved.corner[1] + Paved::AROUND];
+        let middle = [paved_ground.corner[0] + Paved::AROUND, paved_ground.corner[1] + Paved::AROUND];
         let nodes = (0..m * m)
             .map(|i| {
                 let p = at(i);
@@ -156,7 +160,7 @@ impl Bed {
                 nodes[i].map_or((0., 0.), |(v, w)| (v, w * ease(rim / 5.)))
             })
             .collect();
-        Square { corner: paved.corner, m, nodes, stage: self.stage.clone() }
+        Square { corner: paved_ground.corner, m, nodes, paved, stage: self.stage.clone() }
     }
 
     fn nearest(&self, x: f64, y: f64) -> (usize, f64) {
@@ -180,6 +184,16 @@ fn ease(t: f64) -> f64 {
 }
 
 impl Square {
+    /// Whether `(x, y)` lies on the junction's paved ground (nothing grows there).
+    pub fn paved(&self, x: f64, y: f64) -> bool {
+        let (u, v) = (((x - self.corner[0]) / Paved::STEP).round(), ((y - self.corner[1]) / Paved::STEP).round());
+        u >= 0.
+            && v >= 0.
+            && (u as usize) < self.m
+            && (v as usize) < self.m
+            && self.paved[v as usize * self.m + u as usize]
+    }
+
     /// The terrain's height `z` at `(x, y)` with the graded ground in it.
     pub fn level(&self, x: f64, y: f64, z: f64) -> f64 {
         let (u, v) = ((x - self.corner[0]) / Paved::STEP, (y - self.corner[1]) / Paved::STEP);
