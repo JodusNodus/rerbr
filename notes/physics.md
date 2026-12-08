@@ -214,7 +214,13 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
   `InitFull` reads: `InitFull` has to take a contact value first; a conversion without that stopped the full drives
   at their first prop contact, where 3000-step runs passed) and the hinge's car path (`CarPathCalls`, five buffers).
   No recording reaches `SimFD00` and `SimDA60`, the impulse's car call and break, `Clear480`'s detach or the cloth and
-  segment pools' owned storage: those are checked by reading only.
+  segment pools' owned storage: those are checked by reading only. The same in physics_core: one calls trait per
+  detector (`GiantHost`, `L1PenHost`, `L1CollHost`, `L2PenHost`, `L2CollHost`, `KernelHost` over the shared
+  `EntityGates`; `PenCheckHost` and `CollisionRunHost` for the two passes) on boxes, cells and grids as values; the
+  impl (`rbr-step/src/physics_core/detection.rs`: `Detector`, `Passes`) holds the frame and names each detector's
+  slots. `Visit470` and `M4250` are ports called directly (`visit_walls`, `body_pair_detect`). The step, contact
+  loop, mounted and refile calls take no `sp`. The detectors' vtable resets of their stack objects and the pair
+  temporaries are no longer written (stack only). Every detector call ran on the five full drives.
 - Typed allocations go through the stand-in allocator (`runner/heap.rs`: placement and log).
 
 ### Typed storage

@@ -2,13 +2,13 @@
 //! edge-sweep words they read and write.
 
 use super::detector_hosts::{
-    BoxOut, CL1Spec, CellOut, DetectorHost, GiantSpec, GridOps, KernelTest, L1CollL2, L1DetectorSpec,
+    CollisionRunHost, Giant, GiantHost, KernelHost, KernelTest, L1CollHost, L1PenHost, L2CollHost, L2PenHost,
+    PenCheckHost,
 };
 use super::globals::physics;
 use super::step_forward::{STEP_NODE_NEXT_AT, STEP_SCRATCH_AT, STEP_STATE_AT};
 use super::vectors::{set_vec4s, vec3s};
 use crate::collision::layout::Vec4Pair;
-use crate::math::vec::Vec3;
 use crate::mem::Mem;
 use crate::physics_core::detect::{EdgeBest, Xy, EDGE_START_DIST};
 use crate::physics_core::detectors::{all_below_zero, probe_box, probe_skips, PROBE_MAX_HITS};
@@ -81,13 +81,11 @@ fn grid_disabled(mem: &Mem, grid: u32) -> bool {
     grid != 0 && mem.u32(grid + GRID_DISABLED_AT) != 0
 }
 
-/// `E33Mat34::Combine` and `E43PairWalk::MD70` (0x51ab90, 0x51ad70: the same code): the pair at `at` holds `first`
-/// and `second`; returns `at`.
 /// `CL2GiganticPenetrationDetector::Vf04` (0x5242c0) on the detector at `this` (+4 its owner, +0x3c its word) with
-/// `other`; `entry` is its entry esp. The gates (not the owner itself, the owner's grid, `other`'s grid enabled, the
-/// owner's exclusion test, `other`'s slot 0x110), the grid ops of the two entities' frames and their box union as
-/// values, and on an overlap the owner's response with its grid ops and `other`.
-pub fn giant_penetration_detect(mem: &mut Mem, host: &mut impl DetectorHost, this: u32, other: u32) {
+/// `other`. The gates (not the owner itself, the owner's grid, `other`'s grid enabled, the owner's exclusion test,
+/// `other`'s slot 0x110), the owner's grid in `other`'s frames and the box around both, and on an overlap the
+/// owner's response with its grid and `other`.
+pub fn giant_penetration_detect(mem: &mut Mem, host: &mut impl GiantHost, this: u32, other: u32) {
     let owner = mem.u32(this + 4);
     if owner == other || host.entity_grid(owner) == 0 {
         return;
@@ -96,41 +94,37 @@ pub fn giant_penetration_detect(mem: &mut Mem, host: &mut impl DetectorHost, thi
     if grid_disabled(mem, grid) || host.exclusion_test(owner, other) == 0 || host.grid_active(other) == 0 {
         return;
     }
-    let (lo, hi) = host.giant_boxes(owner, other);
-    if host.giant_overlaps(other, lo, hi) != 0 {
-        host.giant_pair_response(owner, other, mem.u32(this + 0x3c));
+    let (lo, hi) = host.boxes(owner, other);
+    if host.overlaps(other, lo, hi) != 0 {
+        host.pair_response(owner, other, mem.u32(this + 0x3c));
     }
-    host.clear_ops(GridOps::GiantOps);
-    host.clear_ops(GridOps::GiantOldOps);
+    host.clear_grids();
 }
 
 /// `E46L1PenDetector::Vf04` (0x525a20) on the detector at `this` (+4 the scale word, +8 a word, +0xc the state) with
-/// `other`; `entry` is its entry esp. With `other`'s grid enabled and its slot 0x10c set: its box as values, a
-/// `CL2PenetrationDetector` built on it, notified by the box's cells; then for each entity of the state's +0x470
-/// list a `CL2GiganticPenetrationDetector` from the box values runs on the entity and on `other`'s children.
-pub fn l1_penetration_detect(mem: &mut Mem, host: &mut impl DetectorHost, this: u32, other: u32) {
+/// `other`. With `other`'s grid enabled and its slot 0x10c set: a `CL2PenetrationDetector` on its box, notified by
+/// the box's cells; then for each wall of the state's +0x470 list a `CL2GiganticPenetrationDetector` on the box runs
+/// on the wall and on `other`'s children.
+pub fn l1_penetration_detect(mem: &mut Mem, host: &mut impl L1PenHost, this: u32, other: u32) {
     let grid = host.entity_grid(other);
     if grid_disabled(mem, grid) || host.has_grid(other) == 0 {
         return;
     }
-    let (lo, hi) = host.entity_box(other, BoxOut::L1Pen);
+    let (lo, hi) = host.entity_box(other);
     let (scale, word) = (mem.u32(this + 4), mem.u32(this + 8));
-    let l2 = host.build_l1pen_l2(other, lo, hi, scale, word);
-    let found = host.cells(Xy { x: lo.x, y: lo.y }, Xy { x: hi.x, y: hi.y }, CellOut::L1Pen);
-    for k in 0..4 {
-        let cell = found[k];
+    host.build_l2(other, lo, hi, scale, word);
+    for cell in host.cells(Xy { x: lo.x, y: lo.y }, Xy { x: hi.x, y: hi.y }) {
         if cell != 0 {
-            host.notify_l1pen_cell(cell, l2);
+            host.notify_cell(cell);
         }
     }
+    let giant = Giant { owner: other, lo, hi, scale, word };
     let mut node = mem.u32(mem.u32(this + 0xc) + STATE_WALLS_AT);
     while node != 0 {
-        let spec = GiantSpec { owner: other, lo, hi, scale, word };
-        host.detect_giant(spec, node);
-        host.walk_giant(other, spec);
-        node = mem.u32(node + 0x10);
+        host.visit_giant(giant, node);
+        node = mem.u32(node + STEP_NODE_NEXT_AT);
     }
-    host.clear_ops(GridOps::L1PenL2Ops);
+    host.clear_grids();
 }
 
 /// The stack arguments of `E46_Kernel5bd0`.
@@ -144,12 +138,12 @@ pub struct KernelArgs {
     pub out: u32,
 }
 
-/// `E46_Kernel5bd0` (0x525bd0, stdcall) with the vectors `center` and `half_size`, the flag mask, the excluded entity and the output
-/// at `out`; `entry` is its entry esp. The box `center - half_size`, `center + half_size` (+0x30, +0x40, paired with the identity at +0x28 and
-/// +0x20) and its cells (+0x50); each cell's entities, up to `PROBE_MAX_HITS`, that pass the mask, the exclusion,
-/// their grid (set, its byte +0x68d set) and the overlap (slot 0xcc) go to `out` (+0 the count, +4 the entities, the
-/// grid ops of their frame 0x30 from +0x30, 0x6b0 bytes each). Returns whether any did (eax).
-pub fn kernel_collect(mem: &mut Mem, host: &mut impl DetectorHost, args: KernelArgs, entry: u32) -> bool {
+/// `E46_Kernel5bd0` (0x525bd0, stdcall) with the vectors `center` and `half_size`, the flag mask, the excluded entity
+/// and the output at `out`. The box `center - half_size`, `center + half_size` and its cells; each cell's entities,
+/// up to `PROBE_MAX_HITS`, that pass the mask, the exclusion, their grid (set, its byte +0x68d set) and the overlap
+/// (slot 0xcc) go to `out` (+0 the count, +4 the entities, their grids in their frame from +0x30, 0x6b0 bytes each).
+/// Returns whether any did (eax).
+pub fn kernel_collect(mem: &mut Mem, host: &mut impl KernelHost, args: KernelArgs) -> bool {
     let KernelArgs { center, half_size, mask, excluded, out } = args;
 
     const OUT_ENTITIES: u32 = 4;
@@ -158,19 +152,16 @@ pub fn kernel_collect(mem: &mut Mem, host: &mut impl DetectorHost, args: KernelA
     if out == 0 {
         return false;
     }
-    let f = detector_frame(entry, KERNEL_LOCALS);
     mem.set_u32(out, 0);
     let [va, vb] = [center, half_size].map(|at| vec3s::<1>(mem, at)[0]);
     let (lo, hi) = probe_box(va, vb);
-    let found = host.cells(Xy { x: lo.x, y: lo.y }, Xy { x: hi.x, y: hi.y }, CellOut::Kernel);
-    for k in 0..4 {
-        let cell = found[k];
+    for cell in host.cells(Xy { x: lo.x, y: lo.y }, Xy { x: hi.x, y: hi.y }) {
         if cell == 0 {
             continue;
         }
         let mut node = host.cell_first(mem, cell);
         while node != 0 && mem.u32(out) < PROBE_MAX_HITS {
-            let pass = match host.kernel_tests(mem, f, node, mask, excluded) {
+            let pass = match host.tests(mem, node, mask, excluded) {
                 Some(KernelTest::Fail { next }) => {
                     node = next;
                     continue;
@@ -182,7 +173,7 @@ pub fn kernel_collect(mem: &mut Mem, host: &mut impl DetectorHost, args: KernelA
                     !probe_skips(flags, mask, entity, excluded)
                         && host.entity_grid(entity) != 0
                         && mem.u8(host.entity_grid(mem.u32(node + CELL_NODE_ENTITY_AT)) + GRID_SOLID_AT) != 0
-                        && host.kernel_overlaps(mem.u32(node + CELL_NODE_ENTITY_AT), lo, hi) != 0
+                        && host.overlaps(mem.u32(node + CELL_NODE_ENTITY_AT), lo, hi) != 0
                 }
             };
             if pass {
@@ -191,7 +182,7 @@ pub fn kernel_collect(mem: &mut Mem, host: &mut impl DetectorHost, args: KernelA
                 mem.set_u32(out, n + 1);
                 let record = out + n * RECORD_SIZE + OUT_RECORDS;
                 if record != 0 {
-                    host.kernel_record(mem.u32(node + CELL_NODE_ENTITY_AT), record);
+                    host.record(mem.u32(node + CELL_NODE_ENTITY_AT), record);
                 }
             }
             node = host.cell_next(mem, node);
@@ -203,7 +194,7 @@ pub fn kernel_collect(mem: &mut Mem, host: &mut impl DetectorHost, args: KernelA
 /// What `E46_Kernel5bd0`'s tests read of the entity at a cell node: the entity, its flags, its vtable's
 /// slots 0x118 (the grid getter) and 0xcc (the box test), its body grid (+0x64) and that grid's solid byte, and its body
 /// bounds (+0x80); the addresses read are in `reads`. For a cache of the tests (a host's
-/// [`DetectorHost::kernel_tests`]).
+/// [`KernelHost::tests`]).
 #[derive(Clone, Copy, Debug)]
 pub struct KernelEntity {
     pub entity: u32,
@@ -218,7 +209,7 @@ pub struct KernelEntity {
 
 /// [`KernelEntity`] of the cell node `node`, read from the pages alone (`Mem::paged_u32`): `None` when a word other
 /// than the grid's or the bounds' is not there. The grid's byte is read when the grid is set, the bounds as they are
-/// there and only for an entity whose grid getter `has_bounds` (a body's: another's words there may be its cell link). The node's next is not read: the cells' lists may be held (`DetectorHost::cell_next`).
+/// there and only for an entity whose grid getter `has_bounds` (a body's: another's words there may be its cell link). The node's next is not read: the cells' lists may be held (`KernelHost::cell_next`).
 pub fn kernel_entity(mem: &Mem, node: u32, has_bounds: impl Fn(u32) -> bool) -> Option<KernelEntity> {
     use crate::collision::layout::{Vec4, Vec4Pair};
     const BODY_GRID_AT: u32 = 0x64;
@@ -262,52 +253,49 @@ pub fn kernel_entity(mem: &Mem, node: u32, has_bounds: impl Fn(u32) -> bool) -> 
     Some(KernelEntity { entity, flags, grid_slot, overlap_slot, grid, solid, bounds, reads })
 }
 
-/// `CL1CollisionDetector::Vf04` (0x526ad0) on the detector at `this` (+4 a float word, +8 a word) with `other`; `entry`
-/// is its entry esp. With `other`'s grid enabled and its slot 0x10c set: the grid ops of its frames, its box as
-/// values, and an `E46L2Detector` built from them, notified by the box's cells and visited over the physics' +0x470
-/// list.
-pub fn l1_collision_detect(mem: &mut Mem, host: &mut impl DetectorHost, this: u32, other: u32) {
+/// `CL1CollisionDetector::Vf04` (0x526ad0) on the detector at `this` (+4 a float word, +8 a word) with `other`. With
+/// `other`'s grid enabled and its slot 0x10c set: its grid in its two frames and an `E46L2Detector` on its box and
+/// them, notified by the box's cells and run over the physics' walls (`visit_walls`).
+pub fn l1_collision_detect(mem: &mut Mem, host: &mut impl L1CollHost, this: u32, other: u32) {
     let grid = host.entity_grid(other);
     if grid_disabled(mem, grid) || host.has_grid(other) == 0 {
         return;
     }
-    host.l1coll_grid_old_ops(other);
-    host.l1coll_grid_ops(other);
-    let (box_lo, box_hi) = host.entity_box(other, BoxOut::L1Coll);
-    let (scale, word) = (mem.u32(this + 4), mem.u32(this + 8));
-    let l2 = host.build_l1coll_l2(other, box_lo, box_hi, scale, word);
-    let found = host.cells(Xy { x: box_lo.x, y: box_lo.y }, Xy { x: box_hi.x, y: box_hi.y }, CellOut::L1Coll);
-    for k in 0..4 {
-        let cell = found[k];
+    host.fill_grids(other);
+    let (lo, hi) = host.entity_box(other);
+    host.build_l2(other, lo, hi, mem.u32(this + 4), mem.u32(this + 8));
+    for cell in host.cells(Xy { x: lo.x, y: lo.y }, Xy { x: hi.x, y: hi.y }) {
         if cell != 0 {
-            host.notify_l1coll_cell(cell, l2);
+            host.notify_cell(cell);
         }
     }
-    visit_l2_walls(mem, host, physics(mem), l2);
-    host.clear_ops(GridOps::L1CollOps);
-    host.clear_ops(GridOps::L1CollOldOps);
+    visit_walls(mem, host, physics(mem));
+    host.clear_grids();
 }
 
-/// The L1 collision detector's L2 detector on the physics' +0x470 list: on each entity without the skip flag and
-/// on its children.
-pub fn visit_l2_walls(mem: &mut Mem, host: &mut impl DetectorHost, physics: u32, l2: L1CollL2) {
-    let mut node = mem.u32(mem.u32(physics + STEP_STATE_AT) + STATE_WALLS_AT);
+/// The entity flag (byte +0x60) that keeps an entity of the +0x470 list from `CPhysics::Visit470`.
+const VISIT_SKIP_FLAG: u8 = 0x40;
+
+/// `CPhysics::Visit470(detector)` (0x526390) on the physics at `this`, for the L1 collision detector's L2 detector
+/// (its one caller): the detector runs on each entity of the state's +0x470 list without the skip flag, and on its
+/// children.
+pub fn visit_walls(mem: &mut Mem, host: &mut impl L1CollHost, this: u32) {
+    let mut node = mem.u32(mem.u32(this + STEP_STATE_AT) + STATE_WALLS_AT);
     while node != 0 {
         if mem.u8(node + ENTITY_FLAGS_AT) & VISIT_SKIP_FLAG == 0 {
-            host.detect_l2(l2, node);
-            host.walk_l2(l2, node);
+            host.visit_l2(node);
         }
         node = mem.u32(node + STEP_NODE_NEXT_AT);
     }
 }
 
 /// `CL2PenetrationDetector::Vf04` (0x524480) on the detector at `this` (+4 its owner, +0x10 and +0x20 its box corners,
-/// +0x6e4 the word the response takes) with `other`; `entry` is its entry esp. The gates (not the owner itself, `other`'s
-/// grid not disabled, the owner's exclusion test, the parent gate, `other`'s slot 0x110) and the two box tests from
-/// `other`'s box values (the owner's corner less `other`'s high corner, then the low corner less the owner's second
-/// corner, all three lanes below zero). Then the owner's response with its grid ops and `other`, and the same from
-/// `other`'s side when that answers zero.
-pub fn l2_penetration_detect(mem: &mut Mem, host: &mut impl DetectorHost, this: u32, other: u32) {
+/// +0x6e4 the word the response takes) with `other`. The gates (not the owner itself, `other`'s grid not disabled,
+/// the owner's exclusion test, the parent gate, `other`'s slot 0x110) and the two box tests against `other`'s box
+/// (the owner's corner less `other`'s high corner, then the low corner less the owner's second corner, all three
+/// lanes below zero). Then the owner's response with its grid and `other`, and the same from `other`'s side when
+/// that answers zero.
+pub fn l2_penetration_detect(mem: &mut Mem, host: &mut impl L2PenHost, this: u32, other: u32) {
     let owner = mem.u32(this + 4);
     if owner == other {
         return;
@@ -323,85 +311,78 @@ pub fn l2_penetration_detect(mem: &mut Mem, host: &mut impl DetectorHost, this: 
     if host.grid_active(other) == 0 {
         return;
     }
-    let (lo4, hi4) = host.entity_box(other, BoxOut::L2Pen);
-    let [lo, hi] = [lo4, hi4].map(|v| Vec3 { x: v.x, y: v.y, z: v.z });
+    let (lo, hi) = host.entity_box(other);
     let [near, far] = [this + 0x10, this + 0x20].map(|at| vec3s::<1>(mem, at)[0]);
-    if !all_below_zero(near - hi) {
-        return;
-    }
-    if !all_below_zero(lo - far) {
+    if !all_below_zero(near - hi.xyz()) || !all_below_zero(lo.xyz() - far) {
         return;
     }
     let extra = mem.u32(this + 0x6e4);
-    if host.l2pen_owner_response(owner, other, extra) == 0 {
-        host.l2pen_other_response(owner, other, extra);
-        host.clear_ops(GridOps::L2PenOtherOps);
+    if host.owner_response(owner, other, extra) == 0 {
+        host.other_response(owner, other, extra);
+        host.clear_other_grid();
     }
-    host.clear_ops(GridOps::L2PenOwnerOps);
+    host.clear_owner_grid();
 }
 
 /// `E46L2Detector::Vf04` (0x5257e0) on the detector at `this` (+4 its owner, +8 and +0x10 its box corners, +0x18 and
-/// +0x1c its grids, +0x20 and +0x24 its words) with `other`; `entry` is its entry esp. The gates (`other` not the
-/// owner, slot 0x110, the exclusion test, the parent gate, `other`'s grid not disabled) and the box test (slot 0xcc
-/// on `this` +8 and +0x10). Then, with the owner's and `other`'s grid ops, the pair response the owner way; and when
-/// `other`'s slot 0x118 answers, the mirrored grid ops and the pair response the other way. The ray clears close it.
-pub fn l2_collision_detect(mem: &mut Mem, host: &mut impl DetectorHost, this: u32, other: u32) {
+/// +0x1c its grids, +0x20 and +0x24 its words) with `other`. The gates (`other` not the owner, slot 0x110, the
+/// exclusion test, the parent gate, `other`'s grid not disabled) and the box test (slot 0xcc on `this` +8 and +0x10).
+/// Then `body_pair_detect` the owner's way with the detector's grids in `other`'s frames; and when `other`'s slot
+/// 0x118 answers, the other way with its grid in the owner's frames. The ray clears close it.
+pub fn l2_collision_detect(mem: &mut Mem, host: &mut impl L2CollHost, this: u32, other: u32) {
     let owner = mem.u32(this + 4);
     if other == 0 || other == owner {
         return;
     }
-    if host.grid_active(other) == 0 {
-        return;
-    }
-    if host.exclusion_test(owner, other) == 0 {
+    if host.grid_active(other) == 0 || host.exclusion_test(owner, other) == 0 {
         return;
     }
     let parent = mem.u32(other + 0x44);
     if parent != 0 && host.child_gate(other) == 0 && host.child_gate(parent) != 0 {
         return;
     }
-    let gate = host.entity_grid(other);
-    if grid_disabled(mem, gate) {
+    let grid = host.entity_grid(other);
+    if grid_disabled(mem, grid) || host.overlaps(other, this + 8, this + 0x10) == 0 {
         return;
     }
-    if host.l2coll_overlaps(other, this + 8, this + 0x10) == 0 {
-        return;
-    }
-    let owner = mem.u32(this + 4);
-    host.l2coll_first_half(this, owner, other, mem.u32(this + 0x18), mem.u32(this + 0x1c));
+    let grids = host.owner_grids(this, other);
+    body_pair_detect(mem, host, this, owner, other, grids);
     if host.entity_grid(other) != 0 {
-        host.l2coll_second_half(this, owner, other);
-        host.clear_ops(GridOps::L2CollCOps);
-        host.clear_ops(GridOps::L2CollAOps);
+        let grids = host.other_grids(owner, other);
+        body_pair_detect(mem, host, this, other, owner, grids);
+        host.clear_other_grids();
     }
-    host.clear_ops(GridOps::L2CollBOps);
-    host.clear_ops(GridOps::L2CollDOps);
+    host.clear_owner_grids();
 }
 
-/// `CPhysics::PenCheck` (0x526cc0) on the physics at `this`; `entry` is its entry esp. An `E46L1PenDetector` at
-/// entry-0x10 (scale 1, the solver at the scratch's +0x10, the state) runs on each body of the state and on its children.
-pub fn penetration_check(mem: &mut Mem, host: &mut impl DetectorHost, this: u32) {
+/// `E45PhysBody::M4250` (0x524250, stdcall, four arguments), run inside `E46L2Detector::Vf04` on the detector at `this`
+/// (+0x20 and +0x24 its words): `a`'s slot 0xd4 with the two grids paired with `b`'s frames (the first with its
+/// second frame, the second with its frame), `b` and the two words.
+pub fn body_pair_detect(mem: &Mem, host: &mut impl L2CollHost, this: u32, a: u32, b: u32, grids: [u32; 2]) {
+    let (frame, second_frame) = host.frames(b);
+    let words = [mem.u32(this + 0x20), mem.u32(this + 0x24)];
+    host.body_pair_response(a, [grids[0], second_frame, grids[1], frame, b, words[0], words[1]]);
+}
+
+/// `CPhysics::PenCheck` (0x526cc0) on the physics at `this`: an `E46L1PenDetector` (scale 1, the solver at the
+/// scratch's +0x10, the state) runs on each body of the state and on its children.
+pub fn penetration_check(mem: &mut Mem, host: &mut impl PenCheckHost, this: u32) {
     let state = mem.u32(this + STEP_STATE_AT);
-    let spec = L1DetectorSpec { solver: mem.u32(this + STEP_SCRATCH_AT) + 0x10, state };
+    let solver = mem.u32(this + STEP_SCRATCH_AT) + 0x10;
     let mut node = mem.u32(state + STATE_BODIES_AT);
     while node != 0 {
-        host.detect_l1_detector(spec, node);
-        host.walk_l1_detector(spec, node);
+        host.visit(solver, state, node);
         node = mem.u32(node + STEP_NODE_NEXT_AT);
     }
 }
 
-/// The entity flag (byte +0x60) that keeps an entity of the +0x470 list from `CPhysics::Visit470`.
-const VISIT_SKIP_FLAG: u8 = 0x40;
-
 /// `CPhysics::Work6a70(word)` (0x526a70) on the physics at `this`: a `CL1CollisionDetector` from the word and the
 /// solver at the scratch's +0x10 runs on each body of the state and on its children.
-pub fn run_collision_detectors(mem: &mut Mem, host: &mut impl DetectorHost, this: u32, word: u32) {
-    let spec = CL1Spec { word, solver: mem.u32(this + STEP_SCRATCH_AT) + 0x10 };
+pub fn run_collision_detectors(mem: &mut Mem, host: &mut impl CollisionRunHost, this: u32, word: u32) {
+    let solver = mem.u32(this + STEP_SCRATCH_AT) + 0x10;
     let mut node = mem.u32(mem.u32(this + STEP_STATE_AT) + STATE_BODIES_AT);
     while node != 0 {
-        host.detect_cl1(spec, node);
-        host.walk_cl1(spec, node);
+        host.visit(word, solver, node);
         node = mem.u32(node + STEP_NODE_NEXT_AT);
     }
 }

@@ -1,13 +1,14 @@
-//! The detector group (`physics_core::detectors` and its `layout` sequences) against a scripted host: the frames and
-//! the entry stack pointers the asm gives (0x5242c0, 0x525a20, 0x525bd0, 0x526ad0, 0x526cc0, 0x526d20), and the pure
-//! parts.
+//! The detector group (`physics_core::detectors` and its `layout` sequences) against a scripted host: the calls each
+//! detector makes, in order, with their values (0x5242c0, 0x524480, 0x5257e0, 0x525a20, 0x525bd0, 0x526ad0, 0x526cc0,
+//! 0x526d20), and the pure parts.
 
 use rbr_physics::math::vec::{Vec3, Vec4};
 use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::detect::Xy;
 use rbr_physics::physics_core::detectors::{fraction_overshoots, probe_box, step_fraction};
 use rbr_physics::physics_core::layout::detector_hosts::{
-    BoxOut, CL1Spec, CellOut, CollideHost, DetectorHost, GiantSpec, GridOps, L1CollL2, L1DetectorSpec, L1PenL2,
+    CollideHost, CollisionRunHost, EntityGates, Giant, GiantHost, KernelHost, L1CollHost, L1PenHost, L2CollHost,
+    L2PenHost, PenCheckHost,
 };
 use rbr_physics::physics_core::layout::{self, KernelArgs};
 
@@ -21,12 +22,19 @@ struct Script {
     cells_out: [u32; 4],
 }
 
+/// The box the scripted entity answers.
+const BOX: (Vec4, Vec4) = (Vec4 { x: -1.0, y: -1.0, z: -1.0, w: 0.0 }, Vec4 { x: 1.0, y: 1.0, z: 1.0, w: 0.0 });
+
+fn bits(vectors: &[Vec4]) -> Vec<u32> {
+    vectors.iter().flat_map(|v| [v.x, v.y, v.z, v.w].map(f32::to_bits)).collect()
+}
+
 impl Script {
     fn new(grid: u32) -> Self {
         Script { log: Vec::new(), grid, fraction: 0.5, d0_answer: 0, cells_out: [0; 4] }
     }
 
-    /// `sp` is `None` for the calls that no longer take an entry stack pointer.
+    /// `sp` is `None` for the calls that take no entry stack pointer.
     fn call(&mut self, name: &'static str, sp: Option<u32>, args: &[u32]) {
         self.log.push((name, sp, args.to_vec()));
     }
@@ -34,9 +42,24 @@ impl Script {
     fn names(&self) -> Vec<&'static str> {
         self.log.iter().map(|c| c.0).collect()
     }
+
+    fn cells(&mut self, lo: Xy, hi: Xy) -> [u32; 4] {
+        self.call("cells", None, &[lo.x, lo.y, hi.x, hi.y].map(f32::to_bits));
+        self.cells_out
+    }
+
+    fn entity_box(&mut self, entity: u32) -> (Vec4, Vec4) {
+        self.call("120", None, &[entity]);
+        BOX
+    }
+
+    fn build_l2(&mut self, owner: u32, lo: Vec4, hi: Vec4, scale: u32, word: u32) {
+        let args = [vec![owner], bits(&[lo, hi]), vec![scale, word]].concat();
+        self.call("ctor", None, &args);
+    }
 }
 
-impl DetectorHost for Script {
+impl EntityGates for Script {
     fn entity_grid(&mut self, entity: u32) -> u32 {
         self.call("118", None, &[entity]);
         self.grid
@@ -49,155 +72,151 @@ impl DetectorHost for Script {
         self.call("10c", None, &[entity]);
         1
     }
-    fn transform(&mut self, sp: u32, entity: u32) -> u32 {
-        self.call("30", Some(sp), &[entity]);
-        0x30
-    }
-    fn second_transform(&mut self, sp: u32, entity: u32) -> u32 {
-        self.call("34", Some(sp), &[entity]);
-        0x34
-    }
-    fn entity_box(&mut self, entity: u32, which: BoxOut) -> (Vec4, Vec4) {
-        self.call("120", None, &[entity, which as u32]);
-        (Vec4 { x: -1.0, y: -1.0, z: -1.0, w: 0.0 }, Vec4 { x: 1.0, y: 1.0, z: 1.0, w: 0.0 })
-    }
-    fn overlaps_box(&mut self, sp: u32, entity: u32, lo: u32, hi: u32) -> u32 {
-        self.call("cc", Some(sp), &[entity, lo, hi]);
-        1
-    }
-    fn pair_response(&mut self, sp: u32, entity: u32, pair: u32, other: u32, extra: u32) -> u32 {
-        self.call("d0", Some(sp), &[entity, pair, other, extra]);
-        self.d0_answer
-    }
-    fn l2coll_overlaps(&mut self, other: u32, lo: u32, hi: u32) -> u32 {
-        self.call("ov", None, &[other, lo, hi]);
-        1
-    }
-    fn l2coll_first_half(&mut self, detector: u32, owner: u32, other: u32, grid_d: u32, grid_b: u32) {
-        self.call("half1", None, &[detector, owner, other, grid_d, grid_b]);
-    }
-    fn l2coll_second_half(&mut self, detector: u32, owner: u32, other: u32) {
-        self.call("half2", None, &[detector, owner, other]);
-    }
-    fn giant_boxes(&mut self, owner: u32, other: u32) -> (Vec4, Vec4) {
-        self.call("boxes", None, &[owner, other]);
-        (Vec4 { x: -1.0, y: -1.0, z: -1.0, w: 0.0 }, Vec4 { x: 1.0, y: 1.0, z: 1.0, w: 0.0 })
-    }
-    fn giant_overlaps(&mut self, other: u32, lo: Vec4, hi: Vec4) -> u32 {
-        let mut args = vec![other];
-        for v in [lo, hi] {
-            args.extend([v.x.to_bits(), v.y.to_bits(), v.z.to_bits(), v.w.to_bits()]);
-        }
-        self.call("overlaps", None, &args);
-        1
-    }
-    fn giant_pair_response(&mut self, owner: u32, other: u32, extra: u32) -> u32 {
-        self.call("pair", None, &[owner, other, extra]);
-        self.d0_answer
-    }
     fn child_gate(&mut self, entity: u32) -> u32 {
         self.call("80", None, &[entity]);
         0
-    }
-    fn transform_with(&mut self, sp: u32, entity: u32, arg: u32) -> u32 {
-        self.call("30w", Some(sp), &[entity, arg]);
-        0x31
     }
     fn exclusion_test(&mut self, entity: u32, other: u32) -> u32 {
         self.call("excl", None, &[entity, other]);
         1
     }
-    fn grid_ops(&mut self, sp: u32, at: u32, grid: u32, frame: u32, other_frame: u32) {
-        self.call("ops", Some(sp), &[at, grid, frame, other_frame]);
+}
+
+impl GiantHost for Script {
+    fn boxes(&mut self, owner: u32, other: u32) -> (Vec4, Vec4) {
+        self.call("boxes", None, &[owner, other]);
+        BOX
     }
-    fn min_max(&mut self, sp: u32, at: u32, other: u32, lo: u32, hi: u32) {
-        self.call("minmax", Some(sp), &[at, other, lo, hi]);
+    fn overlaps(&mut self, other: u32, lo: Vec4, hi: Vec4) -> u32 {
+        let args = [vec![other], bits(&[lo, hi])].concat();
+        self.call("overlaps", None, &args);
+        1
     }
-    fn clear_ops(&mut self, which: GridOps) {
-        self.call("clear", None, &[which as u32]);
+    fn pair_response(&mut self, owner: u32, other: u32, extra: u32) -> u32 {
+        self.call("pair", None, &[owner, other, extra]);
+        self.d0_answer
     }
-    fn cells(&mut self, lo: Xy, hi: Xy, out: CellOut) -> [u32; 4] {
-        self.call("cells", None, &[lo.x.to_bits(), lo.y.to_bits(), hi.x.to_bits(), hi.y.to_bits(), out as u32]);
-        self.cells_out
+    fn clear_grids(&mut self) {
+        self.call("clear", None, &[]);
     }
-    fn build_l1pen_l2(&mut self, owner: u32, lo: Vec4, hi: Vec4, scale: u32, word: u32) -> L1PenL2 {
-        let mut args = vec![owner];
-        for v in [lo, hi] {
-            args.extend([v.x.to_bits(), v.y.to_bits(), v.z.to_bits(), v.w.to_bits()]);
-        }
-        args.extend([scale, word]);
-        self.call("ctor", None, &args);
-        L1PenL2
+}
+
+impl L1PenHost for Script {
+    fn entity_box(&mut self, entity: u32) -> (Vec4, Vec4) {
+        Script::entity_box(self, entity)
     }
-    fn notify_filtered(&mut self, sp: u32, cell: u32, detector: u32) {
-        self.call("notify", Some(sp), &[cell, detector]);
+    fn build_l2(&mut self, owner: u32, lo: Vec4, hi: Vec4, scale: u32, word: u32) {
+        Script::build_l2(self, owner, lo, hi, scale, word);
     }
-    fn notify_l1pen_cell(&mut self, cell: u32, _l2: L1PenL2) {
+    fn cells(&mut self, lo: Xy, hi: Xy) -> [u32; 4] {
+        Script::cells(self, lo, hi)
+    }
+    fn notify_cell(&mut self, cell: u32) {
         self.call("notify", None, &[cell]);
     }
-    fn detect_l1_detector(&mut self, spec: L1DetectorSpec, node: u32) {
-        self.call("detect", None, &[spec.solver, spec.state, node]);
+    fn visit_giant(&mut self, giant: Giant, node: u32) {
+        let args = [vec![giant.owner], bits(&[giant.lo, giant.hi]), vec![giant.scale, giant.word, node]].concat();
+        self.call("giant", None, &args);
     }
-    fn walk_l1_detector(&mut self, spec: L1DetectorSpec, node: u32) {
-        self.call("walk", None, &[spec.solver, spec.state, node]);
+    fn clear_grids(&mut self) {
+        self.call("clear", None, &[]);
     }
-    fn detect_cl1(&mut self, spec: CL1Spec, node: u32) {
-        self.call("detect", None, &[spec.word, spec.solver, node]);
+}
+
+impl L1CollHost for Script {
+    fn fill_grids(&mut self, other: u32) {
+        self.call("grids", None, &[other]);
     }
-    fn walk_cl1(&mut self, spec: CL1Spec, node: u32) {
-        self.call("walk", None, &[spec.word, spec.solver, node]);
+    fn entity_box(&mut self, entity: u32) -> (Vec4, Vec4) {
+        Script::entity_box(self, entity)
     }
-    fn l2pen_owner_response(&mut self, owner: u32, other: u32, extra: u32) -> u32 {
+    fn build_l2(&mut self, owner: u32, lo: Vec4, hi: Vec4, scale: u32, word: u32) {
+        Script::build_l2(self, owner, lo, hi, scale, word);
+    }
+    fn cells(&mut self, lo: Xy, hi: Xy) -> [u32; 4] {
+        Script::cells(self, lo, hi)
+    }
+    fn notify_cell(&mut self, cell: u32) {
+        self.call("notify", None, &[cell]);
+    }
+    fn visit_l2(&mut self, node: u32) {
+        self.call("l2", None, &[node]);
+    }
+    fn clear_grids(&mut self) {
+        self.call("clear", None, &[]);
+    }
+}
+
+impl L2PenHost for Script {
+    fn entity_box(&mut self, entity: u32) -> (Vec4, Vec4) {
+        Script::entity_box(self, entity)
+    }
+    fn owner_response(&mut self, owner: u32, other: u32, extra: u32) -> u32 {
         self.call("owner", None, &[owner, other, extra]);
         self.d0_answer
     }
-    fn l2pen_other_response(&mut self, owner: u32, other: u32, extra: u32) {
+    fn other_response(&mut self, owner: u32, other: u32, extra: u32) {
         self.call("other", None, &[owner, other, extra]);
     }
-    fn detect_giant(&mut self, spec: GiantSpec, node: u32) {
-        let mut args = spec_args(&spec);
-        args.push(node);
-        self.call("detect", None, &args);
+    fn clear_other_grid(&mut self) {
+        self.call("clear other", None, &[]);
     }
-    fn walk_giant(&mut self, entity: u32, spec: GiantSpec) {
-        let mut args = vec![entity];
-        args.extend(spec_args(&spec));
-        self.call("walk", None, &args);
+    fn clear_owner_grid(&mut self) {
+        self.call("clear owner", None, &[]);
     }
-    fn l1coll_grid_old_ops(&mut self, other: u32) {
-        self.call("old_ops", None, &[other]);
-    }
-    fn l1coll_grid_ops(&mut self, other: u32) {
-        self.call("ops", None, &[other]);
-    }
-    fn build_l1coll_l2(&mut self, owner: u32, lo: Vec4, hi: Vec4, scale: u32, word: u32) -> L1CollL2 {
-        let mut args = vec![owner];
-        for v in [lo, hi] {
-            args.extend([v.x.to_bits(), v.y.to_bits(), v.z.to_bits(), v.w.to_bits()]);
-        }
-        args.extend([scale, word]);
-        self.call("ctor", None, &args);
-        L1CollL2
-    }
-    fn notify_l1coll_cell(&mut self, cell: u32, _l2: L1CollL2) {
-        self.call("notify", None, &[cell]);
-    }
-    fn detect_l2(&mut self, _l2: L1CollL2, node: u32) {
-        self.call("detect", None, &[node]);
-    }
-    fn walk_l2(&mut self, _l2: L1CollL2, node: u32) {
-        self.call("walk", None, &[node]);
-    }
-    fn kernel_overlaps(&mut self, entity: u32, lo: Vec3, hi: Vec3) -> u32 {
-        self.call(
-            "ov",
-            None,
-            &[entity, lo.x.to_bits(), lo.y.to_bits(), lo.z.to_bits(), hi.x.to_bits(), hi.y.to_bits(), hi.z.to_bits()],
-        );
+}
+
+impl L2CollHost for Script {
+    fn overlaps(&mut self, other: u32, lo: u32, hi: u32) -> u32 {
+        self.call("ov", None, &[other, lo, hi]);
         1
     }
-    fn kernel_record(&mut self, entity: u32, record: u32) {
+    fn owner_grids(&mut self, detector: u32, other: u32) -> [u32; 2] {
+        self.call("owner grids", None, &[detector, other]);
+        [0xd, 0xb]
+    }
+    fn other_grids(&mut self, owner: u32, other: u32) -> [u32; 2] {
+        self.call("other grids", None, &[owner, other]);
+        [0xa, 0xc]
+    }
+    fn frames(&mut self, entity: u32) -> (u32, u32) {
+        self.call("frames", None, &[entity]);
+        (0x30, 0x34)
+    }
+    fn body_pair_response(&mut self, entity: u32, args: [u32; 7]) {
+        self.call("d4", None, &[vec![entity], args.to_vec()].concat());
+    }
+    fn clear_other_grids(&mut self) {
+        self.call("clear other", None, &[]);
+    }
+    fn clear_owner_grids(&mut self) {
+        self.call("clear owner", None, &[]);
+    }
+}
+
+impl KernelHost for Script {
+    fn cells(&mut self, lo: Xy, hi: Xy) -> [u32; 4] {
+        Script::cells(self, lo, hi)
+    }
+    fn overlaps(&mut self, entity: u32, lo: Vec3, hi: Vec3) -> u32 {
+        let lanes = [lo.x, lo.y, lo.z, hi.x, hi.y, hi.z].map(f32::to_bits);
+        self.call("ov", None, &[vec![entity], lanes.to_vec()].concat());
+        1
+    }
+    fn record(&mut self, entity: u32, record: u32) {
         self.call("record", None, &[entity, record]);
+    }
+}
+
+impl PenCheckHost for Script {
+    fn visit(&mut self, solver: u32, state: u32, node: u32) {
+        self.call("visit", None, &[solver, state, node]);
+    }
+}
+
+impl CollisionRunHost for Script {
+    fn visit(&mut self, word: u32, solver: u32, node: u32) {
+        self.call("visit", None, &[word, solver, node]);
     }
 }
 
@@ -246,15 +265,6 @@ impl CollideHost for Script {
     fn post_contact(&mut self, target: u32, node: u32) {
         self.call("54", None, &[target, node]);
     }
-}
-
-fn spec_args(spec: &GiantSpec) -> Vec<u32> {
-    let mut args = vec![spec.owner];
-    for v in [spec.lo, spec.hi] {
-        args.extend([v.x.to_bits(), v.y.to_bits(), v.z.to_bits(), v.w.to_bits()]);
-    }
-    args.extend([spec.scale, spec.word]);
-    args
 }
 
 /// A zeroed block of `len` bytes at `at`.
@@ -326,10 +336,7 @@ fn pen_check_runs_the_l1_detector_on_each_body() {
     let mut mem = world();
     let mut host = Script::new(0);
     layout::penetration_check(&mut mem, &mut host, PHYSICS);
-    assert_eq!(
-        host.log,
-        vec![("detect", None, vec![SCRATCH + 0x10, STATE, BODY]), ("walk", None, vec![SCRATCH + 0x10, STATE, BODY]),]
-    );
+    assert_eq!(host.log, vec![("visit", None, vec![SCRATCH + 0x10, STATE, BODY])]);
 }
 
 #[test]
@@ -378,7 +385,7 @@ fn kernel_collects_the_entities_that_pass() {
     let mut host = Script::new(grid);
     host.cells_out = [cell, 0, 0, 0];
     let args = KernelArgs { center: a, half_size: b, mask: 8, excluded: 0, out };
-    assert!(layout::kernel_collect(&mut mem, &mut host, args, ENTRY));
+    assert!(layout::kernel_collect(&mut mem, &mut host, args));
     assert_eq!((mem.u32(out), mem.u32(out + 4)), (1, BODY));
     assert_eq!(host.names(), ["cells", "118", "118", "ov", "record"]);
     assert_eq!(host.log[3], ("ov", None, vec![BODY, 0, 0, 0, 0, 0, 0]));
@@ -400,7 +407,7 @@ fn giant_detector_combines_the_box_and_responds() {
     block(&mut mem, grid, 0x700);
     let mut host = Script::new(grid);
     layout::giant_penetration_detect(&mut mem, &mut host, det, other);
-    assert_eq!(host.names(), ["118", "118", "excl", "110", "boxes", "overlaps", "pair", "clear", "clear"]);
+    assert_eq!(host.names(), ["118", "118", "excl", "110", "boxes", "overlaps", "pair", "clear"]);
     let pair = host.log.iter().find(|c| c.0 == "pair").unwrap();
     assert_eq!(pair, &("pair", None, vec![BODY, other, 7]));
 }
@@ -418,24 +425,10 @@ fn l1_penetration_detector_builds_a_giant_detector_per_entity() {
     let mut host = Script::new(0);
     host.cells_out = [0x0330_0000, 0, 0, 0];
     layout::l1_penetration_detect(&mut mem, &mut host, det, other);
-    let lo = [(-1.0f32).to_bits(), (-1.0f32).to_bits(), (-1.0f32).to_bits(), 0];
-    let hi = [(1.0f32).to_bits(), (1.0f32).to_bits(), (1.0f32).to_bits(), 0];
-    assert_eq!(host.names(), ["118", "10c", "120", "ctor", "cells", "notify", "detect", "walk", "clear"]);
-    let mut ctor = vec![other];
-    ctor.extend(lo);
-    ctor.extend(hi);
-    ctor.extend([1.0f32.to_bits(), 9]);
-    assert_eq!(host.log[3], ("ctor", None, ctor));
-    let mut detect = vec![other];
-    detect.extend(lo);
-    detect.extend(hi);
-    detect.extend([1.0f32.to_bits(), 9, listed]);
-    assert_eq!(host.log[6], ("detect", None, detect));
-    let mut walk = vec![other, other];
-    walk.extend(lo);
-    walk.extend(hi);
-    walk.extend([1.0f32.to_bits(), 9]);
-    assert_eq!(host.log[7], ("walk", None, walk));
+    assert_eq!(host.names(), ["118", "10c", "120", "ctor", "cells", "notify", "giant", "clear"]);
+    let on_box = [vec![other], bits(&[BOX.0, BOX.1]), vec![1.0f32.to_bits(), 9]].concat();
+    assert_eq!(host.log[3], ("ctor", None, on_box.clone()));
+    assert_eq!(host.log[6], ("giant", None, [on_box, vec![listed]].concat()));
 }
 
 #[test]
@@ -451,18 +444,11 @@ fn l1_collision_detector_fills_an_l2_detector() {
     mem.set_u8(BODY + 0x60, 0x40);
     let mut host = Script::new(0);
     layout::l1_collision_detect(&mut mem, &mut host, det, other);
-    assert_eq!(
-        host.names(),
-        ["118", "10c", "old_ops", "ops", "120", "ctor", "cells", "detect", "walk", "clear", "clear"]
-    );
-    assert!(host.log.iter().any(|c| c == &("detect", None, vec![second])));
-    assert!(host.log.iter().any(|c| c == &("walk", None, vec![second])));
-    let mut ctor = vec![other];
-    for v in [-1.0f32, -1.0, -1.0, 0.0, 1.0, 1.0, 1.0, 0.0] {
-        ctor.push(v.to_bits());
-    }
-    ctor.extend([2.0f32.to_bits(), 5]);
-    assert_eq!(host.log.iter().find(|c| c.0 == "ctor").unwrap(), &("ctor", None, ctor));
+    // The first wall has the skip flag: the L2 detector runs on the second only.
+    assert_eq!(host.names(), ["118", "10c", "grids", "120", "ctor", "cells", "l2", "clear"]);
+    assert_eq!(host.log[6], ("l2", None, vec![second]));
+    let ctor = [vec![other], bits(&[BOX.0, BOX.1]), vec![2.0f32.to_bits(), 5]].concat();
+    assert_eq!(host.log[4], ("ctor", None, ctor));
 }
 
 #[test]
@@ -470,7 +456,7 @@ fn kernel_without_an_output_makes_no_call_and_stops_at_eight() {
     let mut mem = world();
     let mut host = Script::new(0);
     let args = KernelArgs { center: 0, half_size: 0, mask: 0, excluded: 0, out: 0 };
-    assert!(!layout::kernel_collect(&mut mem, &mut host, args, ENTRY));
+    assert!(!layout::kernel_collect(&mut mem, &mut host, args));
     assert!(host.log.is_empty());
 
     // Nine entities in one cell: the count stops at eight.
@@ -489,7 +475,7 @@ fn kernel_without_an_output_makes_no_call_and_stops_at_eight() {
     let mut host = Script::new(grid);
     host.cells_out = [cell, 0, 0, 0];
     let args = KernelArgs { center: a, half_size: a + 0x10, mask: 0, excluded: 0, out };
-    assert!(layout::kernel_collect(&mut mem, &mut host, args, ENTRY));
+    assert!(layout::kernel_collect(&mut mem, &mut host, args));
     assert_eq!(mem.u32(out), 8);
     assert_eq!(host.names().iter().filter(|&&n| n == "record").count(), 8);
 }
@@ -518,16 +504,10 @@ fn work_6a70_runs_the_l1_collision_detector_on_each_body() {
     let mut mem = world();
     let mut host = Script::new(0);
     layout::run_collision_detectors(&mut mem, &mut host, PHYSICS, 0x3f80_0000);
-    assert_eq!(
-        host.log,
-        vec![
-            ("detect", None, vec![0x3f80_0000, SCRATCH + 0x10, BODY]),
-            ("walk", None, vec![0x3f80_0000, SCRATCH + 0x10, BODY]),
-        ]
-    );
+    assert_eq!(host.log, vec![("visit", None, vec![0x3f80_0000, SCRATCH + 0x10, BODY])]);
 }
 
-/// `CL2PenetrationDetector::Vf04`: the gates, the box from slot 0x120 (lo at +0x40, hi at +0x30 of the frame), the two
+/// `CL2PenetrationDetector::Vf04`: the gates, the box from slot 0x120, the two
 /// tests (the owner's corner less `other`'s high corner, then the low corner less the owner's second; both lanes
 /// below zero), the owner's response, and the other's when the owner's answers zero.
 #[test]
@@ -544,22 +524,21 @@ fn l2_penetration_responds_on_the_owner_then_on_the_other() {
     }
     let mut host = Script::new(0);
     layout::l2_penetration_detect(&mut mem, &mut host, det, other);
-    assert_eq!(host.names(), ["118", "excl", "110", "120", "owner", "other", "clear", "clear"]);
-    let at = |i: usize| (host.log[i].1, host.log[i].2.clone());
-    assert_eq!(at(3), (None, vec![other, BoxOut::L2Pen as u32]));
-    assert_eq!(at(4), (None, vec![BODY, other, 9]));
-    assert_eq!(at(5), (None, vec![BODY, other, 9]));
-    assert_eq!(at(6), (None, vec![GridOps::L2PenOtherOps as u32]));
-    assert_eq!(at(7), (None, vec![GridOps::L2PenOwnerOps as u32]));
+    assert_eq!(host.names(), ["118", "excl", "110", "120", "owner", "other", "clear other", "clear owner"]);
+    let args = |i: usize| host.log[i].2.clone();
+    assert_eq!(args(3), vec![other]);
+    assert_eq!(args(4), vec![BODY, other, 9]);
+    assert_eq!(args(5), vec![BODY, other, 9]);
     // The owner's response answers nonzero: no response from the other, the owner's ops are cleared.
     let mut host = Script::new(0);
     host.d0_answer = 1;
     layout::l2_penetration_detect(&mut mem, &mut host, det, other);
-    assert_eq!(host.names(), ["118", "excl", "110", "120", "owner", "clear"]);
+    assert_eq!(host.names(), ["118", "excl", "110", "120", "owner", "clear owner"]);
 }
 
-/// `E46L2Detector::Vf04` with both sides: `other`'s slot 0x118 answers, so the mirrored grid ops and `E45PhysBody::M4250`
-/// (its slot 0x30 and 0x34 of the second entity, then the first's slot 0xd4 with the two pairs and the words) run too.
+/// `E46L2Detector::Vf04` with both sides: `other`'s slot 0x118 answers, so `E45PhysBody::M4250` (the second entity's
+/// slots 0x30 and 0x34, then the first's slot 0xd4 with the two grids, the frames and the words) runs the other way
+/// too.
 #[test]
 fn e46_l2_runs_both_sides_in_the_original_order() {
     let mut mem = world();
@@ -568,19 +547,34 @@ fn e46_l2_runs_both_sides_in_the_original_order() {
     block(&mut mem, other, 0x100);
     block(&mut mem, grid, 0x700);
     mem.set_u32(det + 4, BODY);
-    mem.set_u32(det + 0x18, grid);
-    mem.set_u32(det + 0x1c, grid);
     mem.set_u32(det + 0x20, 0x77);
     mem.set_u32(det + 0x24, 0x78);
     let mut host = Script::new(grid);
     layout::l2_collision_detect(&mut mem, &mut host, det, other);
-    assert_eq!(host.names(), ["110", "excl", "118", "ov", "half1", "118", "half2", "clear", "clear", "clear", "clear"]);
+    assert_eq!(
+        host.names(),
+        [
+            "110",
+            "excl",
+            "118",
+            "ov",
+            "owner grids",
+            "frames",
+            "d4",
+            "118",
+            "other grids",
+            "frames",
+            "d4",
+            "clear other",
+            "clear owner"
+        ]
+    );
     let args = |i: usize| host.log[i].2.clone();
     assert_eq!(args(3), vec![other, det + 8, det + 0x10]);
-    assert_eq!(args(4), vec![det, BODY, other, grid, grid]);
-    assert_eq!(args(6), vec![det, BODY, other]);
-    assert_eq!(args(7), vec![GridOps::L2CollCOps as u32]);
-    assert_eq!(args(10), vec![GridOps::L2CollDOps as u32]);
+    assert_eq!(args(5), vec![other]);
+    assert_eq!(args(6), vec![BODY, 0xd, 0x34, 0xb, 0x30, other, 0x77, 0x78]);
+    assert_eq!(args(9), vec![BODY]);
+    assert_eq!(args(10), vec![other, 0xa, 0x34, 0xc, 0x30, BODY, 0x77, 0x78]);
 }
 
 /// `CDummyObject::Vf11C`: the centre (+0x94) and half extents (+0xa0) make the box; the original stores y and z swapped.

@@ -592,6 +592,7 @@ addr,module,rust_item
 0x5257e0,physics_core/layout/detector_calls.rs,physics_core::layout::detector_calls::l2_collision_detect
 0x525a20,physics_core/layout/detector_calls.rs,physics_core::layout::detector_calls::l1_penetration_detect
 0x525bd0,physics_core/layout/detector_calls.rs,physics_core::layout::detector_calls::kernel_collect
+0x526390,physics_core/layout/detector_calls.rs,physics_core::layout::detector_calls::visit_walls
 0x5263d0,physics_core/layout/lists.rs,physics_core::layout::lists::register_entity
 0x526470,stage/layout/files.rs,stage::layout::files::set_wall
 0x526580,physics_core/emit.rs,physics_core::emit::emit
