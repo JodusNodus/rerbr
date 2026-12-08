@@ -9,11 +9,11 @@ use rbr_physics::engine_driveline::layout::{
 };
 use rbr_physics::engine_driveline::store::DriveStore;
 use rbr_physics::mem::Mem;
-use rbr_physics::ngp::atmosphere::atmosphere;
+use rbr_physics::car_body::atmosphere::atmosphere;
 use rbr_physics::engine_driveline::axle;
 use rbr_physics::engine_driveline::brake::{brake_step, Brake, BrakeIn};
 use rbr_physics::engine_driveline::diff;
-use rbr_physics::ngp::downforce::{downforce, DownforceIn, Path};
+use rbr_physics::car_body::downforce::{downforce, DownforceIn, Path};
 use rbr_physics::engine_driveline::drive_wheels as drive;
 use rbr_physics::ngp::layout::{drive_line, material, tag_blend};
 use rbr_physics::tyre::end_slips as outputs;
@@ -28,7 +28,7 @@ use crate::{Ctx, Decline, Host, Regs, Return};
 use super::address::{at, FILE_BASE};
 use super::{data_f32, f, SETTINGS, SPLIT};
 
-/// The words `0x1004b5a0` stores, in [`rbr_physics::ngp::atmosphere::Atmosphere`]'s order.
+/// The words `0x1004b5a0` stores, in [`rbr_physics::car_body::atmosphere::Atmosphere`]'s order.
 const ATMOSPHERE_OUT: [u32; 6] = [0x1017_1adc, 0x1017_1ad8, 0x1017_1ae0, 0x1017_67c8, 0x1017_67cc, 0x1017_67d0];
 
 /// `0x1004b5a0` (cdecl, the car): the atmosphere at the car's height (`+0x148`), into NGP's `.data`. Leaves the car
@@ -42,7 +42,7 @@ pub(crate) fn atmosphere_update(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decli
 /// `0x1004b5a0`'s work for `car`. The height is the car solid's position as `host` holds it
 /// ([`crate::rigid_body::solid_f32`]).
 pub(crate) fn apply_atmosphere(host: &dyn Host, m: &mut Mem, car: u32) {
-    let constants = rbr_physics::ngp::layout::atmosphere::constants(m, at(FILE_BASE).expect("NGP atmosphere"));
+    let constants = rbr_physics::car_body::layout::constants(m, at(FILE_BASE).expect("NGP atmosphere"));
     let a = atmosphere(solid_f32(host, m, car + 0x148), &constants);
     let values = [a.temperature, a.pressure, a.density, a.inv_pressure, a.pressure_115, a.pressure_0987];
     for (addr, v) in ATMOSPHERE_OUT.into_iter().zip(values) {

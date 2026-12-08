@@ -5,9 +5,6 @@
 //! NGP's own code is SSE: every operation rounds to its type, unlike the exe's x87 code, which runs at 53-bit
 //! precision under NGP (`notes/ngp.md`, "x87 precision").
 
-pub mod atmosphere;
-pub mod downforce;
-pub mod ffb;
 pub mod layout;
 pub mod material;
 pub mod tag_blend;

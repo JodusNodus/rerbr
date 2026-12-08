@@ -16,7 +16,7 @@ pub trait DriveStepHost: GearHost + MatInverseHost + MatVecHost + FreeWheelHost 
     /// NGP's curve term, the wheel's brake ([`crate::engine_driveline::brake`]): its value for the curve state, the def's block,
     /// the def, the drive's input (the first four arguments) and `dt`.
     fn ngp_curve_term(&mut self, args: [u32; 4], dt: f32) -> f32;
-    /// NGP's wheel worker: the downforce ([`crate::ngp::downforce`]), the drive gain's loss and the diffs' lock
+    /// NGP's wheel worker: the downforce ([`crate::car_body::downforce`]), the drive gain's loss and the diffs' lock
     /// torques ([`crate::engine_driveline::diff`]), then NGP's axle worker ([`crate::engine_driveline::axle`], drive types 4 and 5) or
     /// [`wheel_worker`](super::drive_worker::wheel_worker).
     fn ngp_wheel_worker(&mut self, dt: f32);

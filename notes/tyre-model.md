@@ -2899,7 +2899,7 @@ traces byte-identical). Runs and scripts outside the repository. ngp / experimen
   the six cars lie within 5 %, so no tyre, setup or aero value is needed to explain it; at the circle's 70 km/h the
   WRC cars' extra downforce over the Rally2's is ~1 % of the weight and their power does not act. Fix: the scored row
   reads the flat circle (done).
-- Aero (2026-11-09): NGP's downforce (`rbr_physics::ngp::downforce`) is the car's `FrontDownforce_NGP` /
+- Aero (2026-11-09): NGP's downforce (`rbr_physics::car_body::downforce`) is the car's `FrontDownforce_NGP` /
   `RearDownforce_NGP` at 150 km/h on the square of the speed along the car's axis (+0x15f8), so cos²β with sideslip
   (-7 % at 15°), the split fixed; the drag (`car_body::drag`) is Cd·A on the velocity, yaw-free. Fiesta Rally2 (RSF
   `common.lsp`): 1395 + 1705 N (ClA ≈ 3.0 m², 45 % front), Cd·A 0.78 m², 1431 kg: 22 % of the weight at 150 km/h,

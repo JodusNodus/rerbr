@@ -3,6 +3,7 @@
 //! knows them; the ports work on the values. Each reads only its own words, so a window that maps part of the car still
 //! works.
 
+mod atmosphere;
 mod body_points;
 mod callees;
 mod car;
@@ -19,6 +20,7 @@ mod offsets;
 mod typed;
 pub mod wall_hit;
 
+pub use atmosphere::constants;
 pub use body_points::{reset_body_grid, scatter_points};
 pub use callees::{
     publish, setup, virtual_target, wiring, DAMAGE_PUBLISH_SLOT, IDENTITY_SLOT, VEC4_CLEAR, VEC4_COPY_FROM,

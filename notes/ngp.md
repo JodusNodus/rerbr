@@ -97,7 +97,7 @@ at PC=24). At 53 bits an x87 chain rounds once at its store and st0 returns stay
 
 ## Atmosphere
 
-`0x1004b5a0` (`ngp::atmosphere`), every engine step, from h = car z (`+0x148`), f32 with `pow` in double: T =
+`0x1004b5a0` (`car_body::atmosphere`), every engine step, from h = car z (`+0x148`), f32 with `pow` in double: T =
 293.15 - 0.0065 h (`10171adc`), p = 101300 (1 - 0.0065 h / 288.15)^5.255 (`10171ad8`), rho = p / (287 T)
 (`10171ae0`), `101767c8..d0` = 1/p, 1.15 p, 0.9871668 p. Weather does not enter. Read by the engine and heat
 models. Drag factor `1017147c` = 0.5 rho / 1.20407. Checked on Tanner (z 684.1458: p 93349.91, T 288.7030).
@@ -232,7 +232,7 @@ about `+0x9a0` times `+0x9c0`/`+0x9c4` (`inv_arm`, `inv_rack` from 0x53b900; nam
 0x4e76c0). Per frame `EmitForce` 0x491930 -> `E28_GetFFBVal` 0x4c5f90 -> `m = trunc(-10000 x)` -> `SetFFBValue` 0x4c6b40. Rumble
 (`HandleDamage`, `HandleNoise`) never reaches DirectInput.
 
-NGP keeps the torque and gate and changes the curve and output (`ngp::ffb::curve`, NGP's `0x10042120`; `sensitivity`,
+NGP keeps the torque and gate and changes the curve and output (`car_body::ffb_curve::curve`, NGP's `0x10042120`; `sensitivity`,
 `rbr_gameplay::ffb::{magnitude, dead_zone, racing_gate}`, `rbr_input::ffb::Wheel`; launcher `[ffb]`,
 `rbr-standalone --ffb-sensitivity G,T,S`, `--trace-out` `.ext` vs `harness/rsf_compare.py`):
 
@@ -256,7 +256,7 @@ NGP keeps the torque and gate and changes the curve and output (`ngp::ffb::curve
   an older `[ffb]` `sensitivity_car<id>` reads as `rsf-<id>`, which the launcher moves to the pack key), set on the launcher's Controls page ("Force feedback per car", with a one-off import of
   `rallysimfans_personal.ini`'s) and on the pause menu's Force feedback page (`hud::ffb_page`, the drive's surface
   only). The launcher passes the car's own as `--ffb-sensitivity`. A change in the pause menu takes effect at once in
-  the viewer: FFB1 carries the surface NGP's car took its percentage by (`def + 0x44c0`, `ngp::ffb::surface`; snow on
+  the viewer: FFB1 carries the surface NGP's car took its percentage by (`def + 0x44c0`, `car_body::ffb_curve::surface`; snow on
   map 11, live test), and the wheel reshapes the force from the percentage the car started with `p0` to the new `p`,
   `1 - (1 - |f|)^(p0 / p)` (`ffb::reshape`, exact for NGP's curve: `S` scales by `p / p0`); NGP's car keeps `p0`
   until the next drive, restarts included. A Yaris (RSF car 107) at the global 280 % gravel was heavier than RSF's

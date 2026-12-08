@@ -57,11 +57,11 @@ one loop.
       steering slew and rack; the VCU (`vcu::step::step`); the drive (step 5); the wheels (step 6); the anti-roll
       bars (`car_body::roll_bars::update_roll_bars`); the force-feedback torque (`car_body::layout::update_ffb_torque`).
 5. **Engine and driveline**, `engine_driveline::layout::step_drive`, in order: the engine step through NGP's wrapper
-   (wear and death in `engine_driveline::engine_output`, air from `ngp::atmosphere::atmosphere`, the engine sim
+   (wear and death in `engine_driveline::engine_output`, air from `car_body::atmosphere::atmosphere`, the engine sim
    `engine_driveline::layout::engine_step`, NGP's torque `engine_driveline::engine_output::torque`); the starter
    (`engine_driveline::starter::starter`); each wheel's brake (`engine_driveline::brake::brake_step`); gear trim and clutch
    (`engine_driveline::drive_worker::clutch_torque`); then the wheel worker: NGP's downforce
-   (`ngp::downforce::downforce`), drivetrain loss and diff lock torques (`engine_driveline::diff::after_loss`,
+   (`car_body::downforce::downforce`), drivetrain loss and diff lock torques (`engine_driveline::diff::after_loss`,
    `engine_driveline::diff::lock_torques`), and the driven-wheel solve (`engine_driveline::axle::axle_worker` for drivetrain types 4 and 5,
    else `engine_driveline::drive_worker::wheel_worker`). With `DriveType` 3 the drive takes
    `engine_driveline::drive_worker::pair_worker` in place of that whole wheel worker.
@@ -106,7 +106,7 @@ next step's body pass (derived from the call order, not traced word by word).
 | Gearbox | `engine_driveline/drive.rs`, `engine_driveline/drive_worker.rs` | `engine_driveline::drive::gear_ratio`, `request_gear`, `engine_driveline::drive_worker::gear_logic`, `engine_driveline::layout::DriveTyped` (the drive's typed state) |
 | VCU (auto shift, rev cut) | `vcu/` | `vcu::step::step`, `vcu::gear::update`, `vcu::cut::rev_limit_cut`, `vcu::layout::Unit` (the typed state) |
 | Aero drag | `car_body/drag.rs` | `car_body::drag::apply_drag` |
-| Downforce, air density | `ngp/downforce.rs`, `ngp/atmosphere.rs` | `ngp::downforce::downforce`, `ngp::atmosphere::atmosphere` |
+| Downforce, air density | `car_body/downforce.rs`, `car_body/atmosphere.rs` | `car_body::downforce::downforce`, `car_body::atmosphere::atmosphere` |
 | Brakes | `engine_driveline/brake.rs`, `engine_driveline/drive.rs` | `engine_driveline::brake::brake_step` (torque, disc temperatures), `engine_driveline::drive::set_brake_in` |
 | Steering | `car_body/controls.rs` | `car_body::controls::step_controls`, `car_body::layout::CarState` (the car's own typed state) |
 | Mass, inertia, integration | `rigid_body/force.rs`, `rigid_body/integrate.rs` | `rigid_body::force::force_pass`, `rigid_body::integrate::integrate`, `rigid_body::layout::Solid` (the solids' typed state, held over the step; their readers on its store, `rbr_step::rigid_body::on_solids`) |
@@ -117,7 +117,7 @@ next step's body pass (derived from the call order, not traced word by word).
 | Collision grid | `collision/cells.rs`, `collision/mesh_grid.rs`, `physics_core/detect.rs`, `load/car_grids.rs` | `collision::mesh_grid::MeshGrid`, `collision::cells::point_cell`, `physics_core::detect::box_cells`, `collision::layout::{CellTable, CellLinks}` (the cell grid's header, slots, lists and cell links, typed) |
 | Collision response | `collision/contact_solver.rs`, `collision/solver_pass.rs`, `collision/obb.rs`, `collision/wall.rs` | `collision::contact_solver::normal_impulse`, `friction_impulse`, `collision::obb::obb_contact`, `collision::wall::wall_raycast`, `collision::layout::CarCollision` (the solver's rows and counts and the car's grids' hit bytes, typed) |
 | Damage | `car_body/damage.rs`, `car_body/damage_ops.rs`, `car_body/damage_functors.rs`, `wheel/axes.rs` | `car_body::damage::set_level`, `car_body::damage_ops::level_fractions`, `engine_driveline::engine_output::damage_factor` |
-| Force feedback | `car_body/steering_ffb.rs`, `ngp/ffb.rs` | `car_body::steering_ffb::filtered_torque`, `ngp::ffb::curve` |
+| Force feedback | `car_body/steering_ffb.rs`, `car_body/ffb_curve.rs` | `car_body::steering_ffb::filtered_torque`, `car_body::ffb_curve::curve` |
 | Car and setup values from `.lsp` | `load/`, `ntweak/`, `store/defs.rs` | `load::physics_file`, `load::setup_file`, `ntweak::plan::plan`, `store::defs::Defs` (the definitions a step reads, typed) |
 
 The `.lsp` keys each object reads are in [data/physics-lsp-fields.md](../data/physics-lsp-fields.md) and

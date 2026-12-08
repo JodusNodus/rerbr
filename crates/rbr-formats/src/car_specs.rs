@@ -4,7 +4,7 @@
 //! and `RPMLimit`; an `r_<surface>.lsp` the peak torque (`MaxTorque_NGP`, N·m, the table's scale as
 //! `rbr_physics::engine_driveline::engine_output` applies it), the drivetrain (`Features_NGP`'s low nibble: 4 front, 5 rear, 6 and 7
 //! all-wheel drive) and `DriveTrainLoss_NGP` (%). The downforce is `CAR_ROOT`'s `FrontDownforce_NGP` and `RearDownforce_NGP`, newtons at 150 km/h
-//! (`rbr_physics::ngp::downforce`). Keys in `data/ngp-lsp-keys.md`.
+//! (`rbr_physics::car_body::downforce`). Keys in `data/ngp-lsp-keys.md`.
 
 use crate::lsp::{self, Node};
 

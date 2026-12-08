@@ -14,7 +14,7 @@ use rbr_physics::car_body::steering_ffb;
 use rbr_physics::car_body::store::CarStore;
 use rbr_physics::entities::store::HingeStore;
 use rbr_physics::mem::Mem;
-use rbr_physics::ngp::{ffb, layout::car_init};
+use rbr_physics::{car_body::ffb_curve as ffb, ngp::layout::car_init};
 use rbr_physics::physics_core::layout as physics_layout;
 use rbr_physics::rigid_body::layout::Body;
 use rbr_physics::spring_damper::DamperSignal;

@@ -7,7 +7,7 @@
 //! u32 length  8
 //! f32 force   the steering force (`steering_ffb::force`), [-1, 1] before the player's settings
 //! u32 surface the percentage NGP's car took its force-feedback sensitivity by: 0 gravel, 1 tarmac, 2 snow
-//!             (`rbr_physics::ngp::ffb::surface_index`; the viewer's pause menu reshapes the force to a new one)
+//!             (`rbr_physics::car_body::ffb_curve::surface_index`; the viewer's pause menu reshapes the force to a new one)
 //! ```
 //!
 //! An older process's record ends after the force (length 4): the surface is not known.

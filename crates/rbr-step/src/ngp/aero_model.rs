@@ -21,7 +21,7 @@
 //! file's 3.54 and 0.9-1.7 with half (`notes/tyre-model.md`, Aero). The wings' drag stays on the file's figure, which
 //! it was fitted with.
 
-use rbr_physics::ngp::downforce::{REFERENCE_DENSITY, REFERENCE_SPEED};
+use rbr_physics::car_body::downforce::{REFERENCE_DENSITY, REFERENCE_SPEED};
 
 /// The models' names (`ngp`: NGP's own).
 pub const AERO_NAMES: [&str; 8] =

@@ -760,7 +760,7 @@ pub fn started(command: &[String]) -> [i32; 3] {
 }
 
 /// The force NGP's curve gives at sensitivity percentage `now` for a force `force` it gave at `was`, both for the
-/// drive's surface (`rbr_physics::ngp::ffb`): its `1 - 0.975^(|T| 100 / S)` with `S` scaled by `now / was`, which
+/// drive's surface (`rbr_physics::car_body::ffb_curve`): its `1 - 0.975^(|T| 100 / S)` with `S` scaled by `now / was`, which
 /// is `1 - (1 - |force|)^(was / now)` with the sign kept. A percentage of 0 or less, or 100, leaves `S` as it is.
 /// The pause menu's changes take effect on the running drive this way, NGP's car keeping the percentage it started
 /// with (`rbr-standalone --ffb-sensitivity`).
