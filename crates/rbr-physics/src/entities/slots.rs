@@ -59,12 +59,7 @@ pub trait ClearBodiesCalls {
 }
 
 /// Checks all four tags and clears a matching slot only when the body's settle check returns nonzero.
-pub fn clear_car_bodies<S: EntityStore>(
-    store: &mut S,
-    car: u32,
-    body: u32,
-    calls: &mut impl ClearBodiesCalls,
-) {
+pub fn clear_car_bodies<S: EntityStore>(store: &mut S, car: u32, body: u32, calls: &mut impl ClearBodiesCalls) {
     for i in 0..4 {
         if store.car_body_slot(car, i) == body && calls.detach_body(body) != 0 {
             store.store_car_body_slot(car, i, 0);

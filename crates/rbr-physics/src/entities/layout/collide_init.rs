@@ -339,7 +339,8 @@ fn pair_hit(
             mem.set_f32(f.at(CollideFrame::PLANE) + 4 * k as u32, v);
         }
     }
-    let event = compose_contact(host, mem, f, body, contact, contact, collide::PAIR_HIT_KIND);    let (b, h, a) = (load3(mem, second), load3(mem, hit), load3(mem, first));
+    let event = compose_contact(host, mem, f, body, contact, contact, collide::PAIR_HIT_KIND);
+    let (b, h, a) = (load3(mem, second), load3(mem, hit), load3(mem, first));
     store3(mem, f.at(CollideFrame::TO_SECOND), std::array::from_fn(|k| b[k] - h[k]));
     store3(mem, f.at(CollideFrame::SPAN), std::array::from_fn(|k| b[k] - a[k]));
     let to_second = host.length(s - 0xC, f.at(CollideFrame::TO_SECOND));

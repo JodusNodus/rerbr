@@ -494,36 +494,40 @@ pub fn init_segment(mem: &mut Mem, seg: u32, dummy: u32, frame: u32, calls: &mut
 
 /// The allocator and constructor calls of the cloth pool inits, at their stack positions: `operator new[]` (0x70bf84),
 /// `operator delete[]` (0x70c27e), and the element constructor (0x602220) that `NLB_ApplyAll` calls on each element.
+/// The allocator calls of the cloth pool inits. The impl holds the pool init's
+/// frame, which places each pool's calls at the original's depths: the pod's
+/// (bend and pin share `init_pod_pool`), the particle pool's, and the spring
+/// table's blocks and pointers.
 pub trait ClothPoolCalls {
-    fn allocate(&mut self, sp: u32, size: u32) -> u32;
-    fn release(&mut self, sp: u32, block: u32);
+    fn allocate_pod(&mut self, size: u32) -> u32;
+    fn release_pod(&mut self, block: u32);
+    fn allocate_particles(&mut self, size: u32) -> u32;
+    fn release_particles(&mut self, block: u32);
+    fn allocate_spring_blocks(&mut self, size: u32) -> u32;
+    fn allocate_spring_ptrs(&mut self, size: u32) -> u32;
     /// `E90_PartCtor` takes no stack pointer (a leaf run as the port).
     fn construct(&mut self, element: u32);
 }
 
-/// `E90Pool<T>::Free`, the prefix of each pool init: the count and capacity reset, and owned storage goes to
-/// `delete[]`.
-fn free_pool(mem: &mut Mem, pool: u32, sp: u32, calls: &mut impl ClothPoolCalls) {
+/// `E90Pool<T>::Free`, the prefix of each pool init: the count and capacity reset; the owned storage, if any,
+/// is returned for the caller to release through its pool's call.
+fn free_pool(mem: &mut Mem, pool: u32) -> Option<u32> {
     mem.set_u32(pool, 0);
     mem.set_u32(pool + 4, 0);
     if mem.u8(pool + 8) == 0 && mem.u32(pool + 0xc) != 0 {
-        calls.release(sp, mem.u32(pool + 0xc));
+        let storage = mem.u32(pool + 0xc);
         mem.set_u32(pool + 0xc, 0);
+        return Some(storage);
     }
+    None
 }
 
 /// `E90Pool<T>::Init` for the pools of plain elements (the bend and pin pools, 0x6028b0 and 0x602930): `n` elements of
 /// `size` bytes from `block` when it is given (the cursor after them), else from `new[]` (the cursor is 0).
-fn init_pod_pool(
-    mem: &mut Mem,
-    pool: u32,
-    n: u32,
-    block: u32,
-    size: u32,
-    sps: (u32, u32),
-    calls: &mut impl ClothPoolCalls,
-) -> u32 {
-    free_pool(mem, pool, sps.0, calls);
+fn init_pod_pool(mem: &mut Mem, pool: u32, n: u32, block: u32, size: u32, calls: &mut impl ClothPoolCalls) -> u32 {
+    if let Some(storage) = free_pool(mem, pool) {
+        calls.release_pod(storage);
+    }
     if n == 0 {
         return block;
     }
@@ -535,40 +539,28 @@ fn init_pod_pool(
         return block.wrapping_add(n.wrapping_mul(size));
     }
     mem.set_u8(pool + 8, 0);
-    let data = calls.allocate(sps.1, n.wrapping_mul(size));
+    let data = calls.allocate_pod(n.wrapping_mul(size));
     mem.set_u32(pool + 0xc, data);
     block
 }
 
 /// `E90BendPool::Init` (0x6028b0): the plain-element pool init (`init_pod_pool`) with 12-byte bends.
-pub fn init_bend_pool(
-    mem: &mut Mem,
-    pool: u32,
-    n: u32,
-    block: u32,
-    frame: u32,
-    calls: &mut impl ClothPoolCalls,
-) -> u32 {
-    init_pod_pool(mem, pool, n, block, BEND_SIZE, (frame - 0xc, frame - 0x10), calls)
+pub fn init_bend_pool(mem: &mut Mem, pool: u32, n: u32, block: u32, calls: &mut impl ClothPoolCalls) -> u32 {
+    init_pod_pool(mem, pool, n, block, BEND_SIZE, calls)
 }
 
 /// `E90PinPool::Init` (0x602930): the plain-element pool init (`init_pod_pool`) with 4-byte particle pointers.
-pub fn init_pin_pool(mem: &mut Mem, pool: u32, n: u32, block: u32, frame: u32, calls: &mut impl ClothPoolCalls) -> u32 {
-    init_pod_pool(mem, pool, n, block, POINTER_SIZE, (frame - 0xc, frame - 0x10), calls)
+pub fn init_pin_pool(mem: &mut Mem, pool: u32, n: u32, block: u32, calls: &mut impl ClothPoolCalls) -> u32 {
+    init_pod_pool(mem, pool, n, block, POINTER_SIZE, calls)
 }
 
 /// `E90PartPool::Init` (0x6026a0): `n` particles of 0x28 bytes, from `block` (the cursor after them) or from `new[]`,
 /// each element constructed. The original runs the constructor loop in `NLB_ApplyAll`; the loop is taken here, and the
 /// constructor is called at the stack position `NLB_ApplyAll` gives it.
-pub fn init_particle_pool(
-    mem: &mut Mem,
-    pool: u32,
-    n: u32,
-    block: u32,
-    frame: u32,
-    calls: &mut impl ClothPoolCalls,
-) -> u32 {
-    free_pool(mem, pool, frame - 0x24, calls);
+pub fn init_particle_pool(mem: &mut Mem, pool: u32, n: u32, block: u32, calls: &mut impl ClothPoolCalls) -> u32 {
+    if let Some(storage) = free_pool(mem, pool) {
+        calls.release_particles(storage);
+    }
     if n == 0 {
         return block;
     }
@@ -580,7 +572,7 @@ pub fn init_particle_pool(
         return block.wrapping_add(n.wrapping_mul(PARTICLE_SIZE));
     }
     mem.set_u8(pool + 8, 0);
-    let data = calls.allocate(frame - 0x24, n.wrapping_mul(PARTICLE_SIZE));
+    let data = calls.allocate_particles(n.wrapping_mul(PARTICLE_SIZE));
     if data != 0 {
         for i in 0..n {
             calls.construct(data.wrapping_add(i.wrapping_mul(PARTICLE_SIZE)));
@@ -592,14 +584,7 @@ pub fn init_particle_pool(
 
 /// `E90PtrTab::Init` (0x6027a0): `n` blocks of 0x20 bytes from `block`, and the `n` pointers to them after the blocks
 /// (the cursor after both), or both from `new[]` (the cursor is 0). The pointer table takes no `Free` first.
-pub fn init_spring_table(
-    mem: &mut Mem,
-    tab: u32,
-    n: u32,
-    block: u32,
-    frame: u32,
-    calls: &mut impl ClothPoolCalls,
-) -> u32 {
+pub fn init_spring_table(mem: &mut Mem, tab: u32, n: u32, block: u32, calls: &mut impl ClothPoolCalls) -> u32 {
     mem.set_u32(tab, 0);
     mem.set_u32(tab + 4, 0);
     mem.set_u32(tab + 8, 0);
@@ -612,9 +597,9 @@ pub fn init_spring_table(
         let ptrs = block.wrapping_add(n.wrapping_mul(SPRING_SIZE));
         (block, ptrs, ptrs.wrapping_add(n.wrapping_mul(4)))
     } else {
-        let blocks = calls.allocate(frame - 0x18, n.wrapping_mul(SPRING_SIZE));
+        let blocks = calls.allocate_spring_blocks(n.wrapping_mul(SPRING_SIZE));
         mem.set_u32(tab + 8, blocks);
-        (blocks, calls.allocate(frame - 0x1c, n.wrapping_mul(4)), 0)
+        (blocks, calls.allocate_spring_ptrs(n.wrapping_mul(4)), 0)
     };
     mem.set_u32(tab + 8, blocks);
     mem.set_u32(tab + 0xc, ptrs);

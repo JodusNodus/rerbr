@@ -31,7 +31,14 @@ impl rbr_physics::entities::layout::FenceGroupCalls for E90BuildHost<'_> {
     /// `E90SegPool::Init` (0x601270).
     fn init(&mut self, pool: u32, count: u32, mem: u32) -> u32 {
         let esp = enter(self.host, &mut self.mem, self.frame - 0x2c, &[count, mem]);
-        layout::init_segment_pool(&mut self.mem, pool, count, mem, esp, &mut E90SegPoolHost { host: self.host, frame: esp })
+        layout::init_segment_pool(
+            &mut self.mem,
+            pool,
+            count,
+            mem,
+            esp,
+            &mut E90SegPoolHost { host: self.host, frame: esp },
+        )
     }
 
     /// `CFenceHandler::BuildPost` (0x602fe0): the first post and the loop's posts.
@@ -97,7 +104,6 @@ pub(super) fn e90_seg_dtor_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Declin
     Ok(Return::void(0, 0))
 }
 
-
 impl E90SegmentHost<'_> {
     /// `E90Seg::Init` (0x605b60) entered at `sp`.
     fn init_at(&mut self, sp: u32, segment: u32, dummy: u32) {
@@ -109,13 +115,13 @@ impl E90SegmentHost<'_> {
     /// `E90PartPool::Init` (0x6026a0) entered at `sp`.
     fn parts_init_at(&mut self, sp: u32, segment: u32, count: u32, mem: u32) -> u32 {
         let esp = enter(self.host, &mut self.mem, sp, &[count, mem]);
-        layout::init_particle_pool(&mut self.mem, segment, count, mem, esp, &mut E90PoolHost(self.host))
+        layout::init_particle_pool(&mut self.mem, segment, count, mem, &mut E90PoolHost { host: self.host, frame: esp })
     }
 
     /// `E90PtrTab::Init` (0x6027a0) entered at `sp`.
     fn springs_init_at(&mut self, sp: u32, segment: u32, count: u32, mem: u32) -> u32 {
         let esp = enter(self.host, &mut self.mem, sp, &[count, mem]);
-        layout::init_spring_table(&mut self.mem, segment, count, mem, esp, &mut E90PoolHost(self.host))
+        layout::init_spring_table(&mut self.mem, segment, count, mem, &mut E90PoolHost { host: self.host, frame: esp })
     }
 }
 
@@ -157,12 +163,12 @@ impl rbr_physics::entities::layout::FenceSegmentCalls for E90SegmentHost<'_> {
 
     fn bends_init(&mut self, segment: u32, count: u32, mem: u32) -> u32 {
         let esp = enter(self.host, &mut self.mem, self.frame - 0x40, &[count, mem]);
-        layout::init_bend_pool(&mut self.mem, segment, count, mem, esp, &mut E90PoolHost(self.host))
+        layout::init_bend_pool(&mut self.mem, segment, count, mem, &mut E90PoolHost { host: self.host, frame: esp })
     }
 
     fn pins_init(&mut self, segment: u32, count: u32, mem: u32) -> u32 {
         let esp = enter(self.host, &mut self.mem, self.frame - 0xa8, &[count, mem]);
-        layout::init_pin_pool(&mut self.mem, segment, count, mem, esp, &mut E90PoolHost(self.host))
+        layout::init_pin_pool(&mut self.mem, segment, count, mem, &mut E90PoolHost { host: self.host, frame: esp })
     }
 
     fn add_particle(&mut self, _sp: u32, segment: u32, pos: u32, inv_mass: f32) -> u32 {
@@ -211,19 +217,50 @@ impl rbr_physics::entities::layout::SegmentInitCalls for E90SegInitHost<'_> {
     }
 }
 
-struct E90PoolHost<'a>(&'a dyn Host);
+/// The pool init's frame, which places that pool's calls.
+struct E90PoolHost<'a> {
+    host: &'a dyn Host,
+    frame: u32,
+}
+
+impl E90PoolHost<'_> {
+    /// `operator new[]` (0x70bf84) entered at `sp`.
+    fn alloc(&mut self, sp: u32, size: u32) -> u32 {
+        self.host.call_at(sp, 0x70bf84, 0, &[size]).eax
+    }
+
+    /// `operator delete[]` (0x70c27e) entered at `sp`.
+    fn free(&mut self, sp: u32, block: u32) {
+        self.host.call_at(sp, 0x70c27e, 0, &[block]);
+    }
+}
 
 impl rbr_physics::entities::layout::ClothPoolCalls for E90PoolHost<'_> {
-    fn allocate(&mut self, sp: u32, size: u32) -> u32 {
-        self.0.call_at(sp, 0x70bf84, 0, &[size]).eax
+    fn allocate_pod(&mut self, size: u32) -> u32 {
+        self.alloc(self.frame - 0x10, size)
     }
 
-    fn release(&mut self, sp: u32, block: u32) {
-        self.0.call_at(sp, 0x70c27e, 0, &[block]);
+    fn release_pod(&mut self, block: u32) {
+        self.free(self.frame - 0x0c, block)
     }
 
+    fn allocate_particles(&mut self, size: u32) -> u32 {
+        self.alloc(self.frame - 0x24, size)
+    }
+
+    fn release_particles(&mut self, block: u32) {
+        self.free(self.frame - 0x24, block)
+    }
+
+    fn allocate_spring_blocks(&mut self, size: u32) -> u32 {
+        self.alloc(self.frame - 0x18, size)
+    }
+
+    fn allocate_spring_ptrs(&mut self, size: u32) -> u32 {
+        self.alloc(self.frame - 0x1c, size)
+    }
     fn construct(&mut self, _element: u32) {
         // `E90_PartCtor` (0x602220) is `mov eax, ecx; ret`, a leaf run without words.
-        self.0.ran_direct();
+        self.host.ran_direct();
     }
 }
