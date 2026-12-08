@@ -80,8 +80,9 @@ Treat `original/`, `build/` and the recordings as local data. Do not commit thei
 ## Rust rules
 
 - Physics and gameplay stay bit-exact against the original's recordings.
-- Presentation (rendering, sound, HUD, launcher) never changes the physics: it reads the physics memory after a step,
-  or copies a payload at an existing host sink, without writing to it.
+- Presentation (rendering, sound, HUD, launcher) never changes the physics: it reads the physics' state after a step
+  through `rbr_step::read` (plain values; the memory image is being retired, `notes/status.md` decisions), or copies
+  a payload at an existing host sink, without writing to it.
 - One module or crate per system. Shared files (`renderer.rs`, `viewer.rs`, both `live.rs`, `lib.rs`, `Cargo.toml`,
   the README tables) get small hooks only. Data parsers go in `rbr-formats` (DiRT Rally's stay in `rbr-dirt-rally`), one module per format, with a test over
   every retail file it covers (`RBR_DATA`).

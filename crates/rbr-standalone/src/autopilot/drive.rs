@@ -4,9 +4,7 @@ use std::io::Write;
 use std::path::Path;
 
 use rbr_gameplay::control::QuantizedControl;
-use rbr_physics::car_body::store::CarStore;
 use rbr_recording::{read_u32, CONTROL_BYTES, HEADER_BYTES};
-use rbr_step::runner;
 
 use super::*;
 use crate::live::Live;
@@ -58,8 +56,8 @@ impl<'a> Pilot<'a> {
                     QuantizedControl { brake: 255, ..QuantizedControl::default() }
                 } else {
                     // A lesson ends by the school, not the card (lesson 10's map has no finish, its card a finish time).
-                    let finished =
-                        live.school().is_none() && runner::time_keeper(live.mem()).card.finish_time.is_some();
+                    let finished = live.school().is_none()
+                        && rbr_step::read::time_keeper(live.runner()).card.finish_time.is_some();
                     let (step, sense) = (live.next_step(), sense(last?, live));
                     if step >= *report {
                         *report = step + driver.steps(PILOT_REPORT);
@@ -288,7 +286,7 @@ pub fn drive(
         file.write_all(&answer[..FRAME_BYTES]).map_err(failed)?;
         drove.steps += 1;
         if let Some(log) = &mut steer_log {
-            log.frame(live.mem(), step, &live.take_steer_torques(), &[])?;
+            log.frame(live.runner(), step, &live.take_steer_torques(), &[])?;
         }
         if let Some(probe) = &mut probe {
             probe.step(live.mem(), step, false)?;
@@ -307,7 +305,7 @@ pub fn drive(
         let finished = !school
             && measure.circle.is_none()
             && measure.manoeuvre.is_none()
-            && runner::time_keeper(live.mem()).card.finish_time.is_some();
+            && rbr_step::read::time_keeper(live.runner()).card.finish_time.is_some();
         if finished && drove.finish.is_none() {
             drove.finish = Some(step);
         }
@@ -330,7 +328,7 @@ pub fn drive(
             // The distance from the driveline, as the controller's tracking guard reads it (`control`).
             let line = point(driver.track, sense.parameter);
             let off = (at[0] - line[0]).hypot(at[1] - line[1]);
-            let mem = live.mem();
+            let runner = live.runner();
             let (glong, glat) = before.map_or((0.0, 0.0), |v| specific_force(&sense.pose, v, *dt));
             *before = Some(sense.pose.velocity);
             write!(
@@ -348,11 +346,11 @@ pub fn drive(
                 sense.wheels[1],
                 sense.wheels[2],
                 sense.wheels[3],
-                mem.ffb_torque(mem.u32(runner::CAR_PTR)).value,
+                rbr_step::read::ffb_torque_value(runner),
             )
             .map_err(|e| format!("{path}: {e}"))?;
             let (yaw, beta) = yaw_and_sideslip(&sense.pose);
-            let wheels = if measure.trace_wheels { crate::replay_trace::front_wheels(mem) } else { String::new() };
+            let wheels = if measure.trace_wheels { crate::replay_trace::front_wheels(runner) } else { String::new() };
             writeln!(trace, " {:.4} {yaw:.5} {beta:.5}{wheels}", driver.past_since().unwrap_or(-1.0))
                 .map_err(|e| format!("{path}: {e}"))?;
         }
@@ -452,7 +450,7 @@ pub fn drive(
     if let Some(log) = steer_log {
         log.finish()?;
     }
-    drove.out = Some(crate::rally::stage_out(live.mem(), live.game().end_now(), live.game().race_clock().jumped));
+    drove.out = Some(crate::rally::stage_out(live.runner(), live.game().end_now(), live.game().race_clock().jumped));
     Ok(drove)
 }
 

@@ -184,6 +184,9 @@ pub struct Args {
     /// `--wall-clock FILE` (with `--recorded-payload`): the recording's wall clock per step for NGP's starter.
     pub wall_clock: Option<PathBuf>,
     pub trace_out: Option<PathBuf>,
+    /// `--telemetry-out FILE` (with `--recording`, research tooling): our UDP telemetry packet after each driving
+    /// step, as `harness/telemetry_udp.py` captures the original's (`live/telemetry.rs`).
+    pub telemetry_out: Option<PathBuf>,
     /// `--steer-breakdown FILE` (with `--recording` or `--autopilot`, research tooling): what NGP's steering torque is
     /// made of, a CSV row per step (`headless/steer.rs`; the autopilot's rows have no controls).
     pub steer_breakdown: Option<PathBuf>,
@@ -236,7 +239,7 @@ fn on_off(flag: &str, value: &str) -> Result<bool, String> {
 }
 
 /// `--help`'s text.
-pub const USAGE: &str = "usage: rbr-standalone --recording X --stage NAME --boot [--steps N] [--data DIR] [--events-out FILE] [--recorded-payload [--extra-payloads FILE] [--wall-clock FILE]] [--trace-out FILE [--ffb-settings E,S,I,DZ,T]] [--steer-breakdown FILE (what the steering torque is made of, a CSV row per step)] [WEATHER]
+pub const USAGE: &str = "usage: rbr-standalone --recording X --stage NAME --boot [--steps N] [--data DIR] [--events-out FILE] [--recorded-payload [--extra-payloads FILE] [--wall-clock FILE]] [--trace-out FILE [--ffb-settings E,S,I,DZ,T]] [--telemetry-out FILE (our UDP telemetry packet after each driving step, for harness/telemetry_udp.py)] [--steer-breakdown FILE (what the steering torque is made of, a CSV row per step)] [WEATHER]
        rbr-standalone --live --stage NAME --boot [WEATHER] [--car N] [--data DIR] [--callout-distance F] [--marker-threshold F]
        WEATHER: [--weather 0|1|2] [--tyre N] [--wear new|normal|worn] [--wetness dry|damp|wet] [--surface gravel|tarmac|snow] [--btb MAP] [--season-row N] [--rand-seed N] [--setup FILE]
        NGP (required with --boot): --ngp-physics FILE [--rsf-car ID|PACK | --car-pack DIR --car-model PATH [--car-bank PATH] [--car-key KEY]] [--ffb-sensitivity G,T,S] [--head-gasket-durability N]
@@ -430,6 +433,7 @@ fn parse(
             "--profile" => args.profile = Some(value.to_owned()),
             "--events-out" => args.events_out = Some(PathBuf::from(value)),
             "--trace-out" => args.trace_out = Some(PathBuf::from(value)),
+            "--telemetry-out" => args.telemetry_out = Some(PathBuf::from(value)),
             "--steer-breakdown" => args.steer_breakdown = Some(PathBuf::from(value)),
             "--aero" => {
                 aero = Some(
@@ -572,6 +576,9 @@ fn parse(
         && (args.live || args.recording.is_none() || args.autopilot.is_some())
     {
         return Err("--recorded-payload and --trace-out need --recording, and no --live or --autopilot".into());
+    }
+    if args.telemetry_out.is_some() && (args.live || args.recording.is_none() || args.autopilot.is_some()) {
+        return Err("--telemetry-out needs --recording, and no --live or --autopilot".into());
     }
     if args.steer_breakdown.is_some() && (args.live || (args.recording.is_none() && args.autopilot.is_none())) {
         return Err("--steer-breakdown needs --recording or --autopilot, and no --live".into());

@@ -79,7 +79,7 @@ impl ReplayTrace {
             word(2),
             word(3),
             word(4),
-            crate::live::hud_gear(mem),
+            crate::live::hud_gear(live.runner()),
             read_f32(car, DRIVELINE_OFFSET).unwrap_or(f32::NAN),
             card.last,
         );
@@ -98,8 +98,10 @@ impl ReplayTrace {
 }
 
 /// The front wheels' columns (FL FR, each [`WHEEL_HEADER`]'s) after the step: `--trace-wheels` on the autopilot's
-/// trace.
-pub fn front_wheels(mem: &Mem) -> String {
+/// trace. Takes the runner, not the image; the wheel columns still read the
+/// lowered image for now (to move to `read`), the torque through [`read`].
+pub fn front_wheels(runner: &rbr_step::runner::Runner) -> String {
+    let mem = runner.image();
     let bytes = runner::frame_bytes(mem);
     (0..2)
         .map(|k| {
@@ -108,7 +110,8 @@ pub fn front_wheels(mem: &Mem) -> String {
             wheel(mem, mem.u32(mem.u32(CAR_PTR) + WHEELS + 4 * k as u32), axle)
         })
         .chain(
-            [crate::tyre_ffb::SUGGESTED_TRAIL, 0.0].map(|trail| format!(" {:.2}", crate::tyre_ffb::torque(mem, trail))),
+            [crate::tyre_ffb::SUGGESTED_TRAIL, 0.0]
+                .map(|trail| format!(" {:.2}", rbr_step::read::tyre_torque(runner, trail))),
         )
         .collect()
 }

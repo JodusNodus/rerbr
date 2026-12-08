@@ -74,6 +74,8 @@
 //!
 //! `--telemetry-udp ADDR:PORT` (with `--live`, off by default) sends NGP's UDP telemetry packet after each driving
 //! frame (`live/telemetry.rs`); a replay sends none, as NGP.
+//! `--telemetry-out FILE` (with `--boot --recording X`, research tooling) writes that packet after each driving step
+//! for `harness/telemetry_udp.py exact`, which compares it with the original's packets of the recorded drive.
 //!
 //! `--events-out FILE` (with `--boot --recording X`) runs the recording's controls through the live boot and writes the
 //! PTC1 and PEV1 records of each step it answers (`events_out.rs`): the viewer's playback takes the lamps from them.
@@ -311,7 +313,7 @@ fn live(args: &Args, data: &Data, race: &boot::Race, stage: &StageData) -> ExitC
         };
         // The stage's end when the viewer closes: the rally's files (ours).
         rally::write(
-            &rally::stage_out(live.mem(), live.game().end_now(), live.game().race_clock().jumped),
+            &rally::stage_out(live.runner(), live.game().end_now(), live.game().race_clock().jumped),
             args.damage_out.as_deref(),
             args.result_out.as_deref(),
         )

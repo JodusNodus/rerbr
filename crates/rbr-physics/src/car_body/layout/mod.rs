@@ -35,8 +35,8 @@ pub use car_calls::{
     add_steer_torque_sum, car_impulse, car_soften, drive_line_sample, edge_probe, lane_test, outside_assistance,
     push_grid_edge, refresh_edge, reset_scratch_and_dispatch, respawn_car, respawn_pose, retire_announce,
     run_countdown, set_brake_light, set_neutral_light, set_roll_bar_cell, snapshot, speed_sum_at, update_ffb_torque,
-    vote_probe, CarImpulseCalls, CarSoftenCalls, CountdownCalls, EdgeProbeCalls, RespawnCalls, RespawnPoseCalls,
-    SnapshotCalls, VoteCalls, DRIVE_LINE,
+    vote_probe, vote_probe_at, CarImpulseCalls, CarSoftenCalls, CountdownCalls, EdgeProbeCalls, RespawnCalls,
+    RespawnPoseCalls, SnapshotCalls, SnapshotPayload, VoteCalls, DRIVE_LINE,
 };
 pub use car_parts::{
     drive_at, engine_at, hinged_slot, mounted_slot, passenger_at, scratch_at, wheel_list_at, Setup, TimeKeeperDiff,

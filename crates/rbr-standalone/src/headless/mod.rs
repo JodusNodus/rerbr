@@ -235,6 +235,7 @@ pub fn run(
         fit_physics(&playback, profile, car)?;
     }
     let mut trace_out = hooks.trace_out.map(Trace::create).transpose()?;
+    let mut telemetry_out = hooks.telemetry_out.map(crate::live::telemetry::Capture::create).transpose()?;
     let mut image_hash = image_hash::ImageHash::from_env(crate::boot::STACK)?;
     let mut steer_log =
         hooks.steer_breakdown.map(|p| steer::SteerLog::create(p, image_dt.unwrap_or(DT))).transpose()?;
@@ -253,7 +254,7 @@ pub fn run(
     let dt = image_dt.unwrap_or(DT);
     let values = stage.track_values.clone();
     let mut game = Game::new(
-        Stage::quick_race(stage.number, stage.car).load_ready_with(load_substeps(playback.runner.image())),
+        Stage::quick_race(stage.number, stage.car).load_ready_with(load_substeps(&playback.runner)),
         Grid::from_settings(&Ini::parse("")),
         &stage.markers,
         values,
@@ -430,11 +431,20 @@ pub fn run(
         }
         if let Some(log) = &mut steer_log {
             let controls: Vec<_> = events.substeps.iter().map(|s| s.control).collect();
-            log.frame(mem, frame.pre, &playback.runner.take_steer_torques(), &controls)?;
+            log.frame(&playback.runner, frame.pre, &playback.runner.take_steer_torques(), &controls)?;
         }
         if let Some(trace) = &mut trace_out {
             let state = game.stage().state();
             trace.write(frame, (!hooks.recorded_payload).then_some(control).flatten(), state, &hooks.ffb, mem)?;
+        }
+        if let Some(telemetry) = telemetry_out.as_mut().filter(|_| control.is_some()) {
+            let packet = crate::live::telemetry::Frame {
+                map: stage.number,
+                car: stage.car,
+                track: &stage.track_values,
+                control: &frame.control,
+            };
+            telemetry.write(&playback.runner, &game, &packet)?;
         }
         let diff = compare.diff(mem, frame);
         out.pointers += diff.pointers;
@@ -480,6 +490,9 @@ pub fn run(
     out.looping = looping.elapsed();
     if let Some(trace) = trace_out {
         trace.finish()?;
+    }
+    if let Some(telemetry) = telemetry_out {
+        telemetry.finish()?;
     }
     if let Some(log) = steer_log {
         log.finish()?;
@@ -535,6 +548,7 @@ pub fn run_all(args: &Args, data: &Data, stage: &StageData, race: &boot::Race, r
             extra_payloads: Some(&extra),
             wall_clock: clock.as_ref(),
             trace_out: args.trace_out.as_deref(),
+            telemetry_out: args.telemetry_out.as_deref(),
             steer_breakdown: args.steer_breakdown.as_deref(),
             ffb: args.ffb_settings,
             physics: (!args.physics.is_ngp()).then_some((args.physics, &car)),

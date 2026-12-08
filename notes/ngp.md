@@ -597,7 +597,8 @@ from NGP.dll 7.4.778 in Ghidra (fill `FUN_100cce60`); every field is exe memory,
 
 - Cadence (NGP): `100c4850` on exe signal #1 (`0x49af10`, from `TicPhysicsRecording`), state 1 only: one packet per
   driving substep after `E16Filter::Tic` and the replay counter's increment, before `StepForward`. None in replay
-  playback (state 8), pause, countdown, load, race over. `telemetryTics` (default 5) gates the file recorder only.
+  playback (state 8), pause, the start orbit, load, race over; the count on the start line is state 1 and sends
+  (telem-idle1: 5040 packets of race time 0, 7.0 s). `telemetryTics` (default 5) gates the file recorder only.
   The sender is made at stage load (CSigAppState 0xd) when `udpTelemetry` is set; `udpTelemetryEndpoints` is a `,`
   list of `host:port`. 'U' on NGP's page toggles the setting for the next load.
 - Ours (user decision 2026-11-13): one packet per live frame after its last step (a `--live` frame is one step of
@@ -613,7 +614,29 @@ from NGP.dll 7.4.778 in Ghidra (fill `FUN_100cce60`); every field is exe memory,
   car `x` (`y`) minus pi/2; yaw: car `+y` in the world from world `x` (`FUN_100b6b30`, `FUN_1002e4e0`).
 - Checked: `live::tests::telemetry_packets_follow_the_frames_they_are_sent_after` (12,000 autopilot frames on
   track-11_O: position, gear, rpm and race time equal to the frame's records; wheel over car speed 0.995 at the median).
-  Not compared with NGP's own packets: the RSF game under Wine had no display output (2026-11-13).
+- Checked against NGP 7.5.779's own packets (2026-12-08; `harness/telemetry_udp.py exact`, the sessions'
+  `telemetry.tlm` against `rbr-standalone --boot --recording ... --telemetry-out`, the bit-exact replay's packet
+  after each driving step; NGP's packet k is ours after step k, sent before step k + 1). The layout is the SDK
+  header's (`sizeof` 664) and groybe/rbr-udp-telem's offset table, whose receiver reads ours.
+  - telem-idle1 (map 10, Focus WRC 06, idle at the game's pace, 43,916 pairs, 720.4 packets a second): 161 of 166
+    fields equal bit for bit in every pair. The rest: `totalSteps` is ours + 1 (NGP counts the packet before the
+    first step); `raceTime`, `speed` and `rpm` are copies the game refreshes once a frame (equal to ours of up to
+    40 steps earlier; the race time within 15 ms); `handbrakePressure` one pair at its edge.
+  - telem-ngp3 (the same car driven by drive2/5's controls, a playback: 8 steps a packet, 10,505 pairs): 146 fields
+    equal in every pair, among them every suspension, brake, tyre, engine temperature and position word and the
+    linear and angular motion but five words within 1 ulp (roll, pitch, yaw, heave, the yaw rates: 3 to 191
+    pairs). `speed`, `rpm`, `gear`, `progress`, `driveLineLocation` and `distanceToEnd` equal ours of an earlier
+    step in every pair but 12 of rpm's.
+  - Fixed by it: `distanceToEnd` is the finish key's distance less the driveline's (the start key's is not taken
+    off; ours was 91.43 m short on map 10).
+  - Controls (map 54, Evo II GrpA, the car standing, input injected: telem-keys1 the keyboard's throttle and
+    brake through XTEST, 27,053 pairs; telem-wheel1 a uinput joystick's steering and brake axes, 36,702 pairs):
+    `throttle`, `brake` and `steering` (0, 0.366 and 1 to the right) equal bit for bit but 2 to 4 pairs at each
+    edge (NGP's packet has the control of the step it is sent before); `gear` equal or ours earlier; 148 fields
+    equal in every pair on both, `distanceToEnd` among them.
+  - Not checked: `handbrake` and `clutch` (0 in every session; they lie between the checked words of the
+    filter's output), steering to the left, and a playback's `raceTime` (the game's clock runs a step a frame
+    there).
 
 ## Open items
 

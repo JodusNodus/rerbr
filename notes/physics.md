@@ -220,7 +220,14 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
   impl (`rbr-step/src/physics_core/detection.rs`: `Detector`, `Passes`) holds the frame and names each detector's
   slots. `Visit470` and `M4250` are ports called directly (`visit_walls`, `body_pair_detect`). The step, contact
   loop, mounted and refile calls take no `sp`. The detectors' vtable resets of their stack objects and the pair
-  temporaries are no longer written (stack only). Every detector call ran on the five full drives.
+  temporaries are no longer written (stack only). Every detector call ran on the five full drives. And in car_body:
+  the edge probe (`EdgeProbeCalls`), the car's impulse and soften, the sampler's vote (`VoteCalls`, one
+  `Option<Vec4>`), the countdown, the respawn pose and worker and the replay snapshot (`SnapshotPayload`) take and
+  return values; their impls (`CountdownHost`, `SamplerHost`, `PoseHost`, `WorkerHost`, `SnapshotHost`,
+  `Collide6000Host`) hold the frames. The countdown fills its vote's output lane 3 with the residue (it reaches car
+  `+0x14c` through slot 97; drive2/5 step 19210); the respawn pose's basis keeps its stale lane 3 as a parameter
+  (`b_w`). No drive reaches the snapshot (its flag is never set) or the motion probe's vote: read only. Still by
+  address: the damage hit's calls (`DamageHitCalls`: its emit takes stack words and a heap block alike).
 - Typed allocations go through the stand-in allocator (`runner/heap.rs`: placement and log).
 
 ### Typed storage
@@ -239,6 +246,14 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
   word while stale. Per-step and per-frame readers (`layout::{car_state, accumulate_tyre_terms, drive_gear}`, live
   `poll`, the wheel force, the picture's strut pointers) read `Runner::with_held` or `Runner::unheld_image` and do not
   lower; live lowers once per answer (picture, dash, sound stay on `image()`).
+- Readers outside the physics go through `rbr_step::read` (`rbr-step/src/read.rs`): functions on `&Runner` that
+  return plain values (the car's state, gear, engine and gearbox figures, tyre terms and temperatures, force
+  feedback inputs, dampers, the picture's HUD, damage and sound records); `rbr-standalone`'s autopilot, rally,
+  force feedback and most of the picture take those and hold no offsets. Inside `read` a value is the held typed
+  state's where a reader had it so before, else the lowered image's through the subsystems' `layout` readers (the
+  engine's figures: `engine_driveline::layout::engine_figures`). Still on the image in `rbr-standalone` (124 reads):
+  the picture's scenery, doors, detached parts, particle events and dash, the telemetry packet, the input poll,
+  `handles.rs`, the headless compare, the boot and `tyre_probe.rs`.
 - The boot's `CCar::UpdateA720` builds what the lift reads (fade pairs, setups, frames), so it runs under
   `Runner::construct`: each binding frame that asks lifts the typed state and lowers it on the frame's exit
   (`lift_on_demand`, `release_scoped`).
@@ -340,8 +355,10 @@ Evidence for every row: drive2 attempt 5 held (84084/84084), the poison build (a
 
 - `scripts/gate.sh`: drive2 attempt 5, the poison build (`rbr-step/poison`: held words poisoned, definitions watched,
   held across steps) and the drive with every aid on ([verification.md](verification.md#drives-and-the-gate-matrix)).
-- `scripts/physics-burndown.py`: per module, the frame slots, image accesses, stack-pointer arguments, calls by
-  address and bindings left (2026-12-08: 174 / 2907 / 512 / 329 / 458); `--against FILE` fails when a count grows.
+- `scripts/physics-burndown.py`: per module, the frame slots, image accesses (in the model code and in the
+  `layout` files apart), stack-pointer arguments, calls by address and bindings left, and the image's readers
+  outside the physics (2026-12-08 morning: frame 174, image 2907, sp 512, host 329, bind 458; evening: frame 19,
+  model 384, layout 2473, sp 238, host 316, bind 454, 168 reads outside); `--against FILE` fails when a count grows.
 - `scripts/same-image.py BASE_BIN NEW_BIN [--steps N] [--physics NAME]`: for a change that must not change
   behaviour, whether two builds leave the same image after every step of a drive (every word outside the stack, held
   state lowered; `RBR_IMAGE_HASH`), and the words of the first step that differs. 3000 steps of both take 35 s; a

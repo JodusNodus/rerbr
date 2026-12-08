@@ -4,6 +4,7 @@ use rbr_physics::car_body::body_grid::GridCalls;
 use rbr_physics::car_body::probe::{self};
 use rbr_physics::car_body::{self as car, layout};
 use rbr_physics::math::quat;
+use rbr_physics::math::vec::Vec4;
 use rbr_physics::mem::Mem;
 
 use super::car_calls::{probe_scratch, scratch, Car, CarVf54};
@@ -27,39 +28,78 @@ impl rbr_physics::entities::layout::ClearBodiesCalls for Clear480Host<'_> {
     }
 }
 
-struct Collide6000Host<'a>(&'a dyn Host);
+/// `Collide6000`'s body (the aligned locals below its entry: the frame aligned down to 16 bytes, then 0x58 and two
+/// saved registers below it): the scaled direction at +0x30, the origin at +0x20, the edge's out-words at +0x50,
+/// +0x1c, +0x40 and +0x18. The grid and the edge enter 28 bytes below the body (the original pushes the six EdgeEdge
+/// arguments before its grid call); the hits' grid, with no pushes, 4 bytes below it.
+struct Collide6000Host<'a> {
+    host: &'a dyn Host,
+    mem: Mem,
+    body: u32,
+    target: u32,
+}
+
+impl<'a> Collide6000Host<'a> {
+    fn new(host: &'a dyn Host, mem: &Mem, entry: u32, car: u32) -> Self {
+        let body = ((entry - 4) & !0xf) - 0x60;
+        let target = mem.u32(mem.u32(car) + 0x118);
+        Collide6000Host { host, mem: mem.clone(), body, target }
+    }
+}
 
 impl layout::EdgeProbeCalls for Collide6000Host<'_> {
-    fn grid(&mut self, sp: u32, car: u32, target: u32) -> u32 {
-        self.0.call_at(sp, target, car, &[]).eax
+    fn probe_grid(&mut self, car: u32) -> u32 {
+        self.host.call_at(self.body - 28, self.target, car, &[]).eax
     }
 
-    fn edge_edge(&mut self, sp: u32, grid: u32, args: [u32; 6]) -> u32 {
-        self.0.call_at(sp, E37_EDGE_EDGE, grid, &args).eax
+    fn edge_edge(&mut self, grid: u32, dir: Vec4, origin: Vec4) -> u32 {
+        let (v40, v50) = (self.body + 0x30, self.body + 0x20);
+        dir.store(&mut self.mem, v40);
+        origin.store(&mut self.mem, v50);
+        let args = [v40, v50, self.body + 0x50, self.body + 0x1c, self.body + 0x40, self.body + 0x18];
+        self.host.call_at(self.body - 28, E37_EDGE_EDGE, grid, &args).eax
+    }
+
+    fn hits_grid(&mut self, car: u32) -> u32 {
+        self.host.call_at(self.body - 4, self.target, car, &[]).eax
     }
 
     fn take_grid_hits(&mut self, mem: &mut Mem, grid: u32) -> [u8; 2] {
         use rbr_physics::collision::store::CollisionStore;
-        crate::collision::on_collision(self.0, mem, |s| s.take_grid_hit_flags(grid)).map(|b| b as u8)
+        crate::collision::on_collision(self.host, mem, |s| s.take_grid_hit_flags(grid)).map(|b| b as u8)
     }
 }
+
+/// `CCar::Vf128x`'s frame: the composed point at -0x1c; the compose and the probe enter at -0x3c, the solid's
+/// impulse at -0x50.
+const IMPULSE_POINT_BELOW: u32 = 0x1c;
+const IMPULSE_CALLS_SP_BELOW: u32 = 0x3c;
+const IMPULSE_SOLID_SP_BELOW: u32 = 0x50;
 
 struct Vf128xHost<'a> {
     host: &'a dyn Host,
     mem: Mem,
+    frame: u32,
 }
 
 impl layout::CarImpulseCalls for Vf128xHost<'_> {
-    fn compose_frames(&mut self, sp: u32, this: u32, a: u32, car: u32, out: u32) {
-        crate::entities::op(self.host, sp, this, Op::ComposeA { src: a, o2: car, out });
+    fn compose_frames(&mut self, entity: u32, a: u32, car: u32) -> Vec4 {
+        let out = self.frame - IMPULSE_POINT_BELOW;
+        crate::entities::op(
+            self.host,
+            self.frame - IMPULSE_CALLS_SP_BELOW,
+            entity,
+            Op::ComposeA { src: a, o2: car, out },
+        );
+        Vec4::load(&self.mem, out)
     }
 
-    fn edge_probe(&mut self, sp: u32, car: u32, m: u32, f1: u32, f2: u32) {
-        collide6000_at(self.host, &mut self.mem, sp, car, [m, f1, f2]);
+    fn edge_probe(&mut self, car: u32, point: Vec4) -> [u32; 2] {
+        collide6000_at(self.host, &mut self.mem, self.frame - IMPULSE_CALLS_SP_BELOW, car, point)
     }
 
-    fn solid_impulse(&mut self, sp: u32, car: u32, args: [u32; 8]) {
-        self.host.call_at(sp, crate::rigid_body::E43VF128, car, &args);
+    fn solid_impulse(&mut self, car: u32, args: [u32; 8]) {
+        self.host.call_at(self.frame - IMPULSE_SOLID_SP_BELOW, crate::rigid_body::E43VF128, car, &args);
     }
 }
 
@@ -73,25 +113,30 @@ pub(super) fn clear480(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 /// thiscall three words, `ret 0xc`: the edge probe along the vector, the grid's two flags out.
 pub(super) fn collide6000(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [a, b, c, ..] = r.stack;
-    collide6000_body(ctx.host, &mut ctx.mem, r.esp, r.ecx, [a, b, c]);
+    let dir = Vec4::load(&ctx.mem, a);
+    let [c_word, b_word] = collide6000_body(ctx.host, &mut ctx.mem, r.esp, r.ecx, dir);
+    ctx.mem.set_u32(c, c_word);
+    ctx.mem.set_u32(b, b_word);
     Ok(Return::void(0, 0xc))
 }
 
-fn collide6000_body(host: &dyn Host, mem: &mut Mem, esp: u32, car: u32, [a, b, c]: [u32; 3]) {
-    layout::edge_probe(mem, car, a, b, c, esp, &mut Collide6000Host(host));
+fn collide6000_body(host: &dyn Host, mem: &mut Mem, esp: u32, car: u32, dir: Vec4) -> [u32; 2] {
+    let mut calls = Collide6000Host::new(host, mem, esp, car);
+    layout::edge_probe(mem, car, dir, &mut calls)
 }
 
-/// `Collide6000` on `car` as the host's call at `sp`.
-fn collide6000_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, args: [u32; 3]) {
-    let esp = enter(host, mem, sp, &args);
-    collide6000_body(host, mem, esp, car, args);
+/// `Collide6000` on `car` as the host's call at `sp`: the probe on `dir`, the words for `c` and `b`. The call's three
+/// argument words (addresses in the caller's frame) are not written: the probe takes its values.
+fn collide6000_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, dir: Vec4) -> [u32; 2] {
+    let esp = enter(host, mem, sp, &[]);
+    collide6000_body(host, mem, esp, car, dir)
 }
 
 /// thiscall eight words, `ret 0x20`: matrix compose, collision probe and solid impulse dispatch.
 pub(super) fn vf128x(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let args: [u32; 8] = r.stack[..8].try_into().expect("Vf128x has eight stack words");
-    let mut calls = Vf128xHost { host: ctx.host, mem: ctx.mem.clone() };
-    layout::car_impulse(&mut ctx.mem, r.ecx, args, r.esp, &mut calls);
+    let mut calls = Vf128xHost { host: ctx.host, mem: ctx.mem.clone(), frame: r.esp };
+    layout::car_impulse(&mut ctx.mem, r.ecx, args, &mut calls);
     Ok(Return::void(0, 0x20))
 }
 
