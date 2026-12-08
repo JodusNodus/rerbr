@@ -167,6 +167,38 @@ pub struct Stub {
     pub follows: Option<[f64; 2]>,
 }
 
+/// The stage road's point [`FOLLOWED`] m before or after a junction at `s` where the line turns (by [`TURNS`] degrees or
+/// more) and the side road `points` goes straight on from it (within [`STRAIGHT`] degrees): OSM cuts a road into ways at
+/// its junctions, so the road going on is rarely the way the line was on.
+fn straight_on(line: &Line, s: f64, points: &[[f64; 2]]) -> Option<[f64; 2]> {
+    const TURNS: f64 = 35.;
+    const STRAIGHT: f64 = 25.;
+    let (a, b) = (points[points.len().min(6) - 1], points[points.len().min(26) - 1]);
+    let d = [b[0] - a[0], b[1] - a[1]];
+    let angle = |u: [f64; 2], v: [f64; 2]| {
+        ((u[0] * v[0] + u[1] * v[1]) / u[0].hypot(u[1]).max(1e-9) / v[0].hypot(v[1]).max(1e-9))
+            .clamp(-1., 1.)
+            .acos()
+            .to_degrees()
+    };
+    let f = FOLLOWED as f64;
+    if s < f || s + f > line.length() {
+        return None;
+    }
+    let ((before, tb), (after, ta)) = (line.sample(s - f), line.sample(s + f));
+    let (tb, ta) = ([tb[0], tb[1]], [ta[0], ta[1]]);
+    if angle(tb, ta) < TURNS {
+        return None;
+    }
+    if angle(d, tb) <= STRAIGHT {
+        Some([before[0], before[1]])
+    } else if angle(d, [-ta[0], -ta[1]]) <= STRAIGHT {
+        Some([after[0], after[1]])
+    } else {
+        None
+    }
+}
+
 /// A stretch on the road this long makes the way the line's own road there, metres (of the way's points, a metre apart);
 /// its look is read this far into the stretch.
 const FOLLOWED: usize = 25;
@@ -297,14 +329,8 @@ pub fn stubs(line: &Line, ways: &[Highway]) -> Vec<Stub> {
                 let (q, sq) = (pts[l1], near[l1].0);
                 let (p, t) = (line.sample(sq).0, line.sample((sq + 3.).min(line.length())).1);
                 let side = t[0] * (q[1] - p[1]) - t[1] * (q[0] - p[0]);
-                out.push(Stub {
-                    drive,
-                    s,
-                    side: if side >= 0. { 1. } else { -1. },
-                    way: i,
-                    points,
-                    follows: own.map(|j| pts[j]),
-                });
+                let follows = own.map(|j| pts[j]).or_else(|| if drive { None } else { straight_on(line, s, &points) });
+                out.push(Stub { drive, s, side: if side >= 0. { 1. } else { -1. }, way: i, points, follows });
             }
         }
     }

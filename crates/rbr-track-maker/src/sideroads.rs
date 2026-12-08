@@ -215,6 +215,7 @@ pub fn build(
 /// road's line (the survey's borders have gaps at gates and where two sheets meet: the ground would flood a field).
 const AROUND: f64 = 24.;
 const BESIDE: f64 = 9.;
+const SQUARE: f64 = 16.;
 /// A junction is drawn from the survey when at most this share of its outline is the [`BESIDE`] limit and not a border.
 const OPEN_SHARE: f64 = 0.08;
 /// A side road is drawn when this share of its first points lies on the junction's surveyed ground (or within 2 m).
@@ -233,6 +234,38 @@ fn junction(
     grid: &Grid,
     period: f64,
 ) -> Option<(Vec<Triangle>, f64)> {
+    let paved = Paved::new(start, road, borders, line)?;
+    let (s0, _) = rbr_btb_writer::road::project(line, [start[0], start[1], 0.]);
+    Some((paved.triangles(line.sample(s0).0[2], grid, period), paved.on))
+}
+
+/// A junction's paved ground from the survey: the paved share about each node of a [`Paved::STEP`] grid of `m` by `m`
+/// nodes from `corner`, and the share `on` of the side road's first points on it.
+pub struct Paved {
+    pub corner: [f64; 2],
+    pub m: usize,
+    pub field: Vec<f64>,
+    pub on: f64,
+}
+
+impl Paved {
+    pub const STEP: f64 = 0.5;
+    /// The mouth's distance from `corner` either way, metres.
+    pub const AROUND: f64 = AROUND;
+
+    pub fn new(start: [f64; 2], road: &[[f64; 2]], borders: &[Vec<[f64; 2]>], line: &Line) -> Option<Paved> {
+        // A village square is wider than a road: where the ground is open at BESIDE, once more to its whole outline.
+        [BESIDE, SQUARE].into_iter().find_map(|reach| paved_within(start, road, borders, line, reach))
+    }
+}
+
+fn paved_within(
+    start: [f64; 2],
+    road: &[[f64; 2]],
+    borders: &[Vec<[f64; 2]>],
+    line: &Line,
+    reach: f64,
+) -> Option<Paved> {
     const FINE: f64 = 0.25;
     let n = (2. * AROUND / FINE) as usize;
     let corner = [start[0] - AROUND, start[1] - AROUND];
@@ -275,7 +308,7 @@ fn junction(
     let beside = |i: usize| {
         let c = centre(i);
         (c[0] - start[0]).hypot(c[1] - start[1]) <= AROUND - 1.
-            && lines.iter().any(|p| (p[0] - c[0]).hypot(p[1] - c[1]) <= BESIDE)
+            && lines.iter().any(|p| (p[0] - c[0]).hypot(p[1] - c[1]) <= reach)
     };
     // The ground reached from the stage road, which is fitted to the survey (OSM's line of the side road may lie metres
     // beside the real one, in a field). Where the line cuts a corner it leaves the road for a few metres: of the
@@ -345,51 +378,60 @@ fn junction(
         sum as f64 / 4.
     };
     let field: Vec<f64> = (0..m * m).map(|i| share(i % m, i / m)).collect();
-    let at = |x: usize, y: usize| [corner[0] + x as f64 * 2. * FINE, corner[1] + y as f64 * 2. * FINE];
-    let hint = line.sample(s0).0[2];
-    let mut out = Vec::new();
-    for y in 0..m - 1 {
-        for x in 0..m - 1 {
-            let corners = [(x, y), (x + 1, y), (x + 1, y + 1), (x, y + 1)];
-            let values = corners.map(|(u, v)| field[v * m + u]);
-            if values.iter().all(|v| *v < 0.5) {
-                continue;
-            }
-            let mut ring: Vec<[f64; 2]> = Vec::with_capacity(8);
-            for k in 0..4 {
-                let (a, b) = (at(corners[k].0, corners[k].1), at(corners[(k + 1) % 4].0, corners[(k + 1) % 4].1));
-                let (va, vb) = (values[k], values[(k + 1) % 4]);
-                if va >= 0.5 {
-                    ring.push(a);
+    Some(Paved { corner, m, field, on })
+}
+
+impl Paved {
+    /// The 0.5 contour of the paved share as triangles on `grid` (marching squares), about the height `hint`.
+    fn triangles(&self, hint: f64, grid: &Grid, period: f64) -> Vec<Triangle> {
+        let (m, field, corner) = (self.m, &self.field, self.corner);
+        let at = |x: usize, y: usize| [corner[0] + x as f64 * Self::STEP, corner[1] + y as f64 * Self::STEP];
+        let mut out = Vec::new();
+        for y in 0..m - 1 {
+            for x in 0..m - 1 {
+                let corners = [(x, y), (x + 1, y), (x + 1, y + 1), (x, y + 1)];
+                let values = corners.map(|(u, v)| field[v * m + u]);
+                if values.iter().all(|v| *v < 0.5) {
+                    continue;
                 }
-                if (va >= 0.5) != (vb >= 0.5) {
-                    let f = (0.5 - va) / (vb - va);
-                    ring.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]);
+                let mut ring: Vec<[f64; 2]> = Vec::with_capacity(8);
+                for k in 0..4 {
+                    let (a, b) = (at(corners[k].0, corners[k].1), at(corners[(k + 1) % 4].0, corners[(k + 1) % 4].1));
+                    let (va, vb) = (values[k], values[(k + 1) % 4]);
+                    if va >= 0.5 {
+                        ring.push(a);
+                    }
+                    if (va >= 0.5) != (vb >= 0.5) {
+                        let f = (0.5 - va) / (vb - va);
+                        ring.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]);
+                    }
                 }
-            }
-            let lifted: Vec<[f64; 3]> = ring
-                .iter()
-                .filter_map(|p| {
-                    grid.ground(p[0], p[1], hint)
-                        .filter(|(h, _)| (h - hint).abs() < 6.)
-                        .map(|(h, _)| [p[0], p[1], h + RIBBON_LIFT * 0.3])
-                })
-                .collect();
-            if lifted.len() != ring.len() {
-                continue;
-            }
-            for k in 1..lifted.len().saturating_sub(1) {
-                let pos = [lifted[0], lifted[k], lifted[k + 1]];
-                out.push(Triangle {
-                    pos,
-                    uv: pos.map(|p| [(p[0] / 4.) as f32, (p[1] / period) as f32]),
-                    normal: [[0., 0., 1.]; 3],
-                    material: None,
-                });
+                let lifted: Vec<[f64; 3]> = ring
+                    .iter()
+                    .filter_map(|p| {
+                        grid.ground(p[0], p[1], hint)
+                            .filter(|(h, _)| (h - hint).abs() < 6.)
+                            .map(|(h, _)| [p[0], p[1], h + RIBBON_LIFT * 0.3])
+                    })
+                    .collect();
+                if lifted.len() != ring.len() {
+                    continue;
+                }
+                for k in 1..lifted.len().saturating_sub(1) {
+                    let pos = [lifted[0], lifted[k], lifted[k + 1]];
+                    out.push(Triangle {
+                        pos,
+                        uv: pos.map(|p| [(p[0] / 4.) as f32, (p[1] / period) as f32]),
+                        normal: [[0., 0., 1.]; 3],
+                        material: None,
+                    });
+                }
             }
         }
+        // (the ground's creases between the nodes would show through as patches)
+        settle(&mut out, grid);
+        out
     }
-    Some((out, on))
 }
 
 /// Whether a border's cell has paved ground beside it (the border's own line is the paved ground's edge, not a gap in it).

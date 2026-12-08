@@ -979,8 +979,29 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         _ => None,
     };
     let side_boxes: Vec<[f64; 4]> = side_roads.iter().map(|r| trees::bounds(&r.points)).collect();
+    // The side roads' graded beds, in the terrain every part of the build stands on.
+    let beds: Vec<crate::roadbed::Bed> =
+        side_roads.iter().filter_map(|r| crate::roadbed::Bed::new(r, &road, &bare)).collect();
+    // (a branch has no mouth on the stage road)
+    let squares: Vec<crate::roadbed::Square> = side_roads
+        .iter()
+        .filter(|r| !r.branch)
+        .filter_map(|r| {
+            let bed = crate::roadbed::Bed::new(r, &road, &bare)?;
+            let paved = crate::sideroads::Paved::new(r.points[0], &r.points, &borders, &road)?;
+            Some(bed.square(&paved, &bare))
+        })
+        .collect();
+    say!(
+        "side roads: {} of {} beds and {} junctions' surveyed grounds graded into the terrain",
+        beds.len(),
+        side_roads.len(),
+        squares.len()
+    );
     let with_cut = |base: &(dyn Fn(f64, f64) -> Option<f64> + Sync), x: f64, y: f64, deck: bool| {
         let z = base(x, y)?;
+        let z = beds.iter().fold(z, |z, b| b.level(x, y, z));
+        let z = squares.iter().fold(z, |z, q| q.level(x, y, z));
         Some(match &cut {
             Some(c) if !deck || bare(x, y).is_some_and(|b| (z - b).abs() <= 0.02) => {
                 let cut = c.at(x, y);

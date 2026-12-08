@@ -75,6 +75,7 @@ pub mod props;
 pub mod rally;
 pub mod relief;
 pub mod road;
+mod roadbed;
 mod roaddirt;
 pub mod roadfit;
 pub mod roadwear;
