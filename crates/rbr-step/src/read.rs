@@ -312,7 +312,7 @@ pub fn caster_inputs(
     let inputs = step
         .iter()
         .map(|t| {
-            let addr = mem.u32(wheel_list_at(car, t.wheel as u32));
+            let addr = mem.u32(wheel_list_at(car, t.wheel));
             (addr != 0).then(|| {
                 let tyre = frame_of(mem, addr + TYRE_SCRATCH);
                 (tyre.state.effective_radius, tyre.scratch.contact_velocity[1])
@@ -338,7 +338,7 @@ pub fn ffb_force(runner: &Runner, torque: f32) -> f32 {
 /// blend for its roughness: the two classes and the second's weight, plus
 /// the loose soil's thickness (m). `None` for a wheel not built. Lowers once
 /// per call; batch callers use [`synthetic_batch`].
-pub fn synthetic_inputs(runner: &Runner, wheel: u32) -> Option<(f32, f32, [u32; 2], f32, f32)> {
+pub fn synthetic_inputs(runner: &Runner, wheel: u32) -> SyntheticInput {
     use rbr_physics::car_body::layout::wheel_list_at;
     use rbr_physics::tyre::layout::frame_of;
     use rbr_physics::wheel::layout::{surface_classes, TYRE_SCRATCH};
@@ -353,12 +353,15 @@ pub fn synthetic_inputs(runner: &Runner, wheel: u32) -> Option<(f32, f32, [u32; 
     Some((frame.state.vertical_stiffness, frame.scratch.normal_force, classes, blend, frame.scratch.soil_thickness))
 }
 
+/// A wheel's synthetic input: [`synthetic_inputs`]'s return.
+pub type SyntheticInput = Option<(f32, f32, [u32; 2], f32, f32)>;
+
 /// [`synthetic_inputs`] for the wheels of `torques` (their `wheel` fields),
 /// in order. Lowers once.
 pub fn synthetic_batch(
     runner: &Runner,
     torques: &[rbr_physics::wheel::layout::SteerTorque],
-) -> Vec<Option<(f32, f32, [u32; 2], f32, f32)>> {
+) -> Vec<SyntheticInput> {
     use rbr_physics::car_body::layout::wheel_list_at;
     use rbr_physics::tyre::layout::frame_of;
     use rbr_physics::wheel::layout::{surface_classes, TYRE_SCRATCH};
@@ -367,7 +370,7 @@ pub fn synthetic_batch(
     torques
         .iter()
         .map(|t| {
-            let addr = mem.u32(wheel_list_at(car, t.wheel as u32));
+            let addr = mem.u32(wheel_list_at(car, t.wheel));
             (addr != 0).then(|| {
                 let frame = frame_of(mem, addr + TYRE_SCRATCH);
                 let (classes, blend) = surface_classes(mem, addr + TYRE_SCRATCH);
@@ -457,12 +460,13 @@ pub fn ngp_wheel_force(runner: &Runner) -> f32 {
     runner.with_held(|t| force(&mut mem, Some(t))).unwrap_or_else(|| force(&mut mem, None))
 }
 
-/// The car's rev limit, rad/s (the VCU definition's `RPMLimit`). Lowers once.
+/// The car's rev limit, rpm (the VCU definition's `RPMLimit`, as the
+/// autopilot's `with_limit` takes it and converts to rad/s itself). Lowers once.
 pub fn rev_limit(runner: &Runner) -> f32 {
     let mem = runner.image();
     let car = mem.u32(CAR_PTR);
     let vcu = mem.u32(rbr_physics::car_body::layout::scratch_at(car));
-    rbr_physics::vcu::layout::def(mem, vcu).rpm_limit * std::f32::consts::PI / 30.0
+    rbr_physics::vcu::layout::def(mem, vcu).rpm_limit
 }
 
 /// SND1's damper words and strut velocities for a frame: each wheel's emitted
