@@ -15,3 +15,9 @@ pub fn load_substeps(runner: &Runner) -> u32 {
         None => rbr_gameplay::stage::LOAD_SUBSTEPS,
     }
 }
+
+/// The physics step's maximum time step, for the new game's clock. Lowers
+/// once, as the start did (`Runner::image`).
+pub fn max_time_step(runner: &Runner) -> f32 {
+    crate::timekeeper::layout::max_time_step(runner.image())
+}
