@@ -12,13 +12,16 @@ use crate::physics_core::layout::{CELL_GRID_GLOBAL, INIT_PASS_SLOT, POST_CONTACT
 use crate::rigid_body::layout::SolidWords;
 
 /// The original callees of the impulse (`CHingedRigidBody::SimF350`), at their entry stack pointers.
+///
+/// The impl holds the impulse's frame; the car calls enter at the original's depths, and the exclusion
+/// (`E43_ExclA060`, a leaf run as the port) takes no stack pointer.
 pub trait ImpulseCalls {
     fn xform(&mut self, sp: u32, car: u32, pose: u32, out: u32);
     fn construct(&mut self, sp: u32, at: u32);
     fn scale(&mut self, sp: u32, vector: u32, scalar: f32, out: u32);
     fn car_impulse(&mut self, sp: u32, car: u32, args: [u32; 8]);
-    fn clear_car(&mut self, sp: u32, car: u32, body: u32);
-    fn exclude(&mut self, sp: u32, body: u32, car: u32);
+    fn clear_car(&mut self, car: u32, body: u32);
+    fn exclude(&mut self, body: u32, car: u32);
 }
 
 /// The owned-car path of `CHingedRigidBody::SimF350` (0x51f350): an impulse at a point changes the hinge rate by its
@@ -79,8 +82,8 @@ pub fn apply_impulse_owned<S: SolidWords>(
         let link = mem.u32(this + 0x650);
         mem.set_u32(link, 0);
         mem.set_u32(link + 4, 0);
-        calls.clear_car(frame - 0x78, car, this);
-        calls.exclude(frame - 0x78, this, car);
+        calls.clear_car(car, this);
+        calls.exclude(this, car);
     }
 }
 

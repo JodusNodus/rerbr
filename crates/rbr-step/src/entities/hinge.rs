@@ -438,6 +438,7 @@ impl CarPathCalls for E4F0Host<'_> {
 struct F350Host<'a> {
     mem: Mem,
     host: &'a dyn Host,
+    frame: u32,
 }
 
 impl rbr_physics::entities::layout::ImpulseCalls for F350Host<'_> {
@@ -458,11 +459,11 @@ impl rbr_physics::entities::layout::ImpulseCalls for F350Host<'_> {
         self.host.call_at(sp, target, car, &args);
     }
 
-    fn clear_car(&mut self, sp: u32, car: u32, body: u32) {
-        self.host.call_at(sp, 0x4e58f0, car, &[body]);
+    fn clear_car(&mut self, car: u32, body: u32) {
+        self.host.call_at(self.frame - 0x78, 0x4e58f0, car, &[body]);
     }
 
-    fn exclude(&mut self, _sp: u32, body: u32, car: u32) {
+    fn exclude(&mut self, body: u32, car: u32) {
         // `CEntity::E43_ExclA060` (0x51a060), a leaf called with exactly its words: no words written.
         self.host.ran_direct();
         layout::remove_exclusion(&mut self.mem, body, car);
@@ -492,7 +493,7 @@ pub(super) fn sim_f350_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
         return crate::rigid_body::impulse_run(ctx, r);
     }
     let frame = aligned_frame(r.esp);
-    let mut calls = F350Host { mem: ctx.mem.clone(), host: ctx.host };
+    let mut calls = F350Host { mem: ctx.mem.clone(), host: ctx.host, frame };
     on_solids(ctx, |s| layout::apply_impulse_owned(s, r.ecx, args, frame, &mut calls));
     Ok(Return::void(0, 0x20))
 }
