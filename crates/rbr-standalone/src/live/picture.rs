@@ -4,17 +4,14 @@
 use rbr_formats::markers::{MarkerKey, TAG_FINISH, TAG_SPLIT, TAG_START};
 use rbr_formats::times::StageTimes;
 use rbr_formats::trk::DriveLineRecord;
-use rbr_gameplay::car_damage::CarriedDamage;
 use rbr_gameplay::driveline;
 use rbr_gameplay::game::Game;
 use rbr_gameplay::markers::{self, MarkerEvent, MarkerTicker, PaceCallout, FIRED};
 use rbr_gameplay::race_clock::RaceClock;
 use rbr_gameplay::result::Outcome;
-use rbr_physics::car_body::steering_ffb;
 use rbr_physics::car_body::store::CarStore;
 use rbr_physics::entities::store::HingeStore;
 use rbr_physics::mem::Mem;
-use rbr_physics::ngp::{ffb, layout::car_init};
 use rbr_physics::physics_core::layout as physics_layout;
 use rbr_physics::rigid_body::layout::Body;
 use rbr_physics::spring_damper::DamperSignal;
@@ -31,9 +28,7 @@ use rbr_recording::pacenote::{self, Callout};
 use rbr_recording::particles::{self, PAYLOAD_BYTES};
 use rbr_recording::pose;
 use rbr_recording::shift::ShiftPoints;
-use rbr_recording::sound::{
-    self, FmodBlock, NgpSound, Sound, TyreMax, CAR_ENGINE, DAMPER_WORDS, ENGINE_STATE, MODEL_ANTI_LAG,
-};
+use rbr_recording::sound::{self, Sound, TyreMax, CAR_ENGINE, DAMPER_WORDS, ENGINE_STATE, MODEL_ANTI_LAG};
 use rbr_recording::splits::{Split, Splits};
 use rbr_recording::tyre::{self, Tyre};
 use rbr_step::runner::{self, CAR_BYTES, CAR_PTR};
@@ -51,7 +46,6 @@ pub(super) const DRIVE_STATE: u32 = 0x8;
 pub(super) const STATE_ENGINE_SPEED: u32 = 0x188;
 /// `CCar` +0x838: the light system (`CCarLightSystem`, `notes/renderer.md` "Lights").
 const CAR_LIGHTS: u32 = 0x838;
-const CAR_SPEED: u32 = 0x15fc;
 /// `CCar` +0x17c: the parameter `E12_SampleX` (0x475ea0) turns into the driveline distance; `CEngine` +0x48: its
 /// option block.
 pub(super) const CAR_DRIVELINE_PARAMETER: u32 = 0x17c;
@@ -152,21 +146,15 @@ impl Picture {
         engine: Option<rbr_engine::Telemetry>,
     ) -> Self {
         let mem = runner.image();
-        let car = mem.u32(CAR_PTR);
         let hud = Hud {
             gear: hud_gear(runner),
-            engine_speed: mem.f32(mem.u32(car + CAR_ENGINE + ENGINE_STATE) + STATE_ENGINE_SPEED),
-            speed: f32::from_bits(mem.u32(car + CAR_SPEED)),
+            engine_speed: rbr_step::read::hud_engine_speed(runner),
+            speed: rbr_step::read::car_speed(runner),
             race: Some(race),
         };
-        let handler = mem.u32(car + damage::CAR_DAMAGE_HANDLER);
-        let damage = Damage {
-            zones: std::array::from_fn(|zone| {
-                f32::from_bits(mem.u32(handler + damage::HANDLER_ZONES + 4 * zone as u32))
-            }),
-        };
+        let damage = Damage { zones: rbr_step::read::damage_zones(runner) };
         Self {
-            body: runner::frame_bytes(mem),
+            body: rbr_step::read::frame_bytes(runner),
             hud: hud.to_bytes(),
             damage: damage.to_bytes(),
             tyres: particles::record(tyres),
@@ -175,48 +163,33 @@ impl Picture {
             doors: door_angles(mem),
             splits: splits.to_bytes(),
             steering: Steering {
-                force: steering_ffb::force(mem, car),
-                surface: Some(ffb::surface_index(car_init::surface(mem, car)) as u32),
+                force: rbr_step::read::picture_steering_force(runner),
+                surface: Some(rbr_step::read::surface_index(runner)),
             }
             .to_bytes(),
             scenery: active_interactive_poses(mem, interactive_handle_end),
             sound: {
-                let mut sound = Sound {
-                    water: rbr_physics::engine_driveline::layout::coolant_temperature(mem, car + CAR_ENGINE) as f32,
-                    ..Sound::read_from(car, |at| {
-                        mem.try_read(at, 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-                    })
-                };
+                let mut sound = rbr_step::read::sound_record(runner, dampers);
                 if let Some(model) = engine {
                     model_turbo(&mut sound, &model);
                 }
-                // The frame's damper payloads: the reset's emitted words, or the memory words where no reset ran.
-                let (dampers, velocity) = dampers;
-                sound.dampers = dampers;
-                sound.strut_velocity = velocity;
                 sound.to_bytes()
             },
             pace: pacenote::to_bytes(&[]),
             dash: Dash::default().to_bytes(),
             flow: Flow::default().to_bytes(),
-            ngp_sound: ngp_sound(mem),
+            ngp_sound: rbr_step::read::ngp_sound_record(runner),
             gearbox: [gearbox(runner).to_bytes(), shift_points(runner).to_bytes()].concat(),
             hub: [hub::record(hub_offsets(runner)), tyre::record(tyre_temperatures(runner))].concat(),
             fmod_block: {
-                let block = FmodBlock::read_from(car, |at| {
-                    mem.try_read(at, 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-                });
+                let block = rbr_step::read::fmod_block(runner);
                 let mut out = Vec::new();
                 records::write_record(&mut out, sound::FMB1, &block.to_bytes());
                 out
             },
             carried: {
                 let mut out = Vec::new();
-                records::write_record(
-                    &mut out,
-                    damage::CDM1,
-                    &CarriedDamage::read(|at| mem.u32(handler + at)).to_bytes(),
-                );
+                records::write_record(&mut out, damage::CDM1, &rbr_step::read::carried_damage(runner).to_bytes());
                 out
             },
         }
@@ -247,25 +220,6 @@ pub fn gearbox(runner: &rbr_step::runner::Runner) -> Gearbox {
 /// The SHF1 record after the step ([`rbr_step::read::shift_points`]).
 pub fn shift_points(runner: &rbr_step::runner::Runner) -> ShiftPoints {
     rbr_step::read::shift_points(runner)
-}
-
-/// The tagged NSD1 record under NGP: the words NGP's sound patches read (`rbr_recording::sound::NgpSound`).
-pub fn ngp_sound(mem: &Mem) -> Vec<u8> {
-    // The boot's NGP.dll at the reference runs' base.
-    let base = match rbr_step::ngp::base_in(mem) {
-        0 => rbr_physics::ngp::layout::runtime::BASE,
-        base => base,
-    };
-    let word = |file: u32| mem.f32(file - 0x1000_0000 + base);
-    let ngp = NgpSound {
-        gear_load_cap: word(sound::NGP_GEAR_LOAD_CAP),
-        diff_load_cap: word(sound::NGP_DIFF_LOAD_CAP),
-        min_rpm: word(sound::NGP_MIN_RPM),
-        idle_rpm: mem.u32(mem.u32(sound::SETUP_OPTIONS) + sound::OPTIONS_IDLE_RPM) as i32 as f32,
-    };
-    let mut out = Vec::new();
-    records::write_record(&mut out, sound::NSD1, &ngp.to_bytes());
-    out
 }
 
 /// The PEV1 record of a step: the damage, damping and engine-fire emits `runner` kept, then the engine's
