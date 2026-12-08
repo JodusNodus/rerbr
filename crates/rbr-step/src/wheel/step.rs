@@ -6,10 +6,12 @@ use rbr_physics::engine_driveline::layout::{self as drive_layout, DriveView};
 use rbr_physics::math::vec::{Vec3, Vec4};
 use rbr_physics::mem::Mem;
 use rbr_physics::spring_damper::{StepInput, StepOutput};
-use rbr_physics::tyre::layout::{self as tyre_layout, entries, TyreView};
+use rbr_physics::tyre::layout::{self as tyre_layout, entries, StepArgs, StepOut, TyreView};
 use rbr_physics::tyre::tyres::TyreId;
 use rbr_physics::wheel::layout::{self, CarXform, StrutCalls};
-use rbr_physics::wheel::layout::{LAST_TAG_1, LAST_TAG_2, LAST_WEIGHT, WHEEL_INDEX};
+use rbr_physics::wheel::layout::{
+    BLEND_OPS, HUB_POSITION, LAST_TAG_1, LAST_TAG_2, LAST_WEIGHT, NEG_KNUCKLE_Z, TYRE_SCRATCH, WHEEL_INDEX, WORLD_AXLE,
+};
 
 use super::{
     call_wheel, on_wheels, set_dirty_held, Libm, BLEND4, M3AB90, M3AC50, M3AFB0, M3B900, M3D460, M3D520,
@@ -174,8 +176,7 @@ impl layout::GroundCalls for Ground<'_> {
 
 pub fn wheel_step(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     // The body's frame: `push ebp; mov ebp, esp; and esp, -0x10; sub esp, 0x284; push ebx, esi, edi` (0x290 bytes below the
-    // aligned `ebp`, which is the entry's `esp - 4`). The impl keeps it as its scratch for the by-address callees;
-    // the physics step runs on locals and never sees it.
+    // aligned `ebp`, which is the entry's `esp - 4`): the scratch of the callees that run by address.
     let frame = ((r.esp - 4) & !0xF) - 0x290;
     let dt = f32::from_bits(r.stack[0]);
     let mut calls = Step { mem: ctx.mem.clone(), host: ctx.host, scratch: frame };
@@ -194,9 +195,9 @@ fn goes_direct(host: &dyn Host, held: bool) -> bool {
     held
 }
 
-/// The host calls of `wheel_step`: direct methods run on held state with values; their host-call fallbacks (never
-/// fired on a recorded drive) and the by-address callees use the scratch frame at `scratch` (the original frame
-/// `((esp-4)&!0xF)-0x290`, same `esp` and slot offsets as the original, so the callee sees what it saw).
+/// The calls of `wheel_step`. A callee that runs by address takes its arguments and leaves its outputs in the
+/// original's frame at `scratch`, at the original's slots and `esp`; the others run direct on the held state, and
+/// fall back to the same call where the step does not hold it.
 struct Step<'a> {
     mem: Mem,
     host: &'a dyn Host,
@@ -268,19 +269,14 @@ impl layout::StepCalls for Step<'_> {
     }
 
     fn car_slot(&mut self, car: u32) -> u32 {
-        // The car's vtable slot 12: `call [[car] + 0x30]` (a `ret` that leaves its arguments for `pair_walk`).
-        // The original passes its arguments through; the value version takes none, the fallback never fires on a
-        // recorded drive (the slot is the trivial getter).
+        // `call [[car] + 0x30]`: the trivial getter, a `ret` that leaves the walk's arguments on the stack.
         let vtable = self.mem.u32(car);
         let slot = self.mem.u32(vtable + 0x30);
         crate::call_or_trivial(self.host, self.scratch - 8, slot, car, &[])
     }
 
     fn pair_walk(&mut self, walker: u32, a: Vec4, b: u32) -> Vec4 {
-        // The value version of `MB560`: `a` carried from `walker`'s frame to `b`'s. The impl uses dead scratch slots
-        // (`+0x210` for `a`, `+0x230` for `c`: the world-hub copy and the output-block word no reader needs) with the
-        // same `esp` as the original, so no live frame word is clobbered; the physics side never sees the addresses.
-        // The direct (held) path runs with no call.
+        // `a` and the out go in two slots no callee reads (`+0x210`, `+0x230`), so no live word is written over.
         let f = self.scratch;
         a.store(&mut self.mem, f + 0x210);
         let c = f + 0x230;
@@ -290,14 +286,14 @@ impl layout::StepCalls for Step<'_> {
 
     fn world_compose(&mut self, car: u32, this: u32) -> Vec4 {
         let f = self.scratch;
-        let (a, b) = (this + rbr_physics::wheel::layout::HUB_POSITION, f + 0x80);
+        let (a, b) = (this + HUB_POSITION, f + 0x80);
         self.on(f - 0xC, 0x4E6950, car, &[a, b]);
         Vec4::load(&self.mem, b)
     }
 
     fn to_world(&mut self, car: u32, this: u32) -> Vec4 {
         let f = self.scratch;
-        let (a, b) = (this + rbr_physics::wheel::layout::NEG_KNUCKLE_Z, f + 0x1C0);
+        let (a, b) = (this + NEG_KNUCKLE_Z, f + 0x1C0);
         self.on(f - 0xC, 0x4E68E0, car, &[a, b]);
         Vec4::load(&self.mem, b)
     }
@@ -345,7 +341,6 @@ impl layout::StepCalls for Step<'_> {
     }
 
     fn init_sub_block(&mut self) {
-        // Zeroes the scratch `+0x280` block (the tyre-particle tags), same offset as the original.
         crate::car_body::init_sub_block(self.host, &mut self.mem, self.scratch + 0x280);
     }
 
@@ -399,26 +394,16 @@ impl layout::StepCalls for Step<'_> {
 
     // NGP's wrapper as its binding runs it, direct on the held tyre (its term kept, `Host::tyre_stepped`); a decline
     // leaves the memory as it was, and the host call runs. 0x5360C0 (1.02, whose binding declines) and another car's
-    // tyre through the host (same `esp` and slots as the original: the inputs at the scratch frame, the outputs read
-    // back into the returned struct; the block stays in the scratch for the particle emit, which still reads it).
-    fn tyre_step(
-        &mut self,
-        scratch: u32,
-        args: rbr_physics::tyre::layout::StepArgs,
-    ) -> rbr_physics::tyre::layout::StepOut {
-        use rbr_physics::tyre::layout::StepOut;
+    // tyre through the host. The block stays in the frame (`+0x1E0`) for the particle emit, which reads it there.
+    fn tyre_step(&mut self, scratch: u32, args: StepArgs) -> StepOut {
         let f = self.scratch;
-        let this = scratch.wrapping_sub(rbr_physics::wheel::layout::TYRE_SCRATCH);
-        // The physics side no longer touches the frame: the impl owns the scratch words. Zero the out slots and the
-        // sig-block words before the call, exactly as stage 2's pre-tyre clears did. The `+0x2c` sticking word is the
-        // step's out address, and it reads it (sticking accumulates from the previous value): it stays zeroed here.
-        // The `+0x20` reaction word is write-only.
+        let this = scratch.wrapping_sub(TYRE_SCRATCH);
+        // The force out and the block's tail start at zero, and so does the sticking load, which the tyre step
+        // reads at its out address (it adds to it). The reaction's word is only written.
         Vec4::default().store(&mut self.mem, f + 0x1B0);
-        Vec4::default().store(&mut self.mem, f + 0x1A0);
         Vec4::default().store(&mut self.mem, f + 0x1F0);
         Vec4::default().store(&mut self.mem, f + 0x200);
         self.mem.set_f32(f + 0x2C, 0.0);
-        // Write the frame inputs at the same offsets the original used.
         args.normal.store(&mut self.mem, f + 0x140);
         args.velocity.store(&mut self.mem, f + 0x180);
         args.contact_point.store(&mut self.mem, f + 0x130);
@@ -428,11 +413,11 @@ impl layout::StepCalls for Step<'_> {
             args.dt.to_bits(),
             args.hub_height.to_bits(),
             args.slip_area_scale.to_bits(),
-            this + rbr_physics::wheel::layout::BLEND_OPS,
-            this + rbr_physics::wheel::layout::LAST_TAG_1,
+            this + BLEND_OPS,
+            this + LAST_TAG_1,
             f + 0x140,
             f + 0x80,
-            this + rbr_physics::wheel::layout::WORLD_AXLE,
+            this + WORLD_AXLE,
             f + 0x180,
             f + 0x130,
             f + 0x1B0,
@@ -463,12 +448,7 @@ impl layout::StepCalls for Step<'_> {
     fn carcass_edges(&mut self, this: u32, hub: Vec4) {
         let f = self.scratch;
         hub.store(&mut self.mem, f + 0x80);
-        self.wheel(
-            f - 0x14,
-            BLEND4,
-            this,
-            &[this + rbr_physics::wheel::layout::WORLD_AXLE, f + 0x80, f + 0x190, f + 0x170],
-        );
+        self.wheel(f - 0x14, BLEND4, this, &[this + WORLD_AXLE, f + 0x80, f + 0x190, f + 0x170]);
     }
 
     fn edge_forces(&mut self, this: u32, force: Vec4, torque: Vec4, reaction: f32) -> Vec4 {
@@ -495,8 +475,8 @@ impl layout::StepCalls for Step<'_> {
     }
 
     fn emit_tyre_particles(&mut self, this: u32, normal: Vec4, multi_tire: u32) {
-        // 0x53D0D0, or NGP's 0x1005f8a0, which reads the wheel from esi. The impl owns the scratch words the particle
-        // signal needs: the normal copy at +0x220, the wheel index first in the +0x1E0 sig, and the tags at +0x280.
+        // 0x53D0D0, or NGP's 0x1005f8a0, which reads the wheel from esi. The signal's payload is the frame's block at
+        // +0x1E0, with the wheel's index first, the normal at +0x220 and the tags at +0x280.
         let f = self.scratch;
         normal.store(&mut self.mem, f + 0x220);
         self.mem.set_u32(f + 0x1E0, self.mem.u32(this + WHEEL_INDEX));

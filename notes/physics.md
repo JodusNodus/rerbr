@@ -190,13 +190,12 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
   (`+0x4`/`+0x20`, serials), tree links (`+0x48` first child, `+0x10` sibling) and exclusion sets (`[count,
   members...]` arrays from `E43_ExclA000`; a member is removed by `exclusion::remove_exclusion_at` when a hinge
   breaks); the entity lists (the sleeping list holds 3172-8217 nodes); the `.col` tree, mesh grids and water meshes;
-  props. The wheel step (`wheel/layout/step.rs`) is the exception: it runs on named locals, and only its `StepCalls`
-  impl (`rbr-step/src/wheel/step.rs`) keeps a scratch frame at the original offsets for the by-address callees
-  (probe, compose, to-world, point velocity, carcass, edge forces, spin cross, hub torque, deform, particle emit,
-  tyre step). Proven dead there: the tyre dressing (`+0x210` world-hub copy, `+0x260` zeroes), the emit dressing's
-  physics writes (moved into the impl), the no-ground walk clears, and the edge callee's torque input (read-only).
-  Stale w lanes that nothing reads are 0.0 (matrix rows from `+0x6c` RESIDUE, hub velocity, relative velocity); live w
-  lanes are the callees' own outputs (probe direction, force and torque walks).
+  props. The wheel step (`wheel/layout/step.rs`) runs on locals with value calls; its `StepCalls` impl
+  (`rbr-step/src/wheel/step.rs`) keeps the original's frame as scratch for the callees still run by address (probe,
+  compose, to-world, point velocity, carcass edges, edge forces, spin cross, hub torque, top mount, particle emit) and
+  for the fallbacks. The tyre step reads the sticking load at its out address (`+0x2c`), so the impl zeroes it first
+  (dropping the zero diverges, drive2/5 step 18959). `edge_forces` leaves its torque argument as given. A fourth
+  lane the original takes from an unwritten stack word is 0.0 (`RESIDUE`).
 - Typed allocations go through the stand-in allocator (`runner/heap.rs`: placement and log).
 
 ### Typed storage
