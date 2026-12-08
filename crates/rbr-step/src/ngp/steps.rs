@@ -5,7 +5,6 @@ use rbr_physics::mem::Mem;
 use rbr_physics::tyre::end_slips as outputs;
 use rbr_physics::tyre::layout::{self, entries};
 use rbr_physics::tyre::step_scale::{self as step_wrapper, SurfaceHeatPercent};
-use rbr_physics::wheel::layout::update as tag_blend_update;
 
 use crate::{Ctx, Decline, Host, Regs, Return};
 
@@ -71,12 +70,6 @@ pub(crate) fn compute_outputs(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline
     let out = outputs::friction_limits(&input);
     layout::store_friction_limits(&mut ctx.mem, std::array::from_fn(|i| s[7 + i]), &out);
     Ok(Return::void(0, 0x44))
-}
-
-/// `0x1005e8a0` (stdcall `(blk)`): NGP's rewrite of `M3D230`. Its eax (the CRT's leftovers) isn't modelled.
-pub(crate) fn tag_blend(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    tag_blend_update(&mut ctx.mem, r.stack[0]);
-    Ok(Return::void(0, 4))
 }
 
 

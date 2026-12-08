@@ -7,17 +7,12 @@ use rbr_physics::tyre::layout::{
     material_word, DEF_CARCASS_RADIUS, DEF_CARCASS_THICKNESS, DEF_DEBUG_ID, DEF_SIDEWALL_HEIGHT, DEF_TREAD_DEPTH,
     DEF_TREAD_WIDTH,
 };
-use rbr_physics::wheel::layout::{slot, ProbeTuning, WheelTuning};
+use rbr_physics::wheel::layout::slot;
 
 use crate::{Ctx, Host};
 
 use super::address::at;
 use super::data_f32;
-
-/// NGP's per-car load thresholds of the wheel step (`10172f58`, `10172f5c`, `10172f60`; `wheel_step`).
-pub(crate) fn step_slip(ctx: &Ctx) -> [f32; 3] {
-    [0x1017_2f58, 0x1017_2f5c, 0x1017_2f60].map(|a| data_f32(ctx, a))
-}
 
 /// The VCU's shift cooldown, launch rpm and launch clutch band: NGP's per-car `10172db0`, `10172db4`, `10171ae4`,
 /// `10172338` and `101767c4`.
@@ -75,22 +70,4 @@ pub(crate) fn thermal_in(host: &dyn Host, m: &Mem, scratch: u32) -> TyreThermal 
 pub(crate) fn damper_step(mem: &Mem) -> rbr_physics::spring_damper::NgpStep {
     let word = |addr| mem.f32(at(addr).expect("hooked only with NGP"));
     rbr_physics::spring_damper::NgpStep { fade_threshold: word(0x1017_2ca8), fade_scale: word(0x1017_2cac) }
-}
-
-/// NGP's per-car wheel constants (`10171300`, `10171304`, `10171308`; the last NGP also writes into the ground
-/// probe's push at `0x53daa6`).
-pub(crate) fn wheel_tuning(ctx: &Ctx) -> WheelTuning {
-    WheelTuning {
-        fill: data_f32(ctx, 0x1017_1300),
-        weight: data_f32(ctx, 0x1017_1304),
-        pose: data_f32(ctx, 0x1017_1308),
-    }
-}
-
-/// The ground probe's tuning under NGP: the selected collision system and the per-car wheel constants.
-pub(crate) fn probe_tuning(ctx: &Ctx) -> ProbeTuning {
-    ProbeTuning {
-        collision: rbr_physics::stage::layout::CollisionQuery::WheelProbe.system(&ctx.mem),
-        wheel: wheel_tuning(ctx),
-    }
 }

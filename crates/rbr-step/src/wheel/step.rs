@@ -69,7 +69,7 @@ pub(super) fn ground_probe(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [out, normal, ..] = r.stack;
     let frame = ((r.esp - 4) & !0xF) - layout::PROBE_PROLOGUE;
     let mut calls = Ground { mem: ctx.mem.clone(), host: ctx.host, sp: frame - 0x20 };
-    let tuning = crate::ngp::probe_tuning(ctx);
+    let tuning = super::probe_tuning(ctx);
     let eax = on_wheels(ctx, |m| layout::ground_probe(m, &mut calls, r.ecx, frame, out, normal, tuning));
     Ok(Return::void(eax, 8))
 }
@@ -175,7 +175,7 @@ pub fn wheel_step(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let frame = ((r.esp - 4) & !0xF) - 0x290;
     let dt = f32::from_bits(r.stack[0]);
     let mut calls = Step { mem: ctx.mem.clone(), host: ctx.host, scratch: frame };
-    let slip = crate::ngp::step_slip(ctx);
+    let slip = super::step_slip(ctx);
     on_wheels(ctx, |m| layout::wheel_step(m, &mut calls, r.ecx, dt, slip));
     Ok(Return::void(0, 4))
 }

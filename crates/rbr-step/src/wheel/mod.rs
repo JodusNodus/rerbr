@@ -25,10 +25,12 @@ use crate::{aligned_frame, physics_core, rigid_body, Binding, Ctx, Decline, Host
 use std::cell::Cell;
 
 mod step;
+mod tuning;
 
 use crate::entities::Op;
 use crate::runner::TYRE_PARTICLES_EMIT;
 pub use step::wheel_step;
+pub(crate) use tuning::{probe_tuning, step_slip, tag_blend, wheel_tuning};
 use step::{finish, ground_probe, refresh, update_strut};
 
 pub const E43VF5C: u32 = 0x539a90; // CWheel::E43Vf5C: the car's slots 28 and 29, then the clears
@@ -302,7 +304,7 @@ impl SubBlockInit for Init<'_> {
 /// payload). The eax it returns is the tyre block pointer, which the asm leaves there.
 fn table_lerp_pair(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let mut init = Init { host: ctx.host, mem: ctx.mem.clone() };
-    let tuning = crate::ngp::wheel_tuning(ctx);
+    let tuning = wheel_tuning(ctx);
     let li = r.esp.wrapping_sub(0x10);
     let block = on_wheels(ctx, |m| layout::table_lerp_pair(&mut init, m, r.ecx, li, tuning));
     Ok(Return::void(block, 0))
