@@ -489,6 +489,9 @@ impl<S: CarStore> layout::CountdownCalls<S> for CountdownHost<'_> {
         let obj = rbr_physics::stage::layout::CollisionQuery::CarProbe.system(mem.mem());
         let target = mem.u32(mem.u32(obj));
         let raw = self.frame + 0x3c;
+        // The vote's output lane 3, which the original leaves unwritten: the countdown fills it with the residue
+        // (notes/physics.md "Stack residue is behaviour").
+        self.mem.set_u32(raw + 0xc, crate::RESIDUE);
         if self.host.call_at(sp, target, obj, &[up_at, down_at, raw]).eax == 0 {
             return None;
         }
