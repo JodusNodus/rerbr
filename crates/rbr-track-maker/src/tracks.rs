@@ -36,6 +36,10 @@ const BESIDE: f64 = 4.;
 /// road's ribbon.
 const INSIDE: f64 = 0.5;
 const SINK: f64 = crate::build::RIBBON_LIFT / 2.;
+/// A strip of ground narrower than this between a track and the paved edge is covered by the track, metres: a drive that
+/// forks off at a shallow angle ran on beside the lane behind a sliver of grass (Theux route 1239 m; the user, 8 Dec 2026:
+/// "road still doesn't connect fully").
+const SLIVER: f64 = 1.8;
 /// Width at the road's mouth grows by [`FLARE`] over [`FLARE_LENGTH`]; the last [`TAPER_LENGTH`] metres narrow to [`TAPER`].
 const FLARE: f64 = 0.8;
 const FLARE_LENGTH: f64 = 6.;
@@ -116,19 +120,22 @@ pub fn select(ways: &[Highway], skip: &[i64], line: &Line, edge: &dyn Fn(f64, f6
 
 /// The ribbons of `tracks` on `grid`, one list per kind `(ruts, gravel)`; a track ends where the surface does.
 /// `hint` is a height near the ground at a point, to pick the surface among overlapping ones; `clearance` how far a
-/// point lies outside the stage road's paved strip (negative inside).
+/// point lies outside the stage road's paved strip (negative inside). `gravel_period`: the metres of a texture repeat
+/// along a gravel strip when it is drawn with the road look's unpaved material (else the tracks' own [`PERIOD`]).
 pub fn build(
     tracks: &[Track],
     grid: &Grid,
     hint: &(dyn Fn(f64, f64) -> Option<f64> + Sync),
     clearance: &(dyn Fn(f64, f64) -> f64 + Sync),
+    gravel_period: Option<f64>,
 ) -> (Vec<Triangle>, Vec<Triangle>) {
     use rayon::prelude::*;
     // Each track is its own: drawn on every thread, taken in the list's order.
     let drawn: Vec<Vec<Triangle>> = tracks
         .par_iter()
         .map(|t| {
-            let mut drawn = one(t, grid, hint);
+            let period = gravel_period.filter(|_| t.kind == Kind::Gravel).unwrap_or(PERIOD);
+            let mut drawn = one(t, grid, hint, clearance, period);
             for p in drawn.iter_mut().flat_map(|t| t.pos.iter_mut()).filter(|p| clearance(p[0], p[1]) < 0.3) {
                 p[2] -= SINK;
             }
@@ -145,7 +152,13 @@ pub fn build(
     (ruts, gravel)
 }
 
-fn one(t: &Track, grid: &Grid, hint: &(dyn Fn(f64, f64) -> Option<f64> + Sync)) -> Vec<Triangle> {
+fn one(
+    t: &Track,
+    grid: &Grid,
+    hint: &(dyn Fn(f64, f64) -> Option<f64> + Sync),
+    clearance: &(dyn Fn(f64, f64) -> f64 + Sync),
+    period: f64,
+) -> Vec<Triangle> {
     let mut points = Vec::with_capacity(t.points.len());
     let mut z = None;
     for p in &t.points {
@@ -163,16 +176,32 @@ fn one(t: &Track, grid: &Grid, hint: &(dyn Fn(f64, f64) -> Option<f64> + Sync)) 
         return Vec::new();
     }
     let n = points.len();
-    let width = (0..n)
+    let mut width: Vec<f64> = (0..n)
         .map(|i| {
             let flare = FLARE * (1. - i as f64 / FLARE_LENGTH).max(0.);
             let u = (1. - (n - 1 - i) as f64 / TAPER_LENGTH).max(0.);
             t.width * (1. + flare) * (1. - TAPER * u * u * (3. - 2. * u))
         })
         .collect();
+    // Beside the road with under [`SLIVER`] m of ground between the two, the strip reaches the paved edge.
+    let mut shifted = vec![0.; n];
+    for i in 0..n {
+        let (a, b) = (points[i.saturating_sub(1)], points[(i + 1).min(n - 1)]);
+        let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+        let left = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
+        let p = points[i];
+        let gap = clearance(p[0], p[1]) - width[i] / 2.;
+        if gap > 0. && gap < SLIVER {
+            let at = |k: f64| clearance(p[0] + left[0] * k, p[1] + left[1] * k);
+            let toward = if at(0.5) < at(-0.5) { 1. } else { -1. };
+            let extra = (gap + INSIDE) * smooth(SLIVER, SLIVER - 0.6, gap);
+            width[i] += extra;
+            shifted[i] = toward * extra / 2.;
+        }
+    }
     let centre = Line::new(points, width);
-    let shift = Line { width: vec![0.; centre.points.len()], ..centre.clone() };
-    ribbon(&centre, &shift, grid, PERIOD)
+    let shift = Line { width: shifted, ..centre.clone() };
+    ribbon(&centre, &shift, grid, period)
 }
 
 fn photo(folder: &Path) -> Result<(u32, u32, Vec<u8>), String> {
@@ -197,13 +226,23 @@ pub fn textures_in(grass: &Path, rock: &Path, gravel: Option<&Path>) -> Result<(
     let grass = photo(grass)?;
     let rock = photo(rock)?;
     let grav = gravel.map(photo).transpose()?;
-    let (w, h) = (128u32, 512u32);
-    let sample = |img: &(u32, u32, Vec<u8>), x: f64, y: f64| -> [f64; 3] {
+    let (w, h) = (256u32, 1024u32);
+    let texel = |img: &(u32, u32, Vec<u8>), x: f64, y: f64| -> [f64; 3] {
         let (iw, ih) = (f64::from(img.0), f64::from(img.1));
         let (px, py) =
             ((x.rem_euclid(1.) * iw) as usize % img.0 as usize, (y.rem_euclid(1.) * ih) as usize % img.1 as usize);
         let i = (py * img.0 as usize + px) * 4;
         [0, 1, 2].map(|k| f64::from(img.2[i + k]) / 255.)
+    };
+    // The photo's mean over a texel (3 x 3 taps): one tap a texel drew the stones as coarse dark cobbles.
+    let (du, dv) = (NOMINAL / TILE / f64::from(w) / 3., PERIOD / TILE / f64::from(h) / 3.);
+    let sample = |img: &(u32, u32, Vec<u8>), x: f64, y: f64| -> [f64; 3] {
+        let mut sum = [0f64; 3];
+        for (i, j) in (-1..=1).flat_map(|i| (-1..=1).map(move |j| (i, j))) {
+            let c = texel(img, x + f64::from(i) * du, y + f64::from(j) * dv);
+            (0..3).for_each(|k| sum[k] += c[k] / 9.);
+        }
+        sum
     };
     let mut ruts = vec![0u8; (w * h * 4) as usize];
     let mut gravel = ruts.clone();
@@ -230,7 +269,10 @@ pub fn textures_in(grass: &Path, rock: &Path, gravel: Option<&Path>) -> Result<(
             ruts[k + 3] = (((rut * 0.92 + (1. - rut) * mid) * edge).clamp(0., 1.) * 255.) as u8;
             // Gravel: the stone photo (the surf pack's gravel photo when given), paler, the whole width but for
             // a ragged edge.
-            let edge = 1. - smooth(0.78 + wander(x.signum(), v), 0.97 + wander(x.signum(), v), a);
+            // (the stones thin out over the outer third into the ground, in tongues: a strip with a cut edge read as a slab)
+            let ragged = 0.2 * (crate::road::noise(61, u * 10., v * 48., 10, 48) - 0.5)
+                + 0.1 * (crate::road::noise(62, u * 28., v * 120., 28, 120) - 0.5);
+            let edge = 1. - smooth(0.6 + wander(x.signum(), v) + ragged, 0.98 + wander(x.signum(), v) + ragged, a);
             let stone = gravel_colour(grav.as_ref().map(|g| sample(g, sx, sy)).unwrap_or(r));
             for c in 0..3 {
                 gravel[k + c] = (stone[c].clamp(0., 1.) * 255.) as u8;
@@ -243,11 +285,13 @@ pub fn textures_in(grass: &Path, rock: &Path, gravel: Option<&Path>) -> Result<(
 }
 
 /// How far a gravel strip's stone goes to the grey of its own brightness, and what it is lit by.
-const GRAVEL_GREY: f64 = 0.75;
-const GRAVEL_GAIN: f64 = 0.5;
+const GRAVEL_GREY: f64 = 0.6;
+const GRAVEL_GAIN: f64 = 0.75;
 
 /// A gravel strip's colour from its photo's: the Ardennes' drives and forest roads are crushed grey limestone (Street
 /// View, Chevron route 3345), the pack's gravel photo brown (mean (80,62,44)), which drew as a strip of soil.
+/// At 0.75 grey and lit 0.5 a drive beside the stage's own gravel lane (the same photo, `road::texture_long_pixels`) was
+/// a dark slab against its pale stone (Theux route 1239 m).
 fn gravel_colour(stone: [f64; 3]) -> [f64; 3] {
     let luma = 0.299 * stone[0] + 0.587 * stone[1] + 0.114 * stone[2];
     [0, 1, 2].map(|c| (stone[c] + (luma - stone[c]) * GRAVEL_GREY) * GRAVEL_GAIN + [0.012, 0.011, 0.01][c])
@@ -262,7 +306,7 @@ mod tests {
         // The pack's gravel photo's mean.
         let [r, g, b] = gravel_colour([80. / 255., 62. / 255., 44. / 255.]);
         assert!(r > g && g > b, "{r} {g} {b}");
-        assert!(r - b < 0.03 && (0.11..0.16).contains(&g), "{r} {g} {b}");
+        assert!(r - b < 0.06 && (0.17..0.24).contains(&g), "{r} {g} {b}");
     }
 
     fn way(class: &str, surface: Option<&str>, tracktype: Option<&str>) -> Highway {

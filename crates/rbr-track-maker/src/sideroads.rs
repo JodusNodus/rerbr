@@ -44,12 +44,14 @@ pub struct Drawn {
     pub off_survey: usize,
 }
 
-/// One side road as drawn: its start (E, N), triangles, [`SideRoad::follows`], and its centre and shift lines with the
+/// One side road as drawn: its start (E, N), triangles, [`SideRoad::follows`], OSM's class, and its centre and shift lines with the
 /// arc at which it leaves the stage road's strip.
 pub struct Road {
     pub start: [f64; 2],
     pub triangles: Vec<Triangle>,
     pub follows: Option<[f64; 2]>,
+    /// OSM's class of the way.
+    pub class: String,
     pub centre: Line,
     pub shift: Line,
     pub from: f64,
@@ -88,11 +90,12 @@ pub fn build(
         };
         // The junction's own paved ground from the survey, under both roads; with it the mouth has its real shape and the
         // road no flare. A drive's mouth is hardly wider than the drive.
-        let (paved, on) = if r.branch {
-            (Vec::new(), 1.)
+        let paved = if r.branch {
+            (Vec::new(), 1., None)
         } else {
-            junction(start, &r.points, borders, line, grid, period).unwrap_or((Vec::new(), 1.))
+            junction(start, &r.points, borders, line, grid, period).unwrap_or((Vec::new(), 1., None))
         };
+        let (paved, on, ground) = paved;
         // A way the survey has no road under is no road (OSM's lane starting up the main road's verge, Theux 3690).
         if on < ON_ROAD {
             out.off_survey += 1;
@@ -228,14 +231,35 @@ pub fn build(
                 c.material = Some(road_id);
                 out.collision.push(c);
             }
+            // Over the junction's own paved ground the ribbon is not drawn (that ground is, under it): its edges (soil,
+            // a fading rim) lay across the junction as seams between slabs (Theux route 3835 m; the user, 8 Dec 2026:
+            // "weird joining of road parts here").
+            if let Some(ground) = &ground {
+                triangles.retain(|t| !t.pos.iter().all(|p| ground.covers(p[0], p[1])));
+            }
             triangles.extend(paved);
         }
         out.drawn.extend(triangles.iter().copied());
         let from = if r.follows.is_some() { 1. } else { back.len() as f64 + 1. };
-        out.by_road.push(Road { start, triangles, follows: through.map(|t| t.1), from, centre, shift });
+        out.by_road.push(Road {
+            start,
+            triangles,
+            follows: through.map(|t| t.1),
+            class: r.class.clone(),
+            from,
+            centre,
+            shift,
+        });
     }
     out
 }
+
+/// Metres the junction ground's texture runs there and back over: the middle fifth of the road's texture each way
+/// (between the wheel tracks), at about a 4 m road's scale, and four of the ground's cells, so each fold lies on a line of
+/// its grid. Folded every 8 m across the side road's own direction, the asphalt's grain lay 2.5 times as wide as long
+/// and the ground read as slabs of dark cobbles (Theux route 4012 and 4810 m); folded every 1.6 m that way, the folds
+/// fell inside the triangles and smeared the grain into streaks.
+const ACROSS: f64 = 4. * Paved::STEP;
 
 /// The junction's paved ground is looked for this far about the mouth, metres, and no further than [`BESIDE`] from either
 /// road's line (the survey's borders have gaps at gates and where two sheets meet: the ground would flood a field).
@@ -259,14 +283,10 @@ fn junction(
     line: &Line,
     grid: &Grid,
     period: f64,
-) -> Option<(Vec<Triangle>, f64)> {
+) -> Option<(Vec<Triangle>, f64, Option<Paved>)> {
     let paved = Paved::new(start, road, borders, line)?;
     let (s0, _) = rbr_btb_writer::road::project(line, [start[0], start[1], 0.]);
-    // The texture's grain runs along the side road (the stage road's own where the line turns off it).
-    let (a, b) = (road[0], road[road.len().min(12) - 1]);
-    let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
-    let along = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
-    Some((paved.triangles(line.sample(s0).0[2], along, grid, period), paved.on))
+    Some((paved.triangles(line.sample(s0).0[2], grid, period), paved.on, Some(paved)))
 }
 
 /// A junction's paved ground from the survey: the paved share about each node of a [`Paved::STEP`] grid of `m` by `m`
@@ -412,8 +432,18 @@ fn paved_within(
 }
 
 impl Paved {
+    /// Whether `(x, y)` lies on the paved ground (its nearest node's share at a half or more).
+    pub fn covers(&self, x: f64, y: f64) -> bool {
+        let (u, v) = ((x - self.corner[0]) / Self::STEP, (y - self.corner[1]) / Self::STEP);
+        u >= 0.
+            && v >= 0.
+            && (u.round() as usize) < self.m
+            && (v.round() as usize) < self.m
+            && self.field[v.round() as usize * self.m + u.round() as usize] >= 0.5
+    }
+
     /// The 0.5 contour of the paved share as triangles on `grid` (marching squares), about the height `hint`.
-    fn triangles(&self, hint: f64, along: [f64; 2], grid: &Grid, period: f64) -> Vec<Triangle> {
+    fn triangles(&self, hint: f64, grid: &Grid, period: f64) -> Vec<Triangle> {
         let (m, field, corner) = (self.m, &self.field, self.corner);
         let at = |x: usize, y: usize| [corner[0] + x as f64 * Self::STEP, corner[1] + y as f64 * Self::STEP];
         let mut out = Vec::new();
@@ -453,13 +483,11 @@ impl Paved {
                         pos,
                         uv: pos.map(|p| {
                             let (x, y) = (p[0] - corner[0], p[1] - corner[1]);
-                            // Across, the texture's middle only, there and back every 8 m: its sides are the road's
-                            // edges (grit, a dark rim), which lay as stripes over a junction every 4 m.
-                            let across = ((x * along[1] - y * along[0]) / 8.).rem_euclid(1.);
-                            [
-                                (0.3 + 0.4 * (2. * across - 1.).abs()) as f32,
-                                ((x * along[0] + y * along[1]) / period) as f32,
-                            ]
+                            // The texture's middle only, there and back every [`ACROSS`] m along the grid's x, its
+                            // length along the grid's y: its sides are the road's edges (grit, a dark rim) and wheel
+                            // tracks, which lay as stripes over a junction.
+                            let across = (x / ACROSS).rem_euclid(1.);
+                            [(0.4 + 0.2 * (2. * across - 1.).abs()) as f32, (y / period) as f32]
                         }),
                         normal: [[0., 0., 1.]; 3],
                         material: None,

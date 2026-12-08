@@ -247,6 +247,8 @@ pub const CROWN: f64 = 0.25;
 /// The crown's steps over 0..1 (sections of nearly one crown share a texture).
 pub const CROWN_STEPS: usize = 21;
 
+/// The light gain of a road in open country (`road-look-auto.py`'s brightest step).
+const OPEN_GAIN: f64 = 0.45;
 /// Leaves where no section says.
 pub const LITTER: f64 = 0.1;
 /// The light gain's steps: sections within one step share a material (fine enough for gains of 0.1: a 0.04 step moved them by a fifth).
@@ -554,6 +556,27 @@ impl Look {
     /// A key's light gain and leaf amount.
     pub fn values(key: (i32, usize)) -> (f64, f64) {
         (f64::from(key.0) * GAIN_STEP, LITTER_LEVELS[key.1 % LITTER_LEVELS.len()])
+    }
+
+    /// The key of a side road of OSM's `class` beside the stage road's section of `key` (its light and leaf level): the
+    /// wear variant of its own class, never the stage section's, with no hand tint and no crown. A main road is new
+    /// asphalt and darker, a service way or a paved track patched and paler, the others plain and a little darker. With the stage section's own material a
+    /// junction was one sheet of asphalt: which of the two roads carried through could not be told (the user, 8 Dec
+    /// 2026: "when the track takes a side road, it often just looks like the main road, but it isn't").
+    pub fn side_key(key: (i32, usize), class: &str) -> (i32, usize) {
+        let stage = Self::wear_variant(key);
+        let other = |own: usize, else_: usize| if stage == own { else_ } else { own };
+        let (wear, light) = match class.trim_end_matches("_link") {
+            "motorway" | "trunk" | "primary" | "secondary" | "tertiary" => (crate::roadwear::NEW, 0.88),
+            "service" | "track" => (other(2, 3), 1.08),
+            _ => (other(1, 0), 0.93),
+        };
+        ((f64::from(key.0) * light).round() as i32, key.1 % LITTER_LEVELS.len() + LITTER_LEVELS.len() * wear)
+    }
+
+    /// The key of a gravel track or drive: the unpaved lane's stone in open light, no tint, no crown.
+    pub fn unpaved_key() -> (i32, usize) {
+        ((OPEN_GAIN / GAIN_STEP).round() as i32, LITTER_LEVELS.len() * crate::roadwear::UNPAVED)
     }
 
     /// A key's wear variant.

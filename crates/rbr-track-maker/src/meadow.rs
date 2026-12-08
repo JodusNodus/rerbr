@@ -488,12 +488,17 @@ impl Cover {
                         let edge = height.is_none() && strip[i] < EDGE_SHORT;
                         if height.is_some() && rough && beside(x, y, &|j| self.blocked[j]) {
                             texels[i] = texels[i].min(RANK_EDGE);
+                        } else if edge && kind != Some(Kind::Mown) && crate::verge::soil_reach(at[0], at[1]) > SOIL_BARE
+                        {
+                            // The edge's soil band where it lies wide: bare, the verge's tufts through it.
+                            texels[i] = 0;
                         } else if edge {
                             texels[i] = fine_share(from, Sward::Lawn, wander);
                         }
                         // No fine sward under or beside the woods' crowns, thinning out over the cover's ramp (a single
                         // roadside tree leaves no hard disc): the ground's verge and the cards carry it there.
-                        let (a, b) = SHADED;
+                        // (the edge's lawn earlier: bright blots on the litter beside a lane in a wood)
+                        let (a, b) = if edge { EDGE_SHADED } else { SHADED };
                         if (!rough || edge)
                             && kind.is_some()
                             && hash(x, y) < ((self.shade[i] - a) / (b - a)).clamp(0., 1.)
@@ -586,6 +591,12 @@ const RANK_EDGE: u8 = 10;
 /// Metres off the strip (its texels' distance: the four and the diagonal neighbours) within which every texel is fine
 /// sward; with the strip's 0.3 m margin that is about the first 0.3-0.8 m from the asphalt.
 const EDGE_SHORT: f32 = 0.75;
+/// The soil band's reach ([`crate::verge::soil_reach`]) over which the texels beside the strip grow no sward (but a mown
+/// one's): about half of an edge's length, in stretches of some metres. With sward on all of it the roadside was an even
+/// lawn to the asphalt (the user, 8 Dec 2026, Theux 1.93 and 2.02 km: "should be like dirty verges", "more natural verges").
+const SOIL_BARE: f64 = 0.4;
+/// The crown cover over which the edge's fine sward thins out from all to none (the field's: [`SHADED`]).
+const EDGE_SHADED: (f32, f32) = (0.1, 0.3);
 /// A hand stretch's height (m) from which its texels are the tall row (0.25-0.57 m, [`section`]), under it the fine.
 const TALL_FROM: f64 = 0.25;
 /// Pasture's fine share, its tussock patches' and the slow noise over which they lie (about a tenth of the field). At

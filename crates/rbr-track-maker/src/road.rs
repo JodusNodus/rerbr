@@ -480,7 +480,7 @@ pub fn texture_long_pixels(
             } else {
                 smooth(0.0, if edged { 0.02 } else { 0.05 }, e)
             };
-            let darker = if wear.is_some() { 0.3 } else { 0.45 };
+            let darker = if wear.is_some() { 0.15 } else { 0.45 };
             for i in 0..3 {
                 c[i] = c[i] * (1. - darker * worn) + [0.10, 0.09, 0.05][i] * 0.5 * worn * tune.store;
                 c[i] *= 1. + 0.4 * chips;

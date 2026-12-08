@@ -1,27 +1,29 @@
 //! The verge painted into the near ground's photo along the paved strip's edges. The summer photo's shoulder is sunlit
 //! gravel and the road's own grey a little past the drawn strip, and both show through the road texture's alpha edge as a
 //! pale band; the video's verge is damp, dark grass and mud. Under crowns each pixel from [`INSIDE`] inside an edge to
-//! [`OUTSIDE`] out of it goes towards [`MUD`] times its own (clamped) luminance, fully at the edge and fading out. In the
-//! open the verge is the field's own green to the edge: only [`OPEN_OUT`] of broken, warm grit (dirt that the road's
-//! crumbling edge leaves), so no dark band lies between the asphalt and the grass.
+//! [`OUTSIDE`] out of it goes towards [`MUD`] times its own (clamped) luminance, fully at the edge and fading out. Along
+//! every edge lies a band of soil ([`SOIL`]) that the grass breaks through in clumps.
 use crate::maths::smoothstep_unit_f32 as smooth;
 use rbr_btb_writer::road::Line;
 
 /// Metres inside the paved edge (under the road texture's fade) and outside it the verge reaches.
-const INSIDE: f64 = 0.4;
+const INSIDE: f64 = 0.6;
 const OUTSIDE: f64 = 1.2;
 /// The verge's colour as multiples of the pixel's luminance, which is held within [`LUMA`] (of 255); also the hue of a
 /// lane's grass crown (`road`).
 pub(crate) const MUD: [f32; 3] = [0.9, 1.0, 0.62];
 const LUMA: (f32, f32) = (8., 52.);
-/// In the open: metres outside the edge the grit reaches, its colour (multiples of the pixel's own colour: warmer, a
-/// little darker), its strength at the edge, and the share of the edge it breaks into patches.
-const OPEN_OUT: f64 = 0.7;
-const GRIT: [f32; 3] = [1.0, 0.86, 0.66];
-const OPEN_STRENGTH: f32 = 0.75;
-/// Open ground under the paved edge's crumbling fringe: the grit's luminance range and how far it goes.
-const INSIDE_LUMA: (f32, f32) = (24., 62.);
-const INSIDE_STRENGTH: f32 = 0.85;
+/// The soil along the paved edge, whatever grows beside it: its colour in the open and under crowns (display colours;
+/// damp and darker in the shade), the metres outside the edge it reaches (the least, and the most where it lies wide,
+/// in stretches of some metres), and how much of the way a pixel goes to it. Grass reaches the asphalt through it in
+/// clumps. The road texture's edge lets it show over the tarmac's outer decimetres ([`crate::roadwear::edge`]).
+///
+/// Street View, Theux route 1920 and 2025 m: a band of brown soil 0.2 to 0.8 m wide between the asphalt and the grass,
+/// tufts growing through it. Ours was the field's green to the edge with a warm tint (in the open) and a dark olive
+/// strip under the road texture's fringe: a clean lawn against an outlined road.
+const SOIL: [[f32; 3]; 2] = [[108., 86., 62.], [70., 56., 40.]];
+const SOIL_OUT: (f64, f64) = (0.12, 0.8);
+const SOIL_STRENGTH: f32 = 0.9;
 /// How much of the way to the verge colour a pixel goes at the edge.
 const STRENGTH: f32 = 0.8;
 /// Metres between the stations along the line.
@@ -67,6 +69,21 @@ pub fn mute(stations: &mut [Station], left: bool, a: f64, b: f64) {
             st.paint[usize::from(!left)] = false;
         }
     }
+}
+
+/// Metres outside the paved edge the soil band reaches at `(e, n)`: stretches of some metres where it lies wide, the
+/// least between them. No fine sward grows on it ([`crate::meadow`]).
+pub fn soil_reach(e: f64, n: f64) -> f64 {
+    let wide = crate::leaffall::noise(12, e, n, 0.18) * 0.6 + crate::leaffall::noise(13, e, n, 0.5) * 0.4;
+    SOIL_OUT.0 + (SOIL_OUT.1 - SOIL_OUT.0) * f64::from(smooth((wide - 0.35) / 0.4))
+}
+
+/// Whether the verge is painted at arc `s` on the side `p` lies at (true past the stations' end).
+pub fn painted(stations: &[Station], s: f64, p: [f64; 2]) -> bool {
+    stations.get((s / STEP).round() as usize).is_none_or(|st| {
+        let left = (p[0] - st.centre[0]) * st.normal[0] + (p[1] - st.centre[1]) * st.normal[1] >= 0.;
+        st.paint[usize::from(!left)]
+    })
 }
 
 /// Paints the verge into the `w` x `h` picture of the square `side` metres from `corner` (east, north of its south-west
@@ -120,27 +137,22 @@ pub fn paint(rgba: &mut [u8], w: u32, h: u32, corner: [f64; 2], side: f64, stati
         for j in 0..3 {
             out[j] = c[j] + (MUD[j] * luma - c[j]) * k * STRENGTH;
         }
-        if under < 1. {
-            // Open ground: grit patches along the edge, thinner and shorter further out.
-            let (e, n) = (
-                corner[0] + f64::from(i as u32 % w) * per_pixel + per_pixel / 2.,
-                top - f64::from(i as u32 / w) * per_pixel - per_pixel / 2.,
-            );
-            let patch = 0.55 + 0.45 * crate::leaffall::noise(11, e, n, 0.9) as f32;
-            let k = (1. - smooth(f64::from(d) / OPEN_OUT)) * (1. - under) * patch * OPEN_STRENGTH;
-            for j in 0..3 {
-                out[j] += (c[j] * GRIT[j] - out[j]) * k;
-            }
-            // Under the road texture's crumbling edge (its alpha shows the ground for the last 0.3 m) and on the
-            // chamfer outside it: the summer photo's pale shoulder would read as a bright rim, so that strip is
-            // dark warm grit as well.
-            let d = f64::from(d);
-            let inside = if d <= 0. { 1. - smooth((-d - INSIDE + 0.15) / 0.15) } else { 1. - smooth(d / 0.35) };
-            let k = inside * (1. - under) * patch * INSIDE_STRENGTH;
-            let grit = luma.clamp(INSIDE_LUMA.0, INSIDE_LUMA.1);
-            for j in 0..3 {
-                out[j] += (MUD[j] * grit - out[j]) * k;
-            }
+        let (e, n) = (
+            corner[0] + f64::from(i as u32 % w) * per_pixel + per_pixel / 2.,
+            top - f64::from(i as u32 / w) * per_pixel - per_pixel / 2.,
+        );
+        let noise = |seed, freq| crate::leaffall::noise(seed, e, n, freq);
+        let d = f64::from(d);
+        // Under the road texture's fringe all soil; outside it a band of a wandering width, broken by grass clumps.
+        let band = if d <= 0. {
+            1. - smooth((-d - INSIDE + 0.15) / 0.15)
+        } else {
+            (1. - smooth(d / soil_reach(e, n))) * (1. - 0.85 * smooth((noise(11, 0.9) - 0.5) / 0.2))
+        };
+        let tone = 0.82 + 0.36 * noise(14, 2.5) as f32;
+        for j in 0..3 {
+            let soil = (SOIL[0][j] + (SOIL[1][j] - SOIL[0][j]) * under) * tone;
+            out[j] += (soil - out[j]) * band * SOIL_STRENGTH;
         }
         for j in 0..3 {
             p[j] = out[j].round().clamp(0., 255.) as u8;
@@ -172,12 +184,17 @@ mod tests {
         assert_eq!(px(63.), [200, 200, 200]);
         assert_eq!(px(37.), [200, 200, 200]);
         assert!(px(47.)[1] < 100, "{:?}", px(47.));
-        // In the open the field's green stays: no dark band, only warm grit within OPEN_OUT of the edge.
+        // In the open, on 0.25 m pixels: soil just outside the edge (warmer than the field) where the band lies wide,
+        // the field's green where it is narrow or a clump grows, the field beyond.
+        let (w, h) = (400, 400);
         let mut open = [60u8, 110, 50, 255].repeat((w * h) as usize);
         paint(&mut open, w, h, [0., 0.], 100., &stations(&road, &shift), None);
-        let at = |n: f64| ((100. - n) as usize * w as usize + 50) * 4;
-        assert!(open[at(53.)] >= 59 && open[at(53.) + 2] < 46, "{:?}", &open[at(53.)..at(53.) + 3]);
-        assert!(open[at(53.) + 1] > 85, "{:?}", &open[at(53.)..at(53.) + 3]);
-        assert_eq!(&open[at(56.)..at(56.) + 3], &[60, 110, 50]);
+        let row = |n: f64| -> Vec<[u8; 3]> {
+            let from = ((100. - n) * 4.) as usize * w as usize * 4;
+            open[from..from + w as usize * 4].chunks_exact(4).map(|p| [p[0], p[1], p[2]]).collect()
+        };
+        let edge = row(53.3);
+        assert!(edge.iter().any(|p| p[0] > p[1]) && edge.iter().any(|p| p[1] > p[0] + 20), "{:?}", &edge[..8]);
+        assert!(row(56.).iter().all(|p| *p == [60, 110, 50]));
     }
 }

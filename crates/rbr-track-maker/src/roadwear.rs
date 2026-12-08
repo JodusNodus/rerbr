@@ -80,7 +80,7 @@ pub const TRACKS: [f64; VARIANTS] = [1., -0.6, 0.6, 0., 1., 1., 0.];
 pub const TONE: [f64; VARIANTS] = [1., 1.08, 1., 1.03, 1., 1., 1.];
 pub const GRAIN: [f64; VARIANTS] = [1., 1.6, 1.1, 1.5, 1., 1., 1.9];
 /// How far each variant's edge crumbles in, a factor on [`edge`]'s bites: a broken lane's edge is ravelled.
-pub const BITES: [f64; VARIANTS] = [1., 1., 1., 3., 1., 1., 6.];
+pub const BITES: [f64; VARIANTS] = [1., 1., 1., 3., 1., 1., 3.];
 
 /// The variant for the stretch starting at route metre `from`: a fixed draw, so a rebuilt piece keeps its roads. A
 /// drawn trench (the rough variant) is worn: potholes and broken edges lie only where a stretch names them.
@@ -601,26 +601,46 @@ fn chippings(t: &mut Texel, x: usize, y: usize, u: f64, v: f64) {
 }
 
 /// The edge of a worn road: `e` the plain distance from it as a share of the width, moved in by a crumbled fringe of
-/// small bites (at most [`BITE`] of it) on a straight line, and the loose gravel and soil (0..1) lying there. With bites
-/// of 0.05 over metres the edge read as a scalloped wavy line (user: "rough but straighter").
+/// small bites (at most [`BITE`] of it) on a straight line and by the soil washed over it ([`WASH`]), and the loose
+/// gravel and soil (0..1) lying there. With bites of 0.05 over metres the edge read as a scalloped wavy line (user:
+/// "rough but straighter").
 pub fn edge(side: usize, u: f64, v: f64, e: f64, long: i64, bite: f64) -> (f64, f64) {
     const BITE: f64 = 0.015;
     let s = side as u64 * 11;
     let big = smooth(0.5, 0.82, noise(80 + s, v * 4., side as f64 * 3.1, long * 4, 5));
     let mid = noise(81 + s, v * 24., u * 30., long * 24, 30) - 0.5;
     let fine = noise(82 + s, u * 140., v * 140., 140, long * 140) - 0.5;
-    let shifted = e - BITE * bite * big - 0.012 * mid - 0.008 * fine;
+    let shifted = e - BITE * bite * big - wash(side, u, v, long) - 0.012 * mid - 0.008 * fine;
     // (a broken lane's grit and soil reach twice as far in)
-    let reach = if bite > 4. { 0.16 } else { 0.075 };
+    let reach = if bite > 2. { 0.12 } else { 0.075 };
     let gravel = (1. - smooth(0.0, reach, shifted)) * (0.55 + 0.45 * noise(83 + s, v * 9., u * 9., long * 9, 9));
     (shifted, gravel.clamp(0., 1.))
+}
+
+/// The soil washed over the asphalt's edge, a share of the width: the least, and the most more where it lies thick.
+/// Street View, Theux route 1920 and 2025 m: the verge's soil lies over the outer 0.1 to 0.5 m of the tarmac in
+/// stretches a few metres long, in tongues, and the asphalt has no outline (user, 8 Dec 2026: "more natural verges,
+/// sand covering the edges of the tarmac"). The ground's own soil shows there ([`crate::verge`]): one material across
+/// the edge.
+const WASH: (f64, f64) = (0.012, 0.10);
+
+/// How far in the soil lies at a texel: stretches of one to eight widths along the road, tongues of decimetres in them.
+fn wash(side: usize, u: f64, v: f64, long: i64) -> f64 {
+    let s = side as u64 * 11;
+    let slow = 0.6 * noise(88 + s, v * 0.5, side as f64 * 2.3, (long / 2).max(1), 5)
+        + 0.4 * noise(89 + s, v * 2., side as f64 * 5.1, long * 2, 5);
+    let tongue = noise(90 + s, v * 14., u * 18., long * 14, 18);
+    (WASH.0 + WASH.1 * smooth(0.35, 0.8, slow)) * (0.3 + 0.7 * tongue)
 }
 
 /// The mud at the road's rim and the shoulder's (`road::shoulder_texture`), and how far the grit band darkens toward
 /// the rim. With the darker mud (0.06, 0.047, 0.032) and 0.55 the chamfer and the shoulder's rim drew a near-black line
 /// 0.3-0.5 m wide along the edge that read as a gap under a raised slab: the road seemed to float (s 5315 close view).
 pub const MUD: [f64; 3] = [0.125, 0.10, 0.07];
-const EDGE_DIM: f64 = 0.12;
+/// The soil lying on the asphalt's edge: the verge's ([`crate::verge`]'s soil band shows beside and through it). With
+/// (0.14, 0.115, 0.08), the rim's mud and a tenth more dimming the edge was a dark outline round a clean road.
+const SOIL: [f64; 3] = [0.18, 0.15, 0.105];
+const EDGE_DIM: f64 = 0.05;
 
 /// The colour of the loose edge at a texel: soil, stones (road-toned, brown or dark) and mud flecks, mixed over `c` by
 /// `gravel`. The last few centimetres (`shifted` under 0.03) are the darkest and earthiest, toward the verge's soil, so
@@ -632,7 +652,7 @@ pub fn gravel_colour(c: [f64; 3], gravel: f64, x: u32, y: u32, shifted: f64) -> 
     // The band darkens toward the edge, so the road ends in a darker broken line rather than a tan strip ([`EDGE_DIM`]).
     let dim = 1. - EDGE_DIM * (1. - smooth(0.0, 0.09, shifted));
     let band = 1. - smooth(0.03, 0.08, shifted);
-    let soil = [0.14, 0.115, 0.08];
+    let soil = SOIL;
     let mud = MUD;
     let is_stone = a < 0.04 + 0.2 * gravel * gravel;
     let stone = 0.13 + 0.09 * b;
@@ -647,7 +667,7 @@ pub fn gravel_colour(c: [f64; 3], gravel: f64, x: u32, y: u32, shifted: f64) -> 
         }
     } else {
         let k = 0.7 + 0.6 * b;
-        let toward_mud = 0.3 * rim;
+        let toward_mud = 0.15 * rim;
         std::array::from_fn(|i| (soil[i] * (1. - toward_mud) + mud[i] * toward_mud) * k)
     };
     // Soil right at the rim, stones scattered on the asphalt a little further in.

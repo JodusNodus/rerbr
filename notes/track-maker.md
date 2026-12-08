@@ -1121,8 +1121,25 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   part of the build stands on them. No verge band across a mouth (`verge::mute`).
 - No tree on a junction's asphalt (8 Dec 2026): placements on a surveyed junction ground (`roadbed::Square::paved`) are
   dropped with those on the side roads (a broadleaf stood in the square at Theux route 4800 m).
-- Crossfall eased (`profile::eased`, `FALL`): the lane keeps the terrain's crossfall to 3 %, 0.3 of what is over it, 6 % at
-  most, so on a hillside it is cut into the bank and filled on the valley side (Theux route 3955 m read 7 %, to 14 % near it;
+- A junction's paved ground (`sideroads::Paved`): its texture is the road's middle fifth, between the wheel tracks, folded every 1 m along the
+  ground's own grid (`ACROSS`: a fold inside a triangle smears the grain into streaks; with 0.4 of it folded over at 8 m the grain lay 2.5 times as wide as long and the ground read as slabs of dark cobbles, Theux route 4012 and
+  4810 m). Over it the side road's ribbon is not drawn (`Paved::covers`), and across a mouth or beside a
+  gutter the stage road's edge takes its texture 0.14 of the width inside the rim (`build::FLUSH`): the ribbons' soil
+  rims and fading edges lay across every junction as seams between slabs (route 3835 m). Did not work: the barriers'
+  lines as extra borders of the paved ground (the flood runs round a hedge's end; the hedge at route 3845 m stood on the
+  surveyed asphalt and was moved).
+- A section's hand-set dirt lies over a side road's mouth too: an apron of the nearest hand apron's kind and amount along
+  the side road's first 11 m (`build`, after the stubs; the user, Theux 4.0 km: "the dirtyness should cover the whole
+  joint part").
+- A track or drive beside the road with under 1.8 m of ground between (`tracks::SLIVER`) reaches the paved edge: a drive
+  forking off at a shallow angle ran on behind a sliver of grass (route 1239 m). With a road look a gravel track or drive
+  is drawn with the unpaved lane's own material in open light (`look::Look::unpaved_key`, the road texture's length along
+  it): the tracks' own strip of the same photo drew as a darker, coarser slab beside the stage's gravel lane. Without a
+  look the strip is lit 0.75, 0.6 grey (were 0.5, 0.75).
+- No edge soil across a gutter or a mouth (`verge::painted`) nor on a ground triangle with a side over 3.5 m (a slab of
+  soil on a junction's levelled ground, route 4810 m).
+- Crossfall eased (`profile::eased`, `FALL`): the lane keeps the terrain's crossfall to 2 %, 0.15 of what is over it, 3.5 %
+  at most (at 3 %, 0.3, 6 % route 3955 m still read as tilted), so on a hillside it is cut into the bank and filled on the valley side (Theux route 3955 m read 7 %, to 14 % near it;
   the user, 8 Dec 2026: "shouldn't be this angled, it should be a bit cut into the right bank").
 - Pasture tufts spread (`meadow::PASTURE`, `PASTURE_DRIFT`): a few tall tufts everywhere (fine share 0.93) and the tussock
   patches (0.72) drifting in over half the field, in place of all fine sward with a tenth of the field at 0.45 behind a hard
@@ -1137,6 +1154,25 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   floor beside the lane read as bare litter where Street View is green to the trunks (Theux route 1365, 2045, 3050 m; the
   user, 7 and 8 Dec 2026: "more ground cover"). Frame time of the wider layer not measured. Theux's hand verge `none` on
   2032-2078 removed for the same notes.
+- Soil along the paved edge (8 Dec 2026; the user, Theux 1.93 and 2.02 km: "should be like dirty verges", "more natural
+  verges, sand covering the edges of the tarmac"; Street View, route 1920 and 2025 m: a band of soil 0.2-0.8 m wide with
+  grass through it, soil over the tarmac's outer decimetres, no outline). Three parts on one noise (`verge::soil_reach`,
+  0.12 to 0.8 m in stretches of some metres): the ground's corners take the plough material's share to 1.6 x the reach
+  (`build::EDGE_SOIL`; under crowns 1.3 m throughout, beside a mown side 0.6 of it), broken by clumps of the side's own
+  ground; the GPU sward's texels beside the strip are bare where the reach is over 0.4 m (`meadow::SOIL_BARE`) and thin
+  out from a crown cover of 0.1 (`EDGE_SHADED`); the road texture's edge moves in by 1.2 to 11 % of the width in tongues
+  (`roadwear::WASH`) so the ground's soil lies over the tarmac, its rim soil lighter (`roadwear::SOIL`), the edge's
+  darkening halved. With `--ground-material` the near picture only tints the ground (power 0.1): soil painted into the
+  picture alone (`verge::paint`) hardly shows, the material shares are what draws.
+- A broken lane's edge bites as a rough one's (`roadwear::BITES` 6 to 3; the user, Theux 1.53 km: "asphalt looks good, but
+  the sides are too broken").
+- A side road has its own class's asphalt (`look::Look::side_key`): a main road the new variant, a service way or paved
+  track patched and 8 % lighter, the others plain and 7 % darker, a main road 12 % darker, never the stage section's variant, no hand tint; the road the line came along
+  (`follows`) keeps the section's. With the stage section's material on every stub a junction was one sheet of asphalt
+  (the user: "when the track takes a side road, it often just looks like the main road, but it isn't").
+- Track and drive gravel (`tracks::textures_in`): 256 x 1024, each texel the photo's mean over its footprint (one tap drew
+  coarse dark cobbles), the stones thinning out over the outer third in tongues (a cut edge read as a
+  slab).
 - Side roads (`osmroads::stubs`, `sideroads`): a drivable way within 12 m of the line leaving it at over 30° or gaining 10 m on it over 20 m, at each end of every stretch it runs on the road (a road the route follows and turns off goes on as a side road: Theux 3322, 3720, 4023); private ways are drawn except untagged private `service`; the first metre lies half the ribbon's lift low (the whole lift left a grass band at the join); tracks start 0.5 m inside the paved edge (`tracks::INSIDE`); hedges, walls and fences open 0.6 m either side of a drive, track or side road crossing them at over 60° (`barriers::open_at`), trees and hedge shrubs on them dropped; width from the tag,
   else the LiDAR strips beyond the mouth, else by class (secondary 6, tertiary 5, unclassified/residential 4.5, service 3.5, track
   3 m). Collision on the first 45 m (`SideRoad::solid`, road id), drawn to `DRAWN_REACH` 152 m / `DRAWN_LENGTH` 260 m, narrowing
