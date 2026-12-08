@@ -155,6 +155,10 @@ rbr-standalone stops, so the gate runs to the step before):
 rsf-test1 and rsf-test2 (map 54, Evo IX N4; out of the gate, PASS 32623/32623 and 58619/58619) are idle runs: the car
 never passes 0.3 m/s. An `AUTO` start loads slot 5's car from `Physics/s_i2003` (where RSF copies the chosen pack) with
 `Cars.ini [Car05]`'s model: a model without its pack hangs the load. RSF's own stages (map 176) hang an `AUTO` start.
+A game that ends 80 s after its start without a step (`physics stalled`, 0 stage attempts) shows "Could not find any
+compatible Direct3D devices" behind its window: `RichardBurnsRally.ini`'s `XRes`/`YRes` name a mode the connected
+screen does not have (set them to the screen's for the run). With `[NGP] udpTelemetry=1` and
+`harness/telemetry_udp.py capture` running, a session's packets are its `telemetry.tlm` (telem-idle1, telem-ngp3).
 
 The 1.02 drives below do not run in `rbr-standalone` (it steps NGP physics only); they feed viewer
 playback.

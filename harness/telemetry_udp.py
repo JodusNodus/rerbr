@@ -4,6 +4,7 @@ them up per field, and set the original's beside ours.
   python3 -I -B harness/telemetry_udp.py capture OUT [--bind 127.0.0.1:6776] [--idle SECONDS]
   python3 -I -B harness/telemetry_udp.py stats FILE
   python3 -I -B harness/telemetry_udp.py compare REFERENCE OURS
+  python3 -I -B harness/telemetry_udp.py exact REFERENCE OURS [--steps N] [--window STEPS]
 
 `capture` listens where the game sends (RSF: `[NGP] udpTelemetry=1`, `udpTelemetryEndpoints`; ours: `rbr-standalone
 --telemetry-udp`, the launcher's Settings page) and writes each 664-byte packet with its arrival time until Ctrl-C,
@@ -15,7 +16,17 @@ race time) and each field's least, median and greatest value. `compare` prints b
 the fields that cannot be the same quantity in the same unit: `sign` (the two lie on opposite sides of 0), `scale`
 (the 95th percentiles of the magnitudes differ by more than 3 times), `const` (one side never changes, the other
 does). The two files are different drives of the same stage and car, so equal figures are not expected: a mark is a
-field to look at, no mark is no proof. `stats` and `compare` need numpy (.venv)."""
+field to look at, no mark is no proof.
+
+`exact` is the proof, for one drive on both sides: REFERENCE the original's packets of an RSF session
+(`scripts/rsf-session.sh` with `udpTelemetry=1`, the capture running), OURS the packets of `rbr-standalone --boot
+--recording <the session's physics.bin> ... --telemetry-out OURS` (rsf_compare.py's command, which replays the
+session bit for bit), one a driving step. NGP sends before a step and ours is written after one, so the original's
+packet k (from 0) is ours N k - 1: N 1 for a drive at the game's pace, 8 for a playback (`PLAYBACK`, 8 steps a
+frame, a packet a frame). It fails unless the car's position is equal bit for bit in every pair, then lists each
+field that is not: in how many pairs it is equal, in how many it equals ours of up to `--window` steps earlier (NGP
+takes speed, rpm, gear, race time and the driveline's from copies the game refreshes once a frame) and in how many
+neither, with the greatest difference. `stats`, `compare` and `exact` need numpy (.venv)."""
 import argparse
 import signal
 import socket
@@ -55,6 +66,8 @@ INTEGER = [name.endswith(_INTEGERS) for name in FIELDS]
 def capture(out, bind, idle):
     host, _, port = bind.rpartition(":")
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    # A drive stepped faster than the clock sends in bursts.
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 << 24)
     sock.bind((host, int(port)))
     sock.settimeout(1.0)
 
@@ -167,6 +180,37 @@ def compare(reference, ours):
     print(f"{marked} of {len(FIELDS)} fields marked")
 
 
+def exact(reference, ours, steps, window):
+    import numpy as np
+    (_, af, ai), (_, bf, bi) = read(reference), read(ours)
+    k = np.arange(1, len(ai))
+    j = steps * k - 1
+    k, j = k[j < len(bi)], j[j < len(bi)]
+    position = slice(FIELDS.index("car.positionX"), FIELDS.index("car.positionZ") + 1)
+    apart = np.nonzero((ai[k, position] != bi[j, position]).any(axis=1))[0]
+    print(f"{len(k)} pairs of {len(ai)} reference and {len(bi)} of our packets, {steps} of our steps a packet")
+    if len(apart):
+        sys.exit(f"the car's position differs in {len(apart)} pairs, first the reference's packet {k[apart[0]]}: "
+                 "not one drive, or another --steps")
+    equal_fields = 0
+    for c, name in enumerate(FIELDS):
+        a = ai[k, c]
+        same = a == bi[j, c]
+        if same.all():
+            equal_fields += 1
+            continue
+        earlier = np.zeros(len(k), dtype=bool)
+        for lag in range(1, window + 1):
+            earlier |= ~same & (a == bi[np.clip(j - lag, 0, None), c])
+        x, y = ((ai, bi) if INTEGER[c] else (af, bf))
+        x, y = x[k, c].astype(np.float64), y[j, c].astype(np.float64)
+        worst = int(np.nanargmax(np.abs(x - y)))
+        print(f"{4 * c:>4} {name:<34} equal {int(same.sum()):>6}, ours earlier {int(earlier.sum()):>6}, neither "
+              f"{int((~same & ~earlier).sum()):>6}; greatest difference {abs(x[worst] - y[worst]):.6g} (reference "
+              f"{x[worst]:.9g}, ours {y[worst]:.9g}, the reference's packet {k[worst]})")
+    print(f"{equal_fields} of {len(FIELDS)} fields equal bit for bit in every pair")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     commands = parser.add_subparsers(dest="command", required=True)
@@ -179,11 +223,18 @@ def main():
     p = commands.add_parser("compare")
     p.add_argument("reference")
     p.add_argument("ours")
+    p = commands.add_parser("exact")
+    p.add_argument("reference")
+    p.add_argument("ours")
+    p.add_argument("--steps", type=int, default=1, help="our steps a reference packet (8 for a playback)")
+    p.add_argument("--window", type=int, default=320, help="how many steps back a copied value may lie")
     args = parser.parse_args()
     if args.command == "capture":
         capture(args.out, args.bind, args.idle)
     elif args.command == "stats":
         stats(args.file)
+    elif args.command == "exact":
+        exact(args.reference, args.ours, args.steps, args.window)
     else:
         compare(args.reference, args.ours)
 
