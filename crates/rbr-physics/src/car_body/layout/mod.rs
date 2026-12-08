@@ -4,6 +4,7 @@
 //! works.
 
 mod body_points;
+mod brakes;
 mod callees;
 mod car;
 mod car_calls;
@@ -20,6 +21,7 @@ mod typed;
 pub mod wall_hit;
 
 pub use body_points::{reset_body_grid, scatter_points};
+pub use brakes::{brake_disc, brake_pressures, BrakeDisc, BrakePressures};
 pub use callees::{
     publish, setup, virtual_target, wiring, DAMAGE_PUBLISH_SLOT, IDENTITY_SLOT, VEC4_CLEAR, VEC4_COPY_FROM,
 };

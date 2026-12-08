@@ -41,9 +41,6 @@ use crate::stage::StageData;
 /// `CDrive::Get4530`) and the engine speed from the engine state (`CCar` +0x690, then +8; its +0x188,
 /// `CEngine::GetState188`). The drive state's +0x45c, which `harness/live.py`'s `hud` reads, is the drive's engine
 /// speed the VCU reads (`CDrive::Get4520`); it agrees within a rad/s at idle.
-pub(super) const CAR_DRIVE: u32 = 0x4b0;
-pub(super) const DRIVE_STATE: u32 = 0x8;
-pub(super) const STATE_ENGINE_SPEED: u32 = 0x188;
 /// `CCar` +0x838: the light system (`CCarLightSystem`, `notes/renderer.md` "Lights").
 const CAR_LIGHTS: u32 = 0x838;
 /// `CCar` +0x17c: the parameter `E12_SampleX` (0x475ea0) turns into the driveline distance; `CEngine` +0x48: its
