@@ -21,8 +21,6 @@ use crate::enter;
 use crate::entities::{Op, REMOVE_EXCLUSION, SIM_FD00};
 use crate::physics_core::{MOUNTED_VF6C, PASSENGER_STEP};
 use crate::rigid_body::{DRIVE, E43VF6C, E46_IMPULSE640};
-#[allow(unused_imports)] // proof phase: the drive_speed fallback is a panic; restored or dropped after
-use crate::vcu::GET_4540;
 use crate::{physics_core, vcu, Ctx, Decline, Host, Regs, Return};
 use rbr_physics::car_body::store::CarStore;
 
@@ -220,6 +218,9 @@ impl Car<'_> {
     }
 }
 
+/// The step holds the car's drive for `Vf6cx`'s callees.
+const HELD: &str = "the car step holds the car's drive";
+
 /// The calls `Vf6cx` makes out of its own body (`step.rs`). Each is the original's call with its pushes in order; the
 /// buffers of the brake wall go through the scratch, since the original's callees write them in memory.
 impl<S: CarStore> StepCalls<S> for Car<'_> {
@@ -325,12 +326,10 @@ impl<S: CarStore> StepCalls<S> for Car<'_> {
         self.host.call(TIMEKEEPER_UPDATE, keeper, &[]).eax
     }
 
-    /// `CDrive::Get4540`: direct on the held drive (a leaf on the drive's state, [`Host::ran_direct`]), else the host.
+    /// `CDrive::Get4540` on the held drive (a leaf on the drive's state, [`Host::ran_direct`]; [`HELD`]).
     fn drive_speed(&mut self, mem: &mut S, drive: u32) -> f32 {
         use rbr_physics::engine_driveline::{drive, store::DriveStore};
-        if !crate::engine_driveline::is_held(self.host, drive) {
-            panic!("not held: car_body drive_speed");
-        }
+        assert!(crate::engine_driveline::is_held(self.host, drive), "{HELD}");
         self.host.ran_direct();
         crate::engine_driveline::on_drive_in(self.host, mem.mem_mut(), drive, |d| drive::drive_speed_key(&d.state()))
     }

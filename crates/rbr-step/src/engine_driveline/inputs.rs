@@ -13,15 +13,15 @@ pub(super) fn nop_ret4(_ctx: &mut Ctx, _r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(0, 4))
 }
 
-/// thiscall, no arguments: clears the two lanes (`layout::clear_lanes`): a held drive's typed lanes where `this` is its
-/// scratch member, else the image's.
+/// The step holds the drive for its inputs.
+const HELD: &str = "the drive step holds the drive";
+
+/// thiscall, no arguments: clears the two lanes (`layout::clear_lanes`) of the held drive whose scratch member is
+/// `this` ([`HELD`]).
 pub(crate) fn clear_lanes(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let drive = r.ecx.wrapping_sub(layout::DRIVE_SCRATCH);
-    if is_held(ctx.host, drive) {
-        on_drive(ctx, drive, |d| layout::clear_drive_lanes(d));
-    } else {
-        panic!("not held: drive clear_lanes");
-    }
+    assert!(is_held(ctx.host, drive), "{HELD}");
+    on_drive(ctx, drive, |d| layout::clear_drive_lanes(d));
     Ok(Return::void(0, 0))
 }
 
