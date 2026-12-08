@@ -1,17 +1,18 @@
 //! The broad queries: `E36Collect` and the sphere/box tests, the rays and segment sweeps, the grid ops and samples.
 
-use rbr_physics::collision::layout::entry::CollectHost;
+use rbr_physics::collision::layout::entry::{collect_frame, CollectFrame, CollectHost, COMPOSE, PAIR_WALK};
 use rbr_physics::collision::layout::grid_hosts::{AllocHost, GridOpsHost};
+use rbr_physics::collision::layout::slots::{GRID_SLOT, TRANSFORM_SLOT};
 use rbr_physics::collision::layout::solver_hosts::{self, CellQueryHost, RayHost, SampleHost};
 use rbr_physics::collision::layout::{self, Body, CollisionView, GridSyncHost};
-use rbr_physics::math::vec::clear_vec4;
+use rbr_physics::math::vec::{clear_vec4, Vec3, Vec4};
 use rbr_physics::mem::Mem;
 use rbr_physics::store::Raw;
 
 use super::{
     Callees, BODY_GRID, E09_VEC4_CLEAR, E45_CELL_QUERY, ENTITY_VF118, NODE_OF, RAY_SEEDS, SAMPLE_INDEXED, SAMPLE_TABLE,
 };
-use crate::entities::{Op, MB560};
+use crate::entities::Op;
 use crate::rigid_body::OPERATOR_NEW;
 use crate::stage::on_stage;
 use crate::{Ctx, Decline, Host, Regs, Return};
@@ -29,150 +30,85 @@ pub(super) fn mesh_is_active(_ctx: &mut Ctx, _r: &Regs) -> Result<Return, Declin
     Ok(Return::void(solver_hosts::mesh_is_active(), 0))
 }
 
-/// The calls of `E36Collect` (0x4f3950), holding the entry esp and the image: the transforms and the cell query
-/// run at the original's stack pointers below the frame, with the frame's slots as scratch; the lengths run direct.
+/// The calls of `E36Collect` (0x4f3950), holding its frame: each runs at the original's stack pointer below the
+/// frame, with the vectors it takes and leaves in the frame's slots.
 struct CollectCalls<'a> {
     host: &'a dyn Host,
     mem: Mem,
-    esp: u32,
+    frame: CollectFrame,
 }
 
 impl CollectCalls<'_> {
-    /// `E45_M40C0` over the box `lo`..`hi` to `cells`, as `Callees::cell_query`: the held table's cells as
-    /// values, written to the frame, else the call.
-    fn cell_query(&mut self, store: &mut CollisionView, lo: u32, hi: u32, cells: u32) {
-        let frame = layout::entry::collect_frame(((self.esp - 4) & !0xF) - 0xF0);
-        let mem = store.mem_mut();
-        match super::box_cells_direct(self.host, mem, lo, hi) {
-            Some(found) => rbr_physics::physics_core::layout::set_cells(mem, cells, found),
-            None => {
-                super::call_grid(self.host, frame.query_sp, E45_CELL_QUERY, 0, &[lo, hi, cells]);
-            }
+    /// A body's slot that takes no argument, entered at `sp`. The getters every body in the cells is asked
+    /// (`CBody::Vf118`, `E43PairWalk::MFc00`) are read here.
+    fn getter(&mut self, sp: u32, target: u32, owner: u32) -> u32 {
+        match target {
+            BODY_GRID => Body::new(owner).grid(&self.mem),
+            ENTITY_VF118 => 0,
+            NODE_OF => rbr_physics::entities::layout::node_of(owner),
+            _ => self.host.call_at(sp, target, owner, &[]).eax,
+        }
+    }
+
+    /// `target` (`COMPOSE` or `PAIR_WALK`) on `receiver` with `(from, matrix, to)`: replayed while what it reads
+    /// stays as it was (`call_memo`), else run here, else the call.
+    fn transform(&mut self, target: u32, receiver: u32, args: [u32; 3]) {
+        let (host, sp) = (self.host, self.frame.transform_sp);
+        let [from, matrix, to] = args;
+        let run = |mem: &mut Mem| crate::entities::transform_direct(host, mem, sp, target, receiver, args);
+        let key = crate::call_memo::Key([sp, target, receiver, from, matrix, to]);
+        if !crate::call_memo::call(host, &mut self.mem, key, run) {
+            host.call_at(sp, target, receiver, &args);
         }
     }
 }
 
-impl CollectHost<CollisionView<'_>> for CollectCalls<'_> {
-    fn collision_grid(&mut self, store: &mut CollisionView, owner: u32) -> u32 {
-        use rbr_physics::collision::layout::slots::GRID_SLOT;
-        let target = layout::vtable_slot(store.mem(), owner, GRID_SLOT);
-        // The getter-direct path the original takes for a non-zero `sp`: the entry esp is always non-zero here.
-        if matches!(target, BODY_GRID | ENTITY_VF118 | NODE_OF) && self.esp != 0 {
-            let mem = store.mem_mut();
-            return match target {
-                BODY_GRID => Body::new(owner).grid(mem),
-                ENTITY_VF118 => 0,
-                _ => rbr_physics::entities::layout::node_of(owner),
-            };
-        }
-        let frame = layout::entry::collect_frame(((self.esp - 4) & !0xF) - 0xF0);
-        self.host.call_at(frame.pointer_sp, target, owner, &[]).eax
+impl CollectHost for CollectCalls<'_> {
+    fn collision_grid(&mut self, owner: u32) -> u32 {
+        let target = layout::vtable_slot(&self.mem, owner, GRID_SLOT);
+        self.getter(self.frame.pointer_sp, target, owner)
     }
 
-    fn transform_receiver(&mut self, store: &mut CollisionView, owner: u32) -> u32 {
-        use rbr_physics::collision::layout::slots::TRANSFORM_SLOT;
-        let target = layout::vtable_slot(store.mem(), owner, TRANSFORM_SLOT);
-        let frame = layout::entry::collect_frame(((self.esp - 4) & !0xF) - 0xF0);
-        // The original shares its argument block with the transform's own call; the slot ignores the trailing
-        // words, so they are not passed.
-        self.host.call_at(frame.transform_sp, target, owner, &[]).eax
+    fn transform_receiver(&mut self, owner: u32) -> u32 {
+        // The original pushes the transform's arguments before this call and leaves them for the transform; the
+        // slot takes none of them.
+        let target = layout::vtable_slot(&self.mem, owner, TRANSFORM_SLOT);
+        self.getter(self.frame.transform_sp, target, owner)
     }
 
-    fn transform_entry(&mut self, store: &mut CollisionView, target: u32, receiver: u32, a: u32, matrix: u32, c: u32) {
-        let frame = layout::entry::collect_frame(((self.esp - 4) & !0xF) - 0xF0);
-        let mem = store.mem_mut();
-        debug_assert!(target == MB560 || target != 0);
-        let host = self.host;
-        let sp = frame.transform_sp;
-        let run = |mem: &mut Mem| crate::entities::transform_direct(host, mem, sp, target, receiver, [a, matrix, c]);
-        if crate::call_memo::call(host, mem, crate::call_memo::Key([sp, target, receiver, a, matrix, c]), run) {
-            return;
-        }
-        self.host.call_at(sp, target, receiver, &[a, matrix, c]);
+    fn transform_entry(&mut self, target: u32, body: u32, from: u32, matrix: u32, to: u32) {
+        let receiver = self.transform_receiver(body);
+        self.transform(target, receiver, [from, matrix, to]);
     }
 
-    fn transform_shape(&mut self, receiver: u32, hit: u32, matrix: u32) -> rbr_physics::math::vec::Vec4 {
-        use rbr_physics::collision::layout::entry::COMPOSE;
-        let frame = layout::entry::collect_frame(((self.esp - 4) & !0xF) - 0xF0);
-        // The cell slots are free since the query: the query's heads went out as values. They sit above the
-        // transform's stack pointer, which the call's words stay below. The value is read back immediately.
-        let out = frame.cells;
-        let host = self.host;
-        let sp = frame.transform_sp;
-        let run =
-            |mem: &mut Mem| crate::entities::transform_direct(host, mem, sp, COMPOSE, receiver, [hit, matrix, out]);
-        // The memo lives on the held image, as the entry transform's does.
-        let memo_hit = {
-            let mem = &mut self.mem;
-            crate::call_memo::call(host, mem, crate::call_memo::Key([sp, COMPOSE, receiver, hit, matrix, out]), run)
-        };
-        if memo_hit {
-            return rbr_physics::math::vec::Vec4::load(&self.mem, out);
-        }
-        self.host.call_at(sp, COMPOSE, receiver, &[hit, matrix, out]);
-        rbr_physics::math::vec::Vec4::load(&self.mem, out)
+    fn transform_shape(&mut self, receiver: u32, hit: u32, matrix: u32) -> Vec4 {
+        // The cells' slot is free: the walk took the query's heads as values.
+        let out = self.frame.cells;
+        self.transform(COMPOSE, receiver, [hit, matrix, out]);
+        Vec4::load(&self.mem, out)
     }
 
-    fn transform_scaled(
-        &mut self,
-        receiver: u32,
-        scaled: rbr_physics::math::vec::Vec4,
-        matrix: u32,
-    ) -> rbr_physics::math::vec::Vec4 {
-        use rbr_physics::collision::layout::entry::{CollectFrame, PAIR_WALK};
-        let frame: CollectFrame = layout::entry::collect_frame(((self.esp - 4) & !0xF) - 0xF0);
-        // The cell slots (free since the query) take the scaled input, the sphere slot (free on the box path)
-        // the axis output. Both sit above the transform's stack pointer, which the call's words stay below.
-        // The values are read back immediately, so later transforms reuse the same scratch.
-        let (input, out) = (frame.cells, frame.sphere_input);
-        scaled.store(&mut self.mem, input);
-        let host = self.host;
-        let sp = frame.transform_sp;
-        let run =
-            |mem: &mut Mem| crate::entities::transform_direct(host, mem, sp, PAIR_WALK, receiver, [input, matrix, out]);
-        let memo_hit = {
-            let mem = &mut self.mem;
-            crate::call_memo::call(host, mem, crate::call_memo::Key([sp, PAIR_WALK, receiver, input, matrix, out]), run)
-        };
-        // Note: the memo key uses the scratch addresses, not the values; distinct scaled vectors at the same
-        // scratch hit the memo only when a previous transform at the same scratch left the same words, which the
-        // original's shared argument block also does (it reuses the frame). To keep the original's memo behaviour
-        // (keyed on the stack words, which differ per scaled vector), do not memoise across distinct values here:
-        // run direct-or-call without `call_memo` (as the old path did memoise, but on identical words only).
-        // For exactness, keep the memo as the old path did (it memoised on the stack words, which are the scratch
-        // addresses plus the values they hold? No, `call_memo` keys on the words `[sp, target, this, a, b, c]`
-        // where `a, b, c` are addresses, not values, so distinct scaled vectors at the same scratch share the key
-        // and would incorrectly hit. The old path memoised on addresses too, so it had the same behaviour.
-        // Keep it for exactness with the old path.
-        if memo_hit {
-            return rbr_physics::math::vec::Vec4::load(&self.mem, out);
-        }
-        self.host.call_at(sp, PAIR_WALK, receiver, &[input, matrix, out]);
-        rbr_physics::math::vec::Vec4::load(&self.mem, out)
+    fn transform_scaled(&mut self, receiver: u32, axis: usize, scaled: Vec4, matrix: u32) -> Vec4 {
+        let (from, to) = (self.frame.scaled[axis], self.frame.axes[axis]);
+        scaled.store(&mut self.mem, from);
+        self.transform(PAIR_WALK, receiver, [from, matrix, to]);
+        Vec4::load(&self.mem, to)
     }
 
-    fn query_cells(
-        &mut self,
-        store: &mut CollisionView,
-        lo: rbr_physics::math::vec::Vec3,
-        hi: rbr_physics::math::vec::Vec3,
-    ) -> [u32; 4] {
-        let frame = layout::entry::collect_frame(((self.esp - 4) & !0xF) - 0xF0);
-        let mem = store.mem_mut();
-        mem.set_f32(frame.lo, lo.x);
-        mem.set_f32(frame.lo + 4, lo.y);
-        mem.set_f32(frame.lo + 8, lo.z);
-        mem.set_f32(frame.hi, hi.x);
-        mem.set_f32(frame.hi + 4, hi.y);
-        mem.set_f32(frame.hi + 8, hi.z);
-        self.cell_query(store, frame.lo, frame.hi, frame.cells);
-        let mem = store.mem();
-        [mem.u32(frame.cells), mem.u32(frame.cells + 4), mem.u32(frame.cells + 8), mem.u32(frame.cells + 12)]
+    fn query_cells(&mut self, lo: Vec3, hi: Vec3) -> [u32; 4] {
+        let f = self.frame;
+        lo.store(&mut self.mem, f.lo);
+        hi.store(&mut self.mem, f.hi);
+        // The held table's cells as values, else the call, which writes the cells it finds to the frame.
+        super::box_cells_direct(self.host, &mut self.mem, f.lo, f.hi).unwrap_or_else(|| {
+            super::call_grid(self.host, f.query_sp, E45_CELL_QUERY, 0, &[f.lo, f.hi, f.cells]);
+            [0, 4, 8, 12].map(|k| self.mem.u32(f.cells + k))
+        })
     }
 
-    fn length(&mut self, vector: rbr_physics::math::vec::Vec4) -> f32 {
+    fn length(&mut self, vector: Vec4) -> f32 {
         self.host.ran_direct();
-        rbr_physics::math::vec::Vec3 { x: vector.x, y: vector.y, z: vector.z }.length3()
+        vector.xyz().length3()
     }
 }
 
@@ -182,10 +118,9 @@ pub(super) fn collect(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     // The original's frame holds the collect's temporaries, and its callees run below it. The original's body esp:
     // after `push ebp; and esp, -0x10; sub esp, 0xe4` and its three pushes (0x4f3950-0x4f3964).
     let frame = ((r.esp - 4) & !0xF) - 0xF0;
-    let host = ctx.host;
-    let mem = ctx.mem.clone();
-    let eax = super::on_collision(host, &mut ctx.mem, |s| {
-        layout::entry::collect(s, frame, r.ecx, body, list_out, count_out, &mut CollectCalls { host, mem, esp: r.esp })
+    let mut calls = CollectCalls { host: ctx.host, mem: ctx.mem.clone(), frame: collect_frame(frame) };
+    let eax = super::on_collision(ctx.host, &mut ctx.mem, |s| {
+        layout::entry::collect(s, frame, r.ecx, body, list_out, count_out, &mut calls)
     });
     Ok(Return::void(eax, 12))
 }

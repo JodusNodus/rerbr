@@ -125,7 +125,6 @@ pub fn query_wall_box<S: CollisionStore>(
         return 0;
     }
     let collector = store.wall_leaves(this);
-    let bounds = crate::math::vec::Vec4 { x: bounds[0], y: bounds[1], z: bounds[2], w: bounds[3] };
     u32::from(host.query_box(this, bounds, collector) != 0)
 }
 
@@ -188,10 +187,10 @@ pub fn wall_segment_hit<S: CollisionStore>(
     if out == 0 || flag == 0 {
         return 0;
     }
-    let root = store.frame_root();
-    let first = host.fetch_x(a, root);
-    let second = host.fetch_x(b, root);
-    let (p0, p1) = ([first.x, first.y, first.z], [second.x, second.y, second.z]);
+    let [p0, p1] = [a, b].map(|end| {
+        let fetched = host.fetch_x(end, store.frame_root());
+        [fetched.x, fetched.y, fetched.z]
+    });
     let Some(d) = brake_wall::sweep(p0, p1) else {
         return 0;
     };

@@ -1,6 +1,8 @@
 //! E38's host calls and constant getters: the collision system, the mesh queries and the contact solver call back into
 //! the host for the original's virtual calls.
 
+use crate::collision::events::Impulse;
+use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
 
 /// CCollisionMeshOpen::IsActive (0x4fb0b0): every open mesh is active, so eax is 1.
@@ -50,21 +52,23 @@ pub trait SolverHost {
     fn solve_event(&mut self, solver: u32, event: u32);
 }
 
-use crate::math::vec::{Vec3, Vec4};
-
-/// Calls out of E38Ops::M_C1A0 (0x4fc1a0) and M_BD30 (0x4fbd30), as values. The implementation holds the caller's
-/// entry esp and places each call where it was, with the frame's slots as scratch.
-pub trait ImpulseHost {
-    /// `E37EvOps::PlaneDiff` (0x4f40f0), thiscall on the event: the velocity of the contact relative to the partner.
-    fn relative_velocity(&mut self, event: u32) -> Vec3;
-    /// `E37EvOps::Query4390` (0x4f4390), thiscall on the event with `(direction, other, use_other)`: the normal
-    /// response to an impulse along `direction` (names ours). The callee also writes an unused word nothing reads.
-    fn response_normal(&mut self, event: u32, direction: Vec4, other: Vec4, use_other: u32) -> f32;
-    /// `E37EvOps::Query4390` again, with the direction and the normal swapped: the friction pair.
-    fn response_friction(&mut self, event: u32, direction: Vec4, other: Vec4, use_other: u32) -> (f32, f32);
-    /// `E37EvOps::Emit4DC0` (0x4f4dc0), thiscall on the event with `(impulse, slip_speed, vector, slip)`: applies the
-    /// impulse to both bodies (their slot 0x128) unless the event is suppressed.
-    fn apply_impulse(&mut self, event: u32, impulse: f32, slip_speed: f32, vector: Vec4, slip: Vec4);
-    /// `ComposeA` (0x51b4c0), thiscall on `frame` with `(point, body)`: the composed point.
+/// The call out of `E38Ops::M_BD30` (0x4fbd30).
+pub trait ContactRowHost {
+    /// `ComposeA` (0x51b4c0), thiscall on `frame` with `(point, body, out)`: the composed point.
     fn compose(&mut self, frame: u32, point: u32, body: u32) -> Vec4;
+}
+
+/// The calls out of `E38Ops::M_C1A0` (0x4fc1a0), as values.
+pub trait ImpulseHost {
+    /// `E37EvOps::PlaneDiff` (0x4f40f0), thiscall on the event: the velocity of the contact relative to the partner
+    /// (slot 0x140 of the body less the partner's).
+    fn relative_velocity(&mut self, event: u32) -> Vec3;
+    /// `E37EvOps::Query4390` (0x4f4390), thiscall on the event with `(normal, direction, slips, out, unused)`: the
+    /// bodies' response to an impulse along the normal (names ours).
+    fn response_normal(&mut self, event: u32, normal: Vec4, direction: Vec4, slips: u32) -> f32;
+    /// `Query4390` with `(direction, normal, slips, along, across)`: their response to one along the slip direction.
+    fn response_friction(&mut self, event: u32, normal: Vec4, direction: Vec4, slips: u32) -> (f32, f32);
+    /// `E37EvOps::Emit4DC0` (0x4f4dc0), thiscall on the event: applies the impulse to both bodies (their slot 0x128)
+    /// unless the event is suppressed.
+    fn apply_impulse(&mut self, event: u32, impulse: Impulse);
 }

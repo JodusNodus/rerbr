@@ -41,19 +41,19 @@ pub fn add_count(mem: &mut Mem, wall: u32, node: u32, delta: u32) {
 
 /// The calls `E34WallVf::VfCC` (0x4e42f0) makes: the wall's slot 12 (`Vf30`, its frame), `E33Mat34::FetchX`
 /// (0x51b6c0, thiscall on a corner with `(out, frame)`) and `CBrakeWall::QueryBox` (0x4e3f10, thiscall on the wall
-/// with `(bounds, collector)`). The implementation holds the query's entry esp and places the frame lookup where it
-/// was; the fetches and the box query run at the original's stack pointer.
-///
-/// `fetch_x` is the corner's matrix row in the frame's coordinates; `query_box` takes the queried box as a value.
+/// with `(bounds, collector)`), as values. The implementation holds the query's entry esp and places each call where
+/// the original makes it.
 pub trait WallQueryHost {
     fn frame(&mut self, wall: u32) -> u32;
+    /// The corner's matrix row in `frame`'s coordinates.
     fn fetch_x(&mut self, matrix: u32, frame: u32) -> Vec4;
-    fn query_box(&mut self, wall: u32, bounds: Vec4, collector: u32) -> u32;
+    /// The query of the box `[cx, cy, hx, hy]` against the wall's leaves.
+    fn query_box(&mut self, wall: u32, bounds: [f32; 4], collector: u32) -> u32;
 }
 
-/// The call `CBrakeWall::VfF0` (0x4e3970) makes: the wall's slot 0xe8 (`VfE8`) with `(a, b)`, which answers the
-/// four vectors on a hit. The implementation holds `VfF0`'s entry esp for the sub-block init and places the call
-/// where it was.
+/// The call `CBrakeWall::VfF0` (0x4e3970) makes: the wall's slot 0xe8 (`VfE8`) with `(a, b, 0, out, 1)`, the four
+/// vectors it fills at `out` on a hit (eax non-zero). The implementation holds `VfF0`'s entry esp: in the original's
+/// `and esp, -0x10` frame `CE36SubBlock::Init` clears the block at +0x2c, then `VfE8` fills the vectors at +0xc.
 pub trait WallSegmentHost {
     fn segment_hit(&mut self, wall: u32, a: u32, b: u32) -> Option<[Vec4; 4]>;
 }
@@ -66,9 +66,8 @@ pub trait RaycastCalls {
     fn emit_penetration(&mut self, this: u32, out: u32);
 }
 
-/// The calls `CBrakeWall::VfE8` (0x4e3a10) makes: `E33Mat34::FetchX` (0x51b6c0) on each end point's matrix,
-/// with the identity worker. The implementation holds the segment test's entry esp and places each fetch where it
-/// was. Each fetch is the end's matrix row.
+/// The calls `CBrakeWall::VfE8` (0x4e3a10) makes: `E33Mat34::FetchX` (0x51b6c0) on each end point's matrix with the
+/// identity worker, the row it fetches. The implementation holds the segment test's entry esp.
 pub trait WallEndsHost {
     fn fetch_x(&mut self, matrix: u32, worker: u32) -> Vec4;
 }

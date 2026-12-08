@@ -4,9 +4,9 @@
 //! `ImpulseHost`.
 
 use super::contact_solver::{self, Correction, SolverContact};
+use super::events::Impulse;
 use super::layout::slots::{ACTIVE_SLOT, INVERSE_MASS_SLOT, VERY_SOFT_SLOT, WAKE_SLOT};
-use super::layout::solver_hosts::{ImpulseHost, SolverHost};
-
+use super::layout::solver_hosts::{ContactRowHost, ImpulseHost, SolverHost};
 use super::store::{CollisionStore, Side};
 use crate::math::vec::Vec4;
 
@@ -229,7 +229,7 @@ pub fn solve_due_events<S: CollisionStore>(host: &mut impl SolverHost, store: &m
 /// partner's) to the body's rows, first giving it rows when it has none. 1 when stored; 0 when the solver's 64 rows
 /// are taken (nothing else is done) or the body's 8 are. The row's composed point is written through the host frame.
 pub fn contact_rows<S: CollisionStore>(
-    host: &mut impl ImpulseHost,
+    host: &mut impl ContactRowHost,
     store: &mut S,
     solver: u32,
     body: u32,
@@ -273,8 +273,8 @@ pub fn apply_offsets<S: CollisionStore>(store: &mut S, row: u32) {
 /// The impulse of one event. An event due for an impulse gets the normal impulse and, when it slips, friction; the
 /// impulse is then applied. Returns the impulse magnitude (0 when not due).
 pub fn solve_event<S: CollisionStore>(host: &mut impl ImpulseHost, store: &mut S, event: u32) -> f32 {
-    let velocity3 = host.relative_velocity(event);
-    let velocity = Vec4 { x: velocity3.x, y: velocity3.y, z: velocity3.z, w: 0.0 };
+    // The velocity has three lanes; the slip and the impulse take a fourth, zero.
+    let velocity = host.relative_velocity(event).extend(0.0);
     let normal = store.event_normal(event);
     let speed = contact_solver::approach_speed(velocity, normal);
     let suppressed = store.event_suppressed(event);
@@ -289,12 +289,11 @@ pub fn solve_event<S: CollisionStore>(host: &mut impl ImpulseHost, store: &mut S
     let slips = u32::from(slip.direction.is_some());
     let response = host.response_normal(event, normal, direction, slips);
     let impulse = contact_solver::normal_impulse(material, k, response, speed);
-    let mut impulse_vector = normal.scale(impulse);
+    let mut vector = normal.scale(impulse);
     if slips != 0 {
-        let (along, across) = host.response_friction(event, direction, normal, slips);
-        impulse_vector =
-            contact_solver::friction_impulse(impulse_vector, direction, impulse, slip.speed, friction, along, across);
+        let (along, across) = host.response_friction(event, normal, direction, slips);
+        vector = contact_solver::friction_impulse(vector, direction, impulse, slip.speed, friction, along, across);
     }
-    host.apply_impulse(event, impulse, slip.speed, impulse_vector, slip.velocity);
+    host.apply_impulse(event, Impulse { size: impulse, slip_speed: slip.speed, vector, slip: slip.velocity });
     impulse
 }

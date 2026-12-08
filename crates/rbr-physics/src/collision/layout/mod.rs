@@ -56,10 +56,8 @@ pub use events::{
     apply_event_impulse, init_full, make_event_at, make_event_frame, make_event_payload, make_event_tail, prefill_pool,
     query_event_bodies, relative_point_velocity, store_payload, EventBodyHost, EVENT_SIZE,
 };
-pub use events::{
-    event_impulse_frame, event_query_frame, init_event_sp, point_velocity_frame, EventImpulseFrame, EventQueryFrame,
-    PointVelocityFrame,
-};
+pub use events::{event_impulse_frame, point_velocity_frame};
+pub(in crate::collision) use events::{event_query_frame, init_event_sp, EventQueryFrame};
 pub use grid_edges::{
     copy_grid, edge_edge_bounds, edge_edge_face, edge_edge_face_count, edge_edge_face_is_valid, edge_edge_hit_word,
     edge_edge_sample_bytes, edge_edge_sample_dimensions, edge_edge_sample_indices, edge_edge_vertex_samples,
@@ -74,9 +72,7 @@ pub use mesh_query::{
     world_axes_overlap, SystemFrame,
 };
 pub(in crate::collision) use mesh_query::{sweep_scratch, SweepScratch};
-pub use solver::ctor_solver;
-pub use solver::solve_event_frame;
-pub use solver::{contact_row_frame, ContactRowFrame};
+pub use solver::{contact_row_frame, ctor_solver, solve_event_frame, SolveEventFrame};
 pub use typed::{
     CarCollision, CollisionImage, CollisionTyped, CollisionView, ContactCountObj, ContactRowObj, ContactRows,
     GridHitsObj, OffsetCountObj, OffsetRowObj, RowsHeadObj, Touched,
@@ -86,8 +82,9 @@ pub use vec_ops::{
     vec3_cross_dot, vec3_dot, vec3_normalize, vec3_scale, vec3_sub, vec3_sub_dot, vec4_copy_from, vec4_normalize,
     vec4_sub_stale, Vec4Pair,
 };
+pub(in crate::collision) use walls::probe_hits;
 pub use walls::{brake_wall_contact, query_wall_box, wall_box_frame, wall_probe, wall_raycast, wall_segment_hit};
-pub use walls::{probe_hits, wall_ends_frame, WallBoxFrame, WallEndsFrame};
+pub use walls::{wall_ends_frame, WallBoxFrame};
 
 /// The 16-aligned frame base of a function entered at `sp` (`push ebp; mov ebp, esp; and esp, -0x10`).
 fn aligned(sp: u32) -> u32 {

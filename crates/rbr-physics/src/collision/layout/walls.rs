@@ -23,11 +23,8 @@ pub(super) const PENETRATION_EMITTER: u32 = 0xa780;
 pub(super) const WALL_LEAVES: u32 = 0x7c;
 
 /// `CBrakeWall::VfF0` (0x4e3970) (name ours): the wall's segment contact, on the wall at `this` with its eight pointer
-/// arguments `a`..`h`; `entry` is its entry
-/// esp. In the original's `and esp, -0x10` frame `CE36SubBlock::Init` clears the block at +0x2c, then `VfE8` fills the
-/// The wall's segment contact: the four vectors on a hit. On a hit: the first vector to `c`, the second to `e`;
-/// the fourth's `y` to `d`, and `f`, `g` and `h` get 0. Returns 1 on a hit, else 0. The sub-block init runs in the
-/// caller, at the original's frame.
+/// arguments `a`..`h`. On a hit of `VfE8`, of its four vectors the first goes to `c` and the second to `e`, the
+/// fourth's `y` goes to `d`, and `f`, `g` and `h` get 0. Returns 1 on a hit, else 0 (eax).
 pub fn brake_wall_contact(host: &mut impl WallSegmentHost, mem: &mut Mem, this: u32, args: [u32; 8]) -> u32 {
     let [a, b, c, d, e, f, g, h] = args;
     let Some(out) = host.segment_hit(this, a, b) else {
