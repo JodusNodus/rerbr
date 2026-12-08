@@ -13,6 +13,7 @@ use rbr_physics::store::typed::Typed;
 use rbr_physics::vcu::layout::{self, Unit, VcuCalls, VcuView};
 use rbr_physics::vcu::store::VcuStore;
 
+use crate::ngp::data_f32;
 use crate::{Binding, Ctx, Decline, Host, Regs, Return};
 
 pub const TABLE_BLEND: u32 = 0x536950;
@@ -221,7 +222,7 @@ fn query_slip(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 
 /// thiscall `()`: the rev-limit cut flags, sent to the engine's `SetState4`.
 fn rev_limit_cut(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let margin = crate::ngp::vcu_tuning(ctx).cut_margin;
+    let margin = vcu_tuning(ctx).cut_margin;
     let mut calls = calls(ctx, r);
     let eax = on_vcu(ctx, r.ecx, |vcu| layout::rev_limit_cut(vcu, &mut calls, margin));
     Ok(Return::void(eax, 0))
@@ -236,7 +237,7 @@ fn check_slip(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 /// thiscall `(dt)`: the gear logic. eax is 0 only on the flag-off return; Step, the one caller, reloads it at once, so
 /// the other exits' residue is not modelled.
 fn gearbox_update(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let tuning = crate::ngp::vcu_tuning(ctx);
+    let tuning = vcu_tuning(ctx);
     let mut calls = calls(ctx, r);
     on_vcu(ctx, r.ecx, |vcu| layout::gearbox_update(vcu, &mut calls, f(r.stack[0]), tuning));
     Ok(Return::void(0, 4))
@@ -244,7 +245,7 @@ fn gearbox_update(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 
 /// thiscall `(dt)`: the launch clutch, sent to the drive's `Set4820` (nothing with the launch mode off).
 fn launch_clutch(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let tuning = crate::ngp::vcu_tuning(ctx);
+    let tuning = vcu_tuning(ctx);
     let mut calls = calls(ctx, r);
     let eax = on_vcu(ctx, r.ecx, |vcu| layout::launch_clutch(vcu, &mut calls, f(r.stack[0]), tuning));
     Ok(Return::void(eax, 4))
@@ -266,7 +267,7 @@ fn read_packet(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 
 /// FlagDispatch on `packet`. Its slip query runs on the held unit with the getters here ([`HELD`]).
 fn apply_packet(ctx: &mut Ctx, r: &Regs, packet: rbr_physics::vcu::layout::Packet) -> Result<Return, Decline> {
-    let tuning = crate::ngp::vcu_tuning(ctx);
+    let tuning = vcu_tuning(ctx);
     let mut calls = calls(ctx, r);
     let on = on_vcu(ctx, r.ecx, |vcu| layout::apply_packet(vcu, &mut calls, packet, &tuning));
     Ok(Return::void(on as u32, 4))
@@ -292,7 +293,7 @@ fn step_basic(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 
 /// thiscall `(dt)`: Step (`gear`, with the gear logic) or StepBasic; eax is the state pointer.
 fn run_step(ctx: &mut Ctx, r: &Regs, gear: bool) -> Result<Return, Decline> {
-    let tuning = crate::ngp::vcu_tuning(ctx);
+    let tuning = vcu_tuning(ctx);
     let mut calls = calls(ctx, r);
     on_vcu(ctx, r.ecx, |vcu| layout::step(vcu, &mut calls, f(r.stack[0]), gear, tuning));
     Ok(Return::void(layout::state_of(&ctx.mem, r.ecx), 4))
@@ -334,5 +335,21 @@ mod tests {
         assert_eq!(table_blend(&mut ctx, &r), Ok(Return::float(0.625, 0x14)));
         let r = regs(0, &[0x1000, 0, 0, 1f32.to_bits(), 0]);
         assert!(table_blend(&mut ctx, &r).is_err());
+    }
+}
+
+// NGP's per-car tuning words (from `ngp/tuning.rs`): the VCU's shift and launch words.
+
+/// The VCU's shift cooldown, launch rpm and launch clutch band: NGP's per-car `10172db0`, `10172db4`, `10171ae4`,
+/// `10172338` and `101767c4`.
+pub(crate) fn vcu_tuning(ctx: &Ctx) -> rbr_physics::vcu::layout::Tuning {
+    let d = |a| data_f32(ctx, a);
+    rbr_physics::vcu::layout::Tuning {
+        cooldown: d(0x1017_2db0),
+        launch_rpm: d(0x1017_2db4),
+        clutch_from: d(0x1017_1ae4),
+        clutch_to: d(0x1017_2338),
+        clutch_slope: d(0x1017_67c4),
+        cut_margin: d(0x1017_1ab4),
     }
 }
