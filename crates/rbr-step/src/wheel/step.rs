@@ -179,7 +179,7 @@ pub fn wheel_step(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let frame = ((r.esp - 4) & !0xF) - 0x290;
     let dt = f32::from_bits(r.stack[0]);
     let mut calls = Step { mem: ctx.mem.clone(), host: ctx.host, scratch: frame };
-    let slip = crate::ngp::step_slip(ctx)?;
+    let slip = crate::ngp::step_slip(ctx);
     on_wheels(ctx, |m| layout::wheel_step(m, &mut calls, r.ecx, dt, slip));
     Ok(Return::void(0, 4))
 }
@@ -346,7 +346,7 @@ impl layout::StepCalls for Step<'_> {
 
     // NGP's relaxation, as the binding runs it, with NGP's thermal words.
     fn relax_count(&mut self, scratch: u32, x: f32) {
-        let ngp = crate::ngp::thermal_in(self.host, &self.mem, scratch).expect("NGP's tyre relaxation");
+        let ngp = crate::ngp::thermal_in(self.host, &self.mem, scratch);
         self.on_tyre(scratch, |t, id| entries::relax_and_count(t, id, x, &ngp))
     }
 

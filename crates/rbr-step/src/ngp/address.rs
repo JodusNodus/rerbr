@@ -52,6 +52,7 @@ pub(crate) fn is_ngp() -> bool {
 }
 
 /// Declines without NGP: the port is NGP's behaviour of a function NGP patches, so 1.02's port runs there.
+/// (Kept while `entities` and `physics_core` still select it; the step's own uses are gone.)
 pub(crate) fn only() -> Result<(), Decline> {
     if is_ngp() {
         Ok(())

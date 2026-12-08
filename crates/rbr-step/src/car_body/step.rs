@@ -369,9 +369,6 @@ pub(super) fn step_car(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 
 /// thiscall, no args, `ret 0`: `CCar::Vf98x` (0x4e6dd0, the car's slot 38), the countdown worker (`layout::run_countdown`).
 pub(super) fn run_countdown(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    if crate::ngp::only().is_err() {
-        panic!("without NGP: run_countdown");
-    }
     let mut calls = car_calls(ctx, r);
     let image = ctx.mem.clone();
     let residue = Some(crate::RESIDUE);

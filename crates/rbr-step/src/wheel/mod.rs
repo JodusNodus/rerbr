@@ -524,9 +524,6 @@ fn spin_cross(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 
 /// thiscall `(blk, limit, floor)`, `ret 0xC`: `E51Wheel::M3D460`, `layout::update_ray_block` (name ours).
 fn pose_flag(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    if crate::ngp::only().is_err() {
-        panic!("without NGP: pose_flag");
-    }
     let [blk, b, c, ..] = r.stack;
     layout::update_ray_block(&mut ctx.mem, blk, f32::from_bits(b), f32::from_bits(c));
     Ok(Return::void(0, 0xC))

@@ -194,14 +194,11 @@ pub fn ring_next(cur: u32) -> u32 {
 
 /// The impact path's two constants: the engine damage's limit (11000.0) and the impact above which a hit emits (500.0). NGP scales both per car at load (`notes/ngp.md` "Force feedback", the "0.94195 group" factor): it
 /// patches the engine damage's limit and points the emit test at a constant of its own.
+/// 1.02 has them as constants: 11000.0 and 500.0.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DamageTuning {
     pub engine_gate_limit: f32,
     pub emit_impact: f32,
-}
-
-impl DamageTuning {
-    pub const STOCK: DamageTuning = DamageTuning { engine_gate_limit: 11000.0, emit_impact: 500.0 };
 }
 
 /// The impact's emit test: a raised zone or an impact above `emit_impact`.
