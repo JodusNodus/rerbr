@@ -22,8 +22,8 @@ struct Clear480Host<'a> {
 
 impl rbr_physics::entities::layout::ClearBodiesCalls for Clear480Host<'_> {
     fn detach_body(&mut self, body: u32) -> u32 {
-        let sp = rbr_physics::entities::layout::clear_bodies_detach_sp(self.frame);
-        self.host.call_at(sp, 0x51fd00, body, &[]).eax
+        // The detach enters at `frame - 0x10`.
+        self.host.call_at(self.frame - 0x10, 0x51fd00, body, &[]).eax
     }
 }
 
@@ -123,11 +123,7 @@ pub(super) fn fwd43c0(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 /// `add ecx, 0x690; jmp E43EngineSim::Sim8E20`.
 pub(super) fn fwd18e20(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let r = member(r, ENGINE_SIM);
-    if crate::ngp::is_ngp() {
-        crate::ngp::engine_wrapper(ctx, &r)
-    } else {
-        engine_driveline::engine_step(ctx, &r)
-    }
+    crate::ngp::engine_wrapper(ctx, &r)
 }
 
 /// Calls `helper` on `this`, then slot 17 (`+0x44`) of the object at `this + at`, as the original's tail jump does.

@@ -1,10 +1,13 @@
 //! The collision solver and its events: contact rows, penetration correction, due events, impulses, event build.
 
+use rbr_physics::collision::events::{EventImpulseHost, Impulse};
 use rbr_physics::collision::layout::event_pool::{self as event, PlaneDiffHost};
-use rbr_physics::collision::layout::solver_hosts::{ImpulseHost, SolverHost};
+use rbr_physics::collision::layout::slots::{IMPULSE_SLOT, POINT_VELOCITY_SLOT};
+use rbr_physics::collision::layout::solver_hosts::{ContactRowHost, ImpulseHost, SolverHost};
 use rbr_physics::collision::layout::CollisionView;
 use rbr_physics::collision::layout::EventBodyHost;
-use rbr_physics::collision::layout::{self, list};
+use rbr_physics::collision::layout::{self, list, SolveEventFrame};
+use rbr_physics::math::vec::{Vec3, Vec4};
 use rbr_physics::mem::Mem;
 use rbr_physics::store::Raw;
 
@@ -21,10 +24,38 @@ pub(super) fn event_query_bodies(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decl
     Ok(Return::void(eax, 0x14))
 }
 
-/// thiscall `(a, b, c, d)`, ret 0x10: `E37EvOps::Emit4DC0` (0x4f4dc0), eax as the original leaves it.
+/// The bodies' impulses of `Emit4DC0` (0x4f4dc0), holding its entry esp: each goes at the original's stack pointer,
+/// its two vectors in the frame's slots.
+struct EmitCalls<'a> {
+    host: &'a dyn Host,
+    mem: Mem,
+    esp: u32,
+}
+
+impl EventImpulseHost for EmitCalls<'_> {
+    fn impulse(&mut self, body: u32, point: u32, [id, word]: [u32; 2], materials: u32, impulse: Impulse) -> u32 {
+        let f = layout::event_impulse_frame(self.esp);
+        impulse.vector.store(&mut self.mem, f.negated_c);
+        impulse.slip.store(&mut self.mem, f.negated_d);
+        let (size, slip_speed) = (impulse.size.to_bits(), impulse.slip_speed.to_bits());
+        let args = [point, f.negated_c, id, word, materials, size, slip_speed, f.negated_d];
+        let target = layout::vtable_slot(&self.mem, body, IMPULSE_SLOT);
+        self.host.call_at(f.impulse_sp, target, body, &args).eax
+    }
+}
+
+/// thiscall `(size, slip_speed, vector*, slip*)`, ret 0x10: `E37EvOps::Emit4DC0` (0x4f4dc0), eax as the original
+/// leaves it.
 pub(super) fn apply_event_impulse(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, c, d, ..] = r.stack;
-    let eax = layout::apply_event_impulse(&mut Callees(ctx.host), &mut ctx.mem, r.ecx, [a, b, c, d], r.esp);
+    let [size, slip_speed, vector, slip, ..] = r.stack;
+    let impulse = Impulse {
+        size: f32::from_bits(size),
+        slip_speed: f32::from_bits(slip_speed),
+        vector: Vec4::load(&ctx.mem, vector),
+        slip: Vec4::load(&ctx.mem, slip),
+    };
+    let mut calls = EmitCalls { host: ctx.host, mem: ctx.mem.clone(), esp: r.esp };
+    let eax = layout::apply_event_impulse(&mut calls, &mut ctx.mem, r.ecx, impulse);
     Ok(Return::void(eax, 0x10))
 }
 
@@ -183,28 +214,68 @@ impl EventBodyHost for Callees<'_> {
     fn dot_products(&mut self, sp: u32, target: u32, body: u32, args: [u32; 6]) -> u32 {
         self.0.call_at(sp, target, body, &args).eax
     }
+}
 
-    fn impulse(&mut self, sp: u32, target: u32, body: u32, args: [u32; 8]) -> u32 {
-        self.0.call_at(sp, target, body, &args).eax
+/// The compose of `M_BD30` (0x4fbd30), holding its entry esp: at the original's stack pointer, into the frame's slot.
+struct RowCalls<'a> {
+    host: &'a dyn Host,
+    mem: Mem,
+    esp: u32,
+}
+
+impl ContactRowHost for RowCalls<'_> {
+    fn compose(&mut self, frame: u32, point: u32, body: u32) -> Vec4 {
+        let f = layout::contact_row_frame(self.esp);
+        crate::entities::op(self.host, f.compose_sp, frame, Op::ComposeA { src: point, o2: body, out: f.composed });
+        Vec4::load(&self.mem, f.composed)
     }
 }
 
-impl ImpulseHost for Callees<'_> {
-    fn relative_velocity(&mut self, sp: u32, event: u32, out: u32) {
-        self.0.call_at(sp, E37_PLANE_DIFF, event, &[out]);
+/// The calls of `M_C1A0` (0x4fc1a0), holding its frame: each at the original's stack pointer, the vectors it takes
+/// and the floats it leaves in the frame's slots.
+struct EventCalls<'a> {
+    host: &'a dyn Host,
+    mem: Mem,
+    frame: SolveEventFrame,
+}
+
+impl EventCalls<'_> {
+    /// `Query4390` on the event with the two vectors at `along` and `other` and its two floats at `outs`.
+    fn response(&mut self, event: u32, [along, other]: [u32; 2], slips: u32, outs: [u32; 2]) -> [f32; 2] {
+        let args = [along, other, slips, outs[0], outs[1]];
+        self.host.call_at(self.frame.response_sp, E37_QUERY_4390, event, &args);
+        outs.map(|at| self.mem.f32(at))
+    }
+}
+
+impl ImpulseHost for EventCalls<'_> {
+    fn relative_velocity(&mut self, event: u32) -> Vec3 {
+        let f = self.frame;
+        self.host.call_at(f.velocity_sp, E37_PLANE_DIFF, event, &[f.velocity]);
+        Vec3::load(&self.mem, f.velocity)
     }
 
-    fn response(&mut self, sp: u32, event: u32, direction: u32, other: u32, use_other: u32, along: u32, across: u32) {
-        self.0.call_at(sp, E37_QUERY_4390, event, &[direction, other, use_other, along, across]);
+    fn response_normal(&mut self, event: u32, normal: Vec4, direction: Vec4, slips: u32) -> f32 {
+        let f = self.frame;
+        normal.store(&mut self.mem, f.normal);
+        direction.store(&mut self.mem, f.direction);
+        self.response(event, [f.normal, f.direction], slips, [f.response, f.unused])[0]
     }
 
-    fn apply_impulse(&mut self, sp: u32, event: u32, impulse: f32, slip_speed: f32, vector: u32, slip: u32) {
-        let args = [impulse.to_bits(), slip_speed.to_bits(), vector, slip];
-        self.0.call_at(sp, E37_EMIT_4DC0, event, &args);
+    fn response_friction(&mut self, event: u32, normal: Vec4, direction: Vec4, slips: u32) -> (f32, f32) {
+        let f = self.frame;
+        normal.store(&mut self.mem, f.normal);
+        direction.store(&mut self.mem, f.direction);
+        let [along, across] = self.response(event, [f.direction, f.normal], slips, [f.along, f.across]);
+        (along, across)
     }
 
-    fn compose(&mut self, sp: u32, frame: u32, point: u32, body: u32, out: u32) {
-        crate::entities::op(self.0, sp, frame, Op::ComposeA { src: point, o2: body, out });
+    fn apply_impulse(&mut self, event: u32, impulse: Impulse) {
+        let f = self.frame;
+        impulse.vector.store(&mut self.mem, f.impulse);
+        impulse.slip.store(&mut self.mem, f.slip);
+        let args = [impulse.size.to_bits(), impulse.slip_speed.to_bits(), f.impulse, f.slip];
+        self.host.call_at(f.impulse_sp, E37_EMIT_4DC0, event, &args);
     }
 }
 
@@ -218,19 +289,16 @@ pub(super) fn apply_offsets(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> 
 /// stored.
 pub(super) fn contact_rows(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [body, event, side, ..] = r.stack;
-    let host = ctx.host;
-    let eax = on_collision(host, &mut ctx.mem, |s| {
-        layout::contact_rows(&mut Callees(host), s, r.ecx, body, event, side, r.esp)
-    });
+    let mut calls = RowCalls { host: ctx.host, mem: ctx.mem.clone(), esp: r.esp };
+    let eax = on_collision(ctx.host, &mut ctx.mem, |s| layout::contact_rows(&mut calls, s, r.ecx, body, event, side));
     Ok(Return::void(eax, 12))
 }
 
 /// E38Ops::M_C1A0 (0x4fc1a0): thiscall on the solver with the event, ret 4; the impulse is the x87 result (eax is a
 /// residue its caller does not read).
 pub(super) fn solve_event(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    // The relative velocity's lane 3 is not written (`PlaneDiff` stores three lanes); the slip and the impulse take it.
-    ctx.mem.set_u32(layout::solve_event_frame(r.esp).velocity + 0xc, crate::RESIDUE);
-    let impulse = layout::solve_event(&mut Callees(ctx.host), &mut ctx.mem, r.stack[0], r.esp);
+    let mut calls = EventCalls { host: ctx.host, mem: ctx.mem.clone(), frame: layout::solve_event_frame(r.esp) };
+    let impulse = layout::solve_event(&mut calls, &mut ctx.mem, r.stack[0]);
     Ok(Return::float(f64::from(impulse), 4))
 }
 
@@ -242,17 +310,30 @@ pub(super) fn min_contact_time(ctx: &mut Ctx, r: &Regs) -> Result<Return, Declin
     Ok(Return::float(f64::from(fraction), 0))
 }
 
-impl PlaneDiffHost for Callees<'_> {
-    fn point_velocity(&mut self, sp: u32, target: u32, body: u32, point: u32, out: u32) {
-        self.0.call_at(sp, target, body, &[point, out]);
+/// The point velocities of `PlaneDiff` (0x4f40f0), holding its entry esp: each at the original's stack pointer, into
+/// the frame's first slot, read back at once.
+struct PlaneDiffCalls<'a> {
+    host: &'a dyn Host,
+    mem: Mem,
+    esp: u32,
+}
+
+impl PlaneDiffHost for PlaneDiffCalls<'_> {
+    fn point_velocity(&mut self, body: u32, point: u32) -> Vec3 {
+        let f = layout::point_velocity_frame(self.esp);
+        let target = layout::vtable_slot(&self.mem, body, POINT_VELOCITY_SLOT);
+        self.host.call_at(f.velocity_sp, target, body, &[point, f.body]);
+        Vec3::load(&self.mem, f.body)
     }
 }
 
-/// E37EvOps::PlaneDiff (0x4f40f0): thiscall on the event with `out`, ret 4; eax is `out`.
+/// E37EvOps::PlaneDiff (0x4f40f0): thiscall on the event with `out`, ret 4; eax is `out`. Three lanes are written:
+/// `out`'s fourth stays.
 pub(super) fn plane_diff(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let out = r.stack[0];
-    let eax = layout::relative_point_velocity(&mut Callees(ctx.host), &mut ctx.mem, r.ecx, out, r.esp);
-    Ok(Return::void(eax, 4))
+    let mut calls = PlaneDiffCalls { host: ctx.host, mem: ctx.mem.clone(), esp: r.esp };
+    layout::relative_point_velocity(&mut calls, &mut ctx.mem, r.ecx).store(&mut ctx.mem, out);
+    Ok(Return::void(out, 4))
 }
 
 /// `E33MakeEvent` entered at `esp` with its nine words. Eax is the event, or 0.

@@ -2,6 +2,7 @@
 
 use rbr_physics::entities::layout;
 use rbr_physics::entities::layout::CollideHost;
+use rbr_physics::math::vec::Vec4;
 use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::layout::ZERO_VEC4;
 
@@ -32,16 +33,24 @@ impl CollideCalls<'_> {
 }
 
 impl CollideHost for CollideCalls<'_> {
-    fn init_block(&mut self, _sp: u32, block: u32) {
-        crate::car_body::init_sub_block(self.host, &mut self.mem, block);
+    fn init_block(&mut self) {
+        // The frame's query words at `+0x90` (the port's `WORDS`).
+        crate::car_body::init_sub_block(self.host, &mut self.mem, self.s + 0x90);
     }
 
-    fn gate_boxes(&mut self, sp: u32, body: u32, a: u32, b: u32) {
-        self.slot(sp, body, 0x120, &[a, b]);
+    fn gate_boxes(&mut self, body: u32) -> (Vec4, Vec4) {
+        // The gate boxes at `+0xc0` and `+0xb0` (the port's `GATE_A` and `GATE_B`).
+        let (a, b) = (self.s + 0xc0, self.s + 0xb0);
+        self.slot(self.s - 0xc, body, 0x120, &[a, b]);
+        (Vec4::load(&self.mem, a), Vec4::load(&self.mem, b))
     }
 
-    fn segment_gate(&mut self, sp: u32, host: u32, a: u32, b: u32) -> u32 {
-        self.host.call_at(sp, SEGMENT_GATE, host, &[a, b, 0]).eax
+    fn segment_gate(&mut self, host: u32, a: Vec4, b: Vec4) -> u32 {
+        // The gate boxes at `+0xc0` and `+0xb0`.
+        let (gate_a, gate_b) = (self.s + 0xc0, self.s + 0xb0);
+        a.store(&mut self.mem, gate_a);
+        b.store(&mut self.mem, gate_b);
+        self.host.call_at(self.s - 0x10, SEGMENT_GATE, host, &[gate_a, gate_b, 0]).eax
     }
 
     fn transform(&mut self, body: u32) -> u32 {
@@ -53,8 +62,15 @@ impl CollideHost for CollideCalls<'_> {
         self.slot(self.s - 0xC, body, 0x118, &[])
     }
 
-    fn build_grid(&mut self, sp: u32, grid: u32, source: u32, transform: u32, identity: u32) {
-        crate::collision::call_grid(self.host, sp, E37_GRID_COPY, grid, &[source, transform, identity]);
+    fn build_grid(&mut self, source: u32, transform: u32, identity: u32) {
+        // The contact grid at `+0x190` (the port's `GRID`).
+        crate::collision::call_grid(
+            self.host,
+            self.s - 0x10,
+            E37_GRID_COPY,
+            self.s + 0x190,
+            &[source, transform, identity],
+        );
     }
 
     fn copy_from(&mut self, _sp: u32, to: u32, from: u32) {
@@ -69,8 +85,9 @@ impl CollideHost for CollideCalls<'_> {
         self.host.call_at(sp, FALLBACK_QUERY, host, &[a, out, 0]).eax
     }
 
-    fn ray_clear(&mut self, _sp: u32, grid: u32) {
-        crate::collision::ray_clear_at(self.host, &mut self.mem, grid);
+    fn ray_clear(&mut self) {
+        // The contact grid at `+0x190`.
+        crate::collision::ray_clear_at(self.host, &mut self.mem, self.s + 0x190);
     }
 
     fn compose(&mut self, sp: u32, identity: u32, point: u32, transform: u32, out: u32) {

@@ -113,25 +113,19 @@ pub fn query_wall_box<S: CollisionStore>(
     this: u32,
     a: u32,
     b: u32,
-    sp: u32,
 ) -> u32 {
-    let f = layout::wall_box_frame(sp);
-    let (corner_at, bounds_at) = (f.corner, f.bounds);
     let mut corners = [[0.0; 2]; 2];
     for (corner, matrix) in corners.iter_mut().zip([a, b]) {
         let frame = host.frame(this);
-        host.fetch_x(f.fetch_sp, matrix, corner_at, frame);
-        *corner = store.f32s(corner_at);
+        let fetched = host.fetch_x(matrix, frame);
+        *corner = [fetched.x, fetched.y];
     }
     let bounds = brake_wall::corners_box(corners[0], corners[1]);
-    for (k, value) in bounds.into_iter().enumerate() {
-        store.set_f32(bounds_at + 4 * k as u32, value);
-    }
     if brake_wall::box_too_wide(bounds[2], bounds[3]) {
         return 0;
     }
     let collector = store.wall_leaves(this);
-    u32::from(host.query_box(f.query_sp, this, bounds_at, collector) != 0)
+    u32::from(host.query_box(this, bounds, collector) != 0)
 }
 
 /// The first leaf segment (in the query's order) whose record the point is inside of: the index word and the hit.
@@ -189,16 +183,14 @@ pub fn wall_segment_hit<S: CollisionStore>(
     store: &mut S,
     this: u32,
     [a, b, _c, out, flag]: [u32; 5],
-    sp: u32,
 ) -> u32 {
     if out == 0 || flag == 0 {
         return 0;
     }
-    let frame = layout::wall_ends_frame(sp);
-    let (first, second) = (frame.first, frame.second);
-    host.fetch_x(frame.fetch_sp, a, first, store.frame_root());
-    host.fetch_x(frame.fetch_sp, b, second, store.frame_root());
-    let (p0, p1) = (store.f32s(first), store.f32s(second));
+    let [p0, p1] = [a, b].map(|end| {
+        let fetched = host.fetch_x(end, store.frame_root());
+        [fetched.x, fetched.y, fetched.z]
+    });
     let Some(d) = brake_wall::sweep(p0, p1) else {
         return 0;
     };

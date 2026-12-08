@@ -3,6 +3,8 @@
 
 Per physics module, over crates/rbr-physics/src/<module> and crates/rbr-step/src/<module>*:
   frame   reads and writes of an emulated stack frame slot (`f + 0x..`, `frame + 0x..`)
+  slot    addresses at an offset from a stack or frame pointer, however they are used (`frame + 0x..`,
+          `sp.wrapping_sub(0x..)`, `self.entry - 0x..`, `f.at(F::HIT)`): frame structs and staged arguments count here
   raw     the other reads and writes of the image at an address (`mem.f32(..)`, `mem.set_u32(..)`, ...)
   sp      call-trait methods that take the callee's stack pointer (`sp: u32`)
   host    calls of an original function by address (`host.call`, `call_at`, `call_direct`, `call_wheel`)
@@ -17,6 +19,8 @@ MODULES = ['car_body', 'collision', 'engine_driveline', 'entities', 'physics_cor
 ACCESS = r'\b\w*mem\w*\.(?:set_)?(?:f32|u32|u16|u8|f64)s?\('
 COUNTS = {
     'frame': re.compile(ACCESS + r'\s*(?:f|frame)\s*[+-]\s*0x'),
+    'slot': re.compile(r'(?:\b(?:f|frame|sp|esp|entry)|\bself\.scratch)\s*(?:\.wrapping_(?:add|sub)\(\s*|[+-]\s*)0x'
+                       r'|\b(?:f|frame)\.at\('),
     'raw': re.compile(ACCESS),
     'sp': re.compile(r'\bsp: u32\b'),
     'host': re.compile(r'\bhost\w*\.call\w*\(|\.call_at\(|\.call_direct\(|\bcall_wheel\('),
@@ -68,7 +72,8 @@ def main():
         for n in names:
             if module != 'total':
                 total[n] += row[n]
-            was = None if base is None else (base.get(module, {}).get(n, 0) if module != 'total' else sum(b.get(n, 0) for b in base.values()))
+            rows = [] if base is None else [base.get(module, {})] if module != 'total' else list(base.values())
+            was = sum(b[n] for b in rows if n in b) if any(n in b for b in rows) else None
             change = '' if was is None or was == row[n] else f' ({row[n] - was:+})'
             grew |= was is not None and row[n] > was and module != 'total'
             cells.append(f'{str(row[n]) + change:>14}')

@@ -738,9 +738,11 @@ fn a_realtime_ngp_drive_steps_once_a_frame_and_replays_through_frames() {
         let many = steps.windows(2).filter(|w| w[1].step > w[0].step + 1).count() as u64;
         assert!(many <= long, "{many} frames of more than one step, {long} woke late");
         assert_eq!(steps.last().unwrap().seq, 60);
-        // An answer per 7 ms of game time, about one per five steps, and they count every step.
+        // An answer per 7 ms of game time, about one per five steps, and they count every step. A frame answers
+        // once however late it woke, so the answers fall short of that where many frames woke late.
         let ran = live.next_step() - live.start;
-        assert!(answers * 6 >= ran && answers * 5 <= ran + 12, "{answers} answers of {ran} steps");
+        assert!(answers * 5 <= ran + 12, "{answers} answers of {ran} steps");
+        assert!(answers * 6 >= ran || long * 20 > steps.len() as u64, "{answers} answers of {ran} steps");
         assert!(answered <= ran && ran - answered < 6, "the answers count {answered} of {ran} steps");
         let mut answers = Vec::new();
         let line = serve_frames(boot(), &std::fs::read(&log).unwrap()[..], &mut answers, None).unwrap().1;

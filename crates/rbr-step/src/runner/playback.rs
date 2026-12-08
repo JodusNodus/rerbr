@@ -138,6 +138,7 @@ impl Playback {
     /// Only the `Emit` of [`Playback::step`]: the state the next step starts from. On the typed state when it is held across steps.
     pub fn emit(&self, control: &[u8; CONTROL_BYTES]) {
         let _run = RunGuard::new(&self.runner.run_depth);
+        let _ngp = crate::ngp::Scope::new(self.runner.ngp_base);
         self.runner.raw.clone().map(self.control_at, control);
         emit(&self.runner, self.regs, self.slot, self.control_at);
         self.runner.held_changed();

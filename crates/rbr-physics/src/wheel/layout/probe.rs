@@ -9,9 +9,7 @@ use super::store::WheelStore;
 use super::typed::{slot, Slot};
 use crate::car_body::layout as car_layout;
 use crate::math::vec::Vec4;
-use crate::mem::Mem;
 use crate::physics_core::layout::COLLISION_GLOBAL;
-use crate::stage::layout::COLLISION_SYSTEM;
 
 /// The probe's scratch, as offsets from the body's frame `S` (its `esp` after the prologue, see `PROBE_PROLOGUE`): the
 /// E46 output `rayWork` at `PROBE_RAYS` (the list `E45_M46A0` reads), the eight ray objects of `PROBE_RAY_SIZE` bytes
@@ -39,16 +37,14 @@ pub const PROBE_PROLOGUE: u32 = 0x36B0;
 const MINUS_EDGE_OFFSET: u32 = 0x0073_9594;
 /// The copied block's dwords (`rep movsd` of `0x1c`).
 const PROBE_BLOCK_WORDS: u32 = 0x1C;
-/// The best-hit limit (`2.0`), the test vector's fill (`0.4`), the centre ray's floor (`0.2`), the blend's average
-/// (`0.5`), and the plus edge block's offset (`0.1`).
+/// The best-hit limit (`2.0`), the blend's average (`0.5`), and the plus edge block's offset (`0.1`).
 const PROBE_LIMIT: f32 = 2.0;
-const PROBE_FILL: f32 = 0.4;
-const PROBE_POSE: f32 = 0.2;
 const HALF: f32 = 0.5;
 const PLUS_EDGE_OFFSET: f32 = 0.1;
 
 /// The wheel constants NGP makes per-car values (`10171300`, `10171304`, `10171308`; `notes/ngp.md`): the ground
 /// probe's test vector fill, the table lerp's first weight, and the pose (the centre ray's floor, the lerps' base).
+/// 1.02 has them as constants: 0.4 (`0x72f664`), 0.15 (`0x72d154`) and 0.2 (`0x72f428`, and the probe's push).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WheelTuning {
     pub fill: f32,
@@ -56,24 +52,12 @@ pub struct WheelTuning {
     pub pose: f32,
 }
 
-impl WheelTuning {
-    /// 1.02's: 0.4 (`0x72f664`), 0.15 (`0x72d154`) and 0.2 (`0x72f428`, and the probe's push).
-    pub const STOCK: Self = WheelTuning { fill: PROBE_FILL, weight: 0.15, pose: PROBE_POSE };
-}
-
-/// What NGP retunes in the ground probe: the collision system its casts run on (NGP repoints `g_7c755c` at its own
-/// copy) and the wheel constants.
+/// What NGP retunes in the ground probe: the collision system its casts run on (NGP's own copy, where 1.02 has the
+/// one at `g_7c755c`) and the wheel constants.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ProbeTuning {
     pub collision: u32,
     pub wheel: WheelTuning,
-}
-
-impl ProbeTuning {
-    /// 1.02's: the system at `g_7c755c`.
-    pub fn stock(mem: &Mem) -> Self {
-        ProbeTuning { collision: mem.u32(COLLISION_SYSTEM), wheel: WheelTuning::STOCK }
-    }
 }
 
 /// The original callees the probe calls, each with the arguments the asm passes: the object `ecx` names first, then the
@@ -149,8 +133,7 @@ fn hit_takes<S: WheelStore>(mem: &S, obj: u32, dist: f32, limit: f32) -> bool {
 /// the carcass edges `+0xa20` and `+0xa40` and the world hub `+0xa30`), each into its block (`+0xc90`, `+0xd00`,
 /// `+0xc20`) with `M3D460`, then the blend of the hits into `out` (the contact point) and `normal` (the contact normal).
 /// Returns 1 when the blend runs, 0 when no ray found a block to blend (the early return). `frame` is the body's `S`
-/// (the scratch is `PROBE_SCRATCH` bytes above it); `normal` is the second stack argument. `tuning` is
-/// [`ProbeTuning::stock`] for 1.02.
+/// (the scratch is `PROBE_SCRATCH` bytes above it); `normal` is the second stack argument.
 pub fn ground_probe<S: WheelStore>(
     mem: &mut S,
     calls: &mut impl GroundCalls,

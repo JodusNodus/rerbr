@@ -79,7 +79,7 @@ fn update_and_reset(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 /// caller's out pointers.
 fn step(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [travel, coordinate, velocity, spring_force, breakpoint, damping, ..] = r.stack;
-    let ngp = crate::ngp::damper_step(&ctx.mem)?;
+    let ngp = crate::ngp::damper_step(&ctx.mem);
     let input = sd::StepInput { travel: f(travel), coordinate: f(coordinate), velocity: f(velocity) };
     let out = on_strut(ctx, r.ecx, |store, strut| sd::strut::step(store, strut, input, ngp));
     ctx.mem.set_f32(spring_force, out.spring_stop_force);

@@ -2,14 +2,24 @@
 
 use super::contact_solver;
 use super::layout::event_pool::partner_slot;
-use super::layout::slots::{DOT_PRODUCTS_SLOT, IMPULSE_SLOT, POINT_VELOCITY_SLOT, TRANSFORM_SLOT};
+use super::layout::slots::{DOT_PRODUCTS_SLOT, TRANSFORM_SLOT};
 use super::layout::{self, EventQueryFrame};
 use super::store::{CollisionStore, Side};
 use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
 
-/// The queries and impulses an event runs on its bodies. Each is entered at `sp`, the caller's frame pointer for
-/// that call; `target` is the body's virtual slot. Every call returns its result.
+/// What `E37EvOps::Emit4DC0` applies, its four arguments: the impulse's size and vector, the slip's speed and
+/// velocity.
+#[derive(Clone, Copy, Debug)]
+pub struct Impulse {
+    pub size: f32,
+    pub slip_speed: f32,
+    pub vector: Vec4,
+    pub slip: Vec4,
+}
+
+/// The queries an event runs on its bodies. Each is entered at `sp`, the caller's frame pointer for that call;
+/// `target` is the body's virtual slot. Every call returns its result.
 pub trait EventBodyHost {
     /// The body's own pointer in the entity tree.
     fn transform(&mut self, sp: u32, target: u32, body: u32) -> u32;
@@ -19,8 +29,13 @@ pub trait EventBodyHost {
     fn compose(&mut self, sp: u32, frame: u32, point: u32, body: u32, out: u32);
     /// The body's six-word query over the composed frames and arguments.
     fn dot_products(&mut self, sp: u32, target: u32, body: u32, args: [u32; 6]) -> u32;
-    /// The body's eight-word impulse query.
-    fn impulse(&mut self, sp: u32, target: u32, body: u32, args: [u32; 8]) -> u32;
+}
+
+/// The impulse an event applies to a body.
+pub trait EventImpulseHost {
+    /// `body`'s impulse (its slot `IMPULSE_SLOT`) at the event's `point`, with the other side's two id words and its
+    /// materials at `materials`. Returns eax.
+    fn impulse(&mut self, body: u32, point: u32, ids: [u32; 2], materials: u32, impulse: Impulse) -> u32;
 }
 
 fn side_body<S: CollisionStore>(store: &S, event: u32, side: Side) -> u32 {
@@ -70,83 +85,54 @@ fn query_body<S: CollisionStore>(
 }
 
 /// Applies the event's impulse to its bodies, unless the event's suppression flags are set (returning the flags word
-/// then). The first body gets the impulse with the partner slot; the second with `c` and `d` negated. Returns the
-/// second body's result (0 without one).
+/// then). The first body gets the impulse with the partner slot; the second gets it reversed. Returns the second
+/// body's result (0 without one).
 pub fn apply_event_impulse<S: CollisionStore>(
-    host: &mut impl EventBodyHost,
+    host: &mut impl EventImpulseHost,
     store: &mut S,
     event: u32,
-    [a, b, c, d]: [u32; 4],
-    sp: u32,
+    impulse: Impulse,
 ) -> u32 {
     let flags = store.event_flags(event);
     if flags & 0x6000 != 0 {
         return flags;
     }
-    let frame = layout::event_impulse_frame(sp);
     let body_a = store.event_body(event);
     if body_a != 0 {
         let ids = store.event_ids(event);
         let (id, word) = partner_slot(ids.second[0], ids.second[1], ids.first[0], ids.first[1]);
-        let args = [store.event_point(event), c, id, word, store.event_materials_at(event, Side::Partner), a, b, d];
-        host.impulse(frame.impulse_sp, store.vtable_slot(body_a, IMPULSE_SLOT), body_a, args);
+        let materials = store.event_materials_at(event, Side::Partner);
+        host.impulse(body_a, store.event_point(event), [id, word], materials, impulse);
     }
     let body_b = store.event_partner(event);
     if body_b == 0 {
         return 0;
     }
-    let (ta, tb) = (frame.negated_d, frame.negated_c);
-    scaled(store, d, ta, -1.0);
-    let [id, word] = store.event_ids(event).first;
-    scaled(store, c, tb, -1.0);
-    let args = [store.event_point(event), tb, id, word, store.event_materials_at(event, Side::Body), a, b, ta];
-    host.impulse(frame.impulse_sp, store.vtable_slot(body_b, IMPULSE_SLOT), body_b, args)
+    let reversed = Impulse { vector: impulse.vector.scale(-1.0), slip: impulse.slip.scale(-1.0), ..impulse };
+    let materials = store.event_materials_at(event, Side::Body);
+    host.impulse(body_b, store.event_point(event), store.event_ids(event).first, materials, reversed)
 }
 
-/// Stores the input vector scaled by `scale` at `output`.
-fn scaled<S: CollisionStore>(store: &mut S, input: u32, output: u32, scale: f32) {
-    let value = store.vec4(input).scale(scale);
-    store.store_vec4(output, value);
-}
-
-/// A side's point-velocity query: the velocity of the body at `point`, written to `out`.
+/// A side's point-velocity query (the body's slot `POINT_VELOCITY_SLOT`): the velocity of `body` at `point`.
 pub trait PlaneDiffHost {
-    fn point_velocity(&mut self, sp: u32, target: u32, body: u32, point: u32, out: u32);
+    fn point_velocity(&mut self, body: u32, point: u32) -> Vec3;
 }
 
-/// The velocity of the contact point on the body less that on the partner, x, y and z to `out` (its w is not
-/// written). Each side's velocity is queried into a scratch frame, or zero for a missing side. Returns `out`.
-pub fn relative_point_velocity<S: CollisionStore>(
-    host: &mut impl PlaneDiffHost,
-    store: &mut S,
-    event: u32,
-    out: u32,
-    sp: u32,
-) -> u32 {
-    let frame = layout::point_velocity_frame(sp);
-    let body = side_velocity(host, store, event, Side::Body, frame.body, frame.velocity_sp);
-    let partner = side_velocity(host, store, event, Side::Partner, frame.partner, frame.velocity_sp);
-    store.store_vec3(out, contact_solver::relative_velocity(body, partner));
-    out
+/// The velocity of the contact point on the body less that on the partner.
+pub fn relative_point_velocity<S: CollisionStore>(host: &mut impl PlaneDiffHost, store: &mut S, event: u32) -> Vec3 {
+    let body = side_velocity(host, store, event, Side::Body);
+    let partner = side_velocity(host, store, event, Side::Partner);
+    contact_solver::relative_velocity(body, partner)
 }
 
-/// One side of [`relative_point_velocity`]: the side's point velocity at the event's contact point into `at`, or zero.
-fn side_velocity<S: CollisionStore>(
-    host: &mut impl PlaneDiffHost,
-    store: &mut S,
-    event: u32,
-    side: Side,
-    at: u32,
-    sp: u32,
-) -> Vec3 {
+/// One side of [`relative_point_velocity`]: the side's point velocity at the event's contact point, or zero.
+fn side_velocity<S: CollisionStore>(host: &mut impl PlaneDiffHost, store: &mut S, event: u32, side: Side) -> Vec3 {
     let body = side_body(store, event, side);
     if body == 0 {
-        store.store_vec4(at, Vec4::default());
+        Vec3::default()
     } else {
-        let target = store.vtable_slot(body, POINT_VELOCITY_SLOT);
-        host.point_velocity(sp, target, body, store.event_point(event), at);
+        host.point_velocity(body, store.event_point(event))
     }
-    store.vec3(at)
 }
 
 /// Initializes the event's fields in order with the 16 payload words, then resolves the two contact points through
