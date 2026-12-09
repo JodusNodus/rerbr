@@ -383,11 +383,32 @@ pub fn hub_path(input: &PoseIn, steer_target: f32) -> Vec3 {
     Vec3 { x: (up.x - down.x) / span, y: (up.y - down.y) / span, z: (up.z - down.z) / span }
 }
 
-/// `1 / |path|²`: the generalised force along the travel coordinate, `path · force`, comes back as a force along the path
-/// by `path · (amount * inv_sq)`, so that `path · that = amount` (the power of the strut's share is its force times the
-/// travel's rate, and the rest of the force, `force - path * (path · force) * inv_sq`, does no work along the path).
-pub fn inv_path_sq(path: Vec3) -> f32 {
-    1.0 / path.dot(path)
+/// How the step uses the hub's path (ours, experimental), with `k = |path|`: the generalised force on the travel is
+/// `path · force`, which comes back as a force along the path by `path · (amount * inv_sq)` (so `path · that = amount`:
+/// the power of the strut's share is its force times the travel's rate, and the rest of the force,
+/// `force - path * (path · force) * inv_sq`, does no work along the path).
+///
+/// `rate` is `1` for the full path (the pack's spring, damper, bump stops and roll bar act on the travel as they are, so
+/// the wheel's rate is the pack's over `k²`) or `k` for the rate-preserving one: the strut's generalised forces and
+/// damping are multiplied by `k` and the travel's inverse mass divided by it, which is the pack's forces acting on the
+/// unit direction `path / k` through the wheel's own arc length `x = k q` (potential `∫ k F_s dq = ∫ F_s dx`, so the
+/// energy is the pack's in the wheel's coordinate; see `wheel::layout::step`, "Force path" in `notes/physics.md`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PathUse {
+    pub inv_sq: f32,
+    pub rate: f32,
+}
+
+impl PathUse {
+    pub fn new(path: Vec3, preserve_rate: bool) -> PathUse {
+        let k2 = path.dot(path);
+        PathUse { inv_sq: 1.0 / k2, rate: if preserve_rate { k2.sqrt() } else { 1.0 } }
+    }
+
+    /// `(spring force, damping, inverse mass)` of the travel as the step integrates them: the pack's own, scaled.
+    pub fn strut(self, spring: f32, damping: f32, inverse_mass: f32) -> (f32, f32, f32) {
+        (spring * self.rate, damping * self.rate, inverse_mass / self.rate)
+    }
 }
 
 /// The hub after the tyre's `HubOffset` is known: the hub position moves along the wheel `axle` by `-hub_offset`, and the
@@ -495,7 +516,7 @@ mod tests {
         let force = Vec3 { x: 3200.0, y: -400.0, z: 5100.0 };
         let rate = 0.37; // m/s, the travel's
         let generalised = path.dot(force);
-        let inv = inv_path_sq(path);
+        let inv = PathUse::new(path, false).inv_sq;
         // The force's part along the path, as the step removes it from the body's share.
         let along = path.scale(generalised * inv);
         let rest = Vec3 { x: force.x - along.x, y: force.y - along.y, z: force.z - along.z };
@@ -504,5 +525,31 @@ mod tests {
         assert!(rest.dot(velocity).abs() < 1e-3 * force.dot(velocity).abs());
         assert!((force.dot(velocity) - generalised * rate).abs() < 1e-3 * force.dot(velocity).abs());
         assert!((along.dot(velocity) - force.dot(velocity)).abs() < 1e-3 * force.dot(velocity).abs());
+    }
+
+    #[test]
+    fn the_rate_preserving_strut_keeps_the_packs_wheel_rate_damping_and_mass() {
+        let path = hub_path(&strut(), 0.0);
+        let k = path.dot(path).sqrt();
+        let (spring, damping, mass) = (30000.0f32, 1500.0f32, 25.0f32);
+        let near = |a: f32, b: f32| (a / b - 1.0).abs() < 1e-4;
+        // NGP's wheel (`n` a unit vector, the wheel moving `x = k q` for the strut's `q`): the pack's spring, damper and
+        // mass seen at `x`.
+        let ngp = (spring / k, damping / k, mass / k);
+        // The step's travel coordinate seen at the wheel: rate and damping divided by `k²`, inertia too.
+        let seen = |u: PathUse| {
+            let (s, c, inverse_mass) = u.strut(spring, damping, 1.0 / mass);
+            (s / (k * k), c / (k * k), 1.0 / inverse_mass / (k * k))
+        };
+        let kept = seen(PathUse::new(path, true));
+        assert!(near(kept.0, ngp.0) && near(kept.1, ngp.1) && near(kept.2, ngp.2), "{kept:?} {ngp:?}");
+        let full = seen(PathUse::new(path, false));
+        assert!(near(full.0 * k, ngp.0) && near(full.1 * k, ngp.1) && near(full.2 * k, ngp.2), "{full:?} {ngp:?}");
+        // Static: the load `F` along the unit direction takes `Q = k F` of the travel, the spring `k F_s`: it stands
+        // where `F = F_s`, as NGP's does. Energy: the spring's power `(k F_s) q'` is `F_s` times the wheel's speed `k q'`.
+        let (load, q_rate) = (3000.0f32, 0.2f32);
+        let kept = PathUse::new(path, true);
+        assert!(near(kept.strut(load, 0.0, 1.0).0, k * load));
+        assert!(near(kept.strut(load, 0.0, 1.0).0 * q_rate, load * (k * q_rate)));
     }
 }

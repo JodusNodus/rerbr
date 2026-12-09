@@ -132,7 +132,7 @@ fn body_columns(answer: &[u8], pose: &rbr_recording::pose::CarPose) -> String {
     let car = &answer[HEADER_BYTES + CONTROL_BYTES..];
     let (left, forward) = (pose.rotate([1.0, 0.0, 0.0]), pose.forward());
     let travel = |w: usize| {
-        rbr_recording::pose::wheel_pose(&car[rbr_step::runner::CAR_BYTES + w * rbr_recording::WHEEL_BYTES..])
+        rbr_recording::pose::wheel_pose(&car[rbr_physics::step::runner::CAR_BYTES + w * rbr_recording::WHEEL_BYTES..])
             .map_or(f32::NAN, |p| p.strut_travel)
     };
     format!(

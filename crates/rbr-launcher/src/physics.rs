@@ -27,6 +27,9 @@ pub enum PhysicsProfile {
     ExperimentalPath,
     /// NGP 7's with the hub's own force path alone: a dev profile, as above (`ngp-path`).
     NgpPath,
+    /// The same two with the full path (the pack's springs act on the travel as they are): dev profiles.
+    ExperimentalPathFull,
+    NgpPathFull,
 }
 
 /// Where each experimental switch is explained.
@@ -75,6 +78,8 @@ impl Choice for PhysicsProfile {
         PhysicsProfile::NgpBrush,
         PhysicsProfile::ExperimentalPath,
         PhysicsProfile::NgpPath,
+        PhysicsProfile::ExperimentalPathFull,
+        PhysicsProfile::NgpPathFull,
     ];
     /// `experimental-brush`, the engine and the tyre before they were one profile, is `experimental`.
     fn parse(text: &str) -> Option<Self> {
@@ -89,6 +94,8 @@ impl Choice for PhysicsProfile {
             PhysicsProfile::NgpBrush => "ngp-brush",
             PhysicsProfile::ExperimentalPath => "experimental-path",
             PhysicsProfile::NgpPath => "ngp-path",
+            PhysicsProfile::ExperimentalPathFull => "experimental-path-full",
+            PhysicsProfile::NgpPathFull => "ngp-path-full",
         }
     }
     fn label(self) -> &'static str {
@@ -99,6 +106,8 @@ impl Choice for PhysicsProfile {
             PhysicsProfile::NgpBrush => "experimental tyre only",
             PhysicsProfile::ExperimentalPath => "experimental with hub force path",
             PhysicsProfile::NgpPath => "NGP 7 with hub force path",
+            PhysicsProfile::ExperimentalPathFull => "experimental with full hub force path",
+            PhysicsProfile::NgpPathFull => "NGP 7 with full hub force path",
         }
     }
 }

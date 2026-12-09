@@ -239,7 +239,7 @@ physics.rbz, and their plugins and community content (rsfdata/, Maps/<id>-<name>
                             patch files)
   --viewer PATH             the viewer (default: next to the launcher)
   --standalone PATH         rbr-standalone (default: next to the launcher)
-  --physics NAME            drive ngp, experimental, experimental-engine, ngp-brush, experimental-path or ngp-path for this session, over the
+  --physics NAME            drive ngp, experimental, experimental-engine, ngp-brush, experimental-path, ngp-path, experimental-path-full or ngp-path-full for this session, over the
                             Settings page's experimental switch; never saved
   --list                    print the startable maps and cars, the unavailable maps and cars, and what the install lacks, and exit
   --command                 print the viewer command Start runs with the saved selection (RBR_DATA= and RBR_PATCH=,
@@ -480,7 +480,7 @@ fn parse_args(mut args: impl Iterator<Item = String>, here: &Path, home: &Path) 
             "--physics" => {
                 let name = value.to_string_lossy();
                 let wrong = || {
-                    format!("--physics {name}: ngp, experimental, experimental-engine, ngp-brush, experimental-path or ngp-path")
+                    format!("--physics {name}: ngp, experimental, experimental-engine, ngp-brush, experimental-path, ngp-path, experimental-path-full or ngp-path-full")
                 };
                 physics = Some(physics::PhysicsProfile::from_flag(&name).ok_or_else(wrong)?);
             }

@@ -62,7 +62,7 @@ pub use refresh_pose::{
     DRIVE_AXLE_DIR, NEG_KNUCKLE_Z, ROD_MOUNT, STEERING_ROD, STEERING_ROD_LENGTH, STEERING_ROD_TWEAK, TIP,
     WISHBONE_COPY,
 };
-pub use step::{wheel_step, GroundProbeOut, SteerTorque, StepCalls};
+pub use step::{wheel_step, ForcePath, GroundProbeOut, SteerTorque, StepCalls};
 pub use store::WheelStore;
 pub use tag_blend::update;
 pub use telemetry::{wheel_strut, WheelStrut};

@@ -330,8 +330,8 @@ impl layout::StepCalls for Step<'_> {
         refresh_in(self.host, &mut self.mem, this, travel);
     }
 
-    fn force_path(&mut self) -> bool {
-        self.host.models().is_some_and(|m| m.force_path())
+    fn force_path(&mut self) -> layout::ForcePath {
+        self.host.models().map_or_else(Default::default, |m| m.force_path())
     }
 
     fn ground_probe(&mut self, this: u32) -> layout::GroundProbeOut {

@@ -19,7 +19,7 @@ use crate::physics_core::layout::SIGNAL_MANAGER;
 use crate::rigid_body::layout::{ANGULAR_VELOCITY, LINEAR_VELOCITY};
 use crate::spring_damper::{StepInput, StepOutput};
 use crate::tyre::layout::{StepArgs, StepOut};
-use crate::wheel::refresh::inv_path_sq;
+use crate::wheel::refresh::PathUse;
 
 /// The calls of `wheel_step`, one method per original callee, values in and values out. Where a callee still runs
 /// by address, its frame is the implementation's concern.
@@ -30,9 +30,9 @@ pub trait StepCalls {
     fn set_dirty(&mut self, object: u32);
     /// `E51Wheel::M3B900` (0x53b900), the pose refresh for the strut travel (name ours).
     fn refresh(&mut self, this: u32, travel: f32);
-    /// Ours (experimental): whether the strut's force path is the hub's own (`wheel_step`). Never in NGP's.
-    fn force_path(&mut self) -> bool {
-        false
+    /// Ours (experimental): the strut's force path (`wheel_step`). Never anything but [`ForcePath::Strut`] in NGP's.
+    fn force_path(&mut self) -> ForcePath {
+        ForcePath::Strut
     }
     /// `E51Wheel::M3D520` (0x53d520), the ground probe.
     fn ground_probe(&mut self, this: u32) -> GroundProbeOut;
@@ -96,6 +96,18 @@ pub trait StepCalls {
     fn emit_tyre_particles(&mut self, this: u32, normal: Vec4, multi_tire: u32);
 }
 
+/// The force path of the strut's travel (ours, experimental: `notes/physics.md`, "Force path").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ForcePath {
+    /// NGP's: the tyre force split along the knuckle's axis.
+    #[default]
+    Strut,
+    /// The hub's own path, the pack's springs on the travel as they are: the wheel's rate is the pack's over `|path|²`.
+    Full,
+    /// The hub's own path with the pack's wheel rate, damping and mass kept (`PathUse::strut`).
+    RatePreserving,
+}
+
 /// The margins of the travel clamp below the bump stop and above the droop stop (0.05, 0.02 m), the bound of the strut's
 /// velocity (100 m/s), the wrap of the wheel's angle (20π) and the factor of the drive's axle term (-0.7).
 const TRAVEL_LOW_MARGIN: f32 = 0.05;
@@ -136,8 +148,8 @@ struct Contact {
     /// The knuckle and the contact normal in the world (read by the steering breakdown only).
     knuckle_world: Vec4,
     normal: Vec4,
-    /// Ours (experimental): `1 / |path|²` when the strut's force path is the hub's own (`wheel_step`).
-    inv_path_sq: Option<f32>,
+    /// Ours (experimental): how the hub's own path is used, when the strut's force path is it (`wheel_step`).
+    path: Option<PathUse>,
 }
 
 /// Three floats of the image at `at`, and three of a solid's words.
@@ -178,10 +190,11 @@ pub fn wheel_step<S: WheelStore>(mem: &mut S, calls: &mut impl StepCalls, this: 
     mem.set_f32(this + STRUT_LENGTH, travel);
     calls.refresh(this, travel);
     // Ours: the hub's path in place of the strut's axis, in the one slot every use of the axis reads.
-    let path = calls.force_path().then(|| {
+    let mode = calls.force_path();
+    let path = (mode != ForcePath::Strut).then(|| {
         let path = hub_path(mem, this, travel);
         path.extend(0.0).store(mem, this + NEG_KNUCKLE_Z);
-        inv_path_sq(path)
+        PathUse::new(path, mode == ForcePath::RatePreserving)
     });
 
     // Two rows of the wheel's matrix, the hub and the axle in the world.
@@ -209,7 +222,7 @@ pub fn wheel_step<S: WheelStore>(mem: &mut S, calls: &mut impl StepCalls, this: 
             Contact { normal: probe.map_or(Vec4::default(), |p| p.normal), ..Contact::default() }
         }
     };
-    spring_and_slip(mem, calls, this, dt, car, def, slip, Contact { inv_path_sq: path, ..contact });
+    spring_and_slip(mem, calls, this, dt, car, def, slip, Contact { path, ..contact });
 }
 
 /// `a` carried from the car's frame to `b`'s: the car's vtable slot 12, then `pair_walk` on its result.
@@ -225,7 +238,7 @@ fn ground_contact<S: WheelStore>(
     this: u32,
     dt: f32,
     car: u32,
-    (row1, path): (Vec3, Option<f32>),
+    (row1, path): (Vec3, Option<PathUse>),
     probe: GroundProbeOut,
 ) -> Contact {
     mem.set(this, slot::on_ground, 1);
@@ -283,7 +296,7 @@ fn ground_contact<S: WheelStore>(
     let x2 = knuckle.y * force_walk.y + x1;
     let knuckle_dot = x2 + force_walk.x * knuckle.x;
     // Ours: the path is not a unit vector, its force part is its projection.
-    let take = path.map_or(0.0 - knuckle_dot, |inv_sq| (0.0 - knuckle_dot) * inv_sq);
+    let take = path.map_or(0.0 - knuckle_dot, |p| (0.0 - knuckle_dot) * p.inv_sq);
     let force = Vec3::default() + (knuckle.scale(take) + force_walk.xyz());
     let torque = Vec3::default() + torque_walk.xyz();
     calls.set_penetration_depth(this + TYRE_SCRATCH, mem.get(this, slot::speed_scale));
@@ -296,7 +309,7 @@ fn ground_contact<S: WheelStore>(
         torque,
         knuckle_world,
         normal: probe.normal,
-        inv_path_sq: path,
+        path,
     }
 }
 
@@ -316,14 +329,7 @@ fn spring_and_slip<S: WheelStore>(
     let round24 = round_x87;
     let [slip_lo, slip_hi, slip_k] = slip;
     let Contact {
-        reaction,
-        sticking,
-        torque_dot,
-        knuckle_dot,
-        force: mut hub_force,
-        torque: mut hub_torque,
-        inv_path_sq,
-        ..
+        reaction, sticking, torque_dot, knuckle_dot, force: mut hub_force, torque: mut hub_torque, path, ..
     } = contact;
     let y = mem.def_f32(def, DEF_PLATFORM_HEIGHT) + mem.f32(this + STRUT_LENGTH);
     let input = StepInput {
@@ -336,10 +342,13 @@ fn spring_and_slip<S: WheelStore>(
 
     let roll_bar =
         calls.roll_bar_force(car, mem.def_u32(def, DEF_ANTI_ROLL_BAR_ID), mem.def_u32(def, DEF_ANTI_ROLL_BAR_SLOT));
-    let t = roll_bar + spring_stop + breakpoint_offset + knuckle_dot;
     let m = mem.def_f32(def, DEF_INVERSE_MASS);
+    // Ours: the rate-preserving path scales the strut's forces, damping and inverse mass (`PathUse::strut`).
+    let strut = (roll_bar + spring_stop + breakpoint_offset, damping_coefficient, m);
+    let (strut_force, strut_damping, m) = path.map_or(strut, |p| p.strut(strut.0, strut.1, strut.2));
+    let t = strut_force + knuckle_dot;
     let num = t * m * dt + mem.get(this, slot::strut_velocity);
-    let den = m * damping_coefficient * dt + 1.0;
+    let den = m * strut_damping * dt + 1.0;
     let vel = num / den;
     let vel = if -MAX_STRUT_VEL > vel {
         -MAX_STRUT_VEL
@@ -357,7 +366,7 @@ fn spring_and_slip<S: WheelStore>(
     let q = (vel - old_vel) / dt / m;
     mem.set(this, slot::strut_velocity, vel);
     let s = knuckle_dot - q;
-    hub_force = hub_force + vec3(mem, this + NEG_KNUCKLE_Z).scale(inv_path_sq.map_or(s, |inv_sq| s * inv_sq));
+    hub_force = hub_force + vec3(mem, this + NEG_KNUCKLE_Z).scale(path.map_or(s, |p| s * p.inv_sq));
     let p = vel * damping_coefficient;
     mem.set(this, slot::roll_bar_force, roll_bar);
     mem.set(this, slot::spring_force, spring_stop);
