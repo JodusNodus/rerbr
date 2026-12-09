@@ -76,6 +76,8 @@ pub const WALL_PENETRATION: u32 = 0x166c;
 pub const OVERRIDE_TIMER: u32 = 0x1670;
 pub const STEER_INPUT: u32 = 0x16a4;
 pub const GRID_PUSHED: u32 = 0x16a8;
+/// The car's force-feedback muted word (+0x1ec).
+pub const FFB_MUTED_AT: u32 = 0x1EC;
 
 /// The embedded `E47SolidScratch` member used by `CCar::Vf54x`.
 pub fn solid_scratch_at(car: u32) -> u32 {
@@ -679,7 +681,7 @@ impl<S: CarFields> CarStore for S {
 
     /// Whether the force-feedback output is muted: the car's word at +0x1ec (the gate `CSolid::E43Vf8C`, 0x5293e0, returns on).
     fn ffb_muted(&self, car: u32) -> bool {
-        self.word(car + 0x1EC) != 0
+        self.word(car + FFB_MUTED_AT) != 0
     }
 
     /// The setup word at `def + 0x44a0`, `MaxFFTorque` (the value of the key's CReal at `+0x4494`), which `FfbNorm`

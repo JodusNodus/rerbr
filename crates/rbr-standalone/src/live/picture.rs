@@ -9,15 +9,10 @@ use rbr_gameplay::game::Game;
 use rbr_gameplay::markers::{self, MarkerEvent, MarkerTicker, PaceCallout, FIRED};
 use rbr_gameplay::race_clock::RaceClock;
 use rbr_gameplay::result::Outcome;
-use rbr_physics::car_body::store::CarStore;
-use rbr_physics::entities::store::HingeStore;
-use rbr_physics::mem::Mem;
-use rbr_physics::physics_core::layout as physics_layout;
-use rbr_physics::rigid_body::layout::Body;
 use rbr_physics::spring_damper::DamperSignal;
 use rbr_recording::damage::{self, Damage};
 use rbr_recording::dash::{Dash, StackKey};
-use rbr_recording::detach::{self, DoorAngle, PartPose};
+use rbr_recording::detach;
 use rbr_recording::ffb::Steering;
 use rbr_recording::flow::Flow;
 use rbr_recording::gearbox::Gearbox;
@@ -26,41 +21,13 @@ use rbr_recording::hud::{Hud, RaceHud};
 use rbr_recording::live as records;
 use rbr_recording::pacenote::{self, Callout};
 use rbr_recording::particles::{self, PAYLOAD_BYTES};
-use rbr_recording::pose;
 use rbr_recording::shift::ShiftPoints;
-use rbr_recording::sound::{self, Sound, TyreMax, CAR_ENGINE, DAMPER_WORDS, ENGINE_STATE, MODEL_ANTI_LAG};
+use rbr_recording::sound::{self, Sound, TyreMax, DAMPER_WORDS, MODEL_ANTI_LAG};
 use rbr_recording::splits::{Split, Splits};
 use rbr_recording::tyre::{self, Tyre};
-use rbr_step::runner::{self, CAR_BYTES, CAR_PTR};
 
 use crate::saves::Saves;
 use crate::stage::StageData;
-
-/// What a HUD record reads, as `CCar::Sample9800` (0x4e9800) gives the dash its `CSigCarSensorData` (the HUD's receiver
-/// 0x573cc0 draws word 0 times 9.549 as the rpm): the gear from the drive state (`CCar` +0x4b0, then +8; its +0x54c,
-/// `CDrive::Get4530`) and the engine speed from the engine state (`CCar` +0x690, then +8; its +0x188,
-/// `CEngine::GetState188`). The drive state's +0x45c, which `harness/live.py`'s `hud` reads, is the drive's engine
-/// speed the VCU reads (`CDrive::Get4520`); it agrees within a rad/s at idle.
-pub(super) const CAR_DRIVE: u32 = 0x4b0;
-pub(super) const DRIVE_STATE: u32 = 0x8;
-pub(super) const STATE_ENGINE_SPEED: u32 = 0x188;
-/// `CCar` +0x838: the light system (`CCarLightSystem`, `notes/renderer.md` "Lights").
-const CAR_LIGHTS: u32 = 0x838;
-/// `CCar` +0x17c: the parameter `E12_SampleX` (0x475ea0) turns into the driveline distance; `CEngine` +0x48: its
-/// option block.
-pub(super) const CAR_DRIVELINE_PARAMETER: u32 = 0x17c;
-const ENGINE_OPTIONS: u32 = 0x48;
-const INTERACTIVE_HANDLE_BASE: u32 = 0x9c40;
-/// `CHingedRigidBody::SimFD00` and `CMountedRigidBody::StepBig` clear a detached body's parent (`BODY_PARENT`,
-/// `rbr-physics` `entities::layout`).
-const BODY_PARENT: u32 = 0x44;
-
-#[derive(Clone, Copy)]
-pub struct ActiveInteractivePose {
-    pub handle: u32,
-    pub position: [f32; 3],
-    pub orientation: [f32; 4],
-}
 
 /// What the viewer draws from one step: the car and wheel bytes, the HUD record (HUD2, with the race clock), the
 /// damage record and the step's tyre-particle payloads (PTC1, `rbr_recording::particles`).
@@ -73,11 +40,11 @@ pub struct Picture {
     /// The step's other particle signals (PEV1, `rbr_recording::particles::events_record`).
     pub events: Vec<u8>,
     pub detached: Vec<u8>,
-    /// The attached doors' hinge angles (DOR1, [`door_angles`]).
+    /// The attached doors' hinge angles (DOR1, [`rbr_step::read::door_angles`]).
     pub doors: Vec<u8>,
     pub splits: Vec<u8>,
     pub steering: Vec<u8>,
-    pub scenery: Vec<ActiveInteractivePose>,
+    pub scenery: Vec<rbr_step::read::InteractivePose>,
     pub sound: Vec<u8>,
     pub pace: Vec<u8>,
     pub dash: Vec<u8>,
@@ -145,7 +112,6 @@ impl Picture {
         dampers: ([[u32; DAMPER_WORDS]; 4], [f32; 4]),
         engine: Option<rbr_engine::Telemetry>,
     ) -> Self {
-        let mem = runner.image();
         let hud = Hud {
             gear: hud_gear(runner),
             engine_speed: rbr_step::read::hud_engine_speed(runner),
@@ -159,15 +125,15 @@ impl Picture {
             damage: damage.to_bytes(),
             tyres: particles::record(tyres),
             events: particles::events_record(&[]),
-            detached: detached_parts(mem, detach),
-            doors: door_angles(mem),
+            detached: detach::to_bytes(&rbr_step::read::detached_poses(runner, detach)),
+            doors: detach::door_angles_to_bytes(&rbr_step::read::door_angles(runner)),
             splits: splits.to_bytes(),
             steering: Steering {
                 force: rbr_step::read::picture_steering_force(runner),
                 surface: Some(rbr_step::read::surface_index(runner)),
             }
             .to_bytes(),
-            scenery: active_interactive_poses(mem, interactive_handle_end),
+            scenery: rbr_step::read::interactive_poses(runner, interactive_handle_end),
             sound: {
                 let mut sound = rbr_step::read::sound_record(runner, dampers);
                 if let Some(model) = engine {
@@ -222,62 +188,6 @@ pub fn shift_points(runner: &rbr_step::runner::Runner) -> ShiftPoints {
     rbr_step::read::shift_points(runner)
 }
 
-/// The PEV1 record of a step: the damage, damping and engine-fire emits `runner` kept, then the engine's
-/// `CSigEngineNoise` words after the step (`rbr_recording::sound`'s engine state) and the exhaust's inputs (the state's
-/// +0x200 and the engine's +0x188, `particles::EXHAUST`).
-pub fn particle_events(runner: &runner::Runner) -> Vec<u8> {
-    let mut events = runner.take_particle_events();
-    let mem = runner.image();
-    // The engine is embedded in the car (`rbr_recording::sound`'s reader takes it so too).
-    let engine = mem.u32(CAR_PTR) + CAR_ENGINE;
-    let state = mem.u32(engine + ENGINE_STATE);
-    if state != 0 {
-        let mut noise = [0; particles::EVENT_PAYLOAD_BYTES];
-        if let Some(words) = mem.try_read(state + sound::STATE_NOISE, 0x30) {
-            noise[..0x30].copy_from_slice(&words);
-            events.push((particles::ENGINE_NOISE, noise));
-        }
-        let mut exhaust = [0; particles::EVENT_PAYLOAD_BYTES];
-        if let (Some(flow), Some(broken)) = (mem.try_read(state + 0x200, 4), mem.try_read(engine + 0x188, 4)) {
-            exhaust[..4].copy_from_slice(&flow);
-            exhaust[4..8].copy_from_slice(&broken);
-            events.push((particles::EXHAUST, exhaust));
-        }
-    }
-    if let Some(lights) = lights_event(mem) {
-        events.push((particles::LIGHTS, lights));
-    }
-    particles::events_record(&events)
-}
-
-/// The car's lamps (`particles::LIGHTS`): `CCarLightSystem` (car +0x838) points at its state (+8; each kind's switch
-/// at +0x2c + 0x10 * (kind - 1)) and the light block (+0x14; the lamp works and glass words of kind k at
-/// +0x1c + 0x20 * (k - 1), the master word at +0xdc). `None` before the car has them.
-pub fn lights_event(mem: &Mem) -> Option<[u8; particles::EVENT_PAYLOAD_BYTES]> {
-    let system = mem.u32(CAR_PTR) + CAR_LIGHTS;
-    let (state, block) = (mem.u32(system + 8), mem.u32(system + 0x14));
-    if state == 0 || block == 0 {
-        return None;
-    }
-    let word = |at: u32| mem.try_read(at, 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()));
-    let mut words = [0u32; 13];
-    for k in 0..6 {
-        words[k] = word(state + 0x2c + 0x10 * k as u32)?;
-        let group = block + 0x1c + 0x20 * k as u32;
-        for lamp in 0..4 {
-            let works = word(group + 8 * lamp)? != 0;
-            let glass = word(group + 8 * lamp + 4)? != 0;
-            words[7 + k] |= u32::from(works) << lamp | u32::from(glass) << (8 + lamp);
-        }
-    }
-    words[6] = word(block + 0xdc)?;
-    let mut out = [0; particles::EVENT_PAYLOAD_BYTES];
-    for (k, w) in words.iter().enumerate() {
-        out[4 * k..4 * k + 4].copy_from_slice(&w.to_le_bytes());
-    }
-    Some(out)
-}
-
 /// The 1.02 sim's turbo speed over the model's on one drive, so the whine keeps the pitch range `rbr-sound`'s constants
 /// were set for: 0.79 at the median, 0.78 at the 99th percentile (Fiesta Rally2, track-11_O, 90 s of autopilot under
 /// `--physics experimental`, both read from the same run; `notes/sound.md`). The model's shaft runs faster (its design
@@ -325,7 +235,7 @@ pub fn with_emits(sound: &[u8], fires: u32, speech: u32, tyre_max: TyreMax) -> V
 /// with each key's driveline point.
 #[allow(clippy::too_many_arguments)]
 pub fn dash(
-    mem: &Mem,
+    state: &rbr_step::read::DashState,
     track: &[DriveLineRecord],
     values: &[f32],
     keys: &[MarkerKey],
@@ -334,16 +244,16 @@ pub fn dash(
     false_starts: u8,
     clock: Option<f32>,
 ) -> Dash {
-    use rbr_physics::engine_driveline::layout as engine;
-    let car = mem.u32(CAR_PTR);
     let at = |tag| keys.iter().find(|k| k.tag == tag).map(|k| k.distance);
-    let block = mem.u32(car + sound::CAR_SENSOR_BLOCK);
-    let options = mem.u32(car + CAR_ENGINE + ENGINE_OPTIONS);
-    let parameter = mem.f32(car + CAR_DRIVELINE_PARAMETER);
+    let parameter = state.parameter;
     let distance = driveline::sample_x(values, parameter);
-    let wrong_way = pose::car_pose(&mem.read(car, CAR_BYTES))
-        .zip(driveline::sample_direction(track, parameter))
-        .is_some_and(|(pose, along)| driveline::wrong_way(pose.velocity, pose.rotate([0.0, 1.0, 0.0]), along));
+    let pose = rbr_recording::pose::CarPose {
+        position: state.motion.position,
+        orientation: state.motion.orientation,
+        velocity: state.motion.linear_velocity,
+    };
+    let wrong_way = driveline::sample_direction(track, parameter)
+        .is_some_and(|along| driveline::wrong_way(pose.velocity, pose.rotate([0.0, 1.0, 0.0]), along));
     let stack = distance.map_or(Vec::new(), |x| {
         markers::pace_stack(keys, x)
             .into_iter()
@@ -359,12 +269,12 @@ pub fn dash(
         distance,
         start: at(TAG_START),
         finish: at(TAG_FINISH),
-        water: engine::coolant_temperature(mem, car + CAR_ENGINE) as f32,
-        brakes: mem.u32(block + 0x80) as f32,
-        engine: if options != 0 { mem.f32(options + 0x58) } else { 0.0 },
-        battery: mem.f32(block + 0x8c) * sound::BATTERY_SCALE,
-        boost: engine::boost_pressure(mem, car + CAR_ENGINE),
-        engine_runs: engine::engine_running(mem, car + CAR_ENGINE) != 0,
+        water: state.water,
+        brakes: state.brakes as f32,
+        engine: state.engine,
+        battery: state.battery * sound::BATTERY_SCALE,
+        boost: state.boost,
+        engine_runs: state.engine_runs,
         still: signals.0,
         problem: signals.1,
         splits: keys.iter().filter(|k| k.tag == TAG_SPLIT).map(|k| k.distance).collect(),
@@ -418,80 +328,6 @@ pub fn callouts(events: &[MarkerEvent], markers: &MarkerTicker) -> Vec<Callout> 
         .collect()
 }
 
-/// The bodies of `CPhysics::CState`'s +0x450 list, in list order: the already-stepped awake solids.
-pub fn awake_nodes(mem: &Mem) -> Vec<u32> {
-    let physics = physics_layout::physics_global(mem);
-    if physics == 0 {
-        return Vec::new();
-    }
-    let state = physics_layout::state_of(mem, physics);
-    if state == 0 {
-        return Vec::new();
-    }
-    let list = physics_layout::entity_list(state, false, true, false);
-    let mut node = mem.u32(list);
-    let count = mem.u32(list + 8).min(100_000);
-    let mut nodes = Vec::new();
-    for _ in 0..count {
-        if node == 0 {
-            break;
-        }
-        nodes.push(node);
-        node = mem.u32(node + 0x10);
-    }
-    nodes
-}
-
-/// Reads the already-stepped awake solids from `CPhysics::CState`'s +0x450 list. `CSolid::Vf28`
-/// sends the same key, position (+0x140) and orientation (+0x100) in `CSigSolidGeneralState`.
-pub fn active_interactive_poses(mem: &Mem, handle_end: u32) -> Vec<ActiveInteractivePose> {
-    awake_nodes(mem)
-        .into_iter()
-        .filter_map(|node| {
-            let body = Body::load(mem, node);
-            (body.is_active != 0 && (INTERACTIVE_HANDLE_BASE..handle_end).contains(&body.state_owner)).then_some(
-                ActiveInteractivePose {
-                    handle: body.state_owner,
-                    position: [body.position.x, body.position.y, body.position.z],
-                    orientation: [body.orientation.x, body.orientation.y, body.orientation.z, body.orientation.w],
-                },
-            )
-        })
-        .collect()
-}
-
-/// The detached car parts that are awake (`rbr_recording::detach`): the awake bodies whose animation object is a
-/// detachable part's handle (`detach`, from the boot) and whose parent is cleared.
-pub fn detached_parts(mem: &Mem, detach: &[(u32, u32)]) -> Vec<u8> {
-    let poses: Vec<PartPose> = awake_nodes(mem)
-        .into_iter()
-        .filter_map(|node| {
-            let body = Body::load(mem, node);
-            let &(_, part) = detach.iter().find(|(handle, _)| *handle == body.state_owner)?;
-            (body.is_active != 0 && mem.u32(node + BODY_PARENT) == 0).then_some(PartPose {
-                part,
-                position: [body.position.x, body.position.y, body.position.z],
-                orientation: [body.orientation.x, body.orientation.y, body.orientation.z, body.orientation.w],
-            })
-        })
-        .collect();
-    detach::to_bytes(&poses)
-}
-
-/// The doors' hinge angles (`rbr_recording::detach::DOR1`): each attached door (the hinged bodies in the car's
-/// slots 0 and 1 whose slot is still set) with its hinge angle (`HingeStore::hinge_angle`, +0x3FC). The viewer
-/// hangs the doors by these; a detached door leaves this record and is drawn by its DET1 body.
-pub fn door_angles(mem: &Mem) -> Vec<u8> {
-    let car = mem.u32(CAR_PTR);
-    let angles: Vec<DoorAngle> = (0..2)
-        .filter_map(|i| {
-            let body = mem.hinged_body(car, i);
-            (body != 0).then(|| DoorAngle { part: i, angle: mem.hinge_angle(body) })
-        })
-        .collect();
-    detach::door_angles_to_bytes(&angles)
-}
-
 /// The tyre payloads of a frame of several steps: each wheel's last, in emit order. The viewer's emitters take one
 /// frame's payloads as one frame of wall time (`rbr_render::particles`), so a frame sends a wheel once.
 pub fn last_per_wheel(payloads: Vec<[u8; PAYLOAD_BYTES]>) -> Vec<[u8; PAYLOAD_BYTES]> {
@@ -516,8 +352,10 @@ pub fn race_hud(clock: RaceClock, penalties: f32) -> RaceHud {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rbr_physics::mem::Mem;
     use rbr_physics::spring_damper::DamperSignal;
     use rbr_recording::sound::{CAR_WHEELS, WHEEL_STRUT, WHEEL_STRUT_VELOCITY};
+    use rbr_step::runner::CAR_PTR;
 
     #[test]
     fn the_model_s_turbo_takes_the_turbo_words_in_the_1_02_sim_s_units() {

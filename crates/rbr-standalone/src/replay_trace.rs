@@ -5,17 +5,11 @@
 use std::io::Write;
 use std::path::Path;
 
-use rbr_physics::mem::Mem;
-use rbr_physics::wheel::layout::TYRE_SCRATCH;
 use rbr_recording::pose;
-use rbr_recording::{read_f32, CONTROL_BYTES, WHEEL_BYTES};
-use rbr_step::runner::{self, CAR_BYTES, CAR_PTR};
+use rbr_recording::{CONTROL_BYTES, WHEEL_BYTES};
+use rbr_step::runner::{self, CAR_BYTES};
 
 use crate::live::Live;
-use crate::physics::DRIVELINE_OFFSET;
-
-/// The wheel pointers in the car (`car+0x470`), as `tyre_probe` reads them.
-const WHEELS: u32 = 0x470;
 
 /// The frame's columns: step, the time since the first traced step (s), whether the time card started (0/1), the
 /// substeps of the frame, the car's control
@@ -80,13 +74,14 @@ impl ReplayTrace {
             word(3),
             word(4),
             crate::live::hud_gear(live.runner()),
-            read_f32(car, DRIVELINE_OFFSET).unwrap_or(f32::NAN),
+            rbr_step::read::car_state(live.runner()).driveline_parameter,
             card.last,
         );
+        let scratches = rbr_step::read::replay_scratches(live.runner());
         for k in 0..4 {
             let block = &bytes[CAR_BYTES + k * WHEEL_BYTES..CAR_BYTES + (k + 1) * WHEEL_BYTES];
             let axle = pose::wheel_pose(block).map_or([f32::NAN; 3], |w| w.axle);
-            line += &wheel(mem, mem.u32(mem.u32(CAR_PTR) + WHEELS + 4 * k as u32), axle);
+            line += &wheel(&scratches[k], axle);
         }
         writeln!(self.file, "{line}").map_err(|e| self.failed(e))?;
         self.probe.as_mut().map_or(Ok(()), |probe| probe.frame(mem, step, substeps))
@@ -98,16 +93,15 @@ impl ReplayTrace {
 }
 
 /// The front wheels' columns (FL FR, each [`WHEEL_HEADER`]'s) after the step: `--trace-wheels` on the autopilot's
-/// trace. Takes the runner, not the image; the wheel columns still read the
-/// lowered image for now (to move to `read`), the torque through [`read`].
+/// trace, from [`rbr_step::read::replay_scratches`], the torque through [`read`].
 pub fn front_wheels(runner: &rbr_step::runner::Runner) -> String {
-    let mem = runner.image();
-    let bytes = runner::frame_bytes(mem);
+    let bytes = runner::frame_bytes(runner.image());
+    let scratches = rbr_step::read::replay_scratches(runner);
     (0..2)
         .map(|k| {
             let block = &bytes[CAR_BYTES + k * WHEEL_BYTES..CAR_BYTES + (k + 1) * WHEEL_BYTES];
             let axle = pose::wheel_pose(block).map_or([f32::NAN; 3], |w| w.axle);
-            wheel(mem, mem.u32(mem.u32(CAR_PTR) + WHEELS + 4 * k as u32), axle)
+            wheel(&scratches[k], axle)
         })
         .chain(
             [crate::tyre_ffb::SUGGESTED_TRAIL, 0.0]
@@ -124,9 +118,8 @@ pub fn front_wheels_header() -> String {
         + " tyres aligning"
 }
 
-/// A wheel's columns ([`WHEEL_HEADER`]).
-fn wheel(mem: &Mem, wheel: u32, axle: [f32; 3]) -> String {
-    let s = rbr_physics::tyre::layout::frame_of(mem, wheel + TYRE_SCRATCH).scratch;
+/// A wheel's columns ([`WHEEL_HEADER`]) from its tyre scratch.
+fn wheel(s: &rbr_physics::tyre::layout::Scratch, axle: [f32; 3]) -> String {
     format!(
         " {:.5} {:.5} {:.1} {:.4} {:.4} {:.4} {:.3} {:.1} {:.1} {:.4} {:.3}",
         axle[0],

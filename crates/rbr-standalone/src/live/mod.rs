@@ -79,7 +79,6 @@ use rbr_gameplay::race_clock::RaceClock;
 use rbr_gameplay::stage::State;
 use rbr_gameplay::steering::Steering;
 use rbr_physics::mem::Mem;
-use rbr_physics::store::typed::Typed;
 use rbr_recording::camera::{Camera, MODE_CHASE, MODE_START_ORBIT};
 use rbr_recording::clock::StepClock;
 use rbr_recording::dash::DSH1;
@@ -100,7 +99,7 @@ use rbr_school::SchoolRun;
 use rbr_session::{LapRules, TimingEvent};
 #[cfg(test)]
 use rbr_step::runner;
-use rbr_step::runner::{Playback, CAR_BYTES, CAR_PTR};
+use rbr_step::runner::{Playback, CAR_BYTES};
 use std::panic::{self, AssertUnwindSafe};
 
 mod picture;
@@ -115,9 +114,7 @@ pub use telemetry::Telemetry;
 
 pub use realtime::{serve_frames, serve_realtime, serve_replay, Pace};
 
-use picture::{
-    callouts, damper_frame, last_per_wheel, pace_callouts, particle_events, race_hud, split_record, with_emits, Picture,
-};
+use picture::{callouts, last_per_wheel, pace_callouts, race_hud, split_record, with_emits, Picture};
 
 /// The boot's stepping: the gameplay loop and the Rust physics, one substep per payload.
 pub struct Live<'a> {
@@ -541,11 +538,7 @@ impl<'a> Live<'a> {
                 ..FrameInput::default()
             },
             Control::Input(input) => FrameInput {
-                raw: {
-                    let runner = &self.playback.runner;
-                    let mem = runner.unheld_image();
-                    runner.with_held(|t| poll(&input, mem, Some(t))).unwrap_or_else(|| poll(&input, mem, None))
-                },
+                raw: poll(&input, &rbr_step::read::poll_state(&self.playback.runner)),
                 help_call: input.flags & CALL_FOR_HELP != 0,
                 acknowledge: input.flags & ACCEPT_MESSAGE != 0,
                 confirm: input.flags & ACCEPT_MESSAGE != 0,
@@ -649,17 +642,8 @@ impl<'a> Live<'a> {
         let splits = split_record(&self.game, self.stage, self.saves.as_ref());
         // The wheel frame finish's damper reset, which the physics step does not run: emit each strut's payload
         // as a typed event and reset its words, so SND1 carries the frame's payloads as the original's signal
-        // traffic does.
-        let struts = {
-            // The wheels' pointers are not held: the image is lowered once, after the reset.
-            let mem = self.playback.runner.unheld_image();
-            let car = mem.u32(CAR_PTR);
-            std::array::from_fn(|k| {
-                mem.u32(car + rbr_recording::sound::CAR_WHEELS + 4 * k as u32) + rbr_recording::sound::WHEEL_STRUT
-            })
-        };
-        self.playback.runner.reset_strut_dampers(struts);
-        let dampers = damper_frame(&self.playback.runner, &self.playback.runner.take_damper_signals());
+        // traffic does ([`rbr_step::read::damper_payloads`], unheld pointers, lowered once after the reset).
+        let dampers = rbr_step::read::damper_payloads(&self.playback.runner);
         self.last = Picture::of(
             &self.playback.runner,
             race_hud(race_clock, self.penalties),
@@ -674,7 +658,7 @@ impl<'a> Live<'a> {
         self.last.sound =
             with_emits(&self.last.sound, runner.take_engine_fires(), runner.take_speech(), pending.tyre_max);
         self.last.pace = pacenote::to_bytes(&callouts(&pending.marker_events, self.game.markers()));
-        self.last.events = particle_events(&self.playback.runner);
+        self.last.events = particles::events_record(&rbr_step::read::particle_state(&self.playback.runner));
         let signals = self.playback.runner.take_hud_signals();
         let pace = pace_callouts(&pending.marker_events);
         self.last.flow = self.flow_record(&pending.flow);
@@ -709,32 +693,19 @@ enum Control {
 /// The poll (`USInputManagerImpl::Tic`, 0x4cbf50) of the viewer's input: the values as the devices give them and the
 /// filter's cell per channel; the call for help goes to the game's gate instead (`FrameInput::help_call`). NGP's poll
 /// (`0x1003c450`) writes a selected gear as the gear plus one, which its handler takes off again, and with the automatic
-/// gearbox off (the car's +0x8a0) adds its direct gear rule ([`ngp_direct_gears`]) over the gear actions.
-/// The VCU's and the drive's words are `held`'s where it holds them (the typed state held across steps), else `mem`'s.
-fn poll(input: &Input, mem: &Mem, held: Option<&Typed>) -> Raw {
+/// gearbox off (`state.vcu_enabled`) adds its direct gear rule ([`ngp_direct_gears`]) over the gear actions.
+fn poll(input: &Input, state: &rbr_step::read::PollState) -> Raw {
     let flags = u32::from(input.flags & !(CALL_FOR_HELP | ACCEPT_MESSAGE | RETIRE));
     let gear = input.gear.saturating_add(1);
-    let car = mem.u32(CAR_PTR);
-    // The car's VCU scratch (car +0x850, `0x100420f0`), its +0x50 (`0x1005dd30`).
-    let scratch = car + 0x850;
-    let vcu_on = || match held.filter(|t| t.car.vcu.is(scratch)) {
-        Some(t) => t.car.vcu.unit.get().scratch.vcu_enabled,
-        None => mem.u32(scratch + 0x50),
-    };
-    let (flags, gear) = if input.gears_bound == 0 || car == 0 || vcu_on() != 0 {
+    let (flags, gear) = if input.gears_bound == 0 || state.car_missing || state.vcu_enabled != 0 {
         (flags, gear)
     } else {
         let actions = std::array::from_fn(|k| {
             let bit = 1 << k;
             (input.gears_bound & bit != 0).then_some(if input.gears_held & bit != 0 { 1.0 } else { 0.0 })
         });
-        // The gear in use the last sensor data reported: the drive state's +0x54c (car +0x4b0, its +8).
-        let state = mem.u32(car + 0x4b0 + 8);
-        let in_use = match held.filter(|t| t.car.drive.image.state == state) {
-            Some(t) => t.car.drive.typed.borrow().state.gear,
-            None => mem.u32(state + 0x54c),
-        };
-        ngp_direct_gears(flags, gear, actions, in_use)
+        // The gear in use the last sensor data reported.
+        ngp_direct_gears(flags, gear, actions, state.gear_in_use)
     };
     Raw {
         flags,
