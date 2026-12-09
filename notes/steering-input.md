@@ -55,8 +55,12 @@ Two layers, both ours, both on the input side:
    `--stick-steering RISE,FALL,CURVE` and `--key-steering RISE,FALL` (the launcher's `[steering]`), so replays carry
    them; without the flags the grid is the 1.02's, so older replays run as they did.
 
-- Full lock stays at the end of the stick's travel at every speed (unlike RBR's stick fade, which cuts it to half by
-  27 m/s): hairpins and big slides at speed need it.
+- Full lock stays at the end of the stick's travel at every speed by default (`stick_fade = 0 %`), with an optional
+  speed fade (`stick_fade` 0–95 %, `stick_fade_speed` 30–350 km/h, `stick_slip_angle` 1–90°): when enabled, straight
+  driving scales steering output by `speed_scale` up to `stick_fade` at `stick_fade_speed`, while `notify_a_slip_angle`
+  drops the effective fade speed linearly to `0` by `stick_slip_angle` degrees of car slip (retaining 100 % deflection
+  in a slide). `--stick-steering` accepts both `RISE,FALL,CURVE` (older replays) and
+  `RISE,FALL,CURVE,FADE,FADE_SPEED,SLIP_ANGLE`.
 - The grid itself (a profile's, the INI's) is not changed: ours sits beside it in the filter, so the profile's words
   and `Grid::from_profile` stay the 1.02's.
 - Defaults (ours, to tune by driving): stick dead zone 5 %, saturation 95 %, rise 3.0/s, fall 5.0/s (0.33 s to full
