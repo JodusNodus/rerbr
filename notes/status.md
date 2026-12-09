@@ -121,6 +121,10 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 
 ## Decisions
 
+- 2026-12-09 (user): rustyAC (`~/Projects/rustyAC`, a Rust port of Assetto Corsa 1.16's `acs.exe`) is a reference only:
+  read it for what AC does with a car's data, and run its tools beside ours to compare, but port no code from it into
+  ReRBR (its GPL files are translated from Kunos' binary). Its MIT OR Apache-2.0 parts keep their existing use
+  (`rbr-ac-cars`'s `acd` key, credited).
 - 2026-12-09: the physics' signal emits (`CMultiSignal1::Emit` calls by address) are typed events
   (`crates/rbr-step/src/events.rs`, one `Host::event` method): each port call site stores a plain payload into the
   runner's `Watch` captures, which every `Runner::take_*` drains unchanged. Empty emits are `ran_direct` only;
