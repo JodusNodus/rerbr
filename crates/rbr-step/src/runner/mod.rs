@@ -98,7 +98,7 @@ const SLOT_CACHE: usize = 1024;
 fn tyre_term(host: &dyn Host, mem: &Mem, scratch: u32, dt: f32) -> Option<f32> {
     use rbr_physics::tyre::layout::{sig, DEF, DEF_CARCASS_RADIUS, DEF_TREAD_DEPTH};
     // The tyre's words as the step left them (the held tyre's while the step holds it); the def's are the image's.
-    let (flag, hub, depth) = crate::tyre::read_tyre(host, scratch, |t| {
+    let (flag, hub, depth) = rbr_physics::tyre::layout::car::read(&host.typed(), scratch, |t| {
         (t.scratch.signal[sig::FLAG], t.scratch.hub_height, t.state.penetration_depth)
     });
     if flag == 0 {

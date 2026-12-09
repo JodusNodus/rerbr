@@ -20,7 +20,6 @@ pub mod rigid_body;
 pub mod runner;
 mod stage;
 pub mod timekeeper;
-pub mod tyre;
 pub mod vcu;
 pub mod wheel;
 
@@ -374,7 +373,7 @@ pub(crate) mod tests {
             ("engine_driveline", 10),
             ("entities", 63),
             ("game_log", 1),
-            ("ngp", 19),
+            ("ngp", 13),
             ("ntweak", 4),
             ("physics_core", 18),
             ("rigid-body", 37),
