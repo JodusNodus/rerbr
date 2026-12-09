@@ -26,7 +26,6 @@ pub mod vcu;
 pub mod wheel;
 
 use rbr_physics::mem::Mem;
-use rbr_physics::physics_core::layout::SignalHost;
 
 /// The registers and the stack arguments at a function's entry (the words after the return address).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -141,9 +140,6 @@ pub trait Host {
     fn with_image(&self, _run: &mut dyn FnMut(&mut Mem) -> Option<u32>) -> Option<u32> {
         unimplemented!("a test host has no image")
     }
-    /// A damper-signal emit (`CSpringDamper::ResetOutputs`): the strut and the payload the reset emitted. The pure
-    /// host keeps the typed payload for the game, which reads it instead of the signal manager's words.
-    fn emit_damper(&self, _strut: u32, _signal: rbr_physics::spring_damper::DamperSignal) {}
     /// A physics signal as a typed event, instead of a call by address: the runner stores it for the host to take
     /// after the step. The default drops it.
     fn event(&self, _event: events::Event) {}
@@ -219,96 +215,6 @@ pub(crate) fn aligned_frame(esp: u32) -> u32 {
     esp.wrapping_sub(4) & !0xf
 }
 
-/// The `CMultiSignal1::Emit` instances, which differ only in their function name (the `%s` of their two log lines):
-/// `(emit, name)`.
-const EMIT_NAMES: [(u32, u32); 14] = [
-    (0x48cd90, 0x72f948), // CSigCarControl
-    (0x4a0390, 0x730b68), // CSigCheckPointTime
-    (0x4e4490, 0x737f70), // CSigCarBrakeWallPenetration
-    (0x4e8cb0, 0x738a40), // CSigMrRCarInit
-    (0x4ef350, 0x739188), // CSigCarDamageHandlerInit
-    (0x506f20, 0x73a238), // CSigMrRCarGearChange
-    (0x50ef50, 0x73b778), // CSigEngineNoise
-    (0x51f580, 0x73d3c0), // CSigDetachFromParent
-    (0x51f700, 0x73d4b0), // CSigMrRBodyState
-    (0x51f7c0, 0x73d528), // CSigMrRBodyEvent
-    (0x523010, 0x73e8b0), // CIncarShake
-    (0x52be70, 0x73fb80), // CSolid's damping collision
-    (0x534f80, 0x740bf8), // CSigTyreNoise
-    (0x53d0d0, 0x742a70), // CSigTireParticles
-];
-
-/// The function name the emit at `emit` logs with.
-pub(crate) const fn emit_name(emit: u32) -> u32 {
-    let mut k = 0;
-    while EMIT_NAMES[k].0 != emit {
-        k += 1;
-    }
-    EMIT_NAMES[k].1
-}
-
-/// The recursion's log line of a `CMultiSignal1::Emit` (`E01Log(6, 0, fmt, name)`). The count's (`E01Log(7, 0, ...)`)
-/// is followed by `int3`: the bindings decline that path ([`decline_emit_trap`]).
-const MSG_RECURSIVE: u32 = 0x730358;
-
-/// Declines a `CMultiSignal1::Emit` on the signal at `signal` whose count is out of range: the original logs, then
-/// traps (`physics_core::layout::emit_traps`).
-pub(crate) fn decline_emit_trap(mem: &Mem, signal: u32) -> Result<(), Decline> {
-    if rbr_physics::physics_core::layout::emit_traps(mem, signal) {
-        return Err(Decline::Unsupported("the emit's count is out of range (the original logs, then traps at int3)"));
-    }
-    Ok(())
-}
-
-/// The connections of the `CMultiSignal1` instance named `.1` (see [`emit_name`]), invoked through the host: `Invoke`
-/// is vtable slot 1, thiscall on the connection with the signal; the recursion's log is an `E01Log` host call.
-pub(crate) struct SignalCallees<'a>(pub &'a dyn Host, pub u32);
-
-impl SignalHost for SignalCallees<'_> {
-    fn invoke(&mut self, mem: &mut Mem, conn: u32, sig: u32) {
-        let target = mem.u32(mem.u32(conn) + 4);
-        self.0.call(target, conn, &[sig]);
-    }
-
-    fn log_recursive(&mut self) {
-        self.0.call(engine_driveline::E01LOG, 0, &[6, 0, MSG_RECURSIVE, self.1]);
-    }
-
-    fn log_range(&mut self, _count: u32) {
-        unreachable!("the original traps after the count's log")
-    }
-}
-
-/// [`SignalCallees`] with the calls at the original's stack: each `Invoke` and the recursion's log are entered at `sp`,
-/// the return slot of the emit's own call to them (four pushes and the argument below the entry).
-pub(crate) struct SignalCalleesAt<'a> {
-    pub host: &'a dyn Host,
-    pub sp: u32,
-    pub name: u32,
-}
-
-impl SignalHost for SignalCalleesAt<'_> {
-    fn invoke(&mut self, mem: &mut Mem, conn: u32, sig: u32) {
-        let target = mem.u32(mem.u32(conn) + 4);
-        self.host.call_at(self.sp, target, conn, &[sig]);
-    }
-
-    fn log_recursive(&mut self) {
-        self.log_recursive_eax();
-    }
-
-    fn log_range(&mut self, _count: u32) {
-        unreachable!("the binding declines a count out of range (the original traps)")
-    }
-}
-
-impl SignalCalleesAt<'_> {
-    /// [`SignalHost::log_recursive`], eax after it.
-    pub(crate) fn log_recursive_eax(&self) -> u32 {
-        self.host.call_at(self.sp, engine_driveline::E01LOG, 0, &[6, 0, MSG_RECURSIVE, self.name]).eax
-    }
-}
-
 /// A binding's view of the game: its memory and the original callees.
 pub struct Ctx<'a> {
     pub mem: Mem,
@@ -344,14 +250,12 @@ pub fn bindings() -> impl Iterator<Item = &'static Binding> {
         .iter()
         .chain(&car_body::BINDINGS)
         .chain(&collision::BINDINGS)
-        .chain(&tyre::BINDINGS)
         .chain(&engine_driveline::BINDINGS)
         .chain(&wheel::BINDINGS)
         .chain(&rigid_body::BINDINGS)
         .chain(&entities::BINDINGS)
         .chain(&ntweak::BINDINGS)
         .chain(&physics_core::BINDINGS)
-        .chain(&timekeeper::BINDINGS)
         .chain(&ngp::BINDINGS)
         .chain(&game_log::BINDINGS)
 }
@@ -477,19 +381,17 @@ pub(crate) mod tests {
             *counts.entry(binding.subsystem).or_insert(0) += 1;
         }
         let expected = [
-            ("car_body", 50),
-            ("collision", 34),
-            ("engine_driveline", 12),
-            ("entities", 64),
+            ("car_body", 37),
+            ("collision", 33),
+            ("engine_driveline", 10),
+            ("entities", 63),
             ("game_log", 1),
             ("ngp", 21),
             ("ntweak", 4),
             ("physics_core", 18),
-            ("rigid-body", 40),
-            ("timing", 2),
-            ("tyre", 2),
+            ("rigid-body", 37),
             ("vcu", 1),
-            ("wheel", 13),
+            ("wheel", 12),
         ];
         assert_eq!(counts.into_iter().collect::<Vec<_>>(), expected);
     }

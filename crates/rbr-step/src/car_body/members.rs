@@ -296,14 +296,6 @@ pub(super) fn car_vf_d8x(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     crate::collision::body_vf_d8(ctx, r)
 }
 
-/// thiscall `(sig)`, `ret 4`: the load's init emits (the damage handler's init, 0x4ef350; the car's init
-/// `UpdateMrr` emits, 0x4e8cb0), both with no host consumer. An empty emit leaves nothing a later read sees.
-pub(super) fn emit_init<const EMIT: u32>(ctx: &mut Ctx, _r: &Regs) -> Result<Return, Decline> {
-    let _ = EMIT;
-    ctx.host.ran_direct();
-    Ok(Return::void(0, 4))
-}
-
 /// thiscall `(flags)`, `ret 4`: `CCarLightSystem::Attach` (0x4f1e00), the flag block stored and its seven words set
 /// (`layout::attach_lights`). Leaves eax 1.
 pub(super) fn light_attach(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {

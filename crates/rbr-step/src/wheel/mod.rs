@@ -27,7 +27,6 @@ mod step;
 mod tuning;
 
 use crate::entities::Op;
-use crate::runner::TYRE_PARTICLES_EMIT;
 pub use step::wheel_step;
 use step::{finish, update_strut};
 pub(crate) use tuning::{probe_tuning_mem, step_slip, tag_blend};
@@ -53,7 +52,7 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("wheel", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 13] = [
+pub static BINDINGS: [Binding; 12] = [
     bind(E43VF5C, "CWheel::E43Vf5C", forward_to_car_and_clear),
     bind(E43VF58, "CWheel::E43Vf58", hook),
     bind(COPY_CF30, "E51Wheel::CopyCF30", copy_cf30),
@@ -61,11 +60,6 @@ pub static BINDINGS: [Binding; 13] = [
     bind(M3D1C0, "E51Wheel::M3D1C0", new_sub_object),
     bind(M3DD30, "E51Wheel::M3DD30", wheel_step),
     bind(VF28, "CWheel::Vf28", finish),
-    bind(
-        TYRE_PARTICLES_EMIT,
-        "CMultiSignal1<CSigTireParticles>::Emit",
-        crate::tyre::signal_emit::<TYRE_PARTICLES_EMIT>,
-    ),
     bind(E43VF20, "CWheel::E43Vf20", clear_and_forward),
     bind(E43VF6C, "CWheel::E43Vf6C", forward_vf6c),
     bind(M3D030, "E51Wheel::M3D030", update_strut),

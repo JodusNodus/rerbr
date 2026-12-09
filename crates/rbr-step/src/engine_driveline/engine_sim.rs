@@ -5,7 +5,7 @@ use rbr_physics::engine_driveline::{engine, layout};
 use rbr_physics::mem::Mem;
 
 use super::engine_tuning;
-use super::{f, on_engine, E01LOG, FLOOR_S32_FORMAT, SIGNALS, WALKER};
+use super::{f, on_engine, E01LOG, FLOOR_S32_FORMAT, WALKER};
 use crate::entities::Op;
 use crate::{Ctx, Decline, Host, Regs, Return};
 

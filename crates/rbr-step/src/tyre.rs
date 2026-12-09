@@ -22,16 +22,7 @@ use rbr_physics::tyre::tyres::{Tyre, TyreId};
 use rbr_physics::wheel::layout::slot as wheel_slot;
 
 use crate::ngp::{at, data_f32, SETTINGS};
-use crate::{Binding, Ctx, Decline, Host, Regs, Return};
-
-const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
-    crate::bind("tyre", addr, name, run)
-}
-
-pub static BINDINGS: [Binding; 2] = [
-    bind(0x534f80, "CMultiSignal1<CSigTyreNoise>::Emit", signal_emit::<0x534f80>),
-    bind(0x535890, "CScratch::EmitNoise", emit_noise),
-];
+use crate::{Ctx, Decline, Host, Regs, Return};
 
 fn f(bits: u32) -> f32 {
     f32::from_bits(bits)
@@ -99,20 +90,6 @@ pub(crate) fn step_in(host: &dyn Host, mem: &mut Mem, scratch: u32, stack: &[u32
     };
     layout::store_step(mem, &ptrs, &out);
     Ok(())
-}
-
-/// thiscall `(sig)`: the tyre-noise emit, dead after the wheel step's conversion (no run reaches it).
-/// Counted only.
-pub(crate) fn signal_emit<const EMIT: u32>(ctx: &mut Ctx, _r: &Regs) -> Result<Return, Decline> {
-    let _ = EMIT;
-    ctx.host.ran_direct();
-    Ok(Return::void(0, 4))
-}
-
-/// thiscall: `CScratch::EmitNoise`, dead after the wheel step's conversion (no run reaches it): counted only.
-fn emit_noise(ctx: &mut Ctx, _r: &Regs) -> Result<Return, Decline> {
-    ctx.host.ran_direct();
-    Ok(Return::void(0, 0))
 }
 
 // NGP's thermal words and wrapper steps: the heat

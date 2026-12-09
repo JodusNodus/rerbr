@@ -12,21 +12,12 @@ use rbr_physics::entities::layout;
 use rbr_physics::entities::store::HingeStore;
 use rbr_physics::math::vec::Vec4;
 use rbr_physics::mem::Mem;
-use rbr_physics::physics_core::{self, layout::SignalHost};
 
 use super::{entity_slots, BODY_COMPOSE, TO_QUAT, VF81X, XFORM_8130};
-use crate::engine_driveline::E01LOG;
 use crate::enter;
 use crate::entities::Op;
 use crate::rigid_body::{held_solids, on_solids, with_solids, E43VF64, E43VF6C};
 use crate::{aligned_frame, Ctx, Decline, Host, Regs, Return};
-
-/// The state signal's slot count (`CMultiSignal1` has 32 slots).
-const SIGNAL_SLOTS: u32 = 0x20;
-/// The state emit's messages (the recursion and the range log's text, and the function's name).
-const MSG_RECURSIVE: u32 = 0x730358;
-const MSG_RANGE: u32 = 0x73032c;
-const MSG_NAME: u32 = 0x73d4b0;
 
 /// The entry esp of a call at `sp` to one of the hinged body's own functions, taken as a plain call from the hinged
 /// body `body`'s code, counted as a run ([`Host::ran_direct`]). On a held body ([`Host::call_in_place`] before) none of
@@ -100,51 +91,6 @@ pub(super) fn sim_f950_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let mut calls = F950Host { mem: ctx.mem.clone(), host: ctx.host, frame };
     let eax = on_solids(ctx, |s| layout::hinge_advance_at(s, r.ecx, dt, frame - 0x30, &mut calls));
     Ok(Return::void(eax, 4))
-}
-
-/// The state emit's connections and messages, through the host. `eax` is what the original leaves: the last call's eax
-/// (an invoke's, or a log's), 0 when nothing was called.
-struct StateEmit<'a> {
-    host: &'a dyn Host,
-    sp: u32,
-    eax: u32,
-}
-
-impl SignalHost for StateEmit<'_> {
-    /// `Invoke(sig)`: vtable slot 1 of the connection, thiscall, entered 24 bytes below the emit's entry esp.
-    fn invoke(&mut self, mem: &mut Mem, conn: u32, sig: u32) {
-        let slot = mem.u32(mem.u32(conn) + 4);
-        self.eax = self.host.call_at(self.sp, slot, conn, &[sig]).eax;
-    }
-
-    /// `E01Log(6, 0, ...)` (cdecl): an emission while the signal is emitting.
-    fn log_recursive(&mut self) {
-        let args = [6, 0, MSG_RECURSIVE, MSG_NAME];
-        self.eax = self.host.call_at(self.sp, E01LOG, 0, &args).eax;
-    }
-
-    /// `E01Log(7, 0, ...)`: the count is out of range. The binding declines first (the original traps after the log).
-    fn log_range(&mut self, count: u32) {
-        let args = [7, 0, MSG_RANGE, MSG_NAME, count];
-        self.eax = self.host.call_at(self.sp, E01LOG, 0, &args).eax;
-    }
-}
-
-/// thiscall `(sig)`: `CMultiSignal1<const CSigMrRBodyState&>::Emit` (0x51f700), the physics core's emit (see
-/// `rbr_physics::physics_core::layout::emit`). The count's range is checked first: the original logs and traps, which the
-/// binding leaves to the original.
-pub(super) fn state_emit_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let signal = r.ecx;
-    let count_at = physics_core::layout::signal_count_at(&ctx.mem, signal);
-    if count_at != 0
-        && physics_core::layout::signal_guard(&ctx.mem, signal) == 0
-        && ctx.mem.u32(count_at) >= SIGNAL_SLOTS
-    {
-        return Err(Decline::Unsupported("the signal's slot count is out of range (the original traps)"));
-    }
-    let mut emit = StateEmit { host: ctx.host, sp: r.esp - 24, eax: 0 };
-    physics_core::layout::emit(&mut ctx.mem, &mut emit, signal, r.stack[0]);
-    Ok(Return::void(emit.eax, 4))
 }
 
 /// `CHingedRigidBody::SimC960` (0x51c960), the rotation block from the hinge angle. Its eax is the sine and cosine's

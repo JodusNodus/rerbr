@@ -24,19 +24,6 @@ pub(crate) fn clear_lanes(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(0, 0))
 }
 
-/// thiscall `(sig)`: `E41EngineNoiseSignal::Emit` (0x50ef50), with no host consumer. The binding is dead (no run
-/// reaches it): counted only.
-pub(super) fn emit_noise(ctx: &mut Ctx, _r: &Regs) -> Result<Return, Decline> {
-    ctx.host.ran_direct();
-    Ok(Return::void(0, 4))
-}
-
-/// thiscall `(sig)`: the gear-change signal's emit (0x506f20), with no host consumer. The binding is dead.
-pub(super) fn emit_gear_change(ctx: &mut Ctx, _r: &Regs) -> Result<Return, Decline> {
-    ctx.host.ran_direct();
-    Ok(Return::void(0, 4))
-}
-
 // CDrive setters and getters.
 
 /// `CDrive::Set4820`'s body (0x504820) on the drive's store: the clutch slip into its lanes. Also the VCU's direct call.

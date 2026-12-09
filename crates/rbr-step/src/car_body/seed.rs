@@ -156,11 +156,8 @@ impl SetupCalls for Seeded<'_> {
     }
 }
 
-/// `CMultiSignal1<const CSigMrRCarInit&>::Emit` (0x4e8cb0): the replay manager records the car (not physics).
-pub(super) const EMIT_CAR_INIT: u32 = 0x4E8CB0;
-/// `UpdateMrr`'s locals below its return address: the seed block `UpdateSeed` takes (0x20 bytes) and the emit's pair.
+/// `UpdateMrr`'s locals below its return address: the seed block `UpdateSeed` takes (0x20 bytes).
 const MRR_BLOCK: u32 = 0x20;
-const MRR_PAIR: u32 = 0x28;
 
 /// thiscall `(seed)`, `ret 4`: `CCar::UpdateA720`, the setups into the car's definitions, then `UpdateMrr`.
 pub(super) fn update_a720(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
@@ -171,12 +168,9 @@ pub(super) fn update_a720(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(0, 4))
 }
 
-/// The calls `UpdateMrr` makes (`wire_damage.rs`): the original's, and the emit with its pair where the original's frame
-/// has it.
+/// The calls `UpdateMrr` makes (`wire_damage.rs`): the original's, and the dropped car-init emit.
 struct Mrr<'a> {
-    mem: Mem,
     host: &'a dyn Host,
-    pair: u32,
 }
 
 impl WiringCalls for Mrr<'_> {
@@ -196,6 +190,6 @@ impl WiringCalls for Mrr<'_> {
 fn wire_damage_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32) {
     let esp = enter(host, mem, sp, &[]);
     let frame = Frame::new(host, esp);
-    let mut calls = Mrr { mem: mem.clone(), host: &frame, pair: esp - MRR_PAIR };
+    let mut calls = Mrr { host: &frame };
     wiring::wire_damage(&mut calls, mem, car, esp - MRR_BLOCK);
 }

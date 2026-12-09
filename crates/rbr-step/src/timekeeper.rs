@@ -10,33 +10,10 @@
 
 pub mod layout;
 
+use crate::Host;
 use rbr_gameplay::timing::{Checkpoint, CheckpointKind};
-use crate::{Binding, Ctx, Decline, Host, Regs, Return};
 use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::layout::typed::slot;
-
-/// `CMultiSignal1<const CSigCheckPointTime&>::Emit` (thiscall, the payload's address on the stack).
-const EMIT: u32 = 0x4a0390;
-/// `CSignalManager::CMultiSignal1<const CSigCarControl&>::Emit`, the same template.
-const CONTROL_EMIT: u32 = 0x48cd90;
-
-const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
-    crate::bind("timing", addr, name, run)
-}
-
-pub static BINDINGS: [Binding; 2] = [
-    bind(EMIT, "CMultiSignal1<CSigCheckPointTime>::Emit", emit_at::<EMIT>),
-    bind(CONTROL_EMIT, "CMultiSignal1<CSigCarControl>::Emit", emit_at::<CONTROL_EMIT>),
-];
-
-/// thiscall `(payload*)`, `ret 4`: the checkpoint and control emits, both with no host consumer. An empty emit
-/// leaves nothing a later read sees: counted only.
-fn emit_at<const EMIT: u32>(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let _ = EMIT;
-    let _ = r;
-    ctx.host.ran_direct();
-    Ok(Return::void(0, 4))
-}
 
 /// `CTimeKeeper::Record` (0x4a0540) on `keeper` with `f8` and the clock `timer`: the card's update and the
 /// checkpoint emit, its payload at `payload_at`. The caller counts the run. The call's words are not written: none

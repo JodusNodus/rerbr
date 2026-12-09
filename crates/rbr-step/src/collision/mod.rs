@@ -22,7 +22,7 @@ pub(crate) use bodies::{
 };
 use bodies::{body_vf11c, body_vf40, body_vf_cc, lookup_twin, state_unka44};
 pub(crate) use bodies::{notify_filtered_at, reset_state_at, unlink_at};
-use brake_wall::{brake_wall_emit, brake_wall_vf_e8, brake_wall_vf_f0, raycast_entry, wall_vf_cc};
+use brake_wall::{brake_wall_vf_e8, brake_wall_vf_f0, raycast_entry, wall_vf_cc};
 use contacts::{body_vf_d0, body_vf_dc};
 pub(crate) use contacts::{body_vf_d8, body_vf_e8, body_vf_f4};
 use edge::edge_edge;
@@ -52,12 +52,11 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("collision", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 34] = [
+pub static BINDINGS: [Binding; 33] = [
     bind(0x4f6740, "E38RayClear", ray_clear),
     bind(0x4f7090, "CColGrid::SyncGrid", grid_sync),
     bind(0x4fe810, "CCollisionSystem::Vf00", system_vf00),
     bind(0x4e4960, "CBrakeWallManager::RaycastEntry", raycast_entry),
-    bind(0x4e4490, "CMultiSignal1<CSigCarBrakeWallPenetration const &>::Emit", brake_wall_emit),
     bind(0x4e03b0, "CCellGrid::LookupTwin", lookup_twin),
     bind(0x4e1120, "CBody::Vf40", body_vf40),
     bind(0x4e1230, "CBody::VfCC", body_vf_cc),

@@ -3,7 +3,6 @@
 use crate::stage::on_stage;
 use rbr_physics::car_body::controls::ControlsCalls;
 use rbr_physics::car_body::drag::DragCalls;
-use rbr_physics::car_body::emit::Receive;
 use rbr_physics::car_body::forces::{self, ForcesCalls};
 use rbr_physics::car_body::retire::{self, RetireCheckCalls};
 use rbr_physics::car_body::step::{self, StepCalls, WallHit};
@@ -12,11 +11,8 @@ use rbr_physics::car_body::{self as car, layout};
 use rbr_physics::math::vec::{Vec3, Vec4};
 use rbr_physics::mem::Mem;
 
-use super::car_calls::{
-    car_calls, car_calls_at, Car, C, INDEX_LIMIT, SEND, SLOT_RECEIVE, STEP_ENGINE_NAME, STEP_ENGINE_SAMPLE,
-};
+use super::car_calls::{car_calls, car_calls_at, Car, C, SEND, STEP_ENGINE_NAME, STEP_ENGINE_SAMPLE};
 use super::{on_car, on_car_in, Frame};
-use crate::engine_driveline::{E01LOG, SIGNALS};
 use crate::enter;
 use crate::entities::{Op, REMOVE_EXCLUSION, SIM_FD00};
 use crate::events::Event;
@@ -59,37 +55,6 @@ impl<S: CarStore> ControlsCalls<S> for Car<'_> {
 
     fn snapshot(&mut self, _mem: &mut S, car: u32) {
         snapshot_at(self.host, &mut self.mem, 0, car);
-    }
-}
-
-/// thiscall `(signal)`, `ret 4`: the car's signal emits, all with no host consumer after the event conversion
-/// (their call sites are typed events or dropped). The bindings are dead: counted only.
-pub(super) fn emit<const NAME: u32>(ctx: &mut Ctx, _r: &Regs) -> Result<Return, Decline> {
-    let _ = NAME;
-    ctx.host.ran_direct();
-    Ok(Return::void(0, 4))
-}
-
-/// `E01Log`'s format for an emit while the emitter is emitting ("Recursive emission of %s\n").
-const RECURSIVE_EMISSION: u32 = 0x730358;
-
-/// The receivers' `Receive(signal)`: vtable slot 1 of each list node. The busy emitter's log enters where the original's
-/// four pushes put it (`log_sp`).
-struct Receivers<'a> {
-    mem: Mem,
-    host: &'a dyn Host,
-    log_sp: u32,
-    name: u32,
-}
-
-impl Receive for Receivers<'_> {
-    fn receive(&mut self, node: u32, signal: u32) {
-        let target = self.mem.u32(self.mem.u32(node) + SLOT_RECEIVE);
-        self.host.call(target, node, &[signal]);
-    }
-
-    fn log_recursive(&mut self) {
-        self.host.call_at(self.log_sp, E01LOG, 0, &[6, 0, RECURSIVE_EMISSION, self.name]);
     }
 }
 
@@ -178,10 +143,8 @@ pub(super) fn apply_forces(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 }
 
 /// The offsets of `Vf6cx`'s buffers in the scratch: the 28-byte brake-wall buffer (`BUF`), which the checkpoint
-/// emit reuses for its payload, and a signal payload (`PAYLOAD`: the emit takes its address, and the words follow
-/// it at +4).
+/// emit reused for its payload.
 const BUF: u32 = 0x80;
-const PAYLOAD: u32 = 0xB0;
 
 /// The globals and callees `Vf6cx` takes from the original (its asm's pushes are the host call's words, in order).
 const RAYCAST: u32 = 0x4E4960;
@@ -189,12 +152,6 @@ const RAYCAST_MANAGER: u32 = 0x7C63C8;
 const SLOT_S90: u32 = 0x90;
 const BODY_STEP_BIG: u32 = 0x522100;
 const TIMEKEEPER: u32 = 0x40;
-const EMIT_POSITION: u32 = 0x4E8B30;
-const EMIT_MRR: u32 = 0x4E8BF0;
-/// The emitters' offsets on the signal global (the asm's `add ecx, ...`).
-const POSITION_EMITTER: u32 = 0xE220;
-const MRR_EMITTER: u32 = 0xE650;
-const BRAKE_WALL_EMITTER: u32 = 0xA780;
 
 impl Car<'_> {
     /// Writes the bytes at `at`.
@@ -209,17 +166,6 @@ impl Car<'_> {
         for (k, byte) in out.iter_mut().enumerate() {
             *byte = self.mem.u8(at + k as u32);
         }
-    }
-
-    /// The payload's words at the emitter's pointer: the asm writes them from `P + 4`, and the pointer is `P`.
-    fn payload(&mut self, words: &[u32]) -> u32 {
-        let at = self.scratch + PAYLOAD;
-        // Word 0 is the emitter's pointer slot: not written.
-        crate::fill_residue(&mut self.mem, at, 1);
-        for (k, word) in words.iter().enumerate() {
-            self.mem.set_u32(at + 4 + 4 * k as u32, *word);
-        }
-        at
     }
 }
 

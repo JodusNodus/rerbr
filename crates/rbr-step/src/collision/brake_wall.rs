@@ -12,13 +12,6 @@ use crate::events::Event;
 use crate::rigid_body::solid_word;
 use crate::{Ctx, Decline, Host, Regs, Return};
 
-/// thiscall `(sig)`: the brake-wall penetration emit (0x4e4490), now a typed event at its call site. The binding is
-/// dead (no run reaches it): counted only.
-pub(super) fn brake_wall_emit(ctx: &mut Ctx, _r: &Regs) -> Result<Return, Decline> {
-    ctx.host.ran_direct();
-    Ok(Return::void(0, 4))
-}
-
 /// The original's call out of `E34WallVf::Raycast`: the penetration as a typed event. The buffer's flags word
 /// (+0x18) says whether the sweep is inside an emitting wall and whether it crossed an edge.
 struct WallRaycast<'a> {

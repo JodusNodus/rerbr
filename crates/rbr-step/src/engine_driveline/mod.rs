@@ -29,16 +29,13 @@ pub(crate) use engine_output::{engine_wrapper, starter_binding, starter_step, EN
 use engine_sim::{drive_setup, link_worker, set_options};
 pub(crate) use engine_sim::{engine_pedal, engine_running, engine_step};
 pub(crate) use inputs::{clear_lanes, clutch_slip};
-use inputs::{drive_reset_part, emit_gear_change, emit_noise, mgr_b_entry, mgr_b_field_at, mgr_b_word8, nop_ret4};
+use inputs::{drive_reset_part, mgr_b_entry, mgr_b_field_at, mgr_b_word8, nop_ret4};
 pub(crate) use workers::clutch_torque;
 pub(crate) use workers::step_drive;
 use workers::wheel_worker;
 
-/// `CMultiSignal1<const CSigMrRCarGearChange&>::Emit` (thiscall, the payload's address).
-pub const EMIT_GEAR_CHANGE: u32 = 0x506f20;
-/// The signal manager (`[0x893600]`) and its gear-change slot.
+/// The signal manager (`[0x893600]`).
 pub const SIGNALS: u32 = 0x893600;
-pub const GEAR_CHANGE_SLOT: u32 = 0xea80;
 /// The car forwarder `CCar::Fwd18E20` (0x4e6650, thiscall: `dt` and the shaft speed on the stack, st0).
 const FWD18E20: u32 = 0x4e6650;
 pub(crate) const E01LOG: u32 = 0x43c8e0; // E01Log (cdecl)
@@ -48,16 +45,14 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("engine_driveline", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 12] = [
+pub static BINDINGS: [Binding; 10] = [
     bind(0x501fa0, "E39_MgrB_Word8", mgr_b_word8),
     bind(0x501fb0, "E39_MgrB_Entry", mgr_b_entry),
     bind(0x502060, "E39_MgrB_FieldAt", mgr_b_field_at),
     bind(0x502c00, "E39_ClearLanes", clear_lanes),
     bind(0x504510, "CDrive::Set4510", drive_reset_part),
-    bind(0x506f20, "CSigMrRCarGearChange emit", emit_gear_change),
     bind(0x509bc0, "CDrive::M9BC0", wheel_worker),
     bind(0x50d310, "CEngine::Set48", set_options),
-    bind(0x50ef50, "E41EngineNoiseSignal::Emit", emit_noise),
     bind(0x508770, "CDrive::M8770", drive_setup),
     bind(0x503ab0, "E39_Link3AB0", link_worker),
     bind(0x50d300, "E41Plain::NopD300", nop_ret4),

@@ -134,14 +134,6 @@ pub(super) fn clamp_velocity_along(ctx: &mut Ctx, r: &Regs) -> Result<Return, De
     Ok(Return::void(eax, 16))
 }
 
-/// thiscall `(event*)`: the body's emit instances (damping, state, detach, body event), all with no host consumer
-/// after round 1 (their call sites are typed events or dropped). The bindings are dead: counted only.
-pub(super) fn damping_emit<const EMIT: u32>(ctx: &mut Ctx, _r: &Regs) -> Result<Return, Decline> {
-    let _ = EMIT;
-    ctx.host.ran_direct();
-    Ok(Return::void(0, 4))
-}
-
 /// cdecl `(outer)`, eax: the definition block, or 0 when the allocation fails (the constructor is not run then).
 pub(super) fn new_def(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let eax = layout::new_def(&mut ctx.mem, r.stack[0], &mut Original(ctx.host));

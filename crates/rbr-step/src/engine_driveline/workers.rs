@@ -5,7 +5,7 @@ use rbr_physics::engine_driveline::drive_worker::{FreeWheelHost, GearHost, MatIn
 use rbr_physics::engine_driveline::{drive_worker, layout, mat4};
 use rbr_physics::mem::Mem;
 
-use super::{f, on_drive, EMIT_GEAR_CHANGE, FWD18E20, GEAR_CHANGE_SLOT, SIGNALS};
+use super::{f, on_drive, FWD18E20};
 use crate::{Ctx, Decline, Host, Regs, Return};
 
 /// Runs a typed drive-worker port on the worker of the drive at `this` ([`on_drive`]): loads its view, runs the port,

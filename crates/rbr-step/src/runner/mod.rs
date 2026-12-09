@@ -47,7 +47,7 @@ pub use image::{app_state, clock, set_app_state, time_keeper, CAR_BYTES, CAR_PTR
 pub use playback::{step, Playback, SENTINEL};
 pub(crate) use stand_in::is_ret;
 pub use stand_in::{stand_in, StandIn};
-pub(crate) use watch::{Watch, OUTSIDE_ASSISTANCE_EMIT, TYRE_PARTICLES_EMIT, WATCHED};
+pub(crate) use watch::Watch;
 pub use watch::{PARTICLE_EVENT_BYTES, TYRE_PARTICLES_BYTES};
 
 /// The return address a host call leaves in its callee's slot; never mapped (`CALL_RET` in the retired `rust_step.py`).
@@ -248,7 +248,7 @@ impl Runner {
             stack_words: bound()
                 .iter()
                 .map(|b| {
-                    let host_only = b.addr == TYRE_STEP || WATCHED.contains(&b.addr);
+                    let host_only = b.addr == TYRE_STEP;
                     Cell::new(if host_only { NOT_DIRECT } else { UNSEEN })
                 })
                 .collect(),
@@ -514,7 +514,7 @@ impl Runner {
             let payload = crate::spring_damper::on_strut_in(self, &mut mem, strut, |s, id| {
                 rbr_physics::spring_damper::strut::reset_outputs(s, id)
             });
-            self.emit_damper(strut, payload);
+            self.captures.push_damper(strut, payload);
         }
         self.give_back(mem);
         self.held_changed();
@@ -563,9 +563,6 @@ impl Runner {
         let _run = RunGuard::new(&self.run_depth);
         self.entered.set(self.entered.get() + 1);
         self.raw.u32s_into(regs.esp + 4, &mut regs.stack);
-        if WATCHED.contains(&addr) {
-            self.captures.watch(&self.raw, addr, &regs, self.keep_tyre_particles);
-        }
         match self.slot_of(crate::ngp::file_at(self.ngp_base, addr)) {
             Some(slot) => self.run_bound(slot, addr, &regs, mem),
             None => {
@@ -691,9 +688,6 @@ impl Runner {
     /// [`Host::call_in_place`]: [`Runner::run_bound`] as [`Host::call_at`] enters it, but the call's words.
     #[inline(always)]
     fn run_in_place(&self, sp: u32, addr: u32, ecx: u32, args: &[u32]) -> Option<Called> {
-        if WATCHED.contains(&addr) {
-            return None;
-        }
         let slot = self.slot_of(crate::ngp::file_at(self.ngp_base, addr))?;
         let mut regs = self.call_regs(sp, ecx);
         self.raw.u32s_into(regs.esp + 4, &mut regs.stack);
@@ -979,10 +973,6 @@ impl std::fmt::Display for Stop {
 impl Host for Runner {
     fn entered(&self) -> u64 {
         self.entered.get()
-    }
-
-    fn emit_damper(&self, strut: u32, signal: rbr_physics::spring_damper::DamperSignal) {
-        self.captures.push_damper(strut, signal);
     }
 
     fn event(&self, event: crate::events::Event) {

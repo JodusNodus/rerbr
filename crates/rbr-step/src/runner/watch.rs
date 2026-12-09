@@ -1,75 +1,16 @@
-//! The watched emits' capture: at each watched emit's entry ([`WATCHED`]) the payload or count the host takes after
-//! the step is kept. [`Watch`] holds the kept payloads; the tyre-particle ones only with `keep` (the live viewer's
-//! particles; off in every check). The damper-signal payloads arrive through the host's `emit_damper`, not an emit.
+//! The event capture: each typed event ([`crate::events::Event`]) the physics emits is kept here for the host
+//! to take after the step. [`Watch`] holds the kept payloads; the tyre-particle ones only with `keep` (the live
+//! viewer's particles; off in every check).
 
 use std::cell::{Cell, RefCell};
 
-use rbr_physics::mem::Mem;
 use rbr_physics::spring_damper::DamperSignal;
 
-use crate::engine_driveline::SIGNALS;
-use crate::Regs;
-
-/// `CSigOutsideAssistance`'s emit, whose code [`Watch::take_outside_assistance`] gives the host.
-pub(crate) const OUTSIDE_ASSISTANCE_EMIT: u32 = 0x4e89b0;
-/// `CSigRetireCar`'s emit, whose code [`Watch::take_retire`] gives the host.
-const RETIRE_EMIT: u32 = 0x4e8770;
-/// `CMultiSignal1<CSigCarStandStill>::Emit` and `CMultiSignal1<CSigCarProblem>::Emit`, whose payloads
-/// [`Watch::take_hud_signals`] gives the host (the HUD's messages, `rbr_recording::dash`).
-const STAND_STILL_EMIT: u32 = 0x4e88f0;
-const CAR_PROBLEM_EMIT: u32 = 0x4e8a70;
-
-/// `CMultiSignal1<CSigTireParticles>::Emit` (0x53d0d0) on the tyre-particle signal, `[0x893600] + 0x4518` (the wheel
-/// step's emit, `rbr_physics::wheel::layout`), whose payloads [`Watch::take_tyre_particles`] gives the host. The same
-/// code emits `CSigSolidGeneralState`, on another signal.
-pub(crate) const TYRE_PARTICLES_EMIT: u32 = 0x53d0d0;
-const TYRE_PARTICLES_SIGNAL: u32 = 0x4518;
 /// The payload bytes kept (`rbr_recording::particles::PAYLOAD_BYTES`).
 pub const TYRE_PARTICLES_BYTES: usize = 0xb0;
-/// The other emits the particles take (with `keep`), each on its signal `[0x893600] + offset`:
-/// `(emit, signal offset, kind, payload bytes)`. `CMultiSignal1<CSigCarDamage>::Emit` with the handler's 0x40-byte
-/// record, the damping event of `CSolid::Emit` (0x52be70, 0x40 bytes) and `CSigEngineFire`'s float. The kinds are
-/// `rbr_recording::particles::Event`'s.
-const PARTICLE_EMITS: [(u32, u32, u32, usize); 3] =
-    [(0x4ef1d0, 0x9f20, 1, 0x40), (0x52be70, 0xadc8, 2, 0x40), (0x4ef290, 0xb840, 3, 4)];
 
 /// The bytes of a particle event's payload.
 pub const PARTICLE_EVENT_BYTES: usize = 0x40;
-/// `CMultiSignal1<CSigEngineFire>::Emit` (0x4ef290) on the engine-fire signal (`[0x893600] + 0xb840`), whose emits
-/// [`Watch::take_engine_fires`] counts for the host (the sound's fire). It is [`PARTICLE_EMITS`]' last row.
-const ENGINE_FIRE_EMIT: u32 = PARTICLE_EMITS[2].0;
-const ENGINE_FIRE_SIGNAL: u32 = PARTICLE_EMITS[2].1;
-/// `CMultiSignal1<CSigCarDamageSpeech>::Emit` (0x4ae0d0) on its signal (`[0x893600] + 0xcf48`), whose codes
-/// [`Watch::take_speech`] gives the host (the co-driver's damage calls). In the step only `E36DamageOps::RingStore`
-/// emits it, with 8 (the broken gear actuator); the ring's other steps send nothing.
-const SPEECH_EMIT: u32 = 0x4ae0d0;
-const SPEECH_SIGNAL: u32 = 0xcf48;
-
-/// `CMultiSignal1<CSigCarBrakeWallPenetration>::Emit` (0x4e4490) on its signal (`[0x893600] + 0xa780`), whose
-/// payload's flags word (+0x18) [`Watch::take_wall_emits`] gives the host: the rally school's `Checkpoint`
-/// (0x4991c0, through `E12_Cb::CbF10` 0x476f10) reads it. `E34WallVf::Raycast` emits only inside a segment whose index
-/// has bit 14, with flag bit 2 set (`rbr_physics::collision::wall::wall_raycast`); bit 1 is the latch, the car's sweep
-/// having crossed a wall edge (`brake_wall_vf_e8`).
-const BRAKE_WALL_EMIT: u32 = 0x4e4490;
-const BRAKE_WALL_SIGNAL: u32 = 0xa780;
-const BRAKE_WALL_FLAGS: u32 = 0x18;
-const EMITTING_WALL: u32 = 4;
-const CROSSED: u32 = 2;
-
-/// The emits [`Watch::watch`] keeps a payload or a count of.
-pub(crate) const WATCHED: [u32; 11] = [
-    OUTSIDE_ASSISTANCE_EMIT,
-    TYRE_PARTICLES_EMIT,
-    PARTICLE_EMITS[0].0,
-    PARTICLE_EMITS[1].0,
-    PARTICLE_EMITS[2].0,
-    ENGINE_FIRE_EMIT,
-    RETIRE_EMIT,
-    STAND_STILL_EMIT,
-    CAR_PROBLEM_EMIT,
-    BRAKE_WALL_EMIT,
-    SPEECH_EMIT,
-];
 
 /// The watched emits' kept payloads and counts, taken by the host after each step.
 #[derive(Default)]
@@ -105,52 +46,6 @@ pub(crate) struct Watch {
 }
 
 impl Watch {
-    /// The emits the host keeps a payload or a count of ([`WATCHED`]), at their entry. `keep` keeps the
-    /// tyre-particle payloads (the live viewer's particles; off in every check).
-    #[inline(never)]
-    pub(crate) fn watch(&self, mem: &Mem, addr: u32, regs: &Regs, keep: bool) {
-        if addr == OUTSIDE_ASSISTANCE_EMIT {
-            self.outside_assistance.set(Some(mem.u32(regs.stack[0])));
-        }
-        if keep && addr == TYRE_PARTICLES_EMIT && regs.ecx == mem.u32(SIGNALS).wrapping_add(TYRE_PARTICLES_SIGNAL) {
-            if let Some(bytes) = mem.try_read(regs.stack[0], TYRE_PARTICLES_BYTES) {
-                self.tyre_particles.borrow_mut().push(bytes.try_into().expect("the length read"));
-            }
-        }
-        if keep {
-            for &(emit, signal, kind, bytes) in &PARTICLE_EMITS {
-                if addr == emit && regs.ecx == mem.u32(SIGNALS).wrapping_add(signal) {
-                    if let Some(read) = mem.try_read(regs.stack[0], bytes) {
-                        let mut payload = [0; PARTICLE_EVENT_BYTES];
-                        payload[..bytes].copy_from_slice(&read);
-                        self.particle_events.borrow_mut().push((kind, payload));
-                    }
-                }
-            }
-        }
-        if addr == ENGINE_FIRE_EMIT && regs.ecx == mem.u32(SIGNALS).wrapping_add(ENGINE_FIRE_SIGNAL) {
-            self.engine_fires.set(self.engine_fires.get() + 1);
-        }
-        if addr == SPEECH_EMIT && regs.ecx == mem.u32(SIGNALS).wrapping_add(SPEECH_SIGNAL) {
-            self.speech.set(self.speech.get() | 1 << (mem.u32(regs.stack[0]) & 0x1f));
-        }
-        if addr == RETIRE_EMIT {
-            self.retire.set(Some(mem.u32(regs.stack[0])));
-        }
-        if addr == STAND_STILL_EMIT {
-            self.stand_still.set(Some([mem.u32(regs.stack[0]), mem.u32(regs.stack[0] + 4)]));
-        }
-        if addr == CAR_PROBLEM_EMIT {
-            self.car_problem.set(Some(mem.u32(regs.stack[0])));
-        }
-        if addr == BRAKE_WALL_EMIT && regs.ecx == mem.u32(SIGNALS).wrapping_add(BRAKE_WALL_SIGNAL) {
-            let flags = mem.u32(regs.stack[0] + BRAKE_WALL_FLAGS);
-            if flags & EMITTING_WALL != 0 {
-                (if flags & CROSSED != 0 { &self.wall_crossed } else { &self.wall_inside }).set(true);
-            }
-        }
-    }
-
     /// The tyre step's scratch and the term its `FillOutputs` folded into the tyre-noise block's word 1.
     pub(crate) fn push_tyre_term(&self, scratch: u32, term: Option<f32>) {
         self.tyre_terms.borrow_mut().push((scratch, term));
