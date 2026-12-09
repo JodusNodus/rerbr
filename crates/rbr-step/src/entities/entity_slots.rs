@@ -160,7 +160,7 @@ pub(super) fn entity_vf_d0(_ctx: &mut Ctx, _r: &Regs) -> Result<Return, Decline>
 /// the original pushes them (`VfD8` and `VfDC` with five arguments enter 40 bytes below the entry esp, `Vf114` with none
 /// enters 20 below).
 struct FlagDispatchAt<'a> {
-    mem: &'a Mem,
+    mem: &'a mut Mem,
     host: &'a dyn Host,
     this: u32,
     esp: u32,
@@ -205,13 +205,23 @@ impl FlagDispatch for FlagDispatchAt<'_> {
     }
 }
 
+/// `CEntity::E43VfD4` on `this` entered at `entry` with its seven words, as the binding runs it: the two gated
+/// dispatches on the entity. The words are staged where the call put them: the first two blocks are read by
+/// address.
+pub(crate) fn e43_vf_d4_at(host: &dyn Host, mem: &mut Mem, this: u32, entry: u32, args: [u32; 7]) -> u32 {
+    let at = entry + 4;
+    for (k, word) in args.into_iter().enumerate() {
+        mem.set_u32(at + 4 * k as u32, word);
+    }
+    let mut calls = FlagDispatchAt { mem, host, this, esp: entry };
+    slots::dispatch_by_flags(&mut calls, [at, at + 8, args[4], args[5], args[6]])
+}
+
 /// thiscall `(a, b, c, d, e, f, g)`: `CEntity::E43VfD4` (0x519ae0), the two gated dispatches on the entity. `a` and `c` are
 /// passed to the callees as the addresses of the caller's argument slots.
 pub(super) fn e43_vf_d4(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [_, _, _, _, e, f, g, ..] = r.stack;
-    let mut calls = FlagDispatchAt { mem: &ctx.mem, host: ctx.host, this: r.ecx, esp: r.esp };
-    let eax = slots::dispatch_by_flags(&mut calls, [r.esp + 4, r.esp + 0xc, e, f, g]);
-    Ok(Return::void(eax, 0x1c))
+    let args: [u32; 7] = r.stack[..7].try_into().expect("E43VfD4 has seven stack words");
+    Ok(Return::void(e43_vf_d4_at(ctx.host, &mut ctx.mem, r.ecx, r.esp, args), 0x1c))
 }
 
 /// thiscall `(a, b)`: `CGround::VfCC`, which ignores its arguments: present (eax 1).

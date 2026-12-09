@@ -68,7 +68,7 @@ pub fn sweep_edges_of(
 }
 
 /// The vtable `CL2PenetrationDetector` stores (0x73f5c0).
-pub(crate) const L2_PENETRATION_VTABLE: u32 = 0x0073_f5c0;
+pub const L2_PENETRATION_VTABLE: u32 = 0x0073_f5c0;
 
 /// The caller's side of the penetration detector's constructor: `E38RaySeeds` (0x4f6550, thiscall on the sub-object at
 /// +0x30, which it clears), and `E01Vec4::CopyFrom` (0x43c5b0, thiscall: the 16 bytes at `from` go to `to`).
