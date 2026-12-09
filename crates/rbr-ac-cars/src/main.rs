@@ -17,7 +17,7 @@ fn run() -> Result<(), String> {
         [c, d, ..] => (c.as_str(), Path::new(d)),
         _ => {
             return Err(
-                "usage: rbr-ac-cars add CAR [--skin NAME] [--cars DIR] | list-addable [AC_ROOT] | inspect|acd-check|convert|model CAR_DIR [--folder] --out DIR [--donor PACK | --corpus DIR... [--exclude NAME...]]".into()
+                "usage: rbr-ac-cars add CAR [--skin NAME] [--cars DIR] | list-addable [AC_ROOT] | inspect|acd-check|convert|model CAR_DIR [--folder] --out DIR [--donor PACK | --corpus DIR... [--exclude NAME...] [--provenance]]".into()
             )
         }
     };
@@ -114,6 +114,16 @@ fn run() -> Result<(), String> {
             }
             for note in &report.notes {
                 println!("note: {note}");
+            }
+            if args.iter().any(|a| a == "--provenance") {
+                println!(
+                    "provenance (keys by file and source):\n{}",
+                    rbr_ac_cars::provenance::table(&report.provenance)
+                );
+                println!(
+                    "keys from the peers (file, source, key):\n{}",
+                    rbr_ac_cars::provenance::peer_keys(&report.provenance)
+                );
             }
             println!("{} values changed; pack written to {out}", report.changes.len());
             Ok(())

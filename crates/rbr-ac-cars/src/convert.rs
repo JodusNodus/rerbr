@@ -6,6 +6,7 @@ use crate::car::{AcCar, Diff, Drive};
 use crate::gears;
 use crate::geometry::{axle_geometry, from_pack, pose, spring_free_length, steering_gain, Params, WheelGeometry, V3};
 use crate::lsp_patch::Lsp;
+use crate::provenance::{self, Provenance, Writes};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -66,11 +67,15 @@ pub struct Report {
     /// `(file, what, old, new)`.
     pub changes: Vec<(String, String, String, String)>,
     pub notes: Vec<String>,
+    /// Every key of the pack and where its value came from (a pack with no donor only).
+    pub provenance: Vec<Provenance>,
 }
 
 struct Pack {
     files: BTreeMap<String, Vec<u8>>,
     report: Report,
+    /// The keys `apply` wrote, for the provenance.
+    writes: Writes,
 }
 
 impl Pack {
@@ -89,7 +94,7 @@ impl Pack {
         }
         let mut files = BTreeMap::new();
         walk(dir, dir, &mut files)?;
-        Ok(Pack { files, report: Report::default() })
+        Ok(Pack { files, report: Report::default(), writes: Vec::new() })
     }
 
     fn lsp(&self, file: &str) -> Result<Lsp, String> {
@@ -108,10 +113,11 @@ impl Pack {
 
     /// Reads `file`, applies `edit`, stores it back.
     fn edit(&mut self, file: &str, edit: impl FnOnce(&mut Edit) -> Result<(), String>) -> Result<(), String> {
-        let mut e = Edit { lsp: self.lsp(file)?, file: file.to_owned(), changes: Vec::new() };
+        let mut e = Edit { lsp: self.lsp(file)?, file: file.to_owned(), changes: Vec::new(), writes: Vec::new() };
         edit(&mut e).map_err(|m| format!("{file}: {m}"))?;
         self.files.insert(file.to_owned(), e.lsp.text.into_bytes());
         self.report.changes.extend(e.changes);
+        self.writes.extend(e.writes);
         Ok(())
     }
 }
@@ -120,11 +126,18 @@ struct Edit {
     lsp: Lsp,
     file: String,
     changes: Vec<(String, String, String, String)>,
+    /// `(file, path, key)` of every key written.
+    writes: Writes,
 }
 
 impl Edit {
+    fn wrote(&mut self, path: &[&str], key: &str) {
+        self.writes.push((self.file.clone(), path.iter().map(|p| (*p).to_owned()).collect(), key.to_owned()));
+    }
+
     fn set(&mut self, path: &[&str], key: &str, value: &str) -> Result<(), String> {
         let old = self.lsp.get(path, key)?;
+        self.wrote(path, key);
         let same = |a: &str, b: &str| {
             let (a, b): (Vec<&str>, Vec<&str>) = (a.split_whitespace().collect(), b.split_whitespace().collect());
             a.len() == b.len()
@@ -144,6 +157,7 @@ impl Edit {
             return self.set(path, key, value);
         }
         self.changes.push((self.file.clone(), format!("{}/{key}", path.join("/")), "(none)".into(), value.to_owned()));
+        self.wrote(path, key);
         self.lsp.insert_after(path, after, key, value)
     }
 
@@ -261,12 +275,14 @@ pub fn convert(car: &AcCar, donor: &Path, out: &Path) -> Result<Report, String> 
 /// Converts `car` onto a baseline made from the installed NGP cars nearest it (`synth`): no donor.
 pub fn convert_synth(car: &AcCar, corpus: &[crate::corpus::Peer], out: &Path) -> Result<Report, String> {
     let peers = crate::synth::nearest(corpus, car, crate::synth::NEAREST)?;
-    let mut pack = Pack { files: crate::synth::baseline(corpus, car)?, report: Report::default() };
+    let base = crate::synth::baseline_with_sources(corpus, car)?;
+    let mut pack = Pack { files: base.files, report: Report::default(), writes: Vec::new() };
     pack.report.notes.push(format!(
         "baseline from the median of: {}",
         peers.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ")
     ));
     apply(car, &mut pack, true)?;
+    pack.report.provenance = provenance::classify(&pack.files, &base.sources, &pack.writes)?;
     pack.write(out)?;
     Ok(pack.report)
 }
@@ -738,7 +754,12 @@ mod tests {
             c += &format!("  Gear{g}Upshift {u:.1}\n  Gear{g}Downshift {d:.1}\n");
         }
         c += " ))\n))\n";
-        let edit = |file: &str, t: String| Edit { lsp: Lsp::new(t), file: file.into(), changes: Vec::new() };
+        let edit = |file: &str, t: String| Edit {
+            lsp: Lsp::new(t),
+            file: file.into(),
+            changes: Vec::new(),
+            writes: Vec::new(),
+        };
         [edit("r", r), edit("d", d), edit("c", c)]
     }
 

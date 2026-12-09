@@ -203,6 +203,32 @@ fn tyre(ini: &Ini, s: &str) -> Result<Tyre, String> {
     })
 }
 
+/// The diffs `drivetrain.ini` gives: an AWD car's front, centre and rear (`[AWD]`), else the axle's (`[DIFFERENTIAL]`).
+/// An `AWD` car with no `[AWD]` diffs (Golf R) has only `[DIFFERENTIAL]`: that is what couples its axles, so it is the
+/// centre diff. Left open, the baseline's median centre diff sends all the torque to the slipping front axle and the
+/// car does not launch.
+fn read_diffs(drv: &Ini, drive: Drive) -> Vec<(String, Diff)> {
+    let diff = |s: &str, p: &str| {
+        Some(Diff {
+            power: drv.f64(s, &format!("{p}POWER"))?,
+            coast: drv.f64(s, &format!("{p}COAST"))?,
+            preload: drv.f64(s, &format!("{p}PRELOAD"))?,
+        })
+    };
+    let mut diffs = Vec::new();
+    if drive == Drive::Awd {
+        for (label, prefix) in [("front", "FRONT_DIFF_"), ("centre", "CENTRE_DIFF_"), ("rear", "REAR_DIFF_")] {
+            diffs.extend(diff("AWD", prefix).map(|d| (label.to_owned(), d)));
+        }
+        if diffs.is_empty() {
+            diffs.extend(diff("DIFFERENTIAL", "").map(|d| ("centre".to_owned(), d)));
+        }
+    } else {
+        diffs.extend(diff("DIFFERENTIAL", "").map(|d| ("axle".to_owned(), d)));
+    }
+    diffs
+}
+
 impl AcCar {
     pub fn read(name: &str, data: &CarData) -> Result<AcCar, String> {
         let ini = |file: &str| data.text(file).map(|t| Ini::parse(&t)).ok_or_else(|| format!("no {file}"));
@@ -230,21 +256,7 @@ impl AcCar {
             Some("AWD" | "AWD2") => Drive::Awd,
             other => return Err(format!("TRACTION/TYPE {other:?}")),
         };
-        let diff = |s: &str, p: &str| {
-            Some(Diff {
-                power: drv.f64(s, &format!("{p}POWER"))?,
-                coast: drv.f64(s, &format!("{p}COAST"))?,
-                preload: drv.f64(s, &format!("{p}PRELOAD"))?,
-            })
-        };
-        let mut diffs = Vec::new();
-        if drive == Drive::Awd {
-            for (label, prefix) in [("front", "FRONT_DIFF_"), ("centre", "CENTRE_DIFF_"), ("rear", "REAR_DIFF_")] {
-                diffs.extend(diff("AWD", prefix).map(|d| (label.to_owned(), d)));
-            }
-        } else {
-            diffs.extend(diff("DIFFERENTIAL", "").map(|d| ("axle".to_owned(), d)));
-        }
+        let diffs = read_diffs(&drv, drive);
         Ok(AcCar {
             name: name.to_owned(),
             mass: need(car.f64("BASIC", "TOTALMASS"), "car.ini BASIC/TOTALMASS")?,
@@ -297,5 +309,24 @@ impl AcCar {
             .iter()
             .map(|&(rpm, _)| (self.wot_torque(rpm), rpm))
             .fold((0.0, 0.0), |b, c| if c.0 > b.0 { c } else { b })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_awd_car_with_only_a_differential_has_it_as_its_centre_diff() {
+        let only = Ini::parse("[DIFFERENTIAL]\nPOWER=0.7\nCOAST=0.27\nPRELOAD=5\n");
+        let d = read_diffs(&only, Drive::Awd);
+        assert_eq!(d.len(), 1);
+        assert_eq!((d[0].0.as_str(), d[0].1.power, d[0].1.preload), ("centre", 0.7, 5.0));
+        let full = Ini::parse(
+            "[DIFFERENTIAL]\nPOWER=0.5\nCOAST=0.3\nPRELOAD=1\n[AWD]\nFRONT_DIFF_POWER=0.1\nFRONT_DIFF_COAST=0.1\nFRONT_DIFF_PRELOAD=0\nCENTRE_DIFF_POWER=0.4\nCENTRE_DIFF_COAST=0.4\nCENTRE_DIFF_PRELOAD=2\nREAR_DIFF_POWER=0.2\nREAR_DIFF_COAST=0.2\nREAR_DIFF_PRELOAD=0\n",
+        );
+        let labels: Vec<_> = read_diffs(&full, Drive::Awd).into_iter().map(|(l, _)| l).collect();
+        assert_eq!(labels, ["front", "centre", "rear"]);
+        assert_eq!(read_diffs(&only, Drive::Rwd)[0].0, "axle");
     }
 }
