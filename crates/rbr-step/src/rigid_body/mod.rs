@@ -7,7 +7,8 @@ use rbr_physics::rigid_body::host::{EntityWalkHost, HostUnavailable};
 use rbr_physics::rigid_body::rotation::MulHost;
 
 use crate::{Binding, Ctx, Decline, Host};
-use rbr_physics::rigid_body::layout::{SolidView, Solids};
+use rbr_physics::entities::layout::Entities;
+use rbr_physics::rigid_body::layout::SolidView;
 use std::cell::Ref;
 
 mod contact;
@@ -35,23 +36,23 @@ use window::{
 };
 pub(crate) use window::{vf16, vf17x_state};
 
-/// Runs `run` on the rigid store over the world's solids as a step leaves them ([`with_solids`] on the binding's memory).
+/// Runs `run` on the entity table as a step leaves it ([`with_solids`] on the binding's memory).
 pub(crate) fn on_solids<T>(ctx: &mut Ctx, run: impl FnOnce(&mut SolidView) -> T) -> T {
     with_solids(ctx.host, &mut ctx.mem, run)
 }
 
-/// Runs `run` on the rigid store over `mem` with the world's solids as a step leaves them: held while the runner holds
-/// them, else every word on the image (the per-call path, the boot's). The held solids are
-/// borrowed one word at a time, so `run` may call the host: a nested run reads and writes the same words.
+/// Runs `run` on the entity table over `mem` as a step leaves it: held while the runner holds it, else every word on
+/// the image (the per-call path, the boot's). The held words are borrowed one word at a time, so `run` may call the
+/// host: a nested run reads and writes the same words.
 pub(crate) fn with_solids<T>(host: &dyn Host, mem: &mut Mem, run: impl FnOnce(&mut SolidView) -> T) -> T {
     let t = host.typed();
-    run(&mut t.solids.view(mem).with_lists(Some(&t.lists)))
+    run(&mut SolidView::new(mem, &t.entities))
 }
 
-/// The word at `at` as a step leaves it: a held solid's if one names it, else the image's. For readers of a solid's
+/// The word at `at` as a step leaves it: a held entity's if one names it, else the image's. For readers of a solid's
 /// words outside the rigid body's bindings.
 pub(crate) fn solid_word(host: &dyn Host, mem: &Mem, at: u32) -> u32 {
-    host.typed().solids.read(at).unwrap_or_else(|| mem.u32(at))
+    host.typed().entities.read(at).unwrap_or_else(|| mem.u32(at))
 }
 
 /// The f32 at `at` as a step leaves it ([`solid_word`]).
@@ -59,16 +60,21 @@ pub(crate) fn solid_f32(host: &dyn Host, mem: &Mem, at: u32) -> f32 {
     f32::from_bits(solid_word(host, mem, at))
 }
 
-/// Stores the word at `at`: into a held solid if one names it, else the image.
+/// Stores the word at `at`: into a held entity if one names it, else the image.
 pub(crate) fn set_solid_word(host: &dyn Host, mem: &mut Mem, at: u32, value: u32) {
-    if !host.typed().solids.write(at, value) {
+    if !host.typed().entities.write(at, value) {
         mem.set_u32(at, value);
     }
 }
 
-/// The world's solids the runner holds ([`on_solids`]).
-pub(crate) fn held_solids(host: &dyn Host) -> Ref<'_, Solids> {
-    Ref::map(host.typed(), |t| &t.solids)
+/// The entity table the runner holds ([`on_solids`]).
+pub(crate) fn held_solids(host: &dyn Host) -> Ref<'_, Entities> {
+    Ref::map(host.typed(), |t| &t.entities)
+}
+
+/// The entity table the runner holds, by its new name.
+pub(crate) fn held_entities(host: &dyn Host) -> Ref<'_, Entities> {
+    held_solids(host)
 }
 
 pub const NEW_DEF: u32 = 0x52b8b0;

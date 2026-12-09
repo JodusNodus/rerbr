@@ -44,7 +44,6 @@ pub use detector_calls::{
     L1COLL_LOCALS, L1PEN_LOCALS, L2COLL_LOCALS, L2PEN_LOCALS,
 };
 pub use entity_lists::EntityListStore;
-pub use entity_lists::EntityLists;
 pub(crate) use globals::SIGNAL_MANAGER;
 pub use globals::{
     cell_grid, def_debug_flags, def_flags, entity_list, physics, physics_global, relay_link, relay_target,

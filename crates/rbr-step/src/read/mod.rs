@@ -65,7 +65,7 @@ impl State<'_> {
         let view = CarView::new(&mut self.mem, held.map(|t| &t.car.own), held.map(|t| &t.car.wheels))
             .with_defs(held.map(|t| &t.defs))
             .with_core(held.map(|t| &t.core))
-            .with_solids(held.map(|t| &t.solids));
+            .with_entities(held.map(|t| &t.entities));
         read(&view, self.car)
     }
 
@@ -77,7 +77,7 @@ impl State<'_> {
 
     /// The float of a solid at the address `at`.
     pub fn solid_f32(&self, at: u32) -> f32 {
-        self.held.and_then(|t| t.solids.read(at)).map_or_else(|| self.mem.f32(at), f32::from_bits)
+        self.held.and_then(|t| t.entities.read(at)).map_or_else(|| self.mem.f32(at), f32::from_bits)
     }
 
     /// The tyre of `wheel`: its state, scratch and setup.

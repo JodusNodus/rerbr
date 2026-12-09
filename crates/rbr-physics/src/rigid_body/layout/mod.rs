@@ -41,7 +41,7 @@ pub use solid_ctor::{
     DEF_SIZE, SOLID_SIZE, SOLID_VTABLE,
 };
 pub use telemetry::{car_motion, CarMotion};
-pub use typed::{HeldSolid, Solid, SolidView, Solids};
+pub use typed::{HeldSolid, OwnTable, Solid, SolidView, HINGED_OWN, MOUNTED_OWN};
 
 /// The `CSolid` members the ports read and write (`notes/physics.md` "Rigid body", which marks the inferred ones).
 pub const ORIENTATION: u32 = 0x100;
