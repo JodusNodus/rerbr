@@ -50,12 +50,67 @@ grip, lights, body parts.
 (Times include the start wait; the path, not the car, limits the peak.) The R2 pair is the same real car, so it checks
 the pipeline, not the geometry: the hinge geometry is the donor's. No oracle exists for the Yaris.
 
+## Suspension geometry (`geometry.rs`, `linkage.rs`; `examples/geometry_check|survey|patch`)
+
+`wheel_geometry(&AcCar)` / `axle_geometry` give every per-wheel key from AC's points, with no donor; `pose` evaluates the
+keys (NGP's refresh in f64, `wheel/refresh.rs`), `linkage::solve` is AC's own linkage as rigid bodies (the reference).
+
+- NGP's wheel is a MacPherson linkage: the lower wishbone swings about `vecJointMount`/`vecJointAxis` with `WishboneLength`;
+  the strut axis is fixed in the knuckle, the top mount (`vecTopMount` of the options' slot, not a wheel key) on the body;
+  the steering rod closes about the strut. AC's `STRUT` is the same linkage, so it converts exactly: 194 of the
+  202 installed strut axles convert, all within 0.5 deg of AC's linkage over +-80 mm (166 within 0.05), the keys reproduce the
+  wheel centre at rest to <1e-9 m (test `a_strut_is_reproduced...`, and `the_r2_front_strut_is_exact`, `AC_ROOT`).
+- Frames. AC point (x, y, z) relative to the wheel centre, x toward the car's centre, y up, z forward -> NGP `_VF`:
+  `x = side (half_track - px)`, `y = axle_y - pz` (rear 0, front `-wheelbase`), `z = ground_z + tyre_radius + py`. Evidence:
+  the R2's AC strut top (0.16, 0.405, -0.053) from the wheel centre is 0.16 inboard, 0.41 up, 5 cm behind; the NGP
+  pack's (0.525, -2.450, 0.720) against its centre (0.79, -2.49, 0.20) is 0.27 inboard, 0.52 up, 4 cm behind; arms' pivots along z (0.325 / -0.04 in the R2) = NGP's `vecJointAxis (0,-1,0)`
+  (all 42 packs). Axles whose pivots are not along the car (the R2 rear, 21 of 784) are refused, as are 3 more (strut axis not upward, upper ball
+  joint not above the lower).
+- The vehicle-frame origin is not the ground: solving the 42 packs' static pose (spring force x motion ratio = wheel
+  load; `SpringLength`, helper spring in series below its span, mass and CoG from `common.lsp`) puts the ground at
+  z -0.03 to -0.2 (front and rear within 1 cm in each pack; R2 -0.123 / -0.124), static travel 0.16-0.20, which is above
+  the bump rubber (0.12): `Params::ground_z -0.12`, `static_travel 0.17`. The pack's CoG z and body parts share that frame.
+- Strut frame (`_SF`): origin at the lower ball joint (the wishbone's tip), `z` along the strut axis (up), `x` from the
+  axis toward the top mount's offset (`StrutDimX` = that offset, the top mount at `(dim_x, 0, dim_z + travel)` from the tip),
+  `y = z x x`. `WheelAxisInclination` turns the axle in the x-z plane (axle `(cos a, 0, sin a)`; camber is `-asin(axle.z)`,
+  toe-out `asin(axle.y)`); `StrutDimZ + StrutPlatformHeight` is the strut's z extent at travel 0 (`physics.md`), the travel
+  is the strut's, and the wheel rises 1.0-1.1 m per m of it (the R2: dz/dt -1.03 to -1.15). The rest travel the code
+  sets (0.67 droop stop + 0.33 bump stop) is only the first pose.
+- Signs, all from the geometry: `WishboneSign = sign((tip - joint) . (axis x radial))` is -1 on the left and +1 on the
+  right in all 42 packs and in every converted strut (`the_right_wheel_is_the_left_mirrored...`); `SteeringSign` is the
+  rod's closing side (corpus: -1 left, +1 right for 34 of 42 rack-behind cars, flipped for the 8 with the rack ahead),
+  taken here as the one that puts the knuckle's x where the points have it. **`SteeringRackRatio` (common.lsp) takes the
+  opposite sign of `steering_gain`** (degrees of wheel angle per metre of rack, left +x): the 8 packs whose rack is ahead of
+  the axle have a negative ratio and a positive gain (A110, E30, Escort, Fiat 131, GC8, N14, Cosworth, DS3 R1), the
+  other 34 the reverse; the converted R2 front (rack 6 cm ahead of the wheel centre in AC's data) steered the wrong way
+  on the circle with the donor's +0.038 and drove with -0.038.
+- Pairs of the same car (front strut, 40 mm of bump / droop, camber change deg; AC | NGP pack): R2 -0.46 / +0.84 | -0.57 /
+  +0.98; Celica ST185 -0.28 / +0.90 | -0.56 / +0.97; Clio Rally3 -0.13 / +0.66 | -0.49 / +0.87; E30 -0.37 / +0.97 | -0.71 /
+  +1.11; Escort Mk II -1.05 / +1.45 | -0.61 / +1.01 (same sign and size, the packs' curves are one template). Static
+  camber and toe come from AC's `STATIC_CAMBER` (R2 -2.20, the pack -2.20 by its slot 3). Track change differs (AC -4 to
+  -9 mm on bump, the packs +1), steering gain agrees in sign for every pair but the R2 (rack position differs between the
+  two authors) and in size within 0.4-0.5 deg/mm.
+- Approximated: a double wishbone (582 of 784 axles; NGP has no upper arm) becomes a strut whose axis, top mount (5
+  parameters, Nelder-Mead from the arms' instant centre) fit AC's rigid-body linkage over +-80 mm for camber, toe, track, the
+  strut travel against the wheel's and the steering gain, the rest pose weighted 25 times; rest camber then set exactly
+  through `WheelAxisInclination`. Measured over the 392 readable cars: largest camber / toe difference over +-80 mm, median
+  0.7 / 0.5 deg, p90 1.6 / 1.3 deg (AC's camber curves are often not monotone, a strut's is); `FitError` carries it.
+  A strut whose ball joint is off the axis out of the lateral plane (axle not in the strut frame's plane) is fitted too.
+- Chosen, not derived: `StrutPlatformHeight 0.025`, one top-mount position (`nTopMountPositions 0`, `TopMountSlot 0`, the
+  options' `vecTopMount00`; `SteeringRodMin/Max` +-0.01 and `WheelAxisInclMin/Max` +-0.15 around the value are the caller's),
+  `DriveAxleMountOffset -0.05`, the axes `vecSteeringAxis (1,0,0)`, `vecStrutHubAxis (1,0,0)`, deform axes and 0.05 maxima
+  (identical in all 42 packs), `vecPosOffset_NGP` 0 (`vecDriveAxleJointPos_VF` is skipped by NGP's parser and nothing reads
+  the drive axle's direction). `HubOffset_NGP` is a `Params` input: the hub point carries it.
+- To wire: write the wheel keys, the setups' four keys, the options' `vecTopMount00` and ranges, `SteeringRackRatio`'s sign
+  (and its size from `steering_gain` and the lock), and set `SpringLength` with `spring_free_length` so the car rests at
+  `static_travel`; `ground_z` must agree with the pack's CoG z and body parts. Check run (R2 front keys on the converted
+  R2 donor pack, rack ratio -0.038, `/tmp/ac-geom`): the circle on map 85 held 0.76-0.96 g at 17-20 m/s against the donor
+  geometry's 0.83-0.85 and rested at the same height.
+
 ## Open
 
-- Hinge geometry from AC's points. NGP: lower wishbone hinge (`vecJointMount`/`vecJointAxis`/`WishboneLength`), steering
-  and strut points in a vehicle frame (origin at the rear axle, y negative forward) and a strut frame. AC: points
-  relative to the wheel centre. Signs and the strut frame are unchecked; compare camber and toe against travel for the
-  two R2s before writing it. A DWB rear (the R2 mod's has identical top and bottom points) needs an equivalent strut.
+- Hinge geometry: built (`geometry.rs`, not yet wired into `convert`); see "Suspension geometry" below. Open there: the
+  rear of cars whose pivots are not along the car, DWB camber curves a strut cannot follow, the wiring (below).
 - Differentials (AC power/coast/preload against NGP's 11-point maps), brakes (torque against pressure and piston area),
   roll bars (different units), downforce (`CL`), turbo keys.
 - The donor is chosen by hand (`--donor`).
