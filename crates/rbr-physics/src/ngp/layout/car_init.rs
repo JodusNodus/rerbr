@@ -285,7 +285,7 @@ fn engine(mem: &mut Mem, data: Data, c: Car, tables: &Tables) {
     d(mem, 0x1017_1aa0, max_torque);
     d(mem, 0x1017_234c, percent(mem, opt + 0x13e0));
     mem.set_u32(def + 0x26f8, kind & 1);
-    let air = atmosphere(mem.f32(car + 0x148), &tables.atmosphere);
+    let air = atmosphere(mem.f32(car + 0x148));
     let air = [air.temperature, air.pressure, air.density, air.inv_pressure, air.pressure_115, air.pressure_0987];
     for (at, v) in ATMOSPHERE.into_iter().zip(air) {
         d(mem, at, v);
