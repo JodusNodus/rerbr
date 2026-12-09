@@ -5,6 +5,7 @@ use super::detector_hosts::{
     CollisionRunHost, Giant, GiantHost, KernelHost, KernelTest, L1CollHost, L1PenHost, L2CollHost, L2PenHost,
     PenCheckHost,
 };
+use super::entity_lists::EntityListStore;
 use super::globals::physics;
 use super::step_forward::{STEP_NODE_NEXT_AT, STEP_SCRATCH_AT, STEP_STATE_AT};
 use super::vectors::{set_vec4s, vec3s};
@@ -105,13 +106,13 @@ pub fn giant_penetration_detect(mem: &mut Mem, host: &mut impl GiantHost, this: 
 /// `other`. With `other`'s grid enabled and its slot 0x10c set: a `CL2PenetrationDetector` on its box, notified by
 /// the box's cells; then for each wall of the state's +0x470 list a `CL2GiganticPenetrationDetector` on the box runs
 /// on the wall and on `other`'s children.
-pub fn l1_penetration_detect(mem: &mut Mem, host: &mut impl L1PenHost, this: u32, other: u32) {
+pub fn l1_penetration_detect(store: &mut impl EntityListStore, host: &mut impl L1PenHost, this: u32, other: u32) {
     let grid = host.entity_grid(other);
-    if grid_disabled(mem, grid) || host.has_grid(other) == 0 {
+    if grid_disabled(store.mem(), grid) || host.has_grid(other) == 0 {
         return;
     }
     let (lo, hi) = host.entity_box(other);
-    let (scale, word) = (mem.u32(this + 4), mem.u32(this + 8));
+    let (scale, word) = (store.u32(this + 4), store.u32(this + 8));
     host.build_l2(other, lo, hi, scale, word);
     for cell in host.cells(Xy { x: lo.x, y: lo.y }, Xy { x: hi.x, y: hi.y }) {
         if cell != 0 {
@@ -119,10 +120,10 @@ pub fn l1_penetration_detect(mem: &mut Mem, host: &mut impl L1PenHost, this: u32
         }
     }
     let giant = Giant { owner: other, lo, hi, scale, word };
-    let mut node = mem.u32(mem.u32(this + 0xc) + STATE_WALLS_AT);
+    let mut node = store.list_word(store.u32(this + 0xc) + STATE_WALLS_AT);
     while node != 0 {
         host.visit_giant(giant, node);
-        node = mem.u32(node + STEP_NODE_NEXT_AT);
+        node = store.list_word(node + STEP_NODE_NEXT_AT);
     }
     host.clear_grids();
 }
@@ -256,20 +257,20 @@ pub fn kernel_entity(mem: &Mem, node: u32, has_bounds: impl Fn(u32) -> bool) -> 
 /// `CL1CollisionDetector::Vf04` (0x526ad0) on the detector at `this` (+4 a float word, +8 a word) with `other`. With
 /// `other`'s grid enabled and its slot 0x10c set: its grid in its two frames and an `E46L2Detector` on its box and
 /// them, notified by the box's cells and run over the physics' walls (`visit_walls`).
-pub fn l1_collision_detect(mem: &mut Mem, host: &mut impl L1CollHost, this: u32, other: u32) {
+pub fn l1_collision_detect(store: &mut impl EntityListStore, host: &mut impl L1CollHost, this: u32, other: u32) {
     let grid = host.entity_grid(other);
-    if grid_disabled(mem, grid) || host.has_grid(other) == 0 {
+    if grid_disabled(store.mem(), grid) || host.has_grid(other) == 0 {
         return;
     }
     host.fill_grids(other);
     let (lo, hi) = host.entity_box(other);
-    host.build_l2(other, lo, hi, mem.u32(this + 4), mem.u32(this + 8));
+    host.build_l2(other, lo, hi, store.u32(this + 4), store.u32(this + 8));
     for cell in host.cells(Xy { x: lo.x, y: lo.y }, Xy { x: hi.x, y: hi.y }) {
         if cell != 0 {
             host.notify_cell(cell);
         }
     }
-    visit_walls(mem, host, physics(mem));
+    visit_walls(store, host, physics(store.mem()));
     host.clear_grids();
 }
 
@@ -279,13 +280,13 @@ const VISIT_SKIP_FLAG: u8 = 0x40;
 /// `CPhysics::Visit470(detector)` (0x526390) on the physics at `this`, for the L1 collision detector's L2 detector
 /// (its one caller): the detector runs on each entity of the state's +0x470 list without the skip flag, and on its
 /// children.
-pub fn visit_walls(mem: &mut Mem, host: &mut impl L1CollHost, this: u32) {
-    let mut node = mem.u32(mem.u32(this + STEP_STATE_AT) + STATE_WALLS_AT);
+pub fn visit_walls(store: &mut impl EntityListStore, host: &mut impl L1CollHost, this: u32) {
+    let mut node = store.list_word(store.u32(this + STEP_STATE_AT) + STATE_WALLS_AT);
     while node != 0 {
-        if mem.u8(node + ENTITY_FLAGS_AT) & VISIT_SKIP_FLAG == 0 {
+        if store.u8(node + ENTITY_FLAGS_AT) & VISIT_SKIP_FLAG == 0 {
             host.visit_l2(node);
         }
-        node = mem.u32(node + STEP_NODE_NEXT_AT);
+        node = store.list_word(node + STEP_NODE_NEXT_AT);
     }
 }
 
@@ -366,23 +367,28 @@ pub fn body_pair_detect(mem: &Mem, host: &mut impl L2CollHost, this: u32, a: u32
 
 /// `CPhysics::PenCheck` (0x526cc0) on the physics at `this`: an `E46L1PenDetector` (scale 1, the solver at the
 /// scratch's +0x10, the state) runs on each body of the state and on its children.
-pub fn penetration_check(mem: &mut Mem, host: &mut impl PenCheckHost, this: u32) {
-    let state = mem.u32(this + STEP_STATE_AT);
-    let solver = mem.u32(this + STEP_SCRATCH_AT) + 0x10;
-    let mut node = mem.u32(state + STATE_BODIES_AT);
+pub fn penetration_check(store: &mut impl EntityListStore, host: &mut impl PenCheckHost, this: u32) {
+    let state = store.u32(this + STEP_STATE_AT);
+    let solver = store.u32(this + STEP_SCRATCH_AT) + 0x10;
+    let mut node = store.list_word(state + STATE_BODIES_AT);
     while node != 0 {
         host.visit(solver, state, node);
-        node = mem.u32(node + STEP_NODE_NEXT_AT);
+        node = store.list_word(node + STEP_NODE_NEXT_AT);
     }
 }
 
 /// `CPhysics::Work6a70(word)` (0x526a70) on the physics at `this`: a `CL1CollisionDetector` from the word and the
 /// solver at the scratch's +0x10 runs on each body of the state and on its children.
-pub fn run_collision_detectors(mem: &mut Mem, host: &mut impl CollisionRunHost, this: u32, word: u32) {
-    let solver = mem.u32(this + STEP_SCRATCH_AT) + 0x10;
-    let mut node = mem.u32(mem.u32(this + STEP_STATE_AT) + STATE_BODIES_AT);
+pub fn run_collision_detectors(
+    store: &mut impl EntityListStore,
+    host: &mut impl CollisionRunHost,
+    this: u32,
+    word: u32,
+) {
+    let solver = store.u32(this + STEP_SCRATCH_AT) + 0x10;
+    let mut node = store.list_word(store.u32(this + STEP_STATE_AT) + STATE_BODIES_AT);
     while node != 0 {
         host.visit(word, solver, node);
-        node = mem.u32(node + STEP_NODE_NEXT_AT);
+        node = store.list_word(node + STEP_NODE_NEXT_AT);
     }
 }

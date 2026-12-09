@@ -552,8 +552,12 @@ impl layout::DetachCalls for DetachHost<'_> {
 
     fn file_in_state(&mut self, _: &mut Mem, state: u32, body: u32) {
         // `CPhysics::CState::RegWall`'s port (`register_entity`, its list tests through dispatch): counted as its run.
+        // The push goes through the held lists (the detach runs in a step); the tests read the image's words.
         self.host.ran_direct();
-        crate::physics_core::register_entity_at(self.host, &mut self.mem, state, body);
+        let t = self.host.typed();
+        let mut store =
+            rbr_physics::physics_core::layout::CoreView::new(&mut self.mem, None).with_lists(Some(&t.lists));
+        crate::physics_core::register_entity_at(self.host, &mut store, state, body);
     }
 
     fn emit_detach(&mut self, _signal: u32, _owner: u32) {
