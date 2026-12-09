@@ -1,8 +1,8 @@
 //! The suspension geometry, the differentials and the setup parameters of a version 2 car (`notes/car-model.md`).
 //!
-//! Positions and directions are in the frame of [`crate::car::Car::cg`] (ISO 8855 axes, the source's origin), metres and
+//! Positions and directions are in the frame of [`crate::car::Car::cg`] (ISO 8855 axes, the source's origin: see [`Reference`]), metres and
 //! radians. What a source holds as a plain number is a field here; what it holds as a fit or an encoding is a derived
-//! view (`Source::Derived` in the car's provenance) that models can read: [`RestPose`], [`Diff::kind`].
+//! view (`Source::Derived` in the car's provenance) that models can read: [`InitPose`], [`Diff::kind`].
 use crate::car::Layered;
 use crate::Point;
 use serde::{Deserialize, Serialize};
@@ -41,17 +41,18 @@ pub struct Suspension {
     pub platform_height: Layered,
     /// The wheel axle's inclination in the car's cross plane as the setup has it, rad.
     pub axle_inclination: Layered,
-    /// Derived view: the pose at the strut's rest travel with the default tarmac setup.
-    pub at_rest: Option<RestPose>,
+    /// Derived view: the pose with the struts at the travel the physics starts them at, on the default tarmac setup.
+    pub at_init: Option<InitPose>,
 }
 
-/// A wheel's pose with the car at rest (the strut at its rest travel, steering centred, no damage), as the physics' own
-/// pose function leaves it.
+/// A wheel's pose at the physics' init (the strut at its rest travel, which is near full extension: the car settles about
+/// 0.07 to 0.13 m lower loaded, with camber and track following), steering centred, no damage, as the physics' own pose
+/// function leaves it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct RestPose {
-    /// The wheel centre.
+pub struct InitPose {
+    /// The tyre's centre.
     pub wheel_centre: Point,
-    /// The tyre's contact point: the wheel centre one tyre radius straight down.
+    /// The tyre's contact point: the centre one tyre radius straight down.
     pub contact: Point,
     /// The wheel's spin axis, a unit vector pointing out of the car.
     pub spin_axis: Point,
@@ -125,3 +126,15 @@ pub struct SetupParam {
 /// The setup parameters by the field they adjust: a path in the car (`corners.LF.spring_rate`), or `<namespace>:<key>`
 /// where the field is not in the core yet. The unit is the field's.
 pub type SetupParams = BTreeMap<String, SetupParam>;
+
+/// Where the ground and the rear axle are in the car's frame, so that positions can be moved to the ground-origin frame
+/// (`x` from the rear axle, `z` from the ground): derived views.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Reference {
+    /// The `x` of the rear wheel centres in the frame, m.
+    pub rear_axle_x: Option<f64>,
+    /// The height of the frame's origin above the ground with the struts at their init travel ([`InitPose`]), m. Loaded the
+    /// car stands lower by the springs' compression, which this does not include.
+    pub origin_height_at_init: Option<f64>,
+}

@@ -3,7 +3,7 @@
 use crate::scan::Entry;
 use crate::slots::{file_rank, file_role, Role};
 use rbr_car_spec::car::{Car, Source};
-use rbr_car_spec::parts::{DiffKind, RestPose};
+use rbr_car_spec::parts::{DiffKind, InitPose, Reference};
 use rbr_car_spec::Layout;
 use rbr_physics::fpu::Precision;
 use rbr_physics::math::vec::{Vec3, Vec4};
@@ -104,7 +104,7 @@ fn vec4(v: Vec3) -> Vec4 {
 
 /// One wheel's pose at the strut's rest travel on the default tarmac setup, by the physics' own functions (`wheel::refresh`):
 /// the strut's travel is the rest travel, the steering is centred, nothing is damaged.
-fn rest_pose(view: &View, w: usize, tyre_radius: f64) -> Option<RestPose> {
+pub fn pose(view: &View, w: usize, tyre_radius: f64, travel: Option<f32>) -> Option<InitPose> {
     let k = BLOCK[w];
     let wheel = format!("CAR_WHEEL_{k}");
     let n = |key: &str| view.number(Role::Surface, &[&wheel], key).map(|v| v as f32);
@@ -115,7 +115,6 @@ fn rest_pose(view: &View, w: usize, tyre_radius: f64) -> Option<RestPose> {
     let options = format!("WheelOptions{k}");
     let top = view.numbers(Role::Options, &[&options], &format!("vecTopMount{slot:02}")).and_then(|v| vec3(&v))?;
     let damper = |key: &str| view.number(Role::Surface, &[&wheel, "SpringDamper"], key).map(|v| v as f32);
-    let hub_offset = view.number(Role::Surface, &[&wheel, "Tyre"], "HubOffset_NGP").map_or(0.0, |v| v as f32);
     let def = SuspensionDef {
         steering_rod_length: s("SteeringRodLength")?,
         wishbone_header: [0, 0],
@@ -129,7 +128,7 @@ fn rest_pose(view: &View, w: usize, tyre_radius: f64) -> Option<RestPose> {
         strut_rod_mount: v3("vecStrutRodMount_SF")?,
         strut_hub_point: v3("vecStrutHubPoint_SF")?,
         is_steered: false,
-        drive_axle_mount_offset: n("DriveAxleMountOffset").unwrap_or(0.0),
+        drive_axle_mount_offset: 0.0,
         steering_mount: vec4(v3("vecSteeringMount_VF")?),
         steering_axis: vec4(v3("vecSteeringAxis_VF")?),
         drive_axle_joint: Vec3 { x: 0.0, y: 0.0, z: 0.0 },
@@ -141,7 +140,10 @@ fn rest_pose(view: &View, w: usize, tyre_radius: f64) -> Option<RestPose> {
     )
     .axle;
     let input = PoseIn {
-        travel: rest_travel(damper("InnerBumpRubberPos")?, damper("OuterBumpRubberPos")?),
+        travel: match travel {
+            Some(t) => t,
+            None => rest_travel(damper("InnerBumpRubberPos")?, damper("OuterBumpRubberPos")?),
+        },
         def,
         steering_damage: 0.0,
         top_mount: vec4(top),
@@ -150,14 +152,8 @@ fn rest_pose(view: &View, w: usize, tyre_radius: f64) -> Option<RestPose> {
     let g = refresh::strut_geometry(&input);
     let l = refresh::linkage(&input, &g);
     let frame = refresh::hub_frame(&input, &g, &l, 0.0, g.steering_rod_length);
-    let (hub, _) = refresh::place_hub(
-        vec4(Vec3 { x: frame.rotation[0][0], y: frame.rotation[0][1], z: frame.rotation[0][2] }),
-        hub_offset,
-        frame.hub_position,
-        def.drive_axle_mount_offset,
-        def.drive_axle_joint,
-    );
-    let centre = iso([hub.x, hub.y, hub.z]);
+    // The tyre's centre is the hub point before `place_hub` moves it by the tyre's `HubOffset` (`WheelPose::centre`).
+    let centre = iso([frame.hub_position.x, frame.hub_position.y, frame.hub_position.z]);
     let mut spin = iso([frame.rotation[0][0], frame.rotation[0][1], frame.rotation[0][2]]);
     // Out of the car: left wheels at positive y.
     let left = w.is_multiple_of(2);
@@ -165,7 +161,7 @@ fn rest_pose(view: &View, w: usize, tyre_radius: f64) -> Option<RestPose> {
         spin = spin.map(|x| -x);
     }
     let strut = iso([frame.strut_dir.x, frame.strut_dir.y, frame.strut_dir.z]);
-    Some(RestPose {
+    Some(InitPose {
         wheel_centre: centre,
         contact: [centre[0], centre[1], centre[2] - tyre_radius],
         spin_axis: spin,
@@ -210,13 +206,24 @@ fn drive_views(view: &View, car: &mut Car) {
 pub fn fill_parts(view: &View, car: &mut Car) {
     drive_views(view, car);
     let Some(radius) = car.tyre_radius else { return };
+    let mut centres = Vec::new();
     for (w, name) in ["LF", "RF", "LR", "RR"].into_iter().enumerate() {
-        if let Some(pose) = rest_pose(view, w, radius) {
-            car.suspension[w].at_rest = Some(pose);
+        if let Some(pose) = pose(view, w, radius, None) {
+            centres.push(pose.contact);
+            car.suspension[w].at_init = Some(pose);
             car.provenance.insert(
-                format!("suspension.{name}.at_rest"),
+                format!("suspension.{name}.at_init"),
                 Source::Derived("the physics' wheel pose (refresh) at the rest travel, default tarmac setup".into()),
             );
         }
+    }
+    if let [lf, rf, lr, rr] = centres[..] {
+        let mean = |v: [f64; 4]| v.iter().sum::<f64>() / 4.0;
+        car.reference = Reference {
+            rear_axle_x: Some((lr[0] + rr[0]) / 2.0),
+            origin_height_at_init: Some(-mean([lf[2], rf[2], lr[2], rr[2]])),
+        };
+        let rule = "the rear wheel centres' x; the contact points' z at the init pose".to_owned();
+        car.provenance.insert("reference".into(), Source::Derived(rule));
     }
 }

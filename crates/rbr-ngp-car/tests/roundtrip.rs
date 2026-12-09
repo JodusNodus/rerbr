@@ -49,7 +49,7 @@ fn every_rsf_pack_round_trips() {
         for w in 0..4 {
             let s = &done.car.suspension[w];
             assert!(s.lower_arm_pivot.is_some() && !s.top_mounts.is_empty(), "{name}: wheel {w}'s geometry");
-            let pose = s.at_rest.as_ref().unwrap_or_else(|| panic!("{name}: wheel {w} has no rest pose"));
+            let pose = s.at_init.as_ref().unwrap_or_else(|| panic!("{name}: wheel {w} has no rest pose"));
             assert!(pose.camber.abs() < 0.2 && pose.toe.abs() < 0.2, "{name}: wheel {w} {pose:?}");
             assert!((pose.wheel_centre[2] - pose.contact[2] - done.car.tyre_radius.unwrap()).abs() < 1e-9);
         }

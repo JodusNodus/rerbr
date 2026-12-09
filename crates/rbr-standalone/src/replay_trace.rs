@@ -118,6 +118,26 @@ pub fn front_wheels_header() -> String {
         + " tyres aligning"
 }
 
+/// The `--trace-hubs` header columns: per wheel (FL FR RL RR) the hub point (m, the car's frame), the axle (a unit
+/// vector out of the car) and the strut travel (m).
+pub fn hubs_header() -> &'static str {
+    " fl_hx fl_hy fl_hz fl_ax fl_ay fl_az fl_t fr_hx fr_hy fr_hz fr_ax fr_ay fr_az fr_t \
+     rl_hx rl_hy rl_hz rl_ax rl_ay rl_az rl_t rr_hx rr_hy rr_hz rr_ax rr_ay rr_az rr_t"
+}
+
+/// The `--trace-hubs` columns after the step (read-only), [`hubs_header`]'s.
+pub fn hubs(runner: &rbr_physics::step::runner::Runner) -> String {
+    let bytes = rbr_physics::step::read::frame_bytes(runner);
+    (0..4)
+        .filter_map(|k| pose::wheel_pose(&bytes[CAR_BYTES + k * WHEEL_BYTES..CAR_BYTES + (k + 1) * WHEEL_BYTES]))
+        .map(|w| {
+            let [hx, hy, hz] = w.anchor;
+            let [ax, ay, az] = w.axle;
+            format!(" {hx:.5} {hy:.5} {hz:.5} {ax:.5} {ay:.5} {az:.5} {:.5}", w.strut_travel)
+        })
+        .collect()
+}
+
 /// A wheel's columns ([`WHEEL_HEADER`]) from its tyre scratch.
 fn wheel(s: &rbr_physics::tyre::layout::Scratch, axle: [f32; 3]) -> String {
     format!(

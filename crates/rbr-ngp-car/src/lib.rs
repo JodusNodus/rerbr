@@ -311,6 +311,26 @@ pub fn import(name: &str, pack: &[PackFile]) -> Result<Imported, String> {
     Ok(Imported { car, report })
 }
 
+/// The poses of the four wheels at the given strut travels (m; `None`: the rest travel), by the physics' pose function: a
+/// check of the view against a live wheel (`--trace-hubs`), not part of a car.
+pub fn poses_at(
+    name: &str,
+    pack: &[PackFile],
+    travels: [Option<f32>; 4],
+) -> Result<Vec<Option<rbr_car_spec::parts::InitPose>>, String> {
+    let done = import(name, pack)?;
+    let radius = done.car.tyre_radius.ok_or("no tyre radius")?;
+    let (texts, names): (Vec<String>, Vec<&str>) =
+        (pack.iter().map(|f| decode(&f.bytes).0).collect(), pack.iter().map(|f| f.name.as_str()).collect());
+    let entries: Vec<Vec<Entry>> = texts
+        .iter()
+        .zip(&names)
+        .map(|(t, n)| if file_role(n).is_some() { scan::entries(t) } else { Ok(vec![]) })
+        .collect::<Result<_, _>>()?;
+    let view = derive::View { names: &names, texts: &texts, entries: &entries };
+    Ok((0..4).map(|w| derive::pose(&view, w, radius, travels[w])).collect())
+}
+
 fn files_view<'a>(f: &'a Files) -> derive::View<'a> {
     derive::View { names: &f.names, texts: &f.texts, entries: &f.entries }
 }

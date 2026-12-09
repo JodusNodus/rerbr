@@ -60,11 +60,20 @@ fn run() -> Result<(), String> {
             }
             done.car.write(Path::new(&args[2]))
         }
+        Some("pose") if args.len() == 6 => {
+            let p = Path::new(&args[1]);
+            let travels: Vec<Option<f32>> = args[2..].iter().map(|t| t.parse().ok()).collect();
+            let travels = [travels[0], travels[1], travels[2], travels[3]];
+            for (w, pose) in rbr_ngp_car::poses_at(&name(p), &read_dir(p)?, travels)?.iter().enumerate() {
+                println!("{w} {pose:?}");
+            }
+            Ok(())
+        }
         Some("export") if args.len() == 3 => {
             let car = Car::read(Path::new(&args[1]))?;
             write_dir(&export(&car)?, Path::new(&args[2]))
         }
-        _ => Err("usage: ngp-car coverage PACK... | import PACK OUT.json | export CAR.json OUT_DIR".into()),
+        _ => Err("usage: ngp-car coverage PACK... | import PACK OUT.json | export CAR.json OUT_DIR | pose PACK T_LF T_RF T_LR T_RR (the wheels' poses at strut travels, m; `-` for the rest travel)".into()),
     }
 }
 

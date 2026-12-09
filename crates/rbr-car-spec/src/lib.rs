@@ -6,7 +6,7 @@
 //! **Units**: metres, kilograms, seconds, newtons, newton-metres, watts; rates in N/m, damping in N s/m, inertia in
 //! kg m². Angles are in degrees where a field says so. Engine speed is rpm.
 //!
-//! **Frame** (every position in the spec): right-handed, `x` forward, `y` left, `z` up (ISO 8855 / SAE J670). The origin
+//! **Frame** (every position in a version 1 spec; a version 2 car says where the ground is, `car::Car::reference`): right-handed, `x` forward, `y` left, `z` up (ISO 8855 / SAE J670). The origin
 //! is on the ground plane (`z = 0` is the plane the tyres stand on), on the car's centre plane (`y = 0`), on the rear
 //! axle's centre line (`x = 0`); the front axle is at `x = wheelbase`. A wheel's hardpoints are given for the **left**
 //! wheel (`y > 0`); the right wheel is the mirror (`y` negated).

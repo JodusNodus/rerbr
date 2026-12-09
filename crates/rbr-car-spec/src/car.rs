@@ -6,8 +6,11 @@
 //! are dropped, so a v1 file is a source to read, not a thing to write back), a version 2 file as it is; any other
 //! version is refused.
 //!
-//! **Everything is optional**: a source says what it knows. **Units** and **frame** as v1 (SI; ISO 8855, origin on the
-//! ground under the rear axle). **Provenance** is a map from a field's name (`mass`, `brakes.wheel.LF.effective_radius`)
+//! **Everything is optional**: a source says what it knows. **Units** and **frame** as v1 (SI; ISO 8855), except that
+//! the origin of a car converted from a simulator's files is that simulator's own (an NGP pack's is about 0.2 m above the
+//! ground at its init pose, on the rear axle's `x` and the centre plane), and [`crate::parts::Reference`] says where the
+//! ground and the rear axle are in it: every position of a v2 car is relative to its source's origin, never silently to
+//! the ground. **Provenance** is a map from a field's name (`mass`, `brakes.wheel.LF.effective_radius`)
 //! to its [`Source`], not a wrapper on every number: the numbers stay plain, and a field without an entry has the
 //! source of the whole file (`Car::source`). A **layered** value ([`Layered`]) is one value with per-surface overrides,
 //! for what a car sets differently on tarmac, gravel and snow (brakes, a default setup's springs).
@@ -15,7 +18,7 @@
 //! A **namespace** ([`Namespace`]) holds what a core field cannot: a simulator's own files, verbatim, with a hole
 //! (`{{field}}`) where the core owns a value. Core plus namespace write that simulator's car back exactly; the core alone
 //! is what every other model reads.
-use crate::parts::{Diffs, SetupParams, Suspension};
+use crate::parts::{Diffs, Reference, SetupParams, Suspension};
 use crate::{Downforce, Layout, Point};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -278,6 +281,9 @@ pub struct Car {
     /// The centre of gravity in the frame of [`crate`], m.
     pub cg: Option<Point>,
     pub wheelbase: Option<f64>,
+    /// Where the ground and the rear axle are in this car's frame (derived view).
+    #[serde(default)]
+    pub reference: Reference,
     /// The tyres' unloaded rolling radius, m.
     pub tyre_radius: Option<f64>,
     pub aero: Aero,

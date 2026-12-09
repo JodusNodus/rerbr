@@ -578,6 +578,8 @@ pub struct Measure {
     pub trace_speed: Option<std::path::PathBuf>,
     /// `--trace-wheels`: the trace adds the front wheels' tyre columns.
     pub trace_wheels: bool,
+    /// `--trace-hubs`: the trace adds each wheel's hub point, axle and strut travel.
+    pub trace_hubs: bool,
     /// `--steer-breakdown FILE`: what NGP's steering torque is made of, a CSV row per step, without the controls
     /// (`headless::steer`, research tooling).
     pub steer_breakdown: Option<std::path::PathBuf>,

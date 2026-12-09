@@ -1,7 +1,8 @@
 //! The mapping table: each core field, the NGP keys (sites) that carry it, and the conversion between them.
 //!
-//! NGP frame to the spec's (ISO 8855, x forward, y left, z up): NGP's `x` is to the left, `y` is backwards (the front axle
-//! is at negative `y`), `z` up, origin on the ground under the rear axle: `[x, y, z]` -> `[-y, x, z]`.
+//! NGP frame to the spec's axes (ISO 8855, x forward, y left, z up): NGP's `x` is to the left, `y` is backwards (the front
+//! axle is at negative `y`), `z` up: `[x, y, z]` -> `[-y, x, z]`. The origin stays the pack's (on the rear axle's x and the
+//! centre plane, about 0.2 m above the ground at the init pose); `Car::reference` says where the ground is.
 //!
 //! Wheels: the core's `[LF, RF, LR, RR]`; NGP names the rear ones `LR`/`RR` in the brake keys and `LB`/`RB` in the wheel
 //! blocks and the setup's.
