@@ -538,6 +538,22 @@ Matrix and pair-walk ops (`walk.rs`, `transform.rs`; bindings `rbr-step/src/enti
   `+0x8ec`; that lane is `RESIDUE` on the runner and the words are not written. No reader of the hooks', the
   identity walks' or the ops' own call words.
 
+### Entity world (plan, 2026-12-09)
+
+Now: the four state lists (`CState` +0x450 bodies, +0x470 walls, +0x480 end step, +0x460 the rest) and the child
+lists (parent +0x48/+0x4c/+0x50) are intrusive image lists, the entity being the node (+0x10 next, +0x14 previous,
++0x18 list); a step refiles entities (sleep, wake, soften, detach: unlink, push at the tail), and a walk reads next
+after the call, so a refile mid-walk ends that walk. Entity addresses sit in list links, child lists, event records
+(+0xa0, +0x98), solver rows, cell-link items, the car's slots, exclusion sets and the hinged and mounted owners.
+Stages, each bit-exact and on the poison build; after the dispatch round (slots by kind):
+1. Lists typed: the state and child lists held in `Typed` (links per entity), lifted and lowered; push, unlink, refile
+   and every walk go through them, same order and same refile behaviour.
+2. Ids: one entity table (address, kind) built at the lift; solids in a vector indexed by id, the address map only
+   for the readers left by address; the car's solids by id.
+3. Records hold ids: event records, solver rows, cell-link items, the car's slots, child lists, exclusion sets, owners.
+4. Per-entity words typed: flags +0x60, grid +0x64, bounds +0x80; the world entities (ground, wall, dummy, mesh).
+5. Boot builds the world from the game files; the lift from the image goes.
+
 ## Scenery
 
 Scenery collision comes from the `.trk` collision meshes (kind `0x16`, loader 0x46e300), not `.col`, emitted at
