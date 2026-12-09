@@ -7,7 +7,7 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 
 ## Current state (2026-10-19)
 
-- **Physics:** about 850 ported functions (`crates/rbr-physics/ports.csv`), about 235 bindings
+- **Physics:** about 790 ported functions (`crates/rbr-physics/ports.csv`), about 235 bindings
   (`rbr-step`'s `BINDINGS` tables, 2026-12-09; `scripts/physics-burndown.py` counts what is left of the image model). The per-call hybrid check and the vectors are retired (2026-11-16), and the bindings no run reaches are removed: the recorded
   drives are the oracle, and the plan is plain Rust calls on typed state with the image only at the edges. The step runs NGP only (`rbr-standalone --boot` needs `--ngp-physics`).
 - **Load path:** `rbr-standalone --boot` builds the physics state from the game files, NGP's `physics.rbz` and
