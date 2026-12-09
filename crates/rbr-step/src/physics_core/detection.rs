@@ -81,8 +81,7 @@ impl Detector<'_> {
         at
     }
 
-    /// Slot 0xcc of `entity` with the pair objects at `lo` and `hi`: whether it overlaps their box. Bodies
-    /// keep the fast path (the probe kernel's cache); a wall, a dummy, the ground and a mesh answer by kind.
+    /// Slot 0xcc of `entity` with the pair objects at `lo` and `hi`: whether it overlaps their box.
     fn overlaps_box(&mut self, entity: u32, lo: u32, hi: u32) -> u32 {
         let mut none = None;
         let last = self.vf_cc.as_mut().unwrap_or(&mut none);

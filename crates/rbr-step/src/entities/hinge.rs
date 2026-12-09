@@ -410,8 +410,7 @@ impl rbr_physics::entities::layout::ImpulseCalls for F350Host<'_> {
     }
 
     fn car_impulse(&mut self, car: u32, point: u32, scaled: Vec4, arg4: u32, magnitude: f32, arg7: u32) {
-        // The scaled axis at `-0x20`. Slot 0x128 goes to the kind dispatch, so its target is never reached
-        // by address.
+        // The scaled axis at `-0x20`.
         let scaled_at = self.frame - 0x20;
         scaled.store(&mut self.mem, scaled_at);
         let args = hinge_impulse::car_impulse_args(point, scaled_at, arg4, magnitude, arg7);
