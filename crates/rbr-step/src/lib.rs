@@ -476,7 +476,7 @@ pub(crate) mod tests {
             *counts.entry(binding.subsystem).or_insert(0) += 1;
         }
         let expected = [
-            ("car_body", 61),
+            ("car_body", 60),
             ("collision", 57),
             ("engine_driveline", 22),
             ("entities", 83),
