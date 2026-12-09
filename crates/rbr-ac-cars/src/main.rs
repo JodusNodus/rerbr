@@ -11,13 +11,14 @@ fn run() -> Result<(), String> {
     match args.first().map(String::as_str) {
         Some("add") => return add(&args[1..]),
         Some("list-addable") => return list_addable(&args[1..]),
+        Some("pack") => return pack(&args[1..]),
         _ => {}
     }
     let (cmd, dir) = match args.as_slice() {
         [c, d, ..] => (c.as_str(), Path::new(d)),
         _ => {
             return Err(
-                "usage: rbr-ac-cars add CAR [--skin NAME] [--cars DIR] | list-addable [AC_ROOT] | inspect|acd-check|convert|model CAR_DIR [--folder] --out DIR [--donor PACK | --corpus DIR... [--exclude NAME...] [--every N] [--provenance]]".into()
+                "usage: rbr-ac-cars add CAR [--skin NAME] [--cars DIR] | list-addable [AC_ROOT] | spec CAR_DIR [--folder] --out FILE.json | pack SPEC.json --out DIR [--corpus DIR...] [--exclude NAME...] [--every N] [--provenance] | inspect|acd-check|convert|model CAR_DIR [--folder] --out DIR [--donor PACK | [--median] --corpus DIR... [--exclude NAME...] [--every N] [--provenance]]".into()
             )
         }
     };
@@ -84,56 +85,90 @@ fn run() -> Result<(), String> {
             println!("model written to {}", report.model.display());
             Ok(())
         }
+        "spec" => {
+            let flag = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1));
+            let out = flag("--out").ok_or("spec needs --out FILE.json")?;
+            let made = rbr_ac_cars::spec::from_car_dir(dir, prefer)?;
+            made.notes.iter().for_each(|n| println!("note: {n}"));
+            made.spec.write(Path::new(out))?;
+            println!("spec written to {out}");
+            Ok(())
+        }
         "convert" => {
             let flag = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1));
             let out = flag("--out").ok_or("convert needs --out DIR")?;
-            let data = CarData::open(dir, prefer)?;
-            let car = AcCar::read(&name, &data)?;
             let report = match flag("--donor") {
-                Some(donor) => rbr_ac_cars::convert::convert(&car, Path::new(donor), Path::new(out))?,
+                Some(donor) => {
+                    let car = AcCar::read(&name, &CarData::open(dir, prefer)?)?;
+                    rbr_ac_cars::convert::convert(&car, Path::new(donor), Path::new(out))?
+                }
+                None if args.iter().any(|a| a == "--median") => {
+                    // The launcher's path: the median of the nearest seven installed packs.
+                    let car = AcCar::read(&name, &CarData::open(dir, prefer)?)?;
+                    rbr_ac_cars::convert::convert_synth(&car, &corpus(&args), Path::new(out))?
+                }
                 None => {
-                    // No donor: the installed NGP cars are the population (`--corpus DIR`, repeatable; default
-                    // `$RBR_RSF/rsfdata/cars`), minus any whose name contains an `--exclude` (a leave-one-out test).
-                    let mut dirs: Vec<std::path::PathBuf> =
-                        args.windows(2).filter(|w| w[0] == "--corpus").map(|w| w[1].clone().into()).collect();
-                    if dirs.is_empty() {
-                        dirs = rbr_ac_cars::corpus::default_dirs(
-                            std::env::var_os("RBR_RSF").map(std::path::PathBuf::from).as_deref(),
-                        );
-                    }
-                    let (mut peers, skipped) = rbr_ac_cars::corpus::load(&dirs);
-                    for w in args.windows(2).filter(|w| w[0] == "--exclude") {
-                        peers.retain(|p| !p.name.to_lowercase().contains(&w[1].to_lowercase()));
-                    }
-                    // `--every N`: every Nth pack by name only (a small population, for the dependence test).
-                    if let Some(n) = flag("--every").and_then(|n| n.parse::<usize>().ok()).filter(|n| *n > 1) {
-                        peers = peers.into_iter().enumerate().filter(|(i, _)| i % n == 0).map(|(_, p)| p).collect();
-                    }
-                    println!("corpus: {} NGP cars ({} packs skipped)", peers.len(), skipped.len());
-                    rbr_ac_cars::convert::convert_synth(&car, &peers, Path::new(out))?
+                    // Both steps: AC to a spec, the spec onto the nearest installed pack.
+                    let made = rbr_ac_cars::spec::from_car_dir(dir, prefer)?;
+                    made.notes.iter().for_each(|n| println!("note: {n}"));
+                    rbr_ac_cars::convert::convert_spec(&made.spec, &corpus(&args), Path::new(out))?
                 }
             };
-            for (file, what, old, new) in &report.changes {
-                println!("{file:24} {what:44} {old} -> {new}");
-            }
-            for note in &report.notes {
-                println!("note: {note}");
-            }
-            if args.iter().any(|a| a == "--provenance") {
-                println!(
-                    "provenance (keys by file and source):\n{}",
-                    rbr_ac_cars::provenance::table(&report.provenance)
-                );
-                println!(
-                    "keys from the peers (file, source, key):\n{}",
-                    rbr_ac_cars::provenance::peer_keys(&report.provenance)
-                );
-            }
-            println!("{} values changed; pack written to {out}", report.changes.len());
+            print_report(&report, &args, out);
             Ok(())
         }
         other => Err(format!("unknown command {other}")),
     }
+}
+
+/// The installed NGP packs to adapt onto: `--corpus DIR` (repeatable; default `$RBR_RSF/rsfdata/cars`), minus any whose
+/// name contains an `--exclude` (a leave-one-out test), and with `--every N` every Nth pack by name only (a small
+/// population, for the dependence test).
+fn corpus(args: &[String]) -> Vec<rbr_ac_cars::corpus::Peer> {
+    let mut dirs: Vec<std::path::PathBuf> =
+        args.windows(2).filter(|w| w[0] == "--corpus").map(|w| w[1].clone().into()).collect();
+    if dirs.is_empty() {
+        dirs = rbr_ac_cars::corpus::default_dirs(std::env::var_os("RBR_RSF").map(std::path::PathBuf::from).as_deref());
+    }
+    let (mut peers, skipped) = rbr_ac_cars::corpus::load(&dirs);
+    for w in args.windows(2).filter(|w| w[0] == "--exclude") {
+        peers.retain(|p| !p.name.to_lowercase().contains(&w[1].to_lowercase()));
+    }
+    if let Some(n) =
+        args.windows(2).find(|w| w[0] == "--every").and_then(|w| w[1].parse::<usize>().ok()).filter(|n| *n > 1)
+    {
+        peers = peers.into_iter().enumerate().filter(|(i, _)| i % n == 0).map(|(_, p)| p).collect();
+    }
+    println!("corpus: {} NGP cars ({} packs skipped)", peers.len(), skipped.len());
+    peers
+}
+
+fn print_report(report: &rbr_ac_cars::convert::Report, args: &[String], out: &str) {
+    for (file, what, old, new) in &report.changes {
+        println!("{file:24} {what:44} {old} -> {new}");
+    }
+    for note in &report.notes {
+        println!("note: {note}");
+    }
+    if args.iter().any(|a| a == "--provenance") {
+        println!("provenance (keys by file and source):\n{}", rbr_ac_cars::provenance::table(&report.provenance));
+        println!(
+            "keys from the NGP cars (file, block, count, names):\n{}",
+            rbr_ac_cars::provenance::ngp_constant_families(&report.provenance)
+        );
+    }
+    println!("{} values changed; pack written to {out}", report.changes.len());
+}
+
+/// `pack SPEC.json --out DIR`: a spec onto the pack of the installed NGP car nearest it.
+fn pack(args: &[String]) -> Result<(), String> {
+    let flag = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1));
+    let file = args.first().filter(|a| !a.starts_with("--")).ok_or("usage: rbr-ac-cars pack SPEC.json --out DIR")?;
+    let out = flag("--out").ok_or("pack needs --out DIR")?;
+    let spec = rbr_car_spec::CarSpec::read(Path::new(file))?;
+    let report = rbr_ac_cars::convert::convert_spec(&spec, &corpus(args), Path::new(out))?;
+    print_report(&report, args, out);
+    Ok(())
 }
 
 /// The NGP packs the physics is learnt from: RSF's and the added cars' own.

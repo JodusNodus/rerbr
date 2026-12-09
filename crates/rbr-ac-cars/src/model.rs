@@ -166,6 +166,58 @@ enum Kind {
     Steering,
 }
 
+/// What a mesh is (by name, flags and place), before the wheels are found.
+fn kind_of(m: &Mesh, b: &Bounds, material: &Material) -> Kind {
+    if m.helper || !(m.active && m.visible && m.renderable) || degenerate(b) || m.name.to_lowercase().contains("blur") {
+        Kind::Drop
+    } else if steering(m) {
+        Kind::Steering
+    } else if interior(m) {
+        Kind::Interior
+    } else if dropped(m) {
+        Kind::Drop
+    } else if glass_like(m, material) && !lens(m) {
+        Kind::Window
+    } else {
+        Kind::Body
+    }
+}
+
+/// The projected area (m²) of the car's outline seen from the front: the exterior meshes of the best LOD (body, glass
+/// and tyres; not the cabin, the crew, helpers or shadows) on the plane across the car (AC's `x` and `y`), with the
+/// bounding box's area `width x height`, so the fill factor is measurable. 1 cm cells (`rbr_car_spec::derive::Outline`).
+pub fn frontal_area(car: &Path) -> Result<(f64, f64), String> {
+    let model = kn5::read(&kn5_path(car)?, true, false, &kn5::IDENTITY)?;
+    if protection::protected(&model.meshes) {
+        return Err("the model is protected (scrambled normals), its outline is still true but not used".into());
+    }
+    let mut outline = rbr_car_spec::derive::Outline::new([-1.6, -0.1], [1.6, 3.0], 0.01);
+    let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+    for m in &model.meshes {
+        if !matches!(kind_of(m, &bounds(m), &model.materials[m.material]), Kind::Body | Kind::Window) {
+            continue;
+        }
+        let p = |i: u32| {
+            let v = m.vertices[i as usize].position;
+            [f64::from(v[0]), f64::from(v[1])]
+        };
+        for t in &m.triangles {
+            let tri = [p(t[0]), p(t[1]), p(t[2])];
+            for q in tri {
+                for k in 0..2 {
+                    lo[k] = lo[k].min(q[k]);
+                    hi[k] = hi[k].max(q[k]);
+                }
+            }
+            outline.add(tri);
+        }
+    }
+    if lo[0] > hi[0] {
+        return Err("no exterior mesh".into());
+    }
+    Ok((outline.area(), (hi[0] - lo[0]) * (hi[1] - lo[1])))
+}
+
 fn has(name: &str, parts: &[&str]) -> bool {
     parts.iter().any(|p| name.contains(p))
 }
@@ -712,30 +764,8 @@ pub fn convert(car: &AcCar, options: &Options, out: &Path) -> Result<Report, Str
 
     // What each mesh is.
     let boxes: Vec<Bounds> = model.meshes.iter().map(bounds).collect();
-    let mut kinds: Vec<Kind> = model
-        .meshes
-        .iter()
-        .zip(&boxes)
-        .map(|(m, b)| {
-            if m.helper
-                || !(m.active && m.visible && m.renderable)
-                || degenerate(b)
-                || m.name.to_lowercase().contains("blur")
-            {
-                Kind::Drop
-            } else if steering(m) {
-                Kind::Steering
-            } else if interior(m) {
-                Kind::Interior
-            } else if dropped(m) {
-                Kind::Drop
-            } else if glass_like(m, &model.materials[m.material]) && !lens(m) {
-                Kind::Window
-            } else {
-                Kind::Body
-            }
-        })
-        .collect();
+    let mut kinds: Vec<Kind> =
+        model.meshes.iter().zip(&boxes).map(|(m, b)| kind_of(m, b, &model.materials[m.material])).collect();
     let candidates: Vec<(usize, Part)> = (0..kinds.len())
         .filter(|&i| kinds[i] == Kind::Body)
         .map(|i| (i, Part { name: &model.meshes[i].name, bounds: boxes[i] }))

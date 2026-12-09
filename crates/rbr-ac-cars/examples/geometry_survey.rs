@@ -21,7 +21,7 @@ fn main() {
         };
         let mut line = format!("{name:<44}");
         for (rear, axle) in [(false, &car.front), (true, &car.rear)] {
-            match axle_geometry(&car, rear, &Default::default()) {
+            match axle_geometry(&rbr_ac_cars::spec::to_spec(&car), rear, &Default::default()) {
                 Ok([l, _]) => {
                     ok += 1;
                     let f = l.fit;

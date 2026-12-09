@@ -2376,6 +2376,7 @@ dependencies = [
  "rbr-ac-tracks",
  "rbr-btb",
  "rbr-car-model",
+ "rbr-car-spec",
  "rbr-formats",
  "rbr-image",
  "serde_json",
@@ -2419,6 +2420,14 @@ name = "rbr-car-model"
 version = "0.1.0"
 dependencies = [
  "rbr-formats",
+]
+
+[[package]]
+name = "rbr-car-spec"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

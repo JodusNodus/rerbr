@@ -8,9 +8,11 @@
 //! reproduced to rounding (`pose` at the static travel, tested). Frames and signs, with their evidence, are in
 //! `notes/ac-cars.md`.
 //!
-//! Frames. AC's points are relative to the wheel centre at rest, `x` toward the car's centre, `y` up, `z` forward (checked
-//! against the NGP pack of the same car). NGP's vehicle frame (`_VF`) has `x` lateral (left positive), `y` longitudinal
-//! (forward negative, the rear axle at 0), `z` up from an origin that is not the ground (the corpus puts the ground at
+//! Frames. The input is a [`CarSpec`]: its hardpoints are in ReRBR's frame (`x` forward from the rear axle, `y` left,
+//! `z` up from the ground; AC's points, relative to the wheel centre with `x` toward the car's centre, `y` up, `z`
+//! forward, are converted in `spec::to_spec`, checked against the NGP pack of the same car). NGP's vehicle frame (`_VF`)
+//! has `x` lateral (left positive), `y` longitudinal (forward negative, the rear axle at 0), `z` up from an origin that
+//! is not the ground (the corpus puts the ground at
 //! -0.03 to -0.2 m: [`Params::ground_z`]). The strut frame (`_SF`) is the knuckle's: its origin is the wishbone's tip (the
 //! lower ball joint), `z` along the strut axis (up), `x` across it toward the top mount's offset, `y = z x x`.
 //!
@@ -19,9 +21,9 @@
 //! share their instant centre at rest (see [`axle_geometry`]). NGP has no upper arm, so the camber gain beyond the first
 //! order differs.
 
-use crate::car::{AcCar, SuspensionKind};
 use crate::linkage::{solve, Rest};
 use crate::lsp_patch::Lsp;
+use rbr_car_spec::{CarSpec, Point, SuspensionKind};
 
 pub type V3 = [f64; 3];
 
@@ -214,9 +216,11 @@ pub fn spring_free_length(load: f64, rate: f64, travel: f64, helper_min: f64) ->
     travel - helper_min + load / rate
 }
 
-/// Where AC's point `p` (relative to the wheel centre at rest) is in the vehicle frame.
-fn map_point(p: V3, side: f64, half_track: f64, axle_y: f64, centre_z: f64) -> V3 {
-    [side * (half_track - p[0]), axle_y - p[2], centre_z + p[1]]
+/// Where the spec's point `p` (its frame: `x` forward from the rear axle, `y` left for the left wheel, `z` up from the
+/// ground) is in NGP's vehicle frame for a wheel on `side` (+1 left, -1 right): `x` lateral (left positive), `y`
+/// longitudinal (forward negative, the rear axle at 0), `z` up with the ground at `ground_z`.
+fn map_point(p: Point, side: f64, ground_z: f64) -> V3 {
+    [side * p[1], -p[0], ground_z + p[2]]
 }
 
 /// The point on the line through `a` and `b` nearest `p`.
@@ -239,24 +243,26 @@ fn intersect_xz(p1: V3, d1: V3, p2: V3, d2: V3) -> Option<[f64; 2]> {
 /// near parallel (an instant centre at infinity).
 const MAX_EQUIVALENT_STRUT: f64 = 1.5;
 
-/// AC's points of one wheel at rest in the vehicle frame (the wheel's axle is the static camber's).
-pub fn ac_rest(car: &AcCar, rear: bool, side: f64, params: &Params) -> Rest {
-    let (a, radius) = if rear { (&car.rear, car.tyre_rear.radius) } else { (&car.front, car.tyre_front.radius) };
-    let axle_y = if rear { 0.0 } else { -car.wheelbase };
-    let m = |p: V3| map_point(p, side, a.track / 2.0, axle_y, params.ground_z + radius);
+/// The spec's hardpoints of one wheel at rest in the vehicle frame (the wheel's axle is the static camber's). The axle
+/// must have hardpoints (`axle_geometry` checks).
+pub fn ac_rest(spec: &CarSpec, rear: bool, side: f64, params: &Params) -> Rest {
+    let a = if rear { &spec.rear } else { &spec.front };
+    let hp = a.hardpoints.expect("the axle has hardpoints");
+    let axle_x = if rear { 0.0 } else { spec.body.wheelbase };
+    let m = |p: Point| map_point(p, side, params.ground_z);
     let c = a.static_camber_deg.to_radians();
     Rest {
-        lower_pivots: [m(a.arm_bottom_front), m(a.arm_bottom_rear)],
-        lower_joint: m(a.arm_bottom_tyre),
-        upper: match (a.arm_top_front, a.arm_top_rear, a.arm_top_tyre) {
-            (Some(f), Some(r), Some(t)) if a.kind == SuspensionKind::DoubleWishbone => Some(([m(f), m(r)], m(t))),
-            _ => None,
-        },
-        strut: a.strut_car.zip(a.strut_tyre).map(|(top, base)| (m(top), [m(base), m(top)])),
-        rack_end: m(a.steer_car),
-        rod_outer: m(a.steer_tyre),
-        rod_length: len(sub(m(a.steer_tyre), m(a.steer_car))),
-        wheel_centre: m([0.0; 3]),
+        lower_pivots: [m(hp.lower_pivots[0]), m(hp.lower_pivots[1])],
+        lower_joint: m(hp.lower_ball_joint),
+        upper: hp
+            .upper
+            .filter(|_| a.kind == SuspensionKind::DoubleWishbone)
+            .map(|u| ([m(u.pivots[0]), m(u.pivots[1])], m(u.ball_joint))),
+        strut: hp.strut.map(|s| (m(s.top), [m(s.bottom), m(s.top)])),
+        rack_end: m(hp.track_rod.inner),
+        rod_outer: m(hp.track_rod.outer),
+        rod_length: len(sub(m(hp.track_rod.outer), m(hp.track_rod.inner))),
+        wheel_centre: m([axle_x, a.track / 2.0, a.tyre.radius]),
         axle: [side * c.cos(), 0.0, -c.sin()],
     }
 }
@@ -345,28 +351,28 @@ pub fn rest_travel(g: &WheelGeometry, setup: &Lsp, damper: &str, load: f64) -> R
 }
 
 /// The two wheels (left, right) of one axle. `rear` puts the axle at `y = 0` (the front at `-wheelbase`).
-pub fn axle_geometry(car: &AcCar, rear: bool, params: &Params) -> Result<[WheelGeometry; 2], String> {
-    let a = if rear { &car.rear } else { &car.front };
-    if a.kind == SuspensionKind::Other {
+pub fn axle_geometry(spec: &CarSpec, rear: bool, params: &Params) -> Result<[WheelGeometry; 2], String> {
+    let a = if rear { &spec.rear } else { &spec.front };
+    if !matches!(a.kind, SuspensionKind::Strut | SuspensionKind::DoubleWishbone) || a.hardpoints.is_none() {
         let name = ["front", "rear"][usize::from(rear)];
-        return Err(format!("the {name} axle is a {} suspension, which has no strut equivalent here", a.type_name));
+        return Err(format!("the {name} axle is a {} suspension, which has no strut equivalent here", a.kind_name));
     }
     let wheel = |side: f64| {
-        corner(&ac_rest(car, rear, side, params), side, params)
+        corner(&ac_rest(spec, rear, side, params), side, params)
             .map_err(|e| format!("{} axle: {e}", ["front", "rear"][usize::from(rear)]))
     };
     Ok([wheel(1.0)?, wheel(-1.0)?])
 }
 
 /// The four wheels in the order LF, RF, LB, RB.
-pub fn wheel_geometry(car: &AcCar) -> Result<[WheelGeometry; 4], String> {
-    wheel_geometry_with(car, &Params::default())
+pub fn wheel_geometry(spec: &CarSpec) -> Result<[WheelGeometry; 4], String> {
+    wheel_geometry_with(spec, &Params::default())
 }
 
 /// [`wheel_geometry`] with the free choices given.
-pub fn wheel_geometry_with(car: &AcCar, params: &Params) -> Result<[WheelGeometry; 4], String> {
-    let [lf, rf] = axle_geometry(car, false, params)?;
-    let [lb, rb] = axle_geometry(car, true, params)?;
+pub fn wheel_geometry_with(spec: &CarSpec, params: &Params) -> Result<[WheelGeometry; 4], String> {
+    let [lf, rf] = axle_geometry(spec, false, params)?;
+    let [lb, rb] = axle_geometry(spec, true, params)?;
     Ok([lf, rf, lb, rb])
 }
 
@@ -808,8 +814,8 @@ mod tests {
         let Ok(root) = std::env::var("AC_ROOT") else { return };
         let dir = std::path::Path::new(&root).join("content/cars/R2_ford_fiesta_2020");
         let Ok(data) = CarData::open(&dir, Prefer::Archive) else { return };
-        let car = AcCar::read("R2_ford_fiesta_2020", &data).unwrap();
-        for g in axle_geometry(&car, false, &Params::default()).unwrap() {
+        let car = crate::car::AcCar::read("R2_ford_fiesta_2020", &data).unwrap();
+        for g in axle_geometry(&crate::spec::to_spec(&car), false, &Params::default()).unwrap() {
             assert!(g.fit.camber_deg < 0.05 && g.fit.toe_deg < 0.05 && g.fit.rest_miss < 1e-9, "{:?}", g.fit);
         }
     }

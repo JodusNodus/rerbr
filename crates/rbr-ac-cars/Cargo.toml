@@ -9,6 +9,7 @@ license = "GPL-3.0-or-later"
 rbr-formats = { path = "../rbr-formats" }
 rbr-ac-tracks = { path = "../rbr-ac-tracks" }
 rbr-car-model = { path = "../rbr-car-model" }
+rbr-car-spec = { path = "../rbr-car-spec" }
 rbr-image = { path = "../rbr-image" }
 rbr-btb = { path = "../rbr-btb" }
 serde_json = "1"

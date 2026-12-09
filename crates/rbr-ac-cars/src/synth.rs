@@ -55,11 +55,36 @@ fn drivetrain_key(key: &str) -> bool {
         || ["CenterDiff", "CenterSpeedMap", "FrontDiff", "RearDiff", "DiffMapLock"].iter().any(|p| key.starts_with(p))
 }
 
-fn drive_of(car: &AcCar) -> Drive {
-    match car.drive {
-        AcDrive::Fwd => Drive::Front,
-        AcDrive::Rwd => Drive::Rear,
-        AcDrive::Awd => Drive::All,
+/// What picks the installed cars nearest a car: its drive layout, gear count, mass and peak power.
+#[derive(Clone, Copy, Debug)]
+pub struct Want {
+    pub drive: Drive,
+    /// Gear slots: reverse, neutral and the gears.
+    pub slots: usize,
+    /// kg.
+    pub mass: f64,
+    /// Peak power at the crank, W.
+    pub power: f64,
+}
+
+impl Want {
+    pub fn from_car(car: &AcCar) -> Want {
+        let drive = match car.drive {
+            AcDrive::Fwd => Drive::Front,
+            AcDrive::Rwd => Drive::Rear,
+            AcDrive::Awd => Drive::All,
+        };
+        Want { drive, slots: car.gears.len() + 2, mass: car.mass, power: power(car) }
+    }
+
+    pub fn from_spec(spec: &rbr_car_spec::CarSpec) -> Want {
+        use rbr_car_spec::Layout;
+        let drive = match spec.driveline.layout {
+            Layout::Fwd => Drive::Front,
+            Layout::Rwd => Drive::Rear,
+            Layout::Awd => Drive::All,
+        };
+        Want { drive, slots: spec.driveline.gear_ratios.len() + 2, mass: spec.body.mass, power: spec.peak_power() }
     }
 }
 
@@ -75,13 +100,18 @@ fn power(car: &AcCar) -> f64 {
 /// the layout whose count is nearest (the gear rows are laid out for the car afterwards, `gears`), else an error naming
 /// the layouts' gear counts.
 pub fn nearest<'a>(corpus: &'a [Peer], car: &AcCar, count: usize) -> Result<Vec<&'a Peer>, String> {
-    let (drive, slots) = (drive_of(car), car.gears.len() + 2);
+    nearest_to(corpus, &Want::from_car(car), count)
+}
+
+/// [`nearest`] for what a car wants.
+pub fn nearest_to<'a>(corpus: &'a [Peer], want: &Want, count: usize) -> Result<Vec<&'a Peer>, String> {
+    let (drive, slots) = (want.drive, want.slots);
     let same_drive: Vec<&Peer> = corpus.iter().filter(|p| p.specs.drive == drive).collect();
     let Some(gap) = same_drive.iter().map(|p| p.gear_slots.abs_diff(slots)).min() else {
-        return Err(format!("no installed NGP car with {:?} drive", car.drive));
+        return Err(format!("no installed NGP car with {drive:?} drive"));
     };
     let mut v: Vec<&Peer> = same_drive.into_iter().filter(|p| p.gear_slots.abs_diff(slots) == gap).collect();
-    let (lm, lp) = (car.mass.ln(), power(car).max(1.0).ln());
+    let (lm, lp) = (want.mass.ln(), want.power.max(1.0).ln());
     let dist =
         |p: &Peer| ((p.specs.mass as f64).ln() - lm).powi(2) + ((p.specs.power as f64).max(1.0).ln() - lp).powi(2);
     v.sort_by(|a, b| dist(a).total_cmp(&dist(b)));
@@ -200,7 +230,12 @@ pub struct Baseline {
 
 /// The baseline pack for `car`: file name to text, with the source of every entry.
 pub fn baseline_with_sources(corpus: &[Peer], car: &AcCar) -> Result<Baseline, String> {
-    let peers = nearest(corpus, car, NEAREST)?;
+    baseline_to(corpus, &Want::from_car(car))
+}
+
+/// [`baseline_with_sources`] for what a car wants.
+pub fn baseline_to(corpus: &[Peer], want: &Want) -> Result<Baseline, String> {
+    let peers = nearest_to(corpus, want, NEAREST)?;
     let (mut files, mut sources) = (BTreeMap::new(), BTreeMap::new());
     for f in file_names() {
         let blocks: Vec<&Block> = peers.iter().map(|p| &p.files[&f]).collect();

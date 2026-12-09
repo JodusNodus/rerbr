@@ -1,0 +1,20 @@
+//! `nearest SPEC.json [--exclude NAME]`: the installed packs nearest a spec, nearest first, with the distance
+//! `synth::nearest_to` ranks by (squared, in log mass and log power).
+use rbr_ac_cars::synth::{nearest_to, Want};
+use std::path::PathBuf;
+
+fn main() -> Result<(), String> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let spec = rbr_car_spec::CarSpec::read(&PathBuf::from(args.first().ok_or("nearest needs SPEC.json")?))?;
+    let rsf = std::env::var_os("RBR_RSF").map(PathBuf::from);
+    let (mut peers, _) = rbr_ac_cars::corpus::load(&rbr_ac_cars::corpus::default_dirs(rsf.as_deref()));
+    for w in args.windows(2).filter(|w| w[0] == "--exclude") {
+        peers.retain(|p| !p.name.to_lowercase().contains(&w[1].to_lowercase()));
+    }
+    let want = Want::from_spec(&spec);
+    println!("wants {:?}: {:.0} kg, {:.0} kW", want.drive, want.mass, want.power / 1000.0);
+    for p in nearest_to(&peers, &want, 7)? {
+        println!("{:40} {:5} kg {:6.0} kW", p.name, p.specs.mass, p.specs.power as f64 / 1000.0);
+    }
+    Ok(())
+}

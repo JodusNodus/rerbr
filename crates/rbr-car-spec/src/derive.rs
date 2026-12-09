@@ -29,7 +29,8 @@ impl Outline {
 
     /// Marks the cells whose centres lie inside the triangle `t` (m, the plane's two axes).
     pub fn add(&mut self, t: [[f64; 2]; 3]) {
-        let edge = |a: [f64; 2], b: [f64; 2], p: [f64; 2]| (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+        let edge =
+            |a: [f64; 2], b: [f64; 2], p: [f64; 2]| (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
         let area = edge(t[0], t[1], t[2]);
         if area == 0.0 {
             return;
@@ -44,10 +45,7 @@ impl Outline {
         let ((x0, x1), (y0, y1)) = (range(0, self.width), range(1, self.height));
         for y in y0..y1 {
             for x in x0..x1 {
-                let p = [
-                    self.origin[0] + (x as f64 + 0.5) * self.cell,
-                    self.origin[1] + (y as f64 + 0.5) * self.cell,
-                ];
+                let p = [self.origin[0] + (x as f64 + 0.5) * self.cell, self.origin[1] + (y as f64 + 0.5) * self.cell];
                 let w = [edge(t[1], t[2], p), edge(t[2], t[0], p), edge(t[0], t[1], p)];
                 if w.iter().all(|v| *v * area >= 0.0) {
                     self.covered[y * self.width + x] = true;
@@ -67,7 +65,7 @@ impl Outline {
 /// Outer diameter of a brake disc over the rim's diameter. Passenger-car pairings run 280 to 300 mm discs in 15 to 16
 /// inch rims (0.72 to 0.74), 320 to 330 mm in 17 (0.74 to 0.76) and 345 to 355 in 18 (0.75 to 0.77), from the
 /// manufacturers' brake-and-wheel fitment tables; 0.74 is their middle.
-pub const DISC_TO_RIM: f64 = 0.74;
+pub const DISC_TO_RIM: f64 = 0.75;
 /// Inner radius of the friction ring over the outer radius (the disc's hat takes the rest): typical vented discs have
 /// a 0.58 to 0.65 ring ratio [Limpert, *Brake Design and Safety*, disc geometry examples].
 pub const DISC_RING: f64 = 0.62;
