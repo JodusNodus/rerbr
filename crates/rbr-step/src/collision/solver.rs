@@ -180,12 +180,11 @@ impl SolverHost for PenetrationCalls<'_> {
         super::on_collision(self.host, mem, |s| layout::apply_offsets(s, row));
     }
 
-    fn solve_event(&mut self, solver: u32, event: u32) {
+    fn solve_event(&mut self, _solver: u32, event: u32) {
         // `E38Ops::M_C1A0`'s port, counted as its run. `esp` is where the original's frame stack placed the
         // call: below the pass's entry esp, as the binding's call did.
         let esp = (self.entry - 0x1000) & !0xf;
         crate::enter(self.host, &mut self.mem, esp, &[event]);
-        let _ = solver;
         super::solve_event_at(self.host, &mut self.mem, esp, event);
     }
 }
@@ -231,11 +230,10 @@ impl SolverHost for DueEventCalls<'_> {
         super::on_collision(self.host, mem, |s| layout::apply_offsets(s, row));
     }
 
-    fn solve_event(&mut self, solver: u32, event: u32) {
+    fn solve_event(&mut self, _solver: u32, event: u32) {
         // `E38Ops::M_C1A0`'s port, counted as its run.
         let esp = self.esp - 0x1c;
         crate::enter(self.host, &mut self.mem, esp, &[event]);
-        let _ = solver;
         super::solve_event_at(self.host, &mut self.mem, esp, event);
     }
 }

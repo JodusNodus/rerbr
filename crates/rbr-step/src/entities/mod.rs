@@ -45,9 +45,6 @@ use walks::{
     route_pair_one_two_run, route_pair_three_four_run, vf20, vf48, vf58, vf5c, vf64, walk_pre_order_run,
 };
 pub(crate) use walks::{walk_at, EntityWalk};
-// For `CWheel::E43Vf20`'s `walk_children`: unused until the wheel calls it directly.
-#[allow(unused_imports)]
-pub(crate) use rbr_physics::entities::tree::ChildCall;
 
 pub const VF48: u32 = 0x51a440;
 pub const VF58: u32 = 0x51a250;

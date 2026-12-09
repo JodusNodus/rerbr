@@ -51,7 +51,7 @@ use vectors::{float3_length, float3_scale, vec4_clear, vec4_copy_from, vec_cross
 pub(crate) const RAY_CLEAR: u32 = 0x4f6740;
 pub(crate) const E36_ALLOC_EVENT: u32 = 0x4f4f10;
 pub(crate) const COLL_EVENT_INIT_FULL: u32 = 0x4f50e0;
-/// `E38RaySeeds`' address, passed as data to the segment query (its binding is gone; its callers run the port).
+/// `E38RaySeeds`' address, which the wheel's ray array constructor takes as data.
 pub(crate) const RAY_SEEDS: u32 = 0x4f6550;
 
 const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
