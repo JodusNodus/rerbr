@@ -3,9 +3,9 @@
 //! number, raised whenever a change moves the car differently; `rbr-standalone` pins a drive of each to its number.
 
 /// Every `--physics` profile and its version now. `experimental` is ReRBR's physics: its engine and its tyre together
-/// (0.2.0); the engine alone and the tyre alone are the dev profiles `experimental-engine` and `ngp-brush`.
+/// (0.2.1); the engine alone and the tyre alone are the dev profiles `experimental-engine` and `ngp-brush`.
 pub const VERSIONS: [(&str, &str); 4] =
-    [("ngp", NGP_VERSION), ("experimental", "0.2.0"), ("experimental-engine", "0.1.0"), ("ngp-brush", "0.1.0")];
+    [("ngp", NGP_VERSION), ("experimental", "0.2.1"), ("experimental-engine", "0.1.1"), ("ngp-brush", "0.1.0")];
 
 /// The profile `--physics` named before `experimental` took the tyre as well: the engine and the tyre (0.1.0 was its
 /// last version), now `experimental`. Its old times and replays still read.
@@ -50,7 +50,7 @@ impl PhysicsId {
             .then(|| PhysicsId { profile: profile.to_owned(), version: version.to_owned() })
     }
 
-    /// `profile@version`, as files keep it (`experimental@0.2.0`).
+    /// `profile@version`, as files keep it (`experimental@0.2.1`).
     pub fn text(&self) -> String {
         format!("{}@{}", self.profile, self.version)
     }
@@ -61,7 +61,7 @@ impl PhysicsId {
         self.profile == "ngp"
     }
 
-    /// The player's name for it: `NGP 7.4.778`, `ReRBR 0.2.0`, `ReRBR engine 0.1.0`,
+    /// The player's name for it: `NGP 7.4.778`, `ReRBR 0.2.1`, `ReRBR engine 0.1.1`,
     /// `NGP 7.4.778 with ReRBR tyre 0.1.0`; an unversioned one says "before versioning". An `experimental` of 0.1.0
     /// or before versioning was the engine alone.
     pub fn label(&self) -> String {
@@ -112,8 +112,8 @@ mod tests {
         // The retired name reads as the combined physics now; its runs from before keep theirs.
         assert_eq!(PhysicsId::current("experimental-brush"), PhysicsId::current("experimental"));
         assert_eq!(PhysicsId::parse("experimental-brush@0.1.0").unwrap().label(), "ReRBR engine and tyre 0.1.0");
-        assert_eq!(PhysicsId::current("experimental").unwrap().label(), "ReRBR 0.2.0");
-        assert_eq!(PhysicsId::current("experimental-engine").unwrap().label(), "ReRBR engine 0.1.0");
+        assert_eq!(PhysicsId::current("experimental").unwrap().label(), "ReRBR 0.2.1");
+        assert_eq!(PhysicsId::current("experimental-engine").unwrap().label(), "ReRBR engine 0.1.1");
         assert!(PhysicsId::current("ngp").unwrap().is_ngp() && !PhysicsId::current("ngp-brush").unwrap().is_ngp());
     }
 }
