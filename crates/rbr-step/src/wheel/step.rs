@@ -558,23 +558,29 @@ impl layout::StepCalls for Step<'_> {
 /// esp; and esp, -0x10; sub esp, 0x94; push ebx, esi, edi`: 0xa0 bytes below the aligned `ebp`) (name ours).
 pub(super) fn finish(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let frame = ((r.esp - 4) & !0xF) - 0xA0;
-    let mut calls = Finish { host: ctx.host };
+    let mut calls = Finish { host: ctx.host, mem: ctx.mem.clone() };
     let eax = layout::finish(&mut ctx.mem, &mut calls, r.ecx, frame);
     Ok(Return::void(eax, 0))
 }
 
-/// The original callees `Vf28` makes, each at its entry stack pointer (`sp`).
+/// The original callees `Vf28` makes (`sp` is the original's entry for the calls still run by address).
 struct Finish<'a> {
     host: &'a dyn Host,
+    mem: Mem,
 }
 
 impl layout::FinishCalls for Finish<'_> {
-    fn reset_outputs(&mut self, strut: u32, sp: u32) {
-        self.host.call_at(sp, 0x52E010, strut, &[]);
+    fn reset_outputs(&mut self, strut: u32, _sp: u32) {
+        // `CSpringDamper::ResetOutputs` (0x52e010) on the held strut.
+        self.host.ran_direct();
+        crate::spring_damper::reset_outputs_in(self.host, &mut self.mem, strut);
     }
 
-    fn tyre_def(&mut self, scratch: u32, sp: u32) {
-        self.host.call_at(sp, 0x5326B0, scratch, &[]);
+    fn tyre_def(&mut self, scratch: u32, _sp: u32) {
+        // `TyreTail_Get10` (0x5326b0): the setup pointer, a leaf on the image.
+        assert!(crate::tyre::holds_tyre(self.host, scratch), "the finish holds the car's tyres");
+        self.host.ran_direct();
+        let _ = rbr_physics::tyre::layout::load_def_pointer(&self.mem, scratch);
     }
 
     fn probe_ground(&mut self, this: u32, index: u32, drop: u32, sp: u32) {
@@ -601,7 +607,6 @@ struct Strut<'a> {
 
 /// The car's transforms, and the strut's callees: `GetName`, `SetDirty`, `M3B900` and `UpdateAndReset`.
 const BODY_TO_WORLD_PAIR: u32 = 0x4E69C0;
-const UPDATE_AND_RESET: u32 = 0x52E060;
 
 impl Strut<'_> {
     fn transform(&mut self, callee: u32, car: u32, a: Option<Vec4>) -> Vec4 {
@@ -645,7 +650,9 @@ impl StrutCalls for Strut<'_> {
     }
 
     fn update_and_reset(&mut self, strut: u32) {
-        self.host.call(UPDATE_AND_RESET, strut, &[]);
+        // `CSpringDamper::UpdateAndReset` (0x52e060) on the held strut.
+        self.host.ran_direct();
+        crate::spring_damper::update_and_reset_in(self.host, &mut self.mem, strut);
     }
 }
 

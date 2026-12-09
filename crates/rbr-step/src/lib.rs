@@ -486,10 +486,10 @@ pub(crate) mod tests {
             ("ntweak", 4),
             ("physics_core", 29),
             ("rigid-body", 46),
-            ("spring_damper", 3),
+            ("spring_damper", 1),
             ("timekeeper", 1),
             ("timing", 4),
-            ("tyre", 10),
+            ("tyre", 9),
             ("vcu", 13),
             ("wheel", 13),
         ];

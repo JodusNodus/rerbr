@@ -2,7 +2,7 @@
 //! pass no `Ctx` on and use no `esp` (`scripts/leaves.py` lists them from the sources; `leaves_are_bound` checks
 //! the list). The runner runs a call to one of them as a plain call ([`super::Runner::call_leaf`]).
 
-pub(super) const LEAVES: [u32; 108] = [
+pub(super) const LEAVES: [u32; 106] = [
     0x43c5b0, // E01Vec4::CopyFrom
     0x43c630, // E01VecSetA::Cross
     0x43c6a0, // E01Vec4::Normalize
@@ -97,9 +97,7 @@ pub(super) const LEAVES: [u32; 108] = [
     0x52d280, // E47SolidState::ctor
     0x52db10, // NTweak::CBase::GetName
     0x52dbd0, // CSpringDamper::CopyStateToDef
-    0x52e060, // CSpringDamper::UpdateAndReset
     0x532470, // CScratch::SetStateField
-    0x5326b0, // TyreTail_Get10
     0x5326c0, // TyreTail_Get14
     0x533490, // CScratch::SetState48
     0x534760, // CScratch::CopyDefFrom
