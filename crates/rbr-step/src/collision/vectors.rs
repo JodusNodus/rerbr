@@ -53,4 +53,3 @@ pub(super) fn vec_cross(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [b, out, ..] = r.stack;
     Ok(Return::void(layout::vec3_cross(&mut ctx.mem, r.ecx, b, out), 8))
 }
-

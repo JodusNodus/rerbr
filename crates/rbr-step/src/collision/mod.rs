@@ -16,14 +16,14 @@ mod solver;
 mod vectors;
 
 use crate::entities::{ENTITY_VF118, NODE_OF, SAMPLE_INDEXED};
-pub(crate) use bodies::{notify_filtered_at, reset_state_at, unlink_at};
 pub(crate) use bodies::{
-    body_box_direct, body_vf_cc_direct, box_cells_direct, cell_word, held_cell_link, move_to_cell_at,
-    on_cell_links, register_cell_direct, BodyCallees, VfCcCorners, BODY_VF11C,
+    body_box_direct, body_vf_cc_direct, box_cells_direct, cell_word, held_cell_link, move_to_cell_at, on_cell_links,
+    register_cell_direct, BodyCallees, VfCcCorners, BODY_VF11C,
 };
 use bodies::{
     body_link_unlink, body_vf11c, body_vf40, body_vf_cc, lookup_twin, move_to_cell, notify_filtered, state_unka44,
 };
+pub(crate) use bodies::{notify_filtered_at, reset_state_at, unlink_at};
 use brake_wall::{brake_wall_emit, brake_wall_vf_e8, brake_wall_vf_f0, raycast_entry, wall_vf_cc};
 use contacts::{body_vf_d0, body_vf_dc};
 pub(crate) use contacts::{body_vf_d8, body_vf_e8, body_vf_f4};
@@ -34,17 +34,17 @@ use queries::{
     ray_clear, seg_test, segment_sweep, segment_test, system_vf00,
 };
 pub(crate) use queries::{
-    collect_at, copy_grid_at, face_query_at, mesh_ray_at, ray_clear_at, ray_seeds_at,
-    sample_a_at, sample_b_at, segment_test_at, sync_grid_at,
-};
-pub(crate) use solver::{
-    alloc_event_at, apply_impulse_at, clear_contact_rows_at, contact_rows_at, correct_penetrations_at,
-    init_full_at, query_bodies_at, refresh_events_at, relative_velocity_at, solve_due_events_at, solve_event_at,
+    collect_at, copy_grid_at, face_query_at, mesh_ray_at, ray_clear_at, ray_seeds_at, sample_a_at, sample_b_at,
+    segment_test_at, sync_grid_at,
 };
 use solver::{
     alloc_event, apply_event_impulse, apply_offsets, clear_contact_rows, contact_rows, correct_penetrations,
     drain_events, event_count, event_query_bodies, init_full, min_contact_time, plane_diff, refresh_events,
     solve_due_events, solve_event, solver_add_event, E37_PLANE_DIFF,
+};
+pub(crate) use solver::{
+    alloc_event_at, apply_impulse_at, clear_contact_rows_at, contact_rows_at, correct_penetrations_at, init_full_at,
+    query_bodies_at, refresh_events_at, relative_velocity_at, solve_due_events_at, solve_event_at,
 };
 pub(crate) use vectors::{copy_vec4, length};
 use vectors::{float3_length, float3_scale, vec4_clear, vec4_copy_from, vec_cross};

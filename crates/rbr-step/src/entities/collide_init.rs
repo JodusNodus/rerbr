@@ -10,7 +10,6 @@ use crate::collision::E37_GRID_COPY;
 use crate::entities::{Op, MAT_COLLIDE_INIT};
 use crate::{Ctx, Decline, Host, Regs, Return};
 
-
 /// `E33Mat34::CollideInit`'s calls at the original's stack pointers; `s` is the frame base
 /// (`((entry - 4) & !0xf) - 0x860`, as the port's `CollideFrame`), which places each call.
 struct CollideCalls<'a> {

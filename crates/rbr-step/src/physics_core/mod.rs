@@ -22,10 +22,10 @@ use detection::{
 };
 use mounted_body::{mounted_pose_update, mounted_set_state, mounted_vf64, mounted_vf6c};
 use passenger_step::step_run;
-pub(crate) use slots::{dispatch_vf5c, register_entity_at};
 use slots::{
     accumulate_forces, entity_vf00, entity_vf158, flag_is_one, flag_is_two, m40c0, m46a0, mat_mul, reg_wall, unlink_a,
 };
+pub(crate) use slots::{dispatch_vf5c, register_entity_at};
 pub(crate) use step_forward::scope;
 use step_forward::{advance_contact_bodies, advance_contact_bodies_remainder, chan_enter, prof_exit, step_forward_run};
 

@@ -247,13 +247,7 @@ pub(super) fn advance_contact_bodies_remainder(ctx: &mut Ctx, r: &Regs) -> Resul
 }
 
 /// `CPhysics::Work5760` on the physics with `window`, as the binding runs it.
-pub(crate) fn advance_bodies_remainder_at(
-    host: &dyn Host,
-    mem: &mut Mem,
-    physics: u32,
-    window: f32,
-    worker_sp: u32,
-) {
+pub(crate) fn advance_bodies_remainder_at(host: &dyn Host, mem: &mut Mem, physics: u32, window: f32, worker_sp: u32) {
     let mut calls = Solids { host, mem: mem.clone(), worker_sp };
     layout::advance_contact_bodies_remainder(mem, &mut calls, physics, window);
 }

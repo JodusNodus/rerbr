@@ -13,8 +13,8 @@ use rbr_physics::rigid_body::vote::ContactVoteHost;
 use super::force_pass::{s30_at, SLOT_RESPONSE};
 use super::slots::{flush_gate, Flush};
 use super::{
-    held_solids, on_solids, unavailable, with_solids, COLLECT_OBJECT, RETIRE_A, SAMPLE,
-    SCRATCH_BELOW_ESP, SIGNALS, SLOT_SAMPLE_HOOK, WALKER,
+    held_solids, on_solids, unavailable, with_solids, COLLECT_OBJECT, RETIRE_A, SAMPLE, SCRATCH_BELOW_ESP, SIGNALS,
+    SLOT_SAMPLE_HOOK, WALKER,
 };
 use crate::entities::Op;
 use crate::timekeeper::layout::APP;
@@ -139,8 +139,7 @@ pub(super) fn big_a(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 /// `CSolid::BigA` entered at `esp` with `(a, b, force, depth, e, range)`, as the binding runs it: eax.
 pub(crate) fn big_a_at(host: &dyn Host, mem: &mut Mem, esp: u32, this: u32, args: [u32; 6]) -> u32 {
     let [a, b, force, depth, e, range] = args;
-    let mut calls =
-        ContactCalls { mem: mem.clone(), host, this, frame: aligned_frame(esp) - 0x70, e, a };
+    let mut calls = ContactCalls { mem: mem.clone(), host, this, frame: aligned_frame(esp) - 0x70, e, a };
     let out = layout::ContactOut { force_out: a, torque_out: b, force, depth };
     let contact = crate::collision::read_contact(host, mem, e);
     let range = f32::from_bits(range);

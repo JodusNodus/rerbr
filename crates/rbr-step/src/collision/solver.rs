@@ -25,13 +25,7 @@ pub(super) fn event_query_bodies(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decl
 }
 
 /// `E37EvOps::Query4390` entered at `esp` on the event with its five words, as the binding runs it: eax.
-pub(crate) fn query_bodies_at(
-    host: &dyn Host,
-    mem: &mut Mem,
-    esp: u32,
-    event: u32,
-    args: [u32; 5],
-) -> u32 {
+pub(crate) fn query_bodies_at(host: &dyn Host, mem: &mut Mem, esp: u32, event: u32, args: [u32; 5]) -> u32 {
     layout::query_event_bodies(&mut Callees(host), mem, event, args, esp)
 }
 
@@ -117,8 +111,7 @@ pub(super) fn correct_penetrations(ctx: &mut Ctx, r: &Regs) -> Result<Return, De
 
 /// `E38_004FC590X` entered at `esp` on the solver, as the binding runs it: the offset-row count.
 pub(crate) fn correct_penetrations_at(host: &dyn Host, mem: &mut Mem, esp: u32, solver: u32) -> u32 {
-    let mut calls =
-        PenetrationCalls { host, mem: mem.clone(), frame: ((esp - 4) & !0xF) - 0x80, entry: esp };
+    let mut calls = PenetrationCalls { host, mem: mem.clone(), frame: ((esp - 4) & !0xF) - 0x80, entry: esp };
     on_collision(host, mem, |s| layout::correct_penetrations(&mut calls, s, solver))
 }
 
@@ -246,7 +239,6 @@ impl SolverHost for DueEventCalls<'_> {
         super::solve_event_at(self.host, &mut self.mem, esp, event);
     }
 }
-
 
 impl EventBodyHost for Callees<'_> {
     fn transform(&mut self, sp: u32, target: u32, body: u32) -> u32 {

@@ -9,9 +9,7 @@ use rbr_physics::math::vec::{clear_vec4, Vec3, Vec4};
 use rbr_physics::mem::Mem;
 use rbr_physics::store::Raw;
 
-use super::{
-    Callees, BODY_GRID, E09_VEC4_CLEAR, E45_CELL_QUERY, ENTITY_VF118, NODE_OF, SAMPLE_INDEXED, SAMPLE_TABLE,
-};
+use super::{Callees, BODY_GRID, E09_VEC4_CLEAR, E45_CELL_QUERY, ENTITY_VF118, NODE_OF, SAMPLE_INDEXED, SAMPLE_TABLE};
 use crate::entities::Op;
 use crate::rigid_body::OPERATOR_NEW;
 use crate::stage::on_stage;
@@ -132,9 +130,7 @@ pub(crate) fn collect_at(
 ) -> u32 {
     let frame = ((esp - 4) & !0xF) - 0xF0;
     let mut calls = CollectCalls { host, mem: mem.clone(), frame: collect_frame(frame) };
-    super::on_collision(host, mem, |s| {
-        layout::entry::collect(s, frame, world, body, list_out, count_out, &mut calls)
-    })
+    super::on_collision(host, mem, |s| layout::entry::collect(s, frame, world, body, list_out, count_out, &mut calls))
 }
 
 /// `E38RaySeeds` on the ray object `ray` as a call makes it, counted as a run ([`Host::ran_direct`]), without the call's
@@ -175,15 +171,7 @@ pub(super) fn grid_sync(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 
 /// `CColGrid::SyncGrid` entered at `esp` with `(a, b, c)`, as the binding runs it: 1 when the grid has edges.
 /// `None` where the binding declines (nothing changed on that path).
-pub(crate) fn sync_grid_at(
-    host: &dyn Host,
-    mem: &mut Mem,
-    esp: u32,
-    grid: u32,
-    a: u32,
-    b: u32,
-    c: u32,
-) -> Option<u32> {
+pub(crate) fn sync_grid_at(host: &dyn Host, mem: &mut Mem, esp: u32, grid: u32, a: u32, b: u32, c: u32) -> Option<u32> {
     let count = u32::from(mem.u8(grid + 0x68d));
     if count > 127 {
         return None;
@@ -202,15 +190,7 @@ pub(super) fn grid_ray(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 
 /// `M_D760X` on the grid with `(start, end, out, list)`, as the binding runs it: 1 on a hit. The samples run on
 /// the held stage's table ([`Samples`]).
-pub(crate) fn mesh_ray_at(
-    host: &dyn Host,
-    mem: &mut Mem,
-    grid: u32,
-    start: u32,
-    end: u32,
-    out: u32,
-    list: u32,
-) -> u32 {
+pub(crate) fn mesh_ray_at(host: &dyn Host, mem: &mut Mem, grid: u32, start: u32, end: u32, out: u32, list: u32) -> u32 {
     let mut samples = Samples { mem: mem.clone(), host };
     layout::mesh_ray_query(&mut samples, mem, grid, start, end, out, list)
 }
@@ -237,9 +217,8 @@ struct Samples<'a> {
 
 impl SampleHost for Samples<'_> {
     fn sample(&mut self, byte: u32, low: f32, high: f32) -> u32 {
-        sample_indexed_direct(self.host, &self.mem, byte, low, high).unwrap_or_else(|| {
-            self.host.call(SAMPLE_INDEXED, SAMPLE_TABLE, &[byte, low.to_bits(), high.to_bits()]).eax
-        })
+        sample_indexed_direct(self.host, &self.mem, byte, low, high)
+            .unwrap_or_else(|| self.host.call(SAMPLE_INDEXED, SAMPLE_TABLE, &[byte, low.to_bits(), high.to_bits()]).eax)
     }
 }
 
@@ -475,4 +454,3 @@ fn store_samples(mem: &mut Mem, grid: u32, out_1: u32, out_2: u32, samples: (u32
         out_1
     }
 }
-

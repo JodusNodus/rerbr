@@ -111,12 +111,12 @@ pub(crate) fn e43vf64_at(host: &dyn Host, mem: &mut Mem, esp: u32, this: u32) {
         this,
         crate::entities::EntityWalk::Gated(rbr_physics::entities::tree::ChildCall::Torque),
     );
-    let mut def = Def::load(mem, mem.u32(this + 0x34));
+    let def = Def::load(mem, mem.u32(this + 0x34));
     let mut body = with_solids(host, mem, |s| s.body(this));
     let transforms =
         if body.body_flags & layout::CONTACT_LIST_FLAG != 0 { Transforms::List } else { Transforms::Force(0) };
     let mut calls = Calls::new(host, mem, this, esp, frame, transforms);
-    force_pass(&mut body, &mut def, &mut calls).expect("the host answers every call");
+    force_pass(&mut body, &def, &mut calls).expect("the host answers every call");
     with_solids(host, mem, |s| s.store_body(this, &body));
 }
 
@@ -160,15 +160,7 @@ struct Calls<'a> {
 
 impl<'a> Calls<'a> {
     fn new(host: &'a dyn Host, mem: &Mem, body: u32, esp: u32, frame: u32, transforms: Transforms) -> Self {
-        Calls {
-            mem: mem.clone(),
-            host,
-            body,
-            temp: (esp - TEMPS) & !0xf,
-            frame,
-            transforms,
-            voted: false,
-        }
+        Calls { mem: mem.clone(), host, body, temp: (esp - TEMPS) & !0xf, frame, transforms, voted: false }
     }
 
     /// A slot-28 or slot-29 apply of `v`: the vote's from its vector at `at` in the pass's frame, `BigB`'s from a temporary.
