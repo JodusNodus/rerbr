@@ -7,11 +7,9 @@ use rbr_physics::entities::layout;
 use rbr_physics::entities::layout::DummyCalls;
 use rbr_physics::entities::slots::{self, FlagDispatch};
 use rbr_physics::entities::store::EntityStore;
-use rbr_physics::math::vec::{clear_vec4, Vec3};
+use rbr_physics::math::vec::Vec3;
 use rbr_physics::mem::Mem;
-use rbr_physics::stage::layout::on_stage;
 
-use super::EXCLUSION_TEST;
 use crate::entities::Op;
 use crate::rigid_body::with_solids;
 use crate::{aligned_frame, Ctx, Decline, Host, Regs, Return};
@@ -32,69 +30,28 @@ pub(super) fn entity_vfb0_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline
     entity_echo(ctx, r)
 }
 
-/// thiscall `(a, b, c, d, e)`, ret 0x14: `CEntity::VfE8` (0x519970, slot 58), `xor eax, eax`: no hit.
-pub(super) fn entity_vf_e8(_ctx: &mut Ctx, _r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(layout::zero_hook(), 0x14))
-}
-
-/// The parent's test `CEntity::E43_ExclF80` makes first, through the host: it enters 16 bytes below the entry (the saved
-/// esi and edi and the pushed `other`).
+/// The parent's test `CEntity::E43_ExclF80` makes first, directly on the image.
 struct ParentCalls<'a> {
     mem: Mem,
     host: &'a dyn Host,
-    sp: u32,
 }
 
 impl ParentTest for ParentCalls<'_> {
     fn parent_test(&mut self, parent: u32, other: u32) -> u32 {
-        match exclusion_test_direct(self.host, &mut self.mem, self.sp, parent, other) {
-            Some(eax) => eax,
-            None => self.host.call_at(self.sp, EXCLUSION_TEST, parent, &[other]).eax,
-        }
+        exclusion_test_at(self.host, &mut self.mem, parent, other)
     }
 }
 
-/// thiscall `(other)`: `CEntity::E43_ExclF80`, 0 when the entity excludes `other` (eax).
-pub(super) fn exclusion_test_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = ParentCalls { mem: ctx.mem.clone(), host: ctx.host, sp: r.esp - 0x10 };
-    Ok(Return::void(exclusion_test_at(&mut calls, &ctx.mem, r.ecx, r.stack[0]), 4))
-}
-
-fn exclusion_test_at(calls: &mut ParentCalls, mem: &Mem, this: u32, other: u32) -> u32 {
-    exclusion_test(calls, &layout::load_excluder(mem, this), &layout::load_excluder(mem, other))
-}
-
-/// `CEntity::E43_ExclF80` on `this` with `other` entered at `sp`, run here on the runner as its binding
-/// (`exclusion_test_run`) would, the call's words written as the call writes them; `None` (nothing written) on a host
-/// that runs the original.
-pub(crate) fn exclusion_test_direct(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32, other: u32) -> Option<u32> {
-    if sp == 0 {
-        return None;
-    }
-    let mut calls = ParentCalls { mem: mem.clone(), host, sp: sp - 0x10 };
-    Some(exclusion_test_at(&mut calls, mem, this, other))
+/// `CEntity::E43_ExclF80` (0x519f80) on `this` with `other`: 0 when the entity excludes `other`.
+pub(crate) fn exclusion_test_at(host: &dyn Host, mem: &mut Mem, this: u32, other: u32) -> u32 {
+    host.ran_direct();
+    let mut calls = ParentCalls { mem: mem.clone(), host };
+    exclusion_test(&mut calls, &layout::load_excluder(mem, this), &layout::load_excluder(mem, other))
 }
 
 /// thiscall: `E43PairWalk::MFc10`, the old frame (eax).
 pub(super) fn old_frame_of_run(_ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(layout::old_frame_of(r.ecx), 0))
-}
-
-/// thiscall `(lo, hi)`: `CEntity::Vf120`, the jump to the entity's slot 0x11c with the same stack: the slot enters at
-/// this entry's esp and pops the two words; eax is its.
-pub(crate) const ENTITY_VF120: u32 = 0x519db0;
-
-pub(super) fn vf120_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [lo, hi, ..] = r.stack;
-    let eax = super::dispatch::entity_box(ctx.host, &mut ctx.mem, r.ecx, r.esp, lo, hi);
-    Ok(Return::void(eax, 8))
-}
-
-/// thiscall `(lo, hi)`: `CDummyObject::Vf11C`, the dummy's box corners.
-pub(super) fn dummy_vf11c(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [lo, hi, ..] = r.stack;
-    layout::dummy_box(&mut ctx.mem, r.ecx, lo, hi);
-    Ok(Return::void(0, 8))
 }
 
 /// The host calls of `CDummyObject::VfCC`, holding its frame (`frame`, its base): the origins fetched into `+0x1c`
@@ -118,36 +75,13 @@ impl DummyCalls for DummyCallsAt<'_> {
     }
 }
 
-/// thiscall `(a, b)`: `CDummyObject::VfCC` (0x6009b0), the overlap of the dummy's box with the span of the two origins.
-/// It returns 0 on every path.
-pub(super) fn dummy_vf_cc(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, ..] = r.stack;
-    let frame = aligned_frame(r.esp).wrapping_sub(0x3c);
-    let mut calls = DummyCallsAt { host: ctx.host, mem: ctx.mem.clone(), frame };
-    layout::dummy_span_test(&mut ctx.mem, r.ecx, a, b, &mut calls);
-    Ok(Return::void(0, 8))
-}
-
-/// thiscall `(a, b)`, ret 8: `CEntity::VfCC` (0x519e90), eax 1.
-pub(super) fn entity_vf_cc(_ctx: &mut Ctx, _r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(layout::overlaps_box(), 8))
-}
-
-/// thiscall with eight arguments, ret 0x20: `CEntity::VfF0` (0x519eb0), `xor eax, eax`.
-pub(super) fn entity_vf_f0(_ctx: &mut Ctx, _r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(layout::zero_hook(), 0x20))
-}
-
-/// thiscall `(a, out)`, ret 8: `CEntity::E43Vf140` (0x519e20), `E09Vec4::Clear` of `out`. Eax is `out`.
-pub(super) fn entity_vf140(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [_, out, ..] = r.stack;
-    clear_vec4().store(&mut ctx.mem, out);
-    Ok(Return::void(out, 8))
-}
-
-/// thiscall `(a, b, c)`, ret 12: `CEntity::VfD0` (0x519ea0), eax 0.
-pub(super) fn entity_vf_d0(_ctx: &mut Ctx, _r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(layout::penetration_response(), 12))
+/// `CDummyObject::VfCC` (0x6009b0) on `dummy` entered at `entry` with `(a, b)`: the overlap of the dummy's box with
+/// the span of the two origins. Returns 0 on every path.
+pub(crate) fn dummy_overlaps_at(host: &dyn Host, mem: &mut Mem, dummy: u32, entry: u32, a: u32, b: u32) -> u32 {
+    let frame = aligned_frame(entry).wrapping_sub(0x3c);
+    let mut calls = DummyCallsAt { host, mem: mem.clone(), frame };
+    layout::dummy_span_test(mem, dummy, a, b, &mut calls);
+    0
 }
 
 /// The host calls of `CEntity::E43VfD4`: the flags are read from the game's memory, and the slots are called at the depths
@@ -199,25 +133,16 @@ impl FlagDispatch for FlagDispatchAt<'_> {
     }
 }
 
-/// thiscall `(a, b, c, d, e, f, g)`: `CEntity::E43VfD4` (0x519ae0), the two gated dispatches on the entity. `a` and `c` are
-/// passed to the callees as the addresses of the caller's argument slots.
-pub(super) fn e43_vf_d4(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [_, _, _, _, e, f, g, ..] = r.stack;
-    let mut calls = FlagDispatchAt { mem: &ctx.mem, host: ctx.host, this: r.ecx, esp: r.esp };
-    let eax = slots::dispatch_by_flags(&mut calls, [r.esp + 4, r.esp + 0xc, e, f, g]);
-    Ok(Return::void(eax, 0x1c))
-}
-
-/// thiscall `(a, b)`: `CGround::VfCC`, which ignores its arguments: present (eax 1).
-pub(super) fn ground_vf_cc(_ctx: &mut Ctx, _r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(ground::present() as u32, 8))
-}
-
-/// thiscall `(a, b, c, d, e)`, ret 0x14: `CGround::VfE8` (0x51c6f0), the ground's box probe (`layout::box_probe`).
-pub(super) fn ground_vf_e8(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, _, record, ..] = r.stack;
-    let eax = ground_box_test_at(ctx.host, &mut ctx.mem, r.ecx, r.esp, a, b, record);
-    Ok(Return::void(eax, 0x14))
+/// `CEntity::E43VfD4` (0x519ae0) on `this` entered at `entry` with its seven arguments: the two gated dispatches on
+/// the entity. `a`..`d` are staged at `entry + 4`..`entry + 0x10` so `a` and `c` can be passed by address.
+pub(crate) fn body_pair_response_at(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, args: [u32; 7]) -> u32 {
+    let entry = crate::enter(host, sp);
+    for (i, word) in args[..4].iter().enumerate() {
+        mem.set_u32(entry + 4 + 4 * i as u32, *word);
+    }
+    let [_, _, _, _, e, f, g] = args;
+    let mut calls = FlagDispatchAt { mem, host, this, esp: entry };
+    slots::dispatch_by_flags(&mut calls, [entry + 4, entry + 0xc, e, f, g])
 }
 
 /// `CGround::VfE8` on the ground entered at `entry` with `(a, b, record)`.
@@ -284,33 +209,9 @@ pub(super) fn limit_update(host: &dyn Host, mem: &mut Mem, this: u32) {
     with_solids(host, mem, |s| layout::limit_update_at(s, this, &mut flag));
 }
 
-/// thiscall `(index, f, b)`: the material table lookup by index (0x520240). A missing table clears only al of eax.
-pub(super) fn sample_indexed_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [index, f, b, ..] = r.stack;
-    let (f, b) = (f32::from_bits(f), f32::from_bits(b));
-    let found = on_stage(&ctx.host.typed(), &ctx.mem, |stage| layout::sample_indexed(stage, r.ecx, index as u8, f, b));
-    let eax = match found {
-        layout::Indexed::Texel(texel) => texel,
-        layout::Indexed::NoTable => r.eax & !0xff,
-        layout::Indexed::OutOfRange => 0,
-    };
-    Ok(Return::void(eax, 12))
-}
-
-/// thiscall `(value)`: `CEntity::E43_ExclA060` (0x51a060).
-pub(super) fn remove_exclusion_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    layout::remove_exclusion(&mut ctx.mem, r.ecx, r.stack[0]);
-    Ok(Return::void(0, 4))
-}
-
 /// `CSolid::E43ClearAcc` (0x529e60), the two accumulators cleared.
-pub(super) fn clear_acc(host: &dyn Host, mem: &mut Mem, this: u32) -> u32 {
+pub(crate) fn clear_acc(host: &dyn Host, mem: &mut Mem, this: u32) -> u32 {
     with_solids(host, mem, |s| layout::clear_solid_accumulators(s, this))
-}
-
-/// thiscall, no stack arguments: `CSolid::E43ClearAcc` (0x529e60).
-pub(super) fn clear_acc_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(clear_acc(ctx.host, &mut ctx.mem, r.ecx), 0))
 }
 
 /// thiscall `(a, b)`, `ret 8`: `CEntity::E43VfAC` (0x51a740), returns `a`.

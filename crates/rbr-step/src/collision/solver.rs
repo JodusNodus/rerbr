@@ -2,11 +2,10 @@
 
 use rbr_physics::collision::events::{EventImpulseHost, Impulse};
 use rbr_physics::collision::layout::event_pool::{self as event, PlaneDiffHost};
-use rbr_physics::collision::layout::slots::IMPULSE_SLOT;
 use rbr_physics::collision::layout::solver_hosts::{ContactRowHost, ImpulseHost, SolverHost, WakeHost};
 use rbr_physics::collision::layout::CollisionView;
 use rbr_physics::collision::layout::EventBodyHost;
-use rbr_physics::collision::layout::{self, list, SolveEventFrame};
+use rbr_physics::collision::layout::{self, SolveEventFrame};
 use rbr_physics::math::vec::{Vec3, Vec4};
 use rbr_physics::mem::Mem;
 use rbr_physics::store::Raw;
@@ -14,7 +13,7 @@ use rbr_physics::store::Raw;
 use super::{on_collision, Callees};
 use crate::entities::Op;
 use crate::rigid_body::OPERATOR_NEW;
-use crate::{Ctx, Decline, Host, Regs, Return};
+use crate::Host;
 
 /// `E37EvOps::Query4390` entered at `esp` on the event with its five words, as the binding runs it: eax.
 pub(crate) fn query_bodies_at(host: &dyn Host, mem: &mut Mem, esp: u32, event: u32, args: [u32; 5]) -> u32 {
@@ -36,8 +35,7 @@ impl EventImpulseHost for EmitCalls<'_> {
         impulse.slip.store(&mut self.mem, f.negated_d);
         let (size, slip_speed) = (impulse.size.to_bits(), impulse.slip_speed.to_bits());
         let args = [point, f.negated_c, id, word, materials, size, slip_speed, f.negated_d];
-        let target = layout::vtable_slot(&self.mem, body, IMPULSE_SLOT);
-        self.host.call_at(f.impulse_sp, target, body, &args).eax
+        crate::entities::dispatch::apply_impulse(self.host, &mut self.mem, body, f.impulse_sp, args)
     }
 }
 
@@ -54,32 +52,18 @@ pub(crate) fn clear_contact_rows_at(host: &dyn Host, mem: &mut Mem, solver: u32)
 
 /// `E38_004FBC20` on the solver, as the binding runs it.
 pub(crate) fn refresh_events_at(host: &dyn Host, mem: &mut Mem, solver: u32) {
-    layout::refresh_events(&mut Callees(host), mem, solver);
+    let mut calls = RefreshCalls { host, mem: mem.clone() };
+    layout::refresh_events(&mut calls, mem, solver);
 }
 
-/// CCollisionSolver::Vf08 (0x4fc0b0): thiscall on the solver; eax is the drain's emptied count, 0. Declines an event
-/// whose release is not `CCollisionEvent::Vf1Cx`.
-pub(super) fn drain_events(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    layout::drain_events(&mut ctx.mem, r.ecx)
-        .ok_or(Decline::Unsupported("an event's slot 0x1c is not CCollisionEvent::Vf1Cx"))?;
-    Ok(Return::void(0, 0))
+struct RefreshCalls<'a> {
+    host: &'a dyn Host,
+    mem: Mem,
 }
 
-/// `E38_004FC590X` entered at `esp` on the solver, as the binding runs it: the offset-row count.
-pub(crate) fn correct_penetrations_at(host: &dyn Host, mem: &mut Mem, esp: u32, solver: u32) -> u32 {
-    let mut calls = PenetrationCalls { host, mem: mem.clone(), frame: ((esp - 4) & !0xF) - 0x80, entry: esp };
-    on_collision(host, mem, |s| layout::correct_penetrations(&mut calls, s, solver))
-}
-
-/// `E38_004FCA20` entered at `esp` on the solver, as the binding runs it.
-pub(crate) fn solve_due_events_at(host: &dyn Host, mem: &mut Mem, esp: u32, solver: u32) {
-    let mut calls = DueEventCalls { host, mem: mem.clone(), esp };
-    on_collision(host, mem, |s| layout::solve_due_events(&mut calls, s, solver));
-}
-
-impl SolverHost for Callees<'_> {
-    fn inverse_mass(&mut self, target: u32, body: u32) -> f64 {
-        self.0.call(target, body, &[]).st0
+impl SolverHost for RefreshCalls<'_> {
+    fn inverse_mass(&mut self, _target: u32, body: u32) -> f64 {
+        crate::entities::dispatch::inverse_mass(self.host, &self.mem, body)
     }
 
     fn contact_rows(&mut self, _solver: u32, _body: u32, _event: u32, _side: u32) {
@@ -95,6 +79,24 @@ impl SolverHost for Callees<'_> {
     }
 }
 
+/// `CCollisionSolver::Vf08` (0x4fc0b0) on `solver`: drains the solver's events.
+pub(crate) fn drain_events_at(host: &dyn Host, mem: &mut Mem, solver: u32) {
+    host.ran_direct();
+    layout::drain_events(mem, solver).expect("an event's slot 0x1c is not CCollisionEvent::Vf1Cx");
+}
+
+/// `E38_004FC590X` entered at `esp` on the solver, as the binding runs it: the offset-row count.
+pub(crate) fn correct_penetrations_at(host: &dyn Host, mem: &mut Mem, esp: u32, solver: u32) -> u32 {
+    let mut calls = PenetrationCalls { host, mem: mem.clone(), frame: ((esp - 4) & !0xF) - 0x80, entry: esp };
+    on_collision(host, mem, |s| layout::correct_penetrations(&mut calls, s, solver))
+}
+
+/// `E38_004FCA20` entered at `esp` on the solver, as the binding runs it.
+pub(crate) fn solve_due_events_at(host: &dyn Host, mem: &mut Mem, esp: u32, solver: u32) {
+    let mut calls = DueEventCalls { host, mem: mem.clone(), esp };
+    on_collision(host, mem, |s| layout::solve_due_events(&mut calls, s, solver));
+}
+
 /// E38_004FC590X's calls at the original's stack pointers. `frame` is its esp after the prologue (`push ebp`, the
 /// 16-byte alignment, 0x74 bytes of locals, then `ebx`, `esi`, `edi`): the slot 0x13c and offset-row calls enter just
 /// below it, the contact rows below their three pushed words. `entry` is the pass's entry esp, which places the
@@ -107,8 +109,8 @@ struct PenetrationCalls<'a> {
 }
 
 impl SolverHost for PenetrationCalls<'_> {
-    fn inverse_mass(&mut self, target: u32, body: u32) -> f64 {
-        self.host.call_at(self.frame - 4, target, body, &[]).st0
+    fn inverse_mass(&mut self, _target: u32, body: u32) -> f64 {
+        crate::entities::dispatch::inverse_mass(self.host, &self.mem, body)
     }
 
     fn contact_rows(&mut self, solver: u32, body: u32, event: u32, side: u32) {
@@ -157,8 +159,8 @@ impl WakeHost for DueEventCalls<'_> {
 }
 
 impl SolverHost for DueEventCalls<'_> {
-    fn inverse_mass(&mut self, target: u32, body: u32) -> f64 {
-        Callees(self.host).inverse_mass(target, body)
+    fn inverse_mass(&mut self, _target: u32, body: u32) -> f64 {
+        crate::entities::dispatch::inverse_mass(self.host, &self.mem, body)
     }
 
     fn contact_rows(&mut self, solver: u32, body: u32, event: u32, side: u32) {
@@ -196,8 +198,13 @@ impl EventBodyHost for Callees<'_> {
         crate::entities::op(self.0, sp, frame, Op::ComposeA { src: point, o2: body, out });
     }
 
-    fn dot_products(&mut self, sp: u32, target: u32, body: u32, args: [u32; 6]) -> u32 {
-        self.0.call_at(sp, target, body, &args).eax
+    fn dot_products(&mut self, sp: u32, _target: u32, body: u32, args: [u32; 6]) -> u32 {
+        let mut out = 0;
+        self.0.with_image(&mut |mem| {
+            out = crate::entities::dispatch::dot_products(self.0, mem, body, sp, args);
+            None
+        });
+        out
     }
 }
 
@@ -377,12 +384,4 @@ impl event::AllocEventHost for AllocAt<'_> {
 /// the event.
 pub(crate) fn init_full_at(host: &dyn Host, mem: &mut Mem, esp: u32, event: u32, args: [u32; 6]) -> u32 {
     layout::init_full(&mut Callees(host), mem, event, args, esp)
-}
-
-/// thiscall on the solver with `(event)`, ret 4: `CCollisionSolver::Vf04` (0x4fc9a0), a tail jump to
-/// `E37ListOps::Insert` on its list (+4). Eax is the event.
-pub(super) fn solver_add_event(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [event, ..] = r.stack;
-    list::insert(&mut ctx.mem, r.ecx + 4, event);
-    Ok(Return::void(event, 4))
 }

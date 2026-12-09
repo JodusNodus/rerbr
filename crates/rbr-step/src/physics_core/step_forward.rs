@@ -7,7 +7,6 @@ use rbr_physics::physics_core::layout::prof_calls::{EnterHost, ProfHost};
 use rbr_physics::physics_core::layout::{self, physics_object as core_physics};
 use rbr_physics::store::Raw;
 
-use crate::rigid_body::{VF_DX, VF_EX};
 use crate::{Ctx, Decline, Host, Regs, Return};
 
 /// The counter: the runner's without a call ([`Host::query_counter`]).
@@ -176,8 +175,9 @@ impl<S: Raw> core_physics::StepHost<S> for PhysicsStepCalls<'_> {
         crate::collision::solve_due_events_at(self.host, &mut self.mem, self.stack.loop_void(), solver);
     }
 
-    fn solver_post(&mut self, target: u32, solver: u32) {
-        self.host.call_at(self.stack.loop_void(), target, solver, &[]);
+    fn solver_post(&mut self, _target: u32, solver: u32) {
+        rbr_physics::collision::layout::expect_solver(&self.mem, solver);
+        crate::collision::drain_events_at(self.host, &mut self.mem, solver);
     }
 
     fn telemetry_after_solve(&mut self, receiver: u32) {
@@ -213,11 +213,13 @@ impl SolidHost for Solids<'_> {
     }
 
     fn back_step(&mut self, solid: u32, f: f32) {
-        self.host.call_at(self.nested_sp(), VF_DX, solid, &[f.to_bits()]);
+        let sp = self.nested_sp();
+        crate::rigid_body::back_step_at(self.host, &mut self.mem, sp, solid, f);
     }
 
     fn advance_rest(&mut self, solid: u32, f: f32) {
-        self.host.call_at(self.nested_sp(), VF_EX, solid, &[f.to_bits()]);
+        let sp = self.nested_sp();
+        crate::rigid_body::advance_rest_at(self.host, &mut self.mem, sp, solid, f);
     }
 }
 

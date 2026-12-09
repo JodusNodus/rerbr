@@ -14,10 +14,8 @@ use rbr_physics::stage::layout::on_stage;
 use super::car_calls::{car_calls, car_calls_at, Car, C, SEND, STEP_ENGINE_NAME, STEP_ENGINE_SAMPLE};
 use super::{on_car, on_car_in, Frame};
 use crate::enter;
-use crate::entities::{Op, REMOVE_EXCLUSION, SIM_FD00};
+use crate::entities::Op;
 use crate::events::Event;
-use crate::physics_core::MOUNTED_VF6C;
-use crate::rigid_body::{E43VF6C, E46_IMPULSE640};
 use crate::{physics_core, vcu, Ctx, Decline, Host, Regs, Return};
 use rbr_physics::car_body::store::CarStore;
 
@@ -104,7 +102,8 @@ impl<S: CarStore> ForcesCalls<S> for Car<'_> {
     }
 
     fn update_walked_vector(&mut self, _mem: &mut S, car: u32) {
-        self.host.call(0x52CB20, car, &[]);
+        let esp = enter(self.host, 0);
+        crate::rigid_body::e43vf64_at(self.host, &mut self.mem, esp, car);
     }
 
     fn walk_car_vector(&mut self, car: u32) -> Vec4 {
@@ -127,7 +126,7 @@ impl<S: CarStore> ForcesCalls<S> for Car<'_> {
     }
 
     fn mounted_action(&mut self, obj: u32) {
-        self.host.call(0x521740, obj, &[]);
+        physics_core::mounted_vf64_at(self.host, &mut self.mem, 0, obj);
     }
 }
 
@@ -147,10 +146,8 @@ pub(super) fn apply_forces(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 const BUF: u32 = 0x80;
 
 /// The globals and callees `Vf6cx` takes from the original (its asm's pushes are the host call's words, in order).
-const RAYCAST: u32 = 0x4E4960;
 const RAYCAST_MANAGER: u32 = 0x7C63C8;
 const SLOT_S90: u32 = 0x90;
-const BODY_STEP_BIG: u32 = 0x522100;
 const TIMEKEEPER: u32 = 0x40;
 
 impl Car<'_> {
@@ -190,14 +187,14 @@ impl<S: CarStore + rbr_physics::physics_core::store::CoreStore> StepCalls<S> for
     }
 
     fn solid_step(&mut self, _mem: &mut S, car: u32, dt: f32) {
-        self.host.call(E43VF6C, car, &[dt.to_bits()]);
+        crate::rigid_body::e43vf6c_at(self.host, &mut self.mem, 0, car, dt);
     }
 
     fn raycast(&mut self, _mem: &mut S, car: u32, out: &mut WallHit) -> u32 {
         let at = self.scratch + BUF;
         self.put_bytes(at, &out.to_bytes());
         let manager = self.mem.u32(RAYCAST_MANAGER);
-        let hit = self.host.call(RAYCAST, manager, &[car + 0x140, at]).eax;
+        let hit = crate::collision::raycast_entry_at(self.host, &mut self.mem, 0, manager, car + 0x140, at);
         let mut bytes = [0u8; 28];
         self.get_bytes(at, &mut bytes);
         *out = WallHit::from_bytes(&bytes);
@@ -206,10 +203,10 @@ impl<S: CarStore + rbr_physics::physics_core::store::CoreStore> StepCalls<S> for
 
     /// The pushes are `dt`, the word at +0x10, the word at +0x14 and the buffer, so the callee reads `f` and `p` as the
     /// port takes them from the buffer. The callee may rewrite the buffer, so the bytes are read back into the hit.
-    fn impulse(&mut self, _mem: &mut S, car: u32, out: &mut WallHit, f: f32, p: u32, dt: f32) {
+    fn impulse(&mut self, _mem: &mut S, car: u32, out: &mut WallHit, f: f32, _p: u32, dt: f32) {
         let at = self.scratch + BUF;
         self.put_bytes(at, &out.to_bytes());
-        self.host.call(E46_IMPULSE640, car, &[at, f.to_bits(), p, dt.to_bits()]);
+        crate::rigid_body::clamp_velocity_along_at(self.host, &mut self.mem, car, at, f, dt);
         let mut bytes = [0u8; 28];
         self.get_bytes(at, &mut bytes);
         *out = WallHit::from_bytes(&bytes);
@@ -236,7 +233,7 @@ impl<S: CarStore + rbr_physics::physics_core::store::CoreStore> StepCalls<S> for
     }
 
     fn hinged_detach(&mut self, _mem: &mut S, wheel: u32) -> u32 {
-        self.host.call(SIM_FD00, wheel, &[]).eax
+        crate::entities::sim_fd00_at(self.host, &mut self.mem, 0, wheel)
     }
 
     fn mounted_step_ready(&mut self, _mem: &mut S, body: u32) -> u32 {
@@ -246,7 +243,7 @@ impl<S: CarStore + rbr_physics::physics_core::store::CoreStore> StepCalls<S> for
     }
 
     fn mounted_step(&mut self, _mem: &mut S, body: u32, dt: f32) {
-        self.host.call(MOUNTED_VF6C, body, &[dt.to_bits()]);
+        physics_core::mounted_vf6c_at(self.host, &mut self.mem, 0, body, dt);
     }
 
     fn mounted_detach_ready(&mut self, _mem: &mut S, body: u32) -> u32 {
@@ -256,11 +253,12 @@ impl<S: CarStore + rbr_physics::physics_core::store::CoreStore> StepCalls<S> for
     }
 
     fn mounted_detach_step(&mut self, _mem: &mut S, body: u32) -> u32 {
-        self.host.call(BODY_STEP_BIG, body, &[]).eax
+        crate::entities::step_big_at(self.host, &mut self.mem, 0, body)
     }
 
     fn mounted_exclude(&mut self, _mem: &mut S, body: u32, car: u32) {
-        self.host.call(REMOVE_EXCLUSION, body, &[car]);
+        self.host.ran_direct();
+        rbr_physics::entities::layout::remove_exclusion(&mut self.mem, body, car);
     }
 
     /// `CDriveLine::Thunk4F0` (0x50a4f0) with the car's word at +0x17c: the stage's drive line at that position
@@ -439,7 +437,8 @@ impl<S: CarStore> layout::RespawnCalls<S> for WorkerHost<'_> {
     }
 
     fn clear_accumulators(&mut self, _mem: &mut S, car: u32) {
-        self.host.call_at(self.frame - 4, 0x529e60, car, &[]);
+        self.host.ran_direct();
+        crate::entities::clear_acc(self.host, &mut self.mem, car);
     }
 
     fn wake(&mut self, mem: &mut S, car: u32) {

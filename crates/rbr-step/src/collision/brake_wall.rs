@@ -10,18 +10,12 @@ use rbr_physics::mem::Mem;
 use crate::entities::Op;
 use crate::events::Event;
 use crate::rigid_body::solid_word;
-use crate::{Ctx, Decline, Host, Regs, Return};
+use crate::Host;
 
 /// The original's call out of `E34WallVf::Raycast`: the penetration as a typed event.
 struct WallRaycast<'a> {
     host: &'a dyn Host,
     mem: Mem,
-}
-
-impl WallRaycast<'_> {
-    fn new<'a>(ctx: &Ctx<'a>) -> WallRaycast<'a> {
-        WallRaycast { host: ctx.host, mem: ctx.mem.clone() }
-    }
 }
 
 /// The penetration buffer's flags word.
@@ -37,13 +31,12 @@ impl RaycastCalls for WallRaycast<'_> {
     }
 }
 
-/// `CBrakeWallManager::RaycastEntry` (0x4e4960): thiscall `(point, out)`; the point's copy is in the original's frame,
-/// 8 bytes below the entry esp. The point is the car's position (`car+0x140`), a solid's words.
-pub(super) fn raycast_entry(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [point, out, ..] = r.stack;
-    let xy = [point, point + 4].map(|at| solid_word(ctx.host, &ctx.mem, at));
-    let eax = layout::wall_probe(&mut WallRaycast::new(ctx), &mut ctx.mem, r.ecx, xy, out, r.esp - 8);
-    Ok(Return::void(eax, 8))
+/// `CBrakeWallManager::RaycastEntry` (0x4e4960) on `manager` with `(point, out)` entered at `sp`.
+pub(crate) fn raycast_entry_at(host: &dyn Host, mem: &mut Mem, sp: u32, manager: u32, point: u32, out: u32) -> u32 {
+    let esp = crate::enter(host, sp);
+    let xy = [point, point + 4].map(|at| solid_word(host, mem, at));
+    let mut calls = WallRaycast { host, mem: mem.clone() };
+    layout::wall_probe(&mut calls, mem, manager, xy, out, esp - 8)
 }
 
 /// The calls of `E34WallVf::VfCC`, holding its frame: each at the original's stack pointer, the corner it fetches and
@@ -93,14 +86,6 @@ impl WallSegmentHost for WallSlotE8<'_> {
     }
 }
 
-/// CBrakeWall::VfF0 (0x4e3970): thiscall on the wall with eight pointers, ret 0x20; eax is 1 when `VfE8` hit.
-pub(super) fn brake_wall_vf_f0(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut args = [0; 8];
-    args.copy_from_slice(&r.stack[..8]);
-    let eax = wall_contact_at(ctx.host, &mut ctx.mem, r.ecx, r.esp, args);
-    Ok(Return::void(eax, 0x20))
-}
-
 /// `CBrakeWall::VfF0` on the wall entered at `entry` with its eight pointers.
 pub(crate) fn wall_contact_at(host: &dyn Host, mem: &mut Mem, wall: u32, entry: u32, args: [u32; 8]) -> u32 {
     let mut calls = WallSlotE8 { mem: mem.clone(), host, esp: entry };
@@ -123,25 +108,15 @@ impl WallEndsHost for EndFetches<'_> {
     }
 }
 
-/// CBrakeWall::VfE8 (0x4e3a10): thiscall on the wall with `(a, b, c, out, flag)`, ret 0x14; eax is 1 on a hit.
-pub(super) fn brake_wall_vf_e8(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut args = [0; 5];
-    args.copy_from_slice(&r.stack[..5]);
-    let eax = wall_box_test_at(ctx.host, &mut ctx.mem, r.ecx, r.esp, args);
-    Ok(Return::void(eax, 0x14))
-}
-
 /// `CBrakeWall::VfE8` on the wall entered at `entry` with `(a, b, c, out, flag)`.
 pub(crate) fn wall_box_test_at(host: &dyn Host, mem: &mut Mem, wall: u32, entry: u32, args: [u32; 5]) -> u32 {
     let mut calls = EndFetches { host, mem: mem.clone(), esp: entry };
     layout::wall_segment_hit(&mut calls, mem, wall, args)
 }
 
-/// E34WallVf::VfCC (0x4e42f0): thiscall on the wall with two corner matrices, ret 8; eax is 1 when the corners' box
-/// meets the wall's leaves.
-pub(super) fn wall_vf_cc(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, ..] = r.stack;
-    let mut calls = WallCorners { mem: ctx.mem.clone(), host: ctx.host, frame: layout::wall_box_frame(r.esp) };
-    let eax = layout::query_wall_box(&mut calls, &mut ctx.mem, r.ecx, a, b);
-    Ok(Return::void(eax, 8))
+/// `E34WallVf::VfCC` (0x4e42f0) on `wall` entered at `entry` with `(a, b)`: 1 when the corners' box meets the wall's
+/// leaves.
+pub(crate) fn wall_overlaps_at(host: &dyn Host, mem: &mut Mem, wall: u32, entry: u32, a: u32, b: u32) -> u32 {
+    let mut calls = WallCorners { mem: mem.clone(), host, frame: layout::wall_box_frame(entry) };
+    layout::query_wall_box(&mut calls, mem, wall, a, b)
 }
