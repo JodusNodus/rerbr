@@ -16,6 +16,8 @@ const RSF_URL: &str = "https://www.rallysimfans.hu/rbr/download.php?download=rsf
 const BTB_URL: &str = "http://btbfin.blogspot.com/";
 /// Assetto Corsa Rally Central's list of rally tracks, each with its author's download.
 const AC_RALLY_URL: &str = "https://acrallycentral.com/tracks_all_rally/";
+/// Assetto Corsa Rally Central's cars page, each car with its author's download.
+const AC_CARS_URL: &str = "https://acrallycentral.com/cars/";
 /// assettocorsa.club's track mods.
 const AC_CLUB_URL: &str = "https://assettocorsa.club/mods/tracks/";
 /// RBR Czech's stage downloads, in English.
@@ -82,6 +84,14 @@ const STAGE_SITES: [Site; 7] = [
         url: KOFI_CORTO_URL,
     },
 ];
+
+const CAR_SITES: [Site; 1] = [Site {
+    title: "AC Rally Central",
+    host: "acrallycentral.com",
+    what: "Assetto Corsa rally cars. The downloads are their authors' own: download one, then add it on Import. It is \
+           converted on your machine to an added car.",
+    url: AC_CARS_URL,
+}];
 
 const CODRIVER_SITES: [Site; 2] = [
     Site {
@@ -187,7 +197,11 @@ impl Form {
                     "get more",
                     what.title(),
                     Some(&subtitle),
-                    |ui| self.cars_body(ui, &mut import),
+                    |ui| {
+                        sites_ui(ui, &CAR_SITES);
+                        ui.add_space(12.0);
+                        self.cars_body(ui, &mut import)
+                    },
                     |ui| action = crate::gvrc::cars_footer_ui(&foot, ui),
                 );
                 if let Some(action) = action {

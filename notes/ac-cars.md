@@ -231,5 +231,16 @@ One command makes an AC car a car of its own in the launcher's added cars (`<pla
 - Adding again replaces the pack, model folder and section (physics staged in `rsfdata/cars/.<pack>.new`, renamed in
   when the model succeeded). The launcher's removal drops the section and the pack folder; `Cars/AC_<folder>/` stays, as
   DiRT's `Cars/DiRT_<car>/` does (the launcher prunes models only when it adds a download).
+- Launcher Import (`crates/rbr-launcher/src/content/kind/ac_car.rs`, one row in `KINDS` after the track kind): a folder or
+  archive (zip, 7z, rar) holding a folder with a `.kn5` and `data.acd` or `data/car.ini` and not a track's
+  `data/surfaces.ini` (`car_dirs`; each car of a pack is offered, the outermost folder wins). Unpacked into a hidden folder in
+  `cars/`: only `data.acd`, `data/`, the model `kn5_path` picks, the first skin, `ui/ui_car.json`, `sfx/*.bank`; the folders
+  are lower-cased as the converter reads them. Then `add::add_stoppable` on a thread with Cancel (checked between steps and
+  textures: the staged pack and the model folder are removed). The peers are the listed packs' folders (`Known::packs`)
+  and the added cars'. A car whose pack exists is refused as "already added" (the track rule; `add` itself replaces).
+  Failures show in Last import as "can't be converted: <why>". Cars lists it as "Added by you · Assetto Corsa import"
+  (pack folder suffix ` (Assetto Corsa)`); Get more cars links AC Rally Central's cars page (a link, no download). Removal
+  drops the pack and the section; `Cars/AC_<folder>/` stays. Checked with `AC_ROOT=… RBR_RSF=… cargo test -p rbr-launcher
+  a_real_car -- --nocapture` (R2 zipped, added in about 60 s, cancel clean, re-add refused).
 - Skins: the first (or `--skin`) only; the launcher's Skin box lists the model's own `skins/`, which `model::convert` does not write.
 

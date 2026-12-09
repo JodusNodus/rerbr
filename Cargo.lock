@@ -2508,6 +2508,7 @@ dependencies = [
  "futures-executor",
  "lzma-rust2",
  "rars",
+ "rbr-ac-cars",
  "rbr-ac-tracks",
  "rbr-btb",
  "rbr-btb-writer",

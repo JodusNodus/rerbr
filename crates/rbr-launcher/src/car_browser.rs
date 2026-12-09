@@ -94,12 +94,19 @@ impl Source {
 pub fn source(car: &Car) -> String {
     match Source::of(car) {
         Source::Retail => format!("{}, slot {}", Source::Retail.label(), car.slot),
+        Source::Added if is_ac_import(car) => format!("{} · Assetto Corsa import", Source::Added.label()),
         Source::Added => format!("{}, in your cars folder", Source::Added.label()),
         _ => match car.rsf_id {
             Some(id) => format!("{} install, car {id}", Source::RallySimFans.label()),
             None => format!("{} install", Source::RallySimFans.label()),
         },
     }
+}
+
+/// Whether `car` is an Assetto Corsa import: its pack folder ends as `rbr_ac_cars::add` names it.
+fn is_ac_import(car: &Car) -> bool {
+    matches!(&car.physics, catalog::Physics::Pack(path)
+        if path.file_name().is_some_and(|n| crate::content::kind::ac_car::is_import(&n.to_string_lossy())))
 }
 
 /// Which wheels drive the car.
@@ -186,6 +193,7 @@ impl CarRow {
             catalog::Physics::Pack(_) => {
                 let source = match car.rsf_id {
                     Some(id) if !car.added => format!("RSF {id}"),
+                    _ if is_ac_import(car) => "Added assetto corsa ac import".to_owned(),
                     _ => "Added".to_owned(),
                 };
                 let model = match &car.model {
@@ -1002,6 +1010,8 @@ mod tests {
         assert_eq!(source(&pack(None, false)), "RallySimFans install");
         assert_eq!(Source::of(&pack(Some(94), true)), Source::Added);
         assert_eq!(source(&pack(None, true)), "Added by you, in your cars folder");
+        let imported = car(catalog::Physics::Pack("/cars/R2 (Assetto Corsa)".into()), None, true);
+        assert_eq!(source(&imported), "Added by you · Assetto Corsa import");
     }
 
     #[test]

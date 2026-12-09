@@ -50,7 +50,7 @@ impl Form {
         }
         let home = self.here();
         let numbers = self.catalog.maps.iter().chain(&self.catalog.unlisted).map(|m| m.number).collect();
-        let known = Known { numbers, cars: self.skin_targets() };
+        let known = Known { numbers, cars: self.skin_targets(), packs: self.pack_folders() };
         self.start_run(move |report, cancel| super::run(&home, &known, &paths, report, cancel));
     }
 
@@ -78,6 +78,21 @@ impl Form {
         self.content.toast = (self.page != Page::Import)
             .then(|| Toast { lines: outcomes.iter().map(|o| (o.ok(), o.line())).collect(), import: true });
         self.content.notice = outcomes;
+    }
+
+    /// The folders of the NGP physics packs listed (RallySimFans' and the added cars'): what an Assetto Corsa car's
+    /// physics is learnt from.
+    fn pack_folders(&self) -> Vec<PathBuf> {
+        let mut folders: Vec<PathBuf> = Vec::new();
+        for car in &self.catalog.cars {
+            if let crate::catalog::Physics::Pack(path) = &car.physics {
+                let folder = path.parent().map(PathBuf::from).unwrap_or_default();
+                if !folders.contains(&folder) {
+                    folders.push(folder);
+                }
+            }
+        }
+        folders
     }
 
     /// The cars a skin can dress, one per key.

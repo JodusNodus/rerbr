@@ -10,6 +10,7 @@ name = "rerbr"
 path = "src/main.rs"
 
 [dependencies]
+rbr-ac-cars = { path = "../rbr-ac-cars" }
 rbr-ac-tracks = { path = "../rbr-ac-tracks" }
 rbr-btb = { path = "../rbr-btb" }
 rbr-btb-writer = { path = "../rbr-btb-writer" }
