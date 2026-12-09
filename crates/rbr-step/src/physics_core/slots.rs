@@ -1,15 +1,13 @@
 //! The small functions: the `CSolid` and `CEntity` slots that forward, the link lists, the material tag, the box
 //! cells and edge tests, and the `E46` vector, matrix and force helpers.
 
-use rbr_physics::math::vec::Vec4;
 use rbr_physics::mem::Mem;
-use rbr_physics::physics_core::detect::EdgeHit;
-use rbr_physics::physics_core::layout::detect_calls::{self as detect, EdgeHost, GridHost};
+use rbr_physics::physics_core::layout::detect_calls::{self as detect, GridHost};
 use rbr_physics::physics_core::layout::AccumHost;
 use rbr_physics::physics_core::layout::{self, mounted};
 
 use super::passenger_step::SLOT_24;
-use super::{E37_EDGE_EDGE, EMPTY_HOOK, LOOKUP_TWIN, TEMPS, WALKER};
+use super::{LOOKUP_TWIN, TEMPS, WALKER};
 use crate::entities::Op;
 use crate::rigid_body::solid_word;
 use crate::{Ctx, Decline, Host, Regs, Return};
@@ -73,9 +71,14 @@ pub(super) fn unlink_a(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 /// thiscall `(object)` on the state: `CPhysics::CState::RegWall` (`layout::register_entity`); the object answers by
 /// its kind.
 pub(super) fn reg_wall(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let object = r.stack[0];
-    let host = ctx.host;
-    let eax = layout::register_entity(&mut ctx.mem, r.ecx, object, |mem, asks| {
+    let eax = register_entity_at(ctx.host, &mut ctx.mem, r.ecx, r.stack[0]);
+    Ok(Return::void(eax, 4))
+}
+
+/// `CPhysics::CState::RegWall` on the state with `object`, as the binding runs it: the filing's answer.
+/// The object answers by its kind, through dispatch.
+pub(crate) fn register_entity_at(host: &dyn Host, mem: &mut Mem, state: u32, object: u32) -> u32 {
+    layout::register_entity(mem, state, object, |mem, asks| {
         use crate::entities::dispatch;
         let answer = match asks {
             layout::ListTest::EndStep => dispatch::end_step(host, mem, object),
@@ -83,8 +86,7 @@ pub(super) fn reg_wall(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
             layout::ListTest::Wall => dispatch::is_wall(host, mem, object),
         };
         answer != 0
-    });
-    Ok(Return::void(eax, 4))
+    })
 }
 
 /// The stack bytes a binding's temporaries take, below its entry's return slot (the nested calls run 0x1000 below it).
@@ -132,38 +134,6 @@ pub(super) fn m40c0(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(0, 0))
 }
 
-/// The edge tests of `E45_M46A0`: `E37GridOps::EdgeEdge` on a pair object (thiscall, six stack pointers). Its outputs go
-/// to the temporaries below the entry: the point (16 bytes), the distance (+0x10), the normal (+0x20) and the hit word (+0x30).
-struct Edges<'a> {
-    mem: Mem,
-    host: &'a dyn Host,
-    temp: u32,
-}
-
-impl EdgeHost for Edges<'_> {
-    fn edge_edge(&mut self, pair: u32, a: u32, b: u32) -> Option<EdgeHit> {
-        let t = self.temp;
-        let args = [a, b, t, t + 0x10, t + 0x20, t + 0x30];
-        if self.host.call(E37_EDGE_EDGE, pair, &args).eax == 0 {
-            return None;
-        }
-        Some(EdgeHit {
-            point: Vec4::load(&self.mem, t),
-            dist: self.mem.f32(t + 0x10),
-            normal: Vec4::load(&self.mem, t + 0x20),
-            hit_word: self.mem.u32(t + 0x30),
-        })
-    }
-}
-
-/// fastcall `(self, edx, a, b, list, out)`: `E45_M46A0`, the best edge hit's id (eax).
-pub(super) fn m46a0(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, list, out, ..] = r.stack;
-    let mut edges = Edges { mem: ctx.mem.clone(), host: ctx.host, temp: temps(r) };
-    let id = detect::sweep_edge_pairs(&mut ctx.mem, &mut edges, a, b, list, out);
-    Ok(Return::void(id, 16))
-}
-
 /// thiscall `(out, b)`: `E46Mat::Mul`, the rows at `b` times the matrix into `out` (eax is `out`).
 pub(super) fn mat_mul(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [out, b, ..] = r.stack;
@@ -183,8 +153,10 @@ impl AccumHost for Accum<'_> {
         self.host.call(vslot(&self.mem, body, 0), body, &[]);
     }
 
-    fn base(&mut self, body: u32) {
-        self.host.call(EMPTY_HOOK, body, &[]);
+    fn base(&mut self, _body: u32) {
+        // `CEntity::EmptyHook`'s port, a no-op that answers with the caller's eax (which the port ignores):
+        // no call words, counted as its run.
+        self.host.ran_direct();
     }
 
     fn point(&mut self, body: u32, out: u32) -> u32 {

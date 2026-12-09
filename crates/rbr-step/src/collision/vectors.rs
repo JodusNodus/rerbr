@@ -53,15 +53,3 @@ pub(super) fn vec_cross(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [b, out, ..] = r.stack;
     Ok(Return::void(layout::vec3_cross(&mut ctx.mem, r.ecx, b, out), 8))
 }
-
-/// E33Vec4::MinMaxA (0x4e0ae0): thiscall on the pair with `(src, lo, hi)`, ret 0xc; eax is `hi`.
-pub(super) fn min_max_a(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [src, lo, hi, ..] = r.stack;
-    let eax = layout::bounds_union(&mut ctx.mem, r.ecx, src, lo, hi);
-    Ok(Return::void(eax, 12))
-}
-
-/// thiscall on the vector (`ecx`), no arguments: `E01Vec4::Normalize` (0x43c6a0), in place. Eax is the vector.
-pub(super) fn vec4_normalize(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(layout::vec4_normalize(&mut ctx.mem, r.ecx), 0))
-}

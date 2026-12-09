@@ -12,7 +12,6 @@ use rbr_physics::math::vec::{clear_vec4, Vec3};
 use rbr_physics::mem::Mem;
 
 use super::EXCLUSION_TEST;
-use crate::collision::E01_VEC4_COPY_FROM;
 use crate::entities::Op;
 use crate::rigid_body::with_solids;
 use crate::{aligned_frame, Ctx, Decline, Host, Regs, Return};
@@ -232,7 +231,8 @@ impl ground::ProbeCalls for ProbeCallsAt<'_> {
     }
 
     fn copy_hit(&mut self, to: u32) {
-        self.host.call_at(self.frame - 0x78, E01_VEC4_COPY_FROM, to, &[self.frame - 0x40]);
+        // `E01Vec4::CopyFrom`, a leaf binding: the copy here, counted as its run.
+        crate::collision::copy_vec4(self.host, &mut self.mem, to, self.frame - 0x40);
     }
 }
 

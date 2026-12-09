@@ -35,8 +35,6 @@ use step::{apply_forces, emit, respawn_car, run_countdown, s184, step_car, step_
 
 /// `CCar::UpdateSeed` (0x4e91f0), the car's control input: thiscall `(payload)`.
 pub(crate) const UPDATE_SEED: u32 = 0x4E91F0;
-/// `E37GridOps::AddEdge` (0x4f65b0).
-pub(crate) const ADD_EDGE: u32 = 0x4F65B0;
 
 /// Runs `run` on the car's store: the step's car, its wheels and its solids
 /// in typed storage while the host holds them ([`Host::typed`]), any other car, and every car per call, on the image

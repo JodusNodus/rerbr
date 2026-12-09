@@ -64,6 +64,6 @@ pub(crate) use materials::{SLOT_SIZE, TABLE_COUNT, TABLE_SELF};
 pub use passage::{frame_slot, passage};
 pub use store_mem::clear_solid_accumulators;
 pub use walk_nodes::{
-    append_name_index, copy_grid, copy_vec4, empty_hook, node_of, old_frame_of, vtable_target, walker_address,
-    GRID_FIRST_BOXES, GRID_SECOND_BOXES, GRID_STRIDE,
+    append_name_index, copy_grid, copy_vec4, empty_hook, node_of, old_frame_of, vtable_target, GRID_FIRST_BOXES,
+    GRID_SECOND_BOXES, GRID_STRIDE,
 };

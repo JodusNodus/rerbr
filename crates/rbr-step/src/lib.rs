@@ -477,14 +477,14 @@ pub(crate) mod tests {
         }
         let expected = [
             ("car_body", 60),
-            ("collision", 57),
+            ("collision", 51),
             ("engine_driveline", 22),
-            ("entities", 83),
+            ("entities", 65),
             ("game_log", 1),
             ("ngp", 21),
             ("ntweak", 4),
-            ("physics_core", 29),
-            ("rigid-body", 46),
+            ("physics_core", 28),
+            ("rigid-body", 44),
             ("spring_damper", 1),
             ("timing", 2),
             ("tyre", 9),

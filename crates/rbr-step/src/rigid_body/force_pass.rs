@@ -10,7 +10,7 @@ use rbr_physics::rigid_body::store::RigidStore;
 
 use super::contact_vote_direct;
 use super::slots::impulse_run;
-use super::{on_solids, with_solids, COLLECT_OBJECT, DAMPING_EMIT, E36_COLLECT, RETIRE_A, SIGNALS, VF81X, WALKER};
+use super::{with_solids, COLLECT_OBJECT, DAMPING_EMIT, RETIRE_A, SIGNALS, VF81X, WALKER};
 use crate::entities::Op;
 use crate::{aligned_frame, Ctx, Decline, Host, Regs, Return};
 
@@ -97,22 +97,27 @@ pub(super) fn response_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 /// passes it runs may apply forces to the body. The pass's own calls are at the original's stack (`Calls::frame`); `BigB`'s
 /// use the temporaries.
 pub(super) fn e43vf64(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let frame = aligned_frame(r.esp) - 0x50;
+    e43vf64_at(ctx.host, &mut ctx.mem, r.esp, r.ecx);
+    Ok(Return::void(0, 0))
+}
+
+/// `CSolid::E43Vf64` entered at `esp` on `this`, as the binding runs it.
+pub(crate) fn e43vf64_at(host: &dyn Host, mem: &mut Mem, esp: u32, this: u32) {
+    let frame = aligned_frame(esp) - 0x50;
     crate::entities::walk_at(
-        ctx.host,
-        &ctx.mem,
+        host,
+        mem,
         frame - 4,
-        r.ecx,
+        this,
         crate::entities::EntityWalk::Gated(rbr_physics::entities::tree::ChildCall::Torque),
     );
-    let def = Def::load(&ctx.mem, ctx.mem.u32(r.ecx + 0x34));
-    let mut body = on_solids(ctx, |s| s.body(r.ecx));
+    let def = Def::load(mem, mem.u32(this + 0x34));
+    let mut body = with_solids(host, mem, |s| s.body(this));
     let transforms =
         if body.body_flags & layout::CONTACT_LIST_FLAG != 0 { Transforms::List } else { Transforms::Force(0) };
-    let mut host = Calls::new(ctx, r, frame, transforms);
-    force_pass(&mut body, &def, &mut host).expect("the host answers every call");
-    on_solids(ctx, |s| s.store_body(r.ecx, &body));
-    Ok(Return::void(0, 0))
+    let mut calls = Calls::new(host, mem, this, esp, frame, transforms);
+    force_pass(&mut body, &def, &mut calls).expect("the host answers every call");
+    with_solids(host, mem, |s| s.store_body(this, &body));
 }
 
 /// A virtual call on `this`: the function at `vtable + slot`.
@@ -154,16 +159,8 @@ struct Calls<'a> {
 }
 
 impl<'a> Calls<'a> {
-    fn new(ctx: &Ctx<'a>, r: &Regs, frame: u32, transforms: Transforms) -> Self {
-        Calls {
-            mem: ctx.mem.clone(),
-            host: ctx.host,
-            body: r.ecx,
-            temp: (r.esp - TEMPS) & !0xf,
-            frame,
-            transforms,
-            voted: false,
-        }
+    fn new(host: &'a dyn Host, mem: &Mem, body: u32, esp: u32, frame: u32, transforms: Transforms) -> Self {
+        Calls { mem: mem.clone(), host, body, temp: (esp - TEMPS) & !0xf, frame, transforms, voted: false }
     }
 
     /// A slot-28 or slot-29 apply of `v`: the vote's from its vector at `at` in the pass's frame, `BigB`'s from a temporary.
@@ -229,7 +226,11 @@ impl ListHost for Calls<'_> {
         self.mem.set_u32(list_cell, 0);
         self.mem.set_u32(count_cell, 0);
         let world = self.mem.u32(COLLECT_OBJECT);
-        if self.host.call(E36_COLLECT, world, &[self.body, list_cell, count_cell]).eax == 0 {
+        // `E36Collect`'s port, counted as its run.
+        let esp = crate::enter(self.host, &mut self.mem, 0, &[self.body, list_cell, count_cell]);
+        let found =
+            crate::collision::collect_at(self.host, &mut self.mem, esp, world, self.body, list_cell, count_cell);
+        if found == 0 {
             return Ok(None);
         }
         let list = self.mem.u32(list_cell);

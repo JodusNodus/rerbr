@@ -203,28 +203,43 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
   The step's direct calls assert that the car's state is held and that NGP's strut and tyre steps run: their
   fallbacks (host calls of 1.02's or NGP's bindings) never ran on a recorded drive or a test and are gone.
   `edge_forces` leaves its torque argument as given. A fourth lane the original takes from an unwritten stack word is
-  0.0 (`RESIDUE`). In collision and entities the calls that only needed a stack pointer to be placed take none: their
+  0.0 (`RESIDUE`). By-address calls whose target is one fixed function instead run the callee's port, sharing one
+  `*_at` function with the binding: non-leaf callees first write the call's words (`enter`), leaves only count the
+  run (`ran_direct`). A direct call runs no binding frame, so nested calls the original placed below the callee's
+  frame take the original depth as a parameter (the collide passes' solid walks thread it through `Solids`).
+  A binding is deleted when no source calls its address and the 1.02 exe holds the address in no table
+  (`data/call-survey.md` A1: a slot read from the image can still reach an address an exe table holds).
+  In collision and entities the calls that only needed a stack pointer to be placed take none: their
   impls hold the binding's entry `esp` and place each call at the original's offset. The calls that pass addresses in
   the caller's frame still take `sp`, and so do those one method serves from several frames (the body walks'
   `transform`, `grid`, `append`; the event bodies' `transform`). The collision helpers'
   calls take and return values, their impls staging the vectors in the original frame's slots: the collect
   (`CollectHost`: grids, transforms, cells, lengths), the wall queries, the event's impulse (`EventImpulseHost`, one
   `Impulse` from the solver to the bodies), the point velocity, the contact row's compose and the solver's event
-  (`ImpulseHost`). Still by address there: the event bodies' query (`EventBodyHost`), the two body walks,
-  `correct_penetrations`, the ray and sample hosts. The same in entities: the dummy's span test (`DummyCalls`), the
+  (`ImpulseHost`). Still by address there: the event bodies' query (`EventBodyHost`) and the two body walks.
+  The solver passes run their callees directly (clear, refresh, correct, due events, the solve; the query bodies,
+  the impulse, the rows, the result notify), as do the contact walks' grid copy, the force pass's and `BigB`'s
+  collect, the vote's `BigA`, the rays and the material samples (their bindings stay for unheld bodies, vtable
+  slots and the no-table case). The same in entities: the dummy's span test (`DummyCalls`), the
   ground's box probe (`ProbeCalls`), the fence builds (particle positions, the normalise), the hinge's impulse
   (`ImpulseCalls`) and the detaches (`DetachCalls`, `PoseToWorldCalls`, `MountedDetachCalls`: one `DetachEvent` with
   the pose before and after; `DetachSlots` gives each of the three frames' slots). The detaches' pointer locals are
   no longer written (stack only). Still by address there: `CollideInit` (its contacts overlap frame words that
   `InitFull` reads: `InitFull` has to take a contact value first; a conversion without that stopped the full drives
   at their first prop contact, where 3000-step runs passed) and the hinge's car path (`CarPathCalls`, five buffers).
-  No recording reaches `SimFD00` and `SimDA60`, the impulse's car call and break, `Clear480`'s detach or the cloth and
+  `CollideInit`'s queries, events and grid copy run directly, as do the detaches' move-to-cell, wall filing and
+  quaternion multiply and normalise, the hinge's scale and grid-edge calls and the mounted pull's force pass. Unlink
+  keeps its call (it answers with the caller's eax), the lookup twin its image fallback, and the car-body, vtable
+  and signal calls theirs. No recording reaches `SimFD00` and `SimDA60`, the impulse's car call and break, `Clear480`'s detach or the cloth and
   segment pools' owned storage: those are checked by reading only. The same in physics_core: one calls trait per
   detector (`GiantHost`, `L1PenHost`, `L1CollHost`, `L2PenHost`, `L2CollHost`, `KernelHost` over the shared
   `EntityGates`; `PenCheckHost` and `CollisionRunHost` for the two passes) on boxes, cells and grids as values; the
   impl (`rbr-step/src/physics_core/detection.rs`: `Detector`, `Passes`) holds the frame and names each detector's
   slots. `Visit470` and `M4250` are ports called directly (`visit_walls`, `body_pair_detect`). The step, contact
-  loop, mounted and refile calls take no `sp`. The detectors' vtable resets of their stack objects and the pair
+  loop, mounted and refile calls take no `sp`. StepForward and CollideWork run their callees directly (the
+  profiler, the penetrations, the solver passes, the contact-body advances, the detector and solver sweeps); nested
+  solid calls re-enter at the original's frame depth. The L2 constructor runs directly, as does the grid sync behind
+  `Vf40`. The detectors' vtable resets of their stack objects and the pair
   temporaries are no longer written (stack only). Every detector call ran on the five full drives. And in car_body:
   the edge probe (`EdgeProbeCalls`), the car's impulse and soften, the sampler's vote (`VoteCalls`, one
   `Option<Vec4>`), the countdown, the respawn pose and worker and the replay snapshot (`SnapshotPayload`) take and
