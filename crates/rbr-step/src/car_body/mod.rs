@@ -110,14 +110,6 @@ impl Host for Frame<'_> {
         self.host.query_counter(out)
     }
 
-    fn call_direct(&self, sp: u32, addr: u32, ecx: u32, args: &[u32]) -> crate::Called {
-        self.host.call_direct(self.at(sp), addr, ecx, args)
-    }
-
-    fn call_in_place(&self, sp: u32, addr: u32, ecx: u32, args: &[u32]) -> Option<crate::Called> {
-        self.host.call_in_place(self.at(sp), addr, ecx, args)
-    }
-
     fn call_esp(&self, sp: u32) -> u32 {
         self.host.call_esp(self.at(sp))
     }

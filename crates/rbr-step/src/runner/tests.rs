@@ -19,13 +19,6 @@ fn allocator_views_keep_the_boot_runtime_without_mapping_code() {
 }
 
 #[test]
-fn leaves_are_bound() {
-    for addr in LEAVES {
-        assert!(binding_slot(addr).is_some(), "{addr:#x}");
-    }
-}
-
-#[test]
 fn code_stand_ins_match_the_exe() {
     let Some(data) = rbr_formats::data::Data::from_env().filter(|d| d.patch().is_some()) else {
         eprintln!("skipping: RBR_DATA or RBR_PATCH not set");

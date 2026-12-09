@@ -110,26 +110,12 @@ pub trait Host {
     fn query_counter(&self, _out: u32) -> u32 {
         unimplemented!("a test host counts nothing")
     }
-    /// [`Host::call_at`] of a callee whose binding reads its stack words only from `args` (none through `esp`), and
-    /// whose caller reads none of the call's words after it: on the runner the call runs as a plain call, without
-    /// its words on the stack, when `args` are the words the callee pops.
-    fn call_direct(&self, sp: u32, addr: u32, ecx: u32, args: &[u32]) -> Called {
-        self.call_at(sp, addr, ecx, args)
-    }
-    /// [`Host::call_at`] of the binding at `addr` run in place: entered as the call enters it, in a frame of its own
-    /// (the calls it leaves the placement of land as through the host) with `args` as its stack words, but none of the
-    /// call's words written, counted as a run ([`Host::ran_direct`]). For a caller on held state that reads none of the
-    /// call's words after it. `None` (nothing ran) for an address with no binding and for a watched emit, where the
-    /// caller calls.
-    fn call_in_place(&self, _sp: u32, _addr: u32, _ecx: u32, _args: &[u32]) -> Option<Called> {
-        None
-    }
     /// The esp a call at `sp` enters its callee at (0: the host places it).
     fn call_esp(&self, sp: u32) -> u32 {
         sp
     }
-    /// `run` on the image the bindings run on (as [`Host::call_in_place`] lends it), its result, for a caller on held
-    /// state that runs a callee's port itself with values.
+    /// `run` on the image the ports run on, its result, for a caller on held state that runs a callee's port itself
+    /// with values.
     fn with_image(&self, _run: &mut dyn FnMut(&mut Mem) -> Option<u32>) -> Option<u32> {
         unimplemented!("a test host has no image")
     }
@@ -203,69 +189,10 @@ pub(crate) fn aligned_frame(esp: u32) -> u32 {
     esp.wrapping_sub(4) & !0xf
 }
 
-/// A binding's view of the game: its memory and the original callees.
+/// A port's view of the game: its memory and the original callees.
 pub struct Ctx<'a> {
     pub mem: Mem,
     pub host: &'a dyn Host,
-}
-
-impl Ctx<'_> {
-    /// An original float accessor (`fld` and `ret`), rounded to f32 as the callers store it.
-    pub fn get_f32(&self, addr: u32, this: u32) -> f32 {
-        self.host.call(addr, this, &[]).st0 as f32
-    }
-}
-
-pub type BindingFn = fn(&mut Ctx, &Regs) -> Result<Return, Decline>;
-
-/// An original function and the binding that runs its port.
-pub struct Binding {
-    pub addr: u32,
-    pub name: &'static str,
-    pub subsystem: &'static str,
-    pub run: BindingFn,
-}
-
-/// One binding entry. The subsystem strings are what the runner matches on (`IN_PLACE`), so they stay
-/// exactly as they are.
-pub const fn bind(subsystem: &'static str, addr: u32, name: &'static str, run: BindingFn) -> Binding {
-    Binding { addr, name, subsystem, run }
-}
-
-/// Every bound function.
-pub fn bindings() -> impl Iterator<Item = &'static Binding> {
-    std::iter::empty()
-}
-
-/// The binding of the original function at `addr`.
-pub fn binding(addr: u32) -> Option<&'static Binding> {
-    binding_slot(addr).map(|slot| bound()[slot])
-}
-
-/// The bindings by address, the first of each address kept (as `bindings().find` finds it).
-pub fn bound() -> &'static [&'static Binding] {
-    static BY_ADDR: std::sync::OnceLock<Vec<&'static Binding>> = std::sync::OnceLock::new();
-    BY_ADDR.get_or_init(|| {
-        let mut all: Vec<&'static Binding> = bindings().collect();
-        all.sort_by_key(|b| b.addr);
-        all.dedup_by_key(|b| b.addr);
-        all
-    })
-}
-
-/// The index in [`bound`] of the binding at `addr`, searched in a table of the addresses alone (one cache line holds
-/// 16 of them; [`bound`]'s entries point elsewhere).
-pub fn binding_slot(addr: u32) -> Option<usize> {
-    static ADDRS: std::sync::OnceLock<Vec<u32>> = std::sync::OnceLock::new();
-    ADDRS.get_or_init(|| bound().iter().map(|b| b.addr).collect()).binary_search(&addr).ok()
-}
-
-/// Runs the binding of the original function at `addr`.
-pub fn run(addr: u32, ctx: &mut Ctx, regs: &Regs) -> Result<Return, Decline> {
-    match binding(addr) {
-        Some(b) => (b.run)(ctx, regs),
-        None => Err(Decline::NotBound),
-    }
 }
 
 /// An f64 as the x87 holds it: the 64-bit significand with its explicit integer bit, and sign plus 15-bit exponent.
@@ -303,7 +230,6 @@ pub fn from_extended(significand: u64, exponent: u16) -> f64 {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use std::cell::RefCell;
 
     #[test]
     fn extended_of_normals_zeros_and_specials() {
@@ -333,38 +259,5 @@ pub(crate) mod tests {
             assert_eq!(from_extended(s, e).to_bits(), x.to_bits(), "{x}");
         }
         assert!(from_extended(1 << 63 | 1 << 62, 0x7fff).is_nan());
-    }
-
-    /// A host that answers float accessors from a table and logs every call.
-    #[derive(Default)]
-    pub struct Script {
-        pub floats: Vec<(u32, u32, f32)>,
-        pub log: RefCell<Vec<(u32, u32, Vec<u32>)>>,
-    }
-
-    impl Host for Script {
-        fn call_at(&self, _sp: u32, addr: u32, ecx: u32, args: &[u32]) -> Called {
-            self.log.borrow_mut().push((addr, ecx, args.to_vec()));
-            let st0 = self.floats.iter().find(|f| f.0 == addr && f.1 == ecx).map_or(0.0, |f| f.2 as f64);
-            Called { eax: 0, st0 }
-        }
-    }
-
-    /// The bindings per subsystem: the step's in-place dispatch (`runner::IN_PLACE`) picks them by these names.
-    #[test]
-    fn bindings_per_subsystem() {
-        let mut counts = std::collections::BTreeMap::new();
-        for binding in bindings() {
-            *counts.entry(binding.subsystem).or_insert(0) += 1;
-        }
-        let expected: [(&str, usize); 0] = [];
-        assert_eq!(counts.into_iter().collect::<Vec<_>>(), expected);
-    }
-
-    #[test]
-    fn unbound_addresses_decline() {
-        let host = Script::default();
-        let mut ctx = Ctx { mem: Mem::new(), host: &host };
-        assert_eq!(run(0x401000, &mut ctx, &Regs::default()), Err(Decline::NotBound));
     }
 }
