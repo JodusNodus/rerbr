@@ -234,7 +234,11 @@ pub fn run(
     if let Some((profile, car)) = hooks.physics {
         fit_physics(&playback, profile, car)?;
     }
-    let mut trace_out = hooks.trace_out.map(Trace::create).transpose()?;
+    let mut trace_out = match (hooks.trace_out, hooks.trace_ext_out) {
+        (Some(path), _) => Some(Trace::create(path)?),
+        (None, Some(path)) => Some(Trace::create_ext(path)?),
+        (None, None) => None,
+    };
     let mut telemetry_out = hooks.telemetry_out.map(crate::live::telemetry::Capture::create).transpose()?;
     let mut image_hash = image_hash::ImageHash::from_env(crate::boot::STACK)?;
     let mut steer_log =
@@ -435,8 +439,9 @@ pub fn run(
         }
         if let Some(trace) = &mut trace_out {
             let state = game.stage().state();
-            let body = rbr_step::runner::frame_bytes(mem);
-            let car_bytes = (body.len() - rbr_recording::WHEELS * rbr_recording::WHEEL_BYTES) as u32;
+            let body = trace.needs_body().then(|| rbr_step::runner::frame_bytes(mem));
+            let car_bytes =
+                body.as_ref().map_or(0, |b| (b.len() - rbr_recording::WHEELS * rbr_recording::WHEEL_BYTES) as u32);
             let trace_state = rbr_step::read::trace_state(&playback.runner, frame.car);
             trace.write(
                 frame,
@@ -444,7 +449,7 @@ pub fn run(
                 state,
                 &hooks.ffb,
                 &trace_state,
-                &body,
+                body.as_deref(),
                 car_bytes,
             )?;
         }
@@ -476,6 +481,9 @@ pub fn run(
             let have = runner::frame_words(mem);
             out.first_diff_values = diff.words.iter().map(|&word| (word, want[word], have[word])).collect();
             out.first_diff = Some((frame.pre, diff.words));
+            if hooks.stop_on_diff {
+                break;
+            }
         }
         // The race flow ends the run at the race's end (the finish timer or a retire), not the step count.
         if let Some(end) = game.flow().end() {
@@ -501,6 +509,9 @@ pub fn run(
     out.looping = looping.elapsed();
     if let Some(trace) = trace_out {
         trace.finish()?;
+    }
+    if let Some(hash) = image_hash {
+        hash.finish()?;
     }
     if let Some(telemetry) = telemetry_out {
         telemetry.finish()?;
@@ -559,6 +570,8 @@ pub fn run_all(args: &Args, data: &Data, stage: &StageData, race: &boot::Race, r
             extra_payloads: Some(&extra),
             wall_clock: clock.as_ref(),
             trace_out: args.trace_out.as_deref(),
+            trace_ext_out: args.trace_ext_out.as_deref(),
+            stop_on_diff: args.stop_on_diff,
             telemetry_out: args.telemetry_out.as_deref(),
             steer_breakdown: args.steer_breakdown.as_deref(),
             ffb: args.ffb_settings,
