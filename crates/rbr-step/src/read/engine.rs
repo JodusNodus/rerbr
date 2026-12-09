@@ -1,10 +1,14 @@
+use rbr_physics::car_body::layout::{drive_at, scratch_at};
 use rbr_physics::engine_driveline::layout::DriveObjects;
+use rbr_physics::vcu::layout::Def as VcuDef;
 
+use super::{state, State};
 use crate::runner::{Runner, CAR_PTR};
 
-/// The engine's figures of the loaded car as NGP's car init left them. Lowers once.
+/// The engine's figures of the loaded car as NGP's car init left them.
 fn engine_figures(runner: &Runner) -> rbr_physics::engine_driveline::layout::EngineFigures {
-    let mem = runner.image();
+    // The definitions, the setup options and NGP's data: a step never writes them, so the unheld image holds them.
+    let mem = runner.unheld_image();
     let ngp = rbr_physics::ngp::layout::car_init::Data { base: runner.ngp_base };
     rbr_physics::engine_driveline::layout::engine_figures(mem, mem.u32(CAR_PTR), ngp)
 }
@@ -36,97 +40,64 @@ pub fn engine_params(runner: &Runner, car: rbr_engine::Car) -> rbr_engine::Param
     }
 }
 
-/// The drive state's commanded gear value (the drive at `drive_at`, its
-/// state's `commanded`), compared by NGP's live gear handler: the held
-/// drive's, else the image's. Same semantics (unheld image, no lowering).
+/// The drive's commanded gear, which NGP's live gear handler compares.
 pub fn drive_gear(runner: &Runner) -> u32 {
-    use rbr_physics::car_body::layout::drive_at;
-    let mem = runner.unheld_image();
-    let car = mem.u32(CAR_PTR);
-    let drive = drive_at(car);
-    let state = DriveObjects::at(mem, drive).state;
-    let held = |t: &rbr_physics::store::typed::Typed| {
-        let drive_typed = &t.car.drive;
-        (drive_typed.image.state == state).then(|| drive_typed.typed.borrow().state.commanded.value as u32)
-    };
-    runner.with_held(held).flatten().unwrap_or_else(|| {
-        let v = rbr_physics::engine_driveline::layout::DriveState::load(mem, state);
-        v.commanded_gear.value as u32
-    })
+    state(runner, |s| s.drive().commanded_gear.value as u32)
 }
 
-/// The drive's engine speed as the VCU reads it (the drive state's `+0x45c`):
-/// the held drive's, else the image's. Same semantics as the autopilot's
-/// previous `sense.engine` (unheld image, no lowering).
+/// The drive's engine speed as the VCU reads it.
 pub fn drive_engine_speed(runner: &Runner) -> f32 {
-    let mem = runner.unheld_image();
-    let car = mem.u32(CAR_PTR);
-    let drive = rbr_physics::car_body::layout::drive_at(car);
-    let state = DriveObjects::at(mem, drive).state;
-    let held = |t: &rbr_physics::store::typed::Typed| {
-        let d = &t.car.drive;
-        (d.image.state == state).then(|| d.typed.borrow().state.engine_speed)
-    };
-    runner
-        .with_held(held)
-        .flatten()
-        .unwrap_or_else(|| rbr_physics::engine_driveline::layout::DriveState::load(mem, state).engine_speed)
+    state(runner, |s| s.drive().engine_speed)
 }
 
-/// The car's rev limit, rpm (the VCU definition's `RPMLimit`, as the
-/// autopilot's `with_limit` takes it and converts to rad/s itself). Lowers once.
+/// The car's VCU definition.
+fn vcu_def(s: &State) -> VcuDef {
+    let def = s.mem.u32(scratch_at(s.car));
+    match s.held.and_then(|t| t.defs.vcu(def)) {
+        Some(held) => held.clone(),
+        None => rbr_physics::vcu::layout::def(&s.mem, def),
+    }
+}
+
+/// The car's rev limit, rpm (the VCU definition's `RPMLimit`).
 pub fn rev_limit(runner: &Runner) -> f32 {
-    let mem = runner.image();
-    let car = mem.u32(CAR_PTR);
-    let vcu = mem.u32(rbr_physics::car_body::layout::scratch_at(car));
-    rbr_physics::vcu::layout::def(mem, vcu).rpm_limit
+    state(runner, |s| vcu_def(s).rpm_limit)
 }
 
-/// The gear the HUD shows: the drive state's gear. Lowers once.
+/// The gear the HUD shows: the drive state's gear.
 pub fn hud_gear(runner: &Runner) -> u32 {
-    use rbr_physics::engine_driveline::layout::{DriveObjects, DriveState};
-    let mem = runner.image();
-    let car = mem.u32(CAR_PTR);
-    let drive = rbr_physics::car_body::layout::drive_at(car);
-    let state = DriveObjects::at(mem, drive).state;
-    DriveState::load(mem, state).gear as u32
+    state(runner, |s| s.drive().gear as u32)
 }
 
 /// The HUD's engine speed after the step: the engine state's speed.
-/// Lowers once.
 pub fn hud_engine_speed(runner: &Runner) -> f32 {
-    let mem = runner.image();
-    let car = mem.u32(CAR_PTR);
-    let engine = rbr_physics::car_body::layout::engine_at(car);
-    rbr_physics::engine_driveline::layout::engine_state_speed(mem, engine)
+    use rbr_physics::engine_driveline::layout::engine_state_speed;
+    state(runner, |s| s.engine(engine_state_speed, engine_state_speed))
 }
 
-/// The gearbox record after the step ([`rbr_recording::gearbox::Gearbox`]):
-/// the drive speed and the ratios. Lowers once, as the picture did.
+/// The gearbox record after the step ([`rbr_recording::gearbox::Gearbox`]): the drive speed and the ratios.
 pub fn gearbox(runner: &Runner) -> rbr_recording::gearbox::Gearbox {
-    use rbr_physics::engine_driveline::layout::{DriveDef, DriveState, GearBand, WorkerDef};
-    let mem = runner.image();
-    let car = mem.u32(CAR_PTR);
-    let drive = rbr_physics::car_body::layout::drive_at(car);
-    let objects = DriveObjects::at(mem, drive);
-    rbr_recording::gearbox::Gearbox {
-        drive_speed: DriveState::load(mem, objects.state).drive_speed_key
-            * WorkerDef::load(mem, objects.def).ratio_gain,
-        count: DriveDef::load(mem, objects.def).gear_count,
-        ratios: std::array::from_fn(|g| GearBand::load(mem, objects.def, g as u32).ratio),
-    }
+    use rbr_physics::engine_driveline::layout::{DriveDef, GearBand, WorkerDef};
+    state(runner, |s| {
+        let def = DriveObjects::at(&s.mem, drive_at(s.car)).def;
+        let drive_speed_key = s.drive().drive_speed_key;
+        match s.held.and_then(|t| t.defs.drive(def)) {
+            Some(held) => rbr_recording::gearbox::Gearbox {
+                drive_speed: drive_speed_key * held.worker.ratio_gain,
+                count: held.accessors.gear_count,
+                ratios: std::array::from_fn(|g| held.bands[g].ratio),
+            },
+            None => rbr_recording::gearbox::Gearbox {
+                drive_speed: drive_speed_key * WorkerDef::load(&s.mem, def).ratio_gain,
+                count: DriveDef::load(&s.mem, def).gear_count,
+                ratios: std::array::from_fn(|g| GearBand::load(&s.mem, def, g as u32).ratio),
+            },
+        }
+    })
 }
 
-/// The SHF1 record's shift points and rev limit: the VCU definition's
-/// up/down shifts and `RPMLimit`. Lowers once.
+/// The SHF1 record's shift points and rev limit: the VCU definition's up and down shifts and `RPMLimit`.
 pub fn shift_points(runner: &Runner) -> rbr_recording::shift::ShiftPoints {
-    let mem = runner.image();
-    let car = mem.u32(CAR_PTR);
-    let def = mem.u32(rbr_physics::car_body::layout::scratch_at(car));
-    let lifted = rbr_physics::vcu::layout::def(mem, def);
-    rbr_recording::shift::ShiftPoints {
-        up: lifted.gear_upshift_rpm,
-        down: lifted.gear_downshift_rpm,
-        limit: lifted.rpm_limit,
-    }
+    let def = state(runner, |s| vcu_def(s));
+    rbr_recording::shift::ShiftPoints { up: def.gear_upshift_rpm, down: def.gear_downshift_rpm, limit: def.rpm_limit }
 }

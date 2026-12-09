@@ -1,3 +1,7 @@
+use rbr_physics::car_body::store::CarStore;
+use rbr_physics::engine_driveline::store::EngineStore;
+
+use super::{picture_steering_force, state};
 use crate::runner::{Runner, CAR_PTR};
 
 /// An interactive object's pose: its animation handle with its position and orientation.
@@ -8,20 +12,20 @@ pub struct InteractivePose {
     pub orientation: [f32; 4],
 }
 
-/// The doors' hinge angles for DOR1, in the image's units: each attached door
-/// (the hinged bodies in the car's slots 0 and 1) with its hinge angle.
-/// Lowers once, as the picture did (`Runner::image`).
+/// The doors' hinge angles for DOR1, in the image's units: each attached door (the hinged bodies in the car's slots
+/// 0 and 1) with its hinge angle.
 pub fn door_angles(runner: &Runner) -> Vec<rbr_recording::detach::DoorAngle> {
-    use rbr_physics::car_body::store::CarStore;
     use rbr_physics::entities::store::HingeStore;
-    let mem = runner.image();
-    let car = mem.u32(CAR_PTR);
-    (0..2)
-        .filter_map(|i| {
-            let body = mem.hinged_body(car, i);
-            (body != 0).then(|| rbr_recording::detach::DoorAngle { part: i, angle: mem.hinge_angle(body) })
+    state(runner, |s| {
+        s.car(|view, car| {
+            (0..2)
+                .filter_map(|part| {
+                    let body = view.hinged_body(car, part);
+                    (body != 0).then(|| rbr_recording::detach::DoorAngle { part, angle: view.hinge_angle(body) })
+                })
+                .collect()
         })
-        .collect()
+    })
 }
 
 /// A body's position and orientation as the records carry them.
@@ -34,7 +38,7 @@ fn pose_of(body: &rbr_physics::rigid_body::layout::Body) -> ([f32; 3], [f32; 4])
 /// (`INTERACTIVE_HANDLE_BASE` to `handle_end`, the stage's object count).
 pub fn interactive_poses(runner: &Runner, handle_end: u32) -> Vec<InteractivePose> {
     use rbr_physics::physics_core::layout::{awake_bodies, INTERACTIVE_HANDLE_BASE};
-    awake_bodies(runner.image())
+    awake_bodies(runner.unheld_image())
         .into_iter()
         .filter(|awake| awake.body.is_active != 0)
         .filter(|awake| (INTERACTIVE_HANDLE_BASE..handle_end).contains(&awake.body.state_owner))
@@ -49,7 +53,7 @@ pub fn interactive_poses(runner: &Runner, handle_end: u32) -> Vec<InteractivePos
 /// (`detach`, the boot's handle to part map) and whose parent is cleared.
 pub fn detached_poses(runner: &Runner, detach: &[(u32, u32)]) -> Vec<rbr_recording::detach::PartPose> {
     use rbr_physics::physics_core::layout::awake_bodies;
-    awake_bodies(runner.image())
+    awake_bodies(runner.unheld_image())
         .into_iter()
         .filter(|awake| awake.body.is_active != 0 && awake.parent_cleared)
         .filter_map(|awake| {
@@ -60,33 +64,32 @@ pub fn detached_poses(runner: &Runner, detach: &[(u32, u32)]) -> Vec<rbr_recordi
         .collect()
 }
 
-/// The car's damage handler address, via the layout helper (no new offset).
+/// The car's damage handler.
 fn damage_handler(mem: &rbr_physics::mem::Mem, car: u32) -> u32 {
     use rbr_physics::car_body::layout::DAMAGE_HANDLER;
     mem.u32(car + DAMAGE_HANDLER)
 }
 
 /// Whether the car can still drive (`CCarDamageHandler::Test3B20`): the
-/// engine runs and two wheels are on. Reads the lowered image, as the
-/// previous callers passed `Runner::image()`.
+/// engine runs and two wheels are on.
 pub fn drivable(runner: &Runner) -> bool {
-    let mem = runner.image();
+    let mem = runner.unheld_image();
     let car = mem.u32(CAR_PTR);
     let handler = damage_handler(mem, car);
     rbr_physics::car_body::damage::drivable(mem, handler)
 }
 
-/// The damage the car carries out of the stage, from the lowered image.
+/// The damage the car carries out of the stage.
 pub fn carried_damage(runner: &Runner) -> rbr_gameplay::car_damage::CarriedDamage {
-    let mem = runner.image();
+    let mem = runner.unheld_image();
     let car = mem.u32(CAR_PTR);
     let handler = damage_handler(mem, car);
     rbr_gameplay::car_damage::CarriedDamage::read(|at| mem.u32(handler + at))
 }
 
-/// The damage record's zones after the step. Lowers once.
+/// The damage record's zones after the step.
 pub fn damage_zones(runner: &Runner) -> [f32; rbr_recording::damage::ZONES] {
-    let mem = runner.image();
+    let mem = runner.unheld_image();
     let car = mem.u32(CAR_PTR);
     let handler = damage_handler(mem, car);
     std::array::from_fn(|zone| {
@@ -94,19 +97,19 @@ pub fn damage_zones(runner: &Runner) -> [f32; rbr_recording::damage::ZONES] {
     })
 }
 
-/// The body record (car and wheel bytes) after the step. Lowers once.
+/// The body record (car and wheel bytes) after the step.
 pub fn frame_bytes(runner: &Runner) -> Vec<u8> {
     crate::runner::frame_bytes(runner.image())
 }
 
-/// The steering record's surface index after the step. Lowers once.
+/// The steering record's surface index after the step.
 pub fn surface_index(runner: &Runner) -> u32 {
-    let mem = runner.image();
+    let mem = runner.unheld_image();
     let car = mem.u32(CAR_PTR);
     rbr_physics::ngp::layout::car_init::surface(mem, car) as u32
 }
 
-/// The FMB1 record after the step. Lowers once.
+/// The FMB1 record after the step.
 pub fn fmod_block(runner: &Runner) -> rbr_recording::sound::FmodBlock {
     let mem = runner.image();
     let car = mem.u32(CAR_PTR);
@@ -115,11 +118,11 @@ pub fn fmod_block(runner: &Runner) -> rbr_recording::sound::FmodBlock {
     })
 }
 
-/// The NSD1 record under NGP after the step. Lowers once.
+/// The NSD1 record under NGP after the step.
 pub fn ngp_sound_record(runner: &Runner) -> Vec<u8> {
     use rbr_physics::ngp::layout::car_init::Data;
     use rbr_recording::sound::{self, NgpSound};
-    let mem = runner.image();
+    let mem = runner.unheld_image();
     let ngp = Data {
         base: match crate::ngp::base_in(mem) {
             0 => rbr_physics::ngp::layout::runtime::BASE,
@@ -139,8 +142,8 @@ pub fn ngp_sound_record(runner: &Runner) -> Vec<u8> {
 }
 
 /// The SND1 record after the step, before the model's turbo words and the
-/// frame's emits (both pure, in the standalone). Lowers once. `dampers` is
-/// the frame's plain payload.
+/// frame's emits (both pure, in the standalone). `dampers` is the frame's
+/// plain payload.
 pub fn sound_record(
     runner: &Runner,
     dampers: ([[u32; rbr_recording::sound::DAMPER_WORDS]; 4], [f32; 4]),
@@ -162,7 +165,6 @@ pub fn sound_record(
 
 /// The particle events in the image's units: the runner's queued emits plus
 /// the engine's noise and exhaust and the lamps, each with its payload.
-/// Lowers once, as the picture did (`Runner::image`).
 pub fn particle_state(runner: &Runner) -> Vec<(u32, [u8; crate::runner::PARTICLE_EVENT_BYTES])> {
     use rbr_physics::car_body::layout::{engine_at, lamp_words};
     use rbr_physics::engine_driveline::layout::{engine_noise, exhaust_words, EngineObjects};
@@ -194,9 +196,9 @@ pub fn particle_state(runner: &Runner) -> Vec<(u32, [u8; crate::runner::PARTICLE
     events
 }
 
-/// The dash's image inputs, in the image's units: the driveline parameter,
-/// the car's motion for the wrong-way test, the water, brake, engine,
-/// battery, boost and running words. Lowers once.
+/// The dash's inputs (DSH1) after the step: the driveline parameter, the
+/// car's motion for the wrong-way test, the water, brake, engine, battery,
+/// boost and running words.
 pub struct DashState {
     pub parameter: f32,
     pub motion: rbr_physics::rigid_body::layout::CarMotion,
@@ -208,32 +210,42 @@ pub struct DashState {
     pub engine_runs: bool,
 }
 
-/// The dash's inputs (DSH1) after the step.
-pub fn dash_state(runner: &Runner) -> DashState {
-    use rbr_physics::car_body::layout::{drive_line_position_at, engine_at, sensor_brakes_and_battery};
+/// The dash's engine words: the water temperature, the options' first gate, the boost and whether it runs.
+fn dash_engine<S: EngineStore>(e: &S, engine: u32) -> (f32, f32, f32, bool) {
     use rbr_physics::engine_driveline::layout::{
         boost_pressure, coolant_temperature, engine_running, options_first_gate,
     };
-    let mem = runner.image();
-    let car = mem.u32(CAR_PTR);
-    let engine = engine_at(car);
-    let (brakes, battery) = sensor_brakes_and_battery(mem, car);
-    DashState {
-        parameter: mem.f32(drive_line_position_at(car)),
-        motion: rbr_physics::rigid_body::layout::car_motion(mem, car),
-        water: coolant_temperature(mem, engine) as f32,
-        brakes,
-        engine: options_first_gate(mem, engine),
-        battery,
-        boost: boost_pressure(mem, engine),
-        engine_runs: engine_running(mem, engine) != 0,
-    }
+    (
+        coolant_temperature(e, engine) as f32,
+        options_first_gate(e, engine),
+        boost_pressure(e, engine),
+        engine_running(e, engine) != 0,
+    )
 }
 
-/// The trace's image inputs: the sound's first engine word, the Fmod gear,
-/// the steering force and sensitivity, with the recorded torque and muted
-/// words from the frame's car bytes. Plain values, no addresses. Lowers
-/// once, as the trace did (`Runner::image`).
+/// The dash's inputs (DSH1) after the step.
+pub fn dash_state(runner: &Runner) -> DashState {
+    use rbr_physics::car_body::layout::{drive_line_position_at, sensor_brakes_and_battery};
+    state(runner, |s| {
+        let car = s.car;
+        let (brakes, battery) = sensor_brakes_and_battery(&s.mem, car);
+        let (water, engine, boost, engine_runs) = s.engine(dash_engine, dash_engine);
+        DashState {
+            parameter: s.solid_f32(drive_line_position_at(car)),
+            motion: s.car(rbr_physics::rigid_body::layout::car_motion),
+            water,
+            brakes,
+            engine,
+            battery,
+            boost,
+            engine_runs,
+        }
+    })
+}
+
+/// The trace's inputs for `--trace-out`: the sound's first engine word, the
+/// Fmod gear, the steering force and sensitivity, with the recorded torque
+/// and muted words from the frame's car bytes. Plain values, no addresses.
 pub struct TraceState {
     pub sound_engine0: u32,
     pub gear: u32,
@@ -244,24 +256,17 @@ pub struct TraceState {
     pub tyre_slips: [u32; 4],
 }
 
-/// The trace's image inputs for `--trace-out`. `car_bytes` is the frame's
-/// car block (for the recorded NGP curve inputs); the rest lowers once.
+/// The trace's inputs for `--trace-out`. `car_bytes` is the frame's car block (for the recorded NGP curve inputs).
 pub fn trace_state(runner: &Runner, car_bytes: &[u8]) -> TraceState {
     use rbr_physics::car_body::layout::{slot, FFB_MUTED_AT};
-    use rbr_physics::car_body::store::CarStore;
-    let mem = runner.image();
-    let car = mem.u32(CAR_PTR);
-    use crate::read::picture_steering_force;
     let sound = sound_record(runner, ([[0; rbr_recording::sound::DAMPER_WORDS]; 4], [0.0; 4]));
-    let gear = fmod_block(runner).gear as u32;
     let u32_at = |at: usize| car_bytes.get(at..at + 4).map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap()));
-    let f32_at = |at: usize| f32::from_bits(u32_at(at));
     TraceState {
         sound_engine0: sound.engine[0],
-        gear,
+        gear: fmod_block(runner).gear as u32,
         force: picture_steering_force(runner),
-        max_torque: mem.max_ff_torque(car),
-        recorded_torque: f32_at(slot::ffb_torque.at as usize),
+        max_torque: state(runner, |s| s.car(|view, car| view.max_ff_torque(car))),
+        recorded_torque: f32::from_bits(u32_at(slot::ffb_torque.at as usize)),
         recorded_muted: u32_at(FFB_MUTED_AT as usize) != 0,
         tyre_slips: sound.tyres.map(|t| t[8]),
     }

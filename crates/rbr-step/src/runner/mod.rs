@@ -456,8 +456,8 @@ impl Runner {
 
     /// Runs `read` on the typed state held across steps, without lowering it; `None` when nothing is held (the image
     /// holds every word then: [`Runner::unheld_image`]). For readers between steps that run every step.
-    pub fn with_held<R>(&self, read: impl FnOnce(&Typed) -> R) -> Option<R> {
-        self.held.borrow().as_ref().map(read)
+    pub fn with_held<R>(&self, read: impl FnOnce(Option<&Typed>) -> R) -> R {
+        read(self.held.borrow().as_ref())
     }
 
     /// The image without lowering the held state, for a reader between steps of the words the typed state does not
