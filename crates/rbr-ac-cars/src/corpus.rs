@@ -39,7 +39,10 @@ fn gear_slots(r_tarmac: &Block) -> Option<usize> {
 }
 
 fn load_pack(pack: &Pack) -> Result<Peer, String> {
-    let name = pack.path().file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    // A folder's whole name (`BMW M3 E30 Gr. A Rally Spec (Assetto Corsa)` has a dot); a zip's without `.zip`.
+    let path = pack.path();
+    let name = if path.is_dir() { path.file_name() } else { path.file_stem() };
+    let name = name.map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let text = |f: &str| pack.read(f).map(|b| String::from_utf8_lossy(&b).into_owned());
     let specs = CarSpecs::parse(&text("common.lsp")?, &text("r_tarmac.lsp")?).ok_or("no NGP engine keys")?;
     let mut files = BTreeMap::new();
