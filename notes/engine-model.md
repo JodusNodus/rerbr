@@ -546,7 +546,8 @@ game").
   idle). Our idle is `IdleRPM` (104.7), above that band's top, which left the clutch fully closed at our idle and a
   car braked to a stop on locked wheels with the clutch in gear closing it on them once the engine recovered. With a
   model set the band starts at `IdleRPM`, its width kept (the Golf 104.7-115.2; `rbr_step::vcu::at_model_idle`,
-  2026-12-09); not yet measured in a run.
+  2026-12-09; experimental 0.2.1, experimental-engine 0.1.1). In gear with the clutch help on (`brake_test.py --clutch-out`,
+  Fiesta Rally2, RSF 345, 50 km/h, experimental): locked 14.5 → 14.4 m, mean rim speed 1.71 → 1.64 m/s; threshold K 0.5 unchanged.
 - Wheel power against the 2017-21 World Rally Cars' telemetry (2026-11-10; `notes/tyre-model.md`, "Real stage
   telemetry": `harness/rally_wot.py fit` on seven tarmac events): 221-234 kW at 6500-7500 rpm at 1390 kg; the i20 Coupe
   WRC 2020 by the same fit 225-239 under ngp and 249-258 with the whole torque (9-16 % over). From the sheet's 380 PS
