@@ -1,10 +1,10 @@
-//! The car's solids in typed storage (`notes/physics.md` "Store seam"): the `CSolid` words a step writes ([`Solid`]:
-//! pose, matrix, velocities, the window's and the integrator's vectors, the accumulators, the sleep words), for the car,
-//! its wheels and its hinged and mounted bodies ([`CarSolids`], keyed by the solid's address), and their store
-//! ([`SolidView`]: a word a held solid's table names is its typed state's, any other the image's). The pointers, the
-//! flags byte, the NTweak headers and dirty words (`SetDirty`), the scale `+0xd0`, the state's diagonal and gate and
-//! the scratch block's other words stay in the image. The step holds them (`Typed::lift_with_solids`); their
-//! readers at their addresses in other subsystems run on `SolidWords` stores (notes).
+//! The world's solids in typed storage (`notes/physics.md` "Store seam"): the `CSolid` words a step writes ([`Solid`]:
+//! pose, matrix, velocities, the window's and the integrator's vectors, the accumulators, the sleep words), for the car's
+//! own solids (the car, its wheels and its hinged and mounted bodies) and the stage's props ([`Solids`], keyed by the
+//! solid's address), and their store ([`SolidView`]: a word a held solid's table names is its typed state's, any other
+//! the image's). The pointers, the flags byte, the NTweak headers and dirty words (`SetDirty`), the scale `+0xd0`, the
+//! state's diagonal and gate and the scratch block's other words stay in the image. The step holds them
+//! (`Typed::lift`); their readers at their addresses in other subsystems run on `SolidWords` stores (notes).
 
 use std::cell::Cell;
 use std::ops::Range;
@@ -298,10 +298,11 @@ impl HeldSolid {
     }
 }
 
-/// The car's solids: the car's own, each wheel's, each hinged and each mounted body's (the car's slots that are set,
-/// each address once).
+/// The world's solids: the car's own (the car's, each wheel's, each hinged and each mounted body's: the car's slots
+/// that are set, each address once) and the stage's props (every other `CSolid` in the physics' entity lists, each
+/// address once).
 #[derive(Clone, Debug, Default)]
-pub struct CarSolids {
+pub struct Solids {
     pub solids: Vec<HeldSolid>,
     /// From the lowest held span's start to the highest one's end: most words a store asks for (the stack's, the
     /// globals') are outside it.
@@ -312,14 +313,56 @@ pub struct CarSolids {
     gap: Cell<(u32, u32)>,
 }
 
-impl PartialEq for CarSolids {
+impl PartialEq for Solids {
     fn eq(&self, other: &Self) -> bool {
         self.solids == other.solids
     }
 }
 
-impl CarSolids {
-    /// The solids of the car at `car`, lifted from the image.
+/// The addresses of the world's other solids: every entity in the physics' four entity lists
+/// (`physics_core::layout::entity_list`: the end-step, the bodies', the walls' and the sleeping lists, in the order
+/// `CState::RegWall` picks them) whose vtable is `CSolid`'s, except the car at `car`'s own solids (its wheels and its
+/// hinged and mounted bodies, which the caller holds with their own words). Placements become `CSolid`s filed in these
+/// lists (`stage/layout/placement.rs`); the solver and the walks read the same lists. Empty while the physics has no
+/// state (an early boot lift, before the stage load files the props). A list node links at `+0x10`
+/// (`physics_core::layout::lists.rs`: `push_item`'s link of next, previous, list).
+fn world_solids(mem: &Mem, car: u32) -> Vec<u32> {
+    use super::solid_ctor::SOLID_VTABLE;
+    use crate::physics_core::layout::{entity_list, physics, state_of};
+    let state = state_of(mem, physics(mem));
+    if state == 0 {
+        return Vec::new();
+    }
+    let mut car_addrs = [car, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    for k in 0..4 {
+        car_addrs[1 + k] = mem.u32(wheel_list_at(car, k as u32));
+        car_addrs[5 + k] = mem.u32(hinged_slot(car, k as u32));
+    }
+    for k in 0..3 {
+        car_addrs[9 + k] = mem.u32(mounted_slot(car, k as u32));
+    }
+    let mut out = Vec::new();
+    for list in [
+        entity_list(state, true, false, false),
+        entity_list(state, false, true, false),
+        entity_list(state, false, false, true),
+        entity_list(state, false, false, false),
+    ] {
+        let mut node = mem.u32(list);
+        while node != 0 {
+            if mem.u32(node) == SOLID_VTABLE && !car_addrs.contains(&node) {
+                out.push(node);
+            }
+            node = mem.u32(node + 0x10);
+        }
+    }
+    out
+}
+
+impl Solids {
+    /// The solids of the car at `car` and of the world, lifted from the image: the car's own solids (its wheels and
+    /// its hinged and mounted bodies) as now, plus every other `CSolid` in the physics' entity lists (the stage's
+    /// props, [`world_solids`]), each address once.
     pub fn lift(mem: &Mem, car: u32) -> Self {
         type Found = (u32, &'static str, Option<&'static OwnTable>);
         let mut found: Vec<Found> = Vec::with_capacity(12);
@@ -348,6 +391,12 @@ impl CarSolids {
                 Some(&MOUNTED_OWN),
             );
         }
+        let mut seen: std::collections::HashSet<u32> = found.iter().map(|&(at, ..)| at).collect();
+        for at in world_solids(mem, car) {
+            if seen.insert(at) {
+                found.push((at, "prop solid", None));
+            }
+        }
         found.sort_unstable_by_key(|&(at, ..)| at);
         let solids: Vec<HeldSolid> =
             found.into_iter().map(|(at, name, own)| HeldSolid::lift(mem, at, name, own)).collect();
@@ -356,7 +405,7 @@ impl CarSolids {
             (Some(lo), Some(hi)) => lo.at + HELD.start..hi.at + hi.size,
             _ => 0..0,
         };
-        CarSolids { solids, bounds, last: Cell::new(0), gap: Cell::new((0, 0)) }
+        Solids { solids, bounds, last: Cell::new(0), gap: Cell::new((0, 0)) }
     }
 
     /// Writes every solid's state back to the image it was lifted from: the words that changed.
@@ -397,7 +446,7 @@ impl CarSolids {
         self.search(at)
     }
 
-    /// [`CarSolids::find`] past the solid and the gap found last: the last solid that starts at or below `at` is the
+    /// [`Solids::find`] past the solid and the gap found last: the last solid that starts at or below `at` is the
     /// only one whose object can hold it; else the gap between two solids that holds `at` is kept.
     #[inline(never)]
     fn search(&self, at: u32) -> Option<(&HeldSolid, u32)> {
@@ -452,7 +501,7 @@ impl CarSolids {
         }
     }
 
-    /// The `N` words from `at` ([`CarSolids::word`]), the held solid found once. A block no held span reaches is
+    /// The `N` words from `at` ([`Solids::word`]), the held solid found once. A block no held span reaches is
     /// `mem`'s at once. A span is longer than any block, and two are further apart, so a block that starts outside every
     /// span and ends outside every span touches none.
     #[inline]
@@ -468,7 +517,7 @@ impl CarSolids {
         }
     }
 
-    /// Stores four words from `at` ([`CarSolids::set_word`]), the held solid found once (see [`CarSolids::words`]).
+    /// Stores four words from `at` ([`Solids::set_word`]), the held solid found once (see [`Solids::words`]).
     #[inline]
     pub fn set_words4(&self, mem: &mut Mem, at: u32, words: [u32; 4]) {
         match self.find(at) {
@@ -493,7 +542,7 @@ impl CarSolids {
 /// The rigid body's store over held solids: a word their tables name is the typed state's, any other the image's.
 pub struct SolidView<'a> {
     mem: &'a mut Mem,
-    solids: &'a CarSolids,
+    solids: &'a Solids,
 }
 
 /// The view's word accesses resolve a held solid's words too (a pointer a caller passes may point into a solid); the
@@ -623,17 +672,29 @@ mod tests {
         }
     }
 
+    /// An empty physics state (its entity lists hold nothing), so [`Solids::lift`] finds no props.
+    fn empty_state(mem: &mut Mem) {
+        use crate::physics_core::layout::PHYSICS_GLOBAL;
+        let (physics, state) = (0x30000, 0x31000);
+        mem.map(PHYSICS_GLOBAL, &[0; 4]);
+        mem.set_u32(PHYSICS_GLOBAL, physics);
+        mem.map(physics, &[0; 0x24]);
+        mem.set_u32(physics + 0x20, state);
+        mem.map(state, &[0; 0x490]);
+    }
+
     /// A hinged body's own words are held with its solid: read and written held, lowered back, the rest the image's.
     #[test]
     fn hinged_own_words_are_held_with_the_solid() {
         let (car, hinged) = (0x10000, 0x20000);
         let mut mem = Mem::new();
+        empty_state(&mut mem);
         mem.map(car, &[0; 0x1d60]);
         mem.map(hinged, &[0; 0x660]);
         mem.set_u32(hinged_slot(car, 0), hinged);
         mem.set_f32(hinged + Hinged::angle.at, 0.5);
         mem.set_u32(hinged + 0x3f8, 7);
-        let solids = CarSolids::lift(&mem, car);
+        let solids = Solids::lift(&mem, car);
         assert_eq!(solids.read(hinged + Hinged::angle.at), Some(0.5f32.to_bits()));
         assert_eq!(solids.read(hinged + 0x3f8), None, "the angle's dirty word is the image's");
         assert!(solids.write(hinged + Hinged::solved.at, 2.0f32.to_bits()));
@@ -644,16 +705,49 @@ mod tests {
         assert!(solids.owned().iter().any(|(r, name)| r.start == hinged + 0x624 && name == "hinged0 solid solved"));
     }
 
+    /// The world's other solids are held with the car's: a `CSolid` in an entity list lifts too, its words typed.
+    #[test]
+    fn props_are_held_with_the_car() {
+        use crate::physics_core::layout::{entity_list, PHYSICS_GLOBAL};
+        let (car, prop, physics, state) = (0x10000, 0x20000, 0x30000, 0x31000);
+        let mut mem = Mem::new();
+        mem.map(car, &[0; 0x1d60]);
+        mem.map(prop, &[0; 0x3d0]);
+        mem.set_u32(prop, super::super::SOLID_VTABLE);
+        mem.set_u32(prop + 0x10, 0);
+        mem.set_u32(prop + 0x14, 0);
+        mem.set_f32(prop + POSITION, 1.0);
+        mem.map(PHYSICS_GLOBAL, &[0; 4]);
+        mem.set_u32(PHYSICS_GLOBAL, physics);
+        mem.map(physics, &[0; 0x24]);
+        mem.set_u32(physics + 0x20, state);
+        mem.map(state, &[0; 0x490]);
+        let list = entity_list(state, false, true, false);
+        mem.set_u32(list, prop);
+        mem.set_u32(list + 4, prop);
+        mem.set_u32(list + 8, 1);
+        mem.set_u32(prop + 0x18, list);
+        let solids = Solids::lift(&mem, car);
+        assert_eq!(solids.solids.len(), 2);
+        assert_eq!(solids.read(prop + POSITION), Some(1.0f32.to_bits()));
+        assert!(solids.write(prop + LINEAR_VELOCITY, 2.0f32.to_bits()));
+        assert_eq!(mem.f32(prop + LINEAR_VELOCITY), 0.0);
+        solids.lower(&mut mem);
+        assert_eq!(mem.f32(prop + LINEAR_VELOCITY), 2.0);
+        assert!(solids.owned().iter().any(|(r, name)| r.start == prop + 0x140 && name == "prop solid position"));
+    }
+
     /// A held solid's words are its typed state's, the rest the image's; lower writes them back.
     #[test]
     fn view_reads_and_writes_held_words_only() {
         let (car, other) = (0x10000, 0x20000);
         let mut mem = Mem::new();
+        empty_state(&mut mem);
         mem.map(car, &[0; 0x1d60]);
         mem.map(other, &[0; 0x400]);
         mem.set_f32(car + POSITION, 1.0);
         mem.set_u32(car + 0x34, 0x1234);
-        let solids = CarSolids::lift(&mem, car);
+        let solids = Solids::lift(&mem, car);
         assert_eq!(solids.solids.len(), 1);
         let mut view = solids.view(&mut mem);
         assert_eq!(view.position(car).x, 1.0);

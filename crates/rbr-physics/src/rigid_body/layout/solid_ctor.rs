@@ -82,7 +82,7 @@ pub fn construct_def(mem: &mut Mem, def: u32, outer: u32) {
 }
 
 /// `CSolid`'s vtable (0x73fc54), stored after the body's base.
-const SOLID_VTABLE: u32 = 0x0073_fc54;
+pub const SOLID_VTABLE: u32 = 0x0073_fc54;
 /// The solid's state (`E47SolidState`) and its scratch.
 pub(super) const SOLID_STATE: u32 = 0xe0;
 pub(super) const SOLID_SCRATCH: u32 = 0x280;

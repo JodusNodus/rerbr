@@ -12,7 +12,7 @@ use rbr_physics::entities::store::EntityStore;
 use rbr_physics::entities::transform;
 use rbr_physics::entities::walk::{carry_three_four, Node, Walker};
 use rbr_physics::mem::Mem;
-use rbr_physics::rigid_body::layout::{CarSolids, SolidView, Vec4};
+use rbr_physics::rigid_body::layout::{SolidView, Solids, Vec4};
 use rbr_physics::rigid_body::store::RigidStore;
 
 use super::walks::{walk_depth, PairWalk};
@@ -125,7 +125,7 @@ struct HeldFrames<'a> {
     /// fills (the walk's hooks, gates, owner slots and child walks leave theirs unwritten).
     esp: u32,
     walk_depth: u32,
-    solids: Ref<'a, CarSolids>,
+    solids: Ref<'a, Solids>,
     out: Range<u32>,
     /// Whether the carry read or wrote a held solid's words (as `not_kept_on_held`).
     on_held: bool,
