@@ -109,7 +109,11 @@ impl EdgeHitsCalls for D8CallsAt<'_> {
     }
 
     fn append(&mut self, event: u32) {
-        crate::entities::dispatch::append_event(self.host, &mut self.mem.clone(), self.list, event);
+        // Slot 0x4 only the solver ever receives: a direct call with a vtable check, not a kind match.
+        let list = self.list;
+        layout::expect_solver(self.mem, list);
+        self.host.ran_direct();
+        layout::list::insert(&mut self.mem.clone(), list + 4, event);
     }
 
     fn ray_clear(&mut self, ray: u32) {
@@ -165,8 +169,11 @@ impl GridContactHost for VfD0Calls<'_> {
     }
 
     fn append(&mut self, sp: u32, list: u32, event: u32) {
+        // Slot 0x4 only the solver ever receives: a direct call with a vtable check, not a kind match.
         let _ = sp;
-        crate::entities::dispatch::append_event(self.host, &mut self.mem, list, event);
+        layout::expect_solver(&self.mem, list);
+        self.host.ran_direct();
+        layout::list::insert(&mut self.mem, list + 4, event);
     }
 
     fn fetch_y(&mut self, sp: u32, matrix: u32, out: u32, transform: u32) {

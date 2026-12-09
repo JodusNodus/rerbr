@@ -70,7 +70,7 @@ pub use mesh_query::{
     store_ray_triangle_result, system_frame, world_axes_overlap, SystemFrame,
 };
 pub(in crate::collision) use mesh_query::{sweep_scratch, SweepScratch};
-pub use solver::{contact_row_frame, ctor_solver, solve_event_frame, SolveEventFrame};
+pub use solver::{contact_row_frame, ctor_solver, expect_solver, solve_event_frame, SolveEventFrame};
 pub use typed::{
     CarCollision, CollisionImage, CollisionTyped, CollisionView, ContactCountObj, ContactRowObj, ContactRows,
     GridHitsObj, OffsetCountObj, OffsetRowObj, RowsHeadObj, Touched,

@@ -33,7 +33,7 @@ pub fn has_grid(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
 }
 
 /// Slot 0x110, whether the entity collides now: a body's flag (`CBody::Vf110`); always for the ground, a brake
-/// wall, a dummy object and a mesh. The solver never receives it.
+/// wall, a dummy object and a mesh.
 pub fn grid_active(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
     host.ran_direct();
     match kind_of(mem, entity) {
@@ -42,7 +42,6 @@ pub fn grid_active(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
         Kind::World(World::Wall) => collision::wall_tree::is_active(),
         Kind::World(World::Dummy) => rbr_physics::entities::dummy::present() as u32,
         Kind::World(World::Mesh) => collision::solver_hosts::mesh_is_active(),
-        Kind::World(World::Solver) => panic!("slot 0x110 (grid active) on solver at {entity:#x}"),
     }
 }
 
@@ -94,30 +93,16 @@ pub fn is_wall(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
 /// The call's words are never read after it, so the dispatch takes none.
 pub fn frame_of(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
     host.ran_direct();
-    match kind_of(mem, entity) {
-        Kind::Body(_) | Kind::World(_) => entity,
-    }
+    kind_of(mem, entity);
+    entity
 }
 
 /// Slot 0x34, the second frame: every class holds the old-frame getter (`E43PairWalk::MFc10`), which returns
 /// the entity's old frame (`entity + 0x1c`).
 pub fn second_frame_of(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
     host.ran_direct();
-    match kind_of(mem, entity) {
-        Kind::Body(_) | Kind::World(_) => rbr_physics::entities::layout::old_frame_of(entity),
-    }
-}
-
-/// Slot 0x4, the event append: the solver's list insert (`CCollisionSolver::Vf04`). Every caller passes a solver.
-pub fn append_event(host: &dyn Host, mem: &mut Mem, list: u32, event: u32) -> u32 {
-    host.ran_direct();
-    match kind_of(mem, list) {
-        Kind::World(World::Solver) => {
-            collision::list::insert(mem, list + 4, event);
-            event
-        }
-        kind => panic!("slot 0x4 (append) on {kind:?} at {list:#x}"),
-    }
+    kind_of(mem, entity);
+    rbr_physics::entities::layout::old_frame_of(entity)
 }
 
 /// Slot 0xe8, the box test: a body's (`CBody::VfE8`); the ground's probe (`CGround::VfE8`); a brake wall's
@@ -136,20 +121,10 @@ pub fn box_test(
 ) -> u32 {
     let entry = crate::enter(host, sp);
     match kind_of(mem, this) {
-        Kind::Body(_) => {
-            let _ = c;
-            crate::collision::body_box_test_at(host, mem, this, entry, a, b, record, last)
-        }
-        Kind::World(World::Ground) => {
-            let _ = (c, last);
-            ground_box_test_at(host, mem, this, entry, a, b, record)
-        }
+        Kind::Body(_) => crate::collision::body_box_test_at(host, mem, this, entry, a, b, record, last),
+        Kind::World(World::Ground) => ground_box_test_at(host, mem, this, entry, a, b, record),
         Kind::World(World::Wall) => wall_box_test_at(host, mem, this, entry, a, b, c, record, last),
-        Kind::World(World::Dummy) | Kind::World(World::Mesh) => {
-            let _ = (a, b, c, record, last);
-            zero_hook()
-        }
-        kind => panic!("slot 0xe8 (box test) on {kind:?} at {this:#x}"),
+        Kind::World(World::Dummy) | Kind::World(World::Mesh) => zero_hook(),
     }
 }
 
@@ -243,10 +218,7 @@ pub fn contact_query(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, args: [
             let mut calls = WallQuery { host, mem: mem.clone(), esp: entry };
             collision::brake_wall_contact(&mut calls, mem, this, args)
         }
-        Kind::World(World::Dummy) | Kind::World(World::Mesh) => {
-            let _ = args;
-            zero_hook()
-        }
+        Kind::World(World::Dummy) | Kind::World(World::Mesh) => zero_hook(),
         kind => panic!("slot 0xf0 (contact query) on {kind:?} at {this:#x}"),
     }
 }
@@ -293,7 +265,7 @@ pub fn pair_pass(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, a: u32, b: 
 
 /// Slot 0x140, the velocity at a point: the solid's response (`CSolid::E43Vf140`) for the car, a solid, a hinged
 /// or mounted body and a wheel; a clear of the output (`CEntity::E43Vf140`) for the car body and the world's
-/// entities (ground, wall, dummy, mesh). The solver never receives it.
+/// entities (ground, wall, dummy, mesh).
 pub fn response(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, point: u32, output: u32) -> u32 {
     let entry = crate::enter(host, sp);
     match kind_of(mem, this) {
@@ -306,6 +278,5 @@ pub fn response(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, point: u32, 
             output
         }
         Kind::Body(_) => crate::rigid_body::response_at(host, mem, this, entry, point, output),
-        Kind::World(World::Solver) => panic!("slot 0x140 (response) on solver at {this:#x}"),
     }
 }
