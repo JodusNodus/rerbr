@@ -670,14 +670,14 @@ impl<S: CarFields> CarStore for S {
         self.store_cell(car, Cell::SpeedSum, cell);
     }
 
-    /// The hinged body in slot `i` (+0x480 + 4 i), or 0.
+    /// The hinged body in slot `i` (+0x480 + 4 i), or 0: the held slots while held, else the image's.
     fn hinged_body(&self, car: u32, i: u32) -> u32 {
-        self.u32(car + 0x480 + 4 * i)
+        self.word(car + 0x480 + 4 * i)
     }
 
-    /// Clears the hinged body's slot (+0x480 + 4 i).
+    /// Clears the hinged body's slot (+0x480 + 4 i) through the held slots.
     fn clear_hinged_body(&mut self, car: u32, i: u32) {
-        self.set_u32(car + 0x480 + 4 * i, 0);
+        self.set_word(car + 0x480 + 4 * i, 0);
     }
 
     /// Clears the mounted body's slot (+0x490 + 4 i).

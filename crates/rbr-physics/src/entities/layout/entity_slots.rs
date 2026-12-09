@@ -25,11 +25,20 @@ pub fn penetration_response() -> u32 {
 pub(super) const EXCL_SET: u32 = 0x2c;
 pub(super) const PARENT: u32 = 0x44;
 
-/// The entity at `at` as the exclusion test sees it.
-pub fn load_excluder(mem: &Mem, at: u32) -> Excluder<SetInMem<'_>> {
+/// The parent of the entity at `at` as an address: the held parent id's address while `entities` holds it, else the
+/// image's.
+pub fn parent_address(entities: &crate::entities::layout::Entities, mem: &Mem, at: u32) -> u32 {
+    entities
+        .id(at)
+        .map_or_else(|| mem.u32(at + PARENT), |id| entities.parent(id).map_or(0, |pid| entities.address(pid)))
+}
+
+/// The entity at `at` as the exclusion test sees it, with its parent already resolved (the held parent id's address
+/// while held, else the image's).
+pub fn load_excluder(mem: &Mem, at: u32, parent: u32) -> Excluder<SetInMem<'_>> {
     let set = mem.u32(at + EXCL_SET);
     let members = (set != 0).then(|| SetInMem { mem, set, count: mem.u32(set) });
-    Excluder { handle: at, parent: mem.u32(at + PARENT), members }
+    Excluder { handle: at, parent, members }
 }
 
 /// An exclusion set read where it is (`[count, members...]` at `set`) instead of copied: the step tests dozens.

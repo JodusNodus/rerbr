@@ -8,6 +8,7 @@ use super::detector_hosts::{
 use super::entity_lists::EntityListStore;
 use super::globals::physics;
 use super::step_forward::{STEP_NODE_NEXT_AT, STEP_SCRATCH_AT, STEP_STATE_AT};
+use super::typed::CoreFields;
 use super::vectors::{set_vec4s, vec3s};
 use crate::collision::layout::Vec4Pair;
 use crate::mem::Mem;
@@ -296,16 +297,17 @@ pub fn visit_walls(store: &mut impl EntityListStore, host: &mut impl L1CollHost,
 /// (the owner's corner less `other`'s high corner, then the low corner less the owner's second corner, all three
 /// lanes below zero). Then the owner's response with its grid and `other`, and the same from `other`'s side when
 /// that answers zero.
-pub fn l2_penetration_detect(mem: &mut Mem, host: &mut impl L2PenHost, this: u32, other: u32) {
-    let owner = mem.u32(this + 4);
+pub fn l2_penetration_detect(store: &mut impl CoreFields, host: &mut impl L2PenHost, this: u32, other: u32) {
+    let owner = store.u32(this + 4);
     if owner == other {
         return;
     }
     let grid = host.entity_grid(other);
-    if grid_disabled(mem, grid) || host.exclusion_test(owner, other) == 0 {
+    if grid_disabled(store.mem(), grid) || host.exclusion_test(owner, other) == 0 {
         return;
     }
-    let parent = mem.u32(other + 0x44);
+    // The parent (+0x44) through the held parent id.
+    let parent = store.word(other + 0x44);
     if parent != 0 && host.child_gate(other) == 0 && host.child_gate(parent) != 0 {
         return;
     }
@@ -313,11 +315,11 @@ pub fn l2_penetration_detect(mem: &mut Mem, host: &mut impl L2PenHost, this: u32
         return;
     }
     let (lo, hi) = host.entity_box(other);
-    let [near, far] = [this + 0x10, this + 0x20].map(|at| vec3s::<1>(mem, at)[0]);
+    let [near, far] = [this + 0x10, this + 0x20].map(|at| vec3s::<1>(store.mem(), at)[0]);
     if !all_below_zero(near - hi.xyz()) || !all_below_zero(lo.xyz() - far) {
         return;
     }
-    let extra = mem.u32(this + 0x6e4);
+    let extra = store.u32(this + 0x6e4);
     if host.owner_response(owner, other, extra) == 0 {
         host.other_response(owner, other, extra);
         host.clear_other_grid();
@@ -330,27 +332,27 @@ pub fn l2_penetration_detect(mem: &mut Mem, host: &mut impl L2PenHost, this: u32
 /// exclusion test, the parent gate, `other`'s grid not disabled) and the box test (slot 0xcc on `this` +8 and +0x10).
 /// Then `body_pair_detect` the owner's way with the detector's grids in `other`'s frames; and when `other`'s slot
 /// 0x118 answers, the other way with its grid in the owner's frames. The ray clears close it.
-pub fn l2_collision_detect(mem: &mut Mem, host: &mut impl L2CollHost, this: u32, other: u32) {
-    let owner = mem.u32(this + 4);
+pub fn l2_collision_detect(store: &mut impl CoreFields, host: &mut impl L2CollHost, this: u32, other: u32) {
+    let owner = store.u32(this + 4);
     if other == 0 || other == owner {
         return;
     }
     if host.grid_active(other) == 0 || host.exclusion_test(owner, other) == 0 {
         return;
     }
-    let parent = mem.u32(other + 0x44);
+    let parent = store.word(other + 0x44);
     if parent != 0 && host.child_gate(other) == 0 && host.child_gate(parent) != 0 {
         return;
     }
     let grid = host.entity_grid(other);
-    if grid_disabled(mem, grid) || host.overlaps(other, this + 8, this + 0x10) == 0 {
+    if grid_disabled(store.mem(), grid) || host.overlaps(other, this + 8, this + 0x10) == 0 {
         return;
     }
     let grids = host.owner_grids(this, other);
-    body_pair_detect(mem, host, this, owner, other, grids);
+    body_pair_detect(store, host, this, owner, other, grids);
     if host.entity_grid(other) != 0 {
         let grids = host.other_grids(owner, other);
-        body_pair_detect(mem, host, this, other, owner, grids);
+        body_pair_detect(store, host, this, other, owner, grids);
         host.clear_other_grids();
     }
     host.clear_owner_grids();
@@ -359,9 +361,16 @@ pub fn l2_collision_detect(mem: &mut Mem, host: &mut impl L2CollHost, this: u32,
 /// `E45PhysBody::M4250` (0x524250, stdcall, four arguments), run inside `E46L2Detector::Vf04` on the detector at `this`
 /// (+0x20 and +0x24 its words): `a`'s slot 0xd4 with the two grids paired with `b`'s frames (the first with its
 /// second frame, the second with its frame), `b` and the two words.
-pub fn body_pair_detect(mem: &Mem, host: &mut impl L2CollHost, this: u32, a: u32, b: u32, grids: [u32; 2]) {
+pub fn body_pair_detect(
+    store: &impl CoreFields,
+    host: &mut impl L2CollHost,
+    this: u32,
+    a: u32,
+    b: u32,
+    grids: [u32; 2],
+) {
     let (frame, second_frame) = host.frames(b);
-    let words = [mem.u32(this + 0x20), mem.u32(this + 0x24)];
+    let words = [store.u32(this + 0x20), store.u32(this + 0x24)];
     host.body_pair_response(a, [grids[0], second_frame, grids[1], frame, b, words[0], words[1]]);
 }
 

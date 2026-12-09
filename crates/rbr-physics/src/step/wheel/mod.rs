@@ -162,11 +162,11 @@ impl CarSlotCalls for Calls<'_> {
 }
 
 /// `CWheel::E43Vf5C` (0x539a90): the car's slots 28 and 29 with `this+0x9f0` and `this+0xa00`, then the two blocks
-/// cleared; returns `this+0xa00`.
+/// cleared; returns `this+0xa00`. The car word (`this+0x44`, the wheel's held parent) through the wheel's store.
 fn forward_to_car_and_clear_at(host: &dyn Host, mem: &mut Mem, wheel: u32) -> u32 {
     host.ran_direct();
     let mut calls = Calls { mem: mem.clone(), host };
-    layout::forward_to_car_and_clear(&mut calls, mem, wheel);
+    on_wheel_store(host, mem, |m| layout::forward_to_car_and_clear(&mut calls, m, wheel));
     wheel.wrapping_add(0xA00)
 }
 

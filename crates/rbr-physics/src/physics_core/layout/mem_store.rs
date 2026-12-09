@@ -303,6 +303,12 @@ impl<S: CoreFields> CoreStore for S {
     }
 
     fn mounted_owner(&self, body: u32) -> u32 {
+        // The held owner while held, else the image's (the boot and the per-call path).
+        if let Some(tabled) = self.entity_lists() {
+            if let Some(id) = tabled.id(body) {
+                return tabled.owner(id).map_or(0, |owner| tabled.address(owner));
+            }
+        }
         self.u32(body + MOUNTED_OWNER_AT)
     }
 

@@ -49,19 +49,3 @@ pub fn init_walker_marks<S: EntityStore>(store: &mut S, this: u32) -> u32 {
     }
     serial
 }
-
-/// The calls that clear the car's bodies.
-///
-/// The impl holds the `Clear480` frame; the detach enters `frame - 0x10`.
-pub trait ClearBodiesCalls {
-    fn detach_body(&mut self, body: u32) -> u32;
-}
-
-/// Checks all four tags and clears a matching slot only when the body's settle check returns nonzero.
-pub fn clear_car_bodies<S: EntityStore>(store: &mut S, car: u32, body: u32, calls: &mut impl ClearBodiesCalls) {
-    for i in 0..4 {
-        if store.car_body_slot(car, i) == body && calls.detach_body(body) != 0 {
-            store.store_car_body_slot(car, i, 0);
-        }
-    }
-}

@@ -616,6 +616,11 @@ Stages, each bit-exact and on the poison build; after the dispatch round (slots 
    lowered; push, unlink, refile and every walk go through them, same order and same refile behaviour.
 2. Ids: done. One entity table (`Entities`: address, kind, six list words and the solid's held words per entry, `EntityId` its position); the car's solids checked first, one search for both stores.
 3. Records hold ids: event records, solver rows, cell-link items, the car's slots, child lists, exclusion sets, owners.
+   Done for hinged bodies (2026-12-10, `refactor/entity-hinged`): the parent (+0x44), the owner (+0x3d0) and the
+   car's hinged slots (+0x480..+0x48c) are held as ids in `Entities` (lowered only when changed); hinged own
+   words go through `HeldSolid::own`/`set_own`, never `Solid::get`/`set` (those index the solid span 0x100..0x3b8,
+   so a `Hinged` field at +0x3e8 read index 186 of 174 words and broke the boot in `SimEFE0` during `UpdateA720`'s
+   wire damage). Remaining: event records, solver rows, cell-link items, child lists, exclusion sets.
 4. Per-entity words typed: flags +0x60, grid +0x64, bounds +0x80; the world entities (ground, wall, dummy, mesh).
 5. Boot builds the world from the game files; the lift from the image goes.
 

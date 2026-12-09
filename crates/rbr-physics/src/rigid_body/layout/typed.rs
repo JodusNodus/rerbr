@@ -325,6 +325,29 @@ impl HeldSolid {
         }
         self.dirty.set(true);
     }
+
+    /// The own word at byte `at` of the body (a hinged or mounted body's [`OwnTable`] names it).
+    fn own_cell(&self, at: u32) -> &Cell<u32> {
+        let own = self.own.as_ref().unwrap_or_else(|| panic!("{} has no own words", self.name));
+        own.cell(at).unwrap_or_else(|| panic!("{} holds no own word at {at:#x}", self.name))
+    }
+
+    /// The own field `f` (the body's [`OwnTable`] names it: a hinged body's [`Hinged`], a mounted body's [`Mounted`]).
+    pub fn own<T: Value + Default>(&self, f: Field<T>) -> T {
+        let mut value = T::default();
+        for k in 0..T::LEN / 4 {
+            value.set_word(k, self.own_cell(f.at + 4 * k).get());
+        }
+        value
+    }
+
+    /// Stores the own field `f`.
+    pub fn set_own<T: Value>(&self, f: Field<T>, value: T) {
+        for k in 0..T::LEN / 4 {
+            self.own_cell(f.at + 4 * k).set(value.word(k).expect("a field of whole words"));
+        }
+        self.dirty.set(true);
+    }
 }
 
 /// The rigid body's store over the entity table: a held word is the typed state's, any other the image's.
@@ -337,6 +360,11 @@ impl<'a> SolidView<'a> {
     /// The store over `mem` with `entities` held.
     pub fn new(mem: &'a mut Mem, entities: &'a Entities) -> Self {
         SolidView { mem, entities }
+    }
+
+    /// The entity table the view reads held words through.
+    pub(crate) fn entities(&self) -> &'a Entities {
+        self.entities
     }
 }
 
