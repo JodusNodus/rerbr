@@ -111,10 +111,32 @@ pub fn surface_index(runner: &Runner) -> u32 {
 
 /// The FMB1 record after the step.
 pub fn fmod_block(runner: &Runner) -> rbr_recording::sound::FmodBlock {
-    let mem = runner.image();
-    let car = mem.u32(CAR_PTR);
-    rbr_recording::sound::FmodBlock::read_from(car, |at| {
-        mem.try_read(at, 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    use rbr_physics::car_body::layout::scratch_at;
+    use rbr_physics::vcu::layout::ScratchObj;
+    use rbr_physics::wheel::layout::{slot as wheel_slot, WheelStore};
+    state(runner, |s| {
+        let drive = s.drive();
+        let scratch = scratch_at(s.car);
+        let brake = match s.held.filter(|t| t.car.vcu.is(scratch)) {
+            Some(t) => t.car.vcu.unit.get().scratch.pedals.brake,
+            None => ScratchObj::brake.load(&s.mem, scratch),
+        };
+        let eff_wheel_radius = s.car(|view, car| view.eff_wheel_radius(car));
+        let wheels = s.wheels();
+        let view = s.wheel_view();
+        let wheel_speeds = wheels.map(|wheel| {
+            if wheel == 0 {
+                0.0
+            } else {
+                view.get(wheel, wheel_slot::speed_scale) * view.get(wheel, wheel_slot::spin_rate)
+            }
+        });
+        rbr_recording::sound::FmodBlock {
+            gear: drive.gear,
+            brake,
+            transmission_speed: drive.drive_speed_key * eff_wheel_radius,
+            wheel_speeds,
+        }
     })
 }
 
@@ -148,51 +170,116 @@ pub fn sound_record(
     runner: &Runner,
     dampers: ([[u32; rbr_recording::sound::DAMPER_WORDS]; 4], [f32; 4]),
 ) -> rbr_recording::sound::Sound {
-    use rbr_physics::car_body::layout::engine_at;
-    let mem = runner.image();
-    let car = mem.u32(CAR_PTR);
-    let mut sound = rbr_recording::sound::Sound {
-        water: rbr_physics::engine_driveline::layout::coolant_temperature(mem, engine_at(car)) as f32,
-        ..rbr_recording::sound::Sound::read_from(car, |at| {
-            mem.try_read(at, 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-        })
+    use rbr_physics::car_body::layout::{drive_at, engine_at, sensor_brakes_and_battery};
+    use rbr_physics::engine_driveline::layout::{
+        coolant_temperature, DriveImage, DriveObjects, DriveTyped, EngineObjects,
     };
-    let (dampers, velocity) = dampers;
-    sound.dampers = dampers;
-    sound.strut_velocity = velocity;
-    sound
+    use rbr_physics::tyre::layout::is_built;
+    use rbr_physics::wheel::layout::TYRE_SCRATCH;
+    use rbr_recording::sound::{BATTERY_SCALE, DRIVETRAIN_WORDS, ENGINE_WORDS, STATE_NOISE, TYRE_WORDS};
+    let word = |mem: &rbr_physics::mem::Mem, at: u32| {
+        mem.try_read(at, 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    };
+    state(runner, |s| {
+        let water = s.engine(coolant_temperature, coolant_temperature) as f32;
+        let speed = s.car(|view, car| view.speed(car));
+        let engine_state = EngineObjects::at(&s.mem, engine_at(s.car)).state;
+        let engine =
+            std::array::from_fn::<u32, ENGINE_WORDS, _>(|i| word(&s.mem, engine_state + STATE_NOISE + 4 * i as u32));
+        let drive_addr = drive_at(s.car);
+        let objects = DriveObjects::at(&s.mem, drive_addr);
+        let mut drivetrain = [0u32; DRIVETRAIN_WORDS];
+        let mut read_drive = |d: &DriveTyped| {
+            let gear = d.state.gear;
+            drivetrain[0] = d.own.speed_copy;
+            for (i, w) in drivetrain.iter_mut().enumerate().skip(1) {
+                *w = word(&s.mem, drive_addr + 0x1a4 + 4 * i as u32);
+            }
+            drivetrain[4] = d.own.shift_speed.to_bits();
+            drivetrain[5] = d.own.shift_trim;
+            drivetrain[6] = d.own.clutch_magnitude.to_bits();
+            drivetrain[8] = d.own.gear_level.to_bits();
+            drivetrain[9] = d.own.speed_factor.to_bits();
+            drivetrain[1] = word(&s.mem, objects.def.wrapping_add(gear.wrapping_mul(0x50)).wrapping_add(0x6a4));
+            drivetrain[2] = d.state.drive_speed_key.to_bits();
+            drivetrain[3] = word(&s.mem, objects.def + 0x9d4);
+            drivetrain[7] = d.state.drive_gain.to_bits() & 0x7fff_ffff;
+            for k in 0..4 {
+                if word(&s.mem, objects.damage.wrapping_add(0x18 + 0xc * k as u32)) == 0 {
+                    drivetrain[10 + k] = d.wheels[k].force.value.to_bits();
+                }
+            }
+        };
+        match s.held.filter(|t| t.car.drive.is(drive_addr)) {
+            Some(t) => read_drive(&t.car.drive.typed.borrow()),
+            None => read_drive(&DriveImage::of(&s.mem, drive_addr).lift(&s.mem)),
+        }
+        let tyres = s.wheels().map(|wheel| {
+            if wheel == 0 {
+                [0u32; TYRE_WORDS]
+            } else if is_built(&s.mem, wheel + TYRE_SCRATCH) {
+                s.tyre(wheel).scratch.signal
+            } else {
+                std::array::from_fn(|i| word(&s.mem, wheel + rbr_recording::sound::WHEEL_TYRE_NOISE + 4 * i as u32))
+            }
+        });
+        let (brakes, battery_scale) = sensor_brakes_and_battery(&s.mem, s.car);
+        let (dampers, strut_velocity) = dampers;
+        rbr_recording::sound::Sound {
+            engine,
+            drivetrain,
+            speed,
+            tyres,
+            speech: 0,
+            battery: battery_scale * BATTERY_SCALE,
+            brakes,
+            water,
+            dampers,
+            strut_velocity,
+            fires: 0,
+        }
+    })
 }
 
 /// The particle events in the image's units: the runner's queued emits plus
 /// the engine's noise and exhaust and the lamps, each with its payload.
 pub fn particle_state(runner: &Runner) -> Vec<(u32, [u8; crate::runner::PARTICLE_EVENT_BYTES])> {
     use rbr_physics::car_body::layout::{engine_at, lamp_words};
-    use rbr_physics::engine_driveline::layout::{engine_noise, exhaust_words, EngineObjects};
+    use rbr_physics::engine_driveline::layout::{engine_noise, EngineObjects, ENGINE_SPEED_AT, STATE_FLOW_AT};
+    use rbr_physics::store::Raw;
     let mut events = runner.take_particle_events();
-    let mem = runner.image();
-    let car = mem.u32(CAR_PTR);
-    let engine = engine_at(car);
-    let state = EngineObjects::at(mem, engine).state;
-    if state != 0 {
-        if let Some(noise) = engine_noise(mem, state) {
+    state(runner, |s| {
+        let engine = engine_at(s.car);
+        let state = EngineObjects::at(&s.mem, engine).state;
+        if state != 0 {
+            if let Some(noise) = engine_noise(&s.mem, state) {
+                let mut payload = [0; crate::runner::PARTICLE_EVENT_BYTES];
+                payload[..48].copy_from_slice(&noise);
+                events.push((rbr_recording::particles::ENGINE_NOISE, payload));
+            }
+            let flow: Option<[u8; 4]> = s.engine(
+                |e, _| {
+                    let at = state + STATE_FLOW_AT;
+                    e.mem().try_read(at, 4).map(|_| e.u32(at).to_le_bytes())
+                },
+                |m, _| m.try_read(state + STATE_FLOW_AT, 4).map(|b| b.try_into().unwrap()),
+            );
+            let broken: Option<[u8; 4]> = s.mem.try_read(engine + ENGINE_SPEED_AT, 4).map(|b| b.try_into().unwrap());
+            if let (Some(flow), Some(broken)) = (flow, broken) {
+                let mut payload = [0; crate::runner::PARTICLE_EVENT_BYTES];
+                payload[..4].copy_from_slice(&flow);
+                payload[4..8].copy_from_slice(&broken);
+                events.push((rbr_recording::particles::EXHAUST, payload));
+            }
+        }
+        if let Some(words) = lamp_words(&s.mem, s.car) {
             let mut payload = [0; crate::runner::PARTICLE_EVENT_BYTES];
-            payload[..48].copy_from_slice(&noise);
-            events.push((rbr_recording::particles::ENGINE_NOISE, payload));
+            for (k, w) in words.iter().enumerate() {
+                payload[4 * k..4 * k + 4].copy_from_slice(&w.to_le_bytes());
+            }
+            events.push((rbr_recording::particles::LIGHTS, payload));
         }
-        if let Some((flow, broken)) = exhaust_words(mem, state, engine) {
-            let mut payload = [0; crate::runner::PARTICLE_EVENT_BYTES];
-            payload[..4].copy_from_slice(&flow);
-            payload[4..8].copy_from_slice(&broken);
-            events.push((rbr_recording::particles::EXHAUST, payload));
-        }
-    }
-    if let Some(words) = lamp_words(mem, car) {
-        let mut payload = [0; crate::runner::PARTICLE_EVENT_BYTES];
-        for (k, w) in words.iter().enumerate() {
-            payload[4 * k..4 * k + 4].copy_from_slice(&w.to_le_bytes());
-        }
-        events.push((rbr_recording::particles::LIGHTS, payload));
-    }
+    });
     events
 }
 

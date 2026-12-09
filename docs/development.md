@@ -127,6 +127,7 @@ physics lives: [physics-map.md](physics-map.md).
 | [`rbr-standalone`](../crates/rbr-standalone) | the physics process: `--live` steps the car for the viewer, `--boot` checks a recording | [physics.md](../notes/physics.md) |
 | [`rbr-engine`](../crates/rbr-engine) | engine models in place of NGP's torque formula: the first part of ReRBR experimental physics (built on NGP 7), opt-in (`--physics experimental`, with the tyre; `experimental-engine` without) | [engine-model.md](../notes/engine-model.md) |
 | [`rbr-tyre`](../crates/rbr-tyre) | tyre models in place of NGP's sliding model of the contact patch, in ReRBR experimental physics (`--physics experimental`) | [tyre-model.md](../notes/tyre-model.md) |
+| [`rbr-math`](../crates/rbr-math) | shared vector, quaternion, matrix and x87-compatible math primitives used by physics, gameplay and rendering | [physics.md](../notes/physics.md) |
 | [`rbr-physics`](../crates/rbr-physics) | NGP 7.4.778's physics; `ports.csv` lists the ported functions | [physics.md](../notes/physics.md), [ngp.md](../notes/ngp.md) |
 | [`rbr-step`](../crates/rbr-step) | the game's physics step (the runner) on the ports and the typed state | [verification.md](../notes/verification.md) |
 | [`rbr-recording`](../crates/rbr-recording) | readers for the recordings, live records and replays | [verification.md](../notes/verification.md) |
@@ -169,8 +170,9 @@ scripts/rust-check.sh
 ```
 
 It runs `cargo fmt --check`, clippy with `-D warnings` and the tests for the crates the change touches and the crates
-that depend on them, then prints PASS or FAIL. `RUST_CHECK_ALL=1` checks every crate. It uses half the CPUs
-(`RUST_CHECK_JOBS` sets the cargo jobs) and runs the test binaries side by side.
+that depend on them, then prints PASS or FAIL. `--direct` checks only the directly touched crates for fast inner-loop
+iteration; `RUST_CHECK_ALL=1` checks every crate. It uses half the CPUs (`RUST_CHECK_JOBS` sets the cargo jobs) and
+runs the test binaries side by side.
 
 CI (`.github/workflows/ci.yml`) runs fmt, clippy and the tests on macOS, Ubuntu and Windows, and on macOS (arm64) the
 published recordings as well. The retail files are not published, so CI skips the tests that need them; run those
@@ -183,8 +185,8 @@ Some changes need more:
 | renderer, HUD, cameras, launcher | before and after captures (`viewer --screenshot`, `rerbr --screenshot DIR`); for the renderer the [reference shots](#reference-shots) |
 | sound | a short audio render |
 | a file format | a test that parses every retail file it covers |
-| physics, `rbr-standalone` or `rbr-step` | `scripts/gate.sh` prints PASS: it builds the release binaries and runs `harness/rsf_compare.py $RBR_RECORDINGS/rsf/drive2 --attempt 5 --sections physics` (physics PASS 84084/84084 and exit status 0), the poison build, the drive with every aid on and the tarmac and gravel drives of `notes/verification.md` (`RBR_NGP_PHYSICS` and `RBR_RSF` set); `--perf BASE_BIN` adds the step's cost against another build |
-| a refactor of the physics, `rbr-step` or the readers (no behaviour change) | `scripts/same-build.sh [BASE_REV]` prints PASS: the image after every step on the five full drives and what presentation reads (pictures, telemetry, steer breakdown, events) on two, against the base build (default `main`) |
+| physics, `rbr-standalone` or `rbr-step` | `scripts/gate.sh` prints PASS: it builds with the `gate` profile (`--perf` uses `--release`) and runs `harness/rsf_compare.py --fast --stop-on-diff` on drive2 attempt 5 (physics PASS 84084/84084 and exit status 0), the poison build, the drive with every aid on and the tarmac and gravel drives of `notes/verification.md` (`RBR_NGP_PHYSICS` and `RBR_RSF` set); `--quick` runs standalone + poison on a short slice (`GATE_QUICK_STEPS`, default 3000) for inner-loop iteration; `--perf BASE_BIN` adds the step's cost against another build |
+| a refactor of the physics, `rbr-step` or the readers (no behaviour change) | `scripts/same-build.sh [BASE_REV]` prints PASS: the image after every step on the five full drives and what presentation reads (pictures, telemetry, steer breakdown, events) on two, against the base build (default `main`, cached per commit) |
 
 ## Physics changes
 

@@ -22,7 +22,7 @@ use crate::car_body::on_held_car;
 use crate::collision::{RAY_CLEAR, RAY_SEEDS};
 use crate::entities::{Op, BODY_COMPOSE};
 use crate::events::{self, Event};
-use crate::vcu::SET_DIRTY;
+use crate::ntweak::SET_DIRTY;
 use crate::{Ctx, Decline, Host, Regs, Return};
 use rbr_physics::spring_damper::car as struts;
 use rbr_physics::tyre::layout::car as tyres;

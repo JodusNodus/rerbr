@@ -54,6 +54,7 @@ same paths.
 | `crates/rbr-image` | Image decoding (JPEG, PNG, BMP, every DDS layout) and DXT1/DXT5/BC7 encoding with mips, for the renderer and the converters |
 | `crates/rbr-btb-writer` | The BTB stage writing the converters share (experimental): textures, meshes, road, pacenotes, collision checks, stage preparation |
 | `crates/rbr-dirt-rally` | DiRT Rally stages as BTB stages (experimental): readers of the player's install (PSSG, binary XML, JPAK collision), kept in this crate, and the import on the shared BTB writer |
+| `crates/rbr-math` | Shared vector, quaternion, matrix and x87-compatible math primitives used by physics, gameplay and rendering |
 | `crates/rbr-physics` | Physics ports (1.02 and NGP); `ports.csv` lists them |
 | `crates/rbr-engine` | Engine models in place of NGP's torque formula, the first part of ReRBR experimental physics (built on NGP 7), opt-in (`--physics experimental`) |
 | `crates/rbr-tyre` | Tyre models in place of NGP's sliding model of the contact patch (brush-v1 on hard surfaces, loose-v1 on soil, to standstill): part of `--physics experimental` (with the engine; `ngp-brush` the tyre alone) |
@@ -109,11 +110,12 @@ Treat `original/`, `build/` and the recordings as local data. Do not commit thei
 A Rust batch includes:
 
 - `scripts/rust-check.sh` from the repository root printing PASS, with `RBR_DATA`, `RBR_PATCH` and `RBR_RECORDINGS`
-  set in `dev.env` (read via `scripts/dev-env.sh`);
+  set in `dev.env` (read via `scripts/dev-env.sh`); use `--direct` during inner-loop iteration and run without flags
+  before merging;
 - for changes to the physics, `rbr-standalone` or `rbr-step`: `scripts/gate.sh` printing PASS (drive2
   attempt 5 through `harness/rsf_compare.py`, physics PASS 84084/84084, with the poison build, an aids-on run and the
-  tarmac and gravel drives;
-  `RBR_NGP_PHYSICS`, `RBR_RSF` set). The recorded drives are the oracle: there is no per-call check against the
+  tarmac and gravel drives; `RBR_NGP_PHYSICS`, `RBR_RSF` set; `--quick` runs standalone + poison on a short slice
+  during inner-loop iteration). The recorded drives are the oracle: there is no per-call check against the
   original;
 - for a format: a test that parses every retail file it covers;
 - for visible or audible systems: before/after captures or a short audio render;
