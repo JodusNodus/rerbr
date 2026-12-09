@@ -231,5 +231,11 @@ One command makes an AC car a car of its own in the launcher's added cars (`<pla
 - Adding again replaces the pack, model folder and section (physics staged in `rsfdata/cars/.<pack>.new`, renamed in
   when the model succeeded). The launcher's removal drops the section and the pack folder; `Cars/AC_<folder>/` stays, as
   DiRT's `Cars/DiRT_<car>/` does (the launcher prunes models only when it adds a download).
+- Sound: the car's `sfx/<folder>.bank` (any case) is copied to `AudioFMOD/AC_<folder>.bank` with its `GUIDs.txt` as
+  `AC_<folder>.strings.bank` beside it, and the section's `bank = AC_<folder>` replaces the template's. Only when
+  `Bank::playable` (an engine event with recordings, every recording in PCM or a Vorbis setup the player has); else the
+  template's bank stays and a note says why. The launcher's removal drops both files with the section. How the player
+  reads AC banks: `notes/sound.md` "Assetto Corsa banks". The R2 and the Yaris WRC play; 206 of the 252 AC cars with
+  a bank do (`rbr-formats` test `every_ac_bank_reads`).
 - Skins: the first (or `--skin`) only; the launcher's Skin box lists the model's own `skins/`, which `model::convert` does not write.
 
