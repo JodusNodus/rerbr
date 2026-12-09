@@ -11,7 +11,7 @@ use rbr_physics::physics_core::layout::{self, mounted};
 use super::passenger_step::SLOT_24;
 use super::{E37_EDGE_EDGE, EMPTY_HOOK, LOOKUP_TWIN, TEMPS, WALKER};
 use crate::entities::Op;
-use crate::rigid_body::{on_solids, solid_word};
+use crate::rigid_body::solid_word;
 use crate::{Ctx, Decline, Host, Regs, Return};
 
 /// thiscall `()`: `CSolid::E43Vf5C`: `CEntity::E43Vf5C` on the solid, then its slot 24.
@@ -25,16 +25,6 @@ pub(crate) fn dispatch_vf5c(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> 
     );
     let slot = ctx.mem.u32(ctx.mem.u32(r.ecx) + SLOT_24);
     Ok(Return::void(ctx.host.call(slot, r.ecx, &[]).eax, 0))
-}
-
-/// thiscall `()`: `CSolid::E43Vf8C` (slot 35, `S8C`), the word at `+0x1ec` (on the solids' store).
-pub(super) fn vf8c(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(on_solids(ctx, |s| layout::end_step_word(s, r.ecx)), 0))
-}
-
-/// thiscall `()`: `CEntity::E43Vf88` (slot 34), 0.
-pub(super) fn entity_vf88(_: &mut Ctx, _: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(0, 0))
 }
 
 /// thiscall `()`: `CEntity::Vf00`, the name pointer at +0x3c or the class-name fallback.
@@ -86,14 +76,12 @@ pub(super) fn reg_wall(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let object = r.stack[0];
     let host = ctx.host;
     let eax = layout::register_entity(&mut ctx.mem, r.ecx, object, |mem, slot| {
-        // Slot 0x80 goes to the kind dispatch; 0x8c and 0x88 stay by address; anything else panics so the
-        // grid slots (0x10c, 0x110, 0x118) can never be reached by address here.
+        // Slots 0x80, 0x8c and 0x88 go to the kind dispatch; anything else panics so no slot's target is
+        // reached by address here.
         match slot {
             0x80 => crate::entities::dispatch::takes_part(host, mem, object) != 0,
-            0x8c | 0x88 => {
-                let target = mem.u32(mem.u32(object) + slot);
-                host.call_at(r.esp - 0xc, target, object, &[]).eax != 0
-            }
+            0x8c => crate::entities::dispatch::end_step(host, mem, object) != 0,
+            0x88 => crate::entities::dispatch::is_wall(host, mem, object) != 0,
             _ => panic!("RegWall on unexpected slot {slot:#x} for object {object:#x}"),
         }
     });

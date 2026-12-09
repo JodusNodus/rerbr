@@ -2,7 +2,7 @@
 //! pass no `Ctx` on and use no `esp` (`scripts/leaves.py` lists them from the sources; `leaves_are_bound` checks
 //! the list). The runner runs a call to one of them as a plain call ([`super::Runner::call_leaf`]).
 
-pub(super) const LEAVES: [u32; 124] = [
+pub(super) const LEAVES: [u32; 122] = [
     0x43c5b0, // E01Vec4::CopyFrom
     0x43c630, // E01VecSetA::Cross
     0x43c6a0, // E01Vec4::Normalize
@@ -62,7 +62,6 @@ pub(super) const LEAVES: [u32; 124] = [
     0x50eb90, // CEngine::SetScratch08
     0x519950, // CEntity::Vf00
     0x519970, // CEntity::VfE8
-    0x519a40, // CEntity::E43Vf88
     0x519b90, // CEntity::EmptyHook (ours)
     0x519c00, // E43PairWalk::MFc00
     0x519c10, // E43PairWalk::MFc10
@@ -89,7 +88,6 @@ pub(super) const LEAVES: [u32; 124] = [
     0x522bc0, // E45PSmalls::M2BC0
     0x528c20, // E46Mat::Mul
     0x529100, // E46_RingAppend
-    0x5293e0, // CSolid::E43Vf8C
     0x529640, // E46Impulse::Impulse640
     0x5297d0, // CSolid::E43Vf13C
     0x529c80, // CSolid::Step76

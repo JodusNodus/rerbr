@@ -22,8 +22,7 @@ pub(crate) use bodies::{
     register_cell_direct, BodyCallees, VfCcCorners, BODY_VF11C,
 };
 use bodies::{
-    body_link_unlink, body_vf11c, body_vf40, body_vf_cc, lookup_twin, move_to_cell, notify_filtered,
-    state_unka44,
+    body_link_unlink, body_vf11c, body_vf40, body_vf_cc, lookup_twin, move_to_cell, notify_filtered, state_unka44,
 };
 use brake_wall::{brake_wall_emit, brake_wall_vf_e8, brake_wall_vf_f0, raycast_entry, wall_vf_cc};
 use contacts::{body_vf_d0, body_vf_dc};

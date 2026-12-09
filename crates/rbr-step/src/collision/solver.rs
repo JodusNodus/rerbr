@@ -85,8 +85,7 @@ pub(super) fn drain_events(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 
 /// E38_004FC590X (0x4fc590): thiscall on the solver; eax is the offset-row count as the asm last read it.
 pub(super) fn correct_penetrations(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls =
-        PenetrationCalls { host: ctx.host, mem: ctx.mem.clone(), frame: ((r.esp - 4) & !0xF) - 0x80 };
+    let mut calls = PenetrationCalls { host: ctx.host, mem: ctx.mem.clone(), frame: ((r.esp - 4) & !0xF) - 0x80 };
     let eax = on_collision(ctx.host, &mut ctx.mem, |s| layout::correct_penetrations(&mut calls, s, r.ecx));
     Ok(Return::void(eax, 0))
 }
@@ -108,7 +107,9 @@ impl SolverHost for Callees<'_> {
     }
 
     fn body_test(&mut self, target: u32, body: u32) -> u32 {
-        self.0.call(target, body, &[]).eax
+        // Never called through this host (refresh_events only asks inverse mass; the due-event and
+        // penetration passes dispatch 0x80/0x8c by kind). Panics so those slots stay unreachable by address.
+        panic!("unexpected body_test target {target:#x} for body {body:#x}")
     }
 
     fn body_wake(&mut self, target: u32, body: u32) {
@@ -143,13 +144,13 @@ impl SolverHost for PenetrationCalls<'_> {
     }
 
     fn body_test(&mut self, target: u32, body: u32) -> u32 {
-        // Slot 0x80 goes to the kind dispatch; 0x8c stays by address; anything else panics so the grid
-        // slots (0x10c, 0x110, 0x118) can never be reached by address here.
+        // Slots 0x80 and 0x8c go to the kind dispatch; anything else panics so no other slot's target is
+        // reached by address here.
         if target == layout::vtable_slot(&self.mem, body, 0x80) {
             return crate::entities::dispatch::takes_part(self.host, &mut self.mem, body);
         }
         if target == layout::vtable_slot(&self.mem, body, 0x8c) {
-            return Callees(self.host).body_test(target, body);
+            return crate::entities::dispatch::end_step(self.host, &mut self.mem, body);
         }
         panic!("unexpected body_test target {target:#x} for body {body:#x}")
     }
@@ -185,13 +186,13 @@ impl SolverHost for DueEventCalls<'_> {
     }
 
     fn body_test(&mut self, target: u32, body: u32) -> u32 {
-        // Slot 0x80 goes to the kind dispatch; 0x8c stays by address; anything else panics so the grid
-        // slots (0x10c, 0x110, 0x118) can never be reached by address here.
+        // Slots 0x80 and 0x8c go to the kind dispatch; anything else panics so no other slot's target is
+        // reached by address here.
         if target == layout::vtable_slot(&self.mem, body, 0x80) {
             return crate::entities::dispatch::takes_part(self.host, &mut self.mem, body);
         }
         if target == layout::vtable_slot(&self.mem, body, 0x8c) {
-            return Callees(self.host).body_test(target, body);
+            return crate::entities::dispatch::end_step(self.host, &mut self.mem, body);
         }
         panic!("unexpected body_test target {target:#x} for body {body:#x}")
     }

@@ -31,8 +31,8 @@ use damage_ops::{
 pub(crate) use members::init_sub_block;
 use members::{
     add_adc, body_to_world_pair, body_vf40x, car_vf40x, car_vf_d8x, clear480, collide6000, emit_init, forward_speed,
-    fwd18e20, fwd43c0, fwd6db0, fwd6dd0, get_a48, light_attach, reset_scratch_and_dispatch, set_a1c,
-    set_brake_light, set_neutral_light, sort_key, state_vf44x, subtract_points, to_quat, vf128x, vf24x,
+    fwd18e20, fwd43c0, fwd6db0, fwd6dd0, get_a48, light_attach, reset_scratch_and_dispatch, set_a1c, set_brake_light,
+    set_neutral_light, sort_key, state_vf44x, subtract_points, to_quat, vf128x, vf24x,
 };
 use seed::{append_a980, replay_is_state2, update_a720, update_seed, EMIT_CAR_INIT};
 use step::{apply_forces, emit, respawn_car, run_countdown, s184, step_car, step_controls};

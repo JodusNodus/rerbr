@@ -13,7 +13,6 @@ use rbr_physics::math::vec::{Vec3, Vec4};
 use rbr_physics::mem::Mem;
 
 use super::members::FLOW_OBJECT;
-use super::step::SLOT_S8C;
 use crate::car_body::{on_car, ADD_EDGE};
 use crate::entities::{Op, BODY_COMPOSE, NODE_OF};
 use crate::rigid_body::VF20_JUMP;
@@ -222,7 +221,7 @@ impl ScratchDispatchCalls for CarVf54<'_> {
 
 impl ProbeCalls for Car<'_> {
     fn blocked(&mut self, car: u32) -> u32 {
-        self.slot(car, SLOT_S8C, &[]).eax
+        crate::entities::dispatch::end_step(self.host, &mut self.mem, car)
     }
 
     fn flow_gate(&mut self) -> u32 {
