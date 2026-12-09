@@ -28,12 +28,12 @@ pub(crate) use drive_wrapper::{
 pub(crate) use engine_output::{engine_wrapper, starter_binding, starter_step, ENGINE_WRAPPER, OPERATOR_NEW, STARTER};
 use engine_sim::{
     drive_setup, intake_state_reset, link_worker, set_cut_flags, set_options, set_scratch08, sim8cf0, sim_e9a0,
-    stall_guard, vec_lerp,
+    vec_lerp,
 };
 pub(crate) use engine_sim::{engine_pedal, engine_running, engine_step};
 pub(crate) use inputs::{clear_lanes, clutch_slip, m6db0, m6dd0, set_two};
 use inputs::{
-    drive_gate, drive_reset_part, drive_speed_key, emit_gear_change, emit_noise, get_engine_speed, mgr_b_entry,
+    drive_reset_part, drive_speed_key, emit_gear_change, emit_noise, get_engine_speed, mgr_b_entry,
     mgr_b_field_at, mgr_b_word8, nop_ret4, set_clutch_slip, set_diff_lock,
 };
 pub(crate) use workers::clutch_torque;
@@ -47,7 +47,6 @@ pub const SIGNALS: u32 = 0x893600;
 pub const GEAR_CHANGE_SLOT: u32 = 0xea80;
 /// The car forwarder `CCar::Fwd18E20` (0x4e6650, thiscall: `dt` and the shaft speed on the stack, st0).
 const FWD18E20: u32 = 0x4e6650;
-const GRAPH_PUSH: u32 = 0x494cf0; // CGraph1D::Push
 pub(crate) const E01LOG: u32 = 0x43c8e0; // E01Log (cdecl)
 const FLOOR_S32_FORMAT: u32 = 0x72dcb0; // "FloorS32: Invalid argument %f\n"
 
@@ -55,7 +54,7 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("engine_driveline", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 24] = [
+pub static BINDINGS: [Binding; 22] = [
     bind(0x501fa0, "E39_MgrB_Word8", mgr_b_word8),
     bind(0x501fb0, "E39_MgrB_Entry", mgr_b_entry),
     bind(0x502060, "E39_MgrB_FieldAt", mgr_b_field_at),
@@ -65,14 +64,12 @@ pub static BINDINGS: [Binding; 24] = [
     bind(0x504540, "CDrive::Get4540", drive_speed_key),
     bind(0x504570, "CDrive::Set4570", set_diff_lock),
     bind(0x504820, "CDrive::Set4820", set_clutch_slip),
-    bind(0x504840, "CDrive::Test4840", drive_gate),
     bind(0x506f20, "CSigMrRCarGearChange emit", emit_gear_change),
     bind(0x509bc0, "CDrive::M9BC0", wheel_worker),
     bind(0x50d310, "CEngine::Set48", set_options),
     bind(0x50d340, "CEngine::SetState4", set_cut_flags),
     bind(0x50e9a0, "CEngine::SimE9A0", sim_e9a0),
     bind(0x50eb90, "CEngine::SetScratch08", set_scratch08),
-    bind(0x50ecf0, "CEngine::SimECF0", stall_guard),
     bind(0x50ef50, "E41EngineNoiseSignal::Emit", emit_noise),
     bind(0x5180d0, "E43EngineSim::Sim80D0", intake_state_reset),
     bind(0x518cf0, "E43EngineSim::Sim8CF0", sim8cf0),

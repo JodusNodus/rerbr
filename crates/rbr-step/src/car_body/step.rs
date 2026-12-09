@@ -164,7 +164,10 @@ impl<S: CarStore> ForcesCalls<S> for Car<'_> {
     }
 
     fn push_graph(&mut self, obj: u32, first: f32, second: f32) {
-        self.host.call(0x495090, obj, &[first.to_bits(), second.to_bits()]);
+        // `CGraph2D::Push` (0x495090) on the debug graph.
+        self.host.ran_direct();
+        rbr_physics::graph::layout::push_2d(&mut self.mem, obj, first.to_bits(), second.to_bits())
+            .expect("the graph's period is 0 (the original faults)");
     }
 
     fn mounted_step_ready(&mut self, body: u32) -> u32 {
@@ -189,10 +192,10 @@ pub(super) fn apply_forces(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(0, 0))
 }
 
-/// The offsets of `Vf6cx`'s buffers in the scratch: the 28-byte brake-wall buffer (`BUF`), the timer's double for the drive
-/// thunk (`TIMER`), and a signal payload (`PAYLOAD`: the emit takes its address, and the words follow it at +4).
+/// The offsets of `Vf6cx`'s buffers in the scratch: the 28-byte brake-wall buffer (`BUF`), which the checkpoint
+/// emit reuses for its payload, and a signal payload (`PAYLOAD`: the emit takes its address, and the words follow
+/// it at +4).
 const BUF: u32 = 0x80;
-const TIMER: u32 = 0xA0;
 const PAYLOAD: u32 = 0xB0;
 
 /// The globals and callees `Vf6cx` takes from the original (its asm's pushes are the host call's words, in order).
@@ -201,8 +204,6 @@ const RAYCAST_MANAGER: u32 = 0x7C63C8;
 const SLOT_S90: u32 = 0x90;
 const BODY_STEP_BIG: u32 = 0x522100;
 const TIMEKEEPER: u32 = 0x40;
-const TIMEKEEPER_RECORD: u32 = 0x4A0540;
-const TIMEKEEPER_UPDATE: u32 = 0x4A0320;
 const EMIT_POSITION: u32 = 0x4E8B30;
 const EMIT_MRR: u32 = 0x4E8BF0;
 /// The emitters' offsets on the signal global (the asm's `add ecx, ...`).
@@ -332,26 +333,28 @@ impl<S: CarStore + rbr_physics::physics_core::store::CoreStore> StepCalls<S> for
     }
 
     /// `CDriveLine::Thunk4F0` (0x50a4f0) with the car's word at +0x17c: the stage's drive line at that position
-    /// (`E12_SampleX`, which asserts outside the table). The timer's double is copied to the scratch, where
-    /// `timekeeper_record` takes it by address.
-    fn drive_line_value(&mut self, mem: &mut S, car: u32, timer: f64) -> f32 {
-        let at = self.scratch + TIMER;
-        self.put_bytes(at, &timer.to_bits().to_le_bytes());
+    /// (`E12_SampleX`, which asserts outside the table).
+    fn drive_line_value(&mut self, mem: &mut S, car: u32, _timer: f64) -> f32 {
         self.host.ran_direct();
         let x = f32::from_bits(mem.drive_line_word(car));
         crate::stage::on_stage(self.host, &self.mem, |line| rbr_physics::engine_driveline::layout::distance_at(line, x))
             .expect("E12_SampleX outside the table (the original asserts)")
     }
 
-    /// `Record` takes the timer by address: the copy the drive thunk call already wrote in the scratch.
-    fn timekeeper_record(&mut self, mem: &mut S, f8: f32, _timer: f64) {
+    /// `CTimeKeeper::Record` (0x4a0540) on the keeper with `f8` and the timer: the card's update and the checkpoint
+    /// emit with its payload in the brake-wall buffer (free by now). No stack word is written and none is read
+    /// after them (the original takes `sp` 0).
+    fn timekeeper_record(&mut self, mem: &mut S, f8: f32, timer: f64) {
         let keeper = mem.u32(mem.u32(layout::WORLD) + TIMEKEEPER);
-        self.host.call(TIMEKEEPER_RECORD, keeper, &[f8.to_bits(), self.scratch + TIMER]);
+        self.host.ran_direct();
+        crate::timekeeper::record_in(self.host, &mut self.mem, keeper, f8, timer, 0, self.scratch + BUF, 0, self.scratch + BUF);
     }
 
+    /// `CTimeKeeper::Update` (0x4a0320) on the keeper: the sampled distance and the still count.
     fn timekeeper_update(&mut self, mem: &mut S) -> u32 {
         let keeper = mem.u32(mem.u32(layout::WORLD) + TIMEKEEPER);
-        self.host.call(TIMEKEEPER_UPDATE, keeper, &[]).eax
+        self.host.ran_direct();
+        crate::timekeeper::update_in(self.host, &mut self.mem, keeper)
     }
 
     /// `CDrive::Get4540` on the held drive (a leaf on the drive's state, [`Host::ran_direct`]; [`HELD`]).
@@ -555,7 +558,10 @@ impl<S: CarStore> layout::CountdownCalls<S> for CountdownHost<'_> {
     }
 
     fn set_commanded_gear(&mut self, _mem: &mut S, drive: u32, value: u32) {
-        self.host.call_at(self.frame - 12, vcu::M6840, drive, &[value]);
+        // `CDrive::M6840` (0x506840) on the held drive.
+        assert!(crate::engine_driveline::is_held(self.host, drive), "the countdown holds the car's drive");
+        self.host.ran_direct();
+        crate::engine_driveline::on_drive_in(self.host, &mut self.mem, drive, |d| rbr_physics::vcu::layout::set_commanded_gear(d, drive, value));
     }
 
     fn start_window(&mut self, mem: &mut S, car: u32) {
@@ -568,7 +574,10 @@ impl<S: CarStore> layout::CountdownCalls<S> for CountdownHost<'_> {
 /// as the asm pushes it. The timer takes the entry's address, the emits take their payloads by address (in scratch).
 impl RetireCheckCalls for Car<'_> {
     fn timer_gap(&mut self, obj: u32, at: u32) -> f64 {
-        self.host.call(TIMER_GAP, obj, &[at]).st0
+        // `CTimeKeeper::Diff` (0x4a0290) on the keeper.
+        self.host.ran_direct();
+        let diff = self.mem.time_keeper_diff(obj, at);
+        diff.end - diff.origin
     }
 
     fn flow_holds(&mut self, obj: u32) -> u32 {
@@ -596,11 +605,26 @@ impl RetireCheckCalls for Car<'_> {
     }
 
     fn drive_test(&mut self, obj: u32) -> u32 {
-        self.host.call(TEST_4B0, obj, &[]).eax
+        // `CDrive::Test4840` (0x504840) on the held drive.
+        self.host.ran_direct();
+        let host = self.host;
+        let mut mem = self.mem.clone();
+        let engine_on = |engine| crate::engine_driveline::on_engine_in(host, &mut mem, engine, |e| rbr_physics::engine_driveline::layout::engine_running(e, engine) != 0);
+        rbr_physics::engine_driveline::layout::drive_gate(&self.mem, obj, engine_on)
     }
 
     fn engine_test(&mut self, obj: u32) -> u32 {
-        self.host.call(TEST_690, obj, &[]).eax
+        // `CEngine::SimECF0` (0x50ecf0): whether the held engine runs.
+        self.host.ran_direct();
+        let tuning = crate::engine_driveline::engine_tuning(&crate::Ctx { mem: self.mem.clone(), host: self.host });
+        crate::engine_driveline::on_engine_in(self.host, &mut self.mem, obj, |e| {
+            use rbr_physics::engine_driveline::layout::{EngineObjects, EngineState};
+            use rbr_physics::engine_driveline::engine;
+            let objects = EngineObjects::at(e, obj);
+            let state = EngineState::load(e, objects.state);
+            let options = rbr_physics::engine_driveline::layout::EngineOptions::load(e, objects.options);
+            engine::stall_guard(state.speed, &options, tuning.stall_speed) as u32
+        })
     }
 
     fn motion_probe(&mut self, car: u32) -> (u32, u32) {
@@ -616,10 +640,6 @@ impl RetireCheckCalls for Car<'_> {
         self.host.call(crate::ngp::Call::StandStill.address(), obj, &[at]);
     }
 }
-
-const TIMER_GAP: u32 = 0x4A0290;
-const TEST_4B0: u32 = 0x504840;
-const TEST_690: u32 = 0x50ECF0;
 
 /// `CCar::Update9AF0` (thiscall `(arg)`), the car's per-step signal emitter, run on its entry `esp`.
 fn check_retire_body(host: &dyn Host, mem: &mut Mem, esp: u32, car: u32, arg: u32) {

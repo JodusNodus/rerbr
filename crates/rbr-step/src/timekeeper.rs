@@ -15,8 +15,8 @@ use rbr_physics::physics_core::layout::signal_emit;
 use rbr_physics::physics_core::layout::typed::slot;
 
 use crate::engine_driveline::SIGNALS;
-use crate::{Binding, Ctx, Decline, Regs, Return, SignalCalleesAt};
-use rbr_physics::car_body::store::CarStore;
+use crate::{Binding, Ctx, Decline, Host, Regs, Return, SignalCalleesAt};
+use rbr_physics::mem::Mem;
 
 /// `CMultiSignal1<const CSigCheckPointTime&>::Emit` (thiscall, the payload's address on the stack).
 const EMIT: u32 = 0x4a0390;
@@ -29,10 +29,7 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("timing", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 5] = [
-    bind(0x4a0540, "NRegulation::CTimeKeeper::Record", record),
-    bind(0x4a0320, "NRegulation::CTimeKeeper::Update", update),
-    crate::bind("timekeeper", 0x4a0290, "CTimeKeeper::Diff", diff),
+pub static BINDINGS: [Binding; 2] = [
     bind(EMIT, "CMultiSignal1<CSigCheckPointTime>::Emit", emit_at::<EMIT>),
     bind(CONTROL_EMIT, "CMultiSignal1<CSigCarControl>::Emit", emit_at::<CONTROL_EMIT>),
 ];
@@ -47,38 +44,43 @@ fn emit_at<const EMIT: u32>(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> 
     Ok(Return::void(0, 4))
 }
 
-/// thiscall `(current*)`: return `finish - start` from the active time card, in the original x87 double format.
-fn diff(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let values = crate::car_body::on_car(ctx, |car| car.time_keeper_diff(r.ecx, r.stack[0]));
-    Ok(Return::float(values.end - values.origin, 4))
-}
+/// `CTimeKeeper::Diff` (0x4a0290) on the keeper: `finish - start` from the active time card. The car step's
+/// direct call runs it on the held car; no binding remains.
 
-/// thiscall `(f, p)`, `ret 8`: `CTimeKeeper::Record`. `p` points at the clock (a copy the caller made), the card and the
-/// keeper are read and written back, and a checkpoint is emitted at the frame the original emits from.
-fn record(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let card = layout::card(&ctx.mem, r.ecx);
-    let x = f32::from_bits(r.stack[0]);
-    let clock = layout::f64_at(&ctx.mem, r.stack[1]);
-    let before = layout::load_card(&ctx.mem, card);
-    let (after, checkpoint) = before.record(x, clock, layout::max_time_step(&ctx.mem));
+/// `CTimeKeeper::Record` (0x4a0540) on `keeper` with `f8` and the clock `timer`: the card's update and the
+/// checkpoint emit, at `sp_check`/`at_check` when `Check` starts timing and at `sp_record`/`at_record`
+/// otherwise. The binding and the car step's direct call share it; the direct caller counts the run. The
+/// call's words are never written and none is read after them (the original takes `sp` 0, placed far below
+/// the frame; each emit's words go where its caller puts them, its payload in scratch nothing else uses then).
+pub(crate) fn record_in(host: &dyn Host, mem: &mut Mem, keeper: u32, f8: f32, timer: f64, sp_check: u32, at_check: u32, sp_record: u32, at_record: u32) {
+    let card = layout::card(mem, keeper);
+    let before = layout::load_card(mem, card);
+    let (after, checkpoint) = before.record(f8, timer, layout::max_time_step(mem));
     let Some(cp) = checkpoint else {
-        layout::store_card(&mut ctx.mem, card, &after);
-        return Ok(Return::void(0, 8));
+        layout::store_card(mem, card, &after);
+        return;
     };
     if checked_by_check(&before, &cp) {
-        // `Check` writes the start, `flag20` and the emit, then `Record` writes `last` and `cur` (the refresh).
         let mut started = after;
         started.last = before.last;
         started.cur = before.cur;
-        layout::store_card(&mut ctx.mem, card, &started);
-        layout::set_flag20(&mut ctx.mem, card);
-        emit(ctx, r.esp.wrapping_sub(0x4c), r.esp.wrapping_sub(0x3c), &cp);
-        layout::store_card(&mut ctx.mem, card, &after);
+        layout::store_card(mem, card, &started);
+        layout::set_flag20(mem, card);
+        emit_in(host, mem, sp_check, at_check, &cp);
+        layout::store_card(mem, card, &after);
     } else {
-        layout::store_card(&mut ctx.mem, card, &after);
-        emit(ctx, r.esp.wrapping_sub(0x24), r.esp.wrapping_sub(0x14), &cp);
+        layout::store_card(mem, card, &after);
+        emit_in(host, mem, sp_record, at_record, &cp);
     }
-    Ok(Return::void(0, 8))
+}
+
+/// `CMultiSignal1<const CSigCheckPointTime&>::Emit` (0x4a0390) on the checkpoint signal with the payload at `at`.
+fn emit_in(host: &dyn Host, mem: &mut Mem, sp: u32, at: u32, cp: &Checkpoint) {
+    for (k, word) in layout::payload(cp).iter().enumerate() {
+        mem.set_u32(at + 4 * k as u32, *word);
+    }
+    let signal = mem.u32(SIGNALS) + CHECKPOINT_SIGNAL;
+    host.call_at(sp, EMIT, signal, &[at]);
 }
 
 /// Whether `Check` (not `Record`'s own start) made the checkpoint: it runs only unheld and unstarted, and then starts
@@ -87,29 +89,21 @@ fn checked_by_check(before: &rbr_gameplay::timing::TimeCard, cp: &Checkpoint) ->
     !before.started && before.hold == 0 && cp.kind == CheckpointKind::Start && (cp.fired || cp.time >= 0.0)
 }
 
-/// `CMultiSignal1<const CSigCheckPointTime&>::Emit` (0x4a0390) on the checkpoint signal, as a host call with the call
-/// placed at `sp` and the payload at `at` (the original's `leal` frame slot).
-fn emit(ctx: &mut Ctx, sp: u32, at: u32, cp: &Checkpoint) {
-    for (k, word) in layout::payload(cp).iter().enumerate() {
-        ctx.mem.set_u32(at + 4 * k as u32, *word);
-    }
-    let signal = ctx.mem.u32(SIGNALS) + CHECKPOINT_SIGNAL;
-    ctx.host.call_at(sp, EMIT, signal, &[at]);
-}
-
-/// thiscall, `ret 0`: `CTimeKeeper::Update`. eax is the count the original returns.
-fn update(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let before = layout::load_keeper(&ctx.mem, r.ecx);
-    let step = crate::physics_core::read_core(ctx.host, &ctx.mem, layout::state(&ctx.mem), slot::step_counter);
+/// `CTimeKeeper::Update` (0x4a0320) on `keeper`: the sampled distance and the still count. The car step's
+/// direct call runs it; no binding remains. No stack word is written and none is read after it (the call takes
+/// no arguments).
+pub(crate) fn update_in(host: &dyn Host, mem: &mut Mem, keeper: u32) -> u32 {
+    let before = layout::load_keeper(mem, keeper);
+    let step = crate::physics_core::read_core(host, mem, layout::state(mem), slot::step_counter);
     let (after, count) = before.update(step);
-    layout::store_sampling(&mut ctx.mem, r.ecx, &after);
-    Ok(Return::void(count, 0))
+    layout::store_sampling(mem, keeper, &after);
+    count
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Host, STACK_ARGS};
+    use crate::Host;
     use rbr_physics::mem::Mem;
     use std::cell::RefCell;
 
@@ -155,27 +149,19 @@ mod tests {
         }
     }
 
-    /// The entry registers of a call on `x` with the clock at 0x3000, the keeper at 0x2000 and the return slot at 0x9000.
-    fn record_regs(x: f32) -> Regs {
-        let mut stack = [0; STACK_ARGS];
-        stack[0] = x.to_bits();
-        stack[1] = 0x3000;
-        Regs { ecx: 0x2000, esp: 0x9000, stack, ..Regs::default() }
-    }
-
     #[test]
     fn record_that_check_starts_emits_from_checks_frame() {
         // Before the start (origin 43200, clock 43185): the distance is past the start line, so Check's second branch.
         let host = Calls::default();
-        let mut ctx = Ctx { mem: world(43200.0, 43185.0, 0.0), host: &host };
-        record(&mut ctx, &record_regs(150.0)).expect("runs");
-        assert_eq!(ctx.mem.u32(0x1040), 1, "started");
-        assert_eq!(ctx.mem.u32(0x1020), 1, "flag20 set by Check");
-        assert_eq!(ctx.mem.f32(0x101c), 150.0, "last");
+        let mut mem = world(43200.0, 43185.0, 0.0);
+        record_in(&host, &mut mem, 0x2000, 150.0, 43185.0, 0x9000 - 0x4c, 0x9000 - 0x3c, 0x9000 - 0x24, 0x9000 - 0x14);
+        assert_eq!(mem.u32(0x1040), 1, "started");
+        assert_eq!(mem.u32(0x1020), 1, "flag20 set by Check");
+        assert_eq!(mem.f32(0x101c), 150.0, "last");
         let calls = host.0.borrow();
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0], (0x9000 - 0x4c, EMIT, 0x7000 + 0xc900, vec![0x9000 - 0x3c]));
-        let payload = (0..5).map(|k| ctx.mem.u32(0x9000 - 0x3c + 4 * k)).collect::<Vec<_>>();
+        let payload = (0..5).map(|k| mem.u32(0x9000 - 0x3c + 4 * k)).collect::<Vec<_>>();
         assert_eq!(payload, [0, 1, (-15.0f32).to_bits(), 0, 1]);
     }
 }

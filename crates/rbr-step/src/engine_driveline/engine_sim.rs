@@ -6,7 +6,7 @@ use rbr_physics::math::vec::Vec4;
 use rbr_physics::mem::Mem;
 
 use super::engine_tuning;
-use super::{f, on_engine, E01LOG, FLOOR_S32_FORMAT, GRAPH_PUSH, SIGNALS, WALKER};
+use super::{f, on_engine, E01LOG, FLOOR_S32_FORMAT, SIGNALS, WALKER};
 use crate::entities::Op;
 use crate::{Ctx, Decline, Host, Regs, Return};
 
@@ -99,7 +99,10 @@ impl engine::EngineStepHost for Sim8E20Calls<'_> {
     }
 
     fn graph_push(&mut self, graph: u32, value: f32) {
-        self.host.call(GRAPH_PUSH, graph, &[value.to_bits()]);
+        // `CGraph1D::Push` (0x494cf0) on the debug graph.
+        self.host.ran_direct();
+        rbr_physics::graph::layout::push_1d(&mut self.mem, graph, value.to_bits())
+            .expect("the graph's period is 0 (the original faults)");
     }
 
     /// `E01Log(6, 5, "FloorS32: Invalid argument %f\n", value)`: the double of `value` on the stack after the format.
@@ -147,11 +150,6 @@ pub(super) fn vec_lerp(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let v = a.lerp(Vec4::load(&ctx.mem, b), f(s));
     v.store(&mut ctx.mem, out);
     Ok(Return::void(out, 12))
-}
-
-/// thiscall `()`, eax.
-pub(super) fn stall_guard(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(engine_running(ctx, r.ecx) as u32, 0))
 }
 
 /// `CEngine::SimECF0` on `engine`: whether it runs.

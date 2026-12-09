@@ -25,11 +25,6 @@ pub static BINDINGS: [Binding; 1] = [bind(0x52dbd0, "CSpringDamper::CopyStateToD
 
 /// Runs `run` on the strut whose controller is `controller` (the original's `ecx`): in the typed storage the host
 /// holds ([`crate::Host::typed`]).
-pub(crate) fn on_strut<T>(ctx: &mut Ctx, controller: u32, run: impl FnOnce(&mut StrutView, StrutId) -> T) -> T {
-    on_strut_in(ctx.host, &mut ctx.mem, controller, run)
-}
-
-/// [`on_strut`] on `host` and `mem`.
 pub(crate) fn on_strut_in<T>(
     host: &dyn Host,
     mem: &mut Mem,
