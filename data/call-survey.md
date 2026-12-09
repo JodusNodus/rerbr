@@ -13,8 +13,9 @@ probe process (`--steps 1`); its entries merge into the drive's run. Totals:
 204 distinct bound addresses entered on the drives, 208 with the sweep,
 149,845,069 entries. Signal `signal`/`invoke` pairs: 0 in all 22 runs
 (`note_signal`/`note_invoke` in `crates/rbr-step/src/runner/survey.rs`).
-Instrumentation is temporary (`/tmp/call-survey-instrumentation.patch`);
-it is not committed. No repo test enters a list-1 binding by address
+Instrumentation is temporary (`scripts/call-survey-instrumentation.patch`,
+applied in a scratch worktree); the patched tree is not committed.
+`scripts/dead-bindings.py` lists the bindings no route reaches from its dumps. No repo test enters a list-1 binding by address
 (only the generated boot data embeds the addresses).
 
 `static`: `const` = the address (or its named constant, as seen from that

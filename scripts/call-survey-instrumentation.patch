@@ -1,0 +1,314 @@
+diff --git a/crates/rbr-step/src/car_body/step.rs b/crates/rbr-step/src/car_body/step.rs
+index 1aaaa4bf..cc8f7c7c 100644
+--- a/crates/rbr-step/src/car_body/step.rs
++++ b/crates/rbr-step/src/car_body/step.rs
+@@ -90,6 +90,7 @@ struct Receivers<'a> {
+ impl Receive for Receivers<'_> {
+     fn receive(&mut self, node: u32, signal: u32) {
+         let target = self.mem.u32(self.mem.u32(node) + SLOT_RECEIVE);
++        self.host.note_signal(self.name, target);
+         self.host.call(target, node, &[signal]);
+     }
+ 
+diff --git a/crates/rbr-step/src/entities/hinge.rs b/crates/rbr-step/src/entities/hinge.rs
+index f0a025a0..b6bf78eb 100644
+--- a/crates/rbr-step/src/entities/hinge.rs
++++ b/crates/rbr-step/src/entities/hinge.rs
+@@ -110,6 +110,7 @@ impl SignalHost for StateEmit<'_> {
+     /// `Invoke(sig)`: vtable slot 1 of the connection, thiscall, entered 24 bytes below the emit's entry esp.
+     fn invoke(&mut self, mem: &mut Mem, conn: u32, sig: u32) {
+         let slot = mem.u32(mem.u32(conn) + 4);
++        self.host.note_signal(MSG_NAME, slot);
+         self.eax = self.host.call_at(self.sp, slot, conn, &[sig]).eax;
+     }
+ 
+diff --git a/crates/rbr-step/src/lib.rs b/crates/rbr-step/src/lib.rs
+index 8441516c..e91b91ed 100644
+--- a/crates/rbr-step/src/lib.rs
++++ b/crates/rbr-step/src/lib.rs
+@@ -108,6 +108,11 @@ pub trait Host {
+     }
+     /// Counts a binding a caller ran itself in place of a call ([`Host::entered`] goes up as for a run).
+     fn ran_direct(&self) {}
++    /// TEMPORARY call-survey instrumentation: an emit's listener call, `(emit name word, Invoke/Receive target)`.
++    /// The runner records it; every other host ignores it.
++    fn note_signal(&self, _emit: u32, _target: u32) {}
++    /// TEMPORARY call-survey instrumentation: an `Invoke` trampoline's resolution, `(trampoline, method target)`.
++    fn note_invoke(&self, _trampoline: u32, _method: u32) {}
+     /// A tyre step (`CScratch::Step` or NGP's wrapper) a caller ran itself on the tyre at `scratch` with the time step
+     /// `dt`: the runner keeps its term as after a run of the binding ([`runner::Runner::take_tyre_terms`]).
+     fn tyre_stepped(&self, _scratch: u32, _dt: f32) {}
+@@ -264,6 +269,7 @@ pub(crate) struct SignalCallees<'a>(pub &'a dyn Host, pub u32);
+ impl SignalHost for SignalCallees<'_> {
+     fn invoke(&mut self, mem: &mut Mem, conn: u32, sig: u32) {
+         let target = mem.u32(mem.u32(conn) + 4);
++        self.0.note_signal(self.1, target);
+         self.0.call(target, conn, &[sig]);
+     }
+ 
+@@ -287,6 +293,7 @@ pub(crate) struct SignalCalleesAt<'a> {
+ impl SignalHost for SignalCalleesAt<'_> {
+     fn invoke(&mut self, mem: &mut Mem, conn: u32, sig: u32) {
+         let target = mem.u32(mem.u32(conn) + 4);
++        self.host.note_signal(self.name, target);
+         self.host.call_at(self.sp, target, conn, &[sig]);
+     }
+ 
+diff --git a/crates/rbr-step/src/ngp/address.rs b/crates/rbr-step/src/ngp/address.rs
+index 77b2ef8e..a5ab1862 100644
+--- a/crates/rbr-step/src/ngp/address.rs
++++ b/crates/rbr-step/src/ngp/address.rs
+@@ -39,7 +39,10 @@ impl Drop for Scope {
+     }
+ }
+ 
+-/// NGP.dll's base in a memory image, 0 without NGP: under NGP the `CCar::CDef` key dict (`0x8ef73c`) points at NGP's
++/// NGP.dll's base for the run on this thread, 0 without NGP ([`Scope`]; 0 without it, where they aren't hooked).
++pub(crate) fn current_base() -> u32 {
++    BASE.get()
++}
+ /// copy of its table (file address `0x10171318`) instead of the exe's (`0x7c6578`, `notes/ngp.md` "Load path").
+ pub fn base_in(mem: &Mem) -> u32 {
+     let table = mem.u32(0x8e_f73c + 0xc);
+diff --git a/crates/rbr-step/src/ngp/mod.rs b/crates/rbr-step/src/ngp/mod.rs
+index 0aa80d26..cc54fd4b 100644
+--- a/crates/rbr-step/src/ngp/mod.rs
++++ b/crates/rbr-step/src/ngp/mod.rs
+@@ -13,7 +13,7 @@ use crate::engine_driveline::{
+     wheel_slip_value, CURVE_TERM, ENGINE_WRAPPER, STARTER,
+ };
+ use crate::{Binding, Ctx};
+-pub(crate) use address::{at, FILE_BASE, WALL_CLOCK};
++pub(crate) use address::{at, current_base, FILE_BASE, WALL_CLOCK};
+ pub use address::{base_in, file, file_at, original_for, set_wall_clock, Scope};
+ 
+ use crate::spring_damper::{damper_solve, spring_step};
+diff --git a/crates/rbr-step/src/runner/mod.rs b/crates/rbr-step/src/runner/mod.rs
+index 4ac10942..f5db7d4a 100644
+--- a/crates/rbr-step/src/runner/mod.rs
++++ b/crates/rbr-step/src/runner/mod.rs
+@@ -33,6 +33,7 @@ mod image;
+ mod leaves;
+ mod playback;
+ mod stand_in;
++mod survey;
+ mod watch;
+ 
+ use crate::engine_driveline::SIGNALS;
+@@ -151,6 +152,8 @@ pub struct Runner {
+     entered: Cell<u64>,
+     /// The running bindings (address and entry registers but the stack's), innermost last.
+     frames: RefCell<Vec<(u32, Registers)>>,
++    /// TEMPORARY call-survey instrumentation (not committed).
++    survey: RefCell<survey::Survey>,
+     /// Every stop met (with `keep_going`), with its count.
+     pub stops: RefCell<BTreeMap<Stop, u64>>,
+     /// Bindings run at their own address, by their slot in [`bound`], and those run at another (NGP.dll's running
+@@ -236,6 +239,7 @@ impl Runner {
+             slots: Box::new([const { Cell::new((u32::MAX, u32::MAX)) }; SLOT_CACHE]),
+             keep_going,
+             stand_ins: RefCell::default(),
++            survey: survey::Survey::new(),
+             entered: Cell::new(0),
+             frames: RefCell::default(),
+             stops: RefCell::default(),
+@@ -597,6 +601,8 @@ impl Runner {
+     #[inline(always)]
+     fn run_bound(&self, slot: usize, addr: u32, regs: &Regs, mem: Mem) -> Return {
+         let b = bound()[slot];
++        // TEMPORARY call-survey instrumentation (not committed): every entry by address.
++        self.survey.borrow_mut().note_enter(b.addr);
+         let outer = self.in_place_now.replace(self.in_place_slots[slot]);
+         let r = self.with_frame(addr, regs, || {
+             let mut ctx = Ctx { mem, host: self.host() };
+@@ -712,6 +718,9 @@ impl Runner {
+         }
+         regs.stack[..args.len()].copy_from_slice(args);
+         let run = self.bound[slot].run;
++        // TEMPORARY call-survey instrumentation (not committed): every entry by address,
++        // leaf plain calls included (`ran_direct()` runs never reach it).
++        self.survey.borrow_mut().note_enter(self.bound[slot].addr);
+         let mut ctx = Ctx { mem: self.lend(), host: self as &dyn Host };
+         let leaf = self.leaf_slots[slot] && (self.in_place_now.get() || self.in_place_slots[slot]);
+         let r = if leaf && words == args.len() {
+@@ -749,6 +758,8 @@ impl Runner {
+         regs.ecx = self.raw.u32(conn + 0x10).wrapping_add(owner_offset);
+         regs.eax = conn;
+         self.entered.set(self.entered.get() + 1);
++        // TEMPORARY call-survey instrumentation (not committed).
++        self.host().note_invoke(addr, target);
+         self.run_plain(slot, target, regs, args, write)
+     }
+ 
+@@ -756,6 +767,8 @@ impl Runner {
+     #[inline(never)]
+     fn enter_unbound(&self, addr: u32, regs: Regs) -> Return {
+         if let Some(exe) = crate::ngp::original_for(addr) {
++            // TEMPORARY call-survey instrumentation (not committed): NGP wrappers taken.
++            self.survey.borrow_mut().note_wrap(crate::ngp::file(addr), exe);
+             return self.enter(exe, regs);
+         }
+         match self.stand_in(addr, &regs) {
+@@ -805,6 +818,8 @@ impl Runner {
+                 let conn = regs.ecx;
+                 let owner_offset = owner_offset.map_or(0, |at| self.raw.u32(conn + at));
+                 let owner = self.raw.u32(conn + 0x10).wrapping_add(owner_offset);
++                // TEMPORARY call-survey instrumentation (not committed).
++                self.host().note_invoke(addr, self.raw.u32(conn + method));
+                 let r = Regs { ecx: owner, eax: conn, ..*regs };
+                 self.enter(self.raw.u32(conn + method), r)
+             }
+@@ -1044,6 +1059,24 @@ impl Host for Runner {
+             None => self.call_at(sp, addr, ecx, args),
+         }
+     }
++
++    /// TEMPORARY call-survey instrumentation (not committed).
++    fn note_signal(&self, emit: u32, target: u32) {
++        self.survey.borrow_mut().note_signal(emit, target);
++    }
++
++    // TEMPORARY call-survey instrumentation (not committed).
++    fn note_invoke(&self, trampoline: u32, method: u32) {
++        self.survey.borrow_mut().note_invoke(trampoline, method);
++    }
++}
++
++// TEMPORARY call-survey instrumentation (not committed): the dump at the process's end,
++// so a run that ends through `std::process::exit`-free paths still writes its counts.
++impl Drop for Runner {
++    fn drop(&mut self) {
++        self.survey.borrow().dump();
++    }
+ }
+ 
+ #[cfg(test)]
+diff --git a/crates/rbr-step/src/runner/playback.rs b/crates/rbr-step/src/runner/playback.rs
+index d8a0ff33..a6d5cd7e 100644
+--- a/crates/rbr-step/src/runner/playback.rs
++++ b/crates/rbr-step/src/runner/playback.rs
+@@ -81,7 +81,10 @@ impl Playback {
+     /// `slot` with `regs`, the control payload written at `control_at`.
+     pub fn from_image(mem: Mem, regs: Regs, slot: u32, control_at: u32, keep_going: bool) -> Self {
+         let ngp_base = crate::ngp::base_in(&mem);
+-        Playback { runner: Runner { ngp_base, ..Runner::new(mem, keep_going) }, regs, slot, control_at }
++        // TEMPORARY call-survey instrumentation (not committed): no struct update (Runner has a Drop).
++        let mut runner = Runner::new(mem, keep_going);
++        runner.ngp_base = ngp_base;
++        Playback { runner, regs, slot, control_at }
+     }
+ 
+     /// [`step`] with the payload `control` (`None` for the image's own step). A stop panics as [`Runner::enter`].
+diff --git a/crates/rbr-step/src/runner/survey.rs b/crates/rbr-step/src/runner/survey.rs
+new file mode 100644
+index 00000000..6aa60543
+--- /dev/null
++++ b/crates/rbr-step/src/runner/survey.rs
+@@ -0,0 +1,107 @@
++//! TEMPORARY call-survey instrumentation (not committed): counts every entry by address per bound address,
++//! and every `(emit name word, Invoke/Receive target)` pair, plus the NGP wrappers taken. Dumped to
++//! `$RBR_CALL_SURVEY.<pid>.<seq>` every [`DUMP_EVERY`] notes and when the runner drops. Behaviour-neutral:
++//! only counters and file writes, never the image.
++
++use std::cell::RefCell;
++use std::collections::BTreeMap;
++use std::sync::atomic::{AtomicU64, Ordering};
++
++/// Notes between dumps (a few hundred steps' worth of entries).
++const DUMP_EVERY: u64 = 200_000;
++
++static SEQ: AtomicU64 = AtomicU64::new(0);
++
++fn prefix() -> Option<String> {
++    static PREFIX: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
++    PREFIX.get_or_init(|| std::env::var("RBR_CALL_SURVEY").ok()).clone()
++}
++
++#[derive(Default)]
++pub(crate) struct Survey {
++    counts: BTreeMap<u32, u64>,
++    signals: BTreeMap<(u32, u32), u64>,
++    invokes: BTreeMap<(u32, u32), u64>,
++    wraps: BTreeMap<(u32, u32), u64>,
++    total: u64,
++    seq: u64,
++    ngp_base: Option<u32>,
++}
++
++impl Survey {
++    pub(crate) fn new() -> RefCell<Survey> {
++        RefCell::new(Survey { seq: SEQ.fetch_add(1, Ordering::Relaxed), ..Survey::default() })
++    }
++
++    fn active(&self) -> bool {
++        prefix().is_some()
++    }
++
++    pub(crate) fn note_enter(&mut self, addr: u32) {
++        if !self.active() {
++            return;
++        }
++        if self.ngp_base.is_none() {
++            self.ngp_base = Some(crate::ngp::current_base());
++        }
++        *self.counts.entry(addr).or_default() += 1;
++        self.total += 1;
++        if self.total % DUMP_EVERY == 0 {
++            self.dump();
++        }
++    }
++
++    pub(crate) fn note_signal(&mut self, emit: u32, target: u32) {
++        if !self.active() {
++            return;
++        }
++        *self.signals.entry((emit, target)).or_default() += 1;
++        self.total += 1;
++        if self.total % DUMP_EVERY == 0 {
++            self.dump();
++        }
++    }
++
++    pub(crate) fn note_invoke(&mut self, trampoline: u32, method: u32) {
++        if !self.active() {
++            return;
++        }
++        *self.invokes.entry((trampoline, method)).or_default() += 1;
++    }
++
++    pub(crate) fn note_wrap(&mut self, wrapper: u32, exe: u32) {
++        if !self.active() {
++            return;
++        }
++        *self.wraps.entry((wrapper, exe)).or_default() += 1;
++    }
++
++    pub(crate) fn dump(&self) {
++        let Some(pre) = prefix() else {
++            return;
++        };
++        let path = format!("{pre}.{}.{seq}", std::process::id(), seq = self.seq);
++        let tmp = path.clone() + ".tmp";
++        let mut out = format!(
++            "# pid {} seq {} ngp_base {:#x}\n",
++            std::process::id(),
++            self.seq,
++            self.ngp_base.unwrap_or(0)
++        );
++        for (&addr, &n) in &self.counts {
++            out.push_str(&format!("enter {addr:#010x} {n}\n"));
++        }
++        for (&(emit, target), &n) in &self.signals {
++            out.push_str(&format!("signal {emit:#010x} {target:#010x} {n}\n"));
++        }
++        for (&(trampoline, method), &n) in &self.invokes {
++            out.push_str(&format!("invoke {trampoline:#010x} {method:#010x} {n}\n"));
++        }
++        for (&(wrapper, exe), &n) in &self.wraps {
++            out.push_str(&format!("wrap {wrapper:#010x} {exe:#010x} {n}\n"));
++        }
++        if std::fs::write(&tmp, out).is_ok() {
++            let _ = std::fs::rename(&tmp, &path);
++        }
++    }
++}
