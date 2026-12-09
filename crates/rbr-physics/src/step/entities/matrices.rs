@@ -191,20 +191,13 @@ impl Frames for HeldFrames<'_> {
         self.mem.load_node(at)
     }
 
-    fn passage(&mut self, at: u32, hook: Hook, rows: u32, count: u32) -> Option<Passage> {
+    fn passage(&mut self, at: u32, hook: Hook, _rows: u32, _count: u32) -> Option<Passage> {
         // The hook's call, its gate's and its owner slot's as a walk in place enters them ([`PairWalk::hook`], the
-        // frame hooks' bindings): none of their words is written here.
+        // frame hooks' bindings): none of their words is written here. `Passage::Points` (`CCarBody`'s scatter) is
+        // a call of the walk in place too, but no reader reads its words (the tyre noise payload's `+0x46c` is
+        // `RESIDUE`, see `to_world`), so they stay unwritten.
         let out = self.out.clone();
         let passage = layout::passage(&self.view(), at, hook, &out);
-        if matches!(passage, Some(Passage::Points { .. })) {
-            // `CCarBody`'s scatter is a call of the walk in place, which writes its words; a later reader of the dead
-            // stack there (the tyre noise payload's word `+0x46c`, drive2 step 3 with the audit's fills) sees them, so
-            // they are written here too, (the original's own words, not `crate::step::RESIDUE`).
-            let sp = (self.esp - 0x1000) & !0xf;
-            for (k, word) in [crate::step::runner::CALL_RET, rows, count].into_iter().enumerate() {
-                self.mem.set_u32(sp - 16 + 4 * k as u32, word);
-            }
-        }
         if matches!(passage, Some(Passage::Body(_))) {
             let owner = self.mem.load_entity_frame(at).owner;
             self.on_held |= self.held(owner + crate::rigid_body::layout::POSITION);
