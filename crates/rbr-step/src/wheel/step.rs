@@ -6,6 +6,8 @@ use rbr_physics::car_body::{accessors::signed_force, layout as car_layout, store
 use rbr_physics::engine_driveline::layout::{self as drive_layout, DriveView};
 use rbr_physics::math::vec::{Vec3, Vec4};
 use rbr_physics::mem::Mem;
+use rbr_physics::physics_core::detect::EdgeHit;
+use rbr_physics::physics_core::layout::detect_calls::{sweep_edge_pairs, EdgeHost};
 use rbr_physics::spring_damper::{StepInput, StepOutput};
 use rbr_physics::tyre::layout::{self as tyre_layout, entries, StepArgs, StepOut, TyreView};
 use rbr_physics::tyre::tyres::TyreId;
@@ -70,6 +72,30 @@ struct Ground<'a> {
     host: &'a dyn Host,
     sp: u32,
     tuning: WheelTuning,
+}
+
+/// The edge tests of the probe's ray sweep: `E37GridOps::EdgeEdge` on a pair object (thiscall, six stack pointers),
+/// as `physics_core` runs it, on an owned image clone sharing the runner's bytes.
+struct EdgeDirect<'a> {
+    host: &'a dyn Host,
+    mem: Mem,
+    temp: u32,
+}
+
+impl EdgeHost for EdgeDirect<'_> {
+    fn edge_edge(&mut self, pair: u32, a: u32, b: u32) -> Option<EdgeHit> {
+        let t = self.temp;
+        let args = [a, b, t, t + 0x10, t + 0x20, t + 0x30];
+        if self.host.call(crate::collision::E37_EDGE_EDGE, pair, &args).eax == 0 {
+            return None;
+        }
+        Some(EdgeHit {
+            point: Vec4::load(&self.mem, t),
+            dist: self.mem.f32(t + 0x10),
+            normal: Vec4::load(&self.mem, t + 0x20),
+            hit_word: self.mem.u32(t + 0x30),
+        })
+    }
 }
 
 impl Ground<'_> {
@@ -150,16 +176,19 @@ impl layout::GroundCalls for Ground<'_> {
         self.call(0x70C4DA, 0, &[rays, 0x6B0, 8, RAY_CLEAR]);
     }
 
-    fn collect_entities(&mut self, world: u32, a: u32, b: u32, out: u32) {
-        self.call(0x525BD0, world, &[a, b, 8, 0, out]);
+    fn collect_entities(&mut self, _world: u32, a: u32, b: u32, out: u32) {
+        crate::physics_core::kernel_collect_in(self.host, &mut self.mem, self.sp, a, b, 8, 0, out);
     }
 
     fn mesh_ray_query(&mut self, object: u32, b: u32, c: u32, d: u32) -> u32 {
         crate::collision::mesh_ray_query_in(self.host, &mut self.mem, object, b, c, d, 0)
     }
 
-    fn cast_ray(&mut self, world: u32, a: u32, b: u32, list: u32, out: u32) -> u32 {
-        crate::collision::call_grid(self.host, self.sp, 0x5246A0, world, &[a, b, list, out]).eax
+    fn cast_ray(&mut self, _world: u32, a: u32, b: u32, list: u32, out: u32) -> u32 {
+        self.host.ran_direct();
+        // The edge temporaries below this call's words, as the binding stages them.
+        let mut edges = EdgeDirect { host: self.host, mem: self.mem.clone(), temp: (self.sp - 0x100) & !0xF };
+        sweep_edge_pairs(&mut self.mem, &mut edges, a, b, list, out)
     }
 
     fn hit_flag(&mut self, hit: u32) -> u32 {
