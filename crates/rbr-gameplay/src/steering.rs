@@ -38,22 +38,71 @@ impl Rates {
     }
 }
 
-/// The stick's filtering: its rates and the speed curve's share of `k` (1 is [`k`] as fitted, 0 linear).
+/// The stick's filtering: its rates, the speed curve's share of `k` (1 is [`k`] as fitted, 0 linear), and optional
+/// speed fade (`fade` share at `fade_speed` m/s, releasing to full deflection by `slip_angle` degrees of car slip).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Stick {
     pub rates: Rates,
     pub curve: f32,
+    pub fade: f32,
+    pub fade_speed: f32,
+    pub slip_angle: f32,
+}
+
+impl Default for Stick {
+    fn default() -> Self {
+        Self {
+            rates: Rates { rise: 3.0, fall: 5.0 },
+            curve: 1.0,
+            fade: 0.0,
+            fade_speed: fade_speed_mps(DEFAULT_FADE_SPEED_KMH),
+            slip_angle: DEFAULT_SLIP_ANGLE,
+        }
+    }
 }
 
 impl Stick {
-    /// `RISE,FALL,CURVE`, the curve in percent (`--stick-steering`).
+    /// `RISE,FALL,CURVE[,FADE,FADE_SPEED,SLIP_ANGLE]`, curve and fade in percent, fade speed in m/s, slip angle in
+    /// degrees (`--stick-steering`). The 3-argument form leaves speed fade off.
     pub fn parse(text: &str) -> Option<Stick> {
-        let [rise, fall, curve] = numbers(text)?;
-        Some(Stick { rates: Rates { rise, fall }, curve: curve / 100.0 })
+        let parts: Vec<f32> = text
+            .split(',')
+            .map(|v| v.trim().parse().ok().filter(|v: &f32| v.is_finite() && *v >= 0.0))
+            .collect::<Option<_>>()?;
+        let defaults = Stick::default();
+        match *parts.as_slice() {
+            [rise, fall, curve] => Some(Stick { rates: Rates { rise, fall }, curve: curve / 100.0, ..defaults }),
+            [rise, fall, curve, fade, fade_speed, slip_angle]
+                if FADE_RANGE.contains(&fade)
+                    && (fade == 0.0 || fade_speed > 0.0)
+                    && SLIP_ANGLE_RANGE.contains(&slip_angle) =>
+            {
+                Some(Stick {
+                    rates: Rates { rise, fall },
+                    curve: curve / 100.0,
+                    fade: fade / 100.0,
+                    fade_speed,
+                    slip_angle,
+                })
+            }
+            _ => None,
+        }
     }
 
     pub fn arg(&self) -> String {
-        format!("{},{},{}", self.rates.rise, self.rates.fall, self.curve * 100.0)
+        if self.fade == 0.0 {
+            format!("{},{},{}", self.rates.rise, self.rates.fall, self.curve * 100.0)
+        } else {
+            format!(
+                "{},{},{},{},{},{}",
+                self.rates.rise,
+                self.rates.fall,
+                self.curve * 100.0,
+                self.fade * 100.0,
+                self.fade_speed,
+                self.slip_angle
+            )
+        }
     }
 }
 
@@ -87,14 +136,27 @@ impl Steering {
                     c3: 0.0,
                     rise: stick.rates.rise,
                     fall: stick.rates.fall,
-                    fade: 0.0,
-                    fade_speed: 0.0,
+                    fade: stick.fade,
+                    fade_speed: if stick.fade > 0.0 { stick.fade_speed } else { 0.0 },
                 };
                 (cell, shaped(a, speed, stick.curve))
             }
             (BUTTON_CELL, _, Some(keys)) => (Cell { active: true, rise: keys.rise, fall: keys.fall, ..*grid }, a),
             _ => (*grid, a),
         }
+    }
+
+    /// The speed input for `step`'s speed fade (`speed_scale`): on a stick with speed fade active and live car
+    /// velocity `motion`, scales forward speed down to 0 by `stick.slip_angle` degrees of car slip.
+    pub fn fade_speed(&self, select: u32, speed: f32, motion: Option<(f32, [f32; 4])>) -> f32 {
+        if select == STICK_CELL {
+            if let Some(stick) = self.stick.filter(|s| s.fade > 0.0) {
+                if let Some((fwd, vector)) = motion {
+                    return crate::filter::notify_a_slip_angle(fwd, vector, stick.slip_angle);
+                }
+            }
+        }
+        speed
     }
 }
 
@@ -147,7 +209,7 @@ impl Default for Settings {
         Settings {
             stick_dead_zone: 5.0,
             stick_saturation: 95.0,
-            stick: Stick { rates: Rates { rise: 3.0, fall: 5.0 }, curve: 1.0 },
+            stick: Stick::default(),
             keys: Rates { rise: 2.5, fall: 5.0 },
         }
     }
@@ -159,6 +221,24 @@ pub const SECTION: &str = "steering";
 pub const RATE_RANGE: std::ops::RangeInclusive<f32> = 0.5..=20.0;
 /// The curve's range, percent of the fitted `k`.
 pub const CURVE_RANGE: std::ops::RangeInclusive<f32> = 0.0..=200.0;
+/// The speed fade's range, percent reduction at saturation speed.
+pub const FADE_RANGE: std::ops::RangeInclusive<f32> = 0.0..=95.0;
+/// The fade saturation speed's range, km/h.
+pub const FADE_SPEED_KMH_RANGE: std::ops::RangeInclusive<f32> = 30.0..=350.0;
+/// The full-deflection slip angle's range, degrees.
+pub const SLIP_ANGLE_RANGE: std::ops::RangeInclusive<f32> = 1.0..=90.0;
+/// The default fade saturation speed, km/h.
+pub const DEFAULT_FADE_SPEED_KMH: f32 = 250.0;
+/// The default full-deflection slip angle, degrees (original RBR's 60 degrees).
+pub const DEFAULT_SLIP_ANGLE: f32 = 60.0;
+
+pub fn fade_speed_mps(kmh: f32) -> f32 {
+    kmh / 3.6
+}
+
+pub fn fade_speed_kmh(mps: f32) -> f32 {
+    (mps * 36.0).round() / 10.0
+}
 
 impl Settings {
     /// `[steering]` of the bindings file; a key missing or out of range keeps its default.
@@ -176,19 +256,26 @@ impl Settings {
         out.stick.rates.rise = number("stick_rise", RATE_RANGE, out.stick.rates.rise);
         out.stick.rates.fall = number("stick_fall", RATE_RANGE, out.stick.rates.fall);
         out.stick.curve = number("stick_curve", CURVE_RANGE, out.stick.curve * 100.0) / 100.0;
+        out.stick.fade = number("stick_fade", FADE_RANGE, out.stick.fade * 100.0) / 100.0;
+        out.stick.fade_speed =
+            fade_speed_mps(number("stick_fade_speed", FADE_SPEED_KMH_RANGE, fade_speed_kmh(out.stick.fade_speed)));
+        out.stick.slip_angle = number("stick_slip_angle", SLIP_ANGLE_RANGE, out.stick.slip_angle);
         out.keys.rise = number("key_rise", RATE_RANGE, out.keys.rise);
         out.keys.fall = number("key_fall", RATE_RANGE, out.keys.fall);
         out
     }
 
     /// The `[steering]` keys and values [`Settings::parse`] reads.
-    pub fn entries(&self) -> [(&'static str, String); 7] {
+    pub fn entries(&self) -> [(&'static str, String); 10] {
         [
             ("stick_dead_zone", self.stick_dead_zone.to_string()),
             ("stick_saturation", self.stick_saturation.to_string()),
             ("stick_rise", self.stick.rates.rise.to_string()),
             ("stick_fall", self.stick.rates.fall.to_string()),
             ("stick_curve", (self.stick.curve * 100.0).to_string()),
+            ("stick_fade", (self.stick.fade * 100.0).to_string()),
+            ("stick_fade_speed", fade_speed_kmh(self.stick.fade_speed).to_string()),
+            ("stick_slip_angle", self.stick.slip_angle.to_string()),
             ("key_rise", self.keys.rise.to_string()),
             ("key_fall", self.keys.fall.to_string()),
         ]
@@ -329,13 +416,62 @@ mod tests {
     fn settings_round_trip_through_the_file_and_the_flags() {
         let defaults = Settings::default();
         assert_eq!(Settings::parse(""), defaults);
-        let text = "[steering]\nstick_dead_zone = 8\nstick_curve = 150\nkey_rise = 99\n";
+        let text = "[steering]\nstick_dead_zone = 8\nstick_curve = 150\nstick_fade = 55\nstick_fade_speed = 200\nstick_slip_angle = 25\nkey_rise = 99\n";
         let read = Settings::parse(text);
-        assert_eq!((read.stick_dead_zone, read.stick.curve, read.keys.rise), (8.0, 1.5, defaults.keys.rise));
+        assert_eq!(
+            (
+                read.stick_dead_zone,
+                read.stick.curve,
+                read.stick.fade,
+                fade_speed_kmh(read.stick.fade_speed),
+                read.stick.slip_angle,
+                read.keys.rise,
+            ),
+            (8.0, 1.5, 0.55, 200.0, 25.0, defaults.keys.rise)
+        );
         assert_eq!(Settings::parse(&read.to_text()), read);
         let [_, stick, _, keys] = read.stepping_args();
         assert_eq!((Stick::parse(&stick), Rates::parse(&keys)), (Some(read.stick), Some(read.keys)));
+        assert_eq!(Stick::parse("3,5,100"), Some(Stick::default()));
         assert_eq!(Stick::parse("1,2"), None);
+        assert_eq!(Stick::parse("3,5,100,99,50,30"), None);
+        assert_eq!(Stick::parse("3,5,100,50,50,0"), None);
         assert_eq!(Rates::parse("1,-2"), None);
+    }
+
+    #[test]
+    fn speed_fade_caps_straight_steering_and_releases_by_slip_angle() {
+        use crate::filter::{Filter, Grid, Raw};
+        let grid = Grid::from_settings(&crate::ini::Ini::parse(""));
+        let mut raw = Raw::default();
+        (raw.channels[0], raw.select[0]) = (1.0, STICK_CELL);
+        let stick = Stick {
+            rates: Rates { rise: 20.0, fall: 20.0 },
+            curve: 1.0,
+            fade: 0.5,
+            fade_speed: 50.0,
+            slip_angle: 30.0,
+        };
+        let mut filter = Filter::new(grid).with_steering(Steering { stick: Some(stick), keys: None });
+        filter.notify(&raw);
+        // Straight ahead at 50 m/s: full 50 % fade -> 0.50 max deflection.
+        filter.set_speed(50.0);
+        filter.set_motion(Some((50.0, [0.0, -50.0, 0.0, 0.0])));
+        let straight = (0..100).map(|_| filter.tic(DT).channels[0]).last().unwrap();
+        assert!((straight - 0.5).abs() < 1e-5, "{straight}");
+        // Sliding at 15 degrees (half of sin 30 is ~0.517): partial release.
+        let angle_15 = 15.0_f32.to_radians();
+        let vec_15 = [50.0 * angle_15.sin(), -50.0 * angle_15.cos(), 0.0, 0.0];
+        filter.set_speed(crate::filter::notify_a(50.0, vec_15));
+        filter.set_motion(Some((50.0, vec_15)));
+        let half_slide = (0..100).map(|_| filter.tic(DT).channels[0]).last().unwrap();
+        assert!(half_slide > 0.7 && half_slide < 0.8, "{half_slide}");
+        // Sliding at 30 degrees: full 100 % deflection retained.
+        let angle_30 = 30.0_f32.to_radians();
+        let vec_30 = [50.0 * angle_30.sin(), -50.0 * angle_30.cos(), 0.0, 0.0];
+        filter.set_speed(crate::filter::notify_a(50.0, vec_30));
+        filter.set_motion(Some((50.0, vec_30)));
+        let full_slide = (0..100).map(|_| filter.tic(DT).channels[0]).last().unwrap();
+        assert_eq!(full_slide, 1.0);
     }
 }
