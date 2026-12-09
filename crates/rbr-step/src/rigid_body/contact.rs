@@ -13,7 +13,7 @@ use rbr_physics::rigid_body::vote::ContactVoteHost;
 use super::force_pass::{s30_at, SLOT_RESPONSE};
 use super::slots::{flush_gate, Flush};
 use super::{
-    held_solids, on_solids, unavailable, with_solids, BIG_A, COLLECT_OBJECT, E36_COLLECT, RETIRE_A, SAMPLE,
+    held_solids, on_solids, unavailable, with_solids, BIG_A, COLLECT_OBJECT, RETIRE_A, SAMPLE,
     SCRATCH_BELOW_ESP, SIGNALS, SLOT_SAMPLE_HOOK, WALKER,
 };
 use crate::entities::Op;
@@ -173,7 +173,9 @@ impl ListHost for ListCalls<'_> {
     fn collect(&mut self) -> Result<Option<Vec<Record>>, HostUnavailable> {
         let (list, count) = (self.scratch + 0xe0, self.scratch + 0xe4);
         let object = self.mem.u32(COLLECT_OBJECT);
-        let found = self.host.call(E36_COLLECT, object, &[self.this, list, count]).eax;
+        // `E36Collect`'s port, counted as its run.
+        let esp = crate::enter(self.host, &mut self.mem, 0, &[self.this, list, count]);
+        let found = crate::collision::collect_at(self.host, &mut self.mem, esp, object, self.this, list, count);
         if found == 0 {
             return Ok(None);
         }

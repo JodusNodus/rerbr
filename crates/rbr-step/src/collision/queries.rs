@@ -114,14 +114,27 @@ impl CollectHost for CollectCalls<'_> {
 /// thiscall on the E36 object (`ecx`) with `(body, list**, count*)`; eax is the 0 or 1 result.
 pub(super) fn collect(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [body, list_out, count_out, ..] = r.stack;
-    // The original's frame holds the collect's temporaries, and its callees run below it. The original's body esp:
-    // after `push ebp; and esp, -0x10; sub esp, 0xe4` and its three pushes (0x4f3950-0x4f3964).
-    let frame = ((r.esp - 4) & !0xF) - 0xF0;
-    let mut calls = CollectCalls { host: ctx.host, mem: ctx.mem.clone(), frame: collect_frame(frame) };
-    let eax = super::on_collision(ctx.host, &mut ctx.mem, |s| {
-        layout::entry::collect(s, frame, r.ecx, body, list_out, count_out, &mut calls)
-    });
+    let eax = collect_at(ctx.host, &mut ctx.mem, r.esp, r.ecx, body, list_out, count_out);
     Ok(Return::void(eax, 12))
+}
+
+/// `E36Collect` entered at `esp` with `(body, list**, count*)` on the world, as the binding runs it: the 0 or 1
+/// result. The original's frame holds the collect's temporaries, and its callees run below it (the original's
+/// body esp: after `push ebp; and esp, -0x10; sub esp, 0xe4` and its three pushes).
+pub(crate) fn collect_at(
+    host: &dyn Host,
+    mem: &mut Mem,
+    esp: u32,
+    world: u32,
+    body: u32,
+    list_out: u32,
+    count_out: u32,
+) -> u32 {
+    let frame = ((esp - 4) & !0xF) - 0xF0;
+    let mut calls = CollectCalls { host, mem: mem.clone(), frame: collect_frame(frame) };
+    super::on_collision(host, mem, |s| {
+        layout::entry::collect(s, frame, world, body, list_out, count_out, &mut calls)
+    })
 }
 
 /// E38RaySeeds (0x4f6550): thiscall on the ray object; eax is the object (its `E09Vec4::Clear` calls return it).
@@ -181,13 +194,28 @@ impl RayHost for RaySeedCalls<'_> {
 /// frame, `count` vectors (at most 127).
 pub(super) fn grid_sync(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [a, b, c, ..] = r.stack;
-    let count = u32::from(ctx.mem.u8(r.ecx + 0x68d));
-    if count > 127 {
-        return Err(Decline::Unsupported("edge count above the scratch window"));
-    }
-    let scratch = r.esp - 0x800 - 16 * count;
-    let flag = layout::sync_grid(&mut Callees(ctx.host), &mut ctx.mem, r.ecx, a, b, c, scratch);
+    let flag = sync_grid_at(ctx.host, &mut ctx.mem, r.esp, r.ecx, a, b, c)
+        .ok_or(Decline::Unsupported("edge count above the scratch window"))?;
     Ok(Return::void(flag, 12))
+}
+
+/// `CColGrid::SyncGrid` entered at `esp` with `(a, b, c)`, as the binding runs it: 1 when the grid has edges.
+/// `None` where the binding declines (nothing changed on that path).
+pub(crate) fn sync_grid_at(
+    host: &dyn Host,
+    mem: &mut Mem,
+    esp: u32,
+    grid: u32,
+    a: u32,
+    b: u32,
+    c: u32,
+) -> Option<u32> {
+    let count = u32::from(mem.u8(grid + 0x68d));
+    if count > 127 {
+        return None;
+    }
+    let scratch = esp - 0x800 - 16 * count;
+    Some(layout::sync_grid(&mut Callees(host), mem, grid, a, b, c, scratch))
 }
 
 /// M_D760X (0x4fd760): thiscall on the grid with four stack words (the ray's start and end, the output record, and the

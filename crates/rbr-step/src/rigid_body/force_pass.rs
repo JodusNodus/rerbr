@@ -10,7 +10,7 @@ use rbr_physics::rigid_body::store::RigidStore;
 
 use super::contact_vote_direct;
 use super::slots::impulse_run;
-use super::{on_solids, with_solids, COLLECT_OBJECT, DAMPING_EMIT, E36_COLLECT, RETIRE_A, SIGNALS, VF81X, WALKER};
+use super::{on_solids, with_solids, COLLECT_OBJECT, DAMPING_EMIT, RETIRE_A, SIGNALS, VF81X, WALKER};
 use crate::entities::Op;
 use crate::{aligned_frame, Ctx, Decline, Host, Regs, Return};
 
@@ -229,7 +229,11 @@ impl ListHost for Calls<'_> {
         self.mem.set_u32(list_cell, 0);
         self.mem.set_u32(count_cell, 0);
         let world = self.mem.u32(COLLECT_OBJECT);
-        if self.host.call(E36_COLLECT, world, &[self.body, list_cell, count_cell]).eax == 0 {
+        // `E36Collect`'s port, counted as its run.
+        let esp = crate::enter(self.host, &mut self.mem, 0, &[self.body, list_cell, count_cell]);
+        let found =
+            crate::collision::collect_at(self.host, &mut self.mem, esp, world, self.body, list_cell, count_cell);
+        if found == 0 {
             return Ok(None);
         }
         let list = self.mem.u32(list_cell);
