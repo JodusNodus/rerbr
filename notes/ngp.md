@@ -118,6 +118,8 @@ at PC=24). At 53 bits an x87 chain rounds once at its store and st0 returns stay
 293.15 - 0.0065 h (`10171adc`), p = 101300 (1 - 0.0065 h / 288.15)^5.255 (`10171ad8`), rho = p / (287 T)
 (`10171ae0`), `101767c8..d0` = 1/p, 1.15 p, 0.9871668 p. Weather does not enter. Read by the engine and heat
 models. Drag factor `1017147c` = 0.5 rho / 1.20407. Checked on Tanner (z 684.1458: p 93349.91, T 288.7030).
+The coefficients (standard atmosphere, ideal gas; `.rdata` `0x10148a48..0x10148ad4`) are built in with 778's bits,
+not read from the DLL (2026-12-09); the temperature lapse is one f32 step below 0.0065 (`0x3bd4fdf3`).
 
 ## Controls under NGP
 

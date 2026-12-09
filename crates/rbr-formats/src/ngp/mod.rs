@@ -16,20 +16,6 @@ use std::sync::OnceLock;
 type Result<T> = std::result::Result<T, String>;
 pub type Words = Vec<(u32, u32)>;
 
-/// The coefficients of NGP's height-dependent atmosphere, with the DLL's original precision.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct AtmosphereConstants {
-    pub ground_temperature: f32,
-    pub temperature_lapse: f32,
-    pub pressure_lapse: f32,
-    pub reference_temperature: f32,
-    pub barometric_exponent: f64,
-    pub ground_pressure: f32,
-    pub air_gas_constant: f32,
-    pub pressure_factor_115: f32,
-    pub pressure_factor_0987: f32,
-}
-
 /// One preset's writes into the wheel definition and the wheel object.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tyre {
@@ -56,7 +42,6 @@ pub struct Tables {
     pub temperatures: [[f32; 8]; 2],
     pub tyre_ambient: [f32; 7],
     pub temperature_offsets: [f32; 7],
-    pub atmosphere: AtmosphereConstants,
     pub road_surfaces: Vec<u32>,
     /// The DLL's read-only section, mapped by the boot for bindings that read constants from memory.
     pub rdata: pe::Section,
@@ -139,19 +124,6 @@ fn decode_with(bytes: &[u8], rebase: &Rebase) -> Result<Tables> {
             f(0x10148f10)?,
         ],
         temperature_offsets: [0.0, f(0x10148f50)?, f(0x10148f54)?, 0.0, f(0x10148f50)?, f(0x10148f54)?, f(0x10148f50)?],
-        atmosphere: AtmosphereConstants {
-            ground_temperature: f(0x10148ac8)?,
-            temperature_lapse: f(0x10148a48)?,
-            pressure_lapse: f(0x10148a4c)?,
-            reference_temperature: f(0x10148ac4)?,
-            barometric_exponent: f64::from_le_bytes(
-                image.read(rebase.at(0x10148aa8)?, 8).ok_or("NGP exponent")?.try_into().unwrap(),
-            ),
-            ground_pressure: f(0x10148ad0)?,
-            air_gas_constant: f(0x10148ac0)?,
-            pressure_factor_115: f(0x10148a74)?,
-            pressure_factor_0987: f(0x10148a68)?,
-        },
         road_surfaces: image
             .read(rebase.at(0x10171280)?, 93)
             .ok_or("NGP road surfaces")?
@@ -245,10 +217,7 @@ pub fn reads() -> Vec<Read> {
     use ReadKind::*;
     let read = |start, end, what, kind| Read { start, end, what, kind };
     let mut reads = vec![
-        read(0x10148a48, 0x10148a50, "atmosphere lapse rates", Data),
-        read(0x10148a68, 0x10148a78, "atmosphere pressure factors", Data),
-        read(0x10148aa8, 0x10148ab0, "atmosphere exponent", Data),
-        read(0x10148ac0, 0x10148ad4, "atmosphere and ground temperature", Data),
+        read(0x10148ac8, 0x10148acc, "ground temperature", Data),
         read(0x10148efc, 0x10148f58, "temperatures and tyre offsets", Data),
         read(0x10171280, 0x10171280 + 93, "road surfaces", Data),
         read(0x10171300, 0x1017130c, "probe defaults", Data),
