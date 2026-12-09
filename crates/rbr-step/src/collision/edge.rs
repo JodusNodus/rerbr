@@ -8,7 +8,7 @@ use super::on_grids;
 use crate::{Ctx, Decline, Host, Regs, Return};
 
 /// `E37GridOps::EdgeEdge` on `grid` with `(start, end, point, distance, normal, word)`: whether the segment hit.
-pub(super) fn edge_edge_at(host: &dyn Host, mem: &mut Mem, grid: u32, args: [u32; 6]) -> bool {
+pub(crate) fn edge_edge_at(host: &dyn Host, mem: &mut Mem, grid: u32, args: [u32; 6]) -> bool {
     on_grids(host, mem, &[grid], |s| grid_edge::edge_edge(s, grid, args))
 }
 

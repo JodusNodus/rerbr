@@ -89,7 +89,6 @@ pub const OLD_FRAME_VF10: u32 = 0x5197c0;
 pub const ENTITY_VF9C: u32 = 0x51a700;
 pub const ENTITY_VFA0: u32 = 0x51a710;
 pub const ENTITY_VFB0: u32 = 0x51a750;
-pub const EMPTY_HOOK: u32 = 0x519b90;
 pub const COPY_BLOCKS: u32 = 0x51b460;
 pub const COPY_BLOCKS_THREE_FOUR: u32 = 0x51b500;
 pub const COPY16_WALK: u32 = 0x51b4c0;
@@ -121,7 +120,7 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("entities", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 83] = [
+pub static BINDINGS: [Binding; 82] = [
     bind(VF58, "CEntity::E43Vf58", vf58),
     bind(VF5C, "CEntity::E43Vf5C", vf5c),
     bind(0x519970, "CEntity::VfE8", entity_vf_e8),
@@ -175,7 +174,6 @@ pub static BINDINGS: [Binding; 83] = [
     bind(ENTITY_VF9C, "CEntity::E43Vf9C", entity_vf9c_run),
     bind(ENTITY_VFA0, "CEntity::E43VfA0", entity_vfa0_run),
     bind(ENTITY_VFB0, "CEntity::E43VfB0", entity_vfb0_run),
-    bind(EMPTY_HOOK, "CEntity::EmptyHook (ours)", empty_hook_run),
     bind(FETCH_X, "E33Mat34::FetchX", fetch_x_run),
     bind(FETCH_Y, "E33Mat34::FetchY", fetch_y_run),
     bind(COMPOSE_B, "E33Mat34::ComposeB", compose_b_run),

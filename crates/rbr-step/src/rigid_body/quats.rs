@@ -7,12 +7,12 @@ use rbr_physics::rigid_body::store::RigidStore;
 use super::on_solids;
 use crate::{Ctx, Decline, Regs, Return};
 
-fn load_quat(s: &SolidView, at: u32) -> Quat {
+pub(crate) fn load_quat(s: &SolidView, at: u32) -> Quat {
     let v = s.row(at);
     Quat { x: v.x, y: v.y, z: v.z, w: v.w }
 }
 
-fn store_quat(s: &mut SolidView, at: u32, q: Quat) {
+pub(crate) fn store_quat(s: &mut SolidView, at: u32, q: Quat) {
     s.store_row(at, Vec4 { x: q.x, y: q.y, z: q.z, w: q.w });
 }
 

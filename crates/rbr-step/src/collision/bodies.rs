@@ -28,7 +28,13 @@ impl StateHost for StateCallees<'_> {
     }
 
     fn sync_grid(&mut self, wall: u32, body: u32, vec_a: u32, vec_b: u32) -> u32 {
-        super::call_grid(self.host, self.sp, E37_WALL_SYNC, wall, &[body, vec_a, vec_b]).eax
+        // `CColGrid::SyncGrid`'s port, counted as its run. The binding declines nothing here that the
+        // port does not.
+        let esp = crate::enter(self.host, &mut self.mem, self.sp, &[body, vec_a, vec_b]);
+        match super::sync_grid_at(self.host, &mut self.mem, esp, wall, body, vec_a, vec_b) {
+            Some(eax) => eax,
+            None => super::call_grid(self.host, self.sp, E37_WALL_SYNC, wall, &[body, vec_a, vec_b]).eax,
+        }
     }
 }
 
@@ -75,18 +81,29 @@ pub(crate) fn cell_word(host: &dyn Host, mem: &Mem, at: u32) -> u32 {
 /// CBodyLink::Unlink (0x4e0020) and the `CLink::Unlink` twin (0x47d160): thiscall on the link; eax is the pointer the
 /// original read last (see `layout::unlink`). A cell's link is the held lists' while a step holds them.
 pub(super) fn body_link_unlink(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let held = on_cell_links(ctx.host, &ctx.mem, r.ecx, 0, |l| cell_links::unlink(l, r.ecx));
-    Ok(Return::void(held.unwrap_or_else(|| layout::unlink(&mut ctx.mem, r.ecx)), 0))
+    Ok(Return::void(unlink_at(ctx.host, &mut ctx.mem, r.ecx), 0))
+}
+
+/// `CLink::Unlink` (0x47d160) on the link, as the binding runs it: the pointer the original read last. A cell's
+/// link unlinks from the held lists while a step holds them.
+pub(crate) fn unlink_at(host: &dyn Host, mem: &mut Mem, link: u32) -> u32 {
+    on_cell_links(host, mem, link, 0, |l| cell_links::unlink(l, link)).unwrap_or_else(|| layout::unlink(mem, link))
 }
 
 /// cdecl `(link, cell)`: a body's cell link moved to `cell` (`layout::move_to_cell`), on the held lists while a step
 /// holds them; eax is the cell.
 pub(super) fn move_to_cell(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [link, cell, ..] = r.stack;
-    if on_cell_links(ctx.host, &ctx.mem, link, cell, |l| cell_links::move_to_cell(l, link, cell)).is_none() {
-        layout::move_to_cell(&mut ctx.mem, link, cell);
-    }
+    move_to_cell_at(ctx.host, &mut ctx.mem, link, cell);
     Ok(Return::void(cell, 0))
+}
+
+/// A body's cell link moved to `cell`, as the binding moves it: on the held lists while a step holds them, else
+/// the image's.
+pub(crate) fn move_to_cell_at(host: &dyn Host, mem: &mut Mem, link: u32, cell: u32) {
+    if on_cell_links(host, mem, link, cell, |l| cell_links::move_to_cell(l, link, cell)).is_none() {
+        layout::move_to_cell(mem, link, cell);
+    }
 }
 
 /// CCellGrid::LookupTwin (0x4e03b0): thiscall on the grid with `(x, y)`; eax is the point's link. The grid's header and
@@ -343,9 +360,14 @@ impl NotifyFilteredHost for Notify<'_> {
 /// CBodyLink::NotifyFiltered (0x4e0080): thiscall on the list head with the visitor, ret 4. Its callers (the bound
 /// detectors) do not read eax.
 pub(super) fn notify_filtered(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = Notify { host: ctx.host, sp: r.esp - 0x10 };
-    links::notify_filtered(&mut ctx.mem, r.ecx, r.stack[0], &mut calls);
+    notify_filtered_at(ctx.host, &mut ctx.mem, r.esp, r.ecx, r.stack[0]);
     Ok(Return::void(0, 4))
+}
+
+/// `CBodyLink::NotifyFiltered` entered at `esp` on the list head with the visitor, as the binding runs it.
+pub(crate) fn notify_filtered_at(host: &dyn Host, mem: &mut Mem, esp: u32, head: u32, visitor: u32) {
+    let mut calls = Notify { host, sp: esp - 0x10 };
+    links::notify_filtered(mem, head, visitor, &mut calls);
 }
 
 pub(crate) const BODY_VF11C: u32 = 0x4e1200;

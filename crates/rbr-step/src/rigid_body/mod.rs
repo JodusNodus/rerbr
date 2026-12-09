@@ -14,6 +14,7 @@ use std::cell::Ref;
 mod contact;
 mod force_pass;
 mod pose;
+pub(crate) use quats::{load_quat, store_quat};
 mod quats;
 mod slots;
 mod window;
@@ -22,6 +23,7 @@ use crate::engine_driveline::SIGNALS;
 use crate::entities::{EntityWalk, COPY16_WALK, STATE_EMIT};
 pub(crate) use contact::contact_vote_direct;
 use contact::{big_a, big_b, e43vf70, vf81x};
+pub(crate) use force_pass::e43vf64_at;
 use force_pass::{e43vf64, mounted_vf128, response_run};
 use pose::e43vf6c;
 use quats::{quat_mul, quat_norm};
@@ -114,7 +116,6 @@ const APPEND_CELL: u32 = 0x4ea980; // CCar::AppendA980 (thiscall: the cell; link
 const CELL_GRID: u32 = 0x8eb794; // the grid global `LookupTwin` reads
 pub(crate) const DRIVE: u32 = 0x1659184; // the drive global `SampleBig` reads
 pub(crate) const WALKER: u32 = 0x7cbb00; // the identity-node pointer global used by E43PairWalk
-const E36_COLLECT: u32 = 0x4f3950; // E36Collect (thiscall: the body; the list and count cells)
 const COLLECT_OBJECT: u32 = 0x7c7040; // the E36 object `BigB` collects on (its content is ecx)
 const RETIRE_A: u32 = 0x4e8fa0; // CBody::E34_RetireA (thiscall: the body)
 const DAMPING_EMIT: u32 = 0x52be70; // DampingCollision Emit (thiscall: the signal object; the event)

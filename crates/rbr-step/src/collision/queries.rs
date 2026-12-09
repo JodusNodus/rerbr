@@ -9,9 +9,7 @@ use rbr_physics::math::vec::{clear_vec4, Vec3, Vec4};
 use rbr_physics::mem::Mem;
 use rbr_physics::store::Raw;
 
-use super::{
-    Callees, BODY_GRID, E09_VEC4_CLEAR, E45_CELL_QUERY, ENTITY_VF118, NODE_OF, RAY_SEEDS, SAMPLE_INDEXED, SAMPLE_TABLE,
-};
+use super::{Callees, BODY_GRID, E09_VEC4_CLEAR, E45_CELL_QUERY, ENTITY_VF118, NODE_OF, SAMPLE_INDEXED, SAMPLE_TABLE};
 use crate::entities::Op;
 use crate::rigid_body::OPERATOR_NEW;
 use crate::stage::on_stage;
@@ -114,21 +112,25 @@ impl CollectHost for CollectCalls<'_> {
 /// thiscall on the E36 object (`ecx`) with `(body, list**, count*)`; eax is the 0 or 1 result.
 pub(super) fn collect(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [body, list_out, count_out, ..] = r.stack;
-    // The original's frame holds the collect's temporaries, and its callees run below it. The original's body esp:
-    // after `push ebp; and esp, -0x10; sub esp, 0xe4` and its three pushes (0x4f3950-0x4f3964).
-    let frame = ((r.esp - 4) & !0xF) - 0xF0;
-    let mut calls = CollectCalls { host: ctx.host, mem: ctx.mem.clone(), frame: collect_frame(frame) };
-    let eax = super::on_collision(ctx.host, &mut ctx.mem, |s| {
-        layout::entry::collect(s, frame, r.ecx, body, list_out, count_out, &mut calls)
-    });
+    let eax = collect_at(ctx.host, &mut ctx.mem, r.esp, r.ecx, body, list_out, count_out);
     Ok(Return::void(eax, 12))
 }
 
-/// E38RaySeeds (0x4f6550): thiscall on the ray object; eax is the object (its `E09Vec4::Clear` calls return it).
-pub(super) fn ray_seeds(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = RaySeedCalls { mem: ctx.mem.clone(), host: ctx.host, esp: r.esp };
-    let eax = super::on_grids(ctx.host, &mut ctx.mem, &[r.ecx], |s| layout::ray_seeds(&mut calls, s, r.ecx));
-    Ok(Return::void(eax, 0))
+/// `E36Collect` entered at `esp` with `(body, list**, count*)` on the world, as the binding runs it: the 0 or 1
+/// result. The original's frame holds the collect's temporaries, and its callees run below it (the original's
+/// body esp: after `push ebp; and esp, -0x10; sub esp, 0xe4` and its three pushes).
+pub(crate) fn collect_at(
+    host: &dyn Host,
+    mem: &mut Mem,
+    esp: u32,
+    world: u32,
+    body: u32,
+    list_out: u32,
+    count_out: u32,
+) -> u32 {
+    let frame = ((esp - 4) & !0xF) - 0xF0;
+    let mut calls = CollectCalls { host, mem: mem.clone(), frame: collect_frame(frame) };
+    super::on_collision(host, mem, |s| layout::entry::collect(s, frame, world, body, list_out, count_out, &mut calls))
 }
 
 /// `E38RaySeeds` on the ray object `ray` as a call makes it, counted as a run ([`Host::ran_direct`]), without the call's
@@ -157,37 +159,25 @@ pub(crate) fn ray_clear_at(host: &dyn Host, mem: &mut Mem, ray: u32) {
     layout::ray_clear(mem, ray);
 }
 
-/// `E38RaySeeds`' `E09Vec4::Clear` calls, at the runner's placement below its entry `esp`, run here there (the
-/// binding `vec4_clear` makes no call).
-struct RaySeedCalls<'a> {
-    mem: Mem,
-    host: &'a dyn Host,
-    esp: u32,
-}
-
-impl RayHost for RaySeedCalls<'_> {
-    fn vec4_clear(&mut self, at: u32) -> u32 {
-        let sp = (self.esp - 0x1000) & !0xf;
-        if sp != 0 {
-            clear_vec4().store(&mut self.mem, at);
-            return at;
-        }
-        self.host.call(E09_VEC4_CLEAR, at, &[]).eax
-    }
-}
-
 /// CColGrid::SyncGrid (0x4f7090): thiscall on the grid with three stack words (`a`, which the transform takes as its
 /// ecx, then `b` and `c`); eax is 1 when the grid has edges. The host's copy and transform scratch is below the call's
 /// frame, `count` vectors (at most 127).
 pub(super) fn grid_sync(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [a, b, c, ..] = r.stack;
-    let count = u32::from(ctx.mem.u8(r.ecx + 0x68d));
-    if count > 127 {
-        return Err(Decline::Unsupported("edge count above the scratch window"));
-    }
-    let scratch = r.esp - 0x800 - 16 * count;
-    let flag = layout::sync_grid(&mut Callees(ctx.host), &mut ctx.mem, r.ecx, a, b, c, scratch);
+    let flag = sync_grid_at(ctx.host, &mut ctx.mem, r.esp, r.ecx, a, b, c)
+        .ok_or(Decline::Unsupported("edge count above the scratch window"))?;
     Ok(Return::void(flag, 12))
+}
+
+/// `CColGrid::SyncGrid` entered at `esp` with `(a, b, c)`, as the binding runs it: 1 when the grid has edges.
+/// `None` where the binding declines (nothing changed on that path).
+pub(crate) fn sync_grid_at(host: &dyn Host, mem: &mut Mem, esp: u32, grid: u32, a: u32, b: u32, c: u32) -> Option<u32> {
+    let count = u32::from(mem.u8(grid + 0x68d));
+    if count > 127 {
+        return None;
+    }
+    let scratch = esp - 0x800 - 16 * count;
+    Some(layout::sync_grid(&mut Callees(host), mem, grid, a, b, c, scratch))
 }
 
 /// M_D760X (0x4fd760): thiscall on the grid with four stack words (the ray's start and end, the output record, and the
@@ -213,9 +203,21 @@ pub(crate) fn mesh_ray_query_in(
     layout::mesh_ray_query(&mut samples, mem, grid, start, end, out, list)
 }
 
+/// A material table sample (0x520240) direct on the held stage's table, counted as a run (the binding reads nothing
+/// of the stack but its arguments): `Some` per hit and per out-of-range surface index, `None` for a table with no
+/// slots (whose eax is the caller's), where the caller calls the host.
+pub(crate) fn sample_indexed_direct(host: &dyn Host, mem: &Mem, byte: u32, low: f32, high: f32) -> Option<u32> {
+    let found = on_stage(host, mem, |s| sample_indexed(s, SAMPLE_TABLE, byte as u8, low, high));
+    let eax = match found {
+        Indexed::Texel(texel) => Some(texel),
+        Indexed::OutOfRange => Some(0),
+        Indexed::NoTable => None,
+    };
+    eax.inspect(|_| host.ran_direct())
+}
+
 /// `M_D760X`'s material table samples (0x520240): direct on the held stage's table, counted as a run (NGP's sampling;
-/// the binding reads nothing of the stack but its arguments, and the ray reads none of the call's words), else
-/// through the host (a table with no slots, whose eax is the caller's).
+/// the ray reads none of the call's words), else through the host.
 struct Samples<'a> {
     mem: Mem,
     host: &'a dyn Host,
@@ -223,17 +225,8 @@ struct Samples<'a> {
 
 impl SampleHost for Samples<'_> {
     fn sample(&mut self, byte: u32, low: f32, high: f32) -> u32 {
-        let found = on_stage(self.host, &self.mem, |s| sample_indexed(s, SAMPLE_TABLE, byte as u8, low, high));
-        let eax = match found {
-            Indexed::Texel(texel) => Some(texel),
-            Indexed::OutOfRange => Some(0),
-            Indexed::NoTable => None,
-        };
-        if let Some(eax) = eax {
-            self.host.ran_direct();
-            return eax;
-        }
-        self.host.call(SAMPLE_INDEXED, SAMPLE_TABLE, &[byte, low.to_bits(), high.to_bits()]).eax
+        sample_indexed_direct(self.host, &self.mem, byte, low, high)
+            .unwrap_or_else(|| self.host.call(SAMPLE_INDEXED, SAMPLE_TABLE, &[byte, low.to_bits(), high.to_bits()]).eax)
     }
 }
 
@@ -242,7 +235,7 @@ impl SampleHost for Samples<'_> {
 pub(super) fn system_vf00(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [origin, end, out, ..] = r.stack;
     let frame = layout::system_frame(r.esp);
-    let mut calls = SystemCallsAt { host: ctx.host, frame };
+    let mut calls = SystemCallsAt { host: ctx.host, mem: ctx.mem.clone(), frame };
     let eax = layout::segment_query(&mut calls, &mut ctx.mem, r.ecx, origin, end, out, frame);
     Ok(Return::void(eax, 0xc))
 }
@@ -250,14 +243,18 @@ pub(super) fn system_vf00(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 /// The lookups of `CCollisionSystem::Vf00` through the host, each at its entry stack pointer in the frame.
 struct SystemCallsAt<'a> {
     host: &'a dyn Host,
+    mem: Mem,
     frame: layout::SystemFrame,
 }
 
 impl SampleHost for SystemCallsAt<'_> {
     fn sample(&mut self, byte: u32, low: f32, high: f32) -> u32 {
-        self.host
-            .call_at(self.frame.sample_sp, SAMPLE_INDEXED, SAMPLE_TABLE, &[byte, low.to_bits(), high.to_bits()])
-            .eax
+        // The table sample's port, counted as its run (the binding reads nothing of the call's words).
+        sample_indexed_direct(self.host, &self.mem, byte, low, high).unwrap_or_else(|| {
+            self.host
+                .call_at(self.frame.sample_sp, SAMPLE_INDEXED, SAMPLE_TABLE, &[byte, low.to_bits(), high.to_bits()])
+                .eax
+        })
     }
 }
 
@@ -342,19 +339,29 @@ pub(super) fn seg_test(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 /// anything. The query box is in the original's frame, 0x18 bytes below the entry esp.
 pub(super) fn segment_test(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [a, b, out, ..] = r.stack;
-    let eax = layout::segment_test(&mut ctx.mem, r.ecx, a, b, out, r.esp - 0x18);
+    let eax = segment_test_at(&mut ctx.mem, r.esp, r.ecx, a, b, out);
     Ok(Return::void(eax, 12))
+}
+
+/// `E39_SegTest70` entered at `esp` with `(a, b, out)` on the collider, as the binding runs it: the query box is
+/// at `esp - 0x18`.
+pub(crate) fn segment_test_at(mem: &mut Mem, esp: u32, host: u32, a: u32, b: u32, out: u32) -> u32 {
+    layout::segment_test(mem, host, a, b, out, esp - 0x18)
 }
 
 /// `E38Ops::M_EBC0`'s material table samples (0x520240), at its esp for them (0x8c below its entry).
 struct FaceQueryCalls<'a> {
     host: &'a dyn Host,
+    mem: Mem,
     sp: u32,
 }
 
 impl SampleHost for FaceQueryCalls<'_> {
     fn sample(&mut self, byte: u32, low: f32, high: f32) -> u32 {
-        self.host.call_at(self.sp, SAMPLE_INDEXED, SAMPLE_TABLE, &[byte, low.to_bits(), high.to_bits()]).eax
+        // The table sample's port, counted as its run (the binding reads nothing of the call's words).
+        sample_indexed_direct(self.host, &self.mem, byte, low, high).unwrap_or_else(|| {
+            self.host.call_at(self.sp, SAMPLE_INDEXED, SAMPLE_TABLE, &[byte, low.to_bits(), high.to_bits()]).eax
+        })
     }
 }
 
@@ -362,21 +369,36 @@ impl SampleHost for FaceQueryCalls<'_> {
 /// face tests (0x4fe2d0) run in Rust.
 pub(super) fn face_query(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [point, out, list, ..] = r.stack;
-    let mut calls = FaceQueryCalls { host: ctx.host, sp: r.esp - 0x8c };
-    let eax = layout::face_query(&mut calls, &mut ctx.mem, r.ecx, point, out, list);
+    let eax = face_query_at(ctx.host, &mut ctx.mem, r.esp, r.ecx, point, out, list);
     Ok(Return::void(eax, 12))
 }
 
-/// The calls of `E37GridOps::M6610`, holding its entry esp: the seeds go at `entry - 0x14`, the copies at
-/// `entry - 0x28`, as the port passed.
+/// `E38Ops::M_EBC0` entered at `esp` with `(point, out, list)` on the collider, as the binding runs it: 1 on a hit.
+pub(crate) fn face_query_at(
+    host: &dyn Host,
+    mem: &mut Mem,
+    esp: u32,
+    host_arg: u32,
+    point: u32,
+    out: u32,
+    list: u32,
+) -> u32 {
+    let mut calls = FaceQueryCalls { host, mem: mem.clone(), sp: esp - 0x8c };
+    layout::face_query(&mut calls, mem, host_arg, point, out, list)
+}
+
+/// The calls of `E37GridOps::M6610`, holding its entry esp: the seeds cleared where the binding stages them,
+/// the copies as matrix calls.
 struct GridOps<'a> {
     host: &'a dyn Host,
+    mem: Mem,
     entry: u32,
 }
 
 impl GridOpsHost for GridOps<'_> {
     fn ray_seeds(&mut self, grid: u32) {
-        self.host.call_at(self.entry - 0x14, RAY_SEEDS, grid, &[]);
+        // `E38RaySeeds`' port, whose binding reads nothing but its argument.
+        super::ray_seeds_at(self.host, &mut self.mem, grid);
     }
 
     fn copy_blocks_one_two(&mut self, a: u32, src: u32, o2: u32, dst: u32, n: u32) {
@@ -403,31 +425,37 @@ pub(super) fn grid_add_edge(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> 
 /// with one point (the asm's bounds loop would not end) and no grid with a source.
 pub(super) fn grid_ops_m6610(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [src, a, b, ..] = r.stack;
-    let host = ctx.host;
-    let eax = super::on_grids(host, &mut ctx.mem, &[r.ecx, src], |s| {
-        layout::copy_grid(&mut GridOps { host, entry: r.esp }, s, r.ecx, src, a, b)
-    })
-    .ok_or(Decline::Unsupported("a grid with one point, or none with a source"))?;
+    let eax = copy_grid_at(ctx.host, &mut ctx.mem, r.esp, r.ecx, src, a, b)
+        .ok_or(Decline::Unsupported("a grid with one point, or none with a source"))?;
     Ok(Return::void(eax, 12))
+}
+
+/// `E37GridOps::M6610` entered at `entry` with `(src, a, b)`, as the binding runs it: the grid, or `None` where the
+/// binding declines (nothing changed on that path). The seeds run here too ([`super::ray_seeds_at`]).
+pub(crate) fn copy_grid_at(
+    host: &dyn Host,
+    mem: &mut Mem,
+    entry: u32,
+    grid: u32,
+    src: u32,
+    a: u32,
+    b: u32,
+) -> Option<u32> {
+    let mut calls = GridOps { host, mem: mem.clone(), entry };
+    super::on_grids(host, mem, &[grid, src], |s| layout::copy_grid(&mut calls, s, grid, src, a, b))
 }
 
 /// `CColGrid::SampleA` on `grid` with `(index, t, out_1, out_2)`. Eax as the original leaves it: `out_1`, or 0 (the grid's
 /// data word) when the grid has no data.
-pub(super) fn sample_a_at(mem: &mut Mem, grid: u32, index: u32, t: f32, out_1: u32, out_2: u32) -> u32 {
+pub(crate) fn sample_a_at(mem: &mut Mem, grid: u32, index: u32, t: f32, out_1: u32, out_2: u32) -> u32 {
     let samples = layout::edge_sample(mem, grid, index as usize, t);
     store_samples(mem, grid, out_1, out_2, samples)
 }
 
 /// `CColGrid::SampleB` on `grid` with `(index, out_1, out_2)`. Eax as [`sample_a_at`]'s.
-pub(super) fn sample_b_at(mem: &mut Mem, grid: u32, index: u32, out_1: u32, out_2: u32) -> u32 {
+pub(crate) fn sample_b_at(mem: &mut Mem, grid: u32, index: u32, out_1: u32, out_2: u32) -> u32 {
     let samples = layout::vertex_sample(mem, grid, index as usize);
     store_samples(mem, grid, out_1, out_2, samples)
-}
-
-/// thiscall on the grid with `(index, t, out_1, out_2)`, ret 0x10: `CColGrid::SampleA` (0x4e0840).
-pub(super) fn grid_sample_a(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [index, t, out_1, out_2, ..] = r.stack;
-    Ok(Return::void(sample_a_at(&mut ctx.mem, r.ecx, index, f32::from_bits(t), out_1, out_2), 0x10))
 }
 
 /// The samples' stores of SampleA and SampleB; returns their eax.
@@ -439,10 +467,4 @@ fn store_samples(mem: &mut Mem, grid: u32, out_1: u32, out_2: u32, samples: (u32
     } else {
         out_1
     }
-}
-
-/// thiscall on the grid with `(index, out_1, out_2)`, ret 0xc: `CColGrid::SampleB` (0x4e0950).
-pub(super) fn grid_sample_b(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [index, out_1, out_2, ..] = r.stack;
-    Ok(Return::void(sample_b_at(&mut ctx.mem, r.ecx, index, out_1, out_2), 0xc))
 }
