@@ -12,7 +12,6 @@
 //! The stack is the image's, in `Mem`: a call with `sp == 0` runs its callee from `(esp - 0x1000) & !0xf` below the
 //! running binding's entry, as the bridge does, with the return address `CALL_RET` and the arguments written there.
 
-use leaves::LEAVES;
 use std::cell::{Cell, Ref, RefCell};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -23,14 +22,13 @@ use rbr_physics::mem::{Backend, Mem, PagesSnapshot};
 use rbr_physics::stage::typed::Stage;
 use rbr_physics::store::typed::Typed;
 
-use crate::{binding_slot, bound, Called, Ctx, Decline, Host, Regs, Return, STACK_ARGS};
+use crate::{Called, Host, Regs, Return, STACK_ARGS};
 
 mod compare;
 #[cfg(feature = "poison")]
 mod gate;
 mod heap;
 mod image;
-mod leaves;
 mod playback;
 mod stand_in;
 mod watch;
@@ -63,8 +61,6 @@ const EMIT_OFFSET: u32 = 0xc90;
 
 const CRT_COS: u32 = 0x53f3a0;
 const CRT_SIN: u32 = 0x53f3b0;
-const VECTOR_CTOR: u32 = 0x70c408;
-const VECTOR_DTOR: u32 = 0x70c4da;
 /// The executable's static `operator new` (`msvcprt:newop_s`); `operator new[]` tail-jumps here.
 const CRT_NEW_ARRAY: u32 = 0x70bf84;
 /// The matching scalar and array delete entries in the executable's CRT block.
@@ -72,25 +68,6 @@ pub(crate) const CRT_DELETE: u32 = 0x70c260;
 const CRT_DELETE_ARRAY: u32 = 0x70c27e;
 /// The import table slot of `QueryPerformanceCounter`.
 pub(crate) const QUERY_PERFORMANCE_COUNTER: u32 = 0x729190;
-
-/// The subsystems whose calls, made or taken, the runner runs in place: the entity walk, the wheel and its tyre,
-/// strut and VCU, collision and the rigid body. A call between two others (the physics core, the car body, the
-/// engine, NTweak, NGP) still writes its stack words.
-const IN_PLACE: [&str; 7] = ["entities", "wheel", "tyre", "spring_damper", "vcu", "collision", "rigid-body"];
-
-/// NGP's wrapper of `CScratch::Step` (`0x1005b660`): after it (or the wheel's direct call,
-/// [`Host::tyre_stepped`]), with [`Runner::keep_tyre_particles`], the term its `FillOutputs` (0x532f10) folded into the
-/// tyre-noise block's word 1 is kept for the host ([`Runner::take_tyre_terms`]), since the frame finish that clears the
-/// word does not run here.
-const TYRE_STEP: u32 = 0x1005_b660;
-
-/// [`Runner::stack_words`] of a binding not run through the host yet, and of one that never runs as a plain call (the
-/// tyre steps and the watched emits, whose runs the host keeps something of).
-const UNSEEN: u8 = u8::MAX - 1;
-const NOT_DIRECT: u8 = u8::MAX;
-
-/// The entries of [`Runner::slot_of`]'s cache.
-const SLOT_CACHE: usize = 1024;
 
 /// The term `CScratch::FillOutputs` (0x532f10, `rbr_physics::tyre::noise_signal`) folds into word 1 of the tyre-noise block
 /// of `scratch`, from the step it ended (`dt` its divisor, `Step`'s second word): `(tread depth + carcass radius - c -
@@ -141,37 +118,20 @@ pub struct Runner {
     /// Clones of `mem` for the runs' contexts and the host calls' argument writes, so a run takes one instead of
     /// cloning `mem` (and dropping the clone) each time ([`Runner::lend`]).
     spare: RefCell<Vec<Mem>>,
-    /// The binding slots of the addresses entered last, by a hash of the address: `(address, slot)`, the slot
-    /// `u32::MAX` for an address with no binding ([`Runner::slot_of`]).
-    slots: Box<[Cell<(u32, u32)>; SLOT_CACHE]>,
     /// Log a stop and answer zero instead of stopping.
     pub keep_going: bool,
     /// [`stand_in`] of the addresses entered with no binding.
     stand_ins: RefCell<HashMap<u32, Option<StandIn>>>,
     /// The runs entered ([`Host::entered`]).
     entered: Cell<u64>,
-    /// The running bindings (address and entry registers but the stack's), innermost last.
+    /// The running frames (address and entry registers but the stack's), innermost last.
     frames: RefCell<Vec<(u32, Registers)>>,
     /// Every stop met (with `keep_going`), with its count.
     pub stops: RefCell<BTreeMap<Stop, u64>>,
-    /// Bindings run at their own address, by their slot in [`bound`], and those run at another (NGP.dll's running
-    /// addresses), by that address ([`Runner::ran`]).
-    ran: Box<[Cell<u64>]>,
-    ran_moved: RefCell<BTreeMap<u32, u64>>,
-    /// When each stop was first met: the stops met before it, and the bindings run (all addresses) by then.
+    /// When each stop was first met: the stops met before it, and the runs by then.
     pub first_met: RefCell<BTreeMap<Stop, (usize, u64)>>,
     /// `QueryPerformanceCounter`'s count.
     ticks: Cell<u64>,
-    /// Whether each binding of [`bound`] is of an [`IN_PLACE`] subsystem, and whether the running one is.
-    in_place_slots: Box<[bool]>,
-    in_place_now: Cell<bool>,
-    /// The stack words each binding pops, the most seen through the host ([`UNSEEN`] before its first run there,
-    /// [`NOT_DIRECT`] for the bindings that always run through it).
-    stack_words: Box<[Cell<u8>]>,
-    /// Whether each binding of [`bound`] is a leaf ([`leaves::LEAVES`]).
-    leaf_slots: Box<[bool]>,
-    /// [`bound`], kept for the plain calls.
-    bound: &'static [&'static crate::Binding],
     /// Whether the tyre-particle payloads are kept (the live viewer's particles; off in every check).
     pub keep_tyre_particles: bool,
     /// Whether the steered wheels' adds to the steering torque sum are kept (`rbr-standalone --steer-breakdown`; off
@@ -234,27 +194,13 @@ impl Runner {
             heap,
             run_depth,
             spare: RefCell::default(),
-            slots: Box::new([const { Cell::new((u32::MAX, u32::MAX)) }; SLOT_CACHE]),
             keep_going,
             stand_ins: RefCell::default(),
             entered: Cell::new(0),
             frames: RefCell::default(),
             stops: RefCell::default(),
-            ran: bound().iter().map(|_| Cell::new(0)).collect(),
-            ran_moved: RefCell::default(),
             first_met: RefCell::default(),
             ticks: Cell::new(1 << 40),
-            in_place_slots: bound().iter().map(|b| IN_PLACE.contains(&b.subsystem)).collect(),
-            in_place_now: Cell::new(false),
-            stack_words: bound()
-                .iter()
-                .map(|b| {
-                    let host_only = b.addr == TYRE_STEP;
-                    Cell::new(if host_only { NOT_DIRECT } else { UNSEEN })
-                })
-                .collect(),
-            leaf_slots: bound().iter().map(|b| LEAVES.contains(&b.addr)).collect(),
-            bound: bound(),
             keep_tyre_particles: false,
             keep_steer_torques: false,
             steer_torques: RefCell::default(),
@@ -566,99 +512,22 @@ impl Runner {
 
     /// Runs the binding at `addr` from the entry registers `regs` (`regs.esp` its return address slot; `regs.stack`
     /// is read from there). A stop panics with [`Stopped`] unless `keep_going`.
-    pub fn enter(&self, addr: u32, regs: Regs) -> Return {
-        self.enter_with(addr, regs, self.lend())
-    }
-
-    /// [`Runner::enter`] with a clone of `mem` ([`Runner::lend`]) for the run's context.
-    #[inline(always)]
-    fn enter_with(&self, addr: u32, mut regs: Regs, mem: Mem) -> Return {
-        // The outermost run opens the NGP scope ([`step`] opens its own); the runs inside it see the same base.
+    /// Enters the stand-in at `addr` with `regs` (stack words read from `regs.esp + 4`). Stops if `addr` is unbound.
+    pub fn enter(&self, addr: u32, mut regs: Regs) -> Return {
         let _ngp = (self.run_depth.load(Ordering::Relaxed) == 0)
             .then(|| rbr_physics::ngp::layout::address::Scope::new(self.ngp_base));
         let _run = RunGuard::new(&self.run_depth);
         self.entered.set(self.entered.get() + 1);
         self.raw.u32s_into(regs.esp + 4, &mut regs.stack);
-        match self.slot_of(rbr_physics::ngp::layout::address::file_at(self.ngp_base, addr)) {
-            Some(slot) => self.run_bound(slot, addr, &regs, mem),
-            None => {
-                self.give_back(mem);
-                self.enter_unbound(addr, regs)
-            }
-        }
+        self.enter_unbound(addr, regs)
     }
 
-    /// [`binding_slot`] of `addr`, from the cache when the address was entered before.
-    #[inline]
-    fn slot_of(&self, addr: u32) -> Option<usize> {
-        let cell = &self.slots[((addr >> 4 ^ addr >> 13) as usize) % SLOT_CACHE];
-        let (at, slot) = cell.get();
-        if at != addr {
-            let slot = binding_slot(addr).map_or(u32::MAX, |s| s as u32);
-            cell.set((addr, slot));
-            return (slot != u32::MAX).then_some(slot as usize);
-        }
-        (slot != u32::MAX).then_some(slot as usize)
-    }
-
-    /// The running binding's address (0: the driver), the caller a stop names.
+    /// The running frame's address (0: the driver), the caller a stop names.
     fn caller(&self) -> u32 {
         self.frames.borrow().last().map_or(0, |f| f.0)
     }
 
-    /// [`Runner::enter`] of the binding in `slot` of [`bound`].
-    #[inline(always)]
-    fn run_bound(&self, slot: usize, addr: u32, regs: &Regs, mem: Mem) -> Return {
-        let b = bound()[slot];
-        let outer = self.in_place_now.replace(self.in_place_slots[slot]);
-        let r = self.with_frame(addr, regs, || {
-            let mut ctx = Ctx { mem, host: self.host() };
-            let r = (b.run)(&mut ctx, regs);
-            self.give_back(ctx.mem);
-            r
-        });
-        self.in_place_now.set(outer);
-        match r {
-            Ok(r) => {
-                self.ran_bound(slot, addr, regs);
-                self.learn_pop(slot, r.pop);
-                r
-            }
-            Err(Decline::Unsupported(why)) => self.stop(Stop::Declined { addr, caller: self.caller(), why }),
-            Err(Decline::NotBound) => self.stop(Stop::Unbound { addr, caller: self.caller() }),
-        }
-    }
-
-    /// The bookkeeping after the binding in `slot` ran at `addr`: its count, and the tyre step's term.
-    #[inline(always)]
-    fn ran_bound(&self, slot: usize, addr: u32, regs: &Regs) {
-        let b = bound()[slot];
-        if self.keep_tyre_particles && b.addr == TYRE_STEP {
-            self.tyre_stepped(regs.ecx, f32::from_bits(regs.stack[1]));
-        }
-        if b.addr == addr {
-            let ran = &self.ran[slot];
-            ran.set(ran.get() + 1);
-        } else {
-            *self.ran_moved.borrow_mut().entry(addr).or_default() += 1;
-        }
-    }
-
-    /// A binding's stack words, learned from what it pops at its runs through the host ([`Runner::stack_words`]).
-    #[cold]
-    fn learn_pop(&self, slot: usize, pop: u32) {
-        let words = &self.stack_words[slot];
-        if words.get() != NOT_DIRECT {
-            // A cdecl binding pops nothing, so the words it reads are learned as none: only a call that passes none
-            // runs it as a plain call.
-            let popped = (pop / 4).min(STACK_ARGS as u32) as u8;
-            if words.get() == UNSEEN || popped > words.get() {
-                words.set(popped);
-            }
-        }
-    }
-
-    /// The registers of a call at `sp` (0: below the running binding's frame) on `ecx`: the other registers are the
+    /// The registers of a call at `sp` (0: below the running frame) on `ecx`: the other registers are the
     /// caller's entry values.
     #[inline(always)]
     fn call_regs(&self, sp: u32, ecx: u32) -> Regs {
@@ -667,7 +536,7 @@ impl Runner {
         Regs { ecx, esp, ..outer }
     }
 
-    /// The host the bindings get.
+    /// The host the ports get.
     #[inline(always)]
     fn host(&self) -> &dyn Host {
         self
@@ -679,70 +548,12 @@ impl Runner {
         let regs = self.call_regs(sp, ecx);
         let mut mem = self.lend();
         write_call(&mut mem, regs.esp, args);
-        let r = self.enter_with(addr, regs, mem);
+        self.give_back(mem);
+        let r = self.enter(addr, regs);
         Called { eax: r.eax, st0: r.st0.unwrap_or(f64::NAN) }
     }
 
-    /// The plain call of `addr` at `sp` (None, nothing changed: the call goes through the host). The
-    /// binding gets `args` as its stack words, and nothing is read back from the stack or counted but
-    /// [`Host::entered`]. A leaf ([`leaves::LEAVES`]) of or from the [`IN_PLACE`] subsystems runs so when `args` are the
-    /// words it pops ([`Runner::stack_words`]), with nothing written: a caller that passes more may read them after it, or
-    /// call on with them as its next callee's (the pose step's parent-frame call leaves the arguments of 0x51b4c0,
-    /// `rigid_body/pose.rs`). Another binding (B1b) runs in its own frame (the callees it leaves the placement of run
-    /// below it, as through the host) as a run of its own subsystem ([`Runner::in_place_now`]): with `write`, after the
-    /// call's words are written as the host writes them, when `args` hold at least the words it pops (a cdecl callee
-    /// pops none); without, when they are exactly those words. The watched emits and the tyre steps never run so
-    /// ([`NOT_DIRECT`]).
-    #[inline(always)]
-    fn call_plain(&self, sp: u32, addr: u32, ecx: u32, args: &[u32], write: bool) -> Option<Called> {
-        let slot = self.slot_of(rbr_physics::ngp::layout::address::file_at(self.ngp_base, addr))?;
-        self.run_plain(slot, addr, self.call_regs(sp, ecx), args, write)
-    }
-
-    /// [`Host::call_in_place`]: [`Runner::run_bound`] as [`Host::call_at`] enters it, but the call's words.
-    #[inline(always)]
-    fn run_in_place(&self, sp: u32, addr: u32, ecx: u32, args: &[u32]) -> Option<Called> {
-        let slot = self.slot_of(rbr_physics::ngp::layout::address::file_at(self.ngp_base, addr))?;
-        let mut regs = self.call_regs(sp, ecx);
-        self.raw.u32s_into(regs.esp + 4, &mut regs.stack);
-        regs.stack[..args.len()].copy_from_slice(args);
-        Host::ran_direct(self);
-        let r = self.run_bound(slot, addr, &regs, self.lend());
-        Some(Called { eax: r.eax, st0: r.st0.unwrap_or(f64::NAN) })
-    }
-
-    /// [`Runner::call_plain`] of the binding in `slot` at `addr`, entered with `regs` but the stack words.
-    #[inline(always)]
-    fn run_plain(&self, slot: usize, addr: u32, mut regs: Regs, args: &[u32], write: bool) -> Option<Called> {
-        let words = usize::from(self.stack_words[slot].get());
-        if words != args.len() && !(write && words <= args.len()) {
-            return None;
-        }
-        regs.stack[..args.len()].copy_from_slice(args);
-        let run = self.bound[slot].run;
-        let mut ctx = Ctx { mem: self.lend(), host: self as &dyn Host };
-        let leaf = self.leaf_slots[slot] && (self.in_place_now.get() || self.in_place_slots[slot]);
-        let r = if leaf && words == args.len() {
-            run(&mut ctx, &regs)
-        } else {
-            if write {
-                write_call(&mut ctx.mem, regs.esp, args);
-            }
-            self.entered.set(self.entered.get() + 1);
-            let outer = self.in_place_now.replace(self.in_place_slots[slot]);
-            let r = self.with_frame(addr, &regs, || run(&mut ctx, &regs));
-            self.in_place_now.set(outer);
-            r
-        };
-        self.give_back(ctx.mem);
-        let r = r.ok()?;
-        if leaf && words == args.len() {
-            self.entered.set(self.entered.get() + 1);
-        }
-        Some(Called { eax: r.eax, st0: r.st0.unwrap_or(f64::NAN) })
-    }
-
-    /// [`Runner::enter`] of an address with no binding: its original's binding, or a stand-in.
+    /// [`Runner::enter`] of an address: its original's stand-in, or a stop.
     #[inline(never)]
     fn enter_unbound(&self, addr: u32, regs: Regs) -> Return {
         if let Some(exe) = rbr_physics::ngp::layout::address::original_for(addr) {
@@ -794,8 +605,6 @@ impl Runner {
             StandIn::Ret(pop) => Return::void(regs.eax, pop),
             StandIn::Sin => Return::float_with_eax(regs.eax, trig::x87_sin(angle), 0),
             StandIn::Cos => Return::float_with_eax(regs.eax, trig::x87_cos(angle), 0),
-            StandIn::VectorCtor => self.with_frame(addr, regs, || self.vector_ctor(regs.stack)),
-            StandIn::VectorDtor => self.with_frame(addr, regs, || self.vector_dtor(regs.stack)),
             StandIn::Counter => self.counter(regs.stack[0]),
             StandIn::Allocate => {
                 let ptr = self.heap.lock().unwrap_or_else(|p| p.into_inner()).allocate(regs.stack[0]);
@@ -809,28 +618,6 @@ impl Runner {
         Some(r)
     }
 
-    /// `eh vector constructor iterator(ptr, size, count, ctor, dtor)`, stdcall: `ctor` (thiscall) on each element in
-    /// order; eax is the count (0 for a count below 1).
-    fn vector_ctor(&self, [ptr, size, count, ctor, ..]: [u32; STACK_ARGS]) -> Return {
-        let n = (count as i32).max(0) as u32;
-        for i in 0..n {
-            self.host().call_direct(0, ctor, ptr.wrapping_add(i.wrapping_mul(size)), &[]);
-        }
-        Return::void(n, 0x14)
-    }
-
-    /// `eh vector destructor iterator(ptr, size, count, dtor)`, stdcall: `dtor` (thiscall) on each element from the
-    /// last; eax is the last call's (`size * count` without one).
-    fn vector_dtor(&self, [ptr, size, count, dtor, ..]: [u32; STACK_ARGS]) -> Return {
-        let mut eax = size.wrapping_mul(count);
-        let mut at = ptr.wrapping_add(eax);
-        for _ in 0..(count as i32).max(0) {
-            at = at.wrapping_sub(size);
-            eax = self.host().call_direct(0, dtor, at, &[]).eax;
-        }
-        Return::void(eax, 0x10)
-    }
-
     /// `QueryPerformanceCounter(out)`, stdcall: a counter that starts at 2^40 and goes up by
     /// 1000 a call (only the profiler reads it).
     fn counter(&self, out: u32) -> Return {
@@ -841,19 +628,9 @@ impl Runner {
         Return::void(1, 4)
     }
 
-    /// The bindings run so far (all addresses).
+    /// The runs entered so far.
     pub fn runs(&self) -> u64 {
-        self.ran.iter().map(Cell::get).sum::<u64>() + self.ran_moved.borrow().values().sum::<u64>()
-    }
-
-    /// Bindings run, by address.
-    pub fn ran(&self) -> BTreeMap<u32, u64> {
-        let mut out: BTreeMap<u32, u64> =
-            self.ran.iter().zip(bound()).filter(|(n, _)| n.get() != 0).map(|(n, b)| (b.addr, n.get())).collect();
-        for (&addr, &n) in self.ran_moved.borrow().iter() {
-            *out.entry(addr).or_default() += n;
-        }
-        out
+        self.entered.get()
     }
 
     /// Addresses of stand-in block bytes read by the pure code before a caller wrote them.
@@ -1034,14 +811,7 @@ impl Host for Runner {
 
     fn call_at(&self, sp: u32, addr: u32, ecx: u32, args: &[u32]) -> Called {
         assert!(args.len() <= STACK_ARGS, "host call {addr:#x}: too many arguments");
-        match self.call_plain(sp, addr, ecx, args, true) {
-            Some(called) => called,
-            None => self.call_host(sp, addr, ecx, args),
-        }
-    }
-
-    fn call_in_place(&self, sp: u32, addr: u32, ecx: u32, args: &[u32]) -> Option<Called> {
-        self.run_in_place(sp, addr, ecx, args)
+        self.call_host(sp, addr, ecx, args)
     }
 
     fn with_image(&self, run: &mut dyn FnMut(&mut Mem) -> Option<u32>) -> Option<u32> {
@@ -1050,13 +820,6 @@ impl Host for Runner {
 
     fn call_esp(&self, sp: u32) -> u32 {
         self.call_regs(sp, 0).esp
-    }
-
-    fn call_direct(&self, sp: u32, addr: u32, ecx: u32, args: &[u32]) -> Called {
-        match self.call_plain(sp, addr, ecx, args, false) {
-            Some(called) => called,
-            None => self.call_at(sp, addr, ecx, args),
-        }
     }
 }
 

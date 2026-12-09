@@ -3,10 +3,7 @@
 
 use rbr_physics::mem::Mem;
 
-use super::{
-    CRT_COS, CRT_DELETE, CRT_DELETE_ARRAY, CRT_NEW, CRT_NEW_ARRAY, CRT_SIN, QUERY_PERFORMANCE_COUNTER, VECTOR_CTOR,
-    VECTOR_DTOR,
-};
+use super::{CRT_COS, CRT_DELETE, CRT_DELETE_ARRAY, CRT_NEW, CRT_NEW_ARRAY, CRT_SIN, QUERY_PERFORMANCE_COUNTER};
 
 /// The exe's empty functions (`ret n`) the step and the boot's `CCar::UpdateA720` reach, by address, for an image
 /// without the exe's `.text` (`rbr-standalone --boot`): those a whole-stage run met, the drive's hook under
@@ -38,9 +35,6 @@ pub enum StandIn {
     /// The CRT sine and cosine wrappers, `fld [esp + 4]; fsin` (`fcos`); `ret`: `math::trig`'s model of the x87.
     Sin,
     Cos,
-    /// The CRT's `eh vector constructor iterator` and `eh vector destructor iterator`.
-    VectorCtor,
-    VectorDtor,
     /// `QueryPerformanceCounter` (through the import table).
     Counter,
     /// The executable's CRT `operator new` and its `new[]` jump, and NGP's `operator new`, modeled by the runner-only
@@ -80,8 +74,6 @@ fn by_address(mem: &Mem, addr: u32) -> Option<StandIn> {
         CRT_DELETE | CRT_DELETE_ARRAY => StandIn::Free,
         CRT_SIN => StandIn::Sin,
         CRT_COS => StandIn::Cos,
-        VECTOR_CTOR => StandIn::VectorCtor,
-        VECTOR_DTOR => StandIn::VectorDtor,
         _ if addr == mem.u32(QUERY_PERFORMANCE_COUNTER) => StandIn::Counter,
         _ if Some(addr) == rbr_physics::ngp::layout::address::at(rbr_physics::ngp::layout::address::OPERATOR_NEW) => {
             StandIn::Allocate
