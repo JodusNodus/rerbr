@@ -33,7 +33,6 @@ pub(crate) const PASSENGER_STEP: u32 = 0x523160;
 const MOUNTED_VF64: u32 = 0x521740;
 pub(crate) const MOUNTED_VF6C: u32 = 0x521d90;
 const WORLD_COMPOSE: u32 = 0x4e6950; // CCar::WorldCompose (thiscall: the car; point, out)
-const UNLINK: u32 = 0x47d160;
 /// The temporaries the walk's point takes, below the entry's return slot (as `rigid_body`'s).
 const TEMPS: u32 = 0x100;
 

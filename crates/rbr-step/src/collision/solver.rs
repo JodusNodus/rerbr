@@ -77,13 +77,23 @@ pub(crate) fn apply_impulse_at(host: &dyn Host, mem: &mut Mem, esp: u32, event: 
 
 /// E38_004FB7F0 (0x4fb7f0): thiscall on the solver; eax is the contact-row count as the asm last read it.
 pub(super) fn clear_contact_rows(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(on_collision(ctx.host, &mut ctx.mem, |s| layout::clear_contact_rows(s, r.ecx)), 0))
+    Ok(Return::void(clear_contact_rows_at(ctx.host, &mut ctx.mem, r.ecx), 0))
+}
+
+/// `E38_004FB7F0` on the solver, as the binding runs it: the contact-row count.
+pub(crate) fn clear_contact_rows_at(host: &dyn Host, mem: &mut Mem, solver: u32) -> u32 {
+    on_collision(host, mem, |s| layout::clear_contact_rows(s, solver))
 }
 
 /// E38_004FBC20 (0x4fbc20): thiscall on the solver; eax is a callee's residue, which the caller does not read.
 pub(super) fn refresh_events(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    layout::refresh_events(&mut Callees(ctx.host), &mut ctx.mem, r.ecx);
+    refresh_events_at(ctx.host, &mut ctx.mem, r.ecx);
     Ok(Return::void(0, 0))
+}
+
+/// `E38_004FBC20` on the solver, as the binding runs it.
+pub(crate) fn refresh_events_at(host: &dyn Host, mem: &mut Mem, solver: u32) {
+    layout::refresh_events(&mut Callees(host), mem, solver);
 }
 
 /// E38_004FBCA0 (0x4fbca0): thiscall on the solver; eax is its event count.
@@ -101,17 +111,27 @@ pub(super) fn drain_events(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 
 /// E38_004FC590X (0x4fc590): thiscall on the solver; eax is the offset-row count as the asm last read it.
 pub(super) fn correct_penetrations(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls =
-        PenetrationCalls { host: ctx.host, mem: ctx.mem.clone(), frame: ((r.esp - 4) & !0xF) - 0x80 };
-    let eax = on_collision(ctx.host, &mut ctx.mem, |s| layout::correct_penetrations(&mut calls, s, r.ecx));
+    let eax = correct_penetrations_at(ctx.host, &mut ctx.mem, r.esp, r.ecx);
     Ok(Return::void(eax, 0))
+}
+
+/// `E38_004FC590X` entered at `esp` on the solver, as the binding runs it: the offset-row count.
+pub(crate) fn correct_penetrations_at(host: &dyn Host, mem: &mut Mem, esp: u32, solver: u32) -> u32 {
+    let mut calls =
+        PenetrationCalls { host, mem: mem.clone(), frame: ((esp - 4) & !0xF) - 0x80, entry: esp };
+    on_collision(host, mem, |s| layout::correct_penetrations(&mut calls, s, solver))
 }
 
 /// E38_004FCA20 (0x4fca20): thiscall on the solver; eax is a callee's residue, which no caller reads.
 pub(super) fn solve_due_events(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = DueEventCalls { host: ctx.host, mem: ctx.mem.clone(), esp: r.esp };
-    on_collision(ctx.host, &mut ctx.mem, |s| layout::solve_due_events(&mut calls, s, r.ecx));
+    solve_due_events_at(ctx.host, &mut ctx.mem, r.esp, r.ecx);
     Ok(Return::void(0, 0))
+}
+
+/// `E38_004FCA20` entered at `esp` on the solver, as the binding runs it.
+pub(crate) fn solve_due_events_at(host: &dyn Host, mem: &mut Mem, esp: u32, solver: u32) {
+    let mut calls = DueEventCalls { host, mem: mem.clone(), esp };
+    on_collision(host, mem, |s| layout::solve_due_events(&mut calls, s, solver));
 }
 
 pub(super) const E37_PLANE_DIFF: u32 = 0x4f40f0;
@@ -139,11 +159,13 @@ impl SolverHost for Callees<'_> {
 
 /// E38_004FC590X's calls at the original's stack pointers. `frame` is its esp after the prologue (`push ebp`, the
 /// 16-byte alignment, 0x74 bytes of locals, then `ebx`, `esi`, `edi`): the slot 0x13c and offset-row calls enter just
-/// below it, the contact rows below their three pushed words.
+/// below it, the contact rows below their three pushed words. `entry` is the pass's entry esp, which places the
+/// nested `M_C1A0` as the original's frame stack did.
 struct PenetrationCalls<'a> {
     host: &'a dyn Host,
     mem: Mem,
     frame: u32,
+    entry: u32,
 }
 
 impl SolverHost for PenetrationCalls<'_> {
@@ -166,8 +188,10 @@ impl SolverHost for PenetrationCalls<'_> {
     }
 
     fn solve_event(&mut self, solver: u32, event: u32) {
-        // `E38Ops::M_C1A0`'s port, counted as its run.
-        let esp = crate::enter(self.host, &mut self.mem, 0, &[event]);
+        // `E38Ops::M_C1A0`'s port, counted as its run. `esp` is where the original's frame stack placed the
+        // call: below the pass's entry esp, as the binding's call did.
+        let esp = (self.entry - 0x1000) & !0xf;
+        crate::enter(self.host, &mut self.mem, esp, &[event]);
         let _ = solver;
         super::solve_event_at(self.host, &mut self.mem, esp, event);
     }

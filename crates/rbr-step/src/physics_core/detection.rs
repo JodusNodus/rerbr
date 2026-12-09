@@ -479,15 +479,27 @@ impl CollisionRunHost for Passes<'_> {
 
 impl CollideHost for Passes<'_> {
     fn chan_enter(&mut self, sp: u32, chan: u32, sample: u32, name: u32) {
-        self.host.call_at(sp, 0x528880, chan, &[sample, name, 0]);
+        // `E46ProfChan::Enter`'s port, counted as its run. The call's words stay, as the call left them.
+        let esp = crate::enter(self.host, &mut self.mem, sp, &[sample, name, 0]);
+        let _ = esp;
+        let mut timer = super::step_forward::Timer { host: self.host, mem: self.mem.clone() };
+        layout::prof_chan_enter(&mut timer, &mut self.mem, chan, sample, name, 0);
     }
 
     fn prof_exit(&mut self, sp: u32, chan: u32) {
-        self.host.call_at(sp, 0x528690, chan, &[]);
+        // `ProfExit`'s port, counted as its run. The call's return slot stays, as the call left it.
+        let esp = crate::enter(self.host, &mut self.mem, sp, &[]);
+        let _ = esp;
+        let mut timer = super::step_forward::Timer { host: self.host, mem: self.mem.clone() };
+        layout::prof_exit(&mut timer, &mut self.mem, chan, sp - 8);
     }
 
     fn run_collision_detectors(&mut self, physics: u32, word: u32) {
-        self.host.call_at(self.collide_stack().worker_sp(), 0x526a70, physics, &[word]);
+        // `CPhysics::Work6a70`'s port, counted as its run. The call's words stay, as the call left them.
+        let sp = self.collide_stack().worker_sp();
+        crate::enter(self.host, &mut self.mem, sp, &[word]);
+        let mut ctx = Ctx { mem: self.mem.clone(), host: self.host };
+        run_collision_detectors_at(&mut ctx, sp, physics, word);
     }
 
     fn telemetry_events(&mut self, receiver: u32, events: u32) {
@@ -501,19 +513,35 @@ impl CollideHost for Passes<'_> {
     }
 
     fn solver_sweep_events(&mut self, solver: u32) {
-        self.host.call_at(self.collide_stack().call_sp(), 0x4fbc20, solver, &[]);
+        // `E38_004FBC20`'s port, counted as its run. The call's return slot stays, as the call left it.
+        let sp = self.collide_stack().call_sp();
+        crate::enter(self.host, &mut self.mem, sp, &[]);
+        crate::collision::refresh_events_at(self.host, &mut self.mem, solver);
     }
 
     fn solver_fraction(&mut self, solver: u32) -> f64 {
-        self.host.call_at(self.collide_stack().call_sp(), 0x4fc500, solver, &[]).st0
+        // `E38_004FC500`'s port, a leaf binding: counted as its run. The fallback is the binding, which
+        // declines where the port does.
+        match rbr_physics::collision::layout::min_contact_time(&mut self.mem, solver) {
+            Some(fraction) => {
+                self.host.ran_direct();
+                f64::from(fraction)
+            }
+            None => self.host.call_at(self.collide_stack().call_sp(), 0x4fc500, solver, &[]).st0,
+        }
     }
 
     fn solver_hit_count(&mut self, solver: u32) -> u32 {
-        self.host.call_at(self.collide_stack().call_sp(), 0x4fbca0, solver, &[]).eax
+        // `E38_004FBCA0`'s port, a leaf binding: counted as its run.
+        self.host.ran_direct();
+        rbr_physics::collision::layout::event_count(&self.mem, solver)
     }
 
     fn solver_pass(&mut self, solver: u32) {
-        self.host.call_at(self.collide_stack().call_sp(), 0x4fca20, solver, &[]);
+        // `E38_004FCA20`'s port, counted as its run.
+        let sp = self.collide_stack().call_sp();
+        crate::enter(self.host, &mut self.mem, sp, &[]);
+        crate::collision::solve_due_events_at(self.host, &mut self.mem, sp, solver);
     }
 
     fn solver_post(&mut self, target: u32, solver: u32) {
@@ -521,11 +549,18 @@ impl CollideHost for Passes<'_> {
     }
 
     fn advance_contact_bodies(&mut self, physics: u32, fraction: f32) {
-        self.host.call_at(self.collide_stack().worker_sp(), 0x525640, physics, &[fraction.to_bits()]);
+        // `CPhysics::Work5640`'s port (it never reads its float argument), counted as its run. The call's
+        // words stay, as the call left them.
+        let sp = self.collide_stack().worker_sp();
+        crate::enter(self.host, &mut self.mem, sp, &[fraction.to_bits()]);
+        super::step_forward::advance_bodies_at(self.host, &mut self.mem, physics, sp);
     }
 
     fn advance_contact_bodies_remainder(&mut self, physics: u32, window: f32) {
-        self.host.call_at(self.collide_stack().worker_sp(), 0x525760, physics, &[window.to_bits()]);
+        // `CPhysics::Work5760`'s port, counted as its run.
+        let sp = self.collide_stack().worker_sp();
+        crate::enter(self.host, &mut self.mem, sp, &[window.to_bits()]);
+        super::step_forward::advance_bodies_remainder_at(self.host, &mut self.mem, physics, window, sp);
     }
 
     fn init_pass(&mut self, sp: u32, target: u32, node: u32) {
@@ -601,24 +636,39 @@ pub(super) fn l1_collision_vf04(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decli
 
 /// thiscall `()`: `CPhysics::PenCheck`.
 pub(super) fn penetration_check(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = Passes::new(ctx, r.esp);
-    layout::penetration_check(&mut ctx.mem, &mut calls, r.ecx);
+    penetration_check_at(ctx, r.esp, r.ecx);
     Ok(Return::void(0, 0))
+}
+
+/// `CPhysics::PenCheck` entered at `entry` on the physics, as the binding runs it.
+pub(crate) fn penetration_check_at(ctx: &mut Ctx, entry: u32, physics: u32) {
+    let mut calls = Passes::new(ctx, entry);
+    layout::penetration_check(&mut ctx.mem, &mut calls, physics);
 }
 
 /// thiscall `(window)`: `CPhysics::CollideWork`, the pass count (eax).
 pub(super) fn collide_window(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = Passes::new(ctx, r.esp);
     let window = f32::from_bits(r.stack[0]);
-    let passes = super::on_core(ctx, |core| layout::collide_window(core, &mut calls, r.ecx, window, r.esp));
+    let passes = collide_window_at(ctx, r.esp, r.ecx, window);
     Ok(Return::void(passes, 4))
+}
+
+/// `CPhysics::CollideWork` entered at `entry` on the physics with `window`, as the binding runs it.
+pub(crate) fn collide_window_at(ctx: &mut Ctx, entry: u32, physics: u32, window: f32) -> u32 {
+    let mut calls = Passes::new(ctx, entry);
+    super::on_core(ctx, |core| layout::collide_window(core, &mut calls, physics, window, entry))
 }
 
 /// thiscall `(word)`: `CPhysics::Work6a70`.
 pub(super) fn run_collision_detectors(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = Passes::new(ctx, r.esp);
-    layout::run_collision_detectors(&mut ctx.mem, &mut calls, r.ecx, r.stack[0]);
+    run_collision_detectors_at(ctx, r.esp, r.ecx, r.stack[0]);
     Ok(Return::void(0, 4))
+}
+
+/// `CPhysics::Work6a70` entered at `entry` on the physics with `word`, as the binding runs it.
+pub(crate) fn run_collision_detectors_at(ctx: &mut Ctx, entry: u32, physics: u32, word: u32) {
+    let mut calls = Passes::new(ctx, entry);
+    layout::run_collision_detectors(&mut ctx.mem, &mut calls, physics, word);
 }
 
 /// The constructor's calls, at their entry stack pointers: `E38RaySeeds` below the saved esi, the copies below the
