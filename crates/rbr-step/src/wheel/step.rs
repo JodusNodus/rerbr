@@ -1,6 +1,7 @@
 //! The wheel's step (`E51Wheel::M3DD30`) and the calls around it: the pose refresh, the ground probe, `CWheel::Vf28`'s
 //! finish and the strut update.
 
+use rbr_physics::car_body::transform::{self as car_transform, FrameCompose};
 use rbr_physics::car_body::{accessors::signed_force, layout as car_layout, store::CarStore};
 use rbr_physics::engine_driveline::layout::{self as drive_layout, DriveView};
 use rbr_physics::math::vec::{Vec3, Vec4};
@@ -14,8 +15,7 @@ use rbr_physics::wheel::layout::{
 };
 
 use super::{
-    call_wheel, on_wheel_store, on_wheels, set_dirty_held, Init, Libm, Walk, M3B900, M3D520, SCRATCH_BELOW_ESP,
-    UNK9900,
+    call_wheel, on_wheel_store, on_wheels, set_dirty_held, Init, Libm, Walk, M3B900, SCRATCH_BELOW_ESP, UNK9900,
 };
 use crate::car_body::on_held_car;
 use crate::collision::{RAY_CLEAR, RAY_SEEDS};
@@ -61,17 +61,6 @@ impl layout::RefreshCalls for Refresh<'_> {
         let target = self.mem.u32(self.mem.u32(wheel) + 0x40);
         call_wheel(self.host, wheel, 0, target, wheel, &[]).eax
     }
-}
-
-/// `E51Wheel::M3D520` (0x53d520), `ret 8`: the ground probe (name ours). Its scratch is the frame of the body's
-/// prologue (`S`, see `layout::PROBE_PROLOGUE`), and its callees run below it.
-pub(super) fn ground_probe(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [out, normal, ..] = r.stack;
-    let frame = ((r.esp - 4) & !0xF) - layout::PROBE_PROLOGUE;
-    let tuning = super::probe_tuning(ctx);
-    let mut calls = Ground { mem: ctx.mem.clone(), host: ctx.host, sp: frame - 0x20, tuning: tuning.wheel };
-    let eax = on_wheels(ctx, |m| layout::ground_probe(m, &mut calls, r.ecx, frame, out, normal, tuning));
-    Ok(Return::void(eax, 8))
 }
 
 /// The original callees of the ground probe. `sp` is the first callee's return slot, below the probe's scratch;
@@ -236,10 +225,18 @@ impl Step<'_> {
     fn on(&self, sp: u32, addr: u32, ecx: u32, args: &[u32]) -> u32 {
         self.host.call_at(sp, addr, ecx, args).eax
     }
+}
 
-    /// The wheel's own callee at `addr` on the step's wheel `this` ([`call_wheel`]).
-    fn wheel(&self, sp: u32, addr: u32, this: u32, args: &[u32]) -> u32 {
-        call_wheel(self.host, this, sp, addr, this, args).eax
+/// The car's frame compose for the wheel's world compose: `ComposeA` on the entity through the host, as
+/// `car_body`'s [`car_calls`](crate::car_body::car_calls) runs it (the compose writes all four lanes of the out).
+struct Compose<'a> {
+    host: &'a dyn Host,
+}
+
+impl FrameCompose for Compose<'_> {
+    fn compose_frames(&mut self, entity: u32, a: u32, t: u32, out: u32) -> u32 {
+        crate::entities::op(self.host, 0, entity, Op::ComposeA { src: a, o2: t, out });
+        out
     }
 }
 
@@ -266,9 +263,16 @@ impl layout::StepCalls for Step<'_> {
     }
 
     fn ground_probe(&mut self, this: u32) -> layout::GroundProbeOut {
+        self.host.ran_direct();
         let f = self.scratch;
         let (out, normal) = (f + 0x130, f + 0x140);
-        let hit = self.wheel(f - 0xC, M3D520, this, &[out, normal]);
+        // The probe's frame below this call's words, as the binding's entry computes it.
+        let frame = ((f - 0xC - 4) & !0xF) - layout::PROBE_PROLOGUE;
+        let tuning = super::probe_tuning_mem(&self.mem);
+        let mut calls =
+            Ground { mem: self.mem.clone(), host: self.host, sp: frame - 0x20, tuning: tuning.wheel };
+        let (mem, host) = (&mut self.mem, self.host);
+        let hit = on_wheel_store(host, mem, |m| layout::ground_probe(m, &mut calls, this, frame, out, normal, tuning));
         layout::GroundProbeOut { hit, point: Vec4::load(&self.mem, out), normal: Vec4::load(&self.mem, normal) }
     }
 
@@ -289,9 +293,11 @@ impl layout::StepCalls for Step<'_> {
     }
 
     fn world_compose(&mut self, car: u32, this: u32) -> Vec4 {
+        self.host.ran_direct();
         let f = self.scratch;
         let (a, b) = (this + HUB_POSITION, f + 0x80);
-        self.on(f - 0xC, 0x4E6950, car, &[a, b]);
+        let mut compose = Compose { host: self.host };
+        car_transform::world_compose(&mut compose, &self.mem, car, a, b);
         Vec4::load(&self.mem, b)
     }
 

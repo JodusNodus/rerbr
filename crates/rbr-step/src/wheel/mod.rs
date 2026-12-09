@@ -30,17 +30,15 @@ mod tuning;
 use crate::entities::Op;
 use crate::runner::TYRE_PARTICLES_EMIT;
 pub use step::wheel_step;
-use step::{finish, ground_probe, refresh, update_strut};
-pub(crate) use tuning::{probe_tuning, step_slip, tag_blend, wheel_tuning};
+use step::{finish, refresh, update_strut};
+pub(crate) use tuning::{probe_tuning_mem, step_slip, tag_blend};
 
 pub const E43VF5C: u32 = 0x539a90; // CWheel::E43Vf5C: the car's slots 28 and 29, then the clears
 pub const E43VF58: u32 = 0x539a20; // CWheel::E43Vf58 (Hook): the wheel's slot 96, in its profiler scope
 pub const COPY_CF30: u32 = 0x53cf30; // E51Wheel::CopyCF30: the CDef copies, with sin and cos of the angle
 pub const UNK9660: u32 = 0x539660; // CWheel::Unk9660: the phase pick of this+0x5ac, written to the caller's p
-pub const UNK96E0: u32 = 0x5396e0; // CWheel::Unk96e0: the two table lerps of the tyre block, from the pick
 pub const M3D1C0: u32 = 0x53d1c0; // E51Wheel::M3D1C0: operator new(0x1420), then the sub-object's constructor
 pub const M3B5B0: u32 = 0x53b5b0; // E51Wheel::M3B5B0: CSolid::Vf40 on the wheel, then a tail jump to the embedded object's slot 17
-pub const M3D520: u32 = 0x53d520; // E51Wheel::M3D520: the ground probe (three ray casts, then the blend)
 pub const VF28: u32 = 0x53f230; // CWheel::Vf28: the finish of the step (reset, tyre tail, Step77, the emits, M3B880)
 /// E51Wheel::M3DD30 (the slot-96 step, vtable 0x180).
 pub const M3DD30: u32 = 0x53dd30;
@@ -61,12 +59,10 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("wheel", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 17] = [
-    bind(M3D520, "E51Wheel::M3D520", ground_probe),
+pub static BINDINGS: [Binding; 15] = [
     bind(E43VF5C, "CWheel::E43Vf5C", forward_to_car_and_clear),
     bind(E43VF58, "CWheel::E43Vf58", hook),
     bind(COPY_CF30, "E51Wheel::CopyCF30", copy_cf30),
-    bind(UNK96E0, "CWheel::Unk96e0", table_lerp_pair),
     bind(M3B5B0, "E51Wheel::M3B5B0", embedded_dispatch),
     bind(M3D1C0, "E51Wheel::M3D1C0", new_sub_object),
     bind(M3DD30, "E51Wheel::M3DD30", wheel_step),
@@ -257,16 +253,6 @@ impl SubBlockInit for Init<'_> {
     fn init_sub_block(&mut self, block: u32) {
         crate::car_body::init_sub_block(self.host, &mut self.mem, block);
     }
-}
-
-/// `Unk96e0` (thiscall, plain `ret`) (name ours). Its local is the free stack below the return address (as `Unk97a0`'s
-/// payload). The eax it returns is the tyre block pointer, which the asm leaves there.
-fn table_lerp_pair(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut init = Init { host: ctx.host, mem: ctx.mem.clone() };
-    let tuning = wheel_tuning(ctx);
-    let li = r.esp.wrapping_sub(0x10);
-    let block = on_wheels(ctx, |m| layout::table_lerp_pair(&mut init, m, r.ecx, li, tuning));
-    Ok(Return::void(block, 0))
 }
 
 /// `M3B5B0`'s scratch: below the return address, as the rigid-body bindings use it for `E46Mat::Mul`'s operands.
