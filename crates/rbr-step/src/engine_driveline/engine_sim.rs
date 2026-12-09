@@ -51,8 +51,11 @@ struct Sim8890Calls<'a> {
 
 impl engine::CarWalkHost for Sim8890Calls<'_> {
     fn walk_object(&mut self, car: u32) -> u32 {
+        // The car's slot 12 (`[[car] + 0x30]`): the identity getter (`E43PairWalk::MFc00`, 0x519c00).
         let slot12 = self.mem.u32(self.mem.u32(car) + 4 * 12);
-        crate::call_or_trivial(self.host, 0, slot12, car, &[])
+        assert_eq!(slot12, crate::entities::NODE_OF, "walk_object: slot 12 is not the identity getter");
+        self.host.ran_direct();
+        car
     }
 
     /// `a` is the car's velocity (`Sim8E20`'s radiator airflow): `MB560` copies it on the solids' store.

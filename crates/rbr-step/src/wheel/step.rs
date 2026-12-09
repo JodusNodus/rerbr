@@ -347,10 +347,11 @@ impl layout::StepCalls for Step<'_> {
     }
 
     fn car_slot(&mut self, car: u32) -> u32 {
-        // `call [[car] + 0x30]`: the trivial getter, a `ret` that leaves the walk's arguments on the stack.
-        let vtable = self.mem.u32(car);
-        let slot = self.mem.u32(vtable + 0x30);
-        crate::call_or_trivial(self.host, self.scratch - 8, slot, car, &[])
+        // The car's slot 12 (`[[car] + 0x30]`): the identity getter (`E43PairWalk::MFc00`, 0x519c00).
+        let slot = self.mem.u32(self.mem.u32(car) + 0x30);
+        assert_eq!(slot, crate::entities::NODE_OF, "car_slot: slot 12 is not the identity getter");
+        self.host.ran_direct();
+        car
     }
 
     fn pair_walk(&mut self, walker: u32, a: Vec4, b: u32) -> Vec4 {
