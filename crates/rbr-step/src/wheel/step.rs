@@ -123,7 +123,9 @@ impl layout::GroundCalls for Ground<'_> {
     }
 
     fn query_box_faces(&mut self, object: u32, a: u32, b: u32) {
-        self.call(0x4FF170, object, &[a, b, 0]);
+        self.host.ran_direct();
+        // The query box below the call's words, as the binding stages it.
+        rbr_physics::collision::mesh::seg_test(&mut self.mem, object, a, b, 0, self.sp - 0x18);
     }
 
     // The CRT's vector constructor and destructor iterators (the runner's stand-ins, `Runner::vector_ctor`) run here
@@ -188,7 +190,8 @@ impl layout::GroundCalls for Ground<'_> {
     }
 
     fn load_binary(&mut self, to: u32, data: u32) {
-        self.call(0x4F3D20, to, &[data]);
+        self.host.ran_direct();
+        rbr_physics::car_body::tweak::load_binary(&mut self.mem, to, data);
     }
 }
 
