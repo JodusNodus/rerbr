@@ -226,10 +226,7 @@ pub fn dash_state(runner: &Runner) -> DashState {
     let engine = engine_at(car);
     let dash = |mem: &mut Mem, held: Option<&Typed>| -> DashState {
         let p_at = drive_line_position_at(car);
-        let parameter = held
-            .and_then(|t| t.solids.read(p_at))
-            .map(f32::from_bits)
-            .unwrap_or_else(|| mem.f32(p_at));
+        let parameter = held.and_then(|t| t.solids.read(p_at)).map(f32::from_bits).unwrap_or_else(|| mem.f32(p_at));
         let (brakes, battery) = sensor_brakes_and_battery(mem, car);
         let motion = car_motion(&car_view(mem, held), car);
         let (water, gate, boost, runs) = match held.filter(|t| t.car.engine.is(engine)) {
@@ -275,9 +272,8 @@ pub fn trace_state(runner: &Runner, car_bytes: &[u8]) -> TraceState {
     use rbr_physics::car_body::store::CarStore;
     let mut mem = runner.unheld_image().clone();
     let car = mem.u32(CAR_PTR);
-    let max_torque = runner
-        .with_held(|t| car_view(&mut mem, Some(t)).max_ff_torque(car))
-        .unwrap_or_else(|| mem.max_ff_torque(car));
+    let max_torque =
+        runner.with_held(|t| car_view(&mut mem, Some(t)).max_ff_torque(car)).unwrap_or_else(|| mem.max_ff_torque(car));
     use crate::read::picture_steering_force;
     let sound = sound_record(runner, ([[0; rbr_recording::sound::DAMPER_WORDS]; 4], [0.0; 4]));
     let gear = fmod_block(runner).gear as u32;

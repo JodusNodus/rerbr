@@ -35,10 +35,7 @@ pub(crate) fn held_or<T>(
 
 /// A `CarView` over `mem` with the held car, wheels, definitions, core and solids where `held` holds them: every
 /// `CarStore` word reads the held state, else `mem`.
-pub(crate) fn car_view<'a>(
-    mem: &'a mut Mem,
-    held: Option<&'a Typed>,
-) -> rbr_physics::car_body::layout::CarView<'a> {
+pub(crate) fn car_view<'a>(mem: &'a mut Mem, held: Option<&'a Typed>) -> rbr_physics::car_body::layout::CarView<'a> {
     rbr_physics::car_body::layout::CarView::new(mem, held.map(|t| &t.car.own), held.map(|t| &t.car.wheels))
         .with_defs(held.map(|t| &t.defs))
         .with_core(held.map(|t| &t.core))
@@ -46,15 +43,10 @@ pub(crate) fn car_view<'a>(
 }
 
 /// The tyre frame of the scratch at `scratch`: the held tyre's where held, else the image's.
-pub(crate) fn tyre_frame(
-    mem: &Mem,
-    held: Option<&Typed>,
-    scratch: u32,
-) -> rbr_physics::tyre::layout::Frame {
-    held
-        .and_then(|t| {
-            let tyres = t.car.tyres.borrow();
-            tyres.id_of(scratch).map(|id| tyres.frame(mem, id))
-        })
-        .unwrap_or_else(|| rbr_physics::tyre::layout::frame_of(mem, scratch))
+pub(crate) fn tyre_frame(mem: &Mem, held: Option<&Typed>, scratch: u32) -> rbr_physics::tyre::layout::Frame {
+    held.and_then(|t| {
+        let tyres = t.car.tyres.borrow();
+        tyres.id_of(scratch).map(|id| tyres.frame(mem, id))
+    })
+    .unwrap_or_else(|| rbr_physics::tyre::layout::frame_of(mem, scratch))
 }

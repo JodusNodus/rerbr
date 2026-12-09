@@ -26,21 +26,9 @@ pub fn car_motion<S: SolidWords>(store: &S, car: u32) -> CarMotion {
             f(car + ORIENTATION + 8),
             f(car + ORIENTATION + 12),
         ],
-        linear_velocity: [
-            f(car + LINEAR_VELOCITY),
-            f(car + LINEAR_VELOCITY + 4),
-            f(car + LINEAR_VELOCITY + 8),
-        ],
-        angular_velocity: [
-            f(car + ANGULAR_VELOCITY),
-            f(car + ANGULAR_VELOCITY + 4),
-            f(car + ANGULAR_VELOCITY + 8),
-        ],
-        linear_acceleration: [
-            f(car + ACCEL_LINEAR_EST),
-            f(car + ACCEL_LINEAR_EST + 4),
-            f(car + ACCEL_LINEAR_EST + 8),
-        ],
+        linear_velocity: [f(car + LINEAR_VELOCITY), f(car + LINEAR_VELOCITY + 4), f(car + LINEAR_VELOCITY + 8)],
+        angular_velocity: [f(car + ANGULAR_VELOCITY), f(car + ANGULAR_VELOCITY + 4), f(car + ANGULAR_VELOCITY + 8)],
+        linear_acceleration: [f(car + ACCEL_LINEAR_EST), f(car + ACCEL_LINEAR_EST + 4), f(car + ACCEL_LINEAR_EST + 8)],
         angular_acceleration: [
             f(car + ACCEL_ANGULAR_EST),
             f(car + ACCEL_ANGULAR_EST + 4),

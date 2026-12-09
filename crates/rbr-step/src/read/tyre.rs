@@ -34,9 +34,9 @@ pub fn tyre_wheels(runner: &Runner) -> Vec<rbr_tyre::Wheel> {
             let def = mem.u32(scratch + DEF);
             let (friction, slope, wetness, setup) = runner
                 .with_held(|t| {
-                    t.defs.tyre(def).map(|held| {
-                        (held.base_friction, held.wet_slope, held.design_wetness, held.setup(mem, def))
-                    })
+                    t.defs
+                        .tyre(def)
+                        .map(|held| (held.base_friction, held.wet_slope, held.design_wetness, held.setup(mem, def)))
                 })
                 .flatten()
                 .unwrap_or_else(|| {
@@ -75,9 +75,7 @@ pub fn tyre_temperatures(runner: &Runner) -> [rbr_recording::tyre::Tyre; 4] {
         if !rbr_physics::tyre::layout::is_built(mem, scratch) {
             return rbr_recording::tyre::Tyre::default();
         }
-        let frame = runner
-            .with_held(|t| tyre_frame(mem, Some(t), scratch))
-            .unwrap_or_else(|| frame_of(mem, scratch));
+        let frame = runner.with_held(|t| tyre_frame(mem, Some(t), scratch)).unwrap_or_else(|| frame_of(mem, scratch));
         let (state, setup) = (&frame.state, &frame.setup);
         let (axis, friction) = (&setup.temperature_axis, &setup.rubber_friction_by_temperature);
         let best = (0..friction.count() as i32)
@@ -129,9 +127,8 @@ pub fn damper_frame(
     let held = runner.with_held(|t| {
         let struts = t.car.struts.borrow();
         wheels.map(|wheel| {
-            let signal = struts
-                .id_of(wheel + STRUT)
-                .and_then(|id| struts.struts.0[id.0].as_ref().map(|s| s.controller.signal));
+            let signal =
+                struts.id_of(wheel + STRUT).and_then(|id| struts.struts.0[id.0].as_ref().map(|s| s.controller.signal));
             let velocity = t.car.wheels.read(wheel, wheel_slot::strut_velocity);
             (signal, velocity)
         })
@@ -168,10 +165,7 @@ pub fn damper_frame(
     });
     let velocity = std::array::from_fn(|k| match by_strut(k) {
         Some(signal) => signal.peak_velocity,
-        None => held
-            .as_ref()
-            .and_then(|held| held[k].1)
-            .unwrap_or_else(|| mem.f32(wheels[k] + STRUT_VEL)),
+        None => held.as_ref().and_then(|held| held[k].1).unwrap_or_else(|| mem.f32(wheels[k] + STRUT_VEL)),
     });
     (words, velocity)
 }
@@ -238,9 +232,6 @@ pub fn replay_scratches(runner: &Runner) -> [rbr_physics::tyre::layout::Scratch;
     let car = mem.u32(CAR_PTR);
     std::array::from_fn(|k| {
         let scratch = mem.u32(wheel_list_at(car, k as u32)) + TYRE_SCRATCH;
-        runner
-            .with_held(|t| tyre_frame(mem, Some(t), scratch))
-            .unwrap_or_else(|| frame_of(mem, scratch))
-            .scratch
+        runner.with_held(|t| tyre_frame(mem, Some(t), scratch)).unwrap_or_else(|| frame_of(mem, scratch)).scratch
     })
 }

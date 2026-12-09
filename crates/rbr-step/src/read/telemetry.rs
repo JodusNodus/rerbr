@@ -55,11 +55,8 @@ pub fn telemetry_state(runner: &Runner) -> TelemetryState {
     let mut mem = runner.unheld_image().clone();
     let car = mem.u32(CAR_PTR);
     let p_at = rbr_physics::car_body::layout::drive_line_position_at(car);
-    let parameter = runner
-        .with_held(|t| t.solids.read(p_at))
-        .flatten()
-        .map(f32::from_bits)
-        .unwrap_or_else(|| mem.f32(p_at));
+    let parameter =
+        runner.with_held(|t| t.solids.read(p_at)).flatten().map(f32::from_bits).unwrap_or_else(|| mem.f32(p_at));
     let drive = drive_at(car);
     let drive_state = DriveObjects::at(&mem, drive).state;
     let (drive_speed_key, gear) = runner
@@ -109,9 +106,9 @@ pub fn telemetry_state(runner: &Runner) -> TelemetryState {
         let (mode, damage) = held
             .and_then(|t| {
                 let struts = t.car.struts.borrow();
-                struts.id_of(wheel + STRUT).and_then(|id| {
-                    struts.struts.0[id.0].as_ref().map(|s| (s.controller.mode, s.fade.amount))
-                })
+                struts
+                    .id_of(wheel + STRUT)
+                    .and_then(|id| struts.struts.0[id.0].as_ref().map(|s| (s.controller.mode, s.fade.amount)))
             })
             .unwrap_or_else(|| {
                 let strut_image = StrutImage::of(mem, wheel + STRUT).lift(mem);
@@ -123,9 +120,7 @@ pub fn telemetry_state(runner: &Runner) -> TelemetryState {
         });
         let scratch = wheel + TYRE_SCRATCH;
         let tyre = if is_built(mem, scratch) {
-            let frame = held
-                .map(|t| tyre_frame(mem, Some(t), scratch))
-                .unwrap_or_else(|| frame_of(mem, scratch));
+            let frame = held.map(|t| tyre_frame(mem, Some(t), scratch)).unwrap_or_else(|| frame_of(mem, scratch));
             Some(TelemetryTyre { frame, inner_air_temperature: frame.state.inner_air_temperature })
         } else {
             None

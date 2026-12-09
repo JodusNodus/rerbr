@@ -103,8 +103,7 @@ pub fn hud_gear(runner: &Runner) -> u32 {
             let car = mem.u32(CAR_PTR);
             let drive = rbr_physics::car_body::layout::drive_at(car);
             let state = DriveObjects::at(mem, drive).state;
-            (t.car.drive.is(drive) && t.car.drive.image.state == state)
-                .then(|| t.car.drive.typed.borrow().state.gear)
+            (t.car.drive.is(drive) && t.car.drive.image.state == state).then(|| t.car.drive.typed.borrow().state.gear)
         },
         |mem| {
             let car = mem.u32(CAR_PTR);

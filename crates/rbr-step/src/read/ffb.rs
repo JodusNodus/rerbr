@@ -43,8 +43,8 @@ pub fn tyre_torque(runner: &Runner, trail: f32) -> f32 {
     use rbr_physics::car_body::layout::wheel_list_at;
     use rbr_physics::car_body::store::CarStore;
     use rbr_physics::mem::Mem;
-    use rbr_physics::wheel::layout::{slot as wheel_slot, WheelView, TYRE_SCRATCH};
     use rbr_physics::wheel::layout::WheelStore;
+    use rbr_physics::wheel::layout::{slot as wheel_slot, WheelView, TYRE_SCRATCH};
     const ROLLING_SPEED: f32 = 1.0;
     let mut mem = runner.unheld_image().clone();
     let car = mem.u32(CAR_PTR);
@@ -60,7 +60,9 @@ pub fn tyre_torque(runner: &Runner, trail: f32) -> f32 {
             .map(|(wheel, s)| {
                 let rolling = (s.contact_velocity[1] / ROLLING_SPEED).clamp(-1.0, 1.0);
                 let moment = rolling * (s.pneumatic_trail + trail) * s.lateral_force;
-                moment * s.contact_frame.normal.z * (view.get(wheel, wheel_slot::inv_arm) * view.get(wheel, wheel_slot::inv_rack)).abs()
+                moment
+                    * s.contact_frame.normal.z
+                    * (view.get(wheel, wheel_slot::inv_arm) * view.get(wheel, wheel_slot::inv_rack)).abs()
             })
             .sum();
         -rack.abs() * sum
@@ -83,9 +85,7 @@ pub fn steered_wheel_tyre(runner: &Runner, wheel: u32) -> Option<(f32, f32)> {
         return None;
     }
     let scratch = addr + TYRE_SCRATCH;
-    let tyre = runner
-        .with_held(|t| tyre_frame(mem, Some(t), scratch))
-        .unwrap_or_else(|| frame_of(mem, scratch));
+    let tyre = runner.with_held(|t| tyre_frame(mem, Some(t), scratch)).unwrap_or_else(|| frame_of(mem, scratch));
     Some((tyre.state.effective_radius, tyre.scratch.contact_velocity[1]))
 }
 
@@ -108,9 +108,8 @@ pub fn caster_inputs(
             let addr = mem.u32(wheel_list_at(car, t.wheel));
             (addr != 0).then(|| {
                 let scratch = addr + TYRE_SCRATCH;
-                let tyre = runner
-                    .with_held(|t| tyre_frame(&mem, Some(t), scratch))
-                    .unwrap_or_else(|| frame_of(&mem, scratch));
+                let tyre =
+                    runner.with_held(|t| tyre_frame(&mem, Some(t), scratch)).unwrap_or_else(|| frame_of(&mem, scratch));
                 (tyre.state.effective_radius, tyre.scratch.contact_velocity[1])
             })
         })
@@ -155,9 +154,7 @@ pub fn synthetic_inputs(runner: &Runner, wheel: u32) -> SyntheticInput {
         return None;
     }
     let scratch = addr + TYRE_SCRATCH;
-    let frame = runner
-        .with_held(|t| tyre_frame(mem, Some(t), scratch))
-        .unwrap_or_else(|| frame_of(mem, scratch));
+    let frame = runner.with_held(|t| tyre_frame(mem, Some(t), scratch)).unwrap_or_else(|| frame_of(mem, scratch));
     let (classes, blend) = surface_classes(mem, scratch);
     Some((frame.state.vertical_stiffness, frame.scratch.normal_force, classes, blend, frame.scratch.soil_thickness))
 }
@@ -180,9 +177,8 @@ pub fn synthetic_batch(runner: &Runner, torques: &[rbr_physics::wheel::layout::S
             let addr = mem.u32(wheel_list_at(car, t.wheel));
             (addr != 0).then(|| {
                 let scratch = addr + TYRE_SCRATCH;
-                let frame = runner
-                    .with_held(|t| tyre_frame(mem, Some(t), scratch))
-                    .unwrap_or_else(|| frame_of(mem, scratch));
+                let frame =
+                    runner.with_held(|t| tyre_frame(mem, Some(t), scratch)).unwrap_or_else(|| frame_of(mem, scratch));
                 let (classes, blend) = surface_classes(mem, scratch);
                 (
                     frame.state.vertical_stiffness,
@@ -203,9 +199,7 @@ pub fn ffb_torque_value(runner: &Runner) -> f32 {
     use rbr_physics::car_body::store::CarStore;
     let mut mem = runner.unheld_image().clone();
     let car = mem.u32(CAR_PTR);
-    runner
-        .with_held(|t| car_view(&mut mem, Some(t)).ffb_torque(car).value)
-        .unwrap_or_else(|| mem.ffb_torque(car).value)
+    runner.with_held(|t| car_view(&mut mem, Some(t)).ffb_torque(car).value).unwrap_or_else(|| mem.ffb_torque(car).value)
 }
 
 /// NGP's steering force after the frame, without lowering the held typed
@@ -216,9 +210,7 @@ pub fn ngp_wheel_force(runner: &Runner) -> f32 {
     let mut mem = runner.unheld_image().clone();
     let car = mem.u32(CAR_PTR);
     runner
-        .with_held(|t| {
-            rbr_physics::car_body::steering_ffb::force(&car_view(&mut mem, Some(t)), car)
-        })
+        .with_held(|t| rbr_physics::car_body::steering_ffb::force(&car_view(&mut mem, Some(t)), car))
         .unwrap_or_else(|| rbr_physics::car_body::steering_ffb::force(&car_view(&mut mem, None), car))
 }
 
@@ -260,7 +252,11 @@ pub fn steer_state(runner: &Runner) -> SteerState {
     let wheels: [u32; 4] = std::array::from_fn(|k| mem.u32(wheel_list_at(car, k as u32)));
     let state = |mem: &mut Mem, held: Option<&Typed>| {
         let on_ground: [u32; 4] = wheels.map(|wheel| match held {
-            Some(t) => t.car.wheels.read(wheel, wheel_slot::on_ground).unwrap_or_else(|| mem.u32(wheel + wheel_slot::on_ground.at)),
+            Some(t) => t
+                .car
+                .wheels
+                .read(wheel, wheel_slot::on_ground)
+                .unwrap_or_else(|| mem.u32(wheel + wheel_slot::on_ground.at)),
             None => mem.u32(wheel + wheel_slot::on_ground.at),
         });
         let view = car_view(mem, held);
