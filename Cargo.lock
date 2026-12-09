@@ -2638,10 +2638,12 @@ name = "rbr-standalone"
 version = "0.1.0"
 dependencies = [
  "rbr-btb",
+ "rbr-car-spec",
  "rbr-counters",
  "rbr-engine",
  "rbr-formats",
  "rbr-gameplay",
+ "rbr-ngp-car",
  "rbr-physics",
  "rbr-recording",
  "rbr-school",

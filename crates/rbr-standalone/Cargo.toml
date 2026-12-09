@@ -11,6 +11,8 @@ path = "src/main.rs"
 
 [dependencies]
 rbr-btb = { path = "../rbr-btb" }
+rbr-car-spec = { path = "../rbr-car-spec" }
+rbr-ngp-car = { path = "../rbr-ngp-car" }
 rbr-season = { path = "../rbr-season" }
 rbr-counters = { path = "../rbr-counters" }
 rbr-engine = { path = "../rbr-engine" }

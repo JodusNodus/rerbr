@@ -126,6 +126,7 @@ static ALLOCATOR: rbr_counters::Counting = rbr_counters::Counting;
 mod args;
 mod autopilot;
 mod boot;
+mod car_spec;
 mod events_out;
 mod handles;
 mod headless;
@@ -160,6 +161,19 @@ fn run() -> ExitCode {
         Ok(a) => a,
         Err(e) => {
             eprintln!("{e}\n{USAGE}");
+            return ExitCode::FAILURE;
+        }
+    };
+    // `--car-spec`: the spec's NGP pack in a temporary folder, removed when the run ends.
+    let _spec_pack = match args.car_spec.as_deref().map(car_spec::SpecPack::write).transpose() {
+        Ok(pack) => {
+            if let Some(pack) = &pack {
+                args.pack_car.pack = Some(pack.dir().to_owned());
+            }
+            pack
+        }
+        Err(e) => {
+            eprintln!("{e}");
             return ExitCode::FAILURE;
         }
     };
