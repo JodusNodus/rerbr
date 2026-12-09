@@ -34,6 +34,10 @@ pub struct Hooks<'a> {
     pub extra_payloads: Option<&'a Extra>,
     pub wall_clock: Option<&'a WallClock>,
     pub trace_out: Option<&'a Path>,
+    /// `--trace-ext-out`: write only the `.ext` sidecar, without the large FRM1 trace file.
+    pub trace_ext_out: Option<&'a Path>,
+    /// `--stop-on-diff`: stop at the first step whose unmasked car/wheel words differ from the recording.
+    pub stop_on_diff: bool,
     /// `--telemetry-out`: our UDP telemetry packet after each driving step (`live/telemetry.rs`).
     pub telemetry_out: Option<&'a Path>,
     /// `--steer-breakdown`: what the steering torque is made of, per step (`steer.rs`).
@@ -132,9 +136,9 @@ pub fn representable(mut words: [u32; 8]) -> [u32; 8] {
     words
 }
 
-/// `--trace-out`'s two files.
+/// `--trace-out`'s two files (`frames` is `None` for `--trace-ext-out`, which writes only the `.ext` sidecar).
 pub struct Trace {
-    frames: BufWriter<File>,
+    frames: Option<BufWriter<File>>,
     ext: BufWriter<File>,
 }
 
@@ -143,7 +147,17 @@ impl Trace {
         let open = |p: &Path| File::create(p).map(BufWriter::new).map_err(|e| format!("{}: {e}", p.display()));
         let mut ext = path.as_os_str().to_owned();
         ext.push(".ext");
-        Ok(Self { frames: open(path)?, ext: open(Path::new(&ext))? })
+        Ok(Self { frames: Some(open(path)?), ext: open(Path::new(&ext))? })
+    }
+
+    /// `--trace-ext-out`: writes only the `.ext` file (skips the 1.4 GB FRM1 trace).
+    pub fn create_ext(path: &Path) -> Result<Self, String> {
+        let ext = File::create(path).map(BufWriter::new).map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(Self { frames: None, ext })
+    }
+
+    pub fn needs_body(&self) -> bool {
+        self.frames.is_some()
     }
 
     /// One step: `frame`'s counters, the control fed (`None`: the recorded one), Game's state after the step, the
@@ -156,7 +170,7 @@ impl Trace {
         state: State,
         settings: &ffb::Settings,
         trace: &rbr_step::read::TraceState,
-        body: &[u8],
+        body: Option<&[u8]>,
         car_bytes: u32,
     ) -> Result<(), String> {
         let control = control.map_or(frame.control, |c| payload(&c, frame.control_u32s()[6]));
@@ -171,18 +185,21 @@ impl Trace {
             trace.max_torque,
         ));
         ext.extend([state.value(), sent(trace.force), recorded]);
-        let header = [MAGIC, frame.pre, frame.post, frame.substeps, car_bytes];
-        let frame_bytes: Vec<u8> =
-            header.iter().flat_map(|w| w.to_le_bytes()).chain(control).chain(body.iter().copied()).collect();
+        if let (Some(frames), Some(body)) = (&mut self.frames, body) {
+            let header = [MAGIC, frame.pre, frame.post, frame.substeps, car_bytes];
+            let frame_bytes: Vec<u8> =
+                header.iter().flat_map(|w| w.to_le_bytes()).chain(control).chain(body.iter().copied()).collect();
+            frames.write_all(&frame_bytes).map_err(|e| format!("--trace-out: {e}"))?;
+        }
         let ext: Vec<u8> = ext.iter().flat_map(|w| w.to_le_bytes()).collect();
-        self.frames
-            .write_all(&frame_bytes)
-            .and_then(|()| self.ext.write_all(&ext))
-            .map_err(|e| format!("--trace-out: {e}"))
+        self.ext.write_all(&ext).map_err(|e| format!("--trace-out: {e}"))
     }
 
     pub fn finish(mut self) -> Result<(), String> {
-        self.frames.flush().and_then(|()| self.ext.flush()).map_err(|e| format!("--trace-out: {e}"))
+        if let Some(frames) = &mut self.frames {
+            frames.flush().map_err(|e| format!("--trace-out: {e}"))?;
+        }
+        self.ext.flush().map_err(|e| format!("--trace-out: {e}"))
     }
 }
 

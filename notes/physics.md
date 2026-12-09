@@ -295,9 +295,10 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
 - Views compose: `with_defs`, `with_core` (the car's clock, `CarFields: CoreFields`), `with_solids` (car, wheel,
   collision, core); an address a view does not hold (another car, a prop) is the image's.
 - Readers outside the bindings during a step (NGP's wrappers, the hinged and mounted bodies, `CCar::ToWorld`) use
-  `rbr_step`'s accessors: `vcu::unit_of`, `tyre::read_tyre`, `wheel::read_wheel`, `engine_driveline::on_drive_in`,
-  `on_engine_in`, `car_body::{on_car, read_car}`, `physics_core::{on_core, read_core}`, `stage::on_stage`,
-  `collision::on_grids`, `rigid_body::{on_solids, with_solids, solid_word, set_solid_word}`.
+  `rbr_step`'s accessors: `vcu::unit_of`, `wheel::read_wheel`, `engine_driveline::on_drive_in`,
+  `on_engine_in`, `car_body::{on_car, read_car}`, `physics_core::{on_core, read_core}`,
+  `collision::on_grids`, `rigid_body::{on_solids, with_solids, solid_word, set_solid_word}`; and `rbr_physics`'s on
+  `Host::typed`: `tyre::layout::car::read`, `stage::layout::on_stage`.
 
 ### Calls between bindings
 

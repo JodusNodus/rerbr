@@ -6,7 +6,7 @@ engine model takes the place of NGP's torque formula. The aero adds the drag of 
 and halves that downforce. A four-wheel-drive car loses 17 % of its drive torque in the drivetrain, where its file
 says 12 (see [Aero and drivetrain loss](#aero-and-drivetrain-loss)). A brush tyre model takes the place of NGP's
 sliding model of the contact patch: see [ReRBR experimental tyre model](tyre-model.md). The clutch, gearbox,
-differentials and damage stay NGP's. (`--physics experimental-engine` runs it without the tyre and `--physics
+differentials and damage stay NGP's, but for the clutch help's band, which starts at the engine model's idle (0.2.1). (`--physics experimental-engine` runs it without the tyre and `--physics
 ngp-brush` NGP with the tyre alone, for comparisons; the launcher does not offer them.) "Force feedback: From the
 tyres" builds the
 wheel's force from the front tyres instead of NGP's steering torque and changes no physics: see
@@ -19,7 +19,7 @@ choice and play back with it.
 
 Each ReRBR profile has a version number, and times, records and ghosts are kept per version: a run on
 `experimental@0.2.0` is never ranked with one on another version. The first version with the tyre is 0.2.0; 0.1.0 was
-the engine alone, and its times stay under it. A change that moves the car differently raises the profile's version. A test
+the engine alone, and its times stay under it. 0.2.1 starts the clutch help's band at the engine model's idle. A change that moves the car differently raises the profile's version. A test
 drives each profile with fixed inputs and pins the hash of the result to its version, so it fails until the version is
 raised (`crates/rbr-recording/src/physics.rs`) and the new hash pinned.
 

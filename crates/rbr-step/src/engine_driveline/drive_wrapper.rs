@@ -6,12 +6,10 @@ use crate::car_body::apply_downforce;
 use crate::car_body::read_car;
 use crate::ngp::at;
 use crate::ngp::{data_f32, f, SETTINGS, SPLIT};
-use crate::stage::on_stage;
 use crate::{Ctx, Decline, Host, Regs, Return};
 use rbr_physics::car_body::atmosphere::Atmosphere;
 use rbr_physics::car_body::layout::slot as car_slot;
 use rbr_physics::engine_driveline::brake::{brake_step, Brake, BrakeIn};
-use rbr_physics::engine_driveline::drive_wheels as drive;
 use rbr_physics::engine_driveline::layout::line_search;
 use rbr_physics::engine_driveline::layout::{
     curve_input_at, wheel_at, with_worker, BrakeBlock, CurveInput, DriveObjects, EngineTuning,
@@ -19,6 +17,7 @@ use rbr_physics::engine_driveline::layout::{
 use rbr_physics::engine_driveline::store::DriveStore;
 use rbr_physics::engine_driveline::{axle, diff};
 use rbr_physics::mem::Mem;
+use rbr_physics::stage::layout::on_stage;
 use rbr_physics::store::Raw;
 
 /// `0x10048d50` (thiscall on the drive, `dt`, `ret 4`): NGP's wrapper of `M9BC0` (`rbr_physics::engine_driveline::diff`). The
@@ -90,22 +89,11 @@ fn axle_fits(m: &Mem, def: u32, g: u32) -> bool {
     })
 }
 
-/// `0x100487f0` (thiscall on the drive, `(dt, g)`, `ret 8`, void): NGP's axle worker (`rbr_physics::engine_driveline::axle`).
-pub(crate) fn axle_worker(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [dt, g, ..] = r.stack;
-    let def = DriveObjects::at(&ctx.mem, r.ecx).def;
-    if !matches!(g, 1 | 2) || !axle_fits(&ctx.mem, def, g) {
-        return Err(Decline::Unsupported("the axle's blocks or packs are out of range"));
-    }
-    on_drive(ctx, r.ecx, |d| with_worker(d, |w| axle::axle_worker(w, f(dt), g as usize)));
-    Ok(Return::void(0, 8))
-}
-
 /// `0x10015fc0` (thiscall on the drive line, `(pos, x)`, `ret 8`, st0): NGP's `SampleBig` in doubles
 /// (`rbr_physics::engine_driveline::line_search`).
 pub(crate) fn drive_line_sample(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let point = ctx.mem.f32s(r.stack[0]);
-    let v = on_stage(ctx.host, &ctx.mem, |line| line_search::position_of(line, r.ecx, point, f(r.stack[1])));
+    let v = on_stage(&ctx.host.typed(), &ctx.mem, |line| line_search::position_of(line, r.ecx, point, f(r.stack[1])));
     Ok(Return::float(f64::from(v), 8))
 }
 
@@ -211,22 +199,6 @@ pub(crate) fn curve_term(m: &mut Mem, host: &dyn Host, drive: u32, args: [u32; 5
 }
 
 const WHEEL_WORKER: u32 = 0x1004_5df0;
-
-/// `0x100458c0` (thiscall `(x)`): NGP's `M5FE0`.
-pub(crate) fn wheel_slip_value(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let split = data_f32(ctx, SPLIT);
-    let x = r.stack[0] as usize;
-    on_drive(ctx, r.ecx, |d| with_worker(d, |w| drive::wheel_slip_value(w, x, split)));
-    Ok(Return::void(0, 4))
-}
-
-/// `0x10045b80` (thiscall `(x)`): NGP's `M6260`.
-pub(crate) fn wheel_latch(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let split = data_f32(ctx, SPLIT);
-    let x = r.stack[0] as usize;
-    on_drive(ctx, r.ecx, |d| with_worker(d, |w| drive::wheel_latch(w, x, split)));
-    Ok(Return::void(0, 4))
-}
 
 /// The engine stage's air and tuning words: NGP's `.data`.
 pub(crate) fn engine_tuning(ctx: &Ctx) -> EngineTuning {

@@ -22,15 +22,13 @@ pub(crate) use brake_scale::scaled_pedal;
 pub use brake_scale::set_brake_scale;
 pub(crate) use curves::row_value_of;
 pub(crate) use drive_wrapper::{
-    axle_worker, curve_term, curve_term_binding, drive_line_sample, drive_split, drive_wrapper, engine_tuning,
-    wheel_latch, wheel_slip_value, CURVE_TERM,
+    curve_term, curve_term_binding, drive_line_sample, drive_split, drive_wrapper, engine_tuning, CURVE_TERM,
 };
 pub(crate) use engine_output::{engine_wrapper, starter_binding, starter_step, ENGINE_WRAPPER, OPERATOR_NEW, STARTER};
 use engine_sim::{drive_setup, link_worker, set_options};
 pub(crate) use engine_sim::{engine_pedal, engine_running, engine_step};
 pub(crate) use inputs::{clear_lanes, clutch_slip};
 use inputs::{drive_reset_part, mgr_b_entry, mgr_b_field_at, mgr_b_word8, nop_ret4};
-pub(crate) use workers::clutch_torque;
 pub(crate) use workers::step_drive;
 use workers::wheel_worker;
 

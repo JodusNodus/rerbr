@@ -11,9 +11,9 @@ use rbr_physics::store::Raw;
 use super::{Callees, E09_VEC4_CLEAR, E45_CELL_QUERY, SAMPLE_INDEXED, SAMPLE_TABLE};
 use crate::entities::Op;
 use crate::rigid_body::OPERATOR_NEW;
-use crate::stage::on_stage;
 use crate::{Ctx, Decline, Host, Regs, Return};
 use rbr_physics::entities::layout::{sample_indexed, Indexed};
+use rbr_physics::stage::layout::on_stage;
 
 /// thiscall `(a, b)`, ret 8: `CCollisionMeshOpen::CopyBounds` (0x4fb070), the mesh's lower bound to `a` and upper bound
 /// to `b`. Eax is `b`, the second copy's result.
@@ -178,7 +178,7 @@ pub(crate) fn mesh_ray_query_in(
 /// of the stack but its arguments): `Some` per hit and per out-of-range surface index, `None` for a table with no
 /// slots (whose eax is the caller's), where the caller calls the host.
 pub(crate) fn sample_indexed_direct(host: &dyn Host, mem: &Mem, byte: u32, low: f32, high: f32) -> Option<u32> {
-    let found = on_stage(host, mem, |s| sample_indexed(s, SAMPLE_TABLE, byte as u8, low, high));
+    let found = on_stage(&host.typed(), mem, |s| sample_indexed(s, SAMPLE_TABLE, byte as u8, low, high));
     let eax = match found {
         Indexed::Texel(texel) => Some(texel),
         Indexed::OutOfRange => Some(0),

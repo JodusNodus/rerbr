@@ -16,7 +16,7 @@ mod members;
 mod seed;
 mod step;
 
-pub(crate) use aero::{apply_atmosphere, apply_downforce, atmosphere_update, downforce_update, drag_factor};
+pub(crate) use aero::{apply_atmosphere, apply_downforce, drag_factor};
 pub use aero_model::{wing_drag_factor, yaw_factors, AERO_NAMES};
 pub(crate) use assist::assist_at;
 use assist::{retire_a, vf158x};

@@ -61,6 +61,10 @@ impl ImageHash {
             image.flush().map_err(io)?;
         }
         self.steps += 1;
-        self.out.flush().map_err(io)
+        Ok(())
+    }
+
+    pub fn finish(mut self) -> Result<(), String> {
+        self.out.flush().map_err(|e| format!("RBR_IMAGE_HASH: {e}"))
     }
 }

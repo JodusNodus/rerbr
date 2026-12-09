@@ -187,6 +187,11 @@ pub fn round_trip(mem: &Mem) -> Result<usize, String> {
     Ok(bytes)
 }
 
+/// Runs `run` on the stage's store over `typed`'s stage, the image for the words it does not hold.
+pub fn on_stage<T>(typed: &crate::store::typed::Typed, mem: &Mem, run: impl FnOnce(&StageView) -> T) -> T {
+    run(&StageView::new(Some(&typed.stage), mem))
+}
+
 /// The stage's store ([`StageStore`]) a binding runs on: the typed stage while a step holds it, the image for the
 /// rest (and without one, the image alone, as `Mem`'s store).
 pub struct StageView<'a> {
