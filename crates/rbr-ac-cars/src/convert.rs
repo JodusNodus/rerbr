@@ -751,6 +751,11 @@ fn apply(car: &AcCar, pack: &mut Pack, gear_count_free: bool) -> Result<(), Stri
     if car.downforce.is_none() {
         pack.report.notes.push("no aero.ini: the baseline's downforce stays".into());
     }
+    if car.drive == Drive::Awd && !car.diffs.iter().any(|(l, _)| l == "centre") {
+        pack.report.notes.push(
+            "no [AWD] centre diff in drivetrain.ini (only [DIFFERENTIAL] or [AWD2]): the nearest peer's centre diff stays".into(),
+        );
+    }
     pack.report.notes.push("kept from the donor or baseline: thermal and wear data, bump stop travels and damping, clutch and shift times, engine braking, brake discs, tyre grip, lights, body parts".into());
     if car.turbo.is_some() {
         pack.report.notes.push(

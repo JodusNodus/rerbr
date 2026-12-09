@@ -265,9 +265,10 @@ fn tyre(ini: &Ini, s: &str) -> Result<Tyre, String> {
 }
 
 /// The diffs `drivetrain.ini` gives: an AWD car's front, centre and rear (`[AWD]`), else the axle's (`[DIFFERENTIAL]`).
-/// An `AWD` car with no `[AWD]` diffs (Golf R) has only `[DIFFERENTIAL]`: that is what couples its axles, so it is the
-/// centre diff. Left open, the baseline's median centre diff sends all the torque to the slipping front axle and the
-/// car does not launch.
+/// `TYPE=AWD2` (the GT-R's electronic coupling) keeps its data in `[AWD2]` (`[AWD]` is a zero placeholder): the front and
+/// rear diffs the same, the centre a clutch pack of `CENTRE_MAX_TORQUE` N·m capacity, which is the preload of a diff (the
+/// pack holds that torque whatever the engine's, `convert::centre_locks`). An AWD car with neither section (Golf R, Audi S3
+/// 2008, Fiesta Rally3: only `[DIFFERENTIAL]`) has no centre diff this reads; `convert` then leaves the nearest peer's.
 fn read_diffs(drv: &Ini, drive: Drive) -> Vec<(String, Diff)> {
     let diff = |s: &str, p: &str| {
         Some(Diff {
@@ -277,13 +278,18 @@ fn read_diffs(drv: &Ini, drive: Drive) -> Vec<(String, Diff)> {
         })
     };
     let mut diffs = Vec::new();
+    let awd2 = drv.str("TRACTION", "TYPE").is_some_and(|t| t.trim().to_uppercase().starts_with("AWD2"))
+        && drv.has_section("AWD2");
     if drive == Drive::Awd {
-        for (label, prefix) in [("front", "FRONT_DIFF_"), ("centre", "CENTRE_DIFF_"), ("rear", "REAR_DIFF_")] {
-            diffs.extend(diff("AWD", prefix).map(|d| (label.to_owned(), d)));
+        let section = if awd2 { "AWD2" } else { "AWD" };
+        diffs.extend(diff(section, "FRONT_DIFF_").map(|d| ("front".to_owned(), d)));
+        if awd2 {
+            let clutch = drv.f64("AWD2", "CENTRE_MAX_TORQUE").map(|t| Diff { power: 0.0, coast: 0.0, preload: t });
+            diffs.extend(clutch.map(|d| ("centre".to_owned(), d)));
+        } else {
+            diffs.extend(diff("AWD", "CENTRE_DIFF_").map(|d| ("centre".to_owned(), d)));
         }
-        if diffs.is_empty() {
-            diffs.extend(diff("DIFFERENTIAL", "").map(|d| ("centre".to_owned(), d)));
-        }
+        diffs.extend(diff(section, "REAR_DIFF_").map(|d| ("rear".to_owned(), d)));
     } else {
         diffs.extend(diff("DIFFERENTIAL", "").map(|d| ("axle".to_owned(), d)));
     }
@@ -385,17 +391,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_awd_car_with_only_a_differential_has_it_as_its_centre_diff() {
+    fn an_awd_car_with_only_a_differential_has_no_centre_diff_here() {
         let only = Ini::parse("[DIFFERENTIAL]\nPOWER=0.7\nCOAST=0.27\nPRELOAD=5\n");
-        let d = read_diffs(&only, Drive::Awd);
-        assert_eq!(d.len(), 1);
-        assert_eq!((d[0].0.as_str(), d[0].1.power, d[0].1.preload), ("centre", 0.7, 5.0));
+        assert!(read_diffs(&only, Drive::Awd).is_empty());
         let full = Ini::parse(
             "[DIFFERENTIAL]\nPOWER=0.5\nCOAST=0.3\nPRELOAD=1\n[AWD]\nFRONT_DIFF_POWER=0.1\nFRONT_DIFF_COAST=0.1\nFRONT_DIFF_PRELOAD=0\nCENTRE_DIFF_POWER=0.4\nCENTRE_DIFF_COAST=0.4\nCENTRE_DIFF_PRELOAD=2\nREAR_DIFF_POWER=0.2\nREAR_DIFF_COAST=0.2\nREAR_DIFF_PRELOAD=0\n",
         );
         let labels: Vec<_> = read_diffs(&full, Drive::Awd).into_iter().map(|(l, _)| l).collect();
         assert_eq!(labels, ["front", "centre", "rear"]);
         assert_eq!(read_diffs(&only, Drive::Rwd)[0].0, "axle");
+        // TYPE=AWD2: the data is in [AWD2], the centre a clutch pack's capacity.
+        let two = Ini::parse(
+            "[TRACTION]\nTYPE=AWD2\n[AWD]\nFRONT_DIFF_POWER=0\nFRONT_DIFF_COAST=0\nFRONT_DIFF_PRELOAD=0\nCENTRE_DIFF_POWER=0\nCENTRE_DIFF_COAST=0\nCENTRE_DIFF_PRELOAD=0\nREAR_DIFF_POWER=0\nREAR_DIFF_COAST=0\nREAR_DIFF_PRELOAD=0\n[AWD2]\nFRONT_DIFF_POWER=0.5\nFRONT_DIFF_COAST=0.03\nFRONT_DIFF_PRELOAD=80\nCENTRE_RAMP_TORQUE=300\nCENTRE_MAX_TORQUE=317\nREAR_DIFF_POWER=0.4\nREAR_DIFF_COAST=0.2\nREAR_DIFF_PRELOAD=150\n",
+        );
+        let d = read_diffs(&two, Drive::Awd);
+        assert_eq!((d[0].1.power, d[1].1.preload, d[2].1.coast), (0.5, 317.0, 0.2));
     }
 
     #[test]

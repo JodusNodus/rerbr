@@ -48,6 +48,13 @@ const COHERENT: [&str; 30] = [
     "vecTopMount07",
 ];
 
+/// The drivetrain type's keys: the bitfield `Features_NGP` (its median is a type no peer has) and the diffs' maps, ranges
+/// and speed tables, which only mean something with their type. Whole from the nearest car, as the geometry is.
+fn drivetrain_key(key: &str) -> bool {
+    key == "Features_NGP"
+        || ["CenterDiff", "CenterSpeedMap", "FrontDiff", "RearDiff", "DiffMapLock"].iter().any(|p| key.starts_with(p))
+}
+
 fn drive_of(car: &AcCar) -> Drive {
     match car.drive {
         AcDrive::Fwd => Drive::Front,
@@ -142,7 +149,10 @@ fn merge(blocks: &[&Block], coherent: bool, chain: &mut Chain, sources: &mut Sou
                 ids.iter().filter_map(|l| l.iter().find(|(i, _)| i == id).map(|(_, it)| *it)).collect();
             // The rack ratio's sign belongs with the steering signs of the geometry it steers (the cars whose rack is
             // ahead of the axle have the opposite sign), so it comes from the same car.
-            let whole = !id.0 && ((coherent && COHERENT.contains(&id.1.as_str())) || id.1 == "SteeringRackRatio");
+            let whole = !id.0
+                && ((coherent && COHERENT.contains(&id.1.as_str()))
+                    || id.1 == "SteeringRackRatio"
+                    || drivetrain_key(&id.1));
             // Lamp signals are all `1` where a pack has them: any one car's block will do.
             let any = id.0 && id.1 == "LightSystem";
             let owner_has = ids[0].iter().any(|(i, _)| i == id);
@@ -273,5 +283,20 @@ mod tests {
         assert_eq!(by_key("Mass"), Source::Median);
         assert_eq!(by_key("Same"), Source::Common);
         assert_eq!(by_key("Kind"), Source::Nearest);
+    }
+
+    #[test]
+    fn the_drivetrain_type_comes_whole_from_the_nearest_car() {
+        let blk = |f: &str, c: &str| {
+            Block::parse(&format!(
+                "((\"X\"\n DriveOptions\n (\"o\"\n  Features_NGP {f}\n  CenterDiffTorqueMax {c}\n  Other {f}\n )))\n"
+            ))
+            .unwrap()
+        };
+        let (a, b, c) = (blk("100", "1"), blk("300", "0"), blk("500", "0"));
+        let text = merge(&[&a, &b, &c], false, &mut Vec::new(), &mut Sources::new()).text();
+        // The median of the three types would be 300; the diff's range goes with the nearest's type.
+        assert!(text.contains("Features_NGP\t\t100") && text.contains("CenterDiffTorqueMax\t\t1"), "{text}");
+        assert!(text.contains("Other\t\t300"), "{text}");
     }
 }

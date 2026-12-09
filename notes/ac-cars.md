@@ -163,14 +163,23 @@ Survey drives 2026-12-09 after the gear, axle and rack changes and the merge of 
 | unchanged rally cars `av_ford_puma_rally1`, `hdt_wdt_toyota_yaris_wrc`, `ks_audi_sport_quattro_rally`, `r2_ford_fiesta_rally3`, `rfc_renault_clio_rally3`, `ford_sierra_cosworth_rs500_rally` | 10.6, 12.5, 10.4, 13.6, 11.0, 13.0 s | 50.2, 44.7, 54.5, 41.2, 45.5, 45.3 m/s |
 
 Resolved (2026-12-09): the nine top-mount keys were not the fault. The peers all hold the same top-mount keys (front 7 positions,
-rear 0), so nothing mixed. `ysg_golf_r` is `AWD` with only `[DIFFERENTIAL]` in `drivetrain.ini` (no `[AWD]`): no diff was read, the
-baseline's median centre diff stayed open and all torque went to the spinning front axle (rears 0 rad/s). `[DIFFERENTIAL]` is now its
-centre diff (`car::read_diffs`): 10.4 s 0-100, 54.4 m/s (was 1.6 m/s; the top-mount keys had only perturbed a knife edge: the rear's axle
-inclination +-0.005 alone gave stuck, 32.9 s or 15-17 s). `hsrc_subaru_gc8` (COSMIC, AWD, front share 35) is the same kind of knife edge:
-the launch yaws (beta -0.9 rad) and the autopilot recovers late; inclination +-0.01 on either axle gives 11.1 to 18.5 s, so its 11.4 s now
-is one draw, its peak (46-47 m/s) is stable. The coherent-group rule is also now strict (`synth::merge`): all `COHERENT` keys of a
-wheel's blocks, and `SteeringRackRatio`, come from the one nearest car that has the block, absences included (a key it lacks is not
-taken from another car).
+rear 0), so nothing mixed. The cause was the drivetrain: `ysg_golf_r` is `AWD` with only `[DIFFERENTIAL]` in `drivetrain.ini`, no
+centre-diff data was read, and the baseline's centre diff was the median across peers of different diff types (`Features_NGP`, the
+type bitfield, medianed to a type no peer has; the centre lock 0): open, so all torque went to the spinning front axle (rears 0
+rad/s, 1.6 m/s). The top-mount keys had only perturbed a knife edge (the rear's axle inclination +-0.005 alone gave stuck, 32.9 s or
+15-17 s). Fixed by what the files say, not by borrowing `[DIFFERENTIAL]` (AC's AWD cars keep their diffs in `[AWD]`): (1) the
+drivetrain type's keys (`Features_NGP`, `CenterDiff*`, `CenterSpeedMap*`, `FrontDiff*`, `RearDiff*`, `DiffMapLock*`) come whole from
+the nearest peer (`synth::drivetrain_key`); (2) a car with no centre data of its own (only `[DIFFERENTIAL]`: Golf R, Audi S3 2008,
+Fiesta Rally3, 5 of the 99 AWD cars with `uksm_volkwagen_golf_r_75` and `vipmute_boosteduk_m240i`) keeps the nearest peer's centre
+diff, with a Report note; Golf R 1.6 -> 54.3 m/s, 10.4 s 0-100. (3) `TYPE=AWD2` cars (the GT-R family: `[AWD]` is a zero placeholder,
+the data is in `[AWD2]`) were read as open: now `[AWD2]` front and rear diffs, the centre a clutch pack of `CENTRE_MAX_TORQUE`
+N·m (a diff's preload equivalent, `centre_locks`): `zl_nissan_skyline_r34` 1.5 m/s -> 46.5, `gmp_bnr34_the_inevitable` 17.9 -> 10.1 s,
+`hk51_traffic_vw_golf_r` 14.0 -> 10.6 s. Still open: AWD cars whose own `[AWD]` centre lock is 0 with a `FRONT_SHARE` (AC splits the
+torque by it, whatever the lock; NGP's centre diff has no split, so lock 0 is open): `as_bmw_m3_g81_touring`, `ksk_nissan_skyline_r32_rm` and
+others drive (12.4, 11.1 s) but `j8_nissan_r32_vspec_2` (15.9 s, 39.5 m/s) is slow. `hsrc_subaru_gc8` (COSMIC, AWD, front share 35) is
+a knife edge too: its launch yaws (beta -0.9 rad) and the autopilot recovers late; inclination +-0.01 on either axle gives 11.1 to
+18.5 s (12.8 s now), its peak (46-47 m/s) is stable. The coherent-group rule is also strict now (`synth::merge`): all `COHERENT` keys of
+a wheel's blocks, and `SteeringRackRatio`, come from the one nearest car that has the block, absences included.
 
 Survey diff against the packs before: of the 304 that converted, 104 are byte-identical; the other 200 differ only in `Gear7Downshift` (184: the
 top gear's downshift of 6-gear cars, now scaled), `GearList10/11` (16 cars with `DropGearId` 10), `SteeringRackRatio` (34 cars with a kept front axle).
@@ -250,7 +259,7 @@ Every key of a pack without a donor has a source (`provenance.rs`, `Report::prov
 the `nearest`/`median` keys by file and block): `ac` (an AC value in NGP's unit), `derived` (computed from AC values: geometry, spring
 length, brake pressures, gear rows, torque shape, inertia, centre-diff scaling), `nearest` (whole from the nearest peer), `median`,
 `common` (identical in every peer that has it). What `apply` writes is `ac`/`derived` (`provenance::is_derived` by key name); the rest is
-what the merge recorded. Keys per file (ac / derived / nearest / median / common), R2 Fiesta 2020 before and after the mappings below:
+what the merge recorded. Keys per file (ac / derived / nearest / median / common), R2 Fiesta 2020 before and after the mappings below (counts taken before the drivetrain-type rule, which moves a few `median` keys to `nearest`):
 
 | Car | ac | derived | nearest | median | common | total |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -297,18 +306,18 @@ differences), of about 2600 per pack.
 
 | Car | Full: 0-100, peak | Minus its peers | Every third | Keys changed (minus peers / every third) |
 | --- | --- | --- | --- | --- |
-| R2_ford_fiesta_2020 | 15.3 s, 40.1 | 15.0 s, 40.3 | 15.2 s, 40.2 | 391 / 388 |
-| hdt_wdt_toyota_yaris_wrc | 12.5 s, 44.0 | 14.2 s, 42.4 | 12.2 s, 44.5 | 461 / 238 |
-| asg_skoda_fabia_wrc_2005 | 11.1 s, 45.4 | 11.0 s, 45.4 | 11.0 s, 45.6 | 797 / 552 |
-| ks_toyota_celica_st185 | 11.3 s, 45.0 | 11.2 s, 45.0 | 11.2 s, 45.2 | 631 / 370 |
+| R2_ford_fiesta_2020 | 15.7 s, 39.9 | 15.0 s, 40.3 | 15.2 s, 40.2 | 409 / 406 |
+| hdt_wdt_toyota_yaris_wrc | 12.6 s, 44.0 | 14.2 s, 42.4 | 12.2 s, 44.5 | 457 / 321 |
+| asg_skoda_fabia_wrc_2005 | 11.1 s, 45.4 | 11.0 s, 45.4 | 11.0 s, 45.6 | 797 / 566 |
+| ks_toyota_celica_st185 | 11.3 s, 45.0 | 11.0 s, 45.1 | 11.2 s, 45.2 | 631 / 384 |
 | soll_bmw_m3_e30_gra_rally | 13.6 s, 43.4 | 14.2 s, 42.9 | 13.2 s, 44.6 | 573 / 425 |
 | ks_ford_escort_mk1 | 14.7 s, 41.4 | 13.8 s, 41.9 | 14.8 s, 41.3 | 521 / 344 |
-| WRC_Ford_Focus_2001 | 10.5 s, 51.9 | 10.5 s, 51.7 | 10.5 s, 52.0 | 539 / 367 |
+| WRC_Ford_Focus_2001 | 10.5 s, 51.8 | 10.5 s, 51.7 | 10.5 s, 52.0 | 618 / 364 |
 | bmw_m3_e92 | 13.6 s, 41.4 | 13.5 s, 41.8 | 13.5 s, 42.5 | 496 / 184 |
 
 About 7 to 30 % of the keys differ between corpora; peaks stay within 4 % and times within 1 s (the Yaris 12.5 to 14.2 s, the E30 13.2
 to 14.2 s; launches are knife edges, see the Golf and GC8 above, so single times are about +-1 s). NGP R2 (0-70 12.56 s, 0-100 15.70 s)
-against the AC R2 converted with `--exclude Fiesta_R2` (NGP R2 only gone): 12.3 s, 15.5 s (-2 %, -1 %); with all its seven peers gone 12.0
+against the AC R2 converted with `--exclude Fiesta_R2` (NGP R2 only gone): 12.5 s, 15.7 s (-0.5 %, 0 %); with all its seven peers gone 12.0
 s, 15.0 s (-4 %). Survey 2026-12-09 after all of the above: 431 convert, the same cars as before.
 
 ## Open
