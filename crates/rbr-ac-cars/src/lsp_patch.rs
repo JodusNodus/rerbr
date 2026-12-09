@@ -1,0 +1,131 @@
+//! A strict text patcher for NGP `.lsp` files: set the value of a key inside a named block, keeping everything else
+//! (comments, layout, order) as it is. A block is named by its quoted name (`("CAR_WHEEL_LF"`) or by the bare word
+//! before its `(` (`WheelLF`, as the setups write them); a path nests them. A missing block or key is an error, so a
+//! donor that lacks a key the conversion sets is refused instead of silently skipped.
+use std::ops::Range;
+
+pub struct Lsp {
+    pub text: String,
+}
+
+impl Lsp {
+    pub fn new(text: String) -> Lsp {
+        Lsp { text }
+    }
+
+    /// The range of the block `name` inside `within`: from its `(` to its matching `)`.
+    fn block(&self, within: Range<usize>, name: &str) -> Result<Range<usize>, String> {
+        let hay = self.text[within.clone()].to_owned();
+        let quoted = format!("\"{name}\"");
+        let mut offset = 0;
+        let mut open = None;
+        for line in hay.split_inclusive('\n') {
+            let code = line.split(';').next().unwrap_or("");
+            if let Some(i) = code.find(&quoted) {
+                // `("NAME"`: the `(` just before the quote.
+                if let Some(p) = code[..i].rfind('(') {
+                    open = Some(offset + p);
+                    break;
+                }
+            } else if code.split_whitespace().next() == Some(name) {
+                // `Name` on its own line, its `(` on this line after it or on a later one.
+                let from = offset + code.find(name).unwrap() + name.len();
+                if let Some(p) = hay[from..].find('(') {
+                    open = Some(from + p);
+                    break;
+                }
+            }
+            offset += line.len();
+        }
+        let open = open.ok_or_else(|| format!("no block {name:?}"))? + within.start;
+        let mut depth = 0i32;
+        let mut pos = open;
+        for line in self.text[open..within.end].split_inclusive('\n') {
+            let code = line.split(';').next().unwrap_or("");
+            for (i, ch) in code.char_indices() {
+                match ch {
+                    '(' => depth += 1,
+                    ')' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            return Ok(open..pos + i + 1);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            pos += line.len();
+        }
+        Err(format!("block {name:?} is not closed"))
+    }
+
+    fn scope(&self, path: &[&str]) -> Result<Range<usize>, String> {
+        let mut range = 0..self.text.len();
+        for name in path {
+            range = self.block(range, name)?;
+        }
+        Ok(range)
+    }
+
+    /// The key's value text (everything after the key on its line, comment removed) in the block at `path`.
+    pub fn get(&self, path: &[&str], key: &str) -> Result<String, String> {
+        let (_, start, end) = self.find(path, key)?;
+        Ok(self.text[start..end].trim().to_owned())
+    }
+
+    /// Where the key's line is: (line start, value start, value end), the value ending before a `;` comment.
+    fn find(&self, path: &[&str], key: &str) -> Result<(usize, usize, usize), String> {
+        let scope = self.scope(path).map_err(|e| format!("{}: {e}", path.join("/")))?;
+        let mut offset = scope.start;
+        // The block's own first line starts at its `(`, so a key on that line is not a key of this block.
+        for line in self.text[scope.clone()].split_inclusive('\n') {
+            let code_len = line.split(';').next().unwrap_or("").len();
+            let code = &line[..code_len];
+            let trimmed = code.trim_start();
+            if let Some(rest) = trimmed.strip_prefix(key) {
+                if rest.starts_with(|c: char| c.is_whitespace()) {
+                    let value_start = offset + (code.len() - rest.len()) + rest.len() - rest.trim_start().len();
+                    return Ok((offset, value_start, offset + code.trim_end().len()));
+                }
+            }
+            offset += line.len();
+        }
+        Err(format!("{}: no key {key}", path.join("/")))
+    }
+
+    pub fn set(&mut self, path: &[&str], key: &str, value: &str) -> Result<(), String> {
+        let (_, start, end) = self.find(path, key)?;
+        self.text.replace_range(start..end, value);
+        Ok(())
+    }
+
+    pub fn has_block(&self, path: &[&str]) -> bool {
+        self.scope(path).is_ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const T: &str = "((\"PhysicsEngine\"\n DefManager\n (\n  (\"Wheel\"\n\t(\"CAR_WHEEL_LF\"\n\t InverseMass\t0.0206 ; hub\n\t Tyre\n\t (\"Tyre\"\n\t  CarcassRadius_NGP\t0.305\n\t  InverseMass\t9\n\t  )\n\t))\n  (\"Wheel\"\n\t(\"CAR_WHEEL_RF\"\n\t InverseMass\t0.5\n\t))\n ))\n";
+
+    #[test]
+    fn sets_in_the_named_block_only() {
+        let mut l = Lsp::new(T.to_owned());
+        l.set(&["CAR_WHEEL_LF"], "InverseMass", "0.02").unwrap();
+        l.set(&["CAR_WHEEL_LF", "Tyre"], "InverseMass", "7").unwrap();
+        assert_eq!(l.get(&["CAR_WHEEL_LF"], "InverseMass").unwrap(), "0.02");
+        assert_eq!(l.get(&["CAR_WHEEL_LF", "Tyre"], "InverseMass").unwrap(), "7");
+        assert_eq!(l.get(&["CAR_WHEEL_RF"], "InverseMass").unwrap(), "0.5");
+        assert!(l.text.contains("0.02 ; hub"), "the comment stays: {}", l.text);
+    }
+
+    #[test]
+    fn missing_things_are_errors() {
+        let mut l = Lsp::new(T.to_owned());
+        assert!(l.set(&["CAR_WHEEL_LB"], "InverseMass", "1").is_err());
+        assert!(l.set(&["CAR_WHEEL_RF"], "Nope", "1").is_err());
+        assert!(l.set(&["CAR_WHEEL_RF", "Tyre"], "InverseMass", "1").is_err());
+    }
+}

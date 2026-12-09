@@ -29,6 +29,7 @@ same paths.
 | BTB stages (experimental) | `notes/btb.md` |
 | Assetto Corsa tracks converted to BTB stages (experimental) | `notes/assetto.md` |
 | DiRT Rally stages converted to BTB stages (experimental) | `notes/dirt-rally.md` |
+| Assetto Corsa cars converted to NGP packs (experimental, proof of concept) | `notes/ac-cars.md` |
 | Renderer and visual systems | `notes/renderer.md` |
 | Sound | `notes/sound.md` |
 | Gameplay: control payload, race flow, timing, options, weather, season, saves | `notes/gameplay.md` |
@@ -53,6 +54,7 @@ same paths.
 | `crates/rbr-ac-tracks` | Assetto Corsa tracks as BTB stages (experimental): KN5 and AI readers, the import the launcher's Add calls |
 | `crates/rbr-image` | Image decoding (JPEG, PNG, BMP, every DDS layout) and DXT1/DXT5/BC7 encoding with mips, for the renderer and the converters |
 | `crates/rbr-btb-writer` | The BTB stage writing the converters share (experimental): textures, meshes, road, pacenotes, collision checks, stage preparation |
+| `crates/rbr-ac-cars` | Assetto Corsa cars as NGP packs (experimental, proof of concept): the data reader (`data.acd` in memory) and the donor conversion |
 | `crates/rbr-dirt-rally` | DiRT Rally stages as BTB stages (experimental): readers of the player's install (PSSG, binary XML, JPAK collision), kept in this crate, and the import on the shared BTB writer |
 | `crates/rbr-physics` | Physics ports (1.02 and NGP); `ports.csv` lists them |
 | `crates/rbr-engine` | Engine models in place of NGP's torque formula, the first part of ReRBR experimental physics (built on NGP 7), opt-in (`--physics experimental`) |

@@ -1,0 +1,14 @@
+[package]
+name = "rbr-ac-cars"
+version = "0.1.0"
+edition = "2021"
+description = "Assetto Corsa cars as NGP physics packs (proof of concept): the data reader and the converter"
+license = "GPL-3.0-or-later"
+
+[lib]
+name = "rbr_ac_cars"
+path = "src/lib.rs"
+
+[[bin]]
+name = "rbr-ac-cars"
+path = "src/main.rs"

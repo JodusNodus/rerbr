@@ -1,0 +1,260 @@
+//! The values of a car's data files the conversion uses, typed. A missing required file or key is an error naming
+//! it; optional ones (turbo, AWD diffs) are `None`.
+use crate::source::CarData;
+use crate::text::{lut, Ini};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SuspensionKind {
+    Strut,
+    DoubleWishbone,
+}
+
+/// One axle's suspension, points in AC's car frame (x left, y up, z forward; metres, from the axle's centre line
+/// at the wheel's height: the file's own origin, see `notes`).
+#[derive(Clone, Debug)]
+pub struct Axle {
+    pub kind: SuspensionKind,
+    pub track: f64,
+    pub hub_mass: f64,
+    pub static_camber_deg: f64,
+    pub toe_out: f64,
+    pub spring_rate: f64,
+    pub bump_stop_rate: f64,
+    pub damp_bump: f64,
+    pub damp_rebound: f64,
+    pub strut_car: Option<[f64; 3]>,
+    pub strut_tyre: Option<[f64; 3]>,
+    pub arm_bottom_front: [f64; 3],
+    pub arm_bottom_rear: [f64; 3],
+    pub arm_bottom_tyre: [f64; 3],
+    pub arm_top_front: Option<[f64; 3]>,
+    pub arm_top_rear: Option<[f64; 3]>,
+    pub arm_top_tyre: Option<[f64; 3]>,
+    pub steer_car: [f64; 3],
+    pub steer_tyre: [f64; 3],
+}
+
+#[derive(Clone, Debug)]
+pub struct Tyre {
+    pub name: String,
+    pub width: f64,
+    pub radius: f64,
+    pub rim_radius: f64,
+}
+
+#[derive(Clone, Debug)]
+pub struct Turbo {
+    pub max_boost: f64,
+    pub reference_rpm: f64,
+    pub gamma: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Drive {
+    Fwd,
+    Rwd,
+    Awd,
+}
+
+#[derive(Clone, Debug)]
+pub struct Diff {
+    pub power: f64,
+    pub coast: f64,
+    pub preload: f64,
+}
+
+#[derive(Clone, Debug)]
+pub struct AcCar {
+    pub name: String,
+    pub mass: f64,
+    pub inertia: [f64; 3],
+    pub steer_lock_deg: f64,
+    pub steer_ratio: f64,
+    pub wheelbase: f64,
+    /// Share of the weight on the front axle.
+    pub front_weight: f64,
+    pub front: Axle,
+    pub rear: Axle,
+    /// Torque in N·m by rpm (AC's `power.lut`, whose name says power).
+    pub torque: Vec<(f64, f64)>,
+    pub limiter: f64,
+    pub idle: f64,
+    pub engine_inertia: f64,
+    pub turbo: Option<Turbo>,
+    pub drive: Drive,
+    pub gears: Vec<f64>,
+    pub reverse: f64,
+    pub final_drive: f64,
+    /// Front, centre, rear (AWD), or the single axle diff.
+    pub diffs: Vec<(String, Diff)>,
+    /// Front share of the drive torque in percent (AWD).
+    pub awd_front_share: Option<f64>,
+    /// The drag area (m²): each wing's `CD_GAIN × CD(0°) × chord × span`, summed.
+    pub drag_area: f64,
+    pub brake_torque: f64,
+    pub brake_front_share: f64,
+    pub tyre_front: Tyre,
+    pub tyre_rear: Tyre,
+}
+
+fn need<T>(v: Option<T>, what: &str) -> Result<T, String> {
+    v.ok_or_else(|| format!("missing {what}"))
+}
+
+fn axle(ini: &Ini, s: &str) -> Result<Axle, String> {
+    let f = |k: &str| need(ini.f64(s, k), &format!("{s}/{k}"));
+    let v = |k: &str| need(ini.vec3(s, k), &format!("{s}/{k}"));
+    let kind = match ini.str(s, "TYPE").map(|t| t.split_whitespace().next().unwrap_or("").to_uppercase()).as_deref() {
+        Some("STRUT") => SuspensionKind::Strut,
+        Some("DWB") => SuspensionKind::DoubleWishbone,
+        other => return Err(format!("{s}/TYPE {other:?} is not STRUT or DWB")),
+    };
+    let strut = kind == SuspensionKind::Strut;
+    let dwb = |k: &str| if strut { Ok(None) } else { v(k).map(Some) };
+    Ok(Axle {
+        kind,
+        track: f("TRACK")?,
+        hub_mass: f("HUB_MASS")?,
+        static_camber_deg: f("STATIC_CAMBER")?,
+        toe_out: f("TOE_OUT")?,
+        spring_rate: f("SPRING_RATE")?,
+        bump_stop_rate: ini.f64(s, "BUMP_STOP_RATE").unwrap_or(0.0),
+        damp_bump: f("DAMP_BUMP")?,
+        damp_rebound: f("DAMP_REBOUND")?,
+        strut_car: if strut { Some(v("STRUT_CAR")?) } else { None },
+        strut_tyre: if strut { Some(v("STRUT_TYRE")?) } else { None },
+        arm_bottom_front: v("WBCAR_BOTTOM_FRONT")?,
+        arm_bottom_rear: v("WBCAR_BOTTOM_REAR")?,
+        arm_bottom_tyre: v("WBTYRE_BOTTOM")?,
+        arm_top_front: dwb("WBCAR_TOP_FRONT")?,
+        arm_top_rear: dwb("WBCAR_TOP_REAR")?,
+        arm_top_tyre: dwb("WBTYRE_TOP")?,
+        steer_car: v("WBCAR_STEER")?,
+        steer_tyre: v("WBTYRE_STEER")?,
+    })
+}
+
+fn drag_area(data: &CarData) -> f64 {
+    let Some(text) = data.text("aero.ini") else { return 0.0 };
+    let aero = Ini::parse(&text);
+    (0..)
+        .map(|i| format!("WING_{i}"))
+        .take_while(|s| aero.has_section(s))
+        .map(|s| {
+            let cd = aero
+                .str(&s, "LUT_AOA_CD")
+                .and_then(|f| data.text(f))
+                .map_or(0.0, |t| crate::text::interp(&lut(&t), 0.0));
+            aero.f64(&s, "CD_GAIN").unwrap_or(1.0)
+                * cd
+                * aero.f64(&s, "CHORD").unwrap_or(0.0)
+                * aero.f64(&s, "SPAN").unwrap_or(0.0)
+        })
+        .sum()
+}
+
+/// The tyre of the car's first compound: `[FRONT]`/`[REAR]`.
+fn tyre(ini: &Ini, s: &str) -> Result<Tyre, String> {
+    Ok(Tyre {
+        name: ini.str(s, "NAME").unwrap_or("").to_owned(),
+        width: need(ini.f64(s, "WIDTH"), &format!("{s}/WIDTH"))?,
+        radius: need(ini.f64(s, "RADIUS"), &format!("{s}/RADIUS"))?,
+        rim_radius: need(ini.f64(s, "RIM_RADIUS"), &format!("{s}/RIM_RADIUS"))?,
+    })
+}
+
+impl AcCar {
+    pub fn read(name: &str, data: &CarData) -> Result<AcCar, String> {
+        let ini = |file: &str| data.text(file).map(|t| Ini::parse(&t)).ok_or_else(|| format!("no {file}"));
+        let (car, susp, eng, drv, brk, tyr) = (
+            ini("car.ini")?,
+            ini("suspensions.ini")?,
+            ini("engine.ini")?,
+            ini("drivetrain.ini")?,
+            ini("brakes.ini")?,
+            ini("tyres.ini")?,
+        );
+        let inertia = need(car.vec3("BASIC", "INERTIA"), "car.ini BASIC/INERTIA")?;
+        let power_file = eng.str("HEADER", "POWER_CURVE").unwrap_or("power.lut").to_owned();
+        let torque = lut(&need(data.text(&power_file), &power_file)?);
+        let gears: Vec<f64> = (1..=need(drv.f64("GEARS", "COUNT"), "GEARS/COUNT")? as usize)
+            .map(|i| need(drv.f64("GEARS", &format!("GEAR_{i}")), &format!("GEARS/GEAR_{i}")))
+            .collect::<Result<_, _>>()?;
+        let drive = match drv
+            .str("TRACTION", "TYPE")
+            .map(|t| t.split_whitespace().next().unwrap_or("").to_uppercase())
+            .as_deref()
+        {
+            Some("FWD") => Drive::Fwd,
+            Some("RWD") => Drive::Rwd,
+            Some("AWD" | "AWD2") => Drive::Awd,
+            other => return Err(format!("TRACTION/TYPE {other:?}")),
+        };
+        let diff = |s: &str, p: &str| {
+            Some(Diff {
+                power: drv.f64(s, &format!("{p}POWER"))?,
+                coast: drv.f64(s, &format!("{p}COAST"))?,
+                preload: drv.f64(s, &format!("{p}PRELOAD"))?,
+            })
+        };
+        let mut diffs = Vec::new();
+        if drive == Drive::Awd {
+            for (label, prefix) in [("front", "FRONT_DIFF_"), ("centre", "CENTRE_DIFF_"), ("rear", "REAR_DIFF_")] {
+                diffs.extend(diff("AWD", prefix).map(|d| (label.to_owned(), d)));
+            }
+        } else {
+            diffs.extend(diff("DIFFERENTIAL", "").map(|d| ("axle".to_owned(), d)));
+        }
+        Ok(AcCar {
+            name: name.to_owned(),
+            mass: need(car.f64("BASIC", "TOTALMASS"), "car.ini BASIC/TOTALMASS")?,
+            inertia,
+            steer_lock_deg: need(car.f64("CONTROLS", "STEER_LOCK"), "CONTROLS/STEER_LOCK")?,
+            steer_ratio: need(car.f64("CONTROLS", "STEER_RATIO"), "CONTROLS/STEER_RATIO")?,
+            wheelbase: need(susp.f64("BASIC", "WHEELBASE"), "WHEELBASE")?,
+            front_weight: need(susp.f64("BASIC", "CG_LOCATION"), "CG_LOCATION")?,
+            front: axle(&susp, "FRONT")?,
+            rear: axle(&susp, "REAR")?,
+            torque,
+            limiter: need(eng.f64("ENGINE_DATA", "LIMITER"), "LIMITER")?,
+            idle: eng.f64("ENGINE_DATA", "MINIMUM").unwrap_or(1000.0),
+            engine_inertia: need(eng.f64("ENGINE_DATA", "INERTIA"), "engine INERTIA")?,
+            turbo: eng.has_section("TURBO_0").then(|| Turbo {
+                max_boost: eng.f64("TURBO_0", "MAX_BOOST").unwrap_or(0.0),
+                reference_rpm: eng.f64("TURBO_0", "REFERENCE_RPM").unwrap_or(0.0),
+                gamma: eng.f64("TURBO_0", "GAMMA").unwrap_or(1.0),
+            }),
+            drive,
+            gears,
+            reverse: drv.f64("GEARS", "GEAR_R").unwrap_or(0.0),
+            final_drive: need(drv.f64("GEARS", "FINAL"), "GEARS/FINAL")?,
+            diffs,
+            awd_front_share: drv.f64("AWD", "FRONT_SHARE"),
+            drag_area: drag_area(data),
+            brake_torque: need(brk.f64("DATA", "MAX_TORQUE"), "brakes MAX_TORQUE")?,
+            brake_front_share: need(brk.f64("DATA", "FRONT_SHARE"), "brakes FRONT_SHARE")?,
+            tyre_front: tyre(&tyr, "FRONT")?,
+            tyre_rear: tyre(&tyr, "REAR")?,
+        })
+    }
+
+    /// Wide-open-throttle torque (N·m) at `rpm`: AC's `power.lut` times `1 + boost`. The boost builds as
+    /// `MAX_BOOST × (rpm / REFERENCE_RPM)^GAMMA` up to `MAX_BOOST`. (An approximation: AC also lags it in time.)
+    pub fn wot_torque(&self, rpm: f64) -> f64 {
+        let base = crate::text::interp(&self.torque, rpm);
+        match &self.turbo {
+            Some(t) if t.reference_rpm > 0.0 => {
+                base * (1.0 + (t.max_boost * (rpm / t.reference_rpm).powf(t.gamma)).min(t.max_boost))
+            }
+            _ => base,
+        }
+    }
+
+    /// Peak torque in N·m and the rpm it is at.
+    pub fn peak_torque(&self) -> (f64, f64) {
+        self.torque
+            .iter()
+            .map(|&(rpm, _)| (self.wot_torque(rpm), rpm))
+            .fold((0.0, 0.0), |b, c| if c.0 > b.0 { c } else { b })
+    }
+}
