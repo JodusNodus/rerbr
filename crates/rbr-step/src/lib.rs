@@ -372,7 +372,7 @@ pub(crate) mod tests {
             ("engine_driveline", 10),
             ("entities", 63),
             ("game_log", 1),
-            ("ngp", 12),
+            ("ngp", 5),
             ("ntweak", 4),
             ("physics_core", 18),
             ("rigid-body", 37),

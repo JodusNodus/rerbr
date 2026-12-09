@@ -4,7 +4,7 @@ use super::read_car;
 use crate::ngp::at;
 use crate::ngp::data_f32;
 use crate::rigid_body::{set_solid_word, solid_f32};
-use crate::{Ctx, Decline, Host, Regs, Return};
+use crate::{Ctx, Host};
 use rbr_physics::car_body::atmosphere::atmosphere;
 use rbr_physics::car_body::downforce::{downforce, DownforceIn, Path};
 use rbr_physics::car_body::layout::slot as car_slot;
@@ -14,14 +14,6 @@ use rbr_physics::mem::Mem;
 /// The words `0x1004b5a0` stores, in [`rbr_physics::car_body::atmosphere::Atmosphere`]'s order.
 const ATMOSPHERE_OUT: [u32; 6] = [0x1017_1adc, 0x1017_1ad8, 0x1017_1ae0, 0x1017_67c8, 0x1017_67cc, 0x1017_67d0];
 
-/// `0x1004b5a0` (cdecl, the car): the atmosphere at the car's height (`+0x148`), into NGP's `.data`. Leaves the car
-/// in eax (its first load).
-pub(crate) fn atmosphere_update(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let car = r.stack[0];
-    apply_atmosphere(ctx.host, &mut ctx.mem, car);
-    Ok(Return::void(car, 0))
-}
-
 /// `0x1004b5a0`'s work for `car`. The height is the car solid's position as `host` holds it
 /// ([`crate::rigid_body::solid_f32`]).
 pub(crate) fn apply_atmosphere(host: &dyn Host, m: &mut Mem, car: u32) {
@@ -30,13 +22,6 @@ pub(crate) fn apply_atmosphere(host: &dyn Host, m: &mut Mem, car: u32) {
     for (addr, v) in ATMOSPHERE_OUT.into_iter().zip(values) {
         m.set_f32(at(addr).expect("hooked only with NGP"), v);
     }
-}
-
-/// `0x10047040` (cdecl, `p`; the car is `*(*(p+8)+0x580)`): the downforce into the car's sums, and the drag factor.
-/// `eax` is what the original's path leaves: 8 (no downforce), the speed's direction (0, 1 or -1, no speed) or the
-/// wheel at `car+0x474` (applied).
-pub(crate) fn downforce_update(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(apply_downforce(ctx.host, &mut ctx.mem, r.stack[0]), 0))
 }
 
 /// `0x10047040`'s work for `p`; returns its eax. With an aero model set ([`crate::models::Models`], ours), the file's
