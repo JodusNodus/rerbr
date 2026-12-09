@@ -10,6 +10,8 @@ rbr-formats = { path = "../rbr-formats" }
 rbr-ac-tracks = { path = "../rbr-ac-tracks" }
 rbr-dirt-rally = { path = "../rbr-dirt-rally" }
 rbr-image = { path = "../rbr-image" }
+rbr-btb = { path = "../rbr-btb" }
+serde_json = "1"
 
 [lib]
 name = "rbr_ac_cars"
