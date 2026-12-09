@@ -13,6 +13,8 @@ pub mod mounted_ctor;
 pub mod mounted_pose;
 pub mod setup;
 
+pub mod awake;
+
 pub mod contact_walk;
 pub mod detect_calls;
 pub mod detector_hosts;
@@ -32,6 +34,7 @@ mod step_forward;
 pub mod typed;
 mod vectors;
 
+pub use awake::{awake_bodies, AwakeBody, INTERACTIVE_HANDLE_BASE};
 pub use collide_work::{advance_contact_bodies, advance_contact_bodies_remainder, collide_window};
 pub use detector_calls::{
     body_pair_detect, detector_frame, edge_pairs, giant_penetration_detect, kernel_collect, kernel_entity,

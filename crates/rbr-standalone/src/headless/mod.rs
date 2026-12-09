@@ -435,7 +435,18 @@ pub fn run(
         }
         if let Some(trace) = &mut trace_out {
             let state = game.stage().state();
-            trace.write(frame, (!hooks.recorded_payload).then_some(control).flatten(), state, &hooks.ffb, mem)?;
+            let body = rbr_step::runner::frame_bytes(mem);
+            let car_bytes = (body.len() - rbr_recording::WHEELS * rbr_recording::WHEEL_BYTES) as u32;
+            let trace_state = rbr_step::read::trace_state(&playback.runner, frame.car);
+            trace.write(
+                frame,
+                (!hooks.recorded_payload).then_some(control).flatten(),
+                state,
+                &hooks.ffb,
+                &trace_state,
+                &body,
+                car_bytes,
+            )?;
         }
         if let Some(telemetry) = telemetry_out.as_mut().filter(|_| control.is_some()) {
             let packet = crate::live::telemetry::Frame {

@@ -23,12 +23,7 @@ use rbr_gameplay::control::CarControl;
 use rbr_gameplay::ffb;
 use rbr_gameplay::game::{PhysicsStep, StepSample};
 use rbr_gameplay::stage::State;
-use rbr_physics::car_body::steering_ffb;
-use rbr_physics::car_body::store::CarStore;
-use rbr_physics::mem::Mem;
-use rbr_recording::sound::{FmodBlock, Sound};
 use rbr_recording::{Frame, MAGIC};
-use rbr_step::runner::{self, CAR_PTR};
 
 use crate::physics::{payload, Runner};
 
@@ -153,36 +148,32 @@ impl Trace {
 
     /// One step: `frame`'s counters, the control fed (`None`: the recorded one), Game's state after the step, the
     /// force-feedback settings, our car and wheels in `mem`.
+    #[allow(clippy::too_many_arguments)]
     pub fn write(
         &mut self,
         frame: &Frame,
         control: Option<CarControl>,
         state: State,
         settings: &ffb::Settings,
-        mem: &Mem,
+        trace: &rbr_step::read::TraceState,
+        body: &[u8],
+        car_bytes: u32,
     ) -> Result<(), String> {
         let control = control.map_or(frame.control, |c| payload(&c, frame.control_u32s()[6]));
         let steering = f32::from_le_bytes(control[16..20].try_into().unwrap());
-        let body = runner::frame_bytes(mem);
-        let car = mem.u32(CAR_PTR);
-        let car_bytes = (body.len() - rbr_recording::WHEELS * rbr_recording::WHEEL_BYTES) as u32;
-        let u32_at = |at: u32| mem.try_read(at, 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
-        let sound = Sound::read_from(car, u32_at);
-        let gear = FmodBlock::read_from(car, u32_at).gear as u32;
-        let force = steering_ffb::force(mem, car);
-        let mut ext = vec![frame.post, force.to_bits(), sound.engine[0], gear];
-        ext.extend(sound.tyres.map(|t| t[8]));
-        ext.push(mem.max_ff_torque(car).to_bits());
+        let mut ext = vec![frame.post, trace.force.to_bits(), trace.sound_engine0, trace.gear];
+        ext.extend(trace.tyre_slips);
+        ext.push(trace.max_torque.to_bits());
         let sent = |force: f32| ffb::dead_zone(ffb::magnitude(force, settings), steering, settings) as u32;
-        let word = |at: usize| u32::from_le_bytes(frame.car[at..at + 4].try_into().unwrap());
         let recorded = sent(rbr_physics::car_body::ffb_curve::curve(
-            f32::from_bits(word(0xaec)),
-            word(0x1ec) != 0,
-            mem.max_ff_torque(car),
+            trace.recorded_torque,
+            trace.recorded_muted,
+            trace.max_torque,
         ));
-        ext.extend([state.value(), sent(force), recorded]);
+        ext.extend([state.value(), sent(trace.force), recorded]);
         let header = [MAGIC, frame.pre, frame.post, frame.substeps, car_bytes];
-        let frame_bytes: Vec<u8> = header.iter().flat_map(|w| w.to_le_bytes()).chain(control).chain(body).collect();
+        let frame_bytes: Vec<u8> =
+            header.iter().flat_map(|w| w.to_le_bytes()).chain(control).chain(body.iter().copied()).collect();
         let ext: Vec<u8> = ext.iter().flat_map(|w| w.to_le_bytes()).collect();
         self.frames
             .write_all(&frame_bytes)

@@ -8,6 +8,7 @@ mod rest;
 mod scratch_state;
 mod sleep_body;
 mod solid_ctor;
+mod telemetry;
 mod typed;
 
 pub use crate::physics_core::layout::vtable_target;
@@ -42,6 +43,7 @@ pub use solid_ctor::{
     construct_def, construct_solid, construct_state, new_def, new_solid, place_solid, PlaceHost, SolidCtorHost,
     DEF_SIZE, SOLID_SIZE,
 };
+pub use telemetry::{car_motion, CarMotion};
 pub use typed::{CarSolids, HeldSolid, Solid, SolidView};
 
 /// The `CSolid` members the ports read and write (`notes/physics.md` "Rigid body", which marks the inferred ones).
