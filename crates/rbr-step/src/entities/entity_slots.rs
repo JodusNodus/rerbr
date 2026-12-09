@@ -118,14 +118,20 @@ impl DummyCalls for DummyCallsAt<'_> {
     }
 }
 
+/// `CDummyObject::VfCC` on the dummy entered at `entry` with `(a, b)`, as the binding runs it: the overlap of
+/// the dummy's box with the span of the two origins. It returns 0 on every path, as the binding leaves it.
+pub(crate) fn dummy_vf_cc_at(host: &dyn Host, mem: &mut Mem, dummy: u32, entry: u32, a: u32, b: u32) -> u32 {
+    let frame = aligned_frame(entry).wrapping_sub(0x3c);
+    let mut calls = DummyCallsAt { host, mem: mem.clone(), frame };
+    layout::dummy_span_test(mem, dummy, a, b, &mut calls);
+    0
+}
+
 /// thiscall `(a, b)`: `CDummyObject::VfCC` (0x6009b0), the overlap of the dummy's box with the span of the two origins.
 /// It returns 0 on every path.
 pub(super) fn dummy_vf_cc(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [a, b, ..] = r.stack;
-    let frame = aligned_frame(r.esp).wrapping_sub(0x3c);
-    let mut calls = DummyCallsAt { host: ctx.host, mem: ctx.mem.clone(), frame };
-    layout::dummy_span_test(&mut ctx.mem, r.ecx, a, b, &mut calls);
-    Ok(Return::void(0, 8))
+    Ok(Return::void(dummy_vf_cc_at(ctx.host, &mut ctx.mem, r.ecx, r.esp, a, b), 8))
 }
 
 /// thiscall `(a, b)`, ret 8: `CEntity::VfCC` (0x519e90), eax 1.

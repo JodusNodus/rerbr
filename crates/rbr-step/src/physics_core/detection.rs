@@ -2,6 +2,7 @@
 //! detector's constructor.
 
 use rbr_physics::entities::layout::ROOT_IDENTITY;
+use rbr_physics::entities::layout::{kind_of, Kind, World};
 use rbr_physics::math::vec::{Vec3, Vec4};
 use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::detect::Xy;
@@ -94,18 +95,42 @@ impl Detector<'_> {
         at
     }
 
-    /// Slot 0xcc of `entity` with the pair objects at `lo` and `hi`: whether it overlaps their box.
+    /// Slot 0xcc of `entity` with the pair objects at `lo` and `hi`: whether it overlaps their box. Bodies
+    /// keep the fast path (the probe kernel's cache); a wall, a dummy, the ground and a mesh answer by kind.
     fn overlaps_box(&mut self, entity: u32, lo: u32, hi: u32) -> u32 {
         let sp = self.b - 0xc;
-        if vslot(&self.mem, entity, 0xcc) == BODY_OVERLAPS {
-            let mut none = None;
-            let last = self.vf_cc.as_mut().unwrap_or(&mut none);
-            if let Some(flag) = crate::collision::body_vf_cc_direct(self.host, &mut self.mem, sp, entity, lo, hi, last)
-            {
-                return flag;
+        match kind_of(&self.mem, entity) {
+            Kind::Body(_) => {
+                if vslot(&self.mem, entity, 0xcc) == BODY_OVERLAPS {
+                    let mut none = None;
+                    let last = self.vf_cc.as_mut().unwrap_or(&mut none);
+                    if let Some(flag) =
+                        crate::collision::body_vf_cc_direct(self.host, &mut self.mem, sp, entity, lo, hi, last)
+                    {
+                        return flag;
+                    }
+                }
+                self.slot(sp, entity, 0xcc, &[lo, hi])
+            }
+            Kind::World(World::Wall) => {
+                let entry = crate::enter(self.host, sp);
+                crate::collision::wall_vf_cc_at(self.host, &mut self.mem, entity, entry, lo, hi)
+            }
+            Kind::World(World::Dummy) => {
+                let entry = crate::enter(self.host, sp);
+                crate::entities::dummy_vf_cc_at(self.host, &mut self.mem, entity, entry, lo, hi)
+            }
+            Kind::World(World::Ground) => {
+                // `CGround::VfCC` ignores its arguments: present (eax 1).
+                crate::enter(self.host, sp);
+                u32::from(rbr_physics::entities::ground::present())
+            }
+            Kind::World(World::Mesh) => {
+                // `CEntity::VfCC` (eax 1).
+                crate::enter(self.host, sp);
+                rbr_physics::entities::layout::overlaps_box()
             }
         }
-        self.slot(sp, entity, 0xcc, &[lo, hi])
     }
 
     /// Slot 0xd0 of `entity`: the penetration response, through the kind dispatch.
