@@ -11,8 +11,8 @@ use rbr_gameplay::driveline;
 use rbr_gameplay::game::{PhysicsStep, StepSample};
 use rbr_gameplay::markers::TickInput;
 use rbr_gameplay::stage::{Stage, State};
+use rbr_physics::step::runner::{self, Playback, Stopped};
 use rbr_recording::sound::TyreMax;
-use rbr_step::runner::{self, Playback, Stopped};
 
 use crate::boot;
 use crate::profile::Profile;
@@ -170,7 +170,7 @@ pub fn why(e: &(dyn Any + Send)) -> String {
 
 /// The boot's image at step 0 in the application state `Game` starts in, after `CCar::UpdateA720`, and its
 /// playback. Without `track_allocator` the runner's allocator's blocks are in the image's pages and
-/// its unwritten reads are not logged ([`rbr_step::runner::Runner::untrack_allocator`]).
+/// its unwritten reads are not logged ([`rbr_physics::step::runner::Runner::untrack_allocator`]).
 pub fn boot_playback(
     data: &Data,
     stage: &StageData,

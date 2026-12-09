@@ -238,7 +238,7 @@ impl<'a> Live<'a> {
     pub(super) fn dash(&self, signals: (Option<[u32; 2]>, Option<u32>), pace: &[&PaceCallout]) -> Vec<u8> {
         let jumped = self.game.race_clock().jumped;
         dash(
-            &rbr_step::read::dash_state(&self.playback.runner),
+            &rbr_physics::step::read::dash_state(&self.playback.runner),
             &self.stage.track,
             &self.track,
             self.game.markers().keys(),

@@ -72,10 +72,10 @@ use rbr_gameplay::ini::Ini;
 use rbr_gameplay::markers::MarkerSettings;
 use rbr_gameplay::stage::{Stage, State};
 use rbr_gameplay::tick::SETTLE_SUBSTEPS;
+use rbr_physics::step::runner::Playback;
 use rbr_recording::clock::StepClock;
 use rbr_recording::sound::TyreMax;
 use rbr_recording::CONTROL_BYTES;
-use rbr_step::runner::Playback;
 use std::panic::{self, AssertUnwindSafe};
 
 /// unless the stage is the rally's last (the season's stage index 5), and its text names the service or the next stage
@@ -114,7 +114,7 @@ impl<'a> Live<'a> {
         let (playback, image) = boot_playback(data, stage, name, race, false)?;
         let built: Vec<String> = image.built.iter().map(|(what, n)| format!("{what} {n}")).collect();
         eprintln!("rbr-standalone: boot built {}", built.join(", "));
-        let dt = rbr_step::read::max_time_step(&playback.runner);
+        let dt = rbr_physics::step::read::max_time_step(&playback.runner);
         let mut game = new_game(
             Stage::quick_race(stage.number, stage.car).load_ready_with(load_substeps(&playback.runner)),
             stage,
@@ -169,7 +169,7 @@ impl<'a> Live<'a> {
         // The countdown's frames repeat this one: its dash is the car's as it stands (not an empty record, whose
         // zero battery and engine would light the warnings).
         last.dash = dash(
-            &rbr_step::read::dash_state(&playback.runner),
+            &rbr_physics::step::read::dash_state(&playback.runner),
             &stage.track,
             &track,
             game.markers().keys(),

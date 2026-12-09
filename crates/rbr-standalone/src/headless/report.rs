@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use rbr_formats::times::StageTimes;
 use rbr_gameplay::result::{Outcome, StageResult};
-use rbr_step::runner;
+use rbr_physics::step::runner;
 
 use super::Run;
 use crate::args::Args;

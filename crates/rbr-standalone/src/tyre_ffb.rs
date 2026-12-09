@@ -9,8 +9,8 @@
 
 use std::cell::Cell;
 
+use rbr_physics::step::read;
 use rbr_physics::wheel::layout::SteerTorque;
-use rbr_step::read;
 
 use crate::steer_parts::steps;
 
@@ -22,7 +22,7 @@ pub const SUGGESTED_TRAIL: f32 = 0.025;
 /// filtered torque. Same value as before ([`read::tyre_torque`]): the
 /// aligning moment plus the trail times the lateral force, about the contact
 /// normal, through the steering gain and the rack ratio, faded below 1 m/s.
-pub fn torque(runner: &rbr_step::runner::Runner, trail: f32) -> f32 {
+pub fn torque(runner: &rbr_physics::step::runner::Runner, trail: f32) -> f32 {
     read::tyre_torque(runner, trail)
 }
 
@@ -31,14 +31,14 @@ pub fn torque(runner: &rbr_step::runner::Runner, trail: f32) -> f32 {
 /// its steering axis at the contact one effective radius under the hub (`steer_parts::caster`: the caster trail that
 /// the axis, the strut's travel and the steering angle give at the step), faded below [`ROLLING_SPEED`] as [`torque`]
 /// is. NGP's cars' trail over the r40 circle: median 24 mm, 15-43 mm by car, about 2 times within one (`notes/ngp.md`).
-pub fn geometry_torque(runner: &rbr_step::runner::Runner, step: &[SteerTorque]) -> f32 {
+pub fn geometry_torque(runner: &rbr_physics::step::runner::Runner, step: &[SteerTorque]) -> f32 {
     torque(runner, 0.0) + caster(runner, step)
 }
 
 /// [`geometry_torque`]'s mechanical trail part, in its units: each wheel's
 /// lateral force about its steering axis ([`read::caster_inputs`] for the
 /// radius and the fade, `steer_parts::caster` for the lever).
-fn caster(runner: &rbr_step::runner::Runner, step: &[SteerTorque]) -> f32 {
+fn caster(runner: &rbr_physics::step::runner::Runner, step: &[SteerTorque]) -> f32 {
     const ROLLING_SPEED: f32 = 1.0;
     let (inputs, rack) = read::caster_inputs(runner, step);
     let sum: f64 = step
@@ -62,13 +62,13 @@ pub struct Levers {
 
 impl Levers {
     /// Takes the caster part from the last step of `torques` (none: kept).
-    pub fn fold(&self, runner: &rbr_step::runner::Runner, torques: &[SteerTorque]) {
+    pub fn fold(&self, runner: &rbr_physics::step::runner::Runner, torques: &[SteerTorque]) {
         if let Some(step) = steps(torques).last() {
             self.caster.set(caster(runner, step));
         }
     }
 
-    pub fn torque(&self, runner: &rbr_step::runner::Runner) -> f32 {
+    pub fn torque(&self, runner: &rbr_physics::step::runner::Runner) -> f32 {
         torque(runner, 0.0) + self.caster.get()
     }
 }
@@ -76,6 +76,6 @@ impl Levers {
 /// The force the wheel gets, in [-1, 1] before the player's settings:
 /// `torque` through NGP's curve ([`read::ffb_force`]), 0 while muted or the
 /// override timer runs.
-pub fn force(runner: &rbr_step::runner::Runner, torque: f32) -> f32 {
+pub fn force(runner: &rbr_physics::step::runner::Runner, torque: f32) -> f32 {
     read::ffb_force(runner, torque)
 }

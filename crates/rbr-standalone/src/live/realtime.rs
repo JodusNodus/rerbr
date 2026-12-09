@@ -71,7 +71,7 @@ fn write(out: &mut dyn Write, bytes: &[u8]) -> std::io::Result<()> {
 
 /// The frame's digest after it ran: the log and the `--frames` and `--replay` comparisons check it.
 fn digest(live: &Live) -> u64 {
-    rbr_step::read::frame_bytes_digest(&live.playback.runner)
+    rbr_physics::step::read::frame_bytes_digest(&live.playback.runner)
 }
 
 /// Reads the viewer's messages into `shared` until the input ends.

@@ -13,8 +13,8 @@ use std::net::{SocketAddr, UdpSocket};
 
 use rbr_gameplay::driveline;
 use rbr_gameplay::game::Game;
+use rbr_physics::step::read::TelemetryState;
 use rbr_recording::CONTROL_BYTES;
-use rbr_step::read::TelemetryState;
 
 /// The packet's length, bytes.
 pub const PACKET_BYTES: usize = 664;
@@ -193,7 +193,7 @@ pub struct Frame<'a> {
 }
 
 /// The packet after a frame's step, the `total_steps`th driving step: `state` is
-/// [`rbr_step::read::telemetry_state`] for the frame, filled in one call.
+/// [`rbr_physics::step::read::telemetry_state`] for the frame, filled in one call.
 pub fn packet(state: &TelemetryState, game: &Game, frame: &Frame, total_steps: u32) -> Packet {
     let word = |k: usize| f32::from_le_bytes(frame.control[4 * k..4 * k + 4].try_into().unwrap());
     let distance = driveline::sample_x(frame.track, state.parameter);
@@ -250,7 +250,7 @@ pub fn packet(state: &TelemetryState, game: &Game, frame: &Frame, total_steps: u
 
 /// Wheel `i`'s block from its [`TelemetryState`] inputs: the strut, the brake
 /// disc words and the tyre.
-fn suspension(wheel: &rbr_step::read::TelemetryWheel) -> Suspension {
+fn suspension(wheel: &rbr_physics::step::read::TelemetryWheel) -> Suspension {
     let mut out = Suspension {
         brake_layer_temperature: wheel.brake.layer as f64 as f32 / 1.0e6,
         brake_temperature: wheel.brake.temperature as f64 as f32 / 1.0e6,
@@ -364,9 +364,9 @@ impl Telemetry {
     }
 
     /// After a frame of `driving` driving steps: its packet.
-    pub fn send(&mut self, runner: &rbr_step::runner::Runner, game: &Game, driving: u32, frame: &Frame) {
+    pub fn send(&mut self, runner: &rbr_physics::step::runner::Runner, game: &Game, driving: u32, frame: &Frame) {
         self.steps += driving;
-        let state = rbr_step::read::telemetry_state(runner);
+        let state = rbr_physics::step::read::telemetry_state(runner);
         let bytes = packet(&state, game, frame, self.steps).to_bytes();
         match self.socket.send_to(&bytes, self.to) {
             Ok(_) => self.failing = false,
@@ -396,11 +396,16 @@ impl Capture {
     }
 
     /// The packet after a driving step, stamped with the driving time in place of an arrival's.
-    pub fn write(&mut self, runner: &rbr_step::runner::Runner, game: &Game, frame: &Frame) -> Result<(), String> {
+    pub fn write(
+        &mut self,
+        runner: &rbr_physics::step::runner::Runner,
+        game: &Game,
+        frame: &Frame,
+    ) -> Result<(), String> {
         use std::io::Write;
         self.steps += 1;
         let at = f64::from(self.steps) * f64::from(rbr_recording::STEP_SECONDS);
-        let state = rbr_step::read::telemetry_state(runner);
+        let state = rbr_physics::step::read::telemetry_state(runner);
         let bytes = packet(&state, game, frame, self.steps).to_bytes();
         self.file.write_all(&at.to_le_bytes()).and_then(|()| self.file.write_all(&bytes)).map_err(|e| e.to_string())
     }
