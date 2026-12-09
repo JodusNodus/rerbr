@@ -257,9 +257,11 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
   holds what is from the vtables: the recorded drives miss receivers the old fast paths took without a call (wheels,
   the car body's grid), the car's 0x8c from the retire check and the school's water meshes. An unknown vtable
   panics. The ports ask by name, not by slot or target (`WakeHost` for the solver's wake tests, `ListTest` for
-  `RegWall`), so these slots' fifteen bindings are deleted. Still by address: 0x13c inverse mass and 0x11c/0x120
-  (the world's entities hold functions never read), the constants at 0x128/0x138 (bodies hold real functions), the
-  contact response slots (0xd0 to 0xf4, 0x140), 0x48, 0x4 and 0x40, whose receivers still stage frames.
+  `RegWall`), so these slots' bindings are deleted. Also by kind: 0x30/0x34 frames, 0xcc to 0xf4 contact slots,
+  0x11c/0x120 boxes, 0x128 impulse, 0x138, 0x13c inverse mass, 0x140. Still by address (`vtable_target`): the walks'
+  child calls, the window, the force pass, the frame hooks. The collision system's slot 0 is a direct call with a
+  vtable check. Ports dispatched without the original's frame read other stale stack in their nested calls: no
+  recorded drive differs (final images word-identical on five drives, 2026-12-09), an unrecorded contact may.
 - Typed allocations go through the stand-in allocator (`runner/heap.rs`: placement and log).
 
 ### Typed storage
