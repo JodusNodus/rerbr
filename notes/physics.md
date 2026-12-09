@@ -366,7 +366,7 @@ Evidence for every row: drive2 attempt 5 held (84084/84084), the poison build (a
 | Collision, `collision::layout::CarCollision` | solver counts, contact and offset rows (per block on first touch, `Touched`), car grids' (ids 1-9) hit bytes, the cell grid's header and slots (`CellTable`: a slot on its first lookup, only filled slots lowered), `CellLinks` | rows' composed point `+0x40` (read at its address), body link, grids' other words, props' grids, events, pool, free list |
 | Definitions, `store::defs::Defs` (read only, watched) | `WheelDef`, strut `Definition`, `TyreDef`, `CarDef`, `vcu::layout::Def`, `DriveDefinition`, `EngineDefinition`, flags word | step-written words (wheel defs `+0x880..+0x900`, tyre setups `+0x204..+0x284`), exhaust and turbo tables (lift cost), hinged and mounted defs (mount point `+0x220`, block `+0x200`), physics def but flags |
 | Hinged and mounted bodies' own words, `entities::layout::Hinged`, `physics_core::layout::mounted_body::Mounted` (held with their solid, `CarSolids`: one lookup, `OwnTable`) | limit springs' positions, angle, rate, pose matrices, hinge rotation, refresh copies, pivot outputs, solve value; the mounted body's event-sent flag | owner, link, definition and enable pointers; NTweak headers and dirty words (`SetDirty`); the walks' outputs at their addresses (`Xform8130`'s `+0x5c0`, `MB560`'s `+0x5f0`, `+0x610`); exclusion sets; the mounted state and scratch objects |
-| Solids, `rigid_body::layout::Solid` (per solid, held by address) | pose, velocities, acceleration estimates, sleep and window state, scratch, accumulators: car, wheels, hinged and mounted bodies | pointers, flags byte, NTweak headers, scale, state's diagonal and gate, other scratch words |
+| Solids, `rigid_body::layout::Solid` (per solid, held by address: `Solids`, one store for the car, the wheels, the hinged and mounted bodies and the stage's props, the other `CSolid`s in the physics' entity lists) | pose, velocities, acceleration estimates, sleep and window state, scratch, accumulators | pointers, flags byte, NTweak headers, scale, state's diagonal and gate, other scratch words |
 
 ### Rules
 
@@ -381,8 +381,10 @@ Evidence for every row: drive2 attempt 5 held (84084/84084), the poison build (a
   needs an accessor. A run in place on held words calls `ran_direct` (the call memo sees only the image).
 - Per-word cost: a held word read was a span search, a borrow and a field lookup where the image read was one load
   (+12 % a step for the solids). Held solids keep their span as one cell array and a copy as lifted; lookups try the
-  bounds, the last solid, the last gap, then a binary search; lower writes only the changed runs (`Mem::set_u32s`),
-  which is sound because poison forbids image writes to held words in a step (+3.4 % against holding off).
+  bounds, the last solid, the last gap, then a binary search over a dense vector of start addresses; lower writes only
+  the changed runs (`Mem::set_u32s`) of the solids a step stored into, which is sound because poison forbids image
+  writes to held words in a step (+5.8 % instructions, +8.9 % cycles a step against holding only the car's, with the
+  stage's props held: drive2 attempt 5, `scripts/perf-step.sh`).
 - Definitions are watched, not poisoned: reads go through and are checked against the image (`defs::checked`), a
   write panics (`Mem::watch_writes`).
 - The car calls its parts directly: its step and seed run the VCU (`vcu::step`, `vcu::read_packet`), the drive's
