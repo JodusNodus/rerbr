@@ -4,7 +4,9 @@
 //! - `Cars/AC_<car folder>/`: the model ([`model::convert`]) on a template ([`pick_template`]);
 //! - the car's `cars.ini` section: the template car's (group, drive, year, revision, bank) with the AC car's name, a new
 //!   id (kept on a re-add), the model and `model_name`. Adding again replaces the car; the launcher's removal drops the
-//!   section and the pack folder (the model folder stays, as DiRT's does).
+//!   section and the pack folder (the model folder stays, as DiRT's does);
+//! - `AudioFMOD/AC_<car folder>.bank` and `.strings.bank`: the car's own sound ([`add_bank`]) when it has a bank the
+//!   player reads, which the section's `bank` names in place of the template's (the launcher's removal drops both).
 use crate::car::{AcCar, Drive};
 use crate::source::{CarData, Prefer};
 use crate::{convert, corpus, model};
@@ -108,13 +110,42 @@ fn id_of(section: &Section) -> u32 {
     section.get("id").and_then(|id| id.parse().ok()).unwrap_or(0)
 }
 
-/// The added car's section: `template`'s under `pack`, with its own name, id and model.
-fn section(template: &Section, pack: &str, id: u32, model: &str) -> String {
-    let own = ["name", "id", "model", "model_name", "standin"];
+/// The car's own FMOD bank, copied into `cars`' `AudioFMOD/` as `AC_<folder>.bank` with its `GUIDs.txt` as the strings
+/// bank beside it (`rbr_formats::fmod::strings` reads either): the `sfx/` bank named as the car, when the player reads
+/// it ([`rbr_formats::fmod::Bank::playable`]). Its name for the section's `bank`, or why not.
+fn add_bank(car_dir: &Path, folder: &str, cars: &Path) -> Result<String, String> {
+    let sfx = car_dir.join("sfx");
+    let bank = fs::read_dir(&sfx)
+        .map_err(|_| "no sfx folder".to_owned())?
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| {
+            p.file_name()
+                .is_some_and(|n| n.to_string_lossy().to_lowercase() == format!("{}.bank", folder.to_lowercase()))
+        })
+        .ok_or("no sfx/<car>.bank")?;
+    let guids = fs::read(sfx.join("GUIDs.txt")).map_err(|e| format!("GUIDs.txt: {e}"))?;
+    let bytes = fs::read(&bank).map_err(|e| format!("{}: {e}", bank.display()))?;
+    let parsed = rbr_formats::fmod::parse(bytes.clone(), &guids).map_err(|e| e.to_string())?;
+    parsed.playable()?;
+    let (dir, name) = (cars.join("AudioFMOD"), format!("{PREFIX}{folder}"));
+    fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let write = |end: &str, data: &[u8]| fs::write(dir.join(format!("{name}{end}")), data).map_err(|e| e.to_string());
+    write(".strings.bank", &guids)?;
+    write(".bank", &bytes)?;
+    Ok(name)
+}
+
+/// The added car's section: `template`'s under `pack`, with its own name, id and model, and `bank` (its own sound) in
+/// place of the template's.
+fn section(template: &Section, pack: &str, id: u32, model: &str, bank: Option<&str>) -> String {
+    let mut own = vec!["name", "id", "model", "model_name", "standin"];
+    own.extend(bank.map(|_| "bank"));
     let kept = template.entries.iter().filter(|(key, _)| !own.contains(&key.as_str()));
     let rows = [("name", pack.to_owned()), ("id", id.to_string())]
         .into_iter()
         .chain(kept.map(|(key, value)| (key.as_str(), value.clone())))
+        .chain(bank.map(|b| ("bank", b.to_owned())))
         .chain([("model", model.to_owned()), ("model_name", pack.to_owned())]);
     rows.fold(format!("[{pack}]\n"), |text, (key, value)| text + &format!("{key} = {value}\n"))
 }
@@ -168,6 +199,16 @@ pub fn add(car_dir: &Path, cars: &Path, corpus_dirs: &[PathBuf], skin: Option<&s
             return Err(e);
         }
     }
+    let bank = match add_bank(car_dir, &folder, cars) {
+        Ok(name) => {
+            notes.push(format!("sound: the car's own, AudioFMOD/{name}.bank"));
+            Some(name)
+        }
+        Err(e) => {
+            notes.push(format!("sound: the template's ({e})"));
+            None
+        }
+    };
     remove(&physics)?;
     fs::rename(&staged, &physics).map_err(|e| format!("{}: {e}", physics.display()))?;
 
@@ -175,7 +216,11 @@ pub fn add(car_dir: &Path, cars: &Path, corpus_dirs: &[PathBuf], skin: Option<&s
         Some(known) => id_of(known),
         None => sections.iter().map(id_of).max().unwrap_or(0) + 1,
     };
-    let text = ini::replace_section(&list, &pack, &section(source, &pack, id, &format!("{model_name}/{model_name}")));
+    let text = ini::replace_section(
+        &list,
+        &pack,
+        &section(source, &pack, id, &format!("{model_name}/{model_name}"), bank.as_deref()),
+    );
     let temp = cars.join(".cars.ini.new");
     fs::write(&temp, text)
         .and_then(|()| fs::rename(&temp, &list_path))
@@ -192,7 +237,7 @@ mod tests {
         let list = "[Fiesta R2]\nname = Fiesta R2\nid = 7\ngroup = Group R2\ndrive = FWD\nbank = R2\nmodel = R2/R2\nmodel_name = Fiesta R2\n";
         let source = &ini::parse(list).unwrap()[0];
         assert_eq!(
-            section(source, "R2 (Assetto Corsa)", 9, "AC_r2/AC_r2"),
+            section(source, "R2 (Assetto Corsa)", 9, "AC_r2/AC_r2", None),
             "[R2 (Assetto Corsa)]\nname = R2 (Assetto Corsa)\nid = 9\ngroup = Group R2\ndrive = FWD\nbank = R2\n\
              model = AC_r2/AC_r2\nmodel_name = R2 (Assetto Corsa)\n"
         );

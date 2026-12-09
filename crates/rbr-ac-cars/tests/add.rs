@@ -44,6 +44,14 @@ fn the_r2_is_added_with_a_pack_a_model_and_a_section_and_added_again_keeping_its
     assert_eq!(first.get("drive"), Some("FWD"));
     assert_eq!(first.get("model"), Some("AC_R2_ford_fiesta_2020/AC_R2_ford_fiesta_2020"));
     assert_eq!(first.get("name"), Some(added.name.as_str()));
+    // The car's own sound: its bank and GUIDs under AudioFMOD/, named by the section.
+    assert_eq!(first.get("bank"), Some("AC_R2_ford_fiesta_2020"));
+    assert!(added.notes.iter().any(|n| n.starts_with("sound: the car's own")), "{:?}", added.notes);
+    let audio = cars.join("AudioFMOD");
+    let names = std::fs::read(audio.join("AC_R2_ford_fiesta_2020.strings.bank")).unwrap();
+    let bank =
+        rbr_formats::fmod::parse(std::fs::read(audio.join("AC_R2_ford_fiesta_2020.bank")).unwrap(), &names).unwrap();
+    assert_eq!(bank.playable(), Ok(()));
 
     add::add(&car, &cars, &dirs, None).unwrap();
     let again = section(&cars);
