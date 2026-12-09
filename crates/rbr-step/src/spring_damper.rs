@@ -9,7 +9,7 @@ use rbr_physics::spring_damper::strut::StrutId;
 use rbr_physics::spring_damper::suspension::{self, Environment};
 use rbr_physics::spring_damper::{StepInput, StepOutput};
 
-use crate::engine_driveline::SIGNALS;
+use crate::events::Event;
 use crate::ngp::{at, data_f32, f, SETTINGS};
 use rbr_physics::mem::Mem;
 
@@ -34,14 +34,11 @@ pub(crate) fn holds_strut(host: &dyn Host, controller: u32) -> bool {
     host.typed().car.struts.borrow().id_of(controller).is_some()
 }
 
-/// `CSpringDamper::ResetOutputs` (0x52e010) on the strut.
+/// `CSpringDamper::ResetOutputs` (0x52e010) on the strut as a typed event.
 pub(crate) fn reset_outputs_in(host: &dyn Host, mem: &mut Mem, strut: u32) -> u32 {
-    // The signal manager's damper signal.
-    let signal = mem.u32(SIGNALS) + 0xc2b8;
-    let target = crate::ngp::Call::DamperSignal.address();
-    host.call(target, signal, &[strut + 0x1c]);
     let emitted = on_strut_in(host, mem, strut, |store, id| sd::strut::reset_outputs(store, id));
-    host.emit_damper(strut, emitted);
+    host.ran_direct();
+    host.event(Event::Damper { strut, signal: emitted });
     mem.u32(strut + 8)
 }
 

@@ -6,34 +6,34 @@ use rbr_physics::collision::layout::wall_tree::{
 use rbr_physics::collision::layout::{self, WallBoxFrame};
 use rbr_physics::math::vec::Vec4;
 use rbr_physics::mem::Mem;
-use rbr_physics::physics_core::layout::signal_emit;
 
 use crate::entities::Op;
+use crate::events::Event;
 use crate::rigid_body::solid_word;
-use crate::{Ctx, Decline, Host, Regs, Return, SignalCallees};
+use crate::{Ctx, Decline, Host, Regs, Return};
 
-/// thiscall `(sig)`: `CMultiSignal1<const CSigCarBrakeWallPenetration&>::Emit` (0x4e4490), the signal template's emit
-/// with the connections through the host (as `E41EngineNoiseSignal::Emit`). A count out of range declines (the original
-/// traps).
-pub(super) fn brake_wall_emit(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    crate::decline_emit_trap(&ctx.mem, r.ecx)?;
-    signal_emit::emit(&mut ctx.mem, &mut SignalCallees(ctx.host, crate::emit_name(0x4e4490)), r.ecx, r.stack[0]);
-    Ok(Return::void(0, 4))
+/// The original's call out of `E34WallVf::Raycast`: the penetration as a typed event.
+struct WallRaycast<'a> {
+    host: &'a dyn Host,
+    mem: Mem,
 }
-
-/// The original's call out of `E34WallVf::Raycast`: the penetration emit (0x4e4490), thiscall on the emitter with the
-/// buffer. The emit is the call site's target (0x4e4933), which NGP retargets (to 0x100ed470).
-struct WallRaycast<'a>(&'a dyn Host, u32);
 
 impl WallRaycast<'_> {
     fn new<'a>(ctx: &Ctx<'a>) -> WallRaycast<'a> {
-        WallRaycast(ctx.host, crate::ngp::Call::BrakeWall.address())
+        WallRaycast { host: ctx.host, mem: ctx.mem.clone() }
     }
 }
 
+/// The penetration buffer's flags word.
+const FLAGS_AT: u32 = 0x18;
+
 impl RaycastCalls for WallRaycast<'_> {
-    fn emit_penetration(&mut self, this: u32, out: u32) {
-        self.0.call(self.1, this, &[out]);
+    fn emit_penetration(&mut self, _this: u32, out: u32) {
+        // An empty emit leaves nothing a later read sees (the guard goes 1 then 0, eax 0): counted only.
+        self.host.ran_direct();
+        if let Some(event) = Event::brake_wall(self.mem.u32(out + FLAGS_AT)) {
+            self.host.event(event);
+        }
     }
 }
 

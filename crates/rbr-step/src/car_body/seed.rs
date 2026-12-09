@@ -9,6 +9,7 @@ use rbr_physics::mem::Mem;
 
 use super::Frame;
 use crate::enter;
+use crate::events::Event;
 use crate::{Ctx, Decline, Host, Regs, Return};
 use rbr_physics::car_body::store::CarStore;
 
@@ -77,12 +78,9 @@ impl<S: CarStore> ControlCalls<S> for Seed<'_> {
         (ret, self.mem.u32(out))
     }
 
-    fn emit_problem(&mut self, obj: u32, pair: [u32; 2]) {
-        let at = self.esp - 0x28;
-        self.mem.set_u32(at, pair[0]);
-        self.mem.set_u32(at + 4, pair[1]);
-        let target = crate::ngp::Call::CarProblem.address();
-        self.host.call_at(self.sp(4), target, obj, &[at]);
+    fn emit_problem(&mut self, _obj: u32, pair: [u32; 2]) {
+        self.host.ran_direct();
+        self.host.event(Event::CarProblem { kind: pair[0] });
     }
 
     fn assist(&mut self, car: u32, words: [u32; 3]) {
@@ -158,11 +156,8 @@ impl SetupCalls for Seeded<'_> {
     }
 }
 
-/// `CMultiSignal1<const CSigMrRCarInit&>::Emit` (0x4e8cb0): the replay manager records the car (not physics).
-pub(super) const EMIT_CAR_INIT: u32 = 0x4E8CB0;
-/// `UpdateMrr`'s locals below its return address: the seed block `UpdateSeed` takes (0x20 bytes) and the emit's pair.
+/// `UpdateMrr`'s locals below its return address: the seed block `UpdateSeed` takes (0x20 bytes).
 const MRR_BLOCK: u32 = 0x20;
-const MRR_PAIR: u32 = 0x28;
 
 /// thiscall `(seed)`, `ret 4`: `CCar::UpdateA720`, the setups into the car's definitions, then `UpdateMrr`.
 pub(super) fn update_a720(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
@@ -173,12 +168,9 @@ pub(super) fn update_a720(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(0, 4))
 }
 
-/// The calls `UpdateMrr` makes (`wire_damage.rs`): the original's, and the emit with its pair where the original's frame
-/// has it.
+/// The calls `UpdateMrr` makes (`wire_damage.rs`): the original's, and the dropped car-init emit.
 struct Mrr<'a> {
-    mem: Mem,
     host: &'a dyn Host,
-    pair: u32,
 }
 
 impl WiringCalls for Mrr<'_> {
@@ -186,10 +178,9 @@ impl WiringCalls for Mrr<'_> {
         crate::call_or_trivial(self.host, 0, callee, this, args);
     }
 
-    fn emit(&mut self, obj: u32, pair: [u32; 2]) {
-        self.mem.set_u32(self.pair, pair[0]);
-        self.mem.set_u32(self.pair + 4, pair[1]);
-        self.host.call(EMIT_CAR_INIT, obj, &[self.pair]);
+    fn emit(&mut self, _obj: u32, _pair: [u32; 2]) {
+        // `CSigMrRCarInit` is boot-only with no host consumer: an empty emit leaves nothing a later read sees.
+        self.host.ran_direct();
     }
 }
 
@@ -199,6 +190,6 @@ impl WiringCalls for Mrr<'_> {
 fn wire_damage_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32) {
     let esp = enter(host, mem, sp, &[]);
     let frame = Frame::new(host, esp);
-    let mut calls = Mrr { mem: mem.clone(), host: &frame, pair: esp - MRR_PAIR };
+    let mut calls = Mrr { host: &frame };
     wiring::wire_damage(&mut calls, mem, car, esp - MRR_BLOCK);
 }

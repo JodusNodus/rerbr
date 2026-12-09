@@ -10,8 +10,9 @@ use rbr_physics::rigid_body::store::RigidStore;
 
 use super::contact_vote_direct;
 use super::slots::impulse_run;
-use super::{with_solids, COLLECT_OBJECT, DAMPING_EMIT, RETIRE_A, SIGNALS, VF81X, WALKER};
+use super::{with_solids, COLLECT_OBJECT, RETIRE_A, VF81X, WALKER};
 use crate::entities::Op;
+use crate::events::Event as StepEvent;
 use crate::{aligned_frame, Ctx, Decline, Host, Regs, Return};
 
 // The force pass, with its own contact list step (its transforms differ from `BigB`'s).
@@ -252,8 +253,8 @@ impl ListHost for Calls<'_> {
         Ok(())
     }
 
-    /// The DampingCollision `Emit (event*)`. The event's words at +0x08 and +0x40 are never set (the original's are
-    /// its stack's).
+    /// The damping event as a typed event: the 0x40 payload bytes the particles take. An empty emit leaves
+    /// nothing a later read sees (the guard goes 1 then 0): counted only.
     fn emit(&mut self, event: &Event) -> Result<(), HostUnavailable> {
         let at = self.temp + EVENT;
         self.mem.set_f32(at, event.weight);
@@ -263,8 +264,8 @@ impl ListHost for Calls<'_> {
         event.point.store(&mut self.mem, at + 0x30);
         crate::fill_residue(&mut self.mem, at + 0x8, 1);
         crate::fill_residue(&mut self.mem, at + 0x40, 1);
-        let signal = self.mem.u32(SIGNALS) + 0xadc8;
-        self.host.call(DAMPING_EMIT, signal, &[at]);
+        self.host.ran_direct();
+        self.host.event(StepEvent::Damping(crate::events::payload(&self.mem, at)));
         Ok(())
     }
 }

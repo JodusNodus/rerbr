@@ -5,7 +5,7 @@ use rbr_physics::engine_driveline::{engine, layout};
 use rbr_physics::mem::Mem;
 
 use super::engine_tuning;
-use super::{f, on_engine, E01LOG, FLOOR_S32_FORMAT, SIGNALS, WALKER};
+use super::{f, on_engine, E01LOG, FLOOR_S32_FORMAT, WALKER};
 use crate::entities::Op;
 use crate::{Ctx, Decline, Host, Regs, Return};
 
@@ -76,10 +76,9 @@ impl engine::CarWalkHost for Sim8E20Calls<'_> {
 }
 
 impl engine::EngineStepHost for Sim8E20Calls<'_> {
-    fn emit(&mut self, signal: u32) {
-        let manager = self.mem.u32(SIGNALS) + 0x6050;
-        let target = crate::ngp::Call::EngineNoise.address();
-        self.host.call(target, manager, &[signal]);
+    fn emit(&mut self, _signal: u32) {
+        // `E41EngineNoiseSignal` has no host consumer (the noise is read from the image): counted only.
+        self.host.ran_direct();
     }
 
     fn graph_push(&mut self, graph: u32, value: f32) {

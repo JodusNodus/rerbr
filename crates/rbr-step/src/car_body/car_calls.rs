@@ -77,9 +77,6 @@ impl Car<'_> {
 const SLOT_PRE_STEP: u32 = 0x00;
 const SLOT_FORCE: u32 = 0x70;
 const SLOT_SPIN: u32 = 0x74;
-pub(super) const SLOT_RECEIVE: u32 = 0x04;
-/// The signal index limit (`emit.rs`): the original logs an error at 0x20.
-pub(super) const INDEX_LIMIT: u32 = 0x20;
 /// `StepEngine`'s snapshot step (`Snap9360`) and its profiler sample (`g_8ef668`) and name ("CCar::Hook").
 pub(super) const STEP_ENGINE_SAMPLE: u32 = 0x8EF668;
 pub(super) const STEP_ENGINE_NAME: u32 = 0x738AF4;

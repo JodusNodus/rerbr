@@ -71,67 +71,11 @@ const TRAMPOLINES: [(u32, u32); 14] = [
     (0x1006_3f10, 0x60_1fb0),
 ];
 
-/// NGP's emit wrappers at retargeted emit calls, with the 1.02 emit each replaces (`patches-runtime.tsv`): they emit
-/// the signal to its 1.02 connections (on NGP's strand when the singleton's `+0xd` is set) and feed NGP's own
-/// listeners. `0x1005f8a0` also emits a copy of the tyre particle payload with its vectors moved, `0x100ee000` calls
-/// NGP's exhaust sound state and `0x100ed5e0` the replay guard first (`notes/ngp.md` "Replacements"). The general-state
-/// pair (`0x10041f30`, `0x1005f6f0`) take the car or wheel from the caller's esi, write a vector per wheel from NGP's
-/// own getters into their copy of the signal, and `0x10041f30` hands the copy to the fence handler (cloth only) before
-/// the fan-out. None writes car state, so the runner runs the 1.02 emit in their place (rbr-recomp `notes/ngp.md`, "Pure step
-/// under NGP").
-const EMIT_WRAPPERS: [(u32, u32); 22] = [
-    // `Sim8E20` (0x5191a9) and `E88Car::Vf18`: `E41EngineNoiseSignal::Emit`.
-    (0x100e_e000, 0x50_ef50),
-    // `E51Wheel::M3DD30` (0x53e317) and `M3EB80`: the tyre particle emit.
-    (0x1005_f8a0, 0x53_d0d0),
-    // `E34WallVf::Raycast` and `CCar::Vf6cx` (0x4ea3b1): BrakeWallPenetration.
-    (0x100e_d470, 0x4e_4490),
-    // `E34_RetireA` and `CCar::Update9AF0`: RetireCar.
-    (0x100e_e6e0, 0x4e_8770),
-    // `CCar::UpdateSeed`: CarProblem.
-    (0x100e_d8a0, 0x4e_8a70),
-    // `CCar::Vf180`: Respawn.
-    (0x100e_e4e0, 0x4e_8830),
-    // `CCar::Update9AF0`: StandStill.
-    (0x100e_da50, 0x4e_88f0),
-    // `CCar::Vf28x`, `CCarBody::Vf28x`, `SimFB40`, the E45 mount and `CSolid::E43Vf28`: SolidGeneralState.
-    (0x100e_e7a0, 0x4e_8330),
-    // `CCar::Vf28x` (0x4ea1f7): the float emit.
-    (0x100e_d3a0, 0x4e_84b0),
-    // `E36DamageOps::EngineGate`: EngineFire.
-    (0x100e_df40, 0x4e_f290),
-    // `E36DamageOps::Slot1`: CarDamage.
-    (0x100e_d5e0, 0x4e_f1d0),
-    // `CCarLightSystem::EmitLights`: CarLight.
-    (0x100e_d7d0, 0x4f_2000),
-    // `CDrive::M8480`: DrivetrainState.
-    (0x100e_dd90, 0x50_6e60),
-    // `Sim8CF0`: the exhaust emit.
-    (0x100e_e0f0, 0x50_ee90),
-    // `HingedRigidBody::SimFB40`: HingedBody.
-    (0x100e_e260, 0x51_f640),
-    // `SimFD00` and the E45 mount: DetachFromParent.
-    (0x100e_dcd0, 0x51_f580),
-    // The E45 passenger: IncarShake.
-    (0x100e_e330, 0x52_3010),
-    // `CSolid::BigB`: `CSolid::Emit`.
-    (0x100e_dbf0, 0x52_be70),
-    // `CSpringDamper::ResetOutputs`: `DamperSignal::Emit`.
-    (0x100e_db20, 0x52_de60),
-    // `CCar::Vf28x` (0x4ea1b3): CarGeneralState.
-    (0x1004_1f30, 0x4e_83f0),
-    // `CWheel::E43Vf28` (0x53f386): SolidGeneralState.
-    (0x1005_f6f0, 0x4e_8330),
-    // `CScratch::EmitNoise` (0x5358a6): `CMultiSignal1<CSigTyreNoise>::Emit`. On the strand it posts every fifth call
-    // (by the count at `+0x18b86c` of the object at its singleton's `+0x1c`), with the 0x60-byte payload copied.
-    (0x100e_e970, 0x53_4f80),
-];
-
 /// The exe function the runner runs for the NGP code at `addr` (a running address): the target of a trampoline,
 /// or the 1.02 emit an emit wrapper stands for.
 pub fn original_for(addr: u32) -> Option<u32> {
     let at = file(addr);
-    TRAMPOLINES.iter().chain(&EMIT_WRAPPERS).find_map(|&(t, exe)| (t == at).then_some(exe))
+    TRAMPOLINES.iter().find_map(|&(t, exe)| (t == at).then_some(exe))
 }
 
 /// The file address `addr` at the image's base (`None` without NGP).

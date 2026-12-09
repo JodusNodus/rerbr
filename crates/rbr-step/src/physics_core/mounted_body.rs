@@ -4,7 +4,7 @@ use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::layout::{self, mounted, mounted_pose};
 use rbr_physics::physics_core::layout::{MountedPullHost, MountedStepHost};
 
-use super::{BODY_EVENT_EMIT, E43VF6C, STATE_EMIT, WALKER, WORLD_COMPOSE};
+use super::{E43VF6C, WALKER, WORLD_COMPOSE};
 use crate::entities::{Op, BODY_COMPOSE};
 use crate::vcu::SET_DIRTY;
 use crate::{aligned_frame, Ctx, Decline, Host, Regs, Return};
@@ -56,13 +56,16 @@ impl MountedStepHost for MountedCalls<'_> {
         self.host.call_at(sp, E43VF6C, body, &[dt.to_bits()]).eax
     }
 
-    fn emit_event(&mut self, sp: u32, signal: u32, sig: u32) -> u32 {
-        self.host.call_at(sp, BODY_EVENT_EMIT, signal, &[sig]).eax
+    fn emit_event(&mut self, _sp: u32, _signal: u32, _sig: u32) -> u32 {
+        // The body event has no host consumer: an empty emit leaves eax 0: counted only.
+        self.host.ran_direct();
+        0
     }
 
-    fn emit_state(&mut self, sp: u32, signal: u32, sig: u32) -> u32 {
-        crate::fill_residue(&mut self.mem, sig + 4, 3);
-        self.host.call_at(sp, STATE_EMIT, signal, &[sig]).eax
+    fn emit_state(&mut self, _sp: u32, _signal: u32, _sig: u32) -> u32 {
+        // The body-state signal has no host consumer: an empty emit leaves eax 0: counted only.
+        self.host.ran_direct();
+        0
     }
 }
 

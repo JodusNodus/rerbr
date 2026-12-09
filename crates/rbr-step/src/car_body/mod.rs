@@ -26,11 +26,11 @@ use damage_ops::{
 };
 pub(crate) use members::init_sub_block;
 use members::{
-    body_to_world_pair, body_vf40x, car_vf40x, car_vf_d8x, clear480, collide6000, emit_init, fwd18e20, light_attach,
+    body_to_world_pair, body_vf40x, car_vf40x, car_vf_d8x, clear480, collide6000, fwd18e20, light_attach,
     reset_scratch_and_dispatch, state_vf44x, subtract_points, to_quat, vf128x, vf24x,
 };
-use seed::{append_a980, update_a720, update_seed, EMIT_CAR_INIT};
-use step::{apply_forces, emit, respawn_car, run_countdown, s184, step_car, step_controls};
+use seed::{append_a980, update_a720, update_seed};
+use step::{apply_forces, respawn_car, run_countdown, s184, step_car, step_controls};
 
 /// `CCar::UpdateSeed` (0x4e91f0), the car's control input: thiscall `(payload)`.
 pub(crate) const UPDATE_SEED: u32 = 0x4E91F0;
@@ -133,8 +133,8 @@ impl Host for Frame<'_> {
         self.host.with_image(run)
     }
 
-    fn emit_damper(&self, strut: u32, signal: rbr_physics::spring_damper::DamperSignal) {
-        self.host.emit_damper(strut, signal);
+    fn event(&self, event: crate::events::Event) {
+        self.host.event(event);
     }
 
     fn models(&self) -> Option<&crate::models::Models> {
@@ -150,13 +150,12 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("car_body", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 50] = [
+pub static BINDINGS: [Binding; 37] = [
     bind(0x4e58f0, "CCar::Clear480", clear480),
     bind(0x4e6000, "CCar::Collide6000", collide6000),
     bind(0x4e6dd0, "CCar::Vf98x", run_countdown),
     bind(0x4e5270, "CCar::S184", s184),
     bind(0x4e9660, "CCar::Vf180", respawn_car),
-    bind(0x4e8830, "CSigRespawn::Emit", emit::<0x738778>),
     bind(0x4e6100, "CCar::Vf128x", vf128x),
     bind(0x4eaf10, "CCar::VfD8x", car_vf_d8x),
     bind(0x4e5c60, "CCar::Vf5cx", physics_core::dispatch_vf5c),
@@ -173,9 +172,6 @@ pub static BINDINGS: [Binding; 50] = [
     bind(0x4e8130, "CCar::Xform8130", compose_body_into_world),
     bind(0x4e72d0, "CCar::RefreshEdge", refresh_edge),
     bind(0x4e7f90, "CCar::Vf54x", reset_scratch_and_dispatch),
-    bind(0x4e8b30, "CSigCarPosition emit", emit::<0x738950>),
-    bind(0x4e88f0, "CSigCarStandStill emit", emit::<0x7387e8>),
-    bind(0x4e8bf0, "CSigMrRCarState emit", emit::<0x7389c8>),
     bind(0x4e9020, "CCar::Vf64x", apply_forces),
     bind(0x4ea300, "CCar::Vf6cx", step_car),
     bind(0x4e9930, "CCar::StepEngine", step_controls),
@@ -184,21 +180,12 @@ pub static BINDINGS: [Binding; 50] = [
     bind(0x4e91f0, "CCar::UpdateSeed", update_seed),
     bind(0x4e5ee0, "CCar::Vf158x", vf158x),
     bind(0x4e8fa0, "E34_RetireA", retire_a),
-    bind(0x4e8770, "CSigRetireCar emit", emit::<0x738708>),
-    bind(0x4e89b0, "CSigOutsideAssistance emit", emit::<0x738860>),
-    bind(0x4e8a70, "CSigCarProblem emit", emit::<0x7388e0>),
     bind(0x4ec140, "CCarDamageHandler::ImpactScale", damage_impact_scale),
     bind(0x4f12a0, "E36DamageOps::Slot1", damage_slot1),
     bind(0x4ef5f0, "E36DamageOps::RingStore", ring_store),
-    bind(0x4ef1d0, "CSigCarDamage emit", emit::<0x7390a8>),
-    bind(0x4ef290, "CSigEngineFire emit", emit::<0x739118>),
-    bind(0x4ae0d0, "CSigCarDamageSpeech emit", emit::<0x731a88>),
     bind(0x4ef720, "E36DamageOps::AddFunctor", add_damage_functor),
     bind(0x4ef910, "E36DamageOps::InitTables", damage_ops_init_tables),
     bind(0x4f1000, "E36DamageOps::Slot4", damage_level_fractions),
-    bind(0x4ef350, "CMultiSignal1<CSigCarDamageHandlerInit>::Emit", emit_init::<0x4ef350>),
-    bind(EMIT_CAR_INIT, "CMultiSignal1<CSigMrRCarInit>::Emit", emit_init::<EMIT_CAR_INIT>),
     bind(0x4f1e00, "CCarLightSystem::Attach", light_attach),
     bind(0x4e69c0, "CCar::BodyToWorldPair", body_to_world_pair),
-    bind(0x4e85b0, "CSigCarStateAnimatedReplay emit", emit::<0x7385f8>),
 ];

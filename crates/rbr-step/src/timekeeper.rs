@@ -10,39 +10,10 @@
 
 pub mod layout;
 
+use crate::Host;
 use rbr_gameplay::timing::{Checkpoint, CheckpointKind};
-use rbr_physics::physics_core::layout::signal_emit;
-use rbr_physics::physics_core::layout::typed::slot;
-
-use crate::engine_driveline::SIGNALS;
-use crate::{Binding, Ctx, Decline, Host, Regs, Return, SignalCalleesAt};
 use rbr_physics::mem::Mem;
-
-/// `CMultiSignal1<const CSigCheckPointTime&>::Emit` (thiscall, the payload's address on the stack).
-const EMIT: u32 = 0x4a0390;
-/// `CSignalManager::CMultiSignal1<const CSigCarControl&>::Emit`, the same template.
-const CONTROL_EMIT: u32 = 0x48cd90;
-/// The signal manager (`[0x893600]`) and the checkpoint signal's offset in it.
-const CHECKPOINT_SIGNAL: u32 = 0xc900;
-
-const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
-    crate::bind("timing", addr, name, run)
-}
-
-pub static BINDINGS: [Binding; 2] = [
-    bind(EMIT, "CMultiSignal1<CSigCheckPointTime>::Emit", emit_at::<EMIT>),
-    bind(CONTROL_EMIT, "CMultiSignal1<CSigCarControl>::Emit", emit_at::<CONTROL_EMIT>),
-];
-
-/// thiscall `(payload*)`, `ret 4`: the `CMultiSignal1::Emit` instance `EMIT` (0x4a0390 or 0x48cd90), the physics core's
-/// emit with the connections through the host, each entered where the original's `Invoke` call is (the emit's frame: four
-/// pushes and the argument below the entry). A count out of range declines (the original traps).
-fn emit_at<const EMIT: u32>(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    crate::decline_emit_trap(&ctx.mem, r.ecx)?;
-    let mut callees = SignalCalleesAt { host: ctx.host, sp: r.esp - 0x18, name: crate::emit_name(EMIT) };
-    signal_emit::emit(&mut ctx.mem, &mut callees, r.ecx, r.stack[0]);
-    Ok(Return::void(0, 4))
-}
+use rbr_physics::physics_core::layout::typed::slot;
 
 /// `CTimeKeeper::Record` (0x4a0540) on `keeper` with `f8` and the clock `timer`: the card's update and the
 /// checkpoint emit, its payload at `payload_at`. The caller counts the run. The call's words are not written: none
@@ -69,13 +40,13 @@ pub(crate) fn record_in(host: &dyn Host, mem: &mut Mem, keeper: u32, f8: f32, ti
     }
 }
 
-/// `CMultiSignal1<const CSigCheckPointTime&>::Emit` (0x4a0390) on the checkpoint signal with the payload at `at`.
+/// The checkpoint payload written, but not emitted: `CSigCheckPointTime` has no host consumer. An empty emit
+/// leaves nothing a later read sees: counted only.
 fn emit_in(host: &dyn Host, mem: &mut Mem, at: u32, cp: &Checkpoint) {
     for (k, word) in layout::payload(cp).iter().enumerate() {
         mem.set_u32(at + 4 * k as u32, *word);
     }
-    let signal = mem.u32(SIGNALS) + CHECKPOINT_SIGNAL;
-    host.call(EMIT, signal, &[at]);
+    host.ran_direct();
 }
 
 /// Whether `Check` (not `Record`'s own start) made the checkpoint: it runs only unheld and unstarted, and then starts
@@ -154,8 +125,7 @@ mod tests {
         assert_eq!(mem.u32(0x1020), 1, "flag20 set by Check");
         assert_eq!(mem.f32(0x101c), 150.0, "last");
         let calls = host.0.borrow();
-        assert_eq!(calls.len(), 1);
-        assert_eq!(calls[0], (0, EMIT, 0x7000 + 0xc900, vec![0x9000 - 0x3c]));
+        assert!(calls.is_empty(), "the checkpoint emit is dropped (no host call)");
         let payload = (0..5).map(|k| mem.u32(0x9000 - 0x3c + 4 * k)).collect::<Vec<_>>();
         assert_eq!(payload, [0, 1, (-15.0f32).to_bits(), 0, 1]);
     }

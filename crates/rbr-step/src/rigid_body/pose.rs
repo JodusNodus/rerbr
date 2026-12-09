@@ -9,7 +9,7 @@ use rbr_physics::rigid_body::store::RigidStore;
 
 use super::{
     on_solids, unavailable, with_solids, APPEND_CELL, CELL_GRID, COPY16_WALK, DRIVE, LOOKUP_TWIN, SCRATCH_BELOW_ESP,
-    SIGNALS, STATE_EMIT, WALKER,
+    WALKER,
 };
 use crate::entities::Op;
 use crate::{Ctx, Decline, Host, Regs, Return};
@@ -104,17 +104,9 @@ impl IntegrateHost for Pose<'_> {
         Ok(with_solids(self.host, &mut self.mem, |s| s.body(this)))
     }
 
-    fn emit_state(&mut self, state: &StateSignal) -> Result<(), HostUnavailable> {
-        let payload = self.scratch + 0x80;
-        self.mem.set_u32(payload, state.owner);
-        crate::fill_residue(&mut self.mem, payload + 4, 3);
-        state.position.store(&mut self.mem, payload + 0x10);
-        let q = state.orientation;
-        for (k, v) in [q.x, q.y, q.z, q.w].into_iter().enumerate() {
-            self.mem.set_f32(payload + 0x20 + 4 * k as u32, v);
-        }
-        let sink = self.mem.u32(SIGNALS) + 0xe438;
-        self.host.call(STATE_EMIT, sink, &[payload]);
+    fn emit_state(&mut self, _state: &StateSignal) -> Result<(), HostUnavailable> {
+        // The body-state signal has no host consumer: an empty emit leaves nothing a later read sees: counted only.
+        self.host.ran_direct();
         Ok(())
     }
 }

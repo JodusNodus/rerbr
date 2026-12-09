@@ -29,8 +29,7 @@ use frame::{
     old_frame_vf08_run, old_frame_vf0c_run, old_frame_vf10_run,
 };
 use hinge::{
-    set_650_run, sim_e4f0_run, sim_ead0_run, sim_efe0_run, sim_f350_run, sim_f950_run, sim_fd00_run, state_emit_run,
-    step_big_run,
+    set_650_run, sim_e4f0_run, sim_ead0_run, sim_efe0_run, sim_f350_run, sim_f950_run, sim_fd00_run, step_big_run,
 };
 use matrices::{
     compose_b_run, copy16_walk_run, copy_blocks_run, copy_blocks_three_four_run, fetch_x_run, fetch_y_run, mb560_run,
@@ -82,7 +81,6 @@ pub const FETCH_Y: u32 = 0x51b780;
 pub const COMPOSE_B: u32 = 0x51b600;
 const GRID_WALK: u32 = 0x51b410;
 pub const SIM_F950: u32 = 0x51f950;
-pub const STATE_EMIT: u32 = 0x51f700;
 pub const SIM_CF10: u32 = 0x51cf10;
 pub const SIM_EAD0: u32 = 0x51ead0;
 pub const SIM_EFE0: u32 = 0x51efe0;
@@ -104,7 +102,7 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("entities", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 64] = [
+pub static BINDINGS: [Binding; 63] = [
     bind(VF58, "CEntity::E43Vf58", vf58),
     bind(VF5C, "CEntity::E43Vf5C", vf5c),
     bind(0x519970, "CEntity::VfE8", entity_vf_e8),
@@ -148,7 +146,6 @@ pub static BINDINGS: [Binding; 64] = [
     bind(COPY16_WALK, "E33Mat34::M51B4C0 (ours)", copy16_walk_run),
     bind(SAMPLE_INDEXED, "E44MatTable::M520240 (ours)", sample_indexed_run),
     bind(SIM_F950, "CHingedRigidBody::M51F950 (ours)", sim_f950_run),
-    bind(STATE_EMIT, "CMultiSignal1<CSigMrRBodyState>::Emit (ours)", state_emit_run),
     bind(SIM_EAD0, "CHingedRigidBody::SimEAD0", sim_ead0_run),
     bind(SIM_E4F0, "CHingedRigidBody::SimE4F0", sim_e4f0_run),
     // The mounted body's slot 0x138: the same asm as SimE4F0's.

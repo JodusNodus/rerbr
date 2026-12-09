@@ -3,7 +3,6 @@
 use crate::stage::on_stage;
 use rbr_physics::car_body::controls::ControlsCalls;
 use rbr_physics::car_body::drag::DragCalls;
-use rbr_physics::car_body::emit::Receive;
 use rbr_physics::car_body::forces::{self, ForcesCalls};
 use rbr_physics::car_body::retire::{self, RetireCheckCalls};
 use rbr_physics::car_body::step::{self, StepCalls, WallHit};
@@ -12,13 +11,11 @@ use rbr_physics::car_body::{self as car, layout};
 use rbr_physics::math::vec::{Vec3, Vec4};
 use rbr_physics::mem::Mem;
 
-use super::car_calls::{
-    car_calls, car_calls_at, Car, C, INDEX_LIMIT, SEND, SLOT_RECEIVE, STEP_ENGINE_NAME, STEP_ENGINE_SAMPLE,
-};
+use super::car_calls::{car_calls, car_calls_at, Car, C, SEND, STEP_ENGINE_NAME, STEP_ENGINE_SAMPLE};
 use super::{on_car, on_car_in, Frame};
-use crate::engine_driveline::{E01LOG, SIGNALS};
 use crate::enter;
 use crate::entities::{Op, REMOVE_EXCLUSION, SIM_FD00};
+use crate::events::Event;
 use crate::physics_core::MOUNTED_VF6C;
 use crate::rigid_body::{E43VF6C, E46_IMPULSE640};
 use crate::{physics_core, vcu, Ctx, Decline, Host, Regs, Return};
@@ -61,43 +58,6 @@ impl<S: CarStore> ControlsCalls<S> for Car<'_> {
     }
 }
 
-/// thiscall `(signal)`, `ret 4`: `CMultiSignal1<T>::Emit` on the car's signal emitter, the receivers answered in place.
-/// `NAME` is the instance's function name, the busy emitter's log argument. Declines where the original traps (an index
-/// out of range: `E01Log(7, ...)`, then `int3`).
-pub(super) fn emit<const NAME: u32>(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let emitter = r.ecx;
-    let source = ctx.mem.u32(emitter + 4);
-    if source != 0 && ctx.mem.u32(emitter) == 0 && ctx.mem.u32(source) >= INDEX_LIMIT {
-        return Err(Decline::Unsupported("the signal index is out of range (the original logs and traps)"));
-    }
-    let mut sink = Receivers { mem: ctx.mem.clone(), host: ctx.host, log_sp: r.esp - 0x18, name: NAME };
-    car::emit::emit(&mut sink, &mut ctx.mem, emitter, r.stack[0]);
-    Ok(Return::void(0, 4))
-}
-
-/// `E01Log`'s format for an emit while the emitter is emitting ("Recursive emission of %s\n").
-const RECURSIVE_EMISSION: u32 = 0x730358;
-
-/// The receivers' `Receive(signal)`: vtable slot 1 of each list node. The busy emitter's log enters where the original's
-/// four pushes put it (`log_sp`).
-struct Receivers<'a> {
-    mem: Mem,
-    host: &'a dyn Host,
-    log_sp: u32,
-    name: u32,
-}
-
-impl Receive for Receivers<'_> {
-    fn receive(&mut self, node: u32, signal: u32) {
-        let target = self.mem.u32(self.mem.u32(node) + SLOT_RECEIVE);
-        self.host.call(target, node, &[signal]);
-    }
-
-    fn log_recursive(&mut self) {
-        self.host.call_at(self.log_sp, E01LOG, 0, &[6, 0, RECURSIVE_EMISSION, self.name]);
-    }
-}
-
 /// `CCar::Snap9360` (0x4e9360, thiscall, no args), the animated replay's car state (`layout::snapshot`), run on its entry
 /// `esp`.
 fn snapshot_body(host: &dyn Host, mem: &mut Mem, esp: u32, car: u32) {
@@ -129,19 +89,9 @@ impl<S: CarStore> layout::SnapshotCalls<S> for SnapshotHost<'_> {
         Vec4::load(&self.mem, out)
     }
 
-    fn emit_replay_state(&mut self, _mem: &mut S, emitter: u32, payload: layout::SnapshotPayload) {
-        let at = self.frame + 0x40;
-        crate::fill_residue(&mut self.mem, at, 4);
-        payload.position.store(&mut self.mem, at + 0x10);
-        payload.orientation.store(&mut self.mem, at + 0x20);
-        self.mem.set_f32(at + 0x30, payload.steering);
-        for (i, pair) in payload.wheels.into_iter().enumerate() {
-            if let Some([travel, other]) = pair {
-                self.mem.set_f32(at + 0x34 + 8 * i as u32, travel);
-                self.mem.set_f32(at + 0x38 + 8 * i as u32, other);
-            }
-        }
-        self.host.call_at(self.frame - 8, 0x4e85b0, emitter, &[at]);
+    fn emit_replay_state(&mut self, _mem: &mut S, _emitter: u32, _payload: layout::SnapshotPayload) {
+        // The animated-replay state has no host consumer: an empty emit leaves nothing a later read sees.
+        self.host.ran_direct();
     }
 }
 
@@ -193,10 +143,8 @@ pub(super) fn apply_forces(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 }
 
 /// The offsets of `Vf6cx`'s buffers in the scratch: the 28-byte brake-wall buffer (`BUF`), which the checkpoint
-/// emit reuses for its payload, and a signal payload (`PAYLOAD`: the emit takes its address, and the words follow
-/// it at +4).
+/// emit reused for its payload.
 const BUF: u32 = 0x80;
-const PAYLOAD: u32 = 0xB0;
 
 /// The globals and callees `Vf6cx` takes from the original (its asm's pushes are the host call's words, in order).
 const RAYCAST: u32 = 0x4E4960;
@@ -204,12 +152,6 @@ const RAYCAST_MANAGER: u32 = 0x7C63C8;
 const SLOT_S90: u32 = 0x90;
 const BODY_STEP_BIG: u32 = 0x522100;
 const TIMEKEEPER: u32 = 0x40;
-const EMIT_POSITION: u32 = 0x4E8B30;
-const EMIT_MRR: u32 = 0x4E8BF0;
-/// The emitters' offsets on the signal global (the asm's `add ecx, ...`).
-const POSITION_EMITTER: u32 = 0xE220;
-const MRR_EMITTER: u32 = 0xE650;
-const BRAKE_WALL_EMITTER: u32 = 0xA780;
 
 impl Car<'_> {
     /// Writes the bytes at `at`.
@@ -224,17 +166,6 @@ impl Car<'_> {
         for (k, byte) in out.iter_mut().enumerate() {
             *byte = self.mem.u8(at + k as u32);
         }
-    }
-
-    /// The payload's words at the emitter's pointer: the asm writes them from `P + 4`, and the pointer is `P`.
-    fn payload(&mut self, words: &[u32]) -> u32 {
-        let at = self.scratch + PAYLOAD;
-        // Word 0 is the emitter's pointer slot: not written.
-        crate::fill_residue(&mut self.mem, at, 1);
-        for (k, word) in words.iter().enumerate() {
-            self.mem.set_u32(at + 4 + 4 * k as u32, *word);
-        }
-        at
     }
 }
 
@@ -284,12 +215,12 @@ impl<S: CarStore + rbr_physics::physics_core::store::CoreStore> StepCalls<S> for
         *out = WallHit::from_bytes(&bytes);
     }
 
-    fn emit_brake_wall(&mut self, mem: &mut S, out: &WallHit) {
-        let at = self.scratch + BUF;
-        self.put_bytes(at, &out.to_bytes());
-        let emitter = mem.u32(SIGNALS) + BRAKE_WALL_EMITTER;
-        let target = crate::ngp::Call::BrakeWall.address();
-        self.host.call(target, emitter, &[at]);
+    fn emit_brake_wall(&mut self, _mem: &mut S, out: &WallHit) {
+        // The car's brake-wall penetration as a typed event. Only an emitting wall feeds the host.
+        self.host.ran_direct();
+        if let Some(event) = Event::brake_wall(out.flags) {
+            self.host.event(event);
+        }
     }
 
     fn walk_vector(&mut self, a: Vec3, car: u32) -> Vec3 {
@@ -368,10 +299,9 @@ impl<S: CarStore + rbr_physics::physics_core::store::CoreStore> StepCalls<S> for
         check_retire_at(self.host, &mut self.mem, 0, car, v);
     }
 
-    fn emit_position(&mut self, mem: &mut S, payload: [u32; 5]) {
-        let at = self.payload(&payload);
-        let emitter = mem.u32(SIGNALS) + POSITION_EMITTER;
-        self.host.call(EMIT_POSITION, emitter, &[at]);
+    fn emit_position(&mut self, _mem: &mut S, _payload: [u32; 5]) {
+        // `CSigCarPosition` has no host consumer: an empty emit leaves nothing a later read sees: counted only.
+        self.host.ran_direct();
     }
 
     fn drive_engine_speed(&mut self, mem: &mut S, drive: u32) -> u32 {
@@ -379,10 +309,9 @@ impl<S: CarStore + rbr_physics::physics_core::store::CoreStore> StepCalls<S> for
         crate::engine_driveline::on_drive_in(self.host, mem.mem_mut(), drive, |d| d.state().engine_speed.to_bits())
     }
 
-    fn emit_car_state(&mut self, mem: &mut S, payload: [u32; 3]) {
-        let at = self.payload(&payload);
-        let emitter = mem.u32(SIGNALS) + MRR_EMITTER;
-        self.host.call(EMIT_MRR, emitter, &[at]);
+    fn emit_car_state(&mut self, _mem: &mut S, _payload: [u32; 3]) {
+        // `CSigMrRCarState` has no host consumer: an empty emit leaves nothing a later read sees: counted only.
+        self.host.ran_direct();
     }
 }
 
@@ -516,10 +445,9 @@ impl<S: CarStore> layout::RespawnCalls<S> for WorkerHost<'_> {
         self.host.call_at(self.frame - 4, target, car, &[]);
     }
 
-    fn emit_respawn(&mut self, _mem: &mut S, emitter: u32, payload: Vec4) {
-        let at = self.frame + 0x30;
-        payload.store(&mut self.mem, at);
-        self.host.call_at(self.frame - 8, 0x4e8830, emitter, &[at]);
+    fn emit_respawn(&mut self, _mem: &mut S, _emitter: u32, _payload: Vec4) {
+        // `CSigRespawn` has no host consumer: an empty emit leaves nothing a later read sees: counted only.
+        self.host.ran_direct();
     }
 
     fn clear_contact_rows(&mut self, mem: &mut S, rows: u32) {
@@ -594,10 +522,9 @@ impl RetireCheckCalls for Car<'_> {
         super::assist::assist_at(self.host, &mut self.mem, 0, car, words);
     }
 
-    fn emit_retire(&mut self, obj: u32, code: u32) {
-        let at = self.scratch + SEND;
-        self.mem.set_u32(at, code);
-        self.host.call(crate::ngp::Call::Retire.address(), obj, &[at]);
+    fn emit_retire(&mut self, _obj: u32, code: u32) {
+        self.host.ran_direct();
+        self.host.event(Event::Retire { code });
     }
 
     fn damage_test(&mut self, obj: u32) -> u32 {
@@ -631,11 +558,9 @@ impl RetireCheckCalls for Car<'_> {
         (ret, self.mem.u32(at))
     }
 
-    fn emit_stand_still(&mut self, obj: u32, pair: [u32; 2]) {
-        let at = self.scratch + SEND;
-        self.mem.set_u32(at, pair[0]);
-        self.mem.set_u32(at + 4, pair[1]);
-        self.host.call(crate::ngp::Call::StandStill.address(), obj, &[at]);
+    fn emit_stand_still(&mut self, _obj: u32, pair: [u32; 2]) {
+        self.host.ran_direct();
+        self.host.event(Event::StandStill { count: pair[0], kind: pair[1] });
     }
 }
 

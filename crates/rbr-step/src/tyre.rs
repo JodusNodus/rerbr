@@ -11,7 +11,6 @@
 
 use rbr_physics::car_body::layout::slot as car_slot;
 use rbr_physics::mem::Mem;
-use rbr_physics::physics_core::layout::signal_emit;
 use rbr_physics::tyre::end_slips as outputs;
 use rbr_physics::tyre::heat_transfer::{self as heat, Airflow, TyreShape, TyreThermal};
 use rbr_physics::tyre::layout::{
@@ -23,16 +22,7 @@ use rbr_physics::tyre::tyres::{Tyre, TyreId};
 use rbr_physics::wheel::layout::slot as wheel_slot;
 
 use crate::ngp::{at, data_f32, SETTINGS};
-use crate::{Binding, Ctx, Decline, Host, Regs, Return, SignalCallees};
-
-const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
-    crate::bind("tyre", addr, name, run)
-}
-
-pub static BINDINGS: [Binding; 2] = [
-    bind(0x534f80, "CMultiSignal1<CSigTyreNoise>::Emit", signal_emit::<0x534f80>),
-    bind(0x535890, "CScratch::EmitNoise", emit_noise),
-];
+use crate::{Ctx, Decline, Host, Regs, Return};
 
 fn f(bits: u32) -> f32 {
     f32::from_bits(bits)
@@ -75,28 +65,6 @@ pub(crate) fn holds_tyre(host: &dyn Host, scratch: u32) -> bool {
     host.typed().car.tyres.borrow().id_of(scratch).is_some()
 }
 
-/// Runs `run` (a call whose callees read the tyre's words at their addresses) with the tyre whose scratch is at
-/// `scratch` on the image: a held tyre is lowered before it and lifted after it, through memory without poison (the
-/// words are the tyre's).
-fn on_image<T>(ctx: &mut Ctx, scratch: u32, run: impl FnOnce(&mut Ctx) -> T) -> T {
-    let Some(id) = ctx.host.typed().car.tyres.borrow().id_of(scratch) else {
-        return run(ctx);
-    };
-    let mut image = unpoisoned(&ctx.mem);
-    ctx.host.typed().car.tyres.borrow().lower_tyre(id, &mut image);
-    let out = run(ctx);
-    ctx.host.typed().car.tyres.borrow_mut().lift_tyre(id, &unpoisoned(&ctx.mem));
-    out
-}
-
-/// `mem` sharing its storage, without the poison of a check build.
-fn unpoisoned(mem: &Mem) -> Mem {
-    #[cfg(feature = "poison")]
-    return mem.unpoisoned();
-    #[cfg(not(feature = "poison"))]
-    mem.clone()
-}
-
 /// The stiffnesses `ComputeOutputs` passes through from its record `src`: `None` when the record is the scratch's own
 /// words (`this+0x20`), which the tyre's state holds.
 pub(crate) fn limit_stiffnesses(ctx: &Ctx, scratch: u32, src: u32) -> Option<[f32; 2]> {
@@ -122,35 +90,6 @@ pub(crate) fn step_in(host: &dyn Host, mem: &mut Mem, scratch: u32, stack: &[u32
     };
     layout::store_step(mem, &ptrs, &out);
     Ok(())
-}
-
-/// thiscall `(sig)`: `CMultiSignal1<CSigTyreNoise>::Emit` and the other instances of the template (the tire-particle one),
-/// the physics core's emit with the connections through the host; `EMIT` is the instance. A count out of range
-/// declines (the original traps).
-pub(crate) fn signal_emit<const EMIT: u32>(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    crate::decline_emit_trap(&ctx.mem, r.ecx)?;
-    signal_emit::emit(&mut ctx.mem, &mut SignalCallees(ctx.host, crate::emit_name(EMIT)), r.ecx, r.stack[0]);
-    Ok(Return::void(0, 4))
-}
-
-/// thiscall: `CScratch::EmitNoise`, the tyre-noise signal emitted with the scratch's signal block, which the emit's
-/// connections read at its address (so a held tyre is on the image around it, [`on_image`]). Declines like
-/// `signal_emit` when the emit would trap. Under NGP the emit is NGP's wrapper (`ngp::original_for`), which the host
-/// runs; eax is what it leaves.
-fn emit_noise(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    crate::decline_emit_trap(&ctx.mem, layout::noise_signal(&ctx.mem))?;
-    on_image(ctx, r.ecx, |ctx| {
-        let target = crate::ngp::Call::TyreNoise.address();
-        if target != 0x534F80 {
-            // NGP's emit wrapper (0x100ee970): the host runs it, as `layout::emit_noise` runs the emit.
-            let signal = layout::noise_signal(&ctx.mem);
-            let called = ctx.host.call(target, signal, &[r.ecx + 0x420]);
-            ctx.mem.set_u32(r.ecx + 0x424, 0);
-            return Ok(Return::void(called.eax, 0));
-        }
-        layout::emit_noise(&mut ctx.mem, &mut SignalCallees(ctx.host, crate::emit_name(0x534f80)), r.ecx);
-        Ok(Return::void(0, 0))
-    })
 }
 
 // NGP's thermal words and wrapper steps: the heat

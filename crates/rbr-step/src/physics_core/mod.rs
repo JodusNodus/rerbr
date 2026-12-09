@@ -1,7 +1,6 @@
 //! Bindings of the physics core (`rbr_physics::physics_core`, exe 0x5224f0-0x5293d0 mostly): the passenger's step,
 //! `CPhysics::StepForward` and its passes, the detectors, the mounted body and the small forwarding slots.
 
-use crate::entities::STATE_EMIT;
 use crate::Binding;
 use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::layout::typed::Slot;
@@ -14,7 +13,7 @@ mod passenger_step;
 mod slots;
 mod step_forward;
 
-use crate::rigid_body::{BODY_EVENT_EMIT, E43VF6C, LOOKUP_TWIN, WALKER};
+use crate::rigid_body::{E43VF6C, LOOKUP_TWIN, WALKER};
 pub(crate) use detection::detector_vf04;
 pub(crate) use detection::kernel_collect_in;
 use detection::{

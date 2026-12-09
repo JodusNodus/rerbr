@@ -1,17 +1,9 @@
 //! Named callees selected by the NGP adapter. No executable instructions are decoded for dispatch.
 
-/// Functions NGP replaces, and signal wrappers whose host preserves the original fan-out.
+/// Functions NGP replaces.
 #[derive(Clone, Copy)]
 pub(crate) enum Call {
     DriveLineSample,
-    BrakeWall,
-    CarProblem,
-    EngineNoise,
-    TyreNoise,
-    Retire,
-    StandStill,
-    DamperSignal,
-    TyreParticles,
 }
 
 impl Call {
@@ -19,14 +11,6 @@ impl Call {
     pub(crate) fn address(self) -> u32 {
         let ngp = match self {
             Self::DriveLineSample => 0x10015fc0,
-            Self::BrakeWall => 0x100ed470,
-            Self::CarProblem => 0x100ed8a0,
-            Self::EngineNoise => 0x100ee000,
-            Self::TyreNoise => 0x100ee970,
-            Self::Retire => 0x100ee6e0,
-            Self::StandStill => 0x100eda50,
-            Self::DamperSignal => 0x100edb20,
-            Self::TyreParticles => 0x1005f8a0,
         };
         super::at(ngp).expect("hooked only with NGP")
     }

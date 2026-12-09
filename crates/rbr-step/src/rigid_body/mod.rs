@@ -19,8 +19,7 @@ mod quats;
 mod slots;
 mod window;
 
-use crate::engine_driveline::SIGNALS;
-use crate::entities::{EntityWalk, COPY16_WALK, STATE_EMIT};
+use crate::entities::{EntityWalk, COPY16_WALK};
 pub(crate) use contact::contact_vote_direct;
 use contact::{e43vf70, vf81x};
 pub(crate) use force_pass::e43vf64_at;
@@ -29,9 +28,9 @@ use pose::e43vf6c;
 use rbr_physics::entities::tree::ChildCall;
 pub(crate) use slots::{accumulate_direct, e43vf138, impulse_run};
 use slots::{
-    clamp_velocity_along, damping_emit, e43vf74, e43vfa0, fold_rows, inverse_mass, new_def, quat_diff_rows,
-    quat_plus_rows, quat_rows_b8, quat_transform_rows, ring_append, scale_add_rows, step76, step77, transform_rows,
-    transform_rows3, vf20_jump, vf85,
+    clamp_velocity_along, e43vf74, e43vfa0, fold_rows, inverse_mass, new_def, quat_diff_rows, quat_plus_rows,
+    quat_rows_b8, quat_transform_rows, ring_append, scale_add_rows, step76, step77, transform_rows, transform_rows3,
+    vf20_jump, vf85,
 };
 use window::{
     advance_rest, back_step, e43vf158, e43vf90, e43vf94, scratch_reset_after_entity, vf16_helper, vf17x, window_start,
@@ -115,10 +114,6 @@ pub(crate) const DRIVE: u32 = 0x1659184; // the drive global `SampleBig` reads
 pub(crate) const WALKER: u32 = 0x7cbb00; // the identity-node pointer global used by E43PairWalk
 const COLLECT_OBJECT: u32 = 0x7c7040; // the E36 object `BigB` collects on (its content is ecx)
 const RETIRE_A: u32 = 0x4e8fa0; // CBody::E34_RetireA (thiscall: the body)
-const DAMPING_EMIT: u32 = 0x52be70; // DampingCollision Emit (thiscall: the signal object; the event)
-pub(crate) const BODY_EVENT_EMIT: u32 = 0x51f7c0; // the body event signal's emit (thiscall: the signal; the event)
-const BODY_EVENT: u32 = 0xec98; // the body event signal's offset in the `SIGNALS` object
-const DETACH_EMIT: u32 = 0x51f580; // the detach signal's emit (thiscall: the signal; the payload), the same template
 const SCRATCH_RESET: u32 = 0x529af0; // E47SolidScratch::Vf04 (thiscall: the scratch block), its slot 1
 const STEP76: u32 = 0x529c80; // CSolid::Step76 (thiscall: the point, the out vector; ret 8)
 pub const STEP77: u32 = 0x529d30; // CSolid::Step77 (thiscall: the two out words; ret 8)
@@ -136,7 +131,7 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("rigid-body", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 40] = [
+pub static BINDINGS: [Binding; 37] = [
     bind(NEW_DEF, "CSolid::NewDef", new_def),
     bind(E46_IMPULSE640, "E46Impulse::Impulse640", clamp_velocity_along),
     bind(E43VF13C, "CSolid::E43Vf13C", inverse_mass),
@@ -159,9 +154,6 @@ pub static BINDINGS: [Binding; 40] = [
     bind(E43VFB4, "CSolid::E43VfB4", quat_transform_rows),
     bind(E43VFB8, "CSolid::E43VfB8", quat_rows_b8),
     bind(E43VFBC, "CSolid::E43VfBC", fold_rows),
-    bind(DAMPING_EMIT, "CSolid::Emit", damping_emit::<DAMPING_EMIT>),
-    bind(BODY_EVENT_EMIT, "CMultiSignal1<CSigMrRBodyEvent>::Emit (ours)", damping_emit::<BODY_EVENT_EMIT>),
-    bind(DETACH_EMIT, "CMultiSignal1<CSigDetachFromParent>::Emit (ours)", damping_emit::<DETACH_EMIT>),
     bind(E43VF90, "CSolid::E43Vf90", e43vf90),
     bind(E43VF94, "CSolid::E43Vf94", e43vf94),
     bind(0x52c030, "CSolid::E43Vf158", e43vf158),

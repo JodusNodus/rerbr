@@ -7,6 +7,7 @@ use rbr_physics::engine_driveline::starter;
 use rbr_physics::mem::Mem;
 
 use super::{on_drive_in, on_engine};
+use crate::events::Event;
 use crate::{Ctx, Decline, Host, Regs, Return};
 
 use crate::car_body::apply_atmosphere;
@@ -188,25 +189,12 @@ pub(crate) fn engine_wrapper(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline>
     Ok(Return::float(ngp_engine::output(v), 8))
 }
 
-/// The game's signal hub as NGP's getter `0x1002cc00` gives it (`*(*101760d4)`, `*0x893600`), its engine-fire signal
-/// (`CMultiSignal1<CSigEngineFire>`, the one `E36DamageOps::EngineGate` emits), and NGP's emit wrapper of that signal.
-const SIGNALS: u32 = 0x1017_60d4;
-
-const ENGINE_FIRE_SIGNAL: u32 = 0xb840;
-
-const ENGINE_FIRE_EMIT: u32 = 0x100e_df40;
-
-/// `0x1004b9b3..0x1004ba5c`, the engine's death in the wrapper whose entry `esp` is `esp`: the health object's alive flag
-/// (`+0x74`) clears, and NGP emits the engine fire with payload 1.0 (the particles' and the car sound's fire, through
-/// their `CSigEngineFire` connections). NGP's code is the emit wrapper's inline (the post on its strand when its
-/// singleton's `+0xd` is set, else the fan-out), so the host runs that wrapper: the 1.02 emit it stands for (`original_for`), which the host shows as an engine fire.
-/// The payload sits where the original keeps it (its `ebp - 0x10`).
-fn engine_dies(ctx: &mut Ctx, esp: u32, health_at: u32) {
+/// `0x1004b9b3..0x1004ba5c`, the engine's death: the health object's alive flag (`+0x74`) clears, and the engine
+/// fire goes as a typed event.
+fn engine_dies(ctx: &mut Ctx, _esp: u32, health_at: u32) {
     ctx.mem.set_u32(health_at + 0x74, 0);
-    let payload = esp - 0x14;
-    ctx.mem.set_f32(payload, 1.0);
-    let signal = ctx.mem.u32(ctx.mem.u32(at(SIGNALS).unwrap())) + ENGINE_FIRE_SIGNAL;
-    ctx.host.call(at(ENGINE_FIRE_EMIT).unwrap(), signal, &[payload]);
+    ctx.host.ran_direct();
+    ctx.host.event(Event::EngineFire);
 }
 
 /// The ring's offset and size after dropping its oldest entry, the new entry's index in its block and the map slot of

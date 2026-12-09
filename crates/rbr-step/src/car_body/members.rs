@@ -296,17 +296,6 @@ pub(super) fn car_vf_d8x(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     crate::collision::body_vf_d8(ctx, r)
 }
 
-/// thiscall `(sig)`, `ret 4`: the load's `CMultiSignal1::Emit` instances `UpdateA720` reaches (the damage handler's init,
-/// 0x4ef350; the car's init `UpdateMrr` emits, 0x4e8cb0), the physics core's emit with each connection's `Invoke`
-/// entered where the original calls it (four pushes and the argument below the entry); `EMIT` is the instance. A count
-/// out of range declines (the original traps).
-pub(super) fn emit_init<const EMIT: u32>(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    crate::decline_emit_trap(&ctx.mem, r.ecx)?;
-    let mut callees = crate::SignalCalleesAt { host: ctx.host, sp: r.esp - 0x18, name: crate::emit_name(EMIT) };
-    rbr_physics::physics_core::layout::emit(&mut ctx.mem, &mut callees, r.ecx, r.stack[0]);
-    Ok(Return::void(0, 4))
-}
-
 /// thiscall `(flags)`, `ret 4`: `CCarLightSystem::Attach` (0x4f1e00), the flag block stored and its seven words set
 /// (`layout::attach_lights`). Leaves eax 1.
 pub(super) fn light_attach(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
