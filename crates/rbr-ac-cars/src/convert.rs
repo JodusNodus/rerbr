@@ -2,7 +2,7 @@
 //! the values AC defines directly are overwritten; everything AC has no counterpart for (thermal and wear data, the
 //! diff maps, the hinge geometry, the hinged body parts, brake pressures, the roll bars) stays the donor's. Every
 //! change is listed in the [`Report`], old value and new.
-use crate::car::{AcCar, Drive};
+use crate::car::{AcCar, Diff, Drive};
 use crate::gears;
 use crate::geometry::{axle_geometry, from_pack, pose, spring_free_length, steering_gain, Params, WheelGeometry, V3};
 use crate::lsp_patch::Lsp;
@@ -576,6 +576,15 @@ fn apply(car: &AcCar, pack: &mut Pack, gear_count_free: bool) -> Result<(), Stri
                     e.num(&[option], "SteeringRodMax", rod + 0.01)?;
                     e.num(&[option], "WheelAxisInclMin", incl - 0.15)?;
                     e.num(&[option], "WheelAxisInclMax", incl + 0.15)?;
+                    if i < 2 {
+                        // The front moved with the wheelbase: its top mounts move with the joints.
+                        for k in 0..8 {
+                            let key = format!("vecTopMount{k:02}");
+                            if e.vec3(&[option], &key).is_ok() {
+                                e.shift_y(&[option], &key, dy)?;
+                            }
+                        }
+                    }
                 }
             }
             e.num(&["EngineOptions"], "MaxTorque_NGP", (peak * torque_scale).round())?;
@@ -606,7 +615,8 @@ fn apply(car: &AcCar, pack: &mut Pack, gear_count_free: bool) -> Result<(), Stri
                 }
             }
             if let Some(d) = centre {
-                for (prefix, lock) in [("CenterDiffThrottle", d.power), ("CenterDiffBrake", d.coast)] {
+                let (power, coast) = centre_locks(d, peak);
+                for (prefix, lock) in [("CenterDiffThrottle", power), ("CenterDiffBrake", coast)] {
                     let top = (0..=10)
                         .filter_map(|k| e.get_f64(&["VehicleControlUnit"], &format!("{prefix}_{k:02}")).ok())
                         .fold(0.0, f64::max);
@@ -619,6 +629,12 @@ fn apply(car: &AcCar, pack: &mut Pack, gear_count_free: bool) -> Result<(), Stri
                                 (v / top * lock).clamp(0.0, 1.0),
                             )?;
                         }
+                    } else {
+                        // The baseline's centre diff has no lock to scale (most peers' centre diff is a fixed 50:50
+                        // or a map the median zeroed): the lock goes in the first knot, which the types that read
+                        // one value (locked, biasing, viscous) take. Left at 0 the diff is open and the slipping
+                        // axle takes the torque.
+                        e.num(&["VehicleControlUnit"], &format!("{prefix}_00"), lock)?;
                     }
                 }
             }
@@ -671,6 +687,14 @@ fn apply(car: &AcCar, pack: &mut Pack, gear_count_free: bool) -> Result<(), Stri
         );
     }
     Ok(())
+}
+
+/// The centre diff's lock under power and under coast as NGP's 0 to 1 value. AC's clutch pack holds `preload +
+/// lock x torque through it`, so the preload counts as a share of the engine's peak torque: Polo and DS3 WRC have
+/// lock 0 and a 500 N·m preload, which is a locked diff, not an open one.
+fn centre_locks(d: &Diff, peak_torque: f64) -> (f64, f64) {
+    let share = if peak_torque > 0.0 { d.preload / peak_torque } else { 0.0 };
+    ((d.power + share).clamp(0.0, 1.0), (d.coast + share).clamp(0.0, 1.0))
 }
 
 #[cfg(test)]
@@ -772,6 +796,15 @@ mod tests {
         };
         assert!((ratio(10) - 4.0).abs() < 0.1, "{}", ratio(10));
         assert_eq!(d.get_f64(&["Drive"], "DropGearId").unwrap(), 10.0);
+    }
+
+    #[test]
+    fn a_preloaded_centre_diff_is_not_open() {
+        let (power, coast) = centre_locks(&Diff { power: 0.0, coast: 0.0, preload: 500.0 }, 400.0);
+        assert_eq!((power, coast), (1.0, 1.0));
+        let (power, coast) = centre_locks(&Diff { power: 0.9, coast: 0.45, preload: 10.0 }, 588.0);
+        assert!((power - 0.917).abs() < 1e-3 && (coast - 0.467).abs() < 1e-3);
+        assert_eq!(centre_locks(&Diff { power: 0.3, coast: 0.2, preload: 0.0 }, 0.0), (0.3, 0.2));
     }
 
     #[test]
