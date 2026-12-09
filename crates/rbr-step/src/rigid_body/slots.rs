@@ -19,10 +19,10 @@ use crate::entities::Op;
 use crate::timekeeper::layout::APP;
 use crate::{aligned_frame, Ctx, Decline, Host, Regs, Return};
 
-/// thiscall `(point*, out*)`, `ret 8`: `CSolid::Step76`, the velocity of a point on the body (`layout::point_velocity`).
-pub(super) fn step76(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    on_solids(ctx, |s| layout::point_velocity(s, r.ecx, r.stack[0], r.stack[1]));
-    Ok(Return::void(0, 8))
+/// `CSolid::Step76` (0x529c80) on `this`: the velocity of `point` on the body written to `out`.
+pub(crate) fn step76_at(host: &dyn Host, mem: &mut Mem, this: u32, point: u32, out: u32) {
+    host.ran_direct();
+    with_solids(host, mem, |s| layout::point_velocity(s, this, point, out));
 }
 
 /// fastcall `()`: `CSolid::Vf85`, the definition's flag as eax (0 or 1).
@@ -119,12 +119,17 @@ pub(super) fn e43vfa0(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(on_solids(ctx, |s| layout::rows_to_body(s, r.ecx, rows, count)), 8))
 }
 
-/// thiscall `(dir*, penetration, unused, mu)`: the brake-wall impulse's four-lane accumulation.
-pub(super) fn clamp_velocity_along(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [dir, penetration, _unused, mu, ..] = r.stack;
-    let (penetration, mu) = (f32::from_bits(penetration), f32::from_bits(mu));
-    let eax = on_solids(ctx, |s| layout::clamp_velocity_along(s, r.ecx, dir, penetration, mu));
-    Ok(Return::void(eax, 16))
+/// `E46Impulse::Impulse640` (0x529640) on `this` with `(dir*, penetration, mu)`: the brake-wall impulse's four-lane
+/// accumulation.
+pub(crate) fn clamp_velocity_along_at(host: &dyn Host, mem: &mut Mem, this: u32, dir: u32, penetration: f32, mu: f32) {
+    host.ran_direct();
+    with_solids(host, mem, |s| layout::clamp_velocity_along(s, this, dir, penetration, mu));
+}
+
+/// `CSolid::E43Vf20` (0x529200) on `this` with `arg`: the slot-8 jump to the entity walk on the body.
+pub(crate) fn vf20_jump_at(host: &dyn Host, mem: &Mem, this: u32, arg: u32) -> u32 {
+    host.ran_direct();
+    layout::walk_children(this, arg, &mut super::Walks(host, mem))
 }
 
 /// thiscall `(arg)`, eax: the slot-8 jump to the entity walk on the body, which pops the argument.

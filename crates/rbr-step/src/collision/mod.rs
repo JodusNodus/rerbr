@@ -16,24 +16,21 @@ mod queries;
 mod solver;
 mod vectors;
 
-use crate::entities::SAMPLE_INDEXED;
 pub(crate) use bodies::{
-    body_box_direct, body_vf_cc_direct, box_cells_direct, cell_word, held_cell_link, move_to_cell_at, on_cell_links,
-    register_cell_direct, BodyCallees, VfCcCorners, BODY_VF11C,
+    body_box_direct, body_vf_cc_direct, box_cells_direct, cell_word, lookup_twin_at, move_to_cell_at, on_cell_links,
+    register_cell_direct, BodyCallees, VfCcCorners,
 };
-use bodies::{body_vf11c, body_vf40, body_vf_cc, lookup_twin, state_unka44};
+use bodies::{body_vf40, body_vf_cc, state_unka44};
 pub(crate) use bodies::{notify_filtered_at, reset_state_at, unlink_at};
-use brake_wall::{brake_wall_vf_e8, brake_wall_vf_f0, raycast_entry, wall_vf_cc};
-pub(crate) use contacts::{
-    body_box_test_at, body_d0_at, body_d8_at, body_dc_at, body_edge_test_at, body_vf_d8, body_vf_e8, body_vf_f4,
-};
-use contacts::{body_vf_d0, body_vf_dc};
+pub(crate) use brake_wall::raycast_entry_at;
+use brake_wall::wall_vf_cc;
+pub(crate) use contacts::{body_box_test_at, body_d0_at, body_d8_at, body_dc_at, body_edge_test_at};
 pub(crate) use edge::edge_edge_at;
+use queries::system_vf00;
 pub(crate) use queries::{
     collect_at, copy_grid_at, face_query_at, mesh_ray_query_in, ray_clear_at, ray_seeds_at, sample_a_at, sample_b_at,
     segment_sweep_in, segment_test_at, sync_grid_at,
 };
-use queries::{mesh_copy_bounds, mesh_is_active, system_vf00};
 pub(crate) use solver::{
     alloc_event_at, apply_impulse_at, clear_contact_rows_at, contact_rows_at, correct_penetrations_at, init_full_at,
     query_bodies_at, refresh_events_at, relative_velocity_at, solve_due_events_at, solve_event_at,
@@ -45,25 +42,13 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("collision", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 19] = [
+pub static BINDINGS: [Binding; 7] = [
     bind(0x4fe810, "CCollisionSystem::Vf00", system_vf00),
-    bind(0x4e4960, "CBrakeWallManager::RaycastEntry", raycast_entry),
-    bind(0x4e03b0, "CCellGrid::LookupTwin", lookup_twin),
     bind(0x4e1120, "CBody::Vf40", body_vf40),
     bind(0x4e1230, "CBody::VfCC", body_vf_cc),
-    bind(0x4e3070, "CBody::VfD8", body_vf_d8),
-    bind(0x4e2f50, "CBody::VfE8", body_vf_e8),
-    bind(0x4e2e90, "CBody::VfF4", body_vf_f4),
-    bind(0x4e2850, "CBody::VfDC", body_vf_dc),
     bind(0x4fc0b0, "CCollisionSolver::Vf08", drain_events),
     bind(0x4e33e0, "CBody::CState::Unk44", state_unka44),
     bind(0x4e42f0, "E34WallVf::VfCC", wall_vf_cc),
-    bind(BODY_VF11C, "CBody::Vf11C", body_vf11c),
-    bind(0x4e1eb0, "CBody::VfD0", body_vf_d0),
-    bind(0x4e3970, "CBrakeWall::VfF0", brake_wall_vf_f0),
-    bind(0x4e3a10, "CBrakeWall::VfE8", brake_wall_vf_e8),
-    bind(0x4fb070, "CCollisionMeshOpen::CopyBounds", mesh_copy_bounds),
-    bind(0x4fb0b0, "CCollisionMeshOpen::IsActive", mesh_is_active),
     bind(0x4fc9a0, "CCollisionSolver::Vf04", solver_add_event),
 ];
 
@@ -117,7 +102,6 @@ pub(crate) fn clear_row_body(host: &dyn Host, mem: &mut Mem, rows: u32) {
 
 const SAMPLE_TABLE: u32 = 0x16592b8;
 
-pub(crate) const E45_CELL_QUERY: u32 = 0x5240c0;
 pub(crate) const BODY_GRID: u32 = 0x4e11f0;
 
 /// The original callees that E36Collect calls, run through the host. The virtual slots are thiscall on their owner, the

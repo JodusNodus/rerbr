@@ -25,9 +25,7 @@ use car_calls::refresh_edge;
 pub(crate) use car_calls::{body_compose_at, compose_body_into_world_at, to_world_at, world_compose_at};
 use damage_ops::{damage_impact_scale, damage_slot1};
 pub(crate) use members::{body_to_world_pair_at, clear480_at, collide6000_at, init_sub_block, to_quat_at};
-use members::{
-    body_vf40x, car_vf40x, car_vf_d8x, reset_scratch_and_dispatch, state_vf44x, subtract_points, vf128x, vf24x,
-};
+use members::{body_vf40x, car_vf40x, reset_scratch_and_dispatch, state_vf44x, subtract_points, vf128x, vf24x};
 pub(crate) use seed::append_a980_at;
 use seed::{update_a720, update_seed};
 use step::{apply_forces, respawn_car, run_countdown, s184, step_car, step_controls};
@@ -73,13 +71,13 @@ pub(crate) fn read_car<T: Value>(host: &dyn Host, mem: &Mem, car: u32, slot: Slo
 
 /// [`Host`] seen from a callee run directly ([`enter`]) at `esp`: its calls placed by the host (`sp` 0) land below its
 /// frame as they would from a frame of its own.
-struct Frame<'a> {
+pub(crate) struct Frame<'a> {
     host: &'a dyn Host,
     below: u32,
 }
 
 impl<'a> Frame<'a> {
-    fn new(host: &'a dyn Host, esp: u32) -> Self {
+    pub(crate) fn new(host: &'a dyn Host, esp: u32) -> Self {
         Frame { host, below: (esp - 0x1000) & !0xf }
     }
 
@@ -154,12 +152,11 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("car_body", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 21] = [
+pub static BINDINGS: [Binding; 20] = [
     bind(0x4e6dd0, "CCar::Vf98x", run_countdown),
     bind(0x4e5270, "CCar::S184", s184),
     bind(0x4e9660, "CCar::Vf180", respawn_car),
     bind(0x4e6100, "CCar::Vf128x", vf128x),
-    bind(0x4eaf10, "CCar::VfD8x", car_vf_d8x),
     bind(0x4e5c60, "CCar::Vf5cx", physics_core::dispatch_vf5c),
     bind(0x4e7fb0, "CCar::Vf40x", car_vf40x),
     bind(0x4eb960, "CCarBody::Vf40x", body_vf40x),

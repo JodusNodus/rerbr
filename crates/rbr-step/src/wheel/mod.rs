@@ -278,7 +278,7 @@ impl SlotCalls for Slots<'_> {
     }
 
     fn walk_children(&mut self, wheel: u32, p: u32) {
-        self.host.call(rigid_body::VF20_JUMP, wheel, &[p]);
+        rigid_body::vf20_jump_at(self.host, &self.mem, wheel, p);
     }
 }
 
@@ -311,16 +311,20 @@ impl HookCalls for Slot96<'_> {
 
 /// thiscall `(dt)`, `ret 4`: `CWheel::E43Vf6C`, `layout::forward_integrate` (name ours).
 fn forward_vf6c(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    layout::forward_integrate(&mut Solid(ctx.host), r.ecx, f32::from_bits(r.stack[0]));
+    let mut solid = Solid { host: ctx.host, mem: ctx.mem.clone() };
+    layout::forward_integrate(&mut solid, r.ecx, f32::from_bits(r.stack[0]));
     Ok(Return::void(0, 4))
 }
 
 /// The tail call of `E43Vf6C`: `CSolid::E43Vf6C` (void) on the wheel. Its eax is not kept.
-struct Solid<'a>(&'a dyn Host);
+struct Solid<'a> {
+    host: &'a dyn Host,
+    mem: Mem,
+}
 
 impl SolidCalls for Solid<'_> {
     fn integrate(&mut self, wheel: u32, dt: f32) {
-        self.0.call(rigid_body::E43VF6C, wheel, &[dt.to_bits()]);
+        rigid_body::e43vf6c_at(self.host, &mut self.mem, 0, wheel, dt);
     }
 }
 
