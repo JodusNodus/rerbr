@@ -99,7 +99,7 @@ impl layout::CarImpulseCalls for Vf128xHost<'_> {
     }
 
     fn solid_impulse(&mut self, car: u32, args: [u32; 8]) {
-        self.host.call_at(self.frame - IMPULSE_SOLID_SP_BELOW, crate::rigid_body::E43VF128, car, &args);
+        crate::rigid_body::solid_impulse_at(self.host, &mut self.mem, self.frame - IMPULSE_SOLID_SP_BELOW, car, args);
     }
 }
 
@@ -121,12 +121,11 @@ pub(crate) fn collide6000_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, 
     collide6000_body(host, mem, esp, car, dir)
 }
 
-/// thiscall eight words, `ret 0x20`: matrix compose, collision probe and solid impulse dispatch.
-pub(super) fn vf128x(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let args: [u32; 8] = r.stack[..8].try_into().expect("Vf128x has eight stack words");
-    let mut calls = Vf128xHost { host: ctx.host, mem: ctx.mem.clone(), frame: r.esp };
-    layout::car_impulse(&mut ctx.mem, r.ecx, args, &mut calls);
-    Ok(Return::void(0, 0x20))
+/// `CCar::Vf128x` (0x4e6100) on `car` entered at `entry` with eight words: matrix compose, collision probe and solid
+/// impulse dispatch.
+pub(crate) fn car_impulse_at(host: &dyn Host, mem: &mut Mem, entry: u32, car: u32, args: [u32; 8]) {
+    let mut calls = Vf128xHost { host, mem: mem.clone(), frame: entry };
+    layout::car_impulse(mem, car, args, &mut calls);
 }
 
 pub(super) const FLOW_OBJECT: u32 = 0x0165fa90;

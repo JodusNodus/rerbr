@@ -21,17 +21,17 @@ mod window;
 use crate::entities::{EntityWalk, COPY16_WALK};
 pub(crate) use contact::contact_vote_at;
 use contact::e43vf70;
-use force_pass::{e43vf64, mounted_vf128};
+use force_pass::e43vf64;
 pub(crate) use force_pass::{e43vf64_at, response_at};
 use pose::e43vf6c;
 pub(crate) use pose::e43vf6c_at;
 use rbr_physics::entities::tree::ChildCall;
 pub(crate) use slots::{
-    accumulate_direct, clamp_velocity_along_at, e43vf138, impulse_run, step76_at, step77_at, vf20_jump_at,
+    accumulate_direct, clamp_velocity_along_at, dot_products_at, solid_impulse_at, step76_at, step77_at, vf20_jump_at,
 };
 use slots::{
-    e43vf74, e43vfa0, fold_rows, inverse_mass, quat_diff_rows, quat_plus_rows, quat_rows_b8, quat_transform_rows,
-    scale_add_rows, transform_rows, transform_rows3, vf20_jump, vf85,
+    e43vf74, e43vfa0, fold_rows, quat_diff_rows, quat_plus_rows, quat_rows_b8, quat_transform_rows, scale_add_rows,
+    transform_rows, transform_rows3, vf20_jump, vf85,
 };
 pub(crate) use window::{advance_rest_at, back_step_at, vf16, vf17x_state};
 use window::{e43vf158, e43vf90, e43vf94, scratch_reset_after_entity, vf16_helper, vf17x, window_start};
@@ -86,10 +86,7 @@ pub const E43VFBC: u32 = 0x52aec0;
 pub const E43VF70: u32 = 0x529340;
 pub const E43VF64: u32 = 0x52cb20;
 pub const E43VF6C: u32 = 0x52cc30;
-pub const E43VF13C: u32 = 0x5297d0;
 pub const E43VFA0: u32 = 0x52ad10;
-pub const E43VF138: u32 = 0x52b990;
-pub const E43VF128: u32 = 0x52a0e0;
 pub const E43VF90: u32 = 0x52bf30;
 pub const E43VF94: u32 = 0x52c130;
 pub const VF54_HELPER: u32 = 0x52b6b0;
@@ -114,11 +111,7 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("rigid-body", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 26] = [
-    bind(E43VF13C, "CSolid::E43Vf13C", inverse_mass),
-    bind(0x521b20, "CMountedRigidBody::Vf128", mounted_vf128),
-    bind(E43VF138, "CSolid::E43Vf138", e43vf138),
-    bind(E43VF128, "CSolid::E43Vf128", impulse_run),
+pub static BINDINGS: [Binding; 22] = [
     bind(E43VFA0, "CSolid::E43VfA0", e43vfa0),
     bind(VF20_JUMP, "CSolid::E43Vf20", vf20_jump),
     bind(VF16_HELPER, "E47_Vf16Helper", vf16_helper),

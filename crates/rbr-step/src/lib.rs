@@ -368,12 +368,12 @@ pub(crate) mod tests {
             *counts.entry(binding.subsystem).or_insert(0) += 1;
         }
         let expected = [
-            ("car_body", 20),
-            ("collision", 7),
-            ("entities", 48),
+            ("car_body", 19),
+            ("collision", 3),
+            ("entities", 40),
             ("game_log", 1),
-            ("physics_core", 12),
-            ("rigid-body", 26),
+            ("physics_core", 7),
+            ("rigid-body", 22),
             ("wheel", 7),
         ];
         assert_eq!(counts.into_iter().collect::<Vec<_>>(), expected);

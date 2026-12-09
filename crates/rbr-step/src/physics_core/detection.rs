@@ -14,8 +14,7 @@ use rbr_physics::physics_core::layout::detector_hosts::{
 
 use super::slots::vslot;
 use crate::entities::EntityWalk;
-use crate::probe_cache::BODY_OVERLAPS;
-use crate::{Ctx, Decline, Host, Regs, Return};
+use crate::{Ctx, Host};
 
 /// A detector's calls on the original, holding its frame `b` (the original's esp after its prologue,
 /// `layout::detector_frame`). Each call enters at the depth the original's pushes give, and what a callee takes by
@@ -33,25 +32,19 @@ struct Detector<'a> {
 
 /// The detector at `detector` on `node` (its `Vf04`, slot 1), then on `walked`'s children (`CEntity::E43_Walk1F0`,
 /// 0x51a1f0), both entered at `sp`.
-fn visit(host: &dyn Host, mem: &Mem, sp: u32, detector: u32, node: u32, walked: u32) {
-    host.call_at(sp, vslot(mem, detector, 4), detector, &[node]);
+fn visit(host: &dyn Host, mem: &mut Mem, sp: u32, detector: u32, node: u32, walked: u32) {
+    let target = vslot(mem, detector, 4);
+    if !dispatch_detector_vf04(host, mem, sp, target, detector, node) {
+        host.call_at(sp, target, detector, &[node]);
+    }
     crate::entities::walk_at(host, mem, sp, walked, EntityWalk::PreOrder(detector));
 }
 
 impl Detector<'_> {
     /// The calls of the detector entered at `entry`, with `locals` words of locals.
-    fn new<'a>(ctx: &Ctx<'a>, entry: u32, locals: u32) -> Detector<'a> {
-        Detector::new_at(ctx.host, ctx.mem.clone(), entry, locals)
-    }
-
-    /// [`new`](Detector::new) on `host` and `mem` (a clone sharing the runner's bytes) without the call.
     fn new_at<'a>(host: &'a dyn Host, mem: Mem, entry: u32, locals: u32) -> Detector<'a> {
         let b = layout::detector_frame(entry, locals);
         Detector { mem, host, b, vf_cc: None, kernel: Default::default() }
-    }
-
-    fn slot(&self, sp: u32, entity: u32, offset: u32, args: &[u32]) -> u32 {
-        self.host.call_at(sp, vslot(&self.mem, entity, offset), entity, args).eax
     }
 
     /// Slot 0x118: the entity's collision grid, dispatched on its kind (the probes ask each body in their
@@ -90,16 +83,9 @@ impl Detector<'_> {
 
     /// Slot 0xcc of `entity` with the pair objects at `lo` and `hi`: whether it overlaps their box.
     fn overlaps_box(&mut self, entity: u32, lo: u32, hi: u32) -> u32 {
-        let sp = self.b - 0xc;
-        if vslot(&self.mem, entity, 0xcc) == BODY_OVERLAPS {
-            let mut none = None;
-            let last = self.vf_cc.as_mut().unwrap_or(&mut none);
-            if let Some(flag) = crate::collision::body_vf_cc_direct(self.host, &mut self.mem, sp, entity, lo, hi, last)
-            {
-                return flag;
-            }
-        }
-        self.slot(sp, entity, 0xcc, &[lo, hi])
+        let mut none = None;
+        let last = self.vf_cc.as_mut().unwrap_or(&mut none);
+        crate::entities::dispatch::overlaps_box(self.host, &mut self.mem, entity, self.b - 0xc, lo, hi, last)
     }
 
     /// Slot 0xd0 of `entity`: the penetration response, through the kind dispatch.
@@ -256,7 +242,8 @@ impl L1PenHost for Detector<'_> {
         self.mem.set_u32(at + 0x34, 0);
         self.mem.set_u32(at + 0x38, giant.scale);
         self.mem.set_u32(at + 0x3c, giant.word);
-        visit(self.host, &self.mem, self.b - 8, at, node, giant.owner);
+        let mut mem = self.mem.clone();
+        visit(self.host, &mut mem, self.b - 8, at, node, giant.owner);
     }
 
     fn clear_grids(&mut self) {
@@ -308,7 +295,8 @@ impl L1CollHost for Detector<'_> {
 
     fn visit_l2(&mut self, node: u32) {
         // `CPhysics::Visit470` enters at `-8`; its calls are two words and its saved registers below.
-        visit(self.host, &self.mem, self.b - 0x18, self.b + 0x18, node, node);
+        let mut mem = self.mem.clone();
+        visit(self.host, &mut mem, self.b - 0x18, self.b + 0x18, node, node);
     }
 
     fn clear_grids(&mut self) {
@@ -392,7 +380,7 @@ impl L2CollHost for Detector<'_> {
     }
 
     fn body_pair_response(&mut self, entity: u32, args: [u32; 7]) {
-        self.slot(self.b - 0x14 - 0x20 - 0x20, entity, 0xd4, &args);
+        crate::entities::body_pair_response_at(self.host, &mut self.mem, entity, self.b - 0x14 - 0x20 - 0x20, args);
     }
 
     fn clear_other_grids(&mut self) {
@@ -473,7 +461,8 @@ impl PenCheckHost for Passes<'_> {
         self.mem.set_f32(detector + 4, 1.0);
         self.mem.set_u32(detector + 8, solver);
         self.mem.set_u32(detector + 0xc, state);
-        visit(self.host, &self.mem, self.entry - 0x1c, detector, node, node);
+        let mut mem = self.mem.clone();
+        visit(self.host, &mut mem, self.entry - 0x1c, detector, node, node);
     }
 }
 
@@ -483,7 +472,8 @@ impl CollisionRunHost for Passes<'_> {
         self.mem.set_u32(detector, L1_COLLISION_VTABLE);
         self.mem.set_u32(detector + 4, word);
         self.mem.set_u32(detector + 8, solver);
-        visit(self.host, &self.mem, self.entry - 0x18, detector, node, node);
+        let mut mem = self.mem.clone();
+        visit(self.host, &mut mem, self.entry - 0x18, detector, node, node);
     }
 }
 
@@ -549,8 +539,9 @@ impl CollideHost for Passes<'_> {
         crate::collision::solve_due_events_at(self.host, &mut self.mem, sp, solver);
     }
 
-    fn solver_post(&mut self, target: u32, solver: u32) {
-        self.host.call_at(self.collide_stack().call_sp(), target, solver, &[]);
+    fn solver_post(&mut self, _target: u32, solver: u32) {
+        rbr_physics::collision::layout::expect_solver(&self.mem, solver);
+        crate::collision::drain_events_at(self.host, &mut self.mem, solver);
     }
 
     fn advance_contact_bodies(&mut self, physics: u32, _fraction: f32) {
@@ -581,44 +572,46 @@ const L2_VTABLE: u32 = 0x0073_f5a8;
 const L1_PEN_VTABLE: u32 = 0x0073_f5b4;
 const L1_COLLISION_VTABLE: u32 = 0x0073_f7b0;
 
-/// thiscall `(other)`: `CL2GiganticPenetrationDetector::Vf04`.
-pub(super) fn giant_vf04(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = Detector::new(ctx, r.esp, layout::GIANT_LOCALS);
-    layout::giant_penetration_detect(&mut ctx.mem, &mut calls, r.ecx, r.stack[0]);
-    Ok(Return::void(0, 4))
-}
-
-/// The binding of a detector's `Vf04` at `target` that a caller may run in place of its call (it declines nothing
-/// and reads only `ecx`, `esp` and its argument): `CL2GiganticPenetrationDetector`'s, `CL2PenetrationDetector`'s and
-/// `E46L2Detector`'s, which `CBodyLink::NotifyFiltered` calls on each body of a cell.
-pub(crate) fn detector_vf04(target: u32) -> Option<crate::BindingFn> {
+/// Dispatches a detector's `Vf04` (slot 1) by its target address directly in Rust: the five collision/penetration
+/// detectors (`CL2GiganticPenetrationDetector`, `CL2PenetrationDetector`, `E46L2Detector`, `E46L1PenDetector`,
+/// `CL1CollisionDetector`). Returns `true` if handled.
+pub(crate) fn dispatch_detector_vf04(
+    host: &dyn Host,
+    mem: &mut Mem,
+    sp: u32,
+    target: u32,
+    detector: u32,
+    other: u32,
+) -> bool {
+    let entry = || crate::enter(host, sp);
     match target {
-        0x5242c0 => Some(giant_vf04),
-        0x524480 => Some(penetration_vf04),
-        0x5257e0 => Some(e46_l2_vf04),
-        _ => None,
+        0x5242c0 => {
+            let mut calls = Detector::new_at(host, mem.clone(), entry(), layout::GIANT_LOCALS);
+            layout::giant_penetration_detect(mem, &mut calls, detector, other);
+            true
+        }
+        0x524480 => {
+            let mut calls = Detector::new_at(host, mem.clone(), entry(), layout::L2PEN_LOCALS);
+            layout::l2_penetration_detect(mem, &mut calls, detector, other);
+            true
+        }
+        0x5257e0 => {
+            let mut calls = Detector::new_at(host, mem.clone(), entry(), layout::L2COLL_LOCALS);
+            layout::l2_collision_detect(mem, &mut calls, detector, other);
+            true
+        }
+        0x525a20 => {
+            let mut calls = Detector::new_at(host, mem.clone(), entry(), layout::L1PEN_LOCALS);
+            super::on_core_in(host, mem, |core| layout::l1_penetration_detect(core, &mut calls, detector, other));
+            true
+        }
+        0x526ad0 => {
+            let mut calls = Detector::new_at(host, mem.clone(), entry(), layout::L1COLL_LOCALS);
+            super::on_core_in(host, mem, |core| layout::l1_collision_detect(core, &mut calls, detector, other));
+            true
+        }
+        _ => false,
     }
-}
-
-/// thiscall `(other)`: `CL2PenetrationDetector::Vf04`.
-pub(super) fn penetration_vf04(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = Detector::new(ctx, r.esp, layout::L2PEN_LOCALS);
-    layout::l2_penetration_detect(&mut ctx.mem, &mut calls, r.ecx, r.stack[0]);
-    Ok(Return::void(0, 4))
-}
-
-/// thiscall `(other)`: `E46L2Detector::Vf04`.
-pub(super) fn e46_l2_vf04(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = Detector::new(ctx, r.esp, layout::L2COLL_LOCALS);
-    layout::l2_collision_detect(&mut ctx.mem, &mut calls, r.ecx, r.stack[0]);
-    Ok(Return::void(0, 4))
-}
-
-/// thiscall `(other)`: `E46L1PenDetector::Vf04`.
-pub(super) fn l1_pen_vf04(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = Detector::new(ctx, r.esp, layout::L1PEN_LOCALS);
-    super::on_core(ctx, |core| layout::l1_penetration_detect(core, &mut calls, r.ecx, r.stack[0]));
-    Ok(Return::void(0, 4))
 }
 
 /// `E46_Kernel5bd0` on `mem` without the call (a direct caller): the kernel's collect at the entry `sp`.
@@ -626,13 +619,6 @@ pub(crate) fn kernel_collect_in(host: &dyn Host, mem: &mut Mem, sp: u32, args: l
     host.ran_direct();
     let mut calls = Detector { vf_cc: Some(None), ..Detector::new_at(host, mem.clone(), sp, layout::KERNEL_LOCALS) };
     layout::kernel_collect(mem, &mut calls, args) as u32
-}
-
-/// thiscall `(other)`: `CL1CollisionDetector::Vf04`.
-pub(super) fn l1_collision_vf04(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = Detector::new(ctx, r.esp, layout::L1COLL_LOCALS);
-    super::on_core(ctx, |core| layout::l1_collision_detect(core, &mut calls, r.ecx, r.stack[0]));
-    Ok(Return::void(0, 4))
 }
 
 /// `CPhysics::PenCheck` entered at `entry` on the physics, as the binding runs it.

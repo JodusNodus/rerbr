@@ -374,8 +374,7 @@ impl CarPathCalls for E4F0Host<'_> {
 
     fn car_forward(&mut self, args: [u32; 6]) -> u32 {
         let car = self.car();
-        let target = self.mem.u32(self.mem.u32(car) + 0x138);
-        self.host.call_at(self.frame - 0x5c, target, car, &args).eax
+        crate::entities::dispatch::dot_products(self.host, &mut self.mem, car, self.frame - 0x5c, args)
     }
 }
 
@@ -414,9 +413,8 @@ impl rbr_physics::entities::layout::ImpulseCalls for F350Host<'_> {
         // The scaled axis at `-0x20`.
         let scaled_at = self.frame - 0x20;
         scaled.store(&mut self.mem, scaled_at);
-        let target = layout::vtable_target(&self.mem, car, 0x128);
         let args = hinge_impulse::car_impulse_args(point, scaled_at, arg4, magnitude, arg7);
-        self.host.call_at(self.frame - 0x94, target, car, &args);
+        crate::entities::dispatch::apply_impulse(self.host, &mut self.mem, car, self.frame - 0x94, args);
     }
 
     fn clear_car(&mut self, car: u32, body: u32) {
@@ -430,32 +428,28 @@ impl rbr_physics::entities::layout::ImpulseCalls for F350Host<'_> {
     }
 }
 
-/// thiscall `(a, b, c, d, e, f)`, `ret 0x18`: `CHingedRigidBody::SimE4F0` (0x51e4f0), and `CMountedRigidBody::Vf138`
-/// (0x521a50, the same asm). An unowned body forwards its arguments to `CSolid::E43Vf138` (ported in `rigid_body`); an
-/// owned one runs the car path (`hinge_car_transform`).
-pub(super) fn sim_e4f0_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, c, d, e, f, ..] = r.stack;
-    let args = [a, b, c, d, e, f];
-    if !ctx.mem.hinge_owned(r.ecx) {
-        return crate::rigid_body::e43vf138(ctx, r);
+/// `CHingedRigidBody::SimE4F0` (0x51e4f0) and `CMountedRigidBody::Vf138` (0x521a50) on `this` entered at `entry` with
+/// six arguments. An unowned body forwards its arguments to `CSolid::E43Vf138`; an owned one runs the car path.
+pub(crate) fn sim_e4f0_at(host: &dyn Host, mem: &mut Mem, entry: u32, this: u32, args: [u32; 6]) -> u32 {
+    if !mem.hinge_owned(this) {
+        return crate::rigid_body::dot_products_at(host, mem, this, args);
     }
-    let frame = aligned_frame(r.esp);
-    let mut calls = E4F0Host { mem: ctx.mem.clone(), host: ctx.host, this: r.ecx, frame };
-    let eax = hinge_car_transform::forward_through_car(&mut calls, args, [frame - 0x30, frame - 0x20, frame - 0x10]);
-    Ok(Return::void(eax, 0x18))
+    let frame = aligned_frame(entry);
+    let mut calls = E4F0Host { mem: mem.clone(), host, this, frame };
+    hinge_car_transform::forward_through_car(&mut calls, args, [frame - 0x30, frame - 0x20, frame - 0x10])
 }
 
-/// thiscall eight words, `ret 0x20`: `CHingedRigidBody::SimF350` (0x51f350). The unowned path shares the ported
-/// `CSolid::E43Vf128`; the owned path calls the original car and fence-independent helpers at their assembly stack depths.
-pub(super) fn sim_f350_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let args: [u32; 8] = r.stack[..8].try_into().expect("SimF350 has eight stack words");
-    if !ctx.mem.hinge_owned(r.ecx) {
-        return crate::rigid_body::impulse_run(ctx, r);
+/// `CHingedRigidBody::SimF350` (0x51f350) on `this` entered at `entry` with eight words: the unowned path shares
+/// `CSolid::E43Vf128`; the owned path runs `apply_impulse_owned`.
+pub(crate) fn sim_f350_at(host: &dyn Host, mem: &mut Mem, entry: u32, this: u32, args: [u32; 8]) -> u32 {
+    if !mem.hinge_owned(this) {
+        crate::rigid_body::solid_impulse_at(host, mem, entry, this, args);
+        return 0;
     }
-    let frame = aligned_frame(r.esp);
-    let mut calls = F350Host { mem: ctx.mem.clone(), host: ctx.host, frame };
-    on_solids(ctx, |s| layout::apply_impulse_owned(s, r.ecx, args, &mut calls));
-    Ok(Return::void(0, 0x20))
+    let frame = aligned_frame(entry);
+    let mut calls = F350Host { mem: mem.clone(), host, frame };
+    with_solids(host, mem, |s| layout::apply_impulse_owned(s, this, args, &mut calls));
+    0
 }
 
 /// Where a detach's frame holds what its callees take by address, from the frame's base.

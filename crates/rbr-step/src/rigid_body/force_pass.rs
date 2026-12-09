@@ -9,7 +9,6 @@ use rbr_physics::rigid_body::response::ResponseHost;
 use rbr_physics::rigid_body::store::RigidStore;
 
 use super::contact_vote_at;
-use super::slots::impulse_run;
 use super::{with_solids, COLLECT_OBJECT, WALKER};
 use crate::entities::Op;
 use crate::events::Event as StepEvent;
@@ -76,16 +75,6 @@ impl ResponseHost for ResponseCalls<'_> {
         );
         Vec4::load(&self.mem, output)
     }
-}
-
-/// thiscall eight words, `ret 0x20`: `CMountedRigidBody::Vf128`. A body without an owner (`+0x3d0`) jumps to
-/// `CSolid::E43Vf128`; an owned one returns at once, with the owner in eax.
-pub(super) fn mounted_vf128(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let owner = ctx.mem.u32(r.ecx + 0x3d0);
-    if owner == 0 {
-        return impulse_run(ctx, r);
-    }
-    Ok(Return::void(owner, 0x20))
 }
 
 /// `CSolid::E43Vf140` on `this` entered at `entry` with `(point, output)`, as the binding runs it. The parent

@@ -20,10 +20,9 @@ pub(crate) use bodies::{
     body_box_direct, body_vf_cc_direct, box_cells_direct, cell_word, lookup_twin_at, move_to_cell_at, on_cell_links,
     register_cell_direct, BodyCallees, VfCcCorners,
 };
-use bodies::{body_vf40, body_vf_cc, state_unka44};
+use bodies::{body_vf40, state_unka44};
 pub(crate) use bodies::{notify_filtered_at, reset_state_at, unlink_at};
-pub(crate) use brake_wall::raycast_entry_at;
-use brake_wall::wall_vf_cc;
+pub(crate) use brake_wall::{raycast_entry_at, wall_overlaps_at};
 pub(crate) use contacts::{body_box_test_at, body_d0_at, body_d8_at, body_dc_at, body_edge_test_at};
 pub(crate) use edge::edge_edge_at;
 use queries::system_vf00;
@@ -32,24 +31,19 @@ pub(crate) use queries::{
     segment_sweep_in, segment_test_at, sync_grid_at,
 };
 pub(crate) use solver::{
-    alloc_event_at, apply_impulse_at, clear_contact_rows_at, contact_rows_at, correct_penetrations_at, init_full_at,
-    query_bodies_at, refresh_events_at, relative_velocity_at, solve_due_events_at, solve_event_at,
+    alloc_event_at, apply_impulse_at, clear_contact_rows_at, contact_rows_at, correct_penetrations_at, drain_events_at,
+    init_full_at, query_bodies_at, refresh_events_at, relative_velocity_at, solve_due_events_at, solve_event_at,
 };
-use solver::{drain_events, solver_add_event};
 pub(crate) use vectors::{copy_vec4, length};
 
 const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("collision", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 7] = [
+pub static BINDINGS: [Binding; 3] = [
     bind(0x4fe810, "CCollisionSystem::Vf00", system_vf00),
     bind(0x4e1120, "CBody::Vf40", body_vf40),
-    bind(0x4e1230, "CBody::VfCC", body_vf_cc),
-    bind(0x4fc0b0, "CCollisionSolver::Vf08", drain_events),
     bind(0x4e33e0, "CBody::CState::Unk44", state_unka44),
-    bind(0x4e42f0, "E34WallVf::VfCC", wall_vf_cc),
-    bind(0x4fc9a0, "CCollisionSolver::Vf04", solver_add_event),
 ];
 
 /// Runs `run` on the collision store: the solver's rows and the car's grids' bytes in the typed storage the host holds

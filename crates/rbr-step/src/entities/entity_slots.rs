@@ -75,19 +75,13 @@ impl DummyCalls for DummyCallsAt<'_> {
     }
 }
 
-/// thiscall `(a, b)`: `CDummyObject::VfCC` (0x6009b0), the overlap of the dummy's box with the span of the two origins.
-/// It returns 0 on every path.
-pub(super) fn dummy_vf_cc(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, ..] = r.stack;
-    let frame = aligned_frame(r.esp).wrapping_sub(0x3c);
-    let mut calls = DummyCallsAt { host: ctx.host, mem: ctx.mem.clone(), frame };
-    layout::dummy_span_test(&mut ctx.mem, r.ecx, a, b, &mut calls);
-    Ok(Return::void(0, 8))
-}
-
-/// thiscall `(a, b)`, ret 8: `CEntity::VfCC` (0x519e90), eax 1.
-pub(super) fn entity_vf_cc(_ctx: &mut Ctx, _r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(layout::overlaps_box(), 8))
+/// `CDummyObject::VfCC` (0x6009b0) on `dummy` entered at `entry` with `(a, b)`: the overlap of the dummy's box with
+/// the span of the two origins. Returns 0 on every path.
+pub(crate) fn dummy_overlaps_at(host: &dyn Host, mem: &mut Mem, dummy: u32, entry: u32, a: u32, b: u32) -> u32 {
+    let frame = aligned_frame(entry).wrapping_sub(0x3c);
+    let mut calls = DummyCallsAt { host, mem: mem.clone(), frame };
+    layout::dummy_span_test(mem, dummy, a, b, &mut calls);
+    0
 }
 
 /// The host calls of `CEntity::E43VfD4`: the flags are read from the game's memory, and the slots are called at the depths
@@ -139,18 +133,16 @@ impl FlagDispatch for FlagDispatchAt<'_> {
     }
 }
 
-/// thiscall `(a, b, c, d, e, f, g)`: `CEntity::E43VfD4` (0x519ae0), the two gated dispatches on the entity. `a` and `c` are
-/// passed to the callees as the addresses of the caller's argument slots.
-pub(super) fn e43_vf_d4(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [_, _, _, _, e, f, g, ..] = r.stack;
-    let mut calls = FlagDispatchAt { mem: &ctx.mem, host: ctx.host, this: r.ecx, esp: r.esp };
-    let eax = slots::dispatch_by_flags(&mut calls, [r.esp + 4, r.esp + 0xc, e, f, g]);
-    Ok(Return::void(eax, 0x1c))
-}
-
-/// thiscall `(a, b)`: `CGround::VfCC`, which ignores its arguments: present (eax 1).
-pub(super) fn ground_vf_cc(_ctx: &mut Ctx, _r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(ground::present() as u32, 8))
+/// `CEntity::E43VfD4` (0x519ae0) on `this` entered at `entry` with its seven arguments: the two gated dispatches on
+/// the entity. `a`..`d` are staged at `entry + 4`..`entry + 0x10` so `a` and `c` can be passed by address.
+pub(crate) fn body_pair_response_at(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, args: [u32; 7]) -> u32 {
+    let entry = crate::enter(host, sp);
+    for (i, word) in args[..4].iter().enumerate() {
+        mem.set_u32(entry + 4 + 4 * i as u32, *word);
+    }
+    let [_, _, _, _, e, f, g] = args;
+    let mut calls = FlagDispatchAt { mem, host, this, esp: entry };
+    slots::dispatch_by_flags(&mut calls, [entry + 4, entry + 0xc, e, f, g])
 }
 
 /// `CGround::VfE8` on the ground entered at `entry` with `(a, b, record)`.

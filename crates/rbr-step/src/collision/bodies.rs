@@ -172,14 +172,6 @@ pub(super) fn body_vf40(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(layout::reset_body(&mut Vf40Callees { host: ctx.host, mem: &ctx.mem, sp: r.esp }, r.ecx), 0))
 }
 
-/// CBody::VfCC (0x4e1230): thiscall on the body with two corner matrices; eax is the flag. The corners go to the
-/// frame below the call (as `collect`), where the original's own frame would hold them.
-pub(super) fn body_vf_cc(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [first, second, ..] = r.stack;
-    let flag = layout::aabb_pretest(&mut BodyCallees(ctx.host), &mut ctx.mem, r.ecx, first, second, r.esp - 0x800);
-    Ok(Return::void(flag, 8))
-}
-
 /// The original callees of CBody's own methods, run through the host: thiscall on the state and on the body, and
 /// `E33Mat34::FetchX` on a corner matrix.
 pub(crate) struct BodyCallees<'a>(pub(crate) &'a dyn Host);
@@ -315,17 +307,8 @@ impl NotifyFilteredHost for Notify<'_> {
 
     fn visit(&mut self, mem: &mut Mem, visitor: u32, body: u32) -> u32 {
         let target = mem.u32(mem.u32(visitor) + 4);
-        // A detector's is run here on the runner, as the host would run it: the call's words, then the binding
-        // entered at `sp` (the calls it makes are all placed from its entry).
-        if let Some(run) = crate::physics_core::detector_vf04(target) {
-            if self.sp != 0 {
-                self.host.ran_direct();
-                let mut stack = [0; crate::STACK_ARGS];
-                stack[0] = body;
-                let regs = crate::Regs { ecx: visitor, esp: self.sp, stack, ..crate::Regs::default() };
-                let mut ctx = Ctx { mem: mem.clone(), host: self.host };
-                return run(&mut ctx, &regs).map_or_else(|_| unreachable!("a detector declines nothing"), |r| r.eax);
-            }
+        if crate::physics_core::dispatch_detector_vf04(self.host, mem, self.sp, target, visitor, body) {
+            return 0;
         }
         self.host.call_at(self.sp, target, visitor, &[body]).eax
     }
