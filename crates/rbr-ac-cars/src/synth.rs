@@ -141,7 +141,10 @@ fn merge(blocks: &[&Block], coherent: bool) -> Block {
                     .iter()
                     .filter_map(|i| if let Item::Entry { values, .. } = i { Some(values) } else { None })
                     .collect();
-                let values = if coherent && COHERENT.contains(&id.1.as_str()) { vals[0].clone() } else { median(vals) };
+                // The rack ratio's sign belongs with the steering signs of the geometry it steers (the cars whose rack is
+                // ahead of the axle have the opposite sign), so it comes from the same car.
+                let whole = (coherent && COHERENT.contains(&id.1.as_str())) || id.1 == "SteeringRackRatio";
+                let values = if whole { vals[0].clone() } else { median(vals) };
                 out.items.push(Item::Entry { key: id.1.clone(), values });
             }
         }
