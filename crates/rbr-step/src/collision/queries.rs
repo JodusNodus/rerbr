@@ -2,14 +2,13 @@
 
 use rbr_physics::collision::layout::entry::{collect_frame, CollectFrame, CollectHost, COMPOSE, PAIR_WALK};
 use rbr_physics::collision::layout::grid_hosts::{AllocHost, GridOpsHost};
-use rbr_physics::collision::layout::slots::TRANSFORM_SLOT;
 use rbr_physics::collision::layout::solver_hosts::{self, CellQueryHost, RayHost, SampleHost};
-use rbr_physics::collision::layout::{self, Body, CollisionView, GridSyncHost};
+use rbr_physics::collision::layout::{self, CollisionView, GridSyncHost};
 use rbr_physics::math::vec::{clear_vec4, Vec3, Vec4};
 use rbr_physics::mem::Mem;
 use rbr_physics::store::Raw;
 
-use super::{Callees, BODY_GRID, E09_VEC4_CLEAR, E45_CELL_QUERY, ENTITY_VF118, NODE_OF, SAMPLE_INDEXED, SAMPLE_TABLE};
+use super::{Callees, E09_VEC4_CLEAR, E45_CELL_QUERY, SAMPLE_INDEXED, SAMPLE_TABLE};
 use crate::entities::Op;
 use crate::rigid_body::OPERATOR_NEW;
 use crate::stage::on_stage;
@@ -37,17 +36,6 @@ struct CollectCalls<'a> {
 }
 
 impl CollectCalls<'_> {
-    /// A body's slot that takes no argument, entered at `sp`. The getters every body in the cells is asked
-    /// (`CBody::Vf118`, `E43PairWalk::MFc00`) are read here.
-    fn getter(&mut self, sp: u32, target: u32, owner: u32) -> u32 {
-        match target {
-            BODY_GRID => Body::new(owner).grid(&self.mem),
-            ENTITY_VF118 => 0,
-            NODE_OF => rbr_physics::entities::layout::node_of(owner),
-            _ => self.host.call_at(sp, target, owner, &[]).eax,
-        }
-    }
-
     /// `target` (`COMPOSE` or `PAIR_WALK`) on `receiver` with `(from, matrix, to)`: replayed while what it reads
     /// stays as it was (`call_memo`), else run here, else the call.
     fn transform(&mut self, target: u32, receiver: u32, args: [u32; 3]) {
@@ -67,10 +55,9 @@ impl CollectHost for CollectCalls<'_> {
     }
 
     fn transform_receiver(&mut self, owner: u32) -> u32 {
-        // The original pushes the transform's arguments before this call and leaves them for the transform; the
-        // slot takes none of them.
-        let target = layout::vtable_slot(&self.mem, owner, TRANSFORM_SLOT);
-        self.getter(self.frame.transform_sp, target, owner)
+        // Slot 0x30 is trivial on every class; the original leaves the transform's arguments for the transform.
+        let _ = self.frame.transform_sp;
+        crate::entities::dispatch::frame_of(self.host, &self.mem, owner)
     }
 
     fn transform_entry(&mut self, target: u32, body: u32, from: u32, matrix: u32, to: u32) {

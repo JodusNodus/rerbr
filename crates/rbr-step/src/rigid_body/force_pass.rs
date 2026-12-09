@@ -17,9 +17,8 @@ use crate::{aligned_frame, Ctx, Decline, Host, Regs, Return};
 
 // The force pass, with its own contact list step (its transforms differ from `BigB`'s).
 
-/// The body's virtual slots, as vtable offsets: slot 12 (`S30`, returns the body), slots 28 and 29 (the force and torque
+/// The body's virtual slots, as vtable offsets: slots 28 and 29 (the force and torque
 /// applies) and slot 80 (the response to a point).
-const SLOT_S30: u32 = 0x30;
 const SLOT_APPLY_FORCE: u32 = 0x70;
 const SLOT_APPLY_TORQUE: u32 = 0x74;
 pub(super) const SLOT_RESPONSE: u32 = 0x140;
@@ -131,9 +130,11 @@ pub(super) fn vcall_at(mem: &Mem, host: &dyn Host, sp: u32, this: u32, slot: u32
     host.call_at(sp, mem.u32(mem.u32(this) + slot), this, args)
 }
 
-/// Slot 12 (`S30`) of `this` entered at `sp` with `args` (its next call's, which take them again): its eax.
+/// Slot 12 (`S30`) of `this`: the identity getter on every class, which returns `this`. The call's words and
+/// `args` (its next call's, which take them again) are never read after it, so the dispatch takes none.
 pub(super) fn s30_at(mem: &Mem, host: &dyn Host, sp: u32, this: u32, args: &[u32]) -> u32 {
-    crate::call_or_trivial(host, sp, layout::vtable_target(mem, this, SLOT_S30), this, args)
+    let _ = (sp, args);
+    crate::entities::dispatch::frame_of(host, mem, this)
 }
 
 /// Which transform the body's `transform` call is. `BigB`'s go through the walker with the body as the matrix, into a

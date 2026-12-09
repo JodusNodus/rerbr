@@ -9,7 +9,6 @@ use rbr_physics::entities::frame::{Form, Hook, Owner};
 use rbr_physics::entities::layout::{construct_entity, EntityArgs};
 use rbr_physics::math::vec::Vec4;
 use rbr_physics::mem::Mem;
-use rbr_physics::physics_core::layout::vtable_target;
 use rbr_physics::rigid_body::emit::{BodyEvent, EmitHost};
 use rbr_physics::rigid_body::host::{HostUnavailable, SolidCtorHost};
 use rbr_physics::rigid_body::layout::Body;
@@ -474,11 +473,11 @@ impl Owner for Frames<'_> {
     }
 
     fn frame_of(&mut self, ent: u32) -> u32 {
-        self.host.call(vtable_target(&self.mem, ent, 0x30), ent, &[]).eax
+        crate::entities::dispatch::frame_of(self.host, &self.mem, ent)
     }
 
     fn old_frame_of(&mut self, ent: u32) -> u32 {
-        self.host.call(vtable_target(&self.mem, ent, 0x34), ent, &[]).eax
+        crate::entities::dispatch::second_frame_of(self.host, &self.mem, ent)
     }
 }
 

@@ -15,7 +15,7 @@ mod queries;
 mod solver;
 mod vectors;
 
-use crate::entities::{ENTITY_VF118, NODE_OF, SAMPLE_INDEXED};
+use crate::entities::SAMPLE_INDEXED;
 pub(crate) use bodies::{
     body_box_direct, body_vf_cc_direct, box_cells_direct, cell_word, held_cell_link, move_to_cell_at, on_cell_links,
     register_cell_direct, BodyCallees, VfCcCorners, BODY_VF11C,

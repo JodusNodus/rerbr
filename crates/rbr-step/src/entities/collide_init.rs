@@ -49,8 +49,9 @@ impl CollideHost for CollideCalls<'_> {
     }
 
     fn transform(&mut self, body: u32) -> u32 {
-        let target = layout::vtable_target(&self.mem, body, 0x30);
-        crate::call_or_trivial(self.host, self.s - 8, target, body, &[])
+        // Slot 0x30 is trivial on every class; the call's words are never read after it.
+        let _ = self.s;
+        crate::entities::dispatch::frame_of(self.host, &self.mem, body)
     }
 
     fn grid_source(&mut self, body: u32) -> u32 {
