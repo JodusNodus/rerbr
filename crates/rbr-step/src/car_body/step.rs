@@ -12,7 +12,7 @@ use rbr_physics::mem::Mem;
 use rbr_physics::stage::layout::on_stage;
 
 use super::car_calls::{car_calls_at, Car, C, SEND, STEP_ENGINE_NAME, STEP_ENGINE_SAMPLE};
-use super::{on_car, on_car_in, Frame};
+use super::{on_car_in, Frame};
 use crate::enter;
 use crate::entities::Op;
 use crate::events::Event;
@@ -28,7 +28,7 @@ pub(super) fn step_controls_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32
     let mut ctx = Ctx { mem: mem.clone(), host: &host_frame };
     physics_core::scope(&mut ctx, esp - 0x14, STEP_ENGINE_SAMPLE, STEP_ENGINE_NAME, esp - 0x2c, |ctx| {
         let mut calls = car_calls_at(ctx.host, &ctx.mem, esp);
-        on_car(ctx, |m| car::controls::step_controls(&mut calls, m, car, dt));
+        on_car_in(ctx.host, &mut ctx.mem, |m| car::controls::step_controls(&mut calls, m, car, dt));
     })
 }
 

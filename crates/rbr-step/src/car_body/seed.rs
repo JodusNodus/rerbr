@@ -10,7 +10,7 @@ use rbr_physics::mem::Mem;
 use super::Frame;
 use crate::enter;
 use crate::events::Event;
-use crate::{Ctx, Decline, Host, Regs, Return};
+use crate::Host;
 use rbr_physics::car_body::store::CarStore;
 
 /// The calls `UpdateSeed` makes out of its own body (`update_seed.rs`), each at the original's esp: its frame is the
@@ -174,13 +174,15 @@ impl SetupCalls for Seeded<'_> {
 /// `UpdateMrr`'s locals below its return address: the seed block `UpdateSeed` takes (0x20 bytes).
 const MRR_BLOCK: u32 = 0x20;
 
-/// thiscall `(seed)`, `ret 4`: `CCar::UpdateA720`, the setups into the car's definitions, then `UpdateMrr`.
-pub(super) fn update_a720(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = Seeded { mem: ctx.mem.clone(), host: ctx.host, car: r.ecx, seed: r.stack[0] };
-    setup::apply_setup(&mut calls, r.ecx);
+/// `CCar::UpdateA720` (0x4ea720) on `car` entered at `sp` with `seed`: the setups into the car's definitions, then
+/// `UpdateMrr`.
+pub(crate) fn update_a720_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, seed: u32) {
+    let esp = crate::enter(host, sp);
+    let host_frame = super::Frame::new(host, esp);
+    let mut calls = Seeded { mem: mem.clone(), host: &host_frame, car, seed };
+    setup::apply_setup(&mut calls, car);
     // the asm keeps its wheel loop's counter in the argument's slot, which the loop leaves at 0
-    ctx.mem.set_u32(r.esp + 4, 0);
-    Ok(Return::void(0, 4))
+    mem.set_u32(esp + 4, 0);
 }
 
 /// The calls `UpdateMrr` makes (`wire_damage.rs`): the original's, and the dropped car-init emit.

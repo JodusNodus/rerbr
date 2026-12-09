@@ -234,7 +234,7 @@ pub const fn bind(subsystem: &'static str, addr: u32, name: &'static str, run: B
 
 /// Every bound function.
 pub fn bindings() -> impl Iterator<Item = &'static Binding> {
-    car_body::BINDINGS.iter()
+    std::iter::empty()
 }
 
 /// The binding of the original function at `addr`.
@@ -357,7 +357,7 @@ pub(crate) mod tests {
         for binding in bindings() {
             *counts.entry(binding.subsystem).or_insert(0) += 1;
         }
-        let expected = [("car_body", 1)];
+        let expected: [(&str, usize); 0] = [];
         assert_eq!(counts.into_iter().collect::<Vec<_>>(), expected);
     }
 

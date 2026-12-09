@@ -2,7 +2,7 @@
 //! are the original's (thiscall `this` in ecx, the stack words `ret` pops). The car's and body's slots, the walks and the
 //! compose calls are the original's: a binding calls them through the host, and a bound callee runs in Rust again.
 
-use crate::{physics_core, Binding, Ctx, Host};
+use crate::{physics_core, Host};
 use rbr_physics::car_body::layout::{CarView, Slot};
 use rbr_physics::mem::Mem;
 use rbr_physics::store::Value;
@@ -29,18 +29,13 @@ pub(crate) use members::{
 use members::{
     body_vf40x_at, car_vf40x_at, reset_scratch_and_dispatch_at, state_vf44x_at, subtract_points_at, vf24x_at,
 };
-use seed::update_a720;
+pub(crate) use seed::update_a720_at;
 pub(crate) use seed::{append_a980_at, update_seed_at};
 use step::{apply_forces_at, run_countdown_at, step_car_at, step_controls_at};
 
 /// Runs `run` on the car's store: the step's car, its wheels and its solids
 /// in typed storage while the host holds them ([`Host::typed`]), any other car, and every car per call, on the image
 /// (`layout::CarView`).
-pub(crate) fn on_car<T>(ctx: &mut Ctx, run: impl FnOnce(&mut CarView) -> T) -> T {
-    on_car_in(ctx.host, &mut ctx.mem, run)
-}
-
-/// [`on_car`] on `host` and `mem`.
 fn on_car_in<T>(host: &dyn Host, mem: &mut Mem, run: impl FnOnce(&mut CarView) -> T) -> T {
     let t = host.typed();
     let view = CarView::new(mem, Some(&t.car.own), Some(&t.car.wheels));
@@ -148,10 +143,6 @@ impl Host for Frame<'_> {
     }
 }
 
-const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
-    crate::bind("car_body", addr, name, run)
-}
-
 /// Dispatch a car or car-body vtable call directly when `target` is one of `CCar`'s or `CCarBody`'s methods, returning
 /// `Some(eax)`. Returns `None` for any other target.
 pub(crate) fn dispatch(host: &dyn Host, mem: &mut Mem, sp: u32, target: u32, this: u32, args: &[u32]) -> Option<u32> {
@@ -180,5 +171,3 @@ pub(crate) fn dispatch(host: &dyn Host, mem: &mut Mem, sp: u32, target: u32, thi
         _ => None,
     }
 }
-
-pub static BINDINGS: [Binding; 1] = [bind(0x4ea720, "CCar::UpdateA720", update_a720)];
