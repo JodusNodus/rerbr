@@ -36,7 +36,23 @@ fn the_r2_model_has_a_body_four_wheels_of_each_class_and_windows() {
         }
     }
     assert!(meshes.iter().any(|n| n.starts_with("e_window_")));
+    // The cockpit: the cabin for both sets, the exterior parts over the dash, the wheel in both.
+    for part in ["i_internal", "e_internal", "i_body", "i_steeringwheel", "e_steeringwheel"] {
+        assert!(meshes.iter().any(|n| n == part), "{part}");
+    }
+    let wheel = elements
+        .iter()
+        .find_map(|e| match e {
+            sgc::Element::Mesh(m) if m.node.name == "i_steeringwheel" => Some(m),
+            _ => None,
+        })
+        .unwrap();
+    // The hub is in the cabin: on the driver's side, above the floor, forward of the rear axle.
+    let hub = [wheel.node.world[0][3], wheel.node.world[1][3], wheel.node.world[2][3]];
+    assert!(hub[0].abs() > 0.15 && hub[1] > 0.5 && hub[2] < -1.0 && hub[2] > -1.9, "{hub:?}");
     let folder = out.join("Cars/R2_test");
+    let ini = std::fs::read_to_string(folder.join("R2_test.ini")).unwrap();
+    assert!(ini.contains("[Cam_internal]") && ini.contains("[i_internal]"));
     assert!(folder.join("R2_test.ini").is_file() && folder.join("R2_test_shaders.ini").is_file());
     assert!(std::fs::read_dir(folder.join("textures")).unwrap().count() > 3);
     std::fs::remove_dir_all(out).ok();
