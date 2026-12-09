@@ -49,7 +49,11 @@ impl CellHost for Pose<'_> {
 
 impl PoseHost for Pose<'_> {
     fn to_parent_frame(&mut self, local: Vec4) -> Vec4 {
-        let parent = self.mem.u32(self.this + 0x44);
+        // The parent (+0x44) through the held parent id.
+        let typed = self.host.typed();
+        let body = typed.entities.id(self.this).expect("body not in table");
+        let parent = typed.entities.parent(body).map_or(0, |id| typed.entities.address(id));
+        drop(typed);
         let (local_at, out_at) = (self.scratch + 0x38, self.scratch + 0x20);
         local.store(&mut self.mem, local_at);
         let s30 = self.mem.u32(self.mem.u32(parent) + 4 * 12);

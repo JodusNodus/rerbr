@@ -43,7 +43,7 @@ pub fn solid_filing_with(mem: &Mem, solid: u32, word: impl Fn(u32) -> u32) -> Re
 /// `CSolid::E43Vf90` (0x52bf30, slot 36) on the body at `this`: `sleep::wake_up`, the body's window start (slot 18),
 /// `CEntity::E43Vf90` and the body's wake event (`emit::emit_body_event` on a loaded body).
 /// The refile's list words go through the store (held in a step, the image in the boot and per call).
-pub fn solid_wake<S: RigidStore + EntityListStore>(
+pub fn solid_wake<S: RigidStore + EntityListStore + crate::rigid_body::layout::SolidWords>(
     store: &mut S,
     host: &mut impl RestHost,
     this: u32,
@@ -59,7 +59,7 @@ pub fn solid_wake<S: RigidStore + EntityListStore>(
 
 /// `CSolid::E43Vf94` (0x52c130, slot 37) on the body at `this`: `sleep::fall_asleep`, then `CEntity::E43Vf94` and the
 /// body's sleep event.
-pub fn solid_sleep<S: RigidStore + EntityListStore>(
+pub fn solid_sleep<S: RigidStore + EntityListStore + crate::rigid_body::layout::SolidWords>(
     store: &mut S,
     host: &mut impl RestHost,
     this: u32,

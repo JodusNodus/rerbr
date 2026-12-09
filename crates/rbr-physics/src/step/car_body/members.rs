@@ -16,19 +16,6 @@ use crate::step::entities::Op;
 use crate::step::rigid_body::{set_solid_word, VF16_HELPER};
 use crate::step::Host;
 
-struct Clear480Host<'a> {
-    host: &'a dyn Host,
-    mem: Mem,
-    frame: u32,
-}
-
-impl crate::entities::layout::ClearBodiesCalls for Clear480Host<'_> {
-    fn detach_body(&mut self, body: u32) -> u32 {
-        // The detach enters at `frame - 0x10`.
-        crate::step::entities::sim_fd00_at(self.host, &mut self.mem, self.frame - 0x10, body)
-    }
-}
-
 /// `Collide6000`'s body (the aligned locals below its entry: the frame aligned down to 16 bytes, then 0x58 and two
 /// saved registers below it): the scaled direction at +0x30, the origin at +0x20, the edge's out-words at +0x50,
 /// +0x1c, +0x40 and +0x18. The grid and the edge enter 28 bytes below the body (the original pushes the six EdgeEdge
@@ -109,11 +96,19 @@ impl layout::CarImpulseCalls for Vf128xHost<'_> {
     }
 }
 
-/// `CCar::Clear480` (0x4e58f0) on `car` with `tag`: clear matching body slots after the nested SimFD00 decision.
-pub(crate) fn clear480_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, tag: u32) {
+/// `CCar::Clear480` (0x4e58f0) on `car` with `tag`: clear matching hinged slots (car+0x480..) through the held slot
+/// ids after the nested SimFD00 decision.
+pub(crate) fn clear480_at(host: &dyn Host, mem: &mut Mem, sp: u32, _car: u32, tag: u32) {
     let esp = enter(host, sp);
-    let mut calls = Clear480Host { host, mem: mem.clone(), frame: esp };
-    crate::entities::layout::clear_car_bodies(mem, car, tag, &mut calls);
+    let mut scratch = mem.clone();
+    // The slots as ids; the detach runs on the bodies' addresses, the clear through the held slot ids.
+    let typed = host.typed();
+    for i in 0..4 {
+        let body = typed.entities.hinged_slot(i).map_or(0, |id| typed.entities.address(id));
+        if body == tag && crate::step::entities::sim_fd00_at(host, &mut scratch, esp - 0x10, body) != 0 {
+            typed.entities.set_hinged_slot(i, None);
+        }
+    }
 }
 
 fn collide6000_body(host: &dyn Host, mem: &mut Mem, esp: u32, car: u32, dir: Vec4) -> [u32; 2] {

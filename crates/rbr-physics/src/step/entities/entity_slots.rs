@@ -30,7 +30,16 @@ impl ParentTest for ParentCalls<'_> {
 pub(crate) fn exclusion_test_at(host: &dyn Host, mem: &mut Mem, this: u32, other: u32) -> u32 {
     host.ran_direct();
     let mut calls = ParentCalls { mem: mem.clone(), host };
-    exclusion_test(&mut calls, &layout::load_excluder(mem, this), &layout::load_excluder(mem, other))
+    // The parents (+0x44) through the held parent ids (no raw offsets outside `layout`).
+    let typed = host.typed();
+    let (this_parent, other_parent) =
+        (layout::parent_address(&typed.entities, mem, this), layout::parent_address(&typed.entities, mem, other));
+    drop(typed);
+    exclusion_test(
+        &mut calls,
+        &layout::load_excluder(mem, this, this_parent),
+        &layout::load_excluder(mem, other, other_parent),
+    )
 }
 
 /// The host calls of `CDummyObject::VfCC`, holding its frame (`frame`, its base): the origins fetched into `+0x1c`
@@ -193,7 +202,10 @@ impl hinge_stops::Calls for FlagCall<'_> {
 /// `CEntity` 0x51f280, the limit update (see `crate::entities::hinge_stops`).
 pub(super) fn limit_update(host: &dyn Host, mem: &mut Mem, this: u32) {
     let mut flag = FlagCall { mem: mem.clone(), host, object: layout::limit_object(this) };
-    with_solids(host, mem, |s| layout::limit_update_at(s, this, &mut flag));
+    with_solids(host, mem, |s| {
+        let body = s.entities().id(this).expect("hinged body not in table");
+        layout::limit_update_at(s, body, &mut flag);
+    });
 }
 
 /// `CSolid::E43ClearAcc` (0x529e60), the two accumulators cleared.

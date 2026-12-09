@@ -47,8 +47,6 @@ const SEGMENT_HIT: u32 = 0x8;
 const FLAGS_OBJECT: u32 = 0x24;
 const FLAGS_BYTE: u32 = 0x160CC;
 
-/// The car's four body slots (`CCar`, +0x480).
-const CAR_BODY_SLOTS: u32 = 0x480;
 /// The entity's vtable slot 71 (+0x11c), whose target the query reads.
 const QUERY_SLOT: u32 = 0x11c;
 
@@ -191,13 +189,5 @@ impl EntityStore for Mem {
 
     fn store_exclusion_member(&mut self, set: u32, index: u32, member: u32) {
         self.set_u32(set + (index + 1) * 4, member);
-    }
-
-    fn car_body_slot(&self, car: u32, index: u32) -> u32 {
-        self.u32(car.wrapping_add(CAR_BODY_SLOTS + index * 4))
-    }
-
-    fn store_car_body_slot(&mut self, car: u32, index: u32, body: u32) {
-        self.set_u32(car.wrapping_add(CAR_BODY_SLOTS + index * 4), body);
     }
 }

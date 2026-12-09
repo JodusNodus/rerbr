@@ -159,14 +159,16 @@ impl Body {
         if let Some(mem) = w.image_ref() {
             return Self::read_words(mem, this);
         }
+        // The parent (+0x44) through the held word: `w.u32` routes a held parent id to its address.
+        let parent = w.u32(this + PARENT);
         match w.held(this) {
-            Some(solid) => Self::from_held(solid, w.mem(), this),
+            Some(solid) => Self::from_held(solid, w.mem(), this, parent),
             None => Self::read_words(w, this),
         }
     }
 
     /// [`Body::read_words`] with the solid held: its typed state's words at once, the rest the image's.
-    fn from_held(s: &HeldSolid, mem: &Mem, this: u32) -> Self {
+    fn from_held(s: &HeldSolid, mem: &Mem, this: u32, parent: u32) -> Self {
         let quat = |[x, y, z, w]: [f32; 4]| Quat { x, y, z, w };
         Body {
             linear_velocity: Vec4::from(s.get(Solid::linear_velocity)),
@@ -182,7 +184,7 @@ impl Body {
             start_linear_velocity: Vec4::from(s.get(Solid::start_linear_velocity)),
             start_angular_velocity: Vec4::from(s.get(Solid::start_angular_velocity)),
             body_flags: mem.u8(this + ENTITY_FLAGS),
-            parent: mem.u32(this + PARENT),
+            parent,
             step_flags: s.get(Solid::step_flags),
             sampled: s.get(Solid::sampled),
             sampled_dirty: mem.u32(this + 0x178),

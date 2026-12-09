@@ -35,7 +35,7 @@ pub fn wire_damage<S: CarStore>(calls: &mut impl WiringCalls<S>, mem: &mut S, ca
         calls.call(callee::WHEEL_REFRESH, mem.u32(layout::wheel_list_at(car, i)), &[]);
     }
     for i in 0..4 {
-        let hinged = mem.u32(layout::hinged_slot(car, i));
+        let hinged = mem.hinged_body(car, i);
         if hinged != 0 {
             calls.call(callee::HINGED_ATTACH, hinged, &[handler::hinged(damage, i)]);
             calls.call(callee::HINGED_FRAME_SETUP, hinged, &[]);

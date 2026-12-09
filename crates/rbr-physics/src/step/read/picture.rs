@@ -13,15 +13,27 @@ pub struct InteractivePose {
 }
 
 /// The doors' hinge angles for DOR1, in the image's units: each attached door (the hinged bodies in the car's slots
-/// 0 and 1) with its hinge angle.
+/// 0 and 1) with its hinge angle (the held own word while held, else the image's).
 pub fn door_angles(runner: &Runner) -> Vec<rbr_recording::detach::DoorAngle> {
-    use crate::entities::store::HingeStore;
+    use crate::entities::layout::Hinged;
+    use crate::rigid_body::layout::SolidWords;
     state(runner, |s| {
+        let held = s.held;
         s.car(|view, car| {
             (0..2)
                 .filter_map(|part| {
                     let body = view.hinged_body(car, part);
-                    (body != 0).then(|| rbr_recording::detach::DoorAngle { part, angle: view.hinge_angle(body) })
+                    (body != 0).then(|| {
+                        let angle = held
+                            .and_then(|t| {
+                                t.entities
+                                    .id(body)
+                                    .and_then(|id| t.entities.solid(id))
+                                    .map(|solid| solid.get(Hinged::angle))
+                            })
+                            .unwrap_or_else(|| f32::from_bits(view.word(body + Hinged::angle.at)));
+                        rbr_recording::detach::DoorAngle { part, angle }
+                    })
                 })
                 .collect()
         })
