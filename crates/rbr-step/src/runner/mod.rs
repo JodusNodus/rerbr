@@ -511,9 +511,7 @@ impl Runner {
         self.lift_typed();
         let mut mem = self.lend();
         for strut in struts {
-            let payload = crate::spring_damper::on_strut_in(self, &mut mem, strut, |s, id| {
-                rbr_physics::spring_damper::strut::reset_outputs(s, id)
-            });
+            let payload = rbr_physics::spring_damper::car::reset_outputs(&Host::typed(self), &mut mem, strut);
             self.captures.push_damper(strut, payload);
         }
         self.give_back(mem);
