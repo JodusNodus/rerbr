@@ -1,6 +1,5 @@
 //! The entities' small virtual slots: `CEntity`, `CDummyObject`, `CGround`, the exclusion test and the limit update.
 
-use crate::stage::on_stage;
 use rbr_physics::entities::exclusion::{exclusion_test, ParentTest};
 use rbr_physics::entities::ground;
 use rbr_physics::entities::hinge_stops;
@@ -10,6 +9,7 @@ use rbr_physics::entities::slots::{self, FlagDispatch};
 use rbr_physics::entities::store::EntityStore;
 use rbr_physics::math::vec::{clear_vec4, Vec3};
 use rbr_physics::mem::Mem;
+use rbr_physics::stage::layout::on_stage;
 
 use super::EXCLUSION_TEST;
 use crate::entities::Op;
@@ -293,7 +293,7 @@ pub(super) fn limit_update(host: &dyn Host, mem: &mut Mem, this: u32) {
 pub(super) fn sample_indexed_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [index, f, b, ..] = r.stack;
     let (f, b) = (f32::from_bits(f), f32::from_bits(b));
-    let found = on_stage(ctx.host, &ctx.mem, |stage| layout::sample_indexed(stage, r.ecx, index as u8, f, b));
+    let found = on_stage(&ctx.host.typed(), &ctx.mem, |stage| layout::sample_indexed(stage, r.ecx, index as u8, f, b));
     let eax = match found {
         layout::Indexed::Texel(texel) => texel,
         layout::Indexed::NoTable => r.eax & !0xff,

@@ -23,7 +23,7 @@ impl AssistCalls for Car<'_> {
         self.host.ran_direct();
         let mut calls = Car { mem: self.mem.clone(), host: self.host, scratch: self.scratch };
         let image = self.mem.clone();
-        crate::stage::on_stage(self.host, &image, |line| {
+        rbr_physics::stage::layout::on_stage(&self.host.typed(), &image, |line| {
             super::on_car_in(self.host, &mut self.mem, |m| {
                 car::layout::lane_test(m, line, car, |v| ProbeCalls::to_world(&mut calls, car, v))
             })
