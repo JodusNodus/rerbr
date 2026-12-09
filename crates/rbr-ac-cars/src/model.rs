@@ -8,6 +8,7 @@
 use crate::car::AcCar;
 use crate::geometry::Params;
 use crate::material::{self, Constants, Gloss, Maps};
+use crate::protection;
 use crate::source::{CarData, Prefer};
 use crate::text::Ini;
 use rbr_ac_tracks::assetto::kn5::{self, Material, Mesh};
@@ -33,6 +34,15 @@ pub struct Options {
 pub struct Report {
     pub model: PathBuf,
     pub notes: Vec<String>,
+    /// Where the KN5's wheels are against the car's data.
+    pub fit: WheelFit,
+}
+
+/// The KN5's tyre hubs against `suspensions.ini`, metres: (mesh, data) for the front and rear track, the wheelbase.
+#[derive(Clone, Copy, Debug)]
+pub struct WheelFit {
+    pub track: [(f32, f64); 2],
+    pub wheelbase: (f32, f64),
 }
 
 /// A face block's most vertices: pieces hold 16-bit indices.
@@ -198,7 +208,8 @@ fn dropped(mesh: &Mesh) -> bool {
 /// The steering wheel: `STEER_*` (R2) or `INT_Steer_*` (Yaris) but not its column.
 fn steering(mesh: &Mesh) -> bool {
     let n = mesh.name.to_lowercase();
-    (n.starts_with("steer") || n.starts_with("int_steer")) && !has(&n, &["shaft", "spring", "needle", "led_"])
+    (n.starts_with("steer") || n.starts_with("int_steer") || n.starts_with("st_wheel"))
+        && !has(&n, &["shaft", "spring", "needle", "led_"])
 }
 
 /// The cabin's parts, by name (`INT_*`, `COCKPIT_*`, `seat`, `pedal_*`, `*_door_l_int`), not the glass copies, the
@@ -222,11 +233,6 @@ fn seen_from_cockpit(mesh: &Mesh, eye_z: f32) -> bool {
     has(&n, &["hood", "bonnet", "mirror", "wiper", "whiper", "fender", "door", "wing"])
         && !has(&n, &["trunk", "int", "glass"])
         && centre(&bounds(mesh))[2] > eye_z - 0.1
-}
-
-fn is_tyre(mesh: &Mesh) -> bool {
-    let n = mesh.name.to_lowercase();
-    has(&n, &["tire", "tyre"]) && !has(&n, &["blur", "dirt", "shadow"])
 }
 
 fn glass_like(mesh: &Mesh, material: &Material) -> bool {
@@ -261,6 +267,74 @@ struct Wheel {
     corner: &'static str,
     hub: [f32; 3],
     meshes: Vec<usize>,
+}
+
+const CORNERS: [&str; 4] = ["lf", "rf", "lb", "rb"];
+
+/// A mesh as the wheel finder sees it: its name and its box.
+struct Part<'a> {
+    name: &'a str,
+    bounds: Bounds,
+}
+
+/// A mesh with no extent (the alternative wheel sets a car hides by scaling their node to nothing).
+fn degenerate(b: &Bounds) -> bool {
+    (0..3).all(|k| b.1[k] - b.0[k] < 0.02)
+}
+
+/// The tyres of a car, by place and size, not by name (AC cars name them `tire_lf`, `TYRE_LF_MESH`, `x0_tyre_fl_SUB0`,
+/// `wheel_lf`, `WHEEL_RR_004`...). A tyre is a part whose box is `2 * radius` high and deep (0.85 to 1.25 times: the
+/// car's data radius) and narrower than that, at a wheel's place (`|x|` over a quarter of the track: not the spare in the
+/// boot). Parts at one corner (left or right by `x`, front or rear by `z` against the middle of the candidates) that are
+/// as tall as the tallest there and about its centre are its tyre (a tyre of two meshes, `_SUB0` and `_SUB1`): the
+/// wheel's hub is their box's centre. Gives `[lf, rf, lb, rb]`, or what is missing.
+fn find_wheels(parts: &[(usize, Part)], radius: f32, track: f32) -> Result<Vec<Wheel>, String> {
+    let size = |b: &Bounds, k: usize| b.1[k] - b.0[k];
+    let (lo, hi) = (1.7 * radius, 2.5 * radius);
+    let tyre_like = |p: &Part| {
+        let b = &p.bounds;
+        let n = p.name.to_lowercase();
+        (lo..=hi).contains(&size(b, 1))
+            && (lo..=hi).contains(&size(b, 2))
+            && size(b, 0) < 1.6 * radius
+            && centre(b)[0].abs() > track / 4.0
+            && !has(&n, &["shadow", "dirt", "blur", "collider"])
+    };
+    let found: Vec<&(usize, Part)> = parts.iter().filter(|(_, p)| tyre_like(p)).collect();
+    let (zlo, zhi) = found
+        .iter()
+        .fold((f32::MAX, f32::MIN), |(l, h), (_, p)| (l.min(centre(&p.bounds)[2]), h.max(centre(&p.bounds)[2])));
+    let middle = (zlo + zhi) / 2.0;
+    let mut wheels = Vec::new();
+    for corner in CORNERS {
+        let here: Vec<&&(usize, Part)> = found
+            .iter()
+            .filter(|(_, p)| {
+                let c = centre(&p.bounds);
+                (c[0] > 0.0) == corner.starts_with('l') && (c[2] > middle) == corner.ends_with('f')
+            })
+            .collect();
+        let tallest = here.iter().max_by(|a, b| size(&a.1.bounds, 1).total_cmp(&size(&b.1.bounds, 1)));
+        let Some(tallest) = tallest else {
+            return Err(format!(
+                "no tyre at {corner} (radius {radius:.3} m, track {track:.3} m; parts of tyre size: {:?})",
+                found.iter().map(|(_, p)| p.name).collect::<Vec<_>>()
+            ));
+        };
+        let (top, c) = (size(&tallest.1.bounds, 1), centre(&tallest.1.bounds));
+        let meshes: Vec<&&(usize, Part)> = here
+            .into_iter()
+            .filter(|(_, p)| {
+                let d = sub(centre(&p.bounds), c);
+                size(&p.bounds, 1) >= 0.9 * top && dot(d, d).sqrt() < 0.4 * radius
+            })
+            .collect();
+        let union = meshes.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(l, h), (_, p)| {
+            (std::array::from_fn(|k| l[k].min(p.bounds.0[k])), std::array::from_fn(|k| h[k].max(p.bounds.1[k])))
+        });
+        wheels.push(Wheel { corner, hub: centre(&union), meshes: meshes.iter().map(|(i, _)| *i).collect() });
+    }
+    Ok(wheels)
 }
 
 /// Whether the mesh's triangles wind counter-clockwise about its own normals in the KN5's frame (the renderer's
@@ -628,17 +702,26 @@ pub fn convert(car: &AcCar, options: &Options, out: &Path) -> Result<Report, Str
     let name = options.name.clone().or(folder_name).ok_or("the car has no name")?;
     let kn5 = kn5_path(&options.car)?;
     let model = kn5::read(&kn5, true, true, &kn5::IDENTITY)?;
+    if protection::protected(&model.meshes) {
+        return Err("the author protected this model against use outside Assetto Corsa (its vertex normals and UVs are scrambled)".into());
+    }
     let skin = skin_files(&options.car, options.skin.as_deref())?;
     let textures = Textures { model: &model, skin };
     let template = Template::read(&options.template)?;
     let mut notes = vec![format!("{}: {} meshes", kn5.display(), model.meshes.len())];
 
     // What each mesh is.
+    let boxes: Vec<Bounds> = model.meshes.iter().map(bounds).collect();
     let mut kinds: Vec<Kind> = model
         .meshes
         .iter()
-        .map(|m| {
-            if m.helper || !(m.active && m.visible && m.renderable) {
+        .zip(&boxes)
+        .map(|(m, b)| {
+            if m.helper
+                || !(m.active && m.visible && m.renderable)
+                || degenerate(b)
+                || m.name.to_lowercase().contains("blur")
+            {
                 Kind::Drop
             } else if steering(m) {
                 Kind::Steering
@@ -653,44 +736,30 @@ pub fn convert(car: &AcCar, options: &Options, out: &Path) -> Result<Report, Str
             }
         })
         .collect();
-    let boxes: Vec<Bounds> = model.meshes.iter().map(bounds).collect();
-    let tyres: Vec<usize> = (0..kinds.len()).filter(|&i| kinds[i] == Kind::Body && is_tyre(&model.meshes[i])).collect();
-    if tyres.len() != 4 {
-        return Err(format!(
-            "{} tyre meshes ({:?}), expected 4",
-            tyres.len(),
-            tyres.iter().map(|&i| &model.meshes[i].name).collect::<Vec<_>>()
-        ));
-    }
-    let mean_z = tyres.iter().map(|&i| centre(&boxes[i])[2]).sum::<f32>() / 4.0;
-    let mut wheels: Vec<Wheel> = Vec::new();
-    for &t in &tyres {
-        let (b, c) = (&boxes[t], centre(&boxes[t]));
-        let radius = (b.1[1] - b.0[1]) / 2.0;
-        let corner = match (c[0] > 0.0, c[2] > mean_z) {
-            (true, true) => "lf",
-            (false, true) => "rf",
-            (true, false) => "lb",
-            (false, false) => "rb",
-        };
-        let meshes: Vec<usize> = (0..kinds.len())
+    let candidates: Vec<(usize, Part)> = (0..kinds.len())
+        .filter(|&i| kinds[i] == Kind::Body)
+        .map(|i| (i, Part { name: &model.meshes[i].name, bounds: boxes[i] }))
+        .collect();
+    let radius = (car.tyre_front.radius + car.tyre_rear.radius) as f32 / 2.0;
+    let track = car.front.track.min(car.rear.track) as f32;
+    let mut wheels = find_wheels(&candidates, radius, track)?;
+    // What turns with a tyre: the rim, disc, bolts (not the caliper), near its centre.
+    for w in &mut wheels {
+        let (c, radius) = (w.hub, radius);
+        let tyres = std::mem::take(&mut w.meshes);
+        w.meshes = (0..kinds.len())
             .filter(|&i| {
                 let n = model.meshes[i].name.to_lowercase();
                 let (ci, bi) = (centre(&boxes[i]), &boxes[i]);
                 let near = (0..3).map(|k| (ci[k] - c[k]).powi(2)).sum::<f32>().sqrt() < 0.75 * radius;
                 let small = (0..3).all(|k| bi.1[k] - bi.0[k] < 2.1 * radius);
-                i == t || (kinds[i] == Kind::Body && near && small && !has(&n, &["caliper", "pad", "suspension"]))
+                tyres.contains(&i)
+                    || (kinds[i] == Kind::Body && near && small && !has(&n, &["caliper", "pad", "suspension"]))
             })
             .collect();
-        wheels.push(Wheel { corner, hub: c, meshes });
     }
     for w in &wheels {
         w.meshes.iter().for_each(|&i| kinds[i] = Kind::Wheel);
-    }
-    let order = ["lf", "rf", "lb", "rb"];
-    wheels.sort_by_key(|w| order.iter().position(|c| *c == w.corner));
-    if wheels.iter().map(|w| w.corner).collect::<Vec<_>>() != order {
-        return Err("the tyres are not one at each corner".into());
     }
 
     // The frame: the KN5's wheel centres' mean on the pack's (`geometry::Params`: the rear axle at z 0, the front at
@@ -713,6 +782,18 @@ pub fn convert(car: &AcCar, options: &Options, out: &Path) -> Result<Report, Str
     let (z_pack, y_pack) = (mean(&mut targets.iter().map(|t| t[2])), mean(&mut targets.iter().map(|t| t[1])));
     let front_z = wheels.iter().filter(|w| w.corner.ends_with('f')).map(|w| w.hub[2]).sum::<f32>() / 2.0;
     let rear_z = wheels.iter().filter(|w| w.corner.ends_with('b')).map(|w| w.hub[2]).sum::<f32>() / 2.0;
+    let track = |end: char| {
+        let hubs: Vec<f32> = wheels.iter().filter(|w| w.corner.ends_with(end)).map(|w| w.hub[0].abs() * 2.0).collect();
+        hubs.iter().sum::<f32>() / hubs.len() as f32
+    };
+    let fit = WheelFit {
+        track: [(track('f'), car.front.track), (track('b'), car.rear.track)],
+        wheelbase: (front_z - rear_z, car.wheelbase),
+    };
+    notes.push(format!(
+        "tracks front/rear: mesh {:.3}/{:.3} m, data {:.3}/{:.3} m",
+        fit.track[0].0, fit.track[1].0, fit.track[0].1, fit.track[1].1
+    ));
     notes.push(format!(
         "wheelbase: mesh {:.3} m, data {:.3} m; hubs y: mesh {:.3} m, pack {:.3} m; template {:.3} m ({:.3} to {:.3})",
         front_z - rear_z,
@@ -888,5 +969,131 @@ pub fn convert(car: &AcCar, options: &Options, out: &Path) -> Result<Report, Str
             .collect::<Vec<_>>()
             .join(" ")
     ));
-    Ok(Report { model: model_path, notes })
+    Ok(Report { model: model_path, notes, fit })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A part with a box of `size` about `c`.
+    fn part(name: &str, c: [f32; 3], size: [f32; 3]) -> Part<'_> {
+        Part {
+            name,
+            bounds: (std::array::from_fn(|k| c[k] - size[k] / 2.0), std::array::from_fn(|k| c[k] + size[k] / 2.0)),
+        }
+    }
+
+    const R: f32 = 0.32;
+    const TYRE: [f32; 3] = [0.22, 0.64, 0.64];
+
+    /// A car: four tyres at the corners under names that say nothing, a rim each, a spare in the boot, a body.
+    fn car() -> Vec<(usize, Part<'static>)> {
+        let corners = [("a", 0.75, 1.25), ("b", -0.75, 1.25), ("c", 0.75, -1.25), ("d", -0.75, -1.25)];
+        let mut parts = Vec::new();
+        for (name, x, z) in corners {
+            let rim: &'static str = Box::leak(format!("rim_{name}").into_boxed_str());
+            let tyre: &'static str = Box::leak(format!("WHEEL_{name}_SUB0").into_boxed_str());
+            parts.push(part(tyre, [x, R, z], TYRE));
+            parts.push(part(rim, [x, R, z], [0.2, 0.46, 0.46]));
+        }
+        parts.push(part("spare_wheel", [0.0, 0.5, -1.9], TYRE));
+        parts.push(part("body", [0.0, 0.6, 0.0], [1.8, 1.0, 4.2]));
+        parts.into_iter().enumerate().collect()
+    }
+
+    #[test]
+    fn tyres_are_found_by_place_and_size_not_by_name() {
+        let parts = car();
+        let wheels = find_wheels(&parts, R, 1.5).unwrap();
+        let corners: Vec<&str> = wheels.iter().map(|w| w.corner).collect();
+        assert_eq!(corners, ["lf", "rf", "lb", "rb"]);
+        assert_eq!(wheels[0].hub, [0.75, R, 1.25]);
+        assert_eq!(wheels[3].hub, [-0.75, R, -1.25]);
+        // One tyre mesh each (the rim is smaller, the spare is in the middle).
+        assert!(wheels.iter().all(|w| w.meshes.len() == 1 && parts[w.meshes[0]].1.name.starts_with("WHEEL")));
+    }
+
+    #[test]
+    fn a_tyre_of_two_meshes_is_one_wheel_and_the_hub_is_their_box() {
+        let mut parts = car();
+        let n = parts.len();
+        parts.push((n, part("WHEEL_a_SUB1", [0.75, R, 1.25], [0.2, 0.66, 0.66])));
+        let wheels = find_wheels(&parts, R, 1.5).unwrap();
+        assert_eq!(wheels[0].meshes.len(), 2);
+        assert_eq!(wheels[0].hub, [0.75, R, 1.25]);
+    }
+
+    #[test]
+    fn hidden_alternatives_and_blur_are_not_tyres() {
+        let mut parts = car();
+        let n = parts.len();
+        parts.push((n, part("tyre_blur_a", [0.75, R, 1.25], TYRE)));
+        parts.push((n + 1, part("shadow_tyre", [0.75, R, 1.25], TYRE)));
+        let wheels = find_wheels(&parts, R, 1.5).unwrap();
+        assert!(wheels.iter().all(|w| w.meshes.len() == 1));
+        assert!(degenerate(&part("x", [0.77, 0.28, 1.23], [0.0, 0.0, 0.0]).bounds));
+        assert!(!degenerate(&part("x", [0.77, 0.28, 1.23], TYRE).bounds));
+    }
+
+    #[test]
+    fn a_missing_tyre_names_its_corner() {
+        let mut parts = car();
+        parts.retain(|(_, p)| p.name != "WHEEL_d_SUB0");
+        let e = find_wheels(&parts, R, 1.5).map(|_| ()).unwrap_err();
+        assert!(e.contains("no tyre at rb"), "{e}");
+    }
+
+    /// With the player's install (`AC_ROOT`) and a template model (`AC_TEMPLATE`, else the added Fiesta R2 2019): the
+    /// cars whose tyres the name rules missed or found five or more of now convert, the four wheels at the data's
+    /// track (within 12 cm: the meshes differ from the data by up to 10 cm) and wheelbase (within 8 cm).
+    #[test]
+    fn cars_with_odd_tyre_names_convert() {
+        let Ok(root) = std::env::var("AC_ROOT") else { return };
+        let home = std::env::var("HOME").unwrap_or_default();
+        let template = std::env::var("AC_TEMPLATE")
+            .unwrap_or_else(|_| format!("{home}/.local/share/rerbr/cars/Cars/Fiesta_R2_2019/Fiesta_R2_2019.sgc"));
+        if !Path::new(&template).exists() {
+            return;
+        }
+        let out = std::env::temp_dir().join(format!("acmodel-test-{}", std::process::id()));
+        for name in [
+            "asg_skoda_fabia_wrc_2005",
+            "iku_peugeot_206_wrc",
+            "citroen_xsara_rally",
+            "ks_audi_sport_quattro_rally",
+            "ford_escort_mk2_rally_spec",
+            "rl_volkswagen_polo_wrc_2015",
+            "rl_lancia_delta_s4",
+        ] {
+            let dir = Path::new(&root).join("content/cars").join(name);
+            let Ok(data) = CarData::open(&dir, Prefer::Archive) else { continue };
+            let car = AcCar::read(name, &data).unwrap();
+            let options = Options {
+                car: dir,
+                template: template.clone().into(),
+                skin: None,
+                name: Some(name.into()),
+                cancel: None,
+            };
+            let report = convert(&car, &options, &out).unwrap_or_else(|e| panic!("{name}: {e}"));
+            for (mesh, data) in report.fit.track {
+                assert!((f64::from(mesh) - data).abs() < 0.12, "{name}: track {:?}", report.fit);
+            }
+            assert!(
+                (f64::from(report.fit.wheelbase.0) - report.fit.wheelbase.1).abs() < 0.08,
+                "{name}: {:?}",
+                report.fit
+            );
+        }
+        // A protected model is refused, nothing written.
+        let dir = Path::new(&root).join("content/cars/rfc_alpine_a110_rally_rgt");
+        if let Ok(data) = CarData::open(&dir, Prefer::Archive) {
+            let car = AcCar::read("rfc_alpine_a110_rally_rgt", &data).unwrap();
+            let options = Options { car: dir, template: template.into(), skin: None, name: None, cancel: None };
+            let e = convert(&car, &options, &out).map(|_| ()).unwrap_err();
+            assert!(e.contains("protected"), "{e}");
+        }
+        std::fs::remove_dir_all(&out).ok();
+    }
 }

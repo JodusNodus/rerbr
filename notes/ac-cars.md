@@ -167,6 +167,7 @@ Writes `Cars/<name>/` (`.sgc`, `.ini`, `_shaders.ini`, textures) that `viewer --
 Uses the model writer in `rbr-car-model` (`Piece`, `Face`, `Style`, `split`, `sgc_file`, `ini_file`, `shaders_file`, `Template`; no
 DiRT dependency, `rbr-dirt-rally` uses it too) and `rbr_ac_tracks::assetto::kn5`. The template keeps its
 hulls, helpers, cameras, crew and settings. Not done: lamps lit, damage, needles and displays, wipers, mud, wheel sharing.
+  Tests: `find_wheels` over synthetic boxes (`model.rs`), `protection.rs` over grids, and with `AC_ROOT` the eight cars that failed or were wrong before convert with wheels at the data's track and wheelbase, and the Alpine is refused as protected.
 
 - KN5: `<car>.kn5` is the best LOD, the largest `.kn5` that is not `collider`, `codriver` or `_lod_*` (Yaris: `toyota_yaris.kn5`
   93 MB beside `_lod_b/c/d`, 2.6/1.2/0.4 MB; R2: one 191 MB file). Every mesh has `lod_in = lod_out = 0` in both, so LODs are separate files.
@@ -174,9 +175,10 @@ hulls, helpers, cameras, crew and settings. Not done: lamps lit, damage, needles
   +0.48 in a left-hand-drive car). To the model: `z` mirrored, normals' z negated, triangle order flipped where the mesh
   winds counter-clockwise about its normals (decided per mesh from the normals).
 - Parts by mesh name: dropped are helpers, the glass copies (`Glass_INT`), the instruments' cards, needles and LEDs, the crew's
-  models (`copiloto_*`), `LIGHT_*` cards, shadows, the undersides of panels (`hood_int`). The cabin is below. Wheels: the four `tire`/`tyre` meshes (corner from the centre's sign x and z), with every other mesh whose box
-  centre lies within 0.75 radius of the tyre's centre (rim, disc, bolts; not `caliper`): node at the hub, vertices about it
-  (R2: 3 meshes a wheel, Yaris `OZ_*`, `Tire_*`). Windows: blended meshes named `window`/`glass` that are not lamp lenses,
+  models (`copiloto_*`), `LIGHT_*` cards, shadows, the undersides of panels (`hood_int`). The cabin is below. Wheels (`find_wheels`, by place and size, not by name: the cars name them `tire_lf`, `TYRE_LF_MESH`, `x0_tyre_fl_SUB0`, `wheel_lf`, `WHEEL_RR_004`, `GEO_TYRE_LF_27_002`): a tyre is a mesh whose box is 0.85 to 1.25 times the data's tyre diameter high and deep, narrower than 0.8 of it, with `|x|` over a quarter of the track (the spare in the boot is out); left or right by `x`, front or rear by `z` against the middle of the candidates; a corner's tyre is its tallest candidate and the ones as tall within 0.4 radius of it (a tyre of `_SUB0` and `_SUB1`), the hub the centre of their box. Names only exclude `blur`, `dirt`, `shadow`. With each of the four, every other mesh whose box
+  centre lies within 0.75 radius of the tyre's centre (rim, disc, bolts; not `caliper`, `pad`, `suspension`) turns with it: node at the hub, vertices about it
+  (R2: 3 meshes a wheel, Yaris `OZ_*`, `Tire_*`). Meshes with no extent (the alternative wheel sets a car hides by scaling their node to nothing: 206 WRC, 3274-triangle
+  points) and `blur` meshes (motion-blur discs, drawn at speed only) are dropped. Windows: blended meshes named `window`/`glass` that are not lamp lenses,
   by place into `e_window_{f,b,lf,lb,rf,rb}`. The rest, lamp lenses and calipers included, is `e_body` (split at 60000).
 - Fit: the KN5's wheel centres' mean on the pack's (rear axle z 0, front `-wheelbase`, hub y `ground_z + tyre radius` with
   `Params::ground_z` -0.12, x +-track/2 from the data): the wheels sit on the physics' rest hubs, the body between them. Mesh
@@ -214,12 +216,25 @@ hulls, helpers, cameras, crew and settings. Not done: lamps lit, damage, needles
   render, not the game's own light): the glass reflects more (windscreen mean 34 to 52 of 255 against 8), the paint's clear coat is
   uncalibrated (alpha scale `PAINT_BASE`, the highlight scale `HIGHLIGHT_SCALE` are by eye), and a material with a map in a different
   UV layout than its diffuse (`txMaps` is sampled by the same normalised UV) is wrong.
-  Other cars (one outside shot each, on the Yaris' pack): Sierra RS500 Rally, DS3 WRC 2015, Celica ST185 gravel (alpha-tested grille and
-  `ksPerPixelMultiMap_AT`), MX-5 NA draw sanely: no black, blown-out or missing parts. Not sane, with the old code too (the same shot of the Alpine A110
-  before this change is the same): `rfc_alpine_a110_rally_rgt`, `av_ford_puma_rally1`, `ddm_subaru_22b`, `rfc_subaru_impreza_wrc_s12`
-  draw as shards (per-triangle shading; the KN5's vertex normals read sane, 8% of triangles off the face), so a fault of the geometry or its
-  writing, not of the materials; to find. `model` stops for the Fabia WRC 2005, 206 WRC, Xsara, Sport Quattro, Escort Mk2, Polo WRC, Delta S4 (tyre meshes found: 0, 5, 8, 10 or 15
-  where 4 are expected, `tyres` in `convert`) and the Escort Mk1 (physics). None of the cars tried has a `GlassGL` shader.
+- Protected models (`protection.rs`, 2026-12-09, the cause of the "shards"): the KN5s of the Alpine A110 Rally RGT, Clio Rally3, Puma Rally1, 22B, Impreza WRC S12, Evo IV Bandit and two
+  Porsches hold per vertex a random sign on each normal component and `x` or `1 - x` on each UV coordinate (positions, indices and tangents are plain): the author's protection against use outside
+  Assetto Corsa, which this conversion does not undo (as the track import's rule for protected KN5s). Evidence: half the triangles wind with and half against their
+  vertex normals (an ordinary car's 100/0), the UV histogram is symmetric about 0.5, the UV/position edge ratio of the Alpine body is 16.8 per m (a car's 0.1 to 0.4). The renderer's
+  per-pixel frame and lighting then change at every triangle. Detector: a file is protected when over 30% of its triangles are in meshes that wind both ways (at least 20 triangles and a fifth of the
+  clearly-wound ones each way); the protected cars' are 90% and up, an ordinary car's double-sided parts under 5%. `model` (so `add` and the launcher's Import) stops with "the author
+  protected this model against use outside Assetto Corsa" and writes nothing.
+- Checked per car 2026-12-09 (`model` with the added Fiesta R2 2019 as template, one outside shot of each at Wythop, the viewer's fly-by at frame 2500, on a throwaway physics pack from `convert`;
+  66 cars of the install whose `ui_car.json` mentions rally, 33 of them rally cars by class or tags). Wheels: the tracks of the mesh against the data differ by up to 11 cm (911 RSR 11, Delta S4 9, AMG GT3 9, Polo WRC 6 to 8, Escort Mk2 7, Fiesta WRC 4 to 8; R2, Sierra, 206, Fabia within 2 cm), the wheelbase by up to 6 cm (Yaris, 2.568 against 2.630 m): the meshes, not the finder (`Report::fit`).
+
+  | Cars | State | What is wrong |
+  | --- | --- | --- |
+  | 42: Fabia WRC 2005, 206 WRC, Xsara, Sport Quattro (rally, S1 E2), Escort Mk2 (and its night copy), Polo WRC 2015, Delta S4 (three), Yaris WRC, Fiesta WRC (two), DS3 WRC 2015, Focus WRC 2001, Celica ST185 (two) and ST205, M3 E30 Gr.A rally, Sierra RS500, Fiesta R2 and Rally3, Corolla GR, 106 Rallye (two), A1 S1, Quattro, Lotus 25 and 98T, Miura, 190 Evo2, AMG GT3, 911 RSR, GT3 Cup, 911 R, GT86, X-Bow, 348, F50, S2000, Viper, LFA | good | Seen, no black, shards, inside-out faces or missing textures; wheels in the arches. Not checked: lamps, damage, cockpit (as before). |
+  | Alpine A110 Rally RGT, Clio Rally3, Puma Rally1, Evo IV Bandit, Impreza WRC S12, 22B, 911 GT3 RS tuned (cky), 992 GT3 RS (cky), 911 GT3 RS performance (sl) | protected | refused (above) |
+  | Fiesta Rally2 (Ford_Fiesta_Rally2), M3 GT2 V12 Swap | error | `data.acd` does not decrypt with the key of its folder name (physics side) |
+  | AE86 (four), Escort Mk1 | error | live axle `AXLE` (physics side) |
+  | Evo 6 TME | error | no `CONTROLS/STEER_LOCK` (physics side) |
+  | M3 E36 stock euro | error | no car `.kn5` |
+  | 488 Pista, SF70H, Aventador SV, P1 GTR, 911 GT3 RS, 918, Escort Mk2 night | model good, no pack (the night copy: a shell quoting slip in the sweep) | `convert` has no peers for 7 or 8 gears; the model converts and was not shot |
 - Cockpit (`interior`, `steering`, `seen_from_cockpit`): `Kind::Interior` = `INT_*`, `COCKPIT_*`, `seat*`, `shifter`, `handbrake`, `pedal_*`,
   `*_door_l_int*`, `*_int_hud` (not the glass, needle, LED, screen, crew or exterior-panel `_int` meshes), written as `i_internal` (every part)
   and `e_internal` (parts of 500 triangles and up: the outside copy seen through the windows), materials as the exterior's. `i_body` = the
