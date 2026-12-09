@@ -60,6 +60,17 @@ NAME` drops a car from the population (leave-one-out).
   `MidBrakeTempCOF_NGP`; the setup's `MaxBrakePressureFront/Rear` and `MaxHandbrakePressure` are solved from AC's
   `MAX_TORQUE x FRONT_SHARE / 2` per front wheel (rear: the rest), `HANDBRAKE_TORQUE / 2`, with the baseline's areas and
   radii. Brake-from-100 km/h, R2: NGP's own 0.99 g (tyre limited), the AC mod's torque 0.63 g (its own figure gives 0.71 g).
+- Centre diff: the baseline's centre lock is 0 when most peers have none to scale (the median zeroes the map), and
+  NGP's viscous or locked centre diff with lock 0 is open: the slipping axle takes the torque. Focus 2001 (Features
+  21847, centre type 5): front wheels at 40 m/s surface speed at 0.7 m/s, rears still, 0-100 18.7 s; with `_00` 0.9 it
+  is 10.5 s (peak 42 -> 52 m/s). The lock now goes in `CenterDiff{Throttle,Brake}_00` when there is no map to scale,
+  and AC's preload counts as `preload / peak torque` on top of the lock (`centre_locks`): Polo and DS3 WRC have lock 0
+  and a 500 N·m preload (a locked diff), both 15.9 / 15.5 s -> 10.4 s.
+- Top mounts: `vecTopMount00..07` and `nTopMountPositions` (`r_*.lsp`) are geometry keys, taken whole from the nearest
+  car like the joints (they were the median of the peers', mixed with one car's joints); a front kept from the
+  baseline shifts them with the wheelbase like the joints. Gr.A E30 (both axles refused): the car drifted off the
+  line with 0.5 steering held and left the road at 28.7 m/s; the baseline's own tarmac.lsp in its place gave 40.3
+  m/s, now 43.4 m/s, 0-100 15.0 -> 13.4 s (NGP E30 12.6 s, 42.4 m/s).
 - Differentials: an axle's `<Axle>DiffThrottle_00` and `Brake_00` (setup `VehicleControlUnit`) take AC's power and coast
   lock; the centre diff's 11-knot maps keep their shape with AC's lock as the top. Not checked against handling.
 
@@ -79,9 +90,22 @@ NAME` drops a car from the population (leave-one-out).
 the pipeline (with a donor, the geometry is the donor's) and, without one, the generated geometry: within 2.4 % of the
 NGP R2 on both times. No oracle exists for the Yaris.
 
-Smoke drive of the 24 rally cars that read (full corpus, the Fiesta R2 model as stand-in, 504 flat-out, 26000 steps): 22 reach
-38-55 m/s, 0-100 km/h in 10.4-18.7 s with the start wait (Focus 2001, Polo WRC, DS3 WRC, Fiesta WRC are slow off the line,
-not looked at); BMW E30 Gr.A peaks at 28.7 m/s. They are checks that a pack drives, not that it is right.
+Pace fixes (2026-12-09, same drive, release build): no donor, the installed corpus.
+
+| Car | 0-70 km/h | 0-100 km/h | Peak | Before (0-100, peak) |
+| --- | --- | --- | --- | --- |
+| WRC Ford Focus 2001 | 9.41 s | 10.48 s | 52.0 m/s | 18.7 s, 42.4 |
+| rl VW Polo WRC 2015 | 9.19 s | 10.36 s | 49.2 m/s | 15.9 s |
+| rl DS3 WRC 2015 | 9.19 s | 10.32 s | 50.0 m/s | 15.5 s |
+| rl Ford Fiesta WRC | 9.27 s | 10.68 s | 46.9 m/s | 14.8 s |
+| soll BMW M3 E30 Gr.A rally | 11.33 s | 13.41 s | 43.4 m/s | 14.98 s, 28.7 |
+| hdt Yaris WRC | 10.83 s | 12.49 s | 44.7 m/s | same |
+| asg Fabia WRC 2005 | 9.40 s | 11.09 s | 45.5 m/s | 11.11 s |
+| ks Celica ST185 | 9.59 s | 11.29 s | 45.7 m/s | 11.11 s (lock 0.6 without the preload) |
+| R2 Fiesta 2020, NGP R2 left out | 12.20 s | 15.36 s | 35.2 m/s (path) | 15.41 s |
+
+Smoke drive of the 24 rally cars that read: all reach 0-100 in 10.3-15 s now (the E30 and Focus fixed above). They are
+checks that a pack drives, not that it is right.
 
 ## Suspension geometry (`geometry.rs`, `linkage.rs`; `examples/geometry_check|survey|patch`)
 

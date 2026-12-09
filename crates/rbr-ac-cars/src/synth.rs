@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 pub const NEAREST: usize = 7;
 
 /// Keys of the wheel blocks that are one geometry: taken from the nearest car, not mixed.
-const COHERENT: [&str; 21] = [
+const COHERENT: [&str; 30] = [
     "vecDriveAxleJointPos_VF",
     "DriveAxleMountOffset",
     "vecSteeringAxis_VF",
@@ -35,6 +35,16 @@ const COHERENT: [&str; 21] = [
     "WheelAxisInclination",
     "SpringLength",
     "HelperSpringLength",
+    // The options' top mounts sit on the same geometry (a mix of cars' tops on one car's joints leans the strut).
+    "nTopMountPositions",
+    "vecTopMount00",
+    "vecTopMount01",
+    "vecTopMount02",
+    "vecTopMount03",
+    "vecTopMount04",
+    "vecTopMount05",
+    "vecTopMount06",
+    "vecTopMount07",
 ];
 
 fn drive_of(car: &AcCar) -> Drive {
@@ -163,4 +173,25 @@ pub fn baseline(corpus: &[Peer], car: &AcCar) -> Result<BTreeMap<String, Vec<u8>
             Ok((f, merge(&blocks, false).text().into_bytes()))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn wheel(top: &str, other: &str) -> Block {
+        Block::parse(&format!(
+            "((\"Wheel\"\n (\"WheelOptionsLF\"\n  nTopMountPositions 7\n  vecTopMount00 {top}\n  Mass {other}\n )))\n"
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn top_mounts_come_whole_from_the_nearest_car_with_the_joints() {
+        let (a, b, c) = (wheel("0.42 -2.51 0.66", "1"), wheel("0.56 -2.39 0.70", "5"), wheel("0.50 -2.30 0.80", "9"));
+        let text = merge(&[&a, &b, &c], false).text();
+        assert!(text.contains("vecTopMount00") && text.contains("0.42 -2.51 0.66"), "{text}");
+        // A key not in the list is still the median of the peers'.
+        assert!(text.contains("Mass\t\t5"), "{text}");
+    }
 }

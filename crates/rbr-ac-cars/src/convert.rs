@@ -467,6 +467,15 @@ fn apply(car: &AcCar, pack: &mut Pack) -> Result<(), String> {
                     e.num(&[option], "SteeringRodMax", rod + 0.01)?;
                     e.num(&[option], "WheelAxisInclMin", incl - 0.15)?;
                     e.num(&[option], "WheelAxisInclMax", incl + 0.15)?;
+                    if i < 2 {
+                        // The front moved with the wheelbase: its top mounts move with the joints.
+                        for k in 0..8 {
+                            let key = format!("vecTopMount{k:02}");
+                            if e.vec3(&[option], &key).is_ok() {
+                                e.shift_y(&[option], &key, dy)?;
+                            }
+                        }
+                    }
                 }
             }
             e.num(&["EngineOptions"], "MaxTorque_NGP", (peak * torque_scale).round())?;
