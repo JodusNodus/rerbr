@@ -63,6 +63,8 @@ same paths.
 | `crates/rbr-step` | The game's physics step (the runner) on the ports and the typed state |
 | `crates/rbr-gameplay` | Gameplay loop: input to car control, tick, stage events, timing, race flow |
 | `crates/rbr-season` | The championship (ours): built rallies and seasons on any installed stages; the 1.02 AI engine (`ai`), service park, field, tracks, standings, save |
+| `crates/rbr-car-spec` | The car description (ours, design `notes/car-model.md`): v1 for AC cars, v2 with sources, curves, per-surface values and simulator namespaces |
+| `crates/rbr-ngp-car` | NGP packs as car specs and back, lossless (`ngp-car`): the core where a key's meaning is clear, the rest verbatim in `ngp` |
 | `crates/rbr-session` | Sessions (ours): course, format, timing events, lap timing and end rules over the 1.02 loop |
 | `crates/rbr-school` | Rally school: lessons, filter bank, verdict, on `rbr_gameplay::format` |
 | `crates/rbr-standalone` | The physics program (`--boot`, `--live`) |

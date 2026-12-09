@@ -171,3 +171,18 @@ pub fn of(car: &Car) -> Coverage {
     }
     c
 }
+
+/// The per-surface overrides the core holds (a value that differs on a surface), counted over the whole car.
+pub fn overrides(car: &Car) -> usize {
+    fn walk(v: &serde_json::Value) -> usize {
+        match v {
+            serde_json::Value::Object(m) => m
+                .iter()
+                .map(|(k, v)| if k == "overrides" { v.as_object().map_or(0, |o| o.len()) } else { walk(v) })
+                .sum(),
+            serde_json::Value::Array(a) => a.iter().map(walk).sum(),
+            _ => 0,
+        }
+    }
+    serde_json::to_value(car).map_or(0, |v| walk(&v))
+}

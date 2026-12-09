@@ -1,4 +1,4 @@
-# Car model (ours, design, not built)
+# Car model (ours, design; step 1 built on `physics/car-model-roundtrip`)
 
 One description of a car that every physics model can run from: NGP's (through an adapter that writes its pack), ReRBR's
 own experimental models, an AC-style model, and models we have not written yet. It describes the car as built, not any
@@ -76,3 +76,72 @@ kind, hardpoints, subsystems), Project Chrono's vehicle JSON (modular suspension
 
 Timing (2026-12-09): after the suspension force-path proof of concept (branch `physics/suspension-force-path`) shows
 whether deeper physics changes are worth it.
+
+## State (step 1: the NGP round trip, no physics change)
+
+Built: `crates/rbr-car-spec` (v1 as on the AC branch, plus `car.rs`, version 2) and `crates/rbr-ngp-car` (pack -> car ->
+pack, `ngp-car coverage|import|export`). Version 2: every field optional; per-field `provenance` map (`Source`: measured,
+published, derived(rule), ac, ngp, guess; a field without an entry has the file's `source`, so numbers stay plain);
+`Curve`/`Curve2` with axis units; `Layered` (a value with per-surface overrides); `namespaces`. A v1 file reads by upgrade
+(`Car::from_v1`, hardpoints and other v2-less fields dropped), another version is refused.
+
+- Namespace form: the pack's files verbatim, as lines of text, with `{{field}}` where the core owns a value. Not key records:
+  the game's reader is a schema-less token stream (comments included, tables as bare number rows), so a record form would
+  need the key/value segmentation to be right to be lossless; text with holes cannot be wrong. Queries (coverage) scan the
+  text (`scan.rs`: groups labelled by the key before them, else their quoted name; a key and the numbers after it).
+- Claim rule: a key goes to the core only if its value, written back from the core, reads as the same `f32` (`atof`) as the
+  original; this is checked at import, a field that fails stays in the namespace (reported). Across files (`common`,
+  `<surface>`, `r_<surface>`, `setups/d_<surface>`) a field has one core value: non-layered fields claim the sites equal to
+  it and leave a differing site verbatim (82 keys in 42 cars); layered fields (brakes, default-setup springs, dampers, roll
+  bars, bump stops, brake pressure) take the common file's value (else tarmac's) as `base` and a surface's different value
+  as an override (1672 overrides in 42 cars, about 40 per car: gravel and snow setups, tarmac brakes).
+- Writer: namespace text, holes filled by the inverse conversion, numbers as the shortest decimal with the same `f32`.
+  Textual differences from the original: number text (`1395.0` -> `1395`, `+0.300` -> `0.3`) and the white space inside a
+  claimed value; nothing else. Of 504 files in 42 packs 194 are byte-identical, the others identical token for token
+  (numbers equal as `f32`); test `every_rsf_pack_round_trips` (`RBR_RSF`).
+- Derived views (recomputed on import, ignored on export, `Derived` provenance): `wheelbase` (|front - rear `vecDriveAxleJointPos_VF` y| of
+  the left wheels), `driveline.layout` (low nibble of `Features_NGP`: 3/4 FWD, 5 RWD, 1/6/7 AWD), `gear_ratios`,
+  `reverse_ratio` (the default tarmac setup's `GearIdN` rows of `GearListNNGear/Pinion`, gear over pinion, as the game's
+  `gear_ratio`), `final_drive` (final row's ratio times the drop gear row's inverse: all 42 packs give 3.5-7.5 this way and
+  0.1-0.3 the other; not checked against the drive line's own use).
+
+Mapping (core <- NGP key(s), conversion; sites in `slots.rs`; NGP frame `[x, y, z]` -> ISO `[-y, x, z]`):
+
+| Core | NGP key(s) | Conversion |
+| --- | --- | --- |
+| `mass` | `InverseMass` (CAR_ROOT; also `CarOptions`) | 1/x |
+| `inertia` [roll, pitch, yaw] | `vecLocalInverseInertiaDiagonal` | [1/y, 1/x, 1/z] |
+| `cg` | `vecCenterOfGravity` (CAR_BODY; `CarOptions`) | frame |
+| `aero.frontal_area`, `drag_coefficient` | `FrontArea`, `DragCoefficient` | as is |
+| `aero.downforce` (at 150 km/h) | `FrontDownforce_NGP`, `RearDownforce_NGP` | as is, speed 150/3.6 |
+| `tyre_radius` | `EffWheelRadius` | as is |
+| `steering.road_wheel_lock_rad`, `rack_travel_per_turn` | `MaxSteeringLock` (also the default setups'), `SteeringRackRatio` | as is |
+| `engine.torque` (rpm, N·m, 16 knots) | `Tq_NN_RPM_NGP`, `Tq_NN_NGP` x `MaxTorque_NGP` (r_) | shape x peak; back: peak = largest knot (claimed only if the shape peaks at 1) |
+| `engine.idle_rpm`, `rev_limit_rpm`, `inertia` | `IdleRPM_NGP` (r_), `RPMLimit`, `EngineInertia` | as is |
+| `driveline.efficiency`, `gearbox_inertia` | `DriveTrainLoss_NGP` (r_), `GearBoxInertiaIn/Out` | 1 - x/100; as is |
+| `brakes.pad_friction` | `MidBrakeTempCOF_NGP` | as is (the pad's friction at working temperature, as the AC adapter used it) |
+| `brakes.wheels[w].effective_radius`, `piston_area` (layered) | `BrakeRadiusEff_W_NGP`, `BrakePistonArea_W_NGP` (common, `<surface>`) | as is |
+| `brakes.max_pressure` [front, rear] (layered) | `MaxBrakePressureFront/Rear` (setups) | as is; `Brakes::max_torque` = mu x p x area x radius |
+| `corners[w].unsprung_mass` | `InverseMass` of the wheel block | 1/x |
+| `corners[w].spring_rate`, `bump_damping`, `rebound_damping`, `fast_bump_damping`, `fast_bump_threshold` (layered) | `SpringStiffness`, `DampingBump`, `DampingRebound`, `DampingBumpHighSpeed`, `BumpHighSpeedBreak` (setups) | as is; units as the AC adapter's (N/m, N s/m, m/s) |
+| `axles[a].anti_roll_bar`, `bump_stop_rate`, `fast_rebound_damping`, `fast_rebound_threshold` (layered) | `{Front,Rear}RollBarStiffness`, `BumpStopStiffness{..}_NGP`, `HighSpeedDampingRebound{..}_NGP`, `HighSpeedBreakRebound{..}_NGP` | as is |
+
+Core fields written back: 63 (the torque curve counts as one; 16 + 16 + 1 keys); derived views: 5. Left in the namespace
+as candidates: spring/damper free lengths and helper springs (the strut fit's own, not a wheel rate), `EngineMass_NGP` (the
+AC adapter found it a thermal mass, 20 kg per litre), `CylinderVolume_NGP` (a quarter of the displacement), track and
+wheel hardpoints (`vec*_VF`, `Strut*`: NGP's strut fit, not the wheel centre), differentials (`Features_NGP` packs types
+and `*Diff*`/`*SpeedMap*` tables), brake thermals and the `*COF` temperature tables, tyre keys (`Carcass*`, `Tread*`,
+`HubOffset_NGP`: the tyre is NGP's own model), body parts (doors, bonnet), `r_` option ranges (`*Min/Max/Step`), shift points,
+clutch and gear actuator times, handbrake pressure, `ForceFeedbackSensitivity_NGP`, the `VE00-15` aliases.
+
+Coverage, keys with values (`ngp-car coverage`, 42 RSF packs): 5.8-6.9 % per car in the core, 94 % in the namespace. By
+file, core / namespace: common 2275 / 9809, `r_` 616 / 44777, setups 3318 / 29019, surface 620 / 19282. By family: engine 2563 /
+23533 (r_ tables, VE aliases), suspension and steering 3066 / 29538, brakes 794 / 11526, differentials 160 / 20218,
+gearbox and drive 126 / 5217, body and aero 120 / 6, body parts 0 / 5208, tyre 0 / 6129. The core counts are mapped keys
+(one per site), not fields; most of NGP's keys are options ranges, per-wheel repeats and thermal data.
+
+Results: all 42 RSF packs round trip (`cargo test -p rbr-ngp-car`, `RBR_RSF`), 0 mapped fields refused. Drives
+(`scripts/ngp-car-drive-check.sh`, RSF 504, 6000 steps, flat out, trace and autopilot output compared with `cmp`): Fiesta
+Rally2, Fiesta WRC 2019 (type 7, 4-way dampers), Fiesta RS WRC 2014 (4-way), Lancia Delta HF 4WD (type 7), Porsche 911 SC
+3.0 Grp4 (RWD), Renault Twingo R1 (FWD), Peugeot 208 R2 (FWD): the original and the round-tripped pack are bit-identical.
+Not verified: drives on gravel or snow, other stages, packs of the added-cars folder beyond those seven.

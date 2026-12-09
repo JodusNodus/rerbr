@@ -2531,6 +2531,7 @@ name = "rbr-ngp-car"
 version = "0.1.0"
 dependencies = [
  "rbr-car-spec",
+ "serde_json",
 ]
 
 [[package]]

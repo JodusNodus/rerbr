@@ -15,10 +15,13 @@ fn run() -> Result<(), String> {
         Some("coverage") if args.len() > 1 => {
             let mut all = coverage::Coverage::default();
             let mut families = std::collections::BTreeMap::<&str, coverage::Count>::new();
-            println!("{:<44} {:>6} {:>6} {:>6}", "pack", "core", "ns", "core %");
+            println!("{:<44} {:>6} {:>6} {:>6} {:>5} {:>5}", "pack", "core", "ns", "core %", "over", "kept");
+            let (mut over, mut kept) = (0, 0);
             for p in &args[1..] {
-                let car = import(&name(Path::new(p)), &read_dir(Path::new(p))?)?.car;
-                let c = coverage::of(&car);
+                let done = import(&name(Path::new(p)), &read_dir(Path::new(p))?)?;
+                let (o, k) = (coverage::overrides(&done.car), done.report.kept.len());
+                (over, kept) = (over + o, kept + k);
+                let c = coverage::of(&done.car);
                 let t = c.total();
                 println!(
                     "{:<44} {:>6} {:>6} {:>5.1}%",
@@ -36,6 +39,7 @@ fn run() -> Result<(), String> {
                     (a.core, a.namespace) = (a.core + v.core, a.namespace + v.namespace);
                 }
             }
+            println!("\nall packs: {over} per-surface overrides held by the core, {kept} claimable keys kept verbatim (a surface differing where the field is not layered)");
             println!("\nall packs, by file");
             for (k, v) in &all.by_file {
                 println!("{k:<24} core {:>6}  namespace {:>7}", v.core, v.namespace);
