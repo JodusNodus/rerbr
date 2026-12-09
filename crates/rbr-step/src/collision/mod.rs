@@ -28,7 +28,7 @@ pub(crate) use edge::edge_edge_at;
 use queries::system_vf00;
 pub(crate) use queries::{
     collect_at, copy_grid_at, face_query_at, mesh_ray_query_in, ray_clear_at, ray_seeds_at, sample_a_at, sample_b_at,
-    segment_sweep_in, segment_test_at, sync_grid_at,
+    segment_sweep_in, segment_test_at, sync_grid_at, system_vf00_at,
 };
 pub(crate) use solver::{
     alloc_event_at, apply_impulse_at, clear_contact_rows_at, contact_rows_at, correct_penetrations_at, drain_events_at,

@@ -6,6 +6,7 @@
 use rbr_physics::collision::layout as collision;
 use rbr_physics::entities::layout::{kind_of, zero_hook, Body, Kind, World};
 use rbr_physics::mem::Mem;
+use rbr_physics::physics_core::store::CoreStore;
 
 use crate::Host;
 
@@ -265,11 +266,13 @@ pub fn overlaps_box(
 
 /// Slot 0x13c, the body's inverse mass: `CSolid::E43Vf13C` for solid-derived bodies, 0 for car bodies and world
 /// entities.
-pub fn inverse_mass(host: &dyn Host, mem: &Mem, this: u32) -> f64 {
+pub fn inverse_mass(host: &dyn Host, mem: &mut Mem, this: u32) -> f64 {
     host.ran_direct();
     match kind_of(mem, this) {
         Kind::Body(Body::CarBody) | Kind::World(_) => 0.0,
-        Kind::Body(_) => f64::from(rbr_physics::rigid_body::layout::solid_inverse_mass(mem, this)),
+        Kind::Body(_) => crate::rigid_body::with_solids(host, mem, |s| {
+            f64::from(rbr_physics::rigid_body::layout::solid_inverse_mass(s, this))
+        }),
     }
 }
 
@@ -301,7 +304,7 @@ pub fn apply_impulse(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, args: [
         }
         Kind::Body(Body::Hinged) => crate::entities::sim_f350_at(host, mem, entry, this, args),
         Kind::Body(Body::Mounted) => {
-            let owner = mem.u32(this + 0x3d0);
+            let owner = crate::physics_core::on_core_in(host, mem, |core| core.mounted_owner(this));
             if owner == 0 {
                 crate::rigid_body::solid_impulse_at(host, mem, entry, this, args);
                 0
