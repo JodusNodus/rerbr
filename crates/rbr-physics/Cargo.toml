@@ -19,6 +19,7 @@ frame-reads = []
 
 [dependencies]
 rbr-formats = { path = "../rbr-formats" }
+rbr-math = { path = "../rbr-math" }
 memmap2 = "0.9"
 
 [target.'cfg(windows)'.dependencies]

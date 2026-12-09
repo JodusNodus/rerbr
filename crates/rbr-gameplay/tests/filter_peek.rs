@@ -11,8 +11,6 @@
 use rbr_gameplay::control::QuantizedControl;
 use rbr_gameplay::filter::{self, Filter, Filtered, Grid, Raw};
 use rbr_gameplay::ini::Ini;
-use rbr_physics::math::vec::Vec4;
-use rbr_physics::rigid_body::rows::{self, RowFrame};
 use rbr_recording::peek::{PeekFile, Probe, Record, Value};
 use rbr_recording::{read_f32, Frame, Frames};
 use std::fmt::Debug;
@@ -202,12 +200,12 @@ fn filter_and_pack_match_the_original_on_every_step() {
 /// the car's +0x110..+0x134 and +0x220..+0x230.
 fn speed_fade_input(frame: &Frame) -> f32 {
     let word = |offset: usize| read_f32(frame.car, offset).expect("car block");
-    let mut vector = [Vec4 { x: word(0x220), y: word(0x224), z: word(0x228), w: word(0x22c) }];
-    let m = std::array::from_fn(|k| if k < 9 { word(0x110 + 4 * k) } else { 0.0 });
-    rows::transform_rows3(&RowFrame { m, origin: Vec4::default() }, &mut vector);
+    let (x, y, z, w) = (word(0x220), word(0x224), word(0x228), word(0x22c));
+    let m: [f32; 9] = std::array::from_fn(|k| word(0x110 + 4 * k));
+    // `CSolid::E43VfB0` (`rbr_physics::rigid_body::rows::transform_rows3`) operation order.
+    let v = [(m[0] * x + m[1] * y) + m[2] * z, (m[3] * x + m[4] * y) + m[5] * z, (m[8] * z + m[6] * x) + m[7] * y, w];
     let speed = word(0x15f8);
-    let [v] = vector;
-    filter::notify_a(if speed < 0.0 { 0.0 } else { speed }, [v.x, v.y, v.z, v.w])
+    filter::notify_a(if speed < 0.0 { 0.0 } else { speed }, v)
 }
 
 /// The speed fade input against the original's: each new `m36c` the peek shows after a `StepForward` is `NotifyA` of

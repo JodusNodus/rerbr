@@ -17,7 +17,7 @@ pub mod car_body;
 pub mod collision;
 pub mod engine_driveline;
 pub mod entities;
-pub mod fpu;
+pub use rbr_math::fpu;
 pub mod game_log;
 pub mod graph;
 pub mod load;
