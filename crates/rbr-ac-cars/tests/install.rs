@@ -161,7 +161,7 @@ fn changed_keys(a: &std::path::Path, b: &std::path::Path) -> std::collections::B
         let (x, y) = (std::fs::read_to_string(a.join(&file)).unwrap(), std::fs::read_to_string(b.join(&file)).unwrap());
         assert_eq!(x.lines().count(), y.lines().count(), "{file}: the packs' layouts differ");
         for (l, m) in x.lines().zip(y.lines()).filter(|(l, m)| l != m) {
-            changed.insert(format!("{}", l.split_whitespace().next().or(m.split_whitespace().next()).unwrap_or("")));
+            changed.insert(l.split_whitespace().next().or(m.split_whitespace().next()).unwrap_or("").to_owned());
         }
     }
     changed
