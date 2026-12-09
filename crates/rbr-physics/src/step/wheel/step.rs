@@ -189,7 +189,9 @@ impl layout::GroundCalls for Ground<'_> {
 
     fn hit_flag(&mut self, hit: u32) -> u32 {
         let target = self.mem.u32(self.mem.u32(hit) + 0x154);
-        self.call(target, hit, &[])
+        // A solid's slot (`CSolid::Vf85`, a prop the wheel touches) runs directly; the others' are stand-ins.
+        crate::step::rigid_body::dispatch(self.host, &mut self.mem, self.sp, target, hit, &[])
+            .unwrap_or_else(|| self.call(target, hit, &[]))
     }
 
     fn update_ray_block(&mut self, block: u32, limit: f32, floor: f32) {
