@@ -57,10 +57,6 @@ pub trait WheelStore: Raw {
     fn tyre_def(&self, this: u32) -> u32 {
         self.u32(this + TYRE_DEF)
     }
-    /// The tyre's `HubOffset` (`tyre_def+0x6c`).
-    fn load_hub_offset(&self, this: u32) -> f32 {
-        self.hub_offset_of(self.tyre_def(this))
-    }
     /// The `HubOffset` of the tyre setup at `tyre_def`.
     fn hub_offset_of(&self, tyre_def: u32) -> f32 {
         self.f32(tyre_def + TYRE_DEF_HUB_OFFSET)

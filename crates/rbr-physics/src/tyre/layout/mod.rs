@@ -29,17 +29,13 @@ pub use frame_inputs::{
 };
 pub use frame_types::{sig, ContactFrame, Frame, Indentation, Scratch, Segment, Setup, StateWords, SOIL_DENSITY};
 pub use kernels::{
-    clear_eight_floats, coefficients_from_words, emit_noise, load_contact_blocks, load_def_pointer,
-    load_limit_stiffnesses, load_material, load_name_object, load_segment, load_state_pointer, load_step,
-    load_step_flag, noise_signal, read_table, scaled_sum, store_contact_blocks, store_friction_limits, store_material,
-    store_output_block, store_patch_forces, store_segment, store_step, store_surface_friction, store_wear_table,
-    word_at, StepArgs, StepOut, StepPtrs,
+    clear_eight_floats, emit_noise, load_def_pointer, load_limit_stiffnesses, load_material, load_name_object,
+    load_segment, load_step, load_step_flag, noise_signal, read_table, scaled_sum, store_friction_limits,
+    store_material, store_output_block, store_segment, store_step, store_surface_friction, store_wear_table, word_at,
+    StepArgs, StepOut, StepPtrs,
 };
 pub use objects::ScratchObj;
-pub use scratch_ctor::{
-    construct_scratch, create_scratch, delete_container, delete_scratch, destroy_scratch, destroy_scratch_body,
-    init_scratch, reset_tweak_headers, SCRATCH_SIZE,
-};
+pub use scratch_ctor::{construct_scratch, init_scratch, SCRATCH_SIZE};
 pub use typed::{frame_of, with_tyre, CarTyres, TyreDef, TyreImage, TyreView, DEF_BYTES, MATERIAL};
 
 // The `CScratch` (`this`) words, its state (`m_state`, `this+0x14`) and its setup (`m_def`, `this+0x10`).

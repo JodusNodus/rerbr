@@ -3,7 +3,7 @@
 //! the limit sums). The words are the store's ([`HingeStore`]).
 
 use super::hinge_advance;
-use super::hinge_limits::{self, LimitStep, RotationBlock};
+use super::hinge_limits::{self, RotationBlock};
 use super::hinge_pivot::{self, PivotCalls};
 use super::hinge_pose::{self, PoseCalls};
 use super::hinge_slip::{self, SlipCalls};
@@ -11,17 +11,6 @@ use super::hinge_solve::{self, Outcome, SolveCalls};
 use super::hinge_stops;
 use super::layout::{angle_tweak, pivot_frame, position_at, rate_tweak, scaled_vector, slip_frame, solve_frame};
 use super::store::HingeStore;
-
-/// The residual of the limit `idx` at `this`, and the limit state it moves.
-pub fn hinge_limit_residual<S: HingeStore>(store: &mut S, this: u32, idx: u32) -> LimitStep {
-    let limit = store.body_limit(this, idx);
-    let (angle, rate) = store.angle_rate(this);
-    let step = hinge_limits::limit_torque(&limit, store.limit_position(this, idx), angle, rate);
-    if let Some(next) = step.new_position {
-        store.store_limit_position(this, idx, next);
-    }
-    step
-}
 
 /// The sum of the active limits' residuals at `this`. The limit states the limits move are stored back
 /// (both words, in order).

@@ -2,13 +2,12 @@
 //! and body.
 
 use super::classes::{
-    BASE_VTABLE, ENTITY_DEF_VTABLE, GROUND_DEF_SIZE, GROUND_DEF_VTABLE, GROUND_OPTIONS, GROUND_SINGLETON, GROUND_SIZE,
+    BASE_VTABLE, ENTITY_DEF_VTABLE, GROUND_DEF_VTABLE, GROUND_OPTIONS, GROUND_SINGLETON, GROUND_SIZE,
     GROUND_TWEAK_MEMBERS, GROUND_VTABLE,
 };
 use super::entity_slots::{EXCL_SET, PARENT};
 use super::frames::construct_entity_frame;
 use crate::collision::layout::CtorHost;
-use crate::entities::def::{self, Unlink};
 use crate::entities::exclusion::alloc_exclusion_at as alloc_exclusion;
 use crate::entities::exclusion::Heap;
 use crate::entities::frame::Owner;
@@ -81,11 +80,6 @@ const SIBLING: u32 = 0x10;
 const SIBLING_PREV: u32 = 0x14;
 const CHILD_LIST: u32 = 0x18;
 
-/// The first child of the node at `at` (0 for none).
-pub fn child_head(mem: &Mem, at: u32) -> u32 {
-    mem.u32(at + CHILD_HEAD)
-}
-
 /// The sibling after the child at `at` (0 at the end of the list).
 pub fn sibling(mem: &Mem, at: u32) -> u32 {
     mem.u32(at + SIBLING)
@@ -114,7 +108,6 @@ pub fn append_child(mem: &mut Mem, parent: u32, child: u32) -> u32 {
 /// The def (`E43EntityDef`, `def.rs`): its link (`+0x0c`), its list (`+0x14`, whose count is at +8).
 const DEF_LINK: u32 = 0x0C;
 const DEF_LIST: u32 = 0x14;
-const LIST_COUNT: u32 = 0x08;
 
 /// `NTweak::CBase::CBase(name)` (0x52f090) at `at`: the base's vtable (0x72e444), its name, and a zero word. The
 /// entity's state and the def are bases.
@@ -135,17 +128,6 @@ pub fn construct_entity_def(mem: &mut Mem, at: u32, name: u32) -> u32 {
     at
 }
 
-/// `E43EntityDef::~E43EntityDef` (0x51a560) at `at`: the def's vtable, the release, then the base's vtable and a
-/// zero name.
-pub fn release_entity_def(mem: &mut Mem, at: u32, unlink: &mut impl Unlink) {
-    mem.set_u32(at, ENTITY_DEF_VTABLE);
-    if let Some(list) = def::release(mem.u32(at + DEF_LIST), at + DEF_LINK, unlink) {
-        mem.set_u32(list + LIST_COUNT, mem.u32(list + LIST_COUNT).wrapping_sub(1));
-    }
-    mem.set_u32(at, BASE_VTABLE);
-    mem.set_u32(at + 4, 0);
-}
-
 /// `CGround::CDef::CDef(name)` (0x51b990) at `at`: the base (`E43EntityDef`), the def's vtable, then the four
 /// tweak members (`GROUND_TWEAK_MEMBERS`), each two vtable words and two zero words.
 pub fn construct_ground_def(mem: &mut Mem, at: u32, name: u32) {
@@ -158,16 +140,6 @@ pub fn construct_ground_def(mem: &mut Mem, at: u32, name: u32) {
         mem.set_u32(at + off + 8, 0);
         mem.set_u32(at + off + 0xC, 0);
     }
-}
-
-/// `CGround::CDef::New9` (0x51baa0, `GroundDefNew9`): a def from `heap`, constructed on `name`. Returns it, or 0 when
-/// the allocation fails.
-pub fn ground_def_new(mem: &mut Mem, name: u32, heap: &mut impl Heap) -> u32 {
-    let at = heap.allocate(GROUND_DEF_SIZE);
-    if at != 0 {
-        construct_ground_def(mem, at, name);
-    }
-    at
 }
 
 /// `CHingedRigidBody::CDef`'s size (the block its factory allocates) and vtable (0x73d1ac).

@@ -2,13 +2,11 @@
 
 use super::frame::EntityFrame;
 use super::ground::Contact;
-use super::hinge_frame_walks::FrameWalkInput;
 use super::hinge_limits::{HingeState, LimitSpring, RotationBlock};
 use super::hinge_offset::OffsetInput;
 use super::hinge_pivot::{Pivot, PivotInput};
 use super::hinge_pose::{PoseHandles, PoseState};
 use super::hinge_refresh::{RefreshHandles, RefreshState};
-use super::hinge_signals::SignalInput;
 use super::hinge_slip::SlipInput;
 use super::hinge_solve::{EntryTerms, SolveTerms};
 use super::hinge_stops::Limits;
@@ -54,17 +52,10 @@ pub trait HingeStore: Raw {
     fn hinge_linked(&self, this: u32) -> bool;
     fn hinge_owned(&self, this: u32) -> bool;
 
-    /// The definition's limit block `idx` (any index), and the two limits of the body at `this`.
-    fn load_hinge_limit(&self, def: u32, idx: u32) -> LimitSpring;
     fn load_hinge_limits(&self, def: u32) -> [LimitSpring; 2];
     fn load_hinge_state(&self, this: u32) -> HingeState;
-    /// The limit block `idx` of the body's definition, and the body's limit state word `idx` (any index).
-    fn body_limit(&self, this: u32, idx: u32) -> LimitSpring;
     fn body_limits(&self, this: u32) -> [LimitSpring; 2];
-    fn limit_position(&self, this: u32, idx: u32) -> f32;
-    fn store_limit_position(&mut self, this: u32, idx: u32, value: f32);
     fn store_limit_positions(&mut self, this: u32, values: [f32; 2]);
-    fn angle_rate(&self, this: u32) -> (f32, f32);
     fn hinge_angle(&self, this: u32) -> f32;
     fn store_rotation_block(&mut self, this: u32, block: &RotationBlock);
 
@@ -76,11 +67,9 @@ pub trait HingeStore: Raw {
     fn store_pivot(&mut self, this: u32, pivot: &Pivot);
     /// The definition's settle vector when its gate is set, else 0.
     fn settle_axis(&self, this: u32) -> u32;
-    fn signal_input(&self, this: u32) -> SignalInput;
     fn solve_entry_terms(&self, this: u32) -> EntryTerms;
     fn solve_terms(&self, this: u32) -> SolveTerms;
     fn store_solved(&mut self, this: u32, value: f32);
-    fn frame_walk_input(&self, this: u32) -> Option<FrameWalkInput>;
     fn offset_input(&self, this: u32) -> OffsetInput;
     fn hinge_refresh_state(&self, this: u32) -> RefreshState;
     fn store_hinge_refresh_state(&mut self, this: u32, state: &RefreshState);
@@ -124,8 +113,6 @@ pub trait EntityStore: HingeStore {
 
     /// The collision systems of the ground probe and of the entity collisions.
     fn probe_host(&self) -> u32;
-    /// The host's 13 floats at `at`.
-    fn probe_output(&self, at: u32) -> [f32; 13];
     /// The record the ground probe fills on a hit, after the vector copy: the second vector, the point, two cleared words,
     /// the depth and the owner.
     fn store_probe_contact(&mut self, record: u32, contact: &Contact);

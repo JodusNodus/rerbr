@@ -7,8 +7,8 @@ use super::contacts::{self, HALF, HOOK, RING_TAIL};
 use super::solid_ctor::SOLID_STATE;
 use super::HeldSolid;
 use super::{
-    Body, Def, ParentFrame, Vec4, ANGULAR_VELOCITY, CONTACT_LIST_FLAG, DEFINITION, DEF_INVERSE_MASS, DEF_VERY_SOFT,
-    ENTITY_FLAGS, LINEAR_VELOCITY, POSITION, SCRATCH_ACCUM, SCRATCH_SCALE, START_ORIENTATION, START_POSITION,
+    Body, Def, Vec4, ANGULAR_VELOCITY, CONTACT_LIST_FLAG, DEFINITION, DEF_INVERSE_MASS, DEF_VERY_SOFT, ENTITY_FLAGS,
+    LINEAR_VELOCITY, POSITION, SCRATCH_ACCUM, SCRATCH_SCALE, START_ORIENTATION, START_POSITION,
 };
 use crate::math::quat::Quat;
 use crate::math::vec::Vec3;
@@ -136,10 +136,6 @@ impl<W: SolidWords> RigidStore for W {
 
     fn definition(&self, this: u32) -> Def {
         Def::load(self.mem(), self.u32(this + DEFINITION))
-    }
-
-    fn parent_frame(&self, parent: u32) -> ParentFrame {
-        ParentFrame::load(self.mem(), parent)
     }
 
     fn def_very_soft(&self, this: u32) -> bool {

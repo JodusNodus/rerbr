@@ -320,10 +320,6 @@ impl<S: CoreFields> CoreStore for S {
         self.u32(conn + 4)
     }
 
-    fn conn_owner(&self, conn: u32) -> u32 {
-        self.u32(conn + 0x10)
-    }
-
     fn signal_count(&self, count_at: u32) -> u32 {
         self.u32(count_at)
     }

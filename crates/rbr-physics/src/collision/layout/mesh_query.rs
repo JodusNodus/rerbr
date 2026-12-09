@@ -8,7 +8,7 @@ use super::vec_ops::vec4_copy_from;
 use crate::collision::contact_solver::MaterialPair;
 use crate::collision::overlap::SatBox;
 use crate::collision::store::CollisionStore;
-use crate::collision::triangle::{MeshHit, PointTriangle, RayTriangleResult, SegmentTriangle};
+use crate::collision::triangle::{PointTriangle, RayTriangleResult};
 
 pub use crate::collision::mesh::{
     box_sat_overlap, face_query, mesh_ray_query, mesh_ray_worklist, mesh_test, node_walk, point_triangle,
@@ -62,23 +62,6 @@ pub fn store_ray_triangle_result<S: CollisionStore>(store: &mut S, at: u32, resu
     }
 }
 
-/// Stores the segment/triangle record's fields: the normal (+0), `t` (+0x14), `u` (+0x18) and `v` (+0x1c). A miss
-/// leaves the fields it never reached untouched.
-pub fn store_segment_triangle<S: CollisionStore>(store: &mut S, at: u32, result: &SegmentTriangle) {
-    if let Some(normal) = result.normal {
-        store.store_vec3(at, normal);
-    }
-    if let Some(t) = result.t {
-        store.set_f32(at + 0x14, t);
-    }
-    if let Some(u) = result.u {
-        store.set_f32(at + 0x18, u);
-    }
-    if let Some(v) = result.v {
-        store.set_f32(at + 0x1c, v);
-    }
-}
-
 /// Stores the point/triangle result's fields: the normal (+0xc), `t` (+0x24) and `u` (+0x28), and on a hit 1.0
 /// (+0x20) and the foot (+0).
 pub fn store_point_triangle<S: CollisionStore>(store: &mut S, at: u32, result: &PointTriangle) {
@@ -126,20 +109,6 @@ pub fn mesh_vertices(mem: &Mem, object: u32) -> u32 {
 /// Mesh tag `index` (+0xb0 + 4 * index).
 pub fn mesh_tag(mem: &Mem, object: u32, index: usize) -> u32 {
     mem.u32(object + 0xb0 + index as u32 * 4)
-}
-
-/// Stores the four tags of a mesh hit at `at`.
-pub fn store_mesh_hit_tags(mem: &mut Mem, at: u32, hit: &MeshHit) {
-    for (index, tag) in hit.tags.iter().enumerate() {
-        mem.set_u32(at + index as u32 * 4, *tag);
-    }
-}
-
-/// Zeroes the 0x804-byte collision mesh scratch block at `object` (E38_004FAD10, 0x4fad10).
-pub fn store_zero_mesh_scratch(mem: &mut Mem, object: u32) {
-    for offset in (0..0x804).step_by(4) {
-        mem.set_u32(object + offset, 0);
-    }
 }
 
 /// CCollisionMeshOpen::CopyBounds (0x4fb070), thiscall on the mesh with `(a, b)`: its lower bound (+0x70) is copied to

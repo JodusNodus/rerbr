@@ -103,8 +103,6 @@ pub trait CoreStore: Raw {
     fn list_head(&self, list: u32) -> u32;
     /// The next link of a connection.
     fn link_next(&self, conn: u32) -> u32;
-    /// The owner of a connection (the callback it notifies).
-    fn conn_owner(&self, conn: u32) -> u32;
     /// The slot count the count pointer points at.
     fn signal_count(&self, count_at: u32) -> u32;
     /// The signal manager's body event and state signals.

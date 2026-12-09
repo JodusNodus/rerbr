@@ -8,7 +8,7 @@ use super::fields::{
     SETUP_PLATFORM_HEIGHT, SETUP_PLATFORM_HEIGHT_HEADER, SETUP_STEERING_ROD_LENGTH, SETUP_STEERING_ROD_LENGTH_HEADER,
     SETUP_TOP_MOUNT, SETUP_TOP_MOUNT_POSITION, STATE, STRUT, TYRE_SCRATCH,
 };
-use super::host::{BlendCalls, EmbeddedCalls, EmitCalls, SubBlockInit};
+use super::host::{BlendCalls, EmbeddedCalls, SubBlockInit};
 use super::probe::WheelTuning;
 use super::refresh_pose::{DEF_STEERING_ROD_LENGTH, DEF_STRUT_DIM_Z};
 use super::store::WheelStore;
@@ -179,51 +179,4 @@ pub fn table_lerp_pair<S: WheelStore>(
 pub fn refresh_solid(host: &mut impl EmbeddedCalls, this: u32) -> Result<u32, HostUnavailable> {
     host.base_refresh(this)?;
     host.state_rotation(this + STATE)
-}
-
-/// `CMultiSignal1<CSigTireParticles>` of `E51MultiTire::Emit` (0x53d0d0): the guard word, the count pointer, the slots
-/// (16 bytes each, from +8, one per count) and the overflow list head at +0x208. The template layout is the physics
-/// core's signal layout (`physics_core::layout::signal_emit`).
-const TIRE_GUARD: u32 = 0x0;
-const TIRE_COUNT: u32 = 0x4;
-const TIRE_SLOTS: u32 = 0x8;
-const TIRE_OVERFLOW: u32 = 0x208;
-/// A signal has 32 slots; the count's limit.
-const TIRE_SLOT_LIMIT: u32 = 0x20;
-/// A connection's `Invoke` is vtable slot 1 (+4); its list link is at +4.
-const INVOKE_SLOT: u32 = 4;
-const CONN_NEXT: u32 = 4;
-
-/// `E51MultiTire::Emit` (0x53d0d0, thiscall, `ret 4`): `sig` goes to each connection of the overflow list, then of the
-/// slot the count selects. A null count pointer returns silently. A set guard logs and returns. An out-of-range count logs
-/// and returns with the guard still set. The original's log calls leave their five arguments on the stack, so they do not
-/// return into the emit; the port stops after each log for the same reason.
-pub fn tire_emit<S: WheelStore>(mem: &mut S, host: &mut impl EmitCalls, this: u32, sig: u32) {
-    let count_at = mem.u32(this + TIRE_COUNT);
-    if count_at == 0 {
-        return;
-    }
-    if mem.u32(this + TIRE_GUARD) != 0 {
-        host.log_recursive();
-        return;
-    }
-    mem.set_u32(this + TIRE_GUARD, 1);
-    let count = mem.u32(count_at);
-    if count >= TIRE_SLOT_LIMIT {
-        host.log_range(count);
-        return;
-    }
-    let slot = this + TIRE_SLOTS + 16 * count;
-    let overflow = this + TIRE_OVERFLOW;
-    if mem.u32(slot) != 0 || mem.u32(overflow) != 0 {
-        for head in [overflow, slot] {
-            let mut conn = mem.u32(head);
-            while conn != 0 {
-                let target = mem.u32(mem.u32(conn) + INVOKE_SLOT);
-                host.invoke(target, conn, sig);
-                conn = mem.u32(conn + CONN_NEXT);
-            }
-        }
-    }
-    mem.set_u32(this + TIRE_GUARD, 0);
 }

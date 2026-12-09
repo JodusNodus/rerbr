@@ -16,13 +16,11 @@ mod typed;
 mod wheel_calls;
 
 pub use copy_and_emit::{
-    apply_setup, blend_tags, pick_sector, refresh_solid, surface_classes, table_lerp_pair, tire_emit, DefCopyCalls,
-    Ported,
+    apply_setup, blend_tags, pick_sector, refresh_solid, surface_classes, table_lerp_pair, DefCopyCalls, Ported,
 };
 pub use ctors::{
-    clear_scratch, construct_options, damage_zero, def_ctor, definition_dictionary, definition_name, finish, new_def,
-    new_wheel, refresh_travel, scratch_ctor, select_top_mount, setup_ctor, setup_dictionary, setup_options_dictionary,
-    state_ctor, tyre_tail_setup, wheel_ctor, FinishCalls, WHEEL_SIZE,
+    clear_scratch, construct_options, damage_zero, def_ctor, finish, new_def, new_wheel, refresh_travel, scratch_ctor,
+    select_top_mount, setup_ctor, state_ctor, tyre_tail_setup, wheel_ctor, FinishCalls, WHEEL_SIZE,
 };
 pub use def::WheelDef;
 pub use fields::{
@@ -70,6 +68,5 @@ pub use telemetry::{wheel_strut, WheelStrut};
 pub use typed::{slot, CarWheels, Slot, Wheel, WheelView};
 pub use wheel_calls::{
     apply_hub_torque, car_frames, carcass_edges, clear_and_forward, deform_top_mount, edge_force, edge_forces,
-    edge_residue, forward_to_car_and_clear, pick_contact, spin_cross, steering_walk, transform_and_copy,
-    update_ray_block, update_strut, wobble_axle,
+    forward_to_car_and_clear, pick_contact, spin_cross, steering_walk, update_ray_block, update_strut, wobble_axle,
 };

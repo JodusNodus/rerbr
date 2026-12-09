@@ -77,12 +77,6 @@ pub fn reset_damage<S: CarStore>(calls: &mut impl ResetDamageCalls<S>, mem: &mut
     }
 }
 
-/// The calls `material_name` makes out of the handler: the material lookup (the test answers it from the records).
-pub trait MaterialNameCalls {
-    /// The address of the material's entry in the manager's material table.
-    fn material_entry(&mut self, table: u32, id: u32) -> u32;
-}
-
 /// Copies the damage state from `src` into the handler: eight groups of eight (a zone word, then a float, each pair in
 /// turn), then the tail, as one flat sequence in that order (the source is read before its word is written).
 pub fn copy_from<S: CarStore>(mem: &mut S, handler: u32, src: u32) {

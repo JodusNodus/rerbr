@@ -12,34 +12,18 @@ pub trait CreateHost: Heap + PhysicsDefHost {
     /// The def's slot 2 (0x52f0c0), the `StepForward` the original casts the def to. It initialises the def's
     /// sub-objects, so the caller runs it.
     fn step_forward(&mut self, mem: &mut Mem, def: u32, arg: u32);
-    /// `E45_PhysUnk34` (0x523a20) on the def; returns its result.
-    fn def_result(&mut self, mem: &mut Mem, def: u32) -> u32;
 }
 
 /// The calls `E46_InitPhysics` makes into the script reader (`NTweak`), which the caller runs.
 pub trait TokenHost {
-    /// `NTweak::StripComments` (0x52eba0): blanks the comments of `script`.
-    fn strip_comments(&mut self, mem: &mut Mem, script: u32);
     /// `NTweak::CTokenCursor::Tokenize` (0x52ec80) on the cursor at `cursor`, over `script`.
     fn tokenize(&mut self, mem: &mut Mem, cursor: u32, script: u32);
-    /// `NTweak::CTokenCursor::FreeTokens` (0x52ee10) on the cursor at `cursor`.
-    fn free_tokens(&mut self, mem: &mut Mem, cursor: u32);
 }
 
 /// The calls `E46_AppInit` makes into other subsystems, which the caller runs.
 pub trait AppHost {
-    /// `CBrakeWallManager::ClearWall` (0x4e40d0) on the wall manager at `wall_manager`.
-    fn clear_walls(&mut self, mem: &mut Mem, wall_manager: u32);
-    /// `E38_004FAD10` (0x4fad10) with the value of the collision global.
-    fn collision_clear(&mut self, mem: &mut Mem, value: u32);
-    /// `E39WaterTable::Reset` (0x4ffba0) on the water table at `table`.
-    fn water_reset(&mut self, mem: &mut Mem, table: u32);
     /// `E09Vec4::Clear` (0x465d80) on the vector at `at`.
     fn vec4_clear(&mut self, mem: &mut Mem, at: u32);
-    /// `NTweak::InitTokenScratch` (0x52eb20).
-    fn init_token_scratch(&mut self, mem: &mut Mem);
-    /// `E37SigInit800` (0x4fa800), the last call (a tail call in the original).
-    fn sig_init(&mut self, mem: &mut Mem);
 }
 
 /// The calls `E43HostRel::WallRel` makes into other code, which the caller runs.

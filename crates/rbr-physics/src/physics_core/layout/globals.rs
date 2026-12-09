@@ -3,11 +3,9 @@
 
 use super::physics_ctor::PHYSICS_GLOBAL_AT;
 use crate::mem::Mem;
-use crate::stage::layout::COLLISION_SYSTEM;
 
 /// The subsystem globals `E46_AppInit` reads: the wall manager, the collision def and the water table.
 pub const WALL_MANAGER_GLOBAL: u32 = 0x007c_63c8;
-pub(crate) const COLLISION_GLOBAL: u32 = 0x007c_7464;
 /// `g_8ef7e0`: the zero vector. An `E09Vec4` that `E46_AppInit` clears and nothing writes again (the original only
 /// passes its address). Every collision event gets it as `CCollisionEvent::InitFull`'s fourth argument
 /// (`E33MakeEvent`'s seventh): `InitFull` copies it to the event's +0xd0 and runs it through the body transform
@@ -17,29 +15,13 @@ pub const ZERO_VEC4: u32 = 0x008e_f7e0;
 pub(crate) const SIGNAL_MANAGER: u32 = 0x0089_3600;
 /// The replay manager (`g_e19Ptr893634`), the telemetry receiver of the contact loop.
 pub const TELEMETRY_GLOBAL: u32 = 0x0089_3634;
-/// The callbacks `E46_AppInit` publishes: `E46_InitPhysics` and `E46_Shutdown`.
-const INIT_CALLBACK_AT: u32 = 0x0165_a348;
-const SHUTDOWN_CALLBACK_AT: u32 = 0x0165_a3ac;
 
 pub fn wall_manager(mem: &Mem) -> u32 {
     mem.u32(WALL_MANAGER_GLOBAL)
 }
 
-pub fn collision_global(mem: &Mem) -> u32 {
-    mem.u32(COLLISION_GLOBAL)
-}
-
-pub fn water_table(mem: &Mem) -> u32 {
-    mem.u32(COLLISION_SYSTEM)
-}
-
 pub fn signal_manager(mem: &Mem) -> u32 {
     mem.u32(SIGNAL_MANAGER)
-}
-
-pub fn set_app_callbacks(mem: &mut Mem, init: u32, shutdown: u32) {
-    mem.set_u32(INIT_CALLBACK_AT, init);
-    mem.set_u32(SHUTDOWN_CALLBACK_AT, shutdown);
 }
 
 /// A registrar node linked into the signal manager by `E46_AppInit`: the node, the manager's list head (its tail is at
@@ -58,25 +40,6 @@ pub const REGISTRARS: [Registrar; 2] = [
     Registrar { node: 0x0165_a338, head: 0x2e00, prev: 0x0165_a340, zero: 0x0165_a33c, list: 0x0165_a344 },
     Registrar { node: 0x0165_a39c, head: 0x3660, prev: 0x0165_a3a4, zero: 0x0165_a3a0, list: 0x0165_a3a8 },
 ];
-
-/// Appends `r.node` to the signal manager's list at `mgr + r.head`: the previous tail goes to `r.prev`, `r.zero` is
-/// cleared, the old tail (or the head) points at the node, the tail becomes the node, `r.list` is the head's address,
-/// and the count goes up by one.
-pub fn link_registrar(mem: &mut Mem, mgr: u32, r: &Registrar) {
-    let head = mgr + r.head;
-    let prev = mem.u32(head + 4);
-    mem.set_u32(r.prev, prev);
-    mem.set_u32(r.zero, 0);
-    if prev == 0 {
-        mem.set_u32(head, r.node);
-    } else {
-        mem.set_u32(prev + 4, r.node);
-    }
-    mem.set_u32(head + 4, r.node);
-    mem.set_u32(r.list, head);
-    let count = mem.u32(head + 8);
-    mem.set_u32(head + 8, count.wrapping_add(1));
-}
 
 /// The target of a wall relay (`E43HostRel` +0x18): the list whose count the release lowers.
 pub fn relay_target(mem: &Mem, relay: u32) -> u32 {

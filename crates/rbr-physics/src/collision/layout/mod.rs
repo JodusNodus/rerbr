@@ -39,8 +39,8 @@ pub use crate::collision::solver_pass::{
 pub(in crate::collision) use body::BODY_GRID;
 pub use body::{
     aabb_pretest, body_grid_active, body_has_grid, box_edge_hit_frame, box_edge_hit_sp, clear_grid, ctor,
-    grid_edge_count, grid_hit_args, record_edge_hits_frame, reset_body, reset_bounds, select_grid, state_ctor,
-    store_box_edge_hit, store_grid_hit, take_grid_flags, vtable_slot, Body, CtorHost, IDENTITY_WORKER_SLOT,
+    grid_edge_count, grid_hit_args, record_edge_hits_frame, reset_body, reset_bounds, state_ctor, store_box_edge_hit,
+    store_grid_hit, take_grid_flags, vtable_slot, Body, CtorHost, IDENTITY_WORKER_SLOT,
 };
 pub use body_contacts::{grid_contacts, grid_walk_frame, pair_contacts, pair_walk_frame};
 pub use cell_grid::{cell_grid_ctor, cell_link_at, move_to_cell, unlink, CellGrid, Link};
@@ -53,7 +53,7 @@ pub use col_grids::{
 pub(in crate::collision) use entry_box::{obb_input_extents, sphere_input_radius};
 pub use entry_box::{shape_axis, shape_extent, EntryBox, EntryContact};
 pub use events::{
-    apply_event_impulse, init_full, make_event_at, make_event_frame, make_event_payload, make_event_tail, prefill_pool,
+    apply_event_impulse, init_full, make_event_at, make_event_frame, make_event_payload, prefill_pool,
     query_event_bodies, relative_point_velocity, store_payload, EventBodyHost, EVENT_SIZE,
 };
 pub use events::{event_impulse_frame, point_velocity_frame};
@@ -61,15 +61,13 @@ pub(in crate::collision) use events::{event_query_frame, init_event_sp, EventQue
 pub use grid_edges::{
     copy_grid, edge_edge_bounds, edge_edge_face, edge_edge_face_count, edge_edge_face_is_valid, edge_edge_hit_word,
     edge_edge_sample_bytes, edge_edge_sample_dimensions, edge_edge_sample_indices, edge_edge_vertex_samples,
-    edge_edge_vertices, edge_normal, edge_pair, grid_add_edge, grid_row_walk, signed_volume_at, store_edge_edge_hit,
-    store_edge_edge_sample_bytes,
+    edge_edge_vertices, edge_pair, grid_add_edge, store_edge_edge_hit, store_edge_edge_sample_bytes,
 };
 pub use mesh_query::{
     box_sat_overlap, face_query, load_material_pair, load_sat_box, material_manager, mesh_copy_bounds, mesh_ray_query,
     mesh_ray_worklist, mesh_tag, mesh_test, mesh_vertices, node_walk, point_triangle, query_box_faces, ray_clear,
-    ray_seeds, ray_triangle, seg_test, segment_query, segment_sweep, segment_test, store_mesh_hit_tags,
-    store_point_triangle, store_ray_triangle_result, store_segment_triangle, store_zero_mesh_scratch, system_frame,
-    world_axes_overlap, SystemFrame,
+    ray_seeds, ray_triangle, seg_test, segment_query, segment_sweep, segment_test, store_point_triangle,
+    store_ray_triangle_result, system_frame, world_axes_overlap, SystemFrame,
 };
 pub(in crate::collision) use mesh_query::{sweep_scratch, SweepScratch};
 pub use solver::{contact_row_frame, ctor_solver, solve_event_frame, SolveEventFrame};
@@ -77,11 +75,7 @@ pub use typed::{
     CarCollision, CollisionImage, CollisionTyped, CollisionView, ContactCountObj, ContactRowObj, ContactRows,
     GridHitsObj, OffsetCountObj, OffsetRowObj, RowsHeadObj, Touched,
 };
-pub use vec_ops::{
-    bounds_union, scaled, stale_lane, vec16_max, vec16_min, vec3_add, vec3_add_stale, vec3_add_sub, vec3_cross,
-    vec3_cross_dot, vec3_dot, vec3_normalize, vec3_scale, vec3_sub, vec3_sub_dot, vec4_copy_from, vec4_normalize,
-    vec4_sub_stale, Vec4Pair,
-};
+pub use vec_ops::{bounds_union, scaled, vec3_add_stale, vec4_copy_from, vec4_normalize, vec4_sub_stale, Vec4Pair};
 pub(in crate::collision) use walls::probe_hits;
 pub use walls::{brake_wall_contact, query_wall_box, wall_box_frame, wall_probe, wall_raycast, wall_segment_hit};
 pub use walls::{wall_ends_frame, WallBoxFrame};

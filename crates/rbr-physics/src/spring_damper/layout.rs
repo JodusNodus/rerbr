@@ -18,10 +18,6 @@ const CONTROLLER_VTABLE: u32 = 0x0074_01e8; // 0x52df20
 const SCRATCH_VTABLE: u32 = 0x0074_01dc; // 0x52df20
 const BASE_SECOND_VTABLE: u32 = 0x0074_0174;
 
-const SETUP_OPTIONS_DICTIONARY: u32 = 0x0165_f16c; // 0x52d710
-const DEFINITION_DICTIONARY: u32 = 0x0165_f180; // 0x52d730
-const SETUP_DICTIONARY: u32 = 0x0165_f158; // 0x52d9e0
-
 crate::object! {
     /// `CSpringDamper` (the controller; the wheel's strut at `wheel+0xec4`). The size is the end of the last known
     /// field.
@@ -122,21 +118,6 @@ const OWNER_WHEEL_INDEX: u32 = 0xeb4;
 /// constructor and is not copied by setup apply.
 fn real_value(mem: &Mem, at: u32) -> RealValue {
     RealValue { label: mem.u32(at), dirty: mem.u32(at + 8), value: mem.f32(at + 12) }
-}
-
-/// CSetupOptions::Unk1C returns the setup-options dictionary. 0x52d710.
-pub fn setup_options_dictionary() -> u32 {
-    SETUP_OPTIONS_DICTIONARY
-}
-
-/// CDef::Unk20 returns the definition dictionary. 0x52d730.
-pub fn definition_dictionary() -> u32 {
-    DEFINITION_DICTIONARY
-}
-
-/// CSetup::Unk20 returns the setup dictionary. 0x52d9e0.
-pub fn setup_dictionary() -> u32 {
-    SETUP_DICTIONARY
 }
 
 /// Initializes the complete CDef object, including NTweak headers. 0x52d750.

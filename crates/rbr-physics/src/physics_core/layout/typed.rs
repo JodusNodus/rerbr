@@ -208,11 +208,6 @@ impl Core {
     }
 }
 
-/// The tabled objects of the physics core in `mem` (the physics object the global points at, its state, the globals).
-pub fn core_objects(mem: &Mem) -> Vec<Tabled> {
-    Core::lift(mem).tabled()
-}
-
 /// The core's store over the held typed state: the held objects' fields typed, any other object's on the image (the
 /// per-call path), the held solids' words typed ([`SolidWords`]), and the image for the rest.
 pub struct CoreView<'a> {

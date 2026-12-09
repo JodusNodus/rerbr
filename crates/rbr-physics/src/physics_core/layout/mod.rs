@@ -44,15 +44,14 @@ pub use detector_calls::{
 };
 pub(crate) use globals::SIGNAL_MANAGER;
 pub use globals::{
-    cell_grid, collision_global, def_debug_flags, def_flags, entity_list, link_registrar, physics, physics_global,
-    relay_link, relay_target, release_target, set_app_callbacks, set_cell_grid, signal_manager, state_of, wall_manager,
-    water_table, Registrar, CELL_GRID_GLOBAL, PHYSICS_GLOBAL, REGISTRARS, TELEMETRY_GLOBAL, WALL_MANAGER_GLOBAL,
-    ZERO_VEC4,
+    cell_grid, def_debug_flags, def_flags, entity_list, physics, physics_global, relay_link, relay_target,
+    release_target, set_cell_grid, signal_manager, state_of, wall_manager, Registrar, CELL_GRID_GLOBAL, PHYSICS_GLOBAL,
+    REGISTRARS, TELEMETRY_GLOBAL, WALL_MANAGER_GLOBAL, ZERO_VEC4,
 };
 pub use lists::{
-    conn_owner, copy_vec4, emit_traps, f32, link_next, list_head, mounted_state, push_item, register_entity, set_f32,
-    set_mounted_state, set_signal_guard, set_word, signal_count_at, signal_guard, signal_overflow, signal_slot,
-    table_word, unlink_item, unlink_with_eax, vtable_target, word, ListTest,
+    copy_vec4, f32, link_next, list_head, mounted_state, push_item, register_entity, set_f32, set_mounted_state,
+    set_signal_guard, set_word, signal_count_at, signal_guard, signal_overflow, signal_slot, table_word, unlink_item,
+    unlink_with_eax, vtable_target, word, ListTest,
 };
 pub use mounted_calls::{mounted_position_step, mounted_pull, MountedPullHost, MountedStepHost};
 pub use notify::{
@@ -61,20 +60,19 @@ pub use notify::{
 };
 pub use passenger_step::{passenger_pull, passenger_step};
 pub use physics_ctor::{
-    byte, clear_scratch_block, construct_material_manager, def_global, set_create_result, set_def_global,
-    set_physics_global, set_physics_hook, set_physics_pointers, set_physics_tail, set_scratch_vtable, store_material,
-    store_physics_def, store_physics_front, store_solver_def, store_state, Ported, CONN_AT,
+    byte, clear_scratch_block, construct_material_manager, def_global, set_def_global, set_physics_global,
+    set_physics_hook, set_physics_pointers, set_physics_tail, set_scratch_vtable, store_material, store_physics_def,
+    store_physics_front, store_solver_def, store_state, Ported, CONN_AT,
 };
 pub use prof_calls::{prof_chan_enter, prof_enter, prof_exit, store_frequency};
-pub use signal_emit::{emit, notify_owner, OwnerHost, SignalHost};
+pub use signal_emit::{emit, SignalHost};
 pub use step_forward::{
     seed_body_pass_edi, seed_penetration_entry, seed_penetration_exit, seed_step_forward_entry, step_forward,
     step_scratch_events, virtual_target, StepStack, END_STEP_SLOT, INIT_PASS_SLOT, POST_BODIES_SLOT, POST_CONTACT_SLOT,
     PRE_STEP_SLOT, SOLVER_POST_SLOT,
 };
-pub use typed::{core_objects, Core, CoreFields, CoreState, CoreView};
+pub use typed::{Core, CoreFields, CoreState, CoreView};
 pub use vectors::{
-    accumulate_forces, end_step_word, floats, force_accum, force_scale, inverse_mass, mat, mat_mul, mat_scale_rows,
-    point_velocity_at, set_force_accum, set_table_index, set_vec3s, set_vec4s, table_index_hint, takes_part_word,
-    vec3s, vec4s, vec_add, AccumHost,
+    accumulate_forces, end_step_word, floats, force_scale, inverse_mass, mat, mat_mul, mat_scale_rows,
+    point_velocity_at, set_vec3s, set_vec4s, takes_part_word, vec3s, vec4s, vec_add, AccumHost,
 };

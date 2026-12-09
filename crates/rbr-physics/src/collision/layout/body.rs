@@ -3,7 +3,7 @@
 
 use crate::mem::Mem;
 
-use super::body_hosts::{BodyResetHost, GridSelectHost};
+use super::body_hosts::BodyResetHost;
 use super::body_slots;
 use super::state::{
     StateHost, BODY_SCRATCH_VTABLE, BODY_STATE_VTABLE, REAL_NAME, REAL_VTABLE, STATE_OWNER, STATE_REAL,
@@ -131,14 +131,6 @@ pub fn ctor(
 }
 
 pub use crate::collision::body::{aabb_pretest, body_grid_active, body_has_grid, clear_grid};
-
-/// CBody::Vf44 (0x4e1140) (name ours): selects the grid (host), stores it at +0x64, then runs CEntity's slot-17
-/// implementation (host).
-pub fn select_grid(host: &mut impl GridSelectHost, mem: &mut Mem, body: u32, object: u32) -> u32 {
-    let grid = host.select_table(object);
-    Body::new(body).set_grid(mem, grid);
-    host.select_entity_grid(body, object)
-}
 
 /// The frame of CBody::VfD8 (`body_slots::record_edge_hits`) below its entry stack pointer `esp`, 16-byte aligned: the
 /// two ray buffers (0x6b0 bytes each) and the payload, aux matrix and descriptors, all above the callees (the host

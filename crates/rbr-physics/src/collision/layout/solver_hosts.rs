@@ -27,11 +27,6 @@ pub trait CellQueryHost<S = Mem> {
     fn query_cells(&mut self, mem: &mut S, lo: u32, hi: u32, cells: u32);
 }
 
-/// The material lookup made by E38_004FB720 (0x4fb720): `Tag520940` (name ours) on the material manager.
-pub trait MaterialTagHost {
-    fn material_tag(&mut self, manager: u32, tag: u32) -> u32;
-}
-
 /// The due-event pass's wake of a body (0x4fca20): its two tests, then the wake when both are 0.
 pub trait WakeHost {
     /// Slot 0x80: whether the body takes part (`CSolid::E43Vf80`, its active word).

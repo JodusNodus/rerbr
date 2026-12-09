@@ -4,9 +4,9 @@
 use super::fields::{
     AXLE, BLOCK_CLAMP_A, BLOCK_CLAMP_B, BLOCK_DIFF, BLOCK_TAG_1, BLOCK_TAG_2, BLOCK_TOTAL, BLOCK_WEIGHT,
     CARCASS_EDGE_MINUS, CARCASS_EDGE_PLUS, CAR_FLAG_XFORM, CAR_FORCE, CAR_SCRATCH, CAR_SCRATCH_WORD, DEF_FLAGS,
-    DEF_PAIR_TAG, EDGE_ACROSS, FLAG_PAIR_TAG, HUB_POSITION, HUB_VELOCITY, ORIENTATION, PROBE_DIRECTION, RAY_DISTANCE,
-    RAY_EDGE_MINUS, RAY_EDGE_PLUS, RAY_NORMAL, RAY_VALID, STRUT, STRUT_INNER_BUMP_POS, STRUT_LENGTH,
-    STRUT_OUTER_BUMP_POS, STRUT_TWEAK, WORLD_AXLE, XFORM_CAR, XFORM_PAIRS,
+    DEF_PAIR_TAG, EDGE_ACROSS, FLAG_PAIR_TAG, HUB_VELOCITY, PROBE_DIRECTION, RAY_DISTANCE, RAY_EDGE_MINUS,
+    RAY_EDGE_PLUS, RAY_NORMAL, RAY_VALID, STRUT, STRUT_INNER_BUMP_POS, STRUT_LENGTH, STRUT_OUTER_BUMP_POS, STRUT_TWEAK,
+    WORLD_AXLE, XFORM_CAR, XFORM_PAIRS,
 };
 use super::host::{transform_call, CarSlotCalls, CarXform, SlotCalls, StrutCalls, WalkCalls};
 use super::store::WheelStore;
@@ -44,23 +44,6 @@ pub fn update_ray_block<S: WheelStore>(mem: &mut S, blk: u32, limit: f32, floor:
 
 // The edge functions: each runs one original function in its order. They read the inputs and store the results between
 // the host calls, as the asm does; the ports they call are pure. The tests and the binding call these.
-
-/// `Copy100` (0x5390d0): `x` is the car transform (`CCar::Xform6870`, `car_body::transform::compose_with_body`, on the
-/// car) of the tyre's centre, then the orientation is copied to `out`. The asm's test of `this+0xf0` (its address, never
-/// zero) always takes `this+0x100`.
-pub fn transform_and_copy<S: WheelStore>(
-    mem: &mut S,
-    this: u32,
-    x_at: u32,
-    out_at: u32,
-    car_transform: impl FnOnce(u32, Vec4) -> Vec4,
-) {
-    let tmp =
-        hub::tyre_centre(Vec4::load(mem, this + AXLE), mem.load_hub_offset(this), mem.solid_vec4(this + HUB_POSITION));
-    let x = car_transform(mem.load_car(this), tmp);
-    x.store(mem, x_at);
-    mem.solid_vec4(this + ORIENTATION).store(mem, out_at);
-}
 
 /// `Blend4` (0x539180): the carcass edges, `b` moved along the axle `a` by plus (`c`) and minus (`d`) half the tyre's
 /// `CarcassWidth`. `c` is stored before `a` and `b` are read again for `d`, as the asm does, so an overlap of `c` with an
@@ -190,14 +173,6 @@ pub fn forward_to_car_and_clear<S: WheelStore>(host: &mut impl CarSlotCalls, mem
     Vec4::default().store(mem, this + CAR_FORCE);
     Vec4::default().store(mem, this + CAR_SCRATCH);
     mem.set_u32(this + CAR_SCRATCH_WORD, 0);
-}
-
-/// Where `Unk94d0` reads its remainder's lane 3: this far below its aligned `ebp` (`(sp - 4) & !0xf`).
-const EDGE_RESIDUE: u32 = 0x14;
-
-/// The remainder's lane 3 `Unk94d0` entered at `sp` reads: a word of its frame it does not write.
-pub fn edge_residue<S: WheelStore>(mem: &S, sp: u32) -> f32 {
-    mem.f32(((sp - 4) & !0xF) - EDGE_RESIDUE)
 }
 
 /// `CWheel::Unk94d0` (0x5394d0, thiscall on the wheel; stack `block`, `v`, `acc` and two words it does not read; `ret

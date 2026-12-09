@@ -1,8 +1,5 @@
 //! The collision entry's memory (E36): its accessors and initializer, the collect's transforms and frame.
 
-/// E36Nop (0x4f2cd0): empty collision callback barrier.
-pub fn nop() {}
-
 pub use crate::collision::entry::{collect, CollectHost};
 
 /// The collect's transforms through the receiver the body's slot 12 answers: the compose (`ComposeA`, 0x51b4c0) for

@@ -7,20 +7,7 @@ use super::engine_objects::{EngineDef, EngineObjects, EngineOptions, EngineOwn, 
 use crate::engine_driveline::store::EngineStore;
 use crate::engine_driveline::{engine, sim};
 use crate::math::trig::one_minus_x87_cos;
-use crate::ntweak::construct_base;
-use crate::ntweak::layout::REAL_VTABLE;
-use crate::physics_core::layout::PHYSICS_GLOBAL;
 use crate::spring_damper::{self, WeightedValue};
-
-/// `E41Plain::InitRealLerp` (0x50f010, cdecl, one buffer argument): the buffer becomes a `CReal` holding the lerp
-/// `(b - a) * t + a` at +0xc. Its header is `NTweak::CBase(0)` (name 0, dirty 0) with the real vtable, not the
-/// `CReal` constructor's name. The three floats are the caller's frame words. Returns the buffer (eax).
-pub fn init_real_lerp<S: EngineStore>(mem: &mut S, buf: u32, a: f32, b: f32, t: f32) -> u32 {
-    construct_base(mem.mem_mut(), buf, 0);
-    mem.set_u32(buf, REAL_VTABLE);
-    mem.set_f32(buf + 0xc, (b - a) * t + a);
-    buf
-}
 
 /// `CEngine::SimEC40` (0x50ec40) at the exhaust row `i`, with the twelve words at `q` as its inputs.
 pub fn exhaust_blend_at<S: EngineStore>(mem: &S, this: u32, i: u32, q: u32) -> f64 {
@@ -78,18 +65,6 @@ pub fn coolant_temperature<S: EngineStore>(mem: &S, this: u32) -> f64 {
 /// rad/s) is above 40 (a NaN gives 0), else 0.
 pub fn engine_running<S: EngineStore>(mem: &S, this: u32) -> u32 {
     u32::from(mem.f32(mem.u32(this + 8) + 0x188) > 40.0)
-}
-
-/// `CEngine::SimE9A0` (0x50e9a0, thiscall): under the keeper's flag `0x80000` it runs three `DamperBiasSub`s (K to °C)
-/// whose results are popped, so nothing is written (named by use). Returns eax, which the asm leaves as the state pointer when the flag is
-/// set and as the world object's pointer (the global at `0x1659b70`) when it is not.
-pub fn discarded_temperatures<S: EngineStore>(mem: &S, this: u32) -> u32 {
-    let world = mem.u32(PHYSICS_GLOBAL);
-    if mem.u32(mem.u32(world + 0x24) + 0x160e0) & 0x8_0000 != 0 {
-        mem.u32(this + 8)
-    } else {
-        world
-    }
 }
 
 /// `CEngine::SimEE60` (0x50ee60, thiscall, x87 float): the boost pressure, the state's float at `+0x68` when the

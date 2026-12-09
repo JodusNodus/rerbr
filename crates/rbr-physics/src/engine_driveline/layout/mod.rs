@@ -34,31 +34,28 @@ pub use curve::{
     CurveRow, CurveState, CurveTables,
 };
 pub use drive_calls::{
-    clear_drive_lanes, clear_lanes, copy_row, distance_at, drive_gate, mat4_inverse_transposed, mat4_mul_vec4,
-    set_diff_lock, set_wheel_offset_and_bias, table_entry_field_at, transpose_into, wheel_prev_force, wheel_slip,
-    DRIVE_SCRATCH,
+    clear_drive_lanes, clear_lanes, distance_at, drive_gate, mat4_inverse_transposed, mat4_mul_vec4, set_diff_lock,
+    set_wheel_offset_and_bias, table_entry_field_at, wheel_prev_force, wheel_slip, DRIVE_SCRATCH,
 };
 pub use drive_def::{DriveDefinition, DRIVE_DEF_BYTES};
 pub use drive_line::{
-    block_size, entries_held, entry_at, forward_distance_at, last_distance, sample, spline_at, COUNT_AT, MAX_ENTRIES,
-    STRIDE,
+    block_size, entries_held, entry_at, last_distance, sample, spline_at, COUNT_AT, MAX_ENTRIES, STRIDE,
 };
 pub use drive_objects::{Drive, DriveDef, DriveObjects, DriveState, IntLane, Lane};
 pub use drive_typed::{
-    gear_request_at, wheel_at, with_drive, CarDrive, DriveImage, DriveObj, DriveRef, DriveStateObj, DriveTyped,
-    DriveView, WheelObj,
+    wheel_at, with_drive, CarDrive, DriveImage, DriveObj, DriveRef, DriveStateObj, DriveTyped, DriveView, WheelObj,
 };
 pub use engine_calls::{
-    abs_rpm_term, boost_pressure, compliance, coolant_temperature, discarded_temperatures, engine_running,
-    engine_state_speed, exhaust_blend_at, init_real_lerp, options_first_gate, pedal_cosine, rev_gate, set_cut_flags,
-    set_options, slot_roll, torque_curve, ROLL_TABLE,
+    abs_rpm_term, boost_pressure, compliance, coolant_temperature, engine_running, engine_state_speed,
+    exhaust_blend_at, options_first_gate, pedal_cosine, rev_gate, set_cut_flags, set_options, slot_roll, torque_curve,
+    ROLL_TABLE,
 };
 pub use engine_definition::{torque_cut, turbo, EngineDefinition, ENGINE_DEF_BYTES};
 pub use engine_figures::{engine_figures, EngineFigures};
 pub use engine_objects::{EngineDef, EngineObjects, EngineOptions, EngineOwn, EngineState, EngineTuning, LoadDef};
 pub use engine_sim::{
     crank_tick, engine_step, engine_torque, fuel_air_terms, heat_step, intake_entry_update, intake_state_reset,
-    misfire_roll, overheat_step, signal_update, smooth_damper, solve_damper, turbo_energy_step,
+    misfire_roll, overheat_step, smooth_damper, solve_damper, turbo_energy_step,
 };
 pub use engine_typed::{CarEngine, EngineImage, EngineObj, EngineStateObj, EngineTyped, EngineView};
 pub use present::{engine_noise, exhaust_words, ENGINE_SPEED_AT, NOISE_BYTES, STATE_FLOW_AT, STATE_NOISE_AT};

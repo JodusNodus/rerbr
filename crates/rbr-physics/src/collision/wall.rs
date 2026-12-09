@@ -67,43 +67,6 @@ pub fn query_box<S: CollisionStore>(store: &mut S, wall: u32, bounds: u32, colle
     query(store, wall, shape, collector)
 }
 
-/// Whether the wall has a leaf under the ten-unit box around the point's x/y.
-pub fn query_xy_box<S: CollisionStore>(store: &S, wall: u32, point: u32) -> u32 {
-    let [x, y] = store.f32s(point);
-    let shape = Shape::Box([x, y, 10.0, 10.0]);
-    let mut stack = [0u32; 257];
-    stack[1] = store.wall_root(wall);
-    let mut top = 1usize;
-    let mut found = false;
-
-    loop {
-        let node = stack[top];
-        let mut next = top - 1;
-        let (items, link) = store.wall_node(node);
-        if items == 0 {
-            if link != 0 {
-                let [first, second] = store.wall_children(link);
-                if child_hit(store, shape, first) {
-                    stack[top] = first;
-                    next = top;
-                }
-                if child_hit(store, shape, second) {
-                    stack[next + 1] = second;
-                    next += 1;
-                }
-            }
-        } else {
-            found = true;
-        }
-
-        if next == 0 {
-            break;
-        }
-        top = next;
-    }
-    u32::from(found)
-}
-
 /// Queries the wall with the corners' x/y box: each corner is fetched through the host frame, and the box of
 /// their `x` and `y` is queried against the wall's leaves unless it is too wide. Returns 1 when the query found
 /// any.

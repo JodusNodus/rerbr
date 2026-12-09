@@ -39,17 +39,6 @@ pub fn solid_filing_with(mem: &Mem, solid: u32, word: impl Fn(u32) -> u32) -> Re
     Ok((word(solid + VERY_SOFT) != 0, word(solid + ACTIVE) != 0, false))
 }
 
-/// The body event at `at` (0x50 bytes, `emit::BodyEvent`): the words at +0x8 and +0xc are not the event's (the
-/// original leaves them as its frame holds them).
-pub fn store_body_event(mem: &mut Mem, at: u32, event: &BodyEvent) {
-    mem.set_u32(at, event.kind);
-    mem.set_u32(at + 0x4, event.owner);
-    event.position.store(mem, at + 0x10);
-    event.orientation.store(mem, at + 0x20);
-    event.position_again.store(mem, at + 0x30);
-    event.orientation_again.store(mem, at + 0x40);
-}
-
 /// `CSolid::E43Vf90` (0x52bf30, slot 36) on the body at `this`: `sleep::wake_up`, the body's window start (slot 18),
 /// `CEntity::E43Vf90` and the body's wake event (`emit::emit_body_event` on a loaded body).
 pub fn solid_wake<S: RigidStore>(store: &mut S, host: &mut impl RestHost, this: u32) -> Result<(), HostUnavailable> {

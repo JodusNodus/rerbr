@@ -10,7 +10,6 @@ use crate::car_body::links::{Link, LinkRef, Links, List, ListRef};
 use crate::car_body::store::{CarStore, Cell};
 use crate::math::quat::Quat;
 use crate::math::vec::{Vec3, Vec4};
-use crate::math::Mat3;
 use crate::mem::Mem;
 use crate::physics_core::layout::typed::slot as core_slot;
 pub use crate::physics_core::layout::PHYSICS_GLOBAL as WORLD;
@@ -113,11 +112,6 @@ pub fn steer_target_rate_at(car: u32) -> u32 {
 /// The CReal of the steering torque sum (+0xad0; its value at +0xadc, see `steer_torque_sum`).
 pub fn steer_torque_sum_at(car: u32) -> u32 {
     car + 0xad0
-}
-
-/// The address of damper `i`'s CReal (`CCar::Damp66D0`): the cell at +0xa28 + 0x40 i, its CReal at +0x14.
-pub fn roll_bar_force_at(car: u32, i: u32) -> u32 {
-    car + 0xa28 + 0x40 * i + 0x14
 }
 
 /// `CCarLightSystem::Attach(flags)` (0x4f1e00) on the light system at `lights`: the flag block (`+0x14`) and its words
@@ -262,11 +256,6 @@ impl<S: CarFields> CarStore for S {
         self.set_field(car, slot::assistance_block, [0; 4]);
     }
 
-    /// Reads the matrix of `at` (nine words, row by row).
-    fn load_mat3(&self, at: u32) -> Mat3 {
-        std::array::from_fn(|r| std::array::from_fn(|c| f32::from_bits(self.word(at + 4 * (3 * r + c) as u32))))
-    }
-
     /// `CCar::Get30` (0x4e67f0): the word at `this + 0x30`, the entity's sort key.
     fn sort_key(&self, car: u32) -> u32 {
         self.u32(car + 0x30)
@@ -310,11 +299,6 @@ impl<S: CarFields> CarStore for S {
     /// The CReal at +0xad0: its value (+0xadc) is the steered wheels' torque sum (`AddADC`; `notes/ngp.md` "Force feedback").
     fn steer_torque_sum(&self, car: u32) -> Real {
         self.cell(car, Cell::SteerTorqueSum)
-    }
-
-    /// The CReal at `+0xa1c + 0x10 * (j + 4 * i)` (`CCar::SetA1C`). Meaning unknown.
-    fn roll_bar_cell(&self, car: u32, i: u32, j: u32) -> Real {
-        self.cell(car, Cell::RollBar(i, j))
     }
 
     /// The word at +0xb0c (`CCar::GetB0C`): the steering rack position (`notes/ngp.md` "Force feedback").
@@ -499,21 +483,6 @@ impl<S: CarFields> CarStore for S {
         self.words(car + 0x140)
     }
 
-    /// The E39 block (+0x620): its count word (+0x80) and scale (+0x8c) are the sensor payload's words 11 and 12.
-    fn sensor_block(&self, car: u32) -> u32 {
-        self.u32(car + 0x620)
-    }
-
-    /// The count word of the E39 block (`+0x80`, read as a signed integer by `Sample9800`).
-    fn sensor_count(&self, block: u32) -> u32 {
-        self.u32(block + 0x80)
-    }
-
-    /// The scale word of the E39 block (`+0x8c`, a float).
-    fn sensor_scale(&self, block: u32) -> f32 {
-        self.f32(block + 0x8c)
-    }
-
     /// The timer gap's arguments (`0x4a0290`): the keeper, which is the world's word at +0x40 (`ecx`), and the address of
     /// the timer's double, the card's +0x20 plus 0x20 (pushed).
     fn timer_gap_args(&self) -> (u32, u32) {
@@ -570,11 +539,6 @@ impl<S: CarFields> CarStore for S {
     /// Stores the wheel's index in the car's wheel list (+0xeb4).
     fn set_wheel_index(&mut self, wheel: u32, i: u32) {
         self.set_u32(wheel + 0xEB4, i);
-    }
-
-    /// The direction input of a wheel: the vector at +0x9e0 (lanes 0 to 2; `GetDir` sums them).
-    fn wheel_direction(&self, wheel: u32) -> Vec3 {
-        Vec3::load(self, wheel + 0x9E0)
     }
 
     /// The grid object the car pushes its edge to (`CCar` +0x64, an `E37GridOps`); zero when there is none.

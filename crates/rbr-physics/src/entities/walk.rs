@@ -248,6 +248,4 @@ pub trait FactoryTable {
     fn find(&mut self, name: u32) -> Option<u32>;
     /// Advances the token cursor at `cursor` if it is set.
     fn advance(&mut self, cursor: u32);
-    /// Appends `index` to the list of the walker `owner`.
-    fn append_index(&mut self, owner: u32, index: u32);
 }

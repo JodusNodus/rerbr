@@ -16,7 +16,7 @@ use crate::engine_driveline::{engine, sim};
 use crate::fpu;
 use crate::math::le_or_unordered;
 use crate::ntweak::DIRTY;
-use crate::physics_core::layout::{PHYSICS_GLOBAL, SIGNAL_MANAGER};
+use crate::physics_core::layout::PHYSICS_GLOBAL;
 use crate::spring_damper::store::DamperBlocks;
 use crate::spring_damper::{self, BlendTerms, UpdateTerms, WeightedValue};
 use crate::store::Raw;
@@ -625,22 +625,6 @@ pub fn fuel_air_terms<S: EngineStore>(mem: &mut S, this: u32, x: f32) -> u32 {
     }
     mem.set_f32(this + 0x78, abs_term);
     o
-}
-
-/// `E43EngineSim::Sim8CF0` (0x518cf0, thiscall, no arguments): the engine's signal update. `+0x184` becomes 0.7 times the state's float at `+0x200`
-/// plus 0.3 times itself, and `+0x190` the options block's `+8`, `+0x18`, `+0x28` and `+0x38` summed, halved and clamped
-/// to [0, 1]. Then the emit (0x50ee90) runs on the global signal object (`[0x893600] + 0x3cb8`) with `+0x184` as its
-/// argument, and `+0x194` is cleared. Returns the eax the emit leaves.
-pub fn signal_update<S: EngineStore>(host: &mut impl engine::SignalHost, mem: &mut S, this: u32) -> u32 {
-    let state = mem.u32(this + 8);
-    let options = mem.u32(this + 0x48);
-    let blend = mem.f32(state + 0x200) * 0.7 + mem.f32(this + 0x184) * 0.3;
-    mem.set_f32(this + 0x184, blend);
-    let sum = mem.f32(options + 8) + mem.f32(options + 0x18) + mem.f32(options + 0x28) + mem.f32(options + 0x38);
-    mem.set_f32(this + 0x190, clamp_keep_nan(sum * 0.5, 1.0));
-    let eax = host.signal(mem.u32(SIGNAL_MANAGER) + 0x3cb8, this + 0x184);
-    mem.set_f32(this + 0x194, 0.0);
-    eax
 }
 
 #[cfg(test)]

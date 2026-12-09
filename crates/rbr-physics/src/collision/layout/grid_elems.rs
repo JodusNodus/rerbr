@@ -13,6 +13,3 @@ pub fn normal_at(grid: u32, index: i32) -> u32 {
 pub fn name(mem: &Mem, grid: u32) -> u32 {
     mem.u32(grid + 0x684)
 }
-
-/// E37Nop5CF0 (0x4f5cf0) (name ours): an empty function.
-pub fn nop() {}

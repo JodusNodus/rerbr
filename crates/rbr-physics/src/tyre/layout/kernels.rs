@@ -6,15 +6,13 @@
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
 
-use super::frame_types::{Indentation, Segment};
-use super::{Table, DEF, STATE, WORDS};
+use super::frame_types::Segment;
+use super::{Table, DEF, WORDS};
 use crate::physics_core;
 use crate::physics_core::layout::SignalHost;
 use crate::tyre::friction_limits::FrictionLimits;
 use crate::tyre::material::Material;
 use crate::tyre::output_block::OutputBlock;
-use crate::tyre::patch_forces::PatchForces;
-use crate::tyre::solve::{Coefficients, Contact};
 use crate::tyre::surface::SurfaceFriction;
 
 /// `this+0x410`: the contact record (the wheel), whose `+0x5ac` is the contact angle.
@@ -35,20 +33,6 @@ pub fn scaled_sum(v: Vec4, s: f32, base: Vec4) -> Vec4 {
 /// input walks below the table, so the address wraps as the original's 32-bit one does.
 pub fn word_at(base: u32, index: u32) -> u32 {
     base.wrapping_add(index.wrapping_mul(4))
-}
-
-/// The solve coefficients from their eight words.
-pub fn coefficients_from_words(w: [f32; 8]) -> Coefficients {
-    Coefficients {
-        quadratic: w[0],
-        linear: w[1],
-        tread_stiffness: w[2],
-        sink_factor: w[3],
-        tread_area: w[4],
-        groove_area: w[5],
-        groove_soil_stiffness: w[6],
-        tread_soil_stiffness: w[7],
-    }
 }
 
 /// The stack words of the tyre step as typed values, loaded once at entry. `torque_in` is the caller's torque vector,
@@ -155,39 +139,6 @@ pub fn store_wear_table(mem: &mut Mem, this: u32, table: u32) {
     mem.set_u32(this + WEAR_TABLE, table);
 }
 
-/// The contact solve's blocks: the indentation (7 words) at `indentation`, the forces (3 words) at `forces` and the
-/// coefficients (8 words) at `coefficients`.
-pub fn load_contact_blocks(
-    mem: &Mem,
-    indentation: u32,
-    forces: u32,
-    coefficients: u32,
-) -> (Indentation, [f32; 3], [f32; 8]) {
-    (Indentation::from_words(mem.f32s(indentation)), mem.f32s(forces), mem.f32s(coefficients))
-}
-
-/// Stores the solved contact's indentation and forces into their blocks.
-pub fn store_contact_blocks(mem: &mut Mem, indentation: u32, forces: u32, c: &Contact) {
-    for (k, v) in c.indentation.to_words().into_iter().enumerate() {
-        mem.set_f32(indentation + 4 * k as u32, v);
-    }
-    for (k, v) in [c.normal_force, c.carcass_force, c.tread_force].into_iter().enumerate() {
-        mem.set_f32(forces + 4 * k as u32, v);
-    }
-}
-
-/// Stores the patch forces: `ptrs[0]` the two forces (three floats), `ptrs[1]` zeroed, then the pneumatic trail and the
-/// two slip phases.
-pub fn store_patch_forces(mem: &mut Mem, ptrs: [u32; 5], out: &PatchForces) {
-    for (i, value) in [out.lateral_force, out.longitudinal_force, 0.0].iter().enumerate() {
-        mem.set_f32(ptrs[0] + 4 * i as u32, *value);
-    }
-    Vec4::default().store(mem, ptrs[1]);
-    mem.set_f32(ptrs[2], out.pneumatic_trail);
-    mem.set_f32(ptrs[3], out.lateral_phase);
-    mem.set_f32(ptrs[4], out.longitudinal_phase);
-}
-
 /// The stiffnesses `ComputeOutputs` passes through, at `src+0x36c` and `+0x370`.
 pub fn load_limit_stiffnesses(mem: &Mem, src: u32) -> [f32; 2] {
     [mem.f32(src + 0x36C), mem.f32(src + 0x370)]
@@ -273,11 +224,6 @@ pub fn store_surface_friction(mem: &mut Mem, first: u32, second: u32, out: Surfa
 /// `TyreTail_Get10` (0x5326b0, thiscall): the scratch's setup pointer (`this+0x10`, `m_def`).
 pub fn load_def_pointer(mem: &Mem, this: u32) -> u32 {
     mem.u32(this + DEF)
-}
-
-/// `TyreTail_Get14` (0x5326c0, thiscall): the scratch's state pointer (`this+0x14`, `m_state`).
-pub fn load_state_pointer(mem: &Mem, this: u32) -> u32 {
-    mem.u32(this + STATE)
 }
 
 /// `NTweak::CBase::GetName` (0x52db10, thiscall): the name object at `this+4`.

@@ -139,14 +139,6 @@ fn store_storage(mem: &mut Mem, at: u32, s: &Storage) {
     mem.set_u32(at + 0x10, 0);
 }
 
-/// The global `g_165b200`, the result of `E46_CreateDef`'s `E45_PhysUnk34` call.
-const CREATE_RESULT_AT: u32 = 0x0165_b200;
-
-/// Stores `E46_CreateDef`'s result in its global.
-pub fn set_create_result(mem: &mut Mem, value: u32) {
-    mem.set_u32(CREATE_RESULT_AT, value);
-}
-
 /// The global `g_1659b6c`: the def `E46_InitPhysics` created (0 before the first call).
 const DEF_GLOBAL_AT: u32 = 0x0165_9b6c;
 

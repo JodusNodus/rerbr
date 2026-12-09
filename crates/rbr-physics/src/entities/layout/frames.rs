@@ -1,22 +1,10 @@
 //! `CFrame`, `CEntityFrame` and `CEntityOldFrame`: the constructors and the frame hooks.
 
-use crate::entities::frame::{self, Frame, Owner, Under};
+use crate::entities::frame::{self, Owner, Under};
 use crate::mem::Mem;
 
-/// `CFrame` vtable (0x73ce4c).
-const FRAME_VTABLE: u32 = 0x73ce4c;
 const FRAME_PARENT: u32 = 0x04;
 const FRAME_DEPTH: u32 = 0x08;
-
-/// `CFrame::CFrame(parent)` (0x51af70): the frame at `at` under `parent` (0 for none). The parent's
-/// depth is read only when there is a parent.
-pub fn construct_frame(mem: &mut Mem, at: u32, parent: u32) {
-    let parent_depth = (parent != 0).then(|| mem.u32(parent + FRAME_DEPTH));
-    let frame = Frame::under(parent, parent_depth);
-    mem.set_u32(at, FRAME_VTABLE);
-    mem.set_u32(at + FRAME_PARENT, frame.parent);
-    mem.set_u32(at + FRAME_DEPTH, frame.depth);
-}
 
 /// `CEntityFrame` and `CEntityOldFrame` (vtables 0x73cb64 and 0x73cb84): the base frame, then the owner at +0xc.
 const ENTITY_FRAME_VTABLE: u32 = 0x73cb64;

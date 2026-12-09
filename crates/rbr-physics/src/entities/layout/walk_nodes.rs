@@ -22,20 +22,6 @@ pub fn copy_grid(mem: &mut Mem, to: u32, from: u32) {
     mem.copy_words(to, from, GRID_WORDS);
 }
 
-/// The factory-name list of a pair walker (`E43PairWalk::MF8B0`): its count at +0x18, its indices from +0x1c.
-const NAME_COUNT: u32 = 0x18;
-const NAME_LIST: u32 = 0x1c;
-
-/// Appends `index` to the factory-name list of the walker at `owner`.
-pub fn append_name_index(mem: &mut Mem, owner: u32, index: u32) {
-    let count = mem.u32(owner + NAME_COUNT);
-    mem.set_u32(owner + NAME_LIST + 4 * count, index);
-    mem.set_u32(owner + NAME_COUNT, count + 1);
-}
-
-/// A hook the original leaves empty (`CEntity` 0x519b90: `ret`). Its eax is whatever the caller left.
-pub fn empty_hook() {}
-
 /// `E43PairWalk::MFc00` (0x519c00): the node itself (`return this`).
 pub fn node_of(this: u32) -> u32 {
     this

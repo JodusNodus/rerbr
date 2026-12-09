@@ -69,16 +69,8 @@ pub struct SignalInput {
 
 /// What the signals call: the frame walks, the two position sources, the two emits and the entity pass.
 pub trait SignalCalls {
-    /// Walks the body through its frames ([`super::hinge_frame_walks::walk_hinge_frames`]).
-    fn walk_frames(&mut self, body: u32);
-    /// Composes `hinge_point_bf` with the body in the `identity` frame; returns the 16 bytes it writes, as four floats.
-    fn compose_position(&mut self, body: u32, hinge_point_bf: u32, identity: u32) -> [f32; 4];
     /// The quaternion of the orientation matrix; returns the four floats it writes.
     fn matrix_to_quaternion(&mut self, orientation_matrix: u32) -> [f32; 4];
-    /// Emits the solid's general state.
-    fn emit_solid_state(&mut self, state: &SolidGeneralState);
-    /// Emits the hinged body's signal.
-    fn emit_hinged_state(&mut self, body: &HingedBodySignal);
     /// The entity pass on the body (named by use: the meaning of the pass is not known).
     fn run_pass(&mut self, body: u32);
 }

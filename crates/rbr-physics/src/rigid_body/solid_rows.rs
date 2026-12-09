@@ -125,11 +125,6 @@ pub fn fold_body_rows<S: RigidStore>(store: &mut S, this: u32, rows: u32, count:
     update_body_rows(store, this, rows, count, rows::fold_origin_rows);
 }
 
-/// The same round trip with the reordered sums.
-pub fn fold_body_rows_reordered<S: RigidStore>(store: &mut S, this: u32, rows: u32, count: u32) {
-    update_body_rows(store, this, rows, count, rows::fold_origin_rows_reordered);
-}
-
 /// The quaternion loops: the body's start orientation and the vector at the start position are read again for each
 /// row, and `transform` runs on that row.
 pub fn quat_plus_body_rows<S: RigidStore>(store: &mut S, this: u32, rows: u32, count: u32) {
@@ -166,34 +161,6 @@ fn update_body_quat_rows<S: RigidStore>(
 /// The quaternion's matrix rebuilt for each row.
 pub fn body_rotate_rows<S: RigidStore>(store: &mut S, this: u32, rows: u32, count: u32) {
     update_body_quat_rows(store, this, rows, count, |q, _, rows| rows::rotate_rows(q, rows));
-}
-
-/// The matrix built once before the loop, the offset read for each row.
-pub fn body_fold_rows_by_columns<S: RigidStore>(store: &mut S, this: u32, rows: u32, count: u32) {
-    update_body_rows_once(store, this, rows, count, rows::fold_rows_by_columns);
-}
-
-/// As `body_fold_rows_by_columns`, with the other sums.
-pub fn body_fold_rows_by_rows<S: RigidStore>(store: &mut S, this: u32, rows: u32, count: u32) {
-    update_body_rows_once(store, this, rows, count, rows::fold_rows_by_rows);
-}
-
-/// The matrix of the start orientation is built once; the offset and each row are read per row.
-fn update_body_rows_once<S: RigidStore>(
-    store: &mut S,
-    this: u32,
-    rows: u32,
-    count: u32,
-    transform: fn(&[f32; 10], Vec4, &mut [Vec4]),
-) {
-    let m = rows::quat_words(store.start_orientation(this));
-    for k in 0..count {
-        let offset = store.start_offset(this);
-        let at = rows + 16 * k;
-        let mut row = [store.row(at)];
-        transform(&m, offset, &mut row);
-        store.store_row(at, row[0]);
-    }
 }
 
 /// Runs `transform` on each of the `count` rows at `rows`, one row at a time: the body's matrix and origin are read

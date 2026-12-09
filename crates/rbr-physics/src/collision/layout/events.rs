@@ -78,11 +78,6 @@ pub fn make_event_payload(s: u32) -> u32 {
     s + 0x10
 }
 
-/// The payload's last word in the builder frame of the builder entered at `sp`.
-pub fn make_event_tail(sp: u32) -> u32 {
-    make_event_payload(make_event_frame(sp)) + 0x3c
-}
-
 /// Writes MakeEvent's payload words at `at` before InitFull copies them.
 pub fn store_payload(mem: &mut Mem, at: u32, data: &[u32; 16]) {
     for (k, word) in (0..).zip(data) {
