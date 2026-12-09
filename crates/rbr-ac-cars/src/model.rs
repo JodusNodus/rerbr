@@ -25,6 +25,8 @@ pub struct Options {
     pub skin: Option<String>,
     /// The model folder's name; the car folder's without it.
     pub name: Option<String>,
+    /// Set from another thread to stop the conversion between textures: it fails with `cancelled`.
+    pub cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
 }
 
 pub struct Report {
@@ -652,7 +654,11 @@ pub fn convert(car: &AcCar, options: &Options, out: &Path) -> Result<Report, Str
     let used_keys: BTreeSet<&str> = pieces.iter().flat_map(|p| p.faces.iter().map(|f| f.material.as_str())).collect();
     let used_styles: BTreeMap<String, &Style> =
         styles.values().map(|s| (s.material(), s)).filter(|(m, _)| used_keys.contains(m.as_str())).collect();
+    let stopped = || options.cancel.as_ref().is_some_and(|c| c.load(std::sync::atomic::Ordering::Relaxed));
     for style in used_styles.values() {
+        if stopped() {
+            return Err("cancelled".into());
+        }
         let (diffuse, opacity, paint, level) = &written[&style.key];
         let bytes = textures.bytes(diffuse).ok_or_else(|| format!("no texture {diffuse}"))?;
         let file = tex.join(car_pack::file(&style.key));
@@ -670,6 +676,9 @@ pub fn convert(car: &AcCar, options: &Options, out: &Path) -> Result<Report, Str
         put(file, &dds(&bytes, *level, alpha).map_err(|e| format!("{diffuse}: {e}"))?)?;
     }
     for (file, source) in &normals {
+        if stopped() {
+            return Err("cancelled".into());
+        }
         let Some(bytes) = textures.bytes(source) else { continue };
         let path = tex.join(format!("dr_{file}"));
         put(path, &dds(&bytes, 255, |_| None).map_err(|e| format!("{source}: {e}"))?)?;

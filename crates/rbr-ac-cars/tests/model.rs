@@ -19,7 +19,7 @@ fn the_r2_model_has_a_body_four_wheels_of_each_class_and_windows() {
     let Some(template) = template.filter(|t| car_dir.is_dir() && t.is_file()) else { return };
     let car = AcCar::read("R2", &CarData::open(&car_dir, Prefer::Archive).unwrap()).unwrap();
     let out = std::env::temp_dir().join(format!("rbr-ac-cars-model-{}", std::process::id()));
-    let options = model::Options { car: car_dir, template, skin: None, name: Some("R2_test".into()) };
+    let options = model::Options { car: car_dir, template, skin: None, name: Some("R2_test".into()), cancel: None };
     let report = model::convert(&car, &options, &out).unwrap();
     let elements = sgc::parse(&std::fs::read(&report.model).unwrap()).unwrap();
     let meshes: Vec<String> = elements

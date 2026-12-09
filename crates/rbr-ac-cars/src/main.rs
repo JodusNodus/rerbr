@@ -77,6 +77,7 @@ fn run() -> Result<(), String> {
                 template: template.into(),
                 skin: flag("--skin").cloned(),
                 name: flag("--name").cloned(),
+                cancel: None,
             };
             let report = rbr_ac_cars::model::convert(&car, &options, Path::new(out))?;
             report.notes.iter().for_each(|n| println!("{n}"));

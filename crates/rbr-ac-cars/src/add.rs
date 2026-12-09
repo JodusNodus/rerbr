@@ -12,6 +12,8 @@ use rbr_formats::ini::{self, Section};
 use rbr_formats::sgc;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 /// The suffix of an added AC car's pack folder and name.
 const SUFFIX: &str = " (Assetto Corsa)";
@@ -129,6 +131,18 @@ fn remove(path: &Path) -> Result<(), String> {
 /// Adds the AC car in `car_dir` to the added cars in `cars`; the NGP packs under `corpus_dirs` are the population of
 /// the physics. `skin` is a folder under the car's `skins/` (the first by name without it).
 pub fn add(car_dir: &Path, cars: &Path, corpus_dirs: &[PathBuf], skin: Option<&str>) -> Result<Added, String> {
+    add_stoppable(car_dir, cars, corpus_dirs, skin, None)
+}
+
+/// [`add`] that stops, writing nothing, with the error `cancelled` once `cancel` is set (checked between the steps and
+/// the textures of the model).
+pub fn add_stoppable(
+    car_dir: &Path,
+    cars: &Path,
+    corpus_dirs: &[PathBuf],
+    skin: Option<&str>,
+    cancel: Option<Arc<AtomicBool>>,
+) -> Result<Added, String> {
     let folder = car_dir
         .canonicalize()
         .ok()
@@ -158,7 +172,12 @@ pub fn add(car_dir: &Path, cars: &Path, corpus_dirs: &[PathBuf], skin: Option<&s
         template,
         skin: skin.map(str::to_owned),
         name: Some(model_name.clone()),
+        cancel: cancel.clone(),
     };
+    if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+        remove(&staged)?;
+        return Err("cancelled".into());
+    }
     remove(&ours)?;
     match model::convert(&car, &options, cars) {
         Ok(r) => notes.extend(r.notes),
