@@ -290,3 +290,22 @@ pub fn pair_pass(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, a: u32, b: 
         kind => panic!("slot 0xdc (pair pass) on {kind:?} at {this:#x}"),
     }
 }
+
+/// Slot 0x140, the velocity at a point: the solid's response (`CSolid::E43Vf140`) for the car, a solid, a hinged
+/// or mounted body and a wheel; a clear of the output (`CEntity::E43Vf140`) for the car body and the world's
+/// entities (ground, wall, dummy, mesh). The solver never receives it.
+pub fn response(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, point: u32, output: u32) -> u32 {
+    let entry = crate::enter(host, sp);
+    match kind_of(mem, this) {
+        Kind::Body(Body::CarBody)
+        | Kind::World(World::Ground)
+        | Kind::World(World::Wall)
+        | Kind::World(World::Dummy)
+        | Kind::World(World::Mesh) => {
+            rbr_physics::math::vec::clear_vec4().store(mem, output);
+            output
+        }
+        Kind::Body(_) => crate::rigid_body::response_at(host, mem, this, entry, point, output),
+        Kind::World(World::Solver) => panic!("slot 0x140 (response) on solver at {this:#x}"),
+    }
+}
