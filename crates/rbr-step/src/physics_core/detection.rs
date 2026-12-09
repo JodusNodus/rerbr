@@ -61,13 +61,15 @@ impl Detector<'_> {
         crate::entities::dispatch::entity_grid(self.host, &self.mem, entity)
     }
 
-    /// Slots 0x30 and 0x34 at `sp`: the entity's two frames (`Vf30`, `Vf34`).
+    /// Slots 0x30 and 0x34 at `sp`: the entity's two frames, through the kind dispatch.
     fn frame_of(&mut self, sp: u32, entity: u32) -> u32 {
-        crate::call_or_trivial(self.host, sp, vslot(&self.mem, entity, 0x30), entity, &[])
+        let _ = sp;
+        crate::entities::dispatch::frame_of(self.host, &self.mem, entity)
     }
 
     fn second_frame_of(&mut self, sp: u32, entity: u32) -> u32 {
-        crate::call_or_trivial(self.host, sp, vslot(&self.mem, entity, 0x34), entity, &[])
+        let _ = sp;
+        crate::entities::dispatch::second_frame_of(self.host, &self.mem, entity)
     }
 
     /// `E37GridOps::M6610` (0x4f6610) into the grid at `at`: `grid` from `frame` into `other_frame`.
@@ -108,9 +110,17 @@ impl Detector<'_> {
         self.slot(sp, entity, 0xcc, &[lo, hi])
     }
 
-    /// Slot 0xd0 of `entity`: the penetration response with the pair object, the other entity and the detector's word.
+    /// Slot 0xd0 of `entity`: the penetration response, through the kind dispatch.
     fn response(&mut self, entity: u32, pair: u32, other: u32, extra: u32) -> u32 {
-        self.slot(self.b - 0x10, entity, 0xd0, &[pair, other, extra])
+        crate::entities::dispatch::penetration_response(
+            self.host,
+            &mut self.mem,
+            entity,
+            self.b - 0x10,
+            pair,
+            other,
+            extra,
+        )
     }
 
     /// Slot 0x120 of `entity`: its box, the corners into `lo` and `hi`, through the kind dispatch.

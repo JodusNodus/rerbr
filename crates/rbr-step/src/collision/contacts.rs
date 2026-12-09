@@ -455,3 +455,17 @@ pub(crate) fn body_dc_at(
     let mut calls = VfD0Calls { host, mem: mem.clone(), esp: entry };
     super::on_collision(host, mem, |s| layout::pair_contacts(&mut calls, s, this, a, b, other, list, entry))
 }
+
+/// `CBody::VfD0` on `this` entered at `entry` with `(matrix, other, list)`, run here ([`body_vf_d0`]'s port).
+pub(crate) fn body_d0_at(
+    host: &dyn Host,
+    mem: &mut Mem,
+    this: u32,
+    entry: u32,
+    matrix: u32,
+    other: u32,
+    list: u32,
+) -> u32 {
+    let mut calls = VfD0Calls { host, mem: mem.clone(), esp: entry };
+    super::on_collision(host, mem, |s| layout::grid_contacts(&mut calls, s, this, matrix, other, list, entry))
+}

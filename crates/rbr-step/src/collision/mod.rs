@@ -24,7 +24,7 @@ use bodies::{body_vf11c, body_vf40, body_vf_cc, lookup_twin, state_unka44};
 pub(crate) use bodies::{notify_filtered_at, reset_state_at, unlink_at};
 use brake_wall::{brake_wall_vf_e8, brake_wall_vf_f0, raycast_entry, wall_vf_cc};
 pub(crate) use contacts::{
-    body_box_test_at, body_d8_at, body_dc_at, body_edge_test_at, body_vf_d8, body_vf_e8, body_vf_f4,
+    body_box_test_at, body_d0_at, body_d8_at, body_dc_at, body_edge_test_at, body_vf_d8, body_vf_e8, body_vf_f4,
 };
 use contacts::{body_vf_d0, body_vf_dc};
 use edge::edge_edge;

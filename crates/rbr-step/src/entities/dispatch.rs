@@ -281,6 +281,25 @@ pub fn response(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, point: u32, 
     }
 }
 
+/// Slot 0xd0, the penetration response: a body's grid contacts (`CBody::VfD0`); none for the world's entities
+/// (`CEntity::VfD0`, 0).
+#[allow(clippy::too_many_arguments)]
+pub fn penetration_response(
+    host: &dyn Host,
+    mem: &mut Mem,
+    this: u32,
+    sp: u32,
+    pair: u32,
+    other: u32,
+    extra: u32,
+) -> u32 {
+    let entry = crate::enter(host, sp);
+    match kind_of(mem, this) {
+        Kind::Body(_) => crate::collision::body_d0_at(host, mem, this, entry, pair, other, extra),
+        Kind::World(_) => rbr_physics::entities::layout::penetration_response(),
+    }
+}
+
 /// Slot 0x11c, the box corners: a body's (`CBody::Vf11C`, the in-place copies); a dummy object's
 /// (`CDummyObject::Vf11C`); a mesh's bounds copy (`CCollisionMeshOpen::CopyBounds`). The ground and a brake wall
 /// hold functions the step has no port of.
