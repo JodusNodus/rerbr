@@ -23,13 +23,12 @@ use crate::collision::{RAY_CLEAR, RAY_SEEDS};
 use crate::entities::{Op, BODY_COMPOSE};
 use crate::vcu::SET_DIRTY;
 use crate::{Ctx, Decline, Host, Regs, Return};
-use std::cell::Cell;
 
 /// The wheel's pose refresh for the strut travel `x` (`E51Wheel::M3B900`, name ours): the prologue's two calls
 /// (the lerp `M3AB90` and the turn axis `M3A9E0`, each stored), then `layout::refresh`, on the held wheels.
 pub(crate) fn refresh_in(host: &dyn Host, mem: &mut Mem, wheel: u32, x: f32) -> u32 {
     host.ran_direct();
-    let mut libm = Libm { host, eax: Cell::new(0) };
+    let mut libm = Libm { host };
     let mut calls = Refresh { mem: mem.clone(), host };
     on_wheel_store(host, mem, |m| {
         layout::deform_top_mount(m, wheel);
@@ -528,7 +527,7 @@ impl layout::StepCalls for Step<'_> {
 
     fn apply_hub_torque(&mut self, this: u32, torque: f32) {
         self.host.ran_direct();
-        let mut libm = Libm { host: self.host, eax: Cell::new(0) };
+        let mut libm = Libm { host: self.host };
         let (mem, host) = (&mut self.mem, self.host);
         on_wheel_store(host, mem, |m| layout::apply_hub_torque(&mut libm, m, this, torque));
     }
@@ -654,7 +653,7 @@ impl StrutCalls for Strut<'_> {
 pub(super) fn update_strut(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let host = ctx.host;
     let mut calls = Strut { mem: ctx.mem.clone(), host, scratch: r.esp - SCRATCH_BELOW_ESP };
-    let mut libm = Libm { host, eax: Cell::new(0) };
+    let mut libm = Libm { host };
     on_wheels(ctx, |m| layout::update_strut(&mut calls, &mut libm, m, r.ecx));
     Ok(Return::void(0, 0))
 }
