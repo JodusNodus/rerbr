@@ -97,7 +97,13 @@ pub fn build(
             let earlier: Vec<&Paved> = out.by_road.iter().filter_map(|r| r.ground.as_ref()).collect();
             junction(start, &r.points, borders, line, grid, &earlier, period).unwrap_or((Vec::new(), 1., None))
         };
-        let (paved, on, ground) = paved;
+        let (mut paved, on, ground) = paved;
+        // (under the stage road's ribbon, [`PAD_UNDER`])
+        for p in paved.iter_mut().flat_map(|t| t.pos.iter_mut()) {
+            if let Some((h, _)) = over.ground(p[0], p[1], p[2]).filter(|(h, _)| (h - p[2]).abs() < 0.5) {
+                p[2] = p[2].min(h - PAD_UNDER);
+            }
+        }
         // A way the survey has no road under is no road (OSM's lane starting up the main road's verge, Theux 3690).
         if on < ON_ROAD {
             out.off_survey += 1;
@@ -283,6 +289,9 @@ pub fn build(
 /// and the ground read as slabs of dark cobbles (Theux route 4012 and 4810 m); folded every 1.6 m that way, the folds
 /// fell inside the triangles and smeared the grain into streaks.
 const ACROSS: f64 = 4. * Paved::STEP;
+/// The junction's paved ground lies this far under the stage road's ribbon where that runs over it: settled on a
+/// cambered bend it stood through the ribbon's edge and the mud on it in steps of its cells (Theux route 4019 m, seat).
+const PAD_UNDER: f64 = 0.008;
 
 /// The junction's paved ground is looked for this far about the mouth, metres, and no further than [`BESIDE`] from either
 /// road's line (the survey's borders have gaps at gates and where two sheets meet: the ground would flood a field).

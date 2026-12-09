@@ -1235,7 +1235,8 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   (between the wheel tracks, u 0.32-0.68), and a cell an earlier junction's ground covers is not drawn again. Two side
   roads 6 m apart (Theux route 4019 and 4025 m) each drew the mouth they share, at one height with each texture's own
   phase: patches of one in the other, crazy paving from the seat (the user's note 36 spot). Raising the ground from 0.3
-  to 0.75 of the ribbon's lift changed nothing: it was not the terrain showing through.
+  to 0.75 of the ribbon's lift changed nothing: it was not the terrain showing through. Under the stage road's ribbon the
+  ground lies 8 mm below it (`PAD_UNDER`): settled on the cambered bend it stood through the ribbon's edge in steps.
 - A side road's hand-dirt apron (`build`, after `sideroads::build`) keeps the stage's arc and starts two metres before
   the mouth: with the side road's own arc (a few metres) its texture took the light of the stage's first section, mud as
   dark as the asphalt under it, so the apron of 8 Dec never showed; its texture also fades in over its first two metres
