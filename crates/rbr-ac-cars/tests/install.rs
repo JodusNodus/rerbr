@@ -153,3 +153,67 @@ fn seven_and_eight_gear_cars_convert() {
         let _ = std::fs::remove_dir_all(out);
     }
 }
+
+/// The keys (names) whose lines differ between two packs of the same layout, over every file.
+fn changed_keys(a: &std::path::Path, b: &std::path::Path) -> std::collections::BTreeSet<String> {
+    let mut changed = std::collections::BTreeSet::new();
+    for file in rbr_ac_cars::corpus::file_names() {
+        let (x, y) = (std::fs::read_to_string(a.join(&file)).unwrap(), std::fs::read_to_string(b.join(&file)).unwrap());
+        assert_eq!(x.lines().count(), y.lines().count(), "{file}: the packs' layouts differ");
+        for (l, m) in x.lines().zip(y.lines()).filter(|(l, m)| l != m) {
+            changed.insert(format!("{}", l.split_whitespace().next().or(m.split_whitespace().next()).unwrap_or("")));
+        }
+    }
+    changed
+}
+
+/// The R2 through the spec (AC to `CarSpec`, JSON, spec onto the nearest installed pack with the NGP R2 left out): the
+/// derived groups are in the spec and in the pack, the provenance has no median, and editing the spec's rear spring
+/// rate changes the rear springs' keys and nothing else.
+#[test]
+fn the_r2_converts_through_the_spec_and_an_edit_changes_only_its_keys() {
+    let (Some(mut peers), Some(cars)) = (peers(), cars()) else { return };
+    peers.retain(|p| !p.name.to_lowercase().contains("fiesta_r2"));
+    let made = rbr_ac_cars::spec::from_car_dir(&cars.join("R2_ford_fiesta_2020"), rbr_ac_cars::source::Prefer::Archive)
+        .unwrap();
+    let spec = made.spec;
+    assert_eq!(rbr_car_spec::CarSpec::from_json(&spec.to_json()).unwrap(), spec);
+    let (area, discs, volume) =
+        (spec.body.frontal_area.unwrap(), spec.brakes.disc_radius.unwrap(), spec.engine.displacement.unwrap());
+    assert!((1.5..3.0).contains(&area), "{area}");
+    assert!((0.1..0.2).contains(&discs[0]) && (0.0005..0.004).contains(&volume));
+
+    let dir = |tag: &str| std::env::temp_dir().join(format!("rbr-ac-cars-spec-{}-{tag}", std::process::id()));
+    let (a, b) = (dir("a"), dir("b"));
+    let report = rbr_ac_cars::convert::convert_spec(&spec, &peers, &a).unwrap();
+    assert!(report.notes.iter().any(|n| n.starts_with("reference pack: ")));
+    assert!(report.provenance.iter().all(|p| {
+        matches!(
+            p.source,
+            rbr_ac_cars::provenance::Source::Spec
+                | rbr_ac_cars::provenance::Source::Derived
+                | rbr_ac_cars::provenance::Source::NgpConstant
+        )
+    }));
+    let common = |dir: &std::path::Path, key: &str| {
+        let l = rbr_ac_cars::lsp_patch::Lsp::new(std::fs::read_to_string(dir.join("common.lsp")).unwrap());
+        l.get(&["CAR_ROOT"], key).unwrap().split_whitespace().next().unwrap().parse::<f64>().unwrap()
+    };
+    assert!((common(&a, "FrontArea") - area).abs() < 1e-5);
+    assert!((common(&a, "InverseMass") - 1.0 / spec.body.mass).abs() < 1e-6);
+
+    let mut edited = spec.clone();
+    let rate = edited.rear.spring_rate.unwrap();
+    edited.rear.spring_rate = Some(rate * 1.5);
+    rbr_ac_cars::convert::convert_spec(&edited, &peers, &b).unwrap();
+    let keys: Vec<String> = changed_keys(&a, &b).into_iter().collect();
+    assert_eq!(keys, ["SpringLength", "SpringStiffness"], "the rear spring's keys only");
+    for wheel in ["SpringDamperLB", "SpringDamperRB"] {
+        let get = |dir: &std::path::Path| {
+            let l = rbr_ac_cars::lsp_patch::Lsp::new(std::fs::read_to_string(dir.join("setups/d_tarmac.lsp")).unwrap());
+            l.get(&[wheel], "SpringStiffness").unwrap().split_whitespace().next().unwrap().parse::<f64>().unwrap()
+        };
+        assert!((get(&a) - rate).abs() < 1e-3 && (get(&b) - rate * 1.5).abs() < 1e-3, "{wheel}");
+    }
+    let _ = (std::fs::remove_dir_all(a), std::fs::remove_dir_all(b));
+}

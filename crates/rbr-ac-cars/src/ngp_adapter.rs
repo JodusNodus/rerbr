@@ -1074,6 +1074,35 @@ mod tests {
     }
 
     #[test]
+    fn writes_with_a_reference_value_are_kept_apart() {
+        let mut e = Edit::new(Lsp::new("((\"S\"\n Drive\n (\":-D\"\n  A 1\n  B 2\n  C 3\n )\n))\n".into()), "f");
+        e.num(&["Drive"], "A", 5.0).unwrap();
+        e.num_ref(&["Drive"], "B", 6.0).unwrap();
+        assert_eq!((e.writes.len(), e.ref_writes.len()), (1, 1));
+        let files = BTreeMap::from([("f".to_owned(), e.lsp.text.clone().into_bytes())]);
+        let p = provenance::classify(&files, None, &e.writes, &e.ref_writes).unwrap();
+        let of = |k: &str| {
+            p.iter()
+                .find(|e| e.path.ends_with(k))
+                .map(|e| (e.source, e.computed))
+                .unwrap_or_else(|| panic!("{k}: {p:?}"))
+        };
+        assert_eq!(of("A"), (provenance::Source::Spec, false));
+        assert_eq!(of("B"), (provenance::Source::NgpConstant, true));
+        assert_eq!(of("C"), (provenance::Source::NgpConstant, false));
+    }
+
+    #[test]
+    fn a_disc_maps_to_ngps_brake_keys() {
+        // An outer radius of 0.16 m: the pad acts at 0.81 of it; the plate area is 0.857 of the ring's two faces.
+        let (effective, plate) = brake_disc_keys(0.16);
+        assert!((effective - 0.1296).abs() < 1e-9);
+        let faces = 2.0 * std::f64::consts::PI * (0.16f64.powi(2) - (0.62f64 * 0.16).powi(2));
+        assert!((plate - 0.857 * faces).abs() < 1e-9);
+        assert!((ENGINE_THERMAL_SHARE - 20.0 / 70.0).abs() < 1e-12);
+    }
+
+    #[test]
     fn inertia_goes_to_ngps_axes_inverted() {
         // The spec's [roll, pitch, yaw] is NGP's [pitch, roll, yaw] inverse.
         assert_eq!(inverse_inertia([400.0, 1000.0, 2000.0]), [1.0 / 1000.0, 1.0 / 400.0, 1.0 / 2000.0]);

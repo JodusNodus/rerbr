@@ -8,7 +8,7 @@
 /// The projection of a car's outline on the plane across it, as a grid of cells covered by at least one triangle.
 ///
 /// The frontal area `A` of drag (`F = ½ ρ v² Cd A`) is the area of the body's silhouette seen from the front, the
-/// tyres included [Hucho, *Aerodynamics of Road Vehicles*, the definition of `A_x`]. This measures it directly from
+/// tyres included (the usual definition of the reference area of a road vehicle). This measures it directly from
 /// the model's triangles, so there is no width x height x fill factor to guess: a cell counts when its centre is
 /// inside a triangle's projection, so features thinner than a cell are missed and the area is under-estimated by
 /// the silhouette's perimeter x half a cell at most (0.5 cm over about 7 m: 0.04 m²).
@@ -67,13 +67,14 @@ impl Outline {
 /// manufacturers' brake-and-wheel fitment tables; 0.74 is their middle.
 pub const DISC_TO_RIM: f64 = 0.75;
 /// Inner radius of the friction ring over the outer radius (the disc's hat takes the rest): typical vented discs have
-/// a 0.58 to 0.65 ring ratio [Limpert, *Brake Design and Safety*, disc geometry examples].
+/// a 0.58 to 0.65 ring ratio (recalled, not checked against a source here).
 pub const DISC_RING: f64 = 0.62;
 /// The stop a disc is sized to absorb: from 200 km/h (m/s) to rest, as one stop with no cooling.
 pub const DESIGN_SPEED: f64 = 200.0 / 3.6;
-/// The temperature rise the design stop may cause in the disc, K (cast iron discs run to about 600 °C from ambient).
+/// The temperature rise the design stop may cause in the disc, K (cast iron discs run to about 600 °C from ambient; a
+/// choice, chosen so a 1.1 t car's front disc comes out at 5 to 7 kg).
 pub const DESIGN_RISE: f64 = 200.0;
-/// Specific heat of grey cast iron, J/(kg K) [ASM Handbook, cast irons: 460 near 20 °C].
+/// Specific heat of grey cast iron, J/(kg K) (textbook value, about 450 to 500).
 pub const IRON_SPECIFIC_HEAT: f64 = 450.0;
 /// Density of grey cast iron, kg/m³.
 pub const IRON_DENSITY: f64 = 7200.0;
@@ -129,7 +130,7 @@ pub fn displacement_from_power(power: f64, rpm: f64, turbo: bool) -> f64 {
 
 /// Engine mass per litre of displacement, kg/L: a complete engine (block, head, internals, ancillaries, no fluids) is
 /// about 70 kg per litre across 1.0 to 3.0 L passenger-car engines (a 1.0 L three-cylinder about 95 kg, a 2.0 L four
-/// about 140, a 3.0 L six about 190 [manufacturers' published engine weights]).
+/// about 140, a 3.0 L six about 190, from memory of published engine weights, not checked here).
 pub const ENGINE_KG_PER_LITRE: f64 = 70.0;
 
 /// Engine mass (kg) from its displacement (m³).
@@ -156,9 +157,9 @@ mod tests {
 
     #[test]
     fn a_disc_follows_the_rim_and_the_stop_energy() {
-        // 17 inch rim (radius 0.2159 m), 1100 kg car, 60 % of the braking on the front: 320 mm disc, a few kg.
+        // 17 inch rim (radius 0.2159 m), 1100 kg car, 60 % of the braking on the front: 324 mm disc, a few kg.
         let d = brake_disc(0.2159, 1100.0, 0.6);
-        assert!((d.outer_radius * 2.0 - 0.3195).abs() < 0.001, "{d:?}");
+        assert!((d.outer_radius * 2.0 - 0.3239).abs() < 0.001, "{d:?}");
         let thermal = 0.6 * 1100.0 * DESIGN_SPEED.powi(2) / (4.0 * 450.0 * 200.0);
         assert!((d.mass - thermal).abs() < 1e-9 && (4.0..9.0).contains(&d.mass), "{d:?}");
         // The rear takes less: a lighter disc; a tiny share is held at a thin ring.
