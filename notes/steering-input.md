@@ -97,5 +97,8 @@ too small and unlike the others: left out).
 - Wheels in Xbox or XInput mode are not supported: they report `BTN_SOUTH` (or have an SDL gamepad mapping), so their
   steering would be read as a stick. A guard (SDL's wheel joystick type, SDL's wheel vendor and product list on evdev)
   is left for when they are.
-- Later, each its own batch: triggers captured as axes (#6 item 1, unverified on alpha 5), rumble from the surface
-  (OpenCMR2's model), DualSense trigger effects, and a slip-angle assist or a rack against NGP's torque.
+- Analog capture (`rbr-launcher/src/controls_page.rs`, `step_pad_capture`): throttle, brake, clutch and handbrake use
+  `STEER_MOVE` for axes and defer a button press for up to 200 ms (`AXIS_PREFER_WINDOW`, or until release) so
+  controllers that assert `BTN_TL2`/`BTN_TR2` early in a trigger pull (such as the DualSense Edge) bind `ABS_Z`/`ABS_RZ`.
+- Later, each its own batch: rumble from the surface (OpenCMR2's model), DualSense trigger effects, and a slip-angle
+  assist or a rack against NGP's torque.
