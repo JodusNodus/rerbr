@@ -9,7 +9,6 @@ pub mod collision;
 pub mod engine_driveline;
 pub mod entities;
 pub mod game_log;
-pub mod graph;
 pub mod models;
 pub mod ngp;
 pub mod ntweak;
@@ -352,7 +351,6 @@ pub fn bindings() -> impl Iterator<Item = &'static Binding> {
         .chain(&timekeeper::BINDINGS)
         .chain(&ngp::BINDINGS)
         .chain(&game_log::BINDINGS)
-        .chain(&graph::BINDINGS)
 }
 
 /// The binding of the original function at `addr`.

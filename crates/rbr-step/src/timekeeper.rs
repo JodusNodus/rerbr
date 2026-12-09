@@ -45,22 +45,9 @@ fn emit_at<const EMIT: u32>(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> 
 }
 
 /// `CTimeKeeper::Record` (0x4a0540) on `keeper` with `f8` and the clock `timer`: the card's update and the
-/// checkpoint emit, at `sp_check`/`at_check` when `Check` starts timing and at `sp_record`/`at_record`
-/// otherwise. The binding and the car step's direct call share it; the direct caller counts the run. The
-/// call's words are never written and none is read after them (the original takes `sp` 0, placed far below
-/// the frame; each emit's words go where its caller puts them, its payload in scratch nothing else uses then).
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn record_in(
-    host: &dyn Host,
-    mem: &mut Mem,
-    keeper: u32,
-    f8: f32,
-    timer: f64,
-    sp_check: u32,
-    at_check: u32,
-    sp_record: u32,
-    at_record: u32,
-) {
+/// checkpoint emit, its payload at `payload_at`. The caller counts the run. The call's words are not written: none
+/// is read after them.
+pub(crate) fn record_in(host: &dyn Host, mem: &mut Mem, keeper: u32, f8: f32, timer: f64, payload_at: u32) {
     let card = layout::card(mem, keeper);
     let before = layout::load_card(mem, card);
     let (after, checkpoint) = before.record(f8, timer, layout::max_time_step(mem));
@@ -74,21 +61,21 @@ pub(crate) fn record_in(
         started.cur = before.cur;
         layout::store_card(mem, card, &started);
         layout::set_flag20(mem, card);
-        emit_in(host, mem, sp_check, at_check, &cp);
+        emit_in(host, mem, payload_at, &cp);
         layout::store_card(mem, card, &after);
     } else {
         layout::store_card(mem, card, &after);
-        emit_in(host, mem, sp_record, at_record, &cp);
+        emit_in(host, mem, payload_at, &cp);
     }
 }
 
 /// `CMultiSignal1<const CSigCheckPointTime&>::Emit` (0x4a0390) on the checkpoint signal with the payload at `at`.
-fn emit_in(host: &dyn Host, mem: &mut Mem, sp: u32, at: u32, cp: &Checkpoint) {
+fn emit_in(host: &dyn Host, mem: &mut Mem, at: u32, cp: &Checkpoint) {
     for (k, word) in layout::payload(cp).iter().enumerate() {
         mem.set_u32(at + 4 * k as u32, *word);
     }
     let signal = mem.u32(SIGNALS) + CHECKPOINT_SIGNAL;
-    host.call_at(sp, EMIT, signal, &[at]);
+    host.call(EMIT, signal, &[at]);
 }
 
 /// Whether `Check` (not `Record`'s own start) made the checkpoint: it runs only unheld and unstarted, and then starts
@@ -158,17 +145,17 @@ mod tests {
     }
 
     #[test]
-    fn record_that_check_starts_emits_from_checks_frame() {
+    fn record_that_check_starts_emits_the_start() {
         // Before the start (origin 43200, clock 43185): the distance is past the start line, so Check's second branch.
         let host = Calls::default();
         let mut mem = world(43200.0, 43185.0, 0.0);
-        record_in(&host, &mut mem, 0x2000, 150.0, 43185.0, 0x9000 - 0x4c, 0x9000 - 0x3c, 0x9000 - 0x24, 0x9000 - 0x14);
+        record_in(&host, &mut mem, 0x2000, 150.0, 43185.0, 0x9000 - 0x3c);
         assert_eq!(mem.u32(0x1040), 1, "started");
         assert_eq!(mem.u32(0x1020), 1, "flag20 set by Check");
         assert_eq!(mem.f32(0x101c), 150.0, "last");
         let calls = host.0.borrow();
         assert_eq!(calls.len(), 1);
-        assert_eq!(calls[0], (0x9000 - 0x4c, EMIT, 0x7000 + 0xc900, vec![0x9000 - 0x3c]));
+        assert_eq!(calls[0], (0, EMIT, 0x7000 + 0xc900, vec![0x9000 - 0x3c]));
         let payload = (0..5).map(|k| mem.u32(0x9000 - 0x3c + 4 * k)).collect::<Vec<_>>();
         assert_eq!(payload, [0, 1, (-15.0f32).to_bits(), 0, 1]);
     }

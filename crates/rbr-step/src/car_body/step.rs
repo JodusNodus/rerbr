@@ -342,22 +342,11 @@ impl<S: CarStore + rbr_physics::physics_core::store::CoreStore> StepCalls<S> for
     }
 
     /// `CTimeKeeper::Record` (0x4a0540) on the keeper with `f8` and the timer: the card's update and the checkpoint
-    /// emit with its payload in the brake-wall buffer (free by now). No stack word is written and none is read
-    /// after them (the original takes `sp` 0).
+    /// emit, its payload in the brake-wall buffer (free by now).
     fn timekeeper_record(&mut self, mem: &mut S, f8: f32, timer: f64) {
         let keeper = mem.u32(mem.u32(layout::WORLD) + TIMEKEEPER);
         self.host.ran_direct();
-        crate::timekeeper::record_in(
-            self.host,
-            &mut self.mem,
-            keeper,
-            f8,
-            timer,
-            0,
-            self.scratch + BUF,
-            0,
-            self.scratch + BUF,
-        );
+        crate::timekeeper::record_in(self.host, &mut self.mem, keeper, f8, timer, self.scratch + BUF);
     }
 
     /// `CTimeKeeper::Update` (0x4a0320) on the keeper: the sampled distance and the still count.
@@ -632,15 +621,8 @@ impl RetireCheckCalls for Car<'_> {
     fn engine_test(&mut self, obj: u32) -> u32 {
         // `CEngine::SimECF0` (0x50ecf0): whether the held engine runs.
         self.host.ran_direct();
-        let tuning = crate::engine_driveline::engine_tuning(&crate::Ctx { mem: self.mem.clone(), host: self.host });
-        crate::engine_driveline::on_engine_in(self.host, &mut self.mem, obj, |e| {
-            use rbr_physics::engine_driveline::engine;
-            use rbr_physics::engine_driveline::layout::{EngineObjects, EngineState};
-            let objects = EngineObjects::at(e, obj);
-            let state = EngineState::load(e, objects.state);
-            let options = rbr_physics::engine_driveline::layout::EngineOptions::load(e, objects.options);
-            engine::stall_guard(state.speed, &options, tuning.stall_speed) as u32
-        })
+        let mut ctx = crate::Ctx { mem: self.mem.clone(), host: self.host };
+        crate::engine_driveline::engine_running(&mut ctx, obj) as u32
     }
 
     fn motion_probe(&mut self, car: u32) -> (u32, u32) {

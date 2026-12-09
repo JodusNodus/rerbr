@@ -578,10 +578,9 @@ impl layout::FinishCalls for Finish<'_> {
     }
 
     fn tyre_def(&mut self, scratch: u32, _sp: u32) {
-        // `TyreTail_Get10` (0x5326b0): the setup pointer, a leaf on the image.
+        // `TyreTail_Get10` (0x5326b0) returns the setup pointer, which the finish does not use.
         assert!(crate::tyre::holds_tyre(self.host, scratch), "the finish holds the car's tyres");
         self.host.ran_direct();
-        let _ = rbr_physics::tyre::layout::load_def_pointer(&self.mem, scratch);
     }
 
     fn probe_ground(&mut self, this: u32, index: u32, drop: u32, sp: u32) {
