@@ -191,7 +191,29 @@ impl GearHost for Step1Calls<'_> {
 
 impl DriveStepHost for Step1Calls<'_> {
     fn car_forwarder(&mut self, car: u32, dt: f32, speed: f32) -> f64 {
-        self.host.call(FWD18E20, car, &[dt.to_bits(), speed.to_bits()]).st0
+        // `CCar::Fwd18E20` (0x4e6650): the engine wrapper on the engine (`car + 0x690`), the shared binding
+        // runner, counted as its run did. No stack words of the call are written. Falls back to the host on the
+        // wrapper'sdeclined paths (none reached on a recorded drive).
+        use crate::engine_driveline::engine_wrapper;
+        let engine = car.wrapping_add(0x690);
+        // The wrapper's frame below the gear payload (stack-excluded, no later reader of its words).
+        let esp = self.gear.payload_at.wrapping_sub(0x1000) & !0xf;
+        let mut ctx = crate::Ctx { mem: self.gear.mem.clone(), host: self.host };
+        let mut regs = crate::Regs::default();
+        regs.ecx = engine;
+        regs.esp = esp;
+        regs.stack[0] = dt.to_bits();
+        regs.stack[1] = speed.to_bits();
+        match engine_wrapper(&mut ctx, &regs) {
+            Ok(ret) => {
+                self.host.ran_direct();
+                // Share the wrapper's writes (shared pages) with the runner's image.
+                // The clone's stack writes are already in the shared pages; the image's other words are untouched
+                // by the wrapper except through typed state (held) and NGP data (read-only).
+                ret.st0.unwrap_or(f64::NAN)
+            }
+            Err(_) => self.host.call(FWD18E20, car, &[dt.to_bits(), speed.to_bits()]).st0,
+        }
     }
 
     fn ngp_speed_term(&mut self, dt: f32) -> f32 {
