@@ -153,8 +153,8 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   experimental`), passed after `--live` as `--physics experimental` to quick races, championship stages and lessons,
   with the car's `--car-group` and `--car-year` where the catalog has them (an RSF car both, an added
   car its group); NGP's adds nothing. A replay's header keeps it (the stepping command). `rerbr --physics NAME`
-  (`scripts/launcher.sh` passes it) drives `ngp`, `experimental`, `experimental-engine` or `ngp-brush` (the last two not offered
-  on the page) for the session over the saved choice, never saved; the Settings page says so under the choice. The page
+  (`scripts/launcher.sh` passes it) drives `ngp`, `experimental`, `experimental-engine`, `ngp-brush`, `experimental-path` or `ngp-path` (the last four not offered
+  on the page; `[launcher] physics = experimental-path` in `launcher-settings.ini` takes them too) for the session over the saved choice, never saved; the Settings page says so under the choice. The page
   has one Physics switch for ReRBR experimental physics, the engine and the brush tyre together (user 2026-12-09;
   `experimental-brush` in a settings file or `--physics` reads as `experimental`). It keeps no championship results
   (championship stages refuse to start, trials still run) and no school verdicts (`PhysicsProfile::keeps_championship`);
