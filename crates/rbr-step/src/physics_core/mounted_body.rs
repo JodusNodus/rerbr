@@ -4,7 +4,7 @@ use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::layout::{self, mounted_pose};
 use rbr_physics::physics_core::layout::{MountedPullHost, MountedStepHost};
 
-use super::{E43VF6C, WALKER};
+use super::WALKER;
 use crate::entities::Op;
 use crate::{aligned_frame, Ctx, Decline, Host, Regs, Return};
 
@@ -49,10 +49,21 @@ pub(super) fn mounted_vf64(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(eax, 0))
 }
 
+/// `CMountedRigidBody::Vf64` (0x521740) on `body` entered at `sp`.
+pub(crate) fn mounted_vf64_at(host: &dyn Host, mem: &mut Mem, sp: u32, body: u32) {
+    let esp = crate::enter(host, sp);
+    let host_frame = crate::car_body::Frame::new(host, esp);
+    let frame = aligned_frame(esp) - 0x70;
+    let mut calls = MountedCalls { mem: mem.clone(), host: &host_frame, frame };
+    super::on_core_in(&host_frame, mem, |core| layout::mounted_pull(core, &mut calls, body, frame))
+        .expect("the CDef's origin is the null sentinel");
+}
+
 impl MountedStepHost for MountedCalls<'_> {
     fn solid_position_step(&mut self, body: u32, dt: f32) -> u32 {
         let sp = layout::mounted_calls::StepFrame::new(self.frame).solid_sp();
-        self.host.call_at(sp, E43VF6C, body, &[dt.to_bits()]).eax
+        crate::rigid_body::e43vf6c_at(self.host, &mut self.mem, sp, body, dt);
+        0
     }
 
     fn emit_event(&mut self, _sp: u32, _signal: u32, _sig: u32) -> u32 {
@@ -76,6 +87,15 @@ pub(super) fn mounted_vf6c(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let dt = f32::from_bits(r.stack[0]);
     let eax = super::on_core(ctx, |core| layout::mounted_position_step(core, &mut calls, r.ecx, dt, frame));
     Ok(Return::void(eax, 4))
+}
+
+/// `CMountedRigidBody::Vf6c` (0x521d90) on `body` with `dt` entered at `sp`.
+pub(crate) fn mounted_vf6c_at(host: &dyn Host, mem: &mut Mem, sp: u32, body: u32, dt: f32) {
+    let esp = crate::enter(host, sp);
+    let host_frame = crate::car_body::Frame::new(host, esp);
+    let frame = aligned_frame(esp) - 0xa0;
+    let mut calls = MountedCalls { mem: mem.clone(), host: &host_frame, frame };
+    super::on_core_in(&host_frame, mem, |core| layout::mounted_position_step(core, &mut calls, body, dt, frame));
 }
 
 /// `E45_M1980`'s calls, the original's: `NTweak::CBase::SetDirty`, `CCar::BodyCompose` and `E01Vec4::CopyFrom`

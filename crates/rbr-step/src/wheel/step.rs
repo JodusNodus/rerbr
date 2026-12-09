@@ -269,10 +269,6 @@ impl Step<'_> {
         self.host.ran_direct();
         crate::engine_driveline::on_drive_in(self.host, &mut self.mem, drive, run)
     }
-
-    fn on(&self, sp: u32, addr: u32, ecx: u32, args: &[u32]) -> u32 {
-        self.host.call_at(sp, addr, ecx, args).eax
-    }
 }
 
 /// The car's frame compose for the wheel's world compose: `ComposeA` on the entity through the host, as
@@ -421,7 +417,7 @@ impl layout::StepCalls for Step<'_> {
     fn point_velocity(&mut self, body: u32, point: Vec4) -> Vec3 {
         let f = self.scratch;
         point.store(&mut self.mem, f + 0x130);
-        self.on(f - 0xC, 0x529C80, body, &[f + 0x130, f + 0x1D0]);
+        crate::rigid_body::step76_at(self.host, &mut self.mem, body, f + 0x130, f + 0x1D0);
         Vec3 { x: self.mem.f32(f + 0x1D0), y: self.mem.f32(f + 0x1D4), z: self.mem.f32(f + 0x1D8) }
     }
 

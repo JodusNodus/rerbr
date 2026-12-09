@@ -10,7 +10,7 @@ use rbr_physics::rigid_body::store::RigidStore;
 use rbr_physics::rigid_body::vote::ContactVoteHost;
 
 use super::slots::{flush_gate, Flush};
-use super::{held_solids, on_solids, unavailable, with_solids, SLOT_SAMPLE_HOOK, WALKER};
+use super::{on_solids, unavailable, with_solids, SLOT_SAMPLE_HOOK, WALKER};
 use crate::entities::Op;
 use crate::timekeeper::layout::APP;
 use crate::{aligned_frame, Ctx, Decline, Host, Regs, Return};
@@ -38,24 +38,10 @@ impl ContactVoteHost for VoteCalls<'_> {
     }
 }
 
-/// thiscall `(a, b, range)`, eax: the contact vote over the body's list (`BigA` per record, at the original's stack).
-pub(super) fn vf81x(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, range, ..] = r.stack;
-    Ok(Return::void(contact_vote_at(ctx.host, &mut ctx.mem, r.ecx, r.esp, a, b, range), 12))
-}
-
-/// `Vf81x` on the held solid `this`, entered where a call at `sp` enters (its calls placed from there), counted as a run
-/// ([`Host::ran_direct`]): it reads nothing of the stack but its arguments, and its callers (the force pass's and the
-/// hinge solve's votes) read only its outputs. `None` per call and for another body, where the caller calls the host.
-pub(crate) fn contact_vote_direct(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, args: [u32; 3]) -> Option<u32> {
-    held_solids(host).held(this)?;
-    host.ran_direct();
+/// `CSolid::Vf81x` (0x52c510) on `this`, entered at `sp` with `(a, b, range)`: the contact vote over the body's list.
+pub(crate) fn contact_vote_at(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, args: [u32; 3]) -> u32 {
+    let esp = crate::enter(host, sp);
     let [a, b, range] = args;
-    Some(contact_vote_at(host, mem, this, sp, a, b, range))
-}
-
-/// `Vf81x`'s body on `this` entered at `esp` (its calls placed from there).
-fn contact_vote_at(host: &dyn Host, mem: &mut Mem, this: u32, esp: u32, a: u32, b: u32, range: u32) -> u32 {
     let mut calls = VoteCalls { mem: mem.clone(), host, this, frame: aligned_frame(esp) - 0x40, range };
     let count = crate::collision::contact_count(host, mem, this);
     with_solids(host, mem, |s| layout::contact_vote(s, count, a, b, &mut calls)).expect("the host answers every call")

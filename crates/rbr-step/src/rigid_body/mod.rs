@@ -19,21 +19,22 @@ mod slots;
 mod window;
 
 use crate::entities::{EntityWalk, COPY16_WALK};
-pub(crate) use contact::contact_vote_direct;
-use contact::{e43vf70, vf81x};
-use force_pass::{e43vf64, mounted_vf128, response_run};
+pub(crate) use contact::contact_vote_at;
+use contact::e43vf70;
+use force_pass::{e43vf64, mounted_vf128};
 pub(crate) use force_pass::{e43vf64_at, response_at};
 use pose::e43vf6c;
+pub(crate) use pose::e43vf6c_at;
 use rbr_physics::entities::tree::ChildCall;
-pub(crate) use slots::{accumulate_direct, e43vf138, impulse_run, step77_at};
+pub(crate) use slots::{
+    accumulate_direct, clamp_velocity_along_at, e43vf138, impulse_run, step76_at, step77_at, vf20_jump_at,
+};
 use slots::{
-    clamp_velocity_along, e43vf74, e43vfa0, fold_rows, inverse_mass, quat_diff_rows, quat_plus_rows, quat_rows_b8,
-    quat_transform_rows, scale_add_rows, step76, transform_rows, transform_rows3, vf20_jump, vf85,
+    e43vf74, e43vfa0, fold_rows, inverse_mass, quat_diff_rows, quat_plus_rows, quat_rows_b8, quat_transform_rows,
+    scale_add_rows, transform_rows, transform_rows3, vf20_jump, vf85,
 };
-use window::{
-    advance_rest, back_step, e43vf158, e43vf90, e43vf94, scratch_reset_after_entity, vf16_helper, vf17x, window_start,
-};
-pub(crate) use window::{vf16, vf17x_state};
+pub(crate) use window::{advance_rest_at, back_step_at, vf16, vf17x_state};
+use window::{e43vf158, e43vf90, e43vf94, scratch_reset_after_entity, vf16_helper, vf17x, window_start};
 
 /// Runs `run` on the rigid store over the world's solids as a step leaves them ([`with_solids`] on the binding's memory).
 pub(crate) fn on_solids<T>(ctx: &mut Ctx, run: impl FnOnce(&mut SolidView) -> T) -> T {
@@ -71,14 +72,10 @@ pub(crate) fn held_solids(host: &dyn Host) -> Ref<'_, Solids> {
     Ref::map(host.typed(), |t| &t.solids)
 }
 
-pub const NEW_DEF: u32 = 0x52b8b0;
 pub const VF20_JUMP: u32 = 0x529200;
 pub const VF16_HELPER: u32 = 0x52b6d0;
-pub const STATE_CTOR: u32 = 0x52d280;
 pub const VF17X: u32 = 0x529a50;
 pub const E43VF74: u32 = 0x529ea0;
-pub const VF_DX: u32 = 0x52cfd0;
-pub const VF_EX: u32 = 0x52d110;
 pub const E43VFAC: u32 = 0x52ad40;
 pub const E43VFB0: u32 = 0x52add0;
 pub const E43VFA4: u32 = 0x52b110;
@@ -86,16 +83,11 @@ pub const E43VFA8: u32 = 0x52b1f0;
 pub const E43VFB4: u32 = 0x52b2e0;
 pub const E43VFB8: u32 = 0x52b380;
 pub const E43VFBC: u32 = 0x52aec0;
-pub const VF81X: u32 = 0x52c510;
-pub const BIG_A: u32 = 0x52b9f0;
-pub const VFC8: u32 = 0x52c8f0;
 pub const E43VF70: u32 = 0x529340;
 pub const E43VF64: u32 = 0x52cb20;
 pub const E43VF6C: u32 = 0x52cc30;
-pub const E46_IMPULSE640: u32 = 0x529640;
 pub const E43VF13C: u32 = 0x5297d0;
 pub const E43VFA0: u32 = 0x52ad10;
-pub const E43VF140: u32 = 0x52a570;
 pub const E43VF138: u32 = 0x52b990;
 pub const E43VF128: u32 = 0x52a0e0;
 pub const E43VF90: u32 = 0x52bf30;
@@ -105,18 +97,14 @@ pub const VF54_HELPER: u32 = 0x52b6b0;
 /// The original callees the bindings call.
 pub(crate) const OPERATOR_NEW: u32 = 0x70bec2; // operator new (cdecl: size)
 const ENTITY_VF158: u32 = 0x519aa0; // CEntity::E43Vf158 (thiscall: body)
-pub(crate) const LOOKUP_TWIN: u32 = 0x4e03b0; // CCellGrid::LookupTwin (thiscall: the grid; x, y, link)
 const CELL_GRID: u32 = 0x8eb794; // the grid global `LookupTwin` reads
 pub(crate) const DRIVE: u32 = 0x1659184; // the drive global `SampleBig` reads
 pub(crate) const WALKER: u32 = 0x7cbb00; // the identity-node pointer global used by E43PairWalk
 const COLLECT_OBJECT: u32 = 0x7c7040; // the E36 object `BigB` collects on (its content is ecx)
 const SCRATCH_RESET: u32 = 0x529af0; // E47SolidScratch::Vf04 (thiscall: the scratch block), its slot 1
-const STEP76: u32 = 0x529c80; // CSolid::Step76 (thiscall: the point, the out vector; ret 8)
-pub const STEP77: u32 = 0x529d30; // CSolid::Step77 (thiscall: the two out words; ret 8)
 const VF85: u32 = 0x52b870; // CSolid::Vf85 (fastcall: the definition's word at +0x1ec is nonzero)
 const SLOT_SAMPLE_HOOK: u32 = 0x8; // slot 2 of the hook at the body's +0x3cc (BigA's sample sink)
 const SLOT_HOOK: u32 = 0x4; // slot 1 of the hook at the body's +0x3cc (E43Vf128's)
-pub const RING_APPEND: u32 = 0x529100; // E46_RingAppend (thiscall: the ring tail; src, a, b, c)
 
 /// `E46Mat::Mul`'s operands live this far below the call's return address slot: the original's frame is there, and
 /// the nested calls' frames are below (as in `collision`).
@@ -126,12 +114,8 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("rigid-body", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 34] = [
-    bind(E46_IMPULSE640, "E46Impulse::Impulse640", clamp_velocity_along),
+pub static BINDINGS: [Binding; 26] = [
     bind(E43VF13C, "CSolid::E43Vf13C", inverse_mass),
-    bind(E43VF140, "CSolid::E43Vf140", response_run),
-    bind(0x51e5c0, "E44_JmpA570", response_run),
-    bind(0x521b40, "CMountedRigidBody::M1B40", response_run),
     bind(0x521b20, "CMountedRigidBody::Vf128", mounted_vf128),
     bind(E43VF138, "CSolid::E43Vf138", e43vf138),
     bind(E43VF128, "CSolid::E43Vf128", impulse_run),
@@ -152,14 +136,10 @@ pub static BINDINGS: [Binding; 34] = [
     bind(0x52c030, "CSolid::E43Vf158", e43vf158),
     bind(VF54_HELPER, "E47_Vf54Helper", scratch_reset_after_entity),
     bind(0x529dc0, "CSolid::E43Vf48", window_start),
-    bind(VF_DX, "CSolid::VfDx", back_step),
-    bind(VF_EX, "CSolid::VfEx", advance_rest),
     bind(0x52ac80, "CSolid::E43Vf9C", scale_add_rows),
-    bind(VF81X, "CSolid::Vf81x", vf81x),
     bind(E43VF6C, "CSolid::E43Vf6C", e43vf6c),
     bind(E43VF70, "CSolid::E43Vf70", e43vf70),
     bind(E43VF64, "CSolid::E43Vf64", e43vf64),
-    bind(STEP76, "CSolid::Step76", step76),
     bind(VF85, "CSolid::Vf85", vf85),
 ];
 

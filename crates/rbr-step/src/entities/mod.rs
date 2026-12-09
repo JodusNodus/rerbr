@@ -14,22 +14,20 @@ mod hinge;
 mod matrices;
 mod walks;
 
-use crate::rigid_body::VF81X;
 pub(crate) use collide_init::collide_init;
 use collide_init::collide_init_run;
 use e90::{e90_seg_ctor_run, e90_seg_dtor_run};
+pub(crate) use entity_slots::{clear_acc, exclusion_test_at, ground_box_test_at};
 use entity_slots::{
-    clear_acc_run, dummy_vf11c, dummy_vf_cc, e43_vf_d4, entity_vf140, entity_vf9c_run, entity_vf_cc, entity_vf_d0,
-    entity_vf_e8, entity_vf_f0, entity_vfa0_run, entity_vfb0_run, exclusion_test_run, ground_vf_cc, ground_vf_e8,
-    old_frame_of_run, remove_exclusion_run, sample_indexed_run, vf120_run, vf_ac,
+    dummy_vf_cc, e43_vf_d4, entity_vf9c_run, entity_vf_cc, entity_vfa0_run, entity_vfb0_run, ground_vf_cc,
+    old_frame_of_run, vf_ac,
 };
-pub(crate) use entity_slots::{exclusion_test_direct, ground_box_test_at, ENTITY_VF120};
 use frame::{
     frame_vf04_run, frame_vf08_run, frame_vf0c_run, frame_vf10_run, frame_vf14_run, old_frame_vf04_run,
     old_frame_vf08_run, old_frame_vf0c_run, old_frame_vf10_run,
 };
-pub(crate) use hinge::sim_efe0;
-use hinge::{sim_e4f0_run, sim_ead0_run, sim_f350_run, sim_f950_run, sim_fd00_run, step_big_run};
+use hinge::{sim_e4f0_run, sim_ead0_run, sim_f350_run, sim_f950_run};
+pub(crate) use hinge::{sim_efe0, sim_fd00_at, step_big_at};
 use matrices::{
     compose_b_run, copy16_walk_run, copy_blocks_run, copy_blocks_three_four_run, fetch_x_run, fetch_y_run, mb560_run,
     pair_combine_run,
@@ -74,7 +72,6 @@ pub const ENTITY_VFB0: u32 = 0x51a750;
 pub const COPY_BLOCKS: u32 = 0x51b460;
 pub const COPY_BLOCKS_THREE_FOUR: u32 = 0x51b500;
 pub const COPY16_WALK: u32 = 0x51b4c0;
-pub const SAMPLE_INDEXED: u32 = 0x520240;
 pub const FETCH_X: u32 = 0x51b6c0;
 pub const FETCH_Y: u32 = 0x51b780;
 pub const COMPOSE_B: u32 = 0x51b600;
@@ -84,10 +81,6 @@ pub const SIM_CF10: u32 = 0x51cf10;
 pub const SIM_EAD0: u32 = 0x51ead0;
 pub const SIM_E4F0: u32 = 0x51e4f0;
 pub const SIM_F350: u32 = 0x51f350;
-pub const SIM_FD00: u32 = 0x51fd00;
-pub const CLEAR_ACC: u32 = 0x529e60;
-pub const REMOVE_EXCLUSION: u32 = 0x51a060;
-pub(crate) const EXCLUSION_TEST: u32 = 0x519f80;
 pub(crate) const MAT_COLLIDE_INIT: u32 = 0x51bd30;
 
 pub(crate) const ENTITY_VF118: u32 = 0x519ac0;
@@ -96,14 +89,11 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("entities", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 61] = [
+pub static BINDINGS: [Binding; 48] = [
     bind(VF58, "CEntity::E43Vf58", vf58),
     bind(VF5C, "CEntity::E43Vf5C", vf5c),
-    bind(0x519970, "CEntity::VfE8", entity_vf_e8),
-    bind(0x600b20, "CDummyObject::Vf11C", dummy_vf11c),
     bind(0x6009b0, "CDummyObject::VfCC", dummy_vf_cc),
     bind(0x519e90, "CEntity::VfCC", entity_vf_cc),
-    bind(0x519ea0, "CEntity::VfD0", entity_vf_d0),
     bind(0x519ae0, "CEntity::E43VfD4", e43_vf_d4),
     bind(VF64, "CEntity::E43Vf64", vf64),
     bind(INTEGRATE, "CEntity::E43Vf6C", integrate_run),
@@ -123,8 +113,6 @@ pub static BINDINGS: [Binding; 61] = [
     bind(FRAME_VF0C, "CEntityFrame::Vf0C", frame_vf0c_run),
     bind(FRAME_VF10, "CEntityFrame::Vf10", frame_vf10_run),
     bind(FRAME_VF14, "CEntityFrame::Vf14", frame_vf14_run),
-    bind(0x519eb0, "CEntity::VfF0", entity_vf_f0),
-    bind(0x519e20, "CEntity::E43Vf140", entity_vf140),
     bind(OLD_FRAME_VF04, "CEntityOldFrame::Vf04", old_frame_vf04_run),
     bind(OLD_FRAME_VF08, "CEntityOldFrame::Vf08", old_frame_vf08_run),
     bind(OLD_FRAME_VF0C, "CEntityOldFrame::Vf0C", old_frame_vf0c_run),
@@ -138,24 +126,16 @@ pub static BINDINGS: [Binding; 61] = [
     bind(COPY_BLOCKS, "E43PairWalk::M51B460 (ours)", copy_blocks_run),
     bind(COPY_BLOCKS_THREE_FOUR, "E43PairWalk::M51B500 (ours)", copy_blocks_three_four_run),
     bind(COPY16_WALK, "E33Mat34::M51B4C0 (ours)", copy16_walk_run),
-    bind(SAMPLE_INDEXED, "E44MatTable::M520240 (ours)", sample_indexed_run),
     bind(SIM_F950, "CHingedRigidBody::M51F950 (ours)", sim_f950_run),
     bind(SIM_EAD0, "CHingedRigidBody::SimEAD0", sim_ead0_run),
     bind(SIM_E4F0, "CHingedRigidBody::SimE4F0", sim_e4f0_run),
     // The mounted body's slot 0x138: the same asm as SimE4F0's.
     bind(0x521a50, "CMountedRigidBody::Vf138", sim_e4f0_run),
     bind(SIM_F350, "CHingedRigidBody::SimF350", sim_f350_run),
-    bind(SIM_FD00, "CHingedRigidBody::SimFD00", sim_fd00_run),
-    bind(0x522100, "CMountedRigidBody::StepBig", step_big_run),
-    bind(CLEAR_ACC, "CSolid::E43ClearAcc (ours)", clear_acc_run),
-    bind(REMOVE_EXCLUSION, "CEntity::E43_ExclA060", remove_exclusion_run),
     bind(VF48, "CEntity::E43Vf48", vf48),
-    bind(EXCLUSION_TEST, "CEntity::E43_ExclF80", exclusion_test_run),
     bind(OLD_FRAME_OF, "E43PairWalk::MFc10", old_frame_of_run),
-    bind(ENTITY_VF120, "CEntity::Vf120", vf120_run),
     bind(MAT_COLLIDE_INIT, "E33Mat34::CollideInit", collide_init_run),
     bind(0x51bc70, "CGround::VfCC", ground_vf_cc),
-    bind(0x51c6f0, "CGround::VfE8", ground_vf_e8),
     bind(0x51a740, "CEntity::E43VfAC", vf_ac),
     bind(0x600ff0, "E90Seg::E90Seg", e90_seg_ctor_run),
     bind(0x601030, "E90Seg::~E90Seg", e90_seg_dtor_run),

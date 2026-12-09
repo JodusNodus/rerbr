@@ -45,20 +45,22 @@ impl StateHost for Window<'_> {
     }
 }
 
-/// thiscall `(a)`: `CSolid::VfDx`, the back step to fraction `a` of the window. eax is not modelled.
-pub(super) fn back_step(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = Window { mem: ctx.mem.clone(), host: ctx.host, this: r.ecx, esp: r.esp };
-    let a = f32::from_bits(r.stack[0]);
-    on_solids(ctx, |s| layout::solid_back_step(s, &mut calls, r.ecx, a)).map_err(unavailable)?;
-    Ok(Return::void(0, 4))
+/// `CSolid::VfDx` (0x52cfd0) on `this` with `a` entered at `sp`: the back step to fraction `a` of the window.
+pub(crate) fn back_step_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32, a: f32) {
+    let esp = crate::enter(host, sp);
+    let frame = crate::car_body::Frame::new(host, esp);
+    let mut calls = Window { mem: mem.clone(), host: &frame, this, esp };
+    with_solids(&frame, mem, |s| layout::solid_back_step(s, &mut calls, this, a))
+        .expect("an original callee is unavailable");
 }
 
-/// thiscall `(a)`: `CSolid::VfEx`, the rest of the window (`a` seconds of its time). eax is not modelled.
-pub(super) fn advance_rest(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = Window { mem: ctx.mem.clone(), host: ctx.host, this: r.ecx, esp: r.esp };
-    let a = f32::from_bits(r.stack[0]);
-    on_solids(ctx, |s| layout::solid_advance_rest(s, &mut calls, r.ecx, a)).map_err(unavailable)?;
-    Ok(Return::void(0, 4))
+/// `CSolid::VfEx` (0x52d110) on `this` with `a` entered at `sp`: the rest of the window (`a` seconds of its time).
+pub(crate) fn advance_rest_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32, a: f32) {
+    let esp = crate::enter(host, sp);
+    let frame = crate::car_body::Frame::new(host, esp);
+    let mut calls = Window { mem: mem.clone(), host: &frame, this, esp };
+    with_solids(&frame, mem, |s| layout::solid_advance_rest(s, &mut calls, this, a))
+        .expect("an original callee is unavailable");
 }
 
 /// thiscall `()`: `CSolid::E43Vf48` (slot 18, `CSolid::S18` in the notes): `CEntity::E43Vf48` on the body (its children,

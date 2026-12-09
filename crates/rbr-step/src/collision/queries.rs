@@ -2,30 +2,18 @@
 
 use rbr_physics::collision::layout::entry::{collect_frame, CollectFrame, CollectHost, COMPOSE, PAIR_WALK};
 use rbr_physics::collision::layout::grid_hosts::{AllocHost, GridOpsHost};
-use rbr_physics::collision::layout::solver_hosts::{self, CellQueryHost, RayHost, SampleHost};
+use rbr_physics::collision::layout::solver_hosts::{CellQueryHost, RayHost, SampleHost};
 use rbr_physics::collision::layout::{self, CollisionView, GridSyncHost};
 use rbr_physics::math::vec::{clear_vec4, Vec3, Vec4};
 use rbr_physics::mem::Mem;
 use rbr_physics::store::Raw;
 
-use super::{Callees, E45_CELL_QUERY, SAMPLE_INDEXED, SAMPLE_TABLE};
+use super::{Callees, SAMPLE_TABLE};
 use crate::entities::Op;
 use crate::rigid_body::OPERATOR_NEW;
 use crate::{Ctx, Decline, Host, Regs, Return};
 use rbr_physics::entities::layout::{sample_indexed, Indexed};
 use rbr_physics::stage::layout::on_stage;
-
-/// thiscall `(a, b)`, ret 8: `CCollisionMeshOpen::CopyBounds` (0x4fb070), the mesh's lower bound to `a` and upper bound
-/// to `b`. Eax is `b`, the second copy's result.
-pub(super) fn mesh_copy_bounds(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, ..] = r.stack;
-    Ok(Return::void(layout::mesh_copy_bounds(&mut ctx.mem, r.ecx, a, b), 8))
-}
-
-/// thiscall, no arguments: `CCollisionMeshOpen::IsActive` (0x4fb0b0), eax 1.
-pub(super) fn mesh_is_active(_ctx: &mut Ctx, _r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(solver_hosts::mesh_is_active(), 0))
-}
 
 /// The calls of `E36Collect` (0x4f3950), holding its frame: each runs at the original's stack pointer below the
 /// frame, with the vectors it takes and leaves in the frame's slots.
@@ -82,9 +70,8 @@ impl CollectHost for CollectCalls<'_> {
         let f = self.frame;
         lo.store(&mut self.mem, f.lo);
         hi.store(&mut self.mem, f.hi);
-        // The held table's cells as values, else the call, which writes the cells it finds to the frame.
         super::box_cells_direct(self.host, &mut self.mem, f.lo, f.hi).unwrap_or_else(|| {
-            super::call_grid(self.host, f.query_sp, E45_CELL_QUERY, 0, &[f.lo, f.hi, f.cells]);
+            crate::physics_core::box_cells_at(self.host, &mut self.mem, f.lo, f.hi, f.cells);
             [0, 4, 8, 12].map(|k| self.mem.u32(f.cells + k))
         })
     }
@@ -164,21 +151,17 @@ pub(crate) fn mesh_ray_query_in(
     layout::mesh_ray_query(&mut samples, mem, grid, start, end, out, list)
 }
 
-/// A material table sample (0x520240) direct on the held stage's table, counted as a run (the binding reads nothing
-/// of the stack but its arguments): `Some` per hit and per out-of-range surface index, `None` for a table with no
-/// slots (whose eax is the caller's), where the caller calls the host.
-pub(crate) fn sample_indexed_direct(host: &dyn Host, mem: &Mem, byte: u32, low: f32, high: f32) -> Option<u32> {
+/// A material table sample (0x520240) on the held stage's table, counted as a run: texel on hit, else 0.
+pub(crate) fn sample_indexed_at(host: &dyn Host, mem: &Mem, byte: u32, low: f32, high: f32) -> u32 {
+    host.ran_direct();
     let found = on_stage(&host.typed(), mem, |s| sample_indexed(s, SAMPLE_TABLE, byte as u8, low, high));
-    let eax = match found {
-        Indexed::Texel(texel) => Some(texel),
-        Indexed::OutOfRange => Some(0),
-        Indexed::NoTable => None,
-    };
-    eax.inspect(|_| host.ran_direct())
+    match found {
+        Indexed::Texel(texel) => texel,
+        Indexed::OutOfRange | Indexed::NoTable => 0,
+    }
 }
 
-/// `M_D760X`'s material table samples (0x520240): direct on the held stage's table, counted as a run (NGP's sampling;
-/// the ray reads none of the call's words), else through the host.
+/// `M_D760X`'s material table samples (0x520240): direct on the held stage's table, counted as a run.
 struct Samples<'a> {
     mem: Mem,
     host: &'a dyn Host,
@@ -186,8 +169,7 @@ struct Samples<'a> {
 
 impl SampleHost for Samples<'_> {
     fn sample(&mut self, byte: u32, low: f32, high: f32) -> u32 {
-        sample_indexed_direct(self.host, &self.mem, byte, low, high)
-            .unwrap_or_else(|| self.host.call(SAMPLE_INDEXED, SAMPLE_TABLE, &[byte, low.to_bits(), high.to_bits()]).eax)
+        sample_indexed_at(self.host, &self.mem, byte, low, high)
     }
 }
 
@@ -196,26 +178,20 @@ impl SampleHost for Samples<'_> {
 pub(super) fn system_vf00(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [origin, end, out, ..] = r.stack;
     let frame = layout::system_frame(r.esp);
-    let mut calls = SystemCallsAt { host: ctx.host, mem: ctx.mem.clone(), frame };
+    let mut calls = SystemCallsAt { host: ctx.host, mem: ctx.mem.clone() };
     let eax = layout::segment_query(&mut calls, &mut ctx.mem, r.ecx, origin, end, out, frame);
     Ok(Return::void(eax, 0xc))
 }
 
-/// The lookups of `CCollisionSystem::Vf00` through the host, each at its entry stack pointer in the frame.
+/// The lookups of `CCollisionSystem::Vf00` through the host.
 struct SystemCallsAt<'a> {
     host: &'a dyn Host,
     mem: Mem,
-    frame: layout::SystemFrame,
 }
 
 impl SampleHost for SystemCallsAt<'_> {
     fn sample(&mut self, byte: u32, low: f32, high: f32) -> u32 {
-        // The table sample's port, counted as its run (the binding reads nothing of the call's words).
-        sample_indexed_direct(self.host, &self.mem, byte, low, high).unwrap_or_else(|| {
-            self.host
-                .call_at(self.frame.sample_sp, SAMPLE_INDEXED, SAMPLE_TABLE, &[byte, low.to_bits(), high.to_bits()])
-                .eax
-        })
+        sample_indexed_at(self.host, &self.mem, byte, low, high)
     }
 }
 
@@ -263,14 +239,12 @@ impl RayHost for Callees<'_> {
 }
 
 impl Callees<'_> {
-    /// `E45_M40C0` over the box `lo`..`hi` to `cells`: the held table's cells as values, written here, else the call.
-    fn cell_query(&mut self, store: &mut CollisionView, sp: u32, lo: u32, hi: u32, cells: u32) {
+    /// `E45_M40C0` over the box `lo`..`hi` to `cells`: the held table's cells as values, else `box_cells_at`.
+    fn cell_query(&mut self, store: &mut CollisionView, _sp: u32, lo: u32, hi: u32, cells: u32) {
         let mem = store.mem_mut();
         match super::box_cells_direct(self.0, mem, lo, hi) {
             Some(found) => rbr_physics::physics_core::layout::set_cells(mem, cells, found),
-            None => {
-                super::call_grid(self.0, sp, E45_CELL_QUERY, 0, &[lo, hi, cells]);
-            }
+            None => crate::physics_core::box_cells_at(self.0, mem, lo, hi, cells),
         }
     }
 }
@@ -293,19 +267,15 @@ pub(crate) fn segment_test_at(mem: &mut Mem, esp: u32, host: u32, a: u32, b: u32
     layout::segment_test(mem, host, a, b, out, esp - 0x18)
 }
 
-/// `E38Ops::M_EBC0`'s material table samples (0x520240), at its esp for them (0x8c below its entry).
+/// `E38Ops::M_EBC0`'s material table samples (0x520240).
 struct FaceQueryCalls<'a> {
     host: &'a dyn Host,
     mem: Mem,
-    sp: u32,
 }
 
 impl SampleHost for FaceQueryCalls<'_> {
     fn sample(&mut self, byte: u32, low: f32, high: f32) -> u32 {
-        // The table sample's port, counted as its run (the binding reads nothing of the call's words).
-        sample_indexed_direct(self.host, &self.mem, byte, low, high).unwrap_or_else(|| {
-            self.host.call_at(self.sp, SAMPLE_INDEXED, SAMPLE_TABLE, &[byte, low.to_bits(), high.to_bits()]).eax
-        })
+        sample_indexed_at(self.host, &self.mem, byte, low, high)
     }
 }
 
@@ -313,13 +283,13 @@ impl SampleHost for FaceQueryCalls<'_> {
 pub(crate) fn face_query_at(
     host: &dyn Host,
     mem: &mut Mem,
-    esp: u32,
+    _esp: u32,
     host_arg: u32,
     point: u32,
     out: u32,
     list: u32,
 ) -> u32 {
-    let mut calls = FaceQueryCalls { host, mem: mem.clone(), sp: esp - 0x8c };
+    let mut calls = FaceQueryCalls { host, mem: mem.clone() };
     layout::face_query(&mut calls, mem, host_arg, point, out, list)
 }
 

@@ -8,9 +8,9 @@ use rbr_physics::rigid_body::layout::{self, Body, Def, Vec4};
 use rbr_physics::rigid_body::response::ResponseHost;
 use rbr_physics::rigid_body::store::RigidStore;
 
-use super::contact_vote_direct;
+use super::contact_vote_at;
 use super::slots::impulse_run;
-use super::{with_solids, COLLECT_OBJECT, VF81X, WALKER};
+use super::{with_solids, COLLECT_OBJECT, WALKER};
 use crate::entities::Op;
 use crate::events::Event as StepEvent;
 use crate::{aligned_frame, Ctx, Decline, Host, Regs, Return};
@@ -88,13 +88,6 @@ pub(super) fn mounted_vf128(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> 
     Ok(Return::void(owner, 0x20))
 }
 
-/// thiscall `(point*, out*)`: velocity at the point; the parent path follows the original's nested calls and frame slots.
-pub(super) fn response_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [point, output, ..] = r.stack;
-    let eax = response_at(ctx.host, &mut ctx.mem, r.ecx, r.esp, point, output);
-    Ok(Return::void(eax, 8))
-}
-
 /// `CSolid::E43Vf140` on `this` entered at `entry` with `(point, output)`, as the binding runs it. The parent
 /// response goes to the kind dispatch.
 pub(crate) fn response_at(host: &dyn Host, mem: &mut Mem, this: u32, entry: u32, point: u32, output: u32) -> u32 {
@@ -114,6 +107,8 @@ pub(super) fn e43vf64(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 
 /// `CSolid::E43Vf64` entered at `esp` on `this`, as the binding runs it.
 pub(crate) fn e43vf64_at(host: &dyn Host, mem: &mut Mem, esp: u32, this: u32) {
+    let host_frame = crate::car_body::Frame::new(host, esp);
+    let host: &dyn Host = &host_frame;
     let frame = aligned_frame(esp) - 0x50;
     crate::entities::walk_at(
         host,
@@ -283,8 +278,7 @@ impl ForceHost for Calls<'_> {
     fn vote(&mut self) -> Result<Option<(Vec4, Vec4)>, HostUnavailable> {
         let (a, b) = (self.frame + 0x10, self.frame + 0x20);
         let (args, sp) = ([a, b, 1.0f32.to_bits()], self.frame - 0x10);
-        let voted = contact_vote_direct(self.host, &mut self.mem, self.body, sp, args);
-        self.voted = voted.unwrap_or_else(|| self.host.call_at(sp, VF81X, self.body, &args).eax) != 0;
+        self.voted = contact_vote_at(self.host, &mut self.mem, self.body, sp, args) != 0;
         Ok(self.voted.then(|| (Vec4::load(&self.mem, a), Vec4::load(&self.mem, b))))
     }
 

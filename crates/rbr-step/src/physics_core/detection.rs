@@ -13,8 +13,7 @@ use rbr_physics::physics_core::layout::detector_hosts::{
 };
 
 use super::slots::vslot;
-use crate::collision::E45_CELL_QUERY;
-use crate::entities::{EntityWalk, EXCLUSION_TEST};
+use crate::entities::EntityWalk;
 use crate::probe_cache::BODY_OVERLAPS;
 use crate::{Ctx, Decline, Host, Regs, Return};
 
@@ -136,7 +135,7 @@ impl Detector<'_> {
                 found
             }
             None => {
-                crate::collision::call_grid(self.host, self.b - 0x10, E45_CELL_QUERY, 0, &[lo_at, hi_at, out]);
+                super::box_cells_at(self.host, &mut self.mem, lo_at, hi_at, out);
                 [0, 1, 2, 3].map(|k| self.mem.u32(out + 4 * k))
             }
         }
@@ -168,11 +167,7 @@ impl EntityGates for Detector<'_> {
     }
 
     fn exclusion_test(&mut self, entity: u32, other: u32) -> u32 {
-        let sp = self.b - 8;
-        if let Some(eax) = crate::entities::exclusion_test_direct(self.host, &mut self.mem, sp, entity, other) {
-            return eax;
-        }
-        self.host.call_at(sp, EXCLUSION_TEST, entity, &[other]).eax
+        crate::entities::exclusion_test_at(self.host, &mut self.mem, entity, other)
     }
 }
 
