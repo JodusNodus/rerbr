@@ -103,6 +103,24 @@ addresses, `Call`, the binding table.
 - Collision: window `20 * dt` (`0x527447`, `physics_core::step`) and mask `counter & 0x13` (`0x527508`:
   substeps 0, 4, 8, 12 of 32). Ported, not exercised (`SUB_STEPPING` off on every snapshot).
 
+## Stage material table
+
+What `ngp::Tables::stage` writes (dumped from 7.4.778 by a scratch reader over `rbr_formats::ngp::parse`, 2026-12-09):
+
+- Words: `CDef+0x1601c` = 1, `+0x1608c` `MaxTimeStep` 1/720, `+0x160b0..b8` `vecGravity` (0, 0, -9.81), and 144 material
+  records at `CDef+0x30 + 0x160 * id`, each `CMaterial`'s fields at their key offsets
+  ([physics-lsp-fields.md](../data/physics-lsp-fields.md)) plus an unnamed `+0x1c` (0 / 0.5 / 1 dry / damp / wet).
+- `stage[1]` (revisions other than 778/779): every material μs 0.3, μk 0.225, soil 0.24 / 0.18 (142 of 144; two all
+  zero), the stock `physics.lsp` placeholders: a car without NGP's revision drives on no grip of NGP's.
+- `stage[0]` is a generated table, values to 6 decimals: one dry μs per surface (tarmac 1.1875-1.30, gravel
+  0.8625-0.90, dirt 0.76-0.84, grass 0.65-0.70); damp × 0.925, wet × 0.85 of it; sprinkled and covered tarmac 2.5 % and
+  5 % under clean; μk = μs × a ratio by family and wetness (gravel 0.84 / 0.82 / 0.80, tarmac 0.80 / 0.785 / 0.77, dirt
+  0.85, grass 0.875); soil μs = μs × 0.93 / 0.94 / 0.95; soil μk = soil μs × μk/μs × (gravel 0.925, dirt 0.90 / 0.89 /
+  0.88, grass 0.90). Not reproducible from those rules alone: the rounding (mostly half up, 1.0295625 → 1.029562), most
+  μk (7 of 34 damp rows exact), material 92 (damp / wet 0.775 / 0.70 of 1.0), and the wet μs of the Medium, Coarse and
+  BR2 Coarse gravels, rotated at every depth (Medium's is BR2 Coarse's dry × 0.85, Coarse's Medium's, BR2 Coarse's
+  Coarse's). Ice 116 μs 0.1.
+
 ## x87 precision
 
 Race steps run on NGP's thread at Windows' default control word `0x27f` (53 bits); vanilla runs at `0x7f` (24 bits,
