@@ -13,7 +13,7 @@ use crate::engine_driveline::{
     wheel_slip_value, CURVE_TERM, ENGINE_WRAPPER, STARTER,
 };
 use crate::{Binding, Ctx};
-pub(crate) use address::{at, FILE_BASE, WALL_CLOCK};
+pub(crate) use address::{at, WALL_CLOCK};
 pub use address::{base_in, file, file_at, original_for, set_wall_clock, Scope};
 
 use crate::stage::sample_slot;

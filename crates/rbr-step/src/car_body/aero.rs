@@ -1,8 +1,8 @@
 //! NGP's atmosphere and downforce updates, and the drag factor.
 
 use super::read_car;
+use crate::ngp::at;
 use crate::ngp::data_f32;
-use crate::ngp::{at, FILE_BASE};
 use crate::rigid_body::{set_solid_word, solid_f32};
 use crate::{Ctx, Decline, Host, Regs, Return};
 use rbr_physics::car_body::atmosphere::atmosphere;
@@ -25,8 +25,7 @@ pub(crate) fn atmosphere_update(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decli
 /// `0x1004b5a0`'s work for `car`. The height is the car solid's position as `host` holds it
 /// ([`crate::rigid_body::solid_f32`]).
 pub(crate) fn apply_atmosphere(host: &dyn Host, m: &mut Mem, car: u32) {
-    let constants = rbr_physics::car_body::layout::constants(m, at(FILE_BASE).expect("NGP atmosphere"));
-    let a = atmosphere(solid_f32(host, m, car + 0x148), &constants);
+    let a = atmosphere(solid_f32(host, m, car + 0x148));
     let values = [a.temperature, a.pressure, a.density, a.inv_pressure, a.pressure_115, a.pressure_0987];
     for (addr, v) in ATMOSPHERE_OUT.into_iter().zip(values) {
         m.set_f32(at(addr).expect("hooked only with NGP"), v);
