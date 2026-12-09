@@ -109,13 +109,6 @@ impl CollectHost for CollectCalls<'_> {
     }
 }
 
-/// thiscall on the E36 object (`ecx`) with `(body, list**, count*)`; eax is the 0 or 1 result.
-pub(super) fn collect(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [body, list_out, count_out, ..] = r.stack;
-    let eax = collect_at(ctx.host, &mut ctx.mem, r.esp, r.ecx, body, list_out, count_out);
-    Ok(Return::void(eax, 12))
-}
-
 /// `E36Collect` entered at `esp` with `(body, list**, count*)` on the world, as the binding runs it: the 0 or 1
 /// result. The original's frame holds the collect's temporaries, and its callees run below it (the original's
 /// body esp: after `push ebp; and esp, -0x10; sub esp, 0xe4` and its three pushes).
@@ -178,14 +171,6 @@ pub(crate) fn sync_grid_at(host: &dyn Host, mem: &mut Mem, esp: u32, grid: u32, 
     }
     let scratch = esp - 0x800 - 16 * count;
     Some(layout::sync_grid(&mut Callees(host), mem, grid, a, b, c, scratch))
-}
-
-/// M_D760X (0x4fd760): thiscall on the grid with four stack words (the ray's start and end, the output record, and the
-/// record list, or null for the grid's own list); eax is 1 on a hit.
-pub(super) fn grid_ray(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [start, end, out, list, ..] = r.stack;
-    let flag = mesh_ray_query_in(ctx.host, &mut ctx.mem, r.ecx, start, end, out, list);
-    Ok(Return::void(flag, 16))
 }
 
 /// `M_D760X` on `mem` without the call (a direct caller): the ray with the stage's material samples.
@@ -327,14 +312,6 @@ impl AllocHost for Callees<'_> {
     }
 }
 
-/// `E39_SegTest70` (0x4ff070): fastcall on the collider (`ecx`) with `(a, b, out)`; eax is whether the walk found
-/// anything. The query box is in the original's frame, 0x18 bytes below the entry esp.
-pub(super) fn segment_test(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, out, ..] = r.stack;
-    let eax = segment_test_at(&mut ctx.mem, r.esp, r.ecx, a, b, out);
-    Ok(Return::void(eax, 12))
-}
-
 /// `E39_SegTest70` entered at `esp` with `(a, b, out)` on the collider, as the binding runs it: the query box is
 /// at `esp - 0x18`.
 pub(crate) fn segment_test_at(mem: &mut Mem, esp: u32, host: u32, a: u32, b: u32, out: u32) -> u32 {
@@ -355,14 +332,6 @@ impl SampleHost for FaceQueryCalls<'_> {
             self.host.call_at(self.sp, SAMPLE_INDEXED, SAMPLE_TABLE, &[byte, low.to_bits(), high.to_bits()]).eax
         })
     }
-}
-
-/// `E38Ops::M_EBC0` (0x4febc0): thiscall on the collider with `(point, out, list)`, `ret 0xc`; eax is 1 on a hit. The
-/// face tests (0x4fe2d0) run in Rust.
-pub(super) fn face_query(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [point, out, list, ..] = r.stack;
-    let eax = face_query_at(ctx.host, &mut ctx.mem, r.esp, r.ecx, point, out, list);
-    Ok(Return::void(eax, 12))
 }
 
 /// `E38Ops::M_EBC0` entered at `esp` with `(point, out, list)` on the collider, as the binding runs it: 1 on a hit.
@@ -400,17 +369,6 @@ impl GridOpsHost for GridOps<'_> {
     fn copy_blocks_three_four(&mut self, a: u32, src: u32, o2: u32, dst: u32, n: u32) {
         crate::entities::op(self.host, self.entry - 0x28, a, Op::CopyBlocks { src, o2, dst, n, three_four: true });
     }
-}
-
-/// E37GridOps::AddEdge (0x4f65b0): thiscall on the grid with `(vec*)`, ret 4. eax is the loop's pointer after a move
-/// (`this + 0x48 + 16 n` for `n` points), else the caller's with its low byte the zero count (`mov al`).
-pub(super) fn grid_add_edge(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let moved = layout::grid_add_edge(&mut ctx.mem, r.ecx, r.stack[0]);
-    let eax = match moved {
-        0 => r.eax & !0xff,
-        n => r.ecx + 0x48 + 16 * n,
-    };
-    Ok(Return::void(eax, 4))
 }
 
 /// E37GridOps::M6610 (0x4f6610): thiscall on the grid with `(src, a, b)`, ret 0xc; eax is the grid. Declines a source

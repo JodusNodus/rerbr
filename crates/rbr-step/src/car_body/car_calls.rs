@@ -263,12 +263,6 @@ fn set_vec(host: &dyn Host, mem: &mut Mem, at: u32, v: Vec3) {
     }
 }
 
-/// thiscall `(data*)`: `NTweak::CFloat3::LoadBinary` reads the four words at `data` into `this`; returns `this`.
-pub(super) fn load_binary(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let this = car::tweak::load_binary(&mut ctx.mem, r.ecx, r.stack[0]);
-    Ok(Return::void(this, 4))
-}
-
 /// thiscall `(a, b)`: `CCar::ToWorld` walks the vector at `a` against the world frame into `b`; returns `b`.
 pub(super) fn to_world(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [a, b, ..] = r.stack;

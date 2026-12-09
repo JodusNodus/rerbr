@@ -2,9 +2,9 @@
 //! cells and edge tests, and the `E46` vector, matrix and force helpers.
 
 use rbr_physics::mem::Mem;
+use rbr_physics::physics_core::layout;
 use rbr_physics::physics_core::layout::detect_calls::{self as detect, GridHost};
 use rbr_physics::physics_core::layout::AccumHost;
-use rbr_physics::physics_core::layout::{self, mounted};
 
 use super::passenger_step::SLOT_24;
 use super::{LOOKUP_TWIN, TEMPS, WALKER};
@@ -68,13 +68,6 @@ pub(super) fn unlink_a(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(layout::unlink_with_eax(&mut ctx.mem, r.ecx, r.eax), 0))
 }
 
-/// thiscall `(object)` on the state: `CPhysics::CState::RegWall` (`layout::register_entity`); the object answers by
-/// its kind.
-pub(super) fn reg_wall(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let eax = register_entity_at(ctx.host, &mut ctx.mem, r.ecx, r.stack[0]);
-    Ok(Return::void(eax, 4))
-}
-
 /// `CPhysics::CState::RegWall` on the state with `object`, as the binding runs it: the filing's answer.
 /// The object answers by its kind, through dispatch.
 pub(crate) fn register_entity_at(host: &dyn Host, mem: &mut Mem, state: u32, object: u32) -> u32 {
@@ -97,16 +90,6 @@ fn temps(r: &Regs) -> u32 {
 /// The virtual slot at vtable offset `offset` of the object at `obj`.
 pub(super) fn vslot(mem: &Mem, obj: u32, offset: u32) -> u32 {
     mem.u32(mem.u32(obj) + offset)
-}
-
-/// fastcall `()` on the mounted body: `E45_M1920`, whether its state is 1 (eax 0 or 1).
-pub(super) fn flag_is_one(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(mounted::flag_is_one(&ctx.mem, r.ecx) as u32, 0))
-}
-
-/// fastcall `()` on the mounted body: `E45_M1940`, whether its state is 2.
-pub(super) fn flag_is_two(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(mounted::flag_is_two(&ctx.mem, r.ecx) as u32, 0))
 }
 
 /// The cell lookups of the box corners: `CCellGrid::LookupTwin(x, y)` on the grid (thiscall, two float words), read

@@ -344,7 +344,6 @@ pub fn bindings() -> impl Iterator<Item = &'static Binding> {
         .iter()
         .chain(&car_body::BINDINGS)
         .chain(&collision::BINDINGS)
-        .chain(&spring_damper::BINDINGS)
         .chain(&tyre::BINDINGS)
         .chain(&engine_driveline::BINDINGS)
         .chain(&wheel::BINDINGS)
@@ -478,19 +477,18 @@ pub(crate) mod tests {
             *counts.entry(binding.subsystem).or_insert(0) += 1;
         }
         let expected = [
-            ("car_body", 60),
-            ("collision", 51),
-            ("engine_driveline", 22),
-            ("entities", 65),
+            ("car_body", 50),
+            ("collision", 34),
+            ("engine_driveline", 12),
+            ("entities", 64),
             ("game_log", 1),
             ("ngp", 21),
             ("ntweak", 4),
-            ("physics_core", 28),
-            ("rigid-body", 44),
-            ("spring_damper", 1),
+            ("physics_core", 18),
+            ("rigid-body", 40),
             ("timing", 2),
-            ("tyre", 9),
-            ("vcu", 12),
+            ("tyre", 2),
+            ("vcu", 1),
             ("wheel", 13),
         ];
         assert_eq!(counts.into_iter().collect::<Vec<_>>(), expected);

@@ -22,14 +22,6 @@ impl ProfHost for Timer<'_> {
     }
 }
 
-/// fastcall `(handle)`: `ProfExit`, which ends in `E46_ProfCore5b0`; eax is the start's high word.
-pub(super) fn prof_exit(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    // The counter goes to the original's 8-byte local below the entry esp.
-    let mut timer = Timer { host: ctx.host, mem: ctx.mem.clone() };
-    let eax = layout::prof_exit(&mut timer, &mut ctx.mem, r.ecx, r.esp - 8);
-    Ok(Return::void(eax, 0))
-}
-
 /// The profiler scope of a bound function, as the original's frame runs it: `E46ProfChan::Enter(chan, sample, name, 0)`
 /// (ecx the channel, the sample and the name on the stack), the body, then `ProfExit(chan)`. `local` is the 8-byte word
 /// the counter goes to (below `ProfExit`'s entry). Returns the eax `ProfExit` leaves, which the function's `ret` keeps.
@@ -228,22 +220,10 @@ impl SolidHost for Solids<'_> {
     }
 }
 
-/// thiscall `(f)`: `CPhysics::Work5640`. The original never reads its float argument.
-pub(super) fn advance_contact_bodies(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    advance_bodies_at(ctx.host, &mut ctx.mem, r.ecx, r.esp);
-    Ok(Return::void(0, 4))
-}
-
 /// `CPhysics::Work5640` on the physics, as the binding runs it: its contact bodies back-stepped.
 pub(crate) fn advance_bodies_at(host: &dyn Host, mem: &mut Mem, physics: u32, worker_sp: u32) {
     let mut calls = Solids { host, mem: mem.clone(), worker_sp };
     layout::advance_contact_bodies(mem, &mut calls, physics);
-}
-
-/// thiscall `(window)`: `CPhysics::Work5760`.
-pub(super) fn advance_contact_bodies_remainder(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    advance_bodies_remainder_at(ctx.host, &mut ctx.mem, r.ecx, f32::from_bits(r.stack[0]), r.esp);
-    Ok(Return::void(0, 4))
 }
 
 /// `CPhysics::Work5760` on the physics with `window`, as the binding runs it.
@@ -258,12 +238,4 @@ impl EnterHost for Timer<'_> {
         self.host.ran_direct();
         crate::collision::unlink_at(self.host, &mut self.mem, sample);
     }
-}
-
-/// thiscall `(ptr, name, flag)`: `E46ProfChan::Enter`, the channel's sample enter.
-pub(super) fn chan_enter(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut timer = Timer { host: ctx.host, mem: ctx.mem.clone() };
-    let [ptr, name, flag, ..] = r.stack;
-    let eax = layout::prof_chan_enter(&mut timer, &mut ctx.mem, r.ecx, ptr, name, flag);
-    Ok(Return::void(eax, 12))
 }

@@ -430,8 +430,6 @@ Deleted (the exe holds the address nowhere):
 - `CSolid::BigB` (0x52c220): no caller; the force pass runs its own
   contact list step.
 
-To delete, the exe holds the address nowhere (car side):
-
 - `CCar::Fwd6DB0/Fwd6DD0/Fwd43C0` (0x4e6600/10/20): the wheel step runs them
   direct on the held drive (`wheel/step.rs`, `on_held_car`).
 - `E43EngineSim::Sim80D0` (0x5180d0): the port resets the table entry
@@ -443,8 +441,8 @@ To delete, the exe holds the address nowhere (car side):
 - VCU `DiffLocks/FlagDispatch/GearboxUpdate/LaunchClutch/RevLimitCut/
   StepBasic/QuerySlip`: sub-steps of the old `CScratchSim::Step`; the car
   step runs the VCU port direct (`vcu.rs`, `ran_direct`).
-- `CMultiSignal1<CSigCarControl>::Emit` (0x48cd90): the game's control emit;
-  playback replaces it with a direct `UpdateSeed` call (`runner/playback.rs`).
+- `E37GridOps::AddEdge` (0x4f65b0): the car's and the hinge's edge adds run
+  the port (`car_calls.rs`, `hinge.rs`).
 
 Kept (an exe table holds the address):
 
@@ -455,6 +453,34 @@ Kept (an exe table holds the address):
 - `CSolid::NewDef` (0x52b8b0): file 0x3c7fd8.
 - `E51Wheel::M3D1C0` (0x53d1c0): file 0x34286c.
 - `E45_M46A0` (0x5246a0) has no binding any more.
+- `CMultiSignal1<CSigCarControl>::Emit` (0x48cd90): the exe holds it nowhere, but it stays with the other emits
+  until they become events (`runner/playback.rs` names its frame).
+
+## A1b. Second measurement (2026-12-09, after the direct calls)
+
+The entry counters again on the gate's drives (drive2/5 plain, with aids and
+poisoned, drive1/2, ngp-pair1, the five autopilot playbacks) and the 17
+school lessons: 158 bound addresses entered. A binding was deleted when no
+run entered it, the 1.02 exe holds its address in no data word, and no
+source in `crates/` names the address outside its bind row, a constant's
+definition, the leaves table, a `use` line or a comment (emits left out,
+they become events). 57 bindings:
+
+`` (0x43c630), `` (0x473b30), `` (0x473c90), `` (0x473cd0), `` (0x47d160),
+`` (0x483dd0), `` (0x4e0080), `` (0x4e4c70), `` (0x4e6660), `` (0x4e66a0),
+`` (0x4e6730), `` (0x4e6770), `` (0x4f1e40), `` (0x4f1ed0), `` (0x4f3950),
+`` (0x4f3d20), `` (0x4f4390), `(ours)` (0x4faeb0), `` (0x4fb7f0),
+`` (0x4fbc20), `` (0x4fbca0), `` (0x4fc590), `` (0x4fca20), `` (0x4fd760),
+`` (0x4febc0), `` (0x4ff070), `` (0x504520), `` (0x504540), `` (0x504570),
+`` (0x504820), `` (0x50d340), `` (0x50e9a0), `` (0x50eb90), `` (0x51c8c0),
+`` (0x521920), `` (0x521940), `` (0x525640), `` (0x525760), `` (0x5263d0),
+`` (0x526a70), `` (0x526cc0), `` (0x526d20), `` (0x528690), `` (0x528880),
+`` (0x52b9f0), `` (0x52d280), `` (0x52db10), `` (0x52dbd0), `` (0x532470),
+`` (0x5326c0), `` (0x533490), `` (0x534760), `` (0x534e70), `` (0x536880),
+`` (0x536950), `` (0x537110), `` (0x5376e0).
+
+The tables above this section are the first measurement and list bindings
+that no longer exist.
 
 ## A2. Unreached by the runs but with a static route (entered = 0)
 

@@ -347,13 +347,6 @@ pub(super) fn node_of_run(_ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(layout::node_of(r.ecx), 0))
 }
 
-/// thiscall `(a, out)`: `E44Shell::M51C8C0`, `out[i] = this[i] * a[i]` over four floats.
-pub(super) fn mul4_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, out, ..] = r.stack;
-    layout::componentwise_mul(&mut ctx.mem, r.ecx, a, out);
-    Ok(Return::void(0, 8))
-}
-
 /// Where a walker's child walks enter below its entry esp (the original's pushes for that walker).
 pub(super) fn walk_depth(which: Walker) -> u32 {
     match which {

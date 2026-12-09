@@ -79,7 +79,6 @@ def parse_bindings(root):
         "crates/rbr-step/src/engine_driveline/mod.rs": None,
         "crates/rbr-step/src/entities/mod.rs": None,
         "crates/rbr-step/src/game_log.rs": None,
-        "crates/rbr-step/src/graph.rs": None,
         "crates/rbr-step/src/spring_damper.rs": None,
         "crates/rbr-step/src/timekeeper.rs": None,
         "crates/rbr-step/src/tyre.rs": None,
@@ -117,11 +116,9 @@ def parse_bindings(root):
             bindings.append((default_sub, addr, name, rel, lineno,
                               None if expr.startswith("0x") else expr))
     # Sanity: the per-subsystem counts the bindings_per_subsystem test expects.
-    expected = {"car_body": 61, "collision": 57, "engine_driveline": 24,
-                "entities": 83, "game_log": 1, "graph": 2, "ngp": 21,
-                "ntweak": 4, "physics_core": 29, "rigid-body": 46,
-                "spring_damper": 3, "timekeeper": 1, "timing": 4,
-                "tyre": 10, "vcu": 13, "wheel": 13}
+    lib = "\n".join(files["crates/rbr-step/src/lib.rs"])
+    test = lib[lib.index("fn bindings_per_subsystem"):]
+    expected = {n: int(c) for n, c in re.findall(r'\("([a-z_-]+)", (\d+)\)', test[:test.index("\n    }\n")])}
     got = {}
     for b in bindings:
         got[b[0]] = got.get(b[0], 0) + 1

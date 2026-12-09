@@ -13,7 +13,7 @@ use crate::collision::{BodyCallees, E37_EDGE_EDGE};
 use crate::enter;
 use crate::entities::Op;
 use crate::rigid_body::{set_solid_word, VF16_HELPER};
-use crate::{engine_driveline, Ctx, Decline, Host, Regs, Return};
+use crate::{Ctx, Decline, Host, Regs, Return};
 use rbr_physics::car_body::store::CarStore;
 
 struct Clear480Host<'a> {
@@ -138,29 +138,13 @@ pub(super) fn vf128x(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(0, 0x20))
 }
 
-/// The car's drive member and engine sim member.
-const DRIVE: u32 = 0x4b0;
+/// The car's engine sim member.
 const ENGINE_SIM: u32 = 0x690;
 pub(super) const FLOW_OBJECT: u32 = 0x0165fa90;
 
 /// `r` with the member as `this`.
 fn member(r: &Regs, offset: u32) -> Regs {
     Regs { ecx: r.ecx + offset, ..*r }
-}
-
-/// `add ecx, 0x4b0; jmp CDrive::M6DB0`.
-pub(super) fn fwd6db0(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    engine_driveline::m6db0(ctx, &member(r, DRIVE))
-}
-
-/// `add ecx, 0x4b0; jmp CDrive::M6DD0`.
-pub(super) fn fwd6dd0(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    engine_driveline::m6dd0(ctx, &member(r, DRIVE))
-}
-
-/// `add ecx, 0x4b0; jmp CDrive::SetTwo`.
-pub(super) fn fwd43c0(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    engine_driveline::set_two(ctx, &member(r, DRIVE))
 }
 
 /// `add ecx, 0x690; jmp E43EngineSim::Sim8E20`.
@@ -189,23 +173,6 @@ pub(super) fn car_vf40x(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 /// thiscall `()`: `CCarBody::Vf40x`, `CBody::Vf40` (0x4e1120) and then the slot of the state at `+0xd0`.
 pub(super) fn body_vf40x(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     helper_then_slot17(ctx, r, 0x4e1120, 0xd0)
-}
-
-/// thiscall `(x)`, `ret 4`.
-pub(super) fn set_brake_light(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let eax = layout::set_brake_light(&mut ctx.mem, r.ecx, r.stack[0]);
-    Ok(Return::void(eax, 4))
-}
-
-/// thiscall `(x)`, `ret 4`.
-pub(super) fn set_neutral_light(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let eax = layout::set_neutral_light(&mut ctx.mem, r.ecx, r.stack[0]);
-    Ok(Return::void(eax, 4))
-}
-
-/// thiscall: `CCar::Get15F8` returns the float at `this + 0x15f8` in st0.
-pub(super) fn forward_speed(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::float(f64::from(on_car(ctx, |m| m.forward_speed(r.ecx))), 0))
 }
 
 /// thiscall `(out*)`: `out = ToQuat(this)`, the 3x3 matrix at `this`; returns `out`. The matrix may be a held body's and
@@ -256,27 +223,6 @@ pub(super) fn motion_probe_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32,
     let outcome = on_car_in(&frame, mem, |m| probe::motion_probe(&mut calls, m, car));
     mem.set_u32(out, outcome.out());
     outcome.ret()
-}
-
-/// thiscall `(v)`: `AddADC` dirties the demand cell and adds `v`.
-pub(super) fn add_adc(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    on_car(ctx, |m| layout::add_steer_torque_sum(m, r.ecx, f32::from_bits(r.stack[0])));
-    Ok(Return::void(0, 4))
-}
-
-/// thiscall `(i, j, v)`: `SetA1C` dirties the matrix cell and sets it.
-pub(super) fn set_a1c(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [i, j, v, ..] = r.stack;
-    on_car(ctx, |m| layout::set_roll_bar_cell(m, r.ecx, i, j, f32::from_bits(v)));
-    Ok(Return::void(0, 12))
-}
-
-/// thiscall `(i, neg)`: `GetA48`, the lane word at `+0xa48 + 0x40 * i`, negated when `neg` is nonzero; returns it in st0.
-pub(super) fn get_a48(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [i, neg, ..] = r.stack;
-    let lane = on_car(ctx, |m| m.roll_bar_force(r.ecx, i));
-    let value = car::accessors::signed_force(lane, neg != 0);
-    Ok(Return::float(value as f64, 8))
 }
 
 /// thiscall `()`: `CCarBody::CState::Vf44x` (slot 17) sets the flag, clears the owner's grid over the bounds and copies them

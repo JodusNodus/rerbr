@@ -650,35 +650,16 @@ pub(super) fn l1_collision_vf04(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decli
     Ok(Return::void(0, 4))
 }
 
-/// thiscall `()`: `CPhysics::PenCheck`.
-pub(super) fn penetration_check(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    penetration_check_at(ctx, r.esp, r.ecx);
-    Ok(Return::void(0, 0))
-}
-
 /// `CPhysics::PenCheck` entered at `entry` on the physics, as the binding runs it.
 pub(crate) fn penetration_check_at(ctx: &mut Ctx, entry: u32, physics: u32) {
     let mut calls = Passes::new(ctx, entry);
     layout::penetration_check(&mut ctx.mem, &mut calls, physics);
 }
 
-/// thiscall `(window)`: `CPhysics::CollideWork`, the pass count (eax).
-pub(super) fn collide_window(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let window = f32::from_bits(r.stack[0]);
-    let passes = collide_window_at(ctx, r.esp, r.ecx, window);
-    Ok(Return::void(passes, 4))
-}
-
 /// `CPhysics::CollideWork` entered at `entry` on the physics with `window`, as the binding runs it.
 pub(crate) fn collide_window_at(ctx: &mut Ctx, entry: u32, physics: u32, window: f32) -> u32 {
     let mut calls = Passes::new(ctx, entry);
     super::on_core(ctx, |core| layout::collide_window(core, &mut calls, physics, window, entry))
-}
-
-/// thiscall `(word)`: `CPhysics::Work6a70`.
-pub(super) fn run_collision_detectors(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    run_collision_detectors_at(ctx, r.esp, r.ecx, r.stack[0]);
-    Ok(Return::void(0, 4))
 }
 
 /// `CPhysics::Work6a70` entered at `entry` on the physics with `word`, as the binding runs it.

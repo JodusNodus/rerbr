@@ -17,13 +17,6 @@ use crate::entities::Op;
 use crate::rigid_body::OPERATOR_NEW;
 use crate::{Ctx, Decline, Host, Regs, Return};
 
-/// thiscall `(a, b, c, d, e)`, ret 0x14: `E37EvOps::Query4390` (0x4f4390), eax is the second body's `Vf138x` result.
-pub(super) fn event_query_bodies(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, c, d, e, ..] = r.stack;
-    let eax = query_bodies_at(ctx.host, &mut ctx.mem, r.esp, r.ecx, [a, b, c, d, e]);
-    Ok(Return::void(eax, 0x14))
-}
-
 /// `E37EvOps::Query4390` entered at `esp` on the event with its five words, as the binding runs it: eax.
 pub(crate) fn query_bodies_at(host: &dyn Host, mem: &mut Mem, esp: u32, event: u32, args: [u32; 5]) -> u32 {
     layout::query_event_bodies(&mut Callees(host), mem, event, args, esp)
@@ -69,30 +62,14 @@ pub(crate) fn apply_impulse_at(host: &dyn Host, mem: &mut Mem, esp: u32, event: 
     layout::apply_event_impulse(&mut calls, mem, event, impulse)
 }
 
-/// E38_004FB7F0 (0x4fb7f0): thiscall on the solver; eax is the contact-row count as the asm last read it.
-pub(super) fn clear_contact_rows(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(clear_contact_rows_at(ctx.host, &mut ctx.mem, r.ecx), 0))
-}
-
 /// `E38_004FB7F0` on the solver, as the binding runs it: the contact-row count.
 pub(crate) fn clear_contact_rows_at(host: &dyn Host, mem: &mut Mem, solver: u32) -> u32 {
     on_collision(host, mem, |s| layout::clear_contact_rows(s, solver))
 }
 
-/// E38_004FBC20 (0x4fbc20): thiscall on the solver; eax is a callee's residue, which the caller does not read.
-pub(super) fn refresh_events(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    refresh_events_at(ctx.host, &mut ctx.mem, r.ecx);
-    Ok(Return::void(0, 0))
-}
-
 /// `E38_004FBC20` on the solver, as the binding runs it.
 pub(crate) fn refresh_events_at(host: &dyn Host, mem: &mut Mem, solver: u32) {
     layout::refresh_events(&mut Callees(host), mem, solver);
-}
-
-/// E38_004FBCA0 (0x4fbca0): thiscall on the solver; eax is its event count.
-pub(super) fn event_count(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(layout::event_count(&ctx.mem, r.ecx), 0))
 }
 
 /// CCollisionSolver::Vf08 (0x4fc0b0): thiscall on the solver; eax is the drain's emptied count, 0. Declines an event
@@ -103,22 +80,10 @@ pub(super) fn drain_events(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(0, 0))
 }
 
-/// E38_004FC590X (0x4fc590): thiscall on the solver; eax is the offset-row count as the asm last read it.
-pub(super) fn correct_penetrations(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let eax = correct_penetrations_at(ctx.host, &mut ctx.mem, r.esp, r.ecx);
-    Ok(Return::void(eax, 0))
-}
-
 /// `E38_004FC590X` entered at `esp` on the solver, as the binding runs it: the offset-row count.
 pub(crate) fn correct_penetrations_at(host: &dyn Host, mem: &mut Mem, esp: u32, solver: u32) -> u32 {
     let mut calls = PenetrationCalls { host, mem: mem.clone(), frame: ((esp - 4) & !0xF) - 0x80, entry: esp };
     on_collision(host, mem, |s| layout::correct_penetrations(&mut calls, s, solver))
-}
-
-/// E38_004FCA20 (0x4fca20): thiscall on the solver; eax is a callee's residue, which no caller reads.
-pub(super) fn solve_due_events(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    solve_due_events_at(ctx.host, &mut ctx.mem, r.esp, r.ecx);
-    Ok(Return::void(0, 0))
 }
 
 /// `E38_004FCA20` entered at `esp` on the solver, as the binding runs it.

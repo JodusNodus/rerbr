@@ -2,36 +2,19 @@
 //! pass no `Ctx` on and use no `esp` (`scripts/leaves.py` lists them from the sources; `leaves_are_bound` checks
 //! the list). The runner runs a call to one of them as a plain call ([`super::Runner::call_leaf`]).
 
-pub(super) const LEAVES: [u32; 102] = [
+pub(super) const LEAVES: [u32; 63] = [
     0x43c5b0, // E01Vec4::CopyFrom
-    0x43c630, // E01VecSetA::Cross
     0x465d80, // E09Vec4::Clear
-    0x473b30, // CFloat3::Length
-    0x473c90, // E11_VecLerp
-    0x473cd0, // CFloat3::Scale
-    0x47d160, // CLink<CConnection<VCRegistrationZone>>::Unlink
-    0x483dd0, // E15Shell::M83DD0
     0x4e41a0, // E34Link10::UnlinkA
-    0x4e4c70, // E34Quat::Norm
     0x4e4d10, // E34Quat::ToQuat
-    0x4e6660, // CCar::AddADC
-    0x4e66a0, // CCar::SetA1C
-    0x4e6730, // CCar::GetA48
-    0x4e6770, // CCar::Get15F8
     0x4ea980, // CCar::AppendA980
     0x4ef720, // E36DamageOps::AddFunctor
     0x4f1e00, // CCarLightSystem::Attach
-    0x4f1e40, // CCarLightSystem::Set1e40
-    0x4f1ed0, // CCarLightSystem::Set1ed0
-    0x4f3d20, // NTweak::CFloat3::LoadBinary
-    0x4f65b0, // E37GridOps::AddEdge
     0x4f6740, // E38RayClear
     0x4f8280, // E37GridOps::EdgeEdge
     0x4fb070, // CCollisionMeshOpen::CopyBounds
     0x4fb0b0, // CCollisionMeshOpen::IsActive
-    0x4fb7f0, // E38_004FB7F0
     0x4fb890, // E38_004FB890
-    0x4fbca0, // E38_004FBCA0
     0x4fc0b0, // CCollisionSolver::Vf08
     0x4fc500, // E38_004FC500
     0x4fc9a0, // CCollisionSolver::Vf04
@@ -40,16 +23,9 @@ pub(super) const LEAVES: [u32; 102] = [
     0x502060, // E39_MgrB_FieldAt
     0x502c00, // E39_ClearLanes
     0x503ab0, // E39_Link3AB0
-    0x504520, // CDrive::Get4520
-    0x504540, // CDrive::Get4540
-    0x504570, // CDrive::Set4570
-    0x504820, // CDrive::Set4820
     0x508770, // CDrive::M8770
     0x50d300, // E41Plain::NopD300
     0x50d310, // CEngine::Set48
-    0x50d340, // CEngine::SetState4
-    0x50e9a0, // CEngine::SimE9A0
-    0x50eb90, // CEngine::SetScratch08
     0x519950, // CEntity::Vf00
     0x519970, // CEntity::VfE8
     0x519c00, // E43PairWalk::MFc00
@@ -67,12 +43,9 @@ pub(super) const LEAVES: [u32; 102] = [
     0x51ab70, // E33Mat34::CombineTwin
     0x51ab90, // E33Mat34::Combine
     0x51bc70, // CGround::VfCC
-    0x51c8c0, // E44Shell::M51C8C0
     0x51da50, // CHingedRigidBody::Set650
     0x520240, // E44MatTable::M520240 (ours)
     0x521910, // E45Smalls::M1910
-    0x521920, // E45_M1920
-    0x521940, // E45_M1940
     0x528c20, // E46Mat::Mul
     0x529100, // E46_RingAppend
     0x529640, // E46Impulse::Impulse640
@@ -90,18 +63,6 @@ pub(super) const LEAVES: [u32; 102] = [
     0x52b380, // CSolid::E43VfB8
     0x52b870, // CSolid::Vf85
     0x52b990, // CSolid::E43Vf138
-    0x52d280, // E47SolidState::ctor
-    0x52db10, // NTweak::CBase::GetName
-    0x52dbd0, // CSpringDamper::CopyStateToDef
-    0x532470, // CScratch::SetStateField
-    0x5326c0, // TyreTail_Get14
-    0x533490, // CScratch::SetState48
-    0x534760, // CScratch::CopyDefFrom
-    0x534e70, // CScratch::BlendTable
-    0x536880, // NPhysics::LookupPairTable
-    0x536950, // E49Proxy::VcuTableBlend
-    0x537110, // CScratchSim::CheckSlip
-    0x5376e0, // CScratchSim::LockMax
     0x537c90, // CScratchSim::CopyDef
     0x53a860, // CWheel::UnkA860
     0x600b20, // CDummyObject::Vf11C
