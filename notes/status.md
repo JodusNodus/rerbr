@@ -121,6 +121,11 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 
 ## Decisions
 
+- 2026-12-09 (user): the crate split follows the target, not the image model. `rbr-physics` becomes the simulation
+  (each subsystem's owned state and step, the entity world, `World::step`, events and the read API); loading from the
+  game files replaces the image boot, `layout` and `Mem`; `rbr-step` (bindings, runner, stand-ins) shrinks and goes.
+  Rule: a subsystem whose `rbr-step` bindings reach zero moves its remaining wiring into its `rbr-physics` module and
+  its `rbr-step` file goes, one subsystem at a time, checked with `scripts/same-build.sh`. No big reorganisation.
 - 2026-12-09: the physics' signal emits (`CMultiSignal1::Emit` calls by address) are typed events
   (`crates/rbr-step/src/events.rs`, one `Host::event` method): each port call site stores a plain payload into the
   runner's `Watch` captures, which every `Runner::take_*` drains unchanged. Empty emits are `ran_direct` only;
