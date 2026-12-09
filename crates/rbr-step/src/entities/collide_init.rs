@@ -6,7 +6,6 @@ use rbr_physics::math::vec::Vec4;
 use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::layout::ZERO_VEC4;
 
-use crate::collision::E37_GRID_COPY;
 use crate::entities::{Op, MAT_COLLIDE_INIT};
 use crate::{Ctx, Decline, Host, Regs, Return};
 
@@ -51,16 +50,10 @@ impl CollideHost for CollideCalls<'_> {
     }
 
     fn build_grid(&mut self, source: u32, transform: u32, identity: u32) {
-        // The contact grid at `+0x190` (the port's `GRID`): `M6610`'s port, counted as its run. The binding
-        // declines nothing here that the port does not.
         let esp = crate::enter(self.host, self.s - 0x10);
         let grid = self.s + 0x190;
-        match crate::collision::copy_grid_at(self.host, &mut self.mem, esp, grid, source, transform, identity) {
-            Some(_) => {}
-            None => {
-                self.host.call_at(self.s - 0x10, E37_GRID_COPY, grid, &[source, transform, identity]);
-            }
-        }
+        crate::collision::copy_grid_at(self.host, &mut self.mem, esp, grid, source, transform, identity)
+            .expect("a grid with one point, or none with a source");
     }
 
     fn copy_from(&mut self, _sp: u32, to: u32, from: u32) {

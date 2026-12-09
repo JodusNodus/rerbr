@@ -3,7 +3,6 @@
 //! ports leave to the caller are called through the host.
 
 use rbr_physics::mem::Mem;
-use rbr_physics::physics_core::layout::construct::Heap;
 use rbr_physics::rigid_body::host::{EntityWalkHost, HostUnavailable};
 use rbr_physics::rigid_body::rotation::MulHost;
 
@@ -26,11 +25,10 @@ use force_pass::{e43vf64, mounted_vf128, response_run};
 pub(crate) use force_pass::{e43vf64_at, response_at};
 use pose::e43vf6c;
 use rbr_physics::entities::tree::ChildCall;
-pub(crate) use slots::{accumulate_direct, e43vf138, impulse_run};
+pub(crate) use slots::{accumulate_direct, e43vf138, impulse_run, step77_at};
 use slots::{
-    clamp_velocity_along, e43vf74, e43vfa0, fold_rows, inverse_mass, new_def, quat_diff_rows, quat_plus_rows,
-    quat_rows_b8, quat_transform_rows, ring_append, scale_add_rows, step76, step77, transform_rows, transform_rows3,
-    vf20_jump, vf85,
+    clamp_velocity_along, e43vf74, e43vfa0, fold_rows, inverse_mass, quat_diff_rows, quat_plus_rows, quat_rows_b8,
+    quat_transform_rows, scale_add_rows, step76, transform_rows, transform_rows3, vf20_jump, vf85,
 };
 use window::{
     advance_rest, back_step, e43vf158, e43vf90, e43vf94, scratch_reset_after_entity, vf16_helper, vf17x, window_start,
@@ -106,20 +104,16 @@ pub const VF54_HELPER: u32 = 0x52b6b0;
 
 /// The original callees the bindings call.
 pub(crate) const OPERATOR_NEW: u32 = 0x70bec2; // operator new (cdecl: size)
-const MUL: u32 = 0x528c20; // E46Mat::Mul (thiscall: the matrix; out, b)
 const ENTITY_VF158: u32 = 0x519aa0; // CEntity::E43Vf158 (thiscall: body)
 pub(crate) const LOOKUP_TWIN: u32 = 0x4e03b0; // CCellGrid::LookupTwin (thiscall: the grid; x, y, link)
-const APPEND_CELL: u32 = 0x4ea980; // CCar::AppendA980 (thiscall: the cell; link)
 const CELL_GRID: u32 = 0x8eb794; // the grid global `LookupTwin` reads
 pub(crate) const DRIVE: u32 = 0x1659184; // the drive global `SampleBig` reads
 pub(crate) const WALKER: u32 = 0x7cbb00; // the identity-node pointer global used by E43PairWalk
 const COLLECT_OBJECT: u32 = 0x7c7040; // the E36 object `BigB` collects on (its content is ecx)
-const RETIRE_A: u32 = 0x4e8fa0; // CBody::E34_RetireA (thiscall: the body)
 const SCRATCH_RESET: u32 = 0x529af0; // E47SolidScratch::Vf04 (thiscall: the scratch block), its slot 1
 const STEP76: u32 = 0x529c80; // CSolid::Step76 (thiscall: the point, the out vector; ret 8)
 pub const STEP77: u32 = 0x529d30; // CSolid::Step77 (thiscall: the two out words; ret 8)
 const VF85: u32 = 0x52b870; // CSolid::Vf85 (fastcall: the definition's word at +0x1ec is nonzero)
-const SAMPLE: u32 = 0x4e6000; // BigA's contact sample (thiscall: the body; the contact's vector, two out words)
 const SLOT_SAMPLE_HOOK: u32 = 0x8; // slot 2 of the hook at the body's +0x3cc (BigA's sample sink)
 const SLOT_HOOK: u32 = 0x4; // slot 1 of the hook at the body's +0x3cc (E43Vf128's)
 pub const RING_APPEND: u32 = 0x529100; // E46_RingAppend (thiscall: the ring tail; src, a, b, c)
@@ -132,8 +126,7 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("rigid-body", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 37] = [
-    bind(NEW_DEF, "CSolid::NewDef", new_def),
+pub static BINDINGS: [Binding; 34] = [
     bind(E46_IMPULSE640, "E46Impulse::Impulse640", clamp_velocity_along),
     bind(E43VF13C, "CSolid::E43Vf13C", inverse_mass),
     bind(E43VF140, "CSolid::E43Vf140", response_run),
@@ -142,7 +135,6 @@ pub static BINDINGS: [Binding; 37] = [
     bind(0x521b20, "CMountedRigidBody::Vf128", mounted_vf128),
     bind(E43VF138, "CSolid::E43Vf138", e43vf138),
     bind(E43VF128, "CSolid::E43Vf128", impulse_run),
-    bind(RING_APPEND, "E46_RingAppend", ring_append),
     bind(E43VFA0, "CSolid::E43VfA0", e43vfa0),
     bind(VF20_JUMP, "CSolid::E43Vf20", vf20_jump),
     bind(VF16_HELPER, "E47_Vf16Helper", vf16_helper),
@@ -169,17 +161,7 @@ pub static BINDINGS: [Binding; 37] = [
     bind(E43VF64, "CSolid::E43Vf64", e43vf64),
     bind(STEP76, "CSolid::Step76", step76),
     bind(VF85, "CSolid::Vf85", vf85),
-    bind(STEP77, "CSolid::Step77", step77),
 ];
-
-/// The original callees, called through the host. The host never reports itself unavailable.
-struct Original<'a>(&'a dyn Host);
-
-impl Heap for Original<'_> {
-    fn alloc(&mut self, _: &mut Mem, size: u32) -> u32 {
-        self.0.call(OPERATOR_NEW, 0, &[size]).eax
-    }
-}
 
 /// `CSolid::E43Vf20`'s jump to the entity walk, on the image `mem`.
 struct Walks<'a>(&'a dyn Host, &'a Mem);
@@ -190,26 +172,16 @@ impl EntityWalkHost for Walks<'_> {
     }
 }
 
-/// `E46Mat::Mul` and the `CBody::Vf40` callees, through the host. The product's operands are written below the stack
-/// (`scratch`), and the original reads and writes them there: the matrix, the diagonal and the output, nine words each.
-/// `mem` is a clone of the binding's memory.
+/// `E46Mat::Mul` and the `CBody::Vf40` callees, through the host.
 struct Callees<'a> {
     mem: Mem,
     host: &'a dyn Host,
-    scratch: u32,
 }
 
 impl MulHost for Callees<'_> {
     fn mul(&mut self, m: [f32; 9], b: [f32; 9]) -> Result<[f32; 9], HostUnavailable> {
-        let (matrix, diag, out) = (self.scratch, self.scratch + 0x24, self.scratch + 0x48);
-        for (k, v) in m.into_iter().enumerate() {
-            self.mem.set_f32(matrix + 4 * k as u32, v);
-        }
-        for (k, v) in b.into_iter().enumerate() {
-            self.mem.set_f32(diag + 4 * k as u32, v);
-        }
-        self.host.call(MUL, matrix, &[out, diag]);
-        Ok(self.mem.f32s(out))
+        self.host.ran_direct();
+        Ok(rbr_physics::rigid_body::rotation::mul_rows(m, b))
     }
 }
 

@@ -4,7 +4,6 @@ use rbr_physics::car_body::damage;
 use rbr_physics::car_body::layout;
 use rbr_physics::mem::Mem;
 
-use super::car_calls::scratch;
 use crate::events::{payload, Event};
 use crate::{Ctx, Decline, Host, Regs, Return};
 
@@ -71,8 +70,17 @@ fn functor_at(function: u32) -> Option<DamageFunctor> {
     })
 }
 
+/// `E36DamageOps::RingStore` (0x4ef5f0): the speech functor.
+fn ring_store_at(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, args: [u32; 4]) -> u32 {
+    host.ran_direct();
+    layout::ring_store(&mut DamageHit { host, mem: mem.clone() }, mem, this, sp, args)
+}
+
 impl layout::DamageHitCalls for DamageHit<'_> {
     fn functor(&mut self, sp: u32, function: u32, this: u32, args: [u32; 4]) -> u32 {
+        if function == 0x4ef5f0 {
+            return ring_store_at(self.host, &mut self.mem, this, sp, args);
+        }
         match functor_at(function) {
             Some(run) => {
                 self.host.ran_direct();
@@ -113,52 +121,45 @@ pub(super) fn damage_slot1(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(eax, 0x20))
 }
 
-/// thiscall `(a, b, c, tag)`, `ret 0x10`: `RingStore`, the speech functor.
-pub(super) fn ring_store(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let args = r.stack[..4].try_into().unwrap();
-    let eax =
-        layout::ring_store(&mut DamageHit { host: ctx.host, mem: ctx.mem.clone() }, &mut ctx.mem, r.ecx, r.esp, args);
-    Ok(Return::void(eax, 0x10))
-}
-
 /// The calls `E36DamageOps::InitTables` and `Slot4` make to the original signal and vector helpers.
 struct DamageOps<'a>(&'a dyn Host);
 
 impl layout::DamageOpsCalls for DamageOps<'_> {
     fn call(&mut self, mem: &mut Mem, callee: u32, this: u32, args: &[u32]) {
         // The boot-only init emit has no host consumer; the damage emit goes as a typed event.
-        if callee == 0x4ef350 {
-            self.0.ran_direct();
-            return;
+        match callee {
+            0x4ef350 => self.0.ran_direct(),
+            0x4ef1d0 => {
+                self.0.ran_direct();
+                self.0.event(Event::CarDamage(payload(mem, args[0])));
+            }
+            0x4ef720 => {
+                self.0.ran_direct();
+                damage::add_functor(mem, this, args[0] as i32, args[1], args[2], args[3]);
+            }
+            0x4ef910 => {
+                self.0.ran_direct();
+                layout::init_damage_ops_tables(self, mem, this);
+            }
+            0x465d80 => {
+                self.0.ran_direct();
+                rbr_physics::math::vec::clear_vec4().store(mem, this);
+            }
+            0x43c5b0 => {
+                crate::collision::copy_vec4(self.0, mem, this, args[0]);
+            }
+            _ => {
+                self.0.call(callee, this, args);
+            }
         }
-        if callee == 0x4ef1d0 {
-            self.0.ran_direct();
-            self.0.event(Event::CarDamage(payload(mem, args[0])));
-            return;
-        }
-        self.0.call(callee, this, args);
     }
 }
 
-/// thiscall `(index, scale, value, tag)`, `ret 0x10`: append an entry to the selected table.
-pub(super) fn add_damage_functor(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [index, scale, value, tag, ..] = r.stack;
-    let added = damage::add_functor(&mut ctx.mem, r.ecx, index as i32, scale, value, tag);
-    Ok(Return::void(u32::from(added), 0x10))
-}
-
-/// thiscall `()`: rebuild the fixed E36 functor tables.
-pub(super) fn damage_ops_init_tables(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = DamageOps(ctx.host);
-    layout::init_damage_ops_tables(&mut calls, &mut ctx.mem, r.ecx);
-    Ok(Return::void(0, 0))
-}
-
-/// thiscall `()`: `CCar::UpdateMrr`'s damage slot 4.
-pub(super) fn damage_level_fractions(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = DamageOps(ctx.host);
-    layout::damage_level_fractions(&mut calls, &mut ctx.mem, r.ecx, scratch(r));
-    Ok(Return::void(0, 0))
+/// `E36DamageOps::Slot4` (0x4f1000) on `damage`: `CCar::UpdateMrr`'s damage slot 4.
+pub(super) fn damage_level_fractions_at(host: &dyn Host, mem: &mut Mem, damage: u32) {
+    let esp = crate::enter(host, 0);
+    let mut calls = DamageOps(host);
+    layout::damage_level_fractions(&mut calls, mem, damage, esp - 0x40);
 }
 
 /// Per-car damage thresholds. The boot's runtime holds the gate (NGP patches it into the immediate at 0x4f13a7). The

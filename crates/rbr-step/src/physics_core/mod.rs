@@ -16,28 +16,30 @@ mod step_forward;
 use crate::rigid_body::{E43VF6C, LOOKUP_TWIN, WALKER};
 pub(crate) use detection::detector_vf04;
 pub(crate) use detection::kernel_collect_in;
-use detection::{
-    e46_l2_vf04, giant_vf04, l1_collision_vf04, l1_pen_vf04, penetration_ctor, penetration_vf04, PENETRATION_CTOR,
-};
-use mounted_body::{mounted_pose_update, mounted_set_state, mounted_vf64, mounted_vf6c};
+use detection::{e46_l2_vf04, giant_vf04, l1_collision_vf04, l1_pen_vf04, penetration_vf04};
+pub(crate) use mounted_body::mounted_pose_update;
+use mounted_body::{mounted_vf64, mounted_vf6c};
 pub(crate) use passenger_step::step as passenger_step;
-use slots::{accumulate_forces, entity_vf00, entity_vf158, m40c0, mat_mul, unlink_a};
+use slots::{accumulate_forces, entity_vf00, entity_vf158, m40c0};
 pub(crate) use slots::{dispatch_vf5c, register_entity_at};
 pub(crate) use step_forward::scope;
 use step_forward::step_forward_run;
 
 const MOUNTED_VF64: u32 = 0x521740;
 pub(crate) const MOUNTED_VF6C: u32 = 0x521d90;
-const WORLD_COMPOSE: u32 = 0x4e6950; // CCar::WorldCompose (thiscall: the car; point, out)
 /// The temporaries the walk's point takes, below the entry's return slot (as `rigid_body`'s).
 const TEMPS: u32 = 0x100;
 
 /// Runs `run` on the physics core's store: the typed storage's core, lists and the car's solids while the host
 /// holds them over a step, else every word on the image (the per-call path).
-pub(crate) fn on_core<T>(ctx: &mut crate::Ctx, run: impl FnOnce(&mut CoreView) -> T) -> T {
-    let host = ctx.host;
+pub(crate) fn on_core_in<T>(host: &dyn crate::Host, mem: &mut Mem, run: impl FnOnce(&mut CoreView) -> T) -> T {
     let t = host.typed();
-    run(&mut CoreView::new(&mut ctx.mem, Some(&t.core)).with_solids(Some(&t.solids)).with_lists(Some(&t.lists)))
+    run(&mut CoreView::new(mem, Some(&t.core)).with_solids(Some(&t.solids)).with_lists(Some(&t.lists)))
+}
+
+/// [`on_core_in`] on a binding's memory and host.
+pub(crate) fn on_core<T>(ctx: &mut crate::Ctx, run: impl FnOnce(&mut CoreView) -> T) -> T {
+    on_core_in(ctx.host, &mut ctx.mem, run)
 }
 
 /// The core's field `slot` of the object at `base` as a step leaves it at this point: the typed storage's while the
@@ -50,11 +52,10 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("physics_core", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 18] = [
+pub static BINDINGS: [Binding; 13] = [
     bind(0x529240, "CSolid::E43Vf5C", dispatch_vf5c),
     bind(0x519950, "CEntity::Vf00", entity_vf00),
     bind(0x519aa0, "CEntity::E43Vf158", entity_vf158),
-    bind(0x4e41a0, "E34Link10::UnlinkA", unlink_a),
     bind(MOUNTED_VF64, "CMountedRigidBody::Vf64", mounted_vf64),
     bind(MOUNTED_VF6C, "CMountedRigidBody::Vf6c", mounted_vf6c),
     bind(0x5240c0, "E45_M40C0", m40c0),
@@ -64,9 +65,5 @@ pub static BINDINGS: [Binding; 18] = [
     bind(0x5257e0, "E46L2Detector::Vf04", e46_l2_vf04),
     bind(0x526ad0, "CL1CollisionDetector::Vf04", l1_collision_vf04),
     bind(0x5273a0, "CPhysics::StepForward", step_forward_run),
-    bind(0x528c20, "E46Mat::Mul", mat_mul),
     bind(0x529250, "CSolid::E43Vf60", accumulate_forces),
-    bind(PENETRATION_CTOR, "CL2PenetrationDetector::Ctor", penetration_ctor),
-    bind(0x521910, "E45Smalls::M1910", mounted_set_state),
-    bind(0x521980, "E45_M1980", mounted_pose_update),
 ];

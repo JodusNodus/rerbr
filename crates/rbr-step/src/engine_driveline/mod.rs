@@ -1,13 +1,10 @@
-//! Bindings of the engine and driveline ports (`rbr_physics::engine_driveline`, exe 0x504450-0x50ed70). The ABIs
-//! are the original's: the `CDrive`, `CEngine` and `CDriveLine` methods are thiscall, the `E41_*` helpers stdcall.
-//! Their vector, CRT and `SetDirty` callees are computed by the ports; the gear-change signal goes through the
-//! host. eax is given where the original returns a value; elsewhere it is a scratch value no caller reads, given
-//! as 0.
+//! Engine and driveline step glue (`rbr_physics::engine_driveline`, exe 0x504450-0x50ed70): the `CDrive`, `CEngine`
+//! and NGP wrappers called directly on the step's held typed state.
 
 use rbr_physics::engine_driveline::layout::{DriveView, EngineView};
 use rbr_physics::mem::Mem;
 
-use crate::{Binding, Ctx, Host};
+use crate::{Ctx, Host};
 
 mod brake_scale;
 mod curves;
@@ -21,40 +18,17 @@ use crate::rigid_body::WALKER;
 pub(crate) use brake_scale::scaled_pedal;
 pub use brake_scale::set_brake_scale;
 pub(crate) use curves::row_value_of;
-pub(crate) use drive_wrapper::{
-    curve_term, curve_term_binding, drive_line_sample, drive_split, drive_wrapper, engine_tuning, CURVE_TERM,
-};
-pub(crate) use engine_output::{engine_wrapper, starter_binding, starter_step, ENGINE_WRAPPER, OPERATOR_NEW, STARTER};
-use engine_sim::{drive_setup, link_worker, set_options};
+pub(crate) use drive_wrapper::{curve_term, drive_split, drive_wrapper_in, engine_tuning};
+pub(crate) use engine_output::{engine_wrapper, starter_step, OPERATOR_NEW};
 pub(crate) use engine_sim::{engine_pedal, engine_running, engine_step};
-pub(crate) use inputs::{clear_lanes, clutch_slip};
-use inputs::{drive_reset_part, mgr_b_entry, mgr_b_field_at, mgr_b_word8, nop_ret4};
+pub(crate) use inputs::{clutch_slip, reset_drive_part};
 pub(crate) use workers::step_drive;
-use workers::wheel_worker;
+use workers::wheel_worker_in;
 
 /// The signal manager (`[0x893600]`).
 pub const SIGNALS: u32 = 0x893600;
-/// The car forwarder `CCar::Fwd18E20` (0x4e6650, thiscall: `dt` and the shaft speed on the stack, st0).
-const FWD18E20: u32 = 0x4e6650;
 pub(crate) const E01LOG: u32 = 0x43c8e0; // E01Log (cdecl)
 const FLOOR_S32_FORMAT: u32 = 0x72dcb0; // "FloorS32: Invalid argument %f\n"
-
-const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
-    crate::bind("engine_driveline", addr, name, run)
-}
-
-pub static BINDINGS: [Binding; 10] = [
-    bind(0x501fa0, "E39_MgrB_Word8", mgr_b_word8),
-    bind(0x501fb0, "E39_MgrB_Entry", mgr_b_entry),
-    bind(0x502060, "E39_MgrB_FieldAt", mgr_b_field_at),
-    bind(0x502c00, "E39_ClearLanes", clear_lanes),
-    bind(0x504510, "CDrive::Set4510", drive_reset_part),
-    bind(0x509bc0, "CDrive::M9BC0", wheel_worker),
-    bind(0x50d310, "CEngine::Set48", set_options),
-    bind(0x508770, "CDrive::M8770", drive_setup),
-    bind(0x503ab0, "E39_Link3AB0", link_worker),
-    bind(0x50d300, "E41Plain::NopD300", nop_ret4),
-];
 
 fn f(bits: u32) -> f32 {
     f32::from_bits(bits)
@@ -85,11 +59,6 @@ pub(crate) fn on_drive_in<T>(host: &dyn Host, mem: &mut Mem, drive: u32, run: im
     let typed = host.typed();
     assert!(typed.car.drive.is(drive), "the drive at {drive:#x} is not the car's");
     run(&mut typed.car.drive.view(mem).with_defs(Some(&typed.defs)))
-}
-
-/// [`on_drive_in`] on a binding's memory and host.
-pub(crate) fn on_drive<T>(ctx: &mut Ctx, drive: u32, run: impl FnOnce(&mut DriveView) -> T) -> T {
-    on_drive_in(ctx.host, &mut ctx.mem, drive, run)
 }
 
 /// Whether `drive` is the drive a step holds.
