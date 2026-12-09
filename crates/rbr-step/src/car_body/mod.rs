@@ -19,7 +19,7 @@ mod step;
 pub(crate) use aero::{apply_atmosphere, apply_downforce, atmosphere_update, downforce_update, drag_factor};
 pub use aero_model::{wing_drag_factor, yaw_factors, AERO_NAMES};
 pub(crate) use assist::assist_at;
-use assist::{retire_a, vf158x};
+use assist::{lane_test, retire_a, vf158x};
 use car_calls::{body_compose, compose_body_into_world, load_binary, refresh_edge, to_world, world_compose};
 use damage_ops::{
     add_damage_functor, damage_impact_scale, damage_level_fractions, damage_ops_init_tables, damage_slot1, ring_store,
@@ -153,7 +153,7 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("car_body", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 60] = [
+pub static BINDINGS: [Binding; 61] = [
     bind(0x4e58f0, "CCar::Clear480", clear480),
     bind(0x4e6000, "CCar::Collide6000", collide6000),
     bind(0x4e6dd0, "CCar::Vf98x", run_countdown),
@@ -195,6 +195,7 @@ pub static BINDINGS: [Binding; 60] = [
     bind(0x4ea980, "CCar::AppendA980", append_a980),
     bind(0x4ea720, "CCar::UpdateA720", update_a720),
     bind(0x4e91f0, "CCar::UpdateSeed", update_seed),
+    bind(0x4e7910, "CCar::Test7910", lane_test),
     bind(0x4e5ee0, "CCar::Vf158x", vf158x),
     bind(0x4e8fa0, "E34_RetireA", retire_a),
     bind(0x4e8770, "CSigRetireCar emit", emit::<0x738708>),

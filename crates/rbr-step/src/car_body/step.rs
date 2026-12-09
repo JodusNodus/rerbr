@@ -347,7 +347,17 @@ impl<S: CarStore + rbr_physics::physics_core::store::CoreStore> StepCalls<S> for
     fn timekeeper_record(&mut self, mem: &mut S, f8: f32, timer: f64) {
         let keeper = mem.u32(mem.u32(layout::WORLD) + TIMEKEEPER);
         self.host.ran_direct();
-        crate::timekeeper::record_in(self.host, &mut self.mem, keeper, f8, timer, 0, self.scratch + BUF, 0, self.scratch + BUF);
+        crate::timekeeper::record_in(
+            self.host,
+            &mut self.mem,
+            keeper,
+            f8,
+            timer,
+            0,
+            self.scratch + BUF,
+            0,
+            self.scratch + BUF,
+        );
     }
 
     /// `CTimeKeeper::Update` (0x4a0320) on the keeper: the sampled distance and the still count.
@@ -561,7 +571,9 @@ impl<S: CarStore> layout::CountdownCalls<S> for CountdownHost<'_> {
         // `CDrive::M6840` (0x506840) on the held drive.
         assert!(crate::engine_driveline::is_held(self.host, drive), "the countdown holds the car's drive");
         self.host.ran_direct();
-        crate::engine_driveline::on_drive_in(self.host, &mut self.mem, drive, |d| rbr_physics::vcu::layout::set_commanded_gear(d, drive, value));
+        crate::engine_driveline::on_drive_in(self.host, &mut self.mem, drive, |d| {
+            rbr_physics::vcu::layout::set_commanded_gear(d, drive, value)
+        });
     }
 
     fn start_window(&mut self, mem: &mut S, car: u32) {
@@ -609,7 +621,11 @@ impl RetireCheckCalls for Car<'_> {
         self.host.ran_direct();
         let host = self.host;
         let mut mem = self.mem.clone();
-        let engine_on = |engine| crate::engine_driveline::on_engine_in(host, &mut mem, engine, |e| rbr_physics::engine_driveline::layout::engine_running(e, engine) != 0);
+        let engine_on = |engine| {
+            crate::engine_driveline::on_engine_in(host, &mut mem, engine, |e| {
+                rbr_physics::engine_driveline::layout::engine_running(e, engine) != 0
+            })
+        };
         rbr_physics::engine_driveline::layout::drive_gate(&self.mem, obj, engine_on)
     }
 
@@ -618,8 +634,8 @@ impl RetireCheckCalls for Car<'_> {
         self.host.ran_direct();
         let tuning = crate::engine_driveline::engine_tuning(&crate::Ctx { mem: self.mem.clone(), host: self.host });
         crate::engine_driveline::on_engine_in(self.host, &mut self.mem, obj, |e| {
-            use rbr_physics::engine_driveline::layout::{EngineObjects, EngineState};
             use rbr_physics::engine_driveline::engine;
+            use rbr_physics::engine_driveline::layout::{EngineObjects, EngineState};
             let objects = EngineObjects::at(e, obj);
             let state = EngineState::load(e, objects.state);
             let options = rbr_physics::engine_driveline::layout::EngineOptions::load(e, objects.options);

@@ -44,15 +44,23 @@ fn emit_at<const EMIT: u32>(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> 
     Ok(Return::void(0, 4))
 }
 
-/// `CTimeKeeper::Diff` (0x4a0290) on the keeper: `finish - start` from the active time card. The car step's
-/// direct call runs it on the held car; no binding remains.
-
 /// `CTimeKeeper::Record` (0x4a0540) on `keeper` with `f8` and the clock `timer`: the card's update and the
 /// checkpoint emit, at `sp_check`/`at_check` when `Check` starts timing and at `sp_record`/`at_record`
 /// otherwise. The binding and the car step's direct call share it; the direct caller counts the run. The
 /// call's words are never written and none is read after them (the original takes `sp` 0, placed far below
 /// the frame; each emit's words go where its caller puts them, its payload in scratch nothing else uses then).
-pub(crate) fn record_in(host: &dyn Host, mem: &mut Mem, keeper: u32, f8: f32, timer: f64, sp_check: u32, at_check: u32, sp_record: u32, at_record: u32) {
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn record_in(
+    host: &dyn Host,
+    mem: &mut Mem,
+    keeper: u32,
+    f8: f32,
+    timer: f64,
+    sp_check: u32,
+    at_check: u32,
+    sp_record: u32,
+    at_record: u32,
+) {
     let card = layout::card(mem, keeper);
     let before = layout::load_card(mem, card);
     let (after, checkpoint) = before.record(f8, timer, layout::max_time_step(mem));
