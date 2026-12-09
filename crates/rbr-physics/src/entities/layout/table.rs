@@ -1,10 +1,10 @@
-//! One entity table for the solids and the lists (entity world, stage 2): every entity reachable from the four
-//! state lists and their children, sorted by address, with the car's solids found first. `EntityId` is an entry's
-//! position. Per entry: the address, the kind (`kind_of`, lifted once), the six list words and, for a solid, its held
-//! words. One search per address answers both, so the step's cost is back where it was before the props were held.
+//! One entity table for the solids and the lists: every entity reachable from the four state lists and their
+//! children, sorted by address, with the car's solids found first. `EntityId` is an entry's position. Per entry: the
+//! address, the kind (`kind_of`, lifted once), the six list words and, for a solid, its held words. One search per
+//! address answers both.
 
 use std::cell::Cell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use super::kind::{kind_of, Body, Kind};
@@ -134,39 +134,27 @@ impl Entities {
                 walk(mem, mem.u32(parent + 0x48), &mut seen, &mut parents);
             }
         }
-        // The car's solids, each address once, in lift order: the names the solid's owned ranges carry.
-        let mut car_order: Vec<(u32, &'static str, Option<&'static OwnTable>)> = Vec::new();
-        let mut push = |name: &'static str, at: u32, own: Option<&'static OwnTable>| {
+        // The car's solids with the names their owned ranges carry, each address once (its first name).
+        let mut car_names: HashMap<u32, (&'static str, Option<&'static OwnTable>)> = HashMap::new();
+        let mut name = |at: u32, name: &'static str, own: Option<&'static OwnTable>| {
             if at != 0 {
-                car_order.push((at, name, own));
+                car_names.entry(at).or_insert((name, own));
             }
         };
         if car != 0 {
-            push("car solid", car, None);
+            name(car, "car solid", None);
             for k in 0..4 {
-                push(
-                    ["wheel0 solid", "wheel1 solid", "wheel2 solid", "wheel3 solid"][k as usize],
-                    mem.u32(wheel_list_at(car, k)),
-                    None,
-                );
-                push(
-                    ["hinged0 solid", "hinged1 solid", "hinged2 solid", "hinged3 solid"][k as usize],
-                    mem.u32(hinged_slot(car, k)),
-                    Some(&HINGED_OWN),
-                );
+                let wheels = ["wheel0 solid", "wheel1 solid", "wheel2 solid", "wheel3 solid"];
+                let hinged = ["hinged0 solid", "hinged1 solid", "hinged2 solid", "hinged3 solid"];
+                name(mem.u32(wheel_list_at(car, k)), wheels[k as usize], None);
+                name(mem.u32(hinged_slot(car, k)), hinged[k as usize], Some(&HINGED_OWN));
             }
             for k in 0..3 {
-                push(
-                    ["mounted0 solid", "mounted1 solid", "mounted2 solid"][k as usize],
-                    mem.u32(mounted_slot(car, k)),
-                    Some(&MOUNTED_OWN),
-                );
+                let mounted = ["mounted0 solid", "mounted1 solid", "mounted2 solid"];
+                name(mem.u32(mounted_slot(car, k)), mounted[k as usize], Some(&MOUNTED_OWN));
             }
         }
-        let car_names: std::collections::HashMap<u32, (&'static str, Option<&'static OwnTable>)> =
-            car_order.iter().map(|&(at, name, own)| (at, (name, own))).collect();
-        let mut found: Vec<u32> = seen.into_iter().collect();
-        found.extend(car_order.iter().map(|&(at, ..)| at));
+        let mut found: Vec<u32> = seen.into_iter().chain(car_names.keys().copied()).collect();
         found.sort_unstable();
         found.dedup();
         let entries: Vec<Entity> = found
@@ -191,18 +179,14 @@ impl Entities {
         // Two solids never overlap; the entries stay sorted.
         debug_assert!(entries.windows(2).all(|w| w[0].at < w[1].at));
         let starts = entries.iter().map(|e| e.at).collect();
-        // The car's solids resolved to ids with their extents, each address once, sorted by address.
-        let mut seen_car = HashSet::new();
-        let mut car_ids = Vec::new();
-        for &(at, ..) in &car_order {
-            if !seen_car.insert(at) {
-                continue;
-            }
-            if let Ok(k) = entries.binary_search_by_key(&at, |e| e.at) {
-                let e = &entries[k];
-                car_ids.push((e.at, e.at + e.extent(), EntityId(k as u32)));
-            }
-        }
+        // The car's solids resolved to ids with their extents, sorted by address.
+        let mut car_ids: Vec<_> = car_names
+            .keys()
+            .map(|&at| {
+                let k = entries.partition_point(|e| e.at < at);
+                (at, at + entries[k].extent(), EntityId(k as u32))
+            })
+            .collect();
         car_ids.sort_unstable();
         let car_range = match (car_ids.first(), car_ids.last()) {
             (Some(&(lo, _, _)), Some(&(_, hi, _))) => lo..hi,
@@ -332,10 +316,9 @@ impl Entities {
             return self.search(at);
         }
         let next = self.car.partition_point(|&(start, _, _)| start <= at);
-        if let Some(&(start, end, id)) = self.car[..next].last() {
+        if let Some(&(_, end, id)) = self.car[..next].last() {
             if at < end {
                 let e = &self.entries[id.index()];
-                debug_assert!(start == e.at);
                 let off = at - e.at;
                 // The solid's last stays for solid words (runs); list words leave it.
                 if off >= 0x100 {
