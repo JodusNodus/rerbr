@@ -350,6 +350,9 @@ Evidence for every row: drive2 attempt 5 held (84084/84084), the poison build (a
   which is sound because poison forbids image writes to held words in a step (+3.4 % against holding off).
 - Definitions are watched, not poisoned: reads go through and are checked against the image (`defs::checked`), a
   write panics (`Mem::watch_writes`).
+- Direct calls share the port: the car's step, seed, damage and force callers run the drive, VCU, passenger and
+  functor ports through the same `*_direct` runners the bindings use, with `ran_direct` and no host call or stack
+  words; nops need no call at all.
 
 ### Checks
 
