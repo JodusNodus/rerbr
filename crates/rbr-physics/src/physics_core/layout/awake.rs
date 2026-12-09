@@ -4,7 +4,7 @@
 use crate::mem::Mem;
 
 use super::globals::{entity_list, physics_global, state_of};
-use super::lists::{link_next, list_head};
+use super::lists::{item_next, list_head};
 use crate::rigid_body::layout::{Body, PARENT};
 
 /// The list's count word (+8).
@@ -42,7 +42,7 @@ pub fn awake_bodies(mem: &Mem) -> Vec<AwakeBody> {
         }
         let body = Body::load(mem, node);
         out.push(AwakeBody { body, parent_cleared: mem.u32(node + PARENT) == 0 });
-        node = link_next(mem, node);
+        node = item_next(mem, node);
     }
     out
 }
