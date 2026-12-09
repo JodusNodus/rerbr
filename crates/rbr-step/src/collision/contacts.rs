@@ -413,3 +413,38 @@ pub(crate) fn body_edge_test_at(host: &dyn Host, mem: &mut Mem, this: u32, entry
     let mut calls = F4CallsAt { mem, host, this, sp: layout::box_edge_hit_sp(entry) };
     body_slots::box_edge_hit(&mut calls, &frame)
 }
+
+/// `CBody::VfD8` on the body `this` entered at `entry` with `(a, b, other, _, list)`, as the binding runs it.
+/// The virtuals go to the kind dispatch.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn body_d8_at(
+    host: &dyn Host,
+    mem: &mut Mem,
+    this: u32,
+    entry: u32,
+    a: u32,
+    b: u32,
+    other: u32,
+    list: u32,
+) -> u32 {
+    let frame = layout::record_edge_hits_frame(entry, a, b);
+    let mut calls = D8CallsAt { mem, host, this, other, list };
+    body_slots::record_edge_hits(&mut calls, &frame)
+}
+
+/// `CBody::VfDC` on the body `this` entered at `entry` with `(a, b, other, _, list)`, as the binding runs it.
+/// The virtuals go to the kind dispatch.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn body_dc_at(
+    host: &dyn Host,
+    mem: &mut Mem,
+    this: u32,
+    entry: u32,
+    a: u32,
+    b: u32,
+    other: u32,
+    list: u32,
+) -> u32 {
+    let mut calls = VfD0Calls { host, mem: mem.clone(), esp: entry };
+    super::on_collision(host, mem, |s| layout::pair_contacts(&mut calls, s, this, a, b, other, list, entry))
+}

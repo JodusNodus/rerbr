@@ -167,8 +167,17 @@ impl FlagDispatch for FlagDispatchAt<'_> {
     }
 
     fn first_call(&mut self, args: [u32; 5]) -> u32 {
-        let target = layout::vtable_target(self.mem, self.this, 0xd8);
-        self.host.call_at(self.esp.wrapping_sub(40), target, self.this, &args).eax
+        let [a, b, other, _, list] = args;
+        crate::entities::dispatch::edge_hits(
+            self.host,
+            &mut self.mem.clone(),
+            self.this,
+            self.esp.wrapping_sub(40),
+            a,
+            b,
+            other,
+            list,
+        )
     }
 
     fn check(&mut self, e: u32) -> u32 {
@@ -177,8 +186,17 @@ impl FlagDispatch for FlagDispatchAt<'_> {
     }
 
     fn second_call(&mut self, args: [u32; 5]) -> u32 {
-        let target = layout::vtable_target(self.mem, self.this, 0xdc);
-        self.host.call_at(self.esp.wrapping_sub(40), target, self.this, &args).eax
+        let [a, b, other, _, list] = args;
+        crate::entities::dispatch::pair_pass(
+            self.host,
+            &mut self.mem.clone(),
+            self.this,
+            self.esp.wrapping_sub(40),
+            a,
+            b,
+            other,
+            list,
+        )
     }
 }
 

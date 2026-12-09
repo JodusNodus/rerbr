@@ -268,3 +268,25 @@ impl collision::wall_tree::WallSegmentHost for WallQuery<'_> {
         (hit != 0).then(|| [0, 0x10, 0x20, 0x30].map(|k| Vec4::load(&self.mem, out + k)))
     }
 }
+
+/// Slot 0xd8, the edge-hit pass: the car's tail jump to the body's (`CCar::VfD8x` to `CBody::VfD8`) and the
+/// body's (`CBody::VfD8`) for every other body. The world's entities hold functions the step has no port of.
+#[allow(clippy::too_many_arguments)]
+pub fn edge_hits(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, a: u32, b: u32, other: u32, list: u32) -> u32 {
+    let entry = crate::enter(host, sp);
+    match kind_of(mem, this) {
+        Kind::Body(_) => crate::collision::body_d8_at(host, mem, this, entry, a, b, other, list),
+        kind => panic!("slot 0xd8 (edge hits) on {kind:?} at {this:#x}"),
+    }
+}
+
+/// Slot 0xdc, the pair pass (`CBody::VfDC`) for every body. The world's entities hold functions the step has
+/// no port of.
+#[allow(clippy::too_many_arguments)]
+pub fn pair_pass(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, a: u32, b: u32, other: u32, list: u32) -> u32 {
+    let entry = crate::enter(host, sp);
+    match kind_of(mem, this) {
+        Kind::Body(_) => crate::collision::body_dc_at(host, mem, this, entry, a, b, other, list),
+        kind => panic!("slot 0xdc (pair pass) on {kind:?} at {this:#x}"),
+    }
+}
