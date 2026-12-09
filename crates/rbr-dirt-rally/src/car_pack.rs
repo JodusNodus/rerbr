@@ -46,30 +46,30 @@ pub struct Options {
 /// What a material draws as: the shader class, the material key (the faces of a key share its texture) and the texture
 /// with its other maps.
 #[derive(Clone, Debug, PartialEq)]
-struct Style {
-    shader: &'static str,
-    key: String,
-    texture: Source,
+pub struct Style {
+    pub shader: &'static str,
+    pub key: String,
+    pub texture: Source,
     /// The texture's alpha is the faces' opacity (the glass, the lenses), not the specular.
-    opacity: bool,
+    pub opacity: bool,
     /// The UVs' repeats (the carbon weave's `CarbonUVRepeat`).
-    repeat: f32,
-    maps: Maps,
+    pub repeat: f32,
+    pub maps: Maps,
     /// The interior material's DiRT constants ([`Finish`]): its faces are a material of their own on the key's texture.
-    finish: Option<Finish>,
+    pub finish: Option<Finish>,
 }
 
 impl Style {
-    fn new(shader: &'static str, key: impl Into<String>, texture: Source) -> Style {
+    pub fn new(shader: &'static str, key: impl Into<String>, texture: Source) -> Style {
         Style { shader, key: key.into(), texture, opacity: false, repeat: 1.0, maps: Maps::default(), finish: None }
     }
 
     /// The material its faces are: the key, with the finish's slug where it has one (`int_main_shiny_painted_metal`).
-    fn material(&self) -> String {
+    pub fn material(&self) -> String {
         self.finish.as_ref().map_or_else(|| self.key.clone(), |finish| format!("{}_{}", self.key, finish.slug))
     }
 
-    fn with_normal(self, normal: Source) -> Style {
+    pub fn with_normal(self, normal: Source) -> Style {
         Style { maps: Maps { normal: Some(normal), ..self.maps }, ..self }
     }
 }
@@ -77,7 +77,7 @@ impl Style {
 /// An interior material's shading constants as the renderer's cabin reads them (the `Finish*` keys of the shaders file),
 /// from DiRT's `interior.fx`, `interior_flock.fx` and `interior_carbon.fx`.
 #[derive(Clone, Debug, PartialEq)]
-struct Finish {
+pub struct Finish {
     /// The DiRT material id as a name part (`shiny_painted_metal`).
     slug: String,
     /// The interior's `plain`, `flock`, `carbon`; the exterior's `exterior` and `gated` (the lights' pod: the reflection
@@ -123,8 +123,8 @@ impl Finish {
 
 /// A material's other maps, on its texture's own UVs (`car_maps`).
 #[derive(Clone, Debug, Default, PartialEq)]
-struct Maps {
-    normal: Option<Source>,
+pub struct Maps {
+    pub normal: Option<Source>,
     /// The normal map's panels carry a damage crumple, which the car does not take undamaged (`car_maps::normal`).
     crumpled: bool,
     /// The normal slot holds a direction map instead (the carbon's `TCarbonVectorMap`, `car_maps::direction`).
@@ -142,7 +142,7 @@ struct Maps {
 
 /// Where a texture comes from.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Source {
+pub enum Source {
     /// A texture of the livery's main file, by its name (`cme_main.tga`).
     Livery(String),
     /// A texture of the livery's file for a tyre class (`tm`, `gr`, `sn`).
@@ -465,7 +465,7 @@ fn interior_styles(car: &str, materials: &BTreeMap<String, Material>) -> BTreeMa
 }
 
 /// The file a material's texture is written as: `dr_<key>.dds`.
-pub(crate) fn file(key: &str) -> String {
+pub fn file(key: &str) -> String {
     format!("dr_{key}.dds")
 }
 
@@ -475,18 +475,18 @@ fn glow_file(key: &str) -> String {
 }
 
 /// A mesh of the output before it is written: vertices in the part's own space and the node's place.
-struct Piece {
-    name: String,
+pub struct Piece {
+    pub name: String,
     /// The node's translation in the template's frame.
-    at: [f32; 3],
+    pub at: [f32; 3],
     /// The node's axes in the template's frame (its columns), [`UPRIGHT`] for a part modelled in the car's.
-    axes: [[f32; 3]; 3],
-    faces: Vec<Face>,
+    pub axes: [[f32; 3]; 3],
+    pub faces: Vec<Face>,
 }
 
 impl Piece {
     /// A piece modelled in the car's frame.
-    fn upright(name: impl Into<String>, faces: Vec<Face>) -> Piece {
+    pub fn upright(name: impl Into<String>, faces: Vec<Face>) -> Piece {
         Piece { name: name.into(), at: [0.0; 3], axes: UPRIGHT, faces }
     }
 }
@@ -495,13 +495,14 @@ impl Piece {
 const UPRIGHT: [[f32; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 
 /// The triangles of one shader class and material key.
-struct Face {
-    shader: &'static str,
-    material: String,
-    positions: Vec<[f32; 3]>,
-    normals: Vec<[f32; 3]>,
-    uv: Vec<[f32; 2]>,
-    triangles: Vec<[u32; 3]>,
+#[derive(Clone)]
+pub struct Face {
+    pub shader: &'static str,
+    pub material: String,
+    pub positions: Vec<[f32; 3]>,
+    pub normals: Vec<[f32; 3]>,
+    pub uv: Vec<[f32; 2]>,
+    pub triangles: Vec<[u32; 3]>,
 }
 
 /// DiRT's wheel suffixes and the RBR's, in the wheel order of the renderer.
@@ -719,7 +720,7 @@ fn within_body(instance: &Instance, clip: Clip) -> Instance {
 }
 
 /// `faces` as pieces of at most `MAX_VERTICES` vertices each, named `name`, `name2`, ...
-fn split(name: &str, mut faces: Vec<Face>) -> Vec<Piece> {
+pub fn split(name: &str, mut faces: Vec<Face>) -> Vec<Piece> {
     let mut out: Vec<Piece> = Vec::new();
     while !faces.is_empty() {
         let mut take = Vec::new();
@@ -1011,7 +1012,7 @@ fn mirrored(body: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// The template's records but its meshes, then ours. The crew's nodes follow the steering wheel to its side of the car.
-fn sgc_file(template: &[u8], pieces: &[Piece]) -> Result<Vec<u8>, String> {
+pub fn sgc_file(template: &[u8], pieces: &[Piece]) -> Result<Vec<u8>, String> {
     let mut out = sgc::BANNER.to_vec();
     let elements = sgc::parse(template).map_err(|e| format!("template model: {e}"))?;
     let root = elements
@@ -1080,7 +1081,7 @@ fn eyes(cameras: &Element, frame: &Frame) -> BTreeMap<&'static str, [f32; 3]> {
 
 /// The part sections of the output ini and, before them, the template's cameras, points and planes, the cameras
 /// moved to `eyes` (the look keeps its direction and its length).
-fn ini_file(template: &str, pieces: &[Piece], eyes: &BTreeMap<&str, [f32; 3]>) -> String {
+pub fn ini_file(template: &str, pieces: &[Piece], eyes: &BTreeMap<&str, [f32; 3]>) -> String {
     let mut out = String::new();
     let keep = |name: &str| ["cam_", "point_", "plane_"].iter().any(|p| name.to_ascii_lowercase().starts_with(p));
     let value = |section: &str, key: &str| {
@@ -1153,7 +1154,7 @@ const DIRT_FILE: &str = "dr_dirt.dds";
 /// `<name>_shaders.ini`: every material by its key with its texture, and its normal map as the
 /// `[<material>_bump_bitmap]` section the renderer's cars read (`rbr_formats::car_parts::bump_path`).
 /// With `dirt`, the body's mud mask ([`DIRT_FILE`]) is the texture the renderer's `Dirt` friendly name finds.
-fn shaders_file(name: &str, styles: &BTreeMap<String, &Style>, dirt: bool) -> String {
+pub fn shaders_file(name: &str, styles: &BTreeMap<String, &Style>, dirt: bool) -> String {
     let mut out = String::from(
         "[Default Material]\nAmbient=0.500000 0.500000 0.500000\nDiffuse=0.500000 0.500000 0.500000\n\
          Specular=0.500000 0.500000 0.500000\nShininess=0.000000\nShineStrenth=0.000000\nTransparency=0.000000\n\
@@ -1407,16 +1408,17 @@ fn occlusion_layouts(scene: &[Part], interior: &BTreeMap<String, Style>) -> BTre
 const STACKED: f32 = 0.2;
 
 /// The template car's model and ini, and its wheels' hubs at rest.
-struct Template {
-    folder: PathBuf,
-    name: String,
-    sgc: Vec<u8>,
-    ini: String,
-    hubs: [[f32; 3]; 4],
+pub struct Template {
+    pub folder: PathBuf,
+    pub name: String,
+    pub sgc: Vec<u8>,
+    pub ini: String,
+    /// The wheels' hubs at rest in the order lf, rf, lb, rb.
+    pub hubs: [[f32; 3]; 4],
 }
 
 impl Template {
-    fn read(model: &Path) -> Result<Template, String> {
+    pub fn read(model: &Path) -> Result<Template, String> {
         let name = model.file_stem().and_then(|n| n.to_str()).ok_or("the template's model has no name")?.to_owned();
         let folder = model.parent().ok_or("the template's model has no folder")?;
         let read = |suffix: &str| {

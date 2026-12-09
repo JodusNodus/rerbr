@@ -12,7 +12,7 @@ fn run() -> Result<(), String> {
         [c, d, ..] => (c.as_str(), Path::new(d)),
         _ => {
             return Err(
-                "usage: rbr-ac-cars inspect|acd-check|convert CAR_DIR [--folder] --out DIR [--donor PACK | --corpus DIR... [--exclude NAME...]]".into()
+                "usage: rbr-ac-cars inspect|acd-check|convert|model CAR_DIR [--folder] --out DIR [--donor PACK | --corpus DIR... [--exclude NAME...]]".into()
             )
         }
     };
@@ -60,6 +60,22 @@ fn run() -> Result<(), String> {
                 std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
                 std::fs::write(path, bytes).map_err(|e| e.to_string())?;
             }
+            Ok(())
+        }
+        "model" => {
+            let flag = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1));
+            let out = flag("--out").ok_or("model needs --out DIR")?;
+            let template = flag("--template").ok_or("model needs --template NGP_MODEL.sgc")?;
+            let car = AcCar::read(&name, &CarData::open(dir, prefer)?)?;
+            let options = rbr_ac_cars::model::Options {
+                car: dir.to_owned(),
+                template: template.into(),
+                skin: flag("--skin").cloned(),
+                name: flag("--name").cloned(),
+            };
+            let report = rbr_ac_cars::model::convert(&car, &options, Path::new(out))?;
+            report.notes.iter().for_each(|n| println!("{n}"));
+            println!("model written to {}", report.model.display());
             Ok(())
         }
         "convert" => {

@@ -2373,7 +2373,10 @@ dependencies = [
 name = "rbr-ac-cars"
 version = "0.1.0"
 dependencies = [
+ "rbr-ac-tracks",
+ "rbr-dirt-rally",
  "rbr-formats",
+ "rbr-image",
 ]
 
 [[package]]

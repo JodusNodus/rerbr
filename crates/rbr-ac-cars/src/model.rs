@@ -1,0 +1,458 @@
+//! An Assetto Corsa car's exterior as the model folder of an NGP car (`Cars/<name>/`: `.sgc`, `.ini`, `_shaders.ini`,
+//! textures), so the renderer draws it as any community car. The same job as `rbr_dirt_rally::car_pack`, whose writer
+//! this uses: the template car's model keeps its collision hulls, helper nodes, cameras and settings, the body and the
+//! wheels are the KN5's.
+//!
+//! KN5 frame = the data's: x left, y up, z forward, right handed (the R2's `tire_lf` at x +0.75, the engine at z +1 to +2).
+//! The model's: z mirrored (front at -z), x left. Part names are the car's (`tire_lf`, `INT_Seats`, `EXT_Door_L_Glass`).
+use crate::car::AcCar;
+use crate::geometry::Params;
+use rbr_ac_tracks::assetto::kn5::{self, Material, Mesh};
+use rbr_dirt_rally::car_pack::{self, Face, Piece, Source, Style, Template};
+use rbr_image::{decode, encode_bc7};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+pub struct Options {
+    /// The car's folder (`content/cars/<car>`).
+    pub car: PathBuf,
+    /// The template car's model `.sgc`.
+    pub template: PathBuf,
+    /// The skin's folder name under `skins/`; the first by name without it.
+    pub skin: Option<String>,
+    /// The model folder's name; the car folder's without it.
+    pub name: Option<String>,
+}
+
+pub struct Report {
+    pub model: PathBuf,
+    pub notes: Vec<String>,
+}
+
+/// A face block's most vertices: pieces hold 16-bit indices.
+const FACE_VERTICES: usize = 30_000;
+/// A texture's longest side kept, texels (the KN5's body maps are 4096).
+const MAX_SIDE: u32 = 2048;
+/// The opacity of glass whose texture has none, of 255.
+const PLAIN_GLASS: u8 = 90;
+/// The paint's specular in the alpha, of 255 (the renderer's clear coat takes the rest).
+const PAINT_SPECULAR: u8 = 110;
+
+/// The car's highest level of detail: the folder's largest `.kn5` that is not the collider, the co-driver or a `_lod_`.
+pub fn kn5_path(car: &Path) -> Result<PathBuf, String> {
+    let mut found: Vec<(u64, PathBuf)> = fs::read_dir(car)
+        .map_err(|e| format!("{}: {e}", car.display()))?
+        .flatten()
+        .filter(|e| {
+            let n = e.file_name().to_string_lossy().to_lowercase();
+            n.ends_with(".kn5") && !(n.starts_with("collider") || n.starts_with("codriver") || n.contains("_lod_"))
+        })
+        .map(|e| (e.metadata().map_or(0, |m| m.len()), e.path()))
+        .collect();
+    found.sort();
+    found.pop().map(|f| f.1).ok_or_else(|| format!("{}: no car .kn5", car.display()))
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Kind {
+    Drop,
+    Body,
+    /// A window of the body: its slot (`f`, `b`, `lf`, `lb`, `rf`, `rb`) is chosen by place.
+    Window,
+    Wheel,
+}
+
+fn has(name: &str, parts: &[&str]) -> bool {
+    parts.iter().any(|p| name.contains(p))
+}
+
+/// Parts that are not the exterior's: the cockpit, the driver, the inner structures, the emissive lamp cards and the
+/// shadow planes.
+fn dropped(mesh: &Mesh) -> bool {
+    let n = mesh.name.to_lowercase();
+    mesh.helper
+        || !(mesh.active && mesh.visible && mesh.renderable)
+        || n.starts_with("int_")
+        || n.starts_with("rt_")
+        || n.starts_with("light_")
+        || n.ends_with("_int")
+        || n.contains("_int_")
+        || has(
+            &n,
+            &[
+                "cockpit", "steer", "seat", "shifter", "handbrake", "pedal", "copilot", "driver", "helmet", "hud", "needle",
+                "digi_", "led_", "lcd", "dials", "shadow", "damage",
+            ],
+        )
+}
+
+fn is_tyre(mesh: &Mesh) -> bool {
+    let n = mesh.name.to_lowercase();
+    has(&n, &["tire", "tyre"]) && !has(&n, &["blur", "dirt", "shadow"])
+}
+
+fn glass_like(mesh: &Mesh, material: &Material) -> bool {
+    let n = mesh.name.to_lowercase();
+    let m = material.name.to_lowercase();
+    material.blend == 1 && (has(&n, &["window", "glass"]) || has(&m, &["window", "glass"]))
+}
+
+fn lens(mesh: &Mesh) -> bool {
+    has(&mesh.name.to_lowercase(), &["light", "lens", "blink", "fog", "tl_", "hl_", "brake"])
+}
+
+type Bounds = ([f32; 3], [f32; 3]);
+
+fn bounds(mesh: &Mesh) -> Bounds {
+    let mut b = ([f32::MAX; 3], [f32::MIN; 3]);
+    for v in &mesh.vertices {
+        for k in 0..3 {
+            b.0[k] = b.0[k].min(v.position[k]);
+            b.1[k] = b.1[k].max(v.position[k]);
+        }
+    }
+    b
+}
+
+fn centre(b: &Bounds) -> [f32; 3] {
+    std::array::from_fn(|k| (b.0[k] + b.1[k]) / 2.0)
+}
+
+/// A wheel: its tyre's centre, radius, corner (`lf`, `rf`, `lb`, `rb`) and the meshes that turn with it.
+struct Wheel {
+    corner: &'static str,
+    hub: [f32; 3],
+    meshes: Vec<usize>,
+}
+
+/// Whether the mesh's triangles wind counter-clockwise about its own normals in the KN5's frame (the renderer's
+/// mirrored output then flips them, as `car_pack` does for DiRT's).
+fn counter_clockwise(mesh: &Mesh) -> bool {
+    let mut sum = 0.0f64;
+    for t in &mesh.triangles {
+        let [a, b, c] = t.map(|i| mesh.vertices[i as usize]);
+        let u: [f32; 3] = std::array::from_fn(|k| b.position[k] - a.position[k]);
+        let w: [f32; 3] = std::array::from_fn(|k| c.position[k] - a.position[k]);
+        let n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+        let vn: [f32; 3] = std::array::from_fn(|k| a.normal[k] + b.normal[k] + c.normal[k]);
+        sum += f64::from(n[0] * vn[0] + n[1] * vn[1] + n[2] * vn[2]);
+    }
+    sum >= 0.0
+}
+
+/// The texture a sampler names, taken from the skin if the skin has one of that name, else the KN5's.
+struct Textures<'a> {
+    model: &'a kn5::Model,
+    skin: BTreeMap<String, PathBuf>,
+}
+
+impl Textures<'_> {
+    fn bytes(&self, name: &str) -> Option<Vec<u8>> {
+        match self.skin.get(name) {
+            Some(path) => fs::read(path).ok(),
+            None => self.model.textures.get(name).cloned(),
+        }
+    }
+
+    fn overridden(&self, name: &str) -> bool {
+        self.skin.contains_key(name)
+    }
+}
+
+fn skin_files(car: &Path, skin: Option<&str>) -> Result<BTreeMap<String, PathBuf>, String> {
+    let skins = car.join("skins");
+    let dir = match skin {
+        Some(s) => skins.join(s),
+        None => {
+            let mut names: Vec<PathBuf> =
+                fs::read_dir(&skins).map_err(|e| format!("{}: {e}", skins.display()))?.flatten().map(|e| e.path()).collect();
+            names.sort();
+            names.into_iter().find(|p| p.is_dir()).ok_or_else(|| format!("{}: no skin", skins.display()))?
+        }
+    };
+    let mut out = BTreeMap::new();
+    for e in fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?.flatten() {
+        let name = e.file_name().to_string_lossy().to_lowercase();
+        if !matches!(name.as_str(), "preview.jpg" | "livery.png") && [".dds", ".png", ".jpg"].iter().any(|x| name.ends_with(x)) {
+            out.insert(name, e.path());
+        }
+    }
+    Ok(out)
+}
+
+/// The face blocks of `meshes` through `point`: grouped by material style, at most [`FACE_VERTICES`] vertices each.
+fn faces(
+    model: &kn5::Model,
+    meshes: &[usize],
+    styles: &BTreeMap<usize, Style>,
+    point: impl Fn([f32; 3]) -> [f32; 3],
+) -> Vec<Face> {
+    let mut open: BTreeMap<String, Face> = BTreeMap::new();
+    let mut out: Vec<Face> = Vec::new();
+    for &i in meshes {
+        let mesh = &model.meshes[i];
+        let Some(style) = styles.get(&mesh.material) else { continue };
+        let material = style.material();
+        if open.get(&material).is_some_and(|f| f.positions.len() + mesh.vertices.len() > FACE_VERTICES) {
+            out.extend(open.remove(&material));
+        }
+        let face = open.entry(material.clone()).or_insert_with(|| Face {
+            shader: style.shader,
+            material,
+            positions: Vec::new(),
+            normals: Vec::new(),
+            uv: Vec::new(),
+            triangles: Vec::new(),
+        });
+        let base = face.positions.len() as u32;
+        face.positions.extend(mesh.vertices.iter().map(|v| point(v.position)));
+        face.normals.extend(mesh.vertices.iter().map(|v| [v.normal[0], v.normal[1], -v.normal[2]]));
+        face.uv.extend(mesh.vertices.iter().map(|v| v.uv));
+        // The z mirror turns counter-clockwise fronts into the renderer's clockwise ones; a mesh wound the other way
+        // keeps its order.
+        let flip = counter_clockwise(mesh);
+        face.triangles
+            .extend(mesh.triangles.iter().map(|t| if flip { [t[0] + base, t[2] + base, t[1] + base] } else { t.map(|i| i + base) }));
+    }
+    out.extend(open.into_values());
+    out.retain(|f| !f.triangles.is_empty());
+    out
+}
+
+fn stem(name: &str) -> String {
+    let s = name.rsplit_once('.').map_or(name, |(s, _)| s);
+    s.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect()
+}
+
+/// The style of each used material and what to write for each texture key: (key, diffuse name, opacity, paint).
+type Written = BTreeMap<String, (String, bool, bool)>;
+
+fn styles(model: &kn5::Model, textures: &Textures, used: &BTreeSet<usize>, glass: &BTreeSet<usize>) -> (BTreeMap<usize, Style>, Written, BTreeMap<String, String>) {
+    let mut styles = BTreeMap::new();
+    let mut written = Written::new();
+    let mut normals: BTreeMap<String, String> = BTreeMap::new();
+    let mut keys: BTreeMap<(String, String, bool, &'static str), String> = BTreeMap::new();
+    for &m in used {
+        let material: &Material = &model.materials[m];
+        let Some(diffuse) = material.textures.get("txDiffuse").filter(|d| textures.bytes(d).is_some()) else { continue };
+        let name = material.name.to_lowercase();
+        let opacity = material.blend == 1 || material.alpha_test || glass.contains(&m);
+        let tyre = has(&name, &["tire", "tyre"]) || material.shader == "ksTyres";
+        let paint = !opacity && textures.overridden(diffuse);
+        let shader = if opacity {
+            "CarGlass"
+        } else if tyre {
+            "CarTire"
+        } else if paint {
+            "CarPaint"
+        } else {
+            "CarTextureNoDirt"
+        };
+        let normal = material
+            .textures
+            .get("txNormal")
+            .filter(|n| !n.contains("flat") && textures.bytes(n).is_some())
+            .cloned()
+            .filter(|_| !opacity || shader == "CarGlass");
+        let id = (diffuse.clone(), normal.clone().unwrap_or_default(), opacity, shader);
+        let next = keys.len();
+        let key = keys.entry(id).or_insert_with(|| format!("ac{next}_{}", stem(diffuse))).clone();
+        let mut style = Style::new(shader, key.clone(), Source::Made);
+        style.opacity = opacity;
+        if let Some(n) = &normal {
+            let file = format!("{key}_nm.dds");
+            style = style.with_normal(Source::Livery(file.clone()));
+            normals.insert(file, n.clone());
+        }
+        written.insert(key, (diffuse.clone(), opacity, paint));
+        styles.insert(m, style);
+    }
+    (styles, written, normals)
+}
+
+/// A texture as the renderer's `.dds`: decoded, at most [`MAX_SIDE`] a side, the alpha as `alpha` says.
+fn dds(bytes: &[u8], alpha: impl Fn(&[u8]) -> Option<Vec<u8>>) -> Result<Vec<u8>, String> {
+    let (mut w, mut h, mut rgba) = decode(bytes).ok_or("texture does not decode")?;
+    while w.max(h) > MAX_SIDE {
+        (w, h, rgba) = rbr_image::half(w, h, &rgba);
+    }
+    let a = alpha(&rgba);
+    let has_alpha = a.is_some();
+    if let Some(a) = a {
+        rgba.chunks_exact_mut(4).zip(a).for_each(|(p, a)| p[3] = a);
+    }
+    Ok(encode_bc7(has_alpha, w, h, rgba))
+}
+
+/// The model's `.sgc`, `.ini`, `_shaders.ini` and textures under `<out>/Cars/<name>/`.
+pub fn convert(car: &AcCar, options: &Options, out: &Path) -> Result<Report, String> {
+    let folder_name = options.car.canonicalize().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
+    let name = options.name.clone().or(folder_name).ok_or("the car has no name")?;
+    let kn5 = kn5_path(&options.car)?;
+    let model = kn5::read(&kn5, true, true, &kn5::IDENTITY)?;
+    let skin = skin_files(&options.car, options.skin.as_deref())?;
+    let textures = Textures { model: &model, skin };
+    let template = Template::read(&options.template)?;
+    let mut notes = vec![format!("{}: {} meshes", kn5.display(), model.meshes.len())];
+
+    // What each mesh is.
+    let mut kinds: Vec<Kind> = model
+        .meshes
+        .iter()
+        .map(|m| {
+            if dropped(m) {
+                Kind::Drop
+            } else if glass_like(m, &model.materials[m.material]) && !lens(m) {
+                Kind::Window
+            } else {
+                Kind::Body
+            }
+        })
+        .collect();
+    let boxes: Vec<Bounds> = model.meshes.iter().map(bounds).collect();
+    let tyres: Vec<usize> = (0..kinds.len()).filter(|&i| kinds[i] != Kind::Drop && is_tyre(&model.meshes[i])).collect();
+    if tyres.len() != 4 {
+        return Err(format!("{} tyre meshes ({:?}), expected 4", tyres.len(), tyres.iter().map(|&i| &model.meshes[i].name).collect::<Vec<_>>()));
+    }
+    let mean_z = tyres.iter().map(|&i| centre(&boxes[i])[2]).sum::<f32>() / 4.0;
+    let mut wheels: Vec<Wheel> = Vec::new();
+    for &t in &tyres {
+        let (b, c) = (&boxes[t], centre(&boxes[t]));
+        let radius = (b.1[1] - b.0[1]) / 2.0;
+        let corner = match (c[0] > 0.0, c[2] > mean_z) {
+            (true, true) => "lf",
+            (false, true) => "rf",
+            (true, false) => "lb",
+            (false, false) => "rb",
+        };
+        let meshes: Vec<usize> = (0..kinds.len())
+            .filter(|&i| {
+                let n = model.meshes[i].name.to_lowercase();
+                let (ci, bi) = (centre(&boxes[i]), &boxes[i]);
+                let near = (0..3).map(|k| (ci[k] - c[k]).powi(2)).sum::<f32>().sqrt() < 0.75 * radius;
+                let small = (0..3).all(|k| bi.1[k] - bi.0[k] < 2.1 * radius);
+                i == t || (kinds[i] == Kind::Body && near && small && !has(&n, &["caliper", "pad", "suspension"]))
+            })
+            .collect();
+        wheels.push(Wheel { corner, hub: c, meshes });
+    }
+    for w in &wheels {
+        w.meshes.iter().for_each(|&i| kinds[i] = Kind::Wheel);
+    }
+    let order = ["lf", "rf", "lb", "rb"];
+    wheels.sort_by_key(|w| order.iter().position(|c| *c == w.corner));
+    if wheels.iter().map(|w| w.corner).collect::<Vec<_>>() != order {
+        return Err("the tyres are not one at each corner".into());
+    }
+
+    // The frame: the KN5's wheel centres' mean on the pack's (`geometry::Params`: the rear axle at z 0, the front at
+    // -wheelbase, the hubs at ground + radius), the body between them as the DiRT conversion does.
+    let ground = Params::default().ground_z as f32;
+    let targets: Vec<[f32; 3]> = wheels
+        .iter()
+        .map(|w| {
+            let (axle, radius, front) = if w.corner.ends_with('f') {
+                (&car.front, car.tyre_front.radius, true)
+            } else {
+                (&car.rear, car.tyre_rear.radius, false)
+            };
+            let side = if w.corner.starts_with('l') { 1.0 } else { -1.0 };
+            [side * axle.track as f32 / 2.0, ground + radius as f32, if front { -car.wheelbase as f32 } else { 0.0 }]
+        })
+        .collect();
+    let mean = |v: &mut dyn Iterator<Item = f32>| v.sum::<f32>() / 4.0;
+    let (z_kn5, y_kn5) = (mean(&mut wheels.iter().map(|w| w.hub[2])), mean(&mut wheels.iter().map(|w| w.hub[1])));
+    let (z_pack, y_pack) = (mean(&mut targets.iter().map(|t| t[2])), mean(&mut targets.iter().map(|t| t[1])));
+    let front_z = wheels.iter().filter(|w| w.corner.ends_with('f')).map(|w| w.hub[2]).sum::<f32>() / 2.0;
+    let rear_z = wheels.iter().filter(|w| w.corner.ends_with('b')).map(|w| w.hub[2]).sum::<f32>() / 2.0;
+    notes.push(format!(
+        "wheelbase: mesh {:.3} m, data {:.3} m; hubs y: mesh {:.3} m, pack {:.3} m; template {:.3} m ({:.3} to {:.3})",
+        front_z - rear_z,
+        car.wheelbase,
+        y_kn5,
+        y_pack,
+        template.hubs[0][2] - template.hubs[2][2],
+        template.hubs[0][1],
+        template.hubs[2][1]
+    ));
+    let body_point = |p: [f32; 3]| [p[0], p[1] - y_kn5 + y_pack, -(p[2] - z_kn5) + z_pack];
+
+    // Windows by place, the rest of the body, the wheels.
+    let window_slot = |i: usize| {
+        let c = centre(&boxes[i]);
+        let side = if c[0].abs() < 0.3 { "" } else if c[0] > 0.0 { "l" } else { "r" };
+        let end = if c[2] > (front_z + rear_z) / 2.0 { "f" } else { "b" };
+        format!("e_window_{side}{end}")
+    };
+    let mut windows: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for i in (0..kinds.len()).filter(|&i| kinds[i] == Kind::Window) {
+        windows.entry(window_slot(i)).or_default().push(i);
+    }
+    let body: Vec<usize> = (0..kinds.len()).filter(|&i| kinds[i] == Kind::Body).collect();
+    let used: BTreeSet<usize> =
+        (0..kinds.len()).filter(|&i| kinds[i] != Kind::Drop).map(|i| model.meshes[i].material).collect();
+    let glass: BTreeSet<usize> =
+        (0..kinds.len()).filter(|&i| kinds[i] == Kind::Window).map(|i| model.meshes[i].material).collect();
+    let (styles, written, normals) = styles(&model, &textures, &used, &glass);
+
+    let mut pieces: Vec<Piece> = Vec::new();
+    for (w, target) in wheels.iter().zip(&targets) {
+        let local = |p: [f32; 3]| [p[0] - w.hub[0], p[1] - w.hub[1], -(p[2] - w.hub[2])];
+        let f = faces(&model, &w.meshes, &styles, local);
+        for class in ["tarmac", "gravel", "snow"] {
+            pieces.push(Piece { name: format!("e_wheel_{class}_{}", w.corner), at: *target, axes: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], faces: f.clone() });
+        }
+    }
+    for (slot, meshes) in &windows {
+        pieces.push(Piece::upright(slot.clone(), faces(&model, meshes, &styles, body_point)));
+    }
+    pieces.extend(car_pack::split("e_body", faces(&model, &body, &styles, body_point)));
+    pieces.retain(|p| !p.faces.is_empty());
+
+    // Files.
+    let folder = out.join("Cars").join(&name);
+    let tex = folder.join("textures");
+    fs::create_dir_all(&tex).map_err(|e| format!("{}: {e}", tex.display()))?;
+    let put = |path: PathBuf, bytes: &[u8]| fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()));
+    let used_keys: BTreeSet<&str> = pieces.iter().flat_map(|p| p.faces.iter().map(|f| f.material.as_str())).collect();
+    let used_styles: BTreeMap<String, &Style> =
+        styles.values().map(|s| (s.material(), s)).filter(|(m, _)| used_keys.contains(m.as_str())).collect();
+    for style in used_styles.values() {
+        let (diffuse, opacity, paint) = &written[&style.key];
+        let bytes = textures.bytes(diffuse).ok_or_else(|| format!("no texture {diffuse}"))?;
+        let file = tex.join(car_pack::file(&style.key));
+        if file.exists() {
+            continue;
+        }
+        let alpha = |rgba: &[u8]| {
+            let a: Vec<u8> = rgba.chunks_exact(4).map(|p| p[3]).collect();
+            if *opacity {
+                Some(if a.iter().all(|&v| v > 250) { vec![PLAIN_GLASS; a.len()] } else { a })
+            } else {
+                Some(vec![if *paint { PAINT_SPECULAR } else { 255 }; a.len()])
+            }
+        };
+        put(file, &dds(&bytes, alpha).map_err(|e| format!("{diffuse}: {e}"))?)?;
+    }
+    for (file, source) in &normals {
+        let Some(bytes) = textures.bytes(source) else { continue };
+        let path = tex.join(format!("dr_{file}"));
+        put(path, &dds(&bytes, |_| None).map_err(|e| format!("{source}: {e}"))?)?;
+    }
+    let model_path = folder.join(format!("{name}.sgc"));
+    put(model_path.clone(), &car_pack::sgc_file(&template.sgc, &pieces)?)?;
+    put(folder.join(format!("{name}.ini")), car_pack::ini_file(&template.ini, &pieces, &BTreeMap::new()).as_bytes())?;
+    put(folder.join(format!("{name}_shaders.ini")), car_pack::shaders_file(&name, &used_styles, false).as_bytes())?;
+    for suffix in ["_settings.ini", "_shader_settings_clear.ini", "_shader_settings_overcast.ini"] {
+        let from = template.folder.join(format!("{}{suffix}", template.name));
+        let text = fs::read(&from).map_err(|e| format!("{}: {e}", from.display()))?;
+        put(folder.join(format!("{name}{suffix}")), &text)?;
+    }
+    notes.push(format!(
+        "{} pieces: {}",
+        pieces.len(),
+        pieces.iter().map(|p| format!("{}({})", p.name, p.faces.iter().map(|f| f.triangles.len()).sum::<usize>())).collect::<Vec<_>>().join(" ")
+    ));
+    Ok(Report { model: model_path, notes })
+}

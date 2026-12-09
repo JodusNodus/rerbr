@@ -8,6 +8,7 @@ pub mod corpus;
 pub mod geometry;
 pub mod linkage;
 pub mod lsp_patch;
+pub mod model;
 pub mod source;
 pub mod synth;
 pub mod text;
