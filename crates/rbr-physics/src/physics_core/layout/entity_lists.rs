@@ -26,7 +26,6 @@ impl EntityListStore for Mem {
     }
 }
 
-/// The entity lists live in [`crate::entities::layout::Entities`]: one table for the lists and the solids alike.
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -49,7 +48,7 @@ mod tests {
         for at in [a, b, w] {
             mem.map(at, &[0; 0x3d0]);
             // Every test entity is a solid, so the table holds it.
-            mem.set_u32(at, 0x0073_fc54);
+            mem.set_u32(at, crate::rigid_body::layout::SOLID_VTABLE);
         }
         let bodies = state + LIST_OFFSETS[0];
         push_item(&mut mem, bodies, a);
