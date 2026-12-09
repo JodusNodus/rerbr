@@ -7,7 +7,7 @@ and halves that downforce. A four-wheel-drive car loses 17 % of its drive torque
 says 12 (see [Aero and drivetrain loss](#aero-and-drivetrain-loss)). A brush tyre model takes the place of NGP's
 sliding model of the contact patch: see [ReRBR experimental tyre model](tyre-model.md). The clutch, gearbox,
 differentials and damage stay NGP's, but for the clutch help's band, which starts at the engine model's idle (0.2.1). (`--physics experimental-engine` runs it without the tyre and `--physics
-ngp-brush` NGP with the tyre alone, for comparisons; the launcher does not offer them.) "Force feedback: From the
+ngp-brush` NGP with the tyre alone, for comparisons; the launcher does not offer them. `--physics ngp-path` and `experimental-path` take NGP's and this physics with the strut's force path along the hub's own path, a research option (`-full`: without keeping the pack's wheel rate): see [`notes/physics.md`](../notes/physics.md), "Force path".) "Force feedback: From the
 tyres" builds the
 wheel's force from the front tyres instead of NGP's steering torque and changes no physics: see
 [Force feedback from the tyres](force-feedback.md).
@@ -928,3 +928,11 @@ The full list, with the line each one supports, is in [notes/engine-model.md](..
 - BMW M3 E30 Group A (touring car) 0-60 mph about 4.3 s: https://www.supercars.net/blog/1990-bmw-m3-group/
 - Porsche 911 SC RS 0-60 mph 5.3 s: https://www.supercars.net/blog/all-brands/porsche/porsche-model-list/porsche-911-g-series/
 - Audi quattro A2 0-100 km/h about 4.5 s: https://www.ableitet.no/audi-rallye-quattro-a2/
+
+## Suspension force path
+
+Settings > Experimental > "Suspension force path" (`force_path = on` in `launcher-settings.ini`, off by default) makes the
+tyre force load each spring along the wheel's real path through the suspension, not along the strut as NGP 7's does,
+keeping each pack's own spring and damper rates. Cars roll about a fifth less and settle a little lower. It works with the
+switch above or without it (NGP 7's physics with the path alone is `--physics ngp-path`, the experimental's
+`experimental-path`). Its times, records and ghosts are kept apart under its own version, as the experimental's are.

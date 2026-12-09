@@ -92,6 +92,9 @@ pub struct Args {
     /// `--trace-wheels` (with `--trace-speed`): each line adds the front wheels' tyre columns, as `--replay-trace`'s
     /// (research tooling, read-only).
     pub trace_wheels: bool,
+    /// `--trace-body` (with `--trace-speed`): each line adds the body's roll and pitch (rad) and the four struts' travel
+    /// (m) (research tooling, read-only).
+    pub trace_body: bool,
     /// `--tyre-probe FILE` (with `--autopilot` or `--replay-trace`): read-only dumps of each wheel's tyre frame
     /// (research tooling).
     pub tyre_probe: Option<PathBuf>,
@@ -197,7 +200,7 @@ pub struct Args {
     /// `--ffb-settings ENABLED,STRENGTH,INVERSE,DEAD_ZONE,THRESHOLD` (with `--trace-out`): the player's settings the
     /// trace's magnitude takes (`rbr_gameplay::ffb::Settings`; default on, 1, normal, no dead zone).
     pub ffb_settings: rbr_gameplay::ffb::Settings,
-    /// `--physics ngp|experimental|experimental-engine|ngp-brush`: the physics profile (`profile`); `ngp`, the
+    /// `--physics ngp|experimental|experimental-engine|ngp-brush|experimental-path|ngp-path|experimental-path-full|ngp-path-full`: the physics profile (`profile`); `ngp`, the
     /// default, steps NGP 7's as it is, `experimental` ReRBR experimental physics (built on NGP 7: its engine and its
     /// brush tyre), `experimental-engine` it without the tyre, `ngp-brush` NGP 7's with the brush tyre alone
     /// (`experimental-brush`, the engine and the tyre before they were one profile, is `experimental`).
@@ -248,7 +251,7 @@ pub const USAGE: &str = "usage: rbr-standalone --recording X --stage NAME --boot
        rbr-standalone --live --stage NAME --boot [WEATHER] [--car N] [--data DIR] [--callout-distance F] [--marker-threshold F]
        WEATHER: [--weather 0|1|2] [--tyre N] [--wear new|normal|worn] [--wetness dry|damp|wet] [--surface gravel|tarmac|snow] [--btb MAP] [--season-row N] [--rand-seed N] [--setup FILE]
        NGP (required with --boot): --ngp-physics FILE [--rsf-car ID|PACK | --car-pack DIR --car-model PATH [--car-bank PATH] [--car-key KEY]] [--ffb-sensitivity G,T,S] [--head-gasket-durability N]
-       --physics ngp|experimental|experimental-engine|ngp-brush: NGP 7's physics (the default), ReRBR experimental physics built on NGP 7 (its engine model in place of NGP's torque formula, its aero and its four-wheel-drive drivetrain loss, and its brush tyre in place of NGP's sliding model), it without the tyre, or NGP 7's with the brush tyre alone, on live, replayed, autopilot and headless runs (no effect without NGP) [--car-group NAME] [--car-year N] (the car's, over the RSF install's) [--tyre-tuning KEY=VALUE,... (experimental: slide-grip 0.70-0.95, tarmac, gravel, snow, ice 0.70-1.30, stiffness 0.70-1.30, response 0.5-2.0)] [--aero ngp|wings|downforce|yaw or sums joined by + (with an experimental profile, whose own is wings+downforce; ngp: the car file's downforce and drag; wings: the drag of the downforce devices on top of the file's; downforce: half the file's downforce; yaw: the front downforce and the drag with the car's sideslip)]; experimental keeps its own records per version, apart from NGP's (--saves; a replay only compares)
+       --physics ngp|experimental|experimental-engine|ngp-brush|experimental-path|ngp-path|experimental-path-full|ngp-path-full: NGP 7's physics (the default), ReRBR experimental physics built on NGP 7 (its engine model in place of NGP's torque formula, its aero and its four-wheel-drive drivetrain loss, and its brush tyre in place of NGP's sliding model), it without the tyre, or NGP 7's with the brush tyre alone, or either of NGP 7's and the experimental with the hub's own force path (experimental-path, ngp-path, and their -full variants), on live, replayed, autopilot and headless runs (no effect without NGP) [--car-group NAME] [--car-year N] (the car's, over the RSF install's) [--tyre-tuning KEY=VALUE,... (experimental: slide-grip 0.70-0.95, tarmac, gravel, snow, ice 0.70-1.30, stiffness 0.70-1.30, response 0.5-2.0)] [--aero ngp|wings|downforce|yaw or sums joined by + (with an experimental profile, whose own is wings+downforce; ngp: the car file's downforce and drag; wings: the drag of the downforce devices on top of the file's; downforce: half the file's downforce; yaw: the front downforce and the drag with the car's sideslip)]; experimental keeps its own records per version, apart from NGP's (--saves; a replay only compares)
        OPTIONS (with --boot): [--damage off|safe|reduced|realistic] [--auto-gears on|off] [--gear-guard on|off] [--neutral-lock on|off] [--clutch-help on|off] [--championship rookie|professional|champion [--championship-damage off|safe|reduced|realistic] [--championship-false-starts N]]
        a circuit session (with --boot, a stage whose drive line is closed): --laps N|open
        a rally school lesson (with --boot): --school 0-16 (its map's stage unless --stage names it; the lesson's tyre; car 5 with the lesson's setup, or --car/--rsf-car/--car-pack with its own)
@@ -289,11 +292,17 @@ fn parse(
             println!("rbr-standalone {}", env!("CARGO_PKG_VERSION"));
             std::process::exit(0);
         }
-        if flag == "--live" || flag == "--boot" || flag == "--flat-out" || flag == "--trace-wheels" {
+        if flag == "--live"
+            || flag == "--boot"
+            || flag == "--flat-out"
+            || flag == "--trace-wheels"
+            || flag == "--trace-body"
+        {
             args.live |= flag == "--live";
             args.boot |= flag == "--boot";
             args.flat_out |= flag == "--flat-out";
             args.trace_wheels |= flag == "--trace-wheels";
+            args.trace_body |= flag == "--trace-body";
             continue;
         }
         if flag == "--ffb-levers" {
@@ -654,8 +663,8 @@ fn parse(
     if (args.flat_out || args.trace_speed.is_some() || args.tyre_image.is_some()) && args.autopilot.is_none() {
         return Err("--flat-out, --trace-speed and --tyre-image need --autopilot".into());
     }
-    if args.trace_wheels && args.trace_speed.is_none() {
-        return Err("--trace-wheels needs --trace-speed".into());
+    if (args.trace_wheels || args.trace_body) && args.trace_speed.is_none() {
+        return Err("--trace-wheels and --trace-body need --trace-speed".into());
     }
     if args.tyre_probe.is_some() && args.autopilot.is_none() && args.replay_trace.is_none() {
         return Err("--tyre-probe needs --autopilot or --replay-trace".into());
@@ -1115,7 +1124,7 @@ mod tests {
             (format!("{LIVE} --ffb-tyres 25 --ffb-surface 4"), "--ffb-surface 4: a weight, 0 to 3"),
             (
                 format!("{LIVE} --physics fast"),
-                "--physics fast: one of ngp, experimental, experimental-engine, ngp-brush",
+                "--physics fast: one of ngp, experimental, experimental-engine, ngp-brush, experimental-path, ngp-path, experimental-path-full, ngp-path-full",
             ),
             (
                 format!("{LIVE} --physics experimental-engine --tyre-tuning tarmac=1.1"),

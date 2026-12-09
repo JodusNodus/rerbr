@@ -121,6 +121,12 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 
 ## Decisions
 
+- 2026-12-09 (user): image identity is advisory. The recordings (the gate), the presentation reads
+  (`scripts/same-build.sh`'s pic, tel, steer and events lines) and the poison build are hard gates; an image word
+  that differs from the base build (same-build's image lines) may be accepted when it is a dead or garbage word, with
+  the reason in the merge commit. Physics stays bit-exact against the recordings. Lets records leave the image
+  without being lowered word for word ([verification.md](verification.md), "Rust checks").
+
 - 2026-12-09 (user): the crate split follows the target, not the image model. `rbr-physics` becomes the simulation
   (each subsystem's owned state and step, the entity world, `World::step`, events and the read API); loading from the
   game files replaces the image boot, `layout` and `Mem`; `rbr-step` (bindings, runner, stand-ins) shrinks and goes.
@@ -155,7 +161,7 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 - 2026-12-09 (user): one ReRBR experimental physics, the engine and the brush tyre together: `--physics experimental` is
   both (version 0.2.0; 0.1.0 was the engine alone and its times stay under it), the launcher has one Physics switch in
   Settings > Experimental, `experimental-brush` is an alias of `experimental`, and the engine alone (`experimental-engine`
-  0.1.0) and the tyre alone (`ngp-brush`) stay hidden dev profiles. Its stage records, personal bests and circuit laps
+  0.1.0) and the tyre alone (`ngp-brush`) stay hidden dev profiles (and `ngp-path`, `experimental-path`: the hub's own force path over NGP's and over `experimental`, [physics.md](physics.md), "Force path"). Its stage records, personal bests and circuit laps
   are kept per `profile@version` in `SavedGames/physics/<id>/` beside its times and ghosts (`rbr_standalone::saves`,
   `SaveDir::physics`), the player's input filter still read from the profile file; a replay's finish only compares.
   Championships and school verdicts stay NGP's only (not decided to change). Old 0.1.0 `experimental` replays re-run with

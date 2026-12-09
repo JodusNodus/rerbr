@@ -1707,6 +1707,11 @@ mod tests {
             ("physics = experimental-brush\n", None, Some("experimental")),
             ("physics = ngp\n", engine, Some("experimental-engine")),
             (tuned, engine, Some("experimental-engine")),
+            ("physics = ngp\nforce_path = on\n", None, Some("ngp-path")),
+            ("physics = experimental\nforce_path = on\n", None, Some("experimental-path")),
+            ("physics = experimental\nforce_path = off\n", None, Some("experimental")),
+            ("physics = ngp\nforce_path = on\n", engine, Some("experimental-engine")),
+            ("physics = experimental-engine\nforce_path = on\n", None, Some("experimental-engine")),
         ] {
             let text = format!("[launcher]\ncar = Mitsubishi Lancer Evo IX N4\nmap = 54\nghost = best\n{line}");
             let start = Start {
@@ -1716,6 +1721,7 @@ mod tests {
             let mut form = load(&start, Settings::parse(&text)).unwrap();
             form.read_only = true;
             assert_eq!(form.physics == PhysicsProfile::Ngp, !line.starts_with("physics = experimental"), "{text}");
+            assert_eq!(form.drive_physics() == PhysicsProfile::Ngp, wanted.is_none(), "{text}");
             let quick = form.start_args(&mut CrtRand::srand(1234)).unwrap();
             // Every physics races and keeps its own best ghost (`--best-ghost`), under its id.
             let at = quick.iter().position(|a| a == "--best-ghost").expect(&text);

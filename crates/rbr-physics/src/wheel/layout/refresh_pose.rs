@@ -112,3 +112,18 @@ pub fn refresh<S: WheelStore>(mem: &mut S, calls: &mut impl RefreshCalls, this: 
     mem.set_solid_vec4(this + ORIENTATION, Vec4 { x: q.x, y: q.y, z: q.z, w: q.w });
     calls.refresh_solid(this)
 }
+
+/// Ours (experimental force path): the hub's path at the wheel's pose, `refresh::hub_path` of the inputs `refresh` takes
+/// (the deformed top mount and the wobbled axle, which it has just stored).
+pub fn hub_path<S: WheelStore>(mem: &S, this: u32, travel: f32) -> Vec3 {
+    let input = PoseIn {
+        travel,
+        def: mem.load_suspension_def(this),
+        steering_damage: mem.load_damage_f32(this, DAMAGE_STEERING),
+        top_mount: mem.get(this, slot::deformed_top_mount),
+        axle: mem.get(this, slot::wobbled_axle),
+    };
+    let steer_target =
+        if input.def.is_steered { mem.car_field(mem.u32(CAR_GLOBAL), car_slot::steer_target) } else { 0.0 };
+    refresh::hub_path(&input, steer_target)
+}

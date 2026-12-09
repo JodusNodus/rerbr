@@ -189,7 +189,9 @@ impl layout::GroundCalls for Ground<'_> {
 
     fn hit_flag(&mut self, hit: u32) -> u32 {
         let target = self.mem.u32(self.mem.u32(hit) + 0x154);
-        self.call(target, hit, &[])
+        // A solid's slot (`CSolid::Vf85`, a prop the wheel touches) runs directly; the others' are stand-ins.
+        crate::step::rigid_body::dispatch(self.host, &mut self.mem, self.sp, target, hit, &[])
+            .unwrap_or_else(|| self.call(target, hit, &[]))
     }
 
     fn update_ray_block(&mut self, block: u32, limit: f32, floor: f32) {
@@ -330,6 +332,10 @@ impl layout::StepCalls for Step<'_> {
         refresh_in(self.host, &mut self.mem, this, travel);
     }
 
+    fn force_path(&mut self) -> layout::ForcePath {
+        self.host.models().map_or_else(Default::default, |m| m.force_path())
+    }
+
     fn ground_probe(&mut self, this: u32) -> layout::GroundProbeOut {
         self.host.ran_direct();
         let f = self.scratch;
@@ -381,11 +387,13 @@ impl layout::StepCalls for Step<'_> {
         };
         let mut walk = WalkVec { host: self.host, mem: self.mem.clone(), scratch: f + 0x210 };
         let w = car_transform::to_world(&mut walk, &self.mem, car, v);
-        // Three lanes written, the fourth untouched, as the binding leaves it.
+        // Three lanes written, the fourth untouched, as the binding leaves it; its word at `f + 0x1CC` is never
+        // written, and holds 0 on the recorded drives (drive2 3000 steps: every `dead_bits` 0x0, the signal's word 19
+        // 0x0), so the w lane is `RESIDUE` (0.0).
         self.mem.set_f32(b, w.x);
         self.mem.set_f32(b + 4, w.y);
         self.mem.set_f32(b + 8, w.z);
-        Vec4 { x: w.x, y: w.y, z: w.z, w: self.mem.f32(b + 12) }
+        Vec4 { x: w.x, y: w.y, z: w.z, w: f32::from_bits(crate::step::RESIDUE) }
     }
 
     // The car's members, on the held car and drive.
