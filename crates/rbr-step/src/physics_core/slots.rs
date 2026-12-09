@@ -9,7 +9,7 @@ use rbr_physics::physics_core::layout::AccumHost;
 use rbr_physics::physics_core::layout::{self, mounted};
 
 use super::passenger_step::SLOT_24;
-use super::{E37_EDGE_EDGE, EMPTY_HOOK, LOOKUP_TWIN, TEMPS, WALKER};
+use super::{EMPTY_HOOK, LOOKUP_TWIN, TEMPS, WALKER};
 use crate::entities::Op;
 use crate::rigid_body::solid_word;
 use crate::{Ctx, Decline, Host, Regs, Return};
@@ -144,7 +144,9 @@ impl EdgeHost for Edges<'_> {
     fn edge_edge(&mut self, pair: u32, a: u32, b: u32) -> Option<EdgeHit> {
         let t = self.temp;
         let args = [a, b, t, t + 0x10, t + 0x20, t + 0x30];
-        if self.host.call(E37_EDGE_EDGE, pair, &args).eax == 0 {
+        // `E37GridOps::EdgeEdge`'s port, whose binding is a leaf: run here, counted as its run.
+        self.host.ran_direct();
+        if !crate::collision::edge_edge_at(self.host, &mut self.mem, pair, args) {
             return None;
         }
         Some(EdgeHit {

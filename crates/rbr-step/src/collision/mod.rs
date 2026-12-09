@@ -28,6 +28,7 @@ use brake_wall::{brake_wall_emit, brake_wall_vf_e8, brake_wall_vf_f0, raycast_en
 use contacts::{body_vf_d0, body_vf_dc};
 pub(crate) use contacts::{body_vf_d8, body_vf_e8, body_vf_f4};
 use edge::edge_edge;
+pub(crate) use edge::edge_edge_at;
 use queries::{
     collect, face_query, grid_add_edge, grid_ops_m6610, grid_ray, grid_sample_a, grid_sample_b, grid_sync,
     mesh_copy_bounds, mesh_is_active, ray_clear, ray_seeds, seg_test, segment_sweep, segment_test, system_vf00,
@@ -39,7 +40,7 @@ use solver::{
     solve_due_events, solve_event, solver_add_event, E37_PLANE_DIFF,
 };
 pub(crate) use vectors::{copy_vec4, length};
-use vectors::{float3_length, float3_scale, min_max_a, vec4_clear, vec4_copy_from, vec4_normalize, vec_cross};
+use vectors::{float3_length, float3_scale, vec4_clear, vec4_copy_from, vec4_normalize, vec_cross};
 
 pub(crate) const RAY_CLEAR: u32 = 0x4f6740;
 pub(crate) const RAY_SEEDS: u32 = 0x4f6550;
@@ -50,7 +51,7 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("collision", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 58] = [
+pub static BINDINGS: [Binding; 57] = [
     bind(0x4f3950, "E36Collect", collect),
     bind(0x4faeb0, "CBodyLink::MoveToCell (ours)", move_to_cell),
     bind(0x4f6550, "E38RaySeeds", ray_seeds),
@@ -88,7 +89,6 @@ pub static BINDINGS: [Binding; 58] = [
     bind(FLOAT3_LENGTH, "CFloat3::Length", float3_length),
     bind(0x4e33e0, "CBody::CState::Unk44", state_unka44),
     bind(0x4e0080, "CBodyLink::NotifyFiltered", notify_filtered),
-    bind(0x4e0ae0, "E33Vec4::MinMaxA", min_max_a),
     bind(0x4fc500, "E38_004FC500", min_contact_time),
     bind(0x4f6610, "E37GridOps::M6610", grid_ops_m6610),
     bind(E37_EDGE_EDGE, "E37GridOps::EdgeEdge", edge_edge),

@@ -1,25 +1,13 @@
 //! The passenger's step (`CPassenger::Step`, 0x523160) and the two steps it calls, the spring (`E45PSmalls::M29E0`)
-//! and the pull (`E45PSmalls::M2BC0`); the step's walk (`E43PairWalk::MB560`) runs through the host.
+//! and the pull (`E45PSmalls::M2BC0`), both run directly on its calls; the step's walk (`E43PairWalk::MB560`)
+//! runs through the host.
 
 use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::layout::{self, passenger_ctor};
 
-use super::{HOST_AT, PULL, SPRING, SPRING_EAX_AT, TEMPS, WALKER};
+use super::{TEMPS, WALKER};
 use crate::entities::Op;
 use crate::{Ctx, Decline, Host, Regs, Return};
-
-/// thiscall `(dt)`: `E45PSmalls::M29E0`.
-pub(super) fn spring_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    passenger_ctor::spring(&mut ctx.mem, r.ecx, f32::from_bits(r.stack[0]));
-    let host = ctx.mem.u32(r.ecx + HOST_AT);
-    Ok(Return::void(host + SPRING_EAX_AT, 4))
-}
-
-/// thiscall `(dt)`: `E45PSmalls::M2BC0`.
-pub(super) fn pull_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let eax = layout::passenger_pull(&mut ctx.mem, r.ecx, f32::from_bits(r.stack[0]));
-    Ok(Return::void(eax, 4))
-}
 
 /// thiscall `(dt)`: `CPassenger::Step`.
 pub(super) fn step_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
@@ -51,11 +39,15 @@ impl passenger_ctor::StepHost for StepCalls<'_> {
     }
 
     fn spring(&mut self, this: u32, dt: f32) {
-        self.host.call(SPRING, this, &[dt.to_bits()]);
+        // `E45PSmalls::M29E0`'s port, whose binding reads nothing but its argument.
+        self.host.ran_direct();
+        passenger_ctor::spring(&mut self.mem, this, dt);
     }
 
     fn pull(&mut self, this: u32, dt: f32) -> u32 {
-        self.host.call(PULL, this, &[dt.to_bits()]).eax
+        // `E45PSmalls::M2BC0`'s port, a leaf binding.
+        self.host.ran_direct();
+        layout::passenger_pull(&mut self.mem, this, dt)
     }
 }
 

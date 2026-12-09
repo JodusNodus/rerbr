@@ -178,7 +178,10 @@ impl GiantHost for Detector<'_> {
         let frame = self.frame_of(b - 8, owner);
         let grid = self.grid_at(owner);
         self.fill_grid(b + 0x40, grid, frame, other_frame);
-        self.host.call_at(b - 0x10, MIN_MAX, b + 0x6f0, &[b + 0x40, b + 0x30, b + 0x20]);
+        // `E33Vec4::MinMaxA` (0x4e0ae0) on the pair at `b + 0x6f0`: its binding reads nothing but
+        // its arguments, so it runs here, counted as its run.
+        self.host.ran_direct();
+        rbr_physics::collision::layout::bounds_union(&mut self.mem, b + 0x6f0, b + 0x40, b + 0x30, b + 0x20);
         (Vec4::load(&self.mem, b + 0x30), Vec4::load(&self.mem, b + 0x20))
     }
 
@@ -525,7 +528,6 @@ impl CollideHost for Passes<'_> {
     }
 }
 
-const MIN_MAX: u32 = 0x4e0ae0;
 pub(super) const PENETRATION_CTOR: u32 = 0x5235b0;
 const GIANT_VTABLE: u32 = 0x0073_f5d0;
 const L2_VTABLE: u32 = 0x0073_f5a8;

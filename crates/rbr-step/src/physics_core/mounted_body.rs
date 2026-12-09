@@ -5,7 +5,6 @@ use rbr_physics::physics_core::layout::{self, mounted, mounted_pose};
 use rbr_physics::physics_core::layout::{MountedPullHost, MountedStepHost};
 
 use super::{BODY_EVENT_EMIT, E43VF64, E43VF6C, STATE_EMIT, WALKER, WORLD_COMPOSE};
-use crate::collision::E01_VEC4_COPY_FROM;
 use crate::entities::{Op, BODY_COMPOSE};
 use crate::vcu::SET_DIRTY;
 use crate::{aligned_frame, Ctx, Decline, Host, Regs, Return};
@@ -81,26 +80,30 @@ pub(super) fn mounted_set_state(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decli
     Ok(Return::void(r.stack[0], 4))
 }
 
-/// `E45_M1980`'s calls, the original's: `NTweak::CBase::SetDirty`, `CCar::BodyCompose` and `E01Vec4::CopyFrom`.
-struct PoseCalls<'a>(&'a dyn Host);
+/// `E45_M1980`'s calls, the original's: `NTweak::CBase::SetDirty`, `CCar::BodyCompose` and `E01Vec4::CopyFrom`
+/// (the copy direct on the held solids, counted as its run).
+struct PoseCalls<'a> {
+    host: &'a dyn Host,
+    mem: Mem,
+}
 
 impl<S> mounted_pose::PoseHost<S> for PoseCalls<'_> {
     fn set_dirty(&mut self, _: &mut S, base: u32) {
-        self.0.call(SET_DIRTY, base, &[]);
+        self.host.call(SET_DIRTY, base, &[]);
     }
 
     fn body_compose(&mut self, _: &mut S, owner: u32, a: u32, b: u32) {
-        self.0.call(BODY_COMPOSE, owner, &[a, b]);
+        self.host.call(BODY_COMPOSE, owner, &[a, b]);
     }
 
     fn copy_from(&mut self, _: &mut S, to: u32, src: u32) {
-        self.0.call(E01_VEC4_COPY_FROM, to, &[src]);
+        crate::collision::copy_vec4(self.host, &mut self.mem, to, src);
     }
 }
 
 /// fastcall `(body)`: `E45_M1980` (0x521980), the mounted body's pose from its state (`mounted_pose::pose_update`).
 pub(super) fn mounted_pose_update(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = PoseCalls(ctx.host);
+    let mut calls = PoseCalls { host: ctx.host, mem: ctx.mem.clone() };
     super::on_core(ctx, |core| mounted_pose::pose_update(core, &mut calls, r.ecx));
     Ok(Return::void(0, 0))
 }
