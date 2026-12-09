@@ -79,19 +79,28 @@ pub(super) fn sim_f950_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32, dt
     let host_frame = crate::step::car_body::Frame::new(host, esp);
     let frame = aligned_frame(esp);
     let mut calls = F950Host { mem: mem.clone(), host: &host_frame, frame };
-    with_solids(&host_frame, mem, |s| layout::hinge_advance_at(s, this, dt, frame - 0x30, &mut calls))
+    with_solids(&host_frame, mem, |s| {
+        let body = s.entities().id(this).expect("hinged body not in table");
+        layout::hinge_advance_at(s, body, dt, frame - 0x30, &mut calls)
+    })
 }
 
 /// `CHingedRigidBody::SimC960` (0x51c960), the rotation block from the hinge angle. Its eax is the sine and cosine's
 /// residue, a scratch value no caller reads.
 fn sim_c960(host: &dyn Host, mem: &mut Mem, this: u32) {
-    with_solids(host, mem, |s| layout::hinge_rotation(s, this));
+    with_solids(host, mem, |s| {
+        let body = s.entities().id(this).expect("hinged body not in table");
+        layout::hinge_rotation(s, body);
+    });
 }
 
 /// `CHingedRigidBody::SimEA80` (0x51ea80), the sum of the active limits' residuals. The inner `SimCF10` calls are the
 /// port's own, so they are not made.
 fn sim_ea80(host: &dyn Host, mem: &mut Mem, this: u32) -> f32 {
-    with_solids(host, mem, |s| layout::hinge_limit_sum(s, this))
+    with_solids(host, mem, |s| {
+        let body = s.entities().id(this).expect("hinged body not in table");
+        layout::hinge_limit_sum(s, body)
+    })
 }
 
 /// The slip term's calls on the original's objects, at the depths below the frame: `E01Vec4::CopyFrom` (-0x78) and the
@@ -113,7 +122,8 @@ impl SlipCalls for SlipHost<'_> {
     }
 
     fn car_speed(&self, state: u32) -> f32 {
-        self.mem.car_speed(state)
+        // The car state's speed word (state+0xc00, `CarStore::speed_pre`'s image word, not held): the image's.
+        self.mem.f32(state + 0xC00)
     }
 }
 
@@ -121,7 +131,10 @@ impl SlipCalls for SlipHost<'_> {
 fn sim_cff0(host: &dyn Host, mem: &mut Mem, esp: u32, this: u32) -> f32 {
     let frame = aligned_frame(esp);
     let mut calls = SlipHost { mem: mem.clone(), host, frame };
-    with_solids(host, mem, |s| layout::slip_term_at(s, this, frame, &mut calls))
+    with_solids(host, mem, |s| {
+        let body = s.entities().id(this).expect("hinged body not in table");
+        layout::slip_term_at(s, body, frame, &mut calls)
+    })
 }
 
 /// The pivot's calls on the original's objects, at the depths below the frame: the walks (`MB560`, -0x70) and
@@ -152,7 +165,10 @@ impl PivotCalls for PivotHost<'_> {
 fn sim_e1d0(host: &dyn Host, mem: &mut Mem, esp: u32, this: u32) {
     let frame = aligned_frame(esp);
     let mut calls = PivotHost { mem: mem.clone(), host, frame };
-    with_solids(host, mem, |s| layout::pivot_at(s, this, frame, &mut calls));
+    with_solids(host, mem, |s| {
+        let body = s.entities().id(this).expect("hinged body not in table");
+        layout::pivot_at(s, body, frame, &mut calls);
+    });
 }
 
 /// `SimD160`'s calls on the original's objects, at the depths below the frame: `CCar::Xform8130` (-0x6c), `MB560`
@@ -166,11 +182,17 @@ struct D160Host<'a> {
 
 impl PoseCalls for D160Host<'_> {
     fn load(&self) -> PoseState {
-        with_solids(self.host, &mut self.mem.clone(), |s| s.pose_state(self.this))
+        with_solids(self.host, &mut self.mem.clone(), |s| {
+            let body = s.entities().id(self.this).expect("hinged body not in table");
+            s.pose_state(body)
+        })
     }
 
     fn store(&mut self, state: &PoseState) {
-        with_solids(self.host, &mut self.mem, |s| s.store_pose_state(self.this, state));
+        with_solids(self.host, &mut self.mem, |s| {
+            let body = s.entities().id(self.this).expect("hinged body not in table");
+            s.store_pose_state(body, state);
+        });
     }
 
     fn car_transform(&mut self, car: u32, pose: u32, out: u32) {
@@ -194,7 +216,10 @@ impl PoseCalls for D160Host<'_> {
 /// `CHingedRigidBody::SimD160` (0x51d160) entered at `esp`, the hinge's frame update.
 fn sim_d160(host: &dyn Host, mem: &mut Mem, esp: u32, this: u32) {
     let mut calls = D160Host { mem: mem.clone(), host, frame: aligned_frame(esp), this };
-    with_solids(host, mem, |s| layout::pose_at(s, this, &mut calls));
+    with_solids(host, mem, |s| {
+        let body = s.entities().id(this).expect("hinged body not in table");
+        layout::pose_at(s, body, &mut calls);
+    });
 }
 
 /// `SimEAD0`'s calls on the original's objects, at the depths below the frame: `SimE1D0`, `SimCFF0` and `SimEA80`
@@ -209,11 +234,17 @@ struct SolveHost<'a> {
 
 impl SolveCalls for SolveHost<'_> {
     fn linked(&self, this: u32) -> bool {
-        self.mem.hinge_linked(this)
+        with_solids(self.host, &mut self.mem.clone(), |s| {
+            let body = s.entities().id(this).expect("hinged body not in table");
+            s.hinge_linked(body)
+        })
     }
 
     fn owned(&self, this: u32) -> bool {
-        self.mem.hinge_owned(this)
+        with_solids(self.host, &mut self.mem.clone(), |s| {
+            let body = s.entities().id(this).expect("hinged body not in table");
+            s.hinge_owned(body)
+        })
     }
 
     fn force_pass(&mut self, this: u32) -> u32 {
@@ -223,7 +254,10 @@ impl SolveCalls for SolveHost<'_> {
     }
 
     fn entry_terms(&self, this: u32) -> EntryTerms {
-        self.mem.solve_entry_terms(this)
+        with_solids(self.host, &mut self.mem.clone(), |s| {
+            let body = s.entities().id(this).expect("hinged body not in table");
+            s.solve_entry_terms(body)
+        })
     }
 
     fn update_pivot(&mut self, this: u32) {
@@ -232,7 +266,10 @@ impl SolveCalls for SolveHost<'_> {
     }
 
     fn solve_terms(&self, this: u32) -> SolveTerms {
-        with_solids(self.host, &mut self.mem.clone(), |s| s.solve_terms(this))
+        with_solids(self.host, &mut self.mem.clone(), |s| {
+            let body = s.entities().id(this).expect("hinged body not in table");
+            s.solve_terms(body)
+        })
     }
 
     fn slip_torque(&mut self, this: u32) -> f32 {
@@ -259,10 +296,11 @@ pub(super) fn sim_ead0_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32) ->
     let host_frame = crate::step::car_body::Frame::new(host, esp);
     let frame = aligned_frame(esp);
     let mut calls = SolveHost { mem: mem.clone(), host: &host_frame, frame, voted: false };
-    match with_solids(&host_frame, mem, |s| layout::hinge_solve_at(s, this, frame, &mut calls)) {
-        Outcome::Linked => mem.hinge_link(this),
+    let body = host_frame.typed().entities.id(this).expect("hinged body not in table");
+    match with_solids(&host_frame, mem, |s| layout::hinge_solve_at(s, body, frame, &mut calls)) {
+        Outcome::Linked => with_solids(&host_frame, mem, |s| s.hinge_link(body)),
         Outcome::Unowned { result } => result,
-        Outcome::Solved(_) if calls.voted => mem.hinge_definition(this),
+        Outcome::Solved(_) if calls.voted => with_solids(&host_frame, mem, |s| s.hinge_definition(body)),
         Outcome::Solved(_) => 0,
     }
 }
@@ -283,11 +321,17 @@ const EFE0_EDGE: u32 = 0x10;
 
 impl RefreshCalls for EfeHost<'_> {
     fn load(&self) -> RefreshState {
-        with_solids(self.host, &mut self.mem.clone(), |s| s.hinge_refresh_state(self.this))
+        with_solids(self.host, &mut self.mem.clone(), |s| {
+            let body = s.entities().id(self.this).expect("hinged body not in table");
+            s.hinge_refresh_state(body)
+        })
     }
 
     fn store(&mut self, state: &RefreshState) {
-        with_solids(self.host, &mut self.mem, |s| s.store_hinge_refresh_state(self.this, state));
+        with_solids(self.host, &mut self.mem, |s| {
+            let body = s.entities().id(self.this).expect("hinged body not in table");
+            s.store_hinge_refresh_state(body, state);
+        });
     }
 
     fn wake_body(&mut self, this: u32) {
@@ -348,7 +392,10 @@ struct E4F0Host<'a> {
 
 impl E4F0Host<'_> {
     fn car(&self) -> u32 {
-        self.mem.u32(self.this + 0x44)
+        // The car from the body's parent (+0x44), through the held parent id.
+        let typed = self.host.typed();
+        let body = typed.entities.id(self.this).expect("hinged body not in table");
+        typed.entities.parent(body).map_or(0, |id| typed.entities.address(id))
     }
 }
 
@@ -431,7 +478,11 @@ impl crate::entities::layout::ImpulseCalls for F350Host<'_> {
 /// `CHingedRigidBody::SimE4F0` (0x51e4f0) and `CMountedRigidBody::Vf138` (0x521a50) on `this` entered at `entry` with
 /// six arguments. An unowned body forwards its arguments to `CSolid::E43Vf138`; an owned one runs the car path.
 pub(crate) fn sim_e4f0_at(host: &dyn Host, mem: &mut Mem, entry: u32, this: u32, args: [u32; 6]) -> u32 {
-    if !mem.hinge_owned(this) {
+    let owned = with_solids(host, mem, |s| {
+        let body = s.entities().id(this).expect("hinged body not in table");
+        s.hinge_owned(body)
+    });
+    if !owned {
         return crate::step::rigid_body::dot_products_at(host, mem, this, args);
     }
     let frame = aligned_frame(entry);
@@ -442,7 +493,11 @@ pub(crate) fn sim_e4f0_at(host: &dyn Host, mem: &mut Mem, entry: u32, this: u32,
 /// `CHingedRigidBody::SimF350` (0x51f350) on `this` entered at `entry` with eight words: the unowned path shares
 /// `CSolid::E43Vf128`; the owned path runs `apply_impulse_owned`.
 pub(crate) fn sim_f350_at(host: &dyn Host, mem: &mut Mem, entry: u32, this: u32, args: [u32; 8]) -> u32 {
-    if !mem.hinge_owned(this) {
+    let owned = with_solids(host, mem, |s| {
+        let body = s.entities().id(this).expect("hinged body not in table");
+        s.hinge_owned(body)
+    });
+    if !owned {
         crate::step::rigid_body::solid_impulse_at(host, mem, entry, this, args);
         return 0;
     }
@@ -623,7 +678,10 @@ pub(crate) fn sim_efe0(host: &dyn Host, mem: &mut Mem, hinged: u32) {
     let esp = crate::step::enter(host, 0);
     let frame = aligned_frame(esp);
     let mut calls = EfeHost { mem: mem.clone(), host, frame, this: hinged };
-    let at = mem.refresh_handles(hinged, frame - EFE0_D860_OUT);
+    let at = with_solids(host, mem, |s| {
+        let body = s.entities().id(hinged).expect("hinged body not in table");
+        s.refresh_handles(body, frame - EFE0_D860_OUT)
+    });
     hinge_refresh::refresh_hinge(&mut calls, &at);
 }
 
@@ -648,7 +706,10 @@ impl crate::entities::hinge_offset::OffsetCalls for D860Host<'_> {
 
 /// `CHingedRigidBody::SimD860` (0x51d860) entered at `esp`, its vector into `out`.
 fn sim_d860(host: &dyn Host, mem: &mut Mem, esp: u32, this: u32, out: u32) {
-    let input = with_solids(host, mem, |s| s.offset_input(this));
+    let input = with_solids(host, mem, |s| {
+        let body = s.entities().id(this).expect("hinged body not in table");
+        s.offset_input(body)
+    });
     let mut calls = D860Host { mem: mem.clone(), host, frame: aligned_frame(esp) };
     let v = crate::entities::hinge_offset::hinge_offset(&mut calls, &input);
     for (k, x) in v.into_iter().enumerate() {

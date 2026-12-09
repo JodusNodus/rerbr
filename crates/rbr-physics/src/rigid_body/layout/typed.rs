@@ -338,6 +338,11 @@ impl<'a> SolidView<'a> {
     pub fn new(mem: &'a mut Mem, entities: &'a Entities) -> Self {
         SolidView { mem, entities }
     }
+
+    /// The entity table the view reads held words through.
+    pub(crate) fn entities(&self) -> &Entities {
+        self.entities
+    }
 }
 
 /// The view's word accesses resolve a held solid's words too (a pointer a caller passes may point into a solid); the
