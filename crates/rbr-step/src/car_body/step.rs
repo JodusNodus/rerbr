@@ -147,8 +147,10 @@ impl<S: CarStore> layout::SnapshotCalls<S> for SnapshotHost<'_> {
 /// The calls `Vf64x` makes out of its own body (`forces.rs`): the car's externals, and the walk of +0x380 by its address
 /// (the solid's linear acceleration: `MB560` copies it on the solids' store).
 impl<S: CarStore> ForcesCalls<S> for Car<'_> {
-    fn passenger_idle(&mut self, obj: u32) {
-        self.host.call(0x5224F0, obj, &[]);
+    fn passenger_idle(&mut self, _obj: u32) {
+        // `E45_P24F0` (0x5224f0) is the empty hook: it does nothing and its binding is gone, so the call is a
+        // counted no-op ([`Host::ran_direct`]): no stack word is written and none is read after it.
+        self.host.ran_direct();
     }
 
     fn update_walked_vector(&mut self, _mem: &mut S, car: u32) {
@@ -165,8 +167,10 @@ impl<S: CarStore> ForcesCalls<S> for Car<'_> {
         self.host.call(0x495090, obj, &[first.to_bits(), second.to_bits()]);
     }
 
-    fn mounted_step_ready(&mut self, obj: u32) -> u32 {
-        self.host.call(0x521920, obj, &[]).eax
+    fn mounted_step_ready(&mut self, body: u32) -> u32 {
+        // `E45_M1920` (0x521920) tests the mounted flag for 1: the port on the image, counted as its run did.
+        self.host.ran_direct();
+        u32::from(rbr_physics::physics_core::layout::mounted::flag_is_one(&self.mem, body))
     }
 
     fn mounted_action(&mut self, obj: u32) {
@@ -194,12 +198,8 @@ const PAYLOAD: u32 = 0xB0;
 /// The globals and callees `Vf6cx` takes from the original (its asm's pushes are the host call's words, in order).
 const RAYCAST: u32 = 0x4E4960;
 const RAYCAST_MANAGER: u32 = 0x7C63C8;
-const SCRATCH_NOP_A: u32 = 0x536F70;
-const DRIVE_NOP3B0: u32 = 0x5043B0;
 const SLOT_S80: u32 = 0x80;
 const SLOT_S90: u32 = 0x90;
-const BODY_TEST_1920: u32 = 0x521920;
-const BODY_TEST_1940: u32 = 0x521940;
 const BODY_STEP_BIG: u32 = 0x522100;
 const DRIVE_THUNK: u32 = 0x50A4F0;
 const TIMEKEEPER: u32 = 0x40;
@@ -249,12 +249,14 @@ impl<S: CarStore> StepCalls<S> for Car<'_> {
         self.host.call(PASSENGER_STEP, passenger, &[dt.to_bits()]);
     }
 
-    fn scratch_idle(&mut self, _mem: &mut S, scratch: u32, dt: f32) {
-        self.host.call(SCRATCH_NOP_A, scratch, &[dt.to_bits()]);
+    fn scratch_idle(&mut self, _mem: &mut S, _scratch: u32, _dt: f32) {
+        // `CScratchSim::NopA` (0x536f70) does nothing; its binding is gone, so the call is a counted no-op.
+        self.host.ran_direct();
     }
 
-    fn drive_idle(&mut self, _mem: &mut S, drive: u32, dt: f32) {
-        self.host.call(DRIVE_NOP3B0, drive, &[dt.to_bits()]);
+    fn drive_idle(&mut self, _mem: &mut S, _drive: u32, _dt: f32) {
+        // `CDrive::Nop3B0` (0x5043b0) does nothing; its binding is gone, so the call is a counted no-op.
+        self.host.ran_direct();
     }
 
     fn solid_step(&mut self, _mem: &mut S, car: u32, dt: f32) {
@@ -308,7 +310,9 @@ impl<S: CarStore> StepCalls<S> for Car<'_> {
     }
 
     fn mounted_step_ready(&mut self, _mem: &mut S, body: u32) -> u32 {
-        self.host.call(BODY_TEST_1920, body, &[]).eax
+        // `E45_M1920`: the mounted flag is 1 (the port on the image, counted as its run did).
+        self.host.ran_direct();
+        u32::from(rbr_physics::physics_core::layout::mounted::flag_is_one(&self.mem, body))
     }
 
     fn mounted_step(&mut self, _mem: &mut S, body: u32, dt: f32) {
@@ -316,7 +320,9 @@ impl<S: CarStore> StepCalls<S> for Car<'_> {
     }
 
     fn mounted_detach_ready(&mut self, _mem: &mut S, body: u32) -> u32 {
-        self.host.call(BODY_TEST_1940, body, &[]).eax
+        // `E45_M1940`: the mounted flag is 2 (the port on the image, counted as its run did).
+        self.host.ran_direct();
+        u32::from(rbr_physics::physics_core::layout::mounted::flag_is_two(&self.mem, body))
     }
 
     fn mounted_detach_step(&mut self, _mem: &mut S, body: u32) -> u32 {

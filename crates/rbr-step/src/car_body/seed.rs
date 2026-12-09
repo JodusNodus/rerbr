@@ -45,12 +45,23 @@ impl<S: CarStore> ControlCalls<S> for Seed<'_> {
         crate::call_or_trivial(self.host, self.sp(4), NOP_D570, obj, &[seed]);
     }
 
-    fn drive_control(&mut self, _mem: &mut S, obj: u32, seed: u32) {
-        self.host.call_at(self.sp(4), M5970, obj, &[seed]);
+    fn drive_control(&mut self, _mem: &mut S, drive: u32, payload: u32) {
+        // `CDrive::M5970` (0x505970): the lane scale at `payload` into the drive's worker, the port on the held
+        // drive, counted as its run did. No stack word is written and none is read after it.
+        let x = rbr_physics::engine_driveline::layout::LaneScale::load(&self.mem, payload);
+        self.host.ran_direct();
+        crate::engine_driveline::on_drive_in(self.host, &mut self.mem, drive, |d| {
+            rbr_physics::engine_driveline::layout::with_worker(d, |w| {
+                rbr_physics::engine_driveline::drive_leaf::set_lane_scale(w, x)
+            })
+        });
     }
 
-    fn replay_is_state2(&mut self, obj: u32) -> u32 {
-        self.host.call_at(self.sp(0), E19_IS_STATE2, obj, &[]).eax
+    fn replay_is_state2(&mut self, replay: u32) -> u32 {
+        // `E19IsState2` (0x499900): 1 when the replay's state word is 2, the port on the image, counted as its
+        // run did.
+        self.host.ran_direct();
+        self.mem.replay_is_state2(replay)
     }
 
     fn blocked(&mut self, car: u32) -> u32 {
@@ -83,8 +94,6 @@ impl<S: CarStore> ControlCalls<S> for Seed<'_> {
 }
 
 const NOP_D570: u32 = 0x50D570;
-const M5970: u32 = 0x505970;
-const E19_IS_STATE2: u32 = 0x499900;
 pub(super) const SLOT_S158: u32 = 0x158;
 
 /// thiscall `(p)`, `ret 4`: `CCar::UpdateSeed`, the car's per-step seed (the control emit's connection). The original's

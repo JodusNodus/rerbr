@@ -47,10 +47,8 @@ pub const EMIT_GEAR_CHANGE: u32 = 0x506f20;
 /// The signal manager (`[0x893600]`) and its gear-change slot.
 pub const SIGNALS: u32 = 0x893600;
 pub const GEAR_CHANGE_SLOT: u32 = 0xea80;
-/// `E12_SampleX` (thiscall, one float, st0), which `CDriveLine::Thunk4F0` tail-jumps to.
+/// `E12_SampleX` (thiscall, one float, st0): the drive line's value at `x` (its binding stays for other callers).
 pub const E12_SAMPLE_X: u32 = 0x475ea0;
-/// `E39_MatVec` (thiscall, the vector and the out pointer on the stack): the wheel worker's callee.
-const MATVEC: u32 = 0x502400;
 /// The car forwarder `CCar::Fwd18E20` (0x4e6650, thiscall: `dt` and the shaft speed on the stack, st0).
 const FWD18E20: u32 = 0x4e6650;
 const GRAPH_PUSH: u32 = 0x494cf0; // CGraph1D::Push

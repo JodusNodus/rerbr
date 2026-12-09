@@ -237,17 +237,17 @@ pub(super) fn to_quat(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 }
 
 /// The drive member `Vf24x` tail-jumps to: `E39_Nop3860` (0x503860, `ret 4`: it pops the one word the caller pushed).
-const DRIVE_NOP: u32 = 0x503860;
-
-/// The drive's call of `Vf24x`: the tail jump's callee, whose eax the car's `Vf24x` leaves.
+/// The callee does nothing; its binding is gone, so the call is a counted no-op ([`Host::ran_direct`]):
+/// no stack word is written and none is read after it (residue audit, `notes/physics.md` "Store seam").
 struct Drive<'a> {
     host: &'a dyn Host,
     eax: u32,
 }
 
 impl car::forward::DriveCalls for Drive<'_> {
-    fn drive(&mut self, drive: u32) {
-        self.eax = self.host.call(DRIVE_NOP, drive, &[]).eax;
+    fn drive(&mut self, _drive: u32) {
+        self.host.ran_direct();
+        self.eax = 0;
     }
 }
 

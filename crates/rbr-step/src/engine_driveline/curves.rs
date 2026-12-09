@@ -3,8 +3,6 @@
 use crate::stage::on_stage;
 use rbr_physics::engine_driveline::{drive_curve, layout};
 use rbr_physics::mem::Mem;
-
-use super::E12_SAMPLE_X;
 use crate::{Ctx, Decline, Regs, Return};
 
 /// `E39_Worker4060` on the curve state `state`, the block `c` and the def `n` (read on `mem`).
@@ -24,13 +22,19 @@ pub(super) fn e12_sample_x(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     }
 }
 
-/// thiscall `(x)`, st0: `E12_SampleX` on the E12 host word.
+/// thiscall `(x)`, st0: `CDriveLine::Thunk4F0` (0x50a4f0): the drive line's distance at `x`, the port on the held
+/// stage, counted as the callee's run did. `E12_SampleX` (0x475ea0) ignores its `ecx` (the E12 host word the
+/// original forwards), so the thunk runs `distance_at` directly with no host call and no stack words.
+/// (`notes/physics.md` "Store seam", direct calls).
 pub(super) fn thunk_4f0(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let host = ctx.host;
-    let st0 = layout::forward_distance_at(&ctx.mem, r.stack[0], |e12, x| {
-        host.call(E12_SAMPLE_X, e12, &[x.to_bits()]).st0 as f32
-    });
-    Ok(Return::float(st0 as f64, 4))
+    let x = f32::from_bits(r.stack[0]);
+    match on_stage(ctx.host, &ctx.mem, |line| layout::distance_at(line, x)) {
+        Some(st0) => {
+            ctx.host.ran_direct();
+            Ok(Return::float(st0 as f64, 4))
+        }
+        None => Err(Decline::Unsupported("E12_SampleX outside the table (the original asserts)")),
+    }
 }
 
 // The E41 helpers (stdcall).

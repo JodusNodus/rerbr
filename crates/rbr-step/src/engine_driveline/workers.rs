@@ -6,7 +6,7 @@ use rbr_physics::engine_driveline::{drive_leaf, drive_worker, layout, mat4};
 use rbr_physics::mem::Mem;
 
 use super::clutch_scale;
-use super::{f, on_drive, CAR_GET30, EMIT_GEAR_CHANGE, FWD18E20, GEAR_CHANGE_SLOT, MATVEC, SIGNALS};
+use super::{f, on_drive, EMIT_GEAR_CHANGE, FWD18E20, GEAR_CHANGE_SLOT, SIGNALS};
 use crate::{Ctx, Decline, Host, Regs, Return};
 
 /// Runs a typed drive-worker port on the worker of the drive at `this` ([`on_drive`]): loads its view, runs the port,
@@ -53,12 +53,15 @@ impl drive_worker::MatInverseHost for WheelCalls<'_> {
 
 impl drive_worker::MatVecHost for WheelCalls<'_> {
     fn mat_vec(&mut self, m: [f32; 16], v: [f32; 4]) -> [f32; 4] {
+        // `E39_MgrD_Mat4Vec4` (0x502400) is the port `layout::mat4_mul_vec4` on the image, counted as its run
+        // did: the staging writes the same words the host call would, and no later reader reads the call's words.
         let matrix = self.state + layout::STEP_MATRIX_AT;
         let vec = self.state + layout::STEP_VEC_AT;
         let out = self.this + layout::SOLUTION_AT;
         store_floats(&mut self.mem, matrix, &m);
         store_floats(&mut self.mem, vec, &v);
-        self.host.call(MATVEC, matrix, &[vec, out]);
+        self.host.ran_direct();
+        layout::mat4_mul_vec4(&mut self.mem, matrix, vec, out);
         self.mem.f32s(out)
     }
 }
@@ -87,7 +90,10 @@ impl GearHost for Gear<'_> {
     }
 
     fn car_signal_word(&mut self, car: u32) -> u32 {
-        self.host.call(CAR_GET30, car, &[]).eax
+        // `CCar::Get30` (0x4e67f0): the word at `car + 0x30` on the image, counted as its run did.
+        // No stack word is written and none is read after it.
+        self.host.ran_direct();
+        self.mem.u32(car + 0x30)
     }
 
     fn emit_gear_change(&mut self, payload: [u32; 4]) {
