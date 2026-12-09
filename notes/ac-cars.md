@@ -182,11 +182,44 @@ hulls, helpers, cameras, crew and settings. Not done: lamps lit, damage, needles
   `Params::ground_z` -0.12, x +-track/2 from the data): the wheels sit on the physics' rest hubs, the body between them. Mesh
   against data wheelbase: R2 2.491 / 2.490 m, Yaris 2.568 / 2.630 m (the body is 3 cm short at each axle). Template hubs
   (Fiesta R2 2019) are 2.518 m apart at y 0.206: not used for the fit, only reported.
-- Materials: key = diffuse texture, normal, shader class. `CarGlass` (opacity = the texture's alpha, 90/255 where it has none) for
-  every blended or alpha-tested material, `CarTire` for `ksTyres`, `CarPaint` where the skin overrides the diffuse (alpha 110
-  as specular), else `CarTextureNoDirt` (alpha 255). `txNormal` (not `flat*`) is written as is (DirectX green, the renderer's
-  bump convention). Textures longer than 2048 are halved, BC7 with mips. The skin is `skins/<first by name>/` (or `--skin`):
-  its files replace the KN5's textures of the same name.
+- Materials (`styles()`, `material.rs`, `baked()`): a texture key = diffuse file, normal map, shader class; the AC materials that share a
+  key are written into its one texture, each over the texels its triangles cover in the first UVs (`owners_of`, three texels of
+  dilation), as that material's tint and specular alpha. Classes: `CarGlass` (opacity = the texture's alpha, 90/255 where it has none) for
+  every blended or alpha-tested material, `CarTire` for `ksTyres` (alpha 255, as is), `CarPaint` where the skin overrides the diffuse,
+  else `CarTextureNoDirt`. `txNormal` (not `flat*`) is written as is (DirectX green); a material with a gloss and no normal map binds
+  `acflat_nm.dds` (4 x 4, 128 128 255), since the renderer reads the diffuse alpha as the specular only with a normal map (`gloss` in
+  `shader.wgsl`). Textures longer than 2048 are halved (1024 for an occlusion atlas), BC7 with mips. The skin is `skins/<first by name>/`
+  (or `--skin`): its files, `txMaps` ones too, replace the KN5's of the same name.
+- AC constants to the renderer's keys. Sources: AC's shaders as AcTools' `Kn5Render` and the Custom Shaders Patch SDK describe them
+  (`ksPerPixelMultiMap`'s `txMaps` R = specular, G = exponent factor, B = reflection; overtake.gg "paint work glossiness", assettocorsamods.net "How to use
+  txDetail with ksPerPixelMultiMap", the AC Modding Manual): not Kunos documents, and the survey is the evidence for what the cars hold
+  (R2, Yaris, Alpine A110, Fiesta WRC, Sport Quattro S1, Xsara: 305 materials, `ksEmissive` 0 in all of them, the scalar read only).
+
+  | AC | Renderer | Evidence / choice |
+  | --- | --- | --- |
+  | `ksAmbient`, `ksDiffuse` | tint of the texel bytes, `(A + D) / 0.9` capped at 1 (`brightness`), not on paint, glass, tyres | AC lights in gamma space: `texel * (ksAmbient * ambient + ksDiffuse * sun)`; most materials carry 0.4/0.5 (= 1); the Yaris cabin 0.1/0.08 (0.2), Alpine interior 0.12/0.12. Replaces the half-stop `ksDiffuse` tint (a guess) |
+  | `txDetail` of a material whose diffuse is an occlusion map (`*_ao.dds`, or `txMaps` = the diffuse) | tint colour: the detail's mean RGB (when `useDetail` is not 0) | Yaris `INT_*`/`EXT_*`: the AO map is white-grey, the colour is the tile (`red.dds`, `chrome.dds` 233, `black_bracket.dds` 37, `alcnt_seats.dds`). Not for real-colour diffuses (the R2's `leather2.dds` grain is skipped) |
+  | `ksSpecular`, `ksSpecularEXP`, `txMaps` G | `FinishPhong` = power (`ksSpecularEXP` times the map's mean G, 1 for an occlusion map; 1 to 400), scale (`ksSpecular` cabin, 2.5 outside) | the Phong lobe `pow(r.l, power)`; a map's mean G (0.87 on the Yaris' `ext_map`) |
+  | `fresnelC`, `fresnelMaxLevel`, `fresnelEXP` | `FinishFresnel` = min, max, power; `FinishEnvironment` `1 1 1 w`, `w` 1 (soft cube) below exponent 60 | AC's `fresnelC + (max - C) * (1 - n.v)^EXP` is the renderer's `lerp(min, max, (1 - n.v)^power)` for the interior; the exterior takes the same. A mirror outside needs `max` or `C` of 0.25, in the cabin 0.01; below it outside only the sun's highlight (`ksSpecular` of 0.05 up, kind `exterior` with no environment), else no finish |
+  | `txMaps` B (reflection) | baked alpha of a mirroring finish; the paint's clear coat strength `B * (0.5 + fresnelMaxLevel)` | the finish's strength is `sat(alpha * FinishSpecular) * fresnel`; paint takes no finish, its coat is `alpha` times the physical reflectance (`shader.wgsl` `coat`). R2 skin map 8 x 8 constant 10 255 74 (B 0.29), Yaris `body_map` B mean 0.35 |
+  | `txMaps` R (specular) | baked alpha of a highlight-only finish, times `min(ksSpecular, 1)` | `car_matt.fx` kind: `raw = gloss * gain` |
+  | `ksSpecular` 0 and no Fresnel | no finish (alpha 255) | |
+  | cabin parts (`Interior`, `Steering`) | kind `plain` (the cabin's light), others `exterior` | the outside copy `e_internal` has no cabin light, as DiRT's |
+  | `ksEmissive`, `GlassGL`, `txDetail` normals (`NMDetail`), `txMask`, `txDirt`, `dirt`/`damage` | not read | `ksEmissive` is 0 in the survey; the renderer lights lamps by its own rules |
+
+  Seen (2026-12-09, Wythop, `/tmp/acmat/s`): the Yaris' bumper, splitter, lamp housings and fog lamp now mirror (chrome `0.5/0.8/3`), the
+  cabin is black with the coloured buttons, handles and pedals of their tile colours and a sheen on the dash, the paint nearly as
+  before; the R2's rims, light bar and lamp trim change a little, its dash is the texture's (mean 18 of 255) as before. Yaris textures
+  101 to 49 MB (the AO atlases at 1024 and one texture per atlas instead of one per tint). Not matched to AC's previews (a CSP showroom
+  render, not the game's own light): the glass reflects more (windscreen mean 34 to 52 of 255 against 8), the paint's clear coat is
+  uncalibrated (alpha scale `PAINT_BASE`, the highlight scale `HIGHLIGHT_SCALE` are by eye), and a material with a map in a different
+  UV layout than its diffuse (`txMaps` is sampled by the same normalised UV) is wrong.
+  Other cars (one outside shot each, on the Yaris' pack): Sierra RS500 Rally, DS3 WRC 2015, Celica ST185 gravel (alpha-tested grille and
+  `ksPerPixelMultiMap_AT`), MX-5 NA draw sanely: no black, blown-out or missing parts. Not sane, with the old code too (the same shot of the Alpine A110
+  before this change is the same): `rfc_alpine_a110_rally_rgt`, `av_ford_puma_rally1`, `ddm_subaru_22b`, `rfc_subaru_impreza_wrc_s12`
+  draw as shards (per-triangle shading; the KN5's vertex normals read sane, 8% of triangles off the face), so a fault of the geometry or its
+  writing, not of the materials; to find. `model` stops for the Fabia WRC 2005, 206 WRC, Xsara, Sport Quattro, Escort Mk2, Polo WRC, Delta S4 (tyre meshes found: 0, 5, 8, 10 or 15
+  where 4 are expected, `tyres` in `convert`) and the Escort Mk1 (physics). None of the cars tried has a `GlassGL` shader.
 - Cockpit (`interior`, `steering`, `seen_from_cockpit`): `Kind::Interior` = `INT_*`, `COCKPIT_*`, `seat*`, `shifter`, `handbrake`, `pedal_*`,
   `*_door_l_int*`, `*_int_hud` (not the glass, needle, LED, screen, crew or exterior-panel `_int` meshes), written as `i_internal` (every part)
   and `e_internal` (parts of 500 triangles and up: the outside copy seen through the windows), materials as the exterior's. `i_body` = the
@@ -198,10 +231,6 @@ hulls, helpers, cameras, crew and settings. Not done: lamps lit, damage, needles
   -1.013, Yaris 0.320 1.001 -1.286. The cockpit view of both cars shows dash, cage, wheel, door, mirror with no gap (`/tmp/acc/*-cockpit.png`).
   Static: needles, the display, LEDs, pedals, shifter, wipers. The R2's cluster is dark. `driver_base_pos.knh` is the driver skeleton's pose
   (nodes `SCENE_ROOT`...), not read.
-- Occlusion materials: the Yaris's interior and carbon use `int_ao.dds`/`ext_ao.dds` (the occlusion map, near white) as `txDiffuse` and
-  `txMaps` with a grey `ksDiffuse` 0.05 to 0.35 (`ksPerPixelMultiMap*`); written as is the cabin came out light grey. The texels are scaled
-  by `ksDiffuse` (a linear factor, so its 1/2.2 power on sRGB bytes), in half-stop levels (`tint`): 8 textures for 30 materials. The factor
-  is a guess at AC's lighting (sun x `ksDiffuse`), judged by eye, not against AC. The R2's textures are real colours and untouched.
 - Crew: the template's driver and co-driver stay (the writer mirrors them if the wheel's side differs; here both are left-hand drive). Seat
   boxes against the template's `D_driver_use`: R2 centre x 0.295 z -1.188 (node 0.352 -1.139), Yaris 0.316 -1.175 (node 0.295 -1.105): within
   7 cm. The viewer's driver sits in the seat with hands on the rim (side shots `/tmp/acc/*-side.png`); the renderer fits the hands to the wheel.
