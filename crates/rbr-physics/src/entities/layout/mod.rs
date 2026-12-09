@@ -29,7 +29,7 @@ pub use crate::entities::hinge_step::{
 };
 pub use crate::entities::layout::kind::{kind_of, Body, Kind, World};
 pub use crate::entities::material_table::Indexed;
-pub use crate::entities::slots::{clear_car_bodies, init_walker_marks, ClearBodiesCalls};
+pub use crate::entities::slots::init_walker_marks;
 pub use classes::{
     TweakKind, BASE_VTABLE, ENTITY_DEF_VTABLE, GROUND_DEF_NAME, GROUND_DEF_SIZE, GROUND_DEF_VTABLE, GROUND_OPTIONS,
     GROUND_SINGLETON, GROUND_SIZE, GROUND_TWEAK_DICT, GROUND_TWEAK_MEMBERS, GROUND_VTABLE, HINGED_DEF_NAME,
@@ -44,7 +44,7 @@ pub use detach::{
     apply_impulse_owned, detach_from_car, mounted_detach, pose_to_world, DetachCalls, DetachEvent, ImpulseCalls,
     MountedDetachCalls, PoseToWorldCalls,
 };
-pub use entity_slots::{load_excluder, overlaps_box, penetration_response, zero_hook};
+pub use entity_slots::{load_excluder, overlaps_box, parent_address, penetration_response, zero_hook};
 pub use fence::{
     add_bend, add_fixed, add_particle, add_pin, add_spring, build_fence_group, build_fence_post, build_fence_span,
     construct_segment, d3dx_vec3_normalize, destroy_segment, init_bend_pool, init_particle_pool, init_pin_pool,
