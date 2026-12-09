@@ -1,9 +1,13 @@
-//! Bindings of the entity ports (`rbr_physics::entities`, exe 0x519530-0x522100 and 0x6009b0-0x606090 mostly): the
+//! Entity port dispatch (`rbr_physics::entities`, exe 0x519530-0x522100 and 0x6009b0-0x606090 mostly): the
 //! tree and pair walks, the transform fetches, the frame hooks and entity slots, the hinged body's simulation, the
-//! `E90Group` build and `CollideInit`. This file holds the addresses and the binding table; the bindings are in the
-//! submodules by concern.
+//! `E90Group` build and `CollideInit`.
 
-use crate::Binding;
+use rbr_physics::entities::frame::Hook;
+use rbr_physics::entities::layout;
+use rbr_physics::entities::tree::ChildCall;
+use rbr_physics::mem::Mem;
+
+use crate::Host;
 
 mod collide_init;
 pub(crate) mod dispatch;
@@ -15,25 +19,14 @@ mod matrices;
 mod walks;
 
 pub(crate) use collide_init::collide_init;
-use e90::{e90_seg_ctor_run, e90_seg_dtor_run};
 pub(crate) use entity_slots::{
     body_pair_response_at, clear_acc, dummy_overlaps_at, exclusion_test_at, ground_box_test_at,
 };
-use entity_slots::{entity_vf9c_run, entity_vfa0_run, entity_vfb0_run, old_frame_of_run, vf_ac};
-use frame::{
-    frame_vf04_run, frame_vf08_run, frame_vf0c_run, frame_vf10_run, frame_vf14_run, old_frame_vf04_run,
-    old_frame_vf08_run, old_frame_vf0c_run, old_frame_vf10_run,
-};
+use frame::{frame_hook_direct, old_frame_hook_direct};
 pub(crate) use hinge::{sim_e4f0_at, sim_efe0, sim_f350_at, sim_fd00_at, step_big_at};
-use hinge::{sim_ead0_run, sim_f950_run};
-use matrices::{
-    compose_b_run, copy16_walk_run, copy_blocks_run, copy_blocks_three_four_run, fetch_x_run, fetch_y_run, mb560_run,
-    pair_combine_run,
-};
+use hinge::{sim_ead0_at, sim_f950_at};
 pub(crate) use matrices::{fetch_x_direct, op, transform_direct, Op};
-use walks::{
-    integrate_run, name_walk_run, node_of_run, pair_echo_run, route_pair_grids_run, vf20, vf48, vf58, vf5c, vf64,
-};
+use walks::route_pair_grids_at;
 pub(crate) use walks::{walk_at, EntityWalk};
 
 pub const VF48: u32 = 0x51a440;
@@ -79,49 +72,74 @@ pub const SIM_CF10: u32 = 0x51cf10;
 pub const SIM_EAD0: u32 = 0x51ead0;
 pub(crate) const ENTITY_VF118: u32 = 0x519ac0;
 
-const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
-    crate::bind("entities", addr, name, run)
+/// Dispatch an entity (`CEntity`, `CEntityFrame`, `E43PairWalk`, `E33Mat34`, `CHingedRigidBody`) vtable call
+/// directly when `target` is one of its methods.
+pub(crate) fn dispatch_entity(
+    host: &dyn Host,
+    mem: &mut Mem,
+    sp: u32,
+    target: u32,
+    this: u32,
+    args: &[u32],
+) -> Option<u32> {
+    match target {
+        VF58 => Some(walk_at(host, mem, sp, this, EntityWalk::Gated(ChildCall::CarHook(args[0])))),
+        VF48 => Some(walk_at(host, mem, sp, this, EntityWalk::Gated(ChildCall::Init))),
+        VF5C => Some(walk_at(host, mem, sp, this, EntityWalk::Gated(ChildCall::Force))),
+        VF64 => Some(walk_at(host, mem, sp, this, EntityWalk::Gated(ChildCall::Torque))),
+        VF20 => Some(walk_at(host, mem, sp, this, EntityWalk::Gated(ChildCall::Substep(args[0])))),
+        INTEGRATE => Some(walk_at(host, mem, sp, this, EntityWalk::Integrate(args[0]))),
+        NAME_WALK => Some(walk_at(host, mem, sp, this, EntityWalk::Name)),
+        MB560 => Some(op(host, sp, this, Op::Mb560 { a: args[0], b: args[1], c: args[2] })),
+        COPY16_WALK => Some(op(host, sp, this, Op::ComposeA { src: args[0], o2: args[1], out: args[2] })),
+        COMPOSE_B => Some(op(host, sp, this, Op::ComposeB { src: args[0], o2: args[1], out: args[2] })),
+        FETCH_X => Some(op(host, sp, this, Op::FetchX { out: args[0], arg: args[1] })),
+        FETCH_Y => Some(op(host, sp, this, Op::FetchY { out: args[0], arg: args[1] })),
+        PAIR_COMBINE | PAIR_COMBINE_TWIN => Some(op(host, sp, this, Op::Combine { a: args[0], b: args[1] })),
+        COPY_BLOCKS => Some(op(
+            host,
+            sp,
+            this,
+            Op::CopyBlocks { src: args[0], o2: args[1], dst: args[2], n: args[3], three_four: false },
+        )),
+        COPY_BLOCKS_THREE_FOUR => Some(op(
+            host,
+            sp,
+            this,
+            Op::CopyBlocks { src: args[0], o2: args[1], dst: args[2], n: args[3], three_four: true },
+        )),
+        GRID_WALK => Some(route_pair_grids_at(host, mem, sp, this, args[0], args[1], args[2])),
+        PAIR_MAB10 | PAIR_MAB20 | PAIR_MAB30 | PAIR_MAB40 => {
+            host.ran_direct();
+            Some(rbr_physics::entities::walk::return_first(this, args[0], args[1]))
+        }
+        NODE_OF => {
+            host.ran_direct();
+            Some(layout::node_of(this))
+        }
+        OLD_FRAME_OF => {
+            host.ran_direct();
+            Some(layout::old_frame_of(this))
+        }
+        FRAME_VF04 => Some(frame_hook_direct(host, mem, sp, this, args[0], args[1], Hook::One)),
+        FRAME_VF08 => Some(frame_hook_direct(host, mem, sp, this, args[0], args[1], Hook::Two)),
+        FRAME_VF0C => Some(frame_hook_direct(host, mem, sp, this, args[0], args[1], Hook::Three)),
+        FRAME_VF10 => Some(frame_hook_direct(host, mem, sp, this, args[0], args[1], Hook::Four)),
+        FRAME_VF14 => Some(frame_hook_direct(host, mem, sp, this, args[0], args[1], Hook::Five)),
+        OLD_FRAME_VF04 => Some(old_frame_hook_direct(host, mem, sp, this, args[0], args[1], Hook::One)),
+        OLD_FRAME_VF08 => Some(old_frame_hook_direct(host, mem, sp, this, args[0], args[1], Hook::Two)),
+        OLD_FRAME_VF0C => Some(old_frame_hook_direct(host, mem, sp, this, args[0], args[1], Hook::Three)),
+        OLD_FRAME_VF10 => Some(old_frame_hook_direct(host, mem, sp, this, args[0], args[1], Hook::Four)),
+        ENTITY_VF9C | ENTITY_VFA0 | ENTITY_VFB0 => {
+            host.ran_direct();
+            Some(rbr_physics::entities::frame::entity_result(this, args[0], args[1]))
+        }
+        0x51a740 => {
+            host.ran_direct();
+            Some(args[0])
+        }
+        SIM_F950 => Some(sim_f950_at(host, mem, sp, this, f32::from_bits(args[0]))),
+        SIM_EAD0 => Some(sim_ead0_at(host, mem, sp, this)),
+        _ => None,
+    }
 }
-
-pub static BINDINGS: [Binding; 40] = [
-    bind(VF58, "CEntity::E43Vf58", vf58),
-    bind(VF5C, "CEntity::E43Vf5C", vf5c),
-    bind(VF64, "CEntity::E43Vf64", vf64),
-    bind(INTEGRATE, "CEntity::E43Vf6C", integrate_run),
-    bind(VF20, "CEntity::E43Vf20", vf20),
-    bind(NAME_WALK, "CEntity::Vf40", name_walk_run),
-    bind(MB560, "E43PairWalk::MB560", mb560_run),
-    bind(PAIR_COMBINE, "E33Mat34::Combine", pair_combine_run),
-    bind(PAIR_COMBINE_TWIN, "E33Mat34::CombineTwin", pair_combine_run),
-    bind(PAIR_MAB10, "E43PairWalk::MAB10", pair_echo_run),
-    bind(PAIR_MAB20, "E43PairWalk::MAB20", pair_echo_run),
-    bind(PAIR_MAB30, "E43PairWalk::MAB30", pair_echo_run),
-    bind(PAIR_MAB40, "E43PairWalk::MAB40", pair_echo_run),
-    bind(NODE_OF, "E43PairWalk::MFc00", node_of_run),
-    bind(0x51b410, "E43PairWalk::WB410", route_pair_grids_run),
-    bind(FRAME_VF04, "CEntityFrame::Vf04", frame_vf04_run),
-    bind(FRAME_VF08, "CEntityFrame::Vf08", frame_vf08_run),
-    bind(FRAME_VF0C, "CEntityFrame::Vf0C", frame_vf0c_run),
-    bind(FRAME_VF10, "CEntityFrame::Vf10", frame_vf10_run),
-    bind(FRAME_VF14, "CEntityFrame::Vf14", frame_vf14_run),
-    bind(OLD_FRAME_VF04, "CEntityOldFrame::Vf04", old_frame_vf04_run),
-    bind(OLD_FRAME_VF08, "CEntityOldFrame::Vf08", old_frame_vf08_run),
-    bind(OLD_FRAME_VF0C, "CEntityOldFrame::Vf0C", old_frame_vf0c_run),
-    bind(OLD_FRAME_VF10, "CEntityOldFrame::Vf10", old_frame_vf10_run),
-    bind(ENTITY_VF9C, "CEntity::E43Vf9C", entity_vf9c_run),
-    bind(ENTITY_VFA0, "CEntity::E43VfA0", entity_vfa0_run),
-    bind(ENTITY_VFB0, "CEntity::E43VfB0", entity_vfb0_run),
-    bind(FETCH_X, "E33Mat34::FetchX", fetch_x_run),
-    bind(FETCH_Y, "E33Mat34::FetchY", fetch_y_run),
-    bind(COMPOSE_B, "E33Mat34::ComposeB", compose_b_run),
-    bind(COPY_BLOCKS, "E43PairWalk::M51B460 (ours)", copy_blocks_run),
-    bind(COPY_BLOCKS_THREE_FOUR, "E43PairWalk::M51B500 (ours)", copy_blocks_three_four_run),
-    bind(COPY16_WALK, "E33Mat34::M51B4C0 (ours)", copy16_walk_run),
-    bind(SIM_F950, "CHingedRigidBody::M51F950 (ours)", sim_f950_run),
-    bind(SIM_EAD0, "CHingedRigidBody::SimEAD0", sim_ead0_run),
-    bind(VF48, "CEntity::E43Vf48", vf48),
-    bind(OLD_FRAME_OF, "E43PairWalk::MFc10", old_frame_of_run),
-    bind(0x51a740, "CEntity::E43VfAC", vf_ac),
-    bind(0x600ff0, "E90Seg::E90Seg", e90_seg_ctor_run),
-    bind(0x601030, "E90Seg::~E90Seg", e90_seg_dtor_run),
-];

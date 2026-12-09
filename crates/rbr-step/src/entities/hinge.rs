@@ -16,8 +16,8 @@ use rbr_physics::mem::Mem;
 use super::entity_slots;
 use crate::enter;
 use crate::entities::Op;
-use crate::rigid_body::{on_solids, with_solids};
-use crate::{aligned_frame, Ctx, Decline, Host, Regs, Return};
+use crate::rigid_body::with_solids;
+use crate::{aligned_frame, Host};
 
 /// `NTweak::CBase::SetDirty` (0x52f450) on the tweak at `object` of a held hinged body: its one write, the dirty word
 /// (the body's NTweak headers stay on the image), here, counted as a run ([`Host::ran_direct`]).
@@ -72,14 +72,14 @@ impl hinge_advance::Calls for F950Host<'_> {
     }
 }
 
-/// thiscall `(dt)`: `CHingedRigidBody::SimF950` (0x51f950), the hinge's per-step update (see
+/// `CHingedRigidBody::SimF950` (0x51f950) on `this` entered at `sp` with `dt`: the hinge's per-step update (see
 /// `rbr_physics::entities::hinge_advance`). The payload is written in the frame's slot the original uses (`frame - 0x30`).
-pub(super) fn sim_f950_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let dt = f32::from_bits(r.stack[0]);
-    let frame = aligned_frame(r.esp);
-    let mut calls = F950Host { mem: ctx.mem.clone(), host: ctx.host, frame };
-    let eax = on_solids(ctx, |s| layout::hinge_advance_at(s, r.ecx, dt, frame - 0x30, &mut calls));
-    Ok(Return::void(eax, 4))
+pub(super) fn sim_f950_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32, dt: f32) -> u32 {
+    let esp = enter(host, sp);
+    let host_frame = crate::car_body::Frame::new(host, esp);
+    let frame = aligned_frame(esp);
+    let mut calls = F950Host { mem: mem.clone(), host: &host_frame, frame };
+    with_solids(&host_frame, mem, |s| layout::hinge_advance_at(s, this, dt, frame - 0x30, &mut calls))
 }
 
 /// `CHingedRigidBody::SimC960` (0x51c960), the rotation block from the hinge angle. Its eax is the sine and cosine's
@@ -252,19 +252,19 @@ impl SolveCalls for SolveHost<'_> {
     }
 }
 
-/// thiscall: `CHingedRigidBody::SimEAD0` (0x51ead0), the hinge solve (writes +0x624); an unowned body gets the force
-/// pass (`E43Vf64`) instead. eax: the link when the solve returns early, the pass's eax for an unowned body, the
-/// definition after a vote hit, else 0.
-pub(super) fn sim_ead0_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let frame = aligned_frame(r.esp);
-    let mut calls = SolveHost { mem: ctx.mem.clone(), host: ctx.host, frame, voted: false };
-    let eax = match on_solids(ctx, |s| layout::hinge_solve_at(s, r.ecx, frame, &mut calls)) {
-        Outcome::Linked => ctx.mem.hinge_link(r.ecx),
+/// `CHingedRigidBody::SimEAD0` (0x51ead0) on `this` entered at `sp`: the hinge solve (writes +0x624); an unowned body
+/// gets the force pass (`E43Vf64`) instead.
+pub(super) fn sim_ead0_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32) -> u32 {
+    let esp = enter(host, sp);
+    let host_frame = crate::car_body::Frame::new(host, esp);
+    let frame = aligned_frame(esp);
+    let mut calls = SolveHost { mem: mem.clone(), host: &host_frame, frame, voted: false };
+    match with_solids(&host_frame, mem, |s| layout::hinge_solve_at(s, this, frame, &mut calls)) {
+        Outcome::Linked => mem.hinge_link(this),
         Outcome::Unowned { result } => result,
-        Outcome::Solved(_) if calls.voted => ctx.mem.hinge_definition(r.ecx),
+        Outcome::Solved(_) if calls.voted => mem.hinge_definition(this),
         Outcome::Solved(_) => 0,
-    };
-    Ok(Return::void(eax, 0))
+    }
 }
 
 /// `SimEFE0`'s calls on the original's objects, each at its depth below the frame (`frame_of`, the asm's aligned frame):

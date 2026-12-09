@@ -36,11 +36,6 @@ pub(crate) use window::{
 };
 use window::{e43vf90_at, e43vf94_at, window_start_at};
 
-/// Runs `run` on the entity table as a step leaves it ([`with_solids`] on the binding's memory).
-pub(crate) fn on_solids<T>(ctx: &mut crate::Ctx, run: impl FnOnce(&mut SolidView) -> T) -> T {
-    with_solids(ctx.host, &mut ctx.mem, run)
-}
-
 /// Runs `run` on the entity table over `mem` as a step leaves it: held while the runner holds it, else every word on
 /// the image (the per-call path, the boot's). The held words are borrowed one word at a time, so `run` may call the
 /// host: a nested run reads and writes the same words.

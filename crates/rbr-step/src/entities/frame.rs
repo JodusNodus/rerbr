@@ -5,9 +5,12 @@ use rbr_physics::entities::layout;
 use rbr_physics::entities::store::EntityStore;
 use rbr_physics::mem::Mem;
 
-use super::{ENTITY_VF9C, ENTITY_VFA0, ENTITY_VFB0, FRAME_VF04, FRAME_VF08, FRAME_VF0C, FRAME_VF10, FRAME_VF14};
+use super::{
+    ENTITY_VF9C, ENTITY_VFA0, ENTITY_VFB0, FRAME_VF04, FRAME_VF08, FRAME_VF0C, FRAME_VF10, FRAME_VF14, OLD_FRAME_VF04,
+    OLD_FRAME_VF08, OLD_FRAME_VF0C, OLD_FRAME_VF10,
+};
 use crate::rigid_body::{held_entities, E43VFAC, E43VFB0};
-use crate::{Ctx, Decline, Host, Regs, Return};
+use crate::Host;
 use rbr_physics::entities::layout::Entities;
 use rbr_physics::rigid_body::store::RigidStore;
 
@@ -45,7 +48,9 @@ impl Owner for FrameOwner<'_> {
             self.host.ran_direct();
             return rbr_physics::entities::frame::entity_result(owner, a, b);
         }
-        if let Some(eax) = crate::rigid_body::dispatch(self.host, self.mem, sp, target, owner, &[a, b]) {
+        if let Some(eax) = crate::rigid_body::dispatch(self.host, self.mem, sp, target, owner, &[a, b])
+            .or_else(|| super::dispatch_entity(self.host, self.mem, sp, target, owner, &[a, b]))
+        {
             return eax;
         }
         self.host.call_at(sp, target, owner, &[a, b]).eax
@@ -89,16 +94,17 @@ fn not_kept_on_held(host: &dyn Host, entities: &Entities, first: u32, rest: impl
     }
 }
 
-/// thiscall `(a, b)`: a `CEntityFrame::Vf04..Vf18` (`hook`): the owner's hook when the depth is set; returns `a`.
-fn frame_hook(ctx: &mut Ctx, r: &Regs, hook: Hook) -> Result<Return, Decline> {
-    let [a, b, ..] = r.stack;
-    let frame = ctx.mem.load_entity_frame(r.ecx);
-    let mut owner = FrameOwner { mem: &mut ctx.mem, host: ctx.host, esp: r.esp };
-    let eax = rbr_physics::entities::frame::entity_hook(&frame, hook, a, b, &mut owner);
-    Ok(Return::void(eax, 8))
+/// `CEntityFrame::Vf04..Vf14` (`hook`) entered at `sp` on `this` with `(a, b)`: the owner's hook when the depth is
+/// set; returns `a`.
+pub(super) fn frame_hook_direct(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32, a: u32, b: u32, hook: Hook) -> u32 {
+    let esp = crate::enter(host, sp);
+    let host_frame = crate::car_body::Frame::new(host, esp);
+    let frame = mem.load_entity_frame(this);
+    let mut owner = FrameOwner { mem, host: &host_frame, esp };
+    rbr_physics::entities::frame::entity_hook(&frame, hook, a, b, &mut owner)
 }
 
-/// The hook of the `CEntityFrame` slot bound at `addr`.
+/// The hook of the `CEntityFrame` slot at `addr`.
 pub(super) fn frame_hook_at(addr: u32) -> Option<Hook> {
     match addr {
         FRAME_VF04 => Some(Hook::One),
@@ -110,47 +116,31 @@ pub(super) fn frame_hook_at(addr: u32) -> Option<Hook> {
     }
 }
 
-pub(super) fn frame_vf04_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    frame_hook(ctx, r, Hook::One)
+/// The hook of the `CEntityOldFrame` slot at `addr`.
+pub(super) fn old_frame_hook_at(addr: u32) -> Option<Hook> {
+    match addr {
+        OLD_FRAME_VF04 => Some(Hook::One),
+        OLD_FRAME_VF08 => Some(Hook::Two),
+        OLD_FRAME_VF0C => Some(Hook::Three),
+        OLD_FRAME_VF10 => Some(Hook::Four),
+        _ => None,
+    }
 }
 
-pub(super) fn frame_vf08_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    frame_hook(ctx, r, Hook::Two)
-}
-
-pub(super) fn frame_vf0c_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    frame_hook(ctx, r, Hook::Three)
-}
-
-pub(super) fn frame_vf10_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    frame_hook(ctx, r, Hook::Four)
-}
-
-pub(super) fn frame_vf14_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    frame_hook(ctx, r, Hook::Five)
-}
-
-/// thiscall `(a, b)`: an old-frame slot uses its owner's gate to choose form X or Y; returns `a`.
-fn old_frame_hook(ctx: &mut Ctx, r: &Regs, hook: Hook) -> Result<Return, Decline> {
-    let [a, b, ..] = r.stack;
-    let frame = ctx.mem.load_entity_frame(r.ecx);
-    let mut owner = FrameOwner { mem: &mut ctx.mem, host: ctx.host, esp: r.esp };
-    let eax = rbr_physics::entities::frame::old_hook(&frame, hook, a, b, &mut owner);
-    Ok(Return::void(eax, 8))
-}
-
-pub(super) fn old_frame_vf04_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    old_frame_hook(ctx, r, Hook::One)
-}
-
-pub(super) fn old_frame_vf08_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    old_frame_hook(ctx, r, Hook::Two)
-}
-
-pub(super) fn old_frame_vf0c_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    old_frame_hook(ctx, r, Hook::Three)
-}
-
-pub(super) fn old_frame_vf10_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    old_frame_hook(ctx, r, Hook::Four)
+/// `CEntityOldFrame::Vf04..Vf10` (`hook`) entered at `sp` on `this` with `(a, b)`: chooses form X or Y from its
+/// owner's gate; returns `a`.
+pub(super) fn old_frame_hook_direct(
+    host: &dyn Host,
+    mem: &mut Mem,
+    sp: u32,
+    this: u32,
+    a: u32,
+    b: u32,
+    hook: Hook,
+) -> u32 {
+    let esp = crate::enter(host, sp);
+    let host_frame = crate::car_body::Frame::new(host, esp);
+    let frame = mem.load_entity_frame(this);
+    let mut owner = FrameOwner { mem, host: &host_frame, esp };
+    rbr_physics::entities::frame::old_hook(&frame, hook, a, b, &mut owner)
 }
