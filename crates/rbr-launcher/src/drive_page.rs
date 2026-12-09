@@ -11,7 +11,7 @@ use crate::car_browser::{self, Target};
 use crate::catalog::{self, TyreChoice};
 use crate::ghosts::{self, GhostChoice};
 use crate::kit::{self, Rows};
-use crate::pages::{combo, Choice, Issue, Page};
+use crate::pages::{combo, Choice, Issue};
 use crate::responsive;
 use crate::settings::{Clouds, Fog, Rain, CLOUDS, FOGS, RAINS, SEQUENTIAL};
 use crate::stage_browser::{self, Action, StageRow};
@@ -162,15 +162,6 @@ pub(crate) struct Summary {
     pub hover: Option<String>,
 }
 
-/// The experimental physics note in a footer (added right to left: the link first); whether Change was clicked.
-fn experimental_note(ui: &mut Ui, text: &str) -> bool {
-    let change = kit::link(ui, "Change").on_hover_text(crate::physics::NO_RECORDS).clicked();
-    ui.label(RichText::new(text).size(12.0).color(TEXT_LABEL)).on_hover_text(crate::physics::NO_RECORDS);
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(6.0, 16.0), Sense::hover());
-    ui.painter().circle_filled(rect.center(), 3.0, WARN);
-    change
-}
-
 impl Form {
     /// The pinned footer of Rally, Circuit and School: the summary, what blocks the action with its fix, the
     /// experimental note, and the primary action (with a key `hint`: Enter too, and Stop while the viewer runs). True when the action was asked for.
@@ -183,7 +174,6 @@ impl Form {
         label: &str,
         hint: Option<&str>,
     ) -> bool {
-        let note = !self.drive_physics().keeps_records();
         let mut pressed = false;
         kit::footer(ui, id, |ui| {
             // What blocks the action, with its fix; the last event (`status`) is on the sidebar's status line.
@@ -212,10 +202,6 @@ impl Form {
                         let _ = child.kill();
                     }
                     self.crash.stopped = true;
-                }
-                ui.add_space(12.0);
-                if note && experimental_note(ui, "Experimental physics: results aren't saved") {
-                    self.page = Page::Settings;
                 }
                 ui.add_space(12.0);
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {

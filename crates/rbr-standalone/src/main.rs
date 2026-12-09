@@ -241,7 +241,7 @@ fn live(args: &Args, data: &Data, race: &boot::Race, stage: &StageData) -> ExitC
         }
         live.set_steering(args.steering);
         if let Some(dir) = &args.saves {
-            let saves = stage.saves(dir, args.profile.as_deref())?;
+            let saves = stage.saves(dir, args.physics, args.profile.as_deref())?;
             live.set_saves(if args.keeps_records() { saves } else { saves.dry() });
         }
         // The start board's clock: `--start-time` (a championship stage's from the season, a quick race's time of
@@ -364,7 +364,7 @@ fn autopilot(args: &Args, out: &Path, data: &Data, race: &boot::Race, stage: &St
         // With `--saves` the drive runs on to the race's end, which submits the stage record and the personal best as
         // the live drive does.
         if let Some(dir) = &args.saves {
-            let saves = stage.saves(dir, args.profile.as_deref())?;
+            let saves = stage.saves(dir, args.physics, args.profile.as_deref())?;
             live.set_saves(if args.keeps_records() { saves } else { saves.dry() });
         }
         autopilot::drive(

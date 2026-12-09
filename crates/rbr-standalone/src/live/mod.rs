@@ -103,6 +103,7 @@ use rbr_step::runner::{Playback, CAR_BYTES};
 use std::panic::{self, AssertUnwindSafe};
 
 mod picture;
+mod picture_hash;
 pub(crate) use picture::hud_gear;
 mod realtime;
 mod record;
@@ -668,6 +669,7 @@ impl<'a> Live<'a> {
                 self.last.steering = rbr_recording::ffb::Steering { force: self.wheel_force(), ..steering }.to_bytes();
             }
         }
+        picture_hash::record(&self.last);
     }
 }
 

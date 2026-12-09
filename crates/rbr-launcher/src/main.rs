@@ -192,6 +192,7 @@ use controls_page::ControlsPage;
 use ghosts::GhostChoice;
 use pages::Page;
 use rbr_formats::data::Data;
+use rbr_formats::saves::SaveDir;
 use rbr_gameplay::crt::CrtRand;
 use rbr_gameplay::markers::MarkerSettings;
 use rbr_gameplay::race_options::RaceOptions;
@@ -238,8 +239,8 @@ physics.rbz, and their plugins and community content (rsfdata/, Maps/<id>-<name>
                             patch files)
   --viewer PATH             the viewer (default: next to the launcher)
   --standalone PATH         rbr-standalone (default: next to the launcher)
-  --physics NAME            drive ngp, experimental, experimental-brush or ngp-brush for this session, over the
-                            Settings page's experimental switches; never saved
+  --physics NAME            drive ngp, experimental, experimental-engine or ngp-brush for this session, over the
+                            Settings page's experimental switch; never saved
   --list                    print the startable maps and cars, the unavailable maps and cars, and what the install lacks, and exit
   --command                 print the viewer command Start runs with the saved selection (RBR_DATA= and RBR_PATCH=,
                             the program, one argument a line), and exit
@@ -478,7 +479,7 @@ fn parse_args(mut args: impl Iterator<Item = String>, here: &Path, home: &Path) 
             }
             "--physics" => {
                 let name = value.to_string_lossy();
-                let wrong = || format!("--physics {name}: ngp, experimental or experimental-brush");
+                let wrong = || format!("--physics {name}: ngp, experimental, experimental-engine or ngp-brush");
                 physics = Some(physics::PhysicsProfile::from_flag(&name).ok_or_else(wrong)?);
             }
             _ => return Err(format!("unknown argument {flag}\n{USAGE}")),
@@ -810,6 +811,17 @@ impl Form {
     /// 1.02 ones earlier versions kept beside it.
     fn records(&self) -> PathBuf {
         self.here().join(NGP_RECORDS)
+    }
+
+    /// The save files of the physics a drive steps: NGP's `SavedGames`, another physics' own folder in it, where
+    /// `rbr-standalone --saves` keeps its stage records, personal bests and circuit laps (`SaveDir::physics`).
+    fn physics_saves(&self) -> SaveDir {
+        let (saves, id) = (SaveDir::new(&self.records()), self.drive_physics().id());
+        if id.is_ngp() {
+            saves
+        } else {
+            saves.physics(&id.text())
+        }
     }
 
     /// Points the Setup page at the selected car and the map's surface.
