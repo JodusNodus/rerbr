@@ -24,7 +24,7 @@ use entity_slots::{
     old_frame_of_run, remove_exclusion_run, sample_indexed_run, vf120_run, vf_ac,
 };
 pub(crate) use entity_slots::{
-    dummy_vf_cc_at, e43_vf_d4_at, empty_hook_run, exclusion_test_direct, ground_box_test_at, ENTITY_VF120,
+    dummy_vf_cc_at, empty_hook_run, exclusion_test_direct, ground_box_test_at, ENTITY_VF120,
 };
 use frame::{
     frame_vf04_run, frame_vf08_run, frame_vf0c_run, frame_vf10_run, frame_vf14_run, old_frame_vf04_run,

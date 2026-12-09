@@ -33,54 +33,20 @@ struct Detector<'a> {
     kernel: crate::probe_cache::KernelCall,
 }
 
-/// A collision detector by its vtable: the L2, L1 and giant detectors only ever receive slot 4, so the slot is
-/// answered here, not read from the vtable.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum DetectorKind {
-    /// `CL2GiganticPenetrationDetector`.
-    Giant,
-    /// `CL2PenetrationDetector` (built by the L1 penetration detector).
-    L2Pen,
-    /// `E46L2Detector`.
-    L2,
-    /// `E46L1PenDetector`.
-    L1Pen,
-    /// `CL1CollisionDetector`.
-    L1Coll,
-}
-
-/// The kind of the detector at `detector`, from its vtable word.
-fn detector_kind_of(mem: &Mem, detector: u32) -> DetectorKind {
-    match mem.u32(detector) {
-        GIANT_VTABLE => DetectorKind::Giant,
-        detect::L2_PENETRATION_VTABLE => DetectorKind::L2Pen,
-        L2_VTABLE => DetectorKind::L2,
-        L1_PEN_VTABLE => DetectorKind::L1Pen,
-        L1_COLLISION_VTABLE => DetectorKind::L1Coll,
-        vtable => panic!("unknown detector vtable {vtable:#x} at {detector:#x}"),
-    }
-}
-
-/// The detector's slot 4 on `node`: its `Vf04` by its kind, entered at `sp`.
-fn run_detector_vf04(host: &dyn Host, mem: &mut Mem, sp: u32, detector: u32, node: u32) {
-    match detector_kind_of(mem, detector) {
-        DetectorKind::Giant => giant_vf04_at(host, mem, sp, detector, node),
-        DetectorKind::L2Pen => penetration_vf04_at(host, mem, sp, detector, node),
-        DetectorKind::L2 => e46_l2_vf04_at(host, mem, sp, detector, node),
-        DetectorKind::L1Pen => l1_pen_vf04_at(host, mem, sp, detector, node),
-        DetectorKind::L1Coll => l1_collision_vf04_at(host, mem, sp, detector, node),
-    }
-}
-
 /// The detector at `detector` on `node` (its `Vf04`, slot 1), then on `walked`'s children (`CEntity::E43_Walk1F0`,
 /// 0x51a1f0), both entered at `sp`.
-fn visit(host: &dyn Host, mem: &mut Mem, sp: u32, detector: u32, node: u32, walked: u32) {
-    run_detector_vf04(host, mem, sp, detector, node);
+fn visit(host: &dyn Host, mem: &Mem, sp: u32, detector: u32, node: u32, walked: u32) {
+    host.call_at(sp, vslot(mem, detector, 4), detector, &[node]);
     crate::entities::walk_at(host, mem, sp, walked, EntityWalk::PreOrder(detector));
 }
 
 impl Detector<'_> {
-    /// [`new_at`](Detector::new_at) on `ctx` without the call.
+    /// The calls of the detector entered at `entry`, with `locals` words of locals.
+    fn new<'a>(ctx: &Ctx<'a>, entry: u32, locals: u32) -> Detector<'a> {
+        Detector::new_at(ctx.host, ctx.mem.clone(), entry, locals)
+    }
+
+    /// [`new`](Detector::new) on `host` and `mem` (a clone sharing the runner's bytes) without the call.
     fn new_at<'a>(host: &'a dyn Host, mem: Mem, entry: u32, locals: u32) -> Detector<'a> {
         let b = layout::detector_frame(entry, locals);
         Detector { mem, host, b, vf_cc: None, kernel: Default::default() }
@@ -325,7 +291,7 @@ impl L1PenHost for Detector<'_> {
         self.mem.set_u32(at + 0x34, 0);
         self.mem.set_u32(at + 0x38, giant.scale);
         self.mem.set_u32(at + 0x3c, giant.word);
-        visit(self.host, &mut self.mem, self.b - 8, at, node, giant.owner);
+        visit(self.host, &self.mem, self.b - 8, at, node, giant.owner);
     }
 
     fn clear_grids(&mut self) {
@@ -377,7 +343,7 @@ impl L1CollHost for Detector<'_> {
 
     fn visit_l2(&mut self, node: u32) {
         // `CPhysics::Visit470` enters at `-8`; its calls are two words and its saved registers below.
-        visit(self.host, &mut self.mem, self.b - 0x18, self.b + 0x18, node, node);
+        visit(self.host, &self.mem, self.b - 0x18, self.b + 0x18, node, node);
     }
 
     fn clear_grids(&mut self) {
@@ -461,8 +427,7 @@ impl L2CollHost for Detector<'_> {
     }
 
     fn body_pair_response(&mut self, entity: u32, args: [u32; 7]) {
-        // Slot 0xd4 goes to the kind dispatch, so its target is never reached by address.
-        crate::entities::dispatch::flag_dispatch(self.host, &mut self.mem, entity, self.b - 0x14 - 0x20 - 0x20, args);
+        self.slot(self.b - 0x14 - 0x20 - 0x20, entity, 0xd4, &args);
     }
 
     fn clear_other_grids(&mut self) {
@@ -543,7 +508,7 @@ impl PenCheckHost for Passes<'_> {
         self.mem.set_f32(detector + 4, 1.0);
         self.mem.set_u32(detector + 8, solver);
         self.mem.set_u32(detector + 0xc, state);
-        visit(self.host, &mut self.mem, self.entry - 0x1c, detector, node, node);
+        visit(self.host, &self.mem, self.entry - 0x1c, detector, node, node);
     }
 }
 
@@ -553,7 +518,7 @@ impl CollisionRunHost for Passes<'_> {
         self.mem.set_u32(detector, L1_COLLISION_VTABLE);
         self.mem.set_u32(detector + 4, word);
         self.mem.set_u32(detector + 8, solver);
-        visit(self.host, &mut self.mem, self.entry - 0x18, detector, node, node);
+        visit(self.host, &self.mem, self.entry - 0x18, detector, node, node);
     }
 }
 
@@ -655,17 +620,10 @@ const L2_VTABLE: u32 = 0x0073_f5a8;
 const L1_PEN_VTABLE: u32 = 0x0073_f5b4;
 const L1_COLLISION_VTABLE: u32 = 0x0073_f7b0;
 
-/// `CL2GiganticPenetrationDetector::Vf04` on the detector entered at `entry` with `other`, as the binding runs
-/// it.
-pub(crate) fn giant_vf04_at(host: &dyn Host, mem: &mut Mem, entry: u32, detector: u32, other: u32) {
-    host.ran_direct();
-    let mut calls = Detector::new_at(host, mem.clone(), entry, layout::GIANT_LOCALS);
-    layout::giant_penetration_detect(mem, &mut calls, detector, other);
-}
-
 /// thiscall `(other)`: `CL2GiganticPenetrationDetector::Vf04`.
 pub(super) fn giant_vf04(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    giant_vf04_at(ctx.host, &mut ctx.mem, r.esp, r.ecx, r.stack[0]);
+    let mut calls = Detector::new(ctx, r.esp, layout::GIANT_LOCALS);
+    layout::giant_penetration_detect(&mut ctx.mem, &mut calls, r.ecx, r.stack[0]);
     Ok(Return::void(0, 4))
 }
 
@@ -681,43 +639,24 @@ pub(crate) fn detector_vf04(target: u32) -> Option<crate::BindingFn> {
     }
 }
 
-/// `CL2PenetrationDetector::Vf04` on the detector entered at `entry` with `other`, as the binding runs it.
-pub(crate) fn penetration_vf04_at(host: &dyn Host, mem: &mut Mem, entry: u32, detector: u32, other: u32) {
-    host.ran_direct();
-    let mut calls = Detector::new_at(host, mem.clone(), entry, layout::L2PEN_LOCALS);
-    layout::l2_penetration_detect(mem, &mut calls, detector, other);
-}
-
 /// thiscall `(other)`: `CL2PenetrationDetector::Vf04`.
 pub(super) fn penetration_vf04(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    penetration_vf04_at(ctx.host, &mut ctx.mem, r.esp, r.ecx, r.stack[0]);
+    let mut calls = Detector::new(ctx, r.esp, layout::L2PEN_LOCALS);
+    layout::l2_penetration_detect(&mut ctx.mem, &mut calls, r.ecx, r.stack[0]);
     Ok(Return::void(0, 4))
-}
-
-/// `E46L2Detector::Vf04` on the detector entered at `entry` with `other`, as the binding runs it.
-pub(crate) fn e46_l2_vf04_at(host: &dyn Host, mem: &mut Mem, entry: u32, detector: u32, other: u32) {
-    host.ran_direct();
-    let mut calls = Detector::new_at(host, mem.clone(), entry, layout::L2COLL_LOCALS);
-    layout::l2_collision_detect(mem, &mut calls, detector, other);
 }
 
 /// thiscall `(other)`: `E46L2Detector::Vf04`.
 pub(super) fn e46_l2_vf04(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    e46_l2_vf04_at(ctx.host, &mut ctx.mem, r.esp, r.ecx, r.stack[0]);
+    let mut calls = Detector::new(ctx, r.esp, layout::L2COLL_LOCALS);
+    layout::l2_collision_detect(&mut ctx.mem, &mut calls, r.ecx, r.stack[0]);
     Ok(Return::void(0, 4))
-}
-
-/// `E46L1PenDetector::Vf04` on the detector entered at `entry` with `other`, as the binding runs it.
-pub(crate) fn l1_pen_vf04_at(host: &dyn Host, mem: &mut Mem, entry: u32, detector: u32, other: u32) {
-    host.ran_direct();
-    let mut calls = Detector::new_at(host, mem.clone(), entry, layout::L1PEN_LOCALS);
-    let mut ctx = Ctx { mem: mem.clone(), host };
-    super::on_core(&mut ctx, |core| layout::l1_penetration_detect(core, &mut calls, detector, other));
 }
 
 /// thiscall `(other)`: `E46L1PenDetector::Vf04`.
 pub(super) fn l1_pen_vf04(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    l1_pen_vf04_at(ctx.host, &mut ctx.mem, r.esp, r.ecx, r.stack[0]);
+    let mut calls = Detector::new(ctx, r.esp, layout::L1PEN_LOCALS);
+    super::on_core(ctx, |core| layout::l1_penetration_detect(core, &mut calls, r.ecx, r.stack[0]));
     Ok(Return::void(0, 4))
 }
 
@@ -728,17 +667,10 @@ pub(crate) fn kernel_collect_in(host: &dyn Host, mem: &mut Mem, sp: u32, args: l
     layout::kernel_collect(mem, &mut calls, args) as u32
 }
 
-/// `CL1CollisionDetector::Vf04` on the detector entered at `entry` with `other`, as the binding runs it.
-pub(crate) fn l1_collision_vf04_at(host: &dyn Host, mem: &mut Mem, entry: u32, detector: u32, other: u32) {
-    host.ran_direct();
-    let mut calls = Detector::new_at(host, mem.clone(), entry, layout::L1COLL_LOCALS);
-    let mut ctx = Ctx { mem: mem.clone(), host };
-    super::on_core(&mut ctx, |core| layout::l1_collision_detect(core, &mut calls, detector, other));
-}
-
 /// thiscall `(other)`: `CL1CollisionDetector::Vf04`.
 pub(super) fn l1_collision_vf04(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    l1_collision_vf04_at(ctx.host, &mut ctx.mem, r.esp, r.ecx, r.stack[0]);
+    let mut calls = Detector::new(ctx, r.esp, layout::L1COLL_LOCALS);
+    super::on_core(ctx, |core| layout::l1_collision_detect(core, &mut calls, r.ecx, r.stack[0]));
     Ok(Return::void(0, 4))
 }
 

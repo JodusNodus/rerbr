@@ -150,14 +150,6 @@ pub fn contact_query(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, args: [
     }
 }
 
-/// Slot 0xd4, the flag-gated dispatches on the entity (`CEntity::E43VfD4`): the first gated call, then the check
-/// and the second. Every class holds it.
-pub fn flag_dispatch(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, args: [u32; 7]) -> u32 {
-    let entry = crate::enter(host, sp);
-    kind_of(mem, this);
-    crate::entities::e43_vf_d4_at(host, mem, this, entry, args)
-}
-
 /// Slot 0xd8, the edge-hit pass: the car's tail jump to the body's (`CCar::VfD8x` to `CBody::VfD8`) and the
 /// body's (`CBody::VfD8`) for every other body. The world's entities hold functions the step has no port of.
 #[allow(clippy::too_many_arguments)]
