@@ -1,6 +1,6 @@
 //! NGP's UDP telemetry packet's inputs: [`TelemetryState`] is what
 //! `live/telemetry.rs::packet` takes as plain values (one call per frame),
-//! filled by [`telemetry_state`] from the lowered image.
+//! filled by [`telemetry_state`].
 
 use rbr_physics::car_body::layout::{brake_disc, brake_pressures, drive_at, engine_at, wheel_list_at, BrakeDisc};
 use rbr_physics::car_body::store::CarStore;

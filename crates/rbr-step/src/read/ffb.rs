@@ -1,7 +1,7 @@
 use crate::runner::{Runner, CAR_PTR};
 use rbr_physics::store::typed::Typed;
 
-/// Force-feedback inputs from the lowered image: the rack ratio, the
+/// Force-feedback inputs for the car after the step: the rack ratio, the
 /// sensitivity, whether the output is muted and the override timer, plus the
 /// forward speed. Plain values for the wheel-force curve and the texture.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -140,8 +140,8 @@ pub fn ffb_force(runner: &Runner, torque: f32) -> f32 {
 /// A wheel's tyre for the synthetic road profile: its vertical stiffness
 /// (N/m) and normal load (N) to work the elevation through, and the surface
 /// blend for its roughness: the two classes and the second's weight, plus
-/// the loose soil's thickness (m). `None` for a wheel not built. Lowers once
-/// per call; batch callers use [`synthetic_batch`].
+/// the loose soil's thickness (m). `None` for a wheel not built; batch
+/// callers use [`synthetic_batch`].
 pub fn synthetic_inputs(runner: &Runner, wheel: u32) -> SyntheticInput {
     use super::tyre_frame;
     use rbr_physics::car_body::layout::wheel_list_at;
@@ -163,7 +163,7 @@ pub fn synthetic_inputs(runner: &Runner, wheel: u32) -> SyntheticInput {
 pub type SyntheticInput = Option<(f32, f32, [u32; 2], f32, f32)>;
 
 /// [`synthetic_inputs`] for the wheels of `torques` (their `wheel` fields),
-/// in order. Lowers once.
+/// in order.
 pub fn synthetic_batch(runner: &Runner, torques: &[rbr_physics::wheel::layout::SteerTorque]) -> Vec<SyntheticInput> {
     use super::tyre_frame;
     use rbr_physics::car_body::layout::wheel_list_at;
