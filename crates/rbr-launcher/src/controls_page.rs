@@ -3,10 +3,13 @@
 //! yet (ours).
 //!
 //! A binding is set by moving the input on a joystick (`rbr_input::devices`, evdev on Linux): the first button
-//! pressed or axis moved from where it was when the capture began (the steering needs a tenth of the axis' range,
-//! the rest a quarter). The steering takes an axis only: turning left binds both steering actions to it. Each input
-//! keeps the device it came from. A pedal or the steering moving the other way from the game's (a pedal resting at
-//! the other end) sets its channel's invert (`input.ini`'s, `Bindings::invert`).
+//! pressed or axis moved from where it was when the capture began (steering and the analog pedal/handbrake actions
+//! take a tenth of the axis' range, the rest a quarter). The steering takes an axis only: turning left binds both
+//! steering actions to it. Analog actions (throttle, brake, clutch, handbrake) prefer an axis over a button across a
+//! short window so gamepads that also report a digital trigger button early in the pull (such as the DualSense Edge)
+//! bind their analog trigger axis. Each input keeps the device it came from. A pedal or the steering moving the other
+//! way from the game's (a pedal resting at the other end) sets its channel's invert (`input.ini`'s,
+//! `Bindings::invert`).
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -32,12 +35,24 @@ use crate::responsive;
 use crate::settings_page::{label_cell, row_tip};
 use crate::theme::{medium, mono, GOOD, INPUT, LINK, PROGRESS, TEXT, TEXT_2, TEXT_3, TEXT_LABEL, WARN};
 
-/// A binding being set: its action, and for a device input every joystick's values when it began (`None` for an axis
-/// that had not reported yet: it rests where it first does, [`Joysticks::first`]).
+/// A device binding being captured: its action, every joystick's values when capture began (`None` for an axis that
+/// had not reported yet: it rests where it first does, [`Joysticks::first`]), and any button candidate held briefly
+/// while waiting to see if an analog axis moves on the same pull.
+struct PadCapture {
+    action: Action,
+    rest: Vec<Vec<(Object, Option<f32>)>>,
+    pending: Option<(Moved, Instant)>,
+}
+
+/// A binding being set.
 enum Capture {
     Key(Action),
-    Pad(Action, Vec<Vec<(Object, Option<f32>)>>),
+    Pad(PadCapture),
 }
+
+/// How long an analog action holds a newly pressed button before committing it, so a trigger's digital button
+/// (`BTN_TL2`/`BTN_TR2`) does not beat its analog axis (`ABS_Z`/`ABS_RZ`) during the start of a pull.
+const AXIS_PREFER_WINDOW: Duration = Duration::from_millis(200);
 
 /// The wheel and pedals rows.
 const WHEEL: [(Action, &str); 5] = [
@@ -332,6 +347,79 @@ fn invert_flag(invert: &mut Invert, action: Action) -> Option<&mut bool> {
     })
 }
 
+/// Whether `action` can be modulated by an analog axis and should prefer an axis over a button during capture.
+fn prefers_axis(action: Action) -> bool {
+    matches!(action, Action::Throttle | Action::Brake | Action::Clutch | Action::Handbrake)
+}
+
+/// One device object's rest and current values during binding capture.
+struct CaptureObject {
+    object: Object,
+    rest: Option<f32>,
+    value: f32,
+}
+
+/// Evaluates one poll step of device capture against `devices`. Axes are checked before buttons; on [`prefers_axis`]
+/// actions, a button press is held up to [`AXIS_PREFER_WINDOW`] (or until released) so an analog trigger axis moving
+/// slightly later in the same pull still wins.
+fn step_pad_capture(
+    action: Action,
+    pending: &mut Option<(Moved, Instant)>,
+    now: Instant,
+    devices: &[(Device, Vec<CaptureObject>)],
+) -> Option<Moved> {
+    let steering = action == Action::SteerLeft;
+    let prefer_axis = prefers_axis(action);
+    let axis_threshold = if steering || prefer_axis { bindings::STEER_MOVE } else { bindings::PRESS };
+    for (device, objects) in devices {
+        if let Some(moved) = objects.iter().find_map(|&CaptureObject { object, rest, value }| {
+            let Object::Axis(_) = object else { return None };
+            let r = rest?;
+            ((value - r).abs() > axis_threshold)
+                .then_some(Moved { input: PadInput { device: *device, object }, up: value > r })
+        }) {
+            *pending = None;
+            return Some(moved);
+        }
+    }
+    if steering {
+        return None;
+    }
+    let moved_button = devices.iter().find_map(|(device, objects)| {
+        objects.iter().find_map(|&CaptureObject { object, rest, value }| {
+            let Object::Button(_) = object else { return None };
+            let r = rest?;
+            ((value - r).abs() > bindings::PRESS)
+                .then_some(Moved { input: PadInput { device: *device, object }, up: value > r })
+        })
+    });
+    if !prefer_axis {
+        return moved_button;
+    }
+    match *pending {
+        None => {
+            if let Some(button) = moved_button {
+                *pending = Some((button, now));
+            }
+            None
+        }
+        Some((candidate, since)) => {
+            let still_pressed = devices.iter().any(|(device, objects)| {
+                *device == candidate.input.device
+                    && objects.iter().any(|&CaptureObject { object, rest, value }| {
+                        object == candidate.input.object && rest.is_some_and(|r| (value - r).abs() > bindings::PRESS)
+                    })
+            });
+            if !still_pressed || now.duration_since(since) >= AXIS_PREFER_WINDOW {
+                *pending = None;
+                Some(candidate)
+            } else {
+                None
+            }
+        }
+    }
+}
+
 /// Sets `action`'s device input; turning left sets both steering actions to the axis. An axis that went up as
 /// the input was pressed or turned left is inverted: the game's steering is negative to the left, and its pedals
 /// read `(1 - v) / 2`. A button is not.
@@ -465,28 +553,27 @@ impl ControlsPage {
             self.scanned = Instant::now();
         }
         joysticks.read();
-        let Some(Capture::Pad(action, rest)) = &self.capture else { return };
-        let action = *action;
-        let steering = action == Action::SteerLeft;
-        let threshold = if steering { bindings::STEER_MOVE } else { bindings::PRESS };
-        let mut moved = None;
-        for (k, rest) in rest.iter().enumerate().take(joysticks.len()) {
-            let (axes, buttons) = joysticks.objects(k);
-            let now = values(joysticks.state(k), axes, buttons);
-            let device = joysticks.device(k);
-            // The steering takes an axis only.
-            let found = now.zip(rest).find_map(|((object, v), &(_, r))| {
-                let r = r.or_else(|| if let Object::Axis(axis) = object { joysticks.first(k, axis) } else { None })?;
-                ((!steering || matches!(object, Object::Axis(_))) && (v - r).abs() > threshold)
-                    .then_some((object, v > r))
-            });
-            if let Some((object, up)) = found {
-                moved = Some(Moved { input: PadInput { device, object }, up });
-                break;
-            }
-        }
-        if let Some(moved) = moved {
-            bind(bindings, action, moved);
+        let Some(Capture::Pad(capture)) = &mut self.capture else { return };
+        let devices: Vec<_> = capture
+            .rest
+            .iter()
+            .enumerate()
+            .take(joysticks.len())
+            .map(|(k, rest)| {
+                let (axes, buttons) = joysticks.objects(k);
+                let objects = values(joysticks.state(k), axes, buttons)
+                    .zip(rest)
+                    .map(|((object, value), &(_, r))| {
+                        let rest =
+                            r.or_else(|| if let Object::Axis(axis) = object { joysticks.first(k, axis) } else { None });
+                        CaptureObject { object, rest, value }
+                    })
+                    .collect();
+                (joysticks.device(k), objects)
+            })
+            .collect();
+        if let Some(moved) = step_pad_capture(capture.action, &mut capture.pending, Instant::now(), &devices) {
+            bind(bindings, capture.action, moved);
             self.capture = None;
         }
     }
@@ -643,7 +730,7 @@ impl ControlsPage {
     ) {
         let binding = bindings.get(action);
         let steering = action == Action::SteerLeft;
-        let capturing = matches!(&self.capture, Some(Capture::Pad(a, _)) if *a == action);
+        let capturing = matches!(&self.capture, Some(Capture::Pad(c)) if c.action == action);
         let text = if capturing {
             Some(if steering { "turn the wheel left…" } else { "move it…" }.to_owned())
         } else if steering {
@@ -657,7 +744,7 @@ impl ControlsPage {
             meter(ui, live, steering, bound)
         });
         if set {
-            self.capture = Some(Capture::Pad(action, self.pad_rest()));
+            self.capture = Some(Capture::Pad(PadCapture { action, rest: self.pad_rest(), pending: None }));
         }
         if clear {
             bindings.actions[action as usize].pad = None;
@@ -1290,5 +1377,76 @@ mod tests {
         let off = "viewer: no force feedback: no force-feedback device fits: G29 (no constant force)\n";
         assert_eq!(ffb_outcome(off), Some(Err("no force-feedback device fits: G29 (no constant force)".into())));
         assert_eq!(ffb_outcome("viewer: live: 770 drawn frames\n"), None);
+    }
+
+    const DUALSENSE: Device = Device { vendor: 0x054c, product: 0x0df2, index: 0 };
+
+    #[test]
+    fn analog_capture_prefers_trigger_axis_over_early_digital_button() {
+        let t0 = Instant::now();
+        let snapshot = |axis_v: f32, button_v: f32| {
+            vec![(
+                DUALSENSE,
+                vec![
+                    CaptureObject { object: Object::Axis(5), rest: Some(-1.0), value: axis_v },
+                    CaptureObject { object: Object::Button(7), rest: Some(0.0), value: button_v },
+                ],
+            )]
+        };
+        let mut pending = None;
+        // Frame 0: DualSense asserts BTN_TR2 (button 7) before ABS_RZ (axis 5) crosses threshold.
+        assert_eq!(step_pad_capture(Action::Throttle, &mut pending, t0, &snapshot(-0.92, 1.0)), None);
+        assert!(pending.is_some());
+        // Frame 1 (20 ms later): ABS_RZ passes STEER_MOVE (0.2 from -1.0 -> -0.8); the axis wins.
+        let picked =
+            step_pad_capture(Action::Throttle, &mut pending, t0 + Duration::from_millis(20), &snapshot(-0.75, 1.0));
+        assert_eq!(picked, Some(Moved { input: PadInput { device: DUALSENSE, object: Object::Axis(5) }, up: true }));
+        assert!(pending.is_none());
+    }
+
+    #[test]
+    fn analog_capture_commits_digital_button_on_release_or_after_window() {
+        let t0 = Instant::now();
+        let snapshot = |button_v: f32| {
+            vec![(
+                DUALSENSE,
+                vec![
+                    CaptureObject { object: Object::Axis(5), rest: Some(-1.0), value: -1.0 },
+                    CaptureObject { object: Object::Button(1), rest: Some(0.0), value: button_v },
+                ],
+            )]
+        };
+        // Quick tap commits immediately upon release without waiting out the full window.
+        let mut pending = None;
+        assert_eq!(step_pad_capture(Action::Handbrake, &mut pending, t0, &snapshot(1.0)), None);
+        let tap = step_pad_capture(Action::Handbrake, &mut pending, t0 + Duration::from_millis(30), &snapshot(0.0));
+        assert_eq!(tap, Some(Moved { input: PadInput { device: DUALSENSE, object: Object::Button(1) }, up: true }));
+
+        // Held button commits once AXIS_PREFER_WINDOW elapses.
+        let mut pending = None;
+        assert_eq!(step_pad_capture(Action::Brake, &mut pending, t0, &snapshot(1.0)), None);
+        assert_eq!(
+            step_pad_capture(Action::Brake, &mut pending, t0 + Duration::from_millis(100), &snapshot(1.0)),
+            None
+        );
+        let held = step_pad_capture(Action::Brake, &mut pending, t0 + AXIS_PREFER_WINDOW, &snapshot(1.0));
+        assert_eq!(held, Some(Moved { input: PadInput { device: DUALSENSE, object: Object::Button(1) }, up: true }));
+    }
+
+    #[test]
+    fn steering_still_rejects_buttons_and_non_analog_actions_commit_buttons_at_once() {
+        let t0 = Instant::now();
+        let snapshot = vec![(
+            DUALSENSE,
+            vec![
+                CaptureObject { object: Object::Axis(0), rest: Some(0.0), value: 0.0 },
+                CaptureObject { object: Object::Button(5), rest: Some(0.0), value: 1.0 },
+            ],
+        )];
+        let mut pending = None;
+        assert_eq!(step_pad_capture(Action::SteerLeft, &mut pending, t0, &snapshot), None);
+        let gear = step_pad_capture(Action::GearUp, &mut pending, t0, &snapshot);
+        assert_eq!(gear, Some(Moved { input: PadInput { device: DUALSENSE, object: Object::Button(5) }, up: true }));
+        assert!(pending.is_none());
     }
 }
