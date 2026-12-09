@@ -1,6 +1,5 @@
 //! The car's step: `StepEngine`, the emit, `Vf64x`, the aero step, `Vf6cx` and the update's callees.
 
-use crate::stage::on_stage;
 use rbr_physics::car_body::controls::ControlsCalls;
 use rbr_physics::car_body::drag::DragCalls;
 use rbr_physics::car_body::forces::{self, ForcesCalls};
@@ -10,6 +9,7 @@ use rbr_physics::car_body::transform::FRAME;
 use rbr_physics::car_body::{self as car, layout};
 use rbr_physics::math::vec::{Vec3, Vec4};
 use rbr_physics::mem::Mem;
+use rbr_physics::stage::layout::on_stage;
 
 use super::car_calls::{car_calls, car_calls_at, Car, C, SEND, STEP_ENGINE_NAME, STEP_ENGINE_SAMPLE};
 use super::{on_car, on_car_in, Frame};
@@ -268,7 +268,7 @@ impl<S: CarStore + rbr_physics::physics_core::store::CoreStore> StepCalls<S> for
     fn drive_line_value(&mut self, mem: &mut S, car: u32, _timer: f64) -> f32 {
         self.host.ran_direct();
         let x = f32::from_bits(mem.drive_line_word(car));
-        crate::stage::on_stage(self.host, &self.mem, |line| rbr_physics::engine_driveline::layout::distance_at(line, x))
+        on_stage(&self.host.typed(), &self.mem, |line| rbr_physics::engine_driveline::layout::distance_at(line, x))
             .expect("E12_SampleX outside the table (the original asserts)")
     }
 
@@ -331,7 +331,9 @@ pub(super) fn run_countdown(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> 
     let mut calls = CountdownHost { mem: ctx.mem.clone(), host: ctx.host, frame: ((r.esp - 4) & !0xf) - 0x7c };
     let image = ctx.mem.clone();
     let residue = Some(crate::RESIDUE);
-    on_stage(ctx.host, &image, |line| on_car(ctx, |m| layout::run_countdown(m, line, &mut calls, r.ecx, residue)));
+    on_stage(&ctx.host.typed(), &image, |line| {
+        on_car(ctx, |m| layout::run_countdown(m, line, &mut calls, r.ecx, residue))
+    });
     Ok(Return::void(0, 0))
 }
 

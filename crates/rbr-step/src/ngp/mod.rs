@@ -16,7 +16,6 @@ use crate::{Binding, Ctx};
 pub(crate) use address::{at, WALL_CLOCK};
 pub use address::{base_in, file, file_at, original_for, set_wall_clock, Scope};
 
-use crate::stage::sample_slot;
 use crate::wheel::tag_blend;
 
 /// The pointer to NGP's settings object (`0x10013cd0` returns `*(*10174bb0)`).
@@ -66,7 +65,7 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("ngp", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 13] = [
+pub static BINDINGS: [Binding; 12] = [
     bind(0x1001_5fc0, "NGP drive line sampler (SampleBig)", drive_line_sample),
     bind(STARTER, "NGP starter (M6C90)", starter_binding),
     bind(0x1004_b5a0, "NGP atmosphere", atmosphere_update),
@@ -75,7 +74,6 @@ pub static BINDINGS: [Binding; 13] = [
     bind(0x1005_e8a0, "NGP E51Wheel::M3D230", tag_blend),
     bind(0x1004_58c0, "NGP CDrive::M5FE0", wheel_slip_value),
     bind(0x1004_5b80, "NGP CDrive::M6260", wheel_latch),
-    bind(0x1004_df40, "NGP E44MatTable slot lookup", sample_slot),
     bind(0x1004_8d50, "NGP CDrive::M9BC0 wrapper (diffs)", drive_wrapper),
     bind(0x1004_87f0, "NGP axle worker (drive types 4 and 5)", axle_worker),
     bind(CURVE_TERM, "NGP E39_Hook4160 rewrite (curve term and heat)", curve_term_binding),
