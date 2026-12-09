@@ -63,7 +63,7 @@ struct RefreshCalls<'a> {
 
 impl SolverHost for RefreshCalls<'_> {
     fn inverse_mass(&mut self, _target: u32, body: u32) -> f64 {
-        crate::entities::dispatch::inverse_mass(self.host, &self.mem, body)
+        crate::entities::dispatch::inverse_mass(self.host, &mut self.mem, body)
     }
 
     fn contact_rows(&mut self, _solver: u32, _body: u32, _event: u32, _side: u32) {
@@ -110,7 +110,7 @@ struct PenetrationCalls<'a> {
 
 impl SolverHost for PenetrationCalls<'_> {
     fn inverse_mass(&mut self, _target: u32, body: u32) -> f64 {
-        crate::entities::dispatch::inverse_mass(self.host, &self.mem, body)
+        crate::entities::dispatch::inverse_mass(self.host, &mut self.mem, body)
     }
 
     fn contact_rows(&mut self, solver: u32, body: u32, event: u32, side: u32) {
@@ -160,7 +160,7 @@ impl WakeHost for DueEventCalls<'_> {
 
 impl SolverHost for DueEventCalls<'_> {
     fn inverse_mass(&mut self, _target: u32, body: u32) -> f64 {
-        crate::entities::dispatch::inverse_mass(self.host, &self.mem, body)
+        crate::entities::dispatch::inverse_mass(self.host, &mut self.mem, body)
     }
 
     fn contact_rows(&mut self, solver: u32, body: u32, event: u32, side: u32) {
