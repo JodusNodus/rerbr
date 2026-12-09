@@ -6,7 +6,7 @@ use rbr_physics::mem::Mem;
 use rbr_physics::rigid_body::host::{EntityWalkHost, HostUnavailable};
 use rbr_physics::rigid_body::rotation::MulHost;
 
-use crate::{Binding, Ctx, Decline, Host};
+use crate::Host;
 use rbr_physics::entities::layout::Entities;
 use rbr_physics::rigid_body::layout::SolidView;
 use std::cell::Ref;
@@ -20,25 +20,24 @@ mod slots;
 mod window;
 
 use crate::entities::{EntityWalk, COPY16_WALK};
-pub(crate) use contact::contact_vote_at;
-use contact::e43vf70;
-use force_pass::e43vf64;
+pub(crate) use contact::{contact_vote_at, e43vf70_at};
 pub(crate) use force_pass::{e43vf64_at, response_at};
-use pose::e43vf6c;
 pub(crate) use pose::e43vf6c_at;
 use rbr_physics::entities::tree::ChildCall;
 pub(crate) use slots::{
     accumulate_direct, clamp_velocity_along_at, dot_products_at, solid_impulse_at, step76_at, step77_at, vf20_jump_at,
 };
 use slots::{
-    e43vf74, e43vfa0, fold_rows, quat_diff_rows, quat_plus_rows, quat_rows_b8, quat_transform_rows, scale_add_rows,
-    transform_rows, transform_rows3, vf20_jump, vf85,
+    e43vf74_at, e43vfa0_at, fold_rows_at, quat_diff_rows_at, quat_plus_rows_at, quat_rows_b8_at,
+    quat_transform_rows_at, scale_add_rows_at, transform_rows3_at, transform_rows_at, vf85_at,
 };
-pub(crate) use window::{advance_rest_at, back_step_at, vf16, vf17x_state};
-use window::{e43vf158, e43vf90, e43vf94, scratch_reset_after_entity, vf16_helper, vf17x, window_start};
+pub(crate) use window::{
+    advance_rest_at, back_step_at, e43vf158_at, scratch_reset_after_entity_at, vf16_helper_at, vf17x_at,
+};
+use window::{e43vf90_at, e43vf94_at, window_start_at};
 
 /// Runs `run` on the entity table as a step leaves it ([`with_solids`] on the binding's memory).
-pub(crate) fn on_solids<T>(ctx: &mut Ctx, run: impl FnOnce(&mut SolidView) -> T) -> T {
+pub(crate) fn on_solids<T>(ctx: &mut crate::Ctx, run: impl FnOnce(&mut SolidView) -> T) -> T {
     with_solids(ctx.host, &mut ctx.mem, run)
 }
 
@@ -112,34 +111,53 @@ const SLOT_HOOK: u32 = 0x4; // slot 1 of the hook at the body's +0x3cc (E43Vf128
 /// the nested calls' frames are below (as in `collision`).
 const SCRATCH_BELOW_ESP: u32 = 0x800;
 
-const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
-    crate::bind("rigid-body", addr, name, run)
+/// Dispatch a rigid-body (`CSolid` / `E47*`) vtable call directly when `target` is one of its methods.
+pub(crate) fn dispatch(host: &dyn Host, mem: &mut Mem, sp: u32, target: u32, this: u32, args: &[u32]) -> Option<u32> {
+    match target {
+        E43VFA0 => Some(e43vfa0_at(host, mem, this, args[0], args[1])),
+        VF20_JUMP => Some(vf20_jump_at(host, mem, this, args[0])),
+        VF16_HELPER => Some(vf16_helper_at(host, mem, this)),
+        VF17X => {
+            vf17x_at(host, mem, this);
+            Some(0)
+        }
+        E43VF74 => {
+            e43vf74_at(host, mem, this, args[0]);
+            Some(0)
+        }
+        E43VFAC => {
+            transform_rows_at(host, mem, this, args[0], args[1]);
+            Some(0)
+        }
+        E43VFB0 => {
+            transform_rows3_at(host, mem, this, args[0], args[1]);
+            Some(0)
+        }
+        E43VFA4 => Some(quat_plus_rows_at(host, mem, this, args[0], args[1])),
+        E43VFA8 => Some(quat_diff_rows_at(host, mem, this, args[0], args[1])),
+        E43VFB4 => Some(quat_transform_rows_at(host, mem, this, args[0], args[1])),
+        E43VFB8 => Some(quat_rows_b8_at(host, mem, this, args[0], args[1])),
+        E43VFBC => Some(fold_rows_at(host, mem, this, args[0], args[1])),
+        E43VF90 => Some(e43vf90_at(host, mem, sp, this)),
+        E43VF94 => Some(e43vf94_at(host, mem, sp, this)),
+        0x52c030 => Some(e43vf158_at(host, mem, sp, this)),
+        VF54_HELPER => Some(scratch_reset_after_entity_at(host, mem, sp, this)),
+        0x529dc0 => Some(window_start_at(host, mem, sp, this)),
+        0x52ac80 => Some(scale_add_rows_at(host, mem, this, args[0], args[1])),
+        E43VF6C => {
+            e43vf6c_at(host, mem, sp, this, f32::from_bits(args[0]));
+            Some(0)
+        }
+        E43VF70 => Some(e43vf70_at(host, mem, this, args[0])),
+        E43VF64 => {
+            let esp = crate::enter(host, sp);
+            e43vf64_at(host, mem, esp, this);
+            Some(0)
+        }
+        VF85 => Some(vf85_at(host, mem, this)),
+        _ => None,
+    }
 }
-
-pub static BINDINGS: [Binding; 22] = [
-    bind(E43VFA0, "CSolid::E43VfA0", e43vfa0),
-    bind(VF20_JUMP, "CSolid::E43Vf20", vf20_jump),
-    bind(VF16_HELPER, "E47_Vf16Helper", vf16_helper),
-    bind(VF17X, "E47SolidState::Vf17x", vf17x),
-    bind(E43VF74, "CSolid::E43Vf74", e43vf74),
-    bind(E43VFAC, "CSolid::E43VfAC", transform_rows),
-    bind(E43VFB0, "CSolid::E43VfB0", transform_rows3),
-    bind(E43VFA4, "CSolid::E43VfA4", quat_plus_rows),
-    bind(E43VFA8, "CSolid::E43VfA8", quat_diff_rows),
-    bind(E43VFB4, "CSolid::E43VfB4", quat_transform_rows),
-    bind(E43VFB8, "CSolid::E43VfB8", quat_rows_b8),
-    bind(E43VFBC, "CSolid::E43VfBC", fold_rows),
-    bind(E43VF90, "CSolid::E43Vf90", e43vf90),
-    bind(E43VF94, "CSolid::E43Vf94", e43vf94),
-    bind(0x52c030, "CSolid::E43Vf158", e43vf158),
-    bind(VF54_HELPER, "E47_Vf54Helper", scratch_reset_after_entity),
-    bind(0x529dc0, "CSolid::E43Vf48", window_start),
-    bind(0x52ac80, "CSolid::E43Vf9C", scale_add_rows),
-    bind(E43VF6C, "CSolid::E43Vf6C", e43vf6c),
-    bind(E43VF70, "CSolid::E43Vf70", e43vf70),
-    bind(E43VF64, "CSolid::E43Vf64", e43vf64),
-    bind(VF85, "CSolid::Vf85", vf85),
-];
 
 /// `CSolid::E43Vf20`'s jump to the entity walk, on the image `mem`.
 struct Walks<'a>(&'a dyn Host, &'a Mem);
@@ -171,8 +189,4 @@ impl rbr_physics::collision::layout::body_hosts::BodyResetHost for Callees<'_> {
     fn reset_entity(&mut self, body: u32) -> u32 {
         crate::entities::walk_at(self.host, &self.mem, 0, body, EntityWalk::Name)
     }
-}
-
-fn unavailable(_: HostUnavailable) -> Decline {
-    Decline::Unsupported("an original callee is unavailable")
 }

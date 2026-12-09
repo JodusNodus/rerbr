@@ -95,8 +95,8 @@ pub(super) fn vf158x_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32) -> u3
             }
         }
 
-        fn solid_soften(&mut self, _mem: &mut Mem, car: u32) -> u32 {
-            self.host.call_at(self.entry, 0x52c030, car, &[]).eax
+        fn solid_soften(&mut self, mem: &mut Mem, car: u32) -> u32 {
+            crate::rigid_body::e43vf158_at(self.host, mem, self.entry, car)
         }
     }
     let mut calls = Calls { host, entry: esp };

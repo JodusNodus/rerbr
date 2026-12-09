@@ -31,7 +31,7 @@ impl Seed<'_> {
 
     fn slot(&self, obj: u32, offset: u32) -> u32 {
         let target = self.mem.u32(self.mem.u32(obj) + offset);
-        self.host.call_at(self.sp(0), target, obj, &[]).eax
+        crate::wheel::call_wheel(self.host, obj, self.sp(0), target, obj, &[]).eax
     }
 }
 
@@ -157,7 +157,7 @@ impl SetupCalls for Seeded<'_> {
                 crate::wheel::copy_cf30(self.host, &mut self.mem, this, args[0], args[1], args[2]);
             }
             _ => {
-                self.host.call(callee, this, args);
+                crate::wheel::call_wheel(self.host, this, 0, callee, this, args);
             }
         }
     }
@@ -236,7 +236,9 @@ impl WiringCalls for Mrr<'_> {
                 update_seed_at(self.host, &mut self.mem, 0, this, args[0]);
             }
             _ => {
-                crate::call_or_trivial(self.host, 0, callee, this, args);
+                if crate::trivial(self.host, callee, this).is_none() {
+                    crate::wheel::call_wheel(self.host, this, 0, callee, this, args);
+                }
             }
         }
     }

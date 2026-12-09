@@ -8,15 +8,16 @@ use rbr_physics::rigid_body::layout::{self, Body};
 use rbr_physics::rigid_body::store::RigidStore;
 
 use super::pose::register_cell_at;
-use super::{on_solids, solid_word, unavailable, with_solids, Callees, SCRATCH_RESET};
-use crate::{aligned_frame, Ctx, Decline, Host, Regs, Return};
+use super::{solid_word, with_solids, Callees, SCRATCH_RESET};
+use crate::{aligned_frame, Host};
 
-/// thiscall, no stack arguments: `Vf17x` on the state (`ecx`), the rotation from the orientation, times the diagonal when
-/// the gate is positive. The original's result is no value.
-pub(super) fn vf17x(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut callees = Callees { mem: ctx.mem.clone(), host: ctx.host };
-    on_solids(ctx, |s| layout::refresh_state_rotation(s, r.ecx, &mut callees)).map_err(unavailable)?;
-    Ok(Return::void(0, 0))
+/// `E47SolidState::Vf17x` (0x529a50) on `state`: the rotation from the orientation, times the diagonal when the gate is
+/// positive.
+pub(crate) fn vf17x_at(host: &dyn Host, mem: &mut Mem, state: u32) {
+    host.ran_direct();
+    let mut callees = Callees { mem: mem.clone(), host };
+    with_solids(host, mem, |s| layout::refresh_state_rotation(s, state, &mut callees))
+        .expect("an original callee is unavailable");
 }
 
 /// The calls the window steps make outside the body (`CellHost`, `StateHost`), as the original makes them. The state
@@ -63,18 +64,19 @@ pub(crate) fn advance_rest_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32
         .expect("an original callee is unavailable");
 }
 
-/// thiscall `()`: `CSolid::E43Vf48` (slot 18, `CSolid::S18` in the notes): `CEntity::E43Vf48` on the body (its children,
-/// called at the original's depth), then the window's start. eax is the last copy's destination (+0x2e0).
-pub(super) fn window_start(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
+/// `CSolid::E43Vf48` (0x529dc0, slot 18): `CEntity::E43Vf48` on the body, then the window's start. Returns `this + 0x2e0`.
+pub(super) fn window_start_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32) -> u32 {
+    let esp = crate::enter(host, sp);
+    let host_frame = crate::car_body::Frame::new(host, esp);
     crate::entities::walk_at(
-        ctx.host,
-        &ctx.mem,
-        r.esp - 0x10,
-        r.ecx,
+        &host_frame,
+        mem,
+        esp - 0x10,
+        this,
         crate::entities::EntityWalk::Gated(rbr_physics::entities::tree::ChildCall::Init),
     );
-    on_solids(ctx, |s| layout::solid_window_start(s, r.ecx));
-    Ok(Return::void(r.ecx + 0x2e0, 0))
+    with_solids(&host_frame, mem, |s| layout::solid_window_start(s, this));
+    this + 0x2e0
 }
 
 /// `CSolid::E43Vf90`'s and `E43Vf94`'s calls (`layout::RestHost`): the body's slot 18 (E43Vf90 only) and the event's emit
@@ -136,42 +138,45 @@ impl layout::VerySoftHost for Wake<'_> {
     }
 }
 
-/// Declines a body with no parent whose filing slots are not `CSolid`'s (`CEntity::E43Vf90` and `E43Vf94` file it again),
-/// before any write. The slots are the image's (the words are not read).
-fn check_filing(ctx: &Ctx, this: u32) -> Result<(), Decline> {
-    if ctx.mem.u32(this + layout::PARENT) == 0 && layout::solid_filing_with(&ctx.mem, this, |_| 0).is_err() {
-        return Err(Decline::Unsupported("the body's filing slots are not CSolid's"));
-    }
-    Ok(())
+/// Asserts that a body with no parent has `CSolid`'s filing slots (`CEntity::E43Vf90` and `E43Vf94` file it again).
+fn check_filing(mem: &Mem, this: u32) {
+    assert!(
+        mem.u32(this + layout::PARENT) != 0 || layout::solid_filing_with(mem, this, |_| 0).is_ok(),
+        "the body's filing slots are not CSolid's"
+    );
 }
 
-/// thiscall `()`: `CSolid::E43Vf90` (slot 36), the body's wake (`layout::solid_wake`). eax is the emit's.
-pub(super) fn e43vf90(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let this = r.ecx;
-    check_filing(ctx, this)?;
-    let mut wake = Wake { host: ctx.host, frame: aligned_frame(r.esp) - 0x64, eax: 0 };
-    on_solids(ctx, |s| layout::solid_wake(s, &mut wake, this)).map_err(unavailable)?;
-    Ok(Return::void(wake.eax, 0))
+/// `CSolid::E43Vf90` (0x52bf30, slot 36): the body's wake (`layout::solid_wake`).
+pub(super) fn e43vf90_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32) -> u32 {
+    check_filing(mem, this);
+    let esp = crate::enter(host, sp);
+    let host_frame = crate::car_body::Frame::new(host, esp);
+    let mut wake = Wake { host: &host_frame, frame: aligned_frame(esp) - 0x64, eax: 0 };
+    with_solids(&host_frame, mem, |s| layout::solid_wake(s, &mut wake, this))
+        .expect("an original callee is unavailable");
+    wake.eax
 }
 
-/// thiscall `()`: `CSolid::E43Vf94` (slot 37), the body's sleep (`layout::solid_sleep`), which the sleep trip calls. Its
-/// frame is E43Vf90's (the same prologue). eax is the emit's.
-pub(super) fn e43vf94(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let this = r.ecx;
-    check_filing(ctx, this)?;
-    let mut sleep = Wake { host: ctx.host, frame: aligned_frame(r.esp) - 0x64, eax: 0 };
-    on_solids(ctx, |s| layout::solid_sleep(s, &mut sleep, this)).map_err(unavailable)?;
-    Ok(Return::void(sleep.eax, 0))
+/// `CSolid::E43Vf94` (0x52c130, slot 37): the body's sleep (`layout::solid_sleep`).
+pub(super) fn e43vf94_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32) -> u32 {
+    check_filing(mem, this);
+    let esp = crate::enter(host, sp);
+    let host_frame = crate::car_body::Frame::new(host, esp);
+    let mut sleep = Wake { host: &host_frame, frame: aligned_frame(esp) - 0x64, eax: 0 };
+    with_solids(&host_frame, mem, |s| layout::solid_sleep(s, &mut sleep, this))
+        .expect("an original callee is unavailable");
+    sleep.eax
 }
 
-/// thiscall `()`: `CSolid::E43Vf158` (slot 86), make a parentless body very soft, refile it, then emit SLEEP.
-pub(super) fn e43vf158(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let this = r.ecx;
-    check_filing(ctx, this)?;
-    let frame = ((r.esp - 4) & !0xF) - 0x64;
-    let mut soft = Wake { host: ctx.host, frame, eax: 0 };
-    let eax = on_solids(ctx, |s| layout::solid_soften(s, &mut soft, this, frame)).map_err(unavailable)?;
-    Ok(Return::void(eax, 0))
+/// `CSolid::E43Vf158` (0x52c030, slot 86): make a parentless body very soft, refile it, then emit SLEEP.
+pub(crate) fn e43vf158_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32) -> u32 {
+    check_filing(mem, this);
+    let esp = crate::enter(host, sp);
+    let host_frame = crate::car_body::Frame::new(host, esp);
+    let frame = ((esp - 4) & !0xF) - 0x64;
+    let mut soft = Wake { host: &host_frame, frame, eax: 0 };
+    with_solids(&host_frame, mem, |s| layout::solid_soften(s, &mut soft, this, frame))
+        .expect("an original callee is unavailable")
 }
 
 /// `E47_Vf54Helper`'s entity call: `E43_EntityVf54Fwd` (0x519ca0) tail-jumps to slot 1 of the body's `+0x5c` object,
@@ -192,34 +197,25 @@ impl EntityScratchTailHost for EntityVf54<'_> {
     }
 }
 
-/// thiscall `()`: `E47_Vf54Helper` (0x52b6b0, `layout::scratch_reset_after_entity`): the entity call, then the scratch's slot 1, which
-/// the port runs as `E47SolidScratch::Vf04` (declined for another scratch, before the entity call). eax is the reset's
-/// last clear's row (the scratch's +0x120).
-pub(super) fn scratch_reset_after_entity(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let this = r.ecx;
-    if layout::vtable_target(&ctx.mem, this + 0x280, 4) != SCRATCH_RESET {
-        return Err(Decline::Unsupported("the scratch's slot 1 is not E47SolidScratch::Vf04"));
-    }
-    let mut entity = EntityVf54 { host: ctx.host, mem: ctx.mem.clone(), this, sp: r.esp - 8 };
-    on_solids(ctx, |s| layout::scratch_reset_after_entity(s, this, &mut entity)).map_err(unavailable)?;
-    Ok(Return::void(this + 0x280 + 0x120, 0))
+/// `E47_Vf54Helper` (0x52b6b0, `layout::scratch_reset_after_entity`): the entity call, then the scratch's slot 1.
+pub(crate) fn scratch_reset_after_entity_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32) -> u32 {
+    assert_eq!(
+        layout::vtable_target(mem, this + 0x280, 4),
+        SCRATCH_RESET,
+        "the scratch's slot 1 is not E47SolidScratch::Vf04"
+    );
+    let esp = crate::enter(host, sp);
+    let host_frame = crate::car_body::Frame::new(host, esp);
+    let mut entity = EntityVf54 { host: &host_frame, mem: mem.clone(), this, sp: esp - 8 };
+    with_solids(&host_frame, mem, |s| layout::scratch_reset_after_entity(s, this, &mut entity))
+        .expect("an original callee is unavailable");
+    this + 0x280 + 0x120
 }
 
-/// thiscall, no stack arguments, eax: `Vf17x` on the state at `+0xe0` twice, then `CBody::Vf40` on the body.
-pub(super) fn vf16_helper(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let eax = vf16(ctx, r.ecx).map_err(unavailable)?;
-    Ok(Return::void(eax, 0))
-}
-
-/// `Vf16Helper` (0x52b6d0) on the body, as the port runs it.
-/// The result is the eax the original returns.
-pub(crate) fn vf16(ctx: &mut Ctx, body: u32) -> Result<u32, HostUnavailable> {
-    let mut callees = Callees { mem: ctx.mem.clone(), host: ctx.host };
-    on_solids(ctx, |s| layout::refresh_and_reset(s, body, &mut callees))
-}
-
-/// `E47SolidState::Vf17x` (0x529a50) on the state, as the port runs it.
-pub(crate) fn vf17x_state(ctx: &mut Ctx, state: u32) -> Result<(), HostUnavailable> {
-    let mut callees = Callees { mem: ctx.mem.clone(), host: ctx.host };
-    on_solids(ctx, |s| layout::refresh_state_rotation(s, state, &mut callees))
+/// `Vf16Helper` (0x52b6d0) on `body`: `Vf17x` on `+0xe0` twice, then `CBody::Vf40`.
+pub(crate) fn vf16_helper_at(host: &dyn Host, mem: &mut Mem, body: u32) -> u32 {
+    host.ran_direct();
+    let mut callees = Callees { mem: mem.clone(), host };
+    with_solids(host, mem, |s| layout::refresh_and_reset(s, body, &mut callees))
+        .expect("an original callee is unavailable")
 }

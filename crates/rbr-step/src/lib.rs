@@ -192,9 +192,9 @@ pub(crate) fn trivial(host: &dyn Host, target: u32, this: u32) -> Option<u32> {
     Some(eax)
 }
 
-/// `host.call_at(sp, target, this, args)`'s eax, or [`trivial`]'s without the call.
+/// `host.call_at(sp, target, this, args)`'s eax, or [`trivial`]'s or a direct subsystem dispatch without the host call.
 pub(crate) fn call_or_trivial(host: &dyn Host, sp: u32, target: u32, this: u32, args: &[u32]) -> u32 {
-    trivial(host, target, this).unwrap_or_else(|| host.call_at(sp, target, this, args).eax)
+    trivial(host, target, this).unwrap_or_else(|| wheel::call_wheel(host, this, sp, target, this, args).eax)
 }
 
 /// The frame base of a binding's original after `push ebp; mov ebp, esp; and esp, -16`, from its entry `esp` (the
@@ -234,7 +234,7 @@ pub const fn bind(subsystem: &'static str, addr: u32, name: &'static str, run: B
 
 /// Every bound function.
 pub fn bindings() -> impl Iterator<Item = &'static Binding> {
-    car_body::BINDINGS.iter().chain(&entities::BINDINGS).chain(&rigid_body::BINDINGS)
+    car_body::BINDINGS.iter().chain(&entities::BINDINGS)
 }
 
 /// The binding of the original function at `addr`.
@@ -357,7 +357,7 @@ pub(crate) mod tests {
         for binding in bindings() {
             *counts.entry(binding.subsystem).or_insert(0) += 1;
         }
-        let expected = [("car_body", 1), ("entities", 40), ("rigid-body", 22)];
+        let expected = [("car_body", 1), ("entities", 40)];
         assert_eq!(counts.into_iter().collect::<Vec<_>>(), expected);
     }
 

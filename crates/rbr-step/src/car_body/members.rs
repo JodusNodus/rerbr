@@ -136,6 +136,8 @@ fn helper_then_slot17_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32, hel
     let host_frame = Frame::new(host, esp);
     if helper == 0x4e1120 {
         crate::collision::body_vf40_at(&host_frame, mem, 0, this);
+    } else if helper == VF16_HELPER {
+        crate::rigid_body::vf16_helper_at(&host_frame, mem, this);
     } else {
         host_frame.call(helper, this, &[]);
     }

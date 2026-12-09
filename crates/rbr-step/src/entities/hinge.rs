@@ -292,7 +292,7 @@ impl RefreshCalls for EfeHost<'_> {
 
     fn wake_body(&mut self, this: u32) {
         let target = self.mem.u32(self.mem.u32(this) + 0x90);
-        self.host.call_at(self.frame - 0x44, target, this, &[]);
+        crate::wheel::call_wheel(self.host, this, self.frame - 0x44, target, this, &[]);
     }
 
     fn build_axes(&mut self, _this: u32, args: [u32; 6]) {
@@ -518,7 +518,7 @@ impl layout::DetachCalls for DetachHost<'_> {
 
     fn slot(&mut self, mem: &mut Mem, body: u32, slot: u32) {
         let target = layout::vtable_target(mem, body, slot);
-        self.host.call_at(self.frame - 4, target, body, &[]);
+        crate::wheel::call_wheel(self.host, body, self.frame - 4, target, body, &[]);
     }
 
     fn clear_accumulators(&mut self, mem: &mut Mem, body: u32) {

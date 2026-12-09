@@ -14,10 +14,10 @@ use rbr_physics::stage::layout as stage_layout;
 use rbr_physics::store::Raw;
 
 use super::force_pass::vcall_at;
-use super::{held_solids, on_solids, unavailable, with_solids, E43VF70, E43VF74, SLOT_HOOK, WALKER};
+use super::{held_solids, with_solids, E43VF70, E43VF74, SLOT_HOOK, WALKER};
 use crate::entities::Op;
 use crate::timekeeper::layout::APP;
-use crate::{aligned_frame, Ctx, Decline, Host, Regs, Return};
+use crate::{aligned_frame, Host};
 
 /// `CSolid::Step76` (0x529c80) on `this`: the velocity of `point` on the body written to `out`.
 pub(crate) fn step76_at(host: &dyn Host, mem: &mut Mem, this: u32, point: u32, out: u32) {
@@ -25,9 +25,10 @@ pub(crate) fn step76_at(host: &dyn Host, mem: &mut Mem, this: u32, point: u32, o
     with_solids(host, mem, |s| layout::point_velocity(s, this, point, out));
 }
 
-/// fastcall `()`: `CSolid::Vf85`, the definition's flag as eax (0 or 1).
-pub(super) fn vf85(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(u32::from(layout::def_flag(&ctx.mem, r.ecx)), 0))
+/// `CSolid::Vf85` (0x52b870): the definition's flag as eax (0 or 1).
+pub(super) fn vf85_at(host: &dyn Host, mem: &Mem, this: u32) -> u32 {
+    host.ran_direct();
+    u32::from(layout::def_flag(mem, this))
 }
 
 /// `CSolid::E43Vf138` (0x52b990) on `this` with `(a, b, c, dp, e*, f*)`: the two dot products. Returns `e`.
@@ -113,10 +114,10 @@ pub(crate) fn solid_impulse_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u3
     });
 }
 
-/// thiscall `(rows, count)`: subtract the current position, then transform the rows by the current matrix.
-pub(super) fn e43vfa0(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [rows, count, ..] = r.stack;
-    Ok(Return::void(on_solids(ctx, |s| layout::rows_to_body(s, r.ecx, rows, count)), 8))
+/// `CSolid::E43VfA0` (0x52ad10): subtract the current position, then transform the rows by the current matrix.
+pub(super) fn e43vfa0_at(host: &dyn Host, mem: &mut Mem, this: u32, rows: u32, count: u32) -> u32 {
+    host.ran_direct();
+    with_solids(host, mem, |s| layout::rows_to_body(s, this, rows, count))
 }
 
 /// `E46Impulse::Impulse640` (0x529640) on `this` with `(dir*, penetration, mu)`: the brake-wall impulse's four-lane
@@ -130,12 +131,6 @@ pub(crate) fn clamp_velocity_along_at(host: &dyn Host, mem: &mut Mem, this: u32,
 pub(crate) fn vf20_jump_at(host: &dyn Host, mem: &Mem, this: u32, arg: u32) -> u32 {
     host.ran_direct();
     layout::walk_children(this, arg, &mut super::Walks(host, mem))
-}
-
-/// thiscall `(arg)`, eax: the slot-8 jump to the entity walk on the body, which pops the argument.
-pub(super) fn vf20_jump(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let eax = layout::walk_children(r.ecx, r.stack[0], &mut super::Walks(ctx.host, &ctx.mem));
-    Ok(Return::void(eax, 4))
 }
 
 /// The flush `E43Vf74` makes: the body's slot 0 (`E34Call0_0::S00`), a thiscall on the body through its vtable.
@@ -187,70 +182,66 @@ pub(crate) fn accumulate_direct(host: &dyn Host, mem: &mut Mem, slot: u32, this:
     true
 }
 
-/// thiscall `(pp)`: the scratch accumulate (`CSolid::E43Vf74`), then the flush when the app's flags have bit 0x4000.
-pub(super) fn e43vf74(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let flags = flush_gate(&ctx.mem);
-    let mut flush = Flush { mem: ctx.mem.clone(), host: ctx.host, this: r.ecx, eax: None };
-    on_solids(ctx, |s| layout::scratch_accumulate(s, r.ecx, r.stack[0], flags, &mut flush)).map_err(unavailable)?;
-    Ok(Return::void(0, 4))
+/// `CSolid::E43Vf74` (0x529ea0): the scratch accumulate, then the flush when the app's flags have bit 0x4000.
+pub(super) fn e43vf74_at(host: &dyn Host, mem: &mut Mem, this: u32, pp: u32) {
+    host.ran_direct();
+    let flags = flush_gate(mem);
+    let mut flush = Flush { mem: mem.clone(), host, this, eax: None };
+    with_solids(host, mem, |s| layout::scratch_accumulate(s, this, pp, flags, &mut flush))
+        .expect("an original callee is unavailable");
 }
 
-/// thiscall `(rows, count)`: the body's matrix times the rows, stored back in place (`CSolid::E43VfAC`). The port makes no
-/// original call.
-pub(super) fn transform_rows(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [rows, count, ..] = r.stack;
-    on_solids(ctx, |s| layout::transform_body_rows(s, r.ecx, rows, count));
-    Ok(Return::void(0, 8))
+/// `CSolid::E43VfAC` (0x52ad40): the body's matrix times the rows, stored back in place.
+pub(super) fn transform_rows_at(host: &dyn Host, mem: &mut Mem, this: u32, rows: u32, count: u32) {
+    host.ran_direct();
+    with_solids(host, mem, |s| layout::transform_body_rows(s, this, rows, count));
 }
 
-/// thiscall `(rows, count)`: the three-lane variant (`CSolid::E43VfB0`).
-pub(super) fn transform_rows3(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [rows, count, ..] = r.stack;
-    on_solids(ctx, |s| layout::transform_body_rows3(s, r.ecx, rows, count));
-    Ok(Return::void(0, 8))
+/// `CSolid::E43VfB0` (0x52add0): the three-lane variant.
+pub(super) fn transform_rows3_at(host: &dyn Host, mem: &mut Mem, this: u32, rows: u32, count: u32) {
+    host.ran_direct();
+    with_solids(host, mem, |s| layout::transform_body_rows3(s, this, rows, count));
 }
 
-/// thiscall `(rows, count)`: the start quaternion plus the start position (`CSolid::E43VfA4`).
-pub(super) fn quat_plus_rows(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [rows, count, ..] = r.stack;
-    on_solids(ctx, |s| layout::quat_plus_body_rows(s, r.ecx, rows, count));
-    Ok(Return::void(rows, 8))
+/// `CSolid::E43VfA4` (0x52b110): the start quaternion plus the start position.
+pub(super) fn quat_plus_rows_at(host: &dyn Host, mem: &mut Mem, this: u32, rows: u32, count: u32) -> u32 {
+    host.ran_direct();
+    with_solids(host, mem, |s| layout::quat_plus_body_rows(s, this, rows, count));
+    rows
 }
 
-/// thiscall `(rows, count)`: rows in the start pose's local frame (`CSolid::E43VfA8`).
-pub(super) fn quat_diff_rows(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [rows, count, ..] = r.stack;
-    on_solids(ctx, |s| layout::quat_diff_body_rows(s, r.ecx, rows, count));
-    Ok(Return::void(rows, 8))
+/// `CSolid::E43VfA8` (0x52b1f0): rows in the start pose's local frame.
+pub(super) fn quat_diff_rows_at(host: &dyn Host, mem: &mut Mem, this: u32, rows: u32, count: u32) -> u32 {
+    host.ran_direct();
+    with_solids(host, mem, |s| layout::quat_diff_body_rows(s, this, rows, count));
+    rows
 }
 
-/// thiscall `(rows, count)`: transform by the start quaternion (`CSolid::E43VfB4`).
-pub(super) fn quat_transform_rows(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [rows, count, ..] = r.stack;
-    on_solids(ctx, |s| layout::quat_transform_body_rows(s, r.ecx, rows, count));
-    Ok(Return::void(rows, 8))
+/// `CSolid::E43VfB4` (0x52b2e0): transform by the start quaternion.
+pub(super) fn quat_transform_rows_at(host: &dyn Host, mem: &mut Mem, this: u32, rows: u32, count: u32) -> u32 {
+    host.ran_direct();
+    with_solids(host, mem, |s| layout::quat_transform_body_rows(s, this, rows, count));
+    rows
 }
 
-/// thiscall `(rows, count)`: the alternate quaternion row order (`CSolid::E43VfB8`).
-pub(super) fn quat_rows_b8(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [rows, count, ..] = r.stack;
-    on_solids(ctx, |s| layout::body_rotate_rows(s, r.ecx, rows, count));
-    Ok(Return::void(rows, 8))
+/// `CSolid::E43VfB8` (0x52b380): the alternate quaternion row order.
+pub(super) fn quat_rows_b8_at(host: &dyn Host, mem: &mut Mem, this: u32, rows: u32, count: u32) -> u32 {
+    host.ran_direct();
+    with_solids(host, mem, |s| layout::body_rotate_rows(s, this, rows, count));
+    rows
 }
 
-/// thiscall `(rows, count)`, eax `rows`: the origin folded into the fourth lane (`CSolid::E43VfBC`).
-pub(super) fn fold_rows(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [rows, count, ..] = r.stack;
-    on_solids(ctx, |s| layout::fold_body_rows(s, r.ecx, rows, count));
-    Ok(Return::void(rows, 8))
+/// `CSolid::E43VfBC` (0x52aec0): the origin folded into the fourth lane.
+pub(super) fn fold_rows_at(host: &dyn Host, mem: &mut Mem, this: u32, rows: u32, count: u32) -> u32 {
+    host.ran_direct();
+    with_solids(host, mem, |s| layout::fold_body_rows(s, this, rows, count));
+    rows
 }
 
-/// thiscall `(rows, n)`, eax: the matrix scales the rows, then the origin is added to them (`CSolid::E43Vf9C`). The
-/// port makes no original call; eax is `rows`.
-pub(super) fn scale_add_rows(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [rows, n, ..] = r.stack;
-    let eax = on_solids(ctx, |s| layout::scale_add_rows(s, r.ecx, rows, n));
-    Ok(Return::void(eax, 8))
+/// `CSolid::E43Vf9C` (0x52ac80): the matrix scales the rows, then the origin is added to them; returns `rows`.
+pub(super) fn scale_add_rows_at(host: &dyn Host, mem: &mut Mem, this: u32, rows: u32, n: u32) -> u32 {
+    host.ran_direct();
+    with_solids(host, mem, |s| layout::scale_add_rows(s, this, rows, n))
 }
 
 /// `Step77`'s vote, as the original makes it: the position by address (`pos_at`, the body's +0x140), the point in its

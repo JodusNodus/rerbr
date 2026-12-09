@@ -85,6 +85,7 @@ pub(crate) fn call_wheel(host: &dyn Host, _wheel: u32, sp: u32, target: u32, ecx
             .or_else(|| crate::car_body::dispatch(host, &mut mem, sp, target, ecx, args))
             .or_else(|| crate::collision::dispatch(host, &mut mem, sp, target, ecx, args))
             .or_else(|| crate::physics_core::dispatch(host, &mut mem, sp, target, ecx, args))
+            .or_else(|| crate::rigid_body::dispatch(host, &mut mem, sp, target, ecx, args))
         {
             return crate::Called { eax, st0: f64::NAN };
         }
@@ -238,14 +239,15 @@ struct Dispatch<'c, 'h> {
 
 impl EmbeddedCalls for Dispatch<'_, '_> {
     fn base_refresh(&mut self, wheel: u32) -> Result<(), HostUnavailable> {
-        rigid_body::vf16(self.ctx, wheel).map(drop)
+        rigid_body::vf16_helper_at(self.ctx.host, &mut self.ctx.mem, wheel);
+        Ok(())
     }
 
     fn state_rotation(&mut self, state: u32) -> Result<u32, HostUnavailable> {
         if self.ctx.mem.u32(self.ctx.mem.u32(state) + 0x44) != rigid_body::VF17X {
             return Err(HostUnavailable);
         }
-        rigid_body::vf17x_state(self.ctx, state)?;
+        rigid_body::vf17x_at(self.ctx.host, &mut self.ctx.mem, state);
         Ok(state + 0x30)
     }
 }

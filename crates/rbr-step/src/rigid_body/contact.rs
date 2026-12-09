@@ -10,10 +10,10 @@ use rbr_physics::rigid_body::store::RigidStore;
 use rbr_physics::rigid_body::vote::ContactVoteHost;
 
 use super::slots::{flush_gate, Flush};
-use super::{on_solids, unavailable, with_solids, SLOT_SAMPLE_HOOK, WALKER};
+use super::{with_solids, SLOT_SAMPLE_HOOK, WALKER};
 use crate::entities::Op;
 use crate::timekeeper::layout::APP;
-use crate::{aligned_frame, Ctx, Decline, Host, Regs, Return};
+use crate::{aligned_frame, Host};
 
 /// The vote's `BigA` calls, at the original's stack: `frame` is the vote's aligned locals after its callee-saves (the pair
 /// at +0x20 and +0x30, the force at +0x1c, the depth at +0x18), `range` its third argument.
@@ -135,15 +135,15 @@ pub(crate) fn big_a_at(host: &dyn Host, mem: &mut Mem, esp: u32, this: u32, args
         .expect("the host answers every call")
 }
 
-/// thiscall `(pp)`: the force accumulate (`CSolid::E43Vf70`, slot 28), then the flush under `E43Vf74`'s gate. eax is the
-/// flush's result when it runs, else the app pointer the gate test left.
-pub(super) fn e43vf70(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let (app, flags) = (ctx.mem.u32(APP), flush_gate(&ctx.mem));
-    let (pp, mut body) = on_solids(ctx, |s| (s.row(r.stack[0]), s.body(r.ecx)));
-    let mut flush = Flush { mem: ctx.mem.clone(), host: ctx.host, this: r.ecx, eax: None };
-    accumulate_force(&mut body, pp, flags, &mut flush).map_err(unavailable)?;
-    on_solids(ctx, |s| s.store_body(r.ecx, &body));
-    Ok(Return::void(flush.eax.unwrap_or(app), 4))
+/// `CSolid::E43Vf70` (0x529340, slot 28) on `this` with `pp`, then the flush under `E43Vf74`'s gate.
+pub(crate) fn e43vf70_at(host: &dyn Host, mem: &mut Mem, this: u32, pp: u32) -> u32 {
+    host.ran_direct();
+    let (app, flags) = (mem.u32(APP), flush_gate(mem));
+    let (pp, mut body) = with_solids(host, mem, |s| (s.row(pp), s.body(this)));
+    let mut flush = Flush { mem: mem.clone(), host, this, eax: None };
+    accumulate_force(&mut body, pp, flags, &mut flush).expect("an original callee is unavailable");
+    with_solids(host, mem, |s| s.store_body(this, &body));
+    flush.eax.unwrap_or(app)
 }
 
 // The quaternion helpers.

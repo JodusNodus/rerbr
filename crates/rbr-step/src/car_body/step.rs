@@ -440,7 +440,7 @@ impl<S: CarStore> layout::RespawnCalls<S> for WorkerHost<'_> {
     fn refresh_rotation(&mut self, mem: &mut S, car: u32) {
         let obj = car + 0xE0;
         let target = mem.u32(mem.u32(obj) + 0x44);
-        self.host.call_at(self.frame - 4, target, obj, &[]);
+        crate::wheel::call_wheel(self.host, obj, self.frame - 4, target, obj, &[]);
     }
 
     fn compose_body_into_world(&mut self, _mem: &mut S, car: u32) -> Vec4 {
@@ -457,7 +457,7 @@ impl<S: CarStore> layout::RespawnCalls<S> for WorkerHost<'_> {
 
     fn wake(&mut self, mem: &mut S, car: u32) {
         let target = mem.u32(mem.u32(car) + 0x90);
-        self.host.call_at(self.frame - 4, target, car, &[]);
+        crate::wheel::call_wheel(self.host, car, self.frame - 4, target, car, &[]);
     }
 
     fn emit_respawn(&mut self, _mem: &mut S, _emitter: u32, _payload: Vec4) {
@@ -515,7 +515,7 @@ impl<S: CarStore> layout::CountdownCalls<S> for CountdownHost<'_> {
 
     fn start_window(&mut self, mem: &mut S, car: u32) {
         let target = mem.u32(mem.u32(car) + 0x48);
-        self.host.call_at(self.frame - 8, target, car, &[]);
+        crate::wheel::call_wheel(self.host, car, self.frame - 8, target, car, &[]);
     }
 }
 
