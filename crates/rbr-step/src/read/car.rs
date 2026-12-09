@@ -64,19 +64,11 @@ pub fn drive_line_point(runner: &Runner, distance: f32) -> [f32; 3] {
 
 /// The car's speed after the step (m/s), via `CarStore`.
 pub fn car_speed(runner: &Runner) -> f32 {
-    use rbr_physics::car_body::layout::CarView;
+    use super::car_view;
     use rbr_physics::car_body::store::CarStore;
     let mut mem = runner.unheld_image().clone();
     let car = mem.u32(CAR_PTR);
-    runner
-        .with_held(|t| {
-            CarView::new(&mut mem, Some(&t.car.own), Some(&t.car.wheels))
-                .with_defs(Some(&t.defs))
-                .with_core(Some(&t.core))
-                .with_solids(Some(&t.solids))
-                .speed(car)
-        })
-        .unwrap_or_else(|| mem.speed(car))
+    runner.with_held(|t| car_view(&mut mem, Some(t)).speed(car)).unwrap_or_else(|| mem.speed(car))
 }
 
 /// The wheels' rim speeds `|ωR|` (m/s, FL FR RL RR), as the FMOD block reads
