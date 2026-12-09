@@ -41,6 +41,13 @@ ReRBR's frame, JSON, no NGP names; AC cars convert into it and an adapter writes
 | Controllers | ABS, traction control, launch control, anti-lag, active diff maps: inputs, outputs, tables (AC's `ctrl_*.ini` fit here) |
 | Collision, damage | a collision mesh reference; damage optional and simulator-specific |
 
+## End state (user, 2026-12-09)
+
+The physics knows only this car model, not NGP's pack format. NGP packs become one import format among others (NGP pack
+→ spec), as AC cars are. The car init builds the typed state from the spec; the faithful profile reads its NGP-only values
+from `ngp.*`, and the round trip (test 1, plus bit-identical drives) is what keeps it bit-exact on the way. The writer
+spec → NGP pack is temporary: it goes once the car init reads the spec directly.
+
 ## Use
 
 - Importers fill it: AC car → spec, NGP pack → spec (core plus `ngp.*`), published data → spec.
