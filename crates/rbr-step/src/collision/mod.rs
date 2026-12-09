@@ -31,7 +31,7 @@ use contacts::{body_vf_d0, body_vf_dc};
 use edge::edge_edge;
 pub(crate) use queries::{
     collect_at, copy_grid_at, face_query_at, mesh_ray_query_in, ray_clear_at, ray_seeds_at, sample_a_at, sample_b_at,
-    segment_sweep_in, segment_test_at, sync_grid_at,
+    segment_sweep_in, segment_test_at, sync_grid_at, system_vf00_at,
 };
 use queries::{grid_ops_m6610, grid_sync, mesh_copy_bounds, mesh_is_active, ray_clear, system_vf00};
 use solver::{

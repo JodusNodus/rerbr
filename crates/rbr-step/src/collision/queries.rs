@@ -201,14 +201,29 @@ impl SampleHost for Samples<'_> {
     }
 }
 
+/// `CCollisionSystem::Vf00` on the system entered at `entry` with `(origin, end, out)`, as the binding runs it:
+/// the segment query, 1 on a hit. Only the collision system ever receives it, so the vtable is checked, not
+/// matched.
+pub(crate) fn system_vf00_at(
+    host: &dyn Host,
+    mem: &mut Mem,
+    system: u32,
+    entry: u32,
+    origin: u32,
+    end: u32,
+    out: u32,
+) -> u32 {
+    layout::expect_collision_system(mem, system);
+    let frame = layout::system_frame(entry);
+    let mut calls = SystemCallsAt { host, mem: mem.clone(), frame };
+    layout::segment_query(&mut calls, mem, system, origin, end, out, frame)
+}
+
 /// thiscall `(origin, end, out)`, ret 0xc: `CCollisionSystem::Vf00` (0x4fe810), the segment query on the system
 /// (`layout::segment_query`); eax is 1 on a hit.
 pub(super) fn system_vf00(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [origin, end, out, ..] = r.stack;
-    let frame = layout::system_frame(r.esp);
-    let mut calls = SystemCallsAt { host: ctx.host, mem: ctx.mem.clone(), frame };
-    let eax = layout::segment_query(&mut calls, &mut ctx.mem, r.ecx, origin, end, out, frame);
-    Ok(Return::void(eax, 0xc))
+    Ok(Return::void(system_vf00_at(ctx.host, &mut ctx.mem, r.ecx, r.esp, origin, end, out), 0xc))
 }
 
 /// The lookups of `CCollisionSystem::Vf00` through the host, each at its entry stack pointer in the frame.
