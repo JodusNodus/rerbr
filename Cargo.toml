@@ -10,6 +10,9 @@ resolver = "2"
 [profile.test]
 opt-level = 1
 
+[profile.test.package.rbr-math]
+opt-level = 3
+
 [profile.test.package.rbr-physics]
 opt-level = 3
 
@@ -28,6 +31,9 @@ opt-level = 3
 # The step's hot code is the memory accessors inlined into the ports and the bindings: one codegen unit for these
 # crates inlines across their modules (6 % on the live NGP step on this PC), for about 10 s more on a rebuild of them.
 # Fat LTO gains 3 % more but costs about 20 s on every rebuild, the viewer's too.
+[profile.release.package.rbr-math]
+codegen-units = 1
+
 [profile.release.package.rbr-physics]
 codegen-units = 1
 
