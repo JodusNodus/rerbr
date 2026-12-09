@@ -1,0 +1,452 @@
+//! The car description, version 2 (`notes/car-model.md`): what the car physically is, with where each number came from,
+//! curves as values, and a namespace per simulator for what only that simulator reads.
+//!
+//! Version 1 ([`crate::CarSpec`], what the Assetto Corsa converter writes) keeps working beside it: [`Car::from_json`]
+//! reads a version 1 file by upgrading it ([`Car::from_v1`]; the hardpoints and the other fields v2 has no place for yet
+//! are dropped, so a v1 file is a source to read, not a thing to write back), a version 2 file as it is; any other
+//! version is refused.
+//!
+//! **Everything is optional**: a source says what it knows. **Units** and **frame** as v1 (SI; ISO 8855, origin on the
+//! ground under the rear axle). **Provenance** is a map from a field's name (`mass`, `brakes.wheel.LF.effective_radius`)
+//! to its [`Source`], not a wrapper on every number: the numbers stay plain, and a field without an entry has the
+//! source of the whole file (`Car::source`). A **layered** value ([`Layered`]) is one value with per-surface overrides,
+//! for what a car sets differently on tarmac, gravel and snow (brakes, a default setup's springs).
+//!
+//! A **namespace** ([`Namespace`]) holds what a core field cannot: a simulator's own files, verbatim, with a hole
+//! (`{{field}}`) where the core owns a value. Core plus namespace write that simulator's car back exactly; the core alone
+//! is what every other model reads.
+use crate::{Downforce, Layout, Point};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::Path;
+
+/// The version of this format; [`crate::VERSION`] is the first one's.
+pub const VERSION_2: u32 = 2;
+
+/// Where a number came from.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Source {
+    /// Measured on the real car or a rig.
+    Measured,
+    /// A published figure (a homologation form, a manufacturer's data sheet).
+    Published,
+    /// Computed from other fields by a named rule.
+    Derived(String),
+    /// Read from an Assetto Corsa car.
+    Ac,
+    /// Read from an NGP pack.
+    Ngp,
+    /// An estimate with no source.
+    Guess,
+}
+
+/// An axis of a curve: what it is and its unit.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Axis {
+    pub name: String,
+    pub unit: String,
+}
+
+impl Axis {
+    pub fn new(name: &str, unit: &str) -> Axis {
+        Axis { name: name.into(), unit: unit.into() }
+    }
+}
+
+/// A one-dimensional table: `y` against `x`, linear between the knots, ends held. `x` ascends.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Curve {
+    pub x: Axis,
+    pub y: Axis,
+    pub points: Vec<[f64; 2]>,
+}
+
+impl Curve {
+    pub fn at(&self, x: f64) -> f64 {
+        let p = &self.points;
+        match p.iter().position(|k| k[0] >= x) {
+            None => p.last().map_or(0.0, |k| k[1]),
+            Some(0) => p[0][1],
+            Some(i) if p[i][0] == p[i - 1][0] => p[i][1],
+            Some(i) => p[i - 1][1] + (p[i][1] - p[i - 1][1]) * (x - p[i - 1][0]) / (p[i][0] - p[i - 1][0]),
+        }
+    }
+
+    /// The largest `y` and its `x`.
+    pub fn peak(&self) -> Option<(f64, f64)> {
+        self.points.iter().fold(None, |b: Option<(f64, f64)>, k| match b {
+            Some(b) if b.0 >= k[1] => Some(b),
+            _ => Some((k[1], k[0])),
+        })
+    }
+}
+
+/// A two-dimensional table: `z` over a grid of `x` (columns) and `y` (rows), bilinear, edges held.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Curve2 {
+    pub x: Axis,
+    pub y: Axis,
+    pub z: Axis,
+    pub xs: Vec<f64>,
+    pub ys: Vec<f64>,
+    /// `values[row][column]`, `ys.len()` rows of `xs.len()`.
+    pub values: Vec<Vec<f64>>,
+}
+
+impl Curve2 {
+    /// The cell (index, fraction) of `v` on an ascending grid.
+    fn cell(grid: &[f64], v: f64) -> (usize, f64) {
+        match grid.iter().position(|g| *g >= v) {
+            None => (grid.len().saturating_sub(1), 0.0),
+            Some(0) => (0, 0.0),
+            Some(i) if grid[i] == grid[i - 1] => (i, 0.0),
+            Some(i) => (i - 1, (v - grid[i - 1]) / (grid[i] - grid[i - 1])),
+        }
+    }
+
+    pub fn at(&self, x: f64, y: f64) -> f64 {
+        let ((c, fx), (r, fy)) = (Self::cell(&self.xs, x), Self::cell(&self.ys, y));
+        let v = |r: usize, c: usize| self.values[r.min(self.ys.len() - 1)][c.min(self.xs.len() - 1)];
+        let top = v(r, c) + (v(r, c + 1) - v(r, c)) * fx;
+        let bottom = v(r + 1, c) + (v(r + 1, c + 1) - v(r + 1, c)) * fx;
+        top + (bottom - top) * fy
+    }
+}
+
+/// A value with per-surface overrides: the value the car has on a surface is its override, else the base.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Layered {
+    pub base: Option<f64>,
+    /// By surface name (`tarmac`, `gravel`, `snow`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub overrides: BTreeMap<String, f64>,
+}
+
+impl Layered {
+    pub fn on(&self, surface: &str) -> Option<f64> {
+        self.overrides.get(surface).copied().or(self.base)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.base.is_none() && self.overrides.is_empty()
+    }
+}
+
+/// One simulator's own files: verbatim text with a hole where the core owns a value.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Namespace {
+    pub files: Vec<NsFile>,
+}
+
+/// A file of a namespace. `lines` joined by `\n` is the text, with each `{{field}}` standing for the value of the core's
+/// field of that name as the simulator writes it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NsFile {
+    /// The path inside the car's folder, `/` separated.
+    pub name: String,
+    /// `latin1` where the file's bytes are not UTF-8 (each byte one character), else absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub encoding: Option<String>,
+    pub lines: Vec<String>,
+}
+
+/// The engine.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Engine {
+    /// Torque at full throttle against rpm, N·m.
+    pub torque: Option<Curve>,
+    pub idle_rpm: Option<f64>,
+    pub rev_limit_rpm: Option<f64>,
+    /// Rotating inertia of the engine, kg m².
+    pub inertia: Option<f64>,
+}
+
+/// The gearbox, final drive and what the engine's power loses on the way.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Driveline {
+    pub layout: Option<Layout>,
+    /// Share of the engine's power reaching the wheels, 0 to 1.
+    pub efficiency: Option<f64>,
+    /// Inertia of the gearbox's input and output side, kg m².
+    pub gearbox_inertia: Option<[f64; 2]>,
+    /// The forward gears, first first (a reduction above 1).
+    pub gear_ratios: Vec<f64>,
+    pub reverse_ratio: Option<f64>,
+    /// The final drive's ratio, the drop gear's included.
+    pub final_drive: Option<f64>,
+}
+
+/// One wheel's brake.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct BrakeWheel {
+    /// The radius the pad's force acts at, m.
+    pub effective_radius: Layered,
+    /// The caliper's piston area, m².
+    pub piston_area: Layered,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Brakes {
+    /// The pad's friction at its working temperature.
+    pub pad_friction: Option<f64>,
+    /// `[left front, right front, left rear, right rear]`.
+    pub wheels: [BrakeWheel; 4],
+    /// The line pressure at full pedal, Pa, `[front, rear]`.
+    pub max_pressure: [Layered; 2],
+}
+
+impl Brakes {
+    /// A wheel's most brake torque on `surface`: friction × pressure × piston area × effective radius, N·m; `None` where a
+    /// factor is missing.
+    pub fn max_torque(&self, wheel: usize, surface: &str) -> Option<f64> {
+        let w = &self.wheels[wheel];
+        Some(
+            self.pad_friction?
+                * self.max_pressure[wheel / 2].on(surface)?
+                * w.piston_area.on(surface)?
+                * w.effective_radius.on(surface)?,
+        )
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Aero {
+    pub drag_coefficient: Option<f64>,
+    /// The frontal area `drag_coefficient` is taken over, m².
+    pub frontal_area: Option<f64>,
+    pub downforce: Option<Downforce>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Steering {
+    /// The road wheels' angle at full lock, one side, radians.
+    pub road_wheel_lock_rad: Option<f64>,
+    /// The rack's travel for one turn of the steering wheel, m.
+    pub rack_travel_per_turn: Option<f64>,
+}
+
+/// One wheel's suspension values at its spring and damper, as the car's default setup has them. Rates are at the element
+/// the source gives (the wheel for AC), in N/m and N s/m.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Corner {
+    /// Mass of the wheel with its hub and the arms' share, kg.
+    pub unsprung_mass: Option<f64>,
+    pub spring_rate: Layered,
+    pub bump_damping: Layered,
+    pub rebound_damping: Layered,
+    /// The fast bump stage: rate above the threshold speed.
+    pub fast_bump_damping: Layered,
+    pub fast_bump_threshold: Layered,
+}
+
+/// What belongs to a whole axle.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct AxleSetup {
+    /// N/m: the force on the bar per metre of the two sides' travel difference.
+    pub anti_roll_bar: Layered,
+    pub bump_stop_rate: Layered,
+    pub fast_rebound_damping: Layered,
+    pub fast_rebound_threshold: Layered,
+}
+
+/// A car, version 2.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Car {
+    pub version: u32,
+    pub name: String,
+    /// The source of the file as a whole (what a field without an entry in `provenance` has).
+    pub source: Option<Source>,
+    /// By field name (`mass`, `engine.torque`, `corner.LF.spring_rate`).
+    #[serde(default)]
+    pub provenance: BTreeMap<String, Source>,
+    pub mass: Option<f64>,
+    /// About the centre of gravity, kg m²: `[roll (x), pitch (y), yaw (z)]`.
+    pub inertia: Option<[f64; 3]>,
+    /// The centre of gravity in the frame of [`crate`], m.
+    pub cg: Option<Point>,
+    pub wheelbase: Option<f64>,
+    /// The tyres' unloaded rolling radius, m.
+    pub tyre_radius: Option<f64>,
+    pub aero: Aero,
+    pub engine: Engine,
+    pub driveline: Driveline,
+    pub brakes: Brakes,
+    pub steering: Steering,
+    /// `[left front, right front, left rear, right rear]`.
+    pub corners: [Corner; 4],
+    /// `[front, rear]`.
+    pub axles: [AxleSetup; 2],
+    /// By simulator name (`ngp`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub namespaces: BTreeMap<String, Namespace>,
+}
+
+/// The wheels' names in the order of the arrays.
+pub const WHEELS: [&str; 4] = ["LF", "RF", "LR", "RR"];
+
+impl Car {
+    pub fn new(name: &str) -> Car {
+        Car { version: VERSION_2, name: name.into(), ..Car::default() }
+    }
+
+    /// Reads version 2 as it is, version 1 upgraded; refuses another version.
+    pub fn from_json(text: &str) -> Result<Car, String> {
+        #[derive(Deserialize)]
+        struct Head {
+            version: u32,
+        }
+        let head: Head = serde_json::from_str(text).map_err(|e| format!("car: {e}"))?;
+        match head.version {
+            VERSION_2 => serde_json::from_str(text).map_err(|e| format!("car: {e}")),
+            crate::VERSION => Ok(Car::from_v1(&crate::CarSpec::from_json(text)?)),
+            v => Err(format!("car version {v} (this build reads {} and {VERSION_2})", crate::VERSION)),
+        }
+    }
+
+    pub fn to_json(&self) -> String {
+        serde_json::to_string_pretty(self).expect("a car is plain data") + "\n"
+    }
+
+    pub fn read(path: &Path) -> Result<Car, String> {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        Car::from_json(&text).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    pub fn write(&self, path: &Path) -> Result<(), String> {
+        std::fs::write(path, self.to_json()).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    /// The source of a field: its entry, else the file's.
+    pub fn source_of(&self, field: &str) -> Option<&Source> {
+        self.provenance.get(field).or(self.source.as_ref())
+    }
+
+    /// A version 1 spec as a version 2 car: the fields both have, every one from AC.
+    pub fn from_v1(v1: &crate::CarSpec) -> Car {
+        let drag_coefficient = v1.body.frontal_area.map(|a| v1.body.drag_area / a);
+        let mut car = Car {
+            version: VERSION_2,
+            name: v1.name.clone(),
+            source: Some(Source::Ac),
+            mass: Some(v1.body.mass),
+            inertia: Some(v1.body.inertia),
+            cg: None,
+            wheelbase: Some(v1.body.wheelbase),
+            tyre_radius: Some(v1.front.tyre.radius),
+            aero: Aero { drag_coefficient, frontal_area: v1.body.frontal_area, downforce: v1.aero.downforce },
+            engine: Engine {
+                torque: Some(Curve {
+                    x: Axis::new("engine speed", "rpm"),
+                    y: Axis::new("torque", "N·m"),
+                    points: v1.engine.torque_curve.clone(),
+                }),
+                idle_rpm: Some(v1.engine.idle_rpm),
+                rev_limit_rpm: Some(v1.engine.rev_limit_rpm),
+                inertia: Some(v1.engine.inertia),
+            },
+            driveline: Driveline {
+                layout: Some(v1.driveline.layout),
+                gear_ratios: v1.driveline.gear_ratios.clone(),
+                reverse_ratio: Some(v1.driveline.reverse_ratio),
+                final_drive: Some(v1.driveline.final_drive),
+                ..Driveline::default()
+            },
+            ..Car::default()
+        };
+        let layer = |v: Option<f64>| Layered { base: v, ..Layered::default() };
+        for (i, axle) in [&v1.front, &v1.rear].into_iter().enumerate() {
+            for corner in &mut car.corners[2 * i..2 * i + 2] {
+                corner.unsprung_mass = Some(axle.hub_mass);
+                corner.spring_rate = layer(axle.spring_rate);
+                corner.bump_damping = layer(axle.bump_damping);
+                corner.rebound_damping = layer(axle.rebound_damping);
+                corner.fast_bump_damping = layer(axle.fast_bump.map(|f| f.rate));
+                corner.fast_bump_threshold = layer(axle.fast_bump.map(|f| f.threshold));
+            }
+            car.axles[i] = AxleSetup {
+                anti_roll_bar: layer(axle.anti_roll_bar),
+                bump_stop_rate: layer(axle.bump_stop_rate),
+                fast_rebound_damping: layer(axle.fast_rebound.map(|f| f.rate)),
+                fast_rebound_threshold: layer(axle.fast_rebound.map(|f| f.threshold)),
+            };
+        }
+        car
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_curve_interpolates_and_holds_its_ends() {
+        let c = Curve {
+            x: Axis::new("rpm", "rpm"),
+            y: Axis::new("torque", "N·m"),
+            points: vec![[1000.0, 100.0], [3000.0, 200.0]],
+        };
+        assert_eq!((c.at(0.0), c.at(2000.0), c.at(9000.0)), (100.0, 150.0, 200.0));
+        assert_eq!(c.peak(), Some((200.0, 3000.0)));
+    }
+
+    #[test]
+    fn a_2d_curve_is_bilinear() {
+        let c = Curve2 {
+            x: Axis::new("ride height", "m"),
+            y: Axis::new("pitch", "deg"),
+            z: Axis::new("lift", "N"),
+            xs: vec![0.0, 1.0],
+            ys: vec![0.0, 2.0],
+            values: vec![vec![0.0, 10.0], vec![20.0, 30.0]],
+        };
+        assert_eq!((c.at(0.5, 1.0), c.at(1.0, 0.0), c.at(5.0, 5.0), c.at(-1.0, 0.0)), (15.0, 10.0, 30.0, 0.0));
+    }
+
+    #[test]
+    fn a_layered_value_takes_its_override() {
+        let mut l = Layered { base: Some(1.0), ..Layered::default() };
+        l.overrides.insert("tarmac".into(), 2.0);
+        assert_eq!((l.on("tarmac"), l.on("snow")), (Some(2.0), Some(1.0)));
+        assert!(Layered::default().on("snow").is_none());
+    }
+
+    #[test]
+    fn brake_torque_is_friction_pressure_area_radius() {
+        let mut b = Brakes { pad_friction: Some(0.5), ..Brakes::default() };
+        b.max_pressure[0].base = Some(1.0e6);
+        b.wheels[0].piston_area.base = Some(0.004);
+        b.wheels[0].effective_radius.base = Some(0.1);
+        assert_eq!(b.max_torque(0, "tarmac"), Some(0.5 * 1.0e6 * 0.004 * 0.1));
+        assert_eq!(b.max_torque(2, "tarmac"), None);
+    }
+
+    #[test]
+    fn a_car_round_trips_through_json_with_its_namespace() {
+        let mut car = Car::new("t");
+        car.mass = Some(1200.0);
+        car.provenance.insert("mass".into(), Source::Derived("1/InverseMass".into()));
+        car.corners[1].spring_rate.overrides.insert("snow".into(), 1.5);
+        car.namespaces.insert(
+            "ngp".into(),
+            Namespace {
+                files: vec![NsFile { name: "a.lsp".into(), encoding: None, lines: vec!["k {{mass}}".into()] }],
+            },
+        );
+        let text = car.to_json();
+        assert!(text.contains("\"version\": 2"), "{text}");
+        assert_eq!(Car::from_json(&text).unwrap(), car);
+    }
+
+    #[test]
+    fn version_1_is_upgraded_and_another_refused() {
+        let v1 = crate::tests::sample();
+        let car = Car::from_json(&v1.to_json()).unwrap();
+        assert_eq!((car.version, car.mass, car.source.clone()), (2, Some(1100.0), Some(Source::Ac)));
+        assert_eq!(car.aero.drag_coefficient, Some(0.7 / 2.0));
+        assert_eq!(car.axles[0].anti_roll_bar.base, Some(8000.0));
+        assert_eq!(car.engine.torque.unwrap().at(4000.0), 200.0);
+        let err = Car::from_json("{\"version\": 3}").unwrap_err();
+        assert!(err.contains("version 3"), "{err}");
+    }
+}

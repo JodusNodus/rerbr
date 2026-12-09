@@ -16,7 +16,7 @@ use rbr_physics::physics_core::layout::physics_object::PhysicsHost;
 use rbr_physics::physics_core::layout::prof_calls::{EnterHost, ProfHost};
 use rbr_physics::stage::layout::{self as stage, StageHost};
 use rbr_physics::stage::Placement;
-use rbr_step::timekeeper::layout as keeper_layout;
+use rbr_physics::step::timekeeper::layout as keeper_layout;
 
 use super::{CARD_SIZE, SCRATCH, SCRATCH_SIZE, SIGNALS};
 

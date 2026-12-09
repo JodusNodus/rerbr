@@ -69,7 +69,7 @@ impl ImageHash {
     }
 }
 
-/// A hash of the held typed state (`rbr_step::read::typed_state_hash`) after each step, independent of image-memory
+/// A hash of the held typed state (`rbr_physics::step::read::typed_state_hash`) after each step, independent of image-memory
 /// layout: `$RBR_TYPED_HASH` names the file (a `u64` a step). With `$RBR_TYPED_HASH_AT=N` the per-subsystem section
 /// hashes at step `N` go to the file with `.sections` added.
 pub struct TypedHash {
@@ -87,15 +87,15 @@ impl TypedHash {
         Ok(Some(Self { path, out, dump_at, steps: 0 }))
     }
 
-    pub fn step(&mut self, runner: &rbr_step::runner::Runner) -> Result<(), String> {
+    pub fn step(&mut self, runner: &rbr_physics::step::runner::Runner) -> Result<(), String> {
         let io = |e| format!("RBR_TYPED_HASH: {e}");
-        let hash = rbr_step::read::typed_state_hash(runner).unwrap_or(0);
+        let hash = rbr_physics::step::read::typed_state_hash(runner).unwrap_or(0);
         self.out.write_all(&hash.to_le_bytes()).map_err(io)?;
         if self.dump_at == Some(self.steps) {
             let mut path = self.path.clone().into_os_string();
             path.push(".sections");
             let mut f = File::create(&path).map(BufWriter::new).map_err(io)?;
-            if let Some(sections) = rbr_step::read::typed_state_sections(runner) {
+            if let Some(sections) = rbr_physics::step::read::typed_state_sections(runner) {
                 for (name, h) in sections {
                     writeln!(f, "{name} {h:016x}").map_err(io)?;
                 }

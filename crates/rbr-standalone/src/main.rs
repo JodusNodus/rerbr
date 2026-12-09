@@ -1,5 +1,5 @@
 //! The standalone program's first, headless form (milestone S0): the gameplay loop
-//! (`rbr_gameplay::game::Game`) drives the Rust physics step (`rbr_step::runner`), with no emulator and no
+//! (`rbr_gameplay::game::Game`) drives the Rust physics step (`rbr_physics::step::runner`), with no emulator and no
 //! original code, from the boot's memory image, and the car and the wheels are compared with the recording after
 //! every step.
 //!
@@ -98,7 +98,7 @@
 //! is a pure `StepForward` on the image's memory, with the control `Game` emits from the recorded payload. It runs
 //! everything pure: the load settle's `StepForward(40)` frames, the camera's go and the countdown, then driving.
 //! `Game` gives each application state change to the pure memory (`PhysicsStep::app_state`, `SetAppState`'s store),
-//! so a control emitted while driving reaches the car. The compare is `rbr_step::runner::Compare`'s. `Game`'s time
+//! so a control emitted while driving reaches the car. The compare is `rbr_physics::step::runner::Compare`'s. `Game`'s time
 //! card and clock are compared with the bound `CTimeKeeper`'s in `Mem` at the boot and after every step. A call the
 //! runner cannot run stops the run, with its step and address; there is no fallback.
 //!

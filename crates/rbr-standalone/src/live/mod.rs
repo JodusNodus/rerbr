@@ -79,6 +79,9 @@ use rbr_gameplay::race_clock::RaceClock;
 use rbr_gameplay::stage::State;
 use rbr_gameplay::steering::Steering;
 use rbr_physics::mem::Mem;
+#[cfg(test)]
+use rbr_physics::step::runner;
+use rbr_physics::step::runner::{Playback, CAR_BYTES};
 use rbr_recording::camera::{Camera, MODE_CHASE, MODE_START_ORBIT};
 use rbr_recording::clock::StepClock;
 use rbr_recording::dash::DSH1;
@@ -97,9 +100,6 @@ use rbr_recording::sound::{TyreMax, SND1};
 use rbr_recording::{CONTROL_BYTES, MAGIC};
 use rbr_school::SchoolRun;
 use rbr_session::{LapRules, TimingEvent};
-#[cfg(test)]
-use rbr_step::runner;
-use rbr_step::runner::{Playback, CAR_BYTES};
 use std::panic::{self, AssertUnwindSafe};
 
 mod picture;
@@ -173,7 +173,7 @@ pub struct Live<'a> {
     /// The start clock's time of day at the stage's start: [`Live::restart`] restores it.
     initial_time_of_day: Option<f32>,
     /// The memory at the stage start, after the load settle: an in-process restart writes it back.
-    initial: rbr_step::runner::RunSnapshot,
+    initial: rbr_physics::step::runner::RunSnapshot,
     /// The settled game at the stage start: an in-process restart plays it again.
     initial_game: Game,
     /// The frame clock at the stage start, before the first answer.
@@ -337,13 +337,13 @@ impl<'a> Live<'a> {
         self.lap_events.extend(events);
     }
 
-    /// The image after the last step, for a reader between steps ([`rbr_step::runner::Runner::image`]).
+    /// The image after the last step, for a reader between steps ([`rbr_physics::step::runner::Runner::image`]).
     pub fn mem(&self) -> &Mem {
         self.playback.runner.image()
     }
 
     /// The physics runner the live run steps: readers take it, not the image.
-    pub fn runner(&self) -> &rbr_step::runner::Runner {
+    pub fn runner(&self) -> &rbr_physics::step::runner::Runner {
         &self.playback.runner
     }
 
@@ -352,7 +352,7 @@ impl<'a> Live<'a> {
         self.playback.runner.keep_steer_torques = true;
     }
 
-    /// The steering torque adds kept since the last call ([`rbr_step::runner::Runner::take_steer_torques`]).
+    /// The steering torque adds kept since the last call ([`rbr_physics::step::runner::Runner::take_steer_torques`]).
     pub(crate) fn take_steer_torques(&self) -> Vec<rbr_physics::wheel::layout::SteerTorque> {
         self.playback.runner.take_steer_torques()
     }
@@ -460,7 +460,7 @@ impl<'a> Live<'a> {
             };
             return crate::tyre_ffb::force(runner, tyres + texture);
         }
-        rbr_step::read::ngp_wheel_force(runner)
+        rbr_physics::step::read::ngp_wheel_force(runner)
     }
 
     /// The start clock's time of day at the stage's start, s after midnight (`rbr_gameplay::weather::start_clock`); each
@@ -539,7 +539,7 @@ impl<'a> Live<'a> {
                 ..FrameInput::default()
             },
             Control::Input(input) => FrameInput {
-                raw: poll(&input, &rbr_step::read::poll_state(&self.playback.runner)),
+                raw: poll(&input, &rbr_physics::step::read::poll_state(&self.playback.runner)),
                 help_call: input.flags & CALL_FOR_HELP != 0,
                 acknowledge: input.flags & ACCEPT_MESSAGE != 0,
                 confirm: input.flags & ACCEPT_MESSAGE != 0,
@@ -643,8 +643,8 @@ impl<'a> Live<'a> {
         let splits = split_record(&self.game, self.stage, self.saves.as_ref());
         // The wheel frame finish's damper reset, which the physics step does not run: emit each strut's payload
         // as a typed event and reset its words, so SND1 carries the frame's payloads as the original's signal
-        // traffic does ([`rbr_step::read::damper_payloads`], unheld pointers, lowered once after the reset).
-        let dampers = rbr_step::read::damper_payloads(&self.playback.runner);
+        // traffic does ([`rbr_physics::step::read::damper_payloads`], unheld pointers, lowered once after the reset).
+        let dampers = rbr_physics::step::read::damper_payloads(&self.playback.runner);
         self.last = Picture::of(
             &self.playback.runner,
             race_hud(race_clock, self.penalties),
@@ -659,7 +659,7 @@ impl<'a> Live<'a> {
         self.last.sound =
             with_emits(&self.last.sound, runner.take_engine_fires(), runner.take_speech(), pending.tyre_max);
         self.last.pace = pacenote::to_bytes(&callouts(&pending.marker_events, self.game.markers()));
-        self.last.events = particles::events_record(&rbr_step::read::particle_state(&self.playback.runner));
+        self.last.events = particles::events_record(&rbr_physics::step::read::particle_state(&self.playback.runner));
         let signals = self.playback.runner.take_hud_signals();
         let pace = pace_callouts(&pending.marker_events);
         self.last.flow = self.flow_record(&pending.flow);
@@ -702,7 +702,7 @@ enum Control {
 /// filter's cell per channel; the call for help goes to the game's gate instead (`FrameInput::help_call`). NGP's poll
 /// (`0x1003c450`) writes a selected gear as the gear plus one, which its handler takes off again, and with the automatic
 /// gearbox off (`state.vcu_enabled`) adds its direct gear rule ([`ngp_direct_gears`]) over the gear actions.
-fn poll(input: &Input, state: &rbr_step::read::PollState) -> Raw {
+fn poll(input: &Input, state: &rbr_physics::step::read::PollState) -> Raw {
     let flags = u32::from(input.flags & !(CALL_FOR_HELP | ACCEPT_MESSAGE | RETIRE));
     let gear = input.gear.saturating_add(1);
     let (flags, gear) = if input.gears_bound == 0 || state.car_missing || state.vcu_enabled != 0 {

@@ -43,10 +43,10 @@
 
 use rbr_formats::trk::{DriveLineRecord, Vec3};
 use rbr_gameplay::control::QuantizedControl;
+use rbr_physics::step::runner;
 use rbr_recording::hud::HUD2_BYTES;
 use rbr_recording::pose::{self, CarPose};
 use rbr_recording::{read_f32, read_u32, CONTROL_BYTES, HEADER_BYTES, STEP_SECONDS, WHEELS, WHEEL_BYTES};
-use rbr_step::runner;
 
 mod drive;
 mod limit;
@@ -190,8 +190,8 @@ const RATIO_SETTLE: u32 = 70;
 const CIRCLE_START: f32 = 8.0;
 const CIRCLE_RAMP: f32 = 0.5;
 /// The drive's gearbox gives the engine speed of the drive's speed in gear
-/// ([`rbr_step::read::gearbox`]); the drive state's engine speed is what the
-/// VCU reads ([`rbr_step::read::drive_engine_speed`]).
+/// ([`rbr_physics::step::read::gearbox`]); the drive state's engine speed is what the
+/// VCU reads ([`rbr_physics::step::read::drive_engine_speed`]).
 /// An answer's frame (`live/`); the HUD2 record follows it, with the gear as its word 1.
 const FRAME_BYTES: usize = HEADER_BYTES + CONTROL_BYTES + runner::CAR_BYTES + WHEELS * WHEEL_BYTES;
 /// `--aim`: the controller steers at the point instead of the driveline while it is closer than `AIM_RANGE` metres and
@@ -427,14 +427,14 @@ pub(crate) fn sense(answer: &[u8], live: &Live) -> Sense {
     let car = &answer[HEADER_BYTES + CONTROL_BYTES..];
     let hud = &answer[FRAME_BYTES..FRAME_BYTES + HUD2_BYTES];
     let gear = read_u32(hud, 4).expect("HUD gear");
-    let gearbox = rbr_step::read::gearbox(live.runner());
+    let gearbox = rbr_physics::step::read::gearbox(live.runner());
     Sense {
         pose: pose::car_pose(car).expect("car block"),
         parameter: read_f32(car, DRIVELINE_OFFSET).expect("car +0x17c"),
         gear,
-        engine: rbr_step::read::drive_engine_speed(live.runner()),
+        engine: rbr_physics::step::read::drive_engine_speed(live.runner()),
         held: (0.0..HELD).contains(&assist),
-        wheels: rbr_step::read::wheel_speeds(live.runner()).map(f32::abs),
+        wheels: rbr_physics::step::read::wheel_speeds(live.runner()).map(f32::abs),
         geared: u8::try_from(gear).ok().filter(|&g| g >= 2).and_then(|g| gearbox.engine_speed(g)).unwrap_or(0.0),
     }
 }
@@ -696,7 +696,7 @@ pub enum Brake {
     /// `--brake-abs K`: a per-wheel ABS, the full pedal with each wheel's pressure scaled (`scale`, FL FR RL RR, 0-1)
     /// so its slip ratio from free rolling holds near `target` (`ABS_LIFT`, `ABS_BAND`, `ABS_DUMP`, `ABS_APPLY`).
     /// `free` sums each wheel's free-rolling |ωR| / v over the lift, `lift` counts its steps. The scales go to the
-    /// brake step through `rbr_step::engine_driveline::set_brake_scale` (NGP cars only).
+    /// brake step through `rbr_physics::step::engine_driveline::set_brake_scale` (NGP cars only).
     Abs { target: f32, scale: [f32; 4], free: [f32; 4], lift: u32 },
 }
 
@@ -1160,7 +1160,7 @@ impl<'a> Driver<'a> {
         if knots.len() < 2 {
             return None;
         }
-        let ratios = rbr_step::read::gearbox(live.runner()).ratios.to_vec();
+        let ratios = rbr_physics::step::read::gearbox(live.runner()).ratios.to_vec();
         let torque_peak = start::torque_peak(&knots);
         Some(start::Curve { knots, ratios, torque_peak })
     }
@@ -1609,7 +1609,7 @@ impl<'a> Driver<'a> {
 
 /// The car's rev limit (rpm).
 fn rev_limit(live: &Live) -> f32 {
-    rbr_step::read::rev_limit(live.runner())
+    rbr_physics::step::read::rev_limit(live.runner())
 }
 
 #[cfg(test)]

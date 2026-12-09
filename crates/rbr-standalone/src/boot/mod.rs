@@ -39,14 +39,14 @@ use rbr_physics::mem::{Mem, Pages};
 use rbr_physics::physics_core::layout as physics;
 use rbr_physics::physics_core::layout::physics_object::def_new_physics;
 use rbr_physics::stage::layout as stage;
+use rbr_physics::step::runner::Runner;
+use rbr_physics::step::Regs;
 use rbr_physics::{
     ngp::layout::{car_init, runtime},
     stage::layout::{collision_copies, stage_init},
 };
 use rbr_school::{Bank, Lesson, SchoolRun};
 use rbr_session::{Course, EndRule, LapRules};
-use rbr_step::runner::Runner;
-use rbr_step::{Host, Regs};
 
 use crate::handles;
 
@@ -402,8 +402,6 @@ const STACK_LO: u32 = 0x0010_0000;
 const STACK_HI: u32 = 0x0020_0000;
 pub(crate) const STACK: std::ops::Range<u32> = STACK_LO..STACK_HI;
 const STEP_SLOT: u32 = STACK_HI - 0x1000;
-/// `CCar::UpdateA720` (0x4ea720).
-const UPDATE_A720: u32 = 0x004E_A720;
 
 /// The season daemon's pointer (`g_79host28`, `[0x7d6128]`) and the word of it a stage reads: the skill (+0x8e84),
 /// which `E60Flow::M566640` (`car_body::layout::flow_holds`) reads in mode 3.
@@ -808,11 +806,10 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     })
 }
 
-/// `CCar::UpdateA720(seed)` on the boot's car through its binding, as the setup's emit runs it, from below the step's
-/// slot: the setups into the definitions and the car, and the bodies' first frames (`UpdateMrr`). Its callees are
-/// bindings and stand-ins as a step's; one with neither stops it as in a step.
+/// `CCar::UpdateA720(seed)` on the boot's car, as the setup's emit runs it, from below the step's
+/// slot: the setups into the definitions and the car, and the bodies' first frames (`UpdateMrr`).
 pub fn update_a720(runner: &Runner, image: &Image) {
-    runner.construct(|| runner.call_at(image.slot - 0x100, UPDATE_A720, image.car, &[image.seed]));
+    runner.update_a720(image.slot - 0x100, image.car, image.seed);
 }
 
 /// NGP's per-car init (`car_init::init`) as the race starts, after `UpdateA720`.

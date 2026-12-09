@@ -14,11 +14,11 @@ pub struct Profile {
     pub tyre: &'static str,
     /// `--tyre-tuning`: the brush's experimental tuning (`rbr_tyre::Tuning`), the model's in every profile.
     pub tyre_tuning: Tuning,
-    /// The aero model (`rbr_step::models::Models::set_aero`): `ngp` is NGP's downforce and drag; `--aero` sets another:
+    /// The aero model (`rbr_physics::step::models::Models::set_aero`): `ngp` is NGP's downforce and drag; `--aero` sets another:
     /// `yaw` takes the front downforce and the drag with the car's sideslip, `wings` adds the drag of the downforce
     /// devices, `downforce` halves the file's downforce, and their sums joined by `+`.
     pub aero: &'static str,
-    /// The four-wheel-drive cars' drivetrain loss, percent (`rbr_step::models::Models::set_four_wheel_drive_loss`): `None` is
+    /// The four-wheel-drive cars' drivetrain loss, percent (`rbr_physics::step::models::Models::set_four_wheel_drive_loss`): `None` is
     /// the car file's `DriveTrainLoss_NGP` (12).
     pub drive_loss: Option<u32>,
     /// The strut's force path (`rbr_step::models::Models::set_force_path`): `false` is NGP's, the tyre force split along
@@ -106,7 +106,7 @@ mod tests {
         assert!(!experimental.is_ngp());
         assert!(rbr_engine::NAMES.contains(&experimental.engine) && experimental.engine != "ngp");
         assert!(rbr_tyre::NAMES.contains(&experimental.tyre) && experimental.tyre != "ngp", "the tyre is in it");
-        assert!(rbr_step::car_body::AERO_NAMES.contains(&experimental.aero) && experimental.aero != "ngp");
+        assert!(rbr_physics::step::car_body::AERO_NAMES.contains(&experimental.aero) && experimental.aero != "ngp");
         assert_eq!((Profile::NGP.drive_loss, experimental.drive_loss), (None, Some(17)));
         assert_eq!(Profile::named("experimental-brush"), Some(experimental), "the retired name");
         let engine = Profile::named("experimental-engine").unwrap();

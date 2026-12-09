@@ -455,12 +455,11 @@ fn parse(
             "--telemetry-out" => args.telemetry_out = Some(PathBuf::from(value)),
             "--steer-breakdown" => args.steer_breakdown = Some(PathBuf::from(value)),
             "--aero" => {
-                aero = Some(
-                    *rbr_step::car_body::AERO_NAMES
-                        .iter()
-                        .find(|n| **n == value)
-                        .ok_or(format!("--aero {value}: one of {}", rbr_step::car_body::AERO_NAMES.join(", ")))?,
-                )
+                aero =
+                    Some(*rbr_physics::step::car_body::AERO_NAMES.iter().find(|n| **n == value).ok_or(format!(
+                        "--aero {value}: one of {}",
+                        rbr_physics::step::car_body::AERO_NAMES.join(", ")
+                    ))?)
             }
             "--tyre-tuning" => {
                 tyre_tuning = rbr_tyre::Tuning::parse(&value).map_err(|e| format!("--tyre-tuning: {e}"))?
