@@ -536,6 +536,14 @@ a literal passed to a call:
 
 ## B. Signals
 
+The emits below are typed events now (`refactor/events`): no emit runs
+by address, so there are no emit bindings, no `Watch::watch`/`WATCHED`
+path, no `SignalCallees`/`EMIT_NAMES` machinery and no NGP emit-wrapper
+rows; each signal's port call site stores a plain `events::Event` payload
+through `Host::event` into the runner's `Watch` captures, which every
+`Runner::take_*` drains unchanged (physics and gameplay output bit-exact:
+the gate and the read check pass on the final state).
+
 Per emit (address, name): emitting bindings, payload words, listeners seen
 as `Invoke` targets. `signal`/`invoke` pairs observed: 0. No emit ever
 called a listener's `Invoke` on the runs: the booted image holds no

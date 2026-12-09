@@ -121,6 +121,13 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 
 ## Decisions
 
+- 2026-12-09: the physics' signal emits (`CMultiSignal1::Emit` calls by address) are typed events
+  (`crates/rbr-step/src/events.rs`, one `Host::event` method): each port call site stores a plain payload into the
+  runner's `Watch` captures, which every `Runner::take_*` drains unchanged. Empty emits are `ran_direct` only;
+  signals with no host consumer (body state/detach/event, position, car state, respawn, replay, car init,
+  gear change, engine/exhaust noise, checkpoints, control) are dropped. The emit bindings, the `Watch::watch` path,
+  the signal-callee machinery and the NGP emit-wrapper rows are gone; `car_body::Frame` forwards `event`.
+  Bit-exact: the gate and the read check pass.
 - 2026-12-08 (user): the goal is a more general rally simulation that slowly moves away from being an RBR clone.
   Bit-exactness against the original was there to be sure everything is modelled right, and is to be left "at some
   point"; no date and no first deviation are set. Until the user decides one, physics and gameplay stay bit-exact
