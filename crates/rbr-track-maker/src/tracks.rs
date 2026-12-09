@@ -40,6 +40,11 @@ const SINK: f64 = crate::build::RIBBON_LIFT / 2.;
 /// forks off at a shallow angle ran on beside the lane behind a sliver of grass (Theux route 1239 m; the user, 8 Dec 2026:
 /// "road still doesn't connect fully").
 const SLIVER: f64 = 1.8;
+/// Over a track's first [`FORK_RUN`] metres (one point a metre) the strip reaches the edge across up to [`FORK_SLIVER`]:
+/// at a shallow fork the ground between the two is the mouth's gravel (Theux route 1239-1253 m: the aerial photo's
+/// gravel triangle, ours a grass wedge 2-3 m wide the track ran on behind; the user, 8 Dec 2026, still open 9 Dec).
+pub(crate) const FORK_RUN: usize = 25;
+pub(crate) const FORK_SLIVER: f64 = 3.5;
 /// Width at the road's mouth grows by [`FLARE`] over [`FLARE_LENGTH`]; the last [`TAPER_LENGTH`] metres narrow to [`TAPER`].
 const FLARE: f64 = 0.8;
 const FLARE_LENGTH: f64 = 6.;
@@ -183,7 +188,8 @@ fn one(
             t.width * (1. + flare) * (1. - TAPER * u * u * (3. - 2. * u))
         })
         .collect();
-    // Beside the road with under [`SLIVER`] m of ground between the two, the strip reaches the paved edge.
+    // Beside the road with under [`SLIVER`] m of ground between the two ([`FORK_SLIVER`] at its mouth), the strip
+    // reaches the paved edge.
     let mut shifted = vec![0.; n];
     for i in 0..n {
         let (a, b) = (points[i.saturating_sub(1)], points[(i + 1).min(n - 1)]);
@@ -191,10 +197,11 @@ fn one(
         let left = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
         let p = points[i];
         let gap = clearance(p[0], p[1]) - width[i] / 2.;
-        if gap > 0. && gap < SLIVER {
+        let sliver = if i < FORK_RUN { FORK_SLIVER } else { SLIVER };
+        if gap > 0. && gap < sliver {
             let at = |k: f64| clearance(p[0] + left[0] * k, p[1] + left[1] * k);
             let toward = if at(0.5) < at(-0.5) { 1. } else { -1. };
-            let extra = (gap + INSIDE) * smooth(SLIVER, SLIVER - 0.6, gap);
+            let extra = (gap + INSIDE) * smooth(sliver, sliver - 0.6, gap);
             width[i] += extra;
             shifted[i] = toward * extra / 2.;
         }

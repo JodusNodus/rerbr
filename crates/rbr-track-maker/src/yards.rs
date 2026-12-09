@@ -29,6 +29,78 @@ pub struct Yards {
     cells: HashMap<[i64; 2], Vec<usize>>,
     pub strips: usize,
     pub areas: usize,
+    /// Paved drives from the survey ([`entrance_drives`]): a yard in the picture, no surface id (they are paved).
+    pub drives: Vec<(Vec<[f64; 2]>, f64)>,
+}
+
+/// The nearest point of `line` to `p`, its distance and the unit direction of its segment.
+fn closest(line: &[[f64; 2]], p: [f64; 2]) -> Option<([f64; 2], f64, [f64; 2])> {
+    line.windows(2)
+        .filter_map(|s| {
+            let d = [s[1][0] - s[0][0], s[1][1] - s[0][1]];
+            let l2 = d[0] * d[0] + d[1] * d[1];
+            (l2 > 1e-12).then(|| {
+                let t = (((p[0] - s[0][0]) * d[0] + (p[1] - s[0][1]) * d[1]) / l2).clamp(0., 1.);
+                let q = [s[0][0] + d[0] * t, s[0][1] + d[1] * t];
+                let l = l2.sqrt();
+                (q, (q[0] - p[0]).hypot(q[1] - p[1]), [d[0] / l, d[1] / l])
+            })
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+}
+
+/// Drives from the survey's property entrances (PICC `EPR`: the edges of a drive or of the path to a door): where two
+/// entrance lines run alongside each other (within 30 degrees) 1.2 to 8 m apart, the ground between them is a drive,
+/// its centre line and half width; only points that are `near` (the road). Theux route 4890 m: Street View's block
+/// paving and the aerial photo's concrete drive run from the asphalt to the doors between two such lines, ours was lawn
+/// (the user, 7 Dec 2026: "driveways dont all connect well").
+pub fn entrance_drives(lines: &[Vec<[f64; 2]>], near: &dyn Fn([f64; 2]) -> bool) -> Vec<(Vec<[f64; 2]>, f64)> {
+    const APART: (f64, f64) = (1.2, 8.);
+    let boxes: Vec<[f64; 4]> = lines.iter().map(|l| crate::trees::bounds(l)).collect();
+    let mut out = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        let (mut run, mut halves) = (Vec::new(), Vec::new());
+        let mut flush = |run: &mut Vec<[f64; 2]>, halves: &mut Vec<f64>| {
+            if run.len() >= 2 {
+                out.push((std::mem::take(run), halves.iter().sum::<f64>() / halves.len() as f64));
+            }
+            run.clear();
+            halves.clear();
+        };
+        let points = crate::barriers::stations(line, 1.);
+        for (k, &p) in points.iter().enumerate() {
+            let (a, b) = (points[k.saturating_sub(1)], points[(k + 1).min(points.len() - 1)]);
+            let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+            let dir = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+            let partner = near(p)
+                .then(|| {
+                    (0..lines.len())
+                        .filter(|&j| {
+                            let bx = boxes[j];
+                            j != i
+                                && p[0] >= bx[0] - APART.1
+                                && p[0] <= bx[2] + APART.1
+                                && p[1] >= bx[1] - APART.1
+                                && p[1] <= bx[3] + APART.1
+                        })
+                        .filter_map(|j| closest(&lines[j], p))
+                        .filter(|(_, d, e)| {
+                            (APART.0..=APART.1).contains(d) && (dir[0] * e[0] + dir[1] * e[1]).abs() >= 0.866
+                        })
+                        .min_by(|a, b| a.1.total_cmp(&b.1))
+                })
+                .flatten();
+            match partner {
+                Some((q, d, _)) => {
+                    run.push([(p[0] + q[0]) / 2., (p[1] + q[1]) / 2.]);
+                    halves.push(d / 2.);
+                }
+                None => flush(&mut run, &mut halves),
+            }
+        }
+        flush(&mut run, &mut halves);
+    }
+    out
 }
 
 fn cell(p: [f64; 2]) -> [i64; 2] {
@@ -120,11 +192,12 @@ impl Yards {
                 }
             }
         }
-        Yards { shapes, cells, strips, areas: polygons }
+        Yards { shapes, cells, strips, areas: polygons, drives: Vec::new() }
     }
 
     /// The shapes as rings with the land class zone of their ground (`landclass`: 5 bare soil for dirt, 4 a yard for
-    /// gravel), the areas before the strips so a strip wins; a strip is a quad a segment, its width across.
+    /// gravel; the survey's paved drives a yard), the areas before the strips so a strip wins; a strip is a quad a
+    /// segment, its width across.
     pub fn zones(&self) -> Vec<(Vec<[f64; 2]>, u8)> {
         let zone = |id: u8| if id == DIRT { 5 } else { 4 };
         let mut out = Vec::new();
@@ -133,8 +206,11 @@ impl Yards {
                 out.push((r.clone(), zone(*id)));
             }
         }
-        for (shape, id) in &self.shapes {
-            let Shape::Strip(line, half) = shape else { continue };
+        let strips = self.shapes.iter().filter_map(|(shape, id)| match shape {
+            Shape::Strip(line, half) => Some((line, *half, zone(*id))),
+            Shape::Ring(_) => None,
+        });
+        for (line, half, zone) in strips.chain(self.drives.iter().map(|(line, half)| (line, *half, 4))) {
             for s in line.windows(2) {
                 let (d, l) = ([s[1][0] - s[0][0], s[1][1] - s[0][1]], (s[1][0] - s[0][0]).hypot(s[1][1] - s[0][1]));
                 if l < 1e-9 {
@@ -142,7 +218,7 @@ impl Yards {
                 }
                 let n = [-d[1] / l * half, d[0] / l * half];
                 let at = |p: [f64; 2], k: f64| [p[0] + n[0] * k, p[1] + n[1] * k];
-                out.push((vec![at(s[0], 1.), at(s[1], 1.), at(s[1], -1.), at(s[0], -1.)], zone(*id)));
+                out.push((vec![at(s[0], 1.), at(s[1], 1.), at(s[1], -1.), at(s[0], -1.)], zone));
             }
         }
         out
@@ -241,5 +317,21 @@ mod tests {
         assert_eq!(y.surface([10., 8.]), Some(GRAVEL));
         let far = Area { ring: vec![[100., 0.], [110., 0.], [110., 10.]], ..area };
         assert_eq!(Yards::new(&[], &[far], &stage).areas, 0);
+    }
+
+    #[test]
+    fn two_entrance_lines_alongside_are_a_drive_and_a_lone_or_far_one_is_not() {
+        let edge = |x: f64| vec![[x, 0.], [x, 10.]];
+        let drives = entrance_drives(&[edge(0.), edge(4.), edge(30.)], &|p| p[1] <= 6.);
+        // Each of the pair finds the other: the same drive twice, along x 2, half width 2, up to the near limit.
+        assert_eq!(drives.len(), 2);
+        for (line, half) in &drives {
+            assert!(
+                (half - 2.).abs() < 1e-9 && line.iter().all(|p| (p[0] - 2.).abs() < 1e-9 && p[1] <= 6.),
+                "{line:?}"
+            );
+        }
+        let across = vec![[0., 5.], [4., 5.]];
+        assert!(entrance_drives(&[edge(0.), across], &|_| true).is_empty());
     }
 }

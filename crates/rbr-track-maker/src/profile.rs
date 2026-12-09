@@ -241,8 +241,9 @@ const BANK: f64 = 1.5;
 /// lane on a hillside is cut into the bank and filled on the valley side, not laid on the slope: the LiDAR terrain
 /// over the middle 2 m (the bank's foot and the fill's shoulder in it) read 7 % at Theux route 3955 m and to 14 % near it,
 /// and the lane was built at that (the user, 8 Dec 2026: "road shouldn't be this angled, it should be a bit cut into the
-/// right bank"). At (0.03, 0.3, 0.06) it stood at 4 to 6 % there and still read as tilted (the user, the same day).
-const FALL: (f64, f64, f64) = (0.02, 0.15, 0.035);
+/// right bank"). At (0.03, 0.3, 0.06) it stood at 4 to 6 % there and still read as tilted (the user, the same day), and
+/// at (0.02, 0.15, 0.035) too (the user, 9 Dec): now a lane's ordinary camber at most.
+const FALL: (f64, f64, f64) = (0.015, 0.1, 0.025);
 
 /// The crossfall the road is built at where the terrain's is `fall` ([`FALL`]).
 fn eased(fall: f64) -> f64 {
@@ -365,9 +366,9 @@ pub fn level<'a>(
 mod tests {
     #[test]
     fn a_steep_crossfall_is_eased_and_a_gentle_one_kept() {
-        assert_eq!(eased(-0.02), -0.02);
-        assert!((eased(0.07) - 0.0275).abs() < 1e-9 && (eased(-0.07) + 0.0275).abs() < 1e-9);
-        assert_eq!(eased(0.3), 0.035);
+        assert_eq!(eased(-0.015), -0.015);
+        assert!((eased(0.07) - 0.0205).abs() < 1e-9 && (eased(-0.07) + 0.0205).abs() < 1e-9);
+        assert_eq!(eased(0.3), 0.025);
     }
 
     use super::*;
@@ -381,7 +382,7 @@ mod tests {
         } else if y > hi {
             100. + 0.3 * (y - hi)
         } else {
-            100. + 0.02 * (y - 3.)
+            100. + 0.015 * (y - 3.)
         })
     }
 
@@ -475,10 +476,10 @@ mod tests {
             "on the shelf the terrain's shape stays"
         );
         for y in [-0.5, 0.5, 3., 5.5, 6.5] {
-            let (road, straight) = (level(100., y).unwrap(), 100. + 0.02 * (y - 3.));
+            let (road, straight) = (level(100., y).unwrap(), 100. + 0.015 * (y - 3.));
             assert!((road - straight).abs() <= CROWN * LANE + 1e-6, "{y}: {road} against {straight}");
         }
-        assert!((cut(100., -0.5).unwrap() - (100. - 0.02 * 3.5)).abs() > 0.2, "the terrain's edge is on the bank");
+        assert!((cut(100., -0.5).unwrap() - (100. - 0.015 * 3.5)).abs() > 0.2, "the terrain's edge is on the bank");
         let bank = level(100., 6.5 + BANK).unwrap();
         assert!((bank - cut(100., 6.5 + BANK).unwrap()).abs() < 1e-6, "past the bank it is the terrain's: {bank}");
     }

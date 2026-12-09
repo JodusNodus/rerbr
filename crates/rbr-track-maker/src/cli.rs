@@ -835,8 +835,13 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
             let stage: Vec<[f64; 2]> = line.points.iter().map(|p| [p[0], p[1]]).collect();
             let ways = osm::fetch_highways(&cache, &stage)?;
             let areas = osm::fetch_areas(&cache, &stage)?;
-            let y = yards::Yards::new(&ways, &areas, &stage);
+            let mut y = yards::Yards::new(&ways, &areas, &stage);
             say!("yards: {} track and drive strips, {} areas within {} m of the road", y.strips, y.areas, yards::REACH);
+            if let Some(dir) = a.picc.as_deref() {
+                y.drives =
+                    yards::entrance_drives(&crate::picc::entrances(dir)?, &|p| yards::distance(&stage, p) <= 30.);
+                say!("yards: {} paved drives between the survey's entrance lines", y.drives.len());
+            }
             if a.ground_detail.is_some() {
                 let skip: Vec<i64> = side_roads.iter().map(|r| r.way).collect();
                 // The paved edge's offset from the line, as the side roads take it.
@@ -1012,7 +1017,11 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
                 // (a road whose box lies over its fade's 2 m away gates nothing: not measured)
                 let near = |(r, b): &(&osmroads::SideRoad, &[f64; 4])| !trees::outside(**b, x, y, r.width / 2. + 2.);
                 let gates = side_roads.iter().zip(&side_boxes).filter(near).map(|(r, _)| gate(r));
-                z + if cut == 0. { 0. } else { cut * gates.fold(1., f64::min) }
+                // Nor on a junction's graded ground: the LiDAR's banks and hedge feet under the surveyed paved
+                // ground stood on it as dunes of asphalt (Theux route 1850 m, the user's note 16: "doesn't look
+                // natural"; gone with `--verge-cut off`).
+                let graded = squares.iter().map(|q| 1. - q.share(x, y));
+                z + if cut == 0. { 0. } else { cut * gates.chain(graded).fold(1., f64::min) }
             }
             _ => z,
         })
@@ -1271,6 +1280,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
                 .iter()
                 .map(|r| (r.points.as_slice(), r.width / 2.))
                 .chain(tracks.iter().map(|t| (t.points.as_slice(), t.width / 2.)))
+                .chain(yards.iter().flat_map(|y| y.drives.iter().map(|(l, half)| (l.as_slice(), *half))))
                 .collect();
             let (ways, opened) = barriers::open_at(ways, &crossings);
             say!("barriers: {opened} openings where side roads and tracks cross walls, fences and hedges");

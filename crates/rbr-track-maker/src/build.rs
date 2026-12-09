@@ -96,6 +96,12 @@ const VERGE_PATCH: f64 = 2.5;
 /// edge as well as the chamfer's foot: with the foot alone at 0.14 the soil stayed on the strip, a tan line 0.3 m wide
 /// between the road and a junction's asphalt (Theux route 3837 m).
 const FLUSH: f32 = 0.2;
+/// Metres outside a side road's edge that, on the stage road or a junction's paved ground, take its verge off.
+const SIDE_EDGE_OUT: f64 = 0.4;
+/// Metres either side of a side road its mouth's hand dirt reaches over a junction's paved ground.
+const PAD_MUD: f64 = 4.;
+/// Metres inside the stage road's paved edge it reaches, under the ribbon's fading edge.
+const MUD_UNDER: f64 = 0.3;
 /// A chamfer's foot takes this much more, less towards the asphalt's edge (none from [`FLUSH_EDGE`] of the width in).
 const FLUSH_FOOT: f32 = 0.03;
 const FLUSH_EDGE: f32 = 0.05;
@@ -917,7 +923,43 @@ fn track_mouths(tracks: &[crate::tracks::Track], line: &Line, shift: &Line) -> V
             // A run that starts at the edge and leaves it: a stretch of the road's own way beside it is no mouth.
             let near = off(first).1 < 2. && off(out).1 > 2.5;
             let left = d[0] * (out[1] - p[1]) - d[1] * (out[0] - p[0]) >= 0.;
-            near.then_some((left, s - t.width / 2. - 0.5, s + t.width / 2. + 0.5))
+            // A shallow fork's mouth reaches along the road as far as the track's ribbon covers the ground between
+            // (`tracks::FORK_SLIVER`).
+            let (lo, hi) = t
+                .points
+                .iter()
+                .take(crate::tracks::FORK_RUN)
+                .map(|&q| off(q))
+                .filter(|o| o.1 < crate::tracks::FORK_SLIVER + t.width / 2.)
+                .fold((s, s), |(lo, hi), o| (lo.min(o.0), hi.max(o.0)));
+            near.then_some((left, lo - t.width / 2. - 0.5, hi + t.width / 2. + 0.5))
+        })
+        .collect()
+}
+
+/// Where one of the survey's paved drives (`yards::entrance_drives`) meets the road: the side and the arcs of its points
+/// within 2.5 m of the edge, past its half width, where they span at most 15 m of it. Its yard reached the asphalt in
+/// the class map, but the verge was painted over it as a band of grass (Theux route 4885 m).
+fn drive_mouths(yards: Option<&crate::yards::Yards>, line: &Line, shift: &Line) -> Vec<(bool, f64, f64)> {
+    let half = |s: f64| line.width_at(s) / 2. + shift.width_at(s).abs();
+    yards
+        .map_or(&[][..], |y| &y.drives)
+        .iter()
+        .filter_map(|(points, w)| {
+            let at: Vec<(f64, f64, bool)> = points
+                .iter()
+                .map(|q| {
+                    let s = rbr_btb_writer::road::project(line, [q[0], q[1], 0.]).0;
+                    let (p, d) = line.sample(s);
+                    let left = d[0] * (q[1] - p[1]) - d[1] * (q[0] - p[0]) >= 0.;
+                    (s, (q[0] - p[0]).hypot(q[1] - p[1]) - half(s), left)
+                })
+                .filter(|&(_, off, _)| off < w + 2.5)
+                .collect();
+            let left = at.first()?.2;
+            let (lo, hi) = at.iter().fold((f64::MAX, f64::MIN), |(lo, hi), a| (lo.min(a.0), hi.max(a.0)));
+            // (one running along the road over a longer stretch is a lay-by or a pavement, no mouth)
+            (hi - lo <= 15.).then_some((left, lo - w - 0.5, hi + w + 0.5))
         })
         .collect()
 }
@@ -2271,17 +2313,44 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     // the side road's first metres (the user, 8 Dec 2026, Theux 4.0 km: "the dirtyness should cover the whole joint part").
     if let Some((l, _)) = look {
         let hand = l.hand_dirt(&to_arc, road_line.length());
+        let on_stubs = Grid::new(stubs.drawn.iter().collect(), 4.);
         for r in &stubs.by_road {
             let s = rbr_btb_writer::road::project(&road_line, [r.start[0], r.start[1], 0.]).0;
             let near = hand.iter().filter(|m| (m.arc - s).abs() <= look::DIRT_STEP);
             let Some(m) = near.min_by(|a, b| (a.arc - s).abs().total_cmp(&(b.arc - s).abs())) else { continue };
-            let on_stub = Grid::new(r.triangles.iter().collect(), 4.);
+            // (on every side road's ground: a junction's paved ground is drawn with the first of its roads)
+            let on_stub = &on_stubs;
             // (whole from the stage road's edge: its texture fades in over its first two metres)
             let lead = look::MOUTH_LENGTH - look::DIRT_STEP;
             let on = look::Mouth { arc: r.from + look::MOUTH_LENGTH / 2. - lead, ..m.clone() };
             // It keeps the stage's arc: its texture's light is that section's (with the side road's own arc, a few
             // metres, it took the stage's first section's: mud as dark as the asphalt under it, Theux route 4019 m).
-            aprons.extend(look::dirt(&[on], &r.centre, &r.shift, &on_stub).into_iter().map(|(_, t)| (m.clone(), t)));
+            // Over a junction's paved ground it lies across the whole of it, its flanks too, as far as that ground goes
+            // (the user, 8-9 Dec 2026, Theux 4.0 km: "the dirtyness should cover the whole joint part").
+            let wide = match &r.ground {
+                Some(_) => {
+                    Line { width: r.centre.width.iter().map(|w| w + 2. * PAD_MUD).collect(), ..r.centre.clone() }
+                }
+                None => r.centre.clone(),
+            };
+            // (not under the stage road's ribbon, which lies a few millimetres over it: the two cut each other in
+            // steps; the stage road's section has its own dirt)
+            // Each corner on the side roads' ground under it (the apron's drape looks within 0.6 m of the line's
+            // height: a junction on a slope is further off), else the triangle is not laid.
+            let laid = |t: &Triangle| {
+                let mut t = *t;
+                for p in &mut t.pos {
+                    let h = on_stub.ground(p[0], p[1], p[2]).map(|(h, _)| h).filter(|h| (h - p[2]).abs() < 3.)?;
+                    if clearance(&road_line, &shift_line, p[0], p[1]) <= -MUD_UNDER {
+                        return None;
+                    }
+                    p[2] = h + look::DIRT_LIFT;
+                }
+                Some(t)
+            };
+            for (_, t) in look::dirt(&[on], &wide, &r.shift, on_stub) {
+                aprons.push((m.clone(), t.iter().filter_map(laid).collect()));
+            }
         }
     }
     // A side road that goes on from the road the line was on is that road: its markings go on along it, and the stage
@@ -2666,6 +2735,33 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     let verge_look = input.ground_class.is_some_and(|d| d.join("verge").is_dir());
     let detail_origin = origin.map(|o| (o / DETAIL_PERIOD).floor() * DETAIL_PERIOD);
     let along = detail::Along::new(&road_line).with_shift(&shift_line);
+    // Every street the course shows is a road as the stage road is: the side roads' edges take the land classes' strip,
+    // the verge's paint and the edge's soil (the user, 9 Dec 2026, Theux 1.85 km: "it's clear that we are modelling
+    // around our own track, but actually every street that we see on the course should be modelled properly"). Not
+    // over the stage road nor along a junction's paved ground, where asphalt meets asphalt.
+    let side_stations: Vec<verge::Station> = stubs
+        .by_road
+        .iter()
+        .flat_map(|r| {
+            let mut stations = verge::stations(&r.centre, &r.shift);
+            let pads: Vec<&sideroads::Paved> = stubs.by_road.iter().filter_map(|r| r.ground.as_ref()).collect();
+            stations.retain(|st| along.clearance(st.centre[0], st.centre[1]).is_none_or(|c| c > 0.));
+            for st in &mut stations {
+                for (k, extent) in [(0, st.left), (1, -st.right)] {
+                    let p = [0, 1].map(|c| st.centre[c] + st.normal[c] * (extent + SIDE_EDGE_OUT * extent.signum()));
+                    let on_road = along.clearance(p[0], p[1]).is_some_and(|c| c < SIDE_EDGE_OUT);
+                    if on_road || pads.iter().any(|g| g.covers(p[0], p[1])) {
+                        st.paint[k] = false;
+                    }
+                }
+            }
+            stations
+        })
+        .collect();
+    let painted_sides = side_stations.iter().map(|st| st.paint.iter().filter(|p| **p).count()).sum::<usize>();
+    control.say(&format!("side roads: {} verge stations, {painted_sides} edges painted", side_stations.len()));
+    let side_edges = verge::Edges::new(&side_stations);
+    let all_stations = |stage: &[verge::Station]| [stage, &side_stations[..]].concat();
     // An unpaved lane under the woods has no grass verge: the video's forest lanes (Theux 0.35-1.3 km) run on earth and
     // leaf litter to the wheel tracks. `lanes` are the look's unpaved stretches as road arcs.
     let lanes: Vec<(f64, f64)> =
@@ -2677,7 +2773,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     let class_strip = input
         .ground_class
         .filter(|_| detail.is_some() && input.ground_image.is_some())
-        .map(|_| landclass::Strip::new(&verge::stations(&road_line, &shift_line)));
+        .map(|_| landclass::Strip::new(&all_stations(&verge::stations(&road_line, &shift_line))));
     // Under a bridge the drawn ground is the valley, not the causeway the collision holds. The two grounds differ only
     // where the levelling (`profile::reach`) reads a ground the bridge raised: the rest is not looked up (it took
     // five minutes of the full stage's build).
@@ -2738,6 +2834,9 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             }
         }
         for (left, a, b) in track_mouths(input.tracks, &road_line, &shift_line) {
+            verge::mute(&mut verge_stations, left, a, b);
+        }
+        for (left, a, b) in drive_mouths(input.yards, &road_line, &shift_line) {
             verge::mute(&mut verge_stations, left, a, b);
         }
     }
@@ -3060,10 +3159,13 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             if hand[k] || wide || on_lane(p[0], p[1]) {
                 return 0.;
             }
-            let edge = along.clearance(p[0], p[1]).unwrap_or(f64::MAX);
-            // (not across a gutter or a mouth, as the verge)
+            // (not across a gutter or a mouth, as the verge; a side road's edge as the stage road's)
             let arc = |p: [f64; 3]| rbr_btb_writer::road::project(&road_line, [p[0], p[1], 0.]).0;
-            if edge > 2.5 || !verge::painted(&verge_stations, arc(p), [p[0], p[1]]) {
+            let stage = along
+                .clearance(p[0], p[1])
+                .filter(|&c| c <= 2.5 && verge::painted(&verge_stations, arc(p), [p[0], p[1]]));
+            let edge = stage.into_iter().chain(side_edges.clearance([p[0], p[1]])).fold(f64::MAX, f64::min);
+            if edge > 2.5 {
                 return 0.;
             }
             // Under crowns the band is wide throughout (a lane in a wood has mud along both edges: Street View, Theux
@@ -3502,7 +3604,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             if input.ground_material.is_some() {
                 meadow.close_sward();
             }
-            meadow.block(&verge_stations, 0.3);
+            meadow.block(&all_stations(&verge_stations), 0.3);
             meadow.block_faces(&stubs.drawn, 0.3);
             // Nor on a gutter's concrete (the sward stood over the strips in clumps, white blocks from the seat), but up to
             // its outer edge or a kerb's back: at 0.5 m about them a bare band beside the strip read as a kerb.
@@ -3558,7 +3660,24 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     let in_ground_grade = input.ground_grade;
     let in_ground_image = input.ground_image;
     let in_rock = input.rock;
+    // A yard that reaches the road (`landclass::Map::settle`) takes no verge: the grass band was painted over the drive
+    // between a house and the asphalt (Theux route 4901 m, Street View's concrete drive to the garage).
+    let mut yard_open = verge_stations.clone();
+    if let Some(m) = classes.as_ref() {
+        for st in &mut yard_open {
+            for (k, extent) in [(0, st.left), (1, -st.right)] {
+                let yard = |out: f64| {
+                    let p = [0, 1].map(|c| st.centre[c] + st.normal[c] * (extent + out * extent.signum()));
+                    m.class(p[0], p[1]) == Some(landclass::Class::Yard)
+                };
+                if yard(0.8) && yard(1.6) {
+                    st.paint[k] = false;
+                }
+            }
+        }
+    }
     #[allow(clippy::type_complexity)]
+    let painted_stations = all_stations(&yard_open);
     let prepare = |ring: usize,
                    material: usize,
                    cell: (i64, i64),
@@ -3642,8 +3761,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             if let Some(rock) = in_rock {
                 rock::paint(&mut rgba, w, corner, side, rock, in_ground);
             }
-            verge::paint(&mut rgba, w, h, corner, side, &verge_stations, wood.as_deref());
-            leaffall::paint(&mut rgba, w, h, corner, side, &verge_stations, wood.as_deref(), in_ground);
+            verge::paint(&mut rgba, w, h, corner, side, &painted_stations, wood.as_deref());
+            leaffall::paint(&mut rgba, w, h, corner, side, &painted_stations, wood.as_deref(), in_ground);
             // The GPU grass's cover: this picture's votes, added to the map in the tiles' order below. With the
             // ground's materials no grass grows where the woods' litter reaches (the photo's verge under the trees
             // is green, and the tufts would draw the meadow's green there).
@@ -4113,7 +4232,11 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         for run in input.gutters.map_or(&[][..], |g| g.0) {
             verge::mute(&mut grass_stations, run.left, gutter_arc(run.from), gutter_arc(run.to));
         }
-        for (left, a, b) in track_mouths(input.tracks, &road_line, &shift_line) {
+        for (left, a, b) in track_mouths(input.tracks, &road_line, &shift_line).into_iter().chain(drive_mouths(
+            input.yards,
+            &road_line,
+            &shift_line,
+        )) {
             verge::mute(&mut grass_stations, left, a, b);
         }
         let bridge_lines: Vec<(Vec<[f64; 2]>, f64)> =

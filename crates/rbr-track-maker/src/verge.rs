@@ -88,6 +88,53 @@ pub fn painted(stations: &[Station], s: f64, p: [f64; 2]) -> bool {
     })
 }
 
+/// Grid cell of [`Edges`], metres.
+const EDGES_CELL: f64 = 8.;
+
+/// Stations' painted edges looked up by place: a point's distance past the nearest one (the side roads', whose ground
+/// takes the edge's soil as the stage road's does).
+pub struct Edges<'a> {
+    stations: &'a [Station],
+    cells: std::collections::HashMap<(i64, i64), Vec<usize>>,
+}
+
+impl<'a> Edges<'a> {
+    pub fn new(stations: &'a [Station]) -> Self {
+        let mut cells = std::collections::HashMap::<_, Vec<usize>>::new();
+        for (i, st) in stations.iter().enumerate() {
+            cells.entry(Self::cell(st.centre)).or_default().push(i);
+        }
+        Edges { stations, cells }
+    }
+
+    fn cell(p: [f64; 2]) -> (i64, i64) {
+        ((p[0] / EDGES_CELL).floor() as i64, (p[1] / EDGES_CELL).floor() as i64)
+    }
+
+    /// Metres past the paved edge of the nearest station (negative inside) on the side `p` lies; none on an unpainted
+    /// side, beyond a line's end or over [`EDGES_CELL`] from every station.
+    pub fn clearance(&self, p: [f64; 2]) -> Option<f64> {
+        let (cx, cy) = Self::cell(p);
+        let near = (cx - 1..=cx + 1).flat_map(|x| (cy - 1..=cy + 1).map(move |y| (x, y)));
+        let st = near.flat_map(|c| self.cells.get(&c).into_iter().flatten()).map(|&i| &self.stations[i]).min_by(
+            |a, b| {
+                let d = |s: &Station| (s.centre[0] - p[0]).hypot(s.centre[1] - p[1]);
+                d(a).total_cmp(&d(b))
+            },
+        )?;
+        let (x, y) = (p[0] - st.centre[0], p[1] - st.centre[1]);
+        let (across, along) = (x * st.normal[0] + y * st.normal[1], x * st.normal[1] - y * st.normal[0]);
+        let left = across >= 0.;
+        (along.abs() <= STEP && st.paint[usize::from(!left)]).then(|| {
+            if left {
+                across - st.left
+            } else {
+                -across - st.right
+            }
+        })
+    }
+}
+
 /// Paints the verge into the `w` x `h` picture of the square `side` metres from `corner` (east, north of its south-west
 /// corner; rows from the north); `wood` is the crowns' weight per pixel (none: open ground).
 pub fn paint(rgba: &mut [u8], w: u32, h: u32, corner: [f64; 2], side: f64, stations: &[Station], wood: Option<&[f32]>) {
@@ -198,5 +245,21 @@ mod tests {
         let edge = row(53.3);
         assert!(edge.iter().any(|p| p[1] < p[0] + 20) && edge.iter().any(|p| p[1] > p[0] + 40), "{:?}", &edge[..8]);
         assert!(row(56.).iter().all(|p| *p == [60, 110, 50]));
+    }
+
+    #[test]
+    fn edges_measure_past_the_painted_side_and_not_past_the_end() {
+        // A road along x at n = 50, 6 m wide, from e = 0 to 20, its left side unpainted from 10 m.
+        let road = Line::new(vec![[0., 50., 0.], [20., 50., 0.]], vec![6., 6.]);
+        let shift = Line::new(vec![[0., 50., 0.], [20., 50., 0.]], vec![0., 0.]);
+        let mut stations = stations(&road, &shift);
+        mute(&mut stations, true, 10., 20.);
+        let edges = Edges::new(&stations);
+        let at = |e: f64, n: f64| edges.clearance([e, n]);
+        assert!((at(5., 54.).unwrap() - 1.).abs() < 1e-9 && (at(5., 45.).unwrap() - 2.).abs() < 1e-9);
+        assert!((at(5., 51.).unwrap() + 2.).abs() < 1e-9);
+        assert_eq!(at(15., 54.), None);
+        assert!(at(15., 46.).is_some());
+        assert_eq!(at(25., 50.), None);
     }
 }

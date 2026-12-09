@@ -83,6 +83,9 @@ impl Bed {
     }
 }
 
+/// The over-relaxation of a junction's grading sweeps.
+const RELAX: f64 = 1.85;
+
 /// A junction's surveyed paved ground ([`Paved`]) graded: between the stage road's strip and the side road's bed, which
 /// it keeps, the heights relax to a smooth surface (each node the mean of its paved neighbours), and the terrain
 /// [`FEATHER`] metres about it comes over to that.
@@ -123,14 +126,15 @@ impl Bed {
             let (x, y) = (i % m, i / m);
             [(x > 0).then(|| i - 1), (x + 1 < m).then(|| i + 1), (y > 0).then(|| i - m), (y + 1 < m).then(|| i + m)]
         };
+        // Over-relaxed ([`RELAX`]): plain sweeps of the mean move a hump 20 m across by a few per cent in 400 rounds, and
+        // the terrain's ridges stood on the junction as dunes (Theux route 1850 m, the user's note 16: "doesn't look
+        // natural").
         for _ in 0..400 {
             for i in 0..m * m {
-                if fixed[i] || value[i].is_none() {
-                    continue;
-                }
+                let Some(old) = value[i].filter(|_| !fixed[i]) else { continue };
                 let near: Vec<f64> = around(i).into_iter().flatten().filter_map(|j| value[j]).collect();
                 if !near.is_empty() {
-                    value[i] = Some(near.iter().sum::<f64>() / near.len() as f64);
+                    value[i] = Some(old + RELAX * (near.iter().sum::<f64>() / near.len() as f64 - old));
                 }
             }
         }
@@ -196,9 +200,24 @@ impl Square {
 
     /// The terrain's height `z` at `(x, y)` with the graded ground in it.
     pub fn level(&self, x: f64, y: f64, z: f64) -> f64 {
+        let (weight, sum) = self.sample(x, y);
+        if weight <= 0. {
+            return z;
+        }
+        z + weight * ease(clear(&self.stage, x, y) / CLEAR) * (sum / weight - z)
+    }
+
+    /// How much of the graded ground the terrain at `(x, y)` takes, 0 to 1 (1 on the paved ground, easing out over
+    /// [`FEATHER`]).
+    pub fn share(&self, x: f64, y: f64) -> f64 {
+        self.sample(x, y).0
+    }
+
+    /// The nodes' weight and weighted height about `(x, y)`, bilinear; none off the window.
+    fn sample(&self, x: f64, y: f64) -> (f64, f64) {
         let (u, v) = ((x - self.corner[0]) / Paved::STEP, (y - self.corner[1]) / Paved::STEP);
         if u < 0. || v < 0. || u >= (self.m - 1) as f64 || v >= (self.m - 1) as f64 {
-            return z;
+            return (0., 0.);
         }
         let (i, j, fu, fv) = (u as usize, v as usize, u.fract(), v.fract());
         let corners = [(0, 0, (1. - fu) * (1. - fv)), (1, 0, fu * (1. - fv)), (0, 1, (1. - fu) * fv), (1, 1, fu * fv)];
@@ -208,10 +227,7 @@ impl Square {
             weight += share * w;
             sum += share * w * value;
         }
-        if weight <= 0. {
-            return z;
-        }
-        z + weight * ease(clear(&self.stage, x, y) / CLEAR) * (sum / weight - z)
+        (weight, sum)
     }
 }
 

@@ -288,7 +288,10 @@ pub fn build(
 /// its grid. Folded every 8 m across the side road's own direction, the asphalt's grain lay 2.5 times as wide as long
 /// and the ground read as slabs of dark cobbles (Theux route 4012 and 4810 m); folded every 1.6 m that way, the folds
 /// fell inside the triangles and smeared the grain into streaks.
-const ACROSS: f64 = 4. * Paved::STEP;
+/// (as long as the texture's 0.2 of the road's width is wide, so its grain lies as along the road; at 2 m it was drawn
+/// out across into streaks, and taken from 0.32 to 0.68 it brought the wheel tracks' dark lines in as stripes, Theux
+/// route 4820 m)
+const ACROSS: f64 = 2. * Paved::STEP;
 /// The junction's paved ground lies this far under the stage road's ribbon where that runs over it: settled on a
 /// cambered bend it stood through the ribbon's edge and the mud on it in steps of its cells (Theux route 4019 m, seat).
 const PAD_UNDER: f64 = 0.008;
@@ -528,12 +531,11 @@ impl Paved {
                         pos,
                         uv: pos.map(|p| {
                             let (x, y) = (p[0], p[1] - wrap * period);
-                            // The texture between its wheel tracks only, there and back every [`ACROSS`] m along
-                            // the grid's x, its length along the grid's y: its sides are the road's edges (grit, a
-                            // dark rim) and wheel tracks, which lay as stripes over a junction. (its middle fifth
-                            // alone lay half again as wide as on the road: streaks along the grid's x, Theux 3845 m)
+                            // The texture's middle fifth only, there and back every [`ACROSS`] m along the grid's
+                            // x, its length along the grid's y: its sides are the road's edges (grit, a dark rim) and
+                            // wheel tracks, which lay as stripes over a junction.
                             let across = (x / ACROSS).rem_euclid(1.);
-                            [(0.32 + 0.36 * (2. * across - 1.).abs()) as f32, (y / period) as f32]
+                            [(0.4 + 0.2 * (2. * across - 1.).abs()) as f32, (y / period) as f32]
                         }),
                         normal: [[0., 0., 1.]; 3],
                         material: None,

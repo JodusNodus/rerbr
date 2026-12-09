@@ -625,15 +625,17 @@ pub fn edge(side: usize, u: f64, v: f64, e: f64, long: i64, bite: f64) -> (f64, 
 /// Street View, Theux route 1920 and 2025 m: the verge's soil lies over the outer 0.1 to 0.5 m of the tarmac in
 /// stretches a few metres long, in tongues, and the asphalt has no outline (user, 8 Dec 2026: "more natural verges,
 /// sand covering the edges of the tarmac"). The ground's own soil shows there ([`crate::verge`]): one material across
-/// the edge.
-const WASH: (f64, f64) = (0.012, 0.10);
+/// the edge. At (0.012, 0.10) the asphalt still ended in a straight line from the seat (Theux route 2030 m, 9 Dec).
+const WASH: (f64, f64) = (0.025, 0.16);
 
 /// How far in the soil lies at a texel: stretches of one to eight widths along the road, tongues of decimetres in them.
 fn wash(side: usize, u: f64, v: f64, long: i64) -> f64 {
     let s = side as u64 * 11;
     let slow = 0.6 * noise(88 + s, v * 0.5, side as f64 * 2.3, (long / 2).max(1), 5)
         + 0.4 * noise(89 + s, v * 2., side as f64 * 5.1, long * 2, 5);
-    let tongue = noise(90 + s, v * 14., u * 18., long * 14, 18);
+    // A finer ragging on the tongues: alone at 14 a period they drew as round lobes bitten out of the edge.
+    let tongue =
+        0.65 * noise(90 + s, v * 14., u * 18., long * 14, 18) + 0.35 * noise(92 + s, v * 45., u * 60., long * 45, 60);
     (WASH.0 + WASH.1 * smooth(0.35, 0.8, slow)) * (0.3 + 0.7 * tongue)
 }
 

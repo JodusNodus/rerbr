@@ -502,8 +502,14 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   structural class (`detail::slots`): beside a wooded verge the drive's mouth drew as the first slot's leaf litter.
 - A yard at a house is led to the road (`landclass::Map::leads`): a yard component within `HOUSING` of a dwelling that
   ends up to `YARD_LEAD` 6 m short of the shoulder gets a strip of yard 3 m wide along the shortest way over open
-  ground (Theux route 4900 m: Street View's block paving meets the asphalt, ours stopped at 2 m of lawn). Not used yet:
-  the survey's layer 20 has the drives' edges as open lines (`EPR`), the exact outline of every drive.
+  ground (Theux route 4900 m: Street View's block paving meets the asphalt, ours stopped at 2 m of lawn).
+- The survey's drives (`yards::entrance_drives`, with `--picc`): layer 20's property entrance lines (`EPR`, 363 along
+  Theux) are a drive's or a door path's edges; two running alongside (within 30 degrees) 1.2 to 8 m apart make a drive
+  between them, a yard in the class map (no surface id: they are paved), and barrier ways open across it. Where one
+  meets the road (points within 2.5 m of the edge over at most 15 m of it, `build::drive_mouths`) no verge and no verge
+  grass; nor where the class map has yard 0.8 and 1.6 m out (`build`, before the verge's paint): a band of grass lay
+  between every drive and the asphalt (Theux route 4880 and 4901 m beside Street View). Did not work: dropping the
+  shrubs on a drive (the hedge's stub drew as a cluster of flat cards, route 4880 m).
 - Housing ground under trees: on the lawn class (OSM's residential ground) the woods' litter and the grass's cut-out
   under crowns go by the crown cover alone (`litter::CoverGrid`, 0.3-0.6), at the roadside too: a village's gardens drew
   as brown forest floor under every garden tree (Theux route 4870 m from above, beside the aerial photo's lawns). The
@@ -1161,7 +1167,9 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   its edge (Theux 1850: +0.6 m then -0.9 m within 4 m; not the verge cut, checked with `--verge-cut off`). `Bed`: straight
   from the strip's edge to the terrain's 9 m mean 12 m out, that mean to 45 m, level across the road + 0.5 m, 2.5 m feather.
   `Square`: the surveyed ground between strip and bed relaxed to the mean of its neighbours. Both in `with_cut`, so every
-  part of the build stands on them. No verge band across a mouth (`verge::mute`).
+  part of the build stands on them. No verge band across a mouth (`verge::mute`). The LiDAR verge cut stops where a
+  square holds the ground (`with_cut`, `1 - Square::share`): it dug the surveyed ditches back into the levelled ground,
+  dunes across the junction at Theux 1850 m (gone with `--verge-cut off`; the square's relaxation, SOR 1.85, changed nothing).
 - No tree on a junction's asphalt (8 Dec 2026): placements on a surveyed junction ground (`roadbed::Square::paved`) are
   dropped with those on the side roads (a broadleaf stood in the square at Theux route 4800 m).
 - A junction's paved ground (`sideroads::Paved`): its texture is the road's middle fifth, between the wheel tracks, folded every 1 m along the
@@ -1174,15 +1182,17 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
 - A section's hand-set dirt lies over a side road's mouth too: an apron of the nearest hand apron's kind and amount along
   the side road's first 11 m (`build`, after the stubs; the user, Theux 4.0 km: "the dirtyness should cover the whole
   joint part").
-- A track or drive beside the road with under 1.8 m of ground between (`tracks::SLIVER`) reaches the paved edge: a drive
+- A track or drive beside the road with under 1.8 m of ground between (`tracks::SLIVER`; 3.5 m over its first 25 m,
+  `FORK_SLIVER`, and the verge's mute reaches as far along: the aerial photo's gravel triangle at route 1245 m, ours a
+  grass wedge 2-3 m wide, the user's note 44 still open 9 Dec) reaches the paved edge: a drive
   forking off at a shallow angle ran on behind a sliver of grass (route 1239 m). With a road look a gravel track or drive
   is drawn with the unpaved lane's own material in open light (`look::Look::unpaved_key`, the road texture's length along
   it): the tracks' own strip of the same photo drew as a darker, coarser slab beside the stage's gravel lane. Without a
   look the strip is lit 0.75, 0.6 grey (were 0.5, 0.75).
 - No edge soil across a gutter or a mouth (`verge::painted`) nor on a ground triangle with a side over 3.5 m (a slab of
   soil on a junction's levelled ground, route 4810 m).
-- Crossfall eased (`profile::eased`, `FALL`): the lane keeps the terrain's crossfall to 2 %, 0.15 of what is over it, 3.5 %
-  at most (at 3 %, 0.3, 6 % route 3955 m still read as tilted), so on a hillside it is cut into the bank and filled on the valley side (Theux route 3955 m read 7 %, to 14 % near it;
+- Crossfall eased (`profile::eased`, `FALL`): the lane keeps the terrain's crossfall to 1.5 %, 0.1 of what is over it, 2.5 %
+  at most (at 3 %, 0.3, 6 % and at 2 %, 0.15, 3.5 % route 3955 m still read as tilted, the user 9 Dec), so on a hillside it is cut into the bank and filled on the valley side (Theux route 3955 m read 7 %, to 14 % near it;
   the user, 8 Dec 2026: "shouldn't be this angled, it should be a bit cut into the right bank").
 - Pasture tufts spread (`meadow::PASTURE`, `PASTURE_DRIFT`): a few tall tufts everywhere (fine share 0.93) and the tussock
   patches (0.72) drifting in over half the field, in place of all fine sward with a tenth of the field at 0.45 behind a hard
@@ -1203,8 +1213,9 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   0.12 to 0.8 m in stretches of some metres): the ground's corners take the plough material's share to 1.6 x the reach
   (`build::EDGE_SOIL`; under crowns 1.3 m throughout, beside a mown side 0.6 of it), broken by clumps of the side's own
   ground; the GPU sward's texels beside the strip are bare where the reach is over 0.4 m (`meadow::SOIL_BARE`) and thin
-  out from a crown cover of 0.1 (`EDGE_SHADED`); the road texture's edge moves in by 1.2 to 11 % of the width in tongues
-  (`roadwear::WASH`) so the ground's soil lies over the tarmac, its rim soil lighter (`roadwear::SOIL`), the edge's
+  out from a crown cover of 0.1 (`EDGE_SHADED`); the road texture's edge moves in by 2.5 to 18.5 % of the width in tongues
+  ragged at two scales (`roadwear::WASH`; at 1.2 to 11 % the asphalt still ended in a straight line from the seat, route
+  2030 m, 9 Dec; at 3 to 23 % with one scale the tongues were round lobes bitten out of the edge, route 1927 m) so the ground's soil lies over the tarmac, its rim soil lighter (`roadwear::SOIL`), the edge's
   darkening halved. With `--ground-material` the near picture only tints the ground (power 0.1): soil painted into the
   picture alone (`verge::paint`) hardly shows, the material shares are what draws.
 - The soil's tone (Theux route 1367, 1927, 2189 m from Street View's camera, `--enhance all,grass` as the review player
@@ -1240,7 +1251,13 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
 - A side road's hand-dirt apron (`build`, after `sideroads::build`) keeps the stage's arc and starts two metres before
   the mouth: with the side road's own arc (a few metres) its texture took the light of the stage's first section, mud as
   dark as the asphalt under it, so the apron of 8 Dec never showed; its texture also fades in over its first two metres
-  (Theux route 4019 m: mud now lies along the field road's first 9 m).
+  (Theux route 4019 m: mud now lies along the field road's first 9 m). Where the side road has a junction's ground the
+  apron is `PAD_MUD` (4 m) wider each side and draped on the side roads' drawn ground, without the part over the stage
+  road's ribbon (`MUD_UNDER`): drawn on the road's own line it covered a strip of the joint only (note 36).
+- Side roads have verge stations of their own (`build`, from each stub's line, `verge::Edges`): the land-class strip, the
+  verge paint, the leaf fall, the meadow's block and the edge soil follow their edges too; a side not painted where 0.4 m
+  out is the stage road or a junction's ground (the user, 9 Dec: "every street that we see on the course should be
+  modelled properly"; a lane's edge met the grass in a hard line).
 - The woods' herb layer and its shade count no crowns over a lawn or a yard (`build`, `meadow::Cover::shade_roadside`):
   a garden's trees are no wood. Ferns stood on a lawn and the lawn's sward thinned out under its trees (Theux route
   4800 m, the user's note 41).

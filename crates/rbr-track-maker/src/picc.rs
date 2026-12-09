@@ -71,6 +71,12 @@ pub fn paved_borders(dir: &Path) -> Result<Vec<Vec<[f64; 2]>>, String> {
     layer_20(dir, &|code, _| code != "PPI")
 }
 
+/// The survey's property entrance lines (`EPR`): along the Theux stage the edges of drives and of paths to doors
+/// ([`crate::yards::entrance_drives`]).
+pub fn entrances(dir: &Path) -> Result<Vec<Vec<[f64; 2]>>, String> {
+    layer_20(dir, &|code, _| code == "EPR")
+}
+
 fn layer_20(dir: &Path, wanted: &dyn Fn(&str, Option<&str>) -> bool) -> Result<Vec<Vec<[f64; 2]>>, String> {
     let file = dir.join("layer-20.json");
     let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
