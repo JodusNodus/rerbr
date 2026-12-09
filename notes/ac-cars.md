@@ -145,21 +145,26 @@ Pace fixes (2026-12-09, same drive, release build): no donor, the installed corp
 Smoke drive of the 24 rally cars that read: all reach 0-100 in 10.3-15 s now (the E30 and Focus fixed above). They are
 checks that a pack drives, not that it is right.
 
-Survey drives 2026-12-09 after the gear, axle and rack changes (504 flat out, release build, stand-in model; 0-100 km/h with the start
-wait; headless; one drive each):
+Survey drives 2026-12-09 after the gear, axle and rack changes and the merge of the pace branch (504 flat out, release build, stand-in model;
+0-100 km/h with the start wait; headless; one drive each):
 
 | Car (kind) | 0-100 km/h | Peak |
 | --- | --- | --- |
-| `j8_shelby_gt500_67` (4 gears, COSMIC front) | 14.5 s | 40.9 m/s |
-| `citroen2cv_70_stock` (4 gears, 29 hp) | - (0-70 29.4 s) | 23.0 m/s |
-| `ks_abarth_595ss` (4 gears) | stuck, see Open | 7.8 m/s |
-| `bmw_m3_e92` (7), `hk51_traffic_mercedes_a45_amg` (7), `ysg_audi_s3` (7) | 14.6, 12.5, 11.2 s | 41.1, 46.8, 46.0 m/s |
-| `ysg_golf_r` (8) | 32.8 s (bogged), 568: 13.0 s | 41.1, 72.7 m/s |
-| `ks_ford_escort_mk1`, `ks_toyota_ae86`, `j8_toyota_ae86_levin` (AXLE rear) | 14.7, 17.8, 17.6 s | 41.0, 36.9, 36.8 m/s |
-| `hsrc_subaru_gc8`, `lk_nissan_180sx_96` (COSMIC front), `fw_cupra_tcr_2024` (ML rear, 7) | 12.8, 14.7, 13.7 s | 45.6, 41.2, 44.1 m/s |
+| `j8_shelby_gt500_67` (4 gears, COSMIC front) | 14.2 s | 40.9 m/s |
+| `citroen2cv_70_stock` (4 gears, 29 hp) | - (0-70 27.5 s) | 23.7 m/s |
+| `ks_abarth_595ss` (4 gears, turbo RWD) | - (0-70 21.0 s; 7.8 m/s before the pace branch) | 25.6 m/s |
+| `bmw_m3_e92`, `hk51_traffic_mercedes_a45_amg`, `ysg_audi_s3` (7 gears) | 13.7, 12.5, 11.1 s | 41.5, 44.9, 46.0 m/s |
+| `ysg_golf_r` (8 gears, AWD) | does not move (1.6 m/s); 32.8 s, 41.1 m/s without the top-mount keys below; 568: 13.0 s, 72.7 m/s | |
+| `ks_ford_escort_mk1`, `ks_toyota_ae86`, `j8_toyota_ae86_levin` (AXLE rear) | 14.6, 17.7, 17.4 s | 41.0, 36.9, 36.9 m/s |
+| `hsrc_subaru_gc8` (COSMIC, AWD) | 17.8 s (11.4 s without the top-mount keys below) | 47.0 m/s |
+| `lk_nissan_180sx_96` (COSMIC), `fw_cupra_tcr_2024` (ML rear, 7 gears) | 14.6, 13.7 s | 41.1, 44.1 m/s |
 | `Ford_Fiesta_Rally2` (archive now decrypts) | 11.3 s | 45.2 m/s |
-| `R2_ford_fiesta_2020` (drop gear slot fixed) | 15.2 s (0-70 12.1) | 40.1 m/s |
-| unchanged rally cars `av_ford_puma_rally1`, `hdt_wdt_toyota_yaris_wrc`, `ks_audi_sport_quattro_rally`, `r2_ford_fiesta_rally3`, `rfc_renault_clio_rally3`, `ford_sierra_cosworth_rs500_rally` | 10.6, 12.5, 10.4, 13.6, 11.0, 13.1 s | 50.2, 44.7, 54.6, 41.2, 45.5, 45.3 m/s |
+| `R2_ford_fiesta_2020` (drop gear slot fixed) | 15.3 s | 40.1 m/s |
+| unchanged rally cars `av_ford_puma_rally1`, `hdt_wdt_toyota_yaris_wrc`, `ks_audi_sport_quattro_rally`, `r2_ford_fiesta_rally3`, `rfc_renault_clio_rally3`, `ford_sierra_cosworth_rs500_rally` | 10.6, 12.5, 10.4, 13.6, 11.0, 13.0 s | 50.2, 44.7, 54.5, 41.2, 45.5, 45.3 m/s |
+
+Open: the pace branch's nine top-mount keys in `synth::COHERENT` (the options' `nTopMountPositions`, `vecTopMount00..07` whole from the nearest
+car) leave `ysg_golf_r` at 1.6 m/s (front wheels spin at 100 rad/s, the rears stand) and slow `hsrc_subaru_gc8` from 11.4 to 17.8 s; reverting
+only that list restores both (`bmw_m3_e92` goes the other way, 14.6 to 13.7 s). Both cars keep a baseline axle (the Golf's rear, the GC8's COSMIC axles).
 
 Survey diff against the packs before: of the 304 that converted, 104 are byte-identical; the other 200 differ only in `Gear7Downshift` (184: the
 top gear's downshift of 6-gear cars, now scaled), `GearList10/11` (16 cars with `DropGearId` 10), `SteeringRackRatio` (34 cars with a kept front axle).
