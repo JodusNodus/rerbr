@@ -45,6 +45,20 @@ fn every_rsf_pack_round_trips() {
         let pack = read_dir(dir).unwrap();
         let done = import(&name, &pack).unwrap_or_else(|e| panic!("{name}: {e}"));
         unclaimed += done.report.unclaimed.len();
+        // The three groups: the geometry (and its rest pose), the diffs, the setup ranges.
+        for w in 0..4 {
+            let s = &done.car.suspension[w];
+            assert!(s.lower_arm_pivot.is_some() && !s.top_mounts.is_empty(), "{name}: wheel {w}'s geometry");
+            let pose = s.at_rest.as_ref().unwrap_or_else(|| panic!("{name}: wheel {w} has no rest pose"));
+            assert!(pose.camber.abs() < 0.2 && pose.toe.abs() < 0.2, "{name}: wheel {w} {pose:?}");
+            assert!((pose.wheel_centre[2] - pose.contact[2] - done.car.tyre_radius.unwrap()).abs() < 1e-9);
+        }
+        assert!(
+            done.car.driveline.diffs.rear.kind.is_some() || done.car.driveline.diffs.front.kind.is_some(),
+            "{name}"
+        );
+        assert!(done.car.setup.contains_key("corners.LF.spring_rate"), "{name}: setup ranges");
+        assert!(done.car.driveline.gear_engage_time.is_some(), "{name}: shift times");
         // Through JSON as a file would be.
         let car = Car::from_json(&done.car.to_json()).unwrap();
         assert_eq!(car, done.car, "{name}: the car changes through JSON");

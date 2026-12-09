@@ -22,6 +22,7 @@ use std::path::Path;
 
 pub mod car;
 pub mod derive;
+pub mod parts;
 
 /// The file format's version. A file with another version is refused.
 pub const VERSION: u32 = 1;

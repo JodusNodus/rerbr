@@ -3,7 +3,13 @@
 use crate::scan::Entry;
 use crate::slots::{file_rank, file_role, Role};
 use rbr_car_spec::car::{Car, Source};
+use rbr_car_spec::parts::{DiffKind, RestPose};
 use rbr_car_spec::Layout;
+use rbr_physics::fpu::Precision;
+use rbr_physics::math::vec::{Vec3, Vec4};
+use rbr_physics::wheel::axes::{inclined_axle, Inclination, X87Trig};
+use rbr_physics::wheel::refresh::{self, PoseIn, SuspensionDef};
+use rbr_physics::wheel::strut::rest_travel;
 
 /// The scanned files of a pack.
 pub struct View<'a> {
@@ -78,5 +84,139 @@ pub fn fill(view: &View, car: &mut Car) {
         };
         derived(car, "driveline.gear_ratios", "the default setup's gear ids through the gear list (teeth ratio)");
         derived(car, "driveline.final_drive", "final drive row times the drop gear row inverted, of the default setup");
+    }
+}
+
+const BLOCK: [&str; 4] = ["LF", "RF", "LB", "RB"];
+
+/// NGP's frame to the spec's: `[x, y, z]` -> `[-y, x, z]`.
+fn iso(v: [f32; 3]) -> [f64; 3] {
+    [-f64::from(v[1]), f64::from(v[0]), f64::from(v[2])]
+}
+
+fn vec3(v: &[f64]) -> Option<Vec3> {
+    (v.len() == 3).then(|| Vec3 { x: v[0] as f32, y: v[1] as f32, z: v[2] as f32 })
+}
+
+fn vec4(v: Vec3) -> Vec4 {
+    Vec4 { x: v.x, y: v.y, z: v.z, w: 0.0 }
+}
+
+/// One wheel's pose at the strut's rest travel on the default tarmac setup, by the physics' own functions (`wheel::refresh`):
+/// the strut's travel is the rest travel, the steering is centred, nothing is damaged.
+fn rest_pose(view: &View, w: usize, tyre_radius: f64) -> Option<RestPose> {
+    let k = BLOCK[w];
+    let wheel = format!("CAR_WHEEL_{k}");
+    let n = |key: &str| view.number(Role::Surface, &[&wheel], key).map(|v| v as f32);
+    let v3 = |key: &str| view.numbers(Role::Surface, &[&wheel], key).and_then(|v| vec3(&v));
+    let setup = format!("Wheel{k}");
+    let s = |key: &str| view.number(Role::Setup, &["CarSetup", &setup], key).map(|v| v as f32);
+    let slot = s("TopMountSlot")? as usize;
+    let options = format!("WheelOptions{k}");
+    let top = view.numbers(Role::Options, &[&options], &format!("vecTopMount{slot:02}")).and_then(|v| vec3(&v))?;
+    let damper = |key: &str| view.number(Role::Surface, &[&wheel, "SpringDamper"], key).map(|v| v as f32);
+    let hub_offset = view.number(Role::Surface, &[&wheel, "Tyre"], "HubOffset_NGP").map_or(0.0, |v| v as f32);
+    let def = SuspensionDef {
+        steering_rod_length: s("SteeringRodLength")?,
+        wishbone_header: [0, 0],
+        wishbone_length: n("WishboneLength")?,
+        joint_mount: v3("vecJointMount_VF")?,
+        joint_axis: vec4(v3("vecJointAxis_VF")?),
+        wishbone_sign: n("WishboneSign")?,
+        strut_dim_x: n("StrutDimX")?,
+        strut_dim_z: n("StrutDimZ")? + s("StrutPlatformHeight")?,
+        steering_sign: n("SteeringSign")?,
+        strut_rod_mount: v3("vecStrutRodMount_SF")?,
+        strut_hub_point: v3("vecStrutHubPoint_SF")?,
+        is_steered: false,
+        drive_axle_mount_offset: n("DriveAxleMountOffset").unwrap_or(0.0),
+        steering_mount: vec4(v3("vecSteeringMount_VF")?),
+        steering_axis: vec4(v3("vecSteeringAxis_VF")?),
+        drive_axle_joint: Vec3 { x: 0.0, y: 0.0, z: 0.0 },
+    };
+    let _precision = Precision::Pc53.scope();
+    let axle = inclined_axle(
+        &mut X87Trig,
+        &Inclination { hub_damage: 0.0, damage_angle: 0.0, axis_inclination: s("WheelAxisInclination")? },
+    )
+    .axle;
+    let input = PoseIn {
+        travel: rest_travel(damper("InnerBumpRubberPos")?, damper("OuterBumpRubberPos")?),
+        def,
+        steering_damage: 0.0,
+        top_mount: vec4(top),
+        axle: vec4(axle),
+    };
+    let g = refresh::strut_geometry(&input);
+    let l = refresh::linkage(&input, &g);
+    let frame = refresh::hub_frame(&input, &g, &l, 0.0, g.steering_rod_length);
+    let (hub, _) = refresh::place_hub(
+        vec4(Vec3 { x: frame.rotation[0][0], y: frame.rotation[0][1], z: frame.rotation[0][2] }),
+        hub_offset,
+        frame.hub_position,
+        def.drive_axle_mount_offset,
+        def.drive_axle_joint,
+    );
+    let centre = iso([hub.x, hub.y, hub.z]);
+    let mut spin = iso([frame.rotation[0][0], frame.rotation[0][1], frame.rotation[0][2]]);
+    // Out of the car: left wheels at positive y.
+    let left = w.is_multiple_of(2);
+    if (spin[1] > 0.0) != left {
+        spin = spin.map(|x| -x);
+    }
+    let strut = iso([frame.strut_dir.x, frame.strut_dir.y, frame.strut_dir.z]);
+    Some(RestPose {
+        wheel_centre: centre,
+        contact: [centre[0], centre[1], centre[2] - tyre_radius],
+        spin_axis: spin,
+        strut_axis: strut,
+        camber: -spin[2].clamp(-1.0, 1.0).asin(),
+        toe: (spin[0] / spin[1].abs()).atan(),
+    })
+}
+
+/// The differentials' kinds and the torque split, from `Features_NGP` and `TorqueSplit_NGP`.
+fn drive_views(view: &View, car: &mut Car) {
+    let Some(features) = view.number(Role::Options, &["DriveOptions"], "Features_NGP") else { return };
+    let word = features as u32;
+    let kinds = [4, 8, 12].map(|shift| match (word >> shift) & 0xF {
+        1 => Some(DiffKind::Mapped),
+        2 => Some(DiffKind::Open),
+        3 => Some(DiffKind::Locked),
+        4 => Some(DiffKind::TorqueBiasing),
+        5 => Some(DiffKind::Viscous),
+        _ => None,
+    });
+    for (g, kind) in kinds.into_iter().enumerate() {
+        car.driveline.diffs.get_mut(g).kind = kind;
+    }
+    let rule = "the diff type nibble of the drive options' feature word";
+    for name in ["centre", "front", "rear"] {
+        car.provenance.insert(format!("driveline.diffs.{name}.kind"), Source::Derived(rule.to_owned()));
+    }
+    // A fixed split is only in force for the drivetrain type that has one (7): the rear axle's share in percent.
+    if word & 0xF == 7 {
+        if let Some(split) = view.number(Role::Options, &["DriveOptions"], "TorqueSplit_NGP") {
+            car.driveline.rear_torque_split = Some((split / 100.0).min(1.0));
+            car.provenance.insert(
+                "driveline.rear_torque_split".into(),
+                Source::Derived("TorqueSplit_NGP over 100, for drivetrain type 7".into()),
+            );
+        }
+    }
+}
+
+/// The suspension's rest poses and the drive views.
+pub fn fill_parts(view: &View, car: &mut Car) {
+    drive_views(view, car);
+    let Some(radius) = car.tyre_radius else { return };
+    for (w, name) in ["LF", "RF", "LR", "RR"].into_iter().enumerate() {
+        if let Some(pose) = rest_pose(view, w, radius) {
+            car.suspension[w].at_rest = Some(pose);
+            car.provenance.insert(
+                format!("suspension.{name}.at_rest"),
+                Source::Derived("the physics' wheel pose (refresh) at the rest travel, default tarmac setup".into()),
+            );
+        }
     }
 }

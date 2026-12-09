@@ -47,6 +47,8 @@ pub fn file_kind(name: &str) -> &'static str {
 pub fn family(e: &Entry) -> &'static str {
     let k = e.key.as_str();
     let under = |s: &str| e.path.iter().any(|p| p.contains(s));
+    // A group named `Engine` or `EngineOptions` (`PhysicsEngine`, every surface file's root, is not the engine).
+    let in_engine = e.path.iter().any(|p| p.starts_with("Engine"));
     let has = |s: &[&str]| s.iter().any(|p| k.contains(p));
     if under("HingedBody")
         || under("MountedBody")
@@ -65,7 +67,7 @@ pub fn family(e: &Entry) -> &'static str {
         "differentials"
     } else if has(&["Brake", "Handbrake"]) {
         "brakes"
-    } else if under("Engine")
+    } else if in_engine
         || has(&[
             "Tq",
             "VE0",
@@ -185,4 +187,9 @@ pub fn overrides(car: &Car) -> usize {
         }
     }
     serde_json::to_value(car).map_or(0, |v| walk(&v))
+}
+
+/// The derived views the car holds (fields recomputed on import, kept out of the namespace's holes).
+pub fn derived(car: &Car) -> usize {
+    car.provenance.values().filter(|s| matches!(s, rbr_car_spec::car::Source::Derived(_))).count()
 }

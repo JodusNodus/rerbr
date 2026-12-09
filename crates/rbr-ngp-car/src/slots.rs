@@ -7,6 +7,7 @@
 //! blocks and the setup's.
 
 use rbr_car_spec::car::{Car, Layered};
+use rbr_car_spec::parts::SuspensionKind;
 use rbr_car_spec::Downforce;
 
 /// What a file of the pack is, by its name.
@@ -76,6 +77,8 @@ pub enum Conv {
     Position,
     /// A loss in percent to an efficiency: `1 - x / 100`.
     Efficiency,
+    /// A percentage to a fraction: `x / 100`.
+    Percent,
 }
 
 impl Conv {
@@ -86,6 +89,7 @@ impl Conv {
             Conv::Inertia => vec![1.0 / v[1], 1.0 / v[0], 1.0 / v[2]],
             Conv::Position => vec![-v[1], v[0], v[2]],
             Conv::Efficiency => vec![1.0 - v[0] / 100.0],
+            Conv::Percent => vec![v[0] / 100.0],
         }
     }
 
@@ -96,6 +100,7 @@ impl Conv {
             Conv::Inertia => vec![1.0 / v[1], 1.0 / v[0], 1.0 / v[2]],
             Conv::Position => vec![v[1], -v[0], v[2]],
             Conv::Efficiency => vec![(1.0 - v[0]) * 100.0],
+            Conv::Percent => vec![v[0] * 100.0],
         }
     }
 }
@@ -133,6 +138,22 @@ pub enum Bind {
     BumpStop(usize),
     FastRebound(usize),
     FastReboundThreshold(usize),
+    LowerPivot(usize),
+    LowerAxis(usize),
+    LowerLength(usize),
+    RackEnd(usize),
+    RackAxis(usize),
+    TieRod(usize),
+    TopMount(usize, usize),
+    TopChoice(usize),
+    Platform(usize),
+    Inclination(usize),
+    DiffPreload(usize),
+    LockPower(usize),
+    LockCoast(usize),
+    EngageTime,
+    DisengageTime,
+    ShiftLatency,
 }
 
 /// A core value as a slot holds it: a number, a vector, or one with per-surface overrides.
@@ -166,6 +187,13 @@ impl Bind {
                 | BumpStop(_)
                 | FastRebound(_)
                 | FastReboundThreshold(_)
+                | TieRod(_)
+                | TopChoice(_)
+                | Platform(_)
+                | Inclination(_)
+                | DiffPreload(_)
+                | LockPower(_)
+                | LockCoast(_)
         )
     }
 
@@ -203,6 +231,22 @@ impl Bind {
             BumpStop(a) => l(&car.axles[a].bump_stop_rate),
             FastRebound(a) => l(&car.axles[a].fast_rebound_damping),
             FastReboundThreshold(a) => l(&car.axles[a].fast_rebound_threshold),
+            LowerPivot(w) => car.suspension[w].lower_arm_pivot.map(|v| Val::V(v.to_vec())),
+            LowerAxis(w) => car.suspension[w].lower_arm_axis.map(|v| Val::V(v.to_vec())),
+            LowerLength(w) => car.suspension[w].lower_arm_length.map(Val::N),
+            RackEnd(w) => car.suspension[w].rack_end.map(|v| Val::V(v.to_vec())),
+            RackAxis(w) => car.suspension[w].rack_axis.map(|v| Val::V(v.to_vec())),
+            TieRod(w) => l(&car.suspension[w].tie_rod_length),
+            TopMount(w, k) => car.suspension[w].top_mounts.get(k).map(|v| Val::V(v.to_vec())),
+            TopChoice(w) => l(&car.suspension[w].top_mount_choice),
+            Platform(w) => l(&car.suspension[w].platform_height),
+            Inclination(w) => l(&car.suspension[w].axle_inclination),
+            DiffPreload(g) => l(&car.driveline.diffs.get(g).preload_torque),
+            LockPower(g) => l(&car.driveline.diffs.get(g).lock_power),
+            LockCoast(g) => l(&car.driveline.diffs.get(g).lock_coast),
+            EngageTime => car.driveline.gear_engage_time.map(Val::N),
+            DisengageTime => car.driveline.gear_disengage_time.map(Val::N),
+            ShiftLatency => car.driveline.shift_latency.map(Val::N),
         }
     }
 
@@ -255,6 +299,29 @@ impl Bind {
             BumpStop(a) => car.axles[a].bump_stop_rate = l(v),
             FastRebound(a) => car.axles[a].fast_rebound_damping = l(v),
             FastReboundThreshold(a) => car.axles[a].fast_rebound_threshold = l(v),
+            LowerPivot(w) => {
+                car.suspension[w].kind = Some(SuspensionKind::Strut);
+                car.suspension[w].lower_arm_pivot = Some(v3(&v));
+            }
+            LowerAxis(w) => car.suspension[w].lower_arm_axis = Some(v3(&v)),
+            LowerLength(w) => car.suspension[w].lower_arm_length = Some(n(&v)),
+            RackEnd(w) => car.suspension[w].rack_end = Some(v3(&v)),
+            RackAxis(w) => car.suspension[w].rack_axis = Some(v3(&v)),
+            TieRod(w) => car.suspension[w].tie_rod_length = l(v),
+            TopMount(w, k) => {
+                let mounts = &mut car.suspension[w].top_mounts;
+                debug_assert_eq!(mounts.len(), k, "top mounts are claimed in order");
+                mounts.push(v3(&v));
+            }
+            TopChoice(w) => car.suspension[w].top_mount_choice = l(v),
+            Platform(w) => car.suspension[w].platform_height = l(v),
+            Inclination(w) => car.suspension[w].axle_inclination = l(v),
+            DiffPreload(g) => car.driveline.diffs.get_mut(g).preload_torque = l(v),
+            LockPower(g) => car.driveline.diffs.get_mut(g).lock_power = l(v),
+            LockCoast(g) => car.driveline.diffs.get_mut(g).lock_coast = l(v),
+            EngageTime => car.driveline.gear_engage_time = Some(n(&v)),
+            DisengageTime => car.driveline.gear_disengage_time = Some(n(&v)),
+            ShiftLatency => car.driveline.shift_latency = Some(n(&v)),
         }
     }
 }
@@ -272,6 +339,8 @@ pub struct Slot {
 /// The wheel names: the brake keys' `LR`/`RR` and the wheel blocks' and setups' `LB`/`RB`.
 const BRAKE_WHEEL: [&str; 4] = ["LF", "RF", "LR", "RR"];
 const BLOCK_WHEEL: [&str; 4] = ["LF", "RF", "LB", "RB"];
+/// The top mount positions a wheel's options list (`vecTopMount00` to `07`).
+const TOP_MOUNTS: usize = 8;
 const AXLE: [&str; 2] = ["Front", "Rear"];
 
 const BODY: &[&str] = &["CAR_ROOT"];
@@ -412,5 +481,128 @@ pub fn slots() -> Vec<Slot> {
             vec![site(Setup, SETUP_DRIVE, &format!("HighSpeedBreakRebound{name}_NGP"))],
         );
     }
+    for w in 0..4 {
+        let (b, k) = (BRAKE_WHEEL[w], BLOCK_WHEEL[w]);
+        let wheel = ["Wheel", &format!("CAR_WHEEL_{k}")];
+        let options = [format!("WheelOptions{k}")];
+        let both = |key: &str| vec![site(Surface, &wheel, key), site(Options, &[options[0].as_str()], key)];
+        for (what, bind, conv, key) in [
+            ("lower_pivot", LowerPivot(w), Conv::Position, "vecJointMount_VF"),
+            ("lower_axis", LowerAxis(w), Conv::Position, "vecJointAxis_VF"),
+            ("lower_length", LowerLength(w), Conv::Id, "WishboneLength"),
+            ("rack_end", RackEnd(w), Conv::Position, "vecSteeringMount_VF"),
+        ] {
+            add(format!("susp.{what}.{b}"), bind, conv, both(key));
+        }
+        add(
+            format!("susp.rack_axis.{b}"),
+            RackAxis(w),
+            Conv::Position,
+            vec![site(Surface, &wheel, "vecSteeringAxis_VF")],
+        );
+        for k_mount in 0..TOP_MOUNTS {
+            add(
+                format!("susp.top_mount{k_mount}.{b}"),
+                TopMount(w, k_mount),
+                Conv::Position,
+                vec![site(Options, &[options[0].as_str()], &format!("vecTopMount{k_mount:02}"))],
+            );
+        }
+        let setup = ["CarSetup", &format!("Wheel{k}")];
+        for (what, bind, key) in [
+            ("tie_rod", TieRod(w), "SteeringRodLength"),
+            ("top_choice", TopChoice(w), "TopMountSlot"),
+            ("platform", Platform(w), "StrutPlatformHeight"),
+            ("inclination", Inclination(w), "WheelAxisInclination"),
+        ] {
+            add(format!("susp.{what}.{b}"), bind, Conv::Id, vec![site(Setup, &setup, key)]);
+        }
+    }
+    for (g, name) in ["Center", "Front", "Rear"].into_iter().enumerate() {
+        add(
+            format!("diff.preload.{g}"),
+            DiffPreload(g),
+            Conv::Id,
+            vec![site(Setup, SETUP_DRIVE, &format!("{name}DiffMaxTorque"))],
+        );
+        let vcu = ["CarSetup", "VehicleControlUnit"];
+        add(
+            format!("diff.lock_power.{g}"),
+            LockPower(g),
+            Conv::Id,
+            vec![site(Setup, &vcu, &format!("{name}DiffThrottle_00"))],
+        );
+        add(
+            format!("diff.lock_coast.{g}"),
+            LockCoast(g),
+            Conv::Id,
+            vec![site(Setup, &vcu, &format!("{name}DiffBrake_00"))],
+        );
+    }
+    for (id, bind, key) in [
+        ("gear.engage", EngageTime, "GearActuatorEngageTime_NGP"),
+        ("gear.disengage", DisengageTime, "GearActuatorDisengageTime_NGP"),
+        ("gear.latency", ShiftLatency, "ShiftLatency_NGP"),
+    ] {
+        add(id.into(), bind, Conv::Id, vec![site(Common, &["Drive"], key)]);
+    }
     out
+}
+
+/// An options key as a range: its stem and which end it is (`SpringStiffnessMin` -> `SpringStiffness`, `min`;
+/// `CenterDiffMapLockPctMax_NGP` -> `CenterDiffMapLockPct`, `max`).
+pub fn param_split(key: &str) -> Option<(&str, &'static str)> {
+    let key = key.strip_suffix("_NGP").unwrap_or(key);
+    [("Min", "min"), ("Max", "max"), ("Step", "step")]
+        .into_iter()
+        .find_map(|(suffix, part)| key.strip_suffix(suffix).filter(|s| !s.is_empty()).map(|s| (s, part)))
+}
+
+/// The core field a range adjusts, with the conversion of its numbers: a path in the car, else `ngp:<group>.<stem>`.
+pub fn param_field(group: &str, stem: &str) -> (String, Conv) {
+    let wheel = |prefix: &str| group.strip_prefix(prefix).and_then(|k| BLOCK_WHEEL.iter().position(|b| *b == k));
+    let corner = |w: usize| BRAKE_WHEEL[w];
+    let field = if let Some(w) = wheel("SpringDamperOptions") {
+        match stem {
+            "SpringStiffness" => Some(format!("corners.{}.spring_rate", corner(w))),
+            "DampBump" => Some(format!("corners.{}.bump_damping", corner(w))),
+            "DampRebound" => Some(format!("corners.{}.rebound_damping", corner(w))),
+            "DampBumpHiSpeed" => Some(format!("corners.{}.fast_bump_damping", corner(w))),
+            "DampSpeedBrake" => Some(format!("corners.{}.fast_bump_threshold", corner(w))),
+            _ => None,
+        }
+    } else if let Some(w) = wheel("WheelOptions") {
+        match stem {
+            "WheelAxisIncl" => Some(format!("suspension.{}.axle_inclination", corner(w))),
+            "PlatformHeight" => Some(format!("suspension.{}.platform_height", corner(w))),
+            "SteeringRod" => Some(format!("suspension.{}.tie_rod_length", corner(w))),
+            _ => None,
+        }
+    } else {
+        let diff = |d: &str| {
+            if d.starts_with("Center") {
+                "centre"
+            } else if d.starts_with("Front") {
+                "front"
+            } else {
+                "rear"
+            }
+        };
+        match (group, stem) {
+            ("CarOptions", "FrontRollBarStiffness") => Some("axles.front.anti_roll_bar".into()),
+            ("CarOptions", "RearRollBarStiffness") => Some("axles.rear.anti_roll_bar".into()),
+            ("CarOptions", "MaxSteeringLockRange") => Some("steering.road_wheel_lock_rad".into()),
+            ("DriveOptions", "FrontBrakePressure") => Some("brakes.max_pressure.front".into()),
+            ("DriveOptions", "RearBrakePressure") => Some("brakes.max_pressure.rear".into()),
+            ("DriveOptions", s) if s.ends_with("DiffTorque") => {
+                Some(format!("driveline.diffs.{}.preload_torque", diff(s)))
+            }
+            ("DriveOptions", s) if s.ends_with("DiffMapLockPct") => {
+                Some(format!("driveline.diffs.{}.lock_power", diff(s)))
+            }
+            _ => None,
+        }
+    };
+    let conv = if stem.ends_with("MapLockPct") { Conv::Percent } else { Conv::Id };
+    (field.unwrap_or_else(|| format!("ngp:{group}.{stem}")), conv)
 }

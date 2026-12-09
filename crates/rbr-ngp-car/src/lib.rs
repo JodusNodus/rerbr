@@ -182,17 +182,20 @@ impl Files<'_> {
 type Claim = (Val, Vec<usize>, Vec<Hit>);
 
 fn claim(slot: &Slot, files: &Files) -> Result<Option<Claim>, String> {
-    let n = match slot.conv {
+    claim_sites(&slot.sites, slot.conv, slot.bind.layered(), files)
+}
+
+fn claim_sites(sites: &[slots::Site], conv: Conv, layered: bool, files: &Files) -> Result<Option<Claim>, String> {
+    let n = match conv {
         Conv::Inertia | Conv::Position => 3,
         _ => 1,
     };
-    let mut hits: Vec<Hit> = slot.sites.iter().flat_map(|s| files.hits(s, n)).collect();
+    let mut hits: Vec<Hit> = sites.iter().flat_map(|s| files.hits(s, n)).collect();
     if hits.is_empty() {
         return Ok(None);
     }
     hits.sort_by_key(|h| file_rank(files.names[h.file]));
-    let core = |h: &Hit| slot.conv.forward(&h.values);
-    let layered = slot.bind.layered();
+    let core = |h: &Hit| conv.forward(&h.values);
     let base_hit = hits.iter().find(|h| h.role == Role::Common).unwrap_or(&hits[0]);
     let base = core(base_hit);
     if base.iter().any(|v| !v.is_finite()) {
@@ -223,7 +226,7 @@ fn claim(slot: &Slot, files: &Files) -> Result<Option<Claim>, String> {
     // The check that makes the claim safe: each claimed key, written back from the core, reads as it did.
     for &i in &claimed {
         let h = &hits[i];
-        let text = site_text(slot.conv, &val, h.surface).ok_or("no value on a surface")?;
+        let text = site_text(conv, &val, h.surface).ok_or("no value on a surface")?;
         if !same_reading(&text, &h.tokens) {
             return Err(format!("{} does not read back ({:?} -> {:?})", files.names[h.file], h.tokens, text));
         }
@@ -265,6 +268,12 @@ pub fn import(name: &str, pack: &[PackFile]) -> Result<Imported, String> {
         }
     };
     for slot in slots::slots() {
+        // The top mounts are claimed in order, each after the one before it.
+        if let slots::Bind::TopMount(w, k) = slot.bind {
+            if car.suspension[w].top_mounts.len() != k {
+                continue;
+            }
+        }
         match claim(&slot, &files) {
             Ok(None) => {}
             Ok(Some((val, claimed, hits))) => {
@@ -281,7 +290,9 @@ pub fn import(name: &str, pack: &[PackFile]) -> Result<Imported, String> {
         }
     }
     claim_torque(&files, &mut car, &mut holes, &mut report);
+    claim_params(&files, &mut car, &mut holes, &mut report);
     derive::fill(&files_view(&files), &mut car);
+    derive::fill_parts(&files_view(&files), &mut car);
     let mut ns = Namespace::default();
     for (f, file) in pack.iter().enumerate() {
         let mut text = files.texts[f].clone();
@@ -302,6 +313,47 @@ pub fn import(name: &str, pack: &[PackFile]) -> Result<Imported, String> {
 
 fn files_view<'a>(f: &'a Files) -> derive::View<'a> {
     derive::View { names: &f.names, texts: &f.texts, entries: &f.entries }
+}
+
+/// The setup parameters: each `<name>Min`, `<name>Max` and `<name>Step` of an options file's group is the range of one
+/// adjustable value (`setup`), named by the core field it adjusts or, where the core has none, `ngp:<group>.<name>`.
+fn claim_params(files: &Files, car: &mut Car, holes: &mut [Vec<(scan::Span, String)>], report: &mut Report) {
+    let mut found: BTreeMap<(String, String, &'static str), String> = BTreeMap::new();
+    for (f, name) in files.names.iter().enumerate() {
+        if file_role(name).map(|r| r.0) != Some(Role::Options) {
+            continue;
+        }
+        for e in &files.entries[f] {
+            let (Some(group), Some((stem, part))) = (e.path.last(), slots::param_split(&e.key)) else { continue };
+            found.insert((group.clone(), stem.to_owned(), part), e.key.clone());
+        }
+    }
+    for ((group, stem, part), key) in found {
+        let site = slots::Site { role: Role::Options, under: vec![group.clone()], key };
+        let (field, conv) = slots::param_field(&group, &stem);
+        let id = format!("setup:{group}.{stem}.{part}");
+        match claim_sites(&[site], conv, true, files) {
+            Ok(Some((Val::L(l), claimed, hits))) => {
+                let param = car.setup.entry(field).or_default();
+                match part {
+                    "min" => param.min = l,
+                    "max" => param.max = l,
+                    _ => param.step = l,
+                }
+                for (i, h) in hits.iter().enumerate() {
+                    if claimed.contains(&i) {
+                        if let Some(span) = files.entries[h.file][h.entry].value_span() {
+                            holes[h.file].push((span, id.clone()));
+                        }
+                    } else {
+                        report.kept.push((id.clone(), files.names[h.file].to_owned()));
+                    }
+                }
+            }
+            Ok(_) => {}
+            Err(why) => report.unclaimed.push((id, why)),
+        }
+    }
 }
 
 /// The torque curve: `Tq_NN_RPM_NGP` (rpm) and `Tq_NN_NGP` (a shape, the torque over the peak) in `common.lsp`, the peak
@@ -371,6 +423,21 @@ fn fill(car: &Car, slots: &BTreeMap<String, Slot>, id: &str, surface: Option<&st
     if id.starts_with("torque.") {
         let curve = car.engine.torque.as_ref().ok_or("no torque curve")?;
         return torque_text(curve, id).ok_or_else(|| format!("hole {id}"));
+    }
+    if let Some(rest) = id.strip_prefix("setup:") {
+        let (group_stem, part) = rest.rsplit_once('.').ok_or_else(|| format!("hole {id}"))?;
+        let (group, stem) = group_stem.split_once('.').ok_or_else(|| format!("hole {id}"))?;
+        let (field, conv) = slots::param_field(group, stem);
+        let param = car.setup.get(&field).ok_or_else(|| format!("hole {id}: the core has no {field}"))?;
+        let value = match part {
+            "min" => &param.min,
+            "max" => &param.max,
+            _ => &param.step,
+        };
+        let val = Val::L(value.clone());
+        return Ok(site_text(conv, &val, surface)
+            .ok_or_else(|| format!("hole {id}: no value on {surface:?}"))?
+            .join(" "));
     }
     let slot = slots.get(id).ok_or_else(|| format!("no field for hole {id}"))?;
     let val = slot.bind.get(car).ok_or_else(|| format!("hole {id}: the core has no value"))?;

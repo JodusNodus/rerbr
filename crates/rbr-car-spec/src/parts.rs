@@ -1,0 +1,127 @@
+//! The suspension geometry, the differentials and the setup parameters of a version 2 car (`notes/car-model.md`).
+//!
+//! Positions and directions are in the frame of [`crate::car::Car::cg`] (ISO 8855 axes, the source's origin), metres and
+//! radians. What a source holds as a plain number is a field here; what it holds as a fit or an encoding is a derived
+//! view (`Source::Derived` in the car's provenance) that models can read: [`RestPose`], [`Diff::kind`].
+use crate::car::Layered;
+use crate::Point;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// How a wheel is located.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SuspensionKind {
+    /// A strut (damper and spring) held at its top by the body and at its foot by a lower arm.
+    Strut,
+}
+
+/// One wheel's suspension geometry.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Suspension {
+    pub kind: Option<SuspensionKind>,
+    /// A point on the lower arm's pivot axis.
+    pub lower_arm_pivot: Option<Point>,
+    /// The lower arm's pivot axis, a unit direction.
+    pub lower_arm_axis: Option<Point>,
+    /// The lower arm's length from the pivot axis to the strut's foot, m.
+    pub lower_arm_length: Option<f64>,
+    /// The inner end of the tie rod on the steering rack (where it is with the rack centred).
+    pub rack_end: Option<Point>,
+    /// The direction the rack moves the rack end along.
+    pub rack_axis: Option<Point>,
+    /// The tie rod's length as the setup has it, m.
+    pub tie_rod_length: Layered,
+    /// The positions the strut's top mount can be put at (the camber adjustment), in the order of the setup's choice.
+    pub top_mounts: Vec<Point>,
+    /// Which of `top_mounts` the setup uses (an index, as a number).
+    pub top_mount_choice: Layered,
+    /// The height of the strut's platform as the setup has it, m.
+    pub platform_height: Layered,
+    /// The wheel axle's inclination in the car's cross plane as the setup has it, rad.
+    pub axle_inclination: Layered,
+    /// Derived view: the pose at the strut's rest travel with the default tarmac setup.
+    pub at_rest: Option<RestPose>,
+}
+
+/// A wheel's pose with the car at rest (the strut at its rest travel, steering centred, no damage), as the physics' own
+/// pose function leaves it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RestPose {
+    /// The wheel centre.
+    pub wheel_centre: Point,
+    /// The tyre's contact point: the wheel centre one tyre radius straight down.
+    pub contact: Point,
+    /// The wheel's spin axis, a unit vector pointing out of the car.
+    pub spin_axis: Point,
+    /// The strut's direction from its foot to its top mount, a unit vector.
+    pub strut_axis: Point,
+    /// Positive with the wheel's top leaning out of the car, rad.
+    pub camber: f64,
+    /// Positive with the wheel's front turned in, rad.
+    pub toe: f64,
+}
+
+/// What a differential does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DiffKind {
+    /// Splits the torque evenly, locks nothing.
+    Open,
+    /// Both sides turn together.
+    Locked,
+    /// Locks in proportion to the torque it carries (a bias ratio from its lock values).
+    TorqueBiasing,
+    /// Locks in proportion to the speed difference of its sides.
+    Viscous,
+    /// Its lock follows the control unit's maps (throttle, brake and speed), as the base game's.
+    Mapped,
+}
+
+/// One differential.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Diff {
+    /// Derived view.
+    pub kind: Option<DiffKind>,
+    /// The torque below which it stays locked (its preload), N·m, as the setup has it.
+    pub preload_torque: Layered,
+    /// Its lock under power, 0 to 1, as the setup has it.
+    pub lock_power: Layered,
+    /// Its lock under braking (coast), 0 to 1, as the setup has it.
+    pub lock_coast: Layered,
+}
+
+/// The differentials: between the axles, and across each axle.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Diffs {
+    pub centre: Diff,
+    pub front: Diff,
+    pub rear: Diff,
+}
+
+impl Diffs {
+    /// By index: 0 the centre, 1 the front, 2 the rear.
+    pub fn get(&self, i: usize) -> &Diff {
+        [&self.centre, &self.front, &self.rear][i]
+    }
+
+    pub fn get_mut(&mut self, i: usize) -> &mut Diff {
+        [&mut self.centre, &mut self.front, &mut self.rear].into_iter().nth(i).expect("a diff index is 0 to 2")
+    }
+}
+
+/// One adjustable value of the garage: the field of the car it adjusts and its range (per surface).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SetupParam {
+    pub min: Layered,
+    pub max: Layered,
+    pub step: Layered,
+}
+
+/// The setup parameters by the field they adjust: a path in the car (`corners.LF.spring_rate`), or `<namespace>:<key>`
+/// where the field is not in the core yet. The unit is the field's.
+pub type SetupParams = BTreeMap<String, SetupParam>;

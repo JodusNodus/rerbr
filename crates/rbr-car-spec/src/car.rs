@@ -15,6 +15,7 @@
 //! A **namespace** ([`Namespace`]) holds what a core field cannot: a simulator's own files, verbatim, with a hole
 //! (`{{field}}`) where the core owns a value. Core plus namespace write that simulator's car back exactly; the core alone
 //! is what every other model reads.
+use crate::parts::{Diffs, SetupParams, Suspension};
 use crate::{Downforce, Layout, Point};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -175,6 +176,17 @@ pub struct Driveline {
     pub reverse_ratio: Option<f64>,
     /// The final drive's ratio, the drop gear's included.
     pub final_drive: Option<f64>,
+    /// The share of the engine's torque the rear axle gets at the centre coupling, 0 to 1: a derived view, set for the
+    /// all-wheel drives that split by a fixed share.
+    pub rear_torque_split: Option<f64>,
+    /// The centre, front and rear differentials.
+    #[serde(default)]
+    pub diffs: Diffs,
+    /// How long the gear actuator takes to engage and to disengage a gear, s.
+    pub gear_engage_time: Option<f64>,
+    pub gear_disengage_time: Option<f64>,
+    /// The delay between a shift request and the actuator starting, s.
+    pub shift_latency: Option<f64>,
 }
 
 /// One wheel's brake.
@@ -277,6 +289,12 @@ pub struct Car {
     pub corners: [Corner; 4],
     /// `[front, rear]`.
     pub axles: [AxleSetup; 2],
+    /// The suspension geometry, `[left front, right front, left rear, right rear]`.
+    #[serde(default)]
+    pub suspension: [Suspension; 4],
+    /// The garage's adjustable values.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub setup: SetupParams,
     /// By simulator name (`ngp`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub namespaces: BTreeMap<String, Namespace>,

@@ -15,20 +15,22 @@ fn run() -> Result<(), String> {
         Some("coverage") if args.len() > 1 => {
             let mut all = coverage::Coverage::default();
             let mut families = std::collections::BTreeMap::<&str, coverage::Count>::new();
-            println!("{:<44} {:>6} {:>6} {:>6} {:>5} {:>5}", "pack", "core", "ns", "core %", "over", "kept");
-            let (mut over, mut kept) = (0, 0);
+            println!("{:<44} {:>6} {:>6} {:>6} {:>7}", "pack", "core", "ns", "core %", "derived");
+            let (mut over, mut kept, mut views) = (0, 0, 0);
             for p in &args[1..] {
                 let done = import(&name(Path::new(p)), &read_dir(Path::new(p))?)?;
                 let (o, k) = (coverage::overrides(&done.car), done.report.kept.len());
                 (over, kept) = (over + o, kept + k);
+                views += coverage::derived(&done.car);
                 let c = coverage::of(&done.car);
                 let t = c.total();
                 println!(
-                    "{:<44} {:>6} {:>6} {:>5.1}%",
+                    "{:<44} {:>6} {:>6} {:>5.1}% {:>7}",
                     name(Path::new(p)),
                     t.core,
                     t.namespace,
-                    100.0 * t.core as f64 / t.total().max(1) as f64
+                    100.0 * t.core as f64 / t.total().max(1) as f64,
+                    coverage::derived(&done.car)
                 );
                 for (k, v) in &c.by_file {
                     let a = all.by_file.entry(k).or_default();
@@ -39,7 +41,7 @@ fn run() -> Result<(), String> {
                     (a.core, a.namespace) = (a.core + v.core, a.namespace + v.namespace);
                 }
             }
-            println!("\nall packs: {over} per-surface overrides held by the core, {kept} claimable keys kept verbatim (a surface differing where the field is not layered)");
+            println!("\nall packs: {views} derived views; {over} per-surface overrides held by the core, {kept} claimable keys kept verbatim (a surface differing where the field is not layered)");
             println!("\nall packs, by file");
             for (k, v) in &all.by_file {
                 println!("{k:<24} core {:>6}  namespace {:>7}", v.core, v.namespace);
