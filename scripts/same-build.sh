@@ -88,7 +88,15 @@ for name in drive2 ap-awd-wet; do
             echo "$name $kind SAME"
         else
             echo "$name $kind DIFFERENT"
-            cmp "$a" "$b" | sed 's/^/    /'
+            if [ $kind = pic ]; then
+                # The first picture that differs and its fields that differ.
+                paste -d '\n' "$a" "$b" | awk 'NR % 2 { a = $0; next } a != $0 {
+                    n = split(a, x, " "); split($0, y, " "); s = ""
+                    for (i = 1; i <= n; i++) if (x[i] != y[i]) { sub(/=.*/, "", x[i]); s = s " " x[i] }
+                    print "    picture " NR / 2 ":" s; exit }'
+            else
+                cmp "$a" "$b" | sed "s|$out/||g; s/^/    /"
+            fi
             fail=1
         fi
     done
