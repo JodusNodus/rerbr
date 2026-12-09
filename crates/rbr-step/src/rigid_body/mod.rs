@@ -22,7 +22,7 @@ mod window;
 use crate::engine_driveline::SIGNALS;
 use crate::entities::{EntityWalk, COPY16_WALK, STATE_EMIT};
 pub(crate) use contact::contact_vote_direct;
-use contact::{big_a, big_b, e43vf70, vf81x};
+use contact::{big_a, e43vf70, vf81x};
 pub(crate) use force_pass::e43vf64_at;
 use force_pass::{e43vf64, mounted_vf128, response_run};
 use pose::e43vf6c;
@@ -32,7 +32,7 @@ pub(crate) use slots::{accumulate_direct, e43vf138, impulse_run};
 use slots::{
     clamp_velocity_along, damping_emit, e43vf74, e43vfa0, fold_rows, inverse_mass, new_def, quat_diff_rows,
     quat_plus_rows, quat_rows_b8, quat_transform_rows, ring_append, scale_add_rows, state_ctor, step76, step77,
-    transform_rows, transform_rows3, vf20_jump, vf24x, vf85,
+    transform_rows, transform_rows3, vf20_jump, vf85,
 };
 use window::{
     advance_rest, back_step, e43vf158, e43vf90, e43vf94, scratch_reset_after_entity, vf16_helper, vf17x, window_start,
@@ -80,7 +80,6 @@ pub const VF16_HELPER: u32 = 0x52b6d0;
 pub const STATE_CTOR: u32 = 0x52d280;
 pub const VF17X: u32 = 0x529a50;
 pub const E43VF74: u32 = 0x529ea0;
-pub const VF24X: u32 = 0x52b740;
 pub const VF_DX: u32 = 0x52cfd0;
 pub const VF_EX: u32 = 0x52d110;
 pub const E43VFAC: u32 = 0x52ad40;
@@ -94,7 +93,6 @@ pub const VF81X: u32 = 0x52c510;
 pub const BIG_A: u32 = 0x52b9f0;
 pub const VFC8: u32 = 0x52c8f0;
 pub const E43VF70: u32 = 0x529340;
-pub const BIG_B: u32 = 0x52c220;
 pub const E43VF64: u32 = 0x52cb20;
 pub const E43VF6C: u32 = 0x52cc30;
 pub const E46_IMPULSE640: u32 = 0x529640;
@@ -139,7 +137,7 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("rigid-body", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 46] = [
+pub static BINDINGS: [Binding; 44] = [
     bind(NEW_DEF, "CSolid::NewDef", new_def),
     bind(E46_IMPULSE640, "E46Impulse::Impulse640", clamp_velocity_along),
     bind(E43VF13C, "CSolid::E43Vf13C", inverse_mass),
@@ -156,7 +154,6 @@ pub static BINDINGS: [Binding; 46] = [
     bind(STATE_CTOR, "E47SolidState::ctor", state_ctor),
     bind(VF17X, "E47SolidState::Vf17x", vf17x),
     bind(E43VF74, "CSolid::E43Vf74", e43vf74),
-    bind(VF24X, "CSolid::Vf24x", vf24x),
     bind(E43VFAC, "CSolid::E43VfAC", transform_rows),
     bind(E43VFB0, "CSolid::E43VfB0", transform_rows3),
     bind(E43VFA4, "CSolid::E43VfA4", quat_plus_rows),
@@ -177,7 +174,6 @@ pub static BINDINGS: [Binding; 46] = [
     bind(0x52ac80, "CSolid::E43Vf9C", scale_add_rows),
     bind(VF81X, "CSolid::Vf81x", vf81x),
     bind(BIG_A, "CSolid::BigA", big_a),
-    bind(BIG_B, "CSolid::BigB", big_b),
     bind(E43VF6C, "CSolid::E43Vf6C", e43vf6c),
     bind(E43VF70, "CSolid::E43Vf70", e43vf70),
     bind(E43VF64, "CSolid::E43Vf64", e43vf64),

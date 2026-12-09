@@ -1,9 +1,8 @@
-//! The contacts: the vote and `BigA` (`rbr_physics::rigid_body::{vote, contact}`), and the contact list step `BigB` and
-//! the force accumulate.
+//! The contacts: the vote and `BigA` (`rbr_physics::rigid_body::{vote, contact}`), and the force accumulate. The
+//! contact list step (`BigB`) runs in the force pass (`force_pass`).
 
 use rbr_physics::mem::Mem;
 use rbr_physics::rigid_body::contact::{ContactHost, Impulse, SampleHook};
-use rbr_physics::rigid_body::contact_list::{contact_list_step, Event, ListHost, Record};
 use rbr_physics::rigid_body::force::accumulate_force;
 use rbr_physics::rigid_body::host::{BodyCalls, HostUnavailable};
 use rbr_physics::rigid_body::layout::{self, Vec4};
@@ -12,10 +11,7 @@ use rbr_physics::rigid_body::vote::ContactVoteHost;
 
 use super::force_pass::{s30_at, SLOT_RESPONSE};
 use super::slots::{flush_gate, Flush};
-use super::{
-    held_solids, on_solids, unavailable, with_solids, COLLECT_OBJECT, RETIRE_A, SAMPLE, SCRATCH_BELOW_ESP, SIGNALS,
-    SLOT_SAMPLE_HOOK, WALKER,
-};
+use super::{held_solids, on_solids, unavailable, with_solids, SAMPLE, SLOT_SAMPLE_HOOK, WALKER};
 use crate::entities::Op;
 use crate::timekeeper::layout::APP;
 use crate::{aligned_frame, Ctx, Decline, Host, Regs, Return};
@@ -145,94 +141,6 @@ pub(crate) fn big_a_at(host: &dyn Host, mem: &mut Mem, esp: u32, this: u32, args
     let range = f32::from_bits(range);
     with_solids(host, mem, |s| layout::contact_worker(s, this, out, contact, range, &mut calls))
         .expect("the host answers every call")
-}
-
-/// The calls the contact list step makes outside the body (`BodyCalls`, `ListHost`), as the original makes them. The
-/// body is not changed by the step, so the calls read it in memory. The list and the other temps are in scratch memory
-/// below the call.
-struct ListCalls<'a> {
-    mem: Mem,
-    host: &'a dyn Host,
-    this: u32,
-    scratch: u32,
-}
-
-impl BodyCalls for ListCalls<'_> {
-    fn response(&mut self, point: Vec4) -> Vec4 {
-        let (at, out) = (self.scratch + 0x50, self.scratch + 0x40);
-        point.store(&mut self.mem, at);
-        let slot80 = self.mem.u32(self.mem.u32(self.this) + 4 * 80);
-        self.host.call(slot80, self.this, &[at, out]);
-        Vec4::load(&self.mem, out)
-    }
-
-    fn transform(&mut self, src: Vec4) -> Vec4 {
-        let (a, c) = (self.scratch + 0x60, self.scratch + 0x70);
-        src.store(&mut self.mem, a);
-        let slot12 = self.mem.u32(self.mem.u32(self.this) + 4 * 12);
-        self.host.call(slot12, self.this, &[]);
-        crate::entities::op(self.host, 0, self.mem.u32(WALKER), Op::Mb560 { a, b: self.this, c });
-        Vec4::load(&self.mem, c)
-    }
-}
-
-impl ListHost for ListCalls<'_> {
-    fn collect(&mut self) -> Result<Option<Vec<Record>>, HostUnavailable> {
-        let (list, count) = (self.scratch + 0xe0, self.scratch + 0xe4);
-        let object = self.mem.u32(COLLECT_OBJECT);
-        // `E36Collect`'s port, counted as its run.
-        let esp = crate::enter(self.host, &mut self.mem, 0, &[self.this, list, count]);
-        let found = crate::collision::collect_at(self.host, &mut self.mem, esp, object, self.this, list, count);
-        if found == 0 {
-            return Ok(None);
-        }
-        let records = layout::contact_records(&self.mem, self.mem.u32(list), self.mem.u32(count));
-        Ok(Some(records))
-    }
-
-    fn retire(&mut self) -> Result<(), HostUnavailable> {
-        self.host.call(RETIRE_A, self.this, &[]);
-        Ok(())
-    }
-
-    fn apply_force(&mut self, force: Vec4) -> Result<(), HostUnavailable> {
-        self.apply(28, force, 0x80);
-        Ok(())
-    }
-
-    fn apply_torque(&mut self, torque: Vec4) -> Result<(), HostUnavailable> {
-        self.apply(29, torque, 0x90);
-        Ok(())
-    }
-
-    fn emit(&mut self, event: &Event) -> Result<(), HostUnavailable> {
-        let at = self.scratch + 0xa0;
-        layout::store_event(&mut self.mem, at, event);
-        let signal = self.mem.u32(SIGNALS) + 0xadc8;
-        // BigB's call (0x52c500) of the emit, which NGP retargets (to 0x100edbf0)
-        let target = crate::ngp::Call::BodyEvent.address();
-        self.host.call(target, signal, &[at]);
-        Ok(())
-    }
-}
-
-impl ListCalls<'_> {
-    /// The body's slot `slot` with the vector at scratch `at` (the applies: the accumulator's, and the flush's).
-    fn apply(&mut self, slot: u32, v: Vec4, at: u32) {
-        let at = self.scratch + at;
-        v.store(&mut self.mem, at);
-        let target = self.mem.u32(self.mem.u32(self.this) + 4 * slot);
-        self.host.call(target, self.this, &[at]);
-    }
-}
-
-/// thiscall, no stack arguments: the contact list step (`CSolid::BigB`). The list comes from `E36Collect` (collision's
-/// binding, when it is bound); the step's calls on the body go through the original.
-pub(super) fn big_b(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let body = on_solids(ctx, |s| s.body(r.ecx));
-    let mut calls = ListCalls { mem: ctx.mem.clone(), host: ctx.host, this: r.ecx, scratch: r.esp - SCRATCH_BELOW_ESP };
-    contact_list_step(&body, &mut calls).map_err(unavailable)?;
-    Ok(Return::void(0, 0))
 }
 
 /// thiscall `(pp)`: the force accumulate (`CSolid::E43Vf70`, slot 28), then the flush under `E43Vf74`'s gate. eax is the

@@ -30,7 +30,7 @@ pub(crate) use contacts::{body_vf_d8, body_vf_e8, body_vf_f4};
 use edge::edge_edge;
 use queries::{
     collect, face_query, grid_add_edge, grid_ops_m6610, grid_ray, grid_sync, mesh_copy_bounds, mesh_is_active,
-    ray_clear, seg_test, segment_test, system_vf00,
+    ray_clear, segment_test, system_vf00,
 };
 pub(crate) use queries::{
     collect_at, copy_grid_at, face_query_at, mesh_ray_query_in, ray_clear_at, ray_seeds_at, sample_a_at, sample_b_at,
@@ -58,14 +58,13 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("collision", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 52] = [
+pub static BINDINGS: [Binding; 51] = [
     bind(0x4f3950, "E36Collect", collect),
     bind(0x4faeb0, "CBodyLink::MoveToCell (ours)", move_to_cell),
     bind(0x4f6740, "E38RayClear", ray_clear),
     bind(0x4f7090, "CColGrid::SyncGrid", grid_sync),
     bind(0x4fd760, "M_D760X", grid_ray),
     bind(0x4fe810, "CCollisionSystem::Vf00", system_vf00),
-    bind(0x4ff170, "E39_SegTest170", seg_test),
     bind(0x4ff070, "E39_SegTest70", segment_test),
     bind(0x4febc0, "E38Ops::M_EBC0", face_query),
     bind(0x4e4960, "CBrakeWallManager::RaycastEntry", raycast_entry),

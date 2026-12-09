@@ -406,51 +406,55 @@ the sources.
 | wheel | 0x0053dd30 | E51Wheel::M3DD30 | vtable | 3003656 | 22 |
 | wheel | 0x0053f230 | CWheel::Vf28 | vtable | 0 | 0 |
 
-## A1. Dead: safe to delete (static = none, entered = 0)
+## A1. Dead (static = none, entered = 0)
 
-No textual route in the sources and no exe vtable slot holds the address
-(checked against the 1.02 exe over the 19 known vtables inside each table's
-called range); no repo test enters them. The note says why each is cold.
+No textual route in the sources, no repo test enters them, and none of the
+19 known vtables holds the address. A scan of the whole 1.02 exe for each
+address as a data word (2026-12-09) splits the list: an address the exe
+holds nowhere has no route left, an address in an exe table keeps its
+binding (a slot read from the image can still reach it).
+
+Deleted (the exe holds the address nowhere):
+
+- `E39_SegTest170` (0x4ff170): the mesh ray goes direct
+  (`wheel/step.rs`, `rbr_physics::collision::mesh::seg_test`).
+- `CEntity::E43_Walk1F0` (0x51a1f0): detection `visit()` uses `walk_at`
+  direct (`detection.rs`, `walks.rs`).
+- `E43PairWalk::W*` (15: 0x51a9d0-0x51b3c0, not WB410): the pair walk runs
+  its child walks itself (`PairWalk::walk`).
+- `CPlainUnaryFunction::Vf04x` (0x51a120): the pre-order walk runs the
+  functor itself (`apply_functor`, `walks.rs`). The exe holds it in the
+  functor's vtable (0x73cbe8 + 4), which only that walk reads.
+- `CSolid::Vf24x` (0x52b740): `CSolid+0x24` is `Ret`; the S24 slot only
+  ever yields the car binding or `Ret`.
+- `CSolid::BigB` (0x52c220): no caller; the force pass runs its own
+  contact list step.
+
+To delete, the exe holds the address nowhere (car side):
 
 - `CCar::Fwd6DB0/Fwd6DD0/Fwd43C0` (0x4e6600/10/20): the wheel step runs them
   direct on the held drive (`wheel/step.rs`, `on_held_car`).
-- `CBody::CState::Unk44` (0x4e33e0): `reset_state_at` runs it direct
-  (`collision/bodies.rs`, `rigid_body/mod.rs`).
-- `E39_SegTest170` (0x4ff170): the mesh ray goes direct
-  (`wheel/step.rs`, `rbr_physics::collision::mesh::seg_test`).
 - `E43EngineSim::Sim80D0` (0x5180d0): the port resets the table entry
   direct (`engine_sim.rs`, `ran_direct`).
 - `E43EngineSim::Sim8CF0` (0x518cf0): the exhaust path; the engine never
   dies on the runs and no source calls it.
-- `CEntityOldFrame::Vf04/08/0C/10` (0x5196d0/20/70/c0): the retired frame
-  class; no vtable holds them and only the `sp == 0` fallback could call
-  them (`walks.rs`), which cannot happen (sp derives from the game stack).
-- `CPlainUnaryFunction::Vf04x` (0x51a120): the functor runs direct
-  (`apply_functor`, `walks.rs`); the binding is only for `sp == 0`.
-- `CEntity::E43_Walk1F0` (0x51a1f0): detection `visit()` uses `walk_at`
-  direct (`detection.rs`, `walks.rs`).
-- `E43PairWalk::W*` (15: 0x51a9d0-0x51b3c0 except WB410): `walk_at` runs
-  them direct (`ran_direct`); the walker table (`walker_address`) only feeds
-  the `sp == 0` fallback.
-- `CSolid::Vf24x` (0x52b740): no exe vtable holds it (`CSolid+0x24` is
-  `Ret`); the S24 slot only ever yields the car binding or `Ret`.
-- `CSolid::NewDef` (0x52b8b0): the boot builds definitions via the layout
-  port (`rigid_body/layout/solid_ctor.rs`).
-- `CSolid::BigB` (0x52c220): no caller; the force pass does its own
-  (flag-8 bodies never occur on the runs).
-- `E45_M46A0` (0x5246a0): the port returns the best hit as a value
-  (`sweep_edges_of`, `physics_core/layout/detect_calls.rs`).
 - tyre `CScratch::RelaxCount` (0x5358c0): the wheel step runs it direct
   (`wheel/step.rs`, `tyre::thermal_in`).
 - VCU `DiffLocks/FlagDispatch/GearboxUpdate/LaunchClutch/RevLimitCut/
-  StepBasic/QuerySlip` (0x537b70/c0/e0, 0x536ee0/160/5b0/a0): sub-steps of
-  the old `CScratchSim::Step`; the car step runs the VCU port direct
-  (`vcu.rs`, `ran_direct`).
-- `E51Wheel::M3D1C0` (0x53d1c0): operator new plus sub-object constructor;
-  the wheel constructor calls the sub-object constructor direct
-  (`wheel/mod.rs`).
+  StepBasic/QuerySlip`: sub-steps of the old `CScratchSim::Step`; the car
+  step runs the VCU port direct (`vcu.rs`, `ran_direct`).
 - `CMultiSignal1<CSigCarControl>::Emit` (0x48cd90): the game's control emit;
   playback replaces it with a direct `UpdateSeed` call (`runner/playback.rs`).
+
+Kept (an exe table holds the address):
+
+- `CBody::CState::Unk44` (0x4e33e0): the state's vtable slot 0x44 (file
+  0x337c78), which the name walk's state pass reads (`walks.rs`).
+- `CEntityOldFrame::Vf04/08/0C/10` (0x5196d0/20/70/c0): the old frame's
+  vtable (file 0x33cb88), which the pair walk's hook call can read.
+- `CSolid::NewDef` (0x52b8b0): file 0x3c7fd8.
+- `E51Wheel::M3D1C0` (0x53d1c0): file 0x34286c.
+- `E45_M46A0` (0x5246a0) has no binding any more.
 
 ## A2. Unreached by the runs but with a static route (entered = 0)
 

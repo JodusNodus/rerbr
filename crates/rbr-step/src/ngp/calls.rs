@@ -4,7 +4,6 @@
 #[derive(Clone, Copy)]
 pub(crate) enum Call {
     DriveLineSample,
-    BodyEvent,
     BrakeWall,
     CarProblem,
     EngineNoise,
@@ -21,7 +20,6 @@ impl Call {
     pub(crate) fn address(self) -> u32 {
         let ngp = match self {
             Self::DriveLineSample => 0x10015fc0,
-            Self::BodyEvent => 0x100edbf0,
             Self::BrakeWall => 0x100ed470,
             Self::CarProblem => 0x100ed8a0,
             Self::EngineNoise => 0x100ee000,
