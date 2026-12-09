@@ -159,7 +159,7 @@ keys (NGP's refresh in f64, `wheel/refresh.rs`), `linkage::solve` is AC's own li
 - Differentials (AC power/coast/preload against NGP's 11-point maps), brakes (torque against pressure and piston area),
   roll bars (different units), downforce (`CL`), turbo keys.
 - Gear counts: a car needs peers with its drive layout and gear count (`nearest` names what exists).
-- Visuals: a KN5 car loader; the cars are 1 to 1.5 GB with four LODs and PBR materials.
+- Visuals: built ("Car models"). Open there: lamps lit, damage, needles and displays, wipers, mud; sound (the added car uses its template's bank).
 
 ## Car models (`model.rs`, `rbr-ac-cars model CAR --template NGP.sgc --out DIR [--skin NAME] [--name NAME]`)
 
