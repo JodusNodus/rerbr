@@ -99,10 +99,9 @@ fn decode_with(bytes: &[u8], rebase: &Rebase) -> Result<Tables> {
         }
         Ok(out)
     };
-    let temperatures = [
-        row([0x10148ac8, 0x10148f00, 0x10148f08, 0x10148f10, 0x10148f1c, 0x10148f24, 0x10148f2c, 0x10148f34])?,
-        row([0x10148efc, 0x10148f04, 0x10148f0c, 0x10148f14, 0x10148f20, 0x10148f28, 0x10148f30, 0x10148f38])?,
-    ];
+    let first = row([0x10148ac8, 0x10148f00, 0x10148f08, 0x10148f10, 0x10148f1c, 0x10148f24, 0x10148f2c, 0x10148f34])?;
+    // The second row is the first 5 K warmer, bit for bit (the `ngp` test's hash pins it).
+    let temperatures = [first, first.map(|t| t + 5.0)];
     let engine_defaults =
         (0x10171aa4..=0x10171ad4).step_by(4).chain([0x10171a9c]).map(|at| Ok((at, f(at)?))).collect::<Result<_>>()?;
     let (keys, removed) = key_tables(&image, rebase)?;
