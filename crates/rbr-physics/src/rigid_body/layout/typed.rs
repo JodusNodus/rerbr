@@ -282,15 +282,14 @@ impl HeldSolid {
                 self.dirty.set(true);
                 true
             }
-            None => self
-                .own
-                .as_ref()
-                .and_then(|o| o.cell(off))
-                .map(|c| {
+            None => match self.own.as_ref().and_then(|o| o.cell(off)) {
+                Some(c) => {
+                    c.set(value);
                     self.dirty.set(true);
-                    c.set(value)
-                })
-                .is_some(),
+                    true
+                }
+                None => false,
+            },
         }
     }
 
@@ -340,27 +339,16 @@ impl PartialEq for Solids {
     }
 }
 
-/// The addresses of the world's other solids: every entity in the physics' four entity lists
-/// (`physics_core::layout::entity_list`: the end-step, the bodies', the walls' and the sleeping lists, in the order
-/// `CState::RegWall` picks them) whose vtable is `CSolid`'s, except the car at `car`'s own solids (its wheels and its
-/// hinged and mounted bodies, which the caller holds with their own words). Placements become `CSolid`s filed in these
-/// lists (`stage/layout/placement.rs`); the solver and the walks read the same lists. Empty while the physics has no
-/// state (an early boot lift, before the stage load files the props). A list node links at `+0x10`
-/// (`physics_core::layout::lists.rs`: `push_item`'s link of next, previous, list).
-fn world_solids(mem: &Mem, car: u32) -> Vec<u32> {
+/// The `CSolid`s in the physics' four entity lists (`physics_core::layout::entity_list`: the end-step, the bodies',
+/// the walls' and the sleeping lists): the stage's props (`stage/layout/placement.rs`), which the solver and the walks
+/// read in the same lists. Empty while the physics has no state (a boot lift before the stage load). A list node links
+/// at `+0x10` (`physics_core/layout/lists.rs`).
+fn world_solids(mem: &Mem) -> Vec<u32> {
     use super::solid_ctor::SOLID_VTABLE;
     use crate::physics_core::layout::{entity_list, physics, state_of};
     let state = state_of(mem, physics(mem));
     if state == 0 {
         return Vec::new();
-    }
-    let mut car_addrs = [car, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-    for k in 0..4 {
-        car_addrs[1 + k] = mem.u32(wheel_list_at(car, k as u32));
-        car_addrs[5 + k] = mem.u32(hinged_slot(car, k as u32));
-    }
-    for k in 0..3 {
-        car_addrs[9 + k] = mem.u32(mounted_slot(car, k as u32));
     }
     let mut out = Vec::new();
     for list in [
@@ -371,7 +359,7 @@ fn world_solids(mem: &Mem, car: u32) -> Vec<u32> {
     ] {
         let mut node = mem.u32(list);
         while node != 0 {
-            if mem.u32(node) == SOLID_VTABLE && !car_addrs.contains(&node) {
+            if mem.u32(node) == SOLID_VTABLE {
                 out.push(node);
             }
             node = mem.u32(node + 0x10);
@@ -381,14 +369,13 @@ fn world_solids(mem: &Mem, car: u32) -> Vec<u32> {
 }
 
 impl Solids {
-    /// The solids of the car at `car` and of the world, lifted from the image: the car's own solids (its wheels and
-    /// its hinged and mounted bodies) as now, plus every other `CSolid` in the physics' entity lists (the stage's
-    /// props, [`world_solids`]), each address once.
+    /// The solids of the car at `car` (its own, its wheels', its hinged and mounted bodies') and the world's
+    /// ([`world_solids`]), lifted from the image, each address once.
     pub fn lift(mem: &Mem, car: u32) -> Self {
         type Found = (u32, &'static str, Option<&'static OwnTable>);
-        let mut found: Vec<Found> = Vec::with_capacity(12);
+        let mut found: Vec<Found> = Vec::new();
         let mut add = |name: &'static str, at: u32, own: Option<&'static OwnTable>| {
-            if at != 0 && found.iter().all(|&(a, ..)| a != at) {
+            if at != 0 {
                 found.push((at, name, own));
             }
         };
@@ -412,13 +399,10 @@ impl Solids {
                 Some(&MOUNTED_OWN),
             );
         }
-        let mut seen: std::collections::HashSet<u32> = found.iter().map(|&(at, ..)| at).collect();
-        for at in world_solids(mem, car) {
-            if seen.insert(at) {
-                found.push((at, "prop solid", None));
-            }
-        }
-        found.sort_unstable_by_key(|&(at, ..)| at);
+        found.extend(world_solids(mem).into_iter().map(|at| (at, "prop solid", None)));
+        // Stable: of an address found twice, the first (the car's slot) is kept.
+        found.sort_by_key(|&(at, ..)| at);
+        found.dedup_by_key(|f| f.0);
         let solids: Vec<HeldSolid> =
             found.into_iter().map(|(at, name, own)| HeldSolid::lift(mem, at, name, own)).collect();
         assert!(solids.windows(2).all(|w| w[1].at - w[0].at >= w[0].size), "two solids overlap");
@@ -695,8 +679,8 @@ mod tests {
         }
     }
 
-    /// An empty physics state (its entity lists hold nothing), so [`Solids::lift`] finds no props.
-    fn empty_state(mem: &mut Mem) {
+    /// An empty physics state (its entity lists hold nothing), so [`Solids::lift`] finds no props; its address.
+    fn empty_state(mem: &mut Mem) -> u32 {
         use crate::physics_core::layout::PHYSICS_GLOBAL;
         let (physics, state) = (0x30000, 0x31000);
         mem.map(PHYSICS_GLOBAL, &[0; 4]);
@@ -704,6 +688,7 @@ mod tests {
         mem.map(physics, &[0; 0x24]);
         mem.set_u32(physics + 0x20, state);
         mem.map(state, &[0; 0x490]);
+        state
     }
 
     /// A hinged body's own words are held with its solid: read and written held, lowered back, the rest the image's.
@@ -731,20 +716,14 @@ mod tests {
     /// The world's other solids are held with the car's: a `CSolid` in an entity list lifts too, its words typed.
     #[test]
     fn props_are_held_with_the_car() {
-        use crate::physics_core::layout::{entity_list, PHYSICS_GLOBAL};
-        let (car, prop, physics, state) = (0x10000, 0x20000, 0x30000, 0x31000);
+        use crate::physics_core::layout::entity_list;
+        let (car, prop) = (0x10000, 0x20000);
         let mut mem = Mem::new();
+        let state = empty_state(&mut mem);
         mem.map(car, &[0; 0x1d60]);
         mem.map(prop, &[0; 0x3d0]);
         mem.set_u32(prop, super::super::SOLID_VTABLE);
-        mem.set_u32(prop + 0x10, 0);
-        mem.set_u32(prop + 0x14, 0);
         mem.set_f32(prop + POSITION, 1.0);
-        mem.map(PHYSICS_GLOBAL, &[0; 4]);
-        mem.set_u32(PHYSICS_GLOBAL, physics);
-        mem.map(physics, &[0; 0x24]);
-        mem.set_u32(physics + 0x20, state);
-        mem.map(state, &[0; 0x490]);
         let list = entity_list(state, false, true, false);
         mem.set_u32(list, prop);
         mem.set_u32(list + 4, prop);
