@@ -164,6 +164,33 @@ fn f(bits: u32) -> f32 {
     f32::from_bits(bits)
 }
 
+/// `CScratchSim::Step` (0x537f50) on `scratch` as a direct call from another binding (e.g. `CCar::StepEngine`):
+/// the same port and `VcuCallees` its binding runs, counted as its run did. Both share this implementation.
+pub(crate) fn step_direct(host: &dyn Host, mem: &mut Mem, scratch: u32, dt: f32) {
+    use crate::ngp::at;
+    // `vcu_tuning`'s six NGP words, read from `mem` (the image), as `data_f32` reads them.
+    let d = |a: u32| mem.f32(at(a).expect("hooked only with NGP"));
+    let tuning = layout::Tuning {
+        cooldown: d(0x1017_2db0),
+        launch_rpm: d(0x1017_2db4),
+        clutch_from: d(0x1017_1ae4),
+        clutch_to: d(0x1017_2338),
+        clutch_slope: d(0x1017_67c4),
+        cut_margin: d(0x1017_1ab4),
+    };
+    let held_mem = mem.clone();
+    let mut calls = VcuCallees { host, scratch, held: (host.typed(), held_mem) };
+    let typed = host.typed();
+    assert!(typed.car.vcu.is(scratch), "the VCU at {scratch:#x} is not the car's");
+    // The view borrows `mem` (the image) for the words no typed state holds, with the held definitions.
+    // Borrow ends before `ran_direct`, as the runner counts.
+    {
+        let mut view = typed.car.vcu.view(mem, Some(&typed.car.drive)).with_defs(Some(&typed.defs));
+        layout::step(&mut view, &mut calls, dt, true, tuning);
+    }
+    host.ran_direct();
+}
+
 /// Runs `run` on the unit whose scratch is `scratch` (the original's `ecx`), in the typed storage the host holds
 /// ([`crate::Host::typed`]).
 pub(crate) fn on_vcu<T>(ctx: &mut Ctx, scratch: u32, run: impl FnOnce(&mut VcuView) -> T) -> T {
@@ -284,7 +311,8 @@ fn set_commanded_gear(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 }
 
 fn step_full(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    run_step(ctx, r, true)
+    step_direct(ctx.host, &mut ctx.mem, r.ecx, f(r.stack[0]));
+    Ok(Return::void(layout::state_of(&ctx.mem, r.ecx), 4))
 }
 
 fn step_basic(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {

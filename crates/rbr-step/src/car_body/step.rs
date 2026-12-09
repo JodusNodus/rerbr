@@ -38,8 +38,9 @@ pub(super) fn step_controls(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> 
 /// The calls `StepEngine` makes out of its body: the scratch sim, the drive and the entity step, and `Snap9360` (bound)
 /// through the host; `UpdateFfbTorque` is the bound kernel.
 impl<S: CarStore> ControlsCalls<S> for Car<'_> {
-    fn scratch_step(&mut self, _mem: &mut S, car: u32, dt: f32) {
-        self.host.call(vcu::STEP, layout::scratch_at(car), &[dt.to_bits()]);
+    fn scratch_step(&mut self, mem: &mut S, car: u32, dt: f32) {
+        // `CScratchSim::Step` (0x537f50) on the scratch: the shared direct runner, counted as its run did.
+        crate::vcu::step_direct(self.host, mem.mem_mut(), layout::scratch_at(car), dt);
     }
 
     fn drive_step(&mut self, mem: &mut S, car: u32, dt: f32) {
