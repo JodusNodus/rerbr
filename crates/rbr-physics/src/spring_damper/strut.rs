@@ -62,7 +62,6 @@ pub fn step<S: StrutStore>(store: &mut S, strut: S::Strut, input: StepInput, ngp
 pub fn reset_outputs<S: StrutStore>(store: &mut S, strut: S::Strut) -> DamperSignal {
     let mut suspension = Suspension { controller: store.controller(strut), ..Default::default() };
     let emitted = suspension.reset_signal(store.owner_id(strut));
-    super::emit_signal(emitted);
     store.store_signal(strut, suspension.controller.signal);
     emitted
 }

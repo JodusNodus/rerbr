@@ -235,8 +235,29 @@ pub fn construct_controller(mem: &mut Mem, at: u32, definition: u32, state: u32)
     at
 }
 
-/// CDamperSignal::Emit is an external signal-manager call with no spring-owned memory effects.
-pub fn emit_signal() {}
+/// The bump stop's settings for the strut whose controller is at `controller`: NGP's progressive flag (the settings'
+/// bit 0x20000 with the game object's `+0x69c` bit 0) and the car definition's gap (`+0x41c`) and rebound ratio
+/// (`+0x1fc`). `settings` and `game` are NGP's objects.
+pub fn ngp_environment(mem: &Mem, controller: u32, settings: u32, game: u32) -> super::suspension::Environment {
+    let car = mem.u32(mem.u32(controller + 8) + 0x18);
+    let car_def = mem.u32(car + 0x34);
+    super::suspension::Environment {
+        progressive: mem.u32(settings + 0xe38) & 0x20000 != 0 && mem.u32(game + 0x69c) & 1 != 0,
+        gap_offset: mem.f32(car_def + 0x41c),
+        rebound_ratio: mem.f32(car_def + 0x1fc),
+    }
+}
+
+/// NGP's strut step's diagnostics where the original keeps them: the strut's scratch words (`+0x30..+0x38`) and the
+/// car's copies of the latched damping and break speeds (`+0xe80..+0xe8c`).
+pub fn store_diagnostics(mem: &mut Mem, controller: u32, d: &super::suspension::Diagnostics) {
+    let car = mem.u32(mem.u32(controller + 8) + 0x18);
+    mem.set_f32(controller + 0x30, d.bump_ratio);
+    mem.set_f32(controller + 0x34, d.bump_stiffness);
+    mem.set_f32(controller + 0x38, d.bump_damping);
+    let words = [d.effective_damping[0], d.effective_damping[1], d.break_speeds[0], d.break_speeds[1]];
+    mem.set_u32s(car + 0xe80, &words.map(f32::to_bits));
+}
 
 /// Runs DamperAccumA (heat accumulation) on its capacity pair and running temperature. 0x52e3a0.
 pub fn accumulate_heat<S: DamperBlocks>(mem: &mut S, capacity_at: u32, heat: f32, temperature_at: u32) {

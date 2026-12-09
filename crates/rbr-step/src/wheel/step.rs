@@ -24,6 +24,7 @@ use crate::entities::{Op, BODY_COMPOSE};
 use crate::events::{self, Event};
 use crate::vcu::SET_DIRTY;
 use crate::{Ctx, Decline, Host, Regs, Return};
+use rbr_physics::spring_damper::car as struts;
 
 /// The wheel's pose refresh for the strut travel `x` (`E51Wheel::M3B900`, name ours): the prologue's two calls
 /// (the lerp `M3AB90` and the turn axis `M3A9E0`, each stored), then `layout::refresh`, on the held wheels.
@@ -322,7 +323,7 @@ impl FrameWalk for WalkVec<'_> {
 
 impl layout::StepCalls for Step<'_> {
     fn strut_name(&mut self, strut: u32) -> u32 {
-        assert!(goes_direct(self.host, crate::spring_damper::holds_strut(self.host, strut)), "{HELD}");
+        assert!(goes_direct(self.host, struts::holds(&self.host.typed(), strut)), "{HELD}");
         tyre_layout::load_name_object(&self.mem, strut)
     }
 
@@ -433,10 +434,13 @@ impl layout::StepCalls for Step<'_> {
         Vec3 { x: self.mem.f32(f + 0x1D0), y: self.mem.f32(f + 0x1D4), z: self.mem.f32(f + 0x1D8) }
     }
 
-    // NGP's wrapper (0x10059f70) as its binding runs it, on the held strut.
+    // NGP's strut step (0x10059f70) on the held strut.
     fn spring_step(&mut self, strut: u32, input: StepInput) -> StepOutput {
-        assert!(crate::spring_damper::holds_strut(self.host, strut), "{HELD}");
-        let forces = crate::spring_damper::spring(self.host, &mut self.mem, strut, input).expect("NGP's strut step");
+        let typed = self.host.typed();
+        assert!(struts::holds(&typed, strut), "{HELD}");
+        let ngp = crate::ngp::strut_words(&self.mem);
+        let forces =
+            struts::ngp_step(&typed, &mut self.mem, strut, input, ngp).expect("NGP's settings and game object");
         self.host.ran_direct();
         forces
     }
@@ -573,9 +577,10 @@ struct Finish<'a> {
 
 impl layout::FinishCalls for Finish<'_> {
     fn reset_outputs(&mut self, strut: u32, _sp: u32) {
-        // `CSpringDamper::ResetOutputs` (0x52e010) on the held strut.
+        // `CSpringDamper::ResetOutputs` (0x52e010) on the held strut, its signal as a typed event.
         self.host.ran_direct();
-        crate::spring_damper::reset_outputs_in(self.host, &mut self.mem, strut);
+        let signal = struts::reset_outputs(&self.host.typed(), &mut self.mem, strut);
+        self.host.event(Event::Damper { strut, signal });
     }
 
     fn tyre_def(&mut self, scratch: u32, _sp: u32) {
@@ -656,7 +661,7 @@ impl StrutCalls for Strut<'_> {
     fn update_and_reset(&mut self, strut: u32) {
         // `CSpringDamper::UpdateAndReset` (0x52e060) on the held strut.
         self.host.ran_direct();
-        crate::spring_damper::update_and_reset_in(self.host, &mut self.mem, strut);
+        struts::update_and_reset(&self.host.typed(), &mut self.mem, strut);
     }
 }
 
