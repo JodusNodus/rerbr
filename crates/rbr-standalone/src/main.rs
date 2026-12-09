@@ -391,6 +391,7 @@ fn autopilot(args: &Args, out: &Path, data: &Data, race: &boot::Race, stage: &St
                 circle_past: args.circle_past,
                 trace_speed: args.trace_speed.clone(),
                 trace_wheels: args.trace_wheels,
+                trace_body: args.trace_body,
                 steer_breakdown: args.steer_breakdown.clone(),
                 tyre_probe: args.tyre_probe.clone(),
                 tyre_probe_every: args.tyre_probe_every,

@@ -92,6 +92,9 @@ pub struct Args {
     /// `--trace-wheels` (with `--trace-speed`): each line adds the front wheels' tyre columns, as `--replay-trace`'s
     /// (research tooling, read-only).
     pub trace_wheels: bool,
+    /// `--trace-body` (with `--trace-speed`): each line adds the body's roll and pitch (rad) and the four struts' travel
+    /// (m) (research tooling, read-only).
+    pub trace_body: bool,
     /// `--tyre-probe FILE` (with `--autopilot` or `--replay-trace`): read-only dumps of each wheel's tyre frame
     /// (research tooling).
     pub tyre_probe: Option<PathBuf>,
@@ -289,11 +292,17 @@ fn parse(
             println!("rbr-standalone {}", env!("CARGO_PKG_VERSION"));
             std::process::exit(0);
         }
-        if flag == "--live" || flag == "--boot" || flag == "--flat-out" || flag == "--trace-wheels" {
+        if flag == "--live"
+            || flag == "--boot"
+            || flag == "--flat-out"
+            || flag == "--trace-wheels"
+            || flag == "--trace-body"
+        {
             args.live |= flag == "--live";
             args.boot |= flag == "--boot";
             args.flat_out |= flag == "--flat-out";
             args.trace_wheels |= flag == "--trace-wheels";
+            args.trace_body |= flag == "--trace-body";
             continue;
         }
         if flag == "--ffb-levers" {
@@ -655,8 +664,8 @@ fn parse(
     if (args.flat_out || args.trace_speed.is_some() || args.tyre_image.is_some()) && args.autopilot.is_none() {
         return Err("--flat-out, --trace-speed and --tyre-image need --autopilot".into());
     }
-    if args.trace_wheels && args.trace_speed.is_none() {
-        return Err("--trace-wheels needs --trace-speed".into());
+    if (args.trace_wheels || args.trace_body) && args.trace_speed.is_none() {
+        return Err("--trace-wheels and --trace-body need --trace-speed".into());
     }
     if args.tyre_probe.is_some() && args.autopilot.is_none() && args.replay_trace.is_none() {
         return Err("--tyre-probe needs --autopilot or --replay-trace".into());
