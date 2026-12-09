@@ -7,13 +7,13 @@ use rbr_physics::math::quat;
 use rbr_physics::math::vec::Vec4;
 use rbr_physics::mem::Mem;
 
-use super::car_calls::{probe_scratch, scratch, Car, CarVf54};
-use super::{on_car, on_car_in, Frame};
+use super::car_calls::{probe_scratch, Car, CarVf54};
+use super::{on_car_in, Frame};
 use crate::collision::BodyCallees;
 use crate::enter;
 use crate::entities::Op;
 use crate::rigid_body::{set_solid_word, VF16_HELPER};
-use crate::{Ctx, Decline, Host, Regs, Return};
+use crate::Host;
 use rbr_physics::car_body::store::CarStore;
 
 struct Clear480Host<'a> {
@@ -130,26 +130,30 @@ pub(crate) fn car_impulse_at(host: &dyn Host, mem: &mut Mem, entry: u32, car: u3
 
 pub(super) const FLOW_OBJECT: u32 = 0x0165fa90;
 
-/// Calls `helper` on `this`, then slot 17 (`+0x44`) of the object at `this + at`, as the original's tail jump does.
-fn helper_then_slot17(ctx: &mut Ctx, r: &Regs, helper: u32, at: u32) -> Result<Return, Decline> {
-    ctx.host.call(helper, r.ecx, &[]);
-    let object = r.ecx + at;
-    let slot = ctx.mem.u32(ctx.mem.u32(object) + 0x44);
-    let eax = match crate::trivial(ctx.host, slot, object) {
-        Some(_) => r.eax, // an empty hook leaves the caller's
-        None => ctx.host.call(slot, object, &[]).eax,
-    };
-    Ok(Return::void(eax, 0))
+/// `CCar::Vf40x` (0x4e7fb0) / `CCarBody::Vf40x` (0x4eb960): `helper` on `this`, then slot 17 of `this + at`.
+fn helper_then_slot17_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32, helper: u32, at: u32) -> u32 {
+    let esp = enter(host, sp);
+    let host_frame = Frame::new(host, esp);
+    host_frame.call(helper, this, &[]);
+    let object = this + at;
+    let slot = mem.u32(mem.u32(object) + 0x44);
+    if slot == 0x4eb6a0 {
+        return state_vf44x_at(&host_frame, mem, 0, object);
+    }
+    match crate::trivial(&host_frame, slot, object) {
+        Some(_) => 0,
+        None => host_frame.call(slot, object, &[]).eax,
+    }
 }
 
-/// thiscall `()`: `CCar::Vf40x`, `CSolid::Vf40` and then the slot of the object at `+0xa00`.
-pub(super) fn car_vf40x(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    helper_then_slot17(ctx, r, VF16_HELPER, 0xa00)
+/// `CCar::Vf40x` (0x4e7fb0): `CSolid::Vf40` and then slot 17 of `+0xa00`.
+pub(super) fn car_vf40x_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32) -> u32 {
+    helper_then_slot17_at(host, mem, sp, car, VF16_HELPER, 0xa00)
 }
 
-/// thiscall `()`: `CCarBody::Vf40x`, `CBody::Vf40` (0x4e1120) and then the slot of the state at `+0xd0`.
-pub(super) fn body_vf40x(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    helper_then_slot17(ctx, r, 0x4e1120, 0xd0)
+/// `CCarBody::Vf40x` (0x4eb960): `CBody::Vf40` (0x4e1120) and then slot 17 of `+0xd0`.
+pub(super) fn body_vf40x_at(host: &dyn Host, mem: &mut Mem, sp: u32, body: u32) -> u32 {
+    helper_then_slot17_at(host, mem, sp, body, 0x4e1120, 0xd0)
 }
 
 /// `E34Quat::ToQuat` (0x4e4d10): `out = ToQuat(matrix)`, the 3x3 matrix at `matrix` into the quaternion at `out`.
@@ -175,18 +179,20 @@ impl car::forward::DriveCalls for Drive<'_> {
     }
 }
 
-/// thiscall with one unused word (`ret 4`): `Vf24x` tail-jumps to the drive member at `this+0x4b0`; the car's eax is the callee's.
-pub(super) fn vf24x(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    car::forward::forward_to_drive(&mut Drive(ctx.host), r.ecx);
-    Ok(Return::void(0, 4))
+/// `CCar::Vf24x` (0x4e58e0): tail-jumps to the drive member at `this+0x4b0` (`E39_Nop3860`).
+pub(super) fn vf24x_at(host: &dyn Host, car: u32) -> u32 {
+    host.ran_direct();
+    car::forward::forward_to_drive(&mut Drive(host), car);
+    0
 }
 
-/// thiscall `()`: `CCar::Vf54x`, the E47 scratch reset followed by slot 1 of `m_scratch1690`.
-pub(super) fn reset_scratch_and_dispatch(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = CarVf54 { mem: ctx.mem.clone(), host: ctx.host, car: r.ecx };
-    let eax = on_car(ctx, |m| layout::reset_scratch_and_dispatch(&mut calls, m, r.ecx))
-        .unwrap_or_else(|_| unreachable!("the host answers every call"));
-    Ok(Return::void(eax, 0))
+/// `CCar::Vf54x` (0x4e7f90): the E47 scratch reset followed by slot 1 of `m_scratch1690`.
+pub(super) fn reset_scratch_and_dispatch_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32) -> u32 {
+    let esp = enter(host, sp);
+    let host_frame = Frame::new(host, esp);
+    let mut calls = CarVf54 { mem: mem.clone(), host: &host_frame, car };
+    on_car_in(&host_frame, mem, |m| layout::reset_scratch_and_dispatch(&mut calls, m, car))
+        .unwrap_or_else(|_| unreachable!("the host answers every call"))
 }
 
 /// `MotionProbe` (0x4e7730, thiscall `(out*)`) on `car`, as the host's call at `sp`: the car's integer surface probe, its
@@ -200,14 +206,14 @@ pub(super) fn motion_probe_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32,
     outcome.ret()
 }
 
-/// thiscall `()`: `CCarBody::CState::Vf44x` (slot 17) sets the flag, clears the owner's grid over the bounds and copies them
-/// to the state. The owner's slot 12 is its vtable's (the grid getter), and `CBody::ClearGrid` is the collision port,
-/// called directly; the copies are the original's `E01Vec4::CopyFrom` on the host.
-pub(super) fn state_vf44x(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = StateCallees { mem: ctx.mem.clone(), host: ctx.host };
-    let eax = layout::reset_body_grid(&mut calls, &mut ctx.mem, r.ecx, scratch(r))
-        .ok_or(Decline::Unsupported("the state has no owner (the original faults)"))?;
-    Ok(Return::void(eax, 0))
+/// `CCarBody::CState::Vf44x` (0x4eb6a0, slot 17): sets the flag, clears the owner's grid over the bounds and copies them
+/// to the state.
+pub(super) fn state_vf44x_at(host: &dyn Host, mem: &mut Mem, sp: u32, state: u32) -> u32 {
+    let esp = enter(host, sp);
+    let host_frame = Frame::new(host, esp);
+    let mut calls = StateCallees { mem: mem.clone(), host: &host_frame };
+    layout::reset_body_grid(&mut calls, mem, state, super::car_calls::scratch_at(esp))
+        .expect("the state has no owner (the original faults)")
 }
 
 /// The state's calls: the owner's slot 12 (a thiscall through its vtable), `CBody::ClearGrid` and `E01Vec4::CopyFrom`.
@@ -231,19 +237,13 @@ impl GridCalls for StateCallees<'_> {
     }
 }
 
-/// thiscall `(out, n)`: `CCarBody::Vf9Cx`, subtracts the body's base from the `n` points at `out`; returns `out`.
-pub(super) fn subtract_points(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    scatter(ctx, r, true)
-}
-
-fn scatter(ctx: &mut Ctx, r: &Regs, sub: bool) -> Result<Return, Decline> {
-    let [out, n, ..] = r.stack;
-    if n > 0 && ctx.mem.body_base(r.ecx).is_none() {
-        return Err(Decline::Unsupported("the body's base is null (the original faults)"));
-    }
-    let mut calls = BodyCalls { mem: ctx.mem.clone(), host: ctx.host };
-    layout::scatter_points(&mut calls, &mut ctx.mem, r.ecx, out, n, sub);
-    Ok(Return::void(out, 8))
+/// `CCarBody::Vf9Cx` (0x4eb820): subtracts the body's base from the `n` points at `out`; returns `out`.
+pub(super) fn subtract_points_at(host: &dyn Host, mem: &mut Mem, body: u32, out: u32, n: u32) -> u32 {
+    assert!(n == 0 || mem.body_base(body).is_some(), "the body's base is null (the original faults)");
+    host.ran_direct();
+    let mut calls = BodyCalls { mem: mem.clone(), host };
+    layout::scatter_points(&mut calls, mem, body, out, n, true);
+    out
 }
 
 /// The body's slot 0 (`this`'s vtable, offset 0), a getter with no effect on the car.

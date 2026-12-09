@@ -71,7 +71,13 @@ impl<S: CarStore> ControlCalls<S> for Seed<'_> {
     }
 
     fn reset_car(&mut self, car: u32) {
-        self.slot(car, SLOT_S158);
+        let target = self.mem.u32(self.mem.u32(car) + 0x158);
+        if target == 0x4e5ee0 {
+            let sp = self.sp(0);
+            super::assist::vf158x_at(self.host, &mut self.mem, sp, car);
+            return;
+        }
+        self.slot(car, 0x158);
     }
 
     fn motion_probe(&mut self, car: u32) -> (u32, u32) {
@@ -91,24 +97,11 @@ impl<S: CarStore> ControlCalls<S> for Seed<'_> {
         super::assist::assist_at(self.host, &mut self.mem, sp, car, words);
     }
 }
-pub(super) const SLOT_S158: u32 = 0x158;
-
-/// thiscall `(p)`, `ret 4`: `CCar::UpdateSeed`, the car's per-step seed (the control emit's connection). The original's
-/// last load leaves the new step count in eax.
-pub(super) fn update_seed(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let steps = update_seed_body(ctx.host, &mut ctx.mem, r.esp, r.ecx, r.stack[0]);
-    Ok(Return::void(steps, 4))
-}
-
-fn update_seed_body(host: &dyn Host, mem: &mut Mem, esp: u32, car: u32, p: u32) -> u32 {
+/// `UpdateSeed` on `car` as the host's call at `sp`; returns eax.
+pub(crate) fn update_seed_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, p: u32) -> u32 {
+    let esp = enter(host, sp);
     let mut calls = Seed { mem: mem.clone(), host, esp };
     super::on_car_in(host, mem, |m| control::apply_control(&mut calls, m, car, p, esp - 0x20))
-}
-
-/// `UpdateSeed` on `car` as the host's call at `sp`; returns eax.
-pub(super) fn update_seed_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, p: u32) -> u32 {
-    let esp = enter(host, sp);
-    update_seed_body(host, mem, esp, car, p)
 }
 
 /// `CCar::AppendA980` (0x4ea980) on `to` with `link`: the link goes to the front of `to`'s list (`Unlink` first when
@@ -238,6 +231,9 @@ impl WiringCalls for Mrr<'_> {
             target::MOUNTED_REFRESH => {
                 crate::physics_core::mounted_pose_update(self.host, &mut self.mem, this);
                 self.host.flush_constructed();
+            }
+            0x4e91f0 => {
+                update_seed_at(self.host, &mut self.mem, 0, this, args[0]);
             }
             _ => {
                 crate::call_or_trivial(self.host, 0, callee, this, args);

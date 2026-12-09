@@ -13,7 +13,7 @@ use super::store::WheelStore;
 use super::typed::slot;
 use crate::car_body::layout::slot as car_slot;
 use crate::car_body::transform::FRAME;
-use crate::math::vec::Vec4;
+use crate::math::vec::{Vec3, Vec4};
 use crate::rigid_body::layout::{ANGULAR_VELOCITY, LINEAR_VELOCITY};
 use crate::wheel::axes::{self, Trig};
 use crate::wheel::axis_force::{self, AxisForceIn};
@@ -54,6 +54,19 @@ pub fn carcass_edges<S: WheelStore>(mem: &mut S, this: u32, a_at: u32, b_at: u32
     c.store(mem, c_at);
     let d = hub::along_axle(Vec4::load(mem, a_at), 0.0 - k, Vec4::load(mem, b_at));
     d.store(mem, d_at);
+    d.store(mem, this + CARCASS_EDGE_MINUS);
+    c.store(mem, this + CARCASS_EDGE_PLUS);
+    mem.set(this, slot::carcass_edge_plus_copy, c);
+    mem.set(this, slot::carcass_edge_minus_copy, d);
+}
+
+/// `Blend4` (0x539180): the carcass edges, `hub` moved along `WORLD_AXLE` by plus and minus half the tyre's
+/// `CarcassWidth`, stored directly into the wheel's edge slots without frame temporaries.
+pub fn carcass_edges_typed<S: WheelStore>(mem: &mut S, this: u32, hub: Vec4) {
+    let axle = Vec4::load(mem, this + WORLD_AXLE);
+    let k = mem.load_carcass_width(this) * 0.5;
+    let c = hub::along_axle(axle, k, hub);
+    let d = hub::along_axle(axle, 0.0 - k, hub);
     d.store(mem, this + CARCASS_EDGE_MINUS);
     c.store(mem, this + CARCASS_EDGE_PLUS);
     mem.set(this, slot::carcass_edge_plus_copy, c);
@@ -102,9 +115,14 @@ pub fn steering_walk<S: WheelStore>(host: &mut impl WalkCalls, mem: &mut S, this
 
 /// `M3AFB0` (0x53afb0): runs `steering_walk`, then writes the spin's cross product to the caller's `p`.
 pub fn spin_cross<S: WheelStore>(host: &mut impl WalkCalls, mem: &mut S, this: u32, p: u32) {
-    let walk = steering_walk(host, mem, this);
-    let cross = walk::spin_cross(walk, Vec4::load(mem, this + AXLE), mem.get(this, slot::spin_rate));
+    let cross = spin_cross_typed(host, mem, this);
     cross.store(mem, p);
+}
+
+/// `M3AFB0` (0x53afb0) returning the spin cross vector directly.
+pub fn spin_cross_typed<S: WheelStore>(host: &mut impl WalkCalls, mem: &mut S, this: u32) -> Vec3 {
+    let walk = steering_walk(host, mem, this);
+    walk::spin_cross(walk, Vec4::load(mem, this + AXLE), mem.get(this, slot::spin_rate))
 }
 
 /// `M3AB90` (0x53ab90): the deformed top mount, stored to `+0x570`.
@@ -229,4 +247,39 @@ pub fn edge_forces<S: WheelStore>(mem: &mut S, this: u32, acc: u32) -> bool {
         edge_force(mem, this, minus, v, acc, 0.0);
     }
     true
+}
+
+/// [`edge_forces`] taking and returning `force` directly without staging through a stack slot.
+pub fn edge_forces_typed<S: WheelStore>(mem: &mut S, this: u32, mut force: Vec4) -> Vec4 {
+    let plus = this + RAY_EDGE_PLUS;
+    let minus = this + RAY_EDGE_MINUS;
+    let on_plus = gated_on(mem, plus);
+    let on_minus = gated_on(mem, minus);
+    if !on_plus && !on_minus {
+        return force;
+    }
+    let cross = Vec4::load(mem, this + WORLD_AXLE).cross3(Vec4::load(mem, this + PROBE_DIRECTION));
+    let k = mem.get(this, slot::spin_rate) * 0.2;
+    let v = Vec4 {
+        x: mem.f32(this + HUB_VELOCITY) + k * cross.x,
+        y: mem.f32(this + HUB_VELOCITY + 4) + k * cross.y,
+        z: mem.f32(this + HUB_VELOCITY + 8) + k * cross.z,
+        w: 0.0,
+    };
+    for (on, block) in [(on_plus, plus), (on_minus, minus)] {
+        if on {
+            let input = AxisForceIn {
+                axis: Vec4::load(mem, block + RAY_NORMAL),
+                scale: mem.f32(block + BLOCK_CLAMP_A),
+                probe_direction: Vec4::load(mem, this + PROBE_DIRECTION),
+                velocity: v,
+                force,
+                residue: 0.0,
+            };
+            let out = axis_force::axis_force(&input);
+            force = out.force;
+            mem.set(this, slot::edge_across, out.across);
+        }
+    }
+    force
 }

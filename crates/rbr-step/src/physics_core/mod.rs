@@ -19,7 +19,7 @@ pub(crate) use mounted_body::{mounted_pose_update, mounted_vf64_at, mounted_vf6c
 use mounted_body::{mounted_vf64, mounted_vf6c};
 pub(crate) use passenger_step::step as passenger_step;
 use slots::{accumulate_forces, entity_vf00, entity_vf158};
-pub(crate) use slots::{box_cells_at, dispatch_vf5c, register_entity_at};
+pub(crate) use slots::{box_cells_at, dispatch_vf5c, dispatch_vf5c_at, register_entity_at};
 pub(crate) use step_forward::scope;
 use step_forward::step_forward_run;
 
