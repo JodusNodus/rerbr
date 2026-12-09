@@ -126,7 +126,7 @@ Mapping (core <- NGP key(s), conversion; sites in `slots.rs`; NGP frame `[x, y, 
 | `corners[w].spring_rate`, `bump_damping`, `rebound_damping`, `fast_bump_damping`, `fast_bump_threshold` (layered) | `SpringStiffness`, `DampingBump`, `DampingRebound`, `DampingBumpHighSpeed`, `BumpHighSpeedBreak` (setups) | as is; units as the AC adapter's (N/m, N s/m, m/s) |
 | `axles[a].anti_roll_bar`, `bump_stop_rate`, `fast_rebound_damping`, `fast_rebound_threshold` (layered) | `{Front,Rear}RollBarStiffness`, `BumpStopStiffness{..}_NGP`, `HighSpeedDampingRebound{..}_NGP`, `HighSpeedBreakRebound{..}_NGP` | as is |
 
-Core fields written back: 63 (the torque curve counts as one; 16 + 16 + 1 keys); derived views: 5. Left in the namespace
+Core fields written back: 60 (59 slots, one per core value or per-wheel/axle value, plus the torque curve, 16 + 16 + 1 keys); derived views: 5. Left in the namespace
 as candidates: spring/damper free lengths and helper springs (the strut fit's own, not a wheel rate), `EngineMass_NGP` (the
 AC adapter found it a thermal mass, 20 kg per litre), `CylinderVolume_NGP` (a quarter of the displacement), track and
 wheel hardpoints (`vec*_VF`, `Strut*`: NGP's strut fit, not the wheel centre), differentials (`Features_NGP` packs types
