@@ -245,7 +245,9 @@ and assumptions for what the session lacks are `session.rs`'s docstring
 Verdicts: PASS needs DLV1 with every delivery's raw control equal to our poll group's (`deliveries equal D of N`; CTL1
 is no gate there, a playback supplies the steering); without DLV1 every call equal after the delivery search is
 PASS-BY-SEARCH (weaker evidence, gates as a pass, shown as such); anything else FAILs, as does a DLV1 session whose
-check does not pair DLV1. Calls with flags 0x30 (pause menu, reset) are skipped. (`deliveries equal D of N`: D == N on
+check does not pair DLV1. Calls with flags 0x30 (pause menu, reset) are skipped. An attempt without an `.acm`, or whose `.acm` has no record naming the session's devices, is not compared
+(exit 3 when no attempt is): telem-wheel1's harness wheel appeared as two devices and its profile names the one that
+never moved, so the game's bindings there are unknown (2026-12-09). (`deliveries equal D of N`: D == N on
 all 7 DLV1 sessions with an `.acm`.)
 
 drive2 (G923 + T500 RS, record 6, no DLV1): every call of attempts 1-6 equal after the search (PASS-BY-SEARCH); by the
