@@ -3,7 +3,7 @@
 use rbr_physics::collision::events::{EventImpulseHost, Impulse};
 use rbr_physics::collision::layout::event_pool::{self as event, PlaneDiffHost};
 use rbr_physics::collision::layout::slots::{IMPULSE_SLOT, POINT_VELOCITY_SLOT};
-use rbr_physics::collision::layout::solver_hosts::{ContactRowHost, ImpulseHost, SolverHost};
+use rbr_physics::collision::layout::solver_hosts::{ContactRowHost, ImpulseHost, SolverHost, WakeHost};
 use rbr_physics::collision::layout::CollisionView;
 use rbr_physics::collision::layout::EventBodyHost;
 use rbr_physics::collision::layout::{self, list, SolveEventFrame};
@@ -85,7 +85,7 @@ pub(super) fn drain_events(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 
 /// E38_004FC590X (0x4fc590): thiscall on the solver; eax is the offset-row count as the asm last read it.
 pub(super) fn correct_penetrations(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = PenetrationCalls { host: ctx.host, mem: ctx.mem.clone(), frame: ((r.esp - 4) & !0xF) - 0x80 };
+    let mut calls = PenetrationCalls { host: ctx.host, frame: ((r.esp - 4) & !0xF) - 0x80 };
     let eax = on_collision(ctx.host, &mut ctx.mem, |s| layout::correct_penetrations(&mut calls, s, r.ecx));
     Ok(Return::void(eax, 0))
 }
@@ -106,16 +106,6 @@ impl SolverHost for Callees<'_> {
         self.0.call(target, body, &[]).st0
     }
 
-    fn body_test(&mut self, target: u32, body: u32) -> u32 {
-        // Never called through this host (refresh_events only asks inverse mass; the due-event and
-        // penetration passes dispatch 0x80/0x8c by kind). Panics so those slots stay unreachable by address.
-        panic!("unexpected body_test target {target:#x} for body {body:#x}")
-    }
-
-    fn body_wake(&mut self, target: u32, body: u32) {
-        self.0.call(target, body, &[]);
-    }
-
     fn contact_rows(&mut self, solver: u32, body: u32, event: u32, side: u32) {
         self.0.call(E38_CONTACT_ROWS, solver, &[body, event, side]);
     }
@@ -134,29 +124,12 @@ impl SolverHost for Callees<'_> {
 /// below it, the contact rows below their three pushed words.
 struct PenetrationCalls<'a> {
     host: &'a dyn Host,
-    mem: Mem,
     frame: u32,
 }
 
 impl SolverHost for PenetrationCalls<'_> {
     fn inverse_mass(&mut self, target: u32, body: u32) -> f64 {
         self.host.call_at(self.frame - 4, target, body, &[]).st0
-    }
-
-    fn body_test(&mut self, target: u32, body: u32) -> u32 {
-        // Slots 0x80 and 0x8c go to the kind dispatch; anything else panics so no other slot's target is
-        // reached by address here.
-        if target == layout::vtable_slot(&self.mem, body, 0x80) {
-            return crate::entities::dispatch::takes_part(self.host, &mut self.mem, body);
-        }
-        if target == layout::vtable_slot(&self.mem, body, 0x8c) {
-            return crate::entities::dispatch::end_step(self.host, &mut self.mem, body);
-        }
-        panic!("unexpected body_test target {target:#x} for body {body:#x}")
-    }
-
-    fn body_wake(&mut self, target: u32, body: u32) {
-        Callees(self.host).body_wake(target, body)
     }
 
     fn contact_rows(&mut self, solver: u32, body: u32, event: u32, side: u32) {
@@ -180,25 +153,23 @@ struct DueEventCalls<'a> {
     esp: u32,
 }
 
+impl WakeHost for DueEventCalls<'_> {
+    fn takes_part(&mut self, body: u32) -> u32 {
+        crate::entities::dispatch::takes_part(self.host, &mut self.mem, body)
+    }
+
+    fn end_step(&mut self, body: u32) -> u32 {
+        crate::entities::dispatch::end_step(self.host, &mut self.mem, body)
+    }
+
+    fn wake(&mut self, target: u32, body: u32) {
+        self.host.call(target, body, &[]);
+    }
+}
+
 impl SolverHost for DueEventCalls<'_> {
     fn inverse_mass(&mut self, target: u32, body: u32) -> f64 {
         Callees(self.host).inverse_mass(target, body)
-    }
-
-    fn body_test(&mut self, target: u32, body: u32) -> u32 {
-        // Slots 0x80 and 0x8c go to the kind dispatch; anything else panics so no other slot's target is
-        // reached by address here.
-        if target == layout::vtable_slot(&self.mem, body, 0x80) {
-            return crate::entities::dispatch::takes_part(self.host, &mut self.mem, body);
-        }
-        if target == layout::vtable_slot(&self.mem, body, 0x8c) {
-            return crate::entities::dispatch::end_step(self.host, &mut self.mem, body);
-        }
-        panic!("unexpected body_test target {target:#x} for body {body:#x}")
-    }
-
-    fn body_wake(&mut self, target: u32, body: u32) {
-        Callees(self.host).body_wake(target, body)
     }
 
     fn contact_rows(&mut self, solver: u32, body: u32, event: u32, side: u32) {

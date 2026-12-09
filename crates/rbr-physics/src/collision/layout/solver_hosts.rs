@@ -32,15 +32,21 @@ pub trait MaterialTagHost {
     fn material_tag(&mut self, manager: u32, tag: u32) -> u32;
 }
 
+/// The due-event pass's wake of a body (0x4fca20): its two tests, then the wake when both are 0.
+pub trait WakeHost {
+    /// Slot 0x80: whether the body takes part (`CSolid::E43Vf80`, its active word).
+    fn takes_part(&mut self, body: u32) -> u32;
+    /// Slot 0x8c: the body's very-soft word (`CSolid::E43Vf8C`).
+    fn end_step(&mut self, body: u32) -> u32;
+    /// Slot 0x90 (`E47Solid::Vf36x`), thiscall on the body; `target` is the slot's word.
+    fn wake(&mut self, target: u32, body: u32);
+}
+
 /// Calls out of the E38 solver passes (0x4fbc20, 0x4fc590, 0x4fca20). `target` is the body's virtual slot, which the
 /// caller reads from its vtable.
 pub trait SolverHost {
     /// Slot 0x13c (`E47Solid::Vf79x`), thiscall on the body: the inverse mass, as st0.
     fn inverse_mass(&mut self, target: u32, body: u32) -> f64;
-    /// Slots 0x80 and 0x8c, thiscall on the body: eax (name ours).
-    fn body_test(&mut self, target: u32, body: u32) -> u32;
-    /// Slot 0x90 (`E47Solid::Vf36x`), thiscall on the body, run when both tests are 0.
-    fn body_wake(&mut self, target: u32, body: u32);
     /// `E38Ops::M_BD30` (0x4fbd30, `layout::contact_rows`), thiscall on the solver: the contact rows of `body` for
     /// `event`.
     fn contact_rows(&mut self, solver: u32, body: u32, event: u32, side: u32);

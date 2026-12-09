@@ -231,13 +231,13 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
 - Virtual slots by kind: `entities::layout::kind_of` gives an entity's kind from its vtable word (`Body`: car, solid,
   car body, hinged, mounted, wheel; `World`: ground, brake wall, dummy, mesh, open and water alike), and
   `rbr-step/src/entities/dispatch.rs` answers a slot with a `match` on it in place of a call by address: 0x80 takes
-  part, 0x10c has grid, 0x110 grid active, 0x118 grid, 0x114 contact check, 0x8c end step, 0x88 is wall. Which class
-  holds what is from the vtables:
-  the recorded drives miss receivers the old fast paths took without a call (wheels, the car body's grid) and the
-  school's water meshes. An unknown vtable panics. The 0x80 family's ten bindings, the 0x114's three and the 0x8c/0x88's
-  two are deleted
-  (their sites name the slots explicitly, so those targets are unreachable by address). Next: the other leaf slots
-  (0x13c, 0x30/0x34, the ret constants), then the contact response slots.
+  part, 0x88 is wall, 0x8c end step, 0x10c has grid, 0x110 grid active, 0x114 contact check, 0x118 grid. Which class
+  holds what is from the vtables: the recorded drives miss receivers the old fast paths took without a call (wheels,
+  the car body's grid), the car's 0x8c from the retire check and the school's water meshes. An unknown vtable
+  panics. The ports ask by name, not by slot or target (`WakeHost` for the solver's wake tests, `ListTest` for
+  `RegWall`), so these slots' fifteen bindings are deleted. Still by address: 0x13c inverse mass and 0x11c/0x120
+  (the world's entities hold functions never read), the constants at 0x128/0x138 (bodies hold real functions), the
+  contact response slots (0xd0 to 0xf4, 0x140), 0x48, 0x4 and 0x40, whose receivers still stage frames.
 - Typed allocations go through the stand-in allocator (`runner/heap.rs`: placement and log).
 
 ### Typed storage

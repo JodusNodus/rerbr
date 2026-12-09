@@ -5,8 +5,8 @@
 
 use super::contact_solver::{self, Correction, SolverContact};
 use super::events::Impulse;
-use super::layout::slots::{ACTIVE_SLOT, INVERSE_MASS_SLOT, VERY_SOFT_SLOT, WAKE_SLOT};
-use super::layout::solver_hosts::{ContactRowHost, ImpulseHost, SolverHost};
+use super::layout::slots::{INVERSE_MASS_SLOT, WAKE_SLOT};
+use super::layout::solver_hosts::{ContactRowHost, ImpulseHost, SolverHost, WakeHost};
 use super::store::{CollisionStore, Side};
 use crate::math::vec::Vec4;
 
@@ -196,17 +196,17 @@ pub fn correct_penetrations<S: CollisionStore>(host: &mut impl SolverHost, store
 }
 
 /// Wakes `body` when it is movable and both wake tests pass.
-fn wake_if_movable<S: CollisionStore>(host: &mut impl SolverHost, store: &S, body: u32) {
+fn wake_if_movable<S: CollisionStore>(host: &mut (impl SolverHost + WakeHost), store: &S, body: u32) {
     if contact_solver::movable(inverse_mass(host, store, body))
-        && host.body_test(store.vtable_slot(body, ACTIVE_SLOT), body) == 0
-        && host.body_test(store.vtable_slot(body, VERY_SOFT_SLOT), body) == 0
+        && host.takes_part(body) == 0
+        && host.end_step(body) == 0
     {
-        host.body_wake(store.vtable_slot(body, WAKE_SLOT), body);
+        host.wake(store.vtable_slot(body, WAKE_SLOT), body);
     }
 }
 
 /// Solves each due event (see [`contact_solver::event_due`]), first waking its movable body and active partner.
-pub fn solve_due_events<S: CollisionStore>(host: &mut impl SolverHost, store: &mut S, solver: u32) {
+pub fn solve_due_events<S: CollisionStore>(host: &mut (impl SolverHost + WakeHost), store: &mut S, solver: u32) {
     let mut event = store.first_event(solver);
     while event != 0 {
         let piece = store.event_partner(event);

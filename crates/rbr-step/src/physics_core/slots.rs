@@ -70,20 +70,19 @@ pub(super) fn unlink_a(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(layout::unlink_with_eax(&mut ctx.mem, r.ecx, r.eax), 0))
 }
 
-/// thiscall `(object)` on the state: `CPhysics::CState::RegWall` (`layout::register_entity`). The object's slots are entered
-/// 12 bytes below the entry, as the original's.
+/// thiscall `(object)` on the state: `CPhysics::CState::RegWall` (`layout::register_entity`); the object answers by
+/// its kind.
 pub(super) fn reg_wall(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let object = r.stack[0];
     let host = ctx.host;
-    let eax = layout::register_entity(&mut ctx.mem, r.ecx, object, |mem, slot| {
-        // Slots 0x80, 0x8c and 0x88 go to the kind dispatch; anything else panics so no slot's target is
-        // reached by address here.
-        match slot {
-            0x80 => crate::entities::dispatch::takes_part(host, mem, object) != 0,
-            0x8c => crate::entities::dispatch::end_step(host, mem, object) != 0,
-            0x88 => crate::entities::dispatch::is_wall(host, mem, object) != 0,
-            _ => panic!("RegWall on unexpected slot {slot:#x} for object {object:#x}"),
-        }
+    let eax = layout::register_entity(&mut ctx.mem, r.ecx, object, |mem, asks| {
+        use crate::entities::dispatch;
+        let answer = match asks {
+            layout::ListTest::EndStep => dispatch::end_step(host, mem, object),
+            layout::ListTest::TakesPart => dispatch::takes_part(host, mem, object),
+            layout::ListTest::Wall => dispatch::is_wall(host, mem, object),
+        };
+        answer != 0
     });
     Ok(Return::void(eax, 4))
 }

@@ -52,7 +52,7 @@ pub(crate) use globals::{COLLISION_GLOBAL, SIGNAL_MANAGER};
 pub use lists::{
     conn_owner, copy_vec4, emit_traps, f32, link_next, list_head, mounted_state, push_item, register_entity, set_f32,
     set_mounted_state, set_signal_guard, set_word, signal_count_at, signal_guard, signal_overflow, signal_slot,
-    table_word, unlink_item, unlink_with_eax, vtable_target, word,
+    table_word, unlink_item, unlink_with_eax, vtable_target, word, ListTest,
 };
 pub use mounted_calls::{mounted_position_step, mounted_pull, MountedPullHost, MountedStepHost};
 pub use notify::{
