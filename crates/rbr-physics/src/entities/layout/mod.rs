@@ -12,6 +12,7 @@ mod fence;
 mod frames;
 mod functor;
 mod hinge_state;
+mod kind;
 mod materials;
 mod passage;
 mod store_mem;
@@ -27,6 +28,7 @@ pub use crate::entities::hinge_step::{
     hinge_advance_at, hinge_limit_residual, hinge_limit_sum, hinge_rotation, hinge_solve_at, limit_update_at, pivot_at,
     pose_at, slip_term_at,
 };
+pub use crate::entities::layout::kind::{kind_of, Body, Kind, World};
 pub use crate::entities::material_table::Indexed;
 pub use crate::entities::slots::{clear_car_bodies, componentwise_mul, init_walker_marks, ClearBodiesCalls};
 pub use classes::{

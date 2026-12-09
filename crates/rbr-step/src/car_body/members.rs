@@ -36,20 +36,18 @@ struct Collide6000Host<'a> {
     host: &'a dyn Host,
     mem: Mem,
     body: u32,
-    target: u32,
 }
 
 impl<'a> Collide6000Host<'a> {
-    fn new(host: &'a dyn Host, mem: &Mem, entry: u32, car: u32) -> Self {
+    fn new(host: &'a dyn Host, mem: &Mem, entry: u32, _car: u32) -> Self {
         let body = ((entry - 4) & !0xf) - 0x60;
-        let target = mem.u32(mem.u32(car) + 0x118);
-        Collide6000Host { host, mem: mem.clone(), body, target }
+        Collide6000Host { host, mem: mem.clone(), body }
     }
 }
 
 impl layout::EdgeProbeCalls for Collide6000Host<'_> {
     fn probe_grid(&mut self, car: u32) -> u32 {
-        self.host.call_at(self.body - 28, self.target, car, &[]).eax
+        crate::entities::dispatch::entity_grid(self.host, &self.mem, car)
     }
 
     fn edge_edge(&mut self, grid: u32, dir: Vec4, origin: Vec4) -> u32 {
@@ -61,7 +59,7 @@ impl layout::EdgeProbeCalls for Collide6000Host<'_> {
     }
 
     fn hits_grid(&mut self, car: u32) -> u32 {
-        self.host.call_at(self.body - 4, self.target, car, &[]).eax
+        crate::entities::dispatch::entity_grid(self.host, &self.mem, car)
     }
 
     fn take_grid_hits(&mut self, mem: &mut Mem, grid: u32) -> [u8; 2] {

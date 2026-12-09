@@ -92,7 +92,7 @@ pub(super) fn correct_penetrations(ctx: &mut Ctx, r: &Regs) -> Result<Return, De
 
 /// E38_004FCA20 (0x4fca20): thiscall on the solver; eax is a callee's residue, which no caller reads.
 pub(super) fn solve_due_events(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = DueEventCalls { host: ctx.host, esp: r.esp };
+    let mut calls = DueEventCalls { host: ctx.host, mem: ctx.mem.clone(), esp: r.esp };
     on_collision(ctx.host, &mut ctx.mem, |s| layout::solve_due_events(&mut calls, s, r.ecx));
     Ok(Return::void(0, 0))
 }
@@ -165,6 +165,7 @@ impl SolverHost for PenetrationCalls<'_> {
 /// pushes, then the event); the body slots where the harness puts them.
 struct DueEventCalls<'a> {
     host: &'a dyn Host,
+    mem: Mem,
     esp: u32,
 }
 
@@ -174,6 +175,10 @@ impl SolverHost for DueEventCalls<'_> {
     }
 
     fn body_test(&mut self, target: u32, body: u32) -> u32 {
+        // Slot 0x80 ("takes part") goes to the kind dispatch; slot 0x8c stays by address.
+        if target == layout::vtable_slot(&self.mem, body, 0x80) {
+            return crate::entities::dispatch::takes_part(self.host, &mut self.mem, body);
+        }
         Callees(self.host).body_test(target, body)
     }
 
@@ -353,8 +358,7 @@ struct MakeEventCalls<'a> {
 
 impl event::MakeEventHost<CollisionView<'_>> for MakeEventCalls<'_> {
     fn body_grid(&mut self, mem: &CollisionView, body: u32) -> u32 {
-        let target = layout::vtable_slot(mem.mem(), body, 0x118);
-        self.host.call_at(self.s - 4, target, body, &[]).eax
+        crate::entities::dispatch::entity_grid(self.host, mem.mem(), body)
     }
 
     fn alloc_event(&mut self, size: u32) -> u32 {

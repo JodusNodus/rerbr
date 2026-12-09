@@ -41,7 +41,7 @@ pub fn grid_contacts<S: CollisionStore>(
     host.fetch_y(f.call_sp(3), matrix, grid, transform);
     copy_vec4(store, f.at(GridWalkFrame::FROM), store.grid_centre(grid));
     if store.world_flags() & WORLD_POINT_CONTACTS != 0
-        && (store.entity_flags(other) & ENTITY_SLOT_QUERY != 0 || host.grid(f.call_sp(1), other) == 0)
+        && (store.entity_flags(other) & ENTITY_SLOT_QUERY != 0 || host.grid(other) == 0)
     {
         let result = slot_contacts(host, store, &f, this, other, list);
         host.ray_clear(f.call_sp(1), grid);
@@ -51,7 +51,7 @@ pub fn grid_contacts<S: CollisionStore>(
     let other_grid = f.at(GridWalkFrame::OTHER_GRID);
     let last = host.transform(f.call_sp(1), other);
     let middle = host.transform(f.call_sp(2), other);
-    let src = host.grid(f.call_sp(3), other);
+    let src = host.grid(other);
     host.grid_copy(f.call_sp(4), other_grid, src, middle, last);
     copy_vec4(store, f.at(GridWalkFrame::BACK), store.grid_centre(other_grid));
     let away = host.active(other) != 0 || host.active(this) == 0;
@@ -304,7 +304,7 @@ pub fn pair_contacts<S: CollisionStore>(
     let (grid_a, grid_b) = (f.at(PairWalkFrame::GRID_A), f.at(PairWalkFrame::GRID_B));
     host.ray_seeds(f.call_sp(1), grid_a);
     host.ray_seeds(f.call_sp(1), grid_b);
-    let src = host.grid(f.call_sp(1), other);
+    let src = host.grid(other);
     let transform = host.second_transform(other);
     host.fetch_y(f.call_sp(3), a, grid_a, transform);
     let transform = host.transform(f.call_sp(1), other);

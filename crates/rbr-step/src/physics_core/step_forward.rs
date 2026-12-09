@@ -181,33 +181,38 @@ impl<S: Raw> core_physics::StepHost<S> for PhysicsStepCalls<'_> {
     }
 }
 
-/// The calls the damper workers make on a collision event's solids, on the original: the slot 0x80 of the solid (its
-/// vtable), then `CSolid::VfDx` and `VfEx` with the float.
-struct Solids<'a>(&'a dyn Host);
+/// The calls the damper workers make on a collision event's solids: the slot 0x80 of the solid dispatched on its
+/// kind, then `CSolid::VfDx` and `VfEx` with the float.
+struct Solids<'a> {
+    host: &'a dyn Host,
+    mem: Mem,
+}
 
 impl SolidHost for Solids<'_> {
-    fn takes_part(&mut self, target: u32, solid: u32) -> u32 {
-        self.0.call(target, solid, &[]).eax
+    fn takes_part(&mut self, solid: u32) -> u32 {
+        crate::entities::dispatch::takes_part(self.host, &mut self.mem, solid)
     }
 
     fn back_step(&mut self, solid: u32, f: f32) {
-        self.0.call(VF_DX, solid, &[f.to_bits()]);
+        self.host.call(VF_DX, solid, &[f.to_bits()]);
     }
 
     fn advance_rest(&mut self, solid: u32, f: f32) {
-        self.0.call(VF_EX, solid, &[f.to_bits()]);
+        self.host.call(VF_EX, solid, &[f.to_bits()]);
     }
 }
 
 /// thiscall `(f)`: `CPhysics::Work5640`. The original never reads its float argument.
 pub(super) fn advance_contact_bodies(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    layout::advance_contact_bodies(&mut ctx.mem, &mut Solids(ctx.host), r.ecx);
+    let mut calls = Solids { host: ctx.host, mem: ctx.mem.clone() };
+    layout::advance_contact_bodies(&mut ctx.mem, &mut calls, r.ecx);
     Ok(Return::void(0, 4))
 }
 
 /// thiscall `(window)`: `CPhysics::Work5760`.
 pub(super) fn advance_contact_bodies_remainder(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    layout::advance_contact_bodies_remainder(&mut ctx.mem, &mut Solids(ctx.host), r.ecx, f32::from_bits(r.stack[0]));
+    let mut calls = Solids { host: ctx.host, mem: ctx.mem.clone() };
+    layout::advance_contact_bodies_remainder(&mut ctx.mem, &mut calls, r.ecx, f32::from_bits(r.stack[0]));
     Ok(Return::void(0, 4))
 }
 

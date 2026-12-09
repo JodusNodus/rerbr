@@ -46,7 +46,7 @@ pub(super) fn entity_vf_e8(_ctx: &mut Ctx, _r: &Regs) -> Result<Return, Decline>
 
 /// thiscall: `CEntity::Vf118` and `Vf114` (0x519d60), both `xor eax, eax; ret`.
 pub(super) fn vf118(_ctx: &mut Ctx, _r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(0, 0))
+    Ok(Return::void(rbr_physics::entities::layout::zero_hook(), 0))
 }
 
 /// The parent's test `CEntity::E43_ExclF80` makes first, through the host: it enters 16 bytes below the entry (the saved

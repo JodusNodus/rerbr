@@ -6,7 +6,7 @@ use rbr_physics::entities::store::EntityStore;
 use rbr_physics::mem::Mem;
 
 use super::{ENTITY_VF9C, ENTITY_VFA0, ENTITY_VFB0, FRAME_VF04, FRAME_VF08, FRAME_VF0C, FRAME_VF10, FRAME_VF14};
-use crate::rigid_body::{held_solids, solid_gate_direct, E43VFAC, E43VFB0};
+use crate::rigid_body::{held_solids, E43VFAC, E43VFB0};
 use crate::{Ctx, Decline, Host, Regs, Return};
 use rbr_physics::rigid_body::layout::CarSolids;
 use rbr_physics::rigid_body::store::RigidStore;
@@ -14,7 +14,6 @@ use rbr_physics::rigid_body::store::RigidStore;
 /// The call depth of a frame hook's owner slot: the original pushes its arguments after the saved esi.
 const FRAME_CALL_DEPTH: u32 = 16;
 const SOLID_SCALE_ADD_ROWS: u32 = 0x52ac80;
-const OLD_FRAME_GATE_DEPTH: u32 = 8;
 
 /// The frame's calls on its owner, through the host: the owner's hook slot with `this` the owner.
 pub(super) struct FrameOwner<'a> {
@@ -44,9 +43,7 @@ impl Owner for FrameOwner<'_> {
     }
 
     fn gate(&mut self, owner: u32) -> u32 {
-        let target = layout::vtable_target(self.mem, owner, 0x80);
-        solid_gate_direct(self.host, self.mem, target, owner)
-            .unwrap_or_else(|| self.host.call_at(self.esp.wrapping_sub(OLD_FRAME_GATE_DEPTH), target, owner, &[]).eax)
+        super::dispatch::takes_part(self.host, self.mem, owner)
     }
 
     fn frame_of(&mut self, _ent: u32) -> u32 {
