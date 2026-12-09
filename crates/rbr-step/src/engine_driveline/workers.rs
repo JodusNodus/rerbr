@@ -2,11 +2,10 @@
 
 use rbr_physics::engine_driveline::drive_step::DriveStepHost;
 use rbr_physics::engine_driveline::drive_worker::{FreeWheelHost, GearHost, MatInverseHost, MatVecHost};
-use rbr_physics::engine_driveline::{drive_leaf, drive_worker, layout, mat4};
+use rbr_physics::engine_driveline::{drive_worker, layout, mat4};
 use rbr_physics::mem::Mem;
 
-use super::clutch_scale;
-use super::{f, on_drive, CAR_GET30, EMIT_GEAR_CHANGE, FWD18E20, GEAR_CHANGE_SLOT, MATVEC, SIGNALS};
+use super::{f, on_drive, EMIT_GEAR_CHANGE, FWD18E20, GEAR_CHANGE_SLOT, SIGNALS};
 use crate::{Ctx, Decline, Host, Regs, Return};
 
 /// Runs a typed drive-worker port on the worker of the drive at `this` ([`on_drive`]): loads its view, runs the port,
@@ -24,10 +23,19 @@ fn with_gear<T>(
     on_drive(ctx, this, |d| layout::with_gear(d, port))
 }
 
-pub(super) fn set_lane_scale(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let x = layout::LaneScale::load(&ctx.mem, r.stack[0]);
-    with_worker(ctx, r.ecx, |w| drive_leaf::set_lane_scale(w, x));
-    Ok(Return::void(0, 4))
+/// `CDrive::Step1E0` on the drive at `drive`: the drive's step, the car step's call, counted as a run. The gear
+/// change's payload goes to `payload_at` (the caller's scratch).
+pub(crate) fn step_drive(host: &dyn Host, mem: &mut Mem, drive: u32, dt: f32, payload_at: u32) {
+    host.ran_direct();
+    let mut calls = Step1Calls {
+        wheel: WheelCalls { mem: mem.clone(), host, this: drive, state: mem.u32(drive + 8) },
+        gear: Gear { mem: mem.clone(), host, payload_at },
+        host,
+        this: drive,
+    };
+    // The scale of the clutch input: NGP's per-car `10171aa4` (1.02's is 900).
+    let scale = mem.f32(crate::ngp::at(0x1017_1aa4).expect("hooked only with NGP"));
+    super::on_drive_in(host, mem, drive, |d| layout::step_drive(&mut calls, d, dt, scale));
 }
 
 /// The wheel worker's external calls, run by the host on the image. The port's values are written where the
@@ -53,12 +61,14 @@ impl drive_worker::MatInverseHost for WheelCalls<'_> {
 
 impl drive_worker::MatVecHost for WheelCalls<'_> {
     fn mat_vec(&mut self, m: [f32; 16], v: [f32; 4]) -> [f32; 4] {
+        // `E39_MgrD_Mat4Vec4` (0x502400) on the staged words, counted as a run.
         let matrix = self.state + layout::STEP_MATRIX_AT;
         let vec = self.state + layout::STEP_VEC_AT;
         let out = self.this + layout::SOLUTION_AT;
         store_floats(&mut self.mem, matrix, &m);
         store_floats(&mut self.mem, vec, &v);
-        self.host.call(MATVEC, matrix, &[vec, out]);
+        self.host.ran_direct();
+        layout::mat4_mul_vec4(&mut self.mem, matrix, vec, out);
         self.mem.f32s(out)
     }
 }
@@ -87,7 +97,9 @@ impl GearHost for Gear<'_> {
     }
 
     fn car_signal_word(&mut self, car: u32) -> u32 {
-        self.host.call(CAR_GET30, car, &[]).eax
+        // `CCar::Get30` (0x4e67f0), counted as a run.
+        self.host.ran_direct();
+        self.mem.u32(car + 0x30)
     }
 
     fn emit_gear_change(&mut self, payload: [u32; 4]) {
@@ -124,8 +136,7 @@ pub(crate) fn clutch_torque(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> 
     Ok(Return::void(0, 0x14))
 }
 
-/// The callees of `Step1E0`: the wheel and gear workers' (run as their bindings run them), and the car forwarder, which
-/// the host runs.
+/// The callees of `Step1E0`: the wheel and gear workers' (run as their bindings run them), and the car forwarder.
 struct Step1Calls<'a> {
     wheel: WheelCalls<'a>,
     gear: Gear<'a>,
@@ -166,8 +177,23 @@ impl GearHost for Step1Calls<'_> {
 }
 
 impl DriveStepHost for Step1Calls<'_> {
+    /// `CCar::Fwd18E20` (0x4e6650): NGP's engine wrapper on the car's engine, counted as a run, its frame below the
+    /// gear payload. The wrapper declines before it writes; its declines stay the host's to report.
     fn car_forwarder(&mut self, car: u32, dt: f32, speed: f32) -> f64 {
-        self.host.call(FWD18E20, car, &[dt.to_bits(), speed.to_bits()]).st0
+        let mut ctx = Ctx { mem: self.gear.mem.clone(), host: self.host };
+        let mut regs = Regs {
+            ecx: rbr_physics::car_body::layout::engine_at(car),
+            esp: (self.gear.payload_at - 0x1000) & !0xf,
+            ..Regs::default()
+        };
+        regs.stack[..2].copy_from_slice(&[dt.to_bits(), speed.to_bits()]);
+        match super::engine_wrapper(&mut ctx, &regs) {
+            Ok(torque) => {
+                self.host.ran_direct();
+                torque.st0.expect("the engine wrapper returns st0")
+            }
+            Err(_) => self.host.call(FWD18E20, car, &regs.stack[..2]).st0,
+        }
     }
 
     fn ngp_speed_term(&mut self, dt: f32) -> f32 {
@@ -188,14 +214,6 @@ impl DriveStepHost for Step1Calls<'_> {
         let target = crate::ngp::at(0x10048d50).expect("NGP drive step");
         self.host.call(target, self.this, &[dt.to_bits()]);
     }
-}
-
-/// thiscall `(dt)`: `CDrive::Step1E0`, the drive's step, with the car forwarder (and NGP's rewrites) run by the host.
-pub(super) fn step1e0(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = Step1Calls { wheel: wheel_calls(ctx, r), gear: gear(ctx, r), host: ctx.host, this: r.ecx };
-    let scale = clutch_scale(ctx);
-    on_drive(ctx, r.ecx, |d| layout::step_drive(&mut calls, d, f(r.stack[0]), scale));
-    Ok(Return::void(0, 4))
 }
 
 // CDriveLine.

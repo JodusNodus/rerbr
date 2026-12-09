@@ -368,6 +368,10 @@ Evidence for every row: drive2 attempt 5 held (84084/84084), the poison build (a
   which is sound because poison forbids image writes to held words in a step (+3.4 % against holding off).
 - Definitions are watched, not poisoned: reads go through and are checked against the image (`defs::checked`), a
   write panics (`Mem::watch_writes`).
+- The car calls its parts directly: its step and seed run the VCU (`vcu::step`, `vcu::read_packet`), the drive's
+  step (`engine_driveline::step_drive`, with NGP's engine wrapper as the car forwarder), the passenger's step
+  (`physics_core::passenger_step`) and the drive line's value; an impact runs the handler's functors by their table
+  address (`damage_ops::functor_at`, only the speech functor still by address). Their bindings are deleted (42).
 
 ### Checks
 
