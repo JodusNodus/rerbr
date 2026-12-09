@@ -30,7 +30,7 @@ mod tuning;
 use crate::entities::Op;
 use crate::runner::TYRE_PARTICLES_EMIT;
 pub use step::wheel_step;
-use step::{finish, refresh, update_strut};
+use step::{finish, update_strut};
 pub(crate) use tuning::{probe_tuning_mem, step_slip, tag_blend};
 
 pub const E43VF5C: u32 = 0x539a90; // CWheel::E43Vf5C: the car's slots 28 and 29, then the clears
@@ -47,7 +47,6 @@ pub const E43VF20: u32 = 0x539090; // CWheel::E43Vf20 (vtable slot 8): clears tw
 pub const E43VF6C: u32 = 0x539eb0; // CWheel::E43Vf6C (vtable slot 27): a tail call of CSolid::E43Vf6C
 pub const M3A9E0: u32 = 0x53a9e0; // E51Wheel::M3A9E0: the turn axis
 pub const M3AEF0: u32 = 0x53aef0; // E51Wheel::M3AEF0: the walk and its gain
-pub const M3B900: u32 = 0x53b900; // E51Wheel::M3B900: the pose refresh
 pub const M3D030: u32 = 0x53d030; // E51Wheel::M3D030: the car frames, the axes, the strut's blend, M3B900, UpdateAndReset
 pub const UNKA860: u32 = 0x53a860; // CWheel::UnkA860: the tyre block, the strut's and the tyre scratch's setters
 pub const M3B880: u32 = 0x53b880; // E51Wheel::M3B880: the strut's travel clamp, the end of Vf28
@@ -55,7 +54,7 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("wheel", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 14] = [
+pub static BINDINGS: [Binding; 13] = [
     bind(E43VF5C, "CWheel::E43Vf5C", forward_to_car_and_clear),
     bind(E43VF58, "CWheel::E43Vf58", hook),
     bind(COPY_CF30, "E51Wheel::CopyCF30", copy_cf30),
@@ -70,7 +69,6 @@ pub static BINDINGS: [Binding; 14] = [
     ),
     bind(E43VF20, "CWheel::E43Vf20", clear_and_forward),
     bind(E43VF6C, "CWheel::E43Vf6C", forward_vf6c),
-    bind(M3B900, "E51Wheel::M3B900", refresh),
     bind(M3D030, "E51Wheel::M3D030", update_strut),
     bind(UNKA860, "CWheel::UnkA860", tyre_tail_setup),
     bind(SUB_OBJECT_CTOR, "E51Wheel::Ctor", wheel_ctor),

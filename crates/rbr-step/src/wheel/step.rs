@@ -17,7 +17,7 @@ use rbr_physics::wheel::layout::{
 };
 
 use super::{
-    call_wheel, on_wheel_store, on_wheels, set_dirty_held, Init, Libm, Walk, M3B900, SCRATCH_BELOW_ESP,
+    call_wheel, on_wheel_store, on_wheels, set_dirty_held, Init, Libm, Walk, SCRATCH_BELOW_ESP,
 };
 use crate::car_body::on_held_car;
 use crate::collision::{RAY_CLEAR, RAY_SEEDS};
@@ -26,19 +26,17 @@ use crate::vcu::SET_DIRTY;
 use crate::{Ctx, Decline, Host, Regs, Return};
 use std::cell::Cell;
 
-/// `E51Wheel::M3B900` (0x53b900), `ret 4`: the wheel's pose refresh for the strut travel `x` (name ours). The
-/// prologue's two calls (the lerp `M3AB90` and the turn axis `M3A9E0`, each stored) run here; the rest is
-/// `layout::refresh`.
-pub(super) fn refresh(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let x = f32::from_bits(r.stack[0]);
-    let mut libm = Libm { host: ctx.host, eax: Cell::new(0) };
-    let mut calls = Refresh { mem: ctx.mem.clone(), host: ctx.host };
-    let eax = on_wheels(ctx, |m| {
-        layout::deform_top_mount(m, r.ecx);
-        layout::wobble_axle(&mut libm, m, r.ecx);
-        layout::refresh(m, &mut calls, r.ecx, x)
-    });
-    Ok(Return::void(eax, 4))
+/// The wheel's pose refresh for the strut travel `x` ((`E51Wheel::M3B900`), name ours): the prologue's two calls
+/// (the lerp `M3AB90` and the turn axis `M3A9E0`, each stored), then `layout::refresh`, on the held wheels.
+pub(crate) fn refresh_in(host: &dyn Host, mem: &mut Mem, wheel: u32, x: f32) -> u32 {
+    host.ran_direct();
+    let mut libm = Libm { host, eax: Cell::new(0) };
+    let mut calls = Refresh { mem: mem.clone(), host };
+    on_wheel_store(host, mem, |m| {
+        layout::deform_top_mount(m, wheel);
+        layout::wobble_axle(&mut libm, m, wheel);
+        layout::refresh(m, &mut calls, wheel, x)
+    })
 }
 
 /// The original calls `M3B900` makes, through the host (`mem` shares the image).
@@ -332,15 +330,7 @@ impl layout::StepCalls for Step<'_> {
     }
 
     fn refresh(&mut self, this: u32, travel: f32) {
-        self.host.ran_direct();
-        let mut libm = Libm { host: self.host, eax: Cell::new(0) };
-        let mut calls = Refresh { mem: self.mem.clone(), host: self.host };
-        let (mem, host) = (&mut self.mem, self.host);
-        on_wheel_store(host, mem, |m| {
-            layout::deform_top_mount(m, this);
-            layout::wobble_axle(&mut libm, m, this);
-            layout::refresh(m, &mut calls, this, travel)
-        });
+        refresh_in(self.host, &mut self.mem, this, travel);
     }
 
     fn ground_probe(&mut self, this: u32) -> layout::GroundProbeOut {
@@ -612,7 +602,6 @@ struct Strut<'a> {
 
 /// The car's transforms, and the strut's callees: `GetName`, `SetDirty`, `M3B900` and `UpdateAndReset`.
 const BODY_TO_WORLD_PAIR: u32 = 0x4E69C0;
-const GET_NAME: u32 = 0x52DB10;
 const UPDATE_AND_RESET: u32 = 0x52E060;
 
 impl Strut<'_> {
@@ -642,7 +631,8 @@ impl CarXform for Strut<'_> {
 
 impl StrutCalls for Strut<'_> {
     fn strut_name(&mut self, strut: u32) -> u32 {
-        self.host.call(GET_NAME, strut, &[]).eax
+        // `NTweak::CBase::GetName`, a leaf: the name object straight from the image.
+        tyre_layout::load_name_object(&self.mem, strut)
     }
 
     fn mark_dirty(&mut self, object: u32) {
@@ -652,7 +642,7 @@ impl StrutCalls for Strut<'_> {
     }
 
     fn refresh(&mut self, wheel: u32, travel: f32) {
-        self.host.call(M3B900, wheel, &[travel.to_bits()]);
+        refresh_in(self.host, &mut self.mem, wheel, travel);
     }
 
     fn update_and_reset(&mut self, strut: u32) {
