@@ -20,7 +20,7 @@ use crate::engine_driveline::{E01LOG, SIGNALS};
 use crate::enter;
 use crate::entities::{Op, REMOVE_EXCLUSION, SIM_FD00};
 use crate::physics_core::{MOUNTED_VF6C, PASSENGER_STEP};
-use crate::rigid_body::{DRIVE, E43VF6C, E46_IMPULSE640};
+use crate::rigid_body::{E43VF6C, E46_IMPULSE640};
 use crate::{physics_core, vcu, Ctx, Decline, Host, Regs, Return};
 use rbr_physics::car_body::store::CarStore;
 
@@ -206,7 +206,6 @@ const RAYCAST_MANAGER: u32 = 0x7C63C8;
 const SLOT_S80: u32 = 0x80;
 const SLOT_S90: u32 = 0x90;
 const BODY_STEP_BIG: u32 = 0x522100;
-const DRIVE_THUNK: u32 = 0x50A4F0;
 const TIMEKEEPER: u32 = 0x40;
 const TIMEKEEPER_RECORD: u32 = 0x4A0540;
 const TIMEKEEPER_UPDATE: u32 = 0x4A0320;
@@ -339,12 +338,19 @@ impl<S: CarStore> StepCalls<S> for Car<'_> {
     }
 
     /// The thunk takes the car's word at +0x17c and a pointer to the timer's double (a copy in the scratch).
+    /// `CDriveLine::Thunk4F0` (0x50a4f0) is the drive line's `distance_at` on the held stage, counted as its run
+    /// did: `E12_SampleX` ignores its `ecx`, so the thunk runs direct with no host call. The timer copy stays in
+    /// the scratch for `timekeeper_record`, and no stack word is written.
     fn drive_line_value(&mut self, mem: &mut S, car: u32, timer: f64) -> f32 {
         let at = self.scratch + TIMER;
         self.put_bytes(at, &timer.to_bits().to_le_bytes());
         let word = mem.drive_line_word(car);
-        let drive = self.mem.u32(DRIVE);
-        self.host.call(DRIVE_THUNK, drive, &[word, at]).st0 as f32
+        self.host.ran_direct();
+        let x = f32::from_bits(word);
+        crate::stage::on_stage(self.host, &self.mem, |line| {
+            rbr_physics::engine_driveline::layout::distance_at(line, x)
+        })
+        .expect("E12_SampleX outside the table (the original asserts)")
     }
 
     /// `Record` takes the timer by address: the copy the drive thunk call already wrote in the scratch.
