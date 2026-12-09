@@ -8,7 +8,7 @@ use rbr_physics::rigid_body::layout::{self, Body};
 use rbr_physics::rigid_body::store::RigidStore;
 
 use super::pose::register_cell_at;
-use super::{on_solids, solid_word, unavailable, with_solids, Callees, ENTITY_VF158, SCRATCH_RESET};
+use super::{on_solids, solid_word, unavailable, with_solids, Callees, SCRATCH_RESET};
 use crate::{aligned_frame, Ctx, Decline, Host, Regs, Return};
 
 /// thiscall, no stack arguments: `Vf17x` on the state (`ecx`), the rotation from the orientation, times the diagonal when
@@ -95,14 +95,14 @@ impl core_layout::FilingHost for Wake<'_> {
 
 impl core_layout::RefileHost for Wake<'_> {
     fn parent_refile(&mut self, target: u32, parent: u32) -> Result<u32, HostUnavailable> {
-        Ok(self.host.call_at(self.frame - 0x10, target, parent, &[]).eax)
+        Ok(crate::wheel::call_wheel(self.host, parent, self.frame - 0x10, target, parent, &[]).eax)
     }
 }
 
 impl layout::RestHost for Wake<'_> {
     fn start_window(&mut self, mem: &mut Mem, this: u32) -> Result<(), HostUnavailable> {
         let slot18 = layout::vtable_target(mem, this, 0x48);
-        self.host.call_at(self.frame - 0x10, slot18, this, &[]);
+        crate::wheel::call_wheel(self.host, this, self.frame - 0x10, slot18, this, &[]);
         Ok(())
     }
 
@@ -116,12 +116,16 @@ impl layout::RestHost for Wake<'_> {
 impl layout::VerySoftHost for Wake<'_> {
     fn entity_name(&mut self, mem: &Mem, sp: u32, this: u32) -> Result<(), HostUnavailable> {
         let target = layout::vtable_target(mem, this, 0);
-        self.host.call_at(sp, target, this, &[]);
+        if target == 0x519950 {
+            crate::physics_core::entity_vf00_at(self.host, mem, this);
+        } else {
+            self.host.call_at(sp, target, this, &[]);
+        }
         Ok(())
     }
 
-    fn entity_refile(&mut self, _mem: &mut Mem, sp: u32, this: u32) -> Result<(), HostUnavailable> {
-        self.host.call_at(sp, ENTITY_VF158, this, &[]);
+    fn entity_refile(&mut self, mem: &mut Mem, sp: u32, this: u32) -> Result<(), HostUnavailable> {
+        crate::physics_core::entity_vf158_at(self.host, mem, sp, this);
         Ok(())
     }
 

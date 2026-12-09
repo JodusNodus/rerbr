@@ -234,13 +234,7 @@ pub const fn bind(subsystem: &'static str, addr: u32, name: &'static str, run: B
 
 /// Every bound function.
 pub fn bindings() -> impl Iterator<Item = &'static Binding> {
-    car_body::BINDINGS
-        .iter()
-        .chain(&collision::BINDINGS)
-        .chain(&entities::BINDINGS)
-        .chain(&physics_core::BINDINGS)
-        .chain(&rigid_body::BINDINGS)
-        .chain(&game_log::BINDINGS)
+    car_body::BINDINGS.iter().chain(&entities::BINDINGS).chain(&rigid_body::BINDINGS)
 }
 
 /// The binding of the original function at `addr`.
@@ -363,14 +357,7 @@ pub(crate) mod tests {
         for binding in bindings() {
             *counts.entry(binding.subsystem).or_insert(0) += 1;
         }
-        let expected = [
-            ("car_body", 1),
-            ("collision", 3),
-            ("entities", 40),
-            ("game_log", 1),
-            ("physics_core", 7),
-            ("rigid-body", 22),
-        ];
+        let expected = [("car_body", 1), ("entities", 40), ("rigid-body", 22)];
         assert_eq!(counts.into_iter().collect::<Vec<_>>(), expected);
     }
 

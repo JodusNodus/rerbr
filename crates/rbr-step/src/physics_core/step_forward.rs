@@ -7,7 +7,7 @@ use rbr_physics::physics_core::layout::prof_calls::{EnterHost, ProfHost};
 use rbr_physics::physics_core::layout::{self, physics_object as core_physics};
 use rbr_physics::store::Raw;
 
-use crate::{Ctx, Decline, Host, Regs, Return};
+use crate::{Ctx, Host, Regs, Return};
 
 /// The counter: the runner's without a call ([`Host::query_counter`]).
 pub(crate) struct Timer<'a> {
@@ -31,13 +31,12 @@ pub(crate) fn scope(ctx: &mut Ctx, chan: u32, sample: u32, name: u32, local: u32
     layout::prof_exit(&mut timer, &mut ctx.mem, chan, local)
 }
 
-/// thiscall `(count)`: `CPhysics::StepForward`. Its body, profiler scope and stack slots follow the original's call
-/// order. The ported NTweak setter, Work5500 contact walk and profiler helpers stay in Rust; the other callees are
-/// typed host calls and use the call-site ESP recorded in `StepStack`.
-pub(super) fn step_forward_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
+/// `CPhysics::StepForward` (0x5273a0), entered directly from `Runner::step` with `r` (`r.ecx` the physics object,
+/// `r.esp` the return slot, `substeps` the count).
+pub(crate) fn step_forward_at(host: &dyn Host, mem: &mut Mem, r: &Regs, substeps: u32) -> Return {
     let stack = layout::StepStack::new(r.esp);
     layout::seed_step_forward_entry(
-        &mut ctx.mem,
+        mem,
         stack,
         r.ebx,
         r.esi,
@@ -45,18 +44,19 @@ pub(super) fn step_forward_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Declin
         core_physics::STEP_FORWARD_SAMPLE,
         core_physics::STEP_FORWARD_NAME,
     );
+    let mut ctx = Ctx { mem: mem.clone(), host };
     let eax = scope(
-        ctx,
+        &mut ctx,
         stack.outer_channel(),
         core_physics::STEP_FORWARD_SAMPLE,
         core_physics::STEP_FORWARD_NAME,
         stack.outer_prof_local(),
         |ctx| {
             let mut calls = PhysicsStepCalls { mem: ctx.mem.clone(), host: ctx.host, stack };
-            super::on_core(ctx, |core| layout::step_forward(core, &mut calls, r.ecx, r.stack[0], r.ebp, stack));
+            super::on_core(ctx, |core| layout::step_forward(core, &mut calls, r.ecx, substeps, r.ebp, stack));
         },
     );
-    Ok(Return::void(eax, 4))
+    Return::void(eax, 4)
 }
 
 /// Typed host calls made by StepForward and the Work5500 body pass, at their original entry stack pointers.

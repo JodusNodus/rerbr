@@ -25,7 +25,11 @@ pub fn step(runner: &Runner, regs: Regs, slot: u32, control: Option<u32>, subste
     }
     runner.raw.clone().set_u32(slot + 4, substeps);
     crate::call_memo::new_step();
-    runner.enter(STEP_FORWARD, Regs { esp: slot, ..regs })
+    let entry = Regs { esp: slot, ..regs };
+    let mut mem = runner.raw.clone();
+    runner.with_frame(STEP_FORWARD, &entry, || {
+        crate::physics_core::step_forward_at(runner.host(), &mut mem, &entry, substeps)
+    })
 }
 
 /// [`step`]'s `Emit` of the payload at `control`: NGP hands the payload to the player car's control input itself;

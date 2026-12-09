@@ -122,7 +122,8 @@ fn vcall(mem: &Mem, host: &dyn Host, this: u32, slot: u32, args: &[u32]) -> crat
 
 /// [`vcall`] entered at `sp`.
 pub(super) fn vcall_at(mem: &Mem, host: &dyn Host, sp: u32, this: u32, slot: u32, args: &[u32]) -> crate::Called {
-    host.call_at(sp, mem.u32(mem.u32(this) + slot), this, args)
+    let target = mem.u32(mem.u32(this) + slot);
+    crate::wheel::call_wheel(host, this, sp, target, this, args)
 }
 
 /// Which transform the body's `transform` call is. `BigB`'s go through the walker with the body as the matrix, into a

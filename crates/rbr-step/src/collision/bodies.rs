@@ -11,7 +11,7 @@ use rbr_physics::physics_core::layout::detect_calls::{self as detect, GridHost};
 
 use super::Callees;
 use crate::entities::Op;
-use crate::{Ctx, Decline, Host, Regs, Return};
+use crate::Host;
 
 /// The original callees of `CBody::CState::Unk44`: the owner's slot 12 (thiscall, `+0x30` of its vtable), and the wall
 /// sync (E37, `CColGrid::SyncGrid`), at `sp` (0: placed by the host). `mem` reads the owner's vtable.
@@ -34,17 +34,8 @@ impl StateHost for StateCallees<'_> {
     }
 }
 
-/// thiscall on the state (`ecx`), no arguments: `CBody::CState::Unk44` (0x4e33e0), the wall reset of its two vectors.
-/// Eax is the owner's slot-12 result, or the wall sync's when the owner has a wall.
-pub(super) fn state_unka44(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut host = StateCallees { host: ctx.host, mem: ctx.mem.clone(), sp: 0 };
-    let eax = layout::reset_bounds(&mut host, &mut ctx.mem, r.ecx);
-    Ok(Return::void(eax, 0))
-}
-
-/// `CBody::CState::Unk44` on `state` as a call at `sp` (0: placed by the host) makes it, run here as its binding runs
-/// it, its calls where they land below the call's entry, counted as a run ([`Host::ran_direct`]) without the call's
-/// words (none is read after them: residue audit, notes/physics.md "Store seam").
+/// `CBody::CState::Unk44` (0x4e33e0) on `state` as a call at `sp` (0: placed by the host) makes it, run here as its
+/// binding runs it, its calls where they land below the call's entry, counted as a run ([`Host::ran_direct`]).
 pub(crate) fn reset_state_at(host: &dyn Host, mem: &Mem, sp: u32, state: u32) -> u32 {
     let mut mem = mem.clone();
     host.ran_direct();
@@ -167,9 +158,11 @@ pub(crate) fn box_cells_direct(host: &dyn Host, mem: &mut Mem, lo: u32, hi: u32)
     Some(cells)
 }
 
-/// CBody::Vf40 (0x4e1120): thiscall on the body with no arguments; eax is the base walk's result.
-pub(super) fn body_vf40(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(layout::reset_body(&mut Vf40Callees { host: ctx.host, mem: &ctx.mem, sp: r.esp }, r.ecx), 0))
+/// `CBody::Vf40` (0x4e1120) on `body` entered at `sp`; returns the base walk's result.
+pub(crate) fn body_vf40_at(host: &dyn Host, mem: &Mem, sp: u32, body: u32) -> u32 {
+    let esp = crate::enter(host, sp);
+    let host_frame = crate::car_body::Frame::new(host, esp);
+    layout::reset_body(&mut Vf40Callees { host: &host_frame, mem, sp: esp }, body)
 }
 
 /// The original callees of CBody's own methods, run through the host: thiscall on the state and on the body, and

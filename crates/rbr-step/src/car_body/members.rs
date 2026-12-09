@@ -134,11 +134,18 @@ pub(super) const FLOW_OBJECT: u32 = 0x0165fa90;
 fn helper_then_slot17_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32, helper: u32, at: u32) -> u32 {
     let esp = enter(host, sp);
     let host_frame = Frame::new(host, esp);
-    host_frame.call(helper, this, &[]);
+    if helper == 0x4e1120 {
+        crate::collision::body_vf40_at(&host_frame, mem, 0, this);
+    } else {
+        host_frame.call(helper, this, &[]);
+    }
     let object = this + at;
     let slot = mem.u32(mem.u32(object) + 0x44);
     if slot == 0x4eb6a0 {
         return state_vf44x_at(&host_frame, mem, 0, object);
+    }
+    if slot == 0x4e33e0 {
+        return crate::collision::reset_state_at(&host_frame, mem, 0, object);
     }
     match crate::trivial(&host_frame, slot, object) {
         Some(_) => 0,

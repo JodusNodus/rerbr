@@ -154,7 +154,7 @@ impl WakeHost for DueEventCalls<'_> {
     }
 
     fn wake(&mut self, target: u32, body: u32) {
-        self.host.call(target, body, &[]);
+        crate::wheel::call_wheel(self.host, body, 0, target, body, &[]);
     }
 }
 

@@ -5,7 +5,7 @@ use rbr_physics::collision::layout::{CollisionImage, CollisionView};
 use rbr_physics::mem::Mem;
 use rbr_physics::rigid_body::contact::Contact;
 
-use crate::{Binding, Host};
+use crate::Host;
 
 mod bodies;
 mod brake_wall;
@@ -17,18 +17,15 @@ mod solver;
 mod vectors;
 
 pub(crate) use bodies::{
-    body_box_direct, body_vf_cc_direct, box_cells_direct, cell_word, lookup_twin_at, move_to_cell_at, on_cell_links,
-    register_cell_direct, BodyCallees, VfCcCorners,
+    body_box_direct, body_vf40_at, body_vf_cc_direct, box_cells_direct, cell_word, lookup_twin_at, move_to_cell_at,
+    notify_filtered_at, on_cell_links, register_cell_direct, reset_state_at, unlink_at, BodyCallees, VfCcCorners,
 };
-use bodies::{body_vf40, state_unka44};
-pub(crate) use bodies::{notify_filtered_at, reset_state_at, unlink_at};
 pub(crate) use brake_wall::{raycast_entry_at, wall_overlaps_at};
 pub(crate) use contacts::{body_box_test_at, body_d0_at, body_d8_at, body_dc_at, body_edge_test_at};
 pub(crate) use edge::edge_edge_at;
-use queries::system_vf00;
 pub(crate) use queries::{
     collect_at, copy_grid_at, face_query_at, mesh_ray_query_in, ray_clear_at, ray_seeds_at, sample_a_at, sample_b_at,
-    segment_sweep_in, segment_test_at, sync_grid_at,
+    segment_sweep_in, segment_test_at, sync_grid_at, system_vf00_at,
 };
 pub(crate) use solver::{
     alloc_event_at, apply_impulse_at, clear_contact_rows_at, contact_rows_at, correct_penetrations_at, drain_events_at,
@@ -36,15 +33,15 @@ pub(crate) use solver::{
 };
 pub(crate) use vectors::{copy_vec4, length};
 
-const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
-    crate::bind("collision", addr, name, run)
+/// Dispatch a collision vtable call directly when `target` is one of `CBody` / `CCollisionSystem`'s methods.
+pub(crate) fn dispatch(host: &dyn Host, mem: &mut Mem, sp: u32, target: u32, this: u32, args: &[u32]) -> Option<u32> {
+    match target {
+        0x4fe810 => Some(system_vf00_at(host, mem, sp, this, args[0], args[1], args[2])),
+        0x4e1120 => Some(body_vf40_at(host, mem, sp, this)),
+        0x4e33e0 => Some(reset_state_at(host, mem, sp, this)),
+        _ => None,
+    }
 }
-
-pub static BINDINGS: [Binding; 3] = [
-    bind(0x4fe810, "CCollisionSystem::Vf00", system_vf00),
-    bind(0x4e1120, "CBody::Vf40", body_vf40),
-    bind(0x4e33e0, "CBody::CState::Unk44", state_unka44),
-];
 
 /// Runs `run` on the collision store: the solver's rows and the car's grids' bytes in the typed storage the host holds
 /// over a step ([`Host::typed`]), and the bodies' words in the car's solids when it holds them; else (per call) the

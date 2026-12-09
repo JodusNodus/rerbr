@@ -371,7 +371,12 @@ impl<S: CarStore> layout::VoteCalls<S> for SamplerHost<'_> {
         down.store(&mut self.mem, down_at);
         let obj = rbr_physics::stage::layout::CollisionQuery::CarProbe.system(mem.mem());
         let target = mem.u32(mem.u32(obj));
-        let hit = self.host.call_at(self.frame - 20, target, obj, &[up_at, down_at, self.raw]).eax != 0;
+        let hit = if target == 0x4fe810 {
+            crate::collision::system_vf00_at(self.host, &mut self.mem, self.frame - 20, obj, up_at, down_at, self.raw)
+                != 0
+        } else {
+            self.host.call_at(self.frame - 20, target, obj, &[up_at, down_at, self.raw]).eax != 0
+        };
         hit.then(|| Vec4::load(&self.mem, self.raw))
     }
 }
@@ -632,7 +637,10 @@ impl driveline::DriveStepEnv for DriveEnv<'_> {
     fn floor_log(&mut self, value: f32) {
         const FLOOR_S32_FORMAT: u32 = 0x72dcb0; // "FloorS32: Invalid argument %f\n"
         let bits = (value as f64).to_bits();
-        self.0.call(crate::game_log::E01LOG, 0, &[6, 5, FLOOR_S32_FORMAT, bits as u32, (bits >> 32) as u32]);
+        self.0.with_image(&mut |mem| {
+            crate::game_log::log_at(self.0, mem, 0, 6, 5, FLOOR_S32_FORMAT, &[bits as u32, (bits >> 32) as u32]);
+            None
+        });
     }
 
     fn model_torque(&mut self, mem: &Mem, car: u32, i: driveline::ModelEngineIn) -> Option<f32> {

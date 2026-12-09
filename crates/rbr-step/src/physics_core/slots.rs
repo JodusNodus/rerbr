@@ -11,7 +11,7 @@ use super::passenger_step::SLOT_24;
 use super::{TEMPS, WALKER};
 use crate::entities::Op;
 use crate::rigid_body::solid_word;
-use crate::{Ctx, Decline, Host, Regs, Return};
+use crate::Host;
 
 /// `CCar::Vf5cx` (0x4e5c60): `CSolid::E43Vf5C` (`CEntity::E43Vf5C` then slot 24) on `car`.
 pub(crate) fn dispatch_vf5c_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32) -> u32 {
@@ -25,25 +25,13 @@ pub(crate) fn dispatch_vf5c_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32
         crate::entities::EntityWalk::Gated(rbr_physics::entities::tree::ChildCall::Force),
     );
     let slot = mem.u32(mem.u32(car) + SLOT_24);
-    host_frame.call(slot, car, &[]).eax
+    crate::wheel::call_wheel(&host_frame, car, 0, slot, car, &[]).eax
 }
 
-/// thiscall `()`: `CSolid::E43Vf5C`: `CEntity::E43Vf5C` on the solid, then its slot 24.
-pub(crate) fn dispatch_vf5c(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    crate::entities::walk_at(
-        ctx.host,
-        &ctx.mem,
-        0,
-        r.ecx,
-        crate::entities::EntityWalk::Gated(rbr_physics::entities::tree::ChildCall::Force),
-    );
-    let slot = ctx.mem.u32(ctx.mem.u32(r.ecx) + SLOT_24);
-    Ok(Return::void(ctx.host.call(slot, r.ecx, &[]).eax, 0))
-}
-
-/// thiscall `()`: `CEntity::Vf00`, the name pointer at +0x3c or the class-name fallback.
-pub(super) fn entity_vf00(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(layout::entity_name(&ctx.mem, r.ecx), 0))
+/// `CEntity::Vf00` (0x519950): the name pointer at +0x3c or the class-name fallback.
+pub(crate) fn entity_vf00_at(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
+    host.ran_direct();
+    layout::entity_name(mem, entity)
 }
 
 struct EntityVf158<'a> {
@@ -67,17 +55,25 @@ impl layout::RefileHost for EntityVf158<'_> {
         target: u32,
         parent: u32,
     ) -> Result<u32, rbr_physics::rigid_body::host::HostUnavailable> {
+        if target == 0x519aa0 {
+            let mut mem = None;
+            self.host.with_image(&mut |m| {
+                mem = Some(m.clone());
+                None
+            });
+            return Ok(entity_vf158_at(self.host, &mut mem.unwrap(), self.sp, parent));
+        }
         Ok(self.host.call_at(self.sp, target, parent, &[]).eax)
     }
 }
 
-/// thiscall `()`: `CEntity::E43Vf158`, its own WallRel filing or its parent's slot 86.
-/// The list words go through the held lists (`on_core`).
-pub(super) fn entity_vf158(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut host = EntityVf158 { host: ctx.host, sp: r.esp };
-    let eax = super::on_core(ctx, |core| layout::refile_through_parent(core, &mut host, r.ecx))
-        .map_err(|_| Decline::Unsupported("entity slot-86 filing is not CSolid"))?;
-    Ok(Return::void(eax, 0))
+/// `CEntity::E43Vf158` (0x519aa0): its own WallRel filing or its parent's slot 86.
+/// The list words go through the held lists (`on_core_in`).
+pub(crate) fn entity_vf158_at(host: &dyn Host, mem: &mut Mem, sp: u32, entity: u32) -> u32 {
+    let esp = crate::enter(host, sp);
+    let mut calls = EntityVf158 { host, sp: esp };
+    super::on_core_in(host, mem, |core| layout::refile_through_parent(core, &mut calls, entity))
+        .expect("entity slot-86 filing is not CSolid")
 }
 
 /// `CPhysics::CState::RegWall` on the state with `object`, as the binding runs it: the filing's answer.
@@ -97,8 +93,8 @@ pub(crate) fn register_entity_at(host: &dyn Host, store: &mut impl EntityListSto
 }
 
 /// The stack bytes a binding's temporaries take, below its entry's return slot (the nested calls run 0x1000 below it).
-fn temps(r: &Regs) -> u32 {
-    (r.esp - TEMPS) & !0xf
+fn temps_at(esp: u32) -> u32 {
+    (esp - TEMPS) & !0xf
 }
 
 /// The virtual slot at vtable offset `offset` of the object at `obj`.
@@ -134,7 +130,12 @@ struct Accum<'a> {
 
 impl AccumHost for Accum<'_> {
     fn hook(&mut self, body: u32) {
-        self.host.call(vslot(&self.mem, body, 0), body, &[]);
+        let target = vslot(&self.mem, body, 0);
+        if target == 0x519950 {
+            entity_vf00_at(self.host, &self.mem, body);
+        } else {
+            self.host.call(target, body, &[]);
+        }
     }
 
     fn base(&mut self, _body: u32) {
@@ -159,11 +160,11 @@ impl AccumHost for Accum<'_> {
     }
 }
 
-/// thiscall `()`: `CSolid::E43Vf60` (`E46_Accum250`). A gravity pointer that is the sentinel declines before any call.
-pub(super) fn accumulate_forces(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let sentinel = "the physics object's gravity pointer is the original's sentinel (its read is address 0)";
-    let mut calls = Accum { mem: ctx.mem.clone(), host: ctx.host };
-    super::on_core(ctx, |core| layout::accumulate_forces(core, &mut calls, r.ecx, temps(r)))
-        .ok_or(Decline::Unsupported(sentinel))?;
-    Ok(Return::void(0, 0))
+/// `CSolid::E43Vf60` (0x529250, `E46_Accum250`).
+pub(crate) fn accumulate_forces_at(host: &dyn Host, mem: &mut Mem, sp: u32, solid: u32) {
+    let esp = crate::enter(host, sp);
+    let host_frame = crate::car_body::Frame::new(host, esp);
+    let mut calls = Accum { mem: mem.clone(), host: &host_frame };
+    super::on_core_in(&host_frame, mem, |core| layout::accumulate_forces(core, &mut calls, solid, temps_at(esp)))
+        .expect("the physics object's gravity pointer is the original's sentinel (its read is address 0)");
 }

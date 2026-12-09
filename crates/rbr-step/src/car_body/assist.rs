@@ -87,8 +87,12 @@ pub(super) fn vf158x_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32) -> u3
         entry: u32,
     }
     impl car::layout::CarSoftenCalls for Calls<'_> {
-        fn entity_name(&mut self, _mem: &Mem, target: u32, car: u32) {
-            self.host.call_at(self.entry - 8, target, car, &[]);
+        fn entity_name(&mut self, mem: &Mem, target: u32, car: u32) {
+            if target == 0x519950 {
+                crate::physics_core::entity_vf00_at(self.host, mem, car);
+            } else {
+                self.host.call_at(self.entry - 8, target, car, &[]);
+            }
         }
 
         fn solid_soften(&mut self, _mem: &mut Mem, car: u32) -> u32 {
