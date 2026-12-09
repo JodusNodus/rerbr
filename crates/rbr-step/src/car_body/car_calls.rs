@@ -13,18 +13,12 @@ use rbr_physics::math::vec::{Vec3, Vec4};
 use rbr_physics::mem::Mem;
 
 use super::members::FLOW_OBJECT;
-use crate::car_body::on_car;
 use crate::entities::Op;
-use crate::{aligned_frame, Called, Ctx, Decline, Host, Regs, Return};
+use crate::{aligned_frame, Called, Host};
 use rbr_physics::car_body::store::CarStore;
 
 /// Where the calls' vectors and words go: the free stack below the binding's entry, past the return slot. A nested run
 /// starts 0x1000 below the caller's stack pointer, so it does not reach these.
-pub(super) fn scratch(r: &Regs) -> u32 {
-    scratch_at(r.esp)
-}
-
-/// [`scratch`] of a binding entered at `esp`.
 pub(super) fn scratch_at(esp: u32) -> u32 {
     (esp - 0x100) & !0xf
 }
@@ -183,11 +177,7 @@ impl<S: CarStore> WallFrictionCalls<S> for Car<'_> {
     }
 }
 
-pub(super) fn car_calls<'a>(ctx: &Ctx<'a>, r: &Regs) -> Car<'a> {
-    Car { mem: ctx.mem.clone(), host: ctx.host, scratch: scratch(r) }
-}
-
-/// [`car_calls`] of a binding run directly at `esp` ([`super::enter`]): its calls placed below `esp`.
+/// [`car_calls_at`] of a binding run directly at `esp` ([`super::enter`]): its calls placed below `esp`.
 pub(super) fn car_calls_at<'a>(host: &'a dyn Host, mem: &Mem, esp: u32) -> Car<'a> {
     Car { mem: mem.clone(), host, scratch: scratch_at(esp) }
 }
@@ -293,9 +283,10 @@ pub(crate) fn compose_body_into_world_at(host: &dyn Host, mem: &mut Mem, sp: u32
     car::world_placement::compose_body_into_world(&mut calls, mem, car, a, b, m1);
 }
 
-/// thiscall `(a)`: `CCar::RefreshEdge` (`Vf20x72D0`); eax is the `Vf20` call's.
-pub(super) fn refresh_edge(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = car_calls(ctx, r);
-    let eax = on_car(ctx, |m| layout::refresh_edge(&mut calls, m, r.ecx, r.stack[0]));
-    Ok(Return::void(eax, 4))
+/// `CCar::RefreshEdge` (0x4e72d0): `PushGridEdge`, then `Vf20` on the car with `a`; returns eax.
+pub(super) fn refresh_edge_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, a: u32) -> u32 {
+    let esp = crate::enter(host, sp);
+    let host_frame = super::Frame::new(host, esp);
+    let mut calls = car_calls_at(&host_frame, mem, esp);
+    super::on_car_in(&host_frame, mem, |m| layout::refresh_edge(&mut calls, m, car, a))
 }

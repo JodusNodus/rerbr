@@ -2,7 +2,7 @@
 
 use super::read_car;
 use crate::rigid_body::{set_solid_word, solid_f32};
-use crate::{Ctx, Host};
+use crate::Host;
 use rbr_physics::car_body::atmosphere::atmosphere;
 use rbr_physics::car_body::downforce::{downforce, DownforceIn, Path};
 use rbr_physics::car_body::layout::slot as car_slot;
@@ -68,6 +68,6 @@ pub(crate) fn apply_downforce(host: &dyn Host, m: &mut Mem, p: u32) -> u32 {
 }
 
 /// The drag factor `CCar::DragAndSpinDamp` reads: NGP's `1017147c`.
-pub(crate) fn drag_factor(ctx: &Ctx) -> f32 {
-    ngp::data_f32(&ctx.mem, 0x1017_147c)
+pub(crate) fn drag_factor(mem: &Mem) -> f32 {
+    ngp::data_f32(mem, 0x1017_147c)
 }

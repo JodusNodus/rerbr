@@ -20,20 +20,18 @@ pub(crate) use aero::{apply_atmosphere, apply_downforce, drag_factor};
 pub use aero_model::{wing_drag_factor, yaw_factors, AERO_NAMES};
 pub(crate) use assist::assist_at;
 pub(crate) use assist::retire_a_at;
-use assist::vf158x;
-use car_calls::refresh_edge;
+use car_calls::refresh_edge_at;
 pub(crate) use car_calls::{body_compose_at, compose_body_into_world_at, to_world_at, world_compose_at};
-use damage_ops::{damage_impact_scale, damage_slot1};
+pub(crate) use damage_ops::{damage_impact_scale_at, damage_slot1_at};
 pub(crate) use members::{
     body_to_world_pair_at, car_impulse_at, clear480_at, collide6000_at, init_sub_block, to_quat_at,
 };
-use members::{body_vf40x, car_vf40x, reset_scratch_and_dispatch, state_vf44x, subtract_points, vf24x};
-pub(crate) use seed::append_a980_at;
-use seed::{update_a720, update_seed};
-use step::{apply_forces, respawn_car, run_countdown, s184, step_car, step_controls};
-
-/// `CCar::UpdateSeed` (0x4e91f0), the car's control input: thiscall `(payload)`.
-pub(crate) const UPDATE_SEED: u32 = 0x4E91F0;
+use members::{
+    body_vf40x_at, car_vf40x_at, reset_scratch_and_dispatch_at, state_vf44x_at, subtract_points_at, vf24x_at,
+};
+use seed::update_a720;
+pub(crate) use seed::{append_a980_at, update_seed_at};
+use step::{apply_forces_at, run_countdown_at, step_car_at, step_controls_at};
 
 /// Runs `run` on the car's store: the step's car, its wheels and its solids
 /// in typed storage while the host holds them ([`Host::typed`]), any other car, and every car per call, on the image
@@ -154,24 +152,33 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("car_body", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 19] = [
-    bind(0x4e6dd0, "CCar::Vf98x", run_countdown),
-    bind(0x4e5270, "CCar::S184", s184),
-    bind(0x4e9660, "CCar::Vf180", respawn_car),
-    bind(0x4e5c60, "CCar::Vf5cx", physics_core::dispatch_vf5c),
-    bind(0x4e7fb0, "CCar::Vf40x", car_vf40x),
-    bind(0x4eb960, "CCarBody::Vf40x", body_vf40x),
-    bind(0x4e58e0, "CCar::Vf24x", vf24x),
-    bind(0x4eb820, "CCarBody::Vf9Cx", subtract_points),
-    bind(0x4eb6a0, "CCarBody::CState::Vf44x", state_vf44x),
-    bind(0x4e72d0, "CCar::RefreshEdge", refresh_edge),
-    bind(0x4e7f90, "CCar::Vf54x", reset_scratch_and_dispatch),
-    bind(0x4e9020, "CCar::Vf64x", apply_forces),
-    bind(0x4ea300, "CCar::Vf6cx", step_car),
-    bind(0x4e9930, "CCar::StepEngine", step_controls),
-    bind(0x4ea720, "CCar::UpdateA720", update_a720),
-    bind(0x4e91f0, "CCar::UpdateSeed", update_seed),
-    bind(0x4e5ee0, "CCar::Vf158x", vf158x),
-    bind(0x4ec140, "CCarDamageHandler::ImpactScale", damage_impact_scale),
-    bind(0x4f12a0, "E36DamageOps::Slot1", damage_slot1),
-];
+/// Dispatch a car or car-body vtable call directly when `target` is one of `CCar`'s or `CCarBody`'s methods, returning
+/// `Some(eax)`. Returns `None` for any other target.
+pub(crate) fn dispatch(host: &dyn Host, mem: &mut Mem, sp: u32, target: u32, this: u32, args: &[u32]) -> Option<u32> {
+    match target {
+        0x4e6dd0 => {
+            run_countdown_at(host, mem, sp, this);
+            Some(0)
+        }
+        0x4e5c60 => Some(physics_core::dispatch_vf5c_at(host, mem, sp, this)),
+        0x4e7fb0 => Some(car_vf40x_at(host, mem, sp, this)),
+        0x4eb960 => Some(body_vf40x_at(host, mem, sp, this)),
+        0x4e58e0 => Some(vf24x_at(host, this)),
+        0x4eb820 => Some(subtract_points_at(host, mem, this, args[0], args[1])),
+        0x4eb6a0 => Some(state_vf44x_at(host, mem, sp, this)),
+        0x4e72d0 => Some(refresh_edge_at(host, mem, sp, this, args[0])),
+        0x4e7f90 => Some(reset_scratch_and_dispatch_at(host, mem, sp, this)),
+        0x4e9020 => {
+            apply_forces_at(host, mem, sp, this);
+            Some(0)
+        }
+        0x4ea300 => {
+            step_car_at(host, mem, sp, this, f32::from_bits(args[0]));
+            Some(0)
+        }
+        0x4e9930 => Some(step_controls_at(host, mem, sp, this, f32::from_bits(args[0]))),
+        _ => None,
+    }
+}
+
+pub static BINDINGS: [Binding; 1] = [bind(0x4ea720, "CCar::UpdateA720", update_a720)];

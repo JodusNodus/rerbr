@@ -13,6 +13,21 @@ use crate::entities::Op;
 use crate::rigid_body::solid_word;
 use crate::{Ctx, Decline, Host, Regs, Return};
 
+/// `CCar::Vf5cx` (0x4e5c60): `CSolid::E43Vf5C` (`CEntity::E43Vf5C` then slot 24) on `car`.
+pub(crate) fn dispatch_vf5c_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32) -> u32 {
+    let esp = crate::enter(host, sp);
+    let host_frame = crate::car_body::Frame::new(host, esp);
+    crate::entities::walk_at(
+        &host_frame,
+        mem,
+        0,
+        car,
+        crate::entities::EntityWalk::Gated(rbr_physics::entities::tree::ChildCall::Force),
+    );
+    let slot = mem.u32(mem.u32(car) + SLOT_24);
+    host_frame.call(slot, car, &[]).eax
+}
+
 /// thiscall `()`: `CSolid::E43Vf5C`: `CEntity::E43Vf5C` on the solid, then its slot 24.
 pub(crate) fn dispatch_vf5c(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     crate::entities::walk_at(

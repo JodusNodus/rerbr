@@ -41,7 +41,7 @@ impl StateHost for Window<'_> {
         let this = self.this;
         with_solids(self.host, &mut self.mem, |s| s.store_body(this, body));
         let slot16 = self.mem.u32(self.mem.u32(self.this) + 4 * 16);
-        self.host.call(slot16, self.this, &[]);
+        crate::wheel::call_wheel(self.host, this, 0, slot16, this, &[]);
     }
 }
 

@@ -6,7 +6,6 @@ use rbr_recording::CONTROL_BYTES;
 use super::heap::RunGuard;
 use super::image::{app_state, CAR_PTR, LOAD_STATE};
 use super::{Runner, EMIT, EMIT_OFFSET, SIGNALS, STEP_FORWARD};
-use crate::car_body::UPDATE_SEED;
 use crate::{Regs, Return};
 use rbr_physics::fpu::Precision;
 
@@ -36,7 +35,10 @@ pub(super) fn emit(runner: &Runner, regs: Regs, slot: u32, control: u32) {
     let at = runner.raw.u32(SIGNALS) + EMIT_OFFSET;
     let entry = Regs { ecx: at, esp: slot, ..regs };
     let car = runner.raw.u32(CAR_PTR);
-    runner.with_frame(EMIT, &entry, || runner.host().call(UPDATE_SEED, car, &[control]));
+    let mut mem = runner.raw.clone();
+    runner.with_frame(EMIT, &entry, || {
+        crate::car_body::update_seed_at(runner.host(), &mut mem, 0, car, control);
+    });
 }
 
 /// The car's typed state held in typed storage over a step: lifted unless it is held already ([`Runner::lift_typed`]);

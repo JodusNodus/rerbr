@@ -98,21 +98,32 @@ pub fn step(
     Ok(())
 }
 
-/// NGP's tyre step (0x1005b660) on the held tyre whose scratch is at `scratch`, with the wrapper's sixteen stack
-/// words: the speed factor on the patch's three loads and NGP's surface heat scale on the definition's setup copies
-/// around [`step`], the copies restored after it. `step_with` runs [`step`] (with the caller's tyre model). On `Err`
-/// the memory is as it was.
-pub fn ngp_step(
+/// `CScratch::Step` on the held tyre whose scratch is at `scratch`, taking its typed [`StepArgs`] directly and
+/// returning [`StepOut`] without staging through a stack frame.
+pub fn step_typed(
     typed: &Typed,
     mem: &mut Mem,
     scratch: u32,
-    stack: &[u32],
+    args: &super::StepArgs,
+    thermal: &TyreThermal,
+    model: Option<Model>,
+) -> Result<super::StepOut, Outside> {
+    on_tyre(typed, mem, scratch, |v, t| entries::step(v, t, args, thermal, model))
+}
+
+/// NGP's tyre step (0x1005b660) on the held tyre whose scratch is at `scratch` with material patch at `patch`: the
+/// speed factor on the patch's three loads and NGP's surface heat scale on the definition's setup copies around
+/// `step_with`, the copies restored after it. On `Err` the memory is as it was.
+pub fn ngp_step_typed<T>(
+    typed: &Typed,
+    mem: &mut Mem,
+    scratch: u32,
+    patch: u32,
     settings: u32,
-    step_with: impl FnOnce(&mut Mem) -> Result<(), Outside>,
-) -> Result<(), Outside> {
+    step_with: impl FnOnce(&mut Mem) -> Result<T, Outside>,
+) -> Result<T, Outside> {
     let def = mem.u32(scratch + DEF);
     let saved: [u32; 0x20] = mem.u32s(def + 0x204);
-    let patch = stack[4];
     let k = step_scale::speed_factor(read(typed, scratch, |t| t.scratch.speed));
     let percent = SurfaceHeatPercent {
         class_2: mem.u32(settings + 0xe98),
@@ -134,10 +145,24 @@ pub fn ngp_step(
         mem.set_u32(def + o, w);
     }
     if ret.is_err() {
-        // `Step` stopped before writing: undo the speed factor too.
         for (o, w) in [0x48, 0x58, 0x78].into_iter().zip(loads) {
             mem.set_u32(patch + o, w);
         }
     }
     ret
+}
+
+/// NGP's tyre step (0x1005b660) on the held tyre whose scratch is at `scratch`, with the wrapper's sixteen stack
+/// words: the speed factor on the patch's three loads and NGP's surface heat scale on the definition's setup copies
+/// around [`step`], the copies restored after it. `step_with` runs [`step`] (with the caller's tyre model). On `Err`
+/// the memory is as it was.
+pub fn ngp_step(
+    typed: &Typed,
+    mem: &mut Mem,
+    scratch: u32,
+    stack: &[u32],
+    settings: u32,
+    step_with: impl FnOnce(&mut Mem) -> Result<(), Outside>,
+) -> Result<(), Outside> {
+    ngp_step_typed(typed, mem, scratch, stack[4], settings, step_with)
 }

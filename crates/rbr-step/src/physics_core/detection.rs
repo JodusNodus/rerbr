@@ -559,11 +559,11 @@ impl CollideHost for Passes<'_> {
     }
 
     fn init_pass(&mut self, sp: u32, target: u32, node: u32) {
-        self.host.call_at(sp, target, node, &[]);
+        crate::wheel::call_wheel(self.host, node, sp, target, node, &[]);
     }
 
     fn post_contact(&mut self, target: u32, node: u32) {
-        self.host.call_at(self.collide_stack().slot_sp(), target, node, &[]);
+        crate::wheel::call_wheel(self.host, node, self.collide_stack().slot_sp(), target, node, &[]);
     }
 }
 
