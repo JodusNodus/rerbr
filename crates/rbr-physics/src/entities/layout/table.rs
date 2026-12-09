@@ -97,12 +97,19 @@ pub struct Entities {
     entries: Vec<Entity>,
     /// Each entry's address, in the same order: the binary search probes these dense words.
     starts: Vec<u32>,
-    /// The car's solids, resolved at the lift: the lookup checks them before the search over the rest.
-    car: Vec<EntityId>,
+    /// The car's solids, resolved at the lift (start, end, id), sorted by address: the lookup binary-searches this
+    /// dense table before the search over the rest, so a car word never probes the thousands of props.
+    car: Vec<(u32, u32, EntityId)>,
+    /// From the first car's start to the last one's end: words outside it skip the car's table.
+    car_range: Range<u32>,
     /// From the lowest held solid span's start to the highest one's end: most words a store asks for are outside it.
     bounds: Range<u32>,
     /// From the first entry's address to the last one's end: words outside it are no entry's.
     range: Range<u32>,
+    /// The entry the last word found was in: runs read and write one entry's words in a row.
+    last: Cell<usize>,
+    /// The gap between two entries the last word not found was in.
+    gap: Cell<(u32, u32)>,
 }
 
 impl PartialEq for Entities {
@@ -184,7 +191,7 @@ impl Entities {
         // Two solids never overlap; the entries stay sorted.
         debug_assert!(entries.windows(2).all(|w| w[0].at < w[1].at));
         let starts = entries.iter().map(|e| e.at).collect();
-        // The car's solids resolved to ids, each address once in lift order.
+        // The car's solids resolved to ids with their extents, each address once, sorted by address.
         let mut seen_car = HashSet::new();
         let mut car_ids = Vec::new();
         for &(at, ..) in &car_order {
@@ -192,9 +199,15 @@ impl Entities {
                 continue;
             }
             if let Ok(k) = entries.binary_search_by_key(&at, |e| e.at) {
-                car_ids.push(EntityId(k as u32));
+                let e = &entries[k];
+                car_ids.push((e.at, e.at + e.extent(), EntityId(k as u32)));
             }
         }
+        car_ids.sort_unstable();
+        let car_range = match (car_ids.first(), car_ids.last()) {
+            (Some(&(lo, _, _)), Some(&(_, hi, _))) => lo..hi,
+            _ => 0..0,
+        };
         let bounds = {
             let mut lo = u32::MAX;
             let mut hi = 0;
@@ -223,8 +236,11 @@ impl Entities {
             entries,
             starts,
             car: car_ids,
+            car_range,
             bounds,
             range,
+            last: Cell::new(0),
+            gap: Cell::new((0, 0)),
         }
     }
 
@@ -295,16 +311,36 @@ impl Entities {
         self.entries[id.index()].kind
     }
 
-    /// The entry holding `at` (whose extent covers it): the car's entries first, then the last entry at or below `at`.
+    /// The entry holding `at` (whose extent covers it): the entry found last first, then the car's entries,
+    /// then the last entry at or below `at`. Runs hit the first check; car words miss it and hit the car's.
     #[inline(always)]
     fn find(&self, at: u32) -> Option<(&Entity, u32)> {
         if !self.range.contains(&at) {
             return None;
         }
-        for &id in &self.car {
-            let e = &self.entries[id.index()];
+        if let Some(e) = self.entries.get(self.last.get()) {
             let off = at.wrapping_sub(e.at);
             if off < e.extent() {
+                return Some((e, off));
+            }
+        }
+        let (start, end) = self.gap.get();
+        if (start..end).contains(&at) {
+            return None;
+        }
+        if !self.car_range.contains(&at) {
+            return self.search(at);
+        }
+        let next = self.car.partition_point(|&(start, _, _)| start <= at);
+        if let Some(&(start, end, id)) = self.car[..next].last() {
+            if at < end {
+                let e = &self.entries[id.index()];
+                debug_assert!(start == e.at);
+                let off = at - e.at;
+                // The solid's last stays for solid words (runs); list words leave it.
+                if off >= 0x100 {
+                    self.last.set(id.index());
+                }
                 return Some((e, off));
             }
         }
@@ -316,9 +352,18 @@ impl Entities {
     #[inline(never)]
     fn search(&self, at: u32) -> Option<(&Entity, u32)> {
         let next = self.starts.partition_point(|&start| start <= at);
-        let (_, e) = next.checked_sub(1).map(|k| (k, &self.entries[k]))?;
+        let found = next.checked_sub(1).map(|k| (k, &self.entries[k])).filter(|(_, e)| at - e.at < e.extent());
+        let Some((k, e)) = found else {
+            let start = next.checked_sub(1).map_or(self.range.start, |k| self.entries[k].at + self.entries[k].extent());
+            let end = self.entries.get(next).map_or(self.range.end, |e| e.at);
+            self.gap.set((start, end));
+            return None;
+        };
         let off = at - e.at;
-        (off < e.extent()).then_some((e, off))
+        if off >= 0x100 {
+            self.last.set(k);
+        }
+        Some((e, off))
     }
 
     /// Whether the `len` bytes from `at` reach a held solid span: a block that does not is the image's.
@@ -328,8 +373,10 @@ impl Entities {
     }
 
     /// The state list head word at `at`: (list, word) when `at` is a list's head, tail or count.
+    #[inline(always)]
     fn head_slot(&self, at: u32) -> Option<(usize, usize)> {
-        if self.state == 0 || !at.is_multiple_of(4) {
+        // The four heads span state+0x450..state+0x48c: words outside it are no head.
+        if self.state == 0 || at.wrapping_sub(self.state + 0x450) >= 0x3c || !at.is_multiple_of(4) {
             return None;
         }
         LIST_OFFSETS.iter().enumerate().find_map(|(l, &off)| {
@@ -338,37 +385,42 @@ impl Entities {
         })
     }
 
-    /// The held word at `at`: a list head, an entry's list word or a solid's named word.
+    /// The held word at `at`: an entry's list word, a solid's named word or a list head (heads lie outside every
+    /// entry's extent, so the find first misses them in one range check). Solid offsets start at 0x100, list words lie
+    /// below it, so each checks only its own.
     pub fn read(&self, at: u32) -> Option<u32> {
-        if let Some((l, k)) = self.head_slot(at) {
-            return Some(self.heads.get()[l][k]);
+        if let Some((e, off)) = self.find(at) {
+            if off >= 0x100 {
+                return e.solid.as_ref()?.word(off);
+            }
+            return list_slot(off).map(|slot| e.lists.get()[slot]);
         }
-        let (e, off) = self.find(at)?;
-        if let Some(slot) = list_slot(off) {
-            return Some(e.lists.get()[slot]);
-        }
-        e.solid.as_ref()?.word(off)
+        let (l, k) = self.head_slot(at)?;
+        Some(self.heads.get()[l][k])
     }
 
     /// Stores the held word at `at`; false where no held word is.
     pub fn write(&self, at: u32, value: u32) -> bool {
-        if let Some((l, k)) = self.head_slot(at) {
-            let mut heads = self.heads.get();
-            heads[l][k] = value;
-            self.heads.set(heads);
-            return true;
-        }
-        let Some((e, off)) = self.find(at) else {
-            return false;
-        };
-        if let Some(slot) = list_slot(off) {
+        if let Some((e, off)) = self.find(at) {
+            if off >= 0x100 {
+                return e.solid.as_ref().is_some_and(|s| s.set_word(off, value));
+            }
+            let Some(slot) = list_slot(off) else {
+                return false;
+            };
             let mut words = e.lists.get();
             words[slot] = value;
             e.lists.set(words);
             e.lists_dirty.set(true);
             return true;
         }
-        e.solid.as_ref().is_some_and(|s| s.set_word(off, value))
+        let Some((l, k)) = self.head_slot(at) else {
+            return false;
+        };
+        let mut heads = self.heads.get();
+        heads[l][k] = value;
+        self.heads.set(heads);
+        true
     }
 
     /// The word at `at` as a step leaves it: a held word's typed state, else `mem`'s.
@@ -392,15 +444,14 @@ impl Entities {
     pub fn words<const N: usize>(&self, mem: &Mem, at: u32) -> [u32; N] {
         const { assert!(4 * N < 0x100, "a block reaches past the solid it starts in into the next") };
         match self.find(at) {
-            Some((e, off)) => std::array::from_fn(|k| {
-                let k = 4 * k as u32;
-                let word = e
-                    .solid
-                    .as_ref()
-                    .and_then(|s| s.word(off + k))
-                    .or_else(|| list_slot(off + k).map(|slot| e.lists.get()[slot]));
-                word.unwrap_or_else(|| mem.u32(at.wrapping_add(k)))
-            }),
+            // Bulk blocks are solid vectors (offsets at or past 0x100): no list word or head lies in one.
+            Some((e, off)) => match e.solid.as_ref() {
+                Some(s) => std::array::from_fn(|k| {
+                    let k = 4 * k as u32;
+                    s.word(off + k).unwrap_or_else(|| mem.u32(at.wrapping_add(k)))
+                }),
+                None => std::array::from_fn(|k| mem.u32(at.wrapping_add(4 * k as u32))),
+            },
             None if self.find(at.wrapping_add(4 * (N as u32).saturating_sub(1))).is_none() => mem.u32s(at),
             None => std::array::from_fn(|k| self.word(mem, at.wrapping_add(4 * k as u32))),
         }
@@ -410,21 +461,17 @@ impl Entities {
     #[inline]
     pub fn set_words4(&self, mem: &mut Mem, at: u32, words: [u32; 4]) {
         match self.find(at) {
-            Some((e, off)) => {
-                for (k, word) in (0..16).step_by(4).zip(words) {
-                    let slot = list_slot(off + k);
-                    let stored = slot.is_some_and(|slot| {
-                        let mut list = e.lists.get();
-                        list[slot] = word;
-                        e.lists.set(list);
-                        e.lists_dirty.set(true);
-                        true
-                    }) || e.solid.as_ref().is_some_and(|s| s.set_word(off + k, word));
-                    if !stored {
-                        mem.set_u32(at.wrapping_add(k), word)
+            // Bulk blocks are solid vectors: no list word or head lies in one.
+            Some((e, off)) => match e.solid.as_ref() {
+                Some(s) => {
+                    for (k, word) in (0..16).step_by(4).zip(words) {
+                        if !s.set_word(off + k, word) {
+                            mem.set_u32(at.wrapping_add(k), word)
+                        }
                     }
                 }
-            }
+                None => (0..16).step_by(4).zip(words).for_each(|(k, word)| mem.set_u32(at.wrapping_add(k), word)),
+            },
             None if self.find(at.wrapping_add(12)).is_none() => mem.set_u32s(at, &words),
             None => (0..16).step_by(4).zip(words).for_each(|(k, word)| self.set_word(mem, at.wrapping_add(k), word)),
         }
