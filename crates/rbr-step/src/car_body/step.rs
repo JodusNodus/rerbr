@@ -588,7 +588,7 @@ impl RetireCheckCalls for Car<'_> {
     fn timer_gap(&mut self, obj: u32, at: u32) -> f64 {
         // `CTimeKeeper::Diff` (0x4a0290) on the keeper.
         self.host.ran_direct();
-        let diff = self.mem.time_keeper_diff(obj, at);
+        let diff = super::on_car_in(self.host, &mut self.mem, |car| car.time_keeper_diff(obj, at));
         diff.end - diff.origin
     }
 
