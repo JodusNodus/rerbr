@@ -1,8 +1,8 @@
 # ReRBR experimental tyre model
 
-A tyre model is in development: the launcher's Settings > Experimental "Tyre" switch runs it, on NGP 7's physics or
-on top of [ReRBR experimental physics](experimental-physics.md) with the "Engine" switch (`--physics ngp-brush` and
-`--physics experimental-brush`). Its gravel grip is set with the experimental physics' aero.
+A tyre model is part of [ReRBR experimental physics](experimental-physics.md): the launcher's Settings > Experimental
+"Physics" switch runs it with the experimental engine (`--physics experimental`; `--physics ngp-brush` runs it on NGP
+7's physics alone, for comparisons). Its gravel grip is set with the experimental physics' aero.
 
 It is a brush model, the textbook physical tyre (Pacejka, *Tyre and Vehicle Dynamics*): the tread is a row of bristles
 that stick to the road at the front of the contact patch and slide at the rear. It takes the place of NGP's model of the

@@ -1,6 +1,9 @@
 //! The stage record and the personal best of the player's save files (`--saves DIR [--profile NAME]`): the standing the
 //! split display and the finish panel compare with, and the new best written at the race's end
-//! (`rbr_gameplay::record`). `DIR` holds `pfresult.rst` and `pf<name>.rbr`, as the game's `SavedGames` does.
+//! (`rbr_gameplay::record`). `DIR` holds `pfresult.rst` and `pf<name>.rbr`, as the game's `SavedGames` does. NGP's
+//! records are those files; every other physics keeps its own set in `DIR/physics/<profile>@<version>/`, started like a
+//! fresh folder, so its times are never ranked with NGP's or with another version's (ours). The profile's input filter
+//! is the player's, read from `DIR` either way.
 
 use std::path::Path;
 
@@ -9,13 +12,17 @@ use rbr_formats::saves::results::ResultRecord;
 use rbr_formats::saves::SaveDir;
 use rbr_formats::times::StageTimes;
 use rbr_gameplay::record::{self, Book, Finish, Update};
+use rbr_recording::physics::PhysicsId;
 use rbr_recording::splits::{Mark, Standing, Verdict};
 use rbr_school::{lesson, Lesson};
 use rbr_session::{BestLap, LapBook};
 
 /// One stage's records, loaded when the race starts.
 pub struct Saves {
+    /// Where the records are read and written: `DIR`, or the physics' folder in it.
     dir: SaveDir,
+    /// `DIR`: the player's profile files, whose input filter every physics uses.
+    home: SaveDir,
     profile: String,
     book: Book,
     /// The best laps of a circuit session (`rbr_session::book`).
@@ -31,19 +38,28 @@ pub struct Saves {
 }
 
 impl Saves {
-    /// Loads the records of `stage` for the profile `profile` (the first profile in `dir` without one named, else `player`, the launcher's default).
-    pub fn open(dir: &Path, profile: Option<&str>, times: &[StageTimes], stage: u32, car: u32) -> Result<Self, String> {
-        let dir = SaveDir { path: dir.to_path_buf() };
+    /// Loads the records of `stage` for the profile `profile` (the first profile in `dir` without one named, else
+    /// `player`, the launcher's default), NGP's in `dir` itself and another physics' in its own folder of it.
+    pub fn open(
+        dir: &Path,
+        physics: &PhysicsId,
+        profile: Option<&str>,
+        times: &[StageTimes],
+        stage: u32,
+        car: u32,
+    ) -> Result<Self, String> {
+        let home = SaveDir { path: dir.to_path_buf() };
         let profile = match profile {
             Some(name) => name.to_owned(),
             None => {
-                dir.profiles().map_err(|e| e.to_string())?.into_iter().next().unwrap_or_else(|| "player".to_owned())
+                home.profiles().map_err(|e| e.to_string())?.into_iter().next().unwrap_or_else(|| "player".to_owned())
             }
         };
+        let dir = if physics.is_ngp() { home.clone() } else { home.physics(&physics.text()) };
         let book = Book::load(&dir, &profile, times)?;
         let before = record::stage_row(&book.table, stage);
         let laps = LapBook::load(&dir.path).map_err(|e| format!("{}: {e}", rbr_session::book::FILE))?;
-        Ok(Self { dir, profile, book, laps, stage, car, before, result: None, dry: false })
+        Ok(Self { dir, home, profile, book, laps, stage, car, before, result: None, dry: false })
     }
 
     /// The records compared as the race ends, the files not written (a replay).
@@ -54,7 +70,7 @@ impl Saves {
     /// The profile's input filter grid (`E16Filter::ReadBin` 0x48bd60, as `E20ReadProfile` reads it), when the profile
     /// file exists.
     pub fn filter(&self) -> Option<InputFilter> {
-        self.dir.load_profile(&self.profile).ok().map(|file| file.filter)
+        self.home.load_profile(&self.profile).ok().map(|file| file.filter)
     }
 
     /// The grid a profile this race creates is written with (the profile file is absent until then).
@@ -108,8 +124,8 @@ impl Saves {
         Ok(update)
     }
 
-    /// A rally school lesson's verdict into the profile's school results (`lesson::award`), written unless dry: the
-    /// results after it.
+    /// A rally school lesson's verdict into the profile's school results (`lesson::award`), written unless dry or a
+    /// physics other than NGP's (the lessons are NGP's): the results after it.
     pub fn school(&mut self, lesson: Lesson, verdict: u32) -> Result<[u32; 17], String> {
         let file = self.book.file.as_mut().ok_or("no profile file")?;
         let at = (file.profiles.current as usize).min(file.profiles.list.len().saturating_sub(1));
@@ -117,7 +133,7 @@ impl Saves {
         let results = lesson::award(entry.school, lesson, verdict);
         if results != entry.school {
             entry.school = results;
-            if !self.dry {
+            if !self.dry && self.dir.path == self.home.path {
                 self.dir.save_profile(&self.profile, file).map_err(|e| format!("pf{}.rbr: {e}", self.profile))?;
             }
         }
@@ -148,13 +164,17 @@ impl Saves {
 mod tests {
     use super::*;
 
+    fn ngp() -> PhysicsId {
+        PhysicsId::current("ngp").unwrap()
+    }
+
     /// `rearm` after a finish: the next finish writes again, compared against the record as it now stands.
     #[test]
     fn rearm_writes_the_next_finish_against_the_new_record() {
         let dir = std::env::temp_dir().join(format!("rbr-saves-rearm-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let times = vec![StageTimes { stage: 11, splits: [60.0, 120.0], finish: 185.0 }];
-        let mut saves = Saves::open(&dir, Some("Ann"), &times, 11, 0).unwrap();
+        let mut saves = Saves::open(&dir, &ngp(), Some("Ann"), &times, 11, 0).unwrap();
         assert_eq!(saves.reference(), [60.0, 120.0, 185.0]);
         saves.finish([50.0, 100.0, 150.0]).unwrap();
         assert!(saves.written());
@@ -174,10 +194,34 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("rbr-saves-dry-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let times = vec![StageTimes { stage: 11, splits: [60.0, 120.0], finish: 185.0 }];
-        let mut saves = Saves::open(&dir, Some("Ann"), &times, 11, 0).unwrap().dry();
+        let mut saves = Saves::open(&dir, &ngp(), Some("Ann"), &times, 11, 0).unwrap().dry();
         saves.finish([50.0, 100.0, 150.0]).unwrap();
         assert_eq!(saves.standing().verdict, Verdict::StageRecord);
         assert!(!dir.join("pfresult.rst").exists() && !dir.join("pfAnn.rbr").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A physics other than NGP's keeps its own records in its folder, apart from NGP's and from another version's;
+    /// the player's input filter is still read from the profile file in the base folder.
+    #[test]
+    fn another_physics_keeps_its_records_in_its_own_folder() {
+        let dir = std::env::temp_dir().join(format!("rbr-saves-physics-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let times = vec![StageTimes { stage: 11, splits: [60.0, 120.0], finish: 185.0 }];
+        let id = |text: &str| PhysicsId::parse(text).unwrap();
+        let open = |physics: &PhysicsId| Saves::open(&dir, physics, Some("Ann"), &times, 11, 0).unwrap();
+        let mut rerbr = open(&id("experimental@0.2.0"));
+        rerbr.finish([50.0, 100.0, 150.0]).unwrap();
+        assert!(rerbr.lap(90.0, &[30.0, 60.0]).unwrap());
+        let folder = dir.join("physics").join("experimental@0.2.0");
+        assert!(folder.join("pfresult.rst").is_file() && folder.join("pfAnn.rbr").is_file());
+        assert!(!dir.join("pfresult.rst").exists() && !dir.join("pfAnn.rbr").exists(), "NGP's files are untouched");
+        // Its record stands on its next open; NGP's and another version's start from the stage's own.
+        assert_eq!(open(&id("experimental@0.2.0")).reference(), [50.0, 100.0, 150.0]);
+        assert_eq!(open(&id("experimental@0.3.0")).reference(), [60.0, 120.0, 185.0]);
+        assert_eq!(open(&ngp()).reference(), [60.0, 120.0, 185.0]);
+        assert_eq!(open(&id("experimental@0.2.0")).best_lap().map(|b| b.lap), Some(90.0));
+        assert!(open(&ngp()).best_lap().is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -186,7 +230,7 @@ mod tests {
     fn the_best_lap_is_kept_for_the_next_session_unless_dry() {
         let dir = std::env::temp_dir().join(format!("rbr-saves-laps-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let open = || Saves::open(&dir, Some("Ann"), &[], 1654149, 2).unwrap();
+        let open = || Saves::open(&dir, &ngp(), Some("Ann"), &[], 1654149, 2).unwrap();
         let mut saves = open();
         assert!(saves.best_lap().is_none());
         assert!(saves.lap(450.0, &[150.0, 300.0]).unwrap());

@@ -451,7 +451,7 @@ impl ChampionshipPage {
     /// The footer's primary Drive button for the next stage (added right to left). Whether it was pressed.
     fn drive_button(&mut self, ui: &mut Ui, env: &Env, stage: usize) -> Option<Request> {
         let mut request = None;
-        let refused = env.no_records;
+        let refused = env.ngp_only;
         let enabled = !self.driving && env.blocker.is_none() && !refused;
         let go = ui.add_enabled(enabled, kit::primary_button(&format!("Drive SS{}", stage + 1), Some("↵")));
         // Enter on a focused control presses it instead.
@@ -467,7 +467,7 @@ impl ChampionshipPage {
 
     /// Why the next stage cannot be driven: the dots beside the Drive button.
     fn drive_status(&self, ui: &mut Ui, env: &Env) {
-        let refused = env.no_records;
+        let refused = env.ngp_only;
         if self.driving {
             crate::kit::status_dot(ui, TEXT_3, "The stage is being driven.");
         } else if let Some(issue) = env.blocker {

@@ -98,7 +98,7 @@ const SLOT_CACHE: usize = 1024;
 fn tyre_term(host: &dyn Host, mem: &Mem, scratch: u32, dt: f32) -> Option<f32> {
     use rbr_physics::tyre::layout::{sig, DEF, DEF_CARCASS_RADIUS, DEF_TREAD_DEPTH};
     // The tyre's words as the step left them (the held tyre's while the step holds it); the def's are the image's.
-    let (flag, hub, depth) = crate::tyre::read_tyre(host, scratch, |t| {
+    let (flag, hub, depth) = rbr_physics::tyre::layout::car::read(&host.typed(), scratch, |t| {
         (t.scratch.signal[sig::FLAG], t.scratch.hub_height, t.state.penetration_depth)
     });
     if flag == 0 {
@@ -511,9 +511,7 @@ impl Runner {
         self.lift_typed();
         let mut mem = self.lend();
         for strut in struts {
-            let payload = crate::spring_damper::on_strut_in(self, &mut mem, strut, |s, id| {
-                rbr_physics::spring_damper::strut::reset_outputs(s, id)
-            });
+            let payload = rbr_physics::spring_damper::car::reset_outputs(&Host::typed(self), &mut mem, strut);
             self.captures.push_damper(strut, payload);
         }
         self.give_back(mem);

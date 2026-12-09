@@ -404,6 +404,9 @@ Evidence for every row: drive2 attempt 5 held (84084/84084), the poison build (a
   behaviour, whether two builds leave the same image after every step of a drive (every word outside the stack, held
   state lowered; `RBR_IMAGE_HASH`), and the words of the first step that differs. 3000 steps of both take 35 s; a
   build against itself is the same.
+- `scripts/same-build.sh [BASE_REV]`: same-image on the five full drives plus presentation's reads on two (each
+  picture's field hashes, `RBR_PICTURE_HASH`; telemetry; steer breakdown; events) against BASE_REV's build (default
+  main). The check for a refactor: the gate alone missed dropped HUD and race-flow events (2026-12-09).
 - `scripts/frame-reads.py` on a `frame-reads` build's dump (`--features rbr-physics/frame-reads`,
   `RBR_FRAME_READS=FILE`, `RBR_FRAME_READS_OWNERS=ADDR,...`): who writes and reads each word of a binding's stack
   frame, by native call path, and for a read where its value came from (`stale`: no write of this run). The map for

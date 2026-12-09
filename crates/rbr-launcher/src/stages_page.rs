@@ -5,7 +5,6 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use rbr_formats::saves::SaveDir;
 use rbr_gameplay::weather::{Draws, Preset};
 use rbr_session::LapBook;
 
@@ -100,7 +99,7 @@ impl Form {
         self.stages_page.browser.start_page(self.map);
         let added = (0..self.catalog.maps.len()).filter(|&i| self.is_added(i)).count();
         self.stages_page.browser.heading = format!("{} stages · {added} added by you", self.catalog.maps.len());
-        let records = self.records();
+        let physics_saves = self.physics_saves();
         let profile = self.championship.profile.clone();
         let (catalog, season) = (&self.catalog, &self.season);
         let upscaling = self.upscale_textures && self.upscaler;
@@ -113,7 +112,7 @@ impl Form {
             let (good, bad) = (weather(Preset::Good), weather(Preset::Bad));
             let mut facts = vec![("Weather", if good == bad { good } else { format!("good {good} · bad {bad}") })];
             if row.circuit {
-                let book = LapBook::load(&SaveDir::new(&records).path).unwrap_or_default();
+                let book = LapBook::load(&physics_saves.path).unwrap_or_default();
                 let best = book.best(row.number, &profile);
                 facts.push((
                     "Best lap",
