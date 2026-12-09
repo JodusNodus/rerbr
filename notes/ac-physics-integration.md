@@ -357,6 +357,43 @@ coefficients, the tyre's tables (`RubMyFct`, performance tables), damage and bod
   only like-for-like check of our subsystems against NGP's on cars with known pace, and the way off NGP the user
   asked for. The NGP profile keeps reading the pack: bit-exact.
 
+## 5b. Experiment: NGP cars on better data (user request, opt-in)
+
+Separate from section 5's "NGP cars unchanged on the new system": the user drives an NGP car with better data for a
+few systems, to feel the difference. Never default, never committed, never on the NGP profile's records.
+
+- **Cars** (installed pairs, 4d; the AC mod is read from the user's own AC install at run time):
+
+  | NGP car | Better data | What it brings |
+  | --- | --- | --- |
+  | `Ford_Escort_Mk_II_RS_Grp4_ngp6` | `ford_escort_mk2_rally_spec` | live rear axle (`AXLE`), torque curve, ratios, diff |
+  | `BMW_M3_E30_GrpA_ngp6` | `soll_bmw_m3_e30_gra_rally` | DWB hardpoints, curve, diff locks, brakes |
+  | `Toyota_Celica_..._ST185_GrpA_ngp6` | `ks_toyota_celica_st185_gravel` (Kunos) | AWD split and centre diff, turbo, strut hardpoints |
+  | `Ford_Fiesta_Rally2_ngp7` | `Ford_Fiesta_Rally2` | strut hardpoints, wings, turbo, diffs |
+  | `Ford_Fiesta_R2_ngp6` | `R2_ford_fiesta_2020` | the converter's best-checked pair; same car per `notes/ac-cars.md` (generation unverified) |
+
+  Delta S4: no NGP S4 pack is installed, so not possible here. Where no AC mod exists, published specs (FIA
+  homologation forms: mass, dimensions, ratios) fill an overlay by hand; no sources gathered yet.
+- **Attachment: a spec overlay per car**, a partial `CarSpec` JSON (any subset of fields: hardpoints, axle kind, AWD
+  split, clutch, shift times, curve, wings...) in ReRBR's user folder (`<player folder>/overlays/<pack folder>.json`;
+  never committed, never written into RSF). It is merged field by field over the car's base spec: before phase 8 the
+  base is the AC spec mapped onto the NGP pack as its own donor (`ngp_adapter::from_donor` with the NGP car as donor:
+  everything not overlaid stays the NGP car's); after phase 8 the base is the NGP pack read into a spec. `rbr-ac-cars
+  overlay AC_CAR --fields engine,driveline,front.hardpoints... --out FILE` writes one from the AC car.
+- **Switch**: per car, in the launcher's car card ("Data: NGP / with overlay", shown only when an overlay exists).
+  The overlay builds a variant pack in ReRBR's cache (`<pack> (overlay)`, keyed by overlay and pack hashes) that the
+  drive loads in place of the pack; the profile is the user's choice as before, so the four combinations NGP or
+  experimental x pack or overlay stay separate. Drives with the overlay save no records or championship results
+  (as the experimental profile); replays carry the overlay hash and refuse to play without it.
+- **Compare**: the same car, stage, setup name and profile, only the toggle changes; the launcher's restart keeps the
+  stage. The variant uses the base car's setup files where the keys exist (an overlay that changes springs or ratios
+  moves the defaults: the card says which setup values changed). Times and ghosts of the two variants are kept apart
+  (a ghost of A is drivable against B). The acceptance suite (4a) on both gives numbers beside the feel.
+- **What it can show when**: with the donor path, from phase 0 on, the adapter-level systems (curve, ratios, diffs,
+  springs, dampers, strut geometry, brakes, wings as two axle forces); the realistic engine on an overlaid curve
+  after phase 2; per-wing aero after 3; a live axle, DWB without the strut fit, clutch and shift times only after D and
+  S land their models (until then the overlay's fields with no consumer are listed as "not used yet").
+
 ## 6. Roadmap (all three plans)
 
 Sizes: S < 300 lines, M 300-1000, L > 1000. Every phase: `scripts/rust-check.sh` PASS; phases touching
@@ -367,6 +404,7 @@ rally cars and the pairs; note updated.
 | --- | --- | --- | --- | --- |
 | 0 Frame | I | spec v2 + `source`/`meta`; `rerbr-spec.json`/`rerbr-pack.json` beside the pack; `add` on the spec path (`adapt`, pinned reference); `CarPack.spec`, `--car-spec`; `fit`/`Source`/`CarView`; consistency check; `--physics-report`; `rbr-ngp-car` split; experimental drives of NGP packs same-image | M | - |
 | 1 Acceptance and tiers | I | `rbr_car_spec::reference`; the suite and verdict; bands calibrated: all 42 NGP packs `ok`; Import runs it; tiers on the card; `data/ac-cars-verified.csv` started with the pairs that pass | M | 0 |
+| 1b Overlay experiment (5b) | I | overlay merge, the variant pack by donor, the card's toggle, no records; drivable on the Escort, E30, Celica, Fiesta Rally2, R2 with the adapter-level fields | S-M | 0 |
 | 2 Engine from spec | I | dyno sweep +-1 %; `meta` group/year; NGP cars unchanged | S | 0 |
 | 3 Aero per wing | I | wing seam; table check; Yaris Rally1 pace; no x0.5 on spec wings | M | 0 |
 | 4 Brakes, steering, setup ranges | I (D, S items) | spec ranges on the setup page; rack from rod ratio; braking test explained | M | 0, S geometry for steering |
@@ -378,7 +416,7 @@ rally cars and the pairs; note updated.
 | 10 Pack-free | I + store seam | spec builds the typed car; no pack for spec cars | L | store seam |
 
 Order: 0 -> 1 first (measures today's packs before anything changes: the baseline every later phase is judged by),
-then 2, 3, 4, 5 in any order beside D and S; 8 after 6-7.
+1b right after (the user's early, visible milestone; it grows as 2, 3, D and S land), then 2, 3, 4, 5 in any order beside D and S; 8 after 6-7.
 
 Risks:
 
@@ -406,3 +444,5 @@ Risks:
    later (phase 10) no pack.
 5. **Adapter's home.** Recommend the `rbr-ngp-car` split (section 2).
 6. **NGP cars on our models.** Recommend yes, experimental only, opt-in per car (section 5).
+7. **The overlay experiment's switch.** Recommend per car on the car card (only where an overlay exists), not a
+   global profile, so the A/B is one toggle on one car; no records with it.
