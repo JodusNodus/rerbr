@@ -35,8 +35,9 @@ mod playback;
 mod stand_in;
 mod watch;
 
-use crate::engine_driveline::SIGNALS;
 use crate::rigid_body::OPERATOR_NEW as CRT_NEW;
+/// The signal manager (`[0x893600]`).
+pub const SIGNALS: u32 = 0x893600;
 pub use compare::{
     frame_bytes, frame_words, is_ngp_padding, recorded_words, stale_mask, static_mask, word_name, Compare, Diff,
     FRAME_WORDS, NGP_PADDING_WHEEL,
@@ -179,7 +180,7 @@ pub struct Runner {
     steer_torques: RefCell<Vec<rbr_physics::wheel::layout::SteerTorque>>,
     /// The watched emits' kept payloads and counts ([`Watch`]).
     captures: Watch,
-    /// NGP.dll's base in this image, 0 without NGP: the runs see it through [`crate::ngp::Scope`].
+    /// NGP.dll's base in this image, 0 without NGP: the runs see it through [`rbr_physics::ngp::layout::address::Scope`].
     pub ngp_base: u32,
     /// The experimental physics models (ours) the runs step: one value, no hidden per-thread state.
     pub models: crate::models::Models,
@@ -557,11 +558,12 @@ impl Runner {
     #[inline(always)]
     fn enter_with(&self, addr: u32, mut regs: Regs, mem: Mem) -> Return {
         // The outermost run opens the NGP scope ([`step`] opens its own); the runs inside it see the same base.
-        let _ngp = (self.run_depth.load(Ordering::Relaxed) == 0).then(|| crate::ngp::Scope::new(self.ngp_base));
+        let _ngp = (self.run_depth.load(Ordering::Relaxed) == 0)
+            .then(|| rbr_physics::ngp::layout::address::Scope::new(self.ngp_base));
         let _run = RunGuard::new(&self.run_depth);
         self.entered.set(self.entered.get() + 1);
         self.raw.u32s_into(regs.esp + 4, &mut regs.stack);
-        match self.slot_of(crate::ngp::file_at(self.ngp_base, addr)) {
+        match self.slot_of(rbr_physics::ngp::layout::address::file_at(self.ngp_base, addr)) {
             Some(slot) => self.run_bound(slot, addr, &regs, mem),
             None => {
                 self.give_back(mem);
@@ -677,14 +679,14 @@ impl Runner {
     /// ([`NOT_DIRECT`]).
     #[inline(always)]
     fn call_plain(&self, sp: u32, addr: u32, ecx: u32, args: &[u32], write: bool) -> Option<Called> {
-        let slot = self.slot_of(crate::ngp::file_at(self.ngp_base, addr))?;
+        let slot = self.slot_of(rbr_physics::ngp::layout::address::file_at(self.ngp_base, addr))?;
         self.run_plain(slot, addr, self.call_regs(sp, ecx), args, write)
     }
 
     /// [`Host::call_in_place`]: [`Runner::run_bound`] as [`Host::call_at`] enters it, but the call's words.
     #[inline(always)]
     fn run_in_place(&self, sp: u32, addr: u32, ecx: u32, args: &[u32]) -> Option<Called> {
-        let slot = self.slot_of(crate::ngp::file_at(self.ngp_base, addr))?;
+        let slot = self.slot_of(rbr_physics::ngp::layout::address::file_at(self.ngp_base, addr))?;
         let mut regs = self.call_regs(sp, ecx);
         self.raw.u32s_into(regs.esp + 4, &mut regs.stack);
         regs.stack[..args.len()].copy_from_slice(args);
@@ -727,7 +729,7 @@ impl Runner {
     /// [`Runner::enter`] of an address with no binding: its original's binding, or a stand-in.
     #[inline(never)]
     fn enter_unbound(&self, addr: u32, regs: Regs) -> Return {
-        if let Some(exe) = crate::ngp::original_for(addr) {
+        if let Some(exe) = rbr_physics::ngp::layout::address::original_for(addr) {
             return self.enter(exe, regs);
         }
         match self.stand_in(addr, &regs) {

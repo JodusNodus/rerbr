@@ -1,6 +1,7 @@
 //! Typed views of the memory the engine and drive ports read and write. `load` and `store` are the only code that
 //! knows the original's offsets; the ports take and return the typed values.
 
+pub mod car;
 mod construct;
 mod curve;
 mod drive_calls;

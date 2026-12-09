@@ -265,9 +265,10 @@ impl Step<'_> {
     /// as a run.
     fn on_drive<T>(&mut self, car: u32, run: impl FnOnce(&mut DriveView) -> T) -> T {
         let drive = car_layout::drive_at(car);
-        assert!(crate::engine_driveline::is_held(self.host, drive), "{HELD}");
+        let typed = self.host.typed();
+        assert!(rbr_physics::engine_driveline::layout::car::is_held(&typed, drive), "{HELD}");
         self.host.ran_direct();
-        crate::engine_driveline::on_drive_in(self.host, &mut self.mem, drive, run)
+        rbr_physics::engine_driveline::layout::car::on_drive(&typed, &mut self.mem, drive, run)
     }
 }
 
@@ -425,7 +426,7 @@ impl layout::StepCalls for Step<'_> {
     fn spring_step(&mut self, strut: u32, input: StepInput) -> StepOutput {
         let typed = self.host.typed();
         assert!(struts::holds(&typed, strut), "{HELD}");
-        let ngp = crate::ngp::strut_words(&self.mem);
+        let ngp = rbr_physics::ngp::layout::address::strut_words(&self.mem);
         let forces =
             struts::ngp_step(&typed, &mut self.mem, strut, input, ngp).expect("NGP's settings and game object");
         self.host.ran_direct();
@@ -442,7 +443,12 @@ impl layout::StepCalls for Step<'_> {
 
     // NGP's relaxation, as the binding runs it, with NGP's thermal words.
     fn relax_count(&mut self, scratch: u32, x: f32) {
-        let ngp = tyres::thermal(&self.host.typed(), &self.mem, scratch, crate::ngp::tyre_words(&self.mem));
+        let ngp = tyres::thermal(
+            &self.host.typed(),
+            &self.mem,
+            scratch,
+            rbr_physics::ngp::layout::address::tyre_words(&self.mem),
+        );
         self.on_tyre(scratch, |t, id| entries::relax_and_count(t, id, x, &ngp))
     }
 
@@ -666,7 +672,7 @@ pub(crate) fn update_strut(host: &dyn Host, mem: &mut Mem, wheel: u32) {
 /// words, and the experimental tyre model when one is set (it also reads the wheel's surface classes).
 fn ngp_tyre_step(host: &dyn Host, mem: &mut Mem, scratch: u32, stack: &[u32]) {
     let typed = host.typed();
-    let ngp = crate::ngp::tyre_words(mem);
+    let ngp = rbr_physics::ngp::layout::address::tyre_words(mem);
     assert!(ngp.settings != 0, "NGP's tyre step before NGP made its settings");
     let step = |mem: &mut Mem| {
         let thermal = tyres::thermal(&typed, mem, scratch, ngp);

@@ -15,7 +15,7 @@ use rbr_physics::fpu::Precision;
 /// control input ([`emit`]), then `StepForward(1)`; its calls are host calls from `slot`.
 pub fn step(runner: &Runner, regs: Regs, slot: u32, control: Option<u32>, substeps: u32) -> Return {
     let _run = RunGuard::new(&runner.run_depth);
-    let _ngp = crate::ngp::Scope::new(runner.ngp_base);
+    let _ngp = rbr_physics::ngp::layout::address::Scope::new(runner.ngp_base);
     // The runner steps NGP physics only (production entries need NGP): the load's settle steps
     // run on the game's thread, at D3D's control word `0x7f`; the race's steps run on NGP's thread, at `0x27f`
     // (`notes/ngp.md`, "x87 precision").
@@ -80,7 +80,7 @@ impl Playback {
     /// The playback of a memory image built by the boot (`rbr-standalone --boot`): `StepForward` entered from
     /// `slot` with `regs`, the control payload written at `control_at`.
     pub fn from_image(mem: Mem, regs: Regs, slot: u32, control_at: u32, keep_going: bool) -> Self {
-        let ngp_base = crate::ngp::base_in(&mem);
+        let ngp_base = rbr_physics::ngp::layout::address::base_in(&mem);
         Playback { runner: Runner { ngp_base, ..Runner::new(mem, keep_going) }, regs, slot, control_at }
     }
 
@@ -124,7 +124,7 @@ impl Playback {
     /// (`rbr_gameplay::fall`). Its `CSigOutsideAssistance` is taken with the next step's ([`Runner::take_outside_assistance`]).
     pub fn assist(&self) {
         let _run = RunGuard::new(&self.runner.run_depth);
-        let _ngp = crate::ngp::Scope::new(self.runner.ngp_base);
+        let _ngp = rbr_physics::ngp::layout::address::Scope::new(self.runner.ngp_base);
         rbr_physics::fpu::set_precision(Precision::Pc53);
         let _typed = HeldTyped::lift(&self.runner);
         let mut mem = self.runner.raw.clone();
@@ -138,7 +138,7 @@ impl Playback {
     /// Only the `Emit` of [`Playback::step`]: the state the next step starts from. On the typed state when it is held across steps.
     pub fn emit(&self, control: &[u8; CONTROL_BYTES]) {
         let _run = RunGuard::new(&self.runner.run_depth);
-        let _ngp = crate::ngp::Scope::new(self.runner.ngp_base);
+        let _ngp = rbr_physics::ngp::layout::address::Scope::new(self.runner.ngp_base);
         self.runner.raw.clone().map(self.control_at, control);
         emit(&self.runner, self.regs, self.slot, self.control_at);
         self.runner.held_changed();
