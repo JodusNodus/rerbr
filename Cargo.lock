@@ -2403,6 +2403,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rbr-car-spec"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "rbr-counters"
 version = "0.1.0"
 dependencies = [
@@ -2516,6 +2524,14 @@ name = "rbr-math"
 version = "0.1.0"
 dependencies = [
  "rbr-formats",
+]
+
+[[package]]
+name = "rbr-ngp-car"
+version = "0.1.0"
+dependencies = [
+ "rbr-car-spec",
+ "serde_json",
 ]
 
 [[package]]

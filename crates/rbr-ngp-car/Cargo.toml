@@ -1,0 +1,18 @@
+[package]
+name = "rbr-ngp-car"
+version = "0.1.0"
+edition = "2021"
+description = "NGP car packs as car specs and back: the core where a key has a clear physical meaning, the rest verbatim in the `ngp` namespace (experimental)"
+license = "GPL-3.0-or-later"
+
+[dependencies]
+rbr-car-spec = { path = "../rbr-car-spec" }
+serde_json = "1"
+
+[lib]
+name = "rbr_ngp_car"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ngp-car"
+path = "src/main.rs"
