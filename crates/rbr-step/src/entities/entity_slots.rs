@@ -265,11 +265,6 @@ impl ground::ProbeCalls for ProbeCallsAt<'_> {
     }
 }
 
-/// thiscall: the empty hook (`ret`); eax is the caller's.
-pub(crate) fn empty_hook_run(_ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(r.eax, 0))
-}
-
 /// The limit update's call on the limit object (0x52f450).
 struct FlagCall<'a> {
     mem: Mem,

@@ -11,7 +11,6 @@ use rbr_physics::physics_core::layout::ZERO_VEC4;
 use super::edge::{edge_edge_at, edge_pair_at};
 use super::queries::{sample_a_at, sample_b_at};
 use super::solver::{alloc_event_at, init_full_at, make_event_at};
-use super::E37_GRID_COPY;
 use crate::entities::Op;
 use crate::{Ctx, Decline, Host, Regs, Return};
 
@@ -199,15 +198,9 @@ impl GridContactHost for VfD0Calls<'_> {
     }
 
     fn grid_copy(&mut self, sp: u32, grid: u32, src: u32, a: u32, b: u32) {
-        // `E37GridOps::M6610`'s port, counted as its run. The binding declines nothing here that the port
-        // does not.
         let esp = crate::enter(self.host, sp);
-        match super::copy_grid_at(self.host, &mut self.mem, esp, grid, src, a, b) {
-            Some(_) => {}
-            None => {
-                super::call_grid(self.host, sp, E37_GRID_COPY, grid, &[src, a, b]);
-            }
-        }
+        super::copy_grid_at(self.host, &mut self.mem, esp, grid, src, a, b)
+            .expect("a grid with one point, or none with a source");
     }
 
     fn edge_edge(

@@ -2,17 +2,15 @@
 
 use rbr_physics::car_body::assist::{AssistCalls, RetireCalls};
 use rbr_physics::car_body::probe::ProbeCalls;
-use rbr_physics::car_body::store::Cell;
 use rbr_physics::car_body::{self as car};
 use rbr_physics::mem::Mem;
 use rbr_physics::ntweak;
 
-use super::car_calls::{car_calls, car_calls_at, Car};
+use super::car_calls::{car_calls_at, Car};
 use super::seed::SLOT_S158;
 use super::Frame;
 use crate::enter;
 use crate::events::Event;
-use crate::ntweak::SET_DIRTY;
 use crate::{Ctx, Decline, Host, Regs, Return};
 
 /// The calls `Assist8DF0` makes out of its own body (`assist.rs`): the lane test, the outside emit with its code word in
@@ -48,13 +46,8 @@ impl AssistCalls for Car<'_> {
     }
 
     /// On the held car `SetDirty`'s one write, the cell header's dirty word (a header stays on the image), here
-    /// ([`Host::ran_direct`]); else the host.
+    /// ([`Host::ran_direct`]).
     fn set_dirty(&mut self, state: u32) {
-        let held = car::layout::cell_at(self.host.typed().car.own.at, Cell::FfbTorque) == state;
-        if !held {
-            self.host.call(SET_DIRTY, state, &[]);
-            return;
-        }
         self.host.ran_direct();
         ntweak::set_dirty(&mut self.mem, state);
     }
@@ -102,9 +95,9 @@ pub(super) fn vf158x(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(eax, 0))
 }
 
-/// fastcall on the car (ecx), no args, `ret`: `E34_RetireA`, the retire announcer (`layout::retire_announce`).
-pub(super) fn retire_a(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = car_calls(ctx, r);
-    car::layout::retire_announce(&mut calls, &mut ctx.mem, r.ecx, r.esp);
-    Ok(Return::void(0, 0))
+/// `E34_RetireA` (0x4e8fa0) on `car`: the retire announcer (`layout::retire_announce`).
+pub(crate) fn retire_a_at(host: &dyn Host, mem: &mut Mem, car: u32) {
+    let esp = enter(host, 0);
+    let mut calls = car_calls_at(host, mem, esp);
+    car::layout::retire_announce(&mut calls, mem, car, esp);
 }

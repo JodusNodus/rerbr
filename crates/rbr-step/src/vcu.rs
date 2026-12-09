@@ -1,7 +1,5 @@
-//! Bindings of the VCU ports (`rbr_physics::vcu`, exe 0x536880-0x5380a0). The ABIs are the original's
-//! (thiscall `this` in ecx, the bytes `ret` pops). Each binding decodes the
-//! registers and runs its entry's sequence (`rbr_physics::vcu::layout`). The accessors and setters on the drive, the
-//! engine, the car and the lights, and the slip query, run on the typed state the step holds (`VcuCallees`).
+//! The VCU step glue (`rbr_physics::vcu`): `Step`, `ReadPacket`, `CopyDef` and the callees on the held typed state
+//! (`VcuCallees`).
 
 use std::cell::Ref;
 
@@ -12,13 +10,7 @@ use rbr_physics::mem::Mem;
 use rbr_physics::store::typed::Typed;
 use rbr_physics::vcu::layout::{self, Unit, VcuCalls, VcuView};
 
-use crate::{Binding, Ctx, Decline, Host, Regs, Return};
-
-const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
-    crate::bind("vcu", addr, name, run)
-}
-
-pub static BINDINGS: [Binding; 1] = [bind(0x537c90, "CScratchSim::CopyDef", copy_def)];
+use crate::Host;
 
 /// The VCU's callees on the typed state the step holds: the held drive's, engine's and car's run here, on their
 /// typed state with the values as arguments, each counted as a run ([`Host::ran_direct`]). They read nothing of the
@@ -145,14 +137,6 @@ pub(crate) fn read_packet(host: &dyn Host, mem: &mut Mem, scratch: u32, packet: 
     });
 }
 
-/// Runs `run` on the unit whose scratch is `scratch` (the original's `ecx`), in the typed storage the host holds
-/// ([`crate::Host::typed`]).
-pub(crate) fn on_vcu<T>(ctx: &mut Ctx, scratch: u32, run: impl FnOnce(&mut VcuView) -> T) -> T {
-    let typed = ctx.host.typed();
-    assert!(typed.car.vcu.is(scratch), "the VCU at {scratch:#x} is not the car's");
-    run(&mut typed.car.vcu.view(&mut ctx.mem, Some(&typed.car.drive)).with_defs(Some(&typed.defs)))
-}
-
 /// The car at `car`'s VCU state as a step leaves it at this point. For the readers outside the VCU's bindings (NGP's engine and drive wrappers).
 pub(crate) fn unit_of(host: &dyn Host, car: u32) -> Unit {
     let scratch = rbr_physics::car_body::layout::scratch_at(car);
@@ -161,12 +145,20 @@ pub(crate) fn unit_of(host: &dyn Host, car: u32) -> Unit {
     typed.car.vcu.unit.get()
 }
 
-/// thiscall `(setup)`, `ret 4`: `CScratchSim::CopyDef` (0x537c90), the VCU setup into the scratch's definition, then
-/// the setup's flags into the scratch (`rbr_physics::vcu::layout::copy_def`).
-fn copy_def(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let flags = layout::copy_def(&mut ctx.mem, r.ecx, r.stack[0]);
-    on_vcu(ctx, r.ecx, |vcu| layout::copy_flags(vcu, flags));
-    Ok(Return::void(0, 4))
+/// `CScratchSim::CopyDef` (0x537c90) on `scratch` with `setup`: the VCU setup into the scratch's definition, then the
+/// setup's flags into the scratch (`rbr_physics::vcu::layout::copy_def`). Called during `CCar::UpdateA720`
+/// construction, so write directly into the image rather than triggering a premature typed lift of the car.
+pub(crate) fn copy_def(host: &dyn Host, mem: &mut Mem, scratch: u32, setup: u32) {
+    host.ran_direct();
+    let flags = layout::copy_def(mem, scratch, setup);
+    let image = layout::VcuImage::of(mem, scratch);
+    let mut unit = image.lift(mem);
+    unit.scratch.launch_enabled = flags.launch;
+    unit.scratch.vcu_enabled = flags.launch;
+    unit.scratch.launch_mode = flags.launch_mode();
+    unit.scratch.slip_gate_rpm = flags.slip_gate_rpm;
+    unit.scratch.slip_gate_speed = flags.slip_gate_speed;
+    image.lower(&unit, mem);
 }
 
 // NGP's per-car tuning words: the VCU's shift and launch words.

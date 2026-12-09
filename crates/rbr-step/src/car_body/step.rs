@@ -85,7 +85,7 @@ impl<S: CarStore> layout::SnapshotCalls<S> for SnapshotHost<'_> {
         let (at, out) = (self.frame + 0x20, self.frame + 0x10);
         Vec4::default().store(&mut self.mem, at);
         template.store(&mut self.mem, out);
-        self.host.call_at(self.frame - 12, 0x4e8130, car, &[at, out]);
+        super::compose_body_into_world_at(self.host, &mut self.mem, self.frame - 12, car, at, out);
         Vec4::load(&self.mem, out)
     }
 
@@ -434,7 +434,7 @@ impl<S: CarStore> layout::RespawnCalls<S> for WorkerHost<'_> {
     fn compose_body_into_world(&mut self, _mem: &mut S, car: u32) -> Vec4 {
         let (at, out) = (self.frame + 0x20, self.frame + 0x10);
         Vec4::default().store(&mut self.mem, at);
-        self.host.call_at(self.frame - 12, 0x4e8130, car, &[at, out]);
+        super::compose_body_into_world_at(self.host, &mut self.mem, self.frame - 12, car, at, out);
         Vec4::load(&self.mem, out)
     }
 

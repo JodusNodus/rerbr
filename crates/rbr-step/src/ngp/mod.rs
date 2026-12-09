@@ -1,17 +1,10 @@
-//! Bindings of NGP.dll's own functions (`rbr_physics::ngp`, `notes/ngp.md`). NGP.dll is relocated in a running game,
-//! so its bindings are listed at file addresses (base `0x10000000`) and hooked at the image's base, which the
-//! runner sets for each run ([`Scope`]; 0 without NGP, where they aren't hooked).
+//! NGP.dll's running addresses and per-car data helpers (`rbr_physics::ngp`, `notes/ngp.md`). NGP.dll is relocated in
+//! a running game, so its `.data` words are addressed relative to the image's base, which the runner sets for each run
+//! ([`Scope`]; 0 without NGP).
 
 mod address;
-mod calls;
 
-pub(crate) use calls::Call;
-
-use crate::engine_driveline::{
-    curve_term_binding, drive_line_sample, drive_wrapper, engine_wrapper, starter_binding, CURVE_TERM, ENGINE_WRAPPER,
-    STARTER,
-};
-use crate::{Binding, Ctx};
+use crate::Ctx;
 pub(crate) use address::{at, WALL_CLOCK};
 pub use address::{base_in, file, file_at, original_for, set_wall_clock, Scope};
 
@@ -57,15 +50,3 @@ pub(crate) fn f(word: u32) -> f32 {
 pub(crate) fn data_f32(ctx: &Ctx, addr: u32) -> f32 {
     ctx.mem.f32(at(addr).expect("hooked only with NGP"))
 }
-
-const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
-    crate::bind("ngp", addr, name, run)
-}
-
-pub static BINDINGS: [Binding; 5] = [
-    bind(0x1001_5fc0, "NGP drive line sampler (SampleBig)", drive_line_sample),
-    bind(STARTER, "NGP starter (M6C90)", starter_binding),
-    bind(0x1004_8d50, "NGP CDrive::M9BC0 wrapper (diffs)", drive_wrapper),
-    bind(CURVE_TERM, "NGP E39_Hook4160 rewrite (curve term and heat)", curve_term_binding),
-    bind(ENGINE_WRAPPER, "NGP engine wrapper (Fwd18E20's jmp)", engine_wrapper),
-];

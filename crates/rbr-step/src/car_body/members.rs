@@ -9,7 +9,7 @@ use rbr_physics::mem::Mem;
 
 use super::car_calls::{probe_scratch, scratch, Car, CarVf54};
 use super::{on_car, on_car_in, Frame};
-use crate::collision::{BodyCallees, E37_EDGE_EDGE};
+use crate::collision::BodyCallees;
 use crate::enter;
 use crate::entities::Op;
 use crate::rigid_body::{set_solid_word, VF16_HELPER};
@@ -55,7 +55,8 @@ impl layout::EdgeProbeCalls for Collide6000Host<'_> {
         dir.store(&mut self.mem, v40);
         origin.store(&mut self.mem, v50);
         let args = [v40, v50, self.body + 0x50, self.body + 0x1c, self.body + 0x40, self.body + 0x18];
-        self.host.call_at(self.body - 28, E37_EDGE_EDGE, grid, &args).eax
+        self.host.ran_direct();
+        u32::from(crate::collision::edge_edge_at(self.host, &mut self.mem, grid, args))
     }
 
     fn hits_grid(&mut self, car: u32) -> u32 {
@@ -101,21 +102,11 @@ impl layout::CarImpulseCalls for Vf128xHost<'_> {
     }
 }
 
-/// thiscall `(tag)`, `ret 4`: clear matching body slots after the nested SimFD00 decision.
-pub(super) fn clear480(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = Clear480Host { host: ctx.host, frame: r.esp };
-    rbr_physics::entities::layout::clear_car_bodies(&mut ctx.mem, r.ecx, r.stack[0], &mut calls);
-    Ok(Return::void(0, 4))
-}
-
-/// thiscall three words, `ret 0xc`: the edge probe along the vector, the grid's two flags out.
-pub(super) fn collide6000(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, c, ..] = r.stack;
-    let dir = Vec4::load(&ctx.mem, a);
-    let [c_word, b_word] = collide6000_body(ctx.host, &mut ctx.mem, r.esp, r.ecx, dir);
-    ctx.mem.set_u32(c, c_word);
-    ctx.mem.set_u32(b, b_word);
-    Ok(Return::void(0, 0xc))
+/// `CCar::Clear480` (0x4e58f0) on `car` with `tag`: clear matching body slots after the nested SimFD00 decision.
+pub(crate) fn clear480_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, tag: u32) {
+    let esp = enter(host, sp);
+    let mut calls = Clear480Host { host, frame: esp };
+    rbr_physics::entities::layout::clear_car_bodies(mem, car, tag, &mut calls);
 }
 
 fn collide6000_body(host: &dyn Host, mem: &mut Mem, esp: u32, car: u32, dir: Vec4) -> [u32; 2] {
@@ -123,9 +114,8 @@ fn collide6000_body(host: &dyn Host, mem: &mut Mem, esp: u32, car: u32, dir: Vec
     layout::edge_probe(mem, car, dir, &mut calls)
 }
 
-/// `Collide6000` on `car` as the host's call at `sp`: the probe on `dir`, the words for `c` and `b`. The call's three
-/// argument words (addresses in the caller's frame) are not written: the probe takes its values.
-fn collide6000_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, dir: Vec4) -> [u32; 2] {
+/// `Collide6000` (0x4e6000) on `car` as the host's call at `sp`: the probe on `dir`, the words for `c` and `b`.
+pub(crate) fn collide6000_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, dir: Vec4) -> [u32; 2] {
     let esp = enter(host, sp);
     collide6000_body(host, mem, esp, car, dir)
 }
@@ -138,20 +128,7 @@ pub(super) fn vf128x(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(0, 0x20))
 }
 
-/// The car's engine sim member.
-const ENGINE_SIM: u32 = 0x690;
 pub(super) const FLOW_OBJECT: u32 = 0x0165fa90;
-
-/// `r` with the member as `this`.
-fn member(r: &Regs, offset: u32) -> Regs {
-    Regs { ecx: r.ecx + offset, ..*r }
-}
-
-/// `add ecx, 0x690; jmp E43EngineSim::Sim8E20`.
-pub(super) fn fwd18e20(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let r = member(r, ENGINE_SIM);
-    crate::engine_driveline::engine_wrapper(ctx, &r)
-}
 
 /// Calls `helper` on `this`, then slot 17 (`+0x44`) of the object at `this + at`, as the original's tail jump does.
 fn helper_then_slot17(ctx: &mut Ctx, r: &Regs, helper: u32, at: u32) -> Result<Return, Decline> {
@@ -175,20 +152,18 @@ pub(super) fn body_vf40x(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     helper_then_slot17(ctx, r, 0x4e1120, 0xd0)
 }
 
-/// thiscall `(out*)`: `out = ToQuat(this)`, the 3x3 matrix at `this`; returns `out`. The matrix may be a held body's and
-/// `out` a solid's orientation (the hinged body's `SimD160`), read and stored held.
-pub(super) fn to_quat(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let out = r.stack[0];
-    let m = crate::rigid_body::with_solids(ctx.host, &mut ctx.mem, |s| {
+/// `E34Quat::ToQuat` (0x4e4d10): `out = ToQuat(matrix)`, the 3x3 matrix at `matrix` into the quaternion at `out`.
+pub(crate) fn to_quat_at(host: &dyn Host, mem: &mut Mem, matrix: u32, out: u32) {
+    host.ran_direct();
+    let m = crate::rigid_body::with_solids(host, mem, |s| {
         std::array::from_fn(|row| {
-            std::array::from_fn(|col| rbr_physics::store::Raw::f32(s, r.ecx + 4 * (3 * row + col) as u32))
+            std::array::from_fn(|col| rbr_physics::store::Raw::f32(s, matrix + 4 * (3 * row + col) as u32))
         })
     });
     let q = quat::to_quat(&m);
     for (k, lane) in [q.x, q.y, q.z, q.w].into_iter().enumerate() {
-        set_solid_word(ctx.host, &mut ctx.mem, out + 4 * k as u32, lane.to_bits());
+        set_solid_word(host, mem, out + 4 * k as u32, lane.to_bits());
     }
-    Ok(Return::void(out, 4))
 }
 
 /// The drive member `Vf24x` tail-jumps to, `E39_Nop3860` (0x503860), does nothing and leaves eax 0.
@@ -296,26 +271,13 @@ pub(super) fn car_vf_d8x(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     crate::collision::body_vf_d8(ctx, r)
 }
 
-/// thiscall `(flags)`, `ret 4`: `CCarLightSystem::Attach` (0x4f1e00), the flag block stored and its seven words set
-/// (`layout::attach_lights`). Leaves eax 1.
-pub(super) fn light_attach(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    layout::attach_lights(&mut ctx.mem, r.ecx, r.stack[0]);
-    Ok(Return::void(1, 4))
-}
-
-/// thiscall `(a, b)`, `ret 8`: `CCar::BodyToWorldPair` (0x4e69c0), with a body (`+0x4a0`; the asm logs and breaks
-/// without one, which declines). The car's and the body's slot 12 (`ret` with the pushed words left for the walk) give
-/// the walk's receiver and its middle argument; then `MB560(a, car's, b)` on the body's. Returns `b`.
-pub(super) fn body_to_world_pair(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let car = r.ecx;
-    let body = ctx.mem.body(car);
-    if body == 0 {
-        return Err(Decline::Unsupported("the car has no body (the asm logs)"));
-    }
-    let [a, b, ..] = r.stack;
-    let slot = |mem: &Mem, this: u32| mem.u32(mem.u32(this) + 0x30);
-    let own = crate::call_or_trivial(ctx.host, 0, slot(&ctx.mem, car), car, &[]);
-    let receiver = crate::call_or_trivial(ctx.host, 0, slot(&ctx.mem, body), body, &[]);
-    crate::entities::op(ctx.host, 0, receiver, Op::Mb560 { a, b: own, c: b });
-    Ok(Return::void(b, 8))
+/// `CCar::BodyToWorldPair` (0x4e69c0) on `car` with `(a, b)`: `MB560(a, car's slot 12, b)` on the body's slot 12.
+pub(crate) fn body_to_world_pair_at(host: &dyn Host, mem: &Mem, car: u32, a: u32, b: u32) {
+    let body = mem.body(car);
+    assert_ne!(body, 0, "the car has no body (the asm logs)");
+    host.ran_direct();
+    let slot = |this: u32| mem.u32(mem.u32(this) + 0x30);
+    let own = crate::call_or_trivial(host, 0, slot(car), car, &[]);
+    let receiver = crate::call_or_trivial(host, 0, slot(body), body, &[]);
+    crate::entities::op(host, 0, receiver, Op::Mb560 { a, b: own, c: b });
 }

@@ -1,12 +1,11 @@
 //! `CMountedRigidBody`: its pull (`Vf64`), step (`Vf6c`), state and pose.
 
 use rbr_physics::mem::Mem;
-use rbr_physics::physics_core::layout::{self, mounted, mounted_pose};
+use rbr_physics::physics_core::layout::{self, mounted_pose};
 use rbr_physics::physics_core::layout::{MountedPullHost, MountedStepHost};
 
-use super::{E43VF6C, WALKER, WORLD_COMPOSE};
-use crate::entities::{Op, BODY_COMPOSE};
-use crate::ntweak::SET_DIRTY;
+use super::{E43VF6C, WALKER};
+use crate::entities::Op;
 use crate::{aligned_frame, Ctx, Decline, Host, Regs, Return};
 
 /// The calls of `CMountedRigidBody::Vf64`, at the entry stack pointers the port gives.
@@ -31,7 +30,7 @@ impl MountedPullHost for MountedCalls<'_> {
     }
 
     fn world_compose(&mut self, sp: u32, owner: u32, point: u32, out: u32) {
-        self.host.call_at(sp, WORLD_COMPOSE, owner, &[point, out]);
+        crate::car_body::world_compose_at(self.host, &mut self.mem, sp, owner, point, out);
     }
 
     fn walk(&mut self, sp: u32, src: u32, owner: u32, out: u32) {
@@ -79,13 +78,6 @@ pub(super) fn mounted_vf6c(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(eax, 4))
 }
 
-/// thiscall `(state)`, `ret 4`: `E45Smalls::M1910` (0x521910), the mounted body's state pointer (`mounted::set_state`).
-/// Leaves eax the argument.
-pub(super) fn mounted_set_state(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    mounted::set_state(&mut ctx.mem, r.ecx, r.stack[0]);
-    Ok(Return::void(r.stack[0], 4))
-}
-
 /// `E45_M1980`'s calls, the original's: `NTweak::CBase::SetDirty`, `CCar::BodyCompose` and `E01Vec4::CopyFrom`
 /// (the copy direct on the held solids, counted as its run).
 struct PoseCalls<'a> {
@@ -95,11 +87,12 @@ struct PoseCalls<'a> {
 
 impl<S> mounted_pose::PoseHost<S> for PoseCalls<'_> {
     fn set_dirty(&mut self, _: &mut S, base: u32) {
-        self.host.call(SET_DIRTY, base, &[]);
+        self.host.ran_direct();
+        rbr_physics::ntweak::set_dirty(&mut self.mem, base);
     }
 
     fn body_compose(&mut self, _: &mut S, owner: u32, a: u32, b: u32) {
-        self.host.call(BODY_COMPOSE, owner, &[a, b]);
+        crate::car_body::body_compose_at(self.host, &mut self.mem, 0, owner, a, b);
     }
 
     fn copy_from(&mut self, _: &mut S, to: u32, src: u32) {
@@ -107,9 +100,9 @@ impl<S> mounted_pose::PoseHost<S> for PoseCalls<'_> {
     }
 }
 
-/// fastcall `(body)`: `E45_M1980` (0x521980), the mounted body's pose from its state (`mounted_pose::pose_update`).
-pub(super) fn mounted_pose_update(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = PoseCalls { host: ctx.host, mem: ctx.mem.clone() };
-    super::on_core(ctx, |core| mounted_pose::pose_update(core, &mut calls, r.ecx));
-    Ok(Return::void(0, 0))
+/// `E45_M1980` (0x521980) on `body`: the mounted body's pose from its state (`mounted_pose::pose_update`).
+pub(crate) fn mounted_pose_update(host: &dyn Host, mem: &mut Mem, body: u32) {
+    host.ran_direct();
+    let mut calls = PoseCalls { host, mem: mem.clone() };
+    super::on_core_in(host, mem, |core| mounted_pose::pose_update(core, &mut calls, body));
 }

@@ -19,17 +19,17 @@ mod step;
 pub(crate) use aero::{apply_atmosphere, apply_downforce, drag_factor};
 pub use aero_model::{wing_drag_factor, yaw_factors, AERO_NAMES};
 pub(crate) use assist::assist_at;
-use assist::{retire_a, vf158x};
-use car_calls::{body_compose, compose_body_into_world, refresh_edge, to_world, world_compose};
-use damage_ops::{
-    add_damage_functor, damage_impact_scale, damage_level_fractions, damage_ops_init_tables, damage_slot1, ring_store,
-};
-pub(crate) use members::init_sub_block;
+pub(crate) use assist::retire_a_at;
+use assist::vf158x;
+use car_calls::refresh_edge;
+pub(crate) use car_calls::{body_compose_at, compose_body_into_world_at, to_world_at, world_compose_at};
+use damage_ops::{damage_impact_scale, damage_slot1};
+pub(crate) use members::{body_to_world_pair_at, clear480_at, collide6000_at, init_sub_block, to_quat_at};
 use members::{
-    body_to_world_pair, body_vf40x, car_vf40x, car_vf_d8x, clear480, collide6000, fwd18e20, light_attach,
-    reset_scratch_and_dispatch, state_vf44x, subtract_points, to_quat, vf128x, vf24x,
+    body_vf40x, car_vf40x, car_vf_d8x, reset_scratch_and_dispatch, state_vf44x, subtract_points, vf128x, vf24x,
 };
-use seed::{append_a980, update_a720, update_seed};
+pub(crate) use seed::append_a980_at;
+use seed::{update_a720, update_seed};
 use step::{apply_forces, respawn_car, run_countdown, s184, step_car, step_controls};
 
 /// `CCar::UpdateSeed` (0x4e91f0), the car's control input: thiscall `(payload)`.
@@ -144,48 +144,36 @@ impl Host for Frame<'_> {
     fn typed(&self) -> std::cell::Ref<'_, rbr_physics::store::typed::Typed> {
         self.host.typed()
     }
+
+    fn flush_constructed(&self) {
+        self.host.flush_constructed();
+    }
 }
 
 const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("car_body", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 37] = [
-    bind(0x4e58f0, "CCar::Clear480", clear480),
-    bind(0x4e6000, "CCar::Collide6000", collide6000),
+pub static BINDINGS: [Binding; 21] = [
     bind(0x4e6dd0, "CCar::Vf98x", run_countdown),
     bind(0x4e5270, "CCar::S184", s184),
     bind(0x4e9660, "CCar::Vf180", respawn_car),
     bind(0x4e6100, "CCar::Vf128x", vf128x),
     bind(0x4eaf10, "CCar::VfD8x", car_vf_d8x),
     bind(0x4e5c60, "CCar::Vf5cx", physics_core::dispatch_vf5c),
-    bind(0x4e6650, "CCar::Fwd18E20", fwd18e20),
     bind(0x4e7fb0, "CCar::Vf40x", car_vf40x),
     bind(0x4eb960, "CCarBody::Vf40x", body_vf40x),
-    bind(0x4e4d10, "E34Quat::ToQuat", to_quat),
     bind(0x4e58e0, "CCar::Vf24x", vf24x),
     bind(0x4eb820, "CCarBody::Vf9Cx", subtract_points),
     bind(0x4eb6a0, "CCarBody::CState::Vf44x", state_vf44x),
-    bind(0x4e68e0, "CCar::ToWorld", to_world),
-    bind(0x4e6950, "CCar::WorldCompose", world_compose),
-    bind(0x4e6a30, "CCar::BodyCompose", body_compose),
-    bind(0x4e8130, "CCar::Xform8130", compose_body_into_world),
     bind(0x4e72d0, "CCar::RefreshEdge", refresh_edge),
     bind(0x4e7f90, "CCar::Vf54x", reset_scratch_and_dispatch),
     bind(0x4e9020, "CCar::Vf64x", apply_forces),
     bind(0x4ea300, "CCar::Vf6cx", step_car),
     bind(0x4e9930, "CCar::StepEngine", step_controls),
-    bind(0x4ea980, "CCar::AppendA980", append_a980),
     bind(0x4ea720, "CCar::UpdateA720", update_a720),
     bind(0x4e91f0, "CCar::UpdateSeed", update_seed),
     bind(0x4e5ee0, "CCar::Vf158x", vf158x),
-    bind(0x4e8fa0, "E34_RetireA", retire_a),
     bind(0x4ec140, "CCarDamageHandler::ImpactScale", damage_impact_scale),
     bind(0x4f12a0, "E36DamageOps::Slot1", damage_slot1),
-    bind(0x4ef5f0, "E36DamageOps::RingStore", ring_store),
-    bind(0x4ef720, "E36DamageOps::AddFunctor", add_damage_functor),
-    bind(0x4ef910, "E36DamageOps::InitTables", damage_ops_init_tables),
-    bind(0x4f1000, "E36DamageOps::Slot4", damage_level_fractions),
-    bind(0x4f1e00, "CCarLightSystem::Attach", light_attach),
-    bind(0x4e69c0, "CCar::BodyToWorldPair", body_to_world_pair),
 ];

@@ -1,30 +1,15 @@
 //! `CDrive`'s inputs and accessors, the signal emits, the matrix helpers and the forwarded members.
 
 use rbr_physics::engine_driveline::layout::DriveView;
-use rbr_physics::engine_driveline::store::{DriveStore, EngineTables};
+use rbr_physics::engine_driveline::store::DriveStore;
 use rbr_physics::engine_driveline::{drive, layout};
+use rbr_physics::mem::Mem;
 
-use super::{is_held, on_drive};
-use crate::{Ctx, Decline, Regs, Return};
-
-/// `ret 4` with no body (0x503860, 0x5043b0): the original does nothing with its argument.
-pub(super) fn nop_ret4(_ctx: &mut Ctx, _r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(0, 4))
-}
+use super::{is_held, on_drive_in};
+use crate::Host;
 
 /// The step holds the drive for its inputs.
 const HELD: &str = "the drive step holds the drive";
-
-/// thiscall, no arguments: clears the two lanes (`layout::clear_lanes`) of the held drive whose scratch member is
-/// `this` ([`HELD`]).
-pub(crate) fn clear_lanes(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let drive = r.ecx.wrapping_sub(layout::DRIVE_SCRATCH);
-    assert!(is_held(ctx.host, drive), "{HELD}");
-    on_drive(ctx, drive, |d| layout::clear_drive_lanes(d));
-    Ok(Return::void(0, 0))
-}
-
-// CDrive setters and getters.
 
 /// `CDrive::Set4820`'s body (0x504820) on the drive's store: the clutch slip into its lanes. Also the VCU's direct call.
 pub(crate) fn clutch_slip(d: &mut DriveView, slip: f32) {
@@ -33,30 +18,12 @@ pub(crate) fn clutch_slip(d: &mut DriveView, slip: f32) {
     d.store_lanes(&lanes);
 }
 
-/// thiscall `()`, eax: the word at `+8` (`EngineStore::table_manager_word`).
-pub(super) fn mgr_b_word8(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(ctx.mem.table_manager_word(r.ecx), 0))
-}
-
-/// thiscall `(idx)`, eax: entry `idx` of the table (`EngineStore::table_manager_entry`).
-pub(super) fn mgr_b_entry(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(ctx.mem.table_manager_entry(r.ecx, r.stack[0]), 4))
-}
-
-/// thiscall `(idx)`, eax: the field at `+0xc` of entry `idx` (`layout::table_entry_field_at`).
-pub(super) fn mgr_b_field_at(_ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(layout::table_entry_field_at(r.ecx, r.stack[0]), 4))
-}
-
 /// `CDrive::Set4510` (0x504510): `jmp [[this+0x10]+4]` with `this+0x10`, the scratch member. Its slot 1 is
-/// `CScratch::Vf04` (0x502c00, `clear_lanes`); any other target is left to the original.
-pub(super) fn drive_reset_part(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
+/// `CScratch::Vf04` (0x502c00, `clear_lanes`).
+pub(crate) fn reset_drive_part(host: &dyn Host, mem: &mut Mem, drive: u32) {
     const SCRATCH_VF04: u32 = 0x502c00;
-    let scratch = r.ecx + layout::DRIVE_SCRATCH;
-    if ctx.mem.u32(ctx.mem.u32(scratch) + 4) != SCRATCH_VF04 {
-        return Err(Decline::Unsupported("the scratch member's slot 1 is not Vf04"));
-    }
-    clear_lanes(ctx, &Regs { ecx: scratch, ..*r })
+    let scratch = drive + layout::DRIVE_SCRATCH;
+    assert_eq!(mem.u32(mem.u32(scratch) + 4), SCRATCH_VF04, "the scratch member's slot 1 is not Vf04");
+    assert!(is_held(host, drive), "{HELD}");
+    on_drive_in(host, mem, drive, |d| layout::clear_drive_lanes(d));
 }
-
-// CDrive leaves and workers.

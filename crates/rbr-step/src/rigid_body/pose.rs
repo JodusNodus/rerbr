@@ -8,8 +8,7 @@ use rbr_physics::rigid_body::pose::PoseHost;
 use rbr_physics::rigid_body::store::RigidStore;
 
 use super::{
-    on_solids, unavailable, with_solids, APPEND_CELL, CELL_GRID, COPY16_WALK, DRIVE, LOOKUP_TWIN, SCRATCH_BELOW_ESP,
-    WALKER,
+    on_solids, unavailable, with_solids, CELL_GRID, COPY16_WALK, DRIVE, LOOKUP_TWIN, SCRATCH_BELOW_ESP, WALKER,
 };
 use crate::entities::Op;
 use crate::{Ctx, Decline, Host, Regs, Return};
@@ -40,7 +39,7 @@ pub(super) fn register_cell_at(mem: &mut Mem, host: &dyn Host, esp: u32, link_at
         return;
     }
     let hit = host.call(LOOKUP_TWIN, grid, &[x.to_bits(), y.to_bits(), link_at]).eax;
-    host.call(APPEND_CELL, hit, &[link_at]);
+    crate::car_body::append_a980_at(host, mem, hit, link_at);
 }
 
 impl CellHost for Pose<'_> {
@@ -72,13 +71,11 @@ impl PoseHost for Pose<'_> {
     }
 
     fn drive_line_sample(&mut self, at: Vec4, value: f32) -> f32 {
-        let at_ptr = self.scratch + 0x50;
-        at.store(&mut self.mem, at_ptr);
+        self.host.ran_direct();
         let drive = self.mem.u32(DRIVE);
-        // SampleBig, or NGP's replacement (0x10015fc0) at the call site 0x52caed
-        let target = crate::ngp::Call::DriveLineSample.address();
-        let called = self.host.call(target, drive, &[at_ptr, value.to_bits()]);
-        called.st0 as f32
+        rbr_physics::stage::layout::on_stage(&self.host.typed(), &self.mem, |line| {
+            rbr_physics::engine_driveline::layout::line_search::position_of(line, drive, [at.x, at.y, at.z], value)
+        })
     }
 }
 
