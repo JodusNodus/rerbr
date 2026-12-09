@@ -292,8 +292,8 @@ Mapped from AC's data (`convert::write_dynamics`, `car::aero_downforce`; a missi
 
 Dependence test: each car converted against the full corpus (42 packs), the full one minus the peers it chose (`--exclude` per name:
 2 to 7 packs gone, the rest of the layout's cars left), and every third pack (`--every 3`); same headless drive (504 flat out, release
-build). Changed keys: key lines of the three surface-independent files' text that differ (the larger of the two sides' differences)
-of about 2600 per pack.
+build). Changed keys: key lines (key and value) of all ten files that differ from the full-corpus pack (the larger of the two sides'
+differences), of about 2600 per pack.
 
 | Car | Full: 0-100, peak | Minus its peers | Every third | Keys changed (minus peers / every third) |
 | --- | --- | --- | --- | --- |
