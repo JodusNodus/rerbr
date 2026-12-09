@@ -277,12 +277,13 @@ artifacts only.
 - Linux: `ReRBR-<version>-<arch>.AppImage` (needs the ALSA and udev headers, and libxkbcommon-x11, which it bundles
   with libxkbcommon and libxcb-xkb, their licences beside them: winit needs it on X11 and a bare system has none.
   `scripts/packaging/AppRun` takes the bundled three only where the system has no libxkbcommon-x11, since an old
-  libxkbcommon gives up a newer system's Compose file). Build it on an old distribution to keep the glibc floor low,
+  libxkbcommon gives up a newer system's Compose file; `zsync` embeds `gh-releases-zsync` update info and writes
+  `.AppImage.zsync` beside it for AppImage managers). Build it on an old distribution to keep the glibc floor low,
   for example:
 
   ```sh
   docker run --rm -v "$PWD":/src -w /src -e CARGO_TARGET_DIR=/target rust:1-bookworm bash -c \
-    'apt-get update && apt-get install -y cmake libasound2-dev libudev-dev libxkbcommon-x11-0 && scripts/package.sh'
+    'apt-get update && apt-get install -y cmake libasound2-dev libudev-dev libxkbcommon-x11-0 zsync && scripts/package.sh'
   ```
 - Windows: `ReRBR-<version>-windows-x86_64.zip`. Run the script in Git Bash with the MSVC toolchain and cmake. The C
   runtime is linked in, so players need no Visual C++ redistributable. Microsoft's DXC (`dxcompiler.dll`, pinned
