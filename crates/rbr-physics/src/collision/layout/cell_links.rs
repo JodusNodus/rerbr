@@ -169,6 +169,29 @@ impl CellLinks {
         self.records_owned().into_iter().map(|(at, name)| (at..at + 4 * WORDS, name.to_string())).collect()
     }
 
+    /// Deterministic FNV-1a 64-bit hash over blocks, listed links, and held records (sorted by address).
+    pub fn words_hash(&self) -> u64 {
+        let mut h = 0xcbf2_9ce4_8422_2325u64;
+        let mix = |h: &mut u64, w: u32| *h = (*h ^ u64::from(w)).wrapping_mul(0x0000_0100_0000_01b3);
+        for &b in self.blocks.borrow().iter() {
+            mix(&mut h, b);
+        }
+        mix(&mut h, 0xffff_ffff);
+        for &l in &self.listed {
+            mix(&mut h, l);
+        }
+        mix(&mut h, 0xffff_fffe);
+        let mut records: Vec<(u32, [u32; 3])> = self.records.borrow().iter().map(|(&k, &v)| (k, v)).collect();
+        records.sort_unstable_by_key(|&(k, _)| k);
+        for (at, words) in records {
+            mix(&mut h, at);
+            for w in words {
+                mix(&mut h, w);
+            }
+        }
+        h
+    }
+
     /// `lower(lift(image))` of every owned record into an empty image, compared with `mem`: the bytes compared, or the
     /// first that differs.
     pub fn round_trip(mem: &Mem) -> Result<usize, String> {

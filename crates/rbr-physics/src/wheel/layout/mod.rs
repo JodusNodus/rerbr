@@ -67,6 +67,7 @@ pub use tag_blend::update;
 pub use telemetry::{wheel_strut, WheelStrut};
 pub use typed::{slot, CarWheels, Slot, Wheel, WheelView};
 pub use wheel_calls::{
-    apply_hub_torque, car_frames, carcass_edges, clear_and_forward, deform_top_mount, edge_force, edge_forces,
-    forward_to_car_and_clear, pick_contact, spin_cross, steering_walk, update_ray_block, update_strut, wobble_axle,
+    apply_hub_torque, car_frames, carcass_edges, carcass_edges_typed, clear_and_forward, deform_top_mount, edge_force,
+    edge_forces, edge_forces_typed, forward_to_car_and_clear, pick_contact, spin_cross, spin_cross_typed,
+    steering_walk, update_ray_block, update_strut, wobble_axle,
 };

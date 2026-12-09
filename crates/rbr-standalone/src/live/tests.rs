@@ -10,7 +10,6 @@ use super::*;
 use crate::physics::{on_big_stack, payload};
 use crate::stage::stage_data;
 use rbr_recording::pose;
-use rbr_step::runner::CAR_PTR;
 use std::io::Write;
 
 use rbr_recording::particles::PAYLOAD_BYTES;
@@ -510,15 +509,8 @@ fn live_damper_words_reset_each_frame() {
             }
             stepped += 1;
             // The picture reset the words it just emitted.
-            let mem = live.playback.runner.image();
-            let car = mem.u32(CAR_PTR);
-            for k in 0..4 {
-                let wheel = mem.u32(car + rbr_recording::sound::CAR_WHEELS + 4 * k as u32);
-                assert_eq!(
-                    mem.f32(wheel + rbr_recording::sound::WHEEL_STRUT + 0x1c + 4),
-                    0.0,
-                    "wheel {k}: the damper peak was not reset"
-                );
+            for (k, peak) in rbr_step::read::damper_peaks(&live.playback.runner).into_iter().enumerate() {
+                assert_eq!(peak, 0.0, "wheel {k}: the damper peak was not reset");
             }
             let (_, rest) = answer.split_at(FRAME_BYTES + HUD2_BYTES + DMG1_BYTES);
             let records = records::read_records(&mut &rest[..]).unwrap();
@@ -1018,10 +1010,10 @@ fn snd1_s_turbo_words_follow_a_model_and_are_the_engine_s_without_one() {
                 let (_, rest) = answer.split_at(FRAME_BYTES + HUD2_BYTES + DMG1_BYTES);
                 let records = records::read_records(&mut &rest[..]).unwrap();
                 let (_, snd) = records.iter().find(|(tag, _)| *tag == rbr_recording::sound::SND1).unwrap();
-                let mem = live.playback.runner.image();
-                let state = Sound::read_from(mem.u32(CAR_PTR), |at| {
-                    mem.try_read(at, 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-                });
+                let state = rbr_step::read::sound_record(
+                    &live.playback.runner,
+                    ([[0; rbr_recording::sound::DAMPER_WORDS]; 4], [0.0; 4]),
+                );
                 check(Sound::from_bytes(snd).unwrap(), state);
             }
         };

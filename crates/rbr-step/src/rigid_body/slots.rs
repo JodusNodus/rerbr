@@ -77,6 +77,15 @@ impl layout::ImpulseTailCalls<SolidView<'_>> for ImpulseCalls<'_> {
     }
 
     fn hook(&mut self, store: &mut SolidView, sp: u32, hook: u32, args: [u32; 8]) {
+        let target = layout::vtable_target(store.mem(), hook, SLOT_HOOK);
+        if target == 0x4f12a0 {
+            crate::car_body::damage_slot1_at(self.host, store.mem_mut(), sp, hook, args);
+            return;
+        }
+        if target == 0x4ec140 {
+            crate::car_body::damage_impact_scale_at(self.host, store.mem_mut(), sp, hook, args);
+            return;
+        }
         vcall_at(store.mem(), self.host, sp, hook, SLOT_HOOK, &args);
     }
 

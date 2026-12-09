@@ -7,11 +7,10 @@ use rbr_physics::mem::Mem;
 use rbr_physics::ntweak;
 
 use super::car_calls::{car_calls_at, Car};
-use super::seed::SLOT_S158;
 use super::Frame;
 use crate::enter;
 use crate::events::Event;
-use crate::{Ctx, Decline, Host, Regs, Return};
+use crate::Host;
 
 /// The calls `Assist8DF0` makes out of its own body (`assist.rs`): the lane test, the outside emit with its code word in
 /// scratch, S158 through the car's vtable, `UpdateSeed` on the seed block, and the state's `SetDirty`.
@@ -35,7 +34,12 @@ impl AssistCalls for Car<'_> {
     }
 
     fn reset_car(&mut self, car: u32) {
-        self.slot(car, SLOT_S158, &[]);
+        let target = self.mem.u32(self.mem.u32(car) + 0x158);
+        if target == 0x4e5ee0 {
+            vf158x_at(self.host, &mut self.mem, 0, car);
+            return;
+        }
+        self.slot(car, 0x158, &[]);
     }
 
     fn apply_control(&mut self, car: u32, block: u32) {
@@ -75,8 +79,9 @@ pub(crate) fn assist_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, words
     super::on_car_in(&frame, mem, |m| car::layout::outside_assistance(&mut calls, m, car, esp, a, b, c));
 }
 
-/// thiscall `()`: `CCar::Vf158x` (slot 86), the car's slot 0 then the tail-call into `CSolid::E43Vf158`.
-pub(super) fn vf158x(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
+/// `CCar::Vf158x` (0x4e5ee0, slot 86): the car's slot 0 then the tail-call into `CSolid::E43Vf158`.
+pub(super) fn vf158x_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32) -> u32 {
+    let esp = enter(host, sp);
     struct Calls<'a> {
         host: &'a dyn Host,
         entry: u32,
@@ -90,9 +95,8 @@ pub(super) fn vf158x(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
             self.host.call_at(self.entry, 0x52c030, car, &[]).eax
         }
     }
-    let mut calls = Calls { host: ctx.host, entry: r.esp };
-    let eax = car::layout::car_soften(&mut calls, &mut ctx.mem, r.ecx);
-    Ok(Return::void(eax, 0))
+    let mut calls = Calls { host, entry: esp };
+    car::layout::car_soften(&mut calls, mem, car)
 }
 
 /// `E34_RetireA` (0x4e8fa0) on `car`: the retire announcer (`layout::retire_announce`).

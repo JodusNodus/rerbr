@@ -5,23 +5,27 @@ use rbr_physics::car_body::layout;
 use rbr_physics::mem::Mem;
 
 use crate::events::{payload, Event};
-use crate::{Ctx, Decline, Host, Regs, Return};
+use crate::Host;
 
-/// thiscall `(a1..a8)`, `ret 0x20`: `CCarDamageHandler::ImpactScale` (slot 2) calls slot 1 with the length scaled by 0.08.
-pub(super) fn damage_impact_scale(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = ImpactHost { host: ctx.host, sp: r.esp - 0x24 };
-    let eax = layout::impact_scale(&mut calls, &ctx.mem, r.ecx, r.stack[..8].try_into().unwrap());
-    Ok(Return::void(eax, 0x20))
+/// `CCarDamageHandler::ImpactScale` (0x4ec140, slot 2): calls slot 1 with the length scaled by 0.08.
+pub(crate) fn damage_impact_scale_at(host: &dyn Host, mem: &mut Mem, sp: u32, handler: u32, args: [u32; 8]) -> u32 {
+    let esp = crate::enter(host, sp);
+    let mut calls = ImpactHost { host, mem: mem.clone(), sp: esp - 0x24 };
+    layout::impact_scale(&mut calls, mem, handler, args)
 }
 
 /// The handler's slot 1 at the impact's stack: the callee's return slot is the thunk's arguments' end (`sp`).
 struct ImpactHost<'a> {
     host: &'a dyn Host,
+    mem: Mem,
     sp: u32,
 }
 
 impl layout::ImpactCalls for ImpactHost<'_> {
     fn call(&mut self, target: u32, this: u32, args: [u32; 8]) -> u32 {
+        if target == 0x4f12a0 {
+            return damage_slot1_at(self.host, &mut self.mem, self.sp, this, args);
+        }
         self.host.call_at(self.sp, target, this, &args).eax
     }
 }
@@ -106,19 +110,11 @@ impl layout::DamageHitCalls for DamageHit<'_> {
     }
 }
 
-/// thiscall `(a1, a2, a3, dmg, a5, src_a, src_b, _)`, `ret 0x20`: `E36DamageOps::Slot1`, the impact on a zone.
-pub(super) fn damage_slot1(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let args = r.stack[..8].try_into().unwrap();
-    let tuning = damage_tuning(ctx);
-    let eax = layout::apply_impact(
-        &mut DamageHit { host: ctx.host, mem: ctx.mem.clone() },
-        &mut ctx.mem,
-        r.ecx,
-        r.esp,
-        args,
-        tuning,
-    );
-    Ok(Return::void(eax, 0x20))
+/// `E36DamageOps::Slot1` (0x4f12a0): the impact on a zone.
+pub(crate) fn damage_slot1_at(host: &dyn Host, mem: &mut Mem, sp: u32, handler: u32, args: [u32; 8]) -> u32 {
+    let esp = crate::enter(host, sp);
+    let tuning = damage_tuning(mem);
+    layout::apply_impact(&mut DamageHit { host, mem: mem.clone() }, mem, handler, esp, args, tuning)
 }
 
 /// The calls `E36DamageOps::InitTables` and `Slot4` make to the original signal and vector helpers.
@@ -164,9 +160,9 @@ pub(super) fn damage_level_fractions_at(host: &dyn Host, mem: &mut Mem, damage: 
 
 /// Per-car damage thresholds. The boot's runtime holds the gate (NGP patches it into the immediate at 0x4f13a7). The
 /// impact threshold is NGP's data word 0x1017130c.
-pub(crate) fn damage_tuning(ctx: &Ctx) -> rbr_physics::car_body::damage::DamageTuning {
+pub(crate) fn damage_tuning(mem: &Mem) -> rbr_physics::car_body::damage::DamageTuning {
     rbr_physics::car_body::damage::DamageTuning {
-        engine_gate_limit: ctx.mem.ngp_runtime().expect("an NGP image has the boot's runtime").damage_gate_limit(),
-        emit_impact: crate::ngp::data_f32(ctx, 0x1017_130c),
+        engine_gate_limit: mem.ngp_runtime().expect("an NGP image has the boot's runtime").damage_gate_limit(),
+        emit_impact: rbr_physics::ngp::layout::address::data_f32(mem, 0x1017_130c),
     }
 }

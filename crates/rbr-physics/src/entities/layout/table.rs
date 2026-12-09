@@ -280,6 +280,22 @@ impl Entities {
         out
     }
 
+    /// FNV-1a 64-bit hash over the heads and every entry's address, list words and solid words.
+    pub fn words_hash(&self) -> u64 {
+        let mut h = 0xcbf2_9ce4_8422_2325u64;
+        let mut mix = |w: u32| h = (h ^ u64::from(w)).wrapping_mul(0x0000_0100_0000_01b3);
+        mix(self.state);
+        self.heads.get().into_iter().flatten().for_each(&mut mix);
+        for e in &self.entries {
+            mix(e.at);
+            e.lists.get().into_iter().for_each(&mut mix);
+            if let Some(s) = &e.solid {
+                s.for_each_word(&mut mix);
+            }
+        }
+        h
+    }
+
     /// The id of the entity at `at`.
     pub fn id(&self, at: u32) -> Option<EntityId> {
         self.starts.binary_search(&at).ok().map(|k| EntityId(k as u32))

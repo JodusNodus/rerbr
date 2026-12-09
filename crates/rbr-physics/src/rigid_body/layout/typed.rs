@@ -259,6 +259,18 @@ impl HeldSolid {
         self.dirty.set(false);
     }
 
+    /// Each named word in turn, the solid's then its own (for the typed-state hash).
+    pub fn for_each_word(&self, mut f: impl FnMut(u32)) {
+        let words = self.words.get();
+        for &(from, to) in &RUNS[..RUNS_LEN] {
+            words[from as usize..to as usize].iter().for_each(|&w| f(w));
+        }
+        if let Some(own) = &self.own {
+            let own_words = own.words.get();
+            own.table.runs().flatten().for_each(|k| f(own_words[k]));
+        }
+    }
+
     #[inline]
     fn cells(&self) -> &[Cell<u32>; WORDS] {
         self.words.as_array_of_cells()

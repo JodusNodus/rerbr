@@ -6,7 +6,6 @@ use rbr_recording::CONTROL_BYTES;
 use super::heap::RunGuard;
 use super::image::{app_state, CAR_PTR, LOAD_STATE};
 use super::{Runner, EMIT, EMIT_OFFSET, SIGNALS, STEP_FORWARD};
-use crate::car_body::UPDATE_SEED;
 use crate::{Regs, Return};
 use rbr_physics::fpu::Precision;
 
@@ -15,7 +14,7 @@ use rbr_physics::fpu::Precision;
 /// control input ([`emit`]), then `StepForward(1)`; its calls are host calls from `slot`.
 pub fn step(runner: &Runner, regs: Regs, slot: u32, control: Option<u32>, substeps: u32) -> Return {
     let _run = RunGuard::new(&runner.run_depth);
-    let _ngp = crate::ngp::Scope::new(runner.ngp_base);
+    let _ngp = rbr_physics::ngp::layout::address::Scope::new(runner.ngp_base);
     // The runner steps NGP physics only (production entries need NGP): the load's settle steps
     // run on the game's thread, at D3D's control word `0x7f`; the race's steps run on NGP's thread, at `0x27f`
     // (`notes/ngp.md`, "x87 precision").
@@ -36,7 +35,10 @@ pub(super) fn emit(runner: &Runner, regs: Regs, slot: u32, control: u32) {
     let at = runner.raw.u32(SIGNALS) + EMIT_OFFSET;
     let entry = Regs { ecx: at, esp: slot, ..regs };
     let car = runner.raw.u32(CAR_PTR);
-    runner.with_frame(EMIT, &entry, || runner.host().call(UPDATE_SEED, car, &[control]));
+    let mut mem = runner.raw.clone();
+    runner.with_frame(EMIT, &entry, || {
+        crate::car_body::update_seed_at(runner.host(), &mut mem, 0, car, control);
+    });
 }
 
 /// The car's typed state held in typed storage over a step: lifted unless it is held already ([`Runner::lift_typed`]);
@@ -80,7 +82,7 @@ impl Playback {
     /// The playback of a memory image built by the boot (`rbr-standalone --boot`): `StepForward` entered from
     /// `slot` with `regs`, the control payload written at `control_at`.
     pub fn from_image(mem: Mem, regs: Regs, slot: u32, control_at: u32, keep_going: bool) -> Self {
-        let ngp_base = crate::ngp::base_in(&mem);
+        let ngp_base = rbr_physics::ngp::layout::address::base_in(&mem);
         Playback { runner: Runner { ngp_base, ..Runner::new(mem, keep_going) }, regs, slot, control_at }
     }
 
@@ -124,7 +126,7 @@ impl Playback {
     /// (`rbr_gameplay::fall`). Its `CSigOutsideAssistance` is taken with the next step's ([`Runner::take_outside_assistance`]).
     pub fn assist(&self) {
         let _run = RunGuard::new(&self.runner.run_depth);
-        let _ngp = crate::ngp::Scope::new(self.runner.ngp_base);
+        let _ngp = rbr_physics::ngp::layout::address::Scope::new(self.runner.ngp_base);
         rbr_physics::fpu::set_precision(Precision::Pc53);
         let _typed = HeldTyped::lift(&self.runner);
         let mut mem = self.runner.raw.clone();
@@ -138,7 +140,7 @@ impl Playback {
     /// Only the `Emit` of [`Playback::step`]: the state the next step starts from. On the typed state when it is held across steps.
     pub fn emit(&self, control: &[u8; CONTROL_BYTES]) {
         let _run = RunGuard::new(&self.runner.run_depth);
-        let _ngp = crate::ngp::Scope::new(self.runner.ngp_base);
+        let _ngp = rbr_physics::ngp::layout::address::Scope::new(self.runner.ngp_base);
         self.runner.raw.clone().map(self.control_at, control);
         emit(&self.runner, self.regs, self.slot, self.control_at);
         self.runner.held_changed();

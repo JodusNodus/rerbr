@@ -102,6 +102,11 @@ pub fn frame_bytes(runner: &Runner) -> Vec<u8> {
     crate::runner::frame_bytes(runner.image())
 }
 
+/// The body record's digest (`replay_trace` and `live::realtime`).
+pub fn frame_bytes_digest(runner: &Runner) -> u64 {
+    rbr_recording::realtime::digest(&frame_bytes(runner))
+}
+
 /// The steering record's surface index after the step.
 pub fn surface_index(runner: &Runner) -> u32 {
     let mem = runner.unheld_image();
@@ -146,7 +151,7 @@ pub fn ngp_sound_record(runner: &Runner) -> Vec<u8> {
     use rbr_recording::sound::{self, NgpSound};
     let mem = runner.unheld_image();
     let ngp = Data {
-        base: match crate::ngp::base_in(mem) {
+        base: match rbr_physics::ngp::layout::address::base_in(mem) {
             0 => rbr_physics::ngp::layout::runtime::BASE,
             base => base,
         },

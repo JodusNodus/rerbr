@@ -14,17 +14,15 @@ use rbr_physics::wheel::layout::{
     WheelView,
 };
 
-use crate::{physics_core, rigid_body, Binding, Ctx, Decline, Host, Regs, Return};
+use crate::{physics_core, rigid_body, Ctx, Host};
 
 mod step;
 mod tuning;
 
-use crate::entities::Op;
-use step::finish;
 pub(crate) use step::update_strut;
-pub use step::wheel_step;
 pub(crate) use tuning::{probe_tuning_mem, step_slip};
 
+use crate::entities::Op;
 pub const E43VF5C: u32 = 0x539a90; // CWheel::E43Vf5C: the car's slots 28 and 29, then the clears
 pub const E43VF58: u32 = 0x539a20; // CWheel::E43Vf58 (Hook): the wheel's slot 96, in its profiler scope
 pub const UNK9660: u32 = 0x539660; // CWheel::Unk9660: the phase pick of this+0x5ac, written to the caller's p
@@ -38,32 +36,34 @@ pub const E43VF6C: u32 = 0x539eb0; // CWheel::E43Vf6C (vtable slot 27): a tail c
 pub const M3A9E0: u32 = 0x53a9e0; // E51Wheel::M3A9E0: the turn axis
 pub const M3AEF0: u32 = 0x53aef0; // E51Wheel::M3AEF0: the walk and its gain
 pub const M3B880: u32 = 0x53b880; // E51Wheel::M3B880: the strut's travel clamp, the end of Vf28
-const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
-    crate::bind("wheel", addr, name, run)
-}
 
-pub static BINDINGS: [Binding; 7] = [
-    bind(E43VF5C, "CWheel::E43Vf5C", forward_to_car_and_clear),
-    bind(E43VF58, "CWheel::E43Vf58", hook),
-    bind(M3B5B0, "E51Wheel::M3B5B0", embedded_dispatch),
-    bind(M3DD30, "E51Wheel::M3DD30", wheel_step),
-    bind(VF28, "CWheel::Vf28", finish),
-    bind(E43VF20, "CWheel::E43Vf20", clear_and_forward),
-    bind(E43VF6C, "CWheel::E43Vf6C", forward_vf6c),
-];
+/// Dispatch a wheel vtable call directly when `target` is one of the seven wheel methods (`E43Vf20`, `Vf28`, `E43Vf58`,
+/// `E43Vf5C`, `E43Vf6C`, `M3B5B0`, `M3DD30`), returning `Some(eax)`. Returns `None` for any other target.
+pub(crate) fn dispatch(host: &dyn Host, mem: &mut Mem, sp: u32, target: u32, wheel: u32, args: &[u32]) -> Option<u32> {
+    match target {
+        E43VF5C => Some(forward_to_car_and_clear_at(host, mem, wheel)),
+        E43VF58 => Some(hook_at(host, mem, sp, wheel, args[0])),
+        M3B5B0 => Some(refresh_solid_at(host, mem, wheel)),
+        M3DD30 => {
+            step::wheel_step_at(host, mem, sp, wheel, f32::from_bits(args[0]));
+            Some(0)
+        }
+        VF28 => Some(step::finish_at(host, mem, sp, wheel)),
+        E43VF20 => {
+            clear_and_forward_at(host, mem, wheel, args[0]);
+            Some(0)
+        }
+        E43VF6C => {
+            forward_vf6c_at(host, mem, wheel, f32::from_bits(args[0]));
+            Some(0)
+        }
+        _ => None,
+    }
+}
 
 /// Runs `run` on the wheel's store: the step's wheels in typed storage while the host holds them ([`Host::typed`]),
 /// any other wheel, and every wheel per call, on the image (`layout::WheelView`); the car's own state, the
 /// definitions and the solids likewise.
-pub(crate) fn on_wheels<T>(ctx: &mut Ctx, run: impl FnOnce(&mut WheelView) -> T) -> T {
-    let host = ctx.host;
-    let t = host.typed();
-    let view = WheelView::new(&mut ctx.mem, Some(&t.car.wheels)).with_car(Some(&t.car.own)).with_defs(Some(&t.defs));
-    run(&mut view.with_entities(Some(&t.entities)))
-}
-
-/// Runs `run` on the same store [`on_wheels`] builds, from `host` and `mem`: what a direct call of a wheel port
-/// runs on (no binding entered, counted with [`Host::ran_direct`] by the caller).
 pub(crate) fn on_wheel_store<T>(host: &dyn Host, mem: &mut Mem, run: impl FnOnce(&mut WheelView) -> T) -> T {
     let t = host.typed();
     let mut view = WheelView::new(mem, Some(&t.car.wheels))
@@ -73,18 +73,21 @@ pub(crate) fn on_wheel_store<T>(host: &dyn Host, mem: &mut Mem, run: impl FnOnce
     run(&mut view)
 }
 
-/// Whether the host holds the wheel at `this` over a step ([`Host::typed`]).
-pub(crate) fn holds_wheel(host: &dyn Host, this: u32) -> bool {
-    host.typed().car.wheels.held(this).is_some()
-}
-
-/// `host.call_at(sp, target, ecx, args)` from the held wheel `wheel`'s code when `target` is one of the wheel's
-/// bindings: run in place ([`Host::call_in_place`]), else through the host. Its callers read none of the call's words
-/// after it (residue audit, notes/physics.md "Store seam").
-pub(crate) fn call_wheel(host: &dyn Host, wheel: u32, sp: u32, target: u32, ecx: u32, args: &[u32]) -> crate::Called {
-    let ours = BINDINGS.iter().any(|b| b.addr == target);
-    let direct = if ours && holds_wheel(host, wheel) { host.call_in_place(sp, target, ecx, args) } else { None };
-    direct.unwrap_or_else(|| host.call_at(sp, target, ecx, args))
+/// `host.call_at(sp, target, ecx, args)` with car and wheel targets dispatched directly.
+pub(crate) fn call_wheel(host: &dyn Host, _wheel: u32, sp: u32, target: u32, ecx: u32, args: &[u32]) -> crate::Called {
+    let mut mem = None;
+    host.with_image(&mut |m| {
+        mem = Some(m.clone());
+        None
+    });
+    if let Some(mut mem) = mem {
+        if let Some(eax) = dispatch(host, &mut mem, sp, target, ecx, args)
+            .or_else(|| crate::car_body::dispatch(host, &mut mem, sp, target, ecx, args))
+        {
+            return crate::Called { eax, st0: f64::NAN };
+        }
+    }
+    host.call_at(sp, target, ecx, args)
 }
 
 /// The field `slot` of the wheel at `this` as a step leaves it at this point: the typed storage's while the host holds
@@ -147,12 +150,13 @@ impl CarSlotCalls for Calls<'_> {
     }
 }
 
-/// thiscall `()`: the car's slots 28 and 29 with `this+0x9f0` and `this+0xa00`, then the two blocks cleared (name
-/// ours). The second `E09Vec4::Clear` leaves eax at its `this` argument, `this+0xa00`.
-fn forward_to_car_and_clear(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = Calls { mem: ctx.mem.clone(), host: ctx.host };
-    layout::forward_to_car_and_clear(&mut calls, &mut ctx.mem, r.ecx);
-    Ok(Return::void(r.ecx.wrapping_add(0xA00), 0))
+/// `CWheel::E43Vf5C` (0x539a90): the car's slots 28 and 29 with `this+0x9f0` and `this+0xa00`, then the two blocks
+/// cleared; returns `this+0xa00`.
+fn forward_to_car_and_clear_at(host: &dyn Host, mem: &mut Mem, wheel: u32) -> u32 {
+    host.ran_direct();
+    let mut calls = Calls { mem: mem.clone(), host };
+    layout::forward_to_car_and_clear(&mut calls, mem, wheel);
+    wheel.wrapping_add(0xA00)
 }
 
 /// The three host calls `CopyCF30` makes (thiscall; the objects are the strut, the scratch and the CDef's base).
@@ -244,24 +248,21 @@ impl EmbeddedCalls for Dispatch<'_, '_> {
     }
 }
 
-/// `M3B5B0` (thiscall, no stack words, plain `ret`), `layout::refresh_solid` (name ours). The tail's target is checked
-/// before anything runs, so a different target declines with no side effect.
-fn embedded_dispatch(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let state = r.ecx + layout::STATE;
-    if ctx.mem.u32(ctx.mem.u32(state) + 0x44) != rigid_body::VF17X {
-        return Err(Decline::Unsupported("the wheel state's slot 17 is not Vf17x"));
-    }
-    let mut calls = Dispatch { ctx };
-    let eax = layout::refresh_solid(&mut calls, r.ecx)
-        .map_err(|HostUnavailable| Decline::Unsupported("a rigid-body port is unavailable"))?;
-    Ok(Return::void(eax, 0))
+/// `M3B5B0` (0x53b5b0): `CSolid::Vf40` on `wheel`, then `Vf17x` on the wheel state at `+STATE`.
+pub(super) fn refresh_solid_at(host: &dyn Host, mem: &mut Mem, wheel: u32) -> u32 {
+    host.ran_direct();
+    let state = wheel + layout::STATE;
+    assert_eq!(mem.u32(mem.u32(state) + 0x44), rigid_body::VF17X, "the wheel state's slot 17 is not Vf17x");
+    let mut ctx = Ctx { mem: mem.clone(), host };
+    let mut calls = Dispatch { ctx: &mut ctx };
+    layout::refresh_solid(&mut calls, wheel).expect("a rigid-body port is unavailable")
 }
 
-/// thiscall `(p)`, `ret 4`: `CWheel::E43Vf20` (vtable slot 8), `layout::clear_and_forward` (name ours).
-fn clear_and_forward(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = Slots { mem: ctx.mem.clone(), host: ctx.host };
-    on_wheels(ctx, |m| layout::clear_and_forward(&mut calls, m, r.ecx, r.stack[0]));
-    Ok(Return::void(0, 4))
+/// `CWheel::E43Vf20` (0x539090, vtable slot 8): clears two velocities, `Vf40`, then `CSolid::E43Vf20`.
+fn clear_and_forward_at(host: &dyn Host, mem: &mut Mem, wheel: u32, p: u32) {
+    host.ran_direct();
+    let mut calls = Slots { mem: mem.clone(), host };
+    on_wheel_store(host, mem, |m| layout::clear_and_forward(&mut calls, m, wheel, p));
 }
 
 /// The calls `E43Vf20` makes outside the wheel: its `Vf40` (the vtable's slot 16 at +0x40, no stack word) and
@@ -274,6 +275,11 @@ struct Slots<'a> {
 impl SlotCalls for Slots<'_> {
     fn refresh_solid(&mut self, wheel: u32) {
         let target = self.mem.u32(self.mem.u32(wheel) + 0x40);
+        if target == M3B5B0 {
+            let mut mem = self.mem.clone();
+            refresh_solid_at(self.host, &mut mem, wheel);
+            return;
+        }
         call_wheel(self.host, wheel, 0, target, wheel, &[]);
     }
 
@@ -286,34 +292,40 @@ impl SlotCalls for Slots<'_> {
 const HOOK_SAMPLE: u32 = 0x165f268;
 const HOOK_NAME: u32 = 0x742a54;
 
-/// thiscall `(p)`, `ret 4`: `CWheel::E43Vf58` (Hook, 0x539a20, vtable slot 22): `layout::hook` in its profiler scope
-/// (name ours). The channel is in the frame at -0x14, and `ProfExit`'s counter word at -0x24 (its entry is at -0x1c).
-fn hook(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let eax = physics_core::scope(ctx, r.esp - 0x14, HOOK_SAMPLE, HOOK_NAME, r.esp - 0x24, |ctx| {
-        let mut calls = Slot96 { mem: ctx.mem.clone(), host: ctx.host };
-        layout::hook(&mut calls, r.ecx, r.stack[0]);
-    });
-    Ok(Return::void(eax, 4))
+/// `CWheel::E43Vf58` (Hook, 0x539a20, vtable slot 22): `layout::hook` in its profiler scope.
+pub(crate) fn hook_at(host: &dyn Host, mem: &mut Mem, sp: u32, wheel: u32, p: u32) -> u32 {
+    let esp = crate::enter(host, sp);
+    let mut ctx = Ctx { mem: mem.clone(), host };
+    physics_core::scope(&mut ctx, esp - 0x14, HOOK_SAMPLE, HOOK_NAME, esp - 0x24, |ctx| {
+        let mut calls = Slot96 { mem: ctx.mem.clone(), host: ctx.host, esp };
+        layout::hook(&mut calls, wheel, p);
+    })
 }
 
 /// The call `Hook` makes on the wheel: its vtable slot 96 (0x180), the step (`M3DD30`).
 struct Slot96<'a> {
     mem: Mem,
     host: &'a dyn Host,
+    esp: u32,
 }
 
 impl HookCalls for Slot96<'_> {
     fn step(&mut self, wheel: u32, p: u32) {
         let target = self.mem.u32(self.mem.u32(wheel) + 0x180);
+        if target == M3DD30 {
+            let mut mem = self.mem.clone();
+            step::wheel_step_at(self.host, &mut mem, (self.esp - 0x1000) & !0xf, wheel, f32::from_bits(p));
+            return;
+        }
         call_wheel(self.host, wheel, 0, target, wheel, &[p]);
     }
 }
 
-/// thiscall `(dt)`, `ret 4`: `CWheel::E43Vf6C`, `layout::forward_integrate` (name ours).
-fn forward_vf6c(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut solid = Solid { host: ctx.host, mem: ctx.mem.clone() };
-    layout::forward_integrate(&mut solid, r.ecx, f32::from_bits(r.stack[0]));
-    Ok(Return::void(0, 4))
+/// `CWheel::E43Vf6C` (0x539eb0): forwards `dt` to `CSolid::E43Vf6C`.
+fn forward_vf6c_at(host: &dyn Host, mem: &mut Mem, wheel: u32, dt: f32) {
+    host.ran_direct();
+    let mut solid = Solid { host, mem: mem.clone() };
+    layout::forward_integrate(&mut solid, wheel, dt);
 }
 
 /// The tail call of `E43Vf6C`: `CSolid::E43Vf6C` (void) on the wheel. Its eax is not kept.

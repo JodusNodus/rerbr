@@ -111,6 +111,14 @@ impl ContactHost for ContactCalls<'_> {
         let target = layout::vtable_target(&self.mem, hook, SLOT_SAMPLE_HOOK);
         let args =
             [h.first, h.second, h.id, h.length.to_bits(), h.reach.to_bits(), self.e + 0x40, self.frame + 0x40, offset];
+        if target == 0x4ec140 {
+            crate::car_body::damage_impact_scale_at(self.host, &mut self.mem, self.frame - 0x24, hook, args);
+            return Ok(());
+        }
+        if target == 0x4f12a0 {
+            crate::car_body::damage_slot1_at(self.host, &mut self.mem, self.frame - 0x24, hook, args);
+            return Ok(());
+        }
         self.host.call_at(self.frame - 0x24, target, hook, &args);
         Ok(())
     }

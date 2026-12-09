@@ -241,6 +241,7 @@ pub fn run(
     };
     let mut telemetry_out = hooks.telemetry_out.map(crate::live::telemetry::Capture::create).transpose()?;
     let mut image_hash = image_hash::ImageHash::from_env(crate::boot::STACK)?;
+    let mut typed_hash = image_hash::TypedHash::from_env()?;
     let mut steer_log =
         hooks.steer_breakdown.map(|p| steer::SteerLog::create(p, image_dt.unwrap_or(DT))).transpose()?;
     playback.runner.keep_steer_torques = steer_log.is_some();
@@ -380,7 +381,7 @@ pub fn run(
         let extra = hooks.extra_payloads.and_then(|e| e.get(&frame.pre)).map_or(&[][..], Vec::as_slice);
         let mut exact = Exact { runner: &mut physics, words: hooks.recorded_payload.then_some(words), extra };
         if let Some(clock) = hooks.wall_clock {
-            rbr_step::ngp::set_wall_clock(clock.get(&frame.pre).copied());
+            rbr_physics::ngp::layout::address::set_wall_clock(clock.get(&frame.pre).copied());
         }
         let events =
             match panic::catch_unwind(AssertUnwindSafe(|| game.frame_with(now, input, &mut exact, &mut school))) {
@@ -425,6 +426,9 @@ pub fn run(
         let control = events.substeps.iter().find_map(|s| s.control);
         if let Some(word) = control.and_then(|c| c.first_difference(expected)) {
             out.control_diff.get_or_insert((frame.pre, word));
+        }
+        if let Some(hash) = &mut typed_hash {
+            hash.step(&playback.runner)?;
         }
         let mem = playback.runner.image();
         if let Some(hash) = &mut image_hash {
@@ -511,6 +515,9 @@ pub fn run(
         trace.finish()?;
     }
     if let Some(hash) = image_hash {
+        hash.finish()?;
+    }
+    if let Some(hash) = typed_hash {
         hash.finish()?;
     }
     if let Some(telemetry) = telemetry_out {

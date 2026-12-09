@@ -14,14 +14,16 @@ use rbr_physics::tyre::layout::{self as tyre_layout, entries, StepArgs, StepOut,
 use rbr_physics::tyre::tyres::TyreId;
 use rbr_physics::wheel::layout::{self, BlendCalls, CarXform, StrutCalls, WheelTuning};
 use rbr_physics::wheel::layout::{
-    BLEND_OPS, HUB_POSITION, LAST_TAG_1, LAST_TAG_2, LAST_WEIGHT, NEG_KNUCKLE_Z, TYRE_SCRATCH, WHEEL_INDEX, WORLD_AXLE,
+    BLEND_OPS, HUB_POSITION, LAST_TAG_1, LAST_TAG_2, LAST_WEIGHT, NEG_KNUCKLE_Z, TYRE_SCRATCH, WHEEL_INDEX,
 };
 
-use super::{call_wheel, on_wheel_store, on_wheels, set_dirty_held, Init, Libm, Walk, SCRATCH_BELOW_ESP};
+use super::{
+    call_wheel, on_wheel_store, refresh_solid_at, set_dirty_held, Init, Libm, Walk, M3B5B0, SCRATCH_BELOW_ESP,
+};
 use crate::car_body::on_held_car;
 use crate::entities::Op;
 use crate::events::{self, Event};
-use crate::{Ctx, Decline, Host, Regs, Return};
+use crate::Host;
 use rbr_physics::spring_damper::car as struts;
 use rbr_physics::tyre::layout::car as tyres;
 
@@ -59,6 +61,10 @@ impl layout::RefreshCalls for Refresh<'_> {
 
     fn refresh_solid(&mut self, wheel: u32) -> u32 {
         let target = self.mem.u32(self.mem.u32(wheel) + 0x40);
+        if target == M3B5B0 {
+            let mut mem = self.mem.clone();
+            return refresh_solid_at(self.host, &mut mem, wheel);
+        }
         call_wheel(self.host, wheel, 0, target, wheel, &[]).eax
     }
 }
@@ -217,15 +223,16 @@ impl layout::GroundCalls for Ground<'_> {
     }
 }
 
-pub fn wheel_step(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
+/// `E51Wheel::M3DD30` (0x53dd30): the wheel step entered at `sp`.
+pub(super) fn wheel_step_at(host: &dyn Host, mem: &mut Mem, sp: u32, wheel: u32, dt: f32) {
+    let esp = crate::enter(host, sp);
     // The body's frame: `push ebp; mov ebp, esp; and esp, -0x10; sub esp, 0x284; push ebx, esi, edi` (0x290 bytes below the
     // aligned `ebp`, which is the entry's `esp - 4`): the scratch of the callees that run by address.
-    let frame = ((r.esp - 4) & !0xF) - 0x290;
-    let dt = f32::from_bits(r.stack[0]);
-    let mut calls = Step { mem: ctx.mem.clone(), host: ctx.host, scratch: frame };
-    let slip = super::step_slip(ctx);
-    on_wheels(ctx, |m| layout::wheel_step(m, &mut calls, r.ecx, dt, slip));
-    Ok(Return::void(0, 4))
+    let frame = ((esp - 4) & !0xF) - 0x290;
+    let host_frame = crate::car_body::Frame::new(host, esp);
+    let mut calls = Step { mem: mem.clone(), host: &host_frame, scratch: frame };
+    let slip = super::step_slip(mem);
+    on_wheel_store(&host_frame, mem, |m| layout::wheel_step(m, &mut calls, wheel, dt, slip));
 }
 
 /// Whether a call into the held tyre or strut runs direct (`held`), counted as a run ([`Host::ran_direct`]): the
@@ -265,9 +272,10 @@ impl Step<'_> {
     /// as a run.
     fn on_drive<T>(&mut self, car: u32, run: impl FnOnce(&mut DriveView) -> T) -> T {
         let drive = car_layout::drive_at(car);
-        assert!(crate::engine_driveline::is_held(self.host, drive), "{HELD}");
+        let typed = self.host.typed();
+        assert!(rbr_physics::engine_driveline::layout::car::is_held(&typed, drive), "{HELD}");
         self.host.ran_direct();
-        crate::engine_driveline::on_drive_in(self.host, &mut self.mem, drive, run)
+        rbr_physics::engine_driveline::layout::car::on_drive(&typed, &mut self.mem, drive, run)
     }
 }
 
@@ -411,21 +419,22 @@ impl layout::StepCalls for Step<'_> {
     }
 
     fn init_sub_block(&mut self) {
-        crate::car_body::init_sub_block(self.host, &mut self.mem, self.scratch + 0x280);
+        // The tyre-particle tags block starts zeroed in the particle payload built below; keep the accounting.
+        self.host.ran_direct();
     }
 
     fn point_velocity(&mut self, body: u32, point: Vec4) -> Vec3 {
         let f = self.scratch;
         point.store(&mut self.mem, f + 0x130);
         crate::rigid_body::step76_at(self.host, &mut self.mem, body, f + 0x130, f + 0x1D0);
-        Vec3 { x: self.mem.f32(f + 0x1D0), y: self.mem.f32(f + 0x1D4), z: self.mem.f32(f + 0x1D8) }
+        Vec3::load(&self.mem, f + 0x1D0)
     }
 
     // NGP's strut step (0x10059f70) on the held strut.
     fn spring_step(&mut self, strut: u32, input: StepInput) -> StepOutput {
         let typed = self.host.typed();
         assert!(struts::holds(&typed, strut), "{HELD}");
-        let ngp = crate::ngp::strut_words(&self.mem);
+        let ngp = rbr_physics::ngp::layout::address::strut_words(&self.mem);
         let forces =
             struts::ngp_step(&typed, &mut self.mem, strut, input, ngp).expect("NGP's settings and game object");
         self.host.ran_direct();
@@ -442,74 +451,44 @@ impl layout::StepCalls for Step<'_> {
 
     // NGP's relaxation, as the binding runs it, with NGP's thermal words.
     fn relax_count(&mut self, scratch: u32, x: f32) {
-        let ngp = tyres::thermal(&self.host.typed(), &self.mem, scratch, crate::ngp::tyre_words(&self.mem));
+        let ngp = tyres::thermal(
+            &self.host.typed(),
+            &self.mem,
+            scratch,
+            rbr_physics::ngp::layout::address::tyre_words(&self.mem),
+        );
         self.on_tyre(scratch, |t, id| entries::relax_and_count(t, id, x, &ngp))
     }
 
-    // NGP's wrapper (0x1005b660) as its binding runs it, on the held tyre (its term kept, `Host::tyre_stepped`). It
-    // takes its arguments and leaves its outputs in the frame; the block stays there (`+0x1E0`) for the particle
-    // emit, which reads it.
+    // NGP's wrapper (0x1005b660) on the held tyre: takes typed `StepArgs` directly, stores any output block into the
+    // particle payload buffer (`f + 0x1E0`) for `emit_tyre_particles`, and returns `StepOut`.
     fn tyre_step(&mut self, scratch: u32, args: StepArgs) -> StepOut {
         let f = self.scratch;
         let this = scratch.wrapping_sub(TYRE_SCRATCH);
-        // The force out and the block's tail start at zero, and so does the sticking load, which the tyre step
-        // leaves unwritten on its no-contact path.
-        Vec4::default().store(&mut self.mem, f + 0x1B0);
-        Vec4::default().store(&mut self.mem, f + 0x1F0);
-        Vec4::default().store(&mut self.mem, f + 0x200);
-        self.mem.set_f32(f + 0x2C, 0.0);
-        args.normal.store(&mut self.mem, f + 0x140);
-        args.velocity.store(&mut self.mem, f + 0x180);
-        args.contact_point.store(&mut self.mem, f + 0x130);
-        args.torque_in.store(&mut self.mem, f + 0x1A0);
-        let stack = [
-            args.spin.to_bits(),
-            args.dt.to_bits(),
-            args.hub_height.to_bits(),
-            args.slip_area_scale.to_bits(),
-            this + BLEND_OPS,
-            this + LAST_TAG_1,
-            f + 0x140,
-            f + 0x80,
-            this + WORLD_AXLE,
-            f + 0x180,
-            f + 0x130,
-            f + 0x1B0,
-            f + 0x1A0,
-            f + 0x20,
-            f + 0x2C,
-            f + 0x1E0,
-        ];
         assert!(tyres::holds(&self.host.typed(), scratch), "{HELD}");
-        ngp_tyre_step(self.host, &mut self.mem, scratch, &stack);
+        let out = ngp_tyre_step_typed(self.host, &mut self.mem, scratch, this + BLEND_OPS, &args);
         self.host.ran_direct();
         self.host.tyre_stepped(scratch, args.dt);
-        StepOut {
-            force: Vec4::load(&self.mem, f + 0x1B0),
-            torque: Vec4::load(&self.mem, f + 0x1A0),
-            reaction_torque: self.mem.f32(f + 0x20),
-            sticking_load: Some(self.mem.f32(f + 0x2C)),
-            block: None,
+        // Seed the particle payload buffer's output block (the tail starts zeroed on the no-contact path).
+        let payload = f + 0x1E0;
+        Vec4::default().store(&mut self.mem, payload + 0x10);
+        Vec4::default().store(&mut self.mem, payload + 0x20);
+        if let Some(block) = &out.block {
+            tyre_layout::store_output_block(&mut self.mem, payload, block);
         }
+        StepOut { sticking_load: Some(out.sticking_load.unwrap_or(0.0)), block: None, ..out }
     }
 
     fn carcass_edges(&mut self, this: u32, hub: Vec4) {
         self.host.ran_direct();
-        let f = self.scratch;
-        hub.store(&mut self.mem, f + 0x80);
         let (mem, host) = (&mut self.mem, self.host);
-        on_wheel_store(host, mem, |m| {
-            layout::carcass_edges(m, this, this + WORLD_AXLE, f + 0x80, f + 0x190, f + 0x170)
-        });
+        on_wheel_store(host, mem, |m| layout::carcass_edges_typed(m, this, hub));
     }
 
     fn edge_forces(&mut self, this: u32, force: Vec4) -> Vec4 {
         self.host.ran_direct();
-        let f = self.scratch;
-        force.store(&mut self.mem, f + 0x1B0);
         let (mem, host) = (&mut self.mem, self.host);
-        on_wheel_store(host, mem, |m| layout::edge_forces(m, this, f + 0x1B0));
-        Vec4::load(&self.mem, f + 0x1B0)
+        on_wheel_store(host, mem, |m| layout::edge_forces_typed(m, this, force))
     }
 
     fn deform_top_mount(&mut self, this: u32) {
@@ -527,33 +506,31 @@ impl layout::StepCalls for Step<'_> {
 
     fn spin_cross(&mut self, this: u32) -> Vec3 {
         self.host.ran_direct();
-        let f = self.scratch;
-        let mut walk = Walk { mem: self.mem.clone(), host: self.host, scratch: f - 0x800 };
+        let mut walk = Walk { mem: self.mem.clone(), host: self.host, scratch: self.scratch - 0x800 };
         let (mem, host) = (&mut self.mem, self.host);
-        on_wheel_store(host, mem, |m| layout::spin_cross(&mut walk, m, this, f + 0xF0));
-        Vec3 { x: self.mem.f32(f + 0xF0), y: self.mem.f32(f + 0xF4), z: self.mem.f32(f + 0xF8) }
+        on_wheel_store(host, mem, |m| layout::spin_cross_typed(&mut walk, m, this))
     }
 
     fn emit_tyre_particles(&mut self, this: u32, normal: Vec4, _multi_tire: u32) {
         // The tyre-particle payload as a typed event. An empty emit leaves nothing a later read sees: counted only.
-        let f = self.scratch;
-        normal.store(&mut self.mem, f + 0x220);
-        self.mem.set_u32(f + 0x1E0, self.mem.u32(this + WHEEL_INDEX));
-        self.mem.set_u32(f + 0x280, self.mem.u32(this + LAST_TAG_1));
-        self.mem.set_u32(f + 0x284, self.mem.u32(this + LAST_TAG_2));
-        self.mem.set_u32(f + 0x288, self.mem.u32(this + LAST_WEIGHT));
+        let payload = self.scratch + 0x1E0;
+        normal.store(&mut self.mem, payload + 0x40);
+        self.mem.set_u32(payload, self.mem.u32(this + WHEEL_INDEX));
+        self.mem.set_u32(payload + 0xA0, self.mem.u32(this + LAST_TAG_1));
+        self.mem.set_u32(payload + 0xA4, self.mem.u32(this + LAST_TAG_2));
+        self.mem.set_u32(payload + 0xA8, self.mem.u32(this + LAST_WEIGHT));
         self.host.ran_direct();
-        self.host.event(Event::TyreParticles(events::payload(&self.mem, f + 0x1E0)));
+        self.host.event(Event::TyreParticles(events::payload(&self.mem, payload)));
     }
 }
 
 /// `CWheel::Vf28` (0x53f230, thiscall, plain `ret`): `layout::finish`, with the frame of the body (`push ebp; mov ebp,
-/// esp; and esp, -0x10; sub esp, 0x94; push ebx, esi, edi`: 0xa0 bytes below the aligned `ebp`) (name ours).
-pub(super) fn finish(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let frame = ((r.esp - 4) & !0xF) - 0xA0;
-    let mut calls = Finish { host: ctx.host, mem: ctx.mem.clone() };
-    let eax = layout::finish(&mut ctx.mem, &mut calls, r.ecx, frame);
-    Ok(Return::void(eax, 0))
+/// esp; and esp, -0x10; sub esp, 0x94; push ebx, esi, edi`: 0xa0 bytes below the aligned `ebp`).
+pub(super) fn finish_at(host: &dyn Host, mem: &mut Mem, sp: u32, wheel: u32) -> u32 {
+    let esp = crate::enter(host, sp);
+    let frame = ((esp - 4) & !0xF) - 0xA0;
+    let mut calls = Finish { host, mem: mem.clone() };
+    layout::finish(mem, &mut calls, wheel, frame)
 }
 
 /// The original callees `Vf28` makes (`sp` is the original's entry for the calls still run by address).
@@ -662,21 +639,23 @@ pub(crate) fn update_strut(host: &dyn Host, mem: &mut Mem, wheel: u32) {
     super::on_wheel_store(host, mem, |m| layout::update_strut(&mut calls, &mut libm, m, wheel));
 }
 
-/// NGP's tyre step (0x1005b660) on the held tyre whose scratch is at `scratch`, with the wrapper's sixteen stack
-/// words, and the experimental tyre model when one is set (it also reads the wheel's surface classes).
-fn ngp_tyre_step(host: &dyn Host, mem: &mut Mem, scratch: u32, stack: &[u32]) {
+/// NGP's tyre step (0x1005b660) on the held tyre whose scratch is at `scratch`, taking its typed [`StepArgs`] directly.
+fn ngp_tyre_step_typed(host: &dyn Host, mem: &mut Mem, scratch: u32, patch: u32, args: &StepArgs) -> StepOut {
     let typed = host.typed();
-    let ngp = crate::ngp::tyre_words(mem);
+    let ngp = rbr_physics::ngp::layout::address::tyre_words(mem);
     assert!(ngp.settings != 0, "NGP's tyre step before NGP made its settings");
     let step = |mem: &mut Mem| {
+        // Reload material after `ngp_step_typed` applied NGP's speed factor to the patch's three loads.
+        let args = StepArgs { material: tyre_layout::load_material(mem, patch), ..*args };
         let thermal = tyres::thermal(&typed, mem, scratch, ngp);
         match host.models().filter(|m| m.tyre_is_set()) {
             Some(m) => {
                 let surface = layout::surface_classes(mem, scratch);
-                m.with_tyre(scratch, surface, |model| tyres::step(&typed, mem, scratch, stack, &thermal, model))
+                m.with_tyre(scratch, surface, |model| tyres::step_typed(&typed, mem, scratch, &args, &thermal, model))
             }
-            None => tyres::step(&typed, mem, scratch, stack, &thermal, None),
+            None => tyres::step_typed(&typed, mem, scratch, &args, &thermal, None),
         }
     };
-    tyres::ngp_step(&typed, mem, scratch, stack, ngp.settings, step).expect("NGP's tyre step inside the tyre's frame");
+    tyres::ngp_step_typed(&typed, mem, scratch, patch, ngp.settings, step)
+        .expect("NGP's tyre step inside the tyre's frame")
 }

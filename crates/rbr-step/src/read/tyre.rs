@@ -148,6 +148,13 @@ pub fn damper_payloads(runner: &Runner) -> ([[u32; DAMPER_WORDS]; 4], [f32; 4]) 
     damper_frame(runner, &runner.take_damper_signals())
 }
 
+/// Each wheel's current damper peak velocity (m/s), for checking the frame reset without touching the image.
+pub fn damper_peaks(runner: &Runner) -> [f32; 4] {
+    state(runner, |s| {
+        s.wheels().map(|wheel| if wheel == 0 { 0.0 } else { s.strut(wheel).controller.signal.peak_velocity })
+    })
+}
+
 /// Each wheel's tyre scratch, for the replay trace's wheel columns.
 pub fn replay_scratches(runner: &Runner) -> [rbr_physics::tyre::layout::Scratch; 4] {
     state(runner, |s| s.wheels().map(|wheel| s.tyre(wheel).scratch))
