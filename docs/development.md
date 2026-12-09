@@ -150,7 +150,7 @@ physics lives: [physics-map.md](physics-map.md).
   or copies a payload at an existing host sink, without writing to it.
 - One module or crate per system. Shared files (`renderer.rs`, `viewer.rs`, both `live.rs`, `lib.rs`, `Cargo.toml`,
   the README tables) get small hooks only.
-- Each ReRBR physics profile (`experimental`, `experimental-engine`, `ngp-brush`) has a version in
+- Each ReRBR physics profile (`experimental`, `experimental-engine`, `ngp-brush`, `experimental-path`, `ngp-path`, and their `-full` variants) has a version in
   `crates/rbr-recording/src/physics.rs`; times, ghosts and the stage records and personal bests (a folder of
   `SavedGames` each, `SaveDir::physics`) are kept per `profile@version`. A change that moves the car
   differently under a profile raises its version. `each_rerbr_profile_s_version_is_pinned_to_its_drive` (x86_64 only)

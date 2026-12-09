@@ -8,6 +8,7 @@ use std::cell::{Cell, RefCell};
 use crate::tyre::model::{ForceInput, Model as Forces, TyreModel};
 
 use crate::step::car_body::aero_model;
+use crate::wheel::layout::ForcePath;
 
 /// The set of things "ours" can replace: one value per run, each system in its own cell (the tyre model's borrow
 /// below nests host calls, so one cell around the whole struct could double-borrow).
@@ -16,6 +17,7 @@ pub struct Models {
     tyre: RefCell<Option<Box<dyn TyreModel>>>,
     aero: Cell<aero_model::Model>,
     drive_loss: Cell<Option<u32>>,
+    force_path: Cell<ForcePath>,
 }
 
 // The live run moves the runner to its thread (`rbr_standalone::physics::on_big_stack`): `Models` goes with it.
@@ -29,6 +31,7 @@ impl Default for Models {
             tyre: RefCell::new(None),
             aero: Cell::new(aero_model::NGP),
             drive_loss: Cell::new(None),
+            force_path: Cell::new(ForcePath::Strut),
         }
     }
 }
@@ -99,6 +102,17 @@ impl Models {
     /// The aero model set, if any effect is.
     pub(crate) fn aero(&self) -> Option<aero_model::Model> {
         Some(self.aero.get()).filter(|m| *m != aero_model::NGP)
+    }
+
+    /// The strut's force path from now on (`wheel::layout::wheel_step`): NGP's, the hub's own, or the hub's own with the
+    /// pack's wheel rate kept. A snapshot restore leaves it alone.
+    pub fn set_force_path(&self, path: ForcePath) {
+        self.force_path.set(path);
+    }
+
+    /// The strut's force path.
+    pub fn force_path(&self) -> ForcePath {
+        self.force_path.get()
     }
 
     /// The four-wheel-drive cars' drivetrain loss of the run from now on, percent (`None`: the car file's).
