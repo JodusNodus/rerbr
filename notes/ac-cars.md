@@ -190,3 +190,23 @@ hulls, helpers, cameras, crew and settings. Not done (phase 2): cockpit, driver,
 - Checked 2026-12-09 (viewer chase and `--flyby` shots at Wythop, `/tmp/acm`): the R2 and the Yaris Rally1 draw with paint and
   decals right way round, glass, wheels in the arches, no inside-out faces, 0 missing textures and 0 bad triangles. Seen: the
   template's crew sits in the cabin (no interior yet); the Yaris's wheels carry 25000 triangles each (written three times, one per class).
+
+## Adding to the launcher (`add.rs`, `rbr-ac-cars add CAR [--skin NAME] [--cars DIR]`, `list-addable [AC_ROOT]`)
+
+One command makes an AC car a car of its own in the launcher's added cars (`<player folder>/cars`, as DiRT's `add-car`;
+`--cars` picks another folder, `CAR` is a folder or a name under `$AC_ROOT/content/cars`). Written there:
+- `rsfdata/cars/<ui name> (Assetto Corsa)/`: the donor-free pack (`convert_synth`, peers = RSF's packs and the added
+  cars' own, those of ours left out). Name: `ui/ui_car.json`'s `name`, else the folder's. A car without peers for its
+  drive layout and gear count fails before anything is written, with `nearest`'s message.
+- `Cars/AC_<folder>/`: `model::convert` on the template. Template rule: of the added cars (`cars.ini`, ours `AC_*` and
+  `DiRT_*` excluded) whose model has `<name>.sgc`, `.ini` and `_settings.ini` (exact case: a download with `5GTT_settings.ini`
+  beside `5gtt.sgc` fails the writer on a case-sensitive file system), the one with the AC car's drive layout (`FWD`,
+  `RWD`, `4WD`/`AWD`) and the nearest wheelbase (left and rear left wheel centres of the `.sgc`), then the first by name;
+  any layout if none has it. The template supplies hulls, cameras, crew and the bank.
+- the section `[<pack>]`: the template's (group, drive, year, revision, bank) with `name`, a new `id` (highest + 1; the
+  same on a re-add), `model = AC_<folder>/AC_<folder>`, `model_name`. Group and revision are the template's, not the AC car's.
+- Adding again replaces the pack, model folder and section (physics staged in `rsfdata/cars/.<pack>.new`, renamed in
+  when the model succeeded). The launcher's removal drops the section and the pack folder; `Cars/AC_<folder>/` stays, as
+  DiRT's `Cars/DiRT_<car>/` does (the launcher prunes models only when it adds a download).
+- Skins: the first (or `--skin`) only; the launcher's Skin box lists the model's own `skins/`, which `model::convert` does not write.
+

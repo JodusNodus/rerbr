@@ -2374,9 +2374,11 @@ name = "rbr-ac-cars"
 version = "0.1.0"
 dependencies = [
  "rbr-ac-tracks",
+ "rbr-btb",
  "rbr-car-model",
  "rbr-formats",
  "rbr-image",
+ "serde_json",
 ]
 
 [[package]]

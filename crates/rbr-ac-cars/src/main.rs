@@ -8,11 +8,16 @@ use std::path::Path;
 
 fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
+        Some("add") => return add(&args[1..]),
+        Some("list-addable") => return list_addable(&args[1..]),
+        _ => {}
+    }
     let (cmd, dir) = match args.as_slice() {
         [c, d, ..] => (c.as_str(), Path::new(d)),
         _ => {
             return Err(
-                "usage: rbr-ac-cars inspect|acd-check|convert|model CAR_DIR [--folder] --out DIR [--donor PACK | --corpus DIR... [--exclude NAME...]]".into()
+                "usage: rbr-ac-cars add CAR [--skin NAME] [--cars DIR] | list-addable [AC_ROOT] | inspect|acd-check|convert|model CAR_DIR [--folder] --out DIR [--donor PACK | --corpus DIR... [--exclude NAME...]]".into()
             )
         }
     };
@@ -114,6 +119,56 @@ fn run() -> Result<(), String> {
         }
         other => Err(format!("unknown command {other}")),
     }
+}
+
+/// The NGP packs the physics is learnt from: RSF's and the added cars' own.
+fn corpus_dirs(cars: &Path) -> Vec<std::path::PathBuf> {
+    let rsf = std::env::var_os("RBR_RSF").map(std::path::PathBuf::from);
+    let mut dirs = rbr_ac_cars::corpus::default_dirs(rsf.as_deref());
+    dirs.push(cars.join("rsfdata/cars"));
+    dirs
+}
+
+/// `add CAR [--skin NAME] [--cars DIR]`: CAR is a car folder, or a name under `$AC_ROOT/content/cars`; DIR the added
+/// cars' folder (default the player's `cars/`).
+fn add(args: &[String]) -> Result<(), String> {
+    let flag = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1));
+    let car =
+        args.first().filter(|a| !a.starts_with("--")).ok_or("usage: rbr-ac-cars add CAR [--skin NAME] [--cars DIR]")?;
+    let mut dir = Path::new(car).to_owned();
+    if !dir.is_dir() {
+        if let Some(root) = std::env::var_os("AC_ROOT") {
+            dir = Path::new(&root).join("content/cars").join(car);
+        }
+    }
+    let cars = match flag("--cars") {
+        Some(d) => d.into(),
+        None => rbr_ac_cars::add::cars_folder().ok_or("no player folder (HOME); pass --cars DIR")?,
+    };
+    let added = rbr_ac_cars::add::add(&dir, &cars, &corpus_dirs(&cars), flag("--skin").map(String::as_str))?;
+    added.notes.iter().for_each(|n| println!("note: {n}"));
+    println!("added {} on the template {} to {}", added.name, added.template, cars.display());
+    Ok(())
+}
+
+/// `list-addable [AC_ROOT]`: the cars of the install that read and have peers for their drive layout and gear count.
+fn list_addable(args: &[String]) -> Result<(), String> {
+    let root = args.first().map(std::path::PathBuf::from).or_else(|| std::env::var_os("AC_ROOT").map(Into::into));
+    let root = root.ok_or("list-addable needs AC_ROOT or the install's folder")?;
+    let cars = rbr_ac_cars::add::cars_folder().unwrap_or_default();
+    let (peers, _) = rbr_ac_cars::corpus::load(&corpus_dirs(&cars));
+    let mut names: Vec<_> =
+        std::fs::read_dir(root.join("content/cars")).map_err(|e| e.to_string())?.flatten().collect();
+    names.sort_by_key(|e| e.file_name());
+    for e in names {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let Ok(data) = CarData::open(&e.path(), Prefer::Archive) else { continue };
+        let Ok(car) = AcCar::read(&name, &data) else { continue };
+        if rbr_ac_cars::synth::nearest(&peers, &car, 1).is_ok() {
+            println!("{name}\t{}", rbr_ac_cars::add::display_name(&e.path()));
+        }
+    }
+    Ok(())
 }
 
 fn main() {
