@@ -185,12 +185,14 @@ struct DefCopy<'a> {
 }
 
 impl DefCopyCalls for DefCopy<'_> {
-    fn copy_state_to_def(&mut self, _: &mut Mem, strut: u32, setup: u32) {
-        self.host.call(0x52DBD0, strut, &[setup]);
+    fn copy_state_to_def(&mut self, mem: &mut Mem, strut: u32, setup: u32) {
+        self.host.ran_direct();
+        rbr_physics::spring_damper::layout::apply_setup(mem, strut, setup);
     }
 
-    fn copy_def_from(&mut self, _: &mut Mem, scratch: u32, setup: u32) {
-        self.host.call(0x534760, scratch, &[setup]);
+    fn copy_def_from(&mut self, mem: &mut Mem, scratch: u32, setup: u32) {
+        self.host.ran_direct();
+        rbr_physics::tyre::layout::copy_def_from(mem, scratch, setup);
     }
 
     fn set_dirty(&mut self, _: &mut Mem, base: u32) {
