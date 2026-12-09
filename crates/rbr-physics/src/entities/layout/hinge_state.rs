@@ -17,7 +17,7 @@ use crate::entities::store::{AdvanceInput, HingeStore, StatePayload};
 use crate::math::Mat3;
 use crate::mem::Mem;
 use crate::physics_core;
-use crate::rigid_body::layout::{SolidView, SolidWords};
+use crate::rigid_body::layout::{HeldSolid, SolidView, SolidWords};
 use crate::store::Raw;
 
 // The hinged body (`CHingedRigidBody`, at `this`). The names follow the model's fields ([`HingeStore`]'s inputs).
@@ -36,24 +36,20 @@ const HINGE_DIRTY_COUNTER: u32 = 0x1DC;
 /// The start pose's copies of the orientation and the position.
 const HINGE_ORIENTATION_COPY: u32 = 0x2A0;
 const HINGE_POSITION_COPY: u32 = 0x330;
-/// The owner car (+0x3d0): `detach` reads it via the held word (through the owner id); the hinge ports use the held
-/// owner id directly.
+/// The owner car (`CCar*`, +0x3d0), held as the entity's owner id (`Entities::owner`).
 pub(super) const HINGE_OWNER: u32 = 0x3D0;
-/// The owner car (+0x3d0): `detach` reads it via the held word (through the owner id); the hinge ports use the held
-/// owner id directly.
 /// The angle's tweak object (+0x3f0, `NTweak::CBase`) and the angle block from its +4 (the window the end stops take),
-/// and the rate's tweak object (+0x400, also the limit object the flag call is made on). The angle, rate, spring
-/// positions and other own words are the held `Hinged` fields; the owner is the held owner id.
+/// and the rate's tweak object (+0x400, also the limit object the flag call is made on). The angle and the rate
+/// themselves are [`Hinged`] fields.
 const ANGLE_TWEAK: u32 = 0x3F0;
 const HINGE_ANGLE_BLOCK: u32 = 0x3F4;
 const RATE_TWEAK: u32 = 0x400;
 /// The body's offset vector (+0x5c0, the meaning is unknown: `SimD860`'s offset, also the transformed hinge point of the
-/// pose). Its copies are the held own words.
+/// pose).
 const HINGE_OFFSET: u32 = 0x5C0;
 /// The hinge axis carried into the car's frame (`SimD160`'s second walk output, `MB560`'s).
 const HINGE_CARRIED_AXIS: u32 = 0x5F0;
-/// The pivot's outputs: the car's angular acceleration in the body (+0x610, the second walk's output). The hinge
-/// point's acceleration (+0x600) and the frame's angular acceleration (+0x620) are the held own words.
+/// The car's angular acceleration in the body (+0x610, the pivot's second walk output).
 const HINGE_ANGULAR_ACCELERATION: u32 = 0x610;
 /// The hinge link pointer (+0x650); its meaning is unknown.
 const HINGE_LINK: u32 = 0x650;
@@ -141,9 +137,9 @@ crate::object! {
         spring_position @ 0x3e8: [f32; 2],
         angle @ 0x3fc: f32,
         rate @ 0x40c: f32,
-        orientation_matrix @ 0x550: [f32; 9],
-        frame_matrix @ 0x574: [f32; 9],
-        rotation @ 0x598: [f32; 9],
+        orientation_matrix @ 0x550: [[f32; 3]; 3],
+        frame_matrix @ 0x574: [[f32; 3]; 3],
+        rotation @ 0x598: [[f32; 3]; 3],
         offset_copy @ 0x5d0: [f32; 4],
         offset_result_copy @ 0x5e0: [f32; 4],
         point_acceleration @ 0x600: [f32; 3],
@@ -290,24 +286,39 @@ fn limit_block<W: SolidWords + ?Sized>(w: &W, def: u32, idx: u32) -> LimitSpring
     }
 }
 
+/// The car state's speed (`state + 0xc00`), as the image holds it (not held).
+pub fn car_speed(mem: &Mem, state: u32) -> f32 {
+    mem.f32(state + STATE_SPEED)
+}
+
+/// The hinged body's held words.
+fn hinged<'a>(s: &SolidView<'a>, body: EntityId) -> &'a HeldSolid {
+    s.entities().solid(body).expect("a hinged body is held")
+}
+
+/// The hinged body's owner car, 0 for none.
+fn owner_car(s: &SolidView, body: EntityId) -> u32 {
+    s.entities().owner(body).map_or(0, |car| s.entities().address(car))
+}
+
 impl HingeStore for SolidView<'_> {
     fn body_address(&self, body: EntityId) -> u32 {
         self.entities().address(body)
     }
 
     fn hinge_link(&self, body: EntityId) -> u32 {
-        let this = self.entities().address(body);
+        let this = self.body_address(body);
         self.word(this + HINGE_LINK)
     }
 
     fn hinge_definition(&self, body: EntityId) -> u32 {
-        let this = self.entities().address(body);
+        let this = self.body_address(body);
         self.word(this + HINGE_DEF)
     }
 
     /// `*(this+0x650) != 0` makes `SimEAD0` return at once.
     fn hinge_linked(&self, body: EntityId) -> bool {
-        let this = self.entities().address(body);
+        let this = self.body_address(body);
         self.word(self.word(this + HINGE_LINK)) != 0
     }
 
@@ -322,7 +333,7 @@ impl HingeStore for SolidView<'_> {
 
     /// The hinge state of the body: its limit states, angle and rate (the held own words).
     fn load_hinge_state(&self, body: EntityId) -> HingeState {
-        let held = self.entities().solid(body).expect("hinged body not held");
+        let held = hinged(self, body);
         HingeState {
             spring_position: held.own(Hinged::spring_position),
             angle: held.own(Hinged::angle),
@@ -331,34 +342,30 @@ impl HingeStore for SolidView<'_> {
     }
 
     fn body_limits(&self, body: EntityId) -> [LimitSpring; 2] {
-        let this = self.entities().address(body);
+        let this = self.body_address(body);
         self.load_hinge_limits(self.word(this + HINGE_DEF))
     }
 
     fn store_limit_positions(&mut self, body: EntityId, values: [f32; 2]) {
-        let held = self.entities().solid(body).expect("hinged body not held");
+        let held = hinged(self, body);
         held.set_own(Hinged::spring_position, values);
     }
 
     fn hinge_angle(&self, body: EntityId) -> f32 {
-        self.entities().solid(body).expect("hinged body not held").own(Hinged::angle)
+        hinged(self, body).own(Hinged::angle)
     }
 
     /// The rotation block of the hinge angle, nine words row by row (the held own word).
     fn store_rotation_block(&mut self, body: EntityId, block: &RotationBlock) {
-        let mut flat = [0.0; 9];
-        for (i, value) in block.rows.iter().flatten().enumerate() {
-            flat[i] = *value;
-        }
-        self.entities().solid(body).expect("hinged body not held").set_own(Hinged::rotation, flat);
+        hinged(self, body).set_own(Hinged::rotation, block.rows);
     }
 
     /// The inputs of `CHingedRigidBody::SimCFF0` (0x51cff0): the body as an address for the walks, the car from the
     /// held owner id.
     fn slip_input(&self, body: EntityId) -> SlipInput {
-        let this = self.entities().address(body);
+        let this = self.body_address(body);
         let def = self.word(this + HINGE_DEF);
-        let car = self.entities().owner(body).map_or(0, |id| self.entities().address(id));
+        let car = owner_car(self, body);
         let state = car_body::layout::state_address(car);
         SlipInput {
             body: this,
@@ -381,9 +388,9 @@ impl HingeStore for SolidView<'_> {
     /// The inputs `SimE1D0` reads (`PivotInput`). The probe and the compose's `a` are taken only when their gate word's
     /// address is nonzero, as the asm tests the address (`leal`/`testl`), not the memory.
     fn pivot_input(&self, body: EntityId) -> PivotInput {
-        let this = self.entities().address(body);
+        let this = self.body_address(body);
         let def = self.word(this + HINGE_DEF);
-        let car = self.entities().owner(body).map_or(0, |id| self.entities().address(id));
+        let car = owner_car(self, body);
         PivotInput {
             identity: self.word(ROOT_IDENTITY),
             car,
@@ -398,13 +405,13 @@ impl HingeStore for SolidView<'_> {
 
     /// Stores `SimE1D0`'s pivot and settle value (the held own words).
     fn store_pivot(&mut self, body: EntityId, pivot: &Pivot) {
-        let held = self.entities().solid(body).expect("hinged body not held");
+        let held = hinged(self, body);
         held.set_own(Hinged::point_acceleration, pivot.hinge_point_acceleration);
         held.set_own(Hinged::frame_angular_acceleration, pivot.frame_angular_acceleration);
     }
 
     fn settle_axis(&self, body: EntityId) -> u32 {
-        let this = self.entities().address(body);
+        let this = self.body_address(body);
         let def = self.word(this + HINGE_DEF);
         if def.wrapping_add(DEF_HINGE_AXIS_RF_TWEAK) == 0 {
             0
@@ -415,25 +422,19 @@ impl HingeStore for SolidView<'_> {
 
     /// The definition's `+0x4bc` (`b0`) and `+0x16c` (`mass`), read before `SimE1D0`.
     fn solve_entry_terms(&self, body: EntityId) -> EntryTerms {
-        let this = self.entities().address(body);
+        let this = self.body_address(body);
         let def = self.word(this + HINGE_DEF);
         EntryTerms { inertia: f(self, def + DEF_INERTIA), inverse_mass: f(self, def + DEF_INVERSE_MASS) }
     }
 
     /// The solve's inputs, read after `SimE1D0` (the rotation, point, angle, rate and settle from the held own words).
     fn solve_terms(&self, body: EntityId) -> SolveTerms {
-        let this = self.entities().address(body);
+        let this = self.body_address(body);
         let def = self.word(this + HINGE_DEF);
-        let held = self.entities().solid(body).expect("hinged body not held");
-        let rotation9: [f32; 9] = held.own(Hinged::rotation);
-        let hinge_rotation = [
-            [rotation9[0], rotation9[1], rotation9[2]],
-            [rotation9[3], rotation9[4], rotation9[5]],
-            [rotation9[6], rotation9[7], rotation9[8]],
-        ];
+        let held = hinged(self, body);
         SolveTerms {
             axes_rf: mat3(self, def + DEF_AXES_RF),
-            hinge_rotation,
+            hinge_rotation: held.own(Hinged::rotation),
             hinge_point_acceleration: held.own(Hinged::point_acceleration),
             inverse_origin_bf: vec3(self, def + DEF_INVERSE_ORIGIN_BF),
             hinge_axis_rf: vec3(self, def + DEF_HINGE_AXIS_RF),
@@ -450,20 +451,19 @@ impl HingeStore for SolidView<'_> {
 
     /// The solve's value (the held own word).
     fn store_solved(&mut self, body: EntityId, value: f32) {
-        self.entities().solid(body).expect("hinged body not held").set_own(Hinged::solved, value);
+        hinged(self, body).set_own(Hinged::solved, value);
     }
 
     /// The inputs of `CHingedRigidBody::SimD860` (0x51d860): the car from the held owner id, the rotation's second row
     /// from the held own word.
     fn offset_input(&self, body: EntityId) -> OffsetInput {
-        let this = self.entities().address(body);
+        let this = self.body_address(body);
         let def = self.word(this + HINGE_DEF);
-        let held = self.entities().solid(body).expect("hinged body not held");
-        let rotation: [f32; 9] = held.own(Hinged::rotation);
+        let held = hinged(self, body);
         OffsetInput {
             identity: self.word(ROOT_IDENTITY),
-            car: self.entities().owner(body).map_or(0, |id| self.entities().address(id)),
-            rotation_row: [rotation[3], rotation[4], rotation[5]],
+            car: owner_car(self, body),
+            rotation_row: held.own(Hinged::rotation)[1],
             axes_rf: mat3(self, def + DEF_AXES_RF),
             offset: vec3(self, this + HINGE_OFFSET),
         }
@@ -472,10 +472,10 @@ impl HingeStore for SolidView<'_> {
     /// The body and definition words `SimEFE0` reads or writes (`RefreshState`): the held own words via `get`, the
     /// rest as the body is in memory now.
     fn hinge_refresh_state(&self, body: EntityId) -> RefreshState {
-        let this = self.entities().address(body);
+        let this = self.body_address(body);
         let def = self.word(this + HINGE_DEF);
         let link_address = self.word(this + HINGE_LINK);
-        let held = self.entities().solid(body).expect("hinged body not held");
+        let held = hinged(self, body);
         RefreshState {
             unlocked: self.word(def + DEF_UNLOCKED),
             definition_angle_block: words(self, def + DEF_ANGLE_BLOCK),
@@ -506,14 +506,14 @@ impl HingeStore for SolidView<'_> {
     /// Writes the words `SimEFE0` changes: the flag, the CBase and its counter, the angle block, the limit words and the
     /// copies.
     fn store_hinge_refresh_state(&mut self, body: EntityId, state: &RefreshState) {
-        let this = self.entities().address(body);
+        let this = self.body_address(body);
         self.set_word(state.link_address, state.link_flag);
         set_words(self, this + HINGE_DIRTY_TWEAK + 8, &[state.dirty]);
         set_words(self, this + HINGE_DIRTY_COUNTER, &[state.dirty_counter]);
         set_words(self, this + HINGE_ANGLE_BLOCK, &state.angle_block);
         set_words(self, this + HINGE_POSITION_COPY, &state.position_copy);
         set_words(self, this + HINGE_ORIENTATION_COPY, &state.orientation_copy);
-        let held = self.entities().solid(body).expect("hinged body not held");
+        let held = hinged(self, body);
         held.set_own(Hinged::spring_position, state.spring_position.map(f32::from_bits));
         held.set_own(Hinged::offset_copy, state.offset_copy.map(f32::from_bits));
         held.set_own(Hinged::offset_result_copy, state.offset_result_copy.map(f32::from_bits));
@@ -522,11 +522,11 @@ impl HingeStore for SolidView<'_> {
     /// The addresses `SimEFE0` passes to its calls: the definition's blocks (the `VfE070` pointers, `BodyCompose`'s `a` and
     /// output) and the body's car (from the held owner id). `offset_result` is the caller's scratch vector for `SimD860`.
     fn refresh_handles(&self, body: EntityId, offset_result: u32) -> RefreshHandles {
-        let this = self.entities().address(body);
+        let this = self.body_address(body);
         let def = self.word(this + HINGE_DEF);
         RefreshHandles {
             body: this,
-            car: self.entities().owner(body).map_or(0, |id| self.entities().address(id)),
+            car: owner_car(self, body),
             first_axes: [
                 def + DEF_HINGE_POINT_RF,
                 def + DEF_HINGE_AXIS_RF,
@@ -551,10 +551,10 @@ impl HingeStore for SolidView<'_> {
 
     /// The addresses `SimD160` passes to its calls: the car from the held owner id, the body as an address.
     fn pose_handles(&self, body: EntityId) -> PoseHandles {
-        let this = self.entities().address(body);
+        let this = self.body_address(body);
         let def = self.word(this + HINGE_DEF);
         PoseHandles {
-            car: self.entities().owner(body).map_or(0, |id| self.entities().address(id)),
+            car: owner_car(self, body),
             hinge_point_rf: def + DEF_HINGE_POINT_RF,
             hinge_axis_rf: def + DEF_HINGE_AXIS_RF,
             identity: self.word(ROOT_IDENTITY),
@@ -569,14 +569,9 @@ impl HingeStore for SolidView<'_> {
     /// The definition's frame words, and the body's block and position: the matrices and rotation from the held own
     /// words, the position as it is in memory now (`SimD160`'s reads).
     fn pose_state(&self, body: EntityId) -> PoseState {
-        let this = self.entities().address(body);
+        let this = self.body_address(body);
         let def = self.word(this + HINGE_DEF);
-        let held = self.entities().solid(body).expect("hinged body not held");
-        let orientation9: [f32; 9] = held.own(Hinged::orientation_matrix);
-        let frame9: [f32; 9] = held.own(Hinged::frame_matrix);
-        let rotation9: [f32; 9] = held.own(Hinged::rotation);
-        let mat_of =
-            |flat: [f32; 9]| [[flat[0], flat[1], flat[2]], [flat[3], flat[4], flat[5]], [flat[6], flat[7], flat[8]]];
+        let held = hinged(self, body);
         PoseState {
             definition: PoseDefinition {
                 composed_hinge_point: vec3(self, def + DEF_COMPOSED_HINGE_POINT),
@@ -585,9 +580,9 @@ impl HingeStore for SolidView<'_> {
                 inverse_axes_bf: mat3(self, def + DEF_INVERSE_AXES_BF),
             },
             body: PoseBody {
-                orientation_matrix: mat_of(orientation9),
-                frame_matrix: mat_of(frame9),
-                hinge_rotation: mat_of(rotation9),
+                orientation_matrix: held.own(Hinged::orientation_matrix),
+                frame_matrix: held.own(Hinged::frame_matrix),
+                hinge_rotation: held.own(Hinged::rotation),
             },
             position: floats(self, this + HINGE_POSITION),
         }
@@ -596,21 +591,19 @@ impl HingeStore for SolidView<'_> {
     /// Writes the body's products and its position (`SimD160`'s stores): the matrices via the held own words.
     /// `hinge_rotation` is not written: the port does not change it.
     fn store_pose_state(&mut self, body: EntityId, state: &PoseState) {
-        let this = self.entities().address(body);
-        let held = self.entities().solid(body).expect("hinged body not held");
-        let flat_of =
-            |m: [[f32; 3]; 3]| [m[0][0], m[0][1], m[0][2], m[1][0], m[1][1], m[1][2], m[2][0], m[2][1], m[2][2]];
-        held.set_own(Hinged::orientation_matrix, flat_of(state.body.orientation_matrix));
-        held.set_own(Hinged::frame_matrix, flat_of(state.body.frame_matrix));
+        let this = self.body_address(body);
+        let held = hinged(self, body);
+        held.set_own(Hinged::orientation_matrix, state.body.orientation_matrix);
+        held.set_own(Hinged::frame_matrix, state.body.frame_matrix);
         for (i, value) in state.position.iter().enumerate() {
             set_f(self, this + HINGE_POSITION + 4 * i as u32, *value);
         }
     }
 
     fn limit_inputs(&self, body: EntityId) -> Limits {
-        let this = self.entities().address(body);
+        let this = self.body_address(body);
         let tweak = self.word(this + HINGE_DEF);
-        let held = self.entities().solid(body).expect("hinged body not held");
+        let held = hinged(self, body);
         Limits {
             angle: held.own(Hinged::angle),
             rate: held.own(Hinged::rate),
@@ -621,43 +614,43 @@ impl HingeStore for SolidView<'_> {
     }
 
     fn store_limit_window(&mut self, body: EntityId, window: [u32; 3]) {
-        let this = self.entities().address(body);
+        let this = self.body_address(body);
         for (i, word) in window.into_iter().enumerate() {
             self.set_word(this + HINGE_ANGLE_BLOCK + 4 * i as u32, word);
         }
     }
 
     fn store_limit_rate(&mut self, body: EntityId, rate: f32) {
-        self.entities().solid(body).expect("hinged body not held").set_own(Hinged::rate, rate);
+        hinged(self, body).set_own(Hinged::rate, rate);
     }
 
     fn advance_input(&self, body: EntityId) -> AdvanceInput {
-        let held = self.entities().solid(body).expect("hinged body not held");
+        let held = hinged(self, body);
         AdvanceInput { solved: held.own(Hinged::solved), rate: held.own(Hinged::rate), angle: held.own(Hinged::angle) }
     }
 
     fn store_rate(&mut self, body: EntityId, rate: f32) {
-        self.entities().solid(body).expect("hinged body not held").set_own(Hinged::rate, rate);
+        hinged(self, body).set_own(Hinged::rate, rate);
     }
 
     fn store_angle(&mut self, body: EntityId, angle: f32) {
-        self.entities().solid(body).expect("hinged body not held").set_own(Hinged::angle, angle);
+        hinged(self, body).set_own(Hinged::angle, angle);
     }
 
     fn rate_axis(&self, body: EntityId) -> u32 {
-        let this = self.entities().address(body);
+        let this = self.body_address(body);
         self.word(this + HINGE_DEF) + DEF_HINGE_AXIS_RF
     }
 
     fn clear_linear_velocity(&mut self, body: EntityId) {
-        let this = self.entities().address(body);
+        let this = self.body_address(body);
         self.set_words4(this + HINGE_LINEAR_VELOCITY, [0; 4]);
     }
 
     /// The payload's reads: the key, the rotation block's vector (+0x100, or 0 when the address is -0xf0) and the
     /// position (+0x140).
     fn state_payload(&self, body: EntityId) -> StatePayload {
-        let this = self.entities().address(body);
+        let this = self.body_address(body);
         let orientation_at = if this.wrapping_add(0xF0) != 0 { this + HINGE_ORIENTATION } else { 0 };
         StatePayload {
             key: self.word(this + HINGE_KEY),

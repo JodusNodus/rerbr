@@ -326,36 +326,25 @@ impl HeldSolid {
         self.dirty.set(true);
     }
 
-    /// The own-words field `f` of a hinged or mounted body (its [`OwnTable`]'s): panics where the body holds no
-    /// own words or the table does not name the field.
-    #[inline]
+    /// The own word at byte `at` of the body (a hinged or mounted body's [`OwnTable`] names it).
+    fn own_cell(&self, at: u32) -> &Cell<u32> {
+        let own = self.own.as_ref().unwrap_or_else(|| panic!("{} has no own words", self.name));
+        own.cell(at).unwrap_or_else(|| panic!("{} holds no own word at {at:#x}", self.name))
+    }
+
+    /// The own field `f` (the body's [`OwnTable`] names it: a hinged body's [`Hinged`], a mounted body's [`Mounted`]).
     pub fn own<T: Value + Default>(&self, f: Field<T>) -> T {
-        let own = self
-            .own
-            .as_ref()
-            .unwrap_or_else(|| panic!("own field at 0x{:x} of a body with no own table ({})", f.at, self.name));
         let mut value = T::default();
         for k in 0..T::LEN / 4 {
-            let cell = own
-                .cell(f.at + 4 * k)
-                .unwrap_or_else(|| panic!("own field at 0x{:x} is not a named own word ({})", f.at + 4 * k, self.name));
-            value.set_word(k, cell.get());
+            value.set_word(k, self.own_cell(f.at + 4 * k).get());
         }
         value
     }
 
-    /// Stores the own-words field `f` (see [`HeldSolid::own`]); marks the solid dirty like [`HeldSolid::set`].
-    #[inline]
+    /// Stores the own field `f`.
     pub fn set_own<T: Value>(&self, f: Field<T>, value: T) {
-        let own = self
-            .own
-            .as_ref()
-            .unwrap_or_else(|| panic!("own field at 0x{:x} of a body with no own table ({})", f.at, self.name));
         for k in 0..T::LEN / 4 {
-            let cell = own
-                .cell(f.at + 4 * k)
-                .unwrap_or_else(|| panic!("own field at 0x{:x} is not a named own word ({})", f.at + 4 * k, self.name));
-            cell.set(value.word(k).expect("a field of whole words"));
+            self.own_cell(f.at + 4 * k).set(value.word(k).expect("a field of whole words"));
         }
         self.dirty.set(true);
     }
@@ -374,7 +363,7 @@ impl<'a> SolidView<'a> {
     }
 
     /// The entity table the view reads held words through.
-    pub(crate) fn entities(&self) -> &Entities {
+    pub(crate) fn entities(&self) -> &'a Entities {
         self.entities
     }
 }

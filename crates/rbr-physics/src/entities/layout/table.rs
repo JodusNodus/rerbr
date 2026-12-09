@@ -46,12 +46,20 @@ fn list_slot(off: u32) -> Option<usize> {
     WORD_OFFSETS.iter().position(|&o| o == off)
 }
 
+/// The id of the entity at `at` in the table whose sorted addresses are `starts`, `None` for 0. Any other address
+/// not in the table is a bug: the table holds every entity a relation can name.
+fn id_in(starts: &[u32], at: u32) -> Option<EntityId> {
+    (at != 0).then(|| {
+        let k = starts.binary_search(&at).unwrap_or_else(|_| panic!("entity {at:#x} is not in the table"));
+        EntityId(k as u32)
+    })
+}
+
 /// Whether `kind` holds an owner link (+0x3d0): hinged and mounted bodies only.
 fn has_owner(kind: Kind) -> bool {
     matches!(kind, Kind::Body(Body::Hinged | Body::Mounted))
 }
 
-/// An entity in typed storage: its address and kind, its six list words as held and as the image holds them, and its
 /// An entity in typed storage: its address and kind, its six list words as held and as the image holds them, its
 /// parent (+0x44, every entry) and owner (+0x3d0, hinged and mounted only) as ids with their lifted copies, and its
 /// solid's held words when it is one. `lists_dirty` is whether a list word was stored since the lift or the last
@@ -127,7 +135,7 @@ pub struct Entities {
     /// From the first entry's address to the last one's end: words outside it are no entry's.
     range: Range<u32>,
     /// The car whose hinged slots are held (car+0x480..+0x490), 0 for none.
-    car_addr: u32,
+    car_at: u32,
     /// The car's hinged slots as ids, with their lifted copy.
     hinged: Cell<[Option<EntityId>; 4]>,
     hinged_lifted: Cell<[Option<EntityId>; 4]>,
@@ -142,7 +150,7 @@ impl PartialEq for Entities {
     fn eq(&self, other: &Self) -> bool {
         self.state == other.state
             && self.heads.get() == other.heads.get()
-            && self.car_addr == other.car_addr
+            && self.car_at == other.car_at
             && self.hinged.get() == other.hinged.get()
             && self.entries == other.entries
     }
@@ -214,43 +222,18 @@ impl Entities {
         // Two solids never overlap; the entries stay sorted.
         debug_assert!(entries.windows(2).all(|w| w[0].at < w[1].at));
         let starts: Vec<u32> = entries.iter().map(|e| e.at).collect();
-        let id_of = |at: u32| -> Option<EntityId> { starts.binary_search(&at).ok().map(|k| EntityId(k as u32)) };
-        // Relations as ids: the parent (+0x44, every entry) and the owner (+0x3d0, hinged and mounted only).
-        // An address that is not in the table is a bug: the table holds every reachable entity.
+        // The relations as ids: the parent (every entry), the owner (hinged and mounted bodies) and the car's hinged
+        // slots.
         for e in &entries {
-            let parent = mem.u32(e.at + PARENT_AT);
-            let parent_id = if parent == 0 {
-                None
-            } else {
-                Some(id_of(parent).unwrap_or_else(|| panic!("parent {parent:#x} of entity {:#x} not in table", e.at)))
-            };
-            e.parent.set(parent_id);
-            e.parent_lifted.set(parent_id);
-            let owner_id = if has_owner(e.kind) {
-                let owner = mem.u32(e.at + OWNER_AT);
-                if owner == 0 {
-                    None
-                } else {
-                    Some(id_of(owner).unwrap_or_else(|| panic!("owner {owner:#x} of entity {:#x} not in table", e.at)))
-                }
-            } else {
-                None
-            };
-            e.owner.set(owner_id);
-            e.owner_lifted.set(owner_id);
+            let parent = id_in(&starts, mem.u32(e.at + PARENT_AT));
+            e.parent.set(parent);
+            e.parent_lifted.set(parent);
+            let owner = if has_owner(e.kind) { id_in(&starts, mem.u32(e.at + OWNER_AT)) } else { None };
+            e.owner.set(owner);
+            e.owner_lifted.set(owner);
         }
-        // The car's hinged slots as ids (car+0x480..+0x48c), for naming and for the held slots.
         let hinged_ids: [Option<EntityId>; 4] = if car != 0 {
-            std::array::from_fn(|k| {
-                let slot = mem.u32(hinged_slot(car, k as u32));
-                if slot == 0 {
-                    None
-                } else {
-                    Some(
-                        id_of(slot).unwrap_or_else(|| panic!("hinged slot {k} {slot:#x} of car {car:#x} not in table")),
-                    )
-                }
-            })
+            std::array::from_fn(|k| id_in(&starts, mem.u32(hinged_slot(car, k as u32))))
         } else {
             [None; 4]
         };
@@ -298,7 +281,7 @@ impl Entities {
             car_range,
             bounds,
             range,
-            car_addr: car,
+            car_at: car,
             hinged: Cell::new(hinged_ids),
             hinged_lifted: Cell::new(hinged_ids),
             hinged_dirty: Cell::new(false),
@@ -322,8 +305,8 @@ impl Entities {
             let (slots, lifted) = (self.hinged.get(), self.hinged_lifted.get());
             for k in 0..HINGED_SLOTS {
                 if slots[k as usize] != lifted[k as usize] {
-                    let at = hinged_slot(self.car_addr, k);
-                    mem.set_u32(at, slots[k as usize].map_or(0, |id| self.address(id)));
+                    let at = hinged_slot(self.car_at, k);
+                    mem.set_u32(at, self.address_of(slots[k as usize]));
                 }
             }
             self.hinged_lifted.set(slots);
@@ -341,12 +324,12 @@ impl Entities {
             if e.rel_dirty.take() {
                 let (parent, parent_image) = (e.parent.get(), e.parent_lifted.get());
                 if parent != parent_image {
-                    mem.set_u32(e.at + PARENT_AT, parent.map_or(0, |id| self.address(id)));
+                    mem.set_u32(e.at + PARENT_AT, self.address_of(parent));
                     e.parent_lifted.set(parent);
                 }
                 let (owner, owner_image) = (e.owner.get(), e.owner_lifted.get());
                 if owner != owner_image {
-                    mem.set_u32(e.at + OWNER_AT, owner.map_or(0, |id| self.address(id)));
+                    mem.set_u32(e.at + OWNER_AT, self.address_of(owner));
                     e.owner_lifted.set(owner);
                 }
             }
@@ -383,9 +366,9 @@ impl Entities {
                 out.extend(fields.map(|f| (e.at + f.at..e.at + f.at + f.len, format!("{} {}", s.name, f.name))));
             }
         }
-        if self.car_addr != 0 {
+        if self.car_at != 0 {
             out.push((
-                self.car_addr + HINGED_SLOTS_AT..self.car_addr + HINGED_SLOTS_AT + 4 * HINGED_SLOTS,
+                self.car_at + HINGED_SLOTS_AT..self.car_at + HINGED_SLOTS_AT + 4 * HINGED_SLOTS,
                 "car hinged slots".to_string(),
             ));
         }
@@ -398,7 +381,7 @@ impl Entities {
         let mut h = 0xcbf2_9ce4_8422_2325u64;
         let mut mix = |w: u32| h = (h ^ u64::from(w)).wrapping_mul(0x0000_0100_0000_01b3);
         mix(self.state);
-        mix(self.car_addr);
+        mix(self.car_at);
         self.heads.get().into_iter().flatten().for_each(&mut mix);
         self.hinged.get().into_iter().for_each(|id| mix(id.map_or(u32::MAX, |id| id.0)));
         for e in &self.entries {
@@ -428,28 +411,19 @@ impl Entities {
         self.entries[id.index()].kind
     }
 
+    /// The address of `id`, 0 for none (as the image holds a relation).
+    fn address_of(&self, id: Option<EntityId>) -> u32 {
+        id.map_or(0, |id| self.address(id))
+    }
+
     /// The parent of `id` (+0x44, every entry) as an id, or None.
     pub fn parent(&self, id: EntityId) -> Option<EntityId> {
         self.entries[id.index()].parent.get()
     }
 
-    /// Stores the parent of `id` (+0x44).
-    pub fn set_parent(&self, id: EntityId, parent: Option<EntityId>) {
-        let e = &self.entries[id.index()];
-        e.parent.set(parent);
-        e.rel_dirty.set(true);
-    }
-
     /// The owner of `id` (+0x3d0, hinged and mounted only) as an id, or None.
     pub fn owner(&self, id: EntityId) -> Option<EntityId> {
         self.entries[id.index()].owner.get()
-    }
-
-    /// Stores the owner of `id` (+0x3d0).
-    pub fn set_owner(&self, id: EntityId, owner: Option<EntityId>) {
-        let e = &self.entries[id.index()];
-        e.owner.set(owner);
-        e.rel_dirty.set(true);
     }
 
     /// The typed state of the solid `id`, without a search.
@@ -544,24 +518,24 @@ impl Entities {
     }
 
     fn hinged_index(&self, at: u32) -> Option<u32> {
-        if self.car_addr == 0 || !at.is_multiple_of(4) {
+        if self.car_at == 0 || !at.is_multiple_of(4) {
             return None;
         }
-        let off = at.wrapping_sub(self.car_addr + HINGED_SLOTS_AT);
+        let off = at.wrapping_sub(self.car_at + HINGED_SLOTS_AT);
         (off < 4 * HINGED_SLOTS).then_some(off / 4)
     }
 
     /// The held word at `at`: a hinged slot, an entry's parent or owner, list word, solid's named word or list head.
     pub fn read(&self, at: u32) -> Option<u32> {
         if let Some(i) = self.hinged_index(at) {
-            return Some(self.hinged.get()[i as usize].map_or(0, |id| self.address(id)));
+            return Some(self.address_of(self.hinged.get()[i as usize]));
         }
         if let Some((e, off)) = self.find(at) {
             if off == PARENT_AT {
-                return Some(e.parent.get().map_or(0, |id| self.address(id)));
+                return Some(self.address_of(e.parent.get()));
             }
             if off == OWNER_AT && has_owner(e.kind) {
-                return Some(e.owner.get().map_or(0, |id| self.address(id)));
+                return Some(self.address_of(e.owner.get()));
             }
             if off >= 0x100 {
                 return e.solid.as_ref()?.word(off);
@@ -576,40 +550,17 @@ impl Entities {
     /// is a bug (the table holds every reachable entity).
     pub fn write(&self, at: u32, value: u32) -> bool {
         if let Some(i) = self.hinged_index(at) {
-            let body = if value == 0 {
-                None
-            } else {
-                Some(self.id(value).unwrap_or_else(|| panic!("hinged slot {i} {value:#x} not in table")))
-            };
-            let mut slots = self.hinged.get();
-            slots[i as usize] = body;
-            self.hinged.set(slots);
-            self.hinged_dirty.set(true);
+            self.set_hinged_slot(i, id_in(&self.starts, value));
             return true;
         }
         if let Some((e, off)) = self.find(at) {
             if off == PARENT_AT {
-                let parent = if value == 0 {
-                    None
-                } else {
-                    Some(
-                        self.id(value)
-                            .unwrap_or_else(|| panic!("parent {value:#x} of entity {:#x} not in table", e.at)),
-                    )
-                };
-                e.parent.set(parent);
+                e.parent.set(id_in(&self.starts, value));
                 e.rel_dirty.set(true);
                 return true;
             }
             if off == OWNER_AT && has_owner(e.kind) {
-                let owner = if value == 0 {
-                    None
-                } else {
-                    Some(
-                        self.id(value).unwrap_or_else(|| panic!("owner {value:#x} of entity {:#x} not in table", e.at)),
-                    )
-                };
-                e.owner.set(owner);
+                e.owner.set(id_in(&self.starts, value));
                 e.rel_dirty.set(true);
                 return true;
             }
