@@ -228,6 +228,14 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
   `+0x14c` through slot 97; drive2/5 step 19210); the respawn pose's basis keeps its stale lane 3 as a parameter
   (`b_w`). No drive reaches the snapshot (its flag is never set) or the motion probe's vote: read only. Still by
   address: the damage hit's calls (`DamageHitCalls`: its emit takes stack words and a heap block alike).
+- Virtual slots by kind: `entities::layout::kind_of` gives an entity's kind from its vtable word (`Body`: car, solid,
+  car body, hinged, mounted, wheel; `World`: ground, brake wall, dummy, mesh, open and water alike), and
+  `rbr-step/src/entities/dispatch.rs` answers a slot with a `match` on it in place of a call by address: 0x80 takes
+  part, 0x10c has grid, 0x110 grid active, 0x118 grid. Which class holds what is from the vtables: the recorded
+  drives miss receivers the old fast paths took without a call (wheels, the car body's grid) and the school's water
+  meshes. An unknown vtable panics. Their ten bindings are no longer called on the five drives (3.49M calls fewer)
+  and stay bound for slot sites not converted yet. Next: 0x114 (`CEntity::E43VfD4`'s flag check), then the contact
+  response slots.
 - Typed allocations go through the stand-in allocator (`runner/heap.rs`: placement and log).
 
 ### Typed storage
