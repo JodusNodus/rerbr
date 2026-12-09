@@ -3,19 +3,20 @@
 use crate::source::CarData;
 use crate::text::{lut, Ini};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SuspensionKind {
     Strut,
     DoubleWishbone,
     /// `AXLE` (live axle), `ML` (multilink), `COSMIC` (rigid bodies and joints) or any other type: the linkage is not read
     /// (the arm points are zero), `Axle::type_name` names it. Track, hub mass, camber and toe are read; spring and
     /// damper where the file gives the wheel's own (see [`axle`]).
+    #[default]
     Other,
 }
 
 /// One axle's suspension, points in AC's car frame (x left, y up, z forward; metres, from the axle's centre line
 /// at the wheel's height: the file's own origin, see `notes`).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Axle {
     pub kind: SuspensionKind,
     /// The file's `TYPE` in upper case.
@@ -27,6 +28,12 @@ pub struct Axle {
     /// The wheel rate (N/m); `None` where the file has only a corner spring whose lever ratio is not known.
     pub spring_rate: Option<f64>,
     pub bump_stop_rate: f64,
+    /// The anti-roll bar's rate (`[ARB] FRONT`/`REAR`, N/m); `None` where the file has none.
+    pub arb: Option<f64>,
+    /// Fast damping (N s/m) and the wheel speed (m/s) it takes over at, `DAMP_FAST_BUMP` and `_BUMPTHRESHOLD`.
+    pub fast_bump: Option<(f64, f64)>,
+    /// `DAMP_FAST_REBOUND` and `_REBOUNDTHRESHOLD`.
+    pub fast_rebound: Option<(f64, f64)>,
     /// Slow bump and rebound damping (N s/m); `None` as the spring.
     pub damp_bump: Option<f64>,
     pub damp_rebound: Option<f64>,
@@ -100,6 +107,8 @@ pub struct AcCar {
     pub awd_front_share: Option<f64>,
     /// The drag area (m²): each wing's `CD_GAIN × CD(0°) × chord × span`, summed.
     pub drag_area: f64,
+    /// Downforce (N) on the front and rear axle at NGP's reference speed (`aero_downforce`); `None` without `aero.ini`.
+    pub downforce: Option<[f64; 2]>,
     pub brake_torque: f64,
     /// The handbrake's torque on the rear axle (N·m).
     pub handbrake_torque: f64,
@@ -159,6 +168,9 @@ fn axle(ini: &Ini, s: &str) -> Result<Axle, String> {
         toe_out: f("TOE_OUT")?,
         spring_rate,
         bump_stop_rate: ini.f64(s, "BUMP_STOP_RATE").unwrap_or(0.0),
+        arb: ini.f64("ARB", s),
+        fast_bump: ini.f64(s, "DAMP_FAST_BUMP").zip(ini.f64(s, "DAMP_FAST_BUMPTHRESHOLD")),
+        fast_rebound: ini.f64(s, "DAMP_FAST_REBOUND").zip(ini.f64(s, "DAMP_FAST_REBOUNDTHRESHOLD")),
         damp_bump,
         damp_rebound,
         strut_car: if strut { Some(v("STRUT_CAR")?) } else { None },
@@ -191,6 +203,55 @@ fn drag_area(data: &CarData) -> f64 {
                 * aero.f64(&s, "SPAN").unwrap_or(0.0)
         })
         .sum()
+}
+
+/// One `[WING_n]` of `aero.ini`.
+#[derive(Clone, Debug)]
+pub struct Wing {
+    pub chord: f64,
+    pub span: f64,
+    pub cl_gain: f64,
+    /// Fixed angle of attack (degrees).
+    pub angle: f64,
+    /// Position along the car (m, AC's z: forward positive, the centre of gravity the origin).
+    pub z: f64,
+    /// Lift coefficient by angle of attack (degrees).
+    pub cl: Vec<(f64, f64)>,
+}
+
+fn wings(aero: &Ini, data: &CarData) -> Vec<Wing> {
+    (0..)
+        .map(|i| format!("WING_{i}"))
+        .take_while(|s| aero.has_section(s))
+        .map(|s| Wing {
+            chord: aero.f64(&s, "CHORD").unwrap_or(0.0),
+            span: aero.f64(&s, "SPAN").unwrap_or(0.0),
+            cl_gain: aero.f64(&s, "CL_GAIN").unwrap_or(1.0),
+            angle: aero.f64(&s, "ANGLE").unwrap_or(0.0),
+            z: aero.str(&s, "POSITION").and_then(|p| p.split(',').nth(2)?.trim().parse().ok()).unwrap_or(0.0),
+            cl: aero.str(&s, "LUT_AOA_CL").and_then(|f| data.text(f)).map(|t| lut(&t)).unwrap_or_default(),
+        })
+        .collect()
+}
+
+/// NGP's reference for `FrontDownforce_NGP`/`RearDownforce_NGP`: the force at 150 km/h and sea-level density
+/// (`rbr_physics::car_body::downforce`).
+const REFERENCE_PRESSURE: f64 = 0.5 * 1.2040719 * 41.666668 * 41.666668;
+
+/// The downforce (N) on the front and rear axle at NGP's reference speed: each wing's `0.5 rho v^2 x CL x chord x
+/// span` (CL from the table at the wing's own angle, times `CL_GAIN`; AC's positive CL presses the car down; the
+/// ground-height table is not used), shared between the axles by its distance from them (`z` from the centre of
+/// gravity, the front axle `wheelbase x (1 - front_weight)` ahead of it), and not below 0.
+pub fn aero_downforce(wings: &[Wing], wheelbase: f64, front_weight: f64) -> [f64; 2] {
+    let mut out = [0.0; 2];
+    for w in wings {
+        let cl = if w.cl.is_empty() { 0.0 } else { crate::text::interp(&w.cl, w.angle) };
+        let force = REFERENCE_PRESSURE * w.cl_gain * cl * w.chord * w.span;
+        let front = ((w.z + wheelbase * front_weight) / wheelbase).clamp(0.0, 1.0);
+        out[0] += force * front;
+        out[1] += force * (1.0 - front);
+    }
+    out.map(|f: f64| f.max(0.0))
 }
 
 /// The tyre of the car's first compound: `[FRONT]`/`[REAR]`.
@@ -257,14 +318,16 @@ impl AcCar {
             other => return Err(format!("TRACTION/TYPE {other:?}")),
         };
         let diffs = read_diffs(&drv, drive);
+        let wheelbase = need(susp.f64("BASIC", "WHEELBASE"), "WHEELBASE")?;
+        let front_weight = need(susp.f64("BASIC", "CG_LOCATION"), "CG_LOCATION")?;
         Ok(AcCar {
             name: name.to_owned(),
             mass: need(car.f64("BASIC", "TOTALMASS"), "car.ini BASIC/TOTALMASS")?,
             inertia,
             steer_lock_deg: car.f64("CONTROLS", "STEER_LOCK"),
             steer_ratio: car.f64("CONTROLS", "STEER_RATIO"),
-            wheelbase: need(susp.f64("BASIC", "WHEELBASE"), "WHEELBASE")?,
-            front_weight: need(susp.f64("BASIC", "CG_LOCATION"), "CG_LOCATION")?,
+            wheelbase,
+            front_weight,
             front: axle(&susp, "FRONT")?,
             rear: axle(&susp, "REAR")?,
             torque,
@@ -283,6 +346,11 @@ impl AcCar {
             diffs,
             awd_front_share: drv.f64("AWD", "FRONT_SHARE"),
             drag_area: drag_area(data),
+            downforce: data.text("aero.ini").map(|t| {
+                let aero = Ini::parse(&t);
+                let wings = wings(&aero, data);
+                aero_downforce(&wings, wheelbase, front_weight)
+            }),
             handbrake_torque: brk.f64("DATA", "HANDBRAKE_TORQUE").unwrap_or(0.0),
             brake_torque: need(brk.f64("DATA", "MAX_TORQUE"), "brakes MAX_TORQUE")?,
             brake_front_share: need(brk.f64("DATA", "FRONT_SHARE"), "brakes FRONT_SHARE")?,
@@ -328,5 +396,20 @@ mod tests {
         let labels: Vec<_> = read_diffs(&full, Drive::Awd).into_iter().map(|(l, _)| l).collect();
         assert_eq!(labels, ["front", "centre", "rear"]);
         assert_eq!(read_diffs(&only, Drive::Rwd)[0].0, "axle");
+    }
+
+    #[test]
+    fn wing_downforce_is_shared_by_position() {
+        let wing =
+            |z, angle, cl_gain| Wing { chord: 1.0, span: 2.0, cl_gain, angle, z, cl: vec![(0.0, 0.2), (4.0, 0.4)] };
+        // A rear wing 1.6 m behind the centre of gravity (wheelbase 2.6, 50 % front): all on the rear axle.
+        // CL at 2 degrees is 0.3: 0.5 x 1.204 x 41.67^2 x 0.3 x 2 = 627 N.
+        let [f, r] = aero_downforce(&[wing(-1.6, 2.0, 1.0)], 2.6, 0.5);
+        assert_eq!(f, 0.0);
+        assert!((r - 627.2).abs() < 0.5, "{r}");
+        // A wing over the centre of gravity splits evenly; the gain scales it; lift (negative CL) is not downforce.
+        let [f, r] = aero_downforce(&[wing(0.0, 0.0, 0.5)], 2.6, 0.5);
+        assert!((f - r).abs() < 1e-9 && (f + r - 209.1).abs() < 0.5, "{f} {r}");
+        assert_eq!(aero_downforce(&[wing(0.0, 0.0, -1.0)], 2.6, 0.5), [0.0, 0.0]);
     }
 }

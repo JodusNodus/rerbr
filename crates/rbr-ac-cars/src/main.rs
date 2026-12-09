@@ -17,7 +17,7 @@ fn run() -> Result<(), String> {
         [c, d, ..] => (c.as_str(), Path::new(d)),
         _ => {
             return Err(
-                "usage: rbr-ac-cars add CAR [--skin NAME] [--cars DIR] | list-addable [AC_ROOT] | inspect|acd-check|convert|model CAR_DIR [--folder] --out DIR [--donor PACK | --corpus DIR... [--exclude NAME...] [--provenance]]".into()
+                "usage: rbr-ac-cars add CAR [--skin NAME] [--cars DIR] | list-addable [AC_ROOT] | inspect|acd-check|convert|model CAR_DIR [--folder] --out DIR [--donor PACK | --corpus DIR... [--exclude NAME...] [--every N] [--provenance]]".into()
             )
         }
     };
@@ -104,6 +104,10 @@ fn run() -> Result<(), String> {
                     let (mut peers, skipped) = rbr_ac_cars::corpus::load(&dirs);
                     for w in args.windows(2).filter(|w| w[0] == "--exclude") {
                         peers.retain(|p| !p.name.to_lowercase().contains(&w[1].to_lowercase()));
+                    }
+                    // `--every N`: every Nth pack by name only (a small population, for the dependence test).
+                    if let Some(n) = flag("--every").and_then(|n| n.parse::<usize>().ok()).filter(|n| *n > 1) {
+                        peers = peers.into_iter().enumerate().filter(|(i, _)| i % n == 0).map(|(_, p)| p).collect();
                     }
                     println!("corpus: {} NGP cars ({} packs skipped)", peers.len(), skipped.len());
                     rbr_ac_cars::convert::convert_synth(&car, &peers, Path::new(out))?

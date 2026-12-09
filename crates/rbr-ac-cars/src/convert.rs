@@ -2,7 +2,7 @@
 //! the values AC defines directly are overwritten; everything AC has no counterpart for (thermal and wear data, the
 //! diff maps, the hinge geometry, the hinged body parts, brake pressures, the roll bars) stays the donor's. Every
 //! change is listed in the [`Report`], old value and new.
-use crate::car::{AcCar, Diff, Drive};
+use crate::car::{AcCar, Axle, Diff, Drive};
 use crate::gears;
 use crate::geometry::{axle_geometry, from_pack, pose, spring_free_length, steering_gain, Params, WheelGeometry, V3};
 use crate::lsp_patch::Lsp;
@@ -173,6 +173,28 @@ impl Edit {
     fn vec3(&self, path: &[&str], key: &str) -> Result<[f64; 3], String> {
         let v: Vec<f64> = self.lsp.get(path, key)?.split_whitespace().filter_map(|t| t.parse().ok()).collect();
         <[f64; 3]>::try_from(v).map_err(|_| format!("{key} is not three numbers"))
+    }
+
+    /// `set` where the file has the key (keys only some packs have); no change otherwise.
+    fn set_if(&mut self, path: &[&str], key: &str, value: f64) -> Result<(), String> {
+        if self.lsp.get(path, key).is_ok() {
+            self.num(path, key, value)?;
+        }
+        Ok(())
+    }
+
+    /// Widens an option range (`<prefix>Min`, `<prefix>Max`, where the file has it) to hold `value`.
+    fn widen(&mut self, path: &[&str], prefix: &str, suffix: &str, value: f64) -> Result<(), String> {
+        let (min, max) = (format!("{prefix}Min{suffix}"), format!("{prefix}Max{suffix}"));
+        if let (Ok(lo), Ok(hi)) = (self.get_f64(path, &min), self.get_f64(path, &max)) {
+            if value < lo {
+                self.num(path, &min, value)?;
+            }
+            if value > hi {
+                self.num(path, &max, value)?;
+            }
+        }
+        Ok(())
     }
 
     /// Moves a vector's y by `dy`.
@@ -478,6 +500,11 @@ fn apply(car: &AcCar, pack: &mut Pack, gear_count_free: bool) -> Result<(), Stri
             let area = e.get_f64(&["CAR_ROOT"], "FrontArea")?;
             e.num(&["CAR_ROOT"], "DragCoefficient", drag / area)?;
         }
+        // Downforce: NGP's two forces are the car's at 150 km/h (`car::aero_downforce`).
+        if let Some([front, rear]) = car.downforce {
+            e.set_if(&["CAR_ROOT"], "FrontDownforce_NGP", front.round())?;
+            e.set_if(&["CAR_ROOT"], "RearDownforce_NGP", rear.round())?;
+        }
         for k in 0..KNOTS {
             e.num(&["CAR_ROOT", "Engine"], &format!("Tq_{k:02}_RPM_NGP"), rpm[k])?;
             e.num(&["CAR_ROOT", "Engine"], &format!("Tq_{k:02}_NGP"), shape[k])?;
@@ -528,6 +555,10 @@ fn apply(car: &AcCar, pack: &mut Pack, gear_count_free: bool) -> Result<(), Stri
                 }
                 let old_r = e.get_f64(&[wheel, "Tyre"], "CarcassRadius_NGP")?;
                 let side = e.get_f64(&[wheel, "Tyre"], "SideWallHeight_NGP")?;
+                // The bump stop's rate (N/m) is the rubber's stiffness; NGP ramps it in over the rubber's gap.
+                if ax.bump_stop_rate > 0.0 {
+                    e.set_if(&[wheel, "SpringDamper"], "BumpRubberStiffness", ax.bump_stop_rate)?;
+                }
                 e.num(&[wheel, "Tyre"], "CarcassRadius_NGP", tyre.radius - 0.010)?;
                 e.num(&[wheel, "Tyre"], "SideWallHeight_NGP", side + (tyre.radius - 0.010 - old_r))?;
                 e.num(&[wheel, "Tyre"], "CarcassWidth_NGP", tyre.width - 0.007)?;
@@ -603,6 +634,15 @@ fn apply(car: &AcCar, pack: &mut Pack, gear_count_free: bool) -> Result<(), Stri
                     }
                 }
             }
+            // The setup's anti-roll bars and bump stops must lie in their option ranges.
+            for (axle, ax) in [("Front", &car.front), ("Rear", &car.rear)] {
+                if let Some(rate) = ax.arb {
+                    e.widen(&["CarOptions"], &format!("{axle}RollBarStiffness"), "", rate)?;
+                }
+                if ax.bump_stop_rate > 0.0 {
+                    e.widen(&["DriveOptions"], "BumpStopStiffness", "_NGP", ax.bump_stop_rate)?;
+                }
+            }
             e.num(&["EngineOptions"], "MaxTorque_NGP", (peak * torque_scale).round())?;
             e.num(&["EngineOptions"], "IdleRPM_NGP", car.idle)?;
             let ratios: Vec<f64> = std::iter::once(car.reverse).chain(car.gears.iter().copied()).collect();
@@ -654,6 +694,7 @@ fn apply(car: &AcCar, pack: &mut Pack, gear_count_free: bool) -> Result<(), Stri
                     }
                 }
             }
+            write_dynamics(e, &car.front, &car.rear)?;
             e.num(&["Drive"], "MaxBrakePressureFront", pf.round())?;
             e.num(&["Drive"], "MaxBrakePressureRear", pr.round())?;
             for (i, (_, setup, damper, front)) in WHEELS.into_iter().enumerate() {
@@ -696,11 +737,48 @@ fn apply(car: &AcCar, pack: &mut Pack, gear_count_free: bool) -> Result<(), Stri
         })?;
     }
 
-    pack.report.notes.push("kept from the donor or baseline: thermal and wear data, roll bars, bump stops, downforce, tyre grip, lights, body parts".into());
+    for (name, ax) in [("front", &car.front), ("rear", &car.rear)] {
+        if ax.arb.is_none() {
+            pack.report.notes.push(format!(
+                "no [ARB] {} in suspensions.ini: the {name} roll bar stays the baseline's",
+                name.to_uppercase()
+            ));
+        }
+    }
+    if car.downforce.is_none() {
+        pack.report.notes.push("no aero.ini: the baseline's downforce stays".into());
+    }
+    pack.report.notes.push("kept from the donor or baseline: thermal and wear data, bump stop travels and damping, clutch and shift times, engine braking, brake discs, tyre grip, lights, body parts".into());
     if car.turbo.is_some() {
         pack.report.notes.push(
             "turbo: the torque table carries AC's boost approximation; NGP's own turbo keys are the donor's".into(),
         );
+    }
+    Ok(())
+}
+
+/// `setups/d_<surface>.lsp`: the anti-roll bars (AC's N/m is NGP's unit: the force on the bar per metre of the two
+/// sides' travel difference), the bump stops' rate (N/m) and the fast damping. NGP's high-speed damping takes over from the
+/// slow above its break speed (m/s), as AC's does above `DAMP_FAST_*THRESHOLD`. Keys a pack does not have (the bump stop
+/// and high-speed rebound keys are NGP 7's) are not added.
+fn write_dynamics(e: &mut Edit, front: &Axle, rear: &Axle) -> Result<(), String> {
+    for (axle, ax) in [("Front", front), ("Rear", rear)] {
+        if let Some(rate) = ax.arb {
+            e.num(&["Car"], &format!("{axle}RollBarStiffness"), rate)?;
+        }
+        if ax.bump_stop_rate > 0.0 {
+            e.set_if(&["Drive"], &format!("BumpStopStiffness{axle}_NGP"), ax.bump_stop_rate)?;
+        }
+        if let Some((damping, threshold)) = ax.fast_rebound {
+            e.set_if(&["Drive"], &format!("HighSpeedDampingRebound{axle}_NGP"), damping)?;
+            e.set_if(&["Drive"], &format!("HighSpeedBreakRebound{axle}_NGP"), threshold)?;
+        }
+    }
+    for (_, _, damper, front_wheel) in WHEELS {
+        if let Some((damping, threshold)) = if front_wheel { front } else { rear }.fast_bump {
+            e.set_if(&[damper], "DampingBumpHighSpeed", damping)?;
+            e.set_if(&[damper], "BumpHighSpeedBreak", threshold)?;
+        }
     }
     Ok(())
 }
@@ -844,5 +922,36 @@ mod tests {
         assert!((pitch / 0.000577 - 1.0).abs() < 0.05);
         assert!((yaw / 0.000562 - 1.0).abs() < 0.1);
         assert!(roll > 0.0);
+    }
+
+    #[test]
+    fn dynamics_map_roll_bars_bump_stops_and_fast_damping() {
+        let ax = |arb, fast_bump, fast_rebound| Axle {
+            bump_stop_rate: 250000.0,
+            arb,
+            fast_bump,
+            fast_rebound,
+            ..Default::default()
+        };
+        let front = ax(Some(12000.0), Some((2200.0, 0.05)), Some((4000.0, 0.06)));
+        let rear = ax(None, None, None);
+        let mut text = String::from("((\"S\"\n Car\n (\"Car\"\n  FrontRollBarStiffness 15000\n  RearRollBarStiffness 15500\n )\n Drive\n (\":-D\"\n  BumpStopStiffnessFront_NGP 168000\n  BumpStopStiffnessRear_NGP 172500\n  HighSpeedBreakReboundFront_NGP 0.3\n  HighSpeedDampingReboundFront_NGP 4960\n )\n");
+        for d in ["SpringDamperLF", "SpringDamperRF", "SpringDamperLB", "SpringDamperRB"] {
+            text += &format!(" {d}\n (\":-D\"\n  BumpHighSpeedBreak 0.3\n  DampingBumpHighSpeed 4130\n )\n");
+        }
+        text += "))\n";
+        let mut e = Edit { lsp: Lsp::new(text), file: "d".into(), changes: Vec::new(), writes: Vec::new() };
+        write_dynamics(&mut e, &front, &rear).unwrap();
+        let get = |e: &Edit, p: &[&str], k: &str| e.get_f64(p, k).unwrap();
+        assert_eq!(get(&e, &["Car"], "FrontRollBarStiffness"), 12000.0);
+        assert_eq!(get(&e, &["Car"], "RearRollBarStiffness"), 15500.0, "no [ARB] REAR: the baseline's stays");
+        assert_eq!(get(&e, &["Drive"], "BumpStopStiffnessFront_NGP"), 250000.0);
+        assert_eq!(get(&e, &["Drive"], "HighSpeedDampingReboundFront_NGP"), 4000.0);
+        assert_eq!(get(&e, &["Drive"], "HighSpeedBreakReboundFront_NGP"), 0.06);
+        assert_eq!(get(&e, &["SpringDamperRF"], "DampingBumpHighSpeed"), 2200.0);
+        assert_eq!(get(&e, &["SpringDamperRF"], "BumpHighSpeedBreak"), 0.05);
+        assert_eq!(get(&e, &["SpringDamperLB"], "DampingBumpHighSpeed"), 4130.0);
+        // A key the pack lacks is not added.
+        assert!(e.lsp.get(&["Drive"], "HighSpeedDampingReboundRear_NGP").is_err());
     }
 }
