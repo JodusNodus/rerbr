@@ -92,6 +92,8 @@ pub struct Provenance {
     /// An `ngp-constant` key whose value the adapter computed from spec values and a value of the reference pack's
     /// (the brake pressures, a kept axle's spring length), not one carried over.
     pub computed: bool,
+    /// The key's value as the pack holds it.
+    pub value: String,
 }
 
 /// The writes `convert` made: file, the block path it was given, the key.
@@ -132,7 +134,7 @@ fn walk(block: &Block, file: &str, chain: &mut Chain, labels: &mut Labels, ctx: 
                 walk(c, file, chain, labels, ctx, out);
                 labels.pop();
             }
-            Item::Entry { key, .. } => {
+            Item::Entry { key, values } => {
                 let wrote = |m: &HashMap<(String, String), Vec<Vec<String>>>| {
                     m.get(&(file.to_owned(), key.clone())).is_some_and(|paths| paths.iter().any(|p| matches(p, labels)))
                 };
@@ -152,7 +154,13 @@ fn walk(block: &Block, file: &str, chain: &mut Chain, labels: &mut Labels, ctx: 
                     .map(|l| l.first().map_or("", String::as_str))
                     .chain(std::iter::once(key.as_str()))
                     .collect();
-                out.push(Provenance { file: file.to_owned(), path: path.join("/"), source, computed });
+                out.push(Provenance {
+                    file: file.to_owned(),
+                    path: path.join("/"),
+                    source,
+                    computed,
+                    value: values.join(" "),
+                });
             }
         }
         chain.pop();

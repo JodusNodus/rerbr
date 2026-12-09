@@ -242,11 +242,12 @@ impl Edit {
     fn widen(&mut self, path: &[&str], prefix: &str, suffix: &str, value: f64) -> Result<(), String> {
         let (min, max) = (format!("{prefix}Min{suffix}"), format!("{prefix}Max{suffix}"));
         if let (Ok(lo), Ok(hi)) = (self.get_f64(path, &min), self.get_f64(path, &max)) {
+            // Written only when the reference's range does not hold the value: it depends on the reference.
             if value < lo {
-                self.num(path, &min, value)?;
+                self.num_ref(path, &min, value)?;
             }
             if value > hi {
-                self.num(path, &max, value)?;
+                self.num_ref(path, &max, value)?;
             }
         }
         Ok(())
@@ -690,7 +691,8 @@ fn apply(spec: &CarSpec, pack: &mut Pack, gear_count_free: bool) -> Result<(), S
                     e.set(&p, "vecJointAxis_VF", &v3(g.joint_axis))?;
                     e.set(&p, "vecSteeringMount_VF", &v3(g.steering_mount))?;
                     e.set(&p, "vecStrutRodMount_SF", &v3(g.strut_rod_mount))?;
-                    e.set(&p, "vecStrutHubPoint_SF", &v3(g.strut_hub_point))?;
+                    // The hub point carries the reference tyre's `HubOffset_NGP` (`Params::hub_offset`).
+                    e.set_ref(&p, "vecStrutHubPoint_SF", &v3(g.strut_hub_point))?;
                     e.num(&p, "StrutDimX", g.strut_dim_x)?;
                     e.num(&p, "StrutDimZ", g.strut_dim_z)?;
                     e.set(&p, "WishboneSign", &format!("{:+}", g.wishbone_sign))?;
@@ -707,7 +709,8 @@ fn apply(spec: &CarSpec, pack: &mut Pack, gear_count_free: bool) -> Result<(), S
                     e.set_if(&[wheel, "SpringDamper"], "BumpRubberStiffness", rate)?;
                 }
                 e.num(&[wheel, "Tyre"], "CarcassRadius_NGP", tyre.radius - 0.010)?;
-                e.num(&[wheel, "Tyre"], "SideWallHeight_NGP", side + (tyre.radius - 0.010 - old_r))?;
+                // The reference's sidewall, grown by what the carcass radius grows.
+                e.num_ref(&[wheel, "Tyre"], "SideWallHeight_NGP", side + (tyre.radius - 0.010 - old_r))?;
                 e.num(&[wheel, "Tyre"], "CarcassWidth_NGP", tyre.width - 0.007)?;
                 e.num(&[wheel, "Tyre"], "TreadWidth_NGP", tyre.width - 0.025)?;
             }
@@ -751,7 +754,7 @@ fn apply(spec: &CarSpec, pack: &mut Pack, gear_count_free: bool) -> Result<(), S
             // The pedal pressure's slider reaches 20 % over what the AC car's brakes need.
             for (key, need) in [("Front", pf), ("Rear", pr)] {
                 let max = e.get_f64(&["DriveOptions"], &format!("{key}BrakePressureMax"))?;
-                e.num(&["DriveOptions"], &format!("{key}BrakePressureMax"), max.max(need * 1.2).round())?;
+                e.num_ref(&["DriveOptions"], &format!("{key}BrakePressureMax"), max.max(need * 1.2).round())?;
             }
             for (i, option) in
                 ["WheelOptionsLF", "WheelOptionsRF", "WheelOptionsLB", "WheelOptionsRB"].into_iter().enumerate()
