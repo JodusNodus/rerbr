@@ -70,12 +70,18 @@ NAME` drops a car from the population (leave-one-out).
 | NGP Fiesta R2 (donor) | 12.56 s | 15.70 s | 40.4 m/s |
 | AC R2 Fiesta 2020 on that donor | 12.14 s | 15.36 s | 40.0 m/s |
 | NGP Focus WRC 2006 (donor) | 9.51 s | 11.42 s | 45.4 m/s |
-| AC Yaris WRC on that donor | 11.08 s | 12.75 s | 45.4 m/s |
-| AC R2, no donor, NGP R2 left out of the population | 12.82 s | 17.78 s | 33.9 m/s |
-| AC Yaris WRC, no donor | 13.39 s | 15.52 s | 39.3 m/s |
+| AC GR Yaris Rally1 Gravel (`hdt_wdt_toyota_yaris_wrc`) on that donor | 11.08 s | 12.75 s | 45.4 m/s |
+| AC R2, no donor, NGP R2 left out of the population, nearest car's geometry | 12.82 s | 17.78 s | 33.9 m/s |
+| AC R2, no donor, NGP R2 left out, generated geometry | 12.26 s | 15.41 s | 35.2 m/s (path-limited) |
+| AC GR Yaris Rally1 Gravel, no donor, generated geometry | 10.83 s | 12.49 s | 44.7 m/s |
 
 (Times include the start wait; the path, not the car, limits the peak.) The R2 pair is the same real car, so it checks
-the pipeline, not the geometry: the hinge geometry is the donor's. No oracle exists for the Yaris.
+the pipeline (with a donor, the geometry is the donor's) and, without one, the generated geometry: within 2.4 % of the
+NGP R2 on both times. No oracle exists for the Yaris.
+
+Smoke drive of the 24 rally cars that read (full corpus, the Fiesta R2 model as stand-in, 504 flat-out, 26000 steps): 22 reach
+38-55 m/s, 0-100 km/h in 10.4-18.7 s with the start wait (Focus 2001, Polo WRC, DS3 WRC, Fiesta WRC are slow off the line,
+not looked at); BMW E30 Gr.A peaks at 28.7 m/s. They are checks that a pack drives, not that it is right.
 
 ## Suspension geometry (`geometry.rs`, `linkage.rs`; `examples/geometry_check|survey|patch`)
 
@@ -128,21 +134,29 @@ keys (NGP's refresh in f64, `wheel/refresh.rs`), `linkage::solve` is AC's own li
   `DriveAxleMountOffset -0.05`, the axes `vecSteeringAxis (1,0,0)`, `vecStrutHubAxis (1,0,0)`, deform axes and 0.05 maxima
   (identical in all 42 packs), `vecPosOffset_NGP` 0 (`vecDriveAxleJointPos_VF` is skipped by NGP's parser and nothing reads
   the drive axle's direction). `HubOffset_NGP` is a `Params` input: the hub point carries it.
-- To wire: write the wheel keys, the setups' four keys, the options' `vecTopMount00` and ranges, `SteeringRackRatio`'s sign
-  (and its size from `steering_gain` and the lock), and set `SpringLength` with `spring_free_length` so the car rests at
-  `static_travel`; `ground_z` must agree with the pack's CoG z and body parts. Check runs (R2 front keys and `SpringLength` from
-  `geometry_patch` on the converted R2 donor pack, rear the donor's, rack ratio -0.038): flat-out on RSF 504 peak 40.0 m/s,
-  0-70 11.97 s, 0-100 15.18 s (NGP R2 40.4 / 12.56 / 15.70, the converted pack on the donor's own geometry 40.0 / 12.14 /
-  15.36); the circle on map 85 held 0.76-0.96 g at 17-20 m/s against 0.83-0.85. Zeroing `vecPosOffset_NGP` in the four
-  wheel blocks leaves that 504 drive's trace byte-identical (nothing reads the drive axle's direction).
+- Wired into `convert` (`apply`): per axle `axle_geometry` with `Params { hub_offset: the pack's tyre `HubOffset_NGP` }`
+  writes the wheel keys of the three surface files, the setups' four keys and `SpringLength` (`spring_free_length` at the
+  AC load over the wheel's rise per travel), the options' `vecTopMount00`, `nTopMountPositions 0`, rod and inclination
+  ranges, and `vecPosOffset_NGP` 0. `SteeringRackRatio` is `-sign(gain) x 360 / (|STEER_RATIO| x |gain|)` (rack travel per
+  steering-wheel turn: the lock's wheel angle over the gain; R2 -0.0587, the NGP R2's 0.038 has a smaller lock angle; AC
+  Yaris's `STEER_RATIO` is negative: use the magnitude, with the sign the wrong way round the car steers into the verge).
+- The physics holds a setup value to the options' range: a rod length or inclination outside `SteeringRodMin/Max` or
+  `WheelAxisInclMin/Max` is clamped. A baseline made from median ranges and one car's setup values (the donor-free
+  rear) drove with 0.3 of steering held on a straight until the ranges were written around the setup's values.
+- An axle the generator refuses (live axle, a linkage that does not close, left and right axle inclinations that differ
+  by more than 0.05 rad or lie beyond 0.4 rad) keeps the baseline's geometry; its inclination is solved for AC's static
+  camber at the default travel, its spring length rebuilt for AC's load and rate there, and the ranges set around it; if
+  the camber does not settle the axle's springs and camber stay the baseline's. A note names each.
+- Check runs of the pieces: R2 front keys and `SpringLength` on the converted R2 donor pack, rear the donor's, rack ratio
+  -0.038: 504 flat-out peak 40.0 m/s, 0-70 11.97 s, 0-100 15.18 s (NGP R2 40.4 / 12.56 / 15.70, the converted pack on the
+  donor's own geometry 40.0 / 12.14 / 15.36); the circle on map 85 held 0.76-0.96 g at 17-20 m/s against 0.83-0.85. Zeroing
+  `vecPosOffset_NGP` leaves that 504 drive's trace byte-identical.
 
 ## Open
 
-- Hinge geometry: built (`geometry.rs`, not yet wired into `convert`); see "Suspension geometry" below. Open there: the
-  rear of cars whose pivots are not along the car, DWB camber curves a strut cannot follow, the wiring (below).
+- Hinge geometry: built and wired ("Suspension geometry"). Open: rears whose pivots are not along the car (the R2's torsion
+  beam, the E30), DWB camber curves a strut cannot follow, live axles, the slow launches above.
 - Differentials (AC power/coast/preload against NGP's 11-point maps), brakes (torque against pressure and piston area),
   roll bars (different units), downforce (`CL`), turbo keys.
-- The donor-free packs are 15 % down on top speed from the nearest car's geometry; the generated geometry is the
-  acceptance test (R2 within about 3 % of the NGP R2's 40.4 m/s and 15.70 s to 100 km/h).
 - Gear counts: a car needs peers with its drive layout and gear count (`nearest` names what exists).
 - Visuals: a KN5 car loader; the cars are 1 to 1.5 GB with four LODs and PBR materials.

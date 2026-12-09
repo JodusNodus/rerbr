@@ -3,6 +3,7 @@
 //! diff maps, the hinge geometry, the hinged body parts, brake pressures, the roll bars) stays the donor's. Every
 //! change is listed in the [`Report`], old value and new.
 use crate::car::{AcCar, Drive};
+use crate::geometry::{axle_geometry, from_pack, pose, spring_free_length, steering_gain, Params, WheelGeometry, V3};
 use crate::lsp_patch::Lsp;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -157,6 +158,10 @@ impl Edit {
     }
 }
 
+fn v3(a: V3) -> String {
+    a.map(n).join(" ")
+}
+
 fn nibble(features: f64) -> u32 {
     features as u32 & 0xF
 }
@@ -271,6 +276,76 @@ fn apply(car: &AcCar, pack: &mut Pack) -> Result<(), String> {
         None
     };
 
+    // The suspension from AC's points. An axle the generator refuses (a live axle, a linkage with no strut equivalent)
+    // keeps the baseline's, with a note.
+    let hub_offset =
+        pack.lsp("tarmac.lsp")?.get(&["CAR_WHEEL_LF", "Tyre"], "HubOffset_NGP")?.trim().parse().unwrap_or(-0.045);
+    let params = Params { hub_offset, ..Params::default() };
+    let mut axles: [Option<[WheelGeometry; 2]>; 2] = [None, None];
+    for (i, name) in ["front", "rear"].into_iter().enumerate() {
+        // The two wheels of an axle are mirrors in the packs; AC's data that fits to two different wheels (a live axle
+        // tagged as wishbones) or to an axle turned far out of the corpus' range is not a linkage NGP can hold.
+        let sane = |g: [WheelGeometry; 2]| {
+            let [l, r] = &g;
+            let (a, b) = (l.wheel_axis_inclination, r.wheel_axis_inclination);
+            if (a - b).abs() > 0.05 || a.abs().max(b.abs()) > 0.4 {
+                Err(format!("the wheels' axle inclinations ({a:+.3}, {b:+.3} rad) are not a mirrored pair in range"))
+            } else {
+                Ok(g)
+            }
+        };
+        match axle_geometry(car, i == 1, &params).and_then(sane) {
+            Ok(g) => axles[i] = Some(g),
+            Err(e) => pack.report.notes.push(format!("{name} suspension kept from the baseline: {e}")),
+        }
+    }
+    // An axle kept from the baseline is rested at the default strut travel: the axle inclination that gives AC's static camber there; the spring's free length is then set for AC's load and
+    // rate. `(travel, inclination, wheel rise per travel)` per wheel.
+    let mut kept: [Option<(f64, f64, f64)>; 4] = [None; 4];
+    if axles.iter().any(Option::is_none) {
+        let (tarmac, setup, opts) =
+            (pack.lsp("tarmac.lsp")?, pack.lsp("setups/d_tarmac.lsp")?, pack.lsp("r_tarmac.lsp")?);
+        // The left wheel's pose stands for the axle (the baseline's wheels are mirrors).
+        for (i, (_, _, _, front)) in WHEELS.into_iter().enumerate().step_by(2) {
+            let axle = usize::from(!front);
+            if axles[axle].is_some() {
+                continue;
+            }
+            let name = ["front", "rear"][axle];
+            let solved = (|| -> Result<(f64, f64, f64), String> {
+                let mut g = from_pack(&tarmac, &setup, &opts, i)?;
+                let t = params.static_travel;
+                let target = if front { car.front.static_camber_deg } else { car.rear.static_camber_deg };
+                let mut a = g.wheel_axis_inclination;
+                for _ in 0..6 {
+                    g.wheel_axis_inclination = a;
+                    a -= (target - pose(&g, t, 0.0).camber_deg()).to_radians();
+                }
+                g.wheel_axis_inclination = a;
+                if (pose(&g, t, 0.0).camber_deg() - target).abs() > 0.05 || (a - g.wheel_axis_inclination).abs() > 1.0 {
+                    return Err("the camber does not settle on the baseline's linkage".into());
+                }
+                let dz = (pose(&g, t + 1e-4, 0.0).wheel_centre[2] - pose(&g, t - 1e-4, 0.0).wheel_centre[2]) / 2e-4;
+                Ok((t, a, dz))
+            })();
+            match solved {
+                Ok(k) => (kept[i], kept[i + 1]) = (Some(k), Some(k)),
+                Err(e) => pack
+                    .report
+                    .notes
+                    .push(format!("{name} springs and camber left as the baseline's (no rest pose to rebuild: {e})")),
+            }
+        }
+    }
+    // Wheel angle per metre of rack (left wheel) sets the rack's travel per turn: the lock's wheel angle over the gain.
+    let rack_ratio = axles[0].as_ref().map(|[l, _]| {
+        let gain = steering_gain(l);
+        -gain.signum() * 360.0 / (car.steer_ratio.abs() * gain.abs())
+    });
+    if let Some(r) = rack_ratio {
+        pack.report.notes.push(format!("SteeringRackRatio {r:+.4} from the front linkage's steering gain"));
+    }
+
     pack.edit("common.lsp", |e| {
         e.set(&["CAR_BODY"], "vecCenterOfGravity", &{
             let [x, _, z] = e.vec3(&["CAR_BODY"], "vecCenterOfGravity")?;
@@ -280,6 +355,9 @@ fn apply(car: &AcCar, pack: &mut Pack) -> Result<(), String> {
         e.set(&["CAR_ROOT"], "vecLocalInverseInertiaDiagonal", &inertia.map(n).join(" "))?;
         e.num(&["CAR_ROOT"], "EffWheelRadius", radius)?;
         e.num(&["CAR_ROOT"], "MaxSteeringLock", steer_turns)?;
+        if let Some(r) = rack_ratio {
+            e.num(&["CAR_ROOT"], "SteeringRackRatio", r)?;
+        }
         if drag > 0.0 {
             let area = e.get_f64(&["CAR_ROOT"], "FrontArea")?;
             e.num(&["CAR_ROOT"], "DragCoefficient", drag / area)?;
@@ -316,11 +394,26 @@ fn apply(car: &AcCar, pack: &mut Pack) -> Result<(), String> {
             if e.lsp.get(&["CAR_ROOT"], "CarId").is_ok() {
                 e.set(&["CAR_ROOT"], "CarId", &car_id(&car.name).to_string())?;
             }
-            for (wheel, _, _, front) in WHEELS {
+            for (i, (wheel, _, _, front)) in WHEELS.into_iter().enumerate() {
                 let ax = if front { &car.front } else { &car.rear };
                 let tyre = if front { &car.tyre_front } else { &car.tyre_rear };
                 e.num(&[wheel], "InverseMass", 1.0 / ax.hub_mass)?;
-                if front {
+                if let Some(pair) = &axles[usize::from(!front)] {
+                    let g = &pair[i % 2];
+                    let p = [wheel];
+                    e.set(&p, "vecPosOffset_NGP", "0 0 0")?;
+                    e.set(&p, "vecDriveAxleJointPos_VF", &v3(g.drive_axle_joint_pos))?;
+                    e.num(&p, "WishboneLength", g.wishbone_length)?;
+                    e.set(&p, "vecJointMount_VF", &v3(g.joint_mount))?;
+                    e.set(&p, "vecJointAxis_VF", &v3(g.joint_axis))?;
+                    e.set(&p, "vecSteeringMount_VF", &v3(g.steering_mount))?;
+                    e.set(&p, "vecStrutRodMount_SF", &v3(g.strut_rod_mount))?;
+                    e.set(&p, "vecStrutHubPoint_SF", &v3(g.strut_hub_point))?;
+                    e.num(&p, "StrutDimX", g.strut_dim_x)?;
+                    e.num(&p, "StrutDimZ", g.strut_dim_z)?;
+                    e.set(&p, "WishboneSign", &format!("{:+}", g.wishbone_sign))?;
+                    e.set(&p, "SteeringSign", &format!("{:+}", g.steering_sign))?;
+                } else if front {
                     for key in ["vecDriveAxleJointPos_VF", "vecJointMount_VF", "vecSteeringMount_VF"] {
                         e.shift_y(&[wheel], key, dy)?;
                     }
@@ -335,6 +428,12 @@ fn apply(car: &AcCar, pack: &mut Pack) -> Result<(), String> {
             Ok(())
         })?;
 
+        let kept_rods: [Option<f64>; 4] = {
+            let setup = pack.lsp(&format!("setups/d_{s}.lsp"))?;
+            std::array::from_fn(|i| {
+                kept[i].and_then(|_| setup.get(&[WHEELS[i].1], "SteeringRodLength").ok()?.trim().parse().ok())
+            })
+        };
         pack.edit(&format!("r_{s}.lsp"), |e| {
             let [x, _, z] = e.vec3(&["CarOptions"], "vecCenterOfGravity")?;
             e.set(&["CarOptions"], "vecCenterOfGravity", &format!("{} {} {}", n(x), n(cg_y), n(z)))?;
@@ -350,6 +449,25 @@ fn apply(car: &AcCar, pack: &mut Pack) -> Result<(), String> {
             for (key, need) in [("Front", pf), ("Rear", pr)] {
                 let max = e.get_f64(&["DriveOptions"], &format!("{key}BrakePressureMax"))?;
                 e.num(&["DriveOptions"], &format!("{key}BrakePressureMax"), max.max(need * 1.2).round())?;
+            }
+            for (i, option) in
+                ["WheelOptionsLF", "WheelOptionsRF", "WheelOptionsLB", "WheelOptionsRB"].into_iter().enumerate()
+            {
+                if let Some(pair) = &axles[i / 2] {
+                    let g = &pair[i % 2];
+                    e.num(&[option], "nTopMountPositions", 0.0)?;
+                    e.set(&[option], "vecTopMount00", &v3(g.top_mount))?;
+                    e.num(&[option], "SteeringRodMin", g.steering_rod_length - 0.01)?;
+                    e.num(&[option], "SteeringRodMax", g.steering_rod_length + 0.01)?;
+                    e.num(&[option], "WheelAxisInclMin", g.wheel_axis_inclination - 0.15)?;
+                    e.num(&[option], "WheelAxisInclMax", g.wheel_axis_inclination + 0.15)?;
+                } else if let (Some((_, incl, _)), Some(rod)) = (kept[i], kept_rods[i]) {
+                    // The physics holds the setup's values to these ranges.
+                    e.num(&[option], "SteeringRodMin", rod - 0.01)?;
+                    e.num(&[option], "SteeringRodMax", rod + 0.01)?;
+                    e.num(&[option], "WheelAxisInclMin", incl - 0.15)?;
+                    e.num(&[option], "WheelAxisInclMax", incl + 0.15)?;
+                }
             }
             e.num(&["EngineOptions"], "MaxTorque_NGP", (peak * torque_scale).round())?;
             e.num(&["EngineOptions"], "IdleRPM_NGP", car.idle)?;
@@ -410,9 +528,34 @@ fn apply(car: &AcCar, pack: &mut Pack) -> Result<(), String> {
             }
             e.num(&["Drive"], "MaxBrakePressureFront", pf.round())?;
             e.num(&["Drive"], "MaxBrakePressureRear", pr.round())?;
-            for (_, setup, damper, front) in WHEELS {
+            for (i, (_, setup, damper, front)) in WHEELS.into_iter().enumerate() {
                 let ax = if front { &car.front } else { &car.rear };
-                e.num(&[setup], "WheelAxisInclination", ax.static_camber_deg.to_radians())?;
+                if let Some(pair) = &axles[usize::from(!front)] {
+                    let g = &pair[i % 2];
+                    let share = if front { car.front_weight } else { 1.0 - car.front_weight };
+                    let dz = (pose(g, g.static_travel + 1e-4, 0.0).wheel_centre[2]
+                        - pose(g, g.static_travel - 1e-4, 0.0).wheel_centre[2])
+                        / 2e-4;
+                    let force = car.mass * 9.81 * share / 2.0 / -dz;
+                    let helper_min = e.get_f64(&[damper], "HelperSpringMinLength")?;
+                    e.num(
+                        &[damper],
+                        "SpringLength",
+                        spring_free_length(force, ax.spring_rate, g.static_travel, helper_min),
+                    )?;
+                    e.set(&[setup], "TopMountSlot", "0")?;
+                    e.num(&[setup], "SteeringRodLength", g.steering_rod_length)?;
+                    e.num(&[setup], "StrutPlatformHeight", g.strut_platform_height)?;
+                    e.num(&[setup], "WheelAxisInclination", g.wheel_axis_inclination)?;
+                } else if kept[i].is_none() {
+                    continue;
+                } else if let Some((travel, incl, dz)) = kept[i] {
+                    let share = if front { car.front_weight } else { 1.0 - car.front_weight };
+                    let force = car.mass * 9.81 * share / 2.0 / -dz;
+                    let helper_min = e.get_f64(&[damper], "HelperSpringMinLength")?;
+                    e.num(&[damper], "SpringLength", spring_free_length(force, ax.spring_rate, travel, helper_min))?;
+                    e.num(&[setup], "WheelAxisInclination", incl)?;
+                }
                 e.num(&[damper], "SpringStiffness", ax.spring_rate)?;
                 e.num(&[damper], "DampingBump", ax.damp_bump)?;
                 e.num(&[damper], "DampingRebound", ax.damp_rebound)?;
@@ -421,7 +564,7 @@ fn apply(car: &AcCar, pack: &mut Pack) -> Result<(), String> {
         })?;
     }
 
-    pack.report.notes.push("kept from the donor or baseline: thermal and wear data, brake pressures and discs, differentials, roll bars, hinge geometry (pivots, struts, steering), bump stops, downforce, tyre grip, lights, body parts".into());
+    pack.report.notes.push("kept from the donor or baseline: thermal and wear data, roll bars, bump stops, downforce, tyre grip, lights, body parts".into());
     if car.turbo.is_some() {
         pack.report.notes.push(
             "turbo: the torque table carries AC's boost approximation; NGP's own turbo keys are the donor's".into(),

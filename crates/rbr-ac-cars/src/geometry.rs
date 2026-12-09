@@ -21,6 +21,7 @@
 
 use crate::car::{AcCar, SuspensionKind};
 use crate::linkage::{solve, Rest};
+use crate::lsp_patch::Lsp;
 
 pub type V3 = [f64; 3];
 
@@ -258,6 +259,89 @@ pub fn ac_rest(car: &AcCar, rear: bool, side: f64, params: &Params) -> Rest {
         wheel_centre: m([0.0; 3]),
         axle: [side * c.cos(), 0.0, -c.sin()],
     }
+}
+
+/// The `WheelGeometry` of wheel `i` (LF, RF, LB, RB) read from a pack's `tarmac.lsp`, `setups/d_tarmac.lsp` and
+/// `r_tarmac.lsp`; its `static_travel` is 0 (see [`rest_travel`]).
+pub fn from_pack(tarmac: &Lsp, setup: &Lsp, opts: &Lsp, i: usize) -> Result<WheelGeometry, String> {
+    const NAMES: [(&str, &str, &str); 4] = [
+        ("CAR_WHEEL_LF", "WheelLF", "WheelOptionsLF"),
+        ("CAR_WHEEL_RF", "WheelRF", "WheelOptionsRF"),
+        ("CAR_WHEEL_LB", "WheelLB", "WheelOptionsLB"),
+        ("CAR_WHEEL_RB", "WheelRB", "WheelOptionsRB"),
+    ];
+    let (w, s, o) = NAMES[i];
+    let num = |l: &Lsp, path: &[&str], key: &str| -> Result<f64, String> {
+        l.get(path, key)?.split_whitespace().next().and_then(|t| t.parse().ok()).ok_or_else(|| key.to_owned())
+    };
+    let vec3 = |l: &Lsp, path: &[&str], key: &str| -> Result<V3, String> {
+        let v: Vec<f64> = l.get(path, key)?.split_whitespace().filter_map(|t| t.parse().ok()).collect();
+        V3::try_from(v).map_err(|_| key.to_owned())
+    };
+    let wp = [w];
+    let slot = num(setup, &[s], "TopMountSlot")? as u32;
+    Ok(WheelGeometry {
+        side: if i.is_multiple_of(2) { 1.0 } else { -1.0 },
+        drive_axle_joint_pos: vec3(tarmac, &wp, "vecDriveAxleJointPos_VF")?,
+        drive_axle_mount_offset: num(tarmac, &wp, "DriveAxleMountOffset")?,
+        steering_axis: vec3(tarmac, &wp, "vecSteeringAxis_VF")?,
+        wishbone_length: num(tarmac, &wp, "WishboneLength")?,
+        joint_mount: vec3(tarmac, &wp, "vecJointMount_VF")?,
+        joint_axis: vec3(tarmac, &wp, "vecJointAxis_VF")?,
+        steering_mount: vec3(tarmac, &wp, "vecSteeringMount_VF")?,
+        strut_rod_mount: vec3(tarmac, &wp, "vecStrutRodMount_SF")?,
+        strut_hub_point: vec3(tarmac, &wp, "vecStrutHubPoint_SF")?,
+        strut_hub_axis: vec3(tarmac, &wp, "vecStrutHubAxis_SF")?,
+        strut_dim_x: num(tarmac, &wp, "StrutDimX")?,
+        strut_dim_z: num(tarmac, &wp, "StrutDimZ")?,
+        wishbone_sign: num(tarmac, &wp, "WishboneSign")?,
+        steering_sign: num(tarmac, &wp, "SteeringSign")?,
+        pos_offset: [0.0; 3],
+        top_mount_deform_up_axis: [0.0, 0.0, 1.0],
+        top_mount_deform_side_axis: [0.0; 3],
+        top_mount_max_deform_side: 0.05,
+        top_mount_max_deform_up: 0.05,
+        top_mount_slot: slot,
+        steering_rod_length: num(setup, &[s], "SteeringRodLength")?,
+        strut_platform_height: num(setup, &[s], "StrutPlatformHeight")?,
+        wheel_axis_inclination: num(setup, &[s], "WheelAxisInclination")?,
+        top_mount: vec3(opts, &[o], &format!("vecTopMount{slot:02}"))?,
+        hub_offset: num(tarmac, &[w, "Tyre"], "HubOffset_NGP")?,
+        static_travel: 0.0,
+        fit: Default::default(),
+    })
+}
+
+/// The strut travel at which the pack's spring `damper` (a `SpringDamper<xx>` block of its setup) carries `load` N of
+/// wheel load on geometry `g`: NGP's spring force `rate x (free - (travel - helper_min))` (the helper spring in series
+/// below its span) against the load over the wheel's rise per metre of travel.
+pub fn rest_travel(g: &WheelGeometry, setup: &Lsp, damper: &str, load: f64) -> Result<f64, String> {
+    let num = |key: &str| -> Result<f64, String> {
+        setup.get(&[damper], key)?.split_whitespace().next().and_then(|t| t.parse().ok()).ok_or_else(|| key.to_owned())
+    };
+    let (k, free, hmin, hl, hr) = (
+        num("SpringStiffness")?,
+        num("SpringLength")?,
+        num("HelperSpringMinLength")?,
+        num("HelperSpringLength")?,
+        num("HelperSpringStiffness")?,
+    );
+    let spring = |t: f64| {
+        let s = (free - (t - hmin)) * k;
+        if (hl - hmin) * hr <= s {
+            s
+        } else {
+            k * hr / (k + hr) * ((hl + free) - t)
+        }
+    };
+    for n in 0..1000 {
+        let t = -0.1 + 0.001 * n as f64;
+        let dz = (pose(g, t + 1e-4, 0.0).wheel_centre[2] - pose(g, t - 1e-4, 0.0).wheel_centre[2]) / 2e-4;
+        if spring(t) <= load * -dz {
+            return Ok(t);
+        }
+    }
+    Err(format!("{damper}: no rest travel under {load:.0} N"))
 }
 
 /// The two wheels (left, right) of one axle. `rear` puts the axle at `y = 0` (the front at `-wheelbase`).
