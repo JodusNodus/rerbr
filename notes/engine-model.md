@@ -542,10 +542,11 @@ game").
   with a closed pedal (engine above the new gear's speed) now slip at the clutch's capacity instead of snapping: the
   Escort Mk II and Fiesta R2 reach 50 km/h 0.05 and 0.04 s sooner, the Rally2, Celica, Fiat and Golf the same to the
   ms (Escort Mk II, locked braking, 28.9 m, was 26.6).
-- The clutch help's band is NGP's per car (the Golf 89.0-99.5 rad/s, set for NGP's 89 rad/s idle); our idle is
-  `IdleRPM` (104.7), above the band's top, so the clutch is fully closed at our idle and a car braked to a stop on
-  locked wheels with the clutch in gear closes it on them once the engine recovers (not exercised: the autopilot's
-  first gear holds the clutch open).
+- The clutch help's band is NGP's per car, 0.85-0.95 of `IdleRPM` (the Golf 89.0-99.5 rad/s, at NGP's 89 rad/s
+  idle). Our idle is `IdleRPM` (104.7), above that band's top, which left the clutch fully closed at our idle and a
+  car braked to a stop on locked wheels with the clutch in gear closing it on them once the engine recovered. With a
+  model set the band starts at `IdleRPM`, its width kept (the Golf 104.7-115.2; `rbr_step::vcu::at_model_idle`,
+  2026-12-09); not yet measured in a run.
 - Wheel power against the 2017-21 World Rally Cars' telemetry (2026-11-10; `notes/tyre-model.md`, "Real stage
   telemetry": `harness/rally_wot.py fit` on seven tarmac events): 221-234 kW at 6500-7500 rpm at 1390 kg; the i20 Coupe
   WRC 2020 by the same fit 225-239 under ngp and 249-258 with the whole torque (9-16 % over). From the sheet's 380 PS

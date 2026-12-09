@@ -128,6 +128,7 @@ fn with_unit<T>(
     run: impl FnOnce(&mut VcuView, &mut VcuCallees, &layout::Tuning) -> T,
 ) -> T {
     let tuning = tuning_in(mem);
+    let tuning = if host.models().is_some_and(|m| m.engine_is_set()) { at_model_idle(tuning) } else { tuning };
     let mut calls = VcuCallees { host, scratch, held: (host.typed(), mem.clone()) };
     let typed = host.typed();
     assert!(typed.car.vcu.is(scratch), "the VCU at {scratch:#x} is not the car's");
@@ -176,6 +177,17 @@ fn copy_def(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 
 // NGP's per-car tuning words: the VCU's shift and launch words.
 
+/// Where NGP's launch clutch band starts: 0.85 of the car's `IdleRPM_NGP` (`ngp::layout::car_init`), at NGP's own idle.
+const NGP_BAND_FROM: f32 = 0.85;
+
+/// With an engine model set (ours, experimental): the launch clutch band moved up to start at `IdleRPM_NGP`, where
+/// the model idles (NGP's own idle model sits near 0.85 of it), its width kept, so the clutch help opens at the
+/// model's idle as it does at NGP's (`notes/engine-model.md`, "clutch help's band").
+fn at_model_idle(t: layout::Tuning) -> layout::Tuning {
+    let clutch_from = t.clutch_from / NGP_BAND_FROM;
+    layout::Tuning { clutch_from, clutch_to: clutch_from + (t.clutch_to - t.clutch_from), ..t }
+}
+
 /// The VCU's shift cooldown, launch rpm and launch clutch band: NGP's per-car `10172db0`, `10172db4`, `10171ae4`,
 /// `10172338` and `101767c4`.
 fn tuning_in(mem: &Mem) -> layout::Tuning {
@@ -187,5 +199,29 @@ fn tuning_in(mem: &Mem) -> layout::Tuning {
         clutch_to: d(0x1017_2338),
         clutch_slope: d(0x1017_67c4),
         cut_margin: d(0x1017_1ab4),
+    }
+}
+
+#[cfg(test)]
+mod band_tests {
+    use super::*;
+
+    /// The Golf's band (`IdleRPM_NGP` 1000): NGP's 89.0-99.5 rad/s moves to start at 104.7, the same 10.5 wide.
+    #[test]
+    fn the_band_starts_at_the_model_idle() {
+        let idle = 1000.0 * std::f32::consts::PI / 30.0;
+        let ngp = layout::Tuning {
+            cooldown: 0.05,
+            launch_rpm: 5000.0,
+            clutch_from: idle * 0.85,
+            clutch_to: idle * 0.95,
+            clutch_slope: -1.0 / (idle * 0.1),
+            cut_margin: 300.0,
+        };
+        let ours = at_model_idle(ngp);
+        assert!((ours.clutch_from - idle).abs() < 1e-4, "{}", ours.clutch_from);
+        assert!((ours.clutch_to - ours.clutch_from - (ngp.clutch_to - ngp.clutch_from)).abs() < 1e-4);
+        assert_eq!(ours.clutch_slope, ngp.clutch_slope);
+        assert_eq!((ours.cooldown, ours.launch_rpm, ours.cut_margin), (0.05, 5000.0, 300.0));
     }
 }
