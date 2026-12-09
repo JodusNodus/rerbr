@@ -17,16 +17,16 @@ mod step_forward;
 use crate::collision::E37_EDGE_EDGE;
 use crate::rigid_body::{BODY_EVENT_EMIT, E43VF64, E43VF6C, LOOKUP_TWIN, WALKER};
 pub(crate) use detection::detector_vf04;
+pub(crate) use detection::kernel_collect_in;
 use detection::{
-    collide_window, e46_l2_vf04, giant_vf04, kernel_5bd0, l1_collision_vf04, l1_pen_vf04, penetration_check,
-    penetration_ctor, penetration_vf04, run_collision_detectors, PENETRATION_CTOR,
+    collide_window, e46_l2_vf04, giant_vf04, l1_collision_vf04, l1_pen_vf04, penetration_check, penetration_ctor,
+    penetration_vf04, run_collision_detectors, PENETRATION_CTOR,
 };
 use mounted_body::{mounted_pose_update, mounted_set_state, mounted_vf64, mounted_vf6c};
 pub(crate) use passenger_step::step as passenger_step;
 pub(crate) use slots::dispatch_vf5c;
 use slots::{
-    accumulate_forces, entity_vf00, entity_vf158, entity_vf88, flag_is_one, flag_is_two, m40c0, m46a0, mat_mul,
-    reg_wall, unlink_a, vf80, vf8c,
+    accumulate_forces, entity_vf00, entity_vf158, flag_is_one, flag_is_two, m40c0, m46a0, mat_mul, reg_wall, unlink_a,
 };
 pub(crate) use step_forward::scope;
 use step_forward::{advance_contact_bodies, advance_contact_bodies_remainder, chan_enter, prof_exit, step_forward_run};
@@ -56,12 +56,9 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("physics_core", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 33] = [
+pub static BINDINGS: [Binding; 29] = [
     bind(0x528690, "ProfExit", prof_exit),
     bind(0x529240, "CSolid::E43Vf5C", dispatch_vf5c),
-    bind(0x5293d0, "CSolid::E43Vf80", vf80),
-    bind(0x5293e0, "CSolid::E43Vf8C", vf8c),
-    bind(0x519a40, "CEntity::E43Vf88", entity_vf88),
     bind(0x519950, "CEntity::Vf00", entity_vf00),
     bind(0x519aa0, "CEntity::E43Vf158", entity_vf158),
     bind(0x4e41a0, "E34Link10::UnlinkA", unlink_a),
@@ -75,7 +72,6 @@ pub static BINDINGS: [Binding; 33] = [
     bind(0x524480, "CL2PenetrationDetector::Vf04", penetration_vf04),
     bind(0x5246a0, "E45_M46A0", m46a0),
     bind(0x525a20, "E46L1PenDetector::Vf04", l1_pen_vf04),
-    bind(0x525bd0, "E46_Kernel5bd0", kernel_5bd0),
     bind(0x5257e0, "E46L2Detector::Vf04", e46_l2_vf04),
     bind(0x526ad0, "CL1CollisionDetector::Vf04", l1_collision_vf04),
     bind(0x526cc0, "CPhysics::PenCheck", penetration_check),

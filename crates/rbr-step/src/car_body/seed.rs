@@ -7,7 +7,6 @@ use rbr_physics::car_body::setup::{self, SetupCalls};
 use rbr_physics::car_body::wiring::{self, WiringCalls};
 use rbr_physics::mem::Mem;
 
-use super::step::SLOT_S8C;
 use super::Frame;
 use crate::enter;
 use crate::{Ctx, Decline, Host, Regs, Return};
@@ -63,7 +62,7 @@ impl<S: CarStore> ControlCalls<S> for Seed<'_> {
     }
 
     fn blocked(&mut self, car: u32) -> u32 {
-        self.slot(car, SLOT_S8C)
+        crate::entities::dispatch::end_step(self.host, &mut self.mem, car)
     }
 
     fn reset_car(&mut self, car: u32) {

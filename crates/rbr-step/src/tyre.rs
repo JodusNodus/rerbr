@@ -57,7 +57,12 @@ pub(crate) fn on_tyre<T>(ctx: &mut Ctx, scratch: u32, run: impl FnOnce(&mut Tyre
 }
 
 /// [`on_tyre`] on `host` and `mem`.
-fn on_tyre_in<T>(host: &dyn Host, mem: &mut Mem, scratch: u32, run: impl FnOnce(&mut TyreView, TyreId) -> T) -> T {
+pub(crate) fn on_tyre_in<T>(
+    host: &dyn Host,
+    mem: &mut Mem,
+    scratch: u32,
+    run: impl FnOnce(&mut TyreView, TyreId) -> T,
+) -> T {
     let typed = host.typed();
     let mut tyres = typed.car.tyres.borrow_mut();
     let id = tyres.id_of(scratch).unwrap_or_else(|| panic!("the tyre at {scratch:#x} is not the car's"));

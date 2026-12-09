@@ -59,7 +59,7 @@ impl CollideHost for CollideCalls<'_> {
     }
 
     fn grid_source(&mut self, body: u32) -> u32 {
-        self.slot(self.s - 0xC, body, 0x118, &[])
+        crate::entities::dispatch::entity_grid(self.host, &self.mem, body)
     }
 
     fn build_grid(&mut self, source: u32, transform: u32, identity: u32) {

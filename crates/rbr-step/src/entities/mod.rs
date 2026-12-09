@@ -6,6 +6,7 @@
 use crate::Binding;
 
 mod collide_init;
+pub(crate) mod dispatch;
 mod e90;
 mod entity_slots;
 mod frame;
@@ -18,10 +19,9 @@ pub(crate) use collide_init::collide_init;
 use collide_init::collide_init_run;
 use e90::{e90_seg_ctor_run, e90_seg_dtor_run};
 use entity_slots::{
-    clear_acc_run, dummy_present, dummy_vf11c, dummy_vf_cc, e43_vf_d4, entity_vf140, entity_vf80_run, entity_vf9c_run,
-    entity_vf_cc, entity_vf_d0, entity_vf_e8, entity_vf_f0, entity_vfa0_run, entity_vfb0_run, exclusion_test_run,
-    ground_present, ground_vf_cc, ground_vf_e8, old_frame_of_run, remove_exclusion_run, sample_indexed_run, vf118,
-    vf120_run, vf_ac,
+    clear_acc_run, dummy_vf11c, dummy_vf_cc, e43_vf_d4, entity_vf140, entity_vf9c_run, entity_vf_cc, entity_vf_d0,
+    entity_vf_e8, entity_vf_f0, entity_vfa0_run, entity_vfb0_run, exclusion_test_run, ground_vf_cc, ground_vf_e8,
+    old_frame_of_run, remove_exclusion_run, sample_indexed_run, vf120_run, vf_ac,
 };
 pub(crate) use entity_slots::{empty_hook_run, exclusion_test_direct, ENTITY_VF120};
 use frame::{
@@ -86,7 +86,6 @@ pub const OLD_FRAME_VF04: u32 = 0x5196d0;
 pub const OLD_FRAME_VF08: u32 = 0x519720;
 pub const OLD_FRAME_VF0C: u32 = 0x519770;
 pub const OLD_FRAME_VF10: u32 = 0x5197c0;
-pub const ENTITY_VF80: u32 = 0x519a20;
 pub const ENTITY_VF9C: u32 = 0x51a700;
 pub const ENTITY_VFA0: u32 = 0x51a710;
 pub const ENTITY_VFB0: u32 = 0x51a750;
@@ -122,18 +121,14 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("entities", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 89] = [
+pub static BINDINGS: [Binding; 83] = [
     bind(VF58, "CEntity::E43Vf58", vf58),
     bind(VF5C, "CEntity::E43Vf5C", vf5c),
-    bind(ENTITY_VF80, "CEntity::E43Vf80", entity_vf80_run),
-    bind(ENTITY_VF118, "CEntity::Vf118", vf118),
-    bind(0x519d60, "CEntity::Vf114", vf118),
     bind(0x519970, "CEntity::VfE8", entity_vf_e8),
     bind(0x600b20, "CDummyObject::Vf11C", dummy_vf11c),
     bind(0x6009b0, "CDummyObject::VfCC", dummy_vf_cc),
     bind(0x519e90, "CEntity::VfCC", entity_vf_cc),
     bind(0x519ea0, "CEntity::VfD0", entity_vf_d0),
-    bind(0x600c80, "CDummyObject::Vf110", dummy_present),
     bind(0x519ae0, "CEntity::E43VfD4", e43_vf_d4),
     bind(VF64, "CEntity::E43Vf64", vf64),
     bind(WALK_PRE_ORDER, "CEntity::E43_Walk1F0", walk_pre_order_run),
@@ -205,8 +200,6 @@ pub static BINDINGS: [Binding; 89] = [
     bind(EXCLUSION_TEST, "CEntity::E43_ExclF80", exclusion_test_run),
     bind(OLD_FRAME_OF, "E43PairWalk::MFc10", old_frame_of_run),
     bind(ENTITY_VF120, "CEntity::Vf120", vf120_run),
-    bind(0x51bb70, "CGround::Vf110", ground_present),
-    bind(0x51bb80, "CGround::Vf114", ground_present),
     bind(MAT_COLLIDE_INIT, "E33Mat34::CollideInit", collide_init_run),
     bind(0x51bc70, "CGround::VfCC", ground_vf_cc),
     bind(0x51c6f0, "CGround::VfE8", ground_vf_e8),

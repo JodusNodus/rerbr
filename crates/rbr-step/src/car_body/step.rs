@@ -198,7 +198,6 @@ const PAYLOAD: u32 = 0xB0;
 /// The globals and callees `Vf6cx` takes from the original (its asm's pushes are the host call's words, in order).
 const RAYCAST: u32 = 0x4E4960;
 const RAYCAST_MANAGER: u32 = 0x7C63C8;
-const SLOT_S80: u32 = 0x80;
 const SLOT_S90: u32 = 0x90;
 const BODY_STEP_BIG: u32 = 0x522100;
 const TIMEKEEPER: u32 = 0x40;
@@ -297,7 +296,7 @@ impl<S: CarStore + rbr_physics::physics_core::store::CoreStore> StepCalls<S> for
     }
 
     fn hinged_active(&mut self, _mem: &mut S, wheel: u32) -> u32 {
-        self.slot(wheel, SLOT_S80, &[]).eax
+        crate::entities::dispatch::takes_part(self.host, &mut self.mem, wheel)
     }
 
     fn hinged_inactive_step(&mut self, _mem: &mut S, wheel: u32) {
@@ -578,7 +577,7 @@ impl RetireCheckCalls for Car<'_> {
     }
 
     fn blocked(&mut self, car: u32) -> u32 {
-        self.slot(car, SLOT_S8C, &[]).eax
+        crate::entities::dispatch::end_step(self.host, &mut self.mem, car)
     }
 
     fn assist(&mut self, car: u32, words: [u32; 3]) {
@@ -619,7 +618,6 @@ impl RetireCheckCalls for Car<'_> {
 }
 
 const TIMER_GAP: u32 = 0x4A0290;
-pub(super) const SLOT_S8C: u32 = 0x8C;
 const TEST_4B0: u32 = 0x504840;
 const TEST_690: u32 = 0x50ECF0;
 

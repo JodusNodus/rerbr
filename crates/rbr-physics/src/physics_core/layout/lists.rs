@@ -54,16 +54,29 @@ pub fn unlink_with_eax(mem: &mut Mem, link: u32, caller_eax: u32) -> u32 {
     }
 }
 
-/// `CPhysics::CState::RegWall` (0x5263d0) on the state at `state`: `object` goes to the list its slots 0x8c, 0x80 and
-/// 0x88 choose (`entity_list`), asked in that order until one answers; `slot(mem, offset)` is the virtual call. Returns
-/// the eax the original leaves: the list, or the object when it goes to the third list or none (`PushItem`'s).
-pub fn register_entity(mem: &mut Mem, state: u32, object: u32, mut slot: impl FnMut(&mut Mem, u32) -> bool) -> u32 {
-    let filing = if slot(mem, 0x8c) {
+/// What `CPhysics::CState::RegWall` asks an object to choose its list: its slots 0x8c, 0x80 and 0x88.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ListTest {
+    EndStep,
+    TakesPart,
+    Wall,
+}
+
+/// `CPhysics::CState::RegWall` (0x5263d0) on the state at `state`: `object` goes to the list its answers choose
+/// (`entity_list`), asked in the order end step, takes part, wall until one is set. Returns the eax the original
+/// leaves: the list, or the object when it goes to the third list or none (`PushItem`'s).
+pub fn register_entity(
+    mem: &mut Mem,
+    state: u32,
+    object: u32,
+    mut asks: impl FnMut(&mut Mem, ListTest) -> bool,
+) -> u32 {
+    let filing = if asks(mem, ListTest::EndStep) {
         (true, false, false)
-    } else if slot(mem, 0x80) {
+    } else if asks(mem, ListTest::TakesPart) {
         (false, true, false)
     } else {
-        (false, false, slot(mem, 0x88))
+        (false, false, asks(mem, ListTest::Wall))
     };
     let list = entity_list(state, filing.0, filing.1, filing.2);
     push_item(mem, list, object);

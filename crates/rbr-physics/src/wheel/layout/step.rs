@@ -78,8 +78,8 @@ pub trait StepCalls {
     /// `CWheel::Blend4` (0x539180, [`carcass_edges`](super::carcass_edges)) with the axle at `this + WORLD_AXLE` and
     /// the world hub. The step reads neither of its outs.
     fn carcass_edges(&mut self, this: u32, hub: Vec4);
-    /// `CWheel::Unk97a0` (0x5397a0, [`edge_forces`](super::edge_forces)): the gated force.
-    fn edge_forces(&mut self, this: u32, force: Vec4, torque: Vec4, reaction: f32) -> Vec4;
+    /// `CWheel::Unk97a0` (0x5397a0, [`edge_forces`](super::edge_forces)): the force with the gated edge part.
+    fn edge_forces(&mut self, this: u32, force: Vec4) -> Vec4;
     /// `E51Wheel::M3AB90` (0x53ab90, [`deform_top_mount`](super::deform_top_mount)).
     fn deform_top_mount(&mut self, this: u32);
     /// `E51Wheel::M3AC50` (0x53ac50, [`apply_hub_torque`](super::apply_hub_torque)).
@@ -254,7 +254,7 @@ fn ground_contact<S: WheelStore>(
     };
     let out = calls.tyre_step(this + TYRE_SCRATCH, args);
     let reaction = out.reaction_torque;
-    let gated = calls.edge_forces(this, out.force, out.torque, reaction);
+    let gated = calls.edge_forces(this, out.force);
     calls.emit_tyre_particles(this, probe.normal, mem.u32(SIGNAL_MANAGER) + STEP_TIRES_EMIT);
 
     // The force and the torque in the car's frame. `edge_forces` leaves the torque as the tyre step gave it.

@@ -191,8 +191,13 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
   members...]` arrays from `E43_ExclA000`; a member is removed by `exclusion::remove_exclusion_at` when a hinge
   breaks); the entity lists (the sleeping list holds 3172-8217 nodes); the `.col` tree, mesh grids and water meshes;
   props. The wheel step (`wheel/layout/step.rs`) runs on locals with value calls; its `StepCalls` impl
-  (`rbr-step/src/wheel/step.rs`) keeps the original's frame as scratch for the callees still run by address (probe,
-  compose, to-world, point velocity, carcass edges, edge forces, spin cross, hub torque, top mount, particle emit).
+  (`rbr-step/src/wheel/step.rs`) keeps the original's frame as scratch for the callees still run by address (the
+  vtable slots and NGP wrappers, the signal emits, sin/cos, the dead point velocity, the boot transforms). The
+  probe and its callees now go direct: the table lerp, the blend (the tyre's `BlendTable` plus the blend ops), the
+  contact pick, the ray block and refresh, the spin cross, the carcass edges, the edge forces, the top mount, the
+  hub torque, the world compose and to-world, the mesh ray, the box and segment tests, the edge sweep and the
+  entity collect (the last five through `collision`/`physics_core` helpers reusing their hosts), the binary load
+  and the setup copies; the boot strut shares one `refresh_in` with the step, and `M3B900`'s binding is gone.
   The tyre step's no-contact path leaves the sticking load (`+0x2c`) unwritten, so the impl zeroes
   it first (dropping the zero diverges, drive2/5 step 18959; `frame-reads`: 418 of 8328 wheel steps read the zero).
   The step's direct calls assert that the car's state is held and that NGP's strut and tyre steps run: their
@@ -228,6 +233,16 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
   `+0x14c` through slot 97; drive2/5 step 19210); the respawn pose's basis keeps its stale lane 3 as a parameter
   (`b_w`). No drive reaches the snapshot (its flag is never set) or the motion probe's vote: read only. Still by
   address: the damage hit's calls (`DamageHitCalls`: its emit takes stack words and a heap block alike).
+- Virtual slots by kind: `entities::layout::kind_of` gives an entity's kind from its vtable word (`Body`: car, solid,
+  car body, hinged, mounted, wheel; `World`: ground, brake wall, dummy, mesh, open and water alike), and
+  `rbr-step/src/entities/dispatch.rs` answers a slot with a `match` on it in place of a call by address: 0x80 takes
+  part, 0x88 is wall, 0x8c end step, 0x10c has grid, 0x110 grid active, 0x114 contact check, 0x118 grid. Which class
+  holds what is from the vtables: the recorded drives miss receivers the old fast paths took without a call (wheels,
+  the car body's grid), the car's 0x8c from the retire check and the school's water meshes. An unknown vtable
+  panics. The ports ask by name, not by slot or target (`WakeHost` for the solver's wake tests, `ListTest` for
+  `RegWall`), so these slots' fifteen bindings are deleted. Still by address: 0x13c inverse mass and 0x11c/0x120
+  (the world's entities hold functions never read), the constants at 0x128/0x138 (bodies hold real functions), the
+  contact response slots (0xd0 to 0xf4, 0x140), 0x48, 0x4 and 0x40, whose receivers still stage frames.
 - Typed allocations go through the stand-in allocator (`runner/heap.rs`: placement and log).
 
 ### Typed storage
@@ -350,9 +365,10 @@ Evidence for every row: drive2 attempt 5 held (84084/84084), the poison build (a
   which is sound because poison forbids image writes to held words in a step (+3.4 % against holding off).
 - Definitions are watched, not poisoned: reads go through and are checked against the image (`defs::checked`), a
   write panics (`Mem::watch_writes`).
-- Direct calls share the port: the car's step, seed, damage and force callers run the drive, VCU, passenger and
-  functor ports through the same `*_direct` runners the bindings use, with `ran_direct` and no host call or stack
-  words; nops need no call at all.
+- The car calls its parts directly: its step and seed run the VCU (`vcu::step`, `vcu::read_packet`), the drive's
+  step (`engine_driveline::step_drive`, with NGP's engine wrapper as the car forwarder), the passenger's step
+  (`physics_core::passenger_step`) and the drive line's value; an impact runs the handler's functors by their table
+  address (`damage_ops::functor_at`, only the speech functor still by address). Their bindings are deleted (42).
 
 ### Checks
 

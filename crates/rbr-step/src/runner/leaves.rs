@@ -2,7 +2,7 @@
 //! pass no `Ctx` on and use no `esp` (`scripts/leaves.py` lists them from the sources; `leaves_are_bound` checks
 //! the list). The runner runs a call to one of them as a plain call ([`super::Runner::call_leaf`]).
 
-pub(super) const LEAVES: [u32; 127] = [
+pub(super) const LEAVES: [u32; 108] = [
     0x43c5b0, // E01Vec4::CopyFrom
     0x43c630, // E01VecSetA::Cross
     0x43c6a0, // E01Vec4::Normalize
@@ -13,11 +13,6 @@ pub(super) const LEAVES: [u32; 127] = [
     0x47d160, // CLink<CConnection<VCRegistrationZone>>::Unlink
     0x483dd0, // E15Shell::M83DD0
     0x4e0ae0, // E33Vec4::MinMaxA
-    0x4e11b0, // CBody::Vf10C
-    0x4e11c0, // CBody::Vf110
-    0x4e11e0, // CBody::Vf114
-    0x4e11f0, // CBody::Vf118
-    0x4e3860, // CBrakeWall::Vf110
     0x4e41a0, // E34Link10::UnlinkA
     0x4e4c70, // E34Quat::Norm
     0x4e4d10, // E34Quat::ToQuat
@@ -26,7 +21,6 @@ pub(super) const LEAVES: [u32; 127] = [
     0x4e6730, // CCar::GetA48
     0x4e6770, // CCar::Get15F8
     0x4ea980, // CCar::AppendA980
-    0x4eb7b0, // CCarBody::Vf80x
     0x4ef720, // E36DamageOps::AddFunctor
     0x4f1e00, // CCarLightSystem::Attach
     0x4f1e40, // CCarLightSystem::Set1e40
@@ -61,13 +55,9 @@ pub(super) const LEAVES: [u32; 127] = [
     0x50eb90, // CEngine::SetScratch08
     0x519950, // CEntity::Vf00
     0x519970, // CEntity::VfE8
-    0x519a20, // CEntity::E43Vf80
-    0x519a40, // CEntity::E43Vf88
-    0x519ac0, // CEntity::Vf118
     0x519b90, // CEntity::EmptyHook (ours)
     0x519c00, // E43PairWalk::MFc00
     0x519c10, // E43PairWalk::MFc10
-    0x519d60, // CEntity::Vf114
     0x519e20, // CEntity::E43Vf140
     0x519e90, // CEntity::VfCC
     0x519ea0, // CEntity::VfD0
@@ -80,8 +70,6 @@ pub(super) const LEAVES: [u32; 127] = [
     0x51ab40, // E43PairWalk::MAB40
     0x51ab70, // E33Mat34::CombineTwin
     0x51ab90, // E33Mat34::Combine
-    0x51bb70, // CGround::Vf110
-    0x51bb80, // CGround::Vf114
     0x51bc70, // CGround::VfCC
     0x51c8c0, // E44Shell::M51C8C0
     0x51da50, // CHingedRigidBody::Set650
@@ -91,8 +79,6 @@ pub(super) const LEAVES: [u32; 127] = [
     0x521940, // E45_M1940
     0x528c20, // E46Mat::Mul
     0x529100, // E46_RingAppend
-    0x5293d0, // CSolid::E43Vf80
-    0x5293e0, // CSolid::E43Vf8C
     0x529640, // E46Impulse::Impulse640
     0x5297d0, // CSolid::E43Vf13C
     0x529c80, // CSolid::Step76
@@ -123,11 +109,6 @@ pub(super) const LEAVES: [u32; 127] = [
     0x537110, // CScratchSim::CheckSlip
     0x5376e0, // CScratchSim::LockMax
     0x537c90, // CScratchSim::CopyDef
-    0x5381f0, // E50BlendOps::Blend
-    0x539180, // CWheel::Blend4
-    0x539290, // CWheel::Unk9290
     0x53a860, // CWheel::UnkA860
-    0x53ab90, // E51Wheel::M3AB90
     0x600b20, // CDummyObject::Vf11C
-    0x600c80, // CDummyObject::Vf110
 ];

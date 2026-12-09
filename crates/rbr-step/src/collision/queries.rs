@@ -2,7 +2,7 @@
 
 use rbr_physics::collision::layout::entry::{collect_frame, CollectFrame, CollectHost, COMPOSE, PAIR_WALK};
 use rbr_physics::collision::layout::grid_hosts::{AllocHost, GridOpsHost};
-use rbr_physics::collision::layout::slots::{GRID_SLOT, TRANSFORM_SLOT};
+use rbr_physics::collision::layout::slots::TRANSFORM_SLOT;
 use rbr_physics::collision::layout::solver_hosts::{self, CellQueryHost, RayHost, SampleHost};
 use rbr_physics::collision::layout::{self, Body, CollisionView, GridSyncHost};
 use rbr_physics::math::vec::{clear_vec4, Vec3, Vec4};
@@ -65,8 +65,7 @@ impl CollectCalls<'_> {
 
 impl CollectHost for CollectCalls<'_> {
     fn collision_grid(&mut self, owner: u32) -> u32 {
-        let target = layout::vtable_slot(&self.mem, owner, GRID_SLOT);
-        self.getter(self.frame.pointer_sp, target, owner)
+        crate::entities::dispatch::entity_grid(self.host, &self.mem, owner)
     }
 
     fn transform_receiver(&mut self, owner: u32) -> u32 {
@@ -195,9 +194,23 @@ pub(super) fn grid_sync(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 /// record list, or null for the grid's own list); eax is 1 on a hit.
 pub(super) fn grid_ray(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [start, end, out, list, ..] = r.stack;
-    let mut samples = Samples { mem: ctx.mem.clone(), host: ctx.host };
-    let flag = layout::mesh_ray_query(&mut samples, &mut ctx.mem, r.ecx, start, end, out, list);
+    let flag = mesh_ray_query_in(ctx.host, &mut ctx.mem, r.ecx, start, end, out, list);
     Ok(Return::void(flag, 16))
+}
+
+/// `M_D760X` on `mem` without the call (a direct caller): the ray with the stage's material samples.
+pub(crate) fn mesh_ray_query_in(
+    host: &dyn Host,
+    mem: &mut Mem,
+    grid: u32,
+    start: u32,
+    end: u32,
+    out: u32,
+    list: u32,
+) -> u32 {
+    host.ran_direct();
+    let mut samples = Samples { mem: mem.clone(), host };
+    layout::mesh_ray_query(&mut samples, mem, grid, start, end, out, list)
 }
 
 /// `M_D760X`'s material table samples (0x520240): direct on the held stage's table, counted as a run (NGP's sampling;
@@ -248,15 +261,21 @@ impl SampleHost for SystemCallsAt<'_> {
     }
 }
 
-/// E38SegmentSweep (0x4fad90): stdcall with four stack words (the segment's start and end, the hit tags, and the
-/// distance). The query's scratch is below the caller's frame, as in the collect's.
-pub(super) fn segment_sweep(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [start, end, out, distance, ..] = r.stack;
-    let host = ctx.host;
-    super::on_collision(host, &mut ctx.mem, |s| {
-        layout::segment_sweep(&mut Callees(host), s, r.esp - 0x800, start, end, out, distance)
+/// `E38SegmentSweep` on `mem` without the call (a direct caller): the sweep with the collision's cell queries.
+/// The query's `scratch` is below the caller's frame, as the binding stages it.
+pub(crate) fn segment_sweep_in(
+    host: &dyn Host,
+    mem: &mut Mem,
+    scratch: u32,
+    start: u32,
+    end: u32,
+    out: u32,
+    distance: u32,
+) {
+    host.ran_direct();
+    super::on_collision(host, mem, |s| {
+        layout::segment_sweep(&mut Callees(host), s, scratch, start, end, out, distance)
     });
-    Ok(Return::void(0, 16))
 }
 
 /// E38RayClear (0x4f6740): thiscall on the ray object; leaves eax as the caller had it, which the port does not model.
