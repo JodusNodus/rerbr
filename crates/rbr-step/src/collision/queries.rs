@@ -241,9 +241,21 @@ pub(crate) fn mesh_ray_at(
     layout::mesh_ray_query(&mut samples, mem, grid, start, end, out, list)
 }
 
+/// A material table sample (0x520240) direct on the held stage's table, counted as a run (the binding reads nothing
+/// of the stack but its arguments): `Some` per hit and per out-of-range surface index, `None` for a table with no
+/// slots (whose eax is the caller's), where the caller calls the host.
+pub(crate) fn sample_indexed_direct(host: &dyn Host, mem: &Mem, byte: u32, low: f32, high: f32) -> Option<u32> {
+    let found = on_stage(host, mem, |s| sample_indexed(s, SAMPLE_TABLE, byte as u8, low, high));
+    let eax = match found {
+        Indexed::Texel(texel) => Some(texel),
+        Indexed::OutOfRange => Some(0),
+        Indexed::NoTable => None,
+    };
+    eax.inspect(|_| host.ran_direct())
+}
+
 /// `M_D760X`'s material table samples (0x520240): direct on the held stage's table, counted as a run (NGP's sampling;
-/// the binding reads nothing of the stack but its arguments, and the ray reads none of the call's words), else
-/// through the host (a table with no slots, whose eax is the caller's).
+/// the ray reads none of the call's words), else through the host.
 struct Samples<'a> {
     mem: Mem,
     host: &'a dyn Host,
@@ -251,17 +263,9 @@ struct Samples<'a> {
 
 impl SampleHost for Samples<'_> {
     fn sample(&mut self, byte: u32, low: f32, high: f32) -> u32 {
-        let found = on_stage(self.host, &self.mem, |s| sample_indexed(s, SAMPLE_TABLE, byte as u8, low, high));
-        let eax = match found {
-            Indexed::Texel(texel) => Some(texel),
-            Indexed::OutOfRange => Some(0),
-            Indexed::NoTable => None,
-        };
-        if let Some(eax) = eax {
-            self.host.ran_direct();
-            return eax;
-        }
-        self.host.call(SAMPLE_INDEXED, SAMPLE_TABLE, &[byte, low.to_bits(), high.to_bits()]).eax
+        sample_indexed_direct(self.host, &self.mem, byte, low, high).unwrap_or_else(|| {
+            self.host.call(SAMPLE_INDEXED, SAMPLE_TABLE, &[byte, low.to_bits(), high.to_bits()]).eax
+        })
     }
 }
 
@@ -270,7 +274,7 @@ impl SampleHost for Samples<'_> {
 pub(super) fn system_vf00(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [origin, end, out, ..] = r.stack;
     let frame = layout::system_frame(r.esp);
-    let mut calls = SystemCallsAt { host: ctx.host, frame };
+    let mut calls = SystemCallsAt { host: ctx.host, mem: ctx.mem.clone(), frame };
     let eax = layout::segment_query(&mut calls, &mut ctx.mem, r.ecx, origin, end, out, frame);
     Ok(Return::void(eax, 0xc))
 }
@@ -278,14 +282,18 @@ pub(super) fn system_vf00(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 /// The lookups of `CCollisionSystem::Vf00` through the host, each at its entry stack pointer in the frame.
 struct SystemCallsAt<'a> {
     host: &'a dyn Host,
+    mem: Mem,
     frame: layout::SystemFrame,
 }
 
 impl SampleHost for SystemCallsAt<'_> {
     fn sample(&mut self, byte: u32, low: f32, high: f32) -> u32 {
-        self.host
-            .call_at(self.frame.sample_sp, SAMPLE_INDEXED, SAMPLE_TABLE, &[byte, low.to_bits(), high.to_bits()])
-            .eax
+        // The table sample's port, counted as its run (the binding reads nothing of the call's words).
+        sample_indexed_direct(self.host, &self.mem, byte, low, high).unwrap_or_else(|| {
+            self.host
+                .call_at(self.frame.sample_sp, SAMPLE_INDEXED, SAMPLE_TABLE, &[byte, low.to_bits(), high.to_bits()])
+                .eax
+        })
     }
 }
 
@@ -377,12 +385,16 @@ pub(crate) fn segment_test_at(mem: &mut Mem, esp: u32, host: u32, a: u32, b: u32
 /// `E38Ops::M_EBC0`'s material table samples (0x520240), at its esp for them (0x8c below its entry).
 struct FaceQueryCalls<'a> {
     host: &'a dyn Host,
+    mem: Mem,
     sp: u32,
 }
 
 impl SampleHost for FaceQueryCalls<'_> {
     fn sample(&mut self, byte: u32, low: f32, high: f32) -> u32 {
-        self.host.call_at(self.sp, SAMPLE_INDEXED, SAMPLE_TABLE, &[byte, low.to_bits(), high.to_bits()]).eax
+        // The table sample's port, counted as its run (the binding reads nothing of the call's words).
+        sample_indexed_direct(self.host, &self.mem, byte, low, high).unwrap_or_else(|| {
+            self.host.call_at(self.sp, SAMPLE_INDEXED, SAMPLE_TABLE, &[byte, low.to_bits(), high.to_bits()]).eax
+        })
     }
 }
 
@@ -404,7 +416,7 @@ pub(crate) fn face_query_at(
     out: u32,
     list: u32,
 ) -> u32 {
-    let mut calls = FaceQueryCalls { host, sp: esp - 0x8c };
+    let mut calls = FaceQueryCalls { host, mem: mem.clone(), sp: esp - 0x8c };
     layout::face_query(&mut calls, mem, host_arg, point, out, list)
 }
 

@@ -14,7 +14,7 @@ mod passenger_step;
 mod slots;
 mod step_forward;
 
-use crate::rigid_body::{BODY_EVENT_EMIT, E43VF64, E43VF6C, LOOKUP_TWIN, WALKER};
+use crate::rigid_body::{BODY_EVENT_EMIT, E43VF6C, LOOKUP_TWIN, WALKER};
 pub(crate) use detection::detector_vf04;
 use detection::{
     collide_window, e46_l2_vf04, giant_vf04, kernel_5bd0, l1_collision_vf04, l1_pen_vf04, penetration_check,

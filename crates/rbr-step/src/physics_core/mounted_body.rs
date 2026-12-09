@@ -4,7 +4,7 @@ use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::layout::{self, mounted, mounted_pose};
 use rbr_physics::physics_core::layout::{MountedPullHost, MountedStepHost};
 
-use super::{BODY_EVENT_EMIT, E43VF64, E43VF6C, STATE_EMIT, WALKER, WORLD_COMPOSE};
+use super::{BODY_EVENT_EMIT, E43VF6C, STATE_EMIT, WALKER, WORLD_COMPOSE};
 use crate::entities::{Op, BODY_COMPOSE};
 use crate::vcu::SET_DIRTY;
 use crate::{aligned_frame, Ctx, Decline, Host, Regs, Return};
@@ -19,8 +19,11 @@ struct MountedCalls<'a> {
 
 impl MountedPullHost for MountedCalls<'_> {
     fn solid_pull(&mut self, body: u32) -> u32 {
+        // `CSolid::E43Vf64`'s port, counted as its run. The call's words stay, as the call left them.
         let sp = layout::mounted_calls::PullFrame::new(self.frame).solid_sp();
-        self.host.call_at(sp, E43VF64, body, &[]).eax
+        crate::enter(self.host, &mut self.mem, sp, &[]);
+        crate::rigid_body::e43vf64_at(self.host, &mut self.mem, sp, body);
+        0
     }
 
     fn gap_lane(&mut self) -> Option<u32> {
