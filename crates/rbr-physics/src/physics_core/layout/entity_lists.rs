@@ -40,37 +40,36 @@ const LIST_OFFSETS: [u32; 4] = [0x450, 0x460, 0x470, 0x480];
 const LINK_OFFSETS: [u32; 3] = [0x10, 0x14, 0x18];
 /// The child list words of a parent: head (+0x48), tail (+0x4c), count (+0x50).
 const CHILD_OFFSETS: [u32; 3] = [0x48, 0x4c, 0x50];
+/// An entity's held words, in this order: its links, then its child list.
+const WORD_OFFSETS: [u32; 6] = [0x10, 0x14, 0x18, 0x48, 0x4c, 0x50];
+/// The furthest held word from an entity's address.
+const LAST_WORD: u32 = 0x50;
 
-/// An entity in typed storage: its address, its link words and its child list words, each as lifted and as held (so
-/// the lower writes only the runs that differ). `dirty` is whether a word was stored since the lift or the last lower.
+/// The index in an entry's words of the word `off` bytes into the entity.
+fn word_slot(off: u32) -> Option<usize> {
+    WORD_OFFSETS.iter().position(|&o| o == off)
+}
+
+/// An entity in typed storage: its address and its six list words, as held and as the image holds them (as lifted,
+/// then as last lowered). `dirty` is whether a word was stored since the lift or the last lower.
 #[derive(Clone, Debug)]
 struct HeldEntry {
     at: u32,
-    links: Cell<[u32; 3]>,
-    lifted_links: Cell<[u32; 3]>,
-    child: Cell<[u32; 3]>,
-    lifted_child: Cell<[u32; 3]>,
+    words: Cell<[u32; 6]>,
+    lifted: Cell<[u32; 6]>,
     dirty: Cell<bool>,
 }
 
 impl PartialEq for HeldEntry {
     fn eq(&self, other: &Self) -> bool {
-        (self.at, self.links.get(), self.child.get()) == (other.at, other.links.get(), other.child.get())
+        (self.at, self.words.get()) == (other.at, other.words.get())
     }
 }
 
 impl HeldEntry {
     fn lift(mem: &Mem, at: u32) -> Self {
-        let links = [mem.u32(at + LINK_OFFSETS[0]), mem.u32(at + LINK_OFFSETS[1]), mem.u32(at + LINK_OFFSETS[2])];
-        let child = [mem.u32(at + CHILD_OFFSETS[0]), mem.u32(at + CHILD_OFFSETS[1]), mem.u32(at + CHILD_OFFSETS[2])];
-        HeldEntry {
-            at,
-            links: Cell::new(links),
-            lifted_links: Cell::new(links),
-            child: Cell::new(child),
-            lifted_child: Cell::new(child),
-            dirty: Cell::new(false),
-        }
+        let words = WORD_OFFSETS.map(|off| mem.u32(at + off));
+        HeldEntry { at, words: Cell::new(words), lifted: Cell::new(words), dirty: Cell::new(false) }
     }
 
     /// Writes back the words that differ from the image's copy.
@@ -78,32 +77,31 @@ impl HeldEntry {
         if !self.dirty.take() {
             return;
         }
-        let (links, image) = (self.links.get(), self.lifted_links.get());
-        for (k, off) in LINK_OFFSETS.into_iter().enumerate() {
-            if links[k] != image[k] {
-                mem.set_u32(self.at + off, links[k]);
+        let (words, image) = (self.words.get(), self.lifted.get());
+        for (k, off) in WORD_OFFSETS.into_iter().enumerate() {
+            if words[k] != image[k] {
+                mem.set_u32(self.at + off, words[k]);
             }
         }
-        self.lifted_links.set(links);
-        let (child, image) = (self.child.get(), self.lifted_child.get());
-        for (k, off) in CHILD_OFFSETS.into_iter().enumerate() {
-            if child[k] != image[k] {
-                mem.set_u32(self.at + off, child[k]);
-            }
-        }
-        self.lifted_child.set(child);
-        self.dirty.set(false);
+        self.lifted.set(words);
     }
 }
 
-/// The entity lists: the state whose lists they are, the four heads (head, tail, count, flag) and one entry per linked
-/// entity, sorted by address with the dense starts for the lookup stage 2 will use as an index.
+/// Every entity of the list starting at `node`, into `seen` and `parents` (whose child lists are walked next).
+fn walk(mem: &Mem, mut node: u32, seen: &mut HashSet<u32>, parents: &mut Vec<u32>) {
+    while node != 0 && seen.insert(node) {
+        parents.push(node);
+        node = mem.u32(node + LINK_OFFSETS[0]);
+    }
+}
+
+/// The entity lists: the state whose lists they are, the four heads (head, tail, count; the flag word stays in the
+/// image) and one entry per linked entity, sorted by address with the dense starts for the lookup.
 #[derive(Clone, Debug, Default)]
 pub struct EntityLists {
     state: u32,
-    heads: Cell<[[u32; 4]; 4]>,
-    lifted_heads: Cell<[[u32; 4]; 4]>,
-    heads_dirty: Cell<bool>,
+    heads: Cell<[[u32; 3]; 4]>,
+    lifted_heads: Cell<[[u32; 3]; 4]>,
     entries: Vec<HeldEntry>,
     /// Each entry's address, in the same order: the binary search probes these dense words.
     starts: Vec<u32>,
@@ -122,64 +120,31 @@ impl EntityLists {
         if state == 0 {
             return EntityLists::default();
         }
-        let heads = LIST_OFFSETS.map(|off| {
-            [mem.u32(state + off), mem.u32(state + off + 4), mem.u32(state + off + 8), mem.u32(state + off + 12)]
-        });
-        let mut found = Vec::new();
-        let mut seen = HashSet::new();
-        let mut to_visit = Vec::new();
-        for list in LIST_OFFSETS.map(|off| state + off) {
-            let mut node = mem.u32(list);
-            let mut guard = 0;
-            while node != 0 && guard < 200_000 {
-                guard += 1;
-                if seen.insert(node) {
-                    found.push(node);
-                    to_visit.push(node);
-                }
-                node = mem.u32(node + LINK_OFFSETS[0]);
-            }
+        let heads = LIST_OFFSETS.map(|off| [0, 4, 8].map(|k| mem.u32(state + off + k)));
+        let (mut seen, mut parents) = (HashSet::new(), Vec::new());
+        for off in LIST_OFFSETS {
+            walk(mem, mem.u32(state + off), &mut seen, &mut parents);
         }
-        while let Some(parent) = to_visit.pop() {
-            let mut child = mem.u32(parent + CHILD_OFFSETS[0]);
-            let mut guard = 0;
-            while child != 0 && guard < 200_000 {
-                guard += 1;
-                if seen.insert(child) {
-                    found.push(child);
-                    to_visit.push(child);
-                }
-                child = mem.u32(child + LINK_OFFSETS[0]);
-            }
+        while let Some(parent) = parents.pop() {
+            walk(mem, mem.u32(parent + CHILD_OFFSETS[0]), &mut seen, &mut parents);
         }
+        let mut found: Vec<u32> = seen.into_iter().collect();
         found.sort_unstable();
-        found.dedup();
-        let entries = found.into_iter().map(|at| HeldEntry::lift(mem, at)).collect::<Vec<_>>();
-        let starts = entries.iter().map(|e| e.at).collect();
-        EntityLists {
-            state,
-            heads: Cell::new(heads),
-            lifted_heads: Cell::new(heads),
-            heads_dirty: Cell::new(false),
-            entries,
-            starts,
-        }
+        let entries: Vec<HeldEntry> = found.iter().map(|&at| HeldEntry::lift(mem, at)).collect();
+        EntityLists { state, heads: Cell::new(heads), lifted_heads: Cell::new(heads), entries, starts: found }
     }
 
     /// Writes back the heads and the entries' words that differ from the image's copy.
     pub fn lower(&self, mem: &mut Mem) {
-        if self.heads_dirty.take() {
-            let (heads, image) = (self.heads.get(), self.lifted_heads.get());
-            for (l, off) in LIST_OFFSETS.into_iter().enumerate() {
-                // The flag (+0xc) stays in the image: only head, tail and count are held.
-                for k in 0..3 {
-                    if heads[l][k] != image[l][k] {
-                        mem.set_u32(self.state + off + 4 * k as u32, heads[l][k]);
-                    }
+        let (heads, image) = (self.heads.get(), self.lifted_heads.get());
+        for (l, off) in LIST_OFFSETS.into_iter().enumerate() {
+            for k in 0..3 {
+                if heads[l][k] != image[l][k] {
+                    mem.set_u32(self.state + off + 4 * k as u32, heads[l][k]);
                 }
             }
-            self.lifted_heads.set(heads);
         }
+        self.lifted_heads.set(heads);
         for e in &self.entries {
             e.lower(mem);
         }
@@ -191,16 +156,18 @@ impl EntityLists {
         if self.state == 0 {
             return Vec::new();
         }
-        let mut out = Vec::new();
-        for (l, off) in LIST_OFFSETS.into_iter().enumerate() {
-            let name = ["bodies list", "sleeping list", "walls list", "end-step list"][l];
-            out.push((self.state + off..self.state + off + 12, format!("{name} head")));
-        }
-        for e in &self.entries {
-            out.push((e.at + LINK_OFFSETS[0]..e.at + LINK_OFFSETS[0] + 12, format!("entity {:#x} links", e.at)));
-            out.push((e.at + CHILD_OFFSETS[0]..e.at + CHILD_OFFSETS[0] + 12, format!("entity {:#x} children", e.at)));
-        }
-        out
+        let names = ["bodies list", "sleeping list", "walls list", "end-step list"];
+        let heads = LIST_OFFSETS
+            .iter()
+            .zip(names)
+            .map(|(&off, name)| (self.state + off..self.state + off + 12, format!("{name} head")));
+        let entries = self.entries.iter().flat_map(|e| {
+            [
+                (e.at + LINK_OFFSETS[0]..e.at + LINK_OFFSETS[0] + 12, format!("entity {:#x} links", e.at)),
+                (e.at + CHILD_OFFSETS[0]..e.at + CHILD_OFFSETS[0] + 12, format!("entity {:#x} children", e.at)),
+            ]
+        });
+        heads.chain(entries).collect()
     }
 
     /// The held entry at `at` (its address).
@@ -209,81 +176,51 @@ impl EntityLists {
         self.starts.binary_search(&at).ok().map(|k| &self.entries[k])
     }
 
-    /// Which state list `list` is (its index in `LIST_OFFSETS`), or `None` for a child list or another address.
-    /// The word at `at` where it is a held list word: a state list's head, tail or count, or an entry's links or
-    /// child words. `None` elsewhere.
+    /// The state list head word at `at`: (list, word) when `at` is a list's head, tail or count.
+    fn head_slot(&self, at: u32) -> Option<(usize, usize)> {
+        if self.state == 0 || !at.is_multiple_of(4) {
+            return None;
+        }
+        LIST_OFFSETS.iter().enumerate().find_map(|(l, &off)| {
+            let base = self.state + off;
+            (base..base + 12).contains(&at).then(|| (l, ((at - base) / 4) as usize))
+        })
+    }
+
+    /// The entry holding the word at `at` and the word's index in it: the last entity at or below `at` whose list
+    /// words include `at`.
+    fn word_at(&self, at: u32) -> Option<(&HeldEntry, usize)> {
+        let k = self.starts.partition_point(|&start| start <= at).checked_sub(1)?;
+        let entry = &self.entries[k];
+        let off = at - entry.at;
+        (off <= LAST_WORD).then(|| word_slot(off)).flatten().map(|slot| (entry, slot))
+    }
+
+    /// The word at `at` where it is a held list word (a state list's head, tail or count, or an entry's links or
+    /// child words); `None` elsewhere.
     pub fn read(&self, at: u32) -> Option<u32> {
-        if self.state != 0 {
-            for (l, off) in LIST_OFFSETS.into_iter().enumerate() {
-                let base = self.state + off;
-                if (base..base + 12).contains(&at) && at.is_multiple_of(4) {
-                    return Some(self.heads.get()[l][((at - base) / 4) as usize]);
-                }
-            }
+        if let Some((l, k)) = self.head_slot(at) {
+            return Some(self.heads.get()[l][k]);
         }
-        let entry = self.starts.binary_search(&at).ok().map(|k| &self.entries[k]).or_else(|| {
-            [LINK_OFFSETS.as_slice(), CHILD_OFFSETS.as_slice()]
-                .concat()
-                .into_iter()
-                .find_map(|off| self.held(at.wrapping_sub(off)))
-                .filter(|e| {
-                    LINK_OFFSETS.iter().any(|&o| e.at + o == at) || CHILD_OFFSETS.iter().any(|&o| e.at + o == at)
-                })
-        })?;
-        for (k, &off) in LINK_OFFSETS.iter().enumerate() {
-            if entry.at + off == at {
-                return Some(entry.links.get()[k]);
-            }
-        }
-        for (k, &off) in CHILD_OFFSETS.iter().enumerate() {
-            if entry.at + off == at {
-                return Some(entry.child.get()[k]);
-            }
-        }
-        None
+        self.word_at(at).map(|(entry, slot)| entry.words.get()[slot])
     }
 
     /// Stores the word at `at` where it is a held list word; false otherwise.
     pub fn write(&self, at: u32, value: u32) -> bool {
-        if self.state != 0 {
-            for (l, off) in LIST_OFFSETS.into_iter().enumerate() {
-                let base = self.state + off;
-                if (base..base + 12).contains(&at) && at.is_multiple_of(4) {
-                    let mut heads = self.heads.get();
-                    heads[l][((at - base) / 4) as usize] = value;
-                    self.heads.set(heads);
-                    self.heads_dirty.set(true);
-                    return true;
-                }
-            }
+        if let Some((l, k)) = self.head_slot(at) {
+            let mut heads = self.heads.get();
+            heads[l][k] = value;
+            self.heads.set(heads);
+            return true;
         }
-        let Some(entry) = [LINK_OFFSETS.as_slice(), CHILD_OFFSETS.as_slice()]
-            .concat()
-            .into_iter()
-            .find_map(|off| self.held(at.wrapping_sub(off)))
-            .filter(|e| LINK_OFFSETS.iter().any(|&o| e.at + o == at) || CHILD_OFFSETS.iter().any(|&o| e.at + o == at))
-        else {
+        let Some((entry, slot)) = self.word_at(at) else {
             return false;
         };
-        for (k, &off) in LINK_OFFSETS.iter().enumerate() {
-            if entry.at + off == at {
-                let mut links = entry.links.get();
-                links[k] = value;
-                entry.links.set(links);
-                entry.dirty.set(true);
-                return true;
-            }
-        }
-        for (k, &off) in CHILD_OFFSETS.iter().enumerate() {
-            if entry.at + off == at {
-                let mut child = entry.child.get();
-                child[k] = value;
-                entry.child.set(child);
-                entry.dirty.set(true);
-                return true;
-            }
-        }
-        false
+        let mut words = entry.words.get();
+        words[slot] = value;
+        entry.words.set(words);
+        entry.dirty.set(true);
+        true
     }
 
     /// The head of the bodies list (+0x450) of `state`.
@@ -298,12 +235,12 @@ impl EntityLists {
 
     /// The entity after `node` in its list (its link's next, +0x10).
     pub fn node_next(&self, node: u32) -> Option<u32> {
-        Some(self.held(node)?.links.get()[0])
+        Some(self.held(node)?.words.get()[0])
     }
 
     /// The first child of `node` (its child head, +0x48).
     pub fn first_child(&self, node: u32) -> Option<u32> {
-        Some(self.held(node)?.child.get()[0])
+        Some(self.held(node)?.words.get()[3])
     }
 
     /// The child after `child` in its parent's list (its link's next, +0x10).
