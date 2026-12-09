@@ -14,7 +14,6 @@ use rbr_physics::entities::walk::{self, Node, Walk as PairOps, Walker};
 use rbr_physics::mem::Mem;
 
 use super::frame::{frame_hook_at, FrameOwner};
-use super::WALK_PRE_ORDER;
 use crate::rigid_body::held_solids;
 use crate::{Ctx, Decline, Host, Regs, Return};
 use rbr_physics::rigid_body::layout::SolidWords;
@@ -112,7 +111,7 @@ impl PreOrder for Walk<'_> {
         let (sp, target) = (self.at(self.depths.call), layout::vtable_target(&self.mem, functor, 0x4));
         // `CPlainUnaryFunction::Vf04x` runs here on the runner, as its binding (`functor_run`) runs it, without the
         // call's words (none is read after them: residue audit, notes/physics.md "Store seam").
-        if target == super::FUNCTOR_VF04X && sp != 0 {
+        if target == super::FUNCTOR_VF04X {
             self.host.ran_direct();
             let esp = self.host.call_esp(sp);
             call_stored(&mut Functor { mem: self.mem.clone(), host: self.host, esp }, functor, child);
@@ -153,18 +152,18 @@ pub(crate) enum EntityWalk {
 }
 
 impl EntityWalk {
-    /// The binding's address, its stack word and the depths of its calls.
-    fn call(self) -> (u32, Option<u32>, Depths) {
+    /// The depths of the walk's calls.
+    fn depths(self) -> Depths {
         match self {
-            EntityWalk::Gated(ChildCall::Substep(p)) => (super::VF20, Some(p), VF20_DEPTHS),
-            EntityWalk::Gated(ChildCall::Init) => (super::VF48, None, VF48_DEPTHS),
-            EntityWalk::Gated(ChildCall::CarHook(p)) => (super::VF58, Some(p), VF58_DEPTHS),
-            EntityWalk::Gated(ChildCall::Force) => (super::VF5C, None, VF5C_DEPTHS),
-            EntityWalk::Gated(ChildCall::Torque) => (super::VF64, None, VF64_DEPTHS),
+            EntityWalk::Gated(ChildCall::Substep(_)) => VF20_DEPTHS,
+            EntityWalk::Gated(ChildCall::Init) => VF48_DEPTHS,
+            EntityWalk::Gated(ChildCall::CarHook(_)) => VF58_DEPTHS,
+            EntityWalk::Gated(ChildCall::Force) => VF5C_DEPTHS,
+            EntityWalk::Gated(ChildCall::Torque) => VF64_DEPTHS,
             EntityWalk::Gated(call) => unreachable!("no binding walks {call:?}"),
-            EntityWalk::Integrate(dt) => (super::INTEGRATE, Some(dt), INTEGRATE_DEPTHS),
-            EntityWalk::PreOrder(functor) => (WALK_PRE_ORDER, Some(functor), PRE_ORDER_DEPTHS),
-            EntityWalk::Name => (super::NAME_WALK, None, NAME_DEPTHS),
+            EntityWalk::Integrate(_) => INTEGRATE_DEPTHS,
+            EntityWalk::PreOrder(_) => PRE_ORDER_DEPTHS,
+            EntityWalk::Name => NAME_DEPTHS,
         }
     }
 }
@@ -182,7 +181,7 @@ pub(crate) fn walk_at(host: &dyn Host, mem: &Mem, sp: u32, node: u32, walk: Enti
 
 /// `walk` of `node` entered at `esp`: the binding's body.
 fn run_walk(host: &dyn Host, mut mem: Mem, esp: u32, node: u32, walk: EntityWalk) {
-    let depths = walk.call().2;
+    let depths = walk.depths();
     match walk {
         EntityWalk::Gated(call) => walk_gated(&mut Walk { mem, host, esp, depths }, node, call),
         EntityWalk::Integrate(dt) => integrate(&mut Walk { mem, host, esp, depths }, node, dt),
@@ -231,11 +230,6 @@ pub(super) fn vf20(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 /// thiscall `(dt)`: `CEntity::E43Vf6C`, the object's name walk, then each gated child's slot 27 with `dt`.
 pub(super) fn integrate_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     walk_run(ctx, r, EntityWalk::Integrate(r.stack[0]), 4)
-}
-
-/// thiscall `(functor)`: `CEntity::E43_Walk1F0`, the pre-order walk with the functor on each gated child.
-pub(super) fn walk_pre_order_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    walk_run(ctx, r, EntityWalk::PreOrder(r.stack[0]), 4)
 }
 
 /// thiscall: `CEntity::Vf40`, the name walk.
@@ -291,16 +285,13 @@ impl PairOps for PairWalk<'_> {
             which,
             Walker::RoutePairOneTwo | Walker::RoutePairThreeFour | Walker::RoutePairFiveSix | Walker::RoutePairGrids
         );
-        if route && receiver == o2 && sp != 0 {
+        if route && receiver == o2 {
             return a;
         }
-        // The runner runs the child walk here, as its binding (`pair_walker`) would, without the call's words: their
-        // one reader was the passenger step's walk point, whose lane 3 is `crate::RESIDUE` there.
-        if sp != 0 {
-            let mut child = PairWalk { mem: &mut *self.mem, host: self.host, esp: sp, walk_depth: walk_depth(which) };
-            return walk::run(&mut child, which, receiver, o2, a, b);
-        }
-        self.host.call_at(sp, rbr_physics::entities::layout::walker_address(which), receiver, &[o2, a, b]).eax
+        // The child walk runs here without the call's words: their one reader was the passenger step's walk point,
+        // whose lane 3 is `crate::RESIDUE` there.
+        let mut child = PairWalk { mem: &mut *self.mem, host: self.host, esp: sp, walk_depth: walk_depth(which) };
+        walk::run(&mut child, which, receiver, o2, a, b)
     }
 
     fn grid_count(&self, grid: u32) -> u32 {
@@ -356,15 +347,6 @@ pub(super) fn node_of_run(_ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(layout::node_of(r.ecx), 0))
 }
 
-/// thiscall `(arg)`: `CPlainUnaryFunction::Vf04x`, the stored callback with `arg`; the caller's argument is popped (4),
-/// and the callee's eax is the result.
-pub(super) fn functor_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [arg, ..] = r.stack;
-    let mut calls = Functor { mem: ctx.mem.clone(), host: ctx.host, esp: r.esp };
-    let eax = call_stored(&mut calls, r.ecx, arg);
-    Ok(Return::void(eax, 4))
-}
-
 /// thiscall `(a, out)`: `E44Shell::M51C8C0`, `out[i] = this[i] * a[i]` over four floats.
 pub(super) fn mul4_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [a, out, ..] = r.stack;
@@ -391,66 +373,6 @@ fn pair_walker(ctx: &mut Ctx, r: &Regs, which: Walker) -> Result<Return, Decline
     Ok(Return::void(eax, 12))
 }
 
-/// `E43PairWalk::WFE0`: the receiver deeper than `o2` (hook One).
-pub(super) fn pair_one_two_deeper_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    pair_walker(ctx, r, Walker::PairOneTwoDeeper)
-}
-
-/// `E43PairWalk::WB0C0`: the receiver deeper than `o2` (hooks Three and Four).
-pub(super) fn pair_three_four_deeper_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    pair_walker(ctx, r, Walker::PairThreeFourDeeper)
-}
-
-/// `E43PairWalk::WB130`: the receiver shallower than `o2` (hook Four).
-pub(super) fn pair_three_four_shallower_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    pair_walker(ctx, r, Walker::PairThreeFourShallower)
-}
-
-/// `E43PairWalk::W9D0`: equal-depth pair walk using owner hooks One and Two.
-pub(super) fn pair_one_two_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    pair_walker(ctx, r, Walker::PairOneTwo)
-}
-
-/// `E43PairWalk::WA20`: equal-depth pair walk using owner hooks Three and Four.
-pub(super) fn pair_three_four_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    pair_walker(ctx, r, Walker::PairThreeFour)
-}
-
-/// `E43PairWalk::WB050`: the receiver shallower than `o2` (hook Two).
-pub(super) fn pair_one_two_shallower_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    pair_walker(ctx, r, Walker::PairOneTwoShallower)
-}
-
-/// `E43PairWalk::WA70`: equal-depth pair walk using owner hooks Five and Six.
-pub(super) fn pair_five_six_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    pair_walker(ctx, r, Walker::PairFiveSix)
-}
-
-/// `E43PairWalk::WB1A0`: the receiver deeper than `o2` (hook Five).
-pub(super) fn pair_five_six_deeper_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    pair_walker(ctx, r, Walker::PairFiveSixDeeper)
-}
-
-/// `E43PairWalk::WB210`: the receiver shallower than `o2` (hook Six).
-pub(super) fn pair_five_six_shallower_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    pair_walker(ctx, r, Walker::PairFiveSixShallower)
-}
-
-/// `E43PairWalk::WAC0`: the grid pair walk.
-pub(super) fn pair_grids_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    pair_walker(ctx, r, Walker::PairGrids)
-}
-
-/// `E43PairWalk::WB280`: the receiver deeper than `o2` (`E37Walk5E40`).
-pub(super) fn pair_grids_deeper_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    pair_walker(ctx, r, Walker::PairGridsDeeper)
-}
-
-/// `E43PairWalk::WB2D0`: the receiver shallower than `o2` (`E37Walk5EB0`).
-pub(super) fn pair_grids_shallower_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    pair_walker(ctx, r, Walker::PairGridsShallower)
-}
-
 /// `E43PairWalk::WB410`: the dispatcher to the grid walkers (`FetchY`'s grid walk).
 pub(super) fn route_pair_grids_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     pair_walker(ctx, r, Walker::RoutePairGrids)
@@ -459,20 +381,4 @@ pub(super) fn route_pair_grids_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, De
 /// thiscall `(a, b)`: `E43PairWalk::MAB10`, `MAB20`, `MAB30` and `MAB40`, return `a`.
 pub(super) fn pair_echo_run(_ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(walk::return_first(r.ecx, r.stack[0], r.stack[1]), 8))
-}
-
-/// `E43PairWalk::WB320`: the dispatcher to the One-Two walkers.
-pub(super) fn route_pair_one_two_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    pair_walker(ctx, r, Walker::RoutePairOneTwo)
-}
-
-/// `E43PairWalk::WB370`: the dispatcher to the Three-Four walkers.
-pub(super) fn route_pair_three_four_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    pair_walker(ctx, r, Walker::RoutePairThreeFour)
-}
-
-/// `E43PairWalk::WB3C0`: the dispatcher to the Five-Six walkers. Its walk enters below the saved esi and the three
-/// arguments.
-pub(super) fn route_pair_five_six_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    pair_walker(ctx, r, Walker::RoutePairFiveSix)
 }

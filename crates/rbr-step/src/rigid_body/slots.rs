@@ -8,7 +8,6 @@ use rbr_physics::rigid_body::host::HostUnavailable;
 use rbr_physics::rigid_body::impulse::{self, ImpulseHost};
 use rbr_physics::rigid_body::layout::{self, Def, SolidView, Vec4};
 use rbr_physics::rigid_body::scratch::{FlushHost, FLUSH_BIT};
-use rbr_physics::rigid_body::sleep;
 use rbr_physics::rigid_body::store::RigidStore;
 use rbr_physics::rigid_body::vote::{probe_ground, Vote, VoteHost};
 use rbr_physics::stage::layout as stage_layout;
@@ -243,21 +242,6 @@ pub(super) fn e43vf74(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let mut flush = Flush { mem: ctx.mem.clone(), host: ctx.host, this: r.ecx, eax: None };
     on_solids(ctx, |s| layout::scratch_accumulate(s, r.ecx, r.stack[0], flags, &mut flush)).map_err(unavailable)?;
     Ok(Return::void(0, 4))
-}
-
-/// thiscall `(dt)`, eax = whether the body slept: the sleep test. On a trip the body's slot 37 (`CSolid::E43Vf94`) runs
-/// through the host, after the body is stored.
-pub(super) fn vf24x(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let this = r.ecx;
-    let def = Def::load(&ctx.mem, ctx.mem.u32(this + 0x34));
-    let mut body = on_solids(ctx, |s| s.body(this));
-    let slept = sleep::step(&mut body, &def, f32::from_bits(r.stack[0]));
-    on_solids(ctx, |s| s.store_body(this, &body));
-    if slept {
-        let slot37 = ctx.mem.u32(ctx.mem.u32(this) + 4 * 37);
-        ctx.host.call(slot37, this, &[]);
-    }
-    Ok(Return::void(slept as u32, 4))
 }
 
 /// thiscall `(rows, count)`: the body's matrix times the rows, stored back in place (`CSolid::E43VfAC`). The port makes no

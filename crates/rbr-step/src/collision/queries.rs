@@ -327,14 +327,6 @@ impl AllocHost for Callees<'_> {
     }
 }
 
-/// `E39_SegTest170` (0x4ff170): fastcall on the collider (`ecx`) with `(a, b, out)`; eax is whether the walk found
-/// anything. The query box is in the original's frame, 0x18 bytes below the entry esp.
-pub(super) fn seg_test(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, out, ..] = r.stack;
-    let eax = layout::seg_test(&mut ctx.mem, r.ecx, a, b, out, r.esp - 0x18);
-    Ok(Return::void(eax, 12))
-}
-
 /// `E39_SegTest70` (0x4ff070): fastcall on the collider (`ecx`) with `(a, b, out)`; eax is whether the walk found
 /// anything. The query box is in the original's frame, 0x18 bytes below the entry esp.
 pub(super) fn segment_test(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {

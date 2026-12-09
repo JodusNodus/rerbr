@@ -38,11 +38,8 @@ use matrices::{
 };
 pub(crate) use matrices::{fetch_x_direct, op, transform_direct, Op};
 use walks::{
-    functor_run, integrate_run, mul4_run, name_walk_run, node_of_run, pair_echo_run, pair_five_six_deeper_run,
-    pair_five_six_run, pair_five_six_shallower_run, pair_grids_deeper_run, pair_grids_run, pair_grids_shallower_run,
-    pair_one_two_deeper_run, pair_one_two_run, pair_one_two_shallower_run, pair_three_four_deeper_run,
-    pair_three_four_run, pair_three_four_shallower_run, route_pair_five_six_run, route_pair_grids_run,
-    route_pair_one_two_run, route_pair_three_four_run, vf20, vf48, vf58, vf5c, vf64, walk_pre_order_run,
+    integrate_run, mul4_run, name_walk_run, node_of_run, pair_echo_run, route_pair_grids_run, vf20, vf48, vf58, vf5c,
+    vf64,
 };
 pub(crate) use walks::{walk_at, EntityWalk};
 
@@ -50,7 +47,6 @@ pub const VF48: u32 = 0x51a440;
 pub const VF58: u32 = 0x51a250;
 pub const VF5C: u32 = 0x51a290;
 pub const VF64: u32 = 0x51a2c0;
-pub const WALK_PRE_ORDER: u32 = 0x51a1f0;
 pub const INTEGRATE: u32 = 0x51a330;
 pub const VF20: u32 = 0x51a3a0;
 pub const NAME_WALK: u32 = 0x51a4b0;
@@ -63,20 +59,9 @@ pub const PAIR_MAB30: u32 = 0x51ab30;
 pub const PAIR_MAB40: u32 = 0x51ab40;
 pub const NODE_OF: u32 = 0x519c00;
 pub const OLD_FRAME_OF: u32 = 0x519c10;
-pub const FUNCTOR_VF04X: u32 = 0x51a120;
+/// `CPlainUnaryFunction::Vf04x`, the functor call the pre-order walk runs itself.
+const FUNCTOR_VF04X: u32 = 0x51a120;
 pub const MUL4: u32 = 0x51c8c0;
-pub const PAIR_ONE_TWO_DEEPER: u32 = 0x51afe0;
-pub const PAIR_ONE_TWO: u32 = 0x51a9d0;
-pub const PAIR_THREE_FOUR: u32 = 0x51aa20;
-pub const PAIR_ONE_TWO_SHALLOWER: u32 = 0x51b050;
-pub const PAIR_THREE_FOUR_DEEPER: u32 = 0x51b0c0;
-pub const PAIR_THREE_FOUR_SHALLOWER: u32 = 0x51b130;
-pub const PAIR_FIVE_SIX: u32 = 0x51aa70;
-pub const PAIR_FIVE_SIX_DEEPER: u32 = 0x51b1a0;
-pub const PAIR_FIVE_SIX_SHALLOWER: u32 = 0x51b210;
-pub const ROUTE_PAIR_FIVE_SIX: u32 = 0x51b3c0;
-pub const ROUTE_PAIR_ONE_TWO: u32 = 0x51b320;
-pub const ROUTE_PAIR_THREE_FOUR: u32 = 0x51b370;
 pub const FRAME_VF04: u32 = 0x519530;
 pub const FRAME_VF08: u32 = 0x519560;
 pub const FRAME_VF0C: u32 = 0x519590;
@@ -120,7 +105,7 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("entities", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 82] = [
+pub static BINDINGS: [Binding; 65] = [
     bind(VF58, "CEntity::E43Vf58", vf58),
     bind(VF5C, "CEntity::E43Vf5C", vf5c),
     bind(0x519970, "CEntity::VfE8", entity_vf_e8),
@@ -130,7 +115,6 @@ pub static BINDINGS: [Binding; 82] = [
     bind(0x519ea0, "CEntity::VfD0", entity_vf_d0),
     bind(0x519ae0, "CEntity::E43VfD4", e43_vf_d4),
     bind(VF64, "CEntity::E43Vf64", vf64),
-    bind(WALK_PRE_ORDER, "CEntity::E43_Walk1F0", walk_pre_order_run),
     bind(INTEGRATE, "CEntity::E43Vf6C", integrate_run),
     bind(VF20, "CEntity::E43Vf20", vf20),
     bind(NAME_WALK, "CEntity::Vf40", name_walk_run),
@@ -142,24 +126,8 @@ pub static BINDINGS: [Binding; 82] = [
     bind(PAIR_MAB30, "E43PairWalk::MAB30", pair_echo_run),
     bind(PAIR_MAB40, "E43PairWalk::MAB40", pair_echo_run),
     bind(NODE_OF, "E43PairWalk::MFc00", node_of_run),
-    bind(FUNCTOR_VF04X, "CPlainUnaryFunction::Vf04x", functor_run),
     bind(MUL4, "E44Shell::M51C8C0", mul4_run),
-    bind(PAIR_ONE_TWO_DEEPER, "E43PairWalk::WFE0", pair_one_two_deeper_run),
-    bind(PAIR_THREE_FOUR_DEEPER, "E43PairWalk::WB0C0", pair_three_four_deeper_run),
-    bind(PAIR_THREE_FOUR_SHALLOWER, "E43PairWalk::WB130", pair_three_four_shallower_run),
-    bind(ROUTE_PAIR_ONE_TWO, "E43PairWalk::WB320", route_pair_one_two_run),
-    bind(ROUTE_PAIR_THREE_FOUR, "E43PairWalk::WB370", route_pair_three_four_run),
-    bind(PAIR_ONE_TWO, "E43PairWalk::W9D0", pair_one_two_run),
-    bind(PAIR_FIVE_SIX, "E43PairWalk::WA70", pair_five_six_run),
-    bind(PAIR_FIVE_SIX_DEEPER, "E43PairWalk::WB1A0", pair_five_six_deeper_run),
-    bind(PAIR_FIVE_SIX_SHALLOWER, "E43PairWalk::WB210", pair_five_six_shallower_run),
-    bind(ROUTE_PAIR_FIVE_SIX, "E43PairWalk::WB3C0", route_pair_five_six_run),
-    bind(PAIR_THREE_FOUR, "E43PairWalk::WA20", pair_three_four_run),
-    bind(0x51aac0, "E43PairWalk::WAC0", pair_grids_run),
-    bind(0x51b280, "E43PairWalk::WB280", pair_grids_deeper_run),
-    bind(0x51b2d0, "E43PairWalk::WB2D0", pair_grids_shallower_run),
     bind(0x51b410, "E43PairWalk::WB410", route_pair_grids_run),
-    bind(PAIR_ONE_TWO_SHALLOWER, "E43PairWalk::WB050", pair_one_two_shallower_run),
     bind(FRAME_VF04, "CEntityFrame::Vf04", frame_vf04_run),
     bind(FRAME_VF08, "CEntityFrame::Vf08", frame_vf08_run),
     bind(FRAME_VF0C, "CEntityFrame::Vf0C", frame_vf0c_run),
