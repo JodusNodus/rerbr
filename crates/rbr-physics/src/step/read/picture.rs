@@ -29,7 +29,7 @@ pub fn door_angles(runner: &Runner) -> Vec<rbr_recording::detach::DoorAngle> {
                                 t.entities
                                     .id(body)
                                     .and_then(|id| t.entities.solid(id))
-                                    .map(|solid| solid.get(Hinged::angle))
+                                    .map(|solid| solid.own(Hinged::angle))
                             })
                             .unwrap_or_else(|| f32::from_bits(view.word(body + Hinged::angle.at)));
                         rbr_recording::detach::DoorAngle { part, angle }

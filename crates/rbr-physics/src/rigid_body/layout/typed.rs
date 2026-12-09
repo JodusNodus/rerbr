@@ -325,6 +325,40 @@ impl HeldSolid {
         }
         self.dirty.set(true);
     }
+
+    /// The own-words field `f` of a hinged or mounted body (its [`OwnTable`]'s): panics where the body holds no
+    /// own words or the table does not name the field.
+    #[inline]
+    pub fn own<T: Value + Default>(&self, f: Field<T>) -> T {
+        let own = self
+            .own
+            .as_ref()
+            .unwrap_or_else(|| panic!("own field at 0x{:x} of a body with no own table ({})", f.at, self.name));
+        let mut value = T::default();
+        for k in 0..T::LEN / 4 {
+            let cell = own
+                .cell(f.at + 4 * k)
+                .unwrap_or_else(|| panic!("own field at 0x{:x} is not a named own word ({})", f.at + 4 * k, self.name));
+            value.set_word(k, cell.get());
+        }
+        value
+    }
+
+    /// Stores the own-words field `f` (see [`HeldSolid::own`]); marks the solid dirty like [`HeldSolid::set`].
+    #[inline]
+    pub fn set_own<T: Value>(&self, f: Field<T>, value: T) {
+        let own = self
+            .own
+            .as_ref()
+            .unwrap_or_else(|| panic!("own field at 0x{:x} of a body with no own table ({})", f.at, self.name));
+        for k in 0..T::LEN / 4 {
+            let cell = own
+                .cell(f.at + 4 * k)
+                .unwrap_or_else(|| panic!("own field at 0x{:x} is not a named own word ({})", f.at + 4 * k, self.name));
+            cell.set(value.word(k).expect("a field of whole words"));
+        }
+        self.dirty.set(true);
+    }
 }
 
 /// The rigid body's store over the entity table: a held word is the typed state's, any other the image's.

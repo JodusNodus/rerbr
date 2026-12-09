@@ -324,9 +324,9 @@ impl HingeStore for SolidView<'_> {
     fn load_hinge_state(&self, body: EntityId) -> HingeState {
         let held = self.entities().solid(body).expect("hinged body not held");
         HingeState {
-            spring_position: held.get(Hinged::spring_position),
-            angle: held.get(Hinged::angle),
-            rate: held.get(Hinged::rate),
+            spring_position: held.own(Hinged::spring_position),
+            angle: held.own(Hinged::angle),
+            rate: held.own(Hinged::rate),
         }
     }
 
@@ -337,11 +337,11 @@ impl HingeStore for SolidView<'_> {
 
     fn store_limit_positions(&mut self, body: EntityId, values: [f32; 2]) {
         let held = self.entities().solid(body).expect("hinged body not held");
-        held.set(Hinged::spring_position, values);
+        held.set_own(Hinged::spring_position, values);
     }
 
     fn hinge_angle(&self, body: EntityId) -> f32 {
-        self.entities().solid(body).expect("hinged body not held").get(Hinged::angle)
+        self.entities().solid(body).expect("hinged body not held").own(Hinged::angle)
     }
 
     /// The rotation block of the hinge angle, nine words row by row (the held own word).
@@ -350,7 +350,7 @@ impl HingeStore for SolidView<'_> {
         for (i, value) in block.rows.iter().flatten().enumerate() {
             flat[i] = *value;
         }
-        self.entities().solid(body).expect("hinged body not held").set(Hinged::rotation, flat);
+        self.entities().solid(body).expect("hinged body not held").set_own(Hinged::rotation, flat);
     }
 
     /// The inputs of `CHingedRigidBody::SimCFF0` (0x51cff0): the body as an address for the walks, the car from the
@@ -399,8 +399,8 @@ impl HingeStore for SolidView<'_> {
     /// Stores `SimE1D0`'s pivot and settle value (the held own words).
     fn store_pivot(&mut self, body: EntityId, pivot: &Pivot) {
         let held = self.entities().solid(body).expect("hinged body not held");
-        held.set(Hinged::point_acceleration, pivot.hinge_point_acceleration);
-        held.set(Hinged::frame_angular_acceleration, pivot.frame_angular_acceleration);
+        held.set_own(Hinged::point_acceleration, pivot.hinge_point_acceleration);
+        held.set_own(Hinged::frame_angular_acceleration, pivot.frame_angular_acceleration);
     }
 
     fn settle_axis(&self, body: EntityId) -> u32 {
@@ -425,7 +425,7 @@ impl HingeStore for SolidView<'_> {
         let this = self.entities().address(body);
         let def = self.word(this + HINGE_DEF);
         let held = self.entities().solid(body).expect("hinged body not held");
-        let rotation9: [f32; 9] = held.get(Hinged::rotation);
+        let rotation9: [f32; 9] = held.own(Hinged::rotation);
         let hinge_rotation = [
             [rotation9[0], rotation9[1], rotation9[2]],
             [rotation9[3], rotation9[4], rotation9[5]],
@@ -434,7 +434,7 @@ impl HingeStore for SolidView<'_> {
         SolveTerms {
             axes_rf: mat3(self, def + DEF_AXES_RF),
             hinge_rotation,
-            hinge_point_acceleration: held.get(Hinged::point_acceleration),
+            hinge_point_acceleration: held.own(Hinged::point_acceleration),
             inverse_origin_bf: vec3(self, def + DEF_INVERSE_ORIGIN_BF),
             hinge_axis_rf: vec3(self, def + DEF_HINGE_AXIS_RF),
             hinge_axis_bf: vec3(self, def + DEF_HINGE_AXIS_BF),
@@ -442,15 +442,15 @@ impl HingeStore for SolidView<'_> {
             default_angle: f(self, def + DEF_DEFAULT_ANGLE),
             spring_rate: f(self, def + DEF_SPRING_RATE),
             damping: f(self, def + DEF_DAMPING),
-            angle: held.get(Hinged::angle),
-            rate: held.get(Hinged::rate),
-            frame_angular_acceleration: held.get(Hinged::frame_angular_acceleration),
+            angle: held.own(Hinged::angle),
+            rate: held.own(Hinged::rate),
+            frame_angular_acceleration: held.own(Hinged::frame_angular_acceleration),
         }
     }
 
     /// The solve's value (the held own word).
     fn store_solved(&mut self, body: EntityId, value: f32) {
-        self.entities().solid(body).expect("hinged body not held").set(Hinged::solved, value);
+        self.entities().solid(body).expect("hinged body not held").set_own(Hinged::solved, value);
     }
 
     /// The inputs of `CHingedRigidBody::SimD860` (0x51d860): the car from the held owner id, the rotation's second row
@@ -459,7 +459,7 @@ impl HingeStore for SolidView<'_> {
         let this = self.entities().address(body);
         let def = self.word(this + HINGE_DEF);
         let held = self.entities().solid(body).expect("hinged body not held");
-        let rotation: [f32; 9] = held.get(Hinged::rotation);
+        let rotation: [f32; 9] = held.own(Hinged::rotation);
         OffsetInput {
             identity: self.word(ROOT_IDENTITY),
             car: self.entities().owner(body).map_or(0, |id| self.entities().address(id)),
@@ -492,14 +492,14 @@ impl HingeStore for SolidView<'_> {
             dirty: self.word(this + HINGE_DIRTY_TWEAK + 8),
             dirty_counter: self.word(this + HINGE_DIRTY_COUNTER),
             angle_block: words(self, this + HINGE_ANGLE_BLOCK),
-            spring_position: held.get::<[f32; 2]>(Hinged::spring_position).map(f32::to_bits),
+            spring_position: held.own::<[f32; 2]>(Hinged::spring_position).map(f32::to_bits),
             position: words(self, this + HINGE_POSITION),
             position_copy: words(self, this + HINGE_POSITION_COPY),
             orientation: words(self, this + HINGE_ORIENTATION),
             orientation_copy: words(self, this + HINGE_ORIENTATION_COPY),
             offset: words(self, this + HINGE_OFFSET),
-            offset_copy: held.get::<[f32; 4]>(Hinged::offset_copy).map(f32::to_bits),
-            offset_result_copy: held.get::<[f32; 4]>(Hinged::offset_result_copy).map(f32::to_bits),
+            offset_copy: held.own::<[f32; 4]>(Hinged::offset_copy).map(f32::to_bits),
+            offset_result_copy: held.own::<[f32; 4]>(Hinged::offset_result_copy).map(f32::to_bits),
         }
     }
 
@@ -514,9 +514,9 @@ impl HingeStore for SolidView<'_> {
         set_words(self, this + HINGE_POSITION_COPY, &state.position_copy);
         set_words(self, this + HINGE_ORIENTATION_COPY, &state.orientation_copy);
         let held = self.entities().solid(body).expect("hinged body not held");
-        held.set(Hinged::spring_position, state.spring_position.map(f32::from_bits));
-        held.set(Hinged::offset_copy, state.offset_copy.map(f32::from_bits));
-        held.set(Hinged::offset_result_copy, state.offset_result_copy.map(f32::from_bits));
+        held.set_own(Hinged::spring_position, state.spring_position.map(f32::from_bits));
+        held.set_own(Hinged::offset_copy, state.offset_copy.map(f32::from_bits));
+        held.set_own(Hinged::offset_result_copy, state.offset_result_copy.map(f32::from_bits));
     }
 
     /// The addresses `SimEFE0` passes to its calls: the definition's blocks (the `VfE070` pointers, `BodyCompose`'s `a` and
@@ -572,9 +572,9 @@ impl HingeStore for SolidView<'_> {
         let this = self.entities().address(body);
         let def = self.word(this + HINGE_DEF);
         let held = self.entities().solid(body).expect("hinged body not held");
-        let orientation9: [f32; 9] = held.get(Hinged::orientation_matrix);
-        let frame9: [f32; 9] = held.get(Hinged::frame_matrix);
-        let rotation9: [f32; 9] = held.get(Hinged::rotation);
+        let orientation9: [f32; 9] = held.own(Hinged::orientation_matrix);
+        let frame9: [f32; 9] = held.own(Hinged::frame_matrix);
+        let rotation9: [f32; 9] = held.own(Hinged::rotation);
         let mat_of =
             |flat: [f32; 9]| [[flat[0], flat[1], flat[2]], [flat[3], flat[4], flat[5]], [flat[6], flat[7], flat[8]]];
         PoseState {
@@ -600,8 +600,8 @@ impl HingeStore for SolidView<'_> {
         let held = self.entities().solid(body).expect("hinged body not held");
         let flat_of =
             |m: [[f32; 3]; 3]| [m[0][0], m[0][1], m[0][2], m[1][0], m[1][1], m[1][2], m[2][0], m[2][1], m[2][2]];
-        held.set(Hinged::orientation_matrix, flat_of(state.body.orientation_matrix));
-        held.set(Hinged::frame_matrix, flat_of(state.body.frame_matrix));
+        held.set_own(Hinged::orientation_matrix, flat_of(state.body.orientation_matrix));
+        held.set_own(Hinged::frame_matrix, flat_of(state.body.frame_matrix));
         for (i, value) in state.position.iter().enumerate() {
             set_f(self, this + HINGE_POSITION + 4 * i as u32, *value);
         }
@@ -612,8 +612,8 @@ impl HingeStore for SolidView<'_> {
         let tweak = self.word(this + HINGE_DEF);
         let held = self.entities().solid(body).expect("hinged body not held");
         Limits {
-            angle: held.get(Hinged::angle),
-            rate: held.get(Hinged::rate),
+            angle: held.own(Hinged::angle),
+            rate: held.own(Hinged::rate),
             restitution: f(self, tweak + DEF_RESTITUTION),
             max_angle: load_window(self, tweak + DEF_MAX_ANGLE_RECORD),
             min_angle: load_window(self, tweak + DEF_MIN_ANGLE_RECORD),
@@ -628,20 +628,20 @@ impl HingeStore for SolidView<'_> {
     }
 
     fn store_limit_rate(&mut self, body: EntityId, rate: f32) {
-        self.entities().solid(body).expect("hinged body not held").set(Hinged::rate, rate);
+        self.entities().solid(body).expect("hinged body not held").set_own(Hinged::rate, rate);
     }
 
     fn advance_input(&self, body: EntityId) -> AdvanceInput {
         let held = self.entities().solid(body).expect("hinged body not held");
-        AdvanceInput { solved: held.get(Hinged::solved), rate: held.get(Hinged::rate), angle: held.get(Hinged::angle) }
+        AdvanceInput { solved: held.own(Hinged::solved), rate: held.own(Hinged::rate), angle: held.own(Hinged::angle) }
     }
 
     fn store_rate(&mut self, body: EntityId, rate: f32) {
-        self.entities().solid(body).expect("hinged body not held").set(Hinged::rate, rate);
+        self.entities().solid(body).expect("hinged body not held").set_own(Hinged::rate, rate);
     }
 
     fn store_angle(&mut self, body: EntityId, angle: f32) {
-        self.entities().solid(body).expect("hinged body not held").set(Hinged::angle, angle);
+        self.entities().solid(body).expect("hinged body not held").set_own(Hinged::angle, angle);
     }
 
     fn rate_axis(&self, body: EntityId) -> u32 {
