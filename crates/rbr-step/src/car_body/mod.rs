@@ -133,6 +133,10 @@ impl Host for Frame<'_> {
         self.host.with_image(run)
     }
 
+    fn event(&self, event: crate::events::Event) {
+        self.host.event(event);
+    }
+
     fn models(&self) -> Option<&crate::models::Models> {
         self.host.models()
     }
