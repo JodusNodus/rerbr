@@ -6,8 +6,6 @@ pub fn time_keeper(runner: &Runner) -> rbr_gameplay::timing::TimeKeeper {
 }
 
 /// The load budget: NGP's when the image holds its runtime, else 1.02's.
-/// Reads the runtime through the image as before; takes the runner so the
-/// standalone passes no `Mem`.
 pub fn load_substeps(runner: &Runner) -> u32 {
     match runner.unheld_image().ngp_runtime() {
         Some(_) => rbr_gameplay::stage::NGP_LOAD_SUBSTEPS,

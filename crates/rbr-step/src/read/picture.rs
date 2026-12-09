@@ -1,5 +1,8 @@
+use rbr_physics::car_body::store::CarStore;
+use rbr_physics::engine_driveline::store::EngineStore;
+
+use super::{picture_steering_force, state};
 use crate::runner::{Runner, CAR_PTR};
-use rbr_physics::store::typed::Typed;
 
 /// An interactive object's pose: its animation handle with its position and orientation.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -9,25 +12,20 @@ pub struct InteractivePose {
     pub orientation: [f32; 4],
 }
 
-/// The doors' hinge angles for DOR1, in the image's units: each attached door
-/// (the hinged bodies in the car's slots 0 and 1) with its hinge angle.
+/// The doors' hinge angles for DOR1, in the image's units: each attached door (the hinged bodies in the car's slots
+/// 0 and 1) with its hinge angle.
 pub fn door_angles(runner: &Runner) -> Vec<rbr_recording::detach::DoorAngle> {
-    use super::car_view;
-    use rbr_physics::car_body::store::CarStore;
     use rbr_physics::entities::store::HingeStore;
-    use rbr_physics::mem::Mem;
-    let mut mem = runner.unheld_image().clone();
-    let car = mem.u32(CAR_PTR);
-    let angles = |mem: &mut Mem, held: Option<&Typed>| {
-        let view = car_view(mem, held);
-        (0..2)
-            .filter_map(|i| {
-                let body = view.hinged_body(car, i);
-                (body != 0).then(|| rbr_recording::detach::DoorAngle { part: i, angle: view.hinge_angle(body) })
-            })
-            .collect()
-    };
-    runner.with_held(|t| angles(&mut mem, Some(t))).unwrap_or_else(|| angles(&mut mem, None))
+    state(runner, |s| {
+        s.car(|view, car| {
+            (0..2)
+                .filter_map(|part| {
+                    let body = view.hinged_body(car, part);
+                    (body != 0).then(|| rbr_recording::detach::DoorAngle { part, angle: view.hinge_angle(body) })
+                })
+                .collect()
+        })
+    })
 }
 
 /// A body's position and orientation as the records carry them.
@@ -66,7 +64,7 @@ pub fn detached_poses(runner: &Runner, detach: &[(u32, u32)]) -> Vec<rbr_recordi
         .collect()
 }
 
-/// The car's damage handler address, via the layout helper (no new offset).
+/// The car's damage handler.
 fn damage_handler(mem: &rbr_physics::mem::Mem, car: u32) -> u32 {
     use rbr_physics::car_body::layout::DAMAGE_HANDLER;
     mem.u32(car + DAMAGE_HANDLER)
@@ -212,43 +210,37 @@ pub struct DashState {
     pub engine_runs: bool,
 }
 
-/// The dash's inputs (DSH1) after the step.
-pub fn dash_state(runner: &Runner) -> DashState {
-    use super::car_view;
-    use rbr_physics::car_body::layout::{drive_line_position_at, engine_at, sensor_brakes_and_battery};
+/// The dash's engine words: the water temperature, the options' first gate, the boost and whether it runs.
+fn dash_engine<S: EngineStore>(e: &S, engine: u32) -> (f32, f32, f32, bool) {
     use rbr_physics::engine_driveline::layout::{
         boost_pressure, coolant_temperature, engine_running, options_first_gate,
     };
-    use rbr_physics::mem::Mem;
-    use rbr_physics::rigid_body::layout::car_motion;
-    let mut mem = runner.unheld_image().clone();
-    let car = mem.u32(CAR_PTR);
-    let engine = engine_at(car);
-    let dash = |mem: &mut Mem, held: Option<&Typed>| -> DashState {
-        let p_at = drive_line_position_at(car);
-        let parameter = held.and_then(|t| t.solids.read(p_at)).map(f32::from_bits).unwrap_or_else(|| mem.f32(p_at));
-        let (brakes, battery) = sensor_brakes_and_battery(mem, car);
-        let motion = car_motion(&car_view(mem, held), car);
-        let (water, gate, boost, runs) = match held.filter(|t| t.car.engine.is(engine)) {
-            Some(t) => {
-                let view = t.car.engine.view(mem).with_defs(Some(&t.defs));
-                (
-                    coolant_temperature(&view, engine) as f32,
-                    options_first_gate(&view, engine),
-                    boost_pressure(&view, engine),
-                    engine_running(&view, engine) != 0,
-                )
-            }
-            None => (
-                coolant_temperature(mem, engine) as f32,
-                options_first_gate(mem, engine),
-                boost_pressure(mem, engine),
-                engine_running(mem, engine) != 0,
-            ),
-        };
-        DashState { parameter, motion, water, brakes, engine: gate, battery, boost, engine_runs: runs }
-    };
-    runner.with_held(|t| dash(&mut mem, Some(t))).unwrap_or_else(|| dash(&mut mem, None))
+    (
+        coolant_temperature(e, engine) as f32,
+        options_first_gate(e, engine),
+        boost_pressure(e, engine),
+        engine_running(e, engine) != 0,
+    )
+}
+
+/// The dash's inputs (DSH1) after the step.
+pub fn dash_state(runner: &Runner) -> DashState {
+    use rbr_physics::car_body::layout::{drive_line_position_at, sensor_brakes_and_battery};
+    state(runner, |s| {
+        let car = s.car;
+        let (brakes, battery) = sensor_brakes_and_battery(&s.mem, car);
+        let (water, engine, boost, engine_runs) = s.engine(dash_engine, dash_engine);
+        DashState {
+            parameter: s.solid_f32(drive_line_position_at(car)),
+            motion: s.car(rbr_physics::rigid_body::layout::car_motion),
+            water,
+            brakes,
+            engine,
+            battery,
+            boost,
+            engine_runs,
+        }
+    })
 }
 
 /// The trace's inputs for `--trace-out`: the sound's first engine word, the
@@ -264,27 +256,17 @@ pub struct TraceState {
     pub tyre_slips: [u32; 4],
 }
 
-/// The trace's inputs for `--trace-out`. `car_bytes` is the frame's
-/// car block (for the recorded NGP curve inputs).
+/// The trace's inputs for `--trace-out`. `car_bytes` is the frame's car block (for the recorded NGP curve inputs).
 pub fn trace_state(runner: &Runner, car_bytes: &[u8]) -> TraceState {
-    use super::car_view;
     use rbr_physics::car_body::layout::{slot, FFB_MUTED_AT};
-    use rbr_physics::car_body::store::CarStore;
-    let mut mem = runner.unheld_image().clone();
-    let car = mem.u32(CAR_PTR);
-    let max_torque =
-        runner.with_held(|t| car_view(&mut mem, Some(t)).max_ff_torque(car)).unwrap_or_else(|| mem.max_ff_torque(car));
-    use crate::read::picture_steering_force;
     let sound = sound_record(runner, ([[0; rbr_recording::sound::DAMPER_WORDS]; 4], [0.0; 4]));
-    let gear = fmod_block(runner).gear as u32;
     let u32_at = |at: usize| car_bytes.get(at..at + 4).map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap()));
-    let f32_at = |at: usize| f32::from_bits(u32_at(at));
     TraceState {
         sound_engine0: sound.engine[0],
-        gear,
+        gear: fmod_block(runner).gear as u32,
         force: picture_steering_force(runner),
-        max_torque,
-        recorded_torque: f32_at(slot::ffb_torque.at as usize),
+        max_torque: state(runner, |s| s.car(|view, car| view.max_ff_torque(car))),
+        recorded_torque: f32::from_bits(u32_at(slot::ffb_torque.at as usize)),
         recorded_muted: u32_at(FFB_MUTED_AT as usize) != 0,
         tyre_slips: sound.tyres.map(|t| t[8]),
     }

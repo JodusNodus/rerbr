@@ -265,11 +265,11 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
   `&Runner` that return plain values (the car's state, gear, engine and gearbox figures, tyre terms and
   temperatures, force feedback inputs, dampers, the picture's records, the dash, telemetry, poll, steer and trace
   inputs); `rbr-standalone`'s live play, autopilot, rally, force feedback, telemetry and traces take those and hold
-  no offsets. Inside `read` a value is the held typed state's where the runner holds it (`with_held`: the subsystems'
-  views and typed fields, falling back per word to the unheld image), else the unheld image's through the subsystems'
-  `layout` readers; only the body bytes, the SND1/FMB1 records and the particle payloads still lower (`frame_bytes`,
-  `sound_record`, `fmod_block`, `particle_state`, whose shared readers mix unheld words with no per-word typed
-  accessor). Checked by equal picture records, telemetry, steer and event files against the build before on two
+  no offsets. Inside `read` every reader runs on one `read::State` (`read/mod.rs`: the car, the typed state the
+  runner holds, the unheld image): its car, wheel, tyre, strut, drive and engine accessors answer from the typed
+  state where it holds the value, else from the image through the subsystems' `layout` readers. Only the body bytes,
+  the SND1/FMB1 records and the particle payloads still lower (`frame_bytes`, `sound_record`, `fmod_block`,
+  `particle_state`, whose shared readers mix unheld words with no per-word typed accessor). Checked by equal picture records, telemetry, steer and event files against the build before on two
   recorded drives. Still on the image in `rbr-standalone` (67 reads): the
   boot, `handles.rs` (the boot's exe tables), `tyre_probe.rs`, the headless image compare and tests.
 - The boot's `CCar::UpdateA720` builds what the lift reads (fade pairs, setups, frames), so it runs under
