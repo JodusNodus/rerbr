@@ -12,7 +12,7 @@ use super::seed::SLOT_S158;
 use super::Frame;
 use crate::enter;
 use crate::events::Event;
-use crate::vcu::SET_DIRTY;
+use crate::ntweak::SET_DIRTY;
 use crate::{Ctx, Decline, Host, Regs, Return};
 
 /// The calls `Assist8DF0` makes out of its own body (`assist.rs`): the lane test, the outside emit with its code word in

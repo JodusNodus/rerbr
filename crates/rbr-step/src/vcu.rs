@@ -14,12 +14,6 @@ use rbr_physics::vcu::layout::{self, Unit, VcuCalls, VcuView};
 
 use crate::{Binding, Ctx, Decline, Host, Regs, Return};
 
-pub const TABLE_BLEND: u32 = 0x536950;
-pub(crate) const SET_DIRTY: u32 = 0x52f450; // NTweak::CBase::SetDirty (the gear block's +0x564)
-pub const LOOKUP_PAIR_TABLE: u32 = 0x536880;
-pub const LOCK_MAX: u32 = 0x5376e0;
-pub const CHECK_SLIP: u32 = 0x537110;
-
 const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("vcu", addr, name, run)
 }
