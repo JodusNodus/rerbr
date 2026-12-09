@@ -6,7 +6,7 @@ use rbr_physics::physics_core::layout::{MountedPullHost, MountedStepHost};
 
 use super::{E43VF6C, WALKER, WORLD_COMPOSE};
 use crate::entities::{Op, BODY_COMPOSE};
-use crate::vcu::SET_DIRTY;
+use crate::ntweak::SET_DIRTY;
 use crate::{aligned_frame, Ctx, Decline, Host, Regs, Return};
 
 /// The calls of `CMountedRigidBody::Vf64`, at the entry stack pointers the port gives.
