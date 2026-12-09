@@ -179,7 +179,7 @@ impl ground::ProbeCalls for ProbeCallsAt<'_> {
         let (first_at, second_at, out) = (self.frame - 0x50, self.frame - 0x60, self.frame - 0x40);
         first.store(&mut self.mem, first_at);
         second.store(&mut self.mem, second_at);
-        // The collision system's slot 0 is a direct call with a vtable check, not an entity: no kind match.
+        // The collision system's slot 0: a direct call with a vtable check.
         let entry = crate::enter(self.host, self.frame - 0x80);
         let hit = crate::collision::system_vf00_at(self.host, &mut self.mem, host, entry, first_at, second_at, out);
         (hit != 0).then(|| self.mem.f32s::<13>(out))

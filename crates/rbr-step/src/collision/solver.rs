@@ -99,8 +99,8 @@ pub(crate) fn solve_due_events_at(host: &dyn Host, mem: &mut Mem, esp: u32, solv
 
 /// E38_004FC590X's calls at the original's stack pointers. `frame` is its esp after the prologue (`push ebp`, the
 /// 16-byte alignment, 0x74 bytes of locals, then `ebx`, `esi`, `edi`): the slot 0x13c and offset-row calls enter just
-/// below it, the contact rows below their three pushed words. `entry` is the pass's entry esp, which places the nested
-/// `M_C1A0` as the original's frame stack did.
+/// below it, the contact rows below their three pushed words. `entry` is the pass's entry esp, which places the
+/// nested `M_C1A0` as the original's frame stack did.
 struct PenetrationCalls<'a> {
     host: &'a dyn Host,
     mem: Mem,
