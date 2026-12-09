@@ -7,6 +7,7 @@
 //! The model's: z mirrored (front at -z), x left. Part names are the car's (`tire_lf`, `INT_Seats`, `EXT_Door_L_Glass`).
 use crate::car::AcCar;
 use crate::geometry::Params;
+use crate::material::{self, Constants, Gloss, Maps};
 use crate::source::{CarData, Prefer};
 use crate::text::Ini;
 use rbr_ac_tracks::assetto::kn5::{self, Material, Mesh};
@@ -38,10 +39,10 @@ pub struct Report {
 const FACE_VERTICES: usize = 30_000;
 /// A texture's longest side kept, texels (the KN5's body maps are 4096).
 const MAX_SIDE: u32 = 2048;
+/// An occlusion atlas's longest side kept: it is smooth, and every material that shares it is a copy.
+const AO_SIDE: u32 = 1024;
 /// The opacity of glass whose texture has none, of 255.
 const PLAIN_GLASS: u8 = 90;
-/// The paint's specular in the alpha, of 255 (the renderer's clear coat takes the rest).
-const PAINT_SPECULAR: u8 = 110;
 
 /// A cabin part with fewer triangles than this is left out of the copy seen from outside (`e_internal`).
 const SMALL_CABIN_PART: usize = 500;
@@ -372,22 +373,51 @@ fn stem(name: &str) -> String {
     s.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect()
 }
 
-/// The style of each used material and what to write for each texture key: (key, diffuse name, opacity, paint, tint).
-type Written = BTreeMap<String, (String, bool, bool, u8)>;
+/// One AC material's share of a texture key: where its triangles lie in the texture, what it does to the texels there.
+struct Owner {
+    material: usize,
+    /// The colour the texel is multiplied by (gamma space, as AC lights it): `ksAmbient`/`ksDiffuse`'s share and, where the
+    /// diffuse is an occlusion map, the detail texture's mean colour.
+    tint: [f32; 3],
+    gloss: Gloss,
+    constants: Constants,
+    /// The `txMaps` texture (the skin's where it has one).
+    maps: Option<String>,
+}
 
-/// A material whose diffuse texture is only an occlusion map (`int_ao.dds`, `ext_ao.dds`, also its `txMaps`): the
-/// colour is the material's `ksDiffuse`, a grey, which `tint` brings to the texels. Levels half a stop apart, 255 for
-/// none, so the cabin's thirty materials share a handful of textures.
-fn tint(material: &Material, diffuse: &str) -> u8 {
-    let occlusion = diffuse.to_lowercase().contains("_ao.")
-        || material.textures.get("txMaps").is_some_and(|m| m == diffuse && material.shader.contains("MultiMap"));
-    let k = material.property("ksDiffuse", 1.0);
-    if !occlusion || k >= 1.0 {
-        return 255;
-    }
-    let stop = (k.max(0.01).log2() * 2.0).round();
-    // Texels are sRGB: a linear factor is its 1/2.2 power.
-    (2f32.powf(stop / 2.0).powf(1.0 / 2.2) * 255.0).round().clamp(1.0, 255.0) as u8
+/// What to write for a texture key: its diffuse, and the materials that share it.
+struct Bake {
+    diffuse: String,
+    opacity: bool,
+    /// The diffuse is an occlusion map (`int_ao.dds`), not a picture: written at [`AO_SIDE`] at most.
+    occlusion: bool,
+    owners: Vec<Owner>,
+}
+
+type Written = BTreeMap<String, Bake>;
+
+/// The flat normal map every material that takes a specular alpha binds (the renderer reads the alpha as the specular only
+/// with a normal map), written once.
+const FLAT_NORMAL: &str = "acflat_nm.dds";
+
+/// A material whose diffuse texture is only an occlusion map (`int_ao.dds`, `ext_ao.dds`, also its `txMaps`): the colour
+/// is its detail texture's (`txDetail`, tiled), which the converted texture takes as its mean colour.
+fn occlusion_diffuse(material: &Material, diffuse: &str) -> bool {
+    diffuse.to_lowercase().contains("_ao.")
+        || material.textures.get("txMaps").is_some_and(|m| m == diffuse && material.shader.contains("MultiMap"))
+}
+
+/// The mean colour of a texture's texels, 0 to 1 each, `None` if it does not decode.
+fn mean_colour(bytes: &[u8]) -> Option<[f32; 3]> {
+    let (w, h, rgba) = decode(bytes)?;
+    let n = (w * h) as f64;
+    let sum = rgba.chunks_exact(4).fold([0f64; 3], |s, p| std::array::from_fn(|k| s[k] + f64::from(p[k])));
+    Some(sum.map(|v| (v / n / 255.0) as f32))
+}
+
+/// The mean of a texture's channel `c`, 0 to 1.
+fn mean_channel(bytes: &[u8], c: usize) -> Option<f32> {
+    mean_colour(bytes).map(|m| m[c])
 }
 
 fn styles(
@@ -395,11 +425,12 @@ fn styles(
     textures: &Textures,
     used: &BTreeSet<usize>,
     glass: &BTreeSet<usize>,
+    cabin: &BTreeSet<usize>,
 ) -> (BTreeMap<usize, Style>, Written, BTreeMap<String, String>) {
     let mut styles = BTreeMap::new();
     let mut written = Written::new();
     let mut normals: BTreeMap<String, String> = BTreeMap::new();
-    let mut keys: BTreeMap<(String, String, bool, &'static str, u8), String> = BTreeMap::new();
+    let mut keys: BTreeMap<(String, String, bool, &'static str), String> = BTreeMap::new();
     for &m in used {
         let material: &Material = &model.materials[m];
         let Some(diffuse) = material.textures.get("txDiffuse").filter(|d| textures.bytes(d).is_some()) else {
@@ -418,46 +449,176 @@ fn styles(
         } else {
             "CarTextureNoDirt"
         };
+        let textured = !opacity && !tyre;
+        let occlusion = textured && !paint && occlusion_diffuse(material, diffuse);
+        let constants = Constants::of(material);
+        // The map of the sharpness, as the mean of its green: an occlusion map says nothing of it.
+        let maps = material.textures.get("txMaps").filter(|t| textures.bytes(t).is_some()).cloned();
+        let sharpness = maps
+            .as_ref()
+            .filter(|t| *t != diffuse)
+            .and_then(|t| mean_channel(&textures.bytes(t)?, 1))
+            .map_or(1.0, |g| g.max(0.3));
+        let (gloss, finish) = if textured {
+            material::finish(&constants, paint, cabin.contains(&m), &format!("m{m}"), sharpness)
+        } else {
+            (Gloss::Flat, None)
+        };
         let normal = material
             .textures
             .get("txNormal")
             .filter(|n| !n.contains("flat") && textures.bytes(n).is_some())
             .cloned()
             .filter(|_| !opacity || shader == "CarGlass");
-        let level = if opacity || tyre || paint { 255 } else { tint(material, diffuse) };
-        let id = (diffuse.clone(), normal.clone().unwrap_or_default(), opacity, shader, level);
+        // A texel's alpha is the specular only with a normal map: a flat one for a material that has none.
+        let flat = textured && normal.is_none() && gloss != Gloss::Flat;
+        let id = (
+            diffuse.clone(),
+            normal.clone().unwrap_or_else(|| if flat { FLAT_NORMAL.into() } else { String::new() }),
+            opacity,
+            shader,
+        );
         let next = keys.len();
         let key = keys.entry(id).or_insert_with(|| format!("ac{next}_{}", stem(diffuse))).clone();
         let mut style = Style::new(shader, key.clone(), Source::Made);
         style.opacity = opacity;
+        style.finish = finish;
         if let Some(n) = &normal {
             let file = format!("{key}_nm.dds");
             style = style.with_normal(Source::Livery(file.clone()));
             normals.insert(file, n.clone());
+        } else if flat {
+            style = style.with_normal(Source::Livery(FLAT_NORMAL.into()));
+            normals.insert(FLAT_NORMAL.into(), String::new());
         }
-        written.insert(key, (diffuse.clone(), opacity, paint, level));
+        let mut tint = [material::brightness(&constants); 3];
+        if occlusion && material.property("useDetail", 1.0) > 0.0 {
+            let detail = material.textures.get("txDetail").and_then(|d| mean_colour(&textures.bytes(d)?));
+            if let Some(d) = detail {
+                tint = std::array::from_fn(|k| tint[k] * d[k]);
+            }
+        }
+        if !textured || paint {
+            tint = [1.0; 3];
+        }
+        let bake = written.entry(key).or_insert_with(|| Bake {
+            diffuse: diffuse.clone(),
+            opacity,
+            occlusion: textured && occlusion_diffuse(material, diffuse),
+            owners: Vec::new(),
+        });
+        bake.owners.push(Owner { material: m, tint, gloss, constants, maps: maps.filter(|_| textured) });
         styles.insert(m, style);
     }
     (styles, written, normals)
 }
 
-/// A texture as the renderer's `.dds`: decoded, at most [`MAX_SIDE`] a side, the alpha as `alpha` says.
-fn dds(bytes: &[u8], tint: u8, alpha: impl Fn(&[u8]) -> Option<Vec<u8>>) -> Result<Vec<u8>, String> {
+/// A texture decoded, at most `side` a side.
+fn decoded(bytes: &[u8], side: u32) -> Result<(u32, u32, Vec<u8>), String> {
     let (mut w, mut h, mut rgba) = decode(bytes).ok_or("texture does not decode")?;
-    while w.max(h) > MAX_SIDE {
+    while w.max(h) > side {
         (w, h, rgba) = rbr_image::half(w, h, &rgba);
     }
+    Ok((w, h, rgba))
+}
+
+/// A texture as the renderer's `.dds`: decoded, at most [`MAX_SIDE`] a side, the alpha as `alpha` says.
+fn dds(bytes: &[u8], alpha: impl Fn(&[u8]) -> Option<Vec<u8>>) -> Result<Vec<u8>, String> {
+    let (w, h, mut rgba) = decoded(bytes, MAX_SIDE)?;
     let a = alpha(&rgba);
-    if tint < 255 {
-        rgba.chunks_exact_mut(4)
-            .flat_map(|p| p[..3].iter_mut())
-            .for_each(|c| *c = (u16::from(*c) * u16::from(tint) / 255) as u8);
-    }
     let has_alpha = a.is_some();
     if let Some(a) = a {
         rgba.chunks_exact_mut(4).zip(a).for_each(|(p, a)| p[3] = a);
     }
     Ok(encode_bc7(has_alpha, w, h, rgba))
+}
+
+/// Which owner each texel of a `w` x `h` texture belongs to: the owner whose triangles cover it in the first UVs, else
+/// (a few texels' dilation for the filtering, then) the first. `triangles[o]` are owner `o`'s UV triangles.
+fn owners_of(w: u32, h: u32, triangles: &[Vec<[[f32; 2]; 3]>]) -> Vec<u16> {
+    const NONE: u16 = u16::MAX;
+    let (wf, hf) = (w as f32, h as f32);
+    let mut map = vec![NONE; (w * h) as usize];
+    for (o, tris) in triangles.iter().enumerate() {
+        for t in tris {
+            // A tiled triangle is moved into the first tile.
+            let (du, dv) = (
+                t.iter().map(|p| p[0]).fold(f32::MAX, f32::min).floor(),
+                t.iter().map(|p| p[1]).fold(f32::MAX, f32::min).floor(),
+            );
+            let p: [[f32; 2]; 3] = t.map(|q| [(q[0] - du) * wf, (q[1] - dv) * hf]);
+            let lo = |k: usize| p.iter().map(|q| q[k]).fold(f32::MAX, f32::min).floor().max(0.0) as u32;
+            let hi = |k: usize, n: u32| {
+                (p.iter().map(|q| q[k]).fold(f32::MIN, f32::max).ceil() as i64).clamp(0, i64::from(n) - 1) as u32
+            };
+            let area = (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[1][1] - p[0][1]) * (p[2][0] - p[0][0]);
+            if area.abs() < 1e-9 {
+                continue;
+            }
+            for y in lo(1)..=hi(1, h) {
+                for x in lo(0)..=hi(0, w) {
+                    let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
+                    let edge =
+                        |a: [f32; 2], b: [f32; 2]| ((b[0] - a[0]) * (cy - a[1]) - (b[1] - a[1]) * (cx - a[0])) / area;
+                    let (w0, w1, w2) = (edge(p[1], p[2]), edge(p[2], p[0]), edge(p[0], p[1]));
+                    // Half a texel of slack, so thin triangles and borders cover their texels.
+                    let slack = 0.5 / area.abs().sqrt().max(1.0);
+                    if w0 >= -slack && w1 >= -slack && w2 >= -slack {
+                        map[(y * w + x) as usize] = o as u16;
+                    }
+                }
+            }
+        }
+    }
+    for _ in 0..3 {
+        let before = map.clone();
+        for y in 0..h {
+            for x in 0..w {
+                let i = (y * w + x) as usize;
+                if before[i] != NONE {
+                    continue;
+                }
+                let near = [(x.wrapping_sub(1), y), (x + 1, y), (x, y.wrapping_sub(1)), (x, y + 1)];
+                if let Some(o) = near
+                    .iter()
+                    .filter(|&&(a, b)| a < w && b < h)
+                    .map(|&(a, b)| before[(b * w + a) as usize])
+                    .find(|&o| o != NONE)
+                {
+                    map[i] = o;
+                }
+            }
+        }
+    }
+    map.iter_mut().for_each(|o| *o = if *o == NONE { 0 } else { *o });
+    map
+}
+
+/// The texture of a key with owners: the diffuse tinted and with the specular alpha of the owner each texel belongs to.
+fn baked(textures: &Textures, bake: &Bake, triangles: &[Vec<[[f32; 2]; 3]>]) -> Result<Vec<u8>, String> {
+    let bytes = textures.bytes(&bake.diffuse).ok_or_else(|| format!("no texture {}", bake.diffuse))?;
+    let (w, h, mut rgba) = decoded(&bytes, if bake.occlusion { AO_SIDE } else { MAX_SIDE })?;
+    let owner = owners_of(w, h, triangles);
+    let maps: Vec<Option<(u32, u32, Vec<u8>)>> =
+        bake.owners.iter().map(|o| o.maps.as_ref().and_then(|m| decode(&textures.bytes(m)?))).collect();
+    for (i, p) in rgba.chunks_exact_mut(4).enumerate() {
+        let o = usize::from(owner[i]);
+        let look = &bake.owners[o];
+        for (c, t) in p.iter_mut().zip(look.tint) {
+            *c = (f32::from(*c) * t).round().min(255.0) as u8;
+        }
+        let sample = maps[o].as_ref().map_or(Maps::NONE, |(mw, mh, m)| {
+            let (x, y) = ((i as u32 % w) * mw / w, (i as u32 / w) * mh / h);
+            let t = &m[((y * mw + x) * 4) as usize..][..4];
+            Maps {
+                specular: f32::from(t[0]) / 255.0,
+                sharpness: f32::from(t[1]) / 255.0,
+                reflection: f32::from(t[2]) / 255.0,
+            }
+        });
+        p[3] = material::alpha(look.gloss, &look.constants, sample);
+    }
+    Ok(encode_bc7(true, w, h, rgba))
 }
 
 /// The model's `.sgc`, `.ini`, `_shaders.ini` and textures under `<out>/Cars/<name>/`.
@@ -586,7 +747,11 @@ pub fn convert(car: &AcCar, options: &Options, out: &Path) -> Result<Report, Str
         (0..kinds.len()).filter(|&i| kinds[i] != Kind::Drop).map(|i| model.meshes[i].material).collect();
     let glass: BTreeSet<usize> =
         (0..kinds.len()).filter(|&i| kinds[i] == Kind::Window).map(|i| model.meshes[i].material).collect();
-    let (styles, written, normals) = styles(&model, &textures, &used, &glass);
+    let cabin_materials: BTreeSet<usize> = (0..kinds.len())
+        .filter(|&i| matches!(kinds[i], Kind::Interior | Kind::Steering))
+        .map(|i| model.meshes[i].material)
+        .collect();
+    let (styles, written, normals) = styles(&model, &textures, &used, &glass, &cabin_materials);
 
     let mut pieces: Vec<Piece> = Vec::new();
     for (w, target) in wheels.iter().zip(&targets) {
@@ -659,29 +824,51 @@ pub fn convert(car: &AcCar, options: &Options, out: &Path) -> Result<Report, Str
         if stopped() {
             return Err("cancelled".into());
         }
-        let (diffuse, opacity, paint, level) = &written[&style.key];
-        let bytes = textures.bytes(diffuse).ok_or_else(|| format!("no texture {diffuse}"))?;
+        let bake = &written[&style.key];
         let file = tex.join(car_pack::file(&style.key));
         if file.exists() {
             continue;
         }
-        let alpha = |rgba: &[u8]| {
-            let a: Vec<u8> = rgba.chunks_exact(4).map(|p| p[3]).collect();
-            if *opacity {
+        let bytes = if bake.opacity {
+            let bytes = textures.bytes(&bake.diffuse).ok_or_else(|| format!("no texture {}", bake.diffuse))?;
+            let alpha = |rgba: &[u8]| {
+                let a: Vec<u8> = rgba.chunks_exact(4).map(|p| p[3]).collect();
                 Some(if a.iter().all(|&v| v > 250) { vec![PLAIN_GLASS; a.len()] } else { a })
-            } else {
-                Some(vec![if *paint { PAINT_SPECULAR } else { 255 }; a.len()])
-            }
+            };
+            dds(&bytes, alpha)
+        } else if bake.owners.iter().all(|o| o.gloss == Gloss::Flat && o.tint == [1.0; 3]) && !bake.occlusion {
+            // Tyres and the like: the texture as it is, alpha 255.
+            let bytes = textures.bytes(&bake.diffuse).ok_or_else(|| format!("no texture {}", bake.diffuse))?;
+            dds(&bytes, |rgba| Some(vec![255; rgba.len() / 4]))
+        } else {
+            let triangles: Vec<Vec<[[f32; 2]; 3]>> = bake
+                .owners
+                .iter()
+                .map(|o| {
+                    (0..kinds.len())
+                        .filter(|&i| kinds[i] != Kind::Drop && model.meshes[i].material == o.material)
+                        .flat_map(|i| {
+                            let m = &model.meshes[i];
+                            m.triangles.iter().map(|t| t.map(|v| m.vertices[v as usize].uv))
+                        })
+                        .collect()
+                })
+                .collect();
+            baked(&textures, bake, &triangles)
         };
-        put(file, &dds(&bytes, *level, alpha).map_err(|e| format!("{diffuse}: {e}"))?)?;
+        put(file, &bytes.map_err(|e| format!("{}: {e}", bake.diffuse))?)?;
     }
     for (file, source) in &normals {
         if stopped() {
             return Err("cancelled".into());
         }
-        let Some(bytes) = textures.bytes(source) else { continue };
         let path = tex.join(format!("dr_{file}"));
-        put(path, &dds(&bytes, 255, |_| None).map_err(|e| format!("{source}: {e}"))?)?;
+        if file == FLAT_NORMAL {
+            put(path, &encode_bc7(false, 4, 4, [128u8, 128, 255, 255].repeat(16)))?;
+            continue;
+        }
+        let Some(bytes) = textures.bytes(source) else { continue };
+        put(path, &dds(&bytes, |_| None).map_err(|e| format!("{source}: {e}"))?)?;
     }
     let model_path = folder.join(format!("{name}.sgc"));
     put(model_path.clone(), &car_pack::sgc_file(&template.sgc, &pieces)?)?;

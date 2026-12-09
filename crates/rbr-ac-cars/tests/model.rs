@@ -53,6 +53,17 @@ fn the_r2_model_has_a_body_four_wheels_of_each_class_and_windows() {
     let folder = out.join("Cars/R2_test");
     let ini = std::fs::read_to_string(folder.join("R2_test.ini")).unwrap();
     assert!(ini.contains("[Cam_internal]") && ini.contains("[i_internal]"));
+    // The finishes: every one has its three Fresnel levels and a Phong of five numbers, on a texture with a normal map (the
+    // renderer reads the alpha as the specular only with one).
+    let shaders = std::fs::read_to_string(folder.join("R2_test_shaders.ini")).unwrap();
+    assert!(shaders.contains("Finish = exterior"), "the chrome and the lamps take a finish");
+    let numbers = |prefix: &str| -> Vec<usize> {
+        shaders.lines().filter_map(|l| l.strip_prefix(prefix)).map(|v| v.split_whitespace().count()).collect()
+    };
+    assert!(numbers("FinishFresnel = ").iter().all(|&n| n == 3));
+    assert!(numbers("FinishPhong = ").iter().all(|&n| n == 5));
+    assert!(numbers("FinishFresnel = ").len() == numbers("FinishPhong = ").len());
+    assert!(shaders.matches("Finish = ").count() <= shaders.matches("_bump_bitmap]").count());
     assert!(folder.join("R2_test.ini").is_file() && folder.join("R2_test_shaders.ini").is_file());
     assert!(std::fs::read_dir(folder.join("textures")).unwrap().count() > 3);
     std::fs::remove_dir_all(out).ok();
