@@ -116,6 +116,27 @@ impl CellTable {
             (self.slot_at(0)..self.slot_at(cells), "cell grid slots".to_string()),
         ]
     }
+
+    /// Deterministic FNV-1a 64-bit hash over the grid header and held slots (sorted by cell index).
+    pub fn words_hash(&self) -> u64 {
+        let mut h = 0xcbf2_9ce4_8422_2325u64;
+        let mix = |h: &mut u64, w: u32| *h = (*h ^ u64::from(w)).wrapping_mul(0x0000_0100_0000_01b3);
+        mix(&mut h, self.grid);
+        mix(&mut h, self.header.origin_x.to_bits());
+        mix(&mut h, self.header.origin_y.to_bits());
+        mix(&mut h, self.header.rows as u32);
+        mix(&mut h, self.header.columns as u32);
+        mix(&mut h, self.header.cells);
+        let mut slots: Vec<(i32, u32, bool)> =
+            self.slots.borrow().iter().map(|(&k, &(v, dirty))| (k, v, dirty)).collect();
+        slots.sort_unstable_by_key(|&(k, _, _)| k);
+        for (k, v, dirty) in slots {
+            mix(&mut h, k as u32);
+            mix(&mut h, v);
+            mix(&mut h, u32::from(dirty));
+        }
+        h
+    }
 }
 
 /// `f` on `mem` without the poison of a check build (a lift reads the owned words).

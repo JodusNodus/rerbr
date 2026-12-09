@@ -247,6 +247,25 @@ impl EntityLists {
     pub fn next_sibling(&self, child: u32) -> Option<u32> {
         self.node_next(child)
     }
+
+    /// FNV-1a 64-bit hash over the list heads and every entry's link words.
+    pub fn words_hash(&self) -> u64 {
+        let mut h = 0xcbf2_9ce4_8422_2325u64;
+        let mix = |h: &mut u64, w: u32| *h = (*h ^ u64::from(w)).wrapping_mul(0x0000_0100_0000_01b3);
+        mix(&mut h, self.state);
+        for head in self.heads.get() {
+            for w in head {
+                mix(&mut h, w);
+            }
+        }
+        for e in &self.entries {
+            mix(&mut h, e.at);
+            for w in e.words.get() {
+                mix(&mut h, w);
+            }
+        }
+        h
+    }
 }
 
 #[cfg(test)]

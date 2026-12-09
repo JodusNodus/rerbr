@@ -241,6 +241,7 @@ pub fn run(
     };
     let mut telemetry_out = hooks.telemetry_out.map(crate::live::telemetry::Capture::create).transpose()?;
     let mut image_hash = image_hash::ImageHash::from_env(crate::boot::STACK)?;
+    let mut typed_hash = image_hash::TypedHash::from_env()?;
     let mut steer_log =
         hooks.steer_breakdown.map(|p| steer::SteerLog::create(p, image_dt.unwrap_or(DT))).transpose()?;
     playback.runner.keep_steer_torques = steer_log.is_some();
@@ -426,6 +427,9 @@ pub fn run(
         if let Some(word) = control.and_then(|c| c.first_difference(expected)) {
             out.control_diff.get_or_insert((frame.pre, word));
         }
+        if let Some(hash) = &mut typed_hash {
+            hash.step(&playback.runner)?;
+        }
         let mem = playback.runner.image();
         if let Some(hash) = &mut image_hash {
             hash.step(mem)?;
@@ -511,6 +515,9 @@ pub fn run(
         trace.finish()?;
     }
     if let Some(hash) = image_hash {
+        hash.finish()?;
+    }
+    if let Some(hash) = typed_hash {
         hash.finish()?;
     }
     if let Some(telemetry) = telemetry_out {

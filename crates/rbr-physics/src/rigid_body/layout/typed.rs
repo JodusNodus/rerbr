@@ -481,6 +481,30 @@ impl Solids {
         self.starts.binary_search(&at).ok().map(|k| &self.solids[k])
     }
 
+    /// FNV-1a 64-bit hash over every held solid's named word arrays.
+    pub fn words_hash(&self) -> u64 {
+        let mut h = 0xcbf2_9ce4_8422_2325u64;
+        let mix = |h: &mut u64, w: u32| *h = (*h ^ u64::from(w)).wrapping_mul(0x0000_0100_0000_01b3);
+        for s in &self.solids {
+            mix(&mut h, s.at);
+            let words = s.words.get();
+            for &(from, to) in &RUNS[..RUNS_LEN] {
+                for &w in &words[from as usize..to as usize] {
+                    mix(&mut h, w);
+                }
+            }
+            if let Some(own) = &s.own {
+                let own_words = own.words.get();
+                for run in own.table.runs() {
+                    for k in run {
+                        mix(&mut h, own_words[k]);
+                    }
+                }
+            }
+        }
+        h
+    }
+
     /// The word at `at` if a held solid's table names it.
     #[inline]
     pub fn read(&self, at: u32) -> Option<u32> {
