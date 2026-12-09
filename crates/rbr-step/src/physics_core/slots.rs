@@ -73,9 +73,14 @@ pub(super) fn unlink_a(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 /// thiscall `(object)` on the state: `CPhysics::CState::RegWall` (`layout::register_entity`); the object answers by
 /// its kind.
 pub(super) fn reg_wall(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let object = r.stack[0];
-    let host = ctx.host;
-    let eax = layout::register_entity(&mut ctx.mem, r.ecx, object, |mem, asks| {
+    let eax = register_entity_at(ctx.host, &mut ctx.mem, r.ecx, r.stack[0]);
+    Ok(Return::void(eax, 4))
+}
+
+/// `CPhysics::CState::RegWall` on the state with `object`, as the binding runs it: the filing's answer.
+/// The object answers by its kind, through dispatch.
+pub(crate) fn register_entity_at(host: &dyn Host, mem: &mut Mem, state: u32, object: u32) -> u32 {
+    layout::register_entity(mem, state, object, |mem, asks| {
         use crate::entities::dispatch;
         let answer = match asks {
             layout::ListTest::EndStep => dispatch::end_step(host, mem, object),
@@ -83,8 +88,7 @@ pub(super) fn reg_wall(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
             layout::ListTest::Wall => dispatch::is_wall(host, mem, object),
         };
         answer != 0
-    });
-    Ok(Return::void(eax, 4))
+    })
 }
 
 /// The stack bytes a binding's temporaries take, below its entry's return slot (the nested calls run 0x1000 below it).

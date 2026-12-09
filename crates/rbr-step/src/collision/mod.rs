@@ -18,8 +18,8 @@ mod vectors;
 use crate::entities::{ENTITY_VF118, NODE_OF, SAMPLE_INDEXED};
 pub(crate) use bodies::{notify_filtered_at, reset_state_at, unlink_at};
 pub(crate) use bodies::{
-    body_box_direct, body_vf_cc_direct, box_cells_direct, cell_word, held_cell_link, on_cell_links,
-    register_cell_direct, BodyCallees, VfCcCorners, BODY_VF11C,
+    body_box_direct, body_vf_cc_direct, box_cells_direct, cell_word, held_cell_link, move_to_cell_at,
+    on_cell_links, register_cell_direct, BodyCallees, VfCcCorners, BODY_VF11C,
 };
 use bodies::{
     body_link_unlink, body_vf11c, body_vf40, body_vf_cc, lookup_twin, move_to_cell, notify_filtered, state_unka44,

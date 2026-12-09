@@ -13,7 +13,7 @@ use rbr_physics::rigid_body::vote::ContactVoteHost;
 use super::force_pass::{s30_at, SLOT_RESPONSE};
 use super::slots::{flush_gate, Flush};
 use super::{
-    held_solids, on_solids, unavailable, with_solids, BIG_A, COLLECT_OBJECT, RETIRE_A, SAMPLE,
+    held_solids, on_solids, unavailable, with_solids, COLLECT_OBJECT, RETIRE_A, SAMPLE,
     SCRATCH_BELOW_ESP, SIGNALS, SLOT_SAMPLE_HOOK, WALKER,
 };
 use crate::entities::Op;
@@ -36,7 +36,9 @@ impl ContactVoteHost for VoteCalls<'_> {
         let e = with_solids(self.host, &mut self.mem, |s| layout::contact_record(s, this, k));
         let (a, b) = (self.frame + 0x20, self.frame + 0x30);
         let args = [a, b, self.frame + 0x1c, self.frame + 0x18, e, self.range];
-        let hit = self.host.call_at(self.frame - 0x1c, BIG_A, self.this, &args).eax != 0;
+        // `BigA`'s port, counted as its run. The call's words stay, as the call left them.
+        let esp = crate::enter(self.host, &mut self.mem, self.frame - 0x1c, &args);
+        let hit = big_a_at(self.host, &mut self.mem, esp, self.this, args) != 0;
         Ok(hit.then(|| Impulse { force: Vec4::load(&self.mem, a), torque: Vec4::load(&self.mem, b) }))
     }
 }
@@ -129,15 +131,21 @@ impl ContactHost for ContactCalls<'_> {
 
 /// thiscall `(a, b, force, depth, e, range)`, eax: the contact worker (`CSolid::BigA`), its calls at the original's stack.
 pub(super) fn big_a(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, force, depth, e, range, ..] = r.stack;
-    let mut calls =
-        ContactCalls { mem: ctx.mem.clone(), host: ctx.host, this: r.ecx, frame: aligned_frame(r.esp) - 0x70, e, a };
-    let out = layout::ContactOut { force_out: a, torque_out: b, force, depth };
-    let contact = crate::collision::read_contact(ctx.host, &ctx.mem, e);
-    let range = f32::from_bits(range);
-    let eax = on_solids(ctx, |s| layout::contact_worker(s, r.ecx, out, contact, range, &mut calls))
-        .expect("the host answers every call");
+    let args = std::array::from_fn(|i| r.stack[i]);
+    let eax = big_a_at(ctx.host, &mut ctx.mem, r.esp, r.ecx, args);
     Ok(Return::void(eax, 0x18))
+}
+
+/// `CSolid::BigA` entered at `esp` with `(a, b, force, depth, e, range)`, as the binding runs it: eax.
+pub(crate) fn big_a_at(host: &dyn Host, mem: &mut Mem, esp: u32, this: u32, args: [u32; 6]) -> u32 {
+    let [a, b, force, depth, e, range] = args;
+    let mut calls =
+        ContactCalls { mem: mem.clone(), host, this, frame: aligned_frame(esp) - 0x70, e, a };
+    let out = layout::ContactOut { force_out: a, torque_out: b, force, depth };
+    let contact = crate::collision::read_contact(host, mem, e);
+    let range = f32::from_bits(range);
+    with_solids(host, mem, |s| layout::contact_worker(s, this, out, contact, range, &mut calls))
+        .expect("the host answers every call")
 }
 
 /// The calls the contact list step makes outside the body (`BodyCalls`, `ListHost`), as the original makes them. The

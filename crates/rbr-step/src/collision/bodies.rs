@@ -95,10 +95,16 @@ pub(crate) fn unlink_at(host: &dyn Host, mem: &mut Mem, link: u32) -> u32 {
 /// holds them; eax is the cell.
 pub(super) fn move_to_cell(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [link, cell, ..] = r.stack;
-    if on_cell_links(ctx.host, &ctx.mem, link, cell, |l| cell_links::move_to_cell(l, link, cell)).is_none() {
-        layout::move_to_cell(&mut ctx.mem, link, cell);
-    }
+    move_to_cell_at(ctx.host, &mut ctx.mem, link, cell);
     Ok(Return::void(cell, 0))
+}
+
+/// A body's cell link moved to `cell`, as the binding moves it: on the held lists while a step holds them, else
+/// the image's.
+pub(crate) fn move_to_cell_at(host: &dyn Host, mem: &mut Mem, link: u32, cell: u32) {
+    if on_cell_links(host, mem, link, cell, |l| cell_links::move_to_cell(l, link, cell)).is_none() {
+        layout::move_to_cell(mem, link, cell);
+    }
 }
 
 /// CCellGrid::LookupTwin (0x4e03b0): thiscall on the grid with `(x, y)`; eax is the point's link. The grid's header and

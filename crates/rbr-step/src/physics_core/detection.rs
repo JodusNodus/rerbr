@@ -225,7 +225,20 @@ impl L1PenHost for Detector<'_> {
         let b = self.b;
         lo.store(&mut self.mem, b + 0x30);
         hi.store(&mut self.mem, b + 0x20);
-        self.host.call_at(b - 0x18, PENETRATION_CTOR, b + 0x90, &[owner, b + 0x30, b + 0x20, scale, word]);
+        // `CL2PenetrationDetector::Ctor`'s port, a leaf-shaped callee (its only calls seed rays and copy a
+        // vector, neither of which moves the stack): no call words, counted as its run.
+        self.host.ran_direct();
+        let mut calls = Penetration { host: self.host };
+        detect::l2_penetration_ctor(
+            &mut self.mem,
+            &mut calls,
+            b + 0x90,
+            owner,
+            b + 0x30,
+            b + 0x20,
+            f32::from_bits(scale),
+            word,
+        );
     }
 
     fn cells(&mut self, lo: Xy, hi: Xy) -> [u32; 4] {

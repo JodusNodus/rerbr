@@ -14,6 +14,7 @@ use std::cell::Ref;
 mod contact;
 mod force_pass;
 mod pose;
+pub(crate) use quats::{load_quat, store_quat};
 mod quats;
 mod slots;
 mod window;

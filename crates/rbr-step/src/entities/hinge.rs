@@ -15,7 +15,6 @@ use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::{self, layout::SignalHost};
 
 use super::{entity_slots, BODY_COMPOSE, STATE_EMIT, TO_QUAT, VF81X, XFORM_8130};
-use crate::car_body::ADD_EDGE;
 use crate::engine_driveline::E01LOG;
 use crate::enter;
 use crate::entities::Op;
@@ -24,7 +23,6 @@ use crate::{aligned_frame, Ctx, Decline, Host, Regs, Return};
 
 /// The state signal's slot count (`CMultiSignal1` has 32 slots).
 const SIGNAL_SLOTS: u32 = 0x20;
-const SCALE: u32 = 0x473cd0; // CFloat3::Scale
 /// The state emit's messages (the recursion and the range log's text, and the function's name).
 const MSG_RECURSIVE: u32 = 0x730358;
 const MSG_RANGE: u32 = 0x73032c;
@@ -69,7 +67,11 @@ impl hinge_advance::Calls for F950Host<'_> {
     }
 
     fn scale_vector(&mut self, vec: u32, s: f32, out: u32) {
-        self.host.call_at(self.frame - 0x4c, SCALE, vec, &[s.to_bits(), out]);
+        // `CFloat3::Scale`'s port, a leaf binding: no call words, counted as its run.
+        self.host.ran_direct();
+        crate::rigid_body::with_solids(self.host, &mut self.mem, |solids| {
+            rbr_physics::collision::layout::scaled(solids, vec, out, s)
+        });
     }
 
     fn apply_stops(&mut self, this: u32) {
@@ -390,7 +392,9 @@ impl RefreshCalls for EfeHost<'_> {
         for (k, lane) in vec.into_iter().enumerate() {
             self.mem.set_f32(at + 4 * k as u32, lane);
         }
-        self.host.call_at(self.frame - 0x48, ADD_EDGE, grid, &[at]);
+        // `E37GridOps::AddEdge`'s port, a leaf binding: its one write, counted as its run.
+        self.host.ran_direct();
+        rbr_physics::collision::layout::grid_add_edge(&mut self.mem, grid, at);
     }
 }
 
@@ -457,10 +461,13 @@ impl rbr_physics::entities::layout::ImpulseCalls for F350Host<'_> {
     }
 
     fn scale(&mut self, vector: Vec4, scalar: f32) -> Vec4 {
-        // The axis at `-0x50`, the scaled axis at `-0x20`.
+        // The axis at `-0x50`, the scaled axis at `-0x20`: `CFloat3::Scale`'s port, a leaf binding.
         let (at, out) = (self.frame - 0x50, self.frame - 0x20);
         vector.store(&mut self.mem, at);
-        self.host.call_at(self.frame - 0x7c, 0x473cd0, at, &[scalar.to_bits(), out]);
+        self.host.ran_direct();
+        crate::rigid_body::with_solids(self.host, &mut self.mem, |solids| {
+            rbr_physics::collision::layout::scaled(solids, at, out, scalar)
+        });
         Vec4::load(&self.mem, out)
     }
 
@@ -554,8 +561,14 @@ impl layout::PoseToWorldCalls for DetachHost<'_> {
     }
 
     fn quat_mul(&mut self, this: u32, b: u32) -> Vec4 {
+        // `E15Shell::M83DD0`'s port, a leaf: no call words, counted as its run.
         let out = self.frame + self.slots.turned;
-        self.host.call_at(self.frame - 0xc, 0x483dd0, this, &[b, out]);
+        self.host.ran_direct();
+        crate::rigid_body::with_solids(self.host, &mut self.mem, |s| {
+            let p = crate::rigid_body::load_quat(s, this);
+            let p = rbr_physics::math::quat::mul(p, crate::rigid_body::load_quat(s, b));
+            crate::rigid_body::store_quat(s, out, p);
+        });
         Vec4::load(&self.mem, out)
     }
 }
@@ -599,12 +612,16 @@ impl layout::DetachCalls for DetachHost<'_> {
         self.host.call_at(self.frame - 0xc, 0x4e03b0, grid, &[x, y]).eax
     }
 
-    fn move_to_cell(&mut self, _: &mut Mem, link: u32, cell: u32) {
-        self.host.call_at(self.frame - 0xc, 0x4faeb0, 0, &[link, cell]);
+    fn move_to_cell(&mut self, mem: &mut Mem, link: u32, cell: u32) {
+        // `CBodyLink::MoveToCell`'s port, a leaf-shaped callee: counted as its run.
+        self.host.ran_direct();
+        crate::collision::move_to_cell_at(self.host, mem, link, cell);
     }
 
     fn file_in_state(&mut self, _: &mut Mem, state: u32, body: u32) {
-        self.host.call_at(self.frame - 8, 0x5263d0, state, &[body]);
+        // `CPhysics::CState::RegWall`'s port (`register_entity`, its list tests through dispatch): counted as its run.
+        self.host.ran_direct();
+        crate::physics_core::register_entity_at(self.host, &mut self.mem, state, body);
     }
 
     fn emit_detach(&mut self, signal: u32, owner: u32) {
@@ -634,9 +651,14 @@ impl layout::MountedDetachCalls for DetachHost<'_> {
     }
 
     fn quat_norm(&mut self, quat: Vec4, out: u32) {
+        // `E34Quat::Norm`'s port, a leaf: no call words, counted as its run.
         let at = self.frame + self.slots.turned;
         quat.store(&mut self.mem, at);
-        self.host.call_at(self.frame - 8, 0x4e4c70, at, &[out]);
+        self.host.ran_direct();
+        crate::rigid_body::with_solids(self.host, &mut self.mem, |s| {
+            let q = rbr_physics::math::quat::normalize(crate::rigid_body::load_quat(s, at));
+            crate::rigid_body::store_quat(s, out, q);
+        });
     }
 }
 
