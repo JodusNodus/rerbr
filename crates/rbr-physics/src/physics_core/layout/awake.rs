@@ -4,7 +4,7 @@
 use crate::mem::Mem;
 
 use super::globals::{entity_list, physics_global, state_of};
-use super::lists::{link_next, list_head};
+use super::lists::{item_next, list_head};
 use crate::rigid_body::layout::{Body, PARENT};
 
 /// The list's count word (+8).
@@ -42,7 +42,33 @@ pub fn awake_bodies(mem: &Mem) -> Vec<AwakeBody> {
         }
         let body = Body::load(mem, node);
         out.push(AwakeBody { body, parent_cleared: mem.u32(node + PARENT) == 0 });
-        node = link_next(mem, node);
+        node = item_next(mem, node);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::physics_core::layout::lists::push_item;
+    use crate::physics_core::layout::PHYSICS_GLOBAL;
+
+    /// Every body of the +0x450 list, in list order, through the entity link.
+    #[test]
+    fn walks_every_awake_body() {
+        let (physics, state, a, b) = (0x30000, 0x31000, 0x20000, 0x21000);
+        let mut mem = Mem::new();
+        mem.map(PHYSICS_GLOBAL, &[0; 4]);
+        mem.set_u32(PHYSICS_GLOBAL, physics);
+        mem.map(physics, &[0; 0x24]);
+        mem.set_u32(physics + 0x20, state);
+        mem.map(state, &[0; 0x490]);
+        mem.map(a, &[0; 0x400]);
+        mem.map(b, &[0; 0x400]);
+        mem.set_u32(a + 4, 0x1234);
+        let list = entity_list(state, false, true, false);
+        push_item(&mut mem, list, a);
+        push_item(&mut mem, list, b);
+        assert_eq!(awake_bodies(&mem).len(), 2);
+    }
 }

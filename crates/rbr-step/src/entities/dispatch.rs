@@ -88,3 +88,151 @@ pub fn is_wall(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
         _ => zero_hook(),
     }
 }
+
+/// Slot 0x30, the frame: every class holds the identity getter (`E43PairWalk::MFc00`), which returns the entity.
+/// The call's words are never read after it, so the dispatch takes none.
+pub fn frame_of(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
+    host.ran_direct();
+    kind_of(mem, entity);
+    entity
+}
+
+/// Slot 0x34, the second frame: every class holds the old-frame getter (`E43PairWalk::MFc10`), which returns
+/// the entity's old frame (`entity + 0x1c`).
+pub fn second_frame_of(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
+    host.ran_direct();
+    kind_of(mem, entity);
+    rbr_physics::entities::layout::old_frame_of(entity)
+}
+
+/// Slot 0xe8, the box test: a body's (`CBody::VfE8`); the ground's probe (`CGround::VfE8`); a brake wall's
+/// segment hit (`CBrakeWall::VfE8`); none for a dummy object or a mesh (`CEntity::VfE8`, 0).
+#[allow(clippy::too_many_arguments)]
+pub fn box_test(
+    host: &dyn Host,
+    mem: &mut Mem,
+    this: u32,
+    sp: u32,
+    a: u32,
+    b: u32,
+    c: u32,
+    record: u32,
+    last: u32,
+) -> u32 {
+    let entry = crate::enter(host, sp);
+    match kind_of(mem, this) {
+        Kind::Body(_) => crate::collision::body_box_test_at(host, mem, this, entry, a, b, record, last),
+        Kind::World(World::Ground) => crate::entities::ground_box_test_at(host, mem, this, entry, a, b, record),
+        Kind::World(World::Wall) => crate::collision::wall_box_test_at(host, mem, this, entry, [a, b, c, record, last]),
+        Kind::World(World::Dummy) | Kind::World(World::Mesh) => zero_hook(),
+    }
+}
+
+/// Slot 0xf4, the edge test on the body's grid (`CBody::VfF4`). Only bodies hold it; the world's entities hold
+/// functions the step has no port of.
+pub fn edge_test(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, args: [u32; 8]) -> u32 {
+    let entry = crate::enter(host, sp);
+    match kind_of(mem, this) {
+        Kind::Body(_) => crate::collision::body_edge_test_at(host, mem, this, entry, args),
+        kind => panic!("slot 0xf4 (edge test) on {kind:?} at {this:#x}"),
+    }
+}
+
+/// Slot 0xf0, the contact query: a brake wall's segment contact (`CBrakeWall::VfF0`); none for a dummy object or
+/// a mesh (`CEntity::VfF0`, 0). Bodies and the ground hold functions the step has no port of.
+pub fn contact_query(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, args: [u32; 8]) -> u32 {
+    let entry = crate::enter(host, sp);
+    match kind_of(mem, this) {
+        Kind::World(World::Wall) => crate::collision::wall_contact_at(host, mem, this, entry, args),
+        Kind::World(World::Dummy) | Kind::World(World::Mesh) => zero_hook(),
+        kind => panic!("slot 0xf0 (contact query) on {kind:?} at {this:#x}"),
+    }
+}
+
+/// Slot 0xd8, the edge-hit pass: the car's tail jump to the body's (`CCar::VfD8x` to `CBody::VfD8`) and the
+/// body's (`CBody::VfD8`) for every other body. The world's entities hold functions the step has no port of.
+#[allow(clippy::too_many_arguments)]
+pub fn edge_hits(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, a: u32, b: u32, other: u32, list: u32) -> u32 {
+    let entry = crate::enter(host, sp);
+    match kind_of(mem, this) {
+        Kind::Body(_) => crate::collision::body_d8_at(host, mem, this, entry, a, b, other, list),
+        kind => panic!("slot 0xd8 (edge hits) on {kind:?} at {this:#x}"),
+    }
+}
+
+/// Slot 0xdc, the pair pass (`CBody::VfDC`) for every body. The world's entities hold functions the step has
+/// no port of.
+#[allow(clippy::too_many_arguments)]
+pub fn pair_pass(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, a: u32, b: u32, other: u32, list: u32) -> u32 {
+    let entry = crate::enter(host, sp);
+    match kind_of(mem, this) {
+        Kind::Body(_) => crate::collision::body_dc_at(host, mem, this, entry, a, b, other, list),
+        kind => panic!("slot 0xdc (pair pass) on {kind:?} at {this:#x}"),
+    }
+}
+
+/// Slot 0x140, the velocity at a point: the solid's response (`CSolid::E43Vf140`) for the car, a solid, a hinged
+/// or mounted body and a wheel; a clear of the output (`CEntity::E43Vf140`) for the car body and the world's
+/// entities (ground, wall, dummy, mesh).
+pub fn response(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, point: u32, output: u32) -> u32 {
+    let entry = crate::enter(host, sp);
+    match kind_of(mem, this) {
+        Kind::Body(Body::CarBody)
+        | Kind::World(World::Ground)
+        | Kind::World(World::Wall)
+        | Kind::World(World::Dummy)
+        | Kind::World(World::Mesh) => {
+            rbr_physics::math::vec::clear_vec4().store(mem, output);
+            output
+        }
+        Kind::Body(_) => crate::rigid_body::response_at(host, mem, this, entry, point, output),
+    }
+}
+
+/// Slot 0xd0, the penetration response: a body's grid contacts (`CBody::VfD0`); none for the world's entities
+/// (`CEntity::VfD0`, 0).
+#[allow(clippy::too_many_arguments)]
+pub fn penetration_response(
+    host: &dyn Host,
+    mem: &mut Mem,
+    this: u32,
+    sp: u32,
+    pair: u32,
+    other: u32,
+    extra: u32,
+) -> u32 {
+    let entry = crate::enter(host, sp);
+    match kind_of(mem, this) {
+        Kind::Body(_) => crate::collision::body_d0_at(host, mem, this, entry, pair, other, extra),
+        Kind::World(_) => rbr_physics::entities::layout::penetration_response(),
+    }
+}
+
+/// Slot 0x11c, the box corners: a body's (`CBody::Vf11C`, the in-place copies); a dummy object's
+/// (`CDummyObject::Vf11C`); a mesh's bounds copy (`CCollisionMeshOpen::CopyBounds`). The ground and a brake wall
+/// hold functions the step has no port of.
+pub fn box_corners(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, lo: u32, hi: u32) -> u32 {
+    let entry = crate::enter(host, sp);
+    match kind_of(mem, this) {
+        Kind::Body(_) => {
+            let done = crate::collision::body_box_direct(mem, entry, this, lo, hi);
+            debug_assert!(done, "body box without a frame");
+            hi
+        }
+        Kind::World(World::Dummy) => {
+            rbr_physics::entities::layout::dummy_box(mem, this, lo, hi);
+            0
+        }
+        Kind::World(World::Mesh) => collision::mesh_copy_bounds(mem, this, lo, hi),
+        kind => panic!("slot 0x11c (box) on {kind:?} at {this:#x}"),
+    }
+}
+
+/// Slot 0x120, the entity's box: the jump to the entity's slot 0x11c (`CEntity::Vf120`). A brake wall holds
+/// its own function the step has no port of.
+pub fn entity_box(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, lo: u32, hi: u32) -> u32 {
+    match kind_of(mem, this) {
+        Kind::World(World::Wall) => panic!("slot 0x120 (entity box) on a brake wall at {this:#x}"),
+        _ => box_corners(host, mem, this, sp, lo, hi),
+    }
+}

@@ -115,6 +115,11 @@ pub fn list_head(mem: &Mem, list: u32) -> u32 {
     mem.u32(list)
 }
 
+/// The item after `item` in its entity list (its link's next, +0x10; `push_item`).
+pub fn item_next(mem: &Mem, item: u32) -> u32 {
+    mem.u32(item + 0x10)
+}
+
 /// The next link of a connection (+4).
 pub fn link_next(mem: &Mem, link: u32) -> u32 {
     mem.u32(link + 4)

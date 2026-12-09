@@ -2,7 +2,7 @@
 
 use rbr_physics::collision::events::{EventImpulseHost, Impulse};
 use rbr_physics::collision::layout::event_pool::{self as event, PlaneDiffHost};
-use rbr_physics::collision::layout::slots::{IMPULSE_SLOT, POINT_VELOCITY_SLOT};
+use rbr_physics::collision::layout::slots::IMPULSE_SLOT;
 use rbr_physics::collision::layout::solver_hosts::{ContactRowHost, ImpulseHost, SolverHost, WakeHost};
 use rbr_physics::collision::layout::CollisionView;
 use rbr_physics::collision::layout::EventBodyHost;
@@ -349,8 +349,8 @@ struct PlaneDiffCalls<'a> {
 impl PlaneDiffHost for PlaneDiffCalls<'_> {
     fn point_velocity(&mut self, body: u32, point: u32) -> Vec3 {
         let f = layout::point_velocity_frame(self.esp);
-        let target = layout::vtable_slot(&self.mem, body, POINT_VELOCITY_SLOT);
-        self.host.call_at(f.velocity_sp, target, body, &[point, f.body]);
+        // Slot 0x140 goes to the kind dispatch, so its targets are never reached by address.
+        crate::entities::dispatch::response(self.host, &mut self.mem, body, f.velocity_sp, point, f.body);
         Vec3::load(&self.mem, f.body)
     }
 }

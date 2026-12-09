@@ -13,7 +13,7 @@ use rbr_physics::rigid_body::vote::{probe_ground, Vote, VoteHost};
 use rbr_physics::stage::layout as stage_layout;
 use rbr_physics::store::Raw;
 
-use super::force_pass::{s30_at, vcall_at};
+use super::force_pass::vcall_at;
 use super::{
     held_solids, on_solids, unavailable, with_solids, Original, E43VF70, E43VF74, RING_APPEND, SLOT_HOOK, WALKER,
 };
@@ -59,7 +59,7 @@ impl ImpulseHost for ImpulseCalls<'_> {
     fn transform_by_body(&mut self, v: Vec4) -> Vec4 {
         let (src, out) = (self.frame + 0x40, self.frame + 0x30);
         v.store(&mut self.mem, src);
-        let pose = s30_at(&self.mem, self.host, self.frame - 8, self.body, &[out]);
+        let pose = crate::entities::dispatch::frame_of(self.host, &self.mem, self.body);
         let walker = self.mem.u32(WALKER);
         crate::entities::op(self.host, self.frame - 0x10, walker, Op::Mb560 { a: src, b: pose, c: out });
         Vec4::load(&self.mem, out)
@@ -70,16 +70,15 @@ impl ImpulseHost for ImpulseCalls<'_> {
         let (src, out) = (self.frame + 0x50, self.frame + 0x60);
         v.store(&mut self.mem, src);
         let walker = self.mem.u32(WALKER);
-        let args = [src, walker, out];
-        let pose = s30_at(&self.mem, self.host, self.frame - 0x10, self.body, &args);
+        let pose = crate::entities::dispatch::frame_of(self.host, &self.mem, self.body);
         crate::entities::op(self.host, self.frame - 0x10, pose, Op::Mb560 { a: src, b: walker, c: out });
         Vec4::load(&self.mem, out)
     }
 }
 
 impl layout::ImpulseTailCalls<SolidView<'_>> for ImpulseCalls<'_> {
-    fn pose(&mut self, store: &mut SolidView, sp: u32, body: u32, pushed: u32) -> u32 {
-        s30_at(store.mem(), self.host, sp, body, &[pushed])
+    fn pose(&mut self, store: &mut SolidView, _sp: u32, body: u32, _pushed: u32) -> u32 {
+        crate::entities::dispatch::frame_of(self.host, store.mem(), body)
     }
 
     fn compose(&mut self, store: &mut SolidView, sp: u32, point: u32, matrix: u32, out: u32) {
