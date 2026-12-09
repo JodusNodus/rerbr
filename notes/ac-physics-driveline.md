@@ -389,6 +389,45 @@ transmitted torque; the 0-100 time of a full-car run is only informative.
 - time of the first diff lock/unlock within 2 steps of ours (14 ms).
 - Larger gaps are reported with their cause: explicit vs implicit solve, 3 against 7 ms.
 
+## 8a. NGP cars with better data: a local per-car overlay (opt-in)
+
+The user wants to feel more realistic driveline behaviour on NGP cars too. A per-car **driveline overlay** does this.
+
+**What it is.**
+- A local JSON per NGP car: the section 7 driveline subset (diff rules, front share, clutch, shift), each value with its
+  `source`.
+- It lives in ReRBR's user content, keyed by the car's folder. It is never committed, since values copied from an AC
+  mod are community content.
+- Under an opt-in profile it replaces the pack's lock rules, split, clutch capacity and later the shift gap. With no
+  overlay, the car runs its NGP rules.
+- Sources:
+  - an AC mod of the same car in the player's install, written by a converter subcommand (`rbr-ac-cars overlay AC_CAR
+    --for NGP_CAR`, the `read_diffs` reader);
+  - published specs, cited per value. **Unverified** until a source is named.
+
+**Candidates.** Each is an RSF NGP car with a same-car AC mod. NGP values are from `rsfdata/cars/<car>/r_*.lsp`; AC
+values are from `rbr-ac-cars inspect`.
+
+| NGP car (diff types c/f/r) | NGP today | AC mod's data | Gain |
+| --- | --- | --- | --- |
+| `Ford_Fiesta_Rally2_ngp7` (6: 3/4/4) | locked centre; front and rear torque-biasing (k from the maps), floors 60-90 / 120-150 N·m; clutch 3·460 = 1380 N·m | `Ford_Fiesta_Rally2`: front and rear 0.65/0.20/15, centre 0.7/0.4/10, share 50 | clutch-pack axle diffs with a separate coast lock (0.2: freer on lift-off and braking than power), AC's clutch capacity and shift times. No split change. |
+| `Toyota_Celica_2000GT-FOUR_RC_ST185_GrpA_ngp6` (6: 5/4/4) | viscous centre √-law, gain 460; front floor 90, rear 130 | `ks_toyota_celica_st185` (Kunos): AWD2, rear 0.6/0.4/10, front open, coupling 76 N·m/(rad/s) to 800; `_gravel`: AWD, centre 0.8/0.8/300, share 50 | a linear bounded coupling or a clutch-pack centre instead of the √-law; clutch-pack rear. The two AC variants disagree, so pick one (D9). |
+| `Ford_Escort_Mk_II_RS_Grp4_ngp6` (5: -/-/4) | rear torque-biasing, floor 120-150; clutch 3·230 = 690 N·m | `ford_escort_mk2_rally_spec`: rear 0.5/0.3/19 | rear clutch pack with its own coast ramp; clutch and H-pattern shift time. RWD only, the simplest case. |
+
+- Converter finding: `read_diffs` takes an AWD2 car's front diff from `[AWD2] FRONT_DIFF_*` (ST185: 0.6/0.4/10). AC never
+  uses it; its front is open (section 1). The overlay and the AC rules must use `Open`.
+
+**Smallest A/B milestone** (phases 1, 2 and A):
+1. The phase 1 refactor and the `rbr-driveline` crate with `ClutchPack` and the clutch exponent and scale.
+2. An overlay loader in `fit_physics`.
+3. A new profile `ngp-driveline`: NGP's engine, tyre and aero, with the overlay's driveline only, so the A/B isolates the
+   driveline. It saves no records or ghosts, as experimental.
+4. One hand-written overlay for `Ford_Fiesta_Rally2_ngp7`: front and rear clutch packs plus the clutch. It needs no split
+   and no shift work.
+
+The user then drives the same stage with `--physics ngp` and `--physics ngp-driveline` (`scripts/launcher.sh` for a
+session). The headless autopilot (`--rsf-stage 504 --flat-out`) gives both times.
+
 ## 9. Phases
 
 | # | Step | Size | Done when | Checks |
@@ -401,6 +440,7 @@ transmitted torque; the 0-100 time of a full-car run is only informative.
 | 5 | Driveline bench against rustyAC's recordings, 5 cars × 3 manoeuvres | M-L | tolerance table met or gaps explained | bench tests (data-gated, `AC_ROOT`) |
 | 6 | Controllers (subset), Delta S4s | M | evaluator tests; S4 centre preload against AC's recorded stage values | `rust-check.sh` |
 | 7 | Clutch capacity and shift gap from the spec (experimental only) | S-M | launch slip and shift gap against AC | `rust-check.sh`, `gate.sh` |
+| A | Overlay (section 8a): loader, `ngp-driveline` profile, `rbr-ac-cars overlay`, Fiesta Rally2 overlay; then ST185, Escort | S-M (after 1-2) | the user drives Fiesta Rally2 A/B; autopilot times both profiles | `rust-check.sh`, `gate.sh` (profile code) |
 | 8 | (If D5) own matrix build with planetary split kinematics | L | bench improves; NGP rules still on NGP's solve | `gate.sh`, bench |
 
 ## 10. Decisions for the user (recommendation first)
@@ -412,6 +452,8 @@ transmitted torque; the 0-100 time of a full-car run is only informative.
 5. **D5: planetary centre kinematics** (our own matrix build). Recommended: defer. AC and NGP both use a torque-only split, so parity needs none.
 6. **D6: clutch capacity and shift gap from AC data under experimental.** Recommended: yes, after phase 0 measures NGP's own gap.
 7. **D7: tolerances against AC** as in section 8. Recommended: accept them as targets. Results are reported against them, not used as a gate.
+8. **D8: the overlay's profile.** Recommended: a separate `ngp-driveline` profile, so the A/B isolates the driveline. Experimental also takes an overlay when one exists.
+9. **D9: overlay sources.** Recommended: an AC mod of the same car, chosen per car where variants disagree (ST185: the gravel AWD variant for gravel), and published specs cited per value. Overlays stay local and are never committed.
 
 ## 11. Risks and unverified points
 
