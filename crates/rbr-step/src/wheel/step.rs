@@ -25,6 +25,7 @@ use crate::events::{self, Event};
 use crate::vcu::SET_DIRTY;
 use crate::{Ctx, Decline, Host, Regs, Return};
 use rbr_physics::spring_damper::car as struts;
+use rbr_physics::tyre::layout::car as tyres;
 
 /// The wheel's pose refresh for the strut travel `x` (`E51Wheel::M3B900`, name ours): the prologue's two calls
 /// (the lerp `M3AB90` and the turn axis `M3A9E0`, each stored), then `layout::refresh`, on the held wheels.
@@ -53,7 +54,7 @@ impl layout::RefreshCalls for Refresh<'_> {
     }
 
     fn tyre_def(&mut self, scratch: u32) -> u32 {
-        assert!(goes_direct(self.host, crate::tyre::holds_tyre(self.host, scratch)), "{HELD}");
+        assert!(goes_direct(self.host, tyres::holds(&self.host.typed(), scratch)), "{HELD}");
         tyre_layout::load_def_pointer(&self.mem, scratch)
     }
 
@@ -115,7 +116,7 @@ struct DirectBlends<'a> {
 impl BlendCalls for DirectBlends<'_> {
     fn blend_coefficients(&mut self, scratch: u32, i: u32, j: u32, a: f32, b: f32) -> (f32, f32) {
         // The material classes come from the game's data, always inside the tyre's frame on a recorded drive.
-        let out = crate::tyre::on_tyre_in(self.host, &mut self.mem, scratch, |v, t| {
+        let out = tyres::on_tyre(&self.host.typed(), &mut self.mem, scratch, |v, t| {
             entries::surface_friction(v, t, [i, j], [a, b])
         })
         .expect("the blend's material class is outside the tyre's frame");
@@ -132,8 +133,8 @@ impl BlendCalls for DirectBlends<'_> {
 impl layout::GroundCalls for Ground<'_> {
     fn effective_radius(&mut self, scratch: u32) -> f32 {
         // The getter's state pointer is not read: the radius is the tyre's (`TyreTail_Get14`, direct on a held tyre).
-        assert!(goes_direct(self.host, crate::tyre::holds_tyre(self.host, scratch)), "{HELD}");
-        crate::tyre::read_tyre(self.host, scratch, |t| t.state.effective_radius)
+        assert!(goes_direct(self.host, tyres::holds(&self.host.typed(), scratch)), "{HELD}");
+        tyres::read(&self.host.typed(), scratch, |t| t.state.effective_radius)
     }
 
     fn table_lerp_pair(&mut self, wheel: u32) {
@@ -455,7 +456,7 @@ impl layout::StepCalls for Step<'_> {
 
     // NGP's relaxation, as the binding runs it, with NGP's thermal words.
     fn relax_count(&mut self, scratch: u32, x: f32) {
-        let ngp = crate::tyre::thermal_in(self.host, &self.mem, scratch);
+        let ngp = tyres::thermal(&self.host.typed(), &self.mem, scratch, crate::ngp::tyre_words(&self.mem));
         self.on_tyre(scratch, |t, id| entries::relax_and_count(t, id, x, &ngp))
     }
 
@@ -493,8 +494,8 @@ impl layout::StepCalls for Step<'_> {
             f + 0x2C,
             f + 0x1E0,
         ];
-        assert!(crate::tyre::holds_tyre(self.host, scratch), "{HELD}");
-        crate::tyre::tyre_step(self.host, &mut self.mem, scratch, &stack).expect("NGP's tyre step");
+        assert!(tyres::holds(&self.host.typed(), scratch), "{HELD}");
+        ngp_tyre_step(self.host, &mut self.mem, scratch, &stack);
         self.host.ran_direct();
         self.host.tyre_stepped(scratch, args.dt);
         StepOut {
@@ -585,7 +586,7 @@ impl layout::FinishCalls for Finish<'_> {
 
     fn tyre_def(&mut self, scratch: u32, _sp: u32) {
         // `TyreTail_Get10` (0x5326b0) returns the setup pointer, which the finish does not use.
-        assert!(crate::tyre::holds_tyre(self.host, scratch), "the finish holds the car's tyres");
+        assert!(tyres::holds(&self.host.typed(), scratch), "the finish holds the car's tyres");
         self.host.ran_direct();
     }
 
@@ -672,4 +673,23 @@ pub(super) fn update_strut(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let mut libm = Libm { host };
     on_wheels(ctx, |m| layout::update_strut(&mut calls, &mut libm, m, r.ecx));
     Ok(Return::void(0, 0))
+}
+
+/// NGP's tyre step (0x1005b660) on the held tyre whose scratch is at `scratch`, with the wrapper's sixteen stack
+/// words, and the experimental tyre model when one is set (it also reads the wheel's surface classes).
+fn ngp_tyre_step(host: &dyn Host, mem: &mut Mem, scratch: u32, stack: &[u32]) {
+    let typed = host.typed();
+    let ngp = crate::ngp::tyre_words(mem);
+    assert!(ngp.settings != 0, "NGP's tyre step before NGP made its settings");
+    let step = |mem: &mut Mem| {
+        let thermal = tyres::thermal(&typed, mem, scratch, ngp);
+        match host.models().filter(|m| m.tyre_is_set()) {
+            Some(m) => {
+                let surface = layout::surface_classes(mem, scratch);
+                m.with_tyre(scratch, surface, |model| tyres::step(&typed, mem, scratch, stack, &thermal, model))
+            }
+            None => tyres::step(&typed, mem, scratch, stack, &thermal, None),
+        }
+    };
+    tyres::ngp_step(&typed, mem, scratch, stack, ngp.settings, step).expect("NGP's tyre step inside the tyre's frame");
 }
