@@ -46,7 +46,8 @@ pub(crate) fn on_solids<T>(ctx: &mut Ctx, run: impl FnOnce(&mut SolidView) -> T)
 /// them, else every word on the image (the per-call path, the boot's). The held solids are
 /// borrowed one word at a time, so `run` may call the host: a nested run reads and writes the same words.
 pub(crate) fn with_solids<T>(host: &dyn Host, mem: &mut Mem, run: impl FnOnce(&mut SolidView) -> T) -> T {
-    run(&mut host.typed().solids.view(mem))
+    let t = host.typed();
+    run(&mut t.solids.view(mem).with_lists(Some(&t.lists)))
 }
 
 /// The word at `at` as a step leaves it: a held solid's if one names it, else the image's. For readers of a solid's

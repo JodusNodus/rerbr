@@ -191,7 +191,7 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
   parse; the collision event pool and free list, grid construction, `brake_wall_contact`; the entity walks' marks
   (`+0x4`/`+0x20`, serials), tree links (`+0x48` first child, `+0x10` sibling) and exclusion sets (`[count,
   members...]` arrays from `E43_ExclA000`; a member is removed by `exclusion::remove_exclusion_at` when a hinge
-  breaks); the entity lists (the sleeping list holds 3172-8217 nodes); the `.col` tree, mesh grids and water meshes;
+  breaks); the `.col` tree, mesh grids and water meshes;
   props. The wheel step (`wheel/layout/step.rs`) runs on locals with value calls; its `StepCalls` impl
   (`rbr-step/src/wheel/step.rs`) keeps the original's frame as scratch for the callees still run by address (the
   vtable slots and NGP wrappers, the signal emits, sin/cos, the dead point velocity, the boot transforms). The
@@ -363,10 +363,11 @@ Evidence for every row: drive2 attempt 5 held (84084/84084), the poison build (a
 | Drive, `engine_driveline::layout::DriveTyped` (`RefCell`, per access) | lanes, pair, pack, bias, gear steps; locks, gains, ring, clutch and pair matrices, gear fields, wheel blocks | definition, damage block (its functors), pointers, state's car `+0x580` (NGP reads it raw), worker matrices (`E39_MatVec`) |
 | Engine, `engine_driveline::layout::EngineTyped` (`RefCell`, per word; a word store via `word_of`) | crank, pedal, heat, stall, misfire; radiator, coolant, turbo, boost, dampers, intake, cut flags, torque terms | option block (damage handler's, NGP's wrapper writes it), roll table and seed, `EngineNoise` payload (listeners read it at its address) |
 | Car's own, `car_body::layout::CarState` (field at a time) | control update and kept controls, contact times, value cells (`CarStore::cell`), speeds, respawn, overload, assistance | pointers, parts, damage handler, cell headers (`SetDirty`), `+0xaa0`/`+0xac0`, `+0x1600`/`+0x1610` (hinged bodies read them at their address) |
-| Core, `physics_core::layout::Core` (`Cell`) | hit and pass counters, single stepper, substep and step counters, clock, step globals | pointers, the counter's NTweak header, the solver and its event list, entity lists |
+| Core, `physics_core::layout::Core` (`Cell`) | hit and pass counters, single stepper, substep and step counters, clock, step globals | pointers, the counter's NTweak header, the solver and its event list |
 | Collision, `collision::layout::CarCollision` | solver counts, contact and offset rows (per block on first touch, `Touched`), car grids' (ids 1-9) hit bytes, the cell grid's header and slots (`CellTable`: a slot on its first lookup, only filled slots lowered), `CellLinks` | rows' composed point `+0x40` (read at its address), body link, grids' other words, props' grids, events, pool, free list |
 | Definitions, `store::defs::Defs` (read only, watched) | `WheelDef`, strut `Definition`, `TyreDef`, `CarDef`, `vcu::layout::Def`, `DriveDefinition`, `EngineDefinition`, flags word | step-written words (wheel defs `+0x880..+0x900`, tyre setups `+0x204..+0x284`), exhaust and turbo tables (lift cost), hinged and mounted defs (mount point `+0x220`, block `+0x200`), physics def but flags |
 | Hinged and mounted bodies' own words, `entities::layout::Hinged`, `physics_core::layout::mounted_body::Mounted` (held with their solid, `CarSolids`: one lookup, `OwnTable`) | limit springs' positions, angle, rate, pose matrices, hinge rotation, refresh copies, pivot outputs, solve value; the mounted body's event-sent flag | owner, link, definition and enable pointers; NTweak headers and dirty words (`SetDirty`); the walks' outputs at their addresses (`Xform8130`'s `+0x5c0`, `MB560`'s `+0x5f0`, `+0x610`); exclusion sets; the mounted state and scratch objects |
+| Entity lists, `physics_core::layout::EntityLists` (per entity, held by address: one entry, found through a dense sorted address vector) | the four state lists' head, tail and count (+0x450 bodies, +0x460 the rest, +0x470 walls, +0x480 end step); per linked entity its links (+0x10 next, +0x14 previous, +0x18 list) and, for a parent, its child head, tail and count (+0x48/+0x4c/+0x50) | the lists' flag words (+0xc), every other entity word |
 | Solids, `rigid_body::layout::Solid` (per solid, held by address: `Solids`, one store for the car, the wheels, the hinged and mounted bodies and the stage's props, the other `CSolid`s in the physics' entity lists) | pose, velocities, acceleration estimates, sleep and window state, scratch, accumulators | pointers, flags byte, NTweak headers, scale, state's diagonal and gate, other scratch words |
 
 ### Rules
@@ -547,8 +548,8 @@ lists (parent +0x48/+0x4c/+0x50) are intrusive image lists, the entity being the
 after the call, so a refile mid-walk ends that walk. Entity addresses sit in list links, child lists, event records
 (+0xa0, +0x98), solver rows, cell-link items, the car's slots, exclusion sets and the hinged and mounted owners.
 Stages, each bit-exact and on the poison build; after the dispatch round (slots by kind):
-1. Lists typed: the state and child lists held in `Typed` (links per entity), lifted and lowered; push, unlink, refile
-   and every walk go through them, same order and same refile behaviour.
+1. Lists typed: done. The state and child lists are held in `Typed` (`EntityLists`, links per entity), lifted and
+   lowered; push, unlink, refile and every walk go through them, same order and same refile behaviour.
 2. Ids: one entity table (address, kind) built at the lift; solids in a vector indexed by id, the address map only
    for the readers left by address; the car's solids by id.
 3. Records hold ids: event records, solver rows, cell-link items, the car's slots, child lists, exclusion sets, owners.

@@ -8,6 +8,7 @@ use crate::entities::{hinge_detach, hinge_impulse};
 use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
 use crate::physics_core;
+use crate::physics_core::layout::entity_lists::EntityListStore;
 use crate::physics_core::layout::{CELL_GRID_GLOBAL, INIT_PASS_SLOT, POST_CONTACT_SLOT, SIGNAL_MANAGER};
 use crate::rigid_body::layout::SolidWords;
 
@@ -177,8 +178,8 @@ pub trait DetachCalls {
 /// `CHingedRigidBody::SimFD00` (0x51fd00), the detach: a body with a parent and an entity list leaves its car. Its pose
 /// and velocities go to the world, it leaves the car's list and is filed again in its cell and the physics state, and the
 /// detach signal and a body event (kind 3, before and after) are emitted. Returns 1 for a detach, else 0.
-pub fn detach_from_car<S: SolidWords>(mem: &mut S, this: u32, calls: &mut impl DetachCalls) -> u32 {
-    if mem.word(this + BODY_PARENT) == 0 || mem.word(this + BODY_LINK_LIST) == 0 {
+pub fn detach_from_car<S: SolidWords + EntityListStore>(mem: &mut S, this: u32, calls: &mut impl DetachCalls) -> u32 {
+    if mem.word(this + BODY_PARENT) == 0 || mem.list_word(this + BODY_LINK_LIST) == 0 {
         return 0;
     }
     let (owner, before) = (mem.word(this + BODY_OWNER_WORD), pose(mem, this));
@@ -199,8 +200,12 @@ pub trait MountedDetachCalls: DetachCalls + PoseToWorldCalls {
 /// `CMountedRigidBody::StepBig` (0x522100), the mounted body's detach: as `SimFD00`, with its own pose step. The position
 /// goes to the world through the car's `WorldCompose`, the orientation through `M83DD0` and `Norm`, and the start pose
 /// (+0x330, +0x2a0) takes the new pose; then the detach (`detach_tail`). Returns 1 for a detach, else 0.
-pub fn mounted_detach<S: SolidWords>(mem: &mut S, this: u32, calls: &mut impl MountedDetachCalls) -> u32 {
-    if mem.word(this + BODY_PARENT) == 0 || mem.word(this + BODY_LINK_LIST) == 0 {
+pub fn mounted_detach<S: SolidWords + EntityListStore>(
+    mem: &mut S,
+    this: u32,
+    calls: &mut impl MountedDetachCalls,
+) -> u32 {
+    if mem.word(this + BODY_PARENT) == 0 || mem.list_word(this + BODY_LINK_LIST) == 0 {
         return 0;
     }
     let (owner, before) = (mem.word(this + BODY_OWNER_WORD), pose(mem, this));
@@ -220,7 +225,13 @@ pub fn mounted_detach<S: SolidWords>(mem: &mut S, this: u32, calls: &mut impl Mo
 /// The detach after the pose, shared by `SimFD00` and `CMountedRigidBody::StepBig`: the velocities go to the world, the
 /// body leaves its car's list and is filed again in its cell and the physics state, then the detach signal and the
 /// body event (kind 3, its after pose read here) are emitted.
-fn detach_tail<S: SolidWords>(mem: &mut S, this: u32, owner: u32, before: Pose, calls: &mut impl DetachCalls) {
+fn detach_tail<S: SolidWords + EntityListStore>(
+    mem: &mut S,
+    this: u32,
+    owner: u32,
+    before: Pose,
+    calls: &mut impl DetachCalls,
+) {
     let car = mem.word(this + HINGE_OWNER);
     let linear = calls.to_world_linear(car, this + BODY_LINEAR);
     let car = mem.word(this + HINGE_OWNER);
@@ -242,12 +253,13 @@ fn detach_tail<S: SolidWords>(mem: &mut S, this: u32, owner: u32, before: Pose, 
 }
 
 /// The body leaves its car's list and is filed again in its cell and the physics state.
-fn file_again<S: SolidWords>(mem: &mut S, this: u32, calls: &mut impl DetachCalls) {
+/// The list words (the old list's count, the link) go through the store (held in a step).
+fn file_again<S: SolidWords + EntityListStore>(mem: &mut S, this: u32, calls: &mut impl DetachCalls) {
     calls.slot(mem.mem_mut(), this, POST_CONTACT_SLOT);
     calls.clear_accumulators(mem.mem_mut(), this);
-    let list = mem.word(this + BODY_LINK_LIST);
+    let list = mem.list_word(this + BODY_LINK_LIST);
     if list != 0 {
-        mem.set_word(list + 8, mem.word(list + 8).wrapping_sub(1));
+        mem.set_list_word(list + 8, mem.list_word(list + 8).wrapping_sub(1));
         calls.unlink(mem.mem_mut(), this + BODY_LINK);
     }
     mem.set_word(this + BODY_PARENT, 0);

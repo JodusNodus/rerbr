@@ -14,6 +14,7 @@ use crate::collision::layout::CarCollision;
 use crate::engine_driveline::layout::{CarDrive, CarEngine};
 use crate::mem::Mem;
 use crate::physics_core::layout::Core;
+use crate::physics_core::layout::EntityLists;
 use crate::rigid_body::layout::Solids;
 use crate::spring_damper::layout::CarStruts;
 use crate::stage::typed::Stage;
@@ -32,6 +33,9 @@ pub struct Typed {
     pub defs: Defs,
     /// Every solid in the world: every reader of a solid's words at its address runs on the solids' store (`SolidWords`).
     pub solids: Solids,
+    /// The entity lists: the four state lists' heads and every linked entity's links and child lists. Every push,
+    /// unlink, refile and walk during a step goes through it.
+    pub lists: EntityLists,
 }
 
 impl Typed {
@@ -44,6 +48,7 @@ impl Typed {
             stage,
             defs: Defs::lift(mem, car),
             solids: Solids::lift(mem, car),
+            lists: EntityLists::lift(mem),
         }
     }
 
@@ -52,6 +57,7 @@ impl Typed {
         self.car.lower(mem);
         self.core.lower(mem);
         self.solids.lower(mem);
+        self.lists.lower(mem);
     }
 
     /// Every owned byte range, named: the car's, the core's and the stage's.
@@ -59,6 +65,7 @@ impl Typed {
         let mut owned = self.car.owned();
         owned.extend(self.core.owned());
         owned.extend(self.solids.owned());
+        owned.extend(self.lists.owned());
         owned.extend(self.stage.owned());
         owned
     }

@@ -4,6 +4,7 @@
 use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::layout;
 use rbr_physics::physics_core::layout::detect_calls::{self as detect, GridHost};
+use rbr_physics::physics_core::layout::entity_lists::EntityListStore;
 use rbr_physics::physics_core::layout::AccumHost;
 
 use super::passenger_step::SLOT_24;
@@ -56,23 +57,28 @@ impl layout::RefileHost for EntityVf158<'_> {
 }
 
 /// thiscall `()`: `CEntity::E43Vf158`, its own WallRel filing or its parent's slot 86.
+/// The list words go through the held lists (`on_core`).
 pub(super) fn entity_vf158(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let mut host = EntityVf158 { host: ctx.host, sp: r.esp };
-    let eax = layout::refile_through_parent(&mut ctx.mem, &mut host, r.ecx)
+    let eax = super::on_core(ctx, |core| layout::refile_through_parent(core, &mut host, r.ecx))
         .map_err(|_| Decline::Unsupported("entity slot-86 filing is not CSolid"))?;
     Ok(Return::void(eax, 0))
 }
 
 /// thiscall `()` on an item's link: `E34Link10::UnlinkA` (`layout::unlink_with_eax`).
+/// The list words go through the held lists (`on_core`), keeping the original's eax.
 pub(super) fn unlink_a(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(layout::unlink_with_eax(&mut ctx.mem, r.ecx, r.eax), 0))
+    let eax = super::on_core(ctx, |core| layout::unlink_with_eax(core, r.ecx, r.eax));
+    Ok(Return::void(eax, 0))
 }
 
 /// `CPhysics::CState::RegWall` on the state with `object`, as the binding runs it: the filing's answer.
-/// The object answers by its kind, through dispatch.
-pub(crate) fn register_entity_at(host: &dyn Host, mem: &mut Mem, state: u32, object: u32) -> u32 {
-    layout::register_entity(mem, state, object, |mem, asks| {
+/// The object answers by its kind, through dispatch (the image's words); the push goes through the store's lists.
+/// The store is the held lists in a step (`CoreView` with lists in the detach host), the image in the boot.
+pub(crate) fn register_entity_at(host: &dyn Host, store: &mut impl EntityListStore, state: u32, object: u32) -> u32 {
+    layout::register_entity(store, state, object, |store, asks| {
         use crate::entities::dispatch;
+        let mem = store.mem_mut();
         let answer = match asks {
             layout::ListTest::EndStep => dispatch::end_step(host, mem, object),
             layout::ListTest::TakesPart => dispatch::takes_part(host, mem, object),

@@ -162,14 +162,29 @@ impl<S: CoreFields> CoreStore for S {
     }
 
     fn bodies_head(&self, state: u32) -> u32 {
+        if let Some(lists) = self.entity_lists() {
+            if let Some(head) = lists.bodies_head(state) {
+                return head;
+            }
+        }
         self.u32(state + STATE_BODIES_AT)
     }
 
     fn second_head(&self, state: u32) -> u32 {
+        if let Some(lists) = self.entity_lists() {
+            if let Some(head) = lists.second_head(state) {
+                return head;
+            }
+        }
         self.u32(state + STATE_SECOND_AT)
     }
 
     fn node_next(&self, node: u32) -> u32 {
+        if let Some(lists) = self.entity_lists() {
+            if let Some(next) = lists.node_next(node) {
+                return next;
+            }
+        }
         self.u32(node + NODE_NEXT_AT)
     }
 

@@ -70,11 +70,13 @@ impl Walk<'_> {
 
 impl Children for Walk<'_> {
     fn first_child(&self, node: u32) -> u32 {
-        self.mem.u32(node + 0x48)
+        // The child lists are held in typed storage during a step (and during the boot's on-demand lift); a new
+        // entity made after the lift is not held yet and reads from the image.
+        self.host.typed().lists.first_child(node).unwrap_or_else(|| self.mem.u32(node + 0x48))
     }
 
     fn next_sibling(&self, child: u32) -> u32 {
-        self.mem.u32(child + 0x10)
+        self.host.typed().lists.next_sibling(child).unwrap_or_else(|| self.mem.u32(child + 0x10))
     }
 
     fn gated(&mut self, child: u32) -> bool {

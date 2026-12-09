@@ -631,7 +631,7 @@ pub(super) fn e46_l2_vf04(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 /// thiscall `(other)`: `E46L1PenDetector::Vf04`.
 pub(super) fn l1_pen_vf04(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let mut calls = Detector::new(ctx, r.esp, layout::L1PEN_LOCALS);
-    layout::l1_penetration_detect(&mut ctx.mem, &mut calls, r.ecx, r.stack[0]);
+    super::on_core(ctx, |core| layout::l1_penetration_detect(core, &mut calls, r.ecx, r.stack[0]));
     Ok(Return::void(0, 4))
 }
 
@@ -645,14 +645,14 @@ pub(crate) fn kernel_collect_in(host: &dyn Host, mem: &mut Mem, sp: u32, args: l
 /// thiscall `(other)`: `CL1CollisionDetector::Vf04`.
 pub(super) fn l1_collision_vf04(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let mut calls = Detector::new(ctx, r.esp, layout::L1COLL_LOCALS);
-    layout::l1_collision_detect(&mut ctx.mem, &mut calls, r.ecx, r.stack[0]);
+    super::on_core(ctx, |core| layout::l1_collision_detect(core, &mut calls, r.ecx, r.stack[0]));
     Ok(Return::void(0, 4))
 }
 
 /// `CPhysics::PenCheck` entered at `entry` on the physics, as the binding runs it.
 pub(crate) fn penetration_check_at(ctx: &mut Ctx, entry: u32, physics: u32) {
     let mut calls = Passes::new(ctx, entry);
-    layout::penetration_check(&mut ctx.mem, &mut calls, physics);
+    super::on_core(ctx, |core| layout::penetration_check(core, &mut calls, physics));
 }
 
 /// `CPhysics::CollideWork` entered at `entry` on the physics with `window`, as the binding runs it.
@@ -664,7 +664,7 @@ pub(crate) fn collide_window_at(ctx: &mut Ctx, entry: u32, physics: u32, window:
 /// `CPhysics::Work6a70` entered at `entry` on the physics with `word`, as the binding runs it.
 pub(crate) fn run_collision_detectors_at(ctx: &mut Ctx, entry: u32, physics: u32, word: u32) {
     let mut calls = Passes::new(ctx, entry);
-    layout::run_collision_detectors(&mut ctx.mem, &mut calls, physics, word);
+    super::on_core(ctx, |core| layout::run_collision_detectors(core, &mut calls, physics, word));
 }
 
 /// The constructor's calls, at their entry stack pointers: `E38RaySeeds` below the saved esi, the copies below the

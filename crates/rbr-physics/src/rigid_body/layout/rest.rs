@@ -3,6 +3,7 @@
 use super::vtable_target;
 use crate::mem::Mem;
 use crate::physics_core::layout as core_layout;
+use crate::physics_core::layout::entity_lists::EntityListStore;
 use crate::physics_core::layout::Filing;
 use crate::rigid_body::emit::{BodyEvent, SLEEP, WAKE};
 use crate::rigid_body::host::HostUnavailable;
@@ -41,23 +42,32 @@ pub fn solid_filing_with(mem: &Mem, solid: u32, word: impl Fn(u32) -> u32) -> Re
 
 /// `CSolid::E43Vf90` (0x52bf30, slot 36) on the body at `this`: `sleep::wake_up`, the body's window start (slot 18),
 /// `CEntity::E43Vf90` and the body's wake event (`emit::emit_body_event` on a loaded body).
-pub fn solid_wake<S: RigidStore>(store: &mut S, host: &mut impl RestHost, this: u32) -> Result<(), HostUnavailable> {
+/// The refile's list words go through the store (held in a step, the image in the boot and per call).
+pub fn solid_wake<S: RigidStore + EntityListStore>(
+    store: &mut S,
+    host: &mut impl RestHost,
+    this: u32,
+) -> Result<(), HostUnavailable> {
     let mut body = store.body(this);
     sleep::wake_up(&mut body);
     store.store_body(this, &body);
     host.start_window(store.mem_mut(), this)?;
-    core_layout::refile_entity(store.mem_mut(), host, this)?;
+    core_layout::refile_entity(store, host, this)?;
     let body = store.body(this);
     host.emit(store.mem(), &rigid_body::emit::event(&body, WAKE))
 }
 
 /// `CSolid::E43Vf94` (0x52c130, slot 37) on the body at `this`: `sleep::fall_asleep`, then `CEntity::E43Vf94` and the
 /// body's sleep event.
-pub fn solid_sleep<S: RigidStore>(store: &mut S, host: &mut impl RestHost, this: u32) -> Result<(), HostUnavailable> {
+pub fn solid_sleep<S: RigidStore + EntityListStore>(
+    store: &mut S,
+    host: &mut impl RestHost,
+    this: u32,
+) -> Result<(), HostUnavailable> {
     let mut body = store.body(this);
     sleep::fall_asleep(&mut body);
     store.store_body(this, &body);
-    core_layout::refile_entity(store.mem_mut(), host, this)?;
+    core_layout::refile_entity(store, host, this)?;
     let body = store.body(this);
     host.emit(store.mem(), &rigid_body::emit::event(&body, SLEEP))
 }

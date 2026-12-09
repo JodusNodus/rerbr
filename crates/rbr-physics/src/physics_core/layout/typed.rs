@@ -8,6 +8,7 @@
 use std::cell::Cell;
 use std::ops::Range;
 
+use super::entity_lists::EntityLists;
 use super::globals::PHYSICS_GLOBAL;
 use crate::mem::Mem;
 use crate::rigid_body::layout::{HeldSolid, SolidWords, Solids};
@@ -114,6 +115,10 @@ pub mod slot {
 pub trait CoreFields: SolidWords {
     fn core_field<T: Value>(&self, base: u32, slot: Slot<T>) -> T;
     fn set_core_field<T: Value>(&mut self, base: u32, slot: Slot<T>, value: T);
+    /// The entity lists a step holds, for the walks over the state lists. None on the image (the per-call path).
+    fn entity_lists(&self) -> Option<&EntityLists> {
+        None
+    }
 }
 
 impl CoreFields for Mem {
@@ -214,17 +219,23 @@ pub struct CoreView<'a> {
     mem: &'a mut Mem,
     core: Option<&'a Core>,
     solids: Option<&'a Solids>,
+    lists: Option<&'a EntityLists>,
 }
 
 impl<'a> CoreView<'a> {
     /// The store over `mem` with `core` held (none: every word on the image).
     pub fn new(mem: &'a mut Mem, core: Option<&'a Core>) -> Self {
-        CoreView { mem, core, solids: None }
+        CoreView { mem, core, solids: None, lists: None }
     }
 
     /// The store with the world's solids held too (none: the solids' words on the image).
     pub fn with_solids(self, solids: Option<&'a Solids>) -> Self {
         CoreView { solids, ..self }
+    }
+
+    /// The store with the entity lists held too (none: the lists' words on the image).
+    pub fn with_lists(self, lists: Option<&'a EntityLists>) -> Self {
+        CoreView { lists, ..self }
     }
 }
 
@@ -236,6 +247,19 @@ impl Raw for CoreView<'_> {
     #[inline]
     fn mem_mut(&mut self) -> &mut Mem {
         self.mem
+    }
+}
+
+impl super::entity_lists::EntityListStore for CoreView<'_> {
+    #[inline]
+    fn list_word(&self, at: u32) -> u32 {
+        self.lists.and_then(|l| l.read(at)).unwrap_or_else(|| self.mem.u32(at))
+    }
+    #[inline]
+    fn set_list_word(&mut self, at: u32, value: u32) {
+        if !self.lists.is_some_and(|l| l.write(at, value)) {
+            self.mem.set_u32(at, value)
+        }
     }
 }
 
@@ -283,6 +307,11 @@ impl CoreFields for CoreView<'_> {
         if !self.core.is_some_and(|c| c.write(base, slot, value)) {
             value.store(self.mem, base + slot.at)
         }
+    }
+
+    #[inline]
+    fn entity_lists(&self) -> Option<&EntityLists> {
+        self.lists
     }
 }
 

@@ -542,7 +542,7 @@ impl Solids {
 
     /// The rigid store over `mem` with these solids held.
     pub fn view<'a>(&'a self, mem: &'a mut Mem) -> SolidView<'a> {
-        SolidView { mem, solids: self }
+        SolidView { mem, solids: self, lists: None }
     }
 }
 
@@ -550,6 +550,14 @@ impl Solids {
 pub struct SolidView<'a> {
     mem: &'a mut Mem,
     solids: &'a Solids,
+    lists: Option<&'a crate::physics_core::layout::EntityLists>,
+}
+
+impl<'a> SolidView<'a> {
+    /// The store with the entity lists held too (none: the lists' words on the image).
+    pub fn with_lists(self, lists: Option<&'a crate::physics_core::layout::EntityLists>) -> Self {
+        SolidView { lists, ..self }
+    }
 }
 
 /// The view's word accesses resolve a held solid's words too (a pointer a caller passes may point into a solid); the
@@ -586,6 +594,19 @@ impl Raw for SolidView<'_> {
     #[inline]
     fn set_f32(&mut self, at: u32, value: f32) {
         self.set_word(at, value.to_bits())
+    }
+}
+
+impl crate::physics_core::layout::EntityListStore for SolidView<'_> {
+    #[inline]
+    fn list_word(&self, at: u32) -> u32 {
+        self.lists.and_then(|l| l.read(at)).unwrap_or_else(|| self.mem.u32(at))
+    }
+    #[inline]
+    fn set_list_word(&mut self, at: u32, value: u32) {
+        if !self.lists.is_some_and(|l| l.write(at, value)) {
+            self.mem.set_u32(at, value)
+        }
     }
 }
 
