@@ -233,7 +233,10 @@ fn write_shift_tables(e: &mut Edit, gears: usize, scale: f64) -> Result<(), Stri
             e.set_or_add(&unit, &format!("Gear{g}Upshift"), &n(u), &after)?;
         }
         if g >= 8 || d != 0.0 || old_down[g] != 0.0 {
-            e.set_or_add(&unit, &format!("Gear{g}Downshift"), &n(d), &format!("Gear{g}Upshift"))?;
+            // After the row's upshift, which a baseline whose peers have no upshift there (a top gear) lacks.
+            let upshift = format!("Gear{g}Upshift");
+            let after = if e.lsp.get(&unit, &upshift).is_ok() { upshift } else { after };
+            e.set_or_add(&unit, &format!("Gear{g}Downshift"), &n(d), &after)?;
         }
     }
     Ok(())

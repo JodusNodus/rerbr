@@ -162,9 +162,15 @@ Survey drives 2026-12-09 after the gear, axle and rack changes and the merge of 
 | `R2_ford_fiesta_2020` (drop gear slot fixed) | 15.3 s | 40.1 m/s |
 | unchanged rally cars `av_ford_puma_rally1`, `hdt_wdt_toyota_yaris_wrc`, `ks_audi_sport_quattro_rally`, `r2_ford_fiesta_rally3`, `rfc_renault_clio_rally3`, `ford_sierra_cosworth_rs500_rally` | 10.6, 12.5, 10.4, 13.6, 11.0, 13.0 s | 50.2, 44.7, 54.5, 41.2, 45.5, 45.3 m/s |
 
-Open: the pace branch's nine top-mount keys in `synth::COHERENT` (the options' `nTopMountPositions`, `vecTopMount00..07` whole from the nearest
-car) leave `ysg_golf_r` at 1.6 m/s (front wheels spin at 100 rad/s, the rears stand) and slow `hsrc_subaru_gc8` from 11.4 to 17.8 s; reverting
-only that list restores both (`bmw_m3_e92` goes the other way, 14.6 to 13.7 s). Both cars keep a baseline axle (the Golf's rear, the GC8's COSMIC axles).
+Resolved (2026-12-09): the nine top-mount keys were not the fault. The peers all hold the same top-mount keys (front 7 positions,
+rear 0), so nothing mixed. `ysg_golf_r` is `AWD` with only `[DIFFERENTIAL]` in `drivetrain.ini` (no `[AWD]`): no diff was read, the
+baseline's median centre diff stayed open and all torque went to the spinning front axle (rears 0 rad/s). `[DIFFERENTIAL]` is now its
+centre diff (`car::read_diffs`): 10.4 s 0-100, 54.4 m/s (was 1.6 m/s; the top-mount keys had only perturbed a knife edge: the rear's axle
+inclination +-0.005 alone gave stuck, 32.9 s or 15-17 s). `hsrc_subaru_gc8` (COSMIC, AWD, front share 35) is the same kind of knife edge:
+the launch yaws (beta -0.9 rad) and the autopilot recovers late; inclination +-0.01 on either axle gives 11.1 to 18.5 s, so its 11.4 s now
+is one draw, its peak (46-47 m/s) is stable. The coherent-group rule is also now strict (`synth::merge`): all `COHERENT` keys of a
+wheel's blocks, and `SteeringRackRatio`, come from the one nearest car that has the block, absences included (a key it lacks is not
+taken from another car).
 
 Survey diff against the packs before: of the 304 that converted, 104 are byte-identical; the other 200 differ only in `Gear7Downshift` (184: the
 top gear's downshift of 6-gear cars, now scaled), `GearList10/11` (16 cars with `DropGearId` 10), `SteeringRackRatio` (34 cars with a kept front axle).
@@ -238,12 +244,79 @@ keys (NGP's refresh in f64, `wheel/refresh.rs`), `linkage::solve` is AC's own li
   donor's own geometry 40.0 / 12.14 / 15.36); the circle on map 85 held 0.76-0.96 g at 17-20 m/s against 0.83-0.85. Zeroing
   `vecPosOffset_NGP` leaves that 504 drive's trace byte-identical.
 
+## Provenance and dependence on the installed packs (2026-12-09)
+
+Every key of a pack without a donor has a source (`provenance.rs`, `Report::provenance`, `convert ... --provenance` prints the table and
+the `nearest`/`median` keys by file and block): `ac` (an AC value in NGP's unit), `derived` (computed from AC values: geometry, spring
+length, brake pressures, gear rows, torque shape, inertia, centre-diff scaling), `nearest` (whole from the nearest peer), `median`,
+`common` (identical in every peer that has it). What `apply` writes is `ac`/`derived` (`provenance::is_derived` by key name); the rest is
+what the merge recorded. Keys per file (ac / derived / nearest / median / common), R2 Fiesta 2020 before and after the mappings below:
+
+| Car | ac | derived | nearest | median | common | total |
+| --- | --- | --- | --- | --- | --- | --- |
+| R2_ford_fiesta_2020, before | 151 | 344 | 96 | 581 | 1419 | 2591 |
+| R2_ford_fiesta_2020, after | 202 | 344 | 96 | 533 | 1416 | 2591 |
+| hdt_wdt_toyota_yaris_wrc, after | 207 | 452 | 102 | 583 | 1310 | 2654 |
+| ks_ford_escort_mk1, after | 194 | 344 | 132 | 184 | 1734 | 2588 |
+
+R2 after, by file: `common.lsp` 22/29/0/44/197, `tarmac.lsp` (gravel, snow alike) 8/41/8/22/85, `r_tarmac.lsp` 25/39/16/130/140,
+`setups/d_tarmac.lsp` 27/25/8/13/186. The R2's `median`/`nearest` keys (the other two cars: the same families, 109 / 169 / 79
+distinct key names on tarmac, `--provenance` lists them): `common.lsp` the engine's thermal and size keys (`EngineType_NGP`,
+`CylinderVolume_NGP`, `InletPipeArea_NGP`, radiator and coolant, `EngineMass_NGP`, `TorqueCut_NGP`), the brake discs (`BrakeMass`,
+`BrakeConvFtr`, `BrakeRadiusEff`, `BrakePlateArea`, `BrakeVentArea`, `BrakePistonArea` per wheel), `GearBoxInertiaIn`, `FrontArea`, the
+hinged body parts' hinge points; `tarmac.lsp` `Tyre/Performance_NGP`, `DampingBumpRubber`, `BumpStopRebound_NGP` and the nearest's
+`WishboneLength`, `vecJointMount_VF`, `vecSteeringMount_VF`, `vecPosOffset_NGP`; `r_*.lsp` the options' ranges and steps (spring,
+damper, roll bar, platform height, diff map, brake areas, `Features_NGP`, `BrakeCoefficient_NGP`, the unused gear slots) and the
+nearest's top mount, joints and `SteeringSign`; setups the helper springs, the bump stop damping and `FrontDiffMaxTorque`, the
+nearest's `HelperSpringLength`, `SteeringRodLength`, `StrutPlatformHeight` of a kept axle.
+
+Mapped from AC's data (`convert::write_dynamics`, `car::aero_downforce`; a missing AC section keeps the peers' value, with a note):
+
+- Anti-roll bars: `[ARB] FRONT|REAR` (N/m) to `Front|RearRollBarStiffness` (setup `Car`), the option range widened to hold it. NGP's bar
+  force is `stiffness x (travel_1 - travel_2)` (`car_body::roll_bars`), AC's unit is the same N/m: taken 1:1, not checked against
+  handling (the motion ratio of the strut differs from the wheel's).
+- Bump stops: `BUMP_STOP_RATE` (N/m) to the rubber's `BumpRubberStiffness` (`tarmac.lsp`, per wheel) and to NGP 7's
+  `BumpStopStiffnessFront|Rear_NGP` where the pack has it (range widened). Left: `BUMPSTOP_UP/DN`, `PACKER_RANGE` (travels from a
+  datum NGP's `InnerBumpRubberPos` does not share), the bump stop damping (AC has none).
+- Fast damping: `DAMP_FAST_BUMP` and `_BUMPTHRESHOLD` to the damper's `DampingBumpHighSpeed` and `BumpHighSpeedBreak`,
+  `DAMP_FAST_REBOUND` and threshold to `HighSpeedDampingRebound` and `HighSpeedBreakRebound{Front,Rear}_NGP` (where the pack has them).
+  Both are m/s and N s/m; in NGP the high-speed damping replaces the slow one above the break speed (`spring_damper::bump_stop::latch`),
+  as in AC.
+- Downforce: each wing's `0.5 rho v^2 CL chord span` at 150 km/h and sea-level density (NGP's reference, `car_body::downforce`), CL from
+  the wing's table at its own `ANGLE` times `CL_GAIN`, shared between the axles by the wing's `POSITION` z from the centre of gravity,
+  not below 0, to `FrontDownforce_NGP` and `RearDownforce_NGP`. Left out: the ground-height table, the zone factors.
+- Left, no counterpart or no verified one: the clutch (`[CLUTCH] MAX_TORQUE`: NGP has no clutch capacity key, only the launch help),
+  gearshift times (`CHANGE_UP/DN_TIME`, autoclutch: NGP's `ShiftLatency_NGP` and gear actuator times are not read by the port, so their
+  meaning is unverified), engine braking (`[COAST_REF]`: NGP's engine friction comes from its thermal model's coefficients), brake
+  discs (`brakes.ini` gives torque only: no disc size), `FRONT_SHARE` of an AWD car (NGP's centre diff has no split key).
+
+Dependence test: each car converted against the full corpus (42 packs), the full one minus the peers it chose (`--exclude` per name:
+2 to 7 packs gone, the rest of the layout's cars left), and every third pack (`--every 3`); same headless drive (504 flat out, release
+build). Changed keys: key lines of the three surface-independent files' text that differ (the larger of the two sides' differences)
+of about 2600 per pack.
+
+| Car | Full: 0-100, peak | Minus its peers | Every third | Keys changed (minus peers / every third) |
+| --- | --- | --- | --- | --- |
+| R2_ford_fiesta_2020 | 15.3 s, 40.1 | 15.0 s, 40.3 | 15.2 s, 40.2 | 391 / 388 |
+| hdt_wdt_toyota_yaris_wrc | 12.5 s, 44.0 | 14.2 s, 42.4 | 12.2 s, 44.5 | 461 / 238 |
+| asg_skoda_fabia_wrc_2005 | 11.1 s, 45.4 | 11.0 s, 45.4 | 11.0 s, 45.6 | 797 / 552 |
+| ks_toyota_celica_st185 | 11.3 s, 45.0 | 11.2 s, 45.0 | 11.2 s, 45.2 | 631 / 370 |
+| soll_bmw_m3_e30_gra_rally | 13.6 s, 43.4 | 14.2 s, 42.9 | 13.2 s, 44.6 | 573 / 425 |
+| ks_ford_escort_mk1 | 14.7 s, 41.4 | 13.8 s, 41.9 | 14.8 s, 41.3 | 521 / 344 |
+| WRC_Ford_Focus_2001 | 10.5 s, 51.9 | 10.5 s, 51.7 | 10.5 s, 52.0 | 539 / 367 |
+| bmw_m3_e92 | 13.6 s, 41.4 | 13.5 s, 41.8 | 13.5 s, 42.5 | 496 / 184 |
+
+About 7 to 30 % of the keys differ between corpora; peaks stay within 4 % and times within 1 s (the Yaris 12.5 to 14.2 s, the E30 13.2
+to 14.2 s; launches are knife edges, see the Golf and GC8 above, so single times are about +-1 s). NGP R2 (0-70 12.56 s, 0-100 15.70 s)
+against the AC R2 converted with `--exclude Fiesta_R2` (NGP R2 only gone): 12.3 s, 15.5 s (-2 %, -1 %); with all its seven peers gone 12.0
+s, 15.0 s (-4 %). Survey 2026-12-09 after all of the above: 431 convert, the same cars as before.
+
 ## Open
 
 - Hinge geometry: built and wired ("Suspension geometry"). Open: rears whose pivots are not along the car (the R2's torsion
   beam, the E30), DWB camber curves a strut cannot follow, live axles, the slow launches above.
-- Differentials (AC power/coast/preload against NGP's 11-point maps), brakes (torque against pressure and piston area),
-  roll bars (different units), downforce (`CL`), turbo keys.
+- Differentials (AC power/coast/preload against NGP's 11-point maps; AC's `FRONT_SHARE` is not mapped), turbo keys. Option ranges of
+  the dampers and springs (`r_*.lsp` `SpringDamperOptions*`) are the peers' median: AC's rates can lie outside them.
 - Gear counts: 2 to 8 gears (above). Not driven with the stock autopilot beyond row 7.
 - Slow launches seen in the survey drives, not gear-related: `ks_abarth_595ss` (turbo, RWD: the engine collapses from the limiter to
   1600 rpm once first is selected and the car stays under 8 m/s), `ysg_golf_r` on stage 504 (30.6 s to 70 km/h; 11.2 s on 568).
