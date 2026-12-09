@@ -9,7 +9,7 @@ use rbr_physics::physics_core::layout::AccumHost;
 use rbr_physics::physics_core::layout::{self, mounted};
 
 use super::passenger_step::SLOT_24;
-use super::{EMPTY_HOOK, LOOKUP_TWIN, TEMPS, WALKER};
+use super::{LOOKUP_TWIN, TEMPS, WALKER};
 use crate::entities::Op;
 use crate::rigid_body::solid_word;
 use crate::{Ctx, Decline, Host, Regs, Return};
@@ -189,8 +189,10 @@ impl AccumHost for Accum<'_> {
         self.host.call(vslot(&self.mem, body, 0), body, &[]);
     }
 
-    fn base(&mut self, body: u32) {
-        self.host.call(EMPTY_HOOK, body, &[]);
+    fn base(&mut self, _body: u32) {
+        // `CEntity::EmptyHook`'s port, a no-op that answers with the caller's eax (which the port ignores):
+        // no call words, counted as its run.
+        self.host.ran_direct();
     }
 
     fn point(&mut self, body: u32, out: u32) -> u32 {

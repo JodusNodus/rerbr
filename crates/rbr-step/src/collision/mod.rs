@@ -31,7 +31,7 @@ use edge::edge_edge;
 pub(crate) use edge::edge_edge_at;
 use queries::{
     collect, face_query, grid_add_edge, grid_ops_m6610, grid_ray, grid_sync, mesh_copy_bounds, mesh_is_active,
-    ray_clear, ray_seeds, seg_test, segment_sweep, segment_test, system_vf00,
+    ray_clear, seg_test, segment_sweep, segment_test, system_vf00,
 };
 pub(crate) use queries::{
     collect_at, copy_grid_at, face_query_at, mesh_ray_at, ray_clear_at, ray_seeds_at,
@@ -50,18 +50,18 @@ pub(crate) use vectors::{copy_vec4, length};
 use vectors::{float3_length, float3_scale, vec4_clear, vec4_copy_from, vec_cross};
 
 pub(crate) const RAY_CLEAR: u32 = 0x4f6740;
-pub(crate) const RAY_SEEDS: u32 = 0x4f6550;
 pub(crate) const E36_ALLOC_EVENT: u32 = 0x4f4f10;
 pub(crate) const COLL_EVENT_INIT_FULL: u32 = 0x4f50e0;
+/// `E38RaySeeds`' address, passed as data to the segment query (its binding is gone; its callers run the port).
+pub(crate) const RAY_SEEDS: u32 = 0x4f6550;
 
 const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("collision", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 54] = [
+pub static BINDINGS: [Binding; 53] = [
     bind(0x4f3950, "E36Collect", collect),
     bind(0x4faeb0, "CBodyLink::MoveToCell (ours)", move_to_cell),
-    bind(0x4f6550, "E38RaySeeds", ray_seeds),
     bind(0x4f6740, "E38RayClear", ray_clear),
     bind(0x4f7090, "CColGrid::SyncGrid", grid_sync),
     bind(0x4fd760, "M_D760X", grid_ray),

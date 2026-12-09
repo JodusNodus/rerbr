@@ -137,13 +137,6 @@ pub(crate) fn collect_at(
     })
 }
 
-/// E38RaySeeds (0x4f6550): thiscall on the ray object; eax is the object (its `E09Vec4::Clear` calls return it).
-pub(super) fn ray_seeds(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = RaySeedCalls { mem: ctx.mem.clone(), host: ctx.host, esp: r.esp };
-    let eax = super::on_grids(ctx.host, &mut ctx.mem, &[r.ecx], |s| layout::ray_seeds(&mut calls, s, r.ecx));
-    Ok(Return::void(eax, 0))
-}
-
 /// `E38RaySeeds` on the ray object `ray` as a call makes it, counted as a run ([`Host::ran_direct`]), without the call's
 /// words or its `Clear` calls' (none is read after them: residue audit, notes/physics.md "Store seam").
 pub(crate) fn ray_seeds_at(host: &dyn Host, mem: &mut Mem, ray: u32) {
@@ -168,25 +161,6 @@ pub(crate) fn ray_seeds_at(host: &dyn Host, mem: &mut Mem, ray: u32) {
 pub(crate) fn ray_clear_at(host: &dyn Host, mem: &mut Mem, ray: u32) {
     host.ran_direct();
     layout::ray_clear(mem, ray);
-}
-
-/// `E38RaySeeds`' `E09Vec4::Clear` calls, at the runner's placement below its entry `esp`, run here there (the
-/// binding `vec4_clear` makes no call).
-struct RaySeedCalls<'a> {
-    mem: Mem,
-    host: &'a dyn Host,
-    esp: u32,
-}
-
-impl RayHost for RaySeedCalls<'_> {
-    fn vec4_clear(&mut self, at: u32) -> u32 {
-        let sp = (self.esp - 0x1000) & !0xf;
-        if sp != 0 {
-            clear_vec4().store(&mut self.mem, at);
-            return at;
-        }
-        self.host.call(E09_VEC4_CLEAR, at, &[]).eax
-    }
 }
 
 /// CColGrid::SyncGrid (0x4f7090): thiscall on the grid with three stack words (`a`, which the transform takes as its

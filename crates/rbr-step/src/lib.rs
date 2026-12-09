@@ -477,9 +477,9 @@ pub(crate) mod tests {
         }
         let expected = [
             ("car_body", 89),
-            ("collision", 54),
+            ("collision", 53),
             ("engine_driveline", 31),
-            ("entities", 83),
+            ("entities", 82),
             ("game_log", 1),
             ("graph", 2),
             ("ngp", 21),
