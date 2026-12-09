@@ -61,14 +61,12 @@ impl Detector<'_> {
         crate::entities::dispatch::entity_grid(self.host, &self.mem, entity)
     }
 
-    /// Slots 0x30 and 0x34 at `sp`: the entity's two frames, through the kind dispatch.
-    fn frame_of(&mut self, sp: u32, entity: u32) -> u32 {
-        let _ = sp;
+    /// Slots 0x30 and 0x34: the entity's two frames, through the kind dispatch (the calls take no words).
+    fn frame_of(&mut self, _sp: u32, entity: u32) -> u32 {
         crate::entities::dispatch::frame_of(self.host, &self.mem, entity)
     }
 
-    fn second_frame_of(&mut self, sp: u32, entity: u32) -> u32 {
-        let _ = sp;
+    fn second_frame_of(&mut self, _sp: u32, entity: u32) -> u32 {
         crate::entities::dispatch::second_frame_of(self.host, &self.mem, entity)
     }
 

@@ -147,8 +147,7 @@ impl GridContactHost for VfD0Calls<'_> {
         crate::entities::collide_init(self.host, sp, other, body, list)
     }
 
-    fn transform(&mut self, sp: u32, entity: u32) -> u32 {
-        let _ = sp;
+    fn transform(&mut self, _sp: u32, entity: u32) -> u32 {
         crate::entities::dispatch::frame_of(self.host, &self.mem, entity)
     }
 
@@ -168,9 +167,8 @@ impl GridContactHost for VfD0Calls<'_> {
         crate::entities::dispatch::contact_query(self.host, &mut self.mem, entity, sp, args)
     }
 
-    fn append(&mut self, sp: u32, list: u32, event: u32) {
+    fn append(&mut self, _sp: u32, list: u32, event: u32) {
         // Slot 0x4 only the solver ever receives: a direct call with a vtable check, not a kind match.
-        let _ = sp;
         layout::expect_solver(&self.mem, list);
         self.host.ran_direct();
         layout::list::insert(&mut self.mem, list + 4, event);
