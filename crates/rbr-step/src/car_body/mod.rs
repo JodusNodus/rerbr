@@ -25,6 +25,7 @@ use damage_ops::{
     add_damage_functor, damage_impact_scale, damage_level_fractions, damage_ops_init_tables, damage_slot1, ring_store,
 };
 pub(crate) use members::init_sub_block;
+pub(crate) use members::vf128x_at;
 use members::{
     body_to_world_pair, body_vf40x, car_vf40x, car_vf_d8x, clear480, collide6000, fwd18e20, light_attach,
     reset_scratch_and_dispatch, state_vf44x, subtract_points, to_quat, vf128x, vf24x,

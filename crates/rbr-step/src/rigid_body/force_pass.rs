@@ -9,7 +9,6 @@ use rbr_physics::rigid_body::response::ResponseHost;
 use rbr_physics::rigid_body::store::RigidStore;
 
 use super::contact_vote_direct;
-use super::slots::impulse_run;
 use super::{with_solids, COLLECT_OBJECT, RETIRE_A, VF81X, WALKER};
 use crate::entities::Op;
 use crate::events::Event as StepEvent;
@@ -78,14 +77,21 @@ impl ResponseHost for ResponseCalls<'_> {
     }
 }
 
+/// `CMountedRigidBody::Vf128` on `this` entered at `entry` with its eight words, as the binding runs it: the
+/// owner's eax for an owned body, else the solid's impulse (eax 0, as the binding leaves it).
+pub(crate) fn mounted_vf128_at(host: &dyn Host, mem: &mut Mem, this: u32, entry: u32, args: [u32; 8]) -> u32 {
+    let owner = mem.u32(this + 0x3d0);
+    if owner == 0 {
+        return super::slots::impulse_at(host, mem, this, entry, args);
+    }
+    owner
+}
+
 /// thiscall eight words, `ret 0x20`: `CMountedRigidBody::Vf128`. A body without an owner (`+0x3d0`) jumps to
 /// `CSolid::E43Vf128`; an owned one returns at once, with the owner in eax.
 pub(super) fn mounted_vf128(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let owner = ctx.mem.u32(r.ecx + 0x3d0);
-    if owner == 0 {
-        return impulse_run(ctx, r);
-    }
-    Ok(Return::void(owner, 0x20))
+    let args: [u32; 8] = r.stack[..8].try_into().expect("Vf128 has eight stack words");
+    Ok(Return::void(mounted_vf128_at(ctx.host, &mut ctx.mem, r.ecx, r.esp, args), 0x20))
 }
 
 /// thiscall `(point*, out*)`: velocity at the point; the parent path follows the original's nested calls and frame slots.

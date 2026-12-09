@@ -28,6 +28,7 @@ use frame::{
     frame_vf04_run, frame_vf08_run, frame_vf0c_run, frame_vf10_run, frame_vf14_run, old_frame_vf04_run,
     old_frame_vf08_run, old_frame_vf0c_run, old_frame_vf10_run,
 };
+pub(crate) use hinge::sim_f350_at;
 use hinge::{
     set_650_run, sim_e4f0_run, sim_ead0_run, sim_efe0_run, sim_f350_run, sim_f950_run, sim_fd00_run, step_big_run,
 };

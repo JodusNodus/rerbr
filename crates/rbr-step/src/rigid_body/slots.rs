@@ -94,23 +94,28 @@ impl layout::ImpulseTailCalls<SolidView<'_>> for ImpulseCalls<'_> {
     }
 }
 
+/// `CSolid::E43Vf128` on `this` entered at `entry` with its eight words, as the binding runs it: the impulse at
+/// the point, then the hook and the ring tail. Eax is 0, as the binding leaves it.
+pub(crate) fn impulse_at(host: &dyn Host, mem: &mut Mem, this: u32, entry: u32, args: [u32; 8]) -> u32 {
+    let [point, impulse, ..] = args;
+    let def = Def::load(mem, mem.u32(this + 0x34));
+    let (mut body, point, impulse) = with_solids(host, mem, |s| (s.body(this), s.row(point), s.row(impulse)));
+    let frame = aligned_frame(entry) - 0x80;
+    let mut calls = ImpulseCalls { mem: mem.clone(), host, body: this, frame };
+    impulse::impulse(&mut body, &def, point, impulse, &mut calls);
+    with_solids(host, mem, |s| {
+        s.store_body(this, &body);
+        layout::impulse_tail(s, this, args, frame, &mut calls)
+    });
+    0
+}
+
 /// thiscall `(point*, impulse*, c, d, e*, f, g, h)`, `ret 0x20`: `CSolid::E43Vf128`, the impulse at the point, then the
 /// hook and the ring tail (`layout::impulse_tail`). The transforms read the body's pose, which the impulse does not
 /// change; the body is stored on the solids' store before the tail's calls.
 pub(crate) fn impulse_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let args: [u32; 8] = r.stack[..8].try_into().expect("E43Vf128 has eight stack words");
-    let [point, impulse, ..] = args;
-    let def = Def::load(&ctx.mem, ctx.mem.u32(r.ecx + 0x34));
-    let (mut body, point, impulse) = on_solids(ctx, |s| (s.body(r.ecx), s.row(point), s.row(impulse)));
-    let mut calls =
-        ImpulseCalls { mem: ctx.mem.clone(), host: ctx.host, body: r.ecx, frame: aligned_frame(r.esp) - 0x80 };
-    impulse::impulse(&mut body, &def, point, impulse, &mut calls);
-    let frame = calls.frame;
-    on_solids(ctx, |s| {
-        s.store_body(r.ecx, &body);
-        layout::impulse_tail(s, r.ecx, args, frame, &mut calls)
-    });
-    Ok(Return::void(0, 0x20))
+    Ok(Return::void(impulse_at(ctx.host, &mut ctx.mem, r.ecx, r.esp, args), 0x20))
 }
 
 /// thiscall `(src*, a, b, c)`, `ret 0x10`: `E46_RingAppend`, a ring tail's append (`layout::ring_append`).

@@ -408,12 +408,12 @@ impl rbr_physics::entities::layout::ImpulseCalls for F350Host<'_> {
     }
 
     fn car_impulse(&mut self, car: u32, point: u32, scaled: Vec4, arg4: u32, magnitude: f32, arg7: u32) {
-        // The scaled axis at `-0x20`.
+        // The scaled axis at `-0x20`. Slot 0x128 goes to the kind dispatch, so its target is never reached
+        // by address.
         let scaled_at = self.frame - 0x20;
         scaled.store(&mut self.mem, scaled_at);
-        let target = layout::vtable_target(&self.mem, car, 0x128);
         let args = hinge_impulse::car_impulse_args(point, scaled_at, arg4, magnitude, arg7);
-        self.host.call_at(self.frame - 0x94, target, car, &args);
+        crate::entities::dispatch::impulse(self.host, &mut self.mem, car, self.frame - 0x94, args);
     }
 
     fn clear_car(&mut self, car: u32, body: u32) {
@@ -442,17 +442,23 @@ pub(super) fn sim_e4f0_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(eax, 0x18))
 }
 
+/// `CHingedRigidBody::SimF350` on `this` entered at `entry` with its eight words, as the binding runs it: the
+/// unowned path shares the ported `CSolid::E43Vf128`. Eax is 0, as the binding leaves it.
+pub(crate) fn sim_f350_at(host: &dyn Host, mem: &mut Mem, this: u32, entry: u32, args: [u32; 8]) -> u32 {
+    if !mem.hinge_owned(this) {
+        return crate::rigid_body::impulse_at(host, mem, this, entry, args);
+    }
+    let frame = aligned_frame(entry);
+    let mut calls = F350Host { mem: mem.clone(), host, frame };
+    with_solids(host, mem, |s| layout::apply_impulse_owned(s, this, args, &mut calls));
+    0
+}
+
 /// thiscall eight words, `ret 0x20`: `CHingedRigidBody::SimF350` (0x51f350). The unowned path shares the ported
 /// `CSolid::E43Vf128`; the owned path calls the original car and fence-independent helpers at their assembly stack depths.
 pub(super) fn sim_f350_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let args: [u32; 8] = r.stack[..8].try_into().expect("SimF350 has eight stack words");
-    if !ctx.mem.hinge_owned(r.ecx) {
-        return crate::rigid_body::impulse_run(ctx, r);
-    }
-    let frame = aligned_frame(r.esp);
-    let mut calls = F350Host { mem: ctx.mem.clone(), host: ctx.host, frame };
-    on_solids(ctx, |s| layout::apply_impulse_owned(s, r.ecx, args, &mut calls));
-    Ok(Return::void(0, 0x20))
+    Ok(Return::void(sim_f350_at(ctx.host, &mut ctx.mem, r.ecx, r.esp, args), 0x20))
 }
 
 /// Where a detach's frame holds what its callees take by address, from the frame's base.

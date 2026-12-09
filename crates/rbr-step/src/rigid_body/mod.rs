@@ -23,10 +23,10 @@ use crate::entities::{EntityWalk, COPY16_WALK};
 pub(crate) use contact::contact_vote_direct;
 use contact::{e43vf70, vf81x};
 use force_pass::{e43vf64, mounted_vf128, response_run};
-pub(crate) use force_pass::{e43vf64_at, response_at};
+pub(crate) use force_pass::{e43vf64_at, mounted_vf128_at, response_at};
 use pose::e43vf6c;
 use rbr_physics::entities::tree::ChildCall;
-pub(crate) use slots::{accumulate_direct, e43vf138, impulse_run};
+pub(crate) use slots::{accumulate_direct, e43vf138, impulse_at, impulse_run};
 use slots::{
     clamp_velocity_along, e43vf74, e43vfa0, fold_rows, inverse_mass, new_def, quat_diff_rows, quat_plus_rows,
     quat_rows_b8, quat_transform_rows, ring_append, scale_add_rows, step76, step77, transform_rows, transform_rows3,

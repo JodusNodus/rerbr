@@ -6,6 +6,7 @@
 use rbr_physics::collision::layout as collision;
 use rbr_physics::entities::layout::{kind_of, zero_hook, Body, Kind, World};
 use rbr_physics::mem::Mem;
+use rbr_physics::rigid_body::layout::solid_inverse_mass;
 
 use crate::Host;
 
@@ -168,6 +169,35 @@ pub fn pair_pass(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, a: u32, b: 
     match kind_of(mem, this) {
         Kind::Body(_) => crate::collision::body_dc_at(host, mem, this, entry, a, b, other, list),
         kind => panic!("slot 0xdc (pair pass) on {kind:?} at {this:#x}"),
+    }
+}
+
+/// Slot 0x128, the impulse: the car's (`CCar::Vf128x`); the solid's (`CSolid::E43Vf128`, also a wheel's and an
+/// unowned hinged or mounted body's); the hinged body's (`CHingedRigidBody::SimF350`); the mounted body's
+/// (`CMountedRigidBody::Vf128`); nothing for the car body or the world's entities (`CEntity::E43Vf128`, empty).
+pub fn impulse(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, args: [u32; 8]) -> u32 {
+    let entry = crate::enter(host, sp);
+    match kind_of(mem, this) {
+        Kind::Body(Body::Car) => crate::car_body::vf128x_at(host, mem, this, entry, args),
+        Kind::Body(Body::Solid) | Kind::Body(Body::Wheel) => {
+            crate::rigid_body::impulse_at(host, mem, this, entry, args)
+        }
+        Kind::Body(Body::Hinged) => crate::entities::sim_f350_at(host, mem, this, entry, args),
+        Kind::Body(Body::Mounted) => crate::rigid_body::mounted_vf128_at(host, mem, this, entry, args),
+        Kind::Body(Body::CarBody) | Kind::World(_) => {
+            host.ran_direct();
+            0
+        }
+    }
+}
+
+/// Slot 0x13c, the inverse mass: a body's (`CSolid::E43Vf13C`); 0.0 for the world's entities
+/// (`CEntity::E43Vf13C`, a pooled zero float).
+pub fn inverse_mass(host: &dyn Host, mem: &Mem, body: u32) -> f64 {
+    host.ran_direct();
+    match kind_of(mem, body) {
+        Kind::Body(_) => f64::from(solid_inverse_mass(mem, body)),
+        Kind::World(_) => 0.0,
     }
 }
 

@@ -2,7 +2,6 @@
 
 use rbr_physics::collision::events::{EventImpulseHost, Impulse};
 use rbr_physics::collision::layout::event_pool::{self as event, PlaneDiffHost};
-use rbr_physics::collision::layout::slots::IMPULSE_SLOT;
 use rbr_physics::collision::layout::solver_hosts::{ContactRowHost, ImpulseHost, SolverHost, WakeHost};
 use rbr_physics::collision::layout::CollisionView;
 use rbr_physics::collision::layout::EventBodyHost;
@@ -37,8 +36,8 @@ impl EventImpulseHost for EmitCalls<'_> {
         impulse.slip.store(&mut self.mem, f.negated_d);
         let (size, slip_speed) = (impulse.size.to_bits(), impulse.slip_speed.to_bits());
         let args = [point, f.negated_c, id, word, materials, size, slip_speed, f.negated_d];
-        let target = layout::vtable_slot(&self.mem, body, IMPULSE_SLOT);
-        self.host.call_at(f.impulse_sp, target, body, &args).eax
+        // Slot 0x128 goes to the kind dispatch, so its targets are never reached by address.
+        crate::entities::dispatch::impulse(self.host, &mut self.mem, body, f.impulse_sp, args)
     }
 }
 
@@ -69,7 +68,8 @@ pub(crate) fn clear_contact_rows_at(host: &dyn Host, mem: &mut Mem, solver: u32)
 
 /// `E38_004FBC20` on the solver, as the binding runs it.
 pub(crate) fn refresh_events_at(host: &dyn Host, mem: &mut Mem, solver: u32) {
-    layout::refresh_events(&mut Callees(host), mem, solver);
+    let mut calls = RefreshCalls { host, mem: mem.clone() };
+    layout::refresh_events(&mut calls, mem, solver);
 }
 
 /// CCollisionSolver::Vf08 (0x4fc0b0): thiscall on the solver; eax is the drain's emptied count, 0. Declines an event
@@ -97,28 +97,35 @@ const E38_CONTACT_ROWS: u32 = 0x4fbd30;
 const E38_APPLY_OFFSETS: u32 = 0x4fb890;
 const E38_SOLVE_EVENT: u32 = 0x4fc1a0;
 
-impl SolverHost for Callees<'_> {
-    fn inverse_mass(&mut self, target: u32, body: u32) -> f64 {
-        self.0.call(target, body, &[]).st0
+/// `E38_004FBC20`'s calls: the inverse mass by kind, the rows, offsets and solve through the host.
+struct RefreshCalls<'a> {
+    host: &'a dyn Host,
+    mem: Mem,
+}
+
+impl SolverHost for RefreshCalls<'_> {
+    fn inverse_mass(&mut self, body: u32) -> f64 {
+        // Slot 0x13c goes to the kind dispatch, so its targets are never reached by address.
+        crate::entities::dispatch::inverse_mass(self.host, &self.mem, body)
     }
 
     fn contact_rows(&mut self, solver: u32, body: u32, event: u32, side: u32) {
-        self.0.call(E38_CONTACT_ROWS, solver, &[body, event, side]);
+        self.host.call(E38_CONTACT_ROWS, solver, &[body, event, side]);
     }
 
     fn apply_offsets(&mut self, row: u32) {
-        self.0.call(E38_APPLY_OFFSETS, row, &[]);
+        self.host.call(E38_APPLY_OFFSETS, row, &[]);
     }
 
     fn solve_event(&mut self, solver: u32, event: u32) {
-        self.0.call(E38_SOLVE_EVENT, solver, &[event]);
+        self.host.call(E38_SOLVE_EVENT, solver, &[event]);
     }
 }
 
 /// E38_004FC590X's calls at the original's stack pointers. `frame` is its esp after the prologue (`push ebp`, the
-/// 16-byte alignment, 0x74 bytes of locals, then `ebx`, `esi`, `edi`): the slot 0x13c and offset-row calls enter just
-/// below it, the contact rows below their three pushed words. `entry` is the pass's entry esp, which places the
-/// nested `M_C1A0` as the original's frame stack did.
+/// 16-byte alignment, 0x74 bytes of locals, then `ebx`, `esi`, `edi`): the offset-row calls enter just below it,
+/// the contact rows below their three pushed words. `entry` is the pass's entry esp, which places the nested
+/// `M_C1A0` as the original's frame stack did.
 struct PenetrationCalls<'a> {
     host: &'a dyn Host,
     mem: Mem,
@@ -127,8 +134,9 @@ struct PenetrationCalls<'a> {
 }
 
 impl SolverHost for PenetrationCalls<'_> {
-    fn inverse_mass(&mut self, target: u32, body: u32) -> f64 {
-        self.host.call_at(self.frame - 4, target, body, &[]).st0
+    fn inverse_mass(&mut self, body: u32) -> f64 {
+        // Slot 0x13c goes to the kind dispatch, so its targets are never reached by address.
+        crate::entities::dispatch::inverse_mass(self.host, &self.mem, body)
     }
 
     fn contact_rows(&mut self, solver: u32, body: u32, event: u32, side: u32) {
@@ -177,8 +185,9 @@ impl WakeHost for DueEventCalls<'_> {
 }
 
 impl SolverHost for DueEventCalls<'_> {
-    fn inverse_mass(&mut self, target: u32, body: u32) -> f64 {
-        Callees(self.host).inverse_mass(target, body)
+    fn inverse_mass(&mut self, body: u32) -> f64 {
+        // Slot 0x13c goes to the kind dispatch, so its targets are never reached by address.
+        crate::entities::dispatch::inverse_mass(self.host, &self.mem, body)
     }
 
     fn contact_rows(&mut self, solver: u32, body: u32, event: u32, side: u32) {

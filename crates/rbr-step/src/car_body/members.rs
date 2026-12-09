@@ -130,12 +130,18 @@ fn collide6000_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, dir: Vec4) 
     collide6000_body(host, mem, esp, car, dir)
 }
 
+/// `CCar::Vf128x` on the car entered at `entry` with its eight words, as the binding runs it: matrix compose,
+/// collision probe and solid impulse dispatch. Eax is 0, as the binding leaves it.
+pub(crate) fn vf128x_at(host: &dyn Host, mem: &mut Mem, car: u32, entry: u32, args: [u32; 8]) -> u32 {
+    let mut calls = Vf128xHost { host, mem: mem.clone(), frame: entry };
+    layout::car_impulse(mem, car, args, &mut calls);
+    0
+}
+
 /// thiscall eight words, `ret 0x20`: matrix compose, collision probe and solid impulse dispatch.
 pub(super) fn vf128x(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let args: [u32; 8] = r.stack[..8].try_into().expect("Vf128x has eight stack words");
-    let mut calls = Vf128xHost { host: ctx.host, mem: ctx.mem.clone(), frame: r.esp };
-    layout::car_impulse(&mut ctx.mem, r.ecx, args, &mut calls);
-    Ok(Return::void(0, 0x20))
+    Ok(Return::void(vf128x_at(ctx.host, &mut ctx.mem, r.ecx, r.esp, args), 0x20))
 }
 
 /// The car's engine sim member.
