@@ -17,11 +17,11 @@ mod step_forward;
 use crate::collision::E37_EDGE_EDGE;
 use crate::rigid_body::{BODY_EVENT_EMIT, E43VF64, E43VF6C, LOOKUP_TWIN, WALKER};
 pub(crate) use detection::detector_vf04;
+pub(crate) use detection::kernel_collect_in;
 use detection::{
     collide_window, e46_l2_vf04, giant_vf04, l1_collision_vf04, l1_pen_vf04, penetration_check, penetration_ctor,
     penetration_vf04, run_collision_detectors, PENETRATION_CTOR,
 };
-pub(crate) use detection::kernel_collect_in;
 use mounted_body::{mounted_pose_update, mounted_set_state, mounted_vf64, mounted_vf6c};
 use passenger_step::{pull_run, spring_run, step_run};
 pub(crate) use slots::dispatch_vf5c;
