@@ -27,8 +27,9 @@ impl Ini {
         self.sections.get(&section.to_uppercase())?.get(&key.to_uppercase()).map(String::as_str)
     }
 
+    /// The value's leading number (`STEER_LOCK=396 (2.2)` is 396, as the game reads it).
     pub fn f64(&self, section: &str, key: &str) -> Option<f64> {
-        self.str(section, key)?.split(',').next()?.trim().parse().ok()
+        self.str(section, key)?.split(',').next()?.split_whitespace().next()?.parse().ok()
     }
 
     /// A comma list of numbers (`0.1, 0.2, 0.3`).

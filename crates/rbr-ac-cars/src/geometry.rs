@@ -346,6 +346,11 @@ pub fn rest_travel(g: &WheelGeometry, setup: &Lsp, damper: &str, load: f64) -> R
 
 /// The two wheels (left, right) of one axle. `rear` puts the axle at `y = 0` (the front at `-wheelbase`).
 pub fn axle_geometry(car: &AcCar, rear: bool, params: &Params) -> Result<[WheelGeometry; 2], String> {
+    let a = if rear { &car.rear } else { &car.front };
+    if a.kind == SuspensionKind::Other {
+        let name = ["front", "rear"][usize::from(rear)];
+        return Err(format!("the {name} axle is a {} suspension, which has no strut equivalent here", a.type_name));
+    }
     let wheel = |side: f64| {
         corner(&ac_rest(car, rear, side, params), side, params)
             .map_err(|e| format!("{} axle: {e}", ["front", "rear"][usize::from(rear)]))

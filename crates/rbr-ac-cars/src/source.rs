@@ -44,13 +44,21 @@ impl CarData {
         Ok(CarData { files, from: "folder" })
     }
 
-    /// `<car>/data.acd`, keyed by the car folder's name as the path spells it, else as it is on disk.
+    /// `<car>/data.acd`, keyed by the car folder's name in lower case (the game's rule: 6 archives of the install,
+    /// `Ford_Fiesta_Rally2` among them, only decrypt under the lower-cased name), else as the path spells it or as it is
+    /// on disk.
     pub fn archive(car: &Path) -> Result<CarData, String> {
         let path = car.join("data.acd");
         let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let name_of = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned());
-        let names: Vec<String> =
-            [name_of(car), car.canonicalize().ok().and_then(|p| name_of(&p))].into_iter().flatten().collect();
+        let mut names: Vec<String> = Vec::new();
+        for name in [name_of(car), car.canonicalize().ok().and_then(|p| name_of(&p))].into_iter().flatten() {
+            for n in [name.to_lowercase(), name] {
+                if !names.contains(&n) {
+                    names.push(n);
+                }
+            }
+        }
         for name in &names {
             let files = acd::decrypt(&bytes, &acd::key_from_name(name)?)?;
             // The right key turns `car.ini` into text with a `[HEADER]` section.
@@ -61,7 +69,7 @@ impl CarData {
                 });
             }
         }
-        Err(format!("{}: does not decrypt with the key of its folder name", path.display()))
+        Err(format!("{}: does not decrypt with the key of its folder name (or its lower-case form): the archive belongs to a differently named folder", path.display()))
     }
 
     pub fn get(&self, name: &str) -> Option<&[u8]> {

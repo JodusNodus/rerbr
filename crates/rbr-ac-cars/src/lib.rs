@@ -6,6 +6,7 @@ pub mod add;
 pub mod car;
 pub mod convert;
 pub mod corpus;
+pub mod gears;
 pub mod geometry;
 pub mod linkage;
 pub mod lsp_patch;

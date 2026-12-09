@@ -3,6 +3,7 @@
 //! diff maps, the hinge geometry, the hinged body parts, brake pressures, the roll bars) stays the donor's. Every
 //! change is listed in the [`Report`], old value and new.
 use crate::car::{AcCar, Drive};
+use crate::gears;
 use crate::geometry::{axle_geometry, from_pack, pose, spring_free_length, steering_gain, Params, WheelGeometry, V3};
 use crate::lsp_patch::Lsp;
 use std::collections::BTreeMap;
@@ -137,6 +138,15 @@ impl Edit {
         self.lsp.set(path, key, value)
     }
 
+    /// `set`, or the key added after `after` when the file has none (the optional keys NGP reads when present).
+    fn set_or_add(&mut self, path: &[&str], key: &str, value: &str, after: &str) -> Result<(), String> {
+        if self.lsp.get(path, key).is_ok() {
+            return self.set(path, key, value);
+        }
+        self.changes.push((self.file.clone(), format!("{}/{key}", path.join("/")), "(none)".into(), value.to_owned()));
+        self.lsp.insert_after(path, after, key, value)
+    }
+
     fn num(&mut self, path: &[&str], key: &str, value: f64) -> Result<(), String> {
         self.set(path, key, &n(value))
     }
@@ -166,10 +176,84 @@ fn nibble(features: f64) -> u32 {
     features as u32 & 0xF
 }
 
+/// The common file's `NumberOfGears` and the shift tables for `gears` gears (`gears::shift_rows` on the baseline's),
+/// scaled by `scale` (the new limiter over the baseline's). Rows 8 and 9 are keys NGP reads when present: added, as a
+/// pair, after the row before. A zero row the baseline has stays as it is.
+fn write_shift_tables(e: &mut Edit, gears: usize, scale: f64) -> Result<(), String> {
+    e.num(&["CAR_ROOT", "Drive"], "NumberOfGears", (gears + 2) as f64)?;
+    let unit = ["CAR_ROOT", "ControlUnit"];
+    let table = |e: &Edit, what: &str| -> Vec<f64> {
+        (0..gears::SHIFT_ROWS).map(|g| e.get_f64(&unit, &format!("Gear{g}{what}")).unwrap_or(0.0)).collect()
+    };
+    let (old_up, old_down) = (table(e, "Upshift"), table(e, "Downshift"));
+    let (up, down) = gears::shift_rows(&old_up, &old_down, gears);
+    for g in 0..gears::SHIFT_ROWS {
+        let (u, d) = ((up[g] * scale).round(), (down[g] * scale).round());
+        if g >= 8 && u == 0.0 && d == 0.0 {
+            continue;
+        }
+        let after = format!("Gear{}Downshift", g.saturating_sub(1));
+        if g >= 8 || u != 0.0 || old_up[g] != 0.0 {
+            e.set_or_add(&unit, &format!("Gear{g}Upshift"), &n(u), &after)?;
+        }
+        if g >= 8 || d != 0.0 || old_down[g] != 0.0 {
+            e.set_or_add(&unit, &format!("Gear{g}Downshift"), &n(d), &format!("Gear{g}Upshift"))?;
+        }
+    }
+    Ok(())
+}
+
+/// `r_<surface>.lsp`: the gear rows (`ratios`: reverse, then the gears), the final drive and the drop gear in the slots of `layout`.
+fn write_gear_rows(e: &mut Edit, ratios: &[f64], final_drive: f64, layout: &gears::Layout) -> Result<(), String> {
+    e.num(&["DriveOptions"], "Gears", layout.rows as f64)?;
+    for (i, ratio) in ratios.iter().copied().enumerate() {
+        // Slot 1 reverse, slot 2 neutral, slots 3.. the gears.
+        let slot = if i == 0 { 1 } else { i + 2 };
+        let (p, g) = teeth(ratio);
+        e.set(&["DriveOptions"], &format!("GearList{slot:02}Pinion"), &p.to_string())?;
+        e.set(&["DriveOptions"], &format!("GearList{slot:02}Gear"), &g.to_string())?;
+    }
+    // The final drive is two rows in series: the final drive's (gear / pinion; 1:1 in some packs, a real ratio in
+    // others) and the drop gear's (pinion / gear, the donor's 53/12 is 4.4), the slots the setup names. The final
+    // drive's row stays, the drop gear makes up the rest; when the gears push both up (`layout.moved`) the final
+    // drive is 1:1 and the drop gear carries all of it.
+    let (fs, ds) = (layout.final_id, layout.drop_id);
+    let row = |e: &mut Edit, slot: u32, key: &str| e.get_f64(&["DriveOptions"], &format!("GearList{slot:02}{key}"));
+    if layout.moved {
+        for (key, v) in [("Pinion", 25), ("Gear", 25)] {
+            e.set(&["DriveOptions"], &format!("GearList{fs:02}{key}"), &v.to_string())?;
+        }
+        for (what, id) in [("FinalDrive", fs), ("DropGear", ds)] {
+            e.num(&["DriveOptions"], &format!("{what}OptionsMin"), id as f64)?;
+            e.num(&["DriveOptions"], &format!("{what}OptionsMax"), id as f64)?;
+        }
+    }
+    let (pf, gf) = (row(e, fs, "Pinion")?, row(e, fs, "Gear")?);
+    if pf <= 0.0 || gf <= 0.0 {
+        return Err(format!("the final drive's slot {fs} is empty"));
+    }
+    let (p, g) = teeth(final_drive / (gf / pf));
+    e.set(&["DriveOptions"], &format!("GearList{ds:02}Pinion"), &g.to_string())?;
+    e.set(&["DriveOptions"], &format!("GearList{ds:02}Gear"), &p.to_string())?;
+    Ok(())
+}
+
+/// `setups/d_<surface>.lsp`: the row each setup gear takes, the final drive's and the drop gear's.
+fn write_gear_ids(e: &mut Edit, layout: &gears::Layout) -> Result<(), String> {
+    let drive = ["Drive"];
+    for (k, id) in layout.ids.iter().enumerate() {
+        let after = format!("GearId{}", k.saturating_sub(1));
+        e.set_or_add(&drive, &format!("GearId{k}"), &id.to_string(), &after)?;
+    }
+    e.num(&drive, "FinalDriveId", layout.final_id as f64)?;
+    e.num(&drive, "DropGearId", layout.drop_id as f64)?;
+    Ok(())
+}
+
 /// Converts `car` onto a copy of the donor pack at `donor`, written to `out`.
 pub fn convert(car: &AcCar, donor: &Path, out: &Path) -> Result<Report, String> {
     let mut pack = Pack::read(donor)?;
-    apply(car, &mut pack)?;
+    apply(car, &mut pack, false)?;
     pack.write(out)?;
     Ok(pack.report)
 }
@@ -182,7 +266,7 @@ pub fn convert_synth(car: &AcCar, corpus: &[crate::corpus::Peer], out: &Path) ->
         "baseline from the median of: {}",
         peers.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ")
     ));
-    apply(car, &mut pack)?;
+    apply(car, &mut pack, true)?;
     pack.write(out)?;
     Ok(pack.report)
 }
@@ -208,16 +292,20 @@ fn brake_pressure(pack: &Pack, surface: &str, front: bool, torque: f64) -> Resul
     Ok(torque / (mu * get(format!("BrakePistonArea_{wheel}_NGP"))? * get(format!("BrakeRadiusEff_{wheel}_NGP"))?))
 }
 
-fn apply(car: &AcCar, pack: &mut Pack) -> Result<(), String> {
+fn apply(car: &AcCar, pack: &mut Pack, gear_count_free: bool) -> Result<(), String> {
     let gears = car.gears.len();
     let (rpm, shape, peak) = torque_table(car);
-    let steer_turns = car.steer_lock_deg / 360.0;
+    let steer_turns = car.steer_lock_deg.map(|d| d / 360.0);
+    if steer_turns.is_none() {
+        pack.report.notes.push("no CONTROLS/STEER_LOCK in car.ini: the baseline's steering lock stays".into());
+    }
     let inv_mass = 1.0 / car.mass;
     let inertia = inverse_inertia(car.mass, car.inertia);
     let cg_y = -(car.wheelbase * car.front_weight);
     let radius = car.tyre_front.radius;
 
-    // The donor's own layout must be the car's: same drive, same gear count.
+    // The donor's own layout must be the car's: same drive, and a donor the same gear count; a baseline's gear rows are
+    // laid out for the car (`gears`).
     let mut donor_wheelbase = 0.0;
     pack.edit("r_tarmac.lsp", |e| {
         let layout = nibble(e.get_f64(&[], "Features_NGP")?);
@@ -232,12 +320,14 @@ fn apply(car: &AcCar, pack: &mut Pack) -> Result<(), String> {
                 car.drive
             ));
         }
-        let donor_gears = e.get_f64(&["DriveOptions"], "Gears")? as usize;
-        if donor_gears != gears + 2 {
-            return Err(format!(
-                "the baseline has {donor_gears} gear slots (reverse, neutral and {} gears), the car {gears} gears",
-                donor_gears - 2
-            ));
+        if !gear_count_free {
+            let donor_gears = e.get_f64(&["DriveOptions"], "Gears")? as usize;
+            if donor_gears != gears + 2 {
+                return Err(format!(
+                    "the donor has {donor_gears} gear slots (reverse, neutral and {} gears), the car {gears} gears",
+                    donor_gears - 2
+                ));
+            }
         }
         Ok(())
     })?;
@@ -276,6 +366,14 @@ fn apply(car: &AcCar, pack: &mut Pack) -> Result<(), String> {
         None
     };
 
+    for (name, ax) in [("front", &car.front), ("rear", &car.rear)] {
+        if ax.spring_rate.is_none() || ax.damp_bump.is_none() || ax.damp_rebound.is_none() {
+            pack.report.notes.push(format!(
+                "{name} {} axle gives no wheel rate or damping the conversion can use (a corner spring on a lever, or a damper table): the baseline's stay",
+                ax.type_name
+            ));
+        }
+    }
     // The suspension from AC's points. An axle the generator refuses (a live axle, a linkage with no strut equivalent)
     // keeps the baseline's, with a note.
     let hub_offset =
@@ -338,9 +436,9 @@ fn apply(car: &AcCar, pack: &mut Pack) -> Result<(), String> {
         }
     }
     // Wheel angle per metre of rack (left wheel) sets the rack's travel per turn: the lock's wheel angle over the gain.
-    let rack_ratio = axles[0].as_ref().map(|[l, _]| {
+    let rack_ratio = axles[0].as_ref().zip(car.steer_ratio).map(|([l, _], ratio)| {
         let gain = steering_gain(l);
-        -gain.signum() * 360.0 / (car.steer_ratio.abs() * gain.abs())
+        -gain.signum() * 360.0 / (ratio.abs() * gain.abs())
     });
     if let Some(r) = rack_ratio {
         pack.report.notes.push(format!("SteeringRackRatio {r:+.4} from the front linkage's steering gain"));
@@ -354,7 +452,9 @@ fn apply(car: &AcCar, pack: &mut Pack) -> Result<(), String> {
         e.num(&["CAR_ROOT"], "InverseMass", inv_mass)?;
         e.set(&["CAR_ROOT"], "vecLocalInverseInertiaDiagonal", &inertia.map(n).join(" "))?;
         e.num(&["CAR_ROOT"], "EffWheelRadius", radius)?;
-        e.num(&["CAR_ROOT"], "MaxSteeringLock", steer_turns)?;
+        if let Some(t) = steer_turns {
+            e.num(&["CAR_ROOT"], "MaxSteeringLock", t)?;
+        }
         if let Some(r) = rack_ratio {
             e.num(&["CAR_ROOT"], "SteeringRackRatio", r)?;
         }
@@ -368,15 +468,7 @@ fn apply(car: &AcCar, pack: &mut Pack) -> Result<(), String> {
         }
         let donor_limit = e.get_f64(&["CAR_ROOT", "ControlUnit"], "RPMLimit")?;
         e.num(&["CAR_ROOT", "ControlUnit"], "RPMLimit", car.limiter)?;
-        for g in 0..7 {
-            for what in ["Upshift", "Downshift"] {
-                let key = format!("Gear{g}{what}");
-                let v = e.get_f64(&["CAR_ROOT", "ControlUnit"], &key)?;
-                if v > 0.0 {
-                    e.num(&["CAR_ROOT", "ControlUnit"], &key, (v * car.limiter / donor_limit).round())?;
-                }
-            }
-        }
+        write_shift_tables(e, gears, car.limiter / donor_limit)?;
         e.num(&["CAR_ROOT", "Drive"], "EngineInertia", car.engine_inertia)?;
         if let Some(p) = handbrake_pressure {
             e.num(&["CAR_ROOT", "Drive"], "MaxHandbrakePressure", p.round())?;
@@ -434,12 +526,29 @@ fn apply(car: &AcCar, pack: &mut Pack) -> Result<(), String> {
                 kept[i].and_then(|_| setup.get(&[WHEELS[i].1], "SteeringRodLength").ok()?.trim().parse().ok())
             })
         };
+        // The baseline's final drive and drop gear slots, the setup's ids; the gears may push them up.
+        let layout = {
+            let setup = pack.lsp(&format!("setups/d_{s}.lsp"))?;
+            let id = |key: &str| setup.get(&["Drive"], key)?.trim().parse::<u32>().map_err(|e| format!("{key}: {e}"));
+            gears::layout(gears, id("FinalDriveId")?, id("DropGearId")?)?
+        };
+        if s == "tarmac" {
+            pack.report.notes.push(format!(
+                "{gears} gears in rows 3 to {}; final drive in slot {}, drop gear in slot {}{}",
+                layout.rows,
+                layout.final_id,
+                layout.drop_id,
+                if layout.moved { " (moved up behind the gears)" } else { "" }
+            ));
+        }
         pack.edit(&format!("r_{s}.lsp"), |e| {
             let [x, _, z] = e.vec3(&["CarOptions"], "vecCenterOfGravity")?;
             e.set(&["CarOptions"], "vecCenterOfGravity", &format!("{} {} {}", n(x), n(cg_y), n(z)))?;
             e.num(&["CarOptions"], "InverseMass", inv_mass)?;
-            e.num(&["CarOptions"], "MaxSteeringLockRangeMax", steer_turns + 0.001)?;
-            e.num(&["CarOptions"], "MaxSteeringLockRangeMin", steer_turns - 0.001)?;
+            if let Some(t) = steer_turns {
+                e.num(&["CarOptions"], "MaxSteeringLockRangeMax", t + 0.001)?;
+                e.num(&["CarOptions"], "MaxSteeringLockRangeMin", t - 0.001)?;
+            }
             for k in 0..20 {
                 let rpm = k as f64 * 500.0;
                 let t = if rpm <= car.limiter { car.wot_torque(rpm) } else { 0.0 };
@@ -471,29 +580,16 @@ fn apply(car: &AcCar, pack: &mut Pack) -> Result<(), String> {
             }
             e.num(&["EngineOptions"], "MaxTorque_NGP", (peak * torque_scale).round())?;
             e.num(&["EngineOptions"], "IdleRPM_NGP", car.idle)?;
-            for (i, ratio) in std::iter::once(car.reverse).chain(car.gears.iter().copied()).enumerate() {
-                // Slot 1 reverse, slot 2 neutral, slots 3.. the gears.
-                let slot = if i == 0 { 1 } else { i + 2 };
-                let (p, g) = teeth(ratio);
-                e.set(&["DriveOptions"], &format!("GearList{slot:02}Pinion"), &p.to_string())?;
-                e.set(&["DriveOptions"], &format!("GearList{slot:02}Gear"), &g.to_string())?;
-            }
-            // The final drive is two slots in series: slot 9 (gear / pinion; 1:1 in some donors, a real ratio in others)
-            // and the drop gear, slot 11 (pinion / gear, the donor's 53/12 is 4.4). Slot 9 stays; the drop gear makes
-            // up the rest.
-            let (p9, g9) =
-                (e.get_f64(&["DriveOptions"], "GearList09Pinion")?, e.get_f64(&["DriveOptions"], "GearList09Gear")?);
-            if p9 <= 0.0 || g9 <= 0.0 {
-                return Err("the donor's final drive slot 9 is empty".into());
-            }
-            let (p, g) = teeth(car.final_drive / (g9 / p9));
-            e.set(&["DriveOptions"], "GearList11Pinion", &g.to_string())?;
-            e.set(&["DriveOptions"], "GearList11Gear", &p.to_string())?;
+            let ratios: Vec<f64> = std::iter::once(car.reverse).chain(car.gears.iter().copied()).collect();
+            write_gear_rows(e, &ratios, car.final_drive, &layout)?;
             Ok(())
         })?;
 
         pack.edit(&format!("setups/d_{s}.lsp"), |e| {
-            e.num(&["Car"], "MaxSteeringLock", steer_turns)?;
+            write_gear_ids(e, &layout)?;
+            if let Some(t) = steer_turns {
+                e.num(&["Car"], "MaxSteeringLock", t)?;
+            }
             // Differentials: an axle's lock under power and coast is `<Axle>DiffThrottle_00` and `Brake_00` (the other
             // knots are 0); the centre diff is an 11-knot map in the throttle and in the brake, which keeps its shape
             // and takes AC's lock as its top. Unverified against handling.
@@ -530,6 +626,10 @@ fn apply(car: &AcCar, pack: &mut Pack) -> Result<(), String> {
             e.num(&["Drive"], "MaxBrakePressureRear", pr.round())?;
             for (i, (_, setup, damper, front)) in WHEELS.into_iter().enumerate() {
                 let ax = if front { &car.front } else { &car.rear };
+                let spring = match ax.spring_rate {
+                    Some(rate) => rate,
+                    None => e.get_f64(&[damper], "SpringStiffness")?,
+                };
                 if let Some(pair) = &axles[usize::from(!front)] {
                     let g = &pair[i % 2];
                     let share = if front { car.front_weight } else { 1.0 - car.front_weight };
@@ -538,11 +638,7 @@ fn apply(car: &AcCar, pack: &mut Pack) -> Result<(), String> {
                         / 2e-4;
                     let force = car.mass * 9.81 * share / 2.0 / -dz;
                     let helper_min = e.get_f64(&[damper], "HelperSpringMinLength")?;
-                    e.num(
-                        &[damper],
-                        "SpringLength",
-                        spring_free_length(force, ax.spring_rate, g.static_travel, helper_min),
-                    )?;
+                    e.num(&[damper], "SpringLength", spring_free_length(force, spring, g.static_travel, helper_min))?;
                     e.set(&[setup], "TopMountSlot", "0")?;
                     e.num(&[setup], "SteeringRodLength", g.steering_rod_length)?;
                     e.num(&[setup], "StrutPlatformHeight", g.strut_platform_height)?;
@@ -553,12 +649,16 @@ fn apply(car: &AcCar, pack: &mut Pack) -> Result<(), String> {
                     let share = if front { car.front_weight } else { 1.0 - car.front_weight };
                     let force = car.mass * 9.81 * share / 2.0 / -dz;
                     let helper_min = e.get_f64(&[damper], "HelperSpringMinLength")?;
-                    e.num(&[damper], "SpringLength", spring_free_length(force, ax.spring_rate, travel, helper_min))?;
+                    e.num(&[damper], "SpringLength", spring_free_length(force, spring, travel, helper_min))?;
                     e.num(&[setup], "WheelAxisInclination", incl)?;
                 }
-                e.num(&[damper], "SpringStiffness", ax.spring_rate)?;
-                e.num(&[damper], "DampingBump", ax.damp_bump)?;
-                e.num(&[damper], "DampingRebound", ax.damp_rebound)?;
+                e.num(&[damper], "SpringStiffness", spring)?;
+                if let Some(d) = ax.damp_bump {
+                    e.num(&[damper], "DampingBump", d)?;
+                }
+                if let Some(d) = ax.damp_rebound {
+                    e.num(&[damper], "DampingRebound", d)?;
+                }
             }
             Ok(())
         })?;
@@ -576,6 +676,103 @@ fn apply(car: &AcCar, pack: &mut Pack) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Text of the three files' gear parts as a pack with `donor_gears` gears holds them (slots 0 to 12; the final drive
+    /// in slot 9 at 25/25, the drop gear's slots 10 to 12; ids as the packs' `1..=rows`).
+    fn synthetic(donor_gears: usize, drop_id: u32) -> [Edit; 3] {
+        let rows = donor_gears + 2;
+        let mut r = String::from("((\"x\"\n DriveOptions\n (\"(null)\"\n  Gears\t\t\t");
+        r += &format!("{rows}\n");
+        for k in 0..13 {
+            let (p, g) = if k == 9 {
+                (25, 25)
+            } else if k >= 10 {
+                (50 + k, 12)
+            } else {
+                (0, 0)
+            };
+            r += &format!("  GearList{k:02}Pinion {p}\n  GearList{k:02}Gear {g}\n  GearList{k:02}TorqueMax 10000.0\n  GearList{k:02}TorqueMin -8000.0\n");
+        }
+        r += "  FinalDriveOptionsMin 9\n  FinalDriveOptionsMax 9\n  DropGearOptionsMin 10\n  DropGearOptionsMax 12\n ))\n";
+        let mut d = String::from("((\"CarSetup\"\n Drive\n (\":-D\"\n");
+        for k in 0..8 {
+            d += &format!("  GearId{k}\t{}\n", k + 1);
+        }
+        d += &format!("  FinalDriveId\t9\n  DropGearId\t{drop_id}\n ))\n");
+        let mut c =
+            String::from("((\"PhysicsEngine\"\n CAR_ROOT\n (\"CAR_ROOT\"\n Drive\n (\"Drive\"\n  NumberOfGears\t");
+        c += &format!("{rows}\n )\n ControlUnit\n (\"ControlUnit\"\n  RPMLimit 7000.0\n");
+        let (up, down) = (
+            [0.0, 0.0, 6980.0, 6870.0, 6670.0, 6520.0, 6400.0, 6300.0],
+            [0.0, 0.0, 0.0, 4400.0, 4700.0, 5110.0, 5420.0, 5500.0],
+        );
+        for g in 0..8 {
+            let (u, d) = (
+                if (2..rows - 1).contains(&g) { up[g] } else { 0.0 },
+                if (3..rows).contains(&g) { down[g] } else { 0.0 },
+            );
+            c += &format!("  Gear{g}Upshift {u:.1}\n  Gear{g}Downshift {d:.1}\n");
+        }
+        c += " ))\n))\n";
+        let edit = |file: &str, t: String| Edit { lsp: Lsp::new(t), file: file.into(), changes: Vec::new() };
+        [edit("r", r), edit("d", d), edit("c", c)]
+    }
+
+    #[test]
+    fn gear_rows_fit_four_to_eight_gears() {
+        for gears in 4..=8usize {
+            let [mut r, mut d, mut c] = synthetic(5, 11);
+            let ratios: Vec<f64> = std::iter::once(-3.3).chain((0..gears).map(|i| 3.6 - 0.4 * i as f64)).collect();
+            let layout = gears::layout(gears, 9, 11).unwrap();
+            write_gear_rows(&mut r, &ratios, 4.1, &layout).unwrap();
+            write_gear_ids(&mut d, &layout).unwrap();
+            write_shift_tables(&mut c, gears, 1.0).unwrap();
+            let get = |e: &Edit, path: &[&str], k: &str| e.get_f64(path, k).unwrap();
+            let o = ["DriveOptions"];
+            assert_eq!(get(&r, &o, "Gears"), (gears + 2) as f64);
+            assert_eq!(get(&c, &["CAR_ROOT", "Drive"], "NumberOfGears"), (gears + 2) as f64);
+            // Each setup row names the slot that holds its ratio, the gears from slot 3, the last one the top gear's.
+            let slot = |e: &Edit, k: usize| get(e, &["Drive"], &format!("GearId{k}")) as usize;
+            let ratio = |slot: usize| {
+                get(&r, &o, &format!("GearList{slot:02}Gear")) / get(&r, &o, &format!("GearList{slot:02}Pinion"))
+            };
+            for i in 0..gears {
+                assert_eq!(slot(&d, i + 2), i + 3, "{gears} gears, gear {}", i + 1);
+                assert!((ratio(i + 3) / ratios[i + 1] - 1.0).abs() < 0.02);
+            }
+            assert_eq!(slot(&d, gears + 1), gears + 2);
+            // The final drive in series with the drop gear is AC's, whichever slots they sit in.
+            let (f, p) = (get(&d, &["Drive"], "FinalDriveId") as usize, get(&d, &["Drive"], "DropGearId") as usize);
+            assert!(f > gears + 2 && p > gears + 2 && f != p, "{gears} gears: final {f}, drop {p}");
+            let total = ratio(f) / ratio(p);
+            assert!((total / 4.1 - 1.0).abs() < 0.02, "{gears} gears: {total}");
+            assert!(
+                get(&r, &o, "FinalDriveOptionsMin") as usize <= f && f <= get(&r, &o, "FinalDriveOptionsMax") as usize
+            );
+            assert!(get(&r, &o, "DropGearOptionsMin") as usize <= p && p <= get(&r, &o, "DropGearOptionsMax") as usize);
+            // The shift tables: the top gear does not shift up, the first not down, none past the top.
+            let unit = ["CAR_ROOT", "ControlUnit"];
+            let (top, key) = (gears + 1, |g: usize, w: &str| format!("Gear{g}{w}"));
+            assert_eq!(c.get_f64(&unit, &key(top, "Upshift")).unwrap_or(0.0), 0.0);
+            assert!(get(&c, &unit, &key(top, "Downshift")) > 0.0 && get(&c, &unit, &key(2, "Upshift")) > 0.0);
+            assert_eq!(c.get_f64(&unit, &key(2, "Downshift")).unwrap_or(0.0), 0.0);
+            assert_eq!(c.get_f64(&unit, &key(top + 1, "Downshift")).unwrap_or(0.0), 0.0);
+        }
+    }
+
+    #[test]
+    fn a_drop_gear_in_slot_ten_is_written_there() {
+        let [mut r, mut d, _] = synthetic(5, 10);
+        let layout = gears::layout(5, 9, 10).unwrap();
+        write_gear_rows(&mut r, &[-3.0, 3.5, 2.5, 1.8, 1.3, 1.0], 4.0, &layout).unwrap();
+        write_gear_ids(&mut d, &layout).unwrap();
+        let o = ["DriveOptions"];
+        let ratio = |s: u32| {
+            r.get_f64(&o, &format!("GearList{s}Pinion")).unwrap() / r.get_f64(&o, &format!("GearList{s}Gear")).unwrap()
+        };
+        assert!((ratio(10) - 4.0).abs() < 0.1, "{}", ratio(10));
+        assert_eq!(d.get_f64(&["Drive"], "DropGearId").unwrap(), 10.0);
+    }
 
     #[test]
     fn teeth_hit_the_ratio() {

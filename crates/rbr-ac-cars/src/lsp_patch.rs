@@ -99,6 +99,22 @@ impl Lsp {
         Ok(())
     }
 
+    /// Adds `key value` on a new line after the line of `after` (same indent and line ending) in the block at `path`.
+    pub fn insert_after(&mut self, path: &[&str], after: &str, key: &str, value: &str) -> Result<(), String> {
+        let (line_start, _, _) = self.find(path, after)?;
+        let line_end = self.text[line_start..].find('\n').map_or(self.text.len(), |i| line_start + i + 1);
+        let line = &self.text[line_start..line_end];
+        let indent = &line[..line.len() - line.trim_start().len()];
+        let eol = if line.ends_with("\r\n") { "\r\n" } else { "\n" };
+        let text = if line.ends_with('\n') {
+            format!("{indent}{key}\t{value}{eol}")
+        } else {
+            format!("{eol}{indent}{key}\t{value}")
+        };
+        self.text.insert_str(line_end, &text);
+        Ok(())
+    }
+
     pub fn has_block(&self, path: &[&str]) -> bool {
         self.scope(path).is_ok()
     }
@@ -119,6 +135,14 @@ mod tests {
         assert_eq!(l.get(&["CAR_WHEEL_LF", "Tyre"], "InverseMass").unwrap(), "7");
         assert_eq!(l.get(&["CAR_WHEEL_RF"], "InverseMass").unwrap(), "0.5");
         assert!(l.text.contains("0.02 ; hub"), "the comment stays: {}", l.text);
+    }
+
+    #[test]
+    fn inserts_after_a_key_with_the_files_line_ending() {
+        let mut l = Lsp::new("((\"A\"\r\n  One\t1\r\n  Two\t2\r\n))\r\n".to_owned());
+        l.insert_after(&["A"], "One", "OneAndAHalf", "1.5").unwrap();
+        assert_eq!(l.text, "((\"A\"\r\n  One\t1\r\n  OneAndAHalf\t1.5\r\n  Two\t2\r\n))\r\n");
+        assert!(l.insert_after(&["A"], "Nope", "X", "1").is_err());
     }
 
     #[test]

@@ -7,6 +7,10 @@ use crate::text::{lut, Ini};
 pub enum SuspensionKind {
     Strut,
     DoubleWishbone,
+    /// `AXLE` (live axle), `ML` (multilink), `COSMIC` (rigid bodies and joints) or any other type: the linkage is not read
+    /// (the arm points are zero), `Axle::type_name` names it. Track, hub mass, camber and toe are read; spring and
+    /// damper where the file gives the wheel's own (see [`axle`]).
+    Other,
 }
 
 /// One axle's suspension, points in AC's car frame (x left, y up, z forward; metres, from the axle's centre line
@@ -14,14 +18,18 @@ pub enum SuspensionKind {
 #[derive(Clone, Debug)]
 pub struct Axle {
     pub kind: SuspensionKind,
+    /// The file's `TYPE` in upper case.
+    pub type_name: String,
     pub track: f64,
     pub hub_mass: f64,
     pub static_camber_deg: f64,
     pub toe_out: f64,
-    pub spring_rate: f64,
+    /// The wheel rate (N/m); `None` where the file has only a corner spring whose lever ratio is not known.
+    pub spring_rate: Option<f64>,
     pub bump_stop_rate: f64,
-    pub damp_bump: f64,
-    pub damp_rebound: f64,
+    /// Slow bump and rebound damping (N s/m); `None` as the spring.
+    pub damp_bump: Option<f64>,
+    pub damp_rebound: Option<f64>,
     pub strut_car: Option<[f64; 3]>,
     pub strut_tyre: Option<[f64; 3]>,
     pub arm_bottom_front: [f64; 3],
@@ -68,8 +76,9 @@ pub struct AcCar {
     pub name: String,
     pub mass: f64,
     pub inertia: [f64; 3],
-    pub steer_lock_deg: f64,
-    pub steer_ratio: f64,
+    /// `None` where `car.ini` has no `[CONTROLS] STEER_LOCK`: the baseline's lock stays.
+    pub steer_lock_deg: Option<f64>,
+    pub steer_ratio: Option<f64>,
     pub wheelbase: f64,
     /// Share of the weight on the front axle.
     pub front_weight: f64,
@@ -103,36 +112,65 @@ fn need<T>(v: Option<T>, what: &str) -> Result<T, String> {
     v.ok_or_else(|| format!("missing {what}"))
 }
 
+/// A `COSMIC` axle's own spring or damper: the first `<AXLE>_COILOVER_0` / `<AXLE>_DAMPER_0` section that acts on the
+/// hub or the live axle (a lever to a wishbone has an unknown ratio), as `(rate, bump, rebound)`.
+fn cosmic_corner(ini: &Ini, s: &str) -> (Option<f64>, Option<f64>, Option<f64>) {
+    let (mut rate, mut bump, mut rebound) = (None, None, None);
+    for part in ["COILOVER_0", "DAMPER_0"] {
+        let section = format!("{s}_{part}");
+        let on_hub = ini
+            .str(&section, "BODY_B")
+            .is_some_and(|b| b.to_uppercase().starts_with("HUB") || b.eq_ignore_ascii_case("AXLE"));
+        if on_hub {
+            rate = rate.or(ini.f64(&section, "RATE"));
+            bump = bump.or(ini.f64(&section, "DAMP_BUMP"));
+            rebound = rebound.or(ini.f64(&section, "DAMP_REBOUND"));
+        }
+    }
+    (rate, bump, rebound)
+}
+
 fn axle(ini: &Ini, s: &str) -> Result<Axle, String> {
     let f = |k: &str| need(ini.f64(s, k), &format!("{s}/{k}"));
     let v = |k: &str| need(ini.vec3(s, k), &format!("{s}/{k}"));
-    let kind = match ini.str(s, "TYPE").map(|t| t.split_whitespace().next().unwrap_or("").to_uppercase()).as_deref() {
+    let type_name = ini.str(s, "TYPE").map(|t| t.split_whitespace().next().unwrap_or("").to_uppercase());
+    let kind = match type_name.as_deref() {
         Some("STRUT") => SuspensionKind::Strut,
         Some("DWB") => SuspensionKind::DoubleWishbone,
-        other => return Err(format!("{s}/TYPE {other:?} is not STRUT or DWB")),
+        Some(_) => SuspensionKind::Other,
+        None => return Err(format!("missing {s}/TYPE")),
     };
     let strut = kind == SuspensionKind::Strut;
-    let dwb = |k: &str| if strut { Ok(None) } else { v(k).map(Some) };
+    let other = kind == SuspensionKind::Other;
+    // The points only the linkage generator reads: zero for a type it does not take.
+    let point = |k: &str| if other { Ok([0.0; 3]) } else { v(k) };
+    let dwb = |k: &str| if strut || other { Ok(None) } else { v(k).map(Some) };
+    let (spring_rate, damp_bump, damp_rebound) = if other && ini.f64(s, "SPRING_RATE").is_none() {
+        cosmic_corner(ini, s)
+    } else {
+        (Some(f("SPRING_RATE")?), Some(f("DAMP_BUMP")?), Some(f("DAMP_REBOUND")?))
+    };
     Ok(Axle {
         kind,
+        type_name: type_name.unwrap_or_default(),
         track: f("TRACK")?,
         hub_mass: f("HUB_MASS")?,
         static_camber_deg: f("STATIC_CAMBER")?,
         toe_out: f("TOE_OUT")?,
-        spring_rate: f("SPRING_RATE")?,
+        spring_rate,
         bump_stop_rate: ini.f64(s, "BUMP_STOP_RATE").unwrap_or(0.0),
-        damp_bump: f("DAMP_BUMP")?,
-        damp_rebound: f("DAMP_REBOUND")?,
+        damp_bump,
+        damp_rebound,
         strut_car: if strut { Some(v("STRUT_CAR")?) } else { None },
         strut_tyre: if strut { Some(v("STRUT_TYRE")?) } else { None },
-        arm_bottom_front: v("WBCAR_BOTTOM_FRONT")?,
-        arm_bottom_rear: v("WBCAR_BOTTOM_REAR")?,
-        arm_bottom_tyre: v("WBTYRE_BOTTOM")?,
+        arm_bottom_front: point("WBCAR_BOTTOM_FRONT")?,
+        arm_bottom_rear: point("WBCAR_BOTTOM_REAR")?,
+        arm_bottom_tyre: point("WBTYRE_BOTTOM")?,
         arm_top_front: dwb("WBCAR_TOP_FRONT")?,
         arm_top_rear: dwb("WBCAR_TOP_REAR")?,
         arm_top_tyre: dwb("WBTYRE_TOP")?,
-        steer_car: v("WBCAR_STEER")?,
-        steer_tyre: v("WBTYRE_STEER")?,
+        steer_car: point("WBCAR_STEER")?,
+        steer_tyre: point("WBTYRE_STEER")?,
     })
 }
 
@@ -211,8 +249,8 @@ impl AcCar {
             name: name.to_owned(),
             mass: need(car.f64("BASIC", "TOTALMASS"), "car.ini BASIC/TOTALMASS")?,
             inertia,
-            steer_lock_deg: need(car.f64("CONTROLS", "STEER_LOCK"), "CONTROLS/STEER_LOCK")?,
-            steer_ratio: need(car.f64("CONTROLS", "STEER_RATIO"), "CONTROLS/STEER_RATIO")?,
+            steer_lock_deg: car.f64("CONTROLS", "STEER_LOCK"),
+            steer_ratio: car.f64("CONTROLS", "STEER_RATIO"),
             wheelbase: need(susp.f64("BASIC", "WHEELBASE"), "WHEELBASE")?,
             front_weight: need(susp.f64("BASIC", "CG_LOCATION"), "CG_LOCATION")?,
             front: axle(&susp, "FRONT")?,

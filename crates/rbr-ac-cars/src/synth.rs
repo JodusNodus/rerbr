@@ -53,20 +53,16 @@ fn power(car: &AcCar) -> f64 {
         .fold(0.0, f64::max)
 }
 
-/// The peers for `car`, nearest first: same drive layout and gear count, else an error naming what exists.
+/// The peers for `car`, nearest first: those with its drive layout and gear count; where none has the count, those of
+/// the layout whose count is nearest (the gear rows are laid out for the car afterwards, `gears`), else an error naming
+/// the layouts' gear counts.
 pub fn nearest<'a>(corpus: &'a [Peer], car: &AcCar, count: usize) -> Result<Vec<&'a Peer>, String> {
     let (drive, slots) = (drive_of(car), car.gears.len() + 2);
-    let mut v: Vec<&Peer> = corpus.iter().filter(|p| p.specs.drive == drive && p.gear_slots == slots).collect();
-    if v.is_empty() {
-        let mut have: Vec<usize> = corpus.iter().filter(|p| p.specs.drive == drive).map(|p| p.gear_slots - 2).collect();
-        have.sort_unstable();
-        have.dedup();
-        return Err(format!(
-            "no installed NGP car with {:?} drive and {} gears (gear counts of that drive: {have:?})",
-            car.drive,
-            car.gears.len()
-        ));
-    }
+    let same_drive: Vec<&Peer> = corpus.iter().filter(|p| p.specs.drive == drive).collect();
+    let Some(gap) = same_drive.iter().map(|p| p.gear_slots.abs_diff(slots)).min() else {
+        return Err(format!("no installed NGP car with {:?} drive", car.drive));
+    };
+    let mut v: Vec<&Peer> = same_drive.into_iter().filter(|p| p.gear_slots.abs_diff(slots) == gap).collect();
     let (lm, lp) = (car.mass.ln(), power(car).max(1.0).ln());
     let dist =
         |p: &Peer| ((p.specs.mass as f64).ln() - lm).powi(2) + ((p.specs.power as f64).max(1.0).ln() - lp).powi(2);
