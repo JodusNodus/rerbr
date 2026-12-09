@@ -322,6 +322,22 @@ impl Runner {
         self.lower_typed();
     }
 
+    /// Runs `CCar::UpdateA720(seed)` on `car` at `sp`, constructing the car's setup and initial frames on the image.
+    pub fn update_a720(&self, sp: u32, car: u32, seed: u32) {
+        self.construct(|| {
+            let _ngp = (self.ngp_base != 0 && self.frames.borrow().is_empty())
+                .then(|| rbr_physics::ngp::layout::address::Scope::new(self.ngp_base));
+            self.run_depth.fetch_add(1, Ordering::Relaxed);
+            let mut mem = self.lend();
+            let regs = Regs { ecx: car, esp: sp, ..Default::default() };
+            self.with_frame(0x4ea720, &regs, || {
+                crate::car_body::update_a720_at(self.host(), &mut mem, sp, car, seed);
+            });
+            self.give_back(mem);
+            self.run_depth.fetch_sub(1, Ordering::Relaxed);
+        });
+    }
+
     /// Runs `build`, a run that constructs the car (the boot's `CCar::UpdateA720`, which writes the pointers and
     /// definitions the lift reads), with each binding that asks for the typed state on a lift of its own, lowered and
     /// dropped when its frame exits; nothing is held after it.
