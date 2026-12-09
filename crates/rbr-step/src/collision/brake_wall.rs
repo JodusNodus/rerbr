@@ -10,7 +10,7 @@ use rbr_physics::mem::Mem;
 use crate::entities::Op;
 use crate::events::Event;
 use crate::rigid_body::solid_word;
-use crate::{Ctx, Decline, Host, Regs, Return};
+use crate::Host;
 
 /// The original's call out of `E34WallVf::Raycast`: the penetration as a typed event.
 struct WallRaycast<'a> {
@@ -114,11 +114,9 @@ pub(crate) fn wall_box_test_at(host: &dyn Host, mem: &mut Mem, wall: u32, entry:
     layout::wall_segment_hit(&mut calls, mem, wall, args)
 }
 
-/// E34WallVf::VfCC (0x4e42f0): thiscall on the wall with two corner matrices, ret 8; eax is 1 when the corners' box
-/// meets the wall's leaves.
-pub(super) fn wall_vf_cc(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, ..] = r.stack;
-    let mut calls = WallCorners { mem: ctx.mem.clone(), host: ctx.host, frame: layout::wall_box_frame(r.esp) };
-    let eax = layout::query_wall_box(&mut calls, &mut ctx.mem, r.ecx, a, b);
-    Ok(Return::void(eax, 8))
+/// `E34WallVf::VfCC` (0x4e42f0) on `wall` entered at `entry` with `(a, b)`: 1 when the corners' box meets the wall's
+/// leaves.
+pub(crate) fn wall_overlaps_at(host: &dyn Host, mem: &mut Mem, wall: u32, entry: u32, a: u32, b: u32) -> u32 {
+    let mut calls = WallCorners { mem: mem.clone(), host, frame: layout::wall_box_frame(entry) };
+    layout::query_wall_box(&mut calls, mem, wall, a, b)
 }

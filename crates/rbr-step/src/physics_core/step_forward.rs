@@ -175,8 +175,9 @@ impl<S: Raw> core_physics::StepHost<S> for PhysicsStepCalls<'_> {
         crate::collision::solve_due_events_at(self.host, &mut self.mem, self.stack.loop_void(), solver);
     }
 
-    fn solver_post(&mut self, target: u32, solver: u32) {
-        self.host.call_at(self.stack.loop_void(), target, solver, &[]);
+    fn solver_post(&mut self, _target: u32, solver: u32) {
+        rbr_physics::collision::layout::expect_solver(&self.mem, solver);
+        crate::collision::drain_events_at(self.host, &mut self.mem, solver);
     }
 
     fn telemetry_after_solve(&mut self, receiver: u32) {

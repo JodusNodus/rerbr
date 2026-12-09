@@ -228,6 +228,95 @@ pub fn box_corners(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, lo: u32, 
     }
 }
 
+/// Slot 0xcc, whether the entity overlaps the box between pair objects `lo` and `hi`: a body's AABB test
+/// (`CBody::VfCC`, reusing `last` corners in the probe kernel), a brake wall's (`E34WallVf::VfCC`), a dummy object's
+/// (`CDummyObject::VfCC`), always for the ground (`CGround::VfCC`) and a mesh (`CEntity::VfCC`).
+pub fn overlaps_box(
+    host: &dyn Host,
+    mem: &mut Mem,
+    this: u32,
+    sp: u32,
+    lo: u32,
+    hi: u32,
+    last: &mut Option<crate::collision::VfCcCorners>,
+) -> u32 {
+    match kind_of(mem, this) {
+        Kind::Body(_) => {
+            crate::collision::body_vf_cc_direct(host, mem, sp, this, lo, hi, last).expect("body overlaps with a frame")
+        }
+        Kind::World(World::Wall) => {
+            let entry = crate::enter(host, sp);
+            crate::collision::wall_overlaps_at(host, mem, this, entry, lo, hi)
+        }
+        Kind::World(World::Dummy) => {
+            let entry = crate::enter(host, sp);
+            crate::entities::dummy_overlaps_at(host, mem, this, entry, lo, hi)
+        }
+        Kind::World(World::Ground) => {
+            host.ran_direct();
+            rbr_physics::entities::ground::present() as u32
+        }
+        Kind::World(World::Mesh) => {
+            host.ran_direct();
+            rbr_physics::entities::layout::overlaps_box()
+        }
+    }
+}
+
+/// Slot 0x13c, the body's inverse mass: `CSolid::E43Vf13C` for solid-derived bodies, 0 for car bodies and world
+/// entities.
+pub fn inverse_mass(host: &dyn Host, mem: &Mem, this: u32) -> f64 {
+    host.ran_direct();
+    match kind_of(mem, this) {
+        Kind::Body(Body::CarBody) | Kind::World(_) => 0.0,
+        Kind::Body(_) => f64::from(rbr_physics::rigid_body::layout::solid_inverse_mass(mem, this)),
+    }
+}
+
+/// Slot 0x138, the six-word dot-product response query on `this`: `CHingedRigidBody::SimE4F0` /
+/// `CMountedRigidBody::Vf138` for hinged and mounted bodies, `CSolid::E43Vf138` for car/solid/wheel, and a no-op
+/// (`ret 0x18`, `0x519e10`) for car bodies and world entities.
+pub fn dot_products(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, args: [u32; 6]) -> u32 {
+    let entry = crate::enter(host, sp);
+    match kind_of(mem, this) {
+        Kind::Body(Body::Hinged) | Kind::Body(Body::Mounted) => {
+            crate::entities::sim_e4f0_at(host, mem, entry, this, args)
+        }
+        Kind::Body(Body::Car) | Kind::Body(Body::Solid) | Kind::Body(Body::Wheel) => {
+            crate::rigid_body::dot_products_at(host, mem, this, args)
+        }
+        Kind::Body(Body::CarBody) | Kind::World(_) => 0,
+    }
+}
+
+/// Slot 0x128, the eight-word impulse application on `this`: `CCar::Vf128x` for the car, `CHingedRigidBody::SimF350`
+/// for hinged bodies, `CMountedRigidBody::Vf128` for mounted bodies (no-op when owned, else `CSolid::E43Vf128`),
+/// `CSolid::E43Vf128` for solids and wheels, and a no-op (`ret 0x20`, `0x519dd0`) for car bodies and world entities.
+pub fn apply_impulse(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, args: [u32; 8]) -> u32 {
+    let entry = crate::enter(host, sp);
+    match kind_of(mem, this) {
+        Kind::Body(Body::Car) => {
+            crate::car_body::car_impulse_at(host, mem, entry, this, args);
+            0
+        }
+        Kind::Body(Body::Hinged) => crate::entities::sim_f350_at(host, mem, entry, this, args),
+        Kind::Body(Body::Mounted) => {
+            let owner = mem.u32(this + 0x3d0);
+            if owner == 0 {
+                crate::rigid_body::solid_impulse_at(host, mem, entry, this, args);
+                0
+            } else {
+                owner
+            }
+        }
+        Kind::Body(Body::Solid) | Kind::Body(Body::Wheel) => {
+            crate::rigid_body::solid_impulse_at(host, mem, entry, this, args);
+            0
+        }
+        Kind::Body(Body::CarBody) | Kind::World(_) => 0,
+    }
+}
+
 /// Slot 0x120, the entity's box: the jump to the entity's slot 0x11c (`CEntity::Vf120`). A brake wall holds
 /// its own function the step has no port of.
 pub fn entity_box(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, lo: u32, hi: u32) -> u32 {

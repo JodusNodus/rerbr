@@ -6,8 +6,8 @@ use rbr_physics::math::vec::Vec4;
 use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::layout::ZERO_VEC4;
 
-use crate::entities::{Op, MAT_COLLIDE_INIT};
-use crate::{Ctx, Decline, Host, Regs, Return};
+use crate::entities::Op;
+use crate::Host;
 
 /// `E33Mat34::CollideInit`'s calls at the original's stack pointers; `s` is the frame base
 /// (`((entry - 4) & !0xf) - 0x860`, as the port's `CollideFrame`), which places each call.
@@ -130,28 +130,13 @@ impl CollideHost for CollideCalls<'_> {
     }
 }
 
-/// E33Mat34::CollideInit (0x51bd30): thiscall on bodyB with `(a, b, c)`, ret 0xc; eax is 1 when a contact was reported.
-pub(super) fn collide_init_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [body, _, sink, ..] = r.stack;
-    let s = ((r.esp - 4) & !0xF) - 0x860;
-    let mut calls = CollideCalls { host: ctx.host, mem: ctx.mem.clone(), s };
-    let eax = layout::collide_init(&mut calls, &mut ctx.mem, r.ecx, body, sink, r.esp);
-    Ok(Return::void(eax, 12))
-}
-
-/// `E33Mat34::CollideInit` on `this` with `(body, 0, sink)` from a caller, its eax. While the runner holds the
-/// state, a Rust call at `sp` (its frame on the image below `sp`, as the call places it; none of the call's words, its
-/// binding not entered); elsewhere the call at `sp`.
+/// `E33Mat34::CollideInit` on `this` with `(body, 0, sink)` from a caller, its eax.
 pub(crate) fn collide_init(host: &dyn Host, sp: u32, this: u32, body: u32, sink: u32) -> u32 {
-    let s = ((sp - 4) & !0xF) - 0x860;
-    let args = [body, 0, sink];
-    if sp != 0 {
-        let eax = host.with_image(&mut |mem| {
-            let mut calls = CollideCalls { host, mem: mem.clone(), s };
-            Some(layout::collide_init(&mut calls, mem, this, body, sink, sp))
-        });
-        host.ran_direct();
-        return eax.expect("the port runs");
-    }
-    host.call_at(sp, MAT_COLLIDE_INIT, this, &args).eax
+    let esp = crate::enter(host, sp);
+    let s = ((esp - 4) & !0xF) - 0x860;
+    host.with_image(&mut |mem| {
+        let mut calls = CollideCalls { host, mem: mem.clone(), s };
+        Some(layout::collide_init(&mut calls, mem, this, body, sink, esp))
+    })
+    .expect("the port runs")
 }

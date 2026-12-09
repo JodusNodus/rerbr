@@ -119,6 +119,10 @@ impl PreOrder for Walk<'_> {
             call_stored(&mut Functor { mem: self.mem.clone(), host: self.host, esp }, functor, child);
             return;
         }
+        let mut mem = self.mem.clone();
+        if crate::physics_core::dispatch_detector_vf04(self.host, &mut mem, sp, target, functor, child) {
+            return;
+        }
         self.host.call_at(sp, target, functor, &[child]);
     }
 

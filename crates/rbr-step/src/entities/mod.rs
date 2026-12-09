@@ -15,19 +15,17 @@ mod matrices;
 mod walks;
 
 pub(crate) use collide_init::collide_init;
-use collide_init::collide_init_run;
 use e90::{e90_seg_ctor_run, e90_seg_dtor_run};
-pub(crate) use entity_slots::{clear_acc, exclusion_test_at, ground_box_test_at};
-use entity_slots::{
-    dummy_vf_cc, e43_vf_d4, entity_vf9c_run, entity_vf_cc, entity_vfa0_run, entity_vfb0_run, ground_vf_cc,
-    old_frame_of_run, vf_ac,
+pub(crate) use entity_slots::{
+    body_pair_response_at, clear_acc, dummy_overlaps_at, exclusion_test_at, ground_box_test_at,
 };
+use entity_slots::{entity_vf9c_run, entity_vfa0_run, entity_vfb0_run, old_frame_of_run, vf_ac};
 use frame::{
     frame_vf04_run, frame_vf08_run, frame_vf0c_run, frame_vf10_run, frame_vf14_run, old_frame_vf04_run,
     old_frame_vf08_run, old_frame_vf0c_run, old_frame_vf10_run,
 };
-use hinge::{sim_e4f0_run, sim_ead0_run, sim_f350_run, sim_f950_run};
-pub(crate) use hinge::{sim_efe0, sim_fd00_at, step_big_at};
+pub(crate) use hinge::{sim_e4f0_at, sim_efe0, sim_f350_at, sim_fd00_at, step_big_at};
+use hinge::{sim_ead0_run, sim_f950_run};
 use matrices::{
     compose_b_run, copy16_walk_run, copy_blocks_run, copy_blocks_three_four_run, fetch_x_run, fetch_y_run, mb560_run,
     pair_combine_run,
@@ -79,22 +77,15 @@ const GRID_WALK: u32 = 0x51b410;
 pub const SIM_F950: u32 = 0x51f950;
 pub const SIM_CF10: u32 = 0x51cf10;
 pub const SIM_EAD0: u32 = 0x51ead0;
-pub const SIM_E4F0: u32 = 0x51e4f0;
-pub const SIM_F350: u32 = 0x51f350;
-pub(crate) const MAT_COLLIDE_INIT: u32 = 0x51bd30;
-
 pub(crate) const ENTITY_VF118: u32 = 0x519ac0;
 
 const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("entities", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 48] = [
+pub static BINDINGS: [Binding; 40] = [
     bind(VF58, "CEntity::E43Vf58", vf58),
     bind(VF5C, "CEntity::E43Vf5C", vf5c),
-    bind(0x6009b0, "CDummyObject::VfCC", dummy_vf_cc),
-    bind(0x519e90, "CEntity::VfCC", entity_vf_cc),
-    bind(0x519ae0, "CEntity::E43VfD4", e43_vf_d4),
     bind(VF64, "CEntity::E43Vf64", vf64),
     bind(INTEGRATE, "CEntity::E43Vf6C", integrate_run),
     bind(VF20, "CEntity::E43Vf20", vf20),
@@ -128,14 +119,8 @@ pub static BINDINGS: [Binding; 48] = [
     bind(COPY16_WALK, "E33Mat34::M51B4C0 (ours)", copy16_walk_run),
     bind(SIM_F950, "CHingedRigidBody::M51F950 (ours)", sim_f950_run),
     bind(SIM_EAD0, "CHingedRigidBody::SimEAD0", sim_ead0_run),
-    bind(SIM_E4F0, "CHingedRigidBody::SimE4F0", sim_e4f0_run),
-    // The mounted body's slot 0x138: the same asm as SimE4F0's.
-    bind(0x521a50, "CMountedRigidBody::Vf138", sim_e4f0_run),
-    bind(SIM_F350, "CHingedRigidBody::SimF350", sim_f350_run),
     bind(VF48, "CEntity::E43Vf48", vf48),
     bind(OLD_FRAME_OF, "E43PairWalk::MFc10", old_frame_of_run),
-    bind(MAT_COLLIDE_INIT, "E33Mat34::CollideInit", collide_init_run),
-    bind(0x51bc70, "CGround::VfCC", ground_vf_cc),
     bind(0x51a740, "CEntity::E43VfAC", vf_ac),
     bind(0x600ff0, "E90Seg::E90Seg", e90_seg_ctor_run),
     bind(0x601030, "E90Seg::~E90Seg", e90_seg_dtor_run),

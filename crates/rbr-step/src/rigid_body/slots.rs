@@ -30,17 +30,10 @@ pub(super) fn vf85(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(u32::from(layout::def_flag(&ctx.mem, r.ecx)), 0))
 }
 
-/// thiscall `()`: the inverse-mass accessor through the body's definition, returned in st0.
-pub(super) fn inverse_mass(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::float(f64::from(layout::solid_inverse_mass(&ctx.mem, r.ecx)), 0))
-}
-
-/// thiscall `(a, b, c, dp, e*, f*)`, `ret 0x18`: `CSolid::E43Vf138`, the two dot products (`rbr_physics::rigid_body::dot`).
-/// Its eax is `e`: the last load before the pops is `mov eax, [esp+0x20]` (0x52b9d0), the fifth stack word.
-pub(crate) fn e43vf138(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, c, dp, e, f, ..] = r.stack;
-    on_solids(ctx, |s| layout::response_combine_at(s, r.ecx, [a, b, c, dp, e, f]));
-    Ok(Return::void(e, 0x18))
+/// `CSolid::E43Vf138` (0x52b990) on `this` with `(a, b, c, dp, e*, f*)`: the two dot products. Returns `e`.
+pub(crate) fn dot_products_at(host: &dyn Host, mem: &mut Mem, this: u32, args: [u32; 6]) -> u32 {
+    with_solids(host, mem, |s| layout::response_combine_at(s, this, args));
+    args[4]
 }
 
 /// The original callees of `E43Vf128`, through the host, at the original's stack: the two transforms (`S30`, the body's
@@ -94,23 +87,21 @@ impl layout::ImpulseTailCalls<SolidView<'_>> for ImpulseCalls<'_> {
     }
 }
 
-/// thiscall `(point*, impulse*, c, d, e*, f, g, h)`, `ret 0x20`: `CSolid::E43Vf128`, the impulse at the point, then the
-/// hook and the ring tail (`layout::impulse_tail`). The transforms read the body's pose, which the impulse does not
-/// change; the body is stored on the solids' store before the tail's calls.
-pub(crate) fn impulse_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let args: [u32; 8] = r.stack[..8].try_into().expect("E43Vf128 has eight stack words");
+/// `CSolid::E43Vf128` (0x52a0e0) on `this` entered at `sp` with eight words: the impulse at the point, then the hook
+/// and the ring tail (`layout::impulse_tail`).
+pub(crate) fn solid_impulse_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32, args: [u32; 8]) {
+    let esp = crate::enter(host, sp);
+    let host_frame = crate::car_body::Frame::new(host, esp);
     let [point, impulse, ..] = args;
-    let def = Def::load(&ctx.mem, ctx.mem.u32(r.ecx + 0x34));
-    let (mut body, point, impulse) = on_solids(ctx, |s| (s.body(r.ecx), s.row(point), s.row(impulse)));
-    let mut calls =
-        ImpulseCalls { mem: ctx.mem.clone(), host: ctx.host, body: r.ecx, frame: aligned_frame(r.esp) - 0x80 };
+    let def = Def::load(mem, mem.u32(this + 0x34));
+    let (mut body, point, impulse) = with_solids(&host_frame, mem, |s| (s.body(this), s.row(point), s.row(impulse)));
+    let mut calls = ImpulseCalls { mem: mem.clone(), host: &host_frame, body: this, frame: aligned_frame(esp) - 0x80 };
     impulse::impulse(&mut body, &def, point, impulse, &mut calls);
     let frame = calls.frame;
-    on_solids(ctx, |s| {
-        s.store_body(r.ecx, &body);
-        layout::impulse_tail(s, r.ecx, args, frame, &mut calls)
+    with_solids(&host_frame, mem, |s| {
+        s.store_body(this, &body);
+        layout::impulse_tail(s, this, args, frame, &mut calls)
     });
-    Ok(Return::void(0, 0x20))
 }
 
 /// thiscall `(rows, count)`: subtract the current position, then transform the rows by the current matrix.
