@@ -16,6 +16,7 @@ mod kind;
 mod materials;
 mod passage;
 mod store_mem;
+mod table;
 mod walk_nodes;
 
 pub use crate::entities::dummy::{dummy_box, dummy_span_test, DummyCalls};
@@ -60,6 +61,7 @@ pub use materials::{build_material_table, fill_ones, sample_indexed, store_mater
 pub(crate) use materials::{SLOT_SIZE, TABLE_COUNT, TABLE_SELF};
 pub use passage::{frame_slot, passage};
 pub use store_mem::clear_solid_accumulators;
+pub use table::{Entities, EntityId};
 pub use walk_nodes::{
     copy_grid, copy_vec4, node_of, old_frame_of, vtable_target, GRID_FIRST_BOXES, GRID_SECOND_BOXES, GRID_STRIDE,
 };

@@ -14,7 +14,7 @@ use rbr_physics::entities::walk::{self, Node, Walk as PairOps, Walker};
 use rbr_physics::mem::Mem;
 
 use super::frame::{frame_hook_at, FrameOwner};
-use crate::rigid_body::held_solids;
+use crate::rigid_body::held_entities;
 use crate::{Ctx, Decline, Host, Regs, Return};
 use rbr_physics::rigid_body::layout::SolidWords;
 
@@ -72,11 +72,11 @@ impl Children for Walk<'_> {
     fn first_child(&self, node: u32) -> u32 {
         // The child lists are held in typed storage during a step (and during the boot's on-demand lift); a new
         // entity made after the lift is not held yet and reads from the image.
-        self.host.typed().lists.first_child(node).unwrap_or_else(|| self.mem.u32(node + 0x48))
+        self.host.typed().entities.first_child(node).unwrap_or_else(|| self.mem.u32(node + 0x48))
     }
 
     fn next_sibling(&self, child: u32) -> u32 {
-        self.host.typed().lists.next_sibling(child).unwrap_or_else(|| self.mem.u32(child + 0x10))
+        self.host.typed().entities.next_sibling(child).unwrap_or_else(|| self.mem.u32(child + 0x10))
     }
 
     fn gated(&mut self, child: u32) -> bool {
@@ -305,16 +305,16 @@ impl PairOps for PairWalk<'_> {
     }
 }
 
-/// `layout::copy_vec4` on the solids' store: `from` is a solid's vector at times (`MB560` on the car's position).
+/// `layout::copy_vec4` on the entities' store: `from` is a solid's vector at times (`MB560` on the car's position).
 pub(super) fn copy_vec4(host: &dyn Host, mem: &mut Mem, to: u32, from: u32) {
-    let solids = held_solids(host);
-    if !solids.reaches(from, 16) && !solids.reaches(to, 16) {
+    let entities = held_entities(host);
+    if !entities.reaches(from, 16) && !entities.reaches(to, 16) {
         return layout::copy_vec4(mem, to, from);
     }
-    if solids.read(from).is_some() || solids.read(to).is_some() {
+    if entities.read(from).is_some() || entities.read(to).is_some() {
         host.ran_direct(); // as `not_kept_on_held`
     }
-    let mut store = solids.view(mem);
+    let mut store = rbr_physics::rigid_body::layout::SolidView::new(mem, &entities);
     if to.abs_diff(from) >= 16 {
         let words = store.words::<4>(from);
         store.set_words4(to, words);

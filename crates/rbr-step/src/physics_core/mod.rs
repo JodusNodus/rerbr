@@ -37,7 +37,7 @@ const TEMPS: u32 = 0x100;
 pub(crate) fn on_core<T>(ctx: &mut crate::Ctx, run: impl FnOnce(&mut CoreView) -> T) -> T {
     let host = ctx.host;
     let t = host.typed();
-    run(&mut CoreView::new(&mut ctx.mem, Some(&t.core)).with_solids(Some(&t.solids)).with_lists(Some(&t.lists)))
+    run(&mut CoreView::new(&mut ctx.mem, Some(&t.core)).with_entities(Some(&t.entities)))
 }
 
 /// The core's field `slot` of the object at `base` as a step leaves it at this point: the typed storage's while the

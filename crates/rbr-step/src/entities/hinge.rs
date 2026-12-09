@@ -556,7 +556,7 @@ impl layout::DetachCalls for DetachHost<'_> {
         self.host.ran_direct();
         let t = self.host.typed();
         let mut store =
-            rbr_physics::physics_core::layout::CoreView::new(&mut self.mem, None).with_lists(Some(&t.lists));
+            rbr_physics::physics_core::layout::CoreView::new(&mut self.mem, None).with_entities(Some(&t.entities));
         crate::physics_core::register_entity_at(self.host, &mut store, state, body);
     }
 

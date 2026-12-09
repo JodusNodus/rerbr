@@ -6,9 +6,9 @@ use rbr_physics::entities::store::EntityStore;
 use rbr_physics::mem::Mem;
 
 use super::{ENTITY_VF9C, ENTITY_VFA0, ENTITY_VFB0, FRAME_VF04, FRAME_VF08, FRAME_VF0C, FRAME_VF10, FRAME_VF14};
-use crate::rigid_body::{held_solids, E43VFAC, E43VFB0};
+use crate::rigid_body::{held_entities, E43VFAC, E43VFB0};
 use crate::{Ctx, Decline, Host, Regs, Return};
-use rbr_physics::rigid_body::layout::Solids;
+use rbr_physics::entities::layout::Entities;
 use rbr_physics::rigid_body::store::RigidStore;
 
 /// The call depth of a frame hook's owner slot: the original pushes its arguments after the saved esi.
@@ -30,9 +30,15 @@ impl Owner for FrameOwner<'_> {
         // host, on the solids' store (the owner's matrix and position, and rows that may be a solid's).
         use rbr_physics::rigid_body::layout as solid;
         if matches!(target, SOLID_SCALE_ADD_ROWS | E43VFAC | E43VFB0) && sp != 0 {
-            let solids = held_solids(self.host);
-            not_kept_on_held(self.host, &solids, owner + solid::POSITION, (0..b).map(|k| a + 16 * k));
-            return solid_rows_in_place(&mut solids.view(self.mem), target, owner, a, b);
+            let entities = held_entities(self.host);
+            not_kept_on_held(self.host, &entities, owner + solid::POSITION, (0..b).map(|k| a + 16 * k));
+            return solid_rows_in_place(
+                &mut rbr_physics::rigid_body::layout::SolidView::new(self.mem, &entities),
+                target,
+                owner,
+                a,
+                b,
+            );
         }
         // `CEntity::E43Vf9C`, `E43VfA0` and `E43VfB0`, which return `a` (`entity_echo`), likewise.
         if matches!(target, ENTITY_VF9C | ENTITY_VFA0 | ENTITY_VFB0) && sp != 0 {
@@ -74,8 +80,8 @@ fn solid_rows_in_place<S: RigidStore>(store: &mut S, target: u32, owner: u32, a:
 /// Counts a run in place that reads or writes a held solid's words (at `first` or one of `rest`) as a run through the
 /// host ([`Host::ran_direct`]), so the call memo, which sees only the image, keeps no call around it
 /// (`crate::call_memo`).
-fn not_kept_on_held(host: &dyn Host, solids: &Solids, first: u32, rest: impl IntoIterator<Item = u32>) {
-    if solids.read(first).is_some() || rest.into_iter().any(|at| solids.read(at).is_some()) {
+fn not_kept_on_held(host: &dyn Host, entities: &Entities, first: u32, rest: impl IntoIterator<Item = u32>) {
+    if entities.read(first).is_some() || rest.into_iter().any(|at| entities.read(at).is_some()) {
         host.ran_direct();
     }
 }
