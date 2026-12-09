@@ -233,6 +233,16 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
   `+0x14c` through slot 97; drive2/5 step 19210); the respawn pose's basis keeps its stale lane 3 as a parameter
   (`b_w`). No drive reaches the snapshot (its flag is never set) or the motion probe's vote: read only. Still by
   address: the damage hit's calls (`DamageHitCalls`: its emit takes stack words and a heap block alike).
+- Virtual slots by kind: `entities::layout::kind_of` gives an entity's kind from its vtable word (`Body`: car, solid,
+  car body, hinged, mounted, wheel; `World`: ground, brake wall, dummy, mesh, open and water alike), and
+  `rbr-step/src/entities/dispatch.rs` answers a slot with a `match` on it in place of a call by address: 0x80 takes
+  part, 0x88 is wall, 0x8c end step, 0x10c has grid, 0x110 grid active, 0x114 contact check, 0x118 grid. Which class
+  holds what is from the vtables: the recorded drives miss receivers the old fast paths took without a call (wheels,
+  the car body's grid), the car's 0x8c from the retire check and the school's water meshes. An unknown vtable
+  panics. The ports ask by name, not by slot or target (`WakeHost` for the solver's wake tests, `ListTest` for
+  `RegWall`), so these slots' fifteen bindings are deleted. Still by address: 0x13c inverse mass and 0x11c/0x120
+  (the world's entities hold functions never read), the constants at 0x128/0x138 (bodies hold real functions), the
+  contact response slots (0xd0 to 0xf4, 0x140), 0x48, 0x4 and 0x40, whose receivers still stage frames.
 - Typed allocations go through the stand-in allocator (`runner/heap.rs`: placement and log).
 
 ### Typed storage
@@ -251,14 +261,14 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
   word while stale. Per-step and per-frame readers (`layout::{car_state, accumulate_tyre_terms, drive_gear}`, live
   `poll`, the wheel force, the picture's strut pointers) read `Runner::with_held` or `Runner::unheld_image` and do not
   lower; live lowers once per answer (picture, dash, sound stay on `image()`).
-- Readers outside the physics go through `rbr_step::read` (`rbr-step/src/read.rs`): functions on `&Runner` that
-  return plain values (the car's state, gear, engine and gearbox figures, tyre terms and temperatures, force
-  feedback inputs, dampers, the picture's HUD, damage and sound records); `rbr-standalone`'s autopilot, rally,
-  force feedback and most of the picture take those and hold no offsets. Inside `read` a value is the held typed
-  state's where a reader had it so before, else the lowered image's through the subsystems' `layout` readers (the
-  engine's figures: `engine_driveline::layout::engine_figures`). Still on the image in `rbr-standalone` (124 reads):
-  the picture's scenery, doors, detached parts, particle events and dash, the telemetry packet, the input poll,
-  `handles.rs`, the headless compare, the boot and `tyre_probe.rs`.
+- Readers outside the physics go through `rbr_step::read` (`rbr-step/src/read/`, a file per area): functions on
+  `&Runner` that return plain values (the car's state, gear, engine and gearbox figures, tyre terms and
+  temperatures, force feedback inputs, dampers, the picture's records, the dash, telemetry, poll, steer and trace
+  inputs); `rbr-standalone`'s live play, autopilot, rally, force feedback, telemetry and traces take those and hold
+  no offsets. Inside `read` a value is the held typed state's where a reader had it so before, else the lowered
+  image's through the subsystems' `layout` readers. Checked by equal picture records, telemetry, steer and event
+  files against the build before on two recorded drives. Still on the image in `rbr-standalone` (67 reads): the
+  boot, `handles.rs` (the boot's exe tables), `tyre_probe.rs`, the headless image compare and tests.
 - The boot's `CCar::UpdateA720` builds what the lift reads (fade pairs, setups, frames), so it runs under
   `Runner::construct`: each binding frame that asks lifts the typed state and lowers it on the frame's exit
   (`lift_on_demand`, `release_scoped`).

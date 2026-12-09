@@ -46,11 +46,6 @@ pub(super) fn raycast_entry(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> 
     Ok(Return::void(eax, 8))
 }
 
-/// CBrakeWall::Vf110 (0x4e3860): thiscall on the wall; eax is 1.
-pub(super) fn brake_wall_is_active(_ctx: &mut Ctx, _r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(wall::is_active(), 0))
-}
-
 /// The calls of `E34WallVf::VfCC`, holding its frame: each at the original's stack pointer, the corner it fetches and
 /// the box it queries in the frame's slots.
 struct WallCorners<'a> {

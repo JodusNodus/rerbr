@@ -11,7 +11,7 @@ use rbr_physics::physics_core::layout::{self, mounted};
 use super::passenger_step::SLOT_24;
 use super::{E37_EDGE_EDGE, EMPTY_HOOK, LOOKUP_TWIN, TEMPS, WALKER};
 use crate::entities::Op;
-use crate::rigid_body::{on_solids, solid_word};
+use crate::rigid_body::solid_word;
 use crate::{Ctx, Decline, Host, Regs, Return};
 
 /// thiscall `()`: `CSolid::E43Vf5C`: `CEntity::E43Vf5C` on the solid, then its slot 24.
@@ -25,21 +25,6 @@ pub(crate) fn dispatch_vf5c(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> 
     );
     let slot = ctx.mem.u32(ctx.mem.u32(r.ecx) + SLOT_24);
     Ok(Return::void(ctx.host.call(slot, r.ecx, &[]).eax, 0))
-}
-
-/// thiscall `()`: `CSolid::E43Vf80`, the word at `+0x1dc` (on the solids' store).
-pub(super) fn vf80(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(on_solids(ctx, |s| layout::takes_part_word(s, r.ecx)), 0))
-}
-
-/// thiscall `()`: `CSolid::E43Vf8C` (slot 35, `S8C`), the word at `+0x1ec` (on the solids' store).
-pub(super) fn vf8c(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(on_solids(ctx, |s| layout::end_step_word(s, r.ecx)), 0))
-}
-
-/// thiscall `()`: `CEntity::E43Vf88` (slot 34), 0.
-pub(super) fn entity_vf88(_: &mut Ctx, _: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(0, 0))
 }
 
 /// thiscall `()`: `CEntity::Vf00`, the name pointer at +0x3c or the class-name fallback.
@@ -85,14 +70,19 @@ pub(super) fn unlink_a(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(layout::unlink_with_eax(&mut ctx.mem, r.ecx, r.eax), 0))
 }
 
-/// thiscall `(object)` on the state: `CPhysics::CState::RegWall` (`layout::register_entity`). The object's slots are entered
-/// 12 bytes below the entry, as the original's.
+/// thiscall `(object)` on the state: `CPhysics::CState::RegWall` (`layout::register_entity`); the object answers by
+/// its kind.
 pub(super) fn reg_wall(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let object = r.stack[0];
     let host = ctx.host;
-    let eax = layout::register_entity(&mut ctx.mem, r.ecx, object, |mem, slot| {
-        let target = mem.u32(mem.u32(object) + slot);
-        host.call_at(r.esp - 0xc, target, object, &[]).eax != 0
+    let eax = layout::register_entity(&mut ctx.mem, r.ecx, object, |mem, asks| {
+        use crate::entities::dispatch;
+        let answer = match asks {
+            layout::ListTest::EndStep => dispatch::end_step(host, mem, object),
+            layout::ListTest::TakesPart => dispatch::takes_part(host, mem, object),
+            layout::ListTest::Wall => dispatch::is_wall(host, mem, object),
+        };
+        answer != 0
     });
     Ok(Return::void(eax, 4))
 }

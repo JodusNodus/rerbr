@@ -26,11 +26,7 @@ use std::io::{BufWriter, Write};
 use std::path::Path;
 
 use rbr_gameplay::control::CarControl;
-use rbr_physics::car_body::layout::wheel_list_at;
-use rbr_physics::car_body::store::CarStore;
-use rbr_physics::tyre::layout::frame_of;
-use rbr_physics::wheel::layout::{surface_classes, SteerTorque, ON_GROUND, TYRE_SCRATCH};
-use rbr_step::runner::CAR_PTR;
+use rbr_physics::wheel::layout::SteerTorque;
 
 use crate::steer_parts::{parts, steps};
 use crate::surface_ffb::Texture;
@@ -67,24 +63,23 @@ impl SteerLog {
         torques: &[SteerTorque],
         controls: &[Option<CarControl>],
     ) -> Result<(), String> {
-        self.rows(runner, pre, torques, controls).map_err(|e| format!("{}: {e}", self.path))
+        let state = rbr_step::read::steer_state(runner);
+        self.rows(runner, &state, pre, torques, controls).map_err(|e| format!("{}: {e}", self.path))
     }
 
     fn rows(
         &mut self,
         runner: &rbr_step::runner::Runner,
+        state: &rbr_step::read::SteerState,
         pre: u32,
         torques: &[SteerTorque],
         controls: &[Option<CarControl>],
     ) -> std::io::Result<()> {
-        // Temporary: image for the remainingReads (to move to `read`); the signature no longer takes `&Mem`.
-        let mem = runner.image();
-        let car = mem.u32(CAR_PTR);
         let steps = steps(torques);
         let Some(first) = steps.first() else { return Ok(()) };
         let out = &mut self.file;
         if self.wheels.is_none() {
-            writeln!(out, "# rack_ratio={} sensitivity={}", mem.steering_rack_ratio(car), mem.max_ff_torque(car))?;
+            writeln!(out, "# rack_ratio={} sensitivity={}", state.rack_ratio, state.sensitivity)?;
             write!(out, "pre,sub,speed,throttle,brake,handbrake,steering,sum,tyres,levers,yaw,forward,texture")?;
             for k in 0..4 {
                 write!(out, ",t{k}_alpha,t{k}_fy,t{k}_fz,t{k}_slide,t{k}_fx,t{k}_kappa,t{k}_phase,t{k}_trail")?;
@@ -99,7 +94,7 @@ impl SteerLog {
         }
         let wheels = self.wheels.get_or_insert_with(|| first.iter().map(|t| t.wheel).collect());
         self.texture.fold(runner, torques, self.dt);
-        let speed = mem.speed(car);
+        let speed = state.speed;
         for (sub, step) in steps.iter().enumerate() {
             write!(out, "{pre},{sub},{speed}")?;
             match controls.get(sub).copied().flatten() {
@@ -109,24 +104,22 @@ impl SteerLog {
             if sub + 1 == steps.len() {
                 let tyres = crate::tyre_ffb::torque(runner, crate::tyre_ffb::SUGGESTED_TRAIL);
                 let levers = crate::tyre_ffb::geometry_torque(runner, step);
-                let yaw = mem.angular_velocity(car).z;
-                let (sum, forward) = (mem.steer_torque_sum(car).value, mem.forward_speed(car));
+                let yaw = state.yaw;
+                let (sum, forward) = (state.sum, state.forward);
                 write!(out, ",{sum},{tyres},{levers},{yaw},{forward},{}", self.texture.torque())?;
                 for k in 0..4 {
-                    let wheel = mem.u32(wheel_list_at(car, k));
-                    if mem.u32(wheel + ON_GROUND) == 0 {
+                    let Some(wheel) = state.wheels[k].as_ref() else {
                         write!(out, "{}", ",".repeat(11))?;
                         continue;
-                    }
-                    let s = frame_of(mem, wheel + TYRE_SCRATCH).scratch;
+                    };
+                    let s = &wheel.scratch;
                     let [lat, long, _] = s.contact_velocity;
                     let alpha = lat.atan2(long.abs()).to_degrees();
                     write!(out, ",{alpha:.3},{:.1},{:.1},{:.3}", s.lateral_force, s.normal_force, s.sliding_weight)?;
                     let kappa = s.long_slip_velocity / long.abs().max(1.0);
                     let trail = s.pneumatic_trail;
                     write!(out, ",{:.1},{kappa:.4},{:.3},{trail:.5}", s.longitudinal_force, s.slip_phase)?;
-                    let (classes, blend) = surface_classes(mem, wheel + TYRE_SCRATCH);
-                    let class = classes[usize::from(blend > 0.5)];
+                    let class = wheel.classes[usize::from(wheel.blend > 0.5)];
                     write!(out, ",{class},{:.3},{:.4}", s.static_friction, s.soil_thickness)?;
                 }
             } else {

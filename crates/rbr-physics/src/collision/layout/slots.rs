@@ -13,9 +13,5 @@ pub const DOT_PRODUCTS_SLOT: u32 = 0x138;
 pub const INVERSE_MASS_SLOT: u32 = 0x13c;
 /// Slot 0x140: the velocity of the body at a point.
 pub const POINT_VELOCITY_SLOT: u32 = 0x140;
-/// Slots 0x80 (`CSolid::E43Vf80`, the active word) and 0x8c (`CSolid::E43Vf8C`, the very-soft word), the solver's two
-/// tests before it wakes a body (`rigid_body::layout::rest`).
-pub const ACTIVE_SLOT: u32 = 0x80;
-pub const VERY_SOFT_SLOT: u32 = 0x8c;
 /// Slot 0x90 (`E47Solid::Vf36x`): the body's wake.
 pub const WAKE_SLOT: u32 = 0x90;

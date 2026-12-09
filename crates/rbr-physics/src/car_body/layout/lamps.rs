@@ -1,0 +1,37 @@
+//! The lamp event (`LIGHTS` in `PEV1`): the light system's state and flag block
+//! words the packet carries, in the image's units.
+
+use crate::mem::Mem;
+
+use super::offsets::light_system_at;
+
+/// The state's switch words (each kind's switch at +0x2c + 0x10 * kind).
+const STATE_SWITCH_AT: u32 = 0x2c;
+const STATE_STRIDE: u32 = 0x10;
+/// The block's lamp words (kind `k` at +0x1c + 0x20 * k) and master word.
+const BLOCK_LAMPS_AT: u32 = 0x1c;
+const BLOCK_STRIDE: u32 = 0x20;
+const BLOCK_MASTER_AT: u32 = 0xdc;
+
+/// The lamp words, as the image holds them, or `None` before the car has
+/// lamps (`try_read`, as the live packet did).
+pub fn lamp_words(mem: &Mem, car: u32) -> Option<[u32; 13]> {
+    let system = light_system_at(car);
+    let (state, block) = (mem.u32(system + 8), mem.u32(system + 0x14));
+    if state == 0 || block == 0 {
+        return None;
+    }
+    let word = |at: u32| mem.try_read(at, 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()));
+    let mut words = [0u32; 13];
+    for k in 0..6 {
+        words[k] = word(state + STATE_SWITCH_AT + STATE_STRIDE * k as u32)?;
+        let group = block + BLOCK_LAMPS_AT + BLOCK_STRIDE * k as u32;
+        for lamp in 0..4 {
+            let works = word(group + 8 * lamp)? != 0;
+            let glass = word(group + 8 * lamp + 4)? != 0;
+            words[7 + k] |= u32::from(works) << lamp | u32::from(glass) << (8 + lamp);
+        }
+    }
+    words[6] = word(block + BLOCK_MASTER_AT)?;
+    Some(words)
+}

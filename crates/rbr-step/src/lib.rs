@@ -476,15 +476,15 @@ pub(crate) mod tests {
             *counts.entry(binding.subsystem).or_insert(0) += 1;
         }
         let expected = [
-            ("car_body", 90),
-            ("collision", 62),
+            ("car_body", 89),
+            ("collision", 57),
             ("engine_driveline", 31),
-            ("entities", 89),
+            ("entities", 83),
             ("game_log", 1),
             ("graph", 2),
             ("ngp", 21),
             ("ntweak", 4),
-            ("physics_core", 36),
+            ("physics_core", 33),
             ("rigid-body", 46),
             ("spring_damper", 3),
             ("timekeeper", 1),

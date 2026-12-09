@@ -4,6 +4,7 @@
 //! of the typed state (`typed.rs`) and the block loads and stores (`kernels.rs`) are the only code that knows them;
 //! the physics works on the typed values.
 
+pub mod built;
 mod construct;
 pub mod entries;
 mod frame;
@@ -15,6 +16,7 @@ mod scratch_ctor;
 mod typed;
 
 pub use crate::tyre::slip::ContactAxes;
+pub use built::{inner_air_temperature, is_built};
 pub use construct::{
     construct_def, construct_options, construct_setup, construct_state, construct_tyre_type, copy_def_from,
     copy_setup_into_def, set_setup_type, SetupCopies,

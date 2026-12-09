@@ -13,20 +13,8 @@ use std::net::{SocketAddr, UdpSocket};
 
 use rbr_gameplay::driveline;
 use rbr_gameplay::game::Game;
-use rbr_physics::car_body::store::CarStore;
-use rbr_physics::engine_driveline::layout::DriveState;
-use rbr_physics::mem::Mem;
-use rbr_physics::rigid_body::layout::{
-    ACCEL_ANGULAR_EST, ACCEL_LINEAR_EST, ANGULAR_VELOCITY, LINEAR_VELOCITY, ORIENTATION, POSITION,
-};
-use rbr_physics::spring_damper::layout::StrutImage;
-use rbr_physics::tyre::layout::{STATE as TYRE_STATE, STATE_INNER_AIR_TEMPERATURE};
-use rbr_physics::wheel::layout::{STRUT, STRUT_LENGTH, TYRE_SCRATCH};
-use rbr_recording::sound::{CAR_ENGINE, CAR_WHEELS, ENGINE_STATE, WHEEL_STRUT_VELOCITY};
 use rbr_recording::CONTROL_BYTES;
-use rbr_step::runner::CAR_PTR;
-
-use super::picture::{hud_gear, CAR_DRIVE, CAR_DRIVELINE_PARAMETER, DRIVE_STATE, STATE_ENGINE_SPEED};
+use rbr_step::read::TelemetryState;
 
 /// The packet's length, bytes.
 pub const PACKET_BYTES: usize = 664;
@@ -39,31 +27,11 @@ pub(super) const RPM: f32 = 9.549_296;
 const KMH: f32 = 3.6;
 /// The g NGP divides the linear accelerations by.
 const G: f32 = 9.81;
-/// `CCar` +0x520 and +0x530: the footbrake and handbrake pressures (`rbr_physics::engine_driveline::brake::BrakeIn`'s inputs).
-const CAR_FOOTBRAKE_PRESSURE: u32 = 0x520;
-const CAR_HANDBRAKE_PRESSURE: u32 = 0x530;
-/// Each wheel's brake disc words in the car (`CCar` +0xb90 +0x48 + 200 i): the friction layer's and the core's
-/// temperatures, microkelvin, and the pad's wear counter (NGP scales it by `0x338f2a63`).
-const CAR_BRAKE_LAYER_TEMPERATURE: u32 = 0xc54;
-const CAR_BRAKE_TEMPERATURE: u32 = 0xc64;
-const CAR_BRAKE_WEAR: u32 = 0xc9c;
-const BRAKE_STRIDE: u32 = 0xc8;
+/// NGP scales the pad's wear counter by `0x338f2a63`.
 const BRAKE_WEAR_SCALE: f32 = 6.666_666_5e-8;
-/// The engine state's coolant temperatures, K: the radiator's (+0x20, named by NGP's packet) and the engine's
-/// (+0x28, `coolant_temperature`'s), and the engine's (+0x23c, `EngineState::threshold_value`, which NGP's engine
-/// wrapper gives the engine model).
-const ENGINE_RADIATOR_COOLANT: u32 = 0x20;
-const ENGINE_COOLANT: u32 = 0x28;
-const ENGINE_TEMPERATURE: u32 = 0x23c;
 /// The drive state's gear in use is -1 for a word NGP's HUD copy shows as 7 (`0x573cfd`).
 const GEAR_UNSET: u32 = u32::MAX;
 const GEAR_UNSET_SHOWN: i32 = 7;
-/// The wheel's strut forces the step stores (`rbr_physics::wheel::layout::step`): anti-roll bar, spring, damper and
-/// the strut's sum.
-const WHEEL_ROLLBAR_FORCE: u32 = 0xe70;
-const WHEEL_SPRING_FORCE: u32 = 0xe74;
-const WHEEL_DAMPER_FORCE: u32 = 0xe78;
-const WHEEL_STRUT_FORCE: u32 = 0xe7c;
 
 /// NGP's telemetry packet, in its fields' order.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -224,32 +192,28 @@ pub struct Frame<'a> {
     pub control: &'a [u8; CONTROL_BYTES],
 }
 
-/// The packet after a frame's step, the `total_steps`th driving step.
-pub fn packet(runner: &rbr_step::runner::Runner, game: &Game, frame: &Frame, total_steps: u32) -> Packet {
-    let mem = runner.image();
-    let car = mem.u32(CAR_PTR);
+/// The packet after a frame's step, the `total_steps`th driving step: `state` is
+/// [`rbr_step::read::telemetry_state`] for the frame, filled in one call.
+pub fn packet(state: &TelemetryState, game: &Game, frame: &Frame, total_steps: u32) -> Packet {
     let word = |k: usize| f32::from_le_bytes(frame.control[4 * k..4 * k + 4].try_into().unwrap());
-    let parameter = mem.f32(car + CAR_DRIVELINE_PARAMETER);
-    let distance = driveline::sample_x(frame.track, parameter);
+    let distance = driveline::sample_x(frame.track, state.parameter);
     let keys = game.markers().keys();
     let key = |tag| keys.iter().find(|k| k.tag == tag).map(|k| k.distance);
     let to_end = distance.zip(key(rbr_formats::markers::TAG_FINISH)).map(|(x, finish)| finish - x);
-    let drive_state = mem.u32(car + CAR_DRIVE + DRIVE_STATE);
-    let gear = match hud_gear(runner) {
+    let gear = match state.gear {
         GEAR_UNSET => GEAR_UNSET_SHOWN,
         gear => gear as i32,
     };
-    let engine = mem.u32(car + CAR_ENGINE + ENGINE_STATE);
-    let q = mem.f32s::<4>(car + ORIENTATION);
-    let to_car = |at: u32| to_car(q, mem.f32s::<3>(car + at));
+    let q = state.motion.orientation;
+    let to_car = |v: [f32; 3]| to_car(q, v);
     let (roll, pitch, yaw) = angles(q);
-    let (v, w) = (to_car(LINEAR_VELOCITY), to_car(ANGULAR_VELOCITY));
-    let (a, b) = (to_car(ACCEL_LINEAR_EST), to_car(ACCEL_ANGULAR_EST));
+    let (v, w) = (to_car(state.motion.linear_velocity), to_car(state.motion.angular_velocity));
+    let (a, b) = (to_car(state.motion.linear_acceleration), to_car(state.motion.angular_acceleration));
     Packet {
         total_steps,
         stage: Stage {
             index: frame.map as i32,
-            progress: parameter,
+            progress: state.parameter,
             race_time: game.race_clock().time,
             drive_line_location: distance.unwrap_or(0.0),
             distance_to_end: to_end.unwrap_or(0.0),
@@ -261,66 +225,61 @@ pub fn packet(runner: &rbr_step::runner::Runner, game: &Game, frame: &Frame, tot
             clutch: word(3),
             steering: word(4),
             gear,
-            footbrake_pressure: mem.f32(car + CAR_FOOTBRAKE_PRESSURE),
-            handbrake_pressure: mem.f32(car + CAR_HANDBRAKE_PRESSURE),
+            footbrake_pressure: state.pressures.foot,
+            handbrake_pressure: state.pressures.hand,
         },
         car: Car {
             index: frame.car as i32,
-            speed: DriveState::load(mem, drive_state).drive_speed_key * mem.eff_wheel_radius(car) * KMH,
-            position: mem.f32s::<3>(car + POSITION),
+            speed: state.drive_speed_key * state.eff_wheel_radius * KMH,
+            position: state.motion.position,
             roll: degrees(roll),
             pitch: degrees(pitch),
             yaw: degrees(yaw),
             velocities: motion(v, w.map(degrees), 1.0),
             accelerations: motion(a, b.map(degrees), G),
             engine: Engine {
-                rpm: mem.f32(engine + STATE_ENGINE_SPEED) * RPM,
-                radiator_coolant_temperature: mem.f32(engine + ENGINE_RADIATOR_COOLANT),
-                engine_coolant_temperature: mem.f32(engine + ENGINE_COOLANT),
-                engine_temperature: mem.f32(engine + ENGINE_TEMPERATURE),
+                rpm: state.engine.speed * RPM,
+                radiator_coolant_temperature: state.engine.radiator_coolant,
+                engine_coolant_temperature: state.engine.engine_coolant,
+                engine_temperature: state.engine.engine_temperature,
             },
-            suspension: std::array::from_fn(|i| suspension(mem, car, i as u32)),
+            suspension: std::array::from_fn(|i| suspension(&state.wheels[i])),
         },
     }
 }
 
-/// Wheel `i`'s block: its strut, the car's brake disc words for it and its tyre.
-fn suspension(mem: &Mem, car: u32, i: u32) -> Suspension {
-    let wheel = mem.u32(car + CAR_WHEELS + 4 * i);
-    let brake = |at: u32| mem.u32(car + at + BRAKE_STRIDE * i) as f64 as f32;
+/// Wheel `i`'s block from its [`TelemetryState`] inputs: the strut, the brake
+/// disc words and the tyre.
+fn suspension(wheel: &rbr_step::read::TelemetryWheel) -> Suspension {
     let mut out = Suspension {
-        brake_layer_temperature: brake(CAR_BRAKE_LAYER_TEMPERATURE) / 1.0e6,
-        brake_temperature: brake(CAR_BRAKE_TEMPERATURE) / 1.0e6,
-        brake_wear: brake(CAR_BRAKE_WEAR) * BRAKE_WEAR_SCALE,
+        brake_layer_temperature: wheel.brake.layer as f64 as f32 / 1.0e6,
+        brake_temperature: wheel.brake.temperature as f64 as f32 / 1.0e6,
+        brake_wear: wheel.brake.wear as f64 as f32 * BRAKE_WEAR_SCALE,
         ..Suspension::default()
     };
-    if wheel == 0 {
+    let Some(strut) = wheel.strut.as_ref() else {
         return out;
-    }
-    let strut = StrutImage::of(mem, wheel + STRUT).lift(mem);
+    };
     out = Suspension {
-        spring_deflection: mem.f32(wheel + STRUT_LENGTH),
-        rollbar_force: mem.f32(wheel + WHEEL_ROLLBAR_FORCE),
-        spring_force: mem.f32(wheel + WHEEL_SPRING_FORCE),
-        damper_force: mem.f32(wheel + WHEEL_DAMPER_FORCE),
-        strut_force: mem.f32(wheel + WHEEL_STRUT_FORCE),
-        helper_spring_active: strut.controller.mode,
-        damper_damage: strut.fade.amount,
-        piston_velocity: mem.f32(wheel + WHEEL_STRUT_VELOCITY),
+        spring_deflection: strut.deflection,
+        rollbar_force: strut.rollbar,
+        spring_force: strut.spring,
+        damper_force: strut.damper,
+        strut_force: strut.strut,
+        helper_spring_active: wheel.helper_spring_active,
+        damper_damage: wheel.damper_damage,
+        piston_velocity: strut.piston_velocity,
         ..out
     };
-    let scratch = wheel + TYRE_SCRATCH;
-    // The tyre's state, setup, record and wear blocks (the scratch's pointers), all built by the car's load.
-    if [0x10, 0x14, 0x410, 0x414].iter().all(|at| mem.u32(scratch + at) != 0) {
-        let frame = rbr_physics::tyre::layout::frame_of(mem, scratch);
-        let state = &frame.state;
+    if let Some(tyre) = wheel.tyre.as_ref() {
+        let state = &tyre.frame.state;
         out.tyre = Tyre {
             pressure: state.air_pressure,
-            temperature: mem.f32(mem.u32(scratch + TYRE_STATE) + STATE_INNER_AIR_TEMPERATURE),
+            temperature: tyre.inner_air_temperature,
             carcass_temperature: state.carcass_temperature,
             tread_temperature: state.tread_temperature,
             current_segment: state.sector,
-            segments: std::array::from_fn(|k| (state.surface_temperature[k], frame.scratch.wear[k])),
+            segments: std::array::from_fn(|k| (state.surface_temperature[k], tyre.frame.scratch.wear[k])),
         };
     }
     out
@@ -407,7 +366,8 @@ impl Telemetry {
     /// After a frame of `driving` driving steps: its packet.
     pub fn send(&mut self, runner: &rbr_step::runner::Runner, game: &Game, driving: u32, frame: &Frame) {
         self.steps += driving;
-        let bytes = packet(runner, game, frame, self.steps).to_bytes();
+        let state = rbr_step::read::telemetry_state(runner);
+        let bytes = packet(&state, game, frame, self.steps).to_bytes();
         match self.socket.send_to(&bytes, self.to) {
             Ok(_) => self.failing = false,
             Err(e) if !self.failing => {
@@ -440,7 +400,8 @@ impl Capture {
         use std::io::Write;
         self.steps += 1;
         let at = f64::from(self.steps) * f64::from(rbr_recording::STEP_SECONDS);
-        let bytes = packet(runner, game, frame, self.steps).to_bytes();
+        let state = rbr_step::read::telemetry_state(runner);
+        let bytes = packet(&state, game, frame, self.steps).to_bytes();
         self.file.write_all(&at.to_le_bytes()).and_then(|()| self.file.write_all(&bytes)).map_err(|e| e.to_string())
     }
 

@@ -2,7 +2,7 @@
 
 use rbr_physics::collision::layout::entry::{collect_frame, CollectFrame, CollectHost, COMPOSE, PAIR_WALK};
 use rbr_physics::collision::layout::grid_hosts::{AllocHost, GridOpsHost};
-use rbr_physics::collision::layout::slots::{GRID_SLOT, TRANSFORM_SLOT};
+use rbr_physics::collision::layout::slots::TRANSFORM_SLOT;
 use rbr_physics::collision::layout::solver_hosts::{self, CellQueryHost, RayHost, SampleHost};
 use rbr_physics::collision::layout::{self, Body, CollisionView, GridSyncHost};
 use rbr_physics::math::vec::{clear_vec4, Vec3, Vec4};
@@ -65,8 +65,7 @@ impl CollectCalls<'_> {
 
 impl CollectHost for CollectCalls<'_> {
     fn collision_grid(&mut self, owner: u32) -> u32 {
-        let target = layout::vtable_slot(&self.mem, owner, GRID_SLOT);
-        self.getter(self.frame.pointer_sp, target, owner)
+        crate::entities::dispatch::entity_grid(self.host, &self.mem, owner)
     }
 
     fn transform_receiver(&mut self, owner: u32) -> u32 {

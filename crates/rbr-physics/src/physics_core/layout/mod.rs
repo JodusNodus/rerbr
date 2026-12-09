@@ -13,6 +13,8 @@ pub mod mounted_ctor;
 pub mod mounted_pose;
 pub mod setup;
 
+pub mod awake;
+
 pub mod contact_walk;
 pub mod detect_calls;
 pub mod detector_hosts;
@@ -32,6 +34,7 @@ mod step_forward;
 pub mod typed;
 mod vectors;
 
+pub use awake::{awake_bodies, AwakeBody, INTERACTIVE_HANDLE_BASE};
 pub use collide_work::{advance_contact_bodies, advance_contact_bodies_remainder, collide_window};
 pub use detector_calls::{
     body_pair_detect, detector_frame, edge_pairs, giant_penetration_detect, kernel_collect, kernel_entity,
@@ -39,17 +42,17 @@ pub use detector_calls::{
     run_collision_detectors, set_cells, set_edge_result, xy, KernelArgs, KernelEntity, GIANT_LOCALS, KERNEL_LOCALS,
     L1COLL_LOCALS, L1PEN_LOCALS, L2COLL_LOCALS, L2PEN_LOCALS,
 };
+pub(crate) use globals::SIGNAL_MANAGER;
 pub use globals::{
     cell_grid, collision_global, def_debug_flags, def_flags, entity_list, link_registrar, physics, physics_global,
     relay_link, relay_target, release_target, set_app_callbacks, set_cell_grid, signal_manager, state_of, wall_manager,
     water_table, Registrar, CELL_GRID_GLOBAL, PHYSICS_GLOBAL, REGISTRARS, TELEMETRY_GLOBAL, WALL_MANAGER_GLOBAL,
     ZERO_VEC4,
 };
-pub(crate) use globals::{COLLISION_GLOBAL, SIGNAL_MANAGER};
 pub use lists::{
     conn_owner, copy_vec4, emit_traps, f32, link_next, list_head, mounted_state, push_item, register_entity, set_f32,
     set_mounted_state, set_signal_guard, set_word, signal_count_at, signal_guard, signal_overflow, signal_slot,
-    table_word, unlink_item, unlink_with_eax, vtable_target, word,
+    table_word, unlink_item, unlink_with_eax, vtable_target, word, ListTest,
 };
 pub use mounted_calls::{mounted_position_step, mounted_pull, MountedPullHost, MountedStepHost};
 pub use notify::{

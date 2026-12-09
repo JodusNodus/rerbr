@@ -17,9 +17,11 @@ mod engine_sim;
 mod engine_typed;
 pub mod line_search;
 mod mem_store;
+mod present;
 mod setup;
 mod step;
 mod tables;
+mod telemetry;
 mod worker;
 
 pub use construct::{
@@ -59,9 +61,11 @@ pub use engine_sim::{
     misfire_roll, overheat_step, signal_update, smooth_damper, solve_damper, turbo_energy_step,
 };
 pub use engine_typed::{CarEngine, EngineImage, EngineObj, EngineStateObj, EngineTyped, EngineView};
+pub use present::{engine_noise, exhaust_words, ENGINE_SPEED_AT, NOISE_BYTES, STATE_FLOW_AT, STATE_NOISE_AT};
 pub use setup::{drive_setup_into_def, link_worker, normalize_gear_rows, select_gear_rows};
 pub use step::step_drive;
 pub use tables::{BlendKnot, CurveKnot, UnitSplit};
+pub use telemetry::{engine_telemetry, EngineTelemetry};
 pub use worker::{
     Axle, DriveDamage, DriveOwn, DriveWorker, GearBand, GearWork, LaneScale, RatioRing, Wheel, WheelBlock, WheelTerm,
     WorkerDef, WorkerState, CLUTCH_MATRIX_AT, SOLUTION_AT, STEP_MATRIX_AT, STEP_VEC_AT,

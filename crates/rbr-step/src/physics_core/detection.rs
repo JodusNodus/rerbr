@@ -13,7 +13,7 @@ use rbr_physics::physics_core::layout::detector_hosts::{
 };
 
 use super::slots::vslot;
-use crate::collision::{BODY_GRID, E37_GRID_COPY, E45_CELL_QUERY};
+use crate::collision::{E37_GRID_COPY, E45_CELL_QUERY};
 use crate::entities::{EntityWalk, EXCLUSION_TEST};
 use crate::probe_cache::BODY_OVERLAPS;
 use crate::{Ctx, Decline, Host, Regs, Return};
@@ -55,14 +55,10 @@ impl Detector<'_> {
         self.host.call_at(sp, vslot(&self.mem, entity, offset), entity, args).eax
     }
 
-    /// Slot 0x118 at `sp`: the entity's collision grid. A body's is read here (the probes ask each body in their
-    /// cells twice); an entity's without one (`CEntity::Vf118`) is 0.
-    fn grid_at(&mut self, sp: u32, entity: u32) -> u32 {
-        match vslot(&self.mem, entity, 0x118) {
-            BODY_GRID => rbr_physics::collision::layout::Body::new(entity).grid(&self.mem),
-            crate::entities::ENTITY_VF118 => 0,
-            _ => self.slot(sp, entity, 0x118, &[]),
-        }
+    /// Slot 0x118: the entity's collision grid, dispatched on its kind (the probes ask each body in their
+    /// cells twice).
+    fn grid_at(&mut self, entity: u32) -> u32 {
+        crate::entities::dispatch::entity_grid(self.host, &self.mem, entity)
     }
 
     /// Slots 0x30 and 0x34 at `sp`: the entity's two frames (`Vf30`, `Vf34`).
@@ -150,22 +146,19 @@ impl Detector<'_> {
 
 impl EntityGates for Detector<'_> {
     fn entity_grid(&mut self, entity: u32) -> u32 {
-        self.grid_at(self.b - 4, entity)
+        self.grid_at(entity)
     }
 
     fn grid_active(&mut self, entity: u32) -> u32 {
-        if vslot(&self.mem, entity, 0x110) == crate::collision::BODY_VF110 {
-            return rbr_physics::collision::layout::body_grid_active(&self.mem, entity) as u32;
-        }
-        self.slot(self.b - 4, entity, 0x110, &[])
+        crate::entities::dispatch::grid_active(self.host, &self.mem, entity)
     }
 
     fn has_grid(&mut self, entity: u32) -> u32 {
-        self.slot(self.b - 4, entity, 0x10c, &[])
+        crate::entities::dispatch::has_grid(self.host, &self.mem, entity)
     }
 
     fn child_gate(&mut self, entity: u32) -> u32 {
-        self.slot(self.b - 4, entity, 0x80, &[])
+        crate::entities::dispatch::takes_part(self.host, &mut self.mem, entity)
     }
 
     fn exclusion_test(&mut self, entity: u32, other: u32) -> u32 {
@@ -184,11 +177,11 @@ impl GiantHost for Detector<'_> {
         let b = self.b;
         let other_frame = self.second_frame_of(b - 4, other);
         let frame = self.second_frame_of(b - 8, owner);
-        let grid = self.grid_at(b - 0xc, owner);
+        let grid = self.grid_at(owner);
         self.fill_grid(b + 0x6f0, grid, frame, other_frame);
         let other_frame = self.frame_of(b - 4, other);
         let frame = self.frame_of(b - 8, owner);
-        let grid = self.grid_at(b - 0xc, owner);
+        let grid = self.grid_at(owner);
         self.fill_grid(b + 0x40, grid, frame, other_frame);
         self.host.call_at(b - 0x10, MIN_MAX, b + 0x6f0, &[b + 0x40, b + 0x30, b + 0x20]);
         (Vec4::load(&self.mem, b + 0x30), Vec4::load(&self.mem, b + 0x20))
@@ -261,10 +254,10 @@ impl L1CollHost for Detector<'_> {
         let b = self.b;
         let identity = self.mem.u32(ROOT_IDENTITY);
         let frame = self.second_frame_of(b - 8, other);
-        let grid = self.grid_at(b - 0xc, other);
+        let grid = self.grid_at(other);
         self.fill_grid(b + 0x730, grid, frame, identity);
         let frame = self.frame_of(b - 8, other);
-        let grid = self.grid_at(b - 0xc, other);
+        let grid = self.grid_at(other);
         self.fill_grid(b + 0x80, grid, frame, identity);
     }
 
@@ -318,7 +311,7 @@ impl L2PenHost for Detector<'_> {
         let b = self.b;
         let other_frame = self.frame_of(b - 4, other);
         let owner_frame = self.frame_of(b - 8, owner);
-        let grid = self.grid_at(b - 0xc, owner);
+        let grid = self.grid_at(owner);
         self.fill_grid(b + 0x700, grid, owner_frame, other_frame);
         let pair = self.pair(b + 0x18, b + 0x700, other);
         self.response(owner, pair, other, extra)
@@ -328,7 +321,7 @@ impl L2PenHost for Detector<'_> {
         let b = self.b;
         let owner_frame = self.frame_of(b - 4, owner);
         let other_frame = self.frame_of(b - 8, other);
-        let grid = self.grid_at(b - 0xc, other);
+        let grid = self.grid_at(other);
         self.fill_grid(b + 0x50, grid, other_frame, owner_frame);
         let pair = self.pair(b + 0x20, b + 0x50, owner);
         self.response(other, pair, owner, extra);
@@ -365,12 +358,12 @@ impl L2CollHost for Detector<'_> {
         let b = self.b;
         let owner_frame = self.second_frame_of(b - 4, owner);
         let frame = self.second_frame_of(b - 8, other);
-        let grid = self.grid_at(b - 0xc, other);
+        let grid = self.grid_at(other);
         self.fill_grid(b + 0x10, grid, frame, owner_frame);
         let owner_frame = self.frame_of(b - 4, owner);
         // Slot 0x30 with one argument (`E34Call12_1::S30`).
         let frame = crate::call_or_trivial(self.host, b - 8, vslot(&self.mem, other, 0x30), other, &[owner_frame]);
-        let grid = self.grid_at(b - 0xc, other);
+        let grid = self.grid_at(other);
         self.fill_grid(b + 0xd70, grid, frame, owner_frame);
         [b + 0x10, b + 0xd70]
     }
@@ -417,7 +410,7 @@ impl KernelHost for Detector<'_> {
         let b = self.b;
         let identity = self.mem.u32(ROOT_IDENTITY);
         let frame = self.frame_of(b - 8, entity);
-        let grid = self.grid_at(b - 0xc, entity);
+        let grid = self.grid_at(entity);
         self.fill_grid(record, grid, frame, identity);
     }
 

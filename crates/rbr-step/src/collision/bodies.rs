@@ -188,11 +188,6 @@ pub(super) fn body_vf40(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(layout::reset_body(&mut Vf40Callees { host: ctx.host, mem: &ctx.mem, sp: r.esp }, r.ecx), 0))
 }
 
-/// CBody::Vf118 (0x4e11f0): thiscall on the body; eax is its grid pointer (+0x64).
-pub(super) fn body_grid(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(Body::new(r.ecx).grid(&ctx.mem), 0))
-}
-
 /// CBody::VfCC (0x4e1230): thiscall on the body with two corner matrices; eax is the flag. The corners go to the
 /// frame below the call (as `collect`), where the original's own frame would hold them.
 pub(super) fn body_vf_cc(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
@@ -353,17 +348,6 @@ pub(super) fn notify_filtered(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline
     Ok(Return::void(0, 4))
 }
 
-/// CBody::Vf10C (0x4e11b0) and its twin Vf114 (0x4e11e0): thiscall on the body; eax is 1 when it has a grid.
-pub(super) fn body_has_grid(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(layout::body_has_grid(&ctx.mem, r.ecx) as u32, 0))
-}
-
-/// CBody::Vf110 (0x4e11c0): thiscall on the body; eax is 1 when its grid is active.
-pub(super) fn body_grid_active(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(layout::body_grid_active(&ctx.mem, r.ecx) as u32, 0))
-}
-
-pub(crate) const BODY_VF110: u32 = 0x4e11c0;
 pub(crate) const BODY_VF11C: u32 = 0x4e1200;
 
 /// `CBody::Vf11C` (`body_vf11c`) on `body` with `(lo, hi)` entered at `sp`, run here, its two copies too, none of
