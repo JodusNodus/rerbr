@@ -30,17 +30,21 @@ pub(crate) use contacts::{body_vf_d8, body_vf_e8, body_vf_f4};
 use edge::edge_edge;
 pub(crate) use edge::edge_edge_at;
 use queries::{
-    collect, face_query, grid_add_edge, grid_ops_m6610, grid_ray, grid_sample_a, grid_sample_b, grid_sync,
-    mesh_copy_bounds, mesh_is_active, ray_clear, ray_seeds, seg_test, segment_sweep, segment_test, system_vf00,
+    collect, face_query, grid_add_edge, grid_ops_m6610, grid_ray, grid_sync, mesh_copy_bounds, mesh_is_active,
+    ray_clear, ray_seeds, seg_test, segment_sweep, segment_test, system_vf00,
 };
-pub(crate) use queries::{ray_clear_at, ray_seeds_at};
+pub(crate) use queries::{
+    copy_grid_at, face_query_at, mesh_ray_at, ray_clear_at, ray_seeds_at, sample_a_at,
+    sample_b_at, segment_test_at,
+};
+pub(crate) use solver::{alloc_event_at, init_full_at};
 use solver::{
     alloc_event, apply_event_impulse, apply_offsets, clear_contact_rows, contact_rows, correct_penetrations,
     drain_events, event_count, event_query_bodies, init_full, min_contact_time, plane_diff, refresh_events,
     solve_due_events, solve_event, solver_add_event, E37_PLANE_DIFF,
 };
 pub(crate) use vectors::{copy_vec4, length};
-use vectors::{float3_length, float3_scale, vec4_clear, vec4_copy_from, vec4_normalize, vec_cross};
+use vectors::{float3_length, float3_scale, vec4_clear, vec4_copy_from, vec_cross};
 
 pub(crate) const RAY_CLEAR: u32 = 0x4f6740;
 pub(crate) const RAY_SEEDS: u32 = 0x4f6550;
@@ -51,7 +55,7 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("collision", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 57] = [
+pub static BINDINGS: [Binding; 54] = [
     bind(0x4f3950, "E36Collect", collect),
     bind(0x4faeb0, "CBodyLink::MoveToCell (ours)", move_to_cell),
     bind(0x4f6550, "E38RaySeeds", ray_seeds),
@@ -103,9 +107,6 @@ pub static BINDINGS: [Binding; 57] = [
     bind(0x4fb0b0, "CCollisionMeshOpen::IsActive", mesh_is_active),
     bind(0x4f4390, "E37EvOps::Query4390", event_query_bodies),
     bind(0x4f4dc0, "E37EvOps::Emit4DC0", apply_event_impulse),
-    bind(E01_VEC4_NORMALIZE, "E01Vec4::Normalize", vec4_normalize),
-    bind(COLGRID_SAMPLE_A, "CColGrid::SampleA", grid_sample_a),
-    bind(COLGRID_SAMPLE_B, "CColGrid::SampleB", grid_sample_b),
     bind(E36_ALLOC_EVENT, "E36AllocEvent", alloc_event),
     bind(COLL_EVENT_INIT_FULL, "CCollisionEvent::InitFull", init_full),
     bind(0x4fc9a0, "CCollisionSolver::Vf04", solver_add_event),
@@ -172,8 +173,5 @@ pub(crate) const BODY_GRID: u32 = 0x4e11f0;
 /// E45 query is cdecl, and CFloat3::Length returns its result in st0.
 struct Callees<'a>(&'a dyn Host);
 
-pub(crate) const E01_VEC4_NORMALIZE: u32 = 0x43c6a0;
-pub(crate) const COLGRID_SAMPLE_A: u32 = 0x4e0840;
-pub(crate) const COLGRID_SAMPLE_B: u32 = 0x4e0950;
 pub(crate) const E37_GRID_COPY: u32 = 0x4f6610;
 pub(crate) const E37_EDGE_EDGE: u32 = 0x4f8280;

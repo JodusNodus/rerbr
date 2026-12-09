@@ -328,7 +328,7 @@ pub(super) fn plane_diff(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 }
 
 /// `E33MakeEvent` entered at `esp` with its nine words. Eax is the event, or 0.
-pub(super) fn make_event_at(host: &dyn Host, mem: &mut Mem, esp: u32, words: [u32; 9]) -> u32 {
+pub(crate) fn make_event_at(host: &dyn Host, mem: &mut Mem, esp: u32, words: [u32; 9]) -> u32 {
     let mut calls = MakeEventCalls { host, s: layout::make_event_frame(esp) };
     // The payload's last word (the event's data[15]) is not written: `crate::RESIDUE`.
     let tail = crate::RESIDUE;
@@ -370,7 +370,7 @@ impl event::MakeEventHost<CollisionView<'_>> for MakeEventCalls<'_> {
 
 /// `E36AllocEvent` entered at `esp`: the pool's head, or `operator new` (a tail jump, at the entry esp) when the pool is
 /// empty.
-pub(super) fn alloc_event_at(host: &dyn Host, mem: &mut Mem, esp: u32, size: u32) -> u32 {
+pub(crate) fn alloc_event_at(host: &dyn Host, mem: &mut Mem, esp: u32, size: u32) -> u32 {
     event::alloc_event(mem, size, &mut AllocAt { host, sp: esp })
 }
 
@@ -392,7 +392,7 @@ impl event::AllocEventHost for AllocAt<'_> {
 
 /// `CCollisionEvent::InitFull` on `event` entered at `esp` with `(kind, body, point_a, point_b, payload, tag)`. Eax is
 /// the event.
-pub(super) fn init_full_at(host: &dyn Host, mem: &mut Mem, esp: u32, event: u32, args: [u32; 6]) -> u32 {
+pub(crate) fn init_full_at(host: &dyn Host, mem: &mut Mem, esp: u32, event: u32, args: [u32; 6]) -> u32 {
     layout::init_full(&mut Callees(host), mem, event, args, esp)
 }
 
