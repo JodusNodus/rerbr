@@ -14,9 +14,24 @@ the tyres from NGP and the brush, import none).
 - Both copies present: the game reads the archive. Of 5 such cars compared, 4 differed in 1 to 2 files (`car.ini` of
   `ksk_nissan_skyline_r32_rm`, `ai.ini`, `proview_nodes.ini`): the folder can be stale, so `CarData::open` takes the
   archive by default. Test `archives_decrypt_to_the_folders_they_were_packed_from` (`AC_ROOT`).
-- The user's install, 434 cars: 392 read. The 42 that do not: `AXLE`, `ML` (multilink), `COSMIC` suspension types (33),
-  6 whose archive does not decrypt under the folder's name (packed under another name, or a DLC key), 2 Ferraris with no
-  data at all, 1 without `STEER_LOCK`. Only `STRUT` and `DWB` are read.
+- The user's install, 434 cars, survey 2026-12-09 (`examples/survey`, every folder converted without a donor): 431 convert.
+  Before: 304 (88 had no peers for their gear count, 33 had a suspension type other than `STRUT`/`DWB`, 7 archives did not
+  decrypt, 2 Ferraris have no data at all, 1 `STEER_LOCK`). Now refused: the two Ferraris (`ks_ferrari_488_gt3_2020`,
+  `ks_ferrari_488_challenge_evo`: no `data` folder, no `data.acd`) and `hk51_traffic_tesla_model3` (one gear).
+- The six archives that "did not decrypt" (`Ford_Fiesta_Rally2`, `bmw_m3_gt2_V12_Swap`, `jr_toyota_ae86_trueno_N2_`, `M2_Competition_mlz`,
+  `YSG_M3_G81`, `Traffic_Tourer_bike`) decrypt under the lower-cased folder name (`ford_fiesta_rally2`...): AC keys the archive with
+  the lower-case name (the folder was only never tried that way; no other name, `ui_car.json` or a `.kn5`'s, opens any of them).
+  A folder whose archive opens under neither spelling is refused with "the archive belongs to a differently named folder"
+  (none in this install).
+- `STEER_LOCK=396 (2.2)` (`jvs_mitsubishi_evo6_tme`): the game reads the leading number, a trailing comment does not make
+  the key missing (`Ini::f64` takes the first token). A car with no `STEER_LOCK` at all keeps the baseline's lock, with a note.
+- Suspension types other than `STRUT`/`DWB` (`AXLE` live axle, `ML` multilink, `COSMIC` rigid-body joints) read as
+  `SuspensionKind::Other` (`Axle::type_name`): track, hub mass, static camber, toe, and where the section has them
+  `SPRING_RATE`, `DAMP_BUMP`, `DAMP_REBOUND` (`AXLE` and `ML` do). A `COSMIC` axle has no wheel rate: its spring and damper are
+  `<AXLE>_COILOVER_0` / `_DAMPER_0` sections of a corner spring on a body, read (`RATE`, `DAMP_*`) only where the body is the hub
+  or the live axle (a lever to a wishbone has an unknown ratio; tables from `DAMPER_LUTS` are not read), else `None` and the
+  baseline's spring and damping stay, with a note. The linkage of these types is not read; their axle takes the baseline's
+  geometry (the "kept" path, "Suspension geometry"). 33 cars: 16 `AXLE` rears, 14 `COSMIC` fronts, 3 `ML` rears.
 - `power.lut` is torque (N·m) by rpm. A turbo's boost is `MAX_BOOST x (rpm / REFERENCE_RPM)^GAMMA` capped at
   `MAX_BOOST`, and torque `x (1 + boost)` (`AcCar::wot_torque`; AC's lag is not modelled).
 - `INERTIA` is a box `[width, height, length]`, `I = m/12 (a^2 + b^2)`: pitch and yaw within 3 % of NGP's Fiesta R2
@@ -25,7 +40,7 @@ the tyres from NGP and the brush, import none).
 ## Conversion by donor (`convert`)
 
 The donor is a pack of an NGP car with the car's drive layout (`Features_NGP` low nibble 4, 5, 6 or 7) and gear count
-(`Gears` = gears + 2); anything else is refused. Set from the AC car: mass, inertia, centre of gravity y (wheelbase x
+(`Gears` = gears + 2); anything else is refused (the donor-free baseline below has no such limit, up to 8 gears). Set from the AC car: mass, inertia, centre of gravity y (wheelbase x
 front weight, as the donor's 62 % of 2.53 m), wheelbase (front axle points move), `EffWheelRadius`, steering lock
 (turns = degrees / 360), drag area, the 16-knot torque table and `MaxTorque_NGP` (the donor's ratio of table to
 `MaxTorque_NGP` kept), idle, rev limit and the shift points scaled with it, engine inertia, gear and final-drive tooth
@@ -33,16 +48,39 @@ counts, hub masses, tyre dimensions, spring rates, slow bump and rebound damping
 thermal and wear data, brake pressures and discs, differentials, roll bars, hinge geometry, bump stops, downforce, tyre
 grip, lights, body parts.
 
-- Gears: ratio = `Gear / Pinion` (pinions 10 to 30). The final drive is slot 9 (`Gear / Pinion`, 1:1 in the R2, 3.44 in
-  the Focus WRC) in series with the drop gear, slot 11, whose ratio is `Pinion / Gear` (R2 53/12): the drop gear is
-  solved as final drive over slot 9. Written the wrong way round it gave 0 km/h (engine on the limiter).
+- Gears: ratio = `Gear / Pinion` (pinions 10 to 30). The final drive is a slot (9 in the packs; `Gear / Pinion`, 1:1 in the
+  R2, 3.44 in the Focus WRC) in series with the drop gear's, whose ratio is `Pinion / Gear` (R2 53/12): the drop gear is
+  solved as final drive over the final slot. Written the wrong way round it gave 0 km/h (engine on the limiter).
+- Gear slots (`gears.rs`, `convert::write_gear_rows|write_gear_ids|write_shift_tables`; the same for 2 to 8 gears). NGP's
+  options list slots `GearList00..` (0 to 12 in every pack); `Gears` (= `NumberOfGears` of `common.lsp`) = gears + 2 setup rows
+  `GearId0..` each name a slot, in order reverse (slot 1), neutral (slot 2, empty), the gears from slot 3; `FinalDriveId` and
+  `DropGearId` name the other two, `FinalDriveOptionsMin/Max` and `DropGearOptionsMin/Max` the slots the setup menu offers
+  (`rbr_physics::engine_driveline::layout::setup::select_gear_rows` copies the named rows into the setup, as many as `Gears`;
+  `lsp_keys.rs`: `GearId8/9` and `Gear8/9Upshift/Downshift` exist in the game's key table, unused by retail). The setup holds
+  10 rows and the VCU's shift tables 10 (`vcu::layout::GEARS`), so **at most 8 gears**: more, or fewer than 2, is refused. All 42
+  packs: rows `1..=Gears`, final drive 9, drop gear 10, 11 or 12 (setup `DropGearId` 10 in 16 of the 304 donor-free packs, 11 in
+  288). Up to 6 gears the rows end at slot 8 and the final drive and drop gear keep the baseline's slots, written **where the
+  setup's ids point** (the code wrote slot 11 whatever `DropGearId` said: 16 cars had AC's final drive in a slot the setup did
+  not use). With 7 or 8 gears the rows reach slot 9 and 10, so the final drive moves to slot `Gears + 1` (1:1, 25/25), the drop
+  gear (carrying the whole final ratio) to `Gears + 2` (10 and 11, or 11 and 12), the setup's ids and the options' ranges to
+  those slots. The shift tables (`Gear<g>Upshift/Downshift`, `g` = row, 2 first): up rows 2 to `gears`, down rows 3 to `gears + 1`
+  (the top gear does not shift up, first not down); the baseline's nonzero values laid on the new count by position (the ends stay),
+  scaled by the new limiter over the old, rows 8 and 9 added as keys when needed (`Lsp::insert_after`). The old code scaled rows 0 to 6
+  only, so the top gear's downshift (row 7 of a 6-gear car) kept the donor's rpm: fixed.
+- Evidence (headless drive, stage 568 straight, flat out, a build with the autopilot's `TOP_GEAR` raised to 9 (scratch, not
+  committed): `rbr-standalone`'s autopilot never selects row 8 or 9, `TOP_GEAR = 7`): `bmw_m3_e92` (7 gears) reaches row 8, the top
+  gear, 58.5 m/s; `ysg_audi_s3` (7 gears) row 8 at 61.6 m/s (limiter in top 63.8); `ysg_golf_r` (8 gears) row 9, 72.7 m/s. With the
+  stock autopilot a 7-gear car stops at row 7 (6th gear). 4-gear `j8_shelby_gt500_67` reaches row 5 (its top) at 40.9 m/s on 504.
 - NGP's `Tq00..Tq95` in `r_*.lsp` are N·m at 0, 500 ... 9500 rpm.
 
 ## Without a donor (`convert CAR --out DIR`, `synth`, `corpus`, `tree`)
 
 The baseline is made from the NGP cars installed (`--corpus DIR`, default `$RBR_RSF/rsfdata/cars`; 42 packs read here),
 nothing stored: the peers are the installed cars with the AC car's drive layout and gear count nearest in log mass and
-log power (up to 7). A key a majority of them hold is written with the median of their values (text and ragged tables
+log power (up to 7); where none has the car's gear count, those of its drive layout whose count is nearest (4 gears: the 5-gear
+cars; 7 and 8: the 6-gear ones), and the gear rows are laid out for the car afterwards ("Gear slots"). `SteeringRackRatio` is the
+nearest peer's, not the median: its sign goes with the steering signs of the geometry, which come whole from the same car (for a
+kept front axle the median's sign could oppose them: `lk_nissan_180sx_96` steered the wrong way, 4.6 m/s, now 41.2 m/s). A key a majority of them hold is written with the median of their values (text and ragged tables
 from the nearest); the wheel geometry keys, with the setups' `TopMountSlot`, `SteeringRodLength`,
 `StrutPlatformHeight`, `WheelAxisInclination`, `SpringLength`, come whole from the nearest car, because positions mixed
 from different cars are not a suspension. The AC values are then written over it as in the donor conversion. `--exclude
@@ -82,6 +120,25 @@ NGP R2 on both times. No oracle exists for the Yaris.
 Smoke drive of the 24 rally cars that read (full corpus, the Fiesta R2 model as stand-in, 504 flat-out, 26000 steps): 22 reach
 38-55 m/s, 0-100 km/h in 10.4-18.7 s with the start wait (Focus 2001, Polo WRC, DS3 WRC, Fiesta WRC are slow off the line,
 not looked at); BMW E30 Gr.A peaks at 28.7 m/s. They are checks that a pack drives, not that it is right.
+
+Survey drives 2026-12-09 after the gear, axle and rack changes (504 flat out, release build, stand-in model; 0-100 km/h with the start
+wait; headless; one drive each):
+
+| Car (kind) | 0-100 km/h | Peak |
+| --- | --- | --- |
+| `j8_shelby_gt500_67` (4 gears, COSMIC front) | 14.5 s | 40.9 m/s |
+| `citroen2cv_70_stock` (4 gears, 29 hp) | - (0-70 29.4 s) | 23.0 m/s |
+| `ks_abarth_595ss` (4 gears) | stuck, see Open | 7.8 m/s |
+| `bmw_m3_e92` (7), `hk51_traffic_mercedes_a45_amg` (7), `ysg_audi_s3` (7) | 14.6, 12.5, 11.2 s | 41.1, 46.8, 46.0 m/s |
+| `ysg_golf_r` (8) | 32.8 s (bogged), 568: 13.0 s | 41.1, 72.7 m/s |
+| `ks_ford_escort_mk1`, `ks_toyota_ae86`, `j8_toyota_ae86_levin` (AXLE rear) | 14.7, 17.8, 17.6 s | 41.0, 36.9, 36.8 m/s |
+| `hsrc_subaru_gc8`, `lk_nissan_180sx_96` (COSMIC front), `fw_cupra_tcr_2024` (ML rear, 7) | 12.8, 14.7, 13.7 s | 45.6, 41.2, 44.1 m/s |
+| `Ford_Fiesta_Rally2` (archive now decrypts) | 11.3 s | 45.2 m/s |
+| `R2_ford_fiesta_2020` (drop gear slot fixed) | 15.2 s (0-70 12.1) | 40.1 m/s |
+| unchanged rally cars `av_ford_puma_rally1`, `hdt_wdt_toyota_yaris_wrc`, `ks_audi_sport_quattro_rally`, `r2_ford_fiesta_rally3`, `rfc_renault_clio_rally3`, `ford_sierra_cosworth_rs500_rally` | 10.6, 12.5, 10.4, 13.6, 11.0, 13.1 s | 50.2, 44.7, 54.6, 41.2, 45.5, 45.3 m/s |
+
+Survey diff against the packs before: of the 304 that converted, 104 are byte-identical; the other 200 differ only in `Gear7Downshift` (184: the
+top gear's downshift of 6-gear cars, now scaled), `GearList10/11` (16 cars with `DropGearId` 10), `SteeringRackRatio` (34 cars with a kept front axle).
 
 ## Suspension geometry (`geometry.rs`, `linkage.rs`; `examples/geometry_check|survey|patch`)
 
@@ -144,7 +201,7 @@ keys (NGP's refresh in f64, `wheel/refresh.rs`), `linkage::solve` is AC's own li
   `WheelAxisInclMin/Max` is clamped. A baseline made from median ranges and one car's setup values (the donor-free
   rear) drove with 0.3 of steering held on a straight until the ranges were written around the setup's values.
 - An axle the generator refuses (live axle, a linkage that does not close, left and right axle inclinations that differ
-  by more than 0.05 rad or lie beyond 0.4 rad) keeps the baseline's geometry; its inclination is solved for AC's static
+  by more than 0.05 rad or lie beyond 0.4 rad, or any `AXLE`, `ML`, `COSMIC` axle: `axle_geometry` refuses it by type) keeps the baseline's geometry; its inclination is solved for AC's static
   camber at the default travel, its spring length rebuilt for AC's load and rate there, and the ranges set around it; if
   the camber does not settle the axle's springs and camber stay the baseline's. A note names each.
 - Check runs of the pieces: R2 front keys and `SpringLength` on the converted R2 donor pack, rear the donor's, rack ratio
@@ -158,7 +215,9 @@ keys (NGP's refresh in f64, `wheel/refresh.rs`), `linkage::solve` is AC's own li
   beam, the E30), DWB camber curves a strut cannot follow, live axles, the slow launches above.
 - Differentials (AC power/coast/preload against NGP's 11-point maps), brakes (torque against pressure and piston area),
   roll bars (different units), downforce (`CL`), turbo keys.
-- Gear counts: a car needs peers with its drive layout and gear count (`nearest` names what exists).
+- Gear counts: 2 to 8 gears (above). Not driven with the stock autopilot beyond row 7.
+- Slow launches seen in the survey drives, not gear-related: `ks_abarth_595ss` (turbo, RWD: the engine collapses from the limiter to
+  1600 rpm once first is selected and the car stays under 8 m/s), `ysg_golf_r` on stage 504 (30.6 s to 70 km/h; 11.2 s on 568).
 - Visuals: built ("Car models"). Open there: lamps lit, damage, needles and displays, wipers, mud; sound (the added car uses its template's bank).
 
 ## Car models (`model.rs`, `rbr-ac-cars model CAR --template NGP.sgc --out DIR [--skin NAME] [--name NAME]`)
@@ -230,11 +289,11 @@ hulls, helpers, cameras, crew and settings. Not done: lamps lit, damage, needles
   | --- | --- | --- |
   | 42: Fabia WRC 2005, 206 WRC, Xsara, Sport Quattro (rally, S1 E2), Escort Mk2 (and its night copy), Polo WRC 2015, Delta S4 (three), Yaris WRC, Fiesta WRC (two), DS3 WRC 2015, Focus WRC 2001, Celica ST185 (two) and ST205, M3 E30 Gr.A rally, Sierra RS500, Fiesta R2 and Rally3, Corolla GR, 106 Rallye (two), A1 S1, Quattro, Lotus 25 and 98T, Miura, 190 Evo2, AMG GT3, 911 RSR, GT3 Cup, 911 R, GT86, X-Bow, 348, F50, S2000, Viper, LFA | good | Seen, no black, shards, inside-out faces or missing textures; wheels in the arches. Not checked: lamps, damage, cockpit (as before). |
   | Alpine A110 Rally RGT, Clio Rally3, Puma Rally1, Evo IV Bandit, Impreza WRC S12, 22B, 911 GT3 RS tuned (cky), 992 GT3 RS (cky), 911 GT3 RS performance (sl) | protected | refused (above) |
-  | Fiesta Rally2 (Ford_Fiesta_Rally2), M3 GT2 V12 Swap | error | `data.acd` does not decrypt with the key of its folder name (physics side) |
-  | AE86 (four), Escort Mk1 | error | live axle `AXLE` (physics side) |
-  | Evo 6 TME | error | no `CONTROLS/STEER_LOCK` (physics side) |
+  | Fiesta Rally2 (Ford_Fiesta_Rally2), M3 GT2 V12 Swap | pack fixed 2026-12-09 | `data.acd` decrypts under the lower-cased folder name |
+  | AE86 (four), Escort Mk1 | pack fixed 2026-12-09 | live axle `AXLE`: the baseline's rear geometry |
+  | Evo 6 TME | pack fixed 2026-12-09 | `STEER_LOCK=396 (2.2)`: the comment broke the read |
   | M3 E36 stock euro | error | no car `.kn5` |
-  | 488 Pista, SF70H, Aventador SV, P1 GTR, 911 GT3 RS, 918, Escort Mk2 night | model good, no pack (the night copy: a shell quoting slip in the sweep) | `convert` has no peers for 7 or 8 gears; the model converts and was not shot |
+  | 488 Pista, SF70H, Aventador SV, P1 GTR, 911 GT3 RS, 918, Escort Mk2 night | model good, pack now converts (7 and 8 gears, 2026-12-09) | the night copy: a shell quoting slip in the sweep |
 - Cockpit (`interior`, `steering`, `seen_from_cockpit`): `Kind::Interior` = `INT_*`, `COCKPIT_*`, `seat*`, `shifter`, `handbrake`, `pedal_*`,
   `*_door_l_int*`, `*_int_hud` (not the glass, needle, LED, screen, crew or exterior-panel `_int` meshes), written as `i_internal` (every part)
   and `e_internal` (parts of 500 triangles and up: the outside copy seen through the windows), materials as the exterior's. `i_body` = the
