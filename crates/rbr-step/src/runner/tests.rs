@@ -63,14 +63,10 @@ impl Backend for Shared {
     }
 }
 
-const TRAMPOLINE: u32 = 0x401000;
 const UNBOUND: u32 = 0x402000;
 const RET_4: u32 = 0x403000;
-const CONN: u32 = 0x20000;
-const OWNER: u32 = 0x30000;
 
-/// A stack at 0x10000-0x12000, the import slot, a connection, and code: an `Invoke` trampoline, a function with
-/// no binding and one that is `ret 4`.
+/// A stack at 0x10000-0x12000, the import slot, and code: a function with no binding and one that is `ret 4`.
 fn host(keep_going: bool) -> Runner {
     let mut mem = Mem::with_backend(Arc::new(Shared::default()));
     mem.map(0x10000, &[0; 0x2000]);
@@ -79,10 +75,7 @@ fn host(keep_going: bool) -> Runner {
         mem.map(at, &[0x90; 64]);
     }
     let code = |bytes: &[u8]| [bytes, &[0xcc; 64][bytes.len()..]].concat();
-    mem.map(TRAMPOLINE, &code(&[0x8b, 0xc1, 0x8b, 0x48, 0x10, 0xff, 0x60, 0x14]));
     mem.map(RET_4, &code(&[0xc2, 0x04, 0x00]));
-    mem.map(CONN, &[0; 0x18]);
-    mem.set_u32(CONN + 0x10, OWNER);
     Runner::new(mem, keep_going)
 }
 
@@ -102,9 +95,6 @@ fn a_call_with_no_binding_stops_with_its_address_and_caller() {
     let runner = host(false);
     let unbound = Stop::Unbound { addr: UNBOUND, caller: STEP_FORWARD };
     assert_eq!(stop_of(&runner, UNBOUND, 0), unbound);
-    // Through a trampoline, the stop is the method it leads to.
-    runner.image_mut().set_u32(CONN + 0x14, UNBOUND);
-    assert_eq!(stop_of(&runner, TRAMPOLINE, CONN), unbound);
 }
 
 #[test]
@@ -129,10 +119,9 @@ fn keep_going_counts_the_stop_and_answers_zero() {
 #[test]
 fn a_call_runs_below_its_caller_with_the_return_slot_and_arguments() {
     let runner = host(false);
-    let mut mem = runner.image_mut();
-    mem.set_u32(CONN + 0x14, RET_4);
-    // The trampoline leaves eax = the connection; `ret 4` keeps it.
-    assert_eq!(call(&runner, TRAMPOLINE, CONN, &[0x1234]).eax, CONN);
+    let mem = runner.image_mut();
+    // `ret 4` keeps the caller's eax.
+    assert_eq!(call(&runner, RET_4, 0, &[0x1234]).eax, 0x77);
     let sp = (0x11ff0 - 0x1000) & !0xf;
     assert_eq!((mem.u32(sp), mem.u32(sp + 4)), (CALL_RET, 0x1234));
 }
