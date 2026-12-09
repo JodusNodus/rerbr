@@ -116,8 +116,8 @@ impl<S: Raw> core_physics::StepHost<S> for PhysicsStepCalls<'_> {
     }
 
     fn collide_window(&mut self, physics: u32, window: f32) {
-        // `CPhysics::CollideWork`'s port, counted as its run. The call's words stay, as the call left them.
-        crate::enter(self.host, &mut self.mem, self.stack.loop_arg(), &[window.to_bits()]);
+        // `CPhysics::CollideWork`'s port, counted as its run.
+        crate::enter(self.host, self.stack.loop_arg());
         let mut ctx = Ctx { mem: self.mem.clone(), host: self.host };
         super::detection::collide_window_at(&mut ctx, self.stack.loop_arg(), physics, window);
     }
@@ -137,7 +137,7 @@ impl<S: Raw> core_physics::StepHost<S> for PhysicsStepCalls<'_> {
             core_physics::PENETRATION_NAME,
             stack.penetration_prof_local(),
             |ctx| {
-                crate::enter(ctx.host, &mut ctx.mem, stack.loop_void(), &[]);
+                crate::enter(ctx.host, stack.loop_void());
                 super::detection::penetration_check_at(ctx, stack.loop_void(), physics);
                 let events = layout::step_scratch_events(&ctx.mem, physics);
                 crate::call_or_trivial(ctx.host, stack.loop_arg(), 0x499e70, telemetry, &[events]);
@@ -160,19 +160,19 @@ impl<S: Raw> core_physics::StepHost<S> for PhysicsStepCalls<'_> {
 
     fn solver_sweep_events(&mut self, solver: u32) {
         // `E38_004FBC20`'s port, counted as its run. The call's return slot stays, as the call left it.
-        crate::enter(self.host, &mut self.mem, self.stack.loop_void(), &[]);
+        crate::enter(self.host, self.stack.loop_void());
         crate::collision::refresh_events_at(self.host, &mut self.mem, solver);
     }
 
     fn solver_step(&mut self, solver: u32) {
         // `E38_004FC590X`'s port, counted as its run.
-        crate::enter(self.host, &mut self.mem, self.stack.loop_void(), &[]);
+        crate::enter(self.host, self.stack.loop_void());
         crate::collision::correct_penetrations_at(self.host, &mut self.mem, self.stack.loop_void(), solver);
     }
 
     fn solver_pass(&mut self, solver: u32) {
         // `E38_004FCA20`'s port, counted as its run.
-        crate::enter(self.host, &mut self.mem, self.stack.loop_void(), &[]);
+        crate::enter(self.host, self.stack.loop_void());
         crate::collision::solve_due_events_at(self.host, &mut self.mem, self.stack.loop_void(), solver);
     }
 

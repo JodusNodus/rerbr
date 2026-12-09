@@ -104,7 +104,7 @@ fn update_seed_body(host: &dyn Host, mem: &mut Mem, esp: u32, car: u32, p: u32) 
 
 /// `UpdateSeed` on `car` as the host's call at `sp`; returns eax.
 pub(super) fn update_seed_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, p: u32) -> u32 {
-    let esp = enter(host, mem, sp, &[p]);
+    let esp = enter(host, sp);
     update_seed_body(host, mem, esp, car, p)
 }
 
@@ -188,7 +188,7 @@ impl WiringCalls for Mrr<'_> {
 /// and its bodies' first frames. The seed block and the pair are at the original's frame offsets, so the block's unset
 /// word is the stack's as in the original.
 fn wire_damage_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32) {
-    let esp = enter(host, mem, sp, &[]);
+    let esp = enter(host, sp);
     let frame = Frame::new(host, esp);
     let mut calls = Mrr { host: &frame };
     wiring::wire_damage(&mut calls, mem, car, esp - MRR_BLOCK);

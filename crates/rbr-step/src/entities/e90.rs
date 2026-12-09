@@ -17,7 +17,7 @@ struct E90BuildHost<'a> {
 impl E90BuildHost<'_> {
     /// `CFenceHandler::BuildPost` (0x602fe0) entered at `sp`.
     fn build_post_at(&mut self, sp: u32, handler: u32, segment: u32, dummies: u32, mem: u32) -> u32 {
-        let esp = enter(self.host, &mut self.mem, sp, &[segment, dummies, mem]);
+        let esp = enter(self.host, sp);
         let mut calls = E90SegmentHost { host: self.host, mem: self.mem.clone(), frame: esp };
         layout::build_fence_post(&mut self.mem, handler, segment, dummies, mem, &mut calls)
     }
@@ -30,7 +30,7 @@ impl rbr_physics::entities::layout::FenceGroupCalls for E90BuildHost<'_> {
 
     /// `E90SegPool::Init` (0x601270).
     fn init(&mut self, pool: u32, count: u32, mem: u32) -> u32 {
-        let esp = enter(self.host, &mut self.mem, self.frame - 0x2c, &[count, mem]);
+        let esp = enter(self.host, self.frame - 0x2c);
         let mut calls = E90SegPoolHost { host: self.host, frame: esp, release_sp: esp - 0x24 };
         layout::init_segment_pool(&mut self.mem, pool, count, mem, &mut calls)
     }
@@ -46,7 +46,7 @@ impl rbr_physics::entities::layout::FenceGroupCalls for E90BuildHost<'_> {
 
     /// `CFenceHandler::BuildSpan` (0x6029b0).
     fn build_span(&mut self, handler: u32, span: u32, prev: u32, post: u32, dummy: u32, mem: u32) -> u32 {
-        let esp = enter(self.host, &mut self.mem, self.frame - 0x40, &[span, prev, post, dummy, mem]);
+        let esp = enter(self.host, self.frame - 0x40);
         let mut calls = E90SegmentHost { host: self.host, mem: self.mem.clone(), frame: esp };
         layout::build_fence_span(&mut self.mem, handler, span, prev, post, dummy, mem, &mut calls)
     }
@@ -103,19 +103,19 @@ pub(super) fn e90_seg_dtor_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Declin
 impl E90SegmentHost<'_> {
     /// `E90Seg::Init` (0x605b60) entered at `sp`.
     fn init_at(&mut self, sp: u32, segment: u32, dummy: u32) {
-        enter(self.host, &mut self.mem, sp, &[dummy]);
+        enter(self.host, sp);
         layout::init_segment(&mut self.mem, segment, dummy, &mut E90SegInitHost { host: self.host });
     }
 
     /// `E90PartPool::Init` (0x6026a0) entered at `sp`.
     fn parts_init_at(&mut self, sp: u32, segment: u32, count: u32, mem: u32) -> u32 {
-        let esp = enter(self.host, &mut self.mem, sp, &[count, mem]);
+        let esp = enter(self.host, sp);
         layout::init_particle_pool(&mut self.mem, segment, count, mem, &mut E90PoolHost { host: self.host, frame: esp })
     }
 
     /// `E90PtrTab::Init` (0x6027a0) entered at `sp`.
     fn springs_init_at(&mut self, sp: u32, segment: u32, count: u32, mem: u32) -> u32 {
-        let esp = enter(self.host, &mut self.mem, sp, &[count, mem]);
+        let esp = enter(self.host, sp);
         layout::init_spring_table(&mut self.mem, segment, count, mem, &mut E90PoolHost { host: self.host, frame: esp })
     }
 }
@@ -157,12 +157,12 @@ impl rbr_physics::entities::layout::FenceSegmentCalls for E90SegmentHost<'_> {
     }
 
     fn bends_init(&mut self, segment: u32, count: u32, mem: u32) -> u32 {
-        let esp = enter(self.host, &mut self.mem, self.frame - 0x40, &[count, mem]);
+        let esp = enter(self.host, self.frame - 0x40);
         layout::init_bend_pool(&mut self.mem, segment, count, mem, &mut E90PoolHost { host: self.host, frame: esp })
     }
 
     fn pins_init(&mut self, segment: u32, count: u32, mem: u32) -> u32 {
-        let esp = enter(self.host, &mut self.mem, self.frame - 0xa8, &[count, mem]);
+        let esp = enter(self.host, self.frame - 0xa8);
         layout::init_pin_pool(&mut self.mem, segment, count, mem, &mut E90PoolHost { host: self.host, frame: esp })
     }
 
@@ -195,7 +195,7 @@ impl rbr_physics::entities::layout::FenceSegmentCalls for E90SegmentHost<'_> {
 /// `E90Group::Build` (0x601470), called at `sp` as the host would call it. Native allocation keeps the original
 /// placement; the group loop and its segment/dummy links run through the typed layout port.
 pub(super) fn build(host: &dyn Host, mem: &mut Mem, sp: u32, group: u32) {
-    let esp = enter(host, mem, sp, &[]);
+    let esp = enter(host, sp);
     layout::build_fence_group(mem, group, &mut E90BuildHost { host, mem: mem.clone(), frame: esp });
 }
 

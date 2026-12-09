@@ -32,8 +32,8 @@ impl ContactVoteHost for VoteCalls<'_> {
         let e = with_solids(self.host, &mut self.mem, |s| layout::contact_record(s, this, k));
         let (a, b) = (self.frame + 0x20, self.frame + 0x30);
         let args = [a, b, self.frame + 0x1c, self.frame + 0x18, e, self.range];
-        // `BigA`'s port, counted as its run. The call's words stay, as the call left them.
-        let esp = crate::enter(self.host, &mut self.mem, self.frame - 0x1c, &args);
+        // `BigA`'s port, counted as its run.
+        let esp = crate::enter(self.host, self.frame - 0x1c);
         let hit = big_a_at(self.host, &mut self.mem, esp, self.this, args) != 0;
         Ok(hit.then(|| Impulse { force: Vec4::load(&self.mem, a), torque: Vec4::load(&self.mem, b) }))
     }

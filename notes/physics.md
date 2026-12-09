@@ -92,7 +92,9 @@ scopes switch to 53 bits and restore. Under NGP the race runs at PC=53 (0x27f), 
   `ComposeA` (0x51b4c0) are thiscall `ret 0xc` with three arguments, some callers reuse earlier pushes, and
   `CSolid::E43Vf6C` leaves three words for 0x51b4c0 (the only argument-word reuse on drive2 attempt 5: 4 a step).
   Unwritten lanes (a w lane after a three-float write, then a four-lane `CopyFrom`) hold stack garbage; the
-  recording compare excludes those words by name ([verification.md](verification.md#masks)).
+  recording compare excludes those words by name ([verification.md](verification.md#masks)). A direct Rust call
+  (`rbr_step::enter`) writes no call words (2026-12-09): gate, five drives and school sweep unchanged without them,
+  so no recorded run reads them; an unrecorded path that reads one sees other garbage than the original.
 - Residue rule: a stack word the original reads without anything having written it in the step is
   `rbr_step::RESIDUE` (0), held and per call. 0 because a lane of 0.0 makes no NaN, infinity or denormal in lanewise
   arithmetic; it changes only words that carry garbage. Evidence for each site: a build that filled the word with a

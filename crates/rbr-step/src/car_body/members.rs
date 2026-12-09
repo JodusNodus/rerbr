@@ -126,7 +126,7 @@ fn collide6000_body(host: &dyn Host, mem: &mut Mem, esp: u32, car: u32, dir: Vec
 /// `Collide6000` on `car` as the host's call at `sp`: the probe on `dir`, the words for `c` and `b`. The call's three
 /// argument words (addresses in the caller's frame) are not written: the probe takes its values.
 fn collide6000_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, dir: Vec4) -> [u32; 2] {
-    let esp = enter(host, mem, sp, &[]);
+    let esp = enter(host, sp);
     collide6000_body(host, mem, esp, car, dir)
 }
 
@@ -217,7 +217,7 @@ pub(super) fn reset_scratch_and_dispatch(ctx: &mut Ctx, r: &Regs) -> Result<Retu
 /// `MotionProbe` (0x4e7730, thiscall `(out*)`) on `car`, as the host's call at `sp`: the car's integer surface probe, its
 /// `out` word stored; returns eax.
 pub(super) fn motion_probe_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, out: u32) -> u32 {
-    let esp = enter(host, mem, sp, &[out]);
+    let esp = enter(host, sp);
     let frame = Frame::new(host, esp);
     let mut calls = Car { mem: mem.clone(), host: &frame, scratch: probe_scratch(esp) };
     let outcome = on_car_in(&frame, mem, |m| probe::motion_probe(&mut calls, m, car));

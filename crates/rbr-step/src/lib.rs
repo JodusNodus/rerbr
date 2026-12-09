@@ -168,16 +168,9 @@ pub(crate) fn fill_residue(mem: &mut Mem, at: u32, words: u32) {
 }
 
 /// A binding's code called directly in place of the host call `host.call_at(sp, ..)`: counted as a run
-/// ([`Host::ran_direct`]) and the call's words (the return address and `args`) written at the callee's entry esp as the
-/// host writes them ("Stack residue is behaviour"). Returns that esp.
-pub(crate) fn enter(host: &dyn Host, mem: &mut Mem, sp: u32, args: &[u32]) -> u32 {
-    let _ = (mem, args);
-    host.ran_direct();
-    host.call_esp(sp)
-}
-
-/// [`enter`] without the call's words: for a leaf, or a caller that reads none of them after it.
-pub(crate) fn enter_leaf(host: &dyn Host, sp: u32) -> u32 {
+/// ([`Host::ran_direct`]). Returns the callee's entry esp. The call's words (return address, arguments) are not
+/// written: no later read sees them (notes/physics.md "Stack residue is behaviour").
+pub(crate) fn enter(host: &dyn Host, sp: u32) -> u32 {
     host.ran_direct();
     host.call_esp(sp)
 }
