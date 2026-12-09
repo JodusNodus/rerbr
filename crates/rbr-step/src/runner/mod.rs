@@ -986,13 +986,31 @@ impl Host for Runner {
     }
 
     fn event(&self, event: crate::events::Event) {
+        use crate::events::Event;
         match event {
-            crate::events::Event::BrakeWall { inside, crossed } => self.captures.push_brake_wall(inside, crossed),
-            crate::events::Event::Damping(payload) => {
+            Event::BrakeWall { inside, crossed } => self.captures.push_brake_wall(inside, crossed),
+            Event::Damping(payload) => {
                 if self.keep_tyre_particles {
                     self.captures.push_damping(payload);
                 }
             }
+            Event::TyreParticles(payload) => {
+                if self.keep_tyre_particles {
+                    self.captures.push_tyre_particles(payload);
+                }
+            }
+            Event::Retire { code } => self.captures.push_retire(code),
+            Event::OutsideAssistance { code } => self.captures.push_outside_assistance(code),
+            Event::StandStill { count, kind } => self.captures.push_stand_still(count, kind),
+            Event::CarProblem { kind } => self.captures.push_car_problem(kind),
+            Event::CarDamage(payload) => {
+                if self.keep_tyre_particles {
+                    self.captures.push_car_damage(payload);
+                }
+            }
+            Event::EngineFire => self.captures.push_engine_fire(self.keep_tyre_particles),
+            Event::Speech { code } => self.captures.push_speech(code),
+            Event::Damper { strut, signal } => self.captures.push_damper(strut, signal),
         }
     }
 

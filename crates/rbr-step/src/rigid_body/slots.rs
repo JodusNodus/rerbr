@@ -2,7 +2,7 @@
 //! emit, the definition and state constructors, the scratch flush and sleep test, and the row transforms.
 
 use rbr_physics::mem::Mem;
-use rbr_physics::physics_core::layout::{self as core_layout, signal_emit};
+use rbr_physics::physics_core::layout::{self as core_layout};
 use rbr_physics::rigid_body::force::accumulate_force;
 use rbr_physics::rigid_body::host::HostUnavailable;
 use rbr_physics::rigid_body::impulse::{self, ImpulseHost};
@@ -134,38 +134,12 @@ pub(super) fn clamp_velocity_along(ctx: &mut Ctx, r: &Regs) -> Result<Return, De
     Ok(Return::void(eax, 16))
 }
 
-/// The connection calls and error paths of `CMultiSignal1<CSigDampingCollision>::Emit`.
-struct DampingEmit<'a> {
-    host: &'a dyn Host,
-    sp: u32,
-    name: u32,
-    eax: u32,
-}
-
-impl signal_emit::SignalHost for DampingEmit<'_> {
-    fn invoke(&mut self, mem: &mut Mem, conn: u32, sig: u32) {
-        let target = core_layout::vtable_target(mem, conn, 4);
-        self.eax = self.host.call_at(self.sp, target, conn, &[sig]).eax;
-    }
-
-    fn log_recursive(&mut self) {
-        let log = crate::SignalCalleesAt { host: self.host, sp: self.sp, name: self.name };
-        self.eax = log.log_recursive_eax();
-    }
-
-    fn log_range(&mut self, _count: u32) {
-        unreachable!("the binding declines out-of-range damping emits (the original traps)")
-    }
-}
-
-/// thiscall `(event*)`: the `CMultiSignal1` emit at `this` (the damping-collision signal's, `CSolid::Emit`, and the body
-/// event's, 0x51f7c0: the same template); its listeners are invoked in list order.
-pub(super) fn damping_emit<const EMIT: u32>(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let signal_at = r.ecx;
-    crate::decline_emit_trap(&ctx.mem, signal_at)?;
-    let mut emit = DampingEmit { host: ctx.host, sp: r.esp - 24, name: crate::emit_name(EMIT), eax: 0 };
-    signal_emit::emit(&mut ctx.mem, &mut emit, signal_at, r.stack[0]);
-    Ok(Return::void(emit.eax, 4))
+/// thiscall `(event*)`: the body's emit instances (damping, state, detach, body event), all with no host consumer
+/// after round 1 (their call sites are typed events or dropped). The bindings are dead: counted only.
+pub(super) fn damping_emit<const EMIT: u32>(ctx: &mut Ctx, _r: &Regs) -> Result<Return, Decline> {
+    let _ = EMIT;
+    ctx.host.ran_direct();
+    Ok(Return::void(0, 4))
 }
 
 /// cdecl `(outer)`, eax: the definition block, or 0 when the allocation fails (the constructor is not run then).

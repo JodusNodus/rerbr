@@ -9,6 +9,7 @@ use rbr_physics::mem::Mem;
 
 use super::Frame;
 use crate::enter;
+use crate::events::Event;
 use crate::{Ctx, Decline, Host, Regs, Return};
 use rbr_physics::car_body::store::CarStore;
 
@@ -77,12 +78,9 @@ impl<S: CarStore> ControlCalls<S> for Seed<'_> {
         (ret, self.mem.u32(out))
     }
 
-    fn emit_problem(&mut self, obj: u32, pair: [u32; 2]) {
-        let at = self.esp - 0x28;
-        self.mem.set_u32(at, pair[0]);
-        self.mem.set_u32(at + 4, pair[1]);
-        let target = crate::ngp::Call::CarProblem.address();
-        self.host.call_at(self.sp(4), target, obj, &[at]);
+    fn emit_problem(&mut self, _obj: u32, pair: [u32; 2]) {
+        self.host.ran_direct();
+        self.host.event(Event::CarProblem { kind: pair[0] });
     }
 
     fn assist(&mut self, car: u32, words: [u32; 3]) {
@@ -186,10 +184,9 @@ impl WiringCalls for Mrr<'_> {
         crate::call_or_trivial(self.host, 0, callee, this, args);
     }
 
-    fn emit(&mut self, obj: u32, pair: [u32; 2]) {
-        self.mem.set_u32(self.pair, pair[0]);
-        self.mem.set_u32(self.pair + 4, pair[1]);
-        self.host.call(EMIT_CAR_INIT, obj, &[self.pair]);
+    fn emit(&mut self, _obj: u32, _pair: [u32; 2]) {
+        // `CSigMrRCarInit` is boot-only with no host consumer: an empty emit leaves nothing a later read sees.
+        self.host.ran_direct();
     }
 }
 

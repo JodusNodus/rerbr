@@ -21,6 +21,8 @@ use super::{call_wheel, on_wheel_store, on_wheels, set_dirty_held, Init, Libm, W
 use crate::car_body::on_held_car;
 use crate::collision::{RAY_CLEAR, RAY_SEEDS};
 use crate::entities::{Op, BODY_COMPOSE};
+use crate::events::Event;
+use crate::runner::TYRE_PARTICLES_BYTES;
 use crate::vcu::SET_DIRTY;
 use crate::{Ctx, Decline, Host, Regs, Return};
 
@@ -542,16 +544,20 @@ impl layout::StepCalls for Step<'_> {
         Vec3 { x: self.mem.f32(f + 0xF0), y: self.mem.f32(f + 0xF4), z: self.mem.f32(f + 0xF8) }
     }
 
-    fn emit_tyre_particles(&mut self, this: u32, normal: Vec4, multi_tire: u32) {
-        // 0x53D0D0, or NGP's 0x1005f8a0, which reads the wheel from esi. The signal's payload is the frame's block at
-        // +0x1E0, with the wheel's index first, the normal at +0x220 and the tags at +0x280.
+    fn emit_tyre_particles(&mut self, this: u32, normal: Vec4, _multi_tire: u32) {
+        // The tyre-particle payload as a typed event. An empty emit leaves nothing a later read sees: counted only.
         let f = self.scratch;
         normal.store(&mut self.mem, f + 0x220);
         self.mem.set_u32(f + 0x1E0, self.mem.u32(this + WHEEL_INDEX));
         self.mem.set_u32(f + 0x280, self.mem.u32(this + LAST_TAG_1));
         self.mem.set_u32(f + 0x284, self.mem.u32(this + LAST_TAG_2));
         self.mem.set_u32(f + 0x288, self.mem.u32(this + LAST_WEIGHT));
-        self.host.call_at(f - 8, crate::ngp::Call::TyreParticles.address(), multi_tire, &[f + 0x1E0]);
+        let mut payload = [0; TYRE_PARTICLES_BYTES];
+        for (k, byte) in payload.iter_mut().enumerate() {
+            *byte = self.mem.u8(f + 0x1E0 + k as u32);
+        }
+        self.host.ran_direct();
+        self.host.event(Event::TyreParticles(payload));
     }
 }
 
@@ -587,12 +593,19 @@ impl layout::FinishCalls for Finish<'_> {
         self.host.call_at(sp, 0x529D30, this, &[index, drop]);
     }
 
-    fn emit(&mut self, signal: u32, payload: u32, sp: u32) {
-        self.host.call_at(sp, 0x53D0D0, signal, &[payload]);
+    fn emit(&mut self, _signal: u32, payload: u32, _sp: u32) {
+        // The tyre-particle payload as a typed event (the finish never runs on the recorded drives).
+        let mut bytes = [0; TYRE_PARTICLES_BYTES];
+        for (k, byte) in bytes.iter_mut().enumerate() {
+            *byte = self.mem.u8(payload + k as u32);
+        }
+        self.host.ran_direct();
+        self.host.event(Event::TyreParticles(bytes));
     }
 
-    fn emit_noise(&mut self, scratch: u32, sp: u32) {
-        self.host.call_at(sp, 0x535890, scratch, &[]);
+    fn emit_noise(&mut self, _scratch: u32, _sp: u32) {
+        // `CScratch::EmitNoise` has no host consumer and never runs on the recorded drives: counted only.
+        self.host.ran_direct();
     }
 }
 

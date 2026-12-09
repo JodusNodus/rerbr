@@ -10,9 +10,8 @@ use rbr_physics::ntweak;
 use super::car_calls::{car_calls, car_calls_at, Car};
 use super::seed::SLOT_S158;
 use super::Frame;
-use crate::engine_driveline::SIGNALS;
 use crate::enter;
-use crate::runner::OUTSIDE_ASSISTANCE_EMIT;
+use crate::events::Event;
 use crate::vcu::SET_DIRTY;
 use crate::{Ctx, Decline, Host, Regs, Return};
 
@@ -33,8 +32,8 @@ impl AssistCalls for Car<'_> {
     }
 
     fn emit_outside(&mut self, code_at: u32) {
-        let emitter = self.mem.u32(SIGNALS) + OUTSIDE_EMITTER;
-        self.host.call(OUTSIDE_ASSISTANCE_EMIT, emitter, &[code_at]);
+        self.host.ran_direct();
+        self.host.event(Event::OutsideAssistance { code: self.mem.u32(code_at) });
     }
 
     fn reset_car(&mut self, car: u32) {
@@ -64,19 +63,14 @@ impl AssistCalls for Car<'_> {
 /// The calls `E34_RetireA` makes: the retire emit with its code word's address, and `Assist8DF0` on the car.
 impl RetireCalls for Car<'_> {
     fn emit_retire(&mut self, code_at: u32) {
-        let emitter = self.mem.u32(SIGNALS) + RETIRE_EMITTER;
-        let target = crate::ngp::Call::Retire.address();
-        self.host.call(target, emitter, &[code_at]);
+        self.host.ran_direct();
+        self.host.event(Event::Retire { code: self.mem.u32(code_at) });
     }
 
     fn assist(&mut self, car: u32, a: u32, b: u32, c: u32) {
         assist_at(self.host, &mut self.mem, 0, car, [a, b, c]);
     }
 }
-
-/// The retire and outside-assistance emitters' offsets on the signal global (the asm's `add ecx, ...`).
-const RETIRE_EMITTER: u32 = 0xABB0;
-const OUTSIDE_EMITTER: u32 = 0xD378;
 
 /// `CCar::Assist8DF0` (0x4e8df0, thiscall `(a, b, c)`) on `car`, as the host's call at `sp`: the outside-assistance worker
 /// (`layout::outside_assistance`).

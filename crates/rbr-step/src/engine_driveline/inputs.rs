@@ -3,10 +3,9 @@
 use rbr_physics::engine_driveline::layout::DriveView;
 use rbr_physics::engine_driveline::store::{DriveStore, EngineTables};
 use rbr_physics::engine_driveline::{drive, layout};
-use rbr_physics::physics_core::layout::signal_emit;
 
 use super::{f, is_held, on_drive};
-use crate::{Ctx, Decline, Regs, Return, SignalCallees};
+use crate::{Ctx, Decline, Host, Regs, Return};
 
 /// `ret 4` with no body (0x503860, 0x5043b0): the original does nothing with its argument.
 pub(super) fn nop_ret4(_ctx: &mut Ctx, _r: &Regs) -> Result<Return, Decline> {
@@ -25,18 +24,16 @@ pub(crate) fn clear_lanes(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(0, 0))
 }
 
-/// thiscall `(sig)`: `E41EngineNoiseSignal::Emit` (0x50ef50), the physics core's emit with the connections through the
-/// host. A count out of range declines (the original traps).
-pub(super) fn emit_noise(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    crate::decline_emit_trap(&ctx.mem, r.ecx)?;
-    signal_emit::emit(&mut ctx.mem, &mut SignalCallees(ctx.host, crate::emit_name(0x50ef50)), r.ecx, r.stack[0]);
+/// thiscall `(sig)`: `E41EngineNoiseSignal::Emit` (0x50ef50), with no host consumer. The binding is dead (no run
+/// reaches it): counted only.
+pub(super) fn emit_noise(ctx: &mut Ctx, _r: &Regs) -> Result<Return, Decline> {
+    ctx.host.ran_direct();
     Ok(Return::void(0, 4))
 }
 
-/// thiscall `(sig)`: the gear-change signal's `CMultiSignal1::Emit` instantiation.
-pub(super) fn emit_gear_change(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    crate::decline_emit_trap(&ctx.mem, r.ecx)?;
-    signal_emit::emit(&mut ctx.mem, &mut SignalCallees(ctx.host, crate::emit_name(0x506f20)), r.ecx, r.stack[0]);
+/// thiscall `(sig)`: the gear-change signal's emit (0x506f20), with no host consumer. The binding is dead.
+pub(super) fn emit_gear_change(ctx: &mut Ctx, _r: &Regs) -> Result<Return, Decline> {
+    ctx.host.ran_direct();
     Ok(Return::void(0, 4))
 }
 

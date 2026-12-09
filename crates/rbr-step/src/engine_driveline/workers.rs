@@ -102,12 +102,9 @@ impl GearHost for Gear<'_> {
         self.mem.u32(car + 0x30)
     }
 
-    fn emit_gear_change(&mut self, payload: [u32; 4]) {
-        for (k, word) in payload.iter().enumerate() {
-            self.mem.set_u32(self.payload_at + 4 * k as u32, *word);
-        }
-        let slot = self.mem.u32(SIGNALS) + GEAR_CHANGE_SLOT;
-        self.host.call(EMIT_GEAR_CHANGE, slot, &[self.payload_at]);
+    fn emit_gear_change(&mut self, _payload: [u32; 4]) {
+        // `CSigMrRCarGearChange` has no host consumer: an empty emit leaves nothing a later read sees.
+        self.host.ran_direct();
     }
 }
 

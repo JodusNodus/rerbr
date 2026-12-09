@@ -176,6 +176,51 @@ impl Watch {
         self.particle_events.borrow_mut().push((2, payload));
     }
 
+    /// A tyre-particle payload, kept for the host (with `keep`).
+    pub(crate) fn push_tyre_particles(&self, payload: [u8; TYRE_PARTICLES_BYTES]) {
+        self.tyre_particles.borrow_mut().push(payload);
+    }
+
+    /// A retire code, kept for the host.
+    pub(crate) fn push_retire(&self, code: u32) {
+        self.retire.set(Some(code));
+    }
+
+    /// An outside-assistance code, kept for the host.
+    pub(crate) fn push_outside_assistance(&self, code: u32) {
+        self.outside_assistance.set(Some(code));
+    }
+
+    /// A stand-still payload (count, kind), kept for the host.
+    pub(crate) fn push_stand_still(&self, count: u32, kind: u32) {
+        self.stand_still.set(Some([count, kind]));
+    }
+
+    /// A car-problem kind, kept for the host.
+    pub(crate) fn push_car_problem(&self, kind: u32) {
+        self.car_problem.set(Some(kind));
+    }
+
+    /// A car-damage payload, kept for the host (with `keep`).
+    pub(crate) fn push_car_damage(&self, payload: [u8; PARTICLE_EVENT_BYTES]) {
+        self.particle_events.borrow_mut().push((1, payload));
+    }
+
+    /// An engine fire, counted for the host, with its particle payload (with `keep`).
+    pub(crate) fn push_engine_fire(&self, with_particles: bool) {
+        self.engine_fires.set(self.engine_fires.get() + 1);
+        if with_particles {
+            let mut payload = [0; PARTICLE_EVENT_BYTES];
+            payload[..4].copy_from_slice(&1.0f32.to_bits().to_le_bytes());
+            self.particle_events.borrow_mut().push((3, payload));
+        }
+    }
+
+    /// A damage-speech code, kept for the host.
+    pub(crate) fn push_speech(&self, code: u32) {
+        self.speech.set(self.speech.get() | 1 << (code & 0x1f));
+    }
+
     /// The tyre-particle payloads emitted since the last call (with `keep`), in emit order.
     pub(crate) fn take_tyre_particles(&self) -> Vec<[u8; TYRE_PARTICLES_BYTES]> {
         self.tyre_particles.take()

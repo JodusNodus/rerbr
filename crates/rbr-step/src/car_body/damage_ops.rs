@@ -5,6 +5,8 @@ use rbr_physics::car_body::layout;
 use rbr_physics::mem::Mem;
 
 use super::car_calls::scratch;
+use crate::events::Event;
+use crate::runner::PARTICLE_EVENT_BYTES;
 use crate::{Ctx, Decline, Host, Regs, Return};
 
 /// thiscall `(a1..a8)`, `ret 0x20`: `CCarDamageHandler::ImpactScale` (slot 2) calls slot 1 with the length scaled by 0.08.
@@ -85,8 +87,21 @@ impl layout::DamageHitCalls for DamageHit<'_> {
         crate::collision::copy_vec4(self.host, &mut self.mem, dst, src);
     }
 
-    fn emit(&mut self, sp: u32, emit: u32, emitter: u32, signal: u32) {
-        self.host.call_at(sp, emit, emitter, &[signal]);
+    fn emit(&mut self, _sp: u32, emit: u32, _emitter: u32, signal: u32) {
+        // An empty emit leaves nothing a later read sees (the guard goes 1 then 0): counted, then the typed event.
+        self.host.ran_direct();
+        match emit {
+            0x4ef1d0 => {
+                let mut payload = [0; PARTICLE_EVENT_BYTES];
+                for (k, byte) in payload.iter_mut().enumerate() {
+                    *byte = self.mem.u8(signal + k as u32);
+                }
+                self.host.event(Event::CarDamage(payload));
+            }
+            0x4ef290 => self.host.event(Event::EngineFire),
+            0x4ae0d0 => self.host.event(Event::Speech { code: self.mem.u32(signal) }),
+            _ => unreachable!("a damage emit is car damage, engine fire or speech"),
+        }
     }
 }
 
@@ -117,7 +132,22 @@ pub(super) fn ring_store(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 struct DamageOps<'a>(&'a dyn Host);
 
 impl layout::DamageOpsCalls for DamageOps<'_> {
-    fn call(&mut self, _mem: &mut Mem, callee: u32, this: u32, args: &[u32]) {
+    fn call(&mut self, mem: &mut Mem, callee: u32, this: u32, args: &[u32]) {
+        // The boot-only init emit has no host consumer; the damage emit goes as a typed event.
+        if callee == 0x4ef350 {
+            self.0.ran_direct();
+            return;
+        }
+        if callee == 0x4ef1d0 {
+            self.0.ran_direct();
+            let mut payload = [0; PARTICLE_EVENT_BYTES];
+            let at = args[0];
+            for (k, byte) in payload.iter_mut().enumerate() {
+                *byte = mem.u8(at + k as u32);
+            }
+            self.0.event(Event::CarDamage(payload));
+            return;
+        }
         self.0.call(callee, this, args);
     }
 }

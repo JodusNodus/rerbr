@@ -6,19 +6,16 @@ use rbr_physics::collision::layout::wall_tree::{
 use rbr_physics::collision::layout::{self, WallBoxFrame};
 use rbr_physics::math::vec::Vec4;
 use rbr_physics::mem::Mem;
-use rbr_physics::physics_core::layout::signal_emit;
 
 use crate::entities::Op;
 use crate::events::Event;
 use crate::rigid_body::solid_word;
-use crate::{Ctx, Decline, Host, Regs, Return, SignalCallees};
+use crate::{Ctx, Decline, Host, Regs, Return};
 
-/// thiscall `(sig)`: `CMultiSignal1<const CSigCarBrakeWallPenetration&>::Emit` (0x4e4490), the signal template's emit
-/// with the connections through the host (as `E41EngineNoiseSignal::Emit`). A count out of range declines (the original
-/// traps).
-pub(super) fn brake_wall_emit(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    crate::decline_emit_trap(&ctx.mem, r.ecx)?;
-    signal_emit::emit(&mut ctx.mem, &mut SignalCallees(ctx.host, crate::emit_name(0x4e4490)), r.ecx, r.stack[0]);
+/// thiscall `(sig)`: the brake-wall penetration emit (0x4e4490), now a typed event at its call site. The binding is
+/// dead (no run reaches it): counted only.
+pub(super) fn brake_wall_emit(ctx: &mut Ctx, _r: &Regs) -> Result<Return, Decline> {
+    ctx.host.ran_direct();
     Ok(Return::void(0, 4))
 }
 

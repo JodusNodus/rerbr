@@ -95,10 +95,9 @@ impl engine::CarWalkHost for Sim8E20Calls<'_> {
 }
 
 impl engine::EngineStepHost for Sim8E20Calls<'_> {
-    fn emit(&mut self, signal: u32) {
-        let manager = self.mem.u32(SIGNALS) + 0x6050;
-        let target = crate::ngp::Call::EngineNoise.address();
-        self.host.call(target, manager, &[signal]);
+    fn emit(&mut self, _signal: u32) {
+        // `E41EngineNoiseSignal` has no host consumer (the noise is read from the image): counted only.
+        self.host.ran_direct();
     }
 
     fn graph_push(&mut self, graph: u32, value: f32) {
@@ -115,24 +114,23 @@ impl engine::EngineStepHost for Sim8E20Calls<'_> {
     }
 }
 
-/// `Sim8CF0`'s host: the emit runs as the original does.
+/// `Sim8CF0`'s host: the exhaust emit has no host consumer.
 struct Sim8CF0Calls<'a> {
     host: &'a dyn Host,
-    /// The exhaust signal emitter selected for this run.
-    emit: u32,
 }
 
 impl engine::SignalHost for Sim8CF0Calls<'_> {
-    fn signal(&mut self, obj: u32, arg: u32) -> u32 {
-        self.host.call(self.emit, obj, &[arg]).eax
+    fn signal(&mut self, _obj: u32, _arg: u32) -> u32 {
+        // The exhaust signal has no host consumer (read from the image): an empty emit leaves eax 0: counted only.
+        self.host.ran_direct();
+        0
     }
 }
 
-/// thiscall `()`, eax: the emit's eax (`layout::signal_update`).
+/// thiscall `()`, eax 0: the exhaust signal has no host consumer.
 pub(super) fn sim8cf0(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let host = ctx.host;
-    let emit = crate::ngp::Call::Exhaust.address();
-    let eax = on_engine(ctx, r.ecx, |e| layout::signal_update(&mut Sim8CF0Calls { host, emit }, e, r.ecx));
+    let eax = on_engine(ctx, r.ecx, |e| layout::signal_update(&mut Sim8CF0Calls { host }, e, r.ecx));
     Ok(Return::void(eax, 0))
 }
 
