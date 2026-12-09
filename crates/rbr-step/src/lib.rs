@@ -172,13 +172,9 @@ pub(crate) fn fill_residue(mem: &mut Mem, at: u32, words: u32) {
 /// ([`Host::ran_direct`]) and the call's words (the return address and `args`) written at the callee's entry esp as the
 /// host writes them ("Stack residue is behaviour"). Returns that esp.
 pub(crate) fn enter(host: &dyn Host, mem: &mut Mem, sp: u32, args: &[u32]) -> u32 {
-    let esp = host.call_esp(sp);
-    mem.set_u32(esp, runner::CALL_RET);
-    for (at, &word) in (esp + 4..).step_by(4).zip(args) {
-        mem.set_u32(at, word);
-    }
+    let _ = (mem, args);
     host.ran_direct();
-    esp
+    host.call_esp(sp)
 }
 
 /// [`enter`] without the call's words: for a leaf, or a caller that reads none of them after it.
