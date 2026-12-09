@@ -5,9 +5,9 @@
 //! zeros change its path: rbr-recomp's `rerbr/harness/pure_check.py` lists them exactly, from the hybrid).
 //!
 //! Code outside the bindings whose effect is known runs as a stand-in ([`StandIn`]): the connections' `Invoke`
-//! trampolines, functions that only return, the runner-only CRT allocator, the CRT sine and cosine and vector iterators,
-//! `QueryPerformanceCounter`, and the listeners the car does not depend on (in the exe by address, in the DLLs by
-//! their code).
+//! trampolines, functions that only return, the runner-only CRT allocator, the CRT sine and cosine and vector iterators
+//! and `QueryPerformanceCounter`. No signal's connection list is walked: the emits are typed events
+//! ([`crate::events`]), so no listener is ever entered.
 //!
 //! The stack is the image's, in `Mem`: a call with `sp == 0` runs its callee from `(esp - 0x1000) & !0xf` below the
 //! running binding's entry, as the bridge does, with the return address `CALL_RET` and the arguments written there.
@@ -802,7 +802,7 @@ impl Runner {
                 let r = Regs { ecx: owner, eax: conn, ..*regs };
                 self.enter(self.raw.u32(conn + method), r)
             }
-            StandIn::Ret(pop) | StandIn::Listener(pop) => Return::void(regs.eax, pop),
+            StandIn::Ret(pop) => Return::void(regs.eax, pop),
             StandIn::Sin => Return::float_with_eax(regs.eax, trig::x87_sin(angle), 0),
             StandIn::Cos => Return::float_with_eax(regs.eax, trig::x87_cos(angle), 0),
             StandIn::VectorCtor => self.with_frame(addr, regs, || self.vector_ctor(regs.stack)),
