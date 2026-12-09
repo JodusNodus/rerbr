@@ -73,6 +73,12 @@ impl SaveDir {
         Self { path: game.join(DIR) }
     }
 
+    /// The records of a physics other than NGP's (`rbr_recording::physics::PhysicsId::text`, `experimental@0.2.0`): its
+    /// own folder here, so its stage records and bests are never ranked with NGP's or another version's (ours).
+    pub fn physics(&self, id: &str) -> Self {
+        Self { path: self.path.join("physics").join(id) }
+    }
+
     /// The profile names, sorted: every `pf<name>.rbr` (`CPC_SaveFileManager::Vf0c` lists `*.rbr`). An absent
     /// directory has none.
     pub fn profiles(&self) -> Result<Vec<String>, Error> {

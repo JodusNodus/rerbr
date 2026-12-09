@@ -193,9 +193,10 @@ pub struct Args {
     /// `--ffb-settings ENABLED,STRENGTH,INVERSE,DEAD_ZONE,THRESHOLD` (with `--trace-out`): the player's settings the
     /// trace's magnitude takes (`rbr_gameplay::ffb::Settings`; default on, 1, normal, no dead zone).
     pub ffb_settings: rbr_gameplay::ffb::Settings,
-    /// `--physics ngp|experimental|experimental-brush|ngp-brush`: the physics profile (`profile`); `ngp`, the
-    /// default, steps NGP 7's as it is, `experimental` ReRBR experimental physics (built on NGP 7),
-    /// `experimental-brush` it with the brush tyre (in development), `ngp-brush` NGP 7's with the brush tyre.
+    /// `--physics ngp|experimental|experimental-engine|ngp-brush`: the physics profile (`profile`); `ngp`, the
+    /// default, steps NGP 7's as it is, `experimental` ReRBR experimental physics (built on NGP 7: its engine and its
+    /// brush tyre), `experimental-engine` it without the tyre, `ngp-brush` NGP 7's with the brush tyre alone
+    /// (`experimental-brush`, the engine and the tyre before they were one profile, is `experimental`).
     pub physics: Profile,
     /// `--car-group NAME` and `--car-year N`: the car's group and year for the engine model (`rbr_engine::Car`), over
     /// the RSF install's.
@@ -207,10 +208,10 @@ pub struct Args {
 
 impl Args {
     /// Whether the run writes its records (`--saves`: the stage record, the personal best, a lesson's verdict): not a
-    /// replay (`--replay`), and not with ReRBR experimental physics (a user decision); the records are still
-    /// compared.
+    /// replay (`--replay`), whose finish is only compared. ReRBR experimental physics writes its own, apart from NGP's
+    /// (`saves.rs`).
     pub fn keeps_records(&self) -> bool {
-        self.replay.is_none() && self.physics.is_ngp()
+        self.replay.is_none()
     }
 }
 
@@ -243,7 +244,7 @@ pub const USAGE: &str = "usage: rbr-standalone --recording X --stage NAME --boot
        rbr-standalone --live --stage NAME --boot [WEATHER] [--car N] [--data DIR] [--callout-distance F] [--marker-threshold F]
        WEATHER: [--weather 0|1|2] [--tyre N] [--wear new|normal|worn] [--wetness dry|damp|wet] [--surface gravel|tarmac|snow] [--btb MAP] [--season-row N] [--rand-seed N] [--setup FILE]
        NGP (required with --boot): --ngp-physics FILE [--rsf-car ID|PACK | --car-pack DIR --car-model PATH [--car-bank PATH] [--car-key KEY]] [--ffb-sensitivity G,T,S] [--head-gasket-durability N]
-       --physics ngp|experimental|experimental-brush|ngp-brush: NGP 7's physics (the default), ReRBR experimental physics built on NGP 7 (its engine model in place of NGP's torque formula, its aero and its four-wheel-drive drivetrain loss), it with the brush tyre in development (in place of NGP's sliding model), or NGP 7's with the brush tyre, on live, replayed, autopilot and headless runs (no effect without NGP) [--car-group NAME] [--car-year N] (the car's, over the RSF install's) [--tyre-tuning KEY=VALUE,... (experimental-brush: slide-grip 0.70-0.95, tarmac, gravel, snow, ice 0.70-1.30, stiffness 0.70-1.30, response 0.5-2.0)] [--aero ngp|wings|downforce|yaw or sums joined by + (with an experimental profile, whose own is wings+downforce; ngp: the car file's downforce and drag; wings: the drag of the downforce devices on top of the file's; downforce: half the file's downforce; yaw: the front downforce and the drag with the car's sideslip)]; experimental writes no records (--saves compares only)
+       --physics ngp|experimental|experimental-engine|ngp-brush: NGP 7's physics (the default), ReRBR experimental physics built on NGP 7 (its engine model in place of NGP's torque formula, its aero and its four-wheel-drive drivetrain loss, and its brush tyre in place of NGP's sliding model), it without the tyre, or NGP 7's with the brush tyre alone, on live, replayed, autopilot and headless runs (no effect without NGP) [--car-group NAME] [--car-year N] (the car's, over the RSF install's) [--tyre-tuning KEY=VALUE,... (experimental: slide-grip 0.70-0.95, tarmac, gravel, snow, ice 0.70-1.30, stiffness 0.70-1.30, response 0.5-2.0)] [--aero ngp|wings|downforce|yaw or sums joined by + (with an experimental profile, whose own is wings+downforce; ngp: the car file's downforce and drag; wings: the drag of the downforce devices on top of the file's; downforce: half the file's downforce; yaw: the front downforce and the drag with the car's sideslip)]; experimental keeps its own records per version, apart from NGP's (--saves; a replay only compares)
        OPTIONS (with --boot): [--damage off|safe|reduced|realistic] [--auto-gears on|off] [--gear-guard on|off] [--neutral-lock on|off] [--clutch-help on|off] [--championship rookie|professional|champion [--championship-damage off|safe|reduced|realistic] [--championship-false-starts N]]
        a circuit session (with --boot, a stage whose drive line is closed): --laps N|open
        a rally school lesson (with --boot): --school 0-16 (its map's stage unless --stage names it; the lesson's tyre; car 5 with the lesson's setup, or --car/--rsf-car/--car-pack with its own)
@@ -590,14 +591,12 @@ fn parse(
         return Err("--extra-payloads and --wall-clock need --recorded-payload".into());
     }
     if !tyre_tuning.is_default() && args.physics.tyre != "brush" {
-        return Err("--tyre-tuning needs --physics experimental-brush (it tunes the brush tyre)".into());
+        return Err("--tyre-tuning needs --physics experimental (it tunes the brush tyre)".into());
     }
     args.physics.tyre_tuning = tyre_tuning;
     if let Some(aero) = aero {
         if aero != "ngp" && args.physics.is_ngp() {
-            return Err(
-                "--aero needs --physics experimental or experimental-brush (NGP 7's physics stays NGP's)".into()
-            );
+            return Err("--aero needs --physics experimental (NGP 7's physics stays NGP's)".into());
         }
         args.physics.aero = aero;
     }
@@ -854,15 +853,15 @@ mod tests {
             (format!("{LIVE} --physics experimental"), |a| assert_eq!(a.physics, Profile::EXPERIMENTAL)),
             (format!("{BOOT} --physics ngp"), |a| assert_eq!(a.physics, Profile::NGP)),
             (format!("{REC} --physics experimental"), |a| assert_eq!(a.physics, Profile::EXPERIMENTAL)),
-            (format!("{LIVE} --tyre-tuning slide-grip=0.8,ice=1.2 --physics experimental-brush"), |a| {
+            (format!("{LIVE} --tyre-tuning slide-grip=0.8,ice=1.2 --physics experimental"), |a| {
                 let t = rbr_tyre::Tuning { slide_grip: Some(0.8), ice: 1.2, ..rbr_tyre::Tuning::MODEL };
-                assert_eq!(a.physics, Profile { tyre_tuning: t, ..Profile::EXPERIMENTAL_BRUSH })
+                assert_eq!(a.physics, Profile { tyre_tuning: t, ..Profile::EXPERIMENTAL })
             }),
             (format!("{LIVE} --physics experimental --aero yaw"), |a| {
                 assert_eq!(a.physics, Profile { aero: "yaw", ..Profile::EXPERIMENTAL })
             }),
-            (format!("{LIVE} --physics experimental-brush --aero wings+yaw"), |a| {
-                assert_eq!(a.physics, Profile { aero: "wings+yaw", ..Profile::EXPERIMENTAL_BRUSH })
+            (format!("{LIVE} --physics experimental --aero wings+yaw"), |a| {
+                assert_eq!(a.physics, Profile { aero: "wings+yaw", ..Profile::EXPERIMENTAL })
             }),
             (format!("{LIVE} --physics experimental --aero wings+downforce"), |a| {
                 assert_eq!(a.physics, Profile { aero: "wings+downforce", ..Profile::EXPERIMENTAL })
@@ -870,7 +869,7 @@ mod tests {
             (format!("{LIVE} --aero ngp"), |a| assert_eq!(a.physics, Profile::NGP)),
             (LIVE.into(), |a| assert!(a.keeps_records())),
             (format!("{LIVE} --physics ngp"), |a| assert!(a.keeps_records())),
-            (format!("{LIVE} --physics experimental"), |a| assert!(!a.keeps_records())),
+            (format!("{LIVE} --physics experimental"), |a| assert!(a.keeps_records())),
             (format!("{LIVE} --replay F"), |a| assert!(!a.keeps_records())),
             (format!("{LIVE} --car-group Rally_2 --car-year 2019"), |a| {
                 assert_eq!((a.car_group.as_deref(), a.car_year), (Some("Rally_2"), Some(2019)))
@@ -1095,23 +1094,20 @@ mod tests {
             (format!("{LIVE} --ffb-tyres 25 --ffb-surface 4"), "--ffb-surface 4: a weight, 0 to 3"),
             (
                 format!("{LIVE} --physics fast"),
-                "--physics fast: one of ngp, experimental, experimental-brush, ngp-brush",
+                "--physics fast: one of ngp, experimental, experimental-engine, ngp-brush",
             ),
             (
-                format!("{LIVE} --physics experimental --tyre-tuning tarmac=1.1"),
-                "--tyre-tuning needs --physics experimental-brush (it tunes the brush tyre)",
+                format!("{LIVE} --physics experimental-engine --tyre-tuning tarmac=1.1"),
+                "--tyre-tuning needs --physics experimental (it tunes the brush tyre)",
             ),
-            (
-                format!("{LIVE} --aero yaw"),
-                "--aero needs --physics experimental or experimental-brush (NGP 7's physics stays NGP's)",
-            ),
+            (format!("{LIVE} --aero yaw"), "--aero needs --physics experimental (NGP 7's physics stays NGP's)"),
             (
                 format!("{LIVE} --physics experimental --aero wing"),
                 "--aero wing: one of ngp, yaw, wings, wings+yaw, downforce, downforce+yaw, wings+downforce, \
                  wings+downforce+yaw",
             ),
             (
-                format!("{LIVE} --physics experimental-brush --tyre-tuning tarmac=2"),
+                format!("{LIVE} --physics experimental --tyre-tuning tarmac=2"),
                 "--tyre-tuning: tyre tuning tarmac=2: from 0.7 to 1.3",
             ),
             (format!("{LIVE} --car-year new"), "--car-year new"),

@@ -27,32 +27,34 @@ impl Profile {
     /// NGP 7's physics, as the original steps it: nothing replaced (the default).
     pub const NGP: Profile =
         Profile { name: "ngp", engine: "ngp", tyre: "ngp", tyre_tuning: Tuning::MODEL, aero: "ngp", drive_loss: None };
-    /// ReRBR experimental physics, built on NGP 7 (released; the launcher's Settings > Physics): its engine model, the
-    /// aero fitted on the real cars (`wings+downforce`), and four-wheel-drive cars that lose 17 % from the engine's
-    /// whole torque to the road, the low end of the 2017-21 World Rally Cars' 17-20 % (`notes/engine-model.md`,
-    /// "Wheel power"; user 2026-11-11).
+    /// ReRBR experimental physics, built on NGP 7 (the launcher's Settings > Experimental): its engine model, the aero
+    /// fitted on the real cars (`wings+downforce`), four-wheel-drive cars that lose 17 % from the engine's whole
+    /// torque to the road, the low end of the 2017-21 World Rally Cars' 17-20 % (`notes/engine-model.md`, "Wheel
+    /// power"; user 2026-11-11), and the brush tyre. Gravel's level is fitted with the profile's aero
+    /// (`notes/tyre-model.md`, "Gravel's level by axis and by depth").
     pub const EXPERIMENTAL: Profile = Profile {
         name: "experimental",
         engine: "realistic",
-        tyre: "ngp",
+        tyre: "brush",
         tyre_tuning: Tuning::MODEL,
         aero: "wings+downforce",
         drive_loss: Some(17),
     };
-    /// The experimental physics with the brush tyre, in development (the launcher's Settings > Experimental, both
-    /// switches). Gravel's level is fitted with the profile's aero (`notes/tyre-model.md`, "Gravel's level by axis and
-    /// by depth").
-    pub const EXPERIMENTAL_BRUSH: Profile =
-        Profile { name: "experimental-brush", tyre: "brush", ..Profile::EXPERIMENTAL };
-    /// NGP 7's physics with the brush tyre (the launcher's experimental tyre alone): NGP's engine, aero and
-    /// drivetrain, so gravel's level is not the one fitted with the experimental aero.
+    /// The experimental physics without the brush tyre: NGP's tyre under the engine, aero and drivetrain. A dev
+    /// profile (the engine's comparisons); the launcher does not offer it.
+    pub const EXPERIMENTAL_ENGINE: Profile =
+        Profile { name: "experimental-engine", tyre: "ngp", ..Profile::EXPERIMENTAL };
+    /// NGP 7's physics with the brush tyre alone, a dev profile: NGP's engine, aero and drivetrain, so gravel's level
+    /// is not the one fitted with the experimental aero.
     pub const NGP_BRUSH: Profile = Profile { name: "ngp-brush", tyre: "brush", ..Profile::NGP };
     /// The profiles `--physics` takes.
     pub const ALL: [Profile; 4] =
-        [Profile::NGP, Profile::EXPERIMENTAL, Profile::EXPERIMENTAL_BRUSH, Profile::NGP_BRUSH];
+        [Profile::NGP, Profile::EXPERIMENTAL, Profile::EXPERIMENTAL_ENGINE, Profile::NGP_BRUSH];
 
-    /// The profile `name` names.
+    /// The profile `name` names; `experimental-brush`, the engine and the tyre before they were one profile, names
+    /// `experimental` (old replays carry it).
     pub fn named(name: &str) -> Option<Profile> {
+        let name = if name == rbr_recording::physics::RETIRED_BRUSH { Profile::EXPERIMENTAL.name } else { name };
         Profile::ALL.into_iter().find(|p| p.name == name)
     }
 
@@ -79,16 +81,19 @@ mod tests {
         let experimental = Profile::named("experimental").unwrap();
         assert!(!experimental.is_ngp());
         assert!(rbr_engine::NAMES.contains(&experimental.engine) && experimental.engine != "ngp");
-        assert_eq!(experimental.tyre, "ngp", "the brush tyre is not released");
-        let brush = Profile::named("experimental-brush").unwrap();
-        assert_eq!(brush.engine, experimental.engine);
-        assert!(rbr_tyre::NAMES.contains(&brush.tyre) && brush.tyre != "ngp");
-        assert_eq!(brush, Profile { name: brush.name, tyre: brush.tyre, ..experimental }, "the tyre alone differs");
+        assert!(rbr_tyre::NAMES.contains(&experimental.tyre) && experimental.tyre != "ngp", "the tyre is in it");
         assert!(rbr_step::car_body::AERO_NAMES.contains(&experimental.aero) && experimental.aero != "ngp");
         assert_eq!((Profile::NGP.drive_loss, experimental.drive_loss), (None, Some(17)));
+        assert_eq!(Profile::named("experimental-brush"), Some(experimental), "the retired name");
+        let engine = Profile::named("experimental-engine").unwrap();
+        assert_eq!(engine, Profile { name: engine.name, tyre: "ngp", ..experimental }, "the tyre alone differs");
         let ngp_brush = Profile::named("ngp-brush").unwrap();
         assert!(!ngp_brush.is_ngp());
-        assert_eq!(ngp_brush, Profile { name: ngp_brush.name, tyre: brush.tyre, ..Profile::NGP }, "the tyre alone");
+        assert_eq!(
+            ngp_brush,
+            Profile { name: ngp_brush.name, tyre: experimental.tyre, ..Profile::NGP },
+            "the tyre alone"
+        );
         assert_eq!(Profile::named("realistic"), None);
     }
 }

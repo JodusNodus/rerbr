@@ -1696,7 +1696,7 @@ mod tests {
         };
         let here = crate::test_dir("command-physics");
         // `rerbr --physics` drives over the saved choice for the session; the saved choice stays.
-        let brush = Some(PhysicsProfile::ExperimentalBrush);
+        let engine = Some(PhysicsProfile::ExperimentalEngine);
         // An older file's `tyre_tuning` is not read: no drive is tuned.
         let tuned = "physics = ngp\ntyre_tuning = gravel=0.9,response=1.5\n";
         for (line, session, wanted) in [
@@ -1704,8 +1704,9 @@ mod tests {
             ("physics = ngp\n", None, None),
             ("physics = experimental\n", None, Some("experimental")),
             ("physics = experimental\ntyre_tuning = gravel=0.9\n", None, Some("experimental")),
-            ("physics = ngp\n", brush, Some("experimental-brush")),
-            (tuned, brush, Some("experimental-brush")),
+            ("physics = experimental-brush\n", None, Some("experimental")),
+            ("physics = ngp\n", engine, Some("experimental-engine")),
+            (tuned, engine, Some("experimental-engine")),
         ] {
             let text = format!("[launcher]\ncar = Mitsubishi Lancer Evo IX N4\nmap = 54\nghost = best\n{line}");
             let start = Start {
@@ -1775,7 +1776,7 @@ mod tests {
         let start = start(here.join(SETTINGS_FILE), Some(PathBuf::from(&data)), Some(PathBuf::from(&patch)));
         let mut form = load(&start, Settings::parse("[launcher]\nphysics = experimental\n")).unwrap();
         form.read_only = true;
-        assert!(!form.physics.keeps_records());
+        assert!(!form.physics.keeps_championship());
         let stage = crate::championship_page::StageStart {
             map: 54,
             conditions: rbr_season::event::Conditions::Dry,
