@@ -19,7 +19,7 @@ use super::{on_car, on_car_in, Frame};
 use crate::engine_driveline::{E01LOG, SIGNALS};
 use crate::enter;
 use crate::entities::{Op, REMOVE_EXCLUSION, SIM_FD00};
-use crate::physics_core::{MOUNTED_VF6C, PASSENGER_STEP};
+use crate::physics_core::MOUNTED_VF6C;
 use crate::rigid_body::{E43VF6C, E46_IMPULSE640};
 use crate::{physics_core, vcu, Ctx, Decline, Host, Regs, Return};
 use rbr_physics::car_body::store::CarStore;
@@ -248,9 +248,47 @@ const HELD: &str = "the car step holds the car's drive";
 
 /// The calls `Vf6cx` makes out of its own body (`step.rs`). Each is the original's call with its pushes in order; the
 /// buffers of the brake wall go through the scratch, since the original's callees write them in memory.
-impl<S: CarStore> StepCalls<S> for Car<'_> {
-    fn passenger_step(&mut self, _mem: &mut S, passenger: u32, dt: f32) {
-        self.host.call(PASSENGER_STEP, passenger, &[dt.to_bits()]);
+impl<S: CarStore + rbr_physics::physics_core::store::CoreStore> StepCalls<S> for Car<'_> {
+    fn passenger_step(&mut self, mem: &mut S, passenger: u32, dt: f32) {
+        // `CPassenger::Step` (0x523160) on the passenger: the walk, spring and pull, all direct on held state.
+        // The walk's point goes to the scratch (`SEND`, stack-excluded) with lane 3 as the residue, as the
+        // original's does; spring and pull are their ports on the image (shared pages), counted as their runs did.
+        // No stack word is written and none is read after it.
+        use rbr_physics::physics_core::layout::passenger_ctor::StepHost as PassengerStepHost;
+        struct Direct<'a> {
+            host: &'a dyn Host,
+            mem: &'a mut Mem,
+            temp: u32,
+        }
+        impl PassengerStepHost for Direct<'_> {
+            fn walk(&mut self, point: [f32; 3], host: u32, out: u32) {
+                for (k, value) in point.into_iter().enumerate() {
+                    self.mem.set_f32(self.temp + 4 * k as u32, value);
+                }
+                self.mem.set_u32(self.temp + 12, crate::RESIDUE);
+                let walker = self.mem.u32(crate::rigid_body::WALKER);
+                crate::entities::op(
+                    self.host,
+                    0,
+                    walker,
+                    crate::entities::Op::Mb560 { a: self.temp, b: host, c: out },
+                );
+            }
+            fn spring(&mut self, this: u32, dt: f32) {
+                self.host.ran_direct();
+                rbr_physics::physics_core::layout::passenger_ctor::spring(self.mem, this, dt);
+            }
+            fn pull(&mut self, this: u32, dt: f32) -> u32 {
+                self.host.ran_direct();
+                rbr_physics::physics_core::passenger_step::passenger_pull(self.mem, this, dt)
+            }
+        }
+        // `passenger_step` needs a `CoreStore`; `Mem` (the image, shared pages) is one, as the binding uses it.
+        // The car's store (`mem`, a `CarStore` with the core) reads the gravity and hosts through the held core.
+        let temp = self.scratch + SEND;
+        let mut direct = Direct { host: self.host, mem: &mut self.mem, temp };
+        let _ = rbr_physics::physics_core::passenger_step::passenger_step(mem, &mut direct, passenger, dt);
+        self.host.ran_direct();
     }
 
     fn scratch_idle(&mut self, _mem: &mut S, _scratch: u32, _dt: f32) {
