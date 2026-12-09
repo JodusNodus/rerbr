@@ -48,21 +48,35 @@ pub fn car_state(runner: &Runner) -> CarState {
         })
 }
 
-/// `CDriveLine::Sample` (0x50b180) on the physics' drive line at `distance`:
-/// its xyz. Lowers once, as before.
+/// `CDriveLine::Sample` (0x50b180) on the physics' drive line at `distance`: its xyz.
 pub fn drive_line_point(runner: &Runner, distance: f32) -> [f32; 3] {
-    let mem = runner.image();
-    let line = rbr_physics::car_body::layout::DRIVE_LINE;
-    let p = rbr_physics::engine_driveline::layout::sample(mem, mem.u32(line), distance);
+    use rbr_physics::stage::layout::StageView;
+    let mem = runner.unheld_image();
+    let line = mem.u32(rbr_physics::car_body::layout::DRIVE_LINE);
+    let p = runner
+        .with_held(|t| {
+            let view = StageView::new(Some(&*t.stage), mem);
+            rbr_physics::engine_driveline::layout::sample(&view, line, distance)
+        })
+        .unwrap_or_else(|| rbr_physics::engine_driveline::layout::sample(mem, line, distance));
     [p.x, p.y, p.z]
 }
 
-/// The car's speed after the step (m/s), via `CarStore`. Lowers once.
+/// The car's speed after the step (m/s), via `CarStore`.
 pub fn car_speed(runner: &Runner) -> f32 {
+    use rbr_physics::car_body::layout::CarView;
     use rbr_physics::car_body::store::CarStore;
-    let mem = runner.image();
+    let mut mem = runner.unheld_image().clone();
     let car = mem.u32(CAR_PTR);
-    mem.speed(car)
+    runner
+        .with_held(|t| {
+            CarView::new(&mut mem, Some(&t.car.own), Some(&t.car.wheels))
+                .with_defs(Some(&t.defs))
+                .with_core(Some(&t.core))
+                .with_solids(Some(&t.solids))
+                .speed(car)
+        })
+        .unwrap_or_else(|| mem.speed(car))
 }
 
 /// The wheels' rim speeds `|ωR|` (m/s, FL FR RL RR), as the FMOD block reads
