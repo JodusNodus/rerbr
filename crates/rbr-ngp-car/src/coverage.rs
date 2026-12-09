@@ -158,7 +158,7 @@ pub fn of(car: &Car) -> Coverage {
         let text = fill_holes(&f.lines.join("\n"));
         let Ok(entries) = scan::entries(&text) else { continue };
         for e in entries.iter().filter(|e| !e.values.is_empty()) {
-            let core = e.texts(&text).iter().any(|t| *t == HOLE);
+            let core = e.texts(&text).contains(&HOLE);
             for (map, name) in [(&mut c.by_file, file_kind(&f.name)), (&mut c.by_family, family(e))] {
                 let n = map.entry(name).or_default();
                 if core {

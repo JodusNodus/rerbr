@@ -178,7 +178,10 @@ impl Files<'_> {
 }
 
 /// Claims a slot: its core value and the hits that carry it (with the surface override each one stands for).
-fn claim(slot: &Slot, files: &Files) -> Result<Option<(Val, Vec<usize>, Vec<Hit>)>, String> {
+/// A claimed slot: its core value, which hits carry it, and all its hits.
+type Claim = (Val, Vec<usize>, Vec<Hit>);
+
+fn claim(slot: &Slot, files: &Files) -> Result<Option<Claim>, String> {
     let n = match slot.conv {
         Conv::Inertia | Conv::Position => 3,
         _ => 1,

@@ -145,6 +145,10 @@ pub enum Val {
 
 const SPEED_150_KMH: f64 = 150.0 / 3.6;
 
+fn force(car: &mut Car) -> &mut Downforce {
+    car.aero.downforce.get_or_insert(Downforce { reference_speed: SPEED_150_KMH, front: 0.0, rear: 0.0 })
+}
+
 impl Bind {
     pub fn layered(self) -> bool {
         use Bind::*;
@@ -216,12 +220,6 @@ impl Bind {
             Val::V(x) => [x[0], x[1], x[2]],
             _ => unreachable!("a vector slot"),
         };
-        let force = |car: &mut Car| {
-            car.aero
-                .downforce
-                .get_or_insert(Downforce { reference_speed: SPEED_150_KMH, front: 0.0, rear: 0.0 })
-                .clone()
-        };
         match self {
             Mass => car.mass = Some(n(&v)),
             Inertia => car.inertia = Some(v3(&v)),
@@ -229,12 +227,10 @@ impl Bind {
             FrontalArea => car.aero.frontal_area = Some(n(&v)),
             DragCoefficient => car.aero.drag_coefficient = Some(n(&v)),
             DownforceFront => {
-                force(car);
-                car.aero.downforce.as_mut().unwrap().front = n(&v);
+                force(car).front = n(&v);
             }
             DownforceRear => {
-                force(car);
-                car.aero.downforce.as_mut().unwrap().rear = n(&v);
+                force(car).rear = n(&v);
             }
             TyreRadius => car.tyre_radius = Some(n(&v)),
             SteerLock => car.steering.road_wheel_lock_rad = Some(n(&v)),
