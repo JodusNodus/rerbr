@@ -131,6 +131,7 @@ pub fn fit_physics(playback: &Playback, profile: Profile, car: &rbr_engine::Car)
     };
     playback.runner.models.set_tyre(tyre);
     playback.runner.models.set_four_wheel_drive_loss(profile.drive_loss);
+    playback.runner.models.set_force_path(profile.force_path);
     playback.runner.models.set_aero(profile.aero)
 }
 

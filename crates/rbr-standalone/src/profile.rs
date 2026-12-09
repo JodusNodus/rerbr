@@ -21,12 +21,22 @@ pub struct Profile {
     /// The four-wheel-drive cars' drivetrain loss, percent (`rbr_step::models::Models::set_four_wheel_drive_loss`): `None` is
     /// the car file's `DriveTrainLoss_NGP` (12).
     pub drive_loss: Option<u32>,
+    /// The strut's force path (`rbr_step::models::Models::set_force_path`): `false` is NGP's, the tyre force split along
+    /// the strut's axis; `true` splits it along the hub's own path (`notes/physics.md`, "The force path").
+    pub force_path: bool,
 }
 
 impl Profile {
     /// NGP 7's physics, as the original steps it: nothing replaced (the default).
-    pub const NGP: Profile =
-        Profile { name: "ngp", engine: "ngp", tyre: "ngp", tyre_tuning: Tuning::MODEL, aero: "ngp", drive_loss: None };
+    pub const NGP: Profile = Profile {
+        name: "ngp",
+        engine: "ngp",
+        tyre: "ngp",
+        tyre_tuning: Tuning::MODEL,
+        aero: "ngp",
+        drive_loss: None,
+        force_path: false,
+    };
     /// ReRBR experimental physics, built on NGP 7 (the launcher's Settings > Experimental): its engine model, the aero
     /// fitted on the real cars (`wings+downforce`), four-wheel-drive cars that lose 17 % from the engine's whole
     /// torque to the road, the low end of the 2017-21 World Rally Cars' 17-20 % (`notes/engine-model.md`, "Wheel
@@ -39,6 +49,7 @@ impl Profile {
         tyre_tuning: Tuning::MODEL,
         aero: "wings+downforce",
         drive_loss: Some(17),
+        force_path: false,
     };
     /// The experimental physics without the brush tyre: NGP's tyre under the engine, aero and drivetrain. A dev
     /// profile (the engine's comparisons); the launcher does not offer it.
@@ -47,9 +58,22 @@ impl Profile {
     /// NGP 7's physics with the brush tyre alone, a dev profile: NGP's engine, aero and drivetrain, so gravel's level
     /// is not the one fitted with the experimental aero.
     pub const NGP_BRUSH: Profile = Profile { name: "ngp-brush", tyre: "brush", ..Profile::NGP };
+    /// The experimental physics with the hub's own force path, a dev profile (the force path's comparisons): the
+    /// launcher's `rerbr --physics experimental-path`, not in its Settings.
+    pub const EXPERIMENTAL_PATH: Profile =
+        Profile { name: "experimental-path", force_path: true, ..Profile::EXPERIMENTAL };
+    /// NGP 7's physics with the hub's own force path alone, a dev profile: it isolates the path from the engine and the
+    /// tyre.
+    pub const NGP_PATH: Profile = Profile { name: "ngp-path", force_path: true, ..Profile::NGP };
     /// The profiles `--physics` takes.
-    pub const ALL: [Profile; 4] =
-        [Profile::NGP, Profile::EXPERIMENTAL, Profile::EXPERIMENTAL_ENGINE, Profile::NGP_BRUSH];
+    pub const ALL: [Profile; 6] = [
+        Profile::NGP,
+        Profile::EXPERIMENTAL,
+        Profile::EXPERIMENTAL_ENGINE,
+        Profile::NGP_BRUSH,
+        Profile::EXPERIMENTAL_PATH,
+        Profile::NGP_PATH,
+    ];
 
     /// The profile `name` names; `experimental-brush`, the engine and the tyre before they were one profile, names
     /// `experimental` (old replays carry it).

@@ -365,6 +365,31 @@ pub fn hub_frame(input: &PoseIn, g: &StrutGeometry, l: &Linkage, steer_target: f
     }
 }
 
+/// How far either side of the travel the path's central difference reaches (m).
+pub const PATH_STEP: f32 = 0.0025;
+
+/// The path of the hub (ours, experimental): `d(hub position) / d(travel)` at the pose `input` and the steering target
+/// `steer_target`, by a central difference of the pose itself, in the frame of `hub_position`. NGP's step takes it
+/// to be the strut's axis, `neg_knuckle_z`, of unit length.
+pub fn hub_path(input: &PoseIn, steer_target: f32) -> Vec3 {
+    let at = |travel: f32| {
+        let input = PoseIn { travel, ..*input };
+        let g = strut_geometry(&input);
+        let l = linkage(&input, &g);
+        hub_frame(&input, &g, &l, steer_target, g.steering_rod_length).hub_position
+    };
+    let (up, down) = (at(input.travel + PATH_STEP), at(input.travel - PATH_STEP));
+    let span = 2.0 * PATH_STEP;
+    Vec3 { x: (up.x - down.x) / span, y: (up.y - down.y) / span, z: (up.z - down.z) / span }
+}
+
+/// `1 / |path|²`: the generalised force along the travel coordinate, `path · force`, comes back as a force along the path
+/// by `path · (amount * inv_sq)`, so that `path · that = amount` (the power of the strut's share is its force times the
+/// travel's rate, and the rest of the force, `force - path * (path · force) * inv_sq`, does no work along the path).
+pub fn inv_path_sq(path: Vec3) -> f32 {
+    1.0 / path.dot(path)
+}
+
 /// The hub after the tyre's `HubOffset` is known: the hub position moves along the wheel `axle` by `-hub_offset`, and the
 /// drive axle's direction is the axle mount's position (`drive_axle_mount_offset` along the axle from the moved hub) less
 /// the drive axle's joint, normalised. Returns the moved hub position and the drive axle's direction.
@@ -384,4 +409,100 @@ pub fn place_hub(
         w: 0.0,
     };
     (hub, along.normalize())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A synthetic wishbone strut: the lower arm swings about the y axis through the origin, the strut leans in from
+    /// the top mount, the hub sits below the strut's foot.
+    fn strut() -> PoseIn {
+        let def = SuspensionDef {
+            steering_rod_length: 0.3,
+            wishbone_header: [0; 2],
+            wishbone_length: 0.4,
+            joint_mount: Vec3 { x: 0.0, y: 0.0, z: 0.0 },
+            joint_axis: Vec4 { x: 0.0, y: 1.0, z: 0.0, w: 0.0 },
+            wishbone_sign: 1.0,
+            strut_dim_x: 0.1,
+            strut_dim_z: 0.55,
+            steering_sign: 1.0,
+            strut_rod_mount: Vec3 { x: 0.1, y: 0.05, z: 0.2 },
+            strut_hub_point: Vec3 { x: 0.0, y: 0.0, z: -0.1 },
+            is_steered: false,
+            drive_axle_mount_offset: 0.0,
+            steering_mount: Vec4 { x: 0.3, y: 0.1, z: 0.3, w: 0.0 },
+            steering_axis: Vec4 { x: 1.0, y: 0.0, z: 0.0, w: 0.0 },
+            drive_axle_joint: Vec3 { x: 0.0, y: 0.0, z: 0.0 },
+        };
+        PoseIn {
+            travel: 0.0,
+            def,
+            steering_damage: 0.0,
+            top_mount: Vec4 { x: 0.1, y: 0.0, z: 0.6, w: 0.0 },
+            axle: Vec4 { x: 1.0, y: 0.0, z: 0.0, w: 0.0 },
+        }
+    }
+
+    fn pose(input: &PoseIn) -> HubFrame {
+        let g = strut_geometry(input);
+        hub_frame(input, &g, &linkage(input, &g), 0.0, g.steering_rod_length)
+    }
+
+    fn angle(a: Vec3, b: Vec3) -> f32 {
+        (a.dot(b) / (a.dot(a) * b.dot(b)).sqrt()).acos().to_degrees()
+    }
+
+    fn xyz(v: Vec4) -> Vec3 {
+        Vec3 { x: v.x, y: v.y, z: v.z }
+    }
+
+    #[test]
+    fn the_path_is_the_poses_own_rate_and_not_the_struts_axis() {
+        let input = strut();
+        let frame = pose(&input);
+        assert!(frame.hub_position.x.is_finite() && frame.hub_position.z.is_finite());
+        let path = hub_path(&input, 0.0);
+        // The hub moves with the travel: a whole millimetre of it is a small step of the pose.
+        let moved = pose(&PoseIn { travel: 0.001, ..input }).hub_position;
+        let step = Vec3 {
+            x: moved.x - frame.hub_position.x,
+            y: moved.y - frame.hub_position.y,
+            z: moved.z - frame.hub_position.z,
+        };
+        assert!(angle(step, path) < 0.5, "{step:?} {path:?}");
+        assert!((step.dot(step).sqrt() / 0.001 - path.dot(path).sqrt()).abs() < 0.01);
+        // NGP's axis is the knuckle's z, negated: the wishbone's arc leaves the path off it, and not of unit rate.
+        let axis = xyz(frame.neg_knuckle_z);
+        assert!((axis.dot(axis) - 1.0).abs() < 1e-4);
+        assert!(angle(path, axis) > 3.0, "{}", angle(path, axis));
+        assert!((path.dot(path) - 1.0).abs() > 1e-3);
+    }
+
+    #[test]
+    fn the_step_does_not_matter_to_the_path() {
+        let input = strut();
+        let path = hub_path(&input, 0.0);
+        // A pose a hair away reads nearly the same path: the difference is smooth, not noise.
+        let near = hub_path(&PoseIn { travel: 0.0005, ..input }, 0.0);
+        assert!(angle(path, near) < 0.2, "{}", angle(path, near));
+    }
+
+    #[test]
+    fn the_force_split_does_the_work_the_force_does_at_the_hub() {
+        let path = hub_path(&strut(), 0.0);
+        let force = Vec3 { x: 3200.0, y: -400.0, z: 5100.0 };
+        let rate = 0.37; // m/s, the travel's
+        let generalised = path.dot(force);
+        let inv = inv_path_sq(path);
+        // The force's part along the path, as the step removes it from the body's share.
+        let along = path.scale(generalised * inv);
+        let rest = Vec3 { x: force.x - along.x, y: force.y - along.y, z: force.z - along.z };
+        // The rest does no work on the hub's motion, `path * rate`, the strut's part does all of the force's.
+        let velocity = path.scale(rate);
+        assert!(rest.dot(velocity).abs() < 1e-3 * force.dot(velocity).abs());
+        assert!((force.dot(velocity) - generalised * rate).abs() < 1e-3 * force.dot(velocity).abs());
+        assert!((along.dot(velocity) - force.dot(velocity)).abs() < 1e-3 * force.dot(velocity).abs());
+    }
 }

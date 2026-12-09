@@ -16,6 +16,7 @@ pub struct Models {
     tyre: RefCell<Option<Box<dyn rbr_tyre::Model>>>,
     aero: Cell<aero_model::Model>,
     drive_loss: Cell<Option<u32>>,
+    force_path: Cell<bool>,
 }
 
 // The live run moves the runner to its thread (`rbr_standalone::physics::on_big_stack`): `Models` goes with it.
@@ -29,6 +30,7 @@ impl Default for Models {
             tyre: RefCell::new(None),
             aero: Cell::new(aero_model::NGP),
             drive_loss: Cell::new(None),
+            force_path: Cell::new(false),
         }
     }
 }
@@ -99,6 +101,17 @@ impl Models {
     /// The aero model set, if any effect is.
     pub(crate) fn aero(&self) -> Option<aero_model::Model> {
         Some(self.aero.get()).filter(|m| *m != aero_model::NGP)
+    }
+
+    /// Whether each strut's force path is the hub's own from now on (`rbr_physics::wheel::layout::wheel_step`) rather
+    /// than the strut's axis (NGP's). A snapshot restore leaves it alone.
+    pub fn set_force_path(&self, on: bool) {
+        self.force_path.set(on);
+    }
+
+    /// Whether the strut's force path is the hub's own.
+    pub fn force_path(&self) -> bool {
+        self.force_path.get()
     }
 
     /// The four-wheel-drive cars' drivetrain loss of the run from now on, percent (`None`: the car file's).
