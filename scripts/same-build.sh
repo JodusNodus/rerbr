@@ -64,8 +64,10 @@ reads() { # tag binary dst name attempt steps stage flags...
         --stage "$stage" --steps "$steps")
     if [ "$tag" = new ] || [ ! -s "$dst/$name.events" ] || [ ! -s "$dst/$name.pic" ]; then
         (
+            # A read's exit status is its own comparison with the recording (1 is usual with these options): not checked.
             RBR_PICTURE_HASH="$out/$tag.$name.pic.tmp" "$bin" "${args[@]}" --events-out "$out/$tag.$name.events.tmp" \
-                > "$out/$tag.$name.live.log" 2>&1 || exit 1
+                > "$out/$tag.$name.live.log" 2>&1
+            [ -f "$out/$tag.$name.events.tmp" ] || exit 1
             mv "$out/$tag.$name.events.tmp" "$dst/$name.events"
             [ -f "$out/$tag.$name.pic.tmp" ] && mv "$out/$tag.$name.pic.tmp" "$dst/$name.pic" || true
         ) &
@@ -73,7 +75,8 @@ reads() { # tag binary dst name attempt steps stage flags...
     if [ "$tag" = new ] || [ ! -s "$dst/$name.tel" ] || [ ! -s "$dst/$name.steer" ]; then
         (
             "$bin" "${args[@]}" --telemetry-out "$out/$tag.$name.tel.tmp" --steer-breakdown "$out/$tag.$name.steer.tmp" \
-                > "$out/$tag.$name.headless.log" 2>&1 || exit 1
+                > "$out/$tag.$name.headless.log" 2>&1
+            [ -f "$out/$tag.$name.tel.tmp" ] && [ -f "$out/$tag.$name.steer.tmp" ] || exit 1
             mv "$out/$tag.$name.tel.tmp" "$dst/$name.tel"
             mv "$out/$tag.$name.steer.tmp" "$dst/$name.steer"
         ) &
@@ -104,7 +107,7 @@ for name in drive2 ap-awd-wet; do
         a=$ref/$name.$kind b=$out/new/$name.$kind
         if [ ! -s "$b" ]; then
             echo "$name $kind MISSING (see $kind's log)"
-            tail -3 "$out/new.$name.live.log" "$out/new.$name.headless.log" | sed 's/^/    /'
+            tail -n 3 "$out/new.$name.live.log" "$out/new.$name.headless.log" | sed 's/^/    /'
             fail=1
         elif [ $kind = pic ] && [ ! -s "$a" ]; then
             echo "$name $kind not compared: the base writes no picture hash"
