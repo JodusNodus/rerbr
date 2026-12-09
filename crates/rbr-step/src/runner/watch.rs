@@ -161,6 +161,21 @@ impl Watch {
         self.damper_signals.borrow_mut().push((strut, signal));
     }
 
+    /// The brake-wall event: inside an emitting wall, or crossing one, kept for the host.
+    pub(crate) fn push_brake_wall(&self, inside: bool, crossed: bool) {
+        if inside {
+            self.wall_inside.set(true);
+        }
+        if crossed {
+            self.wall_crossed.set(true);
+        }
+    }
+
+    /// The damping event's payload, kept for the host (with `keep`, as the watched emit was).
+    pub(crate) fn push_damping(&self, payload: [u8; PARTICLE_EVENT_BYTES]) {
+        self.particle_events.borrow_mut().push((2, payload));
+    }
+
     /// The tyre-particle payloads emitted since the last call (with `keep`), in emit order.
     pub(crate) fn take_tyre_particles(&self) -> Vec<[u8; TYRE_PARTICLES_BYTES]> {
         self.tyre_particles.take()

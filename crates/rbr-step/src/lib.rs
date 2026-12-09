@@ -8,6 +8,7 @@ pub mod car_body;
 pub mod collision;
 pub mod engine_driveline;
 pub mod entities;
+pub mod events;
 pub mod game_log;
 pub mod graph;
 pub mod models;
@@ -144,6 +145,9 @@ pub trait Host {
     /// A damper-signal emit (`CSpringDamper::ResetOutputs`): the strut and the payload the reset emitted. The pure
     /// host keeps the typed payload for the game, which reads it instead of the signal manager's words.
     fn emit_damper(&self, _strut: u32, _signal: rbr_physics::spring_damper::DamperSignal) {}
+    /// A physics signal as a typed event, instead of a call by address: the runner stores it for the host to take
+    /// after the step. The default drops it.
+    fn event(&self, _event: events::Event) {}
     /// The experimental physics models (ours) the run steps (`None`: NGP's, as with no model set).
     fn models(&self) -> Option<&models::Models> {
         None

@@ -985,6 +985,17 @@ impl Host for Runner {
         self.captures.push_damper(strut, signal);
     }
 
+    fn event(&self, event: crate::events::Event) {
+        match event {
+            crate::events::Event::BrakeWall { inside, crossed } => self.captures.push_brake_wall(inside, crossed),
+            crate::events::Event::Damping(payload) => {
+                if self.keep_tyre_particles {
+                    self.captures.push_damping(payload);
+                }
+            }
+        }
+    }
+
     fn models(&self) -> Option<&crate::models::Models> {
         Some(&self.models)
     }

@@ -14,7 +14,7 @@ use rbr_physics::math::vec::Vec4;
 use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::{self, layout::SignalHost};
 
-use super::{entity_slots, BODY_COMPOSE, STATE_EMIT, TO_QUAT, VF81X, XFORM_8130};
+use super::{entity_slots, BODY_COMPOSE, TO_QUAT, VF81X, XFORM_8130};
 use crate::engine_driveline::E01LOG;
 use crate::enter;
 use crate::entities::Op;
@@ -84,9 +84,11 @@ impl hinge_advance::Calls for F950Host<'_> {
         sim_d160(self.host, &mut self.mem, esp, this);
     }
 
-    fn emit_state(&mut self, signal: u32, sig: u32) -> u32 {
-        crate::fill_residue(&mut self.mem, sig + 4, 3);
-        self.host.call_at(self.frame - 0x48, STATE_EMIT, signal, &[sig]).eax
+    fn emit_state(&mut self, _signal: u32, _sig: u32) -> u32 {
+        // The body-state signal has no host consumer: an empty emit leaves nothing a later read sees
+        // (the guard goes 1 then 0, eax 0): counted only.
+        self.host.ran_direct();
+        0
     }
 }
 
@@ -519,21 +521,17 @@ pub(super) fn sim_f350_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(0, 0x20))
 }
 
-/// Where a detach's frame holds what its callees take by address, from the frame's base: 0 where the function has none.
+/// Where a detach's frame holds what its callees take by address, from the frame's base.
 struct DetachSlots {
     /// The position composed through the car.
     composed: u32,
     /// The orientation turned by the car's.
     turned: u32,
-    /// The detach signal's payload.
-    payload: u32,
-    /// The body event.
-    event: u32,
 }
 
-const DA60_SLOTS: DetachSlots = DetachSlots { composed: 0x20, turned: 0x30, payload: 0, event: 0 };
-const FD00_SLOTS: DetachSlots = DetachSlots { composed: 0, turned: 0, payload: 0x10, event: 0x40 };
-const STEP_BIG_SLOTS: DetachSlots = DetachSlots { composed: 0x40, turned: 0x50, payload: 0x18, event: 0x60 };
+const DA60_SLOTS: DetachSlots = DetachSlots { composed: 0x20, turned: 0x30 };
+const FD00_SLOTS: DetachSlots = DetachSlots { composed: 0, turned: 0 };
+const STEP_BIG_SLOTS: DetachSlots = DetachSlots { composed: 0x40, turned: 0x50 };
 
 /// The original callees of `SimDA60`, `SimFD00` and `StepBig`, through the host. The struct holds the function's frame
 /// (its esp after the prologue) and where it keeps each value; the calls enter at the original's depths, the same in
@@ -624,22 +622,14 @@ impl layout::DetachCalls for DetachHost<'_> {
         crate::physics_core::register_entity_at(self.host, &mut self.mem, state, body);
     }
 
-    fn emit_detach(&mut self, signal: u32, owner: u32) {
-        let payload = self.frame + self.slots.payload;
-        self.mem.set_u32(payload, owner);
-        self.host.call_at(self.frame - 8, 0x51f580, signal, &[payload]);
+    fn emit_detach(&mut self, _signal: u32, _owner: u32) {
+        // The detach signal has no host consumer: an empty emit leaves nothing a later read sees: counted only.
+        self.host.ran_direct();
     }
 
-    fn emit_event(&mut self, signal: u32, event: layout::DetachEvent) {
-        // The event: its kind (3), the owner, the pose after and the pose before. Its words 2 and 3 stay the stack's.
-        let at = self.frame + self.slots.event;
-        self.mem.set_u32(at, 3);
-        self.mem.set_u32(at + 4, event.owner);
-        event.after.position.store(&mut self.mem, at + 0x10);
-        event.after.orientation.store(&mut self.mem, at + 0x20);
-        event.before.position.store(&mut self.mem, at + 0x30);
-        event.before.orientation.store(&mut self.mem, at + 0x40);
-        self.host.call_at(self.frame - 8, 0x51f7c0, signal, &[at]);
+    fn emit_event(&mut self, _signal: u32, _event: layout::DetachEvent) {
+        // The body event has no host consumer: an empty emit leaves nothing a later read sees: counted only.
+        self.host.ran_direct();
     }
 }
 

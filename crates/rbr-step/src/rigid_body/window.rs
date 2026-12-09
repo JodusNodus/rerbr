@@ -8,10 +8,7 @@ use rbr_physics::rigid_body::layout::{self, Body};
 use rbr_physics::rigid_body::store::RigidStore;
 
 use super::pose::register_cell_at;
-use super::{
-    on_solids, solid_word, unavailable, with_solids, Callees, BODY_EVENT, BODY_EVENT_EMIT, ENTITY_VF158,
-    SCRATCH_BELOW_ESP, SCRATCH_RESET, SIGNALS,
-};
+use super::{on_solids, solid_word, unavailable, with_solids, Callees, ENTITY_VF158, SCRATCH_BELOW_ESP, SCRATCH_RESET};
 use crate::{aligned_frame, Ctx, Decline, Host, Regs, Return};
 
 /// thiscall, no stack arguments: `Vf17x` on the state (`ecx`), the rotation from the orientation, times the diagonal when
@@ -107,11 +104,9 @@ impl layout::RestHost for Wake<'_> {
         Ok(())
     }
 
-    fn emit(&mut self, mem: &Mem, event: &BodyEvent) -> Result<(), HostUnavailable> {
-        let at = self.frame + 0x14;
-        layout::store_body_event(&mut mem.clone(), at, event);
-        let signal = mem.u32(SIGNALS) + BODY_EVENT;
-        self.eax = self.host.call_at(self.frame - 0x14, BODY_EVENT_EMIT, signal, &[at]).eax;
+    fn emit(&mut self, _mem: &Mem, _event: &BodyEvent) -> Result<(), HostUnavailable> {
+        // The body event has no host consumer: an empty emit leaves nothing a later read sees (eax 0): counted only.
+        self.host.ran_direct();
         Ok(())
     }
 }
@@ -128,12 +123,10 @@ impl layout::VerySoftHost for Wake<'_> {
         Ok(())
     }
 
-    fn emit(&mut self, mem: &mut Mem, frame: u32, event: &BodyEvent) -> Result<u32, HostUnavailable> {
-        let at = frame + 0x14;
-        layout::store_body_event(&mut mem.clone(), at, event);
-        let signal = mem.u32(SIGNALS) + BODY_EVENT;
-        self.eax = self.host.call_at(frame - 0x14, BODY_EVENT_EMIT, signal, &[at]).eax;
-        Ok(self.eax)
+    fn emit(&mut self, _mem: &mut Mem, _frame: u32, _event: &BodyEvent) -> Result<u32, HostUnavailable> {
+        // The body event has no host consumer: an empty emit leaves eax 0: counted only.
+        self.host.ran_direct();
+        Ok(0)
     }
 }
 

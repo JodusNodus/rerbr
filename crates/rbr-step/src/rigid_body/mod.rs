@@ -19,8 +19,7 @@ mod quats;
 mod slots;
 mod window;
 
-use crate::engine_driveline::SIGNALS;
-use crate::entities::{EntityWalk, COPY16_WALK, STATE_EMIT};
+use crate::entities::{EntityWalk, COPY16_WALK};
 pub(crate) use contact::contact_vote_direct;
 use contact::{big_a, e43vf70, vf81x};
 pub(crate) use force_pass::e43vf64_at;
@@ -118,7 +117,6 @@ const COLLECT_OBJECT: u32 = 0x7c7040; // the E36 object `BigB` collects on (its 
 const RETIRE_A: u32 = 0x4e8fa0; // CBody::E34_RetireA (thiscall: the body)
 const DAMPING_EMIT: u32 = 0x52be70; // DampingCollision Emit (thiscall: the signal object; the event)
 pub(crate) const BODY_EVENT_EMIT: u32 = 0x51f7c0; // the body event signal's emit (thiscall: the signal; the event)
-const BODY_EVENT: u32 = 0xec98; // the body event signal's offset in the `SIGNALS` object
 const DETACH_EMIT: u32 = 0x51f580; // the detach signal's emit (thiscall: the signal; the payload), the same template
 const SCRATCH_RESET: u32 = 0x529af0; // E47SolidScratch::Vf04 (thiscall: the scratch block), its slot 1
 const STEP76: u32 = 0x529c80; // CSolid::Step76 (thiscall: the point, the out vector; ret 8)
