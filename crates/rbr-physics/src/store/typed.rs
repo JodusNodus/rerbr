@@ -14,7 +14,7 @@ use crate::collision::layout::CarCollision;
 use crate::engine_driveline::layout::{CarDrive, CarEngine};
 use crate::mem::Mem;
 use crate::physics_core::layout::Core;
-use crate::rigid_body::layout::CarSolids;
+use crate::rigid_body::layout::Solids;
 use crate::spring_damper::layout::CarStruts;
 use crate::stage::typed::Stage;
 use crate::store::defs::Defs;
@@ -30,8 +30,8 @@ pub struct Typed {
     pub core: Core,
     pub stage: Arc<Stage>,
     pub defs: Defs,
-    /// The car's solids: every reader of a solid's words at its address runs on the solids' store (`SolidWords`).
-    pub solids: CarSolids,
+    /// Every solid in the world: every reader of a solid's words at its address runs on the solids' store (`SolidWords`).
+    pub solids: Solids,
 }
 
 impl Typed {
@@ -43,7 +43,7 @@ impl Typed {
             core: Core::lift(mem),
             stage,
             defs: Defs::lift(mem, car),
-            solids: CarSolids::lift(mem, car),
+            solids: Solids::lift(mem, car),
         }
     }
 

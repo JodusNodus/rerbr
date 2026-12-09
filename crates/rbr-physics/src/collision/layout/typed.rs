@@ -31,7 +31,7 @@ use crate::math::vec::Vec4;
 use crate::mem::Mem;
 use crate::physics_core::layout::PHYSICS_GLOBAL;
 use crate::rigid_body::contact::Contact;
-use crate::rigid_body::layout::CarSolids;
+use crate::rigid_body::layout::Solids;
 use crate::store::{Object, Raw, Tabled};
 
 /// The solver's rows: 64 contact rows (a body's, 8 rows each) and 64 offset rows (a body's, 8 offsets each).
@@ -442,12 +442,12 @@ pub(super) fn on_image<T>(mem: &Mem, f: impl FnOnce(&Mem) -> T) -> T {
 }
 
 /// The collision store over the held state: a held word from it, any other from the image. Per call (`held` none) it
-/// is the image. With the car's solids held (`with_solids`), the bodies' words the solver reads and writes (position,
+/// is the image. With the world's solids held (`with_solids`), the bodies' words the solver reads and writes (position,
 /// window progress, the contact-row link `+0x274`) are theirs.
 pub struct CollisionView<'a> {
     mem: &'a mut Mem,
     held: Option<&'a CarCollision>,
-    solids: Option<&'a CarSolids>,
+    solids: Option<&'a Solids>,
 }
 
 impl<'a> CollisionView<'a> {
@@ -456,8 +456,8 @@ impl<'a> CollisionView<'a> {
         CollisionView { mem, held: None, solids: None }
     }
 
-    /// The store with the car's solids held too (none: the bodies' words on the image).
-    pub fn with_solids(self, solids: Option<&'a CarSolids>) -> Self {
+    /// The store with the world's solids held too (none: the bodies' words on the image).
+    pub fn with_solids(self, solids: Option<&'a Solids>) -> Self {
         CollisionView { solids, ..self }
     }
 

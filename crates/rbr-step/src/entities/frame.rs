@@ -8,7 +8,7 @@ use rbr_physics::mem::Mem;
 use super::{ENTITY_VF9C, ENTITY_VFA0, ENTITY_VFB0, FRAME_VF04, FRAME_VF08, FRAME_VF0C, FRAME_VF10, FRAME_VF14};
 use crate::rigid_body::{held_solids, E43VFAC, E43VFB0};
 use crate::{Ctx, Decline, Host, Regs, Return};
-use rbr_physics::rigid_body::layout::CarSolids;
+use rbr_physics::rigid_body::layout::Solids;
 use rbr_physics::rigid_body::store::RigidStore;
 
 /// The call depth of a frame hook's owner slot: the original pushes its arguments after the saved esi.
@@ -74,7 +74,7 @@ fn solid_rows_in_place<S: RigidStore>(store: &mut S, target: u32, owner: u32, a:
 /// Counts a run in place that reads or writes a held solid's words (at `first` or one of `rest`) as a run through the
 /// host ([`Host::ran_direct`]), so the call memo, which sees only the image, keeps no call around it
 /// (`crate::call_memo`).
-fn not_kept_on_held(host: &dyn Host, solids: &CarSolids, first: u32, rest: impl IntoIterator<Item = u32>) {
+fn not_kept_on_held(host: &dyn Host, solids: &Solids, first: u32, rest: impl IntoIterator<Item = u32>) {
     if solids.read(first).is_some() || rest.into_iter().any(|at| solids.read(at).is_some()) {
         host.ran_direct();
     }

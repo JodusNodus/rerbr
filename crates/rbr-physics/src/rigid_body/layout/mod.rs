@@ -38,10 +38,10 @@ pub use scratch_state::{
 pub use sleep_body::{Body, Def, ParentFrame};
 pub use solid_ctor::{
     construct_def, construct_solid, construct_state, new_def, new_solid, place_solid, PlaceHost, SolidCtorHost,
-    DEF_SIZE, SOLID_SIZE,
+    DEF_SIZE, SOLID_SIZE, SOLID_VTABLE,
 };
 pub use telemetry::{car_motion, CarMotion};
-pub use typed::{CarSolids, HeldSolid, Solid, SolidView};
+pub use typed::{HeldSolid, Solid, SolidView, Solids};
 
 /// The `CSolid` members the ports read and write (`notes/physics.md` "Rigid body", which marks the inferred ones).
 pub const ORIENTATION: u32 = 0x100;

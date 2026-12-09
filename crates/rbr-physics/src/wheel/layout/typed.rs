@@ -11,7 +11,7 @@ use super::store::WheelStore;
 use crate::car_body::layout::{CarOwn, Slot as CarSlot};
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
-use crate::rigid_body::layout::CarSolids;
+use crate::rigid_body::layout::Solids;
 use crate::store::defs::{self, Defs};
 use crate::store::{Object, Raw, Value};
 
@@ -196,7 +196,7 @@ pub struct WheelView<'a> {
     wheels: Option<&'a CarWheels>,
     car: Option<&'a CarOwn>,
     defs: Option<&'a Defs>,
-    solids: Option<&'a CarSolids>,
+    solids: Option<&'a Solids>,
 }
 
 impl<'a> WheelView<'a> {
@@ -215,9 +215,9 @@ impl<'a> WheelView<'a> {
         WheelView { defs, ..self }
     }
 
-    /// The store with the car's solids held (none: every solid's words on the image): the solids' words the wheel
+    /// The store with the world's solids held (none: every solid's words on the image): the solids' words the wheel
     /// reads and writes (`WheelStore::solid_u32`).
-    pub fn with_solids(self, solids: Option<&'a CarSolids>) -> Self {
+    pub fn with_solids(self, solids: Option<&'a Solids>) -> Self {
         WheelView { solids, ..self }
     }
 

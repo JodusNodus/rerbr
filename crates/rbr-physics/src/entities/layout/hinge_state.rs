@@ -145,7 +145,7 @@ crate::object! {
     /// The hinged body's own words a step writes (beyond its solid's; names the model's): the limit springs'
     /// positions, the angle and the rate (the values of their NTweak reals; the headers, dirty words with them, stay on
     /// the image), the pose's matrices, the hinge rotation, the refresh's copies, the pivot's outputs and the solve's
-    /// value. Held with the body's solid (`rigid_body::layout::CarSolids`). On the image: the owner, link and definition
+    /// value. Held with the body's solid (`rigid_body::layout::Solids`). On the image: the owner, link and definition
     /// pointers, and the walks' outputs at their addresses (`Xform8130`'s `+0x5c0`, `MB560`'s `+0x5f0` and `+0x610`).
     pub struct Hinged, size 0x660 {
         spring_position @ 0x3e8: [f32; 2],
@@ -168,7 +168,7 @@ pub fn set_hinge_link(mem: &mut Mem, at: u32, link: u32) {
 }
 
 // The words' accessors are the solids' (`SolidWords`): a hinged body is a solid, whose words a step may hold typed
-// (`rigid_body::layout::CarSolids`); on `Mem` they are the image's.
+// (`rigid_body::layout::Solids`); on `Mem` they are the image's.
 
 fn f<W: SolidWords + ?Sized>(w: &W, at: u32) -> f32 {
     f32::from_bits(w.word(at))

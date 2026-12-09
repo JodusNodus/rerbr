@@ -10,7 +10,6 @@ use super::frame_types::Segment;
 use super::{Table, DEF, WORDS};
 use crate::physics_core;
 use crate::physics_core::layout::SignalHost;
-use crate::tyre::friction_limits::FrictionLimits;
 use crate::tyre::material::Material;
 use crate::tyre::output_block::OutputBlock;
 use crate::tyre::surface::SurfaceFriction;
@@ -137,26 +136,6 @@ pub fn store_material(mem: &mut Mem, at: u32, material: &Material) {
 /// and writes. A pointer: the image's.
 pub fn store_wear_table(mem: &mut Mem, this: u32, table: u32) {
     mem.set_u32(this + WEAR_TABLE, table);
-}
-
-/// The stiffnesses `ComputeOutputs` passes through, at `src+0x36c` and `+0x370`.
-pub fn load_limit_stiffnesses(mem: &Mem, src: u32) -> [f32; 2] {
-    [mem.f32(src + 0x36C), mem.f32(src + 0x370)]
-}
-
-/// Stores the friction limits through the ten output pointers (the stiffnesses first, then the limits in the struct's
-/// order).
-pub fn store_friction_limits(mem: &mut Mem, ptrs: [u32; 10], out: &FrictionLimits) {
-    mem.set_f32(ptrs[0], out.cornering_stiffness);
-    mem.set_f32(ptrs[1], out.traction_stiffness);
-    mem.set_f32(ptrs[2], out.lateral_peak);
-    mem.set_f32(ptrs[3], out.lateral_kinetic);
-    mem.set_f32(ptrs[4], out.longitudinal_peak);
-    mem.set_f32(ptrs[5], out.longitudinal_kinetic);
-    mem.set_f32(ptrs[6], out.lateral_peak_slip);
-    mem.set_f32(ptrs[7], out.lateral_end_slip);
-    mem.set_f32(ptrs[8], out.longitudinal_peak_slip);
-    mem.set_f32(ptrs[9], out.longitudinal_end_slip);
 }
 
 /// The game's debug flags for `Step`: the word at `g_1659b70 -> +0x24 -> +0x160e0` (`& 0x20`). When it is set, `Step`

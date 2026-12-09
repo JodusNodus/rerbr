@@ -3,6 +3,7 @@
 //! The operation order and unordered-comparison behavior are fixed.
 
 pub mod bump_stop;
+pub mod car;
 pub mod layout;
 pub mod store;
 pub mod strut;
@@ -572,10 +573,6 @@ pub fn reset_outputs(controller: &mut Controller, owner_id: u32) -> DamperSignal
         DamperSignal { owner_id, peak_velocity: 0.0, bump_velocity: 0.0, droop_velocity: 0.0, valid: 1 };
     emitted
 }
-
-/// The signal-manager boundary. The local physics port
-/// returns the payload to its caller; listener dispatch is owned by the runtime.
-pub fn emit_signal(_signal: DamperSignal) {}
 
 /// Copies the nine named setup values and their bookkeeping into their definition fields.
 pub fn apply_setup(definition: &mut Definition, setup: SetupValues) {
