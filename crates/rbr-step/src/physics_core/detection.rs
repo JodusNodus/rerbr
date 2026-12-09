@@ -73,7 +73,7 @@ impl Detector<'_> {
     /// `E37GridOps::M6610` (0x4f6610) into the grid at `at`: `grid` from `frame` into `other_frame`.
     fn fill_grid(&mut self, at: u32, grid: u32, frame: u32, other_frame: u32) {
         // The port, counted as its run. The binding declines nothing here that the port does not.
-        let esp = crate::enter(self.host, &mut self.mem, self.b - 0x10, &[grid, frame, other_frame]);
+        let esp = crate::enter(self.host, self.b - 0x10);
         match crate::collision::copy_grid_at(self.host, &mut self.mem, esp, at, grid, frame, other_frame) {
             Some(_) => {}
             None => {
@@ -497,8 +497,8 @@ impl CollisionRunHost for Passes<'_> {
 
 impl CollideHost for Passes<'_> {
     fn chan_enter(&mut self, sp: u32, chan: u32, sample: u32, name: u32) {
-        // `E46ProfChan::Enter`'s port, counted as its run. The call's words stay, as the call left them.
-        let esp = crate::enter(self.host, &mut self.mem, sp, &[sample, name, 0]);
+        // `E46ProfChan::Enter`'s port, counted as its run.
+        let esp = crate::enter(self.host, sp);
         let _ = esp;
         let mut timer = super::step_forward::Timer { host: self.host, mem: self.mem.clone() };
         layout::prof_chan_enter(&mut timer, &mut self.mem, chan, sample, name, 0);
@@ -506,16 +506,16 @@ impl CollideHost for Passes<'_> {
 
     fn prof_exit(&mut self, sp: u32, chan: u32) {
         // `ProfExit`'s port, counted as its run. The call's return slot stays, as the call left it.
-        let esp = crate::enter(self.host, &mut self.mem, sp, &[]);
+        let esp = crate::enter(self.host, sp);
         let _ = esp;
         let mut timer = super::step_forward::Timer { host: self.host, mem: self.mem.clone() };
         layout::prof_exit(&mut timer, &mut self.mem, chan, sp - 8);
     }
 
     fn run_collision_detectors(&mut self, physics: u32, word: u32) {
-        // `CPhysics::Work6a70`'s port, counted as its run. The call's words stay, as the call left them.
+        // `CPhysics::Work6a70`'s port, counted as its run.
         let sp = self.collide_stack().worker_sp();
-        crate::enter(self.host, &mut self.mem, sp, &[word]);
+        crate::enter(self.host, sp);
         let mut ctx = Ctx { mem: self.mem.clone(), host: self.host };
         run_collision_detectors_at(&mut ctx, sp, physics, word);
     }
@@ -533,7 +533,7 @@ impl CollideHost for Passes<'_> {
     fn solver_sweep_events(&mut self, solver: u32) {
         // `E38_004FBC20`'s port, counted as its run. The call's return slot stays, as the call left it.
         let sp = self.collide_stack().call_sp();
-        crate::enter(self.host, &mut self.mem, sp, &[]);
+        crate::enter(self.host, sp);
         crate::collision::refresh_events_at(self.host, &mut self.mem, solver);
     }
 
@@ -558,7 +558,7 @@ impl CollideHost for Passes<'_> {
     fn solver_pass(&mut self, solver: u32) {
         // `E38_004FCA20`'s port, counted as its run.
         let sp = self.collide_stack().call_sp();
-        crate::enter(self.host, &mut self.mem, sp, &[]);
+        crate::enter(self.host, sp);
         crate::collision::solve_due_events_at(self.host, &mut self.mem, sp, solver);
     }
 
@@ -566,18 +566,17 @@ impl CollideHost for Passes<'_> {
         self.host.call_at(self.collide_stack().call_sp(), target, solver, &[]);
     }
 
-    fn advance_contact_bodies(&mut self, physics: u32, fraction: f32) {
-        // `CPhysics::Work5640`'s port (it never reads its float argument), counted as its run. The call's
-        // words stay, as the call left them.
+    fn advance_contact_bodies(&mut self, physics: u32, _fraction: f32) {
+        // `CPhysics::Work5640`'s port (it never reads its float argument), counted as its run.
         let sp = self.collide_stack().worker_sp();
-        crate::enter(self.host, &mut self.mem, sp, &[fraction.to_bits()]);
+        crate::enter(self.host, sp);
         super::step_forward::advance_bodies_at(self.host, &mut self.mem, physics, sp);
     }
 
     fn advance_contact_bodies_remainder(&mut self, physics: u32, window: f32) {
         // `CPhysics::Work5760`'s port, counted as its run.
         let sp = self.collide_stack().worker_sp();
-        crate::enter(self.host, &mut self.mem, sp, &[window.to_bits()]);
+        crate::enter(self.host, sp);
         super::step_forward::advance_bodies_remainder_at(self.host, &mut self.mem, physics, window, sp);
     }
 

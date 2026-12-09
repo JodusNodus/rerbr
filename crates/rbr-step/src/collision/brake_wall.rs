@@ -71,7 +71,7 @@ impl WallQueryHost for WallCorners<'_> {
         for (at, value) in (f.bounds..).step_by(4).zip(bounds) {
             self.mem.set_f32(at, value);
         }
-        crate::enter_leaf(self.host, f.query_sp);
+        crate::enter(self.host, f.query_sp);
         wall::query_box(&mut self.mem, wall, f.bounds, collector)
     }
 }

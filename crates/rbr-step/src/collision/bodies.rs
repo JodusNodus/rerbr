@@ -30,7 +30,7 @@ impl StateHost for StateCallees<'_> {
     fn sync_grid(&mut self, wall: u32, body: u32, vec_a: u32, vec_b: u32) -> u32 {
         // `CColGrid::SyncGrid`'s port, counted as its run. The binding declines nothing here that the
         // port does not.
-        let esp = crate::enter(self.host, &mut self.mem, self.sp, &[body, vec_a, vec_b]);
+        let esp = crate::enter(self.host, self.sp);
         match super::sync_grid_at(self.host, &mut self.mem, esp, wall, body, vec_a, vec_b) {
             Some(eax) => eax,
             None => super::call_grid(self.host, self.sp, E37_WALL_SYNC, wall, &[body, vec_a, vec_b]).eax,

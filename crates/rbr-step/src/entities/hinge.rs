@@ -16,20 +16,8 @@ use rbr_physics::mem::Mem;
 use super::{entity_slots, BODY_COMPOSE, TO_QUAT, VF81X, XFORM_8130};
 use crate::enter;
 use crate::entities::Op;
-use crate::rigid_body::{held_solids, on_solids, with_solids, E43VF64, E43VF6C};
+use crate::rigid_body::{on_solids, with_solids, E43VF64, E43VF6C};
 use crate::{aligned_frame, Ctx, Decline, Host, Regs, Return};
-
-/// The entry esp of a call at `sp` to one of the hinged body's own functions, taken as a plain call from the hinged
-/// body `body`'s code, counted as a run ([`Host::ran_direct`]). On a held body ([`Host::call_in_place`] before) none of
-/// the call's words are written (their callers read none after it; residue audit, notes/physics.md "Store seam"),
-/// else they are, as the host writes them.
-fn enter_hinge(host: &dyn Host, mem: &mut Mem, sp: u32, body: u32, args: &[u32]) -> u32 {
-    if held_solids(host).held(body).is_some() {
-        crate::enter_leaf(host, sp)
-    } else {
-        enter(host, mem, sp, args)
-    }
-}
 
 /// `NTweak::CBase::SetDirty` (0x52f450) on the tweak at `object` of a held hinged body: its one write, the dirty word
 /// (the body's NTweak headers stay on the image), here, counted as a run ([`Host::ran_direct`]).
@@ -66,12 +54,12 @@ impl hinge_advance::Calls for F950Host<'_> {
     }
 
     fn apply_stops(&mut self, this: u32) {
-        enter_hinge(self.host, &mut self.mem, self.frame - 0x44, this, &[]);
+        enter(self.host, self.frame - 0x44);
         entity_slots::limit_update(self.host, &mut self.mem, this);
     }
 
     fn update_pose(&mut self, this: u32) {
-        let esp = enter_hinge(self.host, &mut self.mem, self.frame - 0x44, this, &[]);
+        let esp = enter(self.host, self.frame - 0x44);
         sim_d160(self.host, &mut self.mem, esp, this);
     }
 
@@ -193,7 +181,7 @@ impl PoseCalls for D160Host<'_> {
     }
 
     fn update_hinge_rotation(&mut self, body: u32) {
-        enter_hinge(self.host, &mut self.mem, self.frame - 0x64, body, &[]);
+        enter(self.host, self.frame - 0x64);
         sim_c960(self.host, &mut self.mem, body);
     }
 
@@ -236,7 +224,7 @@ impl SolveCalls for SolveHost<'_> {
     }
 
     fn update_pivot(&mut self, this: u32) {
-        let esp = enter_hinge(self.host, &mut self.mem, self.frame - 0xb4, this, &[]);
+        let esp = enter(self.host, self.frame - 0xb4);
         sim_e1d0(self.host, &mut self.mem, esp, this);
     }
 
@@ -245,12 +233,12 @@ impl SolveCalls for SolveHost<'_> {
     }
 
     fn slip_torque(&mut self, this: u32) -> f32 {
-        let esp = enter_hinge(self.host, &mut self.mem, self.frame - 0xb4, this, &[]);
+        let esp = enter(self.host, self.frame - 0xb4);
         sim_cff0(self.host, &mut self.mem, esp, this)
     }
 
     fn limit_torque_sum(&mut self, this: u32) -> f32 {
-        enter_hinge(self.host, &mut self.mem, self.frame - 0xb4, this, &[]);
+        enter(self.host, self.frame - 0xb4);
         sim_ea80(self.host, &mut self.mem, this)
     }
 
@@ -325,12 +313,12 @@ impl RefreshCalls for EfeHost<'_> {
     }
 
     fn update_pose(&mut self, this: u32) {
-        let esp = enter_hinge(self.host, &mut self.mem, self.frame - 0x44, this, &[]);
+        let esp = enter(self.host, self.frame - 0x44);
         sim_d160(self.host, &mut self.mem, esp, this);
     }
 
     fn offset(&mut self, this: u32, out: u32) -> [f32; 3] {
-        let esp = enter_hinge(self.host, &mut self.mem, self.frame - 0x48, this, &[out]);
+        let esp = enter(self.host, self.frame - 0x48);
         sim_d860(self.host, &mut self.mem, esp, this, out);
         [0, 4, 8].map(|k| self.mem.f32(out + k))
     }
@@ -519,7 +507,7 @@ impl layout::PoseToWorldCalls for DetachHost<'_> {
 
 impl layout::DetachCalls for DetachHost<'_> {
     fn pose_to_world(&mut self, mem: &mut Mem, body: u32) {
-        let esp = enter(self.host, mem, self.frame - 4, &[]);
+        let esp = enter(self.host, self.frame - 4);
         sim_da60(self.host, mem, esp, body);
     }
 

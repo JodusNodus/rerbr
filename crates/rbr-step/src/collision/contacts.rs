@@ -93,14 +93,14 @@ impl EdgeHitsCalls for D8CallsAt<'_> {
 
     fn alloc_event(&mut self) -> u32 {
         let mem = &mut self.mem.clone();
-        let esp = crate::enter(self.host, mem, 0, &[layout::EVENT_SIZE]);
+        let esp = crate::enter(self.host, 0);
         alloc_event_at(self.host, mem, esp, layout::EVENT_SIZE)
     }
 
     fn init_full(&mut self, event: u32, aux: u32, payload: u32) -> u32 {
         let mem = &mut self.mem.clone();
         let args = [0, self.this, aux, ZERO_VEC4, payload, 0];
-        let esp = crate::enter(self.host, mem, 0, &args);
+        let esp = crate::enter(self.host, 0);
         init_full_at(self.host, mem, esp, event, args)
     }
 
@@ -108,7 +108,7 @@ impl EdgeHitsCalls for D8CallsAt<'_> {
         let grid = Body::new(self.this).grid(self.mem);
         let (out_a, out_b) = (event + 0xa4, event + 0xa8);
         let mem = &mut self.mem.clone();
-        crate::enter(self.host, mem, 0, &[index, out_a, out_b]);
+        crate::enter(self.host, 0);
         sample_b_at(mem, grid, index, out_a, out_b);
     }
 
@@ -205,7 +205,7 @@ impl GridContactHost for VfD0Calls<'_> {
     fn grid_copy(&mut self, sp: u32, grid: u32, src: u32, a: u32, b: u32) {
         // `E37GridOps::M6610`'s port, counted as its run. The binding declines nothing here that the port
         // does not.
-        let esp = crate::enter(self.host, &mut self.mem, sp, &[src, a, b]);
+        let esp = crate::enter(self.host, sp);
         match super::copy_grid_at(self.host, &mut self.mem, esp, grid, src, a, b) {
             Some(_) => {}
             None => {
@@ -226,39 +226,38 @@ impl GridContactHost for VfD0Calls<'_> {
         material: u32,
     ) -> u32 {
         let args = [from, to, hit, t, normal, material];
-        crate::enter_leaf(self.host, sp);
+        crate::enter(self.host, sp);
         u32::from(edge_edge_at(self.host, &mut self.mem, grid, args))
     }
 
     fn normalize(&mut self, sp: u32, vector: u32) {
-        crate::enter_leaf(self.host, sp);
+        crate::enter(self.host, sp);
         layout::vec4_normalize(&mut self.mem, vector);
     }
 
     fn add(&mut self, sp: u32, a: u32, out: u32, b: u32) -> u32 {
-        crate::enter(self.host, &mut self.mem, sp, &[out, b]);
+        crate::enter(self.host, sp);
         layout::vec3_add_stale(&mut self.mem, a, out, b, crate::RESIDUE)
     }
 
     fn sub(&mut self, sp: u32, a: u32, out: u32, b: u32) -> u32 {
-        crate::enter(self.host, &mut self.mem, sp, &[out, b]);
+        crate::enter(self.host, sp);
         layout::vec4_sub_stale(&mut self.mem, a, out, b, crate::RESIDUE)
     }
 
     fn make_event(&mut self, sp: u32, kind: ContactKind, hit: u32, body: u32, other: u32, at: u32, normal: u32) -> u32 {
         let args = [kind as u32, hit, 0, body, other, at, ZERO_VEC4, normal, 0];
-        let esp = crate::enter(self.host, &mut self.mem, sp, &args);
+        let esp = crate::enter(self.host, sp);
         make_event_at(self.host, &mut self.mem, esp, args)
     }
 
     fn vertex_sample(&mut self, sp: u32, grid: u32, index: u32, out_a: u32, out_b: u32) {
-        crate::enter(self.host, &mut self.mem, sp, &[index, out_a, out_b]);
+        crate::enter(self.host, sp);
         sample_b_at(&mut self.mem, grid, index, out_a, out_b);
     }
 
     fn edge_sample(&mut self, sp: u32, grid: u32, index: u32, t: f32, out_a: u32, out_b: u32) {
-        let args = [index, t.to_bits(), out_a, out_b];
-        crate::enter(self.host, &mut self.mem, sp, &args);
+        crate::enter(self.host, sp);
         sample_a_at(&mut self.mem, grid, index, t, out_a, out_b);
     }
 }
@@ -272,13 +271,13 @@ impl PairContactHost for VfD0Calls<'_> {
     }
 
     fn edge_pair(&mut self, sp: u32, grid: u32, args: [u32; 10]) -> u32 {
-        crate::enter_leaf(self.host, sp);
+        crate::enter(self.host, sp);
         edge_pair_at(self.host, &mut self.mem, grid, args)
     }
 
     fn pair_event(&mut self, sp: u32, hit: u32, t: u32, body: u32, other: u32, at: u32, normal: u32) -> u32 {
         let args = [1, hit, t, body, other, at, ZERO_VEC4, normal, 0];
-        let esp = crate::enter(self.host, &mut self.mem, sp, &args);
+        let esp = crate::enter(self.host, sp);
         make_event_at(self.host, &mut self.mem, esp, args)
     }
 }
@@ -390,7 +389,7 @@ impl BoxEdgeHitCalls for F4CallsAt<'_> {
     fn edge_edge(&mut self, from: u32, to: u32, hit: u32, t: u32, normal: u32, material: u32) -> bool {
         let grid = Body::new(self.this).grid(self.mem);
         let args = [from, to, hit, t, normal, material];
-        crate::enter_leaf(self.host, self.sp - 0x1c);
+        crate::enter(self.host, self.sp - 0x1c);
         edge_edge_at(self.host, self.mem, grid, args)
     }
 

@@ -19,9 +19,9 @@ struct MountedCalls<'a> {
 
 impl MountedPullHost for MountedCalls<'_> {
     fn solid_pull(&mut self, body: u32) -> u32 {
-        // `CSolid::E43Vf64`'s port, counted as its run. The call's words stay, as the call left them.
+        // `CSolid::E43Vf64`'s port, counted as its run.
         let sp = layout::mounted_calls::PullFrame::new(self.frame).solid_sp();
-        crate::enter(self.host, &mut self.mem, sp, &[]);
+        crate::enter(self.host, sp);
         crate::rigid_body::e43vf64_at(self.host, &mut self.mem, sp, body);
         0
     }

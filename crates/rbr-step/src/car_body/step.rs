@@ -68,7 +68,7 @@ fn snapshot_body(host: &dyn Host, mem: &mut Mem, esp: u32, car: u32) {
 
 /// `Snap9360` on `car` as the host's call at `sp`.
 fn snapshot_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32) {
-    let esp = enter(host, mem, sp, &[]);
+    let esp = enter(host, sp);
     snapshot_body(host, mem, esp, car);
 }
 
@@ -346,7 +346,7 @@ fn vote_probe_body(host: &dyn Host, mem: &mut Mem, esp: u32, [a, b, c]: [u32; 3]
 
 /// `Sampler54A0` as the host's call at `sp`.
 pub(super) fn vote_probe_at(host: &dyn Host, mem: &mut Mem, sp: u32, args: [u32; 3]) -> u32 {
-    let esp = enter(host, mem, sp, &args);
+    let esp = enter(host, sp);
     vote_probe_body(host, mem, esp, args)
 }
 
@@ -510,7 +510,7 @@ impl RetireCheckCalls for Car<'_> {
     }
 
     fn flow_holds(&mut self, obj: u32) -> u32 {
-        crate::enter(self.host, &mut self.mem, 0, &[]);
+        crate::enter(self.host, 0);
         self.mem.flow_holds(obj)
     }
 
@@ -528,7 +528,7 @@ impl RetireCheckCalls for Car<'_> {
     }
 
     fn damage_test(&mut self, obj: u32) -> u32 {
-        crate::enter(self.host, &mut self.mem, 0, &[]);
+        crate::enter(self.host, 0);
         car::damage::drivable(&self.mem, obj) as u32
     }
 
@@ -573,6 +573,6 @@ fn check_retire_body(host: &dyn Host, mem: &mut Mem, esp: u32, car: u32, arg: u3
 
 /// `Update9AF0` on `car` as the host's call at `sp`.
 fn check_retire_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, arg: u32) {
-    let esp = enter(host, mem, sp, &[arg]);
+    let esp = enter(host, sp);
     check_retire_body(host, mem, esp, car, arg);
 }

@@ -228,7 +228,7 @@ impl ListHost for Calls<'_> {
         self.mem.set_u32(count_cell, 0);
         let world = self.mem.u32(COLLECT_OBJECT);
         // `E36Collect`'s port, counted as its run.
-        let esp = crate::enter(self.host, &mut self.mem, 0, &[self.body, list_cell, count_cell]);
+        let esp = crate::enter(self.host, 0);
         let found =
             crate::collision::collect_at(self.host, &mut self.mem, esp, world, self.body, list_cell, count_cell);
         if found == 0 {
