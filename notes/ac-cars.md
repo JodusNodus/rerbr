@@ -161,20 +161,20 @@ keys (NGP's refresh in f64, `wheel/refresh.rs`), `linkage::solve` is AC's own li
 - Gear counts: a car needs peers with its drive layout and gear count (`nearest` names what exists).
 - Visuals: a KN5 car loader; the cars are 1 to 1.5 GB with four LODs and PBR materials.
 
-## Car models (`model.rs`, `rbr-ac-cars model CAR --template NGP.sgc --out DIR [--skin NAME] [--name NAME]`), exterior only
+## Car models (`model.rs`, `rbr-ac-cars model CAR --template NGP.sgc --out DIR [--skin NAME] [--name NAME]`)
 
 Writes `Cars/<name>/` (`.sgc`, `.ini`, `_shaders.ini`, textures) that `viewer --car-pack <pack> --car-model <.sgc>` draws.
 Reuses `rbr_dirt_rally::car_pack` (`Piece`, `Face`, `Style`, `split`, `sgc_file`, `ini_file`, `shaders_file`, `Template`, made
 `pub`, `Face` `Clone`; no behaviour change, the diff is visibility) and `rbr_ac_tracks::assetto::kn5`. The template keeps its
-hulls, helpers, cameras, crew and settings. Not done (phase 2): cockpit, driver, lamps lit, damage, wheel animation, mud.
+hulls, helpers, cameras, crew and settings. Not done: lamps lit, damage, needles and displays, wipers, mud, wheel sharing.
 
 - KN5: `<car>.kn5` is the best LOD, the largest `.kn5` that is not `collider`, `codriver` or `_lod_*` (Yaris: `toyota_yaris.kn5`
   93 MB beside `_lod_b/c/d`, 2.6/1.2/0.4 MB; R2: one 191 MB file). Every mesh has `lod_in = lod_out = 0` in both, so LODs are separate files.
 - Frame = the data's: x left, y up, z forward, right handed (R2 `tire_lf` x +0.75, engine z +1 to +2, `STEER_HR` x +0.15 to
   +0.48 in a left-hand-drive car). To the model: `z` mirrored, normals' z negated, triangle order flipped where the mesh
   winds counter-clockwise about its normals (decided per mesh from the normals).
-- Parts by mesh name: dropped are helpers, `INT_*`, `*_int`, `cockpit`, `steer`, `seat`, `pedal`, `driver`, `LIGHT_*` cards,
-  shadows. Wheels: the four `tire`/`tyre` meshes (corner from the centre's sign x and z), with every other mesh whose box
+- Parts by mesh name: dropped are helpers, the glass copies (`Glass_INT`), the instruments' cards, needles and LEDs, the crew's
+  models (`copiloto_*`), `LIGHT_*` cards, shadows, the undersides of panels (`hood_int`). The cabin is below. Wheels: the four `tire`/`tyre` meshes (corner from the centre's sign x and z), with every other mesh whose box
   centre lies within 0.75 radius of the tyre's centre (rim, disc, bolts; not `caliper`): node at the hub, vertices about it
   (R2: 3 meshes a wheel, Yaris `OZ_*`, `Tire_*`). Windows: blended meshes named `window`/`glass` that are not lamp lenses,
   by place into `e_window_{f,b,lf,lb,rf,rb}`. The rest, lamp lenses and calipers included, is `e_body` (split at 60000).
@@ -187,6 +187,29 @@ hulls, helpers, cameras, crew and settings. Not done (phase 2): cockpit, driver,
   as specular), else `CarTextureNoDirt` (alpha 255). `txNormal` (not `flat*`) is written as is (DirectX green, the renderer's
   bump convention). Textures longer than 2048 are halved, BC7 with mips. The skin is `skins/<first by name>/` (or `--skin`):
   its files replace the KN5's textures of the same name.
+- Cockpit (`interior`, `steering`, `seen_from_cockpit`): `Kind::Interior` = `INT_*`, `COCKPIT_*`, `seat*`, `shifter`, `handbrake`, `pedal_*`,
+  `*_door_l_int*`, `*_int_hud` (not the glass, needle, LED, screen, crew or exterior-panel `_int` meshes), written as `i_internal` (every part)
+  and `e_internal` (parts of 500 triangles and up: the outside copy seen through the windows), materials as the exterior's. `i_body` = the
+  exterior meshes named hood, bonnet, mirror, wiper, fender, door, wing that lie ahead of the eye (the cockpit draws only `i_*`). The wheel
+  (`STEER_*`; Yaris `INT_Steer_*` but not `shaft`, `spring`) is `i_steeringwheel` and `e_steeringwheel`: node at the box's centre, `z` = the
+  thinnest direction of its vertices toward the rear (power iteration on the covariance), vertices and normals in that frame (R2 hub
+  0.316 0.723 -1.484 against the template's 0.309 0.799 -1.485). Eye: `car.ini` `[GRAPHICS] DRIVEREYES` (`dash_cam.ini` `POS` is the same
+  value) through the body's frame, `Cam_internal`'s `Pos` 0.5 m ahead (the renderer moves back 0.5; as `car_pack`'s `COCKPIT_BACK`): R2 eye 0.347 1.005
+  -1.013, Yaris 0.320 1.001 -1.286. The cockpit view of both cars shows dash, cage, wheel, door, mirror with no gap (`/tmp/acc/*-cockpit.png`).
+  Static: needles, the display, LEDs, pedals, shifter, wipers. The R2's cluster is dark. `driver_base_pos.knh` is the driver skeleton's pose
+  (nodes `SCENE_ROOT`...), not read.
+- Occlusion materials: the Yaris's interior and carbon use `int_ao.dds`/`ext_ao.dds` (the occlusion map, near white) as `txDiffuse` and
+  `txMaps` with a grey `ksDiffuse` 0.05 to 0.35 (`ksPerPixelMultiMap*`); written as is the cabin came out light grey. The texels are scaled
+  by `ksDiffuse` (a linear factor, so its 1/2.2 power on sRGB bytes), in half-stop levels (`tint`): 8 textures for 30 materials. The factor
+  is a guess at AC's lighting (sun x `ksDiffuse`), judged by eye, not against AC. The R2's textures are real colours and untouched.
+- Crew: the template's driver and co-driver stay (the writer mirrors them if the wheel's side differs; here both are left-hand drive). Seat
+  boxes against the template's `D_driver_use`: R2 centre x 0.295 z -1.188 (node 0.352 -1.139), Yaris 0.316 -1.175 (node 0.295 -1.105): within
+  7 cm. The viewer's driver sits in the seat with hands on the rim (side shots `/tmp/acc/*-side.png`); the renderer fits the hands to the wheel.
+- Yaris rear: `Trunk_Glass_Black` (1300 triangles, opaque, `black_bracket.dds`, `ksDiffuse` 0) is a copy of the pane (`Trunk_Glass_EXT`) of the
+  same area (0.47 m2): AC draws the rear window black. It is body here, so the rear glass looks dark; dropping `glass_black` meshes (they
+  are 0.45 m2 of `Glass_Black` on the front glass area too) shows the cabin. Kept as AC has it.
+- Wheels: the format has no shared geometry (each mesh record carries its own vertices), so the three classes are written three times:
+  Yaris sgc 22.6 MB, 12 wheel meshes of 25000 triangles about two thirds of it; R2 10.3 MB.
 - Checked 2026-12-09 (viewer chase and `--flyby` shots at Wythop, `/tmp/acm`): the R2 and the Yaris Rally1 draw with paint and
   decals right way round, glass, wheels in the arches, no inside-out faces, 0 missing textures and 0 bad triangles. Seen: the
-  template's crew sits in the cabin (no interior yet); the Yaris's wheels carry 25000 triangles each (written three times, one per class).
+  the Yaris's wheels carry 25000 triangles each (written three times, one per class). Then with the cockpit: front, rear, low, side and cockpit shots of both cars (R2, Yaris at Wythop, autopilot to frame 3500, `--view cockpit`).
