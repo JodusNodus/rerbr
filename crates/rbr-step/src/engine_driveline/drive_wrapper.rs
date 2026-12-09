@@ -228,11 +228,6 @@ pub(crate) fn wheel_latch(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(0, 4))
 }
 
-/// The scale of `Step1E0`'s clutch input: NGP's per-car `10171aa4` (1.02's is 900).
-pub(crate) fn clutch_scale(ctx: &Ctx) -> f32 {
-    data_f32(ctx, 0x1017_1aa4)
-}
-
 /// The engine stage's air and tuning words: NGP's `.data`.
 pub(crate) fn engine_tuning(ctx: &Ctx) -> EngineTuning {
     let d = |a| data_f32(ctx, a);

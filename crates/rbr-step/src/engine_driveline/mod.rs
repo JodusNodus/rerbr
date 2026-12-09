@@ -23,8 +23,8 @@ pub use brake_scale::set_brake_scale;
 pub(crate) use curves::row_value_of;
 use curves::{e12_sample_x, thunk_4f0};
 pub(crate) use drive_wrapper::{
-    axle_worker, clutch_scale, curve_term, curve_term_binding, drive_line_sample, drive_split, drive_wrapper,
-    engine_tuning, wheel_latch, wheel_slip_value, CURVE_TERM,
+    axle_worker, curve_term, curve_term_binding, drive_line_sample, drive_split, drive_wrapper, engine_tuning,
+    wheel_latch, wheel_slip_value, CURVE_TERM,
 };
 pub(crate) use engine_output::{engine_wrapper, starter_binding, starter_step, ENGINE_WRAPPER, OPERATOR_NEW, STARTER};
 use engine_sim::{
@@ -38,6 +38,7 @@ use inputs::{
     mgr_b_entry, mgr_b_field_at, mgr_b_word8, nop_ret4, set_clutch_slip, set_diff_lock,
 };
 pub(crate) use workers::clutch_torque;
+pub(crate) use workers::step_drive_direct;
 use workers::{set_lane_scale, step1e0, wheel_worker};
 
 /// `CCar::Get30` (thiscall): the car's word at `+0x30`.

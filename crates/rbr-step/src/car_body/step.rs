@@ -13,7 +13,7 @@ use rbr_physics::math::vec::{Vec3, Vec4};
 use rbr_physics::mem::Mem;
 
 use super::car_calls::{
-    car_calls, car_calls_at, Car, C, DRIVE_STEP, INDEX_LIMIT, SEND, SLOT_RECEIVE, STEP_ENGINE_NAME, STEP_ENGINE_SAMPLE,
+    car_calls, car_calls_at, Car, C, INDEX_LIMIT, SEND, SLOT_RECEIVE, STEP_ENGINE_NAME, STEP_ENGINE_SAMPLE,
 };
 use super::{on_car, on_car_in, Frame};
 use crate::engine_driveline::{E01LOG, SIGNALS};
@@ -42,8 +42,12 @@ impl<S: CarStore> ControlsCalls<S> for Car<'_> {
         self.host.call(vcu::STEP, layout::scratch_at(car), &[dt.to_bits()]);
     }
 
-    fn drive_step(&mut self, _mem: &mut S, car: u32, dt: f32) {
-        self.host.call(DRIVE_STEP, layout::drive_at(car), &[dt.to_bits()]);
+    fn drive_step(&mut self, mem: &mut S, car: u32, dt: f32) {
+        // `CDrive::Step1E0` (0x50a1e0) on the drive: the shared direct runner, with the gear payload in the
+        // scratch (stack-excluded, no later reader of its words). Counted as the binding's run did.
+        let drive = layout::drive_at(car);
+        let payload_at = self.scratch + SEND;
+        crate::engine_driveline::step_drive_direct(self.host, mem.mem_mut(), drive, dt, payload_at);
     }
 
     fn entity_step(&mut self, _mem: &mut S, car: u32, dt: f32) {

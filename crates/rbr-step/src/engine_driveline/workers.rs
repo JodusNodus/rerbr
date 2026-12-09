@@ -5,7 +5,6 @@ use rbr_physics::engine_driveline::drive_worker::{FreeWheelHost, GearHost, MatIn
 use rbr_physics::engine_driveline::{drive_leaf, drive_worker, layout, mat4};
 use rbr_physics::mem::Mem;
 
-use super::clutch_scale;
 use super::{f, on_drive, EMIT_GEAR_CHANGE, FWD18E20, GEAR_CHANGE_SLOT, SIGNALS};
 use crate::{Ctx, Decline, Host, Regs, Return};
 
@@ -22,6 +21,25 @@ fn with_gear<T>(
     port: impl FnOnce(&mut layout::DriveWorker, &mut layout::GearWork) -> T,
 ) -> T {
     on_drive(ctx, this, |d| layout::with_gear(d, port))
+}
+
+/// `CDrive::Step1E0` on `drive` as a direct call from another binding (e.g. `CCar::StepEngine`): the same port
+/// and host calls its binding runs, with the gear payload at `payload_at` (a scratch address, stack-excluded, whose
+/// words no later reader reads) and the NGP scale read from `mem`. Counted as the binding's run did
+/// ([`Host::ran_direct`]). Both the binding and the direct caller share this implementation.
+pub(crate) fn step_drive_direct(host: &dyn Host, mem: &mut Mem, drive: u32, dt: f32, payload_at: u32) {
+    use crate::ngp::at;
+    let state = mem.u32(drive + 8);
+    let mut calls = Step1Calls {
+        wheel: WheelCalls { mem: mem.clone(), host, this: drive, state },
+        gear: Gear { mem: mem.clone(), host, payload_at },
+        host,
+        this: drive,
+    };
+    // NGP's per-car `10171aa4` (1.02's is 900), as `clutch_scale` reads it.
+    let scale = mem.f32(at(0x1017_1aa4).expect("hooked only with NGP"));
+    host.ran_direct();
+    crate::engine_driveline::on_drive_in(host, mem, drive, |d| layout::step_drive(&mut calls, d, dt, scale));
 }
 
 pub(super) fn set_lane_scale(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
@@ -198,9 +216,7 @@ impl DriveStepHost for Step1Calls<'_> {
 
 /// thiscall `(dt)`: `CDrive::Step1E0`, the drive's step, with the car forwarder (and NGP's rewrites) run by the host.
 pub(super) fn step1e0(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = Step1Calls { wheel: wheel_calls(ctx, r), gear: gear(ctx, r), host: ctx.host, this: r.ecx };
-    let scale = clutch_scale(ctx);
-    on_drive(ctx, r.ecx, |d| layout::step_drive(&mut calls, d, f(r.stack[0]), scale));
+    step_drive_direct(ctx.host, &mut ctx.mem, r.ecx, f(r.stack[0]), r.esp - 0x10);
     Ok(Return::void(0, 4))
 }
 
