@@ -203,7 +203,15 @@ impl GridContactHost for VfD0Calls<'_> {
     }
 
     fn grid_copy(&mut self, sp: u32, grid: u32, src: u32, a: u32, b: u32) {
-        super::call_grid(self.host, sp, E37_GRID_COPY, grid, &[src, a, b]);
+        // `E37GridOps::M6610`'s port, counted as its run. The binding declines nothing here that the port
+        // does not.
+        let esp = crate::enter(self.host, &mut self.mem, sp, &[src, a, b]);
+        match super::copy_grid_at(self.host, &mut self.mem, esp, grid, src, a, b) {
+            Some(_) => {}
+            None => {
+                super::call_grid(self.host, sp, E37_GRID_COPY, grid, &[src, a, b]);
+            }
+        }
     }
 
     fn edge_edge(

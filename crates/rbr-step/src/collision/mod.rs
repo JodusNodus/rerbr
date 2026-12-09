@@ -16,7 +16,7 @@ mod solver;
 mod vectors;
 
 use crate::entities::{ENTITY_VF118, NODE_OF, SAMPLE_INDEXED};
-pub(crate) use bodies::reset_state_at;
+pub(crate) use bodies::{notify_filtered_at, reset_state_at};
 pub(crate) use bodies::{
     body_box_direct, body_vf_cc_direct, box_cells_direct, cell_word, held_cell_link, on_cell_links,
     register_cell_direct, BodyCallees, VfCcCorners, BODY_VF11C,
@@ -37,7 +37,7 @@ pub(crate) use queries::{
     copy_grid_at, face_query_at, mesh_ray_at, ray_clear_at, ray_seeds_at, sample_a_at,
     sample_b_at, segment_test_at,
 };
-pub(crate) use solver::{alloc_event_at, init_full_at};
+pub(crate) use solver::{alloc_event_at, apply_impulse_at, contact_rows_at, init_full_at, query_bodies_at, relative_velocity_at, solve_event_at};
 use solver::{
     alloc_event, apply_event_impulse, apply_offsets, clear_contact_rows, contact_rows, correct_penetrations,
     drain_events, event_count, event_query_bodies, init_full, min_contact_time, plane_diff, refresh_events,

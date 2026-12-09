@@ -67,7 +67,14 @@ impl Detector<'_> {
 
     /// `E37GridOps::M6610` (0x4f6610) into the grid at `at`: `grid` from `frame` into `other_frame`.
     fn fill_grid(&mut self, at: u32, grid: u32, frame: u32, other_frame: u32) {
-        crate::collision::call_grid(self.host, self.b - 0x10, E37_GRID_COPY, at, &[grid, frame, other_frame]);
+        // The port, counted as its run. The binding declines nothing here that the port does not.
+        let esp = crate::enter(self.host, &mut self.mem, self.b - 0x10, &[grid, frame, other_frame]);
+        match crate::collision::copy_grid_at(self.host, &mut self.mem, esp, at, grid, frame, other_frame) {
+            Some(_) => {}
+            None => {
+                self.host.call_at(self.b - 0x10, E37_GRID_COPY, at, &[grid, frame, other_frame]);
+            }
+        }
     }
 
     /// `E38RayClear` (0x4f6740) on the grid at `at`.
@@ -135,7 +142,9 @@ impl Detector<'_> {
 
     /// `CBodyLink::NotifyFiltered` (0x4e0080): the cell's bodies to the detector at `detector`.
     fn notify(&mut self, cell: u32, detector: u32) {
-        crate::collision::call_grid(self.host, self.b - 8, NOTIFY_FILTERED, cell, &[detector]);
+        // The port, counted as its run: it enters no call's words, as the in-place call did.
+        self.host.ran_direct();
+        crate::collision::notify_filtered_at(self.host, &mut self.mem, self.b - 8, cell, detector);
     }
 }
 
@@ -533,7 +542,6 @@ const GIANT_VTABLE: u32 = 0x0073_f5d0;
 const L2_VTABLE: u32 = 0x0073_f5a8;
 const L1_PEN_VTABLE: u32 = 0x0073_f5b4;
 const L1_COLLISION_VTABLE: u32 = 0x0073_f7b0;
-const NOTIFY_FILTERED: u32 = 0x4e0080;
 
 /// thiscall `(other)`: `CL2GiganticPenetrationDetector::Vf04`.
 pub(super) fn giant_vf04(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {

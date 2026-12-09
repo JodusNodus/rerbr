@@ -343,9 +343,14 @@ impl NotifyFilteredHost for Notify<'_> {
 /// CBodyLink::NotifyFiltered (0x4e0080): thiscall on the list head with the visitor, ret 4. Its callers (the bound
 /// detectors) do not read eax.
 pub(super) fn notify_filtered(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = Notify { host: ctx.host, sp: r.esp - 0x10 };
-    links::notify_filtered(&mut ctx.mem, r.ecx, r.stack[0], &mut calls);
+    notify_filtered_at(ctx.host, &mut ctx.mem, r.esp, r.ecx, r.stack[0]);
     Ok(Return::void(0, 4))
+}
+
+/// `CBodyLink::NotifyFiltered` entered at `esp` on the list head with the visitor, as the binding runs it.
+pub(crate) fn notify_filtered_at(host: &dyn Host, mem: &mut Mem, esp: u32, head: u32, visitor: u32) {
+    let mut calls = Notify { host, sp: esp - 0x10 };
+    links::notify_filtered(mem, head, visitor, &mut calls);
 }
 
 pub(crate) const BODY_VF11C: u32 = 0x4e1200;
