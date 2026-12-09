@@ -1,12 +1,10 @@
-//! Bindings of the stage's time keeper (`NRegulation::CTimeKeeper`, `src/rbr/RBR_E21_TimeKeeper.cpp`): `Record` (0x4a0540,
+//! The stage's time keeper (`NRegulation::CTimeKeeper`, `src/rbr/RBR_E21_TimeKeeper.cpp`): `Record` (0x4a0540,
 //! called by `CCar::Vf6cx` once a step) and `Update` (0x4a0320, its count steers `CCar::Update9AF0`). The typed port is
 //! `rbr_gameplay::timing`; the memory is read into it and the words it changed are written back (`layout`).
 //!
-//! `Record`'s checkpoint is emitted by `CMultiSignal1::Emit` (0x4a0390, bound here) as a host call, so the connections run.
-//! The same template's `CSigCarControl` instance (0x48cd90), which hands each step's control payload to the car before
-//! `StepForward`, is bound here too.
-//! The original emits from two frames: `Check` (the start, when `Check` started timing) before `Record` sets `last` and
-//! `cur`, and `Record` itself otherwise. Both are replayed at the original's entry esp.
+//! `Record`'s checkpoint payload is written but not emitted (`CMultiSignal1::Emit` 0x4a0390 has no consumer). The
+//! original emits from two frames: `Check` (the start, when `Check` started timing) before `Record` sets `last` and
+//! `cur`, and `Record` itself otherwise; the card is stored in that order.
 
 pub mod layout;
 

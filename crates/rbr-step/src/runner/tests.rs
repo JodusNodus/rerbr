@@ -1,4 +1,4 @@
-use super::stand_in::{code_stand_in, dll_listener, CODE_STAND_INS, DLL_LISTENERS};
+use super::stand_in::{code_stand_in, CODE_STAND_INS};
 use super::*;
 use rbr_physics::mem::Backend;
 use std::panic::{self, AssertUnwindSafe};
@@ -135,18 +135,6 @@ fn a_call_runs_below_its_caller_with_the_return_slot_and_arguments() {
     assert_eq!(call(&runner, TRAMPOLINE, CONN, &[0x1234]).eax, CONN);
     let sp = (0x11ff0 - 0x1000) & !0xf;
     assert_eq!((mem.u32(sp), mem.u32(sp + 4)), (CALL_RET, 0x1234));
-}
-
-#[test]
-fn a_dll_listener_is_known_at_any_load_address() {
-    let (bytes, Some(at), _) = DLL_LISTENERS[1] else { panic!("the CSigCarControl listener relocates") };
-    for entry in [0x6e70ac0u32, 0x7470ac0] {
-        let mut code = bytes.to_vec();
-        let word = u32::from_le_bytes(code[at..at + 4].try_into().unwrap());
-        code[at..at + 4].copy_from_slice(&word.wrapping_add(entry).to_le_bytes());
-        assert_eq!(dll_listener(&code, entry), Some(4));
-        assert_eq!(dll_listener(&code, entry + 0x10000), None);
-    }
 }
 
 #[test]
