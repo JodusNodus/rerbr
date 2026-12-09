@@ -142,10 +142,7 @@ impl layout::VerySoftHost for Wake<'_> {
 fn check_filing(host: &dyn Host, mem: &Mem, this: u32) {
     // The parent (+0x44) through the held parent id (the image's when the body is not in the table).
     let typed = host.typed();
-    let parent = typed.entities.id(this).map_or_else(
-        || mem.u32(this + layout::PARENT),
-        |id| typed.entities.parent(id).map_or(0, |pid| typed.entities.address(pid)),
-    );
+    let parent = crate::entities::layout::parent_address(&typed.entities, mem, this);
     drop(typed);
     assert!(
         parent != 0 || layout::solid_filing_with(mem, this, |_| 0).is_ok(),

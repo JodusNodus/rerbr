@@ -159,8 +159,9 @@ impl Body {
         if let Some(mem) = w.image_ref() {
             return Self::read_words(mem, this);
         }
-        // The parent (+0x44) through the held word: `w.u32` routes a held parent id to its address.
-        let parent = w.u32(this + PARENT);
+        // The parent (+0x44) through the held word: `word` routes a held parent id to its address, `u32` would
+        // read the image's (poisoned while held).
+        let parent = w.word(this + PARENT);
         match w.held(this) {
             Some(solid) => Self::from_held(solid, w.mem(), this, parent),
             None => Self::read_words(w, this),
@@ -223,7 +224,7 @@ impl Body {
             start_linear_velocity: vec4(w, this + START_LINEAR_VELOCITY),
             start_angular_velocity: vec4(w, this + START_ANGULAR_VELOCITY),
             body_flags: w.u8(this + ENTITY_FLAGS),
-            parent: w.u32(this + PARENT),
+            parent: w.word(this + PARENT),
             step_flags: w.word(this + STEP_FLAGS),
             sampled: f32::from_bits(w.word(this + 0x17C)),
             sampled_dirty: w.u32(this + 0x178),
