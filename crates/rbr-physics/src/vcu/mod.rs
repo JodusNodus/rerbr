@@ -2,6 +2,7 @@
 //! holds the typed views of the game memory; the other modules are the ported functions. The operation order
 //! and the NaN behaviour are fixed; `notes/physics.md` "VCU" has the semantics.
 
+pub mod car;
 pub mod clutch;
 pub mod cut;
 pub mod dispatch;

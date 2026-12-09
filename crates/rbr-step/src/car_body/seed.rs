@@ -38,7 +38,10 @@ impl Seed<'_> {
 impl<S: CarStore> ControlCalls<S> for Seed<'_> {
     fn read_packet(&mut self, mem: &mut S, scratch: u32, payload: u32) {
         let packet = rbr_physics::vcu::layout::packet(&self.mem, payload);
-        crate::vcu::read_packet(self.host, mem.mem_mut(), scratch, packet);
+        let engine_model = self.host.models().is_some_and(|m| m.engine_is_set());
+        rbr_physics::vcu::car::read_packet(&self.host.typed(), mem.mem_mut(), scratch, packet, engine_model, || {
+            self.host.ran_direct();
+        });
     }
 
     fn engine_idle(&mut self, _mem: &mut S, _obj: u32, _seed: u32) {
@@ -50,7 +53,7 @@ impl<S: CarStore> ControlCalls<S> for Seed<'_> {
         // `CDrive::M5970` (0x505970): the lane scale at `payload` into the drive's worker.
         let x = rbr_physics::engine_driveline::layout::LaneScale::load(&self.mem, payload);
         self.host.ran_direct();
-        crate::engine_driveline::on_drive_in(self.host, &mut self.mem, drive, |d| {
+        rbr_physics::engine_driveline::layout::car::on_drive(&self.host.typed(), &mut self.mem, drive, |d| {
             rbr_physics::engine_driveline::layout::with_worker(d, |w| {
                 rbr_physics::engine_driveline::drive_leaf::set_lane_scale(w, x)
             })
@@ -154,7 +157,8 @@ impl SetupCalls for Seeded<'_> {
                 self.host.ran_direct();
             }
             target::SCRATCH_APPLY => {
-                crate::vcu::copy_def(self.host, &mut self.mem, this, args[0]);
+                self.host.ran_direct();
+                rbr_physics::vcu::car::copy_def(&mut self.mem, this, args[0]);
             }
             target::WHEEL_APPLY => {
                 crate::wheel::copy_cf30(self.host, &mut self.mem, this, args[0], args[1], args[2]);

@@ -240,7 +240,7 @@ pub fn drive(
     struct ClearBrakeScale;
     impl Drop for ClearBrakeScale {
         fn drop(&mut self) {
-            rbr_step::engine_driveline::set_brake_scale(None);
+            rbr_physics::engine_driveline::layout::car::set_brake_scale(None);
         }
     }
     let _clear = ClearBrakeScale;
@@ -407,7 +407,7 @@ pub fn drive(
         } else {
             driver.control(step + 1, &sense, finished)
         };
-        rbr_step::engine_driveline::set_brake_scale(driver.brake_scale());
+        rbr_physics::engine_driveline::layout::car::set_brake_scale(driver.brake_scale());
         last = Some((answer[..FRAME_BYTES].to_vec(), q));
         if k % 500 == 0 {
             eprintln!(

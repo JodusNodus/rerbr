@@ -380,7 +380,7 @@ pub fn run(
         let extra = hooks.extra_payloads.and_then(|e| e.get(&frame.pre)).map_or(&[][..], Vec::as_slice);
         let mut exact = Exact { runner: &mut physics, words: hooks.recorded_payload.then_some(words), extra };
         if let Some(clock) = hooks.wall_clock {
-            rbr_step::ngp::set_wall_clock(clock.get(&frame.pre).copied());
+            rbr_physics::ngp::layout::address::set_wall_clock(clock.get(&frame.pre).copied());
         }
         let events =
             match panic::catch_unwind(AssertUnwindSafe(|| game.frame_with(now, input, &mut exact, &mut school))) {

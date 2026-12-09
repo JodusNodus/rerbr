@@ -186,7 +186,7 @@ impl<S: Raw> core_physics::StepHost<S> for PhysicsStepCalls<'_> {
 
     fn reset_drive_part(&mut self, drive: u32) {
         self.host.ran_direct();
-        crate::engine_driveline::reset_drive_part(self.host, &mut self.mem, drive);
+        rbr_physics::engine_driveline::layout::car::reset_drive_part(&self.host.typed(), &mut self.mem, drive);
     }
 }
 

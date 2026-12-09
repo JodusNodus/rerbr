@@ -167,6 +167,6 @@ pub(super) fn damage_level_fractions_at(host: &dyn Host, mem: &mut Mem, damage: 
 pub(crate) fn damage_tuning(ctx: &Ctx) -> rbr_physics::car_body::damage::DamageTuning {
     rbr_physics::car_body::damage::DamageTuning {
         engine_gate_limit: ctx.mem.ngp_runtime().expect("an NGP image has the boot's runtime").damage_gate_limit(),
-        emit_impact: crate::ngp::data_f32(ctx, 0x1017_130c),
+        emit_impact: rbr_physics::ngp::layout::address::data_f32(&ctx.mem, 0x1017_130c),
     }
 }

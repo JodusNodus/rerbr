@@ -16,8 +16,10 @@ use super::{on_car, on_car_in, Frame};
 use crate::enter;
 use crate::entities::Op;
 use crate::events::Event;
-use crate::{physics_core, vcu, Ctx, Decline, Host, Regs, Return};
+use crate::{physics_core, Ctx, Decline, Host, Regs, Return};
 use rbr_physics::car_body::store::CarStore;
+use rbr_physics::engine_driveline::layout::car as driveline;
+use rbr_physics::vcu::car as vcu;
 
 /// thiscall `(dt)`, `ret 4`: `CCar::StepEngine` (`Hook`), the steering and force-feedback step in its profiler scope. The channel is in the
 /// frame at -0x14, and `ProfExit`'s counter word at -0x2c (its entry is at -0x24).
@@ -34,12 +36,16 @@ pub(super) fn step_controls(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> 
 /// through the host; `UpdateFfbTorque` is the bound kernel.
 impl<S: CarStore> ControlsCalls<S> for Car<'_> {
     fn scratch_step(&mut self, mem: &mut S, car: u32, dt: f32) {
-        vcu::step(self.host, mem.mem_mut(), layout::scratch_at(car), dt);
+        let engine_model = self.host.models().is_some_and(|m| m.engine_is_set());
+        vcu::step(&self.host.typed(), mem.mem_mut(), layout::scratch_at(car), dt, engine_model, || {
+            self.host.ran_direct();
+        });
     }
 
     fn drive_step(&mut self, mem: &mut S, car: u32, dt: f32) {
         let payload_at = self.scratch + SEND;
-        crate::engine_driveline::step_drive(self.host, mem.mem_mut(), layout::drive_at(car), dt, payload_at);
+        let mut env = DriveEnv(self.host);
+        driveline::step_drive(&self.host.typed(), mem.mem_mut(), &mut env, layout::drive_at(car), dt, payload_at);
     }
 
     fn entity_step(&mut self, _mem: &mut S, car: u32, dt: f32) {
@@ -288,9 +294,10 @@ impl<S: CarStore + rbr_physics::physics_core::store::CoreStore> StepCalls<S> for
     /// `CDrive::Get4540` on the held drive (a leaf on the drive's state, [`Host::ran_direct`]; [`HELD`]).
     fn drive_speed(&mut self, mem: &mut S, drive: u32) -> f32 {
         use rbr_physics::engine_driveline::{drive, store::DriveStore};
-        assert!(crate::engine_driveline::is_held(self.host, drive), "{HELD}");
+        let typed = self.host.typed();
+        assert!(driveline::is_held(&typed, drive), "{HELD}");
         self.host.ran_direct();
-        crate::engine_driveline::on_drive_in(self.host, mem.mem_mut(), drive, |d| drive::drive_speed_key(&d.state()))
+        driveline::on_drive(&typed, mem.mem_mut(), drive, |d| drive::drive_speed_key(&d.state()))
     }
 
     fn check_retire(&mut self, _mem: &mut S, car: u32, v: u32) {
@@ -304,7 +311,7 @@ impl<S: CarStore + rbr_physics::physics_core::store::CoreStore> StepCalls<S> for
 
     fn drive_engine_speed(&mut self, mem: &mut S, drive: u32) -> u32 {
         use rbr_physics::engine_driveline::store::DriveStore;
-        crate::engine_driveline::on_drive_in(self.host, mem.mem_mut(), drive, |d| d.state().engine_speed.to_bits())
+        driveline::on_drive(&self.host.typed(), mem.mem_mut(), drive, |d| d.state().engine_speed.to_bits())
     }
 
     fn emit_car_state(&mut self, _mem: &mut S, _payload: [u32; 3]) {
@@ -487,9 +494,10 @@ impl<S: CarStore> layout::CountdownCalls<S> for CountdownHost<'_> {
 
     fn set_commanded_gear(&mut self, _mem: &mut S, drive: u32, value: u32) {
         // `CDrive::M6840` (0x506840) on the held drive.
-        assert!(crate::engine_driveline::is_held(self.host, drive), "the countdown holds the car's drive");
+        let typed = self.host.typed();
+        assert!(driveline::is_held(&typed, drive), "the countdown holds the car's drive");
         self.host.ran_direct();
-        crate::engine_driveline::on_drive_in(self.host, &mut self.mem, drive, |d| {
+        driveline::on_drive(&typed, &mut self.mem, drive, |d| {
             rbr_physics::vcu::layout::set_commanded_gear(d, drive, value)
         });
     }
@@ -536,10 +544,10 @@ impl RetireCheckCalls for Car<'_> {
     fn drive_test(&mut self, obj: u32) -> u32 {
         // `CDrive::Test4840` (0x504840) on the held drive.
         self.host.ran_direct();
-        let host = self.host;
+        let typed = self.host.typed();
         let mut mem = self.mem.clone();
         let engine_on = |engine| {
-            crate::engine_driveline::on_engine_in(host, &mut mem, engine, |e| {
+            driveline::on_engine(&typed, &mut mem, engine, |e| {
                 rbr_physics::engine_driveline::layout::engine_running(e, engine) != 0
             })
         };
@@ -549,8 +557,7 @@ impl RetireCheckCalls for Car<'_> {
     fn engine_test(&mut self, obj: u32) -> u32 {
         // `CEngine::SimECF0` (0x50ecf0): whether the held engine runs.
         self.host.ran_direct();
-        let mut ctx = crate::Ctx { mem: self.mem.clone(), host: self.host };
-        crate::engine_driveline::engine_running(&mut ctx, obj) as u32
+        driveline::engine_running(&self.host.typed(), &mut self.mem, obj) as u32
     }
 
     fn motion_probe(&mut self, car: u32) -> (u32, u32) {
@@ -576,4 +583,67 @@ fn check_retire_body(host: &dyn Host, mem: &mut Mem, esp: u32, car: u32, arg: u3
 fn check_retire_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, arg: u32) {
     let esp = enter(host, sp);
     check_retire_body(host, mem, esp, car, arg);
+}
+
+/// Host hooks `rbr_physics::engine_driveline::layout::car::step_drive` delegates back to `rbr-step`.
+struct DriveEnv<'a>(&'a dyn Host);
+
+impl driveline::DriveStepEnv for DriveEnv<'_> {
+    fn ran_direct(&mut self) {
+        self.0.ran_direct();
+    }
+
+    fn engine_model_set(&self) -> bool {
+        self.0.models().is_some_and(|m| m.engine_is_set())
+    }
+
+    fn loss(&self, kind: u32, file: u32) -> u32 {
+        self.0.models().map(|m| m.loss(kind, file)).unwrap_or(file)
+    }
+
+    fn apply_downforce(&mut self, mem: &mut Mem, drive: u32) {
+        super::apply_downforce(self.0, mem, drive);
+    }
+
+    fn apply_atmosphere(&mut self, mem: &mut Mem, car: u32) {
+        super::apply_atmosphere(self.0, mem, car);
+    }
+
+    fn transform_point(&mut self, mem: &mut Mem, a: u32, b: u32, out: u32) -> [f32; 4] {
+        crate::entities::op(self.0, 0, mem.u32(crate::rigid_body::WALKER), Op::Mb560 { a, b, c: out });
+        mem.f32s(out)
+    }
+
+    fn alloc_ring_block(&mut self) -> u32 {
+        let new = rbr_physics::ngp::layout::address::at(rbr_physics::ngp::layout::address::OPERATOR_NEW).unwrap();
+        self.0.call(new, 0, &[16]).eax
+    }
+
+    fn engine_fire(&mut self) {
+        self.0.event(Event::EngineFire);
+    }
+
+    fn floor_log(&mut self, value: f32) {
+        const FLOOR_S32_FORMAT: u32 = 0x72dcb0; // "FloorS32: Invalid argument %f\n"
+        let bits = (value as f64).to_bits();
+        self.0.call(crate::game_log::E01LOG, 0, &[6, 5, FLOOR_S32_FORMAT, bits as u32, (bits >> 32) as u32]);
+    }
+
+    fn model_torque(&mut self, mem: &Mem, car: u32, i: driveline::ModelEngineIn) -> Option<f32> {
+        let input = rbr_engine::Inputs {
+            dt: i.dt,
+            speed: i.speed,
+            wheels: crate::wheel::wheel_speeds(self.0, mem, car),
+            body_speed: i.body_speed,
+            throttle: i.throttle,
+            shift_cut: i.shift_cut,
+            damage: i.damage,
+            pressure: i.pressure,
+            temperature: i.temperature,
+            friction: i.friction,
+            stalled: i.stalled,
+            engine_temperature: i.engine_temperature,
+        };
+        self.0.models().and_then(|m| m.torque(&input))
+    }
 }

@@ -146,7 +146,7 @@ pub fn ngp_sound_record(runner: &Runner) -> Vec<u8> {
     use rbr_recording::sound::{self, NgpSound};
     let mem = runner.unheld_image();
     let ngp = Data {
-        base: match crate::ngp::base_in(mem) {
+        base: match rbr_physics::ngp::layout::address::base_in(mem) {
             0 => rbr_physics::ngp::layout::runtime::BASE,
             base => base,
         },

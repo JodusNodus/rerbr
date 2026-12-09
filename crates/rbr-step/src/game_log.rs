@@ -3,10 +3,12 @@
 use rbr_physics::game_log::{self, LogHost};
 use rbr_physics::mem::Mem;
 
-use crate::engine_driveline::E01LOG;
 use crate::rigid_body::OPERATOR_NEW;
 use crate::runner::CRT_DELETE;
 use crate::{Binding, Ctx, Decline, Host, Regs, Return};
+
+/// `E01Log` (cdecl).
+pub(crate) const E01LOG: u32 = 0x43c8e0;
 
 const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("game_log", addr, name, run)
