@@ -32,12 +32,12 @@ const WORLD_COMPOSE: u32 = 0x4e6950; // CCar::WorldCompose (thiscall: the car; p
 /// The temporaries the walk's point takes, below the entry's return slot (as `rigid_body`'s).
 const TEMPS: u32 = 0x100;
 
-/// Runs `run` on the physics core's store: the typed storage's core and the car's solids while the host holds them
-/// over a step, else every word on the image (the per-call path).
+/// Runs `run` on the physics core's store: the typed storage's core, lists and the car's solids while the host
+/// holds them over a step, else every word on the image (the per-call path).
 pub(crate) fn on_core<T>(ctx: &mut crate::Ctx, run: impl FnOnce(&mut CoreView) -> T) -> T {
     let host = ctx.host;
     let t = host.typed();
-    run(&mut CoreView::new(&mut ctx.mem, Some(&t.core)).with_solids(Some(&t.solids)))
+    run(&mut CoreView::new(&mut ctx.mem, Some(&t.core)).with_solids(Some(&t.solids)).with_lists(Some(&t.lists)))
 }
 
 /// The core's field `slot` of the object at `base` as a step leaves it at this point: the typed storage's while the
