@@ -86,8 +86,7 @@ pub(crate) const ENTITY_VF120: u32 = 0x519db0;
 
 pub(super) fn vf120_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [lo, hi, ..] = r.stack;
-    let target = ctx.mem.query_slot_target(r.ecx);
-    let eax = ctx.host.call_at(r.esp, target, r.ecx, &[lo, hi]).eax;
+    let eax = super::dispatch::entity_box(ctx.host, &mut ctx.mem, r.ecx, r.esp, lo, hi);
     Ok(Return::void(eax, 8))
 }
 

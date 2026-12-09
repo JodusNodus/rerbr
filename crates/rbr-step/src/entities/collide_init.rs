@@ -18,12 +18,7 @@ struct CollideCalls<'a> {
     s: u32,
 }
 
-impl CollideCalls<'_> {
-    fn slot(&self, sp: u32, entity: u32, slot: u32, args: &[u32]) -> u32 {
-        let target = layout::vtable_target(&self.mem, entity, slot);
-        self.host.call_at(sp, target, entity, args).eax
-    }
-}
+impl CollideCalls<'_> {}
 
 impl CollideHost for CollideCalls<'_> {
     fn init_block(&mut self) {
@@ -32,9 +27,9 @@ impl CollideHost for CollideCalls<'_> {
     }
 
     fn gate_boxes(&mut self, body: u32) -> (Vec4, Vec4) {
-        // The gate boxes at `+0xc0` and `+0xb0` (the port's `GATE_A` and `GATE_B`).
+        // The gate boxes at `+0xc0` and `+0xb0` (the port's `GATE_A` and `GATE_B`), through the kind dispatch.
         let (a, b) = (self.s + 0xc0, self.s + 0xb0);
-        self.slot(self.s - 0xc, body, 0x120, &[a, b]);
+        crate::entities::dispatch::entity_box(self.host, &mut self.mem, body, self.s - 0xc, a, b);
         (Vec4::load(&self.mem, a), Vec4::load(&self.mem, b))
     }
 
@@ -121,7 +116,10 @@ impl CollideHost for CollideCalls<'_> {
     }
 
     fn report(&mut self, sink: u32, event: u32) {
-        self.slot(self.s - 8, sink, 4, &[event]);
+        // Slot 0x4 only the solver ever receives: a direct call with a vtable check, not a kind match.
+        rbr_physics::collision::layout::expect_solver(&self.mem, sink);
+        self.host.ran_direct();
+        rbr_physics::collision::layout::list::insert(&mut self.mem, sink + 4, event);
     }
 
     fn lerp(&mut self, sp: u32, a: u32, b: u32, t: f32, out: u32) {

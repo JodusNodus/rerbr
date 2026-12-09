@@ -280,3 +280,35 @@ pub fn response(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, point: u32, 
         Kind::Body(_) => crate::rigid_body::response_at(host, mem, this, entry, point, output),
     }
 }
+
+/// Slot 0x11c, the box corners: a body's (`CBody::Vf11C`, the in-place copies); a dummy object's
+/// (`CDummyObject::Vf11C`); a mesh's bounds copy (`CCollisionMeshOpen::CopyBounds`). The ground and a brake wall
+/// hold functions the step has no port of.
+pub fn box_corners(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, lo: u32, hi: u32) -> u32 {
+    let entry = crate::enter(host, sp);
+    match kind_of(mem, this) {
+        Kind::Body(_) => {
+            let done = crate::collision::body_box_direct(mem, entry, this, lo, hi);
+            debug_assert!(done, "body box without a frame");
+            hi
+        }
+        Kind::World(World::Dummy) => {
+            rbr_physics::entities::layout::dummy_box(mem, this, lo, hi);
+            0
+        }
+        Kind::World(World::Mesh) => collision::mesh_copy_bounds(mem, this, lo, hi),
+        kind => panic!("slot 0x11c (box) on {kind:?} at {this:#x}"),
+    }
+}
+
+/// Slot 0x120, the entity's box: the jump to the entity's slot 0x11c (`CEntity::Vf120`). A brake wall holds
+/// its own function the step has no port of.
+pub fn entity_box(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, lo: u32, hi: u32) -> u32 {
+    let entry = crate::enter(host, sp);
+    match kind_of(mem, this) {
+        Kind::Body(_) | Kind::World(World::Ground) | Kind::World(World::Dummy) | Kind::World(World::Mesh) => {
+            box_corners(host, mem, this, entry, lo, hi)
+        }
+        kind => panic!("slot 0x120 (entity box) on {kind:?} at {this:#x}"),
+    }
+}

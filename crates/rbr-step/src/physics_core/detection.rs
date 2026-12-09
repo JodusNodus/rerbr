@@ -113,16 +113,10 @@ impl Detector<'_> {
         self.slot(self.b - 0x10, entity, 0xd0, &[pair, other, extra])
     }
 
-    /// Slot 0x120 of `entity`: its box, the corners into `lo` and `hi`.
+    /// Slot 0x120 of `entity`: its box, the corners into `lo` and `hi`, through the kind dispatch.
     fn box_into(&mut self, entity: u32, lo: u32, hi: u32) -> (Vec4, Vec4) {
         let sp = self.b - 0xc;
-        // `CEntity::Vf120`'s jump to a body's `CBody::Vf11C` enters at its own esp, with its words.
-        if !(vslot(&self.mem, entity, 0x120) == crate::entities::ENTITY_VF120
-            && vslot(&self.mem, entity, 0x11c) == crate::collision::BODY_VF11C
-            && crate::collision::body_box_direct(&mut self.mem, sp, entity, lo, hi))
-        {
-            self.slot(sp, entity, 0x120, &[lo, hi]);
-        }
+        crate::entities::dispatch::entity_box(self.host, &mut self.mem, entity, sp, lo, hi);
         (Vec4::load(&self.mem, lo), Vec4::load(&self.mem, hi))
     }
 
