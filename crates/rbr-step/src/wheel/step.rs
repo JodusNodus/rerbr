@@ -23,13 +23,12 @@ use crate::collision::{RAY_CLEAR, RAY_SEEDS};
 use crate::entities::{Op, BODY_COMPOSE};
 use crate::vcu::SET_DIRTY;
 use crate::{Ctx, Decline, Host, Regs, Return};
-use std::cell::Cell;
 
 /// The wheel's pose refresh for the strut travel `x` (`E51Wheel::M3B900`, name ours): the prologue's two calls
 /// (the lerp `M3AB90` and the turn axis `M3A9E0`, each stored), then `layout::refresh`, on the held wheels.
 pub(crate) fn refresh_in(host: &dyn Host, mem: &mut Mem, wheel: u32, x: f32) -> u32 {
     host.ran_direct();
-    let mut libm = Libm { host, eax: Cell::new(0) };
+    let mut libm = Libm { host };
     let mut calls = Refresh { mem: mem.clone(), host };
     on_wheel_store(host, mem, |m| {
         layout::deform_top_mount(m, wheel);
@@ -348,10 +347,11 @@ impl layout::StepCalls for Step<'_> {
     }
 
     fn car_slot(&mut self, car: u32) -> u32 {
-        // `call [[car] + 0x30]`: the trivial getter, a `ret` that leaves the walk's arguments on the stack.
-        let vtable = self.mem.u32(car);
-        let slot = self.mem.u32(vtable + 0x30);
-        crate::call_or_trivial(self.host, self.scratch - 8, slot, car, &[])
+        // The car's slot 12 (`[[car] + 0x30]`): the identity getter (`E43PairWalk::MFc00`, 0x519c00).
+        let slot = self.mem.u32(self.mem.u32(car) + 0x30);
+        assert_eq!(slot, crate::entities::NODE_OF, "car_slot: slot 12 is not the identity getter");
+        self.host.ran_direct();
+        car
     }
 
     fn pair_walk(&mut self, walker: u32, a: Vec4, b: u32) -> Vec4 {
@@ -528,7 +528,7 @@ impl layout::StepCalls for Step<'_> {
 
     fn apply_hub_torque(&mut self, this: u32, torque: f32) {
         self.host.ran_direct();
-        let mut libm = Libm { host: self.host, eax: Cell::new(0) };
+        let mut libm = Libm { host: self.host };
         let (mem, host) = (&mut self.mem, self.host);
         on_wheel_store(host, mem, |m| layout::apply_hub_torque(&mut libm, m, this, torque));
     }
@@ -559,23 +559,28 @@ impl layout::StepCalls for Step<'_> {
 /// esp; and esp, -0x10; sub esp, 0x94; push ebx, esi, edi`: 0xa0 bytes below the aligned `ebp`) (name ours).
 pub(super) fn finish(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let frame = ((r.esp - 4) & !0xF) - 0xA0;
-    let mut calls = Finish { host: ctx.host };
+    let mut calls = Finish { host: ctx.host, mem: ctx.mem.clone() };
     let eax = layout::finish(&mut ctx.mem, &mut calls, r.ecx, frame);
     Ok(Return::void(eax, 0))
 }
 
-/// The original callees `Vf28` makes, each at its entry stack pointer (`sp`).
+/// The original callees `Vf28` makes (`sp` is the original's entry for the calls still run by address).
 struct Finish<'a> {
     host: &'a dyn Host,
+    mem: Mem,
 }
 
 impl layout::FinishCalls for Finish<'_> {
-    fn reset_outputs(&mut self, strut: u32, sp: u32) {
-        self.host.call_at(sp, 0x52E010, strut, &[]);
+    fn reset_outputs(&mut self, strut: u32, _sp: u32) {
+        // `CSpringDamper::ResetOutputs` (0x52e010) on the held strut.
+        self.host.ran_direct();
+        crate::spring_damper::reset_outputs_in(self.host, &mut self.mem, strut);
     }
 
-    fn tyre_def(&mut self, scratch: u32, sp: u32) {
-        self.host.call_at(sp, 0x5326B0, scratch, &[]);
+    fn tyre_def(&mut self, scratch: u32, _sp: u32) {
+        // `TyreTail_Get10` (0x5326b0) returns the setup pointer, which the finish does not use.
+        assert!(crate::tyre::holds_tyre(self.host, scratch), "the finish holds the car's tyres");
+        self.host.ran_direct();
     }
 
     fn probe_ground(&mut self, this: u32, index: u32, drop: u32, sp: u32) {
@@ -602,7 +607,6 @@ struct Strut<'a> {
 
 /// The car's transforms, and the strut's callees: `GetName`, `SetDirty`, `M3B900` and `UpdateAndReset`.
 const BODY_TO_WORLD_PAIR: u32 = 0x4E69C0;
-const UPDATE_AND_RESET: u32 = 0x52E060;
 
 impl Strut<'_> {
     fn transform(&mut self, callee: u32, car: u32, a: Option<Vec4>) -> Vec4 {
@@ -646,7 +650,9 @@ impl StrutCalls for Strut<'_> {
     }
 
     fn update_and_reset(&mut self, strut: u32) {
-        self.host.call(UPDATE_AND_RESET, strut, &[]);
+        // `CSpringDamper::UpdateAndReset` (0x52e060) on the held strut.
+        self.host.ran_direct();
+        crate::spring_damper::update_and_reset_in(self.host, &mut self.mem, strut);
     }
 }
 
@@ -654,7 +660,7 @@ impl StrutCalls for Strut<'_> {
 pub(super) fn update_strut(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let host = ctx.host;
     let mut calls = Strut { mem: ctx.mem.clone(), host, scratch: r.esp - SCRATCH_BELOW_ESP };
-    let mut libm = Libm { host, eax: Cell::new(0) };
+    let mut libm = Libm { host };
     on_wheels(ctx, |m| layout::update_strut(&mut calls, &mut libm, m, r.ecx));
     Ok(Return::void(0, 0))
 }

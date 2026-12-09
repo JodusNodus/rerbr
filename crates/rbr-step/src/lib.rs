@@ -9,7 +9,6 @@ pub mod collision;
 pub mod engine_driveline;
 pub mod entities;
 pub mod game_log;
-pub mod graph;
 pub mod models;
 pub mod ngp;
 pub mod ntweak;
@@ -352,7 +351,6 @@ pub fn bindings() -> impl Iterator<Item = &'static Binding> {
         .chain(&timekeeper::BINDINGS)
         .chain(&ngp::BINDINGS)
         .chain(&game_log::BINDINGS)
-        .chain(&graph::BINDINGS)
 }
 
 /// The binding of the original function at `addr`.
@@ -476,21 +474,19 @@ pub(crate) mod tests {
             *counts.entry(binding.subsystem).or_insert(0) += 1;
         }
         let expected = [
-            ("car_body", 61),
+            ("car_body", 60),
             ("collision", 51),
-            ("engine_driveline", 24),
+            ("engine_driveline", 22),
             ("entities", 65),
             ("game_log", 1),
-            ("graph", 2),
             ("ngp", 21),
             ("ntweak", 4),
             ("physics_core", 28),
             ("rigid-body", 44),
-            ("spring_damper", 3),
-            ("timekeeper", 1),
-            ("timing", 4),
-            ("tyre", 10),
-            ("vcu", 13),
+            ("spring_damper", 1),
+            ("timing", 2),
+            ("tyre", 9),
+            ("vcu", 12),
             ("wheel", 13),
         ];
         assert_eq!(counts.into_iter().collect::<Vec<_>>(), expected);

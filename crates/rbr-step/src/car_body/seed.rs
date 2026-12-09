@@ -40,8 +40,9 @@ impl<S: CarStore> ControlCalls<S> for Seed<'_> {
         crate::vcu::read_packet(self.host, mem.mem_mut(), scratch, packet);
     }
 
-    fn engine_idle(&mut self, _mem: &mut S, obj: u32, seed: u32) {
-        crate::call_or_trivial(self.host, self.sp(4), NOP_D570, obj, &[seed]);
+    fn engine_idle(&mut self, _mem: &mut S, _obj: u32, _seed: u32) {
+        // `E41Plain::NopD570` (0x50d570) does nothing.
+        self.host.ran_direct();
     }
 
     fn drive_control(&mut self, _mem: &mut S, drive: u32, payload: u32) {
@@ -89,8 +90,6 @@ impl<S: CarStore> ControlCalls<S> for Seed<'_> {
         super::assist::assist_at(self.host, &mut self.mem, sp, car, words);
     }
 }
-
-const NOP_D570: u32 = 0x50D570;
 pub(super) const SLOT_S158: u32 = 0x158;
 
 /// thiscall `(p)`, `ret 4`: `CCar::UpdateSeed`, the car's per-step seed (the control emit's connection). The original's

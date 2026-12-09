@@ -246,7 +246,7 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
   return values; their impls (`CountdownHost`, `SamplerHost`, `PoseHost`, `WorkerHost`, `SnapshotHost`,
   `Collide6000Host`) hold the frames. The countdown fills its vote's output lane 3 with the residue (it reaches car
   `+0x14c` through slot 97; drive2/5 step 19210); the respawn pose's basis keeps its stale lane 3 as a parameter
-  (`b_w`). No drive reaches the snapshot (its flag is never set) or the motion probe's vote: read only. Still by
+  (`b_w`). No drive reaches the snapshot (its flag is never set) or the motion probe's vote: read only. The timekeeper record/update, the graph pushes, the gear request and gate tests, the body compose/to-world/edge adds, the seed nop and the car slot-12 getters run directly with no stack words. Still by
   address: the damage hit's calls (`DamageHitCalls`: its emit takes stack words and a heap block alike).
 - Virtual slots by kind: `entities::layout::kind_of` gives an entity's kind from its vtable word (`Body`: car, solid,
   car body, hinged, mounted, wheel; `World`: ground, brake wall, dummy, mesh, open and water alike), and
