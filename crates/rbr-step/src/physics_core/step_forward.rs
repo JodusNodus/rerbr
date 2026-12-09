@@ -185,7 +185,8 @@ impl<S: Raw> core_physics::StepHost<S> for PhysicsStepCalls<'_> {
     }
 
     fn reset_drive_part(&mut self, drive: u32) {
-        self.host.call_at(self.stack.reset_drive_part(), 0x504510, drive, &[]);
+        self.host.ran_direct();
+        crate::engine_driveline::reset_drive_part(self.host, &mut self.mem, drive);
     }
 }
 

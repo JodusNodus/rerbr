@@ -8,13 +8,13 @@ use rbr_physics::rigid_body::layout::{self, Body};
 use rbr_physics::rigid_body::store::RigidStore;
 
 use super::pose::register_cell_at;
-use super::{on_solids, solid_word, unavailable, with_solids, Callees, ENTITY_VF158, SCRATCH_BELOW_ESP, SCRATCH_RESET};
+use super::{on_solids, solid_word, unavailable, with_solids, Callees, ENTITY_VF158, SCRATCH_RESET};
 use crate::{aligned_frame, Ctx, Decline, Host, Regs, Return};
 
 /// thiscall, no stack arguments: `Vf17x` on the state (`ecx`), the rotation from the orientation, times the diagonal when
 /// the gate is positive. The original's result is no value.
 pub(super) fn vf17x(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut callees = Callees { mem: ctx.mem.clone(), host: ctx.host, scratch: r.esp - SCRATCH_BELOW_ESP };
+    let mut callees = Callees { mem: ctx.mem.clone(), host: ctx.host };
     on_solids(ctx, |s| layout::refresh_state_rotation(s, r.ecx, &mut callees)).map_err(unavailable)?;
     Ok(Return::void(0, 0))
 }
@@ -201,19 +201,19 @@ pub(super) fn scratch_reset_after_entity(ctx: &mut Ctx, r: &Regs) -> Result<Retu
 
 /// thiscall, no stack arguments, eax: `Vf17x` on the state at `+0xe0` twice, then `CBody::Vf40` on the body.
 pub(super) fn vf16_helper(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let eax = vf16(ctx, r.ecx, r.esp - SCRATCH_BELOW_ESP).map_err(unavailable)?;
+    let eax = vf16(ctx, r.ecx).map_err(unavailable)?;
     Ok(Return::void(eax, 0))
 }
 
-/// `Vf16Helper` (0x52b6d0) on the body, as the port runs it. `scratch` is the free stack for `E46Mat::Mul`'s operands.
+/// `Vf16Helper` (0x52b6d0) on the body, as the port runs it.
 /// The result is the eax the original returns.
-pub(crate) fn vf16(ctx: &mut Ctx, body: u32, scratch: u32) -> Result<u32, HostUnavailable> {
-    let mut callees = Callees { mem: ctx.mem.clone(), host: ctx.host, scratch };
+pub(crate) fn vf16(ctx: &mut Ctx, body: u32) -> Result<u32, HostUnavailable> {
+    let mut callees = Callees { mem: ctx.mem.clone(), host: ctx.host };
     on_solids(ctx, |s| layout::refresh_and_reset(s, body, &mut callees))
 }
 
-/// `E47SolidState::Vf17x` (0x529a50) on the state, as the port runs it (its `Mul` as in `vf16`).
-pub(crate) fn vf17x_state(ctx: &mut Ctx, state: u32, scratch: u32) -> Result<(), HostUnavailable> {
-    let mut callees = Callees { mem: ctx.mem.clone(), host: ctx.host, scratch };
+/// `E47SolidState::Vf17x` (0x529a50) on the state, as the port runs it.
+pub(crate) fn vf17x_state(ctx: &mut Ctx, state: u32) -> Result<(), HostUnavailable> {
+    let mut callees = Callees { mem: ctx.mem.clone(), host: ctx.host };
     on_solids(ctx, |s| layout::refresh_state_rotation(s, state, &mut callees))
 }

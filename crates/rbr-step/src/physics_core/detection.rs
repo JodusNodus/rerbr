@@ -13,7 +13,7 @@ use rbr_physics::physics_core::layout::detector_hosts::{
 };
 
 use super::slots::vslot;
-use crate::collision::{E37_GRID_COPY, E45_CELL_QUERY};
+use crate::collision::E45_CELL_QUERY;
 use crate::entities::{EntityWalk, EXCLUSION_TEST};
 use crate::probe_cache::BODY_OVERLAPS;
 use crate::{Ctx, Decline, Host, Regs, Return};
@@ -72,14 +72,9 @@ impl Detector<'_> {
 
     /// `E37GridOps::M6610` (0x4f6610) into the grid at `at`: `grid` from `frame` into `other_frame`.
     fn fill_grid(&mut self, at: u32, grid: u32, frame: u32, other_frame: u32) {
-        // The port, counted as its run. The binding declines nothing here that the port does not.
         let esp = crate::enter(self.host, self.b - 0x10);
-        match crate::collision::copy_grid_at(self.host, &mut self.mem, esp, at, grid, frame, other_frame) {
-            Some(_) => {}
-            None => {
-                self.host.call_at(self.b - 0x10, E37_GRID_COPY, at, &[grid, frame, other_frame]);
-            }
-        }
+        crate::collision::copy_grid_at(self.host, &mut self.mem, esp, at, grid, frame, other_frame)
+            .expect("a grid with one point, or none with a source");
     }
 
     /// `E38RayClear` (0x4f6740) on the grid at `at`.
@@ -538,15 +533,12 @@ impl CollideHost for Passes<'_> {
     }
 
     fn solver_fraction(&mut self, solver: u32) -> f64 {
-        // `E38_004FC500`'s port, a leaf binding: counted as its run. The fallback is the binding, which
-        // declines where the port does.
-        match rbr_physics::collision::layout::min_contact_time(&mut self.mem, solver) {
-            Some(fraction) => {
-                self.host.ran_direct();
-                f64::from(fraction)
-            }
-            None => self.host.call_at(self.collide_stack().call_sp(), 0x4fc500, solver, &[]).st0,
-        }
+        // `E38_004FC500`'s port, a leaf binding: counted as its run.
+        self.host.ran_direct();
+        f64::from(
+            rbr_physics::collision::layout::min_contact_time(&mut self.mem, solver)
+                .expect("a released event's slot 0x1c is not CCollisionEvent::Vf1Cx"),
+        )
     }
 
     fn solver_hit_count(&mut self, solver: u32) -> u32 {
@@ -589,7 +581,6 @@ impl CollideHost for Passes<'_> {
     }
 }
 
-pub(super) const PENETRATION_CTOR: u32 = 0x5235b0;
 const GIANT_VTABLE: u32 = 0x0073_f5d0;
 const L2_VTABLE: u32 = 0x0073_f5a8;
 const L1_PEN_VTABLE: u32 = 0x0073_f5b4;
@@ -681,12 +672,4 @@ impl PenetrationHost for Penetration<'_> {
     fn copy_vec4(&mut self, mem: &mut Mem, to: u32, from: u32) {
         crate::collision::copy_vec4(self.host, mem, to, from);
     }
-}
-
-/// thiscall `(owner, lo, hi, scale, word)`: `CL2PenetrationDetector::Ctor`, eax the detector.
-pub(super) fn penetration_ctor(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [owner, lo, hi, scale, word, ..] = r.stack;
-    let mut calls = Penetration { host: ctx.host };
-    let eax = detect::l2_penetration_ctor(&mut ctx.mem, &mut calls, r.ecx, owner, lo, hi, f32::from_bits(scale), word);
-    Ok(Return::void(eax, 0x14))
 }

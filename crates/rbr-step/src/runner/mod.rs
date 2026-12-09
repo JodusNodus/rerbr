@@ -987,6 +987,12 @@ impl Host for Runner {
         Ref::map(self.held.borrow(), |held| held.as_ref().expect("a run on a car holds its typed state"))
     }
 
+    fn flush_constructed(&self) {
+        if self.constructing.get() {
+            self.release_scoped();
+        }
+    }
+
     fn ran_direct(&self) {
         self.entered.set(self.entered.get() + 1);
     }

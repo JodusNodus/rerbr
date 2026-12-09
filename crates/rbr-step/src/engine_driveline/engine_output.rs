@@ -14,17 +14,8 @@ use crate::car_body::apply_atmosphere;
 use crate::ngp::f;
 use crate::ngp::{at, WALL_CLOCK};
 
-/// NGP's starter, the rewrite of `CDrive::M6C90` that `Step1E0` calls at `0x50a25c`.
-pub(crate) const STARTER: u32 = 0x1004_56c0;
-
 /// NGP's wall-clock stamp of the starter (us, eight bytes); timed by simulation time, the port keeps its hold there.
 const STARTER_HELD: u32 = 0x1017_6718;
-
-/// `0x100456c0` (thiscall on the drive, `(dt)`, `ret 4`, st0): NGP's starter (`rbr_physics::engine_driveline::starter`).
-pub(crate) fn starter_binding(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let v = starter_step(&mut ctx.mem, ctx.host, r.ecx, f(r.stack[0]));
-    Ok(Return::float(f64::from(v), 4))
-}
 
 /// `0x100456c0`'s work, timed by simulation time (the hold kept at NGP's stamp, `notes/ngp.md`) or by the wall clock
 /// set for the step (the stamp taken while the gate is clear, as NGP does).
@@ -50,9 +41,6 @@ pub(crate) fn starter_step(m: &mut Mem, host: &dyn Host, drive: u32, dt: f32) ->
     m.set_u32(held_at + 4, (kept >> 32) as u32);
     v
 }
-
-/// NGP's engine wrapper, the target of `CCar::Fwd18E20`'s `jmp`.
-pub(crate) const ENGINE_WRAPPER: u32 = 0x1004_b8e0;
 
 /// NGP's speed ring (an MSVC `std::deque<float>`: proxy, map, map size, offset, size) and idle table.
 const SPEED_RING: u32 = 0x1017_67b0;

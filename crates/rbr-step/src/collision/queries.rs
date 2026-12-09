@@ -8,7 +8,7 @@ use rbr_physics::math::vec::{clear_vec4, Vec3, Vec4};
 use rbr_physics::mem::Mem;
 use rbr_physics::store::Raw;
 
-use super::{Callees, E09_VEC4_CLEAR, E45_CELL_QUERY, SAMPLE_INDEXED, SAMPLE_TABLE};
+use super::{Callees, E45_CELL_QUERY, SAMPLE_INDEXED, SAMPLE_TABLE};
 use crate::entities::Op;
 use crate::rigid_body::OPERATOR_NEW;
 use crate::{Ctx, Decline, Host, Regs, Return};
@@ -138,16 +138,6 @@ pub(crate) fn ray_clear_at(host: &dyn Host, mem: &mut Mem, ray: u32) {
     layout::ray_clear(mem, ray);
 }
 
-/// CColGrid::SyncGrid (0x4f7090): thiscall on the grid with three stack words (`a`, which the transform takes as its
-/// ecx, then `b` and `c`); eax is 1 when the grid has edges. The host's copy and transform scratch is below the call's
-/// frame, `count` vectors (at most 127).
-pub(super) fn grid_sync(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, c, ..] = r.stack;
-    let flag = sync_grid_at(ctx.host, &mut ctx.mem, r.esp, r.ecx, a, b, c)
-        .ok_or(Decline::Unsupported("edge count above the scratch window"))?;
-    Ok(Return::void(flag, 12))
-}
-
 /// `CColGrid::SyncGrid` entered at `esp` with `(a, b, c)`, as the binding runs it: 1 when the grid has edges.
 /// `None` where the binding declines (nothing changed on that path).
 pub(crate) fn sync_grid_at(host: &dyn Host, mem: &mut Mem, esp: u32, grid: u32, a: u32, b: u32, c: u32) -> Option<u32> {
@@ -246,12 +236,6 @@ pub(crate) fn segment_sweep_in(
     });
 }
 
-/// E38RayClear (0x4f6740): thiscall on the ray object; leaves eax as the caller had it, which the port does not model.
-pub(super) fn ray_clear(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    layout::ray_clear(&mut ctx.mem, r.ecx);
-    Ok(Return::void(0, 0))
-}
-
 impl GridSyncHost for Callees<'_> {
     fn copy_transform(&mut self, _: &mut Mem, a: u32, edges: u32, worker: u32, out: u32, count: u32) {
         crate::entities::op(
@@ -269,7 +253,12 @@ impl GridSyncHost for Callees<'_> {
 
 impl RayHost for Callees<'_> {
     fn vec4_clear(&mut self, at: u32) -> u32 {
-        self.0.call(E09_VEC4_CLEAR, at, &[]).eax
+        self.0.ran_direct();
+        self.0.with_image(&mut |mem| {
+            clear_vec4().store(mem, at);
+            None
+        });
+        at
     }
 }
 
@@ -355,15 +344,6 @@ impl GridOpsHost for GridOps<'_> {
     fn copy_blocks_three_four(&mut self, a: u32, src: u32, o2: u32, dst: u32, n: u32) {
         crate::entities::op(self.host, self.entry - 0x28, a, Op::CopyBlocks { src, o2, dst, n, three_four: true });
     }
-}
-
-/// E37GridOps::M6610 (0x4f6610): thiscall on the grid with `(src, a, b)`, ret 0xc; eax is the grid. Declines a source
-/// with one point (the asm's bounds loop would not end) and no grid with a source.
-pub(super) fn grid_ops_m6610(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [src, a, b, ..] = r.stack;
-    let eax = copy_grid_at(ctx.host, &mut ctx.mem, r.esp, r.ecx, src, a, b)
-        .ok_or(Decline::Unsupported("a grid with one point, or none with a source"))?;
-    Ok(Return::void(eax, 12))
 }
 
 /// `E37GridOps::M6610` entered at `entry` with `(src, a, b)`, as the binding runs it: the grid, or `None` where the

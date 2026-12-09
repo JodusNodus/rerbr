@@ -12,7 +12,6 @@ use rbr_physics::mem::Mem;
 use rbr_physics::store::Raw;
 
 use super::{on_collision, Callees};
-use super::{COLL_EVENT_INIT_FULL, E36_ALLOC_EVENT};
 use crate::entities::Op;
 use crate::rigid_body::OPERATOR_NEW;
 use crate::{Ctx, Decline, Host, Regs, Return};
@@ -40,20 +39,6 @@ impl EventImpulseHost for EmitCalls<'_> {
         let target = layout::vtable_slot(&self.mem, body, IMPULSE_SLOT);
         self.host.call_at(f.impulse_sp, target, body, &args).eax
     }
-}
-
-/// thiscall `(size, slip_speed, vector*, slip*)`, ret 0x10: `E37EvOps::Emit4DC0` (0x4f4dc0), eax as the original
-/// leaves it.
-pub(super) fn apply_event_impulse(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [size, slip_speed, vector, slip, ..] = r.stack;
-    let impulse = Impulse {
-        size: f32::from_bits(size),
-        slip_speed: f32::from_bits(slip_speed),
-        vector: Vec4::load(&ctx.mem, vector),
-        slip: Vec4::load(&ctx.mem, slip),
-    };
-    let eax = apply_impulse_at(ctx.host, &mut ctx.mem, r.esp, r.ecx, impulse);
-    Ok(Return::void(eax, 0x10))
 }
 
 /// `E37EvOps::Emit4DC0` entered at `esp` on the event with its impulse, as the binding runs it: eax.
@@ -92,26 +77,21 @@ pub(crate) fn solve_due_events_at(host: &dyn Host, mem: &mut Mem, esp: u32, solv
     on_collision(host, mem, |s| layout::solve_due_events(&mut calls, s, solver));
 }
 
-pub(super) const E37_PLANE_DIFF: u32 = 0x4f40f0;
-const E38_CONTACT_ROWS: u32 = 0x4fbd30;
-const E38_APPLY_OFFSETS: u32 = 0x4fb890;
-const E38_SOLVE_EVENT: u32 = 0x4fc1a0;
-
 impl SolverHost for Callees<'_> {
     fn inverse_mass(&mut self, target: u32, body: u32) -> f64 {
         self.0.call(target, body, &[]).st0
     }
 
-    fn contact_rows(&mut self, solver: u32, body: u32, event: u32, side: u32) {
-        self.0.call(E38_CONTACT_ROWS, solver, &[body, event, side]);
+    fn contact_rows(&mut self, _solver: u32, _body: u32, _event: u32, _side: u32) {
+        unreachable!("refresh_events never builds contact rows")
     }
 
-    fn apply_offsets(&mut self, row: u32) {
-        self.0.call(E38_APPLY_OFFSETS, row, &[]);
+    fn apply_offsets(&mut self, _row: u32) {
+        unreachable!("refresh_events never applies offsets")
     }
 
-    fn solve_event(&mut self, solver: u32, event: u32) {
-        self.0.call(E38_SOLVE_EVENT, solver, &[event]);
+    fn solve_event(&mut self, _solver: u32, _event: u32) {
+        unreachable!("refresh_events never solves events")
     }
 }
 
@@ -288,20 +268,6 @@ impl ImpulseHost for EventCalls<'_> {
     }
 }
 
-/// E38_004FB890 (0x4fb890): thiscall on the offset row, plain ret; eax is a residue no caller reads.
-pub(super) fn apply_offsets(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    on_collision(ctx.host, &mut ctx.mem, |s| layout::apply_offsets(s, r.ecx));
-    Ok(Return::void(0, 0))
-}
-
-/// E38Ops::M_BD30 (0x4fbd30): thiscall on the solver with `(body, event, side)`, ret 0xc; eax is 1 when the row was
-/// stored.
-pub(super) fn contact_rows(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [body, event, side, ..] = r.stack;
-    let eax = contact_rows_at(ctx.host, &mut ctx.mem, r.esp, r.ecx, body, event, side);
-    Ok(Return::void(eax, 12))
-}
-
 /// `E38Ops::M_BD30` entered at `esp` on the solver with `(body, event, side)`, as the binding runs it: 1 when the
 /// row was stored.
 pub(crate) fn contact_rows_at(
@@ -317,25 +283,10 @@ pub(crate) fn contact_rows_at(
     on_collision(host, mem, |s| layout::contact_rows(&mut calls, s, solver, body, event, side))
 }
 
-/// E38Ops::M_C1A0 (0x4fc1a0): thiscall on the solver with the event, ret 4; the impulse is the x87 result (eax is a
-/// residue its caller does not read).
-pub(super) fn solve_event(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let impulse = solve_event_at(ctx.host, &mut ctx.mem, r.esp, r.stack[0]);
-    Ok(Return::float(f64::from(impulse), 4))
-}
-
 /// `E38Ops::M_C1A0` entered at `esp` with the event, as the binding runs it: the impulse.
 pub(crate) fn solve_event_at(host: &dyn Host, mem: &mut Mem, esp: u32, event: u32) -> f32 {
     let mut calls = EventCalls { host, mem: mem.clone(), frame: layout::solve_event_frame(esp) };
     layout::solve_event(&mut calls, mem, event)
-}
-
-/// E38_004FC500 (0x4fc500): thiscall on the solver; the fraction is the x87 result. Declines a released event whose
-/// slot 0x1c is not `CCollisionEvent::Vf1Cx`.
-pub(super) fn min_contact_time(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let fraction = layout::min_contact_time(&mut ctx.mem, r.ecx)
-        .ok_or(Decline::Unsupported("a released event's slot 0x1c is not CCollisionEvent::Vf1Cx"))?;
-    Ok(Return::float(f64::from(fraction), 0))
 }
 
 /// The point velocities of `PlaneDiff` (0x4f40f0), holding its entry esp: each at the original's stack pointer, into
@@ -355,14 +306,6 @@ impl PlaneDiffHost for PlaneDiffCalls<'_> {
     }
 }
 
-/// E37EvOps::PlaneDiff (0x4f40f0): thiscall on the event with `out`, ret 4; eax is `out`. Three lanes are written:
-/// `out`'s fourth stays.
-pub(super) fn plane_diff(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let out = r.stack[0];
-    relative_velocity_at(ctx.host, &mut ctx.mem, r.esp, r.ecx).store(&mut ctx.mem, out);
-    Ok(Return::void(out, 4))
-}
-
 /// `E37EvOps::PlaneDiff` entered at `esp` with `(out)` on the event, as the binding runs it: the relative velocity.
 pub(crate) fn relative_velocity_at(host: &dyn Host, mem: &mut Mem, esp: u32, event: u32) -> Vec3 {
     let mut calls = PlaneDiffCalls { host, mem: mem.clone(), esp };
@@ -371,7 +314,7 @@ pub(crate) fn relative_velocity_at(host: &dyn Host, mem: &mut Mem, esp: u32, eve
 
 /// `E33MakeEvent` entered at `esp` with its nine words. Eax is the event, or 0.
 pub(crate) fn make_event_at(host: &dyn Host, mem: &mut Mem, esp: u32, words: [u32; 9]) -> u32 {
-    let mut calls = MakeEventCalls { host, s: layout::make_event_frame(esp) };
+    let mut calls = MakeEventCalls { host, mem: mem.clone(), s: layout::make_event_frame(esp) };
     // The payload's last word (the event's data[15]) is not written: `crate::RESIDUE`.
     let tail = crate::RESIDUE;
     on_collision(host, mem, |s| layout::make_event_at(&mut calls, s, words, tail))
@@ -381,6 +324,7 @@ pub(crate) fn make_event_at(host: &dyn Host, mem: &mut Mem, esp: u32, words: [u3
 /// E36AllocEvent (8 below) and InitFull with the payload in the frame (0x1c below).
 struct MakeEventCalls<'a> {
     host: &'a dyn Host,
+    mem: Mem,
     s: u32,
 }
 
@@ -390,7 +334,8 @@ impl event::MakeEventHost<CollisionView<'_>> for MakeEventCalls<'_> {
     }
 
     fn alloc_event(&mut self, size: u32) -> u32 {
-        self.host.call_at(self.s - 8, E36_ALLOC_EVENT, 0, &[size]).eax
+        let esp = crate::enter(self.host, self.s - 8);
+        alloc_event_at(self.host, &mut self.mem, esp, size)
     }
 
     fn init_full(
@@ -406,7 +351,8 @@ impl event::MakeEventHost<CollisionView<'_>> for MakeEventCalls<'_> {
         let payload = layout::make_event_payload(self.s);
         layout::store_payload(mem.mem_mut(), payload, data);
         let args = [kind, body_a, aux_a, aux_b, payload, 0];
-        self.host.call_at(self.s - 0x1c, COLL_EVENT_INIT_FULL, event, &args).eax
+        let esp = crate::enter(self.host, self.s - 0x1c);
+        init_full_at(self.host, mem.mem_mut(), esp, event, args)
     }
 }
 
@@ -414,11 +360,6 @@ impl event::MakeEventHost<CollisionView<'_>> for MakeEventCalls<'_> {
 /// empty.
 pub(crate) fn alloc_event_at(host: &dyn Host, mem: &mut Mem, esp: u32, size: u32) -> u32 {
     event::alloc_event(mem, size, &mut AllocAt { host, sp: esp })
-}
-
-/// cdecl `(size)`: `E36AllocEvent` (0x4f4f10).
-pub(super) fn alloc_event(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(alloc_event_at(ctx.host, &mut ctx.mem, r.esp, r.stack[0]), 0))
 }
 
 struct AllocAt<'a> {
@@ -436,13 +377,6 @@ impl event::AllocEventHost for AllocAt<'_> {
 /// the event.
 pub(crate) fn init_full_at(host: &dyn Host, mem: &mut Mem, esp: u32, event: u32, args: [u32; 6]) -> u32 {
     layout::init_full(&mut Callees(host), mem, event, args, esp)
-}
-
-/// thiscall on the event with `(kind, body, point_a, point_b, payload, tag)`, ret 0x18: `CCollisionEvent::InitFull`
-/// (0x4f50e0).
-pub(super) fn init_full(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let args = std::array::from_fn(|i| r.stack[i]);
-    Ok(Return::void(init_full_at(ctx.host, &mut ctx.mem, r.esp, r.ecx, args), 0x18))
 }
 
 /// thiscall on the solver with `(event)`, ret 4: `CCollisionSolver::Vf04` (0x4fc9a0), a tail jump to

@@ -13,7 +13,7 @@ use rbr_physics::entities::store::HingeStore;
 use rbr_physics::math::vec::Vec4;
 use rbr_physics::mem::Mem;
 
-use super::{entity_slots, BODY_COMPOSE, TO_QUAT, VF81X, XFORM_8130};
+use super::{entity_slots, VF81X};
 use crate::enter;
 use crate::entities::Op;
 use crate::rigid_body::{on_solids, with_solids, E43VF64, E43VF6C};
@@ -142,7 +142,7 @@ impl PivotCalls for PivotHost<'_> {
     }
 
     fn compose_with_car(&mut self, car: u32, a: u32, out: u32) -> [f32; 3] {
-        self.host.call_at(self.frame - 0x6c, BODY_COMPOSE, car, &[a, out]);
+        crate::car_body::body_compose_at(self.host, &mut self.mem, self.frame - 0x6c, car, a, out);
         layout::vec3(&self.mem, out)
     }
 }
@@ -173,7 +173,7 @@ impl PoseCalls for D160Host<'_> {
     }
 
     fn car_transform(&mut self, car: u32, pose: u32, out: u32) {
-        self.host.call_at(self.frame - 0x6c, XFORM_8130, car, &[pose, out]);
+        crate::car_body::compose_body_into_world_at(self.host, &mut self.mem, self.frame - 0x6c, car, pose, out);
     }
 
     fn carry_into_car(&mut self, car: u32, vector: u32, identity: u32, out: u32) {
@@ -186,7 +186,7 @@ impl PoseCalls for D160Host<'_> {
     }
 
     fn matrix_to_quaternion(&mut self, matrix: u32, out: u32) {
-        self.host.call_at(self.frame - 0x68, TO_QUAT, matrix, &[out]);
+        crate::car_body::to_quat_at(self.host, &mut self.mem, matrix, out);
     }
 }
 
@@ -309,7 +309,7 @@ impl RefreshCalls for EfeHost<'_> {
     }
 
     fn compose_with_car(&mut self, car: u32, a: u32, out: u32) {
-        self.host.call_at(self.frame - 0x4c, BODY_COMPOSE, car, &[a, out]);
+        crate::car_body::body_compose_at(self.host, &mut self.mem, self.frame - 0x4c, car, a, out);
     }
 
     fn update_pose(&mut self, this: u32) {
@@ -387,13 +387,14 @@ impl rbr_physics::entities::layout::ImpulseCalls for F350Host<'_> {
     fn xform(&mut self, car: u32, pose: u32) -> Vec4 {
         // The transformed axis at `-0x50`.
         let out = self.frame - 0x50;
-        self.host.call_at(self.frame - 0x7c, 0x4e68e0, car, &[pose, out]);
+        crate::car_body::to_world_at(self.host, &mut self.mem, self.frame - 0x7c, car, pose, out);
         Vec4::load(&self.mem, out)
     }
 
     fn construct(&mut self) {
-        // The scratch at `-0x10`, never read: keep the call's placement.
-        self.host.call_at(self.frame - 0x78, 0x52f090, self.frame - 0x10, &[0]);
+        // The scratch at `-0x10`, never read: write directly to the image.
+        self.host.ran_direct();
+        rbr_physics::ntweak::construct_base(&mut self.mem, self.frame - 0x10, 0);
     }
 
     fn scale(&mut self, vector: Vec4, scalar: f32) -> Vec4 {
@@ -417,7 +418,7 @@ impl rbr_physics::entities::layout::ImpulseCalls for F350Host<'_> {
     }
 
     fn clear_car(&mut self, car: u32, body: u32) {
-        self.host.call_at(self.frame - 0x78, 0x4e58f0, car, &[body]);
+        crate::car_body::clear480_at(self.host, &mut self.mem, self.frame - 0x78, car, body);
     }
 
     fn exclude(&mut self, body: u32, car: u32) {
@@ -480,7 +481,7 @@ struct DetachHost<'a> {
 impl DetachHost<'_> {
     /// `CCar::ToWorld` (0x4e68e0) of the vector at `local` into the frame's `out`.
     fn car_to_world(&mut self, car: u32, local: u32, out: u32) -> Vec4 {
-        self.host.call_at(self.frame - 0xc, 0x4e68e0, car, &[local, self.frame + out]);
+        crate::car_body::to_world_at(self.host, &mut self.mem, self.frame - 0xc, car, local, self.frame + out);
         Vec4::load(&self.mem, self.frame + out)
     }
 }
@@ -530,8 +531,9 @@ impl layout::DetachCalls for DetachHost<'_> {
         entity_slots::clear_acc(self.host, mem, body);
     }
 
-    fn unlink(&mut self, _: &mut Mem, link: u32) {
-        self.host.call_at(self.frame - 4, 0x4e41a0, link, &[]);
+    fn unlink(&mut self, mem: &mut Mem, link: u32) {
+        self.host.ran_direct();
+        rbr_physics::physics_core::layout::unlink_item(mem, link);
     }
 
     fn init_walker_marks(&mut self, mem: &mut Mem, body: u32) {
@@ -574,7 +576,7 @@ impl layout::DetachCalls for DetachHost<'_> {
 impl layout::MountedDetachCalls for DetachHost<'_> {
     fn world_compose(&mut self, car: u32, point: u32) -> Vec4 {
         let out = self.frame + self.slots.composed;
-        self.host.call_at(self.frame - 0xc, 0x4e6950, car, &[point, out]);
+        crate::car_body::world_compose_at(self.host, &mut self.mem, self.frame - 0xc, car, point, out);
         Vec4::load(&self.mem, out)
     }
 
@@ -614,19 +616,14 @@ fn sim_da60(host: &dyn Host, mem: &mut Mem, esp: u32, body: u32) {
     with_solids(host, mem, |s| layout::pose_to_world(s, body, &mut calls));
 }
 
-/// thiscall: `CHingedRigidBody::SimEFE0` (0x51efe0), the hinged body's frame from its definition. Pops nothing.
-pub(super) fn sim_efe0_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let frame = aligned_frame(r.esp);
-    let mut calls = EfeHost { mem: ctx.mem.clone(), host: ctx.host, frame, this: r.ecx };
-    let at = ctx.mem.refresh_handles(r.ecx, frame - EFE0_D860_OUT);
+/// `CHingedRigidBody::SimEFE0` (0x51efe0) on `hinged`: the hinged body's frame from its definition.
+pub(crate) fn sim_efe0(host: &dyn Host, mem: &mut Mem, hinged: u32) {
+    host.ran_direct();
+    let esp = crate::enter(host, 0);
+    let frame = aligned_frame(esp);
+    let mut calls = EfeHost { mem: mem.clone(), host, frame, this: hinged };
+    let at = mem.refresh_handles(hinged, frame - EFE0_D860_OUT);
     hinge_refresh::refresh_hinge(&mut calls, &at);
-    Ok(Return::void(0, 0))
-}
-
-/// thiscall `(link)`, `ret 4`: `CHingedRigidBody::Set650`, the hinge's link word.
-pub(super) fn set_650_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    layout::set_hinge_link(&mut ctx.mem, r.ecx, r.stack[0]);
-    Ok(Return::void(0, 4))
 }
 
 /// `SimD860`'s walk at the original's frame: its vector at `frame - 0x20`, the output at `frame - 0x10`, the call's
