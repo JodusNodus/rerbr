@@ -51,7 +51,7 @@ fn every_rsf_pack_round_trips() {
             assert!(s.lower_arm_pivot.is_some() && !s.top_mounts.is_empty(), "{name}: wheel {w}'s geometry");
             let pose = s.at_init.as_ref().unwrap_or_else(|| panic!("{name}: wheel {w} has no rest pose"));
             assert!(pose.camber.abs() < 0.2 && pose.toe.abs() < 0.2, "{name}: wheel {w} {pose:?}");
-            assert!((pose.wheel_centre[2] - pose.contact[2] - done.car.tyre_radius.unwrap()).abs() < 1e-9);
+            assert!((pose.hub[2] - pose.contact[2] - done.car.tyre_radius.unwrap()).abs() < 1e-9);
         }
         assert!(
             done.car.driveline.diffs.rear.kind.is_some() || done.car.driveline.diffs.front.kind.is_some(),

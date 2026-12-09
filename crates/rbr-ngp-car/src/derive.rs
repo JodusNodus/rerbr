@@ -152,8 +152,17 @@ pub fn pose(view: &View, w: usize, tyre_radius: f64, travel: Option<f32>) -> Opt
     let g = refresh::strut_geometry(&input);
     let l = refresh::linkage(&input, &g);
     let frame = refresh::hub_frame(&input, &g, &l, 0.0, g.steering_rod_length);
-    // The tyre's centre is the hub point before `place_hub` moves it by the tyre's `HubOffset` (`WheelPose::centre`).
-    let centre = iso([frame.hub_position.x, frame.hub_position.y, frame.hub_position.z]);
+    // The hub as the physics stores it (the wheel's anchor, after the tyre's `HubOffset` moves it along the axle). Whether the
+    // tyre's centre is this point or offset from it by the `HubOffset` is not verified.
+    let hub_offset = view.number(Role::Surface, &[&wheel, "Tyre"], "HubOffset_NGP").map_or(0.0, |v| v as f32);
+    let (hub, _) = refresh::place_hub(
+        vec4(Vec3 { x: frame.rotation[0][0], y: frame.rotation[0][1], z: frame.rotation[0][2] }),
+        hub_offset,
+        frame.hub_position,
+        0.0,
+        def.drive_axle_joint,
+    );
+    let centre = iso([hub.x, hub.y, hub.z]);
     let mut spin = iso([frame.rotation[0][0], frame.rotation[0][1], frame.rotation[0][2]]);
     // Out of the car: left wheels at positive y.
     let left = w.is_multiple_of(2);
@@ -162,7 +171,7 @@ pub fn pose(view: &View, w: usize, tyre_radius: f64, travel: Option<f32>) -> Opt
     }
     let strut = iso([frame.strut_dir.x, frame.strut_dir.y, frame.strut_dir.z]);
     Some(InitPose {
-        wheel_centre: centre,
+        hub: centre,
         contact: [centre[0], centre[1], centre[2] - tyre_radius],
         spin_axis: spin,
         strut_axis: strut,
