@@ -25,7 +25,7 @@ use crate::vcu::SET_DIRTY;
 use crate::{Ctx, Decline, Host, Regs, Return};
 use std::cell::Cell;
 
-/// The wheel's pose refresh for the strut travel `x` ((`E51Wheel::M3B900`), name ours): the prologue's two calls
+/// The wheel's pose refresh for the strut travel `x` (`E51Wheel::M3B900`, name ours): the prologue's two calls
 /// (the lerp `M3AB90` and the turn axis `M3A9E0`, each stored), then `layout::refresh`, on the held wheels.
 pub(crate) fn refresh_in(host: &dyn Host, mem: &mut Mem, wheel: u32, x: f32) -> u32 {
     host.ran_direct();
@@ -173,7 +173,7 @@ impl layout::GroundCalls for Ground<'_> {
         self.call(0x70C4DA, 0, &[rays, 0x6B0, 8, RAY_CLEAR]);
     }
 
-    fn collect_entities(&mut self, _world: u32, a: u32, b: u32, out: u32) {
+    fn collect_entities(&mut self, a: u32, b: u32, out: u32) {
         let args = KernelArgs { center: a, half_size: b, mask: 8, excluded: 0, out };
         crate::physics_core::kernel_collect_in(self.host, &mut self.mem, self.sp, args);
     }
@@ -182,7 +182,7 @@ impl layout::GroundCalls for Ground<'_> {
         crate::collision::mesh_ray_query_in(self.host, &mut self.mem, object, b, c, d, 0)
     }
 
-    fn cast_ray(&mut self, _world: u32, a: u32, b: u32, list: u32, out: u32) -> u32 {
+    fn cast_ray(&mut self, a: u32, b: u32, list: u32, out: u32) -> u32 {
         self.host.ran_direct();
         // The edge temporaries below this call's words, as the binding stages them.
         let mut edges = EdgeDirect { host: self.host, mem: self.mem.clone(), temp: (self.sp - 0x100) & !0xF };
@@ -194,14 +194,15 @@ impl layout::GroundCalls for Ground<'_> {
         self.call(target, hit, &[])
     }
 
-    fn update_ray_block(&mut self, _wheel: u32, block: u32, limit: f32, floor: f32) {
+    fn update_ray_block(&mut self, block: u32, limit: f32, floor: f32) {
         self.host.ran_direct();
         layout::update_ray_block(&mut self.mem, block, limit, floor);
     }
 
-    fn segment_sweep(&mut self, _object: u32, a: u32, b: u32, c: u32, d: u32) -> u32 {
+    fn segment_sweep(&mut self, a: u32, b: u32, c: u32, d: u32) -> u32 {
         // The query's scratch below this call's words, as the binding stages it.
         crate::collision::segment_sweep_in(self.host, &mut self.mem, self.sp - 0x800, a, b, c, d);
+        // The sweep's eax is not modelled: 0, as its binding returned.
         0
     }
 
