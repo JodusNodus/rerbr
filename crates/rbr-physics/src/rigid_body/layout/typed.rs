@@ -195,6 +195,8 @@ impl HeldOwn {
 /// word, so a nested run reads and writes the same words; a word the table does not name is read and never used), and
 /// the span as the image holds it (as lifted, then as last lowered: the state stays held across steps). A hinged or a
 /// mounted body holds its own words too ([`OwnTable`]); `size` is its object's (a solid's, else its own table's).
+/// `dirty` is whether a word was stored since the lift or the last lower, so the lower skips the untouched solids
+/// (thousands of props a step never writes).
 #[derive(Clone, Debug)]
 pub struct HeldSolid {
     pub at: u32,
@@ -202,6 +204,7 @@ pub struct HeldSolid {
     size: u32,
     words: Cell<[u32; WORDS]>,
     lifted: Cell<[u32; WORDS]>,
+    dirty: Cell<bool>,
     own: Option<HeldOwn>,
 }
 
@@ -218,7 +221,7 @@ impl HeldSolid {
         let lifted = mem.u32s(at + HELD.start);
         let size = own.map_or(Solid::SIZE, |t| t.size);
         let own = own.map(|t| HeldOwn::lift(mem, at, t));
-        HeldSolid { at, name, size, words: Cell::new(lifted), lifted: Cell::new(lifted), own }
+        HeldSolid { at, name, size, words: Cell::new(lifted), lifted: Cell::new(lifted), dirty: Cell::new(false), own }
     }
 
     /// The fields of the body's own words its table names (none for a solid alone).
@@ -233,8 +236,12 @@ impl HeldSolid {
 
     /// Writes back the named words, each run of them at once; with `changed`, only the runs that differ from the
     /// image's copy (`lifted`): the image still holds the others, since nothing writes a held word on it while the solid
-    /// is held (the `poison` check). The copy is then what was written.
+    /// is held (the `poison` check). A solid stored nothing into since the lift or the last lower is skipped at one
+    /// branch. The copy is then what was written.
     fn lower(&self, mem: &mut Mem, changed: bool) {
+        if changed && !self.dirty.take() {
+            return;
+        }
         if let Some(own) = &self.own {
             own.lower(mem, self.at, changed);
         }
@@ -249,6 +256,7 @@ impl HeldSolid {
             }
         }
         self.lifted.set(words);
+        self.dirty.set(false);
     }
 
     #[inline]
@@ -271,9 +279,18 @@ impl HeldSolid {
         match slot(off) {
             Some(i) => {
                 self.cells()[i].set(value);
+                self.dirty.set(true);
                 true
             }
-            None => self.own.as_ref().and_then(|o| o.cell(off)).map(|c| c.set(value)).is_some(),
+            None => self
+                .own
+                .as_ref()
+                .and_then(|o| o.cell(off))
+                .map(|c| {
+                    self.dirty.set(true);
+                    c.set(value)
+                })
+                .is_some(),
         }
     }
 
@@ -295,6 +312,7 @@ impl HeldSolid {
         for k in 0..T::LEN / 4 {
             self.cells()[first + k as usize].set(value.word(k).expect("a field of whole words"));
         }
+        self.dirty.set(true);
     }
 }
 
@@ -304,6 +322,9 @@ impl HeldSolid {
 #[derive(Clone, Debug, Default)]
 pub struct Solids {
     pub solids: Vec<HeldSolid>,
+    /// Each solid's address, in the same order: the binary search probes these dense words, not the solids'
+    /// kilobytes of state (thousands of props would miss every cache otherwise).
+    starts: Vec<u32>,
     /// From the lowest held span's start to the highest one's end: most words a store asks for (the stack's, the
     /// globals') are outside it.
     bounds: Range<u32>,
@@ -401,11 +422,12 @@ impl Solids {
         let solids: Vec<HeldSolid> =
             found.into_iter().map(|(at, name, own)| HeldSolid::lift(mem, at, name, own)).collect();
         assert!(solids.windows(2).all(|w| w[1].at - w[0].at >= w[0].size), "two solids overlap");
+        let starts = solids.iter().map(|s| s.at).collect();
         let bounds = match (solids.first(), solids.last()) {
             (Some(lo), Some(hi)) => lo.at + HELD.start..hi.at + hi.size,
             _ => 0..0,
         };
-        Solids { solids, bounds, last: Cell::new(0), gap: Cell::new((0, 0)) }
+        Solids { solids, starts, bounds, last: Cell::new(0), gap: Cell::new((0, 0)) }
     }
 
     /// Writes every solid's state back to the image it was lifted from: the words that changed.
@@ -447,10 +469,11 @@ impl Solids {
     }
 
     /// [`Solids::find`] past the solid and the gap found last: the last solid that starts at or below `at` is the
-    /// only one whose object can hold it; else the gap between two solids that holds `at` is kept.
+    /// only one whose object can hold it; else the gap between two solids that holds `at` is kept. The search probes
+    /// the dense starts, not the solids' kilobytes of state, then keeps the gap or the solid.
     #[inline(never)]
     fn search(&self, at: u32) -> Option<(&HeldSolid, u32)> {
-        let next = self.solids.partition_point(|s| s.at <= at);
+        let next = self.starts.partition_point(|&start| start <= at);
         let found = next.checked_sub(1).map(|k| (k, &self.solids[k])).filter(|(_, s)| at - s.at < s.size);
         let Some((k, s)) = found else {
             let start = next.checked_sub(1).map_or(self.bounds.start, |k| self.solids[k].at + self.solids[k].size);
@@ -471,7 +494,7 @@ impl Solids {
     /// The held solid at `at` (its address).
     #[inline]
     pub fn held(&self, at: u32) -> Option<&HeldSolid> {
-        self.solids.iter().find(|s| s.at == at)
+        self.starts.binary_search(&at).ok().map(|k| &self.solids[k])
     }
 
     /// The word at `at` if a held solid's table names it.
