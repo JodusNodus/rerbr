@@ -284,12 +284,44 @@ fn flag_dispatch(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     apply_packet(ctx, r, packet)
 }
 
+/// `CScratchSim::ReadPacket` (0x537f20) on `scratch` as a direct call: the packet copy and its flag dispatch
+/// (`layout::read_packet`, then `layout::apply_packet` with `VcuCallees`), counted as the binding's run did.
+/// Returns whether anything was requested (the binding's eax). Both share this implementation.
+pub(crate) fn read_packet_direct(
+    host: &dyn Host,
+    mem: &mut Mem,
+    scratch: u32,
+    packet: layout::Packet,
+) -> u32 {
+    use crate::ngp::at;
+    let d = |a: u32| mem.f32(at(a).expect("hooked only with NGP"));
+    let tuning = layout::Tuning {
+        cooldown: d(0x1017_2db0),
+        launch_rpm: d(0x1017_2db4),
+        clutch_from: d(0x1017_1ae4),
+        clutch_to: d(0x1017_2338),
+        clutch_slope: d(0x1017_67c4),
+        cut_margin: d(0x1017_1ab4),
+    };
+    let held_mem = mem.clone();
+    let mut calls = VcuCallees { host, scratch, held: (host.typed(), held_mem) };
+    let typed = host.typed();
+    assert!(typed.car.vcu.is(scratch), "the VCU at {scratch:#x} is not the car's");
+    let on = {
+        let mut view = typed.car.vcu.view(mem, Some(&typed.car.drive)).with_defs(Some(&typed.defs));
+        layout::read_packet(&mut view, packet);
+        layout::apply_packet(&mut view, &mut calls, packet, &tuning)
+    };
+    host.ran_direct();
+    u32::from(on)
+}
+
 /// thiscall `(packet)`, `ret 4`: copies the packet into the scratch, then tail-jumps to FlagDispatch with the stack
 /// as it entered (the asm stores the packet pointer back into its own argument slot, the same word).
 fn read_packet(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let packet = layout::packet(&ctx.mem, r.stack[0]);
-    on_vcu(ctx, r.ecx, |vcu| layout::read_packet(vcu, packet));
-    apply_packet(ctx, r, packet)
+    let on = read_packet_direct(ctx.host, &mut ctx.mem, r.ecx, packet);
+    Ok(Return::void(on, 4))
 }
 
 /// FlagDispatch on `packet`. Its slip query runs on the held unit with the getters here ([`HELD`]).

@@ -10,7 +10,6 @@ use rbr_physics::mem::Mem;
 use super::step::SLOT_S8C;
 use super::Frame;
 use crate::enter;
-use crate::vcu::READ_PACKET;
 use crate::{Ctx, Decline, Host, Regs, Return};
 use rbr_physics::car_body::store::CarStore;
 
@@ -37,8 +36,11 @@ impl Seed<'_> {
 }
 
 impl<S: CarStore> ControlCalls<S> for Seed<'_> {
-    fn read_packet(&mut self, _mem: &mut S, obj: u32, seed: u32) {
-        self.host.call_at(self.sp(4), READ_PACKET, obj, &[seed]);
+    fn read_packet(&mut self, mem: &mut S, scratch: u32, payload: u32) {
+        // `CScratchSim::ReadPacket` (0x537f20): the packet copy and its flag dispatch, the shared direct runner.
+        // No stack word is written and none is read after it (the packet is a value).
+        let packet = rbr_physics::vcu::layout::packet(&self.mem, payload);
+        crate::vcu::read_packet_direct(self.host, mem.mem_mut(), scratch, packet);
     }
 
     fn engine_idle(&mut self, _mem: &mut S, obj: u32, seed: u32) {
