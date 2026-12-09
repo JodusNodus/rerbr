@@ -4,10 +4,10 @@
 //! logged and answers zero, so one run lists every address the step still lacks (after the first stop the
 //! zeros change its path: rbr-recomp's `rerbr/harness/pure_check.py` lists them exactly, from the hybrid).
 //!
-//! Code outside the bindings whose effect is known runs as a stand-in ([`StandIn`]): the connections' `Invoke`
-//! trampolines, functions that only return, the runner-only CRT allocator, the CRT sine and cosine and vector iterators
-//! and `QueryPerformanceCounter`. No signal's connection list is walked: the emits are typed events
-//! ([`crate::events`]), so no listener is ever entered.
+//! Code outside the bindings whose effect is known runs as a stand-in ([`StandIn`]): functions that only return,
+//! the runner-only CRT allocator, the CRT sine and cosine and vector iterators and `QueryPerformanceCounter`. No
+//! signal's connection list is walked: the emits are typed events ([`crate::events`]), so no connection's `Invoke`
+//! and no listener is ever entered.
 //!
 //! The stack is the image's, in `Mem`: a call with `sp == 0` runs its callee from `(esp - 0x1000) & !0xf` below the
 //! running binding's entry, as the bridge does, with the return address `CALL_RET` and the arguments written there.
@@ -679,10 +679,8 @@ impl Runner {
     /// ([`NOT_DIRECT`]).
     #[inline(always)]
     fn call_plain(&self, sp: u32, addr: u32, ecx: u32, args: &[u32], write: bool) -> Option<Called> {
-        match self.slot_of(crate::ngp::file_at(self.ngp_base, addr)) {
-            Some(slot) => self.run_plain(slot, addr, self.call_regs(sp, ecx), args, write),
-            None => self.invoke_plain(addr, self.call_regs(sp, ecx), args, write),
-        }
+        let slot = self.slot_of(crate::ngp::file_at(self.ngp_base, addr))?;
+        self.run_plain(slot, addr, self.call_regs(sp, ecx), args, write)
     }
 
     /// [`Host::call_in_place`]: [`Runner::run_bound`] as [`Host::call_at`] enters it, but the call's words.
@@ -726,24 +724,6 @@ impl Runner {
             self.entered.set(self.entered.get() + 1);
         }
         Some(Called { eax: r.eax, st0: r.st0.unwrap_or(f64::NAN) })
-    }
-
-    /// [`Runner::call_plain`] of an address with no binding: an `Invoke` trampoline's method runs as a plain call, entered
-    /// as the stand-in enters it ([`Runner::stand_in`]); the other stand-ins go through the host.
-    #[inline(never)]
-    fn invoke_plain(&self, addr: u32, mut regs: Regs, args: &[u32], write: bool) -> Option<Called> {
-        let known = *self.stand_ins.borrow_mut().entry(addr).or_insert_with(|| stand_in(&self.raw, addr));
-        let Some(StandIn::Invoke { method, owner_offset }) = known else {
-            return None;
-        };
-        let conn = regs.ecx;
-        let owner_offset = owner_offset.map_or(0, |at| self.raw.u32(conn + at));
-        let target = self.raw.u32(conn + method);
-        let slot = self.slot_of(crate::ngp::file_at(self.ngp_base, target))?;
-        regs.ecx = self.raw.u32(conn + 0x10).wrapping_add(owner_offset);
-        regs.eax = conn;
-        self.entered.set(self.entered.get() + 1);
-        self.run_plain(slot, target, regs, args, write)
     }
 
     /// [`Runner::enter`] of an address with no binding: its original's binding, or a stand-in.
@@ -795,13 +775,6 @@ impl Runner {
         // The code and the import slot a stand-in is known by do not change while the image runs.
         let known = *self.stand_ins.borrow_mut().entry(addr).or_insert_with(|| stand_in(&self.raw, addr));
         let r = match known? {
-            StandIn::Invoke { method, owner_offset } => {
-                let conn = regs.ecx;
-                let owner_offset = owner_offset.map_or(0, |at| self.raw.u32(conn + at));
-                let owner = self.raw.u32(conn + 0x10).wrapping_add(owner_offset);
-                let r = Regs { ecx: owner, eax: conn, ..*regs };
-                self.enter(self.raw.u32(conn + method), r)
-            }
             StandIn::Ret(pop) => Return::void(regs.eax, pop),
             StandIn::Sin => Return::float_with_eax(regs.eax, trig::x87_sin(angle), 0),
             StandIn::Cos => Return::float_with_eax(regs.eax, trig::x87_cos(angle), 0),
