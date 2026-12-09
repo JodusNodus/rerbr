@@ -387,7 +387,7 @@ impl layout::StepCalls for Step<'_> {
         self.mem.set_f32(b, w.x);
         self.mem.set_f32(b + 4, w.y);
         self.mem.set_f32(b + 8, w.z);
-        Vec4 { x: w.x, y: w.y, z: w.z, w: 0.0 }
+        Vec4 { x: w.x, y: w.y, z: w.z, w: f32::from_bits(crate::step::RESIDUE) }
     }
 
     // The car's members, on the held car and drive.

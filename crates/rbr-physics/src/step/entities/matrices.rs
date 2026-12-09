@@ -191,7 +191,7 @@ impl Frames for HeldFrames<'_> {
         self.mem.load_node(at)
     }
 
-    fn passage(&mut self, at: u32, hook: Hook, _rows: u32, _count: u32) -> Option<Passage> {
+    fn passage(&mut self, at: u32, hook: Hook) -> Option<Passage> {
         // The hook's call, its gate's and its owner slot's as a walk in place enters them ([`PairWalk::hook`], the
         // frame hooks' bindings): none of their words is written here. `Passage::Points` (`CCarBody`'s scatter) is
         // a call of the walk in place too, but no reader reads its words (the tyre noise payload's `+0x46c` is
