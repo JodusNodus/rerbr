@@ -1,4 +1,4 @@
-# Car model (ours, design; step 1 built on `physics/car-model-roundtrip`)
+# Car model (ours, design; step 1 built on `physics/car-model-roundtrip`, step 2 on `physics/car-model-input`)
 
 One description of a car that every physics model can run from: NGP's (through an adapter that writes its pack), ReRBR's
 own experimental models, an AC-style model, and models we have not written yet. It describes the car as built, not any
@@ -144,4 +144,54 @@ Results: all 42 RSF packs round trip (`cargo test -p rbr-ngp-car`, `RBR_RSF`), 0
 (`scripts/ngp-car-drive-check.sh`, RSF 504, 6000 steps, flat out, trace and autopilot output compared with `cmp`): Fiesta
 Rally2, Fiesta WRC 2019 (type 7, 4-way dampers), Fiesta RS WRC 2014 (4-way), Lancia Delta HF 4WD (type 7), Porsche 911 SC
 3.0 Grp4 (RWD), Renault Twingo R1 (FWD), Peugeot 208 R2 (FWD): the original and the round-tripped pack are bit-identical.
-Not verified: drives on gravel or snow, other stages, packs of the added-cars folder beyond those seven.
+Not verified (step 1): drives on gravel or snow, other stages, packs of the added-cars folder beyond those seven; step 2 below covers gravel and tarmac.
+
+## State (step 2: the physics takes the spec as its input; three groups join the core)
+
+**Entry point.** `rbr-standalone --car-spec FILE.json --car-model PATH` (also with `--rsf-car KEY`, where the spec replaces that
+car's pack and the model stays RSF's; `--live` and `--autopilot` alike, one binary): `car_spec.rs` reads the v2 spec,
+refuses one without an `ngp` namespace ("the faithful physics needs it"), writes `rbr_ngp_car::export` to a temporary
+folder (`Pack` is a path, not bytes; removed on drop) and the car init runs unchanged on it. Not accepted by the viewer, the
+sound crate or the launcher yet (they forward `car_pack::Flags`). `ngp-car import PACK OUT.json` existed already.
+Proof: `scripts/ngp-car-spec-drive-check.sh` (`--rsf-car PACK` against `--rsf-car PACK --car-spec` of its import; 6000 steps
+flat out, autopilot output and speed trace `cmp`): Fiesta Rally2 (ngp7), Fiesta WRC 2019, Lancia Delta HF 4WD (type 7),
+Porsche 911 SC Grp4 (RWD), Twingo R1 (FWD), 208 R2, GR Yaris Rally2, Lada VFTS, on stage 504, 568 (tarmac) and 345 (gravel):
+bit-identical (results in the last paragraph).
+
+**Launcher, later.** A launcher car is `--car-pack DIR --car-model PATH [--car-bank] [--car-key]` from `cars.ini` and
+`rsfdata/cars`. To give it as a spec: the launcher's car record gets an optional `spec` path (a `.json` beside or instead of
+the pack folder); `car_pack::Flags` gets `--car-spec` and its `check`/`resolve`/`argv` treat a spec as the pack (`Flags::pack`
+becomes a `Pack::Spec`), the viewer and `rbr-sound` forward it like `--car-pack`; the pack's other files used outside the
+physics (`repair.ini`, the car's text file, the tyre brand) would need to live in the spec's namespace or beside it.
+Nothing of this is built.
+
+**The three groups** (`rbr_car_spec::parts`; owned = a hole in the namespace text, written back from the core, same `f32`;
+derived = recomputed on import, ignored on export, `Source::Derived` in the provenance):
+
+| Group | Owned (core field <- NGP key) | Derived views | Stays in the namespace (why) |
+| --- | --- | --- | --- |
+| Suspension geometry, per corner (`suspension[w]`, kind `strut`) | `lower_arm_pivot`, `lower_arm_axis`, `lower_arm_length`, `rack_end` <- `vecJointMount_VF`, `vecJointAxis_VF`, `WishboneLength`, `vecSteeringMount_VF` (surface and options files); `rack_axis` <- `vecSteeringAxis_VF`; `top_mounts` <- `vecTopMount00-07`; `tie_rod_length`, `top_mount_choice`, `platform_height`, `axle_inclination` (layered, the default setups') <- `SteeringRodLength`, `TopMountSlot`, `StrutPlatformHeight`, `WheelAxisInclination`. Positions NGP frame -> ISO, exact | `at_rest`: wheel centre, contact point, spin axis, strut axis, camber, toe, from the physics' own pose functions (`wheel::refresh::{strut_geometry, linkage, hub_frame, place_hub}`, `inclined_axle`, `rest_travel`, 53-bit) at the rest travel (`0.67 droop + 0.33 bump` stop positions), steering centred, no damage, default tarmac setup | `StrutDimX/Z`, `vecStrutRodMount_SF`, `vecStrutHubPoint_SF`, `vecStrutHubAxis_SF`, `WishboneSign`, `SteeringSign` (the strut fit in its own frame: what they mean as a car is the derived pose, not a field); `InnerBump/OuterBumpRubberPos`, `HubOffset_NGP` (read by the view); `vecPosOffset_NGP` (the drive axle's joint offset, the driveshaft only); top-mount deformation keys (damage) |
+| Driveline (`driveline.diffs.{centre,front,rear}`, `rear_torque_split`, shift times) | per diff `preload_torque` <- `*DiffMaxTorque`, `lock_power` <- `*DiffThrottle_00`, `lock_coast` <- `*DiffBrake_00` (the first knot of the control unit's maps, which NGP's lock reads; layered); `gear_engage_time`, `gear_disengage_time`, `shift_latency` <- `GearActuatorEngageTime_NGP`, `GearActuatorDisengageTime_NGP`, `ShiftLatency_NGP` | `diffs.*.kind` (open, locked, torque_biasing, viscous, mapped) from the nibbles of `Features_NGP` (types 2, 3, 4, 5, 1; the mapping is in `rbr-ngp-car` only); `rear_torque_split` = `TorqueSplit_NGP`/100 only for drivetrain type 7 (NGP uses 0.5 for the others, whatever the key says); `layout`, gear and final ratios as before | `Features_NGP` (a packed word: drivetrain, diff types and feature bits), the speed maps, the other 10 knots of the lock maps, the gear list; no clutch capacity or clutch inertia exists in the packs (`MaxTorque_NGP` is the engine's peak, already the torque curve's scale), so the clutch is these three times only |
+| Setup parameters (`setup`, by the field they adjust) | `min`, `max`, `step` per parameter, layered by surface, from every `<name>Min/Max/Step` of the options files; unit converted (the lock-percent ranges /100; the rest is SI already); `Pct` ranges are the power lock's range, which the coast lock shares | the value a parameter starts at is the named field's own (the car is its default setup): no copy | 74 parameters (Lancia Delta; 39 name a core field and 35 not) (`corners.LF.spring_rate`, `axles.front.anti_roll_bar`, `brakes.max_pressure.front`, `steering.road_wheel_lock_rad`, `suspension.LF.platform_height`, `driveline.diffs.rear.preload_torque`, ...); the others are named `ngp:<group>.<name>` (spring length, helper springs, tyre pressure, gear torque ranges, final drive and drop gear ranges, map speed ranges, handbrake release): their field is not in the core yet |
+
+Frame: the same as `cg`: ISO axes at the pack's body origin (the rear axle's x; the ground is about 0.2 m below it, the contact
+point's z), not the ground-origin frame the first note said. `at_rest` is the pose the physics builds at init, not the
+loaded static ride height. Camber is positive with the top out, toe positive toed in: the Fiesta Rally2 gives front +0.3 and
+rear -0.9 degrees; the front looks high (the setup inclination offsets a negative camber the strut's lean gives, -3.6 degrees
+without it); not compared with a live wheel's pose.
+
+**Coverage** (`ngp-car coverage`, 42 RSF packs, keys with values; both rows by the same classifier, which no longer counts the
+whole surface file as `engine` because of `PhysicsEngine`):
+
+| | core keys | namespace keys | core % per car | derived views |
+| --- | --- | --- | --- | --- |
+| step 1 | 6829 | 102887 | 5.8-6.9 | 5 |
+| step 2 | 44317 | 65399 | 38-41 | 11 per car (466 in all) |
+
+By file after (core / namespace): common 2401 / 9683, `r_` 32308 / 13085, setups 6468 / 25869, surface 3140 / 16762. The jump is
+the setup ranges (about 28000 keys: 74 parameters x min/max/step x 3 surfaces x 42 cars) and the wheel options. Per-surface
+overrides held by the core: 1672 -> 2438.
+
+**Results.** `cargo test -p rbr-ngp-car` (`RBR_RSF`): all 42 packs round trip, 0 slots refused; every wheel has a rest pose, a
+diff kind and the setup ranges. Token-identical files, 84 of 504 byte-identical (was 194: the new number texts `+0.300` ->
+`0.3`). Drives: see the table in the run log below.

@@ -15,7 +15,7 @@ while empty and blocks Start when missing or unsupported). No plugin instruction
 `.text` and applies no executable patches. Named callees select the NGP bindings, typed boot settings
 (`ngp::layout::runtime::Runtime`) the collision copies, damage gate and head-gasket coefficients
 (`rbr-step/src/ngp/`). drive2 attempt 5 is physics PASS 84084/84084 with the DLL inputs and without code bytes.
-Cars: NGP's `physics.rbz` (`--ngp-physics`) and community packs (`--rsf-car`, `rbr_formats::rsf`).
+Cars: NGP's `physics.rbz` (`--ngp-physics`) and community packs (`--rsf-car`, `rbr_formats::rsf`); a v2 car spec with an `ngp` namespace (`--car-spec FILE`, `notes/car-model.md`) is written as a pack in a temporary folder and loaded as one.
 
 ReRBR steps NGP physics only (user decision): `rbr-standalone --boot` needs `--ngp-physics` and refuses a 1.02
 snapshot; the launcher and the viewer's `--live` go through it. The exactness proof is `harness/rsf_compare.py
