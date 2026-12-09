@@ -4,6 +4,9 @@
 pub mod acd;
 pub mod car;
 pub mod convert;
+pub mod corpus;
 pub mod lsp_patch;
 pub mod source;
+pub mod synth;
 pub mod text;
+pub mod tree;

@@ -92,6 +92,8 @@ pub struct AcCar {
     /// The drag area (m²): each wing's `CD_GAIN × CD(0°) × chord × span`, summed.
     pub drag_area: f64,
     pub brake_torque: f64,
+    /// The handbrake's torque on the rear axle (N·m).
+    pub handbrake_torque: f64,
     pub brake_front_share: f64,
     pub tyre_front: Tyre,
     pub tyre_rear: Tyre,
@@ -231,6 +233,7 @@ impl AcCar {
             diffs,
             awd_front_share: drv.f64("AWD", "FRONT_SHARE"),
             drag_area: drag_area(data),
+            handbrake_torque: brk.f64("DATA", "HANDBRAKE_TORQUE").unwrap_or(0.0),
             brake_torque: need(brk.f64("DATA", "MAX_TORQUE"), "brakes MAX_TORQUE")?,
             brake_front_share: need(brk.f64("DATA", "FRONT_SHARE"), "brakes FRONT_SHARE")?,
             tyre_front: tyre(&tyr, "FRONT")?,

@@ -12,7 +12,7 @@ fn run() -> Result<(), String> {
         [c, d, ..] => (c.as_str(), Path::new(d)),
         _ => {
             return Err(
-                "usage: rbr-ac-cars inspect|acd-check|convert CAR_DIR [--folder] [--donor PACK --out DIR]".into()
+                "usage: rbr-ac-cars inspect|acd-check|convert CAR_DIR [--folder] --out DIR [--donor PACK | --corpus DIR... [--exclude NAME...]]".into()
             )
         }
     };
@@ -47,13 +47,46 @@ fn run() -> Result<(), String> {
             );
             Ok(())
         }
+        "baseline" => {
+            // The synthesized baseline alone, before the AC car's values are written over it.
+            let out =
+                args.windows(2).find(|w| w[0] == "--out").map(|w| w[1].clone()).ok_or("baseline needs --out DIR")?;
+            let car = AcCar::read(&name, &CarData::open(dir, prefer)?)?;
+            let dirs =
+                rbr_ac_cars::corpus::default_dirs(std::env::var_os("RBR_RSF").map(std::path::PathBuf::from).as_deref());
+            let (peers, _) = rbr_ac_cars::corpus::load(&dirs);
+            for (file, bytes) in rbr_ac_cars::synth::baseline(&peers, &car)? {
+                let path = Path::new(&out).join(file);
+                std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
+                std::fs::write(path, bytes).map_err(|e| e.to_string())?;
+            }
+            Ok(())
+        }
         "convert" => {
             let flag = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1));
-            let donor = flag("--donor").ok_or("convert needs --donor PACK_DIR")?;
             let out = flag("--out").ok_or("convert needs --out DIR")?;
             let data = CarData::open(dir, prefer)?;
             let car = AcCar::read(&name, &data)?;
-            let report = rbr_ac_cars::convert::convert(&car, Path::new(donor), Path::new(out))?;
+            let report = match flag("--donor") {
+                Some(donor) => rbr_ac_cars::convert::convert(&car, Path::new(donor), Path::new(out))?,
+                None => {
+                    // No donor: the installed NGP cars are the population (`--corpus DIR`, repeatable; default
+                    // `$RBR_RSF/rsfdata/cars`), minus any whose name contains an `--exclude` (a leave-one-out test).
+                    let mut dirs: Vec<std::path::PathBuf> =
+                        args.windows(2).filter(|w| w[0] == "--corpus").map(|w| w[1].clone().into()).collect();
+                    if dirs.is_empty() {
+                        dirs = rbr_ac_cars::corpus::default_dirs(
+                            std::env::var_os("RBR_RSF").map(std::path::PathBuf::from).as_deref(),
+                        );
+                    }
+                    let (mut peers, skipped) = rbr_ac_cars::corpus::load(&dirs);
+                    for w in args.windows(2).filter(|w| w[0] == "--exclude") {
+                        peers.retain(|p| !p.name.to_lowercase().contains(&w[1].to_lowercase()));
+                    }
+                    println!("corpus: {} NGP cars ({} packs skipped)", peers.len(), skipped.len());
+                    rbr_ac_cars::convert::convert_synth(&car, &peers, Path::new(out))?
+                }
+            };
             for (file, what, old, new) in &report.changes {
                 println!("{file:24} {what:44} {old} -> {new}");
             }

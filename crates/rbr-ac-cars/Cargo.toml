@@ -5,6 +5,9 @@ edition = "2021"
 description = "Assetto Corsa cars as NGP physics packs (proof of concept): the data reader and the converter"
 license = "GPL-3.0-or-later"
 
+[dependencies]
+rbr-formats = { path = "../rbr-formats" }
+
 [lib]
 name = "rbr_ac_cars"
 path = "src/lib.rs"

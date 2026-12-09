@@ -95,6 +95,15 @@ impl Pack {
         Ok(Lsp::new(String::from_utf8_lossy(b).into_owned()))
     }
 
+    fn write(&self, out: &Path) -> Result<(), String> {
+        for (name, bytes) in &self.files {
+            let path = out.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| format!("{}: {e}", path.display()))?;
+            std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+        }
+        Ok(())
+    }
+
     /// Reads `file`, applies `edit`, stores it back.
     fn edit(&mut self, file: &str, edit: impl FnOnce(&mut Edit) -> Result<(), String>) -> Result<(), String> {
         let mut e = Edit { lsp: self.lsp(file)?, file: file.to_owned(), changes: Vec::new() };
@@ -155,6 +164,46 @@ fn nibble(features: f64) -> u32 {
 /// Converts `car` onto a copy of the donor pack at `donor`, written to `out`.
 pub fn convert(car: &AcCar, donor: &Path, out: &Path) -> Result<Report, String> {
     let mut pack = Pack::read(donor)?;
+    apply(car, &mut pack)?;
+    pack.write(out)?;
+    Ok(pack.report)
+}
+
+/// Converts `car` onto a baseline made from the installed NGP cars nearest it (`synth`): no donor.
+pub fn convert_synth(car: &AcCar, corpus: &[crate::corpus::Peer], out: &Path) -> Result<Report, String> {
+    let peers = crate::synth::nearest(corpus, car, crate::synth::NEAREST)?;
+    let mut pack = Pack { files: crate::synth::baseline(corpus, car)?, report: Report::default() };
+    pack.report.notes.push(format!(
+        "baseline from the median of: {}",
+        peers.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ")
+    ));
+    apply(car, &mut pack)?;
+    pack.write(out)?;
+    Ok(pack.report)
+}
+
+/// FNV-1a of the folder name: the pack's `CarId` (the original anti-tamper check against it is not ported).
+fn car_id(name: &str) -> u32 {
+    name.bytes().fold(0x811c_9dc5u32, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193)) & 0x7fff_ffff
+}
+
+/// The pedal pressure (Pa) at which a brake makes `torque` N·m: NGP's brake torque is `mu x pressure x piston area x
+/// effective radius` (`engine_driveline::brake::brake_step`), `mu` the pad's friction at its working temperature
+/// (`MidBrakeTempCOF_NGP`), the area and radius those of the front (LF) or rear (LB) wheel in `<surface>.lsp`, else
+/// `common.lsp`.
+fn brake_pressure(pack: &Pack, surface: &str, front: bool, torque: f64) -> Result<f64, String> {
+    let wheel = if front { "LF" } else { "LR" };
+    let read = |file: &str, key: &str| -> Option<f64> {
+        pack.lsp(file).ok()?.get(&["CAR_ROOT", "Drive"], key).ok()?.split_whitespace().next()?.parse().ok()
+    };
+    let get = |key: String| {
+        read(&format!("{surface}.lsp"), &key).or_else(|| read("common.lsp", &key)).ok_or_else(|| format!("no {key}"))
+    };
+    let mu = read("common.lsp", "MidBrakeTempCOF_NGP").ok_or("no MidBrakeTempCOF_NGP")?;
+    Ok(torque / (mu * get(format!("BrakePistonArea_{wheel}_NGP"))? * get(format!("BrakeRadiusEff_{wheel}_NGP"))?))
+}
+
+fn apply(car: &AcCar, pack: &mut Pack) -> Result<(), String> {
     let gears = car.gears.len();
     let (rpm, shape, peak) = torque_table(car);
     let steer_turns = car.steer_lock_deg / 360.0;
@@ -173,12 +222,15 @@ pub fn convert(car: &AcCar, donor: &Path, out: &Path) -> Result<Report, String> 
             Drive::Awd => 6..=7,
         };
         if !want.contains(&layout) {
-            return Err(format!("the donor's drive layout (Features_NGP {layout}) is not the car's ({:?})", car.drive));
+            return Err(format!(
+                "the baseline's drive layout (Features_NGP {layout}) is not the car's ({:?})",
+                car.drive
+            ));
         }
         let donor_gears = e.get_f64(&["DriveOptions"], "Gears")? as usize;
         if donor_gears != gears + 2 {
             return Err(format!(
-                "the donor has {donor_gears} gear slots (reverse, neutral and {} gears), the car {gears} gears",
+                "the baseline has {donor_gears} gear slots (reverse, neutral and {} gears), the car {gears} gears",
                 donor_gears - 2
             ));
         }
@@ -194,7 +246,7 @@ pub fn convert(car: &AcCar, donor: &Path, out: &Path) -> Result<Report, String> 
     })?;
     let dy = -(car.wheelbase - donor_wheelbase);
     pack.report.notes.push(format!(
-        "wheelbase {:.3} m (donor {:.3}): the front axle moves {dy:+.3} m in y",
+        "wheelbase {:.3} m (baseline {:.3}): the front axle moves {dy:+.3} m in y",
         car.wheelbase, donor_wheelbase
     ));
     let torque_scale = {
@@ -206,9 +258,18 @@ pub fn convert(car: &AcCar, donor: &Path, out: &Path) -> Result<Report, String> 
         max.and_then(|m| m.parse::<f64>().ok()).zip(Some(top)).filter(|(_, t)| *t > 0.0).map_or(1.0, |(m, t)| m / t)
     };
     pack.report.notes.push(format!(
-        "peak torque {peak:.0} N·m at the crank, scaled by the donor's MaxTorque/table ratio {torque_scale:.3}"
+        "peak torque {peak:.0} N·m at the crank, scaled by the baseline's MaxTorque/table ratio {torque_scale:.3}"
     ));
     let drag = car.drag_area;
+    // Per wheel: AC's `MAX_TORQUE` is the car's, `FRONT_SHARE` the front axle's part of it; the handbrake torque is the
+    // rear axle's.
+    let (front_t, rear_t) =
+        (car.brake_torque * car.brake_front_share / 2.0, car.brake_torque * (1.0 - car.brake_front_share) / 2.0);
+    let handbrake_pressure = if car.handbrake_torque > 0.0 {
+        Some(brake_pressure(pack, "tarmac", false, car.handbrake_torque / 2.0)?)
+    } else {
+        None
+    };
 
     pack.edit("common.lsp", |e| {
         e.set(&["CAR_BODY"], "vecCenterOfGravity", &{
@@ -239,14 +300,21 @@ pub fn convert(car: &AcCar, donor: &Path, out: &Path) -> Result<Report, String> 
             }
         }
         e.num(&["CAR_ROOT", "Drive"], "EngineInertia", car.engine_inertia)?;
+        if let Some(p) = handbrake_pressure {
+            e.num(&["CAR_ROOT", "Drive"], "MaxHandbrakePressure", p.round())?;
+        }
         Ok(())
     })?;
 
     for s in SURFACES {
+        let (pf, pr) = (brake_pressure(pack, s, true, front_t)?, brake_pressure(pack, s, false, rear_t)?);
         pack.edit(&format!("{s}.lsp"), |e| {
             if e.lsp.has_block(&["CAR_BODY"]) {
                 let [x, _, z] = e.vec3(&["CAR_BODY"], "vecCenterOfGravity")?;
                 e.set(&["CAR_BODY"], "vecCenterOfGravity", &format!("{} {} {}", n(x), n(cg_y), n(z)))?;
+            }
+            if e.lsp.get(&["CAR_ROOT"], "CarId").is_ok() {
+                e.set(&["CAR_ROOT"], "CarId", &car_id(&car.name).to_string())?;
             }
             for (wheel, _, _, front) in WHEELS {
                 let ax = if front { &car.front } else { &car.rear };
@@ -278,6 +346,11 @@ pub fn convert(car: &AcCar, donor: &Path, out: &Path) -> Result<Report, String> 
                 let t = if rpm <= car.limiter { car.wot_torque(rpm) } else { 0.0 };
                 e.num(&["CarOptions"], &format!("Tq{:02}", k * 5), t.round())?;
             }
+            // The pedal pressure's slider reaches 20 % over what the AC car's brakes need.
+            for (key, need) in [("Front", pf), ("Rear", pr)] {
+                let max = e.get_f64(&["DriveOptions"], &format!("{key}BrakePressureMax"))?;
+                e.num(&["DriveOptions"], &format!("{key}BrakePressureMax"), max.max(need * 1.2).round())?;
+            }
             e.num(&["EngineOptions"], "MaxTorque_NGP", (peak * torque_scale).round())?;
             e.num(&["EngineOptions"], "IdleRPM_NGP", car.idle)?;
             for (i, ratio) in std::iter::once(car.reverse).chain(car.gears.iter().copied()).enumerate() {
@@ -303,6 +376,40 @@ pub fn convert(car: &AcCar, donor: &Path, out: &Path) -> Result<Report, String> 
 
         pack.edit(&format!("setups/d_{s}.lsp"), |e| {
             e.num(&["Car"], "MaxSteeringLock", steer_turns)?;
+            // Differentials: an axle's lock under power and coast is `<Axle>DiffThrottle_00` and `Brake_00` (the other
+            // knots are 0); the centre diff is an 11-knot map in the throttle and in the brake, which keeps its shape
+            // and takes AC's lock as its top. Unverified against handling.
+            let lock = |label: &str| car.diffs.iter().find(|(l, _)| l == label).map(|(_, d)| d);
+            let (front, rear, centre) = match car.drive {
+                Drive::Fwd => (lock("axle"), None, None),
+                Drive::Rwd => (None, lock("axle"), None),
+                Drive::Awd => (lock("front"), lock("rear"), lock("centre")),
+            };
+            for (axle, d) in [("Front", front), ("Rear", rear)] {
+                if let Some(d) = d {
+                    e.num(&["VehicleControlUnit"], &format!("{axle}DiffThrottle_00"), d.power)?;
+                    e.num(&["VehicleControlUnit"], &format!("{axle}DiffBrake_00"), d.coast)?;
+                }
+            }
+            if let Some(d) = centre {
+                for (prefix, lock) in [("CenterDiffThrottle", d.power), ("CenterDiffBrake", d.coast)] {
+                    let top = (0..=10)
+                        .filter_map(|k| e.get_f64(&["VehicleControlUnit"], &format!("{prefix}_{k:02}")).ok())
+                        .fold(0.0, f64::max);
+                    if top > 0.0 {
+                        for k in 0..=10 {
+                            let v = e.get_f64(&["VehicleControlUnit"], &format!("{prefix}_{k:02}"))?;
+                            e.num(
+                                &["VehicleControlUnit"],
+                                &format!("{prefix}_{k:02}"),
+                                (v / top * lock).clamp(0.0, 1.0),
+                            )?;
+                        }
+                    }
+                }
+            }
+            e.num(&["Drive"], "MaxBrakePressureFront", pf.round())?;
+            e.num(&["Drive"], "MaxBrakePressureRear", pr.round())?;
             for (_, setup, damper, front) in WHEELS {
                 let ax = if front { &car.front } else { &car.rear };
                 e.num(&[setup], "WheelAxisInclination", ax.static_camber_deg.to_radians())?;
@@ -314,18 +421,13 @@ pub fn convert(car: &AcCar, donor: &Path, out: &Path) -> Result<Report, String> 
         })?;
     }
 
-    pack.report.notes.push("kept from the donor: thermal and wear data, brake pressures and discs, differentials, roll bars, hinge geometry (pivots, struts, steering), bump stops, downforce, tyre grip, lights, body parts".into());
+    pack.report.notes.push("kept from the donor or baseline: thermal and wear data, brake pressures and discs, differentials, roll bars, hinge geometry (pivots, struts, steering), bump stops, downforce, tyre grip, lights, body parts".into());
     if car.turbo.is_some() {
         pack.report.notes.push(
             "turbo: the torque table carries AC's boost approximation; NGP's own turbo keys are the donor's".into(),
         );
     }
-    for (name, bytes) in &pack.files {
-        let path = out.join(name);
-        std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| format!("{}: {e}", path.display()))?;
-        std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
-    }
-    Ok(pack.report)
+    Ok(())
 }
 
 #[cfg(test)]

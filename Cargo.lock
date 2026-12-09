@@ -2372,6 +2372,9 @@ dependencies = [
 [[package]]
 name = "rbr-ac-cars"
 version = "0.1.0"
+dependencies = [
+ "rbr-formats",
+]
 
 [[package]]
 name = "rbr-ac-tracks"

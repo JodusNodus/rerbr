@@ -38,6 +38,31 @@ grip, lights, body parts.
   solved as final drive over slot 9. Written the wrong way round it gave 0 km/h (engine on the limiter).
 - NGP's `Tq00..Tq95` in `r_*.lsp` are N·m at 0, 500 ... 9500 rpm.
 
+## Without a donor (`convert CAR --out DIR`, `synth`, `corpus`, `tree`)
+
+The baseline is made from the NGP cars installed (`--corpus DIR`, default `$RBR_RSF/rsfdata/cars`; 42 packs read here),
+nothing stored: the peers are the installed cars with the AC car's drive layout and gear count nearest in log mass and
+log power (up to 7). A key a majority of them hold is written with the median of their values (text and ragged tables
+from the nearest); the wheel geometry keys, with the setups' `TopMountSlot`, `SteeringRodLength`,
+`StrutPlatformHeight`, `WheelAxisInclination`, `SpringLength`, come whole from the nearest car, because positions mixed
+from different cars are not a suspension. The AC values are then written over it as in the donor conversion. `--exclude
+NAME` drops a car from the population (leave-one-out).
+
+- Corpus facts: 42 NGP packs, about 1000 keys; of the keys a majority hold, 157/285 (`common`), 84/163 (surface file),
+  77/201 (`r_`), 138/227 (`setups`) are identical in every pack.
+- Sibling blocks repeat identifiers (four `Wheel` wrappers): the merge keys them by identifier and occurrence.
+- Setup wheel keys belong with the wheel blocks: with the geometry from one car and the setup lengths from the median of
+  others the R2 reached 34 m/s instead of 40 (bisect: `common`, `r_` swapped in were harmless; `tarmac.lsp` and `setups/`
+  each cost it).
+- `LightSystem` (18 of 42 packs, all `1`) is written if any peer has it. The original's anti-tamper check against
+  `CarId` is not ported here (`notes/ngp.md`), so `CarId` is a hash of the AC folder's name.
+- Brakes: wheel torque is `mu x pressure x piston area x effective radius` (`engine_driveline::brake`), `mu` the pad's
+  `MidBrakeTempCOF_NGP`; the setup's `MaxBrakePressureFront/Rear` and `MaxHandbrakePressure` are solved from AC's
+  `MAX_TORQUE x FRONT_SHARE / 2` per front wheel (rear: the rest), `HANDBRAKE_TORQUE / 2`, with the baseline's areas and
+  radii. Brake-from-100 km/h, R2: NGP's own 0.99 g (tyre limited), the AC mod's torque 0.63 g (its own figure gives 0.71 g).
+- Differentials: an axle's `<Axle>DiffThrottle_00` and `Brake_00` (setup `VehicleControlUnit`) take AC's power and coast
+  lock; the centre diff's 11-knot maps keep their shape with AC's lock as the top. Not checked against handling.
+
 ## Runs (headless autopilot, `--rsf-stage 504 --flat-out`, release build of main, 2026-12-09)
 
 | Car | 0-70 km/h | 0-100 km/h | Peak |
@@ -46,6 +71,8 @@ grip, lights, body parts.
 | AC R2 Fiesta 2020 on that donor | 12.14 s | 15.36 s | 40.0 m/s |
 | NGP Focus WRC 2006 (donor) | 9.51 s | 11.42 s | 45.4 m/s |
 | AC Yaris WRC on that donor | 11.08 s | 12.75 s | 45.4 m/s |
+| AC R2, no donor, NGP R2 left out of the population | 12.82 s | 17.78 s | 33.9 m/s |
+| AC Yaris WRC, no donor | 13.39 s | 15.52 s | 39.3 m/s |
 
 (Times include the start wait; the path, not the car, limits the peak.) The R2 pair is the same real car, so it checks
 the pipeline, not the geometry: the hinge geometry is the donor's. No oracle exists for the Yaris.
@@ -58,5 +85,7 @@ the pipeline, not the geometry: the hinge geometry is the donor's. No oracle exi
   two R2s before writing it. A DWB rear (the R2 mod's has identical top and bottom points) needs an equivalent strut.
 - Differentials (AC power/coast/preload against NGP's 11-point maps), brakes (torque against pressure and piston area),
   roll bars (different units), downforce (`CL`), turbo keys.
-- The donor is chosen by hand (`--donor`).
+- The donor-free packs are 15 % down on top speed from the nearest car's geometry; the generated geometry is the
+  acceptance test (R2 within about 3 % of the NGP R2's 40.4 m/s and 15.70 s to 100 km/h).
+- Gear counts: a car needs peers with its drive layout and gear count (`nearest` names what exists).
 - Visuals: a KN5 car loader; the cars are 1 to 1.5 GB with four LODs and PBR materials.
