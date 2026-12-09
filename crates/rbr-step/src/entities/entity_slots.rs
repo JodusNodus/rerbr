@@ -12,23 +12,7 @@ use rbr_physics::mem::Mem;
 
 use crate::entities::Op;
 use crate::rigid_body::with_solids;
-use crate::{aligned_frame, Ctx, Decline, Host, Regs, Return};
-
-fn entity_echo(_ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(rbr_physics::entities::frame::entity_result(r.ecx, r.stack[0], r.stack[1]), 8))
-}
-
-pub(super) fn entity_vf9c_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    entity_echo(ctx, r)
-}
-
-pub(super) fn entity_vfa0_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    entity_echo(ctx, r)
-}
-
-pub(super) fn entity_vfb0_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    entity_echo(ctx, r)
-}
+use crate::{aligned_frame, Host};
 
 /// The parent's test `CEntity::E43_ExclF80` makes first, directly on the image.
 struct ParentCalls<'a> {
@@ -47,11 +31,6 @@ pub(crate) fn exclusion_test_at(host: &dyn Host, mem: &mut Mem, this: u32, other
     host.ran_direct();
     let mut calls = ParentCalls { mem: mem.clone(), host };
     exclusion_test(&mut calls, &layout::load_excluder(mem, this), &layout::load_excluder(mem, other))
-}
-
-/// thiscall: `E43PairWalk::MFc10`, the old frame (eax).
-pub(super) fn old_frame_of_run(_ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(layout::old_frame_of(r.ecx), 0))
 }
 
 /// The host calls of `CDummyObject::VfCC`, holding its frame (`frame`, its base): the origins fetched into `+0x1c`
@@ -220,9 +199,4 @@ pub(super) fn limit_update(host: &dyn Host, mem: &mut Mem, this: u32) {
 /// `CSolid::E43ClearAcc` (0x529e60), the two accumulators cleared.
 pub(crate) fn clear_acc(host: &dyn Host, mem: &mut Mem, this: u32) -> u32 {
     with_solids(host, mem, |s| layout::clear_solid_accumulators(s, this))
-}
-
-/// thiscall `(a, b)`, `ret 8`: `CEntity::E43VfAC` (0x51a740), returns `a`.
-pub(super) fn vf_ac(_: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(r.stack[0], 8))
 }

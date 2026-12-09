@@ -46,7 +46,7 @@ impl EdgeHitsCalls for D8CallsAt<'_> {
     }
 
     fn combine(&mut self, out: u32, src: u32, worker: u32) {
-        crate::entities::op(self.host, 0, out, Op::Combine { a: src, b: worker, twin: false });
+        crate::entities::op(self.host, 0, out, Op::Combine { a: src, b: worker });
     }
 
     fn sub_block_init(&mut self, block: u32) {
@@ -172,11 +172,11 @@ impl GridContactHost for VfD0Calls<'_> {
     }
 
     fn combine(&mut self, sp: u32, desc: u32, point: u32, transform: u32) {
-        crate::entities::op(self.host, sp, desc, Op::Combine { a: point, b: transform, twin: false });
+        crate::entities::op(self.host, sp, desc, Op::Combine { a: point, b: transform });
     }
 
     fn combine_twin(&mut self, sp: u32, desc: u32, point: u32, transform: u32) {
-        crate::entities::op(self.host, sp, desc, Op::Combine { a: point, b: transform, twin: true });
+        crate::entities::op(self.host, sp, desc, Op::Combine { a: point, b: transform });
     }
 
     fn compose(&mut self, sp: u32, transform: u32, point: u32, other: u32, out: u32) {

@@ -73,7 +73,7 @@ pub(crate) fn on_wheel_store<T>(host: &dyn Host, mem: &mut Mem, run: impl FnOnce
     run(&mut view)
 }
 
-/// `host.call_at(sp, target, ecx, args)` with wheel, car, collision, and physics_core targets dispatched directly.
+/// `host.call_at(sp, target, ecx, args)` with subsystem targets dispatched directly.
 pub(crate) fn call_wheel(host: &dyn Host, _wheel: u32, sp: u32, target: u32, ecx: u32, args: &[u32]) -> crate::Called {
     let mut mem = None;
     host.with_image(&mut |m| {
@@ -86,6 +86,7 @@ pub(crate) fn call_wheel(host: &dyn Host, _wheel: u32, sp: u32, target: u32, ecx
             .or_else(|| crate::collision::dispatch(host, &mut mem, sp, target, ecx, args))
             .or_else(|| crate::physics_core::dispatch(host, &mut mem, sp, target, ecx, args))
             .or_else(|| crate::rigid_body::dispatch(host, &mut mem, sp, target, ecx, args))
+            .or_else(|| crate::entities::dispatch_entity(host, &mut mem, sp, target, ecx, args))
         {
             return crate::Called { eax, st0: f64::NAN };
         }

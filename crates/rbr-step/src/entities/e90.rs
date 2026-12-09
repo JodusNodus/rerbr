@@ -5,7 +5,7 @@ use rbr_physics::math::vec::Vec3;
 use rbr_physics::mem::Mem;
 
 use crate::enter;
-use crate::{Ctx, Decline, Host, Regs, Return};
+use crate::Host;
 
 /// The group build's entry frame, which places the calls but `build_post`.
 struct E90BuildHost<'a> {
@@ -31,7 +31,7 @@ impl rbr_physics::entities::layout::FenceGroupCalls for E90BuildHost<'_> {
     /// `E90SegPool::Init` (0x601270).
     fn init(&mut self, pool: u32, count: u32, mem: u32) -> u32 {
         let esp = enter(self.host, self.frame - 0x2c);
-        let mut calls = E90SegPoolHost { host: self.host, frame: esp, release_sp: esp - 0x24 };
+        let mut calls = E90SegPoolHost { host: self.host, mem: self.mem.clone(), frame: esp, release_sp: esp - 0x24 };
         layout::init_segment_pool(&mut self.mem, pool, count, mem, &mut calls)
     }
 
@@ -56,16 +56,12 @@ impl rbr_physics::entities::layout::FenceGroupCalls for E90BuildHost<'_> {
 /// from `Init`, at `-0x20` from the destructor (`release_sp`).
 struct E90SegPoolHost<'a> {
     host: &'a dyn Host,
+    mem: Mem,
     frame: u32,
     release_sp: u32,
 }
 
-/// `E90Seg::E90Seg` and `E90Seg::~E90Seg`, the element functions of the segment array's iterators.
-const SEG_CTOR: u32 = 0x600ff0;
-const SEG_DTOR: u32 = 0x601030;
-/// The CRT's `eh vector constructor iterator` and `eh vector destructor iterator` (stdcall), and `operator delete`.
-const VECTOR_CTOR: u32 = 0x70c408;
-const VECTOR_DTOR: u32 = 0x70c4da;
+/// `operator delete` and the segment stride.
 const DELETE: u32 = 0x70c260;
 const SEG_SIZE: u32 = 0x78;
 
@@ -75,29 +71,28 @@ impl rbr_physics::entities::layout::SegmentPoolCalls for E90SegPoolHost<'_> {
     }
 
     fn construct_all(&mut self, segments: u32, count: u32) {
-        self.host.call_at(self.frame - 0x34, VECTOR_CTOR, 0, &[segments, SEG_SIZE, count, SEG_CTOR, SEG_DTOR]);
+        self.host.ran_direct();
+        let n = (count as i32).max(0) as u32;
+        for i in 0..n {
+            layout::construct_segment(&mut self.mem, segments.wrapping_add(i.wrapping_mul(SEG_SIZE)));
+        }
     }
 
     fn destroy_all(&mut self, segments: u32, count: u32) {
-        self.host.call_at(self.frame - 0x30, VECTOR_DTOR, 0, &[segments, SEG_SIZE, count, SEG_DTOR]);
+        self.host.ran_direct();
+        let n = (count as i32).max(0) as u32;
+        let esp = crate::enter(self.host, self.frame - 0x30);
+        for i in (0..n).rev() {
+            let seg = segments.wrapping_add(i.wrapping_mul(SEG_SIZE));
+            let mut calls =
+                E90SegPoolHost { host: self.host, mem: self.mem.clone(), frame: esp, release_sp: esp - 0x20 };
+            layout::destroy_segment(&mut self.mem, seg, &mut calls);
+        }
     }
 
     fn release(&mut self, block: u32) {
         self.host.call_at(self.release_sp, DELETE, 0, &[block]);
     }
-}
-
-/// thiscall, no args, `ret 0`: `E90Seg::E90Seg` (0x600ff0), the cleared pools. Eax is the segment.
-pub(super) fn e90_seg_ctor_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let eax = layout::construct_segment(&mut ctx.mem, r.ecx);
-    Ok(Return::void(eax, 0))
-}
-
-/// thiscall, no args, `ret 0`: `E90Seg::~E90Seg` (0x601030), the pools emptied and their owned storage deleted.
-pub(super) fn e90_seg_dtor_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = E90SegPoolHost { host: ctx.host, frame: r.esp, release_sp: r.esp - 0x20 };
-    layout::destroy_segment(&mut ctx.mem, r.ecx, &mut calls);
-    Ok(Return::void(0, 0))
 }
 
 impl E90SegmentHost<'_> {

@@ -13,9 +13,9 @@ use rbr_physics::entities::tree::{
 use rbr_physics::entities::walk::{self, Node, Walk as PairOps, Walker};
 use rbr_physics::mem::Mem;
 
-use super::frame::{frame_hook_at, FrameOwner};
+use super::frame::{frame_hook_at, old_frame_hook_at, FrameOwner};
 use crate::rigid_body::held_entities;
-use crate::{Ctx, Decline, Host, Regs, Return};
+use crate::Host;
 use rbr_physics::rigid_body::layout::SolidWords;
 
 /// Where a walk's calls enter, below the binding's entry esp (the return address's slot), as the original's pushes put
@@ -202,47 +202,6 @@ fn run_walk(host: &dyn Host, mut mem: Mem, esp: u32, node: u32, walk: EntityWalk
     }
 }
 
-/// The binding of `walk`, popping `pop`.
-fn walk_run(ctx: &mut Ctx, r: &Regs, walk: EntityWalk, pop: u32) -> Result<Return, Decline> {
-    run_walk(ctx.host, ctx.mem.clone(), r.esp, r.ecx, walk);
-    Ok(Return::void(0, pop))
-}
-
-/// thiscall `(p)`: `CEntity::E43Vf58`, each gated child's slot 22 with `p`.
-pub(super) fn vf58(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    walk_run(ctx, r, EntityWalk::Gated(ChildCall::CarHook(r.stack[0])), 4)
-}
-
-/// thiscall: `CEntity::E43Vf48`, each gated child's slot 18.
-pub(super) fn vf48(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    walk_run(ctx, r, EntityWalk::Gated(ChildCall::Init), 0)
-}
-
-/// thiscall: `CEntity::E43Vf5C`, each gated child's slot 23.
-pub(super) fn vf5c(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    walk_run(ctx, r, EntityWalk::Gated(ChildCall::Force), 0)
-}
-
-/// thiscall: `CEntity::E43Vf64`, each gated child's slot 25.
-pub(super) fn vf64(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    walk_run(ctx, r, EntityWalk::Gated(ChildCall::Torque), 0)
-}
-
-/// thiscall `(p)`: `CEntity::E43Vf20`, each gated child's slot 8 with `p`.
-pub(super) fn vf20(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    walk_run(ctx, r, EntityWalk::Gated(ChildCall::Substep(r.stack[0])), 4)
-}
-
-/// thiscall `(dt)`: `CEntity::E43Vf6C`, the object's name walk, then each gated child's slot 27 with `dt`.
-pub(super) fn integrate_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    walk_run(ctx, r, EntityWalk::Integrate(r.stack[0]), 4)
-}
-
-/// thiscall: `CEntity::Vf40`, the name walk.
-pub(super) fn name_walk_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    walk_run(ctx, r, EntityWalk::Name, 0)
-}
-
 /// The pair walk's calls on the original's objects: node reads, the frame hooks (`Vf04..Vf18`) and the walkers
 /// (`E43PairWalk`), through the host. The ops' walks in place (`matrices`) reach `walk` and `copy_vec4`.
 pub(super) struct PairWalk<'a> {
@@ -271,7 +230,7 @@ impl PairOps for PairWalk<'_> {
         // The runner places the call below this walker's entry, as it places a binding's call (the walker may run
         // in place, [`PairWalk::walk`]).
         let sp = (self.esp - 0x1000) & !0xf;
-        // A `CEntityFrame` hook, run here as its binding (`frame_hook`) would.
+        // A `CEntityFrame` or `CEntityOldFrame` hook, run here directly.
         if let Some(hook) = frame_hook_at(target) {
             if sp != 0 {
                 let frame = self.mem.load_entity_frame(at);
@@ -279,6 +238,17 @@ impl PairOps for PairWalk<'_> {
                 rbr_physics::entities::frame::entity_hook(&frame, hook, a, b, &mut owner);
                 return;
             }
+        }
+        if let Some(hook) = old_frame_hook_at(target) {
+            if sp != 0 {
+                let frame = self.mem.load_entity_frame(at);
+                let mut owner = FrameOwner { mem: &mut *self.mem, host: self.host, esp: sp };
+                rbr_physics::entities::frame::old_hook(&frame, hook, a, b, &mut owner);
+                return;
+            }
+        }
+        if super::dispatch_entity(self.host, self.mem, sp, target, at, &[a, b]).is_some() {
+            return;
         }
         self.host.call_at(sp, target, at, &[a, b]);
     }
@@ -348,11 +318,6 @@ impl FunctorCalls for Functor<'_> {
     }
 }
 
-/// thiscall: `E43PairWalk::MFc00`, returns `this`; no calls.
-pub(super) fn node_of_run(_ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(layout::node_of(r.ecx), 0))
-}
-
 /// Where a walker's child walks enter below its entry esp (the original's pushes for that walker).
 pub(super) fn walk_depth(which: Walker) -> u32 {
     match which {
@@ -363,21 +328,10 @@ pub(super) fn walk_depth(which: Walker) -> u32 {
     }
 }
 
-/// thiscall `(o2, a, b)`: a pair walker (`walk::run`) on `r.ecx` against `o2`. The walk returns its `a`, the original's
-/// eax.
-fn pair_walker(ctx: &mut Ctx, r: &Regs, which: Walker) -> Result<Return, Decline> {
-    let [o2, a, b, ..] = r.stack;
-    let mut pairs = PairWalk { mem: &mut ctx.mem, host: ctx.host, esp: r.esp, walk_depth: walk_depth(which) };
-    let eax = walk::run(&mut pairs, which, r.ecx, o2, a, b);
-    Ok(Return::void(eax, 12))
-}
-
-/// `E43PairWalk::WB410`: the dispatcher to the grid walkers (`FetchY`'s grid walk).
-pub(super) fn route_pair_grids_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    pair_walker(ctx, r, Walker::RoutePairGrids)
-}
-
-/// thiscall `(a, b)`: `E43PairWalk::MAB10`, `MAB20`, `MAB30` and `MAB40`, return `a`.
-pub(super) fn pair_echo_run(_ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(walk::return_first(r.ecx, r.stack[0], r.stack[1]), 8))
+/// `E43PairWalk::WB410` (0x51b410) entered at `sp`: the dispatcher to the grid walkers (`FetchY`'s grid walk).
+pub(super) fn route_pair_grids_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32, o2: u32, a: u32, b: u32) -> u32 {
+    let esp = crate::enter(host, sp);
+    let host_frame = crate::car_body::Frame::new(host, esp);
+    let mut pairs = PairWalk { mem, host: &host_frame, esp, walk_depth: walk_depth(Walker::RoutePairGrids) };
+    walk::run(&mut pairs, Walker::RoutePairGrids, this, o2, a, b)
 }
