@@ -13,8 +13,8 @@ use rbr_physics::math::vec::{Vec3, Vec4};
 use rbr_physics::mem::Mem;
 
 use super::members::FLOW_OBJECT;
-use crate::car_body::{on_car, ADD_EDGE};
-use crate::entities::{Op, BODY_COMPOSE, NODE_OF};
+use crate::car_body::on_car;
+use crate::entities::Op;
 use crate::rigid_body::VF20_JUMP;
 use crate::{aligned_frame, Called, Ctx, Decline, Host, Regs, Return};
 use rbr_physics::car_body::store::CarStore;
@@ -35,7 +35,6 @@ pub(super) fn scratch_at(esp: u32) -> u32 {
 const A: u32 = 0x00;
 pub(super) const C: u32 = 0x10;
 pub(super) const SEND: u32 = 0x20;
-const B: u32 = 0x30;
 const EDGE_IN: u32 = 0x40;
 const EDGE_OUT: u32 = 0x50;
 const M1: u32 = 0x60;
@@ -75,7 +74,6 @@ impl Car<'_> {
     }
 }
 
-const TO_WORLD: u32 = 0x4E68E0;
 const SLOT_PRE_STEP: u32 = 0x00;
 const SLOT_FORCE: u32 = 0x70;
 const SLOT_SPIN: u32 = 0x74;
@@ -107,26 +105,33 @@ impl PlacementCalls for Car<'_> {
     }
 
     fn identity(&mut self, car: u32) -> u32 {
-        crate::call_or_trivial(self.host, 0, NODE_OF, car, &[])
+        // `E43PairWalk::MFc00` (0x519c00): the car's node, `this`.
+        self.host.ran_direct();
+        car
     }
 }
 
 impl EdgeCalls for Car<'_> {
     fn body_compose(&mut self, car: u32, a: Vec4) -> Vec4 {
+        // `CCar::BodyCompose` (0x4e6a30) on the car.
         let (a_at, out_at) = (self.scratch + EDGE_IN, self.scratch + EDGE_OUT);
         for (k, lane) in [a.x, a.y, a.z, a.w].into_iter().enumerate() {
             self.mem.set_f32(a_at + 4 * k as u32, lane);
         }
-        self.host.call(BODY_COMPOSE, car, &[a_at, out_at]);
+        self.host.ran_direct();
+        let mem = self.mem.clone();
+        car::transform::body_compose(self, &mem, car, a_at, out_at);
         Vec4::load(&self.mem, out_at)
     }
 
     fn add_edge(&mut self, grid: u32, edge: Vec4) {
+        // `E37GridOps::AddEdge` (0x4f65b0) on the grid.
         let at = self.scratch + EDGE_IN;
         for (k, lane) in [edge.x, edge.y, edge.z, edge.w].into_iter().enumerate() {
             self.mem.set_f32(at + 4 * k as u32, lane);
         }
-        self.host.call(ADD_EDGE, grid, &[at]);
+        self.host.ran_direct();
+        rbr_physics::collision::grid_edge::grid_add_edge(&mut self.mem, grid, at);
     }
 
     fn entity_refresh(&mut self, car: u32, a: u32) -> u32 {
@@ -163,10 +168,10 @@ impl<S: CarStore> DragCalls<S> for Car<'_> {
 
 impl<S: CarStore> WallFrictionCalls<S> for Car<'_> {
     fn to_world(&mut self, car: u32, v: Vec3) -> Vec3 {
-        let (a_at, b_at) = (self.scratch + A, self.scratch + B);
-        self.put(a_at, v);
-        self.host.call(TO_WORLD, car, &[a_at, b_at]);
-        self.get(b_at)
+        // `CCar::ToWorld` (0x4e68e0) on the car.
+        self.host.ran_direct();
+        let mem = self.mem.clone();
+        car::transform::to_world(self, &mem, car, v)
     }
 
     fn walk_vector(&mut self, a: Vec3, car: u32) -> Vec3 {
@@ -231,11 +236,10 @@ impl ProbeCalls for Car<'_> {
     }
 
     fn to_world(&mut self, car: u32, v: Vec3) -> Vec3 {
-        let input = self.scratch + 0x10;
-        let output = self.scratch + 0x20;
-        self.put(input, v);
-        self.host.call(TO_WORLD, car, &[input, output]);
-        self.get(output)
+        // `CCar::ToWorld` (0x4e68e0) on the car.
+        self.host.ran_direct();
+        let mem = self.mem.clone();
+        car::transform::to_world(self, &mem, car, v)
     }
 
     fn sample_surface(&mut self, car: u32) -> Sample {
