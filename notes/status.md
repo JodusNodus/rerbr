@@ -142,6 +142,14 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
   already: readers off `Runner::image()`, direct calls, then built from the game's files without an image), then
   the entity world (dispatch by kind in Rust, collision grids, pools and lists as collections), then `Mem`, the
   bindings by address and the `layout` modules ([physics.md](physics.md), "Store seam").
+- 2026-12-09 (user): one ReRBR experimental physics, the engine and the brush tyre together: `--physics experimental` is
+  both (version 0.2.0; 0.1.0 was the engine alone and its times stay under it), the launcher has one Physics switch in
+  Settings > Experimental, `experimental-brush` is an alias of `experimental`, and the engine alone (`experimental-engine`
+  0.1.0) and the tyre alone (`ngp-brush`) stay hidden dev profiles. Its stage records, personal bests and circuit laps
+  are kept per `profile@version` in `SavedGames/physics/<id>/` beside its times and ghosts (`rbr_standalone::saves`,
+  `SaveDir::physics`), the player's input filter still read from the profile file; a replay's finish only compares.
+  Championships and school verdicts stay NGP's only (not decided to change). Old 0.1.0 `experimental` replays re-run with
+  the tyre now and drift ([cameras-hud-launcher.md](cameras-hud-launcher.md), "Settings page, Physics").
 - 2026-12-08 (user): NGP is the only physics path. The physics is built as one codebase, 1.02's functions with
   NGP's changes in place, not as 1.02 with NGP beside it: code that only runs on a 1.02 image without NGP (the
   `is_ngp()` branches, the stock tuning values, the fallbacks to 1.02's bindings) is removed as it is met
@@ -178,8 +186,8 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
   the profile also carries the aero fitted on the 2017-21 World Rally Cars' telemetry (`wings+downforce`: the downforce
   devices' drag, half the files' downforce) and a four-wheel-drive drivetrain loss of 17 % in place of the files' 12
   ([engine-model.md](engine-model.md), "Wheel power"; [tyre-model.md](tyre-model.md), "The experimental profiles'
-  aero"). NGP 7 stays the default and bit-exact. While experimental, a run with it saves no records, ghosts or
-  championship results; its replays carry the choice. It replaces the input-side throttle model, which is not merged.
+  aero"). NGP 7 stays the default and bit-exact. While experimental, a run with it keeps its times, stage records,
+  personal bests and ghosts per version, apart from NGP's (2026-12-09), and no championship results; its replays carry the choice. It replaces the input-side throttle model, which is not merged.
   The tyre model (`rbr-tyre`): brush-v1 in place of NGP's model of the contact patch on hard surfaces down to
   standstill, loose-v1 on soil, NGP's grip level (gravel's 0.9 of it along the wheel and 1.10 sideways, falling with the
   loose layer's depth, with NGP's soil force held from 10 m/s of sideways speed, and a wet road's loss with speed half
@@ -190,8 +198,8 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
   the crews); snow's force along the wheel in two stages and no berm, ours on VTI's trailer curves of packed snow and
   the crews' braking by slip; driving 0.85 of its braking level: user 2026-11-14, on the crews' standing starts (thrust
   over braking 0.82-0.83 on snow, 0.93-0.96 on gravel, the car's gravel at its crews'); [tyre-model.md](tyre-model.md));
-  in development, not released (user 2026-11-07): only the hidden `--physics experimental-brush` runs it; the launcher's
-  Settings page does not offer it, `scripts/launcher.sh --physics experimental-brush` drives it for a session (unsaved).
+  in development until 2026-12-09 (user 2026-11-07): the hidden `--physics experimental-brush` ran it alone; it is now
+  part of `experimental` (below).
 - 2026-11-03 (user): ReRBR needs no 1.02 patch: the 1.02 exe's data words it reads are committed, generated
   (`rbr_formats::exe_data`, `scripts/gen-exe-data.py`, [physics.md](physics.md#exe-data)); the patch's
   `audio.ini` amps and its one script change are built in. The disc setup asked for the disc and NGP only (retired 2026-12-03 for the DVD import, [sources.md](sources.md)).

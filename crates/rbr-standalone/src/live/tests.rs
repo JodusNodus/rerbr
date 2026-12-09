@@ -416,7 +416,7 @@ fn the_autopilot_drives_lessons_to_their_saved_verdicts() {
             let dir = std::env::temp_dir().join(format!("rbr-school-autopilot-{}-{index}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
-            live.set_saves(stage.saves(&dir, Some("school")).unwrap());
+            live.set_saves(stage.saves(&dir, crate::profile::Profile::NGP, Some("school")).unwrap());
             let neutral = payload(&QuantizedControl::default().car_control(), 0);
             let drove = crate::autopilot::drive(
                 live,
@@ -577,7 +577,7 @@ fn live_restart_answers_each_frame_again() {
         // finish writes again, against the record as it now stands, with the clock back at its start.
         let dir = std::env::temp_dir().join(format!("rbr-restart-saves-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        live.set_saves(stage.saves(&dir, Some("Ann")).unwrap());
+        live.set_saves(stage.saves(&dir, crate::profile::Profile::NGP, Some("Ann")).unwrap());
         live.set_start_clock(3600.0);
         for _ in 0..10 {
             live.answer(&[0; CONTROL_BYTES]).unwrap();
@@ -1045,7 +1045,7 @@ fn snd1_s_turbo_words_follow_a_model_and_are_the_engine_s_without_one() {
     });
 }
 
-/// ReRBR experimental physics (`--physics experimental`, its realistic engine model) on the boot's car: it idles
+/// ReRBR experimental physics' engine (`--physics experimental-engine`, its realistic engine model) on the boot's car: it idles
 /// near `IdleRPM_NGP` in neutral, revs to the limiter on full throttle in neutral, and launches the car in first.
 #[test]
 fn the_experimental_physics_idles_revs_to_the_limiter_and_launches() {
@@ -1054,7 +1054,7 @@ fn the_experimental_physics_idles_revs_to_the_limiter_and_launches() {
         let car = crate::race::engine_car(&crate::args::Args::default(), Some(&race), race.car);
         let params = crate::physics::engine_params(&boot().playback, car.clone());
         let mut live = boot();
-        live.set_physics(crate::profile::Profile::EXPERIMENTAL, car).unwrap();
+        live.set_physics(crate::profile::Profile::EXPERIMENTAL_ENGINE, car).unwrap();
         let speeds: Vec<f32> = idle_then_revs(&mut live, 3500).iter().map(|a| engine_speed(a)).collect();
         let idle = speeds[1999];
         let top = speeds[2000..].iter().copied().fold(0.0, f32::max);
@@ -1103,8 +1103,8 @@ fn the_experimental_physics_idles_revs_to_the_limiter_and_launches() {
 fn each_rerbr_profile_s_version_is_pinned_to_its_drive() {
     /// `(profile, version, hash of the drive's answers)`.
     const PINNED: [(&str, &str, u64); 3] = [
-        ("experimental", "0.1.0", 0x64887567b6efa9cd),
-        ("experimental-brush", "0.1.0", 0xf8162a55f7cae0e1),
+        ("experimental", "0.2.0", 0xf8162a55f7cae0e1),
+        ("experimental-engine", "0.1.0", 0x64887567b6efa9cd),
         ("ngp-brush", "0.1.0", 0x48050103100dc2fa),
     ];
     fn fnv1a(hash: u64, bytes: &[u8]) -> u64 {
