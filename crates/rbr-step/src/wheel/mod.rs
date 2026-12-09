@@ -59,7 +59,7 @@ pub(crate) fn on_wheels<T>(ctx: &mut Ctx, run: impl FnOnce(&mut WheelView) -> T)
     let host = ctx.host;
     let t = host.typed();
     let view = WheelView::new(&mut ctx.mem, Some(&t.car.wheels)).with_car(Some(&t.car.own)).with_defs(Some(&t.defs));
-    run(&mut view.with_solids(Some(&t.solids)))
+    run(&mut view.with_entities(Some(&t.entities)))
 }
 
 /// Runs `run` on the same store [`on_wheels`] builds, from `host` and `mem`: what a direct call of a wheel port
@@ -69,7 +69,7 @@ pub(crate) fn on_wheel_store<T>(host: &dyn Host, mem: &mut Mem, run: impl FnOnce
     let mut view = WheelView::new(mem, Some(&t.car.wheels))
         .with_car(Some(&t.car.own))
         .with_defs(Some(&t.defs))
-        .with_solids(Some(&t.solids));
+        .with_entities(Some(&t.entities));
     run(&mut view)
 }
 

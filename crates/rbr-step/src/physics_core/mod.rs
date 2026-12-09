@@ -28,11 +28,11 @@ const MOUNTED_VF6C: u32 = 0x521d90;
 /// The temporaries the walk's point takes, below the entry's return slot (as `rigid_body`'s).
 const TEMPS: u32 = 0x100;
 
-/// Runs `run` on the physics core's store: the typed storage's core, lists and the car's solids while the host
+/// Runs `run` on the physics core's store: the typed storage's core and entity table while the host
 /// holds them over a step, else every word on the image (the per-call path).
 pub(crate) fn on_core_in<T>(host: &dyn crate::Host, mem: &mut Mem, run: impl FnOnce(&mut CoreView) -> T) -> T {
     let t = host.typed();
-    run(&mut CoreView::new(mem, Some(&t.core)).with_solids(Some(&t.solids)).with_lists(Some(&t.lists)))
+    run(&mut CoreView::new(mem, Some(&t.core)).with_entities(Some(&t.entities)))
 }
 
 /// [`on_core_in`] on a binding's memory and host.

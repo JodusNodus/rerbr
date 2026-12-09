@@ -51,7 +51,7 @@ pub static BINDINGS: [Binding; 3] = [
 /// image's.
 pub(crate) fn on_collision<T>(host: &dyn Host, mem: &mut Mem, run: impl FnOnce(&mut CollisionView) -> T) -> T {
     let typed = host.typed();
-    run(&mut typed.car.collision.view(mem).with_solids(Some(&typed.solids)))
+    run(&mut typed.car.collision.view(mem).with_entities(Some(&typed.entities)))
 }
 
 /// [`on_collision`] for a call on the grid at `grid` (and `src`), whose held words are only a car grid's: the image's

@@ -529,10 +529,11 @@ impl layout::DetachCalls for DetachHost<'_> {
     }
 
     fn unlink(&mut self, mem: &mut Mem, link: u32) {
+        // `E34Link10::UnlinkA` (0x4e41a0) on the held lists while a step holds them.
         self.host.ran_direct();
-        let t = self.host.typed();
-        let mut store = rbr_physics::physics_core::layout::CoreView::new(mem, None).with_lists(Some(&t.lists));
-        rbr_physics::physics_core::layout::unlink_item(&mut store, link);
+        crate::physics_core::on_core_in(self.host, mem, |core| {
+            rbr_physics::physics_core::layout::unlink_item(core, link)
+        });
     }
 
     fn init_walker_marks(&mut self, mem: &mut Mem, body: u32) {
@@ -557,7 +558,7 @@ impl layout::DetachCalls for DetachHost<'_> {
         self.host.ran_direct();
         let t = self.host.typed();
         let mut store =
-            rbr_physics::physics_core::layout::CoreView::new(&mut self.mem, None).with_lists(Some(&t.lists));
+            rbr_physics::physics_core::layout::CoreView::new(&mut self.mem, None).with_entities(Some(&t.entities));
         crate::physics_core::register_entity_at(self.host, &mut store, state, body);
     }
 

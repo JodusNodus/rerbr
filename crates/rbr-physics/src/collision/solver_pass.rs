@@ -197,7 +197,10 @@ pub fn correct_penetrations<S: CollisionStore>(host: &mut impl SolverHost, store
 
 /// Wakes `body` when it is movable and both wake tests pass.
 fn wake_if_movable<S: CollisionStore>(host: &mut (impl SolverHost + WakeHost), store: &S, body: u32) {
-    if contact_solver::movable(inverse_mass(host, store, body)) && host.takes_part(body) == 0 && host.end_step(body) == 0 {
+    if contact_solver::movable(inverse_mass(host, store, body))
+        && host.takes_part(body) == 0
+        && host.end_step(body) == 0
+    {
         host.wake(store.vtable_slot(body, WAKE_SLOT), body);
     }
 }
