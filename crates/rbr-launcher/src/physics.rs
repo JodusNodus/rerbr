@@ -165,14 +165,7 @@ pub fn experimental_section(
         if experimental != (*physics != PhysicsProfile::Ngp) {
             *physics = if experimental { PhysicsProfile::Experimental } else { PhysicsProfile::Ngp };
         }
-        experiment(
-            rows,
-            "Physics",
-            "Suspension force path (experimental)",
-            force_path,
-            FORCE_PATH_HELP,
-            PHYSICS_PAGE,
-        );
+        experiment(rows, "Physics", "Suspension force path (experimental)", force_path, FORCE_PATH_HELP, PHYSICS_PAGE);
     });
     ui.add_space(6.0);
     if let Some(session) = session {
