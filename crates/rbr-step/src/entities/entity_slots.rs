@@ -216,10 +216,22 @@ pub(super) fn ground_vf_cc(_ctx: &mut Ctx, _r: &Regs) -> Result<Return, Decline>
 /// thiscall `(a, b, c, d, e)`, ret 0x14: `CGround::VfE8` (0x51c6f0), the ground's box probe (`layout::box_probe`).
 pub(super) fn ground_vf_e8(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [a, b, _, record, ..] = r.stack;
-    let frame = aligned_frame(r.esp);
-    let mut calls = ProbeCallsAt { mem: ctx.mem.clone(), host: ctx.host, frame };
-    let eax = layout::box_probe(&mut ctx.mem, r.ecx, a, b, record, &mut calls);
+    let eax = ground_box_test_at(ctx.host, &mut ctx.mem, r.ecx, r.esp, a, b, record);
     Ok(Return::void(eax, 0x14))
+}
+
+/// `CGround::VfE8` on the ground entered at `entry` with `(a, b, record)`.
+pub(crate) fn ground_box_test_at(
+    host: &dyn Host,
+    mem: &mut Mem,
+    ground: u32,
+    entry: u32,
+    a: u32,
+    b: u32,
+    record: u32,
+) -> u32 {
+    let mut calls = ProbeCallsAt { mem: mem.clone(), host, frame: aligned_frame(entry) };
+    layout::box_probe(mem, ground, a, b, record, &mut calls)
 }
 
 /// The calls of `CGround::VfE8`, holding its frame: the two points fetched into `-0x50` and `-0x60` at `-0x7c`, the

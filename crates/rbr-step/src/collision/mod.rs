@@ -9,6 +9,7 @@ use crate::{Binding, Host};
 
 mod bodies;
 mod brake_wall;
+pub(crate) use brake_wall::{wall_box_test_at, wall_contact_at};
 mod contacts;
 mod edge;
 mod queries;
