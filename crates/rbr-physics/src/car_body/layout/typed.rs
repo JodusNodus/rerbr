@@ -12,7 +12,7 @@ use std::ops::Range;
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
 use crate::physics_core::layout::typed::{Core, CoreFields, Slot as CoreSlot};
-use crate::rigid_body::layout::{CarSolids, HeldSolid, SolidWords};
+use crate::rigid_body::layout::{HeldSolid, SolidWords, Solids};
 use crate::store::defs::{self, Defs};
 use crate::store::{Object, Raw, Value};
 use crate::wheel::layout::{slot as wheel_slot, CarWheels};
@@ -216,7 +216,7 @@ pub struct CarView<'a> {
     wheels: Option<&'a CarWheels>,
     defs: Option<&'a Defs>,
     core: Option<&'a Core>,
-    solids: Option<&'a CarSolids>,
+    solids: Option<&'a Solids>,
 }
 
 impl<'a> CarView<'a> {
@@ -235,8 +235,8 @@ impl<'a> CarView<'a> {
         CarView { core, ..self }
     }
 
-    /// The store with the car's solids held too (none: the solids' words on the image).
-    pub fn with_solids(self, solids: Option<&'a CarSolids>) -> Self {
+    /// The store with the world's solids held too (none: the solids' words on the image).
+    pub fn with_solids(self, solids: Option<&'a Solids>) -> Self {
         CarView { solids, ..self }
     }
 

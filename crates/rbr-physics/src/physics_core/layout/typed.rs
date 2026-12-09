@@ -10,7 +10,7 @@ use std::ops::Range;
 
 use super::globals::PHYSICS_GLOBAL;
 use crate::mem::Mem;
-use crate::rigid_body::layout::{CarSolids, HeldSolid, SolidWords};
+use crate::rigid_body::layout::{HeldSolid, SolidWords, Solids};
 use crate::store::{Object, Raw, Tabled, Value};
 
 crate::object! {
@@ -213,7 +213,7 @@ impl Core {
 pub struct CoreView<'a> {
     mem: &'a mut Mem,
     core: Option<&'a Core>,
-    solids: Option<&'a CarSolids>,
+    solids: Option<&'a Solids>,
 }
 
 impl<'a> CoreView<'a> {
@@ -222,8 +222,8 @@ impl<'a> CoreView<'a> {
         CoreView { mem, core, solids: None }
     }
 
-    /// The store with the car's solids held too (none: the solids' words on the image).
-    pub fn with_solids(self, solids: Option<&'a CarSolids>) -> Self {
+    /// The store with the world's solids held too (none: the solids' words on the image).
+    pub fn with_solids(self, solids: Option<&'a Solids>) -> Self {
         CoreView { solids, ..self }
     }
 }

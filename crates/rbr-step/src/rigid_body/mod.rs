@@ -8,7 +8,7 @@ use rbr_physics::rigid_body::host::{EntityWalkHost, HostUnavailable};
 use rbr_physics::rigid_body::rotation::MulHost;
 
 use crate::{Binding, Ctx, Decline, Host};
-use rbr_physics::rigid_body::layout::{CarSolids, SolidView};
+use rbr_physics::rigid_body::layout::{SolidView, Solids};
 use std::cell::Ref;
 
 mod contact;
@@ -37,12 +37,12 @@ use window::{
 };
 pub(crate) use window::{vf16, vf17x_state};
 
-/// Runs `run` on the rigid store over the car's solids as a step leaves them ([`with_solids`] on the binding's memory).
+/// Runs `run` on the rigid store over the world's solids as a step leaves them ([`with_solids`] on the binding's memory).
 pub(crate) fn on_solids<T>(ctx: &mut Ctx, run: impl FnOnce(&mut SolidView) -> T) -> T {
     with_solids(ctx.host, &mut ctx.mem, run)
 }
 
-/// Runs `run` on the rigid store over `mem` with the car's solids as a step leaves them: held while the runner holds
+/// Runs `run` on the rigid store over `mem` with the world's solids as a step leaves them: held while the runner holds
 /// them, else every word on the image (the per-call path, the boot's). The held solids are
 /// borrowed one word at a time, so `run` may call the host: a nested run reads and writes the same words.
 pub(crate) fn with_solids<T>(host: &dyn Host, mem: &mut Mem, run: impl FnOnce(&mut SolidView) -> T) -> T {
@@ -67,8 +67,8 @@ pub(crate) fn set_solid_word(host: &dyn Host, mem: &mut Mem, at: u32, value: u32
     }
 }
 
-/// The car's solids the runner holds ([`on_solids`]).
-pub(crate) fn held_solids(host: &dyn Host) -> Ref<'_, CarSolids> {
+/// The world's solids the runner holds ([`on_solids`]).
+pub(crate) fn held_solids(host: &dyn Host) -> Ref<'_, Solids> {
     Ref::map(host.typed(), |t| &t.solids)
 }
 
