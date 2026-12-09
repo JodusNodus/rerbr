@@ -12,7 +12,7 @@ pub mod thermal;
 pub mod tuning;
 
 use rbr_physics::tyre::layout::{Setup, Table};
-pub use rbr_physics::tyre::model::{ForceInput, ForceOutput};
+pub use rbr_physics::tyre::model::{ForceInput, ForceOutput, TyreModel as Model};
 pub use tuning::Tuning;
 
 /// One wheel's tyre as NGP's car init leaves it: the tables of its type.
@@ -78,15 +78,6 @@ impl Wheel {
     pub fn is_studded(&self) -> bool {
         self.class_friction[loose::SNOW_CLASS as usize] > self.class_friction[brush::TARMAC_CLASS as usize]
     }
-}
-
-/// A tyre model: one per car and run.
-pub trait Model: Send {
-    /// The contact patch's forces of the tyre at `tyre` at this step (`None`: NGP's).
-    fn forces(&mut self, tyre: u32, x: &ForceInput) -> Option<ForceOutput>;
-
-    /// Back to a new model's state, keeping what it built for the car: the stage's restart.
-    fn restart(&mut self);
 }
 
 /// The names [`model`] takes.

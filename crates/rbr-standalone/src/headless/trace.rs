@@ -12,7 +12,7 @@
 //! minimum under 1.02).
 //! `--extra-payloads FILE` emits the payloads FILE lists for a step before the step's own: the control input's earlier
 //! calls at that step (a call for help's payload, flags 0x10, then the frame's), which FRM1 does not keep.
-//! `--wall-clock FILE` gives NGP's starter the recording's wall clock per step (`rbr_step::ngp::set_wall_clock`).
+//! `--wall-clock FILE` gives NGP's starter the recording's wall clock per step (`rbr_physics::step::ngp::set_wall_clock`).
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -169,7 +169,7 @@ impl Trace {
         control: Option<CarControl>,
         state: State,
         settings: &ffb::Settings,
-        trace: &rbr_step::read::TraceState,
+        trace: &rbr_physics::step::read::TraceState,
         body: Option<&[u8]>,
         car_bytes: u32,
     ) -> Result<(), String> {

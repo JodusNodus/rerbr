@@ -29,6 +29,7 @@ pub mod physics_core;
 pub mod rigid_body;
 pub mod spring_damper;
 pub mod stage;
+pub mod step;
 pub mod store;
 pub mod tyre;
 pub mod vcu;
