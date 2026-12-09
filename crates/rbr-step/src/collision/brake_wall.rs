@@ -12,34 +12,28 @@ use crate::events::Event;
 use crate::rigid_body::solid_word;
 use crate::{Ctx, Decline, Host, Regs, Return};
 
-/// The original's call out of `E34WallVf::Raycast`: the penetration as a typed event. The buffer's flags word
-/// (+0x18) says whether the sweep is inside an emitting wall and whether it crossed an edge.
+/// The original's call out of `E34WallVf::Raycast`: the penetration as a typed event.
 struct WallRaycast<'a> {
     host: &'a dyn Host,
     mem: Mem,
 }
 
-/// The buffer's flags word and its bits (as `runner::watch` read them for the host).
 impl WallRaycast<'_> {
     fn new<'a>(ctx: &Ctx<'a>) -> WallRaycast<'a> {
         WallRaycast { host: ctx.host, mem: ctx.mem.clone() }
     }
 }
 
+/// The penetration buffer's flags word.
 const FLAGS_AT: u32 = 0x18;
-const EMITTING_WALL: u32 = 4;
-const CROSSED: u32 = 2;
 
 impl RaycastCalls for WallRaycast<'_> {
     fn emit_penetration(&mut self, _this: u32, out: u32) {
         // An empty emit leaves nothing a later read sees (the guard goes 1 then 0, eax 0): counted only.
         self.host.ran_direct();
-        let flags = self.mem.u32(out + FLAGS_AT);
-        if flags & EMITTING_WALL == 0 {
-            return;
+        if let Some(event) = Event::brake_wall(self.mem.u32(out + FLAGS_AT)) {
+            self.host.event(event);
         }
-        let crossed = flags & CROSSED != 0;
-        self.host.event(Event::BrakeWall { inside: !crossed, crossed });
     }
 }
 

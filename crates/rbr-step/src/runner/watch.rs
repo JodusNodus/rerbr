@@ -56,14 +56,9 @@ impl Watch {
         self.damper_signals.borrow_mut().push((strut, signal));
     }
 
-    /// The brake-wall event: inside an emitting wall, or crossing one, kept for the host.
-    pub(crate) fn push_brake_wall(&self, inside: bool, crossed: bool) {
-        if inside {
-            self.wall_inside.set(true);
-        }
-        if crossed {
-            self.wall_crossed.set(true);
-        }
+    /// The brake-wall event: crossing an emitting wall, or inside one, kept for the host.
+    pub(crate) fn push_brake_wall(&self, crossed: bool) {
+        if crossed { &self.wall_crossed } else { &self.wall_inside }.set(true);
     }
 
     /// The damping event's payload, kept for the host (with `keep`, as the watched emit was).

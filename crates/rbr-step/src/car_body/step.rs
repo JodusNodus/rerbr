@@ -218,13 +218,9 @@ impl<S: CarStore + rbr_physics::physics_core::store::CoreStore> StepCalls<S> for
     fn emit_brake_wall(&mut self, _mem: &mut S, out: &WallHit) {
         // The car's brake-wall penetration as a typed event. Only an emitting wall feeds the host.
         self.host.ran_direct();
-        const EMITTING: u32 = 4;
-        const CROSSED: u32 = 2;
-        if out.flags & EMITTING == 0 {
-            return;
+        if let Some(event) = Event::brake_wall(out.flags) {
+            self.host.event(event);
         }
-        let crossed = out.flags & CROSSED != 0;
-        self.host.event(Event::BrakeWall { inside: !crossed, crossed });
     }
 
     fn walk_vector(&mut self, a: Vec3, car: u32) -> Vec3 {

@@ -3,14 +3,15 @@
 //! never addresses into the image.
 
 use crate::runner::{PARTICLE_EVENT_BYTES, TYRE_PARTICLES_BYTES};
+use rbr_physics::mem::Mem;
 use rbr_physics::spring_damper::DamperSignal;
 
 /// A physics signal handed to the host, named by what happened, not by the original's class.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Event {
-    /// The car's sweep crossed a brake-wall edge, or is inside an emitting wall: the rally school's `Checkpoint`
-    /// inputs. (`CSigCarBrakeWallPenetration`, emit 0x4e4490.)
-    BrakeWall { inside: bool, crossed: bool },
+    /// The car's sweep crossed an emitting brake wall's edge, or (not `crossed`) is inside one: the rally school's
+    /// `Checkpoint` inputs. (`CSigCarBrakeWallPenetration`, emit 0x4e4490.)
+    BrakeWall { crossed: bool },
     /// The contact list step's damping event, for the particles. (`CSolid::Emit`, emit 0x52be70.)
     Damping([u8; PARTICLE_EVENT_BYTES]),
     /// A tyre's particle payload, for the live viewer's particles. (`CSigTireParticles`, emit 0x53d0d0.)
@@ -31,4 +32,17 @@ pub enum Event {
     Speech { code: u32 },
     /// A strut's damper payload from the wheel frame finish. (`DamperSignal::Emit`, 0x52de60.)
     Damper { strut: u32, signal: DamperSignal },
+}
+
+impl Event {
+    /// The brake-wall event of a penetration's flags word: none unless the wall emits (bit 2); bit 1 says the sweep
+    /// crossed the wall's edge.
+    pub(crate) fn brake_wall(flags: u32) -> Option<Event> {
+        (flags & 4 != 0).then_some(Event::BrakeWall { crossed: flags & 2 != 0 })
+    }
+}
+
+/// The `N` bytes at `at`: an event's byte record, copied out of the frame that built it.
+pub(crate) fn payload<const N: usize>(mem: &Mem, at: u32) -> [u8; N] {
+    std::array::from_fn(|k| mem.u8(at + k as u32))
 }

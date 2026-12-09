@@ -21,8 +21,7 @@ use super::{call_wheel, on_wheel_store, on_wheels, set_dirty_held, Init, Libm, W
 use crate::car_body::on_held_car;
 use crate::collision::{RAY_CLEAR, RAY_SEEDS};
 use crate::entities::{Op, BODY_COMPOSE};
-use crate::events::Event;
-use crate::runner::TYRE_PARTICLES_BYTES;
+use crate::events::{self, Event};
 use crate::vcu::SET_DIRTY;
 use crate::{Ctx, Decline, Host, Regs, Return};
 
@@ -552,12 +551,8 @@ impl layout::StepCalls for Step<'_> {
         self.mem.set_u32(f + 0x280, self.mem.u32(this + LAST_TAG_1));
         self.mem.set_u32(f + 0x284, self.mem.u32(this + LAST_TAG_2));
         self.mem.set_u32(f + 0x288, self.mem.u32(this + LAST_WEIGHT));
-        let mut payload = [0; TYRE_PARTICLES_BYTES];
-        for (k, byte) in payload.iter_mut().enumerate() {
-            *byte = self.mem.u8(f + 0x1E0 + k as u32);
-        }
         self.host.ran_direct();
-        self.host.event(Event::TyreParticles(payload));
+        self.host.event(Event::TyreParticles(events::payload(&self.mem, f + 0x1E0)));
     }
 }
 
@@ -595,12 +590,8 @@ impl layout::FinishCalls for Finish<'_> {
 
     fn emit(&mut self, _signal: u32, payload: u32, _sp: u32) {
         // The tyre-particle payload as a typed event (the finish never runs on the recorded drives).
-        let mut bytes = [0; TYRE_PARTICLES_BYTES];
-        for (k, byte) in bytes.iter_mut().enumerate() {
-            *byte = self.mem.u8(payload + k as u32);
-        }
         self.host.ran_direct();
-        self.host.event(Event::TyreParticles(bytes));
+        self.host.event(Event::TyreParticles(events::payload(&self.mem, payload)));
     }
 
     fn emit_noise(&mut self, _scratch: u32, _sp: u32) {

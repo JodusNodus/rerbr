@@ -13,7 +13,6 @@ use super::slots::impulse_run;
 use super::{with_solids, COLLECT_OBJECT, RETIRE_A, VF81X, WALKER};
 use crate::entities::Op;
 use crate::events::Event as StepEvent;
-use crate::runner::PARTICLE_EVENT_BYTES;
 use crate::{aligned_frame, Ctx, Decline, Host, Regs, Return};
 
 // The force pass, with its own contact list step (its transforms differ from `BigB`'s).
@@ -265,12 +264,8 @@ impl ListHost for Calls<'_> {
         event.point.store(&mut self.mem, at + 0x30);
         crate::fill_residue(&mut self.mem, at + 0x8, 1);
         crate::fill_residue(&mut self.mem, at + 0x40, 1);
-        let mut payload = [0; PARTICLE_EVENT_BYTES];
-        for (k, byte) in payload.iter_mut().enumerate() {
-            *byte = self.mem.u8(at + k as u32);
-        }
         self.host.ran_direct();
-        self.host.event(StepEvent::Damping(payload));
+        self.host.event(StepEvent::Damping(crate::events::payload(&self.mem, at)));
         Ok(())
     }
 }

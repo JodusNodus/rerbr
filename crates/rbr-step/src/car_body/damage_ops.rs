@@ -5,8 +5,7 @@ use rbr_physics::car_body::layout;
 use rbr_physics::mem::Mem;
 
 use super::car_calls::scratch;
-use crate::events::Event;
-use crate::runner::PARTICLE_EVENT_BYTES;
+use crate::events::{payload, Event};
 use crate::{Ctx, Decline, Host, Regs, Return};
 
 /// thiscall `(a1..a8)`, `ret 0x20`: `CCarDamageHandler::ImpactScale` (slot 2) calls slot 1 with the length scaled by 0.08.
@@ -91,13 +90,7 @@ impl layout::DamageHitCalls for DamageHit<'_> {
         // An empty emit leaves nothing a later read sees (the guard goes 1 then 0): counted, then the typed event.
         self.host.ran_direct();
         match emit {
-            0x4ef1d0 => {
-                let mut payload = [0; PARTICLE_EVENT_BYTES];
-                for (k, byte) in payload.iter_mut().enumerate() {
-                    *byte = self.mem.u8(signal + k as u32);
-                }
-                self.host.event(Event::CarDamage(payload));
-            }
+            0x4ef1d0 => self.host.event(Event::CarDamage(payload(&self.mem, signal))),
             0x4ef290 => self.host.event(Event::EngineFire),
             0x4ae0d0 => self.host.event(Event::Speech { code: self.mem.u32(signal) }),
             _ => unreachable!("a damage emit is car damage, engine fire or speech"),
@@ -140,12 +133,7 @@ impl layout::DamageOpsCalls for DamageOps<'_> {
         }
         if callee == 0x4ef1d0 {
             self.0.ran_direct();
-            let mut payload = [0; PARTICLE_EVENT_BYTES];
-            let at = args[0];
-            for (k, byte) in payload.iter_mut().enumerate() {
-                *byte = mem.u8(at + k as u32);
-            }
-            self.0.event(Event::CarDamage(payload));
+            self.0.event(Event::CarDamage(payload(mem, args[0])));
             return;
         }
         self.0.call(callee, this, args);
