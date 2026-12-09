@@ -1,12 +1,15 @@
 #!/bin/bash
-# The physics gate in one command. Builds the release binaries the checks run, then runs these side by side (niced):
+# The physics gate in one command. Builds the binaries with the `gate` profile (`codegen-units = 16` for fast rebuilds;
+# `--perf` uses `--release` so perf numbers stay apples-to-apples with release builds), then runs these side by side
+# (niced), using `rsf_compare.py --fast --stop-on-diff` (skips the 1.4 GB FRM1 trace and PNG plots, checks every step
+# and STA1, and fails fast on the first diff):
 # - standalone: drive2 attempt 5 through rbr-standalone (harness/rsf_compare.py, physics section), PASS when it prints
 #   physics PASS and exits 0 (84084/84084);
-# - poison: a release build with rbr-step/poison into target/poison (a read of a typed-state word from the image
-#   while a step holds it panics) and the drive with it, PASS as the standalone check;
-# - aids: the drive's command again (its work files) with every driving aid on, the paths drive2 (aids off) does not
-#   reach: PASS on exit status 0, or 1 with no failure but the recording's (no stop, the time card and the application
-#   state equal; headless/report.rs);
+# - poison: a build with rbr-step/poison into target/poison (a read of a typed-state word from the image while a step
+#   holds it panics) and the drive with it, PASS as the standalone check;
+# - aids: the drive's command again with every driving aid on, the paths drive2 (aids off) does not reach: PASS on exit
+#   status 0, or 1 with no failure but the recording's (no stop, the time card and the application state equal;
+#   headless/report.rs);
 # - tarmac, retail and the driverless drives: the other NGP drives that run equal, PASS as the standalone check: drive1
 #   attempt 2 (tarmac, Fiesta Rally3, 103802; recorded before GAM1's damage level, on off, with drive2 attempt 1's
 #   setup); retail: ngp-pair1 (NGP 7.4.778, retail car slot 6 on map 54) to 13043, where its playback's controls end;
@@ -14,20 +17,24 @@
 #   Tanner, test3/1's controls), rwd-gravel (BMW M3 E30, map 21, drive2/2's), fwd-tarmac (Peugeot 208 R2, map 41,
 #   drive2/4's), awd-wet and rwd-wet (Evo IX N4 on map 41, Porsche 911 SC on map 43; rain, wet tyres; drive2/4's and
 #   drive2/3's);
-# - with --perf BASE_BIN, after the others: the step's cost of this build against BASE_BIN (scripts/perf-step.sh,
+# - with --quick: inner-loop mode — runs standalone + poison on drive2/5 (default 3000 steps, override with
+#   GATE_QUICK_STEPS) only, skipping the full drive matrix;
+# - with --perf BASE_BIN, after the others: the step's cost of this release build against BASE_BIN (scripts/perf-step.sh,
 #   3 runs), no verdict.
 # Prints one line per check and a final PASS/FAIL (exit 1). A check's full output is in /tmp/gate-<pid>-<name>.txt,
 # kept when it fails. scripts/rust-check.sh stays a separate run (fmt, clippy, tests).
 # Needs RBR_RECORDINGS, RBR_DATA, RBR_PATCH, RBR_NGP_PHYSICS, RBR_RSF (dev.env). PY is the Python, default this checkout's .venv, else the main checkout's.
-# Usage: scripts/gate.sh [--perf BASE_BIN]
+# Usage: scripts/gate.sh [--quick] [--perf BASE_BIN]
 set -uo pipefail
 cd "$(dirname "$0")/.."
 source scripts/dev-env.sh
-usage='usage: scripts/gate.sh [--perf BASE_BIN]'
+usage='usage: scripts/gate.sh [--quick] [--perf BASE_BIN]'
 perf=""
+quick=0
 while [ $# -gt 0 ]; do
     case $1 in
     --perf) perf=${2:?$usage}; shift ;;
+    --quick) quick=1 ;;
     *) echo "$usage" >&2; exit 2 ;;
     esac
     shift
@@ -43,6 +50,13 @@ fi
 [ -z "$perf" ] || [ -x "$perf" ] || { echo "gate: FAIL (--perf: no binary $perf)"; exit 1; }
 fail=0
 renice -n 10 $$ >/dev/null # every check niced
+
+profile=gate
+profile_dir=gate
+if [ -n "$perf" ]; then
+    profile=release
+    profile_dir=release
+fi
 
 # start NAME CMD...: runs CMD in the background into /tmp/gate-<pid>-NAME.txt; finish NAME VERDICT_CMD waits for
 # it, and VERDICT_CMD (the log and the exit status) prints the line shown after "NAME:", exiting non-zero for a FAIL.
@@ -66,38 +80,35 @@ finish() {
     fi
 }
 
-built() { [ "$2" = 0 ] && echo "release" || { tail -1 "$1"; return 1; }; }
-packages=(-p rbr-standalone -p rbr-formats)
-start build cargo build --release "${packages[@]}"
-finish build built
-[ "$fail" = 0 ] || { echo "gate: FAIL"; exit 1; }
+standalone_bin=target/$profile_dir/rbr-standalone
+settings_bin=target/$profile_dir/rsf-settings
+poison_bin=target/poison/$profile_dir/rbr-standalone
 
 out=$(mktemp -d /tmp/gate-XXXXXX)
 trap 'rm -rf "$out"' EXIT
 
-# The standalone drive (its work files kept for the aids run) and the poison build and drive beside it.
-start standalone "$PY" -I -B harness/rsf_compare.py "$RBR_RECORDINGS/rsf/drive2" --attempt 5 --sections physics \
-    --out "$out/standalone" --keep-work
-poison_run() {
-    cargo build --release -j 8 --target-dir target/poison -p rbr-standalone --features rbr-step/poison &&
-        "$PY" -I -B harness/rsf_compare.py "$RBR_RECORDINGS/rsf/drive2" --attempt 5 --sections physics \
-            --out "$out/poison" --standalone target/poison/release/rbr-standalone
-}
-start poison poison_run
+# Build the normal binaries and the poison binary in parallel (separate target dirs), then run the drives.
+built() { [ "$2" = 0 ] && echo "$profile" || { tail -1 "$1"; return 1; }; }
+start build cargo build --profile "$profile" -p rbr-standalone -p rbr-formats --bin rbr-standalone --bin rsf-settings
+start poison_build cargo build --profile "$profile" --target-dir target/poison -p rbr-standalone --features rbr-step/poison
+finish build built
+[ "$fail" = 0 ] || { kill "$pid_poison_build" 2>/dev/null; echo "gate: FAIL"; exit 1; }
+
 drive() {
     local session=$1 attempt=$2
     shift 2
     "$PY" -I -B harness/rsf_compare.py "$RBR_RECORDINGS/rsf/$session" --attempt "$attempt" --sections physics \
-        --out "$out/$session-$attempt" "$@"
+        --fast --stop-on-diff --out "$out/$session-$attempt" \
+        --standalone "$standalone_bin" --settings "$settings_bin" "$@"
 }
-start tarmac drive drive1 2 --damage off --setup "$RBR_RECORDINGS/rsf/drive2/1/setup.lsp"
-# driverless playbacks (scripts/rsf-autopilot.sh), each to the step before its controls end (where rbr-standalone stops)
-start fwd-gravel drive ap-fwd-gravel 1 --steps 19353
-start rwd-gravel drive ap-rwd-gravel 1 --steps 45485
-start fwd-tarmac drive ap-fwd-fast 1 --steps 40392
-start awd-wet drive ap-awd-wet 1 --steps 40392
-start rwd-wet drive ap-rwd-wet 1 --steps 61155
-start retail drive ngp-pair1 1 --steps 13043
+
+poison_drive() {
+    local extra=()
+    [ "$quick" = 1 ] && extra=(--steps "${GATE_QUICK_STEPS:-3000}")
+    "$PY" -I -B harness/rsf_compare.py "$RBR_RECORDINGS/rsf/drive2" --attempt 5 --sections physics \
+        --fast --stop-on-diff --out "$out/poison" --standalone "$poison_bin" --settings "$settings_bin" \
+        ${extra[@]+"${extra[@]}"}
+}
 
 # rsf_compare's headline "attempt 5: <stage> | <physics> | ...": the physics column, PASS only with exit status 0.
 standalone() {
@@ -107,20 +118,44 @@ standalone() {
     echo "${physics:-no physics line}"
     [ "$2" = 0 ] && [[ $physics == PASS* ]]
 }
-finish standalone standalone
-# The drive's command from its summary.json, without the trace (output only, 1.4 GB); the aids flags given again
-# override the recording's.
-mapfile -d '' drive < <("$PY" -I -B -c 'import json, sys
-c = json.load(open(sys.argv[1]))["physics"]["command"]
-for flag in ("--trace-out", "--ffb-settings"):
-    del c[c.index(flag):c.index(flag) + 2]
-sys.stdout.write("\0".join(c))' "$out/standalone/5/summary.json")
-start aids "${drive[@]}" --auto-gears on --gear-guard on --neutral-lock on --clutch-help on
+
+if [ "$quick" = 1 ]; then
+    quick_steps=${GATE_QUICK_STEPS:-3000}
+    start standalone drive drive2 5 --steps "$quick_steps"
+    finish poison_build built
+    [ "$fail" = 0 ] && start poison poison_drive
+    finish standalone standalone
+    [ -n "${pid_poison:-}" ] && finish poison standalone
+    [ "$fail" = 0 ] && echo "gate (quick, $quick_steps steps): PASS" || { echo "gate (quick): FAIL"; exit 1; }
+    exit $fail
+fi
+
+# Launch every drive (including aids, no longer blocked on standalone finishing) in parallel.
+start standalone drive drive2 5 --keep-work
+start aids "$standalone_bin" --boot --recording "$RBR_RECORDINGS/rsf/drive2/5/physics.bin" \
+    --ngp-physics "$RBR_NGP_PHYSICS" --ffb-sensitivity 280,250,280 --head-gasket-durability 10 \
+    --setup "$RBR_RECORDINGS/rsf/drive2/5/setup.lsp" --weather 2 --tyre 6 --rsf-car 55 --stage track-10_O \
+    --steps 84084 --recorded-payload \
+    --auto-gears on --gear-guard on --neutral-lock on --clutch-help on
+start tarmac drive drive1 2 --damage off --setup "$RBR_RECORDINGS/rsf/drive2/1/setup.lsp"
+# driverless playbacks (scripts/rsf-autopilot.sh), each to the step before its controls end (where rbr-standalone stops)
+start fwd-gravel drive ap-fwd-gravel 1 --steps 19353
+start rwd-gravel drive ap-rwd-gravel 1 --steps 45485
+start fwd-tarmac drive ap-fwd-fast 1 --steps 40392
+start awd-wet drive ap-awd-wet 1 --steps 40392
+start rwd-wet drive ap-rwd-wet 1 --steps 61155
+start retail drive ngp-pair1 1 --steps 13043
+
+finish poison_build built
+[ "$fail" = 0 ] && start poison poison_drive
+
 aids() {
     grep -om1 "[0-9]* of [0-9]* steps run" "$1" || echo "no run line"
     [ "$2" -le 1 ] && ! grep -qE "^  (stopped: |Game's time card differs|Game's application state .* differs)" "$1"
 }
-finish poison standalone
+
+finish standalone standalone
+[ -n "${pid_poison:-}" ] && finish poison standalone
 finish aids aids
 finish tarmac standalone
 for c in fwd-gravel rwd-gravel fwd-tarmac awd-wet rwd-wet; do finish $c standalone; done
@@ -130,7 +165,7 @@ if [ -n "$perf" ]; then
     # After the others, so the counts run alone. perf-step.sh's last line, "B vs A: instructions ..."; only a run
     # that fails is a FAIL.
     perf_verdict() { tail -1 "$1"; [ "$2" = 0 ]; }
-    start perf env PY="$PY" scripts/perf-step.sh "$perf" target/release/rbr-standalone
+    start perf env PY="$PY" scripts/perf-step.sh "$perf" "$standalone_bin"
     finish perf perf_verdict
 fi
 

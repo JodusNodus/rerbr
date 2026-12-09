@@ -13,10 +13,20 @@
 # that need them skip, and the first line names them.
 # When rbr-input is checked, input_check replays every RSF session in $RBR_RECORDINGS/rsf that has a profile and car
 # control calls (notes/verification.md, "Input chain check").
-# Usage: scripts/rust-check.sh
+# Usage: scripts/rust-check.sh [--direct]
+# With --direct, checks only the crates directly touched by the diff (skipping reverse dependents), for fast inner-loop
+# iteration; run without flags before merging.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 source scripts/dev-env.sh
+direct=0
+while [ $# -gt 0 ]; do
+    case $1 in
+    --direct) direct=1 ;;
+    *) echo "usage: scripts/rust-check.sh [--direct]" >&2; exit 2 ;;
+    esac
+    shift
+done
 fail=0
 renice -n 10 $$ >/dev/null # every check niced
 cpus=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 8)
@@ -81,9 +91,13 @@ else
     dependents=""
     for crate in $(sed -n 's|^crates/\(rbr-[a-z-]*\)/.*|\1|p' <<<"$changed" | sort -u); do
         [ -d "crates/$crate" ] || continue # a deleted crate has no dependents left to check
-        tree=$(cargo tree -q -i "$crate" --workspace -e normal,dev --prefix none --format '{p}') ||
-            { echo "rust-check: FAIL (cargo tree -i $crate)"; exit 1; }
-        dependents+=$'\n'$tree
+        if [ "$direct" = 1 ]; then
+            dependents+=$'\n'$crate
+        else
+            tree=$(cargo tree -q -i "$crate" --workspace -e normal,dev --prefix none --format '{p}') ||
+                { echo "rust-check: FAIL (cargo tree -i $crate)"; exit 1; }
+            dependents+=$'\n'$tree
+        fi
     done
     for crate in $(cut -d' ' -f1 <<<"$dependents" | grep '^rbr-' | sort -u); do crates+=(-p "$crate"); done
 fi
@@ -98,13 +112,9 @@ if [ ${#crates[@]} -gt 0 ]; then
     check test tests "${crates[@]}"
 fi
 input_sessions() {
-    cargo build -j "$jobs" --release -q -p rbr-input --bin input_check || return 1
-    local session status
-    for session in "$RBR_RECORDINGS"/rsf/*/; do
-        target/release/input_check "$session"
-        status=$?
-        [ $status = 0 ] || [ $status = 3 ] || return 1
-    done
+    cargo build -j "$jobs" --profile gate -q -p rbr-input --bin input_check || return 1
+    find "$RBR_RECORDINGS"/rsf -mindepth 1 -maxdepth 1 -type d -print0 |
+        xargs -0 -n 1 -P "$jobs" sh -c 'target/gate/input_check "$1"; s=$?; [ "$s" = 0 ] || [ "$s" = 3 ]' _
 }
 if [ -d "${RBR_RECORDINGS:-}/rsf" ] && { [ "$all" = 1 ] || [[ " ${crates[*]} " == *" rbr-input "* ]]; }; then
     export -f input_sessions; export jobs

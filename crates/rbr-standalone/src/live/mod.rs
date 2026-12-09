@@ -673,6 +673,12 @@ impl<'a> Live<'a> {
     }
 }
 
+impl Drop for Live<'_> {
+    fn drop(&mut self) {
+        picture_hash::flush();
+    }
+}
+
 /// What the frames since the last picture emitted: their steps, callouts and flow events, the race clock after the
 /// last and the tyre terms' fold.
 #[derive(Default)]

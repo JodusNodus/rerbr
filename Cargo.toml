@@ -8,6 +8,21 @@ resolver = "2"
 # The vector tests replay hundreds of MB of records; unoptimised they run ~40x slower.
 # Overflow checks and debug assertions stay on.
 [profile.test]
+opt-level = 1
+
+[profile.test.package.rbr-physics]
+opt-level = 3
+
+[profile.test.package.rbr-step]
+opt-level = 3
+
+[profile.test.package.rbr-tyre]
+opt-level = 3
+
+[profile.test.package.rbr-engine]
+opt-level = 3
+
+[profile.test.package.rbr-standalone]
 opt-level = 3
 
 # The step's hot code is the memory accessors inlined into the ports and the bindings: one codegen unit for these
@@ -18,6 +33,17 @@ codegen-units = 1
 
 [profile.release.package.rbr-step]
 codegen-units = 1
+
+# Fast-rebuilding release profile for verification gates (`scripts/gate.sh`, `scripts/same-build.sh`): keeps -O3
+# runtime speed while parallelising codegen of `rbr-physics` and `rbr-step`.
+[profile.gate]
+inherits = "release"
+
+[profile.gate.package.rbr-physics]
+codegen-units = 16
+
+[profile.gate.package.rbr-step]
+codegen-units = 16
 
 # The player's build (`cargo build --profile play`): release with fat LTO, about 3 % faster on the live NGP step, for
 # about 20 s more on each rebuild. The checks keep using release.
