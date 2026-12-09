@@ -13,7 +13,6 @@ use rbr_physics::store::typed::Typed;
 use rbr_physics::vcu::layout::{self, Unit, VcuCalls, VcuView};
 use rbr_physics::vcu::store::VcuStore;
 
-use crate::ngp::data_f32;
 use crate::{Binding, Ctx, Decline, Host, Regs, Return};
 
 pub const TABLE_BLEND: u32 = 0x536950;
@@ -50,8 +49,6 @@ pub static BINDINGS: [Binding; 13] = [
     bind(QUERY_SLIP, "CVehicleControlUnit::E50_QuerySlip", query_slip),
     bind(0x537c90, "CScratchSim::CopyDef", copy_def),
 ];
-
-// `CScratchSim::NopA` (0x536f70) is gone: it does nothing, and its last callers count a no-op instead.
 
 /// The VCU's callees on the typed state the step holds: the held drive's, engine's and car's run here, on their
 /// typed state with the values as arguments, each counted as a run ([`Host::ran_direct`]). They read nothing of the
@@ -146,41 +143,39 @@ impl VcuCalls for VcuCallees<'_> {
     }
 }
 
-/// The callees of the VCU binding entered with `r`: on the typed state the host holds ([`HELD`]).
-fn calls<'a>(ctx: &Ctx<'a>, r: &Regs) -> VcuCallees<'a> {
-    let host = ctx.host;
-    VcuCallees { host, scratch: r.ecx, held: (host.typed(), ctx.mem.clone()) }
-}
-
 fn f(bits: u32) -> f32 {
     f32::from_bits(bits)
 }
 
-/// `CScratchSim::Step` (0x537f50) on `scratch` as a direct call from another binding (e.g. `CCar::StepEngine`):
-/// the same port and `VcuCallees` its binding runs, counted as its run did. Both share this implementation.
-pub(crate) fn step_direct(host: &dyn Host, mem: &mut Mem, scratch: u32, dt: f32) {
-    use crate::ngp::at;
-    // `vcu_tuning`'s six NGP words, read from `mem` (the image), as `data_f32` reads them.
-    let d = |a: u32| mem.f32(at(a).expect("hooked only with NGP"));
-    let tuning = layout::Tuning {
-        cooldown: d(0x1017_2db0),
-        launch_rpm: d(0x1017_2db4),
-        clutch_from: d(0x1017_1ae4),
-        clutch_to: d(0x1017_2338),
-        clutch_slope: d(0x1017_67c4),
-        cut_margin: d(0x1017_1ab4),
-    };
-    let held_mem = mem.clone();
-    let mut calls = VcuCallees { host, scratch, held: (host.typed(), held_mem) };
+/// Runs `run` on the unit at `scratch` (in the typed storage the host holds, [`crate::Host::typed`]) with its
+/// callees and NGP's tuning.
+fn with_unit<T>(
+    host: &dyn Host,
+    mem: &mut Mem,
+    scratch: u32,
+    run: impl FnOnce(&mut VcuView, &mut VcuCallees, &layout::Tuning) -> T,
+) -> T {
+    let tuning = tuning_in(mem);
+    let mut calls = VcuCallees { host, scratch, held: (host.typed(), mem.clone()) };
     let typed = host.typed();
     assert!(typed.car.vcu.is(scratch), "the VCU at {scratch:#x} is not the car's");
-    // The view borrows `mem` (the image) for the words no typed state holds, with the held definitions.
-    // Borrow ends before `ran_direct`, as the runner counts.
-    {
-        let mut view = typed.car.vcu.view(mem, Some(&typed.car.drive)).with_defs(Some(&typed.defs));
-        layout::step(&mut view, &mut calls, dt, true, tuning);
-    }
+    run(&mut typed.car.vcu.view(mem, Some(&typed.car.drive)).with_defs(Some(&typed.defs)), &mut calls, &tuning)
+}
+
+/// `CScratchSim::Step` (0x537f50) on the unit at `scratch`: the car step's call, counted as a run.
+pub(crate) fn step(host: &dyn Host, mem: &mut Mem, scratch: u32, dt: f32) {
     host.ran_direct();
+    with_unit(host, mem, scratch, |vcu, calls, tuning| layout::step(vcu, calls, dt, true, *tuning));
+}
+
+/// `CScratchSim::ReadPacket` (0x537f20) on the unit at `scratch`: the packet's copy, then its flag dispatch. The
+/// seed's call, counted as a run.
+pub(crate) fn read_packet(host: &dyn Host, mem: &mut Mem, scratch: u32, packet: layout::Packet) {
+    host.ran_direct();
+    with_unit(host, mem, scratch, |vcu, calls, tuning| {
+        layout::read_packet(vcu, packet);
+        layout::apply_packet(vcu, calls, packet, tuning);
+    });
 }
 
 /// Runs `run` on the unit whose scratch is `scratch` (the original's `ecx`), in the typed storage the host holds
@@ -227,23 +222,21 @@ fn lock_max(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 
 /// thiscall `()`: the three diff locks, sent to the drive's `Set4570`.
 fn diff_locks(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = calls(ctx, r);
-    let eax = on_vcu(ctx, r.ecx, |vcu| layout::diff_locks(vcu, &mut calls));
+    let eax = with_unit(ctx.host, &mut ctx.mem, r.ecx, |vcu, calls, _| layout::diff_locks(vcu, calls));
     Ok(Return::void(eax, 0))
 }
 
 /// fastcall `()`, `ret 0`: `E50_QuerySlip` (0x536fe0), the slip query before a downshift.
 fn query_slip(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = calls(ctx, r);
-    let on = on_vcu(ctx, r.ecx, |vcu| layout::query_slip(vcu, &mut calls));
+    let on = with_unit(ctx.host, &mut ctx.mem, r.ecx, |vcu, calls, _| layout::query_slip(vcu, calls));
     Ok(Return::void(on as u32, 0))
 }
 
 /// thiscall `()`: the rev-limit cut flags, sent to the engine's `SetState4`.
 fn rev_limit_cut(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let margin = vcu_tuning(ctx).cut_margin;
-    let mut calls = calls(ctx, r);
-    let eax = on_vcu(ctx, r.ecx, |vcu| layout::rev_limit_cut(vcu, &mut calls, margin));
+    let eax = with_unit(ctx.host, &mut ctx.mem, r.ecx, |vcu, calls, tuning| {
+        layout::rev_limit_cut(vcu, calls, tuning.cut_margin)
+    });
     Ok(Return::void(eax, 0))
 }
 
@@ -256,17 +249,16 @@ fn check_slip(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 /// thiscall `(dt)`: the gear logic. eax is 0 only on the flag-off return; Step, the one caller, reloads it at once, so
 /// the other exits' residue is not modelled.
 fn gearbox_update(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let tuning = vcu_tuning(ctx);
-    let mut calls = calls(ctx, r);
-    on_vcu(ctx, r.ecx, |vcu| layout::gearbox_update(vcu, &mut calls, f(r.stack[0]), tuning));
+    let dt = f(r.stack[0]);
+    with_unit(ctx.host, &mut ctx.mem, r.ecx, |vcu, calls, tuning| layout::gearbox_update(vcu, calls, dt, *tuning));
     Ok(Return::void(0, 4))
 }
 
 /// thiscall `(dt)`: the launch clutch, sent to the drive's `Set4820` (nothing with the launch mode off).
 fn launch_clutch(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let tuning = vcu_tuning(ctx);
-    let mut calls = calls(ctx, r);
-    let eax = on_vcu(ctx, r.ecx, |vcu| layout::launch_clutch(vcu, &mut calls, f(r.stack[0]), tuning));
+    let dt = f(r.stack[0]);
+    let eax =
+        with_unit(ctx.host, &mut ctx.mem, r.ecx, |vcu, calls, tuning| layout::launch_clutch(vcu, calls, dt, *tuning));
     Ok(Return::void(eax, 4))
 }
 
@@ -276,40 +268,10 @@ fn flag_dispatch(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     apply_packet(ctx, r, packet)
 }
 
-/// `CScratchSim::ReadPacket` (0x537f20) on `scratch` as a direct call: the packet copy and its flag dispatch
-/// (`layout::read_packet`, then `layout::apply_packet` with `VcuCallees`), counted as the binding's run did.
-/// Returns whether anything was requested (the binding's eax). Both share this implementation.
-pub(crate) fn read_packet_direct(host: &dyn Host, mem: &mut Mem, scratch: u32, packet: layout::Packet) -> u32 {
-    use crate::ngp::at;
-    let d = |a: u32| mem.f32(at(a).expect("hooked only with NGP"));
-    let tuning = layout::Tuning {
-        cooldown: d(0x1017_2db0),
-        launch_rpm: d(0x1017_2db4),
-        clutch_from: d(0x1017_1ae4),
-        clutch_to: d(0x1017_2338),
-        clutch_slope: d(0x1017_67c4),
-        cut_margin: d(0x1017_1ab4),
-    };
-    let held_mem = mem.clone();
-    let mut calls = VcuCallees { host, scratch, held: (host.typed(), held_mem) };
-    let typed = host.typed();
-    assert!(typed.car.vcu.is(scratch), "the VCU at {scratch:#x} is not the car's");
-    let on = {
-        let mut view = typed.car.vcu.view(mem, Some(&typed.car.drive)).with_defs(Some(&typed.defs));
-        layout::read_packet(&mut view, packet);
-        layout::apply_packet(&mut view, &mut calls, packet, &tuning)
-    };
-    host.ran_direct();
-    u32::from(on)
-}
-
-// `CScratchSim::ReadPacket` (0x537f20) is gone (its last caller runs `read_packet_direct` above).
-
 /// FlagDispatch on `packet`. Its slip query runs on the held unit with the getters here ([`HELD`]).
 fn apply_packet(ctx: &mut Ctx, r: &Regs, packet: rbr_physics::vcu::layout::Packet) -> Result<Return, Decline> {
-    let tuning = vcu_tuning(ctx);
-    let mut calls = calls(ctx, r);
-    let on = on_vcu(ctx, r.ecx, |vcu| layout::apply_packet(vcu, &mut calls, packet, &tuning));
+    let on =
+        with_unit(ctx.host, &mut ctx.mem, r.ecx, |vcu, calls, tuning| layout::apply_packet(vcu, calls, packet, tuning));
     Ok(Return::void(on as u32, 4))
 }
 
@@ -323,17 +285,14 @@ fn set_commanded_gear(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(0, 4))
 }
 
-// `CScratchSim::Step` (0x537f50) is gone (its last caller runs `step_direct` directly).
-
 fn step_basic(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     run_step(ctx, r, false)
 }
 
 /// thiscall `(dt)`: Step (`gear`, with the gear logic) or StepBasic; eax is the state pointer.
 fn run_step(ctx: &mut Ctx, r: &Regs, gear: bool) -> Result<Return, Decline> {
-    let tuning = vcu_tuning(ctx);
-    let mut calls = calls(ctx, r);
-    on_vcu(ctx, r.ecx, |vcu| layout::step(vcu, &mut calls, f(r.stack[0]), gear, tuning));
+    let dt = f(r.stack[0]);
+    with_unit(ctx.host, &mut ctx.mem, r.ecx, |vcu, calls, tuning| layout::step(vcu, calls, dt, gear, *tuning));
     Ok(Return::void(layout::state_of(&ctx.mem, r.ecx), 4))
 }
 
@@ -349,9 +308,9 @@ fn copy_def(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 
 /// The VCU's shift cooldown, launch rpm and launch clutch band: NGP's per-car `10172db0`, `10172db4`, `10171ae4`,
 /// `10172338` and `101767c4`.
-pub(crate) fn vcu_tuning(ctx: &Ctx) -> rbr_physics::vcu::layout::Tuning {
-    let d = |a| data_f32(ctx, a);
-    rbr_physics::vcu::layout::Tuning {
+fn tuning_in(mem: &Mem) -> layout::Tuning {
+    let d = |a| mem.f32(crate::ngp::at(a).expect("hooked only with NGP"));
+    layout::Tuning {
         cooldown: d(0x1017_2db0),
         launch_rpm: d(0x1017_2db4),
         clutch_from: d(0x1017_1ae4),

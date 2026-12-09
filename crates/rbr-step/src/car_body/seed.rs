@@ -37,10 +37,8 @@ impl Seed<'_> {
 
 impl<S: CarStore> ControlCalls<S> for Seed<'_> {
     fn read_packet(&mut self, mem: &mut S, scratch: u32, payload: u32) {
-        // `CScratchSim::ReadPacket` (0x537f20): the packet copy and its flag dispatch, the shared direct runner.
-        // No stack word is written and none is read after it (the packet is a value).
         let packet = rbr_physics::vcu::layout::packet(&self.mem, payload);
-        crate::vcu::read_packet_direct(self.host, mem.mem_mut(), scratch, packet);
+        crate::vcu::read_packet(self.host, mem.mem_mut(), scratch, packet);
     }
 
     fn engine_idle(&mut self, _mem: &mut S, obj: u32, seed: u32) {
@@ -48,8 +46,7 @@ impl<S: CarStore> ControlCalls<S> for Seed<'_> {
     }
 
     fn drive_control(&mut self, _mem: &mut S, drive: u32, payload: u32) {
-        // `CDrive::M5970` (0x505970): the lane scale at `payload` into the drive's worker, the port on the held
-        // drive, counted as its run did. No stack word is written and none is read after it.
+        // `CDrive::M5970` (0x505970): the lane scale at `payload` into the drive's worker.
         let x = rbr_physics::engine_driveline::layout::LaneScale::load(&self.mem, payload);
         self.host.ran_direct();
         crate::engine_driveline::on_drive_in(self.host, &mut self.mem, drive, |d| {
@@ -60,8 +57,7 @@ impl<S: CarStore> ControlCalls<S> for Seed<'_> {
     }
 
     fn replay_is_state2(&mut self, replay: u32) -> u32 {
-        // `E19IsState2` (0x499900): 1 when the replay's state word is 2, the port on the image, counted as its
-        // run did.
+        // `E19IsState2` (0x499900).
         self.host.ran_direct();
         self.mem.replay_is_state2(replay)
     }
@@ -115,8 +111,6 @@ pub(super) fn update_seed_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, 
     let esp = enter(host, mem, sp, &[p]);
     update_seed_body(host, mem, esp, car, p)
 }
-
-// `E19IsState2` (0x499900) is gone: its last caller reads the replay state directly.
 
 /// thiscall `(a)`: `CCar::AppendA980`, the link `a` goes to the front of the car's list (`Unlink` first when it is
 /// linked elsewhere). A null car only unlinks `a` (the asm skips the append). The shared code files a body in its grid

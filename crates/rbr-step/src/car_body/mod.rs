@@ -22,11 +22,7 @@ pub(crate) use assist::assist_at;
 use assist::{lane_test, retire_a, vf158x};
 use car_calls::{body_compose, compose_body_into_world, load_binary, refresh_edge, to_world, world_compose};
 use damage_ops::{
-    add_damage_functor, cap_word, clear_head_gasket, clear_triple, clear_windshield, damage_impact_scale,
-    damage_level_fractions, damage_ops_init_tables, damage_slot1, dmg_7b0, dmg_820, dmg_930, dmg_9a0, dmg_aa0, dmg_b20,
-    dmg_bb0, dmg_cc30, dmg_d020, dmg_d300, drain_word, fail_brake_disc, fail_hub, fail_steering_rod,
-    fail_suspension_arm, fail_water_pump, gearbox_wear, grow_cooling_wear, grow_intercooler_wear, grow_zone,
-    ring_store, set_body_state, zero2f0,
+    add_damage_functor, damage_impact_scale, damage_level_fractions, damage_ops_init_tables, damage_slot1, ring_store,
 };
 pub(crate) use members::init_sub_block;
 use members::{
@@ -157,7 +153,7 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("car_body", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 88] = [
+pub static BINDINGS: [Binding; 62] = [
     bind(0x4e58f0, "CCar::Clear480", clear480),
     bind(0x4e6000, "CCar::Collide6000", collide6000),
     bind(0x4e6dd0, "CCar::Vf98x", run_countdown),
@@ -215,32 +211,6 @@ pub static BINDINGS: [Binding; 88] = [
     bind(0x4ef720, "E36DamageOps::AddFunctor", add_damage_functor),
     bind(0x4ef910, "E36DamageOps::InitTables", damage_ops_init_tables),
     bind(0x4f1000, "E36DamageOps::Slot4", damage_level_fractions),
-    bind(0x4ec660, "CCarDamageHandler::Dmg660", gearbox_wear),
-    bind(0x4ec720, "CCarDamageHandler::Dmg720", grow_cooling_wear),
-    bind(0x4eca00, "CCarDamageHandler::DmgA00", grow_zone),
-    bind(0x4ecf20, "CCarDamageHandler::DmgCF20", clear_triple),
-    bind(0x4ecfa0, "CCarDamageHandler::DmgCFA0", clear_head_gasket),
-    bind(0x4ecfe0, "CCarDamageHandler::DmgCFE0", clear_windshield),
-    bind(0x4ec9a0, "CCarDamageHandler::Dmg9A0", dmg_9a0),
-    bind(0x4ec7b0, "CCarDamageHandler::Dmg7B0", dmg_7b0),
-    bind(0x4ecaa0, "CCarDamageHandler::DmgAA0", dmg_aa0),
-    bind(0x4ecb20, "CCarDamageHandler::DmgB20", dmg_b20),
-    bind(0x4ec890, "CCarDamageHandler::Dmg890", drain_word),
-    bind(0x4ec930, "CCarDamageHandler::Dmg930", dmg_930),
-    bind(0x4ec820, "CCarDamageHandler::Dmg820", dmg_820),
-    bind(0x4eceb0, "CCarDamageHandler::DmgCEB0", cap_word),
-    bind(0x4ecbb0, "CCarDamageHandler::DmgBB0", dmg_bb0),
-    bind(0x4ecc30, "CCarDamageHandler::DmgCC30", dmg_cc30),
-    bind(0x4eccb0, "CCarDamageHandler::DmgCCB0", fail_suspension_arm),
-    bind(0x4ecd30, "CCarDamageHandler::DmgCD30", fail_steering_rod),
-    bind(0x4ecdb0, "CCarDamageHandler::DmgCDB0", fail_hub),
-    bind(0x4ece30, "CCarDamageHandler::DmgCE30", fail_brake_disc),
-    bind(0x4ed020, "CCarDamageHandler::DmgD020", dmg_d020),
-    bind(0x4ed0f0, "CCarDamageHandler::DmgD0F0", fail_water_pump),
-    bind(0x4ed160, "CCarDamageHandler::DmgD160", grow_intercooler_wear),
-    bind(0x4ed200, "CCarDamageHandler::DmgD200", set_body_state),
-    bind(0x4ed2f0, "NPhysics::E35_Zero2F0", zero2f0),
-    bind(0x4ed300, "CCarDamageHandler::DmgD300", dmg_d300),
     bind(0x4ef350, "CMultiSignal1<CSigCarDamageHandlerInit>::Emit", emit_init::<0x4ef350>),
     bind(EMIT_CAR_INIT, "CMultiSignal1<CSigMrRCarInit>::Emit", emit_init::<EMIT_CAR_INIT>),
     bind(0x4f1e00, "CCarLightSystem::Attach", light_attach),

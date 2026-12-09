@@ -22,7 +22,7 @@ use detection::{
     penetration_ctor, penetration_vf04, run_collision_detectors, PENETRATION_CTOR,
 };
 use mounted_body::{mounted_pose_update, mounted_set_state, mounted_vf64, mounted_vf6c};
-use passenger_step::{pull_run, spring_run, step_run};
+pub(crate) use passenger_step::step as passenger_step;
 pub(crate) use slots::dispatch_vf5c;
 use slots::{
     accumulate_forces, entity_vf00, entity_vf158, entity_vf88, flag_is_one, flag_is_two, m40c0, m46a0, mat_mul,
@@ -31,16 +31,10 @@ use slots::{
 pub(crate) use step_forward::scope;
 use step_forward::{advance_contact_bodies, advance_contact_bodies_remainder, chan_enter, prof_exit, step_forward_run};
 
-pub(crate) const PASSENGER_STEP: u32 = 0x523160;
-const SPRING: u32 = 0x5229e0;
-const PULL: u32 = 0x522bc0;
 const MOUNTED_VF64: u32 = 0x521740;
 pub(crate) const MOUNTED_VF6C: u32 = 0x521d90;
 const WORLD_COMPOSE: u32 = 0x4e6950; // CCar::WorldCompose (thiscall: the car; point, out)
 const UNLINK: u32 = 0x47d160;
-/// The passenger's host pointer (+0x14), and the spring's last vector store (the host's +0x70), the eax it leaves.
-const HOST_AT: u32 = 0x14;
-const SPRING_EAX_AT: u32 = 0x70;
 /// The temporaries the walk's point takes, below the entry's return slot (as `rigid_body`'s).
 const TEMPS: u32 = 0x100;
 
@@ -62,10 +56,7 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("physics_core", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 36] = [
-    bind(SPRING, "E45PSmalls::M29E0", spring_run),
-    bind(PULL, "E45PSmalls::M2BC0", pull_run),
-    bind(PASSENGER_STEP, "CPassenger::Step", step_run),
+pub static BINDINGS: [Binding; 33] = [
     bind(0x528690, "ProfExit", prof_exit),
     bind(0x529240, "CSolid::E43Vf5C", dispatch_vf5c),
     bind(0x5293d0, "CSolid::E43Vf80", vf80),

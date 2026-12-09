@@ -39,16 +39,12 @@ pub(super) fn step_controls(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> 
 /// through the host; `UpdateFfbTorque` is the bound kernel.
 impl<S: CarStore> ControlsCalls<S> for Car<'_> {
     fn scratch_step(&mut self, mem: &mut S, car: u32, dt: f32) {
-        // `CScratchSim::Step` (0x537f50) on the scratch: the shared direct runner, counted as its run did.
-        crate::vcu::step_direct(self.host, mem.mem_mut(), layout::scratch_at(car), dt);
+        vcu::step(self.host, mem.mem_mut(), layout::scratch_at(car), dt);
     }
 
     fn drive_step(&mut self, mem: &mut S, car: u32, dt: f32) {
-        // `CDrive::Step1E0` (0x50a1e0) on the drive: the shared direct runner, with the gear payload in the
-        // scratch (stack-excluded, no later reader of its words). Counted as the binding's run did.
-        let drive = layout::drive_at(car);
         let payload_at = self.scratch + SEND;
-        crate::engine_driveline::step_drive_direct(self.host, mem.mem_mut(), drive, dt, payload_at);
+        crate::engine_driveline::step_drive(self.host, mem.mem_mut(), layout::drive_at(car), dt, payload_at);
     }
 
     fn entity_step(&mut self, _mem: &mut S, car: u32, dt: f32) {
@@ -153,8 +149,7 @@ impl<S: CarStore> layout::SnapshotCalls<S> for SnapshotHost<'_> {
 /// (the solid's linear acceleration: `MB560` copies it on the solids' store).
 impl<S: CarStore> ForcesCalls<S> for Car<'_> {
     fn passenger_idle(&mut self, _obj: u32) {
-        // `E45_P24F0` (0x5224f0) is the empty hook: it does nothing and its binding is gone, so the call is a
-        // counted no-op ([`Host::ran_direct`]): no stack word is written and none is read after it.
+        // `E45_P24F0` (0x5224f0) does nothing.
         self.host.ran_direct();
     }
 
@@ -173,7 +168,7 @@ impl<S: CarStore> ForcesCalls<S> for Car<'_> {
     }
 
     fn mounted_step_ready(&mut self, body: u32) -> u32 {
-        // `E45_M1920` (0x521920) tests the mounted flag for 1: the port on the image, counted as its run did.
+        // `E45_M1920` (0x521920).
         self.host.ran_direct();
         u32::from(rbr_physics::physics_core::layout::mounted::flag_is_one(&self.mem, body))
     }
@@ -250,49 +245,16 @@ const HELD: &str = "the car step holds the car's drive";
 /// buffers of the brake wall go through the scratch, since the original's callees write them in memory.
 impl<S: CarStore + rbr_physics::physics_core::store::CoreStore> StepCalls<S> for Car<'_> {
     fn passenger_step(&mut self, mem: &mut S, passenger: u32, dt: f32) {
-        // `CPassenger::Step` (0x523160) on the passenger: the walk, spring and pull, all direct on held state.
-        // The walk's point goes to the scratch (`SEND`, stack-excluded) with lane 3 as the residue, as the
-        // original's does; spring and pull are their ports on the image (shared pages), counted as their runs did.
-        // No stack word is written and none is read after it.
-        use rbr_physics::physics_core::layout::passenger_ctor::StepHost as PassengerStepHost;
-        struct Direct<'a> {
-            host: &'a dyn Host,
-            mem: &'a mut Mem,
-            temp: u32,
-        }
-        impl PassengerStepHost for Direct<'_> {
-            fn walk(&mut self, point: [f32; 3], host: u32, out: u32) {
-                for (k, value) in point.into_iter().enumerate() {
-                    self.mem.set_f32(self.temp + 4 * k as u32, value);
-                }
-                self.mem.set_u32(self.temp + 12, crate::RESIDUE);
-                let walker = self.mem.u32(crate::rigid_body::WALKER);
-                crate::entities::op(self.host, 0, walker, crate::entities::Op::Mb560 { a: self.temp, b: host, c: out });
-            }
-            fn spring(&mut self, this: u32, dt: f32) {
-                self.host.ran_direct();
-                rbr_physics::physics_core::layout::passenger_ctor::spring(self.mem, this, dt);
-            }
-            fn pull(&mut self, this: u32, dt: f32) -> u32 {
-                self.host.ran_direct();
-                rbr_physics::physics_core::passenger_step::passenger_pull(self.mem, this, dt)
-            }
-        }
-        // `passenger_step` needs a `CoreStore`; `Mem` (the image, shared pages) is one, as the binding uses it.
-        // The car's store (`mem`, a `CarStore` with the core) reads the gravity and hosts through the held core.
-        let temp = self.scratch + SEND;
-        let mut direct = Direct { host: self.host, mem: &mut self.mem, temp };
-        let _ = rbr_physics::physics_core::passenger_step::passenger_step(mem, &mut direct, passenger, dt);
-        self.host.ran_direct();
+        physics_core::passenger_step(self.host, mem, &self.mem, passenger, dt, self.scratch + SEND);
     }
 
     fn scratch_idle(&mut self, _mem: &mut S, _scratch: u32, _dt: f32) {
-        // `CScratchSim::NopA` (0x536f70) does nothing; its binding is gone, so the call is a counted no-op.
+        // `CScratchSim::NopA` (0x536f70) does nothing.
         self.host.ran_direct();
     }
 
     fn drive_idle(&mut self, _mem: &mut S, _drive: u32, _dt: f32) {
-        // `CDrive::Nop3B0` (0x5043b0) does nothing; its binding is gone, so the call is a counted no-op.
+        // `CDrive::Nop3B0` (0x5043b0) does nothing.
         self.host.ran_direct();
     }
 
@@ -347,7 +309,7 @@ impl<S: CarStore + rbr_physics::physics_core::store::CoreStore> StepCalls<S> for
     }
 
     fn mounted_step_ready(&mut self, _mem: &mut S, body: u32) -> u32 {
-        // `E45_M1920`: the mounted flag is 1 (the port on the image, counted as its run did).
+        // `E45_M1920` (0x521920).
         self.host.ran_direct();
         u32::from(rbr_physics::physics_core::layout::mounted::flag_is_one(&self.mem, body))
     }
@@ -357,7 +319,7 @@ impl<S: CarStore + rbr_physics::physics_core::store::CoreStore> StepCalls<S> for
     }
 
     fn mounted_detach_ready(&mut self, _mem: &mut S, body: u32) -> u32 {
-        // `E45_M1940`: the mounted flag is 2 (the port on the image, counted as its run did).
+        // `E45_M1940` (0x521940).
         self.host.ran_direct();
         u32::from(rbr_physics::physics_core::layout::mounted::flag_is_two(&self.mem, body))
     }
@@ -370,16 +332,14 @@ impl<S: CarStore + rbr_physics::physics_core::store::CoreStore> StepCalls<S> for
         self.host.call(REMOVE_EXCLUSION, body, &[car]);
     }
 
-    /// The thunk takes the car's word at +0x17c and a pointer to the timer's double (a copy in the scratch).
-    /// `CDriveLine::Thunk4F0` (0x50a4f0) is the drive line's `distance_at` on the held stage, counted as its run
-    /// did: `E12_SampleX` ignores its `ecx`, so the thunk runs direct with no host call. The timer copy stays in
-    /// the scratch for `timekeeper_record`, and no stack word is written.
+    /// `CDriveLine::Thunk4F0` (0x50a4f0) with the car's word at +0x17c: the stage's drive line at that position
+    /// (`E12_SampleX`, which asserts outside the table). The timer's double is copied to the scratch, where
+    /// `timekeeper_record` takes it by address.
     fn drive_line_value(&mut self, mem: &mut S, car: u32, timer: f64) -> f32 {
         let at = self.scratch + TIMER;
         self.put_bytes(at, &timer.to_bits().to_le_bytes());
-        let word = mem.drive_line_word(car);
         self.host.ran_direct();
-        let x = f32::from_bits(word);
+        let x = f32::from_bits(mem.drive_line_word(car));
         crate::stage::on_stage(self.host, &self.mem, |line| rbr_physics::engine_driveline::layout::distance_at(line, x))
             .expect("E12_SampleX outside the table (the original asserts)")
     }

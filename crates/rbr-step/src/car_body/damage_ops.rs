@@ -14,116 +14,6 @@ pub(super) fn damage_impact_scale(ctx: &mut Ctx, r: &Regs) -> Result<Return, Dec
     Ok(Return::void(eax, 0x20))
 }
 
-/// thiscall `(a, b, c, tag)` (or `(a, b, tag)`), `ret 0x10`: a damage functor (`layout::dmg_*`) on the handler (`ecx`).
-fn damage_functor(ctx: &mut Ctx, r: &Regs, run: fn(&mut Mem, u32, [u32; 4]) -> u32) -> Result<Return, Decline> {
-    let eax = run(&mut ctx.mem, r.ecx, r.stack[..4].try_into().unwrap());
-    Ok(Return::void(eax, 0x10))
-}
-
-pub(super) fn gearbox_wear(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    damage_functor(ctx, r, layout::damage_radiator)
-}
-
-pub(super) fn grow_cooling_wear(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    damage_functor(ctx, r, layout::grow_cooling_wear)
-}
-
-pub(super) fn grow_zone(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    damage_functor(ctx, r, layout::bend_top_mount)
-}
-
-pub(super) fn clear_triple(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    damage_functor(ctx, r, layout::fail_driveshaft)
-}
-
-pub(super) fn clear_head_gasket(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    damage_functor(ctx, r, layout::crack_windshield)
-}
-
-pub(super) fn clear_windshield(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    damage_functor(ctx, r, layout::chip_windshield)
-}
-
-pub(super) fn dmg_9a0(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    damage_functor(ctx, r, layout::fail_brake_circuit)
-}
-
-pub(super) fn dmg_7b0(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    damage_functor(ctx, r, layout::fail_differential)
-}
-
-pub(super) fn dmg_aa0(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    damage_functor(ctx, r, layout::break_hinged_body)
-}
-
-pub(super) fn dmg_b20(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    damage_functor(ctx, r, layout::break_hinged_lock)
-}
-
-pub(super) fn drain_word(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    damage_functor(ctx, r, layout::drain_oil_pressure)
-}
-
-pub(super) fn dmg_930(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    damage_functor(ctx, r, layout::fail_water_pump)
-}
-
-pub(super) fn dmg_820(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    damage_functor(ctx, r, layout::fail_starter)
-}
-
-pub(super) fn cap_word(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    damage_functor(ctx, r, layout::cap_clutch)
-}
-
-pub(super) fn dmg_bb0(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    damage_functor(ctx, r, layout::break_lamps_kind_2)
-}
-
-pub(super) fn dmg_cc30(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    damage_functor(ctx, r, layout::break_lamps_kind_1)
-}
-
-pub(super) fn fail_suspension_arm(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    damage_functor(ctx, r, layout::break_lamps_kind_4)
-}
-
-pub(super) fn fail_steering_rod(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    damage_functor(ctx, r, layout::break_lamps_kind_3)
-}
-
-pub(super) fn fail_hub(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    damage_functor(ctx, r, layout::break_lamps_kind_5)
-}
-
-pub(super) fn fail_brake_disc(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    damage_functor(ctx, r, layout::break_lamps_kind_6)
-}
-
-pub(super) fn fail_water_pump(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    damage_functor(ctx, r, layout::fail_hydraulics)
-}
-
-pub(super) fn grow_intercooler_wear(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    damage_functor(ctx, r, layout::leak_oil_cooler)
-}
-
-pub(super) fn dmg_d020(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    damage_functor(ctx, r, layout::wear_gearbox)
-}
-
-pub(super) fn set_body_state(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    damage_functor(ctx, r, layout::set_body_state)
-}
-
-pub(super) fn zero2f0(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    damage_functor(ctx, r, layout::second_zero)
-}
-
-pub(super) fn dmg_d300(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    damage_functor(ctx, r, layout::always_zero)
-}
-
 /// The handler's slot 1 at the impact's stack: the callee's return slot is the thunk's arguments' end (`sp`).
 struct ImpactHost<'a> {
     host: &'a dyn Host,
@@ -136,21 +26,19 @@ impl layout::ImpactCalls for ImpactHost<'_> {
     }
 }
 
-/// The impact path's calls (`layout::DamageHitCalls`), each at the original's stack. Pure functors and the vector
-/// copy run directly on the image (shared pages) with no host call and no stack words, counted as their runs did;
-/// emits and the speech functor go through the host. Both the binding and direct callers share this.
+/// The impact path's calls (`layout::DamageHitCalls`): the handler's functors and the vector copy run here on the
+/// image, each counted as a run; the emits and the speech functor go through the host at the original's stack.
 struct DamageHit<'a> {
     host: &'a dyn Host,
     mem: Mem,
 }
 
-/// A pure damage functor: `this` and the four words `args`, returning the impact's running value.
+/// A damage functor of the handler: `this` and the four words of its call (`(a, b, c, tag)` or `(a, b, tag)`),
+/// returning the impact's running value.
 type DamageFunctor = fn(&mut Mem, u32, [u32; 4]) -> u32;
 
-/// A pure damage functor (`layout::dmg_*`, no host call) for `function`, or `None` for the speech functor and
-/// anything else, which goes through the host.
-fn direct_functor(function: u32) -> Option<DamageFunctor> {
-    use rbr_physics::car_body::layout;
+/// The handler's functor at the address `function` (the tables hold addresses), `None` for the speech functor.
+fn functor_at(function: u32) -> Option<DamageFunctor> {
     Some(match function {
         0x4ec660 => layout::damage_radiator,
         0x4ec720 => layout::grow_cooling_wear,
@@ -184,16 +72,16 @@ fn direct_functor(function: u32) -> Option<DamageFunctor> {
 
 impl layout::DamageHitCalls for DamageHit<'_> {
     fn functor(&mut self, sp: u32, function: u32, this: u32, args: [u32; 4]) -> u32 {
-        if let Some(run) = direct_functor(function) {
-            // Pure functor on the image, counted as its run did; no stack word is written and none is read after it.
-            self.host.ran_direct();
-            return run(&mut self.mem, this, args);
+        match functor_at(function) {
+            Some(run) => {
+                self.host.ran_direct();
+                run(&mut self.mem, this, args)
+            }
+            None => self.host.call_at(sp, function, this, &args).eax,
         }
-        self.host.call_at(sp, function, this, &args).eax
     }
 
     fn copy_vec4(&mut self, _sp: u32, dst: u32, src: u32) {
-        // `E01Vec4::CopyFrom` direct on held solids else the image, counted as its run did; no stack words.
         crate::collision::copy_vec4(self.host, &mut self.mem, dst, src);
     }
 

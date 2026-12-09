@@ -210,8 +210,6 @@ pub(super) fn set_neutral_light(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decli
     Ok(Return::void(eax, 4))
 }
 
-// `CCar::Get30` (0x4e67f0) is gone: the car's word at `+0x30` goes through `mem.sort_key` directly.
-
 /// thiscall: `CCar::Get15F8` returns the float at `this + 0x15f8` in st0.
 pub(super) fn forward_speed(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::float(f64::from(on_car(ctx, |m| m.forward_speed(r.ecx))), 0))
@@ -233,26 +231,19 @@ pub(super) fn to_quat(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(out, 4))
 }
 
-/// The drive member `Vf24x` tail-jumps to: `E39_Nop3860` (0x503860, `ret 4`: it pops the one word the caller pushed).
-/// The callee does nothing; its binding is gone, so the call is a counted no-op ([`Host::ran_direct`]):
-/// no stack word is written and none is read after it (residue audit, `notes/physics.md` "Store seam").
-struct Drive<'a> {
-    host: &'a dyn Host,
-    eax: u32,
-}
+/// The drive member `Vf24x` tail-jumps to, `E39_Nop3860` (0x503860), does nothing and leaves eax 0.
+struct Drive<'a>(&'a dyn Host);
 
 impl car::forward::DriveCalls for Drive<'_> {
     fn drive(&mut self, _drive: u32) {
-        self.host.ran_direct();
-        self.eax = 0;
+        self.0.ran_direct();
     }
 }
 
 /// thiscall with one unused word (`ret 4`): `Vf24x` tail-jumps to the drive member at `this+0x4b0`; the car's eax is the callee's.
 pub(super) fn vf24x(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut drive = Drive { host: ctx.host, eax: 0 };
-    car::forward::forward_to_drive(&mut drive, r.ecx);
-    Ok(Return::void(drive.eax, 4))
+    car::forward::forward_to_drive(&mut Drive(ctx.host), r.ecx);
+    Ok(Return::void(0, 4))
 }
 
 /// thiscall `()`: `CCar::Vf54x`, the E47 scratch reset followed by slot 1 of `m_scratch1690`.

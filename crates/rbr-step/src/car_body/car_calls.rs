@@ -102,9 +102,7 @@ impl FrameCompose for Car<'_> {
 
 impl PlacementCalls for Car<'_> {
     fn body_compose(&mut self, mem: &mut Mem, car: u32, a: u32, out: u32) {
-        // `CCar::BodyCompose` (0x4e6a30) is `transform::body_compose` on the same `FrameCompose` (the walk via
-        // `op`, no host call on held state), counted as its run did. No stack word is written and none is read
-        // after it.
+        // `CCar::BodyCompose` (0x4e6a30).
         self.host.ran_direct();
         car::transform::body_compose(self, mem, car, a, out);
     }

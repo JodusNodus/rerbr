@@ -1,9 +1,8 @@
 //! Bindings of the engine and driveline ports (`rbr_physics::engine_driveline`, exe 0x504450-0x50ed70). The ABIs
-//! are the original's: the `CDrive`,
-//! `CEngine` and `CDriveLine` methods are thiscall, the `E41_*` helpers stdcall. Their vector, CRT and `SetDirty`
-//! callees are computed by the ports; `CCar::Get30` is read directly by the drive step and `E12_SampleX` by the
-//! drive line, and the gear-change signal goes through the host. eax is
-//! given where the original returns a value; elsewhere it is a scratch value no caller reads, given as 0.
+//! are the original's: the `CDrive`, `CEngine` and `CDriveLine` methods are thiscall, the `E41_*` helpers stdcall.
+//! Their vector, CRT and `SetDirty` callees are computed by the ports; the gear-change signal goes through the
+//! host. eax is given where the original returns a value; elsewhere it is a scratch value no caller reads, given
+//! as 0.
 
 use rbr_physics::engine_driveline::layout::{DriveView, EngineView};
 use rbr_physics::mem::Mem;
@@ -38,11 +37,9 @@ use inputs::{
     mgr_b_field_at, mgr_b_word8, nop_ret4, set_clutch_slip, set_diff_lock,
 };
 pub(crate) use workers::clutch_torque;
-pub(crate) use workers::step_drive_direct;
+pub(crate) use workers::step_drive;
 use workers::wheel_worker;
 
-/// `CCar::Get30` (thiscall): the car's word at `+0x30`.
-pub const CAR_GET30: u32 = 0x4e67f0;
 /// `CMultiSignal1<const CSigMrRCarGearChange&>::Emit` (thiscall, the payload's address).
 pub const EMIT_GEAR_CHANGE: u32 = 0x506f20;
 /// The signal manager (`[0x893600]`) and its gear-change slot.
