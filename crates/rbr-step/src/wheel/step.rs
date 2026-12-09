@@ -9,13 +9,13 @@ use rbr_physics::mem::Mem;
 use rbr_physics::spring_damper::{StepInput, StepOutput};
 use rbr_physics::tyre::layout::{self as tyre_layout, entries, StepArgs, StepOut, TyreView};
 use rbr_physics::tyre::tyres::TyreId;
-use rbr_physics::wheel::layout::{self, CarXform, StrutCalls, WheelTuning};
+use rbr_physics::wheel::layout::{self, BlendCalls, CarXform, StrutCalls, WheelTuning};
 use rbr_physics::wheel::layout::{
     BLEND_OPS, HUB_POSITION, LAST_TAG_1, LAST_TAG_2, LAST_WEIGHT, NEG_KNUCKLE_Z, TYRE_SCRATCH, WHEEL_INDEX, WORLD_AXLE,
 };
 
 use super::{
-    call_wheel, on_wheel_store, on_wheels, set_dirty_held, Init, Libm, Walk, M3B900, SCRATCH_BELOW_ESP, UNK9900,
+    call_wheel, on_wheel_store, on_wheels, set_dirty_held, Init, Libm, Walk, M3B900, SCRATCH_BELOW_ESP,
 };
 use crate::car_body::on_held_car;
 use crate::collision::{RAY_CLEAR, RAY_SEEDS};
@@ -78,10 +78,30 @@ impl Ground<'_> {
     fn call(&self, addr: u32, ecx: u32, args: &[u32]) -> u32 {
         crate::collision::call_grid(self.host, self.sp, addr, ecx, args).eax
     }
+}
 
-    /// The wheel's own callee at `addr` on the wheel `this` ([`call_wheel`]).
-    fn wheel(&self, addr: u32, this: u32, args: &[u32]) -> u32 {
-        call_wheel(self.host, this, self.sp, addr, this, args).eax
+/// The calls of the material blend: `BlendTable` on the held tyre (its coefficients staged at `out`) and the
+/// blend ops on the image, as the binding runs them.
+struct DirectBlends<'a> {
+    host: &'a dyn Host,
+    mem: Mem,
+    out: u32,
+}
+
+impl BlendCalls for DirectBlends<'_> {
+    fn blend_coefficients(&mut self, scratch: u32, i: u32, j: u32, a: f32, b: f32) -> (f32, f32) {
+        // The material classes come from the game's data, always inside the tyre's frame on a recorded drive.
+        let out = crate::tyre::on_tyre_in(self.host, &mut self.mem, scratch, |v, t| {
+            entries::surface_friction(v, t, [i, j], [a, b])
+        })
+        .expect("the blend's material class is outside the tyre's frame");
+        let (o1, o2) = (self.out, self.out + 4);
+        tyre_layout::store_surface_friction(&mut self.mem, o1, o2, out);
+        (self.mem.f32(o1), self.mem.f32(o2))
+    }
+
+    fn blend_materials(&mut self, ops: u32, s1: u32, s2: u32, a: f32, b: f32, z: f32) {
+        layout::blend_ops(&mut self.mem, ops, s1, s2, a, b, z);
     }
 }
 
@@ -161,7 +181,10 @@ impl layout::GroundCalls for Ground<'_> {
     }
 
     fn blend_tags(&mut self, wheel: u32, x: u32, y: u32, z: f32) {
-        self.wheel(UNK9900, wheel, &[x, y, z.to_bits()]);
+        self.host.ran_direct();
+        // The binding's out words below its return slot, where `BlendTable` stages the coefficients.
+        let mut calls = DirectBlends { host: self.host, mem: self.mem.clone(), out: self.sp - SCRATCH_BELOW_ESP };
+        layout::blend_tags(&mut calls, &mut self.mem, wheel, x, y, z);
     }
 
     fn load_binary(&mut self, to: u32, data: u32) {

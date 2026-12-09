@@ -17,8 +17,8 @@ use rbr_physics::rigid_body::store::RigidStore;
 use rbr_physics::store::Value;
 use rbr_physics::wheel::axes::Trig;
 use rbr_physics::wheel::layout::{
-    self, BlendCalls, CarSlotCalls, ConstructCalls, DefCopyCalls, EmbeddedCalls, HookCalls, Slot, SlotCalls,
-    SolidCalls, SubBlockInit, WalkCalls, WheelView,
+    self, CarSlotCalls, ConstructCalls, DefCopyCalls, EmbeddedCalls, HookCalls, Slot, SlotCalls, SolidCalls,
+    SubBlockInit, WalkCalls, WheelView,
 };
 
 use crate::{physics_core, rigid_body, Binding, Ctx, Decline, Host, Regs, Return};
@@ -44,7 +44,6 @@ pub const VF28: u32 = 0x53f230; // CWheel::Vf28: the finish of the step (reset, 
 pub const M3DD30: u32 = 0x53dd30;
 /// The tire-particle signal's Emit: the tyre-noise Emit's template.
 pub const E43VF20: u32 = 0x539090; // CWheel::E43Vf20 (vtable slot 8): clears two vectors, Vf40, then the solid's Vf20
-pub const UNK9900: u32 = 0x539900; // CWheel::Unk9900: the material blend of two tags
 pub const E43VF6C: u32 = 0x539eb0; // CWheel::E43Vf6C (vtable slot 27): a tail call of CSolid::E43Vf6C
 pub const M3A9E0: u32 = 0x53a9e0; // E51Wheel::M3A9E0: the turn axis
 pub const M3AEF0: u32 = 0x53aef0; // E51Wheel::M3AEF0: the walk and its gain
@@ -52,14 +51,11 @@ pub const M3B900: u32 = 0x53b900; // E51Wheel::M3B900: the pose refresh
 pub const M3D030: u32 = 0x53d030; // E51Wheel::M3D030: the car frames, the axes, the strut's blend, M3B900, UpdateAndReset
 pub const UNKA860: u32 = 0x53a860; // CWheel::UnkA860: the tyre block, the strut's and the tyre scratch's setters
 pub const M3B880: u32 = 0x53b880; // E51Wheel::M3B880: the strut's travel clamp, the end of Vf28
-/// `CTyre::CScratch::BlendTable` (thiscall, `ret 0x18`): the two blend coefficients into its two out pointers.
-const BLEND_TABLE: u32 = 0x534E70;
-
 const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("wheel", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 15] = [
+pub static BINDINGS: [Binding; 14] = [
     bind(E43VF5C, "CWheel::E43Vf5C", forward_to_car_and_clear),
     bind(E43VF58, "CWheel::E43Vf58", hook),
     bind(COPY_CF30, "E51Wheel::CopyCF30", copy_cf30),
@@ -73,7 +69,6 @@ pub static BINDINGS: [Binding; 15] = [
         crate::tyre::signal_emit::<TYRE_PARTICLES_EMIT>,
     ),
     bind(E43VF20, "CWheel::E43Vf20", clear_and_forward),
-    bind(UNK9900, "CWheel::Unk9900", blend_tags),
     bind(E43VF6C, "CWheel::E43Vf6C", forward_vf6c),
     bind(M3B900, "E51Wheel::M3B900", refresh),
     bind(M3D030, "E51Wheel::M3D030", update_strut),
@@ -336,36 +331,6 @@ impl SlotCalls for Slots<'_> {
 
     fn walk_children(&mut self, wheel: u32, p: u32) {
         self.host.call(rigid_body::VF20_JUMP, wheel, &[p]);
-    }
-}
-
-/// thiscall `(x, y, z)`, `ret 0xC`: `CWheel::Unk9900`, `layout::blend_tags` (name ours). Its `BlendTable` writes two
-/// words below the frame, and the caller reads them there.
-fn blend_tags(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [x, y, z, ..] = r.stack;
-    let mut calls = Blends { mem: ctx.mem.clone(), host: ctx.host, out: r.esp - SCRATCH_BELOW_ESP };
-    layout::blend_tags(&mut calls, &mut ctx.mem, r.ecx, x, y, f32::from_bits(z));
-    Ok(Return::void(0, 0xC))
-}
-
-/// The calls `Unk9900` makes outside the wheel: `BlendTable` on the tyre scratch (its out pointers are `out` and
-/// `out+4`) and `E50BlendOps::Blend`.
-struct Blends<'a> {
-    mem: Mem,
-    host: &'a dyn Host,
-    out: u32,
-}
-
-impl BlendCalls for Blends<'_> {
-    fn blend_coefficients(&mut self, scratch: u32, i: u32, j: u32, a: f32, b: f32) -> (f32, f32) {
-        let (o1, o2) = (self.out, self.out + 4);
-        self.host.call(BLEND_TABLE, scratch, &[i, j, a.to_bits(), b.to_bits(), o1, o2]);
-        (self.mem.f32(o1), self.mem.f32(o2))
-    }
-
-    fn blend_materials(&mut self, ops: u32, s1: u32, s2: u32, a: f32, b: f32, z: f32) {
-        self.host.ran_direct();
-        layout::blend_ops(&mut self.mem, ops, s1, s2, a, b, z);
     }
 }
 
