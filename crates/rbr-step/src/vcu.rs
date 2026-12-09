@@ -16,7 +16,6 @@ use rbr_physics::vcu::store::VcuStore;
 use crate::{Binding, Ctx, Decline, Host, Regs, Return};
 
 pub const TABLE_BLEND: u32 = 0x536950;
-pub const M6840: u32 = 0x506840;
 pub(crate) const SET_DIRTY: u32 = 0x52f450; // NTweak::CBase::SetDirty (the gear block's +0x564)
 pub const LOOKUP_PAIR_TABLE: u32 = 0x536880;
 pub const LOCK_MAX: u32 = 0x5376e0;
@@ -34,9 +33,8 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("vcu", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 13] = [
+pub static BINDINGS: [Binding; 12] = [
     bind(TABLE_BLEND, "E49Proxy::VcuTableBlend", table_blend),
-    bind(M6840, "CDrive::M6840", set_commanded_gear),
     bind(LOOKUP_PAIR_TABLE, "NPhysics::LookupPairTable", lookup_pair_table),
     bind(LOCK_MAX, "CScratchSim::LockMax", lock_max),
     bind(DIFF_LOCKS, "CScratchSim::DiffLocks", diff_locks),
@@ -273,16 +271,6 @@ fn apply_packet(ctx: &mut Ctx, r: &Regs, packet: rbr_physics::vcu::layout::Packe
     let on =
         with_unit(ctx.host, &mut ctx.mem, r.ecx, |vcu, calls, tuning| layout::apply_packet(vcu, calls, packet, tuning));
     Ok(Return::void(on as u32, 4))
-}
-
-/// thiscall `(value)`, `ret 4`: `CDrive::M6840` (0x506840), the drive's own. Its `SetDirty` on the gear request,
-/// entered two words below its entry, never runs: the step holds the drive, so it is skipped (its word is the typed
-/// state's) and the port sets the flag ([`HELD`]).
-fn set_commanded_gear(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let (drive, value) = (r.ecx, r.stack[0]);
-    assert!(crate::engine_driveline::is_held(ctx.host, drive), "{HELD}");
-    crate::engine_driveline::on_drive(ctx, drive, |d| layout::set_commanded_gear(d, drive, value));
-    Ok(Return::void(0, 4))
 }
 
 fn step_basic(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {

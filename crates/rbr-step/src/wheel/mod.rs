@@ -22,7 +22,6 @@ use rbr_physics::wheel::layout::{
 };
 
 use crate::{physics_core, rigid_body, Binding, Ctx, Decline, Host, Regs, Return};
-use std::cell::Cell;
 
 mod step;
 mod tuning;
@@ -198,28 +197,25 @@ impl DefCopyCalls for DefCopy<'_> {
     }
 }
 
-/// The CRT sine and cosine (cdecl, the angle on the stack; x87 results). Each call's eax is kept: the function's
-/// eax is the last call's.
+/// The CRT sine and cosine as the port computes them (`math::trig`, the x87 models): each call counted as a run
+/// ([`Host::ran_direct`]). The original calls them through the host; no stack word is written and none is read
+/// after them (the calls take `sp` 0, placed far below the frame). Each call's eax is the entry's, as the stand-in
+/// keeps it.
 struct Libm<'a> {
     host: &'a dyn Host,
-    eax: Cell<u32>,
-}
-
-impl Libm<'_> {
-    fn call(&self, addr: u32, angle: f32) -> f64 {
-        let called = self.host.call(addr, 0, &[angle.to_bits()]);
-        self.eax.set(called.eax);
-        called.st0
-    }
 }
 
 impl Trig for Libm<'_> {
     fn sin(&mut self, angle: f32) -> f64 {
-        self.call(0x53F3B0, angle)
+        // `__CIsin` (0x53f3b0).
+        self.host.ran_direct();
+        rbr_physics::math::trig::x87_sin(angle)
     }
 
     fn cos(&mut self, angle: f32) -> f64 {
-        self.call(0x53F3A0, angle)
+        // `__CIcos` (0x53f3a0).
+        self.host.ran_direct();
+        rbr_physics::math::trig::x87_cos(angle)
     }
 }
 
@@ -228,13 +224,13 @@ impl Trig for Libm<'_> {
 fn copy_cf30(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [a, b, c, ..] = r.stack;
     let host = ctx.host;
-    let mut libm = Libm { host, eax: Cell::new(0) };
+    let mut libm = Libm { host };
     let mut calls = DefCopy { host };
     layout::apply_setup(&mut calls, &mut libm, &mut ctx.mem, r.ecx, a, b, c);
     let def = ctx.mem.u32(r.ecx + layout::DEF);
     ctx.mem.set_u32(r.esp + 8, ctx.mem.u32(def + layout::DEF_INCLINED_AXLE + 8));
     ctx.mem.set_u32(r.esp + 0xC, ctx.mem.u32(a + layout::SETUP_AXIS_INCLINATION));
-    Ok(Return::void(libm.eax.get(), 0xC))
+    Ok(Return::void(r.eax, 0xC))
 }
 
 /// `CE36SubBlock::Init` (0x4f3e80, thiscall) as the original calls it from `Unk96e0`, and from the probe's direct

@@ -29,7 +29,7 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("tyre", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 10] = [
+pub static BINDINGS: [Binding; 9] = [
     bind(0x532470, "CScratch::SetStateField", set_state_field),
     bind(0x533490, "CScratch::SetState48", set_state48),
     bind(0x534e70, "CScratch::BlendTable", blend_table),
@@ -37,7 +37,6 @@ pub static BINDINGS: [Binding; 10] = [
     bind(0x535890, "CScratch::EmitNoise", emit_noise),
     bind(0x5358c0, "CScratch::RelaxCount", relax_count),
     bind(0x52db10, "NTweak::CBase::GetName", name_object),
-    bind(0x5326b0, "TyreTail_Get10", tyre_tail10),
     bind(0x5326c0, "TyreTail_Get14", tyre_tail14),
     bind(0x534760, "CScratch::CopyDefFrom", copy_def_from),
 ];
@@ -141,11 +140,6 @@ fn relax_count(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 /// thiscall `()`: the name object (eax).
 fn name_object(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(layout::load_name_object(&ctx.mem, r.ecx), 0))
-}
-
-/// thiscall `()`: the setup pointer at +0x10 (eax).
-fn tyre_tail10(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(layout::load_def_pointer(&ctx.mem, r.ecx), 0))
 }
 
 /// thiscall `()`: the state pointer at +0x14 (eax).

@@ -1,6 +1,5 @@
 //! The driver assists and the retire paths (`rbr_physics::car_body::assist`).
 
-use crate::stage::on_stage;
 use rbr_physics::car_body::assist::{AssistCalls, RetireCalls};
 use rbr_physics::car_body::probe::ProbeCalls;
 use rbr_physics::car_body::store::Cell;
@@ -11,7 +10,6 @@ use rbr_physics::ntweak;
 use super::car_calls::{car_calls, car_calls_at, Car};
 use super::seed::SLOT_S158;
 use super::Frame;
-use crate::car_body::on_car;
 use crate::engine_driveline::SIGNALS;
 use crate::enter;
 use crate::runner::OUTSIDE_ASSISTANCE_EMIT;
@@ -22,7 +20,16 @@ use crate::{Ctx, Decline, Host, Regs, Return};
 /// scratch, S158 through the car's vtable, `UpdateSeed` on the seed block, and the state's `SetDirty`.
 impl AssistCalls for Car<'_> {
     fn lane_test(&mut self, car: u32) -> u32 {
-        self.host.call(LANE_TEST, car, &[]).eax
+        // `CCar::Test7910` (0x4e7910) on the car.
+        self.host.ran_direct();
+        let mut calls = Car { mem: self.mem.clone(), host: self.host, scratch: self.scratch };
+        let image = self.mem.clone();
+        crate::stage::on_stage(self.host, &image, |line| {
+            super::on_car_in(self.host, &mut self.mem, |m| {
+                car::layout::lane_test(m, line, car, |v| ProbeCalls::to_world(&mut calls, car, v))
+            })
+        })
+        .expect("LerpAt's count check (the original traps past the count)")
     }
 
     fn emit_outside(&mut self, code_at: u32) {
@@ -67,25 +74,9 @@ impl RetireCalls for Car<'_> {
     }
 }
 
-const LANE_TEST: u32 = 0x4E7910;
 /// The retire and outside-assistance emitters' offsets on the signal global (the asm's `add ecx, ...`).
 const RETIRE_EMITTER: u32 = 0xABB0;
 const OUTSIDE_EMITTER: u32 = 0xD378;
-
-/// thiscall: `CCar::Test7910`, the lane test (`layout::lane_test`); eax is the verdict. The original's `LerpAt` traps past
-/// the table's count, so the port declines there and the original runs.
-pub(super) fn lane_test(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let car = r.ecx;
-    let mut calls = car_calls(ctx, r);
-    let image = ctx.mem.clone();
-    let verdict = on_stage(ctx.host, &image, |line| {
-        on_car(ctx, |m| car::layout::lane_test(m, line, car, |v| ProbeCalls::to_world(&mut calls, car, v)))
-    });
-    match verdict {
-        Some(eax) => Ok(Return::void(eax, 0)),
-        None => Err(Decline::Unsupported("LerpAt's count check (the original traps past the count)")),
-    }
-}
 
 /// `CCar::Assist8DF0` (0x4e8df0, thiscall `(a, b, c)`) on `car`, as the host's call at `sp`: the outside-assistance worker
 /// (`layout::outside_assistance`).

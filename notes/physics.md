@@ -207,6 +207,8 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
   `*_at` function with the binding: non-leaf callees first write the call's words (`enter`), leaves only count the
   run (`ran_direct`). A direct call runs no binding frame, so nested calls the original placed below the callee's
   frame take the original depth as a parameter (the collide passes' solid walks thread it through `Solids`).
+  A binding is deleted when no source calls its address and the 1.02 exe holds the address in no table
+  (`data/call-survey.md` A1: a slot read from the image can still reach an address an exe table holds).
   In collision and entities the calls that only needed a stack pointer to be placed take none: their
   impls hold the binding's entry `esp` and place each call at the original's offset. The calls that pass addresses in
   the caller's frame still take `sp`, and so do those one method serves from several frames (the body walks'
@@ -244,7 +246,7 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
   return values; their impls (`CountdownHost`, `SamplerHost`, `PoseHost`, `WorkerHost`, `SnapshotHost`,
   `Collide6000Host`) hold the frames. The countdown fills its vote's output lane 3 with the residue (it reaches car
   `+0x14c` through slot 97; drive2/5 step 19210); the respawn pose's basis keeps its stale lane 3 as a parameter
-  (`b_w`). No drive reaches the snapshot (its flag is never set) or the motion probe's vote: read only. Still by
+  (`b_w`). No drive reaches the snapshot (its flag is never set) or the motion probe's vote: read only. The timekeeper record/update, the graph pushes, the gear request and gate tests, the body compose/to-world/edge adds, the seed nop and the car slot-12 getters run directly with no stack words. Still by
   address: the damage hit's calls (`DamageHitCalls`: its emit takes stack words and a heap block alike).
 - Virtual slots by kind: `entities::layout::kind_of` gives an entity's kind from its vtable word (`Body`: car, solid,
   car body, hinged, mounted, wheel; `World`: ground, brake wall, dummy, mesh, open and water alike), and
