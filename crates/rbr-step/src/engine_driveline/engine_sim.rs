@@ -2,7 +2,6 @@
 //! Each runs on the engine's store ([`on_engine`]): the typed engine a step holds, else the image.
 
 use rbr_physics::engine_driveline::{engine, layout};
-use rbr_physics::math::vec::Vec4;
 use rbr_physics::mem::Mem;
 
 use super::engine_tuning;
@@ -14,24 +13,6 @@ use crate::{Ctx, Decline, Host, Regs, Return};
 pub(super) fn set_options(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let eax = on_engine(ctx, r.ecx, |e| layout::set_options(e, r.ecx, r.stack[0]));
     Ok(Return::void(eax, 4))
-}
-
-/// thiscall `(a, b, c, d)`, eax: the four cut words (`layout::set_cut_flags`).
-pub(super) fn set_cut_flags(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let words = [r.stack[0], r.stack[1], r.stack[2], r.stack[3]];
-    let eax = on_engine(ctx, r.ecx, |e| layout::set_cut_flags(e, r.ecx, words));
-    Ok(Return::void(eax, 0x10))
-}
-
-/// thiscall `()`, eax: the state or the world object (`layout::discarded_temperatures`); nothing is written.
-pub(super) fn sim_e9a0(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(on_engine(ctx, r.ecx, |e| layout::discarded_temperatures(e, r.ecx)), 0))
-}
-
-/// thiscall `(pedal)`.
-pub(super) fn set_scratch08(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    on_engine(ctx, r.ecx, |e| engine_pedal(e, r.ecx, r.stack[0]));
-    Ok(Return::void(0, 4))
 }
 
 /// `CEngine::SetScratch08`'s body (0x50eb90) on the engine's store: the pedal's word. Also the VCU's direct call.
@@ -123,15 +104,6 @@ pub(crate) fn engine_step(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [a, b, ..] = r.stack.map(f);
     let st0 = on_engine(ctx, r.ecx, |e| layout::engine_step(&mut calls, e, r.ecx, a, b, &tuning));
     Ok(Return::float(st0 as f64, 8))
-}
-
-/// thiscall `(b, s, out)`, eax = `out`: `out = this + (b - this) * s` (`Vec4::lerp`, the `E11_VecLerp` of the drive line).
-pub(super) fn vec_lerp(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [b, s, out, ..] = r.stack;
-    let a = Vec4::load(&ctx.mem, r.ecx);
-    let v = a.lerp(Vec4::load(&ctx.mem, b), f(s));
-    v.store(&mut ctx.mem, out);
-    Ok(Return::void(out, 12))
 }
 
 /// `CEngine::SimECF0` on `engine`: whether it runs.

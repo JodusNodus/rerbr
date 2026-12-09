@@ -29,15 +29,9 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("tyre", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 8] = [
-    bind(0x532470, "CScratch::SetStateField", set_state_field),
-    bind(0x533490, "CScratch::SetState48", set_state48),
-    bind(0x534e70, "CScratch::BlendTable", blend_table),
+pub static BINDINGS: [Binding; 2] = [
     bind(0x534f80, "CMultiSignal1<CSigTyreNoise>::Emit", signal_emit::<0x534f80>),
     bind(0x535890, "CScratch::EmitNoise", emit_noise),
-    bind(0x52db10, "NTweak::CBase::GetName", name_object),
-    bind(0x5326c0, "TyreTail_Get14", tyre_tail14),
-    bind(0x534760, "CScratch::CopyDefFrom", copy_def_from),
 ];
 
 fn f(bits: u32) -> f32 {
@@ -109,36 +103,6 @@ pub(crate) fn limit_stiffnesses(ctx: &Ctx, scratch: u32, src: u32) -> Option<[f3
     (src != scratch + 0x20).then(|| layout::load_limit_stiffnesses(&ctx.mem, src))
 }
 
-/// thiscall `(flag)`.
-fn set_state_field(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    on_tyre(ctx, r.ecx, |v, t| entries::set_active(v, t, r.stack[0]));
-    Ok(Return::void(0, 4))
-}
-
-/// thiscall `(v)`.
-fn set_state48(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    on_tyre(ctx, r.ecx, |v, t| entries::set_penetration_depth(v, t, f(r.stack[0])));
-    Ok(Return::void(0, 4))
-}
-
-/// thiscall `(i, j, a, b, o1, o2)`, eax 1.
-fn blend_table(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [i, j, a, b, o1, o2, ..] = r.stack;
-    let out = frame(on_tyre(ctx, r.ecx, |v, t| entries::surface_friction(v, t, [i, j], [f(a), f(b)])))?;
-    layout::store_surface_friction(&mut ctx.mem, o1, o2, out);
-    Ok(Return::void(1, 0x18))
-}
-
-/// thiscall `()`: the name object (eax).
-fn name_object(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(layout::load_name_object(&ctx.mem, r.ecx), 0))
-}
-
-/// thiscall `()`: the state pointer at +0x14 (eax).
-fn tyre_tail14(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(layout::load_state_pointer(&ctx.mem, r.ecx), 0))
-}
-
 /// `Step` on the tyre whose scratch is at `scratch`, with its sixteen stack words `stack`, on `host` and `mem`: the
 /// arguments are loaded once, `Step` runs on the tyre, and its outputs are stored after the tyre.
 pub(crate) fn step_in(host: &dyn Host, mem: &mut Mem, scratch: u32, stack: &[u32]) -> Result<(), Decline> {
@@ -158,13 +122,6 @@ pub(crate) fn step_in(host: &dyn Host, mem: &mut Mem, scratch: u32, stack: &[u32
     };
     layout::store_step(mem, &ptrs, &out);
     Ok(())
-}
-
-/// thiscall `(src)`: the setup copied into the def, the state's copies, and `DamperUpdateB` (in the port).
-fn copy_def_from(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let copies = layout::copy_setup_into_def(&mut ctx.mem, r.ecx, r.stack[0]);
-    on_tyre(ctx, r.ecx, |v, t| entries::adopt_setup(v, t, copies));
-    Ok(Return::void(0, 4))
 }
 
 /// thiscall `(sig)`: `CMultiSignal1<CSigTyreNoise>::Emit` and the other instances of the template (the tire-particle one),

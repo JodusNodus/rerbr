@@ -125,13 +125,6 @@ impl ContactHost for ContactCalls<'_> {
     }
 }
 
-/// thiscall `(a, b, force, depth, e, range)`, eax: the contact worker (`CSolid::BigA`), its calls at the original's stack.
-pub(super) fn big_a(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let args = std::array::from_fn(|i| r.stack[i]);
-    let eax = big_a_at(ctx.host, &mut ctx.mem, r.esp, r.ecx, args);
-    Ok(Return::void(eax, 0x18))
-}
-
 /// `CSolid::BigA` entered at `esp` with `(a, b, force, depth, e, range)`, as the binding runs it: eax.
 pub(crate) fn big_a_at(host: &dyn Host, mem: &mut Mem, esp: u32, this: u32, args: [u32; 6]) -> u32 {
     let [a, b, force, depth, e, range] = args;

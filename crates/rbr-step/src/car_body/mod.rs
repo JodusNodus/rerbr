@@ -20,15 +20,14 @@ pub(crate) use aero::{apply_atmosphere, apply_downforce, atmosphere_update, down
 pub use aero_model::{wing_drag_factor, yaw_factors, AERO_NAMES};
 pub(crate) use assist::assist_at;
 use assist::{retire_a, vf158x};
-use car_calls::{body_compose, compose_body_into_world, load_binary, refresh_edge, to_world, world_compose};
+use car_calls::{body_compose, compose_body_into_world, refresh_edge, to_world, world_compose};
 use damage_ops::{
     add_damage_functor, damage_impact_scale, damage_level_fractions, damage_ops_init_tables, damage_slot1, ring_store,
 };
 pub(crate) use members::init_sub_block;
 use members::{
-    add_adc, body_to_world_pair, body_vf40x, car_vf40x, car_vf_d8x, clear480, collide6000, emit_init, forward_speed,
-    fwd18e20, get_a48, light_attach, reset_scratch_and_dispatch, set_a1c, set_brake_light, set_neutral_light,
-    state_vf44x, subtract_points, to_quat, vf128x, vf24x,
+    body_to_world_pair, body_vf40x, car_vf40x, car_vf_d8x, clear480, collide6000, emit_init, fwd18e20, light_attach,
+    reset_scratch_and_dispatch, state_vf44x, subtract_points, to_quat, vf128x, vf24x,
 };
 use seed::{append_a980, update_a720, update_seed, EMIT_CAR_INIT};
 use step::{apply_forces, emit, respawn_car, run_countdown, s184, step_car, step_controls};
@@ -151,7 +150,7 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("car_body", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 57] = [
+pub static BINDINGS: [Binding; 50] = [
     bind(0x4e58f0, "CCar::Clear480", clear480),
     bind(0x4e6000, "CCar::Collide6000", collide6000),
     bind(0x4e6dd0, "CCar::Vf98x", run_countdown),
@@ -161,20 +160,13 @@ pub static BINDINGS: [Binding; 57] = [
     bind(0x4e6100, "CCar::Vf128x", vf128x),
     bind(0x4eaf10, "CCar::VfD8x", car_vf_d8x),
     bind(0x4e5c60, "CCar::Vf5cx", physics_core::dispatch_vf5c),
-    bind(0x4e6770, "CCar::Get15F8", forward_speed),
     bind(0x4e6650, "CCar::Fwd18E20", fwd18e20),
     bind(0x4e7fb0, "CCar::Vf40x", car_vf40x),
     bind(0x4eb960, "CCarBody::Vf40x", body_vf40x),
-    bind(0x4f1e40, "CCarLightSystem::Set1e40", set_brake_light),
-    bind(0x4f1ed0, "CCarLightSystem::Set1ed0", set_neutral_light),
     bind(0x4e4d10, "E34Quat::ToQuat", to_quat),
     bind(0x4e58e0, "CCar::Vf24x", vf24x),
-    bind(0x4e6660, "CCar::AddADC", add_adc),
-    bind(0x4e66a0, "CCar::SetA1C", set_a1c),
-    bind(0x4e6730, "CCar::GetA48", get_a48),
     bind(0x4eb820, "CCarBody::Vf9Cx", subtract_points),
     bind(0x4eb6a0, "CCarBody::CState::Vf44x", state_vf44x),
-    bind(0x4f3d20, "NTweak::CFloat3::LoadBinary", load_binary),
     bind(0x4e68e0, "CCar::ToWorld", to_world),
     bind(0x4e6950, "CCar::WorldCompose", world_compose),
     bind(0x4e6a30, "CCar::BodyCompose", body_compose),

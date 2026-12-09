@@ -180,13 +180,6 @@ pub(super) fn vf20_jump(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(eax, 4))
 }
 
-/// thiscall `(owner, name, unused)`, eax = this: the state's constructor, the base and the tweak members built in place.
-pub(super) fn state_ctor(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [owner, name, ..] = r.stack;
-    layout::construct_state(&mut ctx.mem, r.ecx, owner, name);
-    Ok(Return::void(r.ecx, 12))
-}
-
 /// The flush `E43Vf74` makes: the body's slot 0 (`E34Call0_0::S00`), a thiscall on the body through its vtable.
 /// `eax` is the slot's result when it runs.
 pub(super) struct Flush<'a> {

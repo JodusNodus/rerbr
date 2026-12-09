@@ -34,22 +34,3 @@ pub(super) fn vec4_clear(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     clear_vec4().store(&mut ctx.mem, r.ecx);
     Ok(Return::void(r.ecx, 0))
 }
-
-/// thiscall on the vector (`ecx`) with `(scale, out*)`, ret 8: `CFloat3::Scale` (0x473cd0), `out = this * scale` over
-/// four lanes. Eax is `out`.
-pub(super) fn float3_scale(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [scale, out, ..] = r.stack;
-    on_solids(ctx, |s| layout::scaled(s, r.ecx, out, f32::from_bits(scale)));
-    Ok(Return::void(out, 8))
-}
-
-/// thiscall on the three-float vector (`ecx`), no arguments: SSE `Length`, returned as a float in st0.
-pub(super) fn float3_length(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let vector = Vec3::load(&ctx.mem, r.ecx);
-    Ok(Return::float(f64::from(vector.length3()), 0))
-}
-
-pub(super) fn vec_cross(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [b, out, ..] = r.stack;
-    Ok(Return::void(layout::vec3_cross(&mut ctx.mem, r.ecx, b, out), 8))
-}
