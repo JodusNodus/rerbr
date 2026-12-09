@@ -7,7 +7,7 @@ use std::path::Path;
 
 use rbr_recording::pose;
 use rbr_recording::{CONTROL_BYTES, WHEEL_BYTES};
-use rbr_step::runner::{self, CAR_BYTES};
+use rbr_step::runner::CAR_BYTES;
 
 use crate::live::Live;
 
@@ -52,12 +52,12 @@ impl ReplayTrace {
 
     /// The line of the frame `live` just ran in `substeps` steps.
     pub fn frame(&mut self, live: &Live, substeps: u32, control: &[u8; CONTROL_BYTES]) -> Result<(), String> {
-        let mem = live.mem();
+        let runner = live.runner();
         let word = |i: usize| f32::from_le_bytes(control[4 * i..4 * i + 4].try_into().unwrap());
-        let bytes = runner::frame_bytes(mem);
+        let bytes = rbr_step::read::frame_bytes(runner);
         let car = &bytes[..CAR_BYTES];
         let pose = pose::car_pose(car).ok_or("the car block is short")?;
-        let card = runner::time_keeper(mem).card;
+        let card = rbr_step::read::time_keeper(runner).card;
         let step = live.next_step() - 1;
         let first = *self.first.get_or_insert(step);
         let time = f64::from(step - first) * f64::from(live.step_clock().step);
@@ -73,18 +73,18 @@ impl ReplayTrace {
             word(2),
             word(3),
             word(4),
-            crate::live::hud_gear(live.runner()),
-            rbr_step::read::car_state(live.runner()).driveline_parameter,
+            crate::live::hud_gear(runner),
+            rbr_step::read::car_state(runner).driveline_parameter,
             card.last,
         );
-        let scratches = rbr_step::read::replay_scratches(live.runner());
+        let scratches = rbr_step::read::replay_scratches(runner);
         for k in 0..4 {
             let block = &bytes[CAR_BYTES + k * WHEEL_BYTES..CAR_BYTES + (k + 1) * WHEEL_BYTES];
             let axle = pose::wheel_pose(block).map_or([f32::NAN; 3], |w| w.axle);
             line += &wheel(&scratches[k], axle);
         }
         writeln!(self.file, "{line}").map_err(|e| self.failed(e))?;
-        self.probe.as_mut().map_or(Ok(()), |probe| probe.frame(mem, step, substeps))
+        self.probe.as_mut().map_or(Ok(()), |probe| probe.frame(live.mem(), step, substeps))
     }
 
     pub fn finish(mut self) -> Result<(), String> {
@@ -95,7 +95,7 @@ impl ReplayTrace {
 /// The front wheels' columns (FL FR, each [`WHEEL_HEADER`]'s) after the step: `--trace-wheels` on the autopilot's
 /// trace, from [`rbr_step::read::replay_scratches`], the torque through [`read`].
 pub fn front_wheels(runner: &rbr_step::runner::Runner) -> String {
-    let bytes = runner::frame_bytes(runner.image());
+    let bytes = rbr_step::read::frame_bytes(runner);
     let scratches = rbr_step::read::replay_scratches(runner);
     (0..2)
         .map(|k| {

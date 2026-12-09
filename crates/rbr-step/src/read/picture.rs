@@ -102,6 +102,11 @@ pub fn frame_bytes(runner: &Runner) -> Vec<u8> {
     crate::runner::frame_bytes(runner.image())
 }
 
+/// The body record's digest (`replay_trace` and `live::realtime`).
+pub fn frame_bytes_digest(runner: &Runner) -> u64 {
+    rbr_recording::realtime::digest(&frame_bytes(runner))
+}
+
 /// The steering record's surface index after the step.
 pub fn surface_index(runner: &Runner) -> u32 {
     let mem = runner.unheld_image();

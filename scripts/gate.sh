@@ -60,12 +60,37 @@ fi
 
 # start NAME CMD...: runs CMD in the background into /tmp/gate-<pid>-NAME.txt; finish NAME VERDICT_CMD waits for
 # it, and VERDICT_CMD (the log and the exit status) prints the line shown after "NAME:", exiting non-zero for a FAIL.
+# GATE_DRIVE_TIMEOUT (default 300 s) caps each drive so an infinite loop in a binding fails promptly instead of
+# hanging the gate.
+GATE_DRIVE_TIMEOUT=${GATE_DRIVE_TIMEOUT:-300}
+run_timed() {
+    local secs=$1
+    shift
+    "$@" &
+    local cmd_pid=$!
+    ( sleep "$secs" && kill -TERM "$cmd_pid" 2>/dev/null && sleep 2 && kill -KILL "$cmd_pid" 2>/dev/null ) &
+    local dog_pid=$!
+    wait "$cmd_pid"
+    local st=$?
+    kill "$dog_pid" 2>/dev/null
+    wait "$dog_pid" 2>/dev/null || true
+    if [ "$st" -eq 143 ] || [ "$st" -eq 137 ]; then
+        echo "timed out after ${secs}s"
+        return 124
+    fi
+    return "$st"
+}
 start() {
     local name=$1
     shift
     printf -v "began_${name//-/_}" %s "$SECONDS"
     "$@" >"/tmp/gate-$$-$name.txt" 2>&1 &
     printf -v "pid_${name//-/_}" %s "$!"
+}
+start_drive() {
+    local name=$1
+    shift
+    start "$name" run_timed "$GATE_DRIVE_TIMEOUT" "$@"
 }
 finish() {
     local name=$1 verdict=$2 log=/tmp/gate-$$-$1.txt status line pid=pid_${1//-/_} began=began_${1//-/_}
@@ -112,6 +137,10 @@ poison_drive() {
 
 # rsf_compare's headline "attempt 5: <stage> | <physics> | ...": the physics column, PASS only with exit status 0.
 standalone() {
+    if [ "$2" = 124 ]; then
+        echo "timed out (${GATE_DRIVE_TIMEOUT}s)"
+        return 1
+    fi
     local physics
     physics=$(sed -n 's/^attempt [0-9]*: [^|]*| \([^|]*\) |.*/\1/p' "$1" | head -1)
     physics=${physics% }
@@ -121,9 +150,9 @@ standalone() {
 
 if [ "$quick" = 1 ]; then
     quick_steps=${GATE_QUICK_STEPS:-3000}
-    start standalone drive drive2 5 --steps "$quick_steps"
+    start_drive standalone drive drive2 5 --steps "$quick_steps"
     finish poison_build built
-    [ "$fail" = 0 ] && start poison poison_drive
+    [ "$fail" = 0 ] && start_drive poison poison_drive
     finish standalone standalone
     [ -n "${pid_poison:-}" ] && finish poison standalone
     [ "$fail" = 0 ] && echo "gate (quick, $quick_steps steps): PASS" || { echo "gate (quick): FAIL"; exit 1; }
@@ -131,25 +160,29 @@ if [ "$quick" = 1 ]; then
 fi
 
 # Launch every drive (including aids, no longer blocked on standalone finishing) in parallel.
-start standalone drive drive2 5 --keep-work
-start aids "$standalone_bin" --boot --recording "$RBR_RECORDINGS/rsf/drive2/5/physics.bin" \
+start_drive standalone drive drive2 5 --keep-work
+start_drive aids "$standalone_bin" --boot --recording "$RBR_RECORDINGS/rsf/drive2/5/physics.bin" \
     --ngp-physics "$RBR_NGP_PHYSICS" --ffb-sensitivity 280,250,280 --head-gasket-durability 10 \
     --setup "$RBR_RECORDINGS/rsf/drive2/5/setup.lsp" --weather 2 --tyre 6 --rsf-car 55 --stage track-10_O \
     --steps 84084 --recorded-payload \
     --auto-gears on --gear-guard on --neutral-lock on --clutch-help on
-start tarmac drive drive1 2 --damage off --setup "$RBR_RECORDINGS/rsf/drive2/1/setup.lsp"
+start_drive tarmac drive drive1 2 --damage off --setup "$RBR_RECORDINGS/rsf/drive2/1/setup.lsp"
 # driverless playbacks (scripts/rsf-autopilot.sh), each to the step before its controls end (where rbr-standalone stops)
-start fwd-gravel drive ap-fwd-gravel 1 --steps 19353
-start rwd-gravel drive ap-rwd-gravel 1 --steps 45485
-start fwd-tarmac drive ap-fwd-fast 1 --steps 40392
-start awd-wet drive ap-awd-wet 1 --steps 40392
-start rwd-wet drive ap-rwd-wet 1 --steps 61155
-start retail drive ngp-pair1 1 --steps 13043
+start_drive fwd-gravel drive ap-fwd-gravel 1 --steps 19353
+start_drive rwd-gravel drive ap-rwd-gravel 1 --steps 45485
+start_drive fwd-tarmac drive ap-fwd-fast 1 --steps 40392
+start_drive awd-wet drive ap-awd-wet 1 --steps 40392
+start_drive rwd-wet drive ap-rwd-wet 1 --steps 61155
+start_drive retail drive ngp-pair1 1 --steps 13043
 
 finish poison_build built
-[ "$fail" = 0 ] && start poison poison_drive
+[ "$fail" = 0 ] && start_drive poison poison_drive
 
 aids() {
+    if [ "$2" = 124 ]; then
+        echo "timed out (${GATE_DRIVE_TIMEOUT}s)"
+        return 1
+    fi
     grep -om1 "[0-9]* of [0-9]* steps run" "$1" || echo "no run line"
     [ "$2" -le 1 ] && ! grep -qE "^  (stopped: |Game's time card differs|Game's application state .* differs)" "$1"
 }
