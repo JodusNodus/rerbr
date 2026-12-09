@@ -164,8 +164,8 @@ keys (NGP's refresh in f64, `wheel/refresh.rs`), `linkage::solve` is AC's own li
 ## Car models (`model.rs`, `rbr-ac-cars model CAR --template NGP.sgc --out DIR [--skin NAME] [--name NAME]`), exterior only
 
 Writes `Cars/<name>/` (`.sgc`, `.ini`, `_shaders.ini`, textures) that `viewer --car-pack <pack> --car-model <.sgc>` draws.
-Reuses `rbr_dirt_rally::car_pack` (`Piece`, `Face`, `Style`, `split`, `sgc_file`, `ini_file`, `shaders_file`, `Template`, made
-`pub`, `Face` `Clone`; no behaviour change, the diff is visibility) and `rbr_ac_tracks::assetto::kn5`. The template keeps its
+Uses the model writer in `rbr-car-model` (`Piece`, `Face`, `Style`, `split`, `sgc_file`, `ini_file`, `shaders_file`, `Template`; no
+DiRT dependency, `rbr-dirt-rally` uses it too) and `rbr_ac_tracks::assetto::kn5`. The template keeps its
 hulls, helpers, cameras, crew and settings. Not done (phase 2): cockpit, driver, lamps lit, damage, wheel animation, mud.
 
 - KN5: `<car>.kn5` is the best LOD, the largest `.kn5` that is not `collider`, `codriver` or `_lod_*` (Yaris: `toyota_yaris.kn5`
