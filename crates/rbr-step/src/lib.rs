@@ -477,21 +477,21 @@ pub(crate) mod tests {
         }
         let expected = [
             ("car_body", 89),
-            ("collision", 58),
+            ("collision", 57),
             ("engine_driveline", 31),
             ("entities", 83),
             ("game_log", 1),
             ("graph", 2),
             ("ngp", 21),
             ("ntweak", 4),
-            ("physics_core", 34),
+            ("physics_core", 33),
             ("rigid-body", 46),
             ("spring_damper", 3),
             ("timekeeper", 1),
             ("timing", 4),
             ("tyre", 10),
             ("vcu", 16),
-            ("wheel", 26),
+            ("wheel", 13),
         ];
         assert_eq!(counts.into_iter().collect::<Vec<_>>(), expected);
     }

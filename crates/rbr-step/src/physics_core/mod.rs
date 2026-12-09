@@ -17,9 +17,10 @@ mod step_forward;
 use crate::collision::E37_EDGE_EDGE;
 use crate::rigid_body::{BODY_EVENT_EMIT, E43VF64, E43VF6C, LOOKUP_TWIN, WALKER};
 pub(crate) use detection::detector_vf04;
+pub(crate) use detection::kernel_collect_in;
 use detection::{
-    collide_window, e46_l2_vf04, giant_vf04, kernel_5bd0, l1_collision_vf04, l1_pen_vf04, penetration_check,
-    penetration_ctor, penetration_vf04, run_collision_detectors, PENETRATION_CTOR,
+    collide_window, e46_l2_vf04, giant_vf04, l1_collision_vf04, l1_pen_vf04, penetration_check, penetration_ctor,
+    penetration_vf04, run_collision_detectors, PENETRATION_CTOR,
 };
 use mounted_body::{mounted_pose_update, mounted_set_state, mounted_vf64, mounted_vf6c};
 use passenger_step::{pull_run, spring_run, step_run};
@@ -61,7 +62,7 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("physics_core", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 34] = [
+pub static BINDINGS: [Binding; 33] = [
     bind(SPRING, "E45PSmalls::M29E0", spring_run),
     bind(PULL, "E45PSmalls::M2BC0", pull_run),
     bind(PASSENGER_STEP, "CPassenger::Step", step_run),
@@ -81,7 +82,6 @@ pub static BINDINGS: [Binding; 34] = [
     bind(0x524480, "CL2PenetrationDetector::Vf04", penetration_vf04),
     bind(0x5246a0, "E45_M46A0", m46a0),
     bind(0x525a20, "E46L1PenDetector::Vf04", l1_pen_vf04),
-    bind(0x525bd0, "E46_Kernel5bd0", kernel_5bd0),
     bind(0x5257e0, "E46L2Detector::Vf04", e46_l2_vf04),
     bind(0x526ad0, "CL1CollisionDetector::Vf04", l1_collision_vf04),
     bind(0x526cc0, "CPhysics::PenCheck", penetration_check),

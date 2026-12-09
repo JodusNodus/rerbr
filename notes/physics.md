@@ -191,8 +191,13 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
   members...]` arrays from `E43_ExclA000`; a member is removed by `exclusion::remove_exclusion_at` when a hinge
   breaks); the entity lists (the sleeping list holds 3172-8217 nodes); the `.col` tree, mesh grids and water meshes;
   props. The wheel step (`wheel/layout/step.rs`) runs on locals with value calls; its `StepCalls` impl
-  (`rbr-step/src/wheel/step.rs`) keeps the original's frame as scratch for the callees still run by address (probe,
-  compose, to-world, point velocity, carcass edges, edge forces, spin cross, hub torque, top mount, particle emit).
+  (`rbr-step/src/wheel/step.rs`) keeps the original's frame as scratch for the callees still run by address (the
+  vtable slots and NGP wrappers, the signal emits, sin/cos, the dead point velocity, the boot transforms). The
+  probe and its callees now go direct: the table lerp, the blend (the tyre's `BlendTable` plus the blend ops), the
+  contact pick, the ray block and refresh, the spin cross, the carcass edges, the edge forces, the top mount, the
+  hub torque, the world compose and to-world, the mesh ray, the box and segment tests, the edge sweep and the
+  entity collect (the last five through `collision`/`physics_core` helpers reusing their hosts), the binary load
+  and the setup copies; the boot strut shares one `refresh_in` with the step, and `M3B900`'s binding is gone.
   The tyre step's no-contact path leaves the sticking load (`+0x2c`) unwritten, so the impl zeroes
   it first (dropping the zero diverges, drive2/5 step 18959; `frame-reads`: 418 of 8328 wheel steps read the zero).
   The step's direct calls assert that the car's state is held and that NGP's strut and tyre steps run: their

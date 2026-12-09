@@ -8,7 +8,7 @@ use super::fields::{
     RAY_EDGE_MINUS, RAY_EDGE_PLUS, RAY_NORMAL, RAY_VALID, STRUT, STRUT_INNER_BUMP_POS, STRUT_LENGTH,
     STRUT_OUTER_BUMP_POS, STRUT_TWEAK, WORLD_AXLE, XFORM_CAR, XFORM_PAIRS,
 };
-use super::host::{transform_call, CarSlotCalls, CarXform, SlotCalls, StrutCalls, SubCalls, WalkCalls};
+use super::host::{transform_call, CarSlotCalls, CarXform, SlotCalls, StrutCalls, WalkCalls};
 use super::store::WheelStore;
 use super::typed::slot;
 use crate::car_body::layout::slot as car_slot;
@@ -201,15 +201,15 @@ pub fn edge_residue<S: WheelStore>(mem: &S, sp: u32) -> f32 {
 }
 
 /// `CWheel::Unk94d0` (0x5394d0, thiscall on the wheel; stack `block`, `v`, `acc` and two words it does not read; `ret
-/// 0x14`) entered at `sp`: `axis_force::axis_force` of the velocity at `v` on the edge ray block `block` (its normal and
-/// its `+0x5c` scale), into the accumulator at `acc` and `this+0xe40` (name ours). The frame's temporaries are not
-/// written; `residue` is the remainder's lane 3 ([`edge_residue`]). Returns eax, the copy's destination.
-pub fn edge_force<S: WheelStore>(mem: &mut S, this: u32, block: u32, v: u32, acc: u32, residue: f32) -> u32 {
+/// 0x14`): `axis_force::axis_force` of the `velocity` on the edge ray block `block` (its normal and its `+0x5c`
+/// scale), into the accumulator at `acc` and `this+0xe40` (name ours). `residue` is the remainder's lane 3, 0.0 where
+/// the original leaves its stack word unwritten (`crate::RESIDUE` on the runner). Returns eax, the copy's destination.
+pub fn edge_force<S: WheelStore>(mem: &mut S, this: u32, block: u32, velocity: Vec4, acc: u32, residue: f32) -> u32 {
     let input = AxisForceIn {
         axis: Vec4::load(mem, block + RAY_NORMAL),
         scale: mem.f32(block + BLOCK_CLAMP_A),
         probe_direction: Vec4::load(mem, this + PROBE_DIRECTION),
-        velocity: Vec4::load(mem, v),
+        velocity,
         force: Vec4::load(mem, acc),
         residue,
     };
@@ -225,13 +225,13 @@ fn gated_on<S: WheelStore>(mem: &S, block: u32) -> bool {
     mem.u32(block + RAY_VALID) != 0 && mem.f32(block + BLOCK_CLAMP_A) != 0.0
 }
 
-/// `CWheel::Unk97a0` (0x5397a0, thiscall, stack `a`, `b`, `c`; returns 1 when an edge block is gated on) (name ours).
-/// The vector `v`, the velocity of the edge, is the cross of the world axle and the probe direction, scaled by the spin
-/// rate times 0.2, plus the hub's velocity. Each gated-on edge block (the plus edge's first) gets `v` through
-/// `SubCalls::edge_force`. The port sets the cross's lane 3 and `v`'s lane 3 to 0. The asm's four-lane multiply carries
-/// the stack's old lane 3 through the cross into `v`, but `Unk94d0` reads only `v`'s first three lanes, so it has no
-/// effect.
-pub fn edge_forces<S: WheelStore>(host: &mut impl SubCalls, mem: &mut S, this: u32, a: u32, b: u32, c: u32) -> bool {
+/// `CWheel::Unk97a0` (0x5397a0; returns 1 when an edge block is gated on) (name ours). The vector `v`, the velocity
+/// of the edge, is the cross of the world axle and the probe direction, scaled by the spin rate times 0.2, plus the
+/// hub's velocity. Each gated-on edge block (the plus edge's first) gets `v` through [`edge_force`], into the
+/// accumulator at `acc`. The port sets the cross's lane 3 and `v`'s lane 3 to 0. The asm's four-lane multiply carries
+/// the stack's old lane 3 through the cross into `v`, but `edge_force` reads only `v`'s first three lanes, so it has
+/// no effect.
+pub fn edge_forces<S: WheelStore>(mem: &mut S, this: u32, acc: u32) -> bool {
     let plus = this + RAY_EDGE_PLUS;
     let minus = this + RAY_EDGE_MINUS;
     let on_plus = gated_on(mem, plus);
@@ -248,10 +248,10 @@ pub fn edge_forces<S: WheelStore>(host: &mut impl SubCalls, mem: &mut S, this: u
         w: 0.0,
     };
     if on_plus {
-        host.edge_force(this, plus, v, a, b, c);
+        edge_force(mem, this, plus, v, acc, 0.0);
     }
     if on_minus {
-        host.edge_force(this, minus, v, a, b, c);
+        edge_force(mem, this, minus, v, acc, 0.0);
     }
     true
 }

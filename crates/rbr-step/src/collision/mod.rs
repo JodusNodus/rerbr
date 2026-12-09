@@ -30,9 +30,9 @@ pub(crate) use contacts::{body_vf_d8, body_vf_e8, body_vf_f4};
 use edge::edge_edge;
 use queries::{
     collect, face_query, grid_add_edge, grid_ops_m6610, grid_ray, grid_sample_a, grid_sample_b, grid_sync,
-    mesh_copy_bounds, mesh_is_active, ray_clear, ray_seeds, seg_test, segment_sweep, segment_test, system_vf00,
+    mesh_copy_bounds, mesh_is_active, ray_clear, ray_seeds, seg_test, segment_test, system_vf00,
 };
-pub(crate) use queries::{ray_clear_at, ray_seeds_at};
+pub(crate) use queries::{mesh_ray_query_in, ray_clear_at, ray_seeds_at, segment_sweep_in};
 use solver::{
     alloc_event, apply_event_impulse, apply_offsets, clear_contact_rows, contact_rows, correct_penetrations,
     drain_events, event_count, event_query_bodies, init_full, min_contact_time, plane_diff, refresh_events,
@@ -50,7 +50,7 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("collision", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 58] = [
+pub static BINDINGS: [Binding; 57] = [
     bind(0x4f3950, "E36Collect", collect),
     bind(0x4faeb0, "CBodyLink::MoveToCell (ours)", move_to_cell),
     bind(0x4f6550, "E38RaySeeds", ray_seeds),
@@ -63,7 +63,6 @@ pub static BINDINGS: [Binding; 58] = [
     bind(0x4febc0, "E38Ops::M_EBC0", face_query),
     bind(0x4e4960, "CBrakeWallManager::RaycastEntry", raycast_entry),
     bind(0x4e4490, "CMultiSignal1<CSigCarBrakeWallPenetration const &>::Emit", brake_wall_emit),
-    bind(0x4fad90, "E38SegmentSweep", segment_sweep),
     bind(0x4e03b0, "CCellGrid::LookupTwin", lookup_twin),
     bind(0x4e1120, "CBody::Vf40", body_vf40),
     bind(0x4e1230, "CBody::VfCC", body_vf_cc),

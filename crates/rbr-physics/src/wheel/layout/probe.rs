@@ -7,9 +7,7 @@ use super::fields::{
 };
 use super::store::WheelStore;
 use super::typed::{slot, Slot};
-use crate::car_body::layout as car_layout;
 use crate::math::vec::Vec4;
-use crate::physics_core::layout::COLLISION_GLOBAL;
 
 /// The probe's scratch, as offsets from the body's frame `S` (its `esp` after the prologue, see `PROBE_PROLOGUE`): the
 /// E46 output `rayWork` at `PROBE_RAYS` (the list `E45_M46A0` reads), the eight ray objects of `PROBE_RAY_SIZE` bytes
@@ -74,21 +72,20 @@ pub trait GroundCalls {
     fn ray_blocks_init(&mut self, blocks: u32);
     /// The eight rays' destructor iterator (0x70c4da) over `blocks`.
     fn ray_blocks_fini(&mut self, blocks: u32);
-    /// `E46_Kernel5bd0` (0x525bd0, stdcall, with ECX = the world, `physics_core::layout::detector_calls::kernel_collect`):
-    /// the entities between `a` and `b`, mask 8, no exclusion, to `out`.
-    fn collect_entities(&mut self, world: u32, a: u32, b: u32, out: u32);
+    /// `E46_Kernel5bd0` (0x525bd0, `physics_core::layout::detector_calls::kernel_collect`): the entities between `a`
+    /// and `b`, mask 8, no exclusion, to `out`.
+    fn collect_entities(&mut self, a: u32, b: u32, out: u32);
     /// `E38Ops::M_D760X` (0x4fd760, `collision::mesh::mesh_ray_query`) on `object` with `(b, c, d, 0)`: its result.
     fn mesh_ray_query(&mut self, object: u32, b: u32, c: u32, d: u32) -> u32;
-    /// `E45_M46A0` (0x5246a0) on the world with `(a, b, list, out)`: the sweep of the collected edges from `a` to `b`,
-    /// its hit words to `out`; the hit object's pointer, or 0.
-    fn cast_ray(&mut self, world: u32, a: u32, b: u32, list: u32, out: u32) -> u32;
+    /// `E45_M46A0` (0x5246a0) with `(a, b, list, out)`: the sweep of the collected edges from `a` to `b`, its hit
+    /// words to `out`; the hit object's pointer, or 0.
+    fn cast_ray(&mut self, a: u32, b: u32, list: u32, out: u32) -> u32;
     /// The hit object's virtual at `+0x154` (ECX = `hit`): its eax.
     fn hit_flag(&mut self, hit: u32) -> u32;
-    /// `E51Wheel::M3D460` (0x53d460, [`update_ray_block`](super::update_ray_block)) on the wheel with `(block, limit,
-    /// floor)`.
-    fn update_ray_block(&mut self, wheel: u32, block: u32, limit: f32, floor: f32);
-    /// `E38_004FAD90` (0x4fad90, stdcall, with ECX = `object`): `(a, b, c, d)`, its eax.
-    fn segment_sweep(&mut self, object: u32, a: u32, b: u32, c: u32, d: u32) -> u32;
+    /// `E51Wheel::M3D460` (0x53d460, [`update_ray_block`](super::update_ray_block)) with `(block, limit, floor)`.
+    fn update_ray_block(&mut self, block: u32, limit: f32, floor: f32);
+    /// `E38_004FAD90` (0x4fad90, stdcall): `(a, b, c, d)`, its eax.
+    fn segment_sweep(&mut self, a: u32, b: u32, c: u32, d: u32) -> u32;
     /// `CWheel::Unk9290` (0x539290, [`pick_contact`](super::pick_contact)) on the wheel with `(a, b, out)`.
     fn pick_contact(&mut self, wheel: u32, a: u32, b: u32, out: u32);
     /// `CWheel::Unk9900` (0x539900) on the wheel with `(x, y, z)`.
@@ -152,9 +149,7 @@ pub fn ground_probe<S: WheelStore>(
     let list = frame + PROBE_RAYS;
     let blocks = frame + PROBE_RAY_BLOCKS;
     let buf = frame + PROBE_HIT;
-    let world = mem.u32(car_layout::WORLD);
     let object = tuning.collision;
-    let sweep = mem.u32(COLLISION_GLOBAL);
 
     let radius = calls.effective_radius(o + TYRE_SCRATCH);
     let offset = mem.u32(MINUS_EDGE_OFFSET);
@@ -170,14 +165,14 @@ pub fn ground_probe<S: WheelStore>(
     }
     calls.query_box_faces(object, hub, fv);
     calls.ray_blocks_init(blocks);
-    calls.collect_entities(world, hub, fv, list);
+    calls.collect_entities(hub, fv, list);
 
     // Ray 1: from the minus edge, its test vector is the probe direction plus the start; the hit goes to its block.
     let start = o + CARCASS_EDGE_MINUS;
     let v1 = frame + PROBE_V1;
     (scaled_plus(Vec4::load(mem, dir), 1.0, Vec4::load(mem, start))).store(mem, v1);
     mem.set_u32(minus + RAY_HIT, calls.mesh_ray_query(object, start, v1, minus + RAY_HIT_POINT));
-    let obj = calls.cast_ray(world, start, v1, list, buf);
+    let obj = calls.cast_ray(start, v1, list, buf);
     if !ray_misses(mem, calls, minus, buf, obj) {
         mem.set_u32(minus + RAY_HIT, 1);
         copy_words(mem, minus + RAY_HIT_POINT, buf, 16);
@@ -186,9 +181,9 @@ pub fn ground_probe<S: WheelStore>(
             mem.set(o, slot::ground_body, obj);
             best = dist;
         }
-        calls.update_ray_block(o, minus, radius, mem.get(o, slot::sector_values)[1]);
+        calls.update_ray_block(minus, radius, mem.get(o, slot::sector_values)[1]);
     } else if mem.u32(minus + RAY_HIT) != 0 {
-        calls.update_ray_block(o, minus, radius, mem.get(o, slot::sector_values)[1]);
+        calls.update_ray_block(minus, radius, mem.get(o, slot::sector_values)[1]);
     } else {
         mem.set_u32(minus + RAY_VALID, 0);
     }
@@ -198,7 +193,7 @@ pub fn ground_probe<S: WheelStore>(
     let v2 = frame + PROBE_V2;
     (scaled_plus(Vec4::load(mem, dir), 1.0, Vec4::load(mem, start))).store(mem, v2);
     mem.set_u32(plus + RAY_HIT, calls.mesh_ray_query(object, start, v2, plus + RAY_HIT_POINT));
-    let obj = calls.cast_ray(world, start, v2, list, buf);
+    let obj = calls.cast_ray(start, v2, list, buf);
     if !ray_misses(mem, calls, plus, buf, obj) {
         mem.set_u32(plus + RAY_HIT, 1);
         copy_words(mem, plus + RAY_HIT_POINT, buf, 16);
@@ -207,9 +202,9 @@ pub fn ground_probe<S: WheelStore>(
             mem.set(o, slot::ground_body, obj);
             best = dist;
         }
-        calls.update_ray_block(o, plus, radius, mem.get(o, slot::sector_values)[1]);
+        calls.update_ray_block(plus, radius, mem.get(o, slot::sector_values)[1]);
     } else if mem.u32(plus + RAY_HIT) != 0 {
-        calls.update_ray_block(o, plus, radius, mem.get(o, slot::sector_values)[1]);
+        calls.update_ray_block(plus, radius, mem.get(o, slot::sector_values)[1]);
     } else {
         mem.set_u32(plus + RAY_VALID, 0);
     }
@@ -221,7 +216,7 @@ pub fn ground_probe<S: WheelStore>(
     copy_into(mem, o, slot::centre_ray_end, v3);
     copy_into(mem, o, slot::probe_direction_copy, dir);
     mem.set_u32(centre + RAY_HIT, calls.mesh_ray_query(object, hub, v3, centre + RAY_HIT_POINT));
-    let obj = calls.cast_ray(world, hub, v3, list, buf);
+    let obj = calls.cast_ray(hub, v3, list, buf);
     let miss = ray_misses(mem, calls, centre, buf, obj);
     if !miss {
         mem.set_u32(centre + RAY_HIT, 1);
@@ -235,8 +230,8 @@ pub fn ground_probe<S: WheelStore>(
     }
     if !miss || mem.u32(centre + RAY_HIT) != 0 {
         // The sweep path: the centre block's update with the pose floor, then the sweep from the hub along the probe.
-        calls.update_ray_block(o, centre, radius, tuning.wheel.pose);
-        let hv = calls.segment_sweep(sweep, hub, v3, frame + PROBE_SWEEP_OUT, frame + PROBE_SWEEP_DIST);
+        calls.update_ray_block(centre, radius, tuning.wheel.pose);
+        let hv = calls.segment_sweep(hub, v3, frame + PROBE_SWEEP_OUT, frame + PROBE_SWEEP_DIST);
         let dist = mem.f32(frame + PROBE_SWEEP_DIST);
         let residue = if hv != 0 && radius > dist { radius - dist } else { 0.0 };
         mem.set(o, slot::sweep_residue, residue);

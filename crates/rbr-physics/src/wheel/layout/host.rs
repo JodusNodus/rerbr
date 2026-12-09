@@ -130,13 +130,6 @@ pub trait SubBlockInit {
     fn init_sub_block(&mut self, block: u32);
 }
 
-/// The call `CWheel::Unk97a0` makes on a gated-on edge ray block.
-pub trait SubCalls {
-    /// `CWheel::Unk94d0` (0x5394d0, [`edge_force`](super::edge_force)) as the asm calls it: `wheel` is the `this`
-    /// register, the first stack word is the ray block `block`, then `v` (a stack vector), `a`, `b` and `c`.
-    fn edge_force(&mut self, wheel: u32, block: u32, v: Vec4, a: u32, b: u32, c: u32);
-}
-
 /// The calls `E51Wheel::M3D030` (0x53d030) makes outside the wheel, one method each. The arguments and results are typed
 /// values; the host does its own memory.
 pub trait StrutCalls {
