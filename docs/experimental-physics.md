@@ -928,3 +928,11 @@ The full list, with the line each one supports, is in [notes/engine-model.md](..
 - BMW M3 E30 Group A (touring car) 0-60 mph about 4.3 s: https://www.supercars.net/blog/1990-bmw-m3-group/
 - Porsche 911 SC RS 0-60 mph 5.3 s: https://www.supercars.net/blog/all-brands/porsche/porsche-model-list/porsche-911-g-series/
 - Audi quattro A2 0-100 km/h about 4.5 s: https://www.ableitet.no/audi-rallye-quattro-a2/
+
+## Suspension force path
+
+Settings > Experimental > "Suspension force path" (`force_path = on` in `launcher-settings.ini`, off by default) makes the
+tyre force load each spring along the wheel's real path through the suspension, not along the strut as NGP 7's does,
+keeping each pack's own spring and damper rates. Cars roll about a fifth less and settle a little lower. It works with the
+switch above or without it (NGP 7's physics with the path alone is `--physics ngp-path`, the experimental's
+`experimental-path`). Its times, records and ghosts are kept apart under its own version, as the experimental's are.

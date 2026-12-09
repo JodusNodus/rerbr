@@ -719,6 +719,8 @@ struct Form {
     head_gasket: i32,
     /// The physics for every drive (`rbr-standalone --physics`), as saved.
     physics: physics::PhysicsProfile,
+    /// The suspension force path over it (`PhysicsProfile::with_force_path`), as saved.
+    force_path: bool,
     /// `rerbr --physics`: the session's physics over the saved one (never saved).
     session_physics: Option<physics::PhysicsProfile>,
     controls: ControlsPage,
@@ -759,9 +761,9 @@ impl Form {
         self.catalog.cars.get(self.car)
     }
 
-    /// The physics the drives run: the session's `--physics`, else the saved choice.
+    /// The physics the drives run: the session's `--physics`, else the saved choice with the force path.
     fn drive_physics(&self) -> physics::PhysicsProfile {
-        self.session_physics.unwrap_or(self.physics)
+        self.session_physics.unwrap_or_else(|| self.physics.with_force_path(self.force_path))
     }
 
     /// NGP's `physics.rbz`: the field's, else the first source's with NGP.

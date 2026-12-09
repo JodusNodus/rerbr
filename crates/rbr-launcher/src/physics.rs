@@ -64,6 +64,16 @@ impl PhysicsProfile {
         rbr_recording::physics::PhysicsId::current(self.name()).expect("every profile has a version")
     }
 
+    /// The profile with the suspension force path on (the rate-preserving one) or as it is: NGP 7's and the experimental
+    /// take their `-path` profile; any other, a dev profile, stays.
+    pub fn with_force_path(self, on: bool) -> Self {
+        match (on, self) {
+            (true, PhysicsProfile::Ngp) => PhysicsProfile::NgpPath,
+            (true, PhysicsProfile::Experimental) => PhysicsProfile::ExperimentalPath,
+            _ => self,
+        }
+    }
+
     /// `rerbr --physics NAME`'s profile.
     pub fn from_flag(name: &str) -> Option<Self> {
         Self::parse(name)
@@ -119,6 +129,7 @@ impl Choice for PhysicsProfile {
 pub fn experimental_section(
     ui: &mut Ui,
     physics: &mut PhysicsProfile,
+    force_path: &mut bool,
     session: Option<PhysicsProfile>,
     ffb: &mut rbr_input::ffb::Options,
 ) {
@@ -154,12 +165,20 @@ pub fn experimental_section(
         if experimental != (*physics != PhysicsProfile::Ngp) {
             *physics = if experimental { PhysicsProfile::Experimental } else { PhysicsProfile::Ngp };
         }
+        experiment(
+            rows,
+            "Physics",
+            "Suspension force path (experimental)",
+            force_path,
+            FORCE_PATH_HELP,
+            PHYSICS_PAGE,
+        );
     });
     ui.add_space(6.0);
     if let Some(session) = session {
         kit::hint(ui, &format!("This session: {} (rerbr --physics {})", session.label(), session.name()));
     }
-    if session.unwrap_or(*physics) != PhysicsProfile::Ngp {
+    if session.unwrap_or_else(|| physics.with_force_path(*force_path)) != PhysicsProfile::Ngp {
         kit::status_dot(ui, WARN, NO_RECORDS);
     }
 }
@@ -182,6 +201,10 @@ fn experiment(rows: &mut kit::Rows, label: &str, hint: &str, on: &mut bool, help
 
 const PHYSICS_HELP: &str = "ReRBR's engine model, aero, four-wheel-drive drivetrain loss and brush tyre, in place of \
                             NGP 7's. Its times, stage records and ghosts are kept apart under its version.";
+const FORCE_PATH_HELP: &str = "A trial: the tyre force loads the springs along the wheel's real path through the \
+                               suspension's links, not along the strut as NGP 7's does, with each pack's own spring \
+                               rates kept. Cars roll about a fifth less and sit a little lower. On its own it is NGP 7's \
+                               physics with this; with the switch above, ReRBR's. Kept apart as the experimental is.";
 const FFB_HELP: &str = "The wheel's force from the front tyres' grip, as Assetto Corsa EVO's, mapped straight: it \
                         goes light as the front lets go. Off: NGP's force and curve. Records are kept either way; the \
                         sensitivity may want a new value.";
