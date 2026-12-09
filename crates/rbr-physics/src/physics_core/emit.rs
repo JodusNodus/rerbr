@@ -1,7 +1,7 @@
 //! Signal dispatch in the physics core, over the physics core's store. The connections' invoke and the two log
 //! messages are the caller's (`SignalHost`).
 
-use super::layout::signal_emit::{OwnerHost, SignalHost};
+use super::layout::signal_emit::SignalHost;
 use super::layout::{signal_overflow, signal_slot};
 use super::signal::SLOT_COUNT;
 use super::store::CoreStore;
@@ -36,11 +36,4 @@ pub fn emit<S: CoreStore>(store: &mut S, host: &mut impl SignalHost<S>, signal: 
         }
     }
     store.set_signal_guard(signal, 0);
-}
-
-/// The pad/exit notify on the connection at `conn`: the connection calls its owner with the signal. Both notifies
-/// are the same code.
-pub fn notify_owner<S: CoreStore>(store: &mut S, host: &mut impl OwnerHost<S>, conn: u32, sig: u32) {
-    let owner = store.conn_owner(conn);
-    host.call_owner(store, owner, sig);
 }

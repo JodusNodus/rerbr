@@ -4,13 +4,11 @@
 use super::frames::ROOT_IDENTITY;
 use crate::car_body;
 use crate::entities::hinge_axes::{self, AxesHandles};
-use crate::entities::hinge_frame_walks::FrameWalkInput;
 use crate::entities::hinge_limits::{HingeState, LimitSpring, RotationBlock};
 use crate::entities::hinge_offset::OffsetInput;
 use crate::entities::hinge_pivot::{Pivot, PivotHandles, PivotInput};
 use crate::entities::hinge_pose::{PoseBody, PoseDefinition, PoseHandles, PoseState};
 use crate::entities::hinge_refresh::{RefreshHandles, RefreshState};
-use crate::entities::hinge_signals::SignalInput;
 use crate::entities::hinge_slip::{SlipHandles, SlipInput};
 use crate::entities::hinge_solve::{ContactHandles, EntryTerms, SolveTerms};
 use crate::entities::hinge_stops::Limits;
@@ -127,7 +125,6 @@ const DEF_INERTIA: u32 = 0x4BC;
 const DEF_SPRING_RATE: u32 = 0x4CC;
 const DEF_DAMPING: u32 = 0x4DC;
 const DEF_UNLOCKED: u32 = 0x4EC;
-const DEF_BODY_ID: u32 = 0x4FC;
 
 // The owner car (`CCar`, at `car`).
 /// The car's angular velocity (+0x190; its tweak object at +0x180 is the gate the pivot tests the address of), its
@@ -141,11 +138,6 @@ const CAR_ANGULAR_ACCELERATION: u32 = 0x260;
 /// and its speed word (named by use: the slip squares it) at +0xc00.
 const STATE_VECTOR: u32 = 0xC10;
 const STATE_SPEED: u32 = 0xC00;
-/// The CDef pointer in the CPhysics (`g_1659b70`), the CDef's debug flags, and the flag the frame walks test (its
-/// meaning is inferred from the guard).
-const PHYSICS_DEF: u32 = 0x24;
-const DBG_FLAGS: u32 = 0x160E0;
-const DBG_HINGE_FLAG: u32 = 0x40_0000;
 /// The state signal's offset from the signal manager.
 const STATE_SIGNAL: u32 = 0xE438;
 
@@ -308,11 +300,6 @@ fn limit_block<W: SolidWords + ?Sized>(w: &W, def: u32, idx: u32) -> LimitSpring
     }
 }
 
-/// The body's limit state word `idx` (any index: the address the asm forms).
-fn limit_state_at(this: u32, idx: u32) -> u32 {
-    this.wrapping_add(HINGE_SPRING_POSITIONS).wrapping_add(idx.wrapping_mul(4))
-}
-
 impl<W: SolidWords> HingeStore for W {
     fn hinge_link(&self, this: u32) -> u32 {
         self.word(this + HINGE_LINK)
@@ -332,10 +319,6 @@ impl<W: SolidWords> HingeStore for W {
         self.word(this + HINGE_OWNER) != 0
     }
 
-    fn load_hinge_limit(&self, def: u32, idx: u32) -> LimitSpring {
-        limit_block(self, def, idx)
-    }
-
     fn load_hinge_limits(&self, def: u32) -> [LimitSpring; 2] {
         std::array::from_fn(|i| limit_block(self, def, i as u32))
     }
@@ -349,30 +332,14 @@ impl<W: SolidWords> HingeStore for W {
         }
     }
 
-    fn body_limit(&self, this: u32, idx: u32) -> LimitSpring {
-        limit_block(self, self.word(this + HINGE_DEF), idx)
-    }
-
     fn body_limits(&self, this: u32) -> [LimitSpring; 2] {
         self.load_hinge_limits(self.word(this + HINGE_DEF))
-    }
-
-    fn limit_position(&self, this: u32, idx: u32) -> f32 {
-        f(self, limit_state_at(this, idx))
-    }
-
-    fn store_limit_position(&mut self, this: u32, idx: u32, value: f32) {
-        set_f(self, limit_state_at(this, idx), value);
     }
 
     fn store_limit_positions(&mut self, this: u32, values: [f32; 2]) {
         for (i, value) in values.into_iter().enumerate() {
             set_f(self, this + HINGE_SPRING_POSITIONS + 4 * i as u32, value);
         }
-    }
-
-    fn angle_rate(&self, this: u32) -> (f32, f32) {
-        (f(self, this + HINGE_ANGLE), f(self, this + HINGE_RATE))
     }
 
     fn hinge_angle(&self, this: u32) -> f32 {
@@ -443,29 +410,6 @@ impl<W: SolidWords> HingeStore for W {
         }
     }
 
-    /// The inputs `SimFB40` reads (`SignalInput`). Its branches test the key and the owner; the addresses it forms are not
-    /// tested in memory, so every field is read here.
-    fn signal_input(&self, this: u32) -> SignalInput {
-        let definition = self.word(this + HINGE_DEF);
-        let link = self.word(this + HINGE_LINK);
-        SignalInput {
-            body: this,
-            orientation_matrix: this + HINGE_ORIENTATION_MATRIX,
-            identity: self.word(ROOT_IDENTITY),
-            hinge_point_bf: definition + DEF_HINGE_POINT_BF,
-            key: self.word(this + HINGE_KEY),
-            owner: self.word(this + HINGE_OWNER),
-            orientation: floats(self, this + HINGE_ORIENTATION),
-            linear_velocity: floats(self, this + HINGE_LINEAR_VELOCITY),
-            angular_velocity: floats(self, this + HINGE_ANGULAR_VELOCITY),
-            hinge_point_rf: floats(self, definition + DEF_HINGE_POINT_RF),
-            body_id: self.word(definition + DEF_BODY_ID),
-            angle: f(self, this + HINGE_ANGLE),
-            default_angle: f(self, definition + DEF_DEFAULT_ANGLE),
-            link_flag: self.word(link),
-        }
-    }
-
     /// The definition's `+0x4bc` (`b0`) and `+0x16c` (`mass`), read before `SimE1D0`.
     fn solve_entry_terms(&self, this: u32) -> EntryTerms {
         let def = self.word(this + HINGE_DEF);
@@ -495,29 +439,6 @@ impl<W: SolidWords> HingeStore for W {
     /// The solve's value, which `SimEAD0` writes at +0x624.
     fn store_solved(&mut self, this: u32, value: f32) {
         set_f(self, this + HINGE_SOLVED, value);
-    }
-
-    /// The inputs of `CHingedRigidBody::SimDB40` (0x51db40) at `this`, or `None` when its guard fails: the debug flag is
-    /// clear, or there is no owner car. The asm tests the flag first, then the car.
-    fn frame_walk_input(&self, this: u32) -> Option<FrameWalkInput> {
-        let physics = self.word(car_body::layout::WORLD);
-        let flags = self.word(self.word(physics + PHYSICS_DEF) + DBG_FLAGS);
-        let car = self.word(this + HINGE_OWNER);
-        if flags & DBG_HINGE_FLAG == 0 || car == 0 {
-            return None;
-        }
-        let def = self.word(this + HINGE_DEF);
-        Some(FrameWalkInput {
-            identity: self.word(ROOT_IDENTITY),
-            body: this,
-            car,
-            hinge_rotation: mat3(self, this + HINGE_ROTATION),
-            frame_matrix: mat3(self, this + HINGE_FRAME_MATRIX),
-            axes_rf: mat3(self, def + DEF_AXES_RF),
-            inverse_origin_bf: vec3(self, def + DEF_INVERSE_ORIGIN_BF),
-            hinge_point_rf: vec3(self, def + DEF_HINGE_POINT_RF),
-            face_normal_bf: vec3(self, def + DEF_FACE_NORMAL_BF),
-        })
     }
 
     /// The inputs of `CHingedRigidBody::SimD860` (0x51d860) at `this`.

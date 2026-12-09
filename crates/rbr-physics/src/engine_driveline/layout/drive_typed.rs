@@ -134,12 +134,6 @@ const DAMAGE_GEAR_SCALE_AT: u32 = 0x48;
 /// The damage handler's diff-lock enable (`+0x90`).
 const DAMAGE_LOCKS_ENABLED: u32 = 0x90;
 
-/// The gear request of the drive at `drive` (its state's `+0x564`, an `NTweak` header whose dirty word is
-/// `DriveStateObj::commanded`'s), which `CDrive::M6840` passes to `SetDirty`.
-pub fn gear_request_at(mem: &Mem, drive: u32) -> u32 {
-    DriveImage::of(mem, drive).state + DriveStateObj::commanded.at - crate::ntweak::DIRTY
-}
-
 /// The address of wheel `k`'s block of the state at `state`.
 pub fn wheel_at(state: u32, k: u32) -> u32 {
     state + WHEELS_AT + WHEEL_STRIDE * k
@@ -863,10 +857,6 @@ impl DriveStore for DriveView<'_> {
 
     fn store_state(&mut self, value: &DriveState) {
         self.at.write(self.mem, |d, _| d.set_drive_state(value))
-    }
-
-    fn store_commanded_gear(&mut self, value: &DriveState) {
-        self.at.write(self.mem, |d, _| d.state.commanded = value.commanded_gear)
     }
 
     fn worker(&self) -> DriveWorker {

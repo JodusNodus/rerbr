@@ -5,7 +5,6 @@
 //! `signal::emit`), its time decode (`decode_time`, 0x523360) and its spring (`spring`, 0x5229e0) are here; the spring
 //! writes lane 3 from stack garbage, which the port does not reproduce.
 
-use super::signal_emit::SignalHost;
 use crate::mem::Mem;
 use crate::physics_core::layout;
 use crate::physics_core::passenger::{self, spring_step, SpringLane};
@@ -74,14 +73,6 @@ const HOST_AT: u32 = 0x14;
 const VELOCITY_AT: u32 = 0x30;
 /// The time decode's seconds with the fraction (`this + 0x10`).
 const SECONDS_AT: u32 = 0x10;
-
-/// The calls the passenger's flag test, incar shake and time decode make outside this port, in the original's order.
-pub trait ShakeHost: SignalHost {
-    /// `E37Get67C` (0x4f7e40, ecx): the word at +0x67c of the object `obj`.
-    fn grid_flag(&mut self, mem: &mut Mem, obj: u32) -> u32;
-    /// `E20Clear6::Clear6` (0x49fea0) on the payload at `at`: six vectors cleared.
-    fn clear_payload(&mut self, mem: &mut Mem, at: u32);
-}
 
 /// `E45PSmalls::M3360` (0x523360, thiscall, `v` the double argument): the sign of `v` (+0), then its magnitude split into
 /// days (+4), hours (+8), minutes (+0xc) and, with the fraction, the seconds (float at +0x10).

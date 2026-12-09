@@ -627,30 +627,6 @@ fn gear_speeds<S: VcuStore>(
     Some((engine, calls.car_speed(store.car())))
 }
 
-/// `CScratchSim::GearboxUpdate (dt)`: the gear logic. With the launch flag off, or a shift under way, it returns before
-/// any call. The requests' `CDrive::Set47B0` writes (`SetDirty` and the commanded gear) are the gear block it stores.
-pub fn gearbox_update<S: VcuStore + DriveBlocks>(store: &mut S, calls: &mut impl VcuCalls, dt: f32, tuning: Tuning) {
-    let scratch = store.scratch();
-    let drive = store.parts().drive;
-    let mut gears = store.gearbox(drive);
-    let (engine, speed) = gear_speeds(store, calls, &scratch, &gears).unwrap_or((0.0, 0.0));
-    let input = super::gear::Input {
-        launch_enabled: scratch.launch_enabled,
-        vcu_enabled: scratch.vcu_enabled,
-        pedals: scratch.pedals,
-        engine,
-        speed,
-        dt,
-        gear_count: store.gear_count(drive),
-        tuning,
-    };
-    let def = store.def();
-    let mut state = store.state();
-    super::gear::update(input, &def, &mut state, &mut gears);
-    store.store_state(&state);
-    store.store_gearbox(drive, &gears);
-}
-
 /// `CScratchSim::LaunchClutch (dt)`: the launch clutch, sent to the drive's `Set4820` (nothing with the launch mode
 /// off); eax is the send's, else 0.
 pub fn launch_clutch<S: VcuStore + DriveBlocks>(

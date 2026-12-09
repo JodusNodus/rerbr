@@ -3,7 +3,6 @@
 
 use super::hinge_detach;
 use super::store::EntityStore;
-use crate::math::vec::Vec4;
 
 /// The calls the dispatch makes on the entity. The flags are read at each test, since the calls may change them. The callees
 /// get the arguments `[a, c, e, f, g]` (`a` and `c` are the addresses of the caller's argument slots, which the callees may
@@ -65,13 +64,4 @@ pub fn clear_car_bodies<S: EntityStore>(store: &mut S, car: u32, body: u32, call
             store.store_car_body_slot(car, i, 0);
         }
     }
-}
-
-/// The componentwise product: `out[i] = this[i] * a[i]` over four floats (`Vec4::mul_lanes`).
-/// Both inputs are read before `out` is written, so `out` may alias either one.
-pub fn componentwise_mul<S: EntityStore>(store: &mut S, this: u32, a: u32, out: u32) {
-    let [x, y, z, w] = store.vec4(this);
-    let [ax, ay, az, aw] = store.vec4(a);
-    let p = Vec4 { x, y, z, w }.mul_lanes(Vec4 { x: ax, y: ay, z: az, w: aw });
-    store.store_vec4(out, [p.x, p.y, p.z, p.w]);
 }

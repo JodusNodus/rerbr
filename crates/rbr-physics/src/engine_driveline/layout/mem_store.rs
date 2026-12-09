@@ -14,7 +14,7 @@ use super::engine_objects::{
 };
 use super::tables::{BlendKnot, CurveKnot, UnitSplit};
 use crate::engine_driveline::drive_line::DriveLinePoint;
-use crate::engine_driveline::sim::{BlendRec, Bracket};
+use crate::engine_driveline::sim::BlendRec;
 use crate::engine_driveline::store::{EngineStore, EngineTables};
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
@@ -187,14 +187,6 @@ impl<R: Raw> EngineTables for R {
             .collect()
     }
 
-    /// The knots of a bracket table (`E41_BlendW`'s argument): the count at `at`, the records' pointer at `at + 4`, and
-    /// each record's key at +0 (0xc bytes apart).
-    fn bracket_keys(&self, at: u32) -> Vec<f32> {
-        let count = self.u32(at) as usize;
-        let records = self.u32(at + 4);
-        (0..count as u32).map(|k| self.f32(records + 0xc * k)).collect()
-    }
-
     /// The knots of a two-level blend table at `at`: the outer count at +0 and the records' pointer at +4, each record 0xc
     /// bytes (key, sub-table count, sub-table pointer). Each sub-table is read with its own count.
     fn blend_table(&self, at: u32) -> Vec<BlendKnot> {
@@ -206,14 +198,6 @@ impl<R: Raw> EngineTables for R {
                 BlendKnot { key: self.f32(row), records: self.blend_records(row, self.u32(row + 4) as usize) }
             })
             .collect()
-    }
-
-    /// The four outputs of `E41_BlendW`, written through the pointers the caller passed (`hi`, `lo` as ints).
-    fn store_bracket(&mut self, b: &Bracket, out: [u32; 4]) {
-        self.set_u32(out[0], b.hi as u32);
-        self.set_u32(out[1], b.lo as u32);
-        self.set_f32(out[2], b.w_upper);
-        self.set_f32(out[3], b.w_lower);
     }
 
     /// `n` consecutive floats at `at`.

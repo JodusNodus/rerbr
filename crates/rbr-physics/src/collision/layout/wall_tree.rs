@@ -13,7 +13,7 @@ pub const fn is_active() -> u32 {
     1
 }
 
-pub use crate::collision::wall::{query_box, query_point, query_xy_box};
+pub use crate::collision::wall::{query_box, query_point};
 
 /// CBrakeWall::AddCount (0x4e3810): relocate the relative pointers in a
 /// serialized wall quadtree using the data block's base address as the delta.

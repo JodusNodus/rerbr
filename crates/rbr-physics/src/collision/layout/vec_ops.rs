@@ -6,69 +6,6 @@ use crate::mem::Mem;
 use crate::math::vec::Vec4;
 use crate::rigid_body::layout::SolidWords;
 
-/// E38Vec::M_CD10 (0x4fd10): `out = a - b`. Both inputs are read before the store. Returns `out`.
-pub fn vec3_sub(mem: &mut Mem, a: u32, b: u32, out: u32) -> u32 {
-    let difference = Vec3::load(mem, a) - Vec3::load(mem, b);
-    difference.store(mem, out);
-    out
-}
-
-/// E38Vec::M_CCB0 (0x4fccb0): `out = (a + b) - c`. All three inputs are read before the store, so exact aliasing
-/// matches the asm (partial overlap does not occur in game code). Returns `out`.
-pub fn vec3_add_sub(mem: &mut Mem, a: u32, b: u32, c: u32, out: u32) -> u32 {
-    let sum = Vec3::load(mem, a) + Vec3::load(mem, b);
-    (sum - Vec3::load(mem, c)).store(mem, out);
-    out
-}
-
-/// E38Vec::M_CDD0 (0x4fdd0): `out = a + b`. Both inputs are read before the store. Returns `out`.
-pub fn vec3_add(mem: &mut Mem, a: u32, b: u32, out: u32) -> u32 {
-    let sum = Vec3::load(mem, a) + Vec3::load(mem, b);
-    sum.store(mem, out);
-    out
-}
-
-/// E38Vec::M_CF30 (0x4fcf30): `out = a x b` (`math::vec::cross3`). Both inputs are read before the store. Returns
-/// `out`.
-pub fn vec3_cross(mem: &mut Mem, a: u32, b: u32, out: u32) -> u32 {
-    let cross = Vec3::load(mem, a).cross3(Vec3::load(mem, b));
-    cross.store(mem, out);
-    out
-}
-
-/// E38Vec::M_CD60 (0x4fcd60): stores `out = a - b`, then returns `out . d` (the st0 value). The difference is stored
-/// before `d` is read, so `d` may be `out`.
-pub fn vec3_sub_dot(mem: &mut Mem, a: u32, b: u32, out: u32, d: u32) -> f32 {
-    let difference = Vec3::load(mem, a) - Vec3::load(mem, b);
-    difference.store(mem, out);
-    difference.dot(Vec3::load(mem, d))
-}
-
-/// E38Vec::M_CFA0 (0x4fcfa0): stores `out = a x b`, then returns `out . d` (the st0 value). As in `vec3_sub_dot`,
-/// the product is stored before `d` is read, so `d` may be `out`.
-pub fn vec3_cross_dot(mem: &mut Mem, a: u32, b: u32, out: u32, d: u32) -> f32 {
-    let cross = Vec3::load(mem, a).cross3(Vec3::load(mem, b));
-    cross.store(mem, out);
-    cross.dot(Vec3::load(mem, d))
-}
-
-/// E38Vec::M_CEE0 (0x4fcee0): `a . b` (`math::vec::dot`), the value the original leaves in st0. Reads only.
-pub fn vec3_dot(mem: &Mem, a: u32, b: u32) -> f32 {
-    Vec3::load(mem, a).dot(Vec3::load(mem, b))
-}
-
-/// E38_004FD0F0 (0x4fd0f0): normalises the vector at `this` in place (`Vec3::normalize_sse`). Returns `this`.
-pub fn vec3_normalize(mem: &mut Mem, this: u32) -> u32 {
-    Vec3::load(mem, this).normalize_sse().store(mem, this);
-    this
-}
-
-/// The fourth lane E09Vec4::Sub and E21Vec3::Add copy to `out`: the last word of their 16-byte scratch, never written
-/// (`push ebp`, the alignment, `sub esp, 0x10`), so the stack word 4 below the aligned frame of the entry esp `esp`.
-pub fn stale_lane(mem: &Mem, esp: u32) -> u32 {
-    mem.u32(((esp - 4) & !0xf) - 4)
-}
-
 /// E09Vec4::Sub (0x465da0, thiscall on `a` with `(out, b)`, ret 8): `out = a - b` on x, y and z (`subss`, all read
 /// before `out` is written), w the stale scratch word `w` (`stale_lane`). Returns `out`.
 pub fn vec4_sub_stale(mem: &mut Mem, a: u32, out: u32, b: u32, w: u32) -> u32 {
@@ -92,12 +29,6 @@ pub fn vec4_normalize(mem: &mut Mem, this: u32) -> u32 {
     this
 }
 
-/// E38Vec::M_D030 (0x4fd030): `out = a * scale`. Returns `out`.
-pub fn vec3_scale(mem: &mut Mem, a: u32, scale: f32, out: u32) -> u32 {
-    Vec3::load(mem, a).scale(scale).store(mem, out);
-    out
-}
-
 /// E01Vec4::CopyFrom (0x43c5b0, thiscall on `dst`, `(src*)`, ret 4): the sixteen bytes at `src` go to `dst`, read whole
 /// before the store (`movups`), so the two may overlap. Returns `dst`. On the solids' store: a solid's vector at times
 /// (the mounted body's pose update).
@@ -105,20 +36,6 @@ pub fn vec4_copy_from<W: SolidWords + ?Sized>(mem: &mut W, dst: u32, src: u32) -
     let words = mem.words::<4>(src);
     mem.set_words4(dst, words);
     dst
-}
-
-/// E37Vec16::Min (0x4f5480): the lanewise `minps` of the vectors at `object` and `other`, stored at `object`. Returns
-/// `object`.
-pub fn vec16_min(mem: &mut Mem, object: u32, other: u32) -> u32 {
-    Vec4::load(mem, object).min_lanes(Vec4::load(mem, other)).store(mem, object);
-    object
-}
-
-/// E37Vec16::Max (0x4f54b0): the lanewise `maxps` of the vectors at `object` and `other`, stored at `object`. Returns
-/// `object`.
-pub fn vec16_max(mem: &mut Mem, object: u32, other: u32) -> u32 {
-    Vec4::load(mem, object).max_lanes(Vec4::load(mem, other)).store(mem, object);
-    object
 }
 
 /// Two adjacent vectors used as a four-dimensional lower and upper bound.

@@ -114,25 +114,6 @@ pub fn mat4_mul_vec4(mem: &mut Mem, m: u32, v: u32, out: u32) -> u32 {
     out
 }
 
-/// `E39_MgrD` (0x502460, name ours): copies row `idx` (16 bytes at `table + 0x10 idx`) to `out` as four words. Returns
-/// eax, `out`.
-pub fn copy_row(mem: &mut Mem, table: u32, idx: u32, out: u32) -> u32 {
-    let row = table + idx.wrapping_mul(0x10);
-    for k in 0..4 {
-        let w = mem.u32(row + 4 * k);
-        mem.set_u32(out + 4 * k, w);
-    }
-    out
-}
-
-/// `E39_RowsCopy` (0x502570, name ours): the 16 words at `this` are copied to `other` transposed (`mat4::transpose`).
-pub fn transpose_into(mem: &mut Mem, this: u32, other: u32) {
-    let m: [f32; 16] = mem.f32s(this);
-    for (k, v) in mat4::transpose(m).into_iter().enumerate() {
-        mem.set_f32(other + 4 * k as u32, v);
-    }
-}
-
 /// `E39_Step4990` (0x504990, name ours): the matrix at `obj` (16 floats) through `mat4::inverse_transposed` into `out`. The
 /// original copies `obj` into a local with `E39_RowsCopy` first; the port reads it straight.
 pub fn mat4_inverse_transposed(mem: &mut Mem, obj: u32, out: u32) {

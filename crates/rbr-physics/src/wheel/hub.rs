@@ -8,8 +8,3 @@ use crate::math::vec::Vec4;
 pub fn along_axle(axle: Vec4, distance: f32, from: Vec4) -> Vec4 {
     axle.scale(distance) + from
 }
-
-/// The tyre's centre: the hub position moved along the axle by the tyre's `HubOffset`.
-pub fn tyre_centre(axle: Vec4, hub_offset: f32, hub: Vec4) -> Vec4 {
-    along_axle(axle, hub_offset, hub)
-}

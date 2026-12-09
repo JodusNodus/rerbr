@@ -3,7 +3,7 @@
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
 use crate::rigid_body::contact::Contact;
-use crate::rigid_body::contact_list::{Event, Record};
+use crate::rigid_body::contact_list::Record;
 use crate::rigid_body::store::RingHeader;
 use crate::store::Raw;
 
@@ -22,15 +22,6 @@ pub fn contact_records(mem: &Mem, list: u32, count: u32) -> Vec<Record> {
             }
         })
         .collect()
-}
-
-/// The event `BigB` emits, in the original's layout (the weight and kind words, then the three vectors).
-pub fn store_event(mem: &mut Mem, at: u32, event: &Event) {
-    mem.set_f32(at, event.weight);
-    mem.set_u32(at + 0x4, event.kind);
-    event.aux.store(mem, at + 0x10);
-    event.contact.store(mem, at + 0x20);
-    event.point.store(mem, at + 0x30);
 }
 
 /// The body's contact list word (`CSolid+0x274`, also the sleep-armed word): the list's count is at +4, its 0x60-byte

@@ -1,7 +1,6 @@
 //! The `E46Vec`/`E46Mat` rows and the table-index output, the body's force words, and the math calls over them
 //! (`E46Vec::Add`, `E46Mat::Mul`/`ScaleRows`, `CSolid::E43Vf60`, `E46_Offset540`).
 
-use crate::math::table::TableIndex;
 use crate::mem::Mem;
 use crate::physics_core::math::{Mat, Vec3, Vec4};
 use crate::rigid_body::layout::SolidWords;
@@ -52,28 +51,6 @@ pub fn mat(mem: &Mem, at: u32) -> Mat {
 /// `n` floats at `at`.
 pub fn floats(mem: &Mem, at: u32, n: usize) -> Vec<f32> {
     (0..n as u32).map(|i| mem.f32(at + 4 * i)).collect()
-}
-
-/// The `E46_IdxWrite` output at `at`: `lo`, `hi` (int words) and `frac` (float).
-pub fn set_table_index(mem: &mut Mem, at: u32, out: TableIndex) {
-    mem.set_u32(at, out.lo as u32);
-    mem.set_u32(at + 4, out.hi as u32);
-    mem.set_f32(at + 8, out.frac);
-}
-
-/// The `lo` hint of the `E46_IdxWrite` output at `at`.
-pub fn table_index_hint(mem: &Mem, at: u32) -> i32 {
-    mem.u32(at) as i32
-}
-
-/// The body's force accumulator (`CSolid` +0x370, four floats).
-pub fn force_accum(mem: &Mem, body: u32) -> Vec4 {
-    Vec4::load(mem, body + 0x370)
-}
-
-/// Writes the body's force accumulator.
-pub fn set_force_accum(mem: &mut Mem, body: u32, force: Vec4) {
-    set_vec4s(mem, body + 0x370, &[force]);
 }
 
 /// The body's force scale (`+0xd0`, the `k` of `accumulate_force`).

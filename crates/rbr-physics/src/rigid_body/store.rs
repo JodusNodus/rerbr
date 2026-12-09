@@ -2,7 +2,7 @@
 //! `layout/mem_store.rs`.
 
 use super::contact::{Contact, Input};
-use super::layout::{Body, Def, ParentFrame, Vec4};
+use super::layout::{Body, Def, Vec4};
 use super::rows::RowFrame;
 use crate::math::quat::Quat;
 use crate::math::vec::Vec3;
@@ -49,8 +49,6 @@ pub trait RigidStore: Raw {
     fn store_body(&mut self, this: u32, body: &Body);
     /// The sleep and mass settings of the body's definition.
     fn definition(&self, this: u32) -> Def;
-    /// The parent a body is attached to, at the non-null pointer `parent`.
-    fn parent_frame(&self, parent: u32) -> ParentFrame;
     /// Whether the definition's very-soft word is nonzero.
     fn def_very_soft(&self, this: u32) -> bool;
     fn inverse_mass(&self, this: u32) -> f32;

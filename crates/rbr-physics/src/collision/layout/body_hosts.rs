@@ -25,8 +25,6 @@ pub trait BodyResetHost {
 pub trait GridSelectHost {
     /// `E36SelectTable` (0x4f5ca0) on the object: the grid it selects.
     fn select_table(&mut self, object: u32) -> u32;
-    /// `CEntity::Vf44` (0x51a4b0, slot 17) on the body and its object.
-    fn select_entity_grid(&mut self, body: u32, object: u32) -> u32;
 }
 
 /// Calls outside CBody::ClearGrid (0x4e11a0): E38's grid-bound synchronization.

@@ -13,27 +13,6 @@ use crate::rigid_body::host::{HostUnavailable, SolidCtorHost};
 use crate::rigid_body::layout::Body;
 use crate::{fpu, ntweak, rigid_body, spring_damper, tyre};
 
-/// `CDef::Unk4C` (0x538b40, vtable slot 19, no arguments): the definition's class name, "DefWheel".
-pub fn definition_name() -> u32 {
-    0x0074_287C
-}
-
-/// `CDef::Unk20` (0x538d70, vtable slot 8, no arguments): the tweak-key dictionary of `CWheel::CDef`.
-pub fn definition_dictionary() -> u32 {
-    0x0165_F2CC
-}
-
-/// `E51Setup::Vf20` (0x53b550, `CWheel::CSetup`'s slot 8, no arguments): the tweak-key dictionary of `CWheel::CSetup`.
-pub fn setup_dictionary() -> u32 {
-    0x0165_F2A0
-}
-
-/// `E51Setup::Vf28` (0x53b570, `CWheel::CSetupOptions`' slot 8, no arguments): the tweak-key dictionary of
-/// `CWheel::CSetupOptions`.
-pub fn setup_options_dictionary() -> u32 {
-    0x0165_F2F4
-}
-
 /// `E51WheelDamage::Zero` (0x53b050, thiscall, no arguments): zeroes the damage record's thirteen words.
 pub fn damage_zero(mem: &mut Mem, this: u32) {
     for k in 0..13 {

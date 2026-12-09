@@ -9,7 +9,7 @@ use super::layout::{
     BlendKnot, CurveInput, CurveKnot, CurveState, Drive, DriveDef, DriveObjects, DriveState, DriveWorker, EngineDef,
     EngineObjects, EngineOptions, EngineOwn, EngineState, GearWork, LoadDef, RatioRing, UnitSplit,
 };
-use super::sim::{BlendRec, Bracket};
+use super::sim::BlendRec;
 use crate::spring_damper::store::DamperBlocks;
 use crate::store::Raw;
 
@@ -33,8 +33,6 @@ pub trait DriveStore: Raw {
     fn store_lanes(&mut self, value: &Drive);
     fn state(&self) -> DriveState;
     fn store_state(&mut self, value: &DriveState);
-    /// Writes the commanded gear's lane alone.
-    fn store_commanded_gear(&mut self, value: &DriveState);
     /// The worker: the definition, the state, the drive's own words and the damage block.
     fn worker(&self) -> DriveWorker;
     fn store_worker(&mut self, value: &DriveWorker);
@@ -93,13 +91,9 @@ pub trait EngineTables: Raw {
     fn exhaust_row(&self, def: u32, i: u32) -> [f32; 8];
     /// The `n` knots of a curve at `at`.
     fn curve_knots(&self, at: u32, n: usize) -> Vec<CurveKnot>;
-    /// The keys of a bracket table (the argument of `find_bracket`): each record's key.
-    fn bracket_keys(&self, at: u32) -> Vec<f32>;
     /// The knots of a two-level blend table at `at`: each outer record has a key and a sub-table, which is read with its
     /// own count.
     fn blend_table(&self, at: u32) -> Vec<BlendKnot>;
-    /// The four outputs of `find_bracket`, written through the pointers the caller passed (`hi`, `lo` as ints).
-    fn store_bracket(&mut self, b: &Bracket, out: [u32; 4]);
     /// `n` consecutive floats at `at`.
     fn f32_table(&self, at: u32, n: usize) -> Vec<f32>;
     /// The `count` records of a blend table (the argument of `blend_tables`), described at `desc`. The count is the first

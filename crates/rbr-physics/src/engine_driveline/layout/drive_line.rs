@@ -8,7 +8,6 @@
 //! count; a table of 10000 entries or fewer is laid out, filled and read as the original's.
 
 use crate::engine_driveline::drive_line::{self, MAX_POINTS};
-use crate::engine_driveline::store::EngineStore;
 use crate::math::vec::Vec4;
 use crate::stage::store::StageStore;
 
@@ -24,8 +23,6 @@ const OVERFLOW_SHIFT: u32 = 0x10;
 const OVERFLOW_END: u32 = 1 << 20;
 /// The block `CreateDriveLine` allocates (the table, the count and the words past it).
 const BLOCK_SIZE: u32 = 0x75330;
-/// The E12 host word that `Thunk4F0` loads (`ecx` for `E12_SampleX`).
-const DISTANCE_HOST_AT: u32 = 0x007e_aba8;
 
 /// The address of entry `k`'s fields, `this + 0x30k + 0x10`, and from [`MAX_ENTRIES`] past the count (ours). The index
 /// wraps as the original's 32-bit one does.
@@ -83,12 +80,6 @@ pub fn last_distance<S: StageStore + ?Sized>(line: &S, this: u32) -> f32 {
     let n = line.line_count(this);
     assert!(n > 0, "CDriveLine::Last on an empty table (the original traps)");
     line.line_distance(this, n - 1)
-}
-
-/// `CDriveLine::Thunk4F0` (0x50a4f0): the distance at a position, forwarded: loads the E12 host word and tail-jumps to `E12_SampleX` with `id` as its float
-/// argument. The E12 side is `distance_at(host, x)`.
-pub fn forward_distance_at<S: EngineStore>(mem: &S, id: u32, distance_at: impl FnOnce(u32, f32) -> f32) -> f32 {
-    distance_at(mem.u32(DISTANCE_HOST_AT), f32::from_bits(id))
 }
 
 #[cfg(test)]

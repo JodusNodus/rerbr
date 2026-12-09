@@ -3,7 +3,6 @@
 
 use super::globals::entity_list;
 use crate::mem::Mem;
-use crate::physics_core::signal;
 
 /// `CPhysics::CState::RegWall` (0x5263d0) after its choice of `list`, and `E34LinkList10::PushItem` (0x4e6af0), the
 /// same code: `item` goes to the tail through its link at +0x10 (next, previous, list).
@@ -101,14 +100,6 @@ pub fn signal_count_at(mem: &Mem, signal: u32) -> u32 {
     mem.u32(signal + 4)
 }
 
-/// Whether `emit` on the signal at `signal` traps (`signal::traps` on its words). The count is read only when the
-/// count pointer is set.
-pub fn emit_traps(mem: &Mem, signal: u32) -> bool {
-    let count_at = signal_count_at(mem, signal);
-    let count = if count_at == 0 { 0 } else { mem.u32(count_at) };
-    signal::traps(count_at != 0, signal_guard(mem, signal), count)
-}
-
 /// The list of slot `index` of a `CMultiSignal1` (a `CSignal` at +8, 16 bytes each; the list is at its +0).
 pub fn signal_slot(signal: u32, index: u32) -> u32 {
     signal + 8 + 16 * index
@@ -175,9 +166,4 @@ pub fn copy_vec4(mem: &mut Mem, from: u32, to: u32) {
 /// Writes the word at `at`.
 pub fn set_word(mem: &mut Mem, at: u32, value: u32) {
     mem.set_u32(at, value);
-}
-
-/// The owner of a connection (+0x10): the callback that its notify calls (`E46FuncConn`).
-pub fn conn_owner(mem: &Mem, conn: u32) -> u32 {
-    mem.u32(conn + 0x10)
 }

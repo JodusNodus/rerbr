@@ -7,7 +7,6 @@
 use super::layout::{Real, TimeKeeperDiff};
 use crate::math::quat::Quat;
 use crate::math::vec::{Vec3, Vec4};
-use crate::math::Mat3;
 use crate::rigid_body::layout::SolidWords;
 
 /// The car's value cells (a dirty flag and a value; `notes/ngp.md` "Force feedback" for the steering's): the steering
@@ -48,8 +47,6 @@ pub trait CarStore: SolidWords {
     fn set_respawn_countdown(&mut self, car: u32, v: f32);
     /// Clears the four words the outside assistance clears (named by use).
     fn clear_assistance_block(&mut self, car: u32);
-    /// Reads the matrix of `at` (nine words, row by row).
-    fn load_mat3(&self, at: u32) -> Mat3;
     /// The car entity's sort key, which the car's signals send to identify it.
     fn sort_key(&self, car: u32) -> u32;
     /// The car's speed along its own forward direction, m/s: the speed the slip query reads, and the signal payload's
@@ -64,9 +61,6 @@ pub trait CarStore: SolidWords {
     /// The force of anti-roll bar `i`: the value of its force cell (the wheel's strut step takes it, negated for the
     /// bar's second side).
     fn roll_bar_force(&self, car: u32, i: u32) -> f32;
-    /// The cell `(i, j)` of the anti-roll bars' matrix, a dirty-flagged value. Named by use: columns 0 and 1 hold the
-    /// travels of bar `i`'s two sides, column 2 its force.
-    fn roll_bar_cell(&self, car: u32, i: u32, j: u32) -> Real;
     /// The cell of the steered wheels' torque sum (`notes/ngp.md` "Force feedback").
     fn steer_torque_sum(&self, car: u32) -> Real;
     /// The steering target: the rack position (`notes/ngp.md` "Force feedback").
@@ -145,12 +139,6 @@ pub trait CarStore: SolidWords {
     fn timer_word(&self) -> u32;
     /// The car's position lanes (four words), the start of the position payload.
     fn position_words(&self, car: u32) -> [u32; 4];
-    /// The drive's sensor block: its count and scale are the sensor payload's words 11 and 12.
-    fn sensor_block(&self, car: u32) -> u32;
-    /// The block's count, read as a signed integer by the sensor sampler.
-    fn sensor_count(&self, block: u32) -> u32;
-    /// The block's scale, a float.
-    fn sensor_scale(&self, block: u32) -> f32;
     /// The timer gap's arguments: the keeper (the object the call is on) and the address of the timer's double.
     fn timer_gap_args(&self) -> (u32, u32);
     fn time_keeper_diff(&self, keeper: u32, current: u32) -> TimeKeeperDiff;
@@ -170,8 +158,6 @@ pub trait CarStore: SolidWords {
     fn mounted_index(&self, wheel: u32) -> u32;
     /// Stores the wheel's index in the car's wheel list.
     fn set_wheel_index(&mut self, wheel: u32, i: u32);
-    /// The direction input of a wheel, three lanes (the car's ground direction sums them).
-    fn wheel_direction(&self, wheel: u32) -> Vec3;
     /// The grid object the car pushes its edge to; zero when there is none.
     fn grid_object(&self, car: u32) -> u32;
     /// The grid flag: set once the car's edge is in the grid.

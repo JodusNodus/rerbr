@@ -18,9 +18,7 @@ use crate::mem::Mem;
 pub mod defs;
 mod layout;
 pub mod typed;
-pub use layout::{
-    car_objects, check_table, first_difference, word_fields, Field, FieldInfo, Object, Real, Tabled, Value,
-};
+pub use layout::{check_table, first_difference, word_fields, Field, FieldInfo, Object, Real, Tabled, Value};
 
 /// Raw word access on a store's image.
 pub trait Raw {

@@ -86,10 +86,6 @@ impl EntityStore for Mem {
         stage::layout::CollisionQuery::GroundProbe.system(self)
     }
 
-    fn probe_output(&self, at: u32) -> [f32; 13] {
-        self.f32s(at)
-    }
-
     fn store_probe_contact(&mut self, d: u32, contact: &Contact) {
         for (i, v) in contact.second.into_iter().enumerate() {
             self.set_f32(d + 0x10 + 4 * i as u32, v);
