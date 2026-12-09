@@ -1,10 +1,10 @@
 //! NGP's wheel tuning words, and the tag blend binding.
 
 use rbr_physics::mem::Mem;
-use rbr_physics::wheel::layout::{update as tag_blend_update, ProbeTuning, WheelTuning};
+use rbr_physics::wheel::layout::{ProbeTuning, WheelTuning};
 
 use crate::ngp::{at, data_f32};
-use crate::{Ctx, Decline, Regs, Return};
+use crate::Ctx;
 
 /// NGP's per-car load thresholds of the wheel step (`10172f58`, `10172f5c`, `10172f60`; `wheel_step`).
 pub(crate) fn step_slip(ctx: &Ctx) -> [f32; 3] {
@@ -23,10 +23,4 @@ pub(crate) fn probe_tuning_mem(mem: &Mem) -> ProbeTuning {
             pose: mem.f32(at(0x1017_1308).expect("hooked only with NGP")),
         },
     }
-}
-
-/// `0x1005e8a0` (stdcall `(blk)`): NGP's rewrite of `M3D230`. Its eax (the CRT's leftovers) isn't modelled.
-pub(crate) fn tag_blend(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    tag_blend_update(&mut ctx.mem, r.stack[0]);
-    Ok(Return::void(0, 4))
 }

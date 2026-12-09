@@ -14,15 +14,6 @@ fn with_worker<T>(ctx: &mut Ctx, this: u32, port: impl FnOnce(&mut layout::Drive
     on_drive(ctx, this, |d| layout::with_worker(d, port))
 }
 
-/// `with_worker` for the gear workers, which also load the gear's words (stored last).
-fn with_gear<T>(
-    ctx: &mut Ctx,
-    this: u32,
-    port: impl FnOnce(&mut layout::DriveWorker, &mut layout::GearWork) -> T,
-) -> T {
-    on_drive(ctx, this, |d| layout::with_gear(d, port))
-}
-
 /// `CDrive::Step1E0` on the drive at `drive`: the drive's step, the car step's call, counted as a run. The gear
 /// change's payload goes to `payload_at` (the caller's scratch).
 pub(crate) fn step_drive(host: &dyn Host, mem: &mut Mem, drive: u32, dt: f32, payload_at: u32) {
@@ -108,10 +99,6 @@ impl GearHost for Gear<'_> {
     }
 }
 
-fn gear<'a>(ctx: &Ctx<'a>, r: &Regs) -> Gear<'a> {
-    Gear { mem: ctx.mem.clone(), host: ctx.host, payload_at: r.esp - 0x10 }
-}
-
 /// thiscall `(dt)`, void.
 pub(super) fn wheel_worker(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let mut host = wheel_calls(ctx, r);
@@ -119,18 +106,6 @@ pub(super) fn wheel_worker(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let split = super::drive_split(ctx);
     with_worker(ctx, r.ecx, |w| drive_worker::wheel_worker(w, &mut host, dt, split));
     Ok(Return::void(0, 4))
-}
-
-/// thiscall `(a, out*, b, c, d)`: NGP's rewrite (`0x10047300`) of the clutch-torque worker (`M93A0`), stored at `out`
-/// when the port gives a value.
-pub(crate) fn clutch_torque(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut host = gear(ctx, r);
-    let [a, out, b, c, d, ..] = r.stack;
-    let written = with_gear(ctx, r.ecx, |w, g| drive_worker::clutch_torque(w, g, &mut host, f(a), [b, c, d].map(f)));
-    if let Some(value) = written {
-        ctx.mem.set_f32(out, value);
-    }
-    Ok(Return::void(0, 0x14))
 }
 
 /// The callees of `Step1E0`: the wheel and gear workers' (run as their bindings run them), and the car forwarder.
