@@ -3,7 +3,7 @@
 use rbr_physics::collision::events::{EventImpulseHost, Impulse};
 use rbr_physics::collision::layout::event_pool::{self as event, PlaneDiffHost};
 use rbr_physics::collision::layout::slots::{IMPULSE_SLOT, POINT_VELOCITY_SLOT};
-use rbr_physics::collision::layout::solver_hosts::{ContactRowHost, ImpulseHost, SolverHost};
+use rbr_physics::collision::layout::solver_hosts::{ContactRowHost, ImpulseHost, SolverHost, WakeHost};
 use rbr_physics::collision::layout::CollisionView;
 use rbr_physics::collision::layout::EventBodyHost;
 use rbr_physics::collision::layout::{self, list, SolveEventFrame};
@@ -106,14 +106,6 @@ impl SolverHost for Callees<'_> {
         self.0.call(target, body, &[]).st0
     }
 
-    fn body_test(&mut self, target: u32, body: u32) -> u32 {
-        self.0.call(target, body, &[]).eax
-    }
-
-    fn body_wake(&mut self, target: u32, body: u32) {
-        self.0.call(target, body, &[]);
-    }
-
     fn contact_rows(&mut self, solver: u32, body: u32, event: u32, side: u32) {
         self.0.call(E38_CONTACT_ROWS, solver, &[body, event, side]);
     }
@@ -140,14 +132,6 @@ impl SolverHost for PenetrationCalls<'_> {
         self.host.call_at(self.frame - 4, target, body, &[]).st0
     }
 
-    fn body_test(&mut self, target: u32, body: u32) -> u32 {
-        Callees(self.host).body_test(target, body)
-    }
-
-    fn body_wake(&mut self, target: u32, body: u32) {
-        Callees(self.host).body_wake(target, body)
-    }
-
     fn contact_rows(&mut self, solver: u32, body: u32, event: u32, side: u32) {
         self.host.call_at(self.frame - 0x10, E38_CONTACT_ROWS, solver, &[body, event, side]);
     }
@@ -169,21 +153,23 @@ struct DueEventCalls<'a> {
     esp: u32,
 }
 
+impl WakeHost for DueEventCalls<'_> {
+    fn takes_part(&mut self, body: u32) -> u32 {
+        crate::entities::dispatch::takes_part(self.host, &mut self.mem, body)
+    }
+
+    fn end_step(&mut self, body: u32) -> u32 {
+        crate::entities::dispatch::end_step(self.host, &mut self.mem, body)
+    }
+
+    fn wake(&mut self, target: u32, body: u32) {
+        self.host.call(target, body, &[]);
+    }
+}
+
 impl SolverHost for DueEventCalls<'_> {
     fn inverse_mass(&mut self, target: u32, body: u32) -> f64 {
         Callees(self.host).inverse_mass(target, body)
-    }
-
-    fn body_test(&mut self, target: u32, body: u32) -> u32 {
-        // Slot 0x80 ("takes part") goes to the kind dispatch; slot 0x8c stays by address.
-        if target == layout::vtable_slot(&self.mem, body, 0x80) {
-            return crate::entities::dispatch::takes_part(self.host, &mut self.mem, body);
-        }
-        Callees(self.host).body_test(target, body)
-    }
-
-    fn body_wake(&mut self, target: u32, body: u32) {
-        Callees(self.host).body_wake(target, body)
     }
 
     fn contact_rows(&mut self, solver: u32, body: u32, event: u32, side: u32) {

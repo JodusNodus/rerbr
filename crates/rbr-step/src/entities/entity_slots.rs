@@ -1,7 +1,6 @@
 //! The entities' small virtual slots: `CEntity`, `CDummyObject`, `CGround`, the exclusion test and the limit update.
 
 use crate::stage::on_stage;
-use rbr_physics::entities::dummy;
 use rbr_physics::entities::exclusion::{exclusion_test, ParentTest};
 use rbr_physics::entities::ground;
 use rbr_physics::entities::hinge_stops;
@@ -34,19 +33,9 @@ pub(super) fn entity_vfb0_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline
     entity_echo(ctx, r)
 }
 
-/// thiscall `()`: `CEntity::E43Vf80` (`xor eax, eax; ret`), the zero the walks gate on.
-pub(super) fn entity_vf80_run(_ctx: &mut Ctx, _r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(layout::zero_hook(), 0))
-}
-
 /// thiscall `(a, b, c, d, e)`, ret 0x14: `CEntity::VfE8` (0x519970, slot 58), `xor eax, eax`: no hit.
 pub(super) fn entity_vf_e8(_ctx: &mut Ctx, _r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(layout::zero_hook(), 0x14))
-}
-
-/// thiscall: `CEntity::Vf118` and `Vf114` (0x519d60), both `xor eax, eax; ret`.
-pub(super) fn vf118(_ctx: &mut Ctx, _r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(rbr_physics::entities::layout::zero_hook(), 0))
 }
 
 /// The parent's test `CEntity::E43_ExclF80` makes first, through the host: it enters 16 bytes below the entry (the saved
@@ -163,11 +152,6 @@ pub(super) fn entity_vf_d0(_ctx: &mut Ctx, _r: &Regs) -> Result<Return, Decline>
     Ok(Return::void(layout::penetration_response(), 12))
 }
 
-/// thiscall: `CDummyObject::Vf110` (0x600c80), the dummy is present (eax 1).
-pub(super) fn dummy_present(_ctx: &mut Ctx, _r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(dummy::present() as u32, 0))
-}
-
 /// The host calls of `CEntity::E43VfD4`: the flags are read from the game's memory, and the slots are called at the depths
 /// the original pushes them (`VfD8` and `VfDC` with five arguments enter 40 bytes below the entry esp, `Vf114` with none
 /// enters 20 below).
@@ -189,8 +173,8 @@ impl FlagDispatch for FlagDispatchAt<'_> {
     }
 
     fn check(&mut self, e: u32) -> u32 {
-        let target = layout::vtable_target(self.mem, e, 0x114);
-        self.host.call_at(self.esp.wrapping_sub(20), target, e, &[]).eax
+        // Slot 0x114 goes to the kind dispatch, so its targets are never reached by address.
+        crate::entities::dispatch::contact_check(self.host, self.mem, e)
     }
 
     fn second_call(&mut self, args: [u32; 5]) -> u32 {
@@ -206,11 +190,6 @@ pub(super) fn e43_vf_d4(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let mut calls = FlagDispatchAt { mem: &ctx.mem, host: ctx.host, this: r.ecx, esp: r.esp };
     let eax = slots::dispatch_by_flags(&mut calls, [r.esp + 4, r.esp + 0xc, e, f, g]);
     Ok(Return::void(eax, 0x1c))
-}
-
-/// thiscall: `CGround::Vf110`, the ground is present (eax 1).
-pub(super) fn ground_present(_ctx: &mut Ctx, _r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(ground::present() as u32, 0))
 }
 
 /// thiscall `(a, b)`: `CGround::VfCC`, which ignores its arguments: present (eax 1).

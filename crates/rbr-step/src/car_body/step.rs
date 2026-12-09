@@ -569,7 +569,7 @@ impl RetireCheckCalls for Car<'_> {
     }
 
     fn blocked(&mut self, car: u32) -> u32 {
-        self.slot(car, SLOT_S8C, &[]).eax
+        crate::entities::dispatch::end_step(self.host, &mut self.mem, car)
     }
 
     fn assist(&mut self, car: u32, words: [u32; 3]) {
@@ -610,7 +610,6 @@ impl RetireCheckCalls for Car<'_> {
 }
 
 const TIMER_GAP: u32 = 0x4A0290;
-pub(super) const SLOT_S8C: u32 = 0x8C;
 const TEST_4B0: u32 = 0x504840;
 const TEST_690: u32 = 0x50ECF0;
 

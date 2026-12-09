@@ -54,3 +54,37 @@ pub fn entity_grid(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
         Kind::World(_) => zero_hook(),
     }
 }
+
+/// Slot 0x114, the contact check of `CEntity::E43VfD4`: whether a body has a grid (`CBody::Vf114`); always for the
+/// ground; never for a brake wall, a dummy object or a mesh (`CEntity::Vf114`).
+pub fn contact_check(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
+    host.ran_direct();
+    match kind_of(mem, entity) {
+        Kind::Body(_) => collision::body_has_grid(mem, entity) as u32,
+        Kind::World(World::Ground) => rbr_physics::entities::ground::present() as u32,
+        Kind::World(_) => zero_hook(),
+    }
+}
+
+/// Slot 0x8c, the solid's end-step word (`CSolid::E43Vf8C`, the solver's very-soft test) for the car, a solid, a
+/// hinged or mounted body and a wheel; 0 for the car body and the world's entities (`CEntity`'s).
+pub fn end_step(host: &dyn Host, mem: &mut Mem, entity: u32) -> u32 {
+    host.ran_direct();
+    match kind_of(mem, entity) {
+        Kind::Body(Body::CarBody) | Kind::World(_) => zero_hook(),
+        Kind::Body(_) => {
+            crate::rigid_body::with_solids(host, mem, |s| rbr_physics::physics_core::layout::end_step_word(s, entity))
+        }
+    }
+}
+
+/// Slot 0x88, whether the entity is filed with the walls (`CPhysics::CState::RegWall`): the ground and a brake wall
+/// are; nothing else is (`CEntity::E43Vf88`).
+pub fn is_wall(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
+    host.ran_direct();
+    match kind_of(mem, entity) {
+        Kind::World(World::Ground) => rbr_physics::entities::ground::present() as u32,
+        Kind::World(World::Wall) => collision::wall_tree::is_available(),
+        _ => zero_hook(),
+    }
+}
