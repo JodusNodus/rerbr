@@ -144,10 +144,13 @@ struct DamageHit<'a> {
     mem: Mem,
 }
 
+/// A pure damage functor: `this` and the four words `args`, returning the impact's running value.
+type DamageFunctor = fn(&mut Mem, u32, [u32; 4]) -> u32;
+
 /// A pure damage functor (`layout::dmg_*`, no host call) for `function`, or `None` for the speech functor and
 /// anything else, which goes through the host.
-fn direct_functor(function: u32) -> Option<fn(&mut Mem, u32, [u32; 4]) -> u32> {
-    use rbr_physics::car_body::layout as layout;
+fn direct_functor(function: u32) -> Option<DamageFunctor> {
+    use rbr_physics::car_body::layout;
     Some(match function {
         0x4ec660 => layout::damage_radiator,
         0x4ec720 => layout::grow_cooling_wear,
@@ -217,13 +220,8 @@ pub(super) fn damage_slot1(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 /// thiscall `(a, b, c, tag)`, `ret 0x10`: `RingStore`, the speech functor.
 pub(super) fn ring_store(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let args = r.stack[..4].try_into().unwrap();
-    let eax = layout::ring_store(
-        &mut DamageHit { host: ctx.host, mem: ctx.mem.clone() },
-        &mut ctx.mem,
-        r.ecx,
-        r.esp,
-        args,
-    );
+    let eax =
+        layout::ring_store(&mut DamageHit { host: ctx.host, mem: ctx.mem.clone() }, &mut ctx.mem, r.ecx, r.esp, args);
     Ok(Return::void(eax, 0x10))
 }
 

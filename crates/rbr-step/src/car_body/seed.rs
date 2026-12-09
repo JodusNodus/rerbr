@@ -116,7 +116,7 @@ pub(super) fn update_seed_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, 
     update_seed_body(host, mem, esp, car, p)
 }
 
-/// `E19IsState2` (0x499900) is gone: its last caller reads the replay state directly.
+// `E19IsState2` (0x499900) is gone: its last caller reads the replay state directly.
 
 /// thiscall `(a)`: `CCar::AppendA980`, the link `a` goes to the front of the car's list (`Unlink` first when it is
 /// linked elsewhere). A null car only unlinks `a` (the asm skips the append). The shared code files a body in its grid

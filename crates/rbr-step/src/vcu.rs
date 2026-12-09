@@ -51,7 +51,7 @@ pub static BINDINGS: [Binding; 13] = [
     bind(0x537c90, "CScratchSim::CopyDef", copy_def),
 ];
 
-/// `CScratchSim::NopA` (0x536f70) is gone: it does nothing, and its last callers count a no-op instead.
+// `CScratchSim::NopA` (0x536f70) is gone: it does nothing, and its last callers count a no-op instead.
 
 /// The VCU's callees on the typed state the step holds: the held drive's, engine's and car's run here, on their
 /// typed state with the values as arguments, each counted as a run ([`Host::ran_direct`]). They read nothing of the
@@ -279,12 +279,7 @@ fn flag_dispatch(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 /// `CScratchSim::ReadPacket` (0x537f20) on `scratch` as a direct call: the packet copy and its flag dispatch
 /// (`layout::read_packet`, then `layout::apply_packet` with `VcuCallees`), counted as the binding's run did.
 /// Returns whether anything was requested (the binding's eax). Both share this implementation.
-pub(crate) fn read_packet_direct(
-    host: &dyn Host,
-    mem: &mut Mem,
-    scratch: u32,
-    packet: layout::Packet,
-) -> u32 {
+pub(crate) fn read_packet_direct(host: &dyn Host, mem: &mut Mem, scratch: u32, packet: layout::Packet) -> u32 {
     use crate::ngp::at;
     let d = |a: u32| mem.f32(at(a).expect("hooked only with NGP"));
     let tuning = layout::Tuning {
@@ -308,7 +303,7 @@ pub(crate) fn read_packet_direct(
     u32::from(on)
 }
 
-/// `CScratchSim::ReadPacket` (0x537f20) is gone (its last caller runs `read_packet_direct` above).
+// `CScratchSim::ReadPacket` (0x537f20) is gone (its last caller runs `read_packet_direct` above).
 
 /// FlagDispatch on `packet`. Its slip query runs on the held unit with the getters here ([`HELD`]).
 fn apply_packet(ctx: &mut Ctx, r: &Regs, packet: rbr_physics::vcu::layout::Packet) -> Result<Return, Decline> {
@@ -328,7 +323,7 @@ fn set_commanded_gear(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(0, 4))
 }
 
-/// `CScratchSim::Step` (0x537f50) is gone (its last caller runs `step_direct` directly).
+// `CScratchSim::Step` (0x537f50) is gone (its last caller runs `step_direct` directly).
 
 fn step_basic(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     run_step(ctx, r, false)

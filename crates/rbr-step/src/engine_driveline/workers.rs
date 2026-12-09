@@ -193,9 +193,7 @@ impl DriveStepHost for Step1Calls<'_> {
         // The wrapper's frame below the gear payload (stack-excluded, no later reader of its words).
         let esp = self.gear.payload_at.wrapping_sub(0x1000) & !0xf;
         let mut ctx = crate::Ctx { mem: self.gear.mem.clone(), host: self.host };
-        let mut regs = crate::Regs::default();
-        regs.ecx = engine;
-        regs.esp = esp;
+        let mut regs = crate::Regs { ecx: engine, esp, ..Default::default() };
         regs.stack[0] = dt.to_bits();
         regs.stack[1] = speed.to_bits();
         match engine_wrapper(&mut ctx, &regs) {

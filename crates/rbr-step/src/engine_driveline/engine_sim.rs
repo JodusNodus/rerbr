@@ -41,8 +41,8 @@ pub(crate) fn engine_pedal(e: &mut layout::EngineView, engine: u32, pedal: u32) 
     this.store(e, engine);
 }
 
-/// `E43EngineSim::Sim80D0` (thiscall, `x`): the reset of the table entry `x`, now run directly from `Sim8E20`
-/// (its binding stays for other callers).
+// `E43EngineSim::Sim80D0` (thiscall, `x`): the reset of the table entry `x`, now run directly from `Sim8E20`
+// (its binding stays for other callers).
 
 /// The host calls of `Sim8890`: the car's slot 12 (`S30`, a virtual call on the car) and `MB560` on the walker, whose
 /// output is the scratch below the binding's frame (the original's frame held it).
@@ -81,9 +81,7 @@ impl engine::IntakeResetHost for Sim8E20Calls<'_> {
         // run did. No stack word is written and none is read after it.
         self.host.ran_direct();
         let tuning = self.tuning;
-        super::on_engine_in(self.host, &mut self.mem, this, |e| {
-            layout::intake_state_reset(e, this, x, &tuning)
-        });
+        super::on_engine_in(self.host, &mut self.mem, this, |e| layout::intake_state_reset(e, this, x, &tuning));
     }
 }
 

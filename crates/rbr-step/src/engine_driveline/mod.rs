@@ -34,8 +34,8 @@ use engine_sim::{
 pub(crate) use engine_sim::{engine_pedal, engine_running, engine_step};
 pub(crate) use inputs::{clear_lanes, clutch_slip, m6db0, m6dd0, set_two};
 use inputs::{
-    drive_gate, drive_reset_part, drive_speed_key, emit_gear_change, emit_noise, get_engine_speed,
-    mgr_b_entry, mgr_b_field_at, mgr_b_word8, nop_ret4, set_clutch_slip, set_diff_lock,
+    drive_gate, drive_reset_part, drive_speed_key, emit_gear_change, emit_noise, get_engine_speed, mgr_b_entry,
+    mgr_b_field_at, mgr_b_word8, nop_ret4, set_clutch_slip, set_diff_lock,
 };
 pub(crate) use workers::clutch_torque;
 pub(crate) use workers::step_drive_direct;

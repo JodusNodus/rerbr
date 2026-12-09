@@ -267,12 +267,7 @@ impl<S: CarStore + rbr_physics::physics_core::store::CoreStore> StepCalls<S> for
                 }
                 self.mem.set_u32(self.temp + 12, crate::RESIDUE);
                 let walker = self.mem.u32(crate::rigid_body::WALKER);
-                crate::entities::op(
-                    self.host,
-                    0,
-                    walker,
-                    crate::entities::Op::Mb560 { a: self.temp, b: host, c: out },
-                );
+                crate::entities::op(self.host, 0, walker, crate::entities::Op::Mb560 { a: self.temp, b: host, c: out });
             }
             fn spring(&mut self, this: u32, dt: f32) {
                 self.host.ran_direct();
@@ -385,10 +380,8 @@ impl<S: CarStore + rbr_physics::physics_core::store::CoreStore> StepCalls<S> for
         let word = mem.drive_line_word(car);
         self.host.ran_direct();
         let x = f32::from_bits(word);
-        crate::stage::on_stage(self.host, &self.mem, |line| {
-            rbr_physics::engine_driveline::layout::distance_at(line, x)
-        })
-        .expect("E12_SampleX outside the table (the original asserts)")
+        crate::stage::on_stage(self.host, &self.mem, |line| rbr_physics::engine_driveline::layout::distance_at(line, x))
+            .expect("E12_SampleX outside the table (the original asserts)")
     }
 
     /// `Record` takes the timer by address: the copy the drive thunk call already wrote in the scratch.
