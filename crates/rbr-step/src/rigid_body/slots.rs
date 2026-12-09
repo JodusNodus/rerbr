@@ -14,9 +14,7 @@ use rbr_physics::stage::layout as stage_layout;
 use rbr_physics::store::Raw;
 
 use super::force_pass::vcall_at;
-use super::{
-    held_solids, on_solids, unavailable, with_solids, Original, E43VF70, E43VF74, RING_APPEND, SLOT_HOOK, WALKER,
-};
+use super::{held_solids, on_solids, unavailable, with_solids, E43VF70, E43VF74, SLOT_HOOK, WALKER};
 use crate::entities::Op;
 use crate::timekeeper::layout::APP;
 use crate::{aligned_frame, Ctx, Decline, Host, Regs, Return};
@@ -89,8 +87,10 @@ impl layout::ImpulseTailCalls<SolidView<'_>> for ImpulseCalls<'_> {
         vcall_at(store.mem(), self.host, sp, hook, SLOT_HOOK, &args);
     }
 
-    fn ring_append(&mut self, _: &mut SolidView, sp: u32, ring: u32, args: [u32; 4]) {
-        self.host.call_at(sp, RING_APPEND, ring, &args);
+    fn ring_append(&mut self, store: &mut SolidView, _sp: u32, ring: u32, args: [u32; 4]) {
+        self.host.ran_direct();
+        let [src, a, b, c] = args;
+        layout::ring_append(store, ring, src, [a, b, c]);
     }
 }
 
@@ -113,12 +113,6 @@ pub(crate) fn impulse_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(0, 0x20))
 }
 
-/// thiscall `(src*, a, b, c)`, `ret 0x10`: `E46_RingAppend`, a ring tail's append (`layout::ring_append`).
-pub(super) fn ring_append(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [src, a, b, c, ..] = r.stack;
-    Ok(Return::void(on_solids(ctx, |s| layout::ring_append(s, r.ecx, src, [a, b, c])), 0x10))
-}
-
 /// thiscall `(rows, count)`: subtract the current position, then transform the rows by the current matrix.
 pub(super) fn e43vfa0(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [rows, count, ..] = r.stack;
@@ -131,12 +125,6 @@ pub(super) fn clamp_velocity_along(ctx: &mut Ctx, r: &Regs) -> Result<Return, De
     let (penetration, mu) = (f32::from_bits(penetration), f32::from_bits(mu));
     let eax = on_solids(ctx, |s| layout::clamp_velocity_along(s, r.ecx, dir, penetration, mu));
     Ok(Return::void(eax, 16))
-}
-
-/// cdecl `(outer)`, eax: the definition block, or 0 when the allocation fails (the constructor is not run then).
-pub(super) fn new_def(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let eax = layout::new_def(&mut ctx.mem, r.stack[0], &mut Original(ctx.host));
-    Ok(Return::void(eax, 0))
 }
 
 /// thiscall `(arg)`, eax: the slot-8 jump to the entity walk on the body, which pops the argument.
@@ -280,15 +268,14 @@ impl VoteHost for Step77Vote<'_> {
     }
 }
 
-/// thiscall `(a*, b*)`, `ret 8`: `CSolid::Step77` (0x529d30), the vote for the body's position lowered by `*b`
-/// (`vote::probe_ground`). eax is the vote's (1 or 0).
-pub(super) fn step77(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, ..] = r.stack;
-    let pos_at = r.ecx + 0x140;
-    let mut vote = Step77Vote { mem: ctx.mem.clone(), host: ctx.host, frame: aligned_frame(r.esp), pos_at };
-    let pos = on_solids(ctx, |s| s.row(pos_at));
-    let out = probe_ground(pos, ctx.mem.f32(b), &mut vote).map_err(unavailable)?;
-    ctx.mem.set_u32(a, out.index);
-    ctx.mem.set_f32(b, out.drop);
-    Ok(Return::void(out.result as u32, 8))
+/// `CSolid::Step77` (0x529d30) on `body` at `sp` with `(a*, b*)`: the vote for the body's position lowered by `*b`
+/// (`vote::probe_ground`).
+pub(crate) fn step77_at(host: &dyn Host, mem: &mut Mem, sp: u32, body: u32, a: u32, b: u32) {
+    let esp = crate::enter(host, sp);
+    let pos_at = body + 0x140;
+    let mut vote = Step77Vote { mem: mem.clone(), host, frame: aligned_frame(esp), pos_at };
+    let pos = with_solids(host, mem, |s| s.row(pos_at));
+    let out = probe_ground(pos, mem.f32(b), &mut vote).expect("an original callee is unavailable");
+    mem.set_u32(a, out.index);
+    mem.set_f32(b, out.drop);
 }

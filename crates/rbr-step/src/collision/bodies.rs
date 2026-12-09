@@ -9,7 +9,7 @@ use rbr_physics::collision::overlap;
 use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::layout::detect_calls::{self as detect, GridHost};
 
-use super::{Callees, E37_WALL_SYNC};
+use super::Callees;
 use crate::entities::Op;
 use crate::{Ctx, Decline, Host, Regs, Return};
 
@@ -28,13 +28,9 @@ impl StateHost for StateCallees<'_> {
     }
 
     fn sync_grid(&mut self, wall: u32, body: u32, vec_a: u32, vec_b: u32) -> u32 {
-        // `CColGrid::SyncGrid`'s port, counted as its run. The binding declines nothing here that the
-        // port does not.
         let esp = crate::enter(self.host, self.sp);
-        match super::sync_grid_at(self.host, &mut self.mem, esp, wall, body, vec_a, vec_b) {
-            Some(eax) => eax,
-            None => super::call_grid(self.host, self.sp, E37_WALL_SYNC, wall, &[body, vec_a, vec_b]).eax,
-        }
+        super::sync_grid_at(self.host, &mut self.mem, esp, wall, body, vec_a, vec_b)
+            .expect("edge count above the scratch window")
     }
 }
 
@@ -205,7 +201,14 @@ pub(crate) struct BodyCallees<'a>(pub(crate) &'a dyn Host);
 
 impl ClearGridHost for BodyCallees<'_> {
     fn sync_grid(&mut self, grid: u32, source: u32, lower: u32, upper: u32) -> u32 {
-        super::call_grid(self.0, 0, E37_WALL_SYNC, grid, &[source, lower, upper]).eax
+        let esp = crate::enter(self.0, 0);
+        let mut out = 0;
+        self.0.with_image(&mut |mem| {
+            out = super::sync_grid_at(self.0, mem, esp, grid, source, lower, upper)
+                .expect("edge count above the scratch window");
+            None
+        });
+        out
     }
 }
 

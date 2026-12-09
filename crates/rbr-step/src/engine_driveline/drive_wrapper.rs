@@ -1,65 +1,58 @@
 //! NGP's drive wrapper, its axle worker and wheel leaves, the curve term, the drive line sample and the
 //! drive and engine tuning words.
 
-use super::{on_drive, on_drive_in};
+use super::{on_drive_in, wheel_worker_in};
 use crate::car_body::apply_downforce;
 use crate::car_body::read_car;
 use crate::ngp::at;
-use crate::ngp::{data_f32, f, SETTINGS, SPLIT};
-use crate::{Ctx, Decline, Host, Regs, Return};
+use crate::ngp::{f, SETTINGS, SPLIT};
+use crate::{Ctx, Decline, Host};
 use rbr_physics::car_body::atmosphere::Atmosphere;
 use rbr_physics::car_body::layout::slot as car_slot;
 use rbr_physics::engine_driveline::brake::{brake_step, Brake, BrakeIn};
-use rbr_physics::engine_driveline::layout::line_search;
 use rbr_physics::engine_driveline::layout::{
     curve_input_at, wheel_at, with_worker, BrakeBlock, CurveInput, DriveObjects, EngineTuning,
 };
 use rbr_physics::engine_driveline::store::DriveStore;
 use rbr_physics::engine_driveline::{axle, diff};
 use rbr_physics::mem::Mem;
-use rbr_physics::stage::layout::on_stage;
 use rbr_physics::store::Raw;
 
 /// `0x10048d50` (thiscall on the drive, `dt`, `ret 4`): NGP's wrapper of `M9BC0` (`rbr_physics::engine_driveline::diff`). The
 /// downforce and the gain's loss, the diffs' lock torques for NGP's drivetrain types, then the wheel worker: NGP's axle
-/// worker `0x100487f0` for types 4 and 5 (ported), else `M9BC0` in the original through NGP's trampoline `0x10045df0`.
-pub(crate) fn drive_wrapper(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let drive = r.ecx;
-    let m = &ctx.mem;
-    let objects = DriveObjects::at(m, drive);
+/// worker `0x100487f0` for types 4 and 5 (ported), else `M9BC0` (`wheel_worker_in`).
+pub(crate) fn drive_wrapper_in(host: &dyn Host, mem: &mut Mem, drive: u32, dt: f32) {
+    let objects = DriveObjects::at(mem, drive);
     let (def, state, obj) = (objects.def, objects.state, objects.damage);
-    let word = m.u32(def + 0x640);
+    let word = mem.u32(def + 0x640);
     let kind = diff::drive_type(word);
-    let settings = m.u32(m.u32(at(SETTINGS).expect("hooked only with NGP")));
-    if settings == 0 {
-        return Err(Decline::Unsupported("NGP's settings object is not made yet"));
-    }
-    if (4..8).contains(&kind) && (0..4).any(|k| m.u32(def + 0x158 + 0xf0 * k) > 3) {
-        return Err(Decline::Unsupported("a wheel's pack index is past the axles"));
-    }
-    if matches!(kind, 4 | 5) && !axle_fits(m, def, kind - 3) {
-        return Err(Decline::Unsupported("the axle's blocks or packs are out of range"));
-    }
-    apply_downforce(ctx.host, &mut ctx.mem, drive);
-    let file = ctx.mem.u32(settings + 0xe88);
-    let loss = ctx.host.models().map(|m| m.loss(kind, file)).unwrap_or(file);
+    let settings = mem.u32(mem.u32(at(SETTINGS).expect("hooked only with NGP")));
+    assert_ne!(settings, 0, "NGP's settings object is not made yet");
+    assert!(
+        !(4..8).contains(&kind) || (0..4).all(|k| mem.u32(def + 0x158 + 0xf0 * k) <= 3),
+        "a wheel's pack index is past the axles"
+    );
+    assert!(!matches!(kind, 4 | 5) || axle_fits(mem, def, kind - 3), "the axle's blocks or packs are out of range");
+    host.ran_direct();
+    apply_downforce(host, mem, drive);
+    let file = mem.u32(settings + 0xe88);
+    let loss = host.models().map(|m| m.loss(kind, file)).unwrap_or(file);
     let tuning = (4..8).contains(&kind).then(|| {
-        let m = &ctx.mem;
-        let car = m.u32(state + 0x580);
-        let locks = m.u32(car + 0x850);
+        let car = mem.u32(state + 0x580);
+        let locks = mem.u32(car + 0x850);
         diff::DiffTuning {
-            locks: [[0x1b8, 0x268], [0x738, 0x7e8], [0x9f8, 0xaa8]].map(|p| p.map(|o| m.f32(locks + o))),
-            handbrake: crate::vcu::unit_of(ctx.host, car).scratch.pedals.handbrake,
-            handbrake_release: m.f32(locks + 0x198),
-            max_torque: [0, 1, 2].map(|g| m.f32(def + 0x58 + 0x60 * g)),
-            enabled: [4, 0xc, 0x14].map(|o| m.u32(obj + o)),
-            split: data_f32(ctx, 0x1017_1a90),
-            viscous_gain: data_f32(ctx, 0x1017_1aa0),
+            locks: [[0x1b8, 0x268], [0x738, 0x7e8], [0x9f8, 0xaa8]].map(|p| p.map(|o| mem.f32(locks + o))),
+            handbrake: crate::vcu::unit_of(host, car).scratch.pedals.handbrake,
+            handbrake_release: mem.f32(locks + 0x198),
+            max_torque: [0, 1, 2].map(|g| mem.f32(def + 0x58 + 0x60 * g)),
+            enabled: [4, 0xc, 0x14].map(|o| mem.u32(obj + o)),
+            split: mem.f32(at(0x1017_1a90).expect("hooked only with NGP")),
+            viscous_gain: mem.f32(at(0x1017_1aa0).expect("hooked only with NGP")),
         }
     });
     // The gain after the loss (the state's `+0x37c`), then the diffs' lock torques (the lock channels' scales) from
     // the worker as the gain leaves it.
-    on_drive(ctx, drive, |d| {
+    on_drive_in(host, mem, drive, |d| {
         with_worker(d, |w| {
             w.state.drive_gain = diff::after_loss(w.state.drive_gain, loss);
             if let Some(tuning) = &tuning {
@@ -70,14 +63,13 @@ pub(crate) fn drive_wrapper(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> 
             }
         })
     });
-    let dt = r.stack[0];
     if matches!(kind, 4 | 5) {
         let g = (kind - 3) as usize;
-        on_drive(ctx, drive, |d| with_worker(d, |w| axle::axle_worker(w, f(dt), g)));
-        return Ok(Return::void(0, 4));
+        on_drive_in(host, mem, drive, |d| with_worker(d, |w| axle::axle_worker(w, dt, g)));
+        return;
     }
-    let called = ctx.host.call(at(WHEEL_WORKER).unwrap(), drive, &[dt]);
-    Ok(Return::void(called.eax, 4))
+    host.ran_direct();
+    wheel_worker_in(host, mem, drive, dt);
 }
 
 /// Whether `0x100487f0` on axle `g` stays in the drive's records: its two blocks are wheels and their packs index
@@ -87,25 +79,6 @@ fn axle_fits(m: &Mem, def: u32, g: u32) -> bool {
         let k = m.u32(def + 0x60 * g + o);
         k < 4 && m.u32(def + 0x158 + 0xf0 * k) <= 2
     })
-}
-
-/// `0x10015fc0` (thiscall on the drive line, `(pos, x)`, `ret 8`, st0): NGP's `SampleBig` in doubles
-/// (`rbr_physics::engine_driveline::line_search`).
-pub(crate) fn drive_line_sample(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let point = ctx.mem.f32s(r.stack[0]);
-    let v = on_stage(&ctx.host.typed(), &ctx.mem, |line| line_search::position_of(line, r.ecx, point, f(r.stack[1])));
-    Ok(Return::float(f64::from(v), 8))
-}
-
-/// NGP's rewrite of `E39_Hook4160`, which `Step1E0` calls at `0x50a2a8`.
-pub(crate) const CURVE_TERM: u32 = 0x1004_6880;
-
-/// `0x10046880` (thiscall on the drive, `(a1, c, n, x, dt)`, `ret 0x14`, st0): NGP's curve term
-/// (`rbr_physics::engine_driveline::brake`), with 1.02's `Worker4060` ported.
-pub(crate) fn curve_term_binding(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a1, c, n, x, dt, ..] = r.stack;
-    let v = curve_term(&mut ctx.mem, ctx.host, r.ecx, [a1, c, n, x, dt])?;
-    Ok(Return::float(f64::from(v), 0x14))
 }
 
 /// `0x10046880`'s work; declines (before any writes) without NGP's settings or for a state that isn't a wheel's. The
@@ -198,11 +171,9 @@ pub(crate) fn curve_term(m: &mut Mem, host: &dyn Host, drive: u32, args: [u32; 5
     Ok(o.torque)
 }
 
-const WHEEL_WORKER: u32 = 0x1004_5df0;
-
 /// The engine stage's air and tuning words: NGP's `.data`.
 pub(crate) fn engine_tuning(ctx: &Ctx) -> EngineTuning {
-    let d = |a| data_f32(ctx, a);
+    let d = |a| crate::ngp::data_f32(ctx, a);
     EngineTuning {
         air: Atmosphere {
             temperature: d(0x1017_1adc),
@@ -220,8 +191,8 @@ pub(crate) fn engine_tuning(ctx: &Ctx) -> EngineTuning {
     }
 }
 
-/// NGP's axle split for `M9BC0`'s leaves: under NGP `M9BC0` runs only from NGP's trampoline, and its calls of `M5FE0`
+/// NGP's axle split for `M9BC0`'s leaves: under NGP `M9BC0` runs only from NGP's wrapper, and its calls of `M5FE0`
 /// and `M6260` go to NGP's rewrites.
-pub(crate) fn drive_split(ctx: &Ctx) -> f32 {
-    data_f32(ctx, SPLIT)
+pub(crate) fn drive_split(mem: &Mem) -> f32 {
+    mem.f32(at(SPLIT).expect("hooked only with NGP"))
 }

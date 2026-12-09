@@ -10,7 +10,7 @@ use rbr_physics::rigid_body::store::RigidStore;
 use rbr_physics::rigid_body::vote::ContactVoteHost;
 
 use super::slots::{flush_gate, Flush};
-use super::{held_solids, on_solids, unavailable, with_solids, SAMPLE, SLOT_SAMPLE_HOOK, WALKER};
+use super::{held_solids, on_solids, unavailable, with_solids, SLOT_SAMPLE_HOOK, WALKER};
 use crate::entities::Op;
 use crate::timekeeper::layout::APP;
 use crate::{aligned_frame, Ctx, Decline, Host, Regs, Return};
@@ -108,9 +108,10 @@ impl ContactHost for ContactCalls<'_> {
     }
 
     fn sample(&mut self) -> Result<(u32, u32), HostUnavailable> {
-        let (first, second) = (self.frame + 0x14, self.frame + 0x18);
-        self.host.call_at(self.frame - 0x10, SAMPLE, self.this, &[self.e + 0x40, first, second]);
-        Ok((self.mem.u32(first), self.mem.u32(second)))
+        let dir = Vec4::load(&self.mem, self.e + 0x40);
+        let [second, first] =
+            crate::car_body::collide6000_at(self.host, &mut self.mem, self.frame - 0x10, self.this, dir);
+        Ok((first, second))
     }
 
     /// The offset's lanes x, y, z go to `frame + 0x30` (its lane w is the stack's, as the original's).

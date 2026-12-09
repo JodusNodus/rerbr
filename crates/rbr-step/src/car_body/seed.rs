@@ -108,17 +108,15 @@ pub(super) fn update_seed_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, 
     update_seed_body(host, mem, esp, car, p)
 }
 
-/// thiscall `(a)`: `CCar::AppendA980`, the link `a` goes to the front of the car's list (`Unlink` first when it is
-/// linked elsewhere). A null car only unlinks `a` (the asm skips the append). The shared code files a body in its grid
-/// cell too: a cell's list is the held lists' while a step holds them (`collision::on_cell_links`).
-pub(super) fn append_a980(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let (to, a) = (r.ecx, r.stack[0]);
+/// `CCar::AppendA980` (0x4ea980) on `to` with `link`: the link goes to the front of `to`'s list (`Unlink` first when
+/// linked elsewhere); a null `to` only unlinks.
+pub(crate) fn append_a980_at(host: &dyn Host, mem: &mut Mem, to: u32, link: u32) {
+    host.ran_direct();
     let head = (to != 0).then(|| ListRef::new(to));
-    let held = crate::collision::on_cell_links(ctx.host, &ctx.mem, a, to, |l| links::append(l, head, LinkRef::new(a)));
+    let held = crate::collision::on_cell_links(host, mem, link, to, |l| links::append(l, head, LinkRef::new(link)));
     if held.is_none() {
-        links::append(&mut ctx.mem, head, LinkRef::new(a));
+        links::append(mem, head, LinkRef::new(link));
     }
-    Ok(Return::void(0, 4))
 }
 
 /// The calls `UpdateA720` makes (`apply_setup.rs`): its reads of the seed, the wheel list and the frame object, each
@@ -144,7 +142,27 @@ impl SetupCalls for Seeded<'_> {
     }
 
     fn call(&mut self, callee: u32, this: u32, args: &[u32]) {
-        self.host.call(callee, this, args);
+        use rbr_physics::car_body::layout::setup as target;
+        match callee {
+            target::DRIVE_APPLY => {
+                let def = rbr_physics::engine_driveline::layout::DriveObjects::at(&self.mem, this).def;
+                rbr_physics::engine_driveline::layout::drive_setup_into_def(&mut self.mem, def, args[0]);
+                self.host.ran_direct();
+            }
+            target::ENGINE_APPLY => {
+                // `E41Plain::NopD300` (0x50d300) does nothing.
+                self.host.ran_direct();
+            }
+            target::SCRATCH_APPLY => {
+                crate::vcu::copy_def(self.host, &mut self.mem, this, args[0]);
+            }
+            target::WHEEL_APPLY => {
+                crate::wheel::copy_cf30(self.host, &mut self.mem, this, args[0], args[1], args[2]);
+            }
+            _ => {
+                self.host.call(callee, this, args);
+            }
+        }
     }
 
     fn store_word(&mut self, at: u32, word: u32) {
@@ -170,12 +188,57 @@ pub(super) fn update_a720(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 
 /// The calls `UpdateMrr` makes (`wire_damage.rs`): the original's, and the dropped car-init emit.
 struct Mrr<'a> {
+    mem: Mem,
     host: &'a dyn Host,
 }
 
 impl WiringCalls for Mrr<'_> {
     fn call(&mut self, callee: u32, this: u32, args: &[u32]) {
-        crate::call_or_trivial(self.host, 0, callee, this, args);
+        use rbr_physics::car_body::layout::wiring as target;
+        match callee {
+            0x4f1000 => {
+                super::damage_ops::damage_level_fractions_at(self.host, &mut self.mem, this);
+                self.host.flush_constructed();
+            }
+            target::DRIVE_ATTACH => {
+                rbr_physics::engine_driveline::layout::link_worker(&mut self.mem, this, args[0]);
+                self.host.ran_direct();
+            }
+            target::ENGINE_ATTACH => {
+                rbr_physics::engine_driveline::layout::set_options(&mut self.mem, this, args[0]);
+                self.host.ran_direct();
+            }
+            target::LIGHTS_ATTACH => {
+                layout::attach_lights(&mut self.mem, this, args[0]);
+                self.host.ran_direct();
+            }
+            target::WHEEL_ATTACH => {
+                crate::wheel::tyre_tail_setup(self.host, &mut self.mem, this, args[0], args[1], args[2]);
+            }
+            target::WHEEL_REFRESH => {
+                crate::wheel::update_strut(self.host, &mut self.mem, this);
+                self.host.flush_constructed();
+            }
+            target::HINGED_ATTACH => {
+                rbr_physics::entities::layout::set_hinge_link(&mut self.mem, this, args[0]);
+                self.host.ran_direct();
+            }
+            target::HINGED_FRAME_SETUP => {
+                crate::entities::sim_efe0(self.host, &mut self.mem, this);
+                self.host.flush_constructed();
+            }
+            target::MOUNTED_ATTACH => {
+                rbr_physics::physics_core::layout::mounted::set_state(&mut self.mem, this, args[0]);
+                self.host.ran_direct();
+            }
+            target::MOUNTED_REFRESH => {
+                crate::physics_core::mounted_pose_update(self.host, &mut self.mem, this);
+                self.host.flush_constructed();
+            }
+            _ => {
+                crate::call_or_trivial(self.host, 0, callee, this, args);
+            }
+        }
     }
 
     fn emit(&mut self, _obj: u32, _pair: [u32; 2]) {
@@ -190,6 +253,6 @@ impl WiringCalls for Mrr<'_> {
 fn wire_damage_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32) {
     let esp = enter(host, sp);
     let frame = Frame::new(host, esp);
-    let mut calls = Mrr { host: &frame };
+    let mut calls = Mrr { mem: mem.clone(), host: &frame };
     wiring::wire_damage(&mut calls, mem, car, esp - MRR_BLOCK);
 }

@@ -10,7 +10,7 @@ use rbr_physics::rigid_body::store::RigidStore;
 
 use super::contact_vote_direct;
 use super::slots::impulse_run;
-use super::{with_solids, COLLECT_OBJECT, RETIRE_A, VF81X, WALKER};
+use super::{with_solids, COLLECT_OBJECT, VF81X, WALKER};
 use crate::entities::Op;
 use crate::events::Event as StepEvent;
 use crate::{aligned_frame, Ctx, Decline, Host, Regs, Return};
@@ -244,7 +244,7 @@ impl ListHost for Calls<'_> {
     }
 
     fn retire(&mut self) -> Result<(), HostUnavailable> {
-        self.host.call(RETIRE_A, self.body, &[]);
+        crate::car_body::retire_a_at(self.host, &mut self.mem, self.body);
         Ok(())
     }
 

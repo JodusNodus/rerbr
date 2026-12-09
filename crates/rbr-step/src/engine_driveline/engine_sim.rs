@@ -9,12 +9,6 @@ use super::{f, on_engine, E01LOG, FLOOR_S32_FORMAT, WALKER};
 use crate::entities::Op;
 use crate::{Ctx, Decline, Host, Regs, Return};
 
-/// thiscall `(v)`, eax: the options pointer (`layout::set_options`).
-pub(super) fn set_options(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let eax = on_engine(ctx, r.ecx, |e| layout::set_options(e, r.ecx, r.stack[0]));
-    Ok(Return::void(eax, 4))
-}
-
 /// `CEngine::SetScratch08`'s body (0x50eb90) on the engine's store: the pedal's word. Also the VCU's direct call.
 pub(crate) fn engine_pedal(e: &mut layout::EngineView, engine: u32, pedal: u32) {
     let mut this = layout::EngineOwn::load(e, engine);
@@ -114,19 +108,4 @@ pub(crate) fn engine_running(ctx: &mut Ctx, engine: u32) -> bool {
         let options = layout::EngineOptions::load(e, objects.options);
         engine::stall_guard(state.speed, &options, stall_speed)
     })
-}
-
-/// thiscall `(setup)`, `ret 4`: `CDrive::M8770` (0x508770), the setup into the drive's definition
-/// (`layout::drive_setup_into_def`).
-pub(super) fn drive_setup(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let def = layout::DriveObjects::at(&ctx.mem, r.ecx).def;
-    layout::drive_setup_into_def(&mut ctx.mem, def, r.stack[0]);
-    Ok(Return::void(0, 4))
-}
-
-/// thiscall `(worker)`, `ret 4`: `E39_Link3AB0` (0x503ab0), the worker object stored and enabled. Leaves eax the
-/// argument.
-pub(super) fn link_worker(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    layout::link_worker(&mut ctx.mem, r.ecx, r.stack[0]);
-    Ok(Return::void(r.stack[0], 4))
 }

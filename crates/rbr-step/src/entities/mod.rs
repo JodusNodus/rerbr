@@ -23,14 +23,13 @@ use entity_slots::{
     entity_vf_e8, entity_vf_f0, entity_vfa0_run, entity_vfb0_run, exclusion_test_run, ground_vf_cc, ground_vf_e8,
     old_frame_of_run, remove_exclusion_run, sample_indexed_run, vf120_run, vf_ac,
 };
-pub(crate) use entity_slots::{empty_hook_run, exclusion_test_direct, ground_box_test_at, ENTITY_VF120};
+pub(crate) use entity_slots::{exclusion_test_direct, ground_box_test_at, ENTITY_VF120};
 use frame::{
     frame_vf04_run, frame_vf08_run, frame_vf0c_run, frame_vf10_run, frame_vf14_run, old_frame_vf04_run,
     old_frame_vf08_run, old_frame_vf0c_run, old_frame_vf10_run,
 };
-use hinge::{
-    set_650_run, sim_e4f0_run, sim_ead0_run, sim_efe0_run, sim_f350_run, sim_f950_run, sim_fd00_run, step_big_run,
-};
+pub(crate) use hinge::sim_efe0;
+use hinge::{sim_e4f0_run, sim_ead0_run, sim_f350_run, sim_f950_run, sim_fd00_run, step_big_run};
 use matrices::{
     compose_b_run, copy16_walk_run, copy_blocks_run, copy_blocks_three_four_run, fetch_x_run, fetch_y_run, mb560_run,
     pair_combine_run,
@@ -83,16 +82,11 @@ const GRID_WALK: u32 = 0x51b410;
 pub const SIM_F950: u32 = 0x51f950;
 pub const SIM_CF10: u32 = 0x51cf10;
 pub const SIM_EAD0: u32 = 0x51ead0;
-pub const SIM_EFE0: u32 = 0x51efe0;
 pub const SIM_E4F0: u32 = 0x51e4f0;
 pub const SIM_F350: u32 = 0x51f350;
 pub const SIM_FD00: u32 = 0x51fd00;
 pub const CLEAR_ACC: u32 = 0x529e60;
 pub const REMOVE_EXCLUSION: u32 = 0x51a060;
-pub const SET_650: u32 = 0x51da50;
-pub(crate) const BODY_COMPOSE: u32 = 0x4e6a30;
-const XFORM_8130: u32 = 0x4e8130;
-const TO_QUAT: u32 = 0x4e4d10;
 pub(crate) const EXCLUSION_TEST: u32 = 0x519f80;
 pub(crate) const MAT_COLLIDE_INIT: u32 = 0x51bd30;
 
@@ -102,7 +96,7 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("entities", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 63] = [
+pub static BINDINGS: [Binding; 61] = [
     bind(VF58, "CEntity::E43Vf58", vf58),
     bind(VF5C, "CEntity::E43Vf5C", vf5c),
     bind(0x519970, "CEntity::VfE8", entity_vf_e8),
@@ -155,8 +149,6 @@ pub static BINDINGS: [Binding; 63] = [
     bind(0x522100, "CMountedRigidBody::StepBig", step_big_run),
     bind(CLEAR_ACC, "CSolid::E43ClearAcc (ours)", clear_acc_run),
     bind(REMOVE_EXCLUSION, "CEntity::E43_ExclA060", remove_exclusion_run),
-    bind(SIM_EFE0, "CHingedRigidBody::SimEFE0", sim_efe0_run),
-    bind(SET_650, "CHingedRigidBody::Set650", set_650_run),
     bind(VF48, "CEntity::E43Vf48", vf48),
     bind(EXCLUSION_TEST, "CEntity::E43_ExclF80", exclusion_test_run),
     bind(OLD_FRAME_OF, "E43PairWalk::MFc10", old_frame_of_run),
