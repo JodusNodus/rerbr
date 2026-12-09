@@ -3,7 +3,7 @@
 //! Never point it at a player's folder: it edits in place.
 use rbr_ac_cars::{
     car::AcCar,
-    geometry::{axle_geometry, Params, WheelGeometry, V3},
+    geometry::{axle_geometry, pose, spring_free_length, Params, WheelGeometry, V3},
     lsp_patch::Lsp,
     source::{CarData, Prefer},
 };
@@ -46,6 +46,14 @@ fn main() -> Result<(), String> {
             continue;
         }
         let g: &WheelGeometry = &g[i];
+        // The spring's free length that rests the wheel at the geometry's static travel (its share of the weight, over the
+        // wheel's rise per metre of travel).
+        let spring_key = format!("SpringDamper{}", &s[5..]);
+        let dz = (pose(g, g.static_travel + 1e-4, 0.0).wheel_centre[2]
+            - pose(g, g.static_travel - 1e-4, 0.0).wheel_centre[2])
+            / 2e-4;
+        let share = if i < 2 { car.front_weight } else { 1.0 - car.front_weight };
+        let force = car.mass * 9.81 * share / 2.0 / -dz;
         for surf in ["tarmac", "gravel", "snow"] {
             edit(&pack.join(format!("{surf}.lsp")), |l| {
                 let p = [*w];
@@ -62,6 +70,25 @@ fn main() -> Result<(), String> {
                 l.set(&p, "SteeringSign", &format!("{:+}", g.steering_sign))
             })?;
             edit(&pack.join(format!("setups/d_{surf}.lsp")), |l| {
+                let k: f64 = l
+                    .get(&[&spring_key], "SpringStiffness")?
+                    .split_whitespace()
+                    .next()
+                    .unwrap()
+                    .parse()
+                    .map_err(|_| "k")?;
+                let hmin: f64 = l
+                    .get(&[&spring_key], "HelperSpringMinLength")?
+                    .split_whitespace()
+                    .next()
+                    .unwrap()
+                    .parse()
+                    .map_err(|_| "h")?;
+                l.set(
+                    &[&spring_key],
+                    "SpringLength",
+                    &format!("{:.4}", spring_free_length(force, k, g.static_travel, hmin)),
+                )?;
                 l.set(&[*s], "TopMountSlot", "0")?;
                 l.set(&[*s], "SteeringRodLength", &format!("{:+.6}", g.steering_rod_length))?;
                 l.set(&[*s], "StrutPlatformHeight", &format!("{:.6}", g.strut_platform_height))?;

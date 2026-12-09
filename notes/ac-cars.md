@@ -103,9 +103,11 @@ keys (NGP's refresh in f64, `wheel/refresh.rs`), `linkage::solve` is AC's own li
   the drive axle's direction). `HubOffset_NGP` is a `Params` input: the hub point carries it.
 - To wire: write the wheel keys, the setups' four keys, the options' `vecTopMount00` and ranges, `SteeringRackRatio`'s sign
   (and its size from `steering_gain` and the lock), and set `SpringLength` with `spring_free_length` so the car rests at
-  `static_travel`; `ground_z` must agree with the pack's CoG z and body parts. Check run (R2 front keys on the converted
-  R2 donor pack, rack ratio -0.038, `/tmp/ac-geom`): the circle on map 85 held 0.76-0.96 g at 17-20 m/s against the donor
-  geometry's 0.83-0.85 and rested at the same height.
+  `static_travel`; `ground_z` must agree with the pack's CoG z and body parts. Check runs (R2 front keys and `SpringLength` from
+  `geometry_patch` on the converted R2 donor pack, rear the donor's, rack ratio -0.038): flat-out on RSF 504 peak 40.0 m/s,
+  0-70 11.97 s, 0-100 15.18 s (NGP R2 40.4 / 12.56 / 15.70, the converted pack on the donor's own geometry 40.0 / 12.14 /
+  15.36); the circle on map 85 held 0.76-0.96 g at 17-20 m/s against 0.83-0.85. Zeroing `vecPosOffset_NGP` in the four
+  wheel blocks leaves that 504 drive's trace byte-identical (nothing reads the drive axle's direction).
 
 ## Open
 
