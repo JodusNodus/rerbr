@@ -150,9 +150,10 @@ fn cone_of(kind: f32) -> vec3<f32> {
     return select(wet, PAINT_CONE, kind == KIND_PAINT);
 }
 
-// The reflection at `r` and its weight, the mean of `SSR_RAYS` rays, `pixel` the traced target's pixel (its noise).
-// Each is a sample of the GGX lobe of `alpha` (`SSR_ALPHA` of the surface's cone, `GLOSS`, `ROUGHNESS` and `STRETCH`,
-// or a puddle's or tarmac film's): at a grazing view the lobe stretches toward the eye by itself.
+// The reflection at `r` and its weight, the mean of `SSR_RAYS` rays (the paint's one), `pixel` the traced target's
+// pixel (its noise). Each is a sample of the GGX lobe of `alpha` (`SSR_ALPHA` of the surface's cone, `GLOSS`,
+// `ROUGHNESS` and `STRETCH`, or a puddle's or tarmac film's): at a grazing view the lobe stretches toward the eye by
+// itself.
 fn reflect_ray(r: Reflector, pixel: vec2<f32>) -> vec4<f32> {
     let view = normalize(frame.eye.xyz - r.world);
     let n = r.normal;
@@ -181,10 +182,15 @@ fn reflect_ray(r: Reflector, pixel: vec2<f32>) -> vec4<f32> {
     let tx = normalize(cross(vec3<f32>(0.0, 0.0, 1.0), n) + vec3<f32>(1e-4, 0.0, 0.0));
     let ty = cross(n, tx);
     let local = vec3<f32>(dot(view, tx), dot(view, ty), dot(view, n));
+    // The paint's lobe is a few tenths of a degree (`PAINT_CONE`): one ray, the next of the sequence each frame under
+    // the temporal anti-aliasing (`frame.enhance.w`, the dither's phase), which gathers them (bonnet at 3440x1440 4.3
+    // to 1.6 ms; a still sample left a stipple, the mirrored ray alone a sharper, blotchy image).
+    let rays = select(SSR_RAYS, 1, paint);
+    let first = select(0.0, frame.enhance.w, paint);
     var sum = vec4<f32>(0.0);
     var reached = vec2<f32>(0.0);
-    for (var k = 0; k < SSR_RAYS; k++) {
-        let u = fract(noise + f32(k) * vec2<f32>(0.7548777, 0.5698403));
+    for (var k = 0; k < rays; k++) {
+        let u = fract(noise + (first + f32(k)) * vec2<f32>(0.7548777, 0.5698403));
         let h = visible_normal(local, alpha, vec2<f32>(u.x * (1.0 - SSR_TAIL), u.y));
         let micro = h.x * tx + h.y * ty + h.z * n;
         let ray = reflect(-view, micro);
@@ -195,7 +201,7 @@ fn reflect_ray(r: Reflector, pixel: vec2<f32>) -> vec4<f32> {
         reached += vec2<f32>(hit.x, 1.0) * hit.y;
     }
     hit_distance = reached.x / max(reached.y, 1e-6);
-    sum /= f32(SSR_RAYS);
+    sum /= f32(rays);
     let reflection = sum.rgb / max(sum.a, 1e-4);
     if (paint && sum.a > 0.0) {
         // The frame already holds the cube's reflection at the coat's share: laid over at `sum.a` (the coat times the

@@ -1066,6 +1066,11 @@ swaps the `Predicate = on/off` parts and restarts the flare fade.
   taken off a darker face). The pass now exists with any car paint, so the dry chase and cockpit views pay its
   frame copy and draw the in-car glass after it (chase byte-identical; cockpit RMSE 0.5 % at most, the veil
   included). BMW M3 E36 bonnet, Chevron 7.7 h: screen reflections 1.4 ms at 1080p, 1.8 ms at 4K.
+  One ray a pixel (2026-12-09, issue #14: an RX 6500 XT's bonnet view at 1080p paid 4 ms for the pass): the coat's
+  lobe is ~0.3 degree, so its four rays met the same pixels; the one ray steps on through the lobe's sequence with the
+  TAA's dither phase (`frame.enhance.w`), which gathers them. Dry Gabiria 131 bonnet at 3440x1440, RX 9060 XT: the pass
+  4.28 to 1.65 ms, 63 to 78 fps; four day bonnet shots RMSE 0.13-0.27 % (a still sample: a stipple; the mirrored ray
+  alone: sharper and blotchy, 0.7 %).
 - Rain splashes on wet roads (2026-11-23, `splashes` in `water.wgsl`; the photos' "boiling" road): crowns up to
   1.2 cm in 7 cm cells, 4 a second, seen 40% of the time, drawn round on screen (standing), at least a pixel and
   fainter by the same share, white at 0.6 albedo in the road's light, half opaque; past two cells' reach their mean
