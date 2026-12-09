@@ -1715,7 +1715,7 @@ mod tests {
             };
             let mut form = load(&start, Settings::parse(&text)).unwrap();
             form.read_only = true;
-            assert_eq!(form.physics == PhysicsProfile::Ngp, !line.starts_with("physics = experimental\n"), "{text}");
+            assert_eq!(form.physics == PhysicsProfile::Ngp, !line.starts_with("physics = experimental"), "{text}");
             let quick = form.start_args(&mut CrtRand::srand(1234)).unwrap();
             // Every physics races and keeps its own best ghost (`--best-ghost`), under its id.
             let at = quick.iter().position(|a| a == "--best-ghost").expect(&text);

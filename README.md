@@ -64,7 +64,7 @@ Works today:
 The physics is NGP 7.4.778's. The gameplay (weather draws, race flow, damage, service, season, records) is the
 game's. Settings > Physics also offers ReRBR experimental physics, opt-in and built on NGP 7: a realistic engine
 model in place of NGP's torque formula, with aero drag, downforce and four-wheel-drive drivetrain loss fitted to
-World Rally Car telemetry ([docs/experimental-physics.md](docs/experimental-physics.md)).
+World Rally Car telemetry, and a brush tyre model; its times and records are kept apart from NGP's ([docs/experimental-physics.md](docs/experimental-physics.md)).
 
 Ours, not in 1.02:
 
