@@ -469,38 +469,54 @@ and the hub's velocity `J q̇`. Verified on every RSF NGP car (42), steer 0, the
 static travel and ±50 mm:
 
 - the angle between `J` and `n`: front 7.6-16.2° at the static travel (9-23° worst of ±50 mm), rear 3.9-11.4° (6-19°);
-  `|J|` 1.04-1.13 front, 1.03-1.09 rear (the hub moves more than the strut does); lateral/vertical `n` +0.10 to +0.24
-  front, `J` -0.01 to -0.12 (not the same sign). Largest: the Fiat 131 and E30 fronts (16°, `|J|` 1.13, `n`
+  `k = |J|` 1.04-1.13 front, 1.03-1.09 rear (the hub moves more than the strut does); lateral/vertical `n` +0.10 to +0.24
+  front, `J` -0.01 to -0.12 (not the same sign). Largest: the Fiat 131 and E30 fronts (16°, `k` 1.13, `n`
   lateral/vertical 0.24), the Rally3, S2000 and kit-car rears (11°); smallest: Alpine A110 (7.6°/3.9°). 17 cars have a
   rear of 3.9-4.3°.
-- `profile.force_path` (`ngp-path`, `experimental-path`, `Models::set_force_path`, `StepCalls::force_path`; NGP's and
-  `experimental`'s code are untouched when off): after the refresh `wheel_step` stores `J` (`refresh::hub_path`, a
-  central difference of the pose at `q ± 2.5 mm`, same damage and steering target) in `NEG_KNUCKLE_Z`, so the
-  velocity, the split and the FFB sum all read it, and scales the two vector uses by `1/|J|²` (`Q = J·F` stays the
-  force on `q`; the part of `F` the strut takes is `J(J·F)/|J|²`; the body gets `F` minus the hub's inertia `J m a /|J|²`;
-  tests: `wheel::refresh::tests`). The def's inverse mass stays the travel coordinate's, so the hub's own mass is `M/|J|²`.
-  The hub's centre is the path (the tyre's `HubOffset` along the axle, a constant, is left out of the difference); the
-  hub's rotation (camber change) does no work here.
-- Measured effect (headless, `ngp` against `ngp-path`, the 42 RSF cars through the car pace sweep's map-85 circle,
-  r 40 m, ramp to 70 km/h: the same speed both ways, 85 % of the slower one's top): body roll -10.6 to -22.6 % (mean
-  -18 %), struts compress 6 mm more at the front (2.5-9.1) and 3 mm at the rear (0.3-6.1; the body sits lower in the
-  corner), steering input +0.8 % (-0.1 to +4 %), yaw rate against v/R unchanged (±0.5 %), the top speed of the ramp
-  0.0 km/h (-0.1 to +0.3). The strut's travel at rest drops 12-25 mm front, 4-17 mm rear (NGP's cars stand at their
-  pack's travel to the unit; ours settle to theirs within a second). A direction-only variant (a unit `J`, a throwaway
-  edit tried on 5 cars: Alpine, Audi quattro, Fiat 131, Escort II, Lada) gives as much roll reduction (-12 to -23 %
-  against -10 to -22 %) and 60-90 % of the static drop, and none of the extra corner compression (the extra 3-8 mm is the
-  `|J|` > 1 wheel rate: the spring sees `|J|` times the load). Correlation with the angle (cars, front/rear): jacking against the front angle -0.94, rear -0.83.
-  The gravel circle (RSF 345, `--circle-ramp 0.4`) is a knife edge with either physics (27 of 42 pairs hold a steady
-  first hold; top speed -0.2 km/h mean, -4.4 to +5.6 per car, noise); the first 2 km of RSF 345 with the autopilot's
-  line changes the time by under 0.15 % (mostly -0.01 to -0.05 %), roll rms -11 %, no NaN, no new off-road. Not driven by a person.
-- The packs' springs and bars are tuned in NGP's convention (force `n·F`, `|n| = 1`); the consistent path makes every
-  car's wheel 5-27 % softer in heave (`|J|²`) and its jacking different. This changes how the cars drive; no pack data
-  is edited.
-- Select it: `rbr-standalone --physics ngp-path` or `experimental-path`; the launcher's `rerbr --physics experimental-path`
-  (`scripts/launcher.sh` passes it), or `[launcher] physics = experimental-path` in `launcher-settings.ini`
-  (`PhysicsProfile`); not on the Settings page. Both are versioned dev profiles (0.1.0, `rbr_recording::physics`), their
-  records kept apart. `--trace-body` (with `--trace-speed`) adds the body's roll and pitch and the struts' travel to the
-  speed trace.
+- Formulation (`Models::set_force_path`, `ForcePath`, `StepCalls::force_path`; NGP's and `experimental`'s code are
+  untouched when off). After the refresh `wheel_step` stores `J` (`refresh::hub_path`, a central difference of the pose
+  at `q ± 2.5 mm`, same damage and steering target) in `NEG_KNUCKLE_Z`, so the hub's velocity, the split and the FFB sum all
+  read it, and scales the two vector uses by `1/|J|²`: `Q = J·F` is the force on `q`, the strut takes `J(J·F)/k²` of `F`,
+  the body gets `F` minus the hub's inertia `J (M q̈)/k²`. Momentum is the body's in both. The hub's centre is the path
+  (the tyre's `HubOffset` along the axle is left out; the hub's rotation does no work here).
+  - `Full` (`*-path-full`): the pack's spring, damper, bump stops and roll bar act on `q` as they are. Energy: the
+    power in is `F·(J q̇) = Q q̇`; the wheel then moves `x = k q`, so its rate is the pack's over `k²` where NGP's was over
+    `k` (NGP loads the spring with `n·F` and moves the wheel `k` per `q`): `1/k` of NGP's, 4-13 % softer.
+  - `RatePreserving` (`ngp-path`, `experimental-path`, the default of the two): the strut's generalised forces and
+    damping are multiplied by `k` and the travel's inverse mass divided by it (`PathUse::strut`), i.e. the pack's spring
+    force `F_s(q)` acts on the unit direction `J/k` through the wheel's own arc length `x = k q`: `U(x) = ∫ F_s dx =
+    ∫ k F_s dq`, a potential of `q` (so energy is conserved with the spring alone, whatever `k(q)`), damping dissipates
+    `c ẋ²`, the kinetic energy `½ (M k) q̇² = ½ (M/k) ẋ²`. At every pose the wheel's rate, damping and mass seen at `x`
+    are NGP's (`k_s/k`, `c/k`, `M/k`, test `the_rate_preserving_strut_keeps_…`) and a load along the unit direction
+    stands where `F_u = F_s`, as NGP's does. What stays different is the direction only.
+- Measured (headless, `ngp` against `ngp-path` against `ngp-path-full`, the 42 RSF cars on the car pace sweep's map-85
+  circle, r 40 m, ramp to 70 km/h, at the same speed all three (85 % of the slowest's top); means, ranges in brackets;
+  changes against `ngp`):
+
+  | | roll | front / rear struts in the corner (mm) | strut travel at rest, front / rear (mm) | heave rate | steering | top speed |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | `ngp-path` | -20 % (-12 to -26) | -0.9 (-2.5 to +0.8) / +0.4 (-0.7 to +2.4) | -10.7 (-7 to -22) / -3.8 (-1 to -14) | NGP's | +0.8 % | 0.0 km/h (-0.2 to +0.3) |
+  | `ngp-path-full` | -18 % (-10 to -23) | -6.2 (-9.1 to -2.5) / -3.0 (-6.1 to -0.3) | -15.2 (-12 to -25) / -7.1 (-4 to -18) | 1/k: front 0.89-0.96, rear 0.92-0.97 of NGP's | +0.8 % | 0.0 (-0.1 to +0.3) |
+
+  Yaw rate against v/R is unchanged (±0.5 %) in both. Roll goes down with either: it is the direction (the lateral
+  force no longer loads the strut through a 0.1-0.24 lean). The extra compression in the corner is the wheel's `k`
+  softness: `ngp-path` has none. The strut's travel at rest still drops 7-22 mm front with the rate kept: NGP's tyres hold
+  a lateral force at rest (2.5 kN on the Fiat's front in a debug print) and its lean `n_x` of 0.1-0.24 carries a part of it
+  into the spring; the hub's path has less lean, so the car settles lower (the vertical part alone, `n_z` against
+  `J_z/k`, is about 1 %). It cannot be preserved without per-car data. The packs'
+  heave rate is NGP's; the ride height is not. Correlation with the angle (cars): roll against the rear angle -0.77, the
+  front's static drop against the front angle -0.70, front jacking against it -0.66.
+  Ranking by change (`ngp-path`): most, Fiat 131 Abarth Grp4 (16°/11°, roll -21 %, rest -22/-14 mm), the S2000 and kit
+  cars (Xsara Kit Car, 207 S2000, Fiesta S2000, 306 Maxi, roll -22 to -25 %), Toyota GR Yaris Rally2 (-26 % roll);
+  least, Alpine A110 Rally RGT (7.6°/3.9°, roll -12 %, -10/-2 mm), Escort Mk II (-15 %, but steering +3.8 %), the
+  Porsche 911 SCs (-15 %, steering +2 %).
+  First 2 km of RSF 345 with the autopilot's line (gravel, 42 cars, 100000 steps): time -0.01 % (-0.05 to +0.03) for `ngp-path`,
+  -0.02 % (-0.14 to +0.02) for `-full`, roll rms -11.5 % and -10.5 %, no NaN, no panic, the car never more than 1.2 m off the line in any.
+- Select it: `rbr-standalone --physics ngp-path` or `experimental-path` (rate-preserving), `ngp-path-full` or
+  `experimental-path-full` (full); the launcher's `rerbr --physics NAME` (`scripts/launcher.sh` passes it), or
+  `[launcher] physics = NAME` in `launcher-settings.ini` (`PhysicsProfile`); not on the Settings page. All are versioned
+  dev profiles (`rbr_recording::physics`: the rate-preserving 0.2.0, the full 0.1.0), their records kept apart.
+  `--trace-body` (with `--trace-speed`) adds the body's roll and pitch and the struts' travel to the speed trace.
 
 ## Tyre
 

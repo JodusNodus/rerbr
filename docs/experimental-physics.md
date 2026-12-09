@@ -7,7 +7,7 @@ and halves that downforce. A four-wheel-drive car loses 17 % of its drive torque
 says 12 (see [Aero and drivetrain loss](#aero-and-drivetrain-loss)). A brush tyre model takes the place of NGP's
 sliding model of the contact patch: see [ReRBR experimental tyre model](tyre-model.md). The clutch, gearbox,
 differentials and damage stay NGP's, but for the clutch help's band, which starts at the engine model's idle (0.2.1). (`--physics experimental-engine` runs it without the tyre and `--physics
-ngp-brush` NGP with the tyre alone, for comparisons; the launcher does not offer them. `--physics ngp-path` and `experimental-path` take NGP's and this physics with the strut's force path along the hub's own path, a research option: see [`notes/physics.md`](../notes/physics.md), "Force path".) "Force feedback: From the
+ngp-brush` NGP with the tyre alone, for comparisons; the launcher does not offer them. `--physics ngp-path` and `experimental-path` take NGP's and this physics with the strut's force path along the hub's own path, a research option (`-full`: without keeping the pack's wheel rate): see [`notes/physics.md`](../notes/physics.md), "Force path".) "Force feedback: From the
 tyres" builds the
 wheel's force from the front tyres instead of NGP's steering torque and changes no physics: see
 [Force feedback from the tyres](force-feedback.md).
