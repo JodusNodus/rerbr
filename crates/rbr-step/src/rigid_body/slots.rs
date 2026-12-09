@@ -19,10 +19,10 @@ use crate::entities::Op;
 use crate::timekeeper::layout::APP;
 use crate::{aligned_frame, Ctx, Decline, Host, Regs, Return};
 
-/// thiscall `(point*, out*)`, `ret 8`: `CSolid::Step76`, the velocity of a point on the body (`layout::point_velocity`).
-pub(super) fn step76(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    on_solids(ctx, |s| layout::point_velocity(s, r.ecx, r.stack[0], r.stack[1]));
-    Ok(Return::void(0, 8))
+/// `CSolid::Step76` (0x529c80) on `this`: the velocity of `point` on the body written to `out`.
+pub(crate) fn step76_at(host: &dyn Host, mem: &mut Mem, this: u32, point: u32, out: u32) {
+    host.ran_direct();
+    with_solids(host, mem, |s| layout::point_velocity(s, this, point, out));
 }
 
 /// fastcall `()`: `CSolid::Vf85`, the definition's flag as eax (0 or 1).
@@ -30,17 +30,10 @@ pub(super) fn vf85(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(u32::from(layout::def_flag(&ctx.mem, r.ecx)), 0))
 }
 
-/// thiscall `()`: the inverse-mass accessor through the body's definition, returned in st0.
-pub(super) fn inverse_mass(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::float(f64::from(layout::solid_inverse_mass(&ctx.mem, r.ecx)), 0))
-}
-
-/// thiscall `(a, b, c, dp, e*, f*)`, `ret 0x18`: `CSolid::E43Vf138`, the two dot products (`rbr_physics::rigid_body::dot`).
-/// Its eax is `e`: the last load before the pops is `mov eax, [esp+0x20]` (0x52b9d0), the fifth stack word.
-pub(crate) fn e43vf138(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, c, dp, e, f, ..] = r.stack;
-    on_solids(ctx, |s| layout::response_combine_at(s, r.ecx, [a, b, c, dp, e, f]));
-    Ok(Return::void(e, 0x18))
+/// `CSolid::E43Vf138` (0x52b990) on `this` with `(a, b, c, dp, e*, f*)`: the two dot products. Returns `e`.
+pub(crate) fn dot_products_at(host: &dyn Host, mem: &mut Mem, this: u32, args: [u32; 6]) -> u32 {
+    with_solids(host, mem, |s| layout::response_combine_at(s, this, args));
+    args[4]
 }
 
 /// The original callees of `E43Vf128`, through the host, at the original's stack: the two transforms (`S30`, the body's
@@ -94,23 +87,21 @@ impl layout::ImpulseTailCalls<SolidView<'_>> for ImpulseCalls<'_> {
     }
 }
 
-/// thiscall `(point*, impulse*, c, d, e*, f, g, h)`, `ret 0x20`: `CSolid::E43Vf128`, the impulse at the point, then the
-/// hook and the ring tail (`layout::impulse_tail`). The transforms read the body's pose, which the impulse does not
-/// change; the body is stored on the solids' store before the tail's calls.
-pub(crate) fn impulse_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let args: [u32; 8] = r.stack[..8].try_into().expect("E43Vf128 has eight stack words");
+/// `CSolid::E43Vf128` (0x52a0e0) on `this` entered at `sp` with eight words: the impulse at the point, then the hook
+/// and the ring tail (`layout::impulse_tail`).
+pub(crate) fn solid_impulse_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32, args: [u32; 8]) {
+    let esp = crate::enter(host, sp);
+    let host_frame = crate::car_body::Frame::new(host, esp);
     let [point, impulse, ..] = args;
-    let def = Def::load(&ctx.mem, ctx.mem.u32(r.ecx + 0x34));
-    let (mut body, point, impulse) = on_solids(ctx, |s| (s.body(r.ecx), s.row(point), s.row(impulse)));
-    let mut calls =
-        ImpulseCalls { mem: ctx.mem.clone(), host: ctx.host, body: r.ecx, frame: aligned_frame(r.esp) - 0x80 };
+    let def = Def::load(mem, mem.u32(this + 0x34));
+    let (mut body, point, impulse) = with_solids(&host_frame, mem, |s| (s.body(this), s.row(point), s.row(impulse)));
+    let mut calls = ImpulseCalls { mem: mem.clone(), host: &host_frame, body: this, frame: aligned_frame(esp) - 0x80 };
     impulse::impulse(&mut body, &def, point, impulse, &mut calls);
     let frame = calls.frame;
-    on_solids(ctx, |s| {
-        s.store_body(r.ecx, &body);
-        layout::impulse_tail(s, r.ecx, args, frame, &mut calls)
+    with_solids(&host_frame, mem, |s| {
+        s.store_body(this, &body);
+        layout::impulse_tail(s, this, args, frame, &mut calls)
     });
-    Ok(Return::void(0, 0x20))
 }
 
 /// thiscall `(rows, count)`: subtract the current position, then transform the rows by the current matrix.
@@ -119,12 +110,17 @@ pub(super) fn e43vfa0(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(on_solids(ctx, |s| layout::rows_to_body(s, r.ecx, rows, count)), 8))
 }
 
-/// thiscall `(dir*, penetration, unused, mu)`: the brake-wall impulse's four-lane accumulation.
-pub(super) fn clamp_velocity_along(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [dir, penetration, _unused, mu, ..] = r.stack;
-    let (penetration, mu) = (f32::from_bits(penetration), f32::from_bits(mu));
-    let eax = on_solids(ctx, |s| layout::clamp_velocity_along(s, r.ecx, dir, penetration, mu));
-    Ok(Return::void(eax, 16))
+/// `E46Impulse::Impulse640` (0x529640) on `this` with `(dir*, penetration, mu)`: the brake-wall impulse's four-lane
+/// accumulation.
+pub(crate) fn clamp_velocity_along_at(host: &dyn Host, mem: &mut Mem, this: u32, dir: u32, penetration: f32, mu: f32) {
+    host.ran_direct();
+    with_solids(host, mem, |s| layout::clamp_velocity_along(s, this, dir, penetration, mu));
+}
+
+/// `CSolid::E43Vf20` (0x529200) on `this` with `arg`: the slot-8 jump to the entity walk on the body.
+pub(crate) fn vf20_jump_at(host: &dyn Host, mem: &Mem, this: u32, arg: u32) -> u32 {
+    host.ran_direct();
+    layout::walk_children(this, arg, &mut super::Walks(host, mem))
 }
 
 /// thiscall `(arg)`, eax: the slot-8 jump to the entity walk on the body, which pops the argument.

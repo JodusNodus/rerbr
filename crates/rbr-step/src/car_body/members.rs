@@ -18,13 +18,14 @@ use rbr_physics::car_body::store::CarStore;
 
 struct Clear480Host<'a> {
     host: &'a dyn Host,
+    mem: Mem,
     frame: u32,
 }
 
 impl rbr_physics::entities::layout::ClearBodiesCalls for Clear480Host<'_> {
     fn detach_body(&mut self, body: u32) -> u32 {
         // The detach enters at `frame - 0x10`.
-        self.host.call_at(self.frame - 0x10, 0x51fd00, body, &[]).eax
+        crate::entities::sim_fd00_at(self.host, &mut self.mem, self.frame - 0x10, body)
     }
 }
 
@@ -98,14 +99,14 @@ impl layout::CarImpulseCalls for Vf128xHost<'_> {
     }
 
     fn solid_impulse(&mut self, car: u32, args: [u32; 8]) {
-        self.host.call_at(self.frame - IMPULSE_SOLID_SP_BELOW, crate::rigid_body::E43VF128, car, &args);
+        crate::rigid_body::solid_impulse_at(self.host, &mut self.mem, self.frame - IMPULSE_SOLID_SP_BELOW, car, args);
     }
 }
 
 /// `CCar::Clear480` (0x4e58f0) on `car` with `tag`: clear matching body slots after the nested SimFD00 decision.
 pub(crate) fn clear480_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, tag: u32) {
     let esp = enter(host, sp);
-    let mut calls = Clear480Host { host, frame: esp };
+    let mut calls = Clear480Host { host, mem: mem.clone(), frame: esp };
     rbr_physics::entities::layout::clear_car_bodies(mem, car, tag, &mut calls);
 }
 
@@ -120,12 +121,11 @@ pub(crate) fn collide6000_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, 
     collide6000_body(host, mem, esp, car, dir)
 }
 
-/// thiscall eight words, `ret 0x20`: matrix compose, collision probe and solid impulse dispatch.
-pub(super) fn vf128x(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let args: [u32; 8] = r.stack[..8].try_into().expect("Vf128x has eight stack words");
-    let mut calls = Vf128xHost { host: ctx.host, mem: ctx.mem.clone(), frame: r.esp };
-    layout::car_impulse(&mut ctx.mem, r.ecx, args, &mut calls);
-    Ok(Return::void(0, 0x20))
+/// `CCar::Vf128x` (0x4e6100) on `car` entered at `entry` with eight words: matrix compose, collision probe and solid
+/// impulse dispatch.
+pub(crate) fn car_impulse_at(host: &dyn Host, mem: &mut Mem, entry: u32, car: u32, args: [u32; 8]) {
+    let mut calls = Vf128xHost { host, mem: mem.clone(), frame: entry };
+    layout::car_impulse(mem, car, args, &mut calls);
 }
 
 pub(super) const FLOW_OBJECT: u32 = 0x0165fa90;
@@ -264,11 +264,6 @@ impl car::body::BodyCalls for BodyCalls<'_> {
 pub(crate) fn init_sub_block(host: &dyn Host, mem: &mut Mem, block: u32) {
     host.ran_direct();
     car::light::sub_block_init(mem, block);
-}
-
-/// CCar::VfD8x (0x4eaf10): a naked tail jump to CBody::VfD8, so the car's slot 0xd8 takes the body's arguments and eax.
-pub(super) fn car_vf_d8x(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    crate::collision::body_vf_d8(ctx, r)
 }
 
 /// `CCar::BodyToWorldPair` (0x4e69c0) on `car` with `(a, b)`: `MB560(a, car's slot 12, b)` on the body's slot 12.

@@ -13,20 +13,18 @@ mod passenger_step;
 mod slots;
 mod step_forward;
 
-use crate::rigid_body::{E43VF6C, LOOKUP_TWIN, WALKER};
-pub(crate) use detection::detector_vf04;
-pub(crate) use detection::kernel_collect_in;
-use detection::{e46_l2_vf04, giant_vf04, l1_collision_vf04, l1_pen_vf04, penetration_vf04};
-pub(crate) use mounted_body::mounted_pose_update;
+use crate::rigid_body::WALKER;
+pub(crate) use detection::{dispatch_detector_vf04, kernel_collect_in};
+pub(crate) use mounted_body::{mounted_pose_update, mounted_vf64_at, mounted_vf6c_at};
 use mounted_body::{mounted_vf64, mounted_vf6c};
 pub(crate) use passenger_step::step as passenger_step;
-use slots::{accumulate_forces, entity_vf00, entity_vf158, m40c0};
-pub(crate) use slots::{dispatch_vf5c, register_entity_at};
+use slots::{accumulate_forces, entity_vf00, entity_vf158};
+pub(crate) use slots::{box_cells_at, dispatch_vf5c, register_entity_at};
 pub(crate) use step_forward::scope;
 use step_forward::step_forward_run;
 
 const MOUNTED_VF64: u32 = 0x521740;
-pub(crate) const MOUNTED_VF6C: u32 = 0x521d90;
+const MOUNTED_VF6C: u32 = 0x521d90;
 /// The temporaries the walk's point takes, below the entry's return slot (as `rigid_body`'s).
 const TEMPS: u32 = 0x100;
 
@@ -52,18 +50,12 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("physics_core", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 13] = [
+pub static BINDINGS: [Binding; 7] = [
     bind(0x529240, "CSolid::E43Vf5C", dispatch_vf5c),
     bind(0x519950, "CEntity::Vf00", entity_vf00),
     bind(0x519aa0, "CEntity::E43Vf158", entity_vf158),
     bind(MOUNTED_VF64, "CMountedRigidBody::Vf64", mounted_vf64),
     bind(MOUNTED_VF6C, "CMountedRigidBody::Vf6c", mounted_vf6c),
-    bind(0x5240c0, "E45_M40C0", m40c0),
-    bind(0x5242c0, "CL2GiganticPenetrationDetector::Vf04", giant_vf04),
-    bind(0x524480, "CL2PenetrationDetector::Vf04", penetration_vf04),
-    bind(0x525a20, "E46L1PenDetector::Vf04", l1_pen_vf04),
-    bind(0x5257e0, "E46L2Detector::Vf04", e46_l2_vf04),
-    bind(0x526ad0, "CL1CollisionDetector::Vf04", l1_collision_vf04),
     bind(0x5273a0, "CPhysics::StepForward", step_forward_run),
     bind(0x529250, "CSolid::E43Vf60", accumulate_forces),
 ];

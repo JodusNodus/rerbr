@@ -15,7 +15,6 @@ use rbr_physics::mem::Mem;
 use super::members::FLOW_OBJECT;
 use crate::car_body::on_car;
 use crate::entities::Op;
-use crate::rigid_body::VF20_JUMP;
 use crate::{aligned_frame, Called, Ctx, Decline, Host, Regs, Return};
 use rbr_physics::car_body::store::CarStore;
 
@@ -132,7 +131,7 @@ impl EdgeCalls for Car<'_> {
     }
 
     fn entity_refresh(&mut self, car: u32, a: u32) -> u32 {
-        self.host.call(VF20_JUMP, car, &[a]).eax
+        crate::rigid_body::vf20_jump_at(self.host, &self.mem, car, a)
     }
 }
 
