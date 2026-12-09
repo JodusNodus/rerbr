@@ -7,6 +7,7 @@
 use std::cell::RefCell;
 use std::ops::Range;
 
+use super::fields::XFORM_CAR;
 use super::store::WheelStore;
 use crate::car_body::layout::{CarOwn, Slot as CarSlot};
 use crate::entities::layout::Entities;
@@ -262,6 +263,14 @@ impl WheelStore for WheelView<'_> {
     #[inline]
     fn solid_u32(&self, at: u32) -> u32 {
         self.entities.and_then(|e| e.read(at)).unwrap_or_else(|| self.mem.u32(at))
+    }
+
+    /// The car `M3A8A0` reads (`this+0x44`): the held parent id's address while the wheel is in the table (the
+    /// wheel's car word is its entity parent), else the image's. The default reads the image's, which is poisoned
+    /// while held.
+    #[inline]
+    fn load_xform_car(&self, this: u32) -> u32 {
+        self.solid_u32(this + XFORM_CAR)
     }
 
     #[inline]

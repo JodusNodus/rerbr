@@ -6,7 +6,7 @@ use super::fields::{
     CARCASS_EDGE_MINUS, CARCASS_EDGE_PLUS, CAR_FLAG_XFORM, CAR_FORCE, CAR_SCRATCH, CAR_SCRATCH_WORD, DEF_FLAGS,
     DEF_PAIR_TAG, EDGE_ACROSS, FLAG_PAIR_TAG, HUB_VELOCITY, PROBE_DIRECTION, RAY_DISTANCE, RAY_EDGE_MINUS,
     RAY_EDGE_PLUS, RAY_NORMAL, RAY_VALID, STRUT, STRUT_INNER_BUMP_POS, STRUT_LENGTH, STRUT_OUTER_BUMP_POS, STRUT_TWEAK,
-    WORLD_AXLE, XFORM_CAR, XFORM_PAIRS,
+    WORLD_AXLE, XFORM_PAIRS,
 };
 use super::host::{transform_call, CarSlotCalls, CarXform, SlotCalls, StrutCalls, WalkCalls};
 use super::store::WheelStore;
@@ -184,9 +184,9 @@ pub fn clear_and_forward<S: WheelStore>(host: &mut impl SlotCalls, mem: &mut S, 
 /// scratch) with `this+0xa00`. The asm reads the car again before the second call. Then both vectors are cleared and
 /// `+0xa10` is zeroed.
 pub fn forward_to_car_and_clear<S: WheelStore>(host: &mut impl CarSlotCalls, mem: &mut S, this: u32) {
-    let car = mem.u32(this + XFORM_CAR);
+    let car = mem.load_xform_car(this);
     host.accumulate_force(car, this + CAR_FORCE);
-    let car = mem.u32(this + XFORM_CAR);
+    let car = mem.load_xform_car(this);
     host.accumulate_scratch(car, this + CAR_SCRATCH);
     Vec4::default().store(mem, this + CAR_FORCE);
     Vec4::default().store(mem, this + CAR_SCRATCH);
