@@ -76,7 +76,7 @@ impl WallQueryHost for WallCorners<'_> {
     }
 }
 
-/// `CBrakeWall::VfF0`'s call of the wall's slot 0xe8, holding `VfF0`'s entry esp.
+/// `CBrakeWall::VfF0`'s call of the wall's slot 0xe8 (by kind), holding `VfF0`'s entry esp.
 struct WallSlotE8<'a> {
     mem: Mem,
     host: &'a dyn Host,
@@ -88,8 +88,7 @@ impl WallSegmentHost for WallSlotE8<'_> {
         let frame = ((self.esp - 4) & !0xF) - 0x4c;
         let out = frame + 0xc;
         rbr_physics::car_body::light::sub_block_init(&mut self.mem, frame + 0x2c);
-        let target = self.mem.u32(self.mem.u32(wall) + 0xe8);
-        let hit = self.host.call_at(frame - 0x1c, target, wall, &[a, b, 0, out, 1]).eax;
+        let hit = crate::entities::dispatch::box_test(self.host, &mut self.mem, wall, frame - 0x1c, a, b, 0, out, 1);
         (hit != 0).then(|| [0, 0x10, 0x20, 0x30].map(|k| Vec4::load(&self.mem, out + k)))
     }
 }
@@ -98,9 +97,14 @@ impl WallSegmentHost for WallSlotE8<'_> {
 pub(super) fn brake_wall_vf_f0(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let mut args = [0; 8];
     args.copy_from_slice(&r.stack[..8]);
-    let mut calls = WallSlotE8 { mem: ctx.mem.clone(), host: ctx.host, esp: r.esp };
-    let eax = layout::brake_wall_contact(&mut calls, &mut ctx.mem, r.ecx, args);
+    let eax = wall_contact_at(ctx.host, &mut ctx.mem, r.ecx, r.esp, args);
     Ok(Return::void(eax, 0x20))
+}
+
+/// `CBrakeWall::VfF0` on the wall entered at `entry` with its eight pointers.
+pub(crate) fn wall_contact_at(host: &dyn Host, mem: &mut Mem, wall: u32, entry: u32, args: [u32; 8]) -> u32 {
+    let mut calls = WallSlotE8 { mem: mem.clone(), host, esp: entry };
+    layout::brake_wall_contact(&mut calls, mem, wall, args)
 }
 
 /// The fetches of `CBrakeWall::VfE8`, holding its entry esp: each end at the original's stack pointer, into the
@@ -123,9 +127,14 @@ impl WallEndsHost for EndFetches<'_> {
 pub(super) fn brake_wall_vf_e8(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let mut args = [0; 5];
     args.copy_from_slice(&r.stack[..5]);
-    let mut calls = EndFetches { host: ctx.host, mem: ctx.mem.clone(), esp: r.esp };
-    let eax = layout::wall_segment_hit(&mut calls, &mut ctx.mem, r.ecx, args);
+    let eax = wall_box_test_at(ctx.host, &mut ctx.mem, r.ecx, r.esp, args);
     Ok(Return::void(eax, 0x14))
+}
+
+/// `CBrakeWall::VfE8` on the wall entered at `entry` with `(a, b, c, out, flag)`.
+pub(crate) fn wall_box_test_at(host: &dyn Host, mem: &mut Mem, wall: u32, entry: u32, args: [u32; 5]) -> u32 {
+    let mut calls = EndFetches { host, mem: mem.clone(), esp: entry };
+    layout::wall_segment_hit(&mut calls, mem, wall, args)
 }
 
 /// E34WallVf::VfCC (0x4e42f0): thiscall on the wall with two corner matrices, ret 8; eax is 1 when the corners' box

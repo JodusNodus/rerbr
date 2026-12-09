@@ -9,13 +9,14 @@ use crate::{Binding, Host};
 
 mod bodies;
 mod brake_wall;
+pub(crate) use brake_wall::{wall_box_test_at, wall_contact_at};
 mod contacts;
 mod edge;
 mod queries;
 mod solver;
 mod vectors;
 
-use crate::entities::{ENTITY_VF118, NODE_OF, SAMPLE_INDEXED};
+use crate::entities::SAMPLE_INDEXED;
 pub(crate) use bodies::{
     body_box_direct, body_vf_cc_direct, box_cells_direct, cell_word, held_cell_link, move_to_cell_at, on_cell_links,
     register_cell_direct, BodyCallees, VfCcCorners, BODY_VF11C,
@@ -23,8 +24,10 @@ pub(crate) use bodies::{
 use bodies::{body_vf11c, body_vf40, body_vf_cc, lookup_twin, state_unka44};
 pub(crate) use bodies::{notify_filtered_at, reset_state_at, unlink_at};
 use brake_wall::{brake_wall_vf_e8, brake_wall_vf_f0, raycast_entry, wall_vf_cc};
+pub(crate) use contacts::{
+    body_box_test_at, body_d0_at, body_d8_at, body_dc_at, body_edge_test_at, body_vf_d8, body_vf_e8, body_vf_f4,
+};
 use contacts::{body_vf_d0, body_vf_dc};
-pub(crate) use contacts::{body_vf_d8, body_vf_e8, body_vf_f4};
 use edge::edge_edge;
 pub(crate) use queries::{
     collect_at, copy_grid_at, face_query_at, mesh_ray_query_in, ray_clear_at, ray_seeds_at, sample_a_at, sample_b_at,

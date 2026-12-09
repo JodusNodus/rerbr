@@ -86,8 +86,7 @@ pub(crate) const ENTITY_VF120: u32 = 0x519db0;
 
 pub(super) fn vf120_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [lo, hi, ..] = r.stack;
-    let target = ctx.mem.query_slot_target(r.ecx);
-    let eax = ctx.host.call_at(r.esp, target, r.ecx, &[lo, hi]).eax;
+    let eax = super::dispatch::entity_box(ctx.host, &mut ctx.mem, r.ecx, r.esp, lo, hi);
     Ok(Return::void(eax, 8))
 }
 
@@ -167,8 +166,17 @@ impl FlagDispatch for FlagDispatchAt<'_> {
     }
 
     fn first_call(&mut self, args: [u32; 5]) -> u32 {
-        let target = layout::vtable_target(self.mem, self.this, 0xd8);
-        self.host.call_at(self.esp.wrapping_sub(40), target, self.this, &args).eax
+        let [a, b, other, _, list] = args;
+        crate::entities::dispatch::edge_hits(
+            self.host,
+            &mut self.mem.clone(),
+            self.this,
+            self.esp.wrapping_sub(40),
+            a,
+            b,
+            other,
+            list,
+        )
     }
 
     fn check(&mut self, e: u32) -> u32 {
@@ -177,8 +185,17 @@ impl FlagDispatch for FlagDispatchAt<'_> {
     }
 
     fn second_call(&mut self, args: [u32; 5]) -> u32 {
-        let target = layout::vtable_target(self.mem, self.this, 0xdc);
-        self.host.call_at(self.esp.wrapping_sub(40), target, self.this, &args).eax
+        let [a, b, other, _, list] = args;
+        crate::entities::dispatch::pair_pass(
+            self.host,
+            &mut self.mem.clone(),
+            self.this,
+            self.esp.wrapping_sub(40),
+            a,
+            b,
+            other,
+            list,
+        )
     }
 }
 
@@ -199,10 +216,22 @@ pub(super) fn ground_vf_cc(_ctx: &mut Ctx, _r: &Regs) -> Result<Return, Decline>
 /// thiscall `(a, b, c, d, e)`, ret 0x14: `CGround::VfE8` (0x51c6f0), the ground's box probe (`layout::box_probe`).
 pub(super) fn ground_vf_e8(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [a, b, _, record, ..] = r.stack;
-    let frame = aligned_frame(r.esp);
-    let mut calls = ProbeCallsAt { mem: ctx.mem.clone(), host: ctx.host, frame };
-    let eax = layout::box_probe(&mut ctx.mem, r.ecx, a, b, record, &mut calls);
+    let eax = ground_box_test_at(ctx.host, &mut ctx.mem, r.ecx, r.esp, a, b, record);
     Ok(Return::void(eax, 0x14))
+}
+
+/// `CGround::VfE8` on the ground entered at `entry` with `(a, b, record)`.
+pub(crate) fn ground_box_test_at(
+    host: &dyn Host,
+    mem: &mut Mem,
+    ground: u32,
+    entry: u32,
+    a: u32,
+    b: u32,
+    record: u32,
+) -> u32 {
+    let mut calls = ProbeCallsAt { mem: mem.clone(), host, frame: aligned_frame(entry) };
+    layout::box_probe(mem, ground, a, b, record, &mut calls)
 }
 
 /// The calls of `CGround::VfE8`, holding its frame: the two points fetched into `-0x50` and `-0x60` at `-0x7c`, the

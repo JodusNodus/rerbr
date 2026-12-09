@@ -9,7 +9,6 @@ use rbr_physics::rigid_body::layout::{self, Vec4};
 use rbr_physics::rigid_body::store::RigidStore;
 use rbr_physics::rigid_body::vote::ContactVoteHost;
 
-use super::force_pass::{s30_at, SLOT_RESPONSE};
 use super::slots::{flush_gate, Flush};
 use super::{held_solids, on_solids, unavailable, with_solids, SAMPLE, SLOT_SAMPLE_HOOK, WALKER};
 use crate::entities::Op;
@@ -75,11 +74,16 @@ struct ContactCalls<'a> {
 }
 
 impl BodyCalls for ContactCalls<'_> {
-    /// Slot 80 `(frame point*, out*)`.
+    /// Slot 80 `(frame point*, out*)`: the response through the kind dispatch.
     fn response(&mut self, _point: Vec4) -> Vec4 {
-        let target = layout::vtable_target(&self.mem, self.this, SLOT_RESPONSE);
-        let args = [self.frame + 0x40, self.frame + 0x20];
-        self.host.call_at(self.frame - 0xc, target, self.this, &args);
+        crate::entities::dispatch::response(
+            self.host,
+            &mut self.mem,
+            self.this,
+            self.frame - 0xc,
+            self.frame + 0x40,
+            self.frame + 0x20,
+        );
         Vec4::load(&self.mem, self.frame + 0x20)
     }
 
@@ -87,7 +91,7 @@ impl BodyCalls for ContactCalls<'_> {
     fn transform(&mut self, src: Vec4) -> Vec4 {
         let at = self.frame + 0x60;
         src.store(&mut self.mem, at);
-        let body = s30_at(&self.mem, self.host, self.frame - 8, self.this, &[self.a]);
+        let body = crate::entities::dispatch::frame_of(self.host, &self.mem, self.this);
         let walker = self.mem.u32(WALKER);
         crate::entities::op(self.host, self.frame - 0x10, walker, Op::Mb560 { a: at, b: body, c: self.a });
         Vec4::load(&self.mem, self.a)

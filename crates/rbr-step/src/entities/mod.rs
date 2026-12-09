@@ -23,7 +23,7 @@ use entity_slots::{
     entity_vf_e8, entity_vf_f0, entity_vfa0_run, entity_vfb0_run, exclusion_test_run, ground_vf_cc, ground_vf_e8,
     old_frame_of_run, remove_exclusion_run, sample_indexed_run, vf120_run, vf_ac,
 };
-pub(crate) use entity_slots::{empty_hook_run, exclusion_test_direct, ENTITY_VF120};
+pub(crate) use entity_slots::{empty_hook_run, exclusion_test_direct, ground_box_test_at, ENTITY_VF120};
 use frame::{
     frame_vf04_run, frame_vf08_run, frame_vf0c_run, frame_vf10_run, frame_vf14_run, old_frame_vf04_run,
     old_frame_vf08_run, old_frame_vf0c_run, old_frame_vf10_run,

@@ -17,12 +17,9 @@ use crate::{aligned_frame, Ctx, Decline, Host, Regs, Return};
 
 // The force pass, with its own contact list step (its transforms differ from `BigB`'s).
 
-/// The body's virtual slots, as vtable offsets: slot 12 (`S30`, returns the body), slots 28 and 29 (the force and torque
-/// applies) and slot 80 (the response to a point).
-const SLOT_S30: u32 = 0x30;
+/// The body's virtual slots, as vtable offsets: slots 28 and 29 (the force and torque applies).
 const SLOT_APPLY_FORCE: u32 = 0x70;
 const SLOT_APPLY_TORQUE: u32 = 0x74;
-pub(super) const SLOT_RESPONSE: u32 = 0x140;
 
 /// The temporaries' offsets from [`Calls::temp`].
 const SRC: u32 = 0x00;
@@ -46,8 +43,15 @@ struct ResponseCalls<'a> {
 
 impl ResponseHost for ResponseCalls<'_> {
     fn parent_response(&mut self, parent: u32, _point: Vec4) -> Vec4 {
-        let target = layout::vtable_target(&self.mem, parent, SLOT_RESPONSE);
-        self.host.call_at(self.frame.wrapping_sub(12), target, parent, &[self.point, self.output]);
+        // Slot 0x140 goes to the kind dispatch, so its targets are never reached by address.
+        crate::entities::dispatch::response(
+            self.host,
+            &mut self.mem,
+            parent,
+            self.frame.wrapping_sub(12),
+            self.point,
+            self.output,
+        );
         Vec4::load(&self.mem, self.output)
     }
 
@@ -87,11 +91,17 @@ pub(super) fn mounted_vf128(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> 
 /// thiscall `(point*, out*)`: velocity at the point; the parent path follows the original's nested calls and frame slots.
 pub(super) fn response_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [point, output, ..] = r.stack;
-    let aligned = aligned_frame(r.esp);
-    let frame = aligned.wrapping_sub(0x34).wrapping_sub(12);
-    let mut calls = ResponseCalls { mem: ctx.mem.clone(), host: ctx.host, point, output, frame };
-    let eax = super::on_solids(ctx, |s| layout::solid_response(s, r.ecx, point, output, &mut calls));
+    let eax = response_at(ctx.host, &mut ctx.mem, r.ecx, r.esp, point, output);
     Ok(Return::void(eax, 8))
+}
+
+/// `CSolid::E43Vf140` on `this` entered at `entry` with `(point, output)`, as the binding runs it. The parent
+/// response goes to the kind dispatch.
+pub(crate) fn response_at(host: &dyn Host, mem: &mut Mem, this: u32, entry: u32, point: u32, output: u32) -> u32 {
+    let aligned = crate::aligned_frame(entry);
+    let frame = aligned.wrapping_sub(0x34).wrapping_sub(12);
+    let mut calls = ResponseCalls { mem: mem.clone(), host, point, output, frame };
+    super::with_solids(host, mem, |s| layout::solid_response(s, this, point, output, &mut calls))
 }
 
 /// thiscall `()`: the force pass. The entity walk, its first call, runs before the body is read, since the children's
@@ -129,11 +139,6 @@ fn vcall(mem: &Mem, host: &dyn Host, this: u32, slot: u32, args: &[u32]) -> crat
 /// [`vcall`] entered at `sp`.
 pub(super) fn vcall_at(mem: &Mem, host: &dyn Host, sp: u32, this: u32, slot: u32, args: &[u32]) -> crate::Called {
     host.call_at(sp, mem.u32(mem.u32(this) + slot), this, args)
-}
-
-/// Slot 12 (`S30`) of `this` entered at `sp` with `args` (its next call's, which take them again): its eax.
-pub(super) fn s30_at(mem: &Mem, host: &dyn Host, sp: u32, this: u32, args: &[u32]) -> u32 {
-    crate::call_or_trivial(host, sp, layout::vtable_target(mem, this, SLOT_S30), this, args)
 }
 
 /// Which transform the body's `transform` call is. `BigB`'s go through the walker with the body as the matrix, into a
@@ -187,10 +192,11 @@ impl<'a> Calls<'a> {
 
 impl BodyCalls for Calls<'_> {
     /// Slot 80 `(point*, out*)`: the response, three floats into `out` (its fourth lane is the temporary's).
+    /// Slot 0x140 goes to the kind dispatch.
     fn response(&mut self, point: Vec4) -> Vec4 {
         let src = self.put(SRC, point);
         let out = self.temp + DST;
-        self.vcall(SLOT_RESPONSE, &[src, out]);
+        crate::entities::dispatch::response(self.host, &mut self.mem, self.body, 0, src, out);
         Vec4::load(&self.mem, out)
     }
 
@@ -201,7 +207,7 @@ impl BodyCalls for Calls<'_> {
             Transforms::List => {
                 let src = self.put(SRC, v);
                 let out = self.temp + DST;
-                let body = s30_at(&self.mem, self.host, 0, self.body, &[out]);
+                let body = crate::entities::dispatch::frame_of(self.host, &self.mem, self.body);
                 crate::entities::op(self.host, 0, walker, Op::Mb560 { a: src, b: body, c: out });
                 out
             }
@@ -210,8 +216,7 @@ impl BodyCalls for Calls<'_> {
                 self.transforms = Transforms::Force(k + 1);
                 let src = self.frame + 0x30 + 0x10 * k;
                 v.store(&mut self.mem, src);
-                let args = [src, walker, out];
-                let body = s30_at(&self.mem, self.host, self.frame - 0x10, self.body, &args);
+                let body = crate::entities::dispatch::frame_of(self.host, &self.mem, self.body);
                 crate::entities::op(self.host, self.frame - 0x10, body, Op::Mb560 { a: src, b: walker, c: out });
                 return with_solids(self.host, &mut self.mem, |s| s.row(out));
             }

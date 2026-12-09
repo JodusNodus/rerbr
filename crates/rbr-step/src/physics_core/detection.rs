@@ -61,13 +61,13 @@ impl Detector<'_> {
         crate::entities::dispatch::entity_grid(self.host, &self.mem, entity)
     }
 
-    /// Slots 0x30 and 0x34 at `sp`: the entity's two frames (`Vf30`, `Vf34`).
-    fn frame_of(&mut self, sp: u32, entity: u32) -> u32 {
-        crate::call_or_trivial(self.host, sp, vslot(&self.mem, entity, 0x30), entity, &[])
+    /// Slots 0x30 and 0x34: the entity's two frames, through the kind dispatch (the calls take no words).
+    fn frame_of(&mut self, _sp: u32, entity: u32) -> u32 {
+        crate::entities::dispatch::frame_of(self.host, &self.mem, entity)
     }
 
-    fn second_frame_of(&mut self, sp: u32, entity: u32) -> u32 {
-        crate::call_or_trivial(self.host, sp, vslot(&self.mem, entity, 0x34), entity, &[])
+    fn second_frame_of(&mut self, _sp: u32, entity: u32) -> u32 {
+        crate::entities::dispatch::second_frame_of(self.host, &self.mem, entity)
     }
 
     /// `E37GridOps::M6610` (0x4f6610) into the grid at `at`: `grid` from `frame` into `other_frame`.
@@ -108,21 +108,23 @@ impl Detector<'_> {
         self.slot(sp, entity, 0xcc, &[lo, hi])
     }
 
-    /// Slot 0xd0 of `entity`: the penetration response with the pair object, the other entity and the detector's word.
+    /// Slot 0xd0 of `entity`: the penetration response, through the kind dispatch.
     fn response(&mut self, entity: u32, pair: u32, other: u32, extra: u32) -> u32 {
-        self.slot(self.b - 0x10, entity, 0xd0, &[pair, other, extra])
+        crate::entities::dispatch::penetration_response(
+            self.host,
+            &mut self.mem,
+            entity,
+            self.b - 0x10,
+            pair,
+            other,
+            extra,
+        )
     }
 
-    /// Slot 0x120 of `entity`: its box, the corners into `lo` and `hi`.
+    /// Slot 0x120 of `entity`: its box, the corners into `lo` and `hi`, through the kind dispatch.
     fn box_into(&mut self, entity: u32, lo: u32, hi: u32) -> (Vec4, Vec4) {
         let sp = self.b - 0xc;
-        // `CEntity::Vf120`'s jump to a body's `CBody::Vf11C` enters at its own esp, with its words.
-        if !(vslot(&self.mem, entity, 0x120) == crate::entities::ENTITY_VF120
-            && vslot(&self.mem, entity, 0x11c) == crate::collision::BODY_VF11C
-            && crate::collision::body_box_direct(&mut self.mem, sp, entity, lo, hi))
-        {
-            self.slot(sp, entity, 0x120, &[lo, hi]);
-        }
+        crate::entities::dispatch::entity_box(self.host, &mut self.mem, entity, sp, lo, hi);
         (Vec4::load(&self.mem, lo), Vec4::load(&self.mem, hi))
     }
 
@@ -498,16 +500,14 @@ impl CollisionRunHost for Passes<'_> {
 impl CollideHost for Passes<'_> {
     fn chan_enter(&mut self, sp: u32, chan: u32, sample: u32, name: u32) {
         // `E46ProfChan::Enter`'s port, counted as its run.
-        let esp = crate::enter(self.host, sp);
-        let _ = esp;
+        crate::enter(self.host, sp);
         let mut timer = super::step_forward::Timer { host: self.host, mem: self.mem.clone() };
         layout::prof_chan_enter(&mut timer, &mut self.mem, chan, sample, name, 0);
     }
 
     fn prof_exit(&mut self, sp: u32, chan: u32) {
         // `ProfExit`'s port, counted as its run. The call's return slot stays, as the call left it.
-        let esp = crate::enter(self.host, sp);
-        let _ = esp;
+        crate::enter(self.host, sp);
         let mut timer = super::step_forward::Timer { host: self.host, mem: self.mem.clone() };
         layout::prof_exit(&mut timer, &mut self.mem, chan, sp - 8);
     }

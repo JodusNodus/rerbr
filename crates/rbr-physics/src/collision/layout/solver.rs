@@ -32,6 +32,13 @@ const SOLVER_VTABLE: u32 = 0x0073_9978;
 /// The solver definition (+0x14).
 const SOLVER_DEF: u32 = 0x14;
 
+/// Panics unless `solver` is a `CCollisionSolver`: a slot that only the solver ever receives becomes a direct
+/// call with this check, not a kind match.
+pub fn expect_solver(mem: &Mem, solver: u32) {
+    let vtable = mem.u32(solver);
+    assert!(vtable == SOLVER_VTABLE, "solver slot on vtable {vtable:#x} at {solver:#x}");
+}
+
 /// `CCollisionSolver::CtorSolver(def)` (0x4fc930, thiscall, `ret 4`) on the solver at `solver`: the vtable, the event
 /// list (+4) and the word after it cleared, the definition, the list drained with the pool flag, then the contact and
 /// offset counts cleared. Returns the solver.
