@@ -304,6 +304,70 @@ Also, briefly:
 - `setup.ini` ranges belong in the spec as adjustable ranges per field (min, max, step, SI), values in our setup
   files; NGP's option ranges are the adapter's (`ngp_adapter.rs`), not the spec's.
 
+## 8. NGP cars with better data: a per-car overlay (opt-in)
+
+The user wants to feel the model on NGP cars too. The example is the NGP Escort Mk II RS Grp4, whose live axle NGP
+fakes with a strut. The model takes an NGP car's suspension from a local **overlay** instead of its pack, per axle.
+The rest of the car stays the pack's.
+
+- The NGP pack (`rsfdata/cars/Ford_Escort_Mk_II_RS_Grp4_ngp6`, `gravel.lsp`):
+  - Rear `CAR_WHEEL_LB/RB`: `WishboneLength` 1.06 m with `vecJointMount_VF` x ∓0.45, so each rear wheel's arm pivots
+    0.45 m past the centre line. This is a swing axle: camber follows each wheel's own travel (about 1/1.06 rad per m,
+    inferred from the length; the joint axis was not read).
+  - A real beam keeps both wheels square to each other: heave gives no camber, and roll gives the axle's tilt (track
+    1.43 m).
+  - Setup (`setups/d_gravel.lsp`): springs 23.2 kN/m on all four corners, no helper, rear bar 14 kN/m.
+- **The AC mod cannot supply the axle.** `ford_escort_mk2_rally_spec` models its rear as DWB too (§1). Its front strut
+  could replace the pack's front, but the pack's front is already a strut, so there is little to gain.
+- Axle data sources:
+  - `ks_ford_escort_mk1`'s `AXLE`: Kunos, 4 links, the same family of car. It would be mapped to the Mk II's rear track
+    and wheel centres.
+  - A hand-made beam: 4 links plus a Panhard rod, or leaf springs.
+  - Recommended: the Mk1's linkage, labelled borrowed. Which locator the Grp 4 cars ran (Panhard, Watts or leaves) is
+    unverified; the overlay records it.
+- **What the overlay needs.** It is a partial `CarSpec` for one axle, in the spec's frame and SI units, in a local
+  file keyed by the pack's folder name. It is not committed, because it is derived from AC data. Contents:
+  - the `Beam` linkage (links, lateral locator, spring seats), the beam's mass, the torque reaction;
+  - optionally the spring and damper lines;
+  - which pack corners it replaces.
+- **Fitting the overlay to the pack.** The beam's wheel centres are placed on the pack's wheel centres at its static
+  travel (`geometry::from_pack`, `rest_travel`), using the pack's `ground_z`.
+- **What the pack still supplies:** body mass, inertia and CoG, tyres, engine, driveline, brakes, aero, damage, the
+  front corners (NGP's own code, unchanged), and the force-feedback lever. Per-axle rates come from the pack's setup
+  (springs, dampers, bump rubber, bar) and are moved to the wheel through the old strut's motion ratio (§5), so the
+  wheel rates are unchanged.
+- **Setup and balance.** The car was tuned around the swing axle, so the balance will move.
+  - Roll centre: the swing axle's comes from its 1.06 m arms; the beam's comes from the link and Panhard height. The
+    roll stiffness distribution and the jacking change.
+  - Rear camber: NGP's tyre gives 1.05 of its grip between −5 and −10° and 1.0 at 0° (`tyre::inclination`,
+    `tyre-model.md`). The swing axle gains negative camber in bump; the beam stays square to the road, so rear grip in
+    a corner may fall by up to about 5 % (inferred).
+  - Driveshaft torque now lifts one rear wheel under power.
+  - Setup items:
+    - rear camber, toe and `WheelAxisInclination` mean nothing on a beam: shown locked;
+    - ride height becomes the spring preload;
+    - springs, dampers and the bar keep their meaning at the wheel.
+  - Two overlay variants for the A/B:
+    - **as is**: the pack's rates;
+    - **balance-matched**: the rear bar rate solved so that the steady-circle roll gradient and the front/rear lateral
+      load transfer equal the stock car's, a hand calculation from the tables. This shows the axle's own effect apart
+      from the retune.
+- **Smallest milestone for the A/B.**
+  1. The §3 seam, per corner: the model replaces only the rear corners and the front runs NGP's code.
+  2. The car-level axle pass.
+  3. The beam table from the overlay.
+  4. A switch: `rbr-standalone --suspension-overlay FILE` and a launcher Experimental toggle beside the tyre's.
+  - Not needed: §7 phase 1's N-rod solver for every kind, phase 3's force laws for independent corners, setup editing.
+  - Size: M (seam) + L (axle), about phases 2 and 4 pulled forward for one car.
+  - Done when:
+    - `scripts/gate.sh` passes with the overlay off;
+    - the Escort Mk II drives stage 504 and a gravel stage with no NaN and the travel inside its stops;
+    - the circle shows rear camber relative to the road ≈ the axle's tilt (0 in heave), with roll gradient and
+      understeer gradient reported for stock, as is and balance-matched;
+    - the user drives all three by hand.
+- The same overlay works for any NGP car with a better source of one axle: an AC mod's DWB or strut through
+  `linkage::solve`, or a hand-made beam.
+
 ## Decisions for the user
 
 1. Model: K&C tables on NGP's integrator (a), recommended, over AC-like multibody (b) or a better strut fit (c).
@@ -315,3 +379,6 @@ Also, briefly:
 5. Live axle now or after the independent corners (recommended: after, phase 4; one rally car needs it).
 6. COSMIC: keep the reference geometry and defer (recommended; one rally car, GC8).
 7. NGP's damper heat fade: dropped in our model for AC cars (AC has none); kept as an option for NGP cars?
+8. NGP Escort Mk II overlay: the axle's source (recommended: `ks_ford_escort_mk1`'s links mapped to the Mk II, labelled
+   borrowed; the AC Mk II mod's rear is DWB), the lateral locator (Panhard, Watts or leaves: unverified for Grp 4), and
+   whether the A/B pulls the axle ahead of the independent-corner force laws (recommended: yes, as §8's milestone).
