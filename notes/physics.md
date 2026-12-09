@@ -260,14 +260,17 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
   between steps goes through the gate (`Runner`'s image is private); with `poison` every image clone panics at a held
   word while stale. Per-step and per-frame readers (`layout::{car_state, accumulate_tyre_terms, drive_gear}`, live
   `poll`, the wheel force, the picture's strut pointers) read `Runner::with_held` or `Runner::unheld_image` and do not
-  lower; live lowers once per answer (picture, dash, sound stay on `image()`).
+  lower; live lowers once per answer (the body bytes, the SND1/FMB1 records and the particle payloads stay on `image()`).
 - Readers outside the physics go through `rbr_step::read` (`rbr-step/src/read/`, a file per area): functions on
   `&Runner` that return plain values (the car's state, gear, engine and gearbox figures, tyre terms and
   temperatures, force feedback inputs, dampers, the picture's records, the dash, telemetry, poll, steer and trace
   inputs); `rbr-standalone`'s live play, autopilot, rally, force feedback, telemetry and traces take those and hold
-  no offsets. Inside `read` a value is the held typed state's where a reader had it so before, else the lowered
-  image's through the subsystems' `layout` readers. Checked by equal picture records, telemetry, steer and event
-  files against the build before on two recorded drives. Still on the image in `rbr-standalone` (67 reads): the
+  no offsets. Inside `read` a value is the held typed state's where the runner holds it (`with_held`: the subsystems'
+  views and typed fields, falling back per word to the unheld image), else the unheld image's through the subsystems'
+  `layout` readers; only the body bytes, the SND1/FMB1 records and the particle payloads still lower (`frame_bytes`,
+  `sound_record`, `fmod_block`, `particle_state`, whose shared readers mix unheld words with no per-word typed
+  accessor). Checked by equal picture records, telemetry, steer and event files against the build before on two
+  recorded drives. Still on the image in `rbr-standalone` (67 reads): the
   boot, `handles.rs` (the boot's exe tables), `tyre_probe.rs`, the headless image compare and tests.
 - The boot's `CCar::UpdateA720` builds what the lift reads (fade pairs, setups, frames), so it runs under
   `Runner::construct`: each binding frame that asks lifts the typed state and lowers it on the frame's exit
