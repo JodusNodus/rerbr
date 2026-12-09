@@ -30,6 +30,7 @@ same paths.
 | Assetto Corsa tracks converted to BTB stages (experimental) | `notes/assetto.md` |
 | DiRT Rally stages converted to BTB stages (experimental) | `notes/dirt-rally.md` |
 | Assetto Corsa cars converted to NGP packs (experimental, proof of concept) | `notes/ac-cars.md` |
+| AC cars on ReRBR's own physics (design plans, not built): integration and roadmap, driveline, suspension | `notes/ac-physics-integration.md`, `notes/ac-physics-driveline.md`, `notes/ac-physics-suspension.md` |
 | Renderer and visual systems | `notes/renderer.md` |
 | Sound | `notes/sound.md` |
 | Gameplay: control payload, race flow, timing, options, weather, season, saves | `notes/gameplay.md` |
