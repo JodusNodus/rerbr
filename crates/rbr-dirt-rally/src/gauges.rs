@@ -8,10 +8,10 @@
 //! font's cells side by side, as the quad's UVs lay them (u across the characters, v down one cell); the face with the
 //! bars lit past their engine speed; the lamp's lit half or its dimmed unlit one over the unlit half its UVs show.
 use crate::car::Part;
-use crate::car_pack::file;
 use crate::material::Material;
 use crate::needles::{attribute, displays};
 use crate::texture::{Format, Texture};
+use rbr_car_model::file;
 use rbr_formats::dds;
 use std::collections::BTreeMap;
 use std::fs;

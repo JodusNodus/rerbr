@@ -43,15 +43,7 @@ impl Element {
     }
 }
 
-/// `N` whitespace-separated numbers, nothing else.
-pub fn numbers<const N: usize>(text: &str) -> Option<[f32; N]> {
-    let mut out = [0.0; N];
-    let mut words = text.split_whitespace();
-    for slot in &mut out {
-        *slot = words.next()?.parse().ok()?;
-    }
-    words.next().is_none().then_some(out)
-}
+pub use rbr_car_model::numbers;
 
 const MAGIC: [u8; 3] = [0x22, b'R', b'r'];
 const MAX_DEPTH: usize = 64;

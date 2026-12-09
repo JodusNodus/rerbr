@@ -8,7 +8,7 @@ license = "GPL-3.0-or-later"
 [dependencies]
 rbr-formats = { path = "../rbr-formats" }
 rbr-ac-tracks = { path = "../rbr-ac-tracks" }
-rbr-dirt-rally = { path = "../rbr-dirt-rally" }
+rbr-car-model = { path = "../rbr-car-model" }
 rbr-image = { path = "../rbr-image" }
 
 [lib]

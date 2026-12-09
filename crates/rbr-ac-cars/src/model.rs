@@ -8,7 +8,7 @@
 use crate::car::AcCar;
 use crate::geometry::Params;
 use rbr_ac_tracks::assetto::kn5::{self, Material, Mesh};
-use rbr_dirt_rally::car_pack::{self, Face, Piece, Source, Style, Template};
+use rbr_car_model::{self as car_pack, Face, Piece, Source, Style, Template};
 use rbr_image::{decode, encode_bc7};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
