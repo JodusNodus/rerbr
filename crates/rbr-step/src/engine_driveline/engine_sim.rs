@@ -41,8 +41,8 @@ pub(crate) fn engine_pedal(e: &mut layout::EngineView, engine: u32, pedal: u32) 
     this.store(e, engine);
 }
 
-/// `E43EngineSim::Sim80D0` (thiscall, `x`): the reset of the table entry `x`, run by the original.
-const SIM80D0: u32 = 0x5180d0;
+/// `E43EngineSim::Sim80D0` (thiscall, `x`): the reset of the table entry `x`, now run directly from `Sim8E20`
+/// (its binding stays for other callers).
 
 /// The host calls of `Sim8890`: the car's slot 12 (`S30`, a virtual call on the car) and `MB560` on the walker, whose
 /// output is the scratch below the binding's frame (the original's frame held it).
@@ -72,11 +72,18 @@ struct Sim8E20Calls<'a> {
     mem: Mem,
     host: &'a dyn Host,
     walk: Sim8890Calls<'a>,
+    tuning: layout::EngineTuning,
 }
 
 impl engine::IntakeResetHost for Sim8E20Calls<'_> {
     fn intake_state_reset(&mut self, this: u32, x: u32) {
-        self.host.call(SIM80D0, this, &[x]);
+        // `E43EngineSim::Sim80D0` (0x5180d0): the table entry reset, the port on the held engine, counted as its
+        // run did. No stack word is written and none is read after it.
+        self.host.ran_direct();
+        let tuning = self.tuning;
+        super::on_engine_in(self.host, &mut self.mem, this, |e| {
+            layout::intake_state_reset(e, this, x, &tuning)
+        });
     }
 }
 
@@ -131,9 +138,9 @@ pub(super) fn sim8cf0(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 
 /// thiscall `(a, b)`, st0: one engine step (`layout::engine_step`); the walk and the sinks are host calls.
 pub(crate) fn engine_step(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let walk = Sim8890Calls { mem: ctx.mem.clone(), host: ctx.host, scratch: r.esp - 0x800 };
-    let mut calls = Sim8E20Calls { mem: ctx.mem.clone(), host: ctx.host, walk };
     let tuning = engine_tuning(ctx);
+    let walk = Sim8890Calls { mem: ctx.mem.clone(), host: ctx.host, scratch: r.esp - 0x800 };
+    let mut calls = Sim8E20Calls { mem: ctx.mem.clone(), host: ctx.host, walk, tuning };
     let [a, b, ..] = r.stack.map(f);
     let st0 = on_engine(ctx, r.ecx, |e| layout::engine_step(&mut calls, e, r.ecx, a, b, &tuning));
     Ok(Return::float(st0 as f64, 8))
