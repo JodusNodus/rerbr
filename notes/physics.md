@@ -106,6 +106,8 @@ scopes switch to 53 bits and restore. Under NGP the race runs at PC=53 (0x27f), 
     (`STALE_CAR`) and wheel `+0x6ec` (`HEAP_WHEEL`), nothing else.
   - `E09Vec4::Sub`/`E21Vec3::Add` out.w, `E33MakeEvent`'s data[15] (stays in the event pool), `M3DD30`'s frame lane
     `+0x6c`: reached every run, reach no car or wheel word.
+  - `CCar::Xform68E0`'s (`to_world`, `step/wheel/step.rs`) out.w (`f + 0x1CC`): the wheel frame never writes it, and it
+    holds 0 on the recorded drives (drive2 3000 steps: every `dead_bits` 0x0, the signal's word 19 0x0).
   - The respawn countdown (`CCar::Vf98x`, `car_body/layout/car_calls.rs`, `run_countdown`): the drive-line sample, the
     probe and the vote's output are written in three lanes and read in four (the vote, `Normalize`, the hit's copy,
     slot 97 `Vf180`: car `+0x14c`); lane 3 of each is `RESIDUE`. The countdown also read `CollideWork`'s 0x499e90
@@ -596,8 +598,8 @@ Matrix and pair-walk ops (`walk.rs`, `transform.rs`; bindings `rbr-step/src/enti
 - As values on held state (`entities::carry`): the rows a local copy, each frame a `Passage` (unchanged, or the owner
   body's `RowMap`: 0x9c points out, 0xa0 points in, 0xac rows, 0xb0 three-lane rows, 0xa4..0xb8 the same with the pose
   at the step's start); a walk's `b` is its row count (the shallower walkers pass 1). A scatter (`CCarBody::Vf9Cx`/
-  `VfA0x`: base subtracted/added, gate clear) is `Passage::Points`; its hook call's words are written as the walk in
-  place writes them (the tyre noise payload's `+0x46c` reads that dead stack).
+  `VfA0x`: base subtracted/added, gate clear) is `Passage::Points`; its hook call's words stay unwritten (no reader
+  reads them: the tyre noise payload's `+0x46c` is `RESIDUE`, see `to_world` above).
 - Residue: the child walks' words reached `CPassenger::Step`'s `MB560` source, lane 3 unwritten, copied into car
   `+0x8ec`; that lane is `RESIDUE` on the runner and the words are not written. No reader of the hooks', the
   identity walks' or the ops' own call words.

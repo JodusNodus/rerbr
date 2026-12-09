@@ -121,6 +121,12 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 
 ## Decisions
 
+- 2026-12-09 (user): image identity is advisory. The recordings (the gate), the presentation reads
+  (`scripts/same-build.sh`'s pic, tel, steer and events lines) and the poison build are hard gates; an image word
+  that differs from the base build (same-build's image lines) may be accepted when it is a dead or garbage word, with
+  the reason in the merge commit. Physics stays bit-exact against the recordings. Lets records leave the image
+  without being lowered word for word ([verification.md](verification.md), "Rust checks").
+
 - 2026-12-09 (user): the crate split follows the target, not the image model. `rbr-physics` becomes the simulation
   (each subsystem's owned state and step, the entity world, `World::step`, events and the read API); loading from the
   game files replaces the image boot, `layout` and `Mem`; `rbr-step` (bindings, runner, stand-ins) shrinks and goes.
