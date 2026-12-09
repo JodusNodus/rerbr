@@ -150,7 +150,7 @@ pub(super) struct Flush<'a> {
 impl FlushHost for Flush<'_> {
     fn flush(&mut self) -> Result<(), HostUnavailable> {
         let target = self.mem.u32(self.mem.u32(self.this));
-        self.eax = Some(self.host.call(target, self.this, &[]).eax);
+        self.eax = Some(crate::wheel::call_wheel(self.host, self.this, 0, target, self.this, &[]).eax);
         Ok(())
     }
 }

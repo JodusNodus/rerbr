@@ -6,7 +6,7 @@ use rbr_physics::physics_core::layout::{MountedPullHost, MountedStepHost};
 
 use super::WALKER;
 use crate::entities::Op;
-use crate::{aligned_frame, Ctx, Decline, Host, Regs, Return};
+use crate::{aligned_frame, Host};
 
 /// The calls of `CMountedRigidBody::Vf64`, at the entry stack pointers the port gives.
 /// The calls of `CMountedRigidBody::Vf64` and `Vf6c`, holding the frame the port runs them in.
@@ -39,16 +39,6 @@ impl MountedPullHost for MountedCalls<'_> {
     }
 }
 
-/// thiscall `()`: `CMountedRigidBody::Vf64`, the mounted body's pull towards its mount point (`layout::mounted_pull`).
-/// The original's frame is `((esp - 4) & !0xf) - 0x70`. A null CDef origin declines before any call.
-pub(super) fn mounted_vf64(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let frame = aligned_frame(r.esp) - 0x70;
-    let mut calls = MountedCalls { mem: ctx.mem.clone(), host: ctx.host, frame };
-    let eax = super::on_core(ctx, |core| layout::mounted_pull(core, &mut calls, r.ecx, frame))
-        .ok_or(Decline::Unsupported("the CDef's origin is the null sentinel"))?;
-    Ok(Return::void(eax, 0))
-}
-
 /// `CMountedRigidBody::Vf64` (0x521740) on `body` entered at `sp`.
 pub(crate) fn mounted_vf64_at(host: &dyn Host, mem: &mut Mem, sp: u32, body: u32) {
     let esp = crate::enter(host, sp);
@@ -77,16 +67,6 @@ impl MountedStepHost for MountedCalls<'_> {
         self.host.ran_direct();
         0
     }
-}
-
-/// thiscall `(dt)`, `ret 4`: `CMountedRigidBody::Vf6c`, the mounted body's step (`layout::mounted_position_step`). The original's
-/// frame is `((esp - 4) & !0xf) - 0xa0`.
-pub(super) fn mounted_vf6c(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let frame = aligned_frame(r.esp) - 0xa0;
-    let mut calls = MountedCalls { mem: ctx.mem.clone(), host: ctx.host, frame };
-    let dt = f32::from_bits(r.stack[0]);
-    let eax = super::on_core(ctx, |core| layout::mounted_position_step(core, &mut calls, r.ecx, dt, frame));
-    Ok(Return::void(eax, 4))
 }
 
 /// `CMountedRigidBody::Vf6c` (0x521d90) on `body` with `dt` entered at `sp`.

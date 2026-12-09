@@ -1,7 +1,6 @@
 //! Bindings of the physics core (`rbr_physics::physics_core`, exe 0x5224f0-0x5293d0 mostly): the passenger's step,
 //! `CPhysics::StepForward` and its passes, the detectors, the mounted body and the small forwarding slots.
 
-use crate::Binding;
 use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::layout::typed::Slot;
 use rbr_physics::physics_core::layout::CoreView;
@@ -16,12 +15,11 @@ mod step_forward;
 use crate::rigid_body::WALKER;
 pub(crate) use detection::{dispatch_detector_vf04, kernel_collect_in};
 pub(crate) use mounted_body::{mounted_pose_update, mounted_vf64_at, mounted_vf6c_at};
-use mounted_body::{mounted_vf64, mounted_vf6c};
 pub(crate) use passenger_step::step as passenger_step;
-use slots::{accumulate_forces, entity_vf00, entity_vf158};
-pub(crate) use slots::{box_cells_at, dispatch_vf5c, dispatch_vf5c_at, register_entity_at};
-pub(crate) use step_forward::scope;
-use step_forward::step_forward_run;
+pub(crate) use slots::{
+    accumulate_forces_at, box_cells_at, dispatch_vf5c_at, entity_vf00_at, entity_vf158_at, register_entity_at,
+};
+pub(crate) use step_forward::{scope, step_forward_at};
 
 const MOUNTED_VF64: u32 = 0x521740;
 const MOUNTED_VF6C: u32 = 0x521d90;
@@ -46,16 +44,32 @@ pub(crate) fn read_core<T: Value>(host: &dyn crate::Host, mem: &Mem, base: u32, 
     host.typed().core.read(base, slot).unwrap_or_else(|| T::load(mem, base + slot.at))
 }
 
-const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
-    crate::bind("physics_core", addr, name, run)
+/// Dispatch a physics-core vtable call directly when `target` is one of `CSolid` / `CEntity` / `CMountedRigidBody`'s
+/// methods, returning `Some(eax)`.
+pub(crate) fn dispatch(
+    host: &dyn crate::Host,
+    mem: &mut Mem,
+    sp: u32,
+    target: u32,
+    this: u32,
+    args: &[u32],
+) -> Option<u32> {
+    match target {
+        0x529240 => Some(dispatch_vf5c_at(host, mem, sp, this)),
+        0x519950 => Some(entity_vf00_at(host, mem, this)),
+        0x519aa0 => Some(entity_vf158_at(host, mem, sp, this)),
+        MOUNTED_VF64 => {
+            mounted_vf64_at(host, mem, sp, this);
+            Some(0)
+        }
+        MOUNTED_VF6C => {
+            mounted_vf6c_at(host, mem, sp, this, f32::from_bits(args[0]));
+            Some(0)
+        }
+        0x529250 => {
+            accumulate_forces_at(host, mem, sp, this);
+            Some(0)
+        }
+        _ => None,
+    }
 }
-
-pub static BINDINGS: [Binding; 7] = [
-    bind(0x529240, "CSolid::E43Vf5C", dispatch_vf5c),
-    bind(0x519950, "CEntity::Vf00", entity_vf00),
-    bind(0x519aa0, "CEntity::E43Vf158", entity_vf158),
-    bind(MOUNTED_VF64, "CMountedRigidBody::Vf64", mounted_vf64),
-    bind(MOUNTED_VF6C, "CMountedRigidBody::Vf6c", mounted_vf6c),
-    bind(0x5273a0, "CPhysics::StepForward", step_forward_run),
-    bind(0x529250, "CSolid::E43Vf60", accumulate_forces),
-];

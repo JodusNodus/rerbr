@@ -11,7 +11,7 @@ use rbr_physics::store::Raw;
 use super::{Callees, SAMPLE_TABLE};
 use crate::entities::Op;
 use crate::rigid_body::OPERATOR_NEW;
-use crate::{Ctx, Decline, Host, Regs, Return};
+use crate::Host;
 use rbr_physics::entities::layout::{sample_indexed, Indexed};
 use rbr_physics::stage::layout::on_stage;
 
@@ -173,14 +173,20 @@ impl SampleHost for Samples<'_> {
     }
 }
 
-/// thiscall `(origin, end, out)`, ret 0xc: `CCollisionSystem::Vf00` (0x4fe810), the segment query on the system
-/// (`layout::segment_query`); eax is 1 on a hit.
-pub(super) fn system_vf00(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [origin, end, out, ..] = r.stack;
-    let frame = layout::system_frame(r.esp);
-    let mut calls = SystemCallsAt { host: ctx.host, mem: ctx.mem.clone() };
-    let eax = layout::segment_query(&mut calls, &mut ctx.mem, r.ecx, origin, end, out, frame);
-    Ok(Return::void(eax, 0xc))
+/// `CCollisionSystem::Vf00` (0x4fe810), the segment query on `system` (`layout::segment_query`); returns 1 on a hit.
+pub(crate) fn system_vf00_at(
+    host: &dyn Host,
+    mem: &mut Mem,
+    sp: u32,
+    system: u32,
+    origin: u32,
+    end: u32,
+    out: u32,
+) -> u32 {
+    let esp = crate::enter(host, sp);
+    let frame = layout::system_frame(esp);
+    let mut calls = SystemCallsAt { host, mem: mem.clone() };
+    layout::segment_query(&mut calls, mem, system, origin, end, out, frame)
 }
 
 /// The lookups of `CCollisionSystem::Vf00` through the host.
