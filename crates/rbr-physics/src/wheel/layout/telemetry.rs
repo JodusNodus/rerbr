@@ -1,8 +1,9 @@
-//! A wheel's strut words for NGP's UDP telemetry, in the image's units.
+//! A wheel's strut words for NGP's UDP telemetry: the wheel's typed state where a store holds it, else the image's.
 
-use crate::mem::Mem;
+use super::typed::slot;
+use super::WheelStore;
 
-use super::fields::{DAMPER_FORCE, ROLL_BAR_FORCE, SPRING_FORCE, STRUT_FORCE, STRUT_LENGTH, STRUT_VEL};
+use super::fields::STRUT_LENGTH;
 
 /// A wheel's strut figures in the image's units.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -16,13 +17,13 @@ pub struct WheelStrut {
 }
 
 /// The strut figures of `wheel`.
-pub fn wheel_strut(mem: &Mem, wheel: u32) -> WheelStrut {
+pub fn wheel_strut<S: WheelStore>(store: &S, wheel: u32) -> WheelStrut {
     WheelStrut {
-        deflection: mem.f32(wheel + STRUT_LENGTH),
-        rollbar: mem.f32(wheel + ROLL_BAR_FORCE),
-        spring: mem.f32(wheel + SPRING_FORCE),
-        damper: mem.f32(wheel + DAMPER_FORCE),
-        strut: mem.f32(wheel + STRUT_FORCE),
-        piston_velocity: mem.f32(wheel + STRUT_VEL),
+        deflection: store.f32(wheel + STRUT_LENGTH),
+        rollbar: store.get(wheel, slot::roll_bar_force),
+        spring: store.get(wheel, slot::spring_force),
+        damper: store.get(wheel, slot::damper_force),
+        strut: store.get(wheel, slot::strut_force),
+        piston_velocity: store.get(wheel, slot::strut_velocity),
     }
 }
