@@ -11,7 +11,8 @@ fn the_r2_is_added_with_a_pack_a_model_and_a_section_and_added_again_keeping_its
         return;
     };
     let car = PathBuf::from(root).join("content/cars/R2_ford_fiesta_2020");
-    let Some(player) = rbr_btb::player::player_folder().map(|p| p.join("cars")).filter(|p| p.join("cars.ini").is_file())
+    let Some(player) =
+        rbr_btb::player::player_folder().map(|p| p.join("cars")).filter(|p| p.join("cars.ini").is_file())
     else {
         eprintln!("skipped: no added cars with a model to use as the template");
         return;
