@@ -57,7 +57,7 @@ impl<'a> Pilot<'a> {
                 } else {
                     // A lesson ends by the school, not the card (lesson 10's map has no finish, its card a finish time).
                     let finished = live.school().is_none()
-                        && rbr_step::read::time_keeper(live.runner()).card.finish_time.is_some();
+                        && rbr_physics::step::read::time_keeper(live.runner()).card.finish_time.is_some();
                     let (step, sense) = (live.next_step(), sense(last?, live));
                     if step >= *report {
                         *report = step + driver.steps(PILOT_REPORT);
@@ -305,7 +305,7 @@ pub fn drive(
         let finished = !school
             && measure.circle.is_none()
             && measure.manoeuvre.is_none()
-            && rbr_step::read::time_keeper(live.runner()).card.finish_time.is_some();
+            && rbr_physics::step::read::time_keeper(live.runner()).card.finish_time.is_some();
         if finished && drove.finish.is_none() {
             drove.finish = Some(step);
         }
@@ -346,7 +346,7 @@ pub fn drive(
                 sense.wheels[1],
                 sense.wheels[2],
                 sense.wheels[3],
-                rbr_step::read::ffb_torque_value(runner),
+                rbr_physics::step::read::ffb_torque_value(runner),
             )
             .map_err(|e| format!("{path}: {e}"))?;
             let (yaw, beta) = yaw_and_sideslip(&sense.pose);

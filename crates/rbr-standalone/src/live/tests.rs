@@ -509,7 +509,7 @@ fn live_damper_words_reset_each_frame() {
             }
             stepped += 1;
             // The picture reset the words it just emitted.
-            for (k, peak) in rbr_step::read::damper_peaks(&live.playback.runner).into_iter().enumerate() {
+            for (k, peak) in rbr_physics::step::read::damper_peaks(&live.playback.runner).into_iter().enumerate() {
                 assert_eq!(peak, 0.0, "wheel {k}: the damper peak was not reset");
             }
             let (_, rest) = answer.split_at(FRAME_BYTES + HUD2_BYTES + DMG1_BYTES);
@@ -664,7 +664,7 @@ fn an_rsf_car_boots_and_drives_under_ngp() {
 fn ngp_control_input_emit_adds_the_direct_gears_with_the_automatic_gearbox_off() {
     // The VCU enable and gear in use come from `read::poll_state` (layout readers, covered elsewhere); the poll's
     // direct-gear rule over them is pure.
-    use rbr_step::read::PollState;
+    use rbr_physics::step::read::PollState;
     // Third gear (gear word 4) held, all eight bound, VCU off, in second.
     let input = Input { gears_held: 1 << 4, gears_bound: 0xff, ..Input::default() };
     let state = PollState { car_missing: false, vcu_enabled: 0, gear_in_use: 2 };
@@ -1010,7 +1010,7 @@ fn snd1_s_turbo_words_follow_a_model_and_are_the_engine_s_without_one() {
                 let (_, rest) = answer.split_at(FRAME_BYTES + HUD2_BYTES + DMG1_BYTES);
                 let records = records::read_records(&mut &rest[..]).unwrap();
                 let (_, snd) = records.iter().find(|(tag, _)| *tag == rbr_recording::sound::SND1).unwrap();
-                let state = rbr_step::read::sound_record(
+                let state = rbr_physics::step::read::sound_record(
                     &live.playback.runner,
                     ([[0; rbr_recording::sound::DAMPER_WORDS]; 4], [0.0; 4]),
                 );

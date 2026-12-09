@@ -39,14 +39,14 @@ use rbr_physics::mem::{Mem, Pages};
 use rbr_physics::physics_core::layout as physics;
 use rbr_physics::physics_core::layout::physics_object::def_new_physics;
 use rbr_physics::stage::layout as stage;
+use rbr_physics::step::runner::Runner;
+use rbr_physics::step::Regs;
 use rbr_physics::{
     ngp::layout::{car_init, runtime},
     stage::layout::{collision_copies, stage_init},
 };
 use rbr_school::{Bank, Lesson, SchoolRun};
 use rbr_session::{Course, EndRule, LapRules};
-use rbr_step::runner::Runner;
-use rbr_step::Regs;
 
 use crate::handles;
 

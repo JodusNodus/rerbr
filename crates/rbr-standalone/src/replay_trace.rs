@@ -5,9 +5,9 @@
 use std::io::Write;
 use std::path::Path;
 
+use rbr_physics::step::runner::CAR_BYTES;
 use rbr_recording::pose;
 use rbr_recording::{CONTROL_BYTES, WHEEL_BYTES};
-use rbr_step::runner::CAR_BYTES;
 
 use crate::live::Live;
 
@@ -54,10 +54,10 @@ impl ReplayTrace {
     pub fn frame(&mut self, live: &Live, substeps: u32, control: &[u8; CONTROL_BYTES]) -> Result<(), String> {
         let runner = live.runner();
         let word = |i: usize| f32::from_le_bytes(control[4 * i..4 * i + 4].try_into().unwrap());
-        let bytes = rbr_step::read::frame_bytes(runner);
+        let bytes = rbr_physics::step::read::frame_bytes(runner);
         let car = &bytes[..CAR_BYTES];
         let pose = pose::car_pose(car).ok_or("the car block is short")?;
-        let card = rbr_step::read::time_keeper(runner).card;
+        let card = rbr_physics::step::read::time_keeper(runner).card;
         let step = live.next_step() - 1;
         let first = *self.first.get_or_insert(step);
         let time = f64::from(step - first) * f64::from(live.step_clock().step);
@@ -74,10 +74,10 @@ impl ReplayTrace {
             word(3),
             word(4),
             crate::live::hud_gear(runner),
-            rbr_step::read::car_state(runner).driveline_parameter,
+            rbr_physics::step::read::car_state(runner).driveline_parameter,
             card.last,
         );
-        let scratches = rbr_step::read::replay_scratches(runner);
+        let scratches = rbr_physics::step::read::replay_scratches(runner);
         for k in 0..4 {
             let block = &bytes[CAR_BYTES + k * WHEEL_BYTES..CAR_BYTES + (k + 1) * WHEEL_BYTES];
             let axle = pose::wheel_pose(block).map_or([f32::NAN; 3], |w| w.axle);
@@ -93,10 +93,10 @@ impl ReplayTrace {
 }
 
 /// The front wheels' columns (FL FR, each [`WHEEL_HEADER`]'s) after the step: `--trace-wheels` on the autopilot's
-/// trace, from [`rbr_step::read::replay_scratches`], the torque through [`read`].
-pub fn front_wheels(runner: &rbr_step::runner::Runner) -> String {
-    let bytes = rbr_step::read::frame_bytes(runner);
-    let scratches = rbr_step::read::replay_scratches(runner);
+/// trace, from [`rbr_physics::step::read::replay_scratches`], the torque through [`read`].
+pub fn front_wheels(runner: &rbr_physics::step::runner::Runner) -> String {
+    let bytes = rbr_physics::step::read::frame_bytes(runner);
+    let scratches = rbr_physics::step::read::replay_scratches(runner);
     (0..2)
         .map(|k| {
             let block = &bytes[CAR_BYTES + k * WHEEL_BYTES..CAR_BYTES + (k + 1) * WHEEL_BYTES];
@@ -105,7 +105,7 @@ pub fn front_wheels(runner: &rbr_step::runner::Runner) -> String {
         })
         .chain(
             [crate::tyre_ffb::SUGGESTED_TRAIL, 0.0]
-                .map(|trail| format!(" {:.2}", rbr_step::read::tyre_torque(runner, trail))),
+                .map(|trail| format!(" {:.2}", rbr_physics::step::read::tyre_torque(runner, trail))),
         )
         .collect()
 }

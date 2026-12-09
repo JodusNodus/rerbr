@@ -180,6 +180,15 @@ pub fn input(
     }
 }
 
+/// A tyre model: one per car and run.
+pub trait TyreModel: Send {
+    /// The contact patch's forces of the tyre at `tyre` at this step (`None`: NGP's).
+    fn forces(&mut self, tyre: u32, x: &ForceInput) -> Option<ForceOutput>;
+
+    /// Back to a new model's state, keeping what it built for the car: the stage's restart.
+    fn restart(&mut self);
+}
+
 /// Blends the model's forces `o` into NGP's sliding model's on `f` by their weight: the carcass deflection and torsion
 /// that hold them (with the soil's forces, as NGP's limit takes them; the lateral one at the model's share), the
 /// trail, the phases and the friction forces.

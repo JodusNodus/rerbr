@@ -2523,7 +2523,9 @@ name = "rbr-physics"
 version = "0.1.0"
 dependencies = [
  "memmap2",
+ "rbr-engine",
  "rbr-formats",
+ "rbr-gameplay",
  "rbr-math",
  "rbr-recording",
  "windows-sys 0.61.2",
@@ -2629,19 +2631,6 @@ dependencies = [
  "rbr-school",
  "rbr-season",
  "rbr-session",
- "rbr-step",
- "rbr-tyre",
-]
-
-[[package]]
-name = "rbr-step"
-version = "0.1.0"
-dependencies = [
- "rbr-engine",
- "rbr-formats",
- "rbr-gameplay",
- "rbr-physics",
- "rbr-recording",
  "rbr-tyre",
 ]
 

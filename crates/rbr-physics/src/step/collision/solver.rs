@@ -1,0 +1,392 @@
+//! The collision solver and its events: contact rows, penetration correction, due events, impulses, event build.
+
+use crate::collision::events::{EventImpulseHost, Impulse};
+use crate::collision::layout::event_pool::{self as event, PlaneDiffHost};
+use crate::collision::layout::solver_hosts::{ContactRowHost, ImpulseHost, SolverHost, WakeHost};
+use crate::collision::layout::CollisionView;
+use crate::collision::layout::EventBodyHost;
+use crate::collision::layout::{self, SolveEventFrame};
+use crate::math::vec::{Vec3, Vec4};
+use crate::mem::Mem;
+use crate::store::Raw;
+
+use super::{on_collision, Callees};
+use crate::step::entities::Op;
+use crate::step::rigid_body::OPERATOR_NEW;
+use crate::step::Host;
+
+/// `E37EvOps::Query4390` entered at `esp` on the event with its five words, as the binding runs it: eax.
+pub(crate) fn query_bodies_at(host: &dyn Host, mem: &mut Mem, esp: u32, event: u32, args: [u32; 5]) -> u32 {
+    layout::query_event_bodies(&mut Callees(host), mem, event, args, esp)
+}
+
+/// The bodies' impulses of `Emit4DC0` (0x4f4dc0), holding its entry esp: each goes at the original's stack pointer,
+/// its two vectors in the frame's slots.
+struct EmitCalls<'a> {
+    host: &'a dyn Host,
+    mem: Mem,
+    esp: u32,
+}
+
+impl EventImpulseHost for EmitCalls<'_> {
+    fn impulse(&mut self, body: u32, point: u32, [id, word]: [u32; 2], materials: u32, impulse: Impulse) -> u32 {
+        let f = layout::event_impulse_frame(self.esp);
+        impulse.vector.store(&mut self.mem, f.negated_c);
+        impulse.slip.store(&mut self.mem, f.negated_d);
+        let (size, slip_speed) = (impulse.size.to_bits(), impulse.slip_speed.to_bits());
+        let args = [point, f.negated_c, id, word, materials, size, slip_speed, f.negated_d];
+        crate::step::entities::dispatch::apply_impulse(self.host, &mut self.mem, body, f.impulse_sp, args)
+    }
+}
+
+/// `E37EvOps::Emit4DC0` entered at `esp` on the event with its impulse, as the binding runs it: eax.
+pub(crate) fn apply_impulse_at(host: &dyn Host, mem: &mut Mem, esp: u32, event: u32, impulse: Impulse) -> u32 {
+    let mut calls = EmitCalls { host, mem: mem.clone(), esp };
+    layout::apply_event_impulse(&mut calls, mem, event, impulse)
+}
+
+/// `E38_004FB7F0` on the solver, as the binding runs it: the contact-row count.
+pub(crate) fn clear_contact_rows_at(host: &dyn Host, mem: &mut Mem, solver: u32) -> u32 {
+    on_collision(host, mem, |s| layout::clear_contact_rows(s, solver))
+}
+
+/// `E38_004FBC20` on the solver, as the binding runs it.
+pub(crate) fn refresh_events_at(host: &dyn Host, mem: &mut Mem, solver: u32) {
+    let mut calls = RefreshCalls { host, mem: mem.clone() };
+    layout::refresh_events(&mut calls, mem, solver);
+}
+
+struct RefreshCalls<'a> {
+    host: &'a dyn Host,
+    mem: Mem,
+}
+
+impl SolverHost for RefreshCalls<'_> {
+    fn inverse_mass(&mut self, _target: u32, body: u32) -> f64 {
+        crate::step::entities::dispatch::inverse_mass(self.host, &mut self.mem, body)
+    }
+
+    fn contact_rows(&mut self, _solver: u32, _body: u32, _event: u32, _side: u32) {
+        unreachable!("refresh_events never builds contact rows")
+    }
+
+    fn apply_offsets(&mut self, _row: u32) {
+        unreachable!("refresh_events never applies offsets")
+    }
+
+    fn solve_event(&mut self, _solver: u32, _event: u32) {
+        unreachable!("refresh_events never solves events")
+    }
+}
+
+/// `CCollisionSolver::Vf08` (0x4fc0b0) on `solver`: drains the solver's events.
+pub(crate) fn drain_events_at(host: &dyn Host, mem: &mut Mem, solver: u32) {
+    host.ran_direct();
+    layout::drain_events(mem, solver).expect("an event's slot 0x1c is not CCollisionEvent::Vf1Cx");
+}
+
+/// `E38_004FC590X` entered at `esp` on the solver, as the binding runs it: the offset-row count.
+pub(crate) fn correct_penetrations_at(host: &dyn Host, mem: &mut Mem, esp: u32, solver: u32) -> u32 {
+    let mut calls = PenetrationCalls { host, mem: mem.clone(), frame: ((esp - 4) & !0xF) - 0x80, entry: esp };
+    on_collision(host, mem, |s| layout::correct_penetrations(&mut calls, s, solver))
+}
+
+/// `E38_004FCA20` entered at `esp` on the solver, as the binding runs it.
+pub(crate) fn solve_due_events_at(host: &dyn Host, mem: &mut Mem, esp: u32, solver: u32) {
+    let mut calls = DueEventCalls { host, mem: mem.clone(), esp };
+    on_collision(host, mem, |s| layout::solve_due_events(&mut calls, s, solver));
+}
+
+/// E38_004FC590X's calls at the original's stack pointers. `frame` is its esp after the prologue (`push ebp`, the
+/// 16-byte alignment, 0x74 bytes of locals, then `ebx`, `esi`, `edi`): the slot 0x13c and offset-row calls enter just
+/// below it, the contact rows below their three pushed words. `entry` is the pass's entry esp, which places the
+/// nested `M_C1A0` as the original's frame stack did.
+struct PenetrationCalls<'a> {
+    host: &'a dyn Host,
+    mem: Mem,
+    frame: u32,
+    entry: u32,
+}
+
+impl SolverHost for PenetrationCalls<'_> {
+    fn inverse_mass(&mut self, _target: u32, body: u32) -> f64 {
+        crate::step::entities::dispatch::inverse_mass(self.host, &mut self.mem, body)
+    }
+
+    fn contact_rows(&mut self, solver: u32, body: u32, event: u32, side: u32) {
+        // `E38Ops::M_BD30`'s port, counted as its run.
+        let esp = self.frame - 0x10;
+        crate::step::enter(self.host, esp);
+        super::contact_rows_at(self.host, &mut self.mem, esp, solver, body, event, side);
+    }
+
+    fn apply_offsets(&mut self, row: u32) {
+        // `E38_004FB890`'s port, a leaf binding: counted as its run.
+        self.host.ran_direct();
+        let mem = &mut self.mem;
+        super::on_collision(self.host, mem, |s| layout::apply_offsets(s, row));
+    }
+
+    fn solve_event(&mut self, _solver: u32, event: u32) {
+        // `E38Ops::M_C1A0`'s port, counted as its run. `esp` is where the original's frame stack placed the
+        // call: below the pass's entry esp, as the binding's call did.
+        let esp = (self.entry - 0x1000) & !0xf;
+        crate::step::enter(self.host, esp);
+        super::solve_event_at(self.host, &mut self.mem, esp, event);
+    }
+}
+
+/// E38_004FCA20's calls: `M_C1A0` at the original's stack pointer (`esp` is the pass's entry: `sub esp, 8` and three
+/// pushes, then the event); the body slots where the harness puts them.
+struct DueEventCalls<'a> {
+    host: &'a dyn Host,
+    mem: Mem,
+    esp: u32,
+}
+
+impl WakeHost for DueEventCalls<'_> {
+    fn takes_part(&mut self, body: u32) -> u32 {
+        crate::step::entities::dispatch::takes_part(self.host, &mut self.mem, body)
+    }
+
+    fn end_step(&mut self, body: u32) -> u32 {
+        crate::step::entities::dispatch::end_step(self.host, &mut self.mem, body)
+    }
+
+    fn wake(&mut self, target: u32, body: u32) {
+        crate::step::wheel::call_wheel(self.host, body, 0, target, body, &[]);
+    }
+}
+
+impl SolverHost for DueEventCalls<'_> {
+    fn inverse_mass(&mut self, _target: u32, body: u32) -> f64 {
+        crate::step::entities::dispatch::inverse_mass(self.host, &mut self.mem, body)
+    }
+
+    fn contact_rows(&mut self, solver: u32, body: u32, event: u32, side: u32) {
+        // `E38Ops::M_BD30`'s port, counted as its run.
+        let esp = self.esp - 0x1c;
+        crate::step::enter(self.host, esp);
+        super::contact_rows_at(self.host, &mut self.mem, esp, solver, body, event, side);
+    }
+
+    fn apply_offsets(&mut self, row: u32) {
+        // `E38_004FB890`'s port, a leaf binding: counted as its run.
+        self.host.ran_direct();
+        let mem = &mut self.mem;
+        super::on_collision(self.host, mem, |s| layout::apply_offsets(s, row));
+    }
+
+    fn solve_event(&mut self, _solver: u32, event: u32) {
+        // `E38Ops::M_C1A0`'s port, counted as its run.
+        let esp = self.esp - 0x1c;
+        crate::step::enter(self.host, esp);
+        super::solve_event_at(self.host, &mut self.mem, esp, event);
+    }
+}
+
+impl EventBodyHost for Callees<'_> {
+    fn transform(&mut self, sp: u32, target: u32, body: u32) -> u32 {
+        crate::step::call_or_trivial(self.0, sp, target, body, &[])
+    }
+
+    fn pair_walk(&mut self, sp: u32, event: u32, a: u32, b: u32, c: u32) {
+        crate::step::entities::op(self.0, sp, event, Op::Mb560 { a, b, c });
+    }
+
+    fn compose(&mut self, sp: u32, frame: u32, point: u32, body: u32, out: u32) {
+        crate::step::entities::op(self.0, sp, frame, Op::ComposeA { src: point, o2: body, out });
+    }
+
+    fn dot_products(&mut self, sp: u32, _target: u32, body: u32, args: [u32; 6]) -> u32 {
+        let mut out = 0;
+        self.0.with_image(&mut |mem| {
+            out = crate::step::entities::dispatch::dot_products(self.0, mem, body, sp, args);
+            None
+        });
+        out
+    }
+}
+
+/// The compose of `M_BD30` (0x4fbd30), holding its entry esp: at the original's stack pointer, into the frame's slot.
+struct RowCalls<'a> {
+    host: &'a dyn Host,
+    mem: Mem,
+    esp: u32,
+}
+
+impl ContactRowHost for RowCalls<'_> {
+    fn compose(&mut self, frame: u32, point: u32, body: u32) -> Vec4 {
+        let f = layout::contact_row_frame(self.esp);
+        crate::step::entities::op(
+            self.host,
+            f.compose_sp,
+            frame,
+            Op::ComposeA { src: point, o2: body, out: f.composed },
+        );
+        Vec4::load(&self.mem, f.composed)
+    }
+}
+
+/// The calls of `M_C1A0` (0x4fc1a0), holding its frame: each at the original's stack pointer, the vectors it takes
+/// and the floats it leaves in the frame's slots.
+struct EventCalls<'a> {
+    host: &'a dyn Host,
+    mem: Mem,
+    frame: SolveEventFrame,
+}
+
+impl EventCalls<'_> {
+    /// `Query4390` on the event with the two vectors at `along` and `other` and its two floats at `outs`.
+    fn response(&mut self, event: u32, [along, other]: [u32; 2], slips: u32, outs: [u32; 2]) -> [f32; 2] {
+        // `E37EvOps::Query4390`'s port, counted as its run.
+        let args = [along, other, slips, outs[0], outs[1]];
+        crate::step::enter(self.host, self.frame.response_sp);
+        super::query_bodies_at(self.host, &mut self.mem, self.frame.response_sp, event, args);
+        outs.map(|at| self.mem.f32(at))
+    }
+}
+
+impl ImpulseHost for EventCalls<'_> {
+    fn relative_velocity(&mut self, event: u32) -> Vec3 {
+        // `E37EvOps::PlaneDiff`'s port, counted as its run.
+        let f = self.frame;
+        crate::step::enter(self.host, f.velocity_sp);
+        super::relative_velocity_at(self.host, &mut self.mem, f.velocity_sp, event)
+    }
+
+    fn response_normal(&mut self, event: u32, normal: Vec4, direction: Vec4, slips: u32) -> f32 {
+        let f = self.frame;
+        normal.store(&mut self.mem, f.normal);
+        direction.store(&mut self.mem, f.direction);
+        self.response(event, [f.normal, f.direction], slips, [f.response, f.unused])[0]
+    }
+
+    fn response_friction(&mut self, event: u32, normal: Vec4, direction: Vec4, slips: u32) -> (f32, f32) {
+        let f = self.frame;
+        normal.store(&mut self.mem, f.normal);
+        direction.store(&mut self.mem, f.direction);
+        let [along, across] = self.response(event, [f.direction, f.normal], slips, [f.along, f.across]);
+        (along, across)
+    }
+
+    fn apply_impulse(&mut self, event: u32, impulse: Impulse) {
+        // `E37EvOps::Emit4DC0`'s port, counted as its run.
+        let f = self.frame;
+        impulse.vector.store(&mut self.mem, f.impulse);
+        impulse.slip.store(&mut self.mem, f.slip);
+        crate::step::enter(self.host, f.impulse_sp);
+        super::apply_impulse_at(self.host, &mut self.mem, f.impulse_sp, event, impulse);
+    }
+}
+
+/// `E38Ops::M_BD30` entered at `esp` on the solver with `(body, event, side)`, as the binding runs it: 1 when the
+/// row was stored.
+pub(crate) fn contact_rows_at(
+    host: &dyn Host,
+    mem: &mut Mem,
+    esp: u32,
+    solver: u32,
+    body: u32,
+    event: u32,
+    side: u32,
+) -> u32 {
+    let mut calls = RowCalls { host, mem: mem.clone(), esp };
+    on_collision(host, mem, |s| layout::contact_rows(&mut calls, s, solver, body, event, side))
+}
+
+/// `E38Ops::M_C1A0` entered at `esp` with the event, as the binding runs it: the impulse.
+pub(crate) fn solve_event_at(host: &dyn Host, mem: &mut Mem, esp: u32, event: u32) -> f32 {
+    let mut calls = EventCalls { host, mem: mem.clone(), frame: layout::solve_event_frame(esp) };
+    layout::solve_event(&mut calls, mem, event)
+}
+
+/// The point velocities of `PlaneDiff` (0x4f40f0), holding its entry esp: each at the original's stack pointer, into
+/// the frame's first slot, read back at once.
+struct PlaneDiffCalls<'a> {
+    host: &'a dyn Host,
+    mem: Mem,
+    esp: u32,
+}
+
+impl PlaneDiffHost for PlaneDiffCalls<'_> {
+    fn point_velocity(&mut self, body: u32, point: u32) -> Vec3 {
+        let f = layout::point_velocity_frame(self.esp);
+        // Slot 0x140 goes to the kind dispatch, so its targets are never reached by address.
+        crate::step::entities::dispatch::response(self.host, &mut self.mem, body, f.velocity_sp, point, f.body);
+        Vec3::load(&self.mem, f.body)
+    }
+}
+
+/// `E37EvOps::PlaneDiff` entered at `esp` with `(out)` on the event, as the binding runs it: the relative velocity.
+pub(crate) fn relative_velocity_at(host: &dyn Host, mem: &mut Mem, esp: u32, event: u32) -> Vec3 {
+    let mut calls = PlaneDiffCalls { host, mem: mem.clone(), esp };
+    layout::relative_point_velocity(&mut calls, mem, event)
+}
+
+/// `E33MakeEvent` entered at `esp` with its nine words. Eax is the event, or 0.
+pub(crate) fn make_event_at(host: &dyn Host, mem: &mut Mem, esp: u32, words: [u32; 9]) -> u32 {
+    let mut calls = MakeEventCalls { host, mem: mem.clone(), s: layout::make_event_frame(esp) };
+    // The payload's last word (the event's data[15]) is not written: `crate::step::RESIDUE`.
+    let tail = crate::step::RESIDUE;
+    on_collision(host, mem, |s| layout::make_event_at(&mut calls, s, words, tail))
+}
+
+/// E33MakeEvent's calls, at the original's stack pointers below its frame `s`: the bodies' slot 0x118 (4 below),
+/// E36AllocEvent (8 below) and InitFull with the payload in the frame (0x1c below).
+struct MakeEventCalls<'a> {
+    host: &'a dyn Host,
+    mem: Mem,
+    s: u32,
+}
+
+impl event::MakeEventHost<CollisionView<'_>> for MakeEventCalls<'_> {
+    fn body_grid(&mut self, mem: &CollisionView, body: u32) -> u32 {
+        crate::step::entities::dispatch::entity_grid(self.host, mem.mem(), body)
+    }
+
+    fn alloc_event(&mut self, size: u32) -> u32 {
+        let esp = crate::step::enter(self.host, self.s - 8);
+        alloc_event_at(self.host, &mut self.mem, esp, size)
+    }
+
+    fn init_full(
+        &mut self,
+        mem: &mut CollisionView,
+        event: u32,
+        kind: u32,
+        body_a: u32,
+        aux_a: u32,
+        aux_b: u32,
+        data: &[u32; 16],
+    ) -> u32 {
+        let payload = layout::make_event_payload(self.s);
+        layout::store_payload(mem.mem_mut(), payload, data);
+        let args = [kind, body_a, aux_a, aux_b, payload, 0];
+        let esp = crate::step::enter(self.host, self.s - 0x1c);
+        init_full_at(self.host, mem.mem_mut(), esp, event, args)
+    }
+}
+
+/// `E36AllocEvent` entered at `esp`: the pool's head, or `operator new` (a tail jump, at the entry esp) when the pool is
+/// empty.
+pub(crate) fn alloc_event_at(host: &dyn Host, mem: &mut Mem, esp: u32, size: u32) -> u32 {
+    event::alloc_event(mem, size, &mut AllocAt { host, sp: esp })
+}
+
+struct AllocAt<'a> {
+    host: &'a dyn Host,
+    sp: u32,
+}
+
+impl event::AllocEventHost for AllocAt<'_> {
+    fn operator_new(&mut self, size: u32) -> u32 {
+        self.host.call_at(self.sp, OPERATOR_NEW, 0, &[size]).eax
+    }
+}
+
+/// `CCollisionEvent::InitFull` on `event` entered at `esp` with `(kind, body, point_a, point_b, payload, tag)`. Eax is
+/// the event.
+pub(crate) fn init_full_at(host: &dyn Host, mem: &mut Mem, esp: u32, event: u32, args: [u32; 6]) -> u32 {
+    layout::init_full(&mut Callees(host), mem, event, args, esp)
+}

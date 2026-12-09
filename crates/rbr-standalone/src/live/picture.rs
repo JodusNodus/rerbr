@@ -40,11 +40,11 @@ pub struct Picture {
     /// The step's other particle signals (PEV1, `rbr_recording::particles::events_record`).
     pub events: Vec<u8>,
     pub detached: Vec<u8>,
-    /// The attached doors' hinge angles (DOR1, [`rbr_step::read::door_angles`]).
+    /// The attached doors' hinge angles (DOR1, [`rbr_physics::step::read::door_angles`]).
     pub doors: Vec<u8>,
     pub splits: Vec<u8>,
     pub steering: Vec<u8>,
-    pub scenery: Vec<rbr_step::read::InteractivePose>,
+    pub scenery: Vec<rbr_physics::step::read::InteractivePose>,
     pub sound: Vec<u8>,
     pub pace: Vec<u8>,
     pub dash: Vec<u8>,
@@ -92,18 +92,18 @@ pub fn split_record(game: &Game, stage: &StageData, saves: Option<&Saves>) -> Sp
 }
 
 /// SND1's damper words and strut velocities for a frame: each wheel's emitted damper payload, falling back to its
-/// image words for a strut with no event ([`rbr_step::read::damper_frame`]).
+/// image words for a strut with no event ([`rbr_physics::step::read::damper_frame`]).
 pub fn damper_frame(
-    runner: &rbr_step::runner::Runner,
+    runner: &rbr_physics::step::runner::Runner,
     events: &[(u32, DamperSignal)],
 ) -> ([[u32; DAMPER_WORDS]; 4], [f32; 4]) {
-    rbr_step::read::damper_frame(runner, events)
+    rbr_physics::step::read::damper_frame(runner, events)
 }
 
 impl Picture {
     #[allow(clippy::too_many_arguments)]
     pub fn of(
-        runner: &rbr_step::runner::Runner,
+        runner: &rbr_physics::step::runner::Runner,
         race: RaceHud,
         splits: &Splits,
         interactive_handle_end: u32,
@@ -114,28 +114,28 @@ impl Picture {
     ) -> Self {
         let hud = Hud {
             gear: hud_gear(runner),
-            engine_speed: rbr_step::read::hud_engine_speed(runner),
-            speed: rbr_step::read::car_speed(runner),
+            engine_speed: rbr_physics::step::read::hud_engine_speed(runner),
+            speed: rbr_physics::step::read::car_speed(runner),
             race: Some(race),
         };
-        let damage = Damage { zones: rbr_step::read::damage_zones(runner) };
+        let damage = Damage { zones: rbr_physics::step::read::damage_zones(runner) };
         Self {
-            body: rbr_step::read::frame_bytes(runner),
+            body: rbr_physics::step::read::frame_bytes(runner),
             hud: hud.to_bytes(),
             damage: damage.to_bytes(),
             tyres: particles::record(tyres),
             events: particles::events_record(&[]),
-            detached: detach::to_bytes(&rbr_step::read::detached_poses(runner, detach)),
-            doors: detach::door_angles_to_bytes(&rbr_step::read::door_angles(runner)),
+            detached: detach::to_bytes(&rbr_physics::step::read::detached_poses(runner, detach)),
+            doors: detach::door_angles_to_bytes(&rbr_physics::step::read::door_angles(runner)),
             splits: splits.to_bytes(),
             steering: Steering {
-                force: rbr_step::read::picture_steering_force(runner),
-                surface: Some(rbr_step::read::surface_index(runner)),
+                force: rbr_physics::step::read::picture_steering_force(runner),
+                surface: Some(rbr_physics::step::read::surface_index(runner)),
             }
             .to_bytes(),
-            scenery: rbr_step::read::interactive_poses(runner, interactive_handle_end),
+            scenery: rbr_physics::step::read::interactive_poses(runner, interactive_handle_end),
             sound: {
-                let mut sound = rbr_step::read::sound_record(runner, dampers);
+                let mut sound = rbr_physics::step::read::sound_record(runner, dampers);
                 if let Some(model) = engine {
                     model_turbo(&mut sound, &model);
                 }
@@ -144,48 +144,52 @@ impl Picture {
             pace: pacenote::to_bytes(&[]),
             dash: Dash::default().to_bytes(),
             flow: Flow::default().to_bytes(),
-            ngp_sound: rbr_step::read::ngp_sound_record(runner),
+            ngp_sound: rbr_physics::step::read::ngp_sound_record(runner),
             gearbox: [gearbox(runner).to_bytes(), shift_points(runner).to_bytes()].concat(),
             hub: [hub::record(hub_offsets(runner)), tyre::record(tyre_temperatures(runner))].concat(),
             fmod_block: {
-                let block = rbr_step::read::fmod_block(runner);
+                let block = rbr_physics::step::read::fmod_block(runner);
                 let mut out = Vec::new();
                 records::write_record(&mut out, sound::FMB1, &block.to_bytes());
                 out
             },
             carried: {
                 let mut out = Vec::new();
-                records::write_record(&mut out, damage::CDM1, &rbr_step::read::carried_damage(runner).to_bytes());
+                records::write_record(
+                    &mut out,
+                    damage::CDM1,
+                    &rbr_physics::step::read::carried_damage(runner).to_bytes(),
+                );
                 out
             },
         }
     }
 }
 
-/// Each wheel's tyre `HubOffset` ([`rbr_step::read::hub_offsets`]); 0 for a wheel not built.
-pub fn hub_offsets(runner: &rbr_step::runner::Runner) -> [f32; 4] {
-    rbr_step::read::hub_offsets(runner)
+/// Each wheel's tyre `HubOffset` ([`rbr_physics::step::read::hub_offsets`]); 0 for a wheel not built.
+pub fn hub_offsets(runner: &rbr_physics::step::runner::Runner) -> [f32; 4] {
+    rbr_physics::step::read::hub_offsets(runner)
 }
 
 /// Each wheel's tyre temperatures and wear for the HUD (TYR1)
-/// ([`rbr_step::read::tyre_temperatures`]); zeros for a wheel not built.
-pub fn tyre_temperatures(runner: &rbr_step::runner::Runner) -> [Tyre; 4] {
-    rbr_step::read::tyre_temperatures(runner)
+/// ([`rbr_physics::step::read::tyre_temperatures`]); zeros for a wheel not built.
+pub fn tyre_temperatures(runner: &rbr_physics::step::runner::Runner) -> [Tyre; 4] {
+    rbr_physics::step::read::tyre_temperatures(runner)
 }
 
-/// The gear the HUD shows ([`rbr_step::read::hud_gear`]).
-pub fn hud_gear(runner: &rbr_step::runner::Runner) -> u32 {
-    rbr_step::read::hud_gear(runner)
+/// The gear the HUD shows ([`rbr_physics::step::read::hud_gear`]).
+pub fn hud_gear(runner: &rbr_physics::step::runner::Runner) -> u32 {
+    rbr_physics::step::read::hud_gear(runner)
 }
 
-/// The GBX1 record after the step ([`rbr_step::read::gearbox`]).
-pub fn gearbox(runner: &rbr_step::runner::Runner) -> Gearbox {
-    rbr_step::read::gearbox(runner)
+/// The GBX1 record after the step ([`rbr_physics::step::read::gearbox`]).
+pub fn gearbox(runner: &rbr_physics::step::runner::Runner) -> Gearbox {
+    rbr_physics::step::read::gearbox(runner)
 }
 
-/// The SHF1 record after the step ([`rbr_step::read::shift_points`]).
-pub fn shift_points(runner: &rbr_step::runner::Runner) -> ShiftPoints {
-    rbr_step::read::shift_points(runner)
+/// The SHF1 record after the step ([`rbr_physics::step::read::shift_points`]).
+pub fn shift_points(runner: &rbr_physics::step::runner::Runner) -> ShiftPoints {
+    rbr_physics::step::read::shift_points(runner)
 }
 
 /// The 1.02 sim's turbo speed over the model's on one drive, so the whine keeps the pitch range `rbr-sound`'s constants
@@ -235,7 +239,7 @@ pub fn with_emits(sound: &[u8], fires: u32, speech: u32, tyre_max: TyreMax) -> V
 /// with each key's driveline point.
 #[allow(clippy::too_many_arguments)]
 pub fn dash(
-    state: &rbr_step::read::DashState,
+    state: &rbr_physics::step::read::DashState,
     track: &[DriveLineRecord],
     values: &[f32],
     keys: &[MarkerKey],
@@ -354,8 +358,8 @@ mod tests {
     use super::*;
     use rbr_physics::mem::Mem;
     use rbr_physics::spring_damper::DamperSignal;
+    use rbr_physics::step::runner::CAR_PTR;
     use rbr_recording::sound::{CAR_WHEELS, WHEEL_STRUT, WHEEL_STRUT_VELOCITY};
-    use rbr_step::runner::CAR_PTR;
 
     #[test]
     fn the_model_s_turbo_takes_the_turbo_words_in_the_1_02_sim_s_units() {
@@ -411,7 +415,7 @@ mod tests {
         let signal =
             DamperSignal { owner_id: 7, peak_velocity: 3.5, bump_velocity: 0.5, droop_velocity: -0.25, valid: 1 };
         let events = [(wheels[1] + WHEEL_STRUT, signal)];
-        let (words, velocity) = rbr_step::read::damper_frame_mem(&mem, &events);
+        let (words, velocity) = rbr_physics::step::read::damper_frame_mem(&mem, &events);
         assert_eq!(words[0], [11, 12, 13, 14, 15]);
         assert_eq!(velocity[0], 2.5);
         assert_eq!(words[1], [7, 3.5f32.to_bits(), 0.5f32.to_bits(), (-0.25f32).to_bits(), 1]);

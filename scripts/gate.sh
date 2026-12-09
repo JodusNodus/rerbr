@@ -5,7 +5,7 @@
 # and STA1, and fails fast on the first diff):
 # - standalone: drive2 attempt 5 through rbr-standalone (harness/rsf_compare.py, physics section), PASS when it prints
 #   physics PASS and exits 0 (84084/84084);
-# - poison: a build with rbr-step/poison into target/poison (a read of a typed-state word from the image while a step
+# - poison: a build with rbr-physics/poison into target/poison (a read of a typed-state word from the image while a step
 #   holds it panics) and the drive with it, PASS as the standalone check;
 # - aids: the drive's command again with every driving aid on, the paths drive2 (aids off) does not reach: PASS on exit
 #   status 0, or 1 with no failure but the recording's (no stop, the time card and the application state equal;
@@ -115,7 +115,7 @@ trap 'rm -rf "$out"' EXIT
 # Build the normal binaries and the poison binary in parallel (separate target dirs), then run the drives.
 built() { [ "$2" = 0 ] && echo "$profile" || { tail -1 "$1"; return 1; }; }
 start build cargo build --profile "$profile" -p rbr-standalone -p rbr-formats --bin rbr-standalone --bin rsf-settings
-start poison_build cargo build --profile "$profile" --target-dir target/poison -p rbr-standalone --features rbr-step/poison
+start poison_build cargo build --profile "$profile" --target-dir target/poison -p rbr-standalone --features rbr-physics/poison
 finish build built
 [ "$fail" = 0 ] || { kill "$pid_poison_build" 2>/dev/null; echo "gate: FAIL"; exit 1; }
 

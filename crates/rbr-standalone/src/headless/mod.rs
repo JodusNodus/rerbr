@@ -21,10 +21,10 @@ use rbr_gameplay::race_clock::RaceClock;
 use rbr_gameplay::result::StageResult;
 use rbr_gameplay::stage::{Stage, State};
 use rbr_gameplay::tick;
+use rbr_physics::step::runner::{self, Compare, Playback};
+use rbr_physics::step::timekeeper::layout as keeper_layout;
 use rbr_recording::sound::TyreMax;
 use rbr_recording::{Frame, CONTROL_BYTES};
-use rbr_step::runner::{self, Compare, Playback};
-use rbr_step::timekeeper::layout as keeper_layout;
 
 use crate::args::Args;
 use crate::boot;
@@ -72,7 +72,7 @@ pub struct Run {
     looping: Duration,
     /// Instructions, cycles and allocations in the steps' `Game::frame` calls.
     stepping_counts: Counts,
-    /// The bindings the runner ran in the steps' `Game::frame` calls ([`rbr_step::runner::Runner::runs`]).
+    /// The bindings the runner ran in the steps' `Game::frame` calls ([`rbr_physics::step::runner::Runner::runs`]).
     binding_runs: u64,
     pointers: usize,
     allocator_pointers: usize,
@@ -443,10 +443,10 @@ pub fn run(
         }
         if let Some(trace) = &mut trace_out {
             let state = game.stage().state();
-            let body = trace.needs_body().then(|| rbr_step::runner::frame_bytes(mem));
+            let body = trace.needs_body().then(|| rbr_physics::step::runner::frame_bytes(mem));
             let car_bytes =
                 body.as_ref().map_or(0, |b| (b.len() - rbr_recording::WHEELS * rbr_recording::WHEEL_BYTES) as u32);
-            let trace_state = rbr_step::read::trace_state(&playback.runner, frame.car);
+            let trace_state = rbr_physics::step::read::trace_state(&playback.runner, frame.car);
             trace.write(
                 frame,
                 (!hooks.recorded_payload).then_some(control).flatten(),

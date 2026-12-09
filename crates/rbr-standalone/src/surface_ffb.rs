@@ -11,8 +11,8 @@
 
 use std::cell::Cell;
 
+use rbr_physics::step::read;
 use rbr_physics::wheel::layout::SteerTorque;
-use rbr_step::read;
 
 use crate::steer_parts::{parts, steps, vertical_lever};
 
@@ -166,7 +166,7 @@ impl Texture {
     }
 
     /// Folds the adds `torques` kept since the last call, each step of `dt` s, on the car in `runner`.
-    pub fn fold(&self, runner: &rbr_step::runner::Runner, torques: &[SteerTorque], dt: f32) {
+    pub fn fold(&self, runner: &rbr_physics::step::runner::Runner, torques: &[SteerTorque], dt: f32) {
         let inputs = read::ffb_inputs(runner);
         let (rack, limit, forward) = (inputs.rack_ratio, LIMIT * inputs.max_torque, inputs.forward_speed);
         let (mesh_low, mesh_high) = coefficients(LOW_HZ, HIGH_HZ, dt);
@@ -203,7 +203,7 @@ impl Texture {
 /// the wheel's roughness ([`read::synthetic_inputs`]) through the tyre's vertical stiffness (bounded by its load),
 /// through the same lever the physics vertical part uses (the steering axis's inclination) -- the two front wheels'
 /// difference is the net torque. None for a wheel off the ground, or without a stiffness or a load to work on.
-fn synthetic_wheel(runner: &rbr_step::runner::Runner, torque: &SteerTorque, s: f64) -> Option<f64> {
+fn synthetic_wheel(runner: &rbr_physics::step::runner::Runner, torque: &SteerTorque, s: f64) -> Option<f64> {
     if !torque.on_ground {
         return None;
     }
