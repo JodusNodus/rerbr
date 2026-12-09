@@ -402,7 +402,7 @@ impl Filter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rbr_physics::math::trig::x87_sin;
+    use rbr_math::math::trig::x87_sin;
 
     #[test]
     fn sin_60_is_the_x87_result_rounded() {

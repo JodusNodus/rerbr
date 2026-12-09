@@ -2447,7 +2447,7 @@ name = "rbr-gameplay"
 version = "0.1.0"
 dependencies = [
  "rbr-formats",
- "rbr-physics",
+ "rbr-math",
  "rbr-recording",
 ]
 
@@ -2512,11 +2512,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "rbr-math"
+version = "0.1.0"
+dependencies = [
+ "rbr-formats",
+]
+
+[[package]]
 name = "rbr-physics"
 version = "0.1.0"
 dependencies = [
  "memmap2",
  "rbr-formats",
+ "rbr-math",
  "rbr-recording",
  "windows-sys 0.61.2",
 ]
@@ -2555,7 +2563,7 @@ dependencies = [
  "rbr-gameplay",
  "rbr-image",
  "rbr-input",
- "rbr-physics",
+ "rbr-math",
  "rbr-recording",
  "rbr-school",
  "rbr-sound",
