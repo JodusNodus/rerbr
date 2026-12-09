@@ -29,8 +29,8 @@ use contacts::{body_vf_d0, body_vf_dc};
 pub(crate) use contacts::{body_vf_d8, body_vf_e8, body_vf_f4};
 use edge::edge_edge;
 use queries::{
-    collect, face_query, grid_add_edge, grid_ops_m6610, grid_ray, grid_sync, mesh_copy_bounds, mesh_is_active,
-    ray_clear, segment_test, system_vf00,
+    collect, face_query, grid_ops_m6610, grid_ray, grid_sync, mesh_copy_bounds, mesh_is_active, ray_clear,
+    segment_test, system_vf00,
 };
 pub(crate) use queries::{
     collect_at, copy_grid_at, face_query_at, mesh_ray_query_in, ray_clear_at, ray_seeds_at, sample_a_at, sample_b_at,
@@ -58,7 +58,7 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("collision", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 51] = [
+pub static BINDINGS: [Binding; 50] = [
     bind(0x4f3950, "E36Collect", collect),
     bind(0x4faeb0, "CBodyLink::MoveToCell (ours)", move_to_cell),
     bind(0x4f6740, "E38RayClear", ray_clear),
@@ -96,7 +96,6 @@ pub static BINDINGS: [Binding; 51] = [
     bind(0x4fc500, "E38_004FC500", min_contact_time),
     bind(0x4f6610, "E37GridOps::M6610", grid_ops_m6610),
     bind(E37_EDGE_EDGE, "E37GridOps::EdgeEdge", edge_edge),
-    bind(0x4f65b0, "E37GridOps::AddEdge", grid_add_edge),
     bind(0x4e42f0, "E34WallVf::VfCC", wall_vf_cc),
     bind(BODY_VF11C, "CBody::Vf11C", body_vf11c),
     bind(0x4e1eb0, "CBody::VfD0", body_vf_d0),

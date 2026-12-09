@@ -2,7 +2,7 @@
 //! pass no `Ctx` on and use no `esp` (`scripts/leaves.py` lists them from the sources; `leaves_are_bound` checks
 //! the list). The runner runs a call to one of them as a plain call ([`super::Runner::call_leaf`]).
 
-pub(super) const LEAVES: [u32; 102] = [
+pub(super) const LEAVES: [u32; 101] = [
     0x43c5b0, // E01Vec4::CopyFrom
     0x43c630, // E01VecSetA::Cross
     0x465d80, // E09Vec4::Clear
@@ -24,7 +24,6 @@ pub(super) const LEAVES: [u32; 102] = [
     0x4f1e40, // CCarLightSystem::Set1e40
     0x4f1ed0, // CCarLightSystem::Set1ed0
     0x4f3d20, // NTweak::CFloat3::LoadBinary
-    0x4f65b0, // E37GridOps::AddEdge
     0x4f6740, // E38RayClear
     0x4f8280, // E37GridOps::EdgeEdge
     0x4fb070, // CCollisionMeshOpen::CopyBounds

@@ -82,23 +82,10 @@ pub(super) fn mgr_b_field_at(_ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline
     Ok(Return::void(layout::table_entry_field_at(r.ecx, r.stack[0]), 4))
 }
 
-/// thiscall `(a, x, y)`, eax: `a * 0x10` (`layout::set_wheel_offset_and_bias`).
-pub(crate) fn set_two(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, x, y, ..] = r.stack;
-    let eax = on_drive(ctx, r.ecx, |d| layout::set_wheel_offset_and_bias(d, a, f(x), f(y)));
-    Ok(Return::void(eax, 0xc))
-}
-
 /// thiscall `(channel, value)`, eax: the state pointer when disabled, `channel * 0x60` otherwise (`layout::set_diff_lock`).
 pub(super) fn set_diff_lock(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let eax = on_drive(ctx, r.ecx, |d| layout::set_diff_lock(d, r.stack[0], f(r.stack[1])));
     Ok(Return::void(eax, 8))
-}
-
-/// thiscall `(a)`, st0, eax: `a * 0xc8` (`layout::wheel_prev_force`).
-pub(crate) fn m6db0(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let st0 = on_drive(ctx, r.ecx, |d| layout::wheel_prev_force(d, r.stack[0]));
-    Ok(Return::float_with_eax(r.stack[0].wrapping_mul(0xc8), st0 as f64, 4))
 }
 
 /// `CDrive::Set4510` (0x504510): `jmp [[this+0x10]+4]` with `this+0x10`, the scratch member. Its slot 1 is
@@ -110,12 +97,6 @@ pub(super) fn drive_reset_part(ctx: &mut Ctx, r: &Regs) -> Result<Return, Declin
         return Err(Decline::Unsupported("the scratch member's slot 1 is not Vf04"));
     }
     clear_lanes(ctx, &Regs { ecx: scratch, ..*r })
-}
-
-/// thiscall `(a)`, st0, eax: `a * 0xc8` (`layout::wheel_slip`).
-pub(crate) fn m6dd0(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let st0 = on_drive(ctx, r.ecx, |d| layout::wheel_slip(d, r.stack[0]));
-    Ok(Return::float_with_eax(r.stack[0].wrapping_mul(0xc8), st0 as f64, 4))
 }
 
 // CDrive leaves and workers.
