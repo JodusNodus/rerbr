@@ -183,6 +183,7 @@ pub(crate) fn system_vf00_at(
     end: u32,
     out: u32,
 ) -> u32 {
+    layout::expect_collision_system(mem, system);
     let esp = crate::enter(host, sp);
     let frame = layout::system_frame(esp);
     let mut calls = SystemCallsAt { host, mem: mem.clone() };

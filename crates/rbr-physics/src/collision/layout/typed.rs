@@ -11,7 +11,7 @@
 //! list and the events, the bodies' offset-row link (`+0x3b0`), and each contact row's composed point (`+0x40`): the
 //! rigid body's contact composes it, samples it and hands it to the body's hook at its address (`CSolid::BigA`'s
 //! `ComposeA`, `Sample` and slot-2 calls). The bodies' position, progress and contact-row link (`+0x140`, `+0x290`,
-//! `+0x274`) are the solids' words: held ones through [`CollisionView::with_solids`], else the image.
+//! `+0x274`) are the entities' words: held ones through [`CollisionView::with_entities`], else the image.
 
 use std::cell::RefCell;
 use std::ops::Range;
@@ -27,11 +27,11 @@ use super::solver::{
 use super::Body;
 use crate::collision::contact_solver::ContactRow;
 use crate::collision::store::CollisionStore;
+use crate::entities::layout::Entities;
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
 use crate::physics_core::layout::PHYSICS_GLOBAL;
 use crate::rigid_body::contact::Contact;
-use crate::rigid_body::layout::Solids;
 use crate::store::{Object, Raw, Tabled};
 
 /// The solver's rows: 64 contact rows (a body's, 8 rows each) and 64 offset rows (a body's, 8 offsets each).
@@ -382,7 +382,7 @@ impl CarCollision {
 
     /// The held state as a store: its words here, the rest of the image in `mem`.
     pub fn view<'a>(&'a self, mem: &'a mut Mem) -> CollisionView<'a> {
-        CollisionView { mem, held: Some(self), solids: None }
+        CollisionView { mem, held: Some(self), entities: None }
     }
 
     /// The contact rows `k`, lifted from `image` when the step had not touched them.
@@ -442,34 +442,34 @@ pub(super) fn on_image<T>(mem: &Mem, f: impl FnOnce(&Mem) -> T) -> T {
 }
 
 /// The collision store over the held state: a held word from it, any other from the image. Per call (`held` none) it
-/// is the image. With the world's solids held (`with_solids`), the bodies' words the solver reads and writes (position,
+/// is the image. With the entity table held (`with_entities`), the bodies' words the solver reads and writes (position,
 /// window progress, the contact-row link `+0x274`) are theirs.
 pub struct CollisionView<'a> {
     mem: &'a mut Mem,
     held: Option<&'a CarCollision>,
-    solids: Option<&'a Solids>,
+    entities: Option<&'a Entities>,
 }
 
 impl<'a> CollisionView<'a> {
     /// The image as the store (per call).
     pub fn image(mem: &'a mut Mem) -> Self {
-        CollisionView { mem, held: None, solids: None }
+        CollisionView { mem, held: None, entities: None }
     }
 
-    /// The store with the world's solids held too (none: the bodies' words on the image).
-    pub fn with_solids(self, solids: Option<&'a Solids>) -> Self {
-        CollisionView { solids, ..self }
+    /// The store with the entity table held too (none: the bodies' words on the image).
+    pub fn with_entities(self, entities: Option<&'a Entities>) -> Self {
+        CollisionView { entities, ..self }
     }
 
-    /// A body's word: a held solid's, else the image's.
+    /// A body's word: a held entity's, else the image's.
     #[inline]
     fn body_word(&self, at: u32) -> u32 {
-        self.solids.and_then(|s| s.read(at)).unwrap_or_else(|| self.mem.u32(at))
+        self.entities.and_then(|e| e.read(at)).unwrap_or_else(|| self.mem.u32(at))
     }
 
     #[inline]
     fn set_body_word(&mut self, at: u32, value: u32) {
-        if !self.solids.is_some_and(|s| s.write(at, value)) {
+        if !self.entities.is_some_and(|e| e.write(at, value)) {
             self.mem.set_u32(at, value);
         }
     }

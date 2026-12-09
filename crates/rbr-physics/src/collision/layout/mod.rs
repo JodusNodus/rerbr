@@ -64,10 +64,10 @@ pub use grid_edges::{
     edge_edge_vertices, edge_pair, grid_add_edge, store_edge_edge_hit, store_edge_edge_sample_bytes,
 };
 pub use mesh_query::{
-    box_sat_overlap, face_query, load_material_pair, load_sat_box, material_manager, mesh_copy_bounds, mesh_ray_query,
-    mesh_ray_worklist, mesh_tag, mesh_test, mesh_vertices, node_walk, point_triangle, query_box_faces, ray_clear,
-    ray_seeds, ray_triangle, seg_test, segment_query, segment_sweep, segment_test, store_point_triangle,
-    store_ray_triangle_result, system_frame, world_axes_overlap, SystemFrame,
+    box_sat_overlap, expect_collision_system, face_query, load_material_pair, load_sat_box, material_manager,
+    mesh_copy_bounds, mesh_ray_query, mesh_ray_worklist, mesh_tag, mesh_test, mesh_vertices, node_walk, point_triangle,
+    query_box_faces, ray_clear, ray_seeds, ray_triangle, seg_test, segment_query, segment_sweep, segment_test,
+    store_point_triangle, store_ray_triangle_result, system_frame, world_axes_overlap, SystemFrame,
 };
 pub(in crate::collision) use mesh_query::{sweep_scratch, SweepScratch};
 pub use solver::{contact_row_frame, ctor_solver, expect_solver, solve_event_frame, SolveEventFrame};

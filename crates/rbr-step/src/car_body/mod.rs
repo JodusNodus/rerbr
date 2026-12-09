@@ -44,7 +44,7 @@ pub(crate) fn on_car<T>(ctx: &mut Ctx, run: impl FnOnce(&mut CarView) -> T) -> T
 fn on_car_in<T>(host: &dyn Host, mem: &mut Mem, run: impl FnOnce(&mut CarView) -> T) -> T {
     let t = host.typed();
     let view = CarView::new(mem, Some(&t.car.own), Some(&t.car.wheels));
-    run(&mut view.with_defs(Some(&t.defs)).with_core(Some(&t.core)).with_solids(Some(&t.solids)))
+    run(&mut view.with_defs(Some(&t.defs)).with_core(Some(&t.core)).with_entities(Some(&t.entities)))
 }
 
 /// [`on_car`] when the host holds the car at `car`, counted as a run ([`Host::ran_direct`]): a caller's direct call of

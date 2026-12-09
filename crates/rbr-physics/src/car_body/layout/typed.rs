@@ -9,10 +9,11 @@
 use std::cell::RefCell;
 use std::ops::Range;
 
+use crate::entities::layout::Entities;
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
 use crate::physics_core::layout::typed::{Core, CoreFields, Slot as CoreSlot};
-use crate::rigid_body::layout::{HeldSolid, SolidWords, Solids};
+use crate::rigid_body::layout::{HeldSolid, SolidWords};
 use crate::store::defs::{self, Defs};
 use crate::store::{Object, Raw, Value};
 use crate::wheel::layout::{slot as wheel_slot, CarWheels};
@@ -216,13 +217,13 @@ pub struct CarView<'a> {
     wheels: Option<&'a CarWheels>,
     defs: Option<&'a Defs>,
     core: Option<&'a Core>,
-    solids: Option<&'a Solids>,
+    entities: Option<&'a Entities>,
 }
 
 impl<'a> CarView<'a> {
     /// The store over `mem` with the car `own` and its `wheels` held (none: every word on the image).
     pub fn new(mem: &'a mut Mem, own: Option<&'a CarOwn>, wheels: Option<&'a CarWheels>) -> Self {
-        CarView { mem, own, wheels, defs: None, core: None, solids: None }
+        CarView { mem, own, wheels, defs: None, core: None, entities: None }
     }
 
     /// The store with the step's typed definitions (none: the car's definition on the image).
@@ -235,9 +236,9 @@ impl<'a> CarView<'a> {
         CarView { core, ..self }
     }
 
-    /// The store with the world's solids held too (none: the solids' words on the image).
-    pub fn with_solids(self, solids: Option<&'a Solids>) -> Self {
-        CarView { solids, ..self }
+    /// The store with the entity table held too (none: the entities' words on the image).
+    pub fn with_entities(self, entities: Option<&'a Entities>) -> Self {
+        CarView { entities, ..self }
     }
 
     fn held(&self, car: u32) -> Option<&'a CarOwn> {
@@ -256,36 +257,36 @@ impl Raw for CarView<'_> {
     }
 }
 
-/// A solid's word at its address: the held solids' where their tables name it, else the image's.
+/// A solid's word at its address: a held entity's where its table names it, else the image's.
 impl SolidWords for CarView<'_> {
     #[inline]
     fn word(&self, at: u32) -> u32 {
-        self.solids.map_or_else(|| self.mem.u32(at), |s| s.word(self.mem, at))
+        self.entities.map_or_else(|| self.mem.u32(at), |e| e.word(self.mem, at))
     }
 
     #[inline]
     fn set_word(&mut self, at: u32, value: u32) {
-        match self.solids {
-            Some(s) => s.set_word(self.mem, at, value),
+        match self.entities {
+            Some(e) => e.set_word(self.mem, at, value),
             None => self.mem.set_u32(at, value),
         }
     }
 
     #[inline]
     fn words<const N: usize>(&self, at: u32) -> [u32; N] {
-        self.solids.map_or_else(|| self.mem.u32s(at), |s| s.words(self.mem, at))
+        self.entities.map_or_else(|| self.mem.u32s(at), |e| e.words(self.mem, at))
     }
 
     #[inline]
     fn set_words4(&mut self, at: u32, words: [u32; 4]) {
-        match self.solids {
-            Some(s) => s.set_words4(self.mem, at, words),
+        match self.entities {
+            Some(e) => e.set_words4(self.mem, at, words),
             None => self.mem.set_words4(at, words),
         }
     }
     #[inline]
     fn held(&self, this: u32) -> Option<&HeldSolid> {
-        self.solids?.held(this)
+        self.entities?.held(this)
     }
 }
 

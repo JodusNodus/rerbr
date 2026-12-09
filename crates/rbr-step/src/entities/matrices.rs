@@ -7,12 +7,13 @@ use std::ops::Range;
 
 use rbr_physics::entities::carry::{carry, carry_grid, Frames, Passage};
 use rbr_physics::entities::frame::Hook;
+use rbr_physics::entities::layout::Entities;
 use rbr_physics::entities::layout::{self, GRID_FIRST_BOXES, GRID_SECOND_BOXES, GRID_STRIDE};
 use rbr_physics::entities::store::EntityStore;
 use rbr_physics::entities::transform;
 use rbr_physics::entities::walk::{carry_three_four, Node, Walker};
 use rbr_physics::mem::Mem;
-use rbr_physics::rigid_body::layout::{SolidView, Solids, Vec4};
+use rbr_physics::rigid_body::layout::{SolidView, Vec4};
 use rbr_physics::rigid_body::store::RigidStore;
 
 use super::walks::{walk_depth, PairWalk};
@@ -20,7 +21,7 @@ use super::{
     COMPOSE_B, COPY16_WALK, COPY_BLOCKS, COPY_BLOCKS_THREE_FOUR, FETCH_X, FETCH_Y, GRID_WALK, MB560, PAIR_COMBINE,
     PAIR_COMBINE_TWIN,
 };
-use crate::rigid_body::held_solids;
+use crate::rigid_body::held_entities;
 use crate::{Ctx, Decline, Host, Regs, Return};
 
 /// An op's stack words, as values: `this` (the receiver) is the caller's, eax the result.
@@ -118,14 +119,14 @@ pub(crate) fn run(host: &dyn Host, mem: &mut Mem, esp: u32, this: u32, op: Op) -
 }
 
 /// The frames of a carry on the runner: the frame words and vtables on the image, the owners' poses the held
-/// solids'.
+/// entities'.
 struct HeldFrames<'a> {
     mem: &'a mut Mem,
     /// Where the walk in place would be entered and how far below it a child walk enters, for the words the audit
     /// fills (the walk's hooks, gates, owner slots and child walks leave theirs unwritten).
     esp: u32,
     walk_depth: u32,
-    solids: Ref<'a, Solids>,
+    entities: Ref<'a, Entities>,
     out: Range<u32>,
     /// Whether the carry read or wrote a held solid's words (as `not_kept_on_held`).
     on_held: bool,
@@ -133,14 +134,14 @@ struct HeldFrames<'a> {
 
 impl HeldFrames<'_> {
     fn held(&self, at: u32) -> bool {
-        self.solids.read(at).is_some()
+        self.entities.read(at).is_some()
     }
 
     fn view(&mut self) -> SolidView<'_> {
-        self.solids.view(self.mem)
+        SolidView::new(self.mem, &self.entities)
     }
 
-    /// The `n` rows at `at`, read through the solids' view.
+    /// The `n` rows at `at`, read through the entities' view.
     fn load(&mut self, at: u32, rows: &mut [Vec4]) {
         self.on_held |= (0..rows.len() as u32).any(|k| self.held(at + 16 * k));
         let view = self.view();
@@ -221,8 +222,14 @@ fn carried(
     if n as usize > CARRIED_ROWS || (src != dst && src < dst + len && dst < src + len) {
         return false;
     }
-    let mut frames =
-        HeldFrames { mem, esp, walk_depth: WALK_CALL, solids: held_solids(host), out: dst..dst + len, on_held: false };
+    let mut frames = HeldFrames {
+        mem,
+        esp,
+        walk_depth: WALK_CALL,
+        entities: held_entities(host),
+        out: dst..dst + len,
+        on_held: false,
+    };
     let mut rows = [Vec4::default(); CARRIED_ROWS];
     let rows = &mut rows[..n as usize];
     frames.load(src, rows);
@@ -257,7 +264,7 @@ fn grid_carried(host: &dyn Host, mem: &mut Mem, esp: u32, this: u32, out: u32, a
         mem,
         esp,
         walk_depth: WALK_CALL,
-        solids: held_solids(host),
+        entities: held_entities(host),
         out: out..out + GRID_STRIDE,
         on_held: false,
     };

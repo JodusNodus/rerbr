@@ -63,8 +63,7 @@ pub fn typed_state_sections(runner: &Runner) -> Option<Vec<(&'static str, u64)>>
                 (h ^ t.car.collision.links.words_hash()).wrapping_mul(0x0000_0100_0000_01b3)
             }),
             ("core", hash_debug(&t.core)),
-            ("solids", t.solids.words_hash()),
-            ("lists", t.lists.words_hash()),
+            ("entities", t.entities.words_hash()),
         ])
     })
 }

@@ -257,9 +257,11 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
   holds what is from the vtables: the recorded drives miss receivers the old fast paths took without a call (wheels,
   the car body's grid), the car's 0x8c from the retire check and the school's water meshes. An unknown vtable
   panics. The ports ask by name, not by slot or target (`WakeHost` for the solver's wake tests, `ListTest` for
-  `RegWall`), so these slots' fifteen bindings are deleted. Still by address: 0x13c inverse mass and 0x11c/0x120
-  (the world's entities hold functions never read), the constants at 0x128/0x138 (bodies hold real functions), the
-  contact response slots (0xd0 to 0xf4, 0x140), 0x48, 0x4 and 0x40, whose receivers still stage frames.
+  `RegWall`), so these slots' bindings are deleted. Also by kind: 0x30/0x34 frames, 0xcc to 0xf4 contact slots,
+  0x11c/0x120 boxes, 0x128 impulse, 0x138, 0x13c inverse mass, 0x140. Still by address (`vtable_target`): the walks'
+  child calls, the window, the force pass, the frame hooks. The collision system's slot 0 is a direct call with a
+  vtable check. Ports dispatched without the original's frame read other stale stack in their nested calls: no
+  recorded drive differs (final images word-identical on five drives, 2026-12-09), an unrecorded contact may.
 - Typed allocations go through the stand-in allocator (`runner/heap.rs`: placement and log).
 
 ### Typed storage
@@ -366,9 +368,9 @@ Evidence for every row: drive2 attempt 5 held (84084/84084), the poison build (a
 | Core, `physics_core::layout::Core` (`Cell`) | hit and pass counters, single stepper, substep and step counters, clock, step globals | pointers, the counter's NTweak header, the solver and its event list |
 | Collision, `collision::layout::CarCollision` | solver counts, contact and offset rows (per block on first touch, `Touched`), car grids' (ids 1-9) hit bytes, the cell grid's header and slots (`CellTable`: a slot on its first lookup, only filled slots lowered), `CellLinks` | rows' composed point `+0x40` (read at its address), body link, grids' other words, props' grids, events, pool, free list |
 | Definitions, `store::defs::Defs` (read only, watched) | `WheelDef`, strut `Definition`, `TyreDef`, `CarDef`, `vcu::layout::Def`, `DriveDefinition`, `EngineDefinition`, flags word | step-written words (wheel defs `+0x880..+0x900`, tyre setups `+0x204..+0x284`), exhaust and turbo tables (lift cost), hinged and mounted defs (mount point `+0x220`, block `+0x200`), physics def but flags |
-| Hinged and mounted bodies' own words, `entities::layout::Hinged`, `physics_core::layout::mounted_body::Mounted` (held with their solid, `CarSolids`: one lookup, `OwnTable`) | limit springs' positions, angle, rate, pose matrices, hinge rotation, refresh copies, pivot outputs, solve value; the mounted body's event-sent flag | owner, link, definition and enable pointers; NTweak headers and dirty words (`SetDirty`); the walks' outputs at their addresses (`Xform8130`'s `+0x5c0`, `MB560`'s `+0x5f0`, `+0x610`); exclusion sets; the mounted state and scratch objects |
-| Entity lists, `physics_core::layout::EntityLists` (per entity, held by address: one entry, found through a dense sorted address vector) | the four state lists' head, tail and count (+0x450 bodies, +0x460 the rest, +0x470 walls, +0x480 end step); per linked entity its links (+0x10 next, +0x14 previous, +0x18 list) and, for a parent, its child head, tail and count (+0x48/+0x4c/+0x50) | the lists' flag words (+0xc), every other entity word |
-| Solids, `rigid_body::layout::Solid` (per solid, held by address: `Solids`, one store for the car, the wheels, the hinged and mounted bodies and the stage's props, the other `CSolid`s in the physics' entity lists) | pose, velocities, acceleration estimates, sleep and window state, scratch, accumulators | pointers, flags byte, NTweak headers, scale, state's diagonal and gate, other scratch words |
+| Hinged and mounted bodies' own words, `entities::layout::Hinged`, `physics_core::layout::mounted_body::Mounted` (held with their solid in `Entities`, `OwnTable`) | limit springs' positions, angle, rate, pose matrices, hinge rotation, refresh copies, pivot outputs, solve value; the mounted body's event-sent flag | owner, link, definition and enable pointers; NTweak headers and dirty words (`SetDirty`); the walks' outputs at their addresses (`Xform8130`'s `+0x5c0`, `MB560`'s `+0x5f0`, `+0x610`); exclusion sets; the mounted state and scratch objects |
+| Entity lists, `entities::layout::Entities` (per entity: six list words, one search with the solid's) | the four state lists' head, tail and count (+0x450 bodies, +0x460 the rest, +0x470 walls, +0x480 end step); per linked entity its links (+0x10/+0x14/+0x18) and, for a parent, its child head, tail and count (+0x48/+0x4c/+0x50) | the lists' flag words (+0xc), every other entity word |
+| Solids, `rigid_body::layout::Solid` (per solid in `Entities`: the car's, the wheels', the hinged and mounted bodies' and the props'; the car's ids first, one search with the lists') | pose, velocities, acceleration estimates, sleep and window state, scratch, accumulators | pointers, flags byte, NTweak headers, scale, state's diagonal and gate, other scratch words |
 
 ### Rules
 
@@ -550,8 +552,7 @@ after the call, so a refile mid-walk ends that walk. Entity addresses sit in lis
 Stages, each bit-exact and on the poison build; after the dispatch round (slots by kind):
 1. Lists typed: done. The state and child lists are held in `Typed` (`EntityLists`, links per entity), lifted and
    lowered; push, unlink, refile and every walk go through them, same order and same refile behaviour.
-2. Ids: one entity table (address, kind) built at the lift; solids in a vector indexed by id, the address map only
-   for the readers left by address; the car's solids by id.
+2. Ids: done. One entity table (`Entities`: address, kind, six list words and the solid's held words per entry, `EntityId` its position); the car's solids checked first, one search for both stores.
 3. Records hold ids: event records, solver rows, cell-link items, the car's slots, child lists, exclusion sets, owners.
 4. Per-entity words typed: flags +0x60, grid +0x64, bounds +0x80; the world entities (ground, wall, dummy, mesh).
 5. Boot builds the world from the game files; the lift from the image goes.
