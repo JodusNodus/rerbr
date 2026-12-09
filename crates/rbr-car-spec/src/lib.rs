@@ -11,12 +11,16 @@
 //! axle's centre line (`x = 0`); the front axle is at `x = wheelbase`. A wheel's hardpoints are given for the **left**
 //! wheel (`y > 0`); the right wheel is the mirror (`y` negated).
 //!
+//! This is the first version of the format. [`car`] is the second (`notes/car-model.md`): provenance, curves, a
+//! namespace per simulator; it reads this one's files.
+//!
 //! Optional fields are `None` where the source does not say; an adapter then keeps what its target already has, and
 //! says so.
 //! The rules that derive a few of the values from others are in [`derive`].
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
+pub mod car;
 pub mod derive;
 
 /// The file format's version. A file with another version is refused.
@@ -354,7 +358,7 @@ impl Engine {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     pub(crate) fn sample() -> CarSpec {
