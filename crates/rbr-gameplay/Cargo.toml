@@ -11,7 +11,7 @@ path = "src/lib.rs"
 
 [dependencies]
 rbr-formats = { path = "../rbr-formats" }
-rbr-physics = { path = "../rbr-physics" }
+rbr-math = { path = "../rbr-math" }
 
 [dev-dependencies]
 rbr-recording = { path = "../rbr-recording" }

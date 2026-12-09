@@ -19,8 +19,6 @@ use std::collections::HashMap;
 
 use glam::Vec3;
 use rbr_formats::col::{self, NodeKind};
-use rbr_physics::collision::triangle;
-use rbr_physics::math::vec::Vec3 as PVec3;
 
 /// The grid's square, m.
 const CELL: f32 = 16.0;
@@ -58,8 +56,27 @@ pub struct StageProbe {
     wide: Vec<u32>,
 }
 
-fn pv(v: Vec3) -> PVec3 {
-    PVec3 { x: v.x, y: v.y, z: v.z }
+/// `rbr_physics::collision::triangle::ray_triangle`: front-face ray/triangle hit parameter `t`, in the exact
+/// operation order of the original mesh ray test.
+fn ray_triangle_t(origin: Vec3, direction: Vec3, v0: Vec3, v1: Vec3, v2: Vec3) -> Option<f32> {
+    let e1 = v1 - v0;
+    let e2 = v2 - v0;
+    let p = e2.cross(direction);
+    let det = p.dot(e1);
+    if det < 0.000001 {
+        return None;
+    }
+    let s = origin - v0;
+    let u = s.dot(p);
+    if u < 0.0 || u > det {
+        return None;
+    }
+    let q = e1.cross(s);
+    let v = q.dot(direction);
+    if v < 0.0 || u + v > det {
+        return None;
+    }
+    Some(e2.dot(q) * (1.0 / det))
 }
 
 fn key(x: f32, y: f32) -> (i32, i32) {
@@ -162,8 +179,7 @@ impl StageProbe {
         let mut best: Option<(f32, [Vec3; 3])> = None;
         for leaf in self.leaves_in(a.min(b), a.max(b)) {
             for &tri in &self.triangles[leaf.triangles.start as usize..leaf.triangles.end as usize] {
-                let hit = triangle::ray_triangle(pv(a), pv(direction), pv(tri[0]), pv(tri[1]), pv(tri[2]));
-                if let (true, Some(t)) = (hit.hit, hit.distance) {
+                if let Some(t) = ray_triangle_t(a, direction, tri[0], tri[1], tri[2]) {
                     if t > 0.0 && t <= 1.0 && best.is_none_or(|(bt, _)| t < bt) {
                         best = Some((t, tri));
                     }

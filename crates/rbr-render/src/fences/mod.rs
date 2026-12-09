@@ -497,7 +497,7 @@ fn collision_faces(data: &Data, car: &str) -> Result<Vec<[Vec3; 3]>, String> {
             _ => None,
         })
         .collect();
-    let meshes = rbr_physics::load::car_grids::car_meshes(&bodies).ok_or("no collision body")?;
+    let meshes = rbr_math::car_grids::car_meshes(&bodies).ok_or("no collision body")?;
     let body = meshes.iter().find(|m| m.id == 1).ok_or("no collision body")?;
     let faces: Vec<[Vec3; 3]> = body
         .faces
