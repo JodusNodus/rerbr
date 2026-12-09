@@ -1,6 +1,6 @@
 # Assetto Corsa cars as NGP packs (experimental, proof of concept)
 
-`crates/rbr-ac-cars`, CLI `rbr-ac-cars inspect|acd-check|convert CAR_DIR`. Reads a car of the player's own AC install in
+`crates/rbr-ac-cars`, CLI `rbr-ac-cars inspect|acd-check|convert|spec CAR_DIR`, `pack SPEC.json` (the car spec, "Car spec" below). Reads a car of the player's own AC install in
 place and writes an NGP physics pack (`common.lsp`, `<surface>.lsp`, `r_<surface>.lsp`, `setups/d_<surface>.lsp`) that
 `--car-pack` runs. Physics only: the model is a donor's (`--car-model`). Tyre grip stays NGP's (user 2026-12-09: take
 the tyres from NGP and the brush, import none).
@@ -319,6 +319,63 @@ About 7 to 30 % of the keys differ between corpora; peaks stay within 4 % and ti
 to 14.2 s; launches are knife edges, see the Golf and GC8 above, so single times are about +-1 s). NGP R2 (0-70 12.56 s, 0-100 15.70 s)
 against the AC R2 converted with `--exclude Fiesta_R2` (NGP R2 only gone): 12.5 s, 15.7 s (-0.5 %, 0 %); with all its seven peers gone 12.0
 s, 15.0 s (-4 %). Survey 2026-12-09 after all of the above: 431 convert, the same cars as before.
+
+## Car spec (`crates/rbr-car-spec`, `spec.rs`, `ngp_adapter.rs`; `rbr-ac-cars spec CAR --out FILE.json`, `pack SPEC.json --out DIR`)
+
+The project is moving off NGP, so a car is described once, by what it physically **is**, and a separate adapter makes the pack the
+physics runs today: AC car -> `CarSpec` (`spec::to_spec`, `from_car_dir`) -> NGP pack (`ngp_adapter::adapt`); `convert CAR` does both,
+`spec` and `pack` each one half. The spec is readable JSON (`version` 1, serde, floats round-trip exactly: `float_roundtrip`), SI units
+(angles in degrees where a field says so), no NGP names or limits: nothing about slots, tooth counts, `Features`, option ranges.
+
+- Frame (ours, in `rbr-car-spec`'s doc): right-handed, `x` forward, `y` left, `z` up, origin on the ground on the centre plane under the rear
+  axle's centre line (front axle at `x = wheelbase`); an axle's hardpoints are the left wheel's, the right is the mirror. AC point `p`
+  (relative to the wheel centre, `x` toward the car's centre, `y` up, `z` forward) of an axle at `axle_x` with track `t`, tyre radius `r`: `[axle_x + p.z, t/2 - p.x, r + p.y]`
+  (`spec::point`); NGP's `_VF` is `[side * y, -x, ground_z + z]` (`geometry::map_point`).
+- Fields: `body` (mass, inertia `[roll, pitch, yaw]`, `cg_x` ahead of the rear axle, wheelbase, drag area, frontal area?), per axle (`kind`:
+  strut / double wishbone / live axle / other, `kind_name`, hardpoints (lower pivots and ball joint, upper arm?, strut?, track rod), track, spring rate?,
+  slow bump and rebound damping?, fast stages?, anti-roll bar?, bump stop rate?, static camber, toe, hub mass, tyre width/radius/rim radius), `tyre_model` (`ngp`, `brush`),
+  `engine` (torque curve with boost, idle, limit, inertia, displacement?, mass?), `driveline` (layout, gear ratios, reverse, final drive, diffs by position with power/coast lock
+  and preload, AWD front share?), `brakes` (max torque, front share, handbrake torque, disc radius? and mass? per axle), `aero` (downforce front/rear at a reference speed?), `steering` (lock at the wheel?, ratio?).
+  `?` = optional: where unset the adapter keeps the reference pack's value and says so. A live-axle or other axle has no hardpoints: the adapter keeps the reference's block for it (a note), as before.
+  `awd_front_share` and `toe_out` are recorded but not mapped (NGP's centre diff has no split key; the toe comes from the geometry).
+- The adapter (`ngp_adapter.rs`, the old `convert.rs` moved with its history, written over a copy of one reference pack). **The reference** is the installed pack nearest the spec: its drive layout, gear
+  count (or the nearest count), then nearest in log mass and log power, `synth::nearest_to`'s first. Every NGP-only constant comes from that one car, the coherent groups (geometry,
+  drivetrain type, steering rack) trivially with them. R2 with the NGP R2 left out: Twingo R1 (98 kW, 1230 kg) for the AC R2's 113 kW, 1130 kg; Yaris: Focus WRC 2006. The geometry fit
+  (`geometry.rs`) sits on the adapter's side: it reads the spec's hardpoints and its outputs are NGP strut keys. The old median-of-seven path is `convert --median` and `convert::convert_synth`
+  (the launcher's `add` stays on it; untouched): 7 cars converted before and after the refactor are byte-identical except a turbo's torque shape (<= 0.15 %, the spec's curve is sampled every 100 rpm).
+- Derived groups (`rbr_car_spec::derive`; each constant and its evidence is in the doc comment). Where AC is silent:
+  - Frontal area: the projected silhouette of the best-LOD KN5's exterior meshes (body, glass, tyres; not the cabin, crew or helpers; `model::frontal_area`) on 1 cm cells, so the real area, no fill factor to guess.
+    R2 2.12 m2 (77 % of its bounding box), Yaris 2.48 (78 %); installed NGP cars 1.85-2.29 (R2 2.17). NGP's `DragCoefficient` is `CdA / A`, so the drag force does not depend on `A` (drives with and without it: identical).
+    Written to `FrontArea`. Protected models' positions are plain: their outline counts.
+  - Brake discs: outer radius `0.75 x rim radius` (typical fitments 0.72-0.77; the 42 packs' effective radius is 0.63 of the rim radius at the median, 0.54-0.79; this gives 0.61). Mass: the heat of a stop from
+    200 km/h on that axle's share of the braking (the front share of `max_torque`), `share x M v^2 / (4 c dT)` with `dT` 200 K, `c` 450 J/(kg K), held between an 8 mm and a 32 mm ring of cast iron. R2: front 171 mm, 6.8 kg, rear 3.3 kg (NGP R2: 7.3 and 2.7).
+    NGP keys: `BrakeMass` as is, `BrakeRadiusEff` = 0.81 of the outer radius (the middle of a 0.62 ring), `BrakePlateArea` = 0.857 of the ring's two faces (median of 84 installed discs), `BrakeVentArea` = 1.05 of it (61 of 73).
+    The pedal pressures are solved after, with the new radius. The brake torque itself only enters through the front share.
+  - Engine: displacement from `ui_car.json` where it states one (a number with cc, cm3 or litre in `specs` or `description`: 30 of 432 cars), else `2 P / (bmep n)` from peak power at its rpm, bmep 12.6 bar naturally aspirated, 25.1 bar turbo (the
+    engine calibration's 200 N m per litre). Against the 30 stated: median ratio 0.92 (turbo 19 cars 0.99, naturally aspirated 11 cars 0.89), 19 of 30 within a third (`examples/displacement_check`), so a guess to 30 % at best. Mass 70 kg per litre
+    (a 1.0 L three-cylinder about 95 kg, a 2.0 L four 140, a 3.0 L six 190, from memory, not checked). NGP: `CylinderVolume_NGP` is a quarter of the displacement on every car (`rbr-engine`), `EngineMass_NGP` its thermal mass, 20.0 kg per litre in all 42 packs (19.5-20.5), so the spec's mass times 20/70.
+    NGP's torque does not come from these keys (the WOT table): the R2's drive with and without the three groups is identical (12.73 s, 15.92 s, 39.2 m/s).
+- Provenance (`convert --provenance`, `pack --provenance`; `provenance.rs`): `spec` (a spec field, in NGP's unit), `derived` (computed from spec fields alone: the geometry fit, gear rows, torque shape, disc keys, Cd), `ngp-constant` (from the
+  reference pack: carried over, or computed with a value of the reference in it, tagged `[computed]`: brake pressures, spring free length, the shift points scaled to the limit, the centre diff's map under the spec's lock, `MaxTorque_NGP`, the tyre's sidewall, a kept axle's inclination, the hub point (the reference tyre's `HubOffset_NGP`), the final-drive
+  slots, option ranges widened to hold a spec value). No `median` left in this path. R2 (NGP R2 left out): 2534 keys, 204 spec, 282 derived, 2048 ngp-constant (76 computed); Yaris 2666: 228, 426, 2012 (112). ngp-constant by family, R2 | Yaris: setup vehicle control unit (diff maps, thresholds)
+  528 | 522; option ranges of the dampers and springs 288 | 288; of the wheel geometry 276 | 282; of drive, diff, gears, engine, car 273 | 306; wheel geometry and flags of a kept axle (hinge, signs, top mounts) 216 | 144; hinged and mounted body parts 124 | 124; spring/damper rubber, droop, helper 96 | 96;
+  tyre (grip, thermal, hub offset) 60 | 60; other kept setup values 51 | 39; drive (brake pads, clutch, diffs) 42 | 46; tyre option ranges 36 | 36; engine (thermal, intake, friction) 35 | 35; control unit 16 | 16; other 7 | 18. The listing by file and block is `--provenance`'s second table.
+- Results (headless drive 504 flat out, release build, 2026-12-09; the NGP R2 itself 12.56 s, 15.70 s, 40.4 m/s):
+
+  | Car | 0-70 km/h | 0-100 km/h | Peak |
+  | --- | --- | --- | --- |
+  | AC R2 through the spec, NGP R2 left out (reference Twingo R1) | 12.73 s (+1.4 %) | 15.92 s (+1.4 %) | 39.2 m/s (-3.0 %) |
+  | the same on the median path (`--median`, as before) | 12.53 s | 15.67 s | 39.9 m/s |
+  | AC Yaris Rally1 through the spec (reference Focus WRC 2006) | 10.94 s | 12.59 s | 44.4 m/s |
+  | the same on the median path | 10.91 s | 12.57 s | 44.0 m/s |
+
+  Dependence (`examples/dependence`: the spec onto the full corpus (R2: the NGP R2 left out), onto it minus the seven nearest packs, and onto every third pack; the references differ in all three): R2 Twingo R1 / Golf II GTI / 208 R2, Yaris Focus WRC / Evo IX N4 / GR Yaris Rally2.
+  Of the keys in all three packs (R2 all 2534, Yaris 2622: 44 keys of the first are not in the others) **every `spec` and `derived` key is identical** (R2 198 + 258, Yaris 214 + 390) and the 728 (R2) and 569 (Yaris) that differ are `ngp-constant`
+  (this took four fixes from the first run: keys computed with a reference value were labelled `derived` before: the tyre sidewall, the hub point, the brake-pressure option maximum, widened option ranges). Drives of the three packs, 0-70 / 0-100 / peak:
+  R2 12.73 s / 15.92 s / 39.2, 11.97 s / 15.12 s / 40.1, 12.17 s / 15.34 s / 40.1; Yaris 10.94 s / 12.59 s / 44.4, 12.07 s / 13.92 s / 42.6, 10.85 s / 12.51 s / 44.3. The reference decides the pace by up to 6 % (R2) and 11 % (the Yaris without its seven nearest).
+  Editing the spec: the R2's rear spring rate x 1.5, `pack`: only `SpringStiffness` (rear wheels, three surfaces) and `SpringLength` (the free length for the same load) change (test `the_r2_converts_through_the_spec_and_an_edit_changes_only_its_keys`).
+  Survey (`examples/survey`, 434 cars, no donor): through the spec 431 convert, the same cars as on the median path and as before: the two Ferraris (no data) and `hk51_traffic_tesla_model3` (one gear); no new failure. Of the 431 the outline was measured for 421 (9 have no car `.kn5`, 1 an unreadable one) and 30 state a displacement.
+  Not verified: handling (only the straight-line pace and the diffs' presence), the derived groups' effect on thermal behaviour (NGP's brake and engine temperatures with the new discs and masses), pitch/roll of the spec's inertia against a measurement.
 
 ## Open
 

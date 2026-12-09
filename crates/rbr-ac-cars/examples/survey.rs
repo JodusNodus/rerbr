@@ -33,13 +33,21 @@ fn main() -> Result<(), String> {
                 .and_then(|d| AcCar::read(&name, &d))
                 .and_then(|car| rbr_ac_cars::convert::convert_synth(&car, &peers, &out.join(&name)))
         } else {
-            rbr_ac_cars::spec::from_car_dir(&e.path(), Prefer::Archive)
-                .and_then(|made| rbr_ac_cars::convert::convert_spec(&made.spec, &peers, &out.join(&name)))
+            rbr_ac_cars::spec::from_car_dir(&e.path(), Prefer::Archive).and_then(|made| {
+                let mut report = rbr_ac_cars::convert::convert_spec(&made.spec, &peers, &out.join(&name))?;
+                report.notes.extend(made.notes);
+                Ok(report)
+            })
         };
         match result {
             Ok(r) => println!(
                 "{name}\tOK\t{}",
-                r.notes.iter().filter(|n| n.contains("kept")).cloned().collect::<Vec<_>>().join(" | ")
+                r.notes
+                    .iter()
+                    .filter(|n| n.contains("kept") || n.starts_with("displacement") || n.starts_with("no frontal"))
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(" | ")
             ),
             Err(err) => println!("{name}\t{}", err.replace('\n', " ")),
         }

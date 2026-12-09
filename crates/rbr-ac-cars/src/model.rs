@@ -188,9 +188,7 @@ fn kind_of(m: &Mesh, b: &Bounds, material: &Material) -> Kind {
 /// bounding box's area `width x height`, so the fill factor is measurable. 1 cm cells (`rbr_car_spec::derive::Outline`).
 pub fn frontal_area(car: &Path) -> Result<(f64, f64), String> {
     let model = kn5::read(&kn5_path(car)?, true, false, &kn5::IDENTITY)?;
-    if protection::protected(&model.meshes) {
-        return Err("the model is protected (scrambled normals), its outline is still true but not used".into());
-    }
+    // A protected model's positions are plain (only its normals and UVs are scrambled), so its outline is true.
     let mut outline = rbr_car_spec::derive::Outline::new([-1.6, -0.1], [1.6, 3.0], 0.01);
     let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
     for m in &model.meshes {

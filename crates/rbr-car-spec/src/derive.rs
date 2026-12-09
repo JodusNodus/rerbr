@@ -113,11 +113,14 @@ pub fn brake_discs(rim_radius: [f64; 2], car_mass: f64, front_share: f64) -> [Di
 
 // ---- Engine ----------------------------------------------------------------------------------------------------
 
-/// Brake mean effective pressure at peak power for a naturally aspirated engine, Pa (15.7 bar: 125 N·m per litre).
-/// The figure the project's engine calibration falls back on (`crates/rbr-engine` `calibrate.rs`, 125 N·m/L); road
-/// engines make 10 to 13 bar and race engines 13 to 16.
-pub const BMEP_NA: f64 = 125.0 * 4.0 * std::f64::consts::PI * 1000.0;
-/// The same for a turbocharged engine, Pa (25.1 bar: 200 N·m per litre); the torque curve already includes the boost.
+/// Brake mean effective pressure at peak power for a naturally aspirated engine, Pa (12.6 bar: 100 N·m per litre). Road
+/// engines make 10 to 13 bar and race engines 13 to 16; the 11 naturally aspirated cars of the AC install that state
+/// their displacement come out at 89 N·m per litre at the median (`examples/displacement_check`), the project's engine
+/// calibration falls back on 125 (`crates/rbr-engine` `calibrate.rs`), 100 is between.
+pub const BMEP_NA: f64 = 100.0 * 4.0 * std::f64::consts::PI * 1000.0;
+/// The same for a turbocharged engine, Pa (25.1 bar: 200 N·m per litre, the engine calibration's figure, which the 19
+/// turbo cars that state a displacement confirm: the rule's median is 0.99 of the stated volume); the torque curve
+/// already includes the boost.
 pub const BMEP_TURBO: f64 = 200.0 * 4.0 * std::f64::consts::PI * 1000.0;
 
 /// Displacement (m³) from the engine's peak power `power` (W) at `rpm`: a four-stroke makes `P = bmep V n / 2` with `n`
@@ -170,10 +173,10 @@ mod tests {
 
     #[test]
     fn displacement_and_mass_follow_the_rules() {
-        // 2.0 L NA: 125 N·m per litre is 250 N·m at 4500 rpm, 117.8 kW.
-        let p = 250.0 * 4500.0 * std::f64::consts::TAU / 60.0;
+        // 2.0 L NA: 100 N·m per litre is 200 N·m at 4500 rpm, 94.2 kW; the same power from a turbo is 1.0 L.
+        let p = 200.0 * 4500.0 * std::f64::consts::TAU / 60.0;
         assert!((displacement_from_power(p, 4500.0, false) - 0.002).abs() < 1e-6);
-        assert!((displacement_from_power(p, 4500.0, true) - 0.00125).abs() < 1e-6);
+        assert!((displacement_from_power(p, 4500.0, true) - 0.001).abs() < 1e-6);
         assert!((engine_mass(0.002) - 140.0).abs() < 1e-9);
     }
 }
