@@ -26,7 +26,7 @@ use passenger_step::{pull_run, spring_run, step_run};
 pub(crate) use slots::dispatch_vf5c;
 use slots::{
     accumulate_forces, entity_vf00, entity_vf158, entity_vf88, flag_is_one, flag_is_two, m40c0, m46a0, mat_mul,
-    reg_wall, unlink_a, vf80, vf8c,
+    reg_wall, unlink_a, vf8c,
 };
 pub(crate) use step_forward::scope;
 use step_forward::{advance_contact_bodies, advance_contact_bodies_remainder, chan_enter, prof_exit, step_forward_run};
@@ -62,14 +62,13 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("physics_core", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 37] = [
+pub static BINDINGS: [Binding; 36] = [
     bind(SPRING, "E45PSmalls::M29E0", spring_run),
     bind(PULL, "E45PSmalls::M2BC0", pull_run),
     bind(PASSENGER_STEP, "CPassenger::Step", step_run),
     bind(0x5224f0, "E45_P24F0", empty_hook_run),
     bind(0x528690, "ProfExit", prof_exit),
     bind(0x529240, "CSolid::E43Vf5C", dispatch_vf5c),
-    bind(0x5293d0, "CSolid::E43Vf80", vf80),
     bind(0x5293e0, "CSolid::E43Vf8C", vf8c),
     bind(0x519a40, "CEntity::E43Vf88", entity_vf88),
     bind(0x519950, "CEntity::Vf00", entity_vf00),

@@ -85,7 +85,8 @@ pub(super) fn drain_events(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 
 /// E38_004FC590X (0x4fc590): thiscall on the solver; eax is the offset-row count as the asm last read it.
 pub(super) fn correct_penetrations(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = PenetrationCalls { host: ctx.host, frame: ((r.esp - 4) & !0xF) - 0x80 };
+    let mut calls =
+        PenetrationCalls { host: ctx.host, mem: ctx.mem.clone(), frame: ((r.esp - 4) & !0xF) - 0x80 };
     let eax = on_collision(ctx.host, &mut ctx.mem, |s| layout::correct_penetrations(&mut calls, s, r.ecx));
     Ok(Return::void(eax, 0))
 }
@@ -132,6 +133,7 @@ impl SolverHost for Callees<'_> {
 /// below it, the contact rows below their three pushed words.
 struct PenetrationCalls<'a> {
     host: &'a dyn Host,
+    mem: Mem,
     frame: u32,
 }
 
@@ -141,7 +143,15 @@ impl SolverHost for PenetrationCalls<'_> {
     }
 
     fn body_test(&mut self, target: u32, body: u32) -> u32 {
-        Callees(self.host).body_test(target, body)
+        // Slot 0x80 goes to the kind dispatch; 0x8c stays by address; anything else panics so the grid
+        // slots (0x10c, 0x110, 0x118) can never be reached by address here.
+        if target == layout::vtable_slot(&self.mem, body, 0x80) {
+            return crate::entities::dispatch::takes_part(self.host, &mut self.mem, body);
+        }
+        if target == layout::vtable_slot(&self.mem, body, 0x8c) {
+            return Callees(self.host).body_test(target, body);
+        }
+        panic!("unexpected body_test target {target:#x} for body {body:#x}")
     }
 
     fn body_wake(&mut self, target: u32, body: u32) {
@@ -175,11 +185,15 @@ impl SolverHost for DueEventCalls<'_> {
     }
 
     fn body_test(&mut self, target: u32, body: u32) -> u32 {
-        // Slot 0x80 ("takes part") goes to the kind dispatch; slot 0x8c stays by address.
+        // Slot 0x80 goes to the kind dispatch; 0x8c stays by address; anything else panics so the grid
+        // slots (0x10c, 0x110, 0x118) can never be reached by address here.
         if target == layout::vtable_slot(&self.mem, body, 0x80) {
             return crate::entities::dispatch::takes_part(self.host, &mut self.mem, body);
         }
-        Callees(self.host).body_test(target, body)
+        if target == layout::vtable_slot(&self.mem, body, 0x8c) {
+            return Callees(self.host).body_test(target, body);
+        }
+        panic!("unexpected body_test target {target:#x} for body {body:#x}")
     }
 
     fn body_wake(&mut self, target: u32, body: u32) {

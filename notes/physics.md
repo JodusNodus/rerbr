@@ -231,11 +231,11 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
 - Virtual slots by kind: `entities::layout::kind_of` gives an entity's kind from its vtable word (`Body`: car, solid,
   car body, hinged, mounted, wheel; `World`: ground, brake wall, dummy, mesh, open and water alike), and
   `rbr-step/src/entities/dispatch.rs` answers a slot with a `match` on it in place of a call by address: 0x80 takes
-  part, 0x10c has grid, 0x110 grid active, 0x118 grid. Which class holds what is from the vtables: the recorded
-  drives miss receivers the old fast paths took without a call (wheels, the car body's grid) and the school's water
-  meshes. An unknown vtable panics. Their ten bindings are no longer called on the five drives (3.49M calls fewer)
-  and stay bound for slot sites not converted yet. Next: 0x114 (`CEntity::E43VfD4`'s flag check), then the contact
-  response slots.
+  part, 0x10c has grid, 0x110 grid active, 0x118 grid, 0x114 contact check. Which class holds what is from the vtables:
+  the recorded drives miss receivers the old fast paths took without a call (wheels, the car body's grid) and the
+  school's water meshes. An unknown vtable panics. The 0x80 family's ten bindings and the 0x114's three are deleted
+  (their sites name the slots explicitly, so those targets are unreachable by address). Next: the other leaf slots,
+  then the contact response slots.
 - Typed allocations go through the stand-in allocator (`runner/heap.rs`: placement and log).
 
 ### Typed storage

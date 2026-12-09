@@ -19,15 +19,13 @@ use crate::entities::{ENTITY_VF118, NODE_OF, SAMPLE_INDEXED};
 pub(crate) use bodies::reset_state_at;
 pub(crate) use bodies::{
     body_box_direct, body_vf_cc_direct, box_cells_direct, cell_word, held_cell_link, on_cell_links,
-    register_cell_direct, BodyCallees, VfCcCorners, BODY_VF110, BODY_VF11C,
+    register_cell_direct, BodyCallees, VfCcCorners, BODY_VF11C,
 };
 use bodies::{
-    body_grid, body_grid_active, body_has_grid, body_link_unlink, body_vf11c, body_vf40, body_vf_cc, lookup_twin,
-    move_to_cell, notify_filtered, state_unka44,
+    body_link_unlink, body_vf11c, body_vf40, body_vf_cc, lookup_twin, move_to_cell, notify_filtered,
+    state_unka44,
 };
-use brake_wall::{
-    brake_wall_emit, brake_wall_is_active, brake_wall_vf_e8, brake_wall_vf_f0, raycast_entry, wall_vf_cc,
-};
+use brake_wall::{brake_wall_emit, brake_wall_vf_e8, brake_wall_vf_f0, raycast_entry, wall_vf_cc};
 use contacts::{body_vf_d0, body_vf_dc};
 pub(crate) use contacts::{body_vf_d8, body_vf_e8, body_vf_f4};
 use edge::edge_edge;
@@ -53,7 +51,7 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("collision", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 63] = [
+pub static BINDINGS: [Binding; 58] = [
     bind(0x4f3950, "E36Collect", collect),
     bind(0x4faeb0, "CBodyLink::MoveToCell (ours)", move_to_cell),
     bind(0x4f6550, "E38RaySeeds", ray_seeds),
@@ -69,7 +67,6 @@ pub static BINDINGS: [Binding; 63] = [
     bind(0x4fad90, "E38SegmentSweep", segment_sweep),
     bind(0x4e03b0, "CCellGrid::LookupTwin", lookup_twin),
     bind(0x4e1120, "CBody::Vf40", body_vf40),
-    bind(0x4e11f0, "CBody::Vf118", body_grid),
     bind(0x4e1230, "CBody::VfCC", body_vf_cc),
     bind(0x4e3070, "CBody::VfD8", body_vf_d8),
     bind(0x4e2f50, "CBody::VfE8", body_vf_e8),
@@ -93,10 +90,6 @@ pub static BINDINGS: [Binding; 63] = [
     bind(0x4e33e0, "CBody::CState::Unk44", state_unka44),
     bind(0x4e0080, "CBodyLink::NotifyFiltered", notify_filtered),
     bind(0x4e0ae0, "E33Vec4::MinMaxA", min_max_a),
-    bind(0x4e11b0, "CBody::Vf10C", body_has_grid),
-    bind(0x4e11e0, "CBody::Vf114", body_has_grid),
-    bind(BODY_VF110, "CBody::Vf110", body_grid_active),
-    bind(0x4e3860, "CBrakeWall::Vf110", brake_wall_is_active),
     bind(0x4fc500, "E38_004FC500", min_contact_time),
     bind(0x4f6610, "E37GridOps::M6610", grid_ops_m6610),
     bind(E37_EDGE_EDGE, "E37GridOps::EdgeEdge", edge_edge),

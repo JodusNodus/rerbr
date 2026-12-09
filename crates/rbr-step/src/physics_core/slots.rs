@@ -27,11 +27,6 @@ pub(crate) fn dispatch_vf5c(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> 
     Ok(Return::void(ctx.host.call(slot, r.ecx, &[]).eax, 0))
 }
 
-/// thiscall `()`: `CSolid::E43Vf80`, the word at `+0x1dc` (on the solids' store).
-pub(super) fn vf80(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(on_solids(ctx, |s| layout::takes_part_word(s, r.ecx)), 0))
-}
-
 /// thiscall `()`: `CSolid::E43Vf8C` (slot 35, `S8C`), the word at `+0x1ec` (on the solids' store).
 pub(super) fn vf8c(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(on_solids(ctx, |s| layout::end_step_word(s, r.ecx)), 0))
@@ -91,12 +86,16 @@ pub(super) fn reg_wall(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let object = r.stack[0];
     let host = ctx.host;
     let eax = layout::register_entity(&mut ctx.mem, r.ecx, object, |mem, slot| {
-        // Slot 0x80 ("takes part") goes to the kind dispatch; slots 0x8c and 0x88 stay by address.
-        if slot == 0x80 {
-            return crate::entities::dispatch::takes_part(host, mem, object) != 0;
+        // Slot 0x80 goes to the kind dispatch; 0x8c and 0x88 stay by address; anything else panics so the
+        // grid slots (0x10c, 0x110, 0x118) can never be reached by address here.
+        match slot {
+            0x80 => crate::entities::dispatch::takes_part(host, mem, object) != 0,
+            0x8c | 0x88 => {
+                let target = mem.u32(mem.u32(object) + slot);
+                host.call_at(r.esp - 0xc, target, object, &[]).eax != 0
+            }
+            _ => panic!("RegWall on unexpected slot {slot:#x} for object {object:#x}"),
         }
-        let target = mem.u32(mem.u32(object) + slot);
-        host.call_at(r.esp - 0xc, target, object, &[]).eax != 0
     });
     Ok(Return::void(eax, 4))
 }

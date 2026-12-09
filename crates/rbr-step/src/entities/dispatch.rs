@@ -54,3 +54,14 @@ pub fn entity_grid(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
         Kind::World(_) => zero_hook(),
     }
 }
+
+/// Slot 0x114, whether the entity passes the contact check: a body's grid (`CBody::Vf114`); always for the
+/// ground (`CGround::Vf114`); never for a wall, a dummy object or a mesh (`CEntity::Vf114`).
+pub fn contact_check(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
+    host.ran_direct();
+    match kind_of(mem, entity) {
+        Kind::Body(_) => collision::body_has_grid(mem, entity) as u32,
+        Kind::World(World::Ground) => rbr_physics::entities::ground::present() as u32,
+        Kind::World(World::Wall) | Kind::World(World::Dummy) | Kind::World(World::Mesh) => zero_hook(),
+    }
+}
