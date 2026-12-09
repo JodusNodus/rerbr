@@ -323,11 +323,8 @@ pub fn box_corners(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, lo: u32, 
 /// Slot 0x120, the entity's box: the jump to the entity's slot 0x11c (`CEntity::Vf120`). A brake wall holds
 /// its own function the step has no port of.
 pub fn entity_box(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, lo: u32, hi: u32) -> u32 {
-    let entry = crate::enter(host, sp);
     match kind_of(mem, this) {
-        Kind::Body(_) | Kind::World(World::Ground) | Kind::World(World::Dummy) | Kind::World(World::Mesh) => {
-            box_corners(host, mem, this, entry, lo, hi)
-        }
-        kind => panic!("slot 0x120 (entity box) on {kind:?} at {this:#x}"),
+        Kind::World(World::Wall) => panic!("slot 0x120 (entity box) on a brake wall at {this:#x}"),
+        _ => box_corners(host, mem, this, sp, lo, hi),
     }
 }

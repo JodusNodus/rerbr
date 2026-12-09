@@ -56,7 +56,6 @@ impl CollectHost for CollectCalls<'_> {
 
     fn transform_receiver(&mut self, owner: u32) -> u32 {
         // Slot 0x30 is trivial on every class; the original leaves the transform's arguments for the transform.
-        let _ = self.frame.transform_sp;
         crate::entities::dispatch::frame_of(self.host, &self.mem, owner)
     }
 

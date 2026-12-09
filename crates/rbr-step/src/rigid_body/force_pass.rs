@@ -141,13 +141,6 @@ pub(super) fn vcall_at(mem: &Mem, host: &dyn Host, sp: u32, this: u32, slot: u32
     host.call_at(sp, mem.u32(mem.u32(this) + slot), this, args)
 }
 
-/// Slot 12 (`S30`) of `this`: the identity getter on every class, which returns `this`. The call's words and
-/// `args` (its next call's, which take them again) are never read after it, so the dispatch takes none.
-pub(super) fn s30_at(mem: &Mem, host: &dyn Host, sp: u32, this: u32, args: &[u32]) -> u32 {
-    let _ = (sp, args);
-    crate::entities::dispatch::frame_of(host, mem, this)
-}
-
 /// Which transform the body's `transform` call is. `BigB`'s go through the walker with the body as the matrix, into a
 /// temporary. The force pass's own (after `BigB`) go through the body with the walker as the matrix, straight into the
 /// linear (`+0x380`, the first) and the angular acceleration (`+0x320`, the second).
@@ -214,7 +207,7 @@ impl BodyCalls for Calls<'_> {
             Transforms::List => {
                 let src = self.put(SRC, v);
                 let out = self.temp + DST;
-                let body = s30_at(&self.mem, self.host, 0, self.body, &[out]);
+                let body = crate::entities::dispatch::frame_of(self.host, &self.mem, self.body);
                 crate::entities::op(self.host, 0, walker, Op::Mb560 { a: src, b: body, c: out });
                 out
             }
@@ -223,8 +216,7 @@ impl BodyCalls for Calls<'_> {
                 self.transforms = Transforms::Force(k + 1);
                 let src = self.frame + 0x30 + 0x10 * k;
                 v.store(&mut self.mem, src);
-                let args = [src, walker, out];
-                let body = s30_at(&self.mem, self.host, self.frame - 0x10, self.body, &args);
+                let body = crate::entities::dispatch::frame_of(self.host, &self.mem, self.body);
                 crate::entities::op(self.host, self.frame - 0x10, body, Op::Mb560 { a: src, b: walker, c: out });
                 return with_solids(self.host, &mut self.mem, |s| s.row(out));
             }

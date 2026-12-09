@@ -500,16 +500,14 @@ impl CollisionRunHost for Passes<'_> {
 impl CollideHost for Passes<'_> {
     fn chan_enter(&mut self, sp: u32, chan: u32, sample: u32, name: u32) {
         // `E46ProfChan::Enter`'s port, counted as its run.
-        let esp = crate::enter(self.host, sp);
-        let _ = esp;
+        crate::enter(self.host, sp);
         let mut timer = super::step_forward::Timer { host: self.host, mem: self.mem.clone() };
         layout::prof_chan_enter(&mut timer, &mut self.mem, chan, sample, name, 0);
     }
 
     fn prof_exit(&mut self, sp: u32, chan: u32) {
         // `ProfExit`'s port, counted as its run. The call's return slot stays, as the call left it.
-        let esp = crate::enter(self.host, sp);
-        let _ = esp;
+        crate::enter(self.host, sp);
         let mut timer = super::step_forward::Timer { host: self.host, mem: self.mem.clone() };
         layout::prof_exit(&mut timer, &mut self.mem, chan, sp - 8);
     }

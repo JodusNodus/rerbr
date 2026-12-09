@@ -261,7 +261,6 @@ impl GridContactHost for VfD0Calls<'_> {
 impl PairContactHost for VfD0Calls<'_> {
     fn second_transform(&mut self, entity: u32) -> u32 {
         // Pair walk only (`pair_contacts`): its `call_sp(1)` places the call, but the slot is trivial.
-        let _ = layout::pair_walk_frame(self.esp).call_sp(1);
         crate::entities::dispatch::second_frame_of(self.host, &self.mem, entity)
     }
 

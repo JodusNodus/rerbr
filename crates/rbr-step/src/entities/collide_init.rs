@@ -18,8 +18,6 @@ struct CollideCalls<'a> {
     s: u32,
 }
 
-impl CollideCalls<'_> {}
-
 impl CollideHost for CollideCalls<'_> {
     fn init_block(&mut self) {
         // The frame's query words at `+0x90` (the port's `WORDS`).
@@ -45,7 +43,6 @@ impl CollideHost for CollideCalls<'_> {
 
     fn transform(&mut self, body: u32) -> u32 {
         // Slot 0x30 is trivial on every class; the call's words are never read after it.
-        let _ = self.s;
         crate::entities::dispatch::frame_of(self.host, &self.mem, body)
     }
 

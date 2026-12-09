@@ -9,7 +9,6 @@ use rbr_physics::rigid_body::layout::{self, Vec4};
 use rbr_physics::rigid_body::store::RigidStore;
 use rbr_physics::rigid_body::vote::ContactVoteHost;
 
-use super::force_pass::s30_at;
 use super::slots::{flush_gate, Flush};
 use super::{held_solids, on_solids, unavailable, with_solids, SAMPLE, SLOT_SAMPLE_HOOK, WALKER};
 use crate::entities::Op;
@@ -92,7 +91,7 @@ impl BodyCalls for ContactCalls<'_> {
     fn transform(&mut self, src: Vec4) -> Vec4 {
         let at = self.frame + 0x60;
         src.store(&mut self.mem, at);
-        let body = s30_at(&self.mem, self.host, self.frame - 8, self.this, &[self.a]);
+        let body = crate::entities::dispatch::frame_of(self.host, &self.mem, self.this);
         let walker = self.mem.u32(WALKER);
         crate::entities::op(self.host, self.frame - 0x10, walker, Op::Mb560 { a: at, b: body, c: self.a });
         Vec4::load(&self.mem, self.a)
