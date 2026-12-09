@@ -55,7 +55,7 @@ pub fn car_dirs(entries: &[Entry]) -> Vec<Vec<String>> {
 }
 
 /// What of the car folder `dir` the conversion reads, as (path in the source, path below the unpacked folder): the
-/// data, the model (`rbr_ac_cars::model::kn5_path`'s choice), the first skin, `ui/ui_car.json` and the sound banks.
+/// data, the model (`rbr_ac_cars::model::kn5_path`'s choice), the first skin, `ui/ui_car.json` and the sound bank with its `GUIDs.txt` (the event names).
 /// The folders `data`, `skins`, `ui` and `sfx` are spelled in lower case, as the converter looks for them.
 fn needed(entries: &[Entry], dir: &[String]) -> Vec<(Vec<String>, Vec<String>)> {
     let below: Vec<(&Entry, Vec<String>)> =
@@ -83,7 +83,9 @@ fn needed(entries: &[Entry], dir: &[String]) -> Vec<(Vec<String>, Vec<String>)> 
             Some("data.acd") => rel.len() == 1,
             Some("skins") => rel.len() >= 3 && skin == Some(&rel[1]),
             Some("ui") => l == ["ui", "ui_car.json"],
-            Some("sfx") => rel.len() == 2 && l[1].ends_with(".bank") && !l[1].ends_with(".strings.bank"),
+            Some("sfx") => {
+                rel.len() == 2 && (l[1] == "guids.txt" || l[1].ends_with(".bank") && !l[1].ends_with(".strings.bank"))
+            }
             _ => rel.len() == 1 && kn5.as_ref() == Some(&rel[0]),
         };
         if keep {
@@ -233,7 +235,18 @@ mod tests {
         files[0].size = 5;
         files[1].size = 9;
         let got: Vec<String> = needed(&files, &["x".to_owned()]).iter().map(|(_, to)| to.join("/")).collect();
-        assert_eq!(got, ["X.kn5", "data.acd", "data/car.ini", "ui/ui_car.json", "skins/blue/body.dds", "sfx/x.bank"]);
+        assert_eq!(
+            got,
+            [
+                "X.kn5",
+                "data.acd",
+                "data/car.ini",
+                "ui/ui_car.json",
+                "skins/blue/body.dds",
+                "sfx/x.bank",
+                "sfx/GUIDs.txt"
+            ]
+        );
     }
 
     fn zipped(files: &[(&str, &[u8])], archive: &Path) {
@@ -347,6 +360,9 @@ mod tests {
         let listed = car_packs::list(&cars);
         assert!(listed.iter().any(|c| is_import(&c.pack)), "{listed:?}");
         let again = run(false);
+        // The bank and its names came through the unpack: the added car plays its own sound.
+        assert!(cars.join("AudioFMOD/AC_R2_ford_fiesta_2020.bank").is_file());
+        assert!(cars.join("AudioFMOD/AC_R2_ford_fiesta_2020.strings.bank").is_file());
         assert_eq!(again[0].result, Err("already added".into()), "{again:?}");
         let hidden: Vec<_> = fs::read_dir(&cars)
             .unwrap()

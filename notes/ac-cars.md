@@ -242,5 +242,11 @@ One command makes an AC car a car of its own in the launcher's added cars (`<pla
   (pack folder suffix ` (Assetto Corsa)`); Get more cars links AC Rally Central's cars page (a link, no download). Removal
   drops the pack and the section; `Cars/AC_<folder>/` stays. Checked with `AC_ROOT=… RBR_RSF=… cargo test -p rbr-launcher
   a_real_car -- --nocapture` (R2 zipped, added in about 60 s, cancel clean, re-add refused).
+- Sound: the car's `sfx/<folder>.bank` (any case) is copied to `AudioFMOD/AC_<folder>.bank` with its `GUIDs.txt` as
+  `AC_<folder>.strings.bank` beside it, and the section's `bank = AC_<folder>` replaces the template's. Only when
+  `Bank::playable` (an engine event with recordings, every recording in PCM or a Vorbis setup the player has); else the
+  template's bank stays and a note says why. The launcher's removal drops both files with the section. How the player
+  reads AC banks: `notes/sound.md` "Assetto Corsa banks". The R2 and the Yaris WRC play; 206 of the 252 AC cars with
+  a bank do (`rbr-formats` test `every_ac_bank_reads`).
 - Skins: the first (or `--skin`) only; the launcher's Skin box lists the model's own `skins/`, which `model::convert` does not write.
 
