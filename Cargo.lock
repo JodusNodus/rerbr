@@ -2527,6 +2527,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rbr-ngp-car"
+version = "0.1.0"
+dependencies = [
+ "rbr-car-spec",
+]
+
+[[package]]
 name = "rbr-physics"
 version = "0.1.0"
 dependencies = [
