@@ -8,6 +8,7 @@ use rbr_physics::math::vec::{Vec3, Vec4};
 use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::detect::EdgeHit;
 use rbr_physics::physics_core::layout::detect_calls::{sweep_edge_pairs, EdgeHost};
+use rbr_physics::physics_core::layout::KernelArgs;
 use rbr_physics::spring_damper::{StepInput, StepOutput};
 use rbr_physics::tyre::layout::{self as tyre_layout, entries, StepArgs, StepOut, TyreView};
 use rbr_physics::tyre::tyres::TyreId;
@@ -16,9 +17,7 @@ use rbr_physics::wheel::layout::{
     BLEND_OPS, HUB_POSITION, LAST_TAG_1, LAST_TAG_2, LAST_WEIGHT, NEG_KNUCKLE_Z, TYRE_SCRATCH, WHEEL_INDEX, WORLD_AXLE,
 };
 
-use super::{
-    call_wheel, on_wheel_store, on_wheels, set_dirty_held, Init, Libm, Walk, SCRATCH_BELOW_ESP,
-};
+use super::{call_wheel, on_wheel_store, on_wheels, set_dirty_held, Init, Libm, Walk, SCRATCH_BELOW_ESP};
 use crate::car_body::on_held_car;
 use crate::collision::{RAY_CLEAR, RAY_SEEDS};
 use crate::entities::{Op, BODY_COMPOSE};
@@ -175,7 +174,8 @@ impl layout::GroundCalls for Ground<'_> {
     }
 
     fn collect_entities(&mut self, _world: u32, a: u32, b: u32, out: u32) {
-        crate::physics_core::kernel_collect_in(self.host, &mut self.mem, self.sp, a, b, 8, 0, out);
+        let args = KernelArgs { center: a, half_size: b, mask: 8, excluded: 0, out };
+        crate::physics_core::kernel_collect_in(self.host, &mut self.mem, self.sp, args);
     }
 
     fn mesh_ray_query(&mut self, object: u32, b: u32, c: u32, d: u32) -> u32 {
@@ -340,8 +340,7 @@ impl layout::StepCalls for Step<'_> {
         // The probe's frame below this call's words, as the binding's entry computes it.
         let frame = ((f - 0xC - 4) & !0xF) - layout::PROBE_PROLOGUE;
         let tuning = super::probe_tuning_mem(&self.mem);
-        let mut calls =
-            Ground { mem: self.mem.clone(), host: self.host, sp: frame - 0x20, tuning: tuning.wheel };
+        let mut calls = Ground { mem: self.mem.clone(), host: self.host, sp: frame - 0x20, tuning: tuning.wheel };
         let (mem, host) = (&mut self.mem, self.host);
         let hit = on_wheel_store(host, mem, |m| layout::ground_probe(m, &mut calls, this, frame, out, normal, tuning));
         layout::GroundProbeOut { hit, point: Vec4::load(&self.mem, out), normal: Vec4::load(&self.mem, normal) }

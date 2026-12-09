@@ -586,22 +586,9 @@ pub(super) fn l1_pen_vf04(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 }
 
 /// `E46_Kernel5bd0` on `mem` without the call (a direct caller): the kernel's collect at the entry `sp`.
-pub(crate) fn kernel_collect_in(
-    host: &dyn Host,
-    mem: &mut Mem,
-    sp: u32,
-    center: u32,
-    half_size: u32,
-    mask: u32,
-    excluded: u32,
-    out: u32,
-) -> u32 {
+pub(crate) fn kernel_collect_in(host: &dyn Host, mem: &mut Mem, sp: u32, args: layout::KernelArgs) -> u32 {
     host.ran_direct();
-    let args = layout::KernelArgs { center, half_size, mask, excluded, out };
-    let mut calls = Detector {
-        vf_cc: Some(None),
-        ..Detector::new_at(host, mem.clone(), sp, layout::KERNEL_LOCALS)
-    };
+    let mut calls = Detector { vf_cc: Some(None), ..Detector::new_at(host, mem.clone(), sp, layout::KERNEL_LOCALS) };
     layout::kernel_collect(mem, &mut calls, args) as u32
 }
 
