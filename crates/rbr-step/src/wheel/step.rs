@@ -1,7 +1,7 @@
 //! The wheel's step (`E51Wheel::M3DD30`) and the calls around it: the pose refresh, the ground probe, `CWheel::Vf28`'s
 //! finish and the strut update.
 
-use rbr_physics::car_body::transform::{self as car_transform, FrameCompose};
+use rbr_physics::car_body::transform::{self as car_transform, FrameCompose, FrameWalk};
 use rbr_physics::car_body::{accessors::signed_force, layout as car_layout, store::CarStore};
 use rbr_physics::engine_driveline::layout::{self as drive_layout, DriveView};
 use rbr_physics::math::vec::{Vec3, Vec4};
@@ -240,6 +240,30 @@ impl FrameCompose for Compose<'_> {
     }
 }
 
+/// The car's vector walk for the wheel's to-world: `MB560` on the entity through the host, staged as `car_body`'s
+/// walk stages it (three lanes at `scratch`, the walk's output at `scratch + 0x10`, of which three lanes are read).
+/// The walk's hooks compute lanes 0-2 from lanes 0-2, so the staged fourth lane only reaches the out's fourth lane,
+/// which no reader reads (the binding leaves it as the frame had it too).
+struct WalkVec<'a> {
+    host: &'a dyn Host,
+    mem: Mem,
+    scratch: u32,
+}
+
+impl FrameWalk for WalkVec<'_> {
+    fn walk_vector(&mut self, entity: u32, a: Vec3, b: u32) -> Vec3 {
+        self.mem.set_f32(self.scratch, a.x);
+        self.mem.set_f32(self.scratch + 4, a.y);
+        self.mem.set_f32(self.scratch + 8, a.z);
+        crate::entities::op(self.host, 0, entity, Op::Mb560 { a: self.scratch, b, c: self.scratch + 0x10 });
+        Vec3 {
+            x: self.mem.f32(self.scratch + 0x10),
+            y: self.mem.f32(self.scratch + 0x14),
+            z: self.mem.f32(self.scratch + 0x18),
+        }
+    }
+}
+
 impl layout::StepCalls for Step<'_> {
     fn strut_name(&mut self, strut: u32) -> u32 {
         assert!(goes_direct(self.host, crate::spring_damper::holds_strut(self.host, strut)), "{HELD}");
@@ -302,10 +326,22 @@ impl layout::StepCalls for Step<'_> {
     }
 
     fn to_world(&mut self, car: u32, this: u32) -> Vec4 {
+        self.host.ran_direct();
         let f = self.scratch;
         let (a, b) = (this + NEG_KNUCKLE_Z, f + 0x1C0);
-        self.on(f - 0xC, 0x4E68E0, car, &[a, b]);
-        Vec4::load(&self.mem, b)
+        // The knuckle's three lanes on the held solid, as the binding reads them.
+        let v = Vec3 {
+            x: crate::rigid_body::solid_f32(self.host, &self.mem, a),
+            y: crate::rigid_body::solid_f32(self.host, &self.mem, a + 4),
+            z: crate::rigid_body::solid_f32(self.host, &self.mem, a + 8),
+        };
+        let mut walk = WalkVec { host: self.host, mem: self.mem.clone(), scratch: f + 0x210 };
+        let w = car_transform::to_world(&mut walk, &self.mem, car, v);
+        // Three lanes written, the fourth untouched, as the binding leaves it.
+        self.mem.set_f32(b, w.x);
+        self.mem.set_f32(b + 4, w.y);
+        self.mem.set_f32(b + 8, w.z);
+        Vec4 { x: w.x, y: w.y, z: w.z, w: self.mem.f32(b + 12) }
     }
 
     // The car's members, on the held car and drive.
