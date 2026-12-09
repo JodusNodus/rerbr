@@ -32,9 +32,9 @@ pub(crate) use members::init_sub_block;
 use members::{
     add_adc, body_to_world_pair, body_vf40x, body_vf80x, car_vf40x, car_vf_d8x, clear480, collide6000, emit_init,
     forward_speed, fwd18e20, fwd43c0, fwd6db0, fwd6dd0, get_a48, light_attach, reset_scratch_and_dispatch, set_a1c,
-    set_brake_light, set_neutral_light, sort_key, state_vf44x, subtract_points, to_quat, vf128x, vf24x,
+    set_brake_light, set_neutral_light, state_vf44x, subtract_points, to_quat, vf128x, vf24x,
 };
-use seed::{append_a980, replay_is_state2, update_a720, update_seed, EMIT_CAR_INIT};
+use seed::{append_a980, update_a720, update_seed, EMIT_CAR_INIT};
 use step::{apply_forces, emit, respawn_car, run_countdown, s184, step_car, step_controls};
 
 /// `CCar::UpdateSeed` (0x4e91f0), the car's control input: thiscall `(payload)`.
@@ -157,7 +157,7 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("car_body", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 90] = [
+pub static BINDINGS: [Binding; 88] = [
     bind(0x4e58f0, "CCar::Clear480", clear480),
     bind(0x4e6000, "CCar::Collide6000", collide6000),
     bind(0x4e6dd0, "CCar::Vf98x", run_countdown),
@@ -170,7 +170,6 @@ pub static BINDINGS: [Binding; 90] = [
     bind(0x4e6600, "CCar::Fwd6DB0", fwd6db0),
     bind(0x4e6610, "CCar::Fwd6DD0", fwd6dd0),
     bind(0x4e6620, "CCar::Fwd43C0", fwd43c0),
-    bind(0x4e67f0, "CCar::Get30", sort_key),
     bind(0x4e6770, "CCar::Get15F8", forward_speed),
     bind(0x4e6650, "CCar::Fwd18E20", fwd18e20),
     bind(0x4e7fb0, "CCar::Vf40x", car_vf40x),
@@ -207,7 +206,6 @@ pub static BINDINGS: [Binding; 90] = [
     bind(0x4e8770, "CSigRetireCar emit", emit::<0x738708>),
     bind(0x4e89b0, "CSigOutsideAssistance emit", emit::<0x738860>),
     bind(0x4e8a70, "CSigCarProblem emit", emit::<0x7388e0>),
-    bind(0x499900, "E19IsState2", replay_is_state2),
     bind(0x4ec140, "CCarDamageHandler::ImpactScale", damage_impact_scale),
     bind(0x4f12a0, "E36DamageOps::Slot1", damage_slot1),
     bind(0x4ef5f0, "E36DamageOps::RingStore", ring_store),

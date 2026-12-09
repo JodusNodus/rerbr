@@ -1,7 +1,7 @@
 //! Bindings of the physics core (`rbr_physics::physics_core`, exe 0x5224f0-0x5293d0 mostly): the passenger's step,
 //! `CPhysics::StepForward` and its passes, the detectors, the mounted body and the small forwarding slots.
 
-use crate::entities::{empty_hook_run, EMPTY_HOOK, STATE_EMIT};
+use crate::entities::{EMPTY_HOOK, STATE_EMIT};
 use crate::Binding;
 use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::layout::typed::Slot;
@@ -62,11 +62,10 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("physics_core", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 37] = [
+pub static BINDINGS: [Binding; 36] = [
     bind(SPRING, "E45PSmalls::M29E0", spring_run),
     bind(PULL, "E45PSmalls::M2BC0", pull_run),
     bind(PASSENGER_STEP, "CPassenger::Step", step_run),
-    bind(0x5224f0, "E45_P24F0", empty_hook_run),
     bind(0x528690, "ProfExit", prof_exit),
     bind(0x529240, "CSolid::E43Vf5C", dispatch_vf5c),
     bind(0x5293d0, "CSolid::E43Vf80", vf80),

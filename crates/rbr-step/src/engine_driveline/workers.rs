@@ -2,7 +2,7 @@
 
 use rbr_physics::engine_driveline::drive_step::DriveStepHost;
 use rbr_physics::engine_driveline::drive_worker::{FreeWheelHost, GearHost, MatInverseHost, MatVecHost};
-use rbr_physics::engine_driveline::{drive_leaf, drive_worker, layout, mat4};
+use rbr_physics::engine_driveline::{drive_worker, layout, mat4};
 use rbr_physics::mem::Mem;
 
 use super::{f, on_drive, EMIT_GEAR_CHANGE, FWD18E20, GEAR_CHANGE_SLOT, SIGNALS};
@@ -40,12 +40,6 @@ pub(crate) fn step_drive_direct(host: &dyn Host, mem: &mut Mem, drive: u32, dt: 
     let scale = mem.f32(at(0x1017_1aa4).expect("hooked only with NGP"));
     host.ran_direct();
     crate::engine_driveline::on_drive_in(host, mem, drive, |d| layout::step_drive(&mut calls, d, dt, scale));
-}
-
-pub(super) fn set_lane_scale(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let x = layout::LaneScale::load(&ctx.mem, r.stack[0]);
-    with_worker(ctx, r.ecx, |w| drive_leaf::set_lane_scale(w, x));
-    Ok(Return::void(0, 4))
 }
 
 /// The wheel worker's external calls, run by the host on the image. The port's values are written where the
@@ -234,12 +228,6 @@ impl DriveStepHost for Step1Calls<'_> {
         let target = crate::ngp::at(0x10048d50).expect("NGP drive step");
         self.host.call(target, self.this, &[dt.to_bits()]);
     }
-}
-
-/// thiscall `(dt)`: `CDrive::Step1E0`, the drive's step, with the car forwarder (and NGP's rewrites) run by the host.
-pub(super) fn step1e0(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    step_drive_direct(ctx.host, &mut ctx.mem, r.ecx, f(r.stack[0]), r.esp - 0x10);
-    Ok(Return::void(0, 4))
 }
 
 // CDriveLine.

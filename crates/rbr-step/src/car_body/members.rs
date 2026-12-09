@@ -210,10 +210,7 @@ pub(super) fn set_neutral_light(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decli
     Ok(Return::void(eax, 4))
 }
 
-/// thiscall: `CCar::Get30` returns the word at `this + 0x30`.
-pub(super) fn sort_key(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(ctx.mem.sort_key(r.ecx), 0))
-}
+/// `CCar::Get30` (0x4e67f0) is gone: the car's word at `+0x30` goes through `mem.sort_key` directly.
 
 /// thiscall: `CCar::Get15F8` returns the float at `this + 0x15f8` in st0.
 pub(super) fn forward_speed(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {

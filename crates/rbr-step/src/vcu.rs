@@ -26,10 +26,8 @@ pub const REV_LIMIT_CUT: u32 = 0x536ee0;
 pub const CHECK_SLIP: u32 = 0x537110;
 pub const GEARBOX_UPDATE: u32 = 0x537160;
 pub const LAUNCH_CLUTCH: u32 = 0x5375b0;
-pub const STEP: u32 = 0x537f50;
 pub const STEP_BASIC: u32 = 0x5380a0;
 pub const FLAG_DISPATCH: u32 = 0x537a80;
-pub const READ_PACKET: u32 = 0x537f20;
 
 pub const QUERY_SLIP: u32 = 0x536fe0; // E50_QuerySlip (fastcall on the scratch)
 
@@ -37,7 +35,7 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("vcu", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 16] = [
+pub static BINDINGS: [Binding; 13] = [
     bind(TABLE_BLEND, "E49Proxy::VcuTableBlend", table_blend),
     bind(M6840, "CDrive::M6840", set_commanded_gear),
     bind(LOOKUP_PAIR_TABLE, "NPhysics::LookupPairTable", lookup_pair_table),
@@ -47,19 +45,13 @@ pub static BINDINGS: [Binding; 16] = [
     bind(CHECK_SLIP, "CScratchSim::CheckSlip", check_slip),
     bind(GEARBOX_UPDATE, "CScratchSim::GearboxUpdate", gearbox_update),
     bind(LAUNCH_CLUTCH, "CScratchSim::LaunchClutch", launch_clutch),
-    bind(STEP, "CScratchSim::Step", step_full),
     bind(STEP_BASIC, "CScratchSim::StepBasic", step_basic),
-    bind(0x536f70, "CScratchSim::NopA", nop_a),
     bind(FLAG_DISPATCH, "CScratchSim::FlagDispatch", flag_dispatch),
-    bind(READ_PACKET, "CScratchSim::ReadPacket", read_packet),
     bind(QUERY_SLIP, "CVehicleControlUnit::E50_QuerySlip", query_slip),
     bind(0x537c90, "CScratchSim::CopyDef", copy_def),
 ];
 
-/// `CScratchSim::NopA(dt)` (0x536f70, thiscall, `ret 4`): does nothing; eax is the caller's.
-fn nop_a(_ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(r.eax, 4))
-}
+/// `CScratchSim::NopA` (0x536f70) is gone: it does nothing, and its last callers count a no-op instead.
 
 /// The VCU's callees on the typed state the step holds: the held drive's, engine's and car's run here, on their
 /// typed state with the values as arguments, each counted as a run ([`Host::ran_direct`]). They read nothing of the
@@ -316,13 +308,7 @@ pub(crate) fn read_packet_direct(
     u32::from(on)
 }
 
-/// thiscall `(packet)`, `ret 4`: copies the packet into the scratch, then tail-jumps to FlagDispatch with the stack
-/// as it entered (the asm stores the packet pointer back into its own argument slot, the same word).
-fn read_packet(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let packet = layout::packet(&ctx.mem, r.stack[0]);
-    let on = read_packet_direct(ctx.host, &mut ctx.mem, r.ecx, packet);
-    Ok(Return::void(on, 4))
-}
+/// `CScratchSim::ReadPacket` (0x537f20) is gone (its last caller runs `read_packet_direct` above).
 
 /// FlagDispatch on `packet`. Its slip query runs on the held unit with the getters here ([`HELD`]).
 fn apply_packet(ctx: &mut Ctx, r: &Regs, packet: rbr_physics::vcu::layout::Packet) -> Result<Return, Decline> {
@@ -342,10 +328,7 @@ fn set_commanded_gear(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(0, 4))
 }
 
-fn step_full(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    step_direct(ctx.host, &mut ctx.mem, r.ecx, f(r.stack[0]));
-    Ok(Return::void(layout::state_of(&ctx.mem, r.ecx), 4))
-}
+/// `CScratchSim::Step` (0x537f50) is gone (its last caller runs `step_direct` directly).
 
 fn step_basic(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     run_step(ctx, r, false)
