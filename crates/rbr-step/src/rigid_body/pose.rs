@@ -9,7 +9,7 @@ use rbr_physics::rigid_body::store::RigidStore;
 
 use super::{with_solids, CELL_GRID, COPY16_WALK, DRIVE, SCRATCH_BELOW_ESP, WALKER};
 use crate::entities::Op;
-use crate::{Ctx, Decline, Host, Regs, Return};
+use crate::Host;
 
 /// The entity walk's callee entry, below the binding's entry stack pointer `esp`. `CSolid::E43Vf6C` (0x52cc30) makes its
 /// frame `push ebp; mov ebp, esp; and esp, -0x10; sub esp, 0x44`, pushes `ebx`, `esi`, `edi` (0x50 below the aligned
@@ -95,7 +95,7 @@ impl IntegrateHost for Pose<'_> {
         let this = self.this;
         with_solids(self.host, &mut self.mem, |s| s.store_body(this, body));
         let slot37 = self.mem.u32(self.mem.u32(this) + 4 * 37);
-        self.host.call(slot37, this, &[]);
+        crate::wheel::call_wheel(self.host, this, 0, slot37, this, &[]);
         Ok(with_solids(self.host, &mut self.mem, |s| s.body(this)))
     }
 
@@ -104,13 +104,6 @@ impl IntegrateHost for Pose<'_> {
         self.host.ran_direct();
         Ok(())
     }
-}
-
-/// thiscall `(dt)`: the integrator pass (`CSolid::E43Vf6C`). The calls outside the body go through the original; the body
-/// is stored after the pass.
-pub(super) fn e43vf6c(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    e43vf6c_body(ctx.host, &mut ctx.mem, r.esp, r.ecx, f32::from_bits(r.stack[0]));
-    Ok(Return::void(0, 4))
 }
 
 /// `CSolid::E43Vf6C` (0x52cc30) on `this` with `dt` entered at `sp`.

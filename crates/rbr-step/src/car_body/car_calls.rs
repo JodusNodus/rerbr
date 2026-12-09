@@ -44,7 +44,7 @@ impl Car<'_> {
     /// Calls the vtable slot `offset` of `obj` (a thiscall with `args`).
     pub(super) fn slot(&self, obj: u32, offset: u32, args: &[u32]) -> Called {
         let target = self.mem.u32(self.mem.u32(obj) + offset);
-        self.host.call(target, obj, args)
+        crate::wheel::call_wheel(self.host, obj, 0, target, obj, args)
     }
 
     /// Lanes 0 to 2 of `v` at `at` (lane 3 is not written, as the port's three lanes).

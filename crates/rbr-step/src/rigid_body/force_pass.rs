@@ -12,7 +12,7 @@ use super::contact_vote_at;
 use super::{with_solids, COLLECT_OBJECT, WALKER};
 use crate::entities::Op;
 use crate::events::Event as StepEvent;
-use crate::{aligned_frame, Ctx, Decline, Host, Regs, Return};
+use crate::{aligned_frame, Host};
 
 // The force pass, with its own contact list step (its transforms differ from `BigB`'s).
 
@@ -86,14 +86,6 @@ pub(crate) fn response_at(host: &dyn Host, mem: &mut Mem, this: u32, entry: u32,
     super::with_solids(host, mem, |s| layout::solid_response(s, this, point, output, &mut calls))
 }
 
-/// thiscall `()`: the force pass. The entity walk, its first call, runs before the body is read, since the children's
-/// passes it runs may apply forces to the body. The pass's own calls are at the original's stack (`Calls::frame`); `BigB`'s
-/// use the temporaries.
-pub(super) fn e43vf64(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    e43vf64_at(ctx.host, &mut ctx.mem, r.esp, r.ecx);
-    Ok(Return::void(0, 0))
-}
-
 /// `CSolid::E43Vf64` entered at `esp` on `this`, as the binding runs it.
 pub(crate) fn e43vf64_at(host: &dyn Host, mem: &mut Mem, esp: u32, this: u32) {
     let host_frame = crate::car_body::Frame::new(host, esp);
@@ -158,7 +150,7 @@ impl<'a> Calls<'a> {
     fn apply(&mut self, slot: u32, v: Vec4, at: u32) {
         if self.voted {
             let target = layout::vtable_target(&self.mem, self.body, slot);
-            self.host.call_at(self.frame - 8, target, self.body, &[self.frame + at]);
+            crate::wheel::call_wheel(self.host, self.body, self.frame - 8, target, self.body, &[self.frame + at]);
         } else {
             let at = self.put(APPLY, v);
             self.vcall(slot, &[at]);

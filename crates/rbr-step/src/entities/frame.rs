@@ -45,6 +45,9 @@ impl Owner for FrameOwner<'_> {
             self.host.ran_direct();
             return rbr_physics::entities::frame::entity_result(owner, a, b);
         }
+        if let Some(eax) = crate::rigid_body::dispatch(self.host, self.mem, sp, target, owner, &[a, b]) {
+            return eax;
+        }
         self.host.call_at(sp, target, owner, &[a, b]).eax
     }
 
