@@ -29,13 +29,12 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("tyre", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 9] = [
+pub static BINDINGS: [Binding; 8] = [
     bind(0x532470, "CScratch::SetStateField", set_state_field),
     bind(0x533490, "CScratch::SetState48", set_state48),
     bind(0x534e70, "CScratch::BlendTable", blend_table),
     bind(0x534f80, "CMultiSignal1<CSigTyreNoise>::Emit", signal_emit::<0x534f80>),
     bind(0x535890, "CScratch::EmitNoise", emit_noise),
-    bind(0x5358c0, "CScratch::RelaxCount", relax_count),
     bind(0x52db10, "NTweak::CBase::GetName", name_object),
     bind(0x5326c0, "TyreTail_Get14", tyre_tail14),
     bind(0x534760, "CScratch::CopyDefFrom", copy_def_from),
@@ -128,13 +127,6 @@ fn blend_table(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let out = frame(on_tyre(ctx, r.ecx, |v, t| entries::surface_friction(v, t, [i, j], [f(a), f(b)])))?;
     layout::store_surface_friction(&mut ctx.mem, o1, o2, out);
     Ok(Return::void(1, 0x18))
-}
-
-/// thiscall `(dt)`: RelaxStep, then the counter at state+0x1c.
-fn relax_count(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let ngp = thermal(ctx, r.ecx);
-    on_tyre(ctx, r.ecx, |v, t| entries::relax_and_count(v, t, f(r.stack[0]), &ngp));
-    Ok(Return::void(0, 4))
 }
 
 /// thiscall `()`: the name object (eax).

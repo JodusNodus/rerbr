@@ -402,17 +402,6 @@ impl GridOpsHost for GridOps<'_> {
     }
 }
 
-/// E37GridOps::AddEdge (0x4f65b0): thiscall on the grid with `(vec*)`, ret 4. eax is the loop's pointer after a move
-/// (`this + 0x48 + 16 n` for `n` points), else the caller's with its low byte the zero count (`mov al`).
-pub(super) fn grid_add_edge(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let moved = layout::grid_add_edge(&mut ctx.mem, r.ecx, r.stack[0]);
-    let eax = match moved {
-        0 => r.eax & !0xff,
-        n => r.ecx + 0x48 + 16 * n,
-    };
-    Ok(Return::void(eax, 4))
-}
-
 /// E37GridOps::M6610 (0x4f6610): thiscall on the grid with `(src, a, b)`, ret 0xc; eax is the grid. Declines a source
 /// with one point (the asm's bounds loop would not end) and no grid with a source.
 pub(super) fn grid_ops_m6610(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {

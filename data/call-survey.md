@@ -430,8 +430,6 @@ Deleted (the exe holds the address nowhere):
 - `CSolid::BigB` (0x52c220): no caller; the force pass runs its own
   contact list step.
 
-To delete, the exe holds the address nowhere (car side):
-
 - `CCar::Fwd6DB0/Fwd6DD0/Fwd43C0` (0x4e6600/10/20): the wheel step runs them
   direct on the held drive (`wheel/step.rs`, `on_held_car`).
 - `E43EngineSim::Sim80D0` (0x5180d0): the port resets the table entry
@@ -443,8 +441,8 @@ To delete, the exe holds the address nowhere (car side):
 - VCU `DiffLocks/FlagDispatch/GearboxUpdate/LaunchClutch/RevLimitCut/
   StepBasic/QuerySlip`: sub-steps of the old `CScratchSim::Step`; the car
   step runs the VCU port direct (`vcu.rs`, `ran_direct`).
-- `CMultiSignal1<CSigCarControl>::Emit` (0x48cd90): the game's control emit;
-  playback replaces it with a direct `UpdateSeed` call (`runner/playback.rs`).
+- `E37GridOps::AddEdge` (0x4f65b0): the car's and the hinge's edge adds run
+  the port (`car_calls.rs`, `hinge.rs`).
 
 Kept (an exe table holds the address):
 
@@ -455,6 +453,8 @@ Kept (an exe table holds the address):
 - `CSolid::NewDef` (0x52b8b0): file 0x3c7fd8.
 - `E51Wheel::M3D1C0` (0x53d1c0): file 0x34286c.
 - `E45_M46A0` (0x5246a0) has no binding any more.
+- `CMultiSignal1<CSigCarControl>::Emit` (0x48cd90): the exe holds it nowhere, but it stays with the other emits
+  until they become events (`runner/playback.rs` names its frame).
 
 ## A2. Unreached by the runs but with a static route (entered = 0)
 

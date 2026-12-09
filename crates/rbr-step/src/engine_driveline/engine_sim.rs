@@ -115,27 +115,6 @@ impl engine::EngineStepHost for Sim8E20Calls<'_> {
     }
 }
 
-/// `Sim8CF0`'s host: the emit runs as the original does.
-struct Sim8CF0Calls<'a> {
-    host: &'a dyn Host,
-    /// The exhaust signal emitter selected for this run.
-    emit: u32,
-}
-
-impl engine::SignalHost for Sim8CF0Calls<'_> {
-    fn signal(&mut self, obj: u32, arg: u32) -> u32 {
-        self.host.call(self.emit, obj, &[arg]).eax
-    }
-}
-
-/// thiscall `()`, eax: the emit's eax (`layout::signal_update`).
-pub(super) fn sim8cf0(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let host = ctx.host;
-    let emit = crate::ngp::Call::Exhaust.address();
-    let eax = on_engine(ctx, r.ecx, |e| layout::signal_update(&mut Sim8CF0Calls { host, emit }, e, r.ecx));
-    Ok(Return::void(eax, 0))
-}
-
 /// thiscall `(a, b)`, st0: one engine step (`layout::engine_step`); the walk and the sinks are host calls.
 pub(crate) fn engine_step(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let tuning = engine_tuning(ctx);
@@ -164,17 +143,6 @@ pub(crate) fn engine_running(ctx: &mut Ctx, engine: u32) -> bool {
         let options = layout::EngineOptions::load(e, objects.options);
         engine::stall_guard(state.speed, &options, stall_speed)
     })
-}
-
-/// thiscall `(i)`: the table entry `i` and its roll (`layout::intake_state_reset`). The binding declines slots past the four
-/// stall terms, as `SimD870` does.
-pub(super) fn intake_state_reset(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let i = r.stack[0];
-    if i >= 4 {
-        return Err(Decline::Unsupported("entry outside 0..4"));
-    }
-    let tuning = engine_tuning(ctx);
-    Ok(Return::void(on_engine(ctx, r.ecx, |e| layout::intake_state_reset(e, r.ecx, i, &tuning)), 4))
 }
 
 /// thiscall `(setup)`, `ret 4`: `CDrive::M8770` (0x508770), the setup into the drive's definition

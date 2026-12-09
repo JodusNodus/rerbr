@@ -13,7 +13,7 @@ use crate::collision::{BodyCallees, E37_EDGE_EDGE};
 use crate::enter;
 use crate::entities::Op;
 use crate::rigid_body::{set_solid_word, VF16_HELPER};
-use crate::{engine_driveline, Ctx, Decline, Host, Regs, Return};
+use crate::{Ctx, Decline, Host, Regs, Return};
 use rbr_physics::car_body::store::CarStore;
 
 struct Clear480Host<'a> {
@@ -138,29 +138,13 @@ pub(super) fn vf128x(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(0, 0x20))
 }
 
-/// The car's drive member and engine sim member.
-const DRIVE: u32 = 0x4b0;
+/// The car's engine sim member.
 const ENGINE_SIM: u32 = 0x690;
 pub(super) const FLOW_OBJECT: u32 = 0x0165fa90;
 
 /// `r` with the member as `this`.
 fn member(r: &Regs, offset: u32) -> Regs {
     Regs { ecx: r.ecx + offset, ..*r }
-}
-
-/// `add ecx, 0x4b0; jmp CDrive::M6DB0`.
-pub(super) fn fwd6db0(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    engine_driveline::m6db0(ctx, &member(r, DRIVE))
-}
-
-/// `add ecx, 0x4b0; jmp CDrive::M6DD0`.
-pub(super) fn fwd6dd0(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    engine_driveline::m6dd0(ctx, &member(r, DRIVE))
-}
-
-/// `add ecx, 0x4b0; jmp CDrive::SetTwo`.
-pub(super) fn fwd43c0(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    engine_driveline::set_two(ctx, &member(r, DRIVE))
 }
 
 /// `add ecx, 0x690; jmp E43EngineSim::Sim8E20`.

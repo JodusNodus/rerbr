@@ -19,32 +19,17 @@ pub const TABLE_BLEND: u32 = 0x536950;
 pub(crate) const SET_DIRTY: u32 = 0x52f450; // NTweak::CBase::SetDirty (the gear block's +0x564)
 pub const LOOKUP_PAIR_TABLE: u32 = 0x536880;
 pub const LOCK_MAX: u32 = 0x5376e0;
-pub const DIFF_LOCKS: u32 = 0x537b70;
-pub const REV_LIMIT_CUT: u32 = 0x536ee0;
 pub const CHECK_SLIP: u32 = 0x537110;
-pub const GEARBOX_UPDATE: u32 = 0x537160;
-pub const LAUNCH_CLUTCH: u32 = 0x5375b0;
-pub const STEP_BASIC: u32 = 0x5380a0;
-pub const FLAG_DISPATCH: u32 = 0x537a80;
-
-pub const QUERY_SLIP: u32 = 0x536fe0; // E50_QuerySlip (fastcall on the scratch)
 
 const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("vcu", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 12] = [
+pub static BINDINGS: [Binding; 5] = [
     bind(TABLE_BLEND, "E49Proxy::VcuTableBlend", table_blend),
     bind(LOOKUP_PAIR_TABLE, "NPhysics::LookupPairTable", lookup_pair_table),
     bind(LOCK_MAX, "CScratchSim::LockMax", lock_max),
-    bind(DIFF_LOCKS, "CScratchSim::DiffLocks", diff_locks),
-    bind(REV_LIMIT_CUT, "CScratchSim::RevLimitCut", rev_limit_cut),
     bind(CHECK_SLIP, "CScratchSim::CheckSlip", check_slip),
-    bind(GEARBOX_UPDATE, "CScratchSim::GearboxUpdate", gearbox_update),
-    bind(LAUNCH_CLUTCH, "CScratchSim::LaunchClutch", launch_clutch),
-    bind(STEP_BASIC, "CScratchSim::StepBasic", step_basic),
-    bind(FLAG_DISPATCH, "CScratchSim::FlagDispatch", flag_dispatch),
-    bind(QUERY_SLIP, "CVehicleControlUnit::E50_QuerySlip", query_slip),
     bind(0x537c90, "CScratchSim::CopyDef", copy_def),
 ];
 
@@ -218,70 +203,10 @@ fn lock_max(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::float(layout::lock_max(&ctx.mem, pedals, [t1, t2, t3], f(x)) as f64, 0x10))
 }
 
-/// thiscall `()`: the three diff locks, sent to the drive's `Set4570`.
-fn diff_locks(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let eax = with_unit(ctx.host, &mut ctx.mem, r.ecx, |vcu, calls, _| layout::diff_locks(vcu, calls));
-    Ok(Return::void(eax, 0))
-}
-
-/// fastcall `()`, `ret 0`: `E50_QuerySlip` (0x536fe0), the slip query before a downshift.
-fn query_slip(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let on = with_unit(ctx.host, &mut ctx.mem, r.ecx, |vcu, calls, _| layout::query_slip(vcu, calls));
-    Ok(Return::void(on as u32, 0))
-}
-
-/// thiscall `()`: the rev-limit cut flags, sent to the engine's `SetState4`.
-fn rev_limit_cut(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let eax = with_unit(ctx.host, &mut ctx.mem, r.ecx, |vcu, calls, tuning| {
-        layout::rev_limit_cut(vcu, calls, tuning.cut_margin)
-    });
-    Ok(Return::void(eax, 0))
-}
-
 /// thiscall `(x)`, eax: the slip gate.
 fn check_slip(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let on = on_vcu(ctx, r.ecx, |vcu| layout::check_slip(vcu, f(r.stack[0])));
     Ok(Return::void(on as u32, 4))
-}
-
-/// thiscall `(dt)`: the gear logic. eax is 0 only on the flag-off return; Step, the one caller, reloads it at once, so
-/// the other exits' residue is not modelled.
-fn gearbox_update(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let dt = f(r.stack[0]);
-    with_unit(ctx.host, &mut ctx.mem, r.ecx, |vcu, calls, tuning| layout::gearbox_update(vcu, calls, dt, *tuning));
-    Ok(Return::void(0, 4))
-}
-
-/// thiscall `(dt)`: the launch clutch, sent to the drive's `Set4820` (nothing with the launch mode off).
-fn launch_clutch(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let dt = f(r.stack[0]);
-    let eax =
-        with_unit(ctx.host, &mut ctx.mem, r.ecx, |vcu, calls, tuning| layout::launch_clutch(vcu, calls, dt, *tuning));
-    Ok(Return::void(eax, 4))
-}
-
-/// thiscall `(packet)`, `ret 4`: the packet's flags as gear requests. eax is whether anything was requested.
-fn flag_dispatch(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let packet = layout::packet(&ctx.mem, r.stack[0]);
-    apply_packet(ctx, r, packet)
-}
-
-/// FlagDispatch on `packet`. Its slip query runs on the held unit with the getters here ([`HELD`]).
-fn apply_packet(ctx: &mut Ctx, r: &Regs, packet: rbr_physics::vcu::layout::Packet) -> Result<Return, Decline> {
-    let on =
-        with_unit(ctx.host, &mut ctx.mem, r.ecx, |vcu, calls, tuning| layout::apply_packet(vcu, calls, packet, tuning));
-    Ok(Return::void(on as u32, 4))
-}
-
-fn step_basic(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    run_step(ctx, r, false)
-}
-
-/// thiscall `(dt)`: Step (`gear`, with the gear logic) or StepBasic; eax is the state pointer.
-fn run_step(ctx: &mut Ctx, r: &Regs, gear: bool) -> Result<Return, Decline> {
-    let dt = f(r.stack[0]);
-    with_unit(ctx.host, &mut ctx.mem, r.ecx, |vcu, calls, tuning| layout::step(vcu, calls, dt, gear, *tuning));
-    Ok(Return::void(layout::state_of(&ctx.mem, r.ecx), 4))
 }
 
 /// thiscall `(setup)`, `ret 4`: `CScratchSim::CopyDef` (0x537c90), the VCU setup into the scratch's definition, then

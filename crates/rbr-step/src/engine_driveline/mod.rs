@@ -26,12 +26,9 @@ pub(crate) use drive_wrapper::{
     wheel_latch, wheel_slip_value, CURVE_TERM,
 };
 pub(crate) use engine_output::{engine_wrapper, starter_binding, starter_step, ENGINE_WRAPPER, OPERATOR_NEW, STARTER};
-use engine_sim::{
-    drive_setup, intake_state_reset, link_worker, set_cut_flags, set_options, set_scratch08, sim8cf0, sim_e9a0,
-    vec_lerp,
-};
+use engine_sim::{drive_setup, link_worker, set_cut_flags, set_options, set_scratch08, sim_e9a0, vec_lerp};
 pub(crate) use engine_sim::{engine_pedal, engine_running, engine_step};
-pub(crate) use inputs::{clear_lanes, clutch_slip, m6db0, m6dd0, set_two};
+pub(crate) use inputs::{clear_lanes, clutch_slip};
 use inputs::{
     drive_reset_part, drive_speed_key, emit_gear_change, emit_noise, get_engine_speed, mgr_b_entry, mgr_b_field_at,
     mgr_b_word8, nop_ret4, set_clutch_slip, set_diff_lock,
@@ -54,7 +51,7 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("engine_driveline", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 22] = [
+pub static BINDINGS: [Binding; 20] = [
     bind(0x501fa0, "E39_MgrB_Word8", mgr_b_word8),
     bind(0x501fb0, "E39_MgrB_Entry", mgr_b_entry),
     bind(0x502060, "E39_MgrB_FieldAt", mgr_b_field_at),
@@ -71,8 +68,6 @@ pub static BINDINGS: [Binding; 22] = [
     bind(0x50e9a0, "CEngine::SimE9A0", sim_e9a0),
     bind(0x50eb90, "CEngine::SetScratch08", set_scratch08),
     bind(0x50ef50, "E41EngineNoiseSignal::Emit", emit_noise),
-    bind(0x5180d0, "E43EngineSim::Sim80D0", intake_state_reset),
-    bind(0x518cf0, "E43EngineSim::Sim8CF0", sim8cf0),
     bind(0x473c90, "E11_VecLerp", vec_lerp),
     bind(0x508770, "CDrive::M8770", drive_setup),
     bind(0x503ab0, "E39_Link3AB0", link_worker),
