@@ -74,10 +74,9 @@ impl CollideHost for CollideCalls<'_> {
         crate::collision::copy_vec4(self.host, &mut self.mem, to, from);
     }
 
-    fn ray_query(&mut self, sp: u32, host: u32, a: u32, b: u32, out: u32) -> u32 {
-        // `M_D760X`'s port, counted as its run.
-        crate::enter(self.host, &mut self.mem, sp, &[a, b, out, 0]);
-        crate::collision::mesh_ray_at(self.host, &mut self.mem, host, a, b, out, 0)
+    fn ray_query(&mut self, _sp: u32, host: u32, a: u32, b: u32, out: u32) -> u32 {
+        // `M_D760X` on the held grid, counted as its run (it writes no call words).
+        crate::collision::mesh_ray_query_in(self.host, &mut self.mem, host, a, b, out, 0)
     }
 
     fn fallback_query(&mut self, sp: u32, host: u32, a: u32, out: u32) -> u32 {

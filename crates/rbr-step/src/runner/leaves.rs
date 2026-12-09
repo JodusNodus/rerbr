@@ -2,17 +2,15 @@
 //! pass no `Ctx` on and use no `esp` (`scripts/leaves.py` lists them from the sources; `leaves_are_bound` checks
 //! the list). The runner runs a call to one of them as a plain call ([`super::Runner::call_leaf`]).
 
-pub(super) const LEAVES: [u32; 118] = [
+pub(super) const LEAVES: [u32; 105] = [
     0x43c5b0, // E01Vec4::CopyFrom
     0x43c630, // E01VecSetA::Cross
     0x465d80, // E09Vec4::Clear
     0x473b30, // CFloat3::Length
     0x473c90, // E11_VecLerp
     0x473cd0, // CFloat3::Scale
-    0x475ea0, // E12_SampleX
     0x47d160, // CLink<CConnection<VCRegistrationZone>>::Unlink
     0x483dd0, // E15Shell::M83DD0
-    0x499900, // E19IsState2
     0x4e41a0, // E34Link10::UnlinkA
     0x4e4c70, // E34Quat::Norm
     0x4e4d10, // E34Quat::ToQuat
@@ -20,7 +18,6 @@ pub(super) const LEAVES: [u32; 118] = [
     0x4e66a0, // CCar::SetA1C
     0x4e6730, // CCar::GetA48
     0x4e6770, // CCar::Get15F8
-    0x4e67f0, // CCar::Get30
     0x4ea980, // CCar::AppendA980
     0x4ef720, // E36DamageOps::AddFunctor
     0x4f1e00, // CCarLightSystem::Attach
@@ -41,17 +38,13 @@ pub(super) const LEAVES: [u32; 118] = [
     0x501fa0, // E39_MgrB_Word8
     0x501fb0, // E39_MgrB_Entry
     0x502060, // E39_MgrB_FieldAt
-    0x502400, // E39_MgrD_Mat4Vec4
     0x502c00, // E39_ClearLanes
-    0x503860, // E39_Nop3860
     0x503ab0, // E39_Link3AB0
-    0x5043b0, // CDrive::Nop3B0
     0x504520, // CDrive::Get4520
     0x504540, // CDrive::Get4540
     0x504570, // CDrive::Set4570
     0x504820, // CDrive::Set4820
     0x504840, // CDrive::Test4840
-    0x505970, // CDrive::M5970
     0x508770, // CDrive::M8770
     0x50d300, // E41Plain::NopD300
     0x50d310, // CEngine::Set48
@@ -81,7 +74,6 @@ pub(super) const LEAVES: [u32; 118] = [
     0x521910, // E45Smalls::M1910
     0x521920, // E45_M1920
     0x521940, // E45_M1940
-    0x5224f0, // E45_P24F0
     0x528c20, // E46Mat::Mul
     0x529100, // E46_RingAppend
     0x529640, // E46Impulse::Impulse640
@@ -111,14 +103,9 @@ pub(super) const LEAVES: [u32; 118] = [
     0x534e70, // CScratch::BlendTable
     0x536880, // NPhysics::LookupPairTable
     0x536950, // E49Proxy::VcuTableBlend
-    0x536f70, // CScratchSim::NopA
     0x537110, // CScratchSim::CheckSlip
     0x5376e0, // CScratchSim::LockMax
     0x537c90, // CScratchSim::CopyDef
-    0x5381f0, // E50BlendOps::Blend
-    0x539180, // CWheel::Blend4
-    0x539290, // CWheel::Unk9290
     0x53a860, // CWheel::UnkA860
-    0x53ab90, // E51Wheel::M3AB90
     0x600b20, // CDummyObject::Vf11C
 ];

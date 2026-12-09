@@ -13,14 +13,14 @@ use rbr_physics::math::vec::{Vec3, Vec4};
 use rbr_physics::mem::Mem;
 
 use super::car_calls::{
-    car_calls, car_calls_at, Car, C, DRIVE_STEP, INDEX_LIMIT, SEND, SLOT_RECEIVE, STEP_ENGINE_NAME, STEP_ENGINE_SAMPLE,
+    car_calls, car_calls_at, Car, C, INDEX_LIMIT, SEND, SLOT_RECEIVE, STEP_ENGINE_NAME, STEP_ENGINE_SAMPLE,
 };
 use super::{on_car, on_car_in, Frame};
 use crate::engine_driveline::{E01LOG, SIGNALS};
 use crate::enter;
 use crate::entities::{Op, REMOVE_EXCLUSION, SIM_FD00};
-use crate::physics_core::{MOUNTED_VF6C, PASSENGER_STEP};
-use crate::rigid_body::{DRIVE, E43VF6C, E46_IMPULSE640};
+use crate::physics_core::MOUNTED_VF6C;
+use crate::rigid_body::{E43VF6C, E46_IMPULSE640};
 use crate::{physics_core, vcu, Ctx, Decline, Host, Regs, Return};
 use rbr_physics::car_body::store::CarStore;
 
@@ -38,12 +38,13 @@ pub(super) fn step_controls(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> 
 /// The calls `StepEngine` makes out of its body: the scratch sim, the drive and the entity step, and `Snap9360` (bound)
 /// through the host; `UpdateFfbTorque` is the bound kernel.
 impl<S: CarStore> ControlsCalls<S> for Car<'_> {
-    fn scratch_step(&mut self, _mem: &mut S, car: u32, dt: f32) {
-        self.host.call(vcu::STEP, layout::scratch_at(car), &[dt.to_bits()]);
+    fn scratch_step(&mut self, mem: &mut S, car: u32, dt: f32) {
+        vcu::step(self.host, mem.mem_mut(), layout::scratch_at(car), dt);
     }
 
-    fn drive_step(&mut self, _mem: &mut S, car: u32, dt: f32) {
-        self.host.call(DRIVE_STEP, layout::drive_at(car), &[dt.to_bits()]);
+    fn drive_step(&mut self, mem: &mut S, car: u32, dt: f32) {
+        let payload_at = self.scratch + SEND;
+        crate::engine_driveline::step_drive(self.host, mem.mem_mut(), layout::drive_at(car), dt, payload_at);
     }
 
     fn entity_step(&mut self, _mem: &mut S, car: u32, dt: f32) {
@@ -147,8 +148,9 @@ impl<S: CarStore> layout::SnapshotCalls<S> for SnapshotHost<'_> {
 /// The calls `Vf64x` makes out of its own body (`forces.rs`): the car's externals, and the walk of +0x380 by its address
 /// (the solid's linear acceleration: `MB560` copies it on the solids' store).
 impl<S: CarStore> ForcesCalls<S> for Car<'_> {
-    fn passenger_idle(&mut self, obj: u32) {
-        self.host.call(0x5224F0, obj, &[]);
+    fn passenger_idle(&mut self, _obj: u32) {
+        // `E45_P24F0` (0x5224f0) does nothing.
+        self.host.ran_direct();
     }
 
     fn update_walked_vector(&mut self, _mem: &mut S, car: u32) {
@@ -165,8 +167,10 @@ impl<S: CarStore> ForcesCalls<S> for Car<'_> {
         self.host.call(0x495090, obj, &[first.to_bits(), second.to_bits()]);
     }
 
-    fn mounted_step_ready(&mut self, obj: u32) -> u32 {
-        self.host.call(0x521920, obj, &[]).eax
+    fn mounted_step_ready(&mut self, body: u32) -> u32 {
+        // `E45_M1920` (0x521920).
+        self.host.ran_direct();
+        u32::from(rbr_physics::physics_core::layout::mounted::flag_is_one(&self.mem, body))
     }
 
     fn mounted_action(&mut self, obj: u32) {
@@ -194,13 +198,8 @@ const PAYLOAD: u32 = 0xB0;
 /// The globals and callees `Vf6cx` takes from the original (its asm's pushes are the host call's words, in order).
 const RAYCAST: u32 = 0x4E4960;
 const RAYCAST_MANAGER: u32 = 0x7C63C8;
-const SCRATCH_NOP_A: u32 = 0x536F70;
-const DRIVE_NOP3B0: u32 = 0x5043B0;
 const SLOT_S90: u32 = 0x90;
-const BODY_TEST_1920: u32 = 0x521920;
-const BODY_TEST_1940: u32 = 0x521940;
 const BODY_STEP_BIG: u32 = 0x522100;
-const DRIVE_THUNK: u32 = 0x50A4F0;
 const TIMEKEEPER: u32 = 0x40;
 const TIMEKEEPER_RECORD: u32 = 0x4A0540;
 const TIMEKEEPER_UPDATE: u32 = 0x4A0320;
@@ -243,17 +242,19 @@ const HELD: &str = "the car step holds the car's drive";
 
 /// The calls `Vf6cx` makes out of its own body (`step.rs`). Each is the original's call with its pushes in order; the
 /// buffers of the brake wall go through the scratch, since the original's callees write them in memory.
-impl<S: CarStore> StepCalls<S> for Car<'_> {
-    fn passenger_step(&mut self, _mem: &mut S, passenger: u32, dt: f32) {
-        self.host.call(PASSENGER_STEP, passenger, &[dt.to_bits()]);
+impl<S: CarStore + rbr_physics::physics_core::store::CoreStore> StepCalls<S> for Car<'_> {
+    fn passenger_step(&mut self, mem: &mut S, passenger: u32, dt: f32) {
+        physics_core::passenger_step(self.host, mem, &self.mem, passenger, dt, self.scratch + SEND);
     }
 
-    fn scratch_idle(&mut self, _mem: &mut S, scratch: u32, dt: f32) {
-        self.host.call(SCRATCH_NOP_A, scratch, &[dt.to_bits()]);
+    fn scratch_idle(&mut self, _mem: &mut S, _scratch: u32, _dt: f32) {
+        // `CScratchSim::NopA` (0x536f70) does nothing.
+        self.host.ran_direct();
     }
 
-    fn drive_idle(&mut self, _mem: &mut S, drive: u32, dt: f32) {
-        self.host.call(DRIVE_NOP3B0, drive, &[dt.to_bits()]);
+    fn drive_idle(&mut self, _mem: &mut S, _drive: u32, _dt: f32) {
+        // `CDrive::Nop3B0` (0x5043b0) does nothing.
+        self.host.ran_direct();
     }
 
     fn solid_step(&mut self, _mem: &mut S, car: u32, dt: f32) {
@@ -307,7 +308,9 @@ impl<S: CarStore> StepCalls<S> for Car<'_> {
     }
 
     fn mounted_step_ready(&mut self, _mem: &mut S, body: u32) -> u32 {
-        self.host.call(BODY_TEST_1920, body, &[]).eax
+        // `E45_M1920` (0x521920).
+        self.host.ran_direct();
+        u32::from(rbr_physics::physics_core::layout::mounted::flag_is_one(&self.mem, body))
     }
 
     fn mounted_step(&mut self, _mem: &mut S, body: u32, dt: f32) {
@@ -315,7 +318,9 @@ impl<S: CarStore> StepCalls<S> for Car<'_> {
     }
 
     fn mounted_detach_ready(&mut self, _mem: &mut S, body: u32) -> u32 {
-        self.host.call(BODY_TEST_1940, body, &[]).eax
+        // `E45_M1940` (0x521940).
+        self.host.ran_direct();
+        u32::from(rbr_physics::physics_core::layout::mounted::flag_is_two(&self.mem, body))
     }
 
     fn mounted_detach_step(&mut self, _mem: &mut S, body: u32) -> u32 {
@@ -326,13 +331,16 @@ impl<S: CarStore> StepCalls<S> for Car<'_> {
         self.host.call(REMOVE_EXCLUSION, body, &[car]);
     }
 
-    /// The thunk takes the car's word at +0x17c and a pointer to the timer's double (a copy in the scratch).
+    /// `CDriveLine::Thunk4F0` (0x50a4f0) with the car's word at +0x17c: the stage's drive line at that position
+    /// (`E12_SampleX`, which asserts outside the table). The timer's double is copied to the scratch, where
+    /// `timekeeper_record` takes it by address.
     fn drive_line_value(&mut self, mem: &mut S, car: u32, timer: f64) -> f32 {
         let at = self.scratch + TIMER;
         self.put_bytes(at, &timer.to_bits().to_le_bytes());
-        let word = mem.drive_line_word(car);
-        let drive = self.mem.u32(DRIVE);
-        self.host.call(DRIVE_THUNK, drive, &[word, at]).st0 as f32
+        self.host.ran_direct();
+        let x = f32::from_bits(mem.drive_line_word(car));
+        crate::stage::on_stage(self.host, &self.mem, |line| rbr_physics::engine_driveline::layout::distance_at(line, x))
+            .expect("E12_SampleX outside the table (the original asserts)")
     }
 
     /// `Record` takes the timer by address: the copy the drive thunk call already wrote in the scratch.

@@ -191,8 +191,13 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
   members...]` arrays from `E43_ExclA000`; a member is removed by `exclusion::remove_exclusion_at` when a hinge
   breaks); the entity lists (the sleeping list holds 3172-8217 nodes); the `.col` tree, mesh grids and water meshes;
   props. The wheel step (`wheel/layout/step.rs`) runs on locals with value calls; its `StepCalls` impl
-  (`rbr-step/src/wheel/step.rs`) keeps the original's frame as scratch for the callees still run by address (probe,
-  compose, to-world, point velocity, carcass edges, edge forces, spin cross, hub torque, top mount, particle emit).
+  (`rbr-step/src/wheel/step.rs`) keeps the original's frame as scratch for the callees still run by address (the
+  vtable slots and NGP wrappers, the signal emits, sin/cos, the dead point velocity, the boot transforms). The
+  probe and its callees now go direct: the table lerp, the blend (the tyre's `BlendTable` plus the blend ops), the
+  contact pick, the ray block and refresh, the spin cross, the carcass edges, the edge forces, the top mount, the
+  hub torque, the world compose and to-world, the mesh ray, the box and segment tests, the edge sweep and the
+  entity collect (the last five through `collision`/`physics_core` helpers reusing their hosts), the binary load
+  and the setup copies; the boot strut shares one `refresh_in` with the step, and `M3B900`'s binding is gone.
   The tyre step's no-contact path leaves the sticking load (`+0x2c`) unwritten, so the impl zeroes
   it first (dropping the zero diverges, drive2/5 step 18959; `frame-reads`: 418 of 8328 wheel steps read the zero).
   The step's direct calls assert that the car's state is held and that NGP's strut and tyre steps run: their
@@ -268,14 +273,17 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
   between steps goes through the gate (`Runner`'s image is private); with `poison` every image clone panics at a held
   word while stale. Per-step and per-frame readers (`layout::{car_state, accumulate_tyre_terms, drive_gear}`, live
   `poll`, the wheel force, the picture's strut pointers) read `Runner::with_held` or `Runner::unheld_image` and do not
-  lower; live lowers once per answer (picture, dash, sound stay on `image()`).
+  lower; live lowers once per answer (the body bytes, the SND1/FMB1 records and the particle payloads stay on `image()`).
 - Readers outside the physics go through `rbr_step::read` (`rbr-step/src/read/`, a file per area): functions on
   `&Runner` that return plain values (the car's state, gear, engine and gearbox figures, tyre terms and
   temperatures, force feedback inputs, dampers, the picture's records, the dash, telemetry, poll, steer and trace
   inputs); `rbr-standalone`'s live play, autopilot, rally, force feedback, telemetry and traces take those and hold
-  no offsets. Inside `read` a value is the held typed state's where a reader had it so before, else the lowered
-  image's through the subsystems' `layout` readers. Checked by equal picture records, telemetry, steer and event
-  files against the build before on two recorded drives. Still on the image in `rbr-standalone` (67 reads): the
+  no offsets. Inside `read` every reader runs on one `read::State` (`read/mod.rs`: the car, the typed state the
+  runner holds, the unheld image): its car, wheel, tyre, strut, drive and engine accessors answer from the typed
+  state where it holds the value, else from the image through the subsystems' `layout` readers. Only the body bytes,
+  the SND1/FMB1 records and the particle payloads still lower (`frame_bytes`, `sound_record`, `fmod_block`,
+  `particle_state`, whose shared readers mix unheld words with no per-word typed accessor). Checked by equal picture records, telemetry, steer and event files against the build before on two
+  recorded drives. Still on the image in `rbr-standalone` (67 reads): the
   boot, `handles.rs` (the boot's exe tables), `tyre_probe.rs`, the headless image compare and tests.
 - The boot's `CCar::UpdateA720` builds what the lift reads (fade pairs, setups, frames), so it runs under
   `Runner::construct`: each binding frame that asks lifts the typed state and lowers it on the frame's exit
@@ -373,6 +381,10 @@ Evidence for every row: drive2 attempt 5 held (84084/84084), the poison build (a
   which is sound because poison forbids image writes to held words in a step (+3.4 % against holding off).
 - Definitions are watched, not poisoned: reads go through and are checked against the image (`defs::checked`), a
   write panics (`Mem::watch_writes`).
+- The car calls its parts directly: its step and seed run the VCU (`vcu::step`, `vcu::read_packet`), the drive's
+  step (`engine_driveline::step_drive`, with NGP's engine wrapper as the car forwarder), the passenger's step
+  (`physics_core::passenger_step`) and the drive line's value; an impact runs the handler's functors by their table
+  address (`damage_ops::functor_at`, only the speech functor still by address). Their bindings are deleted (42).
 
 ### Checks
 

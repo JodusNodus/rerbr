@@ -17,11 +17,11 @@ use rbr_physics::rigid_body::store::RigidStore;
 use rbr_physics::store::Value;
 use rbr_physics::wheel::axes::Trig;
 use rbr_physics::wheel::layout::{
-    self, BlendCalls, CarSlotCalls, ConstructCalls, DefCopyCalls, EmbeddedCalls, HookCalls, Slot, SlotCalls,
-    SolidCalls, SubBlockInit, SubCalls, WalkCalls, WheelView,
+    self, CarSlotCalls, ConstructCalls, DefCopyCalls, EmbeddedCalls, HookCalls, Slot, SlotCalls, SolidCalls,
+    SubBlockInit, WalkCalls, WheelView,
 };
 
-use crate::{aligned_frame, physics_core, rigid_body, Binding, Ctx, Decline, Host, Regs, Return};
+use crate::{physics_core, rigid_body, Binding, Ctx, Decline, Host, Regs, Return};
 use std::cell::Cell;
 
 mod step;
@@ -30,56 +30,36 @@ mod tuning;
 use crate::entities::Op;
 use crate::runner::TYRE_PARTICLES_EMIT;
 pub use step::wheel_step;
-use step::{finish, ground_probe, refresh, update_strut};
-pub(crate) use tuning::{probe_tuning, step_slip, tag_blend, wheel_tuning};
+use step::{finish, update_strut};
+pub(crate) use tuning::{probe_tuning_mem, step_slip, tag_blend};
 
 pub const E43VF5C: u32 = 0x539a90; // CWheel::E43Vf5C: the car's slots 28 and 29, then the clears
 pub const E43VF58: u32 = 0x539a20; // CWheel::E43Vf58 (Hook): the wheel's slot 96, in its profiler scope
-pub const UNK97A0: u32 = 0x5397a0; // CWheel::Unk97a0: Unk94d0 on the gated sub-objects
 pub const COPY_CF30: u32 = 0x53cf30; // E51Wheel::CopyCF30: the CDef copies, with sin and cos of the angle
 pub const UNK9660: u32 = 0x539660; // CWheel::Unk9660: the phase pick of this+0x5ac, written to the caller's p
-pub const UNK96E0: u32 = 0x5396e0; // CWheel::Unk96e0: the two table lerps of the tyre block, from the pick
 pub const M3D1C0: u32 = 0x53d1c0; // E51Wheel::M3D1C0: operator new(0x1420), then the sub-object's constructor
 pub const M3B5B0: u32 = 0x53b5b0; // E51Wheel::M3B5B0: CSolid::Vf40 on the wheel, then a tail jump to the embedded object's slot 17
-pub const M3D520: u32 = 0x53d520; // E51Wheel::M3D520: the ground probe (three ray casts, then the blend)
-pub const M3D460: u32 = 0x53d460; // E51Wheel::M3D460: blend the tags, then set the pose clamp flag
 pub const VF28: u32 = 0x53f230; // CWheel::Vf28: the finish of the step (reset, tyre tail, Step77, the emits, M3B880)
 /// E51Wheel::M3DD30 (the slot-96 step, vtable 0x180).
 pub const M3DD30: u32 = 0x53dd30;
 /// The tire-particle signal's Emit: the tyre-noise Emit's template.
 pub const E43VF20: u32 = 0x539090; // CWheel::E43Vf20 (vtable slot 8): clears two vectors, Vf40, then the solid's Vf20
-pub const BLEND4: u32 = 0x539180; // CWheel::Blend4: the two tyre-scaled blends
-pub const UNK9290: u32 = 0x539290; // CWheel::Unk9290: the frame pick into the caller's out
-pub const UNK9900: u32 = 0x539900; // CWheel::Unk9900: the material blend of two tags
 pub const E43VF6C: u32 = 0x539eb0; // CWheel::E43Vf6C (vtable slot 27): a tail call of CSolid::E43Vf6C
 pub const M3A9E0: u32 = 0x53a9e0; // E51Wheel::M3A9E0: the turn axis
-pub const M3AB90: u32 = 0x53ab90; // E51Wheel::M3AB90: the state lerp
-pub const M3AC50: u32 = 0x53ac50; // E51Wheel::M3AC50: the input setter
 pub const M3AEF0: u32 = 0x53aef0; // E51Wheel::M3AEF0: the walk and its gain
-pub const M3AFB0: u32 = 0x53afb0; // E51Wheel::M3AFB0: the spin's cross product
-pub const M3B900: u32 = 0x53b900; // E51Wheel::M3B900: the pose refresh
 pub const M3D030: u32 = 0x53d030; // E51Wheel::M3D030: the car frames, the axes, the strut's blend, M3B900, UpdateAndReset
 pub const UNKA860: u32 = 0x53a860; // CWheel::UnkA860: the tyre block, the strut's and the tyre scratch's setters
-pub const UNK94D0: u32 = 0x5394d0; // CWheel::Unk94d0: the split of Unk97a0's vector on a sub-object
 pub const M3B880: u32 = 0x53b880; // E51Wheel::M3B880: the strut's travel clamp, the end of Vf28
-/// `CTyre::CScratch::BlendTable` (thiscall, `ret 0x18`): the two blend coefficients into its two out pointers.
-const BLEND_TABLE: u32 = 0x534E70;
-
 const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("wheel", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 26] = [
-    bind(M3D520, "E51Wheel::M3D520", ground_probe),
+pub static BINDINGS: [Binding; 13] = [
     bind(E43VF5C, "CWheel::E43Vf5C", forward_to_car_and_clear),
     bind(E43VF58, "CWheel::E43Vf58", hook),
-    bind(UNK97A0, "CWheel::Unk97a0", update_sub_objects),
     bind(COPY_CF30, "E51Wheel::CopyCF30", copy_cf30),
-    bind(UNK96E0, "CWheel::Unk96e0", table_lerp_pair),
     bind(M3B5B0, "E51Wheel::M3B5B0", embedded_dispatch),
     bind(M3D1C0, "E51Wheel::M3D1C0", new_sub_object),
-    bind(M3D460, "E51Wheel::M3D460", pose_flag),
-    bind(BLEND_OPS, "E50BlendOps::Blend", blend_ops),
     bind(M3DD30, "E51Wheel::M3DD30", wheel_step),
     bind(VF28, "CWheel::Vf28", finish),
     bind(
@@ -88,17 +68,9 @@ pub static BINDINGS: [Binding; 26] = [
         crate::tyre::signal_emit::<TYRE_PARTICLES_EMIT>,
     ),
     bind(E43VF20, "CWheel::E43Vf20", clear_and_forward),
-    bind(BLEND4, "CWheel::Blend4", blend4),
-    bind(UNK9290, "CWheel::Unk9290", pick_contact),
-    bind(UNK9900, "CWheel::Unk9900", blend_tags),
     bind(E43VF6C, "CWheel::E43Vf6C", forward_vf6c),
-    bind(M3AB90, "E51Wheel::M3AB90", state_lerp),
-    bind(M3AC50, "E51Wheel::M3AC50", set_input),
-    bind(M3AFB0, "E51Wheel::M3AFB0", spin_cross),
-    bind(M3B900, "E51Wheel::M3B900", refresh),
     bind(M3D030, "E51Wheel::M3D030", update_strut),
     bind(UNKA860, "CWheel::UnkA860", tyre_tail_setup),
-    bind(UNK94D0, "CWheel::Unk94d0", split_on_sub),
     bind(SUB_OBJECT_CTOR, "E51Wheel::Ctor", wheel_ctor),
 ];
 
@@ -110,6 +82,17 @@ pub(crate) fn on_wheels<T>(ctx: &mut Ctx, run: impl FnOnce(&mut WheelView) -> T)
     let t = host.typed();
     let view = WheelView::new(&mut ctx.mem, Some(&t.car.wheels)).with_car(Some(&t.car.own)).with_defs(Some(&t.defs));
     run(&mut view.with_solids(Some(&t.solids)))
+}
+
+/// Runs `run` on the same store [`on_wheels`] builds, from `host` and `mem`: what a direct call of a wheel port
+/// runs on (no binding entered, counted with [`Host::ran_direct`] by the caller).
+pub(crate) fn on_wheel_store<T>(host: &dyn Host, mem: &mut Mem, run: impl FnOnce(&mut WheelView) -> T) -> T {
+    let t = host.typed();
+    let mut view = WheelView::new(mem, Some(&t.car.wheels))
+        .with_car(Some(&t.car.own))
+        .with_defs(Some(&t.defs))
+        .with_solids(Some(&t.solids));
+    run(&mut view)
 }
 
 /// Whether the host holds the wheel at `this` over a step ([`Host::typed`]).
@@ -186,23 +169,6 @@ impl CarSlotCalls for Calls<'_> {
     }
 }
 
-/// `Unk94d0` as the asm calls it: ecx is the wheel, the stack is the edge ray block, then the vector (written at
-/// `Unk97a0`'s local, its aligned frame's -0x10), `a`, `b` and `c`; the call enters at the frame's -0x58, as the
-/// original's.
-struct Sub<'a> {
-    mem: Mem,
-    host: &'a dyn Host,
-    frame: u32,
-}
-
-impl SubCalls for Sub<'_> {
-    fn edge_force(&mut self, wheel: u32, block: u32, v: Vec4, a: u32, b: u32, c: u32) {
-        let v_at = self.frame - 0x10;
-        v.store(&mut self.mem, v_at);
-        self.host.call_at(self.frame - 0x58, UNK94D0, wheel, &[block, v_at, a, b, c]);
-    }
-}
-
 /// thiscall `()`: the car's slots 28 and 29 with `this+0x9f0` and `this+0xa00`, then the two blocks cleared (name
 /// ours). The second `E09Vec4::Clear` leaves eax at its `this` argument, `this+0xa00`.
 fn forward_to_car_and_clear(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
@@ -211,37 +177,20 @@ fn forward_to_car_and_clear(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> 
     Ok(Return::void(r.ecx.wrapping_add(0xA00), 0))
 }
 
-/// `E50BlendOps::Blend` (0x5381f0, thiscall, five stack words: `a`, `b` and the floats `c`, `d`, `e`; `ret 0x14`), the
-/// material blend `CWheel::Unk9900` makes.
-pub const BLEND_OPS: u32 = 0x5381F0;
-
-fn blend_ops(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, c, d, e, ..] = r.stack;
-    let (c, d, e) = (f32::from_bits(c), f32::from_bits(d), f32::from_bits(e));
-    layout::blend_ops(&mut ctx.mem, r.ecx, a, b, c, d, e);
-    Ok(Return::void(0, 0x14))
-}
-
-/// thiscall `(a, b, c)`, eax: 1 when an edge ray block is gated on (`layout::edge_forces`).
-fn update_sub_objects(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, c, ..] = r.stack;
-    let mut calls = Sub { mem: ctx.mem.clone(), host: ctx.host, frame: aligned_frame(r.esp) };
-    let gated = on_wheels(ctx, |m| layout::edge_forces(&mut calls, m, r.ecx, a, b, c));
-    Ok(Return::void(u32::from(gated), 0xC))
-}
-
 /// The three host calls `CopyCF30` makes (thiscall; the objects are the strut, the scratch and the CDef's base).
 struct DefCopy<'a> {
     host: &'a dyn Host,
 }
 
 impl DefCopyCalls for DefCopy<'_> {
-    fn copy_state_to_def(&mut self, _: &mut Mem, strut: u32, setup: u32) {
-        self.host.call(0x52DBD0, strut, &[setup]);
+    fn copy_state_to_def(&mut self, mem: &mut Mem, strut: u32, setup: u32) {
+        self.host.ran_direct();
+        rbr_physics::spring_damper::layout::apply_setup(mem, strut, setup);
     }
 
-    fn copy_def_from(&mut self, _: &mut Mem, scratch: u32, setup: u32) {
-        self.host.call(0x534760, scratch, &[setup]);
+    fn copy_def_from(&mut self, mem: &mut Mem, scratch: u32, setup: u32) {
+        self.host.ran_direct();
+        rbr_physics::tyre::layout::copy_def_from(mem, scratch, setup);
     }
 
     fn set_dirty(&mut self, _: &mut Mem, base: u32) {
@@ -288,26 +237,17 @@ fn copy_cf30(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(libm.eax.get(), 0xC))
 }
 
-/// `CE36SubBlock::Init` (0x4f3e80, thiscall) as the original calls it from `Unk96e0`.
-struct Init<'a> {
-    host: &'a dyn Host,
-    mem: Mem,
+/// `CE36SubBlock::Init` (0x4f3e80, thiscall) as the original calls it from `Unk96e0`, and from the probe's direct
+/// call of it: the init on an owned image clone, which shares the runner's bytes.
+pub(crate) struct Init<'a> {
+    pub(crate) host: &'a dyn Host,
+    pub(crate) mem: Mem,
 }
 
 impl SubBlockInit for Init<'_> {
     fn init_sub_block(&mut self, block: u32) {
         crate::car_body::init_sub_block(self.host, &mut self.mem, block);
     }
-}
-
-/// `Unk96e0` (thiscall, plain `ret`) (name ours). Its local is the free stack below the return address (as `Unk97a0`'s
-/// payload). The eax it returns is the tyre block pointer, which the asm leaves there.
-fn table_lerp_pair(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut init = Init { host: ctx.host, mem: ctx.mem.clone() };
-    let tuning = wheel_tuning(ctx);
-    let li = r.esp.wrapping_sub(0x10);
-    let block = on_wheels(ctx, |m| layout::table_lerp_pair(&mut init, m, r.ecx, li, tuning));
-    Ok(Return::void(block, 0))
 }
 
 /// `M3B5B0`'s scratch: below the return address, as the rigid-body bindings use it for `E46Mat::Mul`'s operands.
@@ -394,50 +334,6 @@ impl SlotCalls for Slots<'_> {
     }
 }
 
-/// thiscall `(a, b, c, d)`, `ret 0x10`: `CWheel::Blend4`, `layout::carcass_edges`.
-fn blend4(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, c, d, ..] = r.stack;
-    on_wheels(ctx, |m| layout::carcass_edges(m, r.ecx, a, b, c, d));
-    Ok(Return::void(0, 0x10))
-}
-
-/// thiscall `(a, b, out)`, `ret 0xC`: `CWheel::Unk9290`, `layout::pick_contact` (name ours).
-fn pick_contact(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, out, ..] = r.stack;
-    on_wheels(ctx, |m| layout::pick_contact(m, r.ecx, a, b, out));
-    Ok(Return::void(0, 0xC))
-}
-
-/// thiscall `(x, y, z)`, `ret 0xC`: `CWheel::Unk9900`, `layout::blend_tags` (name ours). Its `BlendTable` writes two
-/// words below the frame, and the caller reads them there.
-fn blend_tags(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [x, y, z, ..] = r.stack;
-    let mut calls = Blends { mem: ctx.mem.clone(), host: ctx.host, wheel: r.ecx, out: r.esp - SCRATCH_BELOW_ESP };
-    layout::blend_tags(&mut calls, &mut ctx.mem, r.ecx, x, y, f32::from_bits(z));
-    Ok(Return::void(0, 0xC))
-}
-
-/// The calls `Unk9900` makes outside the wheel: `BlendTable` on the tyre scratch (its out pointers are `out` and
-/// `out+4`) and `E50BlendOps::Blend`.
-struct Blends<'a> {
-    mem: Mem,
-    host: &'a dyn Host,
-    wheel: u32,
-    out: u32,
-}
-
-impl BlendCalls for Blends<'_> {
-    fn blend_coefficients(&mut self, scratch: u32, i: u32, j: u32, a: f32, b: f32) -> (f32, f32) {
-        let (o1, o2) = (self.out, self.out + 4);
-        self.host.call(BLEND_TABLE, scratch, &[i, j, a.to_bits(), b.to_bits(), o1, o2]);
-        (self.mem.f32(o1), self.mem.f32(o2))
-    }
-
-    fn blend_materials(&mut self, ops: u32, s1: u32, s2: u32, a: f32, b: f32, z: f32) {
-        call_wheel(self.host, self.wheel, 0, BLEND_OPS, ops, &[s1, s2, a.to_bits(), b.to_bits(), z.to_bits()]);
-    }
-}
-
 /// The hook's profiler sample (`g_hookChannel`) and its name ("CWheel::Hook").
 const HOOK_SAMPLE: u32 = 0x165f268;
 const HOOK_NAME: u32 = 0x742a54;
@@ -480,26 +376,12 @@ impl SolidCalls for Solid<'_> {
     }
 }
 
-/// thiscall, plain `ret`: `E51Wheel::M3AB90`, `layout::deform_top_mount` (name ours).
-fn state_lerp(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    on_wheels(ctx, |m| layout::deform_top_mount(m, r.ecx));
-    Ok(Return::void(0, 0))
-}
-
-/// thiscall `(torque)`, `ret 4`: `E51Wheel::M3AC50`, `layout::apply_hub_torque` (name ours). eax is the last sine or
-/// cosine call's.
-fn set_input(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut libm = Libm { host: ctx.host, eax: Cell::new(0) };
-    on_wheels(ctx, |m| layout::apply_hub_torque(&mut libm, m, r.ecx, f32::from_bits(r.stack[0])));
-    Ok(Return::void(libm.eax.get(), 4))
-}
-
 /// The walk `E43PairWalk::MB560` makes for `M3AEF0` and `M3AFB0`: `a` is copied to the scratch below the frame, and the
 /// walk's output `c` is the scratch's next 16 bytes.
-struct Walk<'a> {
-    mem: Mem,
-    host: &'a dyn Host,
-    scratch: u32,
+pub(crate) struct Walk<'a> {
+    pub(crate) mem: Mem,
+    pub(crate) host: &'a dyn Host,
+    pub(crate) scratch: u32,
 }
 
 impl WalkCalls for Walk<'_> {
@@ -517,36 +399,12 @@ impl WalkCalls for Walk<'_> {
     }
 }
 
-/// thiscall `(p)`, `ret 4`: `E51Wheel::M3AFB0`, `layout::spin_cross` (name ours).
-fn spin_cross(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut walk = Walk { mem: ctx.mem.clone(), host: ctx.host, scratch: r.esp - SCRATCH_BELOW_ESP };
-    on_wheels(ctx, |m| layout::spin_cross(&mut walk, m, r.ecx, r.stack[0]));
-    Ok(Return::void(0, 4))
-}
-
-/// thiscall `(blk, limit, floor)`, `ret 0xC`: `E51Wheel::M3D460`, `layout::update_ray_block` (name ours).
-fn pose_flag(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [blk, b, c, ..] = r.stack;
-    layout::update_ray_block(&mut ctx.mem, blk, f32::from_bits(b), f32::from_bits(c));
-    Ok(Return::void(0, 0xC))
-}
-
 /// thiscall `(a, b, c)`, `ret 0xc`: `CWheel::UnkA860`, the tyre block and the two setters (`layout::tyre_tail_setup`)
 /// (name ours).
 fn tyre_tail_setup(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [a, b, c, ..] = r.stack;
     layout::tyre_tail_setup(&mut ctx.mem, r.ecx, a, b, c);
     Ok(Return::void(0, 0xC))
-}
-
-/// thiscall `(block, v, acc, b, c)`, `ret 0x14`: `CWheel::Unk94d0`, `layout::edge_force` (name ours). eax is the copy's
-/// destination.
-fn split_on_sub(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [block, v, acc, ..] = r.stack;
-    // The remainder's lane 3 is a frame word the original does not write: `crate::RESIDUE`.
-    let residue = f32::from_bits(crate::RESIDUE);
-    let eax = on_wheels(ctx, |m| layout::edge_force(m, r.ecx, block, v, acc, residue));
-    Ok(Return::void(eax, 0x14))
 }
 
 /// `CSolid::E43Vf90` (0x52bf30), the owner's wake the constructor calls (directly, 0x20 below its entry).

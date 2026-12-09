@@ -1,26 +1,24 @@
-//! The passenger's step (`CPassenger::Step`, 0x523160) and the two steps it calls, the spring (`E45PSmalls::M29E0`)
-//! and the pull (`E45PSmalls::M2BC0`), both run directly on its calls; the step's walk (`E43PairWalk::MB560`)
-//! runs through the host.
+//! The passenger's step (`CPassenger::Step`, 0x523160) with the two steps it calls, the spring (`E45PSmalls::M29E0`)
+//! and the pull (`E45PSmalls::M2BC0`); the step's walk (`E43PairWalk::MB560`) runs through the entities' op.
 
 use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::layout::{self, passenger_ctor};
+use rbr_physics::physics_core::store::CoreStore;
 
-use super::{TEMPS, WALKER};
+use super::WALKER;
 use crate::entities::Op;
-use crate::{Ctx, Decline, Host, Regs, Return};
+use crate::Host;
 
-/// thiscall `(dt)`: `CPassenger::Step`.
-pub(super) fn step_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut calls = StepCalls { mem: ctx.mem.clone(), host: ctx.host, temp: (r.esp - TEMPS) & !0xf };
-    let sentinel = "the physics object's gravity pointer is the original's sentinel (its read is address 0)";
-    // On the car's store: the walk's offset is the car's acceleration estimate, its solid's words.
-    let eax =
-        crate::car_body::on_car(ctx, |m| layout::passenger_step(m, &mut calls, r.ecx, f32::from_bits(r.stack[0])))
-            .ok_or(Decline::Unsupported(sentinel))?;
-    Ok(Return::void(eax, 4))
+/// `CPassenger::Step` on the passenger at `passenger`, the car step's call, counted as a run. `store` is the car's
+/// (the walk's offset is the car's acceleration estimate, its solid's words); the walk's point goes to `temp`.
+pub(crate) fn step<S: CoreStore>(host: &dyn Host, store: &mut S, mem: &Mem, passenger: u32, dt: f32, temp: u32) {
+    host.ran_direct();
+    let mut calls = StepCalls { mem: mem.clone(), host, temp };
+    layout::passenger_step(store, &mut calls, passenger, dt)
+        .expect("the physics object's gravity pointer is the original's sentinel (its read is address 0)");
 }
 
-/// The step's calls on the original: the walk's point is written to a temporary the walk reads through its pointer.
+/// The step's calls: the walk's point is written to a temporary the walk reads through its pointer.
 struct StepCalls<'a> {
     mem: Mem,
     host: &'a dyn Host,
@@ -39,13 +37,11 @@ impl passenger_ctor::StepHost for StepCalls<'_> {
     }
 
     fn spring(&mut self, this: u32, dt: f32) {
-        // `E45PSmalls::M29E0`'s port, whose binding reads nothing but its argument.
         self.host.ran_direct();
         passenger_ctor::spring(&mut self.mem, this, dt);
     }
 
     fn pull(&mut self, this: u32, dt: f32) -> u32 {
-        // `E45PSmalls::M2BC0`'s port, a leaf binding.
         self.host.ran_direct();
         layout::passenger_pull(&mut self.mem, this, dt)
     }

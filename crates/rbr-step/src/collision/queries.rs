@@ -184,13 +184,21 @@ pub(crate) fn sync_grid_at(host: &dyn Host, mem: &mut Mem, esp: u32, grid: u32, 
 /// record list, or null for the grid's own list); eax is 1 on a hit.
 pub(super) fn grid_ray(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [start, end, out, list, ..] = r.stack;
-    let flag = mesh_ray_at(ctx.host, &mut ctx.mem, r.ecx, start, end, out, list);
+    let flag = mesh_ray_query_in(ctx.host, &mut ctx.mem, r.ecx, start, end, out, list);
     Ok(Return::void(flag, 16))
 }
 
-/// `M_D760X` on the grid with `(start, end, out, list)`, as the binding runs it: 1 on a hit. The samples run on
-/// the held stage's table ([`Samples`]).
-pub(crate) fn mesh_ray_at(host: &dyn Host, mem: &mut Mem, grid: u32, start: u32, end: u32, out: u32, list: u32) -> u32 {
+/// `M_D760X` on `mem` without the call (a direct caller): the ray with the stage's material samples.
+pub(crate) fn mesh_ray_query_in(
+    host: &dyn Host,
+    mem: &mut Mem,
+    grid: u32,
+    start: u32,
+    end: u32,
+    out: u32,
+    list: u32,
+) -> u32 {
+    host.ran_direct();
     let mut samples = Samples { mem: mem.clone(), host };
     layout::mesh_ray_query(&mut samples, mem, grid, start, end, out, list)
 }
@@ -250,15 +258,21 @@ impl SampleHost for SystemCallsAt<'_> {
     }
 }
 
-/// E38SegmentSweep (0x4fad90): stdcall with four stack words (the segment's start and end, the hit tags, and the
-/// distance). The query's scratch is below the caller's frame, as in the collect's.
-pub(super) fn segment_sweep(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [start, end, out, distance, ..] = r.stack;
-    let host = ctx.host;
-    super::on_collision(host, &mut ctx.mem, |s| {
-        layout::segment_sweep(&mut Callees(host), s, r.esp - 0x800, start, end, out, distance)
+/// `E38SegmentSweep` on `mem` without the call (a direct caller): the sweep with the collision's cell queries.
+/// The query's `scratch` is below the caller's frame, as the binding stages it.
+pub(crate) fn segment_sweep_in(
+    host: &dyn Host,
+    mem: &mut Mem,
+    scratch: u32,
+    start: u32,
+    end: u32,
+    out: u32,
+    distance: u32,
+) {
+    host.ran_direct();
+    super::on_collision(host, mem, |s| {
+        layout::segment_sweep(&mut Callees(host), s, scratch, start, end, out, distance)
     });
-    Ok(Return::void(0, 16))
 }
 
 /// E38RayClear (0x4f6740): thiscall on the ray object; leaves eax as the caller had it, which the port does not model.

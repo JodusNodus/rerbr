@@ -82,12 +82,6 @@ pub(super) fn mgr_b_field_at(_ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline
     Ok(Return::void(layout::table_entry_field_at(r.ecx, r.stack[0]), 4))
 }
 
-/// thiscall `(v, out)`, eax: the matrix times the vector into `out` (`layout::mat4_mul_vec4`).
-pub(super) fn mat4_mul_vec4(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let eax = layout::mat4_mul_vec4(&mut ctx.mem, r.ecx, r.stack[0], r.stack[1]);
-    Ok(Return::void(eax, 8))
-}
-
 /// thiscall `(a, x, y)`, eax: `a * 0x10` (`layout::set_wheel_offset_and_bias`).
 pub(crate) fn set_two(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let [a, x, y, ..] = r.stack;

@@ -1,10 +1,8 @@
 //! The small functions: the `CSolid` and `CEntity` slots that forward, the link lists, the material tag, the box
 //! cells and edge tests, and the `E46` vector, matrix and force helpers.
 
-use rbr_physics::math::vec::Vec4;
 use rbr_physics::mem::Mem;
-use rbr_physics::physics_core::detect::EdgeHit;
-use rbr_physics::physics_core::layout::detect_calls::{self as detect, EdgeHost, GridHost};
+use rbr_physics::physics_core::layout::detect_calls::{self as detect, GridHost};
 use rbr_physics::physics_core::layout::AccumHost;
 use rbr_physics::physics_core::layout::{self, mounted};
 
@@ -134,40 +132,6 @@ pub(super) fn m40c0(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     let mut cells = Cells { mem: ctx.mem.clone(), host: ctx.host, sp: (r.esp - 0x1000) & !0xf };
     detect::box_cells(&mut ctx.mem, &mut cells, a, b, out);
     Ok(Return::void(0, 0))
-}
-
-/// The edge tests of `E45_M46A0`: `E37GridOps::EdgeEdge` on a pair object (thiscall, six stack pointers). Its outputs go
-/// to the temporaries below the entry: the point (16 bytes), the distance (+0x10), the normal (+0x20) and the hit word (+0x30).
-struct Edges<'a> {
-    mem: Mem,
-    host: &'a dyn Host,
-    temp: u32,
-}
-
-impl EdgeHost for Edges<'_> {
-    fn edge_edge(&mut self, pair: u32, a: u32, b: u32) -> Option<EdgeHit> {
-        let t = self.temp;
-        let args = [a, b, t, t + 0x10, t + 0x20, t + 0x30];
-        // `E37GridOps::EdgeEdge`'s port, whose binding is a leaf: run here, counted as its run.
-        self.host.ran_direct();
-        if !crate::collision::edge_edge_at(self.host, &mut self.mem, pair, args) {
-            return None;
-        }
-        Some(EdgeHit {
-            point: Vec4::load(&self.mem, t),
-            dist: self.mem.f32(t + 0x10),
-            normal: Vec4::load(&self.mem, t + 0x20),
-            hit_word: self.mem.u32(t + 0x30),
-        })
-    }
-}
-
-/// fastcall `(self, edx, a, b, list, out)`: `E45_M46A0`, the best edge hit's id (eax).
-pub(super) fn m46a0(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, list, out, ..] = r.stack;
-    let mut edges = Edges { mem: ctx.mem.clone(), host: ctx.host, temp: temps(r) };
-    let id = detect::sweep_edge_pairs(&mut ctx.mem, &mut edges, a, b, list, out);
-    Ok(Return::void(id, 16))
 }
 
 /// thiscall `(out, b)`: `E46Mat::Mul`, the rows at `b` times the matrix into `out` (eax is `out`).

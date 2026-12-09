@@ -42,8 +42,13 @@ fn visit(host: &dyn Host, mem: &Mem, sp: u32, detector: u32, node: u32, walked: 
 impl Detector<'_> {
     /// The calls of the detector entered at `entry`, with `locals` words of locals.
     fn new<'a>(ctx: &Ctx<'a>, entry: u32, locals: u32) -> Detector<'a> {
+        Detector::new_at(ctx.host, ctx.mem.clone(), entry, locals)
+    }
+
+    /// [`new`](Detector::new) on `host` and `mem` (a clone sharing the runner's bytes) without the call.
+    fn new_at<'a>(host: &'a dyn Host, mem: Mem, entry: u32, locals: u32) -> Detector<'a> {
         let b = layout::detector_frame(entry, locals);
-        Detector { mem: ctx.mem.clone(), host: ctx.host, b, vf_cc: None, kernel: Default::default() }
+        Detector { mem, host, b, vf_cc: None, kernel: Default::default() }
     }
 
     fn slot(&self, sp: u32, entity: u32, offset: u32, args: &[u32]) -> u32 {
@@ -631,13 +636,11 @@ pub(super) fn l1_pen_vf04(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(0, 4))
 }
 
-/// stdcall `(a, b, mask, excluded, out)`: `E46_Kernel5bd0`, whether it collected any entity (eax).
-pub(super) fn kernel_5bd0(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, mask, excluded, out, ..] = r.stack;
-    let args = layout::KernelArgs { center: a, half_size: b, mask, excluded, out };
-    let mut calls = Detector { vf_cc: Some(None), ..Detector::new(ctx, r.esp, layout::KERNEL_LOCALS) };
-    let any = layout::kernel_collect(&mut ctx.mem, &mut calls, args);
-    Ok(Return::void(any as u32, 0x14))
+/// `E46_Kernel5bd0` on `mem` without the call (a direct caller): the kernel's collect at the entry `sp`.
+pub(crate) fn kernel_collect_in(host: &dyn Host, mem: &mut Mem, sp: u32, args: layout::KernelArgs) -> u32 {
+    host.ran_direct();
+    let mut calls = Detector { vf_cc: Some(None), ..Detector::new_at(host, mem.clone(), sp, layout::KERNEL_LOCALS) };
+    layout::kernel_collect(mem, &mut calls, args) as u32
 }
 
 /// thiscall `(other)`: `CL1CollisionDetector::Vf04`.

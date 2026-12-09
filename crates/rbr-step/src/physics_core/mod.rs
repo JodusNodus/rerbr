@@ -1,7 +1,7 @@
 //! Bindings of the physics core (`rbr_physics::physics_core`, exe 0x5224f0-0x5293d0 mostly): the passenger's step,
 //! `CPhysics::StepForward` and its passes, the detectors, the mounted body and the small forwarding slots.
 
-use crate::entities::{empty_hook_run, STATE_EMIT};
+use crate::entities::STATE_EMIT;
 use crate::Binding;
 use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::layout::typed::Slot;
@@ -16,20 +16,20 @@ mod step_forward;
 
 use crate::rigid_body::{BODY_EVENT_EMIT, E43VF6C, LOOKUP_TWIN, WALKER};
 pub(crate) use detection::detector_vf04;
+pub(crate) use detection::kernel_collect_in;
 use detection::{
-    collide_window, e46_l2_vf04, giant_vf04, kernel_5bd0, l1_collision_vf04, l1_pen_vf04, penetration_check,
-    penetration_ctor, penetration_vf04, run_collision_detectors, PENETRATION_CTOR,
+    collide_window, e46_l2_vf04, giant_vf04, l1_collision_vf04, l1_pen_vf04, penetration_check, penetration_ctor,
+    penetration_vf04, run_collision_detectors, PENETRATION_CTOR,
 };
 use mounted_body::{mounted_pose_update, mounted_set_state, mounted_vf64, mounted_vf6c};
-use passenger_step::step_run;
+pub(crate) use passenger_step::step as passenger_step;
 use slots::{
-    accumulate_forces, entity_vf00, entity_vf158, flag_is_one, flag_is_two, m40c0, m46a0, mat_mul, reg_wall, unlink_a,
+    accumulate_forces, entity_vf00, entity_vf158, flag_is_one, flag_is_two, m40c0, mat_mul, reg_wall, unlink_a,
 };
 pub(crate) use slots::{dispatch_vf5c, register_entity_at};
 pub(crate) use step_forward::scope;
 use step_forward::{advance_contact_bodies, advance_contact_bodies_remainder, chan_enter, prof_exit, step_forward_run};
 
-pub(crate) const PASSENGER_STEP: u32 = 0x523160;
 const MOUNTED_VF64: u32 = 0x521740;
 pub(crate) const MOUNTED_VF6C: u32 = 0x521d90;
 const WORLD_COMPOSE: u32 = 0x4e6950; // CCar::WorldCompose (thiscall: the car; point, out)
@@ -54,9 +54,7 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("physics_core", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 32] = [
-    bind(PASSENGER_STEP, "CPassenger::Step", step_run),
-    bind(0x5224f0, "E45_P24F0", empty_hook_run),
+pub static BINDINGS: [Binding; 28] = [
     bind(0x528690, "ProfExit", prof_exit),
     bind(0x529240, "CSolid::E43Vf5C", dispatch_vf5c),
     bind(0x519950, "CEntity::Vf00", entity_vf00),
@@ -70,9 +68,7 @@ pub static BINDINGS: [Binding; 32] = [
     bind(0x5240c0, "E45_M40C0", m40c0),
     bind(0x5242c0, "CL2GiganticPenetrationDetector::Vf04", giant_vf04),
     bind(0x524480, "CL2PenetrationDetector::Vf04", penetration_vf04),
-    bind(0x5246a0, "E45_M46A0", m46a0),
     bind(0x525a20, "E46L1PenDetector::Vf04", l1_pen_vf04),
-    bind(0x525bd0, "E46_Kernel5bd0", kernel_5bd0),
     bind(0x5257e0, "E46L2Detector::Vf04", e46_l2_vf04),
     bind(0x526ad0, "CL1CollisionDetector::Vf04", l1_collision_vf04),
     bind(0x526cc0, "CPhysics::PenCheck", penetration_check),

@@ -42,13 +42,13 @@ pub use detector_calls::{
     run_collision_detectors, set_cells, set_edge_result, xy, KernelArgs, KernelEntity, GIANT_LOCALS, KERNEL_LOCALS,
     L1COLL_LOCALS, L1PEN_LOCALS, L2COLL_LOCALS, L2PEN_LOCALS,
 };
+pub(crate) use globals::SIGNAL_MANAGER;
 pub use globals::{
     cell_grid, collision_global, def_debug_flags, def_flags, entity_list, link_registrar, physics, physics_global,
     relay_link, relay_target, release_target, set_app_callbacks, set_cell_grid, signal_manager, state_of, wall_manager,
     water_table, Registrar, CELL_GRID_GLOBAL, PHYSICS_GLOBAL, REGISTRARS, TELEMETRY_GLOBAL, WALL_MANAGER_GLOBAL,
     ZERO_VEC4,
 };
-pub(crate) use globals::{COLLISION_GLOBAL, SIGNAL_MANAGER};
 pub use lists::{
     conn_owner, copy_vec4, emit_traps, f32, link_next, list_head, mounted_state, push_item, register_entity, set_f32,
     set_mounted_state, set_signal_guard, set_word, signal_count_at, signal_guard, signal_overflow, signal_slot,

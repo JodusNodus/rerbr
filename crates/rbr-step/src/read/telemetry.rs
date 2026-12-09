@@ -1,18 +1,15 @@
-//! NGP's UDP telemetry packet's inputs: [`TelemetryState`] is what
-//! `live/telemetry.rs::packet` takes as plain values (one call per frame),
-//! filled by [`telemetry_state`] from the lowered image.
+//! NGP's UDP telemetry packet's inputs: [`TelemetryState`] is what `live/telemetry.rs::packet` takes as plain values
+//! (one call per frame), filled by [`telemetry_state`].
 
-use rbr_physics::car_body::layout::{brake_disc, brake_pressures, drive_at, engine_at, wheel_list_at, BrakeDisc};
+use rbr_physics::car_body::layout::{brake_disc, brake_pressures, drive_line_position_at, BrakeDisc};
 use rbr_physics::car_body::store::CarStore;
-use rbr_physics::engine_driveline::layout::{
-    engine_telemetry, DriveObjects, DriveState, EngineObjects, EngineTelemetry,
-};
+use rbr_physics::engine_driveline::layout::{engine_telemetry, EngineObjects, EngineTelemetry};
 use rbr_physics::rigid_body::layout::{car_motion, CarMotion};
-use rbr_physics::spring_damper::layout::StrutImage;
-use rbr_physics::tyre::layout::{frame_of, inner_air_temperature, is_built, Frame};
-use rbr_physics::wheel::layout::{wheel_strut, WheelStrut, STRUT, TYRE_SCRATCH};
+use rbr_physics::tyre::layout::{is_built, Frame};
+use rbr_physics::wheel::layout::{wheel_strut, WheelStrut, TYRE_SCRATCH};
 
-use crate::runner::{Runner, CAR_PTR};
+use super::state;
+use crate::runner::Runner;
 
 /// A wheel's inputs for the packet, in the image's units.
 #[derive(Clone, Debug, PartialEq)]
@@ -46,28 +43,15 @@ pub struct TelemetryState {
     pub wheels: [TelemetryWheel; 4],
 }
 
-/// [`TelemetryState`] for the car after the step. Lowers once, as the
-/// packet did (`Runner::image`).
+/// [`TelemetryState`] for the car after the step.
 pub fn telemetry_state(runner: &Runner) -> TelemetryState {
-    let mem = runner.image();
-    let car = mem.u32(CAR_PTR);
-    let parameter = mem.f32(rbr_physics::car_body::layout::drive_line_position_at(car));
-    let drive = drive_at(car);
-    let drive_state = DriveObjects::at(mem, drive).state;
-    let drive_loaded = DriveState::load(mem, drive_state);
-    let engine = engine_at(car);
-    let engine_state = EngineObjects::at(mem, engine).state;
-    TelemetryState {
-        parameter,
-        drive_speed_key: drive_loaded.drive_speed_key,
-        eff_wheel_radius: mem.eff_wheel_radius(car),
-        gear: drive_loaded.gear as u32,
-        motion: car_motion(mem, car),
-        pressures: brake_pressures(mem, car),
-        engine: engine_telemetry(mem, engine_state),
-        wheels: std::array::from_fn(|i| {
-            let wheel = mem.u32(wheel_list_at(car, i as u32));
-            let brake = brake_disc(mem, car, i as u32);
+    state(runner, |s| {
+        let car = s.car;
+        let drive = s.drive();
+        let (eff_wheel_radius, motion) = s.car(|view, car| (view.eff_wheel_radius(car), car_motion(view, car)));
+        let wheels = std::array::from_fn(|i| {
+            let wheel = s.wheel(i as u32);
+            let brake = brake_disc(&s.mem, car, i as u32);
             if wheel == 0 {
                 return TelemetryWheel {
                     exists: false,
@@ -78,25 +62,32 @@ pub fn telemetry_state(runner: &Runner) -> TelemetryState {
                     tyre: None,
                 };
             }
-            let strut_image = StrutImage::of(mem, wheel + STRUT).lift(mem);
-            let strut = Some(wheel_strut(mem, wheel));
-            let scratch = wheel + TYRE_SCRATCH;
-            let tyre = if is_built(mem, scratch) {
-                Some(TelemetryTyre {
-                    frame: frame_of(mem, scratch),
-                    inner_air_temperature: inner_air_temperature(mem, scratch),
-                })
-            } else {
-                None
-            };
+            let strut = s.strut(wheel);
+            let tyre = is_built(&s.mem, wheel + TYRE_SCRATCH).then(|| {
+                let frame = s.tyre(wheel);
+                TelemetryTyre { frame, inner_air_temperature: frame.state.inner_air_temperature }
+            });
             TelemetryWheel {
                 exists: true,
                 brake,
-                strut,
-                helper_spring_active: strut_image.controller.mode,
-                damper_damage: strut_image.fade.amount,
+                strut: Some(wheel_strut(&s.wheel_view(), wheel)),
+                helper_spring_active: strut.controller.mode,
+                damper_damage: strut.fade.amount,
                 tyre,
             }
-        }),
-    }
+        });
+        TelemetryState {
+            parameter: s.solid_f32(drive_line_position_at(car)),
+            drive_speed_key: drive.drive_speed_key,
+            eff_wheel_radius,
+            gear: drive.gear as u32,
+            motion,
+            pressures: brake_pressures(&s.mem, car),
+            engine: s.engine(
+                |e, engine| engine_telemetry(e, EngineObjects::at(e, engine).state),
+                |mem, engine| engine_telemetry(mem, EngineObjects::at(mem, engine).state),
+            ),
+            wheels,
+        }
+    })
 }
