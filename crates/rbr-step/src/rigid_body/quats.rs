@@ -1,11 +1,8 @@
 //! The quaternion helpers (`E46Quat`), on the solids' store (their operands may be a solid's words).
 
-use rbr_physics::math::quat::{mul, normalize, Quat};
+use rbr_physics::math::quat::Quat;
 use rbr_physics::rigid_body::layout::{SolidView, Vec4};
 use rbr_physics::rigid_body::store::RigidStore;
-
-use super::on_solids;
-use crate::{Ctx, Decline, Regs, Return};
 
 pub(crate) fn load_quat(s: &SolidView, at: u32) -> Quat {
     let v = s.row(at);
@@ -14,24 +11,4 @@ pub(crate) fn load_quat(s: &SolidView, at: u32) -> Quat {
 
 pub(crate) fn store_quat(s: &mut SolidView, at: u32, q: Quat) {
     s.store_row(at, Vec4 { x: q.x, y: q.y, z: q.z, w: q.w });
-}
-
-/// thiscall `(q*, out*)`: `out = this * q`; returns `out`.
-pub(super) fn quat_mul(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [q, out, ..] = r.stack;
-    on_solids(ctx, |s| {
-        let p = mul(load_quat(s, r.ecx), load_quat(s, q));
-        store_quat(s, out, p);
-    });
-    Ok(Return::void(out, 8))
-}
-
-/// thiscall `(out*)`: `out = normalize(this)`; returns `out`.
-pub(super) fn quat_norm(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let out = r.stack[0];
-    on_solids(ctx, |s| {
-        let q = normalize(load_quat(s, r.ecx));
-        store_quat(s, out, q);
-    });
-    Ok(Return::void(out, 4))
 }

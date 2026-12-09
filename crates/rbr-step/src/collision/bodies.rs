@@ -78,24 +78,10 @@ pub(crate) fn cell_word(host: &dyn Host, mem: &Mem, at: u32) -> u32 {
     host.typed().car.collision.links.next(mem, at)
 }
 
-/// CBodyLink::Unlink (0x4e0020) and the `CLink::Unlink` twin (0x47d160): thiscall on the link; eax is the pointer the
-/// original read last (see `layout::unlink`). A cell's link is the held lists' while a step holds them.
-pub(super) fn body_link_unlink(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    Ok(Return::void(unlink_at(ctx.host, &mut ctx.mem, r.ecx), 0))
-}
-
 /// `CLink::Unlink` (0x47d160) on the link, as the binding runs it: the pointer the original read last. A cell's
 /// link unlinks from the held lists while a step holds them.
 pub(crate) fn unlink_at(host: &dyn Host, mem: &mut Mem, link: u32) -> u32 {
     on_cell_links(host, mem, link, 0, |l| cell_links::unlink(l, link)).unwrap_or_else(|| layout::unlink(mem, link))
-}
-
-/// cdecl `(link, cell)`: a body's cell link moved to `cell` (`layout::move_to_cell`), on the held lists while a step
-/// holds them; eax is the cell.
-pub(super) fn move_to_cell(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [link, cell, ..] = r.stack;
-    move_to_cell_at(ctx.host, &mut ctx.mem, link, cell);
-    Ok(Return::void(cell, 0))
 }
 
 /// A body's cell link moved to `cell`, as the binding moves it: on the held lists while a step holds them, else
@@ -355,13 +341,6 @@ impl NotifyFilteredHost for Notify<'_> {
         }
         self.host.call_at(self.sp, target, visitor, &[body]).eax
     }
-}
-
-/// CBodyLink::NotifyFiltered (0x4e0080): thiscall on the list head with the visitor, ret 4. Its callers (the bound
-/// detectors) do not read eax.
-pub(super) fn notify_filtered(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    notify_filtered_at(ctx.host, &mut ctx.mem, r.esp, r.ecx, r.stack[0]);
-    Ok(Return::void(0, 4))
 }
 
 /// `CBodyLink::NotifyFiltered` entered at `esp` on the list head with the visitor, as the binding runs it.

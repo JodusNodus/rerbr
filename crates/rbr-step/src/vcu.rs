@@ -11,7 +11,6 @@ use rbr_physics::engine_driveline::{drive, store::DriveStore};
 use rbr_physics::mem::Mem;
 use rbr_physics::store::typed::Typed;
 use rbr_physics::vcu::layout::{self, Unit, VcuCalls, VcuView};
-use rbr_physics::vcu::store::VcuStore;
 
 use crate::{Binding, Ctx, Decline, Host, Regs, Return};
 
@@ -25,13 +24,7 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("vcu", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 5] = [
-    bind(TABLE_BLEND, "E49Proxy::VcuTableBlend", table_blend),
-    bind(LOOKUP_PAIR_TABLE, "NPhysics::LookupPairTable", lookup_pair_table),
-    bind(LOCK_MAX, "CScratchSim::LockMax", lock_max),
-    bind(CHECK_SLIP, "CScratchSim::CheckSlip", check_slip),
-    bind(0x537c90, "CScratchSim::CopyDef", copy_def),
-];
+pub static BINDINGS: [Binding; 1] = [bind(0x537c90, "CScratchSim::CopyDef", copy_def)];
 
 /// The VCU's callees on the typed state the step holds: the held drive's, engine's and car's run here, on their
 /// typed state with the values as arguments, each counted as a run ([`Host::ran_direct`]). They read nothing of the
@@ -126,10 +119,6 @@ impl VcuCalls for VcuCallees<'_> {
     }
 }
 
-fn f(bits: u32) -> f32 {
-    f32::from_bits(bits)
-}
-
 /// Runs `run` on the unit at `scratch` (in the typed storage the host holds, [`crate::Host::typed`]) with its
 /// callees and NGP's tuning.
 fn with_unit<T>(
@@ -177,38 +166,6 @@ pub(crate) fn unit_of(host: &dyn Host, car: u32) -> Unit {
     typed.car.vcu.unit.get()
 }
 
-/// stdcall `(table, x, lo, hi, n)`, st0. The VCU always passes 11 knots; the port's index math is checked for
-/// counts from 2.
-fn table_blend(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [table, x, lo, hi, n, ..] = r.stack;
-    if !(2..=64).contains(&n) {
-        return Err(Decline::Unsupported("knot count outside 2..=64"));
-    }
-    Ok(Return::float(layout::table_blend(&ctx.mem, table, f(x), f(lo), f(hi), n), 0x14))
-}
-
-/// stdcall `(table, x, n)`, st0.
-fn lookup_pair_table(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [table, x, n, ..] = r.stack;
-    if !(1..=64).contains(&n) {
-        return Err(Decline::Unsupported("record count outside 1..=64"));
-    }
-    Ok(Return::float(layout::lookup_pair_table(&ctx.mem, table, f(x), n), 0xc))
-}
-
-/// thiscall `(t1, t2, t3, f)`, st0: the largest of the throttle, brake and speed maps.
-fn lock_max(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [t1, t2, t3, x, ..] = r.stack;
-    let pedals = on_vcu(ctx, r.ecx, |vcu| vcu.scratch().pedals);
-    Ok(Return::float(layout::lock_max(&ctx.mem, pedals, [t1, t2, t3], f(x)) as f64, 0x10))
-}
-
-/// thiscall `(x)`, eax: the slip gate.
-fn check_slip(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let on = on_vcu(ctx, r.ecx, |vcu| layout::check_slip(vcu, f(r.stack[0])));
-    Ok(Return::void(on as u32, 4))
-}
-
 /// thiscall `(setup)`, `ret 4`: `CScratchSim::CopyDef` (0x537c90), the VCU setup into the scratch's definition, then
 /// the setup's flags into the scratch (`rbr_physics::vcu::layout::copy_def`).
 fn copy_def(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
@@ -230,36 +187,5 @@ fn tuning_in(mem: &Mem) -> layout::Tuning {
         clutch_to: d(0x1017_2338),
         clutch_slope: d(0x1017_67c4),
         cut_margin: d(0x1017_1ab4),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::tests::Script;
-
-    fn regs(ecx: u32, stack: &[u32]) -> Regs {
-        let mut r = Regs { ecx, ..Regs::default() };
-        r.stack[..stack.len()].copy_from_slice(stack);
-        r
-    }
-
-    /// Eleven knots at `at`, 0x10 apart, value at +0x0c: knot k is k * 0.25.
-    fn knots(mem: &mut Mem, at: u32) {
-        for k in 0..11 {
-            mem.map(at + 0x10 * k, &[0; 0x10]);
-            mem.set_f32(at + 0x10 * k + 0x0c, k as f32 * 0.25);
-        }
-    }
-
-    #[test]
-    fn table_blend_runs_on_game_memory() {
-        let host = Script::default();
-        let mut ctx = Ctx { mem: Mem::new(), host: &host };
-        knots(&mut ctx.mem, 0x1000);
-        let r = regs(0, &[0x1000, 0.25f32.to_bits(), 0, 1f32.to_bits(), 11]);
-        assert_eq!(table_blend(&mut ctx, &r), Ok(Return::float(0.625, 0x14)));
-        let r = regs(0, &[0x1000, 0, 0, 1f32.to_bits(), 0]);
-        assert!(table_blend(&mut ctx, &r).is_err());
     }
 }

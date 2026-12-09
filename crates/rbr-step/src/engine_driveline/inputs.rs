@@ -5,7 +5,7 @@ use rbr_physics::engine_driveline::store::{DriveStore, EngineTables};
 use rbr_physics::engine_driveline::{drive, layout};
 use rbr_physics::physics_core::layout::signal_emit;
 
-use super::{f, is_held, on_drive};
+use super::{is_held, on_drive};
 use crate::{Ctx, Decline, Regs, Return, SignalCallees};
 
 /// `ret 4` with no body (0x503860, 0x5043b0): the original does nothing with its argument.
@@ -42,29 +42,11 @@ pub(super) fn emit_gear_change(ctx: &mut Ctx, r: &Regs) -> Result<Return, Declin
 
 // CDrive setters and getters.
 
-/// thiscall `(slip)`.
-pub(super) fn set_clutch_slip(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    on_drive(ctx, r.ecx, |d| clutch_slip(d, f(r.stack[0])));
-    Ok(Return::void(0, 4))
-}
-
 /// `CDrive::Set4820`'s body (0x504820) on the drive's store: the clutch slip into its lanes. Also the VCU's direct call.
 pub(crate) fn clutch_slip(d: &mut DriveView, slip: f32) {
     let mut lanes = d.lanes();
     drive::set_clutch_slip(&mut lanes, slip);
     d.store_lanes(&lanes);
-}
-
-/// thiscall `()`, st0.
-pub(super) fn get_engine_speed(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let st0 = on_drive(ctx, r.ecx, |d| drive::engine_speed(&d.state()));
-    Ok(Return::float(st0 as f64, 0))
-}
-
-/// thiscall `()`, st0.
-pub(super) fn drive_speed_key(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let st0 = on_drive(ctx, r.ecx, |d| drive::drive_speed_key(&d.state()));
-    Ok(Return::float(st0 as f64, 0))
 }
 
 /// thiscall `()`, eax: the word at `+8` (`EngineStore::table_manager_word`).
@@ -80,12 +62,6 @@ pub(super) fn mgr_b_entry(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 /// thiscall `(idx)`, eax: the field at `+0xc` of entry `idx` (`layout::table_entry_field_at`).
 pub(super) fn mgr_b_field_at(_ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(layout::table_entry_field_at(r.ecx, r.stack[0]), 4))
-}
-
-/// thiscall `(channel, value)`, eax: the state pointer when disabled, `channel * 0x60` otherwise (`layout::set_diff_lock`).
-pub(super) fn set_diff_lock(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let eax = on_drive(ctx, r.ecx, |d| layout::set_diff_lock(d, r.stack[0], f(r.stack[1])));
-    Ok(Return::void(eax, 8))
 }
 
 /// `CDrive::Set4510` (0x504510): `jmp [[this+0x10]+4]` with `this+0x10`, the scratch member. Its slot 1 is

@@ -26,13 +26,10 @@ pub(crate) use drive_wrapper::{
     wheel_latch, wheel_slip_value, CURVE_TERM,
 };
 pub(crate) use engine_output::{engine_wrapper, starter_binding, starter_step, ENGINE_WRAPPER, OPERATOR_NEW, STARTER};
-use engine_sim::{drive_setup, link_worker, set_cut_flags, set_options, set_scratch08, sim_e9a0, vec_lerp};
+use engine_sim::{drive_setup, link_worker, set_options};
 pub(crate) use engine_sim::{engine_pedal, engine_running, engine_step};
 pub(crate) use inputs::{clear_lanes, clutch_slip};
-use inputs::{
-    drive_reset_part, drive_speed_key, emit_gear_change, emit_noise, get_engine_speed, mgr_b_entry, mgr_b_field_at,
-    mgr_b_word8, nop_ret4, set_clutch_slip, set_diff_lock,
-};
+use inputs::{drive_reset_part, emit_gear_change, emit_noise, mgr_b_entry, mgr_b_field_at, mgr_b_word8, nop_ret4};
 pub(crate) use workers::clutch_torque;
 pub(crate) use workers::step_drive;
 use workers::wheel_worker;
@@ -51,24 +48,16 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("engine_driveline", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 20] = [
+pub static BINDINGS: [Binding; 12] = [
     bind(0x501fa0, "E39_MgrB_Word8", mgr_b_word8),
     bind(0x501fb0, "E39_MgrB_Entry", mgr_b_entry),
     bind(0x502060, "E39_MgrB_FieldAt", mgr_b_field_at),
     bind(0x502c00, "E39_ClearLanes", clear_lanes),
     bind(0x504510, "CDrive::Set4510", drive_reset_part),
-    bind(0x504520, "CDrive::Get4520", get_engine_speed),
-    bind(0x504540, "CDrive::Get4540", drive_speed_key),
-    bind(0x504570, "CDrive::Set4570", set_diff_lock),
-    bind(0x504820, "CDrive::Set4820", set_clutch_slip),
     bind(0x506f20, "CSigMrRCarGearChange emit", emit_gear_change),
     bind(0x509bc0, "CDrive::M9BC0", wheel_worker),
     bind(0x50d310, "CEngine::Set48", set_options),
-    bind(0x50d340, "CEngine::SetState4", set_cut_flags),
-    bind(0x50e9a0, "CEngine::SimE9A0", sim_e9a0),
-    bind(0x50eb90, "CEngine::SetScratch08", set_scratch08),
     bind(0x50ef50, "E41EngineNoiseSignal::Emit", emit_noise),
-    bind(0x473c90, "E11_VecLerp", vec_lerp),
     bind(0x508770, "CDrive::M8770", drive_setup),
     bind(0x503ab0, "E39_Link3AB0", link_worker),
     bind(0x50d300, "E41Plain::NopD300", nop_ret4),

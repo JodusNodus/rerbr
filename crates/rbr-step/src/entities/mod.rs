@@ -38,8 +38,7 @@ use matrices::{
 };
 pub(crate) use matrices::{fetch_x_direct, op, transform_direct, Op};
 use walks::{
-    integrate_run, mul4_run, name_walk_run, node_of_run, pair_echo_run, route_pair_grids_run, vf20, vf48, vf58, vf5c,
-    vf64,
+    integrate_run, name_walk_run, node_of_run, pair_echo_run, route_pair_grids_run, vf20, vf48, vf58, vf5c, vf64,
 };
 pub(crate) use walks::{walk_at, EntityWalk};
 
@@ -105,7 +104,7 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("entities", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 65] = [
+pub static BINDINGS: [Binding; 64] = [
     bind(VF58, "CEntity::E43Vf58", vf58),
     bind(VF5C, "CEntity::E43Vf5C", vf5c),
     bind(0x519970, "CEntity::VfE8", entity_vf_e8),
@@ -126,7 +125,6 @@ pub static BINDINGS: [Binding; 65] = [
     bind(PAIR_MAB30, "E43PairWalk::MAB30", pair_echo_run),
     bind(PAIR_MAB40, "E43PairWalk::MAB40", pair_echo_run),
     bind(NODE_OF, "E43PairWalk::MFc00", node_of_run),
-    bind(MUL4, "E44Shell::M51C8C0", mul4_run),
     bind(0x51b410, "E43PairWalk::WB410", route_pair_grids_run),
     bind(FRAME_VF04, "CEntityFrame::Vf04", frame_vf04_run),
     bind(FRAME_VF08, "CEntityFrame::Vf08", frame_vf08_run),

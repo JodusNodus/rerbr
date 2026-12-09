@@ -1,11 +1,9 @@
-//! Bindings of the spring-damper ports (`rbr_physics::spring_damper`, exe 0x52dd70-0x52e8a0). The ABIs are the
-//! original's: the leaves are cdecl, the `CSpringDamper` methods thiscall.
-//! eax is the residue the original leaves where it is an argument or `this` field; elsewhere it is a scratch value
-//! no caller reads, given as 0.
+//! The spring-damper ports (`rbr_physics::spring_damper`, exe 0x52dd70-0x52e8a0) on the held struts, for the wheel
+//! step's direct calls and NGP's wrappers.
 
 use rbr_physics::spring_damper as sd;
 use rbr_physics::spring_damper::layout as damper_layout;
-use rbr_physics::spring_damper::layout::{self, StrutView};
+use rbr_physics::spring_damper::layout::StrutView;
 use rbr_physics::spring_damper::store::StrutStore;
 use rbr_physics::spring_damper::strut::StrutId;
 use rbr_physics::spring_damper::suspension::{self, Environment};
@@ -15,13 +13,7 @@ use crate::engine_driveline::SIGNALS;
 use crate::ngp::{at, data_f32, f, SETTINGS};
 use rbr_physics::mem::Mem;
 
-use crate::{Binding, Ctx, Decline, Host, Regs, Return};
-
-const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
-    crate::bind("spring_damper", addr, name, run)
-}
-
-pub static BINDINGS: [Binding; 1] = [bind(0x52dbd0, "CSpringDamper::CopyStateToDef", copy_state_to_def)];
+use crate::{Ctx, Decline, Host, Regs, Return};
 
 /// Runs `run` on the strut whose controller is `controller` (the original's `ecx`): in the typed storage the host
 /// holds ([`crate::Host::typed`]).
@@ -60,13 +52,6 @@ pub(crate) fn update_and_reset_in(host: &dyn Host, mem: &mut Mem, strut: u32) ->
         sd::strut::reset_outputs(store, id);
         store.controller(id).signal.owner_id
     })
-}
-
-/// thiscall `(setup)`, `ret 4`: `CSpringDamper::CopyStateToDef` (0x52dbd0), the setup into the strut's definition
-/// (`layout::apply_setup`).
-fn copy_state_to_def(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    layout::apply_setup(&mut ctx.mem, r.ecx, r.stack[0]);
-    Ok(Return::void(0, 4))
 }
 
 // NGP's spring and damper wrappers: the wrapper of

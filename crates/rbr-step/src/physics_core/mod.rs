@@ -18,17 +18,14 @@ use crate::rigid_body::{BODY_EVENT_EMIT, E43VF6C, LOOKUP_TWIN, WALKER};
 pub(crate) use detection::detector_vf04;
 pub(crate) use detection::kernel_collect_in;
 use detection::{
-    collide_window, e46_l2_vf04, giant_vf04, l1_collision_vf04, l1_pen_vf04, penetration_check, penetration_ctor,
-    penetration_vf04, run_collision_detectors, PENETRATION_CTOR,
+    e46_l2_vf04, giant_vf04, l1_collision_vf04, l1_pen_vf04, penetration_ctor, penetration_vf04, PENETRATION_CTOR,
 };
 use mounted_body::{mounted_pose_update, mounted_set_state, mounted_vf64, mounted_vf6c};
 pub(crate) use passenger_step::step as passenger_step;
-use slots::{
-    accumulate_forces, entity_vf00, entity_vf158, flag_is_one, flag_is_two, m40c0, mat_mul, reg_wall, unlink_a,
-};
+use slots::{accumulate_forces, entity_vf00, entity_vf158, m40c0, mat_mul, unlink_a};
 pub(crate) use slots::{dispatch_vf5c, register_entity_at};
 pub(crate) use step_forward::scope;
-use step_forward::{advance_contact_bodies, advance_contact_bodies_remainder, chan_enter, prof_exit, step_forward_run};
+use step_forward::step_forward_run;
 
 const MOUNTED_VF64: u32 = 0x521740;
 pub(crate) const MOUNTED_VF6C: u32 = 0x521d90;
@@ -54,15 +51,11 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("physics_core", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 28] = [
-    bind(0x528690, "ProfExit", prof_exit),
+pub static BINDINGS: [Binding; 18] = [
     bind(0x529240, "CSolid::E43Vf5C", dispatch_vf5c),
     bind(0x519950, "CEntity::Vf00", entity_vf00),
     bind(0x519aa0, "CEntity::E43Vf158", entity_vf158),
     bind(0x4e41a0, "E34Link10::UnlinkA", unlink_a),
-    bind(0x5263d0, "CPhysics::CState::RegWall", reg_wall),
-    bind(0x521920, "E45_M1920", flag_is_one),
-    bind(0x521940, "E45_M1940", flag_is_two),
     bind(MOUNTED_VF64, "CMountedRigidBody::Vf64", mounted_vf64),
     bind(MOUNTED_VF6C, "CMountedRigidBody::Vf6c", mounted_vf6c),
     bind(0x5240c0, "E45_M40C0", m40c0),
@@ -71,16 +64,10 @@ pub static BINDINGS: [Binding; 28] = [
     bind(0x525a20, "E46L1PenDetector::Vf04", l1_pen_vf04),
     bind(0x5257e0, "E46L2Detector::Vf04", e46_l2_vf04),
     bind(0x526ad0, "CL1CollisionDetector::Vf04", l1_collision_vf04),
-    bind(0x526cc0, "CPhysics::PenCheck", penetration_check),
-    bind(0x526d20, "CPhysics::CollideWork", collide_window),
     bind(0x5273a0, "CPhysics::StepForward", step_forward_run),
-    bind(0x528880, "E46ProfChan::Enter", chan_enter),
     bind(0x528c20, "E46Mat::Mul", mat_mul),
     bind(0x529250, "CSolid::E43Vf60", accumulate_forces),
     bind(PENETRATION_CTOR, "CL2PenetrationDetector::Ctor", penetration_ctor),
-    bind(0x526a70, "CPhysics::Work6a70", run_collision_detectors),
-    bind(0x525640, "CPhysics::Work5640", advance_contact_bodies),
-    bind(0x525760, "CPhysics::Work5760", advance_contact_bodies_remainder),
     bind(0x521910, "E45Smalls::M1910", mounted_set_state),
     bind(0x521980, "E45_M1980", mounted_pose_update),
 ];

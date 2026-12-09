@@ -22,17 +22,16 @@ mod window;
 use crate::engine_driveline::SIGNALS;
 use crate::entities::{EntityWalk, COPY16_WALK, STATE_EMIT};
 pub(crate) use contact::contact_vote_direct;
-use contact::{big_a, e43vf70, vf81x};
+use contact::{e43vf70, vf81x};
 pub(crate) use force_pass::e43vf64_at;
 use force_pass::{e43vf64, mounted_vf128, response_run};
 use pose::e43vf6c;
-use quats::{quat_mul, quat_norm};
 use rbr_physics::entities::tree::ChildCall;
 pub(crate) use slots::{accumulate_direct, e43vf138, impulse_run};
 use slots::{
     clamp_velocity_along, damping_emit, e43vf74, e43vfa0, fold_rows, inverse_mass, new_def, quat_diff_rows,
-    quat_plus_rows, quat_rows_b8, quat_transform_rows, ring_append, scale_add_rows, state_ctor, step76, step77,
-    transform_rows, transform_rows3, vf20_jump, vf85,
+    quat_plus_rows, quat_rows_b8, quat_transform_rows, ring_append, scale_add_rows, step76, step77, transform_rows,
+    transform_rows3, vf20_jump, vf85,
 };
 use window::{
     advance_rest, back_step, e43vf158, e43vf90, e43vf94, scratch_reset_after_entity, vf16_helper, vf17x, window_start,
@@ -137,7 +136,7 @@ const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("rigid-body", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 44] = [
+pub static BINDINGS: [Binding; 40] = [
     bind(NEW_DEF, "CSolid::NewDef", new_def),
     bind(E46_IMPULSE640, "E46Impulse::Impulse640", clamp_velocity_along),
     bind(E43VF13C, "CSolid::E43Vf13C", inverse_mass),
@@ -151,7 +150,6 @@ pub static BINDINGS: [Binding; 44] = [
     bind(E43VFA0, "CSolid::E43VfA0", e43vfa0),
     bind(VF20_JUMP, "CSolid::E43Vf20", vf20_jump),
     bind(VF16_HELPER, "E47_Vf16Helper", vf16_helper),
-    bind(STATE_CTOR, "E47SolidState::ctor", state_ctor),
     bind(VF17X, "E47SolidState::Vf17x", vf17x),
     bind(E43VF74, "CSolid::E43Vf74", e43vf74),
     bind(E43VFAC, "CSolid::E43VfAC", transform_rows),
@@ -173,12 +171,9 @@ pub static BINDINGS: [Binding; 44] = [
     bind(VF_EX, "CSolid::VfEx", advance_rest),
     bind(0x52ac80, "CSolid::E43Vf9C", scale_add_rows),
     bind(VF81X, "CSolid::Vf81x", vf81x),
-    bind(BIG_A, "CSolid::BigA", big_a),
     bind(E43VF6C, "CSolid::E43Vf6C", e43vf6c),
     bind(E43VF70, "CSolid::E43Vf70", e43vf70),
     bind(E43VF64, "CSolid::E43Vf64", e43vf64),
-    bind(0x483dd0, "E15Shell::M83DD0", quat_mul),
-    bind(0x4e4c70, "E34Quat::Norm", quat_norm),
     bind(STEP76, "CSolid::Step76", step76),
     bind(VF85, "CSolid::Vf85", vf85),
     bind(STEP77, "CSolid::Step77", step77),

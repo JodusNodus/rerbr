@@ -456,6 +456,32 @@ Kept (an exe table holds the address):
 - `CMultiSignal1<CSigCarControl>::Emit` (0x48cd90): the exe holds it nowhere, but it stays with the other emits
   until they become events (`runner/playback.rs` names its frame).
 
+## A1b. Second measurement (2026-12-09, after the direct calls)
+
+The entry counters again on the gate's drives (drive2/5 plain, with aids and
+poisoned, drive1/2, ngp-pair1, the five autopilot playbacks) and the 17
+school lessons: 158 bound addresses entered. A binding was deleted when no
+run entered it, the 1.02 exe holds its address in no data word, and no
+source in `crates/` names the address outside its bind row, a constant's
+definition, the leaves table, a `use` line or a comment (emits left out,
+they become events). 57 bindings:
+
+`` (0x43c630), `` (0x473b30), `` (0x473c90), `` (0x473cd0), `` (0x47d160),
+`` (0x483dd0), `` (0x4e0080), `` (0x4e4c70), `` (0x4e6660), `` (0x4e66a0),
+`` (0x4e6730), `` (0x4e6770), `` (0x4f1e40), `` (0x4f1ed0), `` (0x4f3950),
+`` (0x4f3d20), `` (0x4f4390), `(ours)` (0x4faeb0), `` (0x4fb7f0),
+`` (0x4fbc20), `` (0x4fbca0), `` (0x4fc590), `` (0x4fca20), `` (0x4fd760),
+`` (0x4febc0), `` (0x4ff070), `` (0x504520), `` (0x504540), `` (0x504570),
+`` (0x504820), `` (0x50d340), `` (0x50e9a0), `` (0x50eb90), `` (0x51c8c0),
+`` (0x521920), `` (0x521940), `` (0x525640), `` (0x525760), `` (0x5263d0),
+`` (0x526a70), `` (0x526cc0), `` (0x526d20), `` (0x528690), `` (0x528880),
+`` (0x52b9f0), `` (0x52d280), `` (0x52db10), `` (0x52dbd0), `` (0x532470),
+`` (0x5326c0), `` (0x533490), `` (0x534760), `` (0x534e70), `` (0x536880),
+`` (0x536950), `` (0x537110), `` (0x5376e0).
+
+The tables above this section are the first measurement and list bindings
+that no longer exist.
+
 ## A2. Unreached by the runs but with a static route (entered = 0)
 
 - `CBody::VfCC` (0x4e1230): vtable `CCar/CCarBody/CSolid/Hinged/Mounted/
