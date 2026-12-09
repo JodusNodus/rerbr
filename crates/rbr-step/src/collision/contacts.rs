@@ -35,18 +35,6 @@ struct D8CallsAt<'a> {
     list: u32,
 }
 
-const VF30_SLOT: u32 = 0x30;
-const VF34_SLOT: u32 = 0x34;
-const VF_E8_SLOT: u32 = 0xe8;
-const APPEND_SLOT: u32 = 0x4;
-
-impl D8CallsAt<'_> {
-    fn virtual_call(&mut self, object: u32, slot: u32, args: &[u32]) -> u32 {
-        let target = layout::vtable_slot(self.mem, object, slot);
-        crate::call_or_trivial(self.host, 0, target, object, args)
-    }
-}
-
 impl EdgeHitsCalls for D8CallsAt<'_> {
     fn ray_seeds(&mut self, ray: u32) {
         super::ray_seeds_at(self.host, &mut self.mem.clone(), ray);
@@ -57,17 +45,15 @@ impl EdgeHitsCalls for D8CallsAt<'_> {
     }
 
     fn other_second_transform(&mut self) -> u32 {
-        self.virtual_call(self.other, VF34_SLOT, &[])
+        crate::entities::dispatch::second_frame_of(self.host, self.mem, self.other)
     }
 
     fn other_transform(&mut self) -> u32 {
-        let target = layout::vtable_slot(self.mem, self.other, VF30_SLOT);
-        crate::call_or_trivial(self.host, 0, target, self.other, &[])
+        crate::entities::dispatch::frame_of(self.host, self.mem, self.other)
     }
 
     fn this_transform(&mut self) -> u32 {
-        let target = layout::vtable_slot(self.mem, self.this, VF30_SLOT);
-        crate::call_or_trivial(self.host, 0, target, self.this, &[])
+        crate::entities::dispatch::frame_of(self.host, self.mem, self.this)
     }
 
     fn combine(&mut self, out: u32, src: u32, worker: u32) {
@@ -83,7 +69,17 @@ impl EdgeHitsCalls for D8CallsAt<'_> {
     }
 
     fn grid_hit(&mut self, twin: u32, desc: u32, payload: u32) -> bool {
-        self.virtual_call(self.other, VF_E8_SLOT, &[twin, desc, 0x8000_0001, payload, 1]) != 0
+        crate::entities::dispatch::box_test(
+            self.host,
+            &mut self.mem.clone(),
+            self.other,
+            0,
+            twin,
+            desc,
+            0x8000_0001,
+            payload,
+            1,
+        ) != 0
     }
 
     fn compose(&mut self, out: u32, payload: u32, worker: u32) {
@@ -113,8 +109,7 @@ impl EdgeHitsCalls for D8CallsAt<'_> {
     }
 
     fn append(&mut self, event: u32) {
-        let target = layout::vtable_slot(self.mem, self.list, APPEND_SLOT);
-        self.host.call(target, self.list, &[event]);
+        crate::entities::dispatch::append_event(self.host, &mut self.mem.clone(), self.list, event);
     }
 
     fn ray_clear(&mut self, ray: u32) {
@@ -131,12 +126,7 @@ struct VfD0Calls<'a> {
     esp: u32,
 }
 
-impl VfD0Calls<'_> {
-    fn slot(&self, sp: u32, entity: u32, slot: u32, args: &[u32]) -> u32 {
-        let target = self.mem.u32(self.mem.u32(entity) + slot);
-        self.host.call_at(sp, target, entity, args).eax
-    }
-}
+impl VfD0Calls<'_> {}
 
 impl GridContactHost for VfD0Calls<'_> {
     fn ray_seeds(&mut self, _sp: u32, grid: u32) {
@@ -154,8 +144,8 @@ impl GridContactHost for VfD0Calls<'_> {
     }
 
     fn transform(&mut self, sp: u32, entity: u32) -> u32 {
-        let target = self.mem.u32(self.mem.u32(entity) + 0x30);
-        crate::call_or_trivial(self.host, sp, target, entity, &[])
+        let _ = sp;
+        crate::entities::dispatch::frame_of(self.host, &self.mem, entity)
     }
 
     fn grid_active(&mut self, entity: u32) -> u32 {
@@ -171,11 +161,12 @@ impl GridContactHost for VfD0Calls<'_> {
     }
 
     fn contact_query(&mut self, sp: u32, entity: u32, args: [u32; 8]) -> u32 {
-        self.slot(sp, entity, 0xf0, &args)
+        crate::entities::dispatch::contact_query(self.host, &mut self.mem, entity, sp, args)
     }
 
     fn append(&mut self, sp: u32, list: u32, event: u32) {
-        self.slot(sp, list, 4, &[event]);
+        let _ = sp;
+        crate::entities::dispatch::append_event(self.host, &mut self.mem, list, event);
     }
 
     fn fetch_y(&mut self, sp: u32, matrix: u32, out: u32, transform: u32) {
@@ -264,10 +255,9 @@ impl GridContactHost for VfD0Calls<'_> {
 
 impl PairContactHost for VfD0Calls<'_> {
     fn second_transform(&mut self, entity: u32) -> u32 {
-        // Pair walk only (`pair_contacts`): its `call_sp(1)`.
-        let sp = layout::pair_walk_frame(self.esp).call_sp(1);
-        let target = self.mem.u32(self.mem.u32(entity) + 0x34);
-        crate::call_or_trivial(self.host, sp, target, entity, &[])
+        // Pair walk only (`pair_contacts`): its `call_sp(1)` places the call, but the slot is trivial.
+        let _ = layout::pair_walk_frame(self.esp).call_sp(1);
+        crate::entities::dispatch::second_frame_of(self.host, &self.mem, entity)
     }
 
     fn edge_pair(&mut self, sp: u32, grid: u32, args: [u32; 10]) -> u32 {
@@ -324,13 +314,11 @@ struct E8CallsAt<'a> {
 
 /// The entry esp of `VfF4` when the original calls it from CBody::VfE8's frame.
 const VF_E8_CALL_SP: u32 = 0x2c;
-const VF_F4_SLOT: u32 = 0xf4;
 
 impl GridHitCalls for E8CallsAt<'_> {
     fn box_edge_hit(&mut self, a: u32, b: u32, record: u32) -> u32 {
-        let target = layout::vtable_slot(self.mem, self.this, VF_F4_SLOT);
         let args = layout::grid_hit_args(a, b, record);
-        self.host.call_at(self.sp - VF_E8_CALL_SP, target, self.this, &args).eax
+        crate::entities::dispatch::edge_test(self.host, &mut *self.mem, self.this, self.sp - VF_E8_CALL_SP, args)
     }
 
     fn take_grid_flags(&mut self) -> (u32, u32) {
@@ -362,24 +350,17 @@ struct F4CallsAt<'a> {
     sp: u32,
 }
 
-impl F4CallsAt<'_> {
-    /// A thiscall with no arguments on the body's vtable slot `slot`, entered at `sp`.
-    fn virtual_call(&mut self, slot: u32, sp: u32) -> u32 {
-        let target = layout::vtable_slot(self.mem, self.this, slot);
-        crate::call_or_trivial(self.host, sp, target, self.this, &[])
-    }
-}
+impl F4CallsAt<'_> {}
 
 impl BoxEdgeHitCalls for F4CallsAt<'_> {
     fn second_transform(&mut self) -> u32 {
-        self.virtual_call(VF34_SLOT, self.sp - 4)
+        crate::entities::dispatch::second_frame_of(self.host, self.mem, self.this)
     }
 
     // The original pushes the compose arguments before the second and third calls, so those run lower; the callee
     // takes none, and nothing it writes is read after the call, so the entry at `sp - 4` is equivalent.
     fn transform(&mut self) -> u32 {
-        let target = layout::vtable_slot(self.mem, self.this, VF30_SLOT);
-        crate::call_or_trivial(self.host, self.sp - 4, target, self.this, &[])
+        crate::entities::dispatch::frame_of(self.host, self.mem, self.this)
     }
 
     fn fetch_x(&mut self, matrix: u32, out: u32, t: u32) {
@@ -406,4 +387,29 @@ impl BoxEdgeHitCalls for F4CallsAt<'_> {
         let identity = self.mem.u32(layout::IDENTITY_WORKER_SLOT);
         crate::entities::op(self.host, self.sp - 0x10, transform, Op::ComposeB { src: point, o2: identity, out });
     }
+}
+
+/// `CBody::VfE8` on the body `this` entered at `entry` with `(a, b, record, last)`, as the binding runs it: the hit
+/// flag. The `VfF4` call goes to the kind dispatch.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn body_box_test_at(
+    host: &dyn Host,
+    mem: &mut Mem,
+    this: u32,
+    entry: u32,
+    a: u32,
+    b: u32,
+    record: u32,
+    last: u32,
+) -> u32 {
+    let mut calls = E8CallsAt { mem, host, this, sp: entry };
+    body_slots::grid_hit(&mut calls, a, b, record, last)
+}
+
+/// `CBody::VfF4` on the body `this` entered at `entry` with its eight words, as the binding runs it: the hit flag.
+/// The transforms go to the kind dispatch.
+pub(crate) fn body_edge_test_at(host: &dyn Host, mem: &mut Mem, this: u32, entry: u32, args: [u32; 8]) -> u32 {
+    let frame = layout::box_edge_hit_frame(entry, args);
+    let mut calls = F4CallsAt { mem, host, this, sp: layout::box_edge_hit_sp(entry) };
+    body_slots::box_edge_hit(&mut calls, &frame)
 }

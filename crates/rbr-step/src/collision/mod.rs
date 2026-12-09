@@ -23,8 +23,8 @@ pub(crate) use bodies::{
 use bodies::{body_vf11c, body_vf40, body_vf_cc, lookup_twin, state_unka44};
 pub(crate) use bodies::{notify_filtered_at, reset_state_at, unlink_at};
 use brake_wall::{brake_wall_vf_e8, brake_wall_vf_f0, raycast_entry, wall_vf_cc};
+pub(crate) use contacts::{body_box_test_at, body_edge_test_at, body_vf_d8, body_vf_e8, body_vf_f4};
 use contacts::{body_vf_d0, body_vf_dc};
-pub(crate) use contacts::{body_vf_d8, body_vf_e8, body_vf_f4};
 use edge::edge_edge;
 pub(crate) use queries::{
     collect_at, copy_grid_at, face_query_at, mesh_ray_query_in, ray_clear_at, ray_seeds_at, sample_a_at, sample_b_at,

@@ -13,6 +13,8 @@ const GROUND_VTABLE: u32 = 0x0073_CF1C;
 /// `E34WallVf`, a brake wall.
 const WALL_VTABLE: u32 = 0x0073_7E04;
 const DUMMY_VTABLE: u32 = 0x0074_F64C;
+/// `CCollisionSolver` (its slot 1 appends an event).
+const SOLVER_VTABLE: u32 = 0x0073_9978;
 /// `CCollisionMeshOpen` and `CCollisionMeshWater`: the two hold the same functions in every slot dispatched so far
 /// (0x80, 0x10c, 0x110, 0x114, 0x118).
 const OPEN_MESH_VTABLE: u32 = 0x0073_95E4;
@@ -37,6 +39,7 @@ pub enum World {
     Wall,
     Dummy,
     Mesh,
+    Solver,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,6 +62,7 @@ pub fn kind_of(mem: &Mem, entity: u32) -> Kind {
         WALL_VTABLE => Kind::World(World::Wall),
         DUMMY_VTABLE => Kind::World(World::Dummy),
         OPEN_MESH_VTABLE | WATER_MESH_VTABLE => Kind::World(World::Mesh),
+        SOLVER_VTABLE => Kind::World(World::Solver),
         vtable => panic!("unknown entity vtable {vtable:#x} for entity {entity:#x}"),
     }
 }
