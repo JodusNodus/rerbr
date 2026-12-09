@@ -19,7 +19,13 @@ pub fn record(picture: &Picture) {
     let Some(out) = out else { return };
     let mut out = out.lock().unwrap();
     writeln!(out, "{}", line(picture)).expect("RBR_PICTURE_HASH: write");
-    out.flush().expect("RBR_PICTURE_HASH: write");
+}
+
+/// Flushes the picture hash file when `$RBR_PICTURE_HASH` is set.
+pub fn flush() {
+    if let Some(Some(out)) = OUT.get() {
+        out.lock().unwrap().flush().expect("RBR_PICTURE_HASH: flush");
+    }
 }
 
 /// Each field's name, hash and length.

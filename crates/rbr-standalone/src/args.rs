@@ -184,6 +184,10 @@ pub struct Args {
     /// `--wall-clock FILE` (with `--recorded-payload`): the recording's wall clock per step for NGP's starter.
     pub wall_clock: Option<PathBuf>,
     pub trace_out: Option<PathBuf>,
+    /// `--trace-ext-out FILE` (headless): write only the `.ext` sidecar, skipping the large FRM1 trace.
+    pub trace_ext_out: Option<PathBuf>,
+    /// `--stop-on-diff` (headless): stop at the first step whose unmasked car/wheel words differ from the recording.
+    pub stop_on_diff: bool,
     /// `--telemetry-out FILE` (with `--recording`, research tooling): our UDP telemetry packet after each driving
     /// step, as `harness/telemetry_udp.py` captures the original's (`live/telemetry.rs`).
     pub telemetry_out: Option<PathBuf>,
@@ -302,6 +306,10 @@ fn parse(
         }
         if flag == "--recorded-payload" {
             args.recorded_payload = true;
+            continue;
+        }
+        if flag == "--stop-on-diff" {
+            args.stop_on_diff = true;
             continue;
         }
         let value = it.next().ok_or(format!("{flag}: no value"))?;
@@ -434,6 +442,7 @@ fn parse(
             "--profile" => args.profile = Some(value.to_owned()),
             "--events-out" => args.events_out = Some(PathBuf::from(value)),
             "--trace-out" => args.trace_out = Some(PathBuf::from(value)),
+            "--trace-ext-out" => args.trace_ext_out = Some(PathBuf::from(value)),
             "--telemetry-out" => args.telemetry_out = Some(PathBuf::from(value)),
             "--steer-breakdown" => args.steer_breakdown = Some(PathBuf::from(value)),
             "--aero" => {
@@ -573,10 +582,13 @@ fn parse(
     if args.events_out.is_some() && (args.live || args.recording.is_none() || args.autopilot.is_some()) {
         return Err("--events-out needs --recording, and no --live or --autopilot".into());
     }
-    if (args.recorded_payload || args.trace_out.is_some())
+    if (args.recorded_payload || args.trace_out.is_some() || args.trace_ext_out.is_some() || args.stop_on_diff)
         && (args.live || args.recording.is_none() || args.autopilot.is_some())
     {
         return Err("--recorded-payload and --trace-out need --recording, and no --live or --autopilot".into());
+    }
+    if args.trace_out.is_some() && args.trace_ext_out.is_some() {
+        return Err("--trace-out and --trace-ext-out cannot both be given".into());
     }
     if args.telemetry_out.is_some() && (args.live || args.recording.is_none() || args.autopilot.is_some()) {
         return Err("--telemetry-out needs --recording, and no --live or --autopilot".into());
@@ -584,7 +596,7 @@ fn parse(
     if args.steer_breakdown.is_some() && (args.live || (args.recording.is_none() && args.autopilot.is_none())) {
         return Err("--steer-breakdown needs --recording or --autopilot, and no --live".into());
     }
-    if ffb_settings.is_some() && args.trace_out.is_none() {
+    if ffb_settings.is_some() && args.trace_out.is_none() && args.trace_ext_out.is_none() {
         return Err("--ffb-settings needs --trace-out".into());
     }
     if (args.extra_payloads.is_some() || args.wall_clock.is_some()) && !args.recorded_payload {
@@ -1027,6 +1039,16 @@ mod tests {
                     assert_eq!(a.ffb_settings.strength, 0.5);
                 },
             ),
+            (
+                format!("{REC} --recorded-payload --trace-ext-out T.ext --stop-on-diff --ffb-settings 1,0.5,0,0.1,0.2"),
+                |a| {
+                    assert!(a.recorded_payload);
+                    assert!(a.stop_on_diff);
+                    assert_eq!(a.trace_ext_out, Some(PathBuf::from("T.ext")));
+                    assert!(a.trace_out.is_none());
+                    assert_eq!(a.ffb_settings.strength, 0.5);
+                },
+            ),
             (format!("{BOOT_REC} --events-out E"), |a| assert_eq!(a.events_out, Some(PathBuf::from("E")))),
             (format!("{LIVE} --frames F"), |a| assert_eq!(a.frames.as_deref(), Some("F"))),
             (format!("{LIVE} --telemetry-udp 127.0.0.1:6776"), |a| {
@@ -1165,6 +1187,7 @@ mod tests {
                 format!("{LIVE} --steer-breakdown S.csv"),
                 "--steer-breakdown needs --recording or --autopilot, and no --live",
             ),
+            (format!("{REC} --trace-out T --trace-ext-out E"), "--trace-out and --trace-ext-out cannot both be given"),
             (format!("{REC} --recorded-payload --ffb-settings 1,1,0,0,0"), "--ffb-settings needs --trace-out"),
             (format!("{REC} --extra-payloads EP"), "--extra-payloads and --wall-clock need --recorded-payload"),
             (format!("{REC} --pilot autopilot"), "--pilot needs --live"),
