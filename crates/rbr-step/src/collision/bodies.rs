@@ -9,7 +9,7 @@ use rbr_physics::collision::overlap;
 use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::layout::detect_calls::{self as detect, GridHost};
 
-use super::{Callees, E37_WALL_SYNC};
+use super::Callees;
 use crate::entities::Op;
 use crate::{Ctx, Decline, Host, Regs, Return};
 
@@ -28,13 +28,9 @@ impl StateHost for StateCallees<'_> {
     }
 
     fn sync_grid(&mut self, wall: u32, body: u32, vec_a: u32, vec_b: u32) -> u32 {
-        // `CColGrid::SyncGrid`'s port, counted as its run. The binding declines nothing here that the
-        // port does not.
         let esp = crate::enter(self.host, self.sp);
-        match super::sync_grid_at(self.host, &mut self.mem, esp, wall, body, vec_a, vec_b) {
-            Some(eax) => eax,
-            None => super::call_grid(self.host, self.sp, E37_WALL_SYNC, wall, &[body, vec_a, vec_b]).eax,
-        }
+        super::sync_grid_at(self.host, &mut self.mem, esp, wall, body, vec_a, vec_b)
+            .expect("edge count above the scratch window")
     }
 }
 
@@ -92,31 +88,16 @@ pub(crate) fn move_to_cell_at(host: &dyn Host, mem: &mut Mem, link: u32, cell: u
     }
 }
 
-/// CCellGrid::LookupTwin (0x4e03b0): thiscall on the grid with `(x, y)`; eax is the point's link. The grid's header and
-/// slots are the held table's while a step holds it ([`Host::typed`]), else the image's.
-pub(super) fn lookup_twin(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [x, y, ..] = r.stack.map(f32::from_bits);
-    let mut alloc = Callees(ctx.host);
-    let t = ctx.host.typed();
+/// `CCellGrid::LookupTwin` (0x4e03b0) on `grid` with `(x, y)`: the point's link, lazily building the cell block on
+/// the held table while a step holds it, else on the image.
+pub(crate) fn lookup_twin_at(host: &dyn Host, mem: &mut Mem, grid: u32, x: f32, y: f32) -> u32 {
+    host.ran_direct();
+    let mut alloc = Callees(host);
+    let t = host.typed();
     let c = &t.car.collision;
-    let held = c.cells.link_or_build(&mut alloc, &mut ctx.mem, r.ecx, x, y, |block| c.links.add_block(block));
+    let held = c.cells.link_or_build(&mut alloc, mem, grid, x, y, |block| c.links.add_block(block));
     drop(t);
-    let link = held.unwrap_or_else(|| layout::cell_link_at(&mut alloc, &mut ctx.mem, r.ecx, x, y));
-    Ok(Return::void(link, 8))
-}
-
-/// The link of the point `(x, y)` on the grid at `grid` from the table a step holds, in place of the call at `sp`,
-/// counted as a run of
-/// `LookupTwin` ([`Host::ran_direct`]): `None` per call, for another grid and for a cell with no link block yet
-/// (the caller calls, and the binding builds it).
-pub(crate) fn held_cell_link(host: &dyn Host, mem: &mut Mem, sp: u32, grid: u32, x: f32, y: f32) -> Option<u32> {
-    match host.typed().car.collision.cells.link_at(mem, grid, x, y)? {
-        CellLink::Link(link) if sp != 0 => {
-            host.ran_direct();
-            Some(link)
-        }
-        _ => None,
-    }
+    held.unwrap_or_else(|| layout::cell_link_at(&mut alloc, mem, grid, x, y))
 }
 
 /// The cell registration of the pose and window steps on the cell table and lists a step holds: `CCellGrid::LookupTwin`
@@ -191,21 +172,20 @@ pub(super) fn body_vf40(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(layout::reset_body(&mut Vf40Callees { host: ctx.host, mem: &ctx.mem, sp: r.esp }, r.ecx), 0))
 }
 
-/// CBody::VfCC (0x4e1230): thiscall on the body with two corner matrices; eax is the flag. The corners go to the
-/// frame below the call (as `collect`), where the original's own frame would hold them.
-pub(super) fn body_vf_cc(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [first, second, ..] = r.stack;
-    let flag = layout::aabb_pretest(&mut BodyCallees(ctx.host), &mut ctx.mem, r.ecx, first, second, r.esp - 0x800);
-    Ok(Return::void(flag, 8))
-}
-
 /// The original callees of CBody's own methods, run through the host: thiscall on the state and on the body, and
 /// `E33Mat34::FetchX` on a corner matrix.
 pub(crate) struct BodyCallees<'a>(pub(crate) &'a dyn Host);
 
 impl ClearGridHost for BodyCallees<'_> {
     fn sync_grid(&mut self, grid: u32, source: u32, lower: u32, upper: u32) -> u32 {
-        super::call_grid(self.0, 0, E37_WALL_SYNC, grid, &[source, lower, upper]).eax
+        let esp = crate::enter(self.0, 0);
+        let mut out = 0;
+        self.0.with_image(&mut |mem| {
+            out = super::sync_grid_at(self.0, mem, esp, grid, source, lower, upper)
+                .expect("edge count above the scratch window");
+            None
+        });
+        out
     }
 }
 
@@ -327,17 +307,8 @@ impl NotifyFilteredHost for Notify<'_> {
 
     fn visit(&mut self, mem: &mut Mem, visitor: u32, body: u32) -> u32 {
         let target = mem.u32(mem.u32(visitor) + 4);
-        // A detector's is run here on the runner, as the host would run it: the call's words, then the binding
-        // entered at `sp` (the calls it makes are all placed from its entry).
-        if let Some(run) = crate::physics_core::detector_vf04(target) {
-            if self.sp != 0 {
-                self.host.ran_direct();
-                let mut stack = [0; crate::STACK_ARGS];
-                stack[0] = body;
-                let regs = crate::Regs { ecx: visitor, esp: self.sp, stack, ..crate::Regs::default() };
-                let mut ctx = Ctx { mem: mem.clone(), host: self.host };
-                return run(&mut ctx, &regs).map_or_else(|_| unreachable!("a detector declines nothing"), |r| r.eax);
-            }
+        if crate::physics_core::dispatch_detector_vf04(self.host, mem, self.sp, target, visitor, body) {
+            return 0;
         }
         self.host.call_at(self.sp, target, visitor, &[body]).eax
     }
@@ -349,9 +320,7 @@ pub(crate) fn notify_filtered_at(host: &dyn Host, mem: &mut Mem, esp: u32, head:
     links::notify_filtered(mem, head, visitor, &mut calls);
 }
 
-pub(crate) const BODY_VF11C: u32 = 0x4e1200;
-
-/// `CBody::Vf11C` (`body_vf11c`) on `body` with `(lo, hi)` entered at `sp`, run here, its two copies too, none of
+/// `CBody::Vf11C` on `body` with `(lo, hi)` entered at `sp`, run here, its two copies too, none of
 /// the calls' words written; false (nothing done) without a given `sp`.
 pub(crate) fn body_box_direct(mem: &mut Mem, sp: u32, body: u32, lo: u32, hi: u32) -> bool {
     if sp == 0 {
@@ -362,14 +331,4 @@ pub(crate) fn body_box_direct(mem: &mut Mem, sp: u32, body: u32, lo: u32, hi: u3
         layout::vec4_copy_from(mem, to, from);
     }
     true
-}
-
-/// CBody::Vf11C (0x4e1200): thiscall on the body with `(lo, hi)`, ret 8: `E01Vec4::CopyFrom` of its lower bound to `lo`
-/// and its upper bound to `hi`, each entering below the saved esi and the pushed source; eax is the second copy's.
-pub(super) fn body_vf11c(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [lo, hi, ..] = r.stack;
-    let (lower, upper) = Body::new(r.ecx).bounds_at();
-    super::copy_vec4(ctx.host, &mut ctx.mem, lo, lower);
-    let eax = super::copy_vec4(ctx.host, &mut ctx.mem, hi, upper);
-    Ok(Return::void(eax, 8))
 }

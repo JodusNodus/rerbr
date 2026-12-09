@@ -7,10 +7,7 @@ use rbr_physics::rigid_body::layout::{Body, Def, ParentFrame, Vec4};
 use rbr_physics::rigid_body::pose::PoseHost;
 use rbr_physics::rigid_body::store::RigidStore;
 
-use super::{
-    on_solids, unavailable, with_solids, APPEND_CELL, CELL_GRID, COPY16_WALK, DRIVE, LOOKUP_TWIN, SCRATCH_BELOW_ESP,
-    WALKER,
-};
+use super::{with_solids, CELL_GRID, COPY16_WALK, DRIVE, SCRATCH_BELOW_ESP, WALKER};
 use crate::entities::Op;
 use crate::{Ctx, Decline, Host, Regs, Return};
 
@@ -39,8 +36,8 @@ pub(super) fn register_cell_at(mem: &mut Mem, host: &dyn Host, esp: u32, link_at
     if crate::collision::register_cell_direct(host, mem, (esp - 0x1000) & !0xf, grid, link_at, x, y) {
         return;
     }
-    let hit = host.call(LOOKUP_TWIN, grid, &[x.to_bits(), y.to_bits(), link_at]).eax;
-    host.call(APPEND_CELL, hit, &[link_at]);
+    let hit = crate::collision::lookup_twin_at(host, mem, grid, x, y);
+    crate::car_body::append_a980_at(host, mem, hit, link_at);
 }
 
 impl CellHost for Pose<'_> {
@@ -72,13 +69,11 @@ impl PoseHost for Pose<'_> {
     }
 
     fn drive_line_sample(&mut self, at: Vec4, value: f32) -> f32 {
-        let at_ptr = self.scratch + 0x50;
-        at.store(&mut self.mem, at_ptr);
+        self.host.ran_direct();
         let drive = self.mem.u32(DRIVE);
-        // SampleBig, or NGP's replacement (0x10015fc0) at the call site 0x52caed
-        let target = crate::ngp::Call::DriveLineSample.address();
-        let called = self.host.call(target, drive, &[at_ptr, value.to_bits()]);
-        called.st0 as f32
+        rbr_physics::stage::layout::on_stage(&self.host.typed(), &self.mem, |line| {
+            rbr_physics::engine_driveline::layout::line_search::position_of(line, drive, [at.x, at.y, at.z], value)
+        })
     }
 }
 
@@ -114,12 +109,22 @@ impl IntegrateHost for Pose<'_> {
 /// thiscall `(dt)`: the integrator pass (`CSolid::E43Vf6C`). The calls outside the body go through the original; the body
 /// is stored after the pass.
 pub(super) fn e43vf6c(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let this = r.ecx;
-    let def = Def::load(&ctx.mem, ctx.mem.u32(this + 0x34));
-    let mut body = on_solids(ctx, |s| s.body(this));
-    let parent = (body.parent != 0).then(|| ParentFrame::load(&ctx.mem, body.parent));
-    let mut calls = Pose { mem: ctx.mem.clone(), host: ctx.host, this, scratch: r.esp - SCRATCH_BELOW_ESP, esp: r.esp };
-    integrate(&mut body, &def, f32::from_bits(r.stack[0]), parent, &mut calls).map_err(unavailable)?;
-    on_solids(ctx, |s| s.store_body(this, &body));
+    e43vf6c_body(ctx.host, &mut ctx.mem, r.esp, r.ecx, f32::from_bits(r.stack[0]));
     Ok(Return::void(0, 4))
+}
+
+/// `CSolid::E43Vf6C` (0x52cc30) on `this` with `dt` entered at `sp`.
+pub(crate) fn e43vf6c_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32, dt: f32) {
+    let esp = crate::enter(host, sp);
+    let frame = crate::car_body::Frame::new(host, esp);
+    e43vf6c_body(&frame, mem, esp, this, dt);
+}
+
+fn e43vf6c_body(host: &dyn Host, mem: &mut Mem, esp: u32, this: u32, dt: f32) {
+    let def = Def::load(mem, mem.u32(this + 0x34));
+    let mut body = with_solids(host, mem, |s| s.body(this));
+    let parent = (body.parent != 0).then(|| ParentFrame::load(mem, body.parent));
+    let mut calls = Pose { mem: mem.clone(), host, this, scratch: esp - SCRATCH_BELOW_ESP, esp };
+    integrate(&mut body, &def, dt, parent, &mut calls).expect("an original callee is unavailable");
+    with_solids(host, mem, |s| s.store_body(this, &body));
 }

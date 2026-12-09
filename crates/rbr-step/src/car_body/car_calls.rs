@@ -15,7 +15,6 @@ use rbr_physics::mem::Mem;
 use super::members::FLOW_OBJECT;
 use crate::car_body::on_car;
 use crate::entities::Op;
-use crate::rigid_body::VF20_JUMP;
 use crate::{aligned_frame, Called, Ctx, Decline, Host, Regs, Return};
 use rbr_physics::car_body::store::CarStore;
 
@@ -132,7 +131,7 @@ impl EdgeCalls for Car<'_> {
     }
 
     fn entity_refresh(&mut self, car: u32, a: u32) -> u32 {
-        self.host.call(VF20_JUMP, car, &[a]).eax
+        crate::rigid_body::vf20_jump_at(self.host, &self.mem, car, a)
     }
 }
 
@@ -260,50 +259,38 @@ fn set_vec(host: &dyn Host, mem: &mut Mem, at: u32, v: Vec3) {
     }
 }
 
-/// thiscall `(a, b)`: `CCar::ToWorld` walks the vector at `a` against the world frame into `b`; returns `b`.
-pub(super) fn to_world(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, ..] = r.stack;
-    if ctx.mem.u32(FRAME) == 0 {
-        return Err(Decline::Unsupported("the frame global is unset (the original halts)"));
-    }
-    let mut calls = car_calls(ctx, r);
-    let v = car::transform::to_world(&mut calls, &ctx.mem, r.ecx, vec_at(ctx.host, &ctx.mem, a));
-    set_vec(ctx.host, &mut ctx.mem, b, v);
-    Ok(Return::void(b, 8))
+/// `CCar::ToWorld` (0x4e68e0) on `car`: walks the vector at `a` against the world frame into `b`.
+pub(crate) fn to_world_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, a: u32, b: u32) {
+    assert_ne!(mem.u32(FRAME), 0, "the frame global is unset (the original halts)");
+    let esp = crate::enter(host, sp);
+    let mut calls = car_calls_at(host, mem, esp);
+    let v = car::transform::to_world(&mut calls, mem, car, vec_at(host, mem, a));
+    set_vec(host, mem, b, v);
 }
 
-/// thiscall `(a, b)`: `CCar::WorldCompose`, `FrameCompose(S30(car), a, frame, b)`; returns `b`.
-pub(super) fn world_compose(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, ..] = r.stack;
-    if ctx.mem.u32(FRAME) == 0 {
-        return Err(Decline::Unsupported("the frame global is unset (the original halts)"));
-    }
-    let mut calls = car_calls(ctx, r);
-    car::transform::world_compose(&mut calls, &ctx.mem, r.ecx, a, b);
-    Ok(Return::void(b, 8))
+/// `CCar::WorldCompose` (0x4e6950) on `car`: `FrameCompose(S30(car), a, frame, b)`.
+pub(crate) fn world_compose_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, a: u32, b: u32) {
+    assert_ne!(mem.u32(FRAME), 0, "the frame global is unset (the original halts)");
+    let esp = crate::enter(host, sp);
+    let mut calls = car_calls_at(host, mem, esp);
+    car::transform::world_compose(&mut calls, mem, car, a, b);
 }
 
-/// thiscall `(a, b)`: `CCar::BodyCompose`, `FrameCompose(S30(body), a, S30(car), b)`; returns `b`.
-pub(super) fn body_compose(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, ..] = r.stack;
-    if ctx.mem.body(r.ecx) == 0 {
-        return Err(Decline::Unsupported("the body is unset (the original halts)"));
-    }
-    let mut calls = car_calls(ctx, r);
-    car::transform::body_compose(&mut calls, &ctx.mem, r.ecx, a, b);
-    Ok(Return::void(b, 8))
+/// `CCar::BodyCompose` (0x4e6a30) on `car`: `FrameCompose(S30(body), a, S30(car), b)`.
+pub(crate) fn body_compose_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, a: u32, b: u32) {
+    assert_ne!(mem.body(car), 0, "the body is unset (the original halts)");
+    let esp = crate::enter(host, sp);
+    let mut calls = car_calls_at(host, mem, esp);
+    car::transform::body_compose(&mut calls, mem, car, a, b);
 }
 
-/// thiscall `(a, b)`: `CCar::Xform8130`, the body frame into the scratch `M1`, then `FrameCompose` with the frame global.
-pub(super) fn compose_body_into_world(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, ..] = r.stack;
-    if ctx.mem.u32(FRAME) == 0 {
-        return Err(Decline::Unsupported("the frame global is unset (the original halts)"));
-    }
-    let mut calls = car_calls(ctx, r);
+/// `CCar::Xform8130` (0x4e8130) on `car`: the body frame into scratch `M1`, then `FrameCompose` with the frame global.
+pub(crate) fn compose_body_into_world_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, a: u32, b: u32) {
+    assert_ne!(mem.u32(FRAME), 0, "the frame global is unset (the original halts)");
+    let esp = crate::enter(host, sp);
+    let mut calls = car_calls_at(host, mem, esp);
     let m1 = calls.scratch + M1;
-    car::world_placement::compose_body_into_world(&mut calls, &mut ctx.mem, r.ecx, a, b, m1);
-    Ok(Return::void(b, 8))
+    car::world_placement::compose_body_into_world(&mut calls, mem, car, a, b, m1);
 }
 
 /// thiscall `(a)`: `CCar::RefreshEdge` (`Vf20x72D0`); eax is the `Vf20` call's.

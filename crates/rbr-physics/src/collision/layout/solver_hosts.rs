@@ -37,11 +37,11 @@ pub trait WakeHost {
     fn wake(&mut self, target: u32, body: u32);
 }
 
-/// Calls out of the E38 solver passes (0x4fbc20, 0x4fc590, 0x4fca20): the body's inverse mass by its kind, the
-/// rows, offsets and solve.
+/// Calls out of the E38 solver passes (0x4fbc20, 0x4fc590, 0x4fca20). `target` is the body's virtual slot, which the
+/// caller reads from its vtable.
 pub trait SolverHost {
-    /// Slot 0x13c (`E47Solid::Vf79x`), thiscall on the body: the inverse mass, as st0; 0.0 for a world entity.
-    fn inverse_mass(&mut self, body: u32) -> f64;
+    /// Slot 0x13c (`E47Solid::Vf79x`), thiscall on the body: the inverse mass, as st0.
+    fn inverse_mass(&mut self, target: u32, body: u32) -> f64;
     /// `E38Ops::M_BD30` (0x4fbd30, `layout::contact_rows`), thiscall on the solver: the contact rows of `body` for
     /// `event`.
     fn contact_rows(&mut self, solver: u32, body: u32, event: u32, side: u32);

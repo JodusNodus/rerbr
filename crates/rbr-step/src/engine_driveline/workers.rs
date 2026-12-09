@@ -5,14 +5,8 @@ use rbr_physics::engine_driveline::drive_worker::{FreeWheelHost, GearHost, MatIn
 use rbr_physics::engine_driveline::{drive_worker, layout, mat4};
 use rbr_physics::mem::Mem;
 
-use super::{f, on_drive, FWD18E20};
-use crate::{Ctx, Decline, Host, Regs, Return};
-
-/// Runs a typed drive-worker port on the worker of the drive at `this` ([`on_drive`]): loads its view, runs the port,
-/// stores the view back (the same edge as the vector tests).
-fn with_worker<T>(ctx: &mut Ctx, this: u32, port: impl FnOnce(&mut layout::DriveWorker) -> T) -> T {
-    on_drive(ctx, this, |d| layout::with_worker(d, port))
-}
+use super::on_drive_in;
+use crate::{Ctx, Host, Regs};
 
 /// `CDrive::Step1E0` on the drive at `drive`: the drive's step, the car step's call, counted as a run. The gear
 /// change's payload goes to `payload_at` (the caller's scratch).
@@ -70,10 +64,6 @@ impl drive_worker::FreeWheelHost for WheelCalls<'_> {
     }
 }
 
-fn wheel_calls<'a>(ctx: &Ctx<'a>, r: &Regs) -> WheelCalls<'a> {
-    WheelCalls { mem: ctx.mem.clone(), host: ctx.host, this: r.ecx, state: ctx.mem.u32(r.ecx + 8) }
-}
-
 /// The gear workers' external calls, run by the host. The payload goes where the original's `M79B0` and `M9210`
 /// keep it, their frame below the return address.
 struct Gear<'a> {
@@ -99,13 +89,13 @@ impl GearHost for Gear<'_> {
     }
 }
 
-/// thiscall `(dt)`, void.
-pub(super) fn wheel_worker(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let mut host = wheel_calls(ctx, r);
-    let dt = f(r.stack[0]);
-    let split = super::drive_split(ctx);
-    with_worker(ctx, r.ecx, |w| drive_worker::wheel_worker(w, &mut host, dt, split));
-    Ok(Return::void(0, 4))
+/// `CDrive::M9BC0` (0x509bc0) on `drive` with `dt`: the wheel worker.
+pub(super) fn wheel_worker_in(host: &dyn Host, mem: &mut Mem, drive: u32, dt: f32) {
+    let mut wheel_host = WheelCalls { mem: mem.clone(), host, this: drive, state: mem.u32(drive + 8) };
+    let split = super::drive_split(mem);
+    on_drive_in(host, mem, drive, |d| {
+        layout::with_worker(d, |w| drive_worker::wheel_worker(w, &mut wheel_host, dt, split))
+    });
 }
 
 /// The callees of `Step1E0`: the wheel and gear workers' (run as their bindings run them), and the car forwarder.
@@ -159,13 +149,9 @@ impl DriveStepHost for Step1Calls<'_> {
             ..Regs::default()
         };
         regs.stack[..2].copy_from_slice(&[dt.to_bits(), speed.to_bits()]);
-        match super::engine_wrapper(&mut ctx, &regs) {
-            Ok(torque) => {
-                self.host.ran_direct();
-                torque.st0.expect("the engine wrapper returns st0")
-            }
-            Err(_) => self.host.call(FWD18E20, car, &regs.stack[..2]).st0,
-        }
+        let torque = super::engine_wrapper(&mut ctx, &regs).expect("NGP engine wrapper");
+        self.host.ran_direct();
+        torque.st0.expect("the engine wrapper returns st0")
     }
 
     fn ngp_speed_term(&mut self, dt: f32) -> f32 {
@@ -175,16 +161,11 @@ impl DriveStepHost for Step1Calls<'_> {
     fn ngp_curve_term(&mut self, args: [u32; 4], dt: f32) -> f32 {
         let [a, b, c, d] = args;
         let args = [a, b, c, d, dt.to_bits()];
-        if let Ok(v) = super::curve_term(&mut self.gear.mem, self.host, self.this, args) {
-            return v;
-        }
-        let target = crate::ngp::at(super::CURVE_TERM).expect("NGP drive step");
-        self.host.call(target, self.this, &args).st0 as f32
+        super::curve_term(&mut self.gear.mem, self.host, self.this, args).expect("NGP curve term")
     }
 
     fn ngp_wheel_worker(&mut self, dt: f32) {
-        let target = crate::ngp::at(0x10048d50).expect("NGP drive step");
-        self.host.call(target, self.this, &[dt.to_bits()]);
+        super::drive_wrapper_in(self.host, &mut self.gear.mem, self.this, dt);
     }
 }
 

@@ -12,7 +12,6 @@ pub mod events;
 pub mod game_log;
 pub mod models;
 pub mod ngp;
-pub mod ntweak;
 pub mod physics_core;
 mod probe_cache;
 pub mod read;
@@ -149,6 +148,9 @@ pub trait Host {
     fn typed(&self) -> std::cell::Ref<'_, rbr_physics::store::typed::Typed> {
         unimplemented!("a test host holds no typed state")
     }
+    /// Lowers and releases a construction-scoped typed lift ([`runner::Runner::construct`]) after a direct call that
+    /// mutated the car's pointers or definitions in the image. A no-op outside `construct`.
+    fn flush_constructed(&self) {}
 }
 
 /// The value the game gives a stack word the original reads without anything having written it in the step (residue,
@@ -172,6 +174,9 @@ pub(crate) fn enter(host: &dyn Host, sp: u32) -> u32 {
     host.call_esp(sp)
 }
 
+/// `NTweak::CBase::Unk44`, an empty hook (`ret`): the state slot 0x44 the name walk calls (`trivial`).
+const CBASE_UNK44: u32 = 0x52f480;
+
 /// A trivial callee's result, for a caller that then makes no call: `this` from the slot-12 identity getter
 /// (`E43PairWalk::MFc00`, 0x519c00, `mov eax, ecx; ret`), the old frame `this + 0x1c` from the slot-13 getter
 /// (`E43PairWalk::MFc10`, 0x519c10), 0 from the empty hook (`NTweak::CBase::Unk44`, 0x52f480, `ret`) and the `ret n`
@@ -182,7 +187,7 @@ pub(crate) fn trivial(host: &dyn Host, target: u32, this: u32) -> Option<u32> {
     let eax = match target {
         entities::NODE_OF => this,
         entities::OLD_FRAME_OF => rbr_physics::entities::layout::old_frame_of(this),
-        ntweak::CBASE_UNK44 => 0,
+        CBASE_UNK44 => 0,
         _ if runner::is_ret(target) => 0,
         _ => return None,
     };
@@ -232,17 +237,13 @@ pub const fn bind(subsystem: &'static str, addr: u32, name: &'static str, run: B
 
 /// Every bound function.
 pub fn bindings() -> impl Iterator<Item = &'static Binding> {
-    vcu::BINDINGS
+    car_body::BINDINGS
         .iter()
-        .chain(&car_body::BINDINGS)
         .chain(&collision::BINDINGS)
-        .chain(&engine_driveline::BINDINGS)
-        .chain(&wheel::BINDINGS)
-        .chain(&rigid_body::BINDINGS)
         .chain(&entities::BINDINGS)
-        .chain(&ntweak::BINDINGS)
         .chain(&physics_core::BINDINGS)
-        .chain(&ngp::BINDINGS)
+        .chain(&rigid_body::BINDINGS)
+        .chain(&wheel::BINDINGS)
         .chain(&game_log::BINDINGS)
 }
 
@@ -367,17 +368,13 @@ pub(crate) mod tests {
             *counts.entry(binding.subsystem).or_insert(0) += 1;
         }
         let expected = [
-            ("car_body", 37),
-            ("collision", 33),
-            ("engine_driveline", 10),
-            ("entities", 63),
+            ("car_body", 19),
+            ("collision", 3),
+            ("entities", 40),
             ("game_log", 1),
-            ("ngp", 5),
-            ("ntweak", 4),
-            ("physics_core", 18),
-            ("rigid-body", 37),
-            ("vcu", 1),
-            ("wheel", 12),
+            ("physics_core", 7),
+            ("rigid-body", 22),
+            ("wheel", 7),
         ];
         assert_eq!(counts.into_iter().collect::<Vec<_>>(), expected);
     }

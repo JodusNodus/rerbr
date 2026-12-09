@@ -4,20 +4,14 @@
 //! (`physics_core::scope`).
 
 use rbr_physics::car_body::store::CarStore;
-use rbr_physics::collision::layout::CtorHost;
-use rbr_physics::entities::frame::{Form, Hook, Owner};
-use rbr_physics::entities::layout::{construct_entity, EntityArgs};
 use rbr_physics::math::vec::Vec4;
 use rbr_physics::mem::Mem;
-use rbr_physics::rigid_body::emit::{BodyEvent, EmitHost};
-use rbr_physics::rigid_body::host::{HostUnavailable, SolidCtorHost};
-use rbr_physics::rigid_body::layout::Body;
-use rbr_physics::rigid_body::store::RigidStore;
+use rbr_physics::rigid_body::host::HostUnavailable;
 use rbr_physics::store::Value;
 use rbr_physics::wheel::axes::Trig;
 use rbr_physics::wheel::layout::{
-    self, CarSlotCalls, ConstructCalls, DefCopyCalls, EmbeddedCalls, HookCalls, Slot, SlotCalls, SolidCalls,
-    SubBlockInit, WalkCalls, WheelView,
+    self, CarSlotCalls, DefCopyCalls, EmbeddedCalls, HookCalls, Slot, SlotCalls, SolidCalls, SubBlockInit, WalkCalls,
+    WheelView,
 };
 
 use crate::{physics_core, rigid_body, Binding, Ctx, Decline, Host, Regs, Return};
@@ -26,15 +20,14 @@ mod step;
 mod tuning;
 
 use crate::entities::Op;
+use step::finish;
+pub(crate) use step::update_strut;
 pub use step::wheel_step;
-use step::{finish, update_strut};
 pub(crate) use tuning::{probe_tuning_mem, step_slip};
 
 pub const E43VF5C: u32 = 0x539a90; // CWheel::E43Vf5C: the car's slots 28 and 29, then the clears
 pub const E43VF58: u32 = 0x539a20; // CWheel::E43Vf58 (Hook): the wheel's slot 96, in its profiler scope
-pub const COPY_CF30: u32 = 0x53cf30; // E51Wheel::CopyCF30: the CDef copies, with sin and cos of the angle
 pub const UNK9660: u32 = 0x539660; // CWheel::Unk9660: the phase pick of this+0x5ac, written to the caller's p
-pub const M3D1C0: u32 = 0x53d1c0; // E51Wheel::M3D1C0: operator new(0x1420), then the sub-object's constructor
 pub const M3B5B0: u32 = 0x53b5b0; // E51Wheel::M3B5B0: CSolid::Vf40 on the wheel, then a tail jump to the embedded object's slot 17
 pub const VF28: u32 = 0x53f230; // CWheel::Vf28: the finish of the step (reset, tyre tail, Step77, the emits, M3B880)
 /// E51Wheel::M3DD30 (the slot-96 step, vtable 0x180).
@@ -44,26 +37,19 @@ pub const E43VF20: u32 = 0x539090; // CWheel::E43Vf20 (vtable slot 8): clears tw
 pub const E43VF6C: u32 = 0x539eb0; // CWheel::E43Vf6C (vtable slot 27): a tail call of CSolid::E43Vf6C
 pub const M3A9E0: u32 = 0x53a9e0; // E51Wheel::M3A9E0: the turn axis
 pub const M3AEF0: u32 = 0x53aef0; // E51Wheel::M3AEF0: the walk and its gain
-pub const M3D030: u32 = 0x53d030; // E51Wheel::M3D030: the car frames, the axes, the strut's blend, M3B900, UpdateAndReset
-pub const UNKA860: u32 = 0x53a860; // CWheel::UnkA860: the tyre block, the strut's and the tyre scratch's setters
 pub const M3B880: u32 = 0x53b880; // E51Wheel::M3B880: the strut's travel clamp, the end of Vf28
 const fn bind(addr: u32, name: &'static str, run: crate::BindingFn) -> Binding {
     crate::bind("wheel", addr, name, run)
 }
 
-pub static BINDINGS: [Binding; 12] = [
+pub static BINDINGS: [Binding; 7] = [
     bind(E43VF5C, "CWheel::E43Vf5C", forward_to_car_and_clear),
     bind(E43VF58, "CWheel::E43Vf58", hook),
-    bind(COPY_CF30, "E51Wheel::CopyCF30", copy_cf30),
     bind(M3B5B0, "E51Wheel::M3B5B0", embedded_dispatch),
-    bind(M3D1C0, "E51Wheel::M3D1C0", new_sub_object),
     bind(M3DD30, "E51Wheel::M3DD30", wheel_step),
     bind(VF28, "CWheel::Vf28", finish),
     bind(E43VF20, "CWheel::E43Vf20", clear_and_forward),
     bind(E43VF6C, "CWheel::E43Vf6C", forward_vf6c),
-    bind(M3D030, "E51Wheel::M3D030", update_strut),
-    bind(UNKA860, "CWheel::UnkA860", tyre_tail_setup),
-    bind(SUB_OBJECT_CTOR, "E51Wheel::Ctor", wheel_ctor),
 ];
 
 /// Runs `run` on the wheel's store: the step's wheels in typed storage while the host holds them ([`Host::typed`]),
@@ -185,8 +171,9 @@ impl DefCopyCalls for DefCopy<'_> {
         rbr_physics::tyre::layout::copy_def_from(mem, scratch, setup);
     }
 
-    fn set_dirty(&mut self, _: &mut Mem, base: u32) {
-        self.host.call(0x52F450, base, &[]);
+    fn set_dirty(&mut self, mem: &mut Mem, base: u32) {
+        self.host.ran_direct();
+        rbr_physics::ntweak::set_dirty(mem, base);
     }
 }
 
@@ -212,18 +199,13 @@ impl Trig for Libm<'_> {
     }
 }
 
-/// thiscall `(setup, damper_setup, tyre_setup)`: the setup copy (`layout::apply_setup`). The asm leaves the sine in the
-/// caller's second slot and the angle in the third's.
-fn copy_cf30(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, c, ..] = r.stack;
-    let host = ctx.host;
+/// `E51Wheel::CopyCF30` (0x53cf30) on `wheel` with `(setup, damper_setup, tyre_setup)`: the wheel's `CSetup` into its
+/// `CDef` (`layout::apply_setup`).
+pub(crate) fn copy_cf30(host: &dyn Host, mem: &mut Mem, wheel: u32, a: u32, b: u32, c: u32) {
+    host.ran_direct();
     let mut libm = Libm { host };
     let mut calls = DefCopy { host };
-    layout::apply_setup(&mut calls, &mut libm, &mut ctx.mem, r.ecx, a, b, c);
-    let def = ctx.mem.u32(r.ecx + layout::DEF);
-    ctx.mem.set_u32(r.esp + 8, ctx.mem.u32(def + layout::DEF_INCLINED_AXLE + 8));
-    ctx.mem.set_u32(r.esp + 0xC, ctx.mem.u32(a + layout::SETUP_AXIS_INCLINATION));
-    Ok(Return::void(r.eax, 0xC))
+    layout::apply_setup(&mut calls, &mut libm, mem, wheel, a, b, c);
 }
 
 /// `CE36SubBlock::Init` (0x4f3e80, thiscall) as the original calls it from `Unk96e0`, and from the probe's direct
@@ -246,19 +228,18 @@ const SCRATCH_BELOW_ESP: u32 = 0x800;
 /// slot 17 (`Vf17x`, 0x529a50), whose eax is the matrix at `+0x30` (the asm's last `SetFromQuat` return).
 struct Dispatch<'c, 'h> {
     ctx: &'c mut Ctx<'h>,
-    scratch: u32,
 }
 
 impl EmbeddedCalls for Dispatch<'_, '_> {
     fn base_refresh(&mut self, wheel: u32) -> Result<(), HostUnavailable> {
-        rigid_body::vf16(self.ctx, wheel, self.scratch).map(drop)
+        rigid_body::vf16(self.ctx, wheel).map(drop)
     }
 
     fn state_rotation(&mut self, state: u32) -> Result<u32, HostUnavailable> {
         if self.ctx.mem.u32(self.ctx.mem.u32(state) + 0x44) != rigid_body::VF17X {
             return Err(HostUnavailable);
         }
-        rigid_body::vf17x_state(self.ctx, state, self.scratch)?;
+        rigid_body::vf17x_state(self.ctx, state)?;
         Ok(state + 0x30)
     }
 }
@@ -270,32 +251,10 @@ fn embedded_dispatch(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     if ctx.mem.u32(ctx.mem.u32(state) + 0x44) != rigid_body::VF17X {
         return Err(Decline::Unsupported("the wheel state's slot 17 is not Vf17x"));
     }
-    let mut calls = Dispatch { ctx, scratch: r.esp - SCRATCH_BELOW_ESP };
+    let mut calls = Dispatch { ctx };
     let eax = layout::refresh_solid(&mut calls, r.ecx)
         .map_err(|HostUnavailable| Decline::Unsupported("a rigid-body port is unavailable"))?;
     Ok(Return::void(eax, 0))
-}
-
-/// The sub-object's constructor (`E51Wheel::Ctor`, 0x53b6e0, thiscall, four stack words).
-const SUB_OBJECT_CTOR: u32 = 0x53b6e0;
-
-/// The original callees `M3D1C0` makes, through the host: `operator new` and the constructor (bound below).
-struct Construct<'a>(&'a dyn Host);
-
-impl ConstructCalls for Construct<'_> {
-    fn allocate(&mut self, size: u32) -> u32 {
-        self.0.call(rigid_body::OPERATOR_NEW, 0, &[size]).eax
-    }
-
-    fn construct(&mut self, obj: u32, outer: u32, a: u32, b: u32) -> u32 {
-        self.0.call(SUB_OBJECT_CTOR, obj, &[outer, a, b, 0]).eax
-    }
-}
-
-/// thiscall `(a, b)`: `E51Wheel::M3D1C0` (0x53d1c0), `ret 8` (name ours).
-fn new_sub_object(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let eax = layout::construct(&mut Construct(ctx.host), r.ecx, r.stack[0], r.stack[1]);
-    Ok(Return::void(eax, 8))
 }
 
 /// thiscall `(p)`, `ret 4`: `CWheel::E43Vf20` (vtable slot 8), `layout::clear_and_forward` (name ours).
@@ -319,7 +278,7 @@ impl SlotCalls for Slots<'_> {
     }
 
     fn walk_children(&mut self, wheel: u32, p: u32) {
-        self.host.call(rigid_body::VF20_JUMP, wheel, &[p]);
+        rigid_body::vf20_jump_at(self.host, &self.mem, wheel, p);
     }
 }
 
@@ -352,16 +311,20 @@ impl HookCalls for Slot96<'_> {
 
 /// thiscall `(dt)`, `ret 4`: `CWheel::E43Vf6C`, `layout::forward_integrate` (name ours).
 fn forward_vf6c(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    layout::forward_integrate(&mut Solid(ctx.host), r.ecx, f32::from_bits(r.stack[0]));
+    let mut solid = Solid { host: ctx.host, mem: ctx.mem.clone() };
+    layout::forward_integrate(&mut solid, r.ecx, f32::from_bits(r.stack[0]));
     Ok(Return::void(0, 4))
 }
 
 /// The tail call of `E43Vf6C`: `CSolid::E43Vf6C` (void) on the wheel. Its eax is not kept.
-struct Solid<'a>(&'a dyn Host);
+struct Solid<'a> {
+    host: &'a dyn Host,
+    mem: Mem,
+}
 
 impl SolidCalls for Solid<'_> {
     fn integrate(&mut self, wheel: u32, dt: f32) {
-        self.0.call(rigid_body::E43VF6C, wheel, &[dt.to_bits()]);
+        rigid_body::e43vf6c_at(self.host, &mut self.mem, 0, wheel, dt);
     }
 }
 
@@ -388,104 +351,9 @@ impl WalkCalls for Walk<'_> {
     }
 }
 
-/// thiscall `(a, b, c)`, `ret 0xc`: `CWheel::UnkA860`, the tyre block and the two setters (`layout::tyre_tail_setup`)
-/// (name ours).
-fn tyre_tail_setup(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, c, ..] = r.stack;
-    layout::tyre_tail_setup(&mut ctx.mem, r.ecx, a, b, c);
-    Ok(Return::void(0, 0xC))
-}
-
-/// `CSolid::E43Vf90` (0x52bf30), the owner's wake the constructor calls (directly, 0x20 below its entry).
-const SOLID_WAKE: u32 = 0x52bf30;
-
-/// The calls `E51Wheel::Ctor` makes outside the wheel's own constructors: the `CSolid` base, built by its port, whose
-/// `CEntity` frames ask the parent's slots 12 and 13 through the host, and the owner's wake, `E43Vf90`, through the host
-/// at the original's depth.
-struct WheelCtor<'a> {
-    mem: Mem,
-    host: &'a dyn Host,
-    this: u32,
-    wake_sp: u32,
-}
-
-impl SolidCtorHost for WheelCtor<'_> {
-    fn solid_ctor(
-        &mut self,
-        mem: &mut Mem,
-        solid: u32,
-        def: u32,
-        a: u32,
-        b: u32,
-        flags: u32,
-    ) -> Result<(), HostUnavailable> {
-        rbr_physics::rigid_body::layout::construct_solid(mem, &mut ParentFrames(self.host), solid, def, a, b, flags);
-        Ok(())
-    }
-}
-
-impl EmitHost for WheelCtor<'_> {
-    fn start_window(&mut self, _: &mut Body) {
-        unreachable!("the wheel's wake is CSolid::E43Vf90's")
-    }
-
-    fn entity_notify(&mut self) {
-        unreachable!("the wheel's wake is CSolid::E43Vf90's")
-    }
-
-    fn emit(&mut self, _: &BodyEvent) -> Result<(), HostUnavailable> {
-        unreachable!("the wheel's wake is CSolid::E43Vf90's")
-    }
-
-    fn wake(&mut self, body: &mut Body) -> Result<(), HostUnavailable> {
-        let this = self.this;
-        rigid_body::with_solids(self.host, &mut self.mem, |s| s.store_body(this, body));
-        self.host.call_at(self.wake_sp, SOLID_WAKE, this, &[]);
-        *body = rigid_body::with_solids(self.host, &mut self.mem, |s| s.body(this));
-        Ok(())
-    }
-}
-
-/// `CEntity::CEntity` (0x51a640) under the `CSolid` base, its frames hung under the parent's: the parent's slot 12 (the
-/// frame) and 13 (the old frame) through the host.
-struct ParentFrames<'a>(&'a dyn Host);
-
-impl CtorHost for ParentFrames<'_> {
-    fn entity_ctor(&mut self, mem: &mut Mem, body: u32, definition: u32, frame: u32, parent: u32, flags: u32) -> u32 {
-        let args = EntityArgs { definition, sort_key: frame, parent, options: flags };
-        construct_entity(mem, body, &args, &mut Frames { mem: mem.clone(), host: self.0 })
-    }
-}
-
-/// The parent's frame slots, as the frame constructors ask them.
-struct Frames<'a> {
-    mem: Mem,
-    host: &'a dyn Host,
-}
-
-impl Owner for Frames<'_> {
-    fn hook(&mut self, _: u32, _: Hook, _: Form, _: u32, _: u32) -> u32 {
-        unreachable!("a frame's constructor calls no hook")
-    }
-
-    fn gate(&mut self, _: u32) -> u32 {
-        unreachable!("a frame's constructor asks no gate")
-    }
-
-    fn frame_of(&mut self, ent: u32) -> u32 {
-        crate::entities::dispatch::frame_of(self.host, &self.mem, ent)
-    }
-
-    fn old_frame_of(&mut self, ent: u32) -> u32 {
-        crate::entities::dispatch::second_frame_of(self.host, &self.mem, ent)
-    }
-}
-
-/// thiscall `(def, name, owner, flags)`, `ret 0x10`: `E51Wheel::Ctor` (0x53b6e0), `layout::wheel_ctor`. eax is the wheel.
-fn wheel_ctor(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [def, name, owner, flags, ..] = r.stack;
-    let mut host = WheelCtor { mem: ctx.mem.clone(), host: ctx.host, this: r.ecx, wake_sp: r.esp - 0x20 };
-    let this = layout::wheel_ctor(&mut ctx.mem, &mut host, r.ecx, def, name, owner, flags)
-        .expect("the constructor's host makes every call");
-    Ok(Return::void(this, 0x10))
+/// `CWheel::UnkA860` (0x53a860) on `wheel` with `(a, b, c)`: the tyre block and the two setters
+/// (`layout::tyre_tail_setup`).
+pub(crate) fn tyre_tail_setup(host: &dyn Host, mem: &mut Mem, wheel: u32, a: u32, b: u32, c: u32) {
+    host.ran_direct();
+    layout::tyre_tail_setup(mem, wheel, a, b, c);
 }

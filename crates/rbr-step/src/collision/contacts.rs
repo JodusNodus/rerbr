@@ -11,19 +11,8 @@ use rbr_physics::physics_core::layout::ZERO_VEC4;
 use super::edge::{edge_edge_at, edge_pair_at};
 use super::queries::{sample_a_at, sample_b_at};
 use super::solver::{alloc_event_at, init_full_at, make_event_at};
-use super::E37_GRID_COPY;
 use crate::entities::Op;
-use crate::{Ctx, Decline, Host, Regs, Return};
-
-/// CBody::VfD8 (0x4e3070): thiscall on the body `this` with `(a, b, c, d, e)`, where `c` is the other body and `e` the
-/// event list; eax is the hit flag. The frame goes below the entry esp (`layout::record_edge_hits_frame`).
-pub(crate) fn body_vf_d8(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, other, _, list, ..] = r.stack;
-    let frame = layout::record_edge_hits_frame(r.esp, a, b);
-    let mut calls = D8CallsAt { mem: &ctx.mem, host: ctx.host, this: r.ecx, other, list };
-    let hit = body_slots::record_edge_hits(&mut calls, &frame);
-    Ok(Return::void(hit, 0x14))
-}
+use crate::Host;
 
 /// The calls of CBody::VfD8 through the host: the original callees at their own stack pointers (the host places them
 /// below the frame), and the other body's and this body's virtuals through their vtables.
@@ -199,15 +188,9 @@ impl GridContactHost for VfD0Calls<'_> {
     }
 
     fn grid_copy(&mut self, sp: u32, grid: u32, src: u32, a: u32, b: u32) {
-        // `E37GridOps::M6610`'s port, counted as its run. The binding declines nothing here that the port
-        // does not.
         let esp = crate::enter(self.host, sp);
-        match super::copy_grid_at(self.host, &mut self.mem, esp, grid, src, a, b) {
-            Some(_) => {}
-            None => {
-                super::call_grid(self.host, sp, E37_GRID_COPY, grid, &[src, a, b]);
-            }
-        }
+        super::copy_grid_at(self.host, &mut self.mem, esp, grid, src, a, b)
+            .expect("a grid with one point, or none with a source");
     }
 
     fn edge_edge(
@@ -276,37 +259,6 @@ impl PairContactHost for VfD0Calls<'_> {
     }
 }
 
-/// CBody::VfDC (0x4e2850): thiscall on the body with `(a, b, other, d, list)`, ret 0x14 (`d` is not read); eax is 1
-/// when it appended an event.
-pub(super) fn body_vf_dc(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, other, _, list, ..] = r.stack;
-    let mut calls = VfD0Calls { host: ctx.host, mem: ctx.mem.clone(), esp: r.esp };
-    let eax = super::on_collision(ctx.host, &mut ctx.mem, |s| {
-        layout::pair_contacts(&mut calls, s, r.ecx, a, b, other, list, r.esp)
-    });
-    Ok(Return::void(eax, 0x14))
-}
-
-/// CBody::VfD0 (0x4e1eb0): thiscall on the body with `(matrix, other, list)`, ret 0xc; eax is 1 when it appended a
-/// contact (or `CollideInit`'s eax).
-pub(super) fn body_vf_d0(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [matrix, other, list, ..] = r.stack;
-    let mut calls = VfD0Calls { host: ctx.host, mem: ctx.mem.clone(), esp: r.esp };
-    let eax = super::on_collision(ctx.host, &mut ctx.mem, |s| {
-        layout::grid_contacts(&mut calls, s, r.ecx, matrix, other, list, r.esp)
-    });
-    Ok(Return::void(eax, 12))
-}
-
-/// thiscall `(a, b, c, d, e)`, ret 0x14: `CBody::VfE8` (0x4e2f50), the other side's box test. The original calls its
-/// own slot 0xf4 with the record's words and, on a hit, copies the grid's flags into the record.
-pub(crate) fn body_vf_e8(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, _, record, last, ..] = r.stack;
-    let mut calls = E8CallsAt { mem: &mut ctx.mem, host: ctx.host, this: r.ecx, sp: r.esp };
-    let hit = body_slots::grid_hit(&mut calls, a, b, record, last);
-    Ok(Return::void(hit, 0x14))
-}
-
 /// The calls of CBody::VfE8 through the host: `VfF4` (slot 0xf4) on this body, entered 0x2c below the entry esp (the
 /// original pushes its eight arguments after `esi` and `edi`).
 struct E8CallsAt<'a> {
@@ -333,16 +285,6 @@ impl GridHitCalls for E8CallsAt<'_> {
     fn store_hit(&mut self, record: u32, flags: (u32, u32)) {
         layout::store_grid_hit(self.mem, record, flags, self.this);
     }
-}
-
-/// thiscall `(a, b, c, d, e, f, g, h)`, ret 0x20: `CBody::VfF4` (0x4e2e90), the box test on the body's grid. Its frame
-/// is below the entry esp (`layout::box_edge_hit_frame`); eax is the hit flag.
-pub(crate) fn body_vf_f4(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, c, d, e, f, g, h, ..] = r.stack;
-    let frame = layout::box_edge_hit_frame(r.esp, [a, b, c, d, e, f, g, h]);
-    let mut calls = F4CallsAt { mem: &mut ctx.mem, host: ctx.host, this: r.ecx, sp: layout::box_edge_hit_sp(r.esp) };
-    let hit = body_slots::box_edge_hit(&mut calls, &frame);
-    Ok(Return::void(hit, 0x20))
 }
 
 /// The calls of CBody::VfF4 through the host, each at the entry stack pointer the original gives its callee (`sp` is

@@ -8,8 +8,8 @@ use rbr_physics::rigid_body::layout::{self, Body, Def, Vec4};
 use rbr_physics::rigid_body::response::ResponseHost;
 use rbr_physics::rigid_body::store::RigidStore;
 
-use super::contact_vote_direct;
-use super::{with_solids, COLLECT_OBJECT, RETIRE_A, VF81X, WALKER};
+use super::contact_vote_at;
+use super::{with_solids, COLLECT_OBJECT, WALKER};
 use crate::entities::Op;
 use crate::events::Event as StepEvent;
 use crate::{aligned_frame, Ctx, Decline, Host, Regs, Return};
@@ -77,30 +77,6 @@ impl ResponseHost for ResponseCalls<'_> {
     }
 }
 
-/// `CMountedRigidBody::Vf128` on `this` entered at `entry` with its eight words, as the binding runs it: the
-/// owner's eax for an owned body, else the solid's impulse (eax 0, as the binding leaves it).
-pub(crate) fn mounted_vf128_at(host: &dyn Host, mem: &mut Mem, this: u32, entry: u32, args: [u32; 8]) -> u32 {
-    let owner = mem.u32(this + 0x3d0);
-    if owner == 0 {
-        return super::slots::impulse_at(host, mem, this, entry, args);
-    }
-    owner
-}
-
-/// thiscall eight words, `ret 0x20`: `CMountedRigidBody::Vf128`. A body without an owner (`+0x3d0`) jumps to
-/// `CSolid::E43Vf128`; an owned one returns at once, with the owner in eax.
-pub(super) fn mounted_vf128(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let args: [u32; 8] = r.stack[..8].try_into().expect("Vf128 has eight stack words");
-    Ok(Return::void(mounted_vf128_at(ctx.host, &mut ctx.mem, r.ecx, r.esp, args), 0x20))
-}
-
-/// thiscall `(point*, out*)`: velocity at the point; the parent path follows the original's nested calls and frame slots.
-pub(super) fn response_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [point, output, ..] = r.stack;
-    let eax = response_at(ctx.host, &mut ctx.mem, r.ecx, r.esp, point, output);
-    Ok(Return::void(eax, 8))
-}
-
 /// `CSolid::E43Vf140` on `this` entered at `entry` with `(point, output)`, as the binding runs it. The parent
 /// response goes to the kind dispatch.
 pub(crate) fn response_at(host: &dyn Host, mem: &mut Mem, this: u32, entry: u32, point: u32, output: u32) -> u32 {
@@ -120,6 +96,8 @@ pub(super) fn e43vf64(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
 
 /// `CSolid::E43Vf64` entered at `esp` on `this`, as the binding runs it.
 pub(crate) fn e43vf64_at(host: &dyn Host, mem: &mut Mem, esp: u32, this: u32) {
+    let host_frame = crate::car_body::Frame::new(host, esp);
+    let host: &dyn Host = &host_frame;
     let frame = aligned_frame(esp) - 0x50;
     crate::entities::walk_at(
         host,
@@ -250,7 +228,7 @@ impl ListHost for Calls<'_> {
     }
 
     fn retire(&mut self) -> Result<(), HostUnavailable> {
-        self.host.call(RETIRE_A, self.body, &[]);
+        crate::car_body::retire_a_at(self.host, &mut self.mem, self.body);
         Ok(())
     }
 
@@ -289,8 +267,7 @@ impl ForceHost for Calls<'_> {
     fn vote(&mut self) -> Result<Option<(Vec4, Vec4)>, HostUnavailable> {
         let (a, b) = (self.frame + 0x10, self.frame + 0x20);
         let (args, sp) = ([a, b, 1.0f32.to_bits()], self.frame - 0x10);
-        let voted = contact_vote_direct(self.host, &mut self.mem, self.body, sp, args);
-        self.voted = voted.unwrap_or_else(|| self.host.call_at(sp, VF81X, self.body, &args).eax) != 0;
+        self.voted = contact_vote_at(self.host, &mut self.mem, self.body, sp, args) != 0;
         Ok(self.voted.then(|| (Vec4::load(&self.mem, a), Vec4::load(&self.mem, b))))
     }
 

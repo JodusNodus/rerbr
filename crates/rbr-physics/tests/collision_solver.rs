@@ -35,7 +35,8 @@ struct Log {
 }
 
 impl SolverHost for Log {
-    fn inverse_mass(&mut self, body: u32) -> f64 {
+    fn inverse_mass(&mut self, target: u32, body: u32) -> f64 {
+        assert_eq!(target, VTABLE + 0x13c);
         self.calls.push(Call::InverseMass(body));
         self.masses.iter().find(|m| m.0 == body).unwrap().1
     }

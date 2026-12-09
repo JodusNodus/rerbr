@@ -13,10 +13,10 @@ use rbr_physics::entities::store::HingeStore;
 use rbr_physics::math::vec::Vec4;
 use rbr_physics::mem::Mem;
 
-use super::{entity_slots, BODY_COMPOSE, TO_QUAT, VF81X, XFORM_8130};
+use super::entity_slots;
 use crate::enter;
 use crate::entities::Op;
-use crate::rigid_body::{on_solids, with_solids, E43VF64, E43VF6C};
+use crate::rigid_body::{on_solids, with_solids};
 use crate::{aligned_frame, Ctx, Decline, Host, Regs, Return};
 
 /// `NTweak::CBase::SetDirty` (0x52f450) on the tweak at `object` of a held hinged body: its one write, the dirty word
@@ -36,7 +36,8 @@ struct F950Host<'a> {
 
 impl hinge_advance::Calls for F950Host<'_> {
     fn integrate_unowned(&mut self, this: u32, dt: f32) -> u32 {
-        self.host.call_at(self.frame - 0x48, E43VF6C, this, &[dt.to_bits()]).eax
+        crate::rigid_body::e43vf6c_at(self.host, &mut self.mem, self.frame - 0x48, this, dt);
+        0
     }
 
     /// In a held step `SetDirty`'s one write, the tweak's dirty word (the hinge's headers stay in the image; a held
@@ -142,7 +143,7 @@ impl PivotCalls for PivotHost<'_> {
     }
 
     fn compose_with_car(&mut self, car: u32, a: u32, out: u32) -> [f32; 3] {
-        self.host.call_at(self.frame - 0x6c, BODY_COMPOSE, car, &[a, out]);
+        crate::car_body::body_compose_at(self.host, &mut self.mem, self.frame - 0x6c, car, a, out);
         layout::vec3(&self.mem, out)
     }
 }
@@ -173,7 +174,7 @@ impl PoseCalls for D160Host<'_> {
     }
 
     fn car_transform(&mut self, car: u32, pose: u32, out: u32) {
-        self.host.call_at(self.frame - 0x6c, XFORM_8130, car, &[pose, out]);
+        crate::car_body::compose_body_into_world_at(self.host, &mut self.mem, self.frame - 0x6c, car, pose, out);
     }
 
     fn carry_into_car(&mut self, car: u32, vector: u32, identity: u32, out: u32) {
@@ -186,7 +187,7 @@ impl PoseCalls for D160Host<'_> {
     }
 
     fn matrix_to_quaternion(&mut self, matrix: u32, out: u32) {
-        self.host.call_at(self.frame - 0x68, TO_QUAT, matrix, &[out]);
+        crate::car_body::to_quat_at(self.host, &mut self.mem, matrix, out);
     }
 }
 
@@ -216,7 +217,9 @@ impl SolveCalls for SolveHost<'_> {
     }
 
     fn force_pass(&mut self, this: u32) -> u32 {
-        self.host.call_at(self.frame - 0xb4, E43VF64, this, &[]).eax
+        let esp = enter(self.host, self.frame - 0xb4);
+        crate::rigid_body::e43vf64_at(self.host, &mut self.mem, esp, this);
+        0
     }
 
     fn entry_terms(&self, this: u32) -> EntryTerms {
@@ -244,8 +247,7 @@ impl SolveCalls for SolveHost<'_> {
 
     fn contact_load(&mut self, this: u32, frame: &ContactHandles) -> Option<([f32; 3], [f32; 3])> {
         let (args, sp) = ([frame.force, frame.torque, 3.0f32.to_bits()], self.frame - 0xc0);
-        let voted = crate::rigid_body::contact_vote_direct(self.host, &mut self.mem, this, sp, args);
-        self.voted = voted.unwrap_or_else(|| self.host.call_at(sp, VF81X, this, &args).eax) != 0;
+        self.voted = crate::rigid_body::contact_vote_at(self.host, &mut self.mem, this, sp, args) != 0;
         self.voted.then(|| (layout::vec3(&self.mem, frame.force), layout::vec3(&self.mem, frame.torque)))
     }
 }
@@ -309,7 +311,7 @@ impl RefreshCalls for EfeHost<'_> {
     }
 
     fn compose_with_car(&mut self, car: u32, a: u32, out: u32) {
-        self.host.call_at(self.frame - 0x4c, BODY_COMPOSE, car, &[a, out]);
+        crate::car_body::body_compose_at(self.host, &mut self.mem, self.frame - 0x4c, car, a, out);
     }
 
     fn update_pose(&mut self, this: u32) {
@@ -372,8 +374,7 @@ impl CarPathCalls for E4F0Host<'_> {
 
     fn car_forward(&mut self, args: [u32; 6]) -> u32 {
         let car = self.car();
-        let target = self.mem.u32(self.mem.u32(car) + 0x138);
-        self.host.call_at(self.frame - 0x5c, target, car, &args).eax
+        crate::entities::dispatch::dot_products(self.host, &mut self.mem, car, self.frame - 0x5c, args)
     }
 }
 
@@ -387,13 +388,14 @@ impl rbr_physics::entities::layout::ImpulseCalls for F350Host<'_> {
     fn xform(&mut self, car: u32, pose: u32) -> Vec4 {
         // The transformed axis at `-0x50`.
         let out = self.frame - 0x50;
-        self.host.call_at(self.frame - 0x7c, 0x4e68e0, car, &[pose, out]);
+        crate::car_body::to_world_at(self.host, &mut self.mem, self.frame - 0x7c, car, pose, out);
         Vec4::load(&self.mem, out)
     }
 
     fn construct(&mut self) {
-        // The scratch at `-0x10`, never read: keep the call's placement.
-        self.host.call_at(self.frame - 0x78, 0x52f090, self.frame - 0x10, &[0]);
+        // The scratch at `-0x10`, never read: write directly to the image.
+        self.host.ran_direct();
+        rbr_physics::ntweak::construct_base(&mut self.mem, self.frame - 0x10, 0);
     }
 
     fn scale(&mut self, vector: Vec4, scalar: f32) -> Vec4 {
@@ -413,11 +415,11 @@ impl rbr_physics::entities::layout::ImpulseCalls for F350Host<'_> {
         let scaled_at = self.frame - 0x20;
         scaled.store(&mut self.mem, scaled_at);
         let args = hinge_impulse::car_impulse_args(point, scaled_at, arg4, magnitude, arg7);
-        crate::entities::dispatch::impulse(self.host, &mut self.mem, car, self.frame - 0x94, args);
+        crate::entities::dispatch::apply_impulse(self.host, &mut self.mem, car, self.frame - 0x94, args);
     }
 
     fn clear_car(&mut self, car: u32, body: u32) {
-        self.host.call_at(self.frame - 0x78, 0x4e58f0, car, &[body]);
+        crate::car_body::clear480_at(self.host, &mut self.mem, self.frame - 0x78, car, body);
     }
 
     fn exclude(&mut self, body: u32, car: u32) {
@@ -427,38 +429,28 @@ impl rbr_physics::entities::layout::ImpulseCalls for F350Host<'_> {
     }
 }
 
-/// thiscall `(a, b, c, d, e, f)`, `ret 0x18`: `CHingedRigidBody::SimE4F0` (0x51e4f0), and `CMountedRigidBody::Vf138`
-/// (0x521a50, the same asm). An unowned body forwards its arguments to `CSolid::E43Vf138` (ported in `rigid_body`); an
-/// owned one runs the car path (`hinge_car_transform`).
-pub(super) fn sim_e4f0_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, c, d, e, f, ..] = r.stack;
-    let args = [a, b, c, d, e, f];
-    if !ctx.mem.hinge_owned(r.ecx) {
-        return crate::rigid_body::e43vf138(ctx, r);
+/// `CHingedRigidBody::SimE4F0` (0x51e4f0) and `CMountedRigidBody::Vf138` (0x521a50) on `this` entered at `entry` with
+/// six arguments. An unowned body forwards its arguments to `CSolid::E43Vf138`; an owned one runs the car path.
+pub(crate) fn sim_e4f0_at(host: &dyn Host, mem: &mut Mem, entry: u32, this: u32, args: [u32; 6]) -> u32 {
+    if !mem.hinge_owned(this) {
+        return crate::rigid_body::dot_products_at(host, mem, this, args);
     }
-    let frame = aligned_frame(r.esp);
-    let mut calls = E4F0Host { mem: ctx.mem.clone(), host: ctx.host, this: r.ecx, frame };
-    let eax = hinge_car_transform::forward_through_car(&mut calls, args, [frame - 0x30, frame - 0x20, frame - 0x10]);
-    Ok(Return::void(eax, 0x18))
+    let frame = aligned_frame(entry);
+    let mut calls = E4F0Host { mem: mem.clone(), host, this, frame };
+    hinge_car_transform::forward_through_car(&mut calls, args, [frame - 0x30, frame - 0x20, frame - 0x10])
 }
 
-/// `CHingedRigidBody::SimF350` on `this` entered at `entry` with its eight words, as the binding runs it: the
-/// unowned path shares the ported `CSolid::E43Vf128`. Eax is 0, as the binding leaves it.
-pub(crate) fn sim_f350_at(host: &dyn Host, mem: &mut Mem, this: u32, entry: u32, args: [u32; 8]) -> u32 {
+/// `CHingedRigidBody::SimF350` (0x51f350) on `this` entered at `entry` with eight words: the unowned path shares
+/// `CSolid::E43Vf128`; the owned path runs `apply_impulse_owned`.
+pub(crate) fn sim_f350_at(host: &dyn Host, mem: &mut Mem, entry: u32, this: u32, args: [u32; 8]) -> u32 {
     if !mem.hinge_owned(this) {
-        return crate::rigid_body::impulse_at(host, mem, this, entry, args);
+        crate::rigid_body::solid_impulse_at(host, mem, entry, this, args);
+        return 0;
     }
     let frame = aligned_frame(entry);
     let mut calls = F350Host { mem: mem.clone(), host, frame };
     with_solids(host, mem, |s| layout::apply_impulse_owned(s, this, args, &mut calls));
     0
-}
-
-/// thiscall eight words, `ret 0x20`: `CHingedRigidBody::SimF350` (0x51f350). The unowned path shares the ported
-/// `CSolid::E43Vf128`; the owned path calls the original car and fence-independent helpers at their assembly stack depths.
-pub(super) fn sim_f350_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let args: [u32; 8] = r.stack[..8].try_into().expect("SimF350 has eight stack words");
-    Ok(Return::void(sim_f350_at(ctx.host, &mut ctx.mem, r.ecx, r.esp, args), 0x20))
 }
 
 /// Where a detach's frame holds what its callees take by address, from the frame's base.
@@ -486,7 +478,7 @@ struct DetachHost<'a> {
 impl DetachHost<'_> {
     /// `CCar::ToWorld` (0x4e68e0) of the vector at `local` into the frame's `out`.
     fn car_to_world(&mut self, car: u32, local: u32, out: u32) -> Vec4 {
-        self.host.call_at(self.frame - 0xc, 0x4e68e0, car, &[local, self.frame + out]);
+        crate::car_body::to_world_at(self.host, &mut self.mem, self.frame - 0xc, car, local, self.frame + out);
         Vec4::load(&self.mem, self.frame + out)
     }
 }
@@ -536,8 +528,11 @@ impl layout::DetachCalls for DetachHost<'_> {
         entity_slots::clear_acc(self.host, mem, body);
     }
 
-    fn unlink(&mut self, _: &mut Mem, link: u32) {
-        self.host.call_at(self.frame - 4, 0x4e41a0, link, &[]);
+    fn unlink(&mut self, mem: &mut Mem, link: u32) {
+        self.host.ran_direct();
+        let t = self.host.typed();
+        let mut store = rbr_physics::physics_core::layout::CoreView::new(mem, None).with_lists(Some(&t.lists));
+        rbr_physics::physics_core::layout::unlink_item(&mut store, link);
     }
 
     fn init_walker_marks(&mut self, mem: &mut Mem, body: u32) {
@@ -546,8 +541,8 @@ impl layout::DetachCalls for DetachHost<'_> {
         layout::init_walker_marks(mem, body);
     }
 
-    fn cell_link_at(&mut self, _: &mut Mem, grid: u32, x: u32, y: u32) -> u32 {
-        self.host.call_at(self.frame - 0xc, 0x4e03b0, grid, &[x, y]).eax
+    fn cell_link_at(&mut self, mem: &mut Mem, grid: u32, x: u32, y: u32) -> u32 {
+        crate::collision::lookup_twin_at(self.host, mem, grid, f32::from_bits(x), f32::from_bits(y))
     }
 
     fn move_to_cell(&mut self, mem: &mut Mem, link: u32, cell: u32) {
@@ -580,7 +575,7 @@ impl layout::DetachCalls for DetachHost<'_> {
 impl layout::MountedDetachCalls for DetachHost<'_> {
     fn world_compose(&mut self, car: u32, point: u32) -> Vec4 {
         let out = self.frame + self.slots.composed;
-        self.host.call_at(self.frame - 0xc, 0x4e6950, car, &[point, out]);
+        crate::car_body::world_compose_at(self.host, &mut self.mem, self.frame - 0xc, car, point, out);
         Vec4::load(&self.mem, out)
     }
 
@@ -596,21 +591,23 @@ impl layout::MountedDetachCalls for DetachHost<'_> {
     }
 }
 
-/// thiscall, no stack arguments: `CHingedRigidBody::SimFD00` (0x51fd00), the detach from the car (`layout::detach_from_car`).
-pub(super) fn sim_fd00_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let frame = aligned_frame(r.esp) - 0x90;
-    let mut calls = DetachHost { mem: ctx.mem.clone(), host: ctx.host, frame, slots: FD00_SLOTS };
-    let eax = on_solids(ctx, |s| layout::detach_from_car(s, r.ecx, &mut calls));
-    Ok(Return::void(eax, 0))
+/// `CHingedRigidBody::SimFD00` (0x51fd00) on `this` entered at `sp`: the detach from the car (`layout::detach_from_car`).
+pub(crate) fn sim_fd00_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32) -> u32 {
+    let esp = enter(host, sp);
+    let host_frame = crate::car_body::Frame::new(host, esp);
+    let frame = aligned_frame(esp) - 0x90;
+    let mut calls = DetachHost { mem: mem.clone(), host: &host_frame, frame, slots: FD00_SLOTS };
+    with_solids(&host_frame, mem, |s| layout::detach_from_car(s, this, &mut calls))
 }
 
-/// thiscall, no stack arguments: `CMountedRigidBody::StepBig` (0x522100), the mounted body's detach from the car
+/// `CMountedRigidBody::StepBig` (0x522100) on `this` entered at `sp`: the mounted body's detach from the car
 /// (`layout::mounted_detach`).
-pub(super) fn step_big_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let frame = aligned_frame(r.esp) - 0xb0;
-    let mut calls = DetachHost { mem: ctx.mem.clone(), host: ctx.host, frame, slots: STEP_BIG_SLOTS };
-    let eax = on_solids(ctx, |s| layout::mounted_detach(s, r.ecx, &mut calls));
-    Ok(Return::void(eax, 0))
+pub(crate) fn step_big_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32) -> u32 {
+    let esp = enter(host, sp);
+    let host_frame = crate::car_body::Frame::new(host, esp);
+    let frame = aligned_frame(esp) - 0xb0;
+    let mut calls = DetachHost { mem: mem.clone(), host: &host_frame, frame, slots: STEP_BIG_SLOTS };
+    with_solids(&host_frame, mem, |s| layout::mounted_detach(s, this, &mut calls))
 }
 
 /// `CHingedRigidBody::SimDA60` (0x51da60) entered at `esp`, the body's pose through its car.
@@ -620,19 +617,14 @@ fn sim_da60(host: &dyn Host, mem: &mut Mem, esp: u32, body: u32) {
     with_solids(host, mem, |s| layout::pose_to_world(s, body, &mut calls));
 }
 
-/// thiscall: `CHingedRigidBody::SimEFE0` (0x51efe0), the hinged body's frame from its definition. Pops nothing.
-pub(super) fn sim_efe0_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let frame = aligned_frame(r.esp);
-    let mut calls = EfeHost { mem: ctx.mem.clone(), host: ctx.host, frame, this: r.ecx };
-    let at = ctx.mem.refresh_handles(r.ecx, frame - EFE0_D860_OUT);
+/// `CHingedRigidBody::SimEFE0` (0x51efe0) on `hinged`: the hinged body's frame from its definition.
+pub(crate) fn sim_efe0(host: &dyn Host, mem: &mut Mem, hinged: u32) {
+    host.ran_direct();
+    let esp = crate::enter(host, 0);
+    let frame = aligned_frame(esp);
+    let mut calls = EfeHost { mem: mem.clone(), host, frame, this: hinged };
+    let at = mem.refresh_handles(hinged, frame - EFE0_D860_OUT);
     hinge_refresh::refresh_hinge(&mut calls, &at);
-    Ok(Return::void(0, 0))
-}
-
-/// thiscall `(link)`, `ret 4`: `CHingedRigidBody::Set650`, the hinge's link word.
-pub(super) fn set_650_run(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    layout::set_hinge_link(&mut ctx.mem, r.ecx, r.stack[0]);
-    Ok(Return::void(0, 4))
 }
 
 /// `SimD860`'s walk at the original's frame: its vector at `frame - 0x20`, the output at `frame - 0x10`, the call's

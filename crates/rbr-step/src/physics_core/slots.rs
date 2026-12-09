@@ -8,7 +8,7 @@ use rbr_physics::physics_core::layout::entity_lists::EntityListStore;
 use rbr_physics::physics_core::layout::AccumHost;
 
 use super::passenger_step::SLOT_24;
-use super::{LOOKUP_TWIN, TEMPS, WALKER};
+use super::{TEMPS, WALKER};
 use crate::entities::Op;
 use crate::rigid_body::solid_word;
 use crate::{Ctx, Decline, Host, Regs, Return};
@@ -65,13 +65,6 @@ pub(super) fn entity_vf158(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
     Ok(Return::void(eax, 0))
 }
 
-/// thiscall `()` on an item's link: `E34Link10::UnlinkA` (`layout::unlink_with_eax`).
-/// The list words go through the held lists (`on_core`), keeping the original's eax.
-pub(super) fn unlink_a(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let eax = super::on_core(ctx, |core| layout::unlink_with_eax(core, r.ecx, r.eax));
-    Ok(Return::void(eax, 0))
-}
-
 /// `CPhysics::CState::RegWall` on the state with `object`, as the binding runs it: the filing's answer.
 /// The object answers by its kind, through dispatch (the image's words); the push goes through the store's lists.
 /// The store is the held lists in a step (`CoreView` with lists in the detach host), the image in the boot.
@@ -98,36 +91,23 @@ pub(super) fn vslot(mem: &Mem, obj: u32, offset: u32) -> u32 {
     mem.u32(mem.u32(obj) + offset)
 }
 
-/// The cell lookups of the box corners: `CCellGrid::LookupTwin(x, y)` on the grid (thiscall, two float words), read
-/// from the cell table a step holds without the call (none of the call's words is read after it: residue audit,
-/// notes/physics.md "Store seam"), else the call.
+/// The cell lookups of the box corners: `CCellGrid::LookupTwin(x, y)` on the grid.
 struct Cells<'a> {
     mem: Mem,
     host: &'a dyn Host,
-    /// Where the host places the lookups: below the binding's frame.
-    sp: u32,
 }
 
 impl GridHost for Cells<'_> {
     fn cell_link_at(&mut self, grid: u32, x: f32, y: f32) -> u32 {
-        crate::collision::held_cell_link(self.host, &mut self.mem, self.sp, grid, x, y)
-            .unwrap_or_else(|| self.host.call_direct(0, LOOKUP_TWIN, grid, &[x.to_bits(), y.to_bits()]).eax)
+        crate::collision::lookup_twin_at(self.host, &mut self.mem, grid, x, y)
     }
 }
 
-/// cdecl `(a, b, out)`: `E45_M40C0`, the cells of the box between `a` and `b`.
-pub(super) fn m40c0(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [a, b, out, ..] = r.stack;
-    let mut cells = Cells { mem: ctx.mem.clone(), host: ctx.host, sp: (r.esp - 0x1000) & !0xf };
-    detect::box_cells(&mut ctx.mem, &mut cells, a, b, out);
-    Ok(Return::void(0, 0))
-}
-
-/// thiscall `(out, b)`: `E46Mat::Mul`, the rows at `b` times the matrix into `out` (eax is `out`).
-pub(super) fn mat_mul(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let [out, b, ..] = r.stack;
-    layout::mat_mul(&mut ctx.mem, r.ecx, out, b);
-    Ok(Return::void(out, 8))
+/// `E45_M40C0` (0x5240c0): the cells of the box between `a` and `b`, written to `out`.
+pub(crate) fn box_cells_at(host: &dyn Host, mem: &mut Mem, a: u32, b: u32, out: u32) {
+    host.ran_direct();
+    let mut cells = Cells { mem: mem.clone(), host };
+    detect::box_cells(mem, &mut cells, a, b, out);
 }
 
 /// The body's calls of `E46_Accum250`: the hook and the point's `S30` through its vtable, the base and the walk (on the

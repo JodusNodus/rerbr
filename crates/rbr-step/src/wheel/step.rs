@@ -19,10 +19,8 @@ use rbr_physics::wheel::layout::{
 
 use super::{call_wheel, on_wheel_store, on_wheels, set_dirty_held, Init, Libm, Walk, SCRATCH_BELOW_ESP};
 use crate::car_body::on_held_car;
-use crate::collision::{RAY_CLEAR, RAY_SEEDS};
-use crate::entities::{Op, BODY_COMPOSE};
+use crate::entities::Op;
 use crate::events::{self, Event};
-use crate::ntweak::SET_DIRTY;
 use crate::{Ctx, Decline, Host, Regs, Return};
 use rbr_physics::spring_damper::car as struts;
 use rbr_physics::tyre::layout::car as tyres;
@@ -49,7 +47,8 @@ struct Refresh<'a> {
 impl layout::RefreshCalls for Refresh<'_> {
     fn set_dirty(&mut self, object: u32) {
         if !set_dirty_held(self.host, object) {
-            self.host.call(SET_DIRTY, object, &[]);
+            self.host.ran_direct();
+            rbr_physics::ntweak::set_dirty(&mut self.mem, object);
         }
     }
 
@@ -85,7 +84,8 @@ impl EdgeHost for EdgeDirect<'_> {
     fn edge_edge(&mut self, pair: u32, a: u32, b: u32) -> Option<EdgeHit> {
         let t = self.temp;
         let args = [a, b, t, t + 0x10, t + 0x20, t + 0x30];
-        if self.host.call(crate::collision::E37_EDGE_EDGE, pair, &args).eax == 0 {
+        self.host.ran_direct();
+        if !crate::collision::edge_edge_at(self.host, &mut self.mem, pair, args) {
             return None;
         }
         Some(EdgeHit {
@@ -153,26 +153,16 @@ impl layout::GroundCalls for Ground<'_> {
         rbr_physics::collision::mesh::seg_test(&mut self.mem, object, a, b, 0, self.sp - 0x18);
     }
 
-    // The CRT's vector constructor and destructor iterators (the runner's stand-ins, `Runner::vector_ctor`) run here
-    // on the runner: each element's call is placed as the stand-in places it, below its frame.
     fn ray_blocks_init(&mut self, rays: u32) {
-        if self.sp != 0 {
-            for i in 0..8 {
-                crate::collision::ray_seeds_at(self.host, &mut self.mem, rays + i * 0x6B0);
-            }
-            return;
+        for i in 0..8 {
+            crate::collision::ray_seeds_at(self.host, &mut self.mem, rays + i * 0x6B0);
         }
-        self.call(0x70C408, 0, &[rays, 0x6B0, 8, RAY_SEEDS, RAY_CLEAR]);
     }
 
     fn ray_blocks_fini(&mut self, rays: u32) {
-        if self.sp != 0 {
-            for i in (0..8).rev() {
-                crate::collision::ray_clear_at(self.host, &mut self.mem, rays + i * 0x6B0);
-            }
-            return;
+        for i in (0..8).rev() {
+            crate::collision::ray_clear_at(self.host, &mut self.mem, rays + i * 0x6B0);
         }
-        self.call(0x70C4DA, 0, &[rays, 0x6B0, 8, RAY_CLEAR]);
     }
 
     fn collect_entities(&mut self, a: u32, b: u32, out: u32) {
@@ -278,10 +268,6 @@ impl Step<'_> {
         assert!(crate::engine_driveline::is_held(self.host, drive), "{HELD}");
         self.host.ran_direct();
         crate::engine_driveline::on_drive_in(self.host, &mut self.mem, drive, run)
-    }
-
-    fn on(&self, sp: u32, addr: u32, ecx: u32, args: &[u32]) -> u32 {
-        self.host.call_at(sp, addr, ecx, args).eax
     }
 }
 
@@ -431,7 +417,7 @@ impl layout::StepCalls for Step<'_> {
     fn point_velocity(&mut self, body: u32, point: Vec4) -> Vec3 {
         let f = self.scratch;
         point.store(&mut self.mem, f + 0x130);
-        self.on(f - 0xC, 0x529C80, body, &[f + 0x130, f + 0x1D0]);
+        crate::rigid_body::step76_at(self.host, &mut self.mem, body, f + 0x130, f + 0x1D0);
         Vec3 { x: self.mem.f32(f + 0x1D0), y: self.mem.f32(f + 0x1D4), z: self.mem.f32(f + 0x1D8) }
     }
 
@@ -591,7 +577,7 @@ impl layout::FinishCalls for Finish<'_> {
     }
 
     fn probe_ground(&mut self, this: u32, index: u32, drop: u32, sp: u32) {
-        self.host.call_at(sp, 0x529D30, this, &[index, drop]);
+        crate::rigid_body::step77_at(self.host, &mut self.mem, sp, this, index, drop);
     }
 
     fn emit(&mut self, _signal: u32, payload: u32, _sp: u32) {
@@ -615,11 +601,8 @@ struct Strut<'a> {
     scratch: u32,
 }
 
-/// The car's transforms, and the strut's callees: `GetName`, `SetDirty`, `M3B900` and `UpdateAndReset`.
-const BODY_TO_WORLD_PAIR: u32 = 0x4E69C0;
-
-impl Strut<'_> {
-    fn transform(&mut self, callee: u32, car: u32, a: Option<Vec4>) -> Vec4 {
+impl CarXform for Strut<'_> {
+    fn body_to_world_pair(&mut self, car: u32, a: Option<Vec4>) -> Vec4 {
         let (a_at, out) = (self.scratch, self.scratch + 0x10);
         let src = match a {
             Some(v) => {
@@ -628,18 +611,21 @@ impl Strut<'_> {
             }
             None => 0,
         };
-        self.host.call(callee, car, &[src, out]);
+        crate::car_body::body_to_world_pair_at(self.host, &self.mem, car, src, out);
         Vec4::load(&self.mem, out)
-    }
-}
-
-impl CarXform for Strut<'_> {
-    fn body_to_world_pair(&mut self, car: u32, a: Option<Vec4>) -> Vec4 {
-        self.transform(BODY_TO_WORLD_PAIR, car, a)
     }
 
     fn body_compose(&mut self, car: u32, a: Option<Vec4>) -> Vec4 {
-        self.transform(BODY_COMPOSE, car, a)
+        let (a_at, out) = (self.scratch, self.scratch + 0x10);
+        let src = match a {
+            Some(v) => {
+                v.store(&mut self.mem, a_at);
+                a_at
+            }
+            None => 0,
+        };
+        crate::car_body::body_compose_at(self.host, &mut self.mem, 0, car, src, out);
+        Vec4::load(&self.mem, out)
     }
 }
 
@@ -651,7 +637,8 @@ impl StrutCalls for Strut<'_> {
 
     fn mark_dirty(&mut self, object: u32) {
         if !set_dirty_held(self.host, object) {
-            self.host.call(SET_DIRTY, object, &[]);
+            self.host.ran_direct();
+            rbr_physics::ntweak::set_dirty(&mut self.mem, object);
         }
     }
 
@@ -666,13 +653,13 @@ impl StrutCalls for Strut<'_> {
     }
 }
 
-/// thiscall `()`: `E51Wheel::M3D030`, the strut's update after the car's frames (`layout::update_strut`) (name ours).
-pub(super) fn update_strut(ctx: &mut Ctx, r: &Regs) -> Result<Return, Decline> {
-    let host = ctx.host;
-    let mut calls = Strut { mem: ctx.mem.clone(), host, scratch: r.esp - SCRATCH_BELOW_ESP };
+/// `E51Wheel::M3D030` (0x53d030) on `wheel`: the strut's update after the car's frames (`layout::update_strut`).
+pub(crate) fn update_strut(host: &dyn Host, mem: &mut Mem, wheel: u32) {
+    host.ran_direct();
+    let esp = crate::enter(host, 0);
+    let mut calls = Strut { mem: mem.clone(), host, scratch: esp - SCRATCH_BELOW_ESP };
     let mut libm = Libm { host };
-    on_wheels(ctx, |m| layout::update_strut(&mut calls, &mut libm, m, r.ecx));
-    Ok(Return::void(0, 0))
+    super::on_wheel_store(host, mem, |m| layout::update_strut(&mut calls, &mut libm, m, wheel));
 }
 
 /// NGP's tyre step (0x1005b660) on the held tyre whose scratch is at `scratch`, with the wrapper's sixteen stack
