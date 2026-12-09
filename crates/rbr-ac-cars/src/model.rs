@@ -81,8 +81,23 @@ fn dropped(mesh: &Mesh) -> bool {
         || has(
             &n,
             &[
-                "cockpit", "steer", "seat", "shifter", "handbrake", "pedal", "copilot", "driver", "helmet", "hud", "needle",
-                "digi_", "led_", "lcd", "dials", "shadow", "damage",
+                "cockpit",
+                "steer",
+                "seat",
+                "shifter",
+                "handbrake",
+                "pedal",
+                "copilot",
+                "driver",
+                "helmet",
+                "hud",
+                "needle",
+                "digi_",
+                "led_",
+                "lcd",
+                "dials",
+                "shadow",
+                "damage",
             ],
         )
 }
@@ -165,8 +180,11 @@ fn skin_files(car: &Path, skin: Option<&str>) -> Result<BTreeMap<String, PathBuf
     let dir = match skin {
         Some(s) => skins.join(s),
         None => {
-            let mut names: Vec<PathBuf> =
-                fs::read_dir(&skins).map_err(|e| format!("{}: {e}", skins.display()))?.flatten().map(|e| e.path()).collect();
+            let mut names: Vec<PathBuf> = fs::read_dir(&skins)
+                .map_err(|e| format!("{}: {e}", skins.display()))?
+                .flatten()
+                .map(|e| e.path())
+                .collect();
             names.sort();
             names.into_iter().find(|p| p.is_dir()).ok_or_else(|| format!("{}: no skin", skins.display()))?
         }
@@ -174,7 +192,9 @@ fn skin_files(car: &Path, skin: Option<&str>) -> Result<BTreeMap<String, PathBuf
     let mut out = BTreeMap::new();
     for e in fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?.flatten() {
         let name = e.file_name().to_string_lossy().to_lowercase();
-        if !matches!(name.as_str(), "preview.jpg" | "livery.png") && [".dds", ".png", ".jpg"].iter().any(|x| name.ends_with(x)) {
+        if !matches!(name.as_str(), "preview.jpg" | "livery.png")
+            && [".dds", ".png", ".jpg"].iter().any(|x| name.ends_with(x))
+        {
             out.insert(name, e.path());
         }
     }
@@ -212,8 +232,13 @@ fn faces(
         // The z mirror turns counter-clockwise fronts into the renderer's clockwise ones; a mesh wound the other way
         // keeps its order.
         let flip = counter_clockwise(mesh);
-        face.triangles
-            .extend(mesh.triangles.iter().map(|t| if flip { [t[0] + base, t[2] + base, t[1] + base] } else { t.map(|i| i + base) }));
+        face.triangles.extend(mesh.triangles.iter().map(|t| {
+            if flip {
+                [t[0] + base, t[2] + base, t[1] + base]
+            } else {
+                t.map(|i| i + base)
+            }
+        }));
     }
     out.extend(open.into_values());
     out.retain(|f| !f.triangles.is_empty());
@@ -228,14 +253,21 @@ fn stem(name: &str) -> String {
 /// The style of each used material and what to write for each texture key: (key, diffuse name, opacity, paint).
 type Written = BTreeMap<String, (String, bool, bool)>;
 
-fn styles(model: &kn5::Model, textures: &Textures, used: &BTreeSet<usize>, glass: &BTreeSet<usize>) -> (BTreeMap<usize, Style>, Written, BTreeMap<String, String>) {
+fn styles(
+    model: &kn5::Model,
+    textures: &Textures,
+    used: &BTreeSet<usize>,
+    glass: &BTreeSet<usize>,
+) -> (BTreeMap<usize, Style>, Written, BTreeMap<String, String>) {
     let mut styles = BTreeMap::new();
     let mut written = Written::new();
     let mut normals: BTreeMap<String, String> = BTreeMap::new();
     let mut keys: BTreeMap<(String, String, bool, &'static str), String> = BTreeMap::new();
     for &m in used {
         let material: &Material = &model.materials[m];
-        let Some(diffuse) = material.textures.get("txDiffuse").filter(|d| textures.bytes(d).is_some()) else { continue };
+        let Some(diffuse) = material.textures.get("txDiffuse").filter(|d| textures.bytes(d).is_some()) else {
+            continue;
+        };
         let name = material.name.to_lowercase();
         let opacity = material.blend == 1 || material.alpha_test || glass.contains(&m);
         let tyre = has(&name, &["tire", "tyre"]) || material.shader == "ksTyres";
@@ -287,7 +319,8 @@ fn dds(bytes: &[u8], alpha: impl Fn(&[u8]) -> Option<Vec<u8>>) -> Result<Vec<u8>
 
 /// The model's `.sgc`, `.ini`, `_shaders.ini` and textures under `<out>/Cars/<name>/`.
 pub fn convert(car: &AcCar, options: &Options, out: &Path) -> Result<Report, String> {
-    let folder_name = options.car.canonicalize().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
+    let folder_name =
+        options.car.canonicalize().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
     let name = options.name.clone().or(folder_name).ok_or("the car has no name")?;
     let kn5 = kn5_path(&options.car)?;
     let model = kn5::read(&kn5, true, true, &kn5::IDENTITY)?;
@@ -313,7 +346,11 @@ pub fn convert(car: &AcCar, options: &Options, out: &Path) -> Result<Report, Str
     let boxes: Vec<Bounds> = model.meshes.iter().map(bounds).collect();
     let tyres: Vec<usize> = (0..kinds.len()).filter(|&i| kinds[i] != Kind::Drop && is_tyre(&model.meshes[i])).collect();
     if tyres.len() != 4 {
-        return Err(format!("{} tyre meshes ({:?}), expected 4", tyres.len(), tyres.iter().map(|&i| &model.meshes[i].name).collect::<Vec<_>>()));
+        return Err(format!(
+            "{} tyre meshes ({:?}), expected 4",
+            tyres.len(),
+            tyres.iter().map(|&i| &model.meshes[i].name).collect::<Vec<_>>()
+        ));
     }
     let mean_z = tyres.iter().map(|&i| centre(&boxes[i])[2]).sum::<f32>() / 4.0;
     let mut wheels: Vec<Wheel> = Vec::new();
@@ -381,7 +418,13 @@ pub fn convert(car: &AcCar, options: &Options, out: &Path) -> Result<Report, Str
     // Windows by place, the rest of the body, the wheels.
     let window_slot = |i: usize| {
         let c = centre(&boxes[i]);
-        let side = if c[0].abs() < 0.3 { "" } else if c[0] > 0.0 { "l" } else { "r" };
+        let side = if c[0].abs() < 0.3 {
+            ""
+        } else if c[0] > 0.0 {
+            "l"
+        } else {
+            "r"
+        };
         let end = if c[2] > (front_z + rear_z) / 2.0 { "f" } else { "b" };
         format!("e_window_{side}{end}")
     };
@@ -401,7 +444,12 @@ pub fn convert(car: &AcCar, options: &Options, out: &Path) -> Result<Report, Str
         let local = |p: [f32; 3]| [p[0] - w.hub[0], p[1] - w.hub[1], -(p[2] - w.hub[2])];
         let f = faces(&model, &w.meshes, &styles, local);
         for class in ["tarmac", "gravel", "snow"] {
-            pieces.push(Piece { name: format!("e_wheel_{class}_{}", w.corner), at: *target, axes: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], faces: f.clone() });
+            pieces.push(Piece {
+                name: format!("e_wheel_{class}_{}", w.corner),
+                at: *target,
+                axes: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
+                faces: f.clone(),
+            });
         }
     }
     for (slot, meshes) in &windows {
@@ -452,7 +500,11 @@ pub fn convert(car: &AcCar, options: &Options, out: &Path) -> Result<Report, Str
     notes.push(format!(
         "{} pieces: {}",
         pieces.len(),
-        pieces.iter().map(|p| format!("{}({})", p.name, p.faces.iter().map(|f| f.triangles.len()).sum::<usize>())).collect::<Vec<_>>().join(" ")
+        pieces
+            .iter()
+            .map(|p| format!("{}({})", p.name, p.faces.iter().map(|f| f.triangles.len()).sum::<usize>()))
+            .collect::<Vec<_>>()
+            .join(" ")
     ));
     Ok(Report { model: model_path, notes })
 }

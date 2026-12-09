@@ -4,7 +4,10 @@ fn main() {
     let path = std::env::args().nth(1).expect("kn5 path");
     let m = kn5::read(std::path::Path::new(&path), true, false, &kn5::IDENTITY).unwrap();
     for (i, mat) in m.materials.iter().enumerate() {
-        println!("M{i} {} [{}] blend {} at {} {:?} {:?}", mat.name, mat.shader, mat.blend, mat.alpha_test, mat.textures, mat.properties);
+        println!(
+            "M{i} {} [{}] blend {} at {} {:?} {:?}",
+            mat.name, mat.shader, mat.blend, mat.alpha_test, mat.textures, mat.properties
+        );
     }
     for me in &m.meshes {
         let mut lo = [f32::MAX; 3];

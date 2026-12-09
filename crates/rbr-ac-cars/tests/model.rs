@@ -1,0 +1,43 @@
+//! The model conversion over the player's own Assetto Corsa install (`AC_ROOT`) and an installed NGP car model as the
+//! template (`AC_TEMPLATE_MODEL`, an `.sgc`; default the Fiesta R2 2019 of the launcher's cars folder); skipped without them.
+use rbr_ac_cars::{
+    car::AcCar,
+    model,
+    source::{CarData, Prefer},
+};
+use rbr_formats::sgc;
+use std::path::PathBuf;
+
+#[test]
+fn the_r2_model_has_a_body_four_wheels_of_each_class_and_windows() {
+    let Some(root) = std::env::var_os("AC_ROOT") else { return };
+    let car_dir = PathBuf::from(root).join("content/cars/R2_ford_fiesta_2020");
+    let template = std::env::var_os("AC_TEMPLATE_MODEL").map(PathBuf::from).or_else(|| {
+        let home = std::env::var_os("HOME")?;
+        Some(PathBuf::from(home).join(".local/share/rerbr/cars/Cars/Fiesta_R2_2019/Fiesta_R2_2019.sgc"))
+    });
+    let Some(template) = template.filter(|t| car_dir.is_dir() && t.is_file()) else { return };
+    let car = AcCar::read("R2", &CarData::open(&car_dir, Prefer::Archive).unwrap()).unwrap();
+    let out = std::env::temp_dir().join(format!("rbr-ac-cars-model-{}", std::process::id()));
+    let options = model::Options { car: car_dir, template, skin: None, name: Some("R2_test".into()) };
+    let report = model::convert(&car, &options, &out).unwrap();
+    let elements = sgc::parse(&std::fs::read(&report.model).unwrap()).unwrap();
+    let meshes: Vec<String> = elements
+        .iter()
+        .filter_map(|e| match e {
+            sgc::Element::Mesh(m) => Some(m.node.name.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(meshes.iter().any(|n| n == "e_body"));
+    for class in ["tarmac", "gravel", "snow"] {
+        for side in ["lf", "rf", "lb", "rb"] {
+            assert!(meshes.contains(&format!("e_wheel_{class}_{side}")), "{class} {side}");
+        }
+    }
+    assert!(meshes.iter().any(|n| n.starts_with("e_window_")));
+    let folder = out.join("Cars/R2_test");
+    assert!(folder.join("R2_test.ini").is_file() && folder.join("R2_test_shaders.ini").is_file());
+    assert!(std::fs::read_dir(folder.join("textures")).unwrap().count() > 3);
+    std::fs::remove_dir_all(out).ok();
+}

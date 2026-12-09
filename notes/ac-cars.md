@@ -160,3 +160,33 @@ keys (NGP's refresh in f64, `wheel/refresh.rs`), `linkage::solve` is AC's own li
   roll bars (different units), downforce (`CL`), turbo keys.
 - Gear counts: a car needs peers with its drive layout and gear count (`nearest` names what exists).
 - Visuals: a KN5 car loader; the cars are 1 to 1.5 GB with four LODs and PBR materials.
+
+## Car models (`model.rs`, `rbr-ac-cars model CAR --template NGP.sgc --out DIR [--skin NAME] [--name NAME]`), exterior only
+
+Writes `Cars/<name>/` (`.sgc`, `.ini`, `_shaders.ini`, textures) that `viewer --car-pack <pack> --car-model <.sgc>` draws.
+Reuses `rbr_dirt_rally::car_pack` (`Piece`, `Face`, `Style`, `split`, `sgc_file`, `ini_file`, `shaders_file`, `Template`, made
+`pub`, `Face` `Clone`; no behaviour change, the diff is visibility) and `rbr_ac_tracks::assetto::kn5`. The template keeps its
+hulls, helpers, cameras, crew and settings. Not done (phase 2): cockpit, driver, lamps lit, damage, wheel animation, mud.
+
+- KN5: `<car>.kn5` is the best LOD, the largest `.kn5` that is not `collider`, `codriver` or `_lod_*` (Yaris: `toyota_yaris.kn5`
+  93 MB beside `_lod_b/c/d`, 2.6/1.2/0.4 MB; R2: one 191 MB file). Every mesh has `lod_in = lod_out = 0` in both, so LODs are separate files.
+- Frame = the data's: x left, y up, z forward, right handed (R2 `tire_lf` x +0.75, engine z +1 to +2, `STEER_HR` x +0.15 to
+  +0.48 in a left-hand-drive car). To the model: `z` mirrored, normals' z negated, triangle order flipped where the mesh
+  winds counter-clockwise about its normals (decided per mesh from the normals).
+- Parts by mesh name: dropped are helpers, `INT_*`, `*_int`, `cockpit`, `steer`, `seat`, `pedal`, `driver`, `LIGHT_*` cards,
+  shadows. Wheels: the four `tire`/`tyre` meshes (corner from the centre's sign x and z), with every other mesh whose box
+  centre lies within 0.75 radius of the tyre's centre (rim, disc, bolts; not `caliper`): node at the hub, vertices about it
+  (R2: 3 meshes a wheel, Yaris `OZ_*`, `Tire_*`). Windows: blended meshes named `window`/`glass` that are not lamp lenses,
+  by place into `e_window_{f,b,lf,lb,rf,rb}`. The rest, lamp lenses and calipers included, is `e_body` (split at 60000).
+- Fit: the KN5's wheel centres' mean on the pack's (rear axle z 0, front `-wheelbase`, hub y `ground_z + tyre radius` with
+  `Params::ground_z` -0.12, x +-track/2 from the data): the wheels sit on the physics' rest hubs, the body between them. Mesh
+  against data wheelbase: R2 2.491 / 2.490 m, Yaris 2.568 / 2.630 m (the body is 3 cm short at each axle). Template hubs
+  (Fiesta R2 2019) are 2.518 m apart at y 0.206: not used for the fit, only reported.
+- Materials: key = diffuse texture, normal, shader class. `CarGlass` (opacity = the texture's alpha, 90/255 where it has none) for
+  every blended or alpha-tested material, `CarTire` for `ksTyres`, `CarPaint` where the skin overrides the diffuse (alpha 110
+  as specular), else `CarTextureNoDirt` (alpha 255). `txNormal` (not `flat*`) is written as is (DirectX green, the renderer's
+  bump convention). Textures longer than 2048 are halved, BC7 with mips. The skin is `skins/<first by name>/` (or `--skin`):
+  its files replace the KN5's textures of the same name.
+- Checked 2026-12-09 (viewer chase and `--flyby` shots at Wythop, `/tmp/acm`): the R2 and the Yaris Rally1 draw with paint and
+  decals right way round, glass, wheels in the arches, no inside-out faces, 0 missing textures and 0 bad triangles. Seen: the
+  template's crew sits in the cabin (no interior yet); the Yaris's wheels carry 25000 triangles each (written three times, one per class).
