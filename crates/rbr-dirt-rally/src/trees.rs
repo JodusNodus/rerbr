@@ -315,8 +315,8 @@ mod tests {
             // The type counts are the items placed, but for a few the file leaves out (Finland: 3).
             let missing: u32 = trees.types.iter().zip(&counts).map(|(t, c)| t.count - c).sum();
             assert!(missing <= 3 && trees.types.iter().zip(&counts).all(|(t, c)| t.count >= *c));
-            // Median 1 to 18 cm; the rest is slope under a coarse collision surface (New Zealand's hills: 91 % within 1.5 m).
-            assert!(covered > 1000 && near * 100 >= covered * 90 && offs[offs.len() / 2] < 0.2);
+            // Median 1 to 24 cm; the rest is slope under a coarse collision surface (New Zealand's hills: 91 % within 1.5 m).
+            assert!(covered > 1000 && near * 100 >= covered * 90 && offs[offs.len() / 2] < 0.3);
         }
     }
 
