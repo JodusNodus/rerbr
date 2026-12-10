@@ -5,9 +5,10 @@
 //! - `car.json`: the v2 core ([`crate::spec::from_car_dir`]) filled by `rbr_ngp_car::fill_ngp` from the installed
 //!   NGP pack nearest it, its `ngp` namespace included (the faithful physics runs the car from it), its `name`
 //!   the car's display name and its `group`/`year` the template car's (below);
-//! - `Cars/AC_<car folder>/`: the model ([`model::convert`]) on a template ([`pick_template`]);
+//! - `Cars/AC_<car folder>/`: the model ([`model::convert`]) on a template (the first of [`templates`]);
 //! - `AudioFMOD/<bank>.bank` and `.strings.bank`: the car's own sound ([`add_bank`]) when it has a bank the
-//!   player reads, else the template's bank copied in ([`copy_template_bank`]).
+//!   player reads, else the bank of the nearest added car that has one ([`copy_nearest_bank`]): the template's
+//!   when it has one.
 //!
 //! The template is still read from the added cars (`<player folder>/cars/cars.ini`, their models under
 //! `cars/Cars/`); no pack, section or model is written there any more. Adding again replaces the folder.
@@ -83,15 +84,14 @@ pub fn display_name(car_dir: &Path) -> String {
     clean(&name)
 }
 
-/// The template: the added car (not one of ours from AC or DiRT) with the AC car's drive layout and the wheelbase nearest
-/// `wheelbase`, the first by pack name on a tie; the nearest of any drive layout when none has it. Its `cars.ini`
-/// section and model `.sgc`.
-pub fn pick_template<'a>(
+/// The added cars (not ours from AC or DiRT) that can be a template, nearest first: the AC car's drive layout first,
+/// then the wheelbase nearest `wheelbase`, then by pack name. Each one's `cars.ini` section and model `.sgc`.
+pub fn templates<'a>(
     sections: &'a [Section],
     cars: &Path,
     drive: Drive,
     wheelbase: f64,
-) -> Result<(&'a Section, PathBuf), String> {
+) -> Vec<(&'a Section, PathBuf)> {
     let want: &[&str] = match drive {
         Drive::Fwd => &["FWD"],
         Drive::Rwd => &["RWD"],
@@ -116,12 +116,7 @@ pub fn pick_template<'a>(
         found.push((!same, (base - wheelbase).abs(), s, path));
     }
     found.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then_with(|| a.2.name.cmp(&b.2.name)));
-    found.into_iter().next().map(|(_, _, s, p)| (s, p)).ok_or_else(|| {
-        format!(
-            "no added car with a model to use as the template in {}: add some (Settings, \"Download cars…\")",
-            cars.display()
-        )
-    })
+    found.into_iter().map(|(_, _, s, p)| (s, p)).collect()
 }
 
 /// The wheelbase of a model: the z distance of its front and rear left wheels, of the first class that has them apart.
@@ -166,20 +161,26 @@ fn add_bank(car_dir: &Path, folder: &str, audio: &Path) -> Result<String, String
     Ok(name)
 }
 
-/// The template car's bank (`bank` in its `cars.ini` section, resolved under `cars` as the launcher resolves an
-/// added car's bank: `AudioFMOD/<bank>.bank`), copied into `audio` with its `.strings.bank` when it has one, under
-/// its own file name. Its file name, or why not.
-fn copy_template_bank(source: &Section, cars: &Path, audio: &Path) -> Result<String, String> {
-    let bank = source.get("bank").filter(|b| !b.trim().is_empty()).ok_or("the template has no bank")?;
-    let file = rbr_formats::cars::resolve(cars, &format!("AudioFMOD\\{bank}.bank"))
-        .ok_or_else(|| format!("the template's bank {bank} is not installed"))?;
+/// The bank of the first of `nearest` (the [`templates`], nearest first) whose bank is installed (`bank` in its
+/// `cars.ini` section, resolved under `cars` as the launcher resolves an added car's bank: `AudioFMOD/<bank>.bank`),
+/// copied into `audio` with its `.strings.bank` when it has one, under its own file name. The sound is chosen apart
+/// from the model's template, which may have none. The file name and the car's name, or why not.
+fn copy_nearest_bank(nearest: &[(&Section, PathBuf)], cars: &Path, audio: &Path) -> Result<(String, String), String> {
+    let (car, bank, file) = nearest
+        .iter()
+        .find_map(|(s, _)| {
+            let bank = s.get("bank").filter(|b| !b.trim().is_empty())?;
+            let file = rbr_formats::cars::resolve(cars, &format!("AudioFMOD\\{bank}.bank"))?;
+            Some((s.name.clone(), bank, file))
+        })
+        .ok_or("no added car with an installed bank")?;
     fs::create_dir_all(audio).map_err(|e| format!("{}: {e}", audio.display()))?;
     let strings = rbr_formats::cars::resolve(cars, &format!("AudioFMOD\\{bank}.strings.bank"));
     for path in std::iter::once(&file).chain(&strings) {
         let name = path.file_name().ok_or_else(|| format!("{}: no file name", path.display()))?;
         fs::copy(path, audio.join(name)).map_err(|e| format!("{}: {e}", path.display()))?;
     }
-    Ok(file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
+    Ok((file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), car))
 }
 
 fn remove(path: &Path) -> Result<(), String> {
@@ -226,7 +227,13 @@ pub fn add_stoppable(
     let list_path = cars.join("cars.ini");
     let list = fs::read_to_string(&list_path).unwrap_or_default();
     let sections = ini::parse(&list).map_err(|e| format!("{}: line {}: {}", list_path.display(), e.line, e.message))?;
-    let (source, template) = pick_template(&sections, cars, car.drive, car.wheelbase)?;
+    let nearest = templates(&sections, cars, car.drive, car.wheelbase);
+    let (source, template) = nearest.first().cloned().ok_or_else(|| {
+        format!(
+            "no added car with a model to use as the template in {}: add some (Settings, \"Download cars…\")",
+            cars.display()
+        )
+    })?;
 
     // The physics first, into the staging folder: it refuses a car without peers before anything else is touched.
     let target = vehicles.join(&id);
@@ -265,8 +272,8 @@ pub fn add_stoppable(
     let audio = staged.join("AudioFMOD");
     match add_bank(car_dir, &folder, &audio) {
         Ok(name) => notes.push(format!("sound: the car's own, AudioFMOD/{name}.bank")),
-        Err(e) => match copy_template_bank(source, cars, &audio) {
-            Ok(name) => notes.push(format!("sound: the template's ({e}): AudioFMOD/{name}")),
+        Err(e) => match copy_nearest_bank(&nearest, cars, &audio) {
+            Ok((name, from)) => notes.push(format!("sound: {from}'s ({e}): AudioFMOD/{name}")),
             Err(why) => notes.push(format!("sound: none ({e}; {why})")),
         },
     }
@@ -288,5 +295,23 @@ mod tests {
         assert_eq!(vehicle_id("My Car: X"), "ac-my car  x");
         assert!(is_vehicle_id("ac-r2_ford_fiesta_2020"));
         assert!(!is_vehicle_id("delta"));
+    }
+
+    /// The sound comes from the nearest car whose bank is installed: past a template with no bank and one whose
+    /// bank is missing, with the strings bank beside it.
+    #[test]
+    fn the_bank_is_the_nearest_installed_one() {
+        let dir = std::env::temp_dir().join(format!("rbr-ac-cars-bank-{}", std::process::id()));
+        let (cars, audio) = (dir.join("cars"), dir.join("out"));
+        fs::create_dir_all(cars.join("AudioFMOD")).unwrap();
+        fs::write(cars.join("AudioFMOD/R2.bank"), b"bank").unwrap();
+        fs::write(cars.join("AudioFMOD/R2.strings.bank"), b"strings").unwrap();
+        let list = "[Fabia]\nmodel = f/f\n[Gone]\nbank = Gone\n[Fiesta R2]\nbank = R2\n";
+        let sections = ini::parse(list).unwrap();
+        let nearest: Vec<_> = sections.iter().map(|s| (s, PathBuf::new())).collect();
+        assert_eq!(copy_nearest_bank(&nearest, &cars, &audio), Ok(("R2.bank".into(), "Fiesta R2".into())));
+        assert_eq!(fs::read(audio.join("R2.strings.bank")).unwrap(), b"strings");
+        assert!(copy_nearest_bank(&nearest[..2], &cars, &audio).is_err());
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

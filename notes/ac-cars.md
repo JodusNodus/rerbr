@@ -483,16 +483,20 @@ differs only by the `CylinderVolume_NGP` hole, and every pre-existing core value
 - Hinge geometry: built and wired ("Suspension geometry"). Open: rears whose pivots are not along the car (the R2's torsion
   beam, the E30), DWB camber curves a strut cannot follow, live axles, the slow launches above.
 - Differentials (AC power/coast/preload against NGP's 11-point maps; an AWD2 centre coupling is a clamped lock, not
-  the coupling), turbo keys. Option ranges of
+  the coupling: AC's torque is `clamp(ramp x (rear - front mean wheel speed), +-max)`, we write `CENTRE_MAX_TORQUE` as
+  preload and never read the ramp or `ctrl_awd2.ini`, and no NGP centre type is linear in the speed difference; the
+  ramp and max go into the core when the physical car's driveline needs them, user 2026-12-10), turbo keys. Option ranges of
   the dampers and springs (`r_*.lsp` `SpringDamperOptions*`) are the reference pack's: AC's rates can lie outside them.
 - Gear counts: 2 to 8 gears (above). Not driven with the stock autopilot beyond row 7.
-- Slow launches seen in the survey drives, not gear-related: `ks_abarth_595ss` (turbo, RWD: the engine collapses from the limiter to
-  1600 rpm once first is selected and the car stays under 8 m/s), `ysg_golf_r` on stage 504 (30.6 s to 70 km/h; 11.2 s on 568).
-- Visuals: built ("Car models"). Open there: lamps lit, damage, needles and displays, wipers, mud; sound (the added car uses its template's bank).
+- Slow launches seen in the survey drives, not gear-related: `ks_abarth_595ss` (RWD, the vintage 32 bhp car, no turbo: the engine collapses from the limiter to ~2700 rpm once first is selected and the car stays under 8 m/s for ~2 s; its `power.lut` peaks at 38 N·m, so the launch is mostly the car's own — 0-70 km/h in 22.3 s on 504 (2026-12-10, spec path), as in the survey), `ysg_golf_r` on stage 504 (was 30.6 s to 70 km/h; on the spec path 9.3 s (2026-12-10), but `add` refuses its protected model outright, so it cannot be imported whole).
+- Visuals: built ("Car models"). Open there: lamps lit, damage, needles and displays, wipers, mud; sound (the added car uses its own bank, else the nearest added car's that has one, the template's first; 2026-12-10:
+  the Delta S4's own bank is unplayable and its template has none).
 - Experimental aero on a converted car: the profile's x0.5 downforce (fitted on NGP's WRC files) also halves an AC car's
-  downforce, whose wings are AC's own. Not a converter change: the fix is the experimental aero reading the spec's wings
-  (`notes/ac-physics-integration.md` phase 3, milestone 3); until then a spec car under `--physics experimental` carries
-  half its AC downforce. The converter writes the AC force whole.
+  downforce, whose wings are AC's own. Left as is (user, 2026-12-10): `experimental` is a lab tool and the physical
+  car reads the core's aero ([physical-car.md](physical-car.md)); a spec car under `--physics experimental` carries
+  half its AC downforce. The converter writes the AC force whole. Measured on the spec path (2026-12-10): halving changes
+  neither top speed (limiter-bound: GR Yaris 55.2 m/s either way on 568, `--aero wings` against the default) nor a
+  150 km/h stop (151 m either way); the force itself halves (Yaris 648 N to 324 N at 150 km/h).
 
 ## Car models (`model.rs`, `rbr-ac-cars model CAR --template NGP.sgc --out DIR [--skin NAME] [--name NAME]`)
 
