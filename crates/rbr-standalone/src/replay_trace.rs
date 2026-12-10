@@ -104,7 +104,7 @@ pub fn front_wheels(runner: &rbr_physics::step::runner::Runner) -> String {
             wheel(&scratches[k], axle)
         })
         .chain(
-            [crate::tyre_ffb::SUGGESTED_TRAIL, 0.0]
+            [rbr_ffb::tyre_ffb::SUGGESTED_TRAIL, 0.0]
                 .map(|trail| format!(" {:.2}", rbr_physics::step::read::tyre_torque(runner, trail))),
         )
         .collect()
