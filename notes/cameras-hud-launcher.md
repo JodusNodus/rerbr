@@ -361,6 +361,18 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
 - Added cars (gvrc.de packs in the player's `cars/`, listed in `cars/cars.ini`) keep their group and drive
   train from the list's `cat`/`trans` (`RallyN` as `Rally N`, bare `A5`..`A8` as `Group A5`..;
   `car_packs::backfill`), so the browser classes and drive-filters them like the other pack cars.
+- Spec cars (ours, `<player>/vehicles/<id>/`, `catalog::add_vehicles`): one folder per car, scanned like the
+  player's `tracks/` (no index file): `car.json` (the v2 spec: name, optional group/year, drive from
+  `driveline.layout`, an `ngp` namespace required to start), exactly one model `Cars/<model>/<file>.sgc` (none:
+  the retail stand-in; more: unavailable with the reason), at most one `AudioFMOD/<bank>.bank`, skins in the
+  model's folder. Key `spec-<id>`; started as `--car-spec <folder>/car.json --car-model PATH [--car-bank PATH]
+  [--car-key spec-<id>]` plus `--car-year` to the viewer and `--car-group`/`--car-year` under experimental
+  physics, as pack cars; best ghosts and the slot-5 saves are shared per class as pack cars' are. Removal
+  deletes the folder, and only a folder directly in `vehicles/`. Not yet: the setup editor (defaults and
+  ranges; a car's saved setups in `setups/<id>/` still drive with it), championship pools (pace and repair
+  read a pack's files), a generated default sound bank for a spec car without `--car-bank` (its bank plays;
+  the viewer and `rbr-sound` log the lack), Add/Import of a lone `.json`. Favourites, recent picks and
+  `[launcher] car=` are by name, so two library cars of one name (a pack car and its spec) are ambiguous there.
 - gvrc.de's list (6.175) gives 102 NGP cars, all 22 classes, ~1.5 GiB; all 102 add with their own model and drive
   headless (20000 steps on track-10_O) from retail data and gvrc's NGP alone, no RSF (2026-11-07). A physics zip's
   pack is the folder holding `common.lsp`; folders beside it are dropped (the Fiesta Rally2 and i20 N Rally2 zips
