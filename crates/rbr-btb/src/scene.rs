@@ -433,8 +433,14 @@ pub fn alpha(bytes: &[u8]) -> Alpha {
                 (0..16).for_each(|t| count(palette[(bits >> (3 * t) & 7) as usize]));
             }
         }
-        // BC7's alpha is not decoded on the CPU: taken as opaque.
-        dds::Format::Bc7 => {}
+        // Only BC7's modes 4 to 7 (lowest set bit of the first byte) carry alpha: decoded when any block has one.
+        dds::Format::Bc7 => {
+            if level.data.chunks_exact(16).any(|block| block[0] & 0x0f == 0 && block[0] != 0) {
+                rbr_image::dds_level_rgba(dds.format, level.data, level.width, level.height)
+                    .chunks_exact(4)
+                    .for_each(|texel| count(texel[3]));
+            }
+        }
         // A block with `c0 <= c1` and an index of 3 is transparent.
         dds::Format::Dxt1 => {
             for block in level.data.chunks_exact(8) {
@@ -724,6 +730,17 @@ fn mesh_of_x(name: &str, bytes: &[u8], materials: &HashMap<String, usize>) -> Re
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn a_bc7_texture_is_classed_by_its_decoded_alpha() {
+        let image = |texel_alpha: fn(usize) -> u8| {
+            let rgba = (0..64 * 64).flat_map(|i| [90, 120, 60, texel_alpha(i)]).collect();
+            alpha(&rbr_image::encode_bc7(true, 64, 64, rgba))
+        };
+        assert_eq!(image(|_| 255), Alpha::Opaque);
+        assert_eq!(image(|i| if i % 64 < 32 { 255 } else { 0 }), Alpha::Cutout);
+        assert_eq!(image(|_| 128), Alpha::Translucent);
+    }
 
     #[test]
     fn has_entry_tells_a_missing_mesh_file_from_a_present_one() {
