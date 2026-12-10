@@ -110,6 +110,9 @@ triggers terminal AI trimming. Format, clippy and 13 tests pass, including all 1
 
 - The source reader now lives at `crates/rbr-ac-tracks/src/assetto`; geometry, texture decoding, mesh writing, road smoothing,
   pacenotes and stage preparation are shared in `crates/rbr-btb-writer`. The command is `rbr-ac-tracks ac`.
+- `Textures.zip` is deflated (`bank.rs`, 2026-12-10; was stored): DR2 New Zealand 745 -> 344 MB, Legazpi 1531 -> 841,
+  Thizy 1867 -> 1406, DR1 Ouninpohja 631 -> 413. Cost: about 9 s of one core at import (New Zealand, level 6; level 1
+  saves less, 0.43 against 0.34); at load 1.6 s of inflating spread over the parallel texture reads.
 - The earlier start captures were stationary: the live log shows 0.0 m/s. The converter had placed the car's
   centre at the AB timing gate. Use `AC_START_0` when it lies 2–50 m behind the gate and within 5 m of the line,
   with height sampled from physical road collision. Otherwise sample the driveline five metres before the gate,
