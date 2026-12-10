@@ -21,9 +21,12 @@ fn spec(path: &Path) -> Result<Car, String> {
     Ok(car)
 }
 
-/// The init trees for `surface` built from the spec at `path`.
-pub fn from_spec(path: &Path, surface: &str) -> Result<BTreeMap<String, Vec<Node>>, String> {
-    rbr_ngp_car::init_nodes(&spec(path)?, surface).map_err(|e| format!("--car-spec {}: {e}", path.display()))
+/// The init trees for `surface` built from the spec at `path`, and the car's name from the spec.
+pub fn from_spec(path: &Path, surface: &str) -> Result<(String, BTreeMap<String, Vec<Node>>), String> {
+    let car = spec(path)?;
+    let name = car.name.clone();
+    let nodes = rbr_ngp_car::init_nodes(&car, surface).map_err(|e| format!("--car-spec {}: {e}", path.display()))?;
+    Ok((name, nodes))
 }
 
 /// The init trees for `surface` built from `pack` through its spec (`rbr_ngp_car::import`): normal pack

@@ -628,7 +628,12 @@ fn an_rsf_car_boots_and_drives_under_ngp() {
         let season = Season::load();
         let weather = weather::quick_race(&season, 54, Preset::Good, Draws::default()).unwrap();
         let race = boot::Race {
-            car_pack: Some(boot::CarPack { pack: selected.pack, tyre_brand: selected.tyre_brand, init_nodes: None }),
+            car_pack: Some(boot::CarPack {
+                name: crate::race::pack_name(&selected.pack),
+                pack: Some(selected.pack),
+                tyre_brand: selected.tyre_brand,
+                init_nodes: None,
+            }),
             ..boot::Race::quick_race(54, car_pack::SLOT, 4, weather, ngp)
         };
         let mut live = Live::boot(&data, "track-54_E", &race, &stage, MarkerSettings::default(), false).unwrap();

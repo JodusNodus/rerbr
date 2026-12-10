@@ -245,6 +245,7 @@ The default setups (`d_<surface>.lsp`) are namespace files whose claimed values 
 files atom for atom (numbers by `atof` `f32` bits): 1008 trees, 617504 atoms, bit-equal.
 `scripts/rust-check.sh` PASS, `scripts/gate.sh` PASS (84084/84084 and the rest of the matrix, pack cars now
 loaded through the spec), `scripts/ngp-car-spec-drive-check.sh` PASS (8 cars × stages 504/568, 6000 steps,
-identical). Load cost (Fiesta Rally2, stage 504, boot + 120 steps, 3 runs each): old pack path 0.419-0.433 s,
+identical, including the `--car-spec --car-model` form with no pack at all: a spec car carries `pack: None`,
+its name from the spec, and nothing reads a pack file for it). Load cost (Fiesta Rally2, stage 504, boot + 120 steps, 3 runs each): old pack path 0.419-0.433 s,
 spec path 0.418-0.435 s — indistinguishable (the import itself is ~10 ms). Not verified: a spec built by hand
 (no `ngp` namespace) still needs the namespace, as in step 2.

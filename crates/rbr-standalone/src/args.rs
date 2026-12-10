@@ -425,7 +425,6 @@ fn parse(
                 if args.pack_car.pack.is_some() {
                     return Err("give one of --car-spec and --car-pack".into());
                 }
-                args.pack_car.pack = Some(PathBuf::from(&value));
                 args.car_spec = Some(PathBuf::from(value));
             }
             "--car-group" => args.car_group = Some(value),
@@ -555,14 +554,18 @@ fn parse(
     if args.pack_car.pack.is_some() && args.car.is_some() {
         return Err("--car-pack replaces --car".into());
     }
-    if args.car_spec.is_some() && args.pack_car.pack != args.car_spec {
+    if args.car_spec.is_some() && args.pack_car.pack.is_some() {
         return Err("give one of --car-spec and --car-pack".into());
     }
     if args.car_spec.is_some() && args.car.is_some() {
         return Err("--car-spec replaces --car".into());
     }
-    // `--car-spec` beside `--rsf-car` replaces that car's pack (the model and the rest stay RSF's).
-    if args.rsf_car.is_none() || args.car_spec.is_none() {
+    // `--car-spec` beside `--rsf-car` replaces that car's pack (the model and the rest stay RSF's); alone it
+    // takes `--car-model` and no pack (`pack_car`'s checks are for a pack car, which a spec car is not).
+    if args.car_spec.is_some() && args.rsf_car.is_none() && args.pack_car.model.is_none() {
+        return Err("--car-spec needs --car-model (or --rsf-car)".into());
+    }
+    if args.car_spec.is_none() {
         args.pack_car.check(args.rsf_car.is_some())?;
     }
     if args.autopilot.is_some() && args.live {
@@ -1401,6 +1404,20 @@ mod tests {
         match run_str(&format!("{BOOT} --car-model /R/Cars/evo/evo.sgc"), None) {
             Err(e) => assert_eq!(e, "--car-model, --car-bank and --car-key need --car-pack"),
             Ok(_) => panic!("a model without --car-pack parses"),
+        }
+        // `--car-spec --car-model`: a spec car, with no pack in the pack-car flags.
+        let args = run_str(&format!("{BOOT} --car-spec /tmp/car.json --car-model /R/Cars/evo/evo.sgc"), None).unwrap();
+        assert_eq!(args.car_spec, Some(PathBuf::from("/tmp/car.json")));
+        assert_eq!(args.pack_car.pack, None);
+        assert_eq!(args.pack_car.model, Some(PathBuf::from("/R/Cars/evo/evo.sgc")));
+        for (argv, want) in [
+            (format!("{BOOT} --car-spec /tmp/car.json"), "--car-spec needs --car-model (or --rsf-car)"),
+            (
+                format!("{BOOT} --car-spec /tmp/car.json --car-pack P --car-model /R/Cars/evo/evo.sgc"),
+                "give one of --car-spec and --car-pack",
+            ),
+        ] {
+            assert_eq!(run_str(&argv, None).err().as_deref(), Some(want), "{argv}");
         }
     }
 

@@ -354,16 +354,10 @@ impl Resolved {
     }
 }
 
-/// What a race loads for a pack car: the data with `model` in [`SLOT`] under `model_root` (where its `Cars\` files
-/// resolve), the `chosen` skin over it (else `.rsfconfig`'s), and `bank` with its tyres.
-pub fn resolve(
-    data: Data,
-    pack: Pack,
-    model: Model,
-    model_root: PathBuf,
-    bank: Option<PathBuf>,
-    chosen: Option<Skin>,
-) -> Result<Resolved, String> {
+/// The data with `model` in [`SLOT`] under `model_root` (where its `Cars\` files resolve) and the skin
+/// selected for it: `chosen` over it, else `.rsfconfig`'s. Returns the data and the skin's folder name.
+/// For a car that comes from a spec, which has no pack for [`resolve`] to carry.
+pub fn with_model(data: Data, model: Model, model_root: PathBuf, chosen: Option<Skin>) -> (Data, Option<String>) {
     let mut data = data.with_car(model_root.clone(), model.entry.clone());
     let folder = model.entry.file_name.split(['\\', '/']).rev().nth(1).unwrap_or_default();
     let skin = match (&model.fallback, chosen) {
@@ -376,7 +370,21 @@ pub fn resolve(
     if let Some((_, dir)) = &skin {
         data = data.with_skin(folder, dir.clone());
     }
-    Ok(Resolved { pack, model, skin: skin.map(|(name, _)| name), data, bank, tyre_brand: "pirelli" })
+    (data, skin.map(|(name, _)| name))
+}
+
+/// What a race loads for a pack car: the data with `model` in [`SLOT`] under `model_root` (where its `Cars\` files
+/// resolve), the `chosen` skin over it (else `.rsfconfig`'s), and `bank` with its tyres.
+pub fn resolve(
+    data: Data,
+    pack: Pack,
+    model: Model,
+    model_root: PathBuf,
+    bank: Option<PathBuf>,
+    chosen: Option<Skin>,
+) -> Result<Resolved, String> {
+    let (data, skin) = with_model(data, model.clone(), model_root, chosen);
+    Ok(Resolved { pack, model, skin, data, bank, tyre_brand: "pirelli" })
 }
 
 #[cfg(test)]

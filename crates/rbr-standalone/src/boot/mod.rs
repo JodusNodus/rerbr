@@ -136,10 +136,14 @@ pub struct Race {
     pub head_gasket_durability: i32,
 }
 
-/// An NGP car pack with the tyres it runs on.
+/// An NGP car pack with the tyres it runs on. A car that comes from a spec (`--car-spec --car-model`) has no
+/// pack: `pack` is `None`, `name` is the spec's car name and the init trees are its whole input; nothing may
+/// read a pack file of such a car (the boot asks only for the init trees, see `pack_file`).
 #[derive(Clone, Debug)]
 pub struct CarPack {
-    pub pack: car_pack::Pack,
+    pub pack: Option<car_pack::Pack>,
+    /// The car's folder name (a pack's, without `.zip`; a spec car's, its `Car::name`).
+    pub name: String,
     /// The folder of its `Physics/<brand>/tyres.lsp` (`car_pack::Resolved::tyre_brand`).
     pub tyre_brand: &'static str,
     /// The parsed init files for the race's surface built from the car's spec (`car_spec::from_pack`/`from_spec`,
@@ -479,7 +483,11 @@ fn lsp_root(data: &Data, race: &Race, files: &CarFiles, archive: &str, name: &st
 /// that folder from a car pack.
 fn pack_file(race: &Race, dir: &str, name: &str) -> Option<Result<Vec<u8>, String>> {
     let rest = name.strip_prefix(dir)?;
-    Some(race.car_pack.as_ref()?.pack.read(rest))
+    let car = race.car_pack.as_ref()?;
+    match &car.pack {
+        Some(pack) => Some(pack.read(rest)),
+        None => Some(Err(format!("{name}: the car comes from a spec and carries no pack file {rest}"))),
+    }
 }
 
 /// The spec-built parsed tree for `name` (a file under `dir`) when the race's car carries one.
@@ -861,7 +869,14 @@ mod tests {
             [0, 3, 5, 6, 7].map(|car| tyre_brand(&race(car, None))),
             ["michelin", "michelin", "pirelli", "michelin", "pirelli"]
         );
-        let pack = |tyre_brand| Some(CarPack { pack: car_pack::Pack::Dir("p".into()), tyre_brand, init_nodes: None });
+        let pack = |tyre_brand| {
+            Some(CarPack {
+                pack: Some(car_pack::Pack::Dir("p".into())),
+                name: "p".into(),
+                tyre_brand,
+                init_nodes: None,
+            })
+        };
         assert_eq!(tyre_brand(&race(car_pack::SLOT, pack("michelin"))), "michelin");
         assert_eq!(tyre_brand(&race(0, pack("pirelli"))), "pirelli");
     }
