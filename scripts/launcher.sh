@@ -18,5 +18,4 @@ main=$(dirname "$(git -C "$root" rev-parse --path-format=absolute --git-common-d
 [ -f "$main/original/ngp/7.4.778/Plugins/NGP.dll" ] && export RBR_NGP_DLL=${RBR_NGP_DLL:-$main/original/ngp/7.4.778/Plugins/NGP.dll}
 [ -f "$main/original/ngp/physics.rbz" ] && export RBR_NGP_PHYSICS=${RBR_NGP_PHYSICS:-$main/original/ngp/physics.rbz}
 [ -d "$main/original/rsf" ] && export RBR_RSF=${RBR_RSF:-$main/original/rsf}
-export RERBR_OUR_SOUNDS=${RERBR_OUR_SOUNDS:-1}
 exec "$root/target/release/rerbr" "$@"

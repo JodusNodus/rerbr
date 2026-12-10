@@ -184,7 +184,7 @@ Growth by fidelity: a minimal complete car first, then measure, then raise the s
 1. Slice 1 (one worker): `rerbr-car-physics` with a minimal car on a flat plane, no world: rigid body (mass, inertia,
    cg), four corners with a vertical spring-damper at the `at_init` hub (the strut's rate and damping as given, bump
    stop at a guessed travel), steering by the rack travel at full lock through `at_init` toe (no linkage yet),
-   `rbr-tyre`'s brush with one documented default parameter set and a constant friction, a torque-curve engine, the
+   `rerbr-tyre-model`'s brush with one documented default parameter set and a constant friction, a torque-curve engine, the
    gearbox and final drive, open diffs, brakes from `Brakes::max_torque`, drag and downforce. Tests: the namespace test and
    lint; settles at rest on all 42 imports (no NaN, loads sum to weight); straight-line acceleration and braking on a plane
    against NGP's `car_pace`/`brake_test` traces of the same cars. Output: a table of the 42 cars' deltas.
