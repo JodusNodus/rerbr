@@ -7,7 +7,7 @@
 //! dynamics (carcass spring and damper, relaxation from the secant slip
 //! stiffness). Pure functions over plain values, in `f64` with libm's `exp` and
 //! `pow`: the same bits on every platform, as replays need. The game steps it
-//! through [`crate::car`]; the lab (`rbr-tyre-lab`) compares it with NGP.
+//! through `crate::car`; the lab (`rbr-tyre-lab`) compares it with NGP.
 //!
 //! No NGP-derived numbers live in this file: the nominal-point stiffnesses,
 //! friction levels, temperatures, pressure factors and surface values all
@@ -27,7 +27,7 @@
 //!
 //! The force dynamics reach standstill (Rill's transport speed restored: a
 //! stopped wheel holds its deflection, a locked one's follows the sliding),
-//! and the game runs the brush down to it on hard surfaces ([`crate::car`]; on soil [`crate::loose`]).
+//! and the game runs the brush down to it on hard surfaces (`crate::car`; on soil [`crate::loose`]).
 
 // ---------------------------------------------------------------------------
 // Model constants (spec; from papers or ours — never NGP's).
@@ -258,7 +258,7 @@ pub fn stiffness_at(fz: f64, tb: f64, d: f64, pf: f64, c0: f64, m: f64, cal: &Ca
         * (pf / cal.pf_cal)
 }
 
-/// The brush's slip stiffnesses over NGP's: the calibration ([`crate::fit::calibration`]) takes NGP's peaks and 1.3
+/// The brush's slip stiffnesses over NGP's: the calibration (`crate::fit::calibration`) takes NGP's peaks and 1.3
 /// times its cornering slope over 0 to 2°, the longitudinal stiffness [`HARD_KX_OVER_KY`] times the cornering one, so 1.3
 /// times that of NGP's slope too (Kx/Ky 1.23 at 4 kN, as before the factor; the R888R's longitudinal peak near
 /// κ 0.08-0.10). NGP's
@@ -293,7 +293,7 @@ pub fn low_mu_stiffness_factor(mu: f64) -> f64 {
 
 /// A slip stiffness at the calibration point (cornering, N/rad, or longitudinal, N) on a hard surface of static
 /// friction `mu` (NGP's grip), for the brush's `c0` and `c0_ngp` of NGP's own cornering slope
-/// ([`crate::fit::ngp_calibration`]), to be taken with [`low_mu_stiffness_factor`]. On low friction the stiffness over
+/// (`crate::fit::ngp_calibration`), to be taken with [`low_mu_stiffness_factor`]. On low friction the stiffness over
 /// NGP's ([`CORNERING_OVER_NGP`]) goes: the product is min(`c0`, `c0_ngp` mu / [`LOW_MU_KNEE`]) at the exponent 1,
 /// `c0` down to the knee times `c0` / `c0_ngp` (about 0.75: the brush's stiffnesses are 1.35-1.4 times NGP's slope's
 /// for 1.3 times the slope), and below the knee what it was on NGP's slope (Svendenius's fall, above), so ice keeps

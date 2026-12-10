@@ -5,12 +5,12 @@
 
 use std::fmt;
 
-/// The tuning of a brush ([`crate::car::Brush`]).
+/// The tuning of a brush (`crate::car::Brush`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tuning {
     /// Slide grip on hard surfaces: μ_y at 30° over its peak at 4 kN, 15 m/s, dry tarmac (the lab's
     /// `tarmac-mu-y30-over-peak`). `None`: the model's, [`SLIDE_GRIP_MODEL`]. The lateral axis's Coulomb level over its
-    /// static one is solved per wheel for it ([`crate::fit::calibration`]); the peak stays NGP's.
+    /// static one is solved per wheel for it (`crate::fit::calibration`); the peak stays NGP's.
     pub slide_grip: Option<f64>,
     /// Factors on the grip NGP hands the brush by the surface: tarmac (hard surfaces but ice), gravel (soil but snow:
     /// gravel, grass, rock), snow (soil of NGP's snow class) and ice (hard surfaces of NGP's class 5: material 116).
