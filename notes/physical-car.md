@@ -8,6 +8,9 @@ physics, the core only, never reads a namespace"). NGP's faithful car (the port)
 - First milestone: NGP pack -> spec (core plus `ngp.*`, `rbr-ngp-car`) -> the core only -> our physical car -> it drives
   close enough to NGP's faithful physics on every installed NGP car. Not bit-exact: NGP is the reference, "close
   enough" is the bar, measured by the closeness tests below.
+- At that milestone NGP is frozen (`notes/status.md` 2026-12-10): the last bit-exact build is tagged, the main line
+  drops the bit-exact rule, and `rerbr-car-tests` with our own traces becomes the gate. Until then NGP and the world
+  stay bit-exact.
 - Then the physical car is improved deliberately away from that baseline (one named change at a time, measured), and AC
   and other cars run on it from their core directly, with no NGP filling.
 

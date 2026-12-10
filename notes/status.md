@@ -132,6 +132,13 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
   rule now (`rerbr-car-contract`, `rerbr-car-physics`, `rerbr-car-tests`, `rerbr-tyre-model`); the existing ones are renamed later, in one change once the open
   branches are in.
 
+- 2026-12-10 (user): NGP's end state is frozen, not kept. Until our physical car passes its bar (the first milestone,
+  [physical-car.md](physical-car.md)), NGP and the world stay bit-exact against the recordings and the gate holds every
+  change, since it proves the refactors and is what the closeness tests measure against. At the milestone, the last exact build is tagged
+  (NGP play and old records and replays run on it), the main line drops the bit-exact rule and our tests take over the
+  gate's role; NGP stays an importer (packs to specs) and its code a reference while it runs without effort. Not
+  chosen: NGP bit-exact for good beside our car, which freezes the world's behaviour too.
+
 - 2026-12-10: a pack car's init files are built from its car spec in memory (`rbr_ngp_car::init_files`): `--car-spec`
   reads the spec directly (no temporary pack) and normal pack loading goes pack -> spec -> init files, proven
   bit-equal on all 42 RSF packs × 3 surfaces with the gate passing on the spec path ([car-model.md](car-model.md),
