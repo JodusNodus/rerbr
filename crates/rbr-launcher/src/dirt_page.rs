@@ -176,8 +176,15 @@ fn place(location: &str) -> String {
     if location.len() <= 3 {
         return location.to_uppercase();
     }
-    let mut chars = location.chars();
-    chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
+    // DiRT Rally 2.0's Argentina lies in `south_america`.
+    if location == "south_america" {
+        return "Argentina".into();
+    }
+    let word = |w: &str| {
+        let mut chars = w.chars();
+        chars.next().map(|c| c.to_uppercase().chain(chars).collect::<String>()).unwrap_or_default()
+    };
+    location.split('_').map(word).collect::<Vec<_>>().join(" ")
 }
 
 /// A route's row: a tick, its name below its location, and its length (or "Added").
@@ -317,5 +324,14 @@ impl Form {
     fn dirt_previews(&self) -> Option<Previews> {
         let viewer = self.paths.viewer.clone();
         viewer.is_file().then(|| Previews { viewer, maps: self.paths.data.join("Maps"), env: self.child_env() })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn locations_read_as_places() {
+        let names: Vec<String> = ["uk", "greece", "new_zealand", "south_america"].map(super::place).into();
+        assert_eq!(names, ["UK", "Greece", "New Zealand", "Argentina"]);
     }
 }
