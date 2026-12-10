@@ -27,7 +27,7 @@ use super::solver::{
 use super::Body;
 use crate::collision::contact_solver::ContactRow;
 use crate::collision::store::CollisionStore;
-use crate::entities::layout::Entities;
+use crate::entities::layout::{Entities, EntityId};
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
 use crate::physics_core::layout::PHYSICS_GLOBAL;
@@ -106,10 +106,13 @@ crate::object! {
     }
 }
 
-/// A body's contact rows in the solver: the header and the 8 rows (their composed points in the image).
+/// A body's contact rows in the solver: the header (body held as an `EntityId` when in the entity table) and the 8
+/// rows (their composed points in the image).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ContactRows {
     pub head: RowsHeadObj,
+    /// The row's body as an `EntityId` when `head.body` is in the entity table (`None` for 0 or unheld).
+    pub body: Option<EntityId>,
     pub rows: [ContactRowObj; CONTACT_ROWS],
 }
 
@@ -118,18 +121,33 @@ impl ContactRows {
         at + CONTACT_ROW_FIRST + CONTACT_ROW_SIZE * j as u32
     }
 
-    fn lift(mem: &Mem, at: u32) -> Self {
-        ContactRows {
-            head: RowsHeadObj::lift(mem, at),
-            rows: std::array::from_fn(|j| ContactRowObj::lift(mem, Self::row_at(at, j))),
-        }
+    fn lift(mem: &Mem, at: u32, entities: Option<&Entities>) -> Self {
+        let head = RowsHeadObj::lift(mem, at);
+        let body = entities.and_then(|e| (head.body != 0).then(|| e.id(head.body)).flatten());
+        ContactRows { head, body, rows: std::array::from_fn(|j| ContactRowObj::lift(mem, Self::row_at(at, j))) }
     }
 
-    fn lower(&self, mem: &mut Mem, at: u32) {
-        self.head.lower(mem, at);
+    fn lower(&self, mem: &mut Mem, at: u32, entities: &Entities) {
+        let mut head = self.head;
+        if let Some(id) = self.body {
+            head.body = entities.address(id);
+        }
+        head.lower(mem, at);
         for (j, row) in self.rows.iter().enumerate() {
             row.lower(mem, Self::row_at(at, j));
         }
+    }
+
+    fn body_addr(&self, entities: Option<&Entities>) -> u32 {
+        match (self.body, entities) {
+            (Some(id), Some(e)) => e.address(id),
+            _ => self.head.body,
+        }
+    }
+
+    fn set_body(&mut self, body: u32, entities: Option<&Entities>) {
+        self.body = entities.and_then(|e| (body != 0).then(|| e.id(body)).flatten());
+        self.head.body = if self.body.is_some() { 0 } else { body };
     }
 
     /// The owned byte ranges of the rows at `at`.
@@ -154,6 +172,41 @@ crate::object! {
         count @ 0x04: u32,
         spare @ 0x08: [u32; 2],
         offsets @ 0x10: [Vec4; 8],
+    }
+}
+
+/// A body's offset row in the solver: the raw words with its body held as an `EntityId` when in the entity table.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HeldOffsetRow {
+    pub row: OffsetRowObj,
+    pub body: Option<EntityId>,
+}
+
+impl HeldOffsetRow {
+    fn lift(mem: &Mem, at: u32, entities: Option<&Entities>) -> Self {
+        let row = OffsetRowObj::lift(mem, at);
+        let body = entities.and_then(|e| (row.body != 0).then(|| e.id(row.body)).flatten());
+        HeldOffsetRow { row, body }
+    }
+
+    fn lower(&self, mem: &mut Mem, at: u32, entities: &Entities) {
+        let mut row = self.row;
+        if let Some(id) = self.body {
+            row.body = entities.address(id);
+        }
+        row.lower(mem, at);
+    }
+
+    fn body_addr(&self, entities: Option<&Entities>) -> u32 {
+        match (self.body, entities) {
+            (Some(id), Some(e)) => e.address(id),
+            _ => self.row.body,
+        }
+    }
+
+    fn set_body(&mut self, body: u32, entities: Option<&Entities>) {
+        self.body = entities.and_then(|e| (body != 0).then(|| e.id(body)).flatten());
+        self.row.body = if self.body.is_some() { 0 } else { body };
     }
 }
 
@@ -308,7 +361,7 @@ pub struct CollisionTyped {
     pub contact_count: u32,
     pub offset_count: u32,
     pub contact_rows: Touched<ContactRows>,
-    pub offset_rows: Touched<OffsetRowObj>,
+    pub offset_rows: Touched<HeldOffsetRow>,
     pub grids: [[u8; 2]; CAR_GRIDS],
 }
 
@@ -351,7 +404,7 @@ impl CarCollision {
     }
 
     /// Writes the held state back: the counts, the grids' bytes and every lifted row.
-    pub fn lower(&self, mem: &mut Mem) {
+    pub fn lower(&self, mem: &mut Mem, entities: &Entities) {
         self.cells.lower(mem);
         self.links.lower(mem);
         let t = self.typed.borrow();
@@ -365,10 +418,10 @@ impl CarCollision {
         ContactCountObj::contact_count.store(mem, image.solver, t.contact_count);
         OffsetCountObj::offset_count.store(mem, image.solver + SOLVER_OFFSET_COUNT, t.offset_count);
         for (k, rows) in t.contact_rows.iter() {
-            rows.lower(mem, image.contact_rows_at(k));
+            rows.lower(mem, image.contact_rows_at(k), entities);
         }
         for (k, row) in t.offset_rows.iter() {
-            row.lower(mem, image.offset_row_at(k));
+            row.lower(mem, image.offset_row_at(k), entities);
         }
     }
 
@@ -386,17 +439,23 @@ impl CarCollision {
     }
 
     /// The contact rows `k`, lifted from `image` when the step had not touched them.
-    fn rows<T>(&self, image: &Mem, k: usize, f: impl FnOnce(&mut ContactRows) -> T) -> T {
+    fn rows<T>(&self, image: &Mem, entities: Option<&Entities>, k: usize, f: impl FnOnce(&mut ContactRows) -> T) -> T {
         let mut t = self.typed.borrow_mut();
         let at = self.image.contact_rows_at(k);
-        f(t.contact_rows.get(k, || on_image(image, |m| ContactRows::lift(m, at))))
+        f(t.contact_rows.get(k, || on_image(image, |m| ContactRows::lift(m, at, entities))))
     }
 
     /// The offset row `k`, lifted from `image` when the step had not touched it.
-    fn offset_row<T>(&self, image: &Mem, k: usize, f: impl FnOnce(&mut OffsetRowObj) -> T) -> T {
+    fn offset_row<T>(
+        &self,
+        image: &Mem,
+        entities: Option<&Entities>,
+        k: usize,
+        f: impl FnOnce(&mut HeldOffsetRow) -> T,
+    ) -> T {
         let mut t = self.typed.borrow_mut();
         let at = self.image.offset_row_at(k);
-        f(t.offset_rows.get(k, || on_image(image, |m| OffsetRowObj::lift(m, at))))
+        f(t.offset_rows.get(k, || on_image(image, |m| HeldOffsetRow::lift(m, at, entities))))
     }
 
     /// The contact record at `at` as the rigid body reads it, when it is a row of the held solver's (`None` for any
@@ -413,13 +472,13 @@ impl CarCollision {
             return None;
         }
         let composed = Vec4::load(mem, at + CONTACT_ROW_COMPOSED);
-        Some(self.rows(mem, k as usize, |r| r.rows[(first / CONTACT_ROW_SIZE) as usize].contact(composed)))
+        Some(self.rows(mem, None, k as usize, |r| r.rows[(first / CONTACT_ROW_SIZE) as usize].contact(composed)))
     }
 
     /// The count of the contact rows at `rows`, when they are the held solver's.
     pub fn row_count(&self, mem: &Mem, rows: u32) -> Option<u32> {
         let k = self.image.contact_index(rows)?;
-        Some(self.rows(mem, k, |r| r.head.count))
+        Some(self.rows(mem, None, k, |r| r.head.count))
     }
 
     /// Clears the body word of the contact rows at `rows` (the car's respawn), when they are the held solver's; false
@@ -428,7 +487,10 @@ impl CarCollision {
         let Some(k) = self.image.contact_index(rows) else {
             return false;
         };
-        self.rows(mem, k, |r| r.head.body = 0);
+        self.rows(mem, None, k, |r| {
+            r.body = None;
+            r.head.body = 0;
+        });
         true
     }
 }
@@ -564,15 +626,15 @@ impl CollisionStore for CollisionView<'_> {
 
     fn solver_contact_body(&self, solver: u32, index: u32) -> u32 {
         match self.solver(solver).filter(|_| index < ROWS as u32) {
-            Some(h) => h.rows(self.mem, index as usize, |r| r.head.body),
+            Some(h) => h.rows(self.mem, self.entities, index as usize, |r| r.body_addr(self.entities)),
             None => CollisionStore::solver_contact_body(&*self.mem, solver, index),
         }
     }
 
     fn open_contact_row(&mut self, rows: u32, body: u32) {
         match self.contact_rows(rows) {
-            Some((h, k)) => h.rows(self.mem, k, |r| {
-                r.head.body = body;
+            Some((h, k)) => h.rows(self.mem, self.entities, k, |r| {
+                r.set_body(body, self.entities);
                 r.head.count = 0;
             }),
             None => open_rows_header(self.mem, rows, body),
@@ -582,14 +644,14 @@ impl CollisionStore for CollisionView<'_> {
 
     fn contact_row_count(&self, rows: u32) -> u32 {
         match self.contact_rows(rows) {
-            Some((h, k)) => h.rows(self.mem, k, |r| r.head.count),
+            Some((h, k)) => h.rows(self.mem, self.entities, k, |r| r.head.count),
             None => CollisionStore::contact_row_count(&*self.mem, rows),
         }
     }
 
     fn set_contact_row_count(&mut self, rows: u32, count: u32) {
         match self.contact_rows(rows) {
-            Some((h, k)) => h.rows(self.mem, k, |r| r.head.count = count),
+            Some((h, k)) => h.rows(self.mem, self.entities, k, |r| r.head.count = count),
             None => CollisionStore::set_contact_row_count(self.mem, rows, count),
         }
     }
@@ -597,7 +659,7 @@ impl CollisionStore for CollisionView<'_> {
     fn store_contact_row(&mut self, rows: u32, index: u32, row: &ContactRow) {
         match self.contact_rows(rows).filter(|_| index < CONTACT_ROWS as u32) {
             Some((h, k)) => {
-                h.rows(self.mem, k, |r| r.rows[index as usize] = ContactRowObj::of(row));
+                h.rows(self.mem, self.entities, k, |r| r.rows[index as usize] = ContactRowObj::of(row));
                 row.composed.store(self.mem, ContactRows::row_at(rows, index as usize) + CONTACT_ROW_COMPOSED);
             }
             None => CollisionStore::store_contact_row(self.mem, rows, index, row),
@@ -620,35 +682,35 @@ impl CollisionStore for CollisionView<'_> {
 
     fn offset_row_body(&self, row: u32) -> u32 {
         match self.offset_row(row) {
-            Some((h, k)) => h.offset_row(self.mem, k, |r| r.body),
+            Some((h, k)) => h.offset_row(self.mem, self.entities, k, |r| r.body_addr(self.entities)),
             None => CollisionStore::offset_row_body(&*self.mem, row),
         }
     }
 
     fn offset_row_count(&self, row: u32) -> u32 {
         match self.offset_row(row) {
-            Some((h, k)) => h.offset_row(self.mem, k, |r| r.count),
+            Some((h, k)) => h.offset_row(self.mem, self.entities, k, |r| r.row.count),
             None => CollisionStore::offset_row_count(&*self.mem, row),
         }
     }
 
     fn set_offset_row_count(&mut self, row: u32, count: u32) {
         match self.offset_row(row) {
-            Some((h, k)) => h.offset_row(self.mem, k, |r| r.count = count),
+            Some((h, k)) => h.offset_row(self.mem, self.entities, k, |r| r.row.count = count),
             None => CollisionStore::set_offset_row_count(self.mem, row, count),
         }
     }
 
     fn offset(&self, row: u32, index: u32) -> Vec4 {
         match self.offset_row(row).filter(|_| index < 8) {
-            Some((h, k)) => h.offset_row(self.mem, k, |r| r.offsets[index as usize]),
+            Some((h, k)) => h.offset_row(self.mem, self.entities, k, |r| r.row.offsets[index as usize]),
             None => CollisionStore::offset(&*self.mem, row, index),
         }
     }
 
     fn store_offset(&mut self, row: u32, index: u32, value: Vec4) {
         match self.offset_row(row).filter(|_| index < 8) {
-            Some((h, k)) => h.offset_row(self.mem, k, |r| r.offsets[index as usize] = value),
+            Some((h, k)) => h.offset_row(self.mem, self.entities, k, |r| r.row.offsets[index as usize] = value),
             None => CollisionStore::store_offset(self.mem, row, index, value),
         }
     }
@@ -656,9 +718,11 @@ impl CollisionStore for CollisionView<'_> {
     fn open_offset_row(&mut self, row: u32, body: u32) {
         match self.offset_row(row) {
             Some((h, k)) => {
-                h.offset_row(self.mem, k, |r| r.body = body);
+                h.offset_row(self.mem, self.entities, k, |r| {
+                    r.set_body(body, self.entities);
+                    r.row.count = 1;
+                });
                 self.mem.set_u32(body + BODY_OFFSET_ROW, row);
-                h.offset_row(self.mem, k, |r| r.count = 1);
             }
             None => CollisionStore::open_offset_row(self.mem, row, body),
         }

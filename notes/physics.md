@@ -635,8 +635,9 @@ Stages, each bit-exact and on the poison build; after the dispatch round (slots 
    `Option<EntityId>` over the lifted count, dirty flag; lowered as count + members), the test compares ids
    (parents through held ids, smaller set searched, tie rule kept) and step removals go through the held set;
    the lift also holds every body filed in the collision cells (`CellLinks::bodies`, e.g. fence-post dummies),
-   which the detectors pair but no state list holds. Remaining: event records, solver rows,
-   cell-link items, child lists.
+   which the detectors pair but no state list holds. Done for solver rows (2026-12-10, `refactor/entity-solver-rows`):
+   `ContactRows` and `HeldOffsetRow` hold their body as `Option<EntityId>` (resolved on lift/open, lowered back to
+   the image address on lower). Remaining: event records, cell-link items, child lists.
 4. Per-entity words typed: flags +0x60, grid +0x64, bounds +0x80; the world entities (ground, wall, dummy, mesh).
 5. Boot builds the world from the game files; the lift from the image goes.
 
