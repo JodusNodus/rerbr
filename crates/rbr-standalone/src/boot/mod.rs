@@ -444,6 +444,9 @@ pub struct Image {
     pub stage: std::sync::Arc<rbr_physics::stage::typed::Stage>,
     /// The physics core's typed state built directly at boot.
     pub core: rbr_physics::physics_core::layout::Core,
+    /// The entities and collision cells constructed while loading this world.
+    pub entities: rbr_physics::entities::layout::Entities,
+    pub collision: rbr_physics::collision::layout::CarCollision,
 }
 
 fn read(data: &Data, path: &str) -> Result<Vec<u8>, String> {
@@ -633,6 +636,8 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     let state = physics::state_of(&mem, physics_at);
     let typed_core = physics::Core::new_at_boot(physics_at, state);
     physics::push_item(&mut mem, physics::entity_list(state, false, false, true), ground);
+    use entities::layout::{BootEntity, Entities, HeldWorld, World};
+    let mut entity_members = vec![BootEntity::world(ground, World::Ground, 0x81, 0, HeldWorld::Ground)];
 
     // The stage world: the cell grid an earlier `E45_MD60` built (no wall yet), the `.col`, the `.trk` (the drive line,
     // the meshes and their placements) and the `.mat`.
@@ -674,6 +679,8 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
         meshes: 0,
         failed: None,
         wet: race.weather.wet_meshes(),
+        entities: Vec::new(),
+        cells: None,
     };
     stage::build_cell_grid(&mut mem, &mut calls);
     let col_image = heap.take(col.len() as u32);
@@ -685,6 +692,8 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     built.push(("stage placements", calls.placements as u64));
     built.push(("interactive handles", calls.keyed as u64));
     built.push(("stage meshes", u64::from(calls.meshes)));
+    entity_members.append(&mut calls.entities);
+    let cells = calls.cells.take().expect("the stage constructed the cell grid");
     let mat_image = heap.take(mat.len() as u32);
     let (wear, wetness) = race.weather.mat_words();
     let typed_materials =
@@ -771,6 +780,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
         if k == 0 {
             car = mem.u32(at + PLACEMENT_OBJECT);
         }
+        entity_members.push(BootEntity::body(&mem, mem.u32(at + PLACEMENT_OBJECT), if k == 0 { 0 } else { car }));
     }
     built.push(("car placements", CAR_PARTS.len() as u64));
     car_init::copy_tyre_defs(&mut mem, NGP, car);
@@ -778,7 +788,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     // The fence (`CFenceHandler::Read` on the stage's `.fnc`): its groups and their dummy objects, filed in the cells.
     let fence =
         fnc::parse(&stage_files::read(data, stage_name, "fnc")?).map_err(|e| format!("{stage_name}.fnc: {e}"))?;
-    stage::load_fence(&mut mem, &mut heap.clone(), &fence);
+    entity_members.extend(stage::load_fence(&mut mem, &mut heap.clone(), &fence));
     built.push(("fence posts", fence.groups.iter().map(|g| g.posts.len() as u64).sum()));
     let seed = heap.take(load_layout::SEED_SIZE);
     load_layout::store_seed(&mut mem, seed, complete);
@@ -793,6 +803,11 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     // NGP's heap objects: the speed ring as the DLL's load makes it, and the idle table's block.
     car_init::speed_ring(&mut mem, NGP, heap.take(car_init::SPEED_RING_SIZE));
     let idle_table = heap.take(car_init::IDLE_TABLE_SIZE);
+    let typed_entities = Entities::new_at_boot(&mem, car, state, &entity_members);
+    cells.finish_boot(&mem);
+    let links = collision::cell_links::CellLinks::new_at_boot(&mem, &cells, &typed_entities);
+    let typed_collision =
+        collision::CarCollision::new_at_boot(collision::CollisionImage::of(&mem).solver, cells, links);
 
     // The stack.
     mem.map(STACK_LO, &vec![0; (STACK_HI - STACK_LO) as usize]);
@@ -815,6 +830,8 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
         detach,
         stage: typed_stage,
         core: typed_core,
+        entities: typed_entities,
+        collision: typed_collision,
     })
 }
 

@@ -662,6 +662,13 @@ Stages, each bit-exact and on the poison build; after the dispatch round (slots 
    bounds `+0x80..+0xa0`), owned, poisoned, and lowered when dirty; `CGround` has no extra fields beyond flags/grid.
    Stage 4 complete.
 5. Boot builds the world from the game files; the lift from the image goes.
+   The boot records explicit entity membership and world fields from the ground, wall, water, prop, car and fence
+   constructors (`BootEntity`); state/child lists, parents, owners and exclusions are built from constructor order.
+   `CellTable` takes the grid constructor's header and flat filled slots; `CellLinks` takes the known blocks and
+   entities' fixed links, with no image graph walk. The constructed solid spans, computed body boxes, car slots and
+   fixed cell-link records still seed from the boot image. `finish_boot` refreshes the known car bodies, lists and
+   cells after `UpdateA720`/`ngp_init`; the owned entity/link words match the lift before and after setup on dry snow,
+   wet gravel and wet tarmac (`the_boot_world_has_every_owned_word_before_and_after_setup`).
 
 ## Scenery
 

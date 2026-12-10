@@ -63,6 +63,16 @@ pub fn cell_grid_ctor(
         }
         mem.set_u32(grid + 0x10, allocation + 4);
     }
+    host.cell_grid_built(
+        grid,
+        CellGrid {
+            origin_x,
+            origin_y,
+            rows: counts.rows,
+            columns: counts.columns,
+            cells: if allocation == 0 { 0 } else { allocation + 4 },
+        },
+    );
     grid
 }
 

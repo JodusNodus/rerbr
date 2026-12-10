@@ -40,17 +40,25 @@ impl Typed {
     /// The car at `car`'s, its entities', the physics core's and the definitions' typed state, lifted from the image, on
     /// `stage`.
     pub fn lift(mem: &Mem, car: u32, stage: Arc<Stage>) -> Self {
-        Self::from_boot(mem, car, stage, Core::lift(mem), CarCollision::lift(mem))
-    }
-
-    /// Builds [`Typed`] at boot using the pre-built [`Stage`], [`Core`], and [`CarCollision`], lifting the remaining
-    /// car/entity/definition state from the post-`ngp_init` boot image.
-    pub fn from_boot(mem: &Mem, car: u32, stage: Arc<Stage>, core: Core, collision: CarCollision) -> Self {
-        let car_typed = CarTyped::lift_with_collision(mem, car, collision);
+        let car_typed = CarTyped::lift(mem, car);
         // The bodies filed in the collision cells, whether or not a state list holds them: the detectors pair them.
         let grid = car_typed.collision.links.bodies(mem);
         let entities = Entities::lift(mem, car, &grid);
         car_typed.collision.links.bind_entities(mem, &entities);
+        Typed { car: car_typed, core: Core::lift(mem), stage, defs: Defs::lift(mem, car), entities }
+    }
+
+    /// Builds [`Typed`] using the world constructed at boot, lifting the remaining car and definition state from
+    /// the post-`ngp_init` boot image.
+    pub fn from_boot(
+        mem: &Mem,
+        car: u32,
+        stage: Arc<Stage>,
+        core: Core,
+        collision: CarCollision,
+        entities: Entities,
+    ) -> Self {
+        let car_typed = CarTyped::lift_with_collision(mem, car, collision);
         Typed { car: car_typed, core, stage, defs: Defs::lift(mem, car), entities }
     }
 

@@ -59,7 +59,9 @@ impl<H: StageHost> GridBuildHost for Calls<'_, H> {
 pub fn place(mem: &mut Mem, host: &mut impl StageHost, placement: &Placement) -> Result<(), HostUnavailable> {
     let at = host.scratch(mem, PLACEMENT_SIZE);
     store_placement(mem, at, placement);
-    physics::notify_placement(mem, &mut Calls(host), at)
+    physics::notify_placement(mem, &mut Calls(host), at)?;
+    host.built_entity(crate::entities::layout::BootEntity::body(mem, mem.u32(at + 0x3c), 0));
+    Ok(())
 }
 
 /// The virtual slots the placements' objects are checked for, with the function each must hold: the new solid
