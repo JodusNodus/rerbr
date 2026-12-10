@@ -489,7 +489,8 @@ impl SetupPage {
     /// Edit… was pressed.
     pub fn choice_ui(&mut self, ui: &mut Ui, width: f32) -> bool {
         if let Err(e) = &self.car {
-            ui.colored_label(WARN, format!("no setup for this car: {e}"));
+            // Truncated to the field (the whole reason on hover): a long reason must not run into the next column.
+            ui.add(egui::Label::new(RichText::new(format!("no setup for this car: {e}")).color(WARN)).truncate());
             return false;
         }
         let chosen = self.chosen().map(str::to_owned);
