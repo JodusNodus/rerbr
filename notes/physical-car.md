@@ -77,11 +77,11 @@ The contract (`rerbr-car-contract`, plain values, SI, ISO 8855 world frame as `C
 pub trait CarPhysics {
     fn step(&mut self, dt: f32, control: &CarControl, world: &mut dyn WorldQuery);
     fn place(&mut self, pose: CarPose);              // start, restart, call for help: at rest on the ground
-    fn pose(&self) -> CarPose;                       // rbr_recording::pose::CarPose, plus angular velocity
+    fn pose(&self) -> CarPose;                       // rbr_recording::pose::CarPose (angular velocity is in body())
     fn wheels(&self) -> [WheelRead; 4];              // WheelPose + spin, rim speed, load, slips, surface, on_ground
     fn drive(&self) -> DriveRead;                    // gear, engine speed, clutch, rev limit, throttle, Gearbox
     fn steering(&self) -> SteerRead;                 // rack, steering torque about the column (FFB's input)
-    fn body(&self) -> BodyRead;                      // mass, inertia, cg, collision shape: what the world's contacts need
+    fn body(&self) -> BodyRead;                      // mass, inertia, cg, angular velocity, collision shape: what the world's contacts need
     fn apply_impulse(&mut self, at: [f32; 3], impulse: [f32; 3]); // the world's contact response
 }
 pub trait WorldQuery {
