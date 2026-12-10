@@ -11,8 +11,8 @@ use rbr_gameplay::driveline;
 use rbr_gameplay::game::{PhysicsStep, StepSample};
 use rbr_gameplay::markers::TickInput;
 use rbr_gameplay::stage::{Stage, State};
+use rbr_physics::step::runner::{self, Playback, Stopped};
 use rbr_recording::sound::TyreMax;
-use rbr_step::runner::{self, Playback, Stopped};
 
 use crate::boot;
 use crate::profile::Profile;
@@ -131,6 +131,7 @@ pub fn fit_physics(playback: &Playback, profile: Profile, car: &rbr_engine::Car)
     };
     playback.runner.models.set_tyre(tyre);
     playback.runner.models.set_four_wheel_drive_loss(profile.drive_loss);
+    playback.runner.models.set_force_path(profile.force_path);
     playback.runner.models.set_aero(profile.aero)
 }
 
@@ -170,7 +171,7 @@ pub fn why(e: &(dyn Any + Send)) -> String {
 
 /// The boot's image at step 0 in the application state `Game` starts in, after `CCar::UpdateA720`, and its
 /// playback. Without `track_allocator` the runner's allocator's blocks are in the image's pages and
-/// its unwritten reads are not logged ([`rbr_step::runner::Runner::untrack_allocator`]).
+/// its unwritten reads are not logged ([`rbr_physics::step::runner::Runner::untrack_allocator`]).
 pub fn boot_playback(
     data: &Data,
     stage: &StageData,
@@ -182,6 +183,7 @@ pub fn boot_playback(
     let image = boot::build(data, name, state.value(), race)?;
     let mut playback = Playback::from_image(image.mem.clone(), image.regs, image.slot, image.control_at, false);
     playback.runner.ngp_base = image.ngp.base;
+    playback.runner.set_stage(image.stage.clone());
     if !track_allocator {
         playback.runner.untrack_allocator();
     }

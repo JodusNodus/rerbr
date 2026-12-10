@@ -84,6 +84,43 @@ impl Pack {
         }
     }
 
+    /// Every file of the pack as `(name, bytes)`, `name` inside the pack (`/` separated, the zip's leading
+    /// folder stripped), in name order. Each file goes through [`Pack::read`], so an RSF-encrypted one is refused.
+    pub fn files(&self) -> Result<Vec<(String, Vec<u8>)>, String> {
+        fn walk(dir: &Path, prefix: &str, out: &mut Vec<String>) -> Result<(), String> {
+            let list = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+            for entry in list {
+                let entry = entry.map_err(|e| e.to_string())?;
+                let name = format!("{prefix}{}", entry.file_name().to_string_lossy());
+                if entry.path().is_dir() {
+                    walk(&entry.path(), &format!("{name}/"), out)?;
+                } else {
+                    out.push(name);
+                }
+            }
+            Ok(())
+        }
+        let mut names = Vec::new();
+        match self {
+            Pack::Dir(dir) => walk(dir, "", &mut names)?,
+            Pack::Zip(path) => {
+                let zip = crate::rbz::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+                for k in 0..zip.len() {
+                    if let Some(Ok(name)) = zip.name_for_index(k) {
+                        let rest = name.replace('\\', "/");
+                        if let Some((_, rest)) = rest.split_once('/') {
+                            if !rest.is_empty() && !rest.ends_with('/') {
+                                names.push(rest.to_owned());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        names.sort();
+        names.iter().map(|n| Ok((n.clone(), self.read(n)?))).collect()
+    }
+
     /// The pack's text file (named after the car): its first line, the car's full name.
     pub fn title(&self) -> Option<String> {
         Some(self.about()?.lines().next()?.trim().to_owned())
@@ -317,16 +354,10 @@ impl Resolved {
     }
 }
 
-/// What a race loads for a pack car: the data with `model` in [`SLOT`] under `model_root` (where its `Cars\` files
-/// resolve), the `chosen` skin over it (else `.rsfconfig`'s), and `bank` with its tyres.
-pub fn resolve(
-    data: Data,
-    pack: Pack,
-    model: Model,
-    model_root: PathBuf,
-    bank: Option<PathBuf>,
-    chosen: Option<Skin>,
-) -> Result<Resolved, String> {
+/// The data with `model` in [`SLOT`] under `model_root` (where its `Cars\` files resolve) and the skin
+/// selected for it: `chosen` over it, else `.rsfconfig`'s. Returns the data and the skin's folder name.
+/// For a car that comes from a spec, which has no pack for [`resolve`] to carry.
+pub fn with_model(data: Data, model: &Model, model_root: PathBuf, chosen: Option<Skin>) -> (Data, Option<String>) {
     let mut data = data.with_car(model_root.clone(), model.entry.clone());
     let folder = model.entry.file_name.split(['\\', '/']).rev().nth(1).unwrap_or_default();
     let skin = match (&model.fallback, chosen) {
@@ -339,7 +370,21 @@ pub fn resolve(
     if let Some((_, dir)) = &skin {
         data = data.with_skin(folder, dir.clone());
     }
-    Ok(Resolved { pack, model, skin: skin.map(|(name, _)| name), data, bank, tyre_brand: "pirelli" })
+    (data, skin.map(|(name, _)| name))
+}
+
+/// What a race loads for a pack car: the data with `model` in [`SLOT`] under `model_root` (where its `Cars\` files
+/// resolve), the `chosen` skin over it (else `.rsfconfig`'s), and `bank` with its tyres.
+pub fn resolve(
+    data: Data,
+    pack: Pack,
+    model: Model,
+    model_root: PathBuf,
+    bank: Option<PathBuf>,
+    chosen: Option<Skin>,
+) -> Result<Resolved, String> {
+    let (data, skin) = with_model(data, &model, model_root, chosen);
+    Ok(Resolved { pack, model, skin, data, bank, tyre_brand: "pirelli" })
 }
 
 #[cfg(test)]

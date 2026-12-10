@@ -2,9 +2,23 @@
 //! ghosts of different physics are never ranked together. NGP 7's version is NGP's own. Each ReRBR profile has its own
 //! number, raised whenever a change moves the car differently; `rbr-standalone` pins a drive of each to its number.
 
-/// Every `--physics` profile and its version now.
-pub const VERSIONS: [(&str, &str); 4] =
-    [("ngp", NGP_VERSION), ("experimental", "0.1.0"), ("experimental-brush", "0.1.0"), ("ngp-brush", "0.1.0")];
+/// Every `--physics` profile and its version now. `experimental` is ReRBR's physics: its engine and its tyre together
+/// (0.2.1); the engine alone and the tyre alone are the dev profiles `experimental-engine` and `ngp-brush`, and the hub's own
+/// force path (`notes/physics.md`) is `experimental-path` over `experimental` and `ngp-path` over NGP.
+pub const VERSIONS: [(&str, &str); 8] = [
+    ("ngp", NGP_VERSION),
+    ("experimental", "0.2.1"),
+    ("experimental-engine", "0.1.1"),
+    ("ngp-brush", "0.1.0"),
+    ("experimental-path", "0.2.0"),
+    ("ngp-path", "0.2.0"),
+    ("experimental-path-full", "0.1.0"),
+    ("ngp-path-full", "0.1.0"),
+];
+
+/// The profile `--physics` named before `experimental` took the tyre as well: the engine and the tyre (0.1.0 was its
+/// last version), now `experimental`. Its old times and replays still read.
+pub const RETIRED_BRUSH: &str = "experimental-brush";
 
 /// The only NGP read (`notes/ngp.md`).
 pub const NGP_VERSION: &str = "7.4.778";
@@ -12,7 +26,7 @@ pub const NGP_VERSION: &str = "7.4.778";
 /// The version of a ReRBR profile's run recorded before the profiles had numbers.
 pub const UNVERSIONED: &str = "unversioned";
 
-/// The physics a run stepped: its profile (`ngp`, `experimental`, `experimental-brush`, `ngp-brush`) and version.
+/// The physics a run stepped: its profile (`ngp`, `experimental`, `experimental-engine`, `ngp-brush`) and version.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct PhysicsId {
     pub profile: String,
@@ -22,6 +36,7 @@ pub struct PhysicsId {
 impl PhysicsId {
     /// The physics a run on profile `profile` steps now; `None` for a name no profile has.
     pub fn current(profile: &str) -> Option<PhysicsId> {
+        let profile = if profile == RETIRED_BRUSH { "experimental" } else { profile };
         let (profile, version) = VERSIONS.iter().find(|(name, _)| *name == profile)?;
         Some(PhysicsId { profile: (*profile).to_owned(), version: (*version).to_owned() })
     }
@@ -32,7 +47,7 @@ impl PhysicsId {
         let current = PhysicsId::current(profile)?;
         Some(match current.profile.as_str() {
             "ngp" => current,
-            _ => PhysicsId { version: UNVERSIONED.to_owned(), ..current },
+            _ => PhysicsId { profile: profile.to_owned(), version: UNVERSIONED.to_owned() },
         })
     }
 
@@ -44,13 +59,20 @@ impl PhysicsId {
             .then(|| PhysicsId { profile: profile.to_owned(), version: version.to_owned() })
     }
 
-    /// `profile@version`, as files keep it (`experimental@0.1.0`).
+    /// `profile@version`, as files keep it (`experimental@0.2.1`).
     pub fn text(&self) -> String {
         format!("{}@{}", self.profile, self.version)
     }
 
-    /// The player's name for it: `NGP 7.4.778`, `ReRBR engine 0.1.0`, `ReRBR engine and tyre 0.1.0`,
-    /// `NGP 7.4.778 with ReRBR tyre 0.1.0`; an unversioned one says "before versioning".
+    /// Whether it is NGP's: the physics whose records are the game's own files; every other keeps its own
+    /// (`rbr_formats::saves::SaveDir::physics`).
+    pub fn is_ngp(&self) -> bool {
+        self.profile == "ngp"
+    }
+
+    /// The player's name for it: `NGP 7.4.778`, `ReRBR 0.2.1`, `ReRBR engine 0.1.1`,
+    /// `NGP 7.4.778 with ReRBR tyre 0.1.0`; an unversioned one says "before versioning". An `experimental` of 0.1.0
+    /// or before versioning was the engine alone.
     pub fn label(&self) -> String {
         let version = match self.version.as_str() {
             UNVERSIONED => "before versioning".to_owned(),
@@ -58,9 +80,17 @@ impl PhysicsId {
         };
         match self.profile.as_str() {
             "ngp" => format!("NGP {version}"),
-            "experimental" => format!("ReRBR engine {version}"),
-            "experimental-brush" => format!("ReRBR engine and tyre {version}"),
+            "experimental" if matches!(self.version.as_str(), "0.1.0" | UNVERSIONED) => {
+                format!("ReRBR engine {version}")
+            }
+            "experimental" => format!("ReRBR {version}"),
+            "experimental-engine" => format!("ReRBR engine {version}"),
+            RETIRED_BRUSH => format!("ReRBR engine and tyre {version}"),
             "ngp-brush" => format!("NGP {NGP_VERSION} with ReRBR tyre {version}"),
+            "experimental-path" => format!("ReRBR with hub force path {version}"),
+            "ngp-path" => format!("NGP {NGP_VERSION} with ReRBR hub force path {version}"),
+            "experimental-path-full" => format!("ReRBR with full hub force path {version}"),
+            "ngp-path-full" => format!("NGP {NGP_VERSION} with ReRBR full hub force path {version}"),
             other => format!("{other} {version}"),
         }
     }
@@ -92,5 +122,11 @@ mod tests {
         assert_eq!(old.text(), "experimental-brush@unversioned");
         assert_eq!(old.label(), "ReRBR engine and tyre before versioning");
         assert_ne!(Some(old), PhysicsId::current("experimental-brush"));
+        // The retired name reads as the combined physics now; its runs from before keep theirs.
+        assert_eq!(PhysicsId::current("experimental-brush"), PhysicsId::current("experimental"));
+        assert_eq!(PhysicsId::parse("experimental-brush@0.1.0").unwrap().label(), "ReRBR engine and tyre 0.1.0");
+        assert_eq!(PhysicsId::current("experimental").unwrap().label(), "ReRBR 0.2.1");
+        assert_eq!(PhysicsId::current("experimental-engine").unwrap().label(), "ReRBR engine 0.1.1");
+        assert!(PhysicsId::current("ngp").unwrap().is_ngp() && !PhysicsId::current("ngp-brush").unwrap().is_ngp());
     }
 }

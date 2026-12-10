@@ -7,7 +7,7 @@
 # These override the install folder of the launcher's Settings page (docs/development.md). Arguments go to the launcher.
 # RERBR_OUR_SOUNDS defaults to 1 here: our sound set plays over audio.dat's effects (RERBR_OUR_SOUNDS=0 for the install's).
 # Usage: scripts/launcher.sh [--data DIR] [--viewer PATH] [--standalone PATH] [--physics NAME] [--list]
-# (--physics experimental-brush: every drive of this session with the experimental engine and brush tyre, unsaved.)
+# (--physics experimental: every drive of this session with the experimental engine and brush tyre, unsaved setting.)
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/dev-env.sh"
 root=$(cd "$(dirname "$0")/.." && pwd)

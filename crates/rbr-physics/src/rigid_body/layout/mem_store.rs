@@ -223,7 +223,7 @@ impl<W: SolidWords> RigidStore for W {
             inverse_mass: RigidStore::inverse_mass(self, this),
             max_step: self.f32(settings(self.mem()) + MAX_TIME_STEP),
             range,
-            sample: self.u32(this + HOOK) != 0 && self.u8(this + ENTITY_FLAGS) & CONTACT_LIST_FLAG != 0,
+            sample: self.u32(this + HOOK) != 0 && (self.word(this + ENTITY_FLAGS) as u8) & CONTACT_LIST_FLAG != 0,
         }
     }
 

@@ -10,7 +10,6 @@ use super::*;
 use crate::physics::{on_big_stack, payload};
 use crate::stage::stage_data;
 use rbr_recording::pose;
-use rbr_step::runner::CAR_PTR;
 use std::io::Write;
 
 use rbr_recording::particles::PAYLOAD_BYTES;
@@ -416,7 +415,7 @@ fn the_autopilot_drives_lessons_to_their_saved_verdicts() {
             let dir = std::env::temp_dir().join(format!("rbr-school-autopilot-{}-{index}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
-            live.set_saves(stage.saves(&dir, Some("school")).unwrap());
+            live.set_saves(stage.saves(&dir, crate::profile::Profile::NGP, Some("school")).unwrap());
             let neutral = payload(&QuantizedControl::default().car_control(), 0);
             let drove = crate::autopilot::drive(
                 live,
@@ -510,15 +509,8 @@ fn live_damper_words_reset_each_frame() {
             }
             stepped += 1;
             // The picture reset the words it just emitted.
-            let mem = live.playback.runner.image();
-            let car = mem.u32(CAR_PTR);
-            for k in 0..4 {
-                let wheel = mem.u32(car + rbr_recording::sound::CAR_WHEELS + 4 * k as u32);
-                assert_eq!(
-                    mem.f32(wheel + rbr_recording::sound::WHEEL_STRUT + 0x1c + 4),
-                    0.0,
-                    "wheel {k}: the damper peak was not reset"
-                );
+            for (k, peak) in rbr_physics::step::read::damper_peaks(&live.playback.runner).into_iter().enumerate() {
+                assert_eq!(peak, 0.0, "wheel {k}: the damper peak was not reset");
             }
             let (_, rest) = answer.split_at(FRAME_BYTES + HUD2_BYTES + DMG1_BYTES);
             let records = records::read_records(&mut &rest[..]).unwrap();
@@ -577,7 +569,7 @@ fn live_restart_answers_each_frame_again() {
         // finish writes again, against the record as it now stands, with the clock back at its start.
         let dir = std::env::temp_dir().join(format!("rbr-restart-saves-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        live.set_saves(stage.saves(&dir, Some("Ann")).unwrap());
+        live.set_saves(stage.saves(&dir, crate::profile::Profile::NGP, Some("Ann")).unwrap());
         live.set_start_clock(3600.0);
         for _ in 0..10 {
             live.answer(&[0; CONTROL_BYTES]).unwrap();
@@ -636,7 +628,12 @@ fn an_rsf_car_boots_and_drives_under_ngp() {
         let season = Season::load();
         let weather = weather::quick_race(&season, 54, Preset::Good, Draws::default()).unwrap();
         let race = boot::Race {
-            car_pack: Some(boot::CarPack { pack: selected.pack, tyre_brand: selected.tyre_brand }),
+            car_pack: Some(boot::CarPack {
+                name: crate::race::pack_name(&selected.pack),
+                pack: Some(selected.pack),
+                tyre_brand: selected.tyre_brand,
+                init_nodes: None,
+            }),
             ..boot::Race::quick_race(54, car_pack::SLOT, 4, weather, ngp)
         };
         let mut live = Live::boot(&data, "track-54_E", &race, &stage, MarkerSettings::default(), false).unwrap();
@@ -672,7 +669,7 @@ fn an_rsf_car_boots_and_drives_under_ngp() {
 fn ngp_control_input_emit_adds_the_direct_gears_with_the_automatic_gearbox_off() {
     // The VCU enable and gear in use come from `read::poll_state` (layout readers, covered elsewhere); the poll's
     // direct-gear rule over them is pure.
-    use rbr_step::read::PollState;
+    use rbr_physics::step::read::PollState;
     // Third gear (gear word 4) held, all eight bound, VCU off, in second.
     let input = Input { gears_held: 1 << 4, gears_bound: 0xff, ..Input::default() };
     let state = PollState { car_missing: false, vcu_enabled: 0, gear_in_use: 2 };
@@ -1018,10 +1015,10 @@ fn snd1_s_turbo_words_follow_a_model_and_are_the_engine_s_without_one() {
                 let (_, rest) = answer.split_at(FRAME_BYTES + HUD2_BYTES + DMG1_BYTES);
                 let records = records::read_records(&mut &rest[..]).unwrap();
                 let (_, snd) = records.iter().find(|(tag, _)| *tag == rbr_recording::sound::SND1).unwrap();
-                let mem = live.playback.runner.image();
-                let state = Sound::read_from(mem.u32(CAR_PTR), |at| {
-                    mem.try_read(at, 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-                });
+                let state = rbr_physics::step::read::sound_record(
+                    &live.playback.runner,
+                    ([[0; rbr_recording::sound::DAMPER_WORDS]; 4], [0.0; 4]),
+                );
                 check(Sound::from_bytes(snd).unwrap(), state);
             }
         };
@@ -1045,7 +1042,7 @@ fn snd1_s_turbo_words_follow_a_model_and_are_the_engine_s_without_one() {
     });
 }
 
-/// ReRBR experimental physics (`--physics experimental`, its realistic engine model) on the boot's car: it idles
+/// ReRBR experimental physics' engine (`--physics experimental-engine`, its realistic engine model) on the boot's car: it idles
 /// near `IdleRPM_NGP` in neutral, revs to the limiter on full throttle in neutral, and launches the car in first.
 #[test]
 fn the_experimental_physics_idles_revs_to_the_limiter_and_launches() {
@@ -1054,7 +1051,7 @@ fn the_experimental_physics_idles_revs_to_the_limiter_and_launches() {
         let car = crate::race::engine_car(&crate::args::Args::default(), Some(&race), race.car);
         let params = crate::physics::engine_params(&boot().playback, car.clone());
         let mut live = boot();
-        live.set_physics(crate::profile::Profile::EXPERIMENTAL, car).unwrap();
+        live.set_physics(crate::profile::Profile::EXPERIMENTAL_ENGINE, car).unwrap();
         let speeds: Vec<f32> = idle_then_revs(&mut live, 3500).iter().map(|a| engine_speed(a)).collect();
         let idle = speeds[1999];
         let top = speeds[2000..].iter().copied().fold(0.0, f32::max);
@@ -1102,10 +1099,14 @@ fn the_experimental_physics_idles_revs_to_the_limiter_and_launches() {
 #[test]
 fn each_rerbr_profile_s_version_is_pinned_to_its_drive() {
     /// `(profile, version, hash of the drive's answers)`.
-    const PINNED: [(&str, &str, u64); 3] = [
-        ("experimental", "0.1.0", 0x64887567b6efa9cd),
-        ("experimental-brush", "0.1.0", 0xf8162a55f7cae0e1),
+    const PINNED: [(&str, &str, u64); 7] = [
+        ("experimental", "0.2.1", 0x31ac9f7bfb65ce62),
+        ("experimental-engine", "0.1.1", 0x7ea2b70c9dc7f74c),
         ("ngp-brush", "0.1.0", 0x48050103100dc2fa),
+        ("experimental-path", "0.2.0", 0x90d0640ecc5eccce),
+        ("ngp-path", "0.2.0", 0xf942aefa6cff7a5f),
+        ("experimental-path-full", "0.1.0", 0xf09b701199a6118b),
+        ("ngp-path-full", "0.1.0", 0x57ec43255e1448d9),
     ];
     fn fnv1a(hash: u64, bytes: &[u8]) -> u64 {
         bytes.iter().fold(hash, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3))

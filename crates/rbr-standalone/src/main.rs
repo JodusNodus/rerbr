@@ -1,5 +1,5 @@
 //! The standalone program's first, headless form (milestone S0): the gameplay loop
-//! (`rbr_gameplay::game::Game`) drives the Rust physics step (`rbr_step::runner`), with no emulator and no
+//! (`rbr_gameplay::game::Game`) drives the Rust physics step (`rbr_physics::step::runner`), with no emulator and no
 //! original code, from the boot's memory image, and the car and the wheels are compared with the recording after
 //! every step.
 //!
@@ -98,7 +98,7 @@
 //! is a pure `StepForward` on the image's memory, with the control `Game` emits from the recorded payload. It runs
 //! everything pure: the load settle's `StepForward(40)` frames, the camera's go and the countdown, then driving.
 //! `Game` gives each application state change to the pure memory (`PhysicsStep::app_state`, `SetAppState`'s store),
-//! so a control emitted while driving reaches the car. The compare is `rbr_step::runner::Compare`'s. `Game`'s time
+//! so a control emitted while driving reaches the car. The compare is `rbr_physics::step::runner::Compare`'s. `Game`'s time
 //! card and clock are compared with the bound `CTimeKeeper`'s in `Mem` at the boot and after every step. A call the
 //! runner cannot run stops the run, with its step and address; there is no fallback.
 //!
@@ -126,6 +126,7 @@ static ALLOCATOR: rbr_counters::Counting = rbr_counters::Counting;
 mod args;
 mod autopilot;
 mod boot;
+mod car_spec;
 mod events_out;
 mod handles;
 mod headless;
@@ -196,9 +197,9 @@ fn run() -> ExitCode {
     let args = args;
     let recording = args.recording.as_deref();
     // A pack car's record word is the slot the game holds it in (`car_pack::SLOT`).
-    let car = match (&args.rsf_car, &args.pack_car.pack) {
-        (Some(_), _) | (None, Some(_)) => car_pack::SLOT,
-        (None, None) => args.car.or_else(|| recording.and_then(|r| race::recorded_word(r, 1))).unwrap_or(0),
+    let car = match (&args.rsf_car, &args.pack_car.pack, &args.car_spec) {
+        (Some(_), _, _) | (_, _, Some(_)) | (None, Some(_), None) => car_pack::SLOT,
+        (None, None, None) => args.car.or_else(|| recording.and_then(|r| race::recorded_word(r, 1))).unwrap_or(0),
     };
     let stage = match stage_data(&data, &args.stage, car) {
         Ok(stage) => StageData { btb: args.btb.is_some(), ..stage },
@@ -241,7 +242,7 @@ fn live(args: &Args, data: &Data, race: &boot::Race, stage: &StageData) -> ExitC
         }
         live.set_steering(args.steering);
         if let Some(dir) = &args.saves {
-            let saves = stage.saves(dir, args.profile.as_deref())?;
+            let saves = stage.saves(dir, args.physics, args.profile.as_deref())?;
             live.set_saves(if args.keeps_records() { saves } else { saves.dry() });
         }
         // The start board's clock: `--start-time` (a championship stage's from the season, a quick race's time of
@@ -364,7 +365,7 @@ fn autopilot(args: &Args, out: &Path, data: &Data, race: &boot::Race, stage: &St
         // With `--saves` the drive runs on to the race's end, which submits the stage record and the personal best as
         // the live drive does.
         if let Some(dir) = &args.saves {
-            let saves = stage.saves(dir, args.profile.as_deref())?;
+            let saves = stage.saves(dir, args.physics, args.profile.as_deref())?;
             live.set_saves(if args.keeps_records() { saves } else { saves.dry() });
         }
         autopilot::drive(
@@ -391,6 +392,8 @@ fn autopilot(args: &Args, out: &Path, data: &Data, race: &boot::Race, stage: &St
                 circle_past: args.circle_past,
                 trace_speed: args.trace_speed.clone(),
                 trace_wheels: args.trace_wheels,
+                trace_hubs: args.trace_hubs,
+                trace_body: args.trace_body,
                 steer_breakdown: args.steer_breakdown.clone(),
                 tyre_probe: args.tyre_probe.clone(),
                 tyre_probe_every: args.tyre_probe_every,

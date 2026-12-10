@@ -39,14 +39,14 @@ use rbr_physics::mem::{Mem, Pages};
 use rbr_physics::physics_core::layout as physics;
 use rbr_physics::physics_core::layout::physics_object::def_new_physics;
 use rbr_physics::stage::layout as stage;
+use rbr_physics::step::runner::Runner;
+use rbr_physics::step::Regs;
 use rbr_physics::{
     ngp::layout::{car_init, runtime},
     stage::layout::{collision_copies, stage_init},
 };
 use rbr_school::{Bank, Lesson, SchoolRun};
 use rbr_session::{Course, EndRule, LapRules};
-use rbr_step::runner::Runner;
-use rbr_step::{Host, Regs};
 
 use crate::handles;
 
@@ -136,12 +136,20 @@ pub struct Race {
     pub head_gasket_durability: i32,
 }
 
-/// An NGP car pack with the tyres it runs on.
+/// An NGP car pack with the tyres it runs on. A car that comes from a spec (`--car-spec --car-model`) has no
+/// pack: `pack` is `None`, `name` is the spec's car name and the init trees are its whole input; nothing may
+/// read a pack file of such a car (the boot asks only for the init trees, see `pack_file`).
 #[derive(Clone, Debug)]
 pub struct CarPack {
-    pub pack: car_pack::Pack,
+    pub pack: Option<car_pack::Pack>,
+    /// The car's folder name (a pack's, without `.zip`; a spec car's, its `Car::name`).
+    pub name: String,
     /// The folder of its `Physics/<brand>/tyres.lsp` (`car_pack::Resolved::tyre_brand`).
     pub tyre_brand: &'static str,
+    /// The parsed init files for the race's surface built from the car's spec (`car_spec::from_pack`/`from_spec`,
+    /// `notes/car-model.md` step 3), keyed by their name inside the pack, lowercased: the boot's loader takes
+    /// these trees instead of reading and parsing the pack's files. `None` reads the pack itself.
+    pub init_nodes: Option<std::collections::BTreeMap<String, Vec<rbr_formats::lsp::Node>>>,
 }
 
 impl Race {
@@ -402,8 +410,6 @@ const STACK_LO: u32 = 0x0010_0000;
 const STACK_HI: u32 = 0x0020_0000;
 pub(crate) const STACK: std::ops::Range<u32> = STACK_LO..STACK_HI;
 const STEP_SLOT: u32 = STACK_HI - 0x1000;
-/// `CCar::UpdateA720` (0x4ea720).
-const UPDATE_A720: u32 = 0x004E_A720;
 
 /// The season daemon's pointer (`g_79host28`, `[0x7d6128]`) and the word of it a stage reads: the skill (+0x8e84),
 /// which `E60Flow::M566640` (`car_body::layout::flow_holds`) reads in mode 3.
@@ -442,6 +448,8 @@ pub struct Image {
     pub built: Vec<(&'static str, u64)>,
     /// The handles of the detachable car parts (`rbr_recording::detach::PARTS`): each part's animation object, with its index.
     pub detach: Vec<(u32, u32)>,
+    /// The stage's typed tables (drive line and material table) built directly from the stage files.
+    pub stage: std::sync::Arc<rbr_physics::stage::typed::Stage>,
 }
 
 fn read(data: &Data, path: &str) -> Result<Vec<u8>, String> {
@@ -449,6 +457,9 @@ fn read(data: &Data, path: &str) -> Result<Vec<u8>, String> {
 }
 
 fn lsp_root(data: &Data, race: &Race, files: &CarFiles, archive: &str, name: &str) -> Result<Vec<Node>, String> {
+    if let Some(tree) = spec_nodes(race, &files.dir, name) {
+        return Ok(load::root(&tree).ok_or(format!("{name}: no root group"))?.to_vec());
+    }
     let text = match pack_file(race, &files.dir, name) {
         Some(bytes) => String::from_utf8_lossy(&bytes?).into_owned(),
         // `prime.lsp` is embedded-only (`rbr_formats::prime_lsp`): the built-in table, never the retail file.
@@ -474,7 +485,17 @@ fn lsp_root(data: &Data, race: &Race, files: &CarFiles, archive: &str, name: &st
 /// that folder from a car pack.
 fn pack_file(race: &Race, dir: &str, name: &str) -> Option<Result<Vec<u8>, String>> {
     let rest = name.strip_prefix(dir)?;
-    Some(race.car_pack.as_ref()?.pack.read(rest))
+    let car = race.car_pack.as_ref()?;
+    match &car.pack {
+        Some(pack) => Some(pack.read(rest)),
+        None => Some(Err(format!("{name}: the car comes from a spec and carries no pack file {rest}"))),
+    }
+}
+
+/// The spec-built parsed tree for `name` (a file under `dir`) when the race's car carries one.
+fn spec_nodes(race: &Race, dir: &str, name: &str) -> Option<Vec<rbr_formats::lsp::Node>> {
+    let rest = name.strip_prefix(dir)?;
+    race.car_pack.as_ref()?.init_nodes.as_ref()?.get(&rest.to_ascii_lowercase()).cloned()
 }
 
 /// The car placement `part` at `at` (its handle, the registry index `index`, the damage handler `hook`), as the car
@@ -675,7 +696,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     stage::build_cell_grid(&mut mem, &mut calls);
     let col_image = heap.take(col.len() as u32);
     stage::load_col(&mut mem, &mut calls, col_image, &col).map_err(|e| format!("{stage_name}.col: {e:?}"))?;
-    stage::load_trk(&mut mem, &mut calls, &track);
+    let typed_line = stage::load_trk(&mut mem, &mut calls, &track);
     if let Some(k) = calls.failed {
         return Err(format!("{stage_name}: stage placement {k} is not ported"));
     }
@@ -684,7 +705,12 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     built.push(("stage meshes", u64::from(calls.meshes)));
     let mat_image = heap.take(mat.len() as u32);
     let (wear, wetness) = race.weather.mat_words();
-    stage::load_materials(&mut mem, track_state, mat_image, &mat, wear.as_bytes(), wetness.as_bytes());
+    let typed_materials =
+        stage::load_materials(&mut mem, track_state, mat_image, &mat, wear.as_bytes(), wetness.as_bytes());
+    let typed_stage = std::sync::Arc::new(rbr_physics::stage::typed::Stage {
+        line: typed_line,
+        materials: typed_materials.map(|m| (stage::MATERIAL_TABLE, m)),
+    });
 
     // The damage host (`E60Flow::M569270`): its slots reset, then the car's handler (slot 0) as the car load leaves it
     // before `UpdateA720` (whose `UpdateMrr` runs the handler's `Slot4`).
@@ -805,14 +831,14 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
         ffb_sensitivity: race.ffb_sensitivity,
         built,
         detach,
+        stage: typed_stage,
     })
 }
 
-/// `CCar::UpdateA720(seed)` on the boot's car through its binding, as the setup's emit runs it, from below the step's
-/// slot: the setups into the definitions and the car, and the bodies' first frames (`UpdateMrr`). Its callees are
-/// bindings and stand-ins as a step's; one with neither stops it as in a step.
+/// `CCar::UpdateA720(seed)` on the boot's car, as the setup's emit runs it, from below the step's
+/// slot: the setups into the definitions and the car, and the bodies' first frames (`UpdateMrr`).
 pub fn update_a720(runner: &Runner, image: &Image) {
-    runner.construct(|| runner.call_at(image.slot - 0x100, UPDATE_A720, image.car, &[image.seed]));
+    runner.update_a720(image.slot - 0x100, image.car, image.seed);
 }
 
 /// NGP's per-car init (`car_init::init`) as the race starts, after `UpdateA720`.
@@ -851,7 +877,14 @@ mod tests {
             [0, 3, 5, 6, 7].map(|car| tyre_brand(&race(car, None))),
             ["michelin", "michelin", "pirelli", "michelin", "pirelli"]
         );
-        let pack = |tyre_brand| Some(CarPack { pack: car_pack::Pack::Dir("p".into()), tyre_brand });
+        let pack = |tyre_brand| {
+            Some(CarPack {
+                pack: Some(car_pack::Pack::Dir("p".into())),
+                name: "p".into(),
+                tyre_brand,
+                init_nodes: None,
+            })
+        };
         assert_eq!(tyre_brand(&race(car_pack::SLOT, pack("michelin"))), "michelin");
         assert_eq!(tyre_brand(&race(0, pack("pirelli"))), "pirelli");
     }

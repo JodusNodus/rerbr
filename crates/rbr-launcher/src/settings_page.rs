@@ -85,6 +85,7 @@ impl Form {
                     crate::physics::experimental_section(
                         &mut columns[1],
                         &mut self.physics,
+                        &mut self.force_path,
                         self.session_physics,
                         &mut self.ffb,
                     );

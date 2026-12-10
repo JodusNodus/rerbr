@@ -9,8 +9,10 @@ use std::cell::Cell;
 use std::ops::Range;
 
 use super::globals::PHYSICS_GLOBAL;
+use crate::collision::layout::CarCollision;
+use crate::entities::layout::Entities;
 use crate::mem::Mem;
-use crate::rigid_body::layout::{CarSolids, HeldSolid, SolidWords};
+use crate::rigid_body::layout::{HeldSolid, SolidWords};
 use crate::store::{Object, Raw, Tabled, Value};
 
 crate::object! {
@@ -109,11 +111,19 @@ pub mod slot {
 /// The core's typed fields as a store finds them: `Mem` on the image (the per-call path), [`CoreView`] on the step's
 /// held state. `CoreStore` is implemented over it (`mem_store.rs`). `base` is the object's address: the physics
 /// object, its state, or the physics global's for the globals. The words of the bodies the core reads at their
-/// addresses are the solids' ([`SolidWords`]: held by the car's store, `CarView::with_solids`, and the core's,
-/// `CoreView::with_solids`).
+/// addresses are the entities' ([`SolidWords`]: held by the car's store, `CarView::with_entities`, and the core's,
+/// `CoreView::with_entities`).
 pub trait CoreFields: SolidWords {
     fn core_field<T: Value>(&self, base: u32, slot: Slot<T>) -> T;
     fn set_core_field<T: Value>(&mut self, base: u32, slot: Slot<T>, value: T);
+    /// The entity table a step holds, for the walks over the state lists. None on the image (the per-call path).
+    fn entity_lists(&self) -> Option<&Entities> {
+        None
+    }
+    /// The collision state a step holds, for reading event solid ids. None on the image (the per-call path).
+    fn collision(&self) -> Option<&CarCollision> {
+        None
+    }
 }
 
 impl CoreFields for Mem {
@@ -209,22 +219,28 @@ impl Core {
 }
 
 /// The core's store over the held typed state: the held objects' fields typed, any other object's on the image (the
-/// per-call path), the held solids' words typed ([`SolidWords`]), and the image for the rest.
+/// per-call path), the held entities' words typed ([`SolidWords`]), and the image for the rest.
 pub struct CoreView<'a> {
     mem: &'a mut Mem,
     core: Option<&'a Core>,
-    solids: Option<&'a CarSolids>,
+    entities: Option<&'a Entities>,
+    collision: Option<&'a CarCollision>,
 }
 
 impl<'a> CoreView<'a> {
     /// The store over `mem` with `core` held (none: every word on the image).
     pub fn new(mem: &'a mut Mem, core: Option<&'a Core>) -> Self {
-        CoreView { mem, core, solids: None }
+        CoreView { mem, core, entities: None, collision: None }
     }
 
-    /// The store with the car's solids held too (none: the solids' words on the image).
-    pub fn with_solids(self, solids: Option<&'a CarSolids>) -> Self {
-        CoreView { solids, ..self }
+    /// The store with the entity table held too (none: the entities' words on the image).
+    pub fn with_entities(self, entities: Option<&'a Entities>) -> Self {
+        CoreView { entities, ..self }
+    }
+
+    /// The store with the collision state held too (for event solid ids).
+    pub fn with_collision(self, collision: Option<&'a CarCollision>) -> Self {
+        CoreView { collision, ..self }
     }
 }
 
@@ -239,36 +255,49 @@ impl Raw for CoreView<'_> {
     }
 }
 
-/// A solid's word at its address: the held solids' where their tables name it, else the image's.
+impl super::entity_lists::EntityListStore for CoreView<'_> {
+    #[inline]
+    fn list_word(&self, at: u32) -> u32 {
+        self.entities.and_then(|e| e.read(at)).unwrap_or_else(|| self.mem.u32(at))
+    }
+    #[inline]
+    fn set_list_word(&mut self, at: u32, value: u32) {
+        if !self.entities.is_some_and(|e| e.write(at, value)) {
+            self.mem.set_u32(at, value)
+        }
+    }
+}
+
+/// A solid's word at its address: a held entity's where its table names it, else the image's.
 impl SolidWords for CoreView<'_> {
     #[inline]
     fn word(&self, at: u32) -> u32 {
-        self.solids.map_or_else(|| self.mem.u32(at), |s| s.word(self.mem, at))
+        self.entities.map_or_else(|| self.mem.u32(at), |e| e.word(self.mem, at))
     }
 
     #[inline]
     fn set_word(&mut self, at: u32, value: u32) {
-        match self.solids {
-            Some(s) => s.set_word(self.mem, at, value),
+        match self.entities {
+            Some(e) => e.set_word(self.mem, at, value),
             None => self.mem.set_u32(at, value),
         }
     }
 
     #[inline]
     fn words<const N: usize>(&self, at: u32) -> [u32; N] {
-        self.solids.map_or_else(|| self.mem.u32s(at), |s| s.words(self.mem, at))
+        self.entities.map_or_else(|| self.mem.u32s(at), |e| e.words(self.mem, at))
     }
 
     #[inline]
     fn set_words4(&mut self, at: u32, words: [u32; 4]) {
-        match self.solids {
-            Some(s) => s.set_words4(self.mem, at, words),
+        match self.entities {
+            Some(e) => e.set_words4(self.mem, at, words),
             None => self.mem.set_words4(at, words),
         }
     }
     #[inline]
     fn held(&self, this: u32) -> Option<&HeldSolid> {
-        self.solids?.held(this)
+        self.entities?.held(this)
     }
 }
 
@@ -283,6 +312,16 @@ impl CoreFields for CoreView<'_> {
         if !self.core.is_some_and(|c| c.write(base, slot, value)) {
             value.store(self.mem, base + slot.at)
         }
+    }
+
+    #[inline]
+    fn entity_lists(&self) -> Option<&Entities> {
+        self.entities
+    }
+
+    #[inline]
+    fn collision(&self) -> Option<&CarCollision> {
+        self.collision
     }
 }
 

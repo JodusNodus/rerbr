@@ -70,11 +70,27 @@ pub fn race_weather(args: &Args, map: u32) -> Result<(Preset, Weather), String> 
     Ok((preset, selected))
 }
 
+/// A pack's folder name (a zip's without `.zip`).
+pub(crate) fn pack_name(pack: &car_pack::Pack) -> String {
+    let name = pack.path().file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    match pack {
+        car_pack::Pack::Zip(_) => name.strip_suffix(".zip").map(str::to_string).unwrap_or(name),
+        car_pack::Pack::Dir(_) => name,
+    }
+}
+
+/// A pack car: its init trees for `surface` come from the pack imported as a spec (step 3) — the pack itself is read
+/// only for that import, and the boot loads the built trees.
+fn pack_car(pack: car_pack::Pack, tyre_brand: &'static str, surface: &str) -> Result<boot::CarPack, String> {
+    let init_nodes = Some(crate::car_spec::from_pack(&pack, surface)?);
+    Ok(boot::CarPack { name: pack_name(&pack), pack: Some(pack), tyre_brand, init_nodes })
+}
+
 /// `--rsf-car KEY`: the data with the car's model in the pack slot, and its pack with its tyres.
-fn rsf_car(data: Data, key: &str) -> Result<(Data, boot::CarPack), String> {
+fn rsf_car(data: Data, key: &str, surface: &str) -> Result<(Data, boot::CarPack), String> {
     let selected = rsf::select(data, key, std::env::var_os("RBR_RSF").as_deref().map(Path::new))?;
     eprintln!("{}", selected.describe());
-    Ok((selected.data, boot::CarPack { pack: selected.pack, tyre_brand: selected.tyre_brand }))
+    Ok((selected.data, pack_car(selected.pack, selected.tyre_brand, surface)?))
 }
 
 /// The root group of a setup file (`--setup`), checked as a setup (`rbr_gameplay::setup`).
@@ -94,19 +110,29 @@ pub fn race(args: &Args, data: Data, stage: &StageData, car: u32) -> Result<(Dat
         None => boot::surface(stage.number),
     });
     let tyre = args.tyre.or_else(|| recording.and_then(|r| recorded_word(r, 3))).unwrap_or(boot::default_tyre(surface));
-    let (data, car_pack) = match args.rsf_car.as_deref() {
-        Some(key) => {
-            let (data, pack) = rsf_car(data, key)?;
+    let (data, car_pack) = match (args.rsf_car.as_deref(), args.car_spec.as_deref()) {
+        (Some(key), _) => {
+            let (data, pack) = rsf_car(data, key, surface)?;
             (data, Some(pack))
         }
-        None if args.pack_car.pack.is_some() => {
+        // `--car-spec --car-model`: the car comes from the spec and has no pack — its model resolves as a pack
+        // car's would, but nothing opens or reads a pack for it.
+        (None, Some(spec)) => {
+            let model = args.pack_car.model.as_deref().ok_or("--car-spec needs --car-model")?;
+            let (root, entry) = car_pack::model_of(model)?;
+            eprintln!("spec car {} (model {})", spec.display(), entry.file_name);
+            let model = car_pack::Model { entry, fallback: None };
+            let (data, _skin) = car_pack::with_model(data, &model, root, args.pack_car.skin.clone());
+            let (name, nodes) = crate::car_spec::from_spec(spec, surface)?;
+            (data, Some(boot::CarPack { pack: None, name, tyre_brand: "pirelli", init_nodes: Some(nodes) }))
+        }
+        (None, None) if args.pack_car.pack.is_some() => {
             let key = args.pack_car.key.as_deref().unwrap_or("pack car");
             let selected = args.pack_car.resolve(data)?;
             eprintln!("{}", selected.describe(key, None));
-            let (data, pack) = (selected.data, boot::CarPack { pack: selected.pack, tyre_brand: selected.tyre_brand });
-            (data, Some(pack))
+            (selected.data, Some(pack_car(selected.pack, selected.tyre_brand, surface)?))
         }
-        None => (data, None),
+        (None, None) => (data, None),
     };
     let (preset, weather) = race_weather(args, stage.number)?;
     let (wear, wetness) = weather.mat_words();
@@ -164,21 +190,20 @@ pub fn engine_car(args: &Args, race: Option<&boot::Race>, slot: u32) -> rbr_engi
         let (group, year) = given(None, None);
         return rbr_engine::Car { folder, group, year };
     };
-    let path = car.pack.path();
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let folder = match &car.pack {
-        car_pack::Pack::Zip(_) => name.strip_suffix(".zip").map(str::to_string).unwrap_or(name),
-        car_pack::Pack::Dir(_) => name,
-    };
+    let folder = car.name.clone();
     let (group, year) = if args.car_group.is_some() && args.car_year.is_some() {
         given(None, None)
     } else {
-        let listed = |root: &Path| {
-            let install = rsf::Install::open(root).ok()?;
-            install.find_pack(path).map(|c| (c.group.clone(), c.year))
-        };
-        let env = std::env::var_os("RBR_RSF");
-        let found = rsf_root(path).and_then(listed).or_else(|| env.as_deref().map(Path::new).and_then(listed));
+        // A spec car's pack is its spec's, which no install lists: the flags alone give its group and year.
+        let found = car.pack.as_ref().and_then(|pack| {
+            let path = pack.path();
+            let listed = |root: &Path| {
+                let install = rsf::Install::open(root).ok()?;
+                install.find_pack(path).map(|c| (c.group.clone(), c.year))
+            };
+            let env = std::env::var_os("RBR_RSF");
+            rsf_root(path).and_then(listed).or_else(|| env.as_deref().map(Path::new).and_then(listed))
+        });
         let (group, year) = found.unwrap_or_default();
         given(group, year)
     };
@@ -228,7 +253,12 @@ mod tests {
         let weather =
             Weather { map: 54, row: None, letter: 0, cloud: 0, cloud_letter: 0, preset: 0, wetness: 0, wear: 0 };
         let race = boot::Race {
-            car_pack: Some(boot::CarPack { pack, tyre_brand: "pirelli" }),
+            car_pack: Some(boot::CarPack {
+                pack: Some(pack),
+                name: "My_Car_ngp7".into(),
+                tyre_brand: "pirelli",
+                init_nodes: None,
+            }),
             ..boot::Race::quick_race(54, car_pack::SLOT, 4, weather, ngp)
         };
         let car = |group: Option<&str>, year| {

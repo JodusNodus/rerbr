@@ -76,7 +76,7 @@ TRANSIENT = os.path.join(REPO, "target", "release", "examples", "ngp_transient")
 CAR = "Ford_Fiesta_Rally2_ngp7"
 G = brake_test.G
 # The rbr_tyre model each physics profile runs (rbr-standalone `profile.rs`, `Profile::tyre`).
-TYRE_MODEL = {"ngp": "ngp", "experimental": "ngp", "experimental-brush": "brush"}
+TYRE_MODEL = {"ngp": "ngp", "experimental-engine": "ngp", "experimental": "brush", "experimental-brush": "brush"}
 # The probe runs: stage, steps, circle, the wheel and step the tyre numbers take.
 PROBES = {
     "tarmac": dict(stage=["--stage", "track-85_M"], steps=8000, circle=["--circle", "-260,120,40"], wheel=1, at=8000),

@@ -728,7 +728,9 @@ def physics(attempt, s, meta, opts, out, work, env):
     rec = os.path.join(attempt, "physics.bin")
     base = ["--boot", "--recording", rec] + flags
     stage = resolve_stage(opts, game, opts.standalone, base, env)
+    fast = getattr(opts, "fast", False)
     trace = os.path.join(work, "ours.bin")
+    ext_path = trace + ".ext"
     frames = Frames(rec)
     if opts.steps is not None:
         frames.n = min(frames.n, opts.steps)
@@ -736,12 +738,15 @@ def physics(attempt, s, meta, opts, out, work, env):
     aids, why = driver_aids(frames, settings["aids"])
     base += aids
     notes.append(why)
-    command = [opts.standalone] + base + stage + ["--steps", str(frames.n), "--recorded-payload", "--trace-out", trace,
-                                                  "--ffb-settings", ffb_flag(settings)]
+    trace_flag = ["--trace-ext-out", ext_path] if fast else ["--trace-out", trace]
+    extra_flags = (["--stop-on-diff"] if getattr(opts, "stop_on_diff", False) else [])
+    command = [opts.standalone] + base + stage + ["--steps", str(frames.n), "--recorded-payload"] + extra_flags + \
+        trace_flag + ["--ffb-settings", ffb_flag(settings)]
     extra, clock = os.path.join(work, "extra.bin"), os.path.join(work, "clock.bin")
     hooks = (["--extra-payloads", extra] if write_extra(s, extra) else []) + \
         (["--wall-clock", clock] if write_clock(s, clock) else [])
-    command[command.index("--trace-out"):command.index("--trace-out")] = hooks
+    insert_at = command.index(trace_flag[0])
+    command[insert_at:insert_at] = hooks
     r = subprocess.run(command, capture_output=True, text=True, env=env)
     rep = parse_report(r.stdout)
     summary = {"command": command, "stage": stage, "rsf_car": rsf_car, "frames": frames.n,
@@ -749,15 +754,28 @@ def physics(attempt, s, meta, opts, out, work, env):
     summary.update({k: v for k, v in rep.items() if k != "text"})
     lines = ["## Physics", "", "Command: `%s`" % " ".join(command[1:]), ""]
     lines += ["- %s" % n for n in notes]
-    if not os.path.exists(trace + ".ext") or "run" not in rep:
+    if not os.path.exists(ext_path) or "run" not in rep:
         raise Failure("rbr-standalone failed (exit %d), no trace or report: %s" % (
             r.returncode, (r.stdout + r.stderr).strip()[-1500:]))
-    ours, ext = Frames(trace), read_ext(trace + ".ext")
-    a, b = fields(frames), fields(ours)
-    index = {int(p): i for i, p in enumerate(a["post"])}
-    rows = np.array([index.get(int(p), -1) for p in b["post"]], dtype=np.int64)
-    keep = rows >= 0
-    rows, x = rows[keep], b["post"][keep].astype(np.int64)
+    ext = read_ext(ext_path)
+    if fast:
+        rec_hdr = frames.words([8, 12])
+        rec_post = rec_hdr[:, 0].astype(np.int64)
+        rec_sub = rec_hdr[:, 1]
+        index = {int(p): i for i, p in enumerate(rec_post)}
+        ext_post = ext["post"].astype(np.int64)
+        rows = np.array([index.get(int(p), -1) for p in ext_post], dtype=np.int64)
+        keep = rows >= 0
+        rows, x = rows[keep], ext_post[keep]
+        ext_rows = np.flatnonzero(keep)
+        settle = rec_sub[rows] == SETTLE_SUBSTEPS
+    else:
+        ours = Frames(trace)
+        a, b = fields(frames), fields(ours)
+        index = {int(p): i for i, p in enumerate(a["post"])}
+        rows = np.array([index.get(int(p), -1) for p in b["post"]], dtype=np.int64)
+        keep = rows >= 0
+        rows, x = rows[keep], b["post"][keep].astype(np.int64)
     div = rep.get("first_diff")
     reasons = run_reasons(r.returncode, rep, frames.n)
     lines += ["", "- steps run %s of %s frames, **%s equal** to the recording" % (rep.get("run"), frames.n,
@@ -783,16 +801,17 @@ def physics(attempt, s, meta, opts, out, work, env):
     for key in ("control_diff", "keeper_diff", "state_diff", "stopped", "ended", "result"):
         if key in rep:
             lines.append("- %s: %s" % (key.replace("_", " "), rep[key]))
-    err = np.linalg.norm(b["position"][keep] - a["position"][rows], axis=1)
-    summary["position_error_max"] = float(np.nanmax(err)) if len(err) else None
-    summary["speed_error_max"] = float(np.nanmax(np.abs(b["speed"][keep] - a["speed"][rows]))) if len(err) else None
-    lines += ["- position error max %.4g m, speed error max %.4g m/s (ours - recorded, every step run)" % (
-        summary["position_error_max"] or 0, summary["speed_error_max"] or 0)]
-    ext_rows = np.searchsorted(ext["post"], x)
-    if len(ext["post"]) != len(b["post"]) or (len(x) and not (ext["post"][np.minimum(ext_rows, len(ext["post"]) - 1)]
-                                                               == x).all()):
-        raise Failure("our .ext's steps are not our FRM1's")
-    settle = a["substeps"][rows] == SETTLE_SUBSTEPS
+    if not fast:
+        err = np.linalg.norm(b["position"][keep] - a["position"][rows], axis=1)
+        summary["position_error_max"] = float(np.nanmax(err)) if len(err) else None
+        summary["speed_error_max"] = float(np.nanmax(np.abs(b["speed"][keep] - a["speed"][rows]))) if len(err) else None
+        lines += ["- position error max %.4g m, speed error max %.4g m/s (ours - recorded, every step run)" % (
+            summary["position_error_max"] or 0, summary["speed_error_max"] or 0)]
+        ext_rows = np.searchsorted(ext["post"], x)
+        if len(ext["post"]) != len(b["post"]) or (len(x) and not (ext["post"][np.minimum(ext_rows, len(ext["post"]) - 1)]
+                                                                   == x).all()):
+            raise Failure("our .ext's steps are not our FRM1's")
+        settle = a["substeps"][rows] == SETTLE_SUBSTEPS
     summary["sta1"], sta = state_check(s, x, settle, ext, ext_rows)
     st = summary["sta1"]
     lines.append("- STA1 (engine speed, gear, |slip ratio| x4, exact to the bit; covered: %s): %s" % (
@@ -801,37 +820,38 @@ def physics(attempt, s, meta, opts, out, work, env):
     if not st["pass"]:
         reasons.append("STA1: " + st["reason"])
     summary["pass"], summary["reasons"] = not reasons, reasons
-    lines += ["", "Curves: blue recorded, orange ours, red line the first differing step. Engine speed, gear and tyre "
-              "slip are recorded by STA1 when the session has it, else ours only (FRM1 holds neither); the settle "
-              "steps' recorded state is left out (not yet set).", ""]
-    rec_curve = (lambda key, kind: [(np.where(sta["have"][key] & ~settle, sta[key].view(kind).astype(np.float64),
-                                              np.nan), BLUE)] if sta is not None else [])
-    curves = [("speed", "speed, m/s", [(a["speed"][rows], BLUE), (b["speed"][keep], ORANGE)]),
-              ("position-error", "position error, m", [(err, ORANGE)]),
-              ("steering", "payload steering", [(a["steering"][rows], BLUE), (b["steering"][keep], ORANGE)]),
-              ("engine", "engine speed (EngineNoise p[0], state +0x2c), rad/s",
-               rec_curve("engine", "<f4") + [(ext["engine"][ext_rows], ORANGE)]),
-              ("gear", "gear (0 R, 1 N, 2 first)", rec_curve("gear", "<u4") + [(ext["gear"][ext_rows], ORANGE)])]
-    for k in range(WHEELS):
-        curves.append(("travel%d" % k, "wheel %d strut travel, m" % k,
-                       [(a["travel"][rows, k], BLUE), (b["travel"][keep, k], ORANGE)]))
-    for k in range(WHEELS):
-        curves.append(("slip%d" % k, "wheel %d tyre |slip ratio|" % k,
-                       rec_curve("slip%d" % k, "<f4") + [(ext["slip"][ext_rows, k], ORANGE)]))
-    for name, title, series in curves:
-        png = "physics-%s.png" % name
-        ranges = plot(os.path.join(out, png), x, series, mark=div)
-        lines += ["**%s** (%s)" % (title, caption(ranges)), "", "![%s](%s)" % (name, png), ""]
-    # What section 3 needs: our magnitudes and state per step, the recorded car's magnitude, the recorded curves.
-    summary["_ffb"] = {"post": x, "magnitude": ext["magnitude"][ext_rows], "state": ext["state"][ext_rows],
-                       "recorded_magnitude": ext["recorded_magnitude"][ext_rows],
-                       "max_ff_torque": ext["max_ff_torque"][ext_rows], "settings": settings,
-                       "map": game["map"], "attempt": attempt, "pack": settings["pack"], "speed": a["speed"][rows],
-                       "sideways": a["sideways"][rows], "driving": ~settle, "frames": frames.n,
-                       "recorded_posts": a["post"].astype(np.int64)}
-    summary["_sound"] = {"stage": stage, "flags": flags, "rec": rec, "frames": a}
-    if not opts.keep_work:
-        os.remove(trace)
+    if not fast:
+        lines += ["", "Curves: blue recorded, orange ours, red line the first differing step. Engine speed, gear and tyre "
+                  "slip are recorded by STA1 when the session has it, else ours only (FRM1 holds neither); the settle "
+                  "steps' recorded state is left out (not yet set).", ""]
+        rec_curve = (lambda key, kind: [(np.where(sta["have"][key] & ~settle, sta[key].view(kind).astype(np.float64),
+                                                  np.nan), BLUE)] if sta is not None else [])
+        curves = [("speed", "speed, m/s", [(a["speed"][rows], BLUE), (b["speed"][keep], ORANGE)]),
+                  ("position-error", "position error, m", [(err, ORANGE)]),
+                  ("steering", "payload steering", [(a["steering"][rows], BLUE), (b["steering"][keep], ORANGE)]),
+                  ("engine", "engine speed (EngineNoise p[0], state +0x2c), rad/s",
+                   rec_curve("engine", "<f4") + [(ext["engine"][ext_rows], ORANGE)]),
+                  ("gear", "gear (0 R, 1 N, 2 first)", rec_curve("gear", "<u4") + [(ext["gear"][ext_rows], ORANGE)])]
+        for k in range(WHEELS):
+            curves.append(("travel%d" % k, "wheel %d strut travel, m" % k,
+                           [(a["travel"][rows, k], BLUE), (b["travel"][keep, k], ORANGE)]))
+        for k in range(WHEELS):
+            curves.append(("slip%d" % k, "wheel %d tyre |slip ratio|" % k,
+                           rec_curve("slip%d" % k, "<f4") + [(ext["slip"][ext_rows, k], ORANGE)]))
+        for name, title, series in curves:
+            png = "physics-%s.png" % name
+            ranges = plot(os.path.join(out, png), x, series, mark=div)
+            lines += ["**%s** (%s)" % (title, caption(ranges)), "", "![%s](%s)" % (name, png), ""]
+        # What section 3 needs: our magnitudes and state per step, the recorded car's magnitude, the recorded curves.
+        summary["_ffb"] = {"post": x, "magnitude": ext["magnitude"][ext_rows], "state": ext["state"][ext_rows],
+                           "recorded_magnitude": ext["recorded_magnitude"][ext_rows],
+                           "max_ff_torque": ext["max_ff_torque"][ext_rows], "settings": settings,
+                           "map": game["map"], "attempt": attempt, "pack": settings["pack"], "speed": a["speed"][rows],
+                           "sideways": a["sideways"][rows], "driving": ~settle, "frames": frames.n,
+                           "recorded_posts": a["post"].astype(np.int64)}
+        summary["_sound"] = {"stage": stage, "flags": flags, "rec": rec, "frames": a}
+        if not opts.keep_work:
+            os.remove(trace)
     return summary, lines
 
 
@@ -1562,10 +1582,16 @@ def main(argv=None):
     ap.add_argument("--camera", default="chase", choices=("inside", "chase", "trackside"))
     ap.add_argument("--steps", type=int)
     ap.add_argument("--keep-work", action="store_true")
+    ap.add_argument("--fast", action="store_true",
+                    help="physics section only: write .ext without the FRM1 trace and skip plotting PNGs")
+    ap.add_argument("--stop-on-diff", action="store_true",
+                    help="pass --stop-on-diff to rbr-standalone to fail fast on the first differing step")
     opts = ap.parse_args(argv)
     opts.sections = set(opts.sections.split(","))
     if opts.sections - set(SECTIONS):
         ap.error("--sections: %s" % ",".join(SECTIONS))
+    if opts.fast and (opts.sections & {"ffb", "sound"}):
+        ap.error("--fast cannot be combined with ffb or sound sections")
     env = dict(os.environ)
     ns = [opts.attempt] if opts.attempt else attempts(opts.session)
     os.makedirs(opts.out, exist_ok=True)

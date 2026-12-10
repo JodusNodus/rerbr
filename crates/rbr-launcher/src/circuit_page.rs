@@ -8,7 +8,6 @@
 use std::time::{Duration, Instant};
 
 use egui::RichText;
-use rbr_formats::saves::SaveDir;
 use rbr_render::hud::time_label;
 use rbr_session::{BestLap, LapBook};
 
@@ -164,7 +163,7 @@ impl Form {
     }
 
     fn best_laps(&mut self) -> &LapBook {
-        let dir = SaveDir::new(&self.records()).path;
+        let dir = self.physics_saves().path;
         let page = &mut self.circuit;
         if page.read.is_none_or(|at| at.elapsed() > REFRESH) {
             page.book = LapBook::load(&dir).unwrap_or_default();
@@ -293,9 +292,9 @@ impl Form {
     }
 
     fn circuit_browser_page(&mut self, ui: &mut egui::Ui) {
-        let records = self.records();
+        let physics_saves = self.physics_saves();
         let profile = self.championship.profile.clone();
-        let book = LapBook::load(&SaveDir::new(&records).path).unwrap_or_default();
+        let book = LapBook::load(&physics_saves.path).unwrap_or_default();
         let (catalog, season) = (&self.catalog, &self.season);
         let facts = |row: &StageRow| {
             let weather = |preset| {

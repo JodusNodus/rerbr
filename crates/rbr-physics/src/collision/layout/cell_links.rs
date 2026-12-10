@@ -14,6 +14,7 @@ use std::ops::Range;
 use super::cell_table::CellTable;
 use super::typed::on_image;
 use crate::car_body::links::{self, Link, LinkRef, Links, List, ListRef};
+use crate::entities::layout::{Entities, EntityId};
 use crate::mem::Mem;
 
 /// The heads of a link block (`LookupTwin`'s 10x10 sub-cells) and their stride.
@@ -21,6 +22,8 @@ const HEADS: u32 = 100;
 const RECORD: u32 = 0x10;
 /// The held words of a record.
 const WORDS: u32 = 3;
+/// The link's body (the filed entity), its fourth word: only the constructors write it, so it stays in the image.
+const BODY_AT: u32 = 12;
 
 /// A multiplicative hash of an address: the probe walks look a record up for every node they visit.
 #[derive(Default)]
@@ -41,9 +44,11 @@ impl Hasher for AddressHasher {
 }
 
 type Records = HashMap<u32, [u32; 3], BuildHasherDefault<AddressHasher>>;
+type Items = HashMap<u32, EntityId, BuildHasherDefault<AddressHasher>>;
 
 /// The held records over a step: the link blocks known (for which lists are cells'), the bodies' links that were in
-/// the cells' lists at the lift (owned with the blocks' heads), and every record written since, by address.
+/// the cells' lists at the lift (owned with the blocks' heads), every record written since by address, and each
+/// listed link's body as an `EntityId`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CellLinks {
     /// Each link block's first head, sorted: the filled slots' at the lift and those a lookup built since.
@@ -51,6 +56,8 @@ pub struct CellLinks {
     /// The bodies' links in the cells' lists at the lift.
     listed: Vec<u32>,
     records: RefCell<Records>,
+    /// Each link's body (+12) held as an `EntityId`, bound once `Entities` is lifted.
+    items: RefCell<Items>,
 }
 
 impl CellLinks {
@@ -72,7 +79,49 @@ impl CellLinks {
         }
         listed.sort_unstable();
         listed.dedup();
-        CellLinks { blocks: RefCell::new(blocks), listed, records: RefCell::default() }
+        CellLinks { blocks: RefCell::new(blocks), listed, records: RefCell::default(), items: RefCell::default() }
+    }
+
+    /// Resolves every listed link's body (+12) into an `EntityId` using `entities`. Called once `Entities` is lifted
+    /// from the bodies [`CellLinks::bodies`] reported.
+    pub fn bind_entities(&self, image: &Mem, entities: &Entities) {
+        let mut items = self.items.borrow_mut();
+        items.clear();
+        for &link in &self.listed {
+            let body = image.u32(link + BODY_AT);
+            if let Some(id) = (body != 0).then(|| entities.id(body)).flatten() {
+                items.insert(link, id);
+            }
+        }
+    }
+
+    /// The body filed in `link` (+12), resolved through the held `EntityId` table when present (caching on first
+    /// lookup for links added after the lift).
+    #[inline]
+    pub fn item(&self, image: &Mem, entities: Option<&Entities>, link: u32) -> u32 {
+        if let Some(e) = entities {
+            if let Some(&id) = self.items.borrow().get(&link) {
+                return e.address(id);
+            }
+            let body = on_image(image, |m| m.u32(link + BODY_AT));
+            if let Some(id) = (body != 0).then(|| e.id(body)).flatten() {
+                self.items.borrow_mut().insert(link, id);
+                return e.address(id);
+            }
+            return body;
+        }
+        on_image(image, |m| m.u32(link + BODY_AT))
+    }
+
+    /// The bodies filed in the cells' lists at the lift, each once, sorted: every entity the detectors can pair,
+    /// whether or not a state list holds it. The body's word is the link's fourth, which only the constructors
+    /// write (never held), so it is read from the image.
+    pub fn bodies(&self, image: &Mem) -> Vec<u32> {
+        let mut bodies: Vec<u32> =
+            self.listed.iter().map(|&link| image.u32(link + BODY_AT)).filter(|&body| body != 0).collect();
+        bodies.sort_unstable();
+        bodies.dedup();
+        bodies
     }
 
     /// Whether `head` is a cell's list head: one of a known link block's.
@@ -167,6 +216,29 @@ impl CellLinks {
     /// The owned byte ranges, named: the three words of each record [`CellLinks::records_owned`] lists.
     pub fn owned(&self) -> Vec<(Range<u32>, String)> {
         self.records_owned().into_iter().map(|(at, name)| (at..at + 4 * WORDS, name.to_string())).collect()
+    }
+
+    /// Deterministic FNV-1a 64-bit hash over blocks, listed links, and held records (sorted by address).
+    pub fn words_hash(&self) -> u64 {
+        let mut h = 0xcbf2_9ce4_8422_2325u64;
+        let mix = |h: &mut u64, w: u32| *h = (*h ^ u64::from(w)).wrapping_mul(0x0000_0100_0000_01b3);
+        for &b in self.blocks.borrow().iter() {
+            mix(&mut h, b);
+        }
+        mix(&mut h, 0xffff_ffff);
+        for &l in &self.listed {
+            mix(&mut h, l);
+        }
+        mix(&mut h, 0xffff_fffe);
+        let mut records: Vec<(u32, [u32; 3])> = self.records.borrow().iter().map(|(&k, &v)| (k, v)).collect();
+        records.sort_unstable_by_key(|&(k, _)| k);
+        for (at, words) in records {
+            mix(&mut h, at);
+            for w in words {
+                mix(&mut h, w);
+            }
+        }
+        h
     }
 
     /// `lower(lift(image))` of every owned record into an empty image, compared with `mem`: the bytes compared, or the

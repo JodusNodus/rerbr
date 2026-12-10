@@ -1,8 +1,8 @@
 //! Load-time setup of the physics core (`src/rbr/RBR_E46_Small.cpp`, group D of the README). These run once, not per step.
 
 use super::construct::{Heap, PhysicsDefHost};
+use super::entity_lists::EntityListStore;
 use crate::mem::Mem;
-use crate::physics_core::layout;
 
 /// `CPhysics::CDef`'s size, the block `E46_CreateDef` allocates.
 pub const DEF_SIZE: u32 = 0x16160;
@@ -27,22 +27,23 @@ pub trait AppHost {
 }
 
 /// The calls `E43HostRel::WallRel` makes into other code, which the caller runs.
-pub trait WallHost {
+/// The list words go through the store (held in a step, the image in the boot and per call).
+pub trait WallHost<S: EntityListStore> {
     /// `E34Link10::UnlinkA` (0x4e41a0) on the relay's link at `link`.
-    fn unlink(&mut self, mem: &mut Mem, link: u32);
+    fn unlink(&mut self, store: &mut S, link: u32);
     /// `CPhysics::CState::RegWall` (0x5263d0) on the state at `state`, with the relay as the wall.
-    fn register(&mut self, mem: &mut Mem, state: u32, wall: u32);
+    fn register(&mut self, store: &mut S, state: u32, wall: u32);
 }
 
 /// `E43HostRel::WallRel` (0x5276a0): with a target list, lowers its count, unlinks the relay and registers the relay
 /// as a wall with the physics' state. `physics` is the host (`this`), `relay` the wall (the argument).
-pub fn relink_wall(mem: &mut Mem, host: &mut impl WallHost, physics: u32, relay: u32) {
-    let target = layout::relay_target(mem, relay);
+pub fn relink_wall<S: EntityListStore>(store: &mut S, host: &mut impl WallHost<S>, physics: u32, relay: u32) {
+    let target = store.list_word(relay + 0x18);
     if target == 0 {
         return;
     }
-    layout::release_target(mem, target);
-    host.unlink(mem, layout::relay_link(relay));
-    let state = layout::state_of(mem, physics);
-    host.register(mem, state, relay);
+    store.set_list_word(target + 8, store.list_word(target + 8).wrapping_sub(1));
+    host.unlink(store, relay + 0x10);
+    let state = store.u32(physics + 0x20);
+    host.register(store, state, relay);
 }

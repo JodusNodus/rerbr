@@ -121,6 +121,56 @@ impl Stage {
         }
     }
 
+    /// Builds a typed [`DriveLine`] directly from parsed `.trk` drive-line points, padded to at least `MAX_ENTRIES`
+    /// (zeroed tail matching the image table).
+    pub fn build_drive_line(points: &[DriveLinePoint]) -> DriveLine {
+        let count = points.len() as u32;
+        let held = entries_held(count) as usize;
+        let mut entries = Vec::with_capacity(held);
+        for p in points {
+            entries.push(LineEntry { point: *p, spare: [0, 0] });
+        }
+        let zero_vec = Vec4 { x: 0.0, y: 0.0, z: 0.0, w: 0.0 };
+        let zero = LineEntry {
+            point: DriveLinePoint { position: zero_vec, tangent: zero_vec, distance: 0.0, tag: 0 },
+            spare: [0, 0],
+        };
+        entries.resize(held, zero);
+        DriveLine { entries: entries.into_boxed_slice(), count }
+    }
+
+    /// Builds typed [`Materials`] directly from a `.mat` file's selected maps and raw bytes, matching the table laid
+    /// out at `table` with sheets mapped at `image`.
+    pub fn build_materials(table: u32, image: u32, file: &[u8], maps: &[crate::stage::MaterialMap]) -> Materials {
+        let entries: Vec<_> = maps
+            .iter()
+            .enumerate()
+            .map(|(i, map)| crate::entities::material_table::MaterialEntry {
+                tag: i as u8,
+                low: map.width,
+                high: image + map.cells,
+            })
+            .collect();
+        let built = crate::entities::material_table::MaterialTable::build(table, &entries);
+        let mut slots = vec![MaterialSlot { low: 0, high: 0 }; SLOTS as usize];
+        for (tag, slot) in built.slots {
+            slots[tag as usize] = slot;
+        }
+        let slots = slots.into_boxed_slice();
+        let sheets: Box<[Option<Box<[u8]>>]> = slots
+            .iter()
+            .map(|s| {
+                if s.high == 0 {
+                    return None;
+                }
+                let off = s.high.checked_sub(image)? as usize;
+                let end = off.checked_add(SHEET_BYTES as usize)?;
+                file.get(off..end).map(|slice| slice.to_vec().into_boxed_slice())
+            })
+            .collect();
+        Materials { slots, slots_at: built.self_ref, count: built.count, sheets }
+    }
+
     /// The byte ranges the typed stage holds, named, with its bytes for them when `bytes` (what it stands for in the
     /// image).
     fn parts(&self, bytes: bool) -> Vec<(Range<u32>, String, Vec<u8>)> {
@@ -185,6 +235,11 @@ pub fn round_trip(mem: &Mem) -> Result<usize, String> {
         bytes += typed.len();
     }
     Ok(bytes)
+}
+
+/// Runs `run` on the stage's store over `typed`'s stage, the image for the words it does not hold.
+pub fn on_stage<T>(typed: &crate::store::typed::Typed, mem: &Mem, run: impl FnOnce(&StageView) -> T) -> T {
+    run(&StageView::new(Some(&typed.stage), mem))
 }
 
 /// The stage's store ([`StageStore`]) a binding runs on: the typed stage while a step holds it, the image for the

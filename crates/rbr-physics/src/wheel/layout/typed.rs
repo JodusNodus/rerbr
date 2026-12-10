@@ -7,11 +7,12 @@
 use std::cell::RefCell;
 use std::ops::Range;
 
+use super::fields::XFORM_CAR;
 use super::store::WheelStore;
 use crate::car_body::layout::{CarOwn, Slot as CarSlot};
+use crate::entities::layout::Entities;
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
-use crate::rigid_body::layout::CarSolids;
 use crate::store::defs::{self, Defs};
 use crate::store::{Object, Raw, Value};
 
@@ -196,13 +197,13 @@ pub struct WheelView<'a> {
     wheels: Option<&'a CarWheels>,
     car: Option<&'a CarOwn>,
     defs: Option<&'a Defs>,
-    solids: Option<&'a CarSolids>,
+    entities: Option<&'a Entities>,
 }
 
 impl<'a> WheelView<'a> {
     /// The store over `mem` with `wheels` held (none: every wheel on the image).
     pub fn new(mem: &'a mut Mem, wheels: Option<&'a CarWheels>) -> Self {
-        WheelView { mem, wheels, car: None, defs: None, solids: None }
+        WheelView { mem, wheels, car: None, defs: None, entities: None }
     }
 
     /// The store with the car's own state held too: the car's words the wheel reads (`WheelStore::car_field`).
@@ -215,10 +216,10 @@ impl<'a> WheelView<'a> {
         WheelView { defs, ..self }
     }
 
-    /// The store with the car's solids held (none: every solid's words on the image): the solids' words the wheel
+    /// The store with the entity table held (none: every solid's words on the image): the entities' words the wheel
     /// reads and writes (`WheelStore::solid_u32`).
-    pub fn with_solids(self, solids: Option<&'a CarSolids>) -> Self {
-        WheelView { solids, ..self }
+    pub fn with_entities(self, entities: Option<&'a Entities>) -> Self {
+        WheelView { entities, ..self }
     }
 
     fn held(&self, this: u32) -> Option<&'a RefCell<Wheel>> {
@@ -261,12 +262,20 @@ impl WheelStore for WheelView<'_> {
 
     #[inline]
     fn solid_u32(&self, at: u32) -> u32 {
-        self.solids.and_then(|s| s.read(at)).unwrap_or_else(|| self.mem.u32(at))
+        self.entities.and_then(|e| e.read(at)).unwrap_or_else(|| self.mem.u32(at))
+    }
+
+    /// The car `M3A8A0` reads (`this+0x44`): the held parent id's address while the wheel is in the table (the
+    /// wheel's car word is its entity parent), else the image's. The default reads the image's, which is poisoned
+    /// while held.
+    #[inline]
+    fn load_xform_car(&self, this: u32) -> u32 {
+        self.solid_u32(this + XFORM_CAR)
     }
 
     #[inline]
     fn solid_vec4(&self, at: u32) -> Vec4 {
-        match self.solids {
+        match self.entities {
             Some(_) => Vec4::from([0, 4, 8, 12].map(|k| self.solid_f32(at + k))),
             None => Vec4::load(self.mem, at),
         }
@@ -274,12 +283,12 @@ impl WheelStore for WheelView<'_> {
 
     #[inline]
     fn set_solid_vec4(&mut self, at: u32, v: Vec4) {
-        let Some(solids) = self.solids else {
+        let Some(entities) = self.entities else {
             return v.store(self.mem, at);
         };
         for (k, lane) in [v.x, v.y, v.z, v.w].into_iter().enumerate() {
             let at = at + 4 * k as u32;
-            if !solids.write(at, lane.to_bits()) {
+            if !entities.write(at, lane.to_bits()) {
                 self.mem.set_u32(at, lane.to_bits());
             }
         }

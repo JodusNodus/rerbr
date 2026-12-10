@@ -6,10 +6,11 @@ use std::time::Duration;
 
 use rbr_formats::times::StageTimes;
 use rbr_gameplay::result::{Outcome, StageResult};
-use rbr_step::runner;
+use rbr_physics::step::runner;
 
 use super::Run;
 use crate::args::Args;
+use crate::profile::Profile;
 use crate::stage::StageData;
 
 /// The stage result as the run prints it: the outcome, the race time and the penalties, then each split with its
@@ -62,7 +63,13 @@ pub fn address_ranges(addresses: &[u32]) -> String {
 
 /// The stage record and the personal best after a finished stage: offers the result to the save files in `dir`
 /// (`saves.rs`) and says what changed.
-fn records_text(dir: &Path, profile: Option<&str>, stage: &StageData, result: &StageResult) -> String {
+fn records_text(
+    dir: &Path,
+    physics: Profile,
+    profile: Option<&str>,
+    stage: &StageData,
+    result: &StageResult,
+) -> String {
     let (Outcome::Finished, Some(time)) = (result.outcome, result.time) else {
         return "stage record and personal best: the stage was not finished".into();
     };
@@ -71,7 +78,7 @@ fn records_text(dir: &Path, profile: Option<&str>, stage: &StageData, result: &S
     else {
         return "stage record and personal best: the splits were not both passed".into();
     };
-    let done = stage.saves(dir, profile).and_then(|mut saves| {
+    let done = stage.saves(dir, physics, profile).and_then(|mut saves| {
         let update = saves.finish([first, second, time])?;
         Ok((update, saves.standing()))
     });
@@ -287,7 +294,7 @@ pub fn report(path: &str, r: &Run, args: &Args, mask: &[bool], stage: &StageData
     if let Some(ended) = &r.ended {
         println!("  the flow: {ended}");
         if let (Some(dir), Some(result)) = (&args.saves, &r.result) {
-            println!("  {}", records_text(dir, args.profile.as_deref(), stage, result));
+            println!("  {}", records_text(dir, args.physics, args.profile.as_deref(), stage, result));
         }
     }
     ok

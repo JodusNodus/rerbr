@@ -106,6 +106,8 @@ scopes switch to 53 bits and restore. Under NGP the race runs at PC=53 (0x27f), 
     (`STALE_CAR`) and wheel `+0x6ec` (`HEAP_WHEEL`), nothing else.
   - `E09Vec4::Sub`/`E21Vec3::Add` out.w, `E33MakeEvent`'s data[15] (stays in the event pool), `M3DD30`'s frame lane
     `+0x6c`: reached every run, reach no car or wheel word.
+  - `CCar::Xform68E0`'s (`to_world`, `step/wheel/step.rs`) out.w (`f + 0x1CC`): the wheel frame never writes it, and it
+    holds 0 on the recorded drives (drive2 3000 steps: every `dead_bits` 0x0, the signal's word 19 0x0).
   - The respawn countdown (`CCar::Vf98x`, `car_body/layout/car_calls.rs`, `run_countdown`): the drive-line sample, the
     probe and the vote's output are written in three lanes and read in four (the vote, `Normalize`, the hit's copy,
     slot 97 `Vf180`: car `+0x14c`); lane 3 of each is `RESIDUE`. The countdown also read `CollideWork`'s 0x499e90
@@ -191,7 +193,7 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
   parse; the collision event pool and free list, grid construction, `brake_wall_contact`; the entity walks' marks
   (`+0x4`/`+0x20`, serials), tree links (`+0x48` first child, `+0x10` sibling) and exclusion sets (`[count,
   members...]` arrays from `E43_ExclA000`; a member is removed by `exclusion::remove_exclusion_at` when a hinge
-  breaks); the entity lists (the sleeping list holds 3172-8217 nodes); the `.col` tree, mesh grids and water meshes;
+  breaks); the `.col` tree, mesh grids and water meshes;
   props. The wheel step (`wheel/layout/step.rs`) runs on locals with value calls; its `StepCalls` impl
   (`rbr-step/src/wheel/step.rs`) keeps the original's frame as scratch for the callees still run by address (the
   vtable slots and NGP wrappers, the signal emits, sin/cos, the dead point velocity, the boot transforms). The
@@ -257,9 +259,11 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
   holds what is from the vtables: the recorded drives miss receivers the old fast paths took without a call (wheels,
   the car body's grid), the car's 0x8c from the retire check and the school's water meshes. An unknown vtable
   panics. The ports ask by name, not by slot or target (`WakeHost` for the solver's wake tests, `ListTest` for
-  `RegWall`), so these slots' fifteen bindings are deleted. Still by address: 0x13c inverse mass and 0x11c/0x120
-  (the world's entities hold functions never read), the constants at 0x128/0x138 (bodies hold real functions), the
-  contact response slots (0xd0 to 0xf4, 0x140), 0x48, 0x4 and 0x40, whose receivers still stage frames.
+  `RegWall`), so these slots' bindings are deleted. Also by kind: 0x30/0x34 frames, 0xcc to 0xf4 contact slots,
+  0x11c/0x120 boxes, 0x128 impulse, 0x138, 0x13c inverse mass, 0x140. Still by address (`vtable_target`): the walks'
+  child calls, the window, the force pass, the frame hooks. The collision system's slot 0 is a direct call with a
+  vtable check. Ports dispatched without the original's frame read other stale stack in their nested calls: no
+  recorded drive differs (final images word-identical on five drives, 2026-12-09), an unrecorded contact may.
 - Typed allocations go through the stand-in allocator (`runner/heap.rs`: placement and log).
 
 ### Typed storage
@@ -295,9 +299,10 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
 - Views compose: `with_defs`, `with_core` (the car's clock, `CarFields: CoreFields`), `with_solids` (car, wheel,
   collision, core); an address a view does not hold (another car, a prop) is the image's.
 - Readers outside the bindings during a step (NGP's wrappers, the hinged and mounted bodies, `CCar::ToWorld`) use
-  `rbr_step`'s accessors: `vcu::unit_of`, `tyre::read_tyre`, `wheel::read_wheel`, `engine_driveline::on_drive_in`,
-  `on_engine_in`, `car_body::{on_car, read_car}`, `physics_core::{on_core, read_core}`, `stage::on_stage`,
-  `collision::on_grids`, `rigid_body::{on_solids, with_solids, solid_word, set_solid_word}`.
+  `rbr_step`'s accessors: `vcu::unit_of`, `wheel::read_wheel`, `engine_driveline::on_drive_in`,
+  `on_engine_in`, `car_body::{on_car, read_car}`, `physics_core::{on_core, read_core}`,
+  `collision::on_grids`, `rigid_body::{on_solids, with_solids, solid_word, set_solid_word}`; and `rbr_physics`'s on
+  `Host::typed`: `tyre::layout::car::read`, `stage::layout::on_stage`.
 
 ### Calls between bindings
 
@@ -362,11 +367,12 @@ Evidence for every row: drive2 attempt 5 held (84084/84084), the poison build (a
 | Drive, `engine_driveline::layout::DriveTyped` (`RefCell`, per access) | lanes, pair, pack, bias, gear steps; locks, gains, ring, clutch and pair matrices, gear fields, wheel blocks | definition, damage block (its functors), pointers, state's car `+0x580` (NGP reads it raw), worker matrices (`E39_MatVec`) |
 | Engine, `engine_driveline::layout::EngineTyped` (`RefCell`, per word; a word store via `word_of`) | crank, pedal, heat, stall, misfire; radiator, coolant, turbo, boost, dampers, intake, cut flags, torque terms | option block (damage handler's, NGP's wrapper writes it), roll table and seed, `EngineNoise` payload (listeners read it at its address) |
 | Car's own, `car_body::layout::CarState` (field at a time) | control update and kept controls, contact times, value cells (`CarStore::cell`), speeds, respawn, overload, assistance | pointers, parts, damage handler, cell headers (`SetDirty`), `+0xaa0`/`+0xac0`, `+0x1600`/`+0x1610` (hinged bodies read them at their address) |
-| Core, `physics_core::layout::Core` (`Cell`) | hit and pass counters, single stepper, substep and step counters, clock, step globals | pointers, the counter's NTweak header, the solver and its event list, entity lists |
+| Core, `physics_core::layout::Core` (`Cell`) | hit and pass counters, single stepper, substep and step counters, clock, step globals | pointers, the counter's NTweak header, the solver and its event list |
 | Collision, `collision::layout::CarCollision` | solver counts, contact and offset rows (per block on first touch, `Touched`), car grids' (ids 1-9) hit bytes, the cell grid's header and slots (`CellTable`: a slot on its first lookup, only filled slots lowered), `CellLinks` | rows' composed point `+0x40` (read at its address), body link, grids' other words, props' grids, events, pool, free list |
 | Definitions, `store::defs::Defs` (read only, watched) | `WheelDef`, strut `Definition`, `TyreDef`, `CarDef`, `vcu::layout::Def`, `DriveDefinition`, `EngineDefinition`, flags word | step-written words (wheel defs `+0x880..+0x900`, tyre setups `+0x204..+0x284`), exhaust and turbo tables (lift cost), hinged and mounted defs (mount point `+0x220`, block `+0x200`), physics def but flags |
-| Hinged and mounted bodies' own words, `entities::layout::Hinged`, `physics_core::layout::mounted_body::Mounted` (held with their solid, `CarSolids`: one lookup, `OwnTable`) | limit springs' positions, angle, rate, pose matrices, hinge rotation, refresh copies, pivot outputs, solve value; the mounted body's event-sent flag | owner, link, definition and enable pointers; NTweak headers and dirty words (`SetDirty`); the walks' outputs at their addresses (`Xform8130`'s `+0x5c0`, `MB560`'s `+0x5f0`, `+0x610`); exclusion sets; the mounted state and scratch objects |
-| Solids, `rigid_body::layout::Solid` (per solid, held by address) | pose, velocities, acceleration estimates, sleep and window state, scratch, accumulators: car, wheels, hinged and mounted bodies | pointers, flags byte, NTweak headers, scale, state's diagonal and gate, other scratch words |
+| Hinged and mounted bodies' own words, `entities::layout::Hinged`, `physics_core::layout::mounted_body::Mounted` (held with their solid in `Entities`, `OwnTable`) | limit springs' positions, angle, rate, pose matrices, hinge rotation, refresh copies, pivot outputs, solve value; the mounted body's event-sent flag | owner, link, definition and enable pointers; NTweak headers and dirty words (`SetDirty`); the walks' outputs at their addresses (`Xform8130`'s `+0x5c0`, `MB560`'s `+0x5f0`, `+0x610`); exclusion sets; the mounted state and scratch objects |
+| Entity lists, `entities::layout::Entities` (per entity: six list words, one search with the solid's) | the four state lists' head, tail and count (+0x450 bodies, +0x460 the rest, +0x470 walls, +0x480 end step); per linked entity its links (+0x10/+0x14/+0x18) and, for a parent, its child head, tail and count (+0x48/+0x4c/+0x50) | the lists' flag words (+0xc), every other entity word |
+| Solids, `rigid_body::layout::Solid` (per solid in `Entities`: the car's, the wheels', the hinged and mounted bodies' and the props'; the car's ids first, one search with the lists') | pose, velocities, acceleration estimates, sleep and window state, scratch, accumulators | pointers, flags byte, NTweak headers, scale, state's diagonal and gate, other scratch words |
 
 ### Rules
 
@@ -381,8 +387,10 @@ Evidence for every row: drive2 attempt 5 held (84084/84084), the poison build (a
   needs an accessor. A run in place on held words calls `ran_direct` (the call memo sees only the image).
 - Per-word cost: a held word read was a span search, a borrow and a field lookup where the image read was one load
   (+12 % a step for the solids). Held solids keep their span as one cell array and a copy as lifted; lookups try the
-  bounds, the last solid, the last gap, then a binary search; lower writes only the changed runs (`Mem::set_u32s`),
-  which is sound because poison forbids image writes to held words in a step (+3.4 % against holding off).
+  bounds, the last solid, the last gap, then a binary search over a dense vector of start addresses; lower writes only
+  the changed runs (`Mem::set_u32s`) of the solids a step stored into, which is sound because poison forbids image
+  writes to held words in a step (+5.8 % instructions, +8.9 % cycles a step against holding only the car's, with the
+  stage's props held: drive2 attempt 5, `scripts/perf-step.sh`).
 - Definitions are watched, not poisoned: reads go through and are checked against the image (`defs::checked`), a
   write panics (`Mem::watch_writes`).
 - The car calls its parts directly: its step and seed run the VCU (`vcu::step`, `vcu::read_packet`), the drive's
@@ -451,6 +459,66 @@ Layout, from the asm (`layout/fields.rs`): the three ray blocks (0x70 each, cent
 `+0xd00` plus) hold the cast's hit words at `+0x10` (point, normal `+0x20`) and the offset across the tyre at `+0x50`;
 the damage record at `+0x7f0` (top mount up and side, steering, hub, two sector tables); `CopyCF30`
 (`layout::apply_setup`) copies the `CSetup` into the CDef and stores `StrutDimZ + StrutPlatformHeight` at `def+0x3fc`.
+
+### Force path (ours, experimental)
+
+NGP's wheel is one coordinate, the strut's travel `q` (`STRUT_LENGTH`). `spring_and_slip` splits the tyre force `F` by
+the knuckle's z negated (`NEG_KNUCKLE_Z`, a unit vector, rotating with the steering): `t = roll bar + spring + breakpoint
++ n·F`, `v' = (v + m⁻¹ t dt) / (1 + m⁻¹ c dt)`, the hub's velocity is `n·q̇` (`ground_contact`), the body gets `F - n(n·F)`
+and `n(n·F - m a)` at the hub (`m⁻¹` the def's inverse mass), and FFB takes `hub_force`. The pose function moves the hub
+along the wishbone's arc, not along `n`: `d(hub)/dq` is `J`, not `n`. Virtual work needs `Q = J·F` as the force on `q`
+and the hub's velocity `J q̇`. Verified on every RSF NGP car (42), steer 0, the pose's own finite difference at the
+static travel and ±50 mm:
+
+- the angle between `J` and `n`: front 7.6-16.2° at the static travel (9-23° worst of ±50 mm), rear 3.9-11.4° (6-19°);
+  `k = |J|` 1.04-1.13 front, 1.03-1.09 rear (the hub moves more than the strut does); lateral/vertical `n` +0.10 to +0.24
+  front, `J` -0.01 to -0.12 (not the same sign). Largest: the Fiat 131 and E30 fronts (16°, `k` 1.13, `n`
+  lateral/vertical 0.24), the Rally3, S2000 and kit-car rears (11°); smallest: Alpine A110 (7.6°/3.9°). 17 cars have a
+  rear of 3.9-4.3°.
+- Formulation (`Models::set_force_path`, `ForcePath`, `StepCalls::force_path`; NGP's and `experimental`'s code are
+  untouched when off). After the refresh `wheel_step` stores `J` (`refresh::hub_path`, a central difference of the pose
+  at `q ± 2.5 mm`, same damage and steering target) in `NEG_KNUCKLE_Z`, so the hub's velocity, the split and the FFB sum all
+  read it, and scales the two vector uses by `1/|J|²`: `Q = J·F` is the force on `q`, the strut takes `J(J·F)/k²` of `F`,
+  the body gets `F` minus the hub's inertia `J (M q̈)/k²`. Momentum is the body's in both. The hub's centre is the path
+  (the tyre's `HubOffset` along the axle is left out; the hub's rotation does no work here).
+  - `Full` (`*-path-full`): the pack's spring, damper, bump stops and roll bar act on `q` as they are. Energy: the
+    power in is `F·(J q̇) = Q q̇`; the wheel then moves `x = k q`, so its rate is the pack's over `k²` where NGP's was over
+    `k` (NGP loads the spring with `n·F` and moves the wheel `k` per `q`): `1/k` of NGP's, 4-13 % softer.
+  - `RatePreserving` (`ngp-path`, `experimental-path`, the default of the two): the strut's generalised forces and
+    damping are multiplied by `k` and the travel's inverse mass divided by it (`PathUse::strut`), i.e. the pack's spring
+    force `F_s(q)` acts on the unit direction `J/k` through the wheel's own arc length `x = k q`: `U(x) = ∫ F_s dx =
+    ∫ k F_s dq`, a potential of `q` (so energy is conserved with the spring alone, whatever `k(q)`), damping dissipates
+    `c ẋ²`, the kinetic energy `½ (M k) q̇² = ½ (M/k) ẋ²`. At every pose the wheel's rate, damping and mass seen at `x`
+    are NGP's (`k_s/k`, `c/k`, `M/k`, test `the_rate_preserving_strut_keeps_…`) and a load along the unit direction
+    stands where `F_u = F_s`, as NGP's does. What stays different is the direction only.
+- Measured (headless, `ngp` against `ngp-path` against `ngp-path-full`, the 42 RSF cars on the car pace sweep's map-85
+  circle, r 40 m, ramp to 70 km/h, at the same speed all three (85 % of the slowest's top); means, ranges in brackets;
+  changes against `ngp`):
+
+  | | roll | front / rear struts in the corner (mm) | strut travel at rest, front / rear (mm) | heave rate | steering | top speed |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | `ngp-path` | -20 % (-12 to -26) | -0.9 (-2.5 to +0.8) / +0.4 (-0.7 to +2.4) | -10.7 (-7 to -22) / -3.8 (-1 to -14) | NGP's | +0.8 % | 0.0 km/h (-0.2 to +0.3) |
+  | `ngp-path-full` | -18 % (-10 to -23) | -6.2 (-9.1 to -2.5) / -3.0 (-6.1 to -0.3) | -15.2 (-12 to -25) / -7.1 (-4 to -18) | 1/k: front 0.89-0.96, rear 0.92-0.97 of NGP's | +0.8 % | 0.0 (-0.1 to +0.3) |
+
+  Yaw rate against v/R is unchanged (±0.5 %) in both. Roll goes down with either: it is the direction (the lateral
+  force no longer loads the strut through a 0.1-0.24 lean). The extra compression in the corner is the wheel's `k`
+  softness: `ngp-path` has none. The strut's travel at rest still drops 7-22 mm front with the rate kept: NGP's tyres hold
+  a lateral force at rest (2.5 kN on the Fiat's front in a debug print) and its lean `n_x` of 0.1-0.24 carries a part of it
+  into the spring; the hub's path has less lean, so the car settles lower (the vertical part alone, `n_z` against
+  `J_z/k`, is about 1 %). It cannot be preserved without per-car data. The packs'
+  heave rate is NGP's; the ride height is not. Correlation with the angle (cars): roll against the rear angle -0.77, the
+  front's static drop against the front angle -0.70, front jacking against it -0.66.
+  Ranking by change (`ngp-path`): most, Fiat 131 Abarth Grp4 (16°/11°, roll -21 %, rest -22/-14 mm), the S2000 and kit
+  cars (Xsara Kit Car, 207 S2000, Fiesta S2000, 306 Maxi, roll -22 to -25 %), Toyota GR Yaris Rally2 (-26 % roll);
+  least, Alpine A110 Rally RGT (7.6°/3.9°, roll -12 %, -10/-2 mm), Escort Mk II (-15 %, but steering +3.8 %), the
+  Porsche 911 SCs (-15 %, steering +2 %).
+  First 2 km of RSF 345 with the autopilot's line (gravel, 42 cars, 100000 steps): time -0.01 % (-0.05 to +0.03) for `ngp-path`,
+  -0.02 % (-0.14 to +0.02) for `-full`, roll rms -11.5 % and -10.5 %, no NaN, no panic, the car never more than 1.2 m off the line in any.
+- Select it: `rbr-standalone --physics ngp-path` or `experimental-path` (rate-preserving), `ngp-path-full` or
+  `experimental-path-full` (full); the launcher's `rerbr --physics NAME` (`scripts/launcher.sh` passes it), or
+  `[launcher] physics = NAME` in `launcher-settings.ini` (`PhysicsProfile`); not on the Settings page. All are versioned
+  dev profiles (`rbr_recording::physics`: the rate-preserving 0.2.0, the full 0.1.0), their records kept apart.
+  `--trace-body` (with `--trace-speed`) adds the body's roll and pitch and the struts' travel to the speed trace.
 
 ## Tyre
 
@@ -530,11 +598,70 @@ Matrix and pair-walk ops (`walk.rs`, `transform.rs`; bindings `rbr-step/src/enti
 - As values on held state (`entities::carry`): the rows a local copy, each frame a `Passage` (unchanged, or the owner
   body's `RowMap`: 0x9c points out, 0xa0 points in, 0xac rows, 0xb0 three-lane rows, 0xa4..0xb8 the same with the pose
   at the step's start); a walk's `b` is its row count (the shallower walkers pass 1). A scatter (`CCarBody::Vf9Cx`/
-  `VfA0x`: base subtracted/added, gate clear) is `Passage::Points`; its hook call's words are written as the walk in
-  place writes them (the tyre noise payload's `+0x46c` reads that dead stack).
+  `VfA0x`: base subtracted/added, gate clear) is `Passage::Points`; its hook call's words stay unwritten (no reader
+  reads them: the tyre noise payload's `+0x46c` is `RESIDUE`, see `to_world` above).
 - Residue: the child walks' words reached `CPassenger::Step`'s `MB560` source, lane 3 unwritten, copied into car
   `+0x8ec`; that lane is `RESIDUE` on the runner and the words are not written. No reader of the hooks', the
   identity walks' or the ops' own call words.
+
+### Entity world (plan, 2026-12-09)
+
+Now: the four state lists (`CState` +0x450 bodies, +0x470 walls, +0x480 end step, +0x460 the rest) and the child
+lists (parent +0x48/+0x4c/+0x50) are intrusive image lists, the entity being the node (+0x10 next, +0x14 previous,
++0x18 list); a step refiles entities (sleep, wake, soften, detach: unlink, push at the tail), and a walk reads next
+after the call, so a refile mid-walk ends that walk. Entity addresses sit in list links, child lists, event records
+(+0xa0, +0x98), solver rows, cell-link items, the car's slots, exclusion sets and the hinged and mounted owners.
+Stages, each bit-exact and on the poison build; after the dispatch round (slots by kind):
+1. Lists typed: done. The state and child lists are held in `Typed` (`EntityLists`, links per entity), lifted and
+   lowered; push, unlink, refile and every walk go through them, same order and same refile behaviour.
+2. Ids: done. One entity table (`Entities`: address, kind, six list words and the solid's held words per entry, `EntityId` its position); the car's solids checked first, one search for both stores.
+3. Records hold ids: event records, solver rows, cell-link items, the car's slots, child lists, exclusion sets, owners.
+   Done for hinged bodies (2026-12-10, `refactor/entity-hinged`): the parent (+0x44), the owner (+0x3d0) and the
+   car's hinged slots (+0x480..+0x48c) are held as ids in `Entities` (lowered only when changed); hinged own
+   words go through `HeldSolid::own`/`set_own`, never `Solid::get`/`set` (those index the solid span 0x100..0x3b8,
+   so a `Hinged` field at +0x3e8 read index 186 of 174 words and broke the boot in `SimEFE0` during `UpdateA720`'s
+   wire damage). Done for mounted bodies (2026-12-10, `refactor/entity-mounted`): the car's body slots
+   (car+0x480..+0x49c, four hinged then four mounted — `Vf64x`, `Vf6cx`, the step and the wiring all loop over
+   four mounted bodies, so the lift names four, not three) are one held array with one lower loop; `CoreStore`'s
+   mounted methods take the body as `EntityId` (the unit pose tests lift a table now), the owner via
+   `Entities::owner`, `event_sent` via `HeldSolid::own`/`set_own`, the position/linear/mount velocities via
+   `HeldSolid::get`/`set` on their `Solid` fields. Done for wheels (2026-12-10, `refactor/entity-wheel-slots`):
+   the held slots cover car+0x470..+0x49c (four wheels, four hinged, four mounted, one array) with
+   `wheel_slot`/`set_wheel_slot` beside the hinged and mounted accessors; every wheel-slot reader (the car's
+   `wheel`/`wheel_contact`/`wheel_pointers`, the wiring, the snapshot, the read API, the step's wheel speeds, the
+   downforce arms and the frame compare) goes through them, the arm's offset living in the wheel's layout; the boot
+   (attach, the constructor clear, lifts, defs) stays on the image. Done for exclusion sets (2026-12-10,
+   `refactor/entity-exclusion`): each entry holds its set as ids (array address, count, member words as
+   `Option<EntityId>` over the lifted count, dirty flag; lowered as count + members), the test compares ids
+   (parents through held ids, smaller set searched, tie rule kept) and step removals go through the held set;
+   the lift also holds every body filed in the collision cells (`CellLinks::bodies`, e.g. fence-post dummies),
+   which the detectors pair but no state list holds. Done for solver rows (2026-12-10, `refactor/entity-solver-rows`):
+   `ContactRows` and `HeldOffsetRow` hold their body as `Option<EntityId>` (resolved on lift/open, lowered back to
+   the image address on lower). Done for state lists and child lists (2026-12-10, `refactor/entity-child-lists`):
+   `Entities` holds the four state list heads (`ListHead`) and every entity's link and child list pointers
+   (`EntityLinks`: `next`, `prev`, `child_head`, `child_tail`) as `Option<EntityId>`, lowering to addresses only when
+   dirty. Done for cell-link items (2026-12-10, `refactor/entity-cell-links`): `CellLinks` holds each listed link's
+   body (+12) as an `EntityId` bound from `Entities` at lift (`bind_entities`) and serves `node_owner` through
+   `CellLinks::item`. Done for event records (2026-12-10, `refactor/entity-event-records`): `CarCollision` holds
+   active collision events' `+0xa0` (body) and `+0x98` (partner) as `EventEntities` (`Option<EntityId>`), updated on
+   `init_event`, dropped on `release_event`, lowered on lower, and served to both `CollisionView` (including
+   `refresh_event_materials`) and `CoreView::event_solid`; `step::collision::solver` routes `init_full_at`,
+   `drain_events_at`, `refresh_events_at`, `query_bodies_at`, `apply_impulse_at`, and `relative_velocity_at` through
+   `on_collision`. Stage 3 complete.
+4. Per-entity words typed: flags +0x60, grid +0x64, bounds +0x80; the world entities (ground, wall, dummy, mesh).
+   Done for flags +0x60 and grid +0x64 (2026-12-10, `refactor/entity-flags`): `Entities` holds every entity's
+   `flags` (+0x60) and `grid` (+0x64) words (owned, poisoned, lowered when dirty), routed through `Entities::read`/`write`
+   and `flags_at`/`grid_at` across `car_body`, `wheel`, `rigid_body`, `collision`, `physics_core`, `probe_cache`,
+   and `step::entities::dispatch`. Done for bounds +0x80..+0xa0 (2026-12-10, `refactor/entity-bounds`): `Entities`
+   holds every body's (`Kind::Body(_)`) lower/upper AABB bounds (+0x80..+0xa0, owned, poisoned, lowered when dirty),
+   served through `Entities::bounds_at` / `read` / `write` across `CollisionView` (`body_bounds`, `vec4`,
+   `store_vec4`), `reset_bounds`, `sync_grid_at`, `body_vf_cc_direct`, `body_box_direct`, and `kernel_entity`.
+   Done for world entities (2026-12-10, `refactor/entity-world-kinds`): `Entities` holds per-kind world fields
+   (`HeldWorld`: `HeldWall` brake-wall bounds `+0x80..+0xa0` & enabled `+0xc0`, `HeldDummy` fence links `+0x64/+0x68`,
+   pos `+0x6c..+0x78`, segments `+0x7c/+0x80`, radius `+0x84`, group `+0xb0`, `HeldMesh` collision mesh `+0x68` and
+   bounds `+0x80..+0xa0`), owned, poisoned, and lowered when dirty; `CGround` has no extra fields beyond flags/grid.
+   Stage 4 complete.
+5. Boot builds the world from the game files; the lift from the image goes.
 
 ## Scenery
 

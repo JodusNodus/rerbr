@@ -12,9 +12,9 @@ use std::sync::Arc;
 use crate::car_body::layout::CarOwn;
 use crate::collision::layout::CarCollision;
 use crate::engine_driveline::layout::{CarDrive, CarEngine};
+use crate::entities::layout::Entities;
 use crate::mem::Mem;
 use crate::physics_core::layout::Core;
-use crate::rigid_body::layout::CarSolids;
 use crate::spring_damper::layout::CarStruts;
 use crate::stage::typed::Stage;
 use crate::store::defs::Defs;
@@ -22,43 +22,44 @@ use crate::tyre::layout::CarTyres;
 use crate::vcu::layout::CarVcu;
 use crate::wheel::layout::CarWheels;
 
-/// What a step holds in typed storage: the car's state, the physics core's, the stage's and the definitions the car's
-/// subsystems read (lifted with the car's, read only: `defs`).
+/// What a step holds in typed storage: the car's state, the entity world, the physics core's, the stage's and the
+/// definitions the car's subsystems read (lifted with the car's, read only: `defs`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Typed {
     pub car: CarTyped,
     pub core: Core,
     pub stage: Arc<Stage>,
     pub defs: Defs,
-    /// The car's solids: every reader of a solid's words at its address runs on the solids' store (`SolidWords`).
-    pub solids: CarSolids,
+    /// Every entity in the world, with the solid's held words where it is one: one search answers the lists and the
+    /// solids alike. Every push, unlink, refile and walk, and every reader of a solid's words at its address, runs
+    /// on it.
+    pub entities: Entities,
 }
 
 impl Typed {
-    /// The car at `car`'s, its solids', the physics core's and the definitions' typed state, lifted from the image, on
+    /// The car at `car`'s, its entities', the physics core's and the definitions' typed state, lifted from the image, on
     /// `stage`.
     pub fn lift(mem: &Mem, car: u32, stage: Arc<Stage>) -> Self {
-        Typed {
-            car: CarTyped::lift(mem, car),
-            core: Core::lift(mem),
-            stage,
-            defs: Defs::lift(mem, car),
-            solids: CarSolids::lift(mem, car),
-        }
+        let car_typed = CarTyped::lift(mem, car);
+        // The bodies filed in the collision cells, whether or not a state list holds them: the detectors pair them.
+        let grid = car_typed.collision.links.bodies(mem);
+        let entities = Entities::lift(mem, car, &grid);
+        car_typed.collision.links.bind_entities(mem, &entities);
+        Typed { car: car_typed, core: Core::lift(mem), stage, defs: Defs::lift(mem, car), entities }
     }
 
     /// Writes the car's and the core's state back to the image (the stage's is never written).
     pub fn lower(&self, mem: &mut Mem) {
-        self.car.lower(mem);
+        self.car.lower(mem, &self.entities);
         self.core.lower(mem);
-        self.solids.lower(mem);
+        self.entities.lower(mem);
     }
 
     /// Every owned byte range, named: the car's, the core's and the stage's.
     pub fn owned(&self) -> Vec<(Range<u32>, String)> {
         let mut owned = self.car.owned();
         owned.extend(self.core.owned());
-        owned.extend(self.solids.owned());
+        owned.extend(self.entities.owned());
         owned.extend(self.stage.owned());
         owned
     }
@@ -98,7 +99,7 @@ impl CarTyped {
     }
 
     /// Writes every typed subsystem's state back to the image.
-    pub fn lower(&self, mem: &mut Mem) {
+    pub fn lower(&self, mem: &mut Mem, entities: &Entities) {
         self.struts.borrow().lower(mem);
         self.vcu.lower(mem);
         self.drive.lower(mem);
@@ -106,7 +107,7 @@ impl CarTyped {
         self.tyres.borrow().lower(mem);
         self.wheels.lower(mem);
         self.own.lower(mem);
-        self.collision.lower(mem);
+        self.collision.lower(mem, entities);
     }
 
     /// Every owned byte range, named.

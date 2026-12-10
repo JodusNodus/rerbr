@@ -1,0 +1,13 @@
+[package]
+name = "rbr-math"
+version = "0.1.0"
+edition = "2021"
+description = "Bit-exact x87/SSE math, triangle queries and car collision-mesh transforms shared across ReRBR"
+license = "GPL-3.0-or-later"
+
+[lib]
+name = "rbr_math"
+path = "src/lib.rs"
+
+[dependencies]
+rbr-formats = { path = "../rbr-formats" }

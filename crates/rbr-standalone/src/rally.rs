@@ -7,8 +7,8 @@ use std::path::Path;
 
 use rbr_gameplay::car_damage::CarriedDamage;
 use rbr_gameplay::flow::StageEnd;
+use rbr_physics::step::read;
 use rbr_season::rally::StageReport;
-use rbr_step::read;
 
 /// The stage's end as the rally takes it.
 #[derive(Debug, Clone, PartialEq)]
@@ -19,13 +19,13 @@ pub struct StageOut {
 
 /// `CCarDamageHandler::Test3B20` on the car ([`read::drivable`]): the engine
 /// runs and two wheels are on.
-pub fn drivable(runner: &rbr_step::runner::Runner) -> bool {
+pub fn drivable(runner: &rbr_physics::step::runner::Runner) -> bool {
     read::drivable(runner)
 }
 
 /// The end of the stage: the car in `runner` and the race's `end`
 /// ([`read::carried_damage`] + [`read::drivable`]).
-pub fn stage_out(runner: &rbr_step::runner::Runner, end: StageEnd, false_start: bool) -> StageOut {
+pub fn stage_out(runner: &rbr_physics::step::runner::Runner, end: StageEnd, false_start: bool) -> StageOut {
     let damage = read::carried_damage(runner);
     let result = StageReport { end, drivable: read::drivable(runner), false_start };
     StageOut { damage, result }

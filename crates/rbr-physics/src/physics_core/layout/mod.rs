@@ -4,6 +4,7 @@
 
 pub mod collide_work;
 pub mod construct;
+pub mod entity_lists;
 pub mod flags;
 pub mod material;
 pub mod mem_store;
@@ -42,6 +43,7 @@ pub use detector_calls::{
     run_collision_detectors, set_cells, set_edge_result, xy, KernelArgs, KernelEntity, GIANT_LOCALS, KERNEL_LOCALS,
     L1COLL_LOCALS, L1PEN_LOCALS, L2COLL_LOCALS, L2PEN_LOCALS,
 };
+pub use entity_lists::EntityListStore;
 pub(crate) use globals::SIGNAL_MANAGER;
 pub use globals::{
     cell_grid, def_debug_flags, def_flags, entity_list, physics, physics_global, relay_link, relay_target,

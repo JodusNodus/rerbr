@@ -3,15 +3,18 @@
 //! list's nodes, the collision events, the passenger and the mounted body, on the image.
 
 use super::globals::{physics, physics_global, SIGNAL_MANAGER};
+use super::mounted_body::Mounted;
 use super::prof_calls::{LOG_FLAGS_AT, LOG_HOOK_FLAG, PHYSICS_FLAGS_AT};
 use super::typed::{slot, CoreFields};
 use super::PHYSICS_GLOBAL;
 use crate::car_body::layout::CURRENT_CAR;
 use crate::collision::layout::sort::event_time;
+use crate::entities::layout::EntityId;
 use crate::physics_core::contact::advanced_by_contact_step;
 use crate::physics_core::layout::TELEMETRY_GLOBAL;
 use crate::physics_core::math::{BodyMotion, Vec4};
 use crate::physics_core::store::CoreStore;
+use crate::rigid_body::layout::{HeldSolid, Solid};
 
 // The physics object.
 const PHYSICS_DEF_AT: u32 = 0x24;
@@ -52,17 +55,14 @@ const MOUNTED_BASE_AT: u32 = 0x1d0;
 const MOUNTED_COPY_AT: u32 = 0x330;
 const CAR_BLOCK_AT: u32 = 0x200;
 const CAR_POSE_AT: u32 = 0x220;
-const MOUNTED_LINEAR_AT: u32 = 0x1c0;
 const MOUNT_VELOCITY_AT: u32 = 0x230;
 const MOUNT_POINT_AT: u32 = 0x220;
 const MOUNTED_KEY_AT: u32 = 0x30;
-const MOUNTED_EVENT_SENT_AT: u32 = 0x584;
 const MOUNTED_ENABLE_AT: u32 = 0x580;
 const MOUNTED_DIRTY_AT: u32 = 0x1dc;
 // The body's `+0x34` is its `CSolid::CDef` ("car" in the reconstruction's `E45_M1980`): the mount point `+0x220` and
 // the block `+0x200` are the definition's words, not a solid's.
 const MOUNTED_CAR_AT: u32 = 0x34;
-const MOUNTED_OWNER_AT: u32 = 0x3d0;
 const POSE_SOURCE_AT: u32 = 0x100;
 const POSE_TARGET_AT: u32 = 0x2a0;
 
@@ -162,14 +162,29 @@ impl<S: CoreFields> CoreStore for S {
     }
 
     fn bodies_head(&self, state: u32) -> u32 {
+        if let Some(lists) = self.entity_lists() {
+            if let Some(head) = lists.bodies_head(state) {
+                return head;
+            }
+        }
         self.u32(state + STATE_BODIES_AT)
     }
 
     fn second_head(&self, state: u32) -> u32 {
+        if let Some(lists) = self.entity_lists() {
+            if let Some(head) = lists.second_head(state) {
+                return head;
+            }
+        }
         self.u32(state + STATE_SECOND_AT)
     }
 
     fn node_next(&self, node: u32) -> u32 {
+        if let Some(lists) = self.entity_lists() {
+            if let Some(next) = lists.node_next(node) {
+                return next;
+            }
+        }
         self.u32(node + NODE_NEXT_AT)
     }
 
@@ -190,7 +205,10 @@ impl<S: CoreFields> CoreStore for S {
     }
 
     fn event_solid(&self, event: u32, at: u32) -> u32 {
-        self.u32(event + at)
+        match self.collision() {
+            Some(c) => c.event_solid(self.mem(), self.entity_lists(), event, at),
+            None => self.u32(event + at),
+        }
     }
 
     fn event_penetration(&self, event: u32) -> f32 {
@@ -198,7 +216,11 @@ impl<S: CoreFields> CoreStore for S {
     }
 
     fn solid_advanced(&self, solid: u32) -> bool {
-        advanced_by_contact_step(self.u8(solid + SOLID_FLAGS_AT))
+        let byte = match self.entity_lists().and_then(|e| e.flags_at(solid)) {
+            Some(flags) => flags as u8,
+            None => self.u8(solid + SOLID_FLAGS_AT),
+        };
+        advanced_by_contact_step(byte)
     }
 
     fn telemetry(&self) -> u32 {
@@ -256,24 +278,30 @@ impl<S: CoreFields> CoreStore for S {
         offset.store(self, host + HOST_PULL_OFFSET_AT);
     }
 
-    fn mounted_enable(&self, body: u32) -> u32 {
-        self.u32(self.u32(body + MOUNTED_ENABLE_AT))
+    fn mounted_address(&self, body: EntityId) -> u32 {
+        mounted(self, body).0
     }
 
-    fn mounted_car(&self, body: u32) -> u32 {
-        self.u32(body + MOUNTED_CAR_AT)
+    fn mounted_enable(&self, body: EntityId) -> u32 {
+        let this = self.mounted_address(body);
+        self.u32(self.u32(this + MOUNTED_ENABLE_AT))
     }
 
-    fn mounted_base(&self, body: u32) -> u32 {
-        body + MOUNTED_BASE_AT
+    fn mounted_car(&self, body: EntityId) -> u32 {
+        let this = self.mounted_address(body);
+        self.u32(this + MOUNTED_CAR_AT)
     }
 
-    fn mounted_pose_at(&self, body: u32) -> u32 {
-        body + MOUNTED_POSITION_AT
+    fn mounted_base(&self, body: EntityId) -> u32 {
+        self.mounted_address(body) + MOUNTED_BASE_AT
     }
 
-    fn mounted_pose_copy_at(&self, body: u32) -> u32 {
-        body + MOUNTED_COPY_AT
+    fn mounted_pose_at(&self, body: EntityId) -> u32 {
+        self.mounted_address(body) + MOUNTED_POSITION_AT
+    }
+
+    fn mounted_pose_copy_at(&self, body: EntityId) -> u32 {
+        self.mounted_address(body) + MOUNTED_COPY_AT
     }
 
     fn car_block(&self, car: u32) -> u32 {
@@ -287,17 +315,21 @@ impl<S: CoreFields> CoreStore for S {
         car.wrapping_add(CAR_POSE_AT)
     }
 
-    fn mounted_owner(&self, body: u32) -> u32 {
-        self.u32(body + MOUNTED_OWNER_AT)
+    fn mounted_owner(&self, body: EntityId) -> u32 {
+        // The held owner id, not a per-call address search.
+        let tabled = self.entity_lists().expect("a mounted call holds its entity table");
+        tabled.owner(body).map_or(0, |owner| tabled.address(owner))
     }
 
-    fn set_mounted_dirty(&mut self, body: u32, value: u32) {
-        self.set_word(body + MOUNTED_DIRTY_AT, value);
+    fn set_mounted_dirty(&mut self, body: EntityId, value: u32) {
+        let this = self.mounted_address(body);
+        self.set_word(this + MOUNTED_DIRTY_AT, value);
     }
 
-    fn copy_pose_source(&mut self, body: u32) {
-        let words = self.words::<4>(body + POSE_SOURCE_AT);
-        (0..4).for_each(|k| self.set_word(body + POSE_TARGET_AT + 4 * k, words[k as usize]));
+    fn copy_pose_source(&mut self, body: EntityId) {
+        let this = self.mounted_address(body);
+        let words = self.words::<4>(this + POSE_SOURCE_AT);
+        (0..4).for_each(|k| self.set_word(this + POSE_TARGET_AT + 4 * k, words[k as usize]));
     }
 
     fn signal_count_at(&self, signal: u32) -> u32 {
@@ -332,32 +364,32 @@ impl<S: CoreFields> CoreStore for S {
         self.u32(SIGNAL_MANAGER) + BODY_STATE_SIGNAL
     }
 
-    fn mounted_position(&self, body: u32) -> Vec4 {
-        solid_vec4(self, body + MOUNTED_POSITION_AT)
+    fn mounted_position(&self, body: EntityId) -> Vec4 {
+        solid_vector(mounted(self, body).1, Solid::position)
     }
 
-    fn set_mounted_position(&mut self, body: u32, value: Vec4) {
-        set_solid_vec4(self, body + MOUNTED_POSITION_AT, value);
+    fn set_mounted_position(&mut self, body: EntityId, value: Vec4) {
+        set_solid_vector(mounted(self, body).1, Solid::position, value);
     }
 
-    fn mounted_linear(&self, body: u32) -> Vec4 {
-        solid_vec4(self, body + MOUNTED_LINEAR_AT)
+    fn mounted_linear(&self, body: EntityId) -> Vec4 {
+        solid_vector(mounted(self, body).1, Solid::linear_velocity)
     }
 
-    fn set_mounted_linear(&mut self, body: u32, value: Vec4) {
-        set_solid_vec4(self, body + MOUNTED_LINEAR_AT, value);
+    fn set_mounted_linear(&mut self, body: EntityId, value: Vec4) {
+        set_solid_vector(mounted(self, body).1, Solid::linear_velocity, value);
     }
 
-    fn mount_velocity(&self, body: u32) -> Vec4 {
-        solid_vec4(self, body + MOUNT_VELOCITY_AT)
+    fn mount_velocity(&self, body: EntityId) -> Vec4 {
+        solid_vector(mounted(self, body).1, Solid::accel_linear_est)
     }
 
-    fn set_mount_velocity(&mut self, body: u32, value: Vec4) {
-        set_solid_vec4(self, body + MOUNT_VELOCITY_AT, value);
+    fn set_mount_velocity(&mut self, body: EntityId, value: Vec4) {
+        set_solid_vector(mounted(self, body).1, Solid::accel_linear_est, value);
     }
 
-    fn mount_velocity_at(&self, body: u32) -> u32 {
-        body + MOUNT_VELOCITY_AT
+    fn mount_velocity_at(&self, body: EntityId) -> u32 {
+        self.mounted_address(body) + MOUNT_VELOCITY_AT
     }
 
     fn mount_point(&self, car: u32) -> Vec4 {
@@ -376,26 +408,29 @@ impl<S: CoreFields> CoreStore for S {
         self.u32(physics_global(self.mem()) + PHYSICS_DEF_AT).wrapping_add(GRAVITY_KEY_AT)
     }
 
-    fn mounted_key(&self, body: u32) -> u32 {
-        self.u32(body + MOUNTED_KEY_AT)
+    fn mounted_key(&self, body: EntityId) -> u32 {
+        let this = self.mounted_address(body);
+        self.u32(this + MOUNTED_KEY_AT)
     }
 
-    /// The body's own word, held with its solid (`SolidWords`).
-    fn mounted_event_sent(&self, body: u32) -> u32 {
-        self.word(body + MOUNTED_EVENT_SENT_AT)
+    /// The body's own word, held with its solid (`HeldSolid::own`).
+    fn mounted_event_sent(&self, body: EntityId) -> u32 {
+        mounted(self, body).1.own(Mounted::event_sent)
     }
 
-    fn set_mounted_event_sent(&mut self, body: u32, value: u32) {
-        self.set_word(body + MOUNTED_EVENT_SENT_AT, value);
+    fn set_mounted_event_sent(&mut self, body: EntityId, value: u32) {
+        mounted(self, body).1.set_own(Mounted::event_sent, value);
     }
 
-    fn copy_mounted_rotation(&mut self, body: u32, to: u32) {
-        let words = self.words::<4>(body + POSE_SOURCE_AT);
+    fn copy_mounted_rotation(&mut self, body: EntityId, to: u32) {
+        let this = self.mounted_address(body);
+        let words = self.words::<4>(this + POSE_SOURCE_AT);
         (0..4).for_each(|k| self.set_u32(to + 4 * k, words[k as usize]));
     }
 
-    fn copy_mounted_position(&mut self, body: u32, to: u32) {
-        let words = self.words::<4>(body + MOUNTED_POSITION_AT);
+    fn copy_mounted_position(&mut self, body: EntityId, to: u32) {
+        let this = self.mounted_address(body);
+        let words = self.words::<4>(this + MOUNTED_POSITION_AT);
         (0..4).for_each(|k| self.set_u32(to + 4 * k, words[k as usize]));
     }
 
@@ -428,12 +463,25 @@ impl<S: CoreFields> CoreStore for S {
     }
 }
 
+/// The mounted body's address and held words: every mounted call runs on a step's held entity table, so the
+/// body is an id there.
+fn mounted<S: CoreFields>(store: &S, body: EntityId) -> (u32, &HeldSolid) {
+    let tabled = store.entity_lists().expect("a mounted call holds its entity table");
+    (tabled.address(body), tabled.solid(body).expect("a mounted body is held"))
+}
+
+/// The body's solid vector `field` as the mounted ports read it.
+fn solid_vector(held: &HeldSolid, field: crate::store::Field<[f32; 4]>) -> Vec4 {
+    let [x, y, z, w] = held.get(field);
+    Vec4 { x, y, z, w }
+}
+
+/// Stores the body's solid vector `field`.
+fn set_solid_vector(held: &HeldSolid, field: crate::store::Field<[f32; 4]>, value: Vec4) {
+    held.set(field, [value.x, value.y, value.z, value.w]);
+}
+
 /// The vector at `at` of a solid (`SolidWords`: held over a step).
 fn solid_vec4<S: CoreFields>(store: &S, at: u32) -> Vec4 {
     Vec4::from(store.words::<4>(at).map(f32::from_bits))
-}
-
-/// Stores the vector at `at` of a solid ([`solid_vec4`]).
-fn set_solid_vec4<S: CoreFields>(store: &mut S, at: u32, value: Vec4) {
-    store.set_words4(at, [value.x, value.y, value.z, value.w].map(f32::to_bits));
 }

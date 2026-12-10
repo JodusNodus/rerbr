@@ -6,10 +6,13 @@
 //! **Units**: metres, kilograms, seconds, newtons, newton-metres, watts; rates in N/m, damping in N s/m, inertia in
 //! kg m². Angles are in degrees where a field says so. Engine speed is rpm.
 //!
-//! **Frame** (every position in the spec): right-handed, `x` forward, `y` left, `z` up (ISO 8855 / SAE J670). The origin
+//! **Frame** (every position in a version 1 spec; a version 2 car says where the ground is, `car::Car::reference`): right-handed, `x` forward, `y` left, `z` up (ISO 8855 / SAE J670). The origin
 //! is on the ground plane (`z = 0` is the plane the tyres stand on), on the car's centre plane (`y = 0`), on the rear
 //! axle's centre line (`x = 0`); the front axle is at `x = wheelbase`. A wheel's hardpoints are given for the **left**
 //! wheel (`y > 0`); the right wheel is the mirror (`y` negated).
+//!
+//! This is the first version of the format. [`car`] is the second (`notes/car-model.md`): provenance, curves, a
+//! namespace per simulator; it reads this one's files.
 //!
 //! Optional fields are `None` where the source does not say; an adapter then keeps what its target already has, and
 //! says so.
@@ -17,7 +20,9 @@
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
+pub mod car;
 pub mod derive;
+pub mod parts;
 
 /// The file format's version. A file with another version is refused.
 pub const VERSION: u32 = 1;
@@ -354,7 +359,7 @@ impl Engine {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     pub(crate) fn sample() -> CarSpec {

@@ -2476,7 +2476,7 @@ name = "rbr-gameplay"
 version = "0.1.0"
 dependencies = [
  "rbr-formats",
- "rbr-physics",
+ "rbr-math",
  "rbr-recording",
 ]
 
@@ -2542,11 +2542,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "rbr-math"
+version = "0.1.0"
+dependencies = [
+ "rbr-formats",
+]
+
+[[package]]
+name = "rbr-ngp-car"
+version = "0.1.0"
+dependencies = [
+ "rbr-car-spec",
+ "rbr-formats",
+ "rbr-physics",
+ "serde_json",
+]
+
+[[package]]
 name = "rbr-physics"
 version = "0.1.0"
 dependencies = [
  "memmap2",
+ "rbr-engine",
  "rbr-formats",
+ "rbr-gameplay",
+ "rbr-math",
  "rbr-recording",
  "windows-sys 0.61.2",
 ]
@@ -2585,7 +2605,7 @@ dependencies = [
  "rbr-gameplay",
  "rbr-image",
  "rbr-input",
- "rbr-physics",
+ "rbr-math",
  "rbr-recording",
  "rbr-school",
  "rbr-sound",
@@ -2642,28 +2662,17 @@ name = "rbr-standalone"
 version = "0.1.0"
 dependencies = [
  "rbr-btb",
+ "rbr-car-spec",
  "rbr-counters",
  "rbr-engine",
  "rbr-formats",
  "rbr-gameplay",
+ "rbr-ngp-car",
  "rbr-physics",
  "rbr-recording",
  "rbr-school",
  "rbr-season",
  "rbr-session",
- "rbr-step",
- "rbr-tyre",
-]
-
-[[package]]
-name = "rbr-step"
-version = "0.1.0"
-dependencies = [
- "rbr-engine",
- "rbr-formats",
- "rbr-gameplay",
- "rbr-physics",
- "rbr-recording",
  "rbr-tyre",
 ]
 

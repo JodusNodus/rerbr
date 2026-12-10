@@ -1,0 +1,119 @@
+//! Each mapping and its inverse on synthetic pack text (no game files).
+
+use rbr_ngp_car::{export, import, PackFile};
+
+fn file(name: &str, text: &str) -> PackFile {
+    PackFile { name: name.into(), bytes: text.as_bytes().to_vec() }
+}
+
+fn tq(shape_peak: &str) -> String {
+    let mut s = String::new();
+    for k in 0..16 {
+        s += &format!("Tq_{k:02}_RPM_NGP {}\n", k * 500);
+    }
+    for k in 0..16 {
+        let v = if k == 5 { shape_peak.to_owned() } else { format!("0.{}", 3 + k % 5) };
+        s += &format!("Tq_{k:02}_NGP {v}\n");
+    }
+    s
+}
+
+fn pack(shape_peak: &str, gravel_radius: &str) -> Vec<PackFile> {
+    let common = format!(
+        "((\"PhysicsEngine\" DefManager (\n(\"CarBody\" (\"CAR_BODY\" vecCenterOfGravity 0 -1.3 0.32))\n\
+         (\"Car\" (\"CAR_ROOT\" InverseMass 0.001 ; a comment 7\n vecLocalInverseInertiaDiagonal 0.001 0.004 0.0005\n\
+         FrontArea 2.0 DragCoefficient 0.4 EffWheelRadius 0.3 MaxSteeringLock 0.6 SteeringRackRatio 0.05\n\
+         FrontDownforce_NGP 1000 RearDownforce_NGP 1500\n Engine (\"Engine\" {} )\n\
+         Drive (\"Drive\" EngineInertia 0.1 GearBoxInertiaIn 0.02 GearBoxInertiaOut 0.01 MidBrakeTempCOF_NGP 0.6\n\
+         BrakeRadiusEff_LF_NGP 0.12 BrakePistonArea_LF_NGP 0.004 Unknown_NGP 5)\n\
+         ControlUnit (\"ControlUnit\" RPMLimit 7000)))))\n",
+        tq(shape_peak)
+    );
+    let surface = |r: &str| {
+        format!(
+            "((\"PhysicsEngine\" DefManager ((\"Car\" (\"CAR_ROOT\" Drive (\"Drive\" BrakeRadiusEff_LF_NGP {r}))) \
+             (\"Wheel\" (\"CAR_WHEEL_LF\" InverseMass 0.02 vecDriveAxleJointPos_VF 0.3 -2.5 0.2)) \
+             (\"Wheel\" (\"CAR_WHEEL_LB\" InverseMass 0.025 vecDriveAxleJointPos_VF 0.3 0 0.2)))))"
+        )
+    };
+    let options = "((\"(null)\" CarOptions (\"(null)\" InverseMass 0.001)\nEngineOptions (\"(null)\" IdleRPM_NGP 1000 MaxTorque_NGP 400)\n\
+                    DriveOptions (\"(null)\" DriveTrainLoss_NGP 12 Features_NGP 5 GearList00Pinion 0 GearList00Gear 0 \
+                    GearList01Pinion 10 GearList01Gear -32 GearList02Pinion 0 GearList02Gear 0 GearList03Pinion 12 GearList03Gear 36 \
+                    GearList04Pinion 20 GearList04Gear 30 GearList05Pinion 24 GearList05Gear 25 GearList06Pinion 50 GearList06Gear 12)))";
+    let setup = "((\"CarSetup\" Car (\"Car\" MaxSteeringLock 0.6 FrontRollBarStiffness 20000)\n\
+                  Drive (\":-D\" MaxBrakePressureFront 6000000 GearId0 1 GearId1 2 GearId2 3 GearId3 4 FinalDriveId 5 DropGearId 6)\n\
+                  SpringDamperLF (\":-D\" SpringStiffness 50000 DampingBump 6000)))";
+    vec![
+        file("common.lsp", &common),
+        file("tarmac.lsp", &surface("0.12")),
+        file("gravel.lsp", &surface(gravel_radius)),
+        file("r_tarmac.lsp", options),
+        file("setups/d_tarmac.lsp", setup),
+        file("notes.txt", "free text"),
+    ]
+}
+
+#[test]
+fn each_mapping_converts_and_inverts() {
+    let done = import("t", &pack("1.0", "0.12")).unwrap();
+    assert!(done.report.unclaimed.is_empty(), "{:?}", done.report.unclaimed);
+    let c = &done.car;
+    assert!((c.mass.unwrap() - 1000.0).abs() < 1e-9);
+    let i = c.inertia.unwrap(); // roll, pitch, yaw from NGP's [x, y, z] diagonal
+    assert!((i[0] - 250.0).abs() < 1e-9 && (i[1] - 1000.0).abs() < 1e-9 && (i[2] - 2000.0).abs() < 1e-9);
+    assert_eq!(c.cg, Some([1.3, 0.0, 0.32]));
+    assert_eq!((c.aero.frontal_area, c.aero.drag_coefficient, c.tyre_radius), (Some(2.0), Some(0.4), Some(0.3)));
+    let d = c.aero.downforce.unwrap();
+    assert_eq!((d.front, d.rear), (1000.0, 1500.0));
+    assert_eq!((c.steering.road_wheel_lock_rad, c.steering.rack_travel_per_turn), (Some(0.6), Some(0.05)));
+    let t = c.engine.torque.as_ref().unwrap();
+    assert_eq!((t.points.len(), t.peak()), (16, Some((400.0, 2500.0))));
+    assert_eq!((c.engine.idle_rpm, c.engine.rev_limit_rpm, c.engine.inertia), (Some(1000.0), Some(7000.0), Some(0.1)));
+    assert!((c.driveline.efficiency.unwrap() - 0.88).abs() < 1e-12);
+    assert_eq!(c.driveline.gearbox_inertia, Some([0.02, 0.01]));
+    assert_eq!(c.brakes.pad_friction, Some(0.6));
+    assert_eq!(c.brakes.max_pressure[0].base, Some(6.0e6));
+    assert_eq!(c.axles[0].anti_roll_bar.base, Some(20000.0));
+    assert_eq!((c.corners[0].spring_rate.base, c.corners[0].bump_damping.base), (Some(50000.0), Some(6000.0)));
+    assert!((c.corners[2].unsprung_mass.unwrap() - 40.0).abs() < 1e-9);
+    // Derived views.
+    assert_eq!(c.wheelbase, Some(2.5));
+    assert_eq!(c.driveline.layout, Some(rbr_car_spec::Layout::Rwd));
+    assert_eq!(c.driveline.gear_ratios, vec![3.0, 1.5]);
+    assert_eq!(c.driveline.reverse_ratio, Some(3.2));
+    assert!((c.driveline.final_drive.unwrap() - 25.0 / 24.0 * 50.0 / 12.0).abs() < 1e-12);
+    // Back: the same readings, and the free text file untouched.
+    let back = export(c).unwrap();
+    assert_eq!(back[5].bytes, b"free text");
+    let again = import("t", &back).unwrap().car;
+    assert_eq!(again, done.car);
+}
+
+#[test]
+fn an_edit_of_the_core_reaches_exactly_its_keys() {
+    let mut car = import("t", &pack("1.0", "0.12")).unwrap().car;
+    car.mass = Some(1250.0);
+    car.cg = Some([1.0, 0.1, 0.3]);
+    let back = String::from_utf8(export(&car).unwrap()[0].bytes.clone()).unwrap();
+    assert!(back.contains("InverseMass 0.0008 "), "{back}");
+    assert!(back.contains("vecCenterOfGravity 0.1 -1 0.3"), "{back}");
+    assert!(back.contains("; a comment 7") && back.contains("Unknown_NGP 5"));
+}
+
+#[test]
+fn a_surface_that_differs_is_a_layered_override() {
+    let done = import("t", &pack("1.0", "0.15")).unwrap();
+    let r = &done.car.brakes.wheels[0].effective_radius;
+    assert_eq!((r.base, r.on("gravel"), r.on("tarmac")), (Some(0.12), Some(0.15), Some(0.12)));
+    let back = export(&done.car).unwrap();
+    assert!(String::from_utf8_lossy(&back[2].bytes).contains("BrakeRadiusEff_LF_NGP 0.15"));
+}
+
+#[test]
+fn a_torque_table_that_cannot_come_back_stays_in_the_namespace() {
+    let done = import("t", &pack("0.9", "0.12")).unwrap();
+    assert!(done.car.engine.torque.is_none());
+    assert!(done.report.unclaimed.iter().any(|(id, _)| id == "engine.torque"));
+    let back = export(&done.car).unwrap();
+    assert!(String::from_utf8_lossy(&back[0].bytes).contains("Tq_05_NGP 0.9"));
+}

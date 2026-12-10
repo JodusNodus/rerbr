@@ -24,7 +24,7 @@ pub use ctors::{
 };
 pub use def::WheelDef;
 pub use fields::{
-    AXLE, BLEND_OPS, BLOCK_BLEND, BLOCK_CLAMP_A, BLOCK_CLAMP_B, BLOCK_DIFF, BLOCK_INPUT, BLOCK_PHASE, BLOCK_TAG_1,
+    ARM, AXLE, BLEND_OPS, BLOCK_BLEND, BLOCK_CLAMP_A, BLOCK_CLAMP_B, BLOCK_DIFF, BLOCK_INPUT, BLOCK_PHASE, BLOCK_TAG_1,
     BLOCK_TAG_2, BLOCK_TOTAL, BLOCK_WEIGHT, CAR, CARCASS_EDGE_MINUS, CARCASS_EDGE_MINUS_COPY, CARCASS_EDGE_PLUS,
     CARCASS_EDGE_PLUS_COPY, CAR_FLAGS, CAR_FLAG_XFORM, CAR_FORCE, CAR_SCRATCH, CAR_SCRATCH_WORD, CBASE_NAME, DAMAGE,
     DAMAGE_CHANGED, DAMAGE_FACTOR, DAMAGE_HUB, DAMAGE_SECTORS_A, DAMAGE_SECTORS_B, DAMAGE_STEERING,
@@ -55,18 +55,20 @@ pub use probe::{
     PROBE_V3,
 };
 pub use refresh_pose::{
-    refresh, RefreshCalls, CAR_GLOBAL, DEBUG_GLOBAL, DEBUG_ROWS, DEF_DRIVE_AXLE_JOINT, DEF_DRIVE_AXLE_MOUNT_OFFSET,
-    DEF_IS_STEERED, DEF_JOINT_AXIS, DEF_JOINT_MOUNT, DEF_STEERING_AXIS, DEF_STEERING_MOUNT, DEF_STEERING_ROD_LENGTH,
-    DEF_STEERING_SIGN, DEF_STRUT_DIM_X, DEF_STRUT_DIM_Z, DEF_STRUT_HUB_POINT, DEF_STRUT_ROD_MOUNT, DEF_WISHBONE_HEADER,
-    DEF_WISHBONE_LENGTH, DEF_WISHBONE_SIGN, DRIVE_AXLE_DIR, NEG_KNUCKLE_Z, ROD_MOUNT, STEERING_ROD,
-    STEERING_ROD_LENGTH, STEERING_ROD_TWEAK, TIP, WISHBONE_COPY,
+    hub_path, refresh, RefreshCalls, CAR_GLOBAL, DEBUG_GLOBAL, DEBUG_ROWS, DEF_DRIVE_AXLE_JOINT,
+    DEF_DRIVE_AXLE_MOUNT_OFFSET, DEF_IS_STEERED, DEF_JOINT_AXIS, DEF_JOINT_MOUNT, DEF_STEERING_AXIS,
+    DEF_STEERING_MOUNT, DEF_STEERING_ROD_LENGTH, DEF_STEERING_SIGN, DEF_STRUT_DIM_X, DEF_STRUT_DIM_Z,
+    DEF_STRUT_HUB_POINT, DEF_STRUT_ROD_MOUNT, DEF_WISHBONE_HEADER, DEF_WISHBONE_LENGTH, DEF_WISHBONE_SIGN,
+    DRIVE_AXLE_DIR, NEG_KNUCKLE_Z, ROD_MOUNT, STEERING_ROD, STEERING_ROD_LENGTH, STEERING_ROD_TWEAK, TIP,
+    WISHBONE_COPY,
 };
-pub use step::{wheel_step, GroundProbeOut, SteerTorque, StepCalls};
+pub use step::{wheel_step, ForcePath, GroundProbeOut, SteerTorque, StepCalls};
 pub use store::WheelStore;
 pub use tag_blend::update;
 pub use telemetry::{wheel_strut, WheelStrut};
 pub use typed::{slot, CarWheels, Slot, Wheel, WheelView};
 pub use wheel_calls::{
-    apply_hub_torque, car_frames, carcass_edges, clear_and_forward, deform_top_mount, edge_force, edge_forces,
-    forward_to_car_and_clear, pick_contact, spin_cross, steering_walk, update_ray_block, update_strut, wobble_axle,
+    apply_hub_torque, car_frames, carcass_edges, carcass_edges_typed, clear_and_forward, deform_top_mount, edge_force,
+    edge_forces, edge_forces_typed, forward_to_car_and_clear, pick_contact, spin_cross, spin_cross_typed,
+    steering_walk, update_ray_block, update_strut, wobble_axle,
 };

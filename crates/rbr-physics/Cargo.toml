@@ -18,11 +18,12 @@ exe-reads = []
 frame-reads = []
 
 [dependencies]
+rbr-engine = { path = "../rbr-engine" }
 rbr-formats = { path = "../rbr-formats" }
+rbr-gameplay = { path = "../rbr-gameplay" }
+rbr-math = { path = "../rbr-math" }
+rbr-recording = { path = "../rbr-recording" }
 memmap2 = "0.9"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_System_Memory"] }
-
-[dev-dependencies]
-rbr-recording = { path = "../rbr-recording" }

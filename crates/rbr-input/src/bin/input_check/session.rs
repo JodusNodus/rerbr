@@ -210,6 +210,9 @@ fn pass_through() -> Grid {
 
 /// The error of an attempt with no profile to bind: nothing to compare.
 pub const NO_ACM: &str = "no .acm (FIL1) in the session";
+/// The error of an attempt whose `.acm` has no record naming the devices the game polled: the bindings the game used
+/// are not known (telem-wheel1's harness wheel appeared twice and its profile names the instance that never moved).
+pub const NO_RECORD: &str = "no .acm record names the session's devices";
 
 /// Replays one attempt's session. `process` carries the devices from the previous attempt of the same game.
 pub fn replay(recs: &[Rec], process: &mut Option<Process>) -> Result<Report, String> {
@@ -233,6 +236,10 @@ pub fn replay(recs: &[Rec], process: &mut Option<Process>) -> Result<Report, Str
         let chosen = &fitting.records[k];
         map.records.iter().position(|r| r == chosen).unwrap_or(k)
     });
+    if record.is_none() {
+        *process = Some(Process { thread, poll });
+        return Err(NO_RECORD.into());
+    }
     let index = |d: Option<bindings::Device>| ids.iter().position(|&(_, id)| id == d);
     let slots: Vec<_> = ours.slots().into_iter().filter_map(|(s, d, o)| Some((s, index(d)?, o))).collect();
     poll.bind(&slots);

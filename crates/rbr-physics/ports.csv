@@ -102,7 +102,6 @@ addr,module,rust_item
 0x4e4d10,math/quat.rs,math::quat::to_quat
 0x4e5610,car_body/layout/construct.rs,car_body::layout::construct::construct_state_pair
 0x4e58e0,car_body/forward.rs,car_body::forward::forward_to_drive
-0x4e58f0,entities/slots.rs,entities::slots::clear_car_bodies
 0x4e5ee0,car_body/layout/car_calls.rs,car_body::layout::car_calls::car_soften
 0x4e5f20,car_body/wheel.rs,car_body::wheel::attach_wheel
 0x4e6000,car_body/layout/car_calls.rs,car_body::layout::car_calls::edge_probe
@@ -425,7 +424,6 @@ addr,module,rust_item
 0x519eb0,entities/layout/entity_slots.rs,entities::layout::entity_slots::zero_hook
 0x519f80,entities/exclusion.rs,entities::exclusion::exclusion_test
 0x51a000,entities/exclusion.rs,entities::exclusion::alloc_exclusion_at
-0x51a060,entities/exclusion.rs,entities::exclusion::remove_exclusion_at
 0x51a120,entities/layout/functor.rs,entities::layout::functor::call_stored
 0x51a130,entities/layout/functor.rs,entities::layout::functor::call_stored
 0x51a1f0,entities/tree.rs,entities::tree::walk_pre_order

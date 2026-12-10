@@ -1,9 +1,11 @@
 # Tyre model research (ours, experimental)
 
-Whether a more current tyre model can improve on NGP's, tarmac first. The candidate, brush-v1, runs in the game behind a
-hidden profile, `--physics experimental-brush` (the experimental profile's engine, aero and drivetrain loss with the
-brush, `Profile::EXPERIMENTAL_BRUSH`; `crates/rbr-tyre`, [In game](#in-game)). It is in development and not released:
-`--physics experimental` and the launcher run NGP's tyre (user 2026-11-07). NGP's tyre stays the bit-exact default.
+Whether a more current tyre model can improve on NGP's, tarmac first. The candidate, brush-v1, runs in the game in
+`--physics experimental` (the engine, aero and drivetrain loss with the brush, `Profile::EXPERIMENTAL`; `crates/rbr-tyre`,
+[In game](#in-game)), which the launcher's one Experimental switch runs (user 2026-12-09, `experimental@0.2.0`; before
+it was the hidden `--physics experimental-brush`, now an alias of `experimental`, and `experimental` was the engine
+alone, now `experimental-engine`). The older sections below say `experimental-brush` for the same profile. NGP's tyre
+stays the bit-exact default.
 Tools: `rbr-standalone --tyre-probe FILE` (read-only frame dumps on `--autopilot` runs) and `crates/rbr-tyre-lab`
 (`sweep`, `materials`; README). Probe dumps, images and CSVs stay in `/tmp/tyre-lab`, never in git.
 

@@ -2,6 +2,7 @@
 //! collision events and the passenger that the step reads and writes. `Mem` implements it in `layout/mem_store.rs`,
 //! which knows where each value lives.
 
+use crate::entities::layout::EntityId;
 use crate::physics_core::math::{BodyMotion, Vec4};
 use crate::store::Raw;
 
@@ -77,21 +78,23 @@ pub trait CoreStore: Raw {
     fn host_pull_vectors(&self, host: u32) -> (Vec4, Vec4);
     fn store_host_pull_vectors(&mut self, host: u32, rate: Vec4, offset: Vec4);
 
-    // The mounted body.
+    // The mounted body, as an id.
+    /// The body's address, for the calls that still take one (the solid fallbacks).
+    fn mounted_address(&self, body: EntityId) -> u32;
     /// The state word of a body's enable flag.
-    fn mounted_enable(&self, body: u32) -> u32;
-    fn mounted_car(&self, body: u32) -> u32;
+    fn mounted_enable(&self, body: EntityId) -> u32;
+    fn mounted_car(&self, body: EntityId) -> u32;
     /// The body's NTweak base, its pose and the copy of its pose.
-    fn mounted_base(&self, body: u32) -> u32;
-    fn mounted_pose_at(&self, body: u32) -> u32;
-    fn mounted_pose_copy_at(&self, body: u32) -> u32;
+    fn mounted_base(&self, body: EntityId) -> u32;
+    fn mounted_pose_at(&self, body: EntityId) -> u32;
+    fn mounted_pose_copy_at(&self, body: EntityId) -> u32;
     /// The car's block the pose composes on (0 stays 0), and the car's pose.
     fn car_block(&self, car: u32) -> u32;
     fn car_pose(&self, car: u32) -> u32;
-    fn mounted_owner(&self, body: u32) -> u32;
-    fn set_mounted_dirty(&mut self, body: u32, value: u32);
+    fn mounted_owner(&self, body: EntityId) -> u32;
+    fn set_mounted_dirty(&mut self, body: EntityId, value: u32);
     /// Copies the body's pose source to its target, as four words.
-    fn copy_pose_source(&mut self, body: u32);
+    fn copy_pose_source(&mut self, body: EntityId);
 
     // Signals: a multi-slot signal and its connections.
     /// The address of the slot count (zero when there is none).
@@ -110,14 +113,14 @@ pub trait CoreStore: Raw {
     fn body_state_signal(&self) -> u32;
 
     // The mounted body's motion.
-    fn mounted_position(&self, body: u32) -> Vec4;
-    fn set_mounted_position(&mut self, body: u32, value: Vec4);
-    fn mounted_linear(&self, body: u32) -> Vec4;
-    fn set_mounted_linear(&mut self, body: u32, value: Vec4);
+    fn mounted_position(&self, body: EntityId) -> Vec4;
+    fn set_mounted_position(&mut self, body: EntityId, value: Vec4);
+    fn mounted_linear(&self, body: EntityId) -> Vec4;
+    fn set_mounted_linear(&mut self, body: EntityId, value: Vec4);
     /// The velocity of the mount point, which the pull leaves, and its address.
-    fn mount_velocity(&self, body: u32) -> Vec4;
-    fn set_mount_velocity(&mut self, body: u32, value: Vec4);
-    fn mount_velocity_at(&self, body: u32) -> u32;
+    fn mount_velocity(&self, body: EntityId) -> Vec4;
+    fn set_mount_velocity(&mut self, body: EntityId, value: Vec4);
+    fn mount_velocity_at(&self, body: EntityId) -> u32;
     /// The pose of the mount on the car.
     fn mount_point(&self, car: u32) -> Vec4;
     fn mount_point_at(&self, car: u32) -> u32;
@@ -125,12 +128,12 @@ pub trait CoreStore: Raw {
     fn gravity_key(&self) -> u32;
     /// Copies the gravity vector of the `vecGravity` key at `key` to `to`, as four words.
     fn copy_key_gravity(&mut self, key: u32, to: u32);
-    fn mounted_key(&self, body: u32) -> u32;
-    fn mounted_event_sent(&self, body: u32) -> u32;
-    fn set_mounted_event_sent(&mut self, body: u32, value: u32);
+    fn mounted_key(&self, body: EntityId) -> u32;
+    fn mounted_event_sent(&self, body: EntityId) -> u32;
+    fn set_mounted_event_sent(&mut self, body: EntityId, value: u32);
     /// Copies the body's rotation or position vector, four words, to `to`.
-    fn copy_mounted_rotation(&mut self, body: u32, to: u32);
-    fn copy_mounted_position(&mut self, body: u32, to: u32);
+    fn copy_mounted_rotation(&mut self, body: EntityId, to: u32);
+    fn copy_mounted_position(&mut self, body: EntityId, to: u32);
     /// The motion terms of the body the point velocity reads.
     fn body_motion(&self, body: u32) -> BodyMotion;
 

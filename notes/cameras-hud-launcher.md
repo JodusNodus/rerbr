@@ -97,7 +97,7 @@ Model and rules in `rbr_render::hud::model`, sprites in `hud::pace`, layout in `
     0.85, with the tread worn under it (the mean of its eight sectors' wear, percent). From TYR1
     (`rbr_recording::tyre`), which `rbr-standalone` reads from the tyre frames after the step. Corolla, gravel,
     track-54_E: 56 °C at the start line, 0.3 % worn by the launch and still 24 s in. Not tried under
-    `experimental-brush`.
+    `experimental`.
   - `trace`: the pedals and the steering over the last 10 s, at the bottom left (the car's status moves over it), from
     the drive's frames, so a recorded drive and a replay have it too.
   - A g-force part was dropped the day it was added (user decision 2026-11-12: not useful); `g` in a kept `hud_show`
@@ -153,11 +153,19 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   experimental`), passed after `--live` as `--physics experimental` to quick races, championship stages and lessons,
   with the car's `--car-group` and `--car-year` where the catalog has them (an RSF car both, an added
   car its group); NGP's adds nothing. A replay's header keeps it (the stepping command). `rerbr --physics NAME`
-  (`scripts/launcher.sh` passes it) drives `ngp`, `experimental` or `experimental-brush` (the brush tyre, not offered
-  on the page) for the session over the saved choice, never saved; the Settings page says so under the choice.
-  ReRBR experimental physics keeps no stage records, personal bests or championship results (user decision):
-  `rbr-standalone` makes `--saves` dry (`Args::keeps_records`) and championship stages refuse to start (trials still
-  run); `.rrp` replays work. Its times and best ghost are kept apart under its version: the quick race's Best ghost is
+  (`scripts/launcher.sh` passes it) drives `ngp`, `experimental`, `experimental-engine`, `ngp-brush`, `experimental-path`, `ngp-path` or their `-full` variants (all but the first two not offered
+  on the page; `[launcher] physics = experimental-path` in `launcher-settings.ini` takes them too) for the session over the saved choice, never saved; the Settings page says so under the choice. The page
+  has one Physics switch for ReRBR experimental physics, the engine and the brush tyre together (user 2026-12-09;
+  `experimental-brush` in a settings file or `--physics` reads as `experimental`). It keeps no championship results
+  (championship stages refuse to start, trials still run) and no school verdicts (`PhysicsProfile::keeps_championship`);
+  `.rrp` replays work. A second switch, "Suspension force path (experimental)" (`[launcher] force_path = on`, default off,
+  `PhysicsProfile::with_force_path`), is independent of it: with it on, NGP 7's becomes `ngp-path` and the experimental
+  `experimental-path` (the rate-preserving force path, [physics.md](physics.md) "Force path"); a dev profile in `physics =` or
+  `--physics` stays as named, the `-full` variants are reachable only that way. Records, ghosts and the championship and
+  school rules follow the profile's, so as the experimental's (kept apart per version, championships and school off). Its stage records, personal bests and circuit laps are kept per version in their own folder of
+  `SavedGames` (`SavedGames/physics/<profile>@<version>/`, `rbr_standalone::saves`; the player's input filter is still
+  read from the profile file in `SavedGames`; the Circuit and Stages pages read the folder of the physics a drive
+  steps, `Form::physics_saves`), a replay's finish only compares. Its times and best ghost are kept apart under its version: the quick race's Best ghost is
   one file per physics id, car class and road, `<player folder>/ghosts/<physics id>/<class>/<road>/Best_<map>.ghc`
   (`ghosts::best_ghost`), passed as `--best-ghost` for every physics. The old `GhostCars/Best_<map>.ghc` is no longer
   written; it lists as "Best (before classes)".
@@ -285,7 +293,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   1280×720, 1366×768 and 1920×1080 outside it (checked), then look at the pictures: the check does not see neighbours
   overlapping.
 - Rally, Circuit, School (redesign, `drive_page.rs`, `circuit_page.rs`, `school_page.rs`): page header, a pinned footer
-  (`Form::launch_footer`: summary, blocker with its fix, experimental note with Change to Settings, Stop while driving,
+  (`Form::launch_footer`: summary, blocker with its fix, Stop while driving,
   Start with the Enter hint), and columns that scroll on their own (`split_columns`, whole points wide, `column`).
   The car and stage cards' pictures share the car's 16:9 shape (`preview::picture_height`; a stage's picture is
   cropped at its sides), so the cards line up (user, 2026-11-18). The

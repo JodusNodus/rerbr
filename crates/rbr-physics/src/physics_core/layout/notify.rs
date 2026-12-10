@@ -1,6 +1,7 @@
 //! `CPhysics::E46_Notify67d0` (0x5267d0), the placement receiver, and the entity calls it files objects with.
 
 use super::detect_calls::GridBuildHost;
+use super::entity_lists::EntityListStore;
 use super::globals::{entity_list, physics, state_of};
 use super::lists::{push_item, unlink_item, vtable_target};
 use super::setup::WallHost;
@@ -8,6 +9,7 @@ use super::{detect_calls as detect, setup};
 use crate::mem::Mem;
 use crate::physics_core::signal;
 use crate::rigid_body::host::HostUnavailable;
+use crate::rigid_body::layout::SolidWords;
 
 /// How `CState::RegWall` (0x5263d0) files an object: the answers of its slots 0x8c, 0x80 and 0x88.
 pub type Filing = (bool, bool, bool);
@@ -74,13 +76,19 @@ pub fn entity_name(mem: &Mem, this: u32) -> u32 {
 
 /// `CEntity::E43Vf90` (0x519a60) and `CEntity::E43Vf94` (0x519a80) on the entity at `this` (slots 0x90 and 0x94, which
 /// `CSolid`'s overrides call directly): with no parent, `E43HostRel::WallRel` (0x5276a0) files it again with its own filing.
-pub fn refile_entity(mem: &mut Mem, host: &mut impl FilingHost, this: u32) -> Result<(), HostUnavailable> {
-    if mem.u32(this + ENTITY_PARENT) != 0 {
+/// The list words go through the store (held in a step, the image in the boot and per call).
+pub fn refile_entity(
+    store: &mut (impl SolidWords + EntityListStore),
+    host: &mut impl FilingHost,
+    this: u32,
+) -> Result<(), HostUnavailable> {
+    // The parent (+0x44) through the held word.
+    if store.word(this + ENTITY_PARENT) != 0 {
         return Ok(());
     }
-    let filing = host.filing(mem, this)?;
-    let physics = physics(mem);
-    setup::relink_wall(mem, &mut Filer(filing), physics, this);
+    let filing = host.filing(store.mem(), this)?;
+    let physics = physics(store.mem());
+    setup::relink_wall(store, &mut Filer(filing), physics, this);
     Ok(())
 }
 
@@ -90,26 +98,30 @@ pub trait RefileHost: FilingHost {
     fn parent_refile(&mut self, target: u32, parent: u32) -> Result<u32, HostUnavailable>;
 }
 
-pub fn refile_through_parent(mem: &mut Mem, host: &mut impl RefileHost, this: u32) -> Result<u32, HostUnavailable> {
-    let parent = mem.u32(this + ENTITY_PARENT);
+pub fn refile_through_parent(
+    store: &mut (impl SolidWords + EntityListStore),
+    host: &mut impl RefileHost,
+    this: u32,
+) -> Result<u32, HostUnavailable> {
+    let parent = store.word(this + ENTITY_PARENT);
     if parent == 0 {
-        refile_entity(mem, host, this)?;
+        refile_entity(store, host, this)?;
         return Ok(0);
     }
-    let target = vtable_target(mem, parent, 0x158);
+    let target = vtable_target(store.mem(), parent, 0x158);
     host.parent_refile(target, parent)
 }
 
 /// `E43HostRel::WallRel`'s calls (0x5276a0): the unlink, and the filing again with the entity's own slots.
 pub struct Filer(pub Filing);
 
-impl WallHost for Filer {
-    fn unlink(&mut self, mem: &mut Mem, link: u32) {
-        unlink_item(mem, link);
+impl<S: EntityListStore> WallHost<S> for Filer {
+    fn unlink(&mut self, store: &mut S, link: u32) {
+        unlink_item(store, link);
     }
-    fn register(&mut self, mem: &mut Mem, state: u32, wall: u32) {
+    fn register(&mut self, store: &mut S, state: u32, wall: u32) {
         let (end_step, takes_part, is_wall) = self.0;
-        push_item(mem, entity_list(state, end_step, takes_part, is_wall), wall);
+        push_item(store, entity_list(state, end_step, takes_part, is_wall), wall);
     }
 }
 

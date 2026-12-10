@@ -92,6 +92,11 @@ pub struct Args {
     /// `--trace-wheels` (with `--trace-speed`): each line adds the front wheels' tyre columns, as `--replay-trace`'s
     /// (research tooling, read-only).
     pub trace_wheels: bool,
+    /// `--trace-hubs`: the trace adds each wheel's hub point, axle and strut travel in the car's frame.
+    pub trace_hubs: bool,
+    /// `--trace-body` (with `--trace-speed`): each line adds the body's roll and pitch (rad) and the four struts' travel
+    /// (m) (research tooling, read-only).
+    pub trace_body: bool,
     /// `--tyre-probe FILE` (with `--autopilot` or `--replay-trace`): read-only dumps of each wheel's tyre frame
     /// (research tooling).
     pub tyre_probe: Option<PathBuf>,
@@ -149,6 +154,9 @@ pub struct Args {
     /// A pack car under `--ngp-physics`, instead of a retail `--car` ([`car_pack::Flags`]). The launcher resolves
     /// every pack car to these; `--rsf-car` stays as the developer entry for an RSF install.
     pub pack_car: car_pack::Flags,
+    /// `--car-spec FILE`: a v2 car spec (`notes/car-model.md`) in place of `--car-pack`; the init's files are built
+    /// from it in memory (`car_spec`), nothing is written.
+    pub car_spec: Option<PathBuf>,
     /// `--ffb-sensitivity G,T,S`: NGP's force-feedback sensitivity percentages (`boot::Race::ffb_sensitivity`).
     pub ffb_sensitivity: Option<[i32; 3]>,
     /// `--ffb-tyres MM` (with `--live`, a trial): the wheel's force from the front tyres with a mechanical trail of
@@ -184,6 +192,10 @@ pub struct Args {
     /// `--wall-clock FILE` (with `--recorded-payload`): the recording's wall clock per step for NGP's starter.
     pub wall_clock: Option<PathBuf>,
     pub trace_out: Option<PathBuf>,
+    /// `--trace-ext-out FILE` (headless): write only the `.ext` sidecar, skipping the large FRM1 trace.
+    pub trace_ext_out: Option<PathBuf>,
+    /// `--stop-on-diff` (headless): stop at the first step whose unmasked car/wheel words differ from the recording.
+    pub stop_on_diff: bool,
     /// `--telemetry-out FILE` (with `--recording`, research tooling): our UDP telemetry packet after each driving
     /// step, as `harness/telemetry_udp.py` captures the original's (`live/telemetry.rs`).
     pub telemetry_out: Option<PathBuf>,
@@ -193,9 +205,10 @@ pub struct Args {
     /// `--ffb-settings ENABLED,STRENGTH,INVERSE,DEAD_ZONE,THRESHOLD` (with `--trace-out`): the player's settings the
     /// trace's magnitude takes (`rbr_gameplay::ffb::Settings`; default on, 1, normal, no dead zone).
     pub ffb_settings: rbr_gameplay::ffb::Settings,
-    /// `--physics ngp|experimental|experimental-brush|ngp-brush`: the physics profile (`profile`); `ngp`, the
-    /// default, steps NGP 7's as it is, `experimental` ReRBR experimental physics (built on NGP 7),
-    /// `experimental-brush` it with the brush tyre (in development), `ngp-brush` NGP 7's with the brush tyre.
+    /// `--physics ngp|experimental|experimental-engine|ngp-brush|experimental-path|ngp-path|experimental-path-full|ngp-path-full`: the physics profile (`profile`); `ngp`, the
+    /// default, steps NGP 7's as it is, `experimental` ReRBR experimental physics (built on NGP 7: its engine and its
+    /// brush tyre), `experimental-engine` it without the tyre, `ngp-brush` NGP 7's with the brush tyre alone
+    /// (`experimental-brush`, the engine and the tyre before they were one profile, is `experimental`).
     pub physics: Profile,
     /// `--car-group NAME` and `--car-year N`: the car's group and year for the engine model (`rbr_engine::Car`), over
     /// the RSF install's.
@@ -207,10 +220,10 @@ pub struct Args {
 
 impl Args {
     /// Whether the run writes its records (`--saves`: the stage record, the personal best, a lesson's verdict): not a
-    /// replay (`--replay`), and not with ReRBR experimental physics (a user decision); the records are still
-    /// compared.
+    /// replay (`--replay`), whose finish is only compared. ReRBR experimental physics writes its own, apart from NGP's
+    /// (`saves.rs`).
     pub fn keeps_records(&self) -> bool {
-        self.replay.is_none() && self.physics.is_ngp()
+        self.replay.is_none()
     }
 }
 
@@ -242,8 +255,8 @@ fn on_off(flag: &str, value: &str) -> Result<bool, String> {
 pub const USAGE: &str = "usage: rbr-standalone --recording X --stage NAME --boot [--steps N] [--data DIR] [--events-out FILE] [--recorded-payload [--extra-payloads FILE] [--wall-clock FILE]] [--trace-out FILE [--ffb-settings E,S,I,DZ,T]] [--telemetry-out FILE (our UDP telemetry packet after each driving step, for harness/telemetry_udp.py)] [--steer-breakdown FILE (what the steering torque is made of, a CSV row per step)] [WEATHER]
        rbr-standalone --live --stage NAME --boot [WEATHER] [--car N] [--data DIR] [--callout-distance F] [--marker-threshold F]
        WEATHER: [--weather 0|1|2] [--tyre N] [--wear new|normal|worn] [--wetness dry|damp|wet] [--surface gravel|tarmac|snow] [--btb MAP] [--season-row N] [--rand-seed N] [--setup FILE]
-       NGP (required with --boot): --ngp-physics FILE [--rsf-car ID|PACK | --car-pack DIR --car-model PATH [--car-bank PATH] [--car-key KEY]] [--ffb-sensitivity G,T,S] [--head-gasket-durability N]
-       --physics ngp|experimental|experimental-brush|ngp-brush: NGP 7's physics (the default), ReRBR experimental physics built on NGP 7 (its engine model in place of NGP's torque formula, its aero and its four-wheel-drive drivetrain loss), it with the brush tyre in development (in place of NGP's sliding model), or NGP 7's with the brush tyre, on live, replayed, autopilot and headless runs (no effect without NGP) [--car-group NAME] [--car-year N] (the car's, over the RSF install's) [--tyre-tuning KEY=VALUE,... (experimental-brush: slide-grip 0.70-0.95, tarmac, gravel, snow, ice 0.70-1.30, stiffness 0.70-1.30, response 0.5-2.0)] [--aero ngp|wings|downforce|yaw or sums joined by + (with an experimental profile, whose own is wings+downforce; ngp: the car file's downforce and drag; wings: the drag of the downforce devices on top of the file's; downforce: half the file's downforce; yaw: the front downforce and the drag with the car's sideslip)]; experimental writes no records (--saves compares only)
+       NGP (required with --boot): --ngp-physics FILE [--rsf-car ID|PACK [--car-spec FILE.json] | --car-pack DIR|--car-spec FILE.json --car-model PATH [--car-bank PATH] [--car-key KEY]] [--ffb-sensitivity G,T,S] [--head-gasket-durability N]
+       --physics ngp|experimental|experimental-engine|ngp-brush|experimental-path|ngp-path|experimental-path-full|ngp-path-full: NGP 7's physics (the default), ReRBR experimental physics built on NGP 7 (its engine model in place of NGP's torque formula, its aero and its four-wheel-drive drivetrain loss, and its brush tyre in place of NGP's sliding model), it without the tyre, or NGP 7's with the brush tyre alone, or either of NGP 7's and the experimental with the hub's own force path (experimental-path, ngp-path, and their -full variants), on live, replayed, autopilot and headless runs (no effect without NGP) [--car-group NAME] [--car-year N] (the car's, over the RSF install's) [--tyre-tuning KEY=VALUE,... (experimental: slide-grip 0.70-0.95, tarmac, gravel, snow, ice 0.70-1.30, stiffness 0.70-1.30, response 0.5-2.0)] [--aero ngp|wings|downforce|yaw or sums joined by + (with an experimental profile, whose own is wings+downforce; ngp: the car file's downforce and drag; wings: the drag of the downforce devices on top of the file's; downforce: half the file's downforce; yaw: the front downforce and the drag with the car's sideslip)]; experimental keeps its own records per version, apart from NGP's (--saves; a replay only compares)
        OPTIONS (with --boot): [--damage off|safe|reduced|realistic] [--auto-gears on|off] [--gear-guard on|off] [--neutral-lock on|off] [--clutch-help on|off] [--championship rookie|professional|champion [--championship-damage off|safe|reduced|realistic] [--championship-false-starts N]]
        a circuit session (with --boot, a stage whose drive line is closed): --laps N|open
        a rally school lesson (with --boot): --school 0-16 (its map's stage unless --stage names it; the lesson's tyre; car 5 with the lesson's setup, or --car/--rsf-car/--car-pack with its own)
@@ -284,11 +297,19 @@ fn parse(
             println!("rbr-standalone {}", env!("CARGO_PKG_VERSION"));
             std::process::exit(0);
         }
-        if flag == "--live" || flag == "--boot" || flag == "--flat-out" || flag == "--trace-wheels" {
+        if flag == "--live"
+            || flag == "--boot"
+            || flag == "--flat-out"
+            || flag == "--trace-wheels"
+            || flag == "--trace-hubs"
+            || flag == "--trace-body"
+        {
             args.live |= flag == "--live";
             args.boot |= flag == "--boot";
             args.flat_out |= flag == "--flat-out";
             args.trace_wheels |= flag == "--trace-wheels";
+            args.trace_hubs |= flag == "--trace-hubs";
+            args.trace_body |= flag == "--trace-body";
             continue;
         }
         if flag == "--ffb-levers" {
@@ -301,6 +322,10 @@ fn parse(
         }
         if flag == "--recorded-payload" {
             args.recorded_payload = true;
+            continue;
+        }
+        if flag == "--stop-on-diff" {
+            args.stop_on_diff = true;
             continue;
         }
         let value = it.next().ok_or(format!("{flag}: no value"))?;
@@ -396,6 +421,12 @@ fn parse(
             "--setup" => args.setup = Some(PathBuf::from(value)),
             "--ngp-physics" => args.ngp_physics = Some(PathBuf::from(value)),
             "--rsf-car" => args.rsf_car = Some(value),
+            "--car-spec" => {
+                if args.pack_car.pack.is_some() {
+                    return Err("give one of --car-spec and --car-pack".into());
+                }
+                args.car_spec = Some(PathBuf::from(value));
+            }
             "--car-group" => args.car_group = Some(value),
             "--car-year" => args.car_year = Some(parsed("--car-year", &value)?),
             "--physics" => {
@@ -433,15 +464,15 @@ fn parse(
             "--profile" => args.profile = Some(value.to_owned()),
             "--events-out" => args.events_out = Some(PathBuf::from(value)),
             "--trace-out" => args.trace_out = Some(PathBuf::from(value)),
+            "--trace-ext-out" => args.trace_ext_out = Some(PathBuf::from(value)),
             "--telemetry-out" => args.telemetry_out = Some(PathBuf::from(value)),
             "--steer-breakdown" => args.steer_breakdown = Some(PathBuf::from(value)),
             "--aero" => {
-                aero = Some(
-                    *rbr_step::car_body::AERO_NAMES
-                        .iter()
-                        .find(|n| **n == value)
-                        .ok_or(format!("--aero {value}: one of {}", rbr_step::car_body::AERO_NAMES.join(", ")))?,
-                )
+                aero =
+                    Some(*rbr_physics::step::car_body::AERO_NAMES.iter().find(|n| **n == value).ok_or(format!(
+                        "--aero {value}: one of {}",
+                        rbr_physics::step::car_body::AERO_NAMES.join(", ")
+                    ))?)
             }
             "--tyre-tuning" => {
                 tyre_tuning = rbr_tyre::Tuning::parse(&value).map_err(|e| format!("--tyre-tuning: {e}"))?
@@ -523,7 +554,23 @@ fn parse(
     if args.pack_car.pack.is_some() && args.car.is_some() {
         return Err("--car-pack replaces --car".into());
     }
-    args.pack_car.check(args.rsf_car.is_some())?;
+    if args.car_spec.is_some() && args.pack_car.pack.is_some() {
+        return Err("give one of --car-spec and --car-pack".into());
+    }
+    if args.car_spec.is_some() && args.car.is_some() {
+        return Err("--car-spec replaces --car".into());
+    }
+    // A spec is a car source of its own: `--car-spec` takes `--car-model` (its model), never `--rsf-car` or
+    // `--car-pack` (`pack_car`'s checks are for a pack car, which a spec car is not).
+    if args.rsf_car.is_some() && args.car_spec.is_some() {
+        return Err("--rsf-car takes no --car-spec (give the spec with --car-model instead)".into());
+    }
+    if args.car_spec.is_some() && args.pack_car.model.is_none() {
+        return Err("--car-spec needs --car-model".into());
+    }
+    if args.car_spec.is_none() {
+        args.pack_car.check(args.rsf_car.is_some())?;
+    }
     if args.autopilot.is_some() && args.live {
         return Err("--autopilot takes no --live".into());
     }
@@ -572,10 +619,13 @@ fn parse(
     if args.events_out.is_some() && (args.live || args.recording.is_none() || args.autopilot.is_some()) {
         return Err("--events-out needs --recording, and no --live or --autopilot".into());
     }
-    if (args.recorded_payload || args.trace_out.is_some())
+    if (args.recorded_payload || args.trace_out.is_some() || args.trace_ext_out.is_some() || args.stop_on_diff)
         && (args.live || args.recording.is_none() || args.autopilot.is_some())
     {
         return Err("--recorded-payload and --trace-out need --recording, and no --live or --autopilot".into());
+    }
+    if args.trace_out.is_some() && args.trace_ext_out.is_some() {
+        return Err("--trace-out and --trace-ext-out cannot both be given".into());
     }
     if args.telemetry_out.is_some() && (args.live || args.recording.is_none() || args.autopilot.is_some()) {
         return Err("--telemetry-out needs --recording, and no --live or --autopilot".into());
@@ -583,21 +633,19 @@ fn parse(
     if args.steer_breakdown.is_some() && (args.live || (args.recording.is_none() && args.autopilot.is_none())) {
         return Err("--steer-breakdown needs --recording or --autopilot, and no --live".into());
     }
-    if ffb_settings.is_some() && args.trace_out.is_none() {
+    if ffb_settings.is_some() && args.trace_out.is_none() && args.trace_ext_out.is_none() {
         return Err("--ffb-settings needs --trace-out".into());
     }
     if (args.extra_payloads.is_some() || args.wall_clock.is_some()) && !args.recorded_payload {
         return Err("--extra-payloads and --wall-clock need --recorded-payload".into());
     }
     if !tyre_tuning.is_default() && args.physics.tyre != "brush" {
-        return Err("--tyre-tuning needs --physics experimental-brush (it tunes the brush tyre)".into());
+        return Err("--tyre-tuning needs --physics experimental (it tunes the brush tyre)".into());
     }
     args.physics.tyre_tuning = tyre_tuning;
     if let Some(aero) = aero {
         if aero != "ngp" && args.physics.is_ngp() {
-            return Err(
-                "--aero needs --physics experimental or experimental-brush (NGP 7's physics stays NGP's)".into()
-            );
+            return Err("--aero needs --physics experimental (NGP 7's physics stays NGP's)".into());
         }
         args.physics.aero = aero;
     }
@@ -644,8 +692,8 @@ fn parse(
     if (args.flat_out || args.trace_speed.is_some() || args.tyre_image.is_some()) && args.autopilot.is_none() {
         return Err("--flat-out, --trace-speed and --tyre-image need --autopilot".into());
     }
-    if args.trace_wheels && args.trace_speed.is_none() {
-        return Err("--trace-wheels needs --trace-speed".into());
+    if (args.trace_wheels || args.trace_hubs || args.trace_body) && args.trace_speed.is_none() {
+        return Err("--trace-wheels, --trace-hubs and --trace-body need --trace-speed".into());
     }
     if args.tyre_probe.is_some() && args.autopilot.is_none() && args.replay_trace.is_none() {
         return Err("--tyre-probe needs --autopilot or --replay-trace".into());
@@ -854,15 +902,15 @@ mod tests {
             (format!("{LIVE} --physics experimental"), |a| assert_eq!(a.physics, Profile::EXPERIMENTAL)),
             (format!("{BOOT} --physics ngp"), |a| assert_eq!(a.physics, Profile::NGP)),
             (format!("{REC} --physics experimental"), |a| assert_eq!(a.physics, Profile::EXPERIMENTAL)),
-            (format!("{LIVE} --tyre-tuning slide-grip=0.8,ice=1.2 --physics experimental-brush"), |a| {
+            (format!("{LIVE} --tyre-tuning slide-grip=0.8,ice=1.2 --physics experimental"), |a| {
                 let t = rbr_tyre::Tuning { slide_grip: Some(0.8), ice: 1.2, ..rbr_tyre::Tuning::MODEL };
-                assert_eq!(a.physics, Profile { tyre_tuning: t, ..Profile::EXPERIMENTAL_BRUSH })
+                assert_eq!(a.physics, Profile { tyre_tuning: t, ..Profile::EXPERIMENTAL })
             }),
             (format!("{LIVE} --physics experimental --aero yaw"), |a| {
                 assert_eq!(a.physics, Profile { aero: "yaw", ..Profile::EXPERIMENTAL })
             }),
-            (format!("{LIVE} --physics experimental-brush --aero wings+yaw"), |a| {
-                assert_eq!(a.physics, Profile { aero: "wings+yaw", ..Profile::EXPERIMENTAL_BRUSH })
+            (format!("{LIVE} --physics experimental --aero wings+yaw"), |a| {
+                assert_eq!(a.physics, Profile { aero: "wings+yaw", ..Profile::EXPERIMENTAL })
             }),
             (format!("{LIVE} --physics experimental --aero wings+downforce"), |a| {
                 assert_eq!(a.physics, Profile { aero: "wings+downforce", ..Profile::EXPERIMENTAL })
@@ -870,7 +918,7 @@ mod tests {
             (format!("{LIVE} --aero ngp"), |a| assert_eq!(a.physics, Profile::NGP)),
             (LIVE.into(), |a| assert!(a.keeps_records())),
             (format!("{LIVE} --physics ngp"), |a| assert!(a.keeps_records())),
-            (format!("{LIVE} --physics experimental"), |a| assert!(!a.keeps_records())),
+            (format!("{LIVE} --physics experimental"), |a| assert!(a.keeps_records())),
             (format!("{LIVE} --replay F"), |a| assert!(!a.keeps_records())),
             (format!("{LIVE} --car-group Rally_2 --car-year 2019"), |a| {
                 assert_eq!((a.car_group.as_deref(), a.car_year), (Some("Rally_2"), Some(2019)))
@@ -1028,6 +1076,16 @@ mod tests {
                     assert_eq!(a.ffb_settings.strength, 0.5);
                 },
             ),
+            (
+                format!("{REC} --recorded-payload --trace-ext-out T.ext --stop-on-diff --ffb-settings 1,0.5,0,0.1,0.2"),
+                |a| {
+                    assert!(a.recorded_payload);
+                    assert!(a.stop_on_diff);
+                    assert_eq!(a.trace_ext_out, Some(PathBuf::from("T.ext")));
+                    assert!(a.trace_out.is_none());
+                    assert_eq!(a.ffb_settings.strength, 0.5);
+                },
+            ),
             (format!("{BOOT_REC} --events-out E"), |a| assert_eq!(a.events_out, Some(PathBuf::from("E")))),
             (format!("{LIVE} --frames F"), |a| assert_eq!(a.frames.as_deref(), Some("F"))),
             (format!("{LIVE} --telemetry-udp 127.0.0.1:6776"), |a| {
@@ -1095,23 +1153,20 @@ mod tests {
             (format!("{LIVE} --ffb-tyres 25 --ffb-surface 4"), "--ffb-surface 4: a weight, 0 to 3"),
             (
                 format!("{LIVE} --physics fast"),
-                "--physics fast: one of ngp, experimental, experimental-brush, ngp-brush",
+                "--physics fast: one of ngp, experimental, experimental-engine, ngp-brush, experimental-path, ngp-path, experimental-path-full, ngp-path-full",
             ),
             (
-                format!("{LIVE} --physics experimental --tyre-tuning tarmac=1.1"),
-                "--tyre-tuning needs --physics experimental-brush (it tunes the brush tyre)",
+                format!("{LIVE} --physics experimental-engine --tyre-tuning tarmac=1.1"),
+                "--tyre-tuning needs --physics experimental (it tunes the brush tyre)",
             ),
-            (
-                format!("{LIVE} --aero yaw"),
-                "--aero needs --physics experimental or experimental-brush (NGP 7's physics stays NGP's)",
-            ),
+            (format!("{LIVE} --aero yaw"), "--aero needs --physics experimental (NGP 7's physics stays NGP's)"),
             (
                 format!("{LIVE} --physics experimental --aero wing"),
                 "--aero wing: one of ngp, yaw, wings, wings+yaw, downforce, downforce+yaw, wings+downforce, \
                  wings+downforce+yaw",
             ),
             (
-                format!("{LIVE} --physics experimental-brush --tyre-tuning tarmac=2"),
+                format!("{LIVE} --physics experimental --tyre-tuning tarmac=2"),
                 "--tyre-tuning: tyre tuning tarmac=2: from 0.7 to 1.3",
             ),
             (format!("{LIVE} --car-year new"), "--car-year new"),
@@ -1169,6 +1224,7 @@ mod tests {
                 format!("{LIVE} --steer-breakdown S.csv"),
                 "--steer-breakdown needs --recording or --autopilot, and no --live",
             ),
+            (format!("{REC} --trace-out T --trace-ext-out E"), "--trace-out and --trace-ext-out cannot both be given"),
             (format!("{REC} --recorded-payload --ffb-settings 1,1,0,0,0"), "--ffb-settings needs --trace-out"),
             (format!("{REC} --extra-payloads EP"), "--extra-payloads and --wall-clock need --recorded-payload"),
             (format!("{REC} --pilot autopilot"), "--pilot needs --live"),
@@ -1351,6 +1407,24 @@ mod tests {
         match run_str(&format!("{BOOT} --car-model /R/Cars/evo/evo.sgc"), None) {
             Err(e) => assert_eq!(e, "--car-model, --car-bank and --car-key need --car-pack"),
             Ok(_) => panic!("a model without --car-pack parses"),
+        }
+        // `--car-spec --car-model`: a spec car, with no pack in the pack-car flags.
+        let args = run_str(&format!("{BOOT} --car-spec /tmp/car.json --car-model /R/Cars/evo/evo.sgc"), None).unwrap();
+        assert_eq!(args.car_spec, Some(PathBuf::from("/tmp/car.json")));
+        assert_eq!(args.pack_car.pack, None);
+        assert_eq!(args.pack_car.model, Some(PathBuf::from("/R/Cars/evo/evo.sgc")));
+        for (argv, want) in [
+            (format!("{BOOT} --car-spec /tmp/car.json"), "--car-spec needs --car-model"),
+            (
+                format!("{BOOT} --car-spec /tmp/car.json --car-pack P --car-model /R/Cars/evo/evo.sgc"),
+                "give one of --car-spec and --car-pack",
+            ),
+            (
+                format!("{BOOT} --rsf-car X --car-spec /tmp/car.json"),
+                "--rsf-car takes no --car-spec (give the spec with --car-model instead)",
+            ),
+        ] {
+            assert_eq!(run_str(&argv, None).err().as_deref(), Some(want), "{argv}");
         }
     }
 

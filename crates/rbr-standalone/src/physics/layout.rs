@@ -2,10 +2,10 @@
 
 use rbr_gameplay::control::CarControl;
 use rbr_gameplay::stage::State;
+use rbr_physics::step::read;
+use rbr_physics::step::runner::Playback;
 use rbr_recording::sound::TyreMax;
 use rbr_recording::{read_f32, CONTROL_BYTES};
-use rbr_step::read;
-use rbr_step::runner::{self, Playback};
 
 use super::CarState;
 
@@ -55,6 +55,14 @@ pub(super) fn accumulate_tyre_terms(playback: &Playback, tyre_max: &mut TyreMax)
 /// The car's wheels' tyres, for a tyre model ([`read::tyre_wheels`]).
 pub(super) fn tyre_wheels(playback: &Playback) -> Vec<rbr_tyre::Wheel> {
     read::tyre_wheels(&playback.runner)
+        .into_iter()
+        .map(|w| rbr_tyre::Wheel {
+            class_friction: w.class_friction,
+            class_wet_slope: w.class_wet_slope,
+            design_wetness: w.design_wetness,
+            ..rbr_tyre::Wheel::new(w.scratch, &w.setup)
+        })
+        .collect()
 }
 
 /// `CDriveLine::Sample` on the physics' drive line at `distance`: its xyz
@@ -72,7 +80,7 @@ pub(super) fn drive_gear(playback: &Playback) -> u32 {
 /// NGP's engine torque curve knots for the car ([`read::torque_knots`]): the
 /// first knot and those with a positive value, `None` unless the init
 /// converted the knots' rpm to rad/s.
-pub fn torque_knots(runner: &rbr_step::runner::Runner) -> Option<Vec<(f32, f32)>> {
+pub fn torque_knots(runner: &rbr_physics::step::runner::Runner) -> Option<Vec<(f32, f32)>> {
     read::torque_knots(runner)
 }
 
@@ -87,8 +95,8 @@ pub(super) fn engine_params(playback: &Playback, car: rbr_engine::Car) -> rbr_en
 #[cfg(test)]
 pub(super) fn ratio_ring_newest(playback: &Playback) -> f32 {
     use rbr_physics::engine_driveline::layout::{ratio_ring_at, RatioRing};
+    use rbr_physics::step::runner::CAR_PTR;
     use rbr_physics::store::Value;
-    use rbr_step::runner::CAR_PTR;
     let mem = playback.runner.image();
     let ring = RatioRing::load(mem, ratio_ring_at(mem.u32(mem.u32(CAR_PTR) + 0x4b0 + 8)));
     ring.values[ring.index as usize]
@@ -96,7 +104,7 @@ pub(super) fn ratio_ring_newest(playback: &Playback) -> f32 {
 
 /// The state goes where the control emit reads its slot (S2).
 pub(super) fn set_app_state(playback: &Playback, state: State) {
-    runner::set_app_state(&mut playback.runner.image_mut(), state.value());
+    playback.runner.set_app_state(state.value());
 }
 
 /// The 0x20-byte CSigCarControl payload, preserving word 6 when no gear is selected.
@@ -110,7 +118,7 @@ pub fn payload(control: &CarControl, word6: u32) -> [u8; CONTROL_BYTES] {
 
 /// The load budget: NGP's when the image holds its runtime, else 1.02's
 /// ([`read::load_substeps`]): takes the runner, not the image.
-pub fn load_substeps(runner: &rbr_step::runner::Runner) -> u32 {
+pub fn load_substeps(runner: &rbr_physics::step::runner::Runner) -> u32 {
     read::load_substeps(runner)
 }
 
@@ -119,7 +127,7 @@ mod tests {
     use super::*;
     use rbr_gameplay::stage::LOAD_SUBSTEPS;
     use rbr_physics::mem::Mem;
-    use rbr_step::runner::Runner;
+    use rbr_physics::step::runner::Runner;
 
     #[test]
     fn boot_uses_the_ngp_load_budget_without_executable_code() {

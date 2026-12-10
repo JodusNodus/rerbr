@@ -45,6 +45,7 @@ tests.
 | `RBR_NGP_DLL` | NGP 7.4.778's `Plugins/NGP.dll`, in place of the install's | the NGP package; the reader checks its SHA-256 |
 | `RBR_NGP` | a folder with `7.4.778/physics.rbz` and NGP car `.lsp` files under `cars-rsf/` | the NGP package and the car packs |
 | `RBR_RSF` | the game folder (the first source) in use when set (an unsaved developer override pairing the game data with sample community packs) | your own install |
+| `RBR_CAR_PACKS` | folders holding NGP pack folders and zips (`:`-separated), for `rbr-ngp-car`'s tests and `scripts/ngp-car-spec-drive-check.sh`; unset skips them | your own packs |
 | `RBR_SAVES` | the `SavedGames` files 1.02 wrote: `pf<name>.rbr`, `.acm`, `pfresult.rst` | play 1.02 once (a new profile, no records) and copy the folder |
 
 **From your disc.** `DISC` is the retail disc's `.iso` or folder, `PATCH` the official 1.02 patch (`RBR_v102.zip` or
@@ -125,8 +126,9 @@ physics lives: [physics-map.md](physics-map.md).
 | [`rbr-image`](../crates/rbr-image) | image decoding (JPEG, PNG, BMP, every DDS layout) and DXT1/DXT5/BC7 encoding with mips, for the renderer and the converters | [formats.md](../notes/formats.md) |
 | [`rbr-btb-writer`](../crates/rbr-btb-writer) | the BTB stage writing the converters share: textures, meshes, road, pacenotes, collision checks, preparation | [btb.md](../notes/btb.md) |
 | [`rbr-standalone`](../crates/rbr-standalone) | the physics process: `--live` steps the car for the viewer, `--boot` checks a recording | [physics.md](../notes/physics.md) |
-| [`rbr-engine`](../crates/rbr-engine) | engine models in place of NGP's torque formula: the first part of ReRBR experimental physics (built on NGP 7), opt-in (`--physics experimental`) | [engine-model.md](../notes/engine-model.md) |
-| [`rbr-tyre`](../crates/rbr-tyre) | tyre models in place of NGP's sliding model of the contact patch: in development, not released (`--physics experimental-brush` only) | [tyre-model.md](../notes/tyre-model.md) |
+| [`rbr-engine`](../crates/rbr-engine) | engine models in place of NGP's torque formula: the first part of ReRBR experimental physics (built on NGP 7), opt-in (`--physics experimental`, with the tyre; `experimental-engine` without) | [engine-model.md](../notes/engine-model.md) |
+| [`rbr-tyre`](../crates/rbr-tyre) | tyre models in place of NGP's sliding model of the contact patch, in ReRBR experimental physics (`--physics experimental`) | [tyre-model.md](../notes/tyre-model.md) |
+| [`rbr-math`](../crates/rbr-math) | shared vector, quaternion, matrix and x87-compatible math primitives used by physics, gameplay and rendering | [physics.md](../notes/physics.md) |
 | [`rbr-physics`](../crates/rbr-physics) | NGP 7.4.778's physics; `ports.csv` lists the ported functions | [physics.md](../notes/physics.md), [ngp.md](../notes/ngp.md) |
 | [`rbr-step`](../crates/rbr-step) | the game's physics step (the runner) on the ports and the typed state | [verification.md](../notes/verification.md) |
 | [`rbr-recording`](../crates/rbr-recording) | readers for the recordings, live records and replays | [verification.md](../notes/verification.md) |
@@ -149,8 +151,9 @@ physics lives: [physics-map.md](physics-map.md).
   or copies a payload at an existing host sink, without writing to it.
 - One module or crate per system. Shared files (`renderer.rs`, `viewer.rs`, both `live.rs`, `lib.rs`, `Cargo.toml`,
   the README tables) get small hooks only.
-- Each ReRBR physics profile (`experimental`, `experimental-brush`, `ngp-brush`) has a version in
-  `crates/rbr-recording/src/physics.rs`; times and ghosts are kept per `profile@version`. A change that moves the car
+- Each ReRBR physics profile (`experimental`, `experimental-engine`, `ngp-brush`, `experimental-path`, `ngp-path`, and their `-full` variants) has a version in
+  `crates/rbr-recording/src/physics.rs`; times, ghosts and the stage records and personal bests (a folder of
+  `SavedGames` each, `SaveDir::physics`) are kept per `profile@version`. A change that moves the car
   differently under a profile raises its version. `each_rerbr_profile_s_version_is_pinned_to_its_drive` (x86_64 only)
   hashes a fixed drive of each profile and fails until the version is raised and the new hash pinned.
 - File readers go in `rbr-formats`, one module per format, with a test over every retail file they cover.
@@ -168,8 +171,9 @@ scripts/rust-check.sh
 ```
 
 It runs `cargo fmt --check`, clippy with `-D warnings` and the tests for the crates the change touches and the crates
-that depend on them, then prints PASS or FAIL. `RUST_CHECK_ALL=1` checks every crate. It uses half the CPUs
-(`RUST_CHECK_JOBS` sets the cargo jobs) and runs the test binaries side by side.
+that depend on them, then prints PASS or FAIL. `--direct` checks only the directly touched crates for fast inner-loop
+iteration; `RUST_CHECK_ALL=1` checks every crate. It uses half the CPUs (`RUST_CHECK_JOBS` sets the cargo jobs) and
+runs the test binaries side by side.
 
 CI (`.github/workflows/ci.yml`) runs fmt, clippy and the tests on macOS, Ubuntu and Windows, and on macOS (arm64) the
 published recordings as well. The retail files are not published, so CI skips the tests that need them; run those
@@ -182,8 +186,8 @@ Some changes need more:
 | renderer, HUD, cameras, launcher | before and after captures (`viewer --screenshot`, `rerbr --screenshot DIR`); for the renderer the [reference shots](#reference-shots) |
 | sound | a short audio render |
 | a file format | a test that parses every retail file it covers |
-| physics, `rbr-standalone` or `rbr-step` | `scripts/gate.sh` prints PASS: it builds the release binaries and runs `harness/rsf_compare.py $RBR_RECORDINGS/rsf/drive2 --attempt 5 --sections physics` (physics PASS 84084/84084 and exit status 0), the poison build, the drive with every aid on and the tarmac and gravel drives of `notes/verification.md` (`RBR_NGP_PHYSICS` and `RBR_RSF` set); `--perf BASE_BIN` adds the step's cost against another build |
-| a refactor of the physics, `rbr-step` or the readers (no behaviour change) | `scripts/same-build.sh [BASE_REV]` prints PASS: the image after every step on the five full drives and what presentation reads (pictures, telemetry, steer breakdown, events) on two, against the base build (default `main`) |
+| physics, `rbr-standalone` or `rbr-step` | `scripts/gate.sh` prints PASS: it builds with the `gate` profile (`--perf` uses `--release`) and runs `harness/rsf_compare.py --fast --stop-on-diff` on drive2 attempt 5 (physics PASS 84084/84084 and exit status 0), the poison build, the drive with every aid on and the tarmac and gravel drives of `notes/verification.md` (`RBR_NGP_PHYSICS` and `RBR_RSF` set); `--quick` runs standalone + poison on a short slice (`GATE_QUICK_STEPS`, default 3000) for inner-loop iteration; `--perf BASE_BIN` adds the step's cost against another build |
+| a refactor of the physics, `rbr-step` or the readers (no behaviour change) | `scripts/same-build.sh [BASE_REV]` prints PASS: the image after every step on the five full drives and what presentation reads (pictures, telemetry, steer breakdown, events) on two, against the base build (default `main`, cached per commit) |
 
 ## Physics changes
 
@@ -278,12 +282,13 @@ artifacts only.
 - Linux: `ReRBR-<version>-<arch>.AppImage` (needs the ALSA and udev headers, and libxkbcommon-x11, which it bundles
   with libxkbcommon and libxcb-xkb, their licences beside them: winit needs it on X11 and a bare system has none.
   `scripts/packaging/AppRun` takes the bundled three only where the system has no libxkbcommon-x11, since an old
-  libxkbcommon gives up a newer system's Compose file). Build it on an old distribution to keep the glibc floor low,
+  libxkbcommon gives up a newer system's Compose file; `zsync` embeds `gh-releases-zsync` update info and writes
+  `.AppImage.zsync` beside it for AppImage managers). Build it on an old distribution to keep the glibc floor low,
   for example:
 
   ```sh
   docker run --rm -v "$PWD":/src -w /src -e CARGO_TARGET_DIR=/target rust:1-bookworm bash -c \
-    'apt-get update && apt-get install -y cmake libasound2-dev libudev-dev libxkbcommon-x11-0 && scripts/package.sh'
+    'apt-get update && apt-get install -y cmake libasound2-dev libudev-dev libxkbcommon-x11-0 zsync && scripts/package.sh'
   ```
 - Windows: `ReRBR-<version>-windows-x86_64.zip`. Run the script in Git Bash with the MSVC toolchain and cmake. The C
   runtime is linked in, so players need no Visual C++ redistributable. Microsoft's DXC (`dxcompiler.dll`, pinned

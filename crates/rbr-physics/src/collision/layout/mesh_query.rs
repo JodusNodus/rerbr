@@ -32,6 +32,16 @@ pub fn system_frame(sp: u32) -> SystemFrame {
     SystemFrame { origin: base + 0x14, direction: base + 0x8, hit: base + 0x20, sample_sp: base - 0x18 }
 }
 
+/// The collision system's vtable, at +0.
+const COLLISION_SYSTEM_VTABLE: u32 = 0x0073_99f8;
+
+/// Panics unless `system` is the collision system: a slot that only it ever receives becomes a direct call with
+/// this check, not a kind match.
+pub fn expect_collision_system(mem: &Mem, system: u32) {
+    let vtable = mem.u32(system);
+    assert!(vtable == COLLISION_SYSTEM_VTABLE, "collision system slot on vtable {vtable:#x} at {system:#x}");
+}
+
 /// `E38SegmentSweep`'s scratch: the widened box's low and high corners, and the four cell list heads the query
 /// writes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

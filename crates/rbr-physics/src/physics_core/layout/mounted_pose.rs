@@ -20,50 +20,68 @@ pub trait PoseHost<S = Mem> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::CoreView;
     use super::*;
+    use crate::entities::layout::Entities;
+    use crate::entities::layout::EntityId;
 
     /// A host whose calls write nothing (the caller's code does that).
     struct Silent;
 
-    impl PoseHost for Silent {
-        fn set_dirty(&mut self, _: &mut Mem, _: u32) {}
+    impl PoseHost<CoreView<'_>> for Silent {
+        fn set_dirty(&mut self, _: &mut CoreView, _: u32) {}
 
-        fn body_compose(&mut self, _: &mut Mem, _: u32, _: u32, _: u32) {}
+        fn body_compose(&mut self, _: &mut CoreView, _: u32, _: u32, _: u32) {}
 
-        fn copy_from(&mut self, _: &mut Mem, _: u32, _: u32) {}
+        fn copy_from(&mut self, _: &mut CoreView, _: u32, _: u32) {}
     }
 
     const DIRTY_AT: u32 = 0x1dc;
     const SOURCE_AT: u32 = 0x100;
     const TARGET_AT: u32 = 0x2a0;
     const BODY: u32 = 0x1000;
+    const CAR: u32 = 0x2000;
     const STATE: u32 = 0x3000;
 
-    /// A body (0x590 bytes) whose state pointer (+0x580) points at a state word holding `state`.
-    fn body(state: u32) -> Mem {
+    /// A mounted body on a car: the state word, the car's slot and the entity table with the body's id. The table
+    /// holds every relation the port reads (the owner and parent are none, the car is the body's car).
+    fn mounted(state: u32) -> (Mem, Entities, EntityId) {
         let mut mem = Mem::new();
+        mem.map(crate::physics_core::layout::PHYSICS_GLOBAL, &[0; 4]);
+        mem.set_u32(crate::physics_core::layout::PHYSICS_GLOBAL, 0x4000);
+        mem.map(0x4000, &[0; 0x24]);
+        mem.set_u32(0x4000 + 0x20, STATE);
+        mem.map(STATE, &[0; 0x490]);
         mem.map(BODY, &[0; 0x590]);
-        mem.map(STATE, &[0; 4]);
+        mem.map(CAR, &[0; 0x1d60]);
+        mem.set_u32(BODY, 0x0073_e62c);
+        mem.set_u32(CAR, 0x0073_8b44);
         mem.set_u32(BODY + 0x580, STATE);
         mem.set_u32(STATE, state);
-        mem
+        mem.set_u32(CAR + 0x490, BODY);
+        let entities = Entities::lift(&mem, CAR, &[]);
+        let body = entities.id(BODY).expect("the mounted body is in the entity table");
+        (mem, entities, body)
     }
 
     #[test]
     fn dirty_flag_is_set_for_any_enabled_state() {
         for (state, dirty) in [(0, 0), (1, 1), (2, 1)] {
-            let mut mem = body(state);
-            pose_update(&mut mem, &mut Silent, BODY);
+            let (mut mem, entities, body) = mounted(state);
+            pose_update(&mut CoreView::new(&mut mem, None).with_entities(Some(&entities)), &mut Silent, body);
+            entities.lower(&mut mem);
             assert_eq!(mem.u32(BODY + DIRTY_AT), dirty, "state {state}");
         }
     }
 
     #[test]
     fn copies_the_last_vector_bits() {
-        let mut mem = body(0);
-        mem.set_u32(BODY + SOURCE_AT, 0x3f80_0000);
-        mem.set_u32(BODY + SOURCE_AT + 12, 0x7fc0_0001);
-        pose_update(&mut mem, &mut Silent, BODY);
+        let (mut mem, entities, body) = mounted(0);
+        // The source is a held word: write it through the table, as the step does.
+        entities.write(BODY + SOURCE_AT, 0x3f80_0000);
+        entities.write(BODY + SOURCE_AT + 12, 0x7fc0_0001);
+        pose_update(&mut CoreView::new(&mut mem, None).with_entities(Some(&entities)), &mut Silent, body);
+        entities.lower(&mut mem);
         assert_eq!(mem.u32(BODY + TARGET_AT), 0x3f80_0000);
         assert_eq!(mem.u32(BODY + TARGET_AT + 12), 0x7fc0_0001);
     }
