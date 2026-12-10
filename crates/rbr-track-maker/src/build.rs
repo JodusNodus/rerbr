@@ -24,6 +24,7 @@ use crate::leaffall;
 use crate::lines;
 use crate::litter;
 use crate::look;
+use crate::network;
 use crate::osm;
 use crate::osmroads::SideRoad;
 use crate::poles;
@@ -94,10 +95,10 @@ const VERGE_PATCH: f64 = 2.5;
 /// The share of the road's width its texture is taken inside the rim at a mouth or a gutter: past the edge's soil where
 /// it lies wide (`roadwear::edge`: its reach and the wash, about 0.19). Every column outside it takes it, the asphalt's
 /// edge as well as the chamfer's foot: with the foot alone at 0.14 the soil stayed on the strip, a tan line 0.3 m wide
-/// between the road and a junction's asphalt (Theux route 3837 m).
+/// between the road and a junction's asphalt (Theux route 3837 m). Not past the ribbon's half-edge column (about 0.25):
+/// at 0.36, the soil's whole reach, those columns took one u too and drew the texture as bars along the road (Theux
+/// route 4790-4805 m).
 const FLUSH: f32 = 0.2;
-/// Metres outside a side road's edge that, on the stage road or a junction's paved ground, take its verge off.
-const SIDE_EDGE_OUT: f64 = 0.4;
 /// Metres either side of a side road its mouth's hand dirt reaches over a junction's paved ground.
 const PAD_MUD: f64 = 4.;
 /// Metres inside the stage road's paved edge it reaches, under the ribbon's fading edge.
@@ -905,63 +906,18 @@ const DAMP_VARIANT: usize = 400_000;
 const SHOULDER_VARIANT: usize = 500_000;
 /// The gutters' materials, one per light gain.
 const GUTTER_VARIANT: usize = 100_000;
-/// Where a track or drive leaves the stage road: the side (left of travel) and the arcs its mouth takes of the road's
-/// edge. No verge is painted and no verge grass stands across it: a green band lay between every drive and the asphalt
-/// (the user, 8 Dec 2026, Theux 4.87 km: "driveways don't all connect well").
-fn track_mouths(tracks: &[crate::tracks::Track], line: &Line, shift: &Line) -> Vec<(bool, f64, f64)> {
-    tracks
-        .iter()
-        .filter_map(|t| {
-            let (first, out) = (*t.points.first()?, t.points[t.points.len().min(8) - 1]);
-            let half = |s: f64| line.width_at(s) / 2. + shift.width_at(s).abs();
-            let off = |q: [f64; 2]| {
-                let s = rbr_btb_writer::road::project(line, [q[0], q[1], 0.]).0;
-                let p = line.sample(s).0;
-                (s, (q[0] - p[0]).hypot(q[1] - p[1]) - half(s))
-            };
-            let (s, (p, d)) = (off(first).0, line.sample(off(first).0));
-            // A run that starts at the edge and leaves it: a stretch of the road's own way beside it is no mouth.
-            let near = off(first).1 < 2. && off(out).1 > 2.5;
-            let left = d[0] * (out[1] - p[1]) - d[1] * (out[0] - p[0]) >= 0.;
-            // A shallow fork's mouth reaches along the road as far as the track's ribbon covers the ground between
-            // (`tracks::FORK_SLIVER`).
-            let (lo, hi) = t
-                .points
-                .iter()
-                .take(crate::tracks::FORK_RUN)
-                .map(|&q| off(q))
-                .filter(|o| o.1 < crate::tracks::FORK_SLIVER + t.width / 2.)
-                .fold((s, s), |(lo, hi), o| (lo.min(o.0), hi.max(o.0)));
-            near.then_some((left, lo - t.width / 2. - 0.5, hi + t.width / 2. + 0.5))
-        })
-        .collect()
-}
+/// Metres either way the chamfer's flush reaches past where the edge meets another surface (it fades in over the edge's
+/// own length, `pavement`).
+const FLUSH_PAD: f64 = 1.;
 
-/// Where one of the survey's paved drives (`yards::entrance_drives`) meets the road: the side and the arcs of its points
-/// within 2.5 m of the edge, past its half width, where they span at most 15 m of it. Its yard reached the asphalt in
-/// the class map, but the verge was painted over it as a band of grass (Theux route 4885 m).
-fn drive_mouths(yards: Option<&crate::yards::Yards>, line: &Line, shift: &Line) -> Vec<(bool, f64, f64)> {
-    let half = |s: f64| line.width_at(s) / 2. + shift.width_at(s).abs();
-    yards
-        .map_or(&[][..], |y| &y.drives)
-        .iter()
-        .filter_map(|(points, w)| {
-            let at: Vec<(f64, f64, bool)> = points
-                .iter()
-                .map(|q| {
-                    let s = rbr_btb_writer::road::project(line, [q[0], q[1], 0.]).0;
-                    let (p, d) = line.sample(s);
-                    let left = d[0] * (q[1] - p[1]) - d[1] * (q[0] - p[0]) >= 0.;
-                    (s, (q[0] - p[0]).hypot(q[1] - p[1]) - half(s), left)
-                })
-                .filter(|&(_, off, _)| off < w + 2.5)
-                .collect();
-            let left = at.first()?.2;
-            let (lo, hi) = at.iter().fold((f64::MAX, f64::MIN), |(lo, hi), a| (lo.min(a.0), hi.max(a.0)));
-            // (one running along the road over a longer stretch is a lay-by or a pavement, no mouth)
-            (hi - lo <= 15.).then_some((left, lo - w - 0.5, hi + w + 0.5))
-        })
-        .collect()
+/// The network's ways besides the roads (`network`): the tracks and the survey's drives, and the tracks' mouths'
+/// corners (`tracks::corners`) as outlines.
+fn minor_ways(input: &Input, road: &Line, shift: &Line) -> (Vec<Vec<verge::Station>>, Vec<Vec<[f64; 2]>>) {
+    let clear = |e: f64, n: f64| clearance(road, shift, e, n);
+    let tracks = input.tracks.iter().filter_map(|t| network::strip(&t.points, t.width));
+    let drives = input.yards.map_or(&[][..], |y| &y.drives).iter().filter_map(|(l, half)| network::strip(l, 2. * half));
+    let corners = input.tracks.iter().flat_map(|t| crate::tracks::corners(t, &clear));
+    (tracks.chain(drives).collect(), corners.map(|(c, arc)| [vec![c], arc].concat()).collect())
 }
 
 /// The unpaved tracks' materials: wheel ruts and gravel.
@@ -1910,7 +1866,31 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             let (lo, hi) = feet.fold((f64::MAX, f64::MIN), |(lo, hi), s| (lo.min(s), hi.max(s)));
             [lo - r.width / 2. - 2., hi + r.width / 2. + 2.]
         }));
-        let mut flush = [Vec::new(), Vec::new()];
+        // Flush where the edge meets another surface (`network`), as the inputs give the ways before they are drawn:
+        // along a junction's paved ground the chamfer stood as a kerb between the two asphalts (Theux route 4800 m).
+        let mut stations = verge::stations(&road_line, &shift_line);
+        let pads: Vec<sideroads::Paved> = input
+            .side_roads
+            .iter()
+            .filter(|r| !r.branch)
+            .filter_map(|r| sideroads::Paved::new(r.points[0], &r.points, input.borders, &road_line))
+            .filter(|g| g.on >= sideroads::ON_ROAD)
+            .collect();
+        let (minor, areas) = minor_ways(input, &road_line, &shift_line);
+        let side = input.side_roads.iter().filter_map(|r| network::strip(&r.points, r.width));
+        let early = network::Network::new(
+            std::iter::once(stations.clone()).chain(side).chain(minor).collect(),
+            pads.iter().collect(),
+            areas,
+        );
+        early.open(&mut stations, 0);
+        let mut flush = network::muted(&stations, FLUSH_PAD);
+        let metres = |side: &[[f64; 2]]| side.iter().map(|r| r[1] - r[0]).sum::<f64>();
+        control.say(&format!(
+            "network: the edge flush where it meets another surface over {:.0} m left, {:.0} m right",
+            metres(&flush[0]),
+            metres(&flush[1])
+        ));
         for run in input.gutters.map(|g| g.0).unwrap_or_default() {
             let arc = |route: f64| route - input.gutters.map_or(0., |g| g.1) + input.start - from;
             flush[usize::from(!run.left)].push([arc(run.from), arc(run.to)]);
@@ -2735,26 +2715,25 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     let verge_look = input.ground_class.is_some_and(|d| d.join("verge").is_dir());
     let detail_origin = origin.map(|o| (o / DETAIL_PERIOD).floor() * DETAIL_PERIOD);
     let along = detail::Along::new(&road_line).with_shift(&shift_line);
+    // Every way as one network of surfaces (`network`): the stage road, the side roads, the junctions' paved ground, the
+    // tracks with their mouths' corners and the survey's drives. Where an edge meets another surface it is no edge.
     // Every street the course shows is a road as the stage road is: the side roads' edges take the land classes' strip,
     // the verge's paint and the edge's soil (the user, 9 Dec 2026, Theux 1.85 km: "it's clear that we are modelling
-    // around our own track, but actually every street that we see on the course should be modelled properly"). Not
-    // over the stage road nor along a junction's paved ground, where asphalt meets asphalt.
+    // around our own track, but actually every street that we see on the course should be modelled properly").
+    let network = {
+        let side = stubs.by_road.iter().map(|r| verge::stations(&r.centre, &r.shift));
+        let pads = stubs.by_road.iter().filter_map(|r| r.ground.as_ref()).collect();
+        let (minor, areas) = minor_ways(input, &road_line, &shift_line);
+        let ways = std::iter::once(verge::stations(&road_line, &shift_line)).chain(side).chain(minor);
+        network::Network::new(ways.collect(), pads, areas)
+    };
     let side_stations: Vec<verge::Station> = stubs
         .by_road
         .iter()
-        .flat_map(|r| {
-            let mut stations = verge::stations(&r.centre, &r.shift);
-            let pads: Vec<&sideroads::Paved> = stubs.by_road.iter().filter_map(|r| r.ground.as_ref()).collect();
-            stations.retain(|st| along.clearance(st.centre[0], st.centre[1]).is_none_or(|c| c > 0.));
-            for st in &mut stations {
-                for (k, extent) in [(0, st.left), (1, -st.right)] {
-                    let p = [0, 1].map(|c| st.centre[c] + st.normal[c] * (extent + SIDE_EDGE_OUT * extent.signum()));
-                    let on_road = along.clearance(p[0], p[1]).is_some_and(|c| c < SIDE_EDGE_OUT);
-                    if on_road || pads.iter().any(|g| g.covers(p[0], p[1])) {
-                        st.paint[k] = false;
-                    }
-                }
-            }
+        .enumerate()
+        .flat_map(|(i, r)| {
+            let mut stations = network.own(verge::stations(&r.centre, &r.shift), i + 1);
+            network.open(&mut stations, i + 1);
             stations
         })
         .collect();
@@ -2770,10 +2749,11 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         !lanes.is_empty() && along.at(e, n).is_some_and(|s| lanes.iter().any(|l| (l.0..l.1).contains(&s)))
     };
     // The land classes (`--ground-class`): the paved strip's neighbourhood, the class map and the pool of photos.
-    let class_strip = input
-        .ground_class
-        .filter(|_| detail.is_some() && input.ground_image.is_some())
-        .map(|_| landclass::Strip::new(&all_stations(&verge::stations(&road_line, &shift_line))));
+    let class_strip = input.ground_class.filter(|_| detail.is_some() && input.ground_image.is_some()).map(|_| {
+        let mut stage = verge::stations(&road_line, &shift_line);
+        network.open(&mut stage, 0);
+        landclass::Strip::new(&all_stations(&stage))
+    });
     // Under a bridge the drawn ground is the valley, not the causeway the collision holds. The two grounds differ only
     // where the levelling (`profile::reach`) reads a ground the bridge raised: the rest is not looked up (it took
     // five minutes of the full stage's build).
@@ -2810,36 +2790,14 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     for run in input.gutters.map_or(&[][..], |g| g.0) {
         verge::mute(&mut verge_stations, run.left, gutter_arc(run.from), gutter_arc(run.to));
     }
-    // No verge across a side road's mouth: the dark band cut the junction's asphalt from the stage road's.
-    if !verge_stations.is_empty() {
-        for r in input.side_roads.iter().filter(|r| !r.branch) {
-            let arcs = r.points.iter().take(12).map(|p| rbr_btb_writer::road::project(&road_line, [p[0], p[1], 0.]).0);
-            let (lo, hi) = arcs.fold((f64::MAX, f64::MIN), |(lo, hi), s| (lo.min(s), hi.max(s)));
-            let (q, (p, t)) = (r.points[r.points.len().min(12) - 1], road_line.sample(hi));
-            let left = t[0] * (q[1] - p[1]) - t[1] * (q[0] - p[0]) >= 0.;
-            verge::mute(&mut verge_stations, left, lo - r.width / 2. - 2., hi + r.width / 2. + 2.);
-        }
-        // Nor where a junction's own paved ground lies against the edge: past the mouth's few metres the stage road's
-        // fringe and soil ran on between the two asphalts as a dark seam (Theux route 1860 m, round the hairpin).
-        for st in &mut verge_stations {
-            for (k, extent) in [(0, st.left), (1, -st.right)] {
-                // (0.2 m out as well: a junction's long flank tapers to a sliver along the edge, Theux route 3837 m)
-                let at = |out: f64| [0, 1].map(|c| st.centre[c] + st.normal[c] * (extent + out * extent.signum()));
-                let paved = |r: &sideroads::Road| {
-                    r.ground.as_ref().is_some_and(|g| [0.2, 0.6].iter().any(|&out| g.covers(at(out)[0], at(out)[1])))
-                };
-                if stubs.by_road.iter().any(paved) {
-                    st.paint[k] = false;
-                }
-            }
-        }
-        for (left, a, b) in track_mouths(input.tracks, &road_line, &shift_line) {
-            verge::mute(&mut verge_stations, left, a, b);
-        }
-        for (left, a, b) in drive_mouths(input.yards, &road_line, &shift_line) {
-            verge::mute(&mut verge_stations, left, a, b);
-        }
-    }
+    // No verge where the edge meets another surface: across a side road's, a track's or a drive's mouth, along a
+    // junction's paved ground (the dark band cut the junction's asphalt from the stage road's).
+    network.open(&mut verge_stations, 0);
+    let open = verge_stations.iter().map(|st| st.paint.iter().filter(|p| !**p).count()).sum::<usize>();
+    control.say(&format!(
+        "network: {open} of the stage road's {} edge stations meet another surface",
+        2 * verge_stations.len()
+    ));
     // Across a mouth or beside a gutter the asphalt meets asphalt or concrete: its edge takes the texture [`FLUSH`] of the
     // width inside the rim, with no soil and no fade (a brown seam lay between the stage road and every junction).
     let flush = |t: &Triangle| {
@@ -3660,21 +3618,10 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     let in_ground_grade = input.ground_grade;
     let in_ground_image = input.ground_image;
     let in_rock = input.rock;
-    // A yard that reaches the road (`landclass::Map::settle`) takes no verge: the grass band was painted over the drive
-    // between a house and the asphalt (Theux route 4901 m, Street View's concrete drive to the garage).
+    // A yard that reaches the road (`landclass::Map::settle`) takes no verge either.
     let mut yard_open = verge_stations.clone();
     if let Some(m) = classes.as_ref() {
-        for st in &mut yard_open {
-            for (k, extent) in [(0, st.left), (1, -st.right)] {
-                let yard = |out: f64| {
-                    let p = [0, 1].map(|c| st.centre[c] + st.normal[c] * (extent + out * extent.signum()));
-                    m.class(p[0], p[1]) == Some(landclass::Class::Yard)
-                };
-                if yard(0.8) && yard(1.6) {
-                    st.paint[k] = false;
-                }
-            }
-        }
+        network::open_yards(&mut yard_open, &|e, n| m.class(e, n) == Some(landclass::Class::Yard));
     }
     #[allow(clippy::type_complexity)]
     let painted_stations = all_stations(&yard_open);
@@ -4232,13 +4179,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         for run in input.gutters.map_or(&[][..], |g| g.0) {
             verge::mute(&mut grass_stations, run.left, gutter_arc(run.from), gutter_arc(run.to));
         }
-        for (left, a, b) in track_mouths(input.tracks, &road_line, &shift_line).into_iter().chain(drive_mouths(
-            input.yards,
-            &road_line,
-            &shift_line,
-        )) {
-            verge::mute(&mut grass_stations, left, a, b);
-        }
+        network.open(&mut grass_stations, 0);
         let bridge_lines: Vec<(Vec<[f64; 2]>, f64)> =
             input.bridges.iter().map(|b| (b.deck.points.iter().map(|p| [p[0], p[1]]).collect(), b.half)).collect();
         let cx = crate::grass::Context {

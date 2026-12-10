@@ -60,6 +60,7 @@ pub mod maths;
 pub mod meadow;
 pub mod memo;
 pub mod muddetail;
+pub mod network;
 pub mod ortho;
 pub mod osm;
 pub mod osmroads;

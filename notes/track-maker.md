@@ -505,10 +505,10 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   ground (Theux route 4900 m: Street View's block paving meets the asphalt, ours stopped at 2 m of lawn).
 - The survey's drives (`yards::entrance_drives`, with `--picc`): layer 20's property entrance lines (`EPR`, 363 along
   Theux) are a drive's or a door path's edges; two running alongside (within 30 degrees) 1.2 to 8 m apart make a drive
-  between them, a yard in the class map (no surface id: they are paved), and barrier ways open across it. Where one
-  meets the road (points within 2.5 m of the edge over at most 15 m of it, `build::drive_mouths`) no verge and no verge
-  grass; nor where the class map has yard 0.8 and 1.6 m out (`build`, before the verge's paint): a band of grass lay
-  between every drive and the asphalt (Theux route 4880 and 4901 m beside Street View). Did not work: dropping the
+  between them, a yard in the class map (no surface id: they are paved), and barrier ways open across it. They are
+  ways of the road network (`network`), so where one meets the road the edge is open; nor is the verge painted where the
+  class map has yard 0.8 and 1.6 m out (`network::open_yards`): a band of grass lay between every drive and the asphalt
+  (Theux route 4880 and 4901 m beside Street View). Did not work: dropping the
   shrubs on a drive (the hedge's stub drew as a cluster of flat cards, route 4880 m).
 - Housing ground under trees: on the lawn class (OSM's residential ground) the woods' litter and the grass's cut-out
   under crowns go by the crown cover alone (`litter::CoverGrid`, 0.3-0.6), at the roadside too: a village's gardens drew
@@ -1182,10 +1182,14 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
 - A section's hand-set dirt lies over a side road's mouth too: an apron of the nearest hand apron's kind and amount along
   the side road's first 11 m (`build`, after the stubs; the user, Theux 4.0 km: "the dirtyness should cover the whole
   joint part").
-- A track or drive beside the road with under 1.8 m of ground between (`tracks::SLIVER`; 3.5 m over its first 25 m,
-  `FORK_SLIVER`, and the verge's mute reaches as far along: the aerial photo's gravel triangle at route 1245 m, ours a
-  grass wedge 2-3 m wide, the user's note 44 still open 9 Dec) reaches the paved edge: a drive
-  forking off at a shallow angle ran on behind a sliver of grass (route 1239 m). With a road look a gravel track or drive
+- A track or drive beside the road with under 1.8 m of ground between (`tracks::SLIVER`) reaches the paved edge: a
+  drive forking off at a shallow angle ran on behind a sliver of grass (route 1239 m). A track starts a metre inside the
+  paved edge (`tracks::INSIDE`), at the point its way crosses that line: from the way's first point past it (a metre
+  apart, 0.5 m in) it started up to half a metre outside the edge, and with the road texture's fade a strip of the
+  photo's grass lay between the lane and the drive (route 1242 m, the user's note 44; joined in the piece's top view).
+  Each side of a track's mouth has a corner (`tracks::corners`): the ground between its edge and the road's out to an
+  arc of 3 m radius tangent to both (arms to 12 m at a shallow fork), drawn as the track's stone fading out over its
+  last 0.6 m (the aerial photo's gravel triangle at the fork, route 1246 m). With a road look a gravel track or drive
   is drawn with the unpaved lane's own material in open light (`look::Look::unpaved_key`, the road texture's length along
   it): the tracks' own strip of the same photo drew as a darker, coarser slab beside the stage's gravel lane. Without a
   look the strip is lit 0.75, 0.6 grey (were 0.5, 0.75).
@@ -1198,9 +1202,10 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   patches (0.72) drifting in over half the field, in place of all fine sward with a tenth of the field at 0.45 behind a hard
   edge (the user, 8 Dec 2026, Theux 1.12 km: "patches of placed grass, they should be more spread throughout fields"). The
   roadside's hand-set short stretches stay fine sward.
-- Drives meet the asphalt (`build::track_mouths`): no verge band and no verge grass across the mouth of a track or drive
-  that starts at the paved edge; a green band lay between every drive and the road (the user, 8 Dec 2026, Theux 4.87 km:
-  "driveways don't all connect well"). Only a run that leaves the road counts.
+- Drives meet the asphalt: the tracks, their corners and the survey's drives are ways of the road network (`network`),
+  so across their mouths the edge is open; a green band lay between every drive and the road (the user, 8 Dec 2026,
+  Theux 4.87 km: "driveways don't all connect well"; in the piece of 10 Dec the drives and yards reach the asphalt on
+  both sides, 448 of the 802 edge stations open).
 - The stage's own way is no track (`tracks::BESIDE`): a run that stays within 4 m of the paved edge is not drawn; where
   the way the stage follows lies off the paved strip it drew as slabs of gravel along the road (Theux route 1176 m and 1249 m).
 - Woods' herb layer wider (`meadow::WOOD_HERBS` 0.2 / 0.3, `HERB_REACH` 20 m; was crown cover 0.5, patches 0.42, 8 m): the
@@ -1239,7 +1244,10 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   off): every ribbon column outside 0.2 of the width takes that u. Only the chamfer's foot took it (0.14) while the
   asphalt's own edge column kept its u, so with a pavement the soil stayed on the strip: a tan line 0.3 m wide between
   the stage road and the junction's asphalt on both sides (Theux route 3837 m, the user's note 33 "weird joining of road
-  parts here"; gone in the piece's view beside Street View). The paved ground counts from 0.2 m outside the edge. A
+  parts here"; gone in the piece's view beside Street View). Not past the ribbon's half-edge column (about 0.25): at
+  0.36, the edge soil's whole reach, those columns took one u too and drew the texture as bars along the road (route
+  4790-4805 m). Open: where the wash lies thick it reaches past 0.2, a pale line along a junction's edge that reads as a
+  kerb from the seat (route 4800 m). The paved ground counts from 0.2 m outside the edge. A
   chamfer's foot takes 0.03 more than the edge (`FLUSH_FOOT`): on one u with it the chamfer drew a single texture column,
   a comb of bars along the edge (Theux route 4019 m, close view).
 - Junction grounds (`sideroads::Paved`) stand on one 0.5 m lattice, their texture lies by the ground's own coordinates
@@ -1255,9 +1263,18 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   apron is `PAD_MUD` (4 m) wider each side and draped on the side roads' drawn ground, without the part over the stage
   road's ribbon (`MUD_UNDER`): drawn on the road's own line it covered a strip of the joint only (note 36).
 - Side roads have verge stations of their own (`build`, from each stub's line, `verge::Edges`): the land-class strip, the
-  verge paint, the leaf fall, the meadow's block and the edge soil follow their edges too; a side not painted where 0.4 m
-  out is the stage road or a junction's ground (the user, 9 Dec: "every street that we see on the course should be
-  modelled properly"; a lane's edge met the grass in a hard line).
+  verge paint, the leaf fall, the meadow's block and the edge soil follow their edges too, opened by the network as the
+  stage road's (the user, 9 Dec: "every street that we see on the course should be modelled properly"; a lane's edge met
+  the grass in a hard line).
+- The road network (`network`): the stage road, the side roads, the junctions' paved ground (`sideroads::Paved`), the
+  tracks with their mouths' corners and the survey's drives are one set of surfaces. A road's edge is open (no verge
+  paint, no edge soil, no verge grass, no land-class band past it, `landclass::Strip`; the road texture flush,
+  `build::FLUSH`; the pavement's chamfer flush, `pavement`) where 0.2 or 0.6 m past it lies another surface
+  (`Network::open`); a way's stations under another surface are no edge (`Network::own`). It replaced five lists of
+  exceptions to the stage road's verge (side-road mouths, junction grounds, track mouths, drive mouths, side roads' own),
+  which each consumer had kept apart (the verge grass took none of the mouths' and the class strip none at all: a 0.6 m
+  meadow band stood between every drive and the road). The pavement's chamfer reads a network built from the inputs
+  before the stubs are drawn (`build`, the pavement), the rest the drawn one.
 - The woods' herb layer and its shade count no crowns over a lawn or a yard (`build`, `meadow::Cover::shade_roadside`):
   a garden's trees are no wood. Ferns stood on a lawn and the lawn's sward thinned out under its trees (Theux route
   4800 m, the user's note 41).

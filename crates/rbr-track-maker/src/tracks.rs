@@ -2,7 +2,7 @@
 //! surfaced paths as ribbons on the ground, so a track is seen where the ortho shows only canopy or a blur. Grade 3-5
 //! tracks (and dirt) are two worn wheel ruts with grass between; grade 1-2 and gravel are a pale stony strip. The
 //! collision keeps the loose surface id `yards` gives; nothing here collides.
-use crate::build::ribbon;
+use crate::build::{ribbon, RIBBON_LIFT};
 use crate::maths::smoothstep as smooth;
 use crate::osm::Highway;
 use rbr_btb_writer::geometry::{Grid, Triangle};
@@ -30,21 +30,18 @@ pub const REACH: f64 = 80.;
 const SHORTEST: f64 = 8.;
 /// A run that stays within this of the paved edge is not drawn, metres: where the way the stage follows lies off the
 /// paved strip it drew as slabs of gravel along the road's side (Theux route 1176 m, 31 m long, and 1249 m).
-const BESIDE: f64 = 4.;
-/// A run starts this far inside the paved edge, metres: the track's mouth meets the asphalt (0.8 m clear of it, a grass
-/// strip lay between every track and the road). Its vertices that near the paved strip lie [`SINK`] lower, under the
-/// road's ribbon.
-const INSIDE: f64 = 0.5;
+const BESIDE: f64 = 3.5;
+/// A run starts this far inside the paved edge, metres, at the point where its way crosses that line: the track's mouth
+/// lies under the road's ribbon past the road texture's fade (0.6 m, `verge`). From the way's first point past it (a
+/// metre apart) it started up to half a metre outside the edge, and with the fade a strip of the photo's grass lay
+/// between the lane and the drive (Theux route 1242 m, the user's note 44). Its vertices that near the paved strip lie
+/// [`SINK`] lower, under the road's ribbon.
+const INSIDE: f64 = 1.;
 const SINK: f64 = crate::build::RIBBON_LIFT / 2.;
 /// A strip of ground narrower than this between a track and the paved edge is covered by the track, metres: a drive that
 /// forks off at a shallow angle ran on beside the lane behind a sliver of grass (Theux route 1239 m; the user, 8 Dec 2026:
-/// "road still doesn't connect fully").
+/// "road still doesn't connect fully"). The wedge at the mouth is its corner's ([`corner`]).
 const SLIVER: f64 = 1.8;
-/// Over a track's first [`FORK_RUN`] metres (one point a metre) the strip reaches the edge across up to [`FORK_SLIVER`]:
-/// at a shallow fork the ground between the two is the mouth's gravel (Theux route 1239-1253 m: the aerial photo's
-/// gravel triangle, ours a grass wedge 2-3 m wide the track ran on behind; the user, 8 Dec 2026, still open 9 Dec).
-pub(crate) const FORK_RUN: usize = 25;
-pub(crate) const FORK_SLIVER: f64 = 3.5;
 /// Width at the road's mouth grows by [`FLARE`] over [`FLARE_LENGTH`]; the last [`TAPER_LENGTH`] metres narrow to [`TAPER`].
 const FLARE: f64 = 0.8;
 const FLARE_LENGTH: f64 = 6.;
@@ -109,8 +106,19 @@ pub fn select(ways: &[Highway], skip: &[i64], line: &Line, edge: &dyn Fn(f64, f6
             }
             let end = (k..pts.len()).find(|&j| away[j] < 0. || away[j] > REACH).unwrap_or(pts.len());
             let mut run: Vec<[f64; 2]> = pts[k..end].to_vec();
+            // (from where the way crosses the line [`INSIDE`] the edge, on either end that comes from the road)
+            let cross = |i: usize, j: usize| {
+                let f = away[i] / (away[i] - away[j]);
+                [pts[i][0] + (pts[j][0] - pts[i][0]) * f, pts[i][1] + (pts[j][1] - pts[i][1]) * f]
+            };
+            if k > 0 && away[k - 1] < 0. {
+                run.insert(0, cross(k, k - 1));
+            }
+            if end < pts.len() && away[end] < 0. {
+                run.push(cross(end - 1, end));
+            }
             // A run that never leaves the road's side is the stage's own way wandering off the paved strip, not a track.
-            let leaves = away[k..end].iter().any(|&a| a > BESIDE);
+            let leaves = away[k..end].iter().any(|&a| a - INSIDE > BESIDE);
             if run.len() as f64 >= SHORTEST && leaves {
                 if away[end - 1] < away[k] {
                     run.reverse();
@@ -188,8 +196,7 @@ fn one(
             t.width * (1. + flare) * (1. - TAPER * u * u * (3. - 2. * u))
         })
         .collect();
-    // Beside the road with under [`SLIVER`] m of ground between the two ([`FORK_SLIVER`] at its mouth), the strip
-    // reaches the paved edge.
+    // Beside the road with under [`SLIVER`] m of ground between the two, the strip reaches the paved edge.
     let mut shifted = vec![0.; n];
     for i in 0..n {
         let (a, b) = (points[i.saturating_sub(1)], points[(i + 1).min(n - 1)]);
@@ -197,18 +204,148 @@ fn one(
         let left = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
         let p = points[i];
         let gap = clearance(p[0], p[1]) - width[i] / 2.;
-        let sliver = if i < FORK_RUN { FORK_SLIVER } else { SLIVER };
-        if gap > 0. && gap < sliver {
+        if gap > 0. && gap < SLIVER {
             let at = |k: f64| clearance(p[0] + left[0] * k, p[1] + left[1] * k);
             let toward = if at(0.5) < at(-0.5) { 1. } else { -1. };
-            let extra = (gap + INSIDE) * smooth(sliver, sliver - 0.6, gap);
+            let extra = (gap + INSIDE) * smooth(SLIVER, SLIVER - 0.6, gap);
             width[i] += extra;
             shifted[i] = toward * extra / 2.;
         }
     }
+    let z = points[0][2];
     let centre = Line::new(points, width);
     let shift = Line { width: shifted, ..centre.clone() };
-    ribbon(&centre, &shift, grid, period)
+    let mut drawn = ribbon(&centre, &shift, grid, period);
+    // (the ribbon's winding: the corners take it)
+    let up = drawn.first().is_none_or(|t| t.normal()[2] >= 0.);
+    for (c, arc) in corners(t, clearance) {
+        drawn.extend(corner(c, &arc, z, grid, period, up));
+    }
+    drawn
+}
+
+/// The corners of `t`'s mouth ([`corner`]) where it starts at the road: each its point on the road's edge and the arc.
+pub fn corners(t: &Track, clearance: &(dyn Fn(f64, f64) -> f64 + Sync)) -> Vec<([f64; 2], Vec<[f64; 2]>)> {
+    let (Some(&first), Some(&q)) = (t.points.first(), t.points.get(4)) else { return Vec::new() };
+    if clearance(first[0], first[1]) >= 1. {
+        return Vec::new();
+    }
+    let l = (q[0] - first[0]).hypot(q[1] - first[1]).max(1e-9);
+    let dir = [(q[0] - first[0]) / l, (q[1] - first[1]) / l];
+    let half = t.width * (1. + FLARE) / 2.;
+    [1., -1.].into_iter().filter_map(|side| outline(first, dir, half, side, clearance)).collect()
+}
+
+/// Radius of a mouth's corner, metres, and the most either of its arms runs along the two edges.
+const CORNER: f64 = 3.;
+const CORNER_ARM: f64 = 12.;
+/// Metres the corner's stone fades out over at its rim (the gravel texture's fade over a 3 m strip).
+const CORNER_FADE: f64 = 0.6;
+
+/// The corner's outline on the `side` (left of the track +1) of a mouth at `start` heading `dir`, `half` wide: the
+/// point where the track's edge leaves the road's, and the arc of radius [`CORNER`] tangent to both edges.
+fn outline(
+    start: [f64; 2],
+    dir: [f64; 2],
+    half: f64,
+    side: f64,
+    clearance: &(dyn Fn(f64, f64) -> f64 + Sync),
+) -> Option<([f64; 2], Vec<[f64; 2]>)> {
+    let left = [-dir[1] * side, dir[0] * side];
+    let edge = |t: f64| [start[0] + left[0] * half + dir[0] * t, start[1] + left[1] * half + dir[1] * t];
+    // Where the track's edge leaves the road: its last crossing of the paved edge.
+    let ts: Vec<f64> = (0..=360).map(|k| -6. + f64::from(k) * 0.1).collect();
+    let t = ts.windows(2).rev().find(|w| {
+        let (a, b) = (edge(w[0]), edge(w[1]));
+        clearance(a[0], a[1]) <= 0. && clearance(b[0], b[1]) > 0.
+    })?;
+    let c = edge(t[1]);
+    // The road's edge there, the way that leads away from the track on this side.
+    let gradient = {
+        let h = 0.25;
+        let g = [
+            clearance(c[0] + h, c[1]) - clearance(c[0] - h, c[1]),
+            clearance(c[0], c[1] + h) - clearance(c[0], c[1] - h),
+        ];
+        let l = g[0].hypot(g[1]);
+        if l < 1e-9 {
+            return None;
+        }
+        [g[0] / l, g[1] / l]
+    };
+    let mut along = [-gradient[1], gradient[0]];
+    if along[0] * left[0] + along[1] * left[1] < 0. {
+        along = along.map(|v| -v);
+    }
+    // The angle between the two edges, and the arms of the arc tangent to both.
+    let cos = (dir[0] * along[0] + dir[1] * along[1]).clamp(-1., 1.);
+    let angle = cos.acos();
+    if angle > 150f64.to_radians() {
+        return None;
+    }
+    let arm = (CORNER / (angle / 2.).tan()).clamp(0.5, CORNER_ARM);
+    let a = [c[0] + dir[0] * arm, c[1] + dir[1] * arm];
+    let mut b = [c[0] + along[0] * arm, c[1] + along[1] * arm];
+    // (onto the road's edge where it bends)
+    for _ in 0..2 {
+        let d = clearance(b[0], b[1]);
+        b = [b[0] - gradient[0] * d, b[1] - gradient[1] * d];
+    }
+    let steps = 10;
+    let arc: Vec<[f64; 2]> = (0..=steps)
+        .map(|k| {
+            let u = f64::from(k) / f64::from(steps);
+            [0, 1].map(|i| (1. - u).powi(2) * a[i] + 2. * u * (1. - u) * c[i] + u * u * b[i])
+        })
+        .collect();
+    Some((c, arc))
+}
+
+/// The corner `c`, `arc` ([`outline`]) drawn: the ground between the track's edge and the road's out to the arc, as the
+/// track's own stone. Where two ways meet the ground in the angle is worn to the surface (the aerial photo's gravel
+/// triangle at the fork, Theux route 1246 m; ours the track ran on behind a grass wedge; the user, 8-9 Dec 2026: "road
+/// still doesn't connect fully"). `z` is a height near the ground, `up` the ribbon's winding.
+fn corner(c: [f64; 2], arc: &[[f64; 2]], z: f64, grid: &Grid, period: f64, up: bool) -> Vec<Triangle> {
+    let steps = arc.len() - 1;
+    let along = {
+        let (a, b) = (arc[0], arc[steps]);
+        let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+        [(b[0] - a[0]) / l, (b[1] - a[1]) / l]
+    };
+    let inner: Vec<[f64; 2]> = arc
+        .iter()
+        .map(|p| {
+            let (dx, dy) = (c[0] - p[0], c[1] - p[1]);
+            let l = dx.hypot(dy);
+            let k = if l > 1e-9 { (CORNER_FADE / l).min(0.5) } else { 0. };
+            [p[0] + dx * k, p[1] + dy * k]
+        })
+        .collect();
+    // Heights on the ground, under the track's ribbon (and, sunk with it by [`SINK`] near the edge, the road's).
+    let vertex = |p: [f64; 2], u: f32| -> Option<([f64; 3], [f32; 2])> {
+        let (h, _) = grid.ground(p[0], p[1], z).filter(|(h, _)| (h - z).abs() < 1.5)?;
+        let lift = 0.75 * RIBBON_LIFT;
+        let v = ((p[0] * along[0] + p[1] * along[1]) / period).rem_euclid(64.);
+        Some(([p[0], p[1], h + lift], [u, v as f32]))
+    };
+    let mut out = Vec::new();
+    let mut push = |corners: [Option<([f64; 3], [f32; 2])>; 3]| {
+        let [Some(p), Some(q), Some(r)] = corners else { return };
+        let mut t = Triangle { pos: [p.0, q.0, r.0], uv: [p.1, q.1, r.1], normal: [[0., 0., 1.]; 3], material: None };
+        if (t.normal()[2] >= 0.) != up {
+            t.pos.swap(1, 2);
+            t.uv.swap(1, 2);
+        }
+        out.push(t);
+    };
+    // (u: the strip's middle is whole stone, its rim none)
+    let (mid, solid, rim) = (0.5, 0.2, 0.01);
+    for k in 0..steps {
+        push([vertex(c, mid), vertex(inner[k], solid), vertex(inner[k + 1], solid)]);
+        push([vertex(inner[k], solid), vertex(arc[k], rim), vertex(arc[k + 1], rim)]);
+        push([vertex(inner[k], solid), vertex(arc[k + 1], rim), vertex(inner[k + 1], solid)]);
+    }
+    out
 }
 
 fn photo(folder: &Path) -> Result<(u32, u32, Vec<u8>), String> {
@@ -344,13 +481,34 @@ mod tests {
     }
 
     #[test]
+    fn a_mouth_has_a_corner_each_side_reaching_further_into_the_sharp_angle() {
+        // A road along x, its edge at y = 3; a track leaving it at 45 degrees from x = 50, 3 m wide.
+        let clearance = |_: f64, y: f64| y.abs() - 3.;
+        let k = std::f64::consts::FRAC_1_SQRT_2;
+        let points: Vec<[f64; 2]> = (0..30).map(|i| [50. + f64::from(i) * k, 2. + f64::from(i) * k]).collect();
+        let t = Track { way: 1, kind: Kind::Gravel, points, width: 3. };
+        let corners = corners(&t, &clearance);
+        assert_eq!(corners.len(), 2);
+        for (c, arc) in &corners {
+            // The corner's point and the arc's road end on the edge, its track end off the road.
+            assert!(clearance(c[0], c[1]).abs() < 0.1, "{c:?}");
+            let (a, b) = (arc[0], arc[arc.len() - 1]);
+            assert!(clearance(b[0], b[1]).abs() < 0.05 && clearance(a[0], a[1]) > 0.5, "{a:?} {b:?}");
+        }
+        // The sharp angle lies ahead along x: its arm along the road is the longer.
+        let arm = |(c, arc): &([f64; 2], Vec<[f64; 2]>)| (arc[arc.len() - 1][0] - c[0]).abs();
+        let (ahead, behind) = if corners[0].1[10][0] > corners[0].0[0] { (0, 1) } else { (1, 0) };
+        assert!(arm(&corners[ahead]) > 2. * arm(&corners[behind]), "{corners:?}");
+    }
+
+    #[test]
     fn a_track_is_cut_at_the_paved_edge_and_starts_there() {
         let line = Line::new((0..=100).map(|i| [f64::from(i), 0., 0.]).collect(), vec![5.; 101]);
         let mut h = way("track", None, Some("grade3"));
         h.line = vec![[50., -30.], [50., 30.]];
         let t = select(&[h], &[], &line, &|s, _| line.width_at(s) / 2.);
         assert_eq!(t.len(), 2);
-        // Half a metre inside the paved edge (2.5 m off the line).
-        assert!(t.iter().all(|t| t.points.len() > 25 && (t.points[0][1].abs() - 2.).abs() < 0.6));
+        // A metre inside the paved edge (2.5 m off the line), where the way crosses that line.
+        assert!(t.iter().all(|t| t.points.len() > 25 && (t.points[0][1].abs() - 1.5).abs() < 1e-6));
     }
 }

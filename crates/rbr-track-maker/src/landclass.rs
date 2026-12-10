@@ -788,11 +788,13 @@ const ON: f64 = 0.15;
 const RIM: f64 = 0.25;
 
 impl Strip {
+    /// The strip of `stations`; a side not painted (it meets another surface, `network`) has no band past its edge.
     pub fn new(stations: &[crate::verge::Station]) -> Strip {
         let mut cells = HashMap::new();
         for st in stations {
-            let mut t = -(st.right + SHOULDER);
-            while t <= st.left + SHOULDER {
+            let reach = |k: usize| if st.paint[k] { SHOULDER } else { ON };
+            let mut t = -(st.right + reach(1));
+            while t <= st.left + reach(0) {
                 let out = if t < -st.right {
                     -st.right - t
                 } else if t > st.left {

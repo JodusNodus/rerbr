@@ -304,7 +304,7 @@ const SQUARE: f64 = 16.;
 /// A junction is drawn from the survey when at most this share of its outline is the [`BESIDE`] limit and not a border.
 const OPEN_SHARE: f64 = 0.08;
 /// A side road is drawn when this share of its first points lies on the junction's surveyed ground (or within 2 m).
-const ON_ROAD: f64 = 0.4;
+pub(crate) const ON_ROAD: f64 = 0.4;
 
 /// The paved ground of the junction at `start` as the survey has it: everything between the borders (`picc::paved_borders`:
 /// road and track edges, kerbs, islands) that is reached from the two roads' lines, [`AROUND`] m about the mouth. It lies
