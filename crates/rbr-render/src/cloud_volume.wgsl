@@ -137,10 +137,21 @@ fn volume_phase(mu: f32, g: f32) -> f32 {
 // sunlit side about as bright as a white face square on to the sun, its far side a few times darker.
 const VOLUME_DIFFUSE: f32 = 0.25;
 const VOLUME_DIFFUSE_FALL: f32 = 0.08;
+// Toward the sun only (together about 1 % of a cloud's light from 90 degrees off it and none behind the eye, so the
+// sunlit and shaded sides keep their calibration), after FableFlight's `cloud_phase` and `cloud_glow` (MIT): a droplet's diffraction peak, a few
+// degrees about the sun (`VOLUME_PEAK`, g 0.97), so a thin cloud over the sun blazes; the light diffused right through a
+// cloud still travelling away from the sun (`VOLUME_GLOW`, g 0.85, falling slowly with the depth as the two-stream
+// diffusion), so a cloud before a low sun glows through its body instead of going grey; and the light scattered forward a
+// few times near its thin edges (`VOLUME_SILVER`, g 0.9), the silver lining.
+const VOLUME_PEAK: f32 = 0.08;
+const VOLUME_GLOW: f32 = 0.06;
+const VOLUME_SILVER: f32 = 0.5;
 
 fn volume_sun(depth: f32, mu: f32) -> f32 {
-    let phase = mix(volume_phase(mu, 0.8), volume_phase(mu, -0.3), 0.3);
-    return phase * exp(-depth) + VOLUME_DIFFUSE * exp(-depth * VOLUME_DIFFUSE_FALL);
+    let phase = mix(volume_phase(mu, 0.8), volume_phase(mu, -0.3), 0.3) + VOLUME_PEAK * volume_phase(mu, 0.97);
+    let glow = VOLUME_GLOW * volume_phase(mu, 0.85) * (1.0 / (1.0 + 0.3 * depth) + exp(-0.3 * depth))
+        + VOLUME_SILVER * volume_phase(mu, 0.9) * exp(-0.35 * depth);
+    return phase * exp(-depth) + glow + VOLUME_DIFFUSE * exp(-depth * VOLUME_DIFFUSE_FALL);
 }
 
 // Under an overcast deck the light comes down through it, diffused: at optical depth `depth` below its top about
