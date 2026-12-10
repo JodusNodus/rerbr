@@ -265,10 +265,12 @@ fn tyre(ini: &Ini, s: &str) -> Result<Tyre, String> {
 }
 
 /// The diffs `drivetrain.ini` gives: an AWD car's front, centre and rear (`[AWD]`), else the axle's (`[DIFFERENTIAL]`).
-/// `TYPE=AWD2` (the GT-R's electronic coupling) keeps its data in `[AWD2]` (`[AWD]` is a zero placeholder): the front and
-/// rear diffs the same, the centre a clutch pack of `CENTRE_MAX_TORQUE` N·m capacity, which is the preload of a diff (the
-/// pack holds that torque whatever the engine's, `convert::centre_locks`). An AWD car with neither section (Golf R, Audi S3
-/// 2008, Fiesta Rally3: only `[DIFFERENTIAL]`) has no centre diff this reads; `convert` then leaves the nearest peer's.
+/// `TYPE=AWD2` (the GT-R's electronic coupling) keeps its data in `[AWD2]` (`[AWD]` is a zero placeholder): the rear
+/// diff the same, the centre a clutch pack of `CENTRE_MAX_TORQUE` N·m capacity, which is the preload of a diff (the
+/// pack holds that torque whatever the engine's, `convert::centre_locks`), and the front open: AC reads `[AWD2]`
+/// `FRONT_DIFF_*` and never uses it (the fronts are an open diff on a massless carrier; `notes/ac-physics-driveline.md`
+/// §1). An AWD car with neither section (Golf R, Audi S3 2008, Fiesta Rally3: only `[DIFFERENTIAL]`) has no centre
+/// diff this reads; `convert` then leaves the nearest peer's.
 fn read_diffs(drv: &Ini, drive: Drive) -> Vec<(String, Diff)> {
     let diff = |s: &str, p: &str| {
         Some(Diff {
@@ -282,7 +284,12 @@ fn read_diffs(drv: &Ini, drive: Drive) -> Vec<(String, Diff)> {
         && drv.has_section("AWD2");
     if drive == Drive::Awd {
         let section = if awd2 { "AWD2" } else { "AWD" };
-        diffs.extend(diff(section, "FRONT_DIFF_").map(|d| ("front".to_owned(), d)));
+        if awd2 {
+            // Open, whatever `[AWD2] FRONT_DIFF_*` says: AC never uses those keys.
+            diffs.push(("front".to_owned(), Diff { power: 0.0, coast: 0.0, preload: 0.0 }));
+        } else {
+            diffs.extend(diff(section, "FRONT_DIFF_").map(|d| ("front".to_owned(), d)));
+        }
         if awd2 {
             let clutch = drv.f64("AWD2", "CENTRE_MAX_TORQUE").map(|t| Diff { power: 0.0, coast: 0.0, preload: t });
             diffs.extend(clutch.map(|d| ("centre".to_owned(), d)));
@@ -405,7 +412,12 @@ mod tests {
             "[TRACTION]\nTYPE=AWD2\n[AWD]\nFRONT_DIFF_POWER=0\nFRONT_DIFF_COAST=0\nFRONT_DIFF_PRELOAD=0\nCENTRE_DIFF_POWER=0\nCENTRE_DIFF_COAST=0\nCENTRE_DIFF_PRELOAD=0\nREAR_DIFF_POWER=0\nREAR_DIFF_COAST=0\nREAR_DIFF_PRELOAD=0\n[AWD2]\nFRONT_DIFF_POWER=0.5\nFRONT_DIFF_COAST=0.03\nFRONT_DIFF_PRELOAD=80\nCENTRE_RAMP_TORQUE=300\nCENTRE_MAX_TORQUE=317\nREAR_DIFF_POWER=0.4\nREAR_DIFF_COAST=0.2\nREAR_DIFF_PRELOAD=150\n",
         );
         let d = read_diffs(&two, Drive::Awd);
-        assert_eq!((d[0].1.power, d[1].1.preload, d[2].1.coast), (0.5, 317.0, 0.2));
+        // The front is open whatever [AWD2] FRONT_DIFF_* says (AC reads and never uses them); the centre is the
+        // coupling's capacity as a preload.
+        assert_eq!(
+            (d[0].1.power, d[0].1.coast, d[0].1.preload, d[1].1.preload, d[2].1.coast),
+            (0.0, 0.0, 0.0, 317.0, 0.2)
+        );
     }
 
     #[test]

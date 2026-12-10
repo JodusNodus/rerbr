@@ -111,6 +111,9 @@ NAME` drops a car from the population (leave-one-out).
   m/s, now 43.4 m/s, 0-100 15.0 -> 13.4 s (NGP E30 12.6 s, 42.4 m/s).
 - Differentials: an axle's `<Axle>DiffThrottle_00` and `Brake_00` (setup `VehicleControlUnit`) take AC's power and coast
   lock; the centre diff's 11-knot maps keep their shape with AC's lock as the top. Not checked against handling.
+  An `AWD2` front diff is open (`0/0/0` in the spec): AC reads `[AWD2] FRONT_DIFF_*` and never uses them (the fronts
+  are open on a massless carrier). `zl_nissan_skyline_r34` before/after: `FrontDiffThrottle/Brake_00` 0.5/0.03 -> 0/0,
+  stage 504 (12000 steps): 0-100 11.00 -> 10.98 s, peak 46.1 m/s unchanged.
 
 ## Runs (headless autopilot, `--rsf-stage 504 --flat-out`, release build of main, 2026-12-09)
 
