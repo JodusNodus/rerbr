@@ -49,20 +49,23 @@ pub fn iso_to_body(v: [f32; 3]) -> [f32; 3] {
 /// The public physics step the tests run at (the game's, 0.007 s retail).
 pub const STEP: f32 = 0.007;
 
-/// A minimal automatic shift for the tests: full throttle, up at 92% of the rev limit (flags bit 0), down
-/// below 45% of it with the throttle on. Returns the control for this step, given the car's reads.
+/// A minimal automatic shift for the tests: full throttle, up at the car's race shift point for the gear
+/// (flags bit 0), down below 45% of the rev limit with the throttle on. Returns the control for this step,
+/// given the car's reads and its shift point out of the current gear.
+#[allow(clippy::too_many_arguments)]
 pub fn autoshift_control(
     throttle: f32,
     gear: i32,
     engine_speed: f32,
     rev_limit: f32,
+    shift_rpm: f32,
     top_gear: i32,
     first_selected: bool,
 ) -> CarControl {
     let mut flags = 0u32;
     if !first_selected {
         flags |= 0x01; // gear up out of neutral into first
-    } else if gear >= 1 && gear < top_gear && engine_speed > 0.92 * rev_limit {
+    } else if gear >= 1 && gear < top_gear && engine_speed > shift_rpm {
         flags |= 0x01;
     } else if gear > 1 && engine_speed < 0.45 * rev_limit {
         flags |= 0x02;
@@ -80,6 +83,8 @@ pub fn placed_pose(car: &Car) -> CarPose {
 pub struct RestReport {
     /// Body origin height above the plane, m.
     pub origin_height: f32,
+    /// Centre-of-gravity height above the plane, m (what a trace's car position reads).
+    pub cg_height: f32,
     /// The wheels' loads summed, N.
     pub load_sum: f32,
     pub finite: bool,
@@ -102,7 +107,13 @@ fn report(car: &Car) -> RestReport {
         && wheels
             .iter()
             .all(|w| w.load.is_finite() && w.spin.is_finite() && w.pose.anchor.iter().all(|v| v.is_finite()));
-    RestReport { origin_height: pose.position[2], load_sum: wheels.iter().map(|w| w.load).sum(), finite }
+    let cg_offset = pose.rotate(car.body().cg);
+    RestReport {
+        origin_height: pose.position[2],
+        cg_height: pose.position[2] + cg_offset[2],
+        load_sum: wheels.iter().map(|w| w.load).sum(),
+        finite,
+    }
 }
 
 /// What a standing-start acceleration measured.
@@ -126,16 +137,32 @@ pub fn accelerate(car: &mut Car, world: &mut FlatPlane, max_seconds: f32) -> Acc
         if drive.gear >= 1 {
             first = true;
         }
-        let control = autoshift_control(1.0, drive.gear, drive.engine_speed, drive.rev_limit, top_gear, first);
+        let control = autoshift_control(
+            1.0,
+            drive.gear,
+            drive.engine_speed,
+            drive.rev_limit,
+            car.shift_rpm(drive.gear),
+            top_gear,
+            first,
+        );
         car.step(STEP, &control, world);
         speeds.push(car.pose().speed());
         if speeds.last().copied().unwrap_or(0.0) * 3.6 >= 105.0 {
             break;
         }
     }
+    // Times run from the launch (first sustained motion), as `harness/car_pace.py` measures NGP's: a
+    // standing start's rev-building bog is not part of the 0-60/0-100 being compared.
+    let window = (1.0 / STEP) as usize;
+    let launch = speeds
+        .iter()
+        .position(|v| *v > 0.5)
+        .and_then(|i| (speeds.get(i..i + window).is_some_and(|w| w.iter().all(|v| *v > 0.4))).then_some(i));
+    let from_launch = launch.map(|i| &speeds[i..]).unwrap_or(&speeds[..]);
     AccelReport {
-        t60: time_to(&speeds, 60.0),
-        t100: time_to(&speeds, 100.0),
+        t60: time_to(from_launch, 60.0),
+        t100: time_to(from_launch, 100.0),
         top_speed_kmh: speeds.iter().copied().fold(0.0f32, f32::max) * 3.6,
         finite: speeds.iter().all(|v| v.is_finite()),
     }
@@ -159,7 +186,15 @@ pub fn brake_from_100(car: &mut Car, world: &mut FlatPlane) -> BrakeReport {
         if drive.gear >= 1 {
             first = true;
         }
-        let control = autoshift_control(1.0, drive.gear, drive.engine_speed, drive.rev_limit, top_gear, first);
+        let control = autoshift_control(
+            1.0,
+            drive.gear,
+            drive.engine_speed,
+            drive.rev_limit,
+            car.shift_rpm(drive.gear),
+            top_gear,
+            first,
+        );
         car.step(STEP, &control, world);
         if car.pose().speed() * 3.6 >= 100.0 {
             break;

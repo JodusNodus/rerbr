@@ -34,6 +34,9 @@ pub struct Driveline {
     pub shift_latency: f32,
     pub gear_disengage: f32,
     pub gear_engage: f32,
+    /// Race shift points by gear (rad/s, index gear-1): where the next gear's wheel torque first beats
+    /// the current gear's. Computed from the curve at build; the top gear's is the rev limit.
+    pub shift_rpms: Vec<f32>,
 }
 
 impl Driveline {
@@ -60,7 +63,7 @@ impl Driveline {
         let rear_split = spec.driveline.rear_torque_split.map(|s| (s as f32).clamp(0.0, 1.0)).unwrap_or(0.5);
         let engine_inertia = engine.inertia.map(|i| i as f32).unwrap_or(0.15)
             + spec.driveline.gearbox_inertia.map(|g| g[0] as f32).unwrap_or(0.0);
-        Ok(Driveline {
+        let mut d = Driveline {
             torque_curve: curve.points,
             peak_torque: peak,
             idle_rad_s: idle,
@@ -77,7 +80,39 @@ impl Driveline {
             shift_latency: spec.driveline.shift_latency.map(|v| v as f32).unwrap_or(defaults::SHIFT_LATENCY),
             gear_disengage: spec.driveline.gear_disengage_time.map(|v| v as f32).unwrap_or(defaults::GEAR_DISENGAGE),
             gear_engage: spec.driveline.gear_engage_time.map(|v| v as f32).unwrap_or(defaults::GEAR_ENGAGE),
-        })
+            shift_rpms: Vec::new(),
+        };
+        d.shift_rpms = (1..=d.top_gear()).map(|g| d.race_shift_rpm(g)).collect();
+        Ok(d)
+    }
+
+    /// The race shift point out of `gear`: the crank speed where the next gear's wheel torque (the same
+    /// road speed, so the next gear's crank speed scaled by the ratios) first beats this gear's, past
+    /// the torque peak; the rev limit where there is no next gear or no such crossing.
+    pub fn race_shift_rpm(&self, gear: i32) -> f32 {
+        if gear < 1 || gear >= self.top_gear() {
+            return self.rev_limit_rad_s;
+        }
+        let cur = self.ratio(gear);
+        let next = self.ratio(gear + 1);
+        let step = 10.0 * std::f32::consts::TAU / 60.0;
+        let (mut rpm, mut peak_torque) = (self.idle_rad_s, 0.0f32);
+        while rpm < self.rev_limit_rad_s {
+            let torque = self.torque_at(rpm);
+            peak_torque = peak_torque.max(torque);
+            // Past the torque peak, the first speed where the next gear's wheel torque beats this
+            // gear's (at the same road speed) is the race shift point.
+            if torque < peak_torque && self.torque_at(rpm * next / cur) * next > torque * cur {
+                return rpm;
+            }
+            rpm += step;
+        }
+        self.rev_limit_rad_s
+    }
+
+    /// The race shift point out of `gear`, rad/s.
+    pub fn shift_rpm(&self, gear: i32) -> f32 {
+        self.shift_rpms.get((gear - 1).max(0) as usize).copied().unwrap_or(self.rev_limit_rad_s)
     }
 
     /// Full-throttle torque, N·m, at the crank speed, rad/s (the curve's ends held).
@@ -178,9 +213,7 @@ impl DriveState {
         // Shift phases: latency+disengage at no engagement and no engine torque, the gear changing as the
         // engage phase opens with the engagement ramping through it.
         let mut shift_factor = 1.0f32;
-        let mut torque_cut = false;
         if let Some((target, mut disengage_left, mut engage_left, engage_total)) = self.shift.take() {
-            torque_cut = true;
             let mut done = false;
             if disengage_left > 0.0 {
                 disengage_left -= dt;
@@ -204,7 +237,8 @@ impl DriveState {
 
         let pedal_throttle = control.throttle.clamp(0.0, 1.0);
         let limited = self.engine_speed > d.rev_limit_rad_s;
-        self.throttle = if torque_cut || limited { 0.0 } else { pedal_throttle };
+        // Engine torque is cut while the gear disengages and ramps back with the clutch through engage.
+        self.throttle = if limited { 0.0 } else { pedal_throttle * shift_factor };
         self.clutch_engagement = ((1.0 - control.clutch.clamp(0.0, 1.0)) * shift_factor).clamp(0.0, 1.0);
 
         // The gearbox input speed from the driven wheels (open diffs: each axle takes its wheels' mean).
@@ -223,10 +257,13 @@ impl DriveState {
             ((self.engine_speed - input_speed) * capacity / defaults::CLUTCH_SLIP_RAD_S).clamp(-capacity, capacity)
         };
 
-        // Engine: indicated torque less friction and the clutch's reaction, with an idle governor.
+        // Engine: indicated torque less the clutch's reaction, with an idle governor. The curve is the
+        // net full-throttle torque (what the core states), so no friction comes off under power;
+        // closed-throttle braking (a documented default, the core lacks it) scales with the shut share.
         let full = d.torque_at(self.engine_speed);
         let frac = (self.engine_speed / d.rev_limit_rad_s).clamp(0.0, 1.0);
-        let friction = d.peak_torque
+        let friction = (1.0 - pedal_throttle)
+            * d.peak_torque
             * (defaults::ENGINE_BRAKING_AT_IDLE
                 + (defaults::ENGINE_BRAKING_AT_LIMIT - defaults::ENGINE_BRAKING_AT_IDLE) * frac);
         let mut crank = self.throttle * full - friction - clutch_torque;

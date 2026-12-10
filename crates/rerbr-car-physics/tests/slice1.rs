@@ -149,7 +149,8 @@ fn synthetic_steers_left_on_negative_control() {
         if d.gear >= 1 {
             first = true;
         }
-        let c = autoshift_control(1.0, d.gear, d.engine_speed, d.rev_limit, car.top_gear(), first);
+        let c =
+            autoshift_control(1.0, d.gear, d.engine_speed, d.rev_limit, car.shift_rpm(d.gear), car.top_gear(), first);
         car.step(STEP, &c, &mut world);
     }
     // Then steer left (control -0.5) at part throttle.

@@ -71,6 +71,11 @@ impl Car {
         &self.spec_name
     }
 
+    /// The race shift point out of `gear`, rad/s (for test drivers).
+    pub fn shift_rpm(&self, gear: i32) -> f32 {
+        self.driveline.shift_rpm(gear)
+    }
+
     /// The top forward gear (for test drivers).
     pub fn top_gear(&self) -> i32 {
         self.driveline.top_gear()
