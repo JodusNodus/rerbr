@@ -652,7 +652,11 @@ Stages, each bit-exact and on the poison build; after the dispatch round (slots 
    Done for flags +0x60 and grid +0x64 (2026-12-10, `refactor/entity-flags`): `Entities` holds every entity's
    `flags` (+0x60) and `grid` (+0x64) words (owned, poisoned, lowered when dirty), routed through `Entities::read`/`write`
    and `flags_at`/`grid_at` across `car_body`, `wheel`, `rigid_body`, `collision`, `physics_core`, `probe_cache`,
-   and `step::entities::dispatch`. Remaining: bounds +0x80 and world entities (ground, wall, dummy, mesh).
+   and `step::entities::dispatch`. Done for bounds +0x80..+0xa0 (2026-12-10, `refactor/entity-bounds`): `Entities`
+   holds every body's (`Kind::Body(_)`) lower/upper AABB bounds (+0x80..+0xa0, owned, poisoned, lowered when dirty),
+   served through `Entities::bounds_at` / `read` / `write` across `CollisionView` (`body_bounds`, `vec4`,
+   `store_vec4`), `reset_bounds`, `sync_grid_at`, `body_vf_cc_direct`, `body_box_direct`, and `kernel_entity`.
+   Remaining: world entities (ground, wall, dummy, mesh).
 5. Boot builds the world from the game files; the lift from the image goes.
 
 ## Scenery

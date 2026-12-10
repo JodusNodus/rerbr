@@ -31,6 +31,14 @@ impl StateHost for StateCallees<'_> {
         self.host.typed().entities.grid_at(owner).unwrap_or_else(|| Body::new(owner).grid(mem))
     }
 
+    fn reset_bounds_words(&mut self, mem: &mut Mem, lower: u32, upper: u32, lower_val: u32, upper_val: u32) {
+        let entities = &self.host.typed().entities;
+        for lane in 0..3 {
+            entities.set_word(mem, lower + lane * 4, lower_val);
+            entities.set_word(mem, upper + lane * 4, upper_val);
+        }
+    }
+
     fn sync_grid(&mut self, wall: u32, body: u32, vec_a: u32, vec_b: u32) -> u32 {
         let esp = crate::step::enter(self.host, self.sp);
         super::sync_grid_at(self.host, &mut self.mem, esp, wall, body, vec_a, vec_b)
@@ -216,13 +224,19 @@ pub(crate) fn body_vf_cc_direct(
     let key = (sp, first, second, host.entered());
     if let Some(VfCcCorners { corners: [lo, hi], .. }) = last.filter(|c| c.key == key) {
         return Some(u32::from({
-            let bounds = Body::new(body).bounds(mem);
-            overlap::corners_overlap_bounds(bounds.lower, bounds.upper, lo, hi)
+            let (lower, upper) = match host.typed().entities.bounds_at(body) {
+                Some((l, u)) => (Vec4::from(l), Vec4::from(u)),
+                None => {
+                    let b = Body::new(body).bounds(mem);
+                    (b.lower, b.upper)
+                }
+            };
+            overlap::corners_overlap_bounds(lower, upper, lo, hi)
         }));
     }
     let scratch = sp - 0x800;
     let mut calls = DirectVfCcCalls { mem: mem.clone(), host, esp: sp, direct: true };
-    let flag = layout::aabb_pretest(&mut calls, mem, body, first, second, scratch);
+    let flag = super::on_collision(host, mem, |s| layout::aabb_pretest(&mut calls, s, body, first, second, scratch));
     *last = calls.direct.then(|| VfCcCorners {
         key: (sp, first, second, host.entered()),
         corners: [Vec4::load(mem, scratch), Vec4::load(mem, scratch + 16)],
@@ -319,13 +333,15 @@ pub(crate) fn notify_filtered_at(host: &dyn Host, mem: &mut Mem, esp: u32, head:
 
 /// `CBody::Vf11C` on `body` with `(lo, hi)` entered at `sp`, run here, its two copies too, none of
 /// the calls' words written; false (nothing done) without a given `sp`.
-pub(crate) fn body_box_direct(mem: &mut Mem, sp: u32, body: u32, lo: u32, hi: u32) -> bool {
+pub(crate) fn body_box_direct(host: &dyn Host, mem: &mut Mem, sp: u32, body: u32, lo: u32, hi: u32) -> bool {
     if sp == 0 {
         return false;
     }
     let (lower, upper) = Body::new(body).bounds_at();
-    for (to, from) in [(lo, lower), (hi, upper)] {
-        layout::vec4_copy_from(mem, to, from);
-    }
+    crate::step::rigid_body::with_solids(host, mem, |s| {
+        for (to, from) in [(lo, lower), (hi, upper)] {
+            layout::vec4_copy_from(s, to, from);
+        }
+    });
     true
 }
