@@ -223,6 +223,11 @@ impl Runner {
         set_app_state(&mut self.raw.clone(), state);
     }
 
+    /// Whether the runner currently holds typed state.
+    pub(crate) fn has_typed(&self) -> bool {
+        self.held.borrow().is_some()
+    }
+
     /// Sets the stage's typed tables built directly at boot so [`Runner::lift_typed`] uses them instead of lifting
     /// from the image.
     pub fn set_stage(&self, stage: Arc<Stage>) {
@@ -490,11 +495,10 @@ impl Runner {
     }
 
     /// Runs `CSpringDamper::ResetOutputs` on each strut — the wheel frame finish's damper reset, which the physics
-    /// step does not run — and keeps each emitted payload as a typed damper event for the host. On the held struts,
-    /// lifted for the call and lowered after it when nothing holds them (before the first step, after a reset).
+    /// step does not run — and keeps each emitted payload as a typed damper event for the host. Runs directly on the
+    /// held struts installed at boot.
     pub fn reset_strut_dampers(&self, struts: [u32; 4]) {
-        let held = self.held.borrow().is_some();
-        self.lift_typed();
+        debug_assert!(self.has_typed(), "reset_strut_dampers requires Typed installed at boot");
         let mut mem = self.lend();
         for strut in struts {
             let payload = crate::spring_damper::car::reset_outputs(&Host::typed(self), &mut mem, strut);
@@ -502,9 +506,6 @@ impl Runner {
         }
         self.give_back(mem);
         self.held_changed();
-        if !held {
-            self.lower_typed();
-        }
     }
 
     /// The damper-signal payloads emitted since the last call, in emit order: the strut and its payload.
