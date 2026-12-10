@@ -17,21 +17,38 @@ the gate; championships and school (NGP only, `notes/status.md` 2026-12-09).
 
 ## Crates and dependency rules
 
+```
+rbr-math
+   ^
+rerbr-car-contract (traits + plain types)          rerbr-tyre-model (brush, loose, thermal: pure)
+   ^         ^                ^                       ^                 ^
+rbr-physics  rerbr-car-tests  rerbr-car-physics ------+                 rbr-tyre (NGP's hook, fit)
+(world, NGP's port)           (+ rbr-car-spec, rbr-engine)              (+ rbr-physics)
+   ^                              ^
+   +------ rbr-standalone --------+  wires a car to the world, picks by profile
+```
+
 | Crate | Holds | May depend on | Never |
 | --- | --- | --- | --- |
-| `rbr-physics` | the world (stage, ground and collision queries, entities, world step), NGP's faithful car (the port, bit-exact, gated, unchanged), the contract (`rbr_physics::car`, below) | as today | `rerbr-car-physics` |
-| `rerbr-car-physics` (new) | the physical car: body, suspension, steering, driveline, brakes, aero; the tyre and engine through the model crates | `rbr-car-spec`, `rbr-tyre`, `rbr-engine`, `rbr-math`, `rbr_physics::car` | `rbr-ngp-car`; any other `rbr_physics::` path (NGP's port); `car.namespaces` |
-| `rbr-tyre`, `rbr-engine` | the model crates, shared with today's `experimental` profile | as today | |
-| `rerbr-car-tests` (new) | the closeness tests: manoeuvres, metrics, noise floor, report; generic over the contract | `rbr_physics::car`, `rbr-car-spec` | either car's internals |
+| `rerbr-car-contract` (new) | the contract (below): `CarPhysics`, `WorldQuery`, the plain values (`CarControl`, `CarPose`, `WheelPose`, `WheelRead`, `GroundHit`, ...), SI, ISO 8855 | `rbr-math` at most | any other workspace crate |
+| `rbr-physics` | the world (stage, ground and collision queries, entities, world step, `WorldQuery`'s implementation), NGP's faithful car (the port, bit-exact, gated, unchanged) | as today, `rerbr-car-contract` | `rerbr-car-physics`, `rerbr-tyre-model` |
+| `rerbr-car-physics` (new) | the physical car: body, suspension, steering, driveline, brakes, aero; the tyre and engine through the model crates | `rerbr-car-contract`, `rbr-car-spec`, `rerbr-tyre-model`, `rbr-engine`, `rbr-math` | `rbr-physics`, `rbr-tyre`, `rbr-ngp-car`; `car.namespaces` |
+| `rerbr-tyre-model` (new, split from `rbr-tyre`) | the tyre models' physics: `brush`, `loose`, `thermal`, `bore` and their calibration types, over their own inputs (`brush::EvalInput`) | `rbr-math` at most | `rbr-physics` |
+| `rbr-tyre` | NGP's tyre hook: `TyreModel` over NGP's `ForceInput` (`car.rs`), the wheel as NGP's tables (`Wheel`), the fit to NGP's patch forces (`fit.rs`); shared with the `experimental` and `ngp-brush` profiles | `rerbr-tyre-model`, `rbr-physics` | |
+| `rbr-engine` | the engine models (no `rbr-physics` dependency today) | as today | `rbr-physics` |
+| `rerbr-car-tests` (new) | the closeness tests: manoeuvres, metrics, noise floor, report; generic over the contract | `rerbr-car-contract`, `rbr-car-spec` | either car's crate |
 | `rbr-standalone` | selects the car by profile, hosts NGP's car behind the contract (it owns the boot) | all of the above | |
 
 Rules, by construction:
+- The compiler keeps the physical car off NGP's port: `rerbr-car-physics` has no path to `rbr-physics` (decision 4,
+  revised). `cargo tree -p rerbr-car-physics` naming `rbr-physics` fails `rust-check.sh`.
+- `rbr_physics::tyre::model` (`TyreModel`, `ForceInput`, `ForceOutput`) stays in the port: it is NGP's tyre step's hook
+  (a weight against NGP's sliding model, NGP's signs, NGP's static friction as `grip`), not a car-neutral tyre. The
+  physical car calls `rerbr-tyre-model` directly with its own inputs.
 - `rerbr_car_physics::build(&Car)` takes the spec and drops `namespaces` at the entry (`Car { namespaces: Default::default(),
   ..car.clone() }`) before anything reads it. Test: every RSF pack's import built with and without its namespaces gives
-  the same state, bit for bit, after 1000 steps on a pad. Lint in `rust-check.sh`: no `namespaces` and no `rbr_physics::`
-  path other than `rbr_physics::car` under `crates/rerbr-car-physics/src`. The measure "values read from `ngp.*`" is 0.
-- `rbr-tyre` already depends on `rbr-physics` (its `TyreModel`, `ForceInput` are `rbr_physics::tyre::model`'s), so the
-  physical car reaches `rbr-physics` transitively; the lint is what keeps it off the port.
+  the same state, bit for bit, after 1000 steps on a pad. Lint in `rust-check.sh`: no `namespaces` under
+  `crates/rerbr-car-physics/src`. The measure "values read from `ngp.*`" is 0.
 - A value the core lacks is added to the core (with `rbr-ngp-car`'s mapping both ways, the round trip kept), never read
   from `ngp.*` and never hard-coded per car. A gap with no core field yet is a documented default with `Source::Guess`.
 
@@ -50,7 +67,8 @@ What exists (2026-12-10):
 | Objects | the car is a `CSolid` in `CollideWork`/the solver (`notes/physics.md` "Collision and contacts", "Entity world"), its boxes in the car's files | no |
 | Model seams | `step::models::Models` (engine, tyre, aero, drive loss, force path) swap parts inside NGP's car | NGP's car only |
 
-The contract (`rbr_physics::car`, plain values, SI, ISO 8855 world frame as `CarPose` is):
+The contract (`rerbr-car-contract`, plain values, SI, ISO 8855 world frame as `CarPose` is; `CarControl`, `CarPose` and
+`WheelPose` move there from `rbr_gameplay::control` and `rbr_recording::pose`, which re-export them):
 
 ```rust
 pub trait CarPhysics {
@@ -155,6 +173,9 @@ Core has (v2, `rbr_car_spec::car`, `parts`) / missing for the physical car. A "m
 
 Growth by fidelity: a minimal complete car first, then measure, then raise the subsystem furthest off.
 
+0. Slice 0, pure moves (bit-exact: `gate.sh` PASS, `same-build.sh` SAME): `rerbr-car-contract` with the contract's
+   traits and the moved plain types (re-exported where they were); `rerbr-tyre-model` split from `rbr-tyre` (what
+   imports nothing of `rbr-physics`), `rbr-tyre` keeping NGP's hook on it; the `cargo tree` check in `rust-check.sh`.
 1. Slice 1 (one worker): `rerbr-car-physics` with a minimal car on a flat plane, no world: rigid body (mass, inertia,
    cg), four corners with a vertical spring-damper at the `at_init` hub (the strut's rate and damping as given, bump
    stop at a guessed travel), steering by the rack travel at full lock through `at_init` toe (no linkage yet),
@@ -179,7 +200,9 @@ Growth by fidelity: a minimal complete car first, then measure, then raise the s
    shared compound library, not per car; published parameters later.
 3. Surface friction: split. The world gives the material (class, wetness, looseness); each tyre compound gives its
    friction per material class (a pair property, as NGP has it).
-4. The contract lives in `rbr_physics::car` (`rbr-tyre` already depends on `rbr-physics`, a separate crate saves nothing yet).
+4. The contract lives in its own crate, `rerbr-car-contract`, and the physical car does not depend on `rbr-physics`:
+   the compiler keeps it off NGP's port, and it builds and tests without it (revised by the user 2026-12-10; was
+   `rbr_physics::car` with a lint). The tyre models' physics splits from NGP's hook for it (`rerbr-tyre-model`).
 5. Collisions with objects: the world's solver, the physical car as an entity (contract item 5).
 6. Driving aids (clutch help, auto shift, anti-stall): car-neutral, in gameplay.
 7. Metrics ported to Rust in `rerbr-car-tests` (one source, cargo-tested); run as `rbr-standalone --car-tests` for now,
