@@ -251,7 +251,21 @@ pub struct Aero {
     pub drag_coefficient: Option<f64>,
     /// The frontal area `drag_coefficient` is taken over, m².
     pub frontal_area: Option<f64>,
+    /// The drag area (Cd x A), m², when a source states it without a frontal area (AC's `[AERO]` drag with no
+    /// outline measured): a coarser level of the same description, unset when the coefficient and area are known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drag_area: Option<f64>,
     pub downforce: Option<Downforce>,
+}
+
+impl Aero {
+    /// The drag area, m²: the coefficient times the area where both are known, else the stated drag area.
+    pub fn cd_a(&self) -> Option<f64> {
+        match (self.drag_coefficient, self.frontal_area) {
+            (Some(cd), Some(a)) => Some(cd * a),
+            _ => self.drag_area,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -423,7 +437,12 @@ impl Car {
             cg: None,
             wheelbase: Some(v1.body.wheelbase),
             tyre_radius: Some(v1.front.tyre.radius),
-            aero: Aero { drag_coefficient, frontal_area: v1.body.frontal_area, downforce: v1.aero.downforce },
+            aero: Aero {
+                drag_coefficient,
+                frontal_area: v1.body.frontal_area,
+                drag_area: v1.body.frontal_area.is_none().then_some(v1.body.drag_area).filter(|d| *d > 0.0),
+                downforce: v1.aero.downforce,
+            },
             engine: Engine {
                 torque: Some(Curve {
                     x: Axis::new("engine speed", "rpm"),

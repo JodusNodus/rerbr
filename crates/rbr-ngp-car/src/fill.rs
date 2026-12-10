@@ -706,7 +706,9 @@ fn mark(car: &mut Car, source: &Car, report: &FillReport) {
     if source.aero.frontal_area.is_some() && car.aero.frontal_area.is_some() {
         mark("aero.frontal_area", derived("the model's projected outline (frontal_area)"));
     }
-    if source.aero.drag_coefficient.is_some() && car.aero.drag_coefficient.is_some() {
+    if (source.aero.drag_coefficient.is_some() || source.aero.drag_area.is_some())
+        && car.aero.drag_coefficient.is_some()
+    {
         mark(
             "aero.drag_coefficient",
             derived(if source.aero.frontal_area.is_some() {
@@ -948,13 +950,8 @@ fn apply(car: &Car, pack: &mut PackEdit) -> Result<(), String> {
     pack.report.notes.push(format!(
         "peak torque {peak:.0} N·m at the crank, scaled by the baseline's MaxTorque/table ratio {torque_scale:.3}"
     ));
-    // The drag area the core states: Cd x A where both are known; a Cd without an A is the drag area over a
-    // nominal 1 m² (what the AC importer stores when no outline measured an area).
-    let drag_area: Option<f64> = match (car.aero.frontal_area, car.aero.drag_coefficient) {
-        (Some(a), Some(cd)) => Some(cd * a),
-        (None, Some(cd)) => Some(cd),
-        _ => None,
-    };
+    // The drag area the core states (Cd x A, or the stated drag area when the source gave no frontal area).
+    let drag_area = car.aero.cd_a();
     // Per wheel: the core's brake torque is the car's, the front share the front axle's part of it; the handbrake
     // torque is the rear axle's.
     let brakes = &car.brakes;

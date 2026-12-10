@@ -394,8 +394,8 @@ pub struct Made {
 }
 
 /// The core of the car folder `dir` (its `data.acd` or `data/`): AC's values, the derived groups, the frontal area
-/// measured from the best-LOD model (a car with no readable model keeps no area and carries its drag area as the
-/// coefficient over a nominal 1 m², for a fill to divide by the reference pack's area) and the displacement from
+/// measured from the best-LOD model (a car with no readable model keeps no area and states its drag area,
+/// `aero.drag_area`, for a fill to divide by the reference pack's area) and the displacement from
 /// `ui/ui_car.json` where it states one.
 pub fn from_car_dir(dir: &Path, prefer: Prefer) -> Result<Made, String> {
     let name = dir
@@ -431,13 +431,9 @@ pub fn from_car_dir(dir: &Path, prefer: Prefer) -> Result<Made, String> {
         Err(e) => {
             notes.push(format!("no frontal area ({e}): the target's stays"));
             if car.drag_area > 0.0 {
-                // No area measured: carry the drag area itself (over a nominal 1 m²) for the fill to divide by
-                // the reference pack's frontal area. There is no drag-area field in the core.
-                core.aero.drag_coefficient = Some(car.drag_area);
-                core.provenance.insert(
-                    "aero.drag_coefficient".into(),
-                    Source::Derived("drag area over 1 m² (no outline measured); a fill divides by the reference pack's frontal area".into()),
-                );
+                // No area measured: the drag area as AC states it; a fill divides it by the reference's area.
+                core.aero.drag_area = Some(car.drag_area);
+                core.provenance.insert("aero.drag_area".into(), Source::Ac);
             }
         }
     }

@@ -458,9 +458,9 @@ total, front share and handbrake torque, the steering ratio, static camber per a
 and a settable `driveline.rear_torque_split`. Of these only displacement is slot-mapped from NGP packs
 (`CylinderVolume_NGP`, a quarter of it, exact); the rest are not read from NGP packs (listed in
 `notes/car-model.md`): a fill writes them into the reference pack's text (disc, tyre, engine-mass keys) or reads
-them for its derivations (pressures, rack ratio, kept-axle camber, the fit). There is no drag-area field: the core
-holds `Cd` and `A`. When no outline measured `A` (10 cars of the survey), the importer carries the drag area as
-`Cd` over a nominal 1 m2 and the fill sets `Cd = CdA / A_peer`, marked Derived. Drives are unchanged by all of
+them for its derivations (pressures, rack ratio, kept-axle camber, the fit). The core holds `Cd` and `A`; when no
+outline measured `A` (10 cars of the survey), the importer states the drag area alone (`aero.drag_area`, the coarser
+level of the same description, `Aero::cd_a`) and the fill sets `Cd = CdA / A_peer`, marked Derived. Drives are unchanged by all of
 this (below).
 
 Median path vs the single nearest peer (stage 504 flat-out, 12000 steps, baseline captures before the fill;
