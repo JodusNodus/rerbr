@@ -248,7 +248,7 @@ pub fn clear_unsigned_value(mem: &mut Mem, at: u32) {
 
 /// `NTweak::CInteger`'s vtable (0x740594) and name word (0x7405e0).
 const INTEGER_VTABLE: u32 = 0x0074_0594;
-const INTEGER_NAME: u32 = 0x0074_05E0;
+pub(crate) const INTEGER_NAME: u32 = 0x0074_05E0;
 
 /// `NTweak::CInteger::CInteger` (0x52ff20) on the tweak at `at`: the header, and the value 0 at +0xc.
 pub fn construct_integer(mem: &mut Mem, at: u32) {

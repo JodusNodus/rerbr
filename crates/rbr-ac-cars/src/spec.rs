@@ -174,7 +174,7 @@ pub fn to_core(car: &AcCar) -> Car {
     out.brakes.total_torque = Some(car.brake_torque);
     out.brakes.front_share = Some(car.brake_front_share);
     out.brakes.handbrake_torque = Some(car.handbrake_torque);
-    out.steering.road_wheel_lock_rad = car.steer_lock_deg.map(|d| d / 360.0);
+    out.steering.steering_wheel_lock_rad = car.steer_lock_deg.map(f64::to_radians);
     out.steering.ratio = car.steer_ratio.map(f64::abs);
     out.axle_geometry =
         [axle_geometry(&car.front, car.wheelbase, &car.tyre_front), axle_geometry(&car.rear, 0.0, &car.tyre_rear)];
@@ -262,8 +262,8 @@ fn mark_ac(car: &mut Car, src: &AcCar) {
     mark("brakes.total_torque", Source::Ac);
     mark("brakes.front_share", Source::Ac);
     mark("brakes.handbrake_torque", Source::Ac);
-    if car.steering.road_wheel_lock_rad.is_some() {
-        mark("steering.road_wheel_lock_rad", Source::Ac);
+    if car.steering.steering_wheel_lock_rad.is_some() {
+        mark("steering.steering_wheel_lock_rad", Source::Ac);
     }
     if car.steering.ratio.is_some() {
         mark("steering.ratio", Source::Ac);
@@ -529,13 +529,13 @@ mod tests {
         assert!(front.upper.is_none() && front.strut.is_some());
         assert_eq!(car.axle_geometry[0].kind, Some(SuspensionKind::Strut));
         // Box inertia, the diffs (the centre's lock folded with its preload share of the 200 N·m peak), the AWD
-        // share as the rear split, the steering ratio as a magnitude and the lock in turns, the downforce speed.
+        // share as the rear split, the steering ratio as a magnitude and the wheel lock in radians, the downforce speed.
         assert!(car.inertia.unwrap()[0] < car.inertia.unwrap()[1] && car.inertia.unwrap()[1] < car.inertia.unwrap()[2]);
         assert_eq!(car.driveline.diffs.front.lock_power.base, Some(0.5));
         assert!((car.driveline.diffs.centre.lock_power.base.unwrap() - 0.55).abs() < 1e-12);
         assert_eq!(car.driveline.rear_torque_split, Some(0.6));
         assert_eq!(car.steering.ratio, Some(14.0));
-        assert_eq!(car.steering.road_wheel_lock_rad, Some(1.25));
+        assert_eq!(car.steering.steering_wheel_lock_rad, Some(450.0f64.to_radians()));
         assert!((car.aero.downforce.unwrap().reference_speed - 150.0 / 3.6).abs() < 1e-4);
         assert!(car.axles[0].bump_stop_rate.is_empty());
         assert_eq!(car.axles[0].static_camber_deg, Some(-2.0));

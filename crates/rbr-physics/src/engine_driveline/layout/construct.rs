@@ -458,10 +458,10 @@ const DRIVE_STATE_DEFAULTS: [(u32, f32); 8] =
     [(0xD8, 1.0), (0x1A0, 1.0), (0x268, 0.5), (0x330, 0.5), (0xE8, 0.0), (0x1B0, 0.0), (0x278, 1.0), (0x340, 1.0)];
 /// The drive state's engine speed at the start (`+0x45c` and `+0x458`, rad/s) outside the game mode 0x566690 accepts
 /// (400.0, 0x731e00).
-const START_ENGINE_SPEED: f32 = 400.0;
+pub(super) const START_ENGINE_SPEED: f32 = 400.0;
 
 /// `0x566690` on the game's options: mode 7 with sub-mode 0 or 10, where the drive state's engine speed starts at 0.
-fn engine_starts_off(mem: &Mem) -> bool {
+pub(super) fn engine_starts_off(mem: &Mem) -> bool {
     let options = mem.u32(FLOW_OBJECT);
     mem.u32(options) == 7 && matches!(mem.u32(options + 0xCA4), 0 | 10)
 }

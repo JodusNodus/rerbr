@@ -29,6 +29,7 @@ crate::object! {
     /// its cosine the second (`+0x24`, `SimEBB0`); `heat_total` the `CReal` at `+0x4c` (`Sim8610`). The heat rates are
     /// `Sim8890`'s outputs (the radiator's, the sim's accumulated, the engine's), `abs_term` `Sim8B20`'s, `signal` and
     /// `stall_sum` `Sim8CF0`'s, `heat_output` `Sim8890`'s clamped sum.
+    #[derive(Default)]
     pub struct EngineObj, size 0x19c {
         crank_delta @ 0x10: f32,
         pedal @ 0x1c: Lane,
@@ -51,6 +52,7 @@ crate::object! {
     /// `boost` and `band` the turbo's two damper blocks (`+0x68` the boost pressure), `entries` the four intake entries
     /// (0x38 bytes each: `Sim8D90`'s key and value, `SimD6F0`'s split, `SimED70`'s curve, `Sim80D0`'s flow words). The
     /// lanes are `CReal`s' dirty and value words; `cycle` the step counter `Sim8E20` counts (an unsigned's).
+    #[derive(Default)]
     pub struct EngineStateObj, size 0x280 {
         misfire @ 0x10: [f32; 3],
         radiator @ 0x1c: [f32; 2],
@@ -237,6 +239,39 @@ pub struct CarEngine {
 }
 
 impl CarEngine {
+    /// The engine constructor's state. `UpdateMrr`'s engine call is a no-op; NGP updates the gas and coolant
+    /// terms on these values when it initialises the car. Reads only the state pointer.
+    pub fn new_at_boot(mem: &Mem, car: u32) -> Self {
+        let image = EngineImage::of(mem, crate::car_body::layout::engine_at(car));
+        let mut air =
+            crate::spring_damper::UpdateTerms { scale: 0.0, numerator: 293.15, denominator: 110_300.0, response: 0.03 };
+        crate::spring_damper::solve_scale(&mut air, 287.0);
+        let air = [air.scale, air.numerator, air.denominator, air.response];
+        let state = EngineStateObj {
+            radiator: [5.2, 373.0],
+            coolant: [1.5, 373.0],
+            boost: air,
+            band: air,
+            extra_stage: 1.0,
+            entries: std::array::from_fn(|_| {
+                let mut entry = [0; 14];
+                for (word, value) in [(2, 1.0_f32), (6, 0.01), (12, 1.0)] {
+                    entry[word] = value.to_bits();
+                }
+                entry
+            }),
+            cut_flags: [1; 4],
+            intake_temperature: Lane { dirty: 1, value: 293.14 },
+            intake_pressure: Lane { dirty: 1, value: 101_300.0 },
+            air_numerator: 293.14,
+            entry_torque: 293.14,
+            threshold_value: 423.0,
+            abs_value: Lane { dirty: 1, value: 0.0 },
+            ..Default::default()
+        };
+        CarEngine { image, typed: RefCell::new(EngineTyped { own: EngineObj::default(), state }) }
+    }
+
     /// The engine of the car at `car`, lifted from the image.
     pub fn lift(mem: &Mem, car: u32) -> Self {
         Self::of(mem, crate::car_body::layout::engine_at(car))

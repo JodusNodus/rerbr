@@ -148,6 +148,26 @@ pub struct Core {
 }
 
 impl Core {
+    /// Initialises a fresh [`Core`] directly at boot for the physics object at `physics` and its state at `state_at`
+    /// (matching `CPhysics::CPhysics` + `CPhysics::CState::StateImage`: counters zero, `elapsed = 43185.0`).
+    pub fn new_at_boot(physics: u32, state_at: u32) -> Self {
+        let state = CoreState {
+            physics: PhysicsObj {
+                hits: 0,
+                hits_last: 0,
+                hits_maximum: 0,
+                pass_maximum: 0,
+                pass_count: 0,
+                contact_hit: 0,
+                single_step_delay: 0,
+                single_step_pending: 0,
+            },
+            state: StateObj { step_counter: 0, elapsed: 43185.0 },
+            globals: StepGlobals { call_count: 0, step_index: 0 },
+        };
+        Core { physics, state_at, state: Cell::new(state) }
+    }
+
     /// The physics object the physics global points at, and its state, lifted from the image.
     pub fn lift(mem: &Mem) -> Self {
         let physics = mem.u32(PHYSICS_GLOBAL);

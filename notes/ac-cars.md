@@ -421,7 +421,8 @@ slots, tooth counts, `Features`, option ranges (those are the `ngp` namespace's,
   the tyre's size (width, radius, rim) comes from AC; grip, thermal and slip behaviour stay the reference's (guess), for the
   NGP tyre or the brush. Not verified: a v2 field for tyre width/rim, disc mass, engine displacement/mass or DWB hardpoints
   (v2 has none; they reach the car only as the derived radius, the namespace's thermal keys and the fitted strut, as in `from_v1`).
-  The v2 `steering.road_wheel_lock_rad` holds what the slot holds — `MaxSteeringLock`, the lock in turns (main's naming).
+  The v2 `steering.steering_wheel_lock_rad` is the steering wheel's lock angle in radians (main's rename of the
+  turns-holding `road_wheel_lock_rad`; the slot converts `MaxSteeringLock` turns to it).
   Survey (`examples/survey --spec`, init trees built on all three surfaces): 431 of 434, the same three refusals as packs.
   Drives (`--car-spec` against `--car-pack`, same model, 12000 steps, traces compared): all ten pack/spec pairs below are
   bit-identical under `--physics ngp`; under `--physics experimental` (brush tyre, engine model, the profile's aero) every

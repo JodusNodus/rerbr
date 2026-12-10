@@ -260,8 +260,12 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
   the car body's grid), the car's 0x8c from the retire check and the school's water meshes. An unknown vtable
   panics. The ports ask by name, not by slot or target (`WakeHost` for the solver's wake tests, `ListTest` for
   `RegWall`), so these slots' bindings are deleted. Also by kind: 0x30/0x34 frames, 0xcc to 0xf4 contact slots,
-  0x11c/0x120 boxes, 0x128 impulse, 0x138, 0x13c inverse mass, 0x140. Still by address (`vtable_target`): the walks'
-  child calls, the window, the force pass, the frame hooks. The collision system's slot 0 is a direct call with a
+  0x11c/0x120 boxes, 0x128 impulse, 0x138, 0x13c inverse mass, 0x140. The step phases (0x20, 0x24, 0x48, 0x54,
+  0x58, 0x5c, 0x64, 0x6c, 0x98), window refresh (0x40), sleep (0x94), force/torque applies (0x70/0x74), name (0)
+  and parent refile (0x158) also dispatch by kind; their existing ports keep the run counts and original call depths
+  (drive2/5 84084/84084 and poison, aids 84084 steps). The body-list phases no longer fetch vtable targets;
+  unsupported slots that had no port still stop. Still by address (`vtable_target`): the walks' child calls and the
+  frame hooks. The collision system's slot 0 is a direct call with a
   vtable check. Ports dispatched without the original's frame read other stale stack in their nested calls: no
   recorded drive differs (final images word-identical on five drives, 2026-12-09), an unrecorded contact may.
 - Typed allocations go through the stand-in allocator (`runner/heap.rs`: placement and log).
@@ -289,13 +293,25 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
   no offsets. Inside `read` every reader runs on one `read::State` (`read/mod.rs`: the car, the typed state the
   runner holds, the unheld image): its car, wheel, tyre, strut, drive and engine accessors answer from the typed
   state where it holds the value, else from the image through the subsystems' `layout` readers. Only the body bytes,
-  the SND1/FMB1 records and the particle payloads still lower (`frame_bytes`, `sound_record`, `fmod_block`,
-  `particle_state`, whose shared readers mix unheld words with no per-word typed accessor). Checked by equal picture records, telemetry, steer and event files against the build before on two
-  recorded drives. Still on the image in `rbr-standalone` (67 reads): the
-  boot, `handles.rs` (the boot's exe tables), `tyre_probe.rs`, the headless image compare and tests.
+  the SND1/FMB1 records, the particle payloads and developer tyre-image captures still lower (`frame_bytes`,
+  `sound_record`, `fmod_block`, `particle_state`, whose shared readers mix unheld words with no per-word typed accessor,
+  and `tyre_probe_image`). Checked by equal picture records, telemetry, steer and event files against the build before on two
+  recorded drives. Still on the image in `rbr-standalone`: the
+  boot, `handles.rs` (the boot's exe tables), the headless image compare and tests.
+- The tyre lab's text probe reads held frames and unheld material words through `rbr_physics::step::read::tyre_probe`;
+  `tyre_probe_image` lowers for the complete binary footprints. Probe, footprint, sidecar and frame bytes are equal
+  to the previous build on 9000-step snow, tarmac and gravel autopilot drives (2026-12-10); the held/image capture test
+  passes under poison and covers the step/frame dump intervals. Outside-physics burndown: 45 image reads, 26 `Mem` parameters.
 - The boot's `CCar::UpdateA720` builds what the lift reads (fade pairs, setups, frames), so it runs under
   `Runner::construct`: each binding frame that asks lifts the typed state and lowers it on the frame's exit
   (`lift_on_demand`, `release_scoped`).
+- After `UpdateA720`, boot constructs all seven car subsystems directly (`CarBoot`): loaded definitions and setups,
+  constructor defaults, the first neutral packet and carried damage; strut damping and the wheel pose use the
+  pre-NGP definitions, with the wheel's existing pure axes/refresh kernels. NGP's init updates the typed drive,
+  engine and tyre state and mirrors its writes to the image; `car+0xfec` is the drive state's engine speed. No
+  `CarBoot`-owned state is read by the constructors, NGP init or the finalized definition capture (`Defs::lift`): guarded
+  equivalence before/after init over four NGP slots, four damage levels, seven tyre choices and fresh/carried damage,
+  including hub/top-mount/steering damage and tread wear (`boot::tests::direct_car_state_matches_the_load_with_fresh_and_carried_damage`).
 - Views compose: `with_defs`, `with_core` (the car's clock, `CarFields: CoreFields`), `with_solids` (car, wheel,
   collision, core); an address a view does not hold (another car, a prop) is the image's.
 - Readers outside the bindings during a step (NGP's wrappers, the hinged and mounted bodies, `CCar::ToWorld`) use
@@ -662,6 +678,19 @@ Stages, each bit-exact and on the poison build; after the dispatch round (slots 
    bounds `+0x80..+0xa0`), owned, poisoned, and lowered when dirty; `CGround` has no extra fields beyond flags/grid.
    Stage 4 complete.
 5. Boot builds the world from the game files; the lift from the image goes.
+   Done (2026-12-10): `Stage`, `Core`, `CarCollision` (`CellTable` + `CellLinks`), `Entities`, and all seven
+   `CarTyped` subsystems (`CarBoot`: `CarStruts`, `CarVcu`, `CarDrive`, `CarEngine`, `CarTyres`, `CarWheels`,
+   `CarOwn`) are built directly at boot, updated through `ngp_init(&mut CarBoot)`, and installed once via
+   `Runner::set_typed` (and cloned across `snapshot`/`restore` and `set_app_state`). Runtime stepping, `assist`, and
+   `reset_strut_dampers` never lift from the image (`lift_on_demand` asserts `constructing`, used only for
+   boot-time `UpdateA720` frames). The boot records explicit entity membership and world fields from the ground,
+   wall, water, prop, car and fence constructors (`BootEntity`); state/child lists, parents, owners and exclusions
+   are built from constructor order. `CellTable` takes the grid constructor's header and flat filled slots;
+   `CellLinks` takes the known blocks and entities' fixed links, with no image graph walk. `finish_boot` refreshes
+   the known car bodies, lists and cells after `UpdateA720`/`ngp_init`; the owned entity/link words match the lift
+   before and after setup on dry snow, wet gravel and wet tarmac (`the_boot_world_has_every_owned_word_before_and_after_setup`),
+   and all seven car subsystems match with zero owned-state reads across 224 boot combinations
+   (`direct_car_state_matches_the_load_with_fresh_and_carried_damage`). Stage 5 complete.
 
 ## Scenery
 

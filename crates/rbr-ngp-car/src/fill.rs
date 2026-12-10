@@ -669,8 +669,8 @@ fn overlay(out: &mut Car, source: &Car) {
         }
         out.axles[a].static_camber_deg = source.axles[a].static_camber_deg;
     }
-    if out.steering.road_wheel_lock_rad.is_none() {
-        out.steering.road_wheel_lock_rad = source.steering.road_wheel_lock_rad;
+    if out.steering.steering_wheel_lock_rad.is_none() {
+        out.steering.steering_wheel_lock_rad = source.steering.steering_wheel_lock_rad;
     }
     if out.steering.rack_travel_per_turn.is_none() {
         out.steering.rack_travel_per_turn = source.steering.rack_travel_per_turn;
@@ -740,8 +740,8 @@ fn mark(car: &mut Car, source: &Car, report: &FillReport) {
     if source.driveline.rear_torque_split.is_some() && car.driveline.rear_torque_split.is_some() {
         mark("driveline.rear_torque_split", derived("TorqueSplit_NGP over 100, for drivetrain type 7"));
     }
-    if source.steering.road_wheel_lock_rad.is_some() && car.steering.road_wheel_lock_rad.is_some() {
-        mark("steering.road_wheel_lock_rad", Source::Ac);
+    if source.steering.steering_wheel_lock_rad.is_some() && car.steering.steering_wheel_lock_rad.is_some() {
+        mark("steering.steering_wheel_lock_rad", Source::Ac);
     }
     if report.fitted[0] && source.steering.ratio.is_some() && car.steering.rack_travel_per_turn.is_some() {
         mark("steering.rack_travel_per_turn", derived("the fitted front linkage's steering gain and STEER_RATIO"));
@@ -879,7 +879,8 @@ fn apply(car: &Car, pack: &mut PackEdit) -> Result<(), String> {
     let gears = car.driveline.gear_ratios.len();
     let limiter = car.engine.rev_limit_rpm.ok_or("no rev limit in the core")?;
     let (rpm, shape, peak) = torque_table(car)?;
-    let steer_turns = car.steering.road_wheel_lock_rad;
+    // The core's lock is the steering wheel's angle in radians; NGP's keys are turns.
+    let steer_turns = car.steering.steering_wheel_lock_rad.map(|rad| rad / std::f64::consts::TAU);
     if steer_turns.is_none() {
         pack.report.notes.push("no CONTROLS/STEER_LOCK in car.ini: the baseline's steering lock stays".into());
     }

@@ -1,0 +1,192 @@
+//! Read-only snapshots for the tyre lab's text probe and binary footprint captures.
+
+use super::state;
+use crate::car_body::layout::wheel_list_at;
+use crate::mem::Mem;
+use crate::physics_core::layout::{def_global, material};
+use crate::step::runner::{Runner, CAR_PTR};
+use crate::tyre::layout::{material_word, Frame, TyreDef, DEF, DEF_DEBUG_ID, SPEED, STATE};
+use crate::wheel::layout::{
+    BLOCK_TAG_1, BLOCK_TAG_2, BLOCK_WEIGHT, CAR, DEF_MATERIALS, END_SPIN_RATE, RAY_CENTRE, TYRE_SCRATCH,
+};
+
+/// A material's flags byte (`CBitField` at +0x14c, value at +0xc).
+const MAT_FLAGS: u32 = 0x158;
+/// The footprints the tyre lab maps back, including the contact record's angle at +0x5ac.
+const SCRATCH_LEN: u32 = 0x600;
+const STATE_LEN: u32 = 0x200;
+const DEF_LEN: u32 = 0x400;
+const WEAR_LEN: u32 = 32;
+const RECORD_LEN: u32 = 0x600;
+const NGP_FILE_BASE: u32 = 0x1000_0000;
+const NGP_BASE: u32 = crate::ngp::layout::runtime::BASE;
+/// NGP's complete `.data`, followed by its per-car thermal scalars as running addresses.
+const NGP_DATA: (u32, usize) = (0x1017_1000 - NGP_FILE_BASE + NGP_BASE, 0x7000);
+const NGP_AIR: u32 = 0x1017_1adc - NGP_FILE_BASE + NGP_BASE;
+const NGP_RELAX: u32 = 0x1017_1478 - NGP_FILE_BASE + NGP_BASE;
+const NGP_FACTOR0: u32 = 0x1017_1470 - NGP_FILE_BASE + NGP_BASE;
+const NGP_FACTOR1: u32 = 0x1017_1474 - NGP_FILE_BASE + NGP_BASE;
+
+/// The selected material entry words printed by the tyre probe, before tag fallback or blending.
+pub struct TyreProbeMaterial {
+    pub values: [f32; 6],
+    pub words: [u32; 2],
+    pub flags: u8,
+}
+
+/// One wheel's frame, centre-ray materials and tyre-type surface tables for the text probe.
+pub struct TyreProbeWheel {
+    pub scratch: u32,
+    pub definition: u32,
+    pub frame: Frame,
+    pub block_tags: [u32; 2],
+    pub block_weight: f32,
+    /// Entries for the first tag, the second tag, then tag zero.
+    pub materials: [TyreProbeMaterial; 3],
+    /// The copied material's friction, soil, water and rolling terms in the lab's column order.
+    pub blended_material: [f32; 9],
+    pub type_word: u32,
+    /// Base friction, wet slope and wear factor, by surface class.
+    pub classes: [[f32; 3]; 6],
+    pub design_wetness: f32,
+}
+
+/// The car and its four tyre probe frames. Addresses are diagnostic labels for the lab's captures.
+pub struct TyreProbeFrame {
+    pub car: u32,
+    pub wheels: [TyreProbeWheel; 4],
+}
+
+/// The text probe's inputs after a step. Held tyre state is read directly, without lowering the image.
+pub fn tyre_probe(runner: &Runner) -> TyreProbeFrame {
+    state(runner, |s| TyreProbeFrame {
+        car: s.car,
+        wheels: s.wheels().map(|wheel| {
+            let mem = &s.mem;
+            let scratch = wheel + TYRE_SCRATCH;
+            let definition = mem.u32(scratch + DEF);
+            let def =
+                s.held.and_then(|t| t.defs.tyre(definition)).copied().unwrap_or_else(|| TyreDef::lift(mem, definition));
+            let block = wheel + RAY_CENTRE;
+            let block_tags = [mem.u32(block + BLOCK_TAG_1), mem.u32(block + BLOCK_TAG_2)];
+            let manager = def_global(mem) + DEF_MATERIALS;
+            let materials = [block_tags[0], block_tags[1], 0].map(|tag| {
+                let entry = material::entry(manager, tag);
+                TyreProbeMaterial {
+                    values: [0x48, 0x58, 0x68, 0x78, 0xE8, 0xF8].map(|off| mem.f32(entry + off)),
+                    words: [0x144, 0x148].map(|off| mem.u32(entry + off)),
+                    flags: mem.u8(entry + MAT_FLAGS),
+                }
+            });
+            let frame = s.tyre(wheel);
+            let blended_material = [0x48, 0x58, 0x68, 0x78, 0x88, 0x98, 0xB8, 0xE8, 0xF8]
+                .map(|off| f32::from_bits(material_word(&frame.scratch, off / 4)));
+            TyreProbeWheel {
+                scratch,
+                definition,
+                frame,
+                block_tags,
+                block_weight: mem.f32(block + BLOCK_WEIGHT),
+                materials,
+                blended_material,
+                type_word: mem.u32(definition + 0xC),
+                classes: std::array::from_fn(|k| [def.base_friction[k], def.wet_slope[k], def.wear_factor[k]]),
+                design_wetness: def.design_wetness,
+            }
+        }),
+    })
+}
+
+/// The addresses and thermal inputs accompanying one wheel's binary footprint.
+#[derive(Clone, Copy, Default)]
+pub struct TyreProbeImageWheel {
+    pub wheel: u32,
+    pub scratch: u32,
+    pub state: u32,
+    pub definition: u32,
+    pub record: u32,
+    pub wear: u32,
+    pub kind: u32,
+    pub spin: f32,
+    pub car_speed: f32,
+    pub boost: Option<f32>,
+    pub in_contact: u32,
+    pub normal_force: f32,
+    pub speed: f32,
+}
+
+/// The lab's binary footprint records (`base size bytes`, u32 LE headers), and the sidecar's inputs.
+pub struct TyreProbeImage {
+    pub bytes: Vec<u8>,
+    pub car: u32,
+    pub wheels: [TyreProbeImageWheel; 4],
+    pub air: f32,
+    pub relaxation_rate: f32,
+    pub factors: [f32; 2],
+}
+
+/// A word that yields `None` when any byte is unmapped, for incomplete developer captures.
+fn try_u32(mem: &Mem, at: u32) -> Option<u32> {
+    mem.try_read(at, 4).and_then(|b| b.try_into().ok()).map(u32::from_le_bytes)
+}
+
+fn try_f32(mem: &Mem, at: u32) -> Option<f32> {
+    try_u32(mem, at).map(f32::from_bits)
+}
+
+/// Captures the tyre lab's raw footprints. Unlike the text probe, this needs every byte, including headers and
+/// unused words, so it lowers the held state before copying the ranges. It never changes simulation values.
+pub fn tyre_probe_image(runner: &Runner) -> Result<TyreProbeImage, String> {
+    let mem = runner.image();
+    let car = try_u32(mem, CAR_PTR).ok_or("the car's pointer is unmapped")?;
+    let mut bytes = Vec::new();
+    let mut wheels = [TyreProbeImageWheel::default(); 4];
+    for (k, snapshot) in wheels.iter_mut().enumerate() {
+        let wheel = try_u32(mem, wheel_list_at(car, k as u32)).ok_or(format!("wheel {k}: unmapped"))?;
+        let scratch = wheel + TYRE_SCRATCH;
+        let (state, definition, record, wear) = (
+            try_u32(mem, scratch + STATE).ok_or(format!("wheel {k}: state unmapped"))?,
+            try_u32(mem, scratch + DEF).ok_or(format!("wheel {k}: setup unmapped"))?,
+            try_u32(mem, scratch + 0x410).ok_or(format!("wheel {k}: record unmapped"))?,
+            try_u32(mem, scratch + 0x414).ok_or(format!("wheel {k}: wear table unmapped"))?,
+        );
+        for (base, len) in
+            [(scratch, SCRATCH_LEN), (state, STATE_LEN), (definition, DEF_LEN), (wear, WEAR_LEN), (record, RECORD_LEN)]
+        {
+            let block = mem.try_read(base, len as usize).ok_or(format!("wheel {k}: {base:#010x}+{len:#x} unmapped"))?;
+            bytes.extend(base.to_le_bytes());
+            bytes.extend(len.to_le_bytes());
+            bytes.extend(block);
+        }
+        let num = |at| try_f32(mem, at).unwrap_or(f32::NAN);
+        let in_contact = try_u32(mem, scratch + 0x480).unwrap_or(0);
+        *snapshot = TyreProbeImageWheel {
+            wheel,
+            scratch,
+            state,
+            definition,
+            record,
+            wear,
+            kind: try_u32(mem, definition + DEF_DEBUG_ID).unwrap_or(0),
+            spin: num(wheel + END_SPIN_RATE),
+            car_speed: try_u32(mem, wheel + CAR).map(|c| num(c + 0x15F8)).unwrap_or(f32::NAN),
+            boost: (in_contact != 0).then(|| try_f32(mem, scratch + 0x1C8)).flatten(),
+            in_contact,
+            normal_force: num(scratch + 0x314),
+            speed: num(scratch + SPEED),
+        };
+    }
+    let block = mem.try_read(NGP_DATA.0, NGP_DATA.1).ok_or("NGP's .data is unmapped (not an NGP run)")?;
+    bytes.extend(NGP_DATA.0.to_le_bytes());
+    bytes.extend((NGP_DATA.1 as u32).to_le_bytes());
+    bytes.extend(block);
+    let num = |at| try_f32(mem, at).unwrap_or(f32::NAN);
+    Ok(TyreProbeImage {
+        bytes,
+        car,
+        wheels,
+        air: num(NGP_AIR),
+        relaxation_rate: num(NGP_RELAX),
+        factors: [num(NGP_FACTOR0), num(NGP_FACTOR1)],
+    })
+}

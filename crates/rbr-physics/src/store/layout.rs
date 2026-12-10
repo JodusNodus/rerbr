@@ -183,7 +183,7 @@ impl<T: Value, const N: usize> Value for [T; N] {
 }
 
 /// An `NTweak::CReal` body as objects embed it: the label (vtable) word, the name, the dirty word and the value.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Real {
     pub label: u32,
     pub name: u32,

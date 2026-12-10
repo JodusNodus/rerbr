@@ -31,6 +31,33 @@ pub struct CellTable {
 }
 
 impl CellTable {
+    /// The grid header built by the boot constructor. Its initially empty slots are filled by stage placements.
+    pub fn new_at_boot(grid: u32, header: CellGrid) -> Self {
+        CellTable { grid, header, slots: RefCell::default() }
+    }
+
+    /// Keeps the filled slots of the grid built at boot, including any filled by `UpdateA720`.
+    /// This reads the flat table, never the lists hanging from its link blocks.
+    pub fn finish_boot(&self, mem: &Mem) {
+        let count = self.header.rows.wrapping_mul(self.header.columns).max(0);
+        let mut slots = self.slots.borrow_mut();
+        slots.clear();
+        for cell in 0..count {
+            let block = mem.u32(self.slot_at(cell));
+            if block != 0 {
+                slots.insert(cell, (block, false));
+            }
+        }
+    }
+
+    /// The blocks recorded from the boot-built table.
+    pub(super) fn boot_blocks(&self) -> Vec<u32> {
+        let mut blocks: Vec<_> = self.slots.borrow().values().map(|&(block, _)| block).collect();
+        blocks.sort_unstable();
+        blocks.dedup();
+        blocks
+    }
+
     /// The world's cell grid (the grid global's), its header lifted from the image.
     pub fn lift(mem: &Mem) -> Self {
         let grid = cell_grid(mem);

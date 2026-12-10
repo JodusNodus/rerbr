@@ -7,9 +7,8 @@ use crate::physics_core::layout::detect_calls::{self as detect, GridHost};
 use crate::physics_core::layout::entity_lists::EntityListStore;
 use crate::physics_core::layout::AccumHost;
 
-use super::passenger_step::SLOT_24;
 use super::{TEMPS, WALKER};
-use crate::step::entities::Op;
+use crate::step::entities::{dispatch, Op};
 use crate::step::rigid_body::solid_word;
 use crate::step::Host;
 
@@ -24,8 +23,8 @@ pub(crate) fn dispatch_vf5c_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32
         car,
         crate::step::entities::EntityWalk::Gated(crate::entities::tree::ChildCall::Force),
     );
-    let slot = mem.u32(mem.u32(car) + SLOT_24);
-    crate::step::wheel::call_wheel(&host_frame, car, 0, slot, car, &[]).eax
+    accumulate_forces_at(&host_frame, mem, 0, car);
+    0
 }
 
 /// `CEntity::Vf00` (0x519950): the name pointer at +0x3c or the class-name fallback.
@@ -36,6 +35,7 @@ pub(crate) fn entity_vf00_at(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
 
 struct EntityVf158<'a> {
     host: &'a dyn Host,
+    mem: Mem,
     sp: u32,
 }
 
@@ -50,16 +50,8 @@ impl layout::FilingHost for EntityVf158<'_> {
 }
 
 impl layout::RefileHost for EntityVf158<'_> {
-    fn parent_refile(&mut self, target: u32, parent: u32) -> Result<u32, crate::rigid_body::host::HostUnavailable> {
-        if target == 0x519aa0 {
-            let mut mem = None;
-            self.host.with_image(&mut |m| {
-                mem = Some(m.clone());
-                None
-            });
-            return Ok(entity_vf158_at(self.host, &mut mem.unwrap(), self.sp, parent));
-        }
-        Ok(self.host.call_at(self.sp, target, parent, &[]).eax)
+    fn parent_refile(&mut self, parent: u32) -> Result<u32, crate::rigid_body::host::HostUnavailable> {
+        Ok(dispatch::refile(self.host, &mut self.mem, self.sp, parent))
     }
 }
 
@@ -67,7 +59,7 @@ impl layout::RefileHost for EntityVf158<'_> {
 /// The list words go through the held lists (`on_core_in`).
 pub(crate) fn entity_vf158_at(host: &dyn Host, mem: &mut Mem, sp: u32, entity: u32) -> u32 {
     let esp = crate::step::enter(host, sp);
-    let mut calls = EntityVf158 { host, sp: esp };
+    let mut calls = EntityVf158 { host, mem: mem.clone(), sp: esp };
     super::on_core_in(host, mem, |core| layout::refile_through_parent(core, &mut calls, entity))
         .expect("entity slot-86 filing is not CSolid")
 }
@@ -126,12 +118,7 @@ struct Accum<'a> {
 
 impl AccumHost for Accum<'_> {
     fn hook(&mut self, body: u32) {
-        let target = vslot(&self.mem, body, 0);
-        if target == 0x519950 {
-            entity_vf00_at(self.host, &self.mem, body);
-        } else {
-            self.host.call(target, body, &[]);
-        }
+        dispatch::name(self.host, &self.mem, body);
     }
 
     fn base(&mut self, _body: u32) {
@@ -140,8 +127,8 @@ impl AccumHost for Accum<'_> {
         self.host.ran_direct();
     }
 
-    fn point(&mut self, body: u32, out: u32) -> u32 {
-        crate::step::call_or_trivial(self.host, 0, vslot(&self.mem, body, 0x30), body, &[out])
+    fn point(&mut self, body: u32, _out: u32) -> u32 {
+        dispatch::frame_of(self.host, &self.mem, body)
     }
 
     fn walk(&mut self, copy: u32, point: u32, out: u32) {
@@ -150,9 +137,7 @@ impl AccumHost for Accum<'_> {
     }
 
     fn accumulate(&mut self, body: u32, force: u32) {
-        if !crate::step::rigid_body::accumulate_direct(self.host, &mut self.mem, 0x70, body, force) {
-            self.host.call(vslot(&self.mem, body, 0x70), body, &[force]);
-        }
+        dispatch::apply_force(self.host, &mut self.mem, body, force);
     }
 }
 

@@ -516,6 +516,33 @@ pub struct CarStruts {
 }
 
 impl CarStruts {
+    /// Builds the state `UpdateMrr` leaves from the loaded suspension definitions and carried damage. Call after
+    /// setup adoption but before NGP clamps the definitions: the effective damping uses the pre-NGP values.
+    /// Only definition values and object pointers come from `mem`; no changing strut state is lifted.
+    pub fn new_at_boot(mem: &Mem, car: u32, damage_level: u32, damage_word: impl Fn(u32) -> u32) -> Self {
+        let wheels = crate::car_body::store::CarStore::wheel_pointers(mem, car);
+        let images = wheels.map(|wheel| {
+            assert_ne!(wheel, 0, "a boot car has four wheels");
+            StrutImage::of(mem, wheel + crate::wheel::layout::STRUT)
+        });
+        let multiplier = crate::car_body::damage_ops::level_fractions(damage_level).body;
+        let struts = std::array::from_fn(|k| {
+            let image = images[k];
+            let fade = FadeState {
+                test_multiplier: multiplier,
+                amount: f32::from_bits(damage_word(crate::car_body::layout::handler::wheel_pair(0, k as u32) + 4)),
+            };
+            let mut suspension = super::suspension::Suspension {
+                definition: definition(mem, image.definition),
+                fade,
+                ..Default::default()
+            };
+            suspension.update_and_reset(k as u32);
+            Some(Strut { controller: suspension.controller, damping: suspension.damping, fade })
+        });
+        CarStruts { images: images.map(Some), struts: Struts(struts) }
+    }
+
     /// The struts of the car at `car`, wheel by wheel, lifted from the image.
     pub fn lift(mem: &Mem, car: u32) -> Self {
         let wheels = crate::car_body::store::CarStore::wheel_pointers(mem, car);

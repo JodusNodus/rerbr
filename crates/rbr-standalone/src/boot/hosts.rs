@@ -183,6 +183,8 @@ pub struct StageCalls {
     pub meshes: u32,
     pub failed: Option<usize>,
     pub wet: bool,
+    pub entities: Vec<entities::layout::BootEntity>,
+    pub cells: Option<collision::CellTable>,
 }
 
 impl Heap for StageCalls {
@@ -195,9 +197,16 @@ impl rbr_physics::collision::layout::grid_hosts::AllocHost for StageCalls {
     fn allocate(&mut self, bytes: u32) -> u32 {
         self.heap.take(bytes)
     }
+
+    fn cell_grid_built(&mut self, grid: u32, header: collision::CellGrid) {
+        self.cells = Some(collision::CellTable::new_at_boot(grid, header));
+    }
 }
 
 impl StageHost for StageCalls {
+    fn built_entity(&mut self, entity: entities::layout::BootEntity) {
+        self.entities.push(entity);
+    }
     fn wet_meshes(&mut self) -> bool {
         self.wet
     }

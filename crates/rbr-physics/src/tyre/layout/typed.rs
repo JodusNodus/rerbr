@@ -627,6 +627,152 @@ pub struct CarTyres {
 }
 
 impl CarTyres {
+    /// The constructor's scratch and state after setup adoption, before NGP's per-car init. Reads only object
+    /// pointers, setup values and carried tread wear. NGP's init updates the typed state alongside its definitions.
+    pub fn new_at_boot(mem: &Mem, car: u32, setups: [u32; 4], damage_word: impl Fn(u32) -> u32) -> Self {
+        use crate::ntweak::layout::REAL_NAME;
+        let wheels = crate::car_body::store::CarStore::wheel_pointers(mem, car);
+        let images = wheels.map(|wheel| {
+            assert_ne!(wheel, 0, "a boot car has four wheels");
+            Some(TyreImage::of(mem, wheel + crate::wheel::layout::TYRE_SCRATCH))
+        });
+        let tyres = std::array::from_fn(|k| {
+            let image = images[k].unwrap();
+            let setup = setups[k];
+            let kind = mem.u32(setup + 0x2c);
+            let segment = Segment { hi: 1, ..Default::default() };
+            let temperature = f32::from_bits(0x43a9_1333);
+            let mut state = StateWords {
+                started_dirty: 1,
+                effective_radius: super::construct::INITIAL_EFFECTIVE_RADIUS,
+                vertical_stiffness: mem.f32(kind + 0x78),
+                tread_elasticity: mem.f32(kind + 0x88),
+                tread_coverage: mem.f32(image.def + 0xbc),
+                inner_air_temperature: f32::from_bits(0x43a6_9333),
+                air_pressure: mem.f32(setup + 0x28),
+                inner_air_volume: f32::from_bits(0x3acd_e32e),
+                pressure_segment: segment,
+                load_segment: segment,
+                surface_temperature_segment: segment,
+                tread_temperature_segment: segment,
+                contact_pressure_segment: segment,
+                surface_temperature: [temperature; 8],
+                sector_spare: [temperature; 15],
+                tread_temperature: temperature,
+                carcass_temperature: temperature,
+                ..Default::default()
+            };
+            let mut gas = crate::spring_damper::UpdateTerms {
+                scale: 0.0,
+                numerator: state.inner_air_temperature,
+                denominator: state.air_pressure,
+                response: state.inner_air_volume,
+            };
+            crate::spring_damper::solve_scale(&mut gas, 287.0);
+            state.inner_air_mass = gas.scale;
+            let scratch = Scratch {
+                contact_point: Default::default(),
+                contact_frame: Default::default(),
+                material: WORDS.map(|word| if word % 4 == 0 { REAL_NAME } else { 0 }),
+                static_friction_dirty: 0,
+                static_friction: 0.0,
+                kinetic_friction_dirty: 0,
+                kinetic_friction: 0.0,
+                static_friction_soil: 0.0,
+                kinetic_friction_soil: 0.0,
+                sink_factor: 0.0,
+                soil_thickness: 0.0,
+                water_factor: 0.0,
+                rolling_resistance: 0.0,
+                lateral_deflection_ratio: 0.0,
+                camber_radius: 0.0,
+                tread_contact_area: 0.0,
+                patch_length: 0.0,
+                contact_pressure: 0.0,
+                normal_force: 0.0,
+                carcass_force: 0.0,
+                tread_force: 0.0,
+                total_force_ratio: 0.0,
+                tread_force_share: 0.0,
+                indentation: Default::default(),
+                soil_drag: 0.0,
+                lateral_soil_force: 0.0,
+                longitudinal_soil_force: 0.0,
+                lateral_soil_flow: 0.0,
+                soil_flow_aligned: 0.0,
+                soil_flow_opposed: 0.0,
+                speed: 0.0,
+                speed_sq: 0.0,
+                contact_velocity: [0.0; 3],
+                long_slip_velocity: 0.0,
+                spin: 0.0,
+                spin_slip: 0.0,
+                low_speed_a: 0.0,
+                low_speed_b: 0.0,
+                slip_phase: 0.0,
+                cornering_stiffness: 0.0,
+                traction_stiffness: 0.0,
+                lateral_stiffness: 0.0,
+                torsional_stiffness: 0.0,
+                lateral_force: 0.0,
+                longitudinal_force: 0.0,
+                torsion_torque: 0.0,
+                hub_height: 0.0,
+                inclination_sin: 0.0,
+                inclination_cos: 0.0,
+                stiffness_factor: 0.0,
+                pneumatic_trail: 0.0,
+                tread_remaining: 0.0,
+                sector: 0,
+                wet_term: 0.0,
+                rolling_torque: 0.0,
+                extra_force: 0.0,
+                extra_axle_torque: 0.0,
+                extra_term: 0.0,
+                slip_area_scale: 0.0,
+                sliding_weight: 0.0,
+                lateral_phase: 0.0,
+                longitudinal_phase: 0.0,
+                sliding_deflection: 0.0,
+                sliding_torsion: 0.0,
+                sticking_weight: 0.0,
+                stick_phase_a: 0.0,
+                stick_phase_b: 0.0,
+                sticking_deflection: 0.0,
+                sticking_torsion: 0.0,
+                abrasion_rate: 0.0,
+                wear: std::array::from_fn(|i| {
+                    f32::from_bits(damage_word(
+                        crate::car_body::layout::handler::wheel_floats(0, k as u32) + 4 * i as u32,
+                    ))
+                }),
+                signal: [0; 24],
+                in_contact: 0,
+                sector_copy: 0,
+                contact_point_copy: Default::default(),
+                motion_copy: Default::default(),
+                soil_flow_copy: 0,
+                long_slip_velocity_copy: 0,
+                longitudinal_velocity_copy: 0,
+                temperature_grip: 0.0,
+                lateral_friction_force: 0.0,
+                longitudinal_friction_force: 0.0,
+                debug_words: [0; 3],
+                surface_heat_loss: 0.0,
+                frictional_power: 0.0,
+                wet_damping: 0.0,
+                ngp_heat_power: 0.0,
+                tread_heat_loss: 0.0,
+                sidewall_heat_loss: 0.0,
+                smoothed_soil_drag: 0.0,
+                smoothed_drag_weight: 0.0,
+                smoothed_furrow_ratio: 0.0,
+            };
+            Some(Tyre { scratch, state })
+        });
+        CarTyres { images, tyres: Tyres(tyres) }
+    }
+
     /// The tyres of the car at `car`, wheel by wheel, lifted from the image.
     pub fn lift(mem: &Mem, car: u32) -> Self {
         let wheels = crate::car_body::store::CarStore::wheel_pointers(mem, car);
