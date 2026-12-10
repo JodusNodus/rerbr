@@ -140,7 +140,9 @@ pub fn to_spec(car: &AcCar) -> CarSpec {
             reverse_ratio: car.reverse,
             final_drive: car.final_drive,
             diffs: car.diffs.iter().map(diff).collect(),
-            awd_front_share: car.awd_front_share.map(|p| p / 100.0),
+            // A fraction, clamped: a mod's junk share (0 or 1 on an AWD2 placeholder never reaches here; over
+            // 100 % or negative is clamped, as AC's split factor would saturate the axle).
+            awd_front_share: car.awd_front_share.map(|p| (p / 100.0).clamp(0.0, 1.0)),
         },
         brakes: spec::Brakes {
             max_torque: car.brake_torque,

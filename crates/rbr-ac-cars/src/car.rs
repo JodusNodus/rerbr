@@ -271,6 +271,12 @@ fn tyre(ini: &Ini, s: &str) -> Result<Tyre, String> {
 /// `FRONT_DIFF_*` and never uses it (the fronts are an open diff on a massless carrier; `notes/ac-physics-driveline.md`
 /// §1). An AWD car with neither section (Golf R, Audi S3 2008, Fiesta Rally3: only `[DIFFERENTIAL]`) has no centre
 /// diff this reads; `convert` then leaves the nearest peer's.
+/// Whether `drivetrain.ini` is an `AWD2` car with its `[AWD2]` section (the GT-R's coupling; `[AWD]` is then a
+/// zero placeholder whose `FRONT_SHARE` AC never reads).
+fn is_awd2(drv: &Ini) -> bool {
+    drv.str("TRACTION", "TYPE").is_some_and(|t| t.trim().to_uppercase().starts_with("AWD2")) && drv.has_section("AWD2")
+}
+
 fn read_diffs(drv: &Ini, drive: Drive) -> Vec<(String, Diff)> {
     let diff = |s: &str, p: &str| {
         Some(Diff {
@@ -280,8 +286,7 @@ fn read_diffs(drv: &Ini, drive: Drive) -> Vec<(String, Diff)> {
         })
     };
     let mut diffs = Vec::new();
-    let awd2 = drv.str("TRACTION", "TYPE").is_some_and(|t| t.trim().to_uppercase().starts_with("AWD2"))
-        && drv.has_section("AWD2");
+    let awd2 = is_awd2(drv);
     if drive == Drive::Awd {
         let section = if awd2 { "AWD2" } else { "AWD" };
         if awd2 {
@@ -357,7 +362,8 @@ impl AcCar {
             reverse: drv.f64("GEARS", "GEAR_R").unwrap_or(0.0),
             final_drive: need(drv.f64("GEARS", "FINAL"), "GEARS/FINAL")?,
             diffs,
-            awd_front_share: drv.f64("AWD", "FRONT_SHARE"),
+            // `[AWD] FRONT_SHARE` is an AWD key; an AWD2 car's placeholder share (0 or 1) is not read by AC.
+            awd_front_share: if is_awd2(&drv) { None } else { drv.f64("AWD", "FRONT_SHARE") },
             drag_area: drag_area(data),
             downforce: data.text("aero.ini").map(|t| {
                 let aero = Ini::parse(&t);

@@ -177,9 +177,16 @@ Fiesta Rally3, 5 of the 99 AWD cars with `uksm_volkwagen_golf_r_75` and `vipmute
 diff, with a Report note; Golf R 1.6 -> 54.3 m/s, 10.4 s 0-100. (3) `TYPE=AWD2` cars (the GT-R family: `[AWD]` is a zero placeholder,
 the data is in `[AWD2]`) were read as open: now `[AWD2]` front and rear diffs, the centre a clutch pack of `CENTRE_MAX_TORQUE`
 N·m (a diff's preload equivalent, `centre_locks`): `zl_nissan_skyline_r34` 1.5 m/s -> 46.5, `gmp_bnr34_the_inevitable` 17.9 -> 10.1 s,
-`hk51_traffic_vw_golf_r` 14.0 -> 10.6 s. Still open: AWD cars whose own `[AWD]` centre lock is 0 with a `FRONT_SHARE` (AC splits the
-torque by it, whatever the lock; NGP's centre diff has no split, so lock 0 is open): `as_bmw_m3_g81_touring`, `ksk_nissan_skyline_r32_rm` and
-others drive (12.4, 11.1 s) but `j8_nissan_r32_vspec_2` (15.9 s, 39.5 m/s) is slow. `hsrc_subaru_gc8` (COSMIC, AWD, front share 35) is
+`hk51_traffic_vw_golf_r` 14.0 -> 10.6 s. `FRONT_SHARE` is mapped (`ngp_adapter::write_torque_split`): an AWD car that
+states one becomes drivetrain type 7 with `TorqueSplit_NGP` = `100 x (1 - front_share)` (the rear axle's percent;
+types 6 and 7 otherwise share their init branches, and only type 7 reads the split, splitting the drive term
+`(1 - split)` front, `split` rear). An AWD2 car's placeholder share is not read. Before/after (stage 504, 12000
+steps): `hsrc_subaru_gc8` (share 35, peer type 6) Features 16950 -> 16951, `TorqueSplit_NGP` 65 added, 0-100
+12.36 -> 11.57 s, peak 44.5 -> 46.7 m/s; `rl_lancia_delta_s4_gravel` (share 35) the same keys, 0-100 10.83 s and peak
+45.6 m/s unchanged to 2 dp (the trace differs); the share-50 cars (`ks_toyota_celica_st185_gravel`,
+`hdt_wdt_toyota_yaris_wrc`) drive bit-identical, as a 50 split must. Still slow: `j8_nissan_r32_vspec_2` (16.36 s here)
+— an AWD2 car, so not the share: its centre coupling (ramp 1000, max 2055.5 N·m) maps to a clamped lock 1, which is
+not the coupling. `hsrc_subaru_gc8` (COSMIC, AWD, front share 35) is
 a knife edge too: its launch yaws (beta -0.9 rad) and the autopilot recovers late; inclination +-0.01 on either axle gives 11.1 to
 18.5 s (12.8 s now), its peak (46-47 m/s) is stable. The coherent-group rule is also strict now (`synth::merge`): all `COHERENT` keys of
 a wheel's blocks, and `SteeringRackRatio`, come from the one nearest car that has the block, absences included.
@@ -300,7 +307,8 @@ Mapped from AC's data (`convert::write_dynamics`, `car::aero_downforce`; a missi
 - Left, no counterpart or no verified one: the clutch (`[CLUTCH] MAX_TORQUE`: NGP has no clutch capacity key, only the launch help),
   gearshift times (`CHANGE_UP/DN_TIME`, autoclutch: NGP's `ShiftLatency_NGP` and gear actuator times are not read by the port, so their
   meaning is unverified), engine braking (`[COAST_REF]`: NGP's engine friction comes from its thermal model's coefficients), brake
-  discs (`brakes.ini` gives torque only: no disc size), `FRONT_SHARE` of an AWD car (NGP's centre diff has no split key).
+  discs (`brakes.ini` gives torque only: no disc size), the centre diff's maps (`FRONT_SHARE` is mapped as a type 7
+  `TorqueSplit_NGP`, above).
 
 Dependence test: each car converted against the full corpus (42 packs), the full one minus the peers it chose (`--exclude` per name:
 2 to 7 packs gone, the rest of the layout's cars left), and every third pack (`--every 3`); same headless drive (504 flat out, release
@@ -340,7 +348,8 @@ physics runs today: AC car -> `CarSpec` (`spec::to_spec`, `from_car_dir`) -> NGP
   `engine` (torque curve with boost, idle, limit, inertia, displacement?, mass?), `driveline` (layout, gear ratios, reverse, final drive, diffs by position with power/coast lock
   and preload, AWD front share?), `brakes` (max torque, front share, handbrake torque, disc radius? and mass? per axle), `aero` (downforce front/rear at a reference speed?), `steering` (lock at the wheel?, ratio?).
   `?` = optional: where unset the adapter keeps the reference pack's value and says so. A live-axle or other axle has no hardpoints: the adapter keeps the reference's block for it (a note), as before.
-  `awd_front_share` and `toe_out` are recorded but not mapped (NGP's centre diff has no split key; the toe comes from the geometry).
+  `awd_front_share` is recorded (clamped to 0 to 1; an AWD2 placeholder share is dropped) and mapped to a type 7
+  `TorqueSplit_NGP` (above); `toe_out` is recorded but not mapped (the toe comes from the geometry).
 - The adapter (`ngp_adapter.rs`, the old `convert.rs` moved with its history, written over a copy of one reference pack). **The reference** is the installed pack nearest the spec: its drive layout, gear
   count (or the nearest count), then nearest in log mass and log power, `synth::nearest_to`'s first. Every NGP-only constant comes from that one car, the coherent groups (geometry,
   drivetrain type, steering rack) trivially with them. R2 with the NGP R2 left out: Twingo R1 (98 kW, 1230 kg) for the AC R2's 113 kW, 1130 kg; Yaris: Focus WRC 2006. The geometry fit
@@ -384,7 +393,8 @@ physics runs today: AC car -> `CarSpec` (`spec::to_spec`, `from_car_dir`) -> NGP
 
 - Hinge geometry: built and wired ("Suspension geometry"). Open: rears whose pivots are not along the car (the R2's torsion
   beam, the E30), DWB camber curves a strut cannot follow, live axles, the slow launches above.
-- Differentials (AC power/coast/preload against NGP's 11-point maps; AC's `FRONT_SHARE` is not mapped), turbo keys. Option ranges of
+- Differentials (AC power/coast/preload against NGP's 11-point maps; an AWD2 centre coupling is a clamped lock, not
+  the coupling), turbo keys. Option ranges of
   the dampers and springs (`r_*.lsp` `SpringDamperOptions*`) are the peers' median: AC's rates can lie outside them.
 - Gear counts: 2 to 8 gears (above). Not driven with the stock autopilot beyond row 7.
 - Slow launches seen in the survey drives, not gear-related: `ks_abarth_595ss` (turbo, RWD: the engine collapses from the limiter to

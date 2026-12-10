@@ -343,6 +343,23 @@ fn write_gear_rows(e: &mut Edit, ratios: &[f64], final_drive: f64, layout: &gear
     Ok(())
 }
 
+/// `r_<surface>.lsp` `DriveOptions`: an AWD car's fixed front/rear torque split as NGP's drivetrain type 7.
+/// AC splits the engine torque by `FRONT_SHARE` whatever the centre diff's lock (the front shafts take
+/// `2sΔ`, the rears `2(1-s)Δ`); NGP has no split on types 1 to 6 (the split factor is a fixed 50:50), and on
+/// type 7 the drive term splits by `TorqueSplit_NGP` percent to the rear axle (`car_init::drive`, types 6 and 7
+/// otherwise take the same init branches). So: the low nibble of `Features_NGP` becomes 7 (the diff-type nibbles
+/// above it stay the reference's) and `TorqueSplit_NGP` is `100 x (1 - front_share)`, an integer percent as the
+/// key is read. `None` (a two-wheel-drive car, an AWD2 car, or an AWD car with no `[AWD] FRONT_SHARE`) leaves
+/// the reference's drivetrain type and split untouched.
+fn write_torque_split(e: &mut Edit, front_share: Option<f64>) -> Result<(), String> {
+    let Some(s) = front_share else { return Ok(()) };
+    let features = e.get_f64(&["DriveOptions"], "Features_NGP")? as u32;
+    // The reference word with its type nibble replaced: it depends on the reference, so it is not a spec write.
+    e.num_ref(&["DriveOptions"], "Features_NGP", ((features & !0xF) | 7) as f64)?;
+    let rear_pct = ((1.0 - s.clamp(0.0, 1.0)) * 100.0).round();
+    e.set_or_add(&["DriveOptions"], "TorqueSplit_NGP", &n(rear_pct), "Features_NGP")
+}
+
 /// `setups/d_<surface>.lsp`: the row each setup gear takes, the final drive's and the drop gear's.
 fn write_gear_ids(e: &mut Edit, layout: &gears::Layout) -> Result<(), String> {
     let drive = ["Drive"];
@@ -800,6 +817,11 @@ fn apply(spec: &CarSpec, pack: &mut Pack, gear_count_free: bool) -> Result<(), S
                 .chain(spec.driveline.gear_ratios.iter().copied())
                 .collect();
             write_gear_rows(e, &ratios, spec.driveline.final_drive, &layout)?;
+            // The fixed front share, on an AWD car that states one, as a type 7 split. An AWD2 car states
+            // none (its `[AWD]` share is a placeholder the reader drops), so it keeps the reference's type.
+            let front_share =
+                (spec.driveline.layout == Layout::Awd).then_some(spec.driveline.awd_front_share).flatten();
+            write_torque_split(e, front_share)?;
             Ok(())
         })?;
 
@@ -1052,6 +1074,31 @@ mod tests {
         };
         assert!((ratio(10) - 4.0).abs() < 0.1, "{}", ratio(10));
         assert_eq!(d.get_f64(&["Drive"], "DropGearId").unwrap(), 10.0);
+    }
+
+    #[test]
+    fn a_front_share_becomes_a_type_7_torque_split() {
+        // A type 6 pack (0x4436: centre locked, front and rear torque-biasing) with no TorqueSplit key.
+        let mut e = Edit::new(
+            Lsp::new("((\"x\"\n DriveOptions\n (\"(null)\"\n  Features_NGP 17462\n  Gears 7\n ))\n".into()),
+            "r",
+        );
+        // No stated share: the reference's type and (absent) split stay.
+        write_torque_split(&mut e, None).unwrap();
+        assert_eq!(e.get_f64(&["DriveOptions"], "Features_NGP").unwrap(), 17462.0);
+        assert!(e.lsp.get(&["DriveOptions"], "TorqueSplit_NGP").is_err());
+        // 35 % to the front is a rear split of 65: type 7, the diff nibbles kept, the key added after Features.
+        write_torque_split(&mut e, Some(0.35)).unwrap();
+        let features = e.get_f64(&["DriveOptions"], "Features_NGP").unwrap() as u32;
+        assert_eq!((features & 0xF, features & !0xF), (7, 17462 & !0xF));
+        assert_eq!(e.get_f64(&["DriveOptions"], "TorqueSplit_NGP").unwrap(), 65.0);
+        assert!(e.lsp.text.find("TorqueSplit_NGP").unwrap() < e.lsp.text.find("Gears").unwrap());
+        // A stated 50 % is still type 7 with a 50 split (the type6 50:50 factor, written down).
+        write_torque_split(&mut e, Some(0.5)).unwrap();
+        assert_eq!(e.get_f64(&["DriveOptions"], "TorqueSplit_NGP").unwrap(), 50.0);
+        // Out-of-range shares clamp to the axles.
+        write_torque_split(&mut e, Some(1.4)).unwrap();
+        assert_eq!(e.get_f64(&["DriveOptions"], "TorqueSplit_NGP").unwrap(), 0.0);
     }
 
     fn diff(power_lock: f64, coast_lock: f64, preload: f64) -> Diff {
