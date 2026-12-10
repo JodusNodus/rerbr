@@ -620,7 +620,13 @@ Stages, each bit-exact and on the poison build; after the dispatch round (slots 
    car's hinged slots (+0x480..+0x48c) are held as ids in `Entities` (lowered only when changed); hinged own
    words go through `HeldSolid::own`/`set_own`, never `Solid::get`/`set` (those index the solid span 0x100..0x3b8,
    so a `Hinged` field at +0x3e8 read index 186 of 174 words and broke the boot in `SimEFE0` during `UpdateA720`'s
-   wire damage). Remaining: event records, solver rows, cell-link items, child lists, exclusion sets.
+   wire damage). Done for mounted bodies (2026-12-10, `refactor/entity-mounted`): the car's body slots
+   (car+0x480..+0x49c, four hinged then four mounted — `Vf64x`, `Vf6cx`, the step and the wiring all loop over
+   four mounted bodies, so the lift names four, not three) are one held array with one lower loop; `CoreStore`'s
+   mounted methods take the body as `EntityId` (the unit pose tests lift a table now), the owner via
+   `Entities::owner`, `event_sent` via `HeldSolid::own`/`set_own`, the position/linear/mount velocities via
+   `HeldSolid::get`/`set` on their `Solid` fields. Remaining: event records, solver rows, cell-link items, child
+   lists, exclusion sets.
 4. Per-entity words typed: flags +0x60, grid +0x64, bounds +0x80; the world entities (ground, wall, dummy, mesh).
 5. Boot builds the world from the game files; the lift from the image goes.
 

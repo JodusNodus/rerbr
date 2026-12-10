@@ -305,7 +305,8 @@ pub fn apply_impulse(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, args: [
         }
         Kind::Body(Body::Hinged) => crate::step::entities::sim_f350_at(host, mem, entry, this, args),
         Kind::Body(Body::Mounted) => {
-            let owner = crate::step::physics_core::on_core_in(host, mem, |core| core.mounted_owner(this));
+            let body = host.typed().entities.id(this).expect("a mounted body is in the entity table");
+            let owner = crate::step::physics_core::on_core_in(host, mem, |core| core.mounted_owner(body));
             if owner == 0 {
                 crate::step::rigid_body::solid_impulse_at(host, mem, entry, this, args);
                 0

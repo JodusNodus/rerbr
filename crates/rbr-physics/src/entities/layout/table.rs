@@ -1,8 +1,8 @@
 //! One entity table for the solids and the lists: every entity reachable from the four state lists and their
 //! children, sorted by address, with the car's solids found first. `EntityId` is an entry's position. Per entry: the
 //! address, the kind (`kind_of`, lifted once), the six list words, the parent (+0x44, every entry) and the owner
-//! (+0x3d0, hinged and mounted bodies only) as ids, and, for a solid, its held words. The car's hinged slots
-//! (car+0x480..+0x48c) are held as ids too. One search per address answers both.
+//! (+0x3d0, hinged and mounted bodies only) as ids, and, for a solid, its held words. The car's body slots
+//! (car+0x480..+0x49c, four hinged then four mounted) are held as ids too. One search per address answers both.
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -37,9 +37,12 @@ const LAST_WORD: u32 = 0x50;
 /// An entity's parent link (+0x44, every entry) and owner link (+0x3d0, hinged and mounted bodies only).
 const PARENT_AT: u32 = 0x44;
 const OWNER_AT: u32 = 0x3D0;
-/// The car's hinged slots (car+0x480 + 4 i, four tags).
-const HINGED_SLOTS_AT: u32 = 0x480;
-const HINGED_SLOTS: u32 = 4;
+/// The car's body slots (car+0x480 + 4 i): four hinged, then four mounted (`CCar::Vf64x`, `Vf6cx`, the step and the
+/// wiring all loop over four mounted bodies).
+const SLOTS_AT: u32 = 0x480;
+const SLOTS: u32 = 8;
+/// The first mounted slot: the four hinged slots come first.
+const MOUNTED_FIRST: u32 = 4;
 
 /// The index in an entry's list words of the word `off` bytes into the entity.
 fn list_slot(off: u32) -> Option<usize> {
@@ -134,12 +137,12 @@ pub struct Entities {
     bounds: Range<u32>,
     /// From the first entry's address to the last one's end: words outside it are no entry's.
     range: Range<u32>,
-    /// The car whose hinged slots are held (car+0x480..+0x490), 0 for none.
+    /// The car whose body slots are held (car+0x480..+0x4a0), 0 for none.
     car_at: u32,
-    /// The car's hinged slots as ids, with their lifted copy.
-    hinged: Cell<[Option<EntityId>; 4]>,
-    hinged_lifted: Cell<[Option<EntityId>; 4]>,
-    hinged_dirty: Cell<bool>,
+    /// The car's body slots as ids, with their lifted copy.
+    slots: Cell<[Option<EntityId>; 8]>,
+    slots_lifted: Cell<[Option<EntityId>; 8]>,
+    slots_dirty: Cell<bool>,
     /// The entry the last word found was in: runs read and write one entry's words in a row.
     last: Cell<usize>,
     /// The gap between two entries the last word not found was in.
@@ -151,7 +154,7 @@ impl PartialEq for Entities {
         self.state == other.state
             && self.heads.get() == other.heads.get()
             && self.car_at == other.car_at
-            && self.hinged.get() == other.hinged.get()
+            && self.slots.get() == other.slots.get()
             && self.entries == other.entries
     }
 }
@@ -187,8 +190,8 @@ impl Entities {
                 name(mem.u32(wheel_list_at(car, k)), wheels[k as usize], None);
                 name(mem.u32(hinged_slot(car, k)), hinged[k as usize], Some(&HINGED_OWN));
             }
-            for k in 0..3 {
-                let mounted = ["mounted0 solid", "mounted1 solid", "mounted2 solid"];
+            for k in 0..4 {
+                let mounted = ["mounted0 solid", "mounted1 solid", "mounted2 solid", "mounted3 solid"];
                 name(mem.u32(mounted_slot(car, k)), mounted[k as usize], Some(&MOUNTED_OWN));
             }
         }
@@ -222,7 +225,7 @@ impl Entities {
         // Two solids never overlap; the entries stay sorted.
         debug_assert!(entries.windows(2).all(|w| w[0].at < w[1].at));
         let starts: Vec<u32> = entries.iter().map(|e| e.at).collect();
-        // The relations as ids: the parent (every entry), the owner (hinged and mounted bodies) and the car's hinged
+        // The relations as ids: the parent (every entry), the owner (hinged and mounted bodies) and the car's body
         // slots.
         for e in &entries {
             let parent = id_in(&starts, mem.u32(e.at + PARENT_AT));
@@ -232,10 +235,10 @@ impl Entities {
             e.owner.set(owner);
             e.owner_lifted.set(owner);
         }
-        let hinged_ids: [Option<EntityId>; 4] = if car != 0 {
-            std::array::from_fn(|k| id_in(&starts, mem.u32(hinged_slot(car, k as u32))))
+        let slot_ids: [Option<EntityId>; 8] = if car != 0 {
+            std::array::from_fn(|k| id_in(&starts, mem.u32(car + SLOTS_AT + 4 * k as u32)))
         } else {
-            [None; 4]
+            [None; 8]
         };
         // The car's solids resolved to ids with their extents, sorted by address.
         let mut car_ids: Vec<_> = car_names
@@ -282,15 +285,15 @@ impl Entities {
             bounds,
             range,
             car_at: car,
-            hinged: Cell::new(hinged_ids),
-            hinged_lifted: Cell::new(hinged_ids),
-            hinged_dirty: Cell::new(false),
+            slots: Cell::new(slot_ids),
+            slots_lifted: Cell::new(slot_ids),
+            slots_dirty: Cell::new(false),
             last: Cell::new(0),
             gap: Cell::new((0, 0)),
         }
     }
 
-    /// Writes back the heads, the relations and the hinged slots that differ, and the entries' words.
+    /// Writes back the heads, the relations and the body slots that differ, and the entries' words.
     pub fn lower(&self, mem: &mut Mem) {
         let (heads, image) = (self.heads.get(), self.lifted_heads.get());
         for (l, off) in LIST_OFFSETS.into_iter().enumerate() {
@@ -301,15 +304,14 @@ impl Entities {
             }
         }
         self.lifted_heads.set(heads);
-        if self.hinged_dirty.take() {
-            let (slots, lifted) = (self.hinged.get(), self.hinged_lifted.get());
-            for k in 0..HINGED_SLOTS {
+        if self.slots_dirty.take() {
+            let (slots, lifted) = (self.slots.get(), self.slots_lifted.get());
+            for k in 0..SLOTS {
                 if slots[k as usize] != lifted[k as usize] {
-                    let at = hinged_slot(self.car_at, k);
-                    mem.set_u32(at, self.address_of(slots[k as usize]));
+                    mem.set_u32(self.car_at + SLOTS_AT + 4 * k, self.address_of(slots[k as usize]));
                 }
             }
-            self.hinged_lifted.set(slots);
+            self.slots_lifted.set(slots);
         }
         for e in &self.entries {
             if e.lists_dirty.take() {
@@ -340,7 +342,7 @@ impl Entities {
     }
 
     /// Every owned byte range, named: the four lists' head, tail and count, per entry its links, its child head,
-    /// tail and count, its parent and (for hinged and mounted bodies) its owner, the car's hinged slots, and a solid's
+    /// tail and count, its parent and (for hinged and mounted bodies) its owner, the car's body slots, and a solid's
     /// named words.
     pub fn owned(&self) -> Vec<(Range<u32>, String)> {
         let mut out = Vec::new();
@@ -367,15 +369,12 @@ impl Entities {
             }
         }
         if self.car_at != 0 {
-            out.push((
-                self.car_at + HINGED_SLOTS_AT..self.car_at + HINGED_SLOTS_AT + 4 * HINGED_SLOTS,
-                "car hinged slots".to_string(),
-            ));
+            out.push((self.car_at + SLOTS_AT..self.car_at + SLOTS_AT + 4 * SLOTS, "car body slots".to_string()));
         }
         out
     }
 
-    /// FNV-1a 64-bit hash over the heads, the hinged slots and every entry's address, list words, relations and
+    /// FNV-1a 64-bit hash over the heads, the body slots and every entry's address, list words, relations and
     /// solid words.
     pub fn words_hash(&self) -> u64 {
         let mut h = 0xcbf2_9ce4_8422_2325u64;
@@ -383,7 +382,7 @@ impl Entities {
         mix(self.state);
         mix(self.car_at);
         self.heads.get().into_iter().flatten().for_each(&mut mix);
-        self.hinged.get().into_iter().for_each(|id| mix(id.map_or(u32::MAX, |id| id.0)));
+        self.slots.get().into_iter().for_each(|id| mix(id.map_or(u32::MAX, |id| id.0)));
         for e in &self.entries {
             mix(e.at);
             e.lists.get().into_iter().for_each(&mut mix);
@@ -431,17 +430,37 @@ impl Entities {
         self.entries.get(id.index()).and_then(|e| e.solid.as_ref())
     }
 
+    /// The car's body slot `i` (car+0x480 + 4 i: four hinged, then four mounted) as an id, or None.
+    fn body_slot(&self, i: u32) -> Option<EntityId> {
+        self.slots.get()[i as usize]
+    }
+
+    /// Stores the car's body slot `i`.
+    fn set_body_slot(&self, i: u32, body: Option<EntityId>) {
+        let mut slots = self.slots.get();
+        slots[i as usize] = body;
+        self.slots.set(slots);
+        self.slots_dirty.set(true);
+    }
+
     /// The hinged slot `i` (car+0x480 + 4 i) as an id, or None.
     pub fn hinged_slot(&self, i: u32) -> Option<EntityId> {
-        self.hinged.get()[i as usize]
+        self.body_slot(i)
     }
 
     /// Stores the hinged slot `i` (car+0x480 + 4 i).
     pub fn set_hinged_slot(&self, i: u32, body: Option<EntityId>) {
-        let mut slots = self.hinged.get();
-        slots[i as usize] = body;
-        self.hinged.set(slots);
-        self.hinged_dirty.set(true);
+        self.set_body_slot(i, body);
+    }
+
+    /// The mounted slot `i` (car+0x490 + 4 i) as an id, or None.
+    pub fn mounted_slot(&self, i: u32) -> Option<EntityId> {
+        self.body_slot(MOUNTED_FIRST + i)
+    }
+
+    /// Stores the mounted slot `i` (car+0x490 + 4 i).
+    pub fn set_mounted_slot(&self, i: u32, body: Option<EntityId>) {
+        self.set_body_slot(MOUNTED_FIRST + i, body);
     }
 
     /// The entry holding `at` (whose extent covers it): the entry found last first, then the car's entries,
@@ -517,18 +536,19 @@ impl Entities {
         })
     }
 
-    fn hinged_index(&self, at: u32) -> Option<u32> {
+    fn slot_index(&self, at: u32) -> Option<u32> {
         if self.car_at == 0 || !at.is_multiple_of(4) {
             return None;
         }
-        let off = at.wrapping_sub(self.car_at + HINGED_SLOTS_AT);
-        (off < 4 * HINGED_SLOTS).then_some(off / 4)
+        let off = at.wrapping_sub(self.car_at + SLOTS_AT);
+        (off < 4 * SLOTS).then_some(off / 4)
     }
 
-    /// The held word at `at`: a hinged slot, an entry's parent or owner, list word, solid's named word or list head.
+    /// The held word at `at`: a body slot's address, an entry's parent or owner, list word, solid's named word or
+    /// list head.
     pub fn read(&self, at: u32) -> Option<u32> {
-        if let Some(i) = self.hinged_index(at) {
-            return Some(self.address_of(self.hinged.get()[i as usize]));
+        if let Some(i) = self.slot_index(at) {
+            return Some(self.address_of(self.body_slot(i)));
         }
         if let Some((e, off)) = self.find(at) {
             if off == PARENT_AT {
@@ -549,8 +569,8 @@ impl Entities {
     /// Stores the held word at `at`; false where no held word is. A relation address that is not in the table
     /// is a bug (the table holds every reachable entity).
     pub fn write(&self, at: u32, value: u32) -> bool {
-        if let Some(i) = self.hinged_index(at) {
-            self.set_hinged_slot(i, id_in(&self.starts, value));
+        if let Some(i) = self.slot_index(at) {
+            self.set_body_slot(i, id_in(&self.starts, value));
             return true;
         }
         if let Some((e, off)) = self.find(at) {
@@ -605,8 +625,8 @@ impl Entities {
     #[inline]
     pub fn words<const N: usize>(&self, mem: &Mem, at: u32) -> [u32; N] {
         const { assert!(4 * N < 0x100, "a block reaches past the solid it starts in into the next") };
-        // Relations and hinged slots go word by word through the held ids; bulk blocks are solid vectors.
-        if self.hinged_index(at).is_some() {
+        // Relations and body slots go word by word through the held ids; bulk blocks are solid vectors.
+        if self.slot_index(at).is_some() {
             return std::array::from_fn(|k| self.word(mem, at.wrapping_add(4 * k as u32)));
         }
         match self.find(at) {
@@ -629,7 +649,7 @@ impl Entities {
     /// Stores four words from `at` ([`Entities::set_word`]), the entry found once (see [`Entities::words`]).
     #[inline]
     pub fn set_words4(&self, mem: &mut Mem, at: u32, words: [u32; 4]) {
-        if self.hinged_index(at).is_some() {
+        if self.slot_index(at).is_some() {
             (0..16).step_by(4).zip(words).for_each(|(k, word)| self.set_word(mem, at.wrapping_add(k), word));
             return;
         }
