@@ -36,7 +36,7 @@ fn pack(shape_peak: &str, gravel_radius: &str) -> Vec<PackFile> {
              (\"Wheel\" (\"CAR_WHEEL_LB\" InverseMass 0.025 vecDriveAxleJointPos_VF 0.3 0 0.2)))))"
         )
     };
-    let options = "((\"(null)\" CarOptions (\"(null)\" InverseMass 0.001)\nEngineOptions (\"(null)\" IdleRPM_NGP 1000 MaxTorque_NGP 400)\n\
+    let options = "((\"(null)\" CarOptions (\"(null)\" InverseMass 0.001 MaxSteeringLockRangeMin 0.3 MaxSteeringLockRangeMax 1.2 MaxSteeringLockRangeStep 0.05)\nEngineOptions (\"(null)\" IdleRPM_NGP 1000 MaxTorque_NGP 400)\n\
                     DriveOptions (\"(null)\" DriveTrainLoss_NGP 12 Features_NGP 5 GearList00Pinion 0 GearList00Gear 0 \
                     GearList01Pinion 10 GearList01Gear -32 GearList02Pinion 0 GearList02Gear 0 GearList03Pinion 12 GearList03Gear 36 \
                     GearList04Pinion 20 GearList04Gear 30 GearList05Pinion 24 GearList05Gear 25 GearList06Pinion 50 GearList06Gear 12)))";
@@ -65,7 +65,16 @@ fn each_mapping_converts_and_inverts() {
     assert_eq!((c.aero.frontal_area, c.aero.drag_coefficient, c.tyre_radius), (Some(2.0), Some(0.4), Some(0.3)));
     let d = c.aero.downforce.unwrap();
     assert_eq!((d.front, d.rear), (1000.0, 1500.0));
-    assert_eq!((c.steering.road_wheel_lock_rad, c.steering.rack_travel_per_turn), (Some(0.6), Some(0.05)));
+    // MaxSteeringLock 0.6 is the steering wheel's turns to full lock: 0.6 turns of angle, one side.
+    assert_eq!(c.steering.rack_travel_per_turn, Some(0.05));
+    assert!((c.steering.steering_wheel_lock_rad.unwrap() - 0.6 * std::f64::consts::TAU).abs() < 1e-12);
+    assert!((c.steering.turns_to_full_lock().unwrap() - 0.6).abs() < 1e-12);
+    assert!((c.steering.rack_travel_at_full_lock().unwrap() - 0.03).abs() < 1e-12);
+    // The lock range parameter names the same field, its turns read as radians too.
+    let range = &c.setup["steering.steering_wheel_lock_rad"];
+    assert!((range.min.base.unwrap() - 0.3 * std::f64::consts::TAU).abs() < 1e-12);
+    assert!((range.max.base.unwrap() - 1.2 * std::f64::consts::TAU).abs() < 1e-12);
+    assert!((range.step.base.unwrap() - 0.05 * std::f64::consts::TAU).abs() < 1e-12);
     let t = c.engine.torque.as_ref().unwrap();
     assert_eq!((t.points.len(), t.peak()), (16, Some((400.0, 2500.0))));
     assert_eq!((c.engine.idle_rpm, c.engine.rev_limit_rpm, c.engine.inertia), (Some(1000.0), Some(7000.0), Some(0.1)));
@@ -87,6 +96,14 @@ fn each_mapping_converts_and_inverts() {
     assert_eq!(back[5].bytes, b"free text");
     let again = import("t", &back).unwrap().car;
     assert_eq!(again, done.car);
+}
+
+#[test]
+fn a_spec_without_the_lock_fails_naming_the_field() {
+    let mut car = import("t", &pack("1.0", "0.12")).unwrap().car;
+    car.steering.steering_wheel_lock_rad = None;
+    let err = export(&car).unwrap_err();
+    assert!(err.contains("steering.steering_wheel_lock_rad"), "{err}");
 }
 
 #[test]
