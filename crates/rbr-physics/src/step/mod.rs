@@ -110,6 +110,14 @@ pub trait Host {
     fn query_counter(&self, _out: u32) -> u32 {
         unimplemented!("a test host counts nothing")
     }
+    /// CRT scalar or array allocation on the runner's heap, counted as one run, without an emulated call frame.
+    fn alloc(&self, _size: u32) -> u32 {
+        unimplemented!("a test host has no allocator")
+    }
+    /// CRT scalar or array release on the runner's heap, counted as one run.
+    fn free(&self, _block: u32) {
+        unimplemented!("a test host has no allocator")
+    }
     /// The esp a call at `sp` enters its callee at (0: the host places it).
     fn call_esp(&self, sp: u32) -> u32 {
         sp

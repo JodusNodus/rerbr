@@ -179,6 +179,17 @@ pub fn sleep(host: &dyn Host, mem: &mut Mem, call_sp: u32, entity: u32) {
     }
 }
 
+/// Slot 0x90, the solid's wake. The entity's non-solid override has no standalone port.
+pub fn wake(host: &dyn Host, mem: &mut Mem, call_sp: u32, entity: u32) {
+    match kind_of(mem, entity) {
+        Kind::Body(Body::CarBody) | Kind::World(_) => panic!("slot 0x90 (wake) on a non-solid at {entity:#x}"),
+        Kind::Body(_) => {
+            crate::step::rigid_body::dispatch(host, mem, call_sp, crate::step::rigid_body::E43VF90, entity, &[])
+                .expect("the solid wake has a Rust port");
+        }
+    }
+}
+
 /// Slot 0x158, refile or soften: the car's name and soften, the solid's soften, or the entity's parent forwarding.
 pub fn refile(host: &dyn Host, mem: &mut Mem, call_sp: u32, entity: u32) -> u32 {
     match kind_of(mem, entity) {
