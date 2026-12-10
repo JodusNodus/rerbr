@@ -12,7 +12,6 @@ use crate::store::Raw;
 
 use super::{on_collision, Callees};
 use crate::step::entities::Op;
-use crate::step::rigid_body::OPERATOR_NEW;
 use crate::step::Host;
 
 /// `E37EvOps::Query4390` entered at `esp` on the event with its five words, as the binding runs it: eax.
@@ -154,8 +153,8 @@ impl WakeHost for DueEventCalls<'_> {
         crate::step::entities::dispatch::end_step(self.host, &mut self.mem, body)
     }
 
-    fn wake(&mut self, target: u32, body: u32) {
-        crate::step::wheel::call_wheel(self.host, body, 0, target, body, &[]);
+    fn wake(&mut self, _target: u32, body: u32) {
+        crate::step::entities::dispatch::wake(self.host, &mut self.mem, 0, body);
     }
 }
 
@@ -369,20 +368,19 @@ impl event::MakeEventHost<CollisionView<'_>> for MakeEventCalls<'_> {
     }
 }
 
-/// `E36AllocEvent` entered at `esp`: the pool's head, or `operator new` (a tail jump, at the entry esp) when the pool is
-/// empty.
-pub(crate) fn alloc_event_at(host: &dyn Host, mem: &mut Mem, esp: u32, size: u32) -> u32 {
-    event::alloc_event(mem, size, &mut AllocAt { host, sp: esp })
+/// `E36AllocEvent`: the pool's head, or a block from the runner's heap when the pool is empty. The allocator
+/// needs no emulated stack frame.
+pub(crate) fn alloc_event_at(host: &dyn Host, mem: &mut Mem, _esp: u32, size: u32) -> u32 {
+    event::alloc_event(mem, size, &mut AllocAt { host })
 }
 
 struct AllocAt<'a> {
     host: &'a dyn Host,
-    sp: u32,
 }
 
 impl event::AllocEventHost for AllocAt<'_> {
     fn operator_new(&mut self, size: u32) -> u32 {
-        self.host.call_at(self.sp, OPERATOR_NEW, 0, &[size]).eax
+        self.host.alloc(size)
     }
 }
 

@@ -1,11 +1,9 @@
 //! The entity tree walks (`crate::entities::tree`, 0x51a1f0-0x51a4b0), the pair walkers and
 //! `E43PairWalk::MB560` (`crate::entities::walk`, 0x51afe0-0x51b560) and the walk functor. A walk reads the
-//! node's child list in the original's memory, asks each child's gate (vtable slot 32) and calls the child's slot through
-//! the host.
+//! node's child list, asks each child's gate and runs its pass through the entity-kind dispatch.
 
 use crate::entities::frame::Hook;
 use crate::entities::layout;
-use crate::entities::layout::{call_stored, FunctorCalls};
 use crate::entities::store::EntityStore;
 use crate::entities::tree::{
     integrate, name_walk, walk_gated, walk_pre_order, ChildCall, Children, GatedCalls, Integrate, NameWalk, PreOrder,
@@ -45,11 +43,10 @@ const NAME_DEPTHS: Depths = depths(32, 28);
 /// The name walk's functor object: the original's frame holds it at entry-20 (vtable, then the callback).
 const NAME_FUNCTOR_AT: u32 = 20;
 
-const NAME_FUNCTOR_VTABLE: u32 = 0x73cbe8; // the name walk's functor object: its vtable (slot 1 is the call) ...
-const NAME_FUNCTOR_CALLBACK: u32 = 0x5194a0; // ... and the callback the functor's call makes
+/// The name walk's functor vtable; slot 1 is `CPlainUnaryFunction::Vf04x`.
+const NAME_FUNCTOR_VTABLE: u32 = 0x73cbe8;
 
-/// The walk's calls on the original's objects, through the host. A child's gate and its call are its virtual slots,
-/// called with the child as `this`; they enter at the original's depths below `esp` (depth 0: the harness places them).
+/// The walk's calls on its children, entering at the original's depths below `esp`.
 struct Walk<'a> {
     mem: Mem,
     host: &'a dyn Host,
@@ -86,44 +83,42 @@ impl Children for Walk<'_> {
 
 impl GatedCalls for Walk<'_> {
     fn call(&mut self, child: u32, call: ChildCall) {
-        let (slot, arg) = match call {
-            ChildCall::Substep(p) => (0x20, Some(p)),
-            ChildCall::UnknownPass => (0x28, None),
-            ChildCall::Init => (0x48, None),
-            ChildCall::CarHook(p) => (0x58, Some(p)),
-            ChildCall::Force => (0x5c, None),
-            ChildCall::Torque => (0x64, None),
-            ChildCall::UnknownArgPass(p) => (0x68, Some(p)),
-            ChildCall::Integrate(p) => (0x6c, Some(p)),
-        };
-        let target = layout::vtable_target(&self.mem, child, slot);
-        crate::step::wheel::call_wheel(self.host, child, self.at(self.depths.call), target, child, arg.as_slice());
+        let sp = self.at(self.depths.call);
+        use super::dispatch;
+        match call {
+            ChildCall::Substep(p) => dispatch::pre_step(self.host, &mut self.mem, sp, child, f32::from_bits(p)),
+            ChildCall::Init => dispatch::init_pass(self.host, &mut self.mem, sp, child),
+            ChildCall::CarHook(p) => dispatch::child_walk(self.host, &mut self.mem, sp, child, f32::from_bits(p)),
+            ChildCall::Force => dispatch::force_input(self.host, &mut self.mem, sp, child),
+            ChildCall::Torque => dispatch::force_to_accel(self.host, &mut self.mem, sp, child),
+            ChildCall::Integrate(p) => dispatch::integrate(self.host, &mut self.mem, sp, child, f32::from_bits(p)),
+            ChildCall::UnknownPass | ChildCall::UnknownArgPass(_) => unreachable!("no binding walks {call:?}"),
+        }
     }
 }
 
 impl Integrate for Walk<'_> {
     fn name_walk_self(&mut self, node: u32) {
-        let target = layout::vtable_target(&self.mem, node, 0x40);
-        crate::step::wheel::call_wheel(self.host, node, self.at(self.depths.name), target, node, &[]);
+        let sp = self.at(self.depths.name);
+        super::dispatch::refresh_state(self.host, &mut self.mem, sp, node);
     }
 }
 
 impl PreOrder for Walk<'_> {
     fn apply_functor(&mut self, functor: u32, child: u32) {
         let (sp, target) = (self.at(self.depths.call), layout::vtable_target(&self.mem, functor, 0x4));
-        // `CPlainUnaryFunction::Vf04x` runs here on the runner, as its binding (`functor_run`) runs it, without the
-        // call's words (none is read after them: residue audit, notes/physics.md "Store seam").
+        // The name walk's plain functor forwards to the child's refresh slot. Its callback is a tail jump,
+        // so only the functor and the refresh count as runs.
         if target == super::FUNCTOR_VF04X {
-            self.host.ran_direct();
-            let esp = self.host.call_esp(sp);
-            call_stored(&mut Functor { mem: self.mem.clone(), host: self.host, esp }, functor, child);
+            assert_eq!(self.mem.u32(functor + 4), layout::SLOT16_FORWARD, "unknown entity walk callback");
+            let esp = crate::step::enter(self.host, sp);
+            super::dispatch::refresh_state(self.host, &mut self.mem, esp.wrapping_sub(8), child);
             return;
         }
-        let mut mem = self.mem.clone();
-        if crate::step::physics_core::dispatch_detector_vf04(self.host, &mut mem, sp, target, functor, child) {
-            return;
-        }
-        self.host.call_at(sp, target, functor, &[child]);
+        assert!(
+            crate::step::physics_core::dispatch_detector_vf04(self.host, &mut self.mem, sp, target, functor, child),
+            "unknown entity walk functor {target:#x}"
+        );
     }
 
     fn descend(&mut self, child: u32, functor: u32) {
@@ -179,8 +174,7 @@ impl EntityWalk {
 /// residue audit, notes/physics.md "Store seam"). Eax is 0.
 pub(crate) fn walk_at(host: &dyn Host, mem: &Mem, sp: u32, node: u32, walk: EntityWalk) -> u32 {
     let mem = mem.clone();
-    host.ran_direct();
-    let esp = host.call_esp(sp);
+    let esp = crate::step::enter(host, sp);
     run_walk(host, mem, esp, node, walk);
     0
 }
@@ -196,7 +190,7 @@ fn run_walk(host: &dyn Host, mut mem: Mem, esp: u32, node: u32, walk: EntityWalk
             // Its functor object is in the original's frame, at entry-20: the vtable and the callback.
             let functor = esp - NAME_FUNCTOR_AT;
             mem.set_u32(functor, NAME_FUNCTOR_VTABLE);
-            mem.set_u32(functor + 4, NAME_FUNCTOR_CALLBACK);
+            mem.set_u32(functor + 4, layout::SLOT16_FORWARD);
             name_walk(&mut Walk { mem, host, esp, depths }, node, functor);
         }
     }
@@ -247,10 +241,8 @@ impl PairOps for PairWalk<'_> {
                 return;
             }
         }
-        if super::dispatch_entity(self.host, self.mem, sp, target, at, &[a, b]).is_some() {
-            return;
-        }
-        self.host.call_at(sp, target, at, &[a, b]);
+        super::dispatch_entity(self.host, self.mem, sp, target, at, &[a, b])
+            .unwrap_or_else(|| panic!("unknown pair-walk frame hook {target:#x} at {at:#x}"));
     }
 
     fn walk(&mut self, which: Walker, receiver: u32, o2: u32, a: u32, b: u32) -> u32 {
@@ -297,24 +289,6 @@ pub(super) fn copy_vec4(host: &dyn Host, mem: &mut Mem, to: u32, from: u32) {
     for k in 0..4 {
         let word = store.word(from + 4 * k);
         store.set_word(to + 4 * k, word);
-    }
-}
-
-/// The functor's calls: the callee enters below the functor's frame, the argument pushed at entry-4 and the call's
-/// return address at entry-8.
-struct Functor<'a> {
-    mem: Mem,
-    host: &'a dyn Host,
-    esp: u32,
-}
-
-impl FunctorCalls for Functor<'_> {
-    fn word(&self, at: u32) -> u32 {
-        self.mem.u32(at)
-    }
-
-    fn call(&mut self, callee: u32, this: u32, arg: u32) -> u32 {
-        crate::step::wheel::call_wheel(self.host, this, self.esp.wrapping_sub(8), callee, this, &[arg]).eax
     }
 }
 

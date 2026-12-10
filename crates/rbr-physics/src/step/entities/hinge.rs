@@ -301,8 +301,7 @@ impl RefreshCalls for EfeHost<'_> {
     }
 
     fn wake_body(&mut self, this: u32) {
-        let target = self.mem.u32(self.mem.u32(this) + 0x90);
-        crate::step::wheel::call_wheel(self.host, this, self.frame - 0x44, target, this, &[]);
+        super::dispatch::wake(self.host, &mut self.mem, self.frame - 0x44, this);
     }
 
     fn build_axes(&mut self, _this: u32, args: [u32; 6]) {
@@ -546,8 +545,13 @@ impl layout::DetachCalls for DetachHost<'_> {
     }
 
     fn slot(&mut self, mem: &mut Mem, body: u32, slot: u32) {
-        let target = layout::vtable_target(mem, body, slot);
-        crate::step::wheel::call_wheel(self.host, body, self.frame - 4, target, body, &[]);
+        let sp = self.frame - 4;
+        match slot {
+            0x48 => super::dispatch::init_pass(self.host, mem, sp, body),
+            0x54 => super::dispatch::post_contact(self.host, mem, sp, body),
+            0x90 => super::dispatch::wake(self.host, mem, sp, body),
+            _ => unreachable!("unknown detach slot {slot:#x}"),
+        }
     }
 
     fn clear_accumulators(&mut self, mem: &mut Mem, body: u32) {

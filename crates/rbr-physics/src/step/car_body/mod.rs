@@ -109,6 +109,14 @@ impl Host for Frame<'_> {
         self.host.query_counter(out)
     }
 
+    fn alloc(&self, size: u32) -> u32 {
+        self.host.alloc(size)
+    }
+
+    fn free(&self, block: u32) {
+        self.host.free(block);
+    }
+
     fn call_esp(&self, sp: u32) -> u32 {
         self.host.call_esp(self.at(sp))
     }
