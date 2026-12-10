@@ -84,6 +84,8 @@ fn synthetic() -> SpecCar {
             rebound_damping: layered(3500.0),
             fast_bump_damping: layered(1800.0),
             fast_bump_threshold: layered(0.3),
+            // No strut terms: the synthetic car takes build's documented fallbacks.
+            ..Default::default()
         };
         car.suspension[i] = Suspension {
             at_init: Some(InitPose {

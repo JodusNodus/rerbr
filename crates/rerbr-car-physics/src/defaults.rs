@@ -10,21 +10,17 @@ pub const GRAVITY: f32 = 9.80665;
 /// Air density, kg/m³ (the core has no weather; a standard-atmosphere value).
 pub const AIR_DENSITY: f32 = 1.225;
 
-/// Where the spring reaches its free length, m of travel from the `at_init` hub (positive: above it).
-/// The core has no spring free length or preload (they sit in `ngp.*`). The rates as given predict a static
-/// deflection of about 70 mm for a typical corner, and the loaded struts sit 80-130 mm above their init hub
-/// (`notes/car-model.md` step 2), so the free length sits about 20 mm above the init hub: at init the spring
-/// is fully uncompressed (held by the droop stop), loaded it works from there. Guess.
-pub const SPRING_FREE_TRAVEL: f32 = 0.02;
-/// Droop limit, m below the `at_init` hub: how far a wheel can fall. Guess (the core has no travel limits).
-pub const TRAVEL_DROOP: f32 = -0.06;
-/// Bump limit, m above the `at_init` hub. Guess.
-pub const TRAVEL_BUMP: f32 = 0.25;
-/// Where the bump stop engages, m above the `at_init` hub: loaded travel is roughly 0.08-0.10 m, leaving
-/// typical bump travel. Guess (the core has no bump-stop positions).
-pub const BUMP_STOP_ENGAGE: f32 = 0.17;
-/// Bump-stop rate, N/m, where the axle gives none (the core usually does).
-pub const BUMP_STOP_RATE: f32 = 80_000.0;
+/// Fallbacks for a car whose core states no strut terms at all (an AC or synthetic car, which carries
+/// neither the setup's spring lengths nor the derived init motion ratio): the stop positions are the
+/// median of the 42 RSF packs, the free length puts the spring just free at the init travel, the helper
+/// spring is absent, and the motion ratio is 1. These are never used for a car whose core gives the
+/// values (every NGP import does).
+pub const FALLBACK_BUMP_STOP_POS: f32 = 0.14;
+pub const FALLBACK_DROOP_STOP_POS: f32 = 0.32;
+/// Bump-stop rate, N/m along the strut, where neither the axle setup nor the corner's rubber gives one.
+pub const FALLBACK_BUMP_STOP_RATE: f32 = 80_000.0;
+/// Motion ratio at init where the core gives no derived view (see [`FALLBACK_BUMP_STOP_POS`]).
+pub const FALLBACK_MOTION_RATIO: f32 = 1.0;
 /// Spring rate, N s/m damping values and rates where a corner gives none: mid-range rally figures at the
 /// wheel. Guesses (the RSF packs give all of them).
 pub const SPRING_RATE: f32 = 30_000.0;
