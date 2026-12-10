@@ -1,4 +1,4 @@
-//! Textures of a PSSG (`TEXTURE` nodes: DXT1 or DXT5 mip chains) and the library that finds the real one of a material's
+//! Textures of a PSSG (`TEXTURE` nodes: DXT1, DXT5 or BC7 mip chains) and the library that finds the real one of a material's
 //! reference among the files of a route.
 //!
 //! The files hold stubs (4x4 DXT1) for the textures that ship elsewhere: terrain lightmaps (`x_LM.tga` in `tracksplit`,
@@ -12,8 +12,8 @@ use std::rc::Rc;
 pub enum Format {
     Dxt1,
     Dxt5,
-    /// One byte a texel (the cars' bar graph masks, `u8`).
-    U8,
+    /// DiRT Rally 2.0's `BC7` and `BC7_srgb`: 16 bytes a block, kept as BC7 in the `.dds` (DX10 header).
+    Bc7,
 }
 
 impl Format {
@@ -22,8 +22,7 @@ impl Format {
         let blocks = (width as usize).div_ceil(4).max(1) * (height as usize).div_ceil(4).max(1);
         match self {
             Format::Dxt1 => blocks * 8,
-            Format::Dxt5 => blocks * 16,
-            Format::U8 => width as usize * height as usize,
+            Format::Dxt5 | Format::Bc7 => blocks * 16,
         }
     }
 }
@@ -41,27 +40,29 @@ pub struct Texture {
 }
 
 impl Texture {
-    /// A `TEXTURE` node; `None` for formats other than DXT1 and DXT5 or damaged sizes.
+    /// A `TEXTURE` node; `None` for formats other than DXT1, DXT5 and BC7 (the `_srgb` tags included: the same blocks,
+    /// DiRT Rally 2.0 writes them for colour textures) or damaged sizes.
     ///
     /// Non-square textures carry some bytes after the standard chain (127 blocks for 1024x512, 255 for 2048x1024: not a
     /// level, the levels before them decode as the downsampled base); they are left out.
     fn from_node(node: Node) -> Option<Texture> {
-        Texture::from_node_in(node, false)
+        Texture::from_slice(node, 0)
     }
 
-    /// [`Texture::from_node`], also taking the car files' formats when `car`: the `_srgb` ones (the liveries: the same
-    /// blocks, tagged for sampling as sRGB) and `u8` (the interiors' bar graph masks).
-    fn from_node_in(node: Node, car: bool) -> Option<Texture> {
+    /// Image block `slice` of a texture node (a texture array has `arraySize` of them).
+    fn from_slice(node: Node, slice: usize) -> Option<Texture> {
         let format = match node.str("texelFormat")? {
-            "dxt1" => Format::Dxt1,
-            "dxt5" => Format::Dxt5,
-            "dxt1_srgb" if car => Format::Dxt1,
-            "dxt5_srgb" if car => Format::Dxt5,
-            "u8" if car => Format::U8,
+            "dxt1" | "dxt1_srgb" => Format::Dxt1,
+            "dxt5" | "dxt5_srgb" => Format::Dxt5,
+            "BC7" | "BC7_srgb" => Format::Bc7,
             _ => return None,
         };
         let (width, height) = (node.u32("width")?, node.u32("height")?);
-        let stored = node.child("TEXTUREIMAGEBLOCK")?.child_payload("TEXTUREIMAGEBLOCKDATA");
+        let stored = node
+            .children()
+            .filter(|c| c.name() == "TEXTUREIMAGEBLOCK")
+            .nth(slice)?
+            .child_payload("TEXTUREIMAGEBLOCKDATA");
         let (mut levels, mut size) = (0, 0);
         for i in 0..=node.u32("numberMipMapLevels")? {
             let next = size + format.level_bytes((width >> i).max(1), (height >> i).max(1));
@@ -81,12 +82,13 @@ impl Texture {
 
     /// A DDS file of every level held.
     pub fn dds(&self) -> Vec<u8> {
-        if self.format == Format::U8 {
-            return rbr_formats::dds::rgba8_file(self.width, self.height, &self.rgba());
-        }
         let mut out = b"DDS ".to_vec();
         let mips = self.levels > 1;
-        let fourcc: &[u8; 4] = if self.format == Format::Dxt1 { b"DXT1" } else { b"DXT5" };
+        let fourcc: &[u8; 4] = match self.format {
+            Format::Dxt1 => b"DXT1",
+            Format::Bc7 => b"DX10",
+            _ => b"DXT5",
+        };
         let flags = 0x1 | 0x2 | 0x4 | 0x1000 | 0x8_0000 | if mips { 0x2_0000 } else { 0 };
         let caps = 0x1000 | if mips { 0x8 | 0x40_0000 } else { 0 };
         let head: [u32; 31] = {
@@ -104,18 +106,22 @@ impl Texture {
             h
         };
         out.extend(head.iter().flat_map(|v| v.to_le_bytes()));
+        if self.format == Format::Bc7 {
+            // DXGI_FORMAT_BC7_UNORM, a 2D texture, no flags, one in the array, alpha mode unknown.
+            out.extend([98u32, 3, 0, 1, 0].iter().flat_map(|v| v.to_le_bytes()));
+        }
         out.extend(&self.data);
         out
     }
 
-    /// The base level as RGBA8 (a `u8` texture's byte in every channel).
+    /// The base level as RGBA8.
     pub fn rgba(&self) -> Vec<u8> {
         let format = match self.format {
             Format::Dxt1 => texpresso::Format::Bc1,
             Format::Dxt5 => texpresso::Format::Bc3,
-            Format::U8 => {
-                let texels = &self.data[..self.format.level_bytes(self.width, self.height)];
-                return texels.iter().flat_map(|&v| [v; 4]).collect();
+            Format::Bc7 => {
+                let blocks = &self.data[..self.format.level_bytes(self.width, self.height)];
+                return rbr_image::dds_level_rgba(rbr_formats::dds::Format::Bc7, blocks, self.width, self.height);
             }
         };
         let (w, h) = (self.width as usize, self.height as usize);
@@ -124,12 +130,23 @@ impl Texture {
         out
     }
 
-    /// A DXT5nm normal map (`TNormalMap`: alpha is x, green y up the image, red 1, blue 0) as the opaque `.dds` the
-    /// renderer's bump reads: red x, green y along v (down the image), z rebuilt. The sign: integrating 44 terrain
-    /// maps to heights, 35 correlate best with their diffuse (mortar and cracks low) with green up the image.
+    /// A normal map (`TNormalMap`) as the opaque `.dds` the renderer's bump reads: red x, green y along v (down the
+    /// image), z rebuilt.
+    ///
+    /// DiRT Rally's DXT5nm (alpha is x, green y up the image, red 1, blue 0): the sign by integrating 44 terrain maps to
+    /// heights, 35 correlate best with their diffuse (mortar and cracks low) with green up the image. DiRT Rally 2.0's
+    /// terrain maps are plain RGB in BC7 (and DXT5 where blue is not 0), x, y, z: 45 of 49 of Greece's correlate best
+    /// with green down the image, as they are. A DXT5nm is told by its red channel averaging near 1 and its blue near 0.
     pub fn normal_dds(&self) -> Vec<u8> {
         let mut rgba = self.rgba();
-        rgba.chunks_exact_mut(4).for_each(|p| (p[0], p[1], p[2], p[3]) = (p[3], 255 - p[1], 255, 255));
+        let texels = (rgba.len() / 4).max(1) as u64;
+        let mean = |k: usize| rgba.chunks_exact(4).map(|p| u64::from(p[k])).sum::<u64>() / texels;
+        let nm = mean(0) > 240 && mean(2) < 16;
+        if nm {
+            rgba.chunks_exact_mut(4).for_each(|p| (p[0], p[1], p[2], p[3]) = (p[3], 255 - p[1], 255, 255));
+        } else {
+            rgba.chunks_exact_mut(4).for_each(|p| p[3] = 255);
+        }
         rbr_image::encode(false, self.width, self.height, rgba)
     }
 
@@ -142,9 +159,10 @@ impl Texture {
     }
 }
 
-/// The textures of a car's file: [`read`] with the `_srgb` formats.
-pub fn read_car(pssg: &Pssg) -> Vec<Texture> {
-    pssg.find("TEXTURE").filter_map(|n| Texture::from_node_in(n, true)).collect()
+/// The slices of the texture array `name` of the file (DiRT Rally 2.0's `terrain_array.fx` ground), each as a texture.
+pub fn read_array(pssg: &Pssg, name: &str) -> Vec<Texture> {
+    let Some(node) = pssg.find("TEXTURE").find(|n| n.id() == Some(name)) else { return Vec::new() };
+    (0..node.u32("arraySize").unwrap_or(1) as usize).map_while(|k| Texture::from_slice(node, k)).collect()
 }
 
 /// Every texture of the file (copies its data; a [`Library`] decodes one at a time).
@@ -205,25 +223,28 @@ impl Library {
     }
 
     fn file(&mut self, name: &str) -> Option<&File> {
-        let bytes = self
-            .route
-            .read(name)
-            .ok()
-            .or_else(|| self.route.read_area(name).ok())
-            .or_else(|| self.route.read_data(&format!("tracks/sponsors/{name}")))?;
-        self.files
-            .entry(name.to_owned())
-            .or_insert_with(|| {
+        if !self.files.contains_key(name) {
+            let bytes = self
+                .route
+                .read(name)
+                .ok()
+                .or_else(|| self.route.read_area(name).ok())
+                .or_else(|| self.route.read_data(&format!("tracks/sponsors/{name}")));
+            let file = bytes.and_then(|bytes| {
                 let pssg = Pssg::parse(bytes).ok()?;
                 let names =
                     pssg.find("TEXTURE").filter_map(|t| t.id()).map(|n| (n.to_lowercase(), n.to_owned())).collect();
                 Some(File { pssg, names })
-            })
-            .as_ref()
+            });
+            self.files.insert(name.to_owned(), file);
+        }
+        self.files[name].as_ref()
     }
 
     /// The texture a reference (`tracksplit.pssg#x.tga`, `#x.tga` or `x.tga`) draws: the real one wherever it is, else
     /// the placeholder, else `None`.
+    ///
+    /// `name@k` is slice `k` of a texture array (DiRT Rally 2.0's ground).
     pub fn get(&mut self, reference: &str) -> Option<Rc<Texture>> {
         let key = reference.to_lowercase();
         if let Some(hit) = self.cache.get(&key) {
@@ -236,6 +257,10 @@ impl Library {
 
     fn resolve(&mut self, reference: &str) -> Option<Rc<Texture>> {
         let (listed, name) = reference.split_once('#').unwrap_or(("", reference));
+        let (name, slice) = match name.rsplit_once('@') {
+            Some((n, k)) if k.parse::<usize>().is_ok() => (n, k.parse().unwrap_or(0)),
+            _ => (name, 0),
+        };
         let stem = name.strip_suffix(".tga").unwrap_or(name);
         let lightmap = stem.ends_with("_lm");
         let lm = [format!("terrain_lm_{}.pssg", self.time), format!("buildings_lm_{}.pssg", self.time)];
@@ -272,7 +297,7 @@ impl Library {
                 } else {
                     f.names.get(name)
                 };
-                written.and_then(|w| f.pssg.by_id(w)).and_then(Texture::from_node)
+                written.and_then(|w| f.pssg.by_id(w)).and_then(|n| Texture::from_slice(n, slice))
             };
             match wanted {
                 Some(t) if !t.is_placeholder() => return Some(Rc::new(t)),
@@ -321,6 +346,28 @@ mod tests {
         let grey = t.specular_dds();
         texpresso::Format::Bc1.decompress(&grey[128..136], 4, 4, &mut px);
         assert!(px[0].abs_diff(255) < 9 && px[0].abs_diff(px[1]) < 9 && px[0].abs_diff(px[2]) < 9);
+    }
+
+    #[test]
+    fn a_bc7_texture_keeps_its_blocks_in_a_dx10_file_and_its_rgb_normal_reads_as_stored() {
+        // 8x8 of one colour as BC7 (the encoder's file: 148-byte header, then the chain; level 0 is 4 blocks).
+        let file = rbr_image::encode_bc7(false, 8, 8, [128, 140, 230, 255].repeat(64));
+        let t = Texture {
+            name: "n".into(),
+            width: 8,
+            height: 8,
+            format: Format::Bc7,
+            levels: 1,
+            data: file[148..148 + 64].to_vec(),
+        };
+        let dds = t.dds();
+        assert_eq!((&dds[84..88], dds.len()), (&b"DX10"[..], 148 + 64));
+        assert_eq!(u32::from_le_bytes(dds[128..132].try_into().unwrap()), 98);
+        let px = t.rgba();
+        assert!(px[0].abs_diff(128) < 4 && px[1].abs_diff(140) < 4 && px[2].abs_diff(230) < 4 && px[3] == 255);
+        // Plain RGB (mean red 128): not a DXT5nm, so green keeps its direction.
+        let (_, _, normal) = rbr_image::decode(&t.normal_dds()).unwrap();
+        assert!(normal[0].abs_diff(128) < 9 && normal[1].abs_diff(140) < 9, "{:?}", &normal[..4]);
     }
 
     #[test]
@@ -383,5 +430,42 @@ mod tests {
             missing.retain(|m| !m.starts_with("sponsor_") && !m.ends_with("default_cubemap.dds"));
             assert!(missing.is_empty() && placeholders.is_empty(), "{missing:?} {placeholders:?}");
         }
+    }
+
+    /// DiRT Rally 2.0's Greece route_0: every texture a drawn material names resolves to a real image that decodes.
+    #[test]
+    fn every_texture_of_the_dirt_rally_2_greece_route_resolves_and_decodes() {
+        let Some(game) = std::env::var_os("RBR_DIRT_RALLY_2") else { return };
+        let install = Install::at(std::path::Path::new(&game)).unwrap();
+        let Some(route) = install.routes().into_iter().find(|r| r.id() == "greece/greece_rally_01/route_0") else {
+            return;
+        };
+        let mut library = Library::day(&route);
+        let (mut total, mut missing, mut placeholders) = (0, Vec::new(), Vec::new());
+        let mut formats = std::collections::BTreeMap::<String, usize>::new();
+        for (name, area) in [("routesplit.pssg", false), ("tracksplit.pssg", true)] {
+            let bytes = if area { route.read_area(name).unwrap() } else { route.read(name).unwrap() };
+            for m in material::read(&Pssg::parse(bytes).unwrap()).values() {
+                for reference in m.textures.values() {
+                    total += 1;
+                    match library.get(reference) {
+                        None => missing.push(reference.clone()),
+                        Some(t) if t.is_placeholder() => placeholders.push(reference.clone()),
+                        Some(t) => {
+                            *formats.entry(format!("{:?}", t.format)).or_default() += 1;
+                            if t.width.max(t.height) <= 1024 {
+                                assert_eq!(t.rgba().len(), (t.width * t.height * 4) as usize, "{reference}");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        missing.sort();
+        missing.dedup();
+        placeholders.sort();
+        placeholders.dedup();
+        eprintln!("DR2 Greece: {total} references {formats:?}, missing {missing:?}, placeholders {placeholders:?}");
+        assert!(missing.is_empty() && placeholders.is_empty(), "{missing:?} {placeholders:?}");
     }
 }

@@ -44,6 +44,23 @@ fn colour(lighting: &Element, name: &str) -> Option<[f32; 3]> {
     binxml::numbers(param(lighting, name)?)
 }
 
+/// The `<param name="value" />` lines of a plain XML file (DiRT Rally 2.0's `lighting_*.xml`) as the binary files'
+/// elements: one `param` child per line with the one attribute.
+fn plain_params(text: &str) -> Element {
+    let attr = |tag: &str| -> Option<(String, String)> {
+        let (name, rest) = tag.split_once('=')?;
+        let value = rest.trim().strip_prefix('"')?.split('"').next()?;
+        Some((name.trim().to_owned(), value.to_owned()))
+    };
+    let children = text
+        .split("<param ")
+        .skip(1)
+        .filter_map(|tag| attr(tag.split('>').next()?))
+        .map(|a| Element { name: "param".into(), attrs: vec![a], ..Element::default() })
+        .collect();
+    Element { name: "sky_lighting".into(), children, ..Element::default() }
+}
+
 /// The effect `name`'s `group.param` value as text.
 pub(crate) fn effect_param<'a>(effects: &'a Element, name: &str, group: &str, key: &str) -> Option<&'a str> {
     let effect = effects.children.iter().find(|e| e.attr("name") == Some(name))?;
@@ -56,12 +73,29 @@ fn luma(c: [f32; 3]) -> f32 {
 }
 
 impl Lighting {
-    /// The `day` variant of `route`'s area; `None` where the files are missing.
+    /// The `day` variant of `route`'s area (DiRT Rally 2.0: midday, dry); `None` where the files are missing.
     pub fn day(route: &Route) -> Option<Lighting> {
+        let Some(light) = route.read_area("lighting_day.xml").ok().and_then(|b| binxml::parse(&b).ok()) else {
+            return Lighting::day_2(route);
+        };
         let wet = route.has_area("lighting_wet.xml");
-        let light = binxml::parse(&route.read_area("lighting_day.xml").ok()?).ok()?;
         let effects = route.read_data("postprocess/effects.xml").and_then(|bytes| binxml::parse(&bytes).ok());
         Some(Lighting::from_files(&light, effects.as_ref(), &format!("t~{}~{}~day", route.location, route.area), wet))
+    }
+
+    /// DiRT Rally 2.0's area: `lighting_midday_dry_00.xml` (plain XML, `<param name="value" />`), a wet variant when
+    /// the area has a `rain` or `wet` file. The game's post effects and palettes are not readable (`postprocess/effects.xml`
+    /// and `palettes.pssg` are not in `game.nefs`), so there is no grade, saturation or exposure: the renderer's own stand.
+    fn day_2(route: &Route) -> Option<Lighting> {
+        let files = route.area_names();
+        let named = |keep: &dyn Fn(&str) -> bool| -> Vec<&String> {
+            files.iter().filter(|n| n.starts_with("lighting_") && n.ends_with(".xml") && keep(n)).collect()
+        };
+        let dry = named(&|n| n == "lighting_midday_dry_00.xml");
+        let any = named(&|n| n.starts_with("lighting_midday_"));
+        let light = plain_params(&String::from_utf8(route.read_area(dry.first().or(any.first())?).ok()?).ok()?);
+        let wet = !named(&|n| n.contains("_wet_") || n.contains("_rain_")).is_empty();
+        Some(Lighting::from_files(&light, None, "", wet))
     }
 
     /// `wet`: the area has a wet variant of its light, so its Bad weather is rain.
@@ -69,12 +103,20 @@ impl Lighting {
         let reach = number(light, "fogHazeDistance").zip(number(light, "fogHazeDistance2")).map(|(a, b)| a.min(b));
         let post =
             |group: &str, key: &str| -> Option<f32> { effect_param(effects?, effect, group, key)?.trim().parse().ok() };
-        let sun_tint = colour(light, "specular_colour").map(|c| c.map(|v| v / luma(c).max(1e-3)));
+        // DiRT Rally 2.0 names the sun `sunColour`, and its haze values have other units (`fogHazeBrightness2` 1000 and up, a
+        // `fogHazeDistance` of 5000 everywhere): the haze and overcast rules below are DiRT Rally's own, so 2.0's keep the
+        // renderer's clear row.
+        let dr2 = param(light, "sunColour").is_some();
+        let sun_tint = colour(light, "specular_colour")
+            .or_else(|| colour(light, "sunColour"))
+            .map(|c| c.map(|v| v / luma(c).max(1e-3)));
         Lighting {
             saturation: post("ColourBalance", "colour"),
             exposure: post("ToneMap", "targetLuminance"),
             sun_tint,
-            weather_good: if number(light, "HDRRange").is_some_and(|r| r < OVERCAST_HDR) {
+            weather_good: if dr2 {
+                None
+            } else if number(light, "HDRRange").is_some_and(|r| r < OVERCAST_HDR) {
                 Some(OVERCAST)
             } else if number(light, "fogHazeBrightness2").is_some_and(|b| b >= HAZY_BRIGHTNESS)
                 || reach.is_some_and(|m| m <= HAZY_REACH)
@@ -155,5 +197,23 @@ mod tests {
         assert!(l.ini().ends_with("sun_stops=0\n"));
         // Brightness 1.4 of the sun-side haze: hazy; a wet variant makes the Bad weather rain.
         assert_eq!(l.info_ini(), "weather_good=41M_hazy_clear\nweather_bad=41O_M_lightrain_heavycloud\n");
+    }
+
+    #[test]
+    fn dirt_rally_2_plain_params_give_the_sun_and_no_haze_row() {
+        let text = r#"<sky_lighting>
+	<param sunColour="0.988 0.918 0.796" />
+	<param fogHazeDistance="5000.00000" />
+	<param fogHazeBrightness2="1000.00000" />
+	<param skyName="Midday_L_1-89" />
+</sky_lighting>"#;
+        let light = plain_params(text);
+        assert_eq!(light.children.len(), 4);
+        assert_eq!(param(&light, "skyName"), Some("Midday_L_1-89"));
+        let l = Lighting::from_files(&light, None, "", true);
+        // Its haze values have other units than DiRT Rally's: no hazy or overcast row, the sun's tint at unit luminance.
+        assert_eq!((l.weather_good, l.weather_bad), (None, Some(RAIN)));
+        let tint = l.sun_tint.unwrap();
+        assert!((luma(tint) - 1.0).abs() < 1e-5 && tint[0] > tint[2]);
     }
 }
