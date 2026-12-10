@@ -269,7 +269,7 @@ fn run() -> Result<(), String> {
         eprintln!("viewer: spec car {} (model {})", args.pack_car.spec.as_deref().unwrap().display(), entry.file_name);
         let model = rbr_formats::car_pack::Model { entry, fallback: None };
         let (with, _skin) = rbr_formats::car_pack::with_model(data, &model, root, args.pack_car.skin.clone());
-        args.car.get_or_insert_with(|| folder);
+        args.car.get_or_insert(folder);
         fmod_bank = args.pack_car.bank.clone();
         data = with;
     } else if let (Some(rbr_formats::car_pack::Skin::Dir(dir)), Some(car)) = (&args.pack_car.skin, &args.car) {
