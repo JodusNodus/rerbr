@@ -48,8 +48,8 @@ impl Typed {
         Typed { car: car_typed, core: Core::lift(mem), stage, defs: Defs::lift(mem, car), entities }
     }
 
-    /// Builds [`Typed`] using the world and [`CarBoot`] state constructed at boot, lifting the remaining car and
-    /// definition state from the post-`ngp_init` boot image.
+    /// Builds [`Typed`] from the world and [`CarBoot`] state constructed at boot, capturing the immutable finalized
+    /// definitions from the post-`ngp_init` boot image.
     pub fn from_boot(
         mem: &Mem,
         car: u32,
@@ -59,7 +59,7 @@ impl Typed {
         entities: Entities,
         boot: CarBoot,
     ) -> Self {
-        let car_typed = CarTyped::from_boot(mem, car, collision, boot);
+        let car_typed = CarTyped::from_boot(collision, boot);
         Typed { car: car_typed, core, stage, defs: Defs::lift(mem, car), entities }
     }
 
@@ -85,12 +85,45 @@ impl Typed {
     }
 }
 
-/// Car state built directly from boot inputs. The other car systems still use their image load path.
+/// Car state built directly from boot inputs and updated by NGP's per-car init.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CarBoot {
     pub struts: CarStruts,
     pub vcu: CarVcu,
+    pub drive: CarDrive,
+    pub engine: CarEngine,
+    pub tyres: CarTyres,
+    pub wheels: CarWheels,
     pub own: CarOwn,
+}
+
+impl CarBoot {
+    /// The image path kept for callers that lift an existing simulation.
+    fn lift(mem: &Mem, car: u32) -> Self {
+        Self {
+            struts: CarStruts::lift(mem, car),
+            vcu: CarVcu::lift(mem, car),
+            drive: CarDrive::lift(mem, car),
+            engine: CarEngine::lift(mem, car),
+            tyres: CarTyres::lift(mem, car),
+            wheels: CarWheels::lift(mem, car),
+            own: CarOwn::lift(mem, car),
+        }
+    }
+
+    /// Every changing car word the direct boot constructors own.
+    pub fn owned(&self) -> Vec<(Range<u32>, String)> {
+        self.struts
+            .owned()
+            .into_iter()
+            .chain(self.vcu.owned())
+            .chain(self.drive.owned())
+            .chain(self.engine.owned())
+            .chain(self.tyres.owned())
+            .chain(self.wheels.owned())
+            .chain(self.own.owned())
+            .collect()
+    }
 }
 
 /// The typed state of the car at one address.
@@ -114,20 +147,19 @@ impl CarTyped {
 
     /// Like [`CarTyped::lift`], using a pre-built [`CarCollision`].
     pub fn lift_with_collision(mem: &Mem, car: u32, collision: CarCollision) -> Self {
-        let boot =
-            CarBoot { struts: CarStruts::lift(mem, car), vcu: CarVcu::lift(mem, car), own: CarOwn::lift(mem, car) };
-        Self::from_boot(mem, car, collision, boot)
+        let boot = CarBoot::lift(mem, car);
+        Self::from_boot(collision, boot)
     }
 
-    /// Uses boot's directly constructed struts, VCU and car-owned state; lifts the remaining systems.
-    pub fn from_boot(mem: &Mem, car: u32, collision: CarCollision, boot: CarBoot) -> Self {
+    /// Uses boot's directly constructed car subsystems.
+    pub fn from_boot(collision: CarCollision, boot: CarBoot) -> Self {
         CarTyped {
             struts: RefCell::new(boot.struts),
             vcu: boot.vcu,
-            drive: CarDrive::lift(mem, car),
-            engine: CarEngine::lift(mem, car),
-            tyres: RefCell::new(CarTyres::lift(mem, car)),
-            wheels: CarWheels::lift(mem, car),
+            drive: boot.drive,
+            engine: boot.engine,
+            tyres: RefCell::new(boot.tyres),
+            wheels: boot.wheels,
             own: boot.own,
             collision,
         }

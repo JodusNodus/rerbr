@@ -189,8 +189,8 @@ pub fn boot_playback(
     }
     panic::catch_unwind(AssertUnwindSafe(|| boot::update_a720(&playback.runner, &image)))
         .map_err(|e| format!("the boot's CCar::UpdateA720: {} in {}", why(e.as_ref()), chain(&playback.runner)))?;
-    let car_boot = boot::car_typed(playback.runner.image(), &image, race);
-    boot::ngp_init(&mut playback.runner.image_mut(), &image);
+    let mut car_boot = boot::car_typed(playback.runner.image(), &image, race);
+    boot::ngp_init(&mut playback.runner.image_mut(), &image, &mut car_boot);
     let mem = playback.runner.image();
     let mut entities = image.entities.clone();
     entities.finish_boot(mem);
