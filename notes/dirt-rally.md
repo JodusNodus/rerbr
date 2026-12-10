@@ -35,9 +35,8 @@ investigation of 2026-11-23 (`/tmp/dr-investigation/*.md` at the time); each sti
   reads them in this order is not observed (prior art: acr-extrastages, `notes/references/README.md`).
 - Names (`lng.rs`, `route::title`): `language/language_eng.lng` (`LNGT`, chunks `SIDA` pairs of key and text offsets,
   `SIDB` keys, `LNGB` UTF-8 texts; 12,597 keys) names every stage: `lng_<area>_route_<n>` (`Anodou Farmakas` is
-  greece_rally_01 route_0) and `lng_location_full_<area less _rally_NN>` (`Argolis, Greece`; the USA is
-  `new_england`, Scotland `scotland_gravel`; the location folder of Wales and Scotland is `uk`). A DR2 title is
-  `<stage>, <place>`: all 156 rally routes distinct. DR1 titles are still made from the folders.
+  greece_rally_01 route_0). A DR2 title is the stage's name alone (the country is its own field, `route::country`):
+  all 156 rally routes distinct. DR1 titles are still made from the folders.
 
 - `tracks/locations/<location>/<area>/route_<n>`: 12 rally areas (two per location: Finland, France (Col de Turini),
   Germany, Greece, Sweden, Wales), each route_0..5; Pikes Peak (routes 0, 2, 4, 6), three rallycross venues (Höljes and Lydden Hill routes 0 to 2, Hell 0 and 1; see Rallycross below),
