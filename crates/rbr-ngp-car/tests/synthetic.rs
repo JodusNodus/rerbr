@@ -65,7 +65,11 @@ fn each_mapping_converts_and_inverts() {
     assert_eq!((c.aero.frontal_area, c.aero.drag_coefficient, c.tyre_radius), (Some(2.0), Some(0.4), Some(0.3)));
     let d = c.aero.downforce.unwrap();
     assert_eq!((d.front, d.rear), (1000.0, 1500.0));
-    assert_eq!((c.steering.road_wheel_lock_rad, c.steering.rack_travel_per_turn), (Some(0.6), Some(0.05)));
+    // MaxSteeringLock 0.6 is the steering wheel's turns to full lock: 0.6 turns of angle, one side.
+    assert_eq!(c.steering.rack_travel_per_turn, Some(0.05));
+    assert!((c.steering.steering_wheel_lock_rad.unwrap() - 0.6 * std::f64::consts::TAU).abs() < 1e-12);
+    assert!((c.steering.turns_to_full_lock().unwrap() - 0.6).abs() < 1e-12);
+    assert!((c.steering.rack_travel_at_full_lock().unwrap() - 0.03).abs() < 1e-12);
     let t = c.engine.torque.as_ref().unwrap();
     assert_eq!((t.points.len(), t.peak()), (16, Some((400.0, 2500.0))));
     assert_eq!((c.engine.idle_rpm, c.engine.rev_limit_rpm, c.engine.inertia), (Some(1000.0), Some(7000.0), Some(0.1)));

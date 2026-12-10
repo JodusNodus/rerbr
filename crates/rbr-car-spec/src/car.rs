@@ -235,10 +235,24 @@ pub struct Aero {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Steering {
-    /// The road wheels' angle at full lock, one side, radians.
-    pub road_wheel_lock_rad: Option<f64>,
+    /// The steering wheel's angle from centre to full lock, one side, radians. (The road wheels' lock is not
+    /// this: it follows from the rack travel at full lock through the linkage, per wheel.)
+    pub steering_wheel_lock_rad: Option<f64>,
     /// The rack's travel for one turn of the steering wheel, m.
     pub rack_travel_per_turn: Option<f64>,
+}
+
+impl Steering {
+    /// The steering wheel's turns from centre to full lock (one side): the lock angle over 2π.
+    pub fn turns_to_full_lock(&self) -> Option<f64> {
+        self.steering_wheel_lock_rad.map(|r| r / std::f64::consts::TAU)
+    }
+
+    /// The rack's travel from centre at full lock, m: turns to full lock times the travel per turn. This is
+    /// the steering target's magnitude at full input; the road-wheel angle it gives is the linkage's to solve.
+    pub fn rack_travel_at_full_lock(&self) -> Option<f64> {
+        Some(self.turns_to_full_lock()? * self.rack_travel_per_turn?)
+    }
 }
 
 /// One wheel's suspension values at its spring and damper, as the car's default setup has them. Rates are at the element
@@ -384,6 +398,7 @@ impl Car {
             },
             ..Car::default()
         };
+        car.steering.steering_wheel_lock_rad = v1.steering.lock_deg.map(f64::to_radians);
         let layer = |v: Option<f64>| Layered { base: v, ..Layered::default() };
         for (i, axle) in [&v1.front, &v1.rear].into_iter().enumerate() {
             for corner in &mut car.corners[2 * i..2 * i + 2] {
@@ -488,6 +503,7 @@ mod tests {
         assert_eq!((car.version, car.mass, car.source.clone()), (2, Some(1100.0), Some(Source::Ac)));
         assert_eq!(car.aero.drag_coefficient, Some(0.7 / 2.0));
         assert_eq!(car.axles[0].anti_roll_bar.base, Some(8000.0));
+        assert_eq!(car.steering.steering_wheel_lock_rad, Some(450.0f64.to_radians()));
         assert_eq!(car.engine.torque.unwrap().at(4000.0), 200.0);
         let err = Car::from_json("{\"version\": 3}").unwrap_err();
         assert!(err.contains("version 3"), "{err}");
