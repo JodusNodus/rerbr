@@ -276,25 +276,25 @@ impl<S: CoreFields> CoreStore for S {
     }
 
     fn mounted_enable(&self, body: EntityId) -> u32 {
-        let (this, _) = mounted(self, body);
+        let this = self.mounted_address(body);
         self.u32(self.u32(this + MOUNTED_ENABLE_AT))
     }
 
     fn mounted_car(&self, body: EntityId) -> u32 {
-        let (this, _) = mounted(self, body);
+        let this = self.mounted_address(body);
         self.u32(this + MOUNTED_CAR_AT)
     }
 
     fn mounted_base(&self, body: EntityId) -> u32 {
-        mounted(self, body).0 + MOUNTED_BASE_AT
+        self.mounted_address(body) + MOUNTED_BASE_AT
     }
 
     fn mounted_pose_at(&self, body: EntityId) -> u32 {
-        mounted(self, body).0 + MOUNTED_POSITION_AT
+        self.mounted_address(body) + MOUNTED_POSITION_AT
     }
 
     fn mounted_pose_copy_at(&self, body: EntityId) -> u32 {
-        mounted(self, body).0 + MOUNTED_COPY_AT
+        self.mounted_address(body) + MOUNTED_COPY_AT
     }
 
     fn car_block(&self, car: u32) -> u32 {
@@ -315,12 +315,12 @@ impl<S: CoreFields> CoreStore for S {
     }
 
     fn set_mounted_dirty(&mut self, body: EntityId, value: u32) {
-        let (this, _) = mounted(self, body);
+        let this = self.mounted_address(body);
         self.set_word(this + MOUNTED_DIRTY_AT, value);
     }
 
     fn copy_pose_source(&mut self, body: EntityId) {
-        let (this, _) = mounted(self, body);
+        let this = self.mounted_address(body);
         let words = self.words::<4>(this + POSE_SOURCE_AT);
         (0..4).for_each(|k| self.set_word(this + POSE_TARGET_AT + 4 * k, words[k as usize]));
     }
@@ -382,7 +382,7 @@ impl<S: CoreFields> CoreStore for S {
     }
 
     fn mount_velocity_at(&self, body: EntityId) -> u32 {
-        mounted(self, body).0 + MOUNT_VELOCITY_AT
+        self.mounted_address(body) + MOUNT_VELOCITY_AT
     }
 
     fn mount_point(&self, car: u32) -> Vec4 {
@@ -402,7 +402,7 @@ impl<S: CoreFields> CoreStore for S {
     }
 
     fn mounted_key(&self, body: EntityId) -> u32 {
-        let (this, _) = mounted(self, body);
+        let this = self.mounted_address(body);
         self.u32(this + MOUNTED_KEY_AT)
     }
 
@@ -416,13 +416,13 @@ impl<S: CoreFields> CoreStore for S {
     }
 
     fn copy_mounted_rotation(&mut self, body: EntityId, to: u32) {
-        let (this, _) = mounted(self, body);
+        let this = self.mounted_address(body);
         let words = self.words::<4>(this + POSE_SOURCE_AT);
         (0..4).for_each(|k| self.set_u32(to + 4 * k, words[k as usize]));
     }
 
     fn copy_mounted_position(&mut self, body: EntityId, to: u32) {
-        let (this, _) = mounted(self, body);
+        let this = self.mounted_address(body);
         let words = self.words::<4>(this + MOUNTED_POSITION_AT);
         (0..4).for_each(|k| self.set_u32(to + 4 * k, words[k as usize]));
     }
