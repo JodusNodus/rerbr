@@ -190,11 +190,17 @@ pub fn boot_playback(
     panic::catch_unwind(AssertUnwindSafe(|| boot::update_a720(&playback.runner, &image)))
         .map_err(|e| format!("the boot's CCar::UpdateA720: {} in {}", why(e.as_ref()), chain(&playback.runner)))?;
     boot::ngp_init(&mut playback.runner.image_mut(), &image);
-    let typed = rbr_physics::store::typed::Typed::lift_with_core(
-        playback.runner.image(),
+    let mem = playback.runner.image();
+    let typed_collision = rbr_physics::collision::layout::CarCollision::new_at_boot(
+        mem,
+        rbr_physics::collision::layout::CollisionImage::of(mem).solver,
+    );
+    let typed = rbr_physics::store::typed::Typed::from_boot(
+        mem,
         image.car,
         image.stage.clone(),
         image.core.clone(),
+        typed_collision,
     );
     playback.runner.set_typed(typed);
     Ok((playback, image))

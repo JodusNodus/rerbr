@@ -40,12 +40,13 @@ impl Typed {
     /// The car at `car`'s, its entities', the physics core's and the definitions' typed state, lifted from the image, on
     /// `stage`.
     pub fn lift(mem: &Mem, car: u32, stage: Arc<Stage>) -> Self {
-        Self::lift_with_core(mem, car, stage, Core::lift(mem))
+        Self::from_boot(mem, car, stage, Core::lift(mem), CarCollision::lift(mem))
     }
 
-    /// Like [`Typed::lift`], using a pre-built [`Core`] constructed at boot instead of lifting it from the image.
-    pub fn lift_with_core(mem: &Mem, car: u32, stage: Arc<Stage>, core: Core) -> Self {
-        let car_typed = CarTyped::lift(mem, car);
+    /// Builds [`Typed`] at boot using the pre-built [`Stage`], [`Core`], and [`CarCollision`], lifting the remaining
+    /// car/entity/definition state from the post-`ngp_init` boot image.
+    pub fn from_boot(mem: &Mem, car: u32, stage: Arc<Stage>, core: Core, collision: CarCollision) -> Self {
+        let car_typed = CarTyped::lift_with_collision(mem, car, collision);
         // The bodies filed in the collision cells, whether or not a state list holds them: the detectors pair them.
         let grid = car_typed.collision.links.bodies(mem);
         let entities = Entities::lift(mem, car, &grid);
@@ -91,6 +92,11 @@ pub struct CarTyped {
 impl CarTyped {
     /// The car at `car`'s typed state, lifted from the image.
     pub fn lift(mem: &Mem, car: u32) -> Self {
+        Self::lift_with_collision(mem, car, CarCollision::lift(mem))
+    }
+
+    /// Like [`CarTyped::lift`], using a pre-built [`CarCollision`].
+    pub fn lift_with_collision(mem: &Mem, car: u32, collision: CarCollision) -> Self {
         CarTyped {
             struts: RefCell::new(CarStruts::lift(mem, car)),
             vcu: CarVcu::lift(mem, car),
@@ -99,7 +105,7 @@ impl CarTyped {
             tyres: RefCell::new(CarTyres::lift(mem, car)),
             wheels: CarWheels::lift(mem, car),
             own: CarOwn::lift(mem, car),
-            collision: CarCollision::lift(mem),
+            collision,
         }
     }
 
