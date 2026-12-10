@@ -463,8 +463,9 @@ mod tests {
         let mut library = Library::day(&route);
         let (mut total, mut missing, mut placeholders) = (0, Vec::new(), Vec::new());
         let mut formats = std::collections::BTreeMap::<String, usize>::new();
-        for file in [route.dir.join("routesplit.pssg"), route.area_dir().join("tracksplit.pssg")] {
-            for m in material::read(&Pssg::read(&file).unwrap()).values() {
+        for (name, area) in [("routesplit.pssg", false), ("tracksplit.pssg", true)] {
+            let bytes = if area { route.read_area(name).unwrap() } else { route.read(name).unwrap() };
+            for m in material::read(&Pssg::parse(bytes).unwrap()).values() {
                 for reference in m.textures.values() {
                     total += 1;
                     match library.get(reference) {
