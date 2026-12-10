@@ -84,7 +84,7 @@ impl ReplayTrace {
             line += &wheel(&scratches[k], axle);
         }
         writeln!(self.file, "{line}").map_err(|e| self.failed(e))?;
-        self.probe.as_mut().map_or(Ok(()), |probe| probe.frame(live.mem(), step, substeps))
+        self.probe.as_mut().map_or(Ok(()), |probe| probe.frame(runner, step, substeps))
     }
 
     pub fn finish(mut self) -> Result<(), String> {
@@ -104,7 +104,7 @@ pub fn front_wheels(runner: &rbr_physics::step::runner::Runner) -> String {
             wheel(&scratches[k], axle)
         })
         .chain(
-            [crate::tyre_ffb::SUGGESTED_TRAIL, 0.0]
+            [rbr_ffb::tyre_ffb::SUGGESTED_TRAIL, 0.0]
                 .map(|trail| format!(" {:.2}", rbr_physics::step::read::tyre_torque(runner, trail))),
         )
         .collect()

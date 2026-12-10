@@ -17,6 +17,26 @@ investigation of 2026-11-23 (`/tmp/dr-investigation/*.md` at the time); each sti
   (26 areas of 6), 12 rallycross, `usa/twin_peaks` 0 to 2 (only route_0's course reads, 3.60 km: listed, routes 1/2
   are not). Stage folders are `DR2_...` where DR1's are `DR_...`. Greece route_0's course reads at 9666.5 m, and its
   import fails at the same surface codes as the extracted copy's.
+- Headless archives (`exe.rs`): `game/game.dat`, `game_1.dat`, `game_2.dat`, `game_2_1.dat` have no header of their own.
+  Their NeFS 2.0 headers lie plain in `dirtrally2.exe` (4-byte aligned `NeFS`, version 0x20000: found by scanning, the
+  data file named by the header's volume table); each one's writable tables (4 bytes an entry: volume, flags; then
+  8 bytes a shared info) lie apart in the PE `.data` section, found by sliding over it until volume and flags,
+  first duplicate and patched entry agree with the header's entries (ego.nefsedit's `NefsExeHeaderFinder`). All four
+  open in 60 ms with the exe read; entries (files) 390, 2082, 144, 629; `Nefs::open_headless`. Data-level reads
+  (`Install::read_data`, `list_data`) go `game.nefs`, `game_1.dat`, `game.dat`: `game_1.dat` holds
+  `surface_materials.xml`, `language/language_*.lng`, `postprocess/dataset.xml`, `shaderpack`, 1965 streamed frontend
+  textures (0.89 GB, every entry reads to size); still no `postprocess/effects.xml` or `palettes.pssg` anywhere.
+  Route and area files (`Route::read`, `has`, `names`) go `game_2_1.dat`, `game_2.dat`, then the location archive. The
+  layers hold only `tracks/locations` files: `game_2_1` 629 (521 also in a location archive, 451 of them different, 70
+  identical, 108 new such as `sponsor_grouping_*.xml`, `ornaments.xml`, 2 lighting files; 80 routes touched: `resetlines.cqtc`
+  39, `route_objecttypes.pssg` 21, `route_patchup_ot.pssg` 19, `pfx.xml` 18, `ai_vehicle_track.xml` and
+  `vehicle_track_progress_data.xml` 13, `track.vis` 12, `grids.pssg` 8, `ornaments.bin` 8, sound banks), `game_2` 144 (108
+  all different from the location's, 36 new; 12 routes). The layers share no path with each other. Whether the game
+  reads them in this order is not observed (prior art: acr-extrastages, `notes/references/README.md`).
+- Names (`lng.rs`, `route::title`): `language/language_eng.lng` (`LNGT`, chunks `SIDA` pairs of key and text offsets,
+  `SIDB` keys, `LNGB` UTF-8 texts; 12,597 keys) names every stage: `lng_<area>_route_<n>` (`Anodou Farmakas` is
+  greece_rally_01 route_0). A DR2 title is the stage's name alone (the country is its own field, `route::country`):
+  all 156 rally routes distinct. DR1 titles are still made from the folders.
 
 - `tracks/locations/<location>/<area>/route_<n>`: 12 rally areas (two per location: Finland, France (Col de Turini),
   Germany, Greece, Sweden, Wales), each route_0..5; Pikes Peak (routes 0, 2, 4, 6), three rallycross venues (Höljes and Lydden Hill routes 0 to 2, Hell 0 and 1; see Rallycross below),
@@ -430,8 +450,8 @@ the line (`notes/btb.md` "Generated pacenotes"). Rallycross has none.
 ## DiRT Rally 2.0: collision, surfaces and grass (2026-12-10)
 
 - Collision cell (`collision.rs`): the header, the codes, the triangle record and the slots are DR1's; counts are positive; a `VCQT` v1 block sits at 96 (told by it) and the vertices start at 144, 16 bytes: `f32` x and z as fractions of the box, `f32` y absolute, pad. All 172 routes of the 40 areas decode, every gate (111,689) lies on collision within 0.5 m; greece_rally_01 route_0 has 760,321 triangles (DR1's ghymno: 710,212).
-- Surface codes (`surface.rs` module doc has the table and each family's evidence): kind letters plus the area's digit (`GD2`, `TS0`), no wet codes. Mapped by the DR1 triangle at the same place (Greece, the three rallycross venues in both games) and by the name; 106 codes, none unmapped on any route. Uncertain: `GD#` off Greece (the road of New Zealand, USA, Wales, Scotland, Australia: taken hard, 49), `GLL/GLF/GLS/GGL`, `SSS` (Sweden's road beside `SWC`: taken packed snow), `GWS`.
-- `grass.grs` v15 (and Twin Peaks's v9) read (`grass.rs` module doc): 20-byte vertices, shorter cell header, table length by its ascent. `ground_cover.pssg` reads unchanged on all 40 areas.
+- Surface codes (`surface.rs` module doc has the table and each family's evidence): kind letters plus the area's digit (`GD2`, `TS0`), no wet codes. Resolved by `surface_materials.xml` (`game_1.dat`, BXML, 316 materials; `surface::Materials`): each code's `base_name` chain ends in a DR1 code (`GD0+ > GLD+ > GLD_ > PBSE`), and the DR1 table maps that; no code of any area's collision is unresolved but `SSS+` (`> SWL_`, loose-snow class: kept 117, packed snow). Changes from the earlier name-and-place guess: `GD2/0/3/5/8/9+` (the road of most areas, 7 areas for GD0; 2.4 M triangles over each area's route_0) 49 -> 17 (loose `GLD`, not hard `GHD`: Greece's GD2 lying on DR1's `GHD` was the local DR1 road, not the inheritance; `GD6/7` stay 17); `GGL+` (`> GSL+`, grass) 21 -> 113; `GLL/GLF/GLS+` (`> GLE+`) 17 -> 21; `GWS+` (`> GMW+`) 113 -> 21. Unchanged: `GH#` 49, `GM#`/`GV#` 21, `GB#`/`GT#` 1, `GR#`/`GS#` 113, `DB#`/`DL0` 141, `DR#` 133, `MB0/MD0` 149, `TS#` 37, `TR#` 69, `CO#`/`CN0` 65, `SN#`/`ST0`/`SC1` 9. All of these ids are in the loose class, so each area's `physics=` is unchanged; the road's grip id changes. `ROK+`/`RBK+` (14 areas, 3.7 M triangles over route_0s) inherit `TRM_` (the hard class) and stay rock 49. DR1 has its own `GD2`/`GM2` (`surface::rbr`, used when there is no materials file).
+- `grass.grs` v15 (and Twin Peaks's v9) read (`grass.rs` module doc): 20-byte vertices, shorter cell header, table length by its ascent. `ground_cover.pssg` reads unchanged on all 40 areas. The tufts' atlas is the billboard material's first texture input (`TDiffuseAlphaMap`): DR2's file also holds its normal and specular maps and a clutter material's atlas.
 
 ## Stage previews, 2026-11-25
 

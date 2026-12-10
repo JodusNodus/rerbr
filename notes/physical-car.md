@@ -1,0 +1,215 @@
+# Physical car (ours, design; agreed with the user 2026-12-10; slice 0 built, slice 1 not started)
+
+Our own car physics, built from the car spec's physical core alone ([car-model.md](car-model.md), "Modules": "our
+physics, the core only, never reads a namespace"). NGP's faithful car (the port) stays as the reference.
+
+## Goal
+
+- First milestone: NGP pack -> spec (core plus `ngp.*`, `rbr-ngp-car`) -> the core only -> our physical car -> it drives
+  close enough to NGP's faithful physics on every installed NGP car. Not bit-exact: NGP is the reference, "close
+  enough" is the bar, measured by the closeness tests below.
+- At that milestone NGP is frozen (`notes/status.md` 2026-12-10): the last bit-exact build is tagged, the main line
+  drops the bit-exact rule, and `rerbr-car-tests` with our own traces becomes the gate. Until then NGP and the world
+  stay bit-exact.
+- Then the physical car is improved deliberately away from that baseline (one named change at a time, measured), and AC
+  and other cars run on it from their core directly, with no NGP filling.
+
+Non-goals (first milestone): bit-exactness; damage, detachable parts, tyre wear and temperatures, fluids; NGP's quirks
+(they stay in `ngp.*`); a new world: stage, ground, objects and their step stay `rbr-physics`'s; changing NGP's port or
+the gate; championships and school (NGP only, `notes/status.md` 2026-12-09).
+
+## Crates and dependency rules
+
+```
+rbr-math
+   ^
+rerbr-car-contract (traits + plain types)          rerbr-tyre-model (brush, loose, thermal: pure)
+   ^         ^                ^                       ^                 ^
+rbr-physics  rerbr-car-tests  rerbr-car-physics ------+                 rbr-tyre (NGP's hook, fit)
+(world, NGP's port)           (+ rbr-car-spec, rbr-engine)              (+ rbr-physics)
+   ^                              ^
+   +------ rbr-standalone --------+  wires a car to the world, picks by profile
+```
+
+| Crate | Holds | May depend on | Never |
+| --- | --- | --- | --- |
+| `rerbr-car-contract` (new) | the contract (below): `CarPhysics`, `WorldQuery`, the plain values (`CarControl`, `CarPose`, `WheelPose`, `WheelRead`, `GroundHit`, ...), SI, ISO 8855 | `rbr-math` at most | any other workspace crate |
+| `rbr-physics` | the world (stage, ground and collision queries, entities, world step, `WorldQuery`'s implementation), NGP's faithful car (the port, bit-exact, gated, unchanged) | as today, `rerbr-car-contract` | `rerbr-car-physics`, `rerbr-tyre-model` |
+| `rerbr-car-physics` (new) | the physical car: body, suspension, steering, driveline, brakes, aero; the tyre and engine through the model crates | `rerbr-car-contract`, `rbr-car-spec`, `rerbr-tyre-model`, `rbr-engine`, `rbr-math` | `rbr-physics`, `rbr-tyre`, `rbr-ngp-car`; `car.namespaces` |
+| `rerbr-tyre-model` (new, split from `rbr-tyre`) | the tyre models' physics: `brush`, `loose`, `thermal`, `bore` and their calibration types, over their own inputs (`brush::EvalInput`) | `rbr-math` at most | `rbr-physics` |
+| `rbr-tyre` | NGP's tyre hook: `TyreModel` over NGP's `ForceInput` (`car.rs`), the wheel as NGP's tables (`Wheel`), the fit to NGP's patch forces (`fit.rs`); shared with the `experimental` and `ngp-brush` profiles | `rerbr-tyre-model`, `rbr-physics` | |
+| `rbr-engine` | the engine models (no `rbr-physics` dependency today) | as today | `rbr-physics` |
+| `rerbr-car-tests` (new) | the closeness tests: manoeuvres, metrics, noise floor, report; generic over the contract | `rerbr-car-contract`, `rbr-car-spec` | either car's crate |
+| `rbr-standalone` | selects the car by profile, hosts NGP's car behind the contract (it owns the boot) | all of the above | |
+
+Rules, by construction:
+- The compiler keeps the physical car off NGP's port: `rerbr-car-physics` has no path to `rbr-physics` (decision 4,
+  revised). `cargo tree -p rerbr-car-physics` naming `rbr-physics` fails `rust-check.sh`.
+- `rbr_physics::tyre::model` (`TyreModel`, `ForceInput`, `ForceOutput`) stays in the port: it is NGP's tyre step's hook
+  (a weight against NGP's sliding model, NGP's signs, NGP's static friction as `grip`), not a car-neutral tyre. The
+  physical car calls `rerbr-tyre-model` directly with its own inputs.
+- `rerbr_car_physics::build(&Car)` takes the spec and drops `namespaces` at the entry (`Car { namespaces: Default::default(),
+  ..car.clone() }`) before anything reads it. Test: every RSF pack's import built with and without its namespaces gives
+  the same state, bit for bit, after 1000 steps on a pad. Lint in `rust-check.sh`: no `namespaces` under
+  `crates/rerbr-car-physics/src`. The measure "values read from `ngp.*`" is 0.
+- A value the core lacks is added to the core (with `rbr-ngp-car`'s mapping both ways, the round trip kept), never read
+  from `ngp.*` and never hard-coded per car. A gap with no core field yet is a documented default with `Source::Guess`.
+
+## The world–car contract
+
+What exists (2026-12-10):
+
+| Need | Today | Car-neutral? |
+| --- | --- | --- |
+| Controls | `rbr_gameplay::control::CarControl` (the `CSigCarControl` payload decoded: pedals, steering -1..1, flags, gear); the step takes the 32-byte payload (`Playback::step(Option<&[u8; CONTROL_BYTES]>, substeps)`) | yes (the typed form) |
+| Step | `Playback::step` runs the whole `StepForward` on the image: the car is slots of the world's walk (`notes/physics.md` "Step"); no `World` type yet (`notes/status.md` 2026-12-09 names `World::step` as the target) | no |
+| Pose | `rbr_physics::step::read::frame_bytes` -> `rbr_recording::pose::{car_pose, wheel_pose}` (`CarPose` position, quaternion, velocity; `WheelPose` anchor, orientation, axle, hub offset, roll, strut travel): image bytes parsed; the renderer, cameras and the autopilot's `Sense` read it | types yes, source no |
+| Reads | `rbr_physics::step::read`: `car_state`, `car_speed`, `wheel_speeds`, `gearbox`, `drive_gear`, `drive_engine_speed`, `rev_limit`, `hud_gear`, `steer_state`, `ffb_inputs`/`ffb_force`, `telemetry_state`, `dash_state`, `sound_record`, `tyre_temperatures`, `damper_payloads`, `carried_damage`, `door_angles`: plain values out, but many are NGP's words (`TelemetryState` "in the image's units", `sound_record` the FMOD block) | partly |
+| Ground | the wheel's probe `E51Wheel::M3D520` (`wheel/layout/probe.rs`) casts its rays through `collision::mesh::mesh_ray_query` (generic over `CollisionStore`, by address); the hit is a `SurfaceRecord` (point, normal, two surface tags and their blend); materials and wetness from the stage's `.mat` table (`wheel::tag_blend`, `notes/physics.md` "Scenery") | geometry yes, entry no |
+| Stage progress | the car's drive-line parameter (`CCar` +0x17c, `drive_line_position_at`), computed inside the car; timing, splits and the autopilot read it | no (the car owns a world fact) |
+| Objects | the car is a `CSolid` in `CollideWork`/the solver (`notes/physics.md` "Collision and contacts", "Entity world"), its boxes in the car's files | no |
+| Model seams | `step::models::Models` (engine, tyre, aero, drive loss, force path) swap parts inside NGP's car | NGP's car only |
+
+The contract (`rerbr-car-contract`, plain values, SI, ISO 8855 world frame as `CarPose` is; `CarControl`, `CarPose` and
+`WheelPose` move there from `rbr_gameplay::control` and `rbr_recording::pose`, which re-export them):
+
+```rust
+pub trait CarPhysics {
+    fn step(&mut self, dt: f32, control: &CarControl, world: &mut dyn WorldQuery);
+    fn place(&mut self, pose: CarPose);              // start, restart, call for help: at rest on the ground
+    fn pose(&self) -> CarPose;                       // rbr_recording::pose::CarPose, plus angular velocity
+    fn wheels(&self) -> [WheelRead; 4];              // WheelPose + spin, rim speed, load, slips, surface, on_ground
+    fn drive(&self) -> DriveRead;                    // gear, engine speed, clutch, rev limit, throttle, Gearbox
+    fn steering(&self) -> SteerRead;                 // rack, steering torque about the column (FFB's input)
+    fn body(&self) -> BodyRead;                      // mass, inertia, cg, collision shape: what the world's contacts need
+    fn apply_impulse(&mut self, at: [f32; 3], impulse: [f32; 3]); // the world's contact response
+}
+pub trait WorldQuery {
+    fn ground(&self, from: [f32; 3], dir: [f32; 3], len: f32) -> Option<GroundHit>; // point, normal, tags, blend, wetness, soil depth
+    fn surface(&self, tag: u32) -> SurfaceRead;      // the material's class, friction levels, wetness: the world's, not the tyre's
+}
+```
+
+Stage progress becomes the world's (`World::progress(position, hint)` on the drive line it already holds,
+`stage::typed::DriveLine`); NGP's car keeps computing +0x17c for the gate, and the world's must equal it on NGP runs.
+
+Missing now (each a slice of its own, bit-exact for NGP, `scripts/same-build.sh` reads SAME):
+1. Typed pose reads: `read::car_pose`, `read::wheel_poses` from the held state instead of `frame_bytes`; the renderer,
+   cameras and autopilot move to them (the frame bytes stay for recordings only).
+2. A ground query entry on the typed collision state (`CollisionView`): `mesh_ray_query` over the stage's meshes plus the
+   material lookup, callable outside a step. NGP's probe keeps its own path.
+3. `World::progress` beside NGP's +0x17c.
+4. NGP's car behind `CarPhysics` (`rbr-standalone`): a `Playback` wrapper whose `step` is today's, reads through 1-3.
+   This is what `rerbr-car-tests` runs NGP through.
+5. The world step with a foreign car: the car's body as an entity the world's contacts see (shape, mass, inertia from
+   `BodyRead`, response through `apply_impulse`). Not needed for pads or clean stage runs; needed before live play.
+6. Car-neutral presentation reads: telemetry, dash, sound and FFB inputs as `WheelRead`/`DriveRead`/`SteerRead`, with
+   NGP-only extras (FMOD block, damper payloads, damage) as `Option`s the physical car leaves `None`.
+
+## Selection, records
+
+- `rbr-standalone --physics physical` (profile `physical`, `Profile` gets a `car: Ngp | Physical` field; the engine,
+  tyre and aero names stay meaningful for both). Headless and `--autopilot` first; `--live` after contract item 5.
+- Records, bests and replays kept per `profile@version` as today (`rbr_recording::physics::VERSIONS` gets `physical`
+  0.1.0, `SaveDir::physics`). Launcher switch later (Settings > Experimental, beside `experimental`).
+
+## Closeness tests (`rerbr-car-tests`)
+
+Why not replay recorded controls open loop: a car on a road is chaotic; a millimetre or a 0.1 % force difference grows
+until the car leaves the line and the run means nothing (old 0.1.0 `experimental` replays drift once re-run with the
+tyre, `notes/status.md` 2026-12-09; the recordings' own word noise needs masks, `notes/verification.md` "Masks"). Even
+NGP against a perturbed NGP diverges that way. So the comparison is (a) open-loop manoeuvres short enough to stay below
+divergence, from a fixed steady state on a flat pad, and (b) closed-loop autopilot stage runs, where the driver absorbs
+the differences and the outcome (time, speeds) is compared, as a driver's would be (`ngp-path` on RSF 345's first 2 km:
+time -0.01 %, `notes/physics.md` "Force path").
+
+| Test | Start | Metrics | Proposed tolerance |
+| --- | --- | --- | --- |
+| Straight-line acceleration | pad, standing, full throttle, the race shift points | 0-60, 0-100, 0-150 km/h times; 400 m time | ±4 % |
+| Top speed | flat-out on a long straight (`car_pace.py`) | top speed; time from 90 to 98 % of it | ±2 %; ±10 % |
+| Braking | pad, 100 and 150 km/h, declutched, locked and threshold (`brake_test.py`) | stopping distance; mean decel at 32/64/100 km/h | ±5 % |
+| Coast-down | pad, declutched (`coast_test.py`) | rolling resistance, drag term | ±10 % |
+| Steady-state circle | pad, r 40 m, speed ramp (`handling.py ramp`, `--circle`) | peak lateral g; steer at 0.4 g; understeer gradient; sideslip at peak; US/OS at the limit | ±5 %; ±10 %; ±0.5 deg/g; ±1 deg; same verdict |
+| Roll in a corner | the circle at 0.4 g and 0.8 g | roll and pitch angle; front/rear strut travel | ±15 %; ±5 mm |
+| Step steer | ISO 7401 (`handling.py step`) at 80 km/h | yaw gain; t90 yaw; overshoot; steady sideslip | ±10 %; ±20 %; ±5 points; ±1 deg |
+| Single bump | a bump pad (new: `rbr_btb::pad` builds flat ones only), a 30 mm x 1 m bump, 40 and 80 km/h, one axle then both | body heave and pitch peaks; settling time; wheel-load peak | ±20 % |
+| Lift and brake in a turn | ISO 9816/7975 (`handling.py lift, brake`) | yaw rate and sideslip change at 1 s | ±20 % |
+| Rest | placed, 3 s settle | ride height per corner; static wheel loads | ±5 mm; ±2 % |
+| Stage run | autopilot, closed loop, RSF 504 (tarmac), 345 (gravel), one snow stage, first 5 km | stage time; speed profile RMS against distance; min speed per corner; off-line maximum | ±2 %; ±5 km/h; ±5 %; under 1.5 m |
+
+- Cars: every installed NGP car (42 RSF packs, plus the added-cars folder on request); each from its pack's import, NGP's
+  run through the contract (item 4), the physical car from the same spec with namespaces dropped.
+- Noise floor, per test and metric: NGP against NGP perturbed, 8 runs: the start pose ±5 mm across and ±0.05 deg in
+  heading, the steering one payload step (2/255) for the first 0.1 s, on stages the autopilot's line ±0.05 m. The floor
+  is the metric's spread; a tolerance is `max(engineering band above, 3 x floor)`. Sanity check: perturbed NGP passes
+  every band.
+- Attribution: the physical car is also compared with `ngp-brush` (NGP's car on the same brush tyre) and with
+  `experimental` (same tyre and engine model); the report gives physical-vs-`ngp` and physical-vs-`ngp-brush`, so
+  chassis error is told apart from the tyre's known difference (`notes/tyre-model.md` "NGP against the targets").
+- Report: per car x test x metric the value, NGP's, the delta, the floor, pass/fail; a summary per subsystem (which tests
+  load it: launch and top speed -> engine and driveline; braking -> brakes; circle, step, roll -> suspension and
+  steering; bump -> dampers and unsprung mass). "Furthest off" = the subsystem with the most failing metrics, weighted by
+  delta over tolerance.
+- Reuse: the manoeuvre schedules are `rbr-standalone/src/autopilot/pad.rs`'s (move them into `rerbr-car-tests`, the
+  autopilot calls them), the pads `rbr_btb::pad`, the metric definitions `harness/handling.py`, `car_pace.py`,
+  `brake_test.py`, `coast_test.py` (ported, same definitions; the scripts stay until replaced).
+
+## Spec fields per subsystem
+
+Core has (v2, `rbr_car_spec::car`, `parts`) / missing for the physical car. A "missing" field today sits in `ngp.*`
+(name given) or nowhere.
+
+| Subsystem | Core has | Missing |
+| --- | --- | --- |
+| Body | `mass`, `inertia` (roll, pitch, yaw), `cg`, `reference` (frame), `wheelbase` (derived) | collision shape (boxes, `ngp.*`); products of inertia (none in packs) |
+| Suspension | per corner `suspension[w]` strut geometry (`lower_arm_*`, `top_mounts`, `rack_end`, `tie_rod_length`, `platform_height`, `axle_inclination`, `at_init` pose); `corners[w]` `unsprung_mass`, `spring_rate`, bump/rebound/fast damping; `axles[a]` `anti_roll_bar`, `bump_stop_rate`, fast rebound | spring free length and preload (ride height; `ngp.*`), helper springs (`ngp.*`), bump stop positions (`InnerBump/OuterBumpRubberPos`), travel limits, where each rate acts (strut or wheel: the core says "at the element the source gives" but not which), anti-roll bar's motion ratio or unit, the strut fit's own frame (`StrutDim*`, `vecStrutHub*_SF`: the pose needs it today) |
+| Steering | `steering_wheel_lock_rad`, `rack_travel_per_turn`, `rack_axis`, rack ends and tie rods | column inertia and friction (FFB), power assist |
+| Tyres | `tyre_radius` | the whole section: size (width, aspect, rim), pressure, mass and spin inertia, hub offset (`HubOffset_NGP`), the brush's parameters; `rbr_tyre::Wheel` today is NGP's tables (`CrnMyFct_L`, ...) and its `ForceInput::grip` NGP's static friction |
+| Surfaces | (world, not car) | the tyre's friction per surface class: NGP's `SFric`/`WetSlope` per tyre type; a world-or-tyre decision (questions) |
+| Engine | `torque` curve, `idle_rpm`, `rev_limit_rpm`, `inertia` | closed-throttle braking (`BrakeCoefficient_NGP`), turbo (`EngineType_NGP`), displacement (`CylinderVolume_NGP` x 4), inlet area, shift torque cut; `rbr_engine::Params` names NGP keys and is filled by `read::engine_params` from the runner |
+| Driveline | `layout`, `gear_ratios`, `reverse_ratio`, `final_drive`, `efficiency`, `gearbox_inertia`, `rear_torque_split`, diffs (`kind`, `preload_torque`, `lock_power`, `lock_coast`), shift times | clutch capacity and inertia (none in packs), wheel and shaft inertia, mapped diffs' maps (the other knots, speed maps), drop gear, shaft compliance |
+| Brakes | `pad_friction`, per wheel `effective_radius`, `piston_area`, `max_pressure` front/rear (so bias) | handbrake (pressure, which wheels; `ngp.*`), disc temperature (later) |
+| Aero | `drag_coefficient`, `frontal_area`, `downforce` (front, rear at 150 km/h) | positions, ride height and yaw dependence (later) |
+| Controllers | none | the VCU's part the player sees: clutch help, auto shift, anti-stall; ABS/TC where a car has them |
+
+## Order of work
+
+Growth by fidelity: a minimal complete car first, then measure, then raise the subsystem furthest off.
+
+0. Slice 0, pure moves (bit-exact: `gate.sh` PASS, `same-build.sh` SAME): done 2026-12-10 — `rerbr-car-contract`
+   (`CarControl`, `CarPose`, `WheelPose`, re-exported where they were; the traits come with slice 1; `CarControl::ngp`
+   stays in gameplay as `control::ngp`, it takes gameplay's `Filtered`); `rerbr-tyre-model` (`brush`, `loose`,
+   `thermal`, `bore`, `calibrate`, `tuning`), `rbr-tyre` keeping `lib`/`car`/`fit` (NGP's hook) on it; the
+   `cargo tree` check in `rust-check.sh`.
+1. Slice 1 (one worker): `rerbr-car-physics` with a minimal car on a flat plane, no world: rigid body (mass, inertia,
+   cg), four corners with a vertical spring-damper at the `at_init` hub (the strut's rate and damping as given, bump
+   stop at a guessed travel), steering by the rack travel at full lock through `at_init` toe (no linkage yet),
+   `rbr-tyre`'s brush with one documented default parameter set and a constant friction, a torque-curve engine, the
+   gearbox and final drive, open diffs, brakes from `Brakes::max_torque`, drag and downforce. Tests: the namespace test and
+   lint; settles at rest on all 42 imports (no NaN, loads sum to weight); straight-line acceleration and braking on a plane
+   against NGP's `car_pace`/`brake_test` traces of the same cars. Output: a table of the 42 cars' deltas.
+2. Core gaps for slice 1's worst offenders (likely ride height and the tyre): add the fields, map them in `rbr-ngp-car`
+   (round trip kept: `cargo test -p rbr-ngp-car` and the init trees bit-equal).
+3. Contract items 1-4 in `rbr-physics`/`rbr-standalone` (bit-exact, same-build SAME); `rerbr-car-tests` with the pad
+   manoeuvres over the contract and the noise floor.
+4. `--physics physical` headless on pads and stages (ground query, progress); the stage runs join the report.
+5. Fidelity rounds: the strut linkage (the pose functions as kinematics tables from the core's geometry), diffs by kind,
+   clutch, the VCU's player-facing part, then whatever the report ranks furthest off.
+6. Contract items 5-6, `--live`, the launcher switch; AC cars from their core.
+
+## Decisions (user, 2026-12-10)
+
+1. The bar: the tolerances above with `max(band, 3 x floor)`; close enough = 90 % of car x metric pass and no car fails a
+   whole test. Recalibrated after the first measurements.
+2. Tyre: the brush with parameters derived once from NGP's compound tables at import (`Source::Derived`), kept in the
+   shared compound library, not per car; published parameters later.
+3. Surface friction: split. The world gives the material (class, wetness, looseness); each tyre compound gives its
+   friction per material class (a pair property, as NGP has it).
+4. The contract lives in its own crate, `rerbr-car-contract`, and the physical car does not depend on `rbr-physics`:
+   the compiler keeps it off NGP's port, and it builds and tests without it (revised by the user 2026-12-10; was
+   `rbr_physics::car` with a lint). The tyre models' physics splits from NGP's hook for it (`rerbr-tyre-model`).
+5. Collisions with objects: the world's solver, the physical car as an entity (contract item 5).
+6. Driving aids (clutch help, auto shift, anti-stall): car-neutral, in gameplay.
+7. Metrics ported to Rust in `rerbr-car-tests` (one source, cargo-tested); run as `rbr-standalone --car-tests` for now,
+   the boot to a library later.
+8. `physical` stays a dev profile until it passes the bar (a hidden launcher switch to feel it early is fine).

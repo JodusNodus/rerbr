@@ -18,20 +18,19 @@ mod step;
 
 pub(crate) use aero::{apply_atmosphere, apply_downforce, drag_factor};
 pub use aero_model::{wing_drag_factor, yaw_factors, AERO_NAMES};
-pub(crate) use assist::assist_at;
 pub(crate) use assist::retire_a_at;
-use car_calls::refresh_edge_at;
+pub(crate) use assist::{assist_at, vf158x_at};
+pub(crate) use car_calls::refresh_edge_at;
 pub(crate) use car_calls::{body_compose_at, compose_body_into_world_at, to_world_at, world_compose_at};
 pub(crate) use damage_ops::{damage_impact_scale_at, damage_slot1_at};
 pub(crate) use members::{
-    body_to_world_pair_at, car_impulse_at, clear480_at, collide6000_at, init_sub_block, to_quat_at,
+    body_to_world_pair_at, body_vf40x_at, car_impulse_at, car_vf40x_at, clear480_at, collide6000_at, init_sub_block,
+    reset_scratch_and_dispatch_at, to_quat_at, vf24x_at,
 };
-use members::{
-    body_vf40x_at, car_vf40x_at, reset_scratch_and_dispatch_at, state_vf44x_at, subtract_points_at, vf24x_at,
-};
+use members::{state_vf44x_at, subtract_points_at};
 pub(crate) use seed::update_a720_at;
 pub(crate) use seed::{append_a980_at, update_seed_at};
-use step::{apply_forces_at, run_countdown_at, step_car_at, step_controls_at};
+pub(crate) use step::{apply_forces_at, run_countdown_at, step_car_at, step_controls_at};
 
 /// Runs `run` on the car's store: the step's car, its wheels and its solids
 /// in typed storage while the host holds them ([`Host::typed`]), any other car, and every car per call, on the image
@@ -108,6 +107,14 @@ impl Host for Frame<'_> {
 
     fn query_counter(&self, out: u32) -> u32 {
         self.host.query_counter(out)
+    }
+
+    fn alloc(&self, size: u32) -> u32 {
+        self.host.alloc(size)
+    }
+
+    fn free(&self, block: u32) {
+        self.host.free(block);
     }
 
     fn call_esp(&self, sp: u32) -> u32 {

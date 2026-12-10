@@ -7,6 +7,8 @@
 
 use crate::filter::Filtered;
 
+pub use rerbr_car_contract::CarControl;
+
 /// Flag bits of the quantized byte 0 and the payload bits `NotifyFilt` maps them to.
 const FLAG_MAP: [(u8, u32); 5] = [
     (0x01, 0x01),          // gear up
@@ -51,23 +53,6 @@ pub struct QuantizedControl {
     pub clutch: u8,
     /// Byte 8: the gear `flags` bit 2 selects (raw input +0x28).
     pub gear: u8,
-}
-
-/// The `CSigCarControl` payload (word order of the table in `notes/gameplay.md`).
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct CarControl {
-    pub throttle: f32,
-    pub brake: f32,
-    pub handbrake: f32,
-    pub clutch: f32,
-    /// -1 (left) to 1 (right).
-    pub steering: f32,
-    /// Bit 0 gear up, 1 gear down, 2 select `gear`; 0x10 and 0x20 the car-problem and reset branches.
-    pub flags: u32,
-    /// Word 6, written only with flag bit 2; otherwise the original leaves its stack word uninitialised.
-    pub gear: Option<u32>,
-    /// Word 7: one bit.
-    pub aux: u32,
 }
 
 impl QuantizedControl {
@@ -147,35 +132,33 @@ impl QuantizedControl {
     }
 }
 
-impl CarControl {
-    /// NGP 7.4.778's live handler of `CSigCarControlFiltered` (NGP.dll `0x1008e8a0`, `notes/ngp.md`, "Controls under
-    /// NGP"), which replaces the quantizer's path while driving: the filtered channels and the steering go to the
-    /// payload as they are, unquantized; the flags map as `NotifyFilt` maps them; a gear selection needs a gear byte,
-    /// which NGP's input poll ([`ngp_direct_gears`]) writes as the gear plus one, and selects the byte less one, dropped
-    /// when it is the drive's gear already (`current`, the drive state's +0x570); the aux word goes whole. The payload
-    /// starts zeroed (`0x1002c760`), so word 6 is 0 without a selection.
-    pub fn ngp(f: &Filtered, current: Option<u32>) -> CarControl {
-        let bits = f.flags as u8;
-        let mut flags =
-            FLAG_MAP.iter().filter(|(bit, _)| *bit != 0x04 && bits & bit != 0).fold(0, |acc, (_, out)| acc | out);
-        let mut gear = Some(0);
-        if bits & 0x04 != 0 && f.gear != 0 {
-            let selected = u32::from(f.gear) - 1;
-            gear = Some(selected);
-            if current != Some(selected) {
-                flags |= SELECT_GEAR;
-            }
+/// NGP 7.4.778's live handler of `CSigCarControlFiltered` (NGP.dll `0x1008e8a0`, `notes/ngp.md`, "Controls under
+/// NGP"), which replaces the quantizer's path while driving: the filtered channels and the steering go to the
+/// payload as they are, unquantized; the flags map as `NotifyFilt` maps them; a gear selection needs a gear byte,
+/// which NGP's input poll ([`ngp_direct_gears`]) writes as the gear plus one, and selects the byte less one, dropped
+/// when it is the drive's gear already (`current`, the drive state's +0x570); the aux word goes whole. The payload
+/// starts zeroed (`0x1002c760`), so word 6 is 0 without a selection.
+pub fn ngp(f: &Filtered, current: Option<u32>) -> CarControl {
+    let bits = f.flags as u8;
+    let mut flags =
+        FLAG_MAP.iter().filter(|(bit, _)| *bit != 0x04 && bits & bit != 0).fold(0, |acc, (_, out)| acc | out);
+    let mut gear = Some(0);
+    if bits & 0x04 != 0 && f.gear != 0 {
+        let selected = u32::from(f.gear) - 1;
+        gear = Some(selected);
+        if current != Some(selected) {
+            flags |= SELECT_GEAR;
         }
-        CarControl {
-            throttle: f.channels[1],
-            brake: f.channels[2],
-            handbrake: f.channels[3],
-            clutch: f.channels[4],
-            steering: f.channels[0],
-            flags,
-            gear,
-            aux: f.aux,
-        }
+    }
+    CarControl {
+        throttle: f.channels[1],
+        brake: f.channels[2],
+        handbrake: f.channels[3],
+        clutch: f.channels[4],
+        steering: f.channels[0],
+        flags,
+        gear,
+        aux: f.aux,
     }
 }
 
@@ -195,7 +178,7 @@ const FIRST_GEAR: u32 = 2;
 /// input manager's +0x250, word 1 of the last `CSigCarSensorData`: the drive state's +0x54c, 2 first gear).
 /// - Without a gear up or down flag: the first action held (above [`NGP_GEAR_PRESS`]) selects its gear (flag 4, the
 ///   byte the gear word plus one); with an action bound but none held and neutral unbound, neutral is selected. Each
-///   poll selects again; the handler drops a selection of the gear in use ([`CarControl::ngp`]).
+///   poll selects again; the handler drops a selection of the gear in use ([`ngp`]).
 /// - With one: a gear down in first gear is dropped when neutral is bound.
 pub fn ngp_direct_gears(flags: u32, gear: u8, actions: [Option<f32>; NGP_GEAR_ACTIONS], gear_in_use: u32) -> (u32, u8) {
     let neutral_bound = actions[1].is_some();
@@ -218,27 +201,6 @@ fn cvttss2si(v: f32) -> i32 {
         i32::MIN
     } else {
         v as i32
-    }
-}
-
-impl CarControl {
-    /// The payload words; `None` for word 6 when the original leaves it uninitialised.
-    pub fn words(&self) -> [Option<u32>; 8] {
-        [
-            Some(self.throttle.to_bits()),
-            Some(self.brake.to_bits()),
-            Some(self.handbrake.to_bits()),
-            Some(self.clutch.to_bits()),
-            Some(self.steering.to_bits()),
-            Some(self.flags),
-            self.gear,
-            Some(self.aux),
-        ]
-    }
-
-    /// The first word that differs from a recorded payload, skipping the uninitialised word 6.
-    pub fn first_difference(&self, recorded: [u32; 8]) -> Option<usize> {
-        self.words().iter().zip(recorded).position(|(ours, theirs)| ours.is_some_and(|w| w != theirs))
     }
 }
 
@@ -350,13 +312,13 @@ mod tests {
             channels: [-0.123_456, 0.300_001, 0.2, 0.0, 1.0],
             gear: 3,
         };
-        let c = CarControl::ngp(&f, Some(1));
+        let c = ngp(&f, Some(1));
         assert_eq!((c.steering, c.throttle, c.brake, c.clutch), (-0.123_456, 0.300_001, 0.2, 1.0));
         assert_eq!((c.flags, c.gear, c.aux), (0x01 | 0x04 | 0x10, Some(2), 3));
         // The drive's gear already: no selection; no gear byte: no selection either.
-        assert_eq!(CarControl::ngp(&f, Some(2)).flags, 0x01 | 0x10);
-        assert_eq!(CarControl::ngp(&Filtered { gear: 0, ..f }, None).flags & SELECT_GEAR, 0);
-        assert_eq!(CarControl::ngp(&Filtered { flags: 0, ..f }, None).gear, Some(0), "the zeroed payload's word 6");
+        assert_eq!(ngp(&f, Some(2)).flags, 0x01 | 0x10);
+        assert_eq!(ngp(&Filtered { gear: 0, ..f }, None).flags & SELECT_GEAR, 0);
+        assert_eq!(ngp(&Filtered { flags: 0, ..f }, None).gear, Some(0), "the zeroed payload's word 6");
     }
 
     /// `0x1003c450`: the first held action (by action order) selects; the threshold is strict.

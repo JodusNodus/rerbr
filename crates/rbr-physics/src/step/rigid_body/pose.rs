@@ -7,8 +7,8 @@ use crate::rigid_body::layout::{Body, Def, ParentFrame, Vec4};
 use crate::rigid_body::pose::PoseHost;
 use crate::rigid_body::store::RigidStore;
 
-use super::{with_solids, CELL_GRID, COPY16_WALK, DRIVE, SCRATCH_BELOW_ESP, WALKER};
-use crate::step::entities::Op;
+use super::{with_solids, CELL_GRID, DRIVE, SCRATCH_BELOW_ESP, WALKER};
+use crate::step::entities::{dispatch, Op};
 use crate::step::Host;
 
 /// The entity walk's callee entry, below the binding's entry stack pointer `esp`. `CSolid::E43Vf6C` (0x52cc30) makes its
@@ -56,19 +56,10 @@ impl PoseHost for Pose<'_> {
         drop(typed);
         let (local_at, out_at) = (self.scratch + 0x38, self.scratch + 0x20);
         local.store(&mut self.mem, local_at);
-        let s30 = self.mem.u32(self.mem.u32(parent) + 4 * 12);
+        let node = dispatch::frame_of(self.host, &self.mem, parent);
         let walker = self.mem.u32(WALKER);
-        let args = [local_at, walker, out_at];
-        match crate::step::trivial(self.host, s30, parent) {
-            // ComposeA pops the three words the getter's call leaves: it is passed them.
-            Some(node) => {
-                crate::step::entities::op(self.host, 0, node, Op::ComposeA { src: local_at, o2: walker, out: out_at });
-            }
-            None => {
-                let node = self.host.call(s30, parent, &args).eax;
-                self.host.call(COPY16_WALK, node, &[]);
-            }
-        }
+        // ComposeA takes the three arguments the identity getter leaves on the original's stack.
+        crate::step::entities::op(self.host, 0, node, Op::ComposeA { src: local_at, o2: walker, out: out_at });
         Vec4::load(&self.mem, out_at)
     }
 
@@ -98,8 +89,7 @@ impl IntegrateHost for Pose<'_> {
     fn sleep_trip(&mut self, body: &Body) -> Result<Body, HostUnavailable> {
         let this = self.this;
         with_solids(self.host, &mut self.mem, |s| s.store_body(this, body));
-        let slot37 = self.mem.u32(self.mem.u32(this) + 4 * 37);
-        crate::step::wheel::call_wheel(self.host, this, 0, slot37, this, &[]);
+        dispatch::sleep(self.host, &mut self.mem, 0, this);
         Ok(with_solids(self.host, &mut self.mem, |s| s.body(this)))
     }
 

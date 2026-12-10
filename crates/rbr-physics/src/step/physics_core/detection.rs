@@ -34,9 +34,7 @@ struct Detector<'a> {
 /// 0x51a1f0), both entered at `sp`.
 fn visit(host: &dyn Host, mem: &mut Mem, sp: u32, detector: u32, node: u32, walked: u32) {
     let target = vslot(mem, detector, 4);
-    if !dispatch_detector_vf04(host, mem, sp, target, detector, node) {
-        host.call_at(sp, target, detector, &[node]);
-    }
+    assert!(dispatch_detector_vf04(host, mem, sp, target, detector, node), "unknown detector {target:#x}");
     crate::step::entities::walk_at(host, mem, sp, walked, EntityWalk::PreOrder(detector));
 }
 
@@ -367,8 +365,7 @@ impl L2CollHost for Detector<'_> {
         self.fill_grid(b + 0x10, grid, frame, owner_frame);
         let owner_frame = self.frame_of(b - 4, owner);
         // Slot 0x30 with one argument (`E34Call12_1::S30`).
-        let frame =
-            crate::step::call_or_trivial(self.host, b - 8, vslot(&self.mem, other, 0x30), other, &[owner_frame]);
+        let frame = self.frame_of(b - 8, other);
         let grid = self.grid_at(other);
         self.fill_grid(b + 0xd70, grid, frame, owner_frame);
         [b + 0x10, b + 0xd70]
@@ -570,12 +567,13 @@ impl CollideHost for Passes<'_> {
         super::step_forward::advance_bodies_remainder_at(self.host, &mut self.mem, physics, window, sp);
     }
 
-    fn init_pass(&mut self, sp: u32, target: u32, node: u32) {
-        crate::step::wheel::call_wheel(self.host, node, sp, target, node, &[]);
+    fn init_pass(&mut self, sp: u32, node: u32) {
+        crate::step::entities::dispatch::init_pass(self.host, &mut self.mem, sp, node);
     }
 
-    fn post_contact(&mut self, target: u32, node: u32) {
-        crate::step::wheel::call_wheel(self.host, node, self.collide_stack().slot_sp(), target, node, &[]);
+    fn post_contact(&mut self, node: u32) {
+        let sp = self.collide_stack().slot_sp();
+        crate::step::entities::dispatch::post_contact(self.host, &mut self.mem, sp, node);
     }
 }
 

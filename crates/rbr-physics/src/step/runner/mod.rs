@@ -830,6 +830,16 @@ impl Host for Runner {
         self.counter(out).eax
     }
 
+    fn alloc(&self, size: u32) -> u32 {
+        self.ran_direct();
+        self.heap.lock().unwrap_or_else(|p| p.into_inner()).allocate(size)
+    }
+
+    fn free(&self, block: u32) {
+        self.ran_direct();
+        self.heap.lock().unwrap_or_else(|p| p.into_inner()).free(block);
+    }
+
     fn call_at(&self, sp: u32, addr: u32, ecx: u32, args: &[u32]) -> Called {
         assert!(args.len() <= STACK_ARGS, "host call {addr:#x}: too many arguments");
         self.call_host(sp, addr, ecx, args)

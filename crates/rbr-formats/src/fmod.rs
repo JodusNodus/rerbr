@@ -59,6 +59,11 @@ fn err<T>(message: impl Into<String>) -> Result<T, Error> {
     Err(Error(message.into()))
 }
 
+/// The format version (`FMT` chunk, second word) up to which a bank is of the older layout: Assetto Corsa's banks are
+/// 0x46, RSF's 0x77. It moves a few fields (`PRMB`, `CTRL`, `PMLB`, `BEFB`) and a region
+/// holds its length where RSF's holds its end.
+const OLD_FORMAT: u32 = 0x50;
+
 /// The FSB5 codecs read: 16-bit PCM, and FMOD's Vorbis.
 pub const PCM16: u32 = 2;
 pub const VORBIS: u32 = 15;
@@ -209,9 +214,48 @@ pub struct Bank {
     pub buses: Vec<Bus>,
 }
 
+/// The CRCs of the Vorbis setup headers the player has (`rbr-sound`'s `data/fsb-vorbis/`; its test keeps the lists
+/// equal): a bank with another cannot be decoded.
+pub const KNOWN_SETUP_CRCS: [u32; 9] = [
+    0xc4c3_0a29,
+    0x3552_95ca,
+    0x38aa_59ce,
+    0x6d39_bf3e,
+    0xf278_1a42,
+    0x84d3_ac87,
+    0x2ba1_a444,
+    0x69ef_6302,
+    0x56e8_ad09,
+];
+
 impl Bank {
     pub fn event(&self, name: &str) -> Option<&Event> {
         self.events.iter().find(|e| e.name == name)
+    }
+
+    /// Whether the player can play the bank: an engine event with recordings, every recording the events play in a
+    /// codec it decodes (16-bit PCM, or Vorbis with a setup header it has), or why not.
+    pub fn playable(&self) -> Result<(), String> {
+        if !["event:/engine_int", "event:/engine_ext"]
+            .iter()
+            .any(|n| self.event(n).is_some_and(|e| !e.layers.is_empty()))
+        {
+            return Err("no engine recordings".to_owned());
+        }
+        for sample in self.events.iter().flat_map(|e| &e.layers).flat_map(|l| &l.samples).map(|&k| &self.samples[k]) {
+            let known = match (sample.codec, sample.vorbis_crc) {
+                (PCM16, _) => true,
+                (VORBIS, Some(crc)) => KNOWN_SETUP_CRCS.contains(&crc),
+                _ => false,
+            };
+            if !known {
+                return Err(format!(
+                    "{}: codec {} setup {:x?} not decoded",
+                    sample.name, sample.codec, sample.vorbis_crc
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// A sample's bytes (for Vorbis: u16-sized packets).
@@ -270,7 +314,14 @@ fn nodes_at(b: &[u8], depth: usize) -> Option<Vec<Node<'_>>> {
     while at + 8 <= b.len() {
         let tag: [u8; 4] = b[at..at + 4].try_into().unwrap();
         let len = u32_at(b, at + 4).unwrap() as usize;
-        let Some(body) = b.get(at + 8..at + 8 + len) else { break };
+        let Some(body) = b.get(at + 8..at + 8 + len) else {
+            // Some banks (an Assetto Corsa car's, a Yaris WRC's) carry a sound chunk length past the file's end; the
+            // FSB5's own header holds its size.
+            if &tag == b"SND " {
+                out.push(Node::Chunk(tag, &b[at + 8..]));
+            }
+            break;
+        };
         if (&tag == b"LIST" || &tag == b"RIFF") && len >= 4 {
             out.push(Node::List(body[..4].try_into().unwrap(), nodes_at(&body[4..], depth + 1)?));
         } else {
@@ -331,6 +382,8 @@ struct Objects<'a> {
     sheets: Vec<Sheet>,
     events: Vec<&'a [u8]>,
     sound_banks: Vec<&'a [u8]>,
+    /// The bank is of Studio's older layout ([`OLD_FORMAT`], Assetto Corsa's).
+    old: bool,
 }
 
 impl<'a> Objects<'a> {
@@ -377,7 +430,7 @@ impl<'a> Objects<'a> {
             }
             b"BEFF" => {
                 let head = chunk(children, b"BEFB")?;
-                let kind = u32_at(head, 16)?;
+                let kind = u32_at(head, if self.old { 20 } else { 16 })?;
                 let p = chunk(children, b"PMEF")?;
                 let mut params = Vec::new();
                 for k in 0..u32_at(p, 0)? as usize {
@@ -402,10 +455,14 @@ impl<'a> Objects<'a> {
             }
             b"PMLO" => {
                 let b = chunk(children, b"PMLB")?;
-                let placed = list_at(b, 32)?
+                let placed = list_at(b, if self.old { 48 } else { 32 })?
                     .0
                     .iter()
-                    .map(|e| Some((id_at(e, 0)?, f32_at(e, 16)?, f32_at(e, 20)?)))
+                    .map(|e| {
+                        let (start, second) = (f32_at(e, 16)?, f32_at(e, 20)?);
+                        // The older layout gives the region's length, not its end.
+                        Some((id_at(e, 0)?, start, if self.old { start + second } else { second }))
+                    })
                     .collect::<Option<_>>()?;
                 let automations = match chunk(children, b"CTRO") {
                     Some(c) => list_at(c, 0)?.0.iter().map(|e| id_at(e, 0)).collect::<Option<_>>()?,
@@ -428,17 +485,18 @@ impl<'a> Objects<'a> {
     fn chunk(&mut self, tag: &[u8; 4], b: &'a [u8]) -> Option<()> {
         match tag {
             b"PRMB" => {
-                let len = usize::from(u16_at(b, 24)?);
-                let name = b.get(26..26 + len)?;
+                let at = if self.old { 23 } else { 26 };
+                let len = usize::from(u16_at(b, at - 2)?);
+                let name = b.get(at..at + len)?;
                 let name = String::from_utf8_lossy(name.split(|&c| c == 0).next()?).into_owned();
-                let param = Param { name, min: f32_at(b, 26 + len)?, max: f32_at(b, 30 + len)? };
+                let param = Param { name, min: f32_at(b, at + len)?, max: f32_at(b, at + 4 + len)? };
                 self.params.push((id_at(b, 0)?, param));
             }
             b"WAV " => {
                 self.waveforms.insert(id_at(b, 0)?, (u32_at(b, 18)?, u32_at(b, 22)?));
             }
             b"CTRL" => {
-                self.automations.insert(id_at(b, 0)?, (id_at(b, 16)?, id_at(b, 32)?));
+                self.automations.insert(id_at(b, 0)?, (id_at(b, 16)?, id_at(b, if self.old { 48 } else { 32 })?));
             }
             b"CURV" => {
                 let points: Option<Vec<_>> =
@@ -450,6 +508,7 @@ impl<'a> Objects<'a> {
                     list_at(b, 16)?.0.iter().map(|p| Some([f32_at(p, 0)?, f32_at(p, 4)?])).collect();
                 self.maps.insert(id_at(b, 0)?, pairs?);
             }
+            b"FMT " => self.old = u32_at(b, 4)? <= OLD_FORMAT,
             b"EVTB" => self.events.push(b),
             b"SND " => self.sound_banks.push(b),
             _ => {}
@@ -560,8 +619,37 @@ fn fsb5(fsb: &[u8]) -> Result<Vec<Sample>, Error> {
     Ok(samples)
 }
 
-/// The strings bank's names, by id.
+/// The names of an Assetto Corsa car's `GUIDs.txt` (its bank has no strings bank): a line `{guid} name` each, the
+/// guid in FMOD's byte order (the first three groups little-endian). An event's `cars/<car>/` is dropped
+/// (`event:/cars/R2_ford_fiesta_2020/engine_int` is `event:/engine_int`), so the names are an RSF bank's.
+pub fn guids(text: &str) -> HashMap<Id, String> {
+    let mut out = HashMap::new();
+    for line in text.lines() {
+        let Some((guid, name)) = line.trim().strip_prefix('{').and_then(|l| l.split_once("} ")) else { continue };
+        let hex: Vec<u8> = guid.bytes().filter(|&c| c != b'-').collect();
+        let nibble = |c: u8| (c as char).to_digit(16);
+        let bytes: Option<Vec<u8>> =
+            hex.chunks(2).map(|p| Some((nibble(p[0])? * 16 + nibble(*p.get(1)?)?) as u8)).collect();
+        let Some(b) = bytes.filter(|b| b.len() == 16) else { continue };
+        let mut id = [0u8; 16];
+        id[..4].copy_from_slice(&[b[3], b[2], b[1], b[0]]);
+        id[4..6].copy_from_slice(&[b[5], b[4]]);
+        id[6..8].copy_from_slice(&[b[7], b[6]]);
+        id[8..].copy_from_slice(&b[8..]);
+        let name = match name.strip_prefix("event:/cars/") {
+            Some(rest) => format!("event:/{}", rest.split_once('/').map_or(rest, |(_, e)| e)),
+            None => name.to_owned(),
+        };
+        out.insert(id, name);
+    }
+    out
+}
+
+/// The strings bank's names, by id (or an AC car's `GUIDs.txt` in its place, [`guids`]).
 pub fn strings(bytes: &[u8]) -> Result<HashMap<Id, String>, Error> {
+    if bytes.first() == Some(&b'{') {
+        return Ok(guids(&String::from_utf8_lossy(bytes)));
+    }
     let short = || Error("strings bank: short STDT".to_owned());
     let at = bytes.windows(4).position(|w| w == b"STDT").ok_or(Error("strings bank: no STDT".to_owned()))?;
     let len = u32_at(bytes, at + 4).ok_or_else(short)? as usize;
@@ -616,7 +704,7 @@ pub fn strings(bytes: &[u8]) -> Result<HashMap<Id, String>, Error> {
 
 /// A bank from its bytes and its strings bank's.
 pub fn parse(bytes: Vec<u8>, strings_bank: &[u8]) -> Result<Bank, Error> {
-    let names = strings(strings_bank)?;
+    let mut names = strings(strings_bank)?;
     if bytes.get(..4) != Some(b"RIFF") || bytes.get(8..12) != Some(b"FEV ") {
         return err("not an FMOD Studio bank (RIFF FEV)");
     }
@@ -644,6 +732,19 @@ pub fn parse(bytes: Vec<u8>, strings_bank: &[u8]) -> Result<Bank, Error> {
             if o.buses.contains_key(&input) && o.buses.contains_key(&master) {
                 routes.insert(master, input);
             }
+        }
+    }
+    if o.old {
+        // The mixer's groups are in the game's master bank, not the car's: the buses the tracks name as parents and the
+        // bank does not hold are taken as plain groups (0 dB, no effects) under one master.
+        let missing: std::collections::BTreeSet<Id> =
+            o.buses.values().filter_map(|b| b.0).filter(|p| !o.buses.contains_key(p)).collect();
+        let master =
+            missing.iter().copied().find(|id| names.get(id).is_some_and(|n| n == "bus:/")).unwrap_or([0xff; 16]);
+        names.insert(master, "bus:/".to_owned());
+        for id in missing.into_iter().chain([master]) {
+            names.entry(id).or_insert_with(|| "bus:/group".to_owned());
+            o.buses.insert(id, ((id != master).then_some(master), 0.0, Vec::new(), Vec::new()));
         }
     }
     let mut bus_ids: Vec<Id> = o.buses.keys().copied().collect();
@@ -823,6 +924,60 @@ mod tests {
         b.extend_from_slice(b"s\0");
         b.extend_from_slice(&[0u8; 16]);
         b
+    }
+
+    #[test]
+    fn guids_name_the_events_without_the_car_folder() {
+        let names = guids(
+            "{caedb890-def4-45f2-b4c2-f5ea3804b408} event:/cars/R2/backfire_ext\n{08f6ba78-f576-4f9f-a232-47657d5fec19} bus:/\nnot a line\n",
+        );
+        let id = [0x90, 0xb8, 0xed, 0xca, 0xf4, 0xde, 0xf2, 0x45, 0xb4, 0xc2, 0xf5, 0xea, 0x38, 0x04, 0xb4, 0x08];
+        assert_eq!(names.get(&id).map(String::as_str), Some("event:/backfire_ext"));
+        assert_eq!(names.len(), 2);
+        assert_eq!(strings(b"{caedb890-def4-45f2-b4c2-f5ea3804b408} event:/e").unwrap().len(), 1);
+    }
+
+    /// The Assetto Corsa cars' banks of `AC_ROOT` (a `sfx/<car>.bank` and `GUIDs.txt` each) read: the older layout,
+    /// engine events with recordings over `rpms`, recordings in a codec the player decodes.
+    #[test]
+    fn every_ac_bank_reads() {
+        let Some(root) = std::env::var_os("AC_ROOT") else {
+            eprintln!("skipping: AC_ROOT not set");
+            return;
+        };
+        let cars = std::path::Path::new(&root).join("content/cars");
+        let mut read = 0;
+        for car in std::fs::read_dir(&cars).unwrap().flatten() {
+            let sfx = car.path().join("sfx");
+            let Ok(guids) = std::fs::read(sfx.join("GUIDs.txt")) else { continue };
+            let folder = car.file_name().to_string_lossy().to_lowercase();
+            let Some(bank) = std::fs::read_dir(&sfx).unwrap().flatten().map(|e| e.path()).find(|p| {
+                p.file_name().is_some_and(|n| n.to_string_lossy().to_lowercase() == format!("{folder}.bank"))
+            }) else {
+                continue;
+            };
+            let name = bank.display();
+            let parsed = match parse(std::fs::read(&bank).unwrap(), &guids) {
+                Ok(parsed) => parsed,
+                Err(e) => {
+                    eprintln!("{name}: not read: {e}");
+                    continue;
+                }
+            };
+            match parsed.playable() {
+                Ok(()) => {
+                    read += 1;
+                    assert!(parsed.params.iter().any(|p| p.name == "rpms"), "{name}: no rpms");
+                }
+                Err(e) => eprintln!("{name}: {e}"),
+            }
+            // The two the notes measure.
+            if ["r2_ford_fiesta_2020", "hdt_wdt_toyota_yaris_wrc"].contains(&folder.as_str()) {
+                assert_eq!(parsed.playable(), Ok(()), "{name}");
+            }
+        }
+        eprintln!("{read} AC banks read");
+        assert!(read > 0 || std::fs::read_dir(&cars).unwrap().count() == 0, "no AC bank read");
     }
 
     /// A minimal valid strings bank: one nameless id.

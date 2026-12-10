@@ -20,21 +20,21 @@ mod slots;
 mod window;
 
 use crate::entities::tree::ChildCall;
-use crate::step::entities::{EntityWalk, COPY16_WALK};
+use crate::step::entities::EntityWalk;
 pub(crate) use contact::{contact_vote_at, e43vf70_at};
 pub(crate) use force_pass::{e43vf64_at, response_at};
 pub(crate) use pose::e43vf6c_at;
 pub(crate) use slots::{
-    accumulate_direct, clamp_velocity_along_at, dot_products_at, solid_impulse_at, step76_at, step77_at, vf20_jump_at,
+    clamp_velocity_along_at, dot_products_at, e43vf74_at, solid_impulse_at, step76_at, step77_at, vf20_jump_at, vf85_at,
 };
 use slots::{
-    e43vf74_at, e43vfa0_at, fold_rows_at, quat_diff_rows_at, quat_plus_rows_at, quat_rows_b8_at,
-    quat_transform_rows_at, scale_add_rows_at, transform_rows3_at, transform_rows_at, vf85_at,
+    e43vfa0_at, fold_rows_at, quat_diff_rows_at, quat_plus_rows_at, quat_rows_b8_at, quat_transform_rows_at,
+    scale_add_rows_at, transform_rows3_at, transform_rows_at,
 };
 pub(crate) use window::{
-    advance_rest_at, back_step_at, e43vf158_at, scratch_reset_after_entity_at, vf16_helper_at, vf17x_at,
+    advance_rest_at, back_step_at, e43vf158_at, e43vf90_at, e43vf94_at, scratch_reset_after_entity_at, vf16_helper_at,
+    vf17x_at, window_start_at,
 };
-use window::{e43vf90_at, e43vf94_at, window_start_at};
 
 /// Runs `run` on the entity table over `mem` as a step leaves it: held while the runner holds it, else every word on
 /// the image (the per-call path, the boot's). The held words are borrowed one word at a time, so `run` may call the

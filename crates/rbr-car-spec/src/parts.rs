@@ -4,7 +4,7 @@
 //! radians. What a source holds as a plain number is a field here; what it holds as a fit or an encoding is a derived
 //! view (`Source::Derived` in the car's provenance) that models can read: [`InitPose`], [`Diff::kind`].
 use crate::car::Layered;
-use crate::Point;
+use crate::{Hardpoints, Point};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -14,6 +14,27 @@ use std::collections::BTreeMap;
 pub enum SuspensionKind {
     /// A strut (damper and spring) held at its top by the body and at its foot by a lower arm.
     Strut,
+    /// Two arms per wheel.
+    DoubleWishbone,
+    /// A rigid axle across both wheels.
+    LiveAxle,
+    /// Anything else (multi-link, a source's own rigid-body linkage).
+    Other,
+}
+
+/// One axle's suspension as a source describes it: its kind and, where the source gives them, the hardpoints of the
+/// left wheel (the right is the mirror) and the track. An NGP pack does not say these (its per-wheel strut figures are
+/// in [`Suspension`]); a source like an Assetto Corsa car does.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AxleGeometry {
+    pub kind: Option<SuspensionKind>,
+    /// The source's own name for the linkage (informational).
+    pub kind_name: Option<String>,
+    /// Distance between the two wheels' centres, m.
+    pub track: Option<f64>,
+    /// The left wheel's hardpoints at rest (`None` for a kind whose linkage is not recorded).
+    pub hardpoints: Option<Hardpoints>,
 }
 
 /// One wheel's suspension geometry.

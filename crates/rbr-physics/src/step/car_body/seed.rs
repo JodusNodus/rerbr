@@ -28,11 +28,6 @@ impl Seed<'_> {
     fn sp(&self, pushed: u32) -> u32 {
         self.esp - 0x34 - pushed - 4
     }
-
-    fn slot(&self, obj: u32, offset: u32) -> u32 {
-        let target = self.mem.u32(self.mem.u32(obj) + offset);
-        crate::step::wheel::call_wheel(self.host, obj, self.sp(0), target, obj, &[]).eax
-    }
 }
 
 impl<S: CarStore> ControlCalls<S> for Seed<'_> {
@@ -71,13 +66,8 @@ impl<S: CarStore> ControlCalls<S> for Seed<'_> {
     }
 
     fn reset_car(&mut self, car: u32) {
-        let target = self.mem.u32(self.mem.u32(car) + 0x158);
-        if target == 0x4e5ee0 {
-            let sp = self.sp(0);
-            super::assist::vf158x_at(self.host, &mut self.mem, sp, car);
-            return;
-        }
-        self.slot(car, 0x158);
+        let sp = self.sp(0);
+        crate::step::entities::dispatch::refile(self.host, &mut self.mem, sp, car);
     }
 
     fn motion_probe(&mut self, car: u32) -> (u32, u32) {
@@ -157,9 +147,7 @@ impl SetupCalls for Seeded<'_> {
             target::WHEEL_APPLY => {
                 crate::step::wheel::copy_cf30(self.host, &mut self.mem, this, args[0], args[1], args[2]);
             }
-            _ => {
-                crate::step::wheel::call_wheel(self.host, this, 0, callee, this, args);
-            }
+            _ => unreachable!("unknown setup callee {callee:#x}"),
         }
     }
 
@@ -238,11 +226,8 @@ impl WiringCalls for Mrr<'_> {
             0x4e91f0 => {
                 update_seed_at(self.host, &mut self.mem, 0, this, args[0]);
             }
-            _ => {
-                if crate::step::trivial(self.host, callee, this).is_none() {
-                    crate::step::wheel::call_wheel(self.host, this, 0, callee, this, args);
-                }
-            }
+            target::DRIVE_HOOK => self.host.ran_direct(),
+            _ => panic!("unknown damage wiring callee {callee:#x}"),
         }
     }
 

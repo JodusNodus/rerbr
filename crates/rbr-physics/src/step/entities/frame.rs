@@ -48,12 +48,10 @@ impl Owner for FrameOwner<'_> {
             self.host.ran_direct();
             return crate::entities::frame::entity_result(owner, a, b);
         }
-        if let Some(eax) = crate::step::rigid_body::dispatch(self.host, self.mem, sp, target, owner, &[a, b])
+        crate::step::rigid_body::dispatch(self.host, self.mem, sp, target, owner, &[a, b])
             .or_else(|| super::dispatch_entity(self.host, self.mem, sp, target, owner, &[a, b]))
-        {
-            return eax;
-        }
-        self.host.call_at(sp, target, owner, &[a, b]).eax
+            .or_else(|| crate::step::car_body::dispatch(self.host, self.mem, sp, target, owner, &[a, b]))
+            .unwrap_or_else(|| panic!("unknown entity frame owner hook {target:#x} at {owner:#x}"))
     }
 
     fn gate(&mut self, owner: u32) -> u32 {

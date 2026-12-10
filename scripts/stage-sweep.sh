@@ -106,9 +106,9 @@ printf 'id\tweather\tcar\tvariant\texit\tended_by\tfinish\trace_end\trace_time\t
 for id in ${ids//,/ }; do
     for w in ${weathers//,/ }; do
         for c in ${cars//,/ }; do
-            printf '%s\t%s\t%s\n' "$id" "$w" "$c"
+            printf '%s\t%s\t%s\0' "$id" "$w" "$c"
         done
     done
-done | xargs -P "$jobs" -L1 -d '\n' bash -c 'IFS=$'"'"'\t'"'"' read -r i w c <<<"$0"; drive "$i" "$w" "$c"' |
+done | xargs -0 -P "$jobs" -n1 bash -c 'IFS=$'"'"'\t'"'"' read -r i w c <<<"$0"; drive "$i" "$w" "$c"' |
     sort -n -k1,1 -k2,2 >>"$out/sweep.tsv"
 echo "results: $out/sweep.tsv"

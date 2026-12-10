@@ -78,7 +78,6 @@ use rbr_gameplay::markers::MarkerSettings;
 use rbr_gameplay::race_clock::RaceClock;
 use rbr_gameplay::stage::State;
 use rbr_gameplay::steering::Steering;
-use rbr_physics::mem::Mem;
 #[cfg(test)]
 use rbr_physics::step::runner;
 use rbr_physics::step::runner::{Playback, CAR_BYTES};
@@ -189,9 +188,9 @@ pub struct Live<'a> {
     /// else `tyre_ffb::SUGGESTED_TRAIL` and 1.
     ffb_choices: (f32, f32),
     /// `--ffb-levers`: each front wheel's mechanical trail from the steering geometry in place of `ffb_tyres`'s.
-    ffb_levers: Option<crate::tyre_ffb::Levers>,
+    ffb_levers: Option<rbr_ffb::tyre_ffb::Levers>,
     /// `--ffb-surface`: the road's texture added to the force from the tyres (`surface_ffb`).
-    ffb_surface: Option<crate::surface_ffb::Texture>,
+    ffb_surface: Option<rbr_ffb::surface_ffb::Texture>,
 }
 
 /// What follows a championship stage (`--rally-next`): the end page of a finish in a car that can't drive is 0x18
@@ -337,11 +336,6 @@ impl<'a> Live<'a> {
         self.lap_events.extend(events);
     }
 
-    /// The image after the last step, for a reader between steps ([`rbr_physics::step::runner::Runner::image`]).
-    pub fn mem(&self) -> &Mem {
-        self.playback.runner.image()
-    }
-
     /// The physics runner the live run steps: readers take it, not the image.
     pub fn runner(&self) -> &rbr_physics::step::runner::Runner {
         &self.playback.runner
@@ -427,8 +421,8 @@ impl<'a> Live<'a> {
     fn set_ffb(&mut self, tyres: Option<f32>, levers: bool, surface: Option<f32>) {
         self.ffb_tyres = tyres;
         self.playback.runner.keep_steer_torques = levers || surface.is_some();
-        self.ffb_levers = levers.then(crate::tyre_ffb::Levers::default);
-        self.ffb_surface = surface.map(crate::surface_ffb::Texture::new);
+        self.ffb_levers = levers.then(rbr_ffb::tyre_ffb::Levers::default);
+        self.ffb_surface = surface.map(rbr_ffb::surface_ffb::Texture::new);
     }
 
     /// Ours for a gamepad stick and the keys beside the filter's grid (`--stick-steering`, `--key-steering`), kept by
@@ -456,9 +450,9 @@ impl<'a> Live<'a> {
                     levers.fold(runner, &adds);
                     levers.torque(runner)
                 }
-                None => crate::tyre_ffb::torque(runner, trail),
+                None => rbr_ffb::tyre_ffb::torque(runner, trail),
             };
-            return crate::tyre_ffb::force(runner, tyres + texture);
+            return rbr_ffb::tyre_ffb::force(runner, tyres + texture);
         }
         rbr_physics::step::read::ngp_wheel_force(runner)
     }

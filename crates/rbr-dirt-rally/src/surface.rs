@@ -5,38 +5,16 @@
 //! converter's names do (`notes/dirt-rally.md`); ids from `data/physics-lsp-fields.md`, dry, their weather from the
 //! stage's `mat.ini` rows ([`weathers`]).
 //!
-//! DiRT Rally 2.0 names most ground by a two-letter kind and a digit, the area's variant of it (`GD2`, `TS0`), where
-//! DiRT Rally's third letter is the dry state (`GHD`, `TSD`); it keeps some of the old codes (Finland's `GMD`, `GLD`)
-//! and has no wet ones: wet is weather there. Its car physics tables are encrypted and the executable names no codes,
-//! so a code's kind is read from its place on the same road: the 172 routes of the 40 areas were surveyed (every
-//! triangle by code, and the code under each of their 111,689 gates, all on collision), and Greece's two areas laid on
-//! DiRT Rally's `ghymno` (each DR2 triangle's centre against DR1's triangle at the same plan position and height
-//! within 0.3 m; each gate's code against DR1's at the same gate), the rallycross venues Hell, Höljes and Lydden Hill
-//! likewise. One line of evidence a family (`G` gravel, `D` dirt):
-//!
-//! - `GD#` gravel road: Greece's GD2 lies on DR1's `GHD` (3166 of 3186 gates: hard); it is the dominant road code
-//!   in Greece, New Zealand, USA, Wales, Scotland and Australia (GD0, GD3, GD5, GD8, GD9: 14 026 gates for GD0 alone),
-//!   with `GM#` beside it. **Uncertain** off Greece: only its place in the road's set says it is the same kind. Taken
-//!   as `GHD`, 49. `GD6` and `GD7` (Hell's shoulders: on DR1's `GLD`, 601 of the 1016 matched) 17.
-//! - `GH#` hard gravel road, 49: Greece's GH0 on `GHD` 1175 of 1505 gates (287 on `GLD`); Argentina's whole road is
-//!   GH4.
-//! - `GM#` medium, 21: Greece's GM2 on `GMD` 876 of 957 gates, Hell and Höljes's GM6 on `GMD` (30401, 34939).
-//! - `GB#` bank 1 (Greece's GB0 on `GBK` 32487 of 58896, rest gravel), `GT#` trap 1 (Hell's GT1 on `GTP` 15642 of
-//!   17261), `GV#` outfield 21 (Greece's GV0 on `GVO` 23366 of 29202; `GVO` is 21 here).
-//! - `GR#`, `GS#` grass 113 (GR0 on `GRS` 48028 of 66616, GR1 at Hell and Höljes 35946 and 21616; GS0 on `GSO`
-//!   101552 of 128476, GS2 at Lydden Hill on `GRS` and `GSO`); `audio/materials.xml` lists GS0, GR3 and DL0 as
-//!   Australian grass and GR2 as Welsh.
-//! - `DB#` dirt bank 141 (Hell's DB2 on `DBK` 728, `GRS` 1429, `GBK` 478: a bank in grass), `DR#` dirt 133 (Greece's DR1 on `DRT` 29935 of 33641,
-//!   Lydden Hill's DR2 on `DRT` 12868), `DL0` leaf dirt 141 (`DLE`; by the name).
-//! - `MB0`, `MD0` mud bank and mud 149, by the names (Wales only, no overlap with DR1).
-//! - `TS#` smooth tarmac 37 (TS0 on `TSD` 46913 of 48384 at Hell, 35105 at Höljes), `TR#` rough 69 (TR0 on `TRD`).
-//! - `CO#`, `CN#` concrete 65 (CO1 on `CON` 1296 of 1857 at Hell; CN0 on `CNR` at Höljes), `SN#`, `ST#`, `SC#`
-//!   sand 9 (Höljes's SN1 on `SND`, ST0 on `SDT` 4474 of 5100), `CATG` (cattle grid) 65, `MKNG` (road marking) 37.
-//! - `GLL`, `GLF`, `GLS`, `GGL` (Finland, USA, Twin Peaks; 14 gates, all Twin Peaks's) loose forest gravel 17 and 21:
-//!   **uncertain**, taken as `GLD` and `GMD` by the name, off the road but for Twin Peaks's 14 gates.
-//! - `GWS` (Sweden, no gate) 113 by the name's family (`GWL`, `GWT` are grass); `SSS` (Sweden: 1438 and 1268 gates
-//!   beside `SWC`'s 2201 and 2719) 117, packed snow: **uncertain**, its name is in no list; it is the other half of
-//!   the road, so it takes the road's kind.
+//! DiRT Rally 2.0 names most ground by a two-letter kind and a digit, the area's variant of it (`GD2`, `TS0`). Its
+//! `surface_materials.xml` (`game_1.dat`, [`Materials`]) gives every material a `base_name` and the numbered codes
+//! inherit from DiRT Rally's: `GD0+ > GLD+ > GLD_`, `GH0+ > GHD+`, `GR0+ > GRS+`, `TS0+ > TSD+`, `DR1+ > DRT+`,
+//! `GB0+ > GBK+`, `GV0+ > GVO+`, `GM2+ > GMD+`, `DB1+ > DBK+`, `SN1+ > SND+`. A code takes the surface of the first
+//! of itself and its ancestors DiRT Rally's table knows ([`rbr_with`]); so DiRT Rally 2.0's `GD#`, the road of most
+//! areas, is loose gravel (17), not the hard `GHD` (49) its place on Greece's road suggested; `GGL+ > GSL+` is grass,
+//! `GLL/GLF/GLS+ > GLE+` medium gravel (21), `GWS+ > GMW+` medium gravel. Only `SSS+` (`> SWL_`, the loose-snow
+//! class, no DiRT Rally code) keeps the packed-snow guess ([`inferred`]); every code of the 40 areas' collision (first routes)
+//! resolve. `ROK+` and `RBK+` (rock, 14 areas) inherit `TRM_`, the hard class, and stay DiRT Rally's 49.
+//! DiRT Rally has its own `GD2`/`GM2` and no materials file ([`rbr`]).
 
 /// The kind of ground a code stands for, before the stage's own default is known.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,18 +25,112 @@ pub enum Surface {
     Default,
 }
 
+/// DiRT Rally 2.0's `surface_materials.xml` (`game_1.dat`): each material's `base_name`, which a numbered code
+/// (`GD0+`, the area's variant) inherits its kind of ground through (`GD0+ > GLD+ > GLD_ > PBSE`).
+#[derive(Debug, Clone, Default)]
+pub struct Materials(std::collections::HashMap<String, String>);
+
+impl Materials {
+    /// The `MATERIAL` elements of the file's Codemasters BXML (`\0BXML`, not the `"Rr` binary XML of `binxml`): each
+    /// is a count byte, `MATERIAL\0` and that many NUL-terminated name and value pairs; only the attributes are read
+    /// (`name`, `base_name`), found by scanning for the element name and checked by the pairs' text.
+    pub fn parse(bytes: &[u8]) -> Materials {
+        const TAG: &[u8] = b"MATERIAL\0";
+        let text = |at: usize| -> Option<(&str, usize)> {
+            let end = at + bytes.get(at..)?.iter().position(|&c| c == 0)?;
+            let s = std::str::from_utf8(&bytes[at..end]).ok()?;
+            (s.bytes().all(|c| (0x20..0x7f).contains(&c))).then_some((s, end + 1))
+        };
+        let mut map = std::collections::HashMap::new();
+        for at in (1..bytes.len().saturating_sub(TAG.len())).filter(|&i| bytes[i..].starts_with(TAG)) {
+            let (mut pos, mut name, mut base) = (at + TAG.len(), None, None);
+            let mut ok = true;
+            for _ in 0..bytes[at - 1] {
+                let Some((key, v)) = text(pos) else {
+                    ok = false;
+                    break;
+                };
+                let Some((value, next)) = text(v) else {
+                    ok = false;
+                    break;
+                };
+                pos = next;
+                match key {
+                    "name" => name = Some(value),
+                    "base_name" => base = Some(value),
+                    _ => {}
+                }
+            }
+            if let (true, Some(name)) = (ok, name) {
+                map.insert(name.to_owned(), base.unwrap_or_default().to_owned());
+            }
+        }
+        Materials(map)
+    }
+
+    /// The material's `base_name`, `None` for a root material or an unknown name.
+    pub fn base(&self, name: &str) -> Option<&str> {
+        self.0.get(name).map(String::as_str).filter(|b| !b.is_empty())
+    }
+
+    /// The first of `code` and its ancestors that `known` maps, so DiRT Rally 2.0's `GH0+` is DiRT Rally's `GHD`'s
+    /// ground. A bare code is its driven (`+`) material.
+    pub fn resolve<T>(&self, code: &str, known: impl Fn(&str) -> Option<T>) -> Option<T> {
+        let mut at = if self.0.contains_key(code) { code.to_owned() } else { format!("{code}+") };
+        for _ in 0..8 {
+            if let Some(found) = known(&at) {
+                return Some(found);
+            }
+            at = self.base(&at)?.to_owned();
+        }
+        None
+    }
+
+    /// The number of materials read.
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
 /// The RBR surface of `code` (`DRT+`, `GVO`, the wet `DTW`); `None` for a code this table does not know.
 pub fn rbr(code: &str) -> Option<Surface> {
+    rbr_with(code, None)
+}
+
+/// [`rbr`], and for DiRT Rally 2.0 a code of its own (`GD0+`) takes the surface of the DiRT Rally code it inherits
+/// from in `materials`; the codes the chain does not reach keep the table's own guess ([`inferred`]).
+pub fn rbr_with(code: &str, materials: Option<&Materials>) -> Option<Surface> {
     let code = code.trim_end_matches(['+', '_', ' ', '\0']);
-    if let Some(id) = numbered(code) {
-        return Some(Surface::Id(id));
+    known(code)
+        .or_else(|| match materials {
+            Some(m) => m.resolve(code, known),
+            None => legacy(code),
+        })
+        .or_else(|| inferred(code))
+}
+
+/// DiRT Rally's own `GD2` (hard gravel, on its `GHD`) and `GM2`; DiRT Rally 2.0's `GD2+` inherits `GLD`, so these
+/// stand only where there is no `surface_materials.xml`.
+fn legacy(code: &str) -> Option<Surface> {
+    match code {
+        "GD2" => Some(Surface::Id(49)),
+        "GM2" => Some(Surface::Id(21)),
+        _ => None,
     }
-    let id = match dry(code) {
+}
+
+/// DiRT Rally's codes: a material name (`GLD+`, a class `GLD_`) by its kind of ground.
+fn known(code: &str) -> Option<Surface> {
+    let id = match dry(code.trim_end_matches(['+', '_'])) {
         "DEFA" | "DEFF" => return Some(Surface::Default),
         // Gravel by its stones, shallow on the road (Greece's road is GHD, GMD and GLD under the gates), banks deeper.
         "GLD" => 17,
-        "GMD" | "GVO" | "GM2" | "GLE" => 21,
-        "GHD" | "GD2" => 49,
+        "GMD" | "GVO" | "GLE" => 21,
+        "GHD" => 49,
         "GBK" | "GTP" => 1,
         // Rock among gravel roads (Greece), loose and coarse: never tarmac on a gravel stage.
         "ROK" | "RBK" => 49,
@@ -79,11 +151,6 @@ pub fn rbr(code: &str) -> Option<Surface> {
         "SWD" | "DSD" => 103,
         // `CBW+` (Hafren's ford) sounds as water over a mud bed (`audio/materials.xml`).
         "WATR" | "DWTR" | "CBW" => 157,
-        // DiRT Rally 2.0 only: forest gravel (`GLD` and `GMD` by the name), grass-and-snow, packed snow, a cattle grid.
-        "GLL" | "GLF" | "GLS" => 17,
-        "GGL" => 21,
-        "GWS" => 113,
-        "SSS" => 117,
         "CATG" | "CLE" => 65,
         "MKNG" => 37,
         "TYRW" => 64,
@@ -93,28 +160,14 @@ pub fn rbr(code: &str) -> Option<Surface> {
     Some(Surface::Id(id))
 }
 
-/// DiRT Rally 2.0's two letters and a digit (`GD2`): the kind's id; the digit is the area's variant.
-fn numbered(code: &str) -> Option<u8> {
-    let [a, b, d] = code.as_bytes() else { return None };
-    if !d.is_ascii_digit() {
-        return None;
-    }
-    Some(match (a, b, d) {
-        // Hell's `GD6` lies on loose gravel; the others of the family on the hard, dominant road.
-        (b'G', b'D', b'6' | b'7') => 17,
-        (b'G', b'D' | b'H', _) => 49,
-        (b'G', b'M' | b'V', _) => 21,
-        (b'G', b'B' | b'T', _) => 1,
-        (b'G', b'R' | b'S', _) => 113,
-        (b'D', b'B' | b'L', _) => 141,
-        (b'D', b'R', _) => 133,
-        (b'M', b'B' | b'D', _) => 149,
-        (b'T', b'S', _) => 37,
-        (b'T', b'R', _) => 69,
-        (b'C', b'O' | b'N', _) => 65,
-        (b'S', b'N' | b'T' | b'C', _) => 9,
+/// What a DiRT Rally 2.0 code takes when `surface_materials.xml` is not at hand or its chain reaches no DiRT Rally
+/// code: the guesses made by the code's name before the file was read (`GLL`... forest gravel, `SSS` packed snow,
+/// whose base class `SWL_` is DiRT Rally's loose snow; `GWS`). Lists only codes with no ancestor in the table.
+fn inferred(code: &str) -> Option<Surface> {
+    Some(Surface::Id(match code {
+        "SSS" => 117,
         _ => return None,
-    })
+    }))
 }
 
 /// The dry code a wet one stands for (`wet_materials_remap.xml`, read the other way); others unchanged.
@@ -195,18 +248,52 @@ mod tests {
         assert_eq!(rbr("SWC+"), Some(Surface::Id(117)));
         assert_eq!(rbr("DEFA"), Some(Surface::Default));
         assert_eq!(rbr("XYZ+"), None);
-        // DiRT Rally 2.0: the kind's two letters and the area's digit.
-        assert_eq!(rbr("GD2+"), Some(Surface::Id(49)));
-        assert_eq!(rbr("GH0+"), Some(Surface::Id(49)));
-        assert_eq!(rbr("GM9+"), Some(Surface::Id(21)));
-        assert_eq!(rbr("GD6+"), Some(Surface::Id(17)));
-        assert_eq!(rbr("GR3+"), Some(Surface::Id(113)));
-        assert_eq!(rbr("DB1+"), Some(Surface::Id(141)));
-        assert_eq!(rbr("TS0+"), Some(Surface::Id(37)));
-        assert_eq!(rbr("TR2+"), Some(Surface::Id(69)));
-        assert_eq!(rbr("SN1+"), Some(Surface::Id(9)));
+        // DiRT Rally's own numbered codes; without the materials file others of DiRT Rally 2.0 are unknown.
+        assert_eq!((rbr("GD2+"), rbr("GM2+")), (Some(Surface::Id(49)), Some(Surface::Id(21))));
+        assert_eq!(rbr("GD0+"), None);
         assert_eq!(rbr("SSS+"), Some(Surface::Id(117)));
-        assert_eq!(rbr("XX1+"), None);
+    }
+
+    /// BXML of `MATERIAL` elements: a count byte, the name, then the NUL-terminated pairs (the rest of each element
+    /// is skipped by the scan).
+    fn bxml(materials: &[(&str, &str)]) -> Vec<u8> {
+        let mut b = b"\0BXML\0\x11\0\0\0\0MATERIALS_V2\0\0\x32\0\0\0".to_vec();
+        for (name, base) in materials {
+            let attrs: Vec<(&str, &str)> =
+                [("base_name", *base), ("name", *name)].into_iter().filter(|(_, v)| !v.is_empty()).collect();
+            b.push(attrs.len() as u8);
+            b.extend(b"MATERIAL\0");
+            for (k, v) in attrs {
+                b.extend(format!("{k}\0{v}\0").bytes());
+            }
+            b.extend([0, 0, 4, 5, 0, 0, 0, 0, 0x7a, 0, 0, 0]);
+        }
+        b
+    }
+
+    #[test]
+    fn numbered_codes_take_the_surface_of_the_code_they_inherit_from() {
+        let m = Materials::parse(&bxml(&[
+            ("GLD_", "PBSE"),
+            ("GLD+", "GLD_"),
+            ("GD0+", "GLD+"),
+            ("GHD+", "GVH_"),
+            ("GH0+", "GHD+"),
+            ("GLE+", "GLD_"),
+            ("GLL+", "GLE+"),
+            ("SWL_", "PBSE"),
+            ("SSS+", "SWL_"),
+            ("XX1+", "XXX_"),
+        ]));
+        assert_eq!(m.len(), 10);
+        assert_eq!(m.base("GD0+"), Some("GLD+"));
+        let id = |c| rbr_with(c, Some(&m));
+        // GD# inherits GLD (loose gravel), not the hard GHD.
+        assert_eq!((id("GD0+"), id("GH0+")), (Some(Surface::Id(17)), Some(Surface::Id(49))));
+        assert_eq!(id("GLL+"), Some(Surface::Id(21)));
+        assert_eq!((id("SSS+"), id("XX1+")), (Some(Surface::Id(117)), None));
+        // DiRT Rally's own codes are read first.
+        assert_eq!(id("GLD+"), Some(Surface::Id(17)));
     }
 
     #[test]
@@ -220,5 +307,25 @@ mod tests {
         assert_eq!(physics([(117, 6.), (17, 4.)]), "snow");
         assert_eq!(physics([(49, 6.), (37, 4.)]), "gravel");
         assert_eq!(physics([(37, 6.), (133, 4.)]), "tarmac");
+    }
+
+    /// Over the DiRT Rally 2.0 install (`RBR_DIRT_RALLY_2`; skipped when unset): every code under Greece's route 0
+    /// resolves through `surface_materials.xml`, with `GD#` on loose `GLD` gravel and `GH#` on the hard `GHD`.
+    #[test]
+    fn every_surface_code_of_greece_resolves() {
+        let Some(game) = std::env::var_os("RBR_DIRT_RALLY_2") else { return };
+        let install = crate::install::Install::at(std::path::Path::new(&game)).unwrap();
+        let materials = Materials::parse(&install.read_data("surface_materials.xml").expect("surface_materials.xml"));
+        assert!(materials.len() > 300, "{} materials", materials.len());
+        let route = install.route("greece/greece_rally_01/route_0").unwrap();
+        let codes: std::collections::BTreeSet<String> =
+            crate::collision::read(&route).unwrap().iter().map(|f| f.code()).collect();
+        assert!(codes.len() > 5);
+        for code in &codes {
+            assert!(rbr_with(code, Some(&materials)).is_some(), "{code} does not resolve");
+        }
+        assert_eq!(rbr_with("GD2+", Some(&materials)), Some(Surface::Id(17)));
+        assert_eq!(rbr_with("GH0+", Some(&materials)), Some(Surface::Id(49)));
+        assert_eq!(rbr_with("GM2+", Some(&materials)), Some(Surface::Id(21)));
     }
 }

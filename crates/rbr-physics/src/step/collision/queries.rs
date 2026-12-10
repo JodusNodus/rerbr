@@ -25,15 +25,13 @@ struct CollectCalls<'a> {
 
 impl CollectCalls<'_> {
     /// `target` (`COMPOSE` or `PAIR_WALK`) on `receiver` with `(from, matrix, to)`: replayed while what it reads
-    /// stays as it was (`call_memo`), else run here, else the call.
+    /// stays as it was (`call_memo`), else run directly.
     fn transform(&mut self, target: u32, receiver: u32, args: [u32; 3]) {
         let (host, sp) = (self.host, self.frame.transform_sp);
         let [from, matrix, to] = args;
         let run = |mem: &mut Mem| crate::step::entities::transform_direct(host, mem, sp, target, receiver, args);
         let key = crate::step::call_memo::Key([sp, target, receiver, from, matrix, to]);
-        if !crate::step::call_memo::call(host, &mut self.mem, key, run) {
-            host.call_at(sp, target, receiver, &args);
-        }
+        assert!(crate::step::call_memo::call(host, &mut self.mem, key, run), "unknown collect transform {target:#x}");
     }
 }
 

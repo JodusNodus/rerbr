@@ -59,8 +59,9 @@ pub enum Physics {
     Spec(PathBuf),
 }
 
-/// The folder in the player's folder with the spec cars, one folder per car ([`Catalog::add_vehicles`]).
-pub const VEHICLES: &str = "vehicles";
+/// The folder in the player's folder with the spec cars, one folder per car ([`Catalog::add_vehicles`]):
+/// [`rbr_btb::player::VEHICLES`], named once there so the importers writing the folder share it.
+pub const VEHICLES: &str = rbr_btb::player::VEHICLES;
 
 /// A car NGP drives: an archive slot's, or a pack car's raced in slot 5. The only real difference is where NGP reads
 /// its physics; the game-side differences of slot 5 (NGP's `_Car5` keys, Pirelli tyres, the slot 5 repair rules, the

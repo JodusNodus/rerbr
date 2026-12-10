@@ -20,6 +20,7 @@ mod ffb;
 mod picture;
 mod telemetry;
 mod tyre;
+mod tyre_probe;
 mod world;
 
 pub use car::*;
@@ -28,6 +29,7 @@ pub use ffb::*;
 pub use picture::*;
 pub use telemetry::*;
 pub use tyre::*;
+pub use tyre_probe::*;
 pub use world::*;
 
 /// What a reader between steps reads: the car, the typed state the runner holds across steps (`None` before the first

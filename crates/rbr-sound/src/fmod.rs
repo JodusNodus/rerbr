@@ -77,8 +77,8 @@ const KMH_PER_MS: f32 = 3.6;
 const STILL: f32 = 1.0;
 
 /// The Vorbis setup headers FMOD's encoder writes, by the CRC32 the FSB5 keeps in their place: the ones the RSF
-/// banks use (`data/fsb-vorbis/README.md`).
-const SETUP_HEADERS: [(u32, &[u8]); 7] = [
+/// banks use, and two of Assetto Corsa's (`data/fsb-vorbis/README.md`).
+const SETUP_HEADERS: [(u32, &[u8]); 9] = [
     (0xc4c3_0a29, include_bytes!("../data/fsb-vorbis/c4c30a29.bin")),
     (0x3552_95ca, include_bytes!("../data/fsb-vorbis/355295ca.bin")),
     (0x38aa_59ce, include_bytes!("../data/fsb-vorbis/38aa59ce.bin")),
@@ -86,6 +86,8 @@ const SETUP_HEADERS: [(u32, &[u8]); 7] = [
     (0xf278_1a42, include_bytes!("../data/fsb-vorbis/f2781a42.bin")),
     (0x84d3_ac87, include_bytes!("../data/fsb-vorbis/84d3ac87.bin")),
     (0x2ba1_a444, include_bytes!("../data/fsb-vorbis/2ba1a444.bin")),
+    (0x69ef_6302, include_bytes!("../data/fsb-vorbis/69ef6302.bin")),
+    (0x56e8_ad09, include_bytes!("../data/fsb-vorbis/56e8ad09.bin")),
 ];
 
 /// What an event stands in for.
@@ -319,9 +321,13 @@ impl Params {
             ("rpms", _) => self.rpm,
             ("throttle", _) => self.throttle,
             ("boost", _) => self.boost,
-            ("wheel_speed", Some(Role::Transmission)) => self.transmission_kmh.unwrap_or(self.speed_kmh),
-            ("wheel_speed", Some(Role::Wheel(k))) => self.wheels_kmh.map_or(self.speed_kmh, |w| w[usize::from(k)]),
-            ("wheel_speed" | "car_speed" | "Speed", _) => self.speed_kmh,
+            ("wheel_speed" | "drivetrain_speed", Some(Role::Transmission)) => {
+                self.transmission_kmh.unwrap_or(self.speed_kmh)
+            }
+            ("wheel_speed" | "speed", Some(Role::Wheel(k))) => {
+                self.wheels_kmh.map_or(self.speed_kmh, |w| w[usize::from(k)])
+            }
+            ("wheel_speed" | "speed" | "car_speed" | "Speed", _) => self.speed_kmh,
             ("Distance", _) => self.distance,
             ("Event Cone Angle", _) => self.cone_angle,
             ("valve", _) => self.valve,
@@ -809,6 +815,12 @@ mod tests {
     use crate::world::Scene;
     use rbr_formats::fmod::{AutoPitch, Automation, Region};
     use rbr_recording::sound::NgpSound;
+
+    #[test]
+    fn the_setup_headers_are_the_ones_the_formats_crate_lists() {
+        let crcs: Vec<u32> = SETUP_HEADERS.iter().map(|h| h.0).collect();
+        assert_eq!(crcs, fmod::KNOWN_SETUP_CRCS);
+    }
 
     fn layer() -> Layer {
         Layer {

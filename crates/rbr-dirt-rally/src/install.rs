@@ -20,12 +20,54 @@ enum RouteSource {
     Archive { archive: Arc<Nefs>, prefix: String },
 }
 
-/// The data-level files of an install: loose under the data folder (DiRT Rally), or in `game/game.nefs`
-/// (DiRT Rally 2.0, opened on first use and shared).
+/// The data-level files of an install: loose under the data folder (DiRT Rally), or the layers of DiRT Rally 2.0
+/// (`game/game.nefs`, then the headless `game_1.dat` and `game.dat`; opened on first use and shared).
 #[derive(Debug)]
 enum DataFiles {
     Loose(PathBuf),
-    Game(Arc<LazyNefs>),
+    Game(Game),
+}
+
+/// DiRT Rally 2.0's archives besides the location ones, opened at most once.
+#[derive(Debug)]
+struct Game {
+    /// The game folder.
+    dir: PathBuf,
+    game: OnceLock<Option<Arc<Nefs>>>,
+    /// The headless archives by data file name (`game_1.dat`), their headers found in `dirtrally2.exe`.
+    dats: OnceLock<Vec<(String, Arc<Nefs>)>>,
+    /// `language/language_eng.lng`.
+    lng: OnceLock<Option<crate::lng::Lng>>,
+}
+
+/// The archives of DiRT Rally 2.0's data-level files, first match wins, and of its patch layers over the location
+/// archives (a newer copy of a route's or area's file), in the order read.
+const DATA_ORDER: [&str; 3] = ["game.nefs", "game_1.dat", "game.dat"];
+const PATCH_ORDER: [&str; 2] = ["game_2_1.dat", "game_2.dat"];
+
+impl Game {
+    fn layers(&self, order: &[&str]) -> Vec<Arc<Nefs>> {
+        let dats = self.dats.get_or_init(|| {
+            crate::exe::headless_archives(&self.dir.join("dirtrally2.exe"), &self.dir.join("game"))
+                .into_iter()
+                .map(|(name, nefs)| (name, Arc::new(nefs)))
+                .collect()
+        });
+        order
+            .iter()
+            .filter_map(|name| match *name {
+                "game.nefs" => {
+                    self.game.get_or_init(|| Nefs::open(&self.dir.join("game/game.nefs")).ok().map(Arc::new)).clone()
+                }
+                dat => dats.iter().find(|(n, _)| n == dat).map(|(_, a)| a.clone()),
+            })
+            .collect()
+    }
+
+    /// The first archive of `order` holding `path`.
+    fn find(&self, order: &[&str], path: &str) -> Option<Arc<Nefs>> {
+        self.layers(order).into_iter().find(|n| n.has(path))
+    }
 }
 
 impl DataFiles {
@@ -33,7 +75,7 @@ impl DataFiles {
         let rel = rel.trim_matches('/');
         match self {
             DataFiles::Loose(data) => std::fs::read(data.join(rel)).ok(),
-            DataFiles::Game(game) => game.get().and_then(|nefs| nefs.read(rel).ok()),
+            DataFiles::Game(game) => game.find(&DATA_ORDER, rel).and_then(|nefs| nefs.read(rel).ok()),
         }
     }
 
@@ -41,7 +83,33 @@ impl DataFiles {
         let rel = rel.trim_matches('/');
         match self {
             DataFiles::Loose(data) => data.join(rel).is_file(),
-            DataFiles::Game(game) => game.get().is_some_and(|nefs| nefs.has(rel)),
+            DataFiles::Game(game) => game.find(&DATA_ORDER, rel).is_some(),
+        }
+    }
+
+    /// The English text of `key` (`lng_greece_rally_01_route_0`), DiRT Rally 2.0 only.
+    fn text(&self, key: &str) -> Option<String> {
+        let DataFiles::Game(game) = self else { return None };
+        let lng = game.lng.get_or_init(|| {
+            let bytes = game.find(&DATA_ORDER, "language/language_eng.lng")?.read("language/language_eng.lng").ok()?;
+            crate::lng::Lng::parse(&bytes).ok()
+        });
+        lng.as_ref()?.get(key).map(str::to_owned)
+    }
+
+    /// The patch layer's copy of the archive path `path` of a route or area file, when it has one.
+    fn patched(&self, path: &str) -> Option<Arc<Nefs>> {
+        match self {
+            DataFiles::Loose(_) => None,
+            DataFiles::Game(game) => game.find(&PATCH_ORDER, path),
+        }
+    }
+
+    /// The names directly in archive folder `folder` (no trailing slash) of the patch layers.
+    fn patch_list(&self, folder: &str) -> Vec<String> {
+        match self {
+            DataFiles::Loose(_) => Vec::new(),
+            DataFiles::Game(game) => game.layers(&PATCH_ORDER).iter().flat_map(|n| list_in(n, folder)).collect(),
         }
     }
 
@@ -61,34 +129,25 @@ impl DataFiles {
                 names
             }
             DataFiles::Game(game) => {
-                let Some(nefs) = game.get() else { return Vec::new() };
-                let prefix = if rel.is_empty() { String::new() } else { format!("{rel}/") };
-                let mut names: Vec<String> = nefs
-                    .entries()
-                    .iter()
-                    .filter(|e| !e.directory && e.path.starts_with(&prefix))
-                    .filter_map(|e| e.path.strip_prefix(&prefix))
-                    .filter(|rest| !rest.contains('/'))
-                    .map(str::to_owned)
-                    .collect();
+                let mut names: Vec<String> = game.layers(&DATA_ORDER).iter().flat_map(|n| list_in(n, rel)).collect();
                 names.sort();
+                names.dedup();
                 names
             }
         }
     }
 }
 
-/// `game/game.nefs`, opened at most once.
-#[derive(Debug)]
-struct LazyNefs {
-    path: PathBuf,
-    cell: OnceLock<Option<Arc<Nefs>>>,
-}
-
-impl LazyNefs {
-    fn get(&self) -> Option<Arc<Nefs>> {
-        self.cell.get_or_init(|| Nefs::open(&self.path).ok().map(Arc::new)).clone()
-    }
+/// The file names directly in the archive folder `folder` (`""` for the root).
+fn list_in(nefs: &Nefs, folder: &str) -> Vec<String> {
+    let prefix = if folder.is_empty() { String::new() } else { format!("{folder}/") };
+    nefs.entries()
+        .iter()
+        .filter(|e| !e.directory)
+        .filter_map(|e| e.path.strip_prefix(&prefix))
+        .filter(|rest| !rest.contains('/'))
+        .map(str::to_owned)
+        .collect()
 }
 
 /// The folder of the game's data: for DiRT Rally the one holding `tracks/locations`; for DiRT Rally 2.0 the game
@@ -182,7 +241,9 @@ impl Route {
                 std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))
             }
             RouteSource::Archive { archive, prefix } => {
-                archive.read(&format!("{prefix}/{name}")).map_err(|e| format!("{}/{name}: {e}", self.id()))
+                let path = format!("{prefix}/{name}");
+                let from = self.data.patched(&path).unwrap_or_else(|| archive.clone());
+                from.read(&path).map_err(|e| format!("{}/{name}: {e}", self.id()))
             }
         }
     }
@@ -192,7 +253,10 @@ impl Route {
         let name = name.trim_start_matches('/');
         match &self.source {
             RouteSource::Loose => self.dir.join(name).is_file(),
-            RouteSource::Archive { archive, prefix } => archive.has(&format!("{prefix}/{name}")),
+            RouteSource::Archive { archive, prefix } => {
+                let path = format!("{prefix}/{name}");
+                archive.has(&path) || self.data.patched(&path).is_some()
+            }
         }
     }
 
@@ -205,8 +269,9 @@ impl Route {
                 std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))
             }
             RouteSource::Archive { archive, prefix } => {
-                let area = archive_prefix_area(prefix);
-                archive.read(&format!("{area}/{name}")).map_err(|e| format!("{}/{name}: {e}", self.id()))
+                let path = format!("{}/{name}", archive_prefix_area(prefix));
+                let from = self.data.patched(&path).unwrap_or_else(|| archive.clone());
+                from.read(&path).map_err(|e| format!("{}/{name}: {e}", self.id()))
             }
         }
     }
@@ -216,8 +281,16 @@ impl Route {
         let name = name.trim_start_matches('/');
         match &self.source {
             RouteSource::Loose => self.area_dir().join(name).is_file(),
-            RouteSource::Archive { archive, prefix } => archive.has(&format!("{}/{name}", archive_prefix_area(prefix))),
+            RouteSource::Archive { archive, prefix } => {
+                let path = format!("{}/{name}", archive_prefix_area(prefix));
+                archive.has(&path) || self.data.patched(&path).is_some()
+            }
         }
+    }
+
+    /// The game's English text for a language key; DiRT Rally 2.0 only.
+    pub fn text(&self, key: &str) -> Option<String> {
+        self.data.text(key)
     }
 
     /// The file names directly in the route's folder, sorted.
@@ -246,16 +319,10 @@ impl Route {
             }
             RouteSource::Archive { archive, prefix } => {
                 let base = if area { archive_prefix_area(prefix) } else { prefix.clone() };
-                let head = format!("{base}/");
-                let mut names: Vec<String> = archive
-                    .entries()
-                    .iter()
-                    .filter(|e| !e.directory && e.path.starts_with(&head))
-                    .filter_map(|e| e.path.strip_prefix(&head))
-                    .filter(|rest| !rest.contains('/'))
-                    .map(str::to_owned)
-                    .collect();
+                let mut names = list_in(archive, &base);
+                names.extend(self.data.patch_list(&base));
                 names.sort();
+                names.dedup();
                 names
             }
         }
@@ -316,11 +383,11 @@ impl Install {
             None
         };
         if let Some((game, locations)) = dr2 {
-            let game_nefs = LazyNefs { path: game.join("game/game.nefs"), cell: OnceLock::new() };
+            let files = Game { dir: game.clone(), game: OnceLock::new(), dats: OnceLock::new(), lng: OnceLock::new() };
             return Ok(Install {
                 data: game,
                 kind: Kind::Archives { locations },
-                data_files: Arc::new(DataFiles::Game(Arc::new(game_nefs))),
+                data_files: Arc::new(DataFiles::Game(files)),
                 routes_cache: Arc::new(OnceLock::new()),
             });
         }
@@ -365,6 +432,11 @@ impl Install {
     /// The file names directly in a data-level folder of the install, sorted.
     pub fn list_data(&self, rel: &str) -> Vec<String> {
         self.data_files.list(rel)
+    }
+
+    /// The game's English text for a language key (`lng_greece_rally_01_route_0`); DiRT Rally 2.0 only.
+    pub fn text(&self, key: &str) -> Option<String> {
+        self.data_files.text(key)
     }
 
     /// Every route of every area, sorted.
@@ -559,7 +631,29 @@ mod tests {
             assert!(route.has_area("tracksplit.pssg") && route.has("progress_track.xml"));
             assert!(route.read("progress_track.xml").unwrap().starts_with(&[0x1a, 0x22, b'R', b'r']));
             assert!(install.has_data("audio/materials.xml"));
+            // The headless archives: `game_1.dat` holds the materials and language files, `game.dat` is last.
+            assert!(install.has_data("surface_materials.xml") && install.has_data("language/language_eng.lng"));
             assert!(!install.list_data("tracks/sponsors").is_empty());
         }
+    }
+
+    /// A route file a patch layer holds is read from it, not from the location archive.
+    #[test]
+    fn patch_layers_come_before_the_location_archive() {
+        let Some(path) = std::env::var_os("RBR_DIRT_RALLY_2") else { return };
+        let game = std::path::Path::new(&path);
+        let install = Install::at(game).unwrap();
+        let layers = crate::exe::headless_archives(&game.join("dirtrally2.exe"), &game.join("game"));
+        let patch = &layers.iter().find(|(n, _)| n == "game_2_1.dat").unwrap().1;
+        let entry = patch
+            .entries()
+            .iter()
+            .find(|e| e.path.ends_with("/route_0/resetlines.cqtc") && e.path.starts_with("tracks/locations/"))
+            .expect("a patched resetlines.cqtc");
+        let mut parts = entry.path.split('/').skip(2);
+        let id = format!("{}/{}/route_0", parts.next().unwrap(), parts.next().unwrap());
+        let route = install.route(&id).unwrap();
+        assert_eq!(route.read("resetlines.cqtc").unwrap(), patch.read_entry(entry).unwrap(), "{id}");
+        assert!(route.names().contains(&"resetlines.cqtc".to_owned()));
     }
 }

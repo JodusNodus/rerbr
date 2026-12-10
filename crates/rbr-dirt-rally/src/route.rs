@@ -340,9 +340,13 @@ pub fn role(route: &Route) -> Option<Role> {
     }
 }
 
-/// A readable name from the folders (the game's stage names are not on disk, its texts are in the encrypted
-/// `game.bin`): `Greece, Ghymno 1, long forward`.
+/// A readable name. DiRT Rally 2.0 names its stages in `language_eng.lng` (`lng_<area>_route_<n>`: `Anodou Farmakas`;
+/// the country is the stage's own field). DiRT Rally's names are not on disk (its texts are in the
+/// encrypted `game.bin`), so they are made from the folders: `Greece, Ghymno 1, long forward`.
 pub fn title(route: &Route) -> String {
+    if let Some(name) = route.text(&format!("lng_{}_route_{}", route.area, route.index)) {
+        return name;
+    }
     if route.is_rallycross() {
         let venue = match route.area.as_str() {
             "holjes_rallycross" => "Höljes".to_owned(),
@@ -386,15 +390,28 @@ fn capitalise(word: &str) -> String {
     chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
 }
 
-/// The ISO 3166 code of the location folder (Col de Turini is Monaco's rally, driven in France).
+/// The ISO 3166 code of the location folder (Col de Turini is Monaco's rally, driven in France; Wales and Scotland are
+/// in `uk`).
 pub fn country(route: &Route) -> Option<&'static str> {
     Some(match route.location.as_str() {
+        "australia" => "AU",
+        "belgium" => "BE",
+        "canada" => "CA",
         "finland" => "FI",
         "france" => "FR",
         "germany" => "DE",
         "greece" => "GR",
+        "latvia" => "LV",
+        "new_zealand" => "NZ",
         "norway" => "NO",
+        "poland" => "PL",
+        "portugal" => "PT",
+        "south_africa" => "ZA",
+        // DiRT Rally 2.0's Argentina.
+        "south_america" => "AR",
+        "spain" => "ES",
         "sweden" => "SE",
+        "uae" => "AE",
         "uk" => "GB",
         "usa" => "US",
         _ => return None,
@@ -786,5 +803,20 @@ mod tests {
             names.contains(&"Höljes".to_owned()) && names.contains(&"Lydden Hill, layout 2".to_owned()),
             "{names:?}"
         );
+    }
+
+    /// Over the DiRT Rally 2.0 install (`RBR_DIRT_RALLY_2`; skipped when unset): titles from the language file.
+    #[test]
+    fn dirt_rally_2_titles_come_from_the_language_file() {
+        let Some(game) = std::env::var_os("RBR_DIRT_RALLY_2") else { return };
+        let install = Install::at(std::path::Path::new(&game)).unwrap();
+        let title_of = |id: &str| title(&install.route(id).unwrap());
+        assert_eq!(title_of("greece/greece_rally_01/route_0"), "Anodou Farmakas");
+        assert_eq!(title_of("greece/greece_rally_01/route_1"), "Kathodo Leontiou");
+        assert!(install.routes().iter().all(|r| country(r).is_some()));
+        // Every rally route has its own name.
+        let names: std::collections::BTreeSet<String> =
+            install.routes().iter().filter(|r| r.is_rally()).map(title).collect();
+        assert_eq!(names.len(), 156);
     }
 }

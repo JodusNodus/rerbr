@@ -34,12 +34,7 @@ impl AssistCalls for Car<'_> {
     }
 
     fn reset_car(&mut self, car: u32) {
-        let target = self.mem.u32(self.mem.u32(car) + 0x158);
-        if target == 0x4e5ee0 {
-            vf158x_at(self.host, &mut self.mem, 0, car);
-            return;
-        }
-        self.slot(car, 0x158, &[]);
+        crate::step::entities::dispatch::refile(self.host, &mut self.mem, 0, car);
     }
 
     fn apply_control(&mut self, car: u32, block: u32) {
@@ -80,19 +75,15 @@ pub(crate) fn assist_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, words
 }
 
 /// `CCar::Vf158x` (0x4e5ee0, slot 86): the car's slot 0 then the tail-call into `CSolid::E43Vf158`.
-pub(super) fn vf158x_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32) -> u32 {
+pub(crate) fn vf158x_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32) -> u32 {
     let esp = enter(host, sp);
     struct Calls<'a> {
         host: &'a dyn Host,
         entry: u32,
     }
     impl car::layout::CarSoftenCalls for Calls<'_> {
-        fn entity_name(&mut self, mem: &Mem, target: u32, car: u32) {
-            if target == 0x519950 {
-                crate::step::physics_core::entity_vf00_at(self.host, mem, car);
-            } else {
-                self.host.call_at(self.entry - 8, target, car, &[]);
-            }
+        fn entity_name(&mut self, mem: &Mem, _target: u32, car: u32) {
+            crate::step::entities::dispatch::name(self.host, mem, car);
         }
 
         fn solid_soften(&mut self, mem: &mut Mem, car: u32) -> u32 {
