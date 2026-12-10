@@ -341,7 +341,10 @@ pub(crate) mod tests {
         };
         let mut routes =
             sample("RBR_DIRT_RALLY", &["greece/ghymno_rally_01/route_0", "finland/ouninpohja_rally_01/route_0"]);
-        routes.extend(sample("RBR_DIRT_RALLY_2", &["greece/greece_rally_01/route_0"]));
+        routes.extend(sample(
+            "RBR_DIRT_RALLY_2",
+            &["greece/greece_rally_01/route_0", "new_zealand/new_zealand_rally_01/route_0"],
+        ));
         routes
     }
 
