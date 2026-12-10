@@ -262,8 +262,23 @@ impl<S: CarStore + crate::physics_core::store::CoreStore> StepCalls<S> for Car<'
     }
 
     fn mounted_exclude(&mut self, _mem: &mut S, body: u32, car: u32) {
+        // `CEntity::E43_ExclA060` (0x51a060), on the held set: the same shift-and-zero as the original.
         self.host.ran_direct();
-        crate::entities::layout::remove_exclusion(&mut self.mem, body, car);
+        let typed = self.host.typed();
+        let entities = &typed.entities;
+        let body_id = entities.id(body).unwrap_or_else(|| {
+            panic!(
+                "remove exclusion: body {body:#x} (kind {:?}) is not in the table (caller mounted body {body:#x} car {car:#x})",
+                crate::entities::layout::kind_of(&self.mem, body),
+            )
+        });
+        let car_id = entities.id(car).unwrap_or_else(|| {
+            panic!(
+                "remove exclusion: car {car:#x} (kind {:?}) is not in the table (caller mounted body {body:#x} car {car:#x})",
+                crate::entities::layout::kind_of(&self.mem, car),
+            )
+        });
+        entities.remove_exclusion(body_id, car_id);
     }
 
     /// `CDriveLine::Thunk4F0` (0x50a4f0) with the car's word at +0x17c: the stage's drive line at that position
