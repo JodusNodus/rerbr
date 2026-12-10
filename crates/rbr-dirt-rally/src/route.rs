@@ -340,9 +340,23 @@ pub fn role(route: &Route) -> Option<Role> {
     }
 }
 
-/// A readable name from the folders (the game's stage names are not on disk, its texts are in the encrypted
-/// `game.bin`): `Greece, Ghymno 1, long forward`.
+/// A readable name. DiRT Rally 2.0 names its stages in `language_eng.lng`: `Anodou Farmakas, Argolis, Greece`
+/// (`lng_<area>_route_<n>`, `lng_location_full_<location>`). DiRT Rally's names are not on disk (its texts are in the
+/// encrypted `game.bin`), so they are made from the folders: `Greece, Ghymno 1, long forward`.
 pub fn title(route: &Route) -> String {
+    if let Some(name) = route.text(&format!("lng_{}_route_{}", route.area, route.index)) {
+        // The location's key is the area folder less `_rally_NN` (the location folder of Wales and Scotland is
+        // `uk`); the game keys the USA and Scotland by other words.
+        let key = match route.area.split("_rally_").next().unwrap_or_default() {
+            "usa" => "new_england",
+            "scotland" => "scotland_gravel",
+            area => area,
+        };
+        return match route.text(&format!("lng_location_full_{key}")) {
+            Some(place) => format!("{name}, {place}"),
+            None => name,
+        };
+    }
     if route.is_rallycross() {
         let venue = match route.area.as_str() {
             "holjes_rallycross" => "Höljes".to_owned(),
@@ -786,5 +800,22 @@ mod tests {
             names.contains(&"Höljes".to_owned()) && names.contains(&"Lydden Hill, layout 2".to_owned()),
             "{names:?}"
         );
+    }
+
+    /// Over the DiRT Rally 2.0 install (`RBR_DIRT_RALLY_2`; skipped when unset): titles from the language file.
+    #[test]
+    fn dirt_rally_2_titles_come_from_the_language_file() {
+        let Some(game) = std::env::var_os("RBR_DIRT_RALLY_2") else { return };
+        let install = Install::at(std::path::Path::new(&game)).unwrap();
+        let title_of = |id: &str| title(&install.route(id).unwrap());
+        assert_eq!(title_of("greece/greece_rally_01/route_0"), "Anodou Farmakas, Argolis, Greece");
+        assert_eq!(title_of("greece/greece_rally_01/route_1"), "Kathodo Leontiou, Argolis, Greece");
+        eprintln!("{}", title_of("uk/wales_rally_02/route_3"));
+        eprintln!("{}", title_of("uk/scotland_rally_03/route_0"));
+        eprintln!("{}", title_of("usa/usa_rally_01/route_0"));
+        // Every rally route has its own name.
+        let names: std::collections::BTreeSet<String> =
+            install.routes().iter().filter(|r| r.is_rally()).map(title).collect();
+        assert_eq!(names.len(), 156);
     }
 }

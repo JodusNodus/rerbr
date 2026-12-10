@@ -73,7 +73,8 @@ pub fn import(install: &Install, id: &str, options: &Options) -> Result<Report, 
     let faces = collision::read(&route)?;
     let solids = solid_props(&route, control)?;
     let judged = if circuit { (0., line.length()) } else { (start, finish) };
-    let (collision, surface_counts) = collision_triangles(&faces, solids, &line, judged.0, judged.1)?;
+    let codes = route.read_data("surface_materials.xml").map(|b| surface::Materials::parse(&b));
+    let (collision, surface_counts) = collision_triangles(&faces, solids, &line, judged.0, judged.1, codes.as_ref())?;
     control.say(&format!("{} collision triangles", collision.len()));
     drop(faces);
     control.check()?;
@@ -237,6 +238,7 @@ fn collision_triangles(
     line: &Line,
     start: f64,
     finish: f64,
+    codes: Option<&surface::Materials>,
 ) -> Result<(Vec<Triangle>, BTreeMap<String, usize>), String> {
     let mut counts = BTreeMap::<String, usize>::new();
     let mut unknown = BTreeMap::<String, usize>::new();
@@ -245,7 +247,7 @@ fn collision_triangles(
         .map(|f| {
             let code = f.code();
             *counts.entry(code.clone()).or_default() += 1;
-            let material = match surface::rbr(&code) {
+            let material = match surface::rbr_with(&code, codes) {
                 Some(surface::Surface::Id(id)) => Some(u32::from(id)),
                 Some(surface::Surface::Default) => None,
                 None => {

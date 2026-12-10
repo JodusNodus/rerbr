@@ -23,6 +23,7 @@ pub mod install;
 pub mod jpak;
 pub mod lighting;
 pub mod listing;
+pub mod lng;
 pub mod material;
 pub mod mesh;
 pub mod nefs;
