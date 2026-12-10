@@ -48,9 +48,14 @@ pub struct Shape {
 
 impl Shape {
     /// What DiRT Rally's data keeps solid: a hull with no impulse class (trees, rocks, walls, buildings, stumps) or the
-    /// armco's, not vegetation (bushes, `*Vegetation`: the car drives through them).
+    /// armco's, not vegetation (bushes, `*Vegetation`: the car drives through them) nor an inflatable (`sBalloon`, DR2's
+    /// arches). DR2 names the same classes (`bArmco`, `bPhantom`, `bLight`..., plus `bRubber`, `bHaybale` and
+    /// `bDeformableRubber` for tyre walls and bales, which give way) and its materials differ (`sWoodSolid`, `sMetalCar`,
+    /// `sArmco`...), so the rule reads the impulse and only these two materials.
     pub fn solid(&self) -> bool {
-        matches!(self.impulse.as_deref(), None | Some("bArmco")) && !self.material.contains("Vegetation")
+        matches!(self.impulse.as_deref(), None | Some("bArmco"))
+            && !self.material.contains("Vegetation")
+            && self.material != "sBalloon"
     }
 }
 

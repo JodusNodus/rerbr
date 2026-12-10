@@ -191,6 +191,11 @@ mod tests {
         s.impulse = None;
         s.material = "sSoftVegetation".into();
         assert!(!s.solid());
+        s.material = "sBalloon".into();
+        assert!(!s.solid());
+        s.impulse = Some("bRubber".into());
+        s.material = "sRubber".into();
+        assert!(!s.solid());
     }
 
     /// The hulls stand where the props are drawn (the axes, the centring and the transform all read right): the middle
