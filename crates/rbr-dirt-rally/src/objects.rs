@@ -334,9 +334,9 @@ pub(crate) mod tests {
                 for (file, node) in &entity.parts {
                     let types = files.entry(file.clone()).or_insert_with(|| {
                         let bytes = if file.starts_with("route_") {
-                            route.read(&file).unwrap()
+                            route.read(file).unwrap()
                         } else {
-                            route.read_area(&file).unwrap()
+                            route.read_area(file).unwrap()
                         };
                         crate::mesh::types(&crate::pssg::Pssg::parse(bytes).unwrap()).unwrap()
                     });

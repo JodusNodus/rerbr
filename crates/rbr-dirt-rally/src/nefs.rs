@@ -145,8 +145,8 @@ fn big_cmp(a: &Big, b: &Big) -> std::cmp::Ordering {
 fn big_sub(a: &Big, b: &Big) -> Big {
     let mut out = Vec::with_capacity(a.len());
     let mut borrow = 0i64;
-    for i in 0..a.len() {
-        let v = i64::from(a[i]) - i64::from(b.get(i).copied().unwrap_or(0)) - borrow;
+    for (i, &limb) in a.iter().enumerate() {
+        let v = i64::from(limb) - i64::from(b.get(i).copied().unwrap_or(0)) - borrow;
         if v < 0 {
             out.push((v + (1i64 << 32)) as u32);
             borrow = 1;
@@ -155,7 +155,6 @@ fn big_sub(a: &Big, b: &Big) -> Big {
             borrow = 0;
         }
     }
-    let mut out = out;
     big_trim(&mut out);
     out
 }

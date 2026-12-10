@@ -539,7 +539,7 @@ impl Placer<'_> {
         if !self.sources.contains_key(file) {
             let bytes =
                 if file.starts_with("route_") { self.route.read(file).ok() } else { self.route.read_area(file).ok() };
-            let source = bytes.map(|b| Source::read(b)).transpose()?.map(Rc::new);
+            let source = bytes.map(Source::read).transpose()?.map(Rc::new);
             self.sources.insert(file.to_owned(), source);
         }
         let Some(source) = self.sources.get(file).and_then(Clone::clone) else {

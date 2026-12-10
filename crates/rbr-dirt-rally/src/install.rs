@@ -424,7 +424,8 @@ fn has_nefs(dir: &Path) -> bool {
 /// `tracks/locations/<location>/<area>/route_<n>/...` names its route. Each archive is opened once and shared
 /// by the routes it holds.
 fn archive_routes(locations: &Path, data_files: &Arc<DataFiles>) -> Vec<Route> {
-    let mut found: BTreeMap<(String, String, u32), (Arc<Nefs>, String, PathBuf)> = BTreeMap::new();
+    type Found = BTreeMap<(String, String, u32), (Arc<Nefs>, String, PathBuf)>;
+    let mut found: Found = BTreeMap::new();
     let mut archives: Vec<PathBuf> = std::fs::read_dir(locations)
         .into_iter()
         .flatten()
