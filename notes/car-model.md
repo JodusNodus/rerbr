@@ -2,7 +2,7 @@
 
 One description of a car that every physics model can run from: NGP's (through an adapter that writes its pack), ReRBR's
 own experimental models, an AC-style model, and models we have not written yet. It describes the car as built, not any
-simulator's parameters. Agreed with the user 2026-12-09 as the direction; nothing here is implemented on `main`.
+simulator's parameters. Agreed with the user 2026-12-09 as the direction; steps 1-3 (below) are on `main`.
 
 Starting point: `crates/rbr-car-spec` v1 (branch `tools/ac-car-poc`, the AC car work): a typed `CarSpec` in SI units and
 ReRBR's frame, JSON, no NGP names; AC cars convert into it and an adapter writes an NGP pack from it
@@ -47,6 +47,25 @@ The physics knows only this car model, not NGP's pack format. NGP packs become o
 → spec), as AC cars are. The car init builds the typed state from the spec; the faithful profile reads its NGP-only values
 from `ngp.*`, and the round trip (test 1, plus bit-identical drives) is what keeps it bit-exact on the way. The writer
 spec → NGP pack is temporary: it goes once the car init reads the spec directly.
+
+## Modules (user, 2026-12-10)
+
+The car is made physical piece by piece; what belongs to one simulator moves into that simulator's module.
+
+| Part | Knows | Does |
+| --- | --- | --- |
+| Core (`rbr-car-spec`) | physics only | the physical car (the sections below) |
+| NGP module (`rbr-ngp-car`) | NGP and the core | (1) NGP pack → core plus `ngp.*`, lossless; (2) core → `ngp.*` for a car without one (today the AC converter's synthesis from peer packs), so any car runs on NGP's faithful physics |
+| AC module (`rbr-ac-cars`) | AC and the core | AC data → core, nothing else: no NGP keys, peers or packs |
+| Our physics | the core only | never reads a namespace |
+| NGP's faithful physics | `ngp.*` | bit-exact, as today |
+
+The NGP module is also a physics backend (we run NGP's physics); the AC module is an importer only (AC's models are not
+run, e.g. its tyre model: AC cars use NGP's or the brush tyre). Per subsystem, in this order: the core gets the physical
+description in proper units; the NGP module maps it both ways (NGP keys → core exactly, core → NGP keys when filling a
+car); our model for it reads the core; the AC module maps AC's data onto it. `ngp.*` shrinks to what only NGP's own
+models need (their tyre constants, thermal constants, damage hinges, quirks). First piece: move the AC converter's NGP
+synthesis (peer selection, key filling, the pack write) into the NGP module, working from any spec.
 
 ## Use
 
