@@ -824,6 +824,17 @@ pub fn update_a720(runner: &Runner, image: &Image) {
     runner.update_a720(image.slot - 0x100, image.car, image.seed);
 }
 
+/// The car systems whose state can be built directly after setup adoption, before NGP changes the definitions.
+pub fn car_typed(mem: &Mem, image: &Image, race: &Race) -> rbr_physics::store::typed::CarBoot {
+    rbr_physics::store::typed::CarBoot {
+        struts: rbr_physics::spring_damper::layout::CarStruts::new_at_boot(mem, image.car, race.damage_level(), |at| {
+            race.damage.as_ref().and_then(|damage| damage.get(at)).unwrap_or(0)
+        }),
+        vcu: rbr_physics::vcu::layout::CarVcu::new_at_boot(mem, image.car, load::setups(image.setup).vcu),
+        own: car_body::layout::CarOwn::new_at_boot(image.car),
+    }
+}
+
 /// NGP's per-car init (`car_init::init`) as the race starts, after `UpdateA720`.
 pub fn ngp_init(mem: &mut Mem, image: &Image) {
     let car = car_init::Car {
@@ -848,6 +859,25 @@ pub fn ngp_init(mem: &mut Mem, image: &Image) {
 mod tests {
     use super::*;
 
+    struct BootInputs {
+        mem: Mem,
+        owned: Vec<(std::ops::Range<u32>, String)>,
+    }
+
+    impl rbr_physics::mem::Backend for BootInputs {
+        fn read(&self, at: u32, out: &mut [u8]) -> bool {
+            for (range, name) in &self.owned {
+                assert!(at + out.len() as u32 <= range.start || at >= range.end, "boot reads {name} at {at:#x}");
+            }
+            out.copy_from_slice(&self.mem.read(at, out.len()));
+            true
+        }
+
+        fn write(&self, _at: u32, _bytes: &[u8]) {
+            panic!("boot constructor writes its inputs");
+        }
+    }
+
     fn race(car: u32, car_pack: Option<CarPack>) -> Race {
         let weather =
             Weather { map: 54, row: None, letter: 0, cloud: 0, cloud_letter: 0, preset: 0, wetness: 0, wear: 0 };
@@ -863,5 +893,59 @@ mod tests {
         let pack = |tyre_brand| Some(CarPack { pack: car_pack::Pack::Dir("p".into()), tyre_brand });
         assert_eq!(tyre_brand(&race(car_pack::SLOT, pack("michelin"))), "michelin");
         assert_eq!(tyre_brand(&race(0, pack("pirelli"))), "pirelli");
+    }
+
+    #[test]
+    fn direct_car_state_matches_the_load_with_fresh_and_carried_damage() {
+        let (Some(data), Some(archive)) = (Data::from_env(), std::env::var_os("RBR_NGP_PHYSICS")) else {
+            eprintln!("skipping: RBR_DATA or RBR_NGP_PHYSICS not set");
+            return;
+        };
+        crate::physics::on_big_stack(|| {
+            let weather = rbr_gameplay::weather::quick_race(
+                &rbr_gameplay::weather::Season::load(),
+                54,
+                rbr_gameplay::weather::Preset::Good,
+                Default::default(),
+            )
+            .unwrap();
+            for (car, level) in [2, 4, 5, 6].into_iter().zip(race_options::DamageLevel::ALL) {
+                for carried in [false, true] {
+                    let mut race = Race::quick_race(54, car, 6, weather, archive.clone().into());
+                    race.options.damage = level;
+                    if carried {
+                        let mut damage = CarriedDamage::default();
+                        for k in 0..4 {
+                            damage.set(car_body::layout::handler::wheel_pair(0, k) + 4, (k as f32 * 0.25).to_bits());
+                        }
+                        race.damage = Some(damage);
+                    }
+                    let state = rbr_gameplay::stage::Stage::quick_race(54, car).load_ready().state();
+                    let image = build(&data, &weather.stage(), state.value(), &race).unwrap();
+                    let mut runner = Runner::new(image.mem.clone(), false);
+                    runner.ngp_base = image.ngp.base;
+                    runner.set_stage(image.stage.clone());
+                    update_a720(&runner, &image);
+                    let boot = car_typed(runner.image(), &image, &race);
+                    let inputs = Mem::with_backend(std::sync::Arc::new(BootInputs {
+                        mem: runner.image().clone(),
+                        owned: boot
+                            .struts
+                            .owned()
+                            .into_iter()
+                            .chain(boot.vcu.owned())
+                            .chain(boot.own.owned())
+                            .collect(),
+                    }));
+                    let direct = car_typed(&inputs, &image, &race);
+                    ngp_init(&mut runner.image_mut(), &image);
+                    let mem = runner.image();
+                    assert_eq!(direct.struts, rbr_physics::spring_damper::layout::CarStruts::lift(mem, image.car));
+                    assert_eq!(direct.vcu, rbr_physics::vcu::layout::CarVcu::lift(mem, image.car));
+                    assert_eq!(direct.own, car_body::layout::CarOwn::lift(mem, image.car));
+                }
+            }
+        })
+        .unwrap();
     }
 }

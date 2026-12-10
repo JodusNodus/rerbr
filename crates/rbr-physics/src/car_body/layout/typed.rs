@@ -60,6 +60,7 @@ car_state! {
     /// The car's typed state (names by use, `CarStore`): the controls step's counter, marks and kept controls, the
     /// contact timers and flags, the value cells' values (their headers stay in the image), the smoothed vector, the
     /// speeds and direction the step stores, the respawn countdown and the assistance block. Offsets are the car's.
+    #[derive(Default)]
     pub struct CarState, size 0x1d60 {
         /// The control update's step counter and, at its first four thousand-step marks, the timer word and the
         /// payload's steering.
@@ -186,6 +187,18 @@ pub struct CarOwn {
 }
 
 impl CarOwn {
+    /// The constructor's zero-filled state after `UpdateMrr` sends its first neutral control packet. The clock
+    /// has not stepped yet, so the first control mark is zero; NGP's init does not change these fields.
+    pub fn new_at_boot(car: u32) -> Self {
+        let state = CarState {
+            step_count: 1,
+            step_mark_timers: [0, u32::MAX, u32::MAX, u32::MAX],
+            override_timer: super::construct::OVERRIDE_TIMER_INITIAL,
+            ..Default::default()
+        };
+        CarOwn { at: car, state: RefCell::new(state) }
+    }
+
     /// The car at `car`, lifted from the image.
     pub fn lift(mem: &Mem, car: u32) -> Self {
         CarOwn { at: car, state: RefCell::new(CarState::lift(mem, car)) }
