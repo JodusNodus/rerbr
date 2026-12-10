@@ -315,11 +315,11 @@ pub fn drive(
             log.frame(live.runner(), step, &live.take_steer_torques(), &[])?;
         }
         if let Some(probe) = &mut probe {
-            probe.step(live.mem(), step, false)?;
+            probe.step(live.runner(), step, false)?;
         }
         if measure.tyre_image_step == Some(step) {
             let path = measure.tyre_image.as_ref().expect("--tyre-image-step needs --tyre-image");
-            crate::tyre_probe::write_image(live.mem(), step, path)?;
+            crate::tyre_probe::write_image(live.runner(), step, path)?;
             eprintln!("autopilot: step {step}: tyre image written to {}", path.display());
         }
         // A lesson ends by the school or at the race's end, not the card (lesson 10's map has no finish, its card a
@@ -458,13 +458,13 @@ pub fn drive(
     }
     if let Some(probe) = &mut probe {
         let step = start + drove.steps.saturating_sub(1);
-        probe.step(live.mem(), step, true)?;
+        probe.step(live.runner(), step, true)?;
     }
     // The transient lab's memory image: at the chosen step, else the final one (read-only, research tooling).
     if let Some(path) = &measure.tyre_image {
         if measure.tyre_image_step.is_none() {
             let step = start + drove.steps.saturating_sub(1);
-            crate::tyre_probe::write_image(live.mem(), step, path)?;
+            crate::tyre_probe::write_image(live.runner(), step, path)?;
             eprintln!("autopilot: step {step}: tyre image written to {}", path.display());
         }
     }

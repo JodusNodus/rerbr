@@ -15,7 +15,7 @@ use crate::mem::Mem;
 use super::members::FLOW_OBJECT;
 use crate::car_body::store::CarStore;
 use crate::step::entities::Op;
-use crate::step::{aligned_frame, Called, Host};
+use crate::step::{aligned_frame, Host};
 
 /// Where the calls' vectors and words go: the free stack below the binding's entry, past the return slot. A nested run
 /// starts 0x1000 below the caller's stack pointer, so it does not reach these.
@@ -41,12 +41,6 @@ pub(super) struct Car<'a> {
 }
 
 impl Car<'_> {
-    /// Calls the vtable slot `offset` of `obj` (a thiscall with `args`).
-    pub(super) fn slot(&self, obj: u32, offset: u32, args: &[u32]) -> Called {
-        let target = self.mem.u32(self.mem.u32(obj) + offset);
-        crate::step::wheel::call_wheel(self.host, obj, 0, target, obj, args)
-    }
-
     /// Lanes 0 to 2 of `v` at `at` (lane 3 is not written, as the port's three lanes).
     fn put(&mut self, at: u32, v: Vec3) {
         self.mem.set_f32(at, v.x);
@@ -67,9 +61,6 @@ impl Car<'_> {
     }
 }
 
-const SLOT_PRE_STEP: u32 = 0x00;
-const SLOT_FORCE: u32 = 0x70;
-const SLOT_SPIN: u32 = 0x74;
 /// `StepEngine`'s snapshot step (`Snap9360`) and its profiler sample (`g_8ef668`) and name ("CCar::Hook").
 pub(super) const STEP_ENGINE_SAMPLE: u32 = 0x8EF668;
 pub(super) const STEP_ENGINE_NAME: u32 = 0x738AF4;
@@ -131,7 +122,7 @@ impl EdgeCalls for Car<'_> {
 
 impl<S: CarStore> DragCalls<S> for Car<'_> {
     fn pre_step(&mut self, _mem: &mut S, car: u32) {
-        self.slot(car, SLOT_PRE_STEP, &[]);
+        crate::step::entities::dispatch::name(self.host, &self.mem, car);
     }
 
     fn walk_vector(&mut self, a: Vec3, car: u32) -> Vec3 {
@@ -142,17 +133,13 @@ impl<S: CarStore> DragCalls<S> for Car<'_> {
     fn drag_force(&mut self, _mem: &mut S, car: u32, force: Vec3) {
         let at = self.scratch + SEND;
         self.put(at, force);
-        if !crate::step::rigid_body::accumulate_direct(self.host, &mut self.mem, SLOT_FORCE, car, at) {
-            self.slot(car, SLOT_FORCE, &[at]);
-        }
+        crate::step::entities::dispatch::apply_force(self.host, &mut self.mem, car, at);
     }
 
     fn spin_damping(&mut self, _mem: &mut S, car: u32, damping: Vec3) {
         let at = self.scratch + SEND;
         self.put(at, damping);
-        if !crate::step::rigid_body::accumulate_direct(self.host, &mut self.mem, SLOT_SPIN, car, at) {
-            self.slot(car, SLOT_SPIN, &[at]);
-        }
+        crate::step::entities::dispatch::apply_torque(self.host, &mut self.mem, car, at);
     }
 }
 
@@ -205,8 +192,10 @@ impl crate::rigid_body::host::EntityScratchTailHost for CarVf54<'_> {
 
 impl ScratchDispatchCalls for CarVf54<'_> {
     fn scratch_after_reset(&mut self, scratch: u32) -> u32 {
-        let target = self.mem.u32(self.mem.u32(scratch) + 4);
-        self.host.call(target, scratch, &[]).eax
+        // `CarSolidScr`'s slot 1 (0x4e5830) is an empty hook.
+        assert_eq!(self.mem.u32(scratch), 0x73828c, "the car's scratch is not CarSolidScr");
+        self.host.ran_direct();
+        0
     }
 }
 
@@ -284,7 +273,7 @@ pub(crate) fn compose_body_into_world_at(host: &dyn Host, mem: &mut Mem, sp: u32
 }
 
 /// `CCar::RefreshEdge` (0x4e72d0): `PushGridEdge`, then `Vf20` on the car with `a`; returns eax.
-pub(super) fn refresh_edge_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, a: u32) -> u32 {
+pub(crate) fn refresh_edge_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, a: u32) -> u32 {
     let esp = crate::step::enter(host, sp);
     let host_frame = super::Frame::new(host, esp);
     let mut calls = car_calls_at(&host_frame, mem, esp);

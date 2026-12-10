@@ -288,13 +288,11 @@ impl Nefs {
         version: u32,
     ) -> Result<Nefs, String> {
         let bad = |e: String| format!("{}: {e}", path.display());
-        let num_volumes = u16_at(h, 128).map_err(bad)? as usize;
         let entry_at = u32_at(h, 132).map_err(bad)? as usize;
         let shared_at = u32_at(h, 140).map_err(bad)? as usize;
         let name_at = u32_at(h, 148).map_err(bad)? as usize;
         let block_at = u32_at(h, 152).map_err(bad)? as usize;
         let volume_at = u32_at(h, 156).map_err(bad)? as usize;
-        let _ = num_volumes;
         let table = |at: usize, stride: usize, from: usize, to: usize| -> Result<Vec<[u32; 5]>, String> {
             let count = to.checked_sub(from).ok_or_else(|| "table offsets disagree".to_string())? / stride;
             (0..count)
@@ -411,7 +409,10 @@ impl Nefs {
         for b in entry.first_block as usize..entry.first_block as usize + nblocks {
             let end =
                 *self.blocks.get(b).ok_or_else(|| format!("{}: block {b} of {}", entry.path, self.blocks.len()))?;
-            let stored_len = (end - prev) as usize;
+            let stored_len = end
+                .checked_sub(prev)
+                .ok_or_else(|| format!("{}: block {b} ends before the one before it", entry.path))?
+                as usize;
             prev = end;
             let mut raw = vec![0u8; stored_len];
             file.read_exact(&mut raw).map_err(|e| format!("{}: {e}", entry.path))?;

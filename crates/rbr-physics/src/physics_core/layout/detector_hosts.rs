@@ -184,7 +184,7 @@ pub trait CollideHost {
     /// `CPhysics::Work5640` (0x525640) with the fraction and `Work5760` (0x525760) with the window.
     fn advance_contact_bodies(&mut self, physics: u32, fraction: f32);
     fn advance_contact_bodies_remainder(&mut self, physics: u32, window: f32);
-    /// The entity slots 0x48 and 0x54 (`target`) on `node` (`layout::INIT_PASS_SLOT`, `POST_CONTACT_SLOT`).
-    fn init_pass(&mut self, sp: u32, target: u32, node: u32);
-    fn post_contact(&mut self, target: u32, node: u32);
+    /// The entity's init and post-contact passes (slots 0x48 and 0x54), dispatched by kind.
+    fn init_pass(&mut self, sp: u32, node: u32);
+    fn post_contact(&mut self, node: u32);
 }

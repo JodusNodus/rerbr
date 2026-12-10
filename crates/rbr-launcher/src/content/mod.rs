@@ -7,7 +7,8 @@
 //! `codriver_packs::import`; NGP car pieces (physics zip, model and sound-bank archives dropped together) as one
 //! `car_packs::Download`; NGP's package to the kept `NGP 7.4.778/` folder, as the Settings download does; a disc image
 //! is offered for import on the Sources list (`sources::import`); an Assetto Corsa track is converted by `rbr_ac_tracks` into a
-//! stage for each layout in `tracks/` (`kind::ac`); classic-format stages (loose, RSF-shaped or from an NSIS
+//! stage for each layout in `tracks/` (`kind::ac`), an Assetto Corsa car by `rbr_ac_cars::add` as a spec car in
+//! `vehicles/<id>/` (`kind::ac_car`); classic-format stages (loose, RSF-shaped or from an NSIS
 //! installer) to `tracks/` too, renumbered when their number is taken; a car skin to the car it fits (`car_skins`).
 //! DiRT Rally stages are the exception: they come from the player's own install, chosen in the picker (`dirt_page`), and
 //! `dirt` runs them as an Add run.
@@ -38,6 +39,7 @@ const KINDS: &[&dyn Kind] = &[
     &kind::ngp::Ngp,
     &kind::btb::Btb,
     &kind::ac::Ac,
+    &kind::ac_car::AcCar,
     &kind::codriver::Codriver,
     &kind::car::Car,
     &kind::classic::Classic,
@@ -49,6 +51,10 @@ const KINDS: &[&dyn Kind] = &[
 pub const SUPPORTED: &[(&str, &str)] = &[
     ("Stages", "BTB stages, RallySimFans and classic stages, RBR Czech .exe installers (read, never run)"),
     ("Assetto Corsa tracks", "A track's folder, .zip, .7z or .rar: converted to a stage for each layout"),
+    (
+        "Assetto Corsa cars",
+        "A car's folder, .zip, .7z or .rar: converted to a spec car (own physics from its data, its model and skin, its sound bank)",
+    ),
     ("Cars", "NGP car packs: the physics .zip with its model and sound-bank .7z, added together"),
     ("Skins", "A folder or archive with a textures folder of .dds files"),
     ("Co-drivers, pace notes", "Voice packs and pace-note packs, as a folder or archive"),

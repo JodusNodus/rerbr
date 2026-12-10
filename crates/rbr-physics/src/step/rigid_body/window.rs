@@ -9,6 +9,7 @@ use crate::rigid_body::store::RigidStore;
 
 use super::pose::register_cell_at;
 use super::{solid_word, with_solids, Callees, SCRATCH_RESET};
+use crate::step::entities::dispatch;
 use crate::step::{aligned_frame, Host};
 
 /// `E47SolidState::Vf17x` (0x529a50) on `state`: the rotation from the orientation, times the diagonal when the gate is
@@ -41,8 +42,7 @@ impl StateHost for Window<'_> {
     fn refresh_state(&mut self, body: &Body) {
         let this = self.this;
         with_solids(self.host, &mut self.mem, |s| s.store_body(this, body));
-        let slot16 = self.mem.u32(self.mem.u32(self.this) + 4 * 16);
-        crate::step::wheel::call_wheel(self.host, this, 0, slot16, this, &[]);
+        dispatch::refresh_state(self.host, &mut self.mem, 0, this);
     }
 }
 
@@ -65,7 +65,7 @@ pub(crate) fn advance_rest_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32
 }
 
 /// `CSolid::E43Vf48` (0x529dc0, slot 18): `CEntity::E43Vf48` on the body, then the window's start. Returns `this + 0x2e0`.
-pub(super) fn window_start_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32) -> u32 {
+pub(crate) fn window_start_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32) -> u32 {
     let esp = crate::step::enter(host, sp);
     let host_frame = crate::step::car_body::Frame::new(host, esp);
     crate::step::entities::walk_at(
@@ -85,6 +85,7 @@ pub(super) fn window_start_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32
 /// and the event is at +0x14. The filing reads the solid's words on the solids' store.
 struct Wake<'a> {
     host: &'a dyn Host,
+    mem: Mem,
     frame: u32,
     eax: u32,
 }
@@ -96,15 +97,14 @@ impl core_layout::FilingHost for Wake<'_> {
 }
 
 impl core_layout::RefileHost for Wake<'_> {
-    fn parent_refile(&mut self, target: u32, parent: u32) -> Result<u32, HostUnavailable> {
-        Ok(crate::step::wheel::call_wheel(self.host, parent, self.frame - 0x10, target, parent, &[]).eax)
+    fn parent_refile(&mut self, parent: u32) -> Result<u32, HostUnavailable> {
+        Ok(dispatch::refile(self.host, &mut self.mem, self.frame - 0x10, parent))
     }
 }
 
 impl layout::RestHost for Wake<'_> {
     fn start_window(&mut self, mem: &mut Mem, this: u32) -> Result<(), HostUnavailable> {
-        let slot18 = layout::vtable_target(mem, this, 0x48);
-        crate::step::wheel::call_wheel(self.host, this, self.frame - 0x10, slot18, this, &[]);
+        dispatch::init_pass(self.host, mem, self.frame - 0x10, this);
         Ok(())
     }
 
@@ -116,13 +116,8 @@ impl layout::RestHost for Wake<'_> {
 }
 
 impl layout::VerySoftHost for Wake<'_> {
-    fn entity_name(&mut self, mem: &Mem, sp: u32, this: u32) -> Result<(), HostUnavailable> {
-        let target = layout::vtable_target(mem, this, 0);
-        if target == 0x519950 {
-            crate::step::physics_core::entity_vf00_at(self.host, mem, this);
-        } else {
-            self.host.call_at(sp, target, this, &[]);
-        }
+    fn entity_name(&mut self, mem: &Mem, _sp: u32, this: u32) -> Result<(), HostUnavailable> {
+        dispatch::name(self.host, mem, this);
         Ok(())
     }
 
@@ -151,22 +146,22 @@ fn check_filing(host: &dyn Host, mem: &Mem, this: u32) {
 }
 
 /// `CSolid::E43Vf90` (0x52bf30, slot 36): the body's wake (`layout::solid_wake`).
-pub(super) fn e43vf90_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32) -> u32 {
+pub(crate) fn e43vf90_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32) -> u32 {
     check_filing(host, mem, this);
     let esp = crate::step::enter(host, sp);
     let host_frame = crate::step::car_body::Frame::new(host, esp);
-    let mut wake = Wake { host: &host_frame, frame: aligned_frame(esp) - 0x64, eax: 0 };
+    let mut wake = Wake { host: &host_frame, mem: mem.clone(), frame: aligned_frame(esp) - 0x64, eax: 0 };
     with_solids(&host_frame, mem, |s| layout::solid_wake(s, &mut wake, this))
         .expect("an original callee is unavailable");
     wake.eax
 }
 
 /// `CSolid::E43Vf94` (0x52c130, slot 37): the body's sleep (`layout::solid_sleep`).
-pub(super) fn e43vf94_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32) -> u32 {
+pub(crate) fn e43vf94_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32) -> u32 {
     check_filing(host, mem, this);
     let esp = crate::step::enter(host, sp);
     let host_frame = crate::step::car_body::Frame::new(host, esp);
-    let mut sleep = Wake { host: &host_frame, frame: aligned_frame(esp) - 0x64, eax: 0 };
+    let mut sleep = Wake { host: &host_frame, mem: mem.clone(), frame: aligned_frame(esp) - 0x64, eax: 0 };
     with_solids(&host_frame, mem, |s| layout::solid_sleep(s, &mut sleep, this))
         .expect("an original callee is unavailable");
     sleep.eax
@@ -178,7 +173,7 @@ pub(crate) fn e43vf158_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32) ->
     let esp = crate::step::enter(host, sp);
     let host_frame = crate::step::car_body::Frame::new(host, esp);
     let frame = ((esp - 4) & !0xF) - 0x64;
-    let mut soft = Wake { host: &host_frame, frame, eax: 0 };
+    let mut soft = Wake { host: &host_frame, mem: mem.clone(), frame, eax: 0 };
     with_solids(&host_frame, mem, |s| layout::solid_soften(s, &mut soft, this, frame))
         .expect("an original callee is unavailable")
 }

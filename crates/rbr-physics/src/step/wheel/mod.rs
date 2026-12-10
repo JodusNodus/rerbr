@@ -139,32 +139,19 @@ struct Calls<'a> {
     host: &'a dyn Host,
 }
 
-impl Calls<'_> {
-    /// Calls the object's vtable slot `offset` (a thiscall with one stack word, `p`).
-    fn slot(&self, obj: u32, offset: u32, p: u32) -> u32 {
-        let target = self.mem.u32(self.mem.u32(obj) + offset);
-        self.host.call(target, obj, &[p]).eax
-    }
-}
-
-// The car's accumulates direct on the held car ([`rigid_body::accumulate_direct`]), else through the host.
 impl CarSlotCalls for Calls<'_> {
     fn accumulate_force(&mut self, car: u32, p: u32) {
-        if !rigid_body::accumulate_direct(self.host, &mut self.mem, 0x70, car, p) {
-            self.slot(car, 0x70, p);
-        }
+        crate::step::entities::dispatch::apply_force(self.host, &mut self.mem, car, p);
     }
 
     fn accumulate_scratch(&mut self, car: u32, p: u32) {
-        if !rigid_body::accumulate_direct(self.host, &mut self.mem, 0x74, car, p) {
-            self.slot(car, 0x74, p);
-        }
+        crate::step::entities::dispatch::apply_torque(self.host, &mut self.mem, car, p);
     }
 }
 
 /// `CWheel::E43Vf5C` (0x539a90): the car's slots 28 and 29 with `this+0x9f0` and `this+0xa00`, then the two blocks
 /// cleared; returns `this+0xa00`. The car word (`this+0x44`, the wheel's held parent) through the wheel's store.
-fn forward_to_car_and_clear_at(host: &dyn Host, mem: &mut Mem, wheel: u32) -> u32 {
+pub(crate) fn forward_to_car_and_clear_at(host: &dyn Host, mem: &mut Mem, wheel: u32) -> u32 {
     host.ran_direct();
     let mut calls = Calls { mem: mem.clone(), host };
     on_wheel_store(host, mem, |m| layout::forward_to_car_and_clear(&mut calls, m, wheel));
@@ -262,7 +249,7 @@ impl EmbeddedCalls for Dispatch<'_, '_> {
 }
 
 /// `M3B5B0` (0x53b5b0): `CSolid::Vf40` on `wheel`, then `Vf17x` on the wheel state at `+STATE`.
-pub(super) fn refresh_solid_at(host: &dyn Host, mem: &mut Mem, wheel: u32) -> u32 {
+pub(crate) fn refresh_solid_at(host: &dyn Host, mem: &mut Mem, wheel: u32) -> u32 {
     host.ran_direct();
     let state = wheel + layout::STATE;
     assert_eq!(mem.u32(mem.u32(state) + 0x44), rigid_body::VF17X, "the wheel state's slot 17 is not Vf17x");
@@ -272,7 +259,7 @@ pub(super) fn refresh_solid_at(host: &dyn Host, mem: &mut Mem, wheel: u32) -> u3
 }
 
 /// `CWheel::E43Vf20` (0x539090, vtable slot 8): clears two velocities, `Vf40`, then `CSolid::E43Vf20`.
-fn clear_and_forward_at(host: &dyn Host, mem: &mut Mem, wheel: u32, p: u32) {
+pub(crate) fn clear_and_forward_at(host: &dyn Host, mem: &mut Mem, wheel: u32, p: u32) {
     host.ran_direct();
     let mut calls = Slots { mem: mem.clone(), host };
     on_wheel_store(host, mem, |m| layout::clear_and_forward(&mut calls, m, wheel, p));
@@ -287,13 +274,7 @@ struct Slots<'a> {
 
 impl SlotCalls for Slots<'_> {
     fn refresh_solid(&mut self, wheel: u32) {
-        let target = self.mem.u32(self.mem.u32(wheel) + 0x40);
-        if target == M3B5B0 {
-            let mut mem = self.mem.clone();
-            refresh_solid_at(self.host, &mut mem, wheel);
-            return;
-        }
-        call_wheel(self.host, wheel, 0, target, wheel, &[]);
+        crate::step::entities::dispatch::refresh_state(self.host, &mut self.mem, 0, wheel);
     }
 
     fn walk_children(&mut self, wheel: u32, p: u32) {
@@ -324,18 +305,14 @@ struct Slot96<'a> {
 
 impl HookCalls for Slot96<'_> {
     fn step(&mut self, wheel: u32, p: u32) {
-        let target = self.mem.u32(self.mem.u32(wheel) + 0x180);
-        if target == M3DD30 {
-            let mut mem = self.mem.clone();
-            step::wheel_step_at(self.host, &mut mem, (self.esp - 0x1000) & !0xf, wheel, f32::from_bits(p));
-            return;
-        }
-        call_wheel(self.host, wheel, 0, target, wheel, &[p]);
+        use crate::entities::layout::{kind_of, Body, Kind};
+        assert_eq!(kind_of(&self.mem, wheel), Kind::Body(Body::Wheel), "slot 0x180 (wheel step)");
+        step::wheel_step_at(self.host, &mut self.mem, (self.esp - 0x1000) & !0xf, wheel, f32::from_bits(p));
     }
 }
 
 /// `CWheel::E43Vf6C` (0x539eb0): forwards `dt` to `CSolid::E43Vf6C`.
-fn forward_vf6c_at(host: &dyn Host, mem: &mut Mem, wheel: u32, dt: f32) {
+pub(crate) fn forward_vf6c_at(host: &dyn Host, mem: &mut Mem, wheel: u32, dt: f32) {
     host.ran_direct();
     let mut solid = Solid { host, mem: mem.clone() };
     layout::forward_integrate(&mut solid, wheel, dt);

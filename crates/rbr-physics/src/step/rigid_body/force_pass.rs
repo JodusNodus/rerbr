@@ -10,15 +10,11 @@ use crate::rigid_body::store::RigidStore;
 
 use super::contact_vote_at;
 use super::{with_solids, COLLECT_OBJECT, WALKER};
-use crate::step::entities::Op;
+use crate::step::entities::{dispatch, Op};
 use crate::step::events::Event as StepEvent;
 use crate::step::{aligned_frame, Host};
 
 // The force pass, with its own contact list step (its transforms differ from `BigB`'s).
-
-/// The body's virtual slots, as vtable offsets: slots 28 and 29 (the force and torque applies).
-const SLOT_APPLY_FORCE: u32 = 0x70;
-const SLOT_APPLY_TORQUE: u32 = 0x74;
 
 /// The temporaries' offsets from [`Calls::temp`].
 const SRC: u32 = 0x00;
@@ -107,12 +103,7 @@ pub(crate) fn e43vf64_at(host: &dyn Host, mem: &mut Mem, esp: u32, this: u32) {
     with_solids(host, mem, |s| s.store_body(this, &body));
 }
 
-/// A virtual call on `this`: the function at `vtable + slot`.
-fn vcall(mem: &Mem, host: &dyn Host, this: u32, slot: u32, args: &[u32]) -> crate::step::Called {
-    vcall_at(mem, host, 0, this, slot, args)
-}
-
-/// [`vcall`] entered at `sp`.
+/// A hook virtual call on `this` entered at `sp`.
 pub(super) fn vcall_at(mem: &Mem, host: &dyn Host, sp: u32, this: u32, slot: u32, args: &[u32]) -> crate::step::Called {
     let target = mem.u32(mem.u32(this) + slot);
     crate::step::wheel::call_wheel(host, this, sp, target, this, args)
@@ -146,24 +137,18 @@ impl<'a> Calls<'a> {
         Calls { mem: mem.clone(), host, body, temp: (esp - TEMPS) & !0xf, frame, transforms, voted: false }
     }
 
-    /// A slot-28 or slot-29 apply of `v`: the vote's from its vector at `at` in the pass's frame, `BigB`'s from a temporary.
-    fn apply(&mut self, slot: u32, v: Vec4, at: u32) {
+    /// The vector for a force or torque apply: the vote's at `at` in the pass's frame, `BigB`'s in a temporary.
+    fn apply_at(&mut self, v: Vec4, at: u32) -> u32 {
         if self.voted {
-            let target = layout::vtable_target(&self.mem, self.body, slot);
-            crate::step::wheel::call_wheel(self.host, self.body, self.frame - 8, target, self.body, &[self.frame + at]);
+            self.frame + at
         } else {
-            let at = self.put(APPLY, v);
-            self.vcall(slot, &[at]);
+            self.put(APPLY, v)
         }
     }
 
     fn put(&mut self, at: u32, v: Vec4) -> u32 {
         v.store(&mut self.mem, self.temp + at);
         self.temp + at
-    }
-
-    fn vcall(&self, slot: u32, args: &[u32]) -> crate::step::Called {
-        vcall(&self.mem, self.host, self.body, slot, args)
     }
 }
 
@@ -226,12 +211,14 @@ impl ListHost for Calls<'_> {
     }
 
     fn apply_force(&mut self, force: Vec4) -> Result<(), HostUnavailable> {
-        self.apply(SLOT_APPLY_FORCE, force, 0x10);
+        let at = self.apply_at(force, 0x10);
+        dispatch::apply_force(self.host, &mut self.mem, self.body, at);
         Ok(())
     }
 
     fn apply_torque(&mut self, torque: Vec4) -> Result<(), HostUnavailable> {
-        self.apply(SLOT_APPLY_TORQUE, torque, 0x20);
+        let at = self.apply_at(torque, 0x20);
+        dispatch::apply_torque(self.host, &mut self.mem, self.body, at);
         Ok(())
     }
 

@@ -217,11 +217,24 @@ impl Tufts {
     pub fn read(route: &crate::install::Route) -> Result<Option<Tufts>, String> {
         let Some(bytes) = route.read_area("ground_cover.pssg").ok() else { return Ok(None) };
         let pssg = Pssg::parse(bytes)?;
-        let Some(atlas) = texture::read(&pssg).into_iter().next() else { return Ok(None) };
+        // The billboard material's first texture input is its colour (`TDiffuseAlphaMap`); DiRT Rally 2.0's files also
+        // hold its normal and specular maps and a clutter mesh material with its own atlas.
+        let billboard = pssg
+            .find("SHADERINSTANCE")
+            .find(|n| n.str("shaderGroup").is_some_and(|g| g.ends_with("ground_cover_foliage_billboard.fx")));
+        let diffuse = billboard
+            .and_then(|n| n.children().filter(|c| c.str("type") == Some("texture")).find_map(|c| c.str("texture")));
+        let textures = texture::read(&pssg);
+        let atlas = match diffuse.map(|d| d.trim_start_matches('#')) {
+            Some(d) => textures.into_iter().find(|t| t.name.eq_ignore_ascii_case(d)),
+            None => textures.into_iter().next(),
+        };
+        let Some(atlas) = atlas else { return Ok(None) };
+        let material = billboard.and_then(|n| n.id());
         let (w, h) = (atlas.width as f32, atlas.height as f32);
         let mut models = Vec::new();
         for (name, meshes) in mesh::tuft_meshes(&pssg)? {
-            for m in meshes.iter().filter(|m| m.uv.len() >= 3) {
+            for m in meshes.iter().filter(|m| m.uv.len() >= 3 && material.is_none_or(|id| m.material == id)) {
                 let span = |v: &[[f32; 3]], k: usize| {
                     v.iter().map(|p| p[k]).fold(f32::MIN, f32::max) - v.iter().map(|p| p[k]).fold(f32::MAX, f32::min)
                 };

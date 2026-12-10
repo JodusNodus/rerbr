@@ -2,7 +2,7 @@
 //!
 //! Solves the nominal-point cornering stiffness and the friction levels from
 //! measured targets, so no NGP-derived numbers live in committed code. The
-//! caller ([`crate::fit`] in the game, the lab's `examples/compare.rs` on a
+//! caller (`crate::fit` in the game, the lab's `examples/compare.rs` on a
 //! probe dump) feeds plain values — NGP's swept peak force per axis and
 //! fitted cornering slope — plus the nominal operating point; the solve itself
 //! only evaluates the brush model. The longitudinal stiffness (`HARD_KX_OVER_KY`)

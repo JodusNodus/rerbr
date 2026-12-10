@@ -5,7 +5,7 @@ use super::detectors::{fraction_overshoots, step_fraction, window_bounds, window
 use super::layout::collide_work::{CollideStack, COLLIDE_NAME, COLLIDE_SAMPLES, COLLIDE_SAMPLE_SIZE, EVENT_SOLIDS_AT};
 use super::layout::contact_walk::SolidHost;
 use super::layout::detector_hosts::CollideHost;
-use super::layout::{INIT_PASS_SLOT, POST_CONTACT_SLOT, SOLVER_POST_SLOT};
+use super::layout::SOLVER_POST_SLOT;
 use super::store::CoreStore;
 
 /// The first contact advance on the physics at `this`: over the scratch's event list, each solid of an event
@@ -104,7 +104,7 @@ pub fn collide_window<S: CoreStore>(
                 host.solver_pass(store.solver(this));
                 let mut node = store.bodies_head(store.physics_state(this));
                 while node != 0 {
-                    host.init_pass(stack.call_sp(), store.node_slot(node, INIT_PASS_SLOT), node);
+                    host.init_pass(stack.call_sp(), node);
                     node = store.node_next(node);
                 }
                 host.advance_contact_bodies_remainder(this, left);
@@ -120,14 +120,13 @@ pub fn collide_window<S: CoreStore>(
             }
         }
     }
-    for slot in [POST_CONTACT_SLOT, INIT_PASS_SLOT] {
+    for post_contact in [true, false] {
         let mut node = store.bodies_head(store.physics_state(this));
         while node != 0 {
-            let target = store.node_slot(node, slot);
-            if slot == POST_CONTACT_SLOT {
-                host.post_contact(target, node);
+            if post_contact {
+                host.post_contact(node);
             } else {
-                host.init_pass(stack.slot_sp(), target, node);
+                host.init_pass(stack.slot_sp(), node);
             }
             node = store.node_next(node);
         }

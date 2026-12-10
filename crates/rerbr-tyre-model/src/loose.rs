@@ -1,13 +1,13 @@
 //! Loose surfaces, loose-v1 (ours, experimental): the brush's patch ([`brush::patch`]) on soil (gravel and snow), with
 //! a flat friction and a ploughing berm in place of the hard surface's friction against sliding speed. The game takes
-//! it on soil wheels under the brush ([`crate::car`], `--physics experimental-brush` only); NGP's soil lateral force
+//! it on soil wheels under the brush (`crate::car`, `--physics experimental-brush` only); NGP's soil lateral force
 //! stays on top (`rbr_physics::tyre::model::apply`), on gravel and snow held at its value at [`GRAVEL_SOIL_SPEED`]
 //! and [`SNOW_SOIL_SPEED`] ([`gravel_soil_share`], [`snow_soil_share`]).
 //!
 //! - Level: NGP's, on gravel times [`gravel_depth_level`], along the wheel times [`GRAVEL_LONGITUDINAL`] and across it
 //!   times [`GRAVEL_LATERAL`], on snow times [`SNOW_LONGITUDINAL`] and [`SNOW_LATERAL`].
 //!   The free rolling peaks μ_y and μ_x at each load of the wheel's axis are NGP's own, swept from its
-//!   tables on a unit surface ([`crate::fit::loose`]), interpolated over the load and scaled by NGP's grip (static
+//!   tables on a unit surface (`crate::fit::loose`), interpolated over the load and scaled by NGP's grip (static
 //!   friction times the temperature grip). With a flat friction the brush's peak is μ Fz exactly, so no solve is needed.
 //!   Damp gravel takes NGP's dry level back ([`gravel_damp_level`]); wet keeps NGP's.
 //! - Shape below the level, gravel: Janosi-Hanamoto's shear law of soil (τ = τ_max (1 - exp(-j/K)); Wong, Theory of
