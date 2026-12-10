@@ -78,7 +78,6 @@ use rbr_gameplay::markers::MarkerSettings;
 use rbr_gameplay::race_clock::RaceClock;
 use rbr_gameplay::stage::State;
 use rbr_gameplay::steering::Steering;
-use rbr_physics::mem::Mem;
 #[cfg(test)]
 use rbr_physics::step::runner;
 use rbr_physics::step::runner::{Playback, CAR_BYTES};
@@ -335,11 +334,6 @@ impl<'a> Live<'a> {
             }
         }
         self.lap_events.extend(events);
-    }
-
-    /// The image after the last step, for a reader between steps ([`rbr_physics::step::runner::Runner::image`]).
-    pub fn mem(&self) -> &Mem {
-        self.playback.runner.image()
     }
 
     /// The physics runner the live run steps: readers take it, not the image.

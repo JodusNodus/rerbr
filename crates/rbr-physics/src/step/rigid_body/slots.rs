@@ -2,19 +2,17 @@
 //! emit, the definition and state constructors, the scratch flush and sleep test, and the row transforms.
 
 use crate::mem::Mem;
-use crate::physics_core::layout::{self as core_layout};
-use crate::rigid_body::force::accumulate_force;
 use crate::rigid_body::host::HostUnavailable;
 use crate::rigid_body::impulse::{self, ImpulseHost};
 use crate::rigid_body::layout::{self, Def, SolidView, Vec4};
-use crate::rigid_body::scratch::{FlushHost, FLUSH_BIT};
+use crate::rigid_body::scratch::FlushHost;
 use crate::rigid_body::store::RigidStore;
 use crate::rigid_body::vote::{probe_ground, Vote, VoteHost};
 use crate::stage::layout as stage_layout;
 use crate::store::Raw;
 
 use super::force_pass::vcall_at;
-use super::{held_solids, with_solids, E43VF70, E43VF74, SLOT_HOOK, WALKER};
+use super::{with_solids, SLOT_HOOK, WALKER};
 use crate::step::entities::Op;
 use crate::step::timekeeper::layout::APP;
 use crate::step::{aligned_frame, Host};
@@ -26,7 +24,7 @@ pub(crate) fn step76_at(host: &dyn Host, mem: &mut Mem, this: u32, point: u32, o
 }
 
 /// `CSolid::Vf85` (0x52b870): the definition's flag as eax (0 or 1).
-pub(super) fn vf85_at(host: &dyn Host, mem: &Mem, this: u32) -> u32 {
+pub(crate) fn vf85_at(host: &dyn Host, mem: &Mem, this: u32) -> u32 {
     host.ran_direct();
     u32::from(layout::def_flag(mem, this))
 }
@@ -144,46 +142,19 @@ pub(super) struct Flush<'a> {
 
 impl FlushHost for Flush<'_> {
     fn flush(&mut self) -> Result<(), HostUnavailable> {
-        let target = self.mem.u32(self.mem.u32(self.this));
-        self.eax = Some(crate::step::wheel::call_wheel(self.host, self.this, 0, target, self.this, &[]).eax);
+        self.eax = Some(crate::step::entities::dispatch::name(self.host, &self.mem, self.this));
         Ok(())
     }
 }
 
-/// The flush gate of `E43Vf70` and `E43Vf74`: the app's flags (the flush runs with [`FLUSH_BIT`]).
+/// The flush gate of `E43Vf70` and `E43Vf74`: the app's flags (the flush runs with bit 0x4000).
 pub(super) fn flush_gate(mem: &Mem) -> u32 {
     let app = mem.u32(APP);
     mem.u32(app + 0x38) | mem.u32(mem.u32(app + 0x24) + 0x160f4)
 }
 
-/// The body's vtable slot at `slot` on the held solid `this` with the vector at `p`, when it is `CSolid::E43Vf70` or
-/// `E43Vf74` (the force or scratch accumulate), run direct and counted as a run ([`Host::ran_direct`]) while the flush
-/// gate is clear: their bindings read nothing of the stack but their argument, and their callers read neither the
-/// call's words nor eax. False per call, for another body or target, or with the flush (the body's slot 0, a call
-/// placed below the callee), where the caller calls the host.
-pub(crate) fn accumulate_direct(host: &dyn Host, mem: &mut Mem, slot: u32, this: u32, p: u32) -> bool {
-    let target = core_layout::vtable_target(mem, this, slot);
-    let gate = flush_gate(mem);
-    if !matches!(target, E43VF70 | E43VF74) || gate & FLUSH_BIT != 0 || held_solids(host).held(this).is_none() {
-        return false;
-    }
-    host.ran_direct();
-    let mut flush = Flush { mem: mem.clone(), host, this, eax: None };
-    let done = with_solids(host, mem, |s| {
-        if target == E43VF74 {
-            return layout::scratch_accumulate(s, this, p, gate, &mut flush);
-        }
-        let (pp, mut body) = (s.row(p), s.body(this));
-        accumulate_force(&mut body, pp, gate, &mut flush)?;
-        s.store_body(this, &body);
-        Ok(())
-    });
-    done.expect("the flush gate is clear");
-    true
-}
-
 /// `CSolid::E43Vf74` (0x529ea0): the scratch accumulate, then the flush when the app's flags have bit 0x4000.
-pub(super) fn e43vf74_at(host: &dyn Host, mem: &mut Mem, this: u32, pp: u32) {
+pub(crate) fn e43vf74_at(host: &dyn Host, mem: &mut Mem, this: u32, pp: u32) {
     host.ran_direct();
     let flags = flush_gate(mem);
     let mut flush = Flush { mem: mem.clone(), host, this, eax: None };
