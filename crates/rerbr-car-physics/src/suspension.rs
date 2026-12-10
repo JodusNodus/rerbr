@@ -5,16 +5,16 @@
 //! are the documented defaults in [`crate::defaults`].
 
 use crate::defaults;
-use crate::math3::{self, V3};
+use glam::{Mat3, Vec3};
 use rerbr_car_contract::{GroundHit, WorldQuery};
 
 /// One corner's built parameters (from the core, tarmac layered values).
 #[derive(Clone, Debug)]
 pub struct Corner {
     /// `at_init` hub, m, ISO car frame relative the spec origin.
-    pub mount_iso: V3,
+    pub mount_iso: Vec3,
     /// `at_init` spin axis, unit, pointing out of the car.
-    pub spin_axis_iso: V3,
+    pub spin_axis_iso: Vec3,
     /// `at_init` camber, rad (positive: top leaning out).
     pub camber: f32,
     /// `at_init` toe, rad (positive turn-in, both sides alike, as the core states it).
@@ -47,7 +47,7 @@ pub struct Probe {
     pub force: f32,
     pub on_ground: bool,
     /// Hub (tyre centre) world position at this travel.
-    pub centre_world: V3,
+    pub centre_world: Vec3,
     /// The ground hit, where there is one.
     pub hit: Option<GroundHit>,
 }
@@ -57,36 +57,34 @@ pub struct Probe {
 #[allow(clippy::too_many_arguments)]
 pub fn probe(
     corner: &Corner,
-    r: &math3::Mat3,
-    pos_cg: V3,
-    cg_iso: V3,
+    r: &Mat3,
+    pos_cg: Vec3,
+    cg_iso: Vec3,
     prev_travel: f32,
     dt: f32,
     world: &dyn WorldQuery,
 ) -> Probe {
-    let mount_rel_cg = math3::sub(corner.mount_iso, cg_iso);
-    let mount_world = math3::add(pos_cg, math3::mul_v(r, mount_rel_cg));
-    let up_world = math3::mul_v(r, [0.0, 0.0, 1.0]);
+    let mount_world = pos_cg + *r * (corner.mount_iso - cg_iso);
+    let up_world = *r * Vec3::Z;
     // Cast from a little above the mount, down the body's vertical, past droop travel plus one radius.
-    let origin = math3::add(mount_world, math3::scale(up_world, 0.10));
+    let origin = mount_world + up_world * 0.10;
     let len = 0.10 - defaults::TRAVEL_DROOP + corner.radius + 0.05;
-    let hit = world.ground(origin, math3::neg(up_world), len);
+    let hit = world.ground(origin.to_array(), (-up_world).to_array(), len);
+    let hanging = mount_world + up_world * defaults::TRAVEL_DROOP;
     let (travel, on_ground, centre_world) = match &hit {
         Some(h) => {
             // The centre stands one radius out of the ground along its normal.
-            let centre = math3::add(h.point, math3::scale(math3::norm(h.normal), corner.radius));
-            let raw = math3::dot(math3::sub(centre, mount_world), up_world);
+            let centre = Vec3::from_array(h.point) + Vec3::from_array(h.normal).normalize() * corner.radius;
+            let raw = (centre - mount_world).dot(up_world);
             if raw < defaults::TRAVEL_DROOP {
                 // The ground is beyond droop: the wheel hangs at the droop limit, carrying nothing.
-                (defaults::TRAVEL_DROOP, false, math3::add(mount_world, math3::scale(up_world, defaults::TRAVEL_DROOP)))
+                (defaults::TRAVEL_DROOP, false, hanging)
             } else {
                 let s = raw.clamp(defaults::TRAVEL_DROOP, defaults::TRAVEL_BUMP);
-                (s, true, math3::add(mount_world, math3::scale(up_world, s)))
+                (s, true, mount_world + up_world * s)
             }
         }
-        None => {
-            (defaults::TRAVEL_DROOP, false, math3::add(mount_world, math3::scale(up_world, defaults::TRAVEL_DROOP)))
-        }
+        None => (defaults::TRAVEL_DROOP, false, hanging),
     };
     let rate = if dt > 0.0 { ((travel - prev_travel) / dt).clamp(-8.0, 8.0) } else { 0.0 };
     // Spring from its free length, damper by direction (the fast bump stage above its threshold), bump stop.

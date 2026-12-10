@@ -8,7 +8,6 @@ pub mod build;
 pub mod car;
 pub mod defaults;
 pub mod driveline;
-pub mod math3;
 pub mod support;
 pub mod suspension;
 pub mod tyre;

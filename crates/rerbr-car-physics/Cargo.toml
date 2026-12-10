@@ -9,6 +9,7 @@ license = "GPL-3.0-or-later"
 rerbr-car-contract = { path = "../rerbr-car-contract" }
 rbr-car-spec = { path = "../rbr-car-spec" }
 rerbr-tyre-model = { path = "../rerbr-tyre-model" }
+glam = "0.33"
 
 [dev-dependencies]
 # Tests import the RSF packs' specs through the NGP module; the physics itself never depends on it.

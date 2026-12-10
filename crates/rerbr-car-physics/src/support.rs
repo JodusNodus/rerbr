@@ -3,8 +3,8 @@
 //! automatic shift; the automatic shift is for tests only — driving aids belong in gameplay.
 
 use crate::defaults;
-use crate::math3;
 use crate::Car;
+use glam::Vec3;
 use rerbr_car_contract::{CarControl, CarPhysics, CarPose, GroundHit, SurfaceRead, WorldQuery};
 
 /// The flat plane: ground at z = 0, one dry tarmac material.
@@ -21,7 +21,7 @@ impl WorldQuery for FlatPlane {
             return None;
         }
         Some(GroundHit {
-            point: math3::add(from, math3::scale(dir, t)),
+            point: (Vec3::from_array(from) + Vec3::from_array(dir) * t).to_array(),
             normal: [0.0, 0.0, 1.0],
             surface_tags: [defaults::PLANE_TAG, defaults::PLANE_TAG],
             surface_blend: 0.0,
@@ -42,8 +42,8 @@ impl WorldQuery for FlatPlane {
 
 /// The ISO-to-contract-body component map (the contract's body frame: x left, y back, z up; the spec's ISO
 /// frame: x forward, y left, z up).
-pub fn iso_to_body(v: [f32; 3]) -> [f32; 3] {
-    [v[1], -v[0], v[2]]
+pub fn iso_to_body(v: Vec3) -> Vec3 {
+    Vec3::new(v.y, -v.x, v.z)
 }
 
 /// The public physics step the tests run at (the game's, 0.007 s retail).

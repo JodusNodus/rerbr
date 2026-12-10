@@ -8,6 +8,7 @@ use crate::defaults;
 use crate::driveline::Driveline;
 use crate::suspension::Corner;
 use crate::tyre::{self, Tyre};
+use glam::Vec3;
 use rbr_car_spec::car::Car as SpecCar;
 
 fn layered(v: &rbr_car_spec::car::Layered, default: f32) -> f32 {
@@ -43,8 +44,8 @@ pub fn build_core(spec: &SpecCar) -> Result<Car, String> {
         });
         let brake_max_torque = brake_max_torque.ok_or("brakes: no per-wheel torque in the core")?;
         corners.push(Corner {
-            mount_iso: [pose.hub[0] as f32, pose.hub[1] as f32, pose.hub[2] as f32],
-            spin_axis_iso: [pose.spin_axis[0] as f32, pose.spin_axis[1] as f32, pose.spin_axis[2] as f32],
+            mount_iso: Vec3::new(pose.hub[0] as f32, pose.hub[1] as f32, pose.hub[2] as f32),
+            spin_axis_iso: Vec3::new(pose.spin_axis[0] as f32, pose.spin_axis[1] as f32, pose.spin_axis[2] as f32),
             camber: pose.camber as f32,
             toe: pose.toe as f32,
             side: if i % 2 == 0 { 1.0 } else { -1.0 },
@@ -85,7 +86,7 @@ pub fn build_core(spec: &SpecCar) -> Result<Car, String> {
         spec.name.clone(),
         mass,
         [inertia[0] as f32, inertia[1] as f32, inertia[2] as f32],
-        [cg[0] as f32, cg[1] as f32, cg[2] as f32],
+        Vec3::new(cg[0] as f32, cg[1] as f32, cg[2] as f32),
         corners,
         driveline,
         Aero::build(spec),
