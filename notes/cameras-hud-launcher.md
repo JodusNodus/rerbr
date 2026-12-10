@@ -153,16 +153,13 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   experimental`), passed after `--live` as `--physics experimental` to quick races, championship stages and lessons,
   with the car's `--car-group` and `--car-year` where the catalog has them (an RSF car both, an added
   car its group); NGP's adds nothing. A replay's header keeps it (the stepping command). `rerbr --physics NAME`
-  (`scripts/launcher.sh` passes it) drives `ngp`, `experimental`, `experimental-engine`, `ngp-brush`, `experimental-path`, `ngp-path` or their `-full` variants (all but the first two not offered
-  on the page; `[launcher] physics = experimental-path` in `launcher-settings.ini` takes them too) for the session over the saved choice, never saved; the Settings page says so under the choice. The page
-  has one Physics switch for ReRBR experimental physics, the engine and the brush tyre together (user 2026-12-09;
-  `experimental-brush` in a settings file or `--physics` reads as `experimental`). It keeps no championship results
+  (`scripts/launcher.sh` passes it) drives `ngp`, `experimental`, `experimental-engine`, `ngp-brush`, `ngp-path`, `experimental-path-full` or `ngp-path-full` (all but the first two not offered
+  on the page; `[launcher] physics = NAME` in `launcher-settings.ini` takes them too) for the session over the saved choice, never saved; the Settings page says so under the choice. The page
+  has one Physics switch for ReRBR experimental physics, the engine, the brush tyre and the suspension force path
+  together (users 2026-12-09, 2026-12-10; `experimental-brush` and `experimental-path` in a settings file or `--physics`
+  read as `experimental`; the former `[launcher] force_path` switch is no longer read). It keeps no championship results
   (championship stages refuse to start, trials still run) and no school verdicts (`PhysicsProfile::keeps_championship`);
-  `.rrp` replays work. A second switch, "Suspension force path (experimental)" (`[launcher] force_path = on`, default off,
-  `PhysicsProfile::with_force_path`), is independent of it: with it on, NGP 7's becomes `ngp-path` and the experimental
-  `experimental-path` (the rate-preserving force path, [physics.md](physics.md) "Force path"); a dev profile in `physics =` or
-  `--physics` stays as named, the `-full` variants are reachable only that way. Records, ghosts and the championship and
-  school rules follow the profile's, so as the experimental's (kept apart per version, championships and school off). Its stage records, personal bests and circuit laps are kept per version in their own folder of
+  `.rrp` replays work. Its stage records, personal bests and circuit laps are kept per version in their own folder of
   `SavedGames` (`SavedGames/physics/<profile>@<version>/`, `rbr_standalone::saves`; the player's input filter is still
   read from the profile file in `SavedGames`; the Circuit and Stages pages read the folder of the physics a drive
   steps, `Form::physics_saves`), a replay's finish only compares. Its times and best ghost are kept apart under its version: the quick race's Best ghost is

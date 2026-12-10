@@ -42,7 +42,8 @@ impl Profile {
     /// ReRBR experimental physics, built on NGP 7 (the launcher's Settings > Experimental): its engine model, the aero
     /// fitted on the real cars (`wings+downforce`), four-wheel-drive cars that lose 17 % from the engine's whole
     /// torque to the road, the low end of the 2017-21 World Rally Cars' 17-20 % (`notes/engine-model.md`, "Wheel
-    /// power"; user 2026-11-11), and the brush tyre. Gravel's level is fitted with the profile's aero
+    /// power"; user 2026-11-11), the brush tyre, and the hub's own force path with the pack's wheel rate kept
+    /// (`notes/physics.md`, "Force path"; user 2026-12-10). Gravel's level is fitted with the profile's aero
     /// (`notes/tyre-model.md`, "Gravel's level by axis and by depth").
     pub const EXPERIMENTAL: Profile = Profile {
         name: "experimental",
@@ -51,7 +52,7 @@ impl Profile {
         tyre_tuning: Tuning::MODEL,
         aero: "wings+downforce",
         drive_loss: Some(17),
-        force_path: ForcePath::Strut,
+        force_path: ForcePath::RatePreserving,
     };
     /// The experimental physics without the brush tyre: NGP's tyre under the engine, aero and drivetrain. A dev
     /// profile (the engine's comparisons); the launcher does not offer it.
@@ -60,33 +61,29 @@ impl Profile {
     /// NGP 7's physics with the brush tyre alone, a dev profile: NGP's engine, aero and drivetrain, so gravel's level
     /// is not the one fitted with the experimental aero.
     pub const NGP_BRUSH: Profile = Profile { name: "ngp-brush", tyre: "brush", ..Profile::NGP };
-    /// The experimental physics with the hub's own force path, the pack's wheel rate kept, a dev profile (the force path's
-    /// comparisons): `rerbr --physics experimental-path`, not in the launcher's Settings.
-    pub const EXPERIMENTAL_PATH: Profile =
-        Profile { name: "experimental-path", force_path: ForcePath::RatePreserving, ..Profile::EXPERIMENTAL };
     /// NGP 7's physics with the hub's own force path alone, the pack's wheel rate kept, a dev profile: it isolates the path
     /// from the engine and the tyre.
     pub const NGP_PATH: Profile = Profile { name: "ngp-path", force_path: ForcePath::RatePreserving, ..Profile::NGP };
-    /// The same two with the full path: the pack's springs act on the travel as they are, so the wheel is `|path|²` softer.
+    /// The experimental and NGP 7's with the full path in place of the rate-preserving one, dev profiles: the pack's
+    /// springs act on the travel as they are, so the wheel is `|path|²` softer.
     pub const EXPERIMENTAL_PATH_FULL: Profile =
         Profile { name: "experimental-path-full", force_path: ForcePath::Full, ..Profile::EXPERIMENTAL };
     pub const NGP_PATH_FULL: Profile = Profile { name: "ngp-path-full", force_path: ForcePath::Full, ..Profile::NGP };
     /// The profiles `--physics` takes.
-    pub const ALL: [Profile; 8] = [
+    pub const ALL: [Profile; 7] = [
         Profile::NGP,
         Profile::EXPERIMENTAL,
         Profile::EXPERIMENTAL_ENGINE,
         Profile::NGP_BRUSH,
-        Profile::EXPERIMENTAL_PATH,
         Profile::NGP_PATH,
         Profile::EXPERIMENTAL_PATH_FULL,
         Profile::NGP_PATH_FULL,
     ];
 
-    /// The profile `name` names; `experimental-brush`, the engine and the tyre before they were one profile, names
-    /// `experimental` (old replays carry it).
+    /// The profile `name` names; a retired name (`rbr_recording::physics::retired`) names `experimental` (old replays
+    /// carry it).
     pub fn named(name: &str) -> Option<Profile> {
-        let name = if name == rbr_recording::physics::RETIRED_BRUSH { Profile::EXPERIMENTAL.name } else { name };
+        let name = rbr_recording::physics::retired(name).unwrap_or(name);
         Profile::ALL.into_iter().find(|p| p.name == name)
     }
 
@@ -116,7 +113,9 @@ mod tests {
         assert!(rbr_tyre::NAMES.contains(&experimental.tyre) && experimental.tyre != "ngp", "the tyre is in it");
         assert!(rbr_physics::step::car_body::AERO_NAMES.contains(&experimental.aero) && experimental.aero != "ngp");
         assert_eq!((Profile::NGP.drive_loss, experimental.drive_loss), (None, Some(17)));
-        assert_eq!(Profile::named("experimental-brush"), Some(experimental), "the retired name");
+        assert_eq!(experimental.force_path, ForcePath::RatePreserving, "the force path is in it");
+        assert_eq!(Profile::named("experimental-brush"), Some(experimental), "a retired name");
+        assert_eq!(Profile::named("experimental-path"), Some(experimental), "a retired name");
         let engine = Profile::named("experimental-engine").unwrap();
         assert_eq!(engine, Profile { name: engine.name, tyre: "ngp", ..experimental }, "the tyre alone differs");
         let ngp_brush = Profile::named("ngp-brush").unwrap();
