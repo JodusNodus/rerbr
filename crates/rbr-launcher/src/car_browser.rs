@@ -95,14 +95,16 @@ pub fn source(car: &Car) -> String {
     match Source::of(car) {
         Source::Retail => format!("{}, slot {}", Source::Retail.label(), car.slot),
         Source::Added if matches!(car.physics, catalog::Physics::Spec(_)) => {
-            format!(
-                "{}, car spec in vehicles/{}",
-                Source::Added.label(),
-                car.vehicle_folder()
-                    .and_then(|p| p.file_name())
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default()
-            )
+            let folder = car
+                .vehicle_folder()
+                .and_then(|p| p.file_name())
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            if is_ac_import(car) {
+                format!("{} · Assetto Corsa import, car spec in vehicles/{folder}", Source::Added.label())
+            } else {
+                format!("{}, car spec in vehicles/{folder}", Source::Added.label())
+            }
         }
         Source::Added if is_ac_import(car) => format!("{} · Assetto Corsa import", Source::Added.label()),
         Source::Added => format!("{}, in your cars folder", Source::Added.label()),
@@ -113,10 +115,19 @@ pub fn source(car: &Car) -> String {
     }
 }
 
-/// Whether `car` is an Assetto Corsa import: its pack folder ends as `rbr_ac_cars::add` names it.
+/// Whether `car` is an Assetto Corsa import: an old import's pack folder ends as `rbr_ac_cars::add` named it, a
+/// new one's spec folder in `vehicles/` is an AC car's id.
 fn is_ac_import(car: &Car) -> bool {
-    matches!(&car.physics, catalog::Physics::Pack(path)
-        if path.file_name().is_some_and(|n| crate::content::kind::ac_car::is_import(&n.to_string_lossy())))
+    match &car.physics {
+        catalog::Physics::Pack(path) => {
+            path.file_name().is_some_and(|n| crate::content::kind::ac_car::is_import(&n.to_string_lossy()))
+        }
+        catalog::Physics::Spec(path) => path
+            .parent()
+            .and_then(|p| p.file_name())
+            .is_some_and(|n| crate::content::kind::ac_car::is_spec_import(&n.to_string_lossy())),
+        catalog::Physics::Archive => false,
+    }
 }
 
 /// Which wheels drive the car.
@@ -1054,6 +1065,13 @@ mod tests {
         assert_eq!(source(&spec), "Added by you, car spec in vehicles/delta");
         let row = CarRow::new(0, &spec);
         assert_eq!((row.kind, row.added, row.startable()), (Source::Added, true, false));
+        // A spec car from Assetto Corsa (`vehicles/ac-<car>/`) says both.
+        let ac_spec = car(catalog::Physics::Spec("/h/vehicles/ac-r2_ford_fiesta_2020/car.json".into()), None, true);
+        assert_eq!(
+            source(&ac_spec),
+            "Added by you · Assetto Corsa import, car spec in vehicles/ac-r2_ford_fiesta_2020"
+        );
+        assert_eq!(CarRow::new(0, &ac_spec).source, "Added assetto corsa ac import");
     }
 
     #[test]

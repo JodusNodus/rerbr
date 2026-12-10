@@ -207,7 +207,8 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
 - Dropping files works on X11, Windows and macOS only: winit 0.30 has no drag and drop on native Wayland, so there Import
   says "Add files or folders" and does not offer it (`content::drop::no_drop`; user decision 2026-11-17, over forcing XWayland).
 - AC cars on Import (`content/kind/ac_car.rs`, after the track kind in `KINDS`): a car folder in a folder or archive is converted by
-  `rbr_ac_cars::add` into the added cars (`notes/ac-cars.md`, "Adding to the launcher"); Get more cars has an AC Rally Central row.
+  `rbr_ac_cars::add` into a spec car in `vehicles/<id>/` (`notes/ac-cars.md`, "Adding to the launcher"); Get more cars
+  has an AC Rally Central row.
 - One Add for downloads (user decision 2026-11-16; `content/`): files dropped on the window, or "Choose files…"/"Choose
   folder…" on Import, are opened as a file tree (`content/source/`: folder, zip, 7z, split 7z, NSIS
   installer, plain file, tried in `SOURCES`) and each kind (`content/kind/`, one module each, one line in

@@ -18,7 +18,7 @@ fn run() -> Result<(), String> {
         [c, d, ..] => (c.as_str(), Path::new(d)),
         _ => {
             return Err(
-                "usage: rbr-ac-cars add CAR [--skin NAME] [--cars DIR] | list-addable [AC_ROOT] | spec CAR_DIR [--folder] --out FILE.json [--corpus DIR...] [--exclude NAME...] [--every N] | pack SPEC.json --out DIR [--provenance] | inspect|acd-check|convert|model CAR_DIR [--folder] --out DIR [--donor PACK | --corpus DIR... [--exclude NAME...] [--every N] [--provenance]]".into()
+                "usage: rbr-ac-cars add CAR [--skin NAME] [--cars DIR] [--vehicles DIR] | list-addable [AC_ROOT] | spec CAR_DIR [--folder] --out FILE.json [--corpus DIR...] [--exclude NAME...] [--every N] | pack SPEC.json --out DIR [--provenance] | inspect|acd-check|convert|model CAR_DIR [--folder] --out DIR [--donor PACK | --corpus DIR... [--exclude NAME...] [--every N] [--provenance]]".into()
             )
         }
     };
@@ -199,12 +199,15 @@ fn corpus_dirs(cars: &Path) -> Vec<std::path::PathBuf> {
     dirs
 }
 
-/// `add CAR [--skin NAME] [--cars DIR]`: CAR is a car folder, or a name under `$AC_ROOT/content/cars`; DIR the added
-/// cars' folder (default the player's `cars/`).
+/// `add CAR [--skin NAME] [--cars DIR] [--vehicles DIR]`: CAR is a car folder, or a name under
+/// `$AC_ROOT/content/cars`; DIR the added cars' folder the template is read from (default the player's
+/// `cars/`), and `--vehicles` the spec cars' folder the car is written to (default the player's `vehicles/`).
 fn add(args: &[String]) -> Result<(), String> {
     let flag = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1));
-    let car =
-        args.first().filter(|a| !a.starts_with("--")).ok_or("usage: rbr-ac-cars add CAR [--skin NAME] [--cars DIR]")?;
+    let car = args
+        .first()
+        .filter(|a| !a.starts_with("--"))
+        .ok_or("usage: rbr-ac-cars add CAR [--skin NAME] [--cars DIR] [--vehicles DIR]")?;
     let mut dir = Path::new(car).to_owned();
     if !dir.is_dir() {
         if let Some(root) = std::env::var_os("AC_ROOT") {
@@ -215,9 +218,13 @@ fn add(args: &[String]) -> Result<(), String> {
         Some(d) => d.into(),
         None => rbr_ac_cars::add::cars_folder().ok_or("no player folder (HOME); pass --cars DIR")?,
     };
-    let added = rbr_ac_cars::add::add(&dir, &cars, &corpus_dirs(&cars), flag("--skin").map(String::as_str))?;
+    let vehicles = match flag("--vehicles") {
+        Some(d) => d.into(),
+        None => rbr_ac_cars::add::vehicles_folder().ok_or("no player folder (HOME); pass --vehicles DIR")?,
+    };
+    let added = rbr_ac_cars::add::add(&dir, &cars, &vehicles, &corpus_dirs(&cars), flag("--skin").map(String::as_str))?;
     added.notes.iter().for_each(|n| println!("note: {n}"));
-    println!("added {} on the template {} to {}", added.name, added.template, cars.display());
+    println!("added {} on the template {} to {}/{}", added.name, added.template, vehicles.display(), added.id);
     Ok(())
 }
 

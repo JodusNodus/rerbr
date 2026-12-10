@@ -11,6 +11,9 @@ use std::path::{Path, PathBuf};
 /// The folder of the player's own stages in the player's folder, one folder per stage: a BTB stage's `tracks/<name>/`,
 /// or a classic stage the launcher added, `tracks/<number>-<name>/` in the shape of a RallySimFans stage folder.
 pub const TRACKS: &str = "tracks";
+/// The folder of the player's own spec cars in the player's folder, one folder per car (`vehicles/<id>/`:
+/// `car.json`, its model and its bank; the launcher lists each folder, `rbr-ac-cars` writes its imports there).
+pub const VEHICLES: &str = "vehicles";
 /// The no-install game folder (phase 7): a dedicated, otherwise-empty folder inside the player folder
 /// (`<player folder>/game`), so the game's `Cars/` etc. can never collide with the player's own `cars/`,
 /// `tracks/` and other content. `Data::new(<player folder>/game, None)` with no install set.
@@ -62,6 +65,11 @@ fn rerbr_home(env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
 /// The player's stages, `<player folder>/tracks`.
 pub fn tracks() -> Option<PathBuf> {
     player_folder().map(|p| p.join(TRACKS))
+}
+
+/// The player's spec cars, `<player folder>/vehicles`.
+pub fn vehicles() -> Option<PathBuf> {
+    player_folder().map(|p| p.join(VEHICLES))
 }
 
 /// The platform's folder on `os` (`std::env::consts::OS`).
