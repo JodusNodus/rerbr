@@ -419,8 +419,8 @@ pub struct CarCollision {
 
 impl CarCollision {
     /// Initialises a fresh [`CarCollision`] directly at boot for `solver` (counts and car-grid hit bytes start zero),
-    /// with the cell grid's table and links populated from the boot image.
-    pub fn new_at_boot(mem: &Mem, solver: u32) -> Self {
+    /// with the cell grid's table and links built alongside the boot's entities.
+    pub fn new_at_boot(solver: u32, cells: CellTable, links: CellLinks) -> Self {
         let image = CollisionImage { solver };
         let typed = CollisionTyped {
             contact_count: 0,
@@ -430,9 +430,13 @@ impl CarCollision {
             events: HashMap::new(),
             grids: [[0; 2]; CAR_GRIDS],
         };
-        let cells = CellTable::lift(mem);
-        let links = CellLinks::lift(mem, &cells);
         CarCollision { image, typed: RefCell::new(typed), cells, links }
+    }
+
+    /// `UpdateA720` may have moved the known car links and filled more slots after the initial boot construction.
+    pub fn finish_boot(&mut self, mem: &Mem, entities: &Entities) {
+        self.cells.finish_boot(mem);
+        self.links = CellLinks::new_at_boot(mem, &self.cells, entities);
     }
 
     /// The world's collision state for a step, lifted from the image: the counts and the grids' bytes (the rows when

@@ -192,16 +192,17 @@ pub fn boot_playback(
     let car_boot = boot::car_typed(playback.runner.image(), &image, race);
     boot::ngp_init(&mut playback.runner.image_mut(), &image);
     let mem = playback.runner.image();
-    let typed_collision = rbr_physics::collision::layout::CarCollision::new_at_boot(
-        mem,
-        rbr_physics::collision::layout::CollisionImage::of(mem).solver,
-    );
+    let mut entities = image.entities.clone();
+    entities.finish_boot(mem);
+    let mut typed_collision = image.collision.clone();
+    typed_collision.finish_boot(mem, &entities);
     let typed = rbr_physics::store::typed::Typed::from_boot(
         mem,
         image.car,
         image.stage.clone(),
         image.core.clone(),
         typed_collision,
+        entities,
         car_boot,
     );
     playback.runner.set_typed(typed);

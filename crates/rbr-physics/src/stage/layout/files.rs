@@ -31,6 +31,8 @@ const DEF_TREE: u32 = 0xC;
 /// The calls the stage load makes outside this module. Allocations go to the heap (`Heap` for objects and arrays,
 /// `AllocHost` for the cell grid's blocks).
 pub trait StageHost: Heap + AllocHost {
+    /// An entity constructed by the stage load. Boot keeps this explicit membership and its typed world fields.
+    fn built_entity(&mut self, _entity: crate::entities::layout::BootEntity) {}
     /// `[0x7c36a8]->Vf1C() == 2`: the wet-surface meshes are built (wet weather).
     fn wet_meshes(&mut self) -> bool;
     /// Slot 7 of `object` with 1: its deleting destructor.
@@ -123,7 +125,8 @@ pub fn set_wall(mem: &mut Mem, host: &mut impl StageHost, manager: u32, def: u32
     }
     let at = host.alloc(mem, WALL_SIZE);
     if at != 0 {
-        construct_wall(mem, at, def);
+        let entity = construct_wall(mem, at, def);
+        host.built_entity(entity);
     }
     mem.set_u32(manager + WALL, at);
     file_with_state(mem, at, WALL_FILING);
@@ -131,7 +134,7 @@ pub fn set_wall(mem: &mut Mem, host: &mut impl StageHost, manager: u32, def: u32
 
 /// `E34WallVf::E34WallVf(def)` (0x4e4220) at `at`: the entity (options 0x40), the point count and block, and the root
 /// node of the definition's tree, after `CBrakeWall::AddCount` (0x4e3810) has made the tree's pointers absolute.
-pub fn construct_wall(mem: &mut Mem, at: u32, def: u32) {
+pub fn construct_wall(mem: &mut Mem, at: u32, def: u32) -> crate::entities::layout::BootEntity {
     let args = EntityArgs { definition: 0, sort_key: 0, parent: 0, options: 0x40 };
     construct_entity(mem, at, &args, &mut NoParent);
     mem.set_u32(at, WALL_VTABLE);
@@ -139,14 +142,18 @@ pub fn construct_wall(mem: &mut Mem, at: u32, def: u32) {
     mem.set_u32(at + WALL_ROOT + 0x14, 0);
     mem.set_u32(at + WALL_MESH_COUNT, 0);
     mem.set_u32(at + WALL_POINTS, mem.u32(def + DEF_POINTS));
-    mem.set_u32(at + WALL_POINT_BLOCK, def.wrapping_add(mem.u32(def + DEF_POINT_BLOCK)));
+    let points = def.wrapping_add(mem.u32(def + DEF_POINT_BLOCK));
+    mem.set_u32(at + WALL_POINT_BLOCK, points);
     let node = def.wrapping_add(mem.u32(def + DEF_TREE));
     wall::add_count(mem, at, node, node);
-    for i in 0..6 {
-        mem.set_u32(at + WALL_ROOT + 4 * i, mem.u32(node + 4 * i));
+    let root: [u32; 6] = std::array::from_fn(|i| mem.u32(node + 4 * i as u32));
+    for (i, word) in root.into_iter().enumerate() {
+        mem.set_u32(at + WALL_ROOT + 4 * i as u32, word);
     }
     mem.set_u32(at + WALL_MESH_COUNT, 0);
     mem.set_u32(at + WALL_MESH, 0);
+    use crate::entities::layout::{BootEntity, HeldWall, HeldWorld, World};
+    BootEntity::world(at, World::Wall, 0x41, root[0], HeldWorld::Wall(HeldWall { latch: 0, mesh: points }))
 }
 
 /// `E45_MD60` (0x523d60, `physics_core::layout::detect_calls::build_cell_grid`): with no cell grid yet, a new one over
