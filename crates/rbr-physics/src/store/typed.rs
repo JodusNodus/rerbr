@@ -43,13 +43,9 @@ impl Typed {
         let car_typed = CarTyped::lift(mem, car);
         // The bodies filed in the collision cells, whether or not a state list holds them: the detectors pair them.
         let grid = car_typed.collision.links.bodies(mem);
-        Typed {
-            car: car_typed,
-            core: Core::lift(mem),
-            stage,
-            defs: Defs::lift(mem, car),
-            entities: Entities::lift(mem, car, &grid),
-        }
+        let entities = Entities::lift(mem, car, &grid);
+        car_typed.collision.links.bind_entities(mem, &entities);
+        Typed { car: car_typed, core: Core::lift(mem), stage, defs: Defs::lift(mem, car), entities }
     }
 
     /// Writes the car's and the core's state back to the image (the stage's is never written).

@@ -640,7 +640,9 @@ Stages, each bit-exact and on the poison build; after the dispatch round (slots 
    the image address on lower). Done for state lists and child lists (2026-12-10, `refactor/entity-child-lists`):
    `Entities` holds the four state list heads (`ListHead`) and every entity's link and child list pointers
    (`EntityLinks`: `next`, `prev`, `child_head`, `child_tail`) as `Option<EntityId>`, lowering to addresses only when
-   dirty. Remaining: event records, cell-link items.
+   dirty. Done for cell-link items (2026-12-10, `refactor/entity-cell-links`): `CellLinks` holds each listed link's
+   body (+12) as an `EntityId` bound from `Entities` at lift (`bind_entities`) and serves `node_owner` through
+   `CellLinks::item`. Remaining: event records.
 4. Per-entity words typed: flags +0x60, grid +0x64, bounds +0x80; the world entities (ground, wall, dummy, mesh).
 5. Boot builds the world from the game files; the lift from the image goes.
 
