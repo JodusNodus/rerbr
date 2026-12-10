@@ -124,8 +124,7 @@ pub(crate) fn wheel_speeds(host: &dyn Host, mem: &Mem, car: u32) -> [f32; 4] {
     use crate::car_body::layout::wheel_list_at;
     let read = |wheel, slot| read_wheel(host, mem, wheel, slot);
     std::array::from_fn(|k| {
-        let at = wheel_list_at(car, k as u32);
-        let wheel = host.typed().entities.read(at).unwrap_or_else(|| mem.u32(at));
+        let wheel = crate::step::rigid_body::solid_word(host, mem, wheel_list_at(car, k as u32));
         if wheel == 0 {
             0.0
         } else {

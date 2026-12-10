@@ -41,10 +41,8 @@ const OWNER_AT: u32 = 0x3D0;
 /// the step and the wiring all loop over four mounted bodies).
 const SLOTS_AT: u32 = 0x470;
 const SLOTS: u32 = 12;
-/// The first wheel, hinged and mounted slots: wheels, then hinged, then mounted.
-const WHEEL_FIRST: u32 = 0;
+/// The first hinged slot (the four wheels' come first).
 const HINGED_FIRST: u32 = 4;
-const MOUNTED_FIRST: u32 = 8;
 
 /// The index in an entry's list words of the word `off` bytes into the entity.
 fn list_slot(off: u32) -> Option<usize> {
@@ -445,16 +443,6 @@ impl Entities {
         self.slots_dirty.set(true);
     }
 
-    /// The wheel slot `i` (car+0x470 + 4 i) as an id, or None.
-    pub fn wheel_slot(&self, i: u32) -> Option<EntityId> {
-        self.body_slot(WHEEL_FIRST + i)
-    }
-
-    /// Stores the wheel slot `i` (car+0x470 + 4 i).
-    pub fn set_wheel_slot(&self, i: u32, body: Option<EntityId>) {
-        self.set_body_slot(WHEEL_FIRST + i, body);
-    }
-
     /// The hinged slot `i` (car+0x480 + 4 i) as an id, or None.
     pub fn hinged_slot(&self, i: u32) -> Option<EntityId> {
         self.body_slot(HINGED_FIRST + i)
@@ -463,16 +451,6 @@ impl Entities {
     /// Stores the hinged slot `i` (car+0x480 + 4 i).
     pub fn set_hinged_slot(&self, i: u32, body: Option<EntityId>) {
         self.set_body_slot(HINGED_FIRST + i, body);
-    }
-
-    /// The mounted slot `i` (car+0x490 + 4 i) as an id, or None.
-    pub fn mounted_slot(&self, i: u32) -> Option<EntityId> {
-        self.body_slot(MOUNTED_FIRST + i)
-    }
-
-    /// Stores the mounted slot `i` (car+0x490 + 4 i).
-    pub fn set_mounted_slot(&self, i: u32, body: Option<EntityId>) {
-        self.set_body_slot(MOUNTED_FIRST + i, body);
     }
 
     /// The entry holding `at` (whose extent covers it): the entry found last first, then the car's entries,
