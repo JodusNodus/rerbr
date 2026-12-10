@@ -74,11 +74,10 @@ impl Grade {
 
     /// The day variant's palette of `route`'s area, named by its post effect; `None` where the files are missing.
     pub fn day(route: &Route) -> Option<Grade> {
-        let data = route.dir.ancestors().nth(5)?.join("postprocess");
-        let effects = crate::binxml::parse(&std::fs::read(data.join("effects.xml")).ok()?).ok()?;
+        let effects = crate::binxml::parse(&route.read_data("postprocess/effects.xml")?).ok()?;
         let effect = format!("t~{}~{}~day", route.location, route.area);
         let name = crate::lighting::effect_param(&effects, &effect, "Palette", "paletteName")?.trim().to_owned();
-        let palettes = Pssg::read(&data.join("palettes.pssg")).ok()?;
+        let palettes = Pssg::parse(route.read_data("postprocess/palettes.pssg")?).ok()?;
         let texture = palettes.find("TEXTURE").find(|t| t.id() == Some(name.as_str()))?;
         let block = texture.child("TEXTUREIMAGEBLOCK")?;
         Grade::from_palette(block.child_payload("TEXTUREIMAGEBLOCKDATA"), &route.area)

@@ -210,9 +210,12 @@ mod tests {
                 let mut bounds = Vec::<([f32; 3], [f32; 3])>::new();
                 for (file, node) in &entity.parts {
                     let types = files.entry(file.clone()).or_insert_with(|| {
-                        let dir =
-                            if file.starts_with("route_") { route.dir.clone() } else { route.area_dir().to_owned() };
-                        mesh::types(&crate::pssg::Pssg::read(&dir.join(file)).unwrap()).unwrap()
+                        let bytes = if file.starts_with("route_") {
+                            route.read(file).unwrap()
+                        } else {
+                            route.read_area(file).unwrap()
+                        };
+                        mesh::types(&crate::pssg::Pssg::parse(bytes).unwrap()).unwrap()
                     });
                     let Some(&at) = types.index.get(node) else { continue };
                     for m in &types.meshes[at] {

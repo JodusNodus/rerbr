@@ -8,6 +8,16 @@ investigation of 2026-11-23 (`/tmp/dr-investigation/*.md` at the time); each sti
 
 ## Install and routes
 
+- DiRT Rally 2.0 (2026-11, `nefs.rs`, `install.rs`): the same tree inside NeFS 2.0 archives, read in place and never
+  extracted: `locations/<country>__<area>.nefs` (40, header RSA-scrambled then AES-256-ECB, blocks AES when flag 2
+  then raw deflate when flag 1, raw-stored when the stored size is the plain size; opened in 1 to 7 ms each, header
+  only) holds `tracks/locations/<location>/<area>/route_<n>` with the same file names as DR1; `game/game.nefs`
+  (plain header) holds the data-level files (`audio/materials.xml`, `tracks/sponsors/...`; no `postprocess/effects.xml`
+  or `palettes.pssg`: the lighting/grade readers treat those as missing). 172 routes list from the archives: 156 rally
+  (26 areas of 6), 12 rallycross, `usa/twin_peaks` 0 to 2 (only route_0's course reads, 3.60 km: listed, routes 1/2
+  are not). Stage folders are `DR2_...` where DR1's are `DR_...`. Greece route_0's course reads at 9666.5 m, and its
+  import fails at the same surface codes as the extracted copy's.
+
 - `tracks/locations/<location>/<area>/route_<n>`: 12 rally areas (two per location: Finland, France (Col de Turini),
   Germany, Greece, Sweden, Wales), each route_0..5; Pikes Peak (routes 0, 2, 4, 6), three rallycross venues (Höljes and Lydden Hill routes 0 to 2, Hell 0 and 1; see Rallycross below),
   `frontend` (no course). 94 route folders.

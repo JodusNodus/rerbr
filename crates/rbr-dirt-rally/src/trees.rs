@@ -168,9 +168,8 @@ fn parse_v12(bytes: &[u8]) -> Result<Trees, String> {
 }
 
 pub fn read(route: &crate::install::Route) -> Result<Trees, String> {
-    let path = route.dir.join("trees.bin");
-    let references = std::fs::read_to_string(route.area_dir().join("trees_references.xml")).unwrap_or_default();
-    parse(&std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?, &references)
+    let references = route.read_area("trees_references.xml").map(|b| String::from_utf8_lossy(&b).into_owned());
+    parse(&route.read("trees.bin")?, &references.unwrap_or_default())
 }
 
 #[cfg(test)]
