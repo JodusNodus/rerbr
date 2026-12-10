@@ -28,6 +28,7 @@ crate::object! {
     /// `CDrive`'s own words a step changes (the car's `+0x4b0`; names by use in [`Drive`] and [`DriveOwn`]). The
     /// throttle's value is the gate level `M6C90` reads, the brake torque's and `lane_scaled`'s are `Hook4160`'s input
     /// block (`+0x10`). `gear_dt` is the time step per gear.
+    #[derive(Default)]
     pub struct DriveObj, size 0x1cc {
         throttle @ 0x28: Lane,
         brake @ 0x38: Lane,
@@ -58,6 +59,7 @@ crate::object! {
 crate::object! {
     /// `CDrive::CState`'s words a step changes, outside the wheels' blocks (names in [`WorkerState`]). `terms` are the
     /// three lock channels (`CDrive::Set4570`: the ratio is a term's value, the lock torque its scale).
+    #[derive(Default)]
     pub struct DriveStateObj, size 0x5c0 {
         terms @ 0x0c: [WheelTerm; 3],
         sign_word @ 0x368: i32,
@@ -99,6 +101,7 @@ crate::object! {
     /// first five words are term 3 too (value, term, sign, scale, speed: the slip's two header words, the slip lane and
     /// the previous force's first word). The previous force's value is the curve slope (NGP's wheel speed); the curve's
     /// position and lane values are NGP's layer and core temperatures, `term_gain` its handbrake gain.
+    #[derive(Default)]
     pub struct WheelObj, size 0xc8 {
         slip_label @ 0x00: u32,
         slip_name @ 0x04: u32,
@@ -614,6 +617,64 @@ pub struct CarDrive {
 }
 
 impl CarDrive {
+    /// The constructor's state after `UpdateMrr` sends its neutral packet. Only definitions, pointers and the
+    /// game mode come from `mem`; NGP initializes the engine speed and temperature lanes later.
+    pub fn new_at_boot(mem: &Mem, car: u32) -> Self {
+        use crate::ntweak::layout::{INTEGER_NAME, REAL_NAME, REAL_VTABLE};
+        let drive = crate::car_body::layout::drive_at(car);
+        let image = DriveImage::of(mem, drive);
+        let real = Real { label: REAL_VTABLE, name: REAL_NAME, dirty: 0, value: 0.0 };
+        let own = DriveObj {
+            throttle: Lane { dirty: 1, value: 0.0 },
+            clutch_slip: Lane { dirty: 1, value: 0.0 },
+            lane_scale: Lane { dirty: 1, value: 1.0 },
+            lane_scaled: Lane { dirty: 1, value: mem.f32(mem.u32(drive + DRIVE_DEF_PTR) + 0x630) },
+            wheel_offset: [real; 4],
+            wheel_bias: [real; 4],
+            ..Default::default()
+        };
+        let state = DriveStateObj {
+            ring: RatioRing { count: 2, ..Default::default() },
+            engine_speed: if super::construct::engine_starts_off(mem) {
+                0.0
+            } else {
+                super::construct::START_ENGINE_SPEED
+            },
+            pack_gain: 1.0,
+            shift_from: [INTEGER_NAME, 1],
+            gear: 1,
+            commanded_aux: INTEGER_NAME,
+            commanded: IntLane { dirty: 1, value: 1 },
+            rng: 0x0013_0807,
+            step_count: Lane { dirty: 1, value: 0.0 },
+            branch: 2,
+            pending: 1,
+            ..Default::default()
+        };
+        let wheels = std::array::from_fn(|k| WheelObj {
+            slip_label: REAL_VTABLE,
+            slip_name: REAL_NAME,
+            slip: Lane { dirty: 1, value: 0.0 },
+            prev_label: REAL_VTABLE,
+            prev_force_aux: REAL_NAME,
+            prev_force: Lane { dirty: 1, value: 0.0 },
+            prev_gate_aux: INTEGER_NAME,
+            prev_gate: IntLane { dirty: 1, value: 0 },
+            inertia: 1.0,
+            force_aux: REAL_NAME,
+            force: Lane { dirty: 1, value: 0.0 },
+            gate_aux: INTEGER_NAME,
+            gate: IntLane { dirty: 1, value: 0 },
+            clutch_load: 1.0,
+            pos: IntLane { dirty: 1, value: 0x1179_1d29 },
+            lane: IntLane { dirty: 1, value: 0x1179_1d29 },
+            term_gain: if k < 2 { 0.0 } else { 1.0 },
+            counter: IntLane { dirty: 1, value: 0 },
+            ..Default::default()
+        });
+        CarDrive { image, typed: RefCell::new(DriveTyped { own, state, wheels }) }
+    }
+
     /// The drive of the car at `car`, lifted from the image.
     pub fn lift(mem: &Mem, car: u32) -> Self {
         Self::of(mem, crate::car_body::layout::drive_at(car))

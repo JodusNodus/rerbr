@@ -296,11 +296,13 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
 - The boot's `CCar::UpdateA720` builds what the lift reads (fade pairs, setups, frames), so it runs under
   `Runner::construct`: each binding frame that asks lifts the typed state and lowers it on the frame's exit
   (`lift_on_demand`, `release_scoped`).
-- After `UpdateA720`, boot constructs `CarStruts`, `CarVcu` and `CarOwn` directly (`CarBoot`); strut damping uses
-  the loaded definitions before NGP's clamps, fade comes from the race's damage level and carried damage, VCU flags
-  from the loaded setup, other state from constructor defaults and the first neutral packet. Their owned image
-  words are never read by these constructors (four NGP slots, all damage levels, fresh/carried damage and guarded
-  constructor inputs: `boot::tests::direct_car_state_matches_the_load_with_fresh_and_carried_damage`).
+- After `UpdateA720`, boot constructs all seven car subsystems directly (`CarBoot`): loaded definitions and setups,
+  constructor defaults, the first neutral packet and carried damage; strut damping and the wheel pose use the
+  pre-NGP definitions, with the wheel's existing pure axes/refresh kernels. NGP's init updates the typed drive,
+  engine and tyre state and mirrors its writes to the image; `car+0xfec` is the drive state's engine speed. No
+  `CarBoot`-owned state is read by the constructors, NGP init or the finalized definition capture (`Defs::lift`): guarded
+  equivalence before/after init over four NGP slots, four damage levels, seven tyre choices and fresh/carried damage,
+  including hub/top-mount/steering damage and tread wear (`boot::tests::direct_car_state_matches_the_load_with_fresh_and_carried_damage`).
 - Views compose: `with_defs`, `with_core` (the car's clock, `CarFields: CoreFields`), `with_solids` (car, wheel,
   collision, core); an address a view does not hold (another car, a prop) is the image's.
 - Readers outside the bindings during a step (NGP's wrappers, the hinged and mounted bodies, `CCar::ToWorld`) use
