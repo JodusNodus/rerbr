@@ -1,13 +1,15 @@
 # ReRBR experimental physics
 
 ReRBR runs NGP 7's physics bit for bit by default. The launcher's Settings > Experimental "Physics" switch (or
-`--physics experimental`) is NGP 7 with some of its systems replaced by ours. Today it replaces four. A mean-value
+`--physics experimental`) is NGP 7 with some of its systems replaced by ours. Today it replaces five. A mean-value
 engine model takes the place of NGP's torque formula. The aero adds the drag of the wings that make a car's downforce
 and halves that downforce. A four-wheel-drive car loses 17 % of its drive torque in the drivetrain, where its file
 says 12 (see [Aero and drivetrain loss](#aero-and-drivetrain-loss)). A brush tyre model takes the place of NGP's
-sliding model of the contact patch: see [ReRBR experimental tyre model](tyre-model.md). The clutch, gearbox,
+sliding model of the contact patch: see [ReRBR experimental tyre model](tyre-model.md). The tyre force loads each
+spring along the wheel's real path through the suspension, not along the strut: see
+[Suspension force path](#suspension-force-path). The clutch, gearbox,
 differentials and damage stay NGP's, but for the clutch help's band, which starts at the engine model's idle (0.2.1). (`--physics experimental-engine` runs it without the tyre and `--physics
-ngp-brush` NGP with the tyre alone, for comparisons; the launcher does not offer them. `--physics ngp-path` and `experimental-path` take NGP's and this physics with the strut's force path along the hub's own path, a research option (`-full`: without keeping the pack's wheel rate): see [`notes/physics.md`](../notes/physics.md), "Force path".) "Force feedback: From the
+ngp-brush` NGP with the tyre alone, `--physics ngp-path` NGP with the force path alone, and the `-full` two either with the full path, without keeping the pack's wheel rate (see [`notes/physics.md`](../notes/physics.md), "Force path"), for comparisons; the launcher does not offer them.) "Force feedback: From the
 tyres" builds the
 wheel's force from the front tyres instead of NGP's steering torque and changes no physics: see
 [Force feedback from the tyres](force-feedback.md).
@@ -19,7 +21,8 @@ choice and play back with it.
 
 Each ReRBR profile has a version number, and times, records and ghosts are kept per version: a run on
 `experimental@0.2.0` is never ranked with one on another version. The first version with the tyre is 0.2.0; 0.1.0 was
-the engine alone, and its times stay under it. 0.2.1 starts the clutch help's band at the engine model's idle. A change that moves the car differently raises the profile's version. A test
+the engine alone, and its times stay under it. 0.2.1 starts the clutch help's band at the engine model's idle. 0.3.0
+adds the suspension force path (the former `experimental-path`, whose 0.2.0 times stay under it). A change that moves the car differently raises the profile's version. A test
 drives each profile with fixed inputs and pins the hash of the result to its version, so it fails until the version is
 raised (`crates/rbr-recording/src/physics.rs`) and the new hash pinned.
 
@@ -931,8 +934,7 @@ The full list, with the line each one supports, is in [notes/engine-model.md](..
 
 ## Suspension force path
 
-Settings > Experimental > "Suspension force path" (`force_path = on` in `launcher-settings.ini`, off by default) makes the
-tyre force load each spring along the wheel's real path through the suspension, not along the strut as NGP 7's does,
-keeping each pack's own spring and damper rates. Cars roll about a fifth less and settle a little lower. It works with the
-switch above or without it (NGP 7's physics with the path alone is `--physics ngp-path`, the experimental's
-`experimental-path`). Its times, records and ghosts are kept apart under its own version, as the experimental's are.
+Part of the experimental physics since 0.3.0 (it was a separate Settings switch before). The tyre force loads each
+spring along the wheel's real path through the suspension, not along the strut as NGP 7's does, keeping each pack's
+own spring and damper rates. Cars roll about a fifth less and settle a little lower. NGP 7's physics with the path
+alone is `--physics ngp-path`, for comparisons.

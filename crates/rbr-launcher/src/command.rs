@@ -1723,11 +1723,9 @@ mod tests {
             ("physics = experimental-brush\n", None, Some("experimental")),
             ("physics = ngp\n", engine, Some("experimental-engine")),
             (tuned, engine, Some("experimental-engine")),
-            ("physics = ngp\nforce_path = on\n", None, Some("ngp-path")),
-            ("physics = experimental\nforce_path = on\n", None, Some("experimental-path")),
-            ("physics = experimental\nforce_path = off\n", None, Some("experimental")),
-            ("physics = ngp\nforce_path = on\n", engine, Some("experimental-engine")),
-            ("physics = experimental-engine\nforce_path = on\n", None, Some("experimental-engine")),
+            ("physics = experimental-path\n", None, Some("experimental")),
+            // The retired switch's key is not read: the force path is the experimental's.
+            ("physics = ngp\nforce_path = on\n", None, None),
         ] {
             let text = format!("[launcher]\ncar = Mitsubishi Lancer Evo IX N4\nmap = 54\nghost = best\n{line}");
             let start = Start {

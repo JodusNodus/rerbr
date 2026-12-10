@@ -222,8 +222,6 @@ pub struct Settings {
     pub head_gasket: Option<i32>,
     /// The physics (`rbr-standalone --physics`); none for NGP 7's.
     pub physics: Option<PhysicsProfile>,
-    /// The suspension force path (`PhysicsProfile::with_force_path`) over the physics; off by default.
-    pub force_path: Option<bool>,
     pub bindings: Bindings,
     pub ffb: ffb::Options,
     /// Each car's own force-feedback sensitivity (`[ffb_cars]`, `rbr_input::ffb::CarSensitivity`): the viewer owns
@@ -579,7 +577,6 @@ impl Settings {
             ngp_dll: launcher.get("ngp_dll"),
             head_gasket: launcher.number("head_gasket").filter(|v| *v >= 1),
             physics: launcher.choice("physics"),
-            force_path: launcher.on_off("force_path"),
             bindings: Bindings::parse(text),
             ffb: ffb::Options::parse(text),
             ffb_cars: ffb::CarSensitivity::parse(text),
@@ -661,7 +658,6 @@ impl Settings {
             ("ngp_dll", self.ngp_dll.clone()),
             ("head_gasket", text(self.head_gasket)),
             ("physics", choice(self.physics)),
-            ("force_path", on_off_text(self.force_path)),
             ("render_scale", text(self.render_scale)),
             ("anti_aliasing", self.anti_aliasing.map(|v| v.name().to_owned())),
             ("wet_roads", choice(self.wet_roads)),
@@ -831,7 +827,6 @@ mod tests {
             ngp_dll: Some("/games/ngp/Plugins/NGP.dll".into()),
             head_gasket: Some(10),
             physics: Some(PhysicsProfile::Experimental),
-            force_path: Some(true),
             bindings: Bindings { input_rate: 500, ..Default::default() },
             ffb: ffb::Options { rate: 500, ..Default::default() },
             ffb_cars: ffb::CarSensitivity {
@@ -1121,7 +1116,6 @@ mod tests {
                 "ngp_dll = /games/ngp/Plugins/NGP.dll\n",
                 "head_gasket = 10\n",
                 "physics = experimental\n",
-                "force_path = on\n",
                 "render_scale = 75\n",
                 "anti_aliasing = off\n",
                 "wet_roads = low\n",

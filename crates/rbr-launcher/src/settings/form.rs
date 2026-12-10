@@ -414,7 +414,6 @@ impl Form {
             ffb_load: settings.ffb_load.clone(),
             head_gasket: settings.head_gasket.unwrap_or(1),
             physics: settings.physics.unwrap_or_default(),
-            force_path: settings.force_path.unwrap_or(false),
             session_physics: None,
             controls: ControlsPage::new(),
             read_only: false,
@@ -538,7 +537,6 @@ impl Form {
             ngp_dll: Some(self.ngp_dll.path.trim().to_owned()),
             head_gasket: Some(self.head_gasket),
             physics: Some(self.physics),
-            force_path: Some(self.force_path),
             bindings: self.bindings.clone(),
             // The strength and the smoothing too: the pause menu sets them while driving, the Controls page writes
             // them at once.
