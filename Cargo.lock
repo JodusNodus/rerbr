@@ -2460,7 +2460,6 @@ dependencies = [
  "rbr-image",
  "serde_json",
  "texpresso",
- "zip",
 ]
 
 [[package]]

@@ -33,6 +33,7 @@ pub struct Mesh {
 
 pub(crate) type Mat = [[f32; 4]; 4];
 
+#[cfg(test)]
 pub(crate) const IDENTITY: Mat = [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.]];
 
 pub(crate) fn mul(a: &Mat, b: &Mat) -> Mat {
@@ -145,38 +146,6 @@ fn read_source(source: Node) -> Result<(Vec<u32>, Vec<Stream>), String> {
         streams.push(decode_stream(block, stream.u32("subStream").unwrap_or(0) as usize)?);
     }
     Ok((indices, streams))
-}
-
-/// A `RENDERDATASOURCE` read whole, for a reader that slices it itself (the cars': one source serves many parts, each
-/// instance naming its range of the vertices and indices).
-pub(crate) struct Geometry {
-    pub indices: Vec<u32>,
-    pub positions: Vec<[f32; 3]>,
-    pub normals: Vec<[f32; 3]>,
-    /// The first `ST` stream's `xy`; empty without one.
-    pub uv: Vec<[f32; 2]>,
-    /// A second UV set: the first `ST` stream's `zw` where it is half4, else the second stream's `xy`; empty without.
-    pub uv2: Vec<[f32; 2]>,
-}
-
-/// The indices and the `Vertex`, `Normal` and first `ST` streams of `source`.
-pub(crate) fn geometry(source: Node) -> Result<Geometry, String> {
-    let (indices, streams) = read_source(source)?;
-    let of = |t: &str| streams.iter().find(|s| s.render_type == t);
-    let st: Vec<&Stream> = streams.iter().filter(|s| s.render_type == "ST").collect();
-    let uv2 = match st.as_slice() {
-        [first, ..] if first.width == 4 => first.values.iter().map(|v| [v[2], v[3]]).collect(),
-        [_, second, ..] => second.values.iter().map(xy).collect(),
-        _ => Vec::new(),
-    };
-    let vec3 = |s: Option<&Stream>| s.map_or(Vec::new(), |s| s.values.iter().map(|v| [v[0], v[1], v[2]]).collect());
-    Ok(Geometry {
-        indices,
-        positions: vec3(of("Vertex")),
-        normals: vec3(of("Normal")),
-        uv: of("ST").map_or(Vec::new(), |s| s.values.iter().map(xy).collect()),
-        uv2,
-    })
 }
 
 fn xy(v: &[f32; 4]) -> [f32; 2] {
