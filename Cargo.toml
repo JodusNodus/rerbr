@@ -22,6 +22,9 @@ opt-level = 3
 [profile.test.package.rbr-engine]
 opt-level = 3
 
+[profile.test.package.rbr-ffb]
+opt-level = 3
+
 [profile.test.package.rbr-standalone]
 opt-level = 3
 

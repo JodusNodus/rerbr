@@ -2441,6 +2441,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rbr-ffb"
+version = "0.1.0"
+dependencies = [
+ "rbr-physics",
+]
+
+[[package]]
 name = "rbr-formats"
 version = "0.1.0"
 dependencies = [
@@ -2644,6 +2651,7 @@ dependencies = [
  "rbr-car-spec",
  "rbr-counters",
  "rbr-engine",
+ "rbr-ffb",
  "rbr-formats",
  "rbr-gameplay",
  "rbr-ngp-car",
