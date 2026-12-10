@@ -296,6 +296,13 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
 - The boot's `CCar::UpdateA720` builds what the lift reads (fade pairs, setups, frames), so it runs under
   `Runner::construct`: each binding frame that asks lifts the typed state and lowers it on the frame's exit
   (`lift_on_demand`, `release_scoped`).
+- After `UpdateA720`, boot constructs all seven car subsystems directly (`CarBoot`): loaded definitions and setups,
+  constructor defaults, the first neutral packet and carried damage; strut damping and the wheel pose use the
+  pre-NGP definitions, with the wheel's existing pure axes/refresh kernels. NGP's init updates the typed drive,
+  engine and tyre state and mirrors its writes to the image; `car+0xfec` is the drive state's engine speed. No
+  `CarBoot`-owned state is read by the constructors, NGP init or the finalized definition capture (`Defs::lift`): guarded
+  equivalence before/after init over four NGP slots, four damage levels, seven tyre choices and fresh/carried damage,
+  including hub/top-mount/steering damage and tread wear (`boot::tests::direct_car_state_matches_the_load_with_fresh_and_carried_damage`).
 - Views compose: `with_defs`, `with_core` (the car's clock, `CarFields: CoreFields`), `with_solids` (car, wheel,
   collision, core); an address a view does not hold (another car, a prop) is the image's.
 - Readers outside the bindings during a step (NGP's wrappers, the hinged and mounted bodies, `CCar::ToWorld`) use
@@ -662,6 +669,19 @@ Stages, each bit-exact and on the poison build; after the dispatch round (slots 
    bounds `+0x80..+0xa0`), owned, poisoned, and lowered when dirty; `CGround` has no extra fields beyond flags/grid.
    Stage 4 complete.
 5. Boot builds the world from the game files; the lift from the image goes.
+   Done (2026-12-10): `Stage`, `Core`, `CarCollision` (`CellTable` + `CellLinks`), `Entities`, and all seven
+   `CarTyped` subsystems (`CarBoot`: `CarStruts`, `CarVcu`, `CarDrive`, `CarEngine`, `CarTyres`, `CarWheels`,
+   `CarOwn`) are built directly at boot, updated through `ngp_init(&mut CarBoot)`, and installed once via
+   `Runner::set_typed` (and cloned across `snapshot`/`restore` and `set_app_state`). Runtime stepping, `assist`, and
+   `reset_strut_dampers` never lift from the image (`lift_on_demand` asserts `constructing`, used only for
+   boot-time `UpdateA720` frames). The boot records explicit entity membership and world fields from the ground,
+   wall, water, prop, car and fence constructors (`BootEntity`); state/child lists, parents, owners and exclusions
+   are built from constructor order. `CellTable` takes the grid constructor's header and flat filled slots;
+   `CellLinks` takes the known blocks and entities' fixed links, with no image graph walk. `finish_boot` refreshes
+   the known car bodies, lists and cells after `UpdateA720`/`ngp_init`; the owned entity/link words match the lift
+   before and after setup on dry snow, wet gravel and wet tarmac (`the_boot_world_has_every_owned_word_before_and_after_setup`),
+   and all seven car subsystems match with zero owned-state reads across 224 boot combinations
+   (`direct_car_state_matches_the_load_with_fresh_and_carried_damage`). Stage 5 complete.
 
 ## Scenery
 

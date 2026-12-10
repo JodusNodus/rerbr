@@ -7,6 +7,9 @@ pub const GRID_TABLE_BANK: u32 = 0x008f_7030;
 /// block (`bytes` in, the block's address out, 0 on failure). The host owns the allocator.
 pub trait AllocHost {
     fn allocate(&mut self, bytes: u32) -> u32;
+
+    /// The header just constructed by `CCellGrid::CCellGrid`. Boot keeps it as typed state.
+    fn cell_grid_built(&mut self, _grid: u32, _header: super::cell_grid::CellGrid) {}
 }
 
 /// The calls `E37GridOps::M6610` (0x4f6610) makes: `E38RaySeeds`

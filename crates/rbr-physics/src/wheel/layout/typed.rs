@@ -58,6 +58,7 @@ wheel_state! {
     /// The wheel's typed state: the suspension pose the refresh and the axes leave (`M3B900`, `M3AB90`, `M3A9E0`,
     /// `M3AB00`), the walk, the ground probe's contact words and copies, the step's strut velocity, spin and forces,
     /// and the damage-changed flag. Offsets are the wheel's.
+    #[derive(Default)]
     pub struct Wheel, size 0x1420 {
         /// The deformed top mount (`M3AB90`).
         deformed_top_mount @ 0x570: Vec4,
@@ -138,6 +139,100 @@ pub struct CarWheels {
 }
 
 impl CarWheels {
+    /// The constructor's zero-filled state with the suspension pose `UpdateMrr` builds. Call before NGP clamps
+    /// definitions. The geometry is the refresh's pure kernels, with rest travel, zero steering and wheel angle,
+    /// and the race's carried wheel damage; no changing wheel or car field is read.
+    pub fn new_at_boot(mem: &Mem, car: u32, damage_word: impl Fn(u32) -> u32) -> Self {
+        use super::fields::*;
+        use crate::wheel::{axes, refresh, strut};
+        let pointers = crate::car_body::store::CarStore::wheel_pointers(mem, car);
+        let wheels = std::array::from_fn(|k| {
+            let at = pointers[k];
+            assert_ne!(at, 0, "a boot car has four wheels");
+            let damage = |off| f32::from_bits(damage_word(crate::car_body::layout::handler::wheel(0, k as u32) + off));
+            let def_f32 = |off| mem.load_def_f32(at, off);
+            let def_vec = |off| mem.load_def_vec(at, off);
+            let mut trig = axes::X87Trig;
+            let inclined = axes::inclined_axle(
+                &mut trig,
+                &axes::Inclination {
+                    hub_damage: damage(DAMAGE_HUB),
+                    damage_angle: def_f32(DEF_INCLINATION_DAMAGE_ANGLE),
+                    axis_inclination: def_f32(DEF_AXIS_INCLINATION),
+                },
+            );
+            let vec4 = |v: crate::math::vec::Vec3| Vec4 { x: v.x, y: v.y, z: v.z, w: 0.0 };
+            let inclined_axle = vec4(inclined.axle);
+            let inclined_side = vec4(inclined.side);
+            let wobbled_axle = axes::wobbled_axle(
+                &mut trig,
+                &axes::AxleWobbleIn {
+                    hub_damage: damage(DAMAGE_HUB),
+                    axle: inclined_axle,
+                    side: inclined_side,
+                    wheel_angle: 0.0,
+                    previous_w: 0.0,
+                },
+            );
+            let deformed_top_mount = axes::deformed_top_mount(&axes::TopMountDeformIn {
+                up_damage: damage(DAMAGE_TOP_MOUNT_UP),
+                side_damage: damage(DAMAGE_TOP_MOUNT_SIDE),
+                max_up: def_f32(DEF_MAX_DEFORM_UP),
+                max_side: def_f32(DEF_MAX_DEFORM_SIDE),
+                up_axis: def_vec(DEF_TOP_MOUNT_UP_AXIS),
+                mount: def_vec(DEF_TOP_MOUNT),
+                side_axis: def_vec(DEF_TOP_MOUNT_SIDE_AXIS),
+            });
+            let strut_def = crate::spring_damper::layout::ControllerObj::definition.load(mem, at + STRUT);
+            let input = refresh::PoseIn {
+                travel: strut::rest_travel(
+                    mem.f32(strut_def + STRUT_INNER_BUMP_POS),
+                    mem.f32(strut_def + STRUT_OUTER_BUMP_POS),
+                ),
+                def: mem.load_suspension_def(at),
+                steering_damage: damage(DAMAGE_STEERING),
+                top_mount: deformed_top_mount,
+                axle: wobbled_axle,
+            };
+            let geometry = refresh::strut_geometry(&input);
+            let linkage = refresh::linkage(&input, &geometry);
+            let frame = refresh::hub_frame(&input, &geometry, &linkage, 0.0, geometry.steering_rod_length);
+            let axle = frame.rotation[0];
+            let (_, drive_axle_dir) = refresh::place_hub(
+                Vec4 { x: axle[0], y: axle[1], z: axle[2], w: 0.0 },
+                mem.hub_offset_of(mem.u32(at + TYRE_DEF)),
+                frame.hub_position,
+                input.def.drive_axle_mount_offset,
+                input.def.drive_axle_joint,
+            );
+            let wheel = Wheel {
+                deformed_top_mount,
+                strut_length_dirty: 1,
+                steering_rod_dirty: 1,
+                steering_rod_length: geometry.steering_rod_length,
+                wishbone_length: [
+                    input.def.wishbone_header[0],
+                    input.def.wishbone_header[1],
+                    input.def.wishbone_length.to_bits(),
+                ],
+                wobbled_axle,
+                inclined_axle,
+                inclined_side,
+                strut_dir: frame.strut_dir,
+                tip: frame.tip,
+                inv_arm: frame.inv_arm,
+                inv_rack: frame.inv_rack,
+                drive_axle_dir,
+                debug_rows: if mem.debug_flag() { frame.knuckle_axes } else { [Vec4::default(); 3] },
+                rod_mount: frame.rod_mount,
+                steering_rod: frame.steering_rod,
+                ..Default::default()
+            };
+            Some((at, RefCell::new(wheel)))
+        });
+        CarWheels { wheels }
+    }
+
     /// The wheels of the car at `car`, lifted from the image.
     pub fn lift(mem: &Mem, car: u32) -> Self {
         let pointers = crate::car_body::store::CarStore::wheel_pointers(mem, car);

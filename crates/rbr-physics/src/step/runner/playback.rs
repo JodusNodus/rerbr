@@ -45,13 +45,13 @@ pub(super) fn emit(runner: &Runner, regs: Regs, slot: u32, control: u32) {
     });
 }
 
-/// The car's typed state held in typed storage over a step: lifted unless it is held already ([`Runner::lift_typed`]);
-/// when it drops, marked changed and, on a stop, lowered and dropped.
+/// Guards a step on the runner's held typed state: marks it changed when dropped, and lowers on panic so
+/// post-mortem image inspection sees the latest state.
 struct HeldTyped<'a>(&'a Runner);
 
 impl<'a> HeldTyped<'a> {
-    fn lift(runner: &'a Runner) -> Self {
-        runner.lift_typed();
+    fn hold(runner: &'a Runner) -> Self {
+        debug_assert!(runner.has_typed(), "Playback::step requires Typed installed at boot");
         HeldTyped(runner)
     }
 }
@@ -100,7 +100,7 @@ impl Playback {
             self.control_at
         });
         mem.set_u32(self.slot, SENTINEL);
-        let _typed = HeldTyped::lift(&self.runner);
+        let _typed = HeldTyped::hold(&self.runner);
         step(&self.runner, self.regs, self.slot, control, substeps)
     }
 
@@ -132,7 +132,7 @@ impl Playback {
         let _run = RunGuard::new(&self.runner.run_depth);
         let _ngp = crate::ngp::layout::address::Scope::new(self.runner.ngp_base);
         crate::fpu::set_precision(Precision::Pc53);
-        let _typed = HeldTyped::lift(&self.runner);
+        let _typed = HeldTyped::hold(&self.runner);
         let mut mem = self.runner.raw.clone();
         let car = mem.u32(CAR_PTR);
         let entry = Regs { ecx: mem.u32(SIGNALS) + EMIT_OFFSET, esp: self.slot, ..self.regs };

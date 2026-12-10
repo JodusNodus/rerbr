@@ -39,6 +39,59 @@ fn quick_race(check: impl FnOnce(&Data, &StageData, boot::Race) + Send) {
 }
 
 #[test]
+fn the_boot_world_has_every_owned_word_before_and_after_setup() {
+    use rbr_physics::collision::layout::{cell_links::CellLinks, CarCollision, CellTable};
+    use rbr_physics::entities::layout::Entities;
+    use rbr_physics::mem::Mem;
+
+    fn check(mem: &Mem, car: u32, entities: &Entities, collision: &CarCollision) {
+        let lifted_cells = CellTable::lift(mem);
+        lifted_cells.finish_boot(mem);
+        assert!(collision.cells == lifted_cells, "the boot cell table differs from the constructed image");
+        let lifted_links = CellLinks::lift(mem, &lifted_cells);
+        let lifted = Entities::lift(mem, car, &lifted_links.bodies(mem));
+        assert!(entities == &lifted, "the boot entity table differs from the constructed image");
+        let owned: Vec<_> = collision.links.owned().into_iter().map(|(range, _)| range).collect();
+        let lifted_owned: Vec<_> = lifted_links.owned().into_iter().map(|(range, _)| range).collect();
+        assert!(owned == lifted_owned, "every filed link is held");
+        for (range, name) in collision.links.owned() {
+            for k in 0..3 {
+                assert_eq!(
+                    collision.links.word(mem, range.start, k),
+                    mem.u32(range.start + 4 * k),
+                    "{name} at {:#x}, word {k}",
+                    range.start,
+                );
+            }
+        }
+    }
+
+    quick_race(|data, _, race| {
+        let season = Season::load();
+        for (map, preset) in [(11, Preset::Good), (54, Preset::Bad), (41, Preset::Bad)] {
+            let weather = weather::quick_race(&season, map, preset, Draws::default()).unwrap();
+            let name = weather.stage();
+            let race = boot::Race::quick_race(
+                map,
+                5,
+                boot::default_tyre(boot::surface(map)),
+                weather,
+                race.ngp_physics.clone(),
+            );
+            let stage = stage_data(data, &name, race.car).unwrap();
+            let state = rbr_gameplay::stage::Stage::quick_race(stage.number, stage.car).load_ready().state();
+            let image = boot::build(data, &name, state.value(), &race).unwrap();
+            check(&image.mem, image.car, &image.entities, &image.collision);
+            let (playback, image) = crate::physics::boot_playback(data, &stage, &name, &race, true).unwrap();
+            playback.runner.with_held(|held| {
+                let typed = held.expect("boot installs the typed world");
+                check(playback.runner.image(), image.car, &typed.entities, &typed.car.collision);
+            });
+        }
+    });
+}
+
+#[test]
 fn a_frame_of_several_steps_sends_each_wheel_s_last_tyre_payload() {
     let payload = |wheel: u8, tag: u8| {
         let mut p = [0; PAYLOAD_BYTES];

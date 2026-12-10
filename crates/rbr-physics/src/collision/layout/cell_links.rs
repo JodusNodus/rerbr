@@ -61,6 +61,30 @@ pub struct CellLinks {
 }
 
 impl CellLinks {
+    /// The known boot blocks and each constructed entity's cell link. No cell list is walked to discover bodies.
+    pub fn new_at_boot(mem: &Mem, table: &CellTable, entities: &Entities) -> Self {
+        let blocks = table.boot_blocks();
+        let mut records = Records::default();
+        for &block in &blocks {
+            for head in (0..HEADS).map(|k| block + RECORD * k) {
+                records.insert(head, [0, 4, 8].map(|off| mem.u32(head + off)));
+            }
+        }
+        let mut listed = Vec::new();
+        let mut items = Items::default();
+        for (link, body) in entities.boot_cell_links() {
+            let record = [0, 4, 8].map(|off| mem.u32(link + off));
+            if record[2] != 0 {
+                assert!(records.contains_key(&record[2]), "boot link {link:#x} has no known cell");
+                listed.push(link);
+                records.insert(link, record);
+                items.insert(link, entities.id(body).expect("a boot cell link's entity"));
+            }
+        }
+        listed.sort_unstable();
+        CellLinks { blocks: RefCell::new(blocks), listed, records: RefCell::new(records), items: RefCell::new(items) }
+    }
+
     /// The grid's link blocks and the links in their lists, from the image; nothing held yet.
     pub fn lift(mem: &Mem, table: &CellTable) -> Self {
         let mut blocks = table.blocks(mem);

@@ -362,6 +362,20 @@ pub struct Scratch {
     pub slip_gate_speed: u32,
 }
 
+impl Scratch {
+    /// Adopts `CopyDef`'s setup flags without changing the controls.
+    pub fn with_setup(self, flags: SetupFlags) -> Self {
+        Scratch {
+            launch_enabled: flags.launch,
+            vcu_enabled: flags.launch,
+            launch_mode: flags.launch_mode(),
+            slip_gate_rpm: flags.slip_gate_rpm,
+            slip_gate_speed: flags.slip_gate_speed,
+            ..self
+        }
+    }
+}
+
 /// The unit's typed state: its scratch's and its state's changing words.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Unit {
@@ -965,6 +979,17 @@ pub struct CarVcu {
 }
 
 impl CarVcu {
+    /// The constructor's state after `CopyDef` and `UpdateMrr`'s neutral packet. Reads only the loaded setup and
+    /// object pointers, not the scratch or state's changing fields. NGP's init leaves this state unchanged.
+    pub fn new_at_boot(mem: &Mem, car: u32, setup: u32) -> Self {
+        let scratch = Scratch { pedals: Pedals { handbrake: 1.0, ..Default::default() }, ..Default::default() }
+            .with_setup(setup_flags(mem, setup));
+        CarVcu {
+            image: VcuImage::of(mem, crate::car_body::layout::scratch_at(car)),
+            unit: std::cell::Cell::new(Unit { scratch, state: State::default() }),
+        }
+    }
+
     /// The VCU of the car at `car`, lifted from the image.
     pub fn lift(mem: &Mem, car: u32) -> Self {
         Self::of(mem, crate::car_body::layout::scratch_at(car))

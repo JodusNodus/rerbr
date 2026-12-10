@@ -157,11 +157,7 @@ pub fn copy_def(mem: &mut Mem, scratch: u32, setup: u32) {
     let flags = layout::copy_def(mem, scratch, setup);
     let image = VcuImage::of(mem, scratch);
     let mut unit = image.lift(mem);
-    unit.scratch.launch_enabled = flags.launch;
-    unit.scratch.vcu_enabled = flags.launch;
-    unit.scratch.launch_mode = flags.launch_mode();
-    unit.scratch.slip_gate_rpm = flags.slip_gate_rpm;
-    unit.scratch.slip_gate_speed = flags.slip_gate_speed;
+    unit.scratch = unit.scratch.with_setup(flags);
     image.lower(&unit, mem);
 }
 
