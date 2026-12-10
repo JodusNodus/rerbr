@@ -51,6 +51,7 @@ pub struct Entry {
 }
 
 /// An opened NeFS 2.0 archive: the header is parsed, entry bytes are read from the file on demand.
+#[derive(Debug)]
 pub struct Nefs {
     file: Mutex<std::fs::File>,
     key: [u8; 32],
@@ -615,6 +616,19 @@ mod tests {
         }
         eprintln!("{}: {files} entries, {bytes} bytes read to size", smallest.display());
         assert!(files > 50 && bytes > 0);
+    }
+
+    /// The largest entry of the Greece archive reads in place, timed.
+    #[test]
+    fn greece_tracksplit_reads() {
+        let Some(path) = dr2_game("locations/greece__greece_rally_01.nefs") else { return };
+        let nefs = Nefs::open(&path).unwrap();
+        let entry = nefs.entry("tracks/locations/greece/greece_rally_01/tracksplit.pssg").unwrap();
+        let started = std::time::Instant::now();
+        let data = nefs.read_entry(entry).unwrap();
+        eprintln!("tracksplit.pssg: {} bytes in {} ms", data.len(), started.elapsed().as_millis());
+        assert_eq!(data.len() as u64, entry.size);
+        assert!(data.starts_with(b"PSSG"));
     }
 
     #[test]
