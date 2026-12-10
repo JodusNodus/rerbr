@@ -26,6 +26,8 @@
 # Needs RBR_RECORDINGS, RBR_DATA, RBR_PATCH, RBR_NGP_PHYSICS, RBR_RSF (dev.env). PY is the Python, default this checkout's .venv, else the main checkout's.
 # Usage: scripts/gate.sh [--quick] [--perf BASE_BIN]
 set -uo pipefail
+# One heavy run at a time, in its own memory-capped scope (scripts/heavy.sh).
+[ -n "${RBR_HEAVY:-}" ] || exec "$(dirname "$0")/heavy.sh" "$0" "$@"
 cd "$(dirname "$0")/.."
 source scripts/dev-env.sh
 usage='usage: scripts/gate.sh [--quick] [--perf BASE_BIN]'

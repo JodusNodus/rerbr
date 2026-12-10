@@ -17,6 +17,8 @@
 # With --direct, checks only the crates directly touched by the diff (skipping reverse dependents), for fast inner-loop
 # iteration; run without flags before merging.
 set -uo pipefail
+# One heavy run at a time, in its own memory-capped scope (scripts/heavy.sh).
+[ -n "${RBR_HEAVY:-}" ] || exec "$(dirname "$0")/heavy.sh" "$0" "$@"
 cd "$(dirname "$0")/.."
 source scripts/dev-env.sh
 direct=0
