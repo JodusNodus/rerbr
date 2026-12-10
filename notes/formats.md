@@ -254,6 +254,8 @@ tables. Files with two waves per part do not load in 1.02.
 
 FMOD Studio banks (`AudioFMOD/<audio>.bank` + `.strings.bank`): RIFF `FEV ` objects and FSB5 sound banks
 (Vorbis setup headers in `crates/rbr-sound/data/fsb-vorbis/`); layout in `fmod.rs`.
+Assetto Corsa's car banks (`sfx/<car>.bank`, FMT version 0x46 against RSF's 0x77) are read too, named from their
+`GUIDs.txt` in place of a strings bank (`fmod::guids`); `notes/sound.md` "Assetto Corsa banks".
 
 ## Saves and times
 

@@ -403,6 +403,8 @@ the line (`notes/btb.md` "Generated pacenotes"). Rallycross has none.
 
 ## Cars (`car.rs`, `car_pack.rs`), 2026-11-24
 
+The generic model writer (`Piece`, `Face`, `Style`, `Template`, `sgc_file`, `ini_file`, `shaders_file`) lives in `rbr-car-model`, shared with `rbr-ac-cars`; `car_pack.rs` keeps what is DiRT's.
+
 First car: the Escort Mk II (`cars/models/cme`), drawn by the viewer with NGP physics on a retail stage, on the live path
 (`viewer ... --car-pack <physics pack> --car-model <out>/Cars/<name>/<name>.sgc --live rbr-standalone --live ...`).
 `rbr-dirt-rally car CAR --class CLASS --template <car folder or .sgc> --out DIR [--livery N] [--name NAME]` (the livery is the car's first

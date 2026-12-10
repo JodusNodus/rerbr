@@ -29,6 +29,8 @@ same paths.
 | BTB stages (experimental) | `notes/btb.md` |
 | Assetto Corsa tracks converted to BTB stages (experimental) | `notes/assetto.md` |
 | DiRT Rally stages converted to BTB stages (experimental) | `notes/dirt-rally.md` |
+| Assetto Corsa cars converted to NGP packs (experimental, proof of concept) | `notes/ac-cars.md` |
+| AC cars on ReRBR's own physics (design plans, not built): integration and roadmap, driveline, suspension | `notes/ac-physics-integration.md`, `notes/ac-physics-driveline.md`, `notes/ac-physics-suspension.md` |
 | Renderer and visual systems | `notes/renderer.md` |
 | Sound | `notes/sound.md` |
 | Gameplay: control payload, race flow, timing, options, weather, season, saves | `notes/gameplay.md` |
@@ -55,6 +57,9 @@ same paths.
 | `crates/rbr-ac-tracks` | Assetto Corsa tracks as BTB stages (experimental): KN5 and AI readers, the import the launcher's Add calls |
 | `crates/rbr-image` | Image decoding (JPEG, PNG, BMP, every DDS layout) and DXT1/DXT5/BC7 encoding with mips, for the renderer and the converters |
 | `crates/rbr-btb-writer` | The BTB stage writing the converters share (experimental): textures, meshes, road, pacenotes, collision checks, stage preparation |
+| `crates/rbr-ac-cars` | Assetto Corsa cars as car specs (experimental, proof of concept): the data reader (`data.acd` in memory) and the AC-to-core import; the NGP fill is `rbr-ngp-car`'s |
+| `crates/rbr-car-spec` | ReRBR's own car description (experimental, proof of concept): SI units, ReRBR's frame, JSON, the derivation rules; `notes/ac-cars.md` "Car spec" |
+| `crates/rbr-car-model` | The car model writer the car converters share (experimental): pieces, styles, the template's model and ini, the shaders file |
 | `crates/rbr-dirt-rally` | DiRT Rally stages as BTB stages (experimental): readers of the player's install (PSSG, binary XML, JPAK collision), kept in this crate, and the import on the shared BTB writer |
 | `crates/rbr-math` | Shared vector, quaternion, matrix and x87-compatible math primitives used by physics, gameplay and rendering |
 | `crates/rbr-physics` | Physics ports (1.02 and NGP); `ports.csv` lists them |
@@ -65,7 +70,7 @@ same paths.
 | `crates/rbr-gameplay` | Gameplay loop: input to car control, tick, stage events, timing, race flow |
 | `crates/rbr-season` | The championship (ours): built rallies and seasons on any installed stages; the 1.02 AI engine (`ai`), service park, field, tracks, standings, save |
 | `crates/rbr-car-spec` | The car description (ours, design `notes/car-model.md`): v1 for AC cars, v2 with sources, curves, per-surface values and simulator namespaces |
-| `crates/rbr-ngp-car` | NGP packs as car specs and back, lossless (`ngp-car`): the core where a key's meaning is clear, the rest verbatim in `ngp` |
+| `crates/rbr-ngp-car` | NGP packs as car specs and back, lossless (`ngp-car`): the core where a key's meaning is clear, the rest verbatim in `ngp`; and the fill that gives a car without a namespace one from the nearest installed pack |
 | `crates/rbr-session` | Sessions (ours): course, format, timing events, lap timing and end rules over the 1.02 loop |
 | `crates/rbr-school` | Rally school: lessons, filter bank, verdict, on `rbr_gameplay::format` |
 | `crates/rbr-standalone` | The physics program (`--boot`, `--live`) |

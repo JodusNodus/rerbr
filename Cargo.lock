@@ -2370,6 +2370,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "rbr-ac-cars"
+version = "0.1.0"
+dependencies = [
+ "rbr-ac-tracks",
+ "rbr-btb",
+ "rbr-car-model",
+ "rbr-car-spec",
+ "rbr-formats",
+ "rbr-image",
+ "rbr-ngp-car",
+ "serde_json",
+]
+
+[[package]]
 name = "rbr-ac-tracks"
 version = "0.1.0"
 dependencies = [
@@ -2403,6 +2417,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rbr-car-model"
+version = "0.1.0"
+dependencies = [
+ "rbr-formats",
+]
+
+[[package]]
 name = "rbr-car-spec"
 version = "0.1.0"
 dependencies = [
@@ -2425,6 +2446,7 @@ dependencies = [
  "png",
  "rbr-btb",
  "rbr-btb-writer",
+ "rbr-car-model",
  "rbr-formats",
  "rbr-image",
  "serde_json",
@@ -2503,6 +2525,7 @@ dependencies = [
  "futures-executor",
  "lzma-rust2",
  "rars",
+ "rbr-ac-cars",
  "rbr-ac-tracks",
  "rbr-btb",
  "rbr-btb-writer",

@@ -178,9 +178,6 @@ pub struct Axle {
     pub bump_stop_rate: Option<f64>,
     /// Static camber at rest, degrees (negative: the top leans in).
     pub static_camber_deg: f64,
-    /// Static toe-out, m, as the source states it (the length by which the wheels' rear edges are closer than their
-    /// front edges, for a toe-in negative). Recorded, not used by the NGP adapter (the geometry fixes the toe).
-    pub toe_out: f64,
     /// Unsprung mass of one wheel with its hub, brake and the arms' share, kg.
     pub hub_mass: f64,
     pub tyre: Tyre,
@@ -383,7 +380,6 @@ pub(crate) mod tests {
             anti_roll_bar: Some(8000.0),
             bump_stop_rate: None,
             static_camber_deg: -2.0,
-            toe_out: 0.001,
             hub_mass: 30.0,
             tyre,
         };

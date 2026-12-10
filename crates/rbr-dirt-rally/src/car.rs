@@ -6,6 +6,7 @@
 //! `SHADERINSTANCE` (`shader`) that draws it and the joint (`jointID`) of the matrix palette it is skinned to.
 use crate::mesh::{self, Geometry};
 use crate::pssg::Pssg;
+pub(crate) use rbr_car_model::bounds;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -109,13 +110,6 @@ pub fn interior(pssg: &Pssg) -> Result<Vec<Part>, String> {
         }
     }
     Ok(out)
-}
-
-/// The smallest and largest of each coordinate of `points` (`MAX` and `MIN` for none).
-pub(crate) fn bounds<const N: usize>(points: &[[f32; N]]) -> ([f32; N], [f32; N]) {
-    points.iter().fold(([f32::MAX; N], [f32::MIN; N]), |(lo, hi), p| {
-        (std::array::from_fn(|k| lo[k].min(p[k])), std::array::from_fn(|k| hi[k].max(p[k])))
-    })
 }
 
 /// One line per instance: the part, material, joint, sizes and the box of its positions.

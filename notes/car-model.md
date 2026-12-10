@@ -137,6 +137,7 @@ Mapping (core <- NGP key(s), conversion; sites in `slots.rs`; NGP frame `[x, y, 
 | `steering.steering_wheel_lock_rad`, `rack_travel_per_turn` | `MaxSteeringLock` (also the default setups'), `SteeringRackRatio` | turns x 2π (rad, one side); as is (m per turn) |
 | `engine.torque` (rpm, N·m, 16 knots) | `Tq_NN_RPM_NGP`, `Tq_NN_NGP` x `MaxTorque_NGP` (r_) | shape x peak; back: peak = largest knot (claimed only if the shape peaks at 1) |
 | `engine.idle_rpm`, `rev_limit_rpm`, `inertia` | `IdleRPM_NGP` (r_), `RPMLimit`, `EngineInertia` | as is |
+| `engine.displacement` | `CylinderVolume_NGP` (common, `Engine`) | x4 / /4 (`Conv::Quarter`, exact in binary) |
 | `driveline.efficiency`, `gearbox_inertia` | `DriveTrainLoss_NGP` (r_), `GearBoxInertiaIn/Out` | 1 - x/100; as is |
 | `brakes.pad_friction` | `MidBrakeTempCOF_NGP` | as is (the pad's friction at working temperature, as the AC adapter used it) |
 | `brakes.wheels[w].effective_radius`, `piston_area` (layered) | `BrakeRadiusEff_W_NGP`, `BrakePistonArea_W_NGP` (common, `<surface>`) | as is |
@@ -149,7 +150,7 @@ The steering target is `slew x MaxSteeringLock x SteeringRackRatio` (`crates/rbr
 
 Core fields written back: 60 (59 slots, one per core value or per-wheel/axle value, plus the torque curve, 16 + 16 + 1 keys); derived views: 5. Left in the namespace
 as candidates: spring/damper free lengths and helper springs (the strut fit's own, not a wheel rate), `EngineMass_NGP` (the
-AC adapter found it a thermal mass, 20 kg per litre), `CylinderVolume_NGP` (a quarter of the displacement), track and
+AC adapter found it a thermal mass, 20 kg per litre), track and
 wheel hardpoints (`vec*_VF`, `Strut*`: NGP's strut fit, not the wheel centre), differentials (`Features_NGP` packs types
 and `*Diff*`/`*SpeedMap*` tables), brake thermals and the `*COF` temperature tables, tyre keys (`Carcass*`, `Tread*`,
 `HubOffset_NGP`: the tyre is NGP's own model), body parts (doors, bonnet), `r_` option ranges (`*Min/Max/Step`), shift points,
@@ -271,5 +272,43 @@ bits): 2544 trees, 1560278 atoms, bit-equal.
 loaded through the spec), `scripts/ngp-car-spec-drive-check.sh` PASS (8 packs × stages 504/568, 6000 steps, `--car-pack` against
 `--car-spec` at the same model, identical; a spec car carries `pack: None`, its name from the spec, and nothing
 reads a pack file for it). Load cost (Fiesta Rally2, stage 504, boot + 120 steps, 3 runs each): old pack path 0.419-0.433 s,
-spec path 0.418-0.435 s — indistinguishable (the import itself is ~10 ms). Not verified: a spec built by hand
-(no `ngp` namespace) still needs the namespace, as in step 2.
+spec path 0.418-0.435 s — indistinguishable (the import itself is ~10 ms). A spec built by hand (no `ngp` namespace) is filled by step 4's `fill_ngp`.
+
+## State (step 4: the fill, and the core's physical fields)
+
+Built on this branch (`tools/ac-car-poc`): `rbr_ngp_car::fill_ngp(&mut Car, &[Peer])` fills a car with no `ngp`
+namespace from the installed pack nearest it (`fill::load_peers(dirs)`, never written to; selection on the core:
+layout, gear slots, nearest in log mass/log power, the old `synth::nearest_to` rule). The peer's pack text is
+taken, the core's values and the encodings the slot table does not own are written into it (gear rows, slots and
+shift tables; the options' `Tq` rows; the centre diff's 11-knot map scaled under the core's lock; a type 7
+`TorqueSplit_NGP` and `Features_NGP` nibble when the core states a rear split; a downforce key when the reference
+lacks one; `CarId`; the disc, tyre and spring-free-length keys; the strut fit's keys, fitted from the core's
+hardpoints by `rbr_ngp_car::geometry`; the centre of gravity's forward component, the reference's height kept),
+the result is imported through the slot table, and the source core is overlaid where the import could not claim a
+value. A car that already has an `ngp` namespace is refused. `ngp-car fill CAR.json OUT.json [--corpus DIR...]`
+exposes it. The suspension fit moved here from the AC converter; `--donor` is a fill whose peers are prefiltered
+to the donor pack. The AC converter now only imports: AC data -> core (+ provenance), in `rbr-ac-cars::spec`.
+
+Core additions (physical, all optional; `Car::from_v1` fills them from a v1 file): per-axle hardpoints, kind, kind
+name and track (`parts::AxleGeometry`, left wheel); per-axle tyre width, radius and rim (`tyres`); disc outer
+radius and mass per axle and the brake torque total, front share and handbrake torque (`brakes`); the steering
+ratio; static camber per axle (`axles[a].static_camber_deg`); engine displacement and mass; and
+`driveline.rear_torque_split`, settable by a source (on import it stays a derived view, from `TorqueSplit_NGP`
+for drivetrain type 7). Of these, only displacement is read from NGP packs, through its slot above. The rest are
+**not yet read from NGP packs**: hardpoints and kind (a pack gives the fitted strut per wheel in `suspension`, not
+the source linkage), tyre width/rim/radius per axle (packs hold per-wheel `Carcass*`/`Tread*` keys with no single
+tyre size; `tyre_radius` stays the front's effective radius), disc outer radius and mass (`BrakeRadiusEff` is
+slot-owned; the outer radius and `BrakeMass` are written by a fill from the core), engine mass (`EngineMass_NGP`
+is a thermal mass at 20 kg per litre in most packs, not an exact ratio to claim), brake total/front-share/
+handbrake torque (packs hold pressures, piston areas, effective radii and pad friction; the total is computed,
+see `Brakes::max_torque`), steering ratio (`SteeringRackRatio` is slot-owned as travel per turn; the ratio a
+source states is wheel-angle over road-wheel-angle), static camber (`WheelAxisInclination` is slot-owned as the
+setup's inclination). There is no drag-area field: the core holds `Cd` and `A`; a fill that finds `A` unset and
+`Cd` set from an AC car with no measured outline divides the drag area by the reference pack's area (marked
+Derived). Toe (v1's `toe_out`) is dropped: the toe comes from the geometry.
+
+Proof (this branch): the five AC test cars' filled specs drive bit-identical to the pre-move nearest-peer specs
+(stage 504 flat-out, 12000 steps, traces compared); across the 431-car AC survey every namespace differs from the
+pre-fill spec by the `CylinderVolume_NGP` hole alone and every pre-existing core value is unchanged (the new
+fields are populated). The single nearest peer replaces the median of seven everywhere (launcher `add` included;
+`notes/ac-cars.md` has the five cars' pace both ways).
