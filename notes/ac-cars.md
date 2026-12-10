@@ -338,9 +338,13 @@ s, 15.0 s (-4 %). Survey 2026-12-09 after all of the above: 431 convert, the sam
 ## Car spec (`crates/rbr-car-spec`, `spec.rs`, `ngp_adapter.rs`; `rbr-ac-cars spec CAR --out FILE.json`, `pack SPEC.json --out DIR`)
 
 The project is moving off NGP, so a car is described once, by what it physically **is**, and a separate adapter makes the pack the
-physics runs today: AC car -> `CarSpec` (`spec::to_spec`, `from_car_dir`) -> NGP pack (`ngp_adapter::adapt`); `convert CAR` does both,
-`spec` and `pack` each one half. The spec is readable JSON (`version` 1, serde, floats round-trip exactly: `float_roundtrip`), SI units
-(angles in degrees where a field says so), no NGP names or limits: nothing about slots, tooth counts, `Features`, option ranges.
+physics runs today: AC car -> `CarSpec` (`spec::to_spec`, `from_car_dir`) -> NGP pack (`ngp_adapter::adapt`); `convert CAR` does both.
+`spec CAR --out FILE.json` writes the version 2 car (`spec::car_from_spec`, below; the file the physics runs with
+`--car-spec FILE --car-model PATH`), and `pack SPEC.json --out DIR` exports a version 2 car back to its pack
+(`rbr_ngp_car::export`). No version 1 file is written any more: the v1 `CarSpec` above stays the adapter's internal input
+(main's v2 reads old v1 files by upgrade, `Car::from_v1`). The spec is readable JSON (serde, floats round-trip exactly:
+`float_roundtrip`), SI units (angles in degrees where a field says so), no NGP names or limits in the core: nothing about
+slots, tooth counts, `Features`, option ranges (those are the `ngp` namespace's, verbatim).
 
 - Frame (ours, in `rbr-car-spec`'s doc): right-handed, `x` forward, `y` left, `z` up, origin on the ground on the centre plane under the rear
   axle's centre line (front axle at `x = wheelbase`); an axle's hardpoints are the left wheel's, the right is the mirror. AC point `p`
@@ -376,6 +380,32 @@ physics runs today: AC car -> `CarSpec` (`spec::to_spec`, `from_car_dir`) -> NGP
   slots, option ranges widened to hold a spec value). No `median` left in this path. R2 (NGP R2 left out): 2534 keys, 204 spec, 282 derived, 2048 ngp-constant (76 computed); Yaris 2666: 228, 426, 2012 (112). ngp-constant by family, R2 | Yaris: setup vehicle control unit (diff maps, thresholds)
   528 | 522; option ranges of the dampers and springs 288 | 288; of the wheel geometry 276 | 282; of drive, diff, gears, engine, car 273 | 306; wheel geometry and flags of a kept axle (hinge, signs, top mounts) 216 | 144; hinged and mounted body parts 124 | 124; spring/damper rubber, droop, helper 96 | 96;
   tyre (grip, thermal, hub offset) 60 | 60; other kept setup values 51 | 39; drive (brake pads, clutch, diffs) 42 | 46; tyre option ranges 36 | 36; engine (thermal, intake, friction) 35 | 35; control unit 16 | 16; other 7 | 18. The listing by file and block is `--provenance`'s second table.
+- Version 2 file (`spec::car_from_spec`): the adapted pack imported through `rbr_ngp_car` — the one pack<->core mapping
+  (`slots`) — so the `ngp` namespace is the adapted files verbatim with a hole where the core owns a value, and the core is the
+  adapter's values claimed back. Provenance is in the file: `Source::Ac` for a value AC states, `Source::Derived(rule)` for one
+  computed from AC's (box inertia, the torque curve on 16 knots scaled by the reference's `MaxTorque` ratio, brake pressures
+  solved at the reference's pad/area/radius, a fitted axle's strut geometry, a kept axle's camber-solved inclination, the
+  centre diff's lock with its preload as a share of peak torque, `CdA/A`, the outline's frontal area, the wing downforce),
+  and the file's `source: guess` for everything the reference supplied — which is how the namespace's NGP-only values are
+  marked: v2 has no per-file provenance inside a namespace, so the guess is the file's. Left at guess on purpose: pad friction
+  and piston areas, the diffs' preload floors (`*DiffMaxTorque` the adapter does not write), driveline efficiency and gearbox
+  inertias, shift times, setup ranges, a kept axle's geometry. AC tyre-model values are not read at all (user decision): only
+  the tyre's size (width, radius, rim) comes from AC; grip, thermal and slip behaviour stay the reference's (guess), for the
+  NGP tyre or the brush. Not verified: a v2 field for tyre width/rim, disc mass, engine displacement/mass or DWB hardpoints
+  (v2 has none; they reach the car only as the derived radius, the namespace's thermal keys and the fitted strut, as in `from_v1`).
+  The v2 `steering.road_wheel_lock_rad` holds what the slot holds — `MaxSteeringLock`, the lock in turns (main's naming).
+  Survey (`examples/survey --spec`, init trees built on all three surfaces): 431 of 434, the same three refusals as packs.
+  Drives (`--car-spec` against `--car-pack`, same model, 12000 steps, traces compared): all ten pack/spec pairs below are
+  bit-identical under `--physics ngp`; under `--physics experimental` (brush tyre, engine model, the profile's aero) every
+  car also runs (0-70 / 0-100 / peak):
+
+  | Car (reference) | 504 ngp | 504 experimental | 568 ngp | 568 experimental |
+  | --- | --- | --- | --- | --- |
+  | Celica ST185 gravel (Clio Rally3) | 9.68 / 11.37 s, 44.0 | 9.73 / 11.33 s, 44.2 | 9.23 / 10.85 s, 46.7 | 9.21 / 10.70 s, 47.2 |
+  | M3 E30 Gr.A (NGP E30) | 11.37 / 13.40 s, 39.5 | 11.99 / 13.88 s, 39.3 | 10.77 / 12.62 s, 41.4 | 10.92 / 13.19 s, 39.6 |
+  | GR Yaris Rally1 (Focus WRC 2006) | 10.94 / 12.59 s, 40.5 | 10.54 / 12.17 s, 41.7 | 10.59 / 12.13 s, 42.2 | 10.20 / 11.71 s, 43.5 |
+  | Delta S4 gravel (Audi Quattro A2) | 9.36 / 10.83 s, 45.6 | 9.39 / 10.87 s, 45.8 | 9.18 / 10.57 s, 47.2 | 9.31 / 10.69 s, 47.4 |
+  | Escort Mk2 (NGP E30) | 11.24 / 14.08 s, 37.7 | 11.84 / 13.69 s, 37.5 | 10.54 / 11.84 s, 46.1 | 10.88 / 12.36 s, 45.8 |
 - Results (headless drive 504 flat out, release build, 2026-12-09; the NGP R2 itself 12.56 s, 15.70 s, 40.4 m/s):
 
   | Car | 0-70 km/h | 0-100 km/h | Peak |
@@ -404,6 +434,10 @@ physics runs today: AC car -> `CarSpec` (`spec::to_spec`, `from_car_dir`) -> NGP
 - Slow launches seen in the survey drives, not gear-related: `ks_abarth_595ss` (turbo, RWD: the engine collapses from the limiter to
   1600 rpm once first is selected and the car stays under 8 m/s), `ysg_golf_r` on stage 504 (30.6 s to 70 km/h; 11.2 s on 568).
 - Visuals: built ("Car models"). Open there: lamps lit, damage, needles and displays, wipers, mud; sound (the added car uses its template's bank).
+- Experimental aero on a converted car: the profile's x0.5 downforce (fitted on NGP's WRC files) also halves an AC car's
+  downforce, whose wings are AC's own. Not a converter change: the fix is the experimental aero reading the spec's wings
+  (`notes/ac-physics-integration.md` phase 3, milestone 3); until then a spec car under `--physics experimental` carries
+  half its AC downforce. The converter writes the AC force whole.
 
 ## Car models (`model.rs`, `rbr-ac-cars model CAR --template NGP.sgc --out DIR [--skin NAME] [--name NAME]`)
 
@@ -528,7 +562,11 @@ One command makes an AC car a car of its own in the launcher's added cars (`<pla
   and the added cars'. A car whose pack exists is refused as "already added" (the track rule; `add` itself replaces).
   Failures show in Last import as "can't be converted: <why>". Cars lists it as "Added by you · Assetto Corsa import"
   (pack folder suffix ` (Assetto Corsa)`); Get more cars links AC Rally Central's cars page (a link, no download). Removal
-  drops the pack and the section; `Cars/AC_<folder>/` stays. Checked with `AC_ROOT=… RBR_RSF=… cargo test -p rbr-launcher
+  drops the pack and the section; `Cars/AC_<folder>/` stays. To switch Import to spec cars (self-contained
+  `vehicles/<id>/` folders: `car.json` + model + bank, no `cars.ini` section) it needs: `spec::car_from_spec` in place of
+  `convert::convert_synth` (the peers still pick the reference pack; the refusal message is the same `nearest` one), the
+  spec written as `car.json` beside the model and bank `add` already makes, and the pack folder + section + suffix naming
+  dropped. Group/year stay empty (undecided). Checked with `AC_ROOT=… RBR_RSF=… cargo test -p rbr-launcher
   a_real_car -- --nocapture` (R2 zipped, added in about 60 s, cancel clean, re-add refused).
 - Sound: the car's `sfx/<folder>.bank` (any case) is copied to `AudioFMOD/AC_<folder>.bank` with its `GUIDs.txt` as
   `AC_<folder>.strings.bank` beside it, and the section's `bank = AC_<folder>` replaces the template's. Only when
