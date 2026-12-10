@@ -486,13 +486,14 @@ differs only by the `CylinderVolume_NGP` hole, and every pre-existing core value
   the coupling), turbo keys. Option ranges of
   the dampers and springs (`r_*.lsp` `SpringDamperOptions*`) are the reference pack's: AC's rates can lie outside them.
 - Gear counts: 2 to 8 gears (above). Not driven with the stock autopilot beyond row 7.
-- Slow launches seen in the survey drives, not gear-related: `ks_abarth_595ss` (turbo, RWD: the engine collapses from the limiter to
-  1600 rpm once first is selected and the car stays under 8 m/s), `ysg_golf_r` on stage 504 (30.6 s to 70 km/h; 11.2 s on 568).
-- Visuals: built ("Car models"). Open there: lamps lit, damage, needles and displays, wipers, mud; sound (the added car uses its template's bank).
+- Slow launches seen in the survey drives, not gear-related: `ks_abarth_595ss` (RWD, the vintage 32 bhp car, no turbo: the engine collapses from the limiter to ~2700 rpm once first is selected and the car stays under 8 m/s for ~2 s; its `power.lut` peaks at 38 N·m, so the launch is mostly the car's own — 0-70 km/h in 22.3 s on 504 (2026-12-10, spec path), as in the survey), `ysg_golf_r` on stage 504 (was 30.6 s to 70 km/h; on the spec path 9.3 s (2026-12-10), but `add` refuses its protected model outright, so it cannot be imported whole).
+- Visuals: built ("Car models"). Open there: lamps lit, damage, needles and displays, wipers, mud; sound (the added car uses its own bank, falling back to its template's).
 - Experimental aero on a converted car: the profile's x0.5 downforce (fitted on NGP's WRC files) also halves an AC car's
   downforce, whose wings are AC's own. Not a converter change: the fix is the experimental aero reading the spec's wings
   (`notes/ac-physics-integration.md` phase 3, milestone 3); until then a spec car under `--physics experimental` carries
-  half its AC downforce. The converter writes the AC force whole.
+  half its AC downforce. The converter writes the AC force whole. Measured on the spec path (2026-12-10): halving changes
+  neither top speed (limiter-bound: GR Yaris 55.2 m/s either way on 568, `--aero wings` against the default) nor a
+  150 km/h stop (151 m either way); the force itself halves (Yaris 648 N to 324 N at 150 km/h).
 
 ## Car models (`model.rs`, `rbr-ac-cars model CAR --template NGP.sgc --out DIR [--skin NAME] [--name NAME]`)
 
