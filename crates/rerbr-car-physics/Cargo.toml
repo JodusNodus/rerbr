@@ -1,0 +1,21 @@
+[package]
+name = "rerbr-car-physics"
+version = "0.1.0"
+edition = "2021"
+description = "Our physical car (experimental): built from the car spec's core only, driving on the world through the car contract"
+license = "GPL-3.0-or-later"
+
+[dependencies]
+rerbr-car-contract = { path = "../rerbr-car-contract" }
+rbr-car-spec = { path = "../rbr-car-spec" }
+rerbr-tyre-model = { path = "../rerbr-tyre-model" }
+glam = "0.33"
+
+[dev-dependencies]
+# Tests import the RSF packs' specs through the NGP module; the physics itself never depends on it.
+rbr-ngp-car = { path = "../rbr-ngp-car" }
+rbr-formats = { path = "../rbr-formats" }
+
+[lib]
+name = "rerbr_car_physics"
+path = "src/lib.rs"

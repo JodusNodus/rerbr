@@ -71,10 +71,11 @@ for line in open(sys.argv[1]):
 }
 
 # Crates kept off rbr-physics by construction (notes/physical-car.md, "Crates and dependency rules"): a crate
-# listed here must not reach rbr-physics through its normal dependencies. Add rerbr-car-physics here when it lands.
+# listed here must not reach rbr-physics through its normal dependencies. The physical car also never reads a
+# spec's simulator namespaces (no_namespaces below).
 no_rbr_physics() {
     local crate tree
-    for crate in rerbr-car-contract rerbr-tyre-model; do
+    for crate in rerbr-car-contract rerbr-tyre-model rerbr-car-physics; do
         tree=$(cargo tree -p "$crate" -e normal --prefix none) || { echo "$crate: cargo tree failed"; return 1; }
         if grep -q '^rbr-physics ' <<<"$tree"; then
             echo "$crate depends on rbr-physics (normal deps):"
@@ -82,6 +83,19 @@ no_rbr_physics() {
             return 1
         fi
     done
+}
+
+# The physical car reads the spec's core only (notes/physical-car.md, "Rules, by construction"): the one
+# allowed mention of the namespaces field is `build` dropping it at the entry in the crate's lib.rs.
+no_namespaces() {
+    local hits stray
+    hits=$(grep -rn 'namespaces' crates/rerbr-car-physics/src || true)
+    stray=$(grep -v 'src/lib.rs:.*namespaces: Default::default()' <<<"$hits" || true)
+    if [ -n "$stray" ]; then
+        echo "rerbr-car-physics mentions namespaces outside build's drop at the entry:"
+        echo "$stray"
+        return 1
+    fi
 }
 
 if [ -z "${RUST_CHECK_BASE:-}" ]; then
@@ -128,6 +142,7 @@ if [ ${#crates[@]} -gt 0 ]; then
     check test tests "${crates[@]}"
 fi
 check no-rbr-physics no_rbr_physics
+check no-namespaces no_namespaces
 input_sessions() {
     cargo build -j "$jobs" --profile gate -q -p rbr-input --bin input_check || return 1
     find "$RBR_RECORDINGS"/rsf -mindepth 1 -maxdepth 1 -type d -print0 |

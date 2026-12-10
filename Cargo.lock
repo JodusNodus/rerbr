@@ -2813,6 +2813,18 @@ name = "rerbr-car-contract"
 version = "0.1.0"
 
 [[package]]
+name = "rerbr-car-physics"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "rbr-car-spec",
+ "rbr-formats",
+ "rbr-ngp-car",
+ "rerbr-car-contract",
+ "rerbr-tyre-model",
+]
+
+[[package]]
 name = "rerbr-tyre-model"
 version = "0.1.0"
 dependencies = [

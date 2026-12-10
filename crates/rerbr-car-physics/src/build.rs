@@ -1,0 +1,103 @@
+//! Building the car from a spec's core (the entry in [`crate`] has already dropped the spec's simulator
+//! simulator-specific data). Everything here reads the core only; a value the core lacks takes its documented default in
+//! [`crate::defaults`], never a per-car figure. Layered values are taken on tarmac (slice 1's plane).
+
+use crate::aero::Aero;
+use crate::car::Car;
+use crate::defaults;
+use crate::driveline::Driveline;
+use crate::suspension::Corner;
+use crate::tyre::{self, Tyre};
+use glam::Vec3;
+use rbr_car_spec::car::Car as SpecCar;
+
+fn layered(v: &rbr_car_spec::car::Layered, default: f32) -> f32 {
+    v.on("tarmac").map(|x| x as f32).unwrap_or(default)
+}
+
+pub fn build_core(spec: &SpecCar) -> Result<Car, String> {
+    let mass = spec.mass.filter(|m| *m > 0.0).ok_or("mass: the core gives none")? as f32;
+    let inertia = spec.inertia.ok_or("inertia: the core gives none")?;
+    let cg = spec.cg.ok_or("cg: the core gives none")?;
+    let radius_any = spec.tyre_radius.filter(|r| *r > 0.0);
+    let driveline = Driveline::build(spec)?;
+
+    let mut corners = Vec::with_capacity(4);
+    for i in 0..4 {
+        let pose = spec.suspension[i]
+            .at_init
+            .as_ref()
+            .ok_or_else(|| format!("suspension[{i}].at_init: the core gives no rest pose"))?;
+        let front = i < 2;
+        let radius =
+            spec.tyres[i / 2].radius.or(radius_any).filter(|r| *r > 0.0).ok_or("tyre_radius: the core gives none")?
+                as f32;
+        let corner = &spec.corners[i];
+        let spring_rate = layered(&corner.spring_rate, defaults::SPRING_RATE);
+        let unsprung = corner.unsprung_mass.map(|m| m as f32).unwrap_or(defaults::UNSPRUNG_MASS);
+        let brake_max_torque = spec.brakes.max_torque(i, "tarmac").map(|t| t as f32).or_else(|| {
+            // A source that states only the total: split it by the front share.
+            let total = spec.brakes.total_torque?;
+            let front_share = spec.brakes.front_share.unwrap_or(0.65);
+            let axle = if front { total * front_share } else { total * (1.0 - front_share) };
+            Some((axle / 2.0) as f32)
+        });
+        let brake_max_torque = brake_max_torque.ok_or("brakes: no per-wheel torque in the core")?;
+        corners.push(Corner {
+            mount_iso: Vec3::new(pose.hub[0] as f32, pose.hub[1] as f32, pose.hub[2] as f32),
+            spin_axis_iso: Vec3::new(pose.spin_axis[0] as f32, pose.spin_axis[1] as f32, pose.spin_axis[2] as f32),
+            camber: pose.camber as f32,
+            toe: pose.toe as f32,
+            side: if i % 2 == 0 { 1.0 } else { -1.0 },
+            front,
+            spring_rate,
+            bump_damping: layered(&corner.bump_damping, defaults::BUMP_DAMPING),
+            rebound_damping: layered(&corner.rebound_damping, defaults::REBOUND_DAMPING),
+            fast_bump_damping: layered(&corner.fast_bump_damping, 0.0),
+            fast_bump_threshold: layered(&corner.fast_bump_threshold, f32::INFINITY),
+            bump_stop_rate: layered(&spec.axles[i / 2].bump_stop_rate, defaults::BUMP_STOP_RATE),
+            unsprung_mass: unsprung,
+            radius,
+            brake_max_torque,
+            wheel_inertia: (unsprung * radius * radius * defaults::WHEEL_INERTIA_SHARE).max(0.05),
+        });
+    }
+    let corners: [Corner; 4] = corners.try_into().expect("four corners built");
+
+    // Some packs state a signed rack ratio (the rack's own direction in the car frame); the travel's
+    // magnitude is what the road wheels take.
+    let rack_full = spec
+        .steering
+        .rack_travel_at_full_lock()
+        .filter(|r| *r != 0.0)
+        .ok_or("steering: the core gives no rack travel at full lock")? as f32;
+    let rack_full = rack_full.abs();
+    let rack_per_turn = spec.steering.rack_travel_per_turn.map(|v| v.abs() as f32).unwrap_or(0.0);
+
+    // The handbrake's rear-axle torque: the core's where it states one, else (guess) the rear service
+    // brakes' total at full pedal.
+    let handbrake_rear = spec
+        .brakes
+        .handbrake_torque
+        .map(|t| t as f32)
+        .unwrap_or(corners[2].brake_max_torque + corners[3].brake_max_torque);
+
+    Ok(Car::from_parts(
+        spec.name.clone(),
+        mass,
+        [inertia[0] as f32, inertia[1] as f32, inertia[2] as f32],
+        Vec3::new(cg[0] as f32, cg[1] as f32, cg[2] as f32),
+        corners,
+        driveline,
+        Aero::build(spec),
+        tyre::calibration(),
+        rack_full,
+        rack_per_turn,
+        handbrake_rear,
+    ))
+}
+
+/// Placeholder for the tyres array (built in `Car::from_parts` initial state).
+pub fn fresh_tyres() -> [Tyre; 4] {
+    [Tyre::default(); 4]
+}

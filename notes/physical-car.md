@@ -1,4 +1,4 @@
-# Physical car (ours, design; agreed with the user 2026-12-10; slice 0 built, slice 1 not started)
+# Physical car (ours, design; agreed with the user 2026-12-10; slices 0-1 built)
 
 Our own car physics, built from the car spec's physical core alone ([car-model.md](car-model.md), "Modules": "our
 physics, the core only, never reads a namespace"). NGP's faithful car (the port) stays as the reference.
@@ -77,11 +77,11 @@ The contract (`rerbr-car-contract`, plain values, SI, ISO 8855 world frame as `C
 pub trait CarPhysics {
     fn step(&mut self, dt: f32, control: &CarControl, world: &mut dyn WorldQuery);
     fn place(&mut self, pose: CarPose);              // start, restart, call for help: at rest on the ground
-    fn pose(&self) -> CarPose;                       // rbr_recording::pose::CarPose, plus angular velocity
+    fn pose(&self) -> CarPose;                       // rbr_recording::pose::CarPose (angular velocity is in body())
     fn wheels(&self) -> [WheelRead; 4];              // WheelPose + spin, rim speed, load, slips, surface, on_ground
     fn drive(&self) -> DriveRead;                    // gear, engine speed, clutch, rev limit, throttle, Gearbox
     fn steering(&self) -> SteerRead;                 // rack, steering torque about the column (FFB's input)
-    fn body(&self) -> BodyRead;                      // mass, inertia, cg, collision shape: what the world's contacts need
+    fn body(&self) -> BodyRead;                      // mass, inertia, cg, angular velocity, collision shape: what the world's contacts need
     fn apply_impulse(&mut self, at: [f32; 3], impulse: [f32; 3]); // the world's contact response
 }
 pub trait WorldQuery {
@@ -196,6 +196,28 @@ Growth by fidelity: a minimal complete car first, then measure, then raise the s
 5. Fidelity rounds: the strut linkage (the pose functions as kinematics tables from the core's geometry), diffs by kind,
    clutch, the VCU's player-facing part, then whatever the report ranks furthest off.
 6. Contract items 5-6, `--live`, the launcher switch; AC cars from their core.
+
+## Slice 1 state (built on `physics/car-slice1`)
+
+`rerbr-car-physics` drives on a flat plane through the contract: rigid body (core mass/inertia/cg), four
+vertical spring-damper corners at the `at_init` hubs (core rates/damping as given), rack steering about the
+init toe, the brush at one default parameter set and the surface's friction, a torque-curve engine, a
+slipping clutch, gearbox/final drive, every diff open (slice 1, whatever its kind), brakes from
+`Brakes::max_torque`, drag and axle downforce. Semi-implicit Euler at 0.007 s. Values the core lacks are
+documented defaults in `crates/rerbr-car-physics/src/defaults.rs` (spring free length/travel limits and
+bump-stop engagement, steering-arm length, clutch capacity and slip, closed-throttle braking, shift times
+where absent, wheel inertia, rolling resistance, the brush set, plane friction); slice 2 turns the worst
+into core fields. Tests: bit-identical with/without namespaces after 1000 steps and a 3 s settle (loads
+sum to weight within 1%, no NaN) on all 42 RSF packs, plus synthetic-car accel/brake/steer; `rust-check.sh`
+and `gate.sh` PASS.
+
+Measured against NGP on the flat pad (`--stage pad-tarmac`, flat-out; brakes declutched at full pedal,
+wheels locked; `car_pace.py` definitions, launch-aligned; CG height from the trace's car position):
+0-100 ours is slower by a median 23% (worst Toyota Celica ST185 +49%, best ~+2%), 100-0 longer by a median
+16% (worst Audi quattro A2 +41%), CG height higher by a median 18 mm (-8..+54 mm). The acceleration gap is
+the launch and the open diffs (NGP's locked centre diff and slip-controlled launch are not in slice 1) and
+the shift/clutch losses; braking is the locked-wheel friction level. Full per-car table from the slice-1
+run is in the worker report (ours: `examples/pace`, NGP: pad traces as above).
 
 ## Decisions (user, 2026-12-10)
 

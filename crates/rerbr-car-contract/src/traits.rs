@@ -1,0 +1,128 @@
+//! The world–car contract (ours, `notes/physical-car.md` "The world–car contract", slice 1): a car the world
+//! steps and reads, and the world queries the car makes. Plain values, SI, the ISO 8855 world frame as
+//! [`CarPose`] is (z up; a pose's position is its body-frame origin, its velocity that point's).
+//!
+//! Only what slice 1 fills or reads is here. The world's contact response (`apply_impulse`) and the collision
+//! shape in [`BodyRead`] are contract item 5 and arrive later; a field no car fills yet is left out, not stubbed.
+
+use crate::control::CarControl;
+use crate::pose::{CarPose, WheelPose};
+
+/// One wheel as the world and presentation read it: its pose plus what the step computed for it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WheelRead {
+    /// The wheel's pose this step (anchor in the car's frame, axle outward).
+    pub pose: WheelPose,
+    /// Wheel spin, rad/s: positive rolling forward (the angular-velocity vector along the wheel's leftward
+    /// rolling axis).
+    pub spin: f32,
+    /// Rim speed, m/s: `spin` times the tyre radius, signed as `spin`.
+    pub rim_speed: f32,
+    /// Normal load at the contact, N; 0 airborne.
+    pub load: f32,
+    /// Theoretical longitudinal slip (the tyre model's `sx`: positive driving).
+    pub longitudinal_slip: f32,
+    /// Theoretical lateral slip (the tyre model's `sy`: positive sliding left).
+    pub lateral_slip: f32,
+    /// The surface material tag under the wheel, where the world named one.
+    pub surface: Option<u32>,
+    /// Whether the wheel is on the ground.
+    pub on_ground: bool,
+}
+
+/// The driveline as presentation and tests read it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DriveRead {
+    /// Selected gear: negative reverse, 0 neutral, positive the forward gear number.
+    pub gear: i32,
+    /// Engine (crank) speed, rad/s.
+    pub engine_speed: f32,
+    /// Clutch engagement, 0 (fully disengaged, pedal pressed) to 1 (fully engaged).
+    pub clutch: f32,
+    /// The rev limit, rad/s.
+    pub rev_limit: f32,
+    /// Effective throttle, 0..1, after the limiter and any shift cut.
+    pub throttle: f32,
+}
+
+/// The steering as force feedback and tests read it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SteerRead {
+    /// Rack displacement from centre, m: positive steers right (the control's positive steering).
+    pub rack: f32,
+    /// Steering torque about the column, N·m: positive acts to steer right (the aligning moments at the
+    /// wheels, referred through the steering ratio).
+    pub steering_torque: f32,
+}
+
+/// The rigid body as the world reads it (its collision shape arrives with contract item 5).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BodyRead {
+    /// Total mass, kg.
+    pub mass: f32,
+    /// Moments of inertia about the centre of gravity, kg m²: `[roll (about the forward axis), pitch (about
+    /// the left axis), yaw (about the up axis)]`, the diagonal in those physical axes.
+    pub inertia: [f32; 3],
+    /// Centre of gravity, m, in the pose's body frame relative the body origin.
+    pub cg: [f32; 3],
+    /// Angular velocity, rad/s, components in the pose's body frame (`[about body x, body y, body z]`).
+    pub angular_velocity: [f32; 3],
+}
+
+/// One ground hit the car steers its wheels by.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GroundHit {
+    /// Hit point, m, world.
+    pub point: [f32; 3],
+    /// Surface normal at the hit, a unit vector, world.
+    pub normal: [f32; 3],
+    /// The material tags at the hit (two where the world blends, one repeated where it does not).
+    pub surface_tags: [u32; 2],
+    /// Blend between the tags, 0..1 (0 the first tag whole).
+    pub surface_blend: f32,
+    /// Wetness at the hit, 0 dry to 1 wet.
+    pub wetness: f32,
+    /// Soil depth at the hit, m (0 on a hard surface).
+    pub soil_depth: f32,
+}
+
+/// A surface material as the world gives it: the class and the friction levels a tyre takes there. The second
+/// tag of a blend is the world's to resolve; the tyre blends the reads of both tags.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SurfaceRead {
+    /// The material's class.
+    pub class: u32,
+    /// Static friction level.
+    pub friction_static: f32,
+    /// Kinetic (sliding) friction level.
+    pub friction_kinetic: f32,
+    /// Wetness, 0 dry to 1 wet.
+    pub wetness: f32,
+}
+
+/// A car the world steps. `step` is one physics step at the game's step (`dt` 0.007 s retail); a car may
+/// substep internally, but the world sees one state per call.
+pub trait CarPhysics {
+    /// Advance one step under `control`, querying `world` for the ground and surfaces.
+    fn step(&mut self, dt: f32, control: &CarControl, world: &mut dyn WorldQuery);
+    /// Put the car at `pose`, at rest on the ground (start, restart, call for help).
+    fn place(&mut self, pose: CarPose);
+    /// The car's pose and the velocity of its body origin.
+    fn pose(&self) -> CarPose;
+    /// The four wheels, `[left front, right front, left rear, right rear]`.
+    fn wheels(&self) -> [WheelRead; 4];
+    /// The driveline's state.
+    fn drive(&self) -> DriveRead;
+    /// The steering's state.
+    fn steering(&self) -> SteerRead;
+    /// The rigid body (mass, inertia, centre of gravity, angular velocity).
+    fn body(&self) -> BodyRead;
+}
+
+/// What the world can be asked by a car: the ground under a ray, and a material's read.
+pub trait WorldQuery {
+    /// Cast a ray from `from` along the unit `dir` up to `len` m; the hit, if the ground is within it.
+    fn ground(&self, from: [f32; 3], dir: [f32; 3], len: f32) -> Option<GroundHit>;
+    /// The material `tag`'s read.
+    fn surface(&self, tag: u32) -> SurfaceRead;
+}

@@ -1,0 +1,436 @@
+//! The physical car: a rigid body (the core's mass, inertia and centre of gravity) on four corners, stepped
+//! semi-implicitly at the game's fixed step — forces and torques at the current state, velocities, then
+//! positions (semi-implicit Euler: stable for the stiff corners at 7 ms and simple to reason about; the
+//! tyre's own dynamics are exact-exponential inside the brush). Frames: inside, the car body is the spec's
+//! ISO frame (x forward, y left, z up) and the world is the contract's world (z up); at the contract's
+//! boundary the body components map to the pose's frame (x left, y back, z up) by [`crate::support::iso_to_body`]
+//! per vector. Gravity is world -z.
+
+use crate::aero::Aero;
+use crate::defaults;
+use crate::driveline::{DriveState, Driveline};
+use crate::suspension::{self, Corner, Probe};
+use crate::tyre::{self, Tyre};
+use glam::{Mat3, Quat, Vec3};
+use rbr_car_spec::Layout;
+use rerbr_car_contract::{
+    BodyRead, CarControl, CarPhysics, CarPose, DriveRead, SteerRead, WheelPose, WheelRead, WorldQuery,
+};
+
+/// A wheel's per-step cached read.
+#[derive(Clone, Copy, Debug, Default)]
+struct WheelState {
+    travel: f32,
+    rate: f32,
+    load: f32,
+    spin: f32,
+    roll: f32,
+    long_slip: f32,
+    lat_slip: f32,
+    surface: Option<u32>,
+    on_ground: bool,
+    /// Aligning moment about body up, front wheels (the steering read sums them).
+    moment_up: f32,
+}
+
+/// Our physical car, built from a spec's core.
+pub struct Car {
+    spec_name: String,
+    mass: f32,
+    /// Moments of inertia about the centre of gravity, `[roll, pitch, yaw]` (ISO axes).
+    inertia: [f32; 3],
+    /// Centre of gravity, ISO car frame relative the spec origin.
+    cg_iso: Vec3,
+    corners: [Corner; 4],
+    driveline: Driveline,
+    drive_state: DriveState,
+    aero: Aero,
+    calibration: rerbr_tyre_model::brush::Calibration,
+    /// Rack travel at full lock, m, and the road-wheel angle it buys (the steering arm guess).
+    rack_full: f32,
+    rack_per_turn: f32,
+    /// Total handbrake torque on the rear axle, N·m.
+    handbrake_rear: f32,
+
+    // Dynamic state.
+    pos_cg: Vec3,
+    vel_cg: Vec3,
+    /// Orientation quaternion, ISO car frame to world.
+    quat: Quat,
+    /// Angular velocity, ISO car-frame components, rad/s.
+    ang_vel: Vec3,
+    rack: f32,
+    wheels: [WheelState; 4],
+    tyres: [Tyre; 4],
+    prev_travel: [f32; 4],
+}
+
+impl Car {
+    /// The car's name, for reports.
+    pub fn name(&self) -> &str {
+        &self.spec_name
+    }
+
+    /// The race shift point out of `gear`, rad/s (for test drivers).
+    pub fn shift_rpm(&self, gear: i32) -> f32 {
+        self.driveline.shift_rpm(gear)
+    }
+
+    /// The top forward gear (for test drivers).
+    pub fn top_gear(&self) -> i32 {
+        self.driveline.top_gear()
+    }
+
+    /// Assemble from built parts (see `build`); the car starts at rest at the origin, in gear neutral.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn from_parts(
+        spec_name: String,
+        mass: f32,
+        inertia: [f32; 3],
+        cg_iso: Vec3,
+        corners: [Corner; 4],
+        driveline: Driveline,
+        aero: Aero,
+        calibration: rerbr_tyre_model::brush::Calibration,
+        rack_full: f32,
+        rack_per_turn: f32,
+        handbrake_rear: f32,
+    ) -> Car {
+        let mut car = Car {
+            spec_name,
+            mass,
+            inertia,
+            cg_iso,
+            corners,
+            driveline,
+            drive_state: DriveState::default(),
+            aero,
+            calibration,
+            rack_full,
+            rack_per_turn,
+            handbrake_rear,
+            pos_cg: Vec3::ZERO,
+            vel_cg: Vec3::ZERO,
+            quat: Quat::IDENTITY,
+            ang_vel: Vec3::ZERO,
+            rack: 0.0,
+            wheels: [WheelState::default(); 4],
+            tyres: [Tyre::default(); 4],
+            prev_travel: [0.0; 4],
+        };
+        car.drive_state.place(car.driveline.idle_rad_s);
+        car
+    }
+
+    /// The spec-frame origin's height at the `at_init` hubs (the core's reference, 0 where it lacks one):
+    /// a placement helper for tests.
+    pub fn origin_height_at_init(&self) -> f32 {
+        // The lowest contact point at init, negated: contacts are one radius below their hubs.
+        self.corners.iter().map(|c| -(c.mount_iso.z - c.radius)).fold(0.0f32, f32::max)
+    }
+
+    fn rotation(&self) -> Mat3 {
+        Mat3::from_quat(self.quat)
+    }
+
+    /// The body-frame (contract) map as a matrix: ISO vector to contract-body components.
+    fn iso_matrix() -> Mat3 {
+        // Columns are the images of the ISO basis vectors under iso -> body component mapping.
+        Mat3::from_cols(Vec3::new(0.0, -1.0, 0.0), Vec3::new(1.0, 0.0, 0.0), Vec3::Z)
+    }
+
+    /// Wheel yaw (about body up, positive left) and rolling/left directions in the ISO frame.
+    fn wheel_frame(&self, i: usize, steer_yaw_left: f32) -> (Vec3, Vec3, f32) {
+        let c = &self.corners[i];
+        let toe_yaw = if c.side > 0.0 { -c.toe } else { c.toe };
+        let yaw = toe_yaw + if c.front { steer_yaw_left } else { 0.0 };
+        let (s, co) = yaw.sin_cos();
+        (Vec3::new(co, s, 0.0), Vec3::new(-s, co, 0.0), yaw)
+    }
+
+    fn wheel_pose(&self, i: usize, steer_yaw_left: f32) -> WheelPose {
+        let c = &self.corners[i];
+        let w = &self.wheels[i];
+        let (_, _, yaw) = self.wheel_frame(i, steer_yaw_left);
+        let _ = yaw;
+        let anchor_iso = c.mount_iso + Vec3::new(0.0, 0.0, w.travel);
+        // The axle: the init spin axis turned by this wheel's steer yaw beyond its init toe.
+        let extra = if c.front { steer_yaw_left } else { 0.0 };
+        let (s, co) = extra.sin_cos();
+        let axle_iso = Vec3::new(
+            co * c.spin_axis_iso.x - s * c.spin_axis_iso.y,
+            s * c.spin_axis_iso.x + co * c.spin_axis_iso.y,
+            c.spin_axis_iso.z,
+        )
+        .normalize();
+        // Orientation: the wheel frame (rolling, left, up) rolled by the roll angle about its left axis,
+        // axes expressed in the contract's body frame.
+        let (fwd, left, _) = self.wheel_frame(i, steer_yaw_left);
+        let up = fwd.cross(left);
+        let (sr, cr) = w.roll.sin_cos();
+        let fwd_r = fwd * cr - up * sr;
+        let up_r = fwd * sr + up * cr;
+        let to_body = crate::support::iso_to_body;
+        let m = Mat3::from_cols(to_body(fwd_r), to_body(left), to_body(up_r));
+        WheelPose {
+            anchor: to_body(anchor_iso).to_array(),
+            orientation: Quat::from_mat3(&m).to_array(),
+            axle: to_body(axle_iso).to_array(),
+            hub_offset: 0.0,
+            roll: w.roll,
+            strut_travel: w.travel,
+        }
+    }
+}
+
+impl CarPhysics for Car {
+    fn step(&mut self, dt: f32, control: &CarControl, world: &mut dyn WorldQuery) {
+        if !dt.is_finite() || dt <= 0.0 {
+            return;
+        }
+        let r = self.rotation();
+        let up_world = r * Vec3::Z;
+        let fwd_world = r * Vec3::X;
+
+        // Steering: the rack follows the control directly (no slew or linkage yet); road-wheel yaw is the
+        // rack's share of full lock about each front wheel's init toe. Positive control steers right.
+        self.rack = control.steering.clamp(-1.0, 1.0) * self.rack_full;
+        let steer_angle_right = if self.rack_full > 0.0 { self.rack / defaults::STEERING_ARM } else { 0.0 };
+        let steer_yaw_left = -steer_angle_right;
+
+        // A little world query per corner, then the tyres.
+        let mut probes =
+            [Probe { travel: 0.0, rate: 0.0, force: 0.0, on_ground: false, centre_world: Vec3::ZERO, hit: None }; 4];
+        let mut contacts = [tyre::Contact::default(); 4];
+        let omega_world = r * self.ang_vel;
+        for i in 0..4 {
+            let probe =
+                suspension::probe(&self.corners[i], &r, self.pos_cg, self.cg_iso, self.prev_travel[i], dt, world);
+            probes[i] = probe;
+            self.prev_travel[i] = probe.travel;
+            self.wheels[i].travel = probe.travel;
+            self.wheels[i].rate = probe.rate;
+            self.wheels[i].load = probe.force;
+            self.wheels[i].on_ground = probe.on_ground;
+            if !probe.on_ground {
+                self.tyres[i].reset();
+                self.wheels[i].surface = None;
+                self.wheels[i].long_slip = 0.0;
+                self.wheels[i].lat_slip = 0.0;
+                self.wheels[i].moment_up = 0.0;
+                continue;
+            }
+            let hit = probe.hit.expect("on the ground has a hit");
+            self.wheels[i].surface = Some(hit.surface_tags[0]);
+            // Surface friction: blend the two tags' reads (the first whole at blend 0).
+            let s0 = world.surface(hit.surface_tags[0]);
+            let s1 = world.surface(hit.surface_tags[1]);
+            let b = hit.surface_blend.clamp(0.0, 1.0);
+            let surf_static = s0.friction_static + (s1.friction_static - s0.friction_static) * b;
+            let surf_kinetic = s0.friction_kinetic + (s1.friction_kinetic - s0.friction_kinetic) * b;
+            let wetness = (s0.wetness + (s1.wetness - s0.wetness) * b).clamp(0.0, 1.0);
+            // Contact-point velocity: body motion plus the travel's own (the hub rides its strut).
+            let arm = Vec3::from_array(hit.point) - self.pos_cg;
+            let mut v_contact = self.vel_cg + omega_world.cross(arm);
+            v_contact += up_world * probe.rate;
+            let (fwd_w, left_w, _) = self.wheel_frame(i, steer_yaw_left);
+            let v_fwd = v_contact.dot(r * fwd_w);
+            let v_left = v_contact.dot(r * left_w);
+            let camber_slip = rerbr_tyre_model::brush::camber_slip_velocity(
+                f64::from(self.corners[i].camber.sin()),
+                f64::from(self.wheels[i].spin * self.corners[i].radius),
+            );
+            let contact_force = self.tyres[i].contact(
+                &self.calibration,
+                dt,
+                probe.force,
+                v_fwd,
+                v_left,
+                self.wheels[i].spin,
+                self.corners[i].radius,
+                surf_static,
+                surf_kinetic,
+                wetness,
+                camber_slip,
+            );
+            contacts[i] = contact_force;
+            self.wheels[i].long_slip = contact_force.long_slip;
+            self.wheels[i].lat_slip = contact_force.lat_slip;
+            self.wheels[i].moment_up = contact_force.moment_up;
+        }
+
+        // Body forces and torques about the centre of gravity.
+        let mut force = -Vec3::Z * (self.mass * defaults::GRAVITY);
+        let mut torque = Vec3::ZERO;
+        for i in 0..4 {
+            if !probes[i].on_ground {
+                continue;
+            }
+            let hit = probes[i].hit.expect("hit");
+            let (fwd_w, left_w, _) = self.wheel_frame(i, steer_yaw_left);
+            let f = r * fwd_w * contacts[i].forward
+                + r * left_w * contacts[i].left
+                + Vec3::from_array(hit.normal).normalize() * probes[i].force;
+            force += f;
+            torque += (Vec3::from_array(hit.point) - self.pos_cg).cross(f);
+            // The aligning moment about the ground normal (through the contact).
+            torque += up_world * contacts[i].moment_up;
+        }
+        // Aero.
+        let v_forward = self.vel_cg.dot(fwd_world);
+        let axle_points = [
+            (self.corners[0].mount_iso + self.corners[1].mount_iso) * 0.5 - self.cg_iso,
+            (self.corners[2].mount_iso + self.corners[3].mount_iso) * 0.5 - self.cg_iso,
+        ];
+        let (aero_force, aero_torque) = crate::aero::forces(&self.aero, v_forward, &r, self.pos_cg, axle_points);
+        force += aero_force;
+        torque += aero_torque;
+
+        // Semi-implicit Euler: velocities, then positions and orientation.
+        self.vel_cg += force * (dt / self.mass);
+        let torque_body = r.transpose() * torque;
+        let inertia_omega = Vec3::new(
+            self.inertia[0] * self.ang_vel.x,
+            self.inertia[1] * self.ang_vel.y,
+            self.inertia[2] * self.ang_vel.z,
+        );
+        let gyro = self.ang_vel.cross(inertia_omega);
+        let alpha = Vec3::new(
+            (torque_body.x - gyro.x) / self.inertia[0],
+            (torque_body.y - gyro.y) / self.inertia[1],
+            (torque_body.z - gyro.z) / self.inertia[2],
+        );
+        self.ang_vel += alpha * dt;
+        self.pos_cg += self.vel_cg * dt;
+        let omega_world_new = r * self.ang_vel;
+        let angle = omega_world_new.length() * dt;
+        if angle > 1e-12 {
+            let dq = Quat::from_axis_angle(omega_world_new / omega_world_new.length(), angle);
+            self.quat = (dq * self.quat).normalize();
+        }
+
+        // Driveline and wheel spins (the tyres' forward forces above are this step's).
+        let mut inertias = [0.0f32; 4];
+        let mut radii = [0.0f32; 4];
+        let mut brake_max = [0.0f32; 4];
+        let mut forward_forces = [0.0f32; 4];
+        let driven_count = match self.driveline.layout {
+            Layout::Fwd | Layout::Rwd => 2.0,
+            Layout::Awd => 4.0,
+        };
+        for i in 0..4 {
+            inertias[i] = self.corners[i].wheel_inertia;
+            radii[i] = self.corners[i].radius;
+            brake_max[i] = self.corners[i].brake_max_torque;
+            forward_forces[i] = contacts[i].forward;
+            let driven = match self.driveline.layout {
+                Layout::Fwd => i < 2,
+                Layout::Rwd => i >= 2,
+                Layout::Awd => true,
+            };
+            if driven {
+                inertias[i] += self.driveline.gearbox_out_inertia / driven_count;
+            }
+        }
+        let spins: [f32; 4] = std::array::from_fn(|i| self.wheels[i].spin);
+        let next_spins = self.drive_state.step(
+            &self.driveline,
+            dt,
+            control,
+            &spins,
+            &inertias,
+            &forward_forces,
+            &radii,
+            &brake_max,
+            self.handbrake_rear,
+        );
+        for (wheel, &spin) in self.wheels.iter_mut().zip(&next_spins) {
+            wheel.spin = spin;
+            wheel.roll = (wheel.roll + spin * dt).rem_euclid(20.0 * std::f32::consts::PI);
+        }
+        // Keep the steering yaw for the reads (pose/wheels recompute it from the rack).
+        let _ = steer_yaw_left;
+    }
+
+    fn place(&mut self, pose: CarPose) {
+        // Contract pose to the internal ISO frame: R_sim = R_pose · M (see the module docs).
+        let r_pose = Mat3::from_quat(Quat::from_array(pose.orientation).normalize());
+        let r_sim = r_pose * Self::iso_matrix();
+        self.quat = Quat::from_mat3(&r_sim);
+        let r = self.rotation();
+        self.pos_cg = Vec3::from_array(pose.position) + r * self.cg_iso;
+        self.vel_cg = Vec3::from_array(pose.velocity);
+        self.ang_vel = Vec3::ZERO;
+        self.rack = 0.0;
+        self.drive_state.place(self.driveline.idle_rad_s);
+        for i in 0..4 {
+            self.wheels[i] = WheelState { travel: 0.0, ..Default::default() };
+            self.tyres[i].reset();
+            self.prev_travel[i] = 0.0;
+        }
+    }
+
+    fn pose(&self) -> CarPose {
+        let r = self.rotation();
+        let origin = self.pos_cg - r * self.cg_iso;
+        let omega_world = r * self.ang_vel;
+        // Velocity of the body origin: the centre-of-gravity velocity less the rotation's share.
+        let velocity = self.vel_cg + omega_world.cross(-(r * self.cg_iso));
+        let r_pose = r * Self::iso_matrix().transpose();
+        CarPose {
+            position: origin.to_array(),
+            orientation: Quat::from_mat3(&r_pose).to_array(),
+            velocity: velocity.to_array(),
+        }
+    }
+
+    fn wheels(&self) -> [WheelRead; 4] {
+        let steer_yaw_left = if self.rack_full > 0.0 { -self.rack / defaults::STEERING_ARM } else { 0.0 };
+        std::array::from_fn(|i| {
+            let w = &self.wheels[i];
+            WheelRead {
+                pose: self.wheel_pose(i, steer_yaw_left),
+                spin: w.spin,
+                rim_speed: w.spin * self.corners[i].radius,
+                load: w.load,
+                longitudinal_slip: w.long_slip,
+                lateral_slip: w.lat_slip,
+                surface: w.surface,
+                on_ground: w.on_ground,
+            }
+        })
+    }
+
+    fn drive(&self) -> DriveRead {
+        DriveRead {
+            gear: self.drive_state.gear,
+            engine_speed: self.drive_state.engine_speed,
+            clutch: self.drive_state.clutch_engagement,
+            rev_limit: self.driveline.rev_limit_rad_s,
+            throttle: self.drive_state.throttle,
+        }
+    }
+
+    fn steering(&self) -> SteerRead {
+        // Aligning moments at the front wheels, referred to the column through the rack and ratio.
+        let moment: f32 = self.wheels[0].moment_up + self.wheels[1].moment_up;
+        let behind_ratio = if self.rack_full > 0.0 && self.rack_per_turn > 0.0 {
+            (1.0 / defaults::STEERING_ARM) * self.rack_per_turn
+        } else {
+            0.0
+        };
+        // Column angle grows with the rack; a positive (rightward) rack needs a positive torque to hold
+        // against a moment that steers left. The moment about body up is positive leftward (counter-
+        // clockwise from above), so the column torque that balances it is negative of it, scaled.
+        SteerRead { rack: self.rack, steering_torque: -moment * behind_ratio }
+    }
+
+    fn body(&self) -> BodyRead {
+        BodyRead {
+            mass: self.mass,
+            inertia: self.inertia,
+            cg: crate::support::iso_to_body(self.cg_iso).to_array(),
+            angular_velocity: crate::support::iso_to_body(self.ang_vel).to_array(),
+        }
+    }
+}

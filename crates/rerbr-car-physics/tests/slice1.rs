@@ -1,0 +1,273 @@
+//! Slice 1's tests: a synthetic car always (so the logic is checked without game data), and every RSF
+//! pack when `RBR_CAR_PACKS` or `RBR_RSF` names the packs — the namespace test, the rest settle, and the
+//! acceleration/braking manoeuvres whose numbers the comparison example prints.
+
+use rbr_car_spec::car::{
+    Aero, Axis, AxleSetup, BrakeWheel, Brakes, Car as SpecCar, Corner, Curve, Driveline, Engine, Layered, Steering,
+};
+use rbr_car_spec::parts::{Diff, DiffKind, Diffs, InitPose, Suspension};
+use rbr_car_spec::{Downforce, Layout};
+use rerbr_car_contract::{CarControl, CarPhysics};
+use rerbr_car_physics::support::{accelerate, autoshift_control, brake_from_100, settle, FlatPlane, STEP};
+
+fn layered(v: f64) -> Layered {
+    Layered { base: Some(v), ..Default::default() }
+}
+
+/// A plain AWD rally car in the core, built by hand.
+fn synthetic() -> SpecCar {
+    let mut car = SpecCar::new("synthetic");
+    car.mass = Some(1200.0);
+    car.inertia = Some([400.0, 1600.0, 1700.0]);
+    car.cg = Some([1.35, 0.0, 0.35]);
+    car.wheelbase = Some(2.6);
+    car.tyre_radius = Some(0.31);
+    car.aero = Aero {
+        drag_coefficient: Some(0.35),
+        frontal_area: Some(2.0),
+        drag_area: None,
+        downforce: Some(Downforce { reference_speed: 41.7, front: 800.0, rear: 1000.0 }),
+    };
+    car.engine = Engine {
+        torque: Some(Curve {
+            x: Axis::new("engine speed", "rpm"),
+            y: Axis::new("torque", "N·m"),
+            points: vec![
+                [0.0, 120.0],
+                [1000.0, 180.0],
+                [2500.0, 300.0],
+                [4000.0, 380.0],
+                [5500.0, 360.0],
+                [7000.0, 300.0],
+            ],
+        }),
+        idle_rpm: Some(1000.0),
+        rev_limit_rpm: Some(7200.0),
+        inertia: Some(0.12),
+        displacement: None,
+        mass: None,
+    };
+    car.driveline = Driveline {
+        layout: Some(Layout::Awd),
+        efficiency: Some(0.9),
+        gearbox_inertia: Some([0.02, 0.01]),
+        gear_ratios: vec![3.2, 2.1, 1.6, 1.3, 1.05, 0.85],
+        reverse_ratio: Some(3.4),
+        final_drive: Some(4.0),
+        rear_torque_split: Some(0.55),
+        diffs: Diffs { centre: Diff::default(), front: Diff::default(), rear: Diff::default() },
+        gear_engage_time: Some(0.12),
+        gear_disengage_time: Some(0.08),
+        shift_latency: Some(0.05),
+    };
+    car.driveline.diffs.front.kind = Some(DiffKind::Open);
+    let brake_wheel = || BrakeWheel { effective_radius: layered(0.13), piston_area: layered(0.005) };
+    car.brakes = Brakes {
+        pad_friction: Some(0.55),
+        wheels: [brake_wheel(), brake_wheel(), brake_wheel(), brake_wheel()],
+        max_pressure: [layered(5.0e6), layered(2.5e6)],
+        total_torque: None,
+        front_share: None,
+        handbrake_torque: None,
+        disc_radius: [None, None],
+        disc_mass: [None, None],
+    };
+    car.steering = Steering { steering_wheel_lock_rad: Some(4.2), rack_travel_per_turn: Some(0.066), ratio: None };
+    for i in 0..4 {
+        let front = i < 2;
+        let x = if front { 2.6 } else { 0.0 };
+        let y = if i % 2 == 0 { 0.8 } else { -0.8 };
+        car.corners[i] = Corner {
+            unsprung_mass: Some(35.0),
+            spring_rate: layered(30000.0),
+            bump_damping: layered(2500.0),
+            rebound_damping: layered(3500.0),
+            fast_bump_damping: layered(1800.0),
+            fast_bump_threshold: layered(0.3),
+        };
+        car.suspension[i] = Suspension {
+            at_init: Some(InitPose {
+                hub: [x, y, 0.12],
+                contact: [x, y, -0.19],
+                spin_axis: [0.0, if y > 0.0 { 1.0 } else { -1.0 }, 0.0],
+                strut_axis: [0.0, 0.0, 1.0],
+                camber: 0.0,
+                toe: 0.0,
+            }),
+            ..Default::default()
+        };
+    }
+    for a in 0..2 {
+        car.axles[a] = AxleSetup { bump_stop_rate: layered(80000.0), ..Default::default() };
+    }
+    car
+}
+
+#[test]
+fn synthetic_settles_and_loads_sum_to_weight() {
+    let spec = synthetic();
+    let mut car = rerbr_car_physics::build(&spec).unwrap();
+    let mut world = FlatPlane;
+    let rest = settle(&mut car, &mut world, 3.0);
+    eprintln!("synthetic rest: origin {:.3} m, loads {:.0} N", rest.origin_height, rest.load_sum);
+    assert!(rest.finite, "NaN at rest");
+    let weight = car.body().mass * 9.80665;
+    assert!((rest.load_sum / weight - 1.0).abs() < 0.01, "loads {} against weight {}", rest.load_sum, weight);
+    assert!(rest.origin_height > 0.0 && rest.origin_height < 0.25, "origin height {}", rest.origin_height);
+}
+
+#[test]
+fn synthetic_accelerates_and_brakes() {
+    let spec = synthetic();
+    let mut car = rerbr_car_physics::build(&spec).unwrap();
+    let mut world = FlatPlane;
+    let accel = accelerate(&mut car, &mut world, 25.0);
+    eprintln!(
+        "synthetic accel: 0-60 {:?} s, 0-100 {:?} s, top-in-run {:.0} km/h",
+        accel.t60, accel.t100, accel.top_speed_kmh
+    );
+    assert!(accel.finite);
+    assert!(accel.t100.is_some_and(|t| t > 2.0 && t < 15.0), "0-100 {:?}", accel.t100);
+
+    let mut car = rerbr_car_physics::build(&spec).unwrap();
+    let brake = brake_from_100(&mut car, &mut world);
+    eprintln!("synthetic brake 100-0: {:?} m in {:?}", brake.distance, brake.time);
+    assert!(brake.finite);
+    assert!(brake.distance.is_some_and(|d| d > 20.0 && d < 80.0), "braking distance {:?}", brake.distance);
+}
+
+#[test]
+fn synthetic_steers_left_on_negative_control() {
+    let spec = synthetic();
+    let mut car = rerbr_car_physics::build(&spec).unwrap();
+    let mut world = FlatPlane;
+    settle(&mut car, &mut world, 1.0);
+    // Accelerate straight for 2 s.
+    let mut first = false;
+    for _ in 0..(2.0 / STEP) as usize {
+        let d = car.drive();
+        if d.gear >= 1 {
+            first = true;
+        }
+        let c =
+            autoshift_control(1.0, d.gear, d.engine_speed, d.rev_limit, car.shift_rpm(d.gear), car.top_gear(), first);
+        car.step(STEP, &c, &mut world);
+    }
+    // Then steer left (control -0.5) at part throttle.
+    for _ in 0..(1.0 / STEP) as usize {
+        let c = CarControl { throttle: 0.4, steering: -0.5, ..Default::default() };
+        car.step(STEP, &c, &mut world);
+    }
+    let fwd = car.pose().forward();
+    eprintln!("synthetic after left steer: forward {fwd:?}, speed {:.1} m/s", car.pose().speed());
+    // Facing -Y at the start, a left turn rotates the nose toward +X.
+    assert!(fwd[0] > 0.05, "forward {fwd:?}");
+    assert!(car.pose().position.iter().all(|v| v.is_finite()));
+}
+
+/// Every pack folder under `RBR_CAR_PACKS` (`:` separated) or `RBR_RSF/rsfdata/cars` (folders only, the
+/// zips beside them are the same packs): `(name, spec)`.
+fn pack_specs() -> Option<Vec<(String, SpecCar)>> {
+    let mut roots = Vec::new();
+    if let Some(v) = std::env::var_os("RBR_CAR_PACKS") {
+        roots.extend(std::env::split_paths(&v));
+    }
+    if roots.is_empty() {
+        let rsf = std::env::var_os("RBR_RSF")?;
+        roots.push(std::path::PathBuf::from(rsf).join("rsfdata/cars"));
+    }
+    let mut out = Vec::new();
+    for root in roots {
+        let Ok(entries) = std::fs::read_dir(&root) else { continue };
+        let mut paths: Vec<_> = entries.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.is_dir()).collect();
+        paths.sort();
+        for path in paths {
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            let files = rbr_ngp_car::read_dir(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let done = rbr_ngp_car::import(&name, &files).unwrap_or_else(|e| panic!("{name}: {e}"));
+            out.push((name, done.car));
+        }
+    }
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    (!out.is_empty()).then_some(out)
+}
+
+fn same_state(a: &mut rerbr_car_physics::Car, b: &mut rerbr_car_physics::Car, world: &mut FlatPlane) {
+    use rerbr_car_contract::CarPhysics as _;
+    // Both were placed alike by the caller.
+    for _ in 0..1000 {
+        a.step(STEP, &CarControl::default(), world);
+        b.step(STEP, &CarControl::default(), world);
+    }
+    let (pa, pb) = (a.pose(), b.pose());
+    for (x, y) in pa.position.iter().zip(pb.position.iter()) {
+        assert_eq!(x.to_bits(), y.to_bits(), "position");
+    }
+    for (x, y) in pa.velocity.iter().zip(pb.velocity.iter()) {
+        assert_eq!(x.to_bits(), y.to_bits(), "velocity");
+    }
+    for (x, y) in pa.orientation.iter().zip(pb.orientation.iter()) {
+        assert_eq!(x.to_bits(), y.to_bits(), "orientation");
+    }
+    let (wa, wb) = (a.wheels(), b.wheels());
+    for i in 0..4 {
+        assert_eq!(wa[i].spin.to_bits(), wb[i].spin.to_bits(), "wheel {i} spin");
+        assert_eq!(wa[i].pose.strut_travel.to_bits(), wb[i].pose.strut_travel.to_bits(), "wheel {i} travel");
+        assert_eq!(wa[i].pose.roll.to_bits(), wb[i].pose.roll.to_bits(), "wheel {i} roll");
+    }
+    assert_eq!(a.drive().engine_speed.to_bits(), b.drive().engine_speed.to_bits(), "engine speed");
+}
+
+#[test]
+fn every_pack_builds_identically_without_its_namespaces_and_settles() {
+    let Some(packs) = pack_specs() else {
+        eprintln!("RBR_CAR_PACKS/RBR_RSF unset: skipped");
+        return;
+    };
+    eprintln!("{} packs", packs.len());
+    for (name, spec) in &packs {
+        let mut with = rerbr_car_physics::build(spec).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let mut bare_spec = spec.clone();
+        bare_spec.namespaces.clear();
+        let mut bare = rerbr_car_physics::build(&bare_spec).unwrap_or_else(|e| panic!("{name} bare: {e}"));
+        let mut world = FlatPlane;
+        with.place(rerbr_car_physics::support::placed_pose(&with));
+        bare.place(rerbr_car_physics::support::placed_pose(&bare));
+        same_state(&mut with, &mut bare, &mut world);
+
+        // Rest settle on the with-namespaces car (already 1000 steps in, about 7 s).
+        let wheels = with.wheels();
+        let load_sum: f32 = wheels.iter().map(|w| w.load).sum();
+        let weight = with.body().mass * 9.80665;
+        let finite = with.pose().position.iter().all(|v| v.is_finite())
+            && wheels.iter().all(|w| w.load.is_finite() && w.spin.is_finite());
+        assert!(finite, "{name}: NaN at rest");
+        assert!(
+            (load_sum / weight - 1.0).abs() < 0.01,
+            "{name}: loads {load_sum:.0} N against weight {weight:.0} N ({:.3})",
+            load_sum / weight
+        );
+    }
+}
+
+#[test]
+fn every_pack_accelerates_and_brakes() {
+    let Some(packs) = pack_specs() else {
+        eprintln!("RBR_CAR_PACKS/RBR_RSF unset: skipped");
+        return;
+    };
+    for (name, spec) in &packs {
+        let mut world = FlatPlane;
+        let mut car = rerbr_car_physics::build(spec).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let accel = accelerate(&mut car, &mut world, 30.0);
+        eprintln!("{name}: 0-60 {:?}, 0-100 {:?}, top-in-run {:.0} km/h", accel.t60, accel.t100, accel.top_speed_kmh);
+        assert!(accel.finite, "{name}: NaN accelerating");
+        assert!(accel.t100.is_some(), "{name}: never reached 100 km/h");
+
+        let mut car = rerbr_car_physics::build(spec).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let brake = brake_from_100(&mut car, &mut world);
+        eprintln!("{name}: brake 100-0 {:?} m in {:?}", brake.distance, brake.time);
+        assert!(brake.finite, "{name}: NaN braking");
+        assert!(brake.distance.is_some(), "{name}: never stopped");
+    }
+}
