@@ -91,6 +91,8 @@ pub struct Settings {
     pub clouds: Option<Clouds>,
     /// Our rain or snow over the stage; none takes it from the weather.
     pub precipitation: Option<Rain>,
+    /// The road wear (`road_wear`): new, normal or worn; none takes the game's (drawn by the random weather, else
+    /// new). The key `wear` before it always held a wear, so it is not read.
     pub wear: Option<u32>,
     pub tyre: Option<TyreChoice>,
     pub size: Option<(u32, u32)>,
@@ -463,7 +465,7 @@ impl Settings {
             clouds: launcher.choice("clouds"),
             precipitation: launcher.choice("precipitation"),
             wear: launcher
-                .get("wear")
+                .get("road_wear")
                 .and_then(|v| WEARS.iter().position(|wear| *wear == v.as_str()))
                 .map(|wear| wear as u32),
             tyre: launcher.get("tyre").and_then(|v| {
@@ -611,7 +613,7 @@ impl Settings {
             ("fog", choice(self.fog)),
             ("clouds", choice(self.clouds)),
             ("precipitation", choice(self.precipitation)),
-            ("wear", self.wear.map(|v| WEARS[v.min(2) as usize].to_owned())),
+            ("road_wear", self.wear.map(|v| WEARS[v.min(2) as usize].to_owned())),
             (
                 "tyre",
                 self.tyre.map(|v| match v {
@@ -1077,7 +1079,7 @@ mod tests {
                 "fog = heavy\n",
                 "clouds = partly\n",
                 "precipitation = moderate\n",
-                "wear = worn\n",
+                "road_wear = worn\n",
                 "tyre = 5\n",
                 "size = 1920x1080\n",
                 "fov = 72.5\n",
@@ -1400,10 +1402,12 @@ mod tests {
         assert_eq!(moved.hud_layout, Layout::parse("dash:-40,0").map(|l| Layout { scale: 125, ..l }).ok());
         assert!(moved.to_text().contains("hud_scale = 125\nhud_layout = dash:-40,0\n"), "{}", moved.to_text());
         assert_eq!(Settings::parse("[launcher]\nhud_scale = 900\n").hud_layout, Some(Layout::default()));
-        // The wear and the size: unknown words keep the default, and the writer clamps the wear.
-        assert_eq!(Settings::parse("[launcher]\nwear = worn\n").wear, Some(2));
-        assert_eq!(Settings::parse("[launcher]\nwear = old\n").wear, None);
-        assert!(Settings { wear: Some(9), ..Default::default() }.to_text().contains("wear = worn\n"));
+        // The wear and the size: unknown words keep the default, and the writer clamps the wear. The old `wear` key
+        // always held one, so it is not read.
+        assert_eq!(Settings::parse("[launcher]\nroad_wear = worn\n").wear, Some(2));
+        assert_eq!(Settings::parse("[launcher]\nroad_wear = old\n").wear, None);
+        assert_eq!(Settings::parse("[launcher]\nwear = worn\n").wear, None);
+        assert!(Settings { wear: Some(9), ..Default::default() }.to_text().contains("road_wear = worn\n"));
         assert_eq!(Settings::parse("[launcher]\nsize = 1920x1080\n").size, Some((1920, 1080)));
         assert_eq!(Settings::parse("[launcher]\nsize = 1920\n").size, None);
         // The weather: empty keeps the default, any other unknown word is a season row.
