@@ -1,8 +1,9 @@
 //! Every RSF pack through the car and back (`RBR_RSF`; skipped without it).
 
 use rbr_car_spec::car::Car;
+use rbr_formats::lsp::{parse as lsp_parse, Node};
 use rbr_ngp_car::scan::{atof, is_number};
-use rbr_ngp_car::{export, import, read_dir, PackFile};
+use rbr_ngp_car::{export, import, init_nodes, read_dir, PackFile, SURFACES};
 use std::path::PathBuf;
 
 fn packs() -> Option<Vec<PathBuf>> {
@@ -31,6 +32,84 @@ fn compare(a: &PackFile, b: &PackFile) -> Result<bool, String> {
         }
     }
     Ok(false)
+}
+
+/// The spec-built trees are the pack's parsed files: same tree, and every atom pair equal or both numbers the
+/// physics reads as the same `f32` (`atof`'s bits). Returns the number of atoms compared.
+fn same_init_input(a: &[Node], b: &[Node], what: &str) -> Result<usize, String> {
+    fn nodes(a: &Node, b: &Node, what: &str, count: &mut usize) -> Result<(), String> {
+        match (a, b) {
+            (Node::Atom(x), Node::Atom(y)) => {
+                *count += 1;
+                if x == y || (is_number(x) && is_number(y) && atof(x).to_bits() == atof(y).to_bits()) {
+                    Ok(())
+                } else {
+                    Err(format!("{what}: `{x}` against `{y}`"))
+                }
+            }
+            (Node::Quoted(x), Node::Quoted(y)) if x == y => Ok(()),
+            (Node::List(xs), Node::List(ys)) if xs.len() == ys.len() => {
+                xs.iter().zip(ys).try_for_each(|(x, y)| nodes(x, y, what, count))
+            }
+            _ => Err(format!("{what}: different items")),
+        }
+    }
+    if a.len() != b.len() {
+        return Err(format!("{what}: {} items against {}", a.len(), b.len()));
+    }
+    let mut count = 0;
+    a.iter().zip(b).try_for_each(|(x, y)| nodes(x, y, what, &mut count))?;
+    Ok(count)
+}
+
+/// Step 3 (`notes/car-model.md`): the init trees built from the spec (through JSON, as `--car-spec` reads it) are
+/// exactly the pack's parsed files, for every surface — `common.lsp`, `<surface>.lsp`, `r_<surface>.lsp` and
+/// `setups/d_<surface>.lsp` — for the installed packs as folders and as zips.
+#[test]
+fn spec_init_nodes_match_the_pack_on_every_surface() {
+    let Some(root) = std::env::var_os("RBR_RSF").map(PathBuf::from) else {
+        eprintln!("RBR_RSF unset: skipped");
+        return;
+    };
+    let cars = root.join("rsfdata/cars");
+    let mut all: Vec<(String, Vec<PackFile>)> = Vec::new();
+    for dir in packs().unwrap_or_default() {
+        let name = dir.file_name().unwrap().to_string_lossy().into_owned();
+        all.push((name, read_dir(&dir).unwrap()));
+    }
+    if let Ok(list) = std::fs::read_dir(&cars) {
+        for e in list.flatten() {
+            let path = e.path();
+            if path.extension().is_some_and(|x| x == "zip") {
+                let name = path.file_name().unwrap().to_string_lossy().into_owned();
+                let files = rbr_formats::car_pack::Pack::open(&path)
+                    .and_then(|p| p.files())
+                    .unwrap_or_else(|e| panic!("{name}: {e}"));
+                all.push((name, files.into_iter().map(|(name, bytes)| PackFile { name, bytes }).collect()));
+            }
+        }
+    }
+    let (mut files, mut atoms) = (0, 0);
+    for (name, pack) in &all {
+        let done = import(name, pack).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let car = Car::from_json(&done.car.to_json()).unwrap();
+        for surface in SURFACES {
+            let built = init_nodes(&car, surface).unwrap_or_else(|e| panic!("{name} {surface}: {e}"));
+            assert_eq!(built.len(), 4, "{name} {surface}: the init takes four files");
+            for (fname, tree) in &built {
+                let original = pack
+                    .iter()
+                    .find(|o| o.name.eq_ignore_ascii_case(fname))
+                    .unwrap_or_else(|| panic!("{name}: no {fname} in the pack"));
+                let parsed = lsp_parse(&String::from_utf8_lossy(&original.bytes))
+                    .unwrap_or_else(|e| panic!("{name} {fname}: {e}"));
+                atoms += same_init_input(&parsed, tree, &format!("{name} {surface}: {fname}"))
+                    .unwrap_or_else(|e| panic!("{e}"));
+                files += 1;
+            }
+        }
+    }
+    eprintln!("{} packs x {} surfaces: {files} init trees, {atoms} atoms bit-equal", all.len(), SURFACES.len());
 }
 
 #[test]

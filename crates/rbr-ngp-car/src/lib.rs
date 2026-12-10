@@ -439,10 +439,15 @@ fn torque_text(curve: &Curve, id: &str) -> Option<String> {
     }
 }
 
-fn fill(car: &Car, slots: &BTreeMap<String, Slot>, id: &str, surface: Option<&str>) -> Result<String, String> {
+fn fill_atoms(
+    car: &Car,
+    slots: &BTreeMap<String, Slot>,
+    id: &str,
+    surface: Option<&str>,
+) -> Result<Vec<String>, String> {
     if id.starts_with("torque.") {
         let curve = car.engine.torque.as_ref().ok_or("no torque curve")?;
-        return torque_text(curve, id).ok_or_else(|| format!("hole {id}"));
+        return Ok(vec![torque_text(curve, id).ok_or_else(|| format!("hole {id}"))?]);
     }
     if let Some(rest) = id.strip_prefix("setup:") {
         let (group_stem, part) = rest.rsplit_once('.').ok_or_else(|| format!("hole {id}"))?;
@@ -455,14 +460,74 @@ fn fill(car: &Car, slots: &BTreeMap<String, Slot>, id: &str, surface: Option<&st
             _ => &param.step,
         };
         let val = Val::L(value.clone());
-        return Ok(site_text(conv, &val, surface)
-            .ok_or_else(|| format!("hole {id}: no value on {surface:?}"))?
-            .join(" "));
+        return site_text(conv, &val, surface).ok_or_else(|| format!("hole {id}: no value on {surface:?}"));
     }
     let slot = slots.get(id).ok_or_else(|| format!("no field for hole {id}"))?;
     let val = slot.bind.get(car).ok_or_else(|| format!("hole {id}: the core has no value"))?;
-    let text = site_text(slot.conv, &val, surface).ok_or_else(|| format!("hole {id}: no value on {surface:?}"))?;
-    Ok(text.join(" "))
+    site_text(slot.conv, &val, surface).ok_or_else(|| format!("hole {id}: no value on {surface:?}"))
+}
+
+fn fill(car: &Car, slots: &BTreeMap<String, Slot>, id: &str, surface: Option<&str>) -> Result<String, String> {
+    Ok(fill_atoms(car, slots, id, surface)?.join(" "))
+}
+
+/// The surfaces a pack carries its own files for.
+pub const SURFACES: [&str; 3] = ["tarmac", "gravel", "snow"];
+
+/// The parsed trees the car init consumes for `surface`: `common.lsp`, `<surface>.lsp`, `r_<surface>.lsp` and
+/// `setups/d_<surface>.lsp` (the boot's `car_files` in `rbr-standalone`), keyed by that name, lowercased. The
+/// namespace's files are parsed once (they are stored as text lines, with a `{{field}}` hole where the core owns
+/// a value) and each hole atom is replaced by the number atoms the core field gives through its slot's inverse
+/// conversion — the same `slots` table `import` and `export` use, so a key's meaning and conversion are defined
+/// once. Nothing unclaimed is touched: it stays exactly as the namespace parses. No text is rendered for the
+/// init; the boot's loader takes these trees as it took the pack's parsed files.
+pub fn init_nodes(car: &Car, surface: &str) -> Result<BTreeMap<String, Vec<rbr_formats::lsp::Node>>, String> {
+    use rbr_formats::lsp::Node;
+    if !SURFACES.contains(&surface) {
+        return Err(format!("surface {surface}: tarmac, gravel or snow"));
+    }
+    let ns = car.namespaces.get(NAMESPACE).ok_or("the car has no ngp namespace")?;
+    let slots: BTreeMap<String, Slot> = slots::slots().into_iter().map(|s| (s.id.clone(), s)).collect();
+    fn substituted(
+        items: Vec<Node>,
+        car: &Car,
+        slots: &BTreeMap<String, Slot>,
+        surface: Option<&str>,
+        file: &str,
+    ) -> Result<Vec<Node>, String> {
+        let mut out = Vec::new();
+        for item in items {
+            match item {
+                Node::Atom(ref a) if a.len() > 4 && a.starts_with("{{") && a.ends_with("}}") => {
+                    let atoms =
+                        fill_atoms(car, slots, &a[2..a.len() - 2], surface).map_err(|e| format!("{file}: {e}"))?;
+                    out.extend(atoms.into_iter().map(Node::Atom));
+                }
+                Node::List(inner) => out.push(Node::List(substituted(inner, car, slots, surface, file)?)),
+                other => out.push(other),
+            }
+        }
+        Ok(out)
+    }
+    let names = [
+        "common.lsp".to_owned(),
+        format!("{surface}.lsp"),
+        format!("r_{surface}.lsp"),
+        format!("setups/d_{surface}.lsp"),
+    ];
+    let mut out = BTreeMap::new();
+    for name in &names {
+        let f = ns
+            .files
+            .iter()
+            .find(|f| f.name.eq_ignore_ascii_case(name))
+            .ok_or_else(|| format!("the ngp namespace has no {name} (the init needs it for {surface})"))?;
+        let file_surface = file_role(&f.name).and_then(|r| r.1);
+        let text = f.lines.join("\n");
+        let tree = rbr_formats::lsp::parse(&text).map_err(|e| format!("{}: {e}", f.name))?;
+        out.insert(name.clone(), substituted(tree, car, &slots, file_surface, &f.name)?);
+    }
+    Ok(out)
 }
 
 /// The pack's files from a car: the `ngp` namespace's text with each hole filled from the core.
