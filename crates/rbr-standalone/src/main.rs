@@ -197,7 +197,7 @@ fn run() -> ExitCode {
     let args = args;
     let recording = args.recording.as_deref();
     // A pack car's record word is the slot the game holds it in (`car_pack::SLOT`).
-    let car = match (&args.rsf_car, &args.pack_car.pack, &args.car_spec) {
+    let car = match (&args.rsf_car, &args.pack_car.pack, &args.pack_car.spec) {
         (Some(_), _, _) | (_, _, Some(_)) | (None, Some(_), None) => car_pack::SLOT,
         (None, None, None) => args.car.or_else(|| recording.and_then(|r| race::recorded_word(r, 1))).unwrap_or(0),
     };

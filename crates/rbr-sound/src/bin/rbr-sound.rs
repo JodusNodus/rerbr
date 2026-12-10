@@ -5,7 +5,7 @@
 //!
 //! Usage: rbr-sound (--recording X | --replay RRP) [--stage NAME] --out WAV [--seconds S] [--camera inside|chase|trackside]
 //!        [--no-codriver] [--verge CSV] [--volume V] [--volumes E,C,F,T] [--standalone PATH] [--log CSV] [--from S] [--events CSV] [--poses CSV] [--roadside CSV] [--car N]
-//!        --ngp-physics FILE [--rsf-car ID|PACK [--no-fmod] | --car-pack DIR --car-model PATH [--car-bank PATH] [--car-key KEY]] [--solo LAYER] [--default-bank]
+//!        --ngp-physics FILE [--rsf-car ID|PACK [--no-fmod] | --car-pack DIR|--car-spec FILE --car-model PATH [--car-bank PATH] [--car-key KEY]] [--solo LAYER] [--default-bank]
 //!        [--btb SKY --stage PATH [--surface NAME]]
 //!        [--codriver-mod DIR [--codriver-voice V] [--codriver-style S] [--codriver-ranges R] [--pacenotes FILE]]
 //!
@@ -30,7 +30,9 @@
 //! (`rbr-standalone --rsf-car`) in slot 5 with its FMOD bank's sound (`rbr_sound::fmod`; `RBR_RSF`'s
 //! `AudioFMOD/`), or without one the generated default bank (`rbr_sound::default_bank`), as the viewer plays it;
 //! `--no-fmod` plays slot 5's retail sound instead, the 1.02 reference for A/B renders; `--car-pack`
-//! with `--car-model`, `--car-bank` and `--car-key` drives a pack car the launcher resolved.
+//! with `--car-model`, `--car-bank` and `--car-key` drives a pack car the launcher resolved; `--car-spec`
+//! with `--car-model` (and its bank/key) drives a spec car the same way, in slot 5: without a bank it has no
+//! generated default bank yet (logged), as its pack file gave.
 //! `--codriver-mod`
 //! calls the notes with a co-driver pack (`rbr_sound::custom_codriver`; without it the built-in pack), its Pacenote
 //! plugin folder: the voice (default `PaceNote.ini`'s), the style and range set when the notes name none (default `Rbr.ini`), and the stage's note file
@@ -154,7 +156,7 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
             "--surface" => args.surface = Some(value()?),
             "--ngp-physics" => ngp_physics = Some(PathBuf::from(value()?)),
             "--rsf-car" => args.rsf_car = Some(value()?),
-            flag @ ("--car-pack" | "--car-model" | "--car-bank" | "--car-key") => {
+            flag @ ("--car-pack" | "--car-spec" | "--car-model" | "--car-bank" | "--car-key") => {
                 let v = value()?;
                 assert!(args.pack_car.take(flag, &v));
             }
@@ -188,7 +190,7 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
             .map_err(|e| e.to_string())?
             .with_file_name(format!("rbr-standalone{}", std::env::consts::EXE_SUFFIX)),
     };
-    if args.rsf_car.is_some() || args.pack_car.pack.is_some() {
+    if args.rsf_car.is_some() || args.pack_car.pack.is_some() || args.pack_car.spec.is_some() {
         args.car = Some(rbr_formats::car_pack::SLOT.to_string());
     }
     args.pack_car.check(args.rsf_car.is_some())?;
@@ -197,11 +199,15 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
 }
 
 /// A pack car's default-bank params: an RSF car's from its install, else the `--car-pack` pack and model.
+/// A spec car has no pack file for them yet: its params would come from the spec's core.
 fn default_params(args: &Args) -> Result<rbr_sound::default_bank::EngineParams, String> {
     use rbr_sound::default_bank::EngineParams;
     if let Some(key) = &args.rsf_car {
         let root = std::env::var_os("RBR_RSF").map(PathBuf::from).ok_or("RBR_RSF is not set")?;
         return EngineParams::for_rsf(&root, key);
+    }
+    if args.pack_car.spec.is_some() {
+        return Err("a spec car has no default bank yet (give --car-bank)".into());
     }
     let pack = args.pack_car.pack.as_deref().ok_or("no pack car")?;
     let model = args.pack_car.model.as_deref().ok_or("--car-pack needs --car-model")?;
@@ -526,7 +532,7 @@ fn run() -> Result<(), String> {
     if let Some(surface) = &args.surface {
         command.args(["--surface", surface]);
     }
-    if args.rsf_car.is_none() && args.pack_car.pack.is_none() {
+    if args.rsf_car.is_none() && args.pack_car.pack.is_none() && args.pack_car.spec.is_none() {
         command.args(["--car", &car]);
     }
     command.args(["--frames", "-"]);
@@ -646,7 +652,7 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
     // forces it on a bank car too; `--no-fmod` keeps slot 5's retail sound, the 1.02 reference: both A/B renders).
     if args.fmod
         && (models.fmod.is_none() || args.default_bank)
-        && (args.rsf_car.is_some() || args.pack_car.pack.is_some())
+        && (args.rsf_car.is_some() || args.pack_car.pack.is_some() || args.pack_car.spec.is_some())
     {
         match default_params(args) {
             Ok(params) => match rbr_sound::fmod::FmodCar::new(&rbr_sound::default_bank::bank(&params)) {
@@ -897,6 +903,13 @@ mod tests {
         assert_eq!(
             (args.pack_car.model.as_deref(), args.pack_car.key.as_deref()),
             (Some(Path::new("/R/Cars/evo/evo.sgc")), Some("rsf-24"))
+        );
+        // A spec car runs in its slot too, on `--car-spec --car-model`.
+        let args = run("--recording R --out O --ngp-physics N --car-spec /cars/specs/evo.json --car-model /R/Cars/evo/evo.sgc --car-bank B --car-key spec-evo").unwrap();
+        assert_eq!((args.car, args.pack_car.spec), (Some("5".to_owned()), Some(PathBuf::from("/cars/specs/evo.json"))));
+        assert_eq!(
+            (args.pack_car.model.as_deref(), args.pack_car.key.as_deref()),
+            (Some(Path::new("/R/Cars/evo/evo.sgc")), Some("spec-evo"))
         );
         let args = run("--recording R --out O --ngp-physics N --camera trackside --no-fmod").unwrap();
         assert!(matches!(args.camera, Camera::Trackside { .. }) && !args.fmod);

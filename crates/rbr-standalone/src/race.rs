@@ -110,7 +110,7 @@ pub fn race(args: &Args, data: Data, stage: &StageData, car: u32) -> Result<(Dat
         None => boot::surface(stage.number),
     });
     let tyre = args.tyre.or_else(|| recording.and_then(|r| recorded_word(r, 3))).unwrap_or(boot::default_tyre(surface));
-    let (data, car_pack) = match (args.rsf_car.as_deref(), args.car_spec.as_deref()) {
+    let (data, car_pack) = match (args.rsf_car.as_deref(), args.pack_car.spec.as_deref()) {
         (Some(key), _) => {
             let (data, pack) = rsf_car(data, key, surface)?;
             (data, Some(pack))
