@@ -219,6 +219,24 @@ the launch and the open diffs (NGP's locked centre diff and slip-controlled laun
 the shift/clutch losses; braking is the locked-wheel friction level. Full per-car table from the slice-1
 run is in the worker report (ours: `examples/pace`, NGP: pad traces as above).
 
+## Slice 2: diffs by kind (`physics/car-slice2-diffs`)
+
+The driveline now honours each diff's kind from the core (`DiffKind`, with the mapped lock's throttle,
+brake and speed curves added to the core and claimed in `rbr-ngp-car` from the tarmac default setup's
+control-unit maps; round trip and init trees bit-equal). Physical model, semi-implicit at 0.007 s: open
+locks nothing; locked is rigid (the impulse that equalises its outputs' speeds that step); torque-biasing
+allocates carrier torque toward the side whose tyre reacts more, capped at its preload plus its power or
+coast share of half the carrier torque beyond the even split; viscous couples in proportion to its speed
+difference (coefficient `lock_power x peak torque x` a documented default in `defaults.rs`, the core has
+no viscous key); mapped locks up to its preload torque (`*DiffMaxTorque`) times the largest of its
+throttle, brake and speed map values. Left-foot centre maps and the handbrake release stay in `ngp.*`
+(the VCU round). Measured on the same 42-car pad comparison: 0-100 median +23.2% -> +22.3% (worst Celica
+ST185 +48.9% -> +48.3%; the mapped-centre Xsara WRC and Focus improve most, +21% -> +14% and +29% -> +13%),
+100-0 median +16.6% -> +17.9% (worst +39.9% -> +29.2%), CG height unchanged (+18 mm median). On a uniform
+pad the diffs move little total force (the tyres are mostly unsaturated and the launch is clutch-bog
+limited: engine speed falls to a few hundred rpm as the gear engages, where NGP's slip-controlled launch
+holds it up; that aid is gameplay's, decision 6).
+
 ## Decisions (user, 2026-12-10)
 
 1. The bar: the tolerances above with `max(band, 3 x floor)`; close enough = 90 % of car x metric pass and no car fails a
