@@ -1,13 +1,13 @@
 //! `nearest SPEC.json [--exclude NAME]`: the installed packs nearest a spec, nearest first, with the distance
 //! `synth::nearest_to` ranks by (squared, in log mass and log power).
-use rbr_ac_cars::synth::{nearest_to, Want};
+use rbr_ngp_car::fill::{nearest_to, Want};
 use std::path::PathBuf;
 
 fn main() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let spec = rbr_car_spec::CarSpec::read(&PathBuf::from(args.first().ok_or("nearest needs SPEC.json")?))?;
     let rsf = std::env::var_os("RBR_RSF").map(PathBuf::from);
-    let (mut peers, _) = rbr_ac_cars::corpus::load(&rbr_ac_cars::corpus::default_dirs(rsf.as_deref()));
+    let (mut peers, _) = rbr_ngp_car::fill::load_peers(&rbr_ngp_car::fill::default_dirs(rsf.as_deref()));
     for w in args.windows(2).filter(|w| w[0] == "--exclude") {
         peers.retain(|p| !p.name.to_lowercase().contains(&w[1].to_lowercase()));
     }

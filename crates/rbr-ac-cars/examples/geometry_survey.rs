@@ -1,11 +1,8 @@
 //! `geometry_survey CARS_DIR`: converts the suspension of every car the reader takes and prints, per axle, the kind, the
 //! outcome and the fit against AC's own linkage (largest camber and toe difference in degrees and half-track in mm over
 //! +-80 mm of travel, the miss at rest in mm).
-use rbr_ac_cars::{
-    car::AcCar,
-    geometry::axle_geometry,
-    source::{CarData, Prefer},
-};
+use rbr_ac_cars::{car::AcCar, source::{CarData, Prefer}};
+use rbr_ngp_car::geometry::axle_geometry;
 use std::path::Path;
 
 fn main() {

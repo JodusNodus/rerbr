@@ -4,7 +4,7 @@
 //! car folder and also measures the frontal area from the model and the displacement from `ui_car.json`.
 //!
 //! [`car_from_spec`] is the version 2 car the converter writes (`--car-spec`): the adapted pack of
-//! [`crate::ngp_adapter::adapt_files`] imported through `rbr_ngp_car` (the one pack<->core mapping, `slots`), with
+//! `rbr_ngp_car::fill::adapt_files` imported through `rbr_ngp_car` (the one pack<->core mapping, `slots`), with
 //! the core fields the adapter took from AC marked [`Source::Ac`]/[`Source::Derived`] and everything else — the
 //! reference pack's thermal, tyre, setup-range and map values, kept verbatim in the `ngp` namespace — left at the
 //! file's source, [`Source::Guess`]: v2 has no per-file provenance in a namespace, so the guess is the file's.
@@ -16,8 +16,8 @@
 //! `y` left, `z` up, origin on the ground under the rear axle's centre line: a left-wheel point `p` of an axle at
 //! `axle_x` (0 rear, wheelbase front) with tyre radius `r` and track `t` is `[axle_x + p.z, t/2 - p.x, r + p.y]`.
 use crate::car::{AcCar, Axle as AcAxle, Drive, SuspensionKind as AcKind};
-use crate::corpus::Peer;
-use crate::ngp_adapter::Report;
+use rbr_ngp_car::fill::Peer;
+use rbr_ngp_car::fill::Report;
 use crate::source::{CarData, Prefer};
 use rbr_car_spec as spec;
 use rbr_car_spec::car::{Car, Source};
@@ -247,12 +247,12 @@ fn displacement_in(text: &str) -> Option<f64> {
     None
 }
 
-/// The version 2 car of `spec` on the installed pack nearest it: the adapted pack ([`crate::ngp_adapter::adapt_files`])
+/// The version 2 car of `spec` on the installed pack nearest it: the adapted pack (`rbr_ngp_car::fill::adapt_files`)
 /// imported to a [`Car`], its `ngp` namespace the adapted files verbatim with a hole where the core owns a value, and
 /// every core field marked where it came from ([`mark_sources`]; the rest is the reference's, at the file's
 /// [`Source::Guess`]). The notes are the adapter's (the reference pack, the kept axles, the torque scale).
 pub fn car_from_spec(spec: &CarSpec, corpus: &[Peer]) -> Result<(Car, Vec<String>), String> {
-    let (files, report) = crate::ngp_adapter::adapt_files(spec, corpus)?;
+    let (files, report) = rbr_ngp_car::fill::adapt_files(spec, corpus)?;
     let pack: Vec<rbr_ngp_car::PackFile> =
         files.into_iter().map(|(name, bytes)| rbr_ngp_car::PackFile { name, bytes }).collect();
     let imported = rbr_ngp_car::import(&spec.name, &pack)?;

@@ -4,8 +4,8 @@
 //! share: how many differ by label (`spec`, `derived`, `ngp-constant` in the first run), and lists every `spec` or
 //! `derived` key whose value is not identical in the three. With `--out DIR` the three packs are kept there (`full`,
 //! `minus-its-seven-nearest`, `every-third`).
-use rbr_ac_cars::provenance::{Provenance, Source};
-use rbr_ac_cars::synth::{nearest_to, Want};
+use rbr_ngp_car::provenance::{Provenance, Source};
+use rbr_ngp_car::fill::{nearest_to, Want};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -26,7 +26,7 @@ fn main() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let spec = rbr_car_spec::CarSpec::read(&PathBuf::from(args.first().ok_or("dependence needs SPEC.json")?))?;
     let rsf = std::env::var_os("RBR_RSF").map(PathBuf::from);
-    let (mut full, _) = rbr_ac_cars::corpus::load(&rbr_ac_cars::corpus::default_dirs(rsf.as_deref()));
+    let (mut full, _) = rbr_ngp_car::fill::load_peers(&rbr_ngp_car::fill::default_dirs(rsf.as_deref()));
     for w in args.windows(2).filter(|w| w[0] == "--exclude") {
         full.retain(|p| !p.name.to_lowercase().contains(&w[1].to_lowercase()));
     }
@@ -34,7 +34,7 @@ fn main() -> Result<(), String> {
     let chosen: Vec<String> = nearest_to(&full, &want, 7)?.iter().map(|p| p.name.clone()).collect();
     println!("the seven nearest: {}", chosen.join(", "));
     let take = |keep: &dyn Fn(usize, &str) -> bool| -> Vec<_> {
-        let (peers, _) = rbr_ac_cars::corpus::load(&rbr_ac_cars::corpus::default_dirs(rsf.as_deref()));
+        let (peers, _) = rbr_ngp_car::fill::load_peers(&rbr_ngp_car::fill::default_dirs(rsf.as_deref()));
         peers
             .into_iter()
             .filter(|p| {

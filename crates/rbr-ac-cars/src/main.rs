@@ -58,10 +58,12 @@ fn run() -> Result<(), String> {
             let out =
                 args.windows(2).find(|w| w[0] == "--out").map(|w| w[1].clone()).ok_or("baseline needs --out DIR")?;
             let car = AcCar::read(&name, &CarData::open(dir, prefer)?)?;
-            let dirs =
-                rbr_ac_cars::corpus::default_dirs(std::env::var_os("RBR_RSF").map(std::path::PathBuf::from).as_deref());
-            let (peers, _) = rbr_ac_cars::corpus::load(&dirs);
-            for (file, bytes) in rbr_ac_cars::synth::baseline(&peers, &car)? {
+            let dirs = rbr_ngp_car::fill::default_dirs(
+                std::env::var_os("RBR_RSF").map(std::path::PathBuf::from).as_deref(),
+            );
+            let (peers, _) = rbr_ngp_car::fill::load_peers(&dirs);
+            let want = rbr_ngp_car::fill::Want::from_spec(&rbr_ac_cars::spec::to_spec(&car));
+            for (file, bytes) in rbr_ngp_car::fill::baseline_to(&peers, &want)?.files {
                 let path = Path::new(&out).join(file);
                 std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
                 std::fs::write(path, bytes).map_err(|e| e.to_string())?;
@@ -128,13 +130,13 @@ fn run() -> Result<(), String> {
 /// The installed NGP packs to adapt onto: `--corpus DIR` (repeatable; default `$RBR_RSF/rsfdata/cars`), minus any whose
 /// name contains an `--exclude` (a leave-one-out test), and with `--every N` every Nth pack by name only (a small
 /// population, for the dependence test).
-fn corpus(args: &[String]) -> Vec<rbr_ac_cars::corpus::Peer> {
+fn corpus(args: &[String]) -> Vec<rbr_ngp_car::fill::Peer> {
     let mut dirs: Vec<std::path::PathBuf> =
         args.windows(2).filter(|w| w[0] == "--corpus").map(|w| w[1].clone().into()).collect();
     if dirs.is_empty() {
-        dirs = rbr_ac_cars::corpus::default_dirs(std::env::var_os("RBR_RSF").map(std::path::PathBuf::from).as_deref());
+        dirs = rbr_ngp_car::fill::default_dirs(std::env::var_os("RBR_RSF").map(std::path::PathBuf::from).as_deref());
     }
-    let (mut peers, skipped) = rbr_ac_cars::corpus::load(&dirs);
+    let (mut peers, skipped) = rbr_ngp_car::fill::load_peers(&dirs);
     for w in args.windows(2).filter(|w| w[0] == "--exclude") {
         peers.retain(|p| !p.name.to_lowercase().contains(&w[1].to_lowercase()));
     }
@@ -155,10 +157,10 @@ fn print_report(report: &rbr_ac_cars::convert::Report, args: &[String], out: &st
         println!("note: {note}");
     }
     if args.iter().any(|a| a == "--provenance") {
-        println!("provenance (keys by file and source):\n{}", rbr_ac_cars::provenance::table(&report.provenance));
+        println!("provenance (keys by file and source):\n{}", rbr_ngp_car::provenance::table(&report.provenance));
         println!(
             "keys from the NGP cars (file, block, count, names):\n{}",
-            rbr_ac_cars::provenance::ngp_constant_families(&report.provenance)
+            rbr_ngp_car::provenance::ngp_constant_families(&report.provenance)
         );
     }
     println!("{} values changed; pack written to {out}", report.changes.len());
@@ -187,7 +189,7 @@ fn pack(args: &[String]) -> Result<(), String> {
 /// The NGP packs the physics is learnt from: RSF's and the added cars' own.
 fn corpus_dirs(cars: &Path) -> Vec<std::path::PathBuf> {
     let rsf = std::env::var_os("RBR_RSF").map(std::path::PathBuf::from);
-    let mut dirs = rbr_ac_cars::corpus::default_dirs(rsf.as_deref());
+    let mut dirs = rbr_ngp_car::fill::default_dirs(rsf.as_deref());
     dirs.push(cars.join("rsfdata/cars"));
     dirs
 }
@@ -219,7 +221,7 @@ fn list_addable(args: &[String]) -> Result<(), String> {
     let root = args.first().map(std::path::PathBuf::from).or_else(|| std::env::var_os("AC_ROOT").map(Into::into));
     let root = root.ok_or("list-addable needs AC_ROOT or the install's folder")?;
     let cars = rbr_ac_cars::add::cars_folder().unwrap_or_default();
-    let (peers, _) = rbr_ac_cars::corpus::load(&corpus_dirs(&cars));
+    let (peers, _) = rbr_ngp_car::fill::load_peers(&corpus_dirs(&cars));
     let mut names: Vec<_> =
         std::fs::read_dir(root.join("content/cars")).map_err(|e| e.to_string())?.flatten().collect();
     names.sort_by_key(|e| e.file_name());
@@ -227,7 +229,8 @@ fn list_addable(args: &[String]) -> Result<(), String> {
         let name = e.file_name().to_string_lossy().into_owned();
         let Ok(data) = CarData::open(&e.path(), Prefer::Archive) else { continue };
         let Ok(car) = AcCar::read(&name, &data) else { continue };
-        if rbr_ac_cars::synth::nearest(&peers, &car, 1).is_ok() {
+        let want = rbr_ngp_car::fill::Want::from_spec(&rbr_ac_cars::spec::to_spec(&car));
+        if rbr_ngp_car::fill::nearest_to(&peers, &want, 1).is_ok() {
             println!("{name}\t{}", rbr_ac_cars::add::display_name(&e.path()));
         }
     }

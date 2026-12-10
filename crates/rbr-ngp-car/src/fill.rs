@@ -1,22 +1,402 @@
-//! The NGP adapter: a [`CarSpec`] (ReRBR's own description of a car) onto an NGP physics pack. A pack of an NGP car, the
-//! reference, is copied and everything the spec defines is written over it; what the spec has no counterpart for
-//! (thermal and wear data, the diff maps, the hinge geometry of an axle the spec does not record, the hinged body
-//! parts, the brake pads, tyre grip) is the reference's: the NGP-only constants. The reference is the installed pack
-//! nearest the spec by drive layout, mass and power ([`reference`]); a donor pack or the median of the nearest seven
-//! (the launcher's path, `convert`) can stand in. Every change is listed in the [`Report`], old value and new, and every
-//! key's source (`spec`, `derived` or `ngp-constant`) in its provenance.
+//! Filling a car that has no `ngp` namespace from the installed NGP packs: the nearest pack by drive layout, gear
+//! count, log mass and log power supplies the pack text, the encodings NGP reads but the core does not own (gear
+//! rows and shift tables, the options' torque rows, the centre diff's map and a type 7 split, a downforce key the
+//! reference lacks, the disc and tyre keys, the strut fit's keys, the centre of gravity's forward component) are
+//! written into it, and the result is imported through the slot table ([`crate::slots`]) so the core owns what it
+//! can. Peers are read from the folders given ([`load_peers`]) and never written to; a caller converting many cars
+//! loads them once.
+//!
+//! The median-of-seven baseline (`baseline_to`, `from_median`) is the launcher's older path, kept for the move and
+//! removed when everything runs on the single nearest peer.
+//! The suspension fit ([`crate::geometry`]) sits here: its outputs are NGP strut keys.
+
 use crate::gears;
 use crate::geometry::{axle_geometry, from_pack, pose, spring_free_length, steering_gain, Params, WheelGeometry, V3};
 use crate::lsp_patch::Lsp;
-use crate::provenance::{self, Provenance, Writes};
+use crate::provenance::{self, Provenance, Source, Writes};
+use crate::tree::{Block, Item};
 use rbr_car_spec::{Axle, CarSpec, Diff, DiffPosition, Layout};
 #[cfg(test)]
 use rbr_car_spec::{FastDamping, SuspensionKind, Tyre};
-use std::collections::BTreeMap;
-use std::path::Path;
+use rbr_formats::car_pack::Pack;
+use rbr_formats::car_specs::{CarSpecs, Drive};
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
 
-/// The surfaces every pack has: files `<s>.lsp`, `r_<s>.lsp`, `setups/d_<s>.lsp`.
-const SURFACES: [&str; 3] = ["tarmac", "gravel", "snow"];
+pub const SURFACES: [&str; 3] = ["tarmac", "gravel", "snow"];
+
+/// The files of a pack the conversion writes.
+pub fn file_names() -> Vec<String> {
+    let mut v = vec!["common.lsp".to_owned()];
+    for s in SURFACES {
+        v.extend([format!("{s}.lsp"), format!("r_{s}.lsp"), format!("setups/d_{s}.lsp")]);
+    }
+    v
+}
+
+pub struct Peer {
+    pub name: String,
+    pub specs: CarSpecs,
+    /// Gear slots in `r_tarmac.lsp`'s `Gears` (reverse, neutral and the gears).
+    pub gear_slots: usize,
+    pub files: BTreeMap<String, Block>,
+}
+
+fn gear_slots(r_tarmac: &Block) -> Option<usize> {
+    fn find(b: &Block, key: &str) -> Option<usize> {
+        b.items.iter().find_map(|i| match i {
+            crate::tree::Item::Entry { key: k, values } if k == key => values.first()?.parse().ok(),
+            crate::tree::Item::Child(c) => find(c, key),
+            _ => None,
+        })
+    }
+    find(r_tarmac, "Gears")
+}
+
+fn load_pack(pack: &Pack) -> Result<Peer, String> {
+    // A folder's whole name (`BMW M3 E30 Gr. A Rally Spec (Assetto Corsa)` has a dot); a zip's without `.zip`.
+    let path = pack.path();
+    let name = if path.is_dir() { path.file_name() } else { path.file_stem() };
+    let name = name.map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let text = |f: &str| pack.read(f).map(|b| String::from_utf8_lossy(&b).into_owned());
+    let specs = CarSpecs::parse(&text("common.lsp")?, &text("r_tarmac.lsp")?).ok_or("no NGP engine keys")?;
+    let mut files = BTreeMap::new();
+    for f in file_names() {
+        files.insert(f.clone(), Block::parse(&text(&f)?).map_err(|e| format!("{f}: {e}"))?);
+    }
+    let gear_slots = gear_slots(&files["r_tarmac.lsp"]).ok_or("no Gears")?;
+    Ok(Peer { name, specs, gear_slots, files })
+}
+
+/// Every pack directly under `dirs` (a folder with `common.lsp`, or a `.zip`; a folder wins over its zip) that is an
+/// NGP car with all the files. Packs that do not load are skipped and listed in the second value.
+pub fn load_peers(dirs: &[PathBuf]) -> (Vec<Peer>, Vec<String>) {
+    let (mut peers, mut skipped) = (Vec::new(), Vec::new());
+    for dir in dirs {
+        let Ok(rd) = std::fs::read_dir(dir) else { continue };
+        let mut entries: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
+        entries.sort();
+        for path in &entries {
+            let is_zip = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip"));
+            if (path.is_dir() && !path.join("common.lsp").is_file()) || (!path.is_dir() && !is_zip) {
+                continue;
+            }
+            if is_zip && path.with_extension("").is_dir() {
+                continue;
+            }
+            match Pack::open(path).and_then(|p| load_pack(&p)) {
+                Ok(peer) if !peers.iter().any(|q: &Peer| q.name == peer.name) => peers.push(peer),
+                Ok(_) => {}
+                Err(e) => skipped.push(format!("{}: {e}", path.display())),
+            }
+        }
+    }
+    (peers, skipped)
+}
+
+pub fn drive_matches(a: Drive, b: Drive) -> bool {
+    a == b
+}
+
+pub fn default_dirs(rsf: Option<&Path>) -> Vec<PathBuf> {
+    rsf.map(|r| vec![r.join("rsfdata/cars")]).unwrap_or_default()
+}
+
+/// How many installed cars a value is the median of.
+pub const NEAREST: usize = 7;
+
+/// Keys of the wheel blocks that are one geometry: taken from the nearest car, not mixed.
+const COHERENT: [&str; 30] = [
+    "vecDriveAxleJointPos_VF",
+    "DriveAxleMountOffset",
+    "vecSteeringAxis_VF",
+    "WishboneLength",
+    "vecJointMount_VF",
+    "vecJointAxis_VF",
+    "vecSteeringMount_VF",
+    "vecStrutRodMount_SF",
+    "vecStrutHubPoint_SF",
+    "vecStrutHubAxis_SF",
+    "StrutDimX",
+    "StrutDimZ",
+    "WishboneSign",
+    "SteeringSign",
+    "vecPosOffset_NGP",
+    // The setup's wheel and spring blocks hold the same geometry's lengths and slots.
+    "TopMountSlot",
+    "SteeringRodLength",
+    "StrutPlatformHeight",
+    "WheelAxisInclination",
+    "SpringLength",
+    "HelperSpringLength",
+    // The options' top mounts sit on the same geometry (a mix of cars' tops on one car's joints leans the strut).
+    "nTopMountPositions",
+    "vecTopMount00",
+    "vecTopMount01",
+    "vecTopMount02",
+    "vecTopMount03",
+    "vecTopMount04",
+    "vecTopMount05",
+    "vecTopMount06",
+    "vecTopMount07",
+];
+
+/// The drivetrain type's keys: the bitfield `Features_NGP` (its median is a type no peer has) and the diffs' maps, ranges
+/// and speed tables, which only mean something with their type. Whole from the nearest car, as the geometry is.
+fn drivetrain_key(key: &str) -> bool {
+    key == "Features_NGP"
+        || ["CenterDiff", "CenterSpeedMap", "FrontDiff", "RearDiff", "DiffMapLock"].iter().any(|p| key.starts_with(p))
+}
+
+/// What picks the installed cars nearest a car: its drive layout, gear count, mass and peak power.
+#[derive(Clone, Copy, Debug)]
+pub struct Want {
+    pub drive: Drive,
+    /// Gear slots: reverse, neutral and the gears.
+    pub slots: usize,
+    /// kg.
+    pub mass: f64,
+    /// Peak power at the crank, W.
+    pub power: f64,
+}
+
+impl Want {
+
+    pub fn from_spec(spec: &rbr_car_spec::CarSpec) -> Want {
+        use rbr_car_spec::Layout;
+        let drive = match spec.driveline.layout {
+            Layout::Fwd => Drive::Front,
+            Layout::Rwd => Drive::Rear,
+            Layout::Awd => Drive::All,
+        };
+        Want { drive, slots: spec.driveline.gear_ratios.len() + 2, mass: spec.body.mass, power: spec.peak_power() }
+    }
+}
+
+
+/// The nearest peers for what a car wants.
+pub fn nearest_to<'a>(corpus: &'a [Peer], want: &Want, count: usize) -> Result<Vec<&'a Peer>, String> {
+    let (drive, slots) = (want.drive, want.slots);
+    let same_drive: Vec<&Peer> = corpus.iter().filter(|p| p.specs.drive == drive).collect();
+    let Some(gap) = same_drive.iter().map(|p| p.gear_slots.abs_diff(slots)).min() else {
+        return Err(format!("no installed NGP car with {drive:?} drive"));
+    };
+    let mut v: Vec<&Peer> = same_drive.into_iter().filter(|p| p.gear_slots.abs_diff(slots) == gap).collect();
+    let (lm, lp) = (want.mass.ln(), want.power.max(1.0).ln());
+    let dist =
+        |p: &Peer| ((p.specs.mass as f64).ln() - lm).powi(2) + ((p.specs.power as f64).max(1.0).ln() - lp).powi(2);
+    v.sort_by(|a, b| dist(a).total_cmp(&dist(b)));
+    v.truncate(count);
+    Ok(v)
+}
+
+/// The median of numeric columns, and whether it is one: text and ragged values are the nearest car's.
+fn median(values: &[&Vec<String>]) -> (Vec<String>, bool) {
+    let n = values[0].len();
+    let same_arity = values.iter().all(|v| v.len() == n);
+    if !same_arity || n == 0 || values.iter().flat_map(|v| v.iter()).any(|t| t.parse::<f64>().is_err()) {
+        return (values[0].clone(), false);
+    }
+    let column = |i: usize| {
+        let mut col: Vec<&String> = values.iter().map(|v| &v[i]).collect();
+        col.sort_by(|a, b| a.parse::<f64>().unwrap().total_cmp(&b.parse::<f64>().unwrap()));
+        col[col.len() / 2].clone()
+    };
+    ((0..n).map(column).collect(), true)
+}
+
+/// What names an item among its siblings: child or entry, key or ident, and its number among those with the same.
+pub type Id = (bool, String, usize);
+/// The ids from the file's root down to an item.
+pub type Chain = Vec<Id>;
+/// Where each entry of a merged file got its value.
+pub type Sources = HashMap<Chain, Source>;
+
+/// Each item of a block with what names it among its siblings: kind, key or ident, and its number among those with
+/// the same (the four `Wheel` wrappers of a surface file, a key repeated).
+pub fn identified(block: &Block) -> Vec<(Id, &Item)> {
+    let mut count: std::collections::HashMap<(bool, &str), usize> = Default::default();
+    block
+        .items
+        .iter()
+        .map(|item| {
+            let (child, name) = match item {
+                Item::Entry { key, .. } => (false, key.as_str()),
+                Item::Child(c) => (true, c.ident()),
+            };
+            let n = count.entry((child, name)).or_default();
+            *n += 1;
+            ((child, name.to_owned(), *n - 1), item)
+        })
+        .collect()
+}
+
+/// The blocks merged: items by first appearance (nearest car first), kept when a majority of the blocks have them.
+/// A coherent group (the geometry keys of `COHERENT` inside a wheel's blocks, and `SteeringRackRatio`) is the nearest
+/// block's whole: its values, and its absences (a key it lacks is not taken from another car, however many have it).
+/// `sources` gets where each entry's value came from, keyed by `chain` plus the entry.
+fn merge(blocks: &[&Block], coherent: bool, chain: &mut Chain, sources: &mut Sources) -> Block {
+    let mut out = Block { name: blocks[0].name.clone(), via: blocks[0].via.clone(), items: Vec::new() };
+    let need = blocks.len().div_ceil(2);
+    let ids: Vec<Vec<(Id, &Item)>> = blocks.iter().map(|b| identified(b)).collect();
+    let mut seen: Vec<Id> = Vec::new();
+    for list in &ids {
+        for (id, _) in list {
+            if seen.contains(id) {
+                continue;
+            }
+            seen.push(id.clone());
+            let found: Vec<&Item> =
+                ids.iter().filter_map(|l| l.iter().find(|(i, _)| i == id).map(|(_, it)| *it)).collect();
+            // The rack ratio's sign belongs with the steering signs of the geometry it steers (the cars whose rack is
+            // ahead of the axle have the opposite sign), so it comes from the same car.
+            let whole = !id.0
+                && ((coherent && COHERENT.contains(&id.1.as_str()))
+                    || id.1 == "SteeringRackRatio"
+                    || drivetrain_key(&id.1));
+            // Lamp signals are all `1` where a pack has them: any one car's block will do.
+            let any = id.0 && id.1 == "LightSystem";
+            let owner_has = ids[0].iter().any(|(i, _)| i == id);
+            let keep = if whole { owner_has } else { found.len() >= if any { 1 } else { need } };
+            if !keep {
+                continue;
+            }
+            chain.push(id.clone());
+            if id.0 {
+                let kids: Vec<&Block> =
+                    found.iter().filter_map(|i| if let Item::Child(c) = i { Some(c) } else { None }).collect();
+                // A wheel wrapper holds one `CAR_WHEEL_xx`: its keys are one geometry.
+                let geometry =
+                    |b: &Block| ["CAR_WHEEL_", "Wheel", "SpringDamper"].iter().any(|p| b.ident().starts_with(p));
+                let wheel =
+                    geometry(kids[0]) || kids[0].items.iter().any(|i| matches!(i, Item::Child(c) if geometry(c)));
+                out.items.push(Item::Child(merge(&kids, coherent || wheel, chain, sources)));
+            } else {
+                let vals: Vec<&Vec<String>> = found
+                    .iter()
+                    .filter_map(|i| if let Item::Entry { values, .. } = i { Some(values) } else { None })
+                    .collect();
+                let (values, source) = if vals.iter().all(|v| *v == vals[0]) {
+                    (vals[0].clone(), Source::Common)
+                } else if whole {
+                    (vals[0].clone(), Source::Nearest)
+                } else {
+                    let (values, numeric) = median(&vals);
+                    (values, if numeric { Source::Median } else { Source::Nearest })
+                };
+                sources.insert(chain.clone(), source);
+                out.items.push(Item::Entry { key: id.1.clone(), values });
+            }
+            chain.pop();
+        }
+    }
+    out
+}
+
+/// The baseline files of a pack and where each key's value came from.
+pub struct Baseline {
+    pub files: BTreeMap<String, Vec<u8>>,
+    pub sources: BTreeMap<String, Sources>,
+}
+
+/// The baseline pack for what a car wants.
+pub fn baseline_to(corpus: &[Peer], want: &Want) -> Result<Baseline, String> {
+    let peers = nearest_to(corpus, want, NEAREST)?;
+    let (mut files, mut sources) = (BTreeMap::new(), BTreeMap::new());
+    for f in file_names() {
+        let blocks: Vec<&Block> = peers.iter().map(|p| &p.files[&f]).collect();
+        let mut src = Sources::new();
+        let merged = merge(&blocks, false, &mut Vec::new(), &mut src);
+        files.insert(f.clone(), merged.text().into_bytes());
+        sources.insert(f, src);
+    }
+    Ok(Baseline { files, sources })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn wheel(top: &str, other: &str) -> Block {
+        Block::parse(&format!(
+            "((\"Wheel\"\n (\"WheelOptionsLF\"\n  nTopMountPositions 7\n  vecTopMount00 {top}\n  Mass {other}\n )))\n"
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn top_mounts_come_whole_from_the_nearest_car_with_the_joints() {
+        let (a, b, c) = (wheel("0.42 -2.51 0.66", "1"), wheel("0.56 -2.39 0.70", "5"), wheel("0.50 -2.30 0.80", "9"));
+        let text = merge(&[&a, &b, &c], false, &mut Vec::new(), &mut Sources::new()).text();
+        assert!(text.contains("vecTopMount00") && text.contains("0.42 -2.51 0.66"), "{text}");
+        // A key not in the list is still the median of the peers'.
+        assert!(text.contains("Mass\t\t5"), "{text}");
+    }
+
+    fn options(positions: Option<&str>, mounts: &[(&str, &str)]) -> String {
+        let mut t = String::from("((\"Wheel\"\n (\"WheelOptionsLF\"\n");
+        if let Some(n) = positions {
+            t += &format!("  nTopMountPositions {n}\n");
+        }
+        for (k, v) in mounts {
+            t += &format!("  {k} {v}\n");
+        }
+        t + " )))\n"
+    }
+
+    #[test]
+    fn a_coherent_group_is_the_nearest_cars_with_its_absences() {
+        // The nearest car has one top mount; the two others have three, a majority holds `vecTopMount01`.
+        let a = Block::parse(&options(Some("0"), &[("vecTopMount00", "1 1 1")])).unwrap();
+        let three = [("vecTopMount00", "2 2 2"), ("vecTopMount01", "3 3 3"), ("vecTopMount02", "4 4 4")];
+        let b = Block::parse(&options(Some("2"), &three)).unwrap();
+        let c = Block::parse(&options(Some("2"), &three)).unwrap();
+        let mut src = Sources::new();
+        let text = merge(&[&a, &b, &c], false, &mut Vec::new(), &mut src).text();
+        assert!(text.contains("nTopMountPositions\t\t0") && text.contains("vecTopMount00\t\t1 1 1"), "{text}");
+        assert!(!text.contains("vecTopMount01") && !text.contains("vecTopMount02"), "{text}");
+        // The nearest car lacking `nTopMountPositions` leaves it out whatever the others hold.
+        let a = Block::parse(&options(None, &[("vecTopMount00", "1 1 1")])).unwrap();
+        let text = merge(&[&a, &b, &c], false, &mut Vec::new(), &mut Sources::new()).text();
+        assert!(!text.contains("nTopMountPositions"), "{text}");
+        // A key outside the group is still the others' median.
+        let sources: Vec<Source> = src.values().copied().collect();
+        assert!(sources.contains(&Source::Nearest), "{sources:?}");
+    }
+
+    #[test]
+    fn sources_tell_common_median_and_nearest() {
+        let blk = |m: &str, same: &str| {
+            Block::parse(&format!(
+                "((\"Wheel\"\n (\"CAR_WHEEL_LF\"\n  Mass {m}\n  Same {same}\n  Kind \"x{m}\"\n )))\n"
+            ))
+            .unwrap()
+        };
+        let (a, b, c) = (blk("1", "7"), blk("5", "7"), blk("9", "7"));
+        let mut src = Sources::new();
+        merge(&[&a, &b, &c], false, &mut Vec::new(), &mut src);
+        let by_key = |k: &str| src.iter().find(|(c, _)| c.last().is_some_and(|i| i.1 == k)).map(|(_, s)| *s).unwrap();
+        assert_eq!(by_key("Mass"), Source::Median);
+        assert_eq!(by_key("Same"), Source::Common);
+        assert_eq!(by_key("Kind"), Source::Nearest);
+    }
+
+    #[test]
+    fn the_drivetrain_type_comes_whole_from_the_nearest_car() {
+        let blk = |f: &str, c: &str| {
+            Block::parse(&format!(
+                "((\"X\"\n DriveOptions\n (\"o\"\n  Features_NGP {f}\n  CenterDiffTorqueMax {c}\n  Other {f}\n )))\n"
+            ))
+            .unwrap()
+        };
+        let (a, b, c) = (blk("100", "1"), blk("300", "0"), blk("500", "0"));
+        let text = merge(&[&a, &b, &c], false, &mut Vec::new(), &mut Sources::new()).text();
+        // The median of the three types would be 300; the diff's range goes with the nearest's type.
+        assert!(text.contains("Features_NGP\t\t100") && text.contains("CenterDiffTorqueMax\t\t1"), "{text}");
+        assert!(text.contains("Other\t\t300"), "{text}");
+    }
+}
+
 const WHEELS: [(&str, &str, &str, bool); 4] = [
     ("CAR_WHEEL_LF", "WheelLF", "SpringDamperLF", true),
     ("CAR_WHEEL_RF", "WheelRF", "SpringDamperRF", true),
@@ -102,7 +482,7 @@ pub struct Report {
     pub camber_solved: [bool; 4],
 }
 
-struct Pack {
+struct PackEdit {
     files: BTreeMap<String, Vec<u8>>,
     report: Report,
     /// The keys `apply` wrote from the spec alone, for the provenance.
@@ -111,8 +491,8 @@ struct Pack {
     ref_writes: Writes,
 }
 
-impl Pack {
-    fn read(dir: &Path) -> Result<Pack, String> {
+impl PackEdit {
+    fn read(dir: &Path) -> Result<PackEdit, String> {
         fn walk(dir: &Path, base: &Path, out: &mut BTreeMap<String, Vec<u8>>) -> Result<(), String> {
             for e in std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?.flatten() {
                 let p = e.path();
@@ -127,7 +507,7 @@ impl Pack {
         }
         let mut files = BTreeMap::new();
         walk(dir, dir, &mut files)?;
-        Ok(Pack { files, report: Report::default(), writes: Vec::new(), ref_writes: Vec::new() })
+        Ok(PackEdit { files, report: Report::default(), writes: Vec::new(), ref_writes: Vec::new() })
     }
 
     fn lsp(&self, file: &str) -> Result<Lsp, String> {
@@ -404,14 +784,14 @@ fn write_gear_ids(e: &mut Edit, layout: &gears::Layout) -> Result<(), String> {
 }
 
 /// The installed pack nearest the spec: its drive layout and gear count (or the nearest count), then nearest in log mass
-/// and log power (`synth::nearest`'s first). Every NGP-only constant of the pack comes from it.
-pub fn reference<'a>(corpus: &'a [crate::corpus::Peer], spec: &CarSpec) -> Result<&'a crate::corpus::Peer, String> {
-    let want = crate::synth::Want::from_spec(spec);
-    crate::synth::nearest_to(corpus, &want, 1)?.into_iter().next().ok_or_else(|| "no installed NGP car".to_owned())
+/// and log power (the nearest peer's rule). Every NGP-only constant of the pack comes from it.
+pub fn reference<'a>(corpus: &'a [Peer], spec: &CarSpec) -> Result<&'a Peer, String> {
+    let want = Want::from_spec(spec);
+    nearest_to(corpus, &want, 1)?.into_iter().next().ok_or_else(|| "no installed NGP car".to_owned())
 }
 
 /// The spec as a pack on the reference chosen from `corpus` ([`reference`]), written to `out`.
-pub fn adapt(spec: &CarSpec, corpus: &[crate::corpus::Peer], out: &Path) -> Result<Report, String> {
+pub fn adapt(spec: &CarSpec, corpus: &[Peer], out: &Path) -> Result<Report, String> {
     let (files, report) = adapt_files(spec, corpus)?;
     for (name, bytes) in &files {
         let path = out.join(name);
@@ -425,11 +805,11 @@ pub fn adapt(spec: &CarSpec, corpus: &[crate::corpus::Peer], out: &Path) -> Resu
 /// pack into a version 2 car (`spec::car_from_spec` imports it) instead of writing it.
 pub fn adapt_files(
     spec: &CarSpec,
-    corpus: &[crate::corpus::Peer],
+    corpus: &[Peer],
 ) -> Result<(BTreeMap<String, Vec<u8>>, Report), String> {
     let r = reference(corpus, spec)?;
     let files = r.files.iter().map(|(name, block)| (name.clone(), block.text().into_bytes())).collect();
-    let mut pack = Pack { files, report: Report::default(), writes: Vec::new(), ref_writes: Vec::new() };
+    let mut pack = PackEdit { files, report: Report::default(), writes: Vec::new(), ref_writes: Vec::new() };
     pack.report.notes.push(format!("reference pack: {} (nearest by drive layout, gear count, mass and power)", r.name));
     apply(spec, &mut pack, true)?;
     pack.report.provenance = provenance::classify(&pack.files, None, &pack.writes, &pack.ref_writes)?;
@@ -438,7 +818,7 @@ pub fn adapt_files(
 
 /// The spec onto a copy of the donor pack at `donor`, written to `out`.
 pub fn from_donor(spec: &CarSpec, donor: &Path, out: &Path) -> Result<Report, String> {
-    let mut pack = Pack::read(donor)?;
+    let mut pack = PackEdit::read(donor)?;
     apply(spec, &mut pack, false)?;
     pack.write(out)?;
     Ok(pack.report)
@@ -448,13 +828,13 @@ pub fn from_donor(spec: &CarSpec, donor: &Path, out: &Path) -> Result<Report, St
 /// launcher's path): no donor. `car`'s own values pick the peers, as before the spec existed.
 pub fn from_median(
     spec: &CarSpec,
-    want: &crate::synth::Want,
-    corpus: &[crate::corpus::Peer],
+    want: &Want,
+    corpus: &[Peer],
     out: &Path,
 ) -> Result<Report, String> {
-    let peers = crate::synth::nearest_to(corpus, want, crate::synth::NEAREST)?;
-    let base = crate::synth::baseline_to(corpus, want)?;
-    let mut pack = Pack { files: base.files, report: Report::default(), writes: Vec::new(), ref_writes: Vec::new() };
+    let peers = nearest_to(corpus, want, NEAREST)?;
+    let base = baseline_to(corpus, want)?;
+    let mut pack = PackEdit { files: base.files, report: Report::default(), writes: Vec::new(), ref_writes: Vec::new() };
     pack.report.notes.push(format!(
         "baseline from the median of: {}",
         peers.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ")
@@ -474,7 +854,7 @@ fn car_id(name: &str) -> u32 {
 /// effective radius` (`engine_driveline::brake::brake_step`), `mu` the pad's friction at its working temperature
 /// (`MidBrakeTempCOF_NGP`), the area and radius those of the front (LF) or rear (LB) wheel in `<surface>.lsp`, else
 /// `common.lsp`.
-fn brake_pressure(pack: &Pack, surface: &str, front: bool, torque: f64) -> Result<f64, String> {
+fn brake_pressure(pack: &PackEdit, surface: &str, front: bool, torque: f64) -> Result<f64, String> {
     let wheel = if front { "LF" } else { "LR" };
     let read = |file: &str, key: &str| -> Option<f64> {
         pack.lsp(file).ok()?.get(&["CAR_ROOT", "Drive"], key).ok()?.split_whitespace().next()?.parse().ok()
@@ -486,7 +866,7 @@ fn brake_pressure(pack: &Pack, surface: &str, front: bool, torque: f64) -> Resul
     Ok(torque / (mu * get(format!("BrakePistonArea_{wheel}_NGP"))? * get(format!("BrakeRadiusEff_{wheel}_NGP"))?))
 }
 
-fn apply(spec: &CarSpec, pack: &mut Pack, gear_count_free: bool) -> Result<(), String> {
+fn apply(spec: &CarSpec, pack: &mut PackEdit, gear_count_free: bool) -> Result<(), String> {
     let gears = spec.driveline.gear_ratios.len();
     let limiter = spec.engine.rev_limit_rpm;
     let (rpm, shape, peak) = torque_table(spec);
@@ -1020,7 +1400,7 @@ fn centre_locks(d: &Diff, peak_torque: f64) -> (f64, f64) {
 }
 
 #[cfg(test)]
-mod tests {
+mod adapter_tests {
     use super::*;
 
     /// Text of the three files' gear parts as a pack with `donor_gears` gears holds them (slots 0 to 12; the final drive

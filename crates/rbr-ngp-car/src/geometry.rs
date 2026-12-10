@@ -706,7 +706,6 @@ pub fn describe(g: &WheelGeometry) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::source::{CarData, Prefer};
 
     /// A left front strut corner with made-up round numbers: the ball joint 5 cm off the strut axis, the strut leaning in
     /// at the top and back, the rack ahead of and above the knuckle.
@@ -808,15 +807,4 @@ mod tests {
         assert!((force - 3500.0).abs() < 1e-9);
     }
 
-    /// With the player's install (`AC_ROOT`): the R2's front strut closes exactly on both sides.
-    #[test]
-    fn the_r2_front_strut_is_exact() {
-        let Ok(root) = std::env::var("AC_ROOT") else { return };
-        let dir = std::path::Path::new(&root).join("content/cars/R2_ford_fiesta_2020");
-        let Ok(data) = CarData::open(&dir, Prefer::Archive) else { return };
-        let car = crate::car::AcCar::read("R2_ford_fiesta_2020", &data).unwrap();
-        for g in axle_geometry(&crate::spec::to_spec(&car), false, &Params::default()).unwrap() {
-            assert!(g.fit.camber_deg < 0.05 && g.fit.toe_deg < 0.05 && g.fit.rest_miss < 1e-9, "{:?}", g.fit);
-        }
-    }
 }

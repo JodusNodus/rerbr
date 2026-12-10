@@ -1,11 +1,10 @@
 //! `geometry_check AC_CAR_DIR NGP_PACK_DIR`: the keys `geometry::wheel_geometry` makes of an AC car against the keys of
 //! an NGP pack of the same real car (a research comparison; the pack is only read). Prints, per axle, the wheel centre,
 //! camber, toe and track at rest and their change over +-80 mm of travel for both.
-use rbr_ac_cars::{
-    car::AcCar,
+use rbr_ac_cars::{car::AcCar, source::{CarData, Prefer}};
+use rbr_ngp_car::{
     geometry::{pose, wheel_geometry, WheelGeometry, V3},
     lsp_patch::Lsp,
-    source::{CarData, Prefer},
 };
 use std::path::Path;
 
@@ -123,14 +122,14 @@ fn sum(label: &str, g: &WheelGeometry, t0: f64) -> String {
         down.camber_deg() - b.camber_deg(),
         down.toe_out_deg() - b.toe_out_deg(),
         2000.0 * (down.wheel_centre[0].abs() - b.wheel_centre[0].abs()),
-        rbr_ac_cars::geometry::steering_gain(g) / 1000.0
+        rbr_ngp_car::geometry::steering_gain(g) / 1000.0
     )
 }
 
 fn row(name: &str, g: &WheelGeometry, t0: f64, ground: f64) {
     println!(
         "  {name:<4} steering gain {:+.3} deg/mm (left, per +x rack)",
-        rbr_ac_cars::geometry::steering_gain(g) / 1000.0
+        rbr_ngp_car::geometry::steering_gain(g) / 1000.0
     );
     let base = pose(g, t0, 0.0);
     println!(
@@ -149,7 +148,7 @@ fn row(name: &str, g: &WheelGeometry, t0: f64, ground: f64) {
     }
     println!("{line}");
     for (label, f) in [
-        ("dcamber deg ", (|p: &rbr_ac_cars::geometry::Pose| p.camber_deg()) as fn(&_) -> f64),
+        ("dcamber deg ", (|p: &rbr_ngp_car::geometry::Pose| p.camber_deg()) as fn(&_) -> f64),
         ("dtoe-out deg", |p| p.toe_out_deg()),
         ("dtrack mm   ", |p| 2000.0 * p.wheel_centre[0].abs()),
         ("dheight mm  ", |p| 1000.0 * p.wheel_centre[2]),
@@ -167,7 +166,7 @@ fn row(name: &str, g: &WheelGeometry, t0: f64, ground: f64) {
 
 /// The converted keys against AC's linkage solved as rigid bodies, at wheel-centre heights `bump` mm from rest.
 fn truth(car: &AcCar, rear: bool, g: &WheelGeometry) {
-    let rest = rbr_ac_cars::geometry::ac_rest(&rbr_ac_cars::spec::to_spec(car), rear, g.side, &Default::default());
+    let rest = rbr_ngp_car::geometry::ac_rest(&rbr_ac_cars::spec::to_spec(car), rear, g.side, &Default::default());
     let cam = |w: V3| -w[2].asin().to_degrees();
     let toe = |w: V3| w[1].asin().to_degrees();
     println!("       vs AC's linkage solved as rigid bodies (keys - AC):");
@@ -178,7 +177,7 @@ fn truth(car: &AcCar, rear: bool, g: &WheelGeometry) {
     let mut rows = [String::new(), String::new(), String::new()];
     let mut ac = String::new();
     for d in [-80, -40, 0, 40, 80] {
-        let Some((c, w)) = rbr_ac_cars::linkage::solve(&rest, d as f64 / 1000.0) else {
+        let Some((c, w)) = rbr_ngp_car::linkage::solve(&rest, d as f64 / 1000.0) else {
             ac += "   (no solve)";
             continue;
         };
@@ -216,7 +215,7 @@ fn main() -> Result<(), String> {
     let car = AcCar::read(&name, &CarData::open(car_dir, Prefer::Archive)?)?;
     let (ngp, statics, radius) = pack(pack_dir)?;
     let ac = [("front", false), ("rear", true)].map(|(n, rear)| {
-        (n, rbr_ac_cars::geometry::axle_geometry(&rbr_ac_cars::spec::to_spec(&car), rear, &Default::default()))
+        (n, rbr_ngp_car::geometry::axle_geometry(&rbr_ac_cars::spec::to_spec(&car), rear, &Default::default()))
     });
     println!(
         "AC {name}: wheelbase {} track {} / {}, static camber {} / {}",
@@ -229,7 +228,7 @@ fn main() -> Result<(), String> {
         let ground = pose(ng, statics[i], 0.0).wheel_centre[2] - radius;
         println!(
             " NGP pack (ground z {ground:+.3} by its spring balance; keys: {})",
-            rbr_ac_cars::geometry::describe(ng)
+            rbr_ngp_car::geometry::describe(ng)
         );
         row("NGP", ng, statics[i], ground);
         println!("{}", sum("NGP", ng, statics[i]));
@@ -247,7 +246,7 @@ fn main() -> Result<(), String> {
         }
         match res {
             Ok([l, r]) => {
-                println!(" AC converted (left; keys: {})", rbr_ac_cars::geometry::describe(l));
+                println!(" AC converted (left; keys: {})", rbr_ngp_car::geometry::describe(l));
                 row("AC L", l, l.static_travel, -0.12);
                 row("AC R", r, r.static_travel, -0.12);
                 truth(&car, i == 1, l);

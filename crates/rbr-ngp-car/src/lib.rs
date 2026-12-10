@@ -13,8 +13,15 @@
 
 pub mod coverage;
 mod derive;
+pub mod fill;
+pub mod gears;
+pub mod geometry;
+pub mod linkage;
+pub mod lsp_patch;
+pub mod provenance;
 pub mod scan;
 pub mod slots;
+pub mod tree;
 
 use rbr_car_spec::car::{Axis, Car, Curve, Layered, Namespace, NsFile, Source};
 use scan::{atof, Entry};

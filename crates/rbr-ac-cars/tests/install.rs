@@ -62,13 +62,13 @@ fn car(name: &str) -> Option<AcCar> {
 }
 
 /// The NGP packs of the player's RSF install, `RBR_RSF`; the tests that convert need them.
-fn peers() -> Option<Vec<rbr_ac_cars::corpus::Peer>> {
+fn peers() -> Option<Vec<rbr_ngp_car::fill::Peer>> {
     let rsf = std::env::var_os("RBR_RSF").map(PathBuf::from)?;
-    let (peers, _) = rbr_ac_cars::corpus::load(&rbr_ac_cars::corpus::default_dirs(Some(&rsf)));
+    let (peers, _) = rbr_ngp_car::fill::load_peers(&rbr_ngp_car::fill::default_dirs(Some(&rsf)));
     (!peers.is_empty()).then_some(peers)
 }
 
-fn convert(car: &AcCar, peers: &[rbr_ac_cars::corpus::Peer]) -> (PathBuf, rbr_ac_cars::convert::Report) {
+fn convert(car: &AcCar, peers: &[rbr_ngp_car::fill::Peer]) -> (PathBuf, rbr_ac_cars::convert::Report) {
     let out = std::env::temp_dir().join(format!("rbr-ac-cars-test-{}-{}", std::process::id(), car.name));
     let report = rbr_ac_cars::convert::convert_synth(car, peers, &out).unwrap_or_else(|e| panic!("{}: {e}", car.name));
     (out, report)
@@ -76,7 +76,7 @@ fn convert(car: &AcCar, peers: &[rbr_ac_cars::corpus::Peer]) -> (PathBuf, rbr_ac
 
 fn key(dir: &std::path::Path, file: &str, key: &str) -> f64 {
     let text = std::fs::read_to_string(dir.join(file)).unwrap();
-    let l = rbr_ac_cars::lsp_patch::Lsp::new(text);
+    let l = rbr_ngp_car::lsp_patch::Lsp::new(text);
     let v = l.get(&["DriveOptions"], key).or_else(|_| l.get(&["Drive"], key)).unwrap();
     v.split_whitespace().next().unwrap().parse().unwrap()
 }
@@ -147,7 +147,7 @@ fn seven_and_eight_gear_cars_convert() {
         assert_eq!(setup(&format!("GearId{}", gears + 1)), (gears + 2) as f64, "{name}");
         assert_eq!((setup("FinalDriveId"), setup("DropGearId")), ((gears + 3) as f64, (gears + 4) as f64), "{name}");
         let text = std::fs::read_to_string(out.join("common.lsp")).unwrap();
-        let l = rbr_ac_cars::lsp_patch::Lsp::new(text);
+        let l = rbr_ngp_car::lsp_patch::Lsp::new(text);
         let down = l.get(&["CAR_ROOT", "ControlUnit"], &format!("Gear{}Downshift", gears + 1)).unwrap();
         assert!(down.parse::<f64>().unwrap() > 0.0, "{name}: the top gear's downshift");
         let _ = std::fs::remove_dir_all(out);
@@ -157,7 +157,7 @@ fn seven_and_eight_gear_cars_convert() {
 /// The keys (names) whose lines differ between two packs of the same layout, over every file.
 fn changed_keys(a: &std::path::Path, b: &std::path::Path) -> std::collections::BTreeSet<String> {
     let mut changed = std::collections::BTreeSet::new();
-    for file in rbr_ac_cars::corpus::file_names() {
+    for file in rbr_ngp_car::fill::file_names() {
         let (x, y) = (std::fs::read_to_string(a.join(&file)).unwrap(), std::fs::read_to_string(b.join(&file)).unwrap());
         assert_eq!(x.lines().count(), y.lines().count(), "{file}: the packs' layouts differ");
         for (l, m) in x.lines().zip(y.lines()).filter(|(l, m)| l != m) {
@@ -190,13 +190,13 @@ fn the_r2_converts_through_the_spec_and_an_edit_changes_only_its_keys() {
     assert!(report.provenance.iter().all(|p| {
         matches!(
             p.source,
-            rbr_ac_cars::provenance::Source::Spec
-                | rbr_ac_cars::provenance::Source::Derived
-                | rbr_ac_cars::provenance::Source::NgpConstant
+            rbr_ngp_car::provenance::Source::Spec
+                | rbr_ngp_car::provenance::Source::Derived
+                | rbr_ngp_car::provenance::Source::NgpConstant
         )
     }));
     let common = |dir: &std::path::Path, key: &str| {
-        let l = rbr_ac_cars::lsp_patch::Lsp::new(std::fs::read_to_string(dir.join("common.lsp")).unwrap());
+        let l = rbr_ngp_car::lsp_patch::Lsp::new(std::fs::read_to_string(dir.join("common.lsp")).unwrap());
         l.get(&["CAR_ROOT"], key).unwrap().split_whitespace().next().unwrap().parse::<f64>().unwrap()
     };
     assert!((common(&a, "FrontArea") - area).abs() < 1e-5);
@@ -210,7 +210,7 @@ fn the_r2_converts_through_the_spec_and_an_edit_changes_only_its_keys() {
     assert_eq!(keys, ["SpringLength", "SpringStiffness"], "the rear spring's keys only");
     for wheel in ["SpringDamperLB", "SpringDamperRB"] {
         let get = |dir: &std::path::Path| {
-            let l = rbr_ac_cars::lsp_patch::Lsp::new(std::fs::read_to_string(dir.join("setups/d_tarmac.lsp")).unwrap());
+            let l = rbr_ngp_car::lsp_patch::Lsp::new(std::fs::read_to_string(dir.join("setups/d_tarmac.lsp")).unwrap());
             l.get(&[wheel], "SpringStiffness").unwrap().split_whitespace().next().unwrap().parse::<f64>().unwrap()
         };
         assert!((get(&a) - rate).abs() < 1e-3 && (get(&b) - rate * 1.5).abs() < 1e-3, "{wheel}");

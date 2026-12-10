@@ -25,7 +25,7 @@ fn main() -> Result<(), String> {
         .map(PathBuf::from)
         .unwrap_or_else(|| std::env::temp_dir().join("rbr-ac-survey"));
     let rsf = std::env::var_os("RBR_RSF").map(PathBuf::from);
-    let (peers, _) = rbr_ac_cars::corpus::load(&rbr_ac_cars::corpus::default_dirs(rsf.as_deref()));
+    let (peers, _) = rbr_ngp_car::fill::load_peers(&rbr_ngp_car::fill::default_dirs(rsf.as_deref()));
     let mut entries: Vec<_> = std::fs::read_dir(&cars).map_err(|e| e.to_string())?.flatten().collect();
     entries.sort_by_key(|e| e.file_name());
     for e in entries {

@@ -9,7 +9,7 @@
 //!   player reads, which the section's `bank` names in place of the template's (the launcher's removal drops both).
 use crate::car::{AcCar, Drive};
 use crate::source::{CarData, Prefer};
-use crate::{convert, corpus, model};
+use crate::{convert, model};
 use rbr_formats::ini::{self, Section};
 use rbr_formats::sgc;
 use std::fs;
@@ -183,7 +183,7 @@ pub fn add_stoppable(
     let pack = format!("{}{SUFFIX}", display_name(car_dir));
     let model_name = format!("{PREFIX}{folder}");
 
-    let (mut peers, _) = corpus::load(corpus_dirs);
+    let (mut peers, _) = rbr_ngp_car::fill::load_peers(corpus_dirs);
     peers.retain(|p| !p.name.ends_with(SUFFIX) && !p.name.ends_with(" (DiRT Rally)"));
     let list_path = cars.join("cars.ini");
     let list = fs::read_to_string(&list_path).unwrap_or_default();

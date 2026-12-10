@@ -6,7 +6,7 @@
 //! KN5 frame = the data's: x left, y up, z forward, right handed (the R2's `tire_lf` at x +0.75, the engine at z +1 to +2).
 //! The model's: z mirrored (front at -z), x left. Part names are the car's (`tire_lf`, `INT_Seats`, `EXT_Door_L_Glass`).
 use crate::car::AcCar;
-use crate::geometry::Params;
+use rbr_ngp_car::geometry::Params;
 use crate::material::{self, Constants, Gloss, Maps};
 use crate::protection;
 use crate::source::{CarData, Prefer};
