@@ -3,7 +3,7 @@
 //! Positions and directions are in the frame of [`crate::car::Car::cg`] (ISO 8855 axes, the source's origin: see [`Reference`]), metres and
 //! radians. What a source holds as a plain number is a field here; what it holds as a fit or an encoding is a derived
 //! view (`Source::Derived` in the car's provenance) that models can read: [`InitPose`], [`Diff::kind`].
-use crate::car::Layered;
+use crate::car::{Curve, Layered};
 use crate::{Hardpoints, Point};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -118,6 +118,16 @@ pub struct Diff {
     pub lock_power: Layered,
     /// Its lock under braking (coast), 0 to 1, as the setup has it.
     pub lock_coast: Layered,
+    /// For a mapped diff: its lock fraction (0 to 1) against the throttle pedal position (0 to 1), the setup's
+    /// map on the surface the source states it for (the tarmac setup, where a source layers it).
+    #[serde(default)]
+    pub lock_throttle: Option<Curve>,
+    /// For a mapped diff: its lock fraction against the brake pedal position, as [`Diff::lock_throttle`].
+    #[serde(default)]
+    pub lock_brake: Option<Curve>,
+    /// For a mapped diff: its lock fraction against the car's forward speed, m/s, as [`Diff::lock_throttle`].
+    #[serde(default)]
+    pub lock_speed: Option<Curve>,
 }
 
 /// The differentials: between the axles, and across each axle.

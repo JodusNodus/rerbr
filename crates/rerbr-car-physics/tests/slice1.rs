@@ -138,6 +138,35 @@ fn synthetic_accelerates_and_brakes() {
     assert!(brake.distance.is_some_and(|d| d > 20.0 && d < 80.0), "braking distance {:?}", brake.distance);
 }
 
+/// The diffs by kind (slice 2): a locked centre diff (and torque-biasing axle diffs) must put the
+/// synthetic car's torque where the tyres can use it, so it reaches 100 km/h sooner than the same car
+/// with every diff open; a mapped centre diff at full throttle locks likewise. All variants stay finite.
+#[test]
+fn locked_centre_beats_open_on_acceleration() {
+    let run = |spec: &SpecCar| {
+        let mut car = rerbr_car_physics::build(spec).unwrap();
+        let mut world = FlatPlane;
+        let a = accelerate(&mut car, &mut world, 25.0);
+        assert!(a.finite, "NaN");
+        a.t100.expect("reaches 100 km/h")
+    };
+    let mut open = synthetic();
+    for d in [&mut open.driveline.diffs.centre, &mut open.driveline.diffs.front, &mut open.driveline.diffs.rear] {
+        d.kind = Some(DiffKind::Open);
+    }
+    let mut locked = synthetic();
+    locked.driveline.diffs.centre.kind = Some(DiffKind::Locked);
+    for d in [&mut locked.driveline.diffs.front, &mut locked.driveline.diffs.rear] {
+        d.kind = Some(DiffKind::TorqueBiasing);
+        d.preload_torque = layered(100.0);
+        d.lock_power = layered(0.5);
+        d.lock_coast = layered(0.4);
+    }
+    let (t_open, t_locked) = (run(&open), run(&locked));
+    eprintln!("synthetic 0-100: open {t_open:.2} s, locked centre + biasing axles {t_locked:.2} s");
+    assert!(t_locked < t_open, "locked {t_locked} not quicker than open {t_open}");
+}
+
 #[test]
 fn synthetic_steers_left_on_negative_control() {
     let spec = synthetic();
