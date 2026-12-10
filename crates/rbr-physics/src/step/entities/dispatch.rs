@@ -229,7 +229,7 @@ pub fn box_corners(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, lo: u32, 
     let entry = crate::step::enter(host, sp);
     match kind_of(mem, this) {
         Kind::Body(_) => {
-            let done = crate::step::collision::body_box_direct(mem, entry, this, lo, hi);
+            let done = crate::step::collision::body_box_direct(host, mem, entry, this, lo, hi);
             debug_assert!(done, "body box without a frame");
             hi
         }

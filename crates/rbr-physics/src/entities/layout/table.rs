@@ -34,6 +34,10 @@ const WORD_OFFSETS: [u32; 6] = [0x10, 0x14, 0x18, 0x48, 0x4c, 0x50];
 /// An entity's flags word (+0x60) and collision grid pointer (+0x64).
 const FLAGS_AT: u32 = 0x60;
 const GRID_AT: u32 = 0x64;
+/// A body's AABB bounds: lower (+0x80..+0x90) and upper (+0x90..+0xa0), 8 words. Held for `Kind::Body(_)` only
+/// (world entities store other fields at +0x80..+0xa0, e.g. dummy's post/center and mesh's bounds).
+const BOUNDS_AT: u32 = 0x80;
+const BOUNDS_END: u32 = 0xa0;
 /// The furthest held common entity word from an entity's address.
 const LAST_WORD: u32 = GRID_AT;
 
@@ -148,6 +152,11 @@ fn id_in(starts: &[u32], at: u32) -> Option<EntityId> {
     })
 }
 
+/// Whether `kind` holds a body's AABB bounds at `+0x80..+0xa0` (`CBody`'s `CState` bounds).
+fn has_bounds(kind: Kind) -> bool {
+    matches!(kind, Kind::Body(_))
+}
+
 /// Whether `kind` holds an owner link (+0x3d0): hinged and mounted bodies only.
 fn has_owner(kind: Kind) -> bool {
     matches!(kind, Kind::Body(Body::Hinged | Body::Mounted))
@@ -201,6 +210,8 @@ struct Entity {
     flags_lifted: Cell<u32>,
     grid: Cell<u32>,
     grid_lifted: Cell<u32>,
+    bounds: Cell<[u32; 8]>,
+    bounds_lifted: Cell<[u32; 8]>,
     common_dirty: Cell<bool>,
     parent: Cell<Option<EntityId>>,
     parent_lifted: Cell<Option<EntityId>>,
@@ -224,6 +235,7 @@ impl PartialEq for Entity {
             self.lists.get(),
             self.flags.get(),
             self.grid.get(),
+            self.bounds.get(),
             self.parent.get(),
             self.owner.get(),
             excl(self),
@@ -234,6 +246,7 @@ impl PartialEq for Entity {
             other.lists.get(),
             other.flags.get(),
             other.grid.get(),
+            other.bounds.get(),
             other.parent.get(),
             other.owner.get(),
             excl(other),
@@ -243,9 +256,10 @@ impl PartialEq for Entity {
 }
 
 impl Entity {
-    /// The bytes from `at` another entity's words cannot be in: a solid's object, else the list words.
+    /// The bytes from `at` another entity's words cannot be in: a solid's object, a body's bounds, else the common
+    /// words.
     fn extent(&self) -> u32 {
-        self.solid.as_ref().map_or(LAST_WORD + 4, |s| s.size())
+        self.solid.as_ref().map_or(if has_bounds(self.kind) { BOUNDS_END } else { LAST_WORD + 4 }, |s| s.size())
     }
 }
 
@@ -365,6 +379,11 @@ impl Entities {
                 let lists = EntityLinks::lift(mem, &starts, at);
                 let flags = mem.u32(at + FLAGS_AT);
                 let grid = mem.u32(at + GRID_AT);
+                let bounds = if has_bounds(kind) {
+                    std::array::from_fn(|k| mem.u32(at + BOUNDS_AT + 4 * k as u32))
+                } else {
+                    [0; 8]
+                };
                 let solid = is_solid(kind).then(|| {
                     let (name, own) = car_names.get(&at).copied().unwrap_or(("prop solid", own_of(kind)));
                     HeldSolid::lift(mem, at, name, own)
@@ -380,6 +399,8 @@ impl Entities {
                     flags_lifted: Cell::new(flags),
                     grid: Cell::new(grid),
                     grid_lifted: Cell::new(grid),
+                    bounds: Cell::new(bounds),
+                    bounds_lifted: Cell::new(bounds),
                     common_dirty: Cell::new(false),
                     parent: Cell::new(None),
                     parent_lifted: Cell::new(None),
@@ -512,6 +533,17 @@ impl Entities {
                     mem.set_u32(e.at + GRID_AT, grid);
                     e.grid_lifted.set(grid);
                 }
+                if has_bounds(e.kind) {
+                    let (bounds, bounds_image) = (e.bounds.get(), e.bounds_lifted.get());
+                    if bounds != bounds_image {
+                        for k in 0..8 {
+                            if bounds[k] != bounds_image[k] {
+                                mem.set_u32(e.at + BOUNDS_AT + 4 * k as u32, bounds[k]);
+                            }
+                        }
+                        e.bounds_lifted.set(bounds);
+                    }
+                }
             }
             if e.rel_dirty.take() {
                 let (parent, parent_image) = (e.parent.get(), e.parent_lifted.get());
@@ -557,6 +589,9 @@ impl Entities {
             out.push((e.at + 0x48..e.at + 0x48 + 12, format!("entity {:#x} children", e.at)));
             out.push((e.at + FLAGS_AT..e.at + FLAGS_AT + 4, format!("entity {:#x} flags", e.at)));
             out.push((e.at + GRID_AT..e.at + GRID_AT + 4, format!("entity {:#x} grid", e.at)));
+            if has_bounds(e.kind) {
+                out.push((e.at + BOUNDS_AT..e.at + BOUNDS_END, format!("entity {:#x} bounds", e.at)));
+            }
             out.push((e.at + PARENT_AT..e.at + PARENT_AT + 4, format!("entity {:#x} parent", e.at)));
             if has_owner(e.kind) {
                 out.push((e.at + OWNER_AT..e.at + OWNER_AT + 4, format!("entity {:#x} owner", e.at)));
@@ -607,6 +642,9 @@ impl Entities {
             mix(links.child_count);
             mix(e.flags.get());
             mix(e.grid.get());
+            if has_bounds(e.kind) {
+                e.bounds.get().into_iter().for_each(&mut mix);
+            }
             mix(e.parent.get().map_or(u32::MAX, |id| id.0));
             mix(e.owner.get().map_or(u32::MAX, |id| id.0));
             mix(e.excl_set);
@@ -641,6 +679,17 @@ impl Entities {
     #[inline]
     pub fn grid_at(&self, at: u32) -> Option<u32> {
         Some(self.grid(self.id(at)?))
+    }
+
+    /// The AABB bounds (+0x80 lower, +0x90 upper) of the body at `at`, when held.
+    #[inline]
+    pub fn bounds_at(&self, at: u32) -> Option<([f32; 4], [f32; 4])> {
+        let id = self.id(at)?;
+        let e = &self.entries[id.index()];
+        has_bounds(e.kind).then(|| {
+            let w = e.bounds.get();
+            ([w[0], w[1], w[2], w[3]].map(f32::from_bits), [w[4], w[5], w[6], w[7]].map(f32::from_bits))
+        })
     }
 
     /// The id of the entity at `at`.
@@ -828,6 +877,9 @@ impl Entities {
             if off == GRID_AT {
                 return Some(e.grid.get());
             }
+            if has_bounds(e.kind) && (BOUNDS_AT..BOUNDS_END).contains(&off) && off.is_multiple_of(4) {
+                return Some(e.bounds.get()[((off - BOUNDS_AT) / 4) as usize]);
+            }
             if off == PARENT_AT {
                 return Some(self.address_of(e.parent.get()));
             }
@@ -858,6 +910,13 @@ impl Entities {
             }
             if off == GRID_AT {
                 e.grid.set(value);
+                e.common_dirty.set(true);
+                return true;
+            }
+            if has_bounds(e.kind) && (BOUNDS_AT..BOUNDS_END).contains(&off) && off.is_multiple_of(4) {
+                let mut bounds = e.bounds.get();
+                bounds[((off - BOUNDS_AT) / 4) as usize] = value;
+                e.bounds.set(bounds);
                 e.common_dirty.set(true);
                 return true;
             }

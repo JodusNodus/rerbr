@@ -238,20 +238,29 @@ pub fn kernel_entity(
         0 => 0,
         _ => (mem.paged_u32(solid_at & !3)? >> (8 * (solid_at % 4))) as u8,
     };
-    let mut lanes = [0; 8];
     let bounds_at = if has_bounds(grid_slot) { entity + BODY_BOUNDS_AT } else { entity };
-    let mapped = has_bounds(grid_slot)
-        && (0..8).all(|k| mem.paged_u32(entity + BODY_BOUNDS_AT + 4 * k as u32).map(|w| lanes[k] = w).is_some());
-    let bounds = mapped.then_some(lanes).map(|w| {
-        let v = |k: usize| Vec4 {
-            x: f32::from_bits(w[k]),
-            y: f32::from_bits(w[k + 1]),
-            z: f32::from_bits(w[k + 2]),
-            w: f32::from_bits(w[k + 3]),
-        };
-        Vec4Pair { lower: v(0), upper: v(4) }
-    });
+    let bounds = if has_bounds(grid_slot) {
+        if let Some((lower, upper)) = entities.and_then(|e| e.bounds_at(entity)) {
+            Some(Vec4Pair { lower: Vec4::from(lower), upper: Vec4::from(upper) })
+        } else {
+            let mut lanes = [0; 8];
+            let mapped =
+                (0..8).all(|k| mem.paged_u32(entity + BODY_BOUNDS_AT + 4 * k as u32).map(|w| lanes[k] = w).is_some());
+            mapped.then_some(lanes).map(|w| {
+                let v = |k: usize| Vec4 {
+                    x: f32::from_bits(w[k]),
+                    y: f32::from_bits(w[k + 1]),
+                    z: f32::from_bits(w[k + 2]),
+                    w: f32::from_bits(w[k + 3]),
+                };
+                Vec4Pair { lower: v(0), upper: v(4) }
+            })
+        }
+    } else {
+        None
+    };
     let held = entities.is_some_and(|e| e.id(entity).is_some());
+    let held_bounds = entities.is_some_and(|e| e.bounds_at(entity).is_some());
     let reads = [
         node + CELL_NODE_ENTITY_AT,
         node + CELL_NODE_ENTITY_AT,
@@ -261,8 +270,8 @@ pub fn kernel_entity(
         vtable + 0x118,
         vtable + 0xcc,
         if grid == 0 { entity } else { solid_at },
-        bounds_at,
-        if bounds_at == entity { entity } else { bounds_at + 0x1f },
+        if held_bounds || bounds_at == entity { entity } else { bounds_at },
+        if held_bounds || bounds_at == entity { entity } else { bounds_at + 0x1f },
     ];
     Some(KernelEntity { entity, flags, grid_slot, overlap_slot, grid, solid, bounds, reads })
 }

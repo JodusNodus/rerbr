@@ -73,10 +73,7 @@ pub fn reset_body(host: &mut impl BodyResetHost, body: u32) -> u32 {
 pub fn reset_bounds(host: &mut impl StateHost, mem: &mut Mem, state: u32) -> u32 {
     let lower = state + 0x10;
     let upper = state + 0x20;
-    for lane in 0..3 {
-        mem.set_u32(lower + lane * 4, EMPTY_BOUNDS_LOWER);
-        mem.set_u32(upper + lane * 4, EMPTY_BOUNDS_UPPER);
-    }
+    host.reset_bounds_words(mem, lower, upper, EMPTY_BOUNDS_LOWER, EMPTY_BOUNDS_UPPER);
 
     let owner = mem.u32(state + STATE_OWNER);
     let transform = host.owner_transform(owner);

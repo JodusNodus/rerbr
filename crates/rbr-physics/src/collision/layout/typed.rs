@@ -835,6 +835,24 @@ impl CollisionStore for CollisionView<'_> {
         self.body_word(entity + 0x60) as u8
     }
 
+    /// A body's AABB bounds (+0x80 lower, +0x90 upper) through the held entity table.
+    fn body_bounds(&self, body: u32) -> (Vec4, Vec4) {
+        if let Some((lower, upper)) = self.entities.and_then(|e| e.bounds_at(body)) {
+            return (Vec4::from(lower), Vec4::from(upper));
+        }
+        CollisionStore::body_bounds(&*self.mem, body)
+    }
+
+    fn vec4(&self, at: u32) -> Vec4 {
+        Vec4::from([0, 4, 8, 12].map(|k| f32::from_bits(self.body_word(at + k))))
+    }
+
+    fn store_vec4(&mut self, at: u32, value: Vec4) {
+        for (k, lane) in [value.x, value.y, value.z, value.w].into_iter().enumerate() {
+            self.set_body_word(at + 4 * k as u32, lane.to_bits());
+        }
+    }
+
     fn body_grid(&self, body: u32) -> u32 {
         self.body_word(body + 0x64)
     }
