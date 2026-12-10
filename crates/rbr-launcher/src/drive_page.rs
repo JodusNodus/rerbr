@@ -577,7 +577,7 @@ impl Form {
 
     /// The road, the tyre and the wipers.
     fn road_rows(&mut self, rows: &mut Rows) {
-        // The Stage weather's wetness, and the good and random weather's wear, are the variant's: not shown.
+        // The Stage weather's wetness is the variant's: not shown.
         let ghost = self.ghost_weather();
         let tip = "The road's wetness over the weather's: its grip, the viewer's road, the auto tyre and \
                    rbr-standalone follow it";
@@ -593,16 +593,31 @@ impl Form {
             self.wetness = Some(wetness);
         }
 
-        // A specific row, the bad weather and the Custom weather take the chosen wear.
-        let wear_tip = "The road surface: new, normal or worn (the stage's grip table and textures)";
+        // The wears the stage really has (`stage_wear`); none when they are all alike. Drawn is the random weather's.
+        let wear_tip = "The road surface: new, normal or worn (the stage's grip table and textures). Drawn: the \
+                        random weather's, normal or worn as the game draws it";
         if let Some((_, weather)) = &ghost {
             labelled(rows, "Wear", wear_tip, |ui| {
                 _ = ui.label(format!("following the ghost: {}", weather.mat_words().0))
             });
-        } else if self.custom() || self.weather_row.is_some() || self.options.weather == Preset::Bad {
-            let names = catalog::WEARS.map(sentence);
-            let options: Vec<(u32, &str)> = (0..3).map(|i| (i, names[i as usize].as_str())).collect();
-            labelled(rows, "Wear", wear_tip, |ui| _ = kit::segmented(ui, "wear", &mut self.wear, &options));
+        } else if let Ok((stage, weather)) = self.selection() {
+            let offered = self.stage_wears(&stage.name);
+            if !offered.is_empty() {
+                let drawn = !self.custom() && self.weather_row.is_none() && self.options.weather == Preset::Random;
+                let names = catalog::WEARS.map(sentence);
+                let options: Vec<(Option<u32>, &str)> = drawn
+                    .then_some((None, "Drawn"))
+                    .into_iter()
+                    .chain(offered.iter().map(|&w| (Some(w), names[w as usize].as_str())))
+                    .collect();
+                // An unoffered choice shows what runs: the draw, else the weather's wear.
+                let shown = self.wear.filter(|w| offered.contains(w)).or((!drawn).then_some(weather.wear));
+                let mut wear = shown;
+                labelled(rows, "Wear", wear_tip, |ui| _ = kit::segmented(ui, "wear", &mut wear, &options));
+                if wear != shown {
+                    self.wear = wear;
+                }
+            }
         }
 
         let default_tyre = self.selection().ok().and_then(|(_, weather)| self.tyre_id(&weather).ok());

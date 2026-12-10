@@ -495,7 +495,7 @@ impl Form {
         let (preset, draws, specific) = match row.filter(|_| self.clouds.is_none()) {
             // The Custom weather: our sky over the stage's good weather, or its bad one on a damp or wet road
             // (its light and textures made for the wet), with the chosen wear.
-            None if self.clouds.is_some() => (self.custom_base(), Draws { row: None, wear: self.wear }, true),
+            None if self.clouds.is_some() => (self.custom_base(), Draws::default(), true),
             Some(k) => (Preset::Random, Draws { row: Some(k), wear: 1 }, true),
             None if self.options.weather == Preset::Random => (
                 Preset::Random,
@@ -503,12 +503,15 @@ impl Form {
                     .ok_or(format!("map {map} has no season row (the original stops at its int3)"))?,
                 false,
             ),
-            None => (self.options.weather, Draws { row: None, wear: self.wear }, false),
+            None => (self.options.weather, Draws::default(), false),
         };
         let (stage, mut weather) = self.catalog.stage_weather(&self.season, map, preset, draws)?;
-        if specific {
-            // A specific row takes the chosen wear (`Draws` takes the random weather's 1 or 2).
-            weather.wear = self.wear;
+        // The chosen wear where the stage offers it; else the game's (`quick_race`: Good and Bad new, Random its draw),
+        // and new for a specific row (`Draws` takes the random weather's 1 or 2).
+        match self.wear.filter(|w| self.stage_wears(&stage.name).contains(w)) {
+            Some(wear) => weather.wear = wear,
+            None if specific => weather.wear = 0,
+            None => {}
         }
         if self.custom() {
             if let Some(wetness) = self.wetness {
@@ -522,6 +525,12 @@ impl Form {
     /// day too; else the game's variant as authored, at the hour it was baked at.
     pub(crate) fn custom(&self) -> bool {
         self.clouds.is_some()
+    }
+
+    /// The road wears `stage` offers (`stage_wear::offered`), read on first use.
+    pub(crate) fn stage_wears(&self, stage: &str) -> Vec<u32> {
+        let mut known = self.stage_wears.borrow_mut();
+        known.entry(stage.to_owned()).or_insert_with(|| crate::stage_wear::offered(&self.data, stage)).clone()
     }
 
     /// The Custom weather's base: the stage's good weather on a dry road, its bad weather on a damp or wet one.
@@ -1025,7 +1034,7 @@ mod tests {
         ("defaults", ""),
         (
             "everything changed",
-            "[launcher]\ncar = Mitsubishi Lancer Evo IX N4\nmap = 54\nweather = bad\nwear = worn\ntyre = 5\n\
+            "[launcher]\ncar = Mitsubishi Lancer Evo IX N4\nmap = 54\nweather = bad\nroad_wear = worn\ntyre = 5\n\
              size = 1920x1080\nfov = 72.5\nchase_fov = 80\nvolume = 0.75\ncodriver = off\nhud = off\nunits = mph\nfps = on\n\
              pace_stack = 2\npace_3d = on\nwipers = intermittent\ncallout_distance = 0.5\nmarker_threshold = 12.5\n\
              damage = realistic\nauto_gears = on\ngear_guard = off\nneutral_lock = on\nclutch_help = off\n\
@@ -1401,8 +1410,9 @@ mod tests {
         assert_eq!(word(2), "wet");
     }
 
-    /// A specific row resolves like Random with that row: the chosen wear is set after, the wetness override
-    /// replaces the row's, and the launch runs as Random. A section that is not the map's falls back to Good at
+    /// A specific row resolves like Random with that row: the chosen wear is set after where the stage offers it, the
+    /// wetness override replaces the row's, and the launch runs as Random. The presets take the chosen wear too; the
+    /// random weather draws its own without one. A section that is not the map's falls back to Good at
     /// load. Needs no game data.
     #[test]
     fn a_specific_row_resolves_like_random_with_the_chosen_wear_and_override() {
@@ -1443,6 +1453,20 @@ mod tests {
             standalone: PathBuf::from("/bin/rbr-standalone"),
             settings: here.join(SETTINGS_FILE),
         };
+        // The stage offers every wear (as retail track-54_O does), or none.
+        let form_with = |settings: &Settings, wears: Vec<u32>| {
+            let form = Form::new(
+                catalog(),
+                settings,
+                paths(),
+                Data::new(here.join("data"), None),
+                season(),
+                install::Folder::default(),
+            );
+            form.stage_wears.borrow_mut().insert("track-54_O".into(), wears);
+            form
+        };
+        let form = |settings: &Settings| form_with(settings, vec![0, 1, 2]);
         let settings = Settings {
             map: Some(54),
             weather: Some(WeatherChoice::Row(section.clone())),
@@ -1451,34 +1475,32 @@ mod tests {
             wear: Some(2),
             ..Settings::default()
         };
-        let form = Form::new(
-            catalog(),
-            &settings,
-            paths(),
-            Data::new(here.join("data"), None),
-            season(),
-            install::Folder::default(),
-        );
-        assert_eq!(form.weather_row.as_deref(), Some(section.as_str()));
-        assert_eq!(form.options.weather, Preset::Random);
-        let (stage, weather, preset) = form.selection_from(&mut CrtRand::srand(1)).unwrap();
+        let row = form(&settings);
+        assert_eq!(row.weather_row.as_deref(), Some(section.as_str()));
+        assert_eq!(row.options.weather, Preset::Random);
+        let (stage, weather, preset) = row.selection_from(&mut CrtRand::srand(1)).unwrap();
         assert_eq!((stage.name.as_str(), preset), ("track-54_O", Preset::Random));
         // The stage's weather keeps the row's wetness; the saved one is the Custom weather's.
         assert_eq!((weather.row, weather.wear, weather.wetness), (Some(1), 2, 1));
-        assert_eq!(weather.section(&form.season).as_deref(), Some(section.as_str()));
+        assert_eq!(weather.section(&row.season).as_deref(), Some(section.as_str()));
         assert_eq!(weather.mat_words(), ("worn", "damp"));
+        // A stage whose wears are alike runs the row new, and so does no choice.
+        let wear = |form: Form| form.selection_from(&mut CrtRand::srand(1)).unwrap().1.wear;
+        assert_eq!(wear(form_with(&settings, Vec::new())), 0);
+        assert_eq!(wear(form(&Settings { wear: None, ..settings.clone() })), 0);
+        // The random weather draws its wear unless one is chosen (srand(1) draws worn); the good weather is new.
+        let random = Settings { weather: Some(WeatherChoice::Preset(Preset::Random)), ..settings.clone() };
+        assert_eq!(wear(form(&Settings { wear: None, ..random.clone() })), 2);
+        assert_eq!(wear(form(&Settings { wear: Some(1), ..random.clone() })), 1);
+        assert_eq!(wear(form_with(&Settings { wear: Some(0), ..random }, Vec::new())), 2);
+        let good = Settings { weather: Some(WeatherChoice::Preset(Preset::Good)), ..settings.clone() };
+        assert_eq!(wear(form(&Settings { wear: None, ..good.clone() })), 0);
+        assert_eq!(wear(form(&good)), 2);
         // A section that is not the map's falls back to Good at load.
         let settings = Settings { weather: Some(WeatherChoice::Row("21O_E_heavyfog_heavycloud".into())), ..settings };
-        let form = Form::new(
-            catalog(),
-            &settings,
-            paths(),
-            Data::new(here.join("data"), None),
-            season(),
-            install::Folder::default(),
-        );
-        assert_eq!(form.weather_row, None);
-        assert_eq!(form.options.weather, Preset::Good);
+        let fallen = form(&settings);
+        assert_eq!(fallen.weather_row, None);
+        assert_eq!(fallen.options.weather, Preset::Good);
         // The Custom weather (a cloud cover) leaves the row: the good weather on a dry road, the bad on a wet one,
         // both with the chosen wear.
         for (wetness, preset) in [(0, Preset::Good), (2, Preset::Bad)] {
@@ -1489,15 +1511,7 @@ mod tests {
                 precipitation: Some(Rain::Heavy),
                 ..settings.clone()
             };
-            let form = Form::new(
-                catalog(),
-                &custom,
-                paths(),
-                Data::new(here.join("data"), None),
-                season(),
-                install::Folder::default(),
-            );
-            let (_, weather, chosen) = form.selection_from(&mut CrtRand::srand(1)).unwrap();
+            let (_, weather, chosen) = form(&custom).selection_from(&mut CrtRand::srand(1)).unwrap();
             assert_eq!((chosen, weather.wear, weather.wetness), (preset, 2, wetness));
         }
         std::fs::remove_dir_all(&here).unwrap();
@@ -1551,7 +1565,7 @@ mod tests {
         form.fog = Some(Fog::Heavy);
         form.precipitation = Some(Rain::Heavy);
         form.start_time = crate::time_of_day::StartTime::Moment(crate::time_of_day::Moment::Dusk);
-        form.wear = 1;
+        form.wear = Some(1);
         let split = |args: Vec<String>| {
             let live = args.iter().position(|a| a == "--live").unwrap();
             let standalone = args[live..].to_vec();

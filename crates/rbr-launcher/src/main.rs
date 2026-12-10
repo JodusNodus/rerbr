@@ -26,10 +26,11 @@
 //! at its start too; the menus' own `rand()` calls between are not modelled, ours); the Drive page shows the next
 //! draw, and each Start takes it. A preset chooses the stage variant and dry, damp or wet render
 //! folder; map 68's one row is in neither list, so the original stops at its int3 for good and bad; ours gives it that row. Road wetness overrides the row's (the
-//! viewer's road, the auto tyre and `rbr-standalone --wetness` follow); road wear is the `.mat` road wear (random
-//! draws it, a specific row takes the chosen wear); the time of day is ours, not the stage's baked light; fog is ours
-//! over the stage (`viewer --fog`). The viewer draws the row's weather from its words (`viewer --sky`).
-//! Road wear defaults to new, and the tyre
+//! viewer's road, the auto tyre and `rbr-standalone --wetness` follow); road wear is the `.mat` road wear and ground
+//! textures, chosen for any weather where the stage's wears differ (`stage_wear`; random draws it unless one is
+//! chosen); the time of day is ours, not the stage's baked light; fog is ours over the stage (`viewer --fog`). The
+//! viewer draws the row's weather from its words (`viewer --sky`). Road wear defaults to the game's (new, or the
+//! random draw), and the tyre
 //! defaults to `E74_WeatherKind` for the map surface and derived wetness. `--list` prints the startable map count and
 //! any unavailable-map reasons without opening a window. The field of view is the horizontal one of the in-car views and
 //! the free-fly camera (`viewer --fov`), 30 to 120 degrees, default 50; `viewer --chase-fov` sets the chase view's, default 65. The viewer keeps
@@ -174,6 +175,7 @@ mod setup_page;
 mod sidebar;
 mod sources;
 mod stage_browser;
+mod stage_wear;
 mod stages_page;
 mod theme;
 mod time_of_day;
@@ -557,7 +559,11 @@ struct Form {
     precipitation: Option<settings::Rain>,
     /// Whether the Drive page shows the Custom weather's own controls.
     weather_adjust: bool,
-    wear: u32,
+    /// The road wear chosen (0 new, 1 normal, 2 worn), applied where the stage offers it (`stage_wear`); none takes
+    /// the game's: drawn by the random weather, else new.
+    wear: Option<u32>,
+    /// Each stage's offered wears (`stage_wear::offered`), read once.
+    stage_wears: std::cell::RefCell<std::collections::HashMap<String, Vec<u32>>>,
     tyre: TyreChoice,
     size: (u32, u32),
     sizes: Vec<(u32, u32)>,
