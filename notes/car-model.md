@@ -1,4 +1,4 @@
-# Car model (ours, design; step 1 built on `physics/car-model-roundtrip`, step 2 on `physics/car-model-input`)
+# Car model (ours, design; step 1 built on `physics/car-model-roundtrip`, step 2 on `physics/car-model-input`, step 3 on `physics/car-model-init`)
 
 One description of a car that every physics model can run from: NGP's (through an adapter that writes its pack), ReRBR's
 own experimental models, an AC-style model, and models we have not written yet. It describes the car as built, not any
@@ -203,3 +203,48 @@ overrides held by the core: 1672 -> 2438.
 **Results.** `cargo test -p rbr-ngp-car` (`RBR_RSF`): all 42 packs round trip, 0 slots refused; every wheel has a rest pose, a
 diff kind and the setup ranges. Token-identical files, 84 of 504 byte-identical (was 194: the new number texts `+0.300` ->
 `0.3`). Drives: see the table in the run log below.
+
+## State (step 3: the init builds from the spec, no pack is written)
+
+**Seam.** The seam is the loader's parsed tree (`load::physics_file`/`setup_file`/`options_file` over
+`Vec<Node>`, numbers as atoms the loader `atof`s) — NGP's format semantics, an intermediate until the car init
+is built from typed state without the memory image (the image retirement, `notes/status.md` 2026-12-08; the spec
+must not learn Mem addresses, so the NTweak walk stays as it is for now).
+
+**Builder.** `rbr_ngp_car::init_nodes(car, surface)` returns the four trees the boot's car load consumes for a
+surface — `common.lsp`, `<surface>.lsp`, `r_<surface>.lsp`, `setups/d_<surface>.lsp` — built in memory: the
+`ngp` namespace's files are parsed once (they are stored as text lines with a `{{field}}` hole where the core
+owns a value) and each hole atom is replaced by the number atoms its slot's inverse conversion gives from the
+core field. One table (`slots.rs`) defines each key for import, `export` and this builder; nothing unclaimed is
+touched. The boot (`boot::CarPack::init_nodes`) hands these trees to the loader exactly as it handed the pack's
+parsed files; a player's `--setup` file remains the boot's overlay over the default setup. No LSP text is
+rendered for the init.
+
+**Switch.** `--car-spec` builds them from the spec (`rbr-standalone`'s `car_spec::from_spec`; the temporary
+folder and `SpecPack` are gone, the spec with `--rsf-car` keeps RSF's model). Normal pack loading builds them
+the same way from the pack (`car_spec::from_pack`: `car_pack::Pack::files` → `rbr_ngp_car::import` →
+`init_nodes`), so the gate drives the spec path for pack cars. The spec→pack writer (`export`, `ngp-car export`)
+stays: the launcher and other tools still use it.
+
+**Import coverage.** Import cannot fail on any pack the game loads today, checked 2026-12-10: the 42 RSF packs
+as folders and as zips, and all 128 pack folders in the user's added-cars folder (`~/.local/share/rerbr/cars`,
+including the AC-converted ones) import and build init trees bit-equal to their own files on every surface. A
+pack whose import did fail would stop the run with the import error (no silent fallback to the pack path);
+retail slot cars are unaffected (they are not pack cars).
+
+**Counts** (42 packs; `ngp-car coverage`, holes in the namespace = core-owned key sites): all files core 44317 /
+namespace 65399 (common 2401/9683, `r_` 32308/13085, setups 6468/25869, surface 3140/16762); one surface's init
+set (say tarmac) holds 16492 core-owned sites in 42 cars. No conversion is inexact: a key whose value does not
+read back as the same `f32` is never claimed (checked at import); 82 claimable keys stay verbatim in the
+namespace (a surface's value differing where the field is not layered) and 0 slots are refused in the 42 packs.
+The default setups (`d_<surface>.lsp`) are namespace files whose claimed values are the core's layered fields
+(springs, dampers, brakes, diffs), filled for the surface being built.
+
+**Proof.** `spec_init_nodes_match_the_pack_on_every_surface` (`cargo test -p rbr-ngp-car`, `RBR_RSF`): for all
+84 packs (42 folders + 42 zips) × 3 surfaces, the JSON-round-tripped spec's init trees equal the pack's parsed
+files atom for atom (numbers by `atof` `f32` bits): 1008 trees, 617504 atoms, bit-equal.
+`scripts/rust-check.sh` PASS, `scripts/gate.sh` PASS (84084/84084 and the rest of the matrix, pack cars now
+loaded through the spec), `scripts/ngp-car-spec-drive-check.sh` PASS (8 cars × stages 504/568, 6000 steps,
+identical). Load cost (Fiesta Rally2, stage 504, boot + 120 steps, 3 runs each): old pack path 0.419-0.433 s,
+spec path 0.418-0.435 s — indistinguishable (the import itself is ~10 ms). Not verified: a spec built by hand
+(no `ngp` namespace) still needs the namespace, as in step 2.

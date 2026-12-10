@@ -121,6 +121,11 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 
 ## Decisions
 
+- 2026-12-10: a pack car's init files are built from its car spec in memory (`rbr_ngp_car::init_files`): `--car-spec`
+  reads the spec directly (no temporary pack) and normal pack loading goes pack -> spec -> init files, proven
+  bit-equal on all 42 RSF packs × 3 surfaces with the gate passing on the spec path ([car-model.md](car-model.md),
+  step 3). The spec -> pack writer stays for the launcher and other tools.
+
 - 2026-12-09 (user): image identity is advisory. The recordings (the gate), the presentation reads
   (`scripts/same-build.sh`'s pic, tel, steer and events lines) and the poison build are hard gates; an image word
   that differs from the base build (same-build's image lines) may be accepted when it is a dead or garbage word, with
