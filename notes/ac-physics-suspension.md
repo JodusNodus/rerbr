@@ -7,6 +7,11 @@ bit-exact: the model runs only in an experimental profile, as the engine and tyr
 here in our words with `file:function` citations (paths under `crates/rustyac-physics/src/car/` unless said), none of
 its code is used. Probes ran in `/tmp` (2026-12-09) and are gone; their results are summarised below.
 
+Status (2026-12-10): the route is [physical-car.md](physical-car.md), the suspension built in `rerbr-car-physics` from
+the core, not swapped into NGP's step under `experimental`. Sections 1-2 (AC, NGP), 5 (spec fields) and 6 (validation)
+stay as input for that work's suspension round; 3-4 and 7 (the seam, options, phases), 8 (overlay) and the decisions
+are superseded.
+
 ## 1. What AC models
 
 Common to all kinds (`suspension.rs`; `docs/port/suspensions.md` §2):

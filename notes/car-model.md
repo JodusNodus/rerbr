@@ -6,8 +6,9 @@ simulator's parameters. Agreed with the user 2026-12-09 as the direction; steps 
 
 Starting point: `crates/rbr-car-spec` v1 (branch `tools/ac-car-poc`, the AC car work): a typed `CarSpec` in SI units and
 ReRBR's frame, JSON, no NGP names; AC cars convert into it and an adapter writes an NGP pack from it
-(`notes/ac-cars.md` "Car spec" on that branch). The design plans that motivated this note are on the same branch:
-`notes/ac-physics-integration.md`, `notes/ac-physics-driveline.md`, `notes/ac-physics-suspension.md`.
+(`notes/ac-cars.md` "Car spec" on that branch). The design plans that motivated this note
+(`notes/ac-physics-integration.md`, `notes/ac-physics-driveline.md`, `notes/ac-physics-suspension.md`) are research
+now; our physics' route is [physical-car.md](physical-car.md).
 
 ## Principles
 

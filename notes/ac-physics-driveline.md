@@ -2,7 +2,10 @@
 
 This plan is for ReRBR's own driveline. It is meant to let converted Assetto Corsa (AC) cars drive as their data says, and NGP's cars to fit the same system.
 
-- Status: a plan only (2026-12-09). Nothing here is implemented.
+- Status: a plan only (2026-12-09). Nothing here is implemented. Since 2026-12-10 the route is
+  [physical-car.md](physical-car.md): the driveline is built in `rerbr-car-physics` from the core, not as a seam in NGP's
+  step under `experimental`. Sections 1-4 (AC, NGP, the comparison) and 7 (spec fields) stay as input for that work's
+  driveline round; 5-6 (the model as a seam), 8a (overlay) and 9-10 (phases, decisions) are superseded.
 - Rules:
   - The faithful path stays bit-exact (`notes/status.md` Decisions).
   - rustyAC (`~/Projects/rustyAC`, a port of AC 1.16) is a reference only. No code is copied from it. AC's behaviour is described here in our own words and equations, cited as `rustyAC <file>:<fn>` (files under `crates/rustyac-physics/src/car/`).

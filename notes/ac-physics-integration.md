@@ -8,6 +8,19 @@ plans the small subsystems. Background: `notes/ac-cars.md` (converter, spec, pro
 decides). rustyAC (HEAD `e29dd8a0`) is cited as `file:function` for what AC does with a car's data; nothing of it is
 to be copied, translated or paraphrased into code. "Unverified" marks what was not checked in code or by a run.
 
+**Status (2026-12-10): superseded as the route, kept as research.** The plan for our own physics is
+[physical-car.md](physical-car.md): a separate car reading the spec's core only, behind a contract, not NGP's car
+growing spec-fed subsystems under `experimental`. That profile stays a lab tool and is not grown. Per section:
+- 2 (frame), 6 (roadmap), 5b (overlay): replaced. The spec is the stored truth in self-contained `vehicles/<id>/`
+  folders ([car-model.md](car-model.md), launcher), NGP cars boot from their spec (step 3), `fill_ngp` fills `ngp.*`
+  from the nearest pack. No `rerbr-spec.json` beside a pack, no `CarView` mixing spec and NGP values, no overlay
+  packs; a hand-edited spec folder does what 5b's overlay would.
+- 5 (NGP reader): done as `rbr-ngp-car`'s import (212 packs round trip).
+- Decision questions: 3 chosen as nearest (`fill_ngp`), 4-5 done, 6 replaced (NGP cars run on our car through the
+  closeness tests). 1 (AC cars and records) and 2 (group/year: still the template's) are open.
+- Still current: 1 (where today's NGP path reads what), 3 (an AC car's subsystems: input for the physical car's
+  fidelity rounds and the AC importer), 4 (reliability and tiers for shipping AC cars).
+
 ## 1. Today: a car from files to the step
 
 | Stage | Where | What |
