@@ -107,6 +107,9 @@ Treat `original/`, `build/` and the recordings as local data. Do not commit thei
 - Merge current `integration/handoff` into a worker branch before final verification when the branch has fallen
   behind.
 - Report conflicts, failing checks and unresolved questions.
+- Run heavy commands (wide `cargo test`, surveys, sweeps, release builds of many crates) through `scripts/heavy.sh
+  COMMAND`: one at a time on the machine, in a memory-capped scope, so a run out of memory is killed alone, not the
+  agent manager it runs under. `rust-check.sh`, `gate.sh` and the sweeps already do.
 
 ## Definition of done
 
