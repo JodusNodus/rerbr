@@ -201,7 +201,7 @@ mod tests {
         let Some(game) = std::env::var_os("RBR_DIRT_RALLY_2") else { return };
         let install = crate::install::Install::at(std::path::Path::new(&game)).unwrap();
         let mut checked = 0;
-        for route in install.routes().iter().filter(|r| r.index == 0 && r.dir.join("track.jpk").is_file()) {
+        for route in install.routes().iter().filter(|r| r.index == 0 && r.has("track.jpk")) {
             let faces = read(route).unwrap_or_else(|e| panic!("{e}"));
             assert!(faces.len() > 10_000, "{}: {} triangles", route.id(), faces.len());
             if route.id() == "greece/greece_rally_01/route_0" {
