@@ -183,11 +183,8 @@ fn the_r2_converts_through_the_spec_and_an_edit_changes_only_its_keys() {
         .unwrap();
     let core = made.car;
     assert_eq!(rbr_car_spec::car::Car::from_json(&core.to_json()).unwrap(), core);
-    let (area, disc, volume) = (
-        core.aero.frontal_area.unwrap(),
-        core.brakes.disc_radius[0].unwrap(),
-        core.engine.displacement.unwrap(),
-    );
+    let (area, disc, volume) =
+        (core.aero.frontal_area.unwrap(), core.brakes.disc_radius[0].unwrap(), core.engine.displacement.unwrap());
     assert!((1.5..3.0).contains(&area), "{area}");
     assert!((0.1..0.2).contains(&disc) && (0.0005..0.004).contains(&volume));
 

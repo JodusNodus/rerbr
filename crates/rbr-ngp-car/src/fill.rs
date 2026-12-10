@@ -12,7 +12,7 @@ use crate::gears;
 use crate::geometry::{axle_geometry, from_pack, pose, spring_free_length, steering_gain, Params, WheelGeometry, V3};
 use crate::lsp_patch::Lsp;
 use crate::tree::Block;
-use rbr_car_spec::car::{Car, Layered, Source};
+use rbr_car_spec::car::{Car, Source};
 use rbr_car_spec::Layout;
 use rbr_formats::car_pack::Pack;
 use rbr_formats::car_specs::{CarSpecs, Drive};
@@ -106,7 +106,6 @@ pub fn default_dirs(rsf: Option<&Path>) -> Vec<PathBuf> {
     rsf.map(|r| vec![r.join("rsfdata/cars")]).unwrap_or_default()
 }
 
-
 /// What picks the installed cars nearest a car: its drive layout, gear count, mass and peak power.
 #[derive(Clone, Copy, Debug)]
 pub struct Want {
@@ -120,7 +119,6 @@ pub struct Want {
 }
 
 impl Want {
-
     pub fn from_core(car: &Car) -> Result<Want, String> {
         let layout = car.driveline.layout.ok_or("no drive layout in the core")?;
         let drive = match layout {
@@ -132,7 +130,6 @@ impl Want {
         Ok(Want { drive, slots: car.driveline.gear_ratios.len() + 2, mass, power: peak_power(car) })
     }
 }
-
 
 /// The nearest peers for what a car wants.
 pub fn nearest_to<'a>(corpus: &'a [Peer], want: &Want, count: usize) -> Result<Vec<&'a Peer>, String> {
@@ -149,7 +146,6 @@ pub fn nearest_to<'a>(corpus: &'a [Peer], want: &Want, count: usize) -> Result<V
     v.truncate(count);
     Ok(v)
 }
-
 
 const WHEELS: [(&str, &str, &str, bool); 4] = [
     ("CAR_WHEEL_LF", "WheelLF", "SpringDamperLF", true),
@@ -244,36 +240,9 @@ struct PackEdit {
 }
 
 impl PackEdit {
-    fn read(dir: &Path) -> Result<PackEdit, String> {
-        fn walk(dir: &Path, base: &Path, out: &mut BTreeMap<String, Vec<u8>>) -> Result<(), String> {
-            for e in std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?.flatten() {
-                let p = e.path();
-                if p.is_dir() {
-                    walk(&p, base, out)?;
-                } else {
-                    let rel = p.strip_prefix(base).unwrap().to_string_lossy().replace('\\', "/");
-                    out.insert(rel, std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?);
-                }
-            }
-            Ok(())
-        }
-        let mut files = BTreeMap::new();
-        walk(dir, dir, &mut files)?;
-        Ok(PackEdit { files, report: FillReport::default() })
-    }
-
     fn lsp(&self, file: &str) -> Result<Lsp, String> {
         let b = self.files.get(file).ok_or_else(|| format!("the reference pack has no {file}"))?;
         Ok(Lsp::new(String::from_utf8_lossy(b).into_owned()))
-    }
-
-    fn write(&self, out: &Path) -> Result<(), String> {
-        for (name, bytes) in &self.files {
-            let path = out.join(name);
-            std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| format!("{}: {e}", path.display()))?;
-            std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
-        }
-        Ok(())
     }
 
     /// Reads `file`, applies `edit`, stores it back.
@@ -550,17 +519,13 @@ pub fn fill_ngp(car: &mut Car, peers: &[Peer]) -> Result<FillReport, String> {
         return Err("the car already has an ngp namespace".into());
     }
     let want = Want::from_core(car)?;
-    let peer = nearest_to(peers, &want, 1)?
-        .into_iter()
-        .next()
-        .ok_or_else(|| "no installed NGP car".to_owned())?;
+    let peer = nearest_to(peers, &want, 1)?.into_iter().next().ok_or_else(|| "no installed NGP car".to_owned())?;
     let source = car.clone();
     let files = peer.files.iter().map(|(name, block)| (name.clone(), block.text().into_bytes())).collect();
     let mut pack = PackEdit { files, report: FillReport::default() };
-    pack.report.notes.push(format!(
-        "reference pack: {} (nearest by drive layout, gear count, mass and power)",
-        peer.name
-    ));
+    pack.report
+        .notes
+        .push(format!("reference pack: {} (nearest by drive layout, gear count, mass and power)", peer.name));
     apply(&source, &mut pack)?;
     let pack_files: Vec<crate::PackFile> =
         pack.files.into_iter().map(|(name, bytes)| crate::PackFile { name, bytes }).collect();
@@ -754,7 +719,9 @@ fn mark(car: &mut Car, source: &Car, report: &FillReport) {
     if source.aero.downforce.is_some() && car.aero.downforce.is_some() {
         mark(
             "aero.downforce",
-            derived("each wing's 0.5 rho (150 km/h)^2 CL chord span at its ANGLE, shared between the axles by position"),
+            derived(
+                "each wing's 0.5 rho (150 km/h)^2 CL chord span at its ANGLE, shared between the axles by position",
+            ),
         );
     }
     if source.engine.torque.is_some() && car.engine.torque.is_some() {
@@ -771,10 +738,7 @@ fn mark(car: &mut Car, source: &Car, report: &FillReport) {
         }
     }
     if source.driveline.rear_torque_split.is_some() && car.driveline.rear_torque_split.is_some() {
-        mark(
-            "driveline.rear_torque_split",
-            derived("TorqueSplit_NGP over 100, for drivetrain type 7"),
-        );
+        mark("driveline.rear_torque_split", derived("TorqueSplit_NGP over 100, for drivetrain type 7"));
     }
     if source.steering.road_wheel_lock_rad.is_some() && car.steering.road_wheel_lock_rad.is_some() {
         mark("steering.road_wheel_lock_rad", Source::Ac);
@@ -859,7 +823,9 @@ fn mark(car: &mut Car, source: &Car, report: &FillReport) {
     if !car.brakes.max_pressure[0].is_empty() {
         mark(
             "brakes.max_pressure.front",
-            derived("AC MAX_TORQUE x FRONT_SHARE solved at the reference pad friction, piston area and effective radius"),
+            derived(
+                "AC MAX_TORQUE x FRONT_SHARE solved at the reference pad friction, piston area and effective radius",
+            ),
         );
     }
     if !car.brakes.max_pressure[1].is_empty() {
@@ -963,7 +929,11 @@ fn apply(car: &Car, pack: &mut PackEdit) -> Result<(), String> {
                 .ok()
                 .and_then(|v| v.split_whitespace().nth(1).and_then(|t| t.parse::<f64>().ok()))
                 .unwrap_or(0.0);
-            if donor_wheelbase > 0.0 { -peer_cg_y / donor_wheelbase } else { 0.5 }
+            if donor_wheelbase > 0.0 {
+                -peer_cg_y / donor_wheelbase
+            } else {
+                0.5
+            }
         }
     };
     let torque_scale = {
@@ -1001,7 +971,10 @@ fn apply(car: &Car, pack: &mut PackEdit) -> Result<(), String> {
 
     for (name, a) in [("front", 0usize), ("rear", 1)] {
         let c = &car.corners[2 * a];
-        if c.spring_rate.on("tarmac").is_none() || c.bump_damping.on("tarmac").is_none() || c.rebound_damping.on("tarmac").is_none() {
+        if c.spring_rate.on("tarmac").is_none()
+            || c.bump_damping.on("tarmac").is_none()
+            || c.rebound_damping.on("tarmac").is_none()
+        {
             let kind_name = car.axle_geometry[a].kind_name.as_deref().unwrap_or("unknown");
             pack.report.notes.push(format!(
                 "{name} {kind_name} axle gives no wheel rate or damping the conversion can use (a corner spring on a lever, or a damper table): the baseline's stay"
@@ -1498,6 +1471,7 @@ fn write_dynamics(e: &mut Edit, car: &Car, surface: &str) -> Result<(), String> 
 #[cfg(test)]
 mod adapter_tests {
     use super::*;
+    use rbr_car_spec::car::Layered;
 
     /// Text of the three files' gear parts as a pack with `donor_gears` gears holds them (slots 0 to 12; the final drive
     /// in slot 9 at 25/25, the drop gear's slots 10 to 12; ids as the packs' `1..=rows`).
@@ -1678,7 +1652,11 @@ mod adapter_tests {
         write_dynamics(&mut e, &car, "tarmac").unwrap();
         let get = |e: &Edit, p: &[&str], k: &str| e.get_f64(p, k).unwrap();
         assert_eq!(get(&e, &["Car"], "FrontRollBarStiffness"), 12000.0);
-        assert_eq!(get(&e, &["Car"], "RearRollBarStiffness"), 15500.0, "no roll bar in the core: the reference's stays");
+        assert_eq!(
+            get(&e, &["Car"], "RearRollBarStiffness"),
+            15500.0,
+            "no roll bar in the core: the reference's stays"
+        );
         assert_eq!(get(&e, &["Drive"], "BumpStopStiffnessFront_NGP"), 250000.0);
         assert_eq!(get(&e, &["Drive"], "HighSpeedDampingReboundFront_NGP"), 4000.0);
         assert_eq!(get(&e, &["Drive"], "HighSpeedBreakReboundFront_NGP"), 0.06);
@@ -1692,10 +1670,7 @@ mod adapter_tests {
     #[test]
     fn a_car_with_a_namespace_is_refused() {
         let mut car = Car::new("t");
-        car.namespaces.insert(
-            crate::NAMESPACE.into(),
-            rbr_car_spec::car::Namespace::default(),
-        );
+        car.namespaces.insert(crate::NAMESPACE.into(), rbr_car_spec::car::Namespace::default());
         assert!(fill_ngp(&mut car, &[]).unwrap_err().contains("already has an ngp namespace"));
     }
 }

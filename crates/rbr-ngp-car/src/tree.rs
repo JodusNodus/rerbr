@@ -1,4 +1,4 @@
-//! An NGP `.lsp` file as a tree of keyed entries and child blocks, to merge several cars' files and write one back.
+//! An NGP `.lsp` file as a tree of keyed entries and child blocks, as a peer pack is held and written back.
 //! A list is `("name" key value... key ("child") ...)`; a word followed directly by a list names that child (`Engine
 //! ("Engine" ...)`, the setups' `WheelLF (":-D" ...)`), a word followed by numbers or text is an entry. Bare numbers
 //! after an entry belong to it (the drive block's brake table rows follow `BrakeWearLimit_NGP`): the game reads tokens

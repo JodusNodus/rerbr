@@ -461,7 +461,7 @@ impl Car {
                 }),
                 kind_name: Some(axle.kind_name.clone()),
                 track: Some(axle.track),
-                hardpoints: axle.hardpoints.clone(),
+                hardpoints: axle.hardpoints,
             };
         }
         let layer = |v: Option<f64>| Layered { base: v, ..Layered::default() };

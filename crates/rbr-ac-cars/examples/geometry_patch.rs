@@ -1,7 +1,10 @@
 //! `geometry_patch AC_CAR_DIR PACK_DIR front|rear|both [HUB_OFFSET]`: writes the converted suspension keys of an AC car
 //! into a copy of an NGP pack (all three surfaces), for running them in the physics next to the pack's own geometry.
 //! Never point it at a player's folder: it edits in place.
-use rbr_ac_cars::{car::AcCar, source::{CarData, Prefer}};
+use rbr_ac_cars::{
+    car::AcCar,
+    source::{CarData, Prefer},
+};
 use rbr_ngp_car::{
     geometry::{axle_geometry, pose, spring_free_length, Params, WheelGeometry, V3},
     lsp_patch::Lsp,

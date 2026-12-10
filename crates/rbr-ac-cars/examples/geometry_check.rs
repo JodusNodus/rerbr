@@ -1,7 +1,10 @@
 //! `geometry_check AC_CAR_DIR NGP_PACK_DIR`: the keys `geometry::wheel_geometry` makes of an AC car against the keys of
 //! an NGP pack of the same real car (a research comparison; the pack is only read). Prints, per axle, the wheel centre,
 //! camber, toe and track at rest and their change over +-80 mm of travel for both.
-use rbr_ac_cars::{car::AcCar, source::{CarData, Prefer}};
+use rbr_ac_cars::{
+    car::AcCar,
+    source::{CarData, Prefer},
+};
 use rbr_ngp_car::{
     geometry::{pose, wheel_geometry, WheelGeometry, V3},
     lsp_patch::Lsp,

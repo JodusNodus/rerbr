@@ -52,7 +52,10 @@ fn hardpoints(a: &AcAxle, axle_x: f64, radius: f64) -> Option<rbr_car_spec::Hard
             }
             _ => None,
         },
-        strut: a.strut_car.zip(a.strut_tyre).map(|(top, bottom)| rbr_car_spec::Strut { top: m(top), bottom: m(bottom) }),
+        strut: a
+            .strut_car
+            .zip(a.strut_tyre)
+            .map(|(top, bottom)| rbr_car_spec::Strut { top: m(top), bottom: m(bottom) }),
         track_rod: rbr_car_spec::TrackRod { inner: m(a.steer_car), outer: m(a.steer_tyre) },
     })
 }
@@ -126,11 +129,7 @@ pub fn to_core(car: &AcCar) -> Car {
     };
     out.tyres = [tyre(&car.tyre_front), tyre(&car.tyre_rear)];
     out.aero.downforce = car.downforce.map(|[front, rear]| Downforce { reference_speed: DOWNFORCE_SPEED, front, rear });
-    out.engine.torque = Some(Curve {
-        x: Axis::new("engine speed", "rpm"),
-        y: Axis::new("torque", "N·m"),
-        points,
-    });
+    out.engine.torque = Some(Curve { x: Axis::new("engine speed", "rpm"), y: Axis::new("torque", "N·m"), points });
     out.engine.idle_rpm = Some(car.idle);
     out.engine.rev_limit_rpm = Some(car.limiter);
     out.engine.inertia = Some(car.engine_inertia);
@@ -177,10 +176,8 @@ pub fn to_core(car: &AcCar) -> Car {
     out.brakes.handbrake_torque = Some(car.handbrake_torque);
     out.steering.road_wheel_lock_rad = car.steer_lock_deg.map(|d| d / 360.0);
     out.steering.ratio = car.steer_ratio.map(f64::abs);
-    out.axle_geometry = [
-        axle_geometry(&car.front, car.wheelbase, &car.tyre_front),
-        axle_geometry(&car.rear, 0.0, &car.tyre_rear),
-    ];
+    out.axle_geometry =
+        [axle_geometry(&car.front, car.wheelbase, &car.tyre_front), axle_geometry(&car.rear, 0.0, &car.tyre_rear)];
     mark_ac(&mut out, car);
     out
 }
@@ -235,7 +232,9 @@ fn mark_ac(car: &mut Car, src: &AcCar) {
     if car.aero.downforce.is_some() {
         mark(
             "aero.downforce",
-            derived("each wing's 0.5 rho (150 km/h)^2 CL chord span at its ANGLE, shared between the axles by position"),
+            derived(
+                "each wing's 0.5 rho (150 km/h)^2 CL chord span at its ANGLE, shared between the axles by position",
+            ),
         );
     }
     mark("engine.torque", derived("AC torque curve (power.lut with boost)"));
@@ -253,11 +252,7 @@ fn mark_ac(car: &mut Car, src: &AcCar) {
         for f in ["lock_power", "lock_coast"] {
             mark(
                 &format!("driveline.diffs.{name}.{f}"),
-                if centre {
-                    derived("AC centre lock with its preload as a share of peak torque")
-                } else {
-                    Source::Ac
-                },
+                if centre { derived("AC centre lock with its preload as a share of peak torque") } else { Source::Ac },
             );
         }
     }
@@ -429,10 +424,8 @@ pub fn from_car_dir(dir: &Path, prefer: Prefer) -> Result<Made, String> {
             core.aero.frontal_area = Some(area);
             if car.drag_area > 0.0 {
                 core.aero.drag_coefficient = Some(car.drag_area / area);
-                core.provenance.insert(
-                    "aero.drag_coefficient".into(),
-                    Source::Derived("drag area over frontal area".into()),
-                );
+                core.provenance
+                    .insert("aero.drag_coefficient".into(), Source::Derived("drag area over frontal area".into()));
             }
         }
         Err(e) => {
@@ -523,14 +516,14 @@ mod tests {
         assert_eq!(car.cg, Some([1.5, 0.0, 0.0]));
         // The strut's top mount (AC: 0.1 toward the centre, 0.4 up, 0 along) of the front (left) wheel: 0.1 inboard of the
         // wheel centre at y = 0.75 is 0.65, 0.3 + 0.4 above the ground, on the front axle (x = wheelbase).
-        let front = car.axle_geometry[0].hardpoints.clone().unwrap();
+        let front = car.axle_geometry[0].hardpoints.unwrap();
         let top = front.strut.unwrap().top;
         assert!(
             (top[0] - 2.5).abs() < 1e-12 && (top[1] - 0.65).abs() < 1e-12 && (top[2] - 0.7).abs() < 1e-12,
             "{top:?}"
         );
         // The rear axle is at x = 0; a point 0.2 ahead of the wheel centre is at x = 0.2.
-        let rear = car.axle_geometry[1].hardpoints.clone().unwrap();
+        let rear = car.axle_geometry[1].hardpoints.unwrap();
         assert_eq!(rear.lower_pivots[0][0], 0.2);
         assert_eq!(rear.lower_pivots[1][0], -0.2);
         assert!(front.upper.is_none() && front.strut.is_some());
@@ -549,11 +542,12 @@ mod tests {
         assert_eq!(car.brakes.total_torque, Some(3000.0));
         assert_eq!(car.tyres[0].width, Some(0.2));
         // A naturally aspirated curve is the table's own knots; nothing derived yet.
-        assert_eq!(
-            car.engine.torque.as_ref().unwrap().points,
-            vec![[1000.0, 100.0], [3000.0, 200.0], [6000.0, 150.0]]
+        assert_eq!(car.engine.torque.as_ref().unwrap().points, vec![[1000.0, 100.0], [3000.0, 200.0], [6000.0, 150.0]]);
+        assert!(
+            car.aero.frontal_area.is_none()
+                && car.brakes.disc_radius == [None, None]
+                && car.engine.displacement.is_none()
         );
-        assert!(car.aero.frontal_area.is_none() && car.brakes.disc_radius == [None, None] && car.engine.displacement.is_none());
         assert_eq!(Car::from_json(&car.to_json()).unwrap(), car);
     }
 

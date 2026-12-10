@@ -8,8 +8,8 @@
 //! - `AudioFMOD/AC_<car folder>.bank` and `.strings.bank`: the car's own sound ([`add_bank`]) when it has a bank the
 //!   player reads, which the section's `bank` names in place of the template's (the launcher's removal drops both).
 use crate::car::{AcCar, Drive};
-use crate::source::{CarData, Prefer};
 use crate::model;
+use crate::source::{CarData, Prefer};
 use rbr_formats::ini::{self, Section};
 use rbr_formats::sgc;
 use std::fs;

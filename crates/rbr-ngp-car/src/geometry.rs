@@ -361,13 +361,16 @@ pub fn axle_geometry(car: &Car, rear: bool, params: &Params) -> Result<[WheelGeo
     let name = ["front", "rear"][a];
     let geo = &car.axle_geometry[a];
     let kind_name = geo.kind_name.clone().unwrap_or_else(|| format!("{:?}", geo.kind));
-    if !matches!(geo.kind, Some(SuspensionKind::Strut) | Some(SuspensionKind::DoubleWishbone)) || geo.hardpoints.is_none() {
+    if !matches!(geo.kind, Some(SuspensionKind::Strut) | Some(SuspensionKind::DoubleWishbone))
+        || geo.hardpoints.is_none()
+    {
         return Err(format!("the {name} axle is a {kind_name} suspension, which has no strut equivalent here"));
     }
     if geo.track.is_none() || car.tyres[a].radius.or(car.tyre_radius).is_none() || car.wheelbase.is_none() {
         return Err(format!("the {name} axle has no track, tyre radius or wheelbase recorded"));
     }
-    let wheel = |side: f64| corner(&ac_rest(car, rear, side, params), side, params).map_err(|e| format!("{name} axle: {e}"));
+    let wheel =
+        |side: f64| corner(&ac_rest(car, rear, side, params), side, params).map_err(|e| format!("{name} axle: {e}"));
     Ok([wheel(1.0)?, wheel(-1.0)?])
 }
 
@@ -813,5 +816,4 @@ mod tests {
         let force = 50000.0 * (free - (0.17 - 0.032));
         assert!((force - 3500.0).abs() < 1e-9);
     }
-
 }

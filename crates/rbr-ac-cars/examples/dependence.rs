@@ -18,10 +18,8 @@ fn main() -> Result<(), String> {
         full.retain(|p| !p.name.to_lowercase().contains(&w[1].to_lowercase()));
     }
     let want = rbr_ngp_car::fill::Want::from_core(&core)?;
-    let seven: Vec<String> =
-        rbr_ngp_car::fill::nearest_to(&full, &want, 7)?.iter().map(|p| p.name.clone()).collect();
-    let minus: Vec<rbr_ngp_car::fill::Peer> =
-        full.iter().filter(|p| !seven.contains(&p.name)).cloned().collect();
+    let seven: Vec<String> = rbr_ngp_car::fill::nearest_to(&full, &want, 7)?.iter().map(|p| p.name.clone()).collect();
+    let minus: Vec<rbr_ngp_car::fill::Peer> = full.iter().filter(|p| !seven.contains(&p.name)).cloned().collect();
     let every_third: Vec<rbr_ngp_car::fill::Peer> =
         full.iter().enumerate().filter(|(i, _)| i % 3 == 0).map(|(_, p)| p.clone()).collect();
     let out = args.windows(2).find(|w| w[0] == "--out").map(|w| PathBuf::from(&w[1]));

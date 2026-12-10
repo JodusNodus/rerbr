@@ -98,9 +98,8 @@ fn run() -> Result<(), String> {
                 // checked here (the donor contract), as the old donor path refused them.
                 Some(donor) => {
                     let (peers, skipped) = rbr_ngp_car::fill::load_peers(&[std::path::PathBuf::from(donor)]);
-                    let peer = peers
-                        .first()
-                        .ok_or_else(|| format!("the donor pack does not load: {}", skipped.join("; ")))?;
+                    let peer =
+                        peers.first().ok_or_else(|| format!("the donor pack does not load: {}", skipped.join("; ")))?;
                     let gears = car.driveline.gear_ratios.len();
                     if peer.gear_slots != gears + 2 {
                         return Err(format!(
