@@ -1,56 +1,15 @@
 //! `--tyre-probe FILE` (with `--autopilot` or `--replay-trace`): read-only dumps of each wheel's tyre
 //! `Frame` at intervals of the drive, as `name: values` lines. Research tooling
-//! for the NGP tyre characterisation: reads physics memory after the step,
-//! never writes it.
+//! for the NGP tyre characterisation: reads physics state after the step, never writes it.
 
 use std::io::Write;
 use std::path::Path;
 
-use rbr_physics::mem::Mem;
-use rbr_physics::physics_core::layout::{def_global, material};
-use rbr_physics::step::runner::CAR_PTR;
-use rbr_physics::tyre::layout::{Table, WORDS};
-use rbr_physics::wheel::layout::{BLOCK_TAG_1, BLOCK_TAG_2, BLOCK_WEIGHT, CAR, DEF_MATERIALS, TYRE_SCRATCH};
+use rbr_physics::step::{read, runner::Runner};
+use rbr_physics::tyre::layout::Table;
 
-/// The wheel pointers in the car (`car+0x470`, `ngp::layout::car_init::WHEELS`).
-const WHEELS: u32 = 0x470;
-/// The centre ray block (`o+0xc20`, `wheel::layout::RAY_CENTRE`): its weight and tags.
-const BLOCK_2: u32 = 0xC20;
-/// A material's flags byte past its entry (the `CBitField` value at `+0x14c + 0xc`).
-const MAT_FLAGS: u32 = 0x158;
-/// The scratch's footprint the lab maps back (`load_frame` reads to `+0x50c`; the record's angle
-/// lives at `+0x5ac`), and the state, setup, wear-table and record sizes it maps with it. NGP's
-/// `.data` words come from `NGP_DATA` whole.
-const SCRATCH_LEN: u32 = 0x600;
-const STATE_LEN: u32 = 0x200;
-const DEF_LEN: u32 = 0x400;
-const WEAR_LEN: usize = 32;
-const RECORD_LEN: u32 = 0x600;
-const NGP_FILE_BASE: u32 = 0x1000_0000;
-/// NGP's `.data` in this run's memory (`NGP_DATA` file words at `runtime::BASE`, `boot::NGP_DATA`).
-const NGP_DATA: (u32, usize) = (0x1017_1000 - NGP_FILE_BASE + rbr_physics::ngp::layout::runtime::BASE, 0x7000);
-/// NGP's per-car thermal words in its `.data` (`rbr_physics::step::tyre`), as running addresses.
-const NGP_AIR: u32 = 0x1017_1adc - NGP_FILE_BASE + rbr_physics::ngp::layout::runtime::BASE;
-const NGP_RELAX: u32 = 0x1017_1478 - NGP_FILE_BASE + rbr_physics::ngp::layout::runtime::BASE;
-const NGP_FACTOR0: u32 = 0x1017_1470 - NGP_FILE_BASE + rbr_physics::ngp::layout::runtime::BASE;
-const NGP_FACTOR1: u32 = 0x1017_1474 - NGP_FILE_BASE + rbr_physics::ngp::layout::runtime::BASE;
-/// The wheel's spin (`+0xea0`), the car's speed (`+0x15f8` of the wheel's car) and the scratch's
-/// convection boost (`+0x1c8`, read when in contact).
-const WHEEL_SPIN: u32 = 0xEA0;
-const CAR_SPEED: u32 = 0x15F8;
-const SCRATCH_BOOST: u32 = 0x1C8;
 /// Dump every this many steps (unless `--tyre-probe-every`), plus the final step.
 const EVERY: u32 = 1000;
-
-/// A material value's byte offset in the material block, from `WORDS`.
-fn mat_word(material: &[u32; 39], offset: u32) -> f32 {
-    for (i, w) in WORDS.iter().enumerate() {
-        if 4 * w == offset {
-            return f32::from_bits(material[i]);
-        }
-    }
-    f32::NAN
-}
 
 fn table_line(out: &mut impl Write, name: &str, t: &Table) -> std::io::Result<()> {
     write!(out, "{name}: {}", t.count())?;
@@ -77,55 +36,50 @@ impl TyreProbe {
     }
 
     /// Dump after the step at `step` when it is due (every `every` steps), or always when `last`.
-    pub fn step(&mut self, mem: &Mem, step: u32, last: bool) -> Result<(), String> {
+    pub fn step(&mut self, runner: &Runner, step: u32, last: bool) -> Result<(), String> {
         if !last && !step.is_multiple_of(self.every) {
             return Ok(());
         }
-        self.dump(mem, step)
+        self.dump(runner, step)
     }
 
     /// Dump after a frame of `substeps` steps ending at `step` when a due step fell in it (`--replay-trace`).
-    pub fn frame(&mut self, mem: &Mem, step: u32, substeps: u32) -> Result<(), String> {
+    pub fn frame(&mut self, runner: &Runner, step: u32, substeps: u32) -> Result<(), String> {
         if step / self.every == step.saturating_sub(substeps) / self.every {
             return Ok(());
         }
-        self.dump(mem, step)
+        self.dump(runner, step)
     }
 
     /// Dump all four wheels' frames after the step at `step`.
-    pub fn dump(&mut self, mem: &Mem, step: u32) -> Result<(), String> {
+    pub fn dump(&mut self, runner: &Runner, step: u32) -> Result<(), String> {
         let failed = |e: std::io::Error| format!("{}: {e}", self.path);
-        let car = mem.u32(CAR_PTR);
+        let snapshot = read::tyre_probe(runner);
+        let car = snapshot.car;
         writeln!(self.file, "# step {step} car {car:#010x}").map_err(failed)?;
-        for k in 0..4 {
-            let wheel = mem.u32(car + WHEELS + 4 * k);
-            let scratch_at = wheel + TYRE_SCRATCH;
-            let def = mem.u32(scratch_at + 0x10);
-            let frame = rbr_physics::tyre::layout::frame_of(mem, scratch_at);
+        for (k, wheel) in snapshot.wheels.iter().enumerate() {
+            let (scratch_at, def, frame) = (wheel.scratch, wheel.definition, &wheel.frame);
             let (s, st, d) = (&frame.scratch, &frame.state, &frame.setup);
             writeln!(self.file, "wheel: {k} scratch {scratch_at:#010x} def {def:#010x}").map_err(failed)?;
-            let block = wheel + BLOCK_2;
-            let (tag1, tag2) = (mem.u32(block + BLOCK_TAG_1), mem.u32(block + BLOCK_TAG_2));
-            writeln!(self.file, "block_tags: {tag1} {tag2} {:.6}", mem.f32(block + BLOCK_WEIGHT)).map_err(failed)?;
-            let manager = def_global(mem) + DEF_MATERIALS;
-            for tag in [tag1, tag2, 0] {
-                let entry = material::entry(manager, tag);
+            let [tag1, tag2] = wheel.block_tags;
+            writeln!(self.file, "block_tags: {tag1} {tag2} {:.6}", wheel.block_weight).map_err(failed)?;
+            for (tag, entry) in [tag1, tag2, 0].into_iter().zip(&wheel.materials) {
                 writeln!(
                     self.file,
                     "mat_entry {tag}: {:.6} {:.6} {:.6} {:.6} {:.6} {:.6} {:#010x} {:#010x} flag:{:#04x}",
-                    mem.f32(entry + 0x48),
-                    mem.f32(entry + 0x58),
-                    mem.f32(entry + 0x68),
-                    mem.f32(entry + 0x78),
-                    mem.f32(entry + 0xE8),
-                    mem.f32(entry + 0xF8),
-                    mem.u32(entry + 0x144),
-                    mem.u32(entry + 0x148),
-                    mem.u8(entry + MAT_FLAGS),
+                    entry.values[0],
+                    entry.values[1],
+                    entry.values[2],
+                    entry.values[3],
+                    entry.values[4],
+                    entry.values[5],
+                    entry.words[0],
+                    entry.words[1],
+                    entry.flags,
                 )
                 .map_err(failed)?;
             }
-            writeln!(self.file, "type_word: {:#010x}", mem.u32(def + 0xC)).map_err(failed)?;
+            writeln!(self.file, "type_word: {:#010x}", wheel.type_word).map_err(failed)?;
             writeln!(self.file, "reference_friction: {:.6}", d.reference_friction).map_err(failed)?;
             writeln!(
                 self.file,
@@ -157,21 +111,12 @@ impl TyreProbe {
             table_line(&mut self.file, "traction_friction", &d.traction_friction_by_load).map_err(failed)?;
             table_line(&mut self.file, "cornering_peak_slip", &d.cornering_peak_slip_by_load).map_err(failed)?;
             table_line(&mut self.file, "traction_peak_slip", &d.traction_peak_slip_by_load).map_err(failed)?;
-            // The tyre type's per-surface-class tables (`load_surface_input`): base friction, wet slope and
-            // wear factor (`def+0x2c4/0x2e0/0x2f8`, 6 classes) and the design wetness (`def+0x2dc`).
             write!(self.file, "tyre_classes:").map_err(failed)?;
-            for k in 0..6 {
-                write!(
-                    self.file,
-                    " {:.6} {:.6} {:.6}",
-                    mem.f32(def + 0x2C4 + 4 * k),
-                    mem.f32(def + 0x2E0 + 4 * k),
-                    mem.f32(def + 0x2F8 + 4 * k),
-                )
-                .map_err(failed)?;
+            for [friction, wet_slope, wear_factor] in wheel.classes {
+                write!(self.file, " {friction:.6} {wet_slope:.6} {wear_factor:.6}").map_err(failed)?;
             }
             writeln!(self.file).map_err(failed)?;
-            writeln!(self.file, "design_wetness: {:.6}", mem.f32(def + 0x2DC)).map_err(failed)?;
+            writeln!(self.file, "design_wetness: {:.6}", wheel.design_wetness).map_err(failed)?;
             writeln!(
                 self.file,
                 "surface: {:.6} {:.6} {:.6} {:.6} {:.6} {:.6} {:.6} {:.6} {:.6}",
@@ -189,15 +134,15 @@ impl TyreProbe {
             writeln!(
                 self.file,
                 "material: {:.6} {:.6} {:.6} {:.6} {:.6} {:.6} {:.6} {:.6} {:.6}",
-                mat_word(&s.material, 0x48),
-                mat_word(&s.material, 0x58),
-                mat_word(&s.material, 0x68),
-                mat_word(&s.material, 0x78),
-                mat_word(&s.material, 0x88),
-                mat_word(&s.material, 0x98),
-                mat_word(&s.material, 0xB8),
-                mat_word(&s.material, 0xE8),
-                mat_word(&s.material, 0xF8),
+                wheel.blended_material[0],
+                wheel.blended_material[1],
+                wheel.blended_material[2],
+                wheel.blended_material[3],
+                wheel.blended_material[4],
+                wheel.blended_material[5],
+                wheel.blended_material[6],
+                wheel.blended_material[7],
+                wheel.blended_material[8],
             )
             .map_err(failed)?;
             writeln!(
@@ -279,56 +224,33 @@ impl TyreProbe {
     }
 }
 
-/// A `u32` read that yields `None` when any byte is unmapped (never a panic on a dev capture).
-fn try_u32(mem: &Mem, at: u32) -> Option<u32> {
-    mem.try_read(at, 4).and_then(|b| b.try_into().ok()).map(u32::from_le_bytes)
-}
-
-/// An `f32` read that yields `None` when any byte is unmapped.
-fn try_f32(mem: &Mem, at: u32) -> Option<f32> {
-    try_u32(mem, at).map(f32::from_bits)
-}
-
 /// `--tyre-image FILE` (with `--autopilot`): a memory image of the four wheels' tyre footprints at `step`,
 /// for the lab (`crates/rbr-tyre-lab/examples/ngp_transient.rs`). `FILE` holds records `base size bytes`
 /// (u32 LE each) for each wheel's scratch, state, setup, wear table and contact
 /// record, plus NGP's `.data`; `FILE` with the extension `txt` is a text sidecar with the wheels' addresses
-/// and the thermal scalars the lab's `TyreThermal` needs. Read-only: nothing is written to physics memory.
+/// and the thermal scalars the lab's `TyreThermal` needs. Capturing it does not change simulation values.
 /// The image stays out of the repository (the lab reads it from `/tmp/tyre-lab`).
-pub fn write_image(mem: &Mem, step: u32, path: &Path) -> Result<(), String> {
-    let mut out = Vec::new();
+pub fn write_image(runner: &Runner, step: u32, path: &Path) -> Result<(), String> {
+    let image = read::tyre_probe_image(runner)?;
     let mut meta = format!("# step {step}\n");
-    let car = try_u32(mem, CAR_PTR).ok_or("the car's pointer is unmapped")?;
+    let car = image.car;
     meta.push_str(&format!("car: {car:#010x}\n"));
-    for k in 0..4 {
-        let wheel = try_u32(mem, car + WHEELS + 4 * k).ok_or(format!("wheel {k}: unmapped"))?;
-        let scratch_at = wheel + TYRE_SCRATCH;
-        let (state, def, record, wear) = (
-            try_u32(mem, scratch_at + 0x14).ok_or(format!("wheel {k}: state unmapped"))?,
-            try_u32(mem, scratch_at + 0x10).ok_or(format!("wheel {k}: setup unmapped"))?,
-            try_u32(mem, scratch_at + 0x410).ok_or(format!("wheel {k}: record unmapped"))?,
-            try_u32(mem, scratch_at + 0x414).ok_or(format!("wheel {k}: wear table unmapped"))?,
-        );
-        for (base, len) in [
-            (scratch_at, SCRATCH_LEN),
-            (state, STATE_LEN),
-            (def, DEF_LEN),
-            (wear, WEAR_LEN as u32),
-            (record, RECORD_LEN),
-        ] {
-            let bytes = mem.try_read(base, len as usize).ok_or(format!("wheel {k}: {base:#010x}+{len:#x} unmapped"))?;
-            out.extend(base.to_le_bytes());
-            out.extend(len.to_le_bytes());
-            out.extend(bytes);
-        }
-        let missing = || f32::NAN;
-        let in_contact = try_u32(mem, scratch_at + 0x480).unwrap_or(0);
-        let boost = (in_contact != 0).then(|| try_f32(mem, scratch_at + SCRATCH_BOOST)).flatten();
-        let speed = try_f32(mem, scratch_at + 0x360).unwrap_or_else(missing);
-        let fz = try_f32(mem, scratch_at + 0x314).unwrap_or_else(missing);
-        let spin = try_f32(mem, wheel + WHEEL_SPIN).unwrap_or_else(missing);
-        let car_speed = try_u32(mem, wheel + CAR).and_then(|c| try_f32(mem, c + CAR_SPEED)).unwrap_or_else(missing);
-        let kind = try_u32(mem, def + 0x1C).unwrap_or(0);
+    for (k, w) in image.wheels.iter().enumerate() {
+        let read::TyreProbeImageWheel {
+            wheel,
+            scratch: scratch_at,
+            state,
+            definition: def,
+            record,
+            wear,
+            kind,
+            spin,
+            car_speed,
+            boost,
+            in_contact,
+            normal_force: fz,
+            speed,
+        } = *w;
         meta.push_str(&format!(
             "wheel {k}: wheel {wheel:#010x} scratch {scratch_at:#010x} state {state:#010x} \
              def {def:#010x} wear {wear:#010x} record {record:#010x} kind {kind} \
@@ -336,19 +258,11 @@ pub fn write_image(mem: &Mem, step: u32, path: &Path) -> Result<(), String> {
             boost.map_or("nan".into(), |b| format!("{b:.6}")),
         ));
     }
-    let bytes = mem.try_read(NGP_DATA.0, NGP_DATA.1).ok_or("NGP's .data is unmapped (not an NGP run)")?;
-    out.extend(NGP_DATA.0.to_le_bytes());
-    out.extend((NGP_DATA.1 as u32).to_le_bytes());
-    out.extend(bytes);
-    let num = |at| try_f32(mem, at).unwrap_or(f32::NAN);
     meta.push_str(&format!(
         "ngp: air {:.3} relax_rate {:.6} factors {:.6} {:.6}\n",
-        num(NGP_AIR),
-        num(NGP_RELAX),
-        num(NGP_FACTOR0),
-        num(NGP_FACTOR1),
+        image.air, image.relaxation_rate, image.factors[0], image.factors[1],
     ));
-    std::fs::write(path, out).map_err(|e| format!("{}: {e}", path.display()))?;
+    std::fs::write(path, image.bytes).map_err(|e| format!("{}: {e}", path.display()))?;
     let sidecar = path.with_extension("txt");
     std::fs::write(&sidecar, meta).map_err(|e| format!("{}: {e}", sidecar.display()))?;
     Ok(())

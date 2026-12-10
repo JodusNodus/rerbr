@@ -84,7 +84,7 @@ impl ReplayTrace {
             line += &wheel(&scratches[k], axle);
         }
         writeln!(self.file, "{line}").map_err(|e| self.failed(e))?;
-        self.probe.as_mut().map_or(Ok(()), |probe| probe.frame(live.mem(), step, substeps))
+        self.probe.as_mut().map_or(Ok(()), |probe| probe.frame(runner, step, substeps))
     }
 
     pub fn finish(mut self) -> Result<(), String> {

@@ -289,10 +289,15 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
   no offsets. Inside `read` every reader runs on one `read::State` (`read/mod.rs`: the car, the typed state the
   runner holds, the unheld image): its car, wheel, tyre, strut, drive and engine accessors answer from the typed
   state where it holds the value, else from the image through the subsystems' `layout` readers. Only the body bytes,
-  the SND1/FMB1 records and the particle payloads still lower (`frame_bytes`, `sound_record`, `fmod_block`,
-  `particle_state`, whose shared readers mix unheld words with no per-word typed accessor). Checked by equal picture records, telemetry, steer and event files against the build before on two
-  recorded drives. Still on the image in `rbr-standalone` (67 reads): the
-  boot, `handles.rs` (the boot's exe tables), `tyre_probe.rs`, the headless image compare and tests.
+  the SND1/FMB1 records, the particle payloads and developer tyre-image captures still lower (`frame_bytes`,
+  `sound_record`, `fmod_block`, `particle_state`, whose shared readers mix unheld words with no per-word typed accessor,
+  and `tyre_probe_image`). Checked by equal picture records, telemetry, steer and event files against the build before on two
+  recorded drives. Still on the image in `rbr-standalone`: the
+  boot, `handles.rs` (the boot's exe tables), the headless image compare and tests.
+- The tyre lab's text probe reads held frames and unheld material words through `rbr_physics::step::read::tyre_probe`;
+  `tyre_probe_image` lowers for the complete binary footprints. Probe, footprint, sidecar and frame bytes are equal
+  to the previous build on 9000-step snow, tarmac and gravel autopilot drives (2026-12-10); the held/image capture test
+  passes under poison and covers the step/frame dump intervals. Outside-physics burndown: 45 image reads, 26 `Mem` parameters.
 - The boot's `CCar::UpdateA720` builds what the lift reads (fade pairs, setups, frames), so it runs under
   `Runner::construct`: each binding frame that asks lifts the typed state and lowers it on the frame's exit
   (`lift_on_demand`, `release_scoped`).
