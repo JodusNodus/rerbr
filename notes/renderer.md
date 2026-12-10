@@ -624,6 +624,14 @@ probably fit the wrong hour.
   and a 30 km reach left the sheet only above about 20 degrees, out of most chase and flyby shots. From the WMO atlas and descriptions of the mackerel sky: Ac elements 1-5 degrees wide, rows across the shear
   in undulatus, gaps (perlucidus), thinner translucent edges, at low sun the sunward sides lit. Tuned by eye on Odry and
   Komarov (2026-11-19).
+- The marched clouds toward the sun (`volume_sun`, 2026-12-10, after FableFlight's `cloud_phase`/`cloud_glow`, MIT,
+  `references/README.md`): a diffraction peak (g 0.97), light diffused through the body still going away from the sun
+  (g 0.85, falling slowly with the depth) and a silver lining at thin edges (g 0.9), added to the two-lobe phase and the
+  even diffuse light. About 1 % of a cloud's light 90 degrees off the sun, none behind the eye. Joux Verte partly, sun
+  fixed in view (`RBR_SUN_AT=14,163`, camera pitched up 12 degrees): the cloud before the sun warm and glowing where it
+  was flat grey, crop mean 189 to 197; ground and exposure unchanged. Eight golden and day shots and four look-back
+  chases (sun out of frame or 3 degrees up, 20-40 km off): RMSE at most 0.05 %, 3 byte-identical. Pre-existing: the
+  sun's disc shows as a faint ring through the thick cloud (both builds).
 - Moments (`--sun best|golden|midday|dusk|night`, `relight::Moment`; the launcher passes it instead of a clock, `--clock`
   wins; the launcher's default is best; the settings' old `dawn`, `morning` read as best, `afternoon` as golden). Midday,
   dusk, night are where the sun stands (`hour_at`). Best and golden are found on the stage: `sunlit.rs` (CPU ray test from
