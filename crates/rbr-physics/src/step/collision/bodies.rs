@@ -23,8 +23,7 @@ struct StateCallees<'a> {
 
 impl StateHost for StateCallees<'_> {
     fn owner_transform(&mut self, owner: u32) -> u32 {
-        let slot = self.mem.u32(self.mem.u32(owner) + 0x30);
-        crate::step::call_or_trivial(self.host, self.sp, slot, owner, &[])
+        crate::step::entities::dispatch::frame_of(self.host, &self.mem, owner)
     }
 
     fn owner_grid(&mut self, mem: &Mem, owner: u32) -> u32 {
@@ -50,8 +49,7 @@ impl StateHost for StateCallees<'_> {
 /// binding runs it, its calls where they land below the call's entry, counted as a run ([`Host::ran_direct`]).
 pub(crate) fn reset_state_at(host: &dyn Host, mem: &Mem, sp: u32, state: u32) -> u32 {
     let mut mem = mem.clone();
-    host.ran_direct();
-    let below = (host.call_esp(sp) - 0x1000) & !0xf;
+    let below = (crate::step::enter(host, sp) - 0x1000) & !0xf;
     let mut calls = StateCallees { host, mem: mem.clone(), sp: below };
     layout::reset_bounds(&mut calls, &mut mem, state)
 }
@@ -318,10 +316,11 @@ impl NotifyFilteredHost for Notify<'_> {
 
     fn visit(&mut self, mem: &mut Mem, visitor: u32, body: u32) -> u32 {
         let target = mem.u32(mem.u32(visitor) + 4);
-        if crate::step::physics_core::dispatch_detector_vf04(self.host, mem, self.sp, target, visitor, body) {
-            return 0;
-        }
-        self.host.call_at(self.sp, target, visitor, &[body]).eax
+        assert!(
+            crate::step::physics_core::dispatch_detector_vf04(self.host, mem, self.sp, target, visitor, body),
+            "unknown body-link visitor {target:#x}"
+        );
+        0
     }
 }
 

@@ -3,7 +3,7 @@
 use super::detect_calls::GridBuildHost;
 use super::entity_lists::EntityListStore;
 use super::globals::{entity_list, physics, state_of};
-use super::lists::{push_item, unlink_item, vtable_target};
+use super::lists::{push_item, unlink_item};
 use super::setup::WallHost;
 use super::{detect_calls as detect, setup};
 use crate::mem::Mem;
@@ -95,7 +95,7 @@ pub fn refile_entity(
 /// `CEntity::E43Vf158` (0x519aa0): when the entity has no parent, file it again with its own slots; otherwise tail-call
 /// slot 86 on the parent at the same entry stack pointer.
 pub trait RefileHost: FilingHost {
-    fn parent_refile(&mut self, target: u32, parent: u32) -> Result<u32, HostUnavailable>;
+    fn parent_refile(&mut self, parent: u32) -> Result<u32, HostUnavailable>;
 }
 
 pub fn refile_through_parent(
@@ -108,8 +108,7 @@ pub fn refile_through_parent(
         refile_entity(store, host, this)?;
         return Ok(0);
     }
-    let target = vtable_target(store.mem(), parent, 0x158);
-    host.parent_refile(target, parent)
+    host.parent_refile(parent)
 }
 
 /// `E43HostRel::WallRel`'s calls (0x5276a0): the unlink, and the filing again with the entity's own slots.

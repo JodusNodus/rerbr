@@ -1,15 +1,11 @@
 //! Tyre models (ours, experimental): a model gives the contact patch's forces in place of NGP's sliding model's
-//! (`rbr_physics::tyre::model`) in NGP's tyre step (the runner's `rbr_step::models::Models`). [`model`] builds one by name for
+//! (`rbr_physics::tyre::model`) in NGP's tyre step (the runner's `rbr_physics::step::models::Models`). [`model`] builds one by name for
 //! a car's [`Wheel`]s; the host builds a fresh one at each start and asks it at each wheel's step.
 
-pub mod bore;
-pub mod brush;
-pub mod calibrate;
 pub mod car;
 pub mod fit;
-pub mod loose;
-pub mod thermal;
-pub mod tuning;
+
+pub use rerbr_tyre_model::{bore, brush, calibrate, loose, thermal, tuning};
 
 use rbr_physics::tyre::layout::{Setup, Table};
 pub use rbr_physics::tyre::model::{ForceInput, ForceOutput, TyreModel as Model};

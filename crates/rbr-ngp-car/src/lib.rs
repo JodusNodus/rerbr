@@ -13,8 +13,14 @@
 
 pub mod coverage;
 mod derive;
+pub mod fill;
+pub mod gears;
+pub mod geometry;
+pub mod linkage;
+pub mod lsp_patch;
 pub mod scan;
 pub mod slots;
+pub mod tree;
 
 use rbr_car_spec::car::{Axis, Car, Curve, Layered, Namespace, NsFile, Source};
 use scan::{atof, Entry};
@@ -463,7 +469,7 @@ fn fill_atoms(
         return site_text(conv, &val, surface).ok_or_else(|| format!("hole {id}: no value on {surface:?}"));
     }
     let slot = slots.get(id).ok_or_else(|| format!("no field for hole {id}"))?;
-    let val = slot.bind.get(car).ok_or_else(|| format!("hole {id}: the core has no value"))?;
+    let val = slot.bind.get(car).ok_or_else(|| format!("hole {id}: the core has no {}", slot.bind.field()))?;
     site_text(slot.conv, &val, surface).ok_or_else(|| format!("hole {id}: no value on {surface:?}"))
 }
 

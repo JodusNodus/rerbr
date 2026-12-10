@@ -2400,6 +2400,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "rbr-ac-cars"
+version = "0.1.0"
+dependencies = [
+ "rbr-ac-tracks",
+ "rbr-btb",
+ "rbr-car-model",
+ "rbr-car-spec",
+ "rbr-formats",
+ "rbr-image",
+ "rbr-ngp-car",
+ "serde_json",
+]
+
+[[package]]
 name = "rbr-ac-tracks"
 version = "0.1.0"
 dependencies = [
@@ -2430,6 +2444,13 @@ dependencies = [
  "rbr-image",
  "serde_json",
  "zip",
+]
+
+[[package]]
+name = "rbr-car-model"
+version = "0.1.0"
+dependencies = [
+ "rbr-formats",
 ]
 
 [[package]]
@@ -2471,6 +2492,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rbr-ffb"
+version = "0.1.0"
+dependencies = [
+ "rbr-physics",
+]
+
+[[package]]
 name = "rbr-formats"
 version = "0.1.0"
 dependencies = [
@@ -2487,6 +2515,7 @@ dependencies = [
  "rbr-formats",
  "rbr-math",
  "rbr-recording",
+ "rerbr-car-contract",
 ]
 
 [[package]]
@@ -2526,6 +2555,7 @@ dependencies = [
  "futures-executor",
  "lzma-rust2",
  "rars",
+ "rbr-ac-cars",
  "rbr-ac-tracks",
  "rbr-btb",
  "rbr-btb-writer",
@@ -2585,6 +2615,7 @@ name = "rbr-recording"
 version = "0.1.0"
 dependencies = [
  "rbr-formats",
+ "rerbr-car-contract",
 ]
 
 [[package]]
@@ -2674,6 +2705,7 @@ dependencies = [
  "rbr-car-spec",
  "rbr-counters",
  "rbr-engine",
+ "rbr-ffb",
  "rbr-formats",
  "rbr-gameplay",
  "rbr-ngp-car",
@@ -2691,6 +2723,7 @@ version = "0.1.0"
 dependencies = [
  "libm",
  "rbr-physics",
+ "rerbr-tyre-model",
 ]
 
 [[package]]
@@ -2774,6 +2807,17 @@ name = "renderdoc-sys"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "19b30a45b0cd0bcca8037f3d0dc3421eaf95327a17cad11964fb8179b4fc4832"
+
+[[package]]
+name = "rerbr-car-contract"
+version = "0.1.0"
+
+[[package]]
+name = "rerbr-tyre-model"
+version = "0.1.0"
+dependencies = [
+ "libm",
+]
 
 [[package]]
 name = "ring"

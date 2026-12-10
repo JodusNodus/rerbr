@@ -28,8 +28,8 @@ use std::path::Path;
 use rbr_gameplay::control::CarControl;
 use rbr_physics::wheel::layout::SteerTorque;
 
-use crate::steer_parts::{parts, steps};
-use crate::surface_ffb::Texture;
+use rbr_ffb::steer_parts::{parts, steps};
+use rbr_ffb::surface_ffb::Texture;
 
 /// An open breakdown.
 pub struct SteerLog {
@@ -102,8 +102,8 @@ impl SteerLog {
                 None => write!(out, ",,,,")?,
             }
             if sub + 1 == steps.len() {
-                let tyres = crate::tyre_ffb::torque(runner, crate::tyre_ffb::SUGGESTED_TRAIL);
-                let levers = crate::tyre_ffb::geometry_torque(runner, step);
+                let tyres = rbr_ffb::tyre_ffb::torque(runner, rbr_ffb::tyre_ffb::SUGGESTED_TRAIL);
+                let levers = rbr_ffb::tyre_ffb::geometry_torque(runner, step);
                 let yaw = state.yaw;
                 let (sum, forward) = (state.sum, state.forward);
                 write!(out, ",{sum},{tyres},{levers},{yaw},{forward},{}", self.texture.torque())?;

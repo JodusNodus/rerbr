@@ -153,3 +153,27 @@ fn the_pure_crt_allocator_aligns_reuses_by_size_and_zeroes_new_blocks() {
     }
     assert_eq!(runner.allocator_unwritten_reads(), (a..a + 4).collect::<Vec<_>>());
 }
+
+#[test]
+fn direct_allocations_share_the_crt_heap_count_runs_and_leave_the_stack_alone() {
+    let runner = host(false);
+    let block = call(&runner, CRT_NEW, 0, &[0x21]).eax;
+    runner.image_mut().map(block, &[0xaa; 0x21]);
+    let entered = runner.entered();
+    let stack = runner.image().read(0x10000, 0x2000);
+    let frame = crate::step::car_body::Frame::new(&runner, 0x11ff0);
+
+    frame.free(block);
+    assert_eq!(runner.entered(), entered + 1);
+    assert_eq!(frame.alloc(0x21), block);
+    assert_eq!(runner.entered(), entered + 2);
+    assert_eq!(runner.image().read(block, 0x21), vec![0; 0x21]);
+    runner.free(block);
+    assert_eq!(runner.entered(), entered + 3);
+    assert_eq!(runner.image().read(0x10000, 0x2000), stack);
+
+    assert_eq!(call(&runner, CRT_NEW_ARRAY, 0, &[0x21]).eax, block);
+    call(&runner, CRT_DELETE_ARRAY, 0, &[block]);
+    assert_eq!(runner.alloc(0x21), block);
+    assert_eq!(runner.entered(), entered + 6);
+}

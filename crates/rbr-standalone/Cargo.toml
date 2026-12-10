@@ -16,6 +16,7 @@ rbr-ngp-car = { path = "../rbr-ngp-car" }
 rbr-season = { path = "../rbr-season" }
 rbr-counters = { path = "../rbr-counters" }
 rbr-engine = { path = "../rbr-engine" }
+rbr-ffb = { path = "../rbr-ffb" }
 rbr-formats = { path = "../rbr-formats" }
 rbr-gameplay = { path = "../rbr-gameplay" }
 rbr-physics = { path = "../rbr-physics" }

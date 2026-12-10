@@ -70,6 +70,20 @@ for line in open(sys.argv[1]):
     return $status
 }
 
+# Crates kept off rbr-physics by construction (notes/physical-car.md, "Crates and dependency rules"): a crate
+# listed here must not reach rbr-physics through its normal dependencies. Add rerbr-car-physics here when it lands.
+no_rbr_physics() {
+    local crate tree
+    for crate in rerbr-car-contract rerbr-tyre-model; do
+        tree=$(cargo tree -p "$crate" -e normal --prefix none) || { echo "$crate: cargo tree failed"; return 1; }
+        if grep -q '^rbr-physics ' <<<"$tree"; then
+            echo "$crate depends on rbr-physics (normal deps):"
+            grep '^rbr-physics ' <<<"$tree"
+            return 1
+        fi
+    done
+}
+
 if [ -z "${RUST_CHECK_BASE:-}" ]; then
     for ref in integration/handoff origin/integration/handoff main origin/main; do
         git rev-parse -q --verify "$ref^{commit}" >/dev/null && break
@@ -84,14 +98,14 @@ changed=$(git diff --name-only "$base" -- Cargo.toml Cargo.lock crates) ||
 all=${RUST_CHECK_ALL:-0}
 # The workspace manifest, or a lock change no crate manifest explains (a dependency update), touches every crate.
 grep -qx 'Cargo.toml' <<<"$changed" && all=1
-grep -qx 'Cargo.lock' <<<"$changed" && ! grep -qE '^crates/rbr-[a-z-]+/Cargo\.toml$' <<<"$changed" && all=1
+grep -qx 'Cargo.lock' <<<"$changed" && ! grep -qE '^crates/(rbr|rerbr)-[a-z-]+/Cargo\.toml$' <<<"$changed" && all=1
 
 crates=()
 if [ "$all" = 1 ]; then
     crates=(--workspace)
 else
     dependents=""
-    for crate in $(sed -n 's|^crates/\(rbr-[a-z-]*\)/.*|\1|p' <<<"$changed" | sort -u); do
+    for crate in $(sed -n 's|^crates/\([a-z]*-[a-z-]*\)/.*|\1|p' <<<"$changed" | sort -u); do
         [ -d "crates/$crate" ] || continue # a deleted crate has no dependents left to check
         if [ "$direct" = 1 ]; then
             dependents+=$'\n'$crate
@@ -101,7 +115,7 @@ else
             dependents+=$'\n'$tree
         fi
     done
-    for crate in $(cut -d' ' -f1 <<<"$dependents" | grep '^rbr-' | sort -u); do crates+=(-p "$crate"); done
+    for crate in $(cut -d' ' -f1 <<<"$dependents" | grep -E '^(rbr|rerbr)-' | sort -u); do crates+=(-p "$crate"); done
 fi
 
 unset_vars=$(for v in RBR_DATA RBR_PATCH RBR_RECORDINGS RBR_NGP_PHYSICS RBR_NGP RBR_RSF RBR_SAVES; do
@@ -113,6 +127,7 @@ if [ ${#crates[@]} -gt 0 ]; then
     check clippy cargo clippy -j "$jobs" "${crates[@]}" --all-targets -q -- -D warnings
     check test tests "${crates[@]}"
 fi
+check no-rbr-physics no_rbr_physics
 input_sessions() {
     cargo build -j "$jobs" --profile gate -q -p rbr-input --bin input_check || return 1
     find "$RBR_RECORDINGS"/rsf -mindepth 1 -maxdepth 1 -type d -print0 |

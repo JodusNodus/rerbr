@@ -23,10 +23,8 @@ struct ImpactHost<'a> {
 
 impl layout::ImpactCalls for ImpactHost<'_> {
     fn call(&mut self, target: u32, this: u32, args: [u32; 8]) -> u32 {
-        if target == 0x4f12a0 {
-            return damage_slot1_at(self.host, &mut self.mem, self.sp, this, args);
-        }
-        self.host.call_at(self.sp, target, this, &args).eax
+        assert_eq!(target, 0x4f12a0, "the damage handler's slot 1 is not E36DamageOps::Slot1");
+        damage_slot1_at(self.host, &mut self.mem, self.sp, this, args)
     }
 }
 

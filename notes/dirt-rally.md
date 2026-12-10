@@ -431,7 +431,7 @@ the line (`notes/btb.md` "Generated pacenotes"). Rallycross has none.
 
 - Collision cell (`collision.rs`): the header, the codes, the triangle record and the slots are DR1's; counts are positive; a `VCQT` v1 block sits at 96 (told by it) and the vertices start at 144, 16 bytes: `f32` x and z as fractions of the box, `f32` y absolute, pad. All 172 routes of the 40 areas decode, every gate (111,689) lies on collision within 0.5 m; greece_rally_01 route_0 has 760,321 triangles (DR1's ghymno: 710,212).
 - Surface codes (`surface.rs` module doc has the table and each family's evidence): kind letters plus the area's digit (`GD2`, `TS0`), no wet codes. Mapped by the DR1 triangle at the same place (Greece, the three rallycross venues in both games) and by the name; 106 codes, none unmapped on any route. Uncertain: `GD#` off Greece (the road of New Zealand, USA, Wales, Scotland, Australia: taken hard, 49), `GLL/GLF/GLS/GGL`, `SSS` (Sweden's road beside `SWC`: taken packed snow), `GWS`.
-- `grass.grs` v15 (and Twin Peaks's v9) read (`grass.rs` module doc): 20-byte vertices, shorter cell header, table length by its ascent. `ground_cover.pssg` reads unchanged on all 40 areas.
+- `grass.grs` v15 (and Twin Peaks's v9) read (`grass.rs` module doc): 20-byte vertices, shorter cell header, table length by its ascent. `ground_cover.pssg` reads unchanged on all 40 areas. The tufts' atlas is the billboard material's first texture input (`TDiffuseAlphaMap`): DR2's file also holds its normal and specular maps and a clutter material's atlas.
 
 ## Stage previews, 2026-11-25
 

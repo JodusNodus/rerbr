@@ -17,9 +17,7 @@ use crate::wheel::layout::{
     BLEND_OPS, HUB_POSITION, LAST_TAG_1, LAST_TAG_2, LAST_WEIGHT, NEG_KNUCKLE_Z, TYRE_SCRATCH, WHEEL_INDEX,
 };
 
-use super::{
-    call_wheel, on_wheel_store, refresh_solid_at, set_dirty_held, Init, Libm, Walk, M3B5B0, SCRATCH_BELOW_ESP,
-};
+use super::{on_wheel_store, refresh_solid_at, set_dirty_held, Init, Libm, Walk, SCRATCH_BELOW_ESP};
 use crate::spring_damper::car as struts;
 use crate::step::car_body::on_held_car;
 use crate::step::entities::Op;
@@ -60,12 +58,9 @@ impl layout::RefreshCalls for Refresh<'_> {
     }
 
     fn refresh_solid(&mut self, wheel: u32) -> u32 {
-        let target = self.mem.u32(self.mem.u32(wheel) + 0x40);
-        if target == M3B5B0 {
-            let mut mem = self.mem.clone();
-            return refresh_solid_at(self.host, &mut mem, wheel);
-        }
-        call_wheel(self.host, wheel, 0, target, wheel, &[]).eax
+        use crate::entities::layout::{kind_of, Body, Kind};
+        assert_eq!(kind_of(&self.mem, wheel), Kind::Body(Body::Wheel), "slot 0x40 (wheel refresh)");
+        refresh_solid_at(self.host, &mut self.mem, wheel)
     }
 }
 
@@ -100,14 +95,6 @@ impl EdgeHost for EdgeDirect<'_> {
             normal: Vec4::load(&self.mem, t + 0x20),
             hit_word: self.mem.u32(t + 0x30),
         })
-    }
-}
-
-impl Ground<'_> {
-    /// The callee at `addr`, run in place while the step holds the state ([`crate::step::collision::call_grid`]): the probe
-    /// reads none of its words after it (residue audit, notes/physics.md "Store seam").
-    fn call(&self, addr: u32, ecx: u32, args: &[u32]) -> u32 {
-        crate::step::collision::call_grid(self.host, self.sp, addr, ecx, args).eax
     }
 }
 
@@ -188,10 +175,15 @@ impl layout::GroundCalls for Ground<'_> {
     }
 
     fn hit_flag(&mut self, hit: u32) -> u32 {
-        let target = self.mem.u32(self.mem.u32(hit) + 0x154);
-        // A solid's slot (`CSolid::Vf85`, a prop the wheel touches) runs directly; the others' are stand-ins.
-        crate::step::rigid_body::dispatch(self.host, &mut self.mem, self.sp, target, hit, &[])
-            .unwrap_or_else(|| self.call(target, hit, &[]))
+        use crate::entities::layout::{kind_of, Body, Kind};
+        match kind_of(&self.mem, hit) {
+            // `CEntity::E43Vf154` (0x519ff0) returns zero for every non-solid kind.
+            Kind::Body(Body::CarBody) | Kind::World(_) => {
+                self.host.ran_direct();
+                0
+            }
+            Kind::Body(_) => crate::step::rigid_body::vf85_at(self.host, &self.mem, hit),
+        }
     }
 
     fn update_ray_block(&mut self, block: u32, limit: f32, floor: f32) {

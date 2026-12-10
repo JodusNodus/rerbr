@@ -61,11 +61,6 @@ fn on_grids<T>(host: &dyn Host, mem: &mut Mem, grids: &[u32], run: impl FnOnce(&
     }
 }
 
-/// `host.call_at(sp, target, this, args)` of a grid or collision-world callee.
-pub(crate) fn call_grid(host: &dyn Host, sp: u32, target: u32, this: u32, args: &[u32]) -> crate::step::Called {
-    host.call_at(sp, target, this, args)
-}
-
 /// The contact record at `at` as a step leaves it at this point: a held solver row's, else the image's. For the
 /// rigid body's contact (`CSolid::BigA`), which reads the solver's rows.
 pub(crate) fn read_contact(host: &dyn Host, mem: &Mem, at: u32) -> Contact {

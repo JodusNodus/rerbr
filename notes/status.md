@@ -121,6 +121,24 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 
 ## Decisions
 
+- 2026-12-09 (user): rustyAC (`~/Projects/rustyAC`, a Rust port of Assetto Corsa 1.16's `acs.exe`) is a reference only:
+  read it for what AC does with a car's data, and run its tools beside ours to compare, but port no code from it into
+  ReRBR (its GPL files are translated from Kunos' binary). Its MIT OR Apache-2.0 parts keep their existing use
+  (`rbr-ac-cars`'s `acd` key, credited).
+- 2026-12-10 (user): crate names say whose they are. `rbr-` for a crate that implements or reads something of RBR's
+  (its formats, its ported code, its data: `rbr-formats`, `rbr-physics`, `rbr-gameplay`, `rbr-recording`,
+  `rbr-ngp-car`, the BTB crates, `rbr-school`, `rbr-season`); `rerbr-` for ours (the car spec, tyre, engine, maths,
+  image, session, renderer, sound, input, launcher, standalone, the importers from other games). New crates take the
+  rule now (`rerbr-car-contract`, `rerbr-car-physics`, `rerbr-car-tests`, `rerbr-tyre-model`); the existing ones are renamed later, in one change once the open
+  branches are in.
+
+- 2026-12-10 (user): NGP's end state is frozen, not kept. Until our physical car passes its bar (the first milestone,
+  [physical-car.md](physical-car.md)), NGP and the world stay bit-exact against the recordings and the gate holds every
+  change, since it proves the refactors and is what the closeness tests measure against. At the milestone, the last exact build is tagged
+  (NGP play and old records and replays run on it), the main line drops the bit-exact rule and our tests take over the
+  gate's role; NGP stays an importer (packs to specs) and its code a reference while it runs without effort. Not
+  chosen: NGP bit-exact for good beside our car, which freezes the world's behaviour too.
+
 - 2026-12-10: a pack car's init files are built from its car spec in memory (`rbr_ngp_car::init_files`): `--car-spec`
   reads the spec directly (no temporary pack) and normal pack loading goes pack -> spec -> init files, proven
   bit-equal on all 42 RSF packs × 3 surfaces with the gate passing on the spec path ([car-model.md](car-model.md),

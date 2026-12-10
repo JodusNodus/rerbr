@@ -666,6 +666,41 @@ come from the retail `audio.dat` (`audio.dat.disabled` in RSF installs).
 - `suspension_damage` (56 banks) is never set by the daemon; ours stays 0 (undamaged), which holds 306_maxi_B's
   one wheel bus-vol at -80 dB (inferred).
 
+## Assetto Corsa banks (ours, 2026-12-09)
+
+An AC car added with `rbr-ac-cars add` plays its own `sfx/<car>.bank` (`notes/ac-cars.md`). Read as RSF's, with these
+differences (`rbr_formats::fmod`; R2 Ford Fiesta 2020 and Hdt Wdt Toyota Yaris WRC against the RSF 208 R2):
+- Names: no strings bank (its `STDT` is empty); `GUIDs.txt` lists `{guid} event:/cars/<car>/engine_ext` and `bus:/grp_*`,
+  the guid in FMOD's byte order (first three groups little-endian: the event ids in the bank match). `fmod::guids`
+  drops `cars/<car>/`, so the names are RSF's; the file is stored as `<bank>.strings.bank`, which `fmod::strings` tells
+  from a real one by its `{`.
+- Layout (`FMT` second word 0x46, RSF 0x77; `Objects::old`): `PRMB` name length at 21 (RSF 24), `CTRL` curve id at 48
+  (32), `PMLB` placements at 48 (32), each region's start and *length* (RSF: start and end), `BEFB` DSP type at 20 (16).
+  The rest (`BUS`, `INST`, `PROP`, `CURV`, `MAP`, `WAV`, `EVTB`, `PMEF`, DSP type numbers) is as RSF's. There are no sends
+  and returns. Evidence: the firing line of the render follows 2 x rpm / 60 (below).
+- Buses: the mixer's groups (`bus:/grp_engine_int`, ...) are in the game's master bank, not the car's; the tracks name
+  them as parents, so `parse` makes each a plain 0 dB group without effects under a master `bus:/`. The groups' real
+  faders and effects are not applied (not in the car's files).
+- The `SND ` chunk length can run past the file (the Yaris WRC's 35 MB in a 5.5 MB file): the chunk takes the rest.
+- Codecs: the R2's recordings are PCM16; the Yaris WRC's are Vorbis with setups 56e8ad09 and 69ef6302, added from
+  `fsbex` (`data/fsb-vorbis`). Of 252 AC cars with a bank, 206 are `Bank::playable`; the others: 21 `FSB5: short` (not
+  looked into), 15 with Vorbis setup b62ad8df (not in the table), 9 with no `engine_*` recordings.
+- Events: 19 per bank, the RSF names with `engine_int/ext`, `turbo`, `transmission`, `gear_int/ext`, `gear_grind`,
+  `backfire_int/ext`, `wheel`, `wind`, `skid_int/ext` as RSF's. Played: engine (rpms 0-20000, throttle), transmission
+  (R2 only), gear, wheel, wind, turbo (Yaris: 3 one-shot instruments on `boost`), backfire (empty in both). Not played,
+  no role in the table: `limiter`, `tractioncontrol_int/ext`, `horn`, `door`, `bodywork`; `gear_grind` and the skids are
+  empty. No `blowoff` or `ignition` event (AC's turbo carries `bov`, `bov_decay`).
+- Parameters (`Params::by_name`, additive: no RSF bank has them): `speed` is `wheel_speed` (each wheel's on the wheel
+  event), `drivetrain_speed` the transmission's `wheel_speed`. Left unset, so their instruments play at their
+  defaults: `air_pressure` (wind, 0.8-1.5), `bov`, `bov_decay`, `decay`, `inflation`, `suspension_damage`,
+  `susp_travel_speed`.
+- Render (`rbr-sound` on `drive-tanner-corolla` 25 s, Fiesta R2 pack physics, `--car-bank`, solo `fmod`, inside,
+  `/tmp/acs/`, not kept): firing line at 7000 rpm 240.0 Hz (R2), 233.5 (Yaris), 239.5 (RSF 208 R2), expected 233; spectral
+  centroid against rpm r 0.81, 0.73, 0.56; peak 0.81, no clipping, same silent stretch (engine stopped) in all three.
+  Byte-identical: the RSF 208 R2 bank and the retail NGP sound on the same drive before and after.
+- Not checked: by ear; level against other cars (`LOUDNESS` trims it: 1.04/1.65 in-car/outside for the R2); the turbo
+  one-shots and the Yaris `gear` events; the groups' faders.
+
 ## Default engine banks (loop banks on the FMOD path, ours)
 
 Steady-rpm loops rendered offline with DasEtwas/enginesound @ `e5fcca5` (MIT, `scripts/engine-banks/render.py`,

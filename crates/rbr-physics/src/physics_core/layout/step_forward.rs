@@ -203,10 +203,6 @@ pub fn seed_body_pass_edi(mem: &mut Mem, stack: StepStack) {
     mem.set_u32(stack.work_saved_edi(), 0);
 }
 
-pub fn virtual_target(mem: &impl Raw, node: u32, offset: u32) -> u32 {
-    mem.u32(mem.u32(node) + offset)
-}
-
 /// The current event-list head passed to `Telem70`, reloaded from the physics scratch after `PenCheck`.
 pub fn step_scratch_events(mem: &Mem, physics: u32) -> u32 {
     CoreStore::scratch_events(mem, physics)

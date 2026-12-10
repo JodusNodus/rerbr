@@ -80,6 +80,10 @@ pub enum Conv {
     Efficiency,
     /// A percentage to a fraction: `x / 100`.
     Percent,
+    /// A quarter of the value (one cylinder's volume of the whole): forward `x4`, back `/4` (exact in binary).
+    Quarter,
+    /// Steering-wheel turns (centre to full lock, one side) to that angle in radians: `x * 2π`.
+    Turns,
 }
 
 impl Conv {
@@ -91,6 +95,8 @@ impl Conv {
             Conv::Position => vec![-v[1], v[0], v[2]],
             Conv::Efficiency => vec![1.0 - v[0] / 100.0],
             Conv::Percent => vec![v[0] / 100.0],
+            Conv::Quarter => vec![v[0] * 4.0],
+            Conv::Turns => vec![v[0] * std::f64::consts::TAU],
         }
     }
 
@@ -102,6 +108,8 @@ impl Conv {
             Conv::Position => vec![v[1], -v[0], v[2]],
             Conv::Efficiency => vec![(1.0 - v[0]) * 100.0],
             Conv::Percent => vec![v[0] * 100.0],
+            Conv::Quarter => vec![v[0] / 4.0],
+            Conv::Turns => vec![v[0] / std::f64::consts::TAU],
         }
     }
 }
@@ -121,6 +129,7 @@ pub enum Bind {
     RackTravel,
     IdleRpm,
     RevLimit,
+    EngineDisplacement,
     EngineInertia,
     GearboxIn,
     GearboxOut,
@@ -198,6 +207,63 @@ impl Bind {
         )
     }
 
+    /// The core field's path, for errors that name what is missing (e.g. a spec written before the field existed).
+    pub fn field(self) -> String {
+        use Bind::*;
+        let wheel = |w: usize| BRAKE_WHEEL[w];
+        let axle = |a: usize| ["front", "rear"][a];
+        let diff = |g: usize| ["centre", "front", "rear"][g];
+        match self {
+            Mass => "mass".into(),
+            Inertia => "inertia".into(),
+            Cg => "cg".into(),
+            FrontalArea => "aero.frontal_area".into(),
+            DragCoefficient => "aero.drag_coefficient".into(),
+            DownforceFront => "aero.downforce.front".into(),
+            DownforceRear => "aero.downforce.rear".into(),
+            TyreRadius => "tyre_radius".into(),
+            SteerLock => "steering.steering_wheel_lock_rad".into(),
+            RackTravel => "steering.rack_travel_per_turn".into(),
+            IdleRpm => "engine.idle_rpm".into(),
+            RevLimit => "engine.rev_limit_rpm".into(),
+            EngineInertia => "engine.inertia".into(),
+            EngineDisplacement => "engine.displacement".into(),
+            GearboxIn => "driveline.gearbox_inertia[0]".into(),
+            GearboxOut => "driveline.gearbox_inertia[1]".into(),
+            Efficiency => "driveline.efficiency".into(),
+            PadFriction => "brakes.pad_friction".into(),
+            BrakeRadius(w) => format!("brakes.wheel.{}.effective_radius", wheel(w)),
+            BrakePiston(w) => format!("brakes.wheel.{}.piston_area", wheel(w)),
+            BrakePressure(a) => format!("brakes.max_pressure.{}", axle(a)),
+            CornerMass(w) => format!("corners.{}.unsprung_mass", wheel(w)),
+            Spring(w) => format!("corners.{}.spring_rate", wheel(w)),
+            Bump(w) => format!("corners.{}.bump_damping", wheel(w)),
+            Rebound(w) => format!("corners.{}.rebound_damping", wheel(w)),
+            FastBump(w) => format!("corners.{}.fast_bump_damping", wheel(w)),
+            FastBumpThreshold(w) => format!("corners.{}.fast_bump_threshold", wheel(w)),
+            RollBar(a) => format!("axles.{}.anti_roll_bar", axle(a)),
+            BumpStop(a) => format!("axles.{}.bump_stop_rate", axle(a)),
+            FastRebound(a) => format!("axles.{}.fast_rebound_damping", axle(a)),
+            FastReboundThreshold(a) => format!("axles.{}.fast_rebound_threshold", axle(a)),
+            LowerPivot(w) => format!("suspension.{}.lower_arm_pivot", wheel(w)),
+            LowerAxis(w) => format!("suspension.{}.lower_arm_axis", wheel(w)),
+            LowerLength(w) => format!("suspension.{}.lower_arm_length", wheel(w)),
+            RackEnd(w) => format!("suspension.{}.rack_end", wheel(w)),
+            RackAxis(w) => format!("suspension.{}.rack_axis", wheel(w)),
+            TieRod(w) => format!("suspension.{}.tie_rod_length", wheel(w)),
+            TopMount(w, k) => format!("suspension.{}.top_mounts[{k}]", wheel(w)),
+            TopChoice(w) => format!("suspension.{}.top_mount_choice", wheel(w)),
+            Platform(w) => format!("suspension.{}.platform_height", wheel(w)),
+            Inclination(w) => format!("suspension.{}.axle_inclination", wheel(w)),
+            DiffPreload(g) => format!("driveline.diffs.{}.preload_torque", diff(g)),
+            LockPower(g) => format!("driveline.diffs.{}.lock_power", diff(g)),
+            LockCoast(g) => format!("driveline.diffs.{}.lock_coast", diff(g)),
+            EngageTime => "driveline.gear_engage_time".into(),
+            DisengageTime => "driveline.gear_disengage_time".into(),
+            ShiftLatency => "driveline.shift_latency".into(),
+        }
+    }
+
     pub fn get(self, car: &Car) -> Option<Val> {
         use Bind::*;
         let l = |x: &Layered| (!x.is_empty()).then(|| Val::L(x.clone()));
@@ -210,10 +276,11 @@ impl Bind {
             DownforceFront => car.aero.downforce.map(|d| Val::N(d.front)),
             DownforceRear => car.aero.downforce.map(|d| Val::N(d.rear)),
             TyreRadius => car.tyre_radius.map(Val::N),
-            SteerLock => car.steering.road_wheel_lock_rad.map(Val::N),
+            SteerLock => car.steering.steering_wheel_lock_rad.map(Val::N),
             RackTravel => car.steering.rack_travel_per_turn.map(Val::N),
             IdleRpm => car.engine.idle_rpm.map(Val::N),
             RevLimit => car.engine.rev_limit_rpm.map(Val::N),
+            EngineDisplacement => car.engine.displacement.map(Val::N),
             EngineInertia => car.engine.inertia.map(Val::N),
             GearboxIn => car.driveline.gearbox_inertia.map(|g| Val::N(g[0])),
             GearboxOut => car.driveline.gearbox_inertia.map(|g| Val::N(g[1])),
@@ -278,10 +345,11 @@ impl Bind {
                 force(car).rear = n(&v);
             }
             TyreRadius => car.tyre_radius = Some(n(&v)),
-            SteerLock => car.steering.road_wheel_lock_rad = Some(n(&v)),
+            SteerLock => car.steering.steering_wheel_lock_rad = Some(n(&v)),
             RackTravel => car.steering.rack_travel_per_turn = Some(n(&v)),
             IdleRpm => car.engine.idle_rpm = Some(n(&v)),
             RevLimit => car.engine.rev_limit_rpm = Some(n(&v)),
+            EngineDisplacement => car.engine.displacement = Some(n(&v)),
             EngineInertia => car.engine.inertia = Some(n(&v)),
             GearboxIn => car.driveline.gearbox_inertia.get_or_insert([0.0; 2])[0] = n(&v),
             GearboxOut => car.driveline.gearbox_inertia.get_or_insert([0.0; 2])[1] = n(&v),
@@ -405,10 +473,16 @@ pub fn slots() -> Vec<Slot> {
     add(
         "steering.lock".into(),
         SteerLock,
-        Conv::Id,
+        Conv::Turns,
         vec![site(Common, BODY, "MaxSteeringLock"), site(Setup, SETUP_CAR, "MaxSteeringLock")],
     );
     add("engine.idle".into(), IdleRpm, Conv::Id, vec![site(Options, &["EngineOptions"], "IdleRPM_NGP")]);
+    add(
+        "engine.displacement".into(),
+        EngineDisplacement,
+        Conv::Quarter,
+        vec![site(Common, &["Engine"], "CylinderVolume_NGP")],
+    );
     add(
         "efficiency".into(),
         Efficiency,
@@ -592,7 +666,7 @@ pub fn param_field(group: &str, stem: &str) -> (String, Conv) {
         match (group, stem) {
             ("CarOptions", "FrontRollBarStiffness") => Some("axles.front.anti_roll_bar".into()),
             ("CarOptions", "RearRollBarStiffness") => Some("axles.rear.anti_roll_bar".into()),
-            ("CarOptions", "MaxSteeringLockRange") => Some("steering.road_wheel_lock_rad".into()),
+            ("CarOptions", "MaxSteeringLockRange") => Some("steering.steering_wheel_lock_rad".into()),
             ("DriveOptions", "FrontBrakePressure") => Some("brakes.max_pressure.front".into()),
             ("DriveOptions", "RearBrakePressure") => Some("brakes.max_pressure.rear".into()),
             ("DriveOptions", s) if s.ends_with("DiffTorque") => {
@@ -604,6 +678,12 @@ pub fn param_field(group: &str, stem: &str) -> (String, Conv) {
             _ => None,
         }
     };
-    let conv = if stem.ends_with("MapLockPct") { Conv::Percent } else { Conv::Id };
+    let conv = if stem.ends_with("MapLockPct") {
+        Conv::Percent
+    } else if group == "CarOptions" && stem == "MaxSteeringLockRange" {
+        Conv::Turns
+    } else {
+        Conv::Id
+    };
     (field.unwrap_or_else(|| format!("ngp:{group}.{stem}")), conv)
 }

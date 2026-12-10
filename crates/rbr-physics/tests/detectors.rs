@@ -259,11 +259,11 @@ impl CollideHost for Script {
     fn advance_contact_bodies_remainder(&mut self, physics: u32, window: f32) {
         self.call("5760", None, &[physics, window.to_bits()]);
     }
-    fn init_pass(&mut self, sp: u32, target: u32, node: u32) {
-        self.call("48", Some(sp), &[target, node]);
+    fn init_pass(&mut self, sp: u32, node: u32) {
+        self.call("48", Some(sp), &[node]);
     }
-    fn post_contact(&mut self, target: u32, node: u32) {
-        self.call("54", None, &[target, node]);
+    fn post_contact(&mut self, node: u32) {
+        self.call("54", None, &[node]);
     }
 }
 
@@ -272,14 +272,13 @@ fn block(mem: &mut Mem, at: u32, len: u32) {
     mem.map(at, &vec![0; len as usize]);
 }
 
-/// The physics object at `PHYSICS` with its state, scratch and def, one body (vtable `BODY_VTABLE`) on the state's
-/// +0x450 list, and the stack below `ENTRY`.
+/// The physics object at `PHYSICS` with its state, scratch and def, one body on the state's +0x450 list, and the
+/// stack below `ENTRY`. The body's phases need no vtable target.
 const PHYSICS: u32 = 0x0100_0000;
 const STATE: u32 = 0x0110_0000;
 const SCRATCH: u32 = 0x0120_0000;
 const DEF: u32 = 0x0130_0000;
 const BODY: u32 = 0x0140_0000;
-const BODY_VTABLE: u32 = 0x0141_0000;
 const SOLVER_VTABLE: u32 = 0x0142_0000;
 const ENTRY: u32 = 0x0200_0ffc;
 
@@ -291,7 +290,6 @@ fn world() -> Mem {
     block(&mut mem, SCRATCH, 0x40);
     block(&mut mem, DEF, 0x16200);
     block(&mut mem, BODY, 0x100);
-    block(&mut mem, BODY_VTABLE, 0x200);
     block(&mut mem, SOLVER_VTABLE, 0x10);
     block(&mut mem, 0x0165_9b70, 4);
     block(&mut mem, 0x0089_3634, 4);
@@ -306,9 +304,6 @@ fn world() -> Mem {
     mem.set_u32(SCRATCH + 0x14, 0x0150_0000);
     mem.set_u32(SOLVER_VTABLE + 8, 0x004f_c0b0);
     mem.set_u32(STATE + 0x450, BODY);
-    mem.set_u32(BODY, BODY_VTABLE);
-    mem.set_u32(BODY_VTABLE + 0x48, 0x0052_9dc0);
-    mem.set_u32(BODY_VTABLE + 0x54, 0x0052_9e00);
     mem
 }
 
@@ -359,7 +354,10 @@ fn collide_work_steps_once_and_counts() {
     assert_eq!(sp("enter"), Some(ENTRY - 0x40));
     assert_eq!(sp("exit"), Some(ENTRY - 0x34));
     assert_eq!(host.log[8].2, vec![PHYSICS, 0.5f32.to_bits()]);
+    assert_eq!(host.log[10], ("48", Some(ENTRY - 0x34), vec![BODY]));
     assert_eq!(host.log[11].2, vec![PHYSICS, 2.0f32.to_bits()]);
+    assert_eq!(host.log[14], ("54", None, vec![BODY]));
+    assert_eq!(host.log[15], ("48", Some(ENTRY - 0x30), vec![BODY]));
 }
 
 #[test]
