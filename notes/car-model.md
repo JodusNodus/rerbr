@@ -220,17 +220,19 @@ touched. The boot (`boot::CarPack::init_nodes`) hands these trees to the loader 
 parsed files; a player's `--setup` file remains the boot's overlay over the default setup. No LSP text is
 rendered for the init.
 
-**Switch.** `--car-spec` builds them from the spec (`rbr-standalone`'s `car_spec::from_spec`; the temporary
-folder and `SpecPack` are gone, the spec with `--rsf-car` keeps RSF's model). Normal pack loading builds them
+**Switch.** `--car-spec` is a car source of its own with the generic flags (`--car-spec FILE --car-model PATH`;
+the temporary folder and `SpecPack` are gone, and the step-2 `--rsf-car --car-spec` combination is removed — a
+spec car carries no pack at all). Normal pack loading builds them
 the same way from the pack (`car_spec::from_pack`: `car_pack::Pack::files` → `rbr_ngp_car::import` →
 `init_nodes`), so the gate drives the spec path for pack cars. The spec→pack writer (`export`, `ngp-car export`)
 stays: the launcher and other tools still use it.
 
 **Import coverage.** Import cannot fail on any pack the game loads today, checked 2026-12-10: the 42 RSF packs
 as folders and as zips, and all 128 pack folders in the user's added-cars folder (`~/.local/share/rerbr/cars`,
-including the AC-converted ones) import and build init trees bit-equal to their own files on every surface. A
-pack whose import did fail would stop the run with the import error (no silent fallback to the pack path);
-retail slot cars are unaffected (they are not pack cars).
+including the AC-converted ones) import and build init trees bit-equal to their own files on every surface (212
+packs in the tests' corpus). A pack whose import did fail would stop the run with the import error (no silent
+fallback to the pack path); retail slot cars are unaffected (they are not pack cars). Five slots in the added
+packs do not read back and stay verbatim in their namespaces; the trees are still bit-equal.
 
 **Counts** (42 packs; `ngp-car coverage`, holes in the namespace = core-owned key sites): all files core 44317 /
 namespace 65399 (common 2401/9683, `r_` 32308/13085, setups 6468/25869, surface 3140/16762); one surface's init
@@ -240,12 +242,13 @@ namespace (a surface's value differing where the field is not layered) and 0 slo
 The default setups (`d_<surface>.lsp`) are namespace files whose claimed values are the core's layered fields
 (springs, dampers, brakes, diffs), filled for the surface being built.
 
-**Proof.** `spec_init_nodes_match_the_pack_on_every_surface` (`cargo test -p rbr-ngp-car`, `RBR_RSF`): for all
-84 packs (42 folders + 42 zips) × 3 surfaces, the JSON-round-tripped spec's init trees equal the pack's parsed
-files atom for atom (numbers by `atof` `f32` bits): 1008 trees, 617504 atoms, bit-equal.
+**Proof.** `spec_init_nodes_match_the_pack_on_every_surface` (`cargo test -p rbr-ngp-car`, `RBR_CAR_PACKS`):
+for every pack in the corpus (212 with the RSF folders and zips and the added cars) × 3 surfaces, the
+JSON-round-tripped spec's init trees equal the pack's parsed files atom for atom (numbers by `atof` `f32`
+bits): 2544 trees, 1560278 atoms, bit-equal.
 `scripts/rust-check.sh` PASS, `scripts/gate.sh` PASS (84084/84084 and the rest of the matrix, pack cars now
-loaded through the spec), `scripts/ngp-car-spec-drive-check.sh` PASS (8 cars × stages 504/568, 6000 steps,
-identical, including the `--car-spec --car-model` form with no pack at all: a spec car carries `pack: None`,
-its name from the spec, and nothing reads a pack file for it). Load cost (Fiesta Rally2, stage 504, boot + 120 steps, 3 runs each): old pack path 0.419-0.433 s,
+loaded through the spec), `scripts/ngp-car-spec-drive-check.sh` PASS (8 packs × stages 504/568, 6000 steps, `--car-pack` against
+`--car-spec` at the same model, identical; a spec car carries `pack: None`, its name from the spec, and nothing
+reads a pack file for it). Load cost (Fiesta Rally2, stage 504, boot + 120 steps, 3 runs each): old pack path 0.419-0.433 s,
 spec path 0.418-0.435 s — indistinguishable (the import itself is ~10 ms). Not verified: a spec built by hand
 (no `ngp` namespace) still needs the namespace, as in step 2.

@@ -100,6 +100,9 @@ fn setup_root(path: &Path) -> Result<Vec<Node>, String> {
 
 /// The data the run loads (with `--rsf-car`'s model in RSF's slot) and, with `--boot`, the race on `stage`.
 pub fn race(args: &Args, data: Data, stage: &StageData, car: u32) -> Result<(Data, boot::Race), String> {
+    if args.rsf_car.is_some() && args.car_spec.is_some() {
+        return Err("--rsf-car takes no --car-spec (give the spec with --car-model instead)".into());
+    }
     let recording = args.recording.as_deref();
     let surface = args.surface.unwrap_or_else(|| match args.rsf.as_ref() {
         Some(rsf) => rsf.surface.map_or(boot::surface(stage.number), rsf::Surface::name),
@@ -114,7 +117,7 @@ pub fn race(args: &Args, data: Data, stage: &StageData, car: u32) -> Result<(Dat
         // `--car-spec --car-model` (no `--rsf-car`): the car comes from the spec and has no pack — its model
         // resolves as a pack car's would, but nothing opens or reads a pack for it.
         None if args.car_spec.is_some() => {
-            let model = args.pack_car.model.as_deref().ok_or("--car-spec needs --car-model (or --rsf-car)")?;
+            let model = args.pack_car.model.as_deref().ok_or("--car-spec needs --car-model")?;
             let (root, entry) = car_pack::model_of(model)?;
             let (data, _skin) = car_pack::with_model(
                 data,

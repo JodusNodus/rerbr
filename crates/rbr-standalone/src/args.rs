@@ -562,8 +562,13 @@ fn parse(
     }
     // `--car-spec` beside `--rsf-car` replaces that car's pack (the model and the rest stay RSF's); alone it
     // takes `--car-model` and no pack (`pack_car`'s checks are for a pack car, which a spec car is not).
+    // A spec is a car source of its own: `--car-spec` takes `--car-model` (its model), never `--rsf-car` (whose
+    // pack it does not replace) and never `--car-pack`.
+    if args.rsf_car.is_some() && args.car_spec.is_some() {
+        return Err("--rsf-car takes no --car-spec (give the spec with --car-model instead)".into());
+    }
     if args.car_spec.is_some() && args.rsf_car.is_none() && args.pack_car.model.is_none() {
-        return Err("--car-spec needs --car-model (or --rsf-car)".into());
+        return Err("--car-spec needs --car-model".into());
     }
     if args.car_spec.is_none() {
         args.pack_car.check(args.rsf_car.is_some())?;
@@ -1411,10 +1416,14 @@ mod tests {
         assert_eq!(args.pack_car.pack, None);
         assert_eq!(args.pack_car.model, Some(PathBuf::from("/R/Cars/evo/evo.sgc")));
         for (argv, want) in [
-            (format!("{BOOT} --car-spec /tmp/car.json"), "--car-spec needs --car-model (or --rsf-car)"),
+            (format!("{BOOT} --car-spec /tmp/car.json"), "--car-spec needs --car-model"),
             (
                 format!("{BOOT} --car-spec /tmp/car.json --car-pack P --car-model /R/Cars/evo/evo.sgc"),
                 "give one of --car-spec and --car-pack",
+            ),
+            (
+                format!("{BOOT} --rsf-car X --car-spec /tmp/car.json"),
+                "--rsf-car takes no --car-spec (give the spec with --car-model instead)",
             ),
         ] {
             assert_eq!(run_str(&argv, None).err().as_deref(), Some(want), "{argv}");

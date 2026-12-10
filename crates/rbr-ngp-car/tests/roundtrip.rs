@@ -1,17 +1,32 @@
-//! Every RSF pack through the car and back (`RBR_RSF`; skipped without it).
+//! Every pack in `RBR_CAR_PACKS` (`:`-separated folders holding pack folders and zips; skipped without it)
+//! through the car and back, and its spec's init trees against its own parsed files.
 
 use rbr_car_spec::car::Car;
 use rbr_formats::lsp::{parse as lsp_parse, Node};
 use rbr_ngp_car::scan::{atof, is_number};
 use rbr_ngp_car::{export, import, init_nodes, read_dir, PackFile, SURFACES};
-use std::path::PathBuf;
 
-fn packs() -> Option<Vec<PathBuf>> {
-    let root = PathBuf::from(std::env::var_os("RBR_RSF")?).join("rsfdata/cars");
-    let mut dirs: Vec<PathBuf> =
-        std::fs::read_dir(root).ok()?.filter_map(|e| Some(e.ok()?.path())).filter(|p| p.is_dir()).collect();
-    dirs.sort();
-    (!dirs.is_empty()).then_some(dirs)
+/// Every pack under `RBR_CAR_PACKS`: `(folder name, files)` per pack folder and per zip, sorted by name.
+fn pack_folders() -> Option<Vec<(String, Vec<PackFile>)>> {
+    let var = std::env::var_os("RBR_CAR_PACKS")?;
+    let mut all = Vec::new();
+    for root in std::env::split_paths(&var) {
+        let mut entries: Vec<_> = std::fs::read_dir(&root).ok()?.filter_map(|e| Some(e.ok()?.path())).collect();
+        entries.sort();
+        for path in entries {
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            if path.is_dir() {
+                all.push((name, read_dir(&path).unwrap()));
+            } else if path.extension().is_some_and(|x| x == "zip") {
+                let files = rbr_formats::car_pack::Pack::open(&path)
+                    .and_then(|p| p.files())
+                    .unwrap_or_else(|e| panic!("{name}: {e}"));
+                all.push((name, files.into_iter().map(|(name, bytes)| PackFile { name, bytes }).collect()));
+            }
+        }
+    }
+    all.sort_by(|a, b| a.0.cmp(&b.0));
+    (!all.is_empty()).then_some(all)
 }
 
 /// How a file differs from its original: nothing, only in white space and the text of numbers the physics reads the same
@@ -67,28 +82,10 @@ fn same_init_input(a: &[Node], b: &[Node], what: &str) -> Result<usize, String> 
 /// `setups/d_<surface>.lsp` — for the installed packs as folders and as zips.
 #[test]
 fn spec_init_nodes_match_the_pack_on_every_surface() {
-    let Some(root) = std::env::var_os("RBR_RSF").map(PathBuf::from) else {
-        eprintln!("RBR_RSF unset: skipped");
+    let Some(all) = pack_folders() else {
+        eprintln!("RBR_CAR_PACKS unset: skipped");
         return;
     };
-    let cars = root.join("rsfdata/cars");
-    let mut all: Vec<(String, Vec<PackFile>)> = Vec::new();
-    for dir in packs().unwrap_or_default() {
-        let name = dir.file_name().unwrap().to_string_lossy().into_owned();
-        all.push((name, read_dir(&dir).unwrap()));
-    }
-    if let Ok(list) = std::fs::read_dir(&cars) {
-        for e in list.flatten() {
-            let path = e.path();
-            if path.extension().is_some_and(|x| x == "zip") {
-                let name = path.file_name().unwrap().to_string_lossy().into_owned();
-                let files = rbr_formats::car_pack::Pack::open(&path)
-                    .and_then(|p| p.files())
-                    .unwrap_or_else(|e| panic!("{name}: {e}"));
-                all.push((name, files.into_iter().map(|(name, bytes)| PackFile { name, bytes }).collect()));
-            }
-        }
-    }
     let (mut files, mut atoms) = (0, 0);
     for (name, pack) in &all {
         let done = import(name, pack).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -113,16 +110,14 @@ fn spec_init_nodes_match_the_pack_on_every_surface() {
 }
 
 #[test]
-fn every_rsf_pack_round_trips() {
-    let Some(packs) = packs() else {
-        eprintln!("RBR_RSF unset: skipped");
+fn every_pack_round_trips() {
+    let Some(packs) = pack_folders() else {
+        eprintln!("RBR_CAR_PACKS unset: skipped");
         return;
     };
     let (mut identical, mut files, mut unclaimed) = (0, 0, 0);
-    for dir in &packs {
-        let name = dir.file_name().unwrap().to_string_lossy().into_owned();
-        let pack = read_dir(dir).unwrap();
-        let done = import(&name, &pack).unwrap_or_else(|e| panic!("{name}: {e}"));
+    for (name, pack) in &packs {
+        let done = import(name, pack).unwrap_or_else(|e| panic!("{name}: {e}"));
         unclaimed += done.report.unclaimed.len();
         // The three groups: the geometry (and its rest pose), the diffs, the setup ranges.
         for w in 0..4 {
