@@ -245,7 +245,11 @@ braking gap. The remaining CG error is mostly the tyre radius the probe uses: `E
 loaded radius is its carcass plus tread less deflection, which differ by up to 45 mm (Lada VFTS, Escort Mk II,
 Twingo R1 carry the worst of it, correlation 0.76 across the 42); that belongs to the tyre section, still
 waiting on its decision. The linearised ratio adds about +3 mm (the true ratio falls about 6 % from init to
-loaded), and the trace's CG is printed to 2 dp.
+loaded), and the trace's CG is printed to 2 dp. With the diffs-by-kind slice merged in, the same run reads
+0-100 median +22.3 % (worst +48.3 %) and 100-0 median +18.4 % (worst +29.5 %), CG unchanged; on the Porsche
+911 SC RS the two slices interact badly (roll develops at the 1-2 shift and the torque-biasing rear diff
+amplifies it until the car bogs at about 89 km/h and never reaches 100 in the test run, so the pack
+acceleration test fails on that car merged while each slice alone passes it).
 ## Slice 2: diffs by kind (`physics/car-slice2-diffs`)
 
 The driveline now honours each diff's kind from the core (`DiffKind`, with the mapped lock's throttle,
