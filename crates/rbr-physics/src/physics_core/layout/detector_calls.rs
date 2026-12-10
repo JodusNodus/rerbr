@@ -171,7 +171,7 @@ pub fn kernel_collect(mem: &mut Mem, host: &mut impl KernelHost, args: KernelArg
                 Some(KernelTest::Pass) => true,
                 None => {
                     let entity = mem.u32(node + CELL_NODE_ENTITY_AT);
-                    let flags = mem.u32(entity + ENTITY_FLAGS_AT);
+                    let flags = host.entity_flags(mem, entity);
                     !probe_skips(flags, mask, entity, excluded)
                         && host.entity_grid(entity) != 0
                         && mem.u8(host.entity_grid(mem.u32(node + CELL_NODE_ENTITY_AT)) + GRID_SOLID_AT) != 0
@@ -212,16 +212,27 @@ pub struct KernelEntity {
 /// [`KernelEntity`] of the cell node `node`, read from the pages alone (`Mem::paged_u32`): `None` when a word other
 /// than the grid's or the bounds' is not there. The grid's byte is read when the grid is set, the bounds as they are
 /// there and only for an entity whose grid getter `has_bounds` (a body's: another's words there may be its cell link). The node's next is not read: the cells' lists may be held (`KernelHost::cell_next`).
-pub fn kernel_entity(mem: &Mem, node: u32, has_bounds: impl Fn(u32) -> bool) -> Option<KernelEntity> {
+pub fn kernel_entity(
+    mem: &Mem,
+    entities: Option<&crate::entities::layout::Entities>,
+    node: u32,
+    has_bounds: impl Fn(u32) -> bool,
+) -> Option<KernelEntity> {
     use crate::collision::layout::{Vec4, Vec4Pair};
     const BODY_GRID_AT: u32 = 0x64;
     const BODY_BOUNDS_AT: u32 = 0x80;
     let entity = mem.paged_u32(node + CELL_NODE_ENTITY_AT)?;
-    let flags = mem.paged_u32(entity + ENTITY_FLAGS_AT)?;
+    let flags = match entities.and_then(|e| e.flags_at(entity)) {
+        Some(f) => f,
+        None => mem.paged_u32(entity + ENTITY_FLAGS_AT)?,
+    };
     let vtable = mem.paged_u32(entity)?;
     let grid_slot = mem.paged_u32(vtable + 0x118)?;
     let overlap_slot = mem.paged_u32(vtable + 0xcc)?;
-    let grid = mem.paged_u32(entity + BODY_GRID_AT)?;
+    let grid = match entities.and_then(|e| e.grid_at(entity)) {
+        Some(g) => g,
+        None => mem.paged_u32(entity + BODY_GRID_AT)?,
+    };
     let solid_at = grid.wrapping_add(GRID_SOLID_AT);
     let solid = match grid {
         0 => 0,
@@ -240,12 +251,13 @@ pub fn kernel_entity(mem: &Mem, node: u32, has_bounds: impl Fn(u32) -> bool) -> 
         };
         Vec4Pair { lower: v(0), upper: v(4) }
     });
+    let held = entities.is_some_and(|e| e.id(entity).is_some());
     let reads = [
         node + CELL_NODE_ENTITY_AT,
         node + CELL_NODE_ENTITY_AT,
         entity,
-        entity + ENTITY_FLAGS_AT,
-        entity + BODY_GRID_AT,
+        if held { entity } else { entity + ENTITY_FLAGS_AT },
+        if held { entity } else { entity + BODY_GRID_AT },
         vtable + 0x118,
         vtable + 0xcc,
         if grid == 0 { entity } else { solid_at },
@@ -284,7 +296,7 @@ const VISIT_SKIP_FLAG: u8 = 0x40;
 pub fn visit_walls(store: &mut impl EntityListStore, host: &mut impl L1CollHost, this: u32) {
     let mut node = store.list_word(store.u32(this + STEP_STATE_AT) + STATE_WALLS_AT);
     while node != 0 {
-        if store.u8(node + ENTITY_FLAGS_AT) & VISIT_SKIP_FLAG == 0 {
+        if (store.list_word(node + ENTITY_FLAGS_AT) as u8) & VISIT_SKIP_FLAG == 0 {
             host.visit_l2(node);
         }
         node = store.list_word(node + STEP_NODE_NEXT_AT);

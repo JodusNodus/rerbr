@@ -520,7 +520,7 @@ impl<S: CarFields> CarStore for S {
 
     /// The wheel's attach flags (+0x60): the bits `Vf150x` tests.
     fn attach_flags(&self, wheel: u32) -> u32 {
-        self.u32(wheel + 0x60)
+        self.word(wheel + 0x60)
     }
 
     /// The wheel's def (+0x34, a `CDef`); its slot indices are at +0x4fc and +0x23c.
@@ -545,7 +545,7 @@ impl<S: CarFields> CarStore for S {
 
     /// The grid object the car pushes its edge to (`CCar` +0x64, an `E37GridOps`); zero when there is none.
     fn grid_object(&self, car: u32) -> u32 {
-        self.u32(car + 0x64)
+        self.word(car + 0x64)
     }
 
     /// The grid flag `m_gridPushed` (+0x16a8): nonzero once the car's edge is in the grid (`PushGridEdge` sets it).

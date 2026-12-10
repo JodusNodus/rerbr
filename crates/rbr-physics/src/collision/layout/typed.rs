@@ -26,7 +26,6 @@ use super::solver::{
     BODY_CONTACT_ROW, BODY_OFFSET_ROW, BODY_POSITION, BODY_PROGRESS, SOLVER_CONTACT_ROW, SOLVER_CONTACT_ROWS,
     SOLVER_OFFSET_COUNT, SOLVER_OFFSET_ROW, SOLVER_OFFSET_ROWS,
 };
-use super::Body;
 use crate::collision::contact_solver::ContactRow;
 use crate::collision::store::CollisionStore;
 use crate::entities::layout::{Entities, EntityId};
@@ -811,7 +810,7 @@ impl CollisionStore for CollisionView<'_> {
     }
 
     fn take_body_grid_flags(&mut self, body: u32) -> (u32, u32) {
-        let grid = Body::new(body).grid(self.mem);
+        let grid = self.body_word(body + 0x64);
         let [first, second] = self.hits(grid);
         self.set_hits(grid, [0, 0]);
         (u32::from(first), u32::from(second))
@@ -825,6 +824,23 @@ impl CollisionStore for CollisionView<'_> {
 
     fn store_grid_sample_bytes(&mut self, grid: u32, bytes: [u8; 2]) {
         self.set_hits(grid, bytes);
+    }
+
+    /// The body's flags (+0x60) through the held entity table.
+    fn body_active(&self, body: u32) -> bool {
+        (self.body_word(body + 0x60) as u8) & 4 != 0
+    }
+
+    fn entity_flags(&self, entity: u32) -> u8 {
+        self.body_word(entity + 0x60) as u8
+    }
+
+    fn body_grid(&self, body: u32) -> u32 {
+        self.body_word(body + 0x64)
+    }
+
+    fn mesh_flags(&self, object: u32) -> u32 {
+        self.body_word(object + 0x60)
     }
 
     fn event_body(&self, event: u32) -> u32 {
@@ -859,7 +875,19 @@ impl CollisionStore for CollisionView<'_> {
     fn refresh_event_materials(&mut self, event: u32) {
         let body = self.event_body(event);
         let partner = self.event_partner(event);
-        event_pool::refresh_materials_for(self.mem, event, body, partner);
+        let (body_flags, body_grid) = if body != 0 { (self.entity_flags(body), self.body_grid(body)) } else { (0, 0) };
+        let (partner_flags, partner_grid) =
+            if partner != 0 { (self.entity_flags(partner), self.body_grid(partner)) } else { (0, 0) };
+        event_pool::refresh_materials_for(
+            self.mem,
+            event,
+            body,
+            body_flags,
+            body_grid,
+            partner,
+            partner_flags,
+            partner_grid,
+        );
     }
 
     fn cell_first(&self, cell: u32) -> u32 {

@@ -123,7 +123,7 @@ fn ray_misses<S: WheelStore>(mem: &S, calls: &mut impl GroundCalls, block: u32, 
 
 /// Whether a hit takes the best so far: its flag byte has bit 4, and its distance is below `limit`.
 fn hit_takes<S: WheelStore>(mem: &S, obj: u32, dist: f32, limit: f32) -> bool {
-    mem.u8(obj + 0x60) & 4 != 0 && dist < limit
+    (mem.solid_u32(obj + 0x60) as u8) & 4 != 0 && dist < limit
 }
 
 /// `E51Wheel::M3D520` (0x53d520, thiscall, `ret 8`): the ground probe. Three ray casts along the probe direction (from

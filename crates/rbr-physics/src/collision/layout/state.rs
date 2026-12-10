@@ -38,5 +38,8 @@ pub fn state_owner(mem: &Mem, state: u32) -> u32 {
 /// `upper` are addresses in game memory that the host reads and writes.
 pub trait StateHost {
     fn owner_transform(&mut self, owner: u32) -> u32;
+    fn owner_grid(&mut self, mem: &Mem, owner: u32) -> u32 {
+        mem.u32(owner + super::BODY_GRID)
+    }
     fn sync_grid(&mut self, grid: u32, transform: u32, lower: u32, upper: u32) -> u32;
 }

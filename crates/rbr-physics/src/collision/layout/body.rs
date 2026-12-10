@@ -80,7 +80,7 @@ pub fn reset_bounds(host: &mut impl StateHost, mem: &mut Mem, state: u32) -> u32
 
     let owner = mem.u32(state + STATE_OWNER);
     let transform = host.owner_transform(owner);
-    let grid = mem.u32(owner + BODY_GRID);
+    let grid = host.owner_grid(mem, owner);
     if grid == 0 {
         transform
     } else {
