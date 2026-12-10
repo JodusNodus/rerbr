@@ -2522,6 +2522,7 @@ dependencies = [
  "rbr-ac-tracks",
  "rbr-btb",
  "rbr-btb-writer",
+ "rbr-car-spec",
  "rbr-dirt-rally",
  "rbr-formats",
  "rbr-gameplay",

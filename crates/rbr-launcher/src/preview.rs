@@ -143,7 +143,11 @@ struct CarRequest {
 
 enum CarModel {
     Retail(String),
-    Community { pack: PathBuf, model: rbr_formats::car_pack::Model, root: PathBuf },
+    /// A community car (a pack car's or a spec car's): the model its root resolves under.
+    Community {
+        model: rbr_formats::car_pack::Model,
+        root: PathBuf,
+    },
 }
 
 /// What the worker sends for a car: its first frame as soon as it is made, then every frame (`done`), or why it
@@ -381,14 +385,13 @@ impl Previews {
         }
         let model = match &car.physics {
             catalog::Physics::Archive => CarModel::Retail(car.name.clone()),
-            catalog::Physics::Pack(pack) => match &car.model {
+            catalog::Physics::Pack(_) | catalog::Physics::Spec(_) => match &car.model {
                 Err(e) => {
                     self.cars.push_front(Turntable { key: key.to_owned(), frames: Err(e.clone()), since: 0.0 });
                     self.cars.truncate(KEEP);
                     return;
                 }
                 Ok(model) => CarModel::Community {
-                    pack: pack.clone(),
                     model: model.clone(),
                     root: car
                         .model_path
@@ -479,7 +482,7 @@ fn car_key(car: &Car, skin: Option<&Skin>) -> String {
         Some(Skin::Dir(dir)) => format!(" skin {}", dir.display()),
     };
     match &car.physics {
-        catalog::Physics::Pack(_) => {
+        catalog::Physics::Pack(_) | catalog::Physics::Spec(_) => {
             let model = car.model_path.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
             format!("pack {} {model}{skin}", car.key)
         }
@@ -560,11 +563,10 @@ fn render_car(
             Some(Skin::Dir(dir)) => (data.with_skin(name, dir), name.clone()),
             _ => (data, name.clone()),
         },
-        CarModel::Community { pack, model, root } => {
-            let pack = rbr_formats::car_pack::Pack::open(pack)?;
-            let selected = rbr_formats::car_pack::resolve(data, pack, model.clone(), root.clone(), None, skin)?;
-            let name = selected.folder().to_owned();
-            (selected.data, name)
+        CarModel::Community { model, root } => {
+            let (data, _skin) = rbr_formats::car_pack::with_model(data, model, root.clone(), skin);
+            let name = model.folder().to_owned();
+            (data, name)
         }
     };
     let mut car = render_car::load(&data, &name, render_car::placement_at(None), render_car::Set::Exterior, false)

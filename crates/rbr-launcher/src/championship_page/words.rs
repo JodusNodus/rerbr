@@ -99,11 +99,14 @@ pub fn classes(cars: &[Car]) -> Vec<String> {
     classes
 }
 
-/// The keys of the cars of `class` that can start, each once: the field's cars.
+/// The keys of the cars of `class` that can start, each once: the field's cars. Spec cars are not championship
+/// cars yet (their pace comes from a pack's files, [`super::car_pace`]), so they are left out here.
 pub fn class_cars(cars: &[Car], class: &str) -> Vec<String> {
     let mut keys: Vec<String> = Vec::new();
     // A car both RSF and the added cars have is listed twice under one key: one model of the field.
-    for car in cars.iter().filter(|c| c.unavailable().is_none() && class_of(c) == class) {
+    for car in cars.iter().filter(|c| {
+        !matches!(c.physics, crate::catalog::Physics::Spec(_)) && c.unavailable().is_none() && class_of(c) == class
+    }) {
         if !keys.contains(&car.key) {
             keys.push(car.key.clone());
         }

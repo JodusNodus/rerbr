@@ -305,16 +305,12 @@ impl ViewerLaunch {
             skin,
             school,
         } = self;
-        // The folder the viewer loads: an archive car's own, a pack car's model folder; then the flags resolving
-        // a pack car, empty for an archive car.
+        // The folder the viewer loads: an archive car's own, a pack or spec car's model folder; then the flags
+        // resolving it, empty for an archive car.
         let folder = match &car.physics {
-            catalog::Physics::Pack(_) => car
-                .model
-                .as_ref()
-                .ok()
-                .and_then(|m| m.entry.file_name.split(['\\', '/']).rev().nth(1))
-                .unwrap_or(&car.name)
-                .to_owned(),
+            catalog::Physics::Pack(_) | catalog::Physics::Spec(_) => {
+                car.model.as_ref().ok().map(|m| m.folder()).filter(|f| !f.is_empty()).unwrap_or(&car.name).to_owned()
+            }
             catalog::Physics::Archive => car.name.clone(),
         };
         let mut args: Vec<String> = vec![stage.name.clone(), "--car".into(), folder];
@@ -433,22 +429,10 @@ impl ViewerLaunch {
     }
 }
 
-/// The flags resolving a pack car in the viewer, `rbr-standalone` and `rbr-sound`: its pack, its model's `.sgc`
-/// path, its bank and its saved key ([`car_pack::Flags`]), and the `skin` chosen for any car: an archive car has
-/// only that.
+/// The flags resolving a car in the viewer, `rbr-standalone` and `rbr-sound` ([`Car::flags`]): its pack or
+/// spec, model, bank and saved key; an archive car has only the `skin` chosen for it.
 pub fn pack_car_args(car: &Car, skin: Option<&car_pack::Skin>) -> Vec<String> {
-    let skin = skin.cloned();
-    match &car.physics {
-        catalog::Physics::Pack(pack) => car_pack::Flags {
-            pack: Some(pack.clone()),
-            model: car.model_path.clone(),
-            bank: car.bank.clone(),
-            key: Some(car.key.clone()),
-            skin,
-        },
-        catalog::Physics::Archive => car_pack::Flags { skin, ..Default::default() },
-    }
-    .argv()
+    car.flags(skin).argv()
 }
 
 /// The viewer's `--save-replay` for a live start: the drive's replay in `replays/` of the player's folder `home`,
@@ -1236,6 +1220,38 @@ mod tests {
         let standalone = standalone_part(&args);
         assert!(!standalone.contains(&"--car".to_owned()), "a pack car races in slot 5, named by its pack");
         assert!(standalone.contains(&"--car-pack".to_owned()));
+    }
+
+    /// A spec car starts with `--car-spec` in place of `--car-pack`, in the viewer's flags and in
+    /// `rbr-standalone`'s alike, with its model, bank, key and year, racing in slot 5 (no `--car`).
+    #[test]
+    fn a_spec_car_starts_with_car_spec() {
+        let car = Car {
+            name: "Evo Spec".into(),
+            slot: car_pack::SLOT,
+            physics: catalog::Physics::Spec("/h/vehicles/evo/car.json".into()),
+            model: Ok(car_pack::Model { entry: car_pack::model_entry("evo", "evo"), fallback: None }),
+            model_path: Some(PathBuf::from("/h/vehicles/evo/Cars/evo/evo.sgc")),
+            key: "spec-evo".into(),
+            group: Some("Rally 2".into()),
+            year: Some(2019),
+            bank: Some(PathBuf::from("/h/vehicles/evo/AudioFMOD/evo.bank")),
+            added: true,
+            ..Car::default()
+        };
+        let stage = Stage { name: "track-54_E".into(), map: 54, letter: 'E' };
+        let args = ViewerLaunch { stage, car, ..base() }.args();
+        assert_eq!(value(&args, "--car").as_deref(), Some("evo"));
+        assert_eq!(value(&args, "--car-spec").as_deref(), Some("/h/vehicles/evo/car.json"));
+        assert_eq!(value(&args, "--car-model").as_deref(), Some("/h/vehicles/evo/Cars/evo/evo.sgc"));
+        assert_eq!(value(&args, "--car-bank").as_deref(), Some("/h/vehicles/evo/AudioFMOD/evo.bank"));
+        assert_eq!(value(&args, "--car-key").as_deref(), Some("spec-evo"));
+        assert_eq!(value(&args, "--car-year").as_deref(), Some("2019"));
+        assert!(!args.contains(&"--car-pack".to_owned()));
+        let standalone = standalone_part(&args);
+        assert_eq!(value(standalone, "--car-spec").as_deref(), Some("/h/vehicles/evo/car.json"));
+        assert!(!standalone.contains(&"--car-pack".to_owned()));
+        assert!(!standalone.contains(&"--car".to_owned()), "a spec car races in slot 5");
     }
 
     /// A chosen skin goes to the viewer for any car, not to the physics program, and none sends nothing.

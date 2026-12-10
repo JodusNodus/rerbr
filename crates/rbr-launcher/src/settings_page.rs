@@ -109,6 +109,7 @@ impl Form {
             match &car.physics {
                 catalog::Physics::Pack(_) if car.added => added += 1,
                 catalog::Physics::Pack(_) => from_rsf += 1,
+                catalog::Physics::Spec(_) => added += 1,
                 catalog::Physics::Archive => from_ngp += 1,
             }
         }

@@ -685,6 +685,7 @@ impl Form {
     pub(crate) fn rescan_cars(&mut self) {
         let root = self.game_root();
         self.catalog.set_community_cars(&self.paths.data, &root, &self.cars_dir());
+        self.catalog.add_vehicles(&self.vehicles_dir(), &self.paths.data);
         self.list_cars();
         self.adding =
             Adding { job: self.adding.job.take(), status: self.adding.status.take(), ..Adding::new(&self.cars_dir()) };

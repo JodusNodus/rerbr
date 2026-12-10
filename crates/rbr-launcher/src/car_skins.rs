@@ -40,14 +40,16 @@ pub struct Skin {
 pub fn model_folder(car: &Car) -> Option<String> {
     let model = car.model.as_ref().ok().filter(|m| m.fallback.is_none())?;
     match &car.physics {
-        Physics::Pack(_) => model.entry.file_name.split(['\\', '/']).rev().nth(1).map(str::to_owned),
+        Physics::Pack(_) | Physics::Spec(_) => Some(model.folder().to_owned()).filter(|f| !f.is_empty()),
         Physics::Archive => Some(car.name.clone()),
     }
 }
 
 /// The folder in the model's own folder with RSF's skins for a community car with its own model.
 fn model_skins(car: &Car) -> Option<PathBuf> {
-    let Physics::Pack(_) = car.physics else { return None };
+    if matches!(car.physics, Physics::Archive) {
+        return None;
+    }
     let root = car_pack::root_of(car.model_path.as_deref()?).ok()?;
     cars::resolve(&root, &format!("Cars\\{}\\skins", model_folder(car)?))
 }
@@ -56,7 +58,7 @@ fn model_skins(car: &Car) -> Option<PathBuf> {
 /// archive car's under the game folder `game`.
 pub fn textures_dir(car: &Car, game: &Path) -> Option<PathBuf> {
     let root = match &car.physics {
-        Physics::Pack(_) => car_pack::root_of(car.model_path.as_deref()?).ok()?,
+        Physics::Pack(_) | Physics::Spec(_) => car_pack::root_of(car.model_path.as_deref()?).ok()?,
         Physics::Archive => game.to_owned(),
     };
     cars::resolve(&root, &format!("Cars\\{}\\Textures", model_folder(car)?))
@@ -131,7 +133,7 @@ impl Skins {
             return;
         }
         let skins = installed(&self.home, car);
-        let community = matches!(car.physics, Physics::Pack(_));
+        let community = matches!(car.physics, Physics::Pack(_) | Physics::Spec(_));
         let mut picked =
             self.chosen.get(&car.key).filter(|n| *n == ORIGINAL || skins.iter().any(|s| &s.name == *n)).cloned();
         let mut options: Vec<Option<String>> = vec![None];

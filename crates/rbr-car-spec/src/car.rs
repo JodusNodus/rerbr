@@ -270,6 +270,12 @@ pub struct AxleSetup {
 pub struct Car {
     pub version: u32,
     pub name: String,
+    /// Its class or group as the source names it (`Rally 2`, `Group B`), when listed: identity, not physics.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    /// Its model year, when listed: identity (it picks a headlamp type in the view), not physics.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub year: Option<u32>,
     /// The source of the file as a whole (what a field without an entry in `provenance` has).
     pub source: Option<Source>,
     /// By field name (`mass`, `engine.torque`, `corner.LF.spring_rate`).
@@ -460,6 +466,19 @@ mod tests {
         let text = car.to_json();
         assert!(text.contains("\"version\": 2"), "{text}");
         assert_eq!(Car::from_json(&text).unwrap(), car);
+    }
+
+    #[test]
+    fn group_and_year_are_optional_identity() {
+        let mut car = Car::new("t");
+        assert!(!car.to_json().contains("\"group\""), "an unlisted group is not written");
+        car.group = Some("Rally 2".into());
+        car.year = Some(2019);
+        let back = Car::from_json(&car.to_json()).unwrap();
+        assert_eq!((back.group.as_deref(), back.year), (Some("Rally 2"), Some(2019)));
+        // A file without them (every spec written before) still reads.
+        let bare = Car::from_json(&Car::new("t").to_json()).unwrap();
+        assert_eq!((bare.group, bare.year), (None, None));
     }
 
     #[test]

@@ -152,11 +152,10 @@ pub struct Args {
     /// `--rsf-car`: an RSF car (an id or pack name in `RBR_RSF`) under `--ngp-physics`, instead of a retail `--car`.
     pub rsf_car: Option<String>,
     /// A pack car under `--ngp-physics`, instead of a retail `--car` ([`car_pack::Flags`]). The launcher resolves
-    /// every pack car to these; `--rsf-car` stays as the developer entry for an RSF install.
+    /// every pack car to these; `--rsf-car` stays as the developer entry for an RSF install. A spec car
+    /// (`--car-spec FILE --car-model PATH`, its flags' `spec`/`model`/`bank`/`key`) is a car source of its own
+    /// here too: the init's files are built from it in memory (`car_spec`), nothing is written.
     pub pack_car: car_pack::Flags,
-    /// `--car-spec FILE`: a v2 car spec (`notes/car-model.md`) in place of `--car-pack`; the init's files are built
-    /// from it in memory (`car_spec`), nothing is written.
-    pub car_spec: Option<PathBuf>,
     /// `--ffb-sensitivity G,T,S`: NGP's force-feedback sensitivity percentages (`boot::Race::ffb_sensitivity`).
     pub ffb_sensitivity: Option<[i32; 3]>,
     /// `--ffb-tyres MM` (with `--live`, a trial): the wheel's force from the front tyres with a mechanical trail of
@@ -255,7 +254,7 @@ fn on_off(flag: &str, value: &str) -> Result<bool, String> {
 pub const USAGE: &str = "usage: rbr-standalone --recording X --stage NAME --boot [--steps N] [--data DIR] [--events-out FILE] [--recorded-payload [--extra-payloads FILE] [--wall-clock FILE]] [--trace-out FILE [--ffb-settings E,S,I,DZ,T]] [--telemetry-out FILE (our UDP telemetry packet after each driving step, for harness/telemetry_udp.py)] [--steer-breakdown FILE (what the steering torque is made of, a CSV row per step)] [WEATHER]
        rbr-standalone --live --stage NAME --boot [WEATHER] [--car N] [--data DIR] [--callout-distance F] [--marker-threshold F]
        WEATHER: [--weather 0|1|2] [--tyre N] [--wear new|normal|worn] [--wetness dry|damp|wet] [--surface gravel|tarmac|snow] [--btb MAP] [--season-row N] [--rand-seed N] [--setup FILE]
-       NGP (required with --boot): --ngp-physics FILE [--rsf-car ID|PACK [--car-spec FILE.json] | --car-pack DIR|--car-spec FILE.json --car-model PATH [--car-bank PATH] [--car-key KEY]] [--ffb-sensitivity G,T,S] [--head-gasket-durability N]
+       NGP (required with --boot): --ngp-physics FILE [--rsf-car ID|PACK | --car-pack DIR|--car-spec FILE.json --car-model PATH [--car-bank PATH] [--car-key KEY]] [--ffb-sensitivity G,T,S] [--head-gasket-durability N]
        --physics ngp|experimental|experimental-engine|ngp-brush|experimental-path|ngp-path|experimental-path-full|ngp-path-full: NGP 7's physics (the default), ReRBR experimental physics built on NGP 7 (its engine model in place of NGP's torque formula, its aero and its four-wheel-drive drivetrain loss, and its brush tyre in place of NGP's sliding model), it without the tyre, or NGP 7's with the brush tyre alone, or either of NGP 7's and the experimental with the hub's own force path (experimental-path, ngp-path, and their -full variants), on live, replayed, autopilot and headless runs (no effect without NGP) [--car-group NAME] [--car-year N] (the car's, over the RSF install's) [--tyre-tuning KEY=VALUE,... (experimental: slide-grip 0.70-0.95, tarmac, gravel, snow, ice 0.70-1.30, stiffness 0.70-1.30, response 0.5-2.0)] [--aero ngp|wings|downforce|yaw or sums joined by + (with an experimental profile, whose own is wings+downforce; ngp: the car file's downforce and drag; wings: the drag of the downforce devices on top of the file's; downforce: half the file's downforce; yaw: the front downforce and the drag with the car's sideslip)]; experimental keeps its own records per version, apart from NGP's (--saves; a replay only compares)
        OPTIONS (with --boot): [--damage off|safe|reduced|realistic] [--auto-gears on|off] [--gear-guard on|off] [--neutral-lock on|off] [--clutch-help on|off] [--championship rookie|professional|champion [--championship-damage off|safe|reduced|realistic] [--championship-false-starts N]]
        a circuit session (with --boot, a stage whose drive line is closed): --laps N|open
@@ -421,12 +420,6 @@ fn parse(
             "--setup" => args.setup = Some(PathBuf::from(value)),
             "--ngp-physics" => args.ngp_physics = Some(PathBuf::from(value)),
             "--rsf-car" => args.rsf_car = Some(value),
-            "--car-spec" => {
-                if args.pack_car.pack.is_some() {
-                    return Err("give one of --car-spec and --car-pack".into());
-                }
-                args.car_spec = Some(PathBuf::from(value));
-            }
             "--car-group" => args.car_group = Some(value),
             "--car-year" => args.car_year = Some(parsed("--car-year", &value)?),
             "--physics" => {
@@ -554,23 +547,12 @@ fn parse(
     if args.pack_car.pack.is_some() && args.car.is_some() {
         return Err("--car-pack replaces --car".into());
     }
-    if args.car_spec.is_some() && args.pack_car.pack.is_some() {
-        return Err("give one of --car-spec and --car-pack".into());
-    }
-    if args.car_spec.is_some() && args.car.is_some() {
+    if args.pack_car.spec.is_some() && args.car.is_some() {
         return Err("--car-spec replaces --car".into());
     }
     // A spec is a car source of its own: `--car-spec` takes `--car-model` (its model), never `--rsf-car` or
-    // `--car-pack` (`pack_car`'s checks are for a pack car, which a spec car is not).
-    if args.rsf_car.is_some() && args.car_spec.is_some() {
-        return Err("--rsf-car takes no --car-spec (give the spec with --car-model instead)".into());
-    }
-    if args.car_spec.is_some() && args.pack_car.model.is_none() {
-        return Err("--car-spec needs --car-model".into());
-    }
-    if args.car_spec.is_none() {
-        args.pack_car.check(args.rsf_car.is_some())?;
-    }
+    // `--car-pack` (`car_pack::Flags::check` carries these errors, the pack car's with them).
+    args.pack_car.check(args.rsf_car.is_some())?;
     if args.autopilot.is_some() && args.live {
         return Err("--autopilot takes no --live".into());
     }
@@ -600,7 +582,7 @@ fn parse(
             }
         }
         // The lesson's own car unless another is given (ours: the original drives car 5 only).
-        if args.rsf_car.is_none() && args.pack_car.pack.is_none() {
+        if args.rsf_car.is_none() && args.pack_car.pack.is_none() && args.pack_car.spec.is_none() {
             args.car = Some(args.car.unwrap_or(rbr_school::lesson::CAR));
         }
         let map = lesson.map();
@@ -1394,6 +1376,7 @@ mod tests {
             args.pack_car,
             car_pack::Flags {
                 pack: Some(PathBuf::from("P")),
+                spec: None,
                 model: Some(PathBuf::from("/R/Cars/evo/evo.sgc")),
                 bank: Some(PathBuf::from("B")),
                 key: Some("rsf-24".into()),
@@ -1408,9 +1391,9 @@ mod tests {
             Err(e) => assert_eq!(e, "--car-model, --car-bank and --car-key need --car-pack"),
             Ok(_) => panic!("a model without --car-pack parses"),
         }
-        // `--car-spec --car-model`: a spec car, with no pack in the pack-car flags.
+        // `--car-spec --car-model`: a spec car, carried by the pack-car flags with no pack.
         let args = run_str(&format!("{BOOT} --car-spec /tmp/car.json --car-model /R/Cars/evo/evo.sgc"), None).unwrap();
-        assert_eq!(args.car_spec, Some(PathBuf::from("/tmp/car.json")));
+        assert_eq!(args.pack_car.spec, Some(PathBuf::from("/tmp/car.json")));
         assert_eq!(args.pack_car.pack, None);
         assert_eq!(args.pack_car.model, Some(PathBuf::from("/R/Cars/evo/evo.sgc")));
         for (argv, want) in [

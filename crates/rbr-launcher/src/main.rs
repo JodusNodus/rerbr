@@ -382,6 +382,10 @@ fn run() -> Result<(), String> {
                 continue;
             }
             println!("Startable car: {}", catalog::car_label(car));
+            if let catalog::Physics::Spec(spec) = &car.physics {
+                println!("Spec car: {} — {}", catalog::car_label(car), spec.display());
+                continue;
+            }
             if !matches!(car.physics, catalog::Physics::Pack(_)) {
                 continue;
             }
@@ -809,6 +813,11 @@ impl Form {
     /// The added cars' folder (`car_packs`).
     fn cars_dir(&self) -> PathBuf {
         self.here().join(car_packs::DIR)
+    }
+
+    /// The spec cars' folder (`catalog::VEHICLES`): one folder per car.
+    fn vehicles_dir(&self) -> PathBuf {
+        self.here().join(catalog::VEHICLES)
     }
 
     /// Where the stage records, personal bests and ghosts are: the player's folder's `NGP/` (ours), apart from the

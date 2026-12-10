@@ -188,6 +188,13 @@ pub struct Model {
     pub fallback: Option<String>,
 }
 
+impl Model {
+    /// Its folder under `Cars\` (`evo_IX` of `Cars\evo_IX\evo_IX.sgc`).
+    pub fn folder(&self) -> &str {
+        self.entry.file_name.split(['\\', '/']).rev().nth(1).unwrap_or_default()
+    }
+}
+
 /// The `[CarNN]` paths a pack car with model folder `path` and file name `filename` is loaded with (`Cars.ini`'s
 /// `[Car05]` in the sample: `Cars\evo_IX\evo_IX.sgc`, `.ini`, `_shaders.ini`, `_shader_settings`, `Textures\`).
 pub fn model_entry(path: &str, filename: &str) -> CarEntry {
@@ -237,13 +244,17 @@ pub fn encrypted(bytes: &[u8]) -> bool {
     matches!(bytes.get(..4), Some([0x01, 0xa0 | 0xa1, 0, 0]))
 }
 
-/// A pack car the launcher resolved: `--car-pack DIR --car-model PATH [--car-bank PATH] [--car-key KEY]`,
-/// parsed and checked once here and shared by the viewer, `rbr-standalone` and `rbr-sound` (each binary forwards
-/// its unknown flags here and calls [`Flags::check`]).
+/// A car the launcher resolved: `--car-pack DIR --car-model PATH [--car-bank PATH] [--car-key KEY]` or
+/// `--car-spec FILE --car-model PATH [--car-bank PATH] [--car-key KEY]` (a v2 car spec in place of the pack;
+/// `notes/car-model.md` step 3), parsed and checked once here and shared by the viewer, `rbr-standalone` and
+/// `rbr-sound` (each binary forwards its unknown flags here and calls [`Flags::check`]).
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Flags {
     /// Its physics pack (`rsfdata/cars/<pack>/` or `<pack>.zip`).
     pub pack: Option<PathBuf>,
+    /// Its car spec (a v2 JSON), in place of a pack: the init's files are built from it in memory, nothing is
+    /// written. XOR with `pack`.
+    pub spec: Option<PathBuf>,
     /// Its model's `.sgc` path (absolute): the folder holding its `Cars\\` folder is the root it resolves under.
     pub model: Option<PathBuf>,
     /// Its FMOD bank, when it has one and it is installed.
@@ -259,6 +270,7 @@ impl Flags {
     pub fn take(&mut self, flag: &str, value: &str) -> bool {
         match flag {
             "--car-pack" => self.pack = Some(PathBuf::from(value)),
+            "--car-spec" => self.spec = Some(PathBuf::from(value)),
             "--car-model" => self.model = Some(PathBuf::from(value)),
             "--car-bank" => self.bank = Some(PathBuf::from(value)),
             "--car-key" => self.key = Some(value.to_owned()),
@@ -270,37 +282,67 @@ impl Flags {
         true
     }
 
-    /// Why these flags do not combine with `rsf` (`--rsf-car` naming a car too), or `None` when they are a pack car
-    /// (a pack with its model) or no car at all.
+    /// Why these flags do not combine with `rsf` (`--rsf-car` naming a car too), or `None` when they are a pack
+    /// car (a pack with its model), a spec car (a spec with its model), or no car at all.
     pub fn check(&self, rsf: bool) -> Result<(), String> {
+        if rsf && self.spec.is_some() {
+            return Err("--rsf-car takes no --car-spec (give the spec with --car-model instead)".into());
+        }
         if self.pack.is_some() && rsf {
             return Err("give one of --rsf-car and --car-pack".into());
+        }
+        if self.pack.is_some() && self.spec.is_some() {
+            return Err("give one of --car-spec and --car-pack".into());
         }
         if self.pack.is_some() && self.model.is_none() {
             return Err("--car-pack needs --car-model".into());
         }
-        if self.pack.is_none() && (self.model.is_some() || self.bank.is_some() || self.key.is_some()) {
+        if self.spec.is_some() && self.model.is_none() {
+            return Err("--car-spec needs --car-model".into());
+        }
+        if self.pack.is_none()
+            && self.spec.is_none()
+            && (self.model.is_some() || self.bank.is_some() || self.key.is_some())
+        {
             return Err("--car-model, --car-bank and --car-key need --car-pack".into());
         }
         Ok(())
     }
 
     /// What a race loads for these flags: [`resolve`] of the pack, the model's `.sgc` path and the bank (`check`
-    /// first: a pack without its model, or the other flags without a pack, do not load).
+    /// first: a pack without its model, or the other flags without a pack, do not load). A spec car has no pack
+    /// to resolve: its model loads with [`with_model`] and its init from the spec.
     pub fn resolve(&self, data: Data) -> Result<Resolved, String> {
         self.check(false)?;
+        if self.spec.is_some() {
+            return Err("a spec car has no pack to resolve".into());
+        }
         let pack = self.pack.as_deref().ok_or("--car-pack needs --car-model")?;
         let model = self.model.as_deref().ok_or("--car-pack needs --car-model")?;
         let (root, entry) = model_of(model)?;
         resolve(data, Pack::open(pack)?, Model { entry, fallback: None }, root, self.bank.clone(), self.skin.clone())
     }
 
-    /// These flags as arguments (the launcher's command, `rbr-sound`'s standalone): the pack, the model, the bank
-    /// and the key, each only when set.
+    /// A spec car's model (`--car-spec` with `--car-model`): the data with it in [`SLOT`] and its skin ([`with_model`]);
+    /// a spec car has no pack for [`Flags::resolve`]. Its init comes from the spec, not from here.
+    pub fn spec_model(&self, data: Data) -> Result<(Data, Model), String> {
+        self.check(false)?;
+        let path = self.model.as_deref().ok_or("--car-spec needs --car-model")?;
+        let (root, entry) = model_of(path)?;
+        let model = Model { entry, fallback: None };
+        let (data, _skin) = with_model(data, &model, root, self.skin.clone());
+        Ok((data, model))
+    }
+
+    /// These flags as arguments (the launcher's command, `rbr-sound`'s standalone): the pack or the spec, the
+    /// model, the bank and the key, each only when set.
     pub fn argv(&self) -> Vec<String> {
         let mut args = Vec::new();
         if let Some(pack) = &self.pack {
             args.extend(["--car-pack".into(), pack.display().to_string()]);
+        }
+        if let Some(spec) = &self.spec {
+            args.extend(["--car-spec".into(), spec.display().to_string()]);
         }
         if let Some(model) = &self.model {
             args.extend(["--car-model".into(), model.display().to_string()]);
@@ -338,7 +380,7 @@ pub struct Resolved {
 impl Resolved {
     /// The model's folder (`evo_IX`), the viewer's car name.
     pub fn folder(&self) -> &str {
-        self.model.entry.file_name.split(['\\', '/']).rev().nth(1).unwrap_or_default()
+        self.model.folder()
     }
 
     /// One line for the log: the car, its group, the pack and the model (with its fallback).
@@ -359,7 +401,7 @@ impl Resolved {
 /// For a car that comes from a spec, which has no pack for [`resolve`] to carry.
 pub fn with_model(data: Data, model: &Model, model_root: PathBuf, chosen: Option<Skin>) -> (Data, Option<String>) {
     let mut data = data.with_car(model_root.clone(), model.entry.clone());
-    let folder = model.entry.file_name.split(['\\', '/']).rev().nth(1).unwrap_or_default();
+    let folder = model.folder();
     let skin = match (&model.fallback, chosen) {
         (Some(_), _) | (None, Some(Skin::Original)) => None,
         (None, Some(Skin::Dir(dir))) => {
@@ -412,6 +454,33 @@ mod tests {
         assert!(orphans.take("--car-key", "rsf-24"));
         assert_eq!(orphans.check(false), Err("--car-model, --car-bank and --car-key need --car-pack".into()));
         assert_eq!(orphans.argv(), ["--car-key", "rsf-24"]);
+        // A spec car: `--car-spec` with its model, bank and key, in place of a pack; not with a pack or `--rsf-car`.
+        let mut spec = Flags::default();
+        assert!(spec.take("--car-spec", "car.json"));
+        assert_eq!(spec.check(false), Err("--car-spec needs --car-model".into()));
+        assert!(spec.take("--car-model", "/r/Cars/evo/evo.sgc"));
+        assert!(spec.take("--car-bank", "B.bank"));
+        assert!(spec.take("--car-key", "spec-evo"));
+        assert_eq!(spec.check(false), Ok(()));
+        assert_eq!(
+            spec.check(true),
+            Err("--rsf-car takes no --car-spec (give the spec with --car-model instead)".into())
+        );
+        assert_eq!(
+            spec.argv(),
+            [
+                "--car-spec",
+                "car.json",
+                "--car-model",
+                "/r/Cars/evo/evo.sgc",
+                "--car-bank",
+                "B.bank",
+                "--car-key",
+                "spec-evo"
+            ]
+        );
+        assert!(spec.take("--car-pack", "P"));
+        assert_eq!(spec.check(false), Err("give one of --car-spec and --car-pack".into()));
     }
 
     #[test]
@@ -449,8 +518,14 @@ mod tests {
         std::fs::create_dir_all(&pack).unwrap();
         std::fs::create_dir_all(model.parent().unwrap()).unwrap();
         std::fs::write(&model, [0u8; 4]).unwrap();
-        let flags =
-            Flags { pack: Some(pack), model: Some(model), bank: Some(dir.join("evo.bank")), key: None, skin: None };
+        let flags = Flags {
+            pack: Some(pack),
+            spec: None,
+            model: Some(model),
+            bank: Some(dir.join("evo.bank")),
+            key: None,
+            skin: None,
+        };
         let resolved = flags.resolve(Data::new(&dir, None)).unwrap();
         assert_eq!(resolved.model.entry.index, SLOT as usize);
         assert_eq!(resolved.folder(), "evo");

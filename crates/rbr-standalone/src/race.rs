@@ -110,7 +110,7 @@ pub fn race(args: &Args, data: Data, stage: &StageData, car: u32) -> Result<(Dat
         None => boot::surface(stage.number),
     });
     let tyre = args.tyre.or_else(|| recording.and_then(|r| recorded_word(r, 3))).unwrap_or(boot::default_tyre(surface));
-    let (data, car_pack) = match (args.rsf_car.as_deref(), args.car_spec.as_deref()) {
+    let (data, car_pack) = match (args.rsf_car.as_deref(), args.pack_car.spec.as_deref()) {
         (Some(key), _) => {
             let (data, pack) = rsf_car(data, key, surface)?;
             (data, Some(pack))
@@ -118,11 +118,8 @@ pub fn race(args: &Args, data: Data, stage: &StageData, car: u32) -> Result<(Dat
         // `--car-spec --car-model`: the car comes from the spec and has no pack — its model resolves as a pack
         // car's would, but nothing opens or reads a pack for it.
         (None, Some(spec)) => {
-            let model = args.pack_car.model.as_deref().ok_or("--car-spec needs --car-model")?;
-            let (root, entry) = car_pack::model_of(model)?;
-            eprintln!("spec car {} (model {})", spec.display(), entry.file_name);
-            let model = car_pack::Model { entry, fallback: None };
-            let (data, _skin) = car_pack::with_model(data, &model, root, args.pack_car.skin.clone());
+            let (data, model) = args.pack_car.spec_model(data)?;
+            eprintln!("spec car {} (model {})", spec.display(), model.entry.file_name);
             let (name, nodes) = crate::car_spec::from_spec(spec, surface)?;
             (data, Some(boot::CarPack { pack: None, name, tyre_brand: "pirelli", init_nodes: Some(nodes) }))
         }
