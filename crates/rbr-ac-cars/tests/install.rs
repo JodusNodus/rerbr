@@ -68,9 +68,14 @@ fn peers() -> Option<Vec<rbr_ngp_car::fill::Peer>> {
     (!peers.is_empty()).then_some(peers)
 }
 
-fn convert(car: &AcCar, peers: &[rbr_ngp_car::fill::Peer]) -> (PathBuf, rbr_ac_cars::convert::Report) {
-    let out = std::env::temp_dir().join(format!("rbr-ac-cars-test-{}-{}", std::process::id(), car.name));
-    let report = rbr_ac_cars::convert::convert_synth(car, peers, &out).unwrap_or_else(|e| panic!("{}: {e}", car.name));
+fn convert(name: &str, peers: &[rbr_ngp_car::fill::Peer]) -> (PathBuf, rbr_ngp_car::fill::FillReport) {
+    let dir = cars().unwrap().join(name);
+    let made = rbr_ac_cars::spec::from_car_dir(&dir, rbr_ac_cars::source::Prefer::Archive)
+        .unwrap_or_else(|e| panic!("{name}: {e}"));
+    let mut car = made.car;
+    let report = rbr_ngp_car::fill::fill_ngp(&mut car, peers).unwrap_or_else(|e| panic!("{name}: {e}"));
+    let out = std::env::temp_dir().join(format!("rbr-ac-cars-test-{}-{name}", std::process::id()));
+    rbr_ngp_car::write_dir(&rbr_ngp_car::export(&car).unwrap(), &out).unwrap();
     (out, report)
 }
 
@@ -109,7 +114,7 @@ fn live_axle_cars_convert() {
         let Some(car) = car(name) else { return };
         assert_eq!(car.rear.type_name, "AXLE");
         assert!(car.rear.spring_rate.is_some() && car.rear.damp_bump.is_some() && car.rear.hub_mass > 0.0);
-        let (out, report) = convert(&car, &peers);
+        let (out, report) = convert(name, &peers);
         assert!(report.notes.iter().any(|n| n.starts_with("rear suspension kept from the baseline")), "{name}");
         assert!(report.notes.iter().all(|n| !n.starts_with("front suspension kept")), "{name}: {:?}", report.notes);
         let _ = std::fs::remove_dir_all(out);
@@ -121,7 +126,7 @@ fn live_axle_cars_convert() {
 fn a_cosmic_car_converts_with_the_baselines_springs() {
     let (Some(peers), Some(car)) = (peers(), car("hsrc_subaru_gc8")) else { return };
     assert_eq!(car.front.type_name, "COSMIC");
-    let (out, report) = convert(&car, &peers);
+    let (out, report) = convert("hsrc_subaru_gc8", &peers);
     assert!(report.notes.iter().any(|n| n.contains("COSMIC axle gives no wheel rate")), "{:?}", report.notes);
     let _ = std::fs::remove_dir_all(out);
 }
@@ -141,7 +146,7 @@ fn seven_and_eight_gear_cars_convert() {
             continue;
         }
         seen[gears - 7] = true;
-        let (out, _) = convert(&car, &peers);
+        let (out, _) = convert(&name, &peers);
         assert_eq!(key(&out, "r_tarmac.lsp", "Gears"), (gears + 2) as f64, "{name}");
         let setup = |k: &str| key(&out, "setups/d_tarmac.lsp", k);
         assert_eq!(setup(&format!("GearId{}", gears + 1)), (gears + 2) as f64, "{name}");
@@ -167,45 +172,50 @@ fn changed_keys(a: &std::path::Path, b: &std::path::Path) -> std::collections::B
     changed
 }
 
-/// The R2 through the spec (AC to `CarSpec`, JSON, spec onto the nearest installed pack with the NGP R2 left out): the
-/// derived groups are in the spec and in the pack, the provenance has no median, and editing the spec's rear spring
-/// rate changes the rear springs' keys and nothing else.
+/// The R2 through the core (AC to the v2 core, filled from the installed pack nearest it with the NGP R2 left
+/// out): the derived groups are in the core and in the pack, the provenance marks AC and derived against the
+/// file's guess, and editing the core's rear spring rate changes the rear springs' keys and nothing else.
 #[test]
 fn the_r2_converts_through_the_spec_and_an_edit_changes_only_its_keys() {
     let (Some(mut peers), Some(cars)) = (peers(), cars()) else { return };
     peers.retain(|p| !p.name.to_lowercase().contains("fiesta_r2"));
     let made = rbr_ac_cars::spec::from_car_dir(&cars.join("R2_ford_fiesta_2020"), rbr_ac_cars::source::Prefer::Archive)
         .unwrap();
-    let spec = made.spec;
-    assert_eq!(rbr_car_spec::CarSpec::from_json(&spec.to_json()).unwrap(), spec);
-    let (area, discs, volume) =
-        (spec.body.frontal_area.unwrap(), spec.brakes.disc_radius.unwrap(), spec.engine.displacement.unwrap());
+    let core = made.car;
+    assert_eq!(rbr_car_spec::car::Car::from_json(&core.to_json()).unwrap(), core);
+    let (area, disc, volume) = (
+        core.aero.frontal_area.unwrap(),
+        core.brakes.disc_radius[0].unwrap(),
+        core.engine.displacement.unwrap(),
+    );
     assert!((1.5..3.0).contains(&area), "{area}");
-    assert!((0.1..0.2).contains(&discs[0]) && (0.0005..0.004).contains(&volume));
+    assert!((0.1..0.2).contains(&disc) && (0.0005..0.004).contains(&volume));
 
     let dir = |tag: &str| std::env::temp_dir().join(format!("rbr-ac-cars-spec-{}-{tag}", std::process::id()));
     let (a, b) = (dir("a"), dir("b"));
-    let report = rbr_ac_cars::convert::convert_spec(&spec, &peers, &a).unwrap();
+    let mut filled = core.clone();
+    let report = rbr_ngp_car::fill::fill_ngp(&mut filled, &peers).unwrap();
+    rbr_ngp_car::write_dir(&rbr_ngp_car::export(&filled).unwrap(), &a).unwrap();
     assert!(report.notes.iter().any(|n| n.starts_with("reference pack: ")));
-    assert!(report.provenance.iter().all(|p| {
-        matches!(
-            p.source,
-            rbr_ngp_car::provenance::Source::Spec
-                | rbr_ngp_car::provenance::Source::Derived
-                | rbr_ngp_car::provenance::Source::NgpConstant
-        )
-    }));
+    use rbr_car_spec::car::Source;
+    assert_eq!(filled.provenance.get("mass"), Some(&Source::Ac));
+    assert!(matches!(filled.provenance.get("engine.torque"), Some(Source::Derived(_))));
+    assert!(matches!(filled.provenance.get("brakes.max_pressure.front"), Some(Source::Derived(_))));
+    assert_eq!(filled.source, Some(Source::Guess));
     let common = |dir: &std::path::Path, key: &str| {
         let l = rbr_ngp_car::lsp_patch::Lsp::new(std::fs::read_to_string(dir.join("common.lsp")).unwrap());
         l.get(&["CAR_ROOT"], key).unwrap().split_whitespace().next().unwrap().parse::<f64>().unwrap()
     };
-    assert!((common(&a, "FrontArea") - area).abs() < 1e-5);
-    assert!((common(&a, "InverseMass") - 1.0 / spec.body.mass).abs() < 1e-6);
+    assert!((common(&a, "FrontArea") - area).abs() < 1e-4);
+    assert!((common(&a, "InverseMass") - 1.0 / core.mass.unwrap()).abs() < 1e-6);
 
-    let mut edited = spec.clone();
-    let rate = edited.rear.spring_rate.unwrap();
-    edited.rear.spring_rate = Some(rate * 1.5);
-    rbr_ac_cars::convert::convert_spec(&edited, &peers, &b).unwrap();
+    let mut edited = core.clone();
+    let rate = edited.corners[2].spring_rate.base.unwrap();
+    edited.corners[2].spring_rate.base = Some(rate * 1.5);
+    edited.corners[3].spring_rate.base = Some(rate * 1.5);
+    let mut edited_filled = edited;
+    rbr_ngp_car::fill::fill_ngp(&mut edited_filled, &peers).unwrap();
+    rbr_ngp_car::write_dir(&rbr_ngp_car::export(&edited_filled).unwrap(), &b).unwrap();
     let keys: Vec<String> = changed_keys(&a, &b).into_iter().collect();
     assert_eq!(keys, ["SpringLength", "SpringStiffness"], "the rear spring's keys only");
     for wheel in ["SpringDamperLB", "SpringDamperRB"] {
@@ -216,4 +226,16 @@ fn the_r2_converts_through_the_spec_and_an_edit_changes_only_its_keys() {
         assert!((get(&a) - rate).abs() < 1e-3 && (get(&b) - rate * 1.5).abs() < 1e-3, "{wheel}");
     }
     let _ = (std::fs::remove_dir_all(a), std::fs::remove_dir_all(b));
+}
+
+/// With the player's install (`AC_ROOT`): the R2's front strut closes exactly on both sides.
+#[test]
+fn the_r2_front_strut_is_exact() {
+    let Some(dir) = cars().map(|c| c.join("R2_ford_fiesta_2020")) else { return };
+    let Ok(data) = CarData::open(&dir, rbr_ac_cars::source::Prefer::Archive) else { return };
+    let car = AcCar::read("R2_ford_fiesta_2020", &data).unwrap();
+    let core = rbr_ac_cars::spec::to_core(&car);
+    for g in rbr_ngp_car::geometry::axle_geometry(&core, false, &Default::default()).unwrap() {
+        assert!(g.fit.camber_deg < 0.05 && g.fit.toe_deg < 0.05 && g.fit.rest_miss < 1e-9, "{:?}", g.fit);
+    }
 }

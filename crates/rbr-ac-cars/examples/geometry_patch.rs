@@ -28,7 +28,7 @@ fn main() -> Result<(), String> {
     let mut g = Vec::new();
     for rear in [false, true] {
         let wanted = which == "both" || (which == "rear") == rear;
-        match axle_geometry(&rbr_ac_cars::spec::to_spec(&car), rear, &params) {
+        match axle_geometry(&rbr_ac_cars::spec::to_core(&car), rear, &params) {
             Ok(pair) => g.extend(pair),
             Err(e) if wanted => return Err(e),
             Err(_) => g.extend(std::iter::empty()),

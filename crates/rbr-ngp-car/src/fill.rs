@@ -1,26 +1,22 @@
-//! Filling a car that has no `ngp` namespace from the installed NGP packs: the nearest pack by drive layout, gear
-//! count, log mass and log power supplies the pack text, the encodings NGP reads but the core does not own (gear
-//! rows and shift tables, the options' torque rows, the centre diff's map and a type 7 split, a downforce key the
-//! reference lacks, the disc and tyre keys, the strut fit's keys, the centre of gravity's forward component) are
-//! written into it, and the result is imported through the slot table ([`crate::slots`]) so the core owns what it
-//! can. Peers are read from the folders given ([`load_peers`]) and never written to; a caller converting many cars
-//! loads them once.
-//!
-//! The median-of-seven baseline (`baseline_to`, `from_median`) is the launcher's older path, kept for the move and
-//! removed when everything runs on the single nearest peer.
-//! The suspension fit ([`crate::geometry`]) sits here: its outputs are NGP strut keys.
+//! Filling a car that has no `ngp` namespace from the installed NGP packs: [`fill_ngp`] takes the pack of the
+//! installed car nearest the core (drive layout, gear count, log mass and log power), writes the core's values and
+//! the encodings the slot table does not own into its text (gear rows and slots, shift tables, the options' torque
+//! rows, the centre diff's map and a type 7 split, a downforce key the reference lacks, `CarId`, the disc, tyre and
+//! spring keys, the strut fit's keys, the centre of gravity's forward component), imports the result through the
+//! slot table ([`crate::slots`]) and overlays the source core where the import could not claim a value. Peers are
+//! read from the folders given ([`load_peers`]) and never written to; a caller converting many cars loads them
+//! once. The suspension fit ([`crate::geometry`]) sits here: its outputs are NGP strut keys, fitted from the
+//! core's hardpoints.
 
 use crate::gears;
 use crate::geometry::{axle_geometry, from_pack, pose, spring_free_length, steering_gain, Params, WheelGeometry, V3};
 use crate::lsp_patch::Lsp;
-use crate::provenance::{self, Provenance, Source, Writes};
-use crate::tree::{Block, Item};
-use rbr_car_spec::{Axle, CarSpec, Diff, DiffPosition, Layout};
-#[cfg(test)]
-use rbr_car_spec::{FastDamping, SuspensionKind, Tyre};
+use crate::tree::Block;
+use rbr_car_spec::car::{Car, Layered, Source};
+use rbr_car_spec::Layout;
 use rbr_formats::car_pack::Pack;
 use rbr_formats::car_specs::{CarSpecs, Drive};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 pub const SURFACES: [&str; 3] = ["tarmac", "gravel", "snow"];
@@ -34,6 +30,7 @@ pub fn file_names() -> Vec<String> {
     v
 }
 
+#[derive(Clone)]
 pub struct Peer {
     pub name: String,
     pub specs: CarSpecs,
@@ -73,8 +70,15 @@ fn load_pack(pack: &Pack) -> Result<Peer, String> {
 pub fn load_peers(dirs: &[PathBuf]) -> (Vec<Peer>, Vec<String>) {
     let (mut peers, mut skipped) = (Vec::new(), Vec::new());
     for dir in dirs {
-        let Ok(rd) = std::fs::read_dir(dir) else { continue };
-        let mut entries: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
+        // A folder holding packs, or one pack itself (a donor folder, or a zip file).
+        let mut entries: Vec<PathBuf> = Vec::new();
+        if dir.is_file() || dir.join("common.lsp").is_file() {
+            entries.push(dir.clone());
+        } else if let Ok(rd) = std::fs::read_dir(dir) {
+            entries.extend(rd.flatten().map(|e| e.path()));
+        } else {
+            continue;
+        }
         entries.sort();
         for path in &entries {
             let is_zip = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip"));
@@ -102,51 +106,6 @@ pub fn default_dirs(rsf: Option<&Path>) -> Vec<PathBuf> {
     rsf.map(|r| vec![r.join("rsfdata/cars")]).unwrap_or_default()
 }
 
-/// How many installed cars a value is the median of.
-pub const NEAREST: usize = 7;
-
-/// Keys of the wheel blocks that are one geometry: taken from the nearest car, not mixed.
-const COHERENT: [&str; 30] = [
-    "vecDriveAxleJointPos_VF",
-    "DriveAxleMountOffset",
-    "vecSteeringAxis_VF",
-    "WishboneLength",
-    "vecJointMount_VF",
-    "vecJointAxis_VF",
-    "vecSteeringMount_VF",
-    "vecStrutRodMount_SF",
-    "vecStrutHubPoint_SF",
-    "vecStrutHubAxis_SF",
-    "StrutDimX",
-    "StrutDimZ",
-    "WishboneSign",
-    "SteeringSign",
-    "vecPosOffset_NGP",
-    // The setup's wheel and spring blocks hold the same geometry's lengths and slots.
-    "TopMountSlot",
-    "SteeringRodLength",
-    "StrutPlatformHeight",
-    "WheelAxisInclination",
-    "SpringLength",
-    "HelperSpringLength",
-    // The options' top mounts sit on the same geometry (a mix of cars' tops on one car's joints leans the strut).
-    "nTopMountPositions",
-    "vecTopMount00",
-    "vecTopMount01",
-    "vecTopMount02",
-    "vecTopMount03",
-    "vecTopMount04",
-    "vecTopMount05",
-    "vecTopMount06",
-    "vecTopMount07",
-];
-
-/// The drivetrain type's keys: the bitfield `Features_NGP` (its median is a type no peer has) and the diffs' maps, ranges
-/// and speed tables, which only mean something with their type. Whole from the nearest car, as the geometry is.
-fn drivetrain_key(key: &str) -> bool {
-    key == "Features_NGP"
-        || ["CenterDiff", "CenterSpeedMap", "FrontDiff", "RearDiff", "DiffMapLock"].iter().any(|p| key.starts_with(p))
-}
 
 /// What picks the installed cars nearest a car: its drive layout, gear count, mass and peak power.
 #[derive(Clone, Copy, Debug)]
@@ -162,14 +121,15 @@ pub struct Want {
 
 impl Want {
 
-    pub fn from_spec(spec: &rbr_car_spec::CarSpec) -> Want {
-        use rbr_car_spec::Layout;
-        let drive = match spec.driveline.layout {
+    pub fn from_core(car: &Car) -> Result<Want, String> {
+        let layout = car.driveline.layout.ok_or("no drive layout in the core")?;
+        let drive = match layout {
             Layout::Fwd => Drive::Front,
             Layout::Rwd => Drive::Rear,
             Layout::Awd => Drive::All,
         };
-        Want { drive, slots: spec.driveline.gear_ratios.len() + 2, mass: spec.body.mass, power: spec.peak_power() }
+        let mass = car.mass.ok_or("no mass in the core")?;
+        Ok(Want { drive, slots: car.driveline.gear_ratios.len() + 2, mass, power: peak_power(car) })
     }
 }
 
@@ -190,212 +150,6 @@ pub fn nearest_to<'a>(corpus: &'a [Peer], want: &Want, count: usize) -> Result<V
     Ok(v)
 }
 
-/// The median of numeric columns, and whether it is one: text and ragged values are the nearest car's.
-fn median(values: &[&Vec<String>]) -> (Vec<String>, bool) {
-    let n = values[0].len();
-    let same_arity = values.iter().all(|v| v.len() == n);
-    if !same_arity || n == 0 || values.iter().flat_map(|v| v.iter()).any(|t| t.parse::<f64>().is_err()) {
-        return (values[0].clone(), false);
-    }
-    let column = |i: usize| {
-        let mut col: Vec<&String> = values.iter().map(|v| &v[i]).collect();
-        col.sort_by(|a, b| a.parse::<f64>().unwrap().total_cmp(&b.parse::<f64>().unwrap()));
-        col[col.len() / 2].clone()
-    };
-    ((0..n).map(column).collect(), true)
-}
-
-/// What names an item among its siblings: child or entry, key or ident, and its number among those with the same.
-pub type Id = (bool, String, usize);
-/// The ids from the file's root down to an item.
-pub type Chain = Vec<Id>;
-/// Where each entry of a merged file got its value.
-pub type Sources = HashMap<Chain, Source>;
-
-/// Each item of a block with what names it among its siblings: kind, key or ident, and its number among those with
-/// the same (the four `Wheel` wrappers of a surface file, a key repeated).
-pub fn identified(block: &Block) -> Vec<(Id, &Item)> {
-    let mut count: std::collections::HashMap<(bool, &str), usize> = Default::default();
-    block
-        .items
-        .iter()
-        .map(|item| {
-            let (child, name) = match item {
-                Item::Entry { key, .. } => (false, key.as_str()),
-                Item::Child(c) => (true, c.ident()),
-            };
-            let n = count.entry((child, name)).or_default();
-            *n += 1;
-            ((child, name.to_owned(), *n - 1), item)
-        })
-        .collect()
-}
-
-/// The blocks merged: items by first appearance (nearest car first), kept when a majority of the blocks have them.
-/// A coherent group (the geometry keys of `COHERENT` inside a wheel's blocks, and `SteeringRackRatio`) is the nearest
-/// block's whole: its values, and its absences (a key it lacks is not taken from another car, however many have it).
-/// `sources` gets where each entry's value came from, keyed by `chain` plus the entry.
-fn merge(blocks: &[&Block], coherent: bool, chain: &mut Chain, sources: &mut Sources) -> Block {
-    let mut out = Block { name: blocks[0].name.clone(), via: blocks[0].via.clone(), items: Vec::new() };
-    let need = blocks.len().div_ceil(2);
-    let ids: Vec<Vec<(Id, &Item)>> = blocks.iter().map(|b| identified(b)).collect();
-    let mut seen: Vec<Id> = Vec::new();
-    for list in &ids {
-        for (id, _) in list {
-            if seen.contains(id) {
-                continue;
-            }
-            seen.push(id.clone());
-            let found: Vec<&Item> =
-                ids.iter().filter_map(|l| l.iter().find(|(i, _)| i == id).map(|(_, it)| *it)).collect();
-            // The rack ratio's sign belongs with the steering signs of the geometry it steers (the cars whose rack is
-            // ahead of the axle have the opposite sign), so it comes from the same car.
-            let whole = !id.0
-                && ((coherent && COHERENT.contains(&id.1.as_str()))
-                    || id.1 == "SteeringRackRatio"
-                    || drivetrain_key(&id.1));
-            // Lamp signals are all `1` where a pack has them: any one car's block will do.
-            let any = id.0 && id.1 == "LightSystem";
-            let owner_has = ids[0].iter().any(|(i, _)| i == id);
-            let keep = if whole { owner_has } else { found.len() >= if any { 1 } else { need } };
-            if !keep {
-                continue;
-            }
-            chain.push(id.clone());
-            if id.0 {
-                let kids: Vec<&Block> =
-                    found.iter().filter_map(|i| if let Item::Child(c) = i { Some(c) } else { None }).collect();
-                // A wheel wrapper holds one `CAR_WHEEL_xx`: its keys are one geometry.
-                let geometry =
-                    |b: &Block| ["CAR_WHEEL_", "Wheel", "SpringDamper"].iter().any(|p| b.ident().starts_with(p));
-                let wheel =
-                    geometry(kids[0]) || kids[0].items.iter().any(|i| matches!(i, Item::Child(c) if geometry(c)));
-                out.items.push(Item::Child(merge(&kids, coherent || wheel, chain, sources)));
-            } else {
-                let vals: Vec<&Vec<String>> = found
-                    .iter()
-                    .filter_map(|i| if let Item::Entry { values, .. } = i { Some(values) } else { None })
-                    .collect();
-                let (values, source) = if vals.iter().all(|v| *v == vals[0]) {
-                    (vals[0].clone(), Source::Common)
-                } else if whole {
-                    (vals[0].clone(), Source::Nearest)
-                } else {
-                    let (values, numeric) = median(&vals);
-                    (values, if numeric { Source::Median } else { Source::Nearest })
-                };
-                sources.insert(chain.clone(), source);
-                out.items.push(Item::Entry { key: id.1.clone(), values });
-            }
-            chain.pop();
-        }
-    }
-    out
-}
-
-/// The baseline files of a pack and where each key's value came from.
-pub struct Baseline {
-    pub files: BTreeMap<String, Vec<u8>>,
-    pub sources: BTreeMap<String, Sources>,
-}
-
-/// The baseline pack for what a car wants.
-pub fn baseline_to(corpus: &[Peer], want: &Want) -> Result<Baseline, String> {
-    let peers = nearest_to(corpus, want, NEAREST)?;
-    let (mut files, mut sources) = (BTreeMap::new(), BTreeMap::new());
-    for f in file_names() {
-        let blocks: Vec<&Block> = peers.iter().map(|p| &p.files[&f]).collect();
-        let mut src = Sources::new();
-        let merged = merge(&blocks, false, &mut Vec::new(), &mut src);
-        files.insert(f.clone(), merged.text().into_bytes());
-        sources.insert(f, src);
-    }
-    Ok(Baseline { files, sources })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn wheel(top: &str, other: &str) -> Block {
-        Block::parse(&format!(
-            "((\"Wheel\"\n (\"WheelOptionsLF\"\n  nTopMountPositions 7\n  vecTopMount00 {top}\n  Mass {other}\n )))\n"
-        ))
-        .unwrap()
-    }
-
-    #[test]
-    fn top_mounts_come_whole_from_the_nearest_car_with_the_joints() {
-        let (a, b, c) = (wheel("0.42 -2.51 0.66", "1"), wheel("0.56 -2.39 0.70", "5"), wheel("0.50 -2.30 0.80", "9"));
-        let text = merge(&[&a, &b, &c], false, &mut Vec::new(), &mut Sources::new()).text();
-        assert!(text.contains("vecTopMount00") && text.contains("0.42 -2.51 0.66"), "{text}");
-        // A key not in the list is still the median of the peers'.
-        assert!(text.contains("Mass\t\t5"), "{text}");
-    }
-
-    fn options(positions: Option<&str>, mounts: &[(&str, &str)]) -> String {
-        let mut t = String::from("((\"Wheel\"\n (\"WheelOptionsLF\"\n");
-        if let Some(n) = positions {
-            t += &format!("  nTopMountPositions {n}\n");
-        }
-        for (k, v) in mounts {
-            t += &format!("  {k} {v}\n");
-        }
-        t + " )))\n"
-    }
-
-    #[test]
-    fn a_coherent_group_is_the_nearest_cars_with_its_absences() {
-        // The nearest car has one top mount; the two others have three, a majority holds `vecTopMount01`.
-        let a = Block::parse(&options(Some("0"), &[("vecTopMount00", "1 1 1")])).unwrap();
-        let three = [("vecTopMount00", "2 2 2"), ("vecTopMount01", "3 3 3"), ("vecTopMount02", "4 4 4")];
-        let b = Block::parse(&options(Some("2"), &three)).unwrap();
-        let c = Block::parse(&options(Some("2"), &three)).unwrap();
-        let mut src = Sources::new();
-        let text = merge(&[&a, &b, &c], false, &mut Vec::new(), &mut src).text();
-        assert!(text.contains("nTopMountPositions\t\t0") && text.contains("vecTopMount00\t\t1 1 1"), "{text}");
-        assert!(!text.contains("vecTopMount01") && !text.contains("vecTopMount02"), "{text}");
-        // The nearest car lacking `nTopMountPositions` leaves it out whatever the others hold.
-        let a = Block::parse(&options(None, &[("vecTopMount00", "1 1 1")])).unwrap();
-        let text = merge(&[&a, &b, &c], false, &mut Vec::new(), &mut Sources::new()).text();
-        assert!(!text.contains("nTopMountPositions"), "{text}");
-        // A key outside the group is still the others' median.
-        let sources: Vec<Source> = src.values().copied().collect();
-        assert!(sources.contains(&Source::Nearest), "{sources:?}");
-    }
-
-    #[test]
-    fn sources_tell_common_median_and_nearest() {
-        let blk = |m: &str, same: &str| {
-            Block::parse(&format!(
-                "((\"Wheel\"\n (\"CAR_WHEEL_LF\"\n  Mass {m}\n  Same {same}\n  Kind \"x{m}\"\n )))\n"
-            ))
-            .unwrap()
-        };
-        let (a, b, c) = (blk("1", "7"), blk("5", "7"), blk("9", "7"));
-        let mut src = Sources::new();
-        merge(&[&a, &b, &c], false, &mut Vec::new(), &mut src);
-        let by_key = |k: &str| src.iter().find(|(c, _)| c.last().is_some_and(|i| i.1 == k)).map(|(_, s)| *s).unwrap();
-        assert_eq!(by_key("Mass"), Source::Median);
-        assert_eq!(by_key("Same"), Source::Common);
-        assert_eq!(by_key("Kind"), Source::Nearest);
-    }
-
-    #[test]
-    fn the_drivetrain_type_comes_whole_from_the_nearest_car() {
-        let blk = |f: &str, c: &str| {
-            Block::parse(&format!(
-                "((\"X\"\n DriveOptions\n (\"o\"\n  Features_NGP {f}\n  CenterDiffTorqueMax {c}\n  Other {f}\n )))\n"
-            ))
-            .unwrap()
-        };
-        let (a, b, c) = (blk("100", "1"), blk("300", "0"), blk("500", "0"));
-        let text = merge(&[&a, &b, &c], false, &mut Vec::new(), &mut Sources::new()).text();
-        // The median of the three types would be 300; the diff's range goes with the nearest's type.
-        assert!(text.contains("Features_NGP\t\t100") && text.contains("CenterDiffTorqueMax\t\t1"), "{text}");
-        assert!(text.contains("Other\t\t300"), "{text}");
-    }
-}
 
 const WHEELS: [(&str, &str, &str, bool); 4] = [
     ("CAR_WHEEL_LF", "WheelLF", "SpringDamperLF", true),
@@ -408,7 +162,7 @@ const KNOTS: usize = 16;
 /// NGP's reference speed for the downforce keys: 150 km/h, m/s.
 const NGP_DOWNFORCE_SPEED: f64 = 41.666668;
 /// NGP's `EngineMass_NGP` is the engine's thermal mass: 20.0 kg per litre of displacement in all 42 installed packs
-/// (19.5 to 20.5), against the spec's physical engine mass (`derive::ENGINE_KG_PER_LITRE` per litre).
+/// (19.5 to 20.5), against the physical engine mass (`derive::ENGINE_KG_PER_LITRE` per litre).
 const ENGINE_THERMAL_SHARE: f64 = 20.0 / rbr_car_spec::derive::ENGINE_KG_PER_LITRE;
 /// NGP's `BrakeRadiusEff` is where the pad's force acts: the middle of the friction ring, `(1 + ring) / 2` of the outer
 /// radius (the installed packs' median is 0.63 of the rim's radius; 0.81 of a disc at 0.75 of the rim gives 0.61).
@@ -433,7 +187,7 @@ fn n(x: f64) -> String {
     s.trim_end_matches('0').trim_end_matches('.').to_owned()
 }
 
-/// NGP's inverse inertia diagonal in its axes (`x` lateral, `y` forward, `z` up: pitch, roll, yaw) of the spec's
+/// NGP's inverse inertia diagonal in its axes (`x` lateral, `y` forward, `z` up: pitch, roll, yaw) of the core's
 /// `[roll, pitch, yaw]` moments.
 pub fn inverse_inertia([roll, pitch, yaw]: [f64; 3]) -> [f64; 3] {
     [1.0 / pitch, 1.0 / roll, 1.0 / yaw]
@@ -441,18 +195,19 @@ pub fn inverse_inertia([roll, pitch, yaw]: [f64; 3]) -> [f64; 3] {
 
 /// The 16 `(rpm, shape)` knots of NGP's torque table and the peak torque the shape is relative to: 14 knots from 0 to
 /// the limiter, then the cut (0) just above it and far above it.
-pub fn torque_table(spec: &CarSpec) -> ([f64; KNOTS], [f64; KNOTS], f64) {
-    let e = &spec.engine;
-    let (peak, _) = e.peak_torque();
+pub fn torque_table(car: &Car) -> Result<([f64; KNOTS], [f64; KNOTS], f64), String> {
+    let curve = car.engine.torque.as_ref().ok_or("no torque curve in the core")?;
+    let limit = car.engine.rev_limit_rpm.ok_or("no rev limit in the core")?;
+    let peak = curve.peak().map(|(y, _)| y).filter(|y| *y > 0.0).ok_or("the torque curve peaks at 0")?;
     let mut rpm = [0.0; KNOTS];
     let mut shape = [0.0; KNOTS];
     for i in 0..14 {
-        rpm[i] = (e.rev_limit_rpm * i as f64 / 13.0).round();
-        shape[i] = e.torque_at(rpm[i]) / peak;
+        rpm[i] = (limit * i as f64 / 13.0).round();
+        shape[i] = curve.at(rpm[i]) / peak;
     }
-    rpm[14] = e.rev_limit_rpm + 250.0;
-    rpm[15] = e.rev_limit_rpm + 2375.0;
-    (rpm, shape, peak)
+    rpm[14] = limit + 250.0;
+    rpm[15] = limit + 2375.0;
+    Ok((rpm, shape, peak))
 }
 
 /// The tooth counts `(pinion, gear)` whose ratio `gear / pinion` is nearest `ratio` (pinions 10 to 30).
@@ -468,27 +223,24 @@ pub fn teeth(ratio: f64) -> (u32, i32) {
     (p, if ratio < 0.0 { -g } else { g })
 }
 
-#[derive(Default)]
-pub struct Report {
-    /// `(file, what, old, new)`.
+/// What a fill did.
+#[derive(Debug, Default)]
+pub struct FillReport {
+    /// The reference pack chosen.
+    pub reference: String,
+    /// `(file, what, old, new)` for every value written.
     pub changes: Vec<(String, String, String, String)>,
     pub notes: Vec<String>,
-    /// Every key of the pack and where its value came from (a pack with no donor only).
-    pub provenance: Vec<Provenance>,
-    /// `[front, rear]`: the axle's suspension geometry is the spec's hardpoints fitted to a strut (`geometry`),
+    /// `[front, rear]`: the axle's suspension geometry is the core's hardpoints fitted to a strut (`geometry`),
     /// not the reference's kept linkage.
     pub fitted: [bool; 2],
-    /// Per wheel `[LF, RF, LR, RR]`: a kept axle whose inclination was solved for the spec's static camber.
+    /// Per wheel `[LF, RF, LR, RR]`: a kept axle whose inclination was solved for the core's static camber.
     pub camber_solved: [bool; 4],
 }
 
 struct PackEdit {
     files: BTreeMap<String, Vec<u8>>,
-    report: Report,
-    /// The keys `apply` wrote from the spec alone, for the provenance.
-    writes: Writes,
-    /// The keys it wrote with a value of the reference pack in the computation.
-    ref_writes: Writes,
+    report: FillReport,
 }
 
 impl PackEdit {
@@ -507,11 +259,11 @@ impl PackEdit {
         }
         let mut files = BTreeMap::new();
         walk(dir, dir, &mut files)?;
-        Ok(PackEdit { files, report: Report::default(), writes: Vec::new(), ref_writes: Vec::new() })
+        Ok(PackEdit { files, report: FillReport::default() })
     }
 
     fn lsp(&self, file: &str) -> Result<Lsp, String> {
-        let b = self.files.get(file).ok_or_else(|| format!("the donor has no {file}"))?;
+        let b = self.files.get(file).ok_or_else(|| format!("the reference pack has no {file}"))?;
         Ok(Lsp::new(String::from_utf8_lossy(b).into_owned()))
     }
 
@@ -530,8 +282,6 @@ impl PackEdit {
         edit(&mut e).map_err(|m| format!("{file}: {m}"))?;
         self.files.insert(file.to_owned(), e.lsp.text.into_bytes());
         self.report.changes.extend(e.changes);
-        self.writes.extend(e.writes);
-        self.ref_writes.extend(e.ref_writes);
         Ok(())
     }
 }
@@ -540,44 +290,15 @@ struct Edit {
     lsp: Lsp,
     file: String,
     changes: Vec<(String, String, String, String)>,
-    /// `(file, path, key)` of every key written from the spec alone.
-    writes: Writes,
-    /// The keys written with a value of the reference pack in the computation (`ngp-constant`).
-    ref_writes: Writes,
-    /// Whether `set` records the key as written from the spec: a `set_ref` call turns it off for itself.
-    pure: bool,
 }
 
 impl Edit {
     fn new(lsp: Lsp, file: &str) -> Edit {
-        Edit { lsp, file: file.to_owned(), changes: Vec::new(), writes: Vec::new(), ref_writes: Vec::new(), pure: true }
-    }
-
-    fn wrote(&mut self, path: &[&str], key: &str) {
-        let entry = (self.file.clone(), path.iter().map(|p| (*p).to_owned()).collect(), key.to_owned());
-        if self.pure {
-            self.writes.push(entry);
-        } else {
-            self.ref_writes.push(entry);
-        }
-    }
-
-    /// `set` of a value computed with a value of the reference pack in it: the key depends on the reference, so it is
-    /// `ngp-constant` in the provenance, not `derived`.
-    fn set_ref(&mut self, path: &[&str], key: &str, value: &str) -> Result<(), String> {
-        self.pure = false;
-        let r = self.set(path, key, value);
-        self.pure = true;
-        r
-    }
-
-    fn num_ref(&mut self, path: &[&str], key: &str, value: f64) -> Result<(), String> {
-        self.set_ref(path, key, &n(value))
+        Edit { lsp, file: file.to_owned(), changes: Vec::new() }
     }
 
     fn set(&mut self, path: &[&str], key: &str, value: &str) -> Result<(), String> {
         let old = self.lsp.get(path, key)?;
-        self.wrote(path, key);
         let same = |a: &str, b: &str| {
             let (a, b): (Vec<&str>, Vec<&str>) = (a.split_whitespace().collect(), b.split_whitespace().collect());
             a.len() == b.len()
@@ -591,13 +312,22 @@ impl Edit {
         self.lsp.set(path, key, value)
     }
 
+    /// `set` of a value computed with a value of the reference pack in it: kept as a name for those writes (the
+    /// provenance of a filled car is per core field, in [`mark`], not per key).
+    fn set_ref(&mut self, path: &[&str], key: &str, value: &str) -> Result<(), String> {
+        self.set(path, key, value)
+    }
+
+    fn num_ref(&mut self, path: &[&str], key: &str, value: f64) -> Result<(), String> {
+        self.set(path, key, &n(value))
+    }
+
     /// `set`, or the key added after `after` when the file has none (the optional keys NGP reads when present).
     fn set_or_add(&mut self, path: &[&str], key: &str, value: &str, after: &str) -> Result<(), String> {
         if self.lsp.get(path, key).is_ok() {
             return self.set(path, key, value);
         }
         self.changes.push((self.file.clone(), format!("{}/{key}", path.join("/")), "(none)".into(), value.to_owned()));
-        self.wrote(path, key);
         self.lsp.insert_after(path, after, key, value)
     }
 
@@ -627,7 +357,6 @@ impl Edit {
     fn widen(&mut self, path: &[&str], prefix: &str, suffix: &str, value: f64) -> Result<(), String> {
         let (min, max) = (format!("{prefix}Min{suffix}"), format!("{prefix}Max{suffix}"));
         if let (Ok(lo), Ok(hi)) = (self.get_f64(path, &min), self.get_f64(path, &max)) {
-            // Written only when the reference's range does not hold the value: it depends on the reference.
             if value < lo {
                 self.num_ref(path, &min, value)?;
             }
@@ -653,9 +382,9 @@ fn nibble(features: f64) -> u32 {
     features as u32 & 0xF
 }
 
-/// The common file's `NumberOfGears` and the shift tables for `gears` gears (`gears::shift_rows` on the baseline's),
-/// scaled by `scale` (the new limiter over the baseline's). Rows 8 and 9 are keys NGP reads when present: added, as a
-/// pair, after the row before. A zero row the baseline has stays as it is.
+/// The common file's `NumberOfGears` and the shift tables for `gears` gears (`gears::shift_rows` on the reference's),
+/// scaled by `scale` (the new limiter over the reference's). Rows 8 and 9 are keys NGP reads when present: added, as a
+/// pair, after the row before. A zero row the reference has stays as it is.
 fn write_shift_tables(e: &mut Edit, gears: usize, scale: f64) -> Result<(), String> {
     e.num(&["CAR_ROOT", "Drive"], "NumberOfGears", (gears + 2) as f64)?;
     let unit = ["CAR_ROOT", "ControlUnit"];
@@ -670,23 +399,15 @@ fn write_shift_tables(e: &mut Edit, gears: usize, scale: f64) -> Result<(), Stri
             continue;
         }
         let after = format!("Gear{}Downshift", g.saturating_sub(1));
-        // The shift points are the reference's, scaled to the new limiter: NGP-only, not the spec's.
-        e.pure = false;
-        let up_done = if g >= 8 || u != 0.0 || old_up[g] != 0.0 {
-            e.set_or_add(&unit, &format!("Gear{g}Upshift"), &n(u), &after)
-        } else {
-            Ok(())
-        };
-        e.pure = true;
-        up_done?;
+        // The shift points are the reference's, scaled to the new limiter: NGP-only, not the core's.
+        if g >= 8 || u != 0.0 || old_up[g] != 0.0 {
+            e.set_or_add(&unit, &format!("Gear{g}Upshift"), &n(u), &after)?;
+        }
         if g >= 8 || d != 0.0 || old_down[g] != 0.0 {
-            // After the row's upshift, which a baseline whose peers have no upshift there (a top gear) lacks.
+            // After the row's upshift, which a reference whose peers have no upshift there (a top gear) lacks.
             let upshift = format!("Gear{g}Upshift");
             let after = if e.lsp.get(&unit, &upshift).is_ok() { upshift } else { after };
-            e.pure = false;
-            let done = e.set_or_add(&unit, &format!("Gear{g}Downshift"), &n(d), &after);
-            e.pure = true;
-            done?;
+            e.set_or_add(&unit, &format!("Gear{g}Downshift"), &n(d), &after)?;
         }
     }
     Ok(())
@@ -722,7 +443,7 @@ fn write_gear_rows(e: &mut Edit, ratios: &[f64], final_drive: f64, layout: &gear
         return Err(format!("the final drive's slot {fs} is empty"));
     }
     let (p, g) = teeth(final_drive / (gf / pf));
-    // The drop gear makes up what the reference's final-drive row leaves of AC's ratio: it depends on that row.
+    // The drop gear makes up what the reference's final-drive row leaves of the car's ratio: it depends on that row.
     e.set_ref(&["DriveOptions"], &format!("GearList{ds:02}Pinion"), &g.to_string())?;
     e.set_ref(&["DriveOptions"], &format!("GearList{ds:02}Gear"), &p.to_string())?;
     Ok(())
@@ -749,19 +470,19 @@ fn write_downforce(e: &mut Edit, front: f64, rear: f64) -> Result<(), String> {
 }
 
 /// `r_<surface>.lsp` `DriveOptions`: an AWD car's fixed front/rear torque split as NGP's drivetrain type 7.
-/// AC splits the engine torque by `FRONT_SHARE` whatever the centre diff's lock (the front shafts take
-/// `2sΔ`, the rears `2(1-s)Δ`); NGP has no split on types 1 to 6 (the split factor is a fixed 50:50), and on
-/// type 7 the drive term splits by `TorqueSplit_NGP` percent to the rear axle (`car_init::drive`, types 6 and 7
-/// otherwise take the same init branches). So: the low nibble of `Features_NGP` becomes 7 (the diff-type nibbles
-/// above it stay the reference's) and `TorqueSplit_NGP` is `100 x (1 - front_share)`, an integer percent as the
-/// key is read. `None` (a two-wheel-drive car, an AWD2 car, or an AWD car with no `[AWD] FRONT_SHARE`) leaves
-/// the reference's drivetrain type and split untouched.
-fn write_torque_split(e: &mut Edit, front_share: Option<f64>) -> Result<(), String> {
-    let Some(s) = front_share else { return Ok(()) };
+/// A source that splits the engine torque by a fixed front share (AC's `FRONT_SHARE`, whatever the centre diff's
+/// lock) has no counterpart on types 1 to 6 (the split factor is a fixed 50:50), and on type 7 the drive term
+/// splits by `TorqueSplit_NGP` percent to the rear axle (`car_init::drive`, types 6 and 7 otherwise take the same
+/// init branches). So: the low nibble of `Features_NGP` becomes 7 (the diff-type nibbles above it stay the
+/// reference's) and `TorqueSplit_NGP` is `100 x rear_torque_split`, an integer percent as the key is read.
+/// `None` (a two-wheel-drive car, or an AWD car whose source states no fixed share) leaves the reference's
+/// drivetrain type and split untouched.
+fn write_torque_split(e: &mut Edit, rear_split: Option<f64>) -> Result<(), String> {
+    let Some(s) = rear_split else { return Ok(()) };
     let features = e.get_f64(&["DriveOptions"], "Features_NGP")? as u32;
-    // The reference word with its type nibble replaced: it depends on the reference, so it is not a spec write.
+    // The reference word with its type nibble replaced: it depends on the reference.
     e.num_ref(&["DriveOptions"], "Features_NGP", ((features & !0xF) | 7) as f64)?;
-    let rear_pct = ((1.0 - s.clamp(0.0, 1.0)) * 100.0).round();
+    let rear_pct = (s.clamp(0.0, 1.0) * 100.0).round();
     e.set_or_add(&["DriveOptions"], "TorqueSplit_NGP", &n(rear_pct), "Features_NGP")
 }
 
@@ -781,68 +502,6 @@ fn write_gear_ids(e: &mut Edit, layout: &gears::Layout) -> Result<(), String> {
         }
     }
     Ok(())
-}
-
-/// The installed pack nearest the spec: its drive layout and gear count (or the nearest count), then nearest in log mass
-/// and log power (the nearest peer's rule). Every NGP-only constant of the pack comes from it.
-pub fn reference<'a>(corpus: &'a [Peer], spec: &CarSpec) -> Result<&'a Peer, String> {
-    let want = Want::from_spec(spec);
-    nearest_to(corpus, &want, 1)?.into_iter().next().ok_or_else(|| "no installed NGP car".to_owned())
-}
-
-/// The spec as a pack on the reference chosen from `corpus` ([`reference`]), written to `out`.
-pub fn adapt(spec: &CarSpec, corpus: &[Peer], out: &Path) -> Result<Report, String> {
-    let (files, report) = adapt_files(spec, corpus)?;
-    for (name, bytes) in &files {
-        let path = out.join(name);
-        std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| format!("{}: {e}", path.display()))?;
-        std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
-    }
-    Ok(report)
-}
-
-/// [`adapt`] without writing: the adapted pack's files by name and its [`Report`], for the caller that turns the
-/// pack into a version 2 car (`spec::car_from_spec` imports it) instead of writing it.
-pub fn adapt_files(
-    spec: &CarSpec,
-    corpus: &[Peer],
-) -> Result<(BTreeMap<String, Vec<u8>>, Report), String> {
-    let r = reference(corpus, spec)?;
-    let files = r.files.iter().map(|(name, block)| (name.clone(), block.text().into_bytes())).collect();
-    let mut pack = PackEdit { files, report: Report::default(), writes: Vec::new(), ref_writes: Vec::new() };
-    pack.report.notes.push(format!("reference pack: {} (nearest by drive layout, gear count, mass and power)", r.name));
-    apply(spec, &mut pack, true)?;
-    pack.report.provenance = provenance::classify(&pack.files, None, &pack.writes, &pack.ref_writes)?;
-    Ok((pack.files, pack.report))
-}
-
-/// The spec onto a copy of the donor pack at `donor`, written to `out`.
-pub fn from_donor(spec: &CarSpec, donor: &Path, out: &Path) -> Result<Report, String> {
-    let mut pack = PackEdit::read(donor)?;
-    apply(spec, &mut pack, false)?;
-    pack.write(out)?;
-    Ok(pack.report)
-}
-
-/// The spec onto a baseline made from the installed NGP cars nearest it (`synth`: the median of the nearest seven, the
-/// launcher's path): no donor. `car`'s own values pick the peers, as before the spec existed.
-pub fn from_median(
-    spec: &CarSpec,
-    want: &Want,
-    corpus: &[Peer],
-    out: &Path,
-) -> Result<Report, String> {
-    let peers = nearest_to(corpus, want, NEAREST)?;
-    let base = baseline_to(corpus, want)?;
-    let mut pack = PackEdit { files: base.files, report: Report::default(), writes: Vec::new(), ref_writes: Vec::new() };
-    pack.report.notes.push(format!(
-        "baseline from the median of: {}",
-        peers.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ")
-    ));
-    apply(spec, &mut pack, true)?;
-    pack.report.provenance = provenance::classify(&pack.files, Some(&base.sources), &pack.writes, &pack.ref_writes)?;
-    pack.write(out)?;
-    Ok(pack.report)
 }
 
 /// FNV-1a of the folder name: the pack's `CarId` (the original anti-tamper check against it is not ported).
@@ -866,50 +525,421 @@ fn brake_pressure(pack: &PackEdit, surface: &str, front: bool, torque: f64) -> R
     Ok(torque / (mu * get(format!("BrakePistonArea_{wheel}_NGP"))? * get(format!("BrakeRadiusEff_{wheel}_NGP"))?))
 }
 
-fn apply(spec: &CarSpec, pack: &mut PackEdit, gear_count_free: bool) -> Result<(), String> {
-    let gears = spec.driveline.gear_ratios.len();
-    let limiter = spec.engine.rev_limit_rpm;
-    let (rpm, shape, peak) = torque_table(spec);
-    let steer_turns = spec.steering.lock_deg.map(|d| d / 360.0);
+/// Peak power (W) of the core's torque curve, every 100 rpm to the limiter (or the curve's last knot).
+fn peak_power(car: &Car) -> f64 {
+    let Some(curve) = &car.engine.torque else { return 0.0 };
+    let limit = car.engine.rev_limit_rpm.unwrap_or_else(|| curve.points.last().map_or(0.0, |k| k[0]));
+    let steps = (limit / 100.0).floor() as i64;
+    curve
+        .points
+        .iter()
+        .map(|k| k[0])
+        .chain((0..=steps).map(|k| k as f64 * 100.0))
+        .filter(|r| *r <= limit)
+        .map(|rpm| curve.at(rpm) * rpm * std::f64::consts::TAU / 60.0)
+        .fold(0.0, f64::max)
+}
+
+/// Fills `car` (which must have no `ngp` namespace) from the installed NGP pack nearest it in `peers`: the peer's
+/// pack text is taken, the core's values and the encodings the slot table does not own are written into it
+/// (`apply`), the result is imported through the slot table, and the source core is overlaid where the import
+/// could not claim a value (the fields only a source states). What the core does not state stays the reference
+/// pack's, marked at the file's [`Source::Guess`].
+pub fn fill_ngp(car: &mut Car, peers: &[Peer]) -> Result<FillReport, String> {
+    if car.namespaces.contains_key(crate::NAMESPACE) {
+        return Err("the car already has an ngp namespace".into());
+    }
+    let want = Want::from_core(car)?;
+    let peer = nearest_to(peers, &want, 1)?
+        .into_iter()
+        .next()
+        .ok_or_else(|| "no installed NGP car".to_owned())?;
+    let source = car.clone();
+    let files = peer.files.iter().map(|(name, block)| (name.clone(), block.text().into_bytes())).collect();
+    let mut pack = PackEdit { files, report: FillReport::default() };
+    pack.report.notes.push(format!(
+        "reference pack: {} (nearest by drive layout, gear count, mass and power)",
+        peer.name
+    ));
+    apply(&source, &mut pack)?;
+    let pack_files: Vec<crate::PackFile> =
+        pack.files.into_iter().map(|(name, bytes)| crate::PackFile { name, bytes }).collect();
+    let imported = crate::import(&source.name, &pack_files)?;
+    let mut out = imported.car;
+    overlay(&mut out, &source);
+    mark(&mut out, &source, &pack.report);
+    out.source = Some(Source::Guess);
+    out.group = source.group.clone();
+    out.year = source.year;
+    let mut report = pack.report;
+    report.reference = peer.name.clone();
+    *car = out;
+    Ok(report)
+}
+
+/// The imported car gains the source core's values the pack text could not carry back: the fields no slot owns
+/// (hardpoints, tyre sizes, discs, the brake torque total and shares, the steering ratio, static camber, the
+/// engine's mass) and any slot value the import left unclaimed. A claimed value (read back from the written text)
+/// stays the import's, so the round trip through text is the old adapter's.
+fn overlay(out: &mut Car, source: &Car) {
+    if out.mass.is_none() {
+        out.mass = source.mass;
+    }
+    if out.inertia.is_none() {
+        out.inertia = source.inertia;
+    }
+    if out.tyre_radius.is_none() {
+        out.tyre_radius = source.tyre_radius;
+    }
+    if out.aero.frontal_area.is_none() {
+        out.aero.frontal_area = source.aero.frontal_area;
+    }
+    if out.aero.drag_coefficient.is_none() {
+        out.aero.drag_coefficient = source.aero.drag_coefficient;
+    }
+    if out.aero.downforce.is_none() {
+        out.aero.downforce = source.aero.downforce;
+    }
+    if out.engine.torque.is_none() {
+        out.engine.torque = source.engine.torque.clone();
+    }
+    if out.engine.idle_rpm.is_none() {
+        out.engine.idle_rpm = source.engine.idle_rpm;
+    }
+    if out.engine.rev_limit_rpm.is_none() {
+        out.engine.rev_limit_rpm = source.engine.rev_limit_rpm;
+    }
+    if out.engine.inertia.is_none() {
+        out.engine.inertia = source.engine.inertia;
+    }
+    if out.engine.displacement.is_none() {
+        out.engine.displacement = source.engine.displacement;
+    }
+    out.engine.mass = source.engine.mass;
+    if out.driveline.layout.is_none() {
+        out.driveline.layout = source.driveline.layout;
+    }
+    if out.driveline.gear_ratios.is_empty() {
+        out.driveline.gear_ratios = source.driveline.gear_ratios.clone();
+    }
+    if out.driveline.reverse_ratio.is_none() {
+        out.driveline.reverse_ratio = source.driveline.reverse_ratio;
+    }
+    if out.driveline.final_drive.is_none() {
+        out.driveline.final_drive = source.driveline.final_drive;
+    }
+    if out.driveline.rear_torque_split.is_none() {
+        out.driveline.rear_torque_split = source.driveline.rear_torque_split;
+    }
+    if out.driveline.efficiency.is_none() {
+        out.driveline.efficiency = source.driveline.efficiency;
+    }
+    if out.driveline.gearbox_inertia.is_none() {
+        out.driveline.gearbox_inertia = source.driveline.gearbox_inertia;
+    }
+    if out.driveline.gear_engage_time.is_none() {
+        out.driveline.gear_engage_time = source.driveline.gear_engage_time;
+    }
+    if out.driveline.gear_disengage_time.is_none() {
+        out.driveline.gear_disengage_time = source.driveline.gear_disengage_time;
+    }
+    if out.driveline.shift_latency.is_none() {
+        out.driveline.shift_latency = source.driveline.shift_latency;
+    }
+    for g in 0..3 {
+        let (d_out, d_src) = (out.driveline.diffs.get_mut(g), source.driveline.diffs.get(g));
+        if d_out.preload_torque.is_empty() {
+            d_out.preload_torque = d_src.preload_torque.clone();
+        }
+        if d_out.lock_power.is_empty() {
+            d_out.lock_power = d_src.lock_power.clone();
+        }
+        if d_out.lock_coast.is_empty() {
+            d_out.lock_coast = d_src.lock_coast.clone();
+        }
+    }
+    out.brakes.total_torque = source.brakes.total_torque;
+    out.brakes.front_share = source.brakes.front_share;
+    out.brakes.handbrake_torque = source.brakes.handbrake_torque;
+    out.brakes.disc_radius = source.brakes.disc_radius;
+    out.brakes.disc_mass = source.brakes.disc_mass;
+    if out.brakes.pad_friction.is_none() {
+        out.brakes.pad_friction = source.brakes.pad_friction;
+    }
+    for w in 0..4 {
+        if out.brakes.wheels[w].effective_radius.is_empty() {
+            out.brakes.wheels[w].effective_radius = source.brakes.wheels[w].effective_radius.clone();
+        }
+        if out.brakes.wheels[w].piston_area.is_empty() {
+            out.brakes.wheels[w].piston_area = source.brakes.wheels[w].piston_area.clone();
+        }
+        if out.corners[w].unsprung_mass.is_none() {
+            out.corners[w].unsprung_mass = source.corners[w].unsprung_mass;
+        }
+        for (o, s) in [
+            (&mut out.corners[w].spring_rate, &source.corners[w].spring_rate),
+            (&mut out.corners[w].bump_damping, &source.corners[w].bump_damping),
+            (&mut out.corners[w].rebound_damping, &source.corners[w].rebound_damping),
+            (&mut out.corners[w].fast_bump_damping, &source.corners[w].fast_bump_damping),
+            (&mut out.corners[w].fast_bump_threshold, &source.corners[w].fast_bump_threshold),
+        ] {
+            if o.is_empty() {
+                *o = s.clone();
+            }
+        }
+    }
+    for a in 0..2 {
+        if out.brakes.max_pressure[a].is_empty() {
+            out.brakes.max_pressure[a] = source.brakes.max_pressure[a].clone();
+        }
+        for (o, s) in [
+            (&mut out.axles[a].anti_roll_bar, &source.axles[a].anti_roll_bar),
+            (&mut out.axles[a].bump_stop_rate, &source.axles[a].bump_stop_rate),
+            (&mut out.axles[a].fast_rebound_damping, &source.axles[a].fast_rebound_damping),
+            (&mut out.axles[a].fast_rebound_threshold, &source.axles[a].fast_rebound_threshold),
+        ] {
+            if o.is_empty() {
+                *o = s.clone();
+            }
+        }
+        out.axles[a].static_camber_deg = source.axles[a].static_camber_deg;
+    }
+    if out.steering.road_wheel_lock_rad.is_none() {
+        out.steering.road_wheel_lock_rad = source.steering.road_wheel_lock_rad;
+    }
+    if out.steering.rack_travel_per_turn.is_none() {
+        out.steering.rack_travel_per_turn = source.steering.rack_travel_per_turn;
+    }
+    out.steering.ratio = source.steering.ratio;
+    out.tyres = source.tyres.clone();
+    out.axle_geometry = source.axle_geometry.clone();
+}
+
+/// Where each core field of a filled car came from: the source's own marks first (the importer's), then the
+/// fill's — a value computed with a reference pack's in it, or fitted onto its linkage. A field with no mark
+/// has the file's source (the reference pack supplied it).
+fn mark(car: &mut Car, source: &Car, report: &FillReport) {
+    for (field, s) in &source.provenance {
+        car.provenance.insert(field.clone(), s.clone());
+    }
+    let derived = |rule: &str| Source::Derived(rule.to_owned());
+    let mut mark = |field: &str, s: Source| {
+        car.provenance.insert(field.to_owned(), s);
+    };
+    if source.mass.is_some() && car.mass.is_some() {
+        mark("mass", Source::Ac);
+    }
+    if source.inertia.is_some() && car.inertia.is_some() {
+        mark("inertia", derived("box inertia from car.ini [BASIC] INERTIA dimensions"));
+    }
+    if source.cg.is_some() && car.cg.is_some() {
+        mark("cg", derived("x from CG_LOCATION x wheelbase; height the reference pack's"));
+    }
+    if source.tyre_radius.is_some() && car.tyre_radius.is_some() {
+        mark("tyre_radius", Source::Ac);
+    }
+    if source.aero.frontal_area.is_some() && car.aero.frontal_area.is_some() {
+        mark("aero.frontal_area", derived("the model's projected outline (frontal_area)"));
+    }
+    if source.aero.drag_coefficient.is_some() && car.aero.drag_coefficient.is_some() {
+        mark(
+            "aero.drag_coefficient",
+            derived(if source.aero.frontal_area.is_some() {
+                "drag area over frontal area"
+            } else {
+                "drag area over the reference pack's frontal area"
+            }),
+        );
+    }
+    if source.aero.downforce.is_some() && car.aero.downforce.is_some() {
+        mark(
+            "aero.downforce",
+            derived("each wing's 0.5 rho (150 km/h)^2 CL chord span at its ANGLE, shared between the axles by position"),
+        );
+    }
+    if source.engine.torque.is_some() && car.engine.torque.is_some() {
+        mark("engine.torque", derived("AC torque curve on 16 knots, scaled by the reference MaxTorque ratio"));
+    }
+    for field in ["idle_rpm", "rev_limit_rpm", "inertia"] {
+        let present = match field {
+            "idle_rpm" => source.engine.idle_rpm.is_some() && car.engine.idle_rpm.is_some(),
+            "rev_limit_rpm" => source.engine.rev_limit_rpm.is_some() && car.engine.rev_limit_rpm.is_some(),
+            _ => source.engine.inertia.is_some() && car.engine.inertia.is_some(),
+        };
+        if present {
+            mark(&format!("engine.{field}"), Source::Ac);
+        }
+    }
+    if source.driveline.rear_torque_split.is_some() && car.driveline.rear_torque_split.is_some() {
+        mark(
+            "driveline.rear_torque_split",
+            derived("TorqueSplit_NGP over 100, for drivetrain type 7"),
+        );
+    }
+    if source.steering.road_wheel_lock_rad.is_some() && car.steering.road_wheel_lock_rad.is_some() {
+        mark("steering.road_wheel_lock_rad", Source::Ac);
+    }
+    if report.fitted[0] && source.steering.ratio.is_some() && car.steering.rack_travel_per_turn.is_some() {
+        mark("steering.rack_travel_per_turn", derived("the fitted front linkage's steering gain and STEER_RATIO"));
+    }
+    let wheels = ["LF", "RF", "LR", "RR"];
+    for (w, name) in wheels.iter().enumerate() {
+        let corner = &car.corners[w];
+        let src = &source.corners[w];
+        if src.unsprung_mass.is_some() && corner.unsprung_mass.is_some() {
+            mark(&format!("corners.{name}.unsprung_mass"), Source::Ac);
+        }
+        for (field, from_src, present) in [
+            ("spring_rate", !src.spring_rate.is_empty(), !corner.spring_rate.is_empty()),
+            ("bump_damping", !src.bump_damping.is_empty(), !corner.bump_damping.is_empty()),
+            ("rebound_damping", !src.rebound_damping.is_empty(), !corner.rebound_damping.is_empty()),
+            ("fast_bump_damping", !src.fast_bump_damping.is_empty(), !corner.fast_bump_damping.is_empty()),
+            ("fast_bump_threshold", !src.fast_bump_threshold.is_empty(), !corner.fast_bump_threshold.is_empty()),
+        ] {
+            if from_src && present {
+                mark(&format!("corners.{name}.{field}"), Source::Ac);
+            }
+        }
+        if source.brakes.disc_radius[w / 2].is_some() && !car.brakes.wheels[w].effective_radius.is_empty() {
+            mark(
+                &format!("brakes.wheels.{name}.effective_radius"),
+                derived("0.81 of the derived disc outer radius (0.75 of the rim radius)"),
+            );
+        }
+        if report.fitted[w / 2] {
+            let fit = derived("strut fit of the AC linkage (geometry)");
+            let s = &car.suspension[w];
+            for (field, present) in [
+                ("lower_arm_pivot", s.lower_arm_pivot.is_some()),
+                ("lower_arm_axis", s.lower_arm_axis.is_some()),
+                ("lower_arm_length", s.lower_arm_length.is_some()),
+                ("rack_end", s.rack_end.is_some()),
+                ("tie_rod_length", !s.tie_rod_length.is_empty()),
+                ("top_mount_choice", !s.top_mount_choice.is_empty()),
+                ("platform_height", !s.platform_height.is_empty()),
+                ("top_mounts", !s.top_mounts.is_empty()),
+            ] {
+                if present {
+                    let rule = if field == "top_mounts" {
+                        derived("strut fit of the AC linkage (geometry); mounts past the first are the reference's")
+                    } else {
+                        fit.clone()
+                    };
+                    mark(&format!("suspension.{name}.{field}"), rule);
+                }
+            }
+        }
+        if !car.suspension[w].axle_inclination.is_empty() {
+            if report.fitted[w / 2] {
+                mark(&format!("suspension.{name}.axle_inclination"), derived("strut fit of the AC linkage (geometry)"));
+            } else if report.camber_solved[w] {
+                mark(
+                    &format!("suspension.{name}.axle_inclination"),
+                    derived("solved for AC's static camber on the reference linkage"),
+                );
+            }
+        }
+    }
+    for (name, a) in [("front", 0usize), ("rear", 1)] {
+        let setup = &car.axles[a];
+        let src = &source.axles[a];
+        if !src.anti_roll_bar.is_empty() && !setup.anti_roll_bar.is_empty() {
+            mark(&format!("axles.{name}.anti_roll_bar"), Source::Ac);
+        }
+        if !src.bump_stop_rate.is_empty() && !setup.bump_stop_rate.is_empty() {
+            mark(&format!("axles.{name}.bump_stop_rate"), Source::Ac);
+        }
+        if !src.fast_rebound_damping.is_empty() && !setup.fast_rebound_damping.is_empty() {
+            mark(&format!("axles.{name}.fast_rebound_damping"), Source::Ac);
+        }
+        if !src.fast_rebound_threshold.is_empty() && !setup.fast_rebound_threshold.is_empty() {
+            mark(&format!("axles.{name}.fast_rebound_threshold"), Source::Ac);
+        }
+    }
+    if !car.brakes.max_pressure[0].is_empty() {
+        mark(
+            "brakes.max_pressure.front",
+            derived("AC MAX_TORQUE x FRONT_SHARE solved at the reference pad friction, piston area and effective radius"),
+        );
+    }
+    if !car.brakes.max_pressure[1].is_empty() {
+        mark(
+            "brakes.max_pressure.rear",
+            derived(
+                "AC MAX_TORQUE x (1 - FRONT_SHARE) solved at the reference pad friction, piston area and effective radius",
+            ),
+        );
+    }
+    let (front_d, rear_d, centre_d) = match source.driveline.layout {
+        Some(Layout::Fwd) => (Some(&source.driveline.diffs.front), None, None),
+        Some(Layout::Rwd) => (None, Some(&source.driveline.diffs.rear), None),
+        _ => (
+            Some(&source.driveline.diffs.front),
+            Some(&source.driveline.diffs.rear),
+            Some(&source.driveline.diffs.centre),
+        ),
+    };
+    for (name, d, locks) in [
+        ("front", &front_d, &car.driveline.diffs.front),
+        ("rear", &rear_d, &car.driveline.diffs.rear),
+        ("centre", &centre_d, &car.driveline.diffs.centre),
+    ] {
+        let Some(d) = d else { continue };
+        let centre = name == "centre";
+        if !d.lock_power.is_empty() && !locks.lock_power.is_empty() {
+            mark(
+                &format!("driveline.diffs.{name}.lock_power"),
+                if centre {
+                    derived("AC centre lock with its preload as a share of peak torque, on the reference map shape")
+                } else {
+                    Source::Ac
+                },
+            );
+        }
+        if !d.lock_coast.is_empty() && !locks.lock_coast.is_empty() {
+            mark(
+                &format!("driveline.diffs.{name}.lock_coast"),
+                if centre {
+                    derived("AC centre lock with its preload as a share of peak torque, on the reference map shape")
+                } else {
+                    Source::Ac
+                },
+            );
+        }
+    }
+}
+
+fn apply(car: &Car, pack: &mut PackEdit) -> Result<(), String> {
+    let gears = car.driveline.gear_ratios.len();
+    let limiter = car.engine.rev_limit_rpm.ok_or("no rev limit in the core")?;
+    let (rpm, shape, peak) = torque_table(car)?;
+    let steer_turns = car.steering.road_wheel_lock_rad;
     if steer_turns.is_none() {
         pack.report.notes.push("no CONTROLS/STEER_LOCK in car.ini: the baseline's steering lock stays".into());
     }
-    let mass = spec.body.mass;
-    let wheelbase = spec.body.wheelbase;
-    let front_weight = spec.body.cg_x / wheelbase;
+    let mass = car.mass.ok_or("no mass in the core")?;
     let inv_mass = 1.0 / mass;
-    let inertia = inverse_inertia(spec.body.inertia);
+    let inertia = car.inertia.map(inverse_inertia);
     // NGP's `y` runs forward negative from the rear axle.
-    let cg_y = -spec.body.cg_x;
-    let radius = spec.front.tyre.radius;
+    let cg_y = car.cg.map(|c| -c[0]);
+    let radius = car.tyres[0].radius.or(car.tyre_radius);
+    let layout = car.driveline.layout.ok_or("no drive layout in the core")?;
 
-    // The donor's own layout must be the car's: same drive, and a donor the same gear count; a baseline's gear rows are
-    // laid out for the car (`gears`).
-    let mut donor_wheelbase = 0.0;
     pack.edit("r_tarmac.lsp", |e| {
-        let layout = nibble(e.get_f64(&[], "Features_NGP")?);
-        let want = match spec.driveline.layout {
+        let peer_layout = nibble(e.get_f64(&[], "Features_NGP")?);
+        let want = match layout {
             Layout::Fwd => 4..=4,
             Layout::Rwd => 5..=5,
             Layout::Awd => 6..=7,
         };
-        if !want.contains(&layout) {
+        if !want.contains(&peer_layout) {
             return Err(format!(
-                "the baseline's drive layout (Features_NGP {layout}) is not the car's ({:?})",
-                spec.driveline.layout
+                "the baseline's drive layout (Features_NGP {peer_layout}) is not the car's ({layout:?})"
             ));
-        }
-        if !gear_count_free {
-            let donor_gears = e.get_f64(&["DriveOptions"], "Gears")? as usize;
-            if donor_gears != gears + 2 {
-                return Err(format!(
-                    "the donor has {donor_gears} gear slots (reverse, neutral and {} gears), the car {gears} gears",
-                    donor_gears - 2
-                ));
-            }
         }
         Ok(())
     })?;
+    let mut donor_wheelbase = 0.0;
     pack.edit("tarmac.lsp", |e| {
         let (front, rear) = (
             e.vec3(&["CAR_WHEEL_LF"], "vecDriveAxleJointPos_VF")?,
@@ -918,10 +948,24 @@ fn apply(spec: &CarSpec, pack: &mut PackEdit, gear_count_free: bool) -> Result<(
         donor_wheelbase = rear[1] - front[1];
         Ok(())
     })?;
+    let wheelbase = car.wheelbase.unwrap_or(donor_wheelbase);
     let dy = -(wheelbase - donor_wheelbase);
     pack.report.notes.push(format!(
         "wheelbase {wheelbase:.3} m (baseline {donor_wheelbase:.3}): the front axle moves {dy:+.3} m in y"
     ));
+    let front_weight = match car.cg {
+        Some(cg) if wheelbase > 0.0 => cg[0] / wheelbase,
+        _ => {
+            // The reference pack's own front weight, from its centre of gravity (NGP y forward negative).
+            let text = pack.lsp("common.lsp")?;
+            let peer_cg_y = text
+                .get(&["CAR_BODY"], "vecCenterOfGravity")
+                .ok()
+                .and_then(|v| v.split_whitespace().nth(1).and_then(|t| t.parse::<f64>().ok()))
+                .unwrap_or(0.0);
+            if donor_wheelbase > 0.0 { -peer_cg_y / donor_wheelbase } else { 0.5 }
+        }
+    };
     let torque_scale = {
         let r = pack.lsp("r_tarmac.lsp")?;
         let top = (0..20)
@@ -933,31 +977,44 @@ fn apply(spec: &CarSpec, pack: &mut PackEdit, gear_count_free: bool) -> Result<(
     pack.report.notes.push(format!(
         "peak torque {peak:.0} N·m at the crank, scaled by the baseline's MaxTorque/table ratio {torque_scale:.3}"
     ));
-    let drag = spec.body.drag_area;
-    // Per wheel: the spec's brake torque is the car's, the front share the front axle's part of it; the handbrake
+    // The drag area the core states: Cd x A where both are known; a Cd without an A is the drag area over a
+    // nominal 1 m² (what the AC importer stores when no outline measured an area).
+    let drag_area: Option<f64> = match (car.aero.frontal_area, car.aero.drag_coefficient) {
+        (Some(a), Some(cd)) => Some(cd * a),
+        (None, Some(cd)) => Some(cd),
+        _ => None,
+    };
+    // Per wheel: the core's brake torque is the car's, the front share the front axle's part of it; the handbrake
     // torque is the rear axle's.
-    let brakes = &spec.brakes;
-    let (front_t, rear_t) =
-        (brakes.max_torque * brakes.front_share / 2.0, brakes.max_torque * (1.0 - brakes.front_share) / 2.0);
+    let brakes = &car.brakes;
+    let (front_t, rear_t) = match brakes.total_torque {
+        Some(total) => {
+            let share = brakes.front_share.ok_or("brake torque without a front share in the core")?;
+            (Some(total * share / 2.0), Some(total * (1.0 - share) / 2.0))
+        }
+        None => {
+            pack.report.notes.push("no brake torque in the core: the reference pack's brake pressures stay".into());
+            (None, None)
+        }
+    };
     let handbrake_torque = brakes.handbrake_torque;
 
-    for (name, ax) in [("front", &spec.front), ("rear", &spec.rear)] {
-        if ax.spring_rate.is_none() || ax.bump_damping.is_none() || ax.rebound_damping.is_none() {
+    for (name, a) in [("front", 0usize), ("rear", 1)] {
+        let c = &car.corners[2 * a];
+        if c.spring_rate.on("tarmac").is_none() || c.bump_damping.on("tarmac").is_none() || c.rebound_damping.on("tarmac").is_none() {
+            let kind_name = car.axle_geometry[a].kind_name.as_deref().unwrap_or("unknown");
             pack.report.notes.push(format!(
-                "{name} {} axle gives no wheel rate or damping the conversion can use (a corner spring on a lever, or a damper table): the baseline's stay",
-                ax.kind_name
+                "{name} {kind_name} axle gives no wheel rate or damping the conversion can use (a corner spring on a lever, or a damper table): the baseline's stay"
             ));
         }
     }
-    // The suspension from AC's points. An axle the generator refuses (a live axle, a linkage with no strut equivalent)
-    // keeps the baseline's, with a note.
+    // The suspension from the core's hardpoints. An axle the generator refuses (a live axle, a linkage with no
+    // strut equivalent) keeps the baseline's, with a note.
     let hub_offset =
         pack.lsp("tarmac.lsp")?.get(&["CAR_WHEEL_LF", "Tyre"], "HubOffset_NGP")?.trim().parse().unwrap_or(-0.045);
     let params = Params { hub_offset, ..Params::default() };
     let mut axles: [Option<[WheelGeometry; 2]>; 2] = [None, None];
     for (i, name) in ["front", "rear"].into_iter().enumerate() {
-        // The two wheels of an axle are mirrors in the packs; AC's data that fits to two different wheels (a live axle
-        // tagged as wishbones) or to an axle turned far out of the corpus' range is not a linkage NGP can hold.
         let sane = |g: [WheelGeometry; 2]| {
             let [l, r] = &g;
             let (a, b) = (l.wheel_axis_inclination, r.wheel_axis_inclination);
@@ -967,7 +1024,7 @@ fn apply(spec: &CarSpec, pack: &mut PackEdit, gear_count_free: bool) -> Result<(
                 Ok(g)
             }
         };
-        match axle_geometry(spec, i == 1, &params).and_then(sane) {
+        match axle_geometry(car, i == 1, &params).and_then(sane) {
             Ok(g) => {
                 axles[i] = Some(g);
                 pack.report.fitted[i] = true;
@@ -975,13 +1032,13 @@ fn apply(spec: &CarSpec, pack: &mut PackEdit, gear_count_free: bool) -> Result<(
             Err(e) => pack.report.notes.push(format!("{name} suspension kept from the baseline: {e}")),
         }
     }
-    // An axle kept from the baseline is rested at the default strut travel: the axle inclination that gives AC's static camber there; the spring's free length is then set for AC's load and
-    // rate. `(travel, inclination, wheel rise per travel)` per wheel.
+    // An axle kept from the baseline is rested at the default strut travel: the axle inclination that gives the
+    // core's static camber there; the spring's free length is then set for the car's load and rate.
+    // `(travel, inclination, wheel rise per travel)` per wheel.
     let mut kept: [Option<(f64, f64, f64)>; 4] = [None; 4];
     if axles.iter().any(Option::is_none) {
         let (tarmac, setup, opts) =
             (pack.lsp("tarmac.lsp")?, pack.lsp("setups/d_tarmac.lsp")?, pack.lsp("r_tarmac.lsp")?);
-        // The left wheel's pose stands for the axle (the baseline's wheels are mirrors).
         for (i, (_, _, _, front)) in WHEELS.into_iter().enumerate().step_by(2) {
             let axle = usize::from(!front);
             if axles[axle].is_some() {
@@ -989,9 +1046,9 @@ fn apply(spec: &CarSpec, pack: &mut PackEdit, gear_count_free: bool) -> Result<(
             }
             let name = ["front", "rear"][axle];
             let solved = (|| -> Result<(f64, f64, f64), String> {
+                let target = car.axles[axle].static_camber_deg.ok_or("no static camber in the core")?;
                 let mut g = from_pack(&tarmac, &setup, &opts, i)?;
                 let t = params.static_travel;
-                let target = if front { spec.front.static_camber_deg } else { spec.rear.static_camber_deg };
                 let mut a = g.wheel_axis_inclination;
                 for _ in 0..6 {
                     g.wheel_axis_inclination = a;
@@ -1017,7 +1074,7 @@ fn apply(spec: &CarSpec, pack: &mut PackEdit, gear_count_free: bool) -> Result<(
         }
     }
     // Wheel angle per metre of rack (left wheel) sets the rack's travel per turn: the lock's wheel angle over the gain.
-    let rack_ratio = axles[0].as_ref().zip(spec.steering.ratio).map(|([l, _], ratio)| {
+    let rack_ratio = axles[0].as_ref().zip(car.steering.ratio).map(|([l, _], ratio)| {
         let gain = steering_gain(l);
         -gain.signum() * 360.0 / (ratio.abs() * gain.abs())
     });
@@ -1025,10 +1082,13 @@ fn apply(spec: &CarSpec, pack: &mut PackEdit, gear_count_free: bool) -> Result<(
         pack.report.notes.push(format!("SteeringRackRatio {r:+.4} from the front linkage's steering gain"));
     }
 
-    // The discs (spec or reference's): the brake pressures below are solved with their radius.
-    let discs = brakes.disc_radius.zip(brakes.disc_mass);
+    // The discs (core's or reference's): the brake pressures below are solved with their radius.
+    let discs = match (brakes.disc_radius, brakes.disc_mass) {
+        ([Some(rf), Some(rr)], [Some(mf), Some(mr)]) => Some(([rf, rr], [mf, mr])),
+        _ => None,
+    };
     if discs.is_none() {
-        pack.report.notes.push("no brake discs in the spec: the reference's discs stay".into());
+        pack.report.notes.push("no brake discs in the core: the reference's discs stay".into());
     }
     for file in std::iter::once("common.lsp".to_owned()).chain(SURFACES.map(|s| format!("{s}.lsp"))) {
         pack.edit(&file, |e| {
@@ -1046,52 +1106,61 @@ fn apply(spec: &CarSpec, pack: &mut PackEdit, gear_count_free: bool) -> Result<(
             Ok(())
         })?;
     }
-    let handbrake_pressure = if handbrake_torque > 0.0 {
-        Some(brake_pressure(pack, "tarmac", false, handbrake_torque / 2.0)?)
-    } else {
-        None
+    let handbrake_pressure = match handbrake_torque {
+        Some(t) if t > 0.0 => Some(brake_pressure(pack, "tarmac", false, t / 2.0)?),
+        _ => None,
     };
 
     pack.edit("common.lsp", |e| {
-        e.set_ref(&["CAR_BODY"], "vecCenterOfGravity", &{
-            let [x, _, z] = e.vec3(&["CAR_BODY"], "vecCenterOfGravity")?;
-            format!("{} {} {}", n(x), n(cg_y), n(z))
-        })?;
+        if let Some(cg_y) = cg_y {
+            e.set_ref(&["CAR_BODY"], "vecCenterOfGravity", &{
+                let [x, _, z] = e.vec3(&["CAR_BODY"], "vecCenterOfGravity")?;
+                format!("{} {} {}", n(x), n(cg_y), n(z))
+            })?;
+        }
         e.num(&["CAR_ROOT"], "InverseMass", inv_mass)?;
-        e.set(&["CAR_ROOT"], "vecLocalInverseInertiaDiagonal", &inertia.map(n).join(" "))?;
-        e.num(&["CAR_ROOT"], "EffWheelRadius", radius)?;
+        if let Some(inertia) = inertia {
+            e.set(&["CAR_ROOT"], "vecLocalInverseInertiaDiagonal", &inertia.map(n).join(" "))?;
+        }
+        if let Some(radius) = radius {
+            e.num(&["CAR_ROOT"], "EffWheelRadius", radius)?;
+        }
         if let Some(t) = steer_turns {
             e.num(&["CAR_ROOT"], "MaxSteeringLock", t)?;
         }
         if let Some(r) = rack_ratio {
             e.num(&["CAR_ROOT"], "SteeringRackRatio", r)?;
         }
-        // The frontal area, m² (NGP's `FrontArea`) where the spec has it, else the reference's; `Cd = CdA / A`.
-        match spec.body.frontal_area {
-            Some(area) => {
+        // The frontal area, m² (NGP's `FrontArea`) where the core has it, else the reference's; `Cd` as stored
+        // (the importer computed it from the drag area), or the drag area over the reference's area.
+        match (car.aero.frontal_area, drag_area) {
+            (Some(area), Some(_drag)) => {
                 e.num(&["CAR_ROOT"], "FrontArea", area)?;
-                if drag > 0.0 {
-                    e.num(&["CAR_ROOT"], "DragCoefficient", drag / area)?;
+                if let Some(cd) = car.aero.drag_coefficient {
+                    e.num(&["CAR_ROOT"], "DragCoefficient", cd)?;
                 }
             }
-            None if drag > 0.0 => {
+            (Some(area), None) => {
+                e.num(&["CAR_ROOT"], "FrontArea", area)?;
+            }
+            (None, Some(drag)) => {
                 let area = e.get_f64(&["CAR_ROOT"], "FrontArea")?;
                 e.num_ref(&["CAR_ROOT"], "DragCoefficient", drag / area)?;
             }
-            None => {}
+            (None, None) => {}
         }
         // Downforce: NGP's two forces are the car's at 150 km/h (`Downforce::reference_speed` scales to it by the
         // square of the speed).
-        if let Some(d) = spec.aero.downforce {
+        if let Some(d) = car.aero.downforce {
             let scale = (NGP_DOWNFORCE_SPEED / d.reference_speed).powi(2);
             write_downforce(e, d.front * scale, d.rear * scale)?;
         }
         // The engine's size: NGP's `CylinderVolume_NGP` is a quarter of the displacement on every car, whatever its
         // cylinder count, and `EngineMass_NGP` its thermal mass, 20 kg per litre of displacement in every installed pack.
-        if let Some(v) = spec.engine.displacement {
+        if let Some(v) = car.engine.displacement {
             e.set_if(&["CAR_ROOT", "Engine"], "CylinderVolume_NGP", v / 4.0)?;
         }
-        if let Some(m) = spec.engine.mass {
+        if let Some(m) = car.engine.mass {
             e.set_if(&["CAR_ROOT", "Engine"], "EngineMass_NGP", m * ENGINE_THERMAL_SHARE)?;
         }
         for k in 0..KNOTS {
@@ -1101,7 +1170,9 @@ fn apply(spec: &CarSpec, pack: &mut PackEdit, gear_count_free: bool) -> Result<(
         let donor_limit = e.get_f64(&["CAR_ROOT", "ControlUnit"], "RPMLimit")?;
         e.num(&["CAR_ROOT", "ControlUnit"], "RPMLimit", limiter)?;
         write_shift_tables(e, gears, limiter / donor_limit)?;
-        e.num(&["CAR_ROOT", "Drive"], "EngineInertia", spec.engine.inertia)?;
+        if let Some(inertia) = car.engine.inertia {
+            e.num(&["CAR_ROOT", "Drive"], "EngineInertia", inertia)?;
+        }
         if let Some(p) = handbrake_pressure {
             e.num_ref(&["CAR_ROOT", "Drive"], "MaxHandbrakePressure", p.round())?;
         }
@@ -1109,20 +1180,24 @@ fn apply(spec: &CarSpec, pack: &mut PackEdit, gear_count_free: bool) -> Result<(
     })?;
 
     for s in SURFACES {
-        let (pf, pr) = (brake_pressure(pack, s, true, front_t)?, brake_pressure(pack, s, false, rear_t)?);
+        let pf = front_t.map(|t| brake_pressure(pack, s, true, t)).transpose()?;
+        let pr = rear_t.map(|t| brake_pressure(pack, s, false, t)).transpose()?;
         pack.edit(&format!("{s}.lsp"), |e| {
-            if e.lsp.has_block(&["CAR_BODY"]) {
-                let [x, _, z] = e.vec3(&["CAR_BODY"], "vecCenterOfGravity")?;
-                e.set_ref(&["CAR_BODY"], "vecCenterOfGravity", &format!("{} {} {}", n(x), n(cg_y), n(z)))?;
+            if let Some(cg_y) = cg_y {
+                if e.lsp.has_block(&["CAR_BODY"]) {
+                    let [x, _, z] = e.vec3(&["CAR_BODY"], "vecCenterOfGravity")?;
+                    e.set_ref(&["CAR_BODY"], "vecCenterOfGravity", &format!("{} {} {}", n(x), n(cg_y), n(z)))?;
+                }
             }
             if e.lsp.get(&["CAR_ROOT"], "CarId").is_ok() {
-                e.set(&["CAR_ROOT"], "CarId", &car_id(&spec.name).to_string())?;
+                e.set(&["CAR_ROOT"], "CarId", &car_id(&car.name).to_string())?;
             }
             for (i, (wheel, _, _, front)) in WHEELS.into_iter().enumerate() {
-                let ax = if front { &spec.front } else { &spec.rear };
-                let tyre = &ax.tyre;
-                e.num(&[wheel], "InverseMass", 1.0 / ax.hub_mass)?;
-                if let Some(pair) = &axles[usize::from(!front)] {
+                let a = usize::from(!front);
+                if let Some(hub_mass) = car.corners[i].unsprung_mass {
+                    e.num(&[wheel], "InverseMass", 1.0 / hub_mass)?;
+                }
+                if let Some(pair) = &axles[a] {
                     let g = &pair[i % 2];
                     let p = [wheel];
                     e.set(&p, "vecPosOffset_NGP", "0 0 0")?;
@@ -1143,17 +1218,23 @@ fn apply(spec: &CarSpec, pack: &mut PackEdit, gear_count_free: bool) -> Result<(
                         e.shift_y(&[wheel], key, dy)?;
                     }
                 }
-                let old_r = e.get_f64(&[wheel, "Tyre"], "CarcassRadius_NGP")?;
-                let side = e.get_f64(&[wheel, "Tyre"], "SideWallHeight_NGP")?;
+                let tyre = &car.tyres[a];
+                let tyre_radius = tyre.radius.or(if front { car.tyre_radius } else { None });
                 // The bump stop's rate (N/m) is the rubber's stiffness; NGP ramps it in over the rubber's gap.
-                if let Some(rate) = ax.bump_stop_rate {
+                if let Some(rate) = car.axles[a].bump_stop_rate.on(s) {
                     e.set_if(&[wheel, "SpringDamper"], "BumpRubberStiffness", rate)?;
                 }
-                e.num(&[wheel, "Tyre"], "CarcassRadius_NGP", tyre.radius - 0.010)?;
-                // The reference's sidewall, grown by what the carcass radius grows.
-                e.num_ref(&[wheel, "Tyre"], "SideWallHeight_NGP", side + (tyre.radius - 0.010 - old_r))?;
-                e.num(&[wheel, "Tyre"], "CarcassWidth_NGP", tyre.width - 0.007)?;
-                e.num(&[wheel, "Tyre"], "TreadWidth_NGP", tyre.width - 0.025)?;
+                if let Some(radius) = tyre_radius {
+                    let old_r = e.get_f64(&[wheel, "Tyre"], "CarcassRadius_NGP")?;
+                    let side = e.get_f64(&[wheel, "Tyre"], "SideWallHeight_NGP")?;
+                    e.num(&[wheel, "Tyre"], "CarcassRadius_NGP", radius - 0.010)?;
+                    // The reference's sidewall, grown by what the carcass radius grows.
+                    e.num_ref(&[wheel, "Tyre"], "SideWallHeight_NGP", side + (radius - 0.010 - old_r))?;
+                }
+                if let Some(width) = tyre.width {
+                    e.num(&[wheel, "Tyre"], "CarcassWidth_NGP", width - 0.007)?;
+                    e.num(&[wheel, "Tyre"], "TreadWidth_NGP", width - 0.025)?;
+                }
             }
             Ok(())
         })?;
@@ -1164,8 +1245,8 @@ fn apply(spec: &CarSpec, pack: &mut PackEdit, gear_count_free: bool) -> Result<(
                 kept[i].and_then(|_| setup.get(&[WHEELS[i].1], "SteeringRodLength").ok()?.trim().parse().ok())
             })
         };
-        // The baseline's final drive and drop gear slots, the setup's ids; the gears may push them up.
-        let layout = {
+        // The reference's final drive and drop gear slots, the setup's ids; the gears may push them up.
+        let gear_layout = {
             let setup = pack.lsp(&format!("setups/d_{s}.lsp"))?;
             let id = |key: &str| setup.get(&["Drive"], key)?.trim().parse::<u32>().map_err(|e| format!("{key}: {e}"));
             gears::layout(gears, id("FinalDriveId")?, id("DropGearId")?)?
@@ -1173,29 +1254,36 @@ fn apply(spec: &CarSpec, pack: &mut PackEdit, gear_count_free: bool) -> Result<(
         if s == "tarmac" {
             pack.report.notes.push(format!(
                 "{gears} gears in rows 3 to {}; final drive in slot {}, drop gear in slot {}{}",
-                layout.rows,
-                layout.final_id,
-                layout.drop_id,
-                if layout.moved { " (moved up behind the gears)" } else { "" }
+                gear_layout.rows,
+                gear_layout.final_id,
+                gear_layout.drop_id,
+                if gear_layout.moved { " (moved up behind the gears)" } else { "" }
             ));
         }
+        let final_drive = car.driveline.final_drive.ok_or("no final drive in the core")?;
         pack.edit(&format!("r_{s}.lsp"), |e| {
-            let [x, _, z] = e.vec3(&["CarOptions"], "vecCenterOfGravity")?;
-            e.set_ref(&["CarOptions"], "vecCenterOfGravity", &format!("{} {} {}", n(x), n(cg_y), n(z)))?;
+            if let Some(cg_y) = cg_y {
+                let [x, _, z] = e.vec3(&["CarOptions"], "vecCenterOfGravity")?;
+                e.set_ref(&["CarOptions"], "vecCenterOfGravity", &format!("{} {} {}", n(x), n(cg_y), n(z)))?;
+            }
             e.num(&["CarOptions"], "InverseMass", inv_mass)?;
             if let Some(t) = steer_turns {
                 e.num(&["CarOptions"], "MaxSteeringLockRangeMax", t + 0.001)?;
                 e.num(&["CarOptions"], "MaxSteeringLockRangeMin", t - 0.001)?;
             }
-            for k in 0..20 {
-                let rpm = k as f64 * 500.0;
-                let t = if rpm <= limiter { spec.engine.torque_at(rpm) } else { 0.0 };
-                e.num(&["CarOptions"], &format!("Tq{:02}", k * 5), t.round())?;
+            if let Some(curve) = &car.engine.torque {
+                for k in 0..20 {
+                    let rpm = k as f64 * 500.0;
+                    let t = if rpm <= limiter { curve.at(rpm) } else { 0.0 };
+                    e.num(&["CarOptions"], &format!("Tq{:02}", k * 5), t.round())?;
+                }
             }
-            // The pedal pressure's slider reaches 20 % over what the AC car's brakes need.
+            // The pedal pressure's slider reaches 20 % over what the car's brakes need.
             for (key, need) in [("Front", pf), ("Rear", pr)] {
-                let max = e.get_f64(&["DriveOptions"], &format!("{key}BrakePressureMax"))?;
-                e.num_ref(&["DriveOptions"], &format!("{key}BrakePressureMax"), max.max(need * 1.2).round())?;
+                if let Some(need) = need {
+                    let max = e.get_f64(&["DriveOptions"], &format!("{key}BrakePressureMax"))?;
+                    e.num_ref(&["DriveOptions"], &format!("{key}BrakePressureMax"), max.max(need * 1.2).round())?;
+                }
             }
             for (i, option) in
                 ["WheelOptionsLF", "WheelOptionsRF", "WheelOptionsLB", "WheelOptionsRB"].into_iter().enumerate()
@@ -1226,53 +1314,59 @@ fn apply(spec: &CarSpec, pack: &mut PackEdit, gear_count_free: bool) -> Result<(
                 }
             }
             // The setup's anti-roll bars and bump stops must lie in their option ranges.
-            for (axle, ax) in [("Front", &spec.front), ("Rear", &spec.rear)] {
-                if let Some(rate) = ax.anti_roll_bar {
-                    e.widen(&["CarOptions"], &format!("{axle}RollBarStiffness"), "", rate)?;
+            for (axle_name, a) in [("Front", 0usize), ("Rear", 1)] {
+                if let Some(rate) = car.axles[a].anti_roll_bar.on(s) {
+                    e.widen(&["CarOptions"], &format!("{axle_name}RollBarStiffness"), "", rate)?;
                 }
-                if let Some(rate) = ax.bump_stop_rate {
+                if let Some(rate) = car.axles[a].bump_stop_rate.on(s) {
                     e.widen(&["DriveOptions"], "BumpStopStiffness", "_NGP", rate)?;
                 }
             }
-            // The table's peak is the spec's, NGP's `MaxTorque_NGP` carries the reference's ratio to it.
+            // The table's peak is the car's, NGP's `MaxTorque_NGP` carries the reference's ratio to it.
             e.num_ref(&["EngineOptions"], "MaxTorque_NGP", (peak * torque_scale).round())?;
-            e.num(&["EngineOptions"], "IdleRPM_NGP", spec.engine.idle_rpm)?;
-            let ratios: Vec<f64> = std::iter::once(spec.driveline.reverse_ratio)
-                .chain(spec.driveline.gear_ratios.iter().copied())
+            if let Some(idle) = car.engine.idle_rpm {
+                e.num(&["EngineOptions"], "IdleRPM_NGP", idle)?;
+            }
+            let ratios: Vec<f64> = std::iter::once(car.driveline.reverse_ratio.unwrap_or(0.0))
+                .chain(car.driveline.gear_ratios.iter().copied())
                 .collect();
-            write_gear_rows(e, &ratios, spec.driveline.final_drive, &layout)?;
-            // The fixed front share, on an AWD car that states one, as a type 7 split. An AWD2 car states
-            // none (its `[AWD]` share is a placeholder the reader drops), so it keeps the reference's type.
-            let front_share =
-                (spec.driveline.layout == Layout::Awd).then_some(spec.driveline.awd_front_share).flatten();
-            write_torque_split(e, front_share)?;
+            write_gear_rows(e, &ratios, final_drive, &gear_layout)?;
+            // The fixed front share, on an AWD car that states one, as a type 7 split. A car whose source
+            // states none keeps the reference's type.
+            let rear_split = (layout == Layout::Awd).then_some(car.driveline.rear_torque_split).flatten();
+            write_torque_split(e, rear_split)?;
             Ok(())
         })?;
 
         pack.edit(&format!("setups/d_{s}.lsp"), |e| {
-            write_gear_ids(e, &layout)?;
+            write_gear_ids(e, &gear_layout)?;
             if let Some(t) = steer_turns {
                 e.num(&["Car"], "MaxSteeringLock", t)?;
             }
             // Differentials: an axle's lock under power and coast is `<Axle>DiffThrottle_00` and `Brake_00` (the other
             // knots are 0); the centre diff is an 11-knot map in the throttle and in the brake, which keeps its shape
-            // and takes AC's lock as its top. Unverified against handling.
-            let lock = |at: DiffPosition| spec.driveline.diffs.iter().find(|d| d.position == at);
-            let (front, rear, centre) = match spec.driveline.layout {
-                Layout::Fwd => (lock(DiffPosition::Axle), None, None),
-                Layout::Rwd => (None, lock(DiffPosition::Axle), None),
-                Layout::Awd => (lock(DiffPosition::Front), lock(DiffPosition::Rear), lock(DiffPosition::Centre)),
+            // and takes the core's lock as its top.
+            let diffs = &car.driveline.diffs;
+            let (front_d, rear_d, centre_d) = match layout {
+                Layout::Fwd => (Some(&diffs.front), None, None),
+                Layout::Rwd => (None, Some(&diffs.rear), None),
+                Layout::Awd => (Some(&diffs.front), Some(&diffs.rear), Some(&diffs.centre)),
             };
-            for (axle, d) in [("Front", front), ("Rear", rear)] {
+            for (axle_name, d) in [("Front", front_d), ("Rear", rear_d)] {
                 if let Some(d) = d {
-                    e.num(&["VehicleControlUnit"], &format!("{axle}DiffThrottle_00"), d.power_lock)?;
-                    e.num(&["VehicleControlUnit"], &format!("{axle}DiffBrake_00"), d.coast_lock)?;
+                    if let Some(v) = d.lock_power.on(s) {
+                        e.num(&["VehicleControlUnit"], &format!("{axle_name}DiffThrottle_00"), v)?;
+                    }
+                    if let Some(v) = d.lock_coast.on(s) {
+                        e.num(&["VehicleControlUnit"], &format!("{axle_name}DiffBrake_00"), v)?;
+                    }
                 }
             }
-            if let Some(d) = centre {
-                let (power, coast) = centre_locks(d, peak);
-                // The centre diff keeps the reference's map shape under the spec's lock: NGP-only.
-                for (prefix, lock) in [("CenterDiffThrottle", power), ("CenterDiffBrake", coast)] {
+            if let Some(d) = centre_d {
+                for (prefix, lock) in
+                    [("CenterDiffThrottle", d.lock_power.on(s)), ("CenterDiffBrake", d.lock_coast.on(s))]
+                {
+                    let Some(lock) = lock else { continue };
                     let top = (0..=10)
                         .filter_map(|k| e.get_f64(&["VehicleControlUnit"], &format!("{prefix}_{k:02}")).ok())
                         .fold(0.0, f64::max);
@@ -1286,25 +1380,29 @@ fn apply(spec: &CarSpec, pack: &mut PackEdit, gear_count_free: bool) -> Result<(
                             )?;
                         }
                     } else {
-                        // The baseline's centre diff has no lock to scale (most peers' centre diff is a fixed 50:50
-                        // or a map the median zeroed): the lock goes in the first knot, which the types that read
-                        // one value (locked, biasing, viscous) take. Left at 0 the diff is open and the slipping
-                        // axle takes the torque.
+                        // The reference's centre diff has no lock to scale (most peers' centre diff is a fixed
+                        // 50:50 or a map the median zeroed): the lock goes in the first knot, which the types
+                        // that read one value (locked, biasing, viscous) take. Left at 0 the diff is open and
+                        // the slipping axle takes the torque.
                         e.num(&["VehicleControlUnit"], &format!("{prefix}_00"), lock)?;
                     }
                 }
             }
-            write_dynamics(e, &spec.front, &spec.rear)?;
-            // The pedal pressure that makes the spec's torque with the reference's pad friction and piston area.
-            e.num_ref(&["Drive"], "MaxBrakePressureFront", pf.round())?;
-            e.num_ref(&["Drive"], "MaxBrakePressureRear", pr.round())?;
+            write_dynamics(e, car, s)?;
+            // The pedal pressure that makes the core's torque with the reference's pad friction and piston area.
+            if let Some(pf) = pf {
+                e.num_ref(&["Drive"], "MaxBrakePressureFront", pf.round())?;
+            }
+            if let Some(pr) = pr {
+                e.num_ref(&["Drive"], "MaxBrakePressureRear", pr.round())?;
+            }
             for (i, (_, setup, damper, front)) in WHEELS.into_iter().enumerate() {
-                let ax = if front { &spec.front } else { &spec.rear };
-                let spring = match ax.spring_rate {
+                let a = usize::from(!front);
+                let spring = match car.corners[i].spring_rate.on(s) {
                     Some(rate) => rate,
                     None => e.get_f64(&[damper], "SpringStiffness")?,
                 };
-                if let Some(pair) = &axles[usize::from(!front)] {
+                if let Some(pair) = &axles[a] {
                     let g = &pair[i % 2];
                     let share = if front { front_weight } else { 1.0 - front_weight };
                     let dz = (pose(g, g.static_travel + 1e-4, 0.0).wheel_centre[2]
@@ -1333,10 +1431,10 @@ fn apply(spec: &CarSpec, pack: &mut PackEdit, gear_count_free: bool) -> Result<(
                     e.num_ref(&[setup], "WheelAxisInclination", incl)?;
                 }
                 e.num(&[damper], "SpringStiffness", spring)?;
-                if let Some(d) = ax.bump_damping {
+                if let Some(d) = car.corners[i].bump_damping.on(s) {
                     e.num(&[damper], "DampingBump", d)?;
                 }
-                if let Some(d) = ax.rebound_damping {
+                if let Some(d) = car.corners[i].rebound_damping.on(s) {
                     e.num(&[damper], "DampingRebound", d)?;
                 }
             }
@@ -1344,18 +1442,20 @@ fn apply(spec: &CarSpec, pack: &mut PackEdit, gear_count_free: bool) -> Result<(
         })?;
     }
 
-    for (name, ax) in [("front", &spec.front), ("rear", &spec.rear)] {
-        if ax.anti_roll_bar.is_none() {
+    for (name, a) in [("front", 0usize), ("rear", 1)] {
+        if car.axles[a].anti_roll_bar.is_empty() {
             pack.report.notes.push(format!(
                 "no [ARB] {} in suspensions.ini: the {name} roll bar stays the baseline's",
                 name.to_uppercase()
             ));
         }
     }
-    if spec.aero.downforce.is_none() {
+    if car.aero.downforce.is_none() {
         pack.report.notes.push("no aero.ini: the baseline's downforce stays".into());
     }
-    if spec.driveline.layout == Layout::Awd && !spec.driveline.diffs.iter().any(|d| d.position == DiffPosition::Centre)
+    if layout == Layout::Awd
+        && car.driveline.diffs.centre.lock_power.is_empty()
+        && car.driveline.diffs.centre.lock_coast.is_empty()
     {
         pack.report.notes.push(
             "no [AWD] centre diff in drivetrain.ini (only [DIFFERENTIAL] or [AWD2]): the nearest peer's centre diff stays".into(),
@@ -1365,38 +1465,34 @@ fn apply(spec: &CarSpec, pack: &mut PackEdit, gear_count_free: bool) -> Result<(
     Ok(())
 }
 
-/// `setups/d_<surface>.lsp`: the anti-roll bars (the spec's N/m is NGP's unit: the force on the bar per metre of the two
+/// `setups/d_<surface>.lsp`: the anti-roll bars (the core's N/m is NGP's unit: the force on the bar per metre of the two
 /// sides' travel difference), the bump stops' rate (N/m) and the fast damping. NGP's high-speed damping takes over from the
 /// slow above its break speed (m/s), as AC's does above `DAMP_FAST_*THRESHOLD`. Keys a pack does not have (the bump stop
 /// and high-speed rebound keys are NGP 7's) are not added.
-fn write_dynamics(e: &mut Edit, front: &Axle, rear: &Axle) -> Result<(), String> {
-    for (axle, ax) in [("Front", front), ("Rear", rear)] {
-        if let Some(rate) = ax.anti_roll_bar {
-            e.num(&["Car"], &format!("{axle}RollBarStiffness"), rate)?;
+fn write_dynamics(e: &mut Edit, car: &Car, surface: &str) -> Result<(), String> {
+    for (axle_name, a) in [("Front", 0usize), ("Rear", 1)] {
+        if let Some(rate) = car.axles[a].anti_roll_bar.on(surface) {
+            e.num(&["Car"], &format!("{axle_name}RollBarStiffness"), rate)?;
         }
-        if let Some(rate) = ax.bump_stop_rate {
-            e.set_if(&["Drive"], &format!("BumpStopStiffness{axle}_NGP"), rate)?;
+        if let Some(rate) = car.axles[a].bump_stop_rate.on(surface) {
+            e.set_if(&["Drive"], &format!("BumpStopStiffness{axle_name}_NGP"), rate)?;
         }
-        if let Some(f) = ax.fast_rebound {
-            e.set_if(&["Drive"], &format!("HighSpeedDampingRebound{axle}_NGP"), f.rate)?;
-            e.set_if(&["Drive"], &format!("HighSpeedBreakRebound{axle}_NGP"), f.threshold)?;
+        if let Some(rate) = car.axles[a].fast_rebound_damping.on(surface) {
+            e.set_if(&["Drive"], &format!("HighSpeedDampingRebound{axle_name}_NGP"), rate)?;
+        }
+        if let Some(threshold) = car.axles[a].fast_rebound_threshold.on(surface) {
+            e.set_if(&["Drive"], &format!("HighSpeedBreakRebound{axle_name}_NGP"), threshold)?;
         }
     }
-    for (_, _, damper, front_wheel) in WHEELS {
-        if let Some(f) = if front_wheel { front } else { rear }.fast_bump {
-            e.set_if(&[damper], "DampingBumpHighSpeed", f.rate)?;
-            e.set_if(&[damper], "BumpHighSpeedBreak", f.threshold)?;
+    for (i, (_, _, damper, _)) in WHEELS.into_iter().enumerate() {
+        if let Some(rate) = car.corners[i].fast_bump_damping.on(surface) {
+            e.set_if(&[damper], "DampingBumpHighSpeed", rate)?;
+        }
+        if let Some(threshold) = car.corners[i].fast_bump_threshold.on(surface) {
+            e.set_if(&[damper], "BumpHighSpeedBreak", threshold)?;
         }
     }
     Ok(())
-}
-
-/// The centre diff's lock under power and under coast as NGP's 0 to 1 value. AC's clutch pack holds `preload +
-/// lock x torque through it`, so the preload counts as a share of the engine's peak torque: Polo and DS3 WRC have
-/// lock 0 and a 500 N·m preload, which is a locked diff, not an open one.
-fn centre_locks(d: &Diff, peak_torque: f64) -> (f64, f64) {
-    let share = if peak_torque > 0.0 { d.preload / peak_torque } else { 0.0 };
-    ((d.power_lock + share).clamp(0.0, 1.0), (d.coast_lock + share).clamp(0.0, 1.0))
 }
 
 #[cfg(test)]
@@ -1501,28 +1597,28 @@ mod adapter_tests {
     }
 
     #[test]
-    fn a_front_share_becomes_a_type_7_torque_split() {
+    fn a_rear_split_becomes_a_type_7_torque_split() {
         // A type 6 pack (0x4436: centre locked, front and rear torque-biasing) with no TorqueSplit key.
         let mut e = Edit::new(
             Lsp::new("((\"x\"\n DriveOptions\n (\"(null)\"\n  Features_NGP 17462\n  Gears 7\n ))\n".into()),
             "r",
         );
-        // No stated share: the reference's type and (absent) split stay.
+        // No stated split: the reference's type and (absent) split stay.
         write_torque_split(&mut e, None).unwrap();
         assert_eq!(e.get_f64(&["DriveOptions"], "Features_NGP").unwrap(), 17462.0);
         assert!(e.lsp.get(&["DriveOptions"], "TorqueSplit_NGP").is_err());
-        // 35 % to the front is a rear split of 65: type 7, the diff nibbles kept, the key added after Features.
-        write_torque_split(&mut e, Some(0.35)).unwrap();
+        // A rear share of 65 (35 to the front) is type 7 with a 65 split: the diff nibbles kept, the key added.
+        write_torque_split(&mut e, Some(0.65)).unwrap();
         let features = e.get_f64(&["DriveOptions"], "Features_NGP").unwrap() as u32;
         assert_eq!((features & 0xF, features & !0xF), (7, 17462 & !0xF));
         assert_eq!(e.get_f64(&["DriveOptions"], "TorqueSplit_NGP").unwrap(), 65.0);
         assert!(e.lsp.text.find("TorqueSplit_NGP").unwrap() < e.lsp.text.find("Gears").unwrap());
-        // A stated 50 % is still type 7 with a 50 split (the type6 50:50 factor, written down).
+        // A 50 split is still type 7 with a 50 split (the type6 50:50 factor, written down).
         write_torque_split(&mut e, Some(0.5)).unwrap();
         assert_eq!(e.get_f64(&["DriveOptions"], "TorqueSplit_NGP").unwrap(), 50.0);
         // Out-of-range shares clamp to the axles.
         write_torque_split(&mut e, Some(1.4)).unwrap();
-        assert_eq!(e.get_f64(&["DriveOptions"], "TorqueSplit_NGP").unwrap(), 0.0);
+        assert_eq!(e.get_f64(&["DriveOptions"], "TorqueSplit_NGP").unwrap(), 100.0);
     }
 
     #[test]
@@ -1544,47 +1640,6 @@ mod adapter_tests {
         assert!(e.lsp.text.find("FrontDownforce_NGP").unwrap() < e.lsp.text.find("InverseMass").unwrap());
     }
 
-    fn diff(power_lock: f64, coast_lock: f64, preload: f64) -> Diff {
-        Diff { position: DiffPosition::Centre, power_lock, coast_lock, preload }
-    }
-
-    #[test]
-    fn a_preloaded_centre_diff_is_not_open() {
-        let (power, coast) = centre_locks(&diff(0.0, 0.0, 500.0), 400.0);
-        assert_eq!((power, coast), (1.0, 1.0));
-        let (power, coast) = centre_locks(&diff(0.9, 0.45, 10.0), 588.0);
-        assert!((power - 0.917).abs() < 1e-3 && (coast - 0.467).abs() < 1e-3);
-        assert_eq!(centre_locks(&diff(0.3, 0.2, 0.0), 0.0), (0.3, 0.2));
-    }
-
-    #[test]
-    fn teeth_hit_the_ratio() {
-        for r in [3.1, 2.4, 2.0, 1.7, 1.4, 3.7, 1.1, 2.7143] {
-            let (p, g) = teeth(r);
-            assert!((g as f64 / p as f64 - r).abs() / r < 0.01, "{r}: {g}/{p}");
-        }
-        assert_eq!(teeth(-3.0).1, -teeth(3.0).1);
-    }
-
-    #[test]
-    fn writes_with_a_reference_value_are_kept_apart() {
-        let mut e = Edit::new(Lsp::new("((\"S\"\n Drive\n (\":-D\"\n  A 1\n  B 2\n  C 3\n )\n))\n".into()), "f");
-        e.num(&["Drive"], "A", 5.0).unwrap();
-        e.num_ref(&["Drive"], "B", 6.0).unwrap();
-        assert_eq!((e.writes.len(), e.ref_writes.len()), (1, 1));
-        let files = BTreeMap::from([("f".to_owned(), e.lsp.text.clone().into_bytes())]);
-        let p = provenance::classify(&files, None, &e.writes, &e.ref_writes).unwrap();
-        let of = |k: &str| {
-            p.iter()
-                .find(|e| e.path.ends_with(k))
-                .map(|e| (e.source, e.computed))
-                .unwrap_or_else(|| panic!("{k}: {p:?}"))
-        };
-        assert_eq!(of("A"), (provenance::Source::Spec, false));
-        assert_eq!(of("B"), (provenance::Source::NgpConstant, true));
-        assert_eq!(of("C"), (provenance::Source::NgpConstant, false));
-    }
-
     #[test]
     fn a_disc_maps_to_ngps_brake_keys() {
         // An outer radius of 0.16 m: the pad acts at 0.81 of it; the plate area is 0.857 of the ring's two faces.
@@ -1603,35 +1658,27 @@ mod adapter_tests {
 
     #[test]
     fn dynamics_map_roll_bars_bump_stops_and_fast_damping() {
-        let stage = |rate, threshold| Some(FastDamping { rate, threshold });
-        let ax = |anti_roll_bar, fast_bump, fast_rebound| Axle {
-            kind: SuspensionKind::Strut,
-            kind_name: "STRUT".into(),
-            hardpoints: None,
-            track: 1.5,
-            spring_rate: None,
-            bump_damping: None,
-            rebound_damping: None,
-            fast_bump,
-            fast_rebound,
-            anti_roll_bar,
-            bump_stop_rate: Some(250000.0),
-            static_camber_deg: 0.0,
-            hub_mass: 30.0,
-            tyre: Tyre { width: 0.2, radius: 0.3, rim_radius: 0.2 },
-        };
-        let front = ax(Some(12000.0), stage(2200.0, 0.05), stage(4000.0, 0.06));
-        let rear = ax(None, None, None);
+        let layer = |v: f64| Layered { base: Some(v), ..Layered::default() };
+        let mut car = Car::new("t");
+        car.axles[0].anti_roll_bar = layer(12000.0);
+        car.axles[0].bump_stop_rate = layer(250000.0);
+        car.axles[0].fast_rebound_damping = layer(4000.0);
+        car.axles[0].fast_rebound_threshold = layer(0.06);
+        car.axles[1].bump_stop_rate = layer(250000.0);
+        for w in 0..2 {
+            car.corners[w].fast_bump_damping = layer(2200.0);
+            car.corners[w].fast_bump_threshold = layer(0.05);
+        }
         let mut text = String::from("((\"S\"\n Car\n (\"Car\"\n  FrontRollBarStiffness 15000\n  RearRollBarStiffness 15500\n )\n Drive\n (\":-D\"\n  BumpStopStiffnessFront_NGP 168000\n  BumpStopStiffnessRear_NGP 172500\n  HighSpeedBreakReboundFront_NGP 0.3\n  HighSpeedDampingReboundFront_NGP 4960\n )\n");
         for d in ["SpringDamperLF", "SpringDamperRF", "SpringDamperLB", "SpringDamperRB"] {
             text += &format!(" {d}\n (\":-D\"\n  BumpHighSpeedBreak 0.3\n  DampingBumpHighSpeed 4130\n )\n");
         }
         text += "))\n";
         let mut e = Edit::new(Lsp::new(text), "d");
-        write_dynamics(&mut e, &front, &rear).unwrap();
+        write_dynamics(&mut e, &car, "tarmac").unwrap();
         let get = |e: &Edit, p: &[&str], k: &str| e.get_f64(p, k).unwrap();
         assert_eq!(get(&e, &["Car"], "FrontRollBarStiffness"), 12000.0);
-        assert_eq!(get(&e, &["Car"], "RearRollBarStiffness"), 15500.0, "no [ARB] REAR: the baseline's stays");
+        assert_eq!(get(&e, &["Car"], "RearRollBarStiffness"), 15500.0, "no roll bar in the core: the reference's stays");
         assert_eq!(get(&e, &["Drive"], "BumpStopStiffnessFront_NGP"), 250000.0);
         assert_eq!(get(&e, &["Drive"], "HighSpeedDampingReboundFront_NGP"), 4000.0);
         assert_eq!(get(&e, &["Drive"], "HighSpeedBreakReboundFront_NGP"), 0.06);
@@ -1640,5 +1687,15 @@ mod adapter_tests {
         assert_eq!(get(&e, &["SpringDamperLB"], "DampingBumpHighSpeed"), 4130.0);
         // A key the pack lacks is not added.
         assert!(e.lsp.get(&["Drive"], "HighSpeedDampingReboundRear_NGP").is_err());
+    }
+
+    #[test]
+    fn a_car_with_a_namespace_is_refused() {
+        let mut car = Car::new("t");
+        car.namespaces.insert(
+            crate::NAMESPACE.into(),
+            rbr_car_spec::car::Namespace::default(),
+        );
+        assert!(fill_ngp(&mut car, &[]).unwrap_err().contains("already has an ngp namespace"));
     }
 }

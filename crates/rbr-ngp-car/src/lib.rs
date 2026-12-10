@@ -18,7 +18,6 @@ pub mod gears;
 pub mod geometry;
 pub mod linkage;
 pub mod lsp_patch;
-pub mod provenance;
 pub mod scan;
 pub mod slots;
 pub mod tree;

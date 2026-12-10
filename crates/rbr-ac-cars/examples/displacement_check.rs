@@ -26,7 +26,7 @@ fn main() -> Result<(), String> {
             continue;
         };
         stated += 1;
-        let mut spec = rbr_ac_cars::spec::to_spec(&car);
+        let mut spec = rbr_ac_cars::spec::to_core(&car);
         rbr_ac_cars::spec::derive_groups(&mut spec, car.turbo.is_some());
         ratios.push((spec.engine.displacement.unwrap_or(0.0) / v, name));
         if car.turbo.is_some() {

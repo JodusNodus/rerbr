@@ -166,7 +166,7 @@ fn row(name: &str, g: &WheelGeometry, t0: f64, ground: f64) {
 
 /// The converted keys against AC's linkage solved as rigid bodies, at wheel-centre heights `bump` mm from rest.
 fn truth(car: &AcCar, rear: bool, g: &WheelGeometry) {
-    let rest = rbr_ngp_car::geometry::ac_rest(&rbr_ac_cars::spec::to_spec(car), rear, g.side, &Default::default());
+    let rest = rbr_ngp_car::geometry::ac_rest(&rbr_ac_cars::spec::to_core(car), rear, g.side, &Default::default());
     let cam = |w: V3| -w[2].asin().to_degrees();
     let toe = |w: V3| w[1].asin().to_degrees();
     println!("       vs AC's linkage solved as rigid bodies (keys - AC):");
@@ -215,7 +215,7 @@ fn main() -> Result<(), String> {
     let car = AcCar::read(&name, &CarData::open(car_dir, Prefer::Archive)?)?;
     let (ngp, statics, radius) = pack(pack_dir)?;
     let ac = [("front", false), ("rear", true)].map(|(n, rear)| {
-        (n, rbr_ngp_car::geometry::axle_geometry(&rbr_ac_cars::spec::to_spec(&car), rear, &Default::default()))
+        (n, rbr_ngp_car::geometry::axle_geometry(&rbr_ac_cars::spec::to_core(&car), rear, &Default::default()))
     });
     println!(
         "AC {name}: wheelbase {} track {} / {}, static camber {} / {}",

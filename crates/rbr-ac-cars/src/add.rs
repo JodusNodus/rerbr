@@ -1,6 +1,6 @@
 //! An Assetto Corsa car added to the launcher as a car of its own, in the player's added cars folder
 //! (`<player folder>/cars`, as `rbr-launcher`'s `car_packs` and DiRT's `add-car` lay it out). [`add`] writes:
-//! - `rsfdata/cars/<name> (Assetto Corsa)/`: the physics pack ([`convert::convert_synth`], from the NGP packs installed);
+//! - `rsfdata/cars/<name> (Assetto Corsa)/`: the physics pack (the core filled from the installed NGP pack nearest it);
 //! - `Cars/AC_<car folder>/`: the model ([`model::convert`]) on a template ([`pick_template`]);
 //! - the car's `cars.ini` section: the template car's (group, drive, year, revision, bank) with the AC car's name, a new
 //!   id (kept on a re-add), the model and `model_name`. Adding again replaces the car; the launcher's removal drops the
@@ -9,7 +9,7 @@
 //!   player reads, which the section's `bank` names in place of the template's (the launcher's removal drops both).
 use crate::car::{AcCar, Drive};
 use crate::source::{CarData, Prefer};
-use crate::{convert, model};
+use crate::model;
 use rbr_formats::ini::{self, Section};
 use rbr_formats::sgc;
 use std::fs;
@@ -194,8 +194,13 @@ pub fn add_stoppable(
     let packs = cars.join("rsfdata").join("cars");
     let (physics, staged) = (packs.join(&pack), packs.join(format!(".{pack}.new")));
     remove(&staged)?;
-    let report = convert::convert_synth(&car, &peers, &staged).inspect_err(|_| drop(remove(&staged)))?;
-    let mut notes = report.notes;
+    let made = crate::spec::from_car_dir(car_dir, Prefer::Archive).inspect_err(|_| drop(remove(&staged)))?;
+    let mut core = made.car;
+    let report = rbr_ngp_car::fill::fill_ngp(&mut core, &peers).inspect_err(|_| drop(remove(&staged)))?;
+    let files = rbr_ngp_car::export(&core).inspect_err(|_| drop(remove(&staged)))?;
+    rbr_ngp_car::write_dir(&files, &staged).inspect_err(|_| drop(remove(&staged)))?;
+    let mut notes = made.notes;
+    notes.extend(report.notes);
 
     let ours = cars.join("Cars").join(&model_name);
     let options = model::Options {

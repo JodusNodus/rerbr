@@ -1,83 +1,68 @@
-//! An AC car as a [`CarSpec`]: ReRBR's own description of what the car physically is (SI units, ReRBR's frame, no
-//! physics engine's names). [`to_spec`] is AC's values only; [`derive_groups`] adds what the rules of
-//! `rbr_car_spec::derive` give where AC is silent (brake discs, engine displacement and mass); [`from_car_dir`] reads a
-//! car folder and also measures the frontal area from the model and the displacement from `ui_car.json`.
-//!
-//! [`car_from_spec`] is the version 2 car the converter writes (`--car-spec`): the adapted pack of
-//! `rbr_ngp_car::fill::adapt_files` imported through `rbr_ngp_car` (the one pack<->core mapping, `slots`), with
-//! the core fields the adapter took from AC marked [`Source::Ac`]/[`Source::Derived`] and everything else — the
-//! reference pack's thermal, tyre, setup-range and map values, kept verbatim in the `ngp` namespace — left at the
-//! file's source, [`Source::Guess`]: v2 has no per-file provenance in a namespace, so the guess is the file's.
-//! The version 1 spec stays the adapter's input (its hardpoints, tyre sizes and disc sizes have no v2 core field;
-//! they reach the car as the fit and the derived values below, as `from_v1` drops them too).
+//! An AC car as a [`Car`]: ReRBR's own description of what the car physically is (SI units, ReRBR's frame, no
+//! physics engine's names), with where each value came from. [`to_core`] is AC's values only; [`derive_groups`]
+//! adds what the rules of `rbr_car_spec::derive` give where AC is silent (brake discs, engine displacement and
+//! mass); [`from_car_dir`] reads a car folder and also measures the frontal area from the model and the
+//! displacement from `ui_car.json`. What only NGP's physics reads is not here: `rbr_ngp_car::fill_ngp` fills it
+//! from the installed packs.
 //!
 //! Frames. AC's car frame is `x` left, `y` up, `z` forward, and an axle's points are relative to the wheel's centre at
-//! rest with `x` toward the car's centre (the left wheel's, mirrored for the right). The spec's frame is `x` forward,
+//! rest with `x` toward the car's centre (the left wheel's, mirrored for the right). The core's frame is `x` forward,
 //! `y` left, `z` up, origin on the ground under the rear axle's centre line: a left-wheel point `p` of an axle at
-//! `axle_x` (0 rear, wheelbase front) with tyre radius `r` and track `t` is `[axle_x + p.z, t/2 - p.x, r + p.y]`.
+//! `axle_x` (0 rear, wheelbase front) with tyre radius `r` and track `t` is `[axle_x + p.z, t/2 - p.x, r + p.y]`
+//! (`point` below). The centre of gravity's height AC does not give: `cg` carries the forward component AC states
+//! (`[x, 0, 0]`), and a fill keeps the reference pack's height.
 use crate::car::{AcCar, Axle as AcAxle, Drive, SuspensionKind as AcKind};
-use rbr_ngp_car::fill::Peer;
-use rbr_ngp_car::fill::Report;
 use crate::source::{CarData, Prefer};
-use rbr_car_spec as spec;
-use rbr_car_spec::car::{Car, Source};
+use rbr_car_spec::car::{Axis, Car, Curve, Layered, Source, TyreAxle};
 use rbr_car_spec::derive;
-use rbr_car_spec::{CarSpec, Point};
+use rbr_car_spec::parts::{AxleGeometry, SuspensionKind};
+use rbr_car_spec::{Downforce, Layout, Point};
 use std::path::Path;
 
 /// NGP's reference speed for the downforce figures, 150 km/h (`car::aero_downforce`).
 const DOWNFORCE_SPEED: f64 = 41.666668;
+/// Where the pad's force acts on a disc: `(1 + ring) / 2` of the outer radius (`derive::DISC_RING`).
+const EFFECTIVE_RADIUS: f64 = (1.0 + derive::DISC_RING) / 2.0;
 
-fn kind(a: &AcAxle) -> spec::SuspensionKind {
+fn kind(a: &AcAxle) -> SuspensionKind {
     match (a.kind, a.type_name.as_str()) {
-        (AcKind::Strut, _) => spec::SuspensionKind::Strut,
-        (AcKind::DoubleWishbone, _) => spec::SuspensionKind::DoubleWishbone,
-        (AcKind::Other, "AXLE") => spec::SuspensionKind::LiveAxle,
-        (AcKind::Other, _) => spec::SuspensionKind::Other,
+        (AcKind::Strut, _) => SuspensionKind::Strut,
+        (AcKind::DoubleWishbone, _) => SuspensionKind::DoubleWishbone,
+        (AcKind::Other, "AXLE") => SuspensionKind::LiveAxle,
+        (AcKind::Other, _) => SuspensionKind::Other,
     }
 }
 
-/// An AC point of a left wheel (relative to its centre) in the spec's frame.
+/// An AC point of a left wheel (relative to its centre) in the core's frame.
 fn point(p: [f64; 3], axle_x: f64, track: f64, radius: f64) -> Point {
     [axle_x + p[2], track / 2.0 - p[0], radius + p[1]]
 }
 
-fn hardpoints(a: &AcAxle, axle_x: f64, radius: f64) -> Option<spec::Hardpoints> {
+fn hardpoints(a: &AcAxle, axle_x: f64, radius: f64) -> Option<rbr_car_spec::Hardpoints> {
     if a.kind == AcKind::Other {
         return None;
     }
     let m = |p: [f64; 3]| point(p, axle_x, a.track, radius);
-    Some(spec::Hardpoints {
+    Some(rbr_car_spec::Hardpoints {
         lower_pivots: [m(a.arm_bottom_front), m(a.arm_bottom_rear)],
         lower_ball_joint: m(a.arm_bottom_tyre),
         upper: match (a.arm_top_front, a.arm_top_rear, a.arm_top_tyre) {
             (Some(f), Some(r), Some(t)) if a.kind == AcKind::DoubleWishbone => {
-                Some(spec::UpperArm { pivots: [m(f), m(r)], ball_joint: m(t) })
+                Some(rbr_car_spec::UpperArm { pivots: [m(f), m(r)], ball_joint: m(t) })
             }
             _ => None,
         },
-        strut: a.strut_car.zip(a.strut_tyre).map(|(top, bottom)| spec::Strut { top: m(top), bottom: m(bottom) }),
-        track_rod: spec::TrackRod { inner: m(a.steer_car), outer: m(a.steer_tyre) },
+        strut: a.strut_car.zip(a.strut_tyre).map(|(top, bottom)| rbr_car_spec::Strut { top: m(top), bottom: m(bottom) }),
+        track_rod: rbr_car_spec::TrackRod { inner: m(a.steer_car), outer: m(a.steer_tyre) },
     })
 }
 
-fn axle(a: &AcAxle, axle_x: f64, tyre: &crate::car::Tyre) -> spec::Axle {
-    let fast = |f: Option<(f64, f64)>| f.map(|(rate, threshold)| spec::FastDamping { rate, threshold });
-    spec::Axle {
-        kind: kind(a),
-        kind_name: a.type_name.clone(),
+fn axle_geometry(a: &AcAxle, axle_x: f64, tyre: &crate::car::Tyre) -> AxleGeometry {
+    AxleGeometry {
+        kind: Some(kind(a)),
+        kind_name: Some(a.type_name.clone()),
+        track: Some(a.track),
         hardpoints: hardpoints(a, axle_x, tyre.radius),
-        track: a.track,
-        spring_rate: a.spring_rate,
-        bump_damping: a.damp_bump,
-        rebound_damping: a.damp_rebound,
-        fast_bump: fast(a.fast_bump),
-        fast_rebound: fast(a.fast_rebound),
-        anti_roll_bar: a.arb,
-        bump_stop_rate: (a.bump_stop_rate > 0.0).then_some(a.bump_stop_rate),
-        static_camber_deg: a.static_camber_deg,
-        hub_mass: a.hub_mass,
-        tyre: spec::Tyre { width: tyre.width, radius: tyre.radius, rim_radius: tyre.rim_radius },
     }
 }
 
@@ -104,98 +89,259 @@ fn box_inertia(m: f64, [w, h, l]: [f64; 3]) -> [f64; 3] {
     [i(w, h), i(h, l), i(w, l)]
 }
 
-/// The spec of `car`, AC's values only: the groups AC does not give (frontal area, brake discs, engine displacement
-/// and mass) are `None` ([`derive_groups`], [`from_car_dir`]).
-pub fn to_spec(car: &AcCar) -> CarSpec {
-    let diff = |(label, d): &(String, crate::car::Diff)| spec::Diff {
-        position: match label.as_str() {
-            "front" => spec::DiffPosition::Front,
-            "centre" => spec::DiffPosition::Centre,
-            "rear" => spec::DiffPosition::Rear,
-            _ => spec::DiffPosition::Axle,
-        },
-        power_lock: d.power,
-        coast_lock: d.coast,
-        preload: d.preload,
+fn layer(v: Option<f64>) -> Layered {
+    Layered { base: v, ..Layered::default() }
+}
+
+/// The centre diff's lock under power and under coast as a 0 to 1 value. AC's clutch pack holds `preload +
+/// lock x torque through it`, so the preload counts as a share of the engine's peak torque: Polo and DS3 WRC have
+/// lock 0 and a 500 N·m preload, which is a locked diff, not an open one.
+fn centre_lock(power_lock: f64, coast_lock: f64, preload: f64, peak_torque: f64) -> (f64, f64) {
+    let share = if peak_torque > 0.0 { preload / peak_torque } else { 0.0 };
+    ((power_lock + share).clamp(0.0, 1.0), (coast_lock + share).clamp(0.0, 1.0))
+}
+
+/// The core of `car`, AC's values only: the groups AC does not give (frontal area, brake discs, engine
+/// displacement and mass) are unset ([`derive_groups`], [`from_car_dir`]). The centre of gravity carries only its
+/// forward component (see the module doc).
+pub fn to_core(car: &AcCar) -> Car {
+    let layout = match car.drive {
+        Drive::Fwd => Layout::Fwd,
+        Drive::Rwd => Layout::Rwd,
+        Drive::Awd => Layout::Awd,
     };
-    CarSpec {
-        version: spec::VERSION,
-        name: car.name.clone(),
-        body: spec::Body {
-            mass: car.mass,
-            inertia: box_inertia(car.mass, car.inertia),
-            cg_x: car.wheelbase * car.front_weight,
-            wheelbase: car.wheelbase,
-            drag_area: car.drag_area,
-            frontal_area: None,
-        },
-        front: axle(&car.front, car.wheelbase, &car.tyre_front),
-        rear: axle(&car.rear, 0.0, &car.tyre_rear),
-        tyre_model: spec::TyreModel::Ngp,
-        engine: spec::Engine {
-            torque_curve: torque_curve(car),
-            idle_rpm: car.idle,
-            rev_limit_rpm: car.limiter,
-            inertia: car.engine_inertia,
-            displacement: None,
-            mass: None,
-        },
-        driveline: spec::Driveline {
-            layout: match car.drive {
-                Drive::Fwd => spec::Layout::Fwd,
-                Drive::Rwd => spec::Layout::Rwd,
-                Drive::Awd => spec::Layout::Awd,
+    let points = torque_curve(car);
+    let peak = points.iter().map(|k| k[1]).fold(0.0, f64::max);
+    let mut out = Car::new(&car.name);
+    out.source = Some(Source::Ac);
+    out.mass = Some(car.mass);
+    out.inertia = Some(box_inertia(car.mass, car.inertia));
+    out.cg = Some([car.wheelbase * car.front_weight, 0.0, 0.0]);
+    out.wheelbase = Some(car.wheelbase);
+    out.tyre_radius = Some(car.tyre_front.radius);
+    let tyre = |t: &crate::car::Tyre| TyreAxle {
+        width: Some(t.width),
+        radius: Some(t.radius),
+        rim_radius: Some(t.rim_radius),
+    };
+    out.tyres = [tyre(&car.tyre_front), tyre(&car.tyre_rear)];
+    out.aero.downforce = car.downforce.map(|[front, rear]| Downforce { reference_speed: DOWNFORCE_SPEED, front, rear });
+    out.engine.torque = Some(Curve {
+        x: Axis::new("engine speed", "rpm"),
+        y: Axis::new("torque", "N·m"),
+        points,
+    });
+    out.engine.idle_rpm = Some(car.idle);
+    out.engine.rev_limit_rpm = Some(car.limiter);
+    out.engine.inertia = Some(car.engine_inertia);
+    out.driveline.layout = Some(layout);
+    out.driveline.gear_ratios = car.gears.clone();
+    out.driveline.reverse_ratio = Some(car.reverse);
+    out.driveline.final_drive = Some(car.final_drive);
+    // A fraction, clamped: a mod's junk share (0 or 1 on an AWD2 placeholder never reaches here; over 100 % or
+    // negative is clamped, as AC's split factor would saturate the axle). The core's is the rear axle's share.
+    out.driveline.rear_torque_split =
+        (layout == Layout::Awd).then_some(car.awd_front_share.map(|p| 1.0 - (p / 100.0).clamp(0.0, 1.0))).flatten();
+    for (label, d) in &car.diffs {
+        let (slot, folded) = match label.as_str() {
+            "front" => (out.driveline.diffs.get_mut(1), None),
+            "rear" => (out.driveline.diffs.get_mut(2), None),
+            "centre" => (out.driveline.diffs.get_mut(0), Some(centre_lock(d.power, d.coast, d.preload, peak))),
+            _ => match layout {
+                Layout::Fwd => (out.driveline.diffs.get_mut(1), None),
+                _ => (out.driveline.diffs.get_mut(2), None),
             },
-            gear_ratios: car.gears.clone(),
-            reverse_ratio: car.reverse,
-            final_drive: car.final_drive,
-            diffs: car.diffs.iter().map(diff).collect(),
-            // A fraction, clamped: a mod's junk share (0 or 1 on an AWD2 placeholder never reaches here; over
-            // 100 % or negative is clamped, as AC's split factor would saturate the axle).
-            awd_front_share: car.awd_front_share.map(|p| (p / 100.0).clamp(0.0, 1.0)),
-        },
-        brakes: spec::Brakes {
-            max_torque: car.brake_torque,
-            front_share: car.brake_front_share,
-            handbrake_torque: car.handbrake_torque,
-            disc_radius: None,
-            disc_mass: None,
-        },
-        aero: spec::Aero {
-            downforce: car.downforce.map(|[front, rear]| spec::Downforce {
-                reference_speed: DOWNFORCE_SPEED,
-                front,
-                rear,
-            }),
-        },
-        steering: spec::Steering { lock_deg: car.steer_lock_deg, ratio: car.steer_ratio.map(f64::abs) },
+        };
+        let (power, coast) = folded.unwrap_or((d.power, d.coast));
+        slot.lock_power = layer(Some(power));
+        slot.lock_coast = layer(Some(coast));
+        // The preload torque itself is not the core's lock: a fill keeps the reference pack's preload floors.
+    }
+    for (a, axle) in [&car.front, &car.rear].into_iter().enumerate() {
+        for w in 2 * a..2 * a + 2 {
+            out.corners[w].unsprung_mass = Some(axle.hub_mass);
+            out.corners[w].spring_rate = layer(axle.spring_rate);
+            out.corners[w].bump_damping = layer(axle.damp_bump);
+            out.corners[w].rebound_damping = layer(axle.damp_rebound);
+            out.corners[w].fast_bump_damping = layer(axle.fast_bump.map(|f| f.0));
+            out.corners[w].fast_bump_threshold = layer(axle.fast_bump.map(|f| f.1));
+        }
+        out.axles[a].anti_roll_bar = layer(axle.arb);
+        out.axles[a].bump_stop_rate = layer((axle.bump_stop_rate > 0.0).then_some(axle.bump_stop_rate));
+        out.axles[a].fast_rebound_damping = layer(axle.fast_rebound.map(|f| f.0));
+        out.axles[a].fast_rebound_threshold = layer(axle.fast_rebound.map(|f| f.1));
+        out.axles[a].static_camber_deg = Some(axle.static_camber_deg);
+    }
+    out.brakes.total_torque = Some(car.brake_torque);
+    out.brakes.front_share = Some(car.brake_front_share);
+    out.brakes.handbrake_torque = Some(car.handbrake_torque);
+    out.steering.road_wheel_lock_rad = car.steer_lock_deg.map(|d| d / 360.0);
+    out.steering.ratio = car.steer_ratio.map(f64::abs);
+    out.axle_geometry = [
+        axle_geometry(&car.front, car.wheelbase, &car.tyre_front),
+        axle_geometry(&car.rear, 0.0, &car.tyre_rear),
+    ];
+    mark_ac(&mut out, car);
+    out
+}
+
+/// Provenance for what AC states ([`Source::Ac`]) and what is computed from AC's values alone
+/// ([`Source::Derived`]). A fill adds its own marks for values computed with a reference pack's.
+fn mark_ac(car: &mut Car, src: &AcCar) {
+    let derived = |rule: &str| Source::Derived(rule.to_owned());
+    let mut mark = |field: &str, s: Source| {
+        car.provenance.insert(field.to_owned(), s);
+    };
+    mark("mass", Source::Ac);
+    mark("inertia", derived("box inertia from car.ini [BASIC] INERTIA dimensions"));
+    mark("cg", derived("x from CG_LOCATION x wheelbase; height the reference pack's"));
+    mark("tyre_radius", Source::Ac);
+    for (a, name) in ["front", "rear"].into_iter().enumerate() {
+        for f in ["width", "radius", "rim_radius"] {
+            mark(&format!("tyres.{name}.{f}"), Source::Ac);
+        }
+        mark(&format!("axles.{name}.static_camber_deg"), Source::Ac);
+        mark(&format!("axle_geometry.{name}.track"), Source::Ac);
+        if car.axle_geometry[a].hardpoints.is_some() {
+            mark(&format!("axle_geometry.{name}.hardpoints"), Source::Ac);
+        }
+        let tyre = if a == 0 { &src.front } else { &src.rear };
+        for w in 2 * a..2 * a + 2 {
+            let wn = ["LF", "RF", "LR", "RR"][w];
+            mark(&format!("corners.{wn}.unsprung_mass"), Source::Ac);
+            for (f, v) in [
+                ("spring_rate", tyre.spring_rate),
+                ("bump_damping", tyre.damp_bump),
+                ("rebound_damping", tyre.damp_rebound),
+                ("fast_bump_damping", tyre.fast_bump.map(|x| x.0)),
+                ("fast_bump_threshold", tyre.fast_bump.map(|x| x.1)),
+            ] {
+                if v.is_some() {
+                    mark(&format!("corners.{wn}.{f}"), Source::Ac);
+                }
+            }
+        }
+        if tyre.arb.is_some() {
+            mark(&format!("axles.{name}.anti_roll_bar"), Source::Ac);
+        }
+        if tyre.bump_stop_rate > 0.0 {
+            mark(&format!("axles.{name}.bump_stop_rate"), Source::Ac);
+        }
+        if tyre.fast_rebound.is_some() {
+            mark(&format!("axles.{name}.fast_rebound_damping"), Source::Ac);
+            mark(&format!("axles.{name}.fast_rebound_threshold"), Source::Ac);
+        }
+    }
+    if car.aero.downforce.is_some() {
+        mark(
+            "aero.downforce",
+            derived("each wing's 0.5 rho (150 km/h)^2 CL chord span at its ANGLE, shared between the axles by position"),
+        );
+    }
+    mark("engine.torque", derived("AC torque curve (power.lut with boost)"));
+    for f in ["idle_rpm", "rev_limit_rpm", "inertia"] {
+        mark(&format!("engine.{f}"), Source::Ac);
+    }
+    for (label, _) in &src.diffs {
+        let (name, centre) = match label.as_str() {
+            "front" => ("front", false),
+            "rear" => ("rear", false),
+            "centre" => ("centre", true),
+            _ if src.drive == Drive::Fwd => ("front", false),
+            _ => ("rear", false),
+        };
+        for f in ["lock_power", "lock_coast"] {
+            mark(
+                &format!("driveline.diffs.{name}.{f}"),
+                if centre {
+                    derived("AC centre lock with its preload as a share of peak torque")
+                } else {
+                    Source::Ac
+                },
+            );
+        }
+    }
+    if car.driveline.rear_torque_split.is_some() {
+        mark("driveline.rear_torque_split", derived("1 - the AWD front share (FRONT_SHARE)"));
+    }
+    mark("brakes.total_torque", Source::Ac);
+    mark("brakes.front_share", Source::Ac);
+    mark("brakes.handbrake_torque", Source::Ac);
+    if car.steering.road_wheel_lock_rad.is_some() {
+        mark("steering.road_wheel_lock_rad", Source::Ac);
+    }
+    if car.steering.ratio.is_some() {
+        mark("steering.ratio", Source::Ac);
     }
 }
 
 /// Fills what AC does not give by the rules of `rbr_car_spec::derive`: the brake discs from the rim sizes, the car's
 /// mass and the brake's front share, and the engine's displacement (if unset, from peak power) and mass (from the
 /// displacement). `turbo` says whether the torque curve includes a turbo's boost.
-pub fn derive_groups(spec: &mut CarSpec, turbo: bool) {
-    let [f, r] = derive::brake_discs(
-        [spec.front.tyre.rim_radius, spec.rear.tyre.rim_radius],
-        spec.body.mass,
-        spec.brakes.front_share,
-    );
-    spec.brakes.disc_radius = Some([f.outer_radius, r.outer_radius]);
-    spec.brakes.disc_mass = Some([f.mass, r.mass]);
-    if spec.engine.displacement.is_none() {
-        let (_, rpm) = power_peak(&spec.engine);
-        spec.engine.displacement = Some(derive::displacement_from_power(spec.engine.peak_power(), rpm, turbo));
+pub fn derive_groups(car: &mut Car, turbo: bool) {
+    let derived = |rule: &str| Source::Derived(rule.to_owned());
+    let mut mark = |field: &str, s: Source| {
+        car.provenance.insert(field.to_owned(), s);
+    };
+    if let (Some(rf), Some(rr), Some(share), Some(mass)) =
+        (car.tyres[0].rim_radius, car.tyres[1].rim_radius, car.brakes.front_share, car.mass)
+    {
+        let [f, r] = derive::brake_discs([rf, rr], mass, share);
+        car.brakes.disc_radius = [Some(f.outer_radius), Some(r.outer_radius)];
+        car.brakes.disc_mass = [Some(f.mass), Some(r.mass)];
+        for w in 0..4 {
+            let outer = car.brakes.disc_radius[w / 2].unwrap();
+            car.brakes.wheels[w].effective_radius = layer(Some(EFFECTIVE_RADIUS * outer));
+            mark(
+                &format!("brakes.wheels.{}.effective_radius", ["LF", "RF", "LR", "RR"][w]),
+                derived("0.81 of the derived disc outer radius (0.75 of the rim radius)"),
+            );
+        }
+        for (a, name) in ["front", "rear"].into_iter().enumerate() {
+            mark(&format!("brakes.disc_radius.{name}"), derived("0.75 of the rim radius (derive::brake_discs)"));
+            mark(
+                &format!("brakes.disc_mass.{name}"),
+                derived("heat of a stop from 200 km/h on the axle's share (derive::brake_discs)"),
+            );
+            let _ = a;
+        }
     }
-    spec.engine.mass = spec.engine.displacement.map(derive::engine_mass);
+    if car.engine.displacement.is_none() {
+        if let (Some(curve), Some(limit)) = (&car.engine.torque, car.engine.rev_limit_rpm) {
+            // As the v1 converter derived it: the peak power over the curve's knots and every 100 rpm, at the rpm
+            // of the peak over every 100 rpm alone.
+            let power = peak_power(curve, limit);
+            let rpm = power_peak_rpm(curve, limit);
+            car.engine.displacement = Some(derive::displacement_from_power(power, rpm, turbo));
+            mark("engine.displacement", derived("from peak power (derive::displacement_from_power)"));
+        }
+    }
+    if let Some(v) = car.engine.displacement {
+        car.engine.mass = Some(derive::engine_mass(v));
+        mark("engine.mass", derived("70 kg per litre (derive::engine_mass)"));
+    }
 }
 
-/// Peak power (W) and the rpm it is at.
-fn power_peak(e: &spec::Engine) -> (f64, f64) {
-    (0..=(e.rev_limit_rpm / 100.0) as i32)
-        .map(|k| f64::from(k) * 100.0)
-        .map(|rpm| (e.torque_at(rpm) * rpm * std::f64::consts::TAU / 60.0, rpm))
+/// Peak power (W) over the curve's knots and every 100 rpm to the limiter.
+fn peak_power(curve: &Curve, limit: f64) -> f64 {
+    let steps = (limit / 100.0).floor() as i64;
+    curve
+        .points
+        .iter()
+        .map(|k| k[0])
+        .chain((0..=steps).map(|k| k as f64 * 100.0))
+        .filter(|r| *r <= limit)
+        .map(|rpm| curve.at(rpm) * rpm * std::f64::consts::TAU / 60.0)
+        .fold(0.0, f64::max)
+}
+
+/// The rpm of peak power over every 100 rpm to the limiter.
+fn power_peak_rpm(curve: &Curve, limit: f64) -> f64 {
+    (0..=(limit / 100.0) as i64)
+        .map(|k| k as f64 * 100.0)
+        .map(|rpm| (curve.at(rpm) * rpm * std::f64::consts::TAU / 60.0, rpm))
         .fold((0.0, 0.0), |b, c| if c.0 > b.0 { c } else { b })
+        .1
 }
 
 /// The engine displacement (m³) a car's `ui/ui_car.json` states, in its spec lines or its description: a number followed by
@@ -246,229 +392,15 @@ fn displacement_in(text: &str) -> Option<f64> {
     None
 }
 
-/// The version 2 car of `spec` on the installed pack nearest it: the adapted pack (`rbr_ngp_car::fill::adapt_files`)
-/// imported to a [`Car`], its `ngp` namespace the adapted files verbatim with a hole where the core owns a value, and
-/// every core field marked where it came from ([`mark_sources`]; the rest is the reference's, at the file's
-/// [`Source::Guess`]). The notes are the adapter's (the reference pack, the kept axles, the torque scale).
-pub fn car_from_spec(spec: &CarSpec, corpus: &[Peer]) -> Result<(Car, Vec<String>), String> {
-    let (files, report) = rbr_ngp_car::fill::adapt_files(spec, corpus)?;
-    let pack: Vec<rbr_ngp_car::PackFile> =
-        files.into_iter().map(|(name, bytes)| rbr_ngp_car::PackFile { name, bytes }).collect();
-    let imported = rbr_ngp_car::import(&spec.name, &pack)?;
-    let mut car = imported.car;
-    car.source = Some(Source::Guess);
-    mark_sources(&mut car, spec, &report);
-    let mut notes = report.notes;
-    if !imported.report.unclaimed.is_empty() {
-        notes.push(format!(
-            "{} core slots stay verbatim in the ngp namespace (their pack values do not read back from a core field)",
-            imported.report.unclaimed.len()
-        ));
-    }
-    Ok((car, notes))
-}
-
-/// Where each core field of a car adapted from `spec` came from: [`Source::Ac`] for a value AC states, [`Source::Derived`]
-/// (with its rule) for one computed from AC's values — with a reference value in the computation where the rule says so —
-/// and nothing for a value the reference pack supplied (the file's [`Source::Guess`] covers it). The derived views the
-/// import itself computed (wheelbase, gear ratios, diff kinds, the init poses) already carry their entries.
-fn mark_sources(car: &mut Car, spec: &CarSpec, report: &Report) {
-    let derived = |rule: &str| Source::Derived(rule.to_owned());
-    let mut mark = |field: &str, source: Source| {
-        car.provenance.insert(field.to_owned(), source);
-    };
-    if car.mass.is_some() {
-        mark("mass", Source::Ac);
-    }
-    if car.inertia.is_some() {
-        mark("inertia", derived("box inertia from car.ini [BASIC] INERTIA dimensions"));
-    }
-    if car.cg.is_some() {
-        mark("cg", derived("x from CG_LOCATION x wheelbase; height the reference pack's"));
-    }
-    if car.tyre_radius.is_some() {
-        mark("tyre_radius", Source::Ac);
-    }
-    if spec.body.frontal_area.is_some() && car.aero.frontal_area.is_some() {
-        mark("aero.frontal_area", derived("the model's projected outline (frontal_area)"));
-    }
-    if spec.body.drag_area > 0.0 && car.aero.drag_coefficient.is_some() {
-        mark("aero.drag_coefficient", derived("drag area over frontal area"));
-    }
-    if spec.aero.downforce.is_some() && car.aero.downforce.is_some() {
-        mark(
-            "aero.downforce",
-            derived(
-                "each wing's 0.5 rho (150 km/h)^2 CL chord span at its ANGLE, shared between the axles by position",
-            ),
-        );
-    }
-    if car.engine.torque.is_some() {
-        mark("engine.torque", derived("AC torque curve on 16 knots, scaled by the reference MaxTorque ratio"));
-    }
-    for field in ["idle_rpm", "rev_limit_rpm", "inertia"] {
-        let present = match field {
-            "idle_rpm" => car.engine.idle_rpm.is_some(),
-            "rev_limit_rpm" => car.engine.rev_limit_rpm.is_some(),
-            _ => car.engine.inertia.is_some(),
-        };
-        if present {
-            mark(&format!("engine.{field}"), Source::Ac);
-        }
-    }
-    if spec.steering.lock_deg.is_some() && car.steering.road_wheel_lock_rad.is_some() {
-        mark("steering.road_wheel_lock_rad", Source::Ac);
-    }
-    if report.fitted[0] && spec.steering.ratio.is_some() && car.steering.rack_travel_per_turn.is_some() {
-        mark("steering.rack_travel_per_turn", derived("the fitted front linkage's steering gain and STEER_RATIO"));
-    }
-    let wheels = ["LF", "RF", "LR", "RR"];
-    for (w, name) in wheels.iter().enumerate() {
-        let ax = if w < 2 { &spec.front } else { &spec.rear };
-        let corner = &car.corners[w];
-        if corner.unsprung_mass.is_some() {
-            mark(&format!("corners.{name}.unsprung_mass"), Source::Ac);
-        }
-        for (field, from_ac) in [
-            ("spring_rate", ax.spring_rate.is_some()),
-            ("bump_damping", ax.bump_damping.is_some()),
-            ("rebound_damping", ax.rebound_damping.is_some()),
-            ("fast_bump_damping", ax.fast_bump.is_some()),
-            ("fast_bump_threshold", ax.fast_bump.is_some()),
-        ] {
-            let present = match field {
-                "spring_rate" => !corner.spring_rate.is_empty(),
-                "bump_damping" => !corner.bump_damping.is_empty(),
-                "rebound_damping" => !corner.rebound_damping.is_empty(),
-                "fast_bump_damping" => !corner.fast_bump_damping.is_empty(),
-                _ => !corner.fast_bump_threshold.is_empty(),
-            };
-            if from_ac && present {
-                mark(&format!("corners.{name}.{field}"), Source::Ac);
-            }
-        }
-        if spec.brakes.disc_radius.is_some() && !car.brakes.wheels[w].effective_radius.is_empty() {
-            mark(
-                &format!("brakes.wheels.{name}.effective_radius"),
-                derived("0.81 of the derived disc outer radius (0.75 of the rim radius)"),
-            );
-        }
-        if report.fitted[w / 2] {
-            let fit = derived("strut fit of the AC linkage (geometry)");
-            let s = &car.suspension[w];
-            for (field, present) in [
-                ("lower_arm_pivot", s.lower_arm_pivot.is_some()),
-                ("lower_arm_axis", s.lower_arm_axis.is_some()),
-                ("lower_arm_length", s.lower_arm_length.is_some()),
-                ("rack_end", s.rack_end.is_some()),
-                ("tie_rod_length", !s.tie_rod_length.is_empty()),
-                ("top_mount_choice", !s.top_mount_choice.is_empty()),
-                ("platform_height", !s.platform_height.is_empty()),
-                ("top_mounts", !s.top_mounts.is_empty()),
-            ] {
-                if present {
-                    // top_mounts[0] is the fit's; any further mounts are the reference's positions.
-                    let rule = if field == "top_mounts" {
-                        derived("strut fit of the AC linkage (geometry); mounts past the first are the reference's")
-                    } else {
-                        fit.clone()
-                    };
-                    mark(&format!("suspension.{name}.{field}"), rule);
-                }
-            }
-        }
-        if !car.suspension[w].axle_inclination.is_empty() {
-            if report.fitted[w / 2] {
-                mark(&format!("suspension.{name}.axle_inclination"), derived("strut fit of the AC linkage (geometry)"));
-            } else if report.camber_solved[w] {
-                mark(
-                    &format!("suspension.{name}.axle_inclination"),
-                    derived("solved for AC's static camber on the reference linkage"),
-                );
-            }
-        }
-    }
-    for (a, ax) in [("front", &spec.front), ("rear", &spec.rear)] {
-        if ax.anti_roll_bar.is_some() && !car.axles[usize::from(a == "rear")].anti_roll_bar.is_empty() {
-            mark(&format!("axles.{a}.anti_roll_bar"), Source::Ac);
-        }
-        if ax.bump_stop_rate.is_some() && !car.axles[usize::from(a == "rear")].bump_stop_rate.is_empty() {
-            mark(&format!("axles.{a}.bump_stop_rate"), Source::Ac);
-        }
-        if ax.fast_rebound.is_some() {
-            let setup = &car.axles[usize::from(a == "rear")];
-            if !setup.fast_rebound_damping.is_empty() {
-                mark(&format!("axles.{a}.fast_rebound_damping"), Source::Ac);
-            }
-            if !setup.fast_rebound_threshold.is_empty() {
-                mark(&format!("axles.{a}.fast_rebound_threshold"), Source::Ac);
-            }
-        }
-    }
-    if !car.brakes.max_pressure[0].is_empty() {
-        mark(
-            "brakes.max_pressure.front",
-            derived(
-                "AC MAX_TORQUE x FRONT_SHARE solved at the reference pad friction, piston area and effective radius",
-            ),
-        );
-    }
-    if !car.brakes.max_pressure[1].is_empty() {
-        mark(
-            "brakes.max_pressure.rear",
-            derived(
-                "AC MAX_TORQUE x (1 - FRONT_SHARE) solved at the reference pad friction, piston area and effective radius",
-            ),
-        );
-    }
-    // The diffs the adapter writes (an axle diff's locks; the centre's scaled by its preload share). The diffs'
-    // preload floors (MaxTorque keys) it does not write: those stay the reference's.
-    let diff_at = |pos: spec::DiffPosition| spec.driveline.diffs.iter().find(|d| d.position == pos);
-    let (front_d, rear_d, centre_d) = match spec.driveline.layout {
-        spec::Layout::Fwd => (diff_at(spec::DiffPosition::Axle), None, None),
-        spec::Layout::Rwd => (None, diff_at(spec::DiffPosition::Axle), None),
-        spec::Layout::Awd => {
-            (diff_at(spec::DiffPosition::Front), diff_at(spec::DiffPosition::Rear), diff_at(spec::DiffPosition::Centre))
-        }
-    };
-    for (name, d, locks) in [
-        ("front", &front_d, &car.driveline.diffs.front),
-        ("rear", &rear_d, &car.driveline.diffs.rear),
-        ("centre", &centre_d, &car.driveline.diffs.centre),
-    ] {
-        let Some(_) = d else { continue };
-        let centre = name == "centre";
-        if !locks.lock_power.is_empty() {
-            mark(
-                &format!("driveline.diffs.{name}.lock_power"),
-                if centre {
-                    derived("AC centre lock with its preload as a share of peak torque, on the reference map shape")
-                } else {
-                    Source::Ac
-                },
-            );
-        }
-        if !locks.lock_coast.is_empty() {
-            mark(
-                &format!("driveline.diffs.{name}.lock_coast"),
-                if centre {
-                    derived("AC centre lock with its preload as a share of peak torque, on the reference map shape")
-                } else {
-                    Source::Ac
-                },
-            );
-        }
-    }
-}
-
-/// What reading a car folder as a spec found, and what it could not.
+/// What reading a car folder as a core found, and what it could not.
 pub struct Made {
-    pub spec: CarSpec,
+    pub car: Car,
     pub notes: Vec<String>,
 }
 
-/// The spec of the car folder `dir` (its `data.acd` or `data/`): AC's values, the derived groups, the frontal area
-/// measured from the best-LOD model (a car with no readable model keeps `None` and a note) and the displacement from
+/// The core of the car folder `dir` (its `data.acd` or `data/`): AC's values, the derived groups, the frontal area
+/// measured from the best-LOD model (a car with no readable model keeps no area and carries its drag area as the
+/// coefficient over a nominal 1 m², for a fill to divide by the reference pack's area) and the displacement from
 /// `ui/ui_car.json` where it states one.
 pub fn from_car_dir(dir: &Path, prefer: Prefer) -> Result<Made, String> {
     let name = dir
@@ -477,27 +409,46 @@ pub fn from_car_dir(dir: &Path, prefer: Prefer) -> Result<Made, String> {
         .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
         .unwrap_or_default();
     let car = AcCar::read(&name, &CarData::open(dir, prefer)?)?;
-    let mut spec = to_spec(&car);
+    let mut core = to_core(&car);
     let mut notes = Vec::new();
     match std::fs::read_to_string(dir.join("ui/ui_car.json")).ok().as_deref().and_then(ui_displacement) {
         Some(v) => {
-            spec.engine.displacement = Some(v);
+            core.engine.displacement = Some(v);
+            core.provenance.insert("engine.displacement".into(), Source::Ac);
             notes.push(format!("displacement {:.0} cc from ui_car.json", v * 1e6));
         }
         None => notes.push("displacement from peak power (no volume in ui_car.json)".into()),
     }
-    derive_groups(&mut spec, car.turbo.is_some());
+    derive_groups(&mut core, car.turbo.is_some());
     match crate::model::frontal_area(dir) {
         Ok((area, bbox)) => {
             notes.push(format!(
                 "frontal area {area:.2} m² from the model's outline ({:.0} % of its bounding box)",
                 area / bbox * 100.0
             ));
-            spec.body.frontal_area = Some(area);
+            core.aero.frontal_area = Some(area);
+            if car.drag_area > 0.0 {
+                core.aero.drag_coefficient = Some(car.drag_area / area);
+                core.provenance.insert(
+                    "aero.drag_coefficient".into(),
+                    Source::Derived("drag area over frontal area".into()),
+                );
+            }
         }
-        Err(e) => notes.push(format!("no frontal area ({e}): the target's stays")),
+        Err(e) => {
+            notes.push(format!("no frontal area ({e}): the target's stays"));
+            if car.drag_area > 0.0 {
+                // No area measured: carry the drag area itself (over a nominal 1 m²) for the fill to divide by
+                // the reference pack's frontal area. There is no drag-area field in the core.
+                core.aero.drag_coefficient = Some(car.drag_area);
+                core.provenance.insert(
+                    "aero.drag_coefficient".into(),
+                    Source::Derived("drag area over 1 m² (no outline measured); a fill divides by the reference pack's frontal area".into()),
+                );
+            }
+        }
     }
-    Ok(Made { spec, notes })
+    Ok(Made { car: core, notes })
 }
 
 #[cfg(test)]
@@ -566,52 +517,60 @@ mod tests {
     }
 
     #[test]
-    fn a_synthetic_car_becomes_a_spec_in_the_spec_frame() {
-        let spec = to_spec(&synthetic());
-        assert_eq!((spec.body.mass, spec.body.wheelbase, spec.body.cg_x), (1000.0, 2.5, 1.5));
+    fn a_synthetic_car_becomes_a_core_in_the_spec_frame() {
+        let car = to_core(&synthetic());
+        assert_eq!((car.mass, car.wheelbase), (Some(1000.0), Some(2.5)));
+        assert_eq!(car.cg, Some([1.5, 0.0, 0.0]));
         // The strut's top mount (AC: 0.1 toward the centre, 0.4 up, 0 along) of the front (left) wheel: 0.1 inboard of the
         // wheel centre at y = 0.75 is 0.65, 0.3 + 0.4 above the ground, on the front axle (x = wheelbase).
-        let front = spec.front.hardpoints.unwrap();
+        let front = car.axle_geometry[0].hardpoints.clone().unwrap();
         let top = front.strut.unwrap().top;
         assert!(
             (top[0] - 2.5).abs() < 1e-12 && (top[1] - 0.65).abs() < 1e-12 && (top[2] - 0.7).abs() < 1e-12,
             "{top:?}"
         );
         // The rear axle is at x = 0; a point 0.2 ahead of the wheel centre is at x = 0.2.
-        let rear = spec.rear.hardpoints.unwrap();
+        let rear = car.axle_geometry[1].hardpoints.clone().unwrap();
         assert_eq!(rear.lower_pivots[0][0], 0.2);
         assert_eq!(rear.lower_pivots[1][0], -0.2);
         assert!(front.upper.is_none() && front.strut.is_some());
-        // Box inertia, the diffs, the AWD share as a fraction, the steering ratio as a magnitude, the downforce speed.
-        assert!(spec.body.inertia[0] < spec.body.inertia[1] && spec.body.inertia[1] < spec.body.inertia[2]);
-        assert_eq!(spec.driveline.diffs.len(), 2);
-        assert_eq!(spec.driveline.diffs[1].position, spec::DiffPosition::Centre);
-        assert_eq!(spec.driveline.awd_front_share, Some(0.4));
-        assert_eq!(spec.steering.ratio, Some(14.0));
-        assert!((spec.aero.downforce.unwrap().reference_speed - 150.0 / 3.6).abs() < 1e-4);
-        assert_eq!(spec.front.bump_stop_rate, None);
+        assert_eq!(car.axle_geometry[0].kind, Some(SuspensionKind::Strut));
+        // Box inertia, the diffs (the centre's lock folded with its preload share of the 200 N·m peak), the AWD
+        // share as the rear split, the steering ratio as a magnitude and the lock in turns, the downforce speed.
+        assert!(car.inertia.unwrap()[0] < car.inertia.unwrap()[1] && car.inertia.unwrap()[1] < car.inertia.unwrap()[2]);
+        assert_eq!(car.driveline.diffs.front.lock_power.base, Some(0.5));
+        assert!((car.driveline.diffs.centre.lock_power.base.unwrap() - 0.55).abs() < 1e-12);
+        assert_eq!(car.driveline.rear_torque_split, Some(0.6));
+        assert_eq!(car.steering.ratio, Some(14.0));
+        assert_eq!(car.steering.road_wheel_lock_rad, Some(1.25));
+        assert!((car.aero.downforce.unwrap().reference_speed - 150.0 / 3.6).abs() < 1e-4);
+        assert!(car.axles[0].bump_stop_rate.is_empty());
+        assert_eq!(car.axles[0].static_camber_deg, Some(-2.0));
+        assert_eq!(car.brakes.total_torque, Some(3000.0));
+        assert_eq!(car.tyres[0].width, Some(0.2));
         // A naturally aspirated curve is the table's own knots; nothing derived yet.
-        assert_eq!(spec.engine.torque_curve, vec![[1000.0, 100.0], [3000.0, 200.0], [6000.0, 150.0]]);
-        assert!(
-            spec.body.frontal_area.is_none() && spec.brakes.disc_radius.is_none() && spec.engine.displacement.is_none()
+        assert_eq!(
+            car.engine.torque.as_ref().unwrap().points,
+            vec![[1000.0, 100.0], [3000.0, 200.0], [6000.0, 150.0]]
         );
-        assert_eq!(spec::CarSpec::from_json(&spec.to_json()).unwrap(), spec);
+        assert!(car.aero.frontal_area.is_none() && car.brakes.disc_radius == [None, None] && car.engine.displacement.is_none());
+        assert_eq!(Car::from_json(&car.to_json()).unwrap(), car);
     }
 
     #[test]
     fn the_derived_groups_follow_the_rules() {
-        let mut spec = to_spec(&synthetic());
-        derive_groups(&mut spec, false);
-        let [rf, rr] = spec.brakes.disc_radius.unwrap();
+        let mut car = to_core(&synthetic());
+        derive_groups(&mut car, false);
+        let [rf, rr] = car.brakes.disc_radius.map(|r| r.unwrap());
         assert!((rf - 0.75 * 0.2).abs() < 1e-12 && rf == rr);
-        let [mf, mr] = spec.brakes.disc_mass.unwrap();
+        let [mf, mr] = car.brakes.disc_mass.map(|r| r.unwrap());
         assert!(mf > mr, "the front takes 65 % of the braking");
         // 200 N·m at 3000 rpm is 62.8 kW; 150 N·m at 6000 is 94.2 kW at 6000: V = 2 P / (bmep n) with the NA bmep.
-        let v = spec.engine.displacement.unwrap();
+        let v = car.engine.displacement.unwrap();
         assert!((v - 2.0 * 94247.8 / (derive::BMEP_NA * 100.0)).abs() < 2e-5, "{v}");
-        assert!((spec.engine.mass.unwrap() - 70.0 * v * 1000.0).abs() < 1e-9);
+        assert!((car.engine.mass.unwrap() - 70.0 * v * 1000.0).abs() < 1e-9);
         // A displacement given (ui_car.json) is kept.
-        let mut given = to_spec(&synthetic());
+        let mut given = to_core(&synthetic());
         given.engine.displacement = Some(0.002);
         derive_groups(&mut given, false);
         assert_eq!((given.engine.displacement, given.engine.mass), (Some(0.002), Some(140.0)));
@@ -621,9 +580,10 @@ mod tests {
     fn a_turbo_curve_is_sampled_between_the_knots() {
         let mut car = synthetic();
         car.turbo = Some(crate::car::Turbo { max_boost: 1.0, reference_rpm: 3000.0, gamma: 2.0 });
-        let spec = to_spec(&car);
-        assert!(spec.engine.torque_curve.len() > 60);
-        for k in &spec.engine.torque_curve {
+        let core = to_core(&car);
+        let points = core.engine.torque.unwrap().points;
+        assert!(points.len() > 60);
+        for k in &points {
             assert!((k[1] - car.wot_torque(k[0])).abs() < 1e-9);
         }
     }
@@ -651,79 +611,11 @@ mod tests {
     }
 
     #[test]
-    fn the_version_2_provenance_marks_ac_derived_and_leaves_the_rest_to_guess() {
-        use rbr_car_spec::car::{Layered, Source};
-        let mut spec = to_spec(&synthetic());
-        spec.brakes.disc_radius = Some([0.15, 0.14]);
-        let base = |v: f64| Layered { base: Some(v), ..Layered::default() };
-        let mut car = Car::new("synthetic");
-        car.mass = Some(spec.body.mass);
-        car.inertia = Some(spec.body.inertia);
-        car.cg = Some([1.5, 0.0, 0.3]);
-        car.tyre_radius = Some(0.3);
-        car.engine.idle_rpm = Some(spec.engine.idle_rpm);
-        car.engine.rev_limit_rpm = Some(spec.engine.rev_limit_rpm);
-        car.engine.inertia = Some(spec.engine.inertia);
-        car.engine.torque = Some(rbr_car_spec::car::Curve {
-            x: rbr_car_spec::car::Axis::new("engine speed", "rpm"),
-            y: rbr_car_spec::car::Axis::new("torque", "N·m"),
-            points: spec.engine.torque_curve.clone(),
-        });
-        car.steering.road_wheel_lock_rad = Some(1.25);
-        car.steering.rack_travel_per_turn = Some(0.07);
-        car.brakes.pad_friction = Some(0.4);
-        car.brakes.max_pressure = [base(1.0e7), base(8.0e6)];
-        for w in car.brakes.wheels.iter_mut() {
-            w.effective_radius = base(0.12);
-            w.piston_area = base(0.004);
-        }
-        for c in car.corners.iter_mut() {
-            c.unsprung_mass = Some(30.0);
-            c.spring_rate = base(30000.0);
-            c.bump_damping = base(2000.0);
-            c.rebound_damping = base(3000.0);
-            c.fast_bump_damping = base(900.0);
-            c.fast_bump_threshold = base(0.1);
-        }
-        for a in car.axles.iter_mut() {
-            a.anti_roll_bar = base(8000.0);
-        }
-        for d in [&mut car.driveline.diffs.front, &mut car.driveline.diffs.centre] {
-            d.lock_power = base(0.5);
-            d.lock_coast = base(0.2);
-            d.preload_torque = base(10.0);
-        }
-        for s in car.suspension.iter_mut() {
-            s.lower_arm_pivot = Some([0.0, 0.5, 0.2]);
-            s.tie_rod_length = base(0.3);
-            s.top_mounts = vec![[0.0, 0.6, 0.7]];
-            s.axle_inclination = base(0.02);
-        }
-        let report = Report { fitted: [true, false], camber_solved: [false, false, true, true], ..Report::default() };
-        mark_sources(&mut car, &spec, &report);
-        let src = |f: &str| car.provenance.get(f).cloned();
-        assert_eq!(src("mass"), Some(Source::Ac));
-        assert!(matches!(src("inertia"), Some(Source::Derived(_))), "{:?}", src("inertia"));
-        assert!(matches!(src("cg"), Some(Source::Derived(_))));
-        assert_eq!(src("corners.LF.spring_rate"), Some(Source::Ac));
-        assert_eq!(src("corners.LR.fast_bump_threshold"), Some(Source::Ac));
-        assert!(matches!(src("engine.torque"), Some(Source::Derived(_))));
-        assert_eq!(src("engine.idle_rpm"), Some(Source::Ac));
-        assert!(matches!(src("steering.rack_travel_per_turn"), Some(Source::Derived(_))));
-        assert!(matches!(src("brakes.max_pressure.front"), Some(Source::Derived(_))));
-        assert!(matches!(src("brakes.wheels.LF.effective_radius"), Some(Source::Derived(_))));
-        assert_eq!(src("driveline.diffs.front.lock_power"), Some(Source::Ac));
-        assert!(matches!(src("driveline.diffs.centre.lock_power"), Some(Source::Derived(_))));
-        // The reference's values carry no entry: the file's source (guess, set by car_from_spec) covers them.
-        assert_eq!(src("brakes.pad_friction"), None);
-        assert_eq!(src("brakes.wheels.LF.piston_area"), None);
-        assert_eq!(src("driveline.diffs.front.preload_torque"), None);
-        assert!(matches!(src("suspension.LF.lower_arm_pivot"), Some(Source::Derived(_))));
-        assert_eq!(src("suspension.LR.lower_arm_pivot"), None, "a kept axle's geometry is the reference's");
-        assert!(
-            matches!(src("suspension.LR.axle_inclination"), Some(Source::Derived(_))),
-            "camber solved on the kept rear"
-        );
-        assert!(matches!(src("suspension.LF.axle_inclination"), Some(Source::Derived(_))));
+    fn a_preloaded_centre_diff_is_not_open() {
+        let (power, coast) = centre_lock(0.0, 0.0, 500.0, 400.0);
+        assert_eq!((power, coast), (1.0, 1.0));
+        let (power, coast) = centre_lock(0.9, 0.45, 10.0, 588.0);
+        assert!((power - 0.917).abs() < 1e-3 && (coast - 0.467).abs() < 1e-3);
+        assert_eq!(centre_lock(0.3, 0.2, 0.0, 0.0), (0.3, 0.2));
     }
 }

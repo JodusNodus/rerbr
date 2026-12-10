@@ -8,9 +8,9 @@
 //! reproduced to rounding (`pose` at the static travel, tested). Frames and signs, with their evidence, are in
 //! `notes/ac-cars.md`.
 //!
-//! Frames. The input is a [`CarSpec`]: its hardpoints are in ReRBR's frame (`x` forward from the rear axle, `y` left,
+//! Frames. The input is a core [`Car`]: its hardpoints are in ReRBR's frame (`x` forward from the rear axle, `y` left,
 //! `z` up from the ground; AC's points, relative to the wheel centre with `x` toward the car's centre, `y` up, `z`
-//! forward, are converted in `spec::to_spec`, checked against the NGP pack of the same car). NGP's vehicle frame (`_VF`)
+//! forward, are converted by the AC importer, checked against the NGP pack of the same car). NGP's vehicle frame (`_VF`)
 //! has `x` lateral (left positive), `y` longitudinal (forward negative, the rear axle at 0), `z` up from an origin that
 //! is not the ground (the corpus puts the ground at
 //! -0.03 to -0.2 m: [`Params::ground_z`]). The strut frame (`_SF`) is the knuckle's: its origin is the wishbone's tip (the
@@ -23,7 +23,9 @@
 
 use crate::linkage::{solve, Rest};
 use crate::lsp_patch::Lsp;
-use rbr_car_spec::{CarSpec, Point, SuspensionKind};
+use rbr_car_spec::car::Car;
+use rbr_car_spec::parts::SuspensionKind;
+use rbr_car_spec::Point;
 
 pub type V3 = [f64; 3];
 
@@ -243,26 +245,29 @@ fn intersect_xz(p1: V3, d1: V3, p2: V3, d2: V3) -> Option<[f64; 2]> {
 /// near parallel (an instant centre at infinity).
 const MAX_EQUIVALENT_STRUT: f64 = 1.5;
 
-/// The spec's hardpoints of one wheel at rest in the vehicle frame (the wheel's axle is the static camber's). The axle
-/// must have hardpoints (`axle_geometry` checks).
-pub fn ac_rest(spec: &CarSpec, rear: bool, side: f64, params: &Params) -> Rest {
-    let a = if rear { &spec.rear } else { &spec.front };
-    let hp = a.hardpoints.expect("the axle has hardpoints");
-    let axle_x = if rear { 0.0 } else { spec.body.wheelbase };
+/// The core's hardpoints of one wheel at rest in the vehicle frame (the wheel's axle is the static camber's). The axle
+/// must have hardpoints, a track and a tyre radius (`axle_geometry` checks).
+pub fn ac_rest(car: &Car, rear: bool, side: f64, params: &Params) -> Rest {
+    let a = usize::from(rear);
+    let geo = &car.axle_geometry[a];
+    let hp = geo.hardpoints.as_ref().expect("the axle has hardpoints");
+    let axle_x = if rear { 0.0 } else { car.wheelbase.expect("the car has a wheelbase") };
+    let track = geo.track.expect("the axle has a track");
+    let radius = car.tyres[a].radius.or(car.tyre_radius).expect("the axle has a tyre radius");
     let m = |p: Point| map_point(p, side, params.ground_z);
-    let c = a.static_camber_deg.to_radians();
+    let c = car.axles[a].static_camber_deg.unwrap_or(0.0).to_radians();
     Rest {
         lower_pivots: [m(hp.lower_pivots[0]), m(hp.lower_pivots[1])],
         lower_joint: m(hp.lower_ball_joint),
         upper: hp
             .upper
-            .filter(|_| a.kind == SuspensionKind::DoubleWishbone)
+            .filter(|_| geo.kind == Some(SuspensionKind::DoubleWishbone))
             .map(|u| ([m(u.pivots[0]), m(u.pivots[1])], m(u.ball_joint))),
         strut: hp.strut.map(|s| (m(s.top), [m(s.bottom), m(s.top)])),
         rack_end: m(hp.track_rod.inner),
         rod_outer: m(hp.track_rod.outer),
         rod_length: len(sub(m(hp.track_rod.outer), m(hp.track_rod.inner))),
-        wheel_centre: m([axle_x, a.track / 2.0, a.tyre.radius]),
+        wheel_centre: m([axle_x, track / 2.0, radius]),
         axle: [side * c.cos(), 0.0, -c.sin()],
     }
 }
@@ -351,28 +356,30 @@ pub fn rest_travel(g: &WheelGeometry, setup: &Lsp, damper: &str, load: f64) -> R
 }
 
 /// The two wheels (left, right) of one axle. `rear` puts the axle at `y = 0` (the front at `-wheelbase`).
-pub fn axle_geometry(spec: &CarSpec, rear: bool, params: &Params) -> Result<[WheelGeometry; 2], String> {
-    let a = if rear { &spec.rear } else { &spec.front };
-    if !matches!(a.kind, SuspensionKind::Strut | SuspensionKind::DoubleWishbone) || a.hardpoints.is_none() {
-        let name = ["front", "rear"][usize::from(rear)];
-        return Err(format!("the {name} axle is a {} suspension, which has no strut equivalent here", a.kind_name));
+pub fn axle_geometry(car: &Car, rear: bool, params: &Params) -> Result<[WheelGeometry; 2], String> {
+    let a = usize::from(rear);
+    let name = ["front", "rear"][a];
+    let geo = &car.axle_geometry[a];
+    let kind_name = geo.kind_name.clone().unwrap_or_else(|| format!("{:?}", geo.kind));
+    if !matches!(geo.kind, Some(SuspensionKind::Strut) | Some(SuspensionKind::DoubleWishbone)) || geo.hardpoints.is_none() {
+        return Err(format!("the {name} axle is a {kind_name} suspension, which has no strut equivalent here"));
     }
-    let wheel = |side: f64| {
-        corner(&ac_rest(spec, rear, side, params), side, params)
-            .map_err(|e| format!("{} axle: {e}", ["front", "rear"][usize::from(rear)]))
-    };
+    if geo.track.is_none() || car.tyres[a].radius.or(car.tyre_radius).is_none() || car.wheelbase.is_none() {
+        return Err(format!("the {name} axle has no track, tyre radius or wheelbase recorded"));
+    }
+    let wheel = |side: f64| corner(&ac_rest(car, rear, side, params), side, params).map_err(|e| format!("{name} axle: {e}"));
     Ok([wheel(1.0)?, wheel(-1.0)?])
 }
 
 /// The four wheels in the order LF, RF, LB, RB.
-pub fn wheel_geometry(spec: &CarSpec) -> Result<[WheelGeometry; 4], String> {
-    wheel_geometry_with(spec, &Params::default())
+pub fn wheel_geometry(car: &Car) -> Result<[WheelGeometry; 4], String> {
+    wheel_geometry_with(car, &Params::default())
 }
 
 /// [`wheel_geometry`] with the free choices given.
-pub fn wheel_geometry_with(spec: &CarSpec, params: &Params) -> Result<[WheelGeometry; 4], String> {
-    let [lf, rf] = axle_geometry(spec, false, params)?;
-    let [lb, rb] = axle_geometry(spec, true, params)?;
+pub fn wheel_geometry_with(car: &Car, params: &Params) -> Result<[WheelGeometry; 4], String> {
+    let [lf, rf] = axle_geometry(car, false, params)?;
+    let [lb, rb] = axle_geometry(car, true, params)?;
     Ok([lf, rf, lb, rb])
 }
 

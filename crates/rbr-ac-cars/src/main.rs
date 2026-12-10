@@ -18,7 +18,7 @@ fn run() -> Result<(), String> {
         [c, d, ..] => (c.as_str(), Path::new(d)),
         _ => {
             return Err(
-                "usage: rbr-ac-cars add CAR [--skin NAME] [--cars DIR] | list-addable [AC_ROOT] | spec CAR_DIR [--folder] --out FILE.json [--corpus DIR...] [--exclude NAME...] [--every N] | pack SPEC.json --out DIR [--provenance] | inspect|acd-check|convert|model CAR_DIR [--folder] --out DIR [--donor PACK | [--median] --corpus DIR... [--exclude NAME...] [--every N] [--provenance]]".into()
+                "usage: rbr-ac-cars add CAR [--skin NAME] [--cars DIR] | list-addable [AC_ROOT] | spec CAR_DIR [--folder] --out FILE.json [--corpus DIR...] [--exclude NAME...] [--every N] | pack SPEC.json --out DIR [--provenance] | inspect|acd-check|convert|model CAR_DIR [--folder] --out DIR [--donor PACK | --corpus DIR... [--exclude NAME...] [--every N] [--provenance]]".into()
             )
         }
     };
@@ -53,23 +53,6 @@ fn run() -> Result<(), String> {
             );
             Ok(())
         }
-        "baseline" => {
-            // The synthesized baseline alone, before the AC car's values are written over it.
-            let out =
-                args.windows(2).find(|w| w[0] == "--out").map(|w| w[1].clone()).ok_or("baseline needs --out DIR")?;
-            let car = AcCar::read(&name, &CarData::open(dir, prefer)?)?;
-            let dirs = rbr_ngp_car::fill::default_dirs(
-                std::env::var_os("RBR_RSF").map(std::path::PathBuf::from).as_deref(),
-            );
-            let (peers, _) = rbr_ngp_car::fill::load_peers(&dirs);
-            let want = rbr_ngp_car::fill::Want::from_spec(&rbr_ac_cars::spec::to_spec(&car));
-            for (file, bytes) in rbr_ngp_car::fill::baseline_to(&peers, &want)?.files {
-                let path = Path::new(&out).join(file);
-                std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
-                std::fs::write(path, bytes).map_err(|e| e.to_string())?;
-            }
-            Ok(())
-        }
         "model" => {
             let flag = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1));
             let out = flag("--out").ok_or("model needs --out DIR")?;
@@ -92,10 +75,11 @@ fn run() -> Result<(), String> {
             let out = flag("--out").ok_or("spec needs --out FILE.json")?;
             let made = rbr_ac_cars::spec::from_car_dir(dir, prefer)?;
             made.notes.iter().for_each(|n| println!("note: {n}"));
-            // The version 2 car: the adapted pack imported, AC's values in the core, the reference's in the
-            // ngp namespace (marked guess at the file's source).
-            let (car, notes) = rbr_ac_cars::spec::car_from_spec(&made.spec, &corpus(&args))?;
-            notes.iter().for_each(|n| println!("note: {n}"));
+            // The version 2 car: the core filled from the installed pack nearest it (its ngp namespace, the
+            // reference's values marked guess at the file's source).
+            let mut car = made.car;
+            let report = rbr_ngp_car::fill::fill_ngp(&mut car, &corpus(&args))?;
+            report.notes.iter().for_each(|n| println!("note: {n}"));
             car.write(Path::new(out))?;
             println!("spec written to {out}");
             Ok(())
@@ -103,31 +87,54 @@ fn run() -> Result<(), String> {
         "convert" => {
             let flag = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1));
             let out = flag("--out").ok_or("convert needs --out DIR")?;
-            let report = match flag("--donor") {
+            if args.iter().any(|a| a == "--median") {
+                return Err("--median is gone: the fill uses the single nearest installed pack".into());
+            }
+            let made = rbr_ac_cars::spec::from_car_dir(dir, prefer)?;
+            made.notes.iter().for_each(|n| println!("note: {n}"));
+            let mut car = made.car;
+            let peers = match flag("--donor") {
+                // The donor is the one peer, prefiltered: the fill onto it, with its gear count and layout
+                // checked here (the donor contract), as the old donor path refused them.
                 Some(donor) => {
-                    let car = AcCar::read(&name, &CarData::open(dir, prefer)?)?;
-                    rbr_ac_cars::convert::convert(&car, Path::new(donor), Path::new(out))?
+                    let (peers, skipped) = rbr_ngp_car::fill::load_peers(&[std::path::PathBuf::from(donor)]);
+                    let peer = peers
+                        .first()
+                        .ok_or_else(|| format!("the donor pack does not load: {}", skipped.join("; ")))?;
+                    let gears = car.driveline.gear_ratios.len();
+                    if peer.gear_slots != gears + 2 {
+                        return Err(format!(
+                            "the donor has {} gear slots (reverse, neutral and {} gears), the car {gears} gears",
+                            peer.gear_slots,
+                            peer.gear_slots - 2
+                        ));
+                    }
+                    let want_drive = match car.driveline.layout {
+                        Some(rbr_car_spec::Layout::Fwd) => rbr_formats::car_specs::Drive::Front,
+                        Some(rbr_car_spec::Layout::Rwd) => rbr_formats::car_specs::Drive::Rear,
+                        _ => rbr_formats::car_specs::Drive::All,
+                    };
+                    if peer.specs.drive != want_drive {
+                        return Err(format!(
+                            "the donor's drive layout ({:?}) is not the car's ({:?})",
+                            peer.specs.drive, car.driveline.layout
+                        ));
+                    }
+                    peers
                 }
-                None if args.iter().any(|a| a == "--median") => {
-                    // The launcher's path: the median of the nearest seven installed packs.
-                    let car = AcCar::read(&name, &CarData::open(dir, prefer)?)?;
-                    rbr_ac_cars::convert::convert_synth(&car, &corpus(&args), Path::new(out))?
-                }
-                None => {
-                    // Both steps: AC to a spec, the spec onto the nearest installed pack.
-                    let made = rbr_ac_cars::spec::from_car_dir(dir, prefer)?;
-                    made.notes.iter().for_each(|n| println!("note: {n}"));
-                    rbr_ac_cars::convert::convert_spec(&made.spec, &corpus(&args), Path::new(out))?
-                }
+                None => corpus(&args),
             };
-            print_report(&report, &args, out);
+            let report = rbr_ngp_car::fill::fill_ngp(&mut car, &peers)?;
+            let files = rbr_ngp_car::export(&car)?;
+            rbr_ngp_car::write_dir(&files, Path::new(out))?;
+            print_report(&report, &car, &args, out);
             Ok(())
         }
         other => Err(format!("unknown command {other}")),
     }
 }
 
-/// The installed NGP packs to adapt onto: `--corpus DIR` (repeatable; default `$RBR_RSF/rsfdata/cars`), minus any whose
+/// The installed NGP packs to fill from: `--corpus DIR` (repeatable; default `$RBR_RSF/rsfdata/cars`), minus any whose
 /// name contains an `--exclude` (a leave-one-out test), and with `--every N` every Nth pack by name only (a small
 /// population, for the dependence test).
 fn corpus(args: &[String]) -> Vec<rbr_ngp_car::fill::Peer> {
@@ -149,7 +156,7 @@ fn corpus(args: &[String]) -> Vec<rbr_ngp_car::fill::Peer> {
     peers
 }
 
-fn print_report(report: &rbr_ac_cars::convert::Report, args: &[String], out: &str) {
+fn print_report(report: &rbr_ngp_car::fill::FillReport, car: &rbr_car_spec::car::Car, args: &[String], out: &str) {
     for (file, what, old, new) in &report.changes {
         println!("{file:24} {what:44} {old} -> {new}");
     }
@@ -157,11 +164,10 @@ fn print_report(report: &rbr_ac_cars::convert::Report, args: &[String], out: &st
         println!("note: {note}");
     }
     if args.iter().any(|a| a == "--provenance") {
-        println!("provenance (keys by file and source):\n{}", rbr_ngp_car::provenance::table(&report.provenance));
-        println!(
-            "keys from the NGP cars (file, block, count, names):\n{}",
-            rbr_ngp_car::provenance::ngp_constant_families(&report.provenance)
-        );
+        for (field, source) in &car.provenance {
+            println!("{field:48} {source:?}");
+        }
+        println!("fields without an entry: {:?} (the file's source)", car.source);
     }
     println!("{} values changed; pack written to {out}", report.changes.len());
 }
@@ -229,8 +235,11 @@ fn list_addable(args: &[String]) -> Result<(), String> {
         let name = e.file_name().to_string_lossy().into_owned();
         let Ok(data) = CarData::open(&e.path(), Prefer::Archive) else { continue };
         let Ok(car) = AcCar::read(&name, &data) else { continue };
-        let want = rbr_ngp_car::fill::Want::from_spec(&rbr_ac_cars::spec::to_spec(&car));
-        if rbr_ngp_car::fill::nearest_to(&peers, &want, 1).is_ok() {
+        let core = rbr_ac_cars::spec::to_core(&car);
+        let ok = rbr_ngp_car::fill::Want::from_core(&core)
+            .map(|w| rbr_ngp_car::fill::nearest_to(&peers, &w, 1).is_ok())
+            .unwrap_or(false);
+        if ok {
             println!("{name}\t{}", rbr_ac_cars::add::display_name(&e.path()));
         }
     }
