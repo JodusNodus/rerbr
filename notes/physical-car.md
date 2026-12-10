@@ -1,4 +1,4 @@
-# Physical car (ours, design; agreed with the user 2026-12-10, nothing built; slice 1 not started)
+# Physical car (ours, design; agreed with the user 2026-12-10; slice 0 built, slice 1 not started)
 
 Our own car physics, built from the car spec's physical core alone ([car-model.md](car-model.md), "Modules": "our
 physics, the core only, never reads a namespace"). NGP's faithful car (the port) stays as the reference.
@@ -176,9 +176,11 @@ Core has (v2, `rbr_car_spec::car`, `parts`) / missing for the physical car. A "m
 
 Growth by fidelity: a minimal complete car first, then measure, then raise the subsystem furthest off.
 
-0. Slice 0, pure moves (bit-exact: `gate.sh` PASS, `same-build.sh` SAME): `rerbr-car-contract` with the contract's
-   traits and the moved plain types (re-exported where they were); `rerbr-tyre-model` split from `rbr-tyre` (what
-   imports nothing of `rbr-physics`), `rbr-tyre` keeping NGP's hook on it; the `cargo tree` check in `rust-check.sh`.
+0. Slice 0, pure moves (bit-exact: `gate.sh` PASS, `same-build.sh` SAME): done 2026-12-10 — `rerbr-car-contract`
+   (`CarControl`, `CarPose`, `WheelPose`, re-exported where they were; the traits come with slice 1; `CarControl::ngp`
+   stays in gameplay as `control::ngp`, it takes gameplay's `Filtered`); `rerbr-tyre-model` (`brush`, `loose`,
+   `thermal`, `bore`, `calibrate`, `tuning`), `rbr-tyre` keeping `lib`/`car`/`fit` (NGP's hook) on it; the
+   `cargo tree` check in `rust-check.sh`.
 1. Slice 1 (one worker): `rerbr-car-physics` with a minimal car on a flat plane, no world: rigid body (mass, inertia,
    cg), four corners with a vertical spring-damper at the `at_init` hub (the strut's rate and damping as given, bump
    stop at a guessed travel), steering by the rack travel at full lock through `at_init` toe (no linkage yet),
