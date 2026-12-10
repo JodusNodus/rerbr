@@ -37,6 +37,7 @@ same paths.
 | ReRBR experimental physics (built on NGP 7): engine models | `notes/engine-model.md` |
 | Tyre model (brush-v1, in `--physics experimental`); NGP's tyre as it runs, published targets | `notes/tyre-model.md` |
 | Car model (ours, design): one car description for NGP, our models, AC-style and future physics | `notes/car-model.md` |
+| Physical car (ours, design): our car physics from the spec's core, the world–car contract, closeness tests against NGP | `notes/physical-car.md` |
 | Cameras, HUD, launcher | `notes/cameras-hud-launcher.md` |
 | Steering input (ours): sticks and keys, the steering filter's additions | `notes/steering-input.md` |
 | Standalone install-file audit (ours) | `notes/standalone.md` |
