@@ -133,9 +133,11 @@ fn known(code: &str) -> Option<Surface> {
         "GLD" => 13,
         "GMD" | "GVO" | "GLE" | "GHD" => 41,
         "GBK" | "GTP" => 1,
-        // Rock among gravel roads (Greece), loose and coarse: never tarmac on a gravel stage.
+        // Rock among gravel roads (Greece), loose and coarse: never tarmac on a gravel stage, though DiRT Rally 2.0
+        // files it under its tarmac class (`TRM_`): its rocky verges would grip like a road.
         "ROK" | "RBK" => 49,
-        "SND" | "SIL" | "SDC" | "SDT" => 9,
+        // Sand: DiRT Rally 2.0's deepest loose layer (`SND+` 30 mm), NGP's deepest gravel.
+        "SND" | "SIL" | "SDC" | "SDT" => 33,
         // Dirt is gravel's class in DiRT Rally 2.0 (`GLD_`), 10 mm deep.
         "DRT" | "DTA" => 5,
         "DBK" | "DLE" => 141,
