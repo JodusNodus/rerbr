@@ -1,4 +1,4 @@
-# Physical car (ours, design; agreed with the user 2026-12-10, nothing built)
+# Physical car (ours, design; agreed with the user 2026-12-10, nothing built; slice 1 not started)
 
 Our own car physics, built from the car spec's physical core alone ([car-model.md](car-model.md), "Modules": "our
 physics, the core only, never reads a namespace"). NGP's faithful car (the port) stays as the reference.
@@ -171,22 +171,17 @@ Growth by fidelity: a minimal complete car first, then measure, then raise the s
    clutch, the VCU's player-facing part, then whatever the report ranks furthest off.
 6. Contract items 5-6, `--live`, the launcher switch; AC cars from their core.
 
-## Open questions (the user's)
+## Decisions (user, 2026-12-10)
 
-1. The bar: are the proposed tolerances and the 3 x noise-floor rule right, and is "close enough" all tests on all 42
-   cars, or a share (e.g. 90 % of car x metric)?
-2. Tyre for the physical car: the brush with parameters derived once from NGP's tables at import (a core value with
-   `Source::Derived`, so runtime reads of `ngp.*` stay 0 but NGP still informs the numbers), or published/generic
-   parameters by tyre class (no NGP at all, closeness then measured against `ngp-brush`)?
-3. Surface friction: the world's (a material's friction levels per class, as the stage gives) or the tyre's (NGP's model:
-   each tyre type's friction per surface class)?
-4. The contract's home: `rbr_physics::car` (as agreed), or a small crate both sides depend on, so `rerbr-car-physics`
-   does not compile all of `rbr-physics`?
-5. Collisions with objects and walls for the physical car: the world's solver with the car as an entity (contract item
-   5), or the car's own contacts against the world's geometry? Until then: pads and clean stage runs only.
-6. Where the player's driving aids live for a non-NGP car (clutch help, auto shift, anti-stall: NGP's VCU today): in
-   the physical car, or car-neutral in gameplay?
-7. `rerbr-car-tests` vs the Python harness: port the metric definitions to Rust (one source, cargo-tested) or keep the
-   scripts and make the crate a thin runner? And does the comparison run as `rbr-standalone --car-tests` (it owns the
-   boot) or does the boot move to a library?
-8. Is `physical` a launcher option at milestone 1, or a dev profile until it passes the bar?
+1. The bar: the tolerances above with `max(band, 3 x floor)`; close enough = 90 % of car x metric pass and no car fails a
+   whole test. Recalibrated after the first measurements.
+2. Tyre: the brush with parameters derived once from NGP's compound tables at import (`Source::Derived`), kept in the
+   shared compound library, not per car; published parameters later.
+3. Surface friction: split. The world gives the material (class, wetness, looseness); each tyre compound gives its
+   friction per material class (a pair property, as NGP has it).
+4. The contract lives in `rbr_physics::car` (`rbr-tyre` already depends on `rbr-physics`, a separate crate saves nothing yet).
+5. Collisions with objects: the world's solver, the physical car as an entity (contract item 5).
+6. Driving aids (clutch help, auto shift, anti-stall): car-neutral, in gameplay.
+7. Metrics ported to Rust in `rerbr-car-tests` (one source, cargo-tested); run as `rbr-standalone --car-tests` for now,
+   the boot to a library later.
+8. `physical` stays a dev profile until it passes the bar (a hidden launcher switch to feel it early is fine).
