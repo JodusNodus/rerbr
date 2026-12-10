@@ -1,36 +1,37 @@
-//! `--car-spec FILE`: a v2 car spec (`notes/car-model.md`) as the car. The faithful physics still reads an NGP pack, so
-//! the spec's pack is written to a temporary folder (the pack loader takes paths, not bytes) and removed on drop; the
-//! car init runs unchanged on it. A spec without an `ngp` namespace is refused: the faithful init needs it.
+//! The car init's parsed files from a car spec (`--car-spec`, and every pack car: pack -> spec -> init,
+//! `notes/car-model.md` step 3): the four trees the boot's loader takes for the surface
+//! (`rbr_ngp_car::init_nodes`). No pack text is rendered or written. A spec without an `ngp` namespace is
+//! refused: the faithful init needs it.
 
 use rbr_car_spec::car::Car;
-use std::path::{Path, PathBuf};
+use rbr_formats::car_pack;
+use rbr_formats::lsp::Node;
+use std::collections::BTreeMap;
+use std::path::Path;
 
-/// The temporary folder holding a spec's pack.
-pub struct SpecPack(PathBuf);
-
-impl SpecPack {
-    pub fn write(spec: &Path) -> Result<SpecPack, String> {
-        let car = Car::read(spec).map_err(|e| format!("--car-spec {}: {e}", spec.display()))?;
-        if !car.namespaces.contains_key(rbr_ngp_car::NAMESPACE) {
-            return Err(format!(
-                "--car-spec {}: the spec has no `ngp` namespace; the faithful physics needs it (import a pack with `ngp-car import`)",
-                spec.display()
-            ));
-        }
-        let files = rbr_ngp_car::export(&car).map_err(|e| format!("--car-spec {}: {e}", spec.display()))?;
-        let dir = std::env::temp_dir().join(format!("rbr-car-spec-{}", std::process::id()));
-        let pack = SpecPack(dir);
-        rbr_ngp_car::write_dir(&files, &pack.0)?;
-        Ok(pack)
+/// A v2 spec with an `ngp` namespace, as [`rbr_ngp_car::init_nodes`] needs.
+fn spec(path: &Path) -> Result<Car, String> {
+    let car = Car::read(path).map_err(|e| format!("--car-spec {}: {e}", path.display()))?;
+    if !car.namespaces.contains_key(rbr_ngp_car::NAMESPACE) {
+        return Err(format!(
+            "--car-spec {}: the spec has no `ngp` namespace; the faithful physics needs it (import a pack with `ngp-car import`)",
+            path.display()
+        ));
     }
-
-    pub fn dir(&self) -> &Path {
-        &self.0
-    }
+    Ok(car)
 }
 
-impl Drop for SpecPack {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
+/// The init trees for `surface` built from the spec at `path`.
+pub fn from_spec(path: &Path, surface: &str) -> Result<BTreeMap<String, Vec<Node>>, String> {
+    rbr_ngp_car::init_nodes(&spec(path)?, surface).map_err(|e| format!("--car-spec {}: {e}", path.display()))
+}
+
+/// The init trees for `surface` built from `pack` through its spec (`rbr_ngp_car::import`): normal pack
+/// loading, so the gate drives the spec path.
+pub fn from_pack(pack: &car_pack::Pack, surface: &str) -> Result<BTreeMap<String, Vec<Node>>, String> {
+    let name = pack.path().file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let files: Vec<rbr_ngp_car::PackFile> =
+        pack.files()?.into_iter().map(|(name, bytes)| rbr_ngp_car::PackFile { name, bytes }).collect();
+    let done = rbr_ngp_car::import(&name, &files).map_err(|e| format!("{}: {e}", pack.path().display()))?;
+    rbr_ngp_car::init_nodes(&done.car, surface)
 }

@@ -74,7 +74,7 @@ pub fn race_weather(args: &Args, map: u32) -> Result<(Preset, Weather), String> 
 fn rsf_car(data: Data, key: &str) -> Result<(Data, boot::CarPack), String> {
     let selected = rsf::select(data, key, std::env::var_os("RBR_RSF").as_deref().map(Path::new))?;
     eprintln!("{}", selected.describe());
-    Ok((selected.data, boot::CarPack { pack: selected.pack, tyre_brand: selected.tyre_brand }))
+    Ok((selected.data, boot::CarPack { pack: selected.pack, tyre_brand: selected.tyre_brand, init_nodes: None }))
 }
 
 /// The root group of a setup file (`--setup`), checked as a setup (`rbr_gameplay::setup`).
@@ -94,23 +94,31 @@ pub fn race(args: &Args, data: Data, stage: &StageData, car: u32) -> Result<(Dat
         None => boot::surface(stage.number),
     });
     let tyre = args.tyre.or_else(|| recording.and_then(|r| recorded_word(r, 3))).unwrap_or(boot::default_tyre(surface));
-    let (data, car_pack) = match args.rsf_car.as_deref() {
+    let (data, mut car_pack) = match args.rsf_car.as_deref() {
         Some(key) => {
-            let (data, mut pack) = rsf_car(data, key)?;
-            if let (Some(_), Some(dir)) = (&args.car_spec, &args.pack_car.pack) {
-                pack.pack = car_pack::Pack::open(dir)?;
-            }
+            let (data, pack) = rsf_car(data, key)?;
             (data, Some(pack))
         }
         None if args.pack_car.pack.is_some() => {
             let key = args.pack_car.key.as_deref().unwrap_or("pack car");
             let selected = args.pack_car.resolve(data)?;
             eprintln!("{}", selected.describe(key, None));
-            let (data, pack) = (selected.data, boot::CarPack { pack: selected.pack, tyre_brand: selected.tyre_brand });
+            let (data, pack) = (
+                selected.data,
+                boot::CarPack { pack: selected.pack, tyre_brand: selected.tyre_brand, init_nodes: None },
+            );
             (data, Some(pack))
         }
         None => (data, None),
     };
+    // The init's files come from the car's spec (step 3): `--car-spec`'s if given, else the pack imported — the
+    // pack itself is read only for that import, and the boot loads the built files.
+    if let Some(pack) = &mut car_pack {
+        pack.init_nodes = Some(match &args.car_spec {
+            Some(spec) => crate::car_spec::from_spec(spec, surface)?,
+            None => crate::car_spec::from_pack(&pack.pack, surface)?,
+        });
+    }
     let (preset, weather) = race_weather(args, stage.number)?;
     let (wear, wetness) = weather.mat_words();
     eprintln!(
@@ -231,7 +239,7 @@ mod tests {
         let weather =
             Weather { map: 54, row: None, letter: 0, cloud: 0, cloud_letter: 0, preset: 0, wetness: 0, wear: 0 };
         let race = boot::Race {
-            car_pack: Some(boot::CarPack { pack, tyre_brand: "pirelli" }),
+            car_pack: Some(boot::CarPack { pack, tyre_brand: "pirelli", init_nodes: None }),
             ..boot::Race::quick_race(54, car_pack::SLOT, 4, weather, ngp)
         };
         let car = |group: Option<&str>, year| {

@@ -142,6 +142,10 @@ pub struct CarPack {
     pub pack: car_pack::Pack,
     /// The folder of its `Physics/<brand>/tyres.lsp` (`car_pack::Resolved::tyre_brand`).
     pub tyre_brand: &'static str,
+    /// The parsed init files for the race's surface built from the car's spec (`car_spec::from_pack`/`from_spec`,
+    /// `notes/car-model.md` step 3), keyed by their name inside the pack, lowercased: the boot's loader takes
+    /// these trees instead of reading and parsing the pack's files. `None` reads the pack itself.
+    pub init_nodes: Option<std::collections::BTreeMap<String, Vec<rbr_formats::lsp::Node>>>,
 }
 
 impl Race {
@@ -447,6 +451,9 @@ fn read(data: &Data, path: &str) -> Result<Vec<u8>, String> {
 }
 
 fn lsp_root(data: &Data, race: &Race, files: &CarFiles, archive: &str, name: &str) -> Result<Vec<Node>, String> {
+    if let Some(tree) = spec_nodes(race, &files.dir, name) {
+        return Ok(load::root(&tree).ok_or(format!("{name}: no root group"))?.to_vec());
+    }
     let text = match pack_file(race, &files.dir, name) {
         Some(bytes) => String::from_utf8_lossy(&bytes?).into_owned(),
         // `prime.lsp` is embedded-only (`rbr_formats::prime_lsp`): the built-in table, never the retail file.
@@ -473,6 +480,12 @@ fn lsp_root(data: &Data, race: &Race, files: &CarFiles, archive: &str, name: &st
 fn pack_file(race: &Race, dir: &str, name: &str) -> Option<Result<Vec<u8>, String>> {
     let rest = name.strip_prefix(dir)?;
     Some(race.car_pack.as_ref()?.pack.read(rest))
+}
+
+/// The spec-built parsed tree for `name` (a file under `dir`) when the race's car carries one.
+fn spec_nodes(race: &Race, dir: &str, name: &str) -> Option<Vec<rbr_formats::lsp::Node>> {
+    let rest = name.strip_prefix(dir)?;
+    race.car_pack.as_ref()?.init_nodes.as_ref()?.get(&rest.to_ascii_lowercase()).cloned()
 }
 
 /// The car placement `part` at `at` (its handle, the registry index `index`, the damage handler `hook`), as the car
@@ -848,7 +861,7 @@ mod tests {
             [0, 3, 5, 6, 7].map(|car| tyre_brand(&race(car, None))),
             ["michelin", "michelin", "pirelli", "michelin", "pirelli"]
         );
-        let pack = |tyre_brand| Some(CarPack { pack: car_pack::Pack::Dir("p".into()), tyre_brand });
+        let pack = |tyre_brand| Some(CarPack { pack: car_pack::Pack::Dir("p".into()), tyre_brand, init_nodes: None });
         assert_eq!(tyre_brand(&race(car_pack::SLOT, pack("michelin"))), "michelin");
         assert_eq!(tyre_brand(&race(0, pack("pirelli"))), "pirelli");
     }

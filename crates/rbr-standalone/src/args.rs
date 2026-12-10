@@ -154,8 +154,8 @@ pub struct Args {
     /// A pack car under `--ngp-physics`, instead of a retail `--car` ([`car_pack::Flags`]). The launcher resolves
     /// every pack car to these; `--rsf-car` stays as the developer entry for an RSF install.
     pub pack_car: car_pack::Flags,
-    /// `--car-spec FILE`: a v2 car spec (`notes/car-model.md`) in place of `--car-pack`; `main` writes its NGP pack to a
-    /// temporary folder and `pack_car.pack` points there.
+    /// `--car-spec FILE`: a v2 car spec (`notes/car-model.md`) in place of `--car-pack`; the init's files are built
+    /// from it in memory (`car_spec`), nothing is written.
     pub car_spec: Option<PathBuf>,
     /// `--ffb-sensitivity G,T,S`: NGP's force-feedback sensitivity percentages (`boot::Race::ffb_sensitivity`).
     pub ffb_sensitivity: Option<[i32; 3]>,

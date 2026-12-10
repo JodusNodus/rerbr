@@ -164,19 +164,6 @@ fn run() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    // `--car-spec`: the spec's NGP pack in a temporary folder, removed when the run ends.
-    let _spec_pack = match args.car_spec.as_deref().map(car_spec::SpecPack::write).transpose() {
-        Ok(pack) => {
-            if let Some(pack) = &pack {
-                args.pack_car.pack = Some(pack.dir().to_owned());
-            }
-            pack
-        }
-        Err(e) => {
-            eprintln!("{e}");
-            return ExitCode::FAILURE;
-        }
-    };
     let patch = std::env::var_os("RBR_PATCH").map(PathBuf::from);
     let data = Data::new(args.data.clone(), patch);
     if let (Some(rsf), true) = (&args.rsf, args.stage.is_empty()) {
