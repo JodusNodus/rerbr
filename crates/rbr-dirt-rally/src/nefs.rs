@@ -260,15 +260,36 @@ impl Nefs {
         }
         let mut header = intro.to_vec();
         header.extend(rest);
-        let nefs = Nefs::parse_header(path, file, &header, key, version)?;
-        Ok(nefs)
+        let writable = header.get(u32_at(&header, 136)? as usize..).ok_or("writable table past the header")?;
+        Nefs::parse_header(path, file, &header, writable, key, version)
     }
 
-    fn parse_header(path: &Path, file: std::fs::File, h: &[u8], key: [u8; 32], version: u32) -> Result<Nefs, String> {
+    /// Opens a headless archive (`game.dat`...): the plain header at `header` (the executable's bytes from its
+    /// `NeFS` magic) and its writable entry table `writable` (4 bytes an entry: volume, flags), which the
+    /// executable keeps apart, with `data` the data file.
+    pub fn open_headless(data: &Path, header: &[u8], writable: &[u8]) -> Result<Nefs, String> {
+        let file = std::fs::File::open(data).map_err(|e| format!("{}: {e}", data.display()))?;
+        if !header.starts_with(b"NeFS") {
+            return Err("not a NeFS header".to_string());
+        }
+        let version = u32_at(header, 104)?;
+        if !(0x20000..0x30000).contains(&version) {
+            return Err(format!("NeFS version {version:#x}, only 2.0 is read"));
+        }
+        Nefs::parse_header(data, file, header, writable, parse_key(header)?, version)
+    }
+
+    fn parse_header(
+        path: &Path,
+        file: std::fs::File,
+        h: &[u8],
+        writable: &[u8],
+        key: [u8; 32],
+        version: u32,
+    ) -> Result<Nefs, String> {
         let bad = |e: String| format!("{}: {e}", path.display());
         let num_volumes = u16_at(h, 128).map_err(bad)? as usize;
         let entry_at = u32_at(h, 132).map_err(bad)? as usize;
-        let writable_at = u32_at(h, 136).map_err(bad)? as usize;
         let shared_at = u32_at(h, 140).map_err(bad)? as usize;
         let name_at = u32_at(h, 148).map_err(bad)? as usize;
         let block_at = u32_at(h, 152).map_err(bad)? as usize;
@@ -310,7 +331,7 @@ impl Nefs {
                 .ok_or_else(|| format!("entry {i}: shared info {shared_idx} of {}", shared.len()))
                 .map_err(bad)?;
             let (_, _, name_off, size, _) = (s[0] as usize, s[1], s[2] as usize, u64::from(s[3]), s[4]);
-            let flags = u16_at(h, writable_at + 4 * i + 2).map_err(bad)?;
+            let flags = u16_at(writable, 4 * i + 2).map_err(bad)?;
             // The full path: walk parents to the root, whose parent is itself.
             let mut parts = vec![name(name_off).map_err(bad)?];
             let (mut at, mut hops) = (i, 0);

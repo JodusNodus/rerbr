@@ -14,6 +14,7 @@ pub mod binxml;
 pub mod cli;
 pub mod collision;
 pub mod dev;
+pub mod exe;
 pub mod frame;
 pub mod grade;
 pub mod grass;
