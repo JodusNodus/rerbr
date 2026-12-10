@@ -260,8 +260,12 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
   the car body's grid), the car's 0x8c from the retire check and the school's water meshes. An unknown vtable
   panics. The ports ask by name, not by slot or target (`WakeHost` for the solver's wake tests, `ListTest` for
   `RegWall`), so these slots' bindings are deleted. Also by kind: 0x30/0x34 frames, 0xcc to 0xf4 contact slots,
-  0x11c/0x120 boxes, 0x128 impulse, 0x138, 0x13c inverse mass, 0x140. Still by address (`vtable_target`): the walks'
-  child calls, the window, the force pass, the frame hooks. The collision system's slot 0 is a direct call with a
+  0x11c/0x120 boxes, 0x128 impulse, 0x138, 0x13c inverse mass, 0x140. The step phases (0x20, 0x24, 0x48, 0x54,
+  0x58, 0x5c, 0x64, 0x6c, 0x98), window refresh (0x40), sleep (0x94), force/torque applies (0x70/0x74), name (0)
+  and parent refile (0x158) also dispatch by kind; their existing ports keep the run counts and original call depths
+  (drive2/5 84084/84084 and poison, aids 84084 steps). The body-list phases no longer fetch vtable targets;
+  unsupported slots that had no port still stop. Still by address (`vtable_target`): the walks' child calls and the
+  frame hooks. The collision system's slot 0 is a direct call with a
   vtable check. Ports dispatched without the original's frame read other stale stack in their nested calls: no
   recorded drive differs (final images word-identical on five drives, 2026-12-09), an unrecorded contact may.
 - Typed allocations go through the stand-in allocator (`runner/heap.rs`: placement and log).

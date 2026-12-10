@@ -46,6 +46,3 @@ impl passenger_ctor::StepHost for StepCalls<'_> {
         layout::passenger_pull(&mut self.mem, this, dt)
     }
 }
-
-/// `CSolid`'s slot 24, the call `E43Vf5C` ends in.
-pub(super) const SLOT_24: u32 = 0x60;

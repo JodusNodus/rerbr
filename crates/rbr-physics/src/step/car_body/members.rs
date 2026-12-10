@@ -157,12 +157,12 @@ fn helper_then_slot17_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32, hel
 }
 
 /// `CCar::Vf40x` (0x4e7fb0): `CSolid::Vf40` and then slot 17 of `+0xa00`.
-pub(super) fn car_vf40x_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32) -> u32 {
+pub(crate) fn car_vf40x_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32) -> u32 {
     helper_then_slot17_at(host, mem, sp, car, VF16_HELPER, 0xa00)
 }
 
 /// `CCarBody::Vf40x` (0x4eb960): `CBody::Vf40` (0x4e1120) and then slot 17 of `+0xd0`.
-pub(super) fn body_vf40x_at(host: &dyn Host, mem: &mut Mem, sp: u32, body: u32) -> u32 {
+pub(crate) fn body_vf40x_at(host: &dyn Host, mem: &mut Mem, sp: u32, body: u32) -> u32 {
     helper_then_slot17_at(host, mem, sp, body, 0x4e1120, 0xd0)
 }
 
@@ -190,14 +190,14 @@ impl car::forward::DriveCalls for Drive<'_> {
 }
 
 /// `CCar::Vf24x` (0x4e58e0): tail-jumps to the drive member at `this+0x4b0` (`E39_Nop3860`).
-pub(super) fn vf24x_at(host: &dyn Host, car: u32) -> u32 {
+pub(crate) fn vf24x_at(host: &dyn Host, car: u32) -> u32 {
     host.ran_direct();
     car::forward::forward_to_drive(&mut Drive(host), car);
     0
 }
 
 /// `CCar::Vf54x` (0x4e7f90): the E47 scratch reset followed by slot 1 of `m_scratch1690`.
-pub(super) fn reset_scratch_and_dispatch_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32) -> u32 {
+pub(crate) fn reset_scratch_and_dispatch_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32) -> u32 {
     let esp = enter(host, sp);
     let host_frame = Frame::new(host, esp);
     let mut calls = CarVf54 { mem: mem.clone(), host: &host_frame, car };

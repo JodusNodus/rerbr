@@ -69,13 +69,12 @@ pub const PENETRATION_NAME: u32 = 0x0073_f8d0;
 /// available (`SetDirty`, `Work5500`, and the profiler operations) stay in Rust; entity slots and the remaining
 /// listeners, collision work, and solver functions are dispatched by the host at their original stack depths.
 pub trait StepHost<S = Mem>: NodeHost<S> {
-    /// The node slots at `target` (`layout::PRE_STEP_SLOT` and the others, names ours): S20 and S24 with `dt`, S48,
-    /// S54 and S98 without.
-    fn pre_step(&mut self, target: u32, node: u32, dt: f32);
-    fn post_bodies(&mut self, target: u32, node: u32, dt: f32);
-    fn init_pass(&mut self, entry_sp: u32, target: u32, node: u32);
-    fn post_contact(&mut self, target: u32, node: u32);
-    fn end_step(&mut self, target: u32, node: u32);
+    /// The node's step phases, dispatched by its kind: S20 with `dt`, then S24, S48, S54 and S98.
+    fn pre_step(&mut self, node: u32, dt: f32);
+    fn post_bodies(&mut self, node: u32);
+    fn init_pass(&mut self, entry_sp: u32, node: u32);
+    fn post_contact(&mut self, node: u32);
+    fn end_step(&mut self, node: u32);
     /// The telemetry hooks (named by what they are given): 0x499e60 with the substep count, 0x499e90 after the
     /// solver.
     fn telemetry_substep(&mut self, receiver: u32, count: u32);

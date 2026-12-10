@@ -144,8 +144,7 @@ pub(super) struct Flush<'a> {
 
 impl FlushHost for Flush<'_> {
     fn flush(&mut self) -> Result<(), HostUnavailable> {
-        let target = self.mem.u32(self.mem.u32(self.this));
-        self.eax = Some(crate::step::wheel::call_wheel(self.host, self.this, 0, target, self.this, &[]).eax);
+        self.eax = Some(crate::step::entities::dispatch::name(self.host, &self.mem, self.this));
         Ok(())
     }
 }
@@ -183,7 +182,7 @@ pub(crate) fn accumulate_direct(host: &dyn Host, mem: &mut Mem, slot: u32, this:
 }
 
 /// `CSolid::E43Vf74` (0x529ea0): the scratch accumulate, then the flush when the app's flags have bit 0x4000.
-pub(super) fn e43vf74_at(host: &dyn Host, mem: &mut Mem, this: u32, pp: u32) {
+pub(crate) fn e43vf74_at(host: &dyn Host, mem: &mut Mem, this: u32, pp: u32) {
     host.ran_direct();
     let flags = flush_gate(mem);
     let mut flush = Flush { mem: mem.clone(), host, this, eax: None };
