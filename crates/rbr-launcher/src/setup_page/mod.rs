@@ -250,6 +250,9 @@ pub struct SetupPage {
     car: Result<CarSetup, String>,
     /// The car's values: their specs and ranges (`values::fields`).
     fields: Vec<values::Field>,
+    /// A spec car: no pack files for the editor's defaults and ranges (not yet), but its saved setups still
+    /// drive (their file goes to `--setup` as it is, over the spec's own defaults).
+    spec_car: bool,
     folders: Folders,
     profiles: Vec<Profile>,
     /// The setup each car drives with on each surface, the Drive page's choice.
@@ -283,6 +286,7 @@ impl SetupPage {
             car_name: String::new(),
             car: Err(String::new()),
             fields: Vec::new(),
+            spec_car: false,
             folders: Folders::default(),
             profiles: Vec::new(),
             choices,
@@ -313,15 +317,13 @@ impl SetupPage {
         }
         self.key = Some((car.key.clone(), surface));
         self.car_name = car.name.clone();
+        self.spec_car = matches!(car.physics, catalog::Physics::Spec(_));
         self.car = match &car.physics {
             catalog::Physics::Pack(pack) => match &car.model {
                 Ok(_) => pack_setup(pack, surface),
                 Err(e) => Err(e.clone()),
             },
-            catalog::Physics::Spec(_) => Err(
-                "the setup editor is not yet for spec cars: its defaults and ranges are in car.json, not a pack's files (a saved setup still drives with it)"
-                    .into(),
-            ),
+            catalog::Physics::Spec(_) => Err("setup editor not yet for spec cars".into()),
             catalog::Physics::Archive => CarSetup::load_in(archive, car.slot as usize, surface),
         };
         self.fields = values::fields(self.car.as_ref().map_or(&[][..], |c| &c.ranges));
@@ -401,6 +403,12 @@ impl SetupPage {
     /// Makes the values Start drives with the chosen setup's (the default when it is gone).
     pub fn drive_chosen(&mut self) {
         self.season = false;
+        if self.spec_car {
+            // No defaults to layer a chosen setup over yet: its file goes to the drive as it is
+            // (`current_file`), the editor's values stay the empty default.
+            self.setup = self.default_values();
+            return;
+        }
         let chosen = self.chosen().map(str::to_owned);
         self.setup = match chosen.map(|name| self.read(&name)) {
             Some(Ok(setup)) => setup,
@@ -443,6 +451,14 @@ impl SetupPage {
 
     /// The setup file to start with: the values Start drives with, unless they are the default (none then).
     pub fn current_file(&self, here: &Path) -> Result<Option<PathBuf>, String> {
+        if self.spec_car {
+            // The chosen saved setup's file as it is (over the spec's defaults at boot), or none: the spec's
+            // own default setup, with no `--setup`.
+            return Ok(self
+                .chosen()
+                .and_then(|name| self.profiles.iter().find(|p| p.id == name))
+                .map(|p| p.path.clone()));
+        }
         let car = self.car.as_ref().map_err(|e| e.clone())?;
         if self.setup == car.default {
             return Ok(None);
@@ -1005,6 +1021,31 @@ mod tests {
         for bad in ["", "  ", "../x", "a\\b", "c:x", &"a".repeat(MAX_NAME + 1)] {
             assert!(valid_name(bad).is_err(), "{bad:?}");
         }
+    }
+
+    /// A spec car's editor has no defaults yet, but Start is not refused: with no chosen setup it drives
+    /// with none (the spec's own), and a saved setup of its folder goes to `--setup` as its file.
+    #[test]
+    fn a_spec_car_drives_with_no_setup_or_its_saved_one() {
+        let root = crate::test_dir("setup-spec");
+        let here = root.join("here");
+        let setup_file = here.join("setups/evo/gravel_Mine.lsp");
+        write(setup_file.clone());
+        let car = Car {
+            name: "Evo Spec".into(),
+            slot: rbr_formats::car_pack::SLOT,
+            physics: catalog::Physics::Spec(root.join("vehicles/evo/car.json")),
+            key: "spec-evo".into(),
+            ..Car::default()
+        };
+        let mut page = SetupPage::new(SetupChoices::default());
+        page.select(&here, &root.join("rsf"), &car, &root.join("archive.rbz"), "gravel");
+        assert!(page.car.as_ref().unwrap_err().contains("not yet for spec cars"));
+        assert_eq!(page.current_file(&here).unwrap(), None);
+        page.choices.set("Evo Spec", "gravel", Some("Mine"));
+        page.drive_chosen();
+        assert_eq!(page.current_file(&here).unwrap(), Some(setup_file));
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     /// Every NGP car pack of the RSF install (`RBR_RSF`) with plain setup files gives the page its defaults and ranges
