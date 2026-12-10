@@ -42,7 +42,7 @@ pub fn wire_damage<S: CarStore>(calls: &mut impl WiringCalls<S>, mem: &mut S, ca
         }
     }
     for i in 0..4 {
-        let mounted = mem.u32(layout::mounted_slot(car, i));
+        let mounted = mem.mounted_body(car, i);
         if mounted != 0 {
             calls.call(callee::MOUNTED_ATTACH, mounted, &[handler::mounted(damage, i)]);
             calls.call(callee::MOUNTED_REFRESH, mounted, &[]);

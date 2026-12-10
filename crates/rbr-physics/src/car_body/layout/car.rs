@@ -411,9 +411,10 @@ impl<S: CarFields> CarStore for S {
         self.u32(keeper + 0x160e0)
     }
 
-    /// The object pointer at +0x490 + 4 i (`CCar::Vf64x`'s loop over four objects).
+    /// The mounted body in slot `i` of the car's four (+0x490 + 4 i), or 0: the held slots while held, else the
+    /// image's.
     fn mounted_body(&self, car: u32, i: u32) -> u32 {
-        self.u32(car + 0x490 + 4 * i)
+        self.word(car + 0x490 + 4 * i)
     }
 
     /// The brake-wall penetration (`m_wallPenetration`, +0x166c, m): `Sim7AD0` acts only while it is above 0.
@@ -680,9 +681,9 @@ impl<S: CarFields> CarStore for S {
         self.set_word(car + 0x480 + 4 * i, 0);
     }
 
-    /// Clears the mounted body's slot (+0x490 + 4 i).
+    /// Clears the mounted body's slot (+0x490 + 4 i) through the held slots.
     fn clear_mounted_body(&mut self, car: u32, i: u32) {
-        self.set_u32(car + 0x490 + 4 * i, 0);
+        self.set_word(car + 0x490 + 4 * i, 0);
     }
 
     /// The car's four wheel pointers (+0x470 to +0x47c), read as they are (`CCar::UpdateA720` calls each one).
