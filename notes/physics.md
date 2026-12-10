@@ -649,6 +649,10 @@ Stages, each bit-exact and on the poison build; after the dispatch round (slots 
    `drain_events_at`, `refresh_events_at`, `query_bodies_at`, `apply_impulse_at`, and `relative_velocity_at` through
    `on_collision`. Stage 3 complete.
 4. Per-entity words typed: flags +0x60, grid +0x64, bounds +0x80; the world entities (ground, wall, dummy, mesh).
+   Done for flags +0x60 and grid +0x64 (2026-12-10, `refactor/entity-flags`): `Entities` holds every entity's
+   `flags` (+0x60) and `grid` (+0x64) words (owned, poisoned, lowered when dirty), routed through `Entities::read`/`write`
+   and `flags_at`/`grid_at` across `car_body`, `wheel`, `rigid_body`, `collision`, `physics_core`, `probe_cache`,
+   and `step::entities::dispatch`. Remaining: bounds +0x80 and world entities (ground, wall, dummy, mesh).
 5. Boot builds the world from the game files; the lift from the image goes.
 
 ## Scenery

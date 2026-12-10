@@ -28,7 +28,10 @@ pub fn takes_part(host: &dyn Host, mem: &mut Mem, entity: u32) -> u32 {
 pub fn has_grid(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
     host.ran_direct();
     match kind_of(mem, entity) {
-        Kind::Body(_) => collision::body_has_grid(mem, entity) as u32,
+        Kind::Body(_) => {
+            let grid = host.typed().entities.grid_at(entity).unwrap_or_else(|| collision::Body::new(entity).grid(mem));
+            (grid != 0) as u32
+        }
         kind => panic!("slot 0x10c (has grid) on {kind:?} at {entity:#x}"),
     }
 }
@@ -38,7 +41,10 @@ pub fn has_grid(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
 pub fn grid_active(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
     host.ran_direct();
     match kind_of(mem, entity) {
-        Kind::Body(_) => collision::body_grid_active(mem, entity) as u32,
+        Kind::Body(_) => {
+            let grid = host.typed().entities.grid_at(entity).unwrap_or_else(|| collision::Body::new(entity).grid(mem));
+            (grid != 0 && collision::ColGrid::new(grid).active(mem) != 0) as u32
+        }
         Kind::World(World::Ground) => crate::entities::ground::present() as u32,
         Kind::World(World::Wall) => collision::wall_tree::is_active(),
         Kind::World(World::Dummy) => crate::entities::dummy::present() as u32,
@@ -51,7 +57,9 @@ pub fn grid_active(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
 pub fn entity_grid(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
     host.ran_direct();
     match kind_of(mem, entity) {
-        Kind::Body(_) => collision::Body::new(entity).grid(mem),
+        Kind::Body(_) => {
+            host.typed().entities.grid_at(entity).unwrap_or_else(|| collision::Body::new(entity).grid(mem))
+        }
         Kind::World(_) => zero_hook(),
     }
 }
@@ -61,7 +69,10 @@ pub fn entity_grid(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
 pub fn contact_check(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
     host.ran_direct();
     match kind_of(mem, entity) {
-        Kind::Body(_) => collision::body_has_grid(mem, entity) as u32,
+        Kind::Body(_) => {
+            let grid = host.typed().entities.grid_at(entity).unwrap_or_else(|| collision::Body::new(entity).grid(mem));
+            (grid != 0) as u32
+        }
         Kind::World(World::Ground) => crate::entities::ground::present() as u32,
         Kind::World(_) => zero_hook(),
     }

@@ -431,7 +431,8 @@ impl KernelHost for Detector<'_> {
         let (ret, host, frame) = (crate::step::runner::CALL_RET, self.host, self.b);
         let corners = || last.and_then(|c| c.for_call(frame - 0xc, frame + 0x28, frame + 0x20, host.entered()));
         let next = |mem: &Mem, node| crate::step::collision::cell_word(host, mem, node);
-        self.kernel.tests(mem, ret, frame, node, (mask, excluded), (corners, next))
+        let typed = host.typed();
+        self.kernel.tests(mem, Some(&typed.entities), ret, frame, node, (mask, excluded), (corners, next))
     }
 
     fn cell_first(&self, mem: &Mem, cell: u32) -> u32 {
@@ -440,6 +441,10 @@ impl KernelHost for Detector<'_> {
 
     fn cell_next(&self, mem: &Mem, node: u32) -> u32 {
         crate::step::collision::cell_word(self.host, mem, node)
+    }
+
+    fn entity_flags(&self, mem: &Mem, entity: u32) -> u32 {
+        self.host.typed().entities.flags_at(entity).unwrap_or_else(|| mem.u32(entity + 0x60))
     }
 }
 

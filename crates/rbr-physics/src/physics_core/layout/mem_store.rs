@@ -216,7 +216,11 @@ impl<S: CoreFields> CoreStore for S {
     }
 
     fn solid_advanced(&self, solid: u32) -> bool {
-        advanced_by_contact_step(self.u8(solid + SOLID_FLAGS_AT))
+        let byte = match self.entity_lists().and_then(|e| e.flags_at(solid)) {
+            Some(flags) => flags as u8,
+            None => self.u8(solid + SOLID_FLAGS_AT),
+        };
+        advanced_by_contact_step(byte)
     }
 
     fn telemetry(&self) -> u32 {

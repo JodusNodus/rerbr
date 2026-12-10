@@ -31,8 +31,11 @@ const LIST_OFFSETS: [u32; 4] = [0x450, 0x460, 0x470, 0x480];
 /// An entity's held list words, in this order: its links (+0x10/+0x14/+0x18), then its child head, tail and count
 /// (+0x48/+0x4c/+0x50).
 const WORD_OFFSETS: [u32; 6] = [0x10, 0x14, 0x18, 0x48, 0x4c, 0x50];
-/// The furthest held list word from an entity's address.
-const LAST_WORD: u32 = 0x50;
+/// An entity's flags word (+0x60) and collision grid pointer (+0x64).
+const FLAGS_AT: u32 = 0x60;
+const GRID_AT: u32 = 0x64;
+/// The furthest held common entity word from an entity's address.
+const LAST_WORD: u32 = GRID_AT;
 
 /// An entity's six list words held with entity references as `Option<EntityId>`:
 /// - `next` (+0x10), `prev` (+0x14): sibling/list links as entity ids
@@ -194,6 +197,11 @@ struct Entity {
     lists: Cell<EntityLinks>,
     lifted: Cell<EntityLinks>,
     lists_dirty: Cell<bool>,
+    flags: Cell<u32>,
+    flags_lifted: Cell<u32>,
+    grid: Cell<u32>,
+    grid_lifted: Cell<u32>,
+    common_dirty: Cell<bool>,
     parent: Cell<Option<EntityId>>,
     parent_lifted: Cell<Option<EntityId>>,
     owner: Cell<Option<EntityId>>,
@@ -210,16 +218,27 @@ impl PartialEq for Entity {
     fn eq(&self, other: &Self) -> bool {
         let excl =
             |s: &Self| (s.excl_set, s.excl_count.get(), s.excl_members.iter().map(Cell::get).collect::<Vec<_>>());
-        (self.at, self.kind, self.lists.get(), self.parent.get(), self.owner.get(), excl(self), self.solid.as_ref())
-            == (
-                other.at,
-                other.kind,
-                other.lists.get(),
-                other.parent.get(),
-                other.owner.get(),
-                excl(other),
-                other.solid.as_ref(),
-            )
+        (
+            self.at,
+            self.kind,
+            self.lists.get(),
+            self.flags.get(),
+            self.grid.get(),
+            self.parent.get(),
+            self.owner.get(),
+            excl(self),
+            self.solid.as_ref(),
+        ) == (
+            other.at,
+            other.kind,
+            other.lists.get(),
+            other.flags.get(),
+            other.grid.get(),
+            other.parent.get(),
+            other.owner.get(),
+            excl(other),
+            other.solid.as_ref(),
+        )
     }
 }
 
@@ -344,6 +363,8 @@ impl Entities {
             .map(|at| {
                 let kind = kind_of(mem, at);
                 let lists = EntityLinks::lift(mem, &starts, at);
+                let flags = mem.u32(at + FLAGS_AT);
+                let grid = mem.u32(at + GRID_AT);
                 let solid = is_solid(kind).then(|| {
                     let (name, own) = car_names.get(&at).copied().unwrap_or(("prop solid", own_of(kind)));
                     HeldSolid::lift(mem, at, name, own)
@@ -355,6 +376,11 @@ impl Entities {
                     lists: Cell::new(lists),
                     lifted: Cell::new(lists),
                     lists_dirty: Cell::new(false),
+                    flags: Cell::new(flags),
+                    flags_lifted: Cell::new(flags),
+                    grid: Cell::new(grid),
+                    grid_lifted: Cell::new(grid),
+                    common_dirty: Cell::new(false),
                     parent: Cell::new(None),
                     parent_lifted: Cell::new(None),
                     owner: Cell::new(None),
@@ -475,6 +501,18 @@ impl Entities {
                     e.lifted.set(words);
                 }
             }
+            if e.common_dirty.take() {
+                let (flags, flags_image) = (e.flags.get(), e.flags_lifted.get());
+                if flags != flags_image {
+                    mem.set_u32(e.at + FLAGS_AT, flags);
+                    e.flags_lifted.set(flags);
+                }
+                let (grid, grid_image) = (e.grid.get(), e.grid_lifted.get());
+                if grid != grid_image {
+                    mem.set_u32(e.at + GRID_AT, grid);
+                    e.grid_lifted.set(grid);
+                }
+            }
             if e.rel_dirty.take() {
                 let (parent, parent_image) = (e.parent.get(), e.parent_lifted.get());
                 if parent != parent_image {
@@ -517,6 +555,8 @@ impl Entities {
         for e in &self.entries {
             out.push((e.at + 0x10..e.at + 0x10 + 12, format!("entity {:#x} links", e.at)));
             out.push((e.at + 0x48..e.at + 0x48 + 12, format!("entity {:#x} children", e.at)));
+            out.push((e.at + FLAGS_AT..e.at + FLAGS_AT + 4, format!("entity {:#x} flags", e.at)));
+            out.push((e.at + GRID_AT..e.at + GRID_AT + 4, format!("entity {:#x} grid", e.at)));
             out.push((e.at + PARENT_AT..e.at + PARENT_AT + 4, format!("entity {:#x} parent", e.at)));
             if has_owner(e.kind) {
                 out.push((e.at + OWNER_AT..e.at + OWNER_AT + 4, format!("entity {:#x} owner", e.at)));
@@ -565,6 +605,8 @@ impl Entities {
             mix(links.child_head.map_or(u32::MAX, |id| id.0));
             mix(links.child_tail.map_or(u32::MAX, |id| id.0));
             mix(links.child_count);
+            mix(e.flags.get());
+            mix(e.grid.get());
             mix(e.parent.get().map_or(u32::MAX, |id| id.0));
             mix(e.owner.get().map_or(u32::MAX, |id| id.0));
             mix(e.excl_set);
@@ -575,6 +617,30 @@ impl Entities {
             }
         }
         h
+    }
+
+    /// The flags word (+0x60) of `id`.
+    #[inline]
+    pub fn flags(&self, id: EntityId) -> u32 {
+        self.entries[id.index()].flags.get()
+    }
+
+    /// The flags word (+0x60) of the entity at `at`, when held.
+    #[inline]
+    pub fn flags_at(&self, at: u32) -> Option<u32> {
+        Some(self.flags(self.id(at)?))
+    }
+
+    /// The collision grid pointer (+0x64) of `id`.
+    #[inline]
+    pub fn grid(&self, id: EntityId) -> u32 {
+        self.entries[id.index()].grid.get()
+    }
+
+    /// The collision grid pointer (+0x64) of the entity at `at`, when held.
+    #[inline]
+    pub fn grid_at(&self, at: u32) -> Option<u32> {
+        Some(self.grid(self.id(at)?))
     }
 
     /// The id of the entity at `at`.
@@ -756,6 +822,12 @@ impl Entities {
             return Some(self.address_of(self.body_slot(i)));
         }
         if let Some((e, off)) = self.find(at) {
+            if off == FLAGS_AT {
+                return Some(e.flags.get());
+            }
+            if off == GRID_AT {
+                return Some(e.grid.get());
+            }
             if off == PARENT_AT {
                 return Some(self.address_of(e.parent.get()));
             }
@@ -779,6 +851,16 @@ impl Entities {
             return true;
         }
         if let Some((e, off)) = self.find(at) {
+            if off == FLAGS_AT {
+                e.flags.set(value);
+                e.common_dirty.set(true);
+                return true;
+            }
+            if off == GRID_AT {
+                e.grid.set(value);
+                e.common_dirty.set(true);
+                return true;
+            }
             if off == PARENT_AT {
                 e.parent.set(id_in(&self.starts, value));
                 e.rel_dirty.set(true);

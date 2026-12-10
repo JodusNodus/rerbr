@@ -27,11 +27,10 @@ pub(super) const EVENT_BODY: u32 = 0xa0;
 pub(super) const EVENT_MATERIAL_B: u32 = 0xac;
 pub(super) const EVENT_FLAGS: u32 = 0xe4;
 
-fn refresh_side(mem: &mut Mem, event: u32, id0: u32, id1: u32, time: u32, body: u32) {
+fn refresh_side(mem: &mut Mem, event: u32, id0: u32, id1: u32, time: u32, body: u32, flags: u8, grid: u32) {
     // Retail's branch is `time < 0.5 ? id0 : id1`; reconstructed C++ uses the inverse.
     let selected_id = if mem.f32(event + time) < 0.5 { mem.u32(event + id0) } else { mem.u32(event + id1) };
-    if selected_id == 0 && body != 0 && mem.u8(body + 0x60) & 2 != 0 {
-        let grid = mem.u32(body + BODY_GRID);
+    if selected_id == 0 && body != 0 && flags & 2 != 0 {
         mem.set_u32(event + id0, u32::from(mem.u8(grid + GRID_TAG)));
         mem.set_u32(event + id1, 0);
         mem.set_u32(event + time, 0.0f32.to_bits());
@@ -39,15 +38,39 @@ fn refresh_side(mem: &mut Mem, event: u32, id0: u32, id1: u32, time: u32, body: 
 }
 
 /// E37Refresh4A20 (0x4f4a20) (name ours): refresh both material ids from their owning body's active grid tag,
-/// taking the event's body (`+0xa0`) and partner (`+0x98`) from the caller's typed store.
-pub fn refresh_materials_for(mem: &mut Mem, event: u32, body: u32, partner: u32) {
-    refresh_side(mem, event, EVENT_MATERIAL_A, EVENT_MATERIAL_A + 4, EVENT_MATERIAL_A + 8, partner);
-    refresh_side(mem, event, EVENT_MATERIAL_B, EVENT_MATERIAL_B + 4, EVENT_MATERIAL_B + 8, body);
+/// taking the event's body (`+0xa0`) and partner (`+0x98`) with their flags and grids from the caller's typed store.
+#[allow(clippy::too_many_arguments)]
+pub fn refresh_materials_for(
+    mem: &mut Mem,
+    event: u32,
+    body: u32,
+    body_flags: u8,
+    body_grid: u32,
+    partner: u32,
+    partner_flags: u8,
+    partner_grid: u32,
+) {
+    refresh_side(
+        mem,
+        event,
+        EVENT_MATERIAL_A,
+        EVENT_MATERIAL_A + 4,
+        EVENT_MATERIAL_A + 8,
+        partner,
+        partner_flags,
+        partner_grid,
+    );
+    refresh_side(mem, event, EVENT_MATERIAL_B, EVENT_MATERIAL_B + 4, EVENT_MATERIAL_B + 8, body, body_flags, body_grid);
 }
 
 /// E37Refresh4A20 (0x4f4a20) (name ours): refresh both material ids from their owning body's active grid tag.
 pub fn refresh_materials(mem: &mut Mem, event: u32) {
-    refresh_materials_for(mem, event, mem.u32(event + EVENT_BODY), mem.u32(event + EVENT_PARTNER));
+    let body = mem.u32(event + EVENT_BODY);
+    let partner = mem.u32(event + EVENT_PARTNER);
+    let (body_flags, body_grid) = if body != 0 { (mem.u8(body + 0x60), mem.u32(body + BODY_GRID)) } else { (0, 0) };
+    let (partner_flags, partner_grid) =
+        if partner != 0 { (mem.u8(partner + 0x60), mem.u32(partner + BODY_GRID)) } else { (0, 0) };
+    refresh_materials_for(mem, event, body, body_flags, body_grid, partner, partner_flags, partner_grid);
 }
 
 /// E37Test4B20 (0x4f4b20): test for either of the event's two material flags.

@@ -27,6 +27,10 @@ impl StateHost for StateCallees<'_> {
         crate::step::call_or_trivial(self.host, self.sp, slot, owner, &[])
     }
 
+    fn owner_grid(&mut self, mem: &Mem, owner: u32) -> u32 {
+        self.host.typed().entities.grid_at(owner).unwrap_or_else(|| Body::new(owner).grid(mem))
+    }
+
     fn sync_grid(&mut self, wall: u32, body: u32, vec_a: u32, vec_b: u32) -> u32 {
         let esp = crate::step::enter(self.host, self.sp);
         super::sync_grid_at(self.host, &mut self.mem, esp, wall, body, vec_a, vec_b)
