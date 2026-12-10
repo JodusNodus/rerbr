@@ -118,6 +118,7 @@ impl BuiltDiff {
     /// The coupling impulse (torque x time) this diff passes from its faster output to its slower, for a
     /// speed difference `delta` (rad/s), capped by `equalise` (the impulse that would equalise the speeds
     /// this step). Never overshoots the equalisation, so every kind is stable at the step.
+    #[allow(clippy::too_many_arguments)]
     fn impulse(
         &self,
         delta_now: f32,
