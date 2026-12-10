@@ -192,8 +192,58 @@ fn corner_weights([z, w]: [f32; 2]) -> [f32; 3] {
     [z, (1. - z) * w, (1. - z) * (1. - w)]
 }
 
-/// DiRT Rally 2.0's `terrain_array.fx` meshes cut into one mesh per set of ground types (up to three of the array's
-/// slices, from `Color`'s R, G, B: `8 * slice + 3`, one triple at the three corners of a triangle) with a material
+/// The most layers of a material on the renderer's layer path.
+const MAX_SLICES: usize = 4;
+
+/// Triangles grouped by the slices they draw with, `sets` being each triangle's own (sorted). Neighbouring triangles (those
+/// sharing an edge by position) are grown into regions of up to four slices, so a slice's weight is continuous across the
+/// edges inside a region and both sides draw with one material; a triangle that would take a region past four slices
+/// starts another. Returns each region's slices (sorted) with its triangles, the regions of one set of slices joined.
+fn regroup(positions: &[[f32; 3]], triangles: &[[u32; 3]], sets: &[Vec<u8>]) -> BTreeMap<Vec<u8>, Vec<[u32; 3]>> {
+    let key = |i: u32| positions[i as usize].map(|c| (c * 1000.).round() as i32);
+    let mut by_edge = BTreeMap::<([i32; 3], [i32; 3]), Vec<usize>>::new();
+    for (n, t) in triangles.iter().enumerate() {
+        for k in 0..3 {
+            let (a, b) = (key(t[k]), key(t[(k + 1) % 3]));
+            by_edge.entry(if a < b { (a, b) } else { (b, a) }).or_default().push(n);
+        }
+    }
+    let mut neighbours = vec![Vec::new(); triangles.len()];
+    for pair in by_edge.values().filter(|p| p.len() == 2) {
+        neighbours[pair[0]].push(pair[1]);
+        neighbours[pair[1]].push(pair[0]);
+    }
+    let mut region = vec![false; triangles.len()];
+    let mut groups = BTreeMap::<Vec<u8>, Vec<[u32; 3]>>::new();
+    for seed in 0..triangles.len() {
+        if region[seed] {
+            continue;
+        }
+        let (mut slices, mut members, mut queue) = (sets[seed].clone(), vec![seed], vec![seed]);
+        region[seed] = true;
+        while let Some(n) = queue.pop() {
+            for &o in &neighbours[n] {
+                if region[o] {
+                    continue;
+                }
+                let mut joined = slices.clone();
+                joined.extend(&sets[o]);
+                joined.sort_unstable();
+                joined.dedup();
+                if joined.len() <= MAX_SLICES {
+                    (slices, region[o]) = (joined, true);
+                    members.push(o);
+                    queue.push(o);
+                }
+            }
+        }
+        groups.entry(slices).or_default().extend(members.into_iter().map(|n| triangles[n]));
+    }
+    groups
+}
+
+/// DiRT Rally 2.0's `terrain_array.fx` meshes cut into one mesh per set of ground types (up to four of the array's
+/// slices: a triangle names three in `Color`'s R, G, B, `8 * slice + 3`, one triple at its corners, see [`regroup`]) with a material
 /// of its own: slice textures as layers, the corner weights as the layers' vertex weights, the mesh coordinates
 /// (`ST` stream 0's `zw`) as the layers' coordinates and the colour map's atlas as the second set. Returns the meshes,
 /// the variants' materials and, for each variant's id, the source's.
@@ -216,14 +266,18 @@ fn split_array(
             out.push(m);
             continue;
         };
-        let mut groups = BTreeMap::<Vec<u8>, Vec<[u32; 3]>>::new();
-        for t in &m.triangles {
-            let c = colour[t[0] as usize];
-            let mut slices = vec![c[0] >> 3, c[1] >> 3, c[2] >> 3];
-            slices.sort_unstable();
-            slices.dedup();
-            groups.entry(slices).or_default().push(*t);
-        }
+        let sets: Vec<Vec<u8>> = m
+            .triangles
+            .iter()
+            .map(|t| {
+                let c = colour[t[0] as usize];
+                let mut slices = vec![c[0] >> 3, c[1] >> 3, c[2] >> 3];
+                slices.sort_unstable();
+                slices.dedup();
+                slices
+            })
+            .collect();
+        let groups = regroup(&m.positions, &m.triangles, &sets);
         for (slices, triangles) in groups {
             let key = slices.iter().map(u8::to_string).collect::<Vec<_>>().join(".");
             let id = format!("{}{VARIANT}{key}", m.material);
@@ -267,7 +321,7 @@ fn split_array(
                             |slice: u8| by_slice.clone().filter(|(s, _)| *s == slice).map(|(_, w)| w).sum::<f32>();
                         let w: Vec<f32> = slices.iter().map(|&s| weight(s)).collect();
                         let byte = |l: usize| (w.get(l).copied().unwrap_or(0.) * 255.).round() as u8;
-                        weights.push([byte(1), byte(2), 0, 255]);
+                        weights.push([byte(1), byte(2), byte(3), 255]);
                         v.positions.len() as u32 - 1
                     });
                 }
@@ -672,6 +726,23 @@ mod tests {
         assert_eq!(meshes[0].uv2.as_ref().unwrap().len(), 3);
         // One slice: no weights on the other layers.
         assert!(meshes[1].colour.as_ref().unwrap().iter().all(|w| w[..2] == [0, 0]));
+    }
+
+    #[test]
+    fn neighbouring_triangles_share_a_region_of_up_to_four_slices() {
+        // A strip of four triangles along x: slices {0,1,2}, {2,3}, {3,4,5} and {5,6}, then a far one with {0,1}.
+        let positions: Vec<[f32; 3]> = (0..4)
+            .flat_map(|i| [[i as f32, 0., 0.], [i as f32, 0., 1.]])
+            .chain([[9., 0., 0.], [10., 0., 0.], [9., 0., 1.]])
+            .collect();
+        let triangles = [[0, 1, 2], [2, 1, 3], [2, 3, 4], [4, 3, 5], [6, 7, 8]];
+        let sets: Vec<Vec<u8>> = vec![vec![0, 1, 2], vec![2, 3], vec![3, 4, 5], vec![5, 6], vec![0, 1]];
+        let groups = regroup(&positions, &triangles, &sets);
+        // The first two join (four slices); the third would make five, so it starts a region the fourth joins.
+        assert_eq!(groups[&vec![0, 1, 2, 3]], [triangles[0], triangles[1]]);
+        assert_eq!(groups[&vec![3, 4, 5, 6]], [triangles[2], triangles[3]]);
+        assert_eq!(groups[&vec![0, 1]], [triangles[4]]);
+        assert_eq!(groups.len(), 3);
     }
 
     #[test]
