@@ -59,7 +59,7 @@ mod tests {
         mem.set_u32(BODY + 0x580, STATE);
         mem.set_u32(STATE, state);
         mem.set_u32(CAR + 0x490, BODY);
-        let entities = Entities::lift(&mem, CAR);
+        let entities = Entities::lift(&mem, CAR, &[]);
         let body = entities.id(BODY).expect("the mounted body is in the entity table");
         (mem, entities, body)
     }

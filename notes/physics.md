@@ -630,8 +630,13 @@ Stages, each bit-exact and on the poison build; after the dispatch round (slots 
    `wheel_slot`/`set_wheel_slot` beside the hinged and mounted accessors; every wheel-slot reader (the car's
    `wheel`/`wheel_contact`/`wheel_pointers`, the wiring, the snapshot, the read API, the step's wheel speeds, the
    downforce arms and the frame compare) goes through them, the arm's offset living in the wheel's layout; the boot
-   (attach, the constructor clear, lifts, defs) stays on the image. Remaining: event records, solver rows,
-   cell-link items, child lists, exclusion sets.
+   (attach, the constructor clear, lifts, defs) stays on the image. Done for exclusion sets (2026-12-10,
+   `refactor/entity-exclusion`): each entry holds its set as ids (array address, count, member words as
+   `Option<EntityId>` over the lifted count, dirty flag; lowered as count + members), the test compares ids
+   (parents through held ids, smaller set searched, tie rule kept) and step removals go through the held set;
+   the lift also holds every body filed in the collision cells (`CellLinks::bodies`, e.g. fence-post dummies),
+   which the detectors pair but no state list holds. Remaining: event records, solver rows,
+   cell-link items, child lists.
 4. Per-entity words typed: flags +0x60, grid +0x64, bounds +0x80; the world entities (ground, wall, dummy, mesh).
 5. Boot builds the world from the game files; the lift from the image goes.
 

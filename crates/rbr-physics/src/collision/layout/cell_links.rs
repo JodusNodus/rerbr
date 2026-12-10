@@ -21,6 +21,8 @@ const HEADS: u32 = 100;
 const RECORD: u32 = 0x10;
 /// The held words of a record.
 const WORDS: u32 = 3;
+/// The link's body (the filed entity), its fourth word: only the constructors write it, so it stays in the image.
+const BODY_AT: u32 = 12;
 
 /// A multiplicative hash of an address: the probe walks look a record up for every node they visit.
 #[derive(Default)]
@@ -73,6 +75,17 @@ impl CellLinks {
         listed.sort_unstable();
         listed.dedup();
         CellLinks { blocks: RefCell::new(blocks), listed, records: RefCell::default() }
+    }
+
+    /// The bodies filed in the cells' lists at the lift, each once, sorted: every entity the detectors can pair,
+    /// whether or not a state list holds it. The body's word is the link's fourth, which only the constructors
+    /// write (never held), so it is read from the image.
+    pub fn bodies(&self, image: &Mem) -> Vec<u32> {
+        let mut bodies: Vec<u32> =
+            self.listed.iter().map(|&link| image.u32(link + BODY_AT)).filter(|&body| body != 0).collect();
+        bodies.sort_unstable();
+        bodies.dedup();
+        bodies
     }
 
     /// Whether `head` is a cell's list head: one of a known link block's.

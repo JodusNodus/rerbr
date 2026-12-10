@@ -1,10 +1,11 @@
 //! The entities' small virtual slots: `CEntity`, `CDummyObject`, `CGround`, the exclusion test and the limit update.
 
-use crate::entities::exclusion::{exclusion_test, ParentTest};
+use crate::entities::exclusion::{exclusion_test, Excluder, ParentTest};
 use crate::entities::ground;
 use crate::entities::hinge_stops;
 use crate::entities::layout;
 use crate::entities::layout::DummyCalls;
+use crate::entities::layout::{Entities, EntityId};
 use crate::entities::slots::{self, FlagDispatch};
 use crate::entities::store::EntityStore;
 use crate::math::vec::Vec3;
@@ -14,32 +15,34 @@ use crate::step::entities::Op;
 use crate::step::rigid_body::with_solids;
 use crate::step::{aligned_frame, Host};
 
-/// The parent's test `CEntity::E43_ExclF80` makes first, directly on the image.
+/// The parent's test `CEntity::E43_ExclF80` makes first, on held ids.
 struct ParentCalls<'a> {
-    mem: Mem,
     host: &'a dyn Host,
 }
 
 impl ParentTest for ParentCalls<'_> {
-    fn parent_test(&mut self, parent: u32, other: u32) -> u32 {
-        exclusion_test_at(self.host, &mut self.mem, parent, other)
+    fn parent_test(&mut self, parent: EntityId, other: EntityId) -> u32 {
+        let typed = self.host.typed();
+        let (this, other) = (excluder_of(&typed.entities, parent), excluder_of(&typed.entities, other));
+        exclusion_test(self, &this, &other)
     }
 }
 
-/// `CEntity::E43_ExclF80` (0x519f80) on `this` with `other`: 0 when the entity excludes `other`.
-pub(crate) fn exclusion_test_at(host: &dyn Host, mem: &mut Mem, this: u32, other: u32) -> u32 {
+/// `id` as the exclusion test sees it: its parent id and its held set.
+fn excluder_of(entities: &Entities, id: EntityId) -> Excluder<'_> {
+    Excluder { id, parent: entities.parent(id), members: entities.exclusion(id) }
+}
+
+/// `CEntity::E43_ExclF80` (0x519f80) on `this` with `other`: 0 when the entity excludes `other`. Both are resolved
+/// to ids once, then the test compares ids (the parent recursion stays as it is in behaviour).
+pub(crate) fn exclusion_test_at(host: &dyn Host, this: u32, other: u32) -> u32 {
     host.ran_direct();
-    let mut calls = ParentCalls { mem: mem.clone(), host };
-    // The parents (+0x44) through the held parent ids (no raw offsets outside `layout`).
     let typed = host.typed();
-    let (this_parent, other_parent) =
-        (layout::parent_address(&typed.entities, mem, this), layout::parent_address(&typed.entities, mem, other));
-    drop(typed);
-    exclusion_test(
-        &mut calls,
-        &layout::load_excluder(mem, this, this_parent),
-        &layout::load_excluder(mem, other, other_parent),
-    )
+    let entities = &typed.entities;
+    let id = |at: u32| entities.id(at).unwrap_or_else(|| panic!("entity {at:#x} is not in the entity table"));
+    let (this_id, other_id) = (id(this), id(other));
+    let (this, other) = (excluder_of(entities, this_id), excluder_of(entities, other_id));
+    exclusion_test(&mut ParentCalls { host }, &this, &other)
 }
 
 /// The host calls of `CDummyObject::VfCC`, holding its frame (`frame`, its base): the origins fetched into `+0x1c`

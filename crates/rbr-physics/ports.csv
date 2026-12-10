@@ -424,7 +424,6 @@ addr,module,rust_item
 0x519eb0,entities/layout/entity_slots.rs,entities::layout::entity_slots::zero_hook
 0x519f80,entities/exclusion.rs,entities::exclusion::exclusion_test
 0x51a000,entities/exclusion.rs,entities::exclusion::alloc_exclusion_at
-0x51a060,entities/exclusion.rs,entities::exclusion::remove_exclusion_at
 0x51a120,entities/layout/functor.rs,entities::layout::functor::call_stored
 0x51a130,entities/layout/functor.rs,entities::layout::functor::call_stored
 0x51a1f0,entities/tree.rs,entities::tree::walk_pre_order

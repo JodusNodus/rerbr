@@ -37,6 +37,9 @@ const LAST_WORD: u32 = 0x50;
 /// An entity's parent link (+0x44, every entry) and owner link (+0x3d0, hinged and mounted bodies only).
 const PARENT_AT: u32 = 0x44;
 const OWNER_AT: u32 = 0x3D0;
+/// An entity's exclusion set (+0x2c, the array's address, 0 for none). The array holds `[count, members...]`
+/// with capacity fixed at allocation; the members' length is the lifted count.
+const EXCL_SET_AT: u32 = 0x2c;
 /// The car's body slots (car+0x470 + 4 i): four wheels, then four hinged, then four mounted (`CCar::Vf6cx`,
 /// the step and the wiring all loop over four mounted bodies).
 const SLOTS_AT: u32 = 0x470;
@@ -63,10 +66,43 @@ fn has_owner(kind: Kind) -> bool {
     matches!(kind, Kind::Body(Body::Hinged | Body::Mounted))
 }
 
+/// An entity's held exclusion set: the array's address (for the lower), its live count and its member words as ids
+/// over the lifted count (None for a 0 word). The slice's length is the lifted count; a step only drops the count
+/// (removals), never grows it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Exclusion<'a> {
+    /// The array's address.
+    pub set: u32,
+    /// The live count.
+    pub count: u32,
+    /// The member words as ids over the lifted count.
+    pub members: &'a [Cell<Option<EntityId>>],
+}
+
+impl Exclusion<'_> {
+    /// Whether the set's live count holds `id`.
+    pub fn holds(&self, id: EntityId) -> bool {
+        self.members[..self.count as usize].iter().any(|m| m.get() == Some(id))
+    }
+}
+
+/// The exclusion set of the entity at `at`: the array's address (0 for none), its count and its member words as ids
+/// over the lifted count (None for a 0 word). A member address not in the table is a bug (as [`id_in`]'s).
+fn lift_exclusion(mem: &Mem, starts: &[u32], at: u32) -> (u32, u32, Box<[Cell<Option<EntityId>>]>) {
+    let set = mem.u32(at + EXCL_SET_AT);
+    if set == 0 {
+        return (0, 0, Box::default());
+    }
+    let count = mem.u32(set);
+    let members = (0..count).map(|i| Cell::new(id_in(starts, mem.u32(set + 4 * (i + 1))))).collect();
+    (set, count, members)
+}
+
 /// An entity in typed storage: its address and kind, its six list words as held and as the image holds them, its
-/// parent (+0x44, every entry) and owner (+0x3d0, hinged and mounted only) as ids with their lifted copies, and its
+/// parent (+0x44, every entry) and owner (+0x3d0, hinged and mounted only) as ids with their lifted copies, its
+/// exclusion set (the array's address, its count and its member words as ids over the lifted count) and its
 /// solid's held words when it is one. `lists_dirty` is whether a list word was stored since the lift or the last
-/// lower, `rel_dirty` whether a relation was.
+/// lower, `rel_dirty` whether a relation was, `excl_dirty` whether the set was.
 #[derive(Clone, Debug)]
 struct Entity {
     at: u32,
@@ -79,13 +115,27 @@ struct Entity {
     owner: Cell<Option<EntityId>>,
     owner_lifted: Cell<Option<EntityId>>,
     rel_dirty: Cell<bool>,
+    excl_set: u32,
+    excl_count: Cell<u32>,
+    excl_members: Box<[Cell<Option<EntityId>>]>,
+    excl_dirty: Cell<bool>,
     solid: Option<HeldSolid>,
 }
 
 impl PartialEq for Entity {
     fn eq(&self, other: &Self) -> bool {
-        (self.at, self.kind, self.lists.get(), self.parent.get(), self.owner.get(), self.solid.as_ref())
-            == (other.at, other.kind, other.lists.get(), other.parent.get(), other.owner.get(), other.solid.as_ref())
+        let excl =
+            |s: &Self| (s.excl_set, s.excl_count.get(), s.excl_members.iter().map(Cell::get).collect::<Vec<_>>());
+        (self.at, self.kind, self.lists.get(), self.parent.get(), self.owner.get(), excl(self), self.solid.as_ref())
+            == (
+                other.at,
+                other.kind,
+                other.lists.get(),
+                other.parent.get(),
+                other.owner.get(),
+                excl(other),
+                other.solid.as_ref(),
+            )
     }
 }
 
@@ -160,9 +210,10 @@ impl PartialEq for Entities {
 }
 
 impl Entities {
-    /// Every entity reachable from the four state lists and their children, plus the car's solids, each address once,
-    /// with the heads. The kind is lifted once per entity; a solid's held words with it.
-    pub fn lift(mem: &Mem, car: u32) -> Self {
+    /// Every entity reachable from the four state lists and their children, the car's solids, and the bodies filed
+    /// in the collision cells (`grid`, each once: the detectors pair them whether or not a state list holds them),
+    /// each address once, with the heads. The kind is lifted once per entity; a solid's held words with it.
+    pub fn lift(mem: &Mem, car: u32, grid: &[u32]) -> Self {
         let state = state_of(mem, physics(mem));
         let heads =
             if state == 0 { [[0; 3]; 4] } else { LIST_OFFSETS.map(|off| [0, 4, 8].map(|k| mem.u32(state + off + k))) };
@@ -195,9 +246,12 @@ impl Entities {
                 name(mem.u32(mounted_slot(car, k)), mounted[k as usize], Some(&MOUNTED_OWN));
             }
         }
-        let mut found: Vec<u32> = seen.into_iter().chain(car_names.keys().copied()).collect();
+        let mut found: Vec<u32> =
+            seen.into_iter().chain(car_names.keys().copied()).chain(grid.iter().copied()).collect();
         found.sort_unstable();
         found.dedup();
+        // The sorted addresses, for the relations' ids (the table holds every entity a relation can name).
+        let starts: Vec<u32> = found.clone();
         let entries: Vec<Entity> = found
             .into_iter()
             .map(|at| {
@@ -207,6 +261,7 @@ impl Entities {
                     let (name, own) = car_names.get(&at).copied().unwrap_or(("prop solid", own_of(kind)));
                     HeldSolid::lift(mem, at, name, own)
                 });
+                let (excl_set, excl_count, excl_members) = lift_exclusion(mem, &starts, at);
                 Entity {
                     at,
                     kind,
@@ -218,13 +273,16 @@ impl Entities {
                     owner: Cell::new(None),
                     owner_lifted: Cell::new(None),
                     rel_dirty: Cell::new(false),
+                    excl_set,
+                    excl_count: Cell::new(excl_count),
+                    excl_members,
+                    excl_dirty: Cell::new(false),
                     solid,
                 }
             })
             .collect();
         // Two solids never overlap; the entries stay sorted.
         debug_assert!(entries.windows(2).all(|w| w[0].at < w[1].at));
-        let starts: Vec<u32> = entries.iter().map(|e| e.at).collect();
         // The relations as ids: the parent (every entry), the owner (hinged and mounted bodies) and the car's body
         // slots.
         for e in &entries {
@@ -293,7 +351,8 @@ impl Entities {
         }
     }
 
-    /// Writes back the heads, the relations and the body slots that differ, and the entries' words.
+    /// Writes back the heads, the relations, the body slots and the exclusion sets that differ, and the entries'
+    /// words.
     pub fn lower(&self, mem: &mut Mem) {
         let (heads, image) = (self.heads.get(), self.lifted_heads.get());
         for (l, off) in LIST_OFFSETS.into_iter().enumerate() {
@@ -335,6 +394,13 @@ impl Entities {
                     e.owner_lifted.set(owner);
                 }
             }
+            if e.excl_dirty.take() {
+                mem.set_u32(e.excl_set, e.excl_count.get());
+                for (i, member) in e.excl_members.iter().enumerate() {
+                    // The count, then the member words (addresses or 0), as the original leaves them.
+                    mem.set_u32(e.excl_set + 4 * (i as u32 + 1), self.address_of(member.get()));
+                }
+            }
             if let Some(s) = &e.solid {
                 s.lower(mem, true);
             }
@@ -342,8 +408,8 @@ impl Entities {
     }
 
     /// Every owned byte range, named: the four lists' head, tail and count, per entry its links, its child head,
-    /// tail and count, its parent and (for hinged and mounted bodies) its owner, the car's body slots, and a solid's
-    /// named words.
+    /// tail and count, its parent, (for hinged and mounted bodies) its owner, its exclusion set (+0x2c, the array's
+    /// count word and lifted member words), the car's body slots, and a solid's named words.
     pub fn owned(&self) -> Vec<(Range<u32>, String)> {
         let mut out = Vec::new();
         if self.state != 0 {
@@ -362,6 +428,16 @@ impl Entities {
             if has_owner(e.kind) {
                 out.push((e.at + OWNER_AT..e.at + OWNER_AT + 4, format!("entity {:#x} owner", e.at)));
             }
+            if e.excl_set != 0 {
+                out.push((e.at + EXCL_SET_AT..e.at + EXCL_SET_AT + 4, format!("entity {:#x} exclusion set", e.at)));
+                out.push((e.excl_set..e.excl_set + 4, format!("entity {:#x} exclusion count", e.at)));
+                if !e.excl_members.is_empty() {
+                    out.push((
+                        e.excl_set + 4..e.excl_set + 4 + 4 * e.excl_members.len() as u32,
+                        format!("entity {:#x} exclusion members", e.at),
+                    ));
+                }
+            }
             if let Some(s) = &e.solid {
                 use crate::store::Object;
                 let fields = crate::rigid_body::layout::Solid::FIELDS.iter().chain(s.own_fields());
@@ -374,8 +450,8 @@ impl Entities {
         out
     }
 
-    /// FNV-1a 64-bit hash over the heads, the body slots and every entry's address, list words, relations and
-    /// solid words.
+    /// FNV-1a 64-bit hash over the heads, the body slots and every entry's address, list words, relations,
+    /// exclusion set and solid words.
     pub fn words_hash(&self) -> u64 {
         let mut h = 0xcbf2_9ce4_8422_2325u64;
         let mut mix = |w: u32| h = (h ^ u64::from(w)).wrapping_mul(0x0000_0100_0000_01b3);
@@ -388,6 +464,9 @@ impl Entities {
             e.lists.get().into_iter().for_each(&mut mix);
             mix(e.parent.get().map_or(u32::MAX, |id| id.0));
             mix(e.owner.get().map_or(u32::MAX, |id| id.0));
+            mix(e.excl_set);
+            mix(e.excl_count.get());
+            e.excl_members.iter().for_each(|m| mix(m.get().map_or(u32::MAX, |id| id.0)));
             if let Some(s) = &e.solid {
                 s.for_each_word(&mut mix);
             }
@@ -423,6 +502,39 @@ impl Entities {
     /// The owner of `id` (+0x3d0, hinged and mounted only) as an id, or None.
     pub fn owner(&self, id: EntityId) -> Option<EntityId> {
         self.entries[id.index()].owner.get()
+    }
+
+    /// The exclusion set of `id`: its live count and its member words as ids over the lifted count. None when the
+    /// entity holds no set.
+    pub fn exclusion(&self, id: EntityId) -> Option<Exclusion<'_>> {
+        let e = &self.entries[id.index()];
+        (e.excl_set != 0).then(|| Exclusion { set: e.excl_set, count: e.excl_count.get(), members: &e.excl_members })
+    }
+
+    /// Removes `value`'s first occurrence from `this`'s held exclusion set: the members after it shift down, the
+    /// vacated last slot goes to 0 (None) and the count drops by one (`remove_exclusion_at`'s shift-and-zero
+    /// semantics, on ids). Nothing held (no set, or no match) stores nothing.
+    pub fn remove_exclusion(&self, this: EntityId, value: EntityId) {
+        let e = &self.entries[this.index()];
+        if e.excl_set == 0 {
+            return;
+        }
+        let count = e.excl_count.get();
+        let mut found = false;
+        for i in 0..count {
+            if found {
+                let next = e.excl_members[i as usize].get();
+                e.excl_members[(i - 1) as usize].set(next);
+            }
+            if e.excl_members[i as usize].get() == Some(value) {
+                found = true;
+            }
+        }
+        if found {
+            e.excl_members[(count - 1) as usize].set(None);
+            e.excl_count.set(count - 1);
+            e.excl_dirty.set(true);
+        }
     }
 
     /// The typed state of the solid `id`, without a search.

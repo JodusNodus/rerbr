@@ -435,9 +435,23 @@ impl crate::entities::layout::ImpulseCalls for F350Host<'_> {
     }
 
     fn exclude(&mut self, body: u32, car: u32) {
-        // `CEntity::E43_ExclA060` (0x51a060), a leaf called with exactly its words: no words written.
+        // `CEntity::E43_ExclA060` (0x51a060), on the held set: the same shift-and-zero as the original.
         self.host.ran_direct();
-        layout::remove_exclusion(&mut self.mem, body, car);
+        let typed = self.host.typed();
+        let entities = &typed.entities;
+        let body_id = entities.id(body).unwrap_or_else(|| {
+            panic!(
+                "remove exclusion: body {body:#x} (kind {:?}) is not in the table (caller hinge body {body:#x} car {car:#x})",
+                crate::entities::layout::kind_of(&self.mem, body),
+            )
+        });
+        let car_id = entities.id(car).unwrap_or_else(|| {
+            panic!(
+                "remove exclusion: car {car:#x} (kind {:?}) is not in the table (caller hinge body {body:#x} car {car:#x})",
+                crate::entities::layout::kind_of(&self.mem, car),
+            )
+        });
+        entities.remove_exclusion(body_id, car_id);
     }
 }
 

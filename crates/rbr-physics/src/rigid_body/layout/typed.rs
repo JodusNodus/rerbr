@@ -535,7 +535,7 @@ mod tests {
         mem.set_u32(hinged_slot(car, 0), hinged);
         mem.set_f32(hinged + Hinged::angle.at, 0.5);
         mem.set_u32(hinged + 0x3f8, 7);
-        let entities = Entities::lift(&mem, car);
+        let entities = Entities::lift(&mem, car, &[]);
         assert_eq!(entities.read(hinged + Hinged::angle.at), Some(0.5f32.to_bits()));
         assert_eq!(entities.read(hinged + 0x3f8), None, "the angle's dirty word is the image's");
         assert!(entities.write(hinged + Hinged::solved.at, 2.0f32.to_bits()));
@@ -563,7 +563,7 @@ mod tests {
         mem.set_u32(list + 4, prop);
         mem.set_u32(list + 8, 1);
         mem.set_u32(prop + 0x18, list);
-        let entities = Entities::lift(&mem, car);
+        let entities = Entities::lift(&mem, car, &[]);
         assert!(entities.id(prop).is_some());
         assert_eq!(entities.read(prop + POSITION), Some(1.0f32.to_bits()));
         assert!(entities.write(prop + LINEAR_VELOCITY, 2.0f32.to_bits()));
@@ -584,7 +584,7 @@ mod tests {
         mem.set_u32(car, 0x0073_8b44);
         mem.set_f32(car + POSITION, 1.0);
         mem.set_u32(car + 0x34, 0x1234);
-        let entities = Entities::lift(&mem, car);
+        let entities = Entities::lift(&mem, car, &[]);
         assert!(entities.id(car).is_some());
         let mut view = SolidView::new(&mut mem, &entities);
         assert_eq!(view.position(car).x, 1.0);

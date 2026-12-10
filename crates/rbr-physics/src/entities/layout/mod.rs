@@ -20,9 +20,7 @@ mod table;
 mod walk_nodes;
 
 pub use crate::entities::dummy::{dummy_box, dummy_span_test, DummyCalls};
-pub use crate::entities::exclusion::{
-    add_exclusion_at as add_exclusion, alloc_exclusion_at as alloc_exclusion, remove_exclusion_at as remove_exclusion,
-};
+pub use crate::entities::exclusion::{add_exclusion_at as add_exclusion, alloc_exclusion_at as alloc_exclusion};
 pub use crate::entities::ground::box_probe;
 pub use crate::entities::hinge_step::{
     hinge_advance_at, hinge_limit_sum, hinge_rotation, hinge_solve_at, limit_update_at, pivot_at, pose_at, slip_term_at,
@@ -44,7 +42,7 @@ pub use detach::{
     apply_impulse_owned, detach_from_car, mounted_detach, pose_to_world, DetachCalls, DetachEvent, ImpulseCalls,
     MountedDetachCalls, PoseToWorldCalls,
 };
-pub use entity_slots::{load_excluder, overlaps_box, parent_address, penetration_response, zero_hook};
+pub use entity_slots::{overlaps_box, parent_address, penetration_response, zero_hook};
 pub use fence::{
     add_bend, add_fixed, add_particle, add_pin, add_spring, build_fence_group, build_fence_post, build_fence_span,
     construct_segment, d3dx_vec3_normalize, destroy_segment, init_bend_pool, init_particle_pool, init_pin_pool,
@@ -61,7 +59,7 @@ pub use materials::{build_material_table, fill_ones, sample_indexed, store_mater
 pub(crate) use materials::{SLOT_SIZE, TABLE_COUNT, TABLE_SELF};
 pub use passage::{frame_slot, passage};
 pub use store_mem::clear_solid_accumulators;
-pub use table::{Entities, EntityId};
+pub use table::{Entities, EntityId, Exclusion};
 pub use walk_nodes::{
     copy_grid, copy_vec4, node_of, old_frame_of, vtable_target, GRID_FIRST_BOXES, GRID_SECOND_BOXES, GRID_STRIDE,
 };
