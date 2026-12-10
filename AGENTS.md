@@ -63,6 +63,7 @@ same paths.
 | `crates/rbr-dirt-rally` | DiRT Rally stages as BTB stages (experimental): readers of the player's install (PSSG, binary XML, JPAK collision), kept in this crate, and the import on the shared BTB writer |
 | `crates/rbr-math` | Shared vector, quaternion, matrix and x87-compatible math primitives used by physics, gameplay and rendering |
 | `crates/rbr-physics` | Physics ports (1.02 and NGP); `ports.csv` lists them |
+| `crates/rerbr-car-contract` | The world–car contract (ours): `CarControl`, `CarPose`, `WheelPose` today; the `CarPhysics`/`WorldQuery` traits with slice 1 (`notes/physical-car.md`) |
 | `crates/rbr-engine` | Engine models in place of NGP's torque formula, the first part of ReRBR experimental physics (built on NGP 7), opt-in (`--physics experimental`) |
 | `crates/rbr-tyre` | Tyre models in place of NGP's sliding model of the contact patch (brush-v1 on hard surfaces, loose-v1 on soil, to standstill): part of `--physics experimental` (with the engine; `ngp-brush` the tyre alone) |
 | `crates/rbr-tyre-lab` | Tyre research (ours, experimental): sweeps of NGP's tyre functions, NGP's surface values, the brush against NGP |
