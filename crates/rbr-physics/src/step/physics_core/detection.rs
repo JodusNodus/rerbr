@@ -153,7 +153,7 @@ impl EntityGates for Detector<'_> {
     }
 
     fn exclusion_test(&mut self, entity: u32, other: u32) -> u32 {
-        crate::step::entities::exclusion_test_at(self.host, &mut self.mem, entity, other)
+        crate::step::entities::exclusion_test_at(self.host, entity, other)
     }
 }
 
@@ -599,12 +599,12 @@ pub(crate) fn dispatch_detector_vf04(
         }
         0x524480 => {
             let mut calls = Detector::new_at(host, mem.clone(), entry(), layout::L2PEN_LOCALS);
-            layout::l2_penetration_detect(mem, &mut calls, detector, other);
+            super::on_core_in(host, mem, |core| layout::l2_penetration_detect(core, &mut calls, detector, other));
             true
         }
         0x5257e0 => {
             let mut calls = Detector::new_at(host, mem.clone(), entry(), layout::L2COLL_LOCALS);
-            layout::l2_collision_detect(mem, &mut calls, detector, other);
+            super::on_core_in(host, mem, |core| layout::l2_collision_detect(core, &mut calls, detector, other));
             true
         }
         0x525a20 => {

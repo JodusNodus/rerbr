@@ -9,6 +9,7 @@ use super::{detect_calls as detect, setup};
 use crate::mem::Mem;
 use crate::physics_core::signal;
 use crate::rigid_body::host::HostUnavailable;
+use crate::rigid_body::layout::SolidWords;
 
 /// How `CState::RegWall` (0x5263d0) files an object: the answers of its slots 0x8c, 0x80 and 0x88.
 pub type Filing = (bool, bool, bool);
@@ -77,11 +78,12 @@ pub fn entity_name(mem: &Mem, this: u32) -> u32 {
 /// `CSolid`'s overrides call directly): with no parent, `E43HostRel::WallRel` (0x5276a0) files it again with its own filing.
 /// The list words go through the store (held in a step, the image in the boot and per call).
 pub fn refile_entity(
-    store: &mut impl EntityListStore,
+    store: &mut (impl SolidWords + EntityListStore),
     host: &mut impl FilingHost,
     this: u32,
 ) -> Result<(), HostUnavailable> {
-    if store.u32(this + ENTITY_PARENT) != 0 {
+    // The parent (+0x44) through the held word.
+    if store.word(this + ENTITY_PARENT) != 0 {
         return Ok(());
     }
     let filing = host.filing(store.mem(), this)?;
@@ -97,11 +99,11 @@ pub trait RefileHost: FilingHost {
 }
 
 pub fn refile_through_parent(
-    store: &mut impl EntityListStore,
+    store: &mut (impl SolidWords + EntityListStore),
     host: &mut impl RefileHost,
     this: u32,
 ) -> Result<u32, HostUnavailable> {
-    let parent = store.u32(this + ENTITY_PARENT);
+    let parent = store.word(this + ENTITY_PARENT);
     if parent == 0 {
         refile_entity(store, host, this)?;
         return Ok(0);

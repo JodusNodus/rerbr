@@ -123,6 +123,29 @@ const TRACE_HEADER: &str = "# step time speed thr brk gear engine x y z off str 
 /// [`yaw_and_sideslip`]).
 const PAST_HEADER: &str = " since yaw beta";
 
+/// `--trace-body`'s columns: the body's roll and pitch (rad, roll positive to the right) and the four struts' travel (m, FL
+/// FR RL RR).
+const BODY_HEADER: &str = " roll pitch tfl tfr trl trr";
+
+/// [`BODY_HEADER`]'s values for the answer `answer` and the car pose `pose`.
+fn body_columns(answer: &[u8], pose: &rbr_recording::pose::CarPose) -> String {
+    let car = &answer[HEADER_BYTES + CONTROL_BYTES..];
+    let (left, forward) = (pose.rotate([1.0, 0.0, 0.0]), pose.forward());
+    let travel = |w: usize| {
+        rbr_recording::pose::wheel_pose(&car[rbr_physics::step::runner::CAR_BYTES + w * rbr_recording::WHEEL_BYTES..])
+            .map_or(f32::NAN, |p| p.strut_travel)
+    };
+    format!(
+        " {:.5} {:.5} {:.4} {:.4} {:.4} {:.4}",
+        left[2].asin(),
+        forward[2].asin(),
+        travel(0),
+        travel(1),
+        travel(2),
+        travel(3)
+    )
+}
+
 /// The heading of the car's forward axis in the ground plane and the angle from it to the ground velocity (rad,
 /// counter-clockwise positive, z up; 0 under 0.5 m/s).
 fn yaw_and_sideslip(pose: &rbr_recording::pose::CarPose) -> (f32, f32) {
@@ -252,7 +275,9 @@ pub fn drive(
                 std::io::BufWriter::new(std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?);
             let wheels = if measure.trace_wheels { crate::replay_trace::front_wheels_header() } else { String::new() }
                 + if measure.trace_hubs { crate::replay_trace::hubs_header() } else { "" };
-            writeln!(file, "{TRACE_HEADER}{PAST_HEADER}{wheels}").map_err(|e| format!("{}: {e}", path.display()))?;
+            let body = if measure.trace_body { BODY_HEADER } else { "" };
+            writeln!(file, "{TRACE_HEADER}{PAST_HEADER}{body}{wheels}")
+                .map_err(|e| format!("{}: {e}", path.display()))?;
             Some((file, path.display().to_string(), live.step_clock().step, None))
         }
         None => None,
@@ -353,7 +378,8 @@ pub fn drive(
             let (yaw, beta) = yaw_and_sideslip(&sense.pose);
             let wheels = if measure.trace_wheels { crate::replay_trace::front_wheels(runner) } else { String::new() }
                 + &if measure.trace_hubs { crate::replay_trace::hubs(runner) } else { String::new() };
-            writeln!(trace, " {:.4} {yaw:.5} {beta:.5}{wheels}", driver.past_since().unwrap_or(-1.0))
+            let body = if measure.trace_body { body_columns(&answer, &sense.pose) } else { String::new() };
+            writeln!(trace, " {:.4} {yaw:.5} {beta:.5}{body}{wheels}", driver.past_since().unwrap_or(-1.0))
                 .map_err(|e| format!("{path}: {e}"))?;
         }
         let speed = sense.pose.speed();

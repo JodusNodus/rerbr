@@ -139,16 +139,20 @@ impl layout::VerySoftHost for Wake<'_> {
 }
 
 /// Asserts that a body with no parent has `CSolid`'s filing slots (`CEntity::E43Vf90` and `E43Vf94` file it again).
-fn check_filing(mem: &Mem, this: u32) {
+fn check_filing(host: &dyn Host, mem: &Mem, this: u32) {
+    // The parent (+0x44) through the held parent id (the image's when the body is not in the table).
+    let typed = host.typed();
+    let parent = crate::entities::layout::parent_address(&typed.entities, mem, this);
+    drop(typed);
     assert!(
-        mem.u32(this + layout::PARENT) != 0 || layout::solid_filing_with(mem, this, |_| 0).is_ok(),
+        parent != 0 || layout::solid_filing_with(mem, this, |_| 0).is_ok(),
         "the body's filing slots are not CSolid's"
     );
 }
 
 /// `CSolid::E43Vf90` (0x52bf30, slot 36): the body's wake (`layout::solid_wake`).
 pub(super) fn e43vf90_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32) -> u32 {
-    check_filing(mem, this);
+    check_filing(host, mem, this);
     let esp = crate::step::enter(host, sp);
     let host_frame = crate::step::car_body::Frame::new(host, esp);
     let mut wake = Wake { host: &host_frame, frame: aligned_frame(esp) - 0x64, eax: 0 };
@@ -159,7 +163,7 @@ pub(super) fn e43vf90_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32) -> 
 
 /// `CSolid::E43Vf94` (0x52c130, slot 37): the body's sleep (`layout::solid_sleep`).
 pub(super) fn e43vf94_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32) -> u32 {
-    check_filing(mem, this);
+    check_filing(host, mem, this);
     let esp = crate::step::enter(host, sp);
     let host_frame = crate::step::car_body::Frame::new(host, esp);
     let mut sleep = Wake { host: &host_frame, frame: aligned_frame(esp) - 0x64, eax: 0 };
@@ -170,7 +174,7 @@ pub(super) fn e43vf94_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32) -> 
 
 /// `CSolid::E43Vf158` (0x52c030, slot 86): make a parentless body very soft, refile it, then emit SLEEP.
 pub(crate) fn e43vf158_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32) -> u32 {
-    check_filing(mem, this);
+    check_filing(host, mem, this);
     let esp = crate::step::enter(host, sp);
     let host_frame = crate::step::car_body::Frame::new(host, esp);
     let frame = ((esp - 4) & !0xF) - 0x64;

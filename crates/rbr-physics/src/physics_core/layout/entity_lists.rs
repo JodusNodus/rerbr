@@ -61,7 +61,7 @@ mod tests {
     fn lift_lower_round_trip_keeps_the_image() {
         let (mut mem, state, a, b, _w) = lifted_two_bodies();
         let heads = [mem.u32(state + LIST_OFFSETS[0]), mem.u32(a + 0x10), mem.u32(b + 0x10)];
-        let lists = Entities::lift(&mem, 0);
+        let lists = Entities::lift(&mem, 0, &[]);
         assert_eq!(lists.bodies_head(state), Some(a));
         assert_eq!(lists.node_next(a), Some(b));
         assert_eq!(lists.node_next(b), Some(0));
@@ -75,7 +75,7 @@ mod tests {
     #[test]
     fn held_writes_lower_only_the_changed_words() {
         let (mut mem, state, a, b, _) = lifted_two_bodies();
-        let lists = Entities::lift(&mem, 0);
+        let lists = Entities::lift(&mem, 0, &[]);
         assert!(lists.write(state + LIST_OFFSETS[0], b));
         assert!(lists.write(a + LINK_OFFSETS[0], 0));
         assert!(!lists.write(0x12345, 1));
@@ -87,7 +87,7 @@ mod tests {
     #[test]
     fn owned_names_every_held_word() {
         let (mem, state, a, b, w) = lifted_two_bodies();
-        let lists = Entities::lift(&mem, 0);
+        let lists = Entities::lift(&mem, 0, &[]);
         let owned = lists.owned();
         // Four state lists (head, tail, count each) and three entities (links and children each, plus a solid's words).
         assert!(owned.len() >= 4 + 3 * 2);
@@ -103,6 +103,15 @@ mod tests {
                     || range.start == a + 0x48
                     || range.start == b + 0x48
                     || range.start == w + 0x48
+                    // The held relations: every entry's parent (+0x44) and hinged/mounted owners (+0x3d0), and the
+                    // car's body slots (car+0x470..).
+                    || range.start == a + 0x44
+                    || range.start == b + 0x44
+                    || range.start == w + 0x44
+                    || range.start == a + 0x3d0
+                    || range.start == b + 0x3d0
+                    || range.start == w + 0x3d0
+                    || (0x470..0x470 + 4 * 12).contains(&range.start)
                     || (a..a + 0x3d0).contains(&range.start)
                     || (b..b + 0x3d0).contains(&range.start)
                     || (w..w + 0x3d0).contains(&range.start)

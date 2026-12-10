@@ -37,7 +37,8 @@ pub trait ImpulseCalls {
 /// the hinge point are the body's held words.
 pub fn apply_impulse_owned<S: SolidWords>(mem: &mut S, this: u32, args: [u32; 8], calls: &mut impl ImpulseCalls) {
     let load = |mem: &S, at: u32| Vec4::from(mem.words::<4>(at).map(f32::from_bits));
-    let car = mem.u32(this + 0x3d0);
+    // The owner car (+0x3d0) through the held word (the owner id's address while held).
+    let car = mem.word(this + HINGE_OWNER);
     let def = mem.u32(this + 0x34);
     let t = calls.xform(car, def + 0x2c0);
 
@@ -63,7 +64,7 @@ pub fn apply_impulse_owned<S: SolidWords>(mem: &mut S, this: u32, args: [u32; 8]
 
     if mem.u32(def + 0x50c) == 0 {
         let passed_dot = hinge_impulse::car_magnitude(dot);
-        calls.car_impulse(mem.u32(this + 0x3d0), point, scaled, args[4], passed_dot, args[7]);
+        calls.car_impulse(mem.word(this + HINGE_OWNER), point, scaled, args[4], passed_dot, args[7]);
     }
     if clamped && mem.u32(def + 0x50c) == 0 {
         let link = mem.u32(this + 0x650);

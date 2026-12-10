@@ -239,7 +239,7 @@ physics.rbz, and their plugins and community content (rsfdata/, Maps/<id>-<name>
                             patch files)
   --viewer PATH             the viewer (default: next to the launcher)
   --standalone PATH         rbr-standalone (default: next to the launcher)
-  --physics NAME            drive ngp, experimental, experimental-engine or ngp-brush for this session, over the
+  --physics NAME            drive ngp, experimental, experimental-engine, ngp-brush, experimental-path, ngp-path, experimental-path-full or ngp-path-full for this session, over the
                             Settings page's experimental switch; never saved
   --list                    print the startable maps and cars, the unavailable maps and cars, and what the install lacks, and exit
   --command                 print the viewer command Start runs with the saved selection (RBR_DATA= and RBR_PATCH=,
@@ -479,7 +479,9 @@ fn parse_args(mut args: impl Iterator<Item = String>, here: &Path, home: &Path) 
             }
             "--physics" => {
                 let name = value.to_string_lossy();
-                let wrong = || format!("--physics {name}: ngp, experimental, experimental-engine or ngp-brush");
+                let wrong = || {
+                    format!("--physics {name}: ngp, experimental, experimental-engine, ngp-brush, experimental-path, ngp-path, experimental-path-full or ngp-path-full")
+                };
                 physics = Some(physics::PhysicsProfile::from_flag(&name).ok_or_else(wrong)?);
             }
             _ => return Err(format!("unknown argument {flag}\n{USAGE}")),
@@ -717,6 +719,8 @@ struct Form {
     head_gasket: i32,
     /// The physics for every drive (`rbr-standalone --physics`), as saved.
     physics: physics::PhysicsProfile,
+    /// The suspension force path over it (`PhysicsProfile::with_force_path`), as saved.
+    force_path: bool,
     /// `rerbr --physics`: the session's physics over the saved one (never saved).
     session_physics: Option<physics::PhysicsProfile>,
     controls: ControlsPage,
@@ -757,9 +761,9 @@ impl Form {
         self.catalog.cars.get(self.car)
     }
 
-    /// The physics the drives run: the session's `--physics`, else the saved choice.
+    /// The physics the drives run: the session's `--physics`, else the saved choice with the force path.
     fn drive_physics(&self) -> physics::PhysicsProfile {
-        self.session_physics.unwrap_or(self.physics)
+        self.session_physics.unwrap_or_else(|| self.physics.with_force_path(self.force_path))
     }
 
     /// NGP's `physics.rbz`: the field's, else the first source's with NGP.

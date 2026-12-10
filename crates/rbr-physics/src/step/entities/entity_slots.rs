@@ -1,10 +1,11 @@
 //! The entities' small virtual slots: `CEntity`, `CDummyObject`, `CGround`, the exclusion test and the limit update.
 
-use crate::entities::exclusion::{exclusion_test, ParentTest};
+use crate::entities::exclusion::{exclusion_test, Excluder, ParentTest};
 use crate::entities::ground;
 use crate::entities::hinge_stops;
 use crate::entities::layout;
 use crate::entities::layout::DummyCalls;
+use crate::entities::layout::{Entities, EntityId};
 use crate::entities::slots::{self, FlagDispatch};
 use crate::entities::store::EntityStore;
 use crate::math::vec::Vec3;
@@ -14,23 +15,34 @@ use crate::step::entities::Op;
 use crate::step::rigid_body::with_solids;
 use crate::step::{aligned_frame, Host};
 
-/// The parent's test `CEntity::E43_ExclF80` makes first, directly on the image.
+/// The parent's test `CEntity::E43_ExclF80` makes first, on held ids.
 struct ParentCalls<'a> {
-    mem: Mem,
     host: &'a dyn Host,
 }
 
 impl ParentTest for ParentCalls<'_> {
-    fn parent_test(&mut self, parent: u32, other: u32) -> u32 {
-        exclusion_test_at(self.host, &mut self.mem, parent, other)
+    fn parent_test(&mut self, parent: EntityId, other: EntityId) -> u32 {
+        let typed = self.host.typed();
+        let (this, other) = (excluder_of(&typed.entities, parent), excluder_of(&typed.entities, other));
+        exclusion_test(self, &this, &other)
     }
 }
 
-/// `CEntity::E43_ExclF80` (0x519f80) on `this` with `other`: 0 when the entity excludes `other`.
-pub(crate) fn exclusion_test_at(host: &dyn Host, mem: &mut Mem, this: u32, other: u32) -> u32 {
+/// `id` as the exclusion test sees it: its parent id and its held set.
+fn excluder_of(entities: &Entities, id: EntityId) -> Excluder<'_> {
+    Excluder { id, parent: entities.parent(id), members: entities.exclusion(id) }
+}
+
+/// `CEntity::E43_ExclF80` (0x519f80) on `this` with `other`: 0 when the entity excludes `other`. Both are resolved
+/// to ids once, then the test compares ids (the parent recursion stays as it is in behaviour).
+pub(crate) fn exclusion_test_at(host: &dyn Host, this: u32, other: u32) -> u32 {
     host.ran_direct();
-    let mut calls = ParentCalls { mem: mem.clone(), host };
-    exclusion_test(&mut calls, &layout::load_excluder(mem, this), &layout::load_excluder(mem, other))
+    let typed = host.typed();
+    let entities = &typed.entities;
+    let id = |at: u32| entities.id(at).unwrap_or_else(|| panic!("entity {at:#x} is not in the entity table"));
+    let (this_id, other_id) = (id(this), id(other));
+    let (this, other) = (excluder_of(entities, this_id), excluder_of(entities, other_id));
+    exclusion_test(&mut ParentCalls { host }, &this, &other)
 }
 
 /// The host calls of `CDummyObject::VfCC`, holding its frame (`frame`, its base): the origins fetched into `+0x1c`
@@ -193,7 +205,10 @@ impl hinge_stops::Calls for FlagCall<'_> {
 /// `CEntity` 0x51f280, the limit update (see `crate::entities::hinge_stops`).
 pub(super) fn limit_update(host: &dyn Host, mem: &mut Mem, this: u32) {
     let mut flag = FlagCall { mem: mem.clone(), host, object: layout::limit_object(this) };
-    with_solids(host, mem, |s| layout::limit_update_at(s, this, &mut flag));
+    with_solids(host, mem, |s| {
+        let body = s.entities().id(this).expect("hinged body not in table");
+        layout::limit_update_at(s, body, &mut flag);
+    });
 }
 
 /// `CSolid::E43ClearAcc` (0x529e60), the two accumulators cleared.

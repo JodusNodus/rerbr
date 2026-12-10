@@ -48,9 +48,10 @@ pub(crate) fn state<T>(runner: &Runner, read: impl FnOnce(&mut State) -> T) -> T
 }
 
 impl State<'_> {
-    /// The car's wheel at index `k`, 0 for a wheel not built.
+    /// The car's wheel at index `k`, 0 for a wheel not built: the held slots while held, else the image's.
     pub fn wheel(&self, k: u32) -> u32 {
-        self.mem.u32(wheel_list_at(self.car, k))
+        let at = wheel_list_at(self.car, k);
+        self.held.and_then(|t| t.entities.read(at)).unwrap_or_else(|| self.mem.u32(at))
     }
 
     /// The car's wheels by index.
