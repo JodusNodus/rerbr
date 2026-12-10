@@ -3,7 +3,7 @@ use crate::car_body::store::CarStore;
 use crate::rigid_body::layout::car_motion;
 
 use super::state;
-use crate::step::runner::{Runner, CAR_PTR};
+use crate::step::runner::Runner;
 
 /// The car's state after a step, independent of its backend storage.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -47,10 +47,21 @@ pub fn car_speed(runner: &Runner) -> f32 {
     state(runner, |s| s.car(|view, car| view.speed(car)))
 }
 
-/// The wheels' rim speeds `|ωR|` (m/s, FL FR RL RR), as the FMOD block reads them after the step.
+/// The wheels' rim speeds `|ωR|` (m/s, FL FR RL RR), as the FMOD block reads them after the step: each wheel's
+/// speed scale times its spin rate (the held wheels' while held, else the image's), 0 for a wheel not built.
 pub fn wheel_speeds(runner: &Runner) -> [f32; 4] {
-    let mem = runner.unheld_image();
-    crate::step::wheel::wheel_speeds(runner, mem, mem.u32(CAR_PTR))
+    use crate::wheel::layout::{slot as wheel_slot, WheelStore};
+    state(runner, |s| {
+        let wheels = s.wheels();
+        let view = s.wheel_view();
+        wheels.map(|wheel| {
+            if wheel == 0 {
+                0.0
+            } else {
+                view.get(wheel, wheel_slot::speed_scale) * view.get(wheel, wheel_slot::spin_rate)
+            }
+        })
+    })
 }
 
 /// The input poll's inputs: whether the car is missing, the VCU's enable word and the drive's gear in use.

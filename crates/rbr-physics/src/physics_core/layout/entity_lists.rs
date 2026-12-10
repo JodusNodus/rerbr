@@ -104,14 +104,14 @@ mod tests {
                     || range.start == b + 0x48
                     || range.start == w + 0x48
                     // The held relations: every entry's parent (+0x44) and hinged/mounted owners (+0x3d0), and the
-                    // car's body slots (car+0x480..).
+                    // car's body slots (car+0x470..).
                     || range.start == a + 0x44
                     || range.start == b + 0x44
                     || range.start == w + 0x44
                     || range.start == a + 0x3d0
                     || range.start == b + 0x3d0
                     || range.start == w + 0x3d0
-                    || (0x480..0x480 + 4 * 4).contains(&range.start)
+                    || (0x470..0x470 + 4 * 12).contains(&range.start)
                     || (a..a + 0x3d0).contains(&range.start)
                     || (b..b + 0x3d0).contains(&range.start)
                     || (w..w + 0x3d0).contains(&range.start)

@@ -46,6 +46,8 @@ pub const TYRE_DEF_HUB_OFFSET: u32 = 0x6C;
 /// The tyre's `CarcassWidth` (`tyre_def+0xcc`), which `Blend4` halves.
 pub const TYRE_DEF_CARCASS_WIDTH: u32 = 0xCC;
 
+/// `this+0x8b4`: the arm NGP's downforce moment reads per wheel (named by use: `apply_downforce`).
+pub const ARM: u32 = 0x8B4;
 /// `this+0x34`: the CDef, the wheel's setup (`CWheel::m_def`, `RBR_E51_WheelA.cpp:41`).
 pub const DEF: u32 = 0x34;
 /// `this+0x44`: the car `M3A8A0` makes its transforms on (`RBR_E51_WheelA.cpp:41`), kept when its flags carry bit 3.

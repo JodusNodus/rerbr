@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::car_body::layout::wheel_list_at;
 use crate::mem::Mem;
 use rbr_gameplay::tick::SETTLE_SUBSTEPS;
 use rbr_recording::{Frame, CONTROL_BYTES, WHEELS, WHEEL_BYTES};
@@ -111,7 +112,7 @@ pub fn frame_bytes(mem: &Mem) -> Vec<u8> {
     let car = mem.u32(CAR_PTR);
     let mut bytes = mem.read(car, CAR_BYTES);
     for k in 0..WHEELS as u32 {
-        let w = mem.u32(car + 0x470 + 4 * k);
+        let w = mem.u32(wheel_list_at(car, k));
         bytes.extend(if w == 0 { vec![0; WHEEL_BYTES] } else { mem.read(w, WHEEL_BYTES) });
     }
     bytes

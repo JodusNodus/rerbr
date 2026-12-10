@@ -511,9 +511,10 @@ impl<S: CarFields> CarStore for S {
         self.u32(self.u32(wheel + 0x650) + 4 * k)
     }
 
-    /// The wheel at +0x470 + 4 i (`CCar::m_wheels`), or None when the slot is empty (`GetDir` reads wheels 0 and 1).
+    /// The wheel at +0x470 + 4 i (`CCar::m_wheels`), or None when the slot is empty (`GetDir` reads wheels 0 and 1):
+    /// the held slots while held, else the image's.
     fn wheel(&self, car: u32, i: u32) -> Option<u32> {
-        let wheel = self.u32(car + 0x470 + 4 * i);
+        let wheel = self.word(wheel_list_at(car, i));
         (wheel != 0).then_some(wheel)
     }
 
@@ -557,9 +558,10 @@ impl<S: CarFields> CarStore for S {
         self.set_field(car, slot::grid_pushed, pushed as u32);
     }
 
-    /// The `+0xebc` word of the wheel at +0x470 + 4 i (`Vf6cx` counts the wheels that are on).
+    /// The `+0xebc` word of the wheel at +0x470 + 4 i (`Vf6cx` counts the wheels that are on): the held slots while
+    /// held, else the image's.
     fn wheel_contact(&self, car: u32, i: u32) -> u32 {
-        self.wheel_on_ground(self.u32(car + 0x470 + 4 * i))
+        self.wheel_on_ground(self.word(wheel_list_at(car, i)))
     }
 
     /// Stores the brake-wall penetration (+0x166c, `m_wallPenetration`).
@@ -686,16 +688,17 @@ impl<S: CarFields> CarStore for S {
         self.set_word(car + 0x490 + 4 * i, 0);
     }
 
-    /// The car's four wheel pointers (+0x470 to +0x47c), read as they are (`CCar::UpdateA720` calls each one).
+    /// The car's four wheel pointers (+0x470 to +0x47c): the held slots while held, else the image's
+    /// (`CCar::UpdateA720` calls each one).
     fn wheel_pointers(&self, car: u32) -> [u32; 4] {
-        std::array::from_fn(|i| self.u32(wheel_list_at(car, i as u32)))
+        std::array::from_fn(|i| self.word(wheel_list_at(car, i as u32)))
     }
 
     /// The wheels' rim speeds (|ωR|, m/s): each wheel's speed scale (+0xaa0) times its spin rate (+0xa50).
     fn wheel_speeds(&self, car: u32) -> [f32; 4] {
         use crate::wheel::layout::{SPEED_SCALE, SPIN_RATE};
         std::array::from_fn(|i| {
-            let wheel = self.u32(wheel_list_at(car, i as u32));
+            let wheel = self.word(wheel_list_at(car, i as u32));
             if wheel == 0 {
                 0.0
             } else {

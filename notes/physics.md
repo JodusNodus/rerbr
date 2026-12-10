@@ -625,8 +625,13 @@ Stages, each bit-exact and on the poison build; after the dispatch round (slots 
    four mounted bodies, so the lift names four, not three) are one held array with one lower loop; `CoreStore`'s
    mounted methods take the body as `EntityId` (the unit pose tests lift a table now), the owner via
    `Entities::owner`, `event_sent` via `HeldSolid::own`/`set_own`, the position/linear/mount velocities via
-   `HeldSolid::get`/`set` on their `Solid` fields. Remaining: event records, solver rows, cell-link items, child
-   lists, exclusion sets.
+   `HeldSolid::get`/`set` on their `Solid` fields. Done for wheels (2026-12-10, `refactor/entity-wheel-slots`):
+   the held slots cover car+0x470..+0x49c (four wheels, four hinged, four mounted, one array) with
+   `wheel_slot`/`set_wheel_slot` beside the hinged and mounted accessors; every wheel-slot reader (the car's
+   `wheel`/`wheel_contact`/`wheel_pointers`, the wiring, the snapshot, the read API, the step's wheel speeds, the
+   downforce arms and the frame compare) goes through them, the arm's offset living in the wheel's layout; the boot
+   (attach, the constructor clear, lifts, defs) stays on the image. Remaining: event records, solver rows,
+   cell-link items, child lists, exclusion sets.
 4. Per-entity words typed: flags +0x60, grid +0x64, bounds +0x80; the world entities (ground, wall, dummy, mesh).
 5. Boot builds the world from the game files; the lift from the image goes.
 
