@@ -158,16 +158,23 @@ pub fn build_cell_grid(mem: &mut Mem, host: &mut impl StageHost) {
 /// `CPC_TrackLoaderDaemon::LoadCollisionFile` (0x46a460) and `E09_LoadMaterials` (0x46a290) on a `.mat` file placed at
 /// `image` (which the track state keeps at `+0x148`), then `E44MatTable::Build` (0x520190), which `CSigMaterialMaps`
 /// reaches, on the material table: entry `i` takes run `i`'s width byte and its cells. Nothing is built when no entry
-/// names both words.
-pub fn load_materials(mem: &mut Mem, track_state: u32, image: u32, file: &[u8], wear: &[u8], wetness: &[u8]) {
+/// names both words. Returns the typed material table when one was built.
+pub fn load_materials(
+    mem: &mut Mem,
+    track_state: u32,
+    image: u32,
+    file: &[u8],
+    wear: &[u8],
+    wetness: &[u8],
+) -> Option<crate::stage::typed::Materials> {
     mem.set_u32(track_state + MAT_IMAGE, image);
     mem.map(image, file);
     if file.len() <= 4 {
-        return;
+        return None;
     }
-    if let Some(maps) = images::select_maps(file, wear, wetness) {
-        build_material_table(mem, MATERIAL_TABLE, image, &maps);
-    }
+    let maps = images::select_maps(file, wear, wetness)?;
+    build_material_table(mem, MATERIAL_TABLE, image, &maps);
+    Some(crate::stage::typed::Stage::build_materials(MATERIAL_TABLE, image, file, &maps))
 }
 
 /// `E44MatTable::Build` (0x520190) at `table`, as `CSigMaterialMaps` hands it the maps of the image at `image`: entry
@@ -183,19 +190,28 @@ pub fn build_material_table(mem: &mut Mem, table: u32, image: u32, maps: &[Mater
 
 /// `CPC_TrackState::LoadPhysics` (0x46ed20) on the parsed `.trk`: the drive line (kind 0x14) and the collision meshes
 /// (kind 0x16) in file order. Its script and fence files are other loaders (the fence is [`load_materials`]).
-pub fn load_trk(mem: &mut Mem, host: &mut impl StageHost, file: &trk::TrkFile) {
+/// Returns the typed drive line when the `.trk` contained one.
+pub fn load_trk(
+    mem: &mut Mem,
+    host: &mut impl StageHost,
+    file: &trk::TrkFile,
+) -> Option<(u32, crate::stage::typed::DriveLine)> {
+    let mut line = None;
     for chunk in &file.chunks {
         match &chunk.payload {
-            trk::ChunkPayload::DriveLine(data) => load_drive_line(mem, data),
+            trk::ChunkPayload::DriveLine(data) => line = Some(load_drive_line(mem, data)),
             trk::ChunkPayload::CollisionMeshes(data) => load_collision_meshes(mem, host, data),
             trk::ChunkPayload::Opaque => {}
         }
     }
+    line
 }
 
 /// `E09_LoadDriveLine` (0x46a530) and its `CSigDriveLine`'s receiver, `CDriveLine::SetDriveLine` (0x50aec0), on the
 /// drive line. The original's array of entries is freed after the emit.
-pub fn load_drive_line(mem: &mut Mem, data: &trk::DriveLineData) {
+pub fn load_drive_line(mem: &mut Mem, data: &trk::DriveLineData) -> (u32, crate::stage::typed::DriveLine) {
     let this = mem.u32(DRIVE_LINE);
-    mem.store_drive_line(this, &stage::drive_line_entries(data));
+    let points = stage::drive_line_entries(data);
+    mem.store_drive_line(this, &points);
+    (this, crate::stage::typed::Stage::build_drive_line(&points))
 }

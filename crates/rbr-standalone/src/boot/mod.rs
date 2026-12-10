@@ -440,6 +440,8 @@ pub struct Image {
     pub built: Vec<(&'static str, u64)>,
     /// The handles of the detachable car parts (`rbr_recording::detach::PARTS`): each part's animation object, with its index.
     pub detach: Vec<(u32, u32)>,
+    /// The stage's typed tables (drive line and material table) built directly from the stage files.
+    pub stage: std::sync::Arc<rbr_physics::stage::typed::Stage>,
 }
 
 fn read(data: &Data, path: &str) -> Result<Vec<u8>, String> {
@@ -673,7 +675,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     stage::build_cell_grid(&mut mem, &mut calls);
     let col_image = heap.take(col.len() as u32);
     stage::load_col(&mut mem, &mut calls, col_image, &col).map_err(|e| format!("{stage_name}.col: {e:?}"))?;
-    stage::load_trk(&mut mem, &mut calls, &track);
+    let typed_line = stage::load_trk(&mut mem, &mut calls, &track);
     if let Some(k) = calls.failed {
         return Err(format!("{stage_name}: stage placement {k} is not ported"));
     }
@@ -682,7 +684,12 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     built.push(("stage meshes", u64::from(calls.meshes)));
     let mat_image = heap.take(mat.len() as u32);
     let (wear, wetness) = race.weather.mat_words();
-    stage::load_materials(&mut mem, track_state, mat_image, &mat, wear.as_bytes(), wetness.as_bytes());
+    let typed_materials =
+        stage::load_materials(&mut mem, track_state, mat_image, &mat, wear.as_bytes(), wetness.as_bytes());
+    let typed_stage = std::sync::Arc::new(rbr_physics::stage::typed::Stage {
+        line: typed_line,
+        materials: typed_materials.map(|m| (stage::MATERIAL_TABLE, m)),
+    });
 
     // The damage host (`E60Flow::M569270`): its slots reset, then the car's handler (slot 0) as the car load leaves it
     // before `UpdateA720` (whose `UpdateMrr` runs the handler's `Slot4`).
@@ -803,6 +810,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
         ffb_sensitivity: race.ffb_sensitivity,
         built,
         detach,
+        stage: typed_stage,
     })
 }
 

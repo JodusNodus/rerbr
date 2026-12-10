@@ -217,6 +217,12 @@ impl Runner {
         }
     }
 
+    /// Sets the stage's typed tables built directly at boot so [`Runner::lift_typed`] uses them instead of lifting
+    /// from the image.
+    pub fn set_stage(&self, stage: Arc<Stage>) {
+        let _ = self.stage.set(stage);
+    }
+
     /// Lifts the car's and the physics core's typed state into typed storage for a step, with the stage's
     /// (nothing without a car, or while it is held already). With the `poison` feature
     /// the runs' memory has their words poisoned until [`Runner::lower_typed`]. Nothing is held before, so the image
