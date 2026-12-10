@@ -217,6 +217,11 @@ impl Runner {
         }
     }
 
+    /// Sets the application's state word (`[APPLICATION] + APP_STATE`) without dropping the held typed state.
+    pub fn set_app_state(&self, state: u32) {
+        set_app_state(&mut self.raw.clone(), state);
+    }
+
     /// Sets the stage's typed tables built directly at boot so [`Runner::lift_typed`] uses them instead of lifting
     /// from the image.
     pub fn set_stage(&self, stage: Arc<Stage>) {

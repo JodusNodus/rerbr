@@ -3,7 +3,7 @@
 use rbr_gameplay::control::CarControl;
 use rbr_gameplay::stage::State;
 use rbr_physics::step::read;
-use rbr_physics::step::runner::{self, Playback};
+use rbr_physics::step::runner::Playback;
 use rbr_recording::sound::TyreMax;
 use rbr_recording::{read_f32, CONTROL_BYTES};
 
@@ -104,7 +104,7 @@ pub(super) fn ratio_ring_newest(playback: &Playback) -> f32 {
 
 /// The state goes where the control emit reads its slot (S2).
 pub(super) fn set_app_state(playback: &Playback, state: State) {
-    runner::set_app_state(&mut playback.runner.image_mut(), state.value());
+    playback.runner.set_app_state(state.value());
 }
 
 /// The 0x20-byte CSigCarControl payload, preserving word 6 when no gear is selected.
