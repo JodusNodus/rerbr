@@ -139,26 +139,13 @@ struct Calls<'a> {
     host: &'a dyn Host,
 }
 
-impl Calls<'_> {
-    /// Calls the object's vtable slot `offset` (a thiscall with one stack word, `p`).
-    fn slot(&self, obj: u32, offset: u32, p: u32) -> u32 {
-        let target = self.mem.u32(self.mem.u32(obj) + offset);
-        self.host.call(target, obj, &[p]).eax
-    }
-}
-
-// The car's accumulates direct on the held car ([`rigid_body::accumulate_direct`]), else through the host.
 impl CarSlotCalls for Calls<'_> {
     fn accumulate_force(&mut self, car: u32, p: u32) {
-        if !rigid_body::accumulate_direct(self.host, &mut self.mem, 0x70, car, p) {
-            self.slot(car, 0x70, p);
-        }
+        crate::step::entities::dispatch::apply_force(self.host, &mut self.mem, car, p);
     }
 
     fn accumulate_scratch(&mut self, car: u32, p: u32) {
-        if !rigid_body::accumulate_direct(self.host, &mut self.mem, 0x74, car, p) {
-            self.slot(car, 0x74, p);
-        }
+        crate::step::entities::dispatch::apply_torque(self.host, &mut self.mem, car, p);
     }
 }
 
@@ -287,13 +274,7 @@ struct Slots<'a> {
 
 impl SlotCalls for Slots<'_> {
     fn refresh_solid(&mut self, wheel: u32) {
-        let target = self.mem.u32(self.mem.u32(wheel) + 0x40);
-        if target == M3B5B0 {
-            let mut mem = self.mem.clone();
-            refresh_solid_at(self.host, &mut mem, wheel);
-            return;
-        }
-        call_wheel(self.host, wheel, 0, target, wheel, &[]);
+        crate::step::entities::dispatch::refresh_state(self.host, &mut self.mem, 0, wheel);
     }
 
     fn walk_children(&mut self, wheel: u32, p: u32) {
@@ -324,13 +305,9 @@ struct Slot96<'a> {
 
 impl HookCalls for Slot96<'_> {
     fn step(&mut self, wheel: u32, p: u32) {
-        let target = self.mem.u32(self.mem.u32(wheel) + 0x180);
-        if target == M3DD30 {
-            let mut mem = self.mem.clone();
-            step::wheel_step_at(self.host, &mut mem, (self.esp - 0x1000) & !0xf, wheel, f32::from_bits(p));
-            return;
-        }
-        call_wheel(self.host, wheel, 0, target, wheel, &[p]);
+        use crate::entities::layout::{kind_of, Body, Kind};
+        assert_eq!(kind_of(&self.mem, wheel), Kind::Body(Body::Wheel), "slot 0x180 (wheel step)");
+        step::wheel_step_at(self.host, &mut self.mem, (self.esp - 0x1000) & !0xf, wheel, f32::from_bits(p));
     }
 }
 

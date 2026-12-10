@@ -7,6 +7,7 @@ use crate::car_body::retire::{self, RetireCheckCalls};
 use crate::car_body::step::{self, StepCalls, WallHit};
 use crate::car_body::transform::FRAME;
 use crate::car_body::{self as car, layout};
+use crate::entities::layout::{kind_of, Body, Kind};
 use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
 use crate::stage::layout::on_stage;
@@ -152,7 +153,6 @@ const BUF: u32 = 0x80;
 
 /// The globals and callees `Vf6cx` takes from the original (its asm's pushes are the host call's words, in order).
 const RAYCAST_MANAGER: u32 = 0x7C63C8;
-const SLOT_S90: u32 = 0x90;
 const TIMEKEEPER: u32 = 0x40;
 
 impl Car<'_> {
@@ -234,7 +234,7 @@ impl<S: CarStore + crate::physics_core::store::CoreStore> StepCalls<S> for Car<'
     }
 
     fn hinged_inactive_step(&mut self, _mem: &mut S, wheel: u32) {
-        self.slot(wheel, SLOT_S90, &[]);
+        super::members::wake_at(self.host, &mut self.mem, 0, wheel);
     }
 
     fn hinged_detach(&mut self, _mem: &mut S, wheel: u32) -> u32 {
@@ -386,19 +386,16 @@ impl<S: CarStore> layout::VoteCalls<S> for SamplerHost<'_> {
         down.store(&mut self.mem, down_at);
         let obj = crate::stage::layout::CollisionQuery::CarProbe.system(mem.mem());
         let target = mem.u32(mem.u32(obj));
-        let hit = if target == 0x4fe810 {
-            crate::step::collision::system_vf00_at(
-                self.host,
-                &mut self.mem,
-                self.frame - 20,
-                obj,
-                up_at,
-                down_at,
-                self.raw,
-            ) != 0
-        } else {
-            self.host.call_at(self.frame - 20, target, obj, &[up_at, down_at, self.raw]).eax != 0
-        };
+        assert_eq!(target, 0x4fe810, "the collision system's slot 0 is not CollSys::Vf00");
+        let hit = crate::step::collision::system_vf00_at(
+            self.host,
+            &mut self.mem,
+            self.frame - 20,
+            obj,
+            up_at,
+            down_at,
+            self.raw,
+        ) != 0;
         hit.then(|| Vec4::load(&self.mem, self.raw))
     }
 }
@@ -437,16 +434,12 @@ struct PoseHost<'a> {
 }
 
 impl<S: CarStore> layout::RespawnPoseCalls<S> for PoseHost<'_> {
-    fn respawn_car(&mut self, mem: &mut S, car: u32, out: Vec4, quat: Vec4) {
+    fn respawn_car(&mut self, _mem: &mut S, car: u32, out: Vec4, quat: Vec4) {
         let (out_at, quat_at) = (self.frame + 0x60, self.frame + 0x50);
         out.store(&mut self.mem, out_at);
         quat.store(&mut self.mem, quat_at);
-        let target = mem.u32(mem.u32(car) + 0x180);
-        if target == 0x4e9660 {
-            respawn_car_at(self.host, &mut self.mem, self.frame - 12, car, out_at, quat_at);
-            return;
-        }
-        self.host.call_at(self.frame - 12, target, car, &[out_at, quat_at]);
+        assert_eq!(kind_of(&self.mem, car), Kind::Body(Body::Car), "slot 0x180 (respawn car)");
+        respawn_car_at(self.host, &mut self.mem, self.frame - 12, car, out_at, quat_at);
     }
 }
 
@@ -459,10 +452,10 @@ struct WorkerHost<'a> {
 }
 
 impl<S: CarStore> layout::RespawnCalls<S> for WorkerHost<'_> {
-    fn refresh_rotation(&mut self, mem: &mut S, car: u32) {
+    fn refresh_rotation(&mut self, _mem: &mut S, car: u32) {
         let obj = car + 0xE0;
-        let target = mem.u32(mem.u32(obj) + 0x44);
-        crate::step::wheel::call_wheel(self.host, obj, self.frame - 4, target, obj, &[]);
+        assert_eq!(self.mem.u32(obj), 0x73fc04, "the solid state is not E47SolidState");
+        crate::step::rigid_body::vf17x_at(self.host, &mut self.mem, obj);
     }
 
     fn compose_body_into_world(&mut self, _mem: &mut S, car: u32) -> Vec4 {
@@ -477,9 +470,8 @@ impl<S: CarStore> layout::RespawnCalls<S> for WorkerHost<'_> {
         crate::step::entities::clear_acc(self.host, &mut self.mem, car);
     }
 
-    fn wake(&mut self, mem: &mut S, car: u32) {
-        let target = mem.u32(mem.u32(car) + 0x90);
-        crate::step::wheel::call_wheel(self.host, car, self.frame - 4, target, car, &[]);
+    fn wake(&mut self, _mem: &mut S, car: u32) {
+        super::members::wake_at(self.host, &mut self.mem, self.frame - 4, car);
     }
 
     fn emit_respawn(&mut self, _mem: &mut S, _emitter: u32, _payload: Vec4) {
@@ -512,17 +504,13 @@ impl<S: CarStore> layout::VoteCalls<S> for CountdownHost<'_> {
 }
 
 impl<S: CarStore> layout::CountdownCalls<S> for CountdownHost<'_> {
-    fn respawn_pose(&mut self, mem: &mut S, car: u32, sel: Vec4, sample: Vec4) {
+    fn respawn_pose(&mut self, _mem: &mut S, car: u32, sel: Vec4, sample: Vec4) {
         // On a miss the voted slot takes the probe copy; the callee takes the probe, so no reader reads it.
         let (ans, at) = (self.frame + 0x2c, self.frame + 0xc);
         sel.store(&mut self.mem, ans);
         sample.store(&mut self.mem, at);
-        let target = mem.u32(mem.u32(car) + 0x184);
-        if target == 0x4e5270 {
-            respawn_pose_at(self.host, &mut self.mem, self.frame - 16, car, ans, at);
-            return;
-        }
-        self.host.call_at(self.frame - 16, target, car, &[ans, at]);
+        assert_eq!(kind_of(&self.mem, car), Kind::Body(Body::Car), "slot 0x184 (respawn pose)");
+        respawn_pose_at(self.host, &mut self.mem, self.frame - 16, car, ans, at);
     }
 
     fn set_commanded_gear(&mut self, _mem: &mut S, drive: u32, value: u32) {
@@ -533,9 +521,8 @@ impl<S: CarStore> layout::CountdownCalls<S> for CountdownHost<'_> {
         driveline::on_drive(&typed, &mut self.mem, drive, |d| crate::vcu::layout::set_commanded_gear(d, drive, value));
     }
 
-    fn start_window(&mut self, mem: &mut S, car: u32) {
-        let target = mem.u32(mem.u32(car) + 0x48);
-        crate::step::wheel::call_wheel(self.host, car, self.frame - 8, target, car, &[]);
+    fn start_window(&mut self, _mem: &mut S, car: u32) {
+        crate::step::entities::dispatch::init_pass(self.host, &mut self.mem, self.frame - 8, car);
     }
 }
 

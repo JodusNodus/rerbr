@@ -3,6 +3,7 @@
 use crate::car_body::body_grid::GridCalls;
 use crate::car_body::probe::{self};
 use crate::car_body::{self as car, layout};
+use crate::entities::layout::{kind_of, Body, Kind};
 use crate::math::quat;
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
@@ -13,7 +14,7 @@ use crate::car_body::store::CarStore;
 use crate::step::collision::BodyCallees;
 use crate::step::enter;
 use crate::step::entities::Op;
-use crate::step::rigid_body::{set_solid_word, VF16_HELPER};
+use crate::step::rigid_body::set_solid_word;
 use crate::step::Host;
 
 /// `Collide6000`'s body (the aligned locals below its entry: the frame aligned down to 16 bytes, then 0x58 and two
@@ -131,39 +132,24 @@ pub(crate) fn car_impulse_at(host: &dyn Host, mem: &mut Mem, entry: u32, car: u3
 
 pub(super) const FLOW_OBJECT: u32 = 0x0165fa90;
 
-/// `CCar::Vf40x` (0x4e7fb0) / `CCarBody::Vf40x` (0x4eb960): `helper` on `this`, then slot 17 of `this + at`.
-fn helper_then_slot17_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32, helper: u32, at: u32) -> u32 {
-    let esp = enter(host, sp);
-    let host_frame = Frame::new(host, esp);
-    if helper == 0x4e1120 {
-        crate::step::collision::body_vf40_at(&host_frame, mem, 0, this);
-    } else if helper == VF16_HELPER {
-        crate::step::rigid_body::vf16_helper_at(&host_frame, mem, this);
-    } else {
-        host_frame.call(helper, this, &[]);
-    }
-    let object = this + at;
-    let slot = mem.u32(mem.u32(object) + 0x44);
-    if slot == 0x4eb6a0 {
-        return state_vf44x_at(&host_frame, mem, 0, object);
-    }
-    if slot == 0x4e33e0 {
-        return crate::step::collision::reset_state_at(&host_frame, mem, 0, object);
-    }
-    match crate::step::trivial(&host_frame, slot, object) {
-        Some(_) => 0,
-        None => host_frame.call(slot, object, &[]).eax,
-    }
-}
-
 /// `CCar::Vf40x` (0x4e7fb0): `CSolid::Vf40` and then slot 17 of `+0xa00`.
 pub(crate) fn car_vf40x_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32) -> u32 {
-    helper_then_slot17_at(host, mem, sp, car, VF16_HELPER, 0xa00)
+    assert_eq!(kind_of(mem, car), Kind::Body(Body::Car));
+    let esp = enter(host, sp);
+    let frame = Frame::new(host, esp);
+    crate::step::rigid_body::vf16_helper_at(&frame, mem, car);
+    // `CCar::CState` inherits the empty `NTweak::CBase::Unk44` hook.
+    frame.ran_direct();
+    0
 }
 
 /// `CCarBody::Vf40x` (0x4eb960): `CBody::Vf40` (0x4e1120) and then slot 17 of `+0xd0`.
 pub(crate) fn body_vf40x_at(host: &dyn Host, mem: &mut Mem, sp: u32, body: u32) -> u32 {
-    helper_then_slot17_at(host, mem, sp, body, 0x4e1120, 0xd0)
+    assert_eq!(kind_of(mem, body), Kind::Body(Body::CarBody));
+    let esp = enter(host, sp);
+    let frame = Frame::new(host, esp);
+    crate::step::collision::body_vf40_at(&frame, mem, 0, body);
+    state_vf44x_at(&frame, mem, 0, body + 0xd0)
 }
 
 /// `E34Quat::ToQuat` (0x4e4d10): `out = ToQuat(matrix)`, the 3x3 matrix at `matrix` into the quaternion at `out`.
@@ -194,6 +180,16 @@ pub(crate) fn vf24x_at(host: &dyn Host, car: u32) -> u32 {
     host.ran_direct();
     car::forward::forward_to_drive(&mut Drive(host), car);
     0
+}
+
+/// Slot 0x90 on a solid-derived body: wake it through `CSolid::E43Vf90`, keeping its nested calls' frame depth.
+pub(super) fn wake_at(host: &dyn Host, mem: &mut Mem, call_sp: u32, body: u32) {
+    match kind_of(mem, body) {
+        Kind::Body(Body::CarBody) | Kind::World(_) => panic!("slot 0x90 (wake) on a non-solid at {body:#x}"),
+        Kind::Body(_) => {
+            crate::step::rigid_body::e43vf90_at(host, mem, call_sp, body);
+        }
+    }
 }
 
 /// `CCar::Vf54x` (0x4e7f90): the E47 scratch reset followed by slot 1 of `m_scratch1690`.
@@ -234,8 +230,7 @@ struct StateCallees<'a> {
 
 impl GridCalls for StateCallees<'_> {
     fn grid(&mut self, owner: u32) -> u32 {
-        let target = self.mem.u32(self.mem.u32(owner) + 0x30);
-        crate::step::call_or_trivial(self.host, 0, target, owner, &[])
+        crate::step::entities::dispatch::frame_of(self.host, &self.mem, owner)
     }
 
     fn clear_grid(&mut self, owner: u32, grid: u32, plus: u32, minus: u32) {
@@ -266,8 +261,7 @@ struct BodyCalls<'a> {
 
 impl car::body::BodyCalls for BodyCalls<'_> {
     fn entity_name(&mut self, body: u32) {
-        let target = self.mem.u32(self.mem.u32(body));
-        self.host.call(target, body, &[]);
+        crate::step::entities::dispatch::name(self.host, &self.mem, body);
     }
 }
 
@@ -283,8 +277,7 @@ pub(crate) fn body_to_world_pair_at(host: &dyn Host, mem: &Mem, car: u32, a: u32
     let body = mem.body(car);
     assert_ne!(body, 0, "the car has no body (the asm logs)");
     host.ran_direct();
-    let slot = |this: u32| mem.u32(mem.u32(this) + 0x30);
-    let own = crate::step::call_or_trivial(host, 0, slot(car), car, &[]);
-    let receiver = crate::step::call_or_trivial(host, 0, slot(body), body, &[]);
+    let own = crate::step::entities::dispatch::frame_of(host, mem, car);
+    let receiver = crate::step::entities::dispatch::frame_of(host, mem, body);
     crate::step::entities::op(host, 0, receiver, Op::Mb560 { a, b: own, c: b });
 }

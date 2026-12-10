@@ -146,7 +146,7 @@ fn check_filing(host: &dyn Host, mem: &Mem, this: u32) {
 }
 
 /// `CSolid::E43Vf90` (0x52bf30, slot 36): the body's wake (`layout::solid_wake`).
-pub(super) fn e43vf90_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32) -> u32 {
+pub(crate) fn e43vf90_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32) -> u32 {
     check_filing(host, mem, this);
     let esp = crate::step::enter(host, sp);
     let host_frame = crate::step::car_body::Frame::new(host, esp);
