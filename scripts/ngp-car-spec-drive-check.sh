@@ -13,6 +13,8 @@
 # Default stages 504 (gravel), 568 (tarmac). Needs dev.env's RBR_DATA, RBR_NGP_PHYSICS, RBR_RSF. Exit 0 when
 # every run matches.
 set -euo pipefail
+# One heavy run at a time, in its own memory-capped scope (scripts/heavy.sh).
+[ -n "${RBR_HEAVY:-}" ] || exec "$(dirname "$0")/heavy.sh" "$0" "$@"
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # shellcheck source=dev-env.sh
 source "$root/scripts/dev-env.sh"
