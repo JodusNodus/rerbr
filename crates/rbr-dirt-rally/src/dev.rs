@@ -37,6 +37,23 @@ pub fn run(command: &str, mut args: impl Iterator<Item = String>) -> Result<(), 
             crate::pssg::Pssg::read(Path::new(&path))?.roots().for_each(|n| show(n, 0, depth));
             Ok(())
         }
+        "stream-stats" => {
+            let (path, material) = (args.next().ok_or("stream-stats needs a .pssg")?, args.next().unwrap_or_default());
+            crate::mesh::stream_stats(&crate::pssg::Pssg::read(Path::new(&path))?, &material)
+        }
+        "array-slices" => {
+            let (path, name, out) = (args.next(), args.next(), args.next());
+            let (Some(path), Some(name), Some(out)) = (path, name, out) else {
+                return Err("array-slices needs a .pssg, an array texture name and an output folder".into());
+            };
+            std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+            for (k, t) in
+                crate::texture::read_array(&crate::pssg::Pssg::read(Path::new(&path))?, &name).iter().enumerate()
+            {
+                std::fs::write(Path::new(&out).join(format!("{k:02}.dds")), t.dds()).map_err(|e| e.to_string())?;
+            }
+            Ok(())
+        }
         "materials" => {
             // Every material of the files: shader, texture inputs, constants.
             for path in args {

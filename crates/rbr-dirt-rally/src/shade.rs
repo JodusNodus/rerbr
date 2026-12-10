@@ -128,6 +128,8 @@ struct Plan {
     lightmap: String,
     colour: Option<String>,
     magic: f32,
+    /// The share of the colour map's hue kept ([`TINT`]; all of a DiRT Rally 2.0 array terrain's: its map is the ground's colour).
+    hue: f32,
     /// The road blend: `DetailBlendScale` and the layer 2 and 3 blend maps (`TBlendMap2`, `TBlendMap3`).
     blend: Option<(f32, [String; 2])>,
 }
@@ -169,8 +171,115 @@ fn plan(m: &Material, node: &str) -> Option<Plan> {
         lightmap: m.textures.get("TAmbientOcclusion")?.clone(),
         colour,
         magic,
+        hue: if material::is_array(m) { 1. } else { TINT },
         blend,
     })
+}
+
+/// Metres one mesh coordinate unit (`ST` stream 0's `zw`) spans on DiRT Rally 2.0's array terrain: the `WorldUVScale` of its
+/// near ground types (0.125) is one tile per 8 m, and the median triangle of 30 New Zealand sources measures 8 m a unit.
+const MESH_UV_METRES: f32 = 8.;
+/// The marker between a source material's id and the slices of a [`split_array`] variant.
+const VARIANT: char = '\u{1e}';
+
+/// A corner's weights of its three slices (R, G, B of `Color`) from its two blend flags (`ST` stream 1's `zw`): a corner
+/// is one slice, (1,*) the R one, (0,1) the G one, (0,0) the B one, blended across the triangle by the interpolation. Read
+/// from the data (the shader is not): with this reading the vertices of one position shared by triangles with other
+/// slice sets agree on their slice in every case (the other assignments of the flags do not).
+fn corner_weights([z, w]: [f32; 2]) -> [f32; 3] {
+    let z = z.clamp(0., 1.);
+    let w = w.clamp(0., 1.);
+    [z, (1. - z) * w, (1. - z) * (1. - w)]
+}
+
+/// DiRT Rally 2.0's `terrain_array.fx` meshes cut into one mesh per set of ground types (up to three of the array's
+/// slices, from `Color`'s R, G, B: `8 * slice + 3`, one triple at the three corners of a triangle) with a material
+/// of its own: slice textures as layers, the corner weights as the layers' vertex weights, the mesh coordinates
+/// (`ST` stream 0's `zw`) as the layers' coordinates and the colour map's atlas as the second set. Returns the meshes,
+/// the variants' materials and, for each variant's id, the source's.
+fn split_array(
+    meshes: Vec<Mesh>,
+    sources: &BTreeMap<String, Material>,
+) -> (Vec<Mesh>, BTreeMap<String, Material>, BTreeMap<String, String>) {
+    let (mut out, mut variants, mut origin) = (Vec::new(), BTreeMap::new(), BTreeMap::new());
+    for m in meshes {
+        let source = sources.get(&m.material).filter(|s| material::is_array(s));
+        let (Some(source), Some(colour), Some(blend), Some(tile)) = (source, &m.colour, &m.blend, &m.uv_alt) else {
+            out.push(m);
+            continue;
+        };
+        if m.uv.is_empty() || blend.len() != m.positions.len() || tile.len() != m.positions.len() {
+            out.push(m);
+            continue;
+        }
+        let (Some(diffuse), Some(normal)) = (source.textures.get("TDiffuse"), source.textures.get("TNormal")) else {
+            out.push(m);
+            continue;
+        };
+        let mut groups = BTreeMap::<Vec<u8>, Vec<[u32; 3]>>::new();
+        for t in &m.triangles {
+            let c = colour[t[0] as usize];
+            let mut slices = vec![c[0] >> 3, c[1] >> 3, c[2] >> 3];
+            slices.sort_unstable();
+            slices.dedup();
+            groups.entry(slices).or_default().push(*t);
+        }
+        for (slices, triangles) in groups {
+            let key = slices.iter().map(u8::to_string).collect::<Vec<_>>().join(".");
+            let id = format!("{}{VARIANT}{key}", m.material);
+            // Repeats per mesh unit of each layer, the first's carried by the coordinates.
+            let repeat = |slice: u8| {
+                let scale = source.constants.get(&format!("WorldUVScale{}", slice + 1)).and_then(|v| v.first());
+                scale.copied().filter(|s| *s > 0.).unwrap_or(0.125) * MESH_UV_METRES
+            };
+            let first = repeat(slices[0]);
+            variants.entry(id.clone()).or_insert_with(|| {
+                let mut v = Material { id: id.clone(), shader: source.shader.clone(), ..Material::default() };
+                for k in ["TAmbientOcclusion", "TColourMap"] {
+                    if let Some(t) = source.textures.get(k) {
+                        v.textures.insert(k.into(), t.clone());
+                    }
+                }
+                for (l, &slice) in slices.iter().enumerate() {
+                    v.textures.insert(format!("TDiffuseSpecMap{}", l + 1), format!("{diffuse}@{slice}"));
+                    v.textures.insert(format!("TNormalMap{}", l + 1), format!("{normal}@{slice}"));
+                    let r = repeat(slice);
+                    v.constants.insert(format!("Map{}UVScaleAndOffset", l + 1), vec![r, r, 0., 0.]);
+                }
+                v
+            });
+            origin.insert(id.clone(), m.material.clone());
+            // The variant's own vertices.
+            let mut remap = BTreeMap::<u32, u32>::new();
+            let mut v = Mesh { node: m.node.clone(), material: id, ..Mesh::default() };
+            let (mut uv, mut atlas, mut weights) = (Vec::new(), Vec::new(), Vec::new());
+            for t in &triangles {
+                let mut corner = [0; 3];
+                for (c, &i) in corner.iter_mut().zip(t) {
+                    *c = *remap.entry(i).or_insert_with(|| {
+                        let i = i as usize;
+                        v.positions.push(m.positions[i]);
+                        v.normals.extend(m.normals.get(i));
+                        uv.push(tile[i].map(|c| c * first));
+                        atlas.push(m.uv[i]);
+                        let by_slice = colour[i][..3].iter().map(|c| c >> 3).zip(corner_weights(blend[i]));
+                        let weight =
+                            |slice: u8| by_slice.clone().filter(|(s, _)| *s == slice).map(|(_, w)| w).sum::<f32>();
+                        let w: Vec<f32> = slices.iter().map(|&s| weight(s)).collect();
+                        let byte = |l: usize| (w.get(l).copied().unwrap_or(0.) * 255.).round() as u8;
+                        weights.push([byte(1), byte(2), 0, 255]);
+                        v.positions.len() as u32 - 1
+                    });
+                }
+                v.triangles.push(corner);
+            }
+            v.uv = uv;
+            v.uv2 = Some(atlas);
+            v.colour = Some(weights);
+            out.push(v);
+        }
+    }
+    (out, variants, origin)
 }
 
 /// The image of a library texture as RGBA8, `None` for a placeholder or a missing one.
@@ -288,7 +397,7 @@ impl Coverage {
 
 /// The diffuse texture of an atlas: the lightmap's and macro colour's image, grown past the atlas's coverage by `GROW`
 /// texels, empty ground the mean of what is covered.
-fn finish_diffuse((size, mut image, tinted): (usize, Vec<f32>, bool), atlas: &Coverage) -> Vec<u8> {
+fn finish_diffuse((size, mut image, tinted): (usize, Vec<f32>, bool), atlas: &Coverage, hue: f32) -> Vec<u8> {
     debug_assert_eq!(atlas.size, size);
     let mut covered = atlas.covered.clone();
     let (mut sum, mut n) = ([0f64; 3], 0.);
@@ -305,7 +414,7 @@ fn finish_diffuse((size, mut image, tinted): (usize, Vec<f32>, bool), atlas: &Co
             // Its hue is half taken: a map's tints (pink on one section's roads, blue on another's rock) go beyond
             // the ground's own colour, its light and dark are kept.
             let grey = 0.3 * p[0] + 0.59 * p[1] + 0.11 * p[2];
-            (0..3).for_each(|k| p[k] = (grey + (p[k] - grey) * TINT).clamp(0., 1.));
+            (0..3).for_each(|k| p[k] = (grey + (p[k] - grey) * hue).clamp(0., 1.));
         }
     }
     let mean: [f32; 3] = if tinted { [0.5; 3] } else { mean };
@@ -380,6 +489,14 @@ impl Shader {
     /// `SHADED`) is drawn on its meshes' own coordinates, and the triangles that bridge the atlas's islands stay with the
     /// source material, drawn with its first layer. The others are left as they are.
     pub fn shade(&mut self, meshes: Vec<Mesh>, sources: &BTreeMap<String, Material>, library: &mut Library) -> Shaded {
+        let (meshes, variants, origin) = split_array(meshes, sources);
+        let merged: BTreeMap<String, Material>;
+        let sources = if variants.is_empty() {
+            sources
+        } else {
+            merged = sources.iter().chain(&variants).map(|(k, v)| (k.clone(), v.clone())).collect();
+            &merged
+        };
         // Sections: the meshes of one lightmap and macro colour, with their plans.
         let mut sections = BTreeMap::<(String, String), Vec<usize>>::new();
         let mut plans = BTreeMap::<String, Option<Plan>>::new();
@@ -431,7 +548,7 @@ impl Shader {
                 }
                 done[i] = true;
             }
-            let diffuse = Arc::new(finish_diffuse(diffuse, &atlas));
+            let diffuse = Arc::new(finish_diffuse(diffuse, &atlas, first.hue));
             for &i in members.iter().filter(|&&i| details.contains_key(&meshes[i].material)) {
                 let m = &meshes[i];
                 let plan = plans[&m.material].as_ref().expect("planned");
@@ -470,6 +587,11 @@ impl Shader {
             }
         }
         shaded.meshes.extend(meshes.into_iter().zip(done).filter(|(_, d)| !d).map(|(m, _)| m));
+        // A variant left unshaded (or its bridging triangles) is drawn as its source is: the colour map on the atlas.
+        for m in shaded.meshes.iter_mut().filter(|m| origin.contains_key(&m.material)) {
+            m.material = origin[&m.material].clone();
+            m.uv = m.uv2.take().unwrap_or_default();
+        }
         shaded
     }
 }
@@ -498,6 +620,58 @@ mod tests {
         assert_eq!(dominant(&m, &[[0, 1, 1]], 3), 1);
         assert_eq!(dominant(&m, &[[2, 2, 2]], 3), 0);
         assert_eq!(dominant(&Mesh::default(), &[[0, 0, 0]], 2), 0);
+    }
+
+    fn array_source() -> BTreeMap<String, Material> {
+        let textures =
+            [("TDiffuse", "#d.dds"), ("TNormal", "#n.dds"), ("TAmbientOcclusion", "#lm.tga"), ("TColourMap", "#c.tga")];
+        let m = Material {
+            id: "g".into(),
+            shader: "terrain_array.fx".into(),
+            textures: textures.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+            constants: [("WorldUVScale1".to_string(), vec![0.125]), ("WorldUVScale3".to_string(), vec![0.004])].into(),
+        };
+        [("g".to_string(), m)].into()
+    }
+
+    #[test]
+    fn an_array_terrain_triangle_becomes_a_variant_of_its_slices_with_one_hot_corner_weights() {
+        let corner = |a: u8, b: u8, c: u8| [8 * a + 3, 8 * b + 3, 8 * c + 3, 0];
+        let m = Mesh {
+            material: "g".into(),
+            positions: vec![[0., 0., 0.], [8., 0., 0.], [0., 0., 8.], [9., 0., 9.], [9., 0., 0.], [0., 0., 9.]],
+            uv: vec![[0.1; 2]; 6],
+            uv_alt: Some(vec![[0., 0.], [1., 0.], [0., 1.], [2., 2.], [2., 0.], [0., 2.]]),
+            blend: Some(vec![[1., 0.], [0., 1.], [0., 0.], [1., 1.], [1., 1.], [1., 1.]]),
+            // Slices 0, 1, 2 over the first triangle; the second is slice 5 alone.
+            colour: Some(vec![
+                corner(0, 1, 2),
+                corner(0, 1, 2),
+                corner(0, 1, 2),
+                corner(5, 5, 5),
+                corner(5, 5, 5),
+                corner(5, 5, 5),
+            ]),
+            triangles: vec![[0, 1, 2], [3, 4, 5]],
+            ..Mesh::default()
+        };
+        let (meshes, variants, origin) = split_array(vec![m], &array_source());
+        assert_eq!(meshes.len(), 2);
+        let ids: Vec<&str> = meshes.iter().map(|m| m.material.as_str()).collect();
+        assert_eq!(ids, [format!("g{VARIANT}0.1.2"), format!("g{VARIANT}5")]);
+        assert!(origin.values().all(|o| o == "g"));
+        let v = &variants[&meshes[0].material];
+        assert_eq!(v.textures["TDiffuseSpecMap3"], "#d.dds@2");
+        assert_eq!(v.textures["TNormalMap2"], "#n.dds@1");
+        // Layer 3 is the 0.004 type: 0.032 repeats a mesh unit against the first's 1.
+        assert_eq!(v.constants["Map1UVScaleAndOffset"][0], 1.);
+        assert!((v.constants["Map3UVScaleAndOffset"][0] - 0.032).abs() < 1e-6);
+        // Corner flags (1,0), (0,1), (0,0) are the first, second and third slice: the weights of layers 2 and 3.
+        let weights = meshes[0].colour.as_ref().unwrap();
+        assert_eq!(weights.iter().map(|w| [w[0], w[1]]).collect::<Vec<_>>(), [[0, 0], [255, 0], [0, 255]]);
+        assert_eq!(meshes[0].uv2.as_ref().unwrap().len(), 3);
+        // One slice: no weights on the other layers.
+        assert!(meshes[1].colour.as_ref().unwrap().iter().all(|w| w[..2] == [0, 0]));
     }
 
     #[test]

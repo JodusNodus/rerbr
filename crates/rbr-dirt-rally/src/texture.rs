@@ -55,6 +55,11 @@ impl Texture {
 
     /// [`Texture::from_node`], also taking the car files' `u8` (the interiors' bar graph masks) when `car`.
     fn from_node_in(node: Node, car: bool) -> Option<Texture> {
+        Texture::from_slice(node, car, 0)
+    }
+
+    /// Image block `slice` of a texture node (a texture array has `arraySize` of them).
+    fn from_slice(node: Node, car: bool, slice: usize) -> Option<Texture> {
         let format = match node.str("texelFormat")? {
             "dxt1" | "dxt1_srgb" => Format::Dxt1,
             "dxt5" | "dxt5_srgb" => Format::Dxt5,
@@ -63,7 +68,11 @@ impl Texture {
             _ => return None,
         };
         let (width, height) = (node.u32("width")?, node.u32("height")?);
-        let stored = node.child("TEXTUREIMAGEBLOCK")?.child_payload("TEXTUREIMAGEBLOCKDATA");
+        let stored = node
+            .children()
+            .filter(|c| c.name() == "TEXTUREIMAGEBLOCK")
+            .nth(slice)?
+            .child_payload("TEXTUREIMAGEBLOCKDATA");
         let (mut levels, mut size) = (0, 0);
         for i in 0..=node.u32("numberMipMapLevels")? {
             let next = size + format.level_bytes((width >> i).max(1), (height >> i).max(1));
@@ -172,6 +181,12 @@ pub fn read_car(pssg: &Pssg) -> Vec<Texture> {
     pssg.find("TEXTURE").filter_map(|n| Texture::from_node_in(n, true)).collect()
 }
 
+/// The slices of the texture array `name` of the file (DiRT Rally 2.0's `terrain_array.fx` ground), each as a texture.
+pub fn read_array(pssg: &Pssg, name: &str) -> Vec<Texture> {
+    let Some(node) = pssg.find("TEXTURE").find(|n| n.id() == Some(name)) else { return Vec::new() };
+    (0..node.u32("arraySize").unwrap_or(1) as usize).map_while(|k| Texture::from_slice(node, false, k)).collect()
+}
+
 /// Every texture of the file (copies its data; a [`Library`] decodes one at a time).
 pub fn read(pssg: &Pssg) -> Vec<Texture> {
     pssg.find("TEXTURE").filter_map(Texture::from_node).collect()
@@ -247,6 +262,8 @@ impl Library {
 
     /// The texture a reference (`tracksplit.pssg#x.tga`, `#x.tga` or `x.tga`) draws: the real one wherever it is, else
     /// the placeholder, else `None`.
+    ///
+    /// `name@k` is slice `k` of a texture array (DiRT Rally 2.0's ground).
     pub fn get(&mut self, reference: &str) -> Option<Rc<Texture>> {
         let key = reference.to_lowercase();
         if let Some(hit) = self.cache.get(&key) {
@@ -259,6 +276,10 @@ impl Library {
 
     fn resolve(&mut self, reference: &str) -> Option<Rc<Texture>> {
         let (listed, name) = reference.split_once('#').unwrap_or(("", reference));
+        let (name, slice) = match name.rsplit_once('@') {
+            Some((n, k)) if k.parse::<usize>().is_ok() => (n, k.parse().unwrap_or(0)),
+            _ => (name, 0),
+        };
         let stem = name.strip_suffix(".tga").unwrap_or(name);
         let lightmap = stem.ends_with("_lm");
         let lm = [format!("terrain_lm_{}.pssg", self.time), format!("buildings_lm_{}.pssg", self.time)];
@@ -295,7 +316,7 @@ impl Library {
                 } else {
                     f.names.get(name)
                 };
-                written.and_then(|w| f.pssg.by_id(w)).and_then(Texture::from_node)
+                written.and_then(|w| f.pssg.by_id(w)).and_then(|n| Texture::from_slice(n, false, slice))
             };
             match wanted {
                 Some(t) if !t.is_placeholder() => return Some(Rc::new(t)),

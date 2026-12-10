@@ -352,6 +352,11 @@ fn terrain(route: &Route, control: &Control) -> Result<Terrain, String> {
             }
         }
     }
+    let bare: Vec<&str> =
+        materials.iter().filter(|m| m.dds.is_none() && m.layers.is_none()).map(|m| m.name.as_str()).collect();
+    if !bare.is_empty() {
+        control.say(&format!("{} terrain materials without a texture: {:?}", bare.len(), &bare[..bare.len().min(5)]));
+    }
     Ok((materials, triangles, corners))
 }
 

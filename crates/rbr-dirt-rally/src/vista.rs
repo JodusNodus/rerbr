@@ -28,12 +28,24 @@ pub fn diffuse(m: &Material, library: &mut Library) -> Option<Vec<u8>> {
     let (mw, mh, blend) = get("TlargeBlendMap")?;
     let layers: [[f32; 3]; 3] =
         [mean(&get("TDiffuseSpecMap1")?.2), mean(&get("TDiffuseSpecMap2")?.2), mean(&get("TDiffuseSpecMap3")?.2)];
+    // DiRT Rally 2.0's array areas (New Zealand, Poland, Argentina, Scotland) paint the first layer as black (0.4 to 0.7 of the
+    // map's texels); every other map holds a layer in each texel (none under 20 in the sum of its channels).
+    let array = blend.chunks_exact(4).filter(|p| u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2]) < 20).count()
+        > blend.len() / 4 / 5;
     let mut out = Vec::with_capacity(w * h * 4);
     for y in 0..h {
         for x in 0..w {
             let b = &blend[((y * mh / h) * mw + x * mw / w) * 4..];
-            // Red is the first layer, blue the second, green the third.
-            let weights = [f32::from(b[0]), f32::from(b[2]), f32::from(b[1])];
+            let weights = if array {
+                // The map is black where the first layer lies, red the
+                // second and green the third (by eye against the layers: lush grass over the green, the black ground
+                // earth; with DiRT Rally's reading the black went black).
+                let (r, g) = (f32::from(b[0]), f32::from(b[1]));
+                [(255. - r - g - f32::from(b[2])).max(0.), r, g]
+            } else {
+                // Red is the first layer, blue the second, green the third.
+                [f32::from(b[0]), f32::from(b[2]), f32::from(b[1])]
+            };
             let total = weights.iter().sum::<f32>().max(1.);
             let c = &colour[(y * w + x) * 4..];
             for k in 0..3 {
