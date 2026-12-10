@@ -179,6 +179,13 @@ fn image(library: &mut Library, reference: &str) -> Option<(usize, usize, Vec<u8
     Some((t.width as usize, t.height as usize, t.rgba()))
 }
 
+/// Whether an image is one flat colour (within 4 of 255 in every channel): DiRT Rally 2.0 ships its terrain lightmaps
+/// (`TAmbientOcclusion`, `*_lm.tga`) as flat mid-grey stand-ins, 512 or 1024 square, so they carry no occlusion.
+fn is_flat((_, _, px): &(usize, usize, Vec<u8>)) -> bool {
+    let first = &px[..3.min(px.len())];
+    px.chunks_exact(4).all(|p| p[..3].iter().zip(first).all(|(a, b)| a.abs_diff(*b) <= 4))
+}
+
 /// RGBA8 `pixels` of `from` texels at size `to`: bilinear, wrapped at the edges (the textures tile).
 fn resized(pixels: &[u8], from: (usize, usize), to: (usize, usize)) -> Vec<u8> {
     if from == to {
@@ -389,8 +396,10 @@ impl Shader {
         let mut done = vec![false; meshes.len()];
         for members in sections.values() {
             let first = plans[&meshes[members[0]].material].as_ref().expect("planned");
-            let (lightmap, colour) =
-                (image(library, &first.lightmap), first.colour.as_ref().and_then(|c| image(library, c)));
+            let (lightmap, colour) = (
+                image(library, &first.lightmap).filter(|l| !is_flat(l)),
+                first.colour.as_ref().and_then(|c| image(library, c)),
+            );
             // The materials of the section whose layer textures are all real.
             let mut details = BTreeMap::<String, [Arc<Vec<u8>>; 4]>::new();
             for &i in members {
@@ -489,6 +498,12 @@ mod tests {
         assert_eq!(dominant(&m, &[[0, 1, 1]], 3), 1);
         assert_eq!(dominant(&m, &[[2, 2, 2]], 3), 0);
         assert_eq!(dominant(&Mesh::default(), &[[0, 0, 0]], 2), 0);
+    }
+
+    #[test]
+    fn a_flat_lightmap_is_a_stand_in() {
+        assert!(is_flat(&(2, 2, [[125, 126, 124, 255]; 4].concat())));
+        assert!(!is_flat(&(2, 1, vec![125, 125, 125, 255, 200, 200, 200, 255])));
     }
 
     #[test]

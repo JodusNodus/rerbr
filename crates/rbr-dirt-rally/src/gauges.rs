@@ -451,7 +451,7 @@ mod tests {
     fn blank(format: Format, width: u32, height: u32) -> Texture {
         let size = match format {
             Format::Dxt1 => width * height / 2,
-            Format::Dxt5 | Format::U8 => width * height,
+            Format::Dxt5 | Format::Bc7 | Format::U8 => width * height,
         };
         Texture { name: String::new(), width, height, format, levels: 1, data: vec![0; size as usize] }
     }

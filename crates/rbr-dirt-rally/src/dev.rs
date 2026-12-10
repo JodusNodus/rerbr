@@ -37,6 +37,31 @@ pub fn run(command: &str, mut args: impl Iterator<Item = String>) -> Result<(), 
             crate::pssg::Pssg::read(Path::new(&path))?.roots().for_each(|n| show(n, 0, depth));
             Ok(())
         }
+        "materials" => {
+            // Every material of the files: shader, texture inputs, constants.
+            for path in args {
+                for m in crate::material::read(&crate::pssg::Pssg::read(Path::new(&path))?).values() {
+                    println!("{}\t{}\t{:?}\t{:?}", m.id, m.shader, m.textures, m.constants);
+                }
+            }
+            Ok(())
+        }
+        "texture-formats" => {
+            // Every `TEXTURE` of the files: texelFormat, size, mips and name.
+            for path in args {
+                for n in crate::pssg::Pssg::read(Path::new(&path))?.find("TEXTURE") {
+                    println!(
+                        "{path}\t{}\t{}x{}\t{}\t{}",
+                        n.str("texelFormat").unwrap_or("?"),
+                        n.u32("width").unwrap_or(0),
+                        n.u32("height").unwrap_or(0),
+                        n.u32("numberMipMapLevels").unwrap_or(0),
+                        n.id().unwrap_or("")
+                    );
+                }
+            }
+            Ok(())
+        }
         "car-textures" => {
             let path = args.next().ok_or("car-textures needs a livery .pssg")?;
             for t in crate::texture::read_car(&crate::pssg::Pssg::read(Path::new(&path))?) {
