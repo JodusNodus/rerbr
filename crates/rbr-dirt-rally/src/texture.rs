@@ -223,21 +223,22 @@ impl Library {
     }
 
     fn file(&mut self, name: &str) -> Option<&File> {
-        let bytes = self
-            .route
-            .read(name)
-            .ok()
-            .or_else(|| self.route.read_area(name).ok())
-            .or_else(|| self.route.read_data(&format!("tracks/sponsors/{name}")))?;
-        self.files
-            .entry(name.to_owned())
-            .or_insert_with(|| {
+        if !self.files.contains_key(name) {
+            let bytes = self
+                .route
+                .read(name)
+                .ok()
+                .or_else(|| self.route.read_area(name).ok())
+                .or_else(|| self.route.read_data(&format!("tracks/sponsors/{name}")));
+            let file = bytes.and_then(|bytes| {
                 let pssg = Pssg::parse(bytes).ok()?;
                 let names =
                     pssg.find("TEXTURE").filter_map(|t| t.id()).map(|n| (n.to_lowercase(), n.to_owned())).collect();
                 Some(File { pssg, names })
-            })
-            .as_ref()
+            });
+            self.files.insert(name.to_owned(), file);
+        }
+        self.files[name].as_ref()
     }
 
     /// The texture a reference (`tracksplit.pssg#x.tga`, `#x.tga` or `x.tga`) draws: the real one wherever it is, else
