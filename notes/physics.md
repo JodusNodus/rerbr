@@ -637,7 +637,10 @@ Stages, each bit-exact and on the poison build; after the dispatch round (slots 
    the lift also holds every body filed in the collision cells (`CellLinks::bodies`, e.g. fence-post dummies),
    which the detectors pair but no state list holds. Done for solver rows (2026-12-10, `refactor/entity-solver-rows`):
    `ContactRows` and `HeldOffsetRow` hold their body as `Option<EntityId>` (resolved on lift/open, lowered back to
-   the image address on lower). Remaining: event records, cell-link items, child lists.
+   the image address on lower). Done for state lists and child lists (2026-12-10, `refactor/entity-child-lists`):
+   `Entities` holds the four state list heads (`ListHead`) and every entity's link and child list pointers
+   (`EntityLinks`: `next`, `prev`, `child_head`, `child_tail`) as `Option<EntityId>`, lowering to addresses only when
+   dirty. Remaining: event records, cell-link items.
 4. Per-entity words typed: flags +0x60, grid +0x64, bounds +0x80; the world entities (ground, wall, dummy, mesh).
 5. Boot builds the world from the game files; the lift from the image goes.
 

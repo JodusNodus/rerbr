@@ -34,6 +34,90 @@ const WORD_OFFSETS: [u32; 6] = [0x10, 0x14, 0x18, 0x48, 0x4c, 0x50];
 /// The furthest held list word from an entity's address.
 const LAST_WORD: u32 = 0x50;
 
+/// An entity's six list words held with entity references as `Option<EntityId>`:
+/// - `next` (+0x10), `prev` (+0x14): sibling/list links as entity ids
+/// - `list` (+0x18): owning list header address (a state list head or a parent's `+0x48`)
+/// - `child_head` (+0x48), `child_tail` (+0x4c): first and last child as entity ids
+/// - `child_count` (+0x50): number of children
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct EntityLinks {
+    next: Option<EntityId>,
+    prev: Option<EntityId>,
+    list: u32,
+    child_head: Option<EntityId>,
+    child_tail: Option<EntityId>,
+    child_count: u32,
+}
+
+impl EntityLinks {
+    fn lift(mem: &Mem, starts: &[u32], at: u32) -> Self {
+        EntityLinks {
+            next: id_in(starts, mem.u32(at + 0x10)),
+            prev: id_in(starts, mem.u32(at + 0x14)),
+            list: mem.u32(at + 0x18),
+            child_head: id_in(starts, mem.u32(at + 0x48)),
+            child_tail: id_in(starts, mem.u32(at + 0x4c)),
+            child_count: mem.u32(at + 0x50),
+        }
+    }
+
+    fn read(self, slot: usize, entities: &Entities) -> u32 {
+        match slot {
+            0 => entities.address_of(self.next),
+            1 => entities.address_of(self.prev),
+            2 => self.list,
+            3 => entities.address_of(self.child_head),
+            4 => entities.address_of(self.child_tail),
+            5 => self.child_count,
+            _ => unreachable!("list slot {slot}"),
+        }
+    }
+
+    fn write(&mut self, slot: usize, value: u32, starts: &[u32]) {
+        match slot {
+            0 => self.next = id_in(starts, value),
+            1 => self.prev = id_in(starts, value),
+            2 => self.list = value,
+            3 => self.child_head = id_in(starts, value),
+            4 => self.child_tail = id_in(starts, value),
+            5 => self.child_count = value,
+            _ => unreachable!("list slot {slot}"),
+        }
+    }
+}
+
+/// One of the four state list headers (head, tail as `Option<EntityId>`, plus count).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+struct ListHead {
+    first: Option<EntityId>,
+    last: Option<EntityId>,
+    count: u32,
+}
+
+impl ListHead {
+    fn lift(mem: &Mem, starts: &[u32], at: u32) -> Self {
+        ListHead { first: id_in(starts, mem.u32(at)), last: id_in(starts, mem.u32(at + 4)), count: mem.u32(at + 8) }
+    }
+
+    fn read(self, k: usize, entities: &Entities) -> u32 {
+        match k {
+            0 => entities.address_of(self.first),
+            1 => entities.address_of(self.last),
+            2 => self.count,
+            _ => unreachable!("head word {k}"),
+        }
+    }
+
+    fn write(&mut self, k: usize, value: u32, starts: &[u32]) {
+        match k {
+            0 => self.first = id_in(starts, value),
+            1 => self.last = id_in(starts, value),
+            2 => self.count = value,
+            _ => unreachable!("head word {k}"),
+        }
+    }
+}
+
 /// An entity's parent link (+0x44, every entry) and owner link (+0x3d0, hinged and mounted bodies only).
 const PARENT_AT: u32 = 0x44;
 const OWNER_AT: u32 = 0x3D0;
@@ -107,8 +191,8 @@ fn lift_exclusion(mem: &Mem, starts: &[u32], at: u32) -> (u32, u32, Box<[Cell<Op
 struct Entity {
     at: u32,
     kind: Kind,
-    lists: Cell<[u32; 6]>,
-    lifted: Cell<[u32; 6]>,
+    lists: Cell<EntityLinks>,
+    lifted: Cell<EntityLinks>,
     lists_dirty: Cell<bool>,
     parent: Cell<Option<EntityId>>,
     parent_lifted: Cell<Option<EntityId>>,
@@ -173,8 +257,8 @@ fn own_of(kind: Kind) -> Option<&'static OwnTable> {
 #[derive(Clone, Debug, Default)]
 pub struct Entities {
     state: u32,
-    heads: Cell<[[u32; 3]; 4]>,
-    lifted_heads: Cell<[[u32; 3]; 4]>,
+    heads: Cell<[ListHead; 4]>,
+    lifted_heads: Cell<[ListHead; 4]>,
     entries: Vec<Entity>,
     /// Each entry's address, in the same order: the binary search probes these dense words.
     starts: Vec<u32>,
@@ -215,8 +299,6 @@ impl Entities {
     /// each address once, with the heads. The kind is lifted once per entity; a solid's held words with it.
     pub fn lift(mem: &Mem, car: u32, grid: &[u32]) -> Self {
         let state = state_of(mem, physics(mem));
-        let heads =
-            if state == 0 { [[0; 3]; 4] } else { LIST_OFFSETS.map(|off| [0, 4, 8].map(|k| mem.u32(state + off + k))) };
         let (mut seen, mut parents) = (HashSet::new(), Vec::new());
         if state != 0 {
             for off in LIST_OFFSETS {
@@ -252,11 +334,16 @@ impl Entities {
         found.dedup();
         // The sorted addresses, for the relations' ids (the table holds every entity a relation can name).
         let starts: Vec<u32> = found.clone();
+        let heads = if state == 0 {
+            [ListHead::default(); 4]
+        } else {
+            LIST_OFFSETS.map(|off| ListHead::lift(mem, &starts, state + off))
+        };
         let entries: Vec<Entity> = found
             .into_iter()
             .map(|at| {
                 let kind = kind_of(mem, at);
-                let lists = WORD_OFFSETS.map(|off| mem.u32(at + off));
+                let lists = EntityLinks::lift(mem, &starts, at);
                 let solid = is_solid(kind).then(|| {
                     let (name, own) = car_names.get(&at).copied().unwrap_or(("prop solid", own_of(kind)));
                     HeldSolid::lift(mem, at, name, own)
@@ -356,9 +443,12 @@ impl Entities {
     pub fn lower(&self, mem: &mut Mem) {
         let (heads, image) = (self.heads.get(), self.lifted_heads.get());
         for (l, off) in LIST_OFFSETS.into_iter().enumerate() {
-            for k in 0..3 {
-                if heads[l][k] != image[l][k] {
-                    mem.set_u32(self.state + off + 4 * k as u32, heads[l][k]);
+            if heads[l] != image[l] {
+                for k in 0..3 {
+                    let now = heads[l].read(k, self);
+                    if now != image[l].read(k, self) {
+                        mem.set_u32(self.state + off + 4 * k as u32, now);
+                    }
                 }
             }
         }
@@ -375,12 +465,15 @@ impl Entities {
         for e in &self.entries {
             if e.lists_dirty.take() {
                 let (words, lifted) = (e.lists.get(), e.lifted.get());
-                for (k, off) in WORD_OFFSETS.into_iter().enumerate() {
-                    if words[k] != lifted[k] {
-                        mem.set_u32(e.at + off, words[k]);
+                if words != lifted {
+                    for (k, off) in WORD_OFFSETS.into_iter().enumerate() {
+                        let now = words.read(k, self);
+                        if now != lifted.read(k, self) {
+                            mem.set_u32(e.at + off, now);
+                        }
                     }
+                    e.lifted.set(words);
                 }
-                e.lifted.set(words);
             }
             if e.rel_dirty.take() {
                 let (parent, parent_image) = (e.parent.get(), e.parent_lifted.get());
@@ -457,11 +550,21 @@ impl Entities {
         let mut mix = |w: u32| h = (h ^ u64::from(w)).wrapping_mul(0x0000_0100_0000_01b3);
         mix(self.state);
         mix(self.car_at);
-        self.heads.get().into_iter().flatten().for_each(&mut mix);
+        self.heads.get().into_iter().for_each(|head| {
+            mix(head.first.map_or(u32::MAX, |id| id.0));
+            mix(head.last.map_or(u32::MAX, |id| id.0));
+            mix(head.count);
+        });
         self.slots.get().into_iter().for_each(|id| mix(id.map_or(u32::MAX, |id| id.0)));
         for e in &self.entries {
             mix(e.at);
-            e.lists.get().into_iter().for_each(&mut mix);
+            let links = e.lists.get();
+            mix(links.next.map_or(u32::MAX, |id| id.0));
+            mix(links.prev.map_or(u32::MAX, |id| id.0));
+            mix(links.list);
+            mix(links.child_head.map_or(u32::MAX, |id| id.0));
+            mix(links.child_tail.map_or(u32::MAX, |id| id.0));
+            mix(links.child_count);
             mix(e.parent.get().map_or(u32::MAX, |id| id.0));
             mix(e.owner.get().map_or(u32::MAX, |id| id.0));
             mix(e.excl_set);
@@ -662,10 +765,10 @@ impl Entities {
             if off >= 0x100 {
                 return e.solid.as_ref()?.word(off);
             }
-            return list_slot(off).map(|slot| e.lists.get()[slot]);
+            return list_slot(off).map(|slot| e.lists.get().read(slot, self));
         }
         let (l, k) = self.head_slot(at)?;
-        Some(self.heads.get()[l][k])
+        Some(self.heads.get()[l].read(k, self))
     }
 
     /// Stores the held word at `at`; false where no held word is. A relation address that is not in the table
@@ -693,7 +796,7 @@ impl Entities {
                 return false;
             };
             let mut words = e.lists.get();
-            words[slot] = value;
+            words.write(slot, value, &self.starts);
             e.lists.set(words);
             e.lists_dirty.set(true);
             return true;
@@ -702,7 +805,7 @@ impl Entities {
             return false;
         };
         let mut heads = self.heads.get();
-        heads[l][k] = value;
+        heads[l].write(k, value, &self.starts);
         self.heads.set(heads);
         true
     }
@@ -783,24 +886,24 @@ impl Entities {
 
     /// The head of the bodies list (+0x450) of `state`.
     pub fn bodies_head(&self, state: u32) -> Option<u32> {
-        (state == self.state).then(|| self.heads.get()[0][0])
+        (state == self.state).then(|| self.address_of(self.heads.get()[0].first))
     }
 
     /// The head of the end-step list (+0x480) of `state`.
     pub fn second_head(&self, state: u32) -> Option<u32> {
-        (state == self.state).then(|| self.heads.get()[3][0])
+        (state == self.state).then(|| self.address_of(self.heads.get()[3].first))
     }
 
     /// The entity after `node` in its list (its link's next, +0x10).
     pub fn node_next(&self, node: u32) -> Option<u32> {
         let k = self.starts.binary_search(&node).ok()?;
-        Some(self.entries[k].lists.get()[0])
+        Some(self.address_of(self.entries[k].lists.get().next))
     }
 
     /// The first child of `node` (its child head, +0x48).
     pub fn first_child(&self, node: u32) -> Option<u32> {
         let k = self.starts.binary_search(&node).ok()?;
-        Some(self.entries[k].lists.get()[3])
+        Some(self.address_of(self.entries[k].lists.get().child_head))
     }
 
     /// The child after `child` in its parent's list (its link's next, +0x10).
