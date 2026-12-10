@@ -1,5 +1,5 @@
 //! Building the car from a spec's core (the entry in [`crate`] has already dropped the spec's simulator
-//! namespaces). Everything here reads the core only; a value the core lacks takes its documented default in
+//! simulator-specific data). Everything here reads the core only; a value the core lacks takes its documented default in
 //! [`crate::defaults`], never a per-car figure. Layered values are taken on tarmac (slice 1's plane).
 
 use crate::aero::Aero;

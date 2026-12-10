@@ -15,7 +15,7 @@ pub mod tyre;
 
 pub use car::Car;
 
-/// Build the physical car from a spec. The spec's simulator namespaces are dropped here, at the entry,
+/// Build the physical car from a spec. Any simulator-specific data a spec carries is dropped here, at the entry,
 /// before anything reads the car: what follows sees the core only.
 pub fn build(car: &rbr_car_spec::car::Car) -> Result<Car, String> {
     let car = rbr_car_spec::car::Car { namespaces: Default::default(), ..car.clone() };
