@@ -245,28 +245,33 @@ braking gap. The remaining CG error is mostly the tyre radius the probe uses: `E
 loaded radius is its carcass plus tread less deflection, which differ by up to 45 mm (Lada VFTS, Escort Mk II,
 Twingo R1 carry the worst of it, correlation 0.76 across the 42); that belongs to the tyre section, still
 waiting on its decision. The linearised ratio adds about +3 mm (the true ratio falls about 6 % from init to
-loaded), and the trace's CG is printed to 2 dp. With the diffs-by-kind slice merged in, the same run reads
-0-100 median +22.3 % (worst +48.3 %) and 100-0 median +18.4 % (worst +29.5 %), CG unchanged; on the Porsche
-911 SC RS the two slices interact badly (roll develops at the 1-2 shift and the torque-biasing rear diff
-amplifies it until the car bogs at about 89 km/h and never reaches 100 in the test run, so the pack
-acceleration test fails on that car merged while each slice alone passes it).
+loaded), and the trace's CG is printed to 2 dp.
+
 ## Slice 2: diffs by kind (`physics/car-slice2-diffs`)
 
 The driveline now honours each diff's kind from the core (`DiffKind`, with the mapped lock's throttle,
 brake and speed curves added to the core and claimed in `rbr-ngp-car` from the tarmac default setup's
 control-unit maps; round trip and init trees bit-equal). Physical model, semi-implicit at 0.007 s: open
 locks nothing; locked is rigid (the impulse that equalises its outputs' speeds that step); torque-biasing
-allocates carrier torque toward the side whose tyre reacts more, capped at its preload plus its power or
-coast share of half the carrier torque beyond the even split; viscous couples in proportion to its speed
-difference (coefficient `lock_power x peak torque x` a documented default in `defaults.rs`, the core has
-no viscous key); mapped locks up to its preload torque (`*DiffMaxTorque`) times the largest of its
-throttle, brake and speed map values. Left-foot centre maps and the handbrake release stay in `ngp.*`
-(the VCU round). Measured on the same 42-car pad comparison: 0-100 median +23.2% -> +22.3% (worst Celica
-ST185 +48.9% -> +48.3%; the mapped-centre Xsara WRC and Focus improve most, +21% -> +14% and +29% -> +13%),
-100-0 median +16.6% -> +17.9% (worst +39.9% -> +29.2%), CG height unchanged (+18 mm median). On a uniform
-pad the diffs move little total force (the tyres are mostly unsaturated and the launch is clutch-bog
-limited: engine speed falls to a few hundred rpm as the gear engages, where NGP's slip-controlled launch
-holds it up; that aid is gameplay's, decision 6).
+is a slipping clutch between its outputs of `max(preload, x/2 x |carrier torque|)` (a bias ratio
+`(1+x)/(1-x)`, x its power or coast share; NGP floors the transfer at the preload); viscous couples in
+proportion to its speed difference (coefficient `lock_power x peak torque x` a documented default in
+`defaults.rs`, the core has no viscous key); mapped locks up to its preload torque (`*DiffMaxTorque`) times
+the largest of its throttle, brake and speed map values. Every coupling passes torque from the faster
+output to the slower, never past equal that step (`driveline`'s unit test). Left-foot centre maps and the
+handbrake release stay in `ngp.*` (the VCU round). The straight-line test driver holds the start heading
+(`support::hold_straight`): without it the 911 SC RS, in 50 % rear wheelspin with its rear diff locking,
+yawed into a spin no driver would leave uncorrected.
+
+Slice 2 merged, on the same 42-car pad comparison against slice 1: CG height median +18 mm -> +4 mm
+(-15..+39, mean absolute 17 -> 9 mm); 0-100 median +23.2 % -> +22.3 % (worst Celica ST185 +48.9 % ->
++48.1 %; the mapped-centre Xsara WRC and Focus improve most, +21 % -> +14 % and +29 % -> +13 %); 100-0 median
++16.6 % -> +18.4 % (worst Audi quattro A2 +39.9 % -> +29.4 %; the viscous-centre AWD cars brake longer, GC8
++18 % -> +24 %). On a uniform pad the diffs move little total force: the launch is clutch-bog limited (engine
+speed falls to a few hundred rpm as the gear engages, where NGP's slip-controlled launch holds it up; that
+aid is gameplay's, decision 6), so the comparison's 0-100 still measures NGP with its launch aid against
+ours without.
+
 ## Decisions (user, 2026-12-10)
 
 1. The bar: the tolerances above with `max(band, 3 x floor)`; close enough = 90 % of car x metric pass and no car fails a

@@ -1,12 +1,11 @@
 //! Engine, clutch, gearbox and wheel spins: a torque-curve engine (the core's curve, idle and rev limit,
 //! inertia), a simple slipping clutch, the gear ratios and final drive, the differentials by kind (the
-//! core's `DiffKind`: open locks nothing; locked is rigid; a torque-biasing diff sends more of its carrier
-//! torque to the side whose tyre reacts more, up to its preload plus its power or coast share of half the
-//! carrier torque beyond the even split; viscous locks in proportion to its speed difference; a mapped
-//! diff locks up to its preload torque times the largest of its throttle, brake and speed map values at
-//! the current pedals and speed), and brakes from the core's per-wheel maximum torque. Torque-biasing is
-//! an allocation of the drive torque before integration; the other locking kinds couple their outputs:
-//! after the step's drive, tyre and brake torques give each wheel a predicted spin, the coupling moves
+//! core's `DiffKind`: open locks nothing; locked is rigid; a torque-biasing diff is a slipping clutch of
+//! its power or coast share of half the carrier torque, at least its preload; viscous locks in proportion
+//! to its speed difference; a mapped diff locks up to its preload torque times the largest of its
+//! throttle, brake and speed map values at the current pedals and speed), and brakes from the core's
+//! per-wheel maximum torque. The locking kinds couple their outputs: after the step's drive, tyre and
+//! brake torques give each wheel a predicted spin, the coupling moves
 //! torque from the faster output to the slower, limited to the impulse that would equalise the two speeds
 //! that step (so a lock is rigid that step, never a stiff spring worn at 7 ms). Gear shifts are the
 //! control's flags, timed by the core's shift times with the documented defaults where the core lacks them.
@@ -111,10 +110,16 @@ impl BuiltDiff {
             return 0.0;
         }
         match self.kind {
-            // Torque-biasing is an allocation, applied before integration (see `tb_delta`), not a
-            // speed coupling.
-            DiffKind::Open | DiffKind::TorqueBiasing => 0.0,
+            DiffKind::Open => 0.0,
             DiffKind::Locked => equalise,
+            DiffKind::TorqueBiasing => {
+                // A bias ratio r = (1+x)/(1-x) lets the sides' torques differ by x of the carrier torque,
+                // which a coupling of x/2 of it moves (it takes from one side and gives the other); NGP
+                // floors that transfer at the preload.
+                let x = if input_torque >= 0.0 { self.lock_power } else { self.lock_coast };
+                let limit = self.preload.max(x * input_torque.abs() * 0.5) * dt;
+                equalise.clamp(-limit, limit)
+            }
             DiffKind::Viscous => {
                 let torque = self.viscous_coeff * delta + self.preload * delta.signum();
                 (torque * dt).clamp(-equalise.abs(), equalise.abs())
@@ -420,30 +425,6 @@ impl DriveState {
             }
         }
 
-        // Torque-biasing diffs allocate before integration: a side is sent more of the axle's torque in
-        // proportion to the torque its tyre is already reacting beyond the even split, capped at what its
-        // bias ratio allows (x = (r-1)/(r+1) of the carrier torque beyond the even split, plus preload).
-        // On a symmetric axle the reactions are equal and nothing moves, as an open diff's would not.
-        if front_driven_tb(d) {
-            tb_transfer(&mut drive, 0, 1, &d.diffs[1], forward_forces, radii);
-        }
-        if rear_driven_tb(d) {
-            tb_transfer(&mut drive, 2, 3, &d.diffs[2], forward_forces, radii);
-        }
-        if matches!(d.layout, Layout::Awd) && d.diffs[0].kind == DiffKind::TorqueBiasing {
-            let tf = tb_delta(
-                drive[0] + drive[1],
-                drive[2] + drive[3],
-                radii[0] * forward_forces[0] + radii[1] * forward_forces[1],
-                radii[2] * forward_forces[2] + radii[3] * forward_forces[3],
-                &d.diffs[0],
-            );
-            drive[0] += tf * 0.5;
-            drive[1] += tf * 0.5;
-            drive[2] -= tf * 0.5;
-            drive[3] -= tf * 0.5;
-        }
-
         // Wheels: drive, the tyres' reaction, service and hand brakes. A brake that alone would reverse a
         // wheel holds it at rest instead (static friction at the disc).
         let pedal_brake = control.brake.clamp(0.0, 1.0);
@@ -533,37 +514,6 @@ impl DriveState {
     }
 }
 
-fn front_driven_tb(d: &Driveline) -> bool {
-    matches!(d.layout, Layout::Fwd | Layout::Awd) && d.diffs[1].kind == DiffKind::TorqueBiasing
-}
-
-fn rear_driven_tb(d: &Driveline) -> bool {
-    matches!(d.layout, Layout::Rwd | Layout::Awd) && d.diffs[2].kind == DiffKind::TorqueBiasing
-}
-
-/// The torque a torque-biasing diff moves from side `b` to side `a` this step (signed with the totals):
-/// toward the side whose tyre reacts more beyond the even split, moving a quarter of the way to making
-/// each side's allocation its tyre's reaction (the reactions lag a step through the tyre's relaxation),
-/// capped at the bias-ratio transfer `x/2 x |total|` plus the preload's share, and never past reversing
-/// a side.
-fn tb_delta(a_alloc: f32, b_alloc: f32, react_a: f32, react_b: f32, diff: &BuiltDiff) -> f32 {
-    let total = a_alloc + b_alloc;
-    if total == 0.0 {
-        return 0.0;
-    }
-    let x = if total >= 0.0 { diff.lock_power } else { diff.lock_coast }.min(0.99);
-    let r = (1.0 + x) / (1.0 - x);
-    let limit = x * total.abs() * 0.5 + diff.preload / (r + 1.0);
-    let desired = ((react_a - react_b) - (a_alloc - b_alloc)) * 0.25;
-    desired.clamp(-limit, limit).clamp(-total.abs() * 0.5, total.abs() * 0.5)
-}
-
-fn tb_transfer(drive: &mut [f32; 4], a: usize, b: usize, diff: &BuiltDiff, forces: &[f32; 4], radii: &[f32; 4]) {
-    let delta = tb_delta(drive[a], drive[b], radii[a] * forces[a], radii[b] * forces[b], diff);
-    drive[a] += delta;
-    drive[b] -= delta;
-}
-
 /// One axle diff's coupling between wheels `a` and `b` (see the module doc).
 #[allow(clippy::too_many_arguments)]
 fn couple_pair(
@@ -619,4 +569,46 @@ fn couple_centre(
     spins[1] -= j / inf;
     spins[2] += j / inr;
     spins[3] += j / inr;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn diff(kind: DiffKind, preload: f32, lock: f32) -> BuiltDiff {
+        BuiltDiff {
+            kind,
+            preload,
+            lock_power: lock,
+            lock_coast: lock,
+            throttle_map: vec![[0.0, 0.0], [1.0, 1.0]],
+            brake_map: Vec::new(),
+            speed_map: Vec::new(),
+            viscous_coeff: 10.0,
+        }
+    }
+
+    /// Left wheel at 10 rad/s, right at rest, unit inertias, 1000 N·m into the axle: what each kind passes
+    /// in one step (the equalising impulse is 5, the speeds' mean).
+    fn coupled(d: &BuiltDiff, throttle: f32) -> [f32; 2] {
+        let mut spins = [10.0, 0.0, 0.0, 0.0];
+        couple_pair(&mut spins, &[10.0, 0.0, 0.0, 0.0], &[1.0; 4], 0, 1, d, 1000.0, throttle, 0.0, 0.0, 0.007);
+        [spins[0], spins[1]]
+    }
+
+    #[test]
+    fn each_kind_passes_its_torque_and_never_past_equal() {
+        let near = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).abs() < 1e-4 && (a[1] - b[1]).abs() < 1e-4;
+        assert_eq!(coupled(&diff(DiffKind::Open, 100.0, 0.5), 1.0), [10.0, 0.0]);
+        assert!(near(coupled(&diff(DiffKind::Locked, 0.0, 0.0), 1.0), [5.0, 5.0]));
+        // Torque-biasing: max(preload 100, 0.5 x 1000 / 2) = 250 N·m for 7 ms.
+        assert!(near(coupled(&diff(DiffKind::TorqueBiasing, 100.0, 0.5), 1.0), [8.25, 1.75]));
+        // A preload above the bias share holds: 1000 N·m for 7 ms is past equal, so it stops at equal.
+        assert!(near(coupled(&diff(DiffKind::TorqueBiasing, 1000.0, 0.5), 1.0), [5.0, 5.0]));
+        // Viscous: 10 N·m·s/rad x 10 rad/s for 7 ms.
+        assert!(near(coupled(&diff(DiffKind::Viscous, 0.0, 0.5), 1.0), [9.3, 0.7]));
+        // Mapped: preload 500 x the throttle map's lock (1 at full, 0 lifted).
+        assert!(near(coupled(&diff(DiffKind::Mapped, 500.0, 0.5), 1.0), [6.5, 3.5]));
+        assert_eq!(coupled(&diff(DiffKind::Mapped, 500.0, 0.5), 0.0), [10.0, 0.0]);
+    }
 }
