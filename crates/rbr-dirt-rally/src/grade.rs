@@ -75,8 +75,13 @@ impl Grade {
     /// The day variant's palette of `route`'s area, named by its post effect; `None` where the files are missing.
     pub fn day(route: &Route) -> Option<Grade> {
         let effects = crate::binxml::parse(&route.read_data("postprocess/effects.xml")?).ok()?;
-        let effect = format!("t~{}~{}~day", route.location, route.area);
-        let name = crate::lighting::effect_param(&effects, &effect, "Palette", "paletteName")?.trim().to_owned();
+        // DiRT Rally's `t~greece~ghymno_rally_01~day`; DiRT Rally 2.0's `greece_greece_rally_01_midday_dry_00` (40 of its 42
+        // areas take `jhs_usa_2_palette`, Sweden `jhs_sweden_palette`).
+        let palette = |effect: String| crate::lighting::effect_param(&effects, &effect, "Palette", "paletteName");
+        let name = palette(format!("t~{}~{}~day", route.location, route.area))
+            .or_else(|| palette(format!("{}_{}_midday_dry_00", route.location, route.area)))?
+            .trim()
+            .to_owned();
         let palettes = Pssg::parse(route.read_data("postprocess/palettes.pssg")?).ok()?;
         let texture = palettes.find("TEXTURE").find(|t| t.id() == Some(name.as_str()))?;
         let block = texture.child("TEXTUREIMAGEBLOCK")?;
@@ -119,5 +124,17 @@ mod tests {
             table.iter().enumerate().map(|(i, &v)| if i % 4 == 3 { v } else { v.saturating_add(20) }).collect();
         assert!(lift(&bright, ROAD) > 1.2);
         assert!(Grade::from_palette(&identity(), "x").unwrap().png.starts_with(b"\x89PNG"));
+    }
+
+    /// Over the DiRT Rally 2.0 install (`RBR_DIRT_RALLY_2`; skipped when unset): every rally area's first route has a
+    /// grade, from its midday effect's palette.
+    #[test]
+    fn dirt_rally_2_areas_have_a_grade() {
+        let Some(game) = std::env::var_os("RBR_DIRT_RALLY_2") else { return };
+        let install = crate::install::Install::at(std::path::Path::new(&game)).unwrap();
+        for route in install.routes().iter().filter(|r| r.is_rally() && r.index == 0) {
+            let grade = Grade::day(route).unwrap_or_else(|| panic!("{}: no grade", route.id()));
+            assert!((0.3..3.0).contains(&grade.lift), "{}: lift {}", route.id(), grade.lift);
+        }
     }
 }

@@ -84,8 +84,9 @@ impl Lighting {
     }
 
     /// DiRT Rally 2.0's area: `lighting_midday_dry_00.xml` (plain XML, `<param name="value" />`), a wet variant when
-    /// the area has a `rain` or `wet` file. The game's post effects and palettes are not readable (`postprocess/effects.xml`
-    /// and `palettes.pssg` are not in `game.nefs`), so there is no grade, saturation or exposure: the renderer's own stand.
+    /// the area has a `rain` or `wet` file. Its post effect (`<location>_<area>_midday_dry_00` in `game_1.dat`'s
+    /// `postprocess/effects.xml`) has no `ToneMap` `targetLuminance` nor `ColourBalance` `colour`: the saturation and
+    /// exposure are the renderer's own; its palette is the grade (`grade::Grade::day`).
     fn day_2(route: &Route) -> Option<Lighting> {
         let files = route.area_names();
         let named = |keep: &dyn Fn(&str) -> bool| -> Vec<&String> {
