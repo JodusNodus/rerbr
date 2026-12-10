@@ -164,7 +164,7 @@ impl CarSlotCalls for Calls<'_> {
 
 /// `CWheel::E43Vf5C` (0x539a90): the car's slots 28 and 29 with `this+0x9f0` and `this+0xa00`, then the two blocks
 /// cleared; returns `this+0xa00`. The car word (`this+0x44`, the wheel's held parent) through the wheel's store.
-fn forward_to_car_and_clear_at(host: &dyn Host, mem: &mut Mem, wheel: u32) -> u32 {
+pub(crate) fn forward_to_car_and_clear_at(host: &dyn Host, mem: &mut Mem, wheel: u32) -> u32 {
     host.ran_direct();
     let mut calls = Calls { mem: mem.clone(), host };
     on_wheel_store(host, mem, |m| layout::forward_to_car_and_clear(&mut calls, m, wheel));
@@ -262,7 +262,7 @@ impl EmbeddedCalls for Dispatch<'_, '_> {
 }
 
 /// `M3B5B0` (0x53b5b0): `CSolid::Vf40` on `wheel`, then `Vf17x` on the wheel state at `+STATE`.
-pub(super) fn refresh_solid_at(host: &dyn Host, mem: &mut Mem, wheel: u32) -> u32 {
+pub(crate) fn refresh_solid_at(host: &dyn Host, mem: &mut Mem, wheel: u32) -> u32 {
     host.ran_direct();
     let state = wheel + layout::STATE;
     assert_eq!(mem.u32(mem.u32(state) + 0x44), rigid_body::VF17X, "the wheel state's slot 17 is not Vf17x");
@@ -272,7 +272,7 @@ pub(super) fn refresh_solid_at(host: &dyn Host, mem: &mut Mem, wheel: u32) -> u3
 }
 
 /// `CWheel::E43Vf20` (0x539090, vtable slot 8): clears two velocities, `Vf40`, then `CSolid::E43Vf20`.
-fn clear_and_forward_at(host: &dyn Host, mem: &mut Mem, wheel: u32, p: u32) {
+pub(crate) fn clear_and_forward_at(host: &dyn Host, mem: &mut Mem, wheel: u32, p: u32) {
     host.ran_direct();
     let mut calls = Slots { mem: mem.clone(), host };
     on_wheel_store(host, mem, |m| layout::clear_and_forward(&mut calls, m, wheel, p));
@@ -335,7 +335,7 @@ impl HookCalls for Slot96<'_> {
 }
 
 /// `CWheel::E43Vf6C` (0x539eb0): forwards `dt` to `CSolid::E43Vf6C`.
-fn forward_vf6c_at(host: &dyn Host, mem: &mut Mem, wheel: u32, dt: f32) {
+pub(crate) fn forward_vf6c_at(host: &dyn Host, mem: &mut Mem, wheel: u32, dt: f32) {
     host.ran_direct();
     let mut solid = Solid { host, mem: mem.clone() };
     layout::forward_integrate(&mut solid, wheel, dt);

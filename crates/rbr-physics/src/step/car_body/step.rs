@@ -22,7 +22,7 @@ use crate::step::{physics_core, Ctx, Host};
 use crate::vcu::car as vcu;
 
 /// `CCar::StepEngine` (0x4e9930): the steering and force-feedback step in its profiler scope.
-pub(super) fn step_controls_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, dt: f32) -> u32 {
+pub(crate) fn step_controls_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, dt: f32) -> u32 {
     let esp = enter(host, sp);
     let host_frame = Frame::new(host, esp);
     let mut ctx = Ctx { mem: mem.clone(), host: &host_frame };
@@ -137,7 +137,7 @@ impl<S: CarStore> ForcesCalls<S> for Car<'_> {
 }
 
 /// `CCar::Vf64x` (0x4e9020): the car's per-step forces composite (`forces.rs`).
-pub(super) fn apply_forces_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32) {
+pub(crate) fn apply_forces_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32) {
     assert_ne!(mem.u32(FRAME), 0, "the frame global is unset (the original halts)");
     let esp = enter(host, sp);
     let host_frame = Frame::new(host, esp);
@@ -335,7 +335,7 @@ impl<S: CarStore + crate::physics_core::store::CoreStore> StepCalls<S> for Car<'
 }
 
 /// `CCar::Vf6cx` (0x4ea300): the car's per-step composite (`step.rs`).
-pub(super) fn step_car_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, dt: f32) {
+pub(crate) fn step_car_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, dt: f32) {
     assert_ne!(mem.u32(FRAME), 0, "the frame global is unset (the original halts)");
     let esp = enter(host, sp);
     let host_frame = Frame::new(host, esp);
@@ -344,7 +344,7 @@ pub(super) fn step_car_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, dt:
 }
 
 /// `CCar::Vf98x` (0x4e6dd0, slot 38): the countdown worker (`layout::run_countdown`).
-pub(super) fn run_countdown_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32) {
+pub(crate) fn run_countdown_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32) {
     let esp = enter(host, sp);
     let host_frame = Frame::new(host, esp);
     let mut calls = CountdownHost { mem: mem.clone(), host: &host_frame, frame: ((esp - 4) & !0xf) - 0x7c };

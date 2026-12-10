@@ -80,7 +80,7 @@ pub(crate) fn assist_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, words
 }
 
 /// `CCar::Vf158x` (0x4e5ee0, slot 86): the car's slot 0 then the tail-call into `CSolid::E43Vf158`.
-pub(super) fn vf158x_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32) -> u32 {
+pub(crate) fn vf158x_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32) -> u32 {
     let esp = enter(host, sp);
     struct Calls<'a> {
         host: &'a dyn Host,

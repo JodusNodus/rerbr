@@ -284,7 +284,7 @@ pub(crate) fn compose_body_into_world_at(host: &dyn Host, mem: &mut Mem, sp: u32
 }
 
 /// `CCar::RefreshEdge` (0x4e72d0): `PushGridEdge`, then `Vf20` on the car with `a`; returns eax.
-pub(super) fn refresh_edge_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, a: u32) -> u32 {
+pub(crate) fn refresh_edge_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, a: u32) -> u32 {
     let esp = crate::step::enter(host, sp);
     let host_frame = super::Frame::new(host, esp);
     let mut calls = car_calls_at(&host_frame, mem, esp);

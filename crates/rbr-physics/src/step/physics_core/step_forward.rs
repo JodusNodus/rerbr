@@ -7,6 +7,7 @@ use crate::physics_core::layout::prof_calls::{EnterHost, ProfHost};
 use crate::physics_core::layout::{self, physics_object as core_physics};
 use crate::store::Raw;
 
+use crate::step::entities::dispatch;
 use crate::step::{Ctx, Host, Regs, Return};
 
 /// The counter: the runner's without a call ([`Host::query_counter`]).
@@ -68,58 +69,42 @@ struct PhysicsStepCalls<'a> {
 
 impl<S: Raw> NodeHost<S> for PhysicsStepCalls<'_> {
     fn force_input(&mut self, mem: &mut S, node: u32) {
-        let target = layout::virtual_target(mem, node, 0x5c);
-        crate::step::wheel::call_wheel(self.host, node, self.stack.work_slot_void(), target, node, &[]);
+        dispatch::force_input(self.host, mem.mem_mut(), self.stack.work_slot_void(), node);
     }
 
     fn force_to_accel(&mut self, mem: &mut S, node: u32) {
-        let target = layout::virtual_target(mem, node, 0x64);
-        crate::step::wheel::call_wheel(self.host, node, self.stack.work_slot_void(), target, node, &[]);
+        dispatch::force_to_accel(self.host, mem.mem_mut(), self.stack.work_slot_void(), node);
     }
 
     fn integrate(&mut self, mem: &mut S, node: u32, p: f32) {
         layout::seed_body_pass_edi(mem.mem_mut(), self.stack);
-        let target = layout::virtual_target(mem, node, 0x6c);
-        crate::step::wheel::call_wheel(self.host, node, self.stack.work_slot_arg(), target, node, &[p.to_bits()]);
+        dispatch::integrate(self.host, mem.mem_mut(), self.stack.work_slot_arg(), node, p);
     }
 
     fn child_walk(&mut self, mem: &mut S, node: u32, p: f32) {
-        let target = layout::virtual_target(mem, node, 0x58);
-        crate::step::wheel::call_wheel(self.host, node, self.stack.work_slot_arg(), target, node, &[p.to_bits()]);
+        dispatch::child_walk(self.host, mem.mem_mut(), self.stack.work_slot_arg(), node, p);
     }
 }
 
 impl<S: Raw> core_physics::StepHost<S> for PhysicsStepCalls<'_> {
-    fn pre_step(&mut self, target: u32, node: u32, dt: f32) {
-        crate::step::wheel::call_wheel(self.host, node, self.stack.loop_arg(), target, node, &[dt.to_bits()]);
+    fn pre_step(&mut self, node: u32, dt: f32) {
+        dispatch::pre_step(self.host, &mut self.mem, self.stack.loop_arg(), node, dt);
     }
 
-    fn post_bodies(&mut self, target: u32, node: u32, dt: f32) {
-        if crate::step::car_body::dispatch(
-            self.host,
-            &mut self.mem,
-            self.stack.loop_arg(),
-            target,
-            node,
-            &[dt.to_bits()],
-        )
-        .is_some()
-        {
-            return;
-        }
-        crate::step::call_or_trivial(self.host, self.stack.loop_arg(), target, node, &[dt.to_bits()]);
+    fn post_bodies(&mut self, node: u32) {
+        dispatch::post_bodies(self.host, &self.mem, node);
     }
 
-    fn init_pass(&mut self, entry_sp: u32, target: u32, node: u32) {
-        crate::step::wheel::call_wheel(self.host, node, entry_sp, target, node, &[]);
+    fn init_pass(&mut self, entry_sp: u32, node: u32) {
+        dispatch::init_pass(self.host, &mut self.mem, entry_sp, node);
     }
 
-    fn post_contact(&mut self, target: u32, node: u32) {
-        crate::step::wheel::call_wheel(self.host, node, self.stack.loop_void(), target, node, &[]);
+    fn post_contact(&mut self, node: u32) {
+        dispatch::post_contact(self.host, &mut self.mem, self.stack.loop_void(), node);
     }
 
-    fn end_step(&mut self, target: u32, node: u32) {
-        crate::step::wheel::call_wheel(self.host, node, self.stack.loop_void(), target, node, &[]);
+    fn end_step(&mut self, node: u32) {
+        dispatch::finish_step(self.host, &mut self.mem, self.stack.loop_void(), node);
     }
 
     fn telemetry_substep(&mut self, receiver: u32, count: u32) {
