@@ -188,6 +188,13 @@ pub struct Model {
     pub fallback: Option<String>,
 }
 
+impl Model {
+    /// Its folder under `Cars\` (`evo_IX` of `Cars\evo_IX\evo_IX.sgc`).
+    pub fn folder(&self) -> &str {
+        self.entry.file_name.split(['\\', '/']).rev().nth(1).unwrap_or_default()
+    }
+}
+
 /// The `[CarNN]` paths a pack car with model folder `path` and file name `filename` is loaded with (`Cars.ini`'s
 /// `[Car05]` in the sample: `Cars\evo_IX\evo_IX.sgc`, `.ini`, `_shaders.ini`, `_shader_settings`, `Textures\`).
 pub fn model_entry(path: &str, filename: &str) -> CarEntry {
@@ -316,6 +323,17 @@ impl Flags {
         resolve(data, Pack::open(pack)?, Model { entry, fallback: None }, root, self.bank.clone(), self.skin.clone())
     }
 
+    /// A spec car's model (`--car-spec` with `--car-model`): the data with it in [`SLOT`] and its skin ([`with_model`]);
+    /// a spec car has no pack for [`Flags::resolve`]. Its init comes from the spec, not from here.
+    pub fn spec_model(&self, data: Data) -> Result<(Data, Model), String> {
+        self.check(false)?;
+        let path = self.model.as_deref().ok_or("--car-spec needs --car-model")?;
+        let (root, entry) = model_of(path)?;
+        let model = Model { entry, fallback: None };
+        let (data, _skin) = with_model(data, &model, root, self.skin.clone());
+        Ok((data, model))
+    }
+
     /// These flags as arguments (the launcher's command, `rbr-sound`'s standalone): the pack or the spec, the
     /// model, the bank and the key, each only when set.
     pub fn argv(&self) -> Vec<String> {
@@ -362,7 +380,7 @@ pub struct Resolved {
 impl Resolved {
     /// The model's folder (`evo_IX`), the viewer's car name.
     pub fn folder(&self) -> &str {
-        self.model.entry.file_name.split(['\\', '/']).rev().nth(1).unwrap_or_default()
+        self.model.folder()
     }
 
     /// One line for the log: the car, its group, the pack and the model (with its fallback).
@@ -383,7 +401,7 @@ impl Resolved {
 /// For a car that comes from a spec, which has no pack for [`resolve`] to carry.
 pub fn with_model(data: Data, model: &Model, model_root: PathBuf, chosen: Option<Skin>) -> (Data, Option<String>) {
     let mut data = data.with_car(model_root.clone(), model.entry.clone());
-    let folder = model.entry.file_name.split(['\\', '/']).rev().nth(1).unwrap_or_default();
+    let folder = model.folder();
     let skin = match (&model.fallback, chosen) {
         (Some(_), _) | (None, Some(Skin::Original)) => None,
         (None, Some(Skin::Dir(dir))) => {

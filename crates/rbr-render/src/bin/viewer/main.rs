@@ -263,13 +263,10 @@ fn run() -> Result<(), String> {
     } else if args.pack_car.spec.is_some() {
         // A spec car: no pack to open; its model loads as a pack car's would (`with_model`) and the stepping
         // process builds its init from the spec. Its bank, when given, is its sound.
-        let model_path = args.pack_car.model.as_deref().ok_or("--car-spec needs --car-model")?;
-        let (root, entry) = rbr_formats::car_pack::model_of(model_path)?;
-        let folder = entry.file_name.split(['\\', '/']).rev().nth(1).unwrap_or_default().to_owned();
-        eprintln!("viewer: spec car {} (model {})", args.pack_car.spec.as_deref().unwrap().display(), entry.file_name);
-        let model = rbr_formats::car_pack::Model { entry, fallback: None };
-        let (with, _skin) = rbr_formats::car_pack::with_model(data, &model, root, args.pack_car.skin.clone());
-        args.car.get_or_insert(folder);
+        let (with, model) = args.pack_car.spec_model(data)?;
+        let spec = args.pack_car.spec.as_deref().map(|p| p.display().to_string()).unwrap_or_default();
+        eprintln!("viewer: spec car {spec} (model {})", model.entry.file_name);
+        args.car.get_or_insert_with(|| model.folder().to_owned());
         fmod_bank = args.pack_car.bank.clone();
         data = with;
     } else if let (Some(rbr_formats::car_pack::Skin::Dir(dir)), Some(car)) = (&args.pack_car.skin, &args.car) {

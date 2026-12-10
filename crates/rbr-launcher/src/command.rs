@@ -308,13 +308,9 @@ impl ViewerLaunch {
         // The folder the viewer loads: an archive car's own, a pack or spec car's model folder; then the flags
         // resolving it, empty for an archive car.
         let folder = match &car.physics {
-            catalog::Physics::Pack(_) | catalog::Physics::Spec(_) => car
-                .model
-                .as_ref()
-                .ok()
-                .and_then(|m| m.entry.file_name.split(['\\', '/']).rev().nth(1))
-                .unwrap_or(&car.name)
-                .to_owned(),
+            catalog::Physics::Pack(_) | catalog::Physics::Spec(_) => {
+                car.model.as_ref().ok().map(|m| m.folder()).filter(|f| !f.is_empty()).unwrap_or(&car.name).to_owned()
+            }
             catalog::Physics::Archive => car.name.clone(),
         };
         let mut args: Vec<String> = vec![stage.name.clone(), "--car".into(), folder];

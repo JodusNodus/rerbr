@@ -40,7 +40,7 @@ pub struct Skin {
 pub fn model_folder(car: &Car) -> Option<String> {
     let model = car.model.as_ref().ok().filter(|m| m.fallback.is_none())?;
     match &car.physics {
-        Physics::Pack(_) | Physics::Spec(_) => model.entry.file_name.split(['\\', '/']).rev().nth(1).map(str::to_owned),
+        Physics::Pack(_) | Physics::Spec(_) => Some(model.folder().to_owned()).filter(|f| !f.is_empty()),
         Physics::Archive => Some(car.name.clone()),
     }
 }

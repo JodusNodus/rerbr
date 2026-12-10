@@ -565,7 +565,7 @@ fn render_car(
         },
         CarModel::Community { model, root } => {
             let (data, _skin) = rbr_formats::car_pack::with_model(data, model, root.clone(), skin);
-            let name = model.entry.file_name.split(['\\', '/']).rev().nth(1).unwrap_or_default().to_owned();
+            let name = model.folder().to_owned();
             (data, name)
         }
     };
