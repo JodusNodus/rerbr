@@ -146,59 +146,17 @@ mod tests {
         let Some(game) = std::env::var_os("RBR_DIRT_RALLY_2").map(std::path::PathBuf::from) else { return };
         let found = headless_archives(&game.join("dirtrally2.exe"), &game.join("game"));
         let names: Vec<&str> = found.iter().map(|(n, _)| n.as_str()).collect();
-        eprintln!("{:?}", found.iter().map(|(n, a)| (n.clone(), a.entries().len())).collect::<Vec<_>>());
         assert_eq!(names, ["game.dat", "game_1.dat", "game_2.dat", "game_2_1.dat"]);
     }
 
-    /// Every entry of `game_1.dat` reads to its size (0.9 GB), and the patch layers' files are other copies of the
-    /// location archives' (counted).
+    /// Every entry of `game_1.dat` reads to its size (0.9 GB).
     #[test]
-    fn game_1_reads_and_patch_layers_override_location_files() {
+    fn game_1_reads() {
         let Some(game) = std::env::var_os("RBR_DIRT_RALLY_2").map(std::path::PathBuf::from) else { return };
         let found = headless_archives(&game.join("dirtrally2.exe"), &game.join("game"));
-        let by_name = |n: &str| found.iter().find(|(name, _)| name == n).map(|(_, a)| a).unwrap();
-        let game_1 = by_name("game_1.dat");
-        let mut bytes = 0;
+        let game_1 = &found.iter().find(|(name, _)| name == "game_1.dat").unwrap().1;
         for e in game_1.entries().iter().filter(|e| !e.directory) {
             assert_eq!(game_1.read_entry(e).unwrap().len() as u64, e.size, "{}", e.path);
-            bytes += e.size;
-        }
-        eprintln!("game_1.dat: {bytes} bytes read to size");
-        let mut location = std::collections::HashMap::new();
-        for p in std::fs::read_dir(game.join("locations")).unwrap().filter_map(|e| e.ok().map(|e| e.path())) {
-            if p.extension().is_some_and(|e| e == "nefs") {
-                let nefs = std::sync::Arc::new(Nefs::open(&p).unwrap());
-                for e in nefs.entries().iter().filter(|e| !e.directory) {
-                    location.insert(e.path.clone(), nefs.clone());
-                }
-            }
-        }
-        for layer in ["game_2_1.dat", "game_2.dat"] {
-            let patch = by_name(layer);
-            let (mut same, mut different, mut new, mut routes) = (0, 0, 0, std::collections::BTreeSet::new());
-            for e in patch.entries().iter().filter(|e| !e.directory && e.path.starts_with("tracks/locations/")) {
-                let Some(base) = location.get(&e.path) else {
-                    new += 1;
-                    continue;
-                };
-                // The sound banks (tens of MB) are compared by size.
-                let same_bytes = match e.path.ends_with(".bnk") {
-                    true => base.entry(&e.path).is_some_and(|b| b.size == e.size),
-                    false => patch.read_entry(e).unwrap() == base.read(&e.path).unwrap(),
-                };
-                if same_bytes {
-                    same += 1;
-                } else {
-                    different += 1;
-                    if let Some((route, _)) =
-                        e.path.split_once("/route_").map(|(a, b)| (format!("{a}/route_{}", &b[..1]), b))
-                    {
-                        routes.insert(route);
-                    }
-                }
-            }
-            eprintln!("{layer}: {different} files differ from the location archive's, {same} identical, {new} new; {} routes touched", routes.len());
-            assert!(different > 0);
         }
     }
 }

@@ -810,9 +810,6 @@ mod tests {
         let title_of = |id: &str| title(&install.route(id).unwrap());
         assert_eq!(title_of("greece/greece_rally_01/route_0"), "Anodou Farmakas, Argolis, Greece");
         assert_eq!(title_of("greece/greece_rally_01/route_1"), "Kathodo Leontiou, Argolis, Greece");
-        eprintln!("{}", title_of("uk/wales_rally_02/route_3"));
-        eprintln!("{}", title_of("uk/scotland_rally_03/route_0"));
-        eprintln!("{}", title_of("usa/usa_rally_01/route_0"));
         // Every rally route has its own name.
         let names: std::collections::BTreeSet<String> =
             install.routes().iter().filter(|r| r.is_rally()).map(title).collect();
