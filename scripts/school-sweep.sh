@@ -59,8 +59,8 @@ export bin out RBR_DATA RBR_NGP_PHYSICS
 printf '%2s  %-40s  %-7s  %-22s  %s\n' "#" "car" "verdict" "race end" "drive stopped by"
 for lesson in ${lessons//,/ }; do
     for car in ${cars//,/ }; do
-        printf '%s\t%s\n' "$lesson" "$car"
+        printf '%s\t%s\0' "$lesson" "$car"
     done
-done | xargs -P "$jobs" -L1 -d '\n' bash -c 'IFS=$'"'"'\t'"'"' read -r l c <<<"$0"; drive "$l" "$c"' |
+done | xargs -0 -P "$jobs" -n1 bash -c 'IFS=$'"'"'\t'"'"' read -r l c <<<"$0"; drive "$l" "$c"' |
     sort -n -k1,1 -s
 echo "logs: $out"

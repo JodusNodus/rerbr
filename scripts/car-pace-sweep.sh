@@ -136,21 +136,21 @@ export bin out RBR_DATA RBR_RSF ngp_physics cars_dir
 export RBR_NGP_DLL
 
 # Phase 1: flat-out pace runs (their vtop gates the brake-150 runs).
-xargs -P "$jobs" -L1 -d '\n' bash -c 'drive "$0" "" --rsf-stage 504 --steps 26000 --top-speed 80 --flat-out' <"$out/cars.tsv" | sort
+tr '\n' '\0' <"$out/cars.tsv" | xargs -0 -P "$jobs" -n1 bash -c 'drive "$0" "" --rsf-stage 504 --steps 26000 --top-speed 80 --flat-out' | sort
 
 # Phase 2: steady-state circles and brake-100 runs (unconditional).
-xargs -P "$jobs" -L1 -d '\n' bash -c 'drive "$0" ".circ" --stage track-85_M --steps 32000 --top-speed 60 --circle -260,120,40' <"$out/cars.tsv" | sort
-xargs -P "$jobs" -L1 -d '\n' bash -c 'drive "$0" ".brk100" --rsf-stage 568 --steps 26000 --top-speed 80 --flat-out --brake-from 27.78' <"$out/cars.tsv" | sort
+tr '\n' '\0' <"$out/cars.tsv" | xargs -0 -P "$jobs" -n1 bash -c 'drive "$0" ".circ" --stage track-85_M --steps 32000 --top-speed 60 --circle -260,120,40' | sort
+tr '\n' '\0' <"$out/cars.tsv" | xargs -0 -P "$jobs" -n1 bash -c 'drive "$0" ".brk100" --rsf-stage 568 --steps 26000 --top-speed 80 --flat-out --brake-from 27.78' | sort
 
 # Phase 3: brake-150 runs for cars whose pace run reaches 150 km/h.
 python3 "$root/harness/car_pace.py" --manifest "$out/cars.tsv" --traces "$out" \
     --csv "$out/qualify.csv" --qualify >"$out/qualify.txt"
 join -t $'\t' -1 1 -2 1 <(sort "$out/cars.tsv") <(sort "$out/qualify.txt") >"$out/cars150.tsv" || true
-xargs -P "$jobs" -L1 -d '\n' bash -c 'drive "$0" ".brk150" --rsf-stage 568 --steps 26000 --top-speed 80 --flat-out --brake-from 41.67' <"$out/cars150.tsv" | sort
+tr '\n' '\0' <"$out/cars150.tsv" | xargs -0 -P "$jobs" -n1 bash -c 'drive "$0" ".brk150" --rsf-stage 568 --steps 26000 --top-speed 80 --flat-out --brake-from 41.67' | sort
 
 # Phases 4-5: gravel circle and gravel brake-100 runs (RSF 345, dry gravel).
-xargs -P "$jobs" -L1 -d '\n' bash -c 'drive "$0" ".gcirc" --rsf-stage 345 --steps 32000 --top-speed 60 --circle 1051,-166,40 --circle-ramp 0.4' <"$out/cars.tsv" | sort
-xargs -P "$jobs" -L1 -d '\n' bash -c 'drive "$0" ".gbrk100" --rsf-stage 345 --steps 26000 --top-speed 80 --flat-out --brake-from 27.78' <"$out/cars.tsv" | sort
+tr '\n' '\0' <"$out/cars.tsv" | xargs -0 -P "$jobs" -n1 bash -c 'drive "$0" ".gcirc" --rsf-stage 345 --steps 32000 --top-speed 60 --circle 1051,-166,40 --circle-ramp 0.4' | sort
+tr '\n' '\0' <"$out/cars.tsv" | xargs -0 -P "$jobs" -n1 bash -c 'drive "$0" ".gbrk100" --rsf-stage 345 --steps 26000 --top-speed 80 --flat-out --brake-from 27.78' | sort
 
 python3 "$root/harness/car_pace.py" --manifest "$out/cars.tsv" --traces "$out" --csv "$out/cars.csv"
 {
