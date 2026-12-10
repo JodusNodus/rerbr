@@ -1142,7 +1142,14 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   slope the first row found no ground within 1.5 m and the road was silently not drawn (Theux 1740 and 1860 m, 10 %: the lane
   running straight on at the hairpin; the user, 8 Dec 2026: "where is the road going straight?"). Over the stage ribbon its
   triangles are split in sixteen with each new vertex on the surface (`sideroads::refine`): metre rows of five columns lay
-  as flat facets over the bend's twisted surface and `settle` raised them up to 0.3 m, slabs on the junction.
+  as flat facets over the bend's twisted surface and `settle` raised them up to 0.3 m, slabs on the junction. Those
+  vertices lie `LAY` 6 mm over the stage ribbon (they floated 2-6 cm over it at a crossfall of their own, Theux 1856 m;
+  probe: 31 mm against the ribbon's 24 at the line). A junction's paved ground is drawn with smooth normals
+  (`sideroads::shade`; straight up it was lit as level on a 10 % bank).
+- Open at Theux 1850-1856 m (note 16): the graded junction ground (`roadbed::Square`) keeps a 7 cm rise 3-4 m left of
+  the line, then falls 20 cm to 6 m, and `settle` lifts the pad 5 cm over it there: a ridge from the seat. Street View
+  (1850 m, heading 60) shows a smooth fork. Did not change it: a 2 cm `CROWN`, holding the bed across its whole width
+  in the relaxation, weighing `profile::level`'s samples by distance in place of arc length.
 - A crossing road (`Stub::crosses`, `osmroads::crossing`): another way a car drives (road or track, no driveway; the same
   way too) leaves the line within 8 m of the stub's foot on the other side and goes on from the stub within 35°. Where the
   road is as wide as the stage road there (to 0.5 m; a narrower lane ends at the edges) its ribbon starts on the other

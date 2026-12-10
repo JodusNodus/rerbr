@@ -545,7 +545,33 @@ impl Paved {
         }
         // (the ground's creases between the nodes would show through as patches)
         settle(&mut out, grid);
+        shade(&mut out);
         out
+    }
+}
+
+/// Gives `triangles` the normals of their surface: each corner the mean of the faces about it, turned up.
+/// Drawn with straight-up normals a junction's ground was lit as level where it climbs a bank at 10 per cent, a crease
+/// of light along its edge with the stage road's ribbon that read as a hump (Theux route 1850 m, the user's note 16).
+fn shade(triangles: &mut [Triangle]) {
+    let key = |p: &[f64; 3]| [p[0], p[1]].map(|v| (v * 1000.).round() as i64);
+    let mut sum: std::collections::HashMap<[i64; 2], [f64; 3]> = std::collections::HashMap::new();
+    for t in triangles.iter() {
+        let n = t.normal();
+        let n = if n[2] < 0. { n.map(|v| -v) } else { n };
+        for p in &t.pos {
+            let e = sum.entry(key(p)).or_insert([0.; 3]);
+            (0..3).for_each(|k| e[k] += n[k]);
+        }
+    }
+    for t in triangles.iter_mut() {
+        for (c, p) in t.pos.iter().enumerate() {
+            let n = sum[&key(p)];
+            let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+            if l > 1e-12 {
+                t.normal[c] = n.map(|v| (v / l) as f32);
+            }
+        }
     }
 }
 
@@ -615,10 +641,22 @@ fn refine(triangles: Vec<Triangle>, grid: &Grid, over: &Grid) -> Vec<Triangle> {
             if !t.pos.iter().any(|p| near(over, p).is_some()) {
                 return vec![t];
             }
-            split(t).into_iter().flat_map(split).collect()
+            let mut out: Vec<Triangle> = split(t).into_iter().flat_map(split).collect();
+            // Over the stage road's ribbon it lies on it: one surface. At the ribbon's lift over the higher of the
+            // two (and its own corners at their columns' lifts, to 10 cm) it floated 2-6 cm over the stage road at a
+            // crossfall of its own, a crease where the two met (Theux route 1856 m; the user's note 16, "humps").
+            for p in out.iter_mut().flat_map(|t| t.pos.iter_mut()) {
+                if let Some(z) = near(over, p) {
+                    p[2] = z + LAY;
+                }
+            }
+            out
         })
         .collect()
 }
+
+/// Metres a through road lies over the stage road's ribbon where it runs on it.
+const LAY: f64 = 0.006;
 
 /// Where the ground between a ribbon's vertices rises over the ribbon (a crease the five columns and the metre rows miss; at
 /// a mouth, 3-10 cm) it shows through as patches of ground: each vertex goes up by the most the ground stands over a
