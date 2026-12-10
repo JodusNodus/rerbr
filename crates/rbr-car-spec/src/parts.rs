@@ -64,6 +64,10 @@ pub struct Suspension {
     pub axle_inclination: Layered,
     /// Derived view: the pose with the struts at the travel the physics starts them at, on the default tarmac setup.
     pub at_init: Option<InitPose>,
+    /// Derived view: at `at_init`, how far the wheel centre rises (m) per metre the strut travel falls (m):
+    /// `-dhub_z/dtravel`, positive. A model that works in wheel travel converts strut terms by it.
+    #[serde(default)]
+    pub motion_ratio_at_init: Option<f64>,
 }
 
 /// A wheel's pose at the physics' init (the strut at its rest travel, which is near full extension: the car settles about
