@@ -753,6 +753,10 @@ impl CollisionStore for CollisionView<'_> {
         self.links().map_or_else(|| self.mem.u32(node), |l| l.next(self.mem, node))
     }
 
+    fn node_owner(&self, node: u32) -> u32 {
+        self.links().map_or_else(|| self.mem.u32(node + 12), |l| l.item(self.mem, self.entities, node))
+    }
+
     fn copy_grid(&mut self, grid: u32, src: u32) {
         if self.grid(grid).is_none() && self.grid(src).is_none() {
             return CollisionStore::copy_grid(self.mem, grid, src);
