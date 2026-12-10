@@ -1,5 +1,5 @@
 //! Our physical car (experimental, slice 1 of `notes/physical-car.md`): a rigid body on four corners, the
-//! brush tyre, a torque-curve engine and an open-diff driveline, built from the car spec's core only and
+//! brush tyre, a torque-curve engine and a driveline with the diffs by kind, built from the car spec's core only and
 //! stepped through the world–car contract on a fixed step. No NGP code and no NGP values: NGP is the
 //! comparison, not the source. Values the core lacks are the documented defaults in [`defaults`].
 

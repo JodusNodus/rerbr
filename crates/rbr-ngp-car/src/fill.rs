@@ -622,6 +622,15 @@ fn overlay(out: &mut Car, source: &Car) {
         if d_out.lock_coast.is_empty() {
             d_out.lock_coast = d_src.lock_coast.clone();
         }
+        if d_out.lock_throttle.is_none() {
+            d_out.lock_throttle = d_src.lock_throttle.clone();
+        }
+        if d_out.lock_brake.is_none() {
+            d_out.lock_brake = d_src.lock_brake.clone();
+        }
+        if d_out.lock_speed.is_none() {
+            d_out.lock_speed = d_src.lock_speed.clone();
+        }
     }
     out.brakes.total_torque = source.brakes.total_torque;
     out.brakes.front_share = source.brakes.front_share;

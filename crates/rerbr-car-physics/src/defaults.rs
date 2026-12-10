@@ -61,6 +61,11 @@ pub const WHEEL_INERTIA_SHARE: f32 = 0.55;
 /// Rolling resistance coefficient (the brush has none at zero slip). A rally tyre on tarmac: 0.012-0.018.
 /// Guess.
 pub const ROLLING_RESISTANCE: f32 = 0.015;
+/// Viscous diff coefficient per unit of (power lock x peak engine torque), s: the coupling torque is
+/// `lock_power x peak_torque x this x (speed difference)`, N·m·s/rad of speed difference. The core has no
+/// viscous coefficient (a pack states only the lock fraction; NGP scales its viscous lock by the engine's
+/// peak torque). Guess, tuned only as one global figure against the viscous-centre cars' launches.
+pub const VISCOUS_TIME_S: f32 = 3.0;
 /// The brush's one parameter set (slice 1; decision 2 derives these from NGP's compound tables in slice 2):
 /// a nominal load, slip stiffnesses of a racing radial at that load, friction levels of dry tarmac, and the
 /// tyre-side conditions the model normalises to.

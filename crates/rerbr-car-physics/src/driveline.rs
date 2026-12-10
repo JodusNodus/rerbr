@@ -1,14 +1,132 @@
 //! Engine, clutch, gearbox and wheel spins: a torque-curve engine (the core's curve, idle and rev limit,
-//! inertia), a simple slipping clutch, the gear ratios and final drive, open differentials (slice 1 takes
-//! every diff as open, whatever its kind: the torque splits evenly across an axle), and brakes from the
-//! core's per-wheel maximum torque. Gear shifts are the control's flags, timed by the core's shift times
-//! with the documented defaults where the core lacks them. The automatic shift that drives the tests lives
-//! in [`crate::support`]: aids belong in gameplay, not in the car.
+//! inertia), a simple slipping clutch, the gear ratios and final drive, the differentials by kind (the
+//! core's `DiffKind`: open locks nothing; locked is rigid; a torque-biasing diff sends more of its carrier
+//! torque to the side whose tyre reacts more, up to its preload plus its power or coast share of half the
+//! carrier torque beyond the even split; viscous locks in proportion to its speed difference; a mapped
+//! diff locks up to its preload torque times the largest of its throttle, brake and speed map values at
+//! the current pedals and speed), and brakes from the core's per-wheel maximum torque. Torque-biasing is
+//! an allocation of the drive torque before integration; the other locking kinds couple their outputs:
+//! after the step's drive, tyre and brake torques give each wheel a predicted spin, the coupling moves
+//! torque from the faster output to the slower, limited to the impulse that would equalise the two speeds
+//! that step (so a lock is rigid that step, never a stiff spring worn at 7 ms). Gear shifts are the
+//! control's flags, timed by the core's shift times with the documented defaults where the core lacks them.
+//! The automatic shift that drives the tests lives in [`crate::support`]: aids belong in gameplay, not in
+//! the car.
 
 use crate::defaults;
 use rbr_car_spec::car::Car as SpecCar;
+use rbr_car_spec::parts::{Diff as SpecDiff, DiffKind};
 use rbr_car_spec::Layout;
 use rerbr_car_contract::CarControl;
+
+/// One differential as built: its kind and lock figures, in wheel-side units (N·m at the wheels, rad/s).
+#[derive(Clone, Debug)]
+pub struct BuiltDiff {
+    pub kind: DiffKind,
+    /// Preload torque, N·m at the diff: a torque-biasing or viscous diff's locking floor; a mapped diff's
+    /// lock fraction scales this torque.
+    pub preload: f32,
+    pub lock_power: f32,
+    pub lock_coast: f32,
+    /// The mapped lock's maps: `(input, lock fraction)` knots (throttle and brake pedal 0..1, speed m/s).
+    pub throttle_map: Vec<[f32; 2]>,
+    pub brake_map: Vec<[f32; 2]>,
+    pub speed_map: Vec<[f32; 2]>,
+    /// Viscous coupling coefficient, N·m·s/rad (a documented default scaling, see [`defaults`]).
+    pub viscous_coeff: f32,
+}
+
+fn map_at(map: &[[f32; 2]], x: f32) -> f32 {
+    match map.iter().position(|k| k[0] >= x) {
+        None => map.last().map_or(0.0, |k| k[1]),
+        Some(0) => map[0][1],
+        Some(i) => {
+            let (a, b) = (map[i - 1], map[i]);
+            if b[0] == a[0] {
+                b[1]
+            } else {
+                a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0])
+            }
+        }
+    }
+}
+
+impl BuiltDiff {
+    fn build(diff: &SpecDiff, peak_torque: f32) -> BuiltDiff {
+        let on = |v: &rbr_car_spec::car::Layered| v.on("tarmac").map_or(0.0, |x| x as f32);
+        let preload = on(&diff.preload_torque).max(0.0);
+        let lock_power = on(&diff.lock_power).clamp(0.0, 1.0);
+        let lock_coast = on(&diff.lock_coast).clamp(0.0, 1.0);
+        // A source that states lock figures without a kind (an AC-style LSD) is torque-biasing; a diff with
+        // neither kind nor figures (an undriven axle's) is open.
+        let kind = diff.kind.unwrap_or(if preload > 0.0 || lock_power > 0.0 || lock_coast > 0.0 {
+            DiffKind::TorqueBiasing
+        } else {
+            DiffKind::Open
+        });
+        let points = |c: &Option<rbr_car_spec::car::Curve>| {
+            c.as_ref().map_or_else(Vec::new, |c| c.points.iter().map(|p| [p[0] as f32, p[1] as f32]).collect())
+        };
+        BuiltDiff {
+            kind,
+            preload,
+            lock_power,
+            lock_coast,
+            throttle_map: points(&diff.lock_throttle),
+            brake_map: points(&diff.lock_brake),
+            speed_map: points(&diff.lock_speed),
+            viscous_coeff: lock_power * peak_torque * defaults::VISCOUS_TIME_S,
+        }
+    }
+
+    /// A mapped diff's lock fraction: the largest of its throttle, brake and speed maps at the pedals and
+    /// speed now (a missing map reads its lock share scaled by the pedal, its first value at no pedal).
+    fn mapped_fraction(&self, throttle: f32, brake: f32, speed_ms: f32) -> f32 {
+        let t = if self.throttle_map.is_empty() {
+            self.lock_power * throttle
+        } else {
+            map_at(&self.throttle_map, throttle)
+        };
+        let b = if self.brake_map.is_empty() { self.lock_coast * brake } else { map_at(&self.brake_map, brake) };
+        let s = if self.speed_map.is_empty() { 0.0 } else { map_at(&self.speed_map, speed_ms) };
+        t.max(b).max(s).clamp(0.0, 1.0)
+    }
+
+    /// The coupling impulse (torque x time) this diff passes from its faster output to its slower, for the
+    /// speed difference at the step's start `delta` (rad/s), capped by `equalise` (the impulse that would
+    /// equalise the predicted speeds this step). Never overshoots the equalisation, so every kind is stable
+    /// at the step.
+    #[allow(clippy::too_many_arguments)]
+    fn impulse(
+        &self,
+        delta: f32,
+        equalise: f32,
+        input_torque: f32,
+        throttle: f32,
+        brake: f32,
+        speed_ms: f32,
+        dt: f32,
+    ) -> f32 {
+        if delta == 0.0 || equalise == 0.0 {
+            return 0.0;
+        }
+        match self.kind {
+            // Torque-biasing is an allocation, applied before integration (see `tb_delta`), not a
+            // speed coupling.
+            DiffKind::Open | DiffKind::TorqueBiasing => 0.0,
+            DiffKind::Locked => equalise,
+            DiffKind::Viscous => {
+                let torque = self.viscous_coeff * delta + self.preload * delta.signum();
+                (torque * dt).clamp(-equalise.abs(), equalise.abs())
+            }
+            DiffKind::Mapped => {
+                let frac = self.mapped_fraction(throttle, brake, speed_ms);
+                let limit = if self.preload > 0.0 { self.preload } else { input_torque.abs() } * frac * dt;
+                equalise.clamp(-limit, limit)
+            }
+        }
+    }
+}
 
 /// The built driveline parameters.
 #[derive(Clone, Debug)]
@@ -29,6 +147,8 @@ pub struct Driveline {
     pub layout: Layout,
     /// Share of an AWD car's torque reaching the rear axle.
     pub rear_split: f32,
+    /// The centre, front and rear differentials, by kind.
+    pub diffs: [BuiltDiff; 3],
     pub efficiency: f32,
     pub clutch_capacity: f32,
     pub shift_latency: f32,
@@ -75,6 +195,11 @@ impl Driveline {
             final_drive,
             layout,
             rear_split,
+            diffs: [
+                BuiltDiff::build(&spec.driveline.diffs.centre, peak),
+                BuiltDiff::build(&spec.driveline.diffs.front, peak),
+                BuiltDiff::build(&spec.driveline.diffs.rear, peak),
+            ],
             efficiency: spec.driveline.efficiency.map(|e| (e as f32).clamp(0.0, 1.0)).unwrap_or(0.9),
             clutch_capacity: defaults::CLUTCH_CAPACITY_FACTOR * peak,
             shift_latency: spec.driveline.shift_latency.map(|v| v as f32).unwrap_or(defaults::SHIFT_LATENCY),
@@ -295,6 +420,30 @@ impl DriveState {
             }
         }
 
+        // Torque-biasing diffs allocate before integration: a side is sent more of the axle's torque in
+        // proportion to the torque its tyre is already reacting beyond the even split, capped at what its
+        // bias ratio allows (x = (r-1)/(r+1) of the carrier torque beyond the even split, plus preload).
+        // On a symmetric axle the reactions are equal and nothing moves, as an open diff's would not.
+        if front_driven_tb(d) {
+            tb_transfer(&mut drive, 0, 1, &d.diffs[1], forward_forces, radii);
+        }
+        if rear_driven_tb(d) {
+            tb_transfer(&mut drive, 2, 3, &d.diffs[2], forward_forces, radii);
+        }
+        if matches!(d.layout, Layout::Awd) && d.diffs[0].kind == DiffKind::TorqueBiasing {
+            let tf = tb_delta(
+                drive[0] + drive[1],
+                drive[2] + drive[3],
+                radii[0] * forward_forces[0] + radii[1] * forward_forces[1],
+                radii[2] * forward_forces[2] + radii[3] * forward_forces[3],
+                &d.diffs[0],
+            );
+            drive[0] += tf * 0.5;
+            drive[1] += tf * 0.5;
+            drive[2] -= tf * 0.5;
+            drive[3] -= tf * 0.5;
+        }
+
         // Wheels: drive, the tyres' reaction, service and hand brakes. A brake that alone would reverse a
         // wheel holds it at rest instead (static friction at the disc).
         let pedal_brake = control.brake.clamp(0.0, 1.0);
@@ -318,6 +467,156 @@ impl DriveState {
             }
             spins_out[i] = next;
         }
+
+        // The diffs' couplings, on the predicted spins: each passes torque from its faster output to its
+        // slower, never more than would equalise them this step (see the module doc). The centre diff
+        // couples the axles as nodes (their inertia-weighted mean speeds), after the axle diffs, so it
+        // shifts both wheels of an axle by the same speed and cannot reopen the axle's difference.
+        let driven_speed: f32 = (0..4)
+            .filter(|&i| match d.layout {
+                Layout::Fwd => i < 2,
+                Layout::Rwd => i >= 2,
+                Layout::Awd => true,
+            })
+            .map(|i| (spins[i] * radii[i]).abs())
+            .sum::<f32>()
+            / match d.layout {
+                Layout::Fwd | Layout::Rwd => 2.0,
+                Layout::Awd => 4.0,
+            };
+        let front_driven = matches!(d.layout, Layout::Fwd | Layout::Awd);
+        let rear_driven = matches!(d.layout, Layout::Rwd | Layout::Awd);
+        if front_driven {
+            couple_pair(
+                &mut spins_out,
+                spins,
+                wheel_inertias,
+                0,
+                1,
+                &d.diffs[1],
+                drive[0] + drive[1],
+                pedal_throttle,
+                pedal_brake,
+                driven_speed,
+                dt,
+            );
+        }
+        if rear_driven {
+            couple_pair(
+                &mut spins_out,
+                spins,
+                wheel_inertias,
+                2,
+                3,
+                &d.diffs[2],
+                drive[2] + drive[3],
+                pedal_throttle,
+                pedal_brake,
+                driven_speed,
+                dt,
+            );
+        }
+        if matches!(d.layout, Layout::Awd) {
+            couple_centre(
+                &mut spins_out,
+                spins,
+                wheel_inertias,
+                &d.diffs[0],
+                shaft,
+                pedal_throttle,
+                pedal_brake,
+                driven_speed,
+                dt,
+            );
+        }
         spins_out
     }
+}
+
+fn front_driven_tb(d: &Driveline) -> bool {
+    matches!(d.layout, Layout::Fwd | Layout::Awd) && d.diffs[1].kind == DiffKind::TorqueBiasing
+}
+
+fn rear_driven_tb(d: &Driveline) -> bool {
+    matches!(d.layout, Layout::Rwd | Layout::Awd) && d.diffs[2].kind == DiffKind::TorqueBiasing
+}
+
+/// The torque a torque-biasing diff moves from side `b` to side `a` this step (signed with the totals):
+/// toward the side whose tyre reacts more beyond the even split, moving a quarter of the way to making
+/// each side's allocation its tyre's reaction (the reactions lag a step through the tyre's relaxation),
+/// capped at the bias-ratio transfer `x/2 x |total|` plus the preload's share, and never past reversing
+/// a side.
+fn tb_delta(a_alloc: f32, b_alloc: f32, react_a: f32, react_b: f32, diff: &BuiltDiff) -> f32 {
+    let total = a_alloc + b_alloc;
+    if total == 0.0 {
+        return 0.0;
+    }
+    let x = if total >= 0.0 { diff.lock_power } else { diff.lock_coast }.min(0.99);
+    let r = (1.0 + x) / (1.0 - x);
+    let limit = x * total.abs() * 0.5 + diff.preload / (r + 1.0);
+    let desired = ((react_a - react_b) - (a_alloc - b_alloc)) * 0.25;
+    desired.clamp(-limit, limit).clamp(-total.abs() * 0.5, total.abs() * 0.5)
+}
+
+fn tb_transfer(drive: &mut [f32; 4], a: usize, b: usize, diff: &BuiltDiff, forces: &[f32; 4], radii: &[f32; 4]) {
+    let delta = tb_delta(drive[a], drive[b], radii[a] * forces[a], radii[b] * forces[b], diff);
+    drive[a] += delta;
+    drive[b] -= delta;
+}
+
+/// One axle diff's coupling between wheels `a` and `b` (see the module doc).
+#[allow(clippy::too_many_arguments)]
+fn couple_pair(
+    spins: &mut [f32; 4],
+    now: &[f32; 4],
+    inertias: &[f32; 4],
+    a: usize,
+    b: usize,
+    diff: &BuiltDiff,
+    input_torque: f32,
+    throttle: f32,
+    brake: f32,
+    speed_ms: f32,
+    dt: f32,
+) {
+    let (ia, ib) = (inertias[a], inertias[b]);
+    if ia <= 0.0 || ib <= 0.0 {
+        return;
+    }
+    let delta = spins[a] - spins[b];
+    let equalise = delta * ia * ib / (ia + ib);
+    let j = diff.impulse(now[a] - now[b], equalise, input_torque, throttle, brake, speed_ms, dt);
+    spins[a] -= j / ia;
+    spins[b] += j / ib;
+}
+
+/// The centre diff's coupling between the front and rear axles as nodes: the impulse is shared over each
+/// axle's wheels in proportion to their inertias, so each wheel's speed moves by `j / axle inertia`.
+#[allow(clippy::too_many_arguments)]
+fn couple_centre(
+    spins: &mut [f32; 4],
+    now: &[f32; 4],
+    inertias: &[f32; 4],
+    diff: &BuiltDiff,
+    input_torque: f32,
+    throttle: f32,
+    brake: f32,
+    speed_ms: f32,
+    dt: f32,
+) {
+    let (inf, inr) = (inertias[0] + inertias[1], inertias[2] + inertias[3]);
+    if inf <= 0.0 || inr <= 0.0 {
+        return;
+    }
+    let wf = (inertias[0] * spins[0] + inertias[1] * spins[1]) / inf;
+    let wr = (inertias[2] * spins[2] + inertias[3] * spins[3]) / inr;
+    let delta = wf - wr;
+    let equalise = delta * inf * inr / (inf + inr);
+    let wf_now = (inertias[0] * now[0] + inertias[1] * now[1]) / inf;
+    let wr_now = (inertias[2] * now[2] + inertias[3] * now[3]) / inr;
+    let j = diff.impulse(wf_now - wr_now, equalise, input_torque, throttle, brake, speed_ms, dt);
+    spins[0] -= j / inf;
+    spins[1] -= j / inf;
+    spins[2] += j / inr;
+    spins[3] += j / inr;
 }
