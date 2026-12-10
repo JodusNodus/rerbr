@@ -48,9 +48,14 @@ pub struct Shape {
 
 impl Shape {
     /// What DiRT Rally's data keeps solid: a hull with no impulse class (trees, rocks, walls, buildings, stumps) or the
-    /// armco's, not vegetation (bushes, `*Vegetation`: the car drives through them).
+    /// armco's, not vegetation (bushes, `*Vegetation`: the car drives through them) nor an inflatable (`sBalloon`, DR2's
+    /// arches). DR2 names the same classes (`bArmco`, `bPhantom`, `bLight`..., plus `bRubber`, `bHaybale` and
+    /// `bDeformableRubber` for tyre walls and bales, which give way) and its materials differ (`sWoodSolid`, `sMetalCar`,
+    /// `sArmco`...), so the rule reads the impulse and only these two materials.
     pub fn solid(&self) -> bool {
-        matches!(self.impulse.as_deref(), None | Some("bArmco")) && !self.material.contains("Vegetation")
+        matches!(self.impulse.as_deref(), None | Some("bArmco"))
+            && !self.material.contains("Vegetation")
+            && self.material != "sBalloon"
     }
 }
 
@@ -229,15 +234,17 @@ pub fn resolve(ens: &str, types: &str) -> Layout {
     let mut slots = HashMap::<&str, usize>::new();
     let mut pending: Option<&str> = None;
     let mut instances: Vec<(&str, Mat)> = Vec::new();
+    // DR1 keeps the references in `objects.ens` (`#name`), DR2 in the types file and the instances name it
+    // (`route_objecttypes.pssg#name`): read the references of both, and an instance's name after the last `#`.
+    for (tag, _) in tags(types).chain(tags(ens)).filter(|(t, _)| t.name == "TEMPLATEENTITYREFERENCE") {
+        if let (Some(id), Some(uri)) = (tag.attr("id"), tag.attr("uri")) {
+            references.insert(id, uri.split_once('#').map_or(uri, |(_, e)| e));
+        }
+    }
     for (tag, text) in tags(ens) {
         match tag.name {
-            "TEMPLATEENTITYREFERENCE" => {
-                if let (Some(id), Some(uri)) = (tag.attr("id"), tag.attr("uri")) {
-                    references.insert(id, uri.split_once('#').map_or(uri, |(_, e)| e));
-                }
-            }
             "TEMPLATEBASICENTITYINSTANCE" | "TEMPLATEENTITYINSTANCE" => {
-                pending = tag.attr("uri").and_then(|u| u.strip_prefix('#'));
+                pending = tag.attr("uri").map(|u| u.rsplit_once('#').map_or(u, |(_, n)| n));
             }
             "TEMPLATETRANSFORM" => {
                 if let (Some(uri), Some(m)) = (pending.take(), matrix(text)) {
@@ -266,8 +273,10 @@ pub fn resolve(ens: &str, types: &str) -> Layout {
 
 /// The props a route places; `Err` when the route has no `objects.ens` or types file.
 pub fn read(route: &Route) -> Result<Layout, String> {
-    let read =
-        |name: &str| std::fs::read_to_string(route.dir.join(name)).map_err(|e| format!("{}/{name}: {e}", route.id()));
+    let read = |name: &str| -> Result<String, String> {
+        let bytes = route.read(name).map_err(|e| format!("{}/{name}: {e}", route.id()))?;
+        String::from_utf8(bytes).map_err(|e| format!("{}/{name}: {e}", route.id()))
+    };
     Ok(resolve(&read("objects.ens")?, &read("route_objecttypes.pssg")?))
 }
 
@@ -296,6 +305,20 @@ pub(crate) mod tests {
 </PSSGDATABASE></PSSGFILE>"##;
 
     #[test]
+    fn dr2_references_live_in_the_types_file() {
+        let types = TYPES.replace(
+            "</PSSGDATABASE>",
+            r##"<TEMPLATEENTITYREFERENCE id="rock" uri="#rock.max" allocAlt="5" /></PSSGDATABASE>"##,
+        );
+        let ens = r##"<PSSGFILE><TEMPLATEBASICENTITYINSTANCE id="r1" uri="route_objecttypes.pssg#rock" instance_tag="1">
+<TEMPLATETRANSFORM>1 0 0 0 0 1 0 0 0 0 1 0 5 6 7 1 </TEMPLATETRANSFORM></TEMPLATEBASICENTITYINSTANCE></PSSGFILE>"##;
+        let layout = resolve(ens, &types);
+        assert_eq!(layout.entities.len(), 1);
+        assert_eq!(layout.entities[0].name, "rock.max");
+        assert_eq!(layout.instances.len(), 1);
+    }
+
+    #[test]
     fn default_renderables_resolve_and_the_rest_is_skipped() {
         let layout = resolve(ENS, TYPES);
         assert_eq!(
@@ -311,14 +334,26 @@ pub(crate) mod tests {
         assert_eq!(layout.skipped.get("flag.max"), Some(&1));
     }
 
-    /// The sample routes of `RBR_DIRT_RALLY`, none without it.
+    /// The sample routes of `RBR_DIRT_RALLY` and of `RBR_DIRT_RALLY_2` (the game folders), none without them.
     pub(crate) fn sample_routes() -> Vec<crate::install::Route> {
-        let Some(game) = std::env::var_os("RBR_DIRT_RALLY") else { return Vec::new() };
-        let install = crate::install::Install::at(std::path::Path::new(&game)).unwrap();
-        ["greece/ghymno_rally_01/route_0", "finland/ouninpohja_rally_01/route_0"]
-            .iter()
-            .map(|id| install.route(id).unwrap())
-            .collect()
+        let sample = |var: &str, ids: &[&str]| -> Vec<crate::install::Route> {
+            let Some(game) = std::env::var_os(var) else { return Vec::new() };
+            let install = crate::install::Install::at(std::path::Path::new(&game)).unwrap();
+            ids.iter().filter_map(|id| install.route(id).ok()).collect()
+        };
+        let mut routes =
+            sample("RBR_DIRT_RALLY", &["greece/ghymno_rally_01/route_0", "finland/ouninpohja_rally_01/route_0"]);
+        routes.extend(sample(
+            "RBR_DIRT_RALLY_2",
+            &[
+                "greece/greece_rally_01/route_0",
+                "new_zealand/new_zealand_rally_01/route_0",
+                "poland/poland_rally_01/route_0",
+                "germany/germany_rally_02/route_0",
+                "usa/usa_rally_01/route_0",
+            ],
+        ));
+        routes
     }
 
     #[test]
@@ -331,9 +366,12 @@ pub(crate) mod tests {
             for entity in &layout.entities {
                 for (file, node) in &entity.parts {
                     let types = files.entry(file.clone()).or_insert_with(|| {
-                        let dir =
-                            if file.starts_with("route_") { route.dir.clone() } else { route.area_dir().to_owned() };
-                        crate::mesh::types(&crate::pssg::Pssg::read(&dir.join(file)).unwrap()).unwrap()
+                        let bytes = if file.starts_with("route_") {
+                            route.read(file).unwrap()
+                        } else {
+                            route.read_area(file).unwrap()
+                        };
+                        crate::mesh::types(&crate::pssg::Pssg::parse(bytes).unwrap()).unwrap()
                     });
                     match types.index.get(node) {
                         Some(&at) if !types.meshes[at].is_empty() => {}

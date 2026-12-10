@@ -6,7 +6,6 @@
 use crate::binxml::{self, Element};
 use crate::install::Route;
 use std::fmt::Write;
-use std::path::Path;
 
 /// The values of one stage's `[ReRbrAir]`; `None` leaves the renderer's own.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -76,37 +75,25 @@ fn luma(c: [f32; 3]) -> f32 {
 impl Lighting {
     /// The `day` variant of `route`'s area (DiRT Rally 2.0: midday, dry); `None` where the files are missing.
     pub fn day(route: &Route) -> Option<Lighting> {
-        let area = route.area_dir();
-        let Some(light) = std::fs::read(area.join("lighting_day.xml")).ok().and_then(|b| binxml::parse(&b).ok()) else {
-            return Lighting::day_2(area);
+        let Some(light) = route.read_area("lighting_day.xml").ok().and_then(|b| binxml::parse(&b).ok()) else {
+            return Lighting::day_2(route);
         };
-        let wet = area.join("lighting_wet.xml").is_file();
-        let effects = route
-            .dir
-            .ancestors()
-            .nth(5)
-            .and_then(|data| std::fs::read(data.join("postprocess/effects.xml")).ok())
-            .and_then(|bytes| binxml::parse(&bytes).ok());
+        let wet = route.has_area("lighting_wet.xml");
+        let effects = route.read_data("postprocess/effects.xml").and_then(|bytes| binxml::parse(&bytes).ok());
         Some(Lighting::from_files(&light, effects.as_ref(), &format!("t~{}~{}~day", route.location, route.area), wet))
     }
 
     /// DiRT Rally 2.0's area: `lighting_midday_dry_00.xml` (plain XML, `<param name="value" />`), a wet variant when
     /// the area has a `rain` or `wet` file. The game's post effects and palettes are not readable (`postprocess/effects.xml`
     /// and `palettes.pssg` are not in `game.nefs`), so there is no grade, saturation or exposure: the renderer's own stand.
-    fn day_2(area: &Path) -> Option<Lighting> {
-        let named = |keep: &dyn Fn(&str) -> bool| -> Vec<String> {
-            let mut names: Vec<String> = std::fs::read_dir(area)
-                .into_iter()
-                .flatten()
-                .filter_map(|e| e.ok()?.file_name().into_string().ok())
-                .filter(|n| n.starts_with("lighting_") && n.ends_with(".xml") && keep(n))
-                .collect();
-            names.sort();
-            names
+    fn day_2(route: &Route) -> Option<Lighting> {
+        let files = route.area_names();
+        let named = |keep: &dyn Fn(&str) -> bool| -> Vec<&String> {
+            files.iter().filter(|n| n.starts_with("lighting_") && n.ends_with(".xml") && keep(n)).collect()
         };
         let dry = named(&|n| n == "lighting_midday_dry_00.xml");
         let any = named(&|n| n.starts_with("lighting_midday_"));
-        let light = plain_params(&std::fs::read_to_string(area.join(dry.first().or(any.first())?)).ok()?);
+        let light = plain_params(&String::from_utf8(route.read_area(dry.first().or(any.first())?).ok()?).ok()?);
         let wet = !named(&|n| n.contains("_wet_") || n.contains("_rain_")).is_empty();
         Some(Lighting::from_files(&light, None, "", wet))
     }

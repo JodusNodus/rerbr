@@ -8,6 +8,16 @@ investigation of 2026-11-23 (`/tmp/dr-investigation/*.md` at the time); each sti
 
 ## Install and routes
 
+- DiRT Rally 2.0 (2026-11, `nefs.rs`, `install.rs`): the same tree inside NeFS 2.0 archives, read in place and never
+  extracted: `locations/<country>__<area>.nefs` (40, header RSA-scrambled then AES-256-ECB, blocks AES when flag 2
+  then raw deflate when flag 1, raw-stored when the stored size is the plain size; opened in 1 to 7 ms each, header
+  only) holds `tracks/locations/<location>/<area>/route_<n>` with the same file names as DR1; `game/game.nefs`
+  (plain header) holds the data-level files (`audio/materials.xml`, `tracks/sponsors/...`; no `postprocess/effects.xml`
+  or `palettes.pssg`: the lighting/grade readers treat those as missing). 172 routes list from the archives: 156 rally
+  (26 areas of 6), 12 rallycross, `usa/twin_peaks` 0 to 2 (only route_0's course reads, 3.60 km: listed, routes 1/2
+  are not). Stage folders are `DR2_...` where DR1's are `DR_...`. Greece route_0's course reads at 9666.5 m, and its
+  import fails at the same surface codes as the extracted copy's.
+
 - `tracks/locations/<location>/<area>/route_<n>`: 12 rally areas (two per location: Finland, France (Col de Turini),
   Germany, Greece, Sweden, Wales), each route_0..5; Pikes Peak (routes 0, 2, 4, 6), three rallycross venues (Höljes and Lydden Hill routes 0 to 2, Hell 0 and 1; see Rallycross below),
   `frontend` (no course). 94 route folders.
@@ -96,6 +106,13 @@ investigation of 2026-11-23 (`/tmp/dr-investigation/*.md` at the time); each sti
 - Ray check (horizontal 2 m segment through the hull at 0.5 m above ground, within 15 m of the road, built col.col): Greece trunks 673/674 hit (268 hit before: slopes), rails 57/58 (1 before); Finland trunks 3825/3835 (60 before), rails 26/26 (0 before). Hull centres lie within 1 m of their drawn prop's bounds on all checked hulls (`solid_hulls_stand_on_their_drawn_props`).
 - Autopilot (btb-autopilot, car 2) on Ghymno route_0: before and after both reach 5769 m of 9750 through both splits and leave the road at the same spot (gravel bank); no tree or rail hit before it.
 - Not done: `barrierlines.cqtc` / `boundarylines.cqtc` (empty on Greece and Finland; non-empty on Turini, Panzerplatte, rallycross), cone and capsule axes unverified (few solid ones), vegetation stays walk-through.
+
+### DiRT Rally 2.0 props and trees
+
+- Props: instances name `route_objecttypes.pssg#<name>`; the `TEMPLATEENTITYREFERENCE` (`<name>` -> `#<name>.max`) is in `route_objecttypes.pssg` (`objects::resolve` reads the references of both files). Greece route_0: 18585 instances of 116 entities, all with a model; New Zealand 01: 23759 of 134.
+- Solid rule unchanged in intent (`Shape::solid`): no impulse class or `bArmco`, not `*Vegetation`, not `sBalloon`. DR2 adds the impulse classes `bRubber`, `bHaybale`, `bDeformableRubber` (tyre walls, bales: give way, not solid) and materials `sWoodSolid`, `sMetalCar` (parked cars, solid with no class), `sArmco`, `sStone*`, `sSolidTree*`, `sLogWood`, `sConcrete`... Over the 40 areas' route_0, intact hulls: no class 280 `sMetal`, 203 `sWood`, 163 `sConcrete`, 128 `sMetalCar`, 109 `sStone`, 103 `sSolidTreeWood`... entities. Greece 4555 solid hulls (83,318 triangles, 3246 under 0.3 m, 11,373 not solid); New Zealand 8356 (145,782).
+- `trees.bin` version 16: 72 byte header (box as two vec4, item count at 0x30, item table 0x3c = 72), 96 byte items (`u32 reference_id`, `u32 index`, 3x3 and position at +8 as DR1, tag at +72); no type table: the area's `trees_references.xml` gives `reference_id` -> `filename` (a `trees.pssg` root without ` Root`, same naming) and the box. Every `trees.bin` of the 40 areas: size = 72 + 96 x items, every reference resolves. Greece 13,970 items, New Zealand 42,623.
+- Physical trees are listed in `objects.ens` too and `trees.bin` has each of them (Greece 13135/13135, NZ 19628/19628, Germany 02 8426/8426, Poland 01 21100/21100 within 1.5 m): drawn once by `trees.bin`, as DR1. Placements land on the collision (Greece 98 % within 1.5 m, median 0.09 m; New Zealand 91 %, median 0.18 m).
 
 ## Course
 

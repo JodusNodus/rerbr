@@ -89,6 +89,8 @@ pub struct Instanced {
 
 /// A route ready to write, in the stage's world.
 pub struct Input {
+    /// Of DiRT Rally 2.0 (an archive), not DiRT Rally (loose files).
+    pub dirt2: bool,
     /// The route folder it comes from, and its id (`greece/ghymno_rally_01/route_0`).
     pub source: PathBuf,
     pub route: String,
@@ -518,8 +520,8 @@ fn build(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     let info = ini::TrackInfo {
         name: &input.title,
         physics,
-        author: "Codemasters (DiRT Rally)",
-        version: "DiRT Rally local conversion",
+        author: if input.dirt2 { "Codemasters (DiRT Rally 2.0)" } else { "Codemasters (DiRT Rally)" },
+        version: if input.dirt2 { "DiRT Rally 2.0 local conversion" } else { "DiRT Rally local conversion" },
         length_km: input.length / 1000.,
         comment: &format!("Converted locally from {}", input.route),
         splashscreen: None,
@@ -618,6 +620,7 @@ mod tests {
         let mut collision = strip(-4., 4., 17);
         collision.extend(strip(-30., -4., 113));
         let input = Input {
+            dirt2: false,
             source: "route_0".into(),
             route: "test/test_rally_01/route_0".into(),
             title: "Test".into(),
@@ -681,6 +684,7 @@ mod tests {
         let length = line.length();
         let collision = strip(-4., 24., 17);
         let input = Input {
+            dirt2: false,
             source: "route_0".into(),
             route: "test/test_rallycross/route_0".into(),
             title: "Test".into(),
