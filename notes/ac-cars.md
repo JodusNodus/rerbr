@@ -1,8 +1,10 @@
 # Assetto Corsa cars as NGP packs (experimental, proof of concept)
 
 `crates/rbr-ac-cars`, CLI `rbr-ac-cars inspect|acd-check|convert|spec CAR_DIR`, `pack SPEC.json` (the car spec, "Car spec" below). Reads a car of the player's own AC install in
-place and writes an NGP physics pack (`common.lsp`, `<surface>.lsp`, `r_<surface>.lsp`, `setups/d_<surface>.lsp`) that
-`--car-pack` runs. Physics only: the model is a donor's (`--car-model`). Tyre grip stays NGP's (user 2026-12-09: take
+place into the v2 core (`spec::to_core`/`from_car_dir`); `rbr_ngp_car::fill_ngp` then fills its `ngp` namespace from
+the installed pack nearest it, and `convert` writes that pack (`common.lsp`, `<surface>.lsp`, `r_<surface>.lsp`,
+`setups/d_<surface>.lsp`) for `--car-pack` to run. (2026-12-10: the fill, the peer corpus and the strut fit live in
+`rbr-ngp-car`; this crate only imports AC data to the core. The median-of-seven converter is gone.) Physics only: the model is a donor's (`--car-model`). Tyre grip stays NGP's (user 2026-12-09: take
 the tyres from NGP and the brush, import none).
 
 ## Reading the data
@@ -39,6 +41,11 @@ the tyres from NGP and the brush, import none).
 
 ## Conversion by donor (`convert`)
 
+2026-12-10: a donor is now the fill with the donor as its one prefiltered peer (`load_peers` on the donor folder),
+the core filled onto it; the donor path's gear-count and drive-layout refusals are kept at the CLI. The importer is
+the full one (derived discs, engine size and measured frontal area are written), where the old donor path used
+`to_spec` alone and kept the donor's: drag is the same either way (`CdA` over the area, see "Car spec").
+
 The donor is a pack of an NGP car with the car's drive layout (`Features_NGP` low nibble 4, 5, 6 or 7) and gear count
 (`Gears` = gears + 2); anything else is refused (the donor-free baseline below has no such limit, up to 8 gears). Set from the AC car: mass, inertia, centre of gravity y (wheelbase x
 front weight, as the donor's 62 % of 2.53 m), wheelbase (front axle points move), `EffWheelRadius`, steering lock
@@ -73,22 +80,27 @@ grip, lights, body parts.
   stock autopilot a 7-gear car stops at row 7 (6th gear). 4-gear `j8_shelby_gt500_67` reaches row 5 (its top) at 40.9 m/s on 504.
 - NGP's `Tq00..Tq95` in `r_*.lsp` are N·m at 0, 500 ... 9500 rpm.
 
-## Without a donor (`convert CAR --out DIR`, `synth`, `corpus`, `tree`)
+## Without a donor: the fill (`rbr_ngp_car::fill_ngp`, `load_peers`)
 
-The baseline is made from the NGP cars installed (`--corpus DIR`, default `$RBR_RSF/rsfdata/cars`; 42 packs read here),
-nothing stored: the peers are the installed cars with the AC car's drive layout and gear count nearest in log mass and
-log power (up to 7); where none has the car's gear count, those of its drive layout whose count is nearest (4 gears: the 5-gear
-cars; 7 and 8: the 6-gear ones), and the gear rows are laid out for the car afterwards ("Gear slots"). `SteeringRackRatio` is the
-nearest peer's, not the median: its sign goes with the steering signs of the geometry, which come whole from the same car (for a
-kept front axle the median's sign could oppose them: `lk_nissan_180sx_96` steered the wrong way, 4.6 m/s, now 41.2 m/s). A key a majority of them hold is written with the median of their values (text and ragged tables
-from the nearest); the wheel geometry keys, with the setups' `TopMountSlot`, `SteeringRodLength`,
-`StrutPlatformHeight`, `WheelAxisInclination`, `SpringLength`, come whole from the nearest car, because positions mixed
-from different cars are not a suspension. The AC values are then written over it as in the donor conversion. `--exclude
-NAME` drops a car from the population (leave-one-out).
+2026-12-10: the median-of-seven baseline is gone; everything runs on the single nearest installed pack. Peers are
+loaded once per process from the folders given (`--corpus DIR`, default `$RBR_RSF/rsfdata/cars`; 42 packs read here;
+never written to), and the fill takes the pack nearest the core: its drive layout and gear count (or the nearest
+count: 4 gears take the 5-gear cars, 7 and 8 the 6-gear ones; the gear rows are laid out for the car afterwards,
+"Gear slots"), then nearest in log mass and log power. The core's values and the encodings the slot table does not
+own are written into that pack's text, it is imported through the slot table, and the source core is overlaid where
+the import could not claim a value. `--exclude NAME` drops a car from the population (leave-one-out), `--every N`
+keeps every Nth (the dependence test).
+
+`SteeringRackRatio` keeps the reference's sign with its geometry (for a kept front axle a mismatched sign steers
+the wrong way: `lk_nissan_180sx_96` steered the wrong way at 4.6 m/s on a median rack ratio, 41.2 m/s with the
+nearest car's whole). The wheel geometry keys, with the setups' `TopMountSlot`, `SteeringRodLength`,
+`StrutPlatformHeight`, `WheelAxisInclination`, `SpringLength`, come whole from the one reference car, because
+positions mixed from different cars are not a suspension.
 
 - Corpus facts: 42 NGP packs, about 1000 keys; of the keys a majority hold, 157/285 (`common`), 84/163 (surface file),
   77/201 (`r_`), 138/227 (`setups`) are identical in every pack.
-- Sibling blocks repeat identifiers (four `Wheel` wrappers): the merge keys them by identifier and occurrence.
+- Sibling blocks repeat identifiers (four `Wheel` wrappers): peer files are held as block trees (`tree.rs` in
+  `rbr-ngp-car`) and written back in order.
 - Setup wheel keys belong with the wheel blocks: with the geometry from one car and the setup lengths from the median of
   others the R2 reached 34 m/s instead of 40 (bisect: `common`, `r_` swapped in were harmless; `tarmac.lsp` and `setups/`
   each cost it).
@@ -98,11 +110,12 @@ NAME` drops a car from the population (leave-one-out).
   `MidBrakeTempCOF_NGP`; the setup's `MaxBrakePressureFront/Rear` and `MaxHandbrakePressure` are solved from AC's
   `MAX_TORQUE x FRONT_SHARE / 2` per front wheel (rear: the rest), `HANDBRAKE_TORQUE / 2`, with the baseline's areas and
   radii. Brake-from-100 km/h, R2: NGP's own 0.99 g (tyre limited), the AC mod's torque 0.63 g (its own figure gives 0.71 g).
-- Centre diff: the baseline's centre lock is 0 when most peers have none to scale (the median zeroes the map), and
+- Centre diff: the reference's centre lock may be 0 with no map to scale, and
   NGP's viscous or locked centre diff with lock 0 is open: the slipping axle takes the torque. Focus 2001 (Features
   21847, centre type 5): front wheels at 40 m/s surface speed at 0.7 m/s, rears still, 0-100 18.7 s; with `_00` 0.9 it
   is 10.5 s (peak 42 -> 52 m/s). The lock now goes in `CenterDiff{Throttle,Brake}_00` when there is no map to scale,
-  and AC's preload counts as `preload / peak torque` on top of the lock (`centre_locks`): Polo and DS3 WRC have lock 0
+  and AC's preload counts as `preload / peak torque` on top of the lock (folded into the core's centre lock by
+  `spec::centre_lock` at import): Polo and DS3 WRC have lock 0
   and a 500 N·m preload (a locked diff), both 15.9 / 15.5 s -> 10.4 s.
 - Top mounts: `vecTopMount00..07` and `nTopMountPositions` (`r_*.lsp`) are geometry keys, taken whole from the nearest
   car like the joints (they were the median of the peers', mixed with one car's joints); a front kept from the
@@ -194,7 +207,10 @@ a wheel's blocks, and `SteeringRackRatio`, come from the one nearest car that ha
 Survey diff against the packs before: of the 304 that converted, 104 are byte-identical; the other 200 differ only in `Gear7Downshift` (184: the
 top gear's downshift of 6-gear cars, now scaled), `GearList10/11` (16 cars with `DropGearId` 10), `SteeringRackRatio` (34 cars with a kept front axle).
 
-## Suspension geometry (`geometry.rs`, `linkage.rs`; `examples/geometry_check|survey|patch`)
+## Suspension geometry (`rbr_ngp_car::geometry`, `linkage`; `examples/geometry_check|geometry_survey|geometry_patch`)
+
+2026-12-10: the fit lives in `rbr-ngp-car` and reads the core's hardpoints (`axle_geometry`, `ac_rest` over a
+`Car`); its outputs are NGP strut keys the fill writes.
 
 `wheel_geometry(&AcCar)` / `axle_geometry` give every per-wheel key from AC's points, with no donor; `pose` evaluates the
 keys (NGP's refresh in f64, `wheel/refresh.rs`), `linkage::solve` is AC's own linkage as rigid bodies (the reference).
@@ -263,7 +279,12 @@ keys (NGP's refresh in f64, `wheel/refresh.rs`), `linkage::solve` is AC's own li
   donor's own geometry 40.0 / 12.14 / 15.36); the circle on map 85 held 0.76-0.96 g at 17-20 m/s against 0.83-0.85. Zeroing
   `vecPosOffset_NGP` leaves that 504 drive's trace byte-identical.
 
-## Provenance and dependence on the installed packs (2026-12-09)
+## Provenance and dependence on the installed packs (2026-12-09; superseded 2026-12-10)
+
+The per-key pack provenance (`provenance.rs`) is gone with the median path: a filled car's provenance is per core
+field, in its `provenance` map (the importer's marks, then the fill's), and `convert --provenance` prints that.
+The dependence test below (`examples/dependence`, rewritten) now fills the core three ways and counts the exported
+pack keys that differ; the core is identical in the three by construction.
 
 Every key of a pack without a donor has a source (`provenance.rs`, `Report::provenance`, `convert ... --provenance` prints the table and
 the `nearest`/`median` keys by file and block): `ac` (an AC value in NGP's unit), `derived` (computed from AC values: geometry, spring
@@ -335,14 +356,20 @@ to 14.2 s; launches are knife edges, see the Golf and GC8 above, so single times
 against the AC R2 converted with `--exclude Fiesta_R2` (NGP R2 only gone): 12.5 s, 15.7 s (-0.5 %, 0 %); with all its seven peers gone 12.0
 s, 15.0 s (-4 %). Survey 2026-12-09 after all of the above: 431 convert, the same cars as before.
 
-## Car spec (`crates/rbr-car-spec`, `spec.rs`, `ngp_adapter.rs`; `rbr-ac-cars spec CAR --out FILE.json`, `pack SPEC.json --out DIR`)
+## Car spec (`crates/rbr-car-spec`, `spec.rs`; `rbr-ac-cars spec CAR --out FILE.json`, `pack SPEC.json --out DIR`)
+
+2026-12-10: the importer writes the version 2 core directly (`spec::to_core`, AC's values; `from_car_dir` adds the
+derived groups and the measured frontal area), and `rbr_ngp_car::fill_ngp` fills its `ngp` namespace from the
+nearest installed pack. There is no v1 intermediate any more (v1 files still read by upgrade, `Car::from_v1`, which
+now fills the new fields too). The paragraphs below are the v1 adapter's record; where they say the v2 file has no
+field for a thing (tyre width/rim, discs, engine size, brake torque, steering ratio, static camber, hardpoints),
+the core now has it (below), and `toe_out` is dropped (the toe comes from the geometry).
 
 The project is moving off NGP, so a car is described once, by what it physically **is**, and a separate adapter makes the pack the
-physics runs today: AC car -> `CarSpec` (`spec::to_spec`, `from_car_dir`) -> NGP pack (`ngp_adapter::adapt`); `convert CAR` does both.
-`spec CAR --out FILE.json` writes the version 2 car (`spec::car_from_spec`, below; the file the physics runs with
+physics runs today: AC car -> core (`spec::to_core`, `from_car_dir`) -> filled pack (`fill_ngp`); `convert CAR` does both.
+`spec CAR --out FILE.json` writes the version 2 car filled (the file the physics runs with
 `--car-spec FILE --car-model PATH`), and `pack SPEC.json --out DIR` exports a version 2 car back to its pack
-(`rbr_ngp_car::export`). No version 1 file is written any more: the v1 `CarSpec` above stays the adapter's internal input
-(main's v2 reads old v1 files by upgrade, `Car::from_v1`). The spec is readable JSON (serde, floats round-trip exactly:
+(`rbr_ngp_car::export`). The spec is readable JSON (serde, floats round-trip exactly:
 `float_roundtrip`), SI units (angles in degrees where a field says so), no NGP names or limits in the core: nothing about
 slots, tooth counts, `Features`, option ranges (those are the `ngp` namespace's, verbatim).
 
@@ -356,13 +383,14 @@ slots, tooth counts, `Features`, option ranges (those are the `ngp` namespace's,
   `engine` (torque curve with boost, idle, limit, inertia, displacement?, mass?), `driveline` (layout, gear ratios, reverse, final drive, diffs by position with power/coast lock
   and preload, AWD front share?), `brakes` (max torque, front share, handbrake torque, disc radius? and mass? per axle), `aero` (downforce front/rear at a reference speed?), `steering` (lock at the wheel?, ratio?).
   `?` = optional: where unset the adapter keeps the reference pack's value and says so. A live-axle or other axle has no hardpoints: the adapter keeps the reference's block for it (a note), as before.
-  `awd_front_share` is recorded (clamped to 0 to 1; an AWD2 placeholder share is dropped) and mapped to a type 7
-  `TorqueSplit_NGP` (above); `toe_out` is recorded but not mapped (the toe comes from the geometry).
-- The adapter (`ngp_adapter.rs`, the old `convert.rs` moved with its history, written over a copy of one reference pack). **The reference** is the installed pack nearest the spec: its drive layout, gear
-  count (or the nearest count), then nearest in log mass and log power, `synth::nearest_to`'s first. Every NGP-only constant comes from that one car, the coherent groups (geometry,
+  `awd_front_share` is recorded (clamped to 0 to 1; an AWD2 placeholder share is dropped) as the core's
+  `driveline.rear_torque_split` (1 - front share, settable by a source) and mapped to a type 7
+  `TorqueSplit_NGP` by the fill (above); `toe_out` is dropped (the toe comes from the geometry).
+- The fill (`rbr_ngp_car::fill`, written over a copy of one reference pack). **The reference** is the installed pack nearest the core: its drive layout, gear
+  count (or the nearest count), then nearest in log mass and log power. Every NGP-only constant comes from that one car, the coherent groups (geometry,
   drivetrain type, steering rack) trivially with them. R2 with the NGP R2 left out: Twingo R1 (98 kW, 1230 kg) for the AC R2's 113 kW, 1130 kg; Yaris: Focus WRC 2006. The geometry fit
-  (`geometry.rs`) sits on the adapter's side: it reads the spec's hardpoints and its outputs are NGP strut keys. The old median-of-seven path is `convert --median` and `convert::convert_synth`
-  (the launcher's `add` stays on it; untouched): 7 cars converted before and after the refactor are byte-identical except a turbo's torque shape (<= 0.15 %, the spec's curve is sampled every 100 rpm).
+  (`rbr_ngp_car::geometry`) sits on the fill's side: it reads the core's hardpoints and its outputs are NGP strut keys. The median-of-seven path (`convert --median`, the launcher's old `add`) is
+  removed (2026-12-10): `convert --median` is refused, and `add` fills from the single nearest peer like everything else.
 - Derived groups (`rbr_car_spec::derive`; each constant and its evidence is in the doc comment). Where AC is silent:
   - Frontal area: the projected silhouette of the best-LOD KN5's exterior meshes (body, glass, tyres; not the cabin, crew or helpers; `model::frontal_area`) on 1 cm cells, so the real area, no fill factor to guess.
     R2 2.12 m2 (77 % of its bounding box), Yaris 2.48 (78 %); installed NGP cars 1.85-2.29 (R2 2.17). NGP's `DragCoefficient` is `CdA / A`, so the drag force does not depend on `A` (drives with and without it: identical).
@@ -423,13 +451,39 @@ slots, tooth counts, `Features`, option ranges (those are the `ngp` namespace's,
   Survey (`examples/survey`, 434 cars, no donor): through the spec 431 convert, the same cars as on the median path and as before: the two Ferraris (no data) and `hk51_traffic_tesla_model3` (one gear); no new failure. Of the 431 the outline was measured for 421 (9 have no car `.kn5`, 1 an unreadable one) and 30 state a displacement.
   Not verified: handling (only the straight-line pace and the diffs' presence), the derived groups' effect on thermal behaviour (NGP's brake and engine temperatures with the new discs and masses), pitch/roll of the spec's inertia against a measurement.
 
+2026-12-10 (the fill and the core fields): the v2 core now states per-axle hardpoints, kind and track
+(`axle_geometry`), per-axle tyre width/radius/rim (`tyres`), disc outer radius and mass per axle, the brake torque
+total, front share and handbrake torque, the steering ratio, static camber per axle, engine displacement and mass,
+and a settable `driveline.rear_torque_split`. Of these only displacement is slot-mapped from NGP packs
+(`CylinderVolume_NGP`, a quarter of it, exact); the rest are not read from NGP packs (listed in
+`notes/car-model.md`): a fill writes them into the reference pack's text (disc, tyre, engine-mass keys) or reads
+them for its derivations (pressures, rack ratio, kept-axle camber, the fit). There is no drag-area field: the core
+holds `Cd` and `A`. When no outline measured `A` (10 cars of the survey), the importer carries the drag area as
+`Cd` over a nominal 1 m2 and the fill sets `Cd = CdA / A_peer`, marked Derived. Drives are unchanged by all of
+this (below).
+
+Median path vs the single nearest peer (stage 504 flat-out, 12000 steps, baseline captures before the fill;
+0-70 / 0-100 s, peak m/s):
+
+| Car | median of seven | single nearest (the fill) |
+| --- | --- | --- |
+| Celica ST185 gravel | 9.61 / 11.26, 44.2 | 9.67 / 11.37, 44.0 |
+| M3 E30 Gr.A | 11.56 / 13.64, 38.5 | 11.10 / 13.13, 40.1 |
+| GR Yaris Rally1 | 10.91 / 12.57, 40.6 | 10.94 / 12.59, 40.5 |
+| Delta S4 gravel | 9.42 / 10.83, 46.0 | 9.36 / 10.83, 45.6 |
+| Escort Mk2 | 11.27 / 13.82, 38.4 | 11.14 / 13.45, 40.0 |
+
+The fill's own drives are bit-identical to the nearest-peer spec drives above (traces compared). Survey through
+the fill and the core: 431 of 434, the same three refusals; against the pre-fill specs every car's namespace
+differs only by the `CylinderVolume_NGP` hole, and every pre-existing core value is unchanged.
+
 ## Open
 
 - Hinge geometry: built and wired ("Suspension geometry"). Open: rears whose pivots are not along the car (the R2's torsion
   beam, the E30), DWB camber curves a strut cannot follow, live axles, the slow launches above.
 - Differentials (AC power/coast/preload against NGP's 11-point maps; an AWD2 centre coupling is a clamped lock, not
   the coupling), turbo keys. Option ranges of
-  the dampers and springs (`r_*.lsp` `SpringDamperOptions*`) are the peers' median: AC's rates can lie outside them.
+  the dampers and springs (`r_*.lsp` `SpringDamperOptions*`) are the reference pack's: AC's rates can lie outside them.
 - Gear counts: 2 to 8 gears (above). Not driven with the stock autopilot beyond row 7.
 - Slow launches seen in the survey drives, not gear-related: `ks_abarth_595ss` (turbo, RWD: the engine collapses from the limiter to
   1600 rpm once first is selected and the car stays under 8 m/s), `ysg_golf_r` on stage 504 (30.6 s to 70 km/h; 11.2 s on 568).
@@ -540,9 +594,10 @@ hulls, helpers, cameras, crew and settings. Not done: lamps lit, damage, needles
 
 One command makes an AC car a car of its own in the launcher's added cars (`<player folder>/cars`, as DiRT's `add-car`;
 `--cars` picks another folder, `CAR` is a folder or a name under `$AC_ROOT/content/cars`). Written there:
-- `rsfdata/cars/<ui name> (Assetto Corsa)/`: the donor-free pack (`convert_synth`, peers = RSF's packs and the added
-  cars' own, those of ours left out). Name: `ui/ui_car.json`'s `name`, else the folder's. A car without peers for its
-  drive layout and gear count fails before anything is written, with `nearest`'s message.
+- `rsfdata/cars/<ui name> (Assetto Corsa)/`: the donor-free pack (the core filled from the single nearest peer,
+  peers = RSF's packs and the added cars' own, those of ours left out; 2026-12-10, replacing the median-of-seven
+  `convert_synth`). Name: `ui/ui_car.json`'s `name`, else the folder's. A car without peers for its
+  drive layout fails before anything is written.
 - `Cars/AC_<folder>/`: `model::convert` on the template. Template rule: of the added cars (`cars.ini`, ours `AC_*` and
   `DiRT_*` excluded) whose model has `<name>.sgc`, `.ini` and `_settings.ini` (exact case: a download with `5GTT_settings.ini`
   beside `5gtt.sgc` fails the writer on a case-sensitive file system), the one with the AC car's drive layout (`FWD`,
