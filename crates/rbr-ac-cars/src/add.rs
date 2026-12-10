@@ -4,7 +4,7 @@
 //! into place only when every step succeeded (nothing is written on an error or a cancel):
 //! - `car.json`: the v2 core ([`crate::spec::from_car_dir`]) filled by `rbr_ngp_car::fill_ngp` from the installed
 //!   NGP pack nearest it, its `ngp` namespace included (the faithful physics runs the car from it), its `name`
-//!   the car's display name and its `group`/`year` the template car's (below);
+//!   the car's display name, its `year` and `group` its `ui_car.json`'s (the group only when named outright);
 //! - `Cars/AC_<car folder>/`: the model ([`model::convert`]) on a template (the first of [`templates`]);
 //! - `AudioFMOD/<bank>.bank` and `.strings.bank`: the car's own sound ([`add_bank`]) when it has a bank the
 //!   player reads, else the bank of the nearest added car that has one ([`copy_nearest_bank`]): the template's
@@ -75,13 +75,52 @@ pub fn display_name(car_dir: &Path) -> String {
         .ok()
         .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
         .unwrap_or_default();
-    let name = fs::read(car_dir.join("ui/ui_car.json"))
-        .ok()
-        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+    let name = ui_car(car_dir)
         .and_then(|v| v["name"].as_str().map(|s| s.trim().to_owned()))
         .filter(|n| !n.is_empty())
         .unwrap_or(folder);
     clean(&name)
+}
+
+/// The car's `ui/ui_car.json`, when it reads.
+fn ui_car(car_dir: &Path) -> Option<serde_json::Value> {
+    fs::read(car_dir.join("ui/ui_car.json")).ok().and_then(|b| serde_json::from_slice(&b).ok())
+}
+
+/// The car's year: `ui_car.json`'s `year`, a number or a string of one.
+fn year(ui: &serde_json::Value) -> Option<u32> {
+    ui["year"].as_u64().map(|y| y as u32).or_else(|| ui["year"].as_str()?.trim().parse().ok())
+}
+
+/// The car's group, when its `ui_car.json` `class` or a tag names one outright (`grA`, `R2`, `Rally1`, `#WRC`);
+/// none otherwise, rather than a guess (the tags name the drive, the country and the surface far more often).
+fn group(ui: &serde_json::Value) -> Option<String> {
+    let names =
+        ui["class"].as_str().into_iter().chain(ui["tags"].as_array().into_iter().flatten().filter_map(|t| t.as_str()));
+    names.into_iter().find_map(|name| {
+        let key: String = name.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_ascii_lowercase();
+        let digit = |prefix: &str| key.strip_prefix(prefix).filter(|d| matches!(*d, "1" | "2" | "3" | "4" | "5"));
+        if let Some(d) = digit("rally") {
+            return Some(format!("Rally {d}"));
+        }
+        if let Some(d) = digit("r") {
+            return Some(format!("Group R{d}"));
+        }
+        Some(
+            match key.as_str() {
+                "gra" | "groupa" => "Group A",
+                "grb" | "groupb" => "Group B",
+                "grn" | "groupn" => "Group N",
+                "gr2" | "group2" => "Group 2",
+                "gr4" | "group4" => "Group 4",
+                "wrc" => "WRC",
+                "s2000" | "super2000" => "Super 2000",
+                "s1600" | "super1600" => "Super 1600",
+                _ => return None,
+            }
+            .to_owned(),
+        )
+    })
 }
 
 /// The added cars (not ours from AC or DiRT) that can be a template, nearest first: the AC car's drive layout first,
@@ -247,8 +286,8 @@ pub fn add_stoppable(
     let made = crate::spec::from_car_dir(car_dir, Prefer::Archive).map_err(fail)?;
     let mut core = made.car;
     core.name = display_name(car_dir);
-    core.group = source.get("group").filter(|g| !g.trim().is_empty()).map(str::to_owned);
-    core.year = source.get("year").and_then(|y| y.trim().parse().ok());
+    let ui = ui_car(car_dir).unwrap_or_default();
+    (core.group, core.year) = (group(&ui), year(&ui));
     let report = rbr_ngp_car::fill::fill_ngp(&mut core, &peers).map_err(fail)?;
     core.write(&staged.join("car.json")).map_err(fail)?;
     let mut notes = made.notes;
@@ -299,6 +338,19 @@ mod tests {
 
     /// The sound comes from the nearest car whose bank is installed: past a template with no bank and one whose
     /// bank is missing, with the strings bank beside it.
+    #[test]
+    fn the_year_and_group_are_the_cars_own() {
+        let ui = |text: &str| serde_json::from_str::<serde_json::Value>(text).unwrap();
+        let e30 = ui(r##"{"year": 1987, "class": "race", "tags": ["#rally", "rwd", "grA"]}"##);
+        assert_eq!((group(&e30), year(&e30)), (Some("Group A".into()), Some(1987)));
+        let r2 = ui(r##"{"year": "2020", "class": "R2", "tags": ["fwd", "rally"]}"##);
+        assert_eq!((group(&r2), year(&r2)), (Some("Group R2".into()), Some(2020)));
+        assert_eq!(group(&ui(r##"{"tags": ["#Rally1", "awd"]}"##)), Some("Rally 1".into()));
+        // Tags that name no group (the drive, the surface, a bare "rally", "race") give none.
+        let celica = ui(r##"{"class": "race", "tags": ["#rally", "awd", "turbo", "gravel", "rwd", "r34"]}"##);
+        assert_eq!((group(&celica), year(&celica)), (None, None));
+    }
+
     #[test]
     fn the_bank_is_the_nearest_installed_one() {
         let dir = std::env::temp_dir().join(format!("rbr-ac-cars-bank-{}", std::process::id()));
