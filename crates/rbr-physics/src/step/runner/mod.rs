@@ -250,11 +250,9 @@ impl Runner {
         self.set_stale(false);
     }
 
-    /// Lifts the car's and the physics core's typed state into typed storage for a step, with the stage's
-    /// (nothing without a car, or while it is held already). With the `poison` feature
-    /// the runs' memory has their words poisoned until [`Runner::lower_typed`]. Nothing is held before, so the image
-    /// holds every word: the lift and the stage's read it directly.
-    pub(crate) fn lift_typed(&self) {
+    /// Lifts the car's and the physics core's typed state into typed storage for a boot-time construction frame
+    /// (`UpdateA720`). Stepping and restarts never call this — they use [`Runner::set_typed`] installed at boot.
+    fn lift_for_construct(&self) {
         if self.held.borrow().is_some() {
             return;
         }
@@ -266,21 +264,20 @@ impl Runner {
         self.set_typed(Typed::lift(&self.raw, car, stage));
     }
 
-    /// The typed state for a binding that asks for it with nothing held, inside a run: lifted as a step lifts it, and
-    /// marked changed. Between steps it stays held as after a step; while constructing ([`Runner::construct`]) only for
-    /// the asking binding's frame.
+    /// The typed state for a binding that asks for it during [`Runner::construct`] (`UpdateA720`): lifted for the
+    /// asking binding's frame only and lowered on exit. Outside `construct`, stepping must have installed `Typed` at
+    /// boot via [`Runner::set_typed`].
     #[cold]
     #[inline(never)]
     fn lift_on_demand(&self) {
+        assert!(self.constructing.get(), "Typed must be installed at boot via Runner::set_typed before stepping");
         if self.run_depth.load(Ordering::Relaxed) == 0 {
             return;
         }
-        self.lift_typed();
+        self.lift_for_construct();
         if self.held.borrow().is_some() {
             self.set_stale(true);
-            if self.constructing.get() {
-                self.scoped.set(Some(self.frames.borrow().len()));
-            }
+            self.scoped.set(Some(self.frames.borrow().len()));
         }
     }
 

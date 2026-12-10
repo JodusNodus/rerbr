@@ -669,13 +669,19 @@ Stages, each bit-exact and on the poison build; after the dispatch round (slots 
    bounds `+0x80..+0xa0`), owned, poisoned, and lowered when dirty; `CGround` has no extra fields beyond flags/grid.
    Stage 4 complete.
 5. Boot builds the world from the game files; the lift from the image goes.
-   The boot records explicit entity membership and world fields from the ground, wall, water, prop, car and fence
-   constructors (`BootEntity`); state/child lists, parents, owners and exclusions are built from constructor order.
-   `CellTable` takes the grid constructor's header and flat filled slots; `CellLinks` takes the known blocks and
-   entities' fixed links, with no image graph walk. The constructed solid spans, computed body boxes, car slots and
-   fixed cell-link records still seed from the boot image. `finish_boot` refreshes the known car bodies, lists and
-   cells after `UpdateA720`/`ngp_init`; the owned entity/link words match the lift before and after setup on dry snow,
-   wet gravel and wet tarmac (`the_boot_world_has_every_owned_word_before_and_after_setup`).
+   Done (2026-12-10): `Stage`, `Core`, `CarCollision` (`CellTable` + `CellLinks`), `Entities`, and all seven
+   `CarTyped` subsystems (`CarBoot`: `CarStruts`, `CarVcu`, `CarDrive`, `CarEngine`, `CarTyres`, `CarWheels`,
+   `CarOwn`) are built directly at boot, updated through `ngp_init(&mut CarBoot)`, and installed once via
+   `Runner::set_typed` (and cloned across `snapshot`/`restore` and `set_app_state`). Runtime stepping, `assist`, and
+   `reset_strut_dampers` never lift from the image (`lift_on_demand` asserts `constructing`, used only for
+   boot-time `UpdateA720` frames). The boot records explicit entity membership and world fields from the ground,
+   wall, water, prop, car and fence constructors (`BootEntity`); state/child lists, parents, owners and exclusions
+   are built from constructor order. `CellTable` takes the grid constructor's header and flat filled slots;
+   `CellLinks` takes the known blocks and entities' fixed links, with no image graph walk. `finish_boot` refreshes
+   the known car bodies, lists and cells after `UpdateA720`/`ngp_init`; the owned entity/link words match the lift
+   before and after setup on dry snow, wet gravel and wet tarmac (`the_boot_world_has_every_owned_word_before_and_after_setup`),
+   and all seven car subsystems match with zero owned-state reads across 224 boot combinations
+   (`direct_car_state_matches_the_load_with_fresh_and_carried_damage`). Stage 5 complete.
 
 ## Scenery
 
