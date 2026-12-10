@@ -22,7 +22,6 @@
 //! area's atlas `gc_billboard_d`, 2048 x 1024 DXT5, golden grass on Greece, green on Wales).
 use crate::pssg::Pssg;
 use crate::{mesh, texture};
-use std::path::Path;
 
 /// The word the table of cell offsets starts at, with 8 model types and with Lydden Hill's 6.
 const TABLE: usize = 909;
@@ -121,13 +120,9 @@ impl Grass {
         Ok(Grass { triangles })
     }
 
-    /// The ground of the area's `grass.grs`; `None` where it has none.
-    pub fn read(area: &Path) -> Result<Option<Grass>, String> {
-        let path = area.join("grass.grs");
-        if !path.is_file() {
-            return Ok(None);
-        }
-        let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    /// The ground of the route's area's `grass.grs`; `None` where it has none.
+    pub fn read(route: &crate::install::Route) -> Result<Option<Grass>, String> {
+        let Some(bytes) = route.read_area("grass.grs").ok() else { return Ok(None) };
         Grass::parse(&bytes).map(Some)
     }
 
@@ -218,13 +213,10 @@ const WIDEN: f32 = 1.8;
 const COMMON: f32 = 0.8;
 
 impl Tufts {
-    /// The models of an area's `ground_cover.pssg`; `None` where it has none.
-    pub fn read(area: &Path) -> Result<Option<Tufts>, String> {
-        let path = area.join("ground_cover.pssg");
-        if !path.is_file() {
-            return Ok(None);
-        }
-        let pssg = Pssg::read(&path)?;
+    /// The models of the route's area's `ground_cover.pssg`; `None` where it has none.
+    pub fn read(route: &crate::install::Route) -> Result<Option<Tufts>, String> {
+        let Some(bytes) = route.read_area("ground_cover.pssg").ok() else { return Ok(None) };
+        let pssg = Pssg::parse(bytes)?;
         let Some(atlas) = texture::read(&pssg).into_iter().next() else { return Ok(None) };
         let (w, h) = (atlas.width as f32, atlas.height as f32);
         let mut models = Vec::new();
@@ -290,9 +282,9 @@ pub struct AreaGrass {
     pub tufts: Tufts,
 }
 
-/// The area's grass, where it has both files.
-pub fn read(area: &Path) -> Result<Option<AreaGrass>, String> {
-    Ok(match (Grass::read(area)?, Tufts::read(area)?) {
+/// The route's area's grass, where it has both files.
+pub fn read(route: &crate::install::Route) -> Result<Option<AreaGrass>, String> {
+    Ok(match (Grass::read(route)?, Tufts::read(route)?) {
         (Some(grass), Some(tufts)) => Some(AreaGrass { grass, tufts }),
         _ => None,
     })
@@ -301,6 +293,7 @@ pub fn read(area: &Path) -> Result<Option<AreaGrass>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
 
     fn square(class: u8) -> Grass {
         // DiRT Rally (x, z): the stage's y is -z.
@@ -405,10 +398,10 @@ mod tests {
         let install = crate::install::Install::at(Path::new(&game)).unwrap();
         let (mut areas, mut checked) = (std::collections::BTreeSet::new(), 0);
         for route in install.routes() {
-            let area = route.area_dir().to_owned();
-            let Some(grass) = read(&area).unwrap_or_else(|e| panic!("{}: {e}", area.display())) else { continue };
+            let area = format!("{}/{}", route.location, route.area);
+            let Some(grass) = read(&route).unwrap_or_else(|e| panic!("{}: {e}", route.id())) else { continue };
             if areas.insert(area.clone()) {
-                assert!(grass.grass.triangles.len() > 1000, "{}", area.display());
+                assert!(grass.grass.triangles.len() > 1000, "{area}");
                 for t in &grass.tufts.models {
                     let [x, y, w, h] = t.rect;
                     assert!(x + w <= grass.tufts.size[0] && y + h <= grass.tufts.size[1] && w > 4 && h > 4, "{t:?}");

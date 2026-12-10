@@ -163,7 +163,7 @@ mod tests {
         let off = |_: &Progress| {};
         let done = add(&home, &dir, &[pick("a/b/route_0", "DR_a", "A")], None, &off, &AtomicBool::new(false));
         assert_eq!(done.len(), 1);
-        assert!(!done[0].ok() && done[0].line().contains("no DiRT Rally data"), "{}", done[0].line());
+        assert!(!done[0].ok() && done[0].line().contains("no DiRT Rally or DiRT Rally 2.0 data"), "{}", done[0].line());
         let data = hollow_install(&dir);
         let missing = pick("greece/nowhere_rally_01/route_0", "DR_greece_nowhere_rally_01_route_0", "Nowhere");
         let empty = pick("greece/ghymno_rally_01/route_0", "DR_greece_ghymno_rally_01_route_0", "Ghymno");

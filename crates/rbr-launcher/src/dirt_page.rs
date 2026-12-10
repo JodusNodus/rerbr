@@ -131,7 +131,7 @@ impl Picker {
         if let Some(problem) = &self.problem {
             ui.add(egui::Label::new(RichText::new(problem).color(WARN)).wrap());
             ui.add_space(4.0);
-            kit::hint(ui, "Choose the folder DiRT Rally is installed in.");
+            kit::hint(ui, "Choose the folder DiRT Rally or DiRT Rally 2.0 is installed in.");
             return change;
         }
         let Picker { scanned: Some(scanned), picked, added, .. } = self else { return change };
@@ -218,9 +218,9 @@ impl Form {
         true
     }
 
-    /// Asks for the DiRT Rally folder and reads it; false when the dialog was cancelled.
+    /// Asks for the DiRT Rally or DiRT Rally 2.0 folder and reads it; false when the dialog was cancelled.
     fn choose_dirt_folder(&mut self) -> bool {
-        let Some(folder) = job::pick_folder("Your DiRT Rally folder") else { return false };
+        let Some(folder) = job::pick_folder("Your DiRT Rally or DiRT Rally 2.0 folder") else { return false };
         self.dirt.read(PathBuf::from(folder));
         true
     }
@@ -232,14 +232,14 @@ impl Form {
             rows.full(|ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let label = if self.dirt.folder.is_some() { "Choose stages…" } else { "Choose folder…" };
-                    let hint = "Choose your DiRT Rally folder, then the stages to convert. Nothing in it is changed.";
+                    let hint = "Choose your DiRT Rally or DiRT Rally 2.0 folder, then the stages to convert. Nothing in it is changed.";
                     let button = ui.add_enabled(self.child.is_none(), egui::Button::new(label));
                     open = button.on_hover_text(hint).on_disabled_hover_text("Close the drive first").clicked();
                     ui.with_layout(Layout::top_down(Align::Min), |ui| {
                         ui.spacing_mut().item_spacing.y = 3.0;
                         ui.add_space(10.0);
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new("DiRT Rally").family(medium()).color(TEXT));
+                            ui.label(RichText::new("DiRT Rally or DiRT Rally 2.0").family(medium()).color(TEXT));
                             ui.label(RichText::new("your own install").font(mono(11.5)).color(TEXT_3));
                         });
                         let what = "Rally stages and Pikes Peak, converted from your copy of the game. Choose its \

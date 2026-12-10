@@ -8,6 +8,16 @@ investigation of 2026-11-23 (`/tmp/dr-investigation/*.md` at the time); each sti
 
 ## Install and routes
 
+- DiRT Rally 2.0 (2026-11, `nefs.rs`, `install.rs`): the same tree inside NeFS 2.0 archives, read in place and never
+  extracted: `locations/<country>__<area>.nefs` (40, header RSA-scrambled then AES-256-ECB, blocks AES when flag 2
+  then raw deflate when flag 1, raw-stored when the stored size is the plain size; opened in 1 to 7 ms each, header
+  only) holds `tracks/locations/<location>/<area>/route_<n>` with the same file names as DR1; `game/game.nefs`
+  (plain header) holds the data-level files (`audio/materials.xml`, `tracks/sponsors/...`; no `postprocess/effects.xml`
+  or `palettes.pssg`: the lighting/grade readers treat those as missing). 172 routes list from the archives: 156 rally
+  (26 areas of 6), 12 rallycross, `usa/twin_peaks` 0 to 2 (only route_0's course reads, 3.60 km: listed, routes 1/2
+  are not). Stage folders are `DR2_...` where DR1's are `DR_...`. Greece route_0's course reads at 9666.5 m, and its
+  import fails at the same surface codes as the extracted copy's.
+
 - `tracks/locations/<location>/<area>/route_<n>`: 12 rally areas (two per location: Finland, France (Col de Turini),
   Germany, Greece, Sweden, Wales), each route_0..5; Pikes Peak (routes 0, 2, 4, 6), three rallycross venues (Höljes and Lydden Hill routes 0 to 2, Hell 0 and 1; see Rallycross below),
   `frontend` (no course). 94 route folders.
@@ -96,6 +106,13 @@ investigation of 2026-11-23 (`/tmp/dr-investigation/*.md` at the time); each sti
 - Ray check (horizontal 2 m segment through the hull at 0.5 m above ground, within 15 m of the road, built col.col): Greece trunks 673/674 hit (268 hit before: slopes), rails 57/58 (1 before); Finland trunks 3825/3835 (60 before), rails 26/26 (0 before). Hull centres lie within 1 m of their drawn prop's bounds on all checked hulls (`solid_hulls_stand_on_their_drawn_props`).
 - Autopilot (btb-autopilot, car 2) on Ghymno route_0: before and after both reach 5769 m of 9750 through both splits and leave the road at the same spot (gravel bank); no tree or rail hit before it.
 - Not done: `barrierlines.cqtc` / `boundarylines.cqtc` (empty on Greece and Finland; non-empty on Turini, Panzerplatte, rallycross), cone and capsule axes unverified (few solid ones), vegetation stays walk-through.
+
+### DiRT Rally 2.0 props and trees
+
+- Props: instances name `route_objecttypes.pssg#<name>`; the `TEMPLATEENTITYREFERENCE` (`<name>` -> `#<name>.max`) is in `route_objecttypes.pssg` (`objects::resolve` reads the references of both files). Greece route_0: 18585 instances of 116 entities, all with a model; New Zealand 01: 23759 of 134.
+- Solid rule unchanged in intent (`Shape::solid`): no impulse class or `bArmco`, not `*Vegetation`, not `sBalloon`. DR2 adds the impulse classes `bRubber`, `bHaybale`, `bDeformableRubber` (tyre walls, bales: give way, not solid) and materials `sWoodSolid`, `sMetalCar` (parked cars, solid with no class), `sArmco`, `sStone*`, `sSolidTree*`, `sLogWood`, `sConcrete`... Over the 40 areas' route_0, intact hulls: no class 280 `sMetal`, 203 `sWood`, 163 `sConcrete`, 128 `sMetalCar`, 109 `sStone`, 103 `sSolidTreeWood`... entities. Greece 4555 solid hulls (83,318 triangles, 3246 under 0.3 m, 11,373 not solid); New Zealand 8356 (145,782).
+- `trees.bin` version 16: 72 byte header (box as two vec4, item count at 0x30, item table 0x3c = 72), 96 byte items (`u32 reference_id`, `u32 index`, 3x3 and position at +8 as DR1, tag at +72); no type table: the area's `trees_references.xml` gives `reference_id` -> `filename` (a `trees.pssg` root without ` Root`, same naming) and the box. Every `trees.bin` of the 40 areas: size = 72 + 96 x items, every reference resolves. Greece 13,970 items, New Zealand 42,623.
+- Physical trees are listed in `objects.ens` too and `trees.bin` has each of them (Greece 13135/13135, NZ 19628/19628, Germany 02 8426/8426, Poland 01 21100/21100 within 1.5 m): drawn once by `trees.bin`, as DR1. Placements land on the collision (Greece 98 % within 1.5 m, median 0.09 m; New Zealand 91 %, median 0.18 m).
 
 ## Course
 
@@ -406,195 +423,6 @@ the line (`notes/btb.md` "Generated pacenotes"). Rallycross has none.
 - Collision cell (`collision.rs`): the header, the codes, the triangle record and the slots are DR1's; counts are positive; a `VCQT` v1 block sits at 96 (told by it) and the vertices start at 144, 16 bytes: `f32` x and z as fractions of the box, `f32` y absolute, pad. All 172 routes of the 40 areas decode, every gate (111,689) lies on collision within 0.5 m; greece_rally_01 route_0 has 760,321 triangles (DR1's ghymno: 710,212).
 - Surface codes (`surface.rs` module doc has the table and each family's evidence): kind letters plus the area's digit (`GD2`, `TS0`), no wet codes. Mapped by the DR1 triangle at the same place (Greece, the three rallycross venues in both games) and by the name; 106 codes, none unmapped on any route. Uncertain: `GD#` off Greece (the road of New Zealand, USA, Wales, Scotland, Australia: taken hard, 49), `GLL/GLF/GLS/GGL`, `SSS` (Sweden's road beside `SWC`: taken packed snow), `GWS`.
 - `grass.grs` v15 (and Twin Peaks's v9) read (`grass.rs` module doc): 20-byte vertices, shorter cell header, table length by its ascent. `ground_cover.pssg` reads unchanged on all 40 areas.
-
-## Cars (`car.rs`, `car_pack.rs`), 2026-11-24
-
-First car: the Escort Mk II (`cars/models/cme`), drawn by the viewer with NGP physics on a retail stage, on the live path
-(`viewer ... --car-pack <physics pack> --car-model <out>/Cars/<name>/<name>.sgc --live rbr-standalone --live ...`).
-`rbr-dirt-rally car CAR --class CLASS --template <car folder or .sgc> --out DIR [--livery N] [--name NAME]` (the livery is the car's first
-without `--livery`; the class is required: it is in the game's database, not in the car's files).
-
-- Liveries (2026-11-25): the model's own textures are the chosen livery's; each other livery (`livery_NN`, 1 to 11 a car) is a skin of the model,
-  `Cars/<name>/skins/Livery NN/textures/`, which the launcher's Skin box lists for the added car (`car_skins`, a model's own `skins/`). A skin
-  holds only the files a livery's file gives (paint atlases with their baked maps, wheels, glass, lights, their normal maps) that differ from
-  the model's; a reconversion drops the `Livery *` folders first. Every livery of a car holds the same texture names and sizes (17 cars
-  surveyed). Livery names are not in the readable files (the front end's database is `game.bin`, encrypted): the skins are numbered. Cost on
-  the Escort: 10 skins of about 77 MB, 68 s more. Checked: chase shots of the Escort base, 17, 33 and 44 with `--car-skin`.
-
-- Exterior finish keys (2026-11-25, `exterior_finish`; decoded from DiRT's `car_basic` pixel shaders, constants as the cars set them): `Shiny Metal` (`<key>_shiny_metal`, `exterior`), each class's `Wheel` (`exterior`), `Lights Pod` and `Lights Satin` (`gated`: the reflection follows the lit albedo) and `Matt` (`exterior`, no reflection; the kinds tell the renderer the exterior's finishes from the interior's, whose outside copy `e_internal` has no cabin light) are materials of their own on their key's texture, with the interior's `Finish*` keys. `Car Body Paint` keeps none (the renderer's clear coat); discs, grills, suspension, calipers and the rest have none (their shaders do not reflect). `FinishFresnel` = `FresnelMin`, `FresnelMax`, `FresnelPower` (0 1 1 absent). `FinishEnvironment` = `1 1 1 0` (the cube is untinted, `EnvironmentColour` is not read), absent where `FresnelMax` is 0 and for `Matt`. `FinishPhong`: `Matt` = `SpecularHighlightPower`, `SpecularHighlightStrength` (15 1.5 absent), 1 1 1; the others = `MetallicSpecularPower` (10 absent), 1, 1 1 1 (the flake takes the sun's colour). `FinishSpecular` (exterior only; the interior's reader takes 1) = the gain on the specular before it saturates, 2 times the reference it was written with: 1.8 on the body atlas (`specocc`) and the lights atlas (`FULL_SPECULAR` 0.9), 2 on the wheel (its atlas's alpha raw); `Matt`'s highlight takes the specular without the 2 (`pow(..) * scale * spec`), so 0.9.
-
-- Added cars (`added_car.rs`, 2026-11-24): `rbr-dirt-rally add-car CAR [--livery N] [--cars DIR]` adds a DiRT car to the launcher's
-  added cars (`<player folder>/cars`, `rbr-launcher`'s `car_packs`) as a car of its own, on the NGP physics of the gvrc.de car of its model,
-  which must be added first: a copy of that car's pack as `rsfdata/cars/<pack> (DiRT Rally)/`, the model as `Cars/DiRT_<car>/` (the gvrc model as
-  the template), and a `cars.ini` section copying its group, drive, year, revision and bank, with a new id (kept on a re-add). The launcher lists and
-  removes it as any added car. DiRT's own physics is not usable: `*.ctf` and `game.bin` are encrypted (the `.ctf` header names the car in
-  plain text, `Ford Escort RS1800 MK2 - [Tarmac] RWD - v2`); the readable files are AI tables, audio and damage. `MATCHES` pairs 17 of the
-  46 cars with a gvrc car of the same body (cme, 131, str, m3r, mta, 20b, ers, 555, 306, imp, for, c4r, mer, sti, mcr, ffr, pol; some a year or
-  evolution apart: 20b on the 205 Evo 1, imp on the S9, pol and ffr a season later); the others have no gvrc car of their body. The classes in the
-  table are by era, not read. All 17 add, list as startable (`rerbr --list` with `RERBR_HOME` on a copy) and drive; side shots at Gabiria show the
-  wheels in their arches and the crew in the seats. Fit, DiRT's wheelbase against the template's rest wheels: within 30 mm for 11 cars,
-  +44 to +109 mm for ers, 131, ffr, mcr and sti, -144 mm for cme (the gvrc Escort is drawn large: tracks 1.55 against DiRT's 1.43); the body is
-  centred between the axles, so half of it shows at each arch. Tracks differ by up to 11 cm (131, imp, mer front, for rear). The Mini (`mcr`) shows two grey triangles of its interior door frames
-  (`int_door_fl/fr` `Matt`, up to the roof) through the rear of the front side windows from outside.
-- Template wheels: the renderer's rest places (`rbr-render` `car::wheels`), the first class (tarmac, gravel, snow) whose four wheel nodes are
-  more than 0.2 m apart. RSF's Polo WRC 2016, i20s, DS3 WRC and others stack their tarmac wheels at one point: with the tarmac nodes, the Polo's
-  body sat 1.25 m behind the physics and the crew's heads showed on the bonnet.
-
-- All cars (survey of the 46 under `cars/models`, 2026-11-24): the exterior materials are named alike on every car (`Car Body Paint`, `Matt`,
-  `Shiny Metal`, `Cabin`, `Window Glass`, `Lights Glass/Pod/Satin`, `Discs`, `Suspension`, the class wheels and tyres; some cars add `Grills`,
-  `Mud Flaps`, `Aerials`, `Caliper`, `Carbon Fiber` and `Spare <class> ...`), but each car and material has its own `OcclusionMapScale` (the paint 0
-  to 1), read from the file. The interior's materials bind their textures (`TDiffuseAlphaMap`, `TNormalMap`, `TOcclusionMap`, `TSpecularMap`,
-  `TCarbonDiffuseMap`; names vary: `int_<car>_nm` or `int_<car>_main_nm`, `.TGA` on some), so `interior_style` reads them, by shader
-  (`interior`, `_flock`, `_alpha`, `_netting`, `_carbon`, `motec`, `lcd_text`, `mirror`, `interior_windscreen`). Five cars (`i20`, `306`, `6rb`,
-  `fow`, `pol`) index their largest sources with `uint`; some have no `livery_00`. All 46 convert (each with the Escort as template, class
-  `historic`); the i20 and the 208 RX (`20x`: own brake lens, mud flaps, calipers, window net) look right in the Gabiria doc shot from the chase
-  and the cockpit.
-
-- Files per car under `cars/models/<car>/`: `<car>_highlod.pssg` and `_lowlod.pssg` (gzip PSSG, the stages' container),
-  `livery_NN/textures_high/<car>_tex[_tm|_gr|_sn|_wt]_high_NN.pssg`, class textures in `cars/generics/<class>/car_gen_*_high.pssg`,
-  the cockpit in `cars/interiors/models/<car>/` (`int_<car>.pssg`, `int_<car>.xml`). Physics (`*.ctf`, encrypted), engine bundles (`.bdl`) and banks are not read. The car's name
-  is only in the `.ctf` header (plain text, some with stray leading bytes); the folder code and the engine bundle in `audio_car_setup.xml`
-  (`4cyl_na_dat_escort_mkii_dd`) also say which car it is.
-- Scene: `LOD0_` over one `MATRIXPALETTEJOINTNODE` per part (`x0_door_fl`), each holding `MATRIXPALETTEJOINTRENDERINSTANCE`s: a range of a shared
-  `RENDERDATASOURCE` (`streamOffset`, `elementCountFromOffset`; `indexOffset`, `indicesCountFromOffset`; indices count from the range's first
-  vertex), the material (`shader="#Car Body Paint"`) and a joint. Vertices are in the part's own space (the part's node `TRANSFORM` places it:
-  wheels at their hubs, vertices about the hub); `primitive` is on the index source, `SkinIndices` is a scalar `float` stream. Frame: x left,
-  y up, z forward, right handed (the Escort: wheels at z +1.316 and -1.057, x 0.714 and 0.724, hub height 0.398, tyre radius 0.32).
-- Materials hold constants only; textures bind by name: `cme_main` (4096 DXT1, paint and every `Matt` part; one written texture per
-  `OcclusionMapScale`, key `main<percent>`), `cme_cabin`, `cme_glass`, `cme_lights`, `disc`, `caliper`, `cme_wheel` (per class file; the rim and the
-  sidewall share it, key `wheel_<class>`; the spare is drawn once, as the tarmac class's), `tread` (class generics), `suspension` and `grills` (class
-  generics). A normal map is written once per source (`dr_<name>[_<class>].dds`). The livery files' formats are
-  `dxt1_srgb`/`dxt5_srgb` (`texture::read_car`; stage reading is unchanged). UVs need no flip.
-- Into the renderer's car format: z mirrored about the wheels' centre, wheels laid on the template's (wheelbase 2.373 against the RSF Escort's 2.518:
-  the body is 7 cm short at each axle against the physics' hubs), triangle order flipped (the mirror; unflipped, the outer skins were culled).
-  Parts become `e_body` (everything outside, split at 60000 vertices), `e_window_*`, `e_wheel_{tarmac,gravel,snow}_<side>` (rim, tyre and disc, node at
-  the hub), `e_internal` and `i_internal` (the cockpit, below) and `i_body`; the template's collision hulls, helper nodes, points, cameras, lamp and
-  shader settings are kept, so the physics pack's frame holds.
-- Cockpit (`int_cme.pssg`, `mesh::scene`, `car::interior`): no `LOD0_`; a `ROOTNODE` tree of `NODE`/`RENDERNODE`s with `RENDERSTREAMINSTANCE`s (the
-  stages' reader), one node per piece (`int_main` dash and lining, `int_seats`, `int_rollcage`, `int_door_fl/fr`, `int_window_f/fl/fr` glass,
-  `int_dials`, `int_needle_tach`, `int_digi_speed`, `int_indicator_gear/limit/shift_1`, pedals, `int_handbrake`, `int_gearstick`,
-  `int_steering_wheel`, `int_wiper_*` with `_pos_01/02` animation keys, `int_reflection_m/r` mirrors) at its rest pose, already in the exterior's
-  frame (every node's own transform is identity at the car). Not read: the animation files and the environment map.
-  - Materials, by what they bind (key: the texture's name without the car's): the dash, doors, seats, cage, levers and wheel share the atlas
-    `int_cme_main` whatever their shader (`CarTextureNoDirt`, key `int_main`, with every map any of its materials gives it; the car's own maps only,
-    the shared `int_gen_sp` is a 32 texel constant); the gauge faces `int_cme_dials` (`int_dials`), the shift and limit lights `int_indicator`
-    (`int_indicator`, unlit); the alpha and netting shaders' alpha is their opacity (`_alpha` keys). `carbon fibre`'s UVs lie on the atlas's
-    occlusion layout (they showed knobs and decals on the dash top): it draws the weave `int_carbon_diff` with the UVs times its `CarbonUVRepeat`
-    (the Escort 500, most cars 300). The atlas's materials stay apart by DiRT's own constants (2026-11-25, `finish`): materials of `interior.fx`/`interior_alpha.fx` that bind the car's own `TSpecularMap` and no emissive map, every `interior_flock.fx` and `interior_carbon.fx`, are written as `<key>_<id as a slug>` (`int_main_shiny_painted_metal`) on the key's one texture, with `Finish` (`plain`, `flock`, `carbon`), `FinishFresnel` (min max power; carbon min min 1), `FinishEnvironment` (`EnvironmentColour` rgb and 0 sharp or 1 soft cube; absent without a `TICEnvironmentMap`), `FinishPhong` (power scale rgb; carbon `LacquerSpecularPower`, `LacquerSpecularStrength`, white), flock `FinishNoise`, carbon `FinishCarbon` (strength, power, falloff power). Missing constants: Fresnel 0 1 1, Phong 10 1 1 1 1, environment 1 1 1 0, noise 10. The interior's own specular is written raw into the alpha (reference 1; the renderer applies DiRT's Fresnel), the exterior's stays at `FULL_SPECULAR`. The carbon's `TCarbonVectorMap` is its `_bump_bitmap` (`dr_int_carbon_vector.dds`, red kept, blue flipped into green as the normal maps' green is, `car_maps::direction`). The specular map is one grey channel (R = G = B). Interior meshes carry two `ST` streams; DiRT's interior shaders read `TOcclusionMap` on the second (verified in the DX11 shaders), whose layout differs from the atlas's. `car_dirt::transfer` rasterises each triangle of a key in its first UVs and samples the occlusion at the same point in its second, averaging texels several triangles cover (uncovered 255), at the diffuse's size, then bakes as before; carbon (weave UVs repeated) keeps no baked occlusion. The exterior's `car_basic` paint shader reads `<car>_specocc` (alpha: occlusion) on the FIRST UVs; its second UVs carry the mud (`body_mud`, dirt tile, dirt normal). Not drawn: `lcd_text` by its font (the working displays below give
-    those quads a texture of their own). `interior glass windows` (`interior_windscreen.fx`) is `CarIntGlass` with `TDiffuseAlphaMap` (the frit
-    border, the tint band, smears in the alpha) and `TDustMap`'s red laid over it, 0.25 of the way in a grey brown (`car_maps::windscreen`; DiRT
-    raises the dust as the car runs, ours is fixed); the outside copy leaves it out, the body's glass is the windows there. The two mirrors (`int_reflection_m`, `_r`) are parts named `i_mirrorglass_m` and `_r` in the glass class with a flat texel,
-    which `rbr-render`'s mirrors pass takes as glass: `--mirrors 1` shows the road behind in the centre mirror and the flank in the wing mirror.
-  - Sets: `i_internal` and `e_internal` are both this scene (the exterior file's `Cabin` material is DiRT's low-detail copy and is used only for a car
-    without an interior file); the outside copy drops the triangles above the windscreen's top or beyond the side windows, 1 cm on (`clip`, `within_body`; the
-    Escort 1.40 and 0.68, found by eye first; the rear window's top, 1.41, would keep the bands), the cage's roof tubes and the lining
-    that lie in the paint and showed as grey bands along the roof. The steering wheel is the scene's own, taken into the exterior wheel's node, in
-    `i_steeringwheel` and `e_steeringwheel`. `i_body` is the exterior parts `int_cme.xml` keeps active in the cockpit (`active_nodes`: bonnet, wings,
-    doors, the driver's mirror, the engine and under-bonnet, the light rigs) with their exterior materials; the renderer draws only the `i_*` set in the
-    cockpit, so these are what shows of the outside there (not looked at one by one: the bonnet is under the dash line from the head).
-  - The renderer moves the cockpit eye back `COCKPIT_BACK` 0.5 m from `Cam_internal` (`views::cockpit_back`); DiRT's `head-cam` is at the head, among
-    the headrests, so unchanged the eye sat behind them and the seats' top edge crossed the windscreen as a dark bar (found by dropping nodes one at
-    a time; seats moved 0.5 m back, bar gone). `Cam_internal`'s `Pos` is put 0.5 m ahead of the head (`CAMERAS`), the eye lands on it (or 0.05 m
-    behind for the wheel's `WHEEL_BEHIND`).
-- Cockpit against DiRT (2026-11-24, cme, a DiRT head-cam video frame): at the same field of view (the video's is DiRT's widest, 70
-  degrees up and down, `--fov 102` across) the framing, dash, cage, door bars, wheel and mirrors match. The eye ends 0.65 m behind the wheel
-  (`WHEEL_BEHIND`) against DiRT's head-cam's 0.61 m (`position` z -0.32, wheel 0.29). In sun (`--weather dry --clouds clear`) the dash, roof and
-  wheel are as dark as DiRT's. In Gabiria's haze the cabin is greyer, from the ambient light.
-- Cockpits against DiRT screenshots in sun (2026-11-25, ffr, m3r, ers, 15:00): textures match. The interior occlusion is baked at full strength
-  (`INTERIOR_OCCLUSION` 1.0, was 0.5): the footwell and under the dash darken; the lower third's mean grey went 56 to 53 (ffr, DiRT 34), 53 to 48
-  (m3r, DiRT 57), 47 to 43 (ers, DiRT 31). The rest is the renderer's cabin exposure (`CABIN_STOPS`, shared with every car, unchanged) and no sun
-  patches inside the cabin. Not DiRT's: the driver's arms (ours with `driver = on`, `camera_prefs`), nothing more on the dash (the digits, bars and lamps work, `gauges.rs`).
-- Steering wheel: `x0_steering_wheel` becomes `i_steeringwheel` and `e_steeringwheel`, node at the hub, local axes from the part's rows (x, y and the
-  z column negated for the mirrored local vertices; the same sense as the template's matrix, so the renderer's `wheel_turn` turns it the right way).
-  Cockpit, bonnet and bumper cameras: DiRT's `cameras.xml` (BXML, `rbr-dirt-rally xml FILE`) views `head-cam` (`position`), `bumper` and `bonnet`
-  (`offset`) place the template's `Cam_internal`, `Cam_bonnet` and `Cam_bonnet2` (look direction and length kept). The Escort is right-hand drive and
-  the RSF one left (the wheel hub x -0.343 against +0.299): when the wheel is on the other side from `D_driver_use`, the crew nodes (both seats, the
-  gear and handbrake hands) are mirrored in x, so the driver sits at the DiRT wheel; the game's driver clip shifts with the right hand, so the right
-  hand reaches across to the lever on its left.
-- Lamps: `Lights Glass` is the lens, its UVs on the `cme_lights` atlas (red and amber at the tail, white at the reverse, the clear circle at the head;
-  the atlas's alpha is the lens's own, so it is `CarGlass` with that texture, `dr_lens.dds`). The lenses `light_glass_f{l,r}`, `light_combi_glass_b{l,r}`
-  and `light_rev_glass_b{l,r}` are each an unlit part (`Predicate = off`) and a lit one (`_lit`, `on`) on the switch boxes `light_lf`, `brake_lb`,
-  `reverse_lb` and so on, named as the renderer names lamps (`e_light_lf`, `e_light_brake_lb`, `e_light_reverse_lb`), so the headlight key, the brake
-  pedal and the reverse gear light them (the renderer glows a lit lens by its area). DiRT's combined tail and brake lamp is both: the tail's
-  part (`e_light_lb`, `_lit`) always on, so it glows at night, and a brake `_lit` over it, same faces, with no unlit brake part to cover the tail's
-  lit one. The second lamp sets and the bumper's rally lights (`light_2_glass_*`, `light_rig_glass_*`, `light_2_brake_glass_*`) are lamp parts
-  on the same boxes (`e_light_rig_lf` on `light_lf`), so the headlight key lights them; their pods (`light_rig_pod_*`) and the small lenses on the
-  bumpers and wings stay in the body. Beams: the model gets the template's night option as its own `light_on/` (`night_lights`: the template's
-  `rsf::night_options` overlaid in order on its `.ini` and `_settings.ini`, the last value of a key kept; the `point_*` sections and the whole
-  settings written), as the gvrc Mini WRC's lamp points are only in its option folder and the model had no beams at night. The gvrc Escort's
-  `light_ramp_on` sets `[e_lightglass_rf]` twice and disagrees with itself, so the renderer's checked merge is not used.
-  The lit parts draw the lens as `lens_lit` with the livery's `<car>_lights_on` (the lit bulbs and reflectors on the lights atlas's layout,
-  black elsewhere) as its glow map, and `rbr-render`'s `lamp_shown` takes a lit part's glow map in place of its texture for where and in
-  what colour it shines (`lit_styles`): the combined lamp's lit tail shines on its red segment, not over the amber one (cme, ers at 22:30).
-- Look (2026-11-24; the launcher's default is Ultra: `--enhance` lighting, cabin, particles and the rest, which is what these checks use; the renders
-  without them hide the first two):
-  - The cockpit's textures are `CarTextureNoDirt` like the template's `e_internal` (as `CarPlastic`, Ka and Kd 2, it glared teal), at the
-    atlas's own colours. A 4x tone curve on the DXT blocks (for a dash that came out black) washed every car's cockpit grey; side by side with
-    DiRT's head-cam the untouched atlas matches (2026-11-24). Shader constants of the material (`Ambient`, `Diffuse`) change nothing.
-  - Night: an interior material's `TEmissiveMap` (`int_<car>_dials_on`, `int_indicator_on`) is written as `dr_<key>_glow.dds` beside its texture,
-    the renderer's car texture glow mask (`notes/renderer.md`), so the dials and lamps are backlit at night on every car, not only cme's RBRHUD pack.
-  - The paint keeps the template's `Kf` (0.21), so the renderer's clear coat (sky reflection and a broad sheen, on where `Kf` and `FresnelMax` are
-    above 0) is on, as on the stock Escort. Earlier it was forced to 0 because the coat washed the livery's saturated red (168, 7, 10) to pink; with
-    it off the car had no reflection at all ("doesn't look reflective"). On: the boot lid, roof and spoiler mirror the sky, and the red does go
-    pink at grazing angles in hazy light, the yellow decals pale. The diffuse alpha (the specular map over `FULL_SPECULAR` 0.9) scales the coat:
-    paint about 0.5, bare metal and chrome 1, plastics and rubber under 0.25; alpha 0.5 against 0.75 and 1 looked alike (the Fresnel term at a grazing
-    view dominates). `Shiny Metal` is `CarPaint` too (DiRT gives it `carpaint_metallic.fx`; as `CarTextureNoDirt` it had no reflection).
-  - Maps (`car_maps.rs`, 2026-11-24): the renderer's cars read one diffuse (alpha = reflection mask) and, new, a normal map per material
-    (`[<material>_bump_bitmap]` in `_shaders.ini`, `car_parts::bump_path`; `DrawState::surface` with `NormalMap`, the stages' screen-space `bumped()`, so no
-    tangents; `shade_car` takes the bent normal, and the diffuse alpha, in an unblended bump draw, scales the sun highlight, the clear coat's sheen and
-    the cabin's sheen: `gloss`). No retail car has the section: four stock-car shots (day, night, rain, cockpit) render with RMSE 0 against the build
-    without it. Converter side: `cme_specocc` is specular in RGB (the paint 0.43) and baked occlusion in the
-    alpha, on `cme_main`'s UVs; the occlusion goes into the colour in linear light with each material's `OcclusionMapScale` (paint 0.4, `Matt` 0.8,
-    `Shiny Metal` 0.5: keys `main40`, `main80`, `main50`; the interior atlas 0.5 of its 1, `INTERIOR_OCCLUSION`, as the cabin light already shades it), the
-    specular becomes the alpha, and both are written BC7 (a re-encoded 4096 keeps its colours). Normal maps (written BC7, x red, green flipped to run down
-    the image; tread, disc, suspension and grille maps integrate to heights that follow their diffuse with that sign, the wheel's does not tell): body
-    (`cme_main_nm`, DXT5 with x in the alpha), lights and lens, rim and sidewall, tread, disc, suspension, grille, and the interior atlas (`int_cme_nm`, RGB).
-    `cme_main_nm`'s panels (doors, bonnet, roof, wings) hold a foil-like crumple, the damage layer DiRT blends in as the car is hit; it creased the whole
-    door, so `car_maps::flattened` sends the slopes to flat where a 6 texel blur of them is large (the hardware's bolts, vents and edges stay). The
-    damage state itself is not drawn. Also fixed: the tyre's sidewall (`... Tyre Wall`, UVs over all 0..1) is on the wheel's atlas (`wheel_<class>`, with the rim; it
-    had the tread texture, blocks all over the sidewall) and now shows `255/50-16 RADIAL`; the right-hand tyres' lettering reads mirrored.
-  - Needles (`needles.rs`, 2026-11-24): every car's `int_<car>.xml` `<displays type="analog">` names its needle meshes (`value` tach, speed or boost,
-    `node`, `min_value`/`max_value` in the game's unit times `factor`, `long_way`). The interior scene holds each at rest (the range's bottom) and a node
-    `<needle>_max` at the top; the turn between them (axis and angle, the long way round, angle - 360, where `long_way` is 1) is the sweep, about the
-    rest node's place. `car` writes them, mirrored into the template's frame (sweep negated), as `<name>_gauges.ini` (`rbr_formats::car_gauges`) and
-    each needle as a part of its own (`i_needle_tach`); the renderer turns it (`rbr_render::needles`). cme's tach sweeps 341.7 degrees (338.9 by
-    hand on its ticks). Checked in a live drive: cme 5.5 thousand rpm in first at 51 km/h; 555 speed, tach and boost at the HUD's 46 km/h, 5225 rpm
-    and 0.8 bar over the air (the HUD's 1.81 is absolute; DiRT's 555 gauge runs -1 to 2.5, so relative). Of the 17 added cars, 11 have needles
-    (306, imp, for, c4r, ffr, pol name none with a mesh); `analog_dummy` (jitter) needles stay at rest.
-  - Working displays (`gauges.rs`, 2026-11-25): every display of the config's `digital`, `motec` and `indicator_light` lists whose node
-    is in the scene (most configs list digital displays the car lacks) gets a texture of its own (`dr_gauge_<node>.dds`; its faces' material
-    is renamed to it), which a config of an RBRHUD pack (`rbr_render::dials`) beside `Cars/` redraws (`<out>/Plugins/RBRHUD/gauges/<name>/`,
-    one `config<N>.ini` per display, one sprite sheet; the viewer reads it from the root of the `--car-model` path). Digits: DiRT's quad UVs
-    span the whole font strip (64 x 512, ten cells: the digits, or the gear's N, 1 to 8 and R) and the game scrolls them, so the texture is
-    `num_chars` cells side by side, each a font cell stretched to 64 x 64, u across the characters and v down one cell: `SpeedKPH` or `RPM`
-    right-justified (`Number`), the gear a sprite per drive gear (0 reverse, the font's last cell; 1 neutral; 2 first). The font is the node's
-    material's `TEmissiveMap`, whatever its shader (`lcd_text`, or `interior` on the cars whose gear display is a rounded panel): an LCD's
-    (DXT5, black digits in the alpha) on a clear texture, the faces blended over the face behind (`OpacityType=Bitmap`), no glow; an LED's
-    (DXT1, a dim red on black) at its hue's full strength with its brightness as the alpha, on black, glowing at night. Bar graphs (`motec`,
-    306, Impreza, Polo): the face (`TDiffuseAlphaMap`) with each bar of `TDiffuseAlphaMap_2` (the texels of one value of the `u8`
-    `TAlphaMaskMap`, 198 to 234 for 30 bars, 255 elsewhere) lit past its engine speed, the mask's `min_alpha` to `max_alpha` spanning
-    `min_value` to `max_value` (thousands of rpm times `factor` over rad/s); the face's `_on` map is the night glow. Lamps: the lamp's
-    `int_indicator` copy with the lit half (diffuse plus emissive) over the unlit half its UVs show past `cond_min`, a dimmed unlit half (0.4)
-    under it; night glow the lit map at 0.6 on both halves. Checked on 306, Impreza, Polo and Escort in a moving start at 14:00 and 22:30:
-    306 `51` km/h and the bars at about 4.5 thousand rpm on the LCD, `2` on the gear LED; Polo `46` and gear `1`; the Escort's speed on its
-    own LCD quad beside the dials atlas's printed `MPH` (the game's factor is 3.6, km/h); Mini `46` and `4582` rpm; C4 `46` and gear `1`. The
-    display faces go last in the cabin's pieces (`Model::cabin`): the renderer draws shaders in the order of their first faces, and the
-    Mini's dial face (`interior_alpha`, blended) drawn after its LCD quads covered the digits. The oil LCD and the trip computer stay as printed.
-  - The gear display sits at the instrument pod's left edge, behind the wheel's rim from the head, and by day the pod's hood shades it dark (the cabin
-    light keeps only the needle dials' faces at the game's light, `car::cabin::gauge_faces`); it shows at night. A frame of a moving car: needle at
-    its rpm, the digits at its km/h, the shift light lit past 7900 (night, 8.5 thousand rpm), the limit light at 8900 not yet.
-  - The rear bulkhead (`int_main`) shows from outside through the rear quarter glass as a flat dark panel with sharp edges; it is DiRT's geometry,
-    which DiRT never draws from outside.
-- Not done: doors and hoods as their own hinged or damageable parts (no dents), the interior's wipers and the glass's cracks (its dust is fixed), the oil and trip LCDs (static), the damage
-  crumple normals (below), `pc_e_window_*` cracks, the lower LOD; for the other cars: a template of their own model
-  (the physics), the class from the game's database.
-- Checked: loads with 0 missing textures and 0 bad triangles, 18 unit tests (the written mesh parses back, a helper node mirrors, material to class
-  for both files, lamp parts' switch boxes, a settings key set in its section, the template's night option written, the config's active nodes, a part taken into
-  its own space, the outside clip, the vertex split, the cockpit eye ahead of the head, the displays read from the scene's nodes, their pack reading as an RBRHUD pack with every sprite on its sheet, a bar as one mask value's texels, an LED font at full hue, the sheet's rows, images cropping and stretching), the whole crate's 100 tests (with the needles' turn between two placements and the analog displays read) (the added car's section and the match table, with the maps below: occlusion factor, plane lookup, BC7 output, normal repack and its swizzle, the materials' maps from their constants, the interior's from its bindings (the windscreen's with its dust) and an atlas's maps merged, a separate brake lens, the clip from the glass, the shaders file's bump bitmaps); stills of the car alone, on `track-20_N` at the start and in a
-  live autopilot drive (cockpit with the DiRT dash, wheel, gauges, cage, door card, mirrors and eye, bonnet, bumper and chase; side and front from outside; day
-  and night, brake lamps lit and unlit; Ultra settings and `--mirrors 1`). Developer commands: `pssg-tree FILE [DEPTH]`, `car-texture PSSG NAME OUT.dds`,
-  `car-info` on `int_<car>.pssg`. Gauge stills: the needle at idle, 7.3 and 8.8 thousand rpm, the speed digits 0, 18, 31, 45, 60 km/h, day and night (`--clock 22:30`). Not compared with the game: DiRT's shaders (`carpaint_metallic.fx`) are not ported, the paint is RBR's `CarPaint`.
-- Mud (`car_dirt.rs`, 2026-11-24): the class's `body_mud` (generic main file, alpha) is on a layout of its own that every body mesh carries as its second UV set (the first `ST` stream's `zw` where half4, else the second stream); baked per car onto `<car>_main`'s UVs (1024, `dr_dirt.dds`, rasterised per triangle, 2 texels of bleed, 0 where no triangle) and named `Dirt` in `_shaders.ini`, so the renderer's dirt level shows mud at arches, sills and the lower body (cme after 140 s of gravel: `/tmp/car-dirt/after.png`). The vertex `Color` is not used as a weight (unconfirmed). `Matt`, `Mud Flaps`, `Aerials` and `Carbon Fiber` are `CarTexture` (lit as `CarTextureNoDirt` but for the dirt layer) so they take it too.
 
 ## Stage previews, 2026-11-25
 

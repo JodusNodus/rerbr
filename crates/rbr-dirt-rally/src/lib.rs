@@ -10,17 +10,11 @@
 //! - `jpak`, `collision`, `surface`: the driven surface and its RBR ids;
 //! - `frame`: DiRT Rally's axes to the stage's;
 //! - `stage`, `import`, `listing`, `cli`: the conversion and its interfaces.
-pub mod added_car;
 pub mod binxml;
-pub mod car;
-pub mod car_dirt;
-pub mod car_maps;
-pub mod car_pack;
 pub mod cli;
 pub mod collision;
 pub mod dev;
 pub mod frame;
-pub mod gauges;
 pub mod grade;
 pub mod grass;
 pub mod import;
@@ -30,7 +24,7 @@ pub mod lighting;
 pub mod listing;
 pub mod material;
 pub mod mesh;
-pub mod needles;
+pub mod nefs;
 pub mod objects;
 pub mod pacenotes;
 pub mod preview;

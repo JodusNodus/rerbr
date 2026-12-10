@@ -93,14 +93,11 @@ pub fn cell(b: &[u8]) -> Result<Vec<Face>, String> {
 /// Every collision triangle of the route, once. A triangle crossing cells is stored in each, quantised over each
 /// box (up to 21 copies, a millimetre apart); copies with the same corners to the centimetre are dropped.
 pub fn read(route: &Route) -> Result<Vec<Face>, String> {
-    let path = route.dir.join("track.jpk");
-    let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let bytes = route.read("track.jpk")?;
     let mut faces = Vec::new();
-    for entry in crate::jpak::entries(&bytes).map_err(|e| format!("{}: {e}", path.display()))? {
+    for entry in crate::jpak::entries(&bytes).map_err(|e| format!("{}: track.jpk: {e}", route.id()))? {
         if entry.name.ends_with(".vcqtc") {
-            faces.extend(
-                cell(&bytes[entry.data.clone()]).map_err(|e| format!("{}: {}: {e}", path.display(), entry.name))?,
-            );
+            faces.extend(cell(&bytes[entry.data.clone()]).map_err(|e| format!("{}: {}: {e}", route.id(), entry.name))?);
         }
     }
     let mut seen = std::collections::HashSet::new();
@@ -187,7 +184,7 @@ mod tests {
         let Some(game) = std::env::var_os("RBR_DIRT_RALLY") else { return };
         let install = crate::install::Install::at(std::path::Path::new(&game)).unwrap();
         let mut total = 0;
-        for route in install.routes().iter().filter(|r| r.dir.join("track.jpk").is_file()) {
+        for route in install.routes().iter().filter(|r| r.has("track.jpk")) {
             total += read(route).unwrap_or_else(|e| panic!("{e}")).len();
         }
         assert!(total > 10_000_000, "{total} triangles");
