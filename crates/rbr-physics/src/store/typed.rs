@@ -54,7 +54,7 @@ impl Typed {
 
     /// Writes the car's and the core's state back to the image (the stage's is never written).
     pub fn lower(&self, mem: &mut Mem) {
-        self.car.lower(mem);
+        self.car.lower(mem, &self.entities);
         self.core.lower(mem);
         self.entities.lower(mem);
     }
@@ -103,7 +103,7 @@ impl CarTyped {
     }
 
     /// Writes every typed subsystem's state back to the image.
-    pub fn lower(&self, mem: &mut Mem) {
+    pub fn lower(&self, mem: &mut Mem, entities: &Entities) {
         self.struts.borrow().lower(mem);
         self.vcu.lower(mem);
         self.drive.lower(mem);
@@ -111,7 +111,7 @@ impl CarTyped {
         self.tyres.borrow().lower(mem);
         self.wheels.lower(mem);
         self.own.lower(mem);
-        self.collision.lower(mem);
+        self.collision.lower(mem, entities);
     }
 
     /// Every owned byte range, named.
