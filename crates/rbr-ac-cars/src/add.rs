@@ -1,12 +1,18 @@
-//! An Assetto Corsa car added to the launcher as a car of its own, in the player's added cars folder
-//! (`<player folder>/cars`, as `rbr-launcher`'s `car_packs` and DiRT's `add-car` lay it out). [`add`] writes:
-//! - `rsfdata/cars/<name> (Assetto Corsa)/`: the physics pack (the core filled from the installed NGP pack nearest it);
+//! An Assetto Corsa car added to the launcher as a spec car of its own, in the player's spec cars folder
+//! (`<player folder>/vehicles/<id>/`, `rbr_btb::player::VEHICLES`, as the launcher lists spec cars). [`add`]
+//! writes a self-contained folder, staged in the hidden sibling `.<id>.new` and renamed
+//! into place only when every step succeeded (nothing is written on an error or a cancel):
+//! - `car.json`: the v2 core ([`crate::spec::from_car_dir`]) filled by `rbr_ngp_car::fill_ngp` from the installed
+//!   NGP pack nearest it, its `ngp` namespace included (the faithful physics runs the car from it), its `name`
+//!   the car's display name and its `group`/`year` the template car's (below);
 //! - `Cars/AC_<car folder>/`: the model ([`model::convert`]) on a template ([`pick_template`]);
-//! - the car's `cars.ini` section: the template car's (group, drive, year, revision, bank) with the AC car's name, a new
-//!   id (kept on a re-add), the model and `model_name`. Adding again replaces the car; the launcher's removal drops the
-//!   section and the pack folder (the model folder stays, as DiRT's does);
-//! - `AudioFMOD/AC_<car folder>.bank` and `.strings.bank`: the car's own sound ([`add_bank`]) when it has a bank the
-//!   player reads, which the section's `bank` names in place of the template's (the launcher's removal drops both).
+//! - `AudioFMOD/<bank>.bank` and `.strings.bank`: the car's own sound ([`add_bank`]) when it has a bank the
+//!   player reads, else the template's bank copied in ([`copy_template_bank`]).
+//!
+//! The template is still read from the added cars (`<player folder>/cars/cars.ini`, their models under
+//! `cars/Cars/`); no pack, section or model is written there any more. Adding again replaces the folder.
+//!
+//! The AC module maps AC to the core only; the NGP filling is `rbr-ngp-car`'s (`notes/car-model.md`, "Modules").
 use crate::car::{AcCar, Drive};
 use crate::model;
 use crate::source::{CarData, Prefer};
@@ -17,19 +23,46 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-/// The suffix of an added AC car's pack folder and name.
-const SUFFIX: &str = " (Assetto Corsa)";
+/// The suffix of an old added AC car's pack folder and name (the pack format this replaced; its folders are
+/// left alone and still listed and removed as pack cars, and never learnt from as peers).
+pub const SUFFIX: &str = " (Assetto Corsa)";
 /// The prefix of an added AC car's model folder.
 const PREFIX: &str = "AC_";
+/// The prefix of an added AC car's id (its folder in `vehicles/`).
+const ID_PREFIX: &str = "ac-";
 
-/// The launcher's added cars' folder, `<player folder>/cars`.
+/// The launcher's added cars' folder, `<player folder>/cars` (where the templates are read from).
 pub fn cars_folder() -> Option<PathBuf> {
     rbr_btb::player::player_folder().map(|p| p.join("cars"))
 }
 
+/// The player's spec cars' folder, `<player folder>/vehicles` ([`rbr_btb::player::vehicles`]).
+pub fn vehicles_folder() -> Option<PathBuf> {
+    rbr_btb::player::vehicles()
+}
+
+/// The characters a folder name refuses, as a space (what [`display_name`] does).
+fn clean(name: &str) -> String {
+    name.chars().map(|c| if "/\\:*?\"<>|".contains(c) { ' ' } else { c }).collect::<String>().trim().to_owned()
+}
+
+/// The id of the AC car folder `folder`: `ac-` and the folder's name lower case, refused characters as spaces
+/// (as [`display_name`]). Its folder in `vehicles/`; re-adding the same AC car replaces that folder.
+pub fn vehicle_id(folder: &str) -> String {
+    format!("{ID_PREFIX}{}", clean(folder).to_lowercase())
+}
+
+/// Whether the spec car's folder `id` in `vehicles/` is an AC car's (its [`vehicle_id`]).
+pub fn is_vehicle_id(id: &str) -> bool {
+    id.starts_with(ID_PREFIX)
+}
+
 /// What [`add`] did.
 pub struct Added {
+    /// The display name in `car.json`'s `name`.
     pub name: String,
+    /// The car's folder in `vehicles/`.
+    pub id: String,
     pub template: String,
     pub notes: Vec<String>,
 }
@@ -47,7 +80,7 @@ pub fn display_name(car_dir: &Path) -> String {
         .and_then(|v| v["name"].as_str().map(|s| s.trim().to_owned()))
         .filter(|n| !n.is_empty())
         .unwrap_or(folder);
-    name.chars().map(|c| if "/\\:*?\"<>|".contains(c) { ' ' } else { c }).collect::<String>().trim().to_owned()
+    clean(&name)
 }
 
 /// The template: the added car (not one of ours from AC or DiRT) with the AC car's drive layout and the wheelbase nearest
@@ -107,15 +140,10 @@ fn template_wheelbase(bytes: &[u8]) -> Option<f64> {
     })
 }
 
-/// A `cars.ini` section's id, 0 without one.
-fn id_of(section: &Section) -> u32 {
-    section.get("id").and_then(|id| id.parse().ok()).unwrap_or(0)
-}
-
-/// The car's own FMOD bank, copied into `cars`' `AudioFMOD/` as `AC_<folder>.bank` with its `GUIDs.txt` as the strings
-/// bank beside it (`rbr_formats::fmod::strings` reads either): the `sfx/` bank named as the car, when the player reads
-/// it ([`rbr_formats::fmod::Bank::playable`]). Its name for the section's `bank`, or why not.
-fn add_bank(car_dir: &Path, folder: &str, cars: &Path) -> Result<String, String> {
+/// The car's own FMOD bank, copied into `audio` as `AC_<folder>.bank` with its `GUIDs.txt` as the strings bank
+/// beside it (`rbr_formats::fmod::strings` reads either): the `sfx/` bank named as the car, when the player reads
+/// it ([`rbr_formats::fmod::Bank::playable`]). The bank's name, or why not.
+fn add_bank(car_dir: &Path, folder: &str, audio: &Path) -> Result<String, String> {
     let sfx = car_dir.join("sfx");
     let bank = fs::read_dir(&sfx)
         .map_err(|_| "no sfx folder".to_owned())?
@@ -130,26 +158,28 @@ fn add_bank(car_dir: &Path, folder: &str, cars: &Path) -> Result<String, String>
     let bytes = fs::read(&bank).map_err(|e| format!("{}: {e}", bank.display()))?;
     let parsed = rbr_formats::fmod::parse(bytes.clone(), &guids).map_err(|e| e.to_string())?;
     parsed.playable()?;
-    let (dir, name) = (cars.join("AudioFMOD"), format!("{PREFIX}{folder}"));
-    fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let write = |end: &str, data: &[u8]| fs::write(dir.join(format!("{name}{end}")), data).map_err(|e| e.to_string());
+    let name = format!("{PREFIX}{folder}");
+    fs::create_dir_all(audio).map_err(|e| format!("{}: {e}", audio.display()))?;
+    let write = |end: &str, data: &[u8]| fs::write(audio.join(format!("{name}{end}")), data).map_err(|e| e.to_string());
     write(".strings.bank", &guids)?;
     write(".bank", &bytes)?;
     Ok(name)
 }
 
-/// The added car's section: `template`'s under `pack`, with its own name, id and model, and `bank` (its own sound) in
-/// place of the template's.
-fn section(template: &Section, pack: &str, id: u32, model: &str, bank: Option<&str>) -> String {
-    let mut own = vec!["name", "id", "model", "model_name", "standin"];
-    own.extend(bank.map(|_| "bank"));
-    let kept = template.entries.iter().filter(|(key, _)| !own.contains(&key.as_str()));
-    let rows = [("name", pack.to_owned()), ("id", id.to_string())]
-        .into_iter()
-        .chain(kept.map(|(key, value)| (key.as_str(), value.clone())))
-        .chain(bank.map(|b| ("bank", b.to_owned())))
-        .chain([("model", model.to_owned()), ("model_name", pack.to_owned())]);
-    rows.fold(format!("[{pack}]\n"), |text, (key, value)| text + &format!("{key} = {value}\n"))
+/// The template car's bank (`bank` in its `cars.ini` section, resolved under `cars` as the launcher resolves an
+/// added car's bank: `AudioFMOD/<bank>.bank`), copied into `audio` with its `.strings.bank` when it has one, under
+/// its own file name. Its file name, or why not.
+fn copy_template_bank(source: &Section, cars: &Path, audio: &Path) -> Result<String, String> {
+    let bank = source.get("bank").filter(|b| !b.trim().is_empty()).ok_or("the template has no bank")?;
+    let file = rbr_formats::cars::resolve(cars, &format!("AudioFMOD\\{bank}.bank"))
+        .ok_or_else(|| format!("the template's bank {bank} is not installed"))?;
+    fs::create_dir_all(audio).map_err(|e| format!("{}: {e}", audio.display()))?;
+    let strings = rbr_formats::cars::resolve(cars, &format!("AudioFMOD\\{bank}.strings.bank"));
+    for path in std::iter::once(&file).chain(&strings) {
+        let name = path.file_name().ok_or_else(|| format!("{}: no file name", path.display()))?;
+        fs::copy(path, audio.join(name)).map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    Ok(file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
 }
 
 fn remove(path: &Path) -> Result<(), String> {
@@ -159,10 +189,17 @@ fn remove(path: &Path) -> Result<(), String> {
     }
 }
 
-/// Adds the AC car in `car_dir` to the added cars in `cars`; the NGP packs under `corpus_dirs` are the population of
-/// the physics. `skin` is a folder under the car's `skins/` (the first by name without it).
-pub fn add(car_dir: &Path, cars: &Path, corpus_dirs: &[PathBuf], skin: Option<&str>) -> Result<Added, String> {
-    add_stoppable(car_dir, cars, corpus_dirs, skin, None)
+/// Adds the AC car in `car_dir` as a spec car in `vehicles`: its template and the added cars are read from
+/// `cars`, the NGP packs under `corpus_dirs` are the population of the physics. `skin` is a folder under the
+/// car's `skins/` (the first by name without it).
+pub fn add(
+    car_dir: &Path,
+    cars: &Path,
+    vehicles: &Path,
+    corpus_dirs: &[PathBuf],
+    skin: Option<&str>,
+) -> Result<Added, String> {
+    add_stoppable(car_dir, cars, vehicles, corpus_dirs, skin, None)
 }
 
 /// [`add`] that stops, writing nothing, with the error `cancelled` once `cancel` is set (checked between the steps and
@@ -170,6 +207,7 @@ pub fn add(car_dir: &Path, cars: &Path, corpus_dirs: &[PathBuf], skin: Option<&s
 pub fn add_stoppable(
     car_dir: &Path,
     cars: &Path,
+    vehicles: &Path,
     corpus_dirs: &[PathBuf],
     skin: Option<&str>,
     cancel: Option<Arc<AtomicBool>>,
@@ -180,7 +218,7 @@ pub fn add_stoppable(
         .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
         .ok_or("the car folder has no name")?;
     let car = AcCar::read(&folder, &CarData::open(car_dir, Prefer::Archive)?)?;
-    let pack = format!("{}{SUFFIX}", display_name(car_dir));
+    let id = vehicle_id(&folder);
     let model_name = format!("{PREFIX}{folder}");
 
     let (mut peers, _) = rbr_ngp_car::fill::load_peers(corpus_dirs);
@@ -190,19 +228,25 @@ pub fn add_stoppable(
     let sections = ini::parse(&list).map_err(|e| format!("{}: line {}: {}", list_path.display(), e.line, e.message))?;
     let (source, template) = pick_template(&sections, cars, car.drive, car.wheelbase)?;
 
-    // The physics first, into a staging folder: it refuses a car without peers before anything else is touched.
-    let packs = cars.join("rsfdata").join("cars");
-    let (physics, staged) = (packs.join(&pack), packs.join(format!(".{pack}.new")));
+    // The physics first, into the staging folder: it refuses a car without peers before anything else is touched.
+    let target = vehicles.join(&id);
+    let staged = vehicles.join(format!(".{id}.new"));
     remove(&staged)?;
-    let made = crate::spec::from_car_dir(car_dir, Prefer::Archive).inspect_err(|_| drop(remove(&staged)))?;
+    fs::create_dir_all(&staged).map_err(|e| format!("{}: {e}", staged.display()))?;
+    let fail = |e: String| {
+        drop(remove(&staged));
+        e
+    };
+    let made = crate::spec::from_car_dir(car_dir, Prefer::Archive).map_err(fail)?;
     let mut core = made.car;
-    let report = rbr_ngp_car::fill::fill_ngp(&mut core, &peers).inspect_err(|_| drop(remove(&staged)))?;
-    let files = rbr_ngp_car::export(&core).inspect_err(|_| drop(remove(&staged)))?;
-    rbr_ngp_car::write_dir(&files, &staged).inspect_err(|_| drop(remove(&staged)))?;
+    core.name = display_name(car_dir);
+    core.group = source.get("group").filter(|g| !g.trim().is_empty()).map(str::to_owned);
+    core.year = source.get("year").and_then(|y| y.trim().parse().ok());
+    let report = rbr_ngp_car::fill::fill_ngp(&mut core, &peers).map_err(fail)?;
+    core.write(&staged.join("car.json")).map_err(fail)?;
     let mut notes = made.notes;
     notes.extend(report.notes);
 
-    let ours = cars.join("Cars").join(&model_name);
     let options = model::Options {
         car: car_dir.to_owned(),
         template,
@@ -210,46 +254,28 @@ pub fn add_stoppable(
         name: Some(model_name.clone()),
         cancel: cancel.clone(),
     };
-    if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
-        remove(&staged)?;
-        return Err("cancelled".into());
+    if cancel.as_ref().is_some_and(|c| c.load(Ordering::Relaxed)) {
+        return Err(fail("cancelled".into()));
     }
-    remove(&ours)?;
-    match model::convert(&car, &options, cars) {
+    // The converter writes `<out>/Cars/<name>/`: the staging folder is the out, as the added cars folder was.
+    match model::convert(&car, &options, &staged) {
         Ok(r) => notes.extend(r.notes),
-        Err(e) => {
-            remove(&staged)?;
-            remove(&ours)?;
-            return Err(e);
-        }
+        Err(e) => return Err(fail(e)),
     }
-    let bank = match add_bank(car_dir, &folder, cars) {
-        Ok(name) => {
-            notes.push(format!("sound: the car's own, AudioFMOD/{name}.bank"));
-            Some(name)
-        }
-        Err(e) => {
-            notes.push(format!("sound: the template's ({e})"));
-            None
-        }
-    };
-    remove(&physics)?;
-    fs::rename(&staged, &physics).map_err(|e| format!("{}: {e}", physics.display()))?;
-
-    let id = match sections.iter().find(|s| s.name == pack) {
-        Some(known) => id_of(known),
-        None => sections.iter().map(id_of).max().unwrap_or(0) + 1,
-    };
-    let text = ini::replace_section(
-        &list,
-        &pack,
-        &section(source, &pack, id, &format!("{model_name}/{model_name}"), bank.as_deref()),
-    );
-    let temp = cars.join(".cars.ini.new");
-    fs::write(&temp, text)
-        .and_then(|()| fs::rename(&temp, &list_path))
-        .map_err(|e| format!("{}: {e}", list_path.display()))?;
-    Ok(Added { name: pack, template: source.name.clone(), notes })
+    let audio = staged.join("AudioFMOD");
+    match add_bank(car_dir, &folder, &audio) {
+        Ok(name) => notes.push(format!("sound: the car's own, AudioFMOD/{name}.bank")),
+        Err(e) => match copy_template_bank(source, cars, &audio) {
+            Ok(name) => notes.push(format!("sound: the template's ({e}): AudioFMOD/{name}")),
+            Err(why) => notes.push(format!("sound: none ({e}; {why})")),
+        },
+    }
+    if cancel.as_ref().is_some_and(|c| c.load(Ordering::Relaxed)) {
+        return Err(fail("cancelled".into()));
+    }
+    remove(&target)?;
+    fs::rename(&staged, &target).map_err(|e| format!("{}: {e}", target.display()))?;
+    Ok(Added { name: core.name, id, template: source.name.clone(), notes })
 }
 
 #[cfg(test)]
@@ -257,13 +283,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_section_is_the_templates_with_its_own_name_id_and_model() {
-        let list = "[Fiesta R2]\nname = Fiesta R2\nid = 7\ngroup = Group R2\ndrive = FWD\nbank = R2\nmodel = R2/R2\nmodel_name = Fiesta R2\n";
-        let source = &ini::parse(list).unwrap()[0];
-        assert_eq!(
-            section(source, "R2 (Assetto Corsa)", 9, "AC_r2/AC_r2", None),
-            "[R2 (Assetto Corsa)]\nname = R2 (Assetto Corsa)\nid = 9\ngroup = Group R2\ndrive = FWD\nbank = R2\n\
-             model = AC_r2/AC_r2\nmodel_name = R2 (Assetto Corsa)\n"
-        );
+    fn the_id_is_the_folder_lowercased_under_ac() {
+        assert_eq!(vehicle_id("R2_ford_fiesta_2020"), "ac-r2_ford_fiesta_2020");
+        assert_eq!(vehicle_id("My Car: X"), "ac-my car  x");
+        assert!(is_vehicle_id("ac-r2_ford_fiesta_2020"));
+        assert!(!is_vehicle_id("delta"));
     }
 }

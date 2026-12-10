@@ -1,9 +1,11 @@
 //! Assetto Corsa cars: each car folder of a dropped folder or archive (a `.kn5` model and its data, `data.acd` or
 //! `data/car.ini`, and no `data/surfaces.ini`, which makes it a track: `kind::ac`) is unpacked, only what the conversion
-//! reads, into a hidden folder in the player's `cars/` and added by `rbr_ac_cars::add` (`notes/ac-cars.md`): its own
-//! physics from its data, its model and first skin on an added car as the template, its sound bank. A car appears whole
-//! or not at all, and a cancel leaves nothing behind. One that cannot be taken says why and writes nothing. A car
-//! already added is refused, as a track is.
+//! reads, into a hidden folder in the player's `cars/` and added by `rbr_ac_cars::add` (`notes/ac-cars.md`) as a spec
+//! car in `vehicles/<id>/` (`catalog::VEHICLES`): its filled `car.json` physics, its model and first skin on an added
+//! car as the template, its sound bank (or the template's). A car appears whole or not at all, and a cancel leaves
+//! nothing behind. One that cannot be taken says why and writes nothing. Adding again replaces its spec folder; an
+//! old pack-format import of the same car (`<name> (Assetto Corsa)` in `cars.ini`) is removed once the new one is in,
+//! so it is not listed twice (old imports otherwise stay, listed and removable as pack cars).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -21,8 +23,9 @@ use crate::job::{Counter, Temp};
 
 const KIND: &str = "Assetto Corsa car";
 
-/// The suffix of an added AC car's pack folder (`rbr_ac_cars::add`).
-pub const SUFFIX: &str = " (Assetto Corsa)";
+/// The suffix of an old added AC car's pack folder (`rbr_ac_cars::add`): the pack format's imports, removed when
+/// the same car is added again as a spec car ([`remove_old_import`]).
+pub const SUFFIX: &str = rbr_ac_cars::add::SUFFIX;
 
 pub struct AcCar;
 
@@ -102,17 +105,20 @@ fn needed(entries: &[Entry], dir: &[String]) -> Vec<(Vec<String>, Vec<String>)> 
     wanted
 }
 
-/// Adds the car in `unpacked` (its folder name is its key to `data.acd`) to `cars`, stopping when `cancel` is set: the
-/// conversion runs on a thread of its own while this one watches the flag.
+/// Adds the car in `unpacked` (its folder name is its key to `data.acd`) to `cars`' templates' cars as a spec car
+/// in `vehicles`, stopping when `cancel` is set: the conversion runs on a thread of its own while this one watches
+/// the flag.
 fn convert(
     unpacked: &Path,
     cars: &Path,
+    vehicles: &Path,
     packs: &[PathBuf],
     cancel: &AtomicBool,
 ) -> Result<rbr_ac_cars::add::Added, String> {
     let stop = Arc::new(AtomicBool::new(false));
     std::thread::scope(|scope| {
-        let work = scope.spawn(|| rbr_ac_cars::add::add_stoppable(unpacked, cars, packs, None, Some(stop.clone())));
+        let work =
+            scope.spawn(|| rbr_ac_cars::add::add_stoppable(unpacked, cars, vehicles, packs, None, Some(stop.clone())));
         while !work.is_finished() {
             if cancel.load(Ordering::Relaxed) {
                 stop.store(true, Ordering::Relaxed);
@@ -133,6 +139,7 @@ impl Kind for AcCar {
 
     fn add(&self, item: &Item, ctx: &Ctx) -> Vec<Outcome> {
         let cars = ctx.home.join(car_packs::DIR);
+        let vehicles = ctx.home.join(crate::catalog::VEHICLES);
         let mut packs: Vec<PathBuf> = ctx.known.packs.clone();
         packs.push(cars.join("rsfdata").join("cars"));
         item.found
@@ -140,19 +147,21 @@ impl Kind for AcCar {
             .iter()
             .map(|dir| {
                 let car = dir.last().cloned().unwrap_or_else(|| stem(&item.src.name()).to_owned());
-                add_car(item.src, dir, &car, &cars, &packs, ctx).unwrap_or_else(|e| Outcome::failed(&car, KIND, e))
+                add_car(item.src, dir, &car, &cars, &vehicles, &packs, ctx)
+                    .unwrap_or_else(|e| Outcome::failed(&car, KIND, e))
             })
             .map(|outcome| outcome.refreshing(Refresh::Cars))
             .collect()
     }
 }
 
-/// Unpacks the car folder `dir` of `src` and adds it to `cars`.
+/// Unpacks the car folder `dir` of `src` and adds it to `cars`' templates' cars as a spec car in `vehicles`.
 fn add_car(
     src: &dyn Source,
     dir: &[String],
     car: &str,
     cars: &Path,
+    vehicles: &Path,
     packs: &[PathBuf],
     ctx: &Ctx,
 ) -> Result<Outcome, String> {
@@ -168,20 +177,39 @@ fn add_car(
     src.extract(&wanted, &unpacked, &mut |n| count.add(n))?;
     fs::create_dir_all(&unpacked).map_err(|e| format!("{}: {e}", unpacked.display()))?;
     let shown = rbr_ac_cars::add::display_name(&unpacked);
-    if cars.join("rsfdata").join("cars").join(format!("{shown}{SUFFIX}")).exists() {
-        return Err("already added".into());
-    }
     ctx.step("Converting Assetto Corsa car");
-    match convert(&unpacked, cars, packs, ctx.cancel) {
-        Ok(_) => Ok(Outcome::added(&shown, KIND, &shown, "it's in Cars", Goto::Cars)),
+    match convert(&unpacked, cars, vehicles, packs, ctx.cancel) {
+        Ok(added) => {
+            // Only now, with the spec car in place, does its old pack-format import go (nothing on a cancel or a
+            // failure above): the pack, its `cars.ini` section, its model and its bank, through the pack removal.
+            remove_old_import(cars, &shown)
+                .map_err(|e| format!("added as {} but its old import could not be removed: {e}", added.id))?;
+            let detail = format!("it's in Cars, as vehicles/{}", added.id);
+            Ok(Outcome::added(&shown, KIND, &shown, &detail, Goto::Cars))
+        }
         Err(e) if e.ends_with("cancelled") => Err("cancelled".into()),
         Err(e) => Err(format!("can't be converted: {e}")),
     }
 }
 
-/// Whether the added car's pack folder is an Assetto Corsa import.
+/// Removes the old pack-format import of the car named `shown` (`<shown> (Assetto Corsa)` in `cars.ini`, its pack
+/// folder, model and bank) from the added cars in `cars`, through [`car_packs::remove`]; nothing when it has none.
+fn remove_old_import(cars: &Path, shown: &str) -> Result<(), String> {
+    let pack = format!("{shown}{SUFFIX}");
+    if car_packs::list(cars).iter().any(|c| c.pack == pack) {
+        car_packs::remove(cars, &pack)?;
+    }
+    Ok(())
+}
+
+/// Whether the added car's pack folder is an old pack-format Assetto Corsa import.
 pub fn is_import(pack_folder: &str) -> bool {
     pack_folder.ends_with(SUFFIX)
+}
+
+/// Whether the spec car's folder in `vehicles/` is an Assetto Corsa import (`rbr_ac_cars::add::vehicle_id`).
+pub fn is_spec_import(folder: &str) -> bool {
+    rbr_ac_cars::add::is_vehicle_id(folder)
 }
 
 #[cfg(test)]
@@ -304,10 +332,54 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// An old pack-format import of the same car goes when it is added again as a spec car, through the pack
+    /// removal (its section, pack folder, model and bank); another added car stays, and a second call does nothing.
+    #[test]
+    fn an_old_import_is_removed_for_the_same_car() {
+        let dir = crate::test_dir("content-ac-car-old");
+        let cars = dir.join("cars");
+        let stored = |id, pack: &str, folder: &str, audio: Option<&str>| crate::car_packs::StoredCar {
+            id,
+            name: pack.into(),
+            pack: pack.into(),
+            group: None,
+            drive_train: None,
+            year: None,
+            revision: String::new(),
+            audio: audio.map(str::to_owned),
+            model: crate::car_packs::StoredModel::Files {
+                folder: folder.into(),
+                file: folder.into(),
+                name: pack.into(),
+            },
+        };
+        let old = format!("R2{SUFFIX}");
+        crate::car_packs::write_cars(&cars, &[stored(1, &old, "AC_r2", Some("AC_r2")), stored(2, "Other", "m", None)])
+            .unwrap();
+        let pack_dir = cars.join("rsfdata/cars").join(&old);
+        fs::create_dir_all(&pack_dir).unwrap();
+        fs::write(pack_dir.join("common.lsp"), "x").unwrap();
+        let model_dir = cars.join("Cars/AC_r2");
+        fs::create_dir_all(&model_dir).unwrap();
+        fs::write(model_dir.join("AC_r2.sgc"), b"sgc").unwrap();
+        fs::create_dir_all(cars.join("AudioFMOD")).unwrap();
+        fs::write(cars.join("AudioFMOD/AC_r2.bank"), b"bank").unwrap();
+        fs::write(cars.join("AudioFMOD/AC_r2.strings.bank"), b"strings").unwrap();
+
+        remove_old_import(&cars, "R2").unwrap();
+        assert_eq!(car_packs::list(&cars).iter().map(|c| c.pack.as_str()).collect::<Vec<_>>(), ["Other"]);
+        assert!(!pack_dir.exists() && !model_dir.exists());
+        assert!(!cars.join("AudioFMOD/AC_r2.bank").exists());
+        // Nothing to remove any more: still all right.
+        remove_old_import(&cars, "R2").unwrap();
+        assert_eq!(car_packs::list(&cars).len(), 1);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
     /// With `AC_ROOT` (an Assetto Corsa install), `RBR_RSF` (the NGP packs it learns from) and added cars in the
     /// player's folder to use as the template: the R2 is zipped into a temp folder and added into a temp home (the
-    /// player's list and models linked in, never written); it lists, a second add is refused, and a cancel mid-way leaves
-    /// nothing behind.
+    /// player's list and models linked in, never written); it lists as a spec car with its model and bank, a second
+    /// add replaces it, and a cancel mid-way leaves nothing behind.
     #[test]
     fn a_real_car_adds_and_lists() {
         let (Some(root), Some(rsf)) = (std::env::var_os("AC_ROOT"), std::env::var_os("RBR_RSF")) else {
@@ -323,6 +395,8 @@ mod tests {
         let dir = crate::test_dir("content-ac-car-real");
         let home = dir.join("home");
         let cars = home.join("cars");
+        let vehicles = home.join(crate::catalog::VEHICLES);
+        let vehicle = vehicles.join("ac-r2_ford_fiesta_2020");
         fs::create_dir_all(cars.join("Cars")).unwrap();
         fs::copy(player.join("cars.ini"), cars.join("cars.ini")).unwrap();
         for e in fs::read_dir(player.join("Cars")).unwrap().flatten() {
@@ -349,6 +423,7 @@ mod tests {
         let stopped = crate::content::run(&home, &known, &[dir.join("r2.zip")], &report, &flag);
         eprintln!("{:?}", lines(&stopped));
         assert_eq!(fs::read_to_string(cars.join("cars.ini")).unwrap(), before);
+        assert!(!vehicle.exists(), "a cancelled add writes no spec car");
         assert!(!cars.join("Cars/AC_R2_ford_fiesta_2020").exists());
         assert!(
             !cars.join("rsfdata").exists() || fs::read_dir(cars.join("rsfdata/cars")).map_or(true, |r| r.count() == 0)
@@ -357,14 +432,37 @@ mod tests {
         done.iter().for_each(|o| eprintln!("Last import: {}", o.line()));
         assert!(done.iter().all(Outcome::ok), "{done:?}");
         assert_eq!(done[0].goto, Some(Goto::Cars));
-        let listed = car_packs::list(&cars);
-        assert!(listed.iter().any(|c| is_import(&c.pack)), "{listed:?}");
+        // No pack, section, model or bank in the added cars: the cars.ini is untouched.
+        assert_eq!(fs::read_to_string(cars.join("cars.ini")).unwrap(), before);
+        assert!(!car_packs::list(&cars).iter().any(|c| c.pack == format!("R2 Ford Fiesta '20{SUFFIX}")));
+        assert!(!cars.join("Cars/AC_R2_ford_fiesta_2020").exists());
+        // It lists through the catalog as an available spec car, with its model and its own bank (which came
+        // through the unpack: the car plays its own sound).
+        let install = dir.join("empty-install");
+        fs::create_dir_all(&install).unwrap();
+        let mut catalog = crate::catalog::Catalog::default();
+        catalog.add_vehicles(&vehicles, &install);
+        assert_eq!(catalog.all_cars.len(), 1, "{:?}", catalog.all_cars);
+        let listed = &catalog.all_cars[0];
+        assert_eq!(listed.unavailable(), None, "{:?}", listed.model);
+        assert_eq!(listed.spec(), Some(vehicle.join("car.json").as_path()));
+        assert_eq!(listed.model_path, Some(vehicle.join("Cars/AC_R2_ford_fiesta_2020/AC_R2_ford_fiesta_2020.sgc")));
+        assert_eq!(listed.bank, Some(vehicle.join("AudioFMOD/AC_R2_ford_fiesta_2020.bank")));
+        assert!(vehicle.join("AudioFMOD/AC_R2_ford_fiesta_2020.strings.bank").is_file());
+        assert!(is_spec_import("ac-r2_ford_fiesta_2020"));
+        // Adding again replaces the spec folder: still one car, in the same folder.
         let again = run(false);
-        // The bank and its names came through the unpack: the added car plays its own sound.
-        assert!(cars.join("AudioFMOD/AC_R2_ford_fiesta_2020.bank").is_file());
-        assert!(cars.join("AudioFMOD/AC_R2_ford_fiesta_2020.strings.bank").is_file());
-        assert_eq!(again[0].result, Err("already added".into()), "{again:?}");
+        assert!(again.iter().all(Outcome::ok), "{again:?}");
+        catalog.add_vehicles(&vehicles, &install);
+        assert_eq!(catalog.all_cars.len(), 1);
+        assert_eq!(fs::read_dir(&vehicles).unwrap().count(), 1);
         let hidden: Vec<_> = fs::read_dir(&cars)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with('.'))
+            .collect();
+        assert!(hidden.is_empty(), "{hidden:?}");
+        let hidden: Vec<_> = fs::read_dir(&vehicles)
             .unwrap()
             .flatten()
             .filter(|e| e.file_name().to_string_lossy().starts_with('.'))
@@ -377,5 +475,7 @@ mod tests {
     fn the_added_cars_are_told_by_their_folder() {
         assert!(is_import("Ford Fiesta R2 (Assetto Corsa)"));
         assert!(!is_import("Ford Fiesta R2"));
+        assert!(is_spec_import("ac-r2_ford_fiesta_2020"));
+        assert!(!is_spec_import("delta"));
     }
 }

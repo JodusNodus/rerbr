@@ -591,44 +591,51 @@ hulls, helpers, cameras, crew and settings. Not done: lamps lit, damage, needles
   decals right way round, glass, wheels in the arches, no inside-out faces, 0 missing textures and 0 bad triangles. Seen: the
   the Yaris's wheels carry 25000 triangles each (written three times, one per class). Then with the cockpit: front, rear, low, side and cockpit shots of both cars (R2, Yaris at Wythop, autopilot to frame 3500, `--view cockpit`).
 
-## Adding to the launcher (`add.rs`, `rbr-ac-cars add CAR [--skin NAME] [--cars DIR]`, `list-addable [AC_ROOT]`)
+## Adding to the launcher (`add.rs`, `rbr-ac-cars add CAR [--skin NAME] [--cars DIR] [--vehicles DIR]`, `list-addable [AC_ROOT]`)
 
-One command makes an AC car a car of its own in the launcher's added cars (`<player folder>/cars`, as DiRT's `add-car`;
-`--cars` picks another folder, `CAR` is a folder or a name under `$AC_ROOT/content/cars`). Written there:
-- `rsfdata/cars/<ui name> (Assetto Corsa)/`: the donor-free pack (the core filled from the single nearest peer,
-  peers = RSF's packs and the added cars' own, those of ours left out; 2026-12-10, replacing the median-of-seven
-  `convert_synth`). Name: `ui/ui_car.json`'s `name`, else the folder's. A car without peers for its
-  drive layout fails before anything is written.
-- `Cars/AC_<folder>/`: `model::convert` on the template. Template rule: of the added cars (`cars.ini`, ours `AC_*` and
-  `DiRT_*` excluded) whose model has `<name>.sgc`, `.ini` and `_settings.ini` (exact case: a download with `5GTT_settings.ini`
-  beside `5gtt.sgc` fails the writer on a case-sensitive file system), the one with the AC car's drive layout (`FWD`,
-  `RWD`, `4WD`/`AWD`) and the nearest wheelbase (left and rear left wheel centres of the `.sgc`), then the first by name;
-  any layout if none has it. The template supplies hulls, cameras, crew and the bank.
-- the section `[<pack>]`: the template's (group, drive, year, revision, bank) with `name`, a new `id` (highest + 1; the
-  same on a re-add), `model = AC_<folder>/AC_<folder>`, `model_name`. Group and revision are the template's, not the AC car's.
-- Adding again replaces the pack, model folder and section (physics staged in `rsfdata/cars/.<pack>.new`, renamed in
-  when the model succeeded). The launcher's removal drops the section and the pack folder; `Cars/AC_<folder>/` stays, as
-  DiRT's `Cars/DiRT_<car>/` does (the launcher prunes models only when it adds a download).
-- Launcher Import (`crates/rbr-launcher/src/content/kind/ac_car.rs`, one row in `KINDS` after the track kind): a folder or
-  archive (zip, 7z, rar) holding a folder with a `.kn5` and `data.acd` or `data/car.ini` and not a track's
-  `data/surfaces.ini` (`car_dirs`; each car of a pack is offered, the outermost folder wins). Unpacked into a hidden folder in
-  `cars/`: only `data.acd`, `data/`, the model `kn5_path` picks, the first skin, `ui/ui_car.json`, `sfx/*.bank`; the folders
-  are lower-cased as the converter reads them. Then `add::add_stoppable` on a thread with Cancel (checked between steps and
-  textures: the staged pack and the model folder are removed). The peers are the listed packs' folders (`Known::packs`)
-  and the added cars'. A car whose pack exists is refused as "already added" (the track rule; `add` itself replaces).
-  Failures show in Last import as "can't be converted: <why>". Cars lists it as "Added by you · Assetto Corsa import"
-  (pack folder suffix ` (Assetto Corsa)`); Get more cars links AC Rally Central's cars page (a link, no download). Removal
-  drops the pack and the section; `Cars/AC_<folder>/` stays. To switch Import to spec cars (self-contained
-  `vehicles/<id>/` folders: `car.json` + model + bank, no `cars.ini` section) it needs: `spec::car_from_spec` in place of
-  `convert::convert_synth` (the peers still pick the reference pack; the refusal message is the same `nearest` one), the
-  spec written as `car.json` beside the model and bank `add` already makes, and the pack folder + section + suffix naming
-  dropped. Group/year stay empty (undecided). Checked with `AC_ROOT=… RBR_RSF=… cargo test -p rbr-launcher
-  a_real_car -- --nocapture` (R2 zipped, added in about 60 s, cancel clean, re-add refused).
-- Sound: the car's `sfx/<folder>.bank` (any case) is copied to `AudioFMOD/AC_<folder>.bank` with its `GUIDs.txt` as
-  `AC_<folder>.strings.bank` beside it, and the section's `bank = AC_<folder>` replaces the template's. Only when
-  `Bank::playable` (an engine event with recordings, every recording in PCM or a Vorbis setup the player has); else the
-  template's bank stays and a note says why. The launcher's removal drops both files with the section. How the player
+`add` makes an AC car a spec car of its own in the player's spec cars folder (`<player folder>/vehicles/<id>/`,
+`rbr_btb::player::VEHICLES`; `--vehicles` picks another, `--cars` the added cars folder the template is read from,
+`CAR` a folder or a name under `$AC_ROOT/content/cars`). The id is `ac-` and the AC folder's name lowercased (refused
+characters as spaces, as the display name). Staged in the hidden sibling `.<id>.new`, renamed into place only when
+every step succeeded; nothing is written on an error or a cancel. Written there:
+- `car.json`: the v2 core filled from the single nearest peer (`rbr_ngp_car::fill_ngp`; peers = RSF's packs and the
+  added cars' own, old AC and DiRT imports left out), its `ngp` namespace included. `name` is the display name
+  (`ui/ui_car.json`'s, else the folder's), `group`/`year` the template car's. A car without peers fails before
+  anything is written.
+- `Cars/AC_<folder>/`: `model::convert` on the template, written under the staging folder (`<out>/Cars/<name>/`).
+  Template rule: of the added cars (`cars.ini`, ours `AC_*` and `DiRT_*` excluded) whose model has `<name>.sgc`,
+  `.ini` and `_settings.ini` (exact case: a download with `5GTT_settings.ini` beside `5gtt.sgc` fails the writer on a
+  case-sensitive file system), the one with the AC car's drive layout (`FWD`, `RWD`, `4WD`/`AWD`) and the nearest
+  wheelbase (left and rear left wheel centres of the `.sgc`), then the first by name; any layout if none has it. The
+  template supplies hulls, cameras, crew and, when the car has no playable bank of its own, its bank (below).
+- `AudioFMOD/<bank>.bank` with its `.strings.bank`: the car's own (below), else the template's bank copied in.
+
+Adding again replaces the folder. The launcher lists the folder as a spec car (`catalog::spec_car`: its `car.json`,
+one model, one bank) and its removal (`catalog::remove_spec`) drops the folder. No pack, `cars.ini` section or
+model is written in the added cars any more; the template is only read there.
+
+Old pack-format imports (`rsfdata/cars/<name> (Assetto Corsa)/` and their section) are left alone: the launcher
+still lists and removes them as pack cars, and the suffix still tells them as AC imports. When the same AC car is
+added again as a spec car, the launcher caller removes the old entry after the new folder is in, through
+`car_packs::remove` (section, pack folder, model and bank), so it is not listed twice; a cancel or failure removes
+nothing. New spec imports are told as AC imports by their `ac-` folder (`car_browser::is_ac_import`), in the Cars
+page source line alongside their spec folder.
+
+- Launcher Import (`crates/rbr-launcher/src/content/kind/ac_car.rs`, one row in `KINDS` after the track kind): a folder
+  or archive (zip, 7z, rar) holding a folder with a `.kn5` and `data.acd` or `data/car.ini` and not a track's
+  `data/surfaces.ini` (`car_dirs`; each car of a pack is offered, the outermost folder wins). Unpacked into a hidden
+  folder in `cars/`: only `data.acd`, `data/`, the model `kn5_path` picks, the first skin, `ui/ui_car.json`,
+  `sfx/*.bank`; the folders are lower-cased as the converter reads them. Then `add::add_stoppable` on a thread with
+  Cancel (checked between steps and textures: the staged folder is removed). The peers are the listed packs' folders
+  (`Known::packs`) and the added cars'. Adding again replaces the spec folder (no "already added" refusal). Failures
+  show in Last import as "can't be converted: <why>". Get more cars links AC Rally Central's cars page (a link, no
+  download). Checked with `AC_ROOT=… RBR_RSF=… cargo test -p rbr-launcher a_real_car -- --nocapture` (R2 zipped,
+  added as `vehicles/ac-r2_ford_fiesta_2020/`, cancel clean, re-add replaces, listed through `spec_car`).
+- Sound: the car's `sfx/<folder>.bank` (any case) is copied to the folder's `AudioFMOD/AC_<folder>.bank` with its
+  `GUIDs.txt` as `AC_<folder>.strings.bank` beside it. Only when `Bank::playable` (an engine event with recordings,
+  every recording in PCM or a Vorbis setup the player has); else the template's bank (its `bank` in `cars.ini`,
+  resolved as the launcher resolves it) is copied in with its `.strings.bank`, and a note says why. How the player
   reads AC banks: `notes/sound.md` "Assetto Corsa banks". The R2 and the Yaris WRC play; 206 of the 252 AC cars with
   a bank do (`rbr-formats` test `every_ac_bank_reads`).
-- Skins: the first (or `--skin`) only; the launcher's Skin box lists the model's own `skins/`, which `model::convert` does not write.
-
+- Skins: the first (or `--skin`) only; the launcher's Skin box lists the model's own `skins/`, which `model::convert`
+  does not write.
