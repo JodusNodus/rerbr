@@ -80,6 +80,8 @@ pub enum Conv {
     Efficiency,
     /// A percentage to a fraction: `x / 100`.
     Percent,
+    /// A quarter of the value (one cylinder's volume of the whole): forward `x4`, back `/4` (exact in binary).
+    Quarter,
 }
 
 impl Conv {
@@ -91,6 +93,7 @@ impl Conv {
             Conv::Position => vec![-v[1], v[0], v[2]],
             Conv::Efficiency => vec![1.0 - v[0] / 100.0],
             Conv::Percent => vec![v[0] / 100.0],
+            Conv::Quarter => vec![v[0] * 4.0],
         }
     }
 
@@ -102,6 +105,7 @@ impl Conv {
             Conv::Position => vec![v[1], -v[0], v[2]],
             Conv::Efficiency => vec![(1.0 - v[0]) * 100.0],
             Conv::Percent => vec![v[0] * 100.0],
+            Conv::Quarter => vec![v[0] / 4.0],
         }
     }
 }
@@ -121,6 +125,7 @@ pub enum Bind {
     RackTravel,
     IdleRpm,
     RevLimit,
+    EngineDisplacement,
     EngineInertia,
     GearboxIn,
     GearboxOut,
@@ -214,6 +219,7 @@ impl Bind {
             RackTravel => car.steering.rack_travel_per_turn.map(Val::N),
             IdleRpm => car.engine.idle_rpm.map(Val::N),
             RevLimit => car.engine.rev_limit_rpm.map(Val::N),
+            EngineDisplacement => car.engine.displacement.map(Val::N),
             EngineInertia => car.engine.inertia.map(Val::N),
             GearboxIn => car.driveline.gearbox_inertia.map(|g| Val::N(g[0])),
             GearboxOut => car.driveline.gearbox_inertia.map(|g| Val::N(g[1])),
@@ -282,6 +288,7 @@ impl Bind {
             RackTravel => car.steering.rack_travel_per_turn = Some(n(&v)),
             IdleRpm => car.engine.idle_rpm = Some(n(&v)),
             RevLimit => car.engine.rev_limit_rpm = Some(n(&v)),
+            EngineDisplacement => car.engine.displacement = Some(n(&v)),
             EngineInertia => car.engine.inertia = Some(n(&v)),
             GearboxIn => car.driveline.gearbox_inertia.get_or_insert([0.0; 2])[0] = n(&v),
             GearboxOut => car.driveline.gearbox_inertia.get_or_insert([0.0; 2])[1] = n(&v),
@@ -409,6 +416,12 @@ pub fn slots() -> Vec<Slot> {
         vec![site(Common, BODY, "MaxSteeringLock"), site(Setup, SETUP_CAR, "MaxSteeringLock")],
     );
     add("engine.idle".into(), IdleRpm, Conv::Id, vec![site(Options, &["EngineOptions"], "IdleRPM_NGP")]);
+    add(
+        "engine.displacement".into(),
+        EngineDisplacement,
+        Conv::Quarter,
+        vec![site(Common, &["Engine"], "CylinderVolume_NGP")],
+    );
     add(
         "efficiency".into(),
         Efficiency,

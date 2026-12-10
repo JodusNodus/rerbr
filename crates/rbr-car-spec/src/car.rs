@@ -18,7 +18,7 @@
 //! A **namespace** ([`Namespace`]) holds what a core field cannot: a simulator's own files, verbatim, with a hole
 //! (`{{field}}`) where the core owns a value. Core plus namespace write that simulator's car back exactly; the core alone
 //! is what every other model reads.
-use crate::parts::{Diffs, Reference, SetupParams, Suspension};
+use crate::parts::{AxleGeometry, Diffs, Reference, SetupParams, Suspension};
 use crate::{Downforce, Layout, Point};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -164,6 +164,12 @@ pub struct Engine {
     pub rev_limit_rpm: Option<f64>,
     /// Rotating inertia of the engine, kg m².
     pub inertia: Option<f64>,
+    /// Swept volume of all cylinders, m³.
+    #[serde(default)]
+    pub displacement: Option<f64>,
+    /// Engine mass, kg.
+    #[serde(default)]
+    pub mass: Option<f64>,
 }
 
 /// The gearbox, final drive and what the engine's power loses on the way.
@@ -209,6 +215,21 @@ pub struct Brakes {
     pub wheels: [BrakeWheel; 4],
     /// The line pressure at full pedal, Pa, `[front, rear]`.
     pub max_pressure: [Layered; 2],
+    /// The most brake torque the car can make at the wheels (all four), N·m, as a source states it.
+    #[serde(default)]
+    pub total_torque: Option<f64>,
+    /// The front axle's share of `total_torque`, 0 to 1.
+    #[serde(default)]
+    pub front_share: Option<f64>,
+    /// The handbrake's torque on the rear axle (both wheels), N·m.
+    #[serde(default)]
+    pub handbrake_torque: Option<f64>,
+    /// Outer radius of a brake disc, m, per axle `[front, rear]`.
+    #[serde(default)]
+    pub disc_radius: [Option<f64>; 2],
+    /// Mass of one brake disc, kg, per axle `[front, rear]`.
+    #[serde(default)]
+    pub disc_mass: [Option<f64>; 2],
 }
 
 impl Brakes {
@@ -239,6 +260,21 @@ pub struct Steering {
     pub road_wheel_lock_rad: Option<f64>,
     /// The rack's travel for one turn of the steering wheel, m.
     pub rack_travel_per_turn: Option<f64>,
+    /// Steering wheel angle over road wheel angle (a magnitude), as a source states it.
+    #[serde(default)]
+    pub ratio: Option<f64>,
+}
+
+/// One axle's tyre size (radius included, where a source gives different tyres front and rear).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TyreAxle {
+    /// Section width, m.
+    pub width: Option<f64>,
+    /// Unloaded outer radius, m.
+    pub radius: Option<f64>,
+    /// The rim's radius, m.
+    pub rim_radius: Option<f64>,
 }
 
 /// One wheel's suspension values at its spring and damper, as the car's default setup has them. Rates are at the element
@@ -263,6 +299,9 @@ pub struct AxleSetup {
     pub bump_stop_rate: Layered,
     pub fast_rebound_damping: Layered,
     pub fast_rebound_threshold: Layered,
+    /// Static camber at rest, degrees (negative: the top leans in), as a source states it.
+    #[serde(default)]
+    pub static_camber_deg: Option<f64>,
 }
 
 /// A car, version 2.
@@ -304,6 +343,12 @@ pub struct Car {
     /// The suspension geometry, `[left front, right front, left rear, right rear]`.
     #[serde(default)]
     pub suspension: [Suspension; 4],
+    /// Per-axle tyre sizes, `[front, rear]`.
+    #[serde(default)]
+    pub tyres: [TyreAxle; 2],
+    /// Per-axle suspension as a source describes it, `[front, rear]`.
+    #[serde(default)]
+    pub axle_geometry: [AxleGeometry; 2],
     /// The garage's adjustable values.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub setup: SetupParams,
@@ -374,16 +419,51 @@ impl Car {
                 idle_rpm: Some(v1.engine.idle_rpm),
                 rev_limit_rpm: Some(v1.engine.rev_limit_rpm),
                 inertia: Some(v1.engine.inertia),
+                displacement: v1.engine.displacement,
+                mass: v1.engine.mass,
             },
             driveline: Driveline {
                 layout: Some(v1.driveline.layout),
                 gear_ratios: v1.driveline.gear_ratios.clone(),
                 reverse_ratio: Some(v1.driveline.reverse_ratio),
                 final_drive: Some(v1.driveline.final_drive),
+                rear_torque_split: (v1.driveline.layout == crate::Layout::Awd)
+                    .then_some(v1.driveline.awd_front_share.map(|s| 1.0 - s))
+                    .flatten(),
                 ..Driveline::default()
             },
             ..Car::default()
         };
+        car.brakes.total_torque = Some(v1.brakes.max_torque);
+        car.brakes.front_share = Some(v1.brakes.front_share);
+        car.brakes.handbrake_torque = Some(v1.brakes.handbrake_torque);
+        car.brakes.disc_radius = match v1.brakes.disc_radius {
+            Some([f, r]) => [Some(f), Some(r)],
+            None => [None, None],
+        };
+        car.brakes.disc_mass = match v1.brakes.disc_mass {
+            Some([f, r]) => [Some(f), Some(r)],
+            None => [None, None],
+        };
+        car.steering.ratio = v1.steering.ratio;
+        for (i, axle) in [&v1.front, &v1.rear].into_iter().enumerate() {
+            car.tyres[i] = TyreAxle {
+                width: Some(axle.tyre.width),
+                radius: Some(axle.tyre.radius),
+                rim_radius: Some(axle.tyre.rim_radius),
+            };
+            car.axle_geometry[i] = AxleGeometry {
+                kind: Some(match axle.kind {
+                    crate::SuspensionKind::Strut => crate::parts::SuspensionKind::Strut,
+                    crate::SuspensionKind::DoubleWishbone => crate::parts::SuspensionKind::DoubleWishbone,
+                    crate::SuspensionKind::LiveAxle => crate::parts::SuspensionKind::LiveAxle,
+                    crate::SuspensionKind::Other => crate::parts::SuspensionKind::Other,
+                }),
+                kind_name: Some(axle.kind_name.clone()),
+                track: Some(axle.track),
+                hardpoints: axle.hardpoints.clone(),
+            };
+        }
         let layer = |v: Option<f64>| Layered { base: v, ..Layered::default() };
         for (i, axle) in [&v1.front, &v1.rear].into_iter().enumerate() {
             for corner in &mut car.corners[2 * i..2 * i + 2] {
@@ -399,6 +479,7 @@ impl Car {
                 bump_stop_rate: layer(axle.bump_stop_rate),
                 fast_rebound_damping: layer(axle.fast_rebound.map(|f| f.rate)),
                 fast_rebound_threshold: layer(axle.fast_rebound.map(|f| f.threshold)),
+                static_camber_deg: Some(axle.static_camber_deg),
             };
         }
         car
@@ -488,6 +569,11 @@ mod tests {
         assert_eq!((car.version, car.mass, car.source.clone()), (2, Some(1100.0), Some(Source::Ac)));
         assert_eq!(car.aero.drag_coefficient, Some(0.7 / 2.0));
         assert_eq!(car.axles[0].anti_roll_bar.base, Some(8000.0));
+        assert_eq!(car.tyres[0].width, Some(0.2));
+        assert_eq!(car.engine.displacement, Some(0.002));
+        assert_eq!(car.brakes.total_torque, Some(3000.0));
+        assert_eq!(car.axle_geometry[0].track, Some(1.5));
+        assert_eq!(car.axles[1].static_camber_deg, Some(-2.0));
         assert_eq!(car.engine.torque.unwrap().at(4000.0), 200.0);
         let err = Car::from_json("{\"version\": 3}").unwrap_err();
         assert!(err.contains("version 3"), "{err}");
