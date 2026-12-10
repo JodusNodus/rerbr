@@ -174,17 +174,12 @@ fn copy_template_bank(source: &Section, cars: &Path, audio: &Path) -> Result<Str
     let file = rbr_formats::cars::resolve(cars, &format!("AudioFMOD\\{bank}.bank"))
         .ok_or_else(|| format!("the template's bank {bank} is not installed"))?;
     fs::create_dir_all(audio).map_err(|e| format!("{}: {e}", audio.display()))?;
-    let name = file
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .ok_or_else(|| format!("{}: no file name", file.display()))?;
-    fs::copy(&file, audio.join(&name)).map_err(|e| format!("{}: {e}", file.display()))?;
-    let strings_name = format!("{}.strings.bank", name.strip_suffix(".bank").unwrap_or(&name));
-    if let Some(strings) = rbr_formats::cars::resolve(cars, &format!("AudioFMOD\\{bank}.strings.bank")) {
-        let dest = strings.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(strings_name);
-        fs::copy(&strings, audio.join(dest)).map_err(|e| format!("{}: {e}", strings.display()))?;
+    let strings = rbr_formats::cars::resolve(cars, &format!("AudioFMOD\\{bank}.strings.bank"));
+    for path in std::iter::once(&file).chain(&strings) {
+        let name = path.file_name().ok_or_else(|| format!("{}: no file name", path.display()))?;
+        fs::copy(path, audio.join(name)).map_err(|e| format!("{}: {e}", path.display()))?;
     }
-    Ok(name)
+    Ok(file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
 }
 
 fn remove(path: &Path) -> Result<(), String> {
