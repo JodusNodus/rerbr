@@ -222,9 +222,8 @@ impl Tufts {
         let billboard = pssg
             .find("SHADERINSTANCE")
             .find(|n| n.str("shaderGroup").is_some_and(|g| g.ends_with("ground_cover_foliage_billboard.fx")));
-        let diffuse = billboard.and_then(|n| {
-            n.children().filter(|c| c.str("type") == Some("texture")).find_map(|c| c.str("texture"))
-        });
+        let diffuse = billboard
+            .and_then(|n| n.children().filter(|c| c.str("type") == Some("texture")).find_map(|c| c.str("texture")));
         let textures = texture::read(&pssg);
         let atlas = match diffuse.map(|d| d.trim_start_matches('#')) {
             Some(d) => textures.into_iter().find(|t| t.name.eq_ignore_ascii_case(d)),
