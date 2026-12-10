@@ -205,7 +205,10 @@ impl<S: CoreFields> CoreStore for S {
     }
 
     fn event_solid(&self, event: u32, at: u32) -> u32 {
-        self.u32(event + at)
+        match self.collision() {
+            Some(c) => c.event_solid(self.mem(), self.entity_lists(), event, at),
+            None => self.u32(event + at),
+        }
     }
 
     fn event_penetration(&self, event: u32) -> f32 {

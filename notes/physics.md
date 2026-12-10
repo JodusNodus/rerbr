@@ -642,7 +642,12 @@ Stages, each bit-exact and on the poison build; after the dispatch round (slots 
    (`EntityLinks`: `next`, `prev`, `child_head`, `child_tail`) as `Option<EntityId>`, lowering to addresses only when
    dirty. Done for cell-link items (2026-12-10, `refactor/entity-cell-links`): `CellLinks` holds each listed link's
    body (+12) as an `EntityId` bound from `Entities` at lift (`bind_entities`) and serves `node_owner` through
-   `CellLinks::item`. Remaining: event records.
+   `CellLinks::item`. Done for event records (2026-12-10, `refactor/entity-event-records`): `CarCollision` holds
+   active collision events' `+0xa0` (body) and `+0x98` (partner) as `EventEntities` (`Option<EntityId>`), updated on
+   `init_event`, dropped on `release_event`, lowered on lower, and served to both `CollisionView` (including
+   `refresh_event_materials`) and `CoreView::event_solid`; `step::collision::solver` routes `init_full_at`,
+   `drain_events_at`, `refresh_events_at`, `query_bodies_at`, `apply_impulse_at`, and `relative_velocity_at` through
+   `on_collision`. Stage 3 complete.
 4. Per-entity words typed: flags +0x60, grid +0x64, bounds +0x80; the world entities (ground, wall, dummy, mesh).
 5. Boot builds the world from the game files; the lift from the image goes.
 

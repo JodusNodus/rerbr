@@ -14,11 +14,13 @@
 //! `+0x274`) are the entities' words: held ones through [`CollisionView::with_entities`], else the image.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::ops::Range;
 
 use super::cell_links::CellLinks;
 use super::cell_table::CellTable;
 use super::col_grids::{col_grid_at, ColGrid};
+use super::event_pool::{self, EVENT_BODY, EVENT_PARTNER};
 use super::mem_store::open_rows_header;
 use super::solver::{
     BODY_CONTACT_ROW, BODY_OFFSET_ROW, BODY_POSITION, BODY_PROGRESS, SOLVER_CONTACT_ROW, SOLVER_CONTACT_ROWS,
@@ -355,13 +357,52 @@ impl<T> Touched<T> {
     }
 }
 
-/// The held state: the counts and the car's grids' bytes, and the rows a step touched so far.
+/// An event record's two entity references (`+0xa0` body, `+0x98` partner) held as `Option<EntityId>` when present
+/// in the entity table (falling back to the raw address for 0 or an unheld pointer).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct EventEntities {
+    pub body: Option<EntityId>,
+    pub body_raw: u32,
+    pub partner: Option<EntityId>,
+    pub partner_raw: u32,
+}
+
+impl EventEntities {
+    fn from_addrs(body: u32, partner: u32, entities: Option<&Entities>) -> Self {
+        let body_id = entities.and_then(|e| (body != 0).then(|| e.id(body)).flatten());
+        let partner_id = entities.and_then(|e| (partner != 0).then(|| e.id(partner)).flatten());
+        EventEntities {
+            body: body_id,
+            body_raw: if body_id.is_some() { 0 } else { body },
+            partner: partner_id,
+            partner_raw: if partner_id.is_some() { 0 } else { partner },
+        }
+    }
+
+    fn body_addr(self, entities: Option<&Entities>) -> u32 {
+        match (self.body, entities) {
+            (Some(id), Some(e)) => e.address(id),
+            _ => self.body_raw,
+        }
+    }
+
+    fn partner_addr(self, entities: Option<&Entities>) -> u32 {
+        match (self.partner, entities) {
+            (Some(id), Some(e)) => e.address(id),
+            _ => self.partner_raw,
+        }
+    }
+}
+
+/// The held state: the counts and the car's grids' bytes, the rows a step touched so far, and the event records'
+/// entity references (`+0xa0`, `+0x98`) held as `EntityId`s over a step.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CollisionTyped {
     pub contact_count: u32,
     pub offset_count: u32,
     pub contact_rows: Touched<ContactRows>,
     pub offset_rows: Touched<HeldOffsetRow>,
+    pub events: HashMap<u32, EventEntities>,
     pub grids: [[u8; 2]; CAR_GRIDS],
 }
 
@@ -396,6 +437,7 @@ impl CarCollision {
             offset_count,
             contact_rows: Touched::default(),
             offset_rows: Touched::default(),
+            events: HashMap::new(),
             grids,
         };
         let cells = CellTable::lift(mem);
@@ -423,6 +465,16 @@ impl CarCollision {
         for (k, row) in t.offset_rows.iter() {
             row.lower(mem, image.offset_row_at(k), entities);
         }
+        for (&event, &ev) in &t.events {
+            let body = ev.body_addr(Some(entities));
+            if mem.u32(event + EVENT_BODY) != body {
+                mem.set_u32(event + EVENT_BODY, body);
+            }
+            let partner = ev.partner_addr(Some(entities));
+            if mem.u32(event + EVENT_PARTNER) != partner {
+                mem.set_u32(event + EVENT_PARTNER, partner);
+            }
+        }
     }
 
     /// Every owned byte range, named.
@@ -436,6 +488,36 @@ impl CarCollision {
     /// The held state as a store: its words here, the rest of the image in `mem`.
     pub fn view<'a>(&'a self, mem: &'a mut Mem) -> CollisionView<'a> {
         CollisionView { mem, held: Some(self), entities: None }
+    }
+
+    /// The event record at `event`'s body and partner held as `EntityId`s (lifted from `image` on first touch).
+    pub fn event_entities(&self, image: &Mem, entities: Option<&Entities>, event: u32) -> EventEntities {
+        let mut t = self.typed.borrow_mut();
+        *t.events.entry(event).or_insert_with(|| {
+            let body = on_image(image, |m| m.u32(event + EVENT_BODY));
+            let partner = on_image(image, |m| m.u32(event + EVENT_PARTNER));
+            EventEntities::from_addrs(body, partner, entities)
+        })
+    }
+
+    /// The solid of `event` at `at` (`0xa0` body or `0x98` partner), resolved through the held `EntityId` table.
+    pub fn event_solid(&self, image: &Mem, entities: Option<&Entities>, event: u32, at: u32) -> u32 {
+        let ev = self.event_entities(image, entities, event);
+        match at {
+            EVENT_BODY => ev.body_addr(entities),
+            EVENT_PARTNER => ev.partner_addr(entities),
+            _ => on_image(image, |m| m.u32(event + at)),
+        }
+    }
+
+    /// Records the body and partner of `event` after `init_event` writes them.
+    fn record_event(&self, event: u32, body: u32, partner: u32, entities: Option<&Entities>) {
+        self.typed.borrow_mut().events.insert(event, EventEntities::from_addrs(body, partner, entities));
+    }
+
+    /// Drops `event` from the held event map when it is released back to the free list.
+    fn release_held_event(&self, event: u32) {
+        self.typed.borrow_mut().events.remove(&event);
     }
 
     /// The contact rows `k`, lifted from `image` when the step had not touched them.
@@ -743,6 +825,41 @@ impl CollisionStore for CollisionView<'_> {
 
     fn store_grid_sample_bytes(&mut self, grid: u32, bytes: [u8; 2]) {
         self.set_hits(grid, bytes);
+    }
+
+    fn event_body(&self, event: u32) -> u32 {
+        match self.held {
+            Some(h) => h.event_entities(self.mem, self.entities, event).body_addr(self.entities),
+            None => CollisionStore::event_body(&*self.mem, event),
+        }
+    }
+
+    fn event_partner(&self, event: u32) -> u32 {
+        match self.held {
+            Some(h) => h.event_entities(self.mem, self.entities, event).partner_addr(self.entities),
+            None => CollisionStore::event_partner(&*self.mem, event),
+        }
+    }
+
+    fn init_event(&mut self, event: u32, kind: u32, body: u32, tag: u32, payload: u32) {
+        CollisionStore::init_event(self.mem, event, kind, body, tag, payload);
+        if let Some(h) = self.held {
+            let partner = self.mem.u32(event + EVENT_PARTNER);
+            h.record_event(event, body, partner, self.entities);
+        }
+    }
+
+    fn release_event(&mut self, solver: u32, event: u32) {
+        if let Some(h) = self.held {
+            h.release_held_event(event);
+        }
+        CollisionStore::release_event(self.mem, solver, event);
+    }
+
+    fn refresh_event_materials(&mut self, event: u32) {
+        let body = self.event_body(event);
+        let partner = self.event_partner(event);
+        event_pool::refresh_materials_for(self.mem, event, body, partner);
     }
 
     fn cell_first(&self, cell: u32) -> u32 {
