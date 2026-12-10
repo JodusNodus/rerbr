@@ -35,6 +35,7 @@ pub struct Mesh {
 
 pub(crate) type Mat = [[f32; 4]; 4];
 
+#[cfg(test)]
 pub(crate) const IDENTITY: Mat = [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.]];
 
 pub(crate) fn mul(a: &Mat, b: &Mat) -> Mat {
@@ -147,38 +148,6 @@ fn read_source(source: Node) -> Result<(Vec<u32>, Vec<Stream>), String> {
         streams.push(decode_stream(block, stream.u32("subStream").unwrap_or(0) as usize)?);
     }
     Ok((indices, streams))
-}
-
-/// A `RENDERDATASOURCE` read whole, for a reader that slices it itself (the cars': one source serves many parts, each
-/// instance naming its range of the vertices and indices).
-pub(crate) struct Geometry {
-    pub indices: Vec<u32>,
-    pub positions: Vec<[f32; 3]>,
-    pub normals: Vec<[f32; 3]>,
-    /// The first `ST` stream's `xy`; empty without one.
-    pub uv: Vec<[f32; 2]>,
-    /// A second UV set: the first `ST` stream's `zw` where it is half4, else the second stream's `xy`; empty without.
-    pub uv2: Vec<[f32; 2]>,
-}
-
-/// The indices and the `Vertex`, `Normal` and first `ST` streams of `source`.
-pub(crate) fn geometry(source: Node) -> Result<Geometry, String> {
-    let (indices, streams) = read_source(source)?;
-    let of = |t: &str| streams.iter().find(|s| s.render_type == t);
-    let st: Vec<&Stream> = streams.iter().filter(|s| s.render_type == "ST").collect();
-    let uv2 = match st.as_slice() {
-        [first, ..] if first.width == 4 => first.values.iter().map(|v| [v[2], v[3]]).collect(),
-        [_, second, ..] => second.values.iter().map(xy).collect(),
-        _ => Vec::new(),
-    };
-    let vec3 = |s: Option<&Stream>| s.map_or(Vec::new(), |s| s.values.iter().map(|v| [v[0], v[1], v[2]]).collect());
-    Ok(Geometry {
-        indices,
-        positions: vec3(of("Vertex")),
-        normals: vec3(of("Normal")),
-        uv: of("ST").map_or(Vec::new(), |s| s.values.iter().map(xy).collect()),
-        uv2,
-    })
 }
 
 fn xy(v: &[f32; 4]) -> [f32; 2] {
@@ -417,138 +386,6 @@ fn index_nodes(node: Node, at: usize, index: &mut BTreeMap<String, usize>) {
         index.extend(child.id().map(|id| (id.to_owned(), at)));
         index_nodes(child, at, index);
     }
-}
-
-/// Developer aid (`rbr-dirt-rally stream-stats`): per-component ranges of every stream of the sources drawn with the
-/// material whose id starts with `material`.
-pub fn stream_stats(pssg: &Pssg, material: &str) -> Result<(), String> {
-    let mut seen = BTreeSet::new();
-    let materials = material::read(pssg);
-    let shader = std::env::var("SHADER").unwrap_or_default();
-    for instance in pssg.find("RENDERSTREAMINSTANCE") {
-        let id = instance.str("shader").unwrap_or("").trim_start_matches('#');
-        if !id.starts_with(material) || !materials.get(id).is_some_and(|m| m.shader.starts_with(&shader)) {
-            continue;
-        }
-        let Some(source) = instance.reference("indices") else { continue };
-        if !seen.insert(source.id().unwrap_or("").to_owned())
-            || seen.len() > std::env::var("SOURCES").ok().and_then(|n| n.parse().ok()).unwrap_or(3)
-        {
-            continue;
-        }
-        let (indices, streams) = read_source(source)?;
-        println!(
-            "source {} {} indices material {}",
-            source.id().unwrap_or(""),
-            indices.len(),
-            instance.str("shader").unwrap_or("")
-        );
-        if std::env::var("TRIS").is_ok() {
-            let col = streams.iter().find(|s| s.render_type == "Color").map(|s| &s.bytes);
-            let sts: Vec<&Stream> = streams.iter().filter(|s| s.render_type == "ST").collect();
-            let (Some(col), Some(flags)) = (col, sts.get(1)) else { continue };
-            let mut same = 0;
-            let mut diff = 0;
-            let mut patterns = BTreeMap::<String, usize>::new();
-            for t in indices.chunks_exact(3) {
-                let triple = |i: u32| [col[i as usize][1], col[i as usize][2], col[i as usize][3]];
-                if triple(t[0]) == triple(t[1]) && triple(t[1]) == triple(t[2]) {
-                    same += 1;
-                    let tr = triple(t[0]);
-                    let shape = if tr[0] == tr[1] && tr[1] == tr[2] {
-                        "aaa"
-                    } else if tr[0] == tr[1] {
-                        "aab"
-                    } else if tr[1] == tr[2] {
-                        "abb"
-                    } else if tr[0] == tr[2] {
-                        "aba"
-                    } else {
-                        "abc"
-                    };
-                    let mut f: Vec<String> = t
-                        .iter()
-                        .map(|&i| format!("{}{}", flags.values[i as usize][2], flags.values[i as usize][3]))
-                        .collect();
-                    f.sort();
-                    *patterns.entry(format!("{shape} {}", f.join(","))).or_default() += 1;
-                } else {
-                    diff += 1;
-                }
-            }
-            let pos = &streams.iter().find(|s| s.render_type == "Vertex").expect("vertex").values;
-            let tile = &sts[0].values;
-            let mut ratios: Vec<f32> = indices
-                .chunks_exact(3)
-                .filter_map(|t| {
-                    let p = |i: u32| pos[i as usize];
-                    let uv = |i: u32| [tile[i as usize][2], tile[i as usize][3]];
-                    let (a, b, c) = (p(t[0]), p(t[1]), p(t[2]));
-                    let (e1, e2) = ([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]);
-                    let cross =
-                        [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
-                    let area = 0.5 * (cross[0] * cross[0] + cross[1] * cross[1] + cross[2] * cross[2]).sqrt();
-                    let (u0, u1, u2) = (uv(t[0]), uv(t[1]), uv(t[2]));
-                    let uva = 0.5 * ((u1[0] - u0[0]) * (u2[1] - u0[1]) - (u2[0] - u0[0]) * (u1[1] - u0[1])).abs();
-                    (uva > 1e-6 && area > 1e-4).then(|| (area / uva).sqrt())
-                })
-                .collect();
-            ratios.sort_by(f32::total_cmp);
-            if !ratios.is_empty() {
-                println!(
-                    "metres per mesh-uv unit p10 {:.2} p50 {:.2} p90 {:.2}",
-                    ratios[ratios.len() / 10],
-                    ratios[ratios.len() / 2],
-                    ratios[ratios.len() * 9 / 10]
-                );
-            }
-            println!("triangles with one triple at all corners {same}, mixed {diff}, corner flags of 3-type triangles {patterns:?}");
-            continue;
-        }
-        if let Some(n) = std::env::var("DUMP").ok().and_then(|n| n.parse::<usize>().ok()) {
-            let count = streams.iter().map(|s| s.values.len().max(s.bytes.len())).max().unwrap_or(0);
-            for i in (0..count).step_by((count / n).max(1)) {
-                let row: Vec<String> = streams
-                    .iter()
-                    .map(|s| match (s.values.get(i), s.bytes.get(i)) {
-                        (Some(v), _) => format!("{}{:?}", &s.render_type[..2], v.map(|x| (x * 1000.).round() / 1000.)),
-                        (_, Some(b)) => format!("{}{b:?}", &s.render_type[..2]),
-                        _ => String::new(),
-                    })
-                    .collect();
-                println!("ROW {i} {}", row.join(" "));
-            }
-            return Ok(());
-        }
-        for s in &streams {
-            for c in 0..s.width.max(if s.bytes.is_empty() { 0 } else { 4 }) {
-                let col: Vec<f32> = if s.bytes.is_empty() {
-                    s.values.iter().map(|v| v[c]).collect()
-                } else {
-                    s.bytes.iter().map(|v| f32::from(v[c])).collect()
-                };
-                let (lo, hi) = col.iter().fold((f32::MAX, f32::MIN), |(l, h), &v| (l.min(v), h.max(v)));
-                let mut distinct: Vec<i64> = col.iter().map(|v| (v * 1000.) as i64).collect();
-                distinct.sort_unstable();
-                distinct.dedup();
-                println!("  {}[{c}] min {lo:.4} max {hi:.4} distinct {}", s.render_type, distinct.len());
-                if distinct.len() <= 30 {
-                    let hist: Vec<String> = distinct
-                        .iter()
-                        .map(|d| {
-                            format!(
-                                "{}x{}",
-                                *d as f32 / 1000.,
-                                col.iter().filter(|v| (*v * 1000.) as i64 == *d).count()
-                            )
-                        })
-                        .collect();
-                    println!("    {}", hist.join(" "));
-                }
-            }
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]

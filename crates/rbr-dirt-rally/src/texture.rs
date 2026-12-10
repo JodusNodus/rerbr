@@ -14,8 +14,6 @@ pub enum Format {
     Dxt5,
     /// DiRT Rally 2.0's `BC7` and `BC7_srgb`: 16 bytes a block, kept as BC7 in the `.dds` (DX10 header).
     Bc7,
-    /// One byte a texel (the cars' bar graph masks, `u8`).
-    U8,
 }
 
 impl Format {
@@ -25,7 +23,6 @@ impl Format {
         match self {
             Format::Dxt1 => blocks * 8,
             Format::Dxt5 | Format::Bc7 => blocks * 16,
-            Format::U8 => width as usize * height as usize,
         }
     }
 }
@@ -49,21 +46,15 @@ impl Texture {
     /// Non-square textures carry some bytes after the standard chain (127 blocks for 1024x512, 255 for 2048x1024: not a
     /// level, the levels before them decode as the downsampled base); they are left out.
     fn from_node(node: Node) -> Option<Texture> {
-        Texture::from_node_in(node, false)
-    }
-
-    /// [`Texture::from_node`], also taking the car files' `u8` (the interiors' bar graph masks) when `car`.
-    fn from_node_in(node: Node, car: bool) -> Option<Texture> {
-        Texture::from_slice(node, car, 0)
+        Texture::from_slice(node, 0)
     }
 
     /// Image block `slice` of a texture node (a texture array has `arraySize` of them).
-    fn from_slice(node: Node, car: bool, slice: usize) -> Option<Texture> {
+    fn from_slice(node: Node, slice: usize) -> Option<Texture> {
         let format = match node.str("texelFormat")? {
             "dxt1" | "dxt1_srgb" => Format::Dxt1,
             "dxt5" | "dxt5_srgb" => Format::Dxt5,
             "BC7" | "BC7_srgb" => Format::Bc7,
-            "u8" if car => Format::U8,
             _ => return None,
         };
         let (width, height) = (node.u32("width")?, node.u32("height")?);
@@ -91,9 +82,6 @@ impl Texture {
 
     /// A DDS file of every level held.
     pub fn dds(&self) -> Vec<u8> {
-        if self.format == Format::U8 {
-            return rbr_formats::dds::rgba8_file(self.width, self.height, &self.rgba());
-        }
         let mut out = b"DDS ".to_vec();
         let mips = self.levels > 1;
         let fourcc: &[u8; 4] = match self.format {
@@ -126,7 +114,7 @@ impl Texture {
         out
     }
 
-    /// The base level as RGBA8 (a `u8` texture's byte in every channel).
+    /// The base level as RGBA8.
     pub fn rgba(&self) -> Vec<u8> {
         let format = match self.format {
             Format::Dxt1 => texpresso::Format::Bc1,
@@ -134,10 +122,6 @@ impl Texture {
             Format::Bc7 => {
                 let blocks = &self.data[..self.format.level_bytes(self.width, self.height)];
                 return rbr_image::dds_level_rgba(rbr_formats::dds::Format::Bc7, blocks, self.width, self.height);
-            }
-            Format::U8 => {
-                let texels = &self.data[..self.format.level_bytes(self.width, self.height)];
-                return texels.iter().flat_map(|&v| [v; 4]).collect();
             }
         };
         let (w, h) = (self.width as usize, self.height as usize);
@@ -175,15 +159,10 @@ impl Texture {
     }
 }
 
-/// The textures of a car's file: [`read`] with the `_srgb` formats.
-pub fn read_car(pssg: &Pssg) -> Vec<Texture> {
-    pssg.find("TEXTURE").filter_map(|n| Texture::from_node_in(n, true)).collect()
-}
-
 /// The slices of the texture array `name` of the file (DiRT Rally 2.0's `terrain_array.fx` ground), each as a texture.
 pub fn read_array(pssg: &Pssg, name: &str) -> Vec<Texture> {
     let Some(node) = pssg.find("TEXTURE").find(|n| n.id() == Some(name)) else { return Vec::new() };
-    (0..node.u32("arraySize").unwrap_or(1) as usize).map_while(|k| Texture::from_slice(node, false, k)).collect()
+    (0..node.u32("arraySize").unwrap_or(1) as usize).map_while(|k| Texture::from_slice(node, k)).collect()
 }
 
 /// Every texture of the file (copies its data; a [`Library`] decodes one at a time).
@@ -317,7 +296,7 @@ impl Library {
                 } else {
                     f.names.get(name)
                 };
-                written.and_then(|w| f.pssg.by_id(w)).and_then(|n| Texture::from_slice(n, false, slice))
+                written.and_then(|w| f.pssg.by_id(w)).and_then(|n| Texture::from_slice(n, slice))
             };
             match wanted {
                 Some(t) if !t.is_placeholder() => return Some(Rc::new(t)),
