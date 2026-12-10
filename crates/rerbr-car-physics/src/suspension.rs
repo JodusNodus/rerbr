@@ -186,7 +186,11 @@ pub fn probe(
         corner.rebound_damping
     };
     let stop_damping = if coordinate < corner.bump_stop_pos {
-        if rate >= 0.0 { corner.bump_stop_damping } else { corner.bump_stop_damping_rebound }
+        if rate >= 0.0 {
+            corner.bump_stop_damping
+        } else {
+            corner.bump_stop_damping_rebound
+        }
     } else {
         0.0
     };

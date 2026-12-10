@@ -242,7 +242,9 @@ pub fn fill_parts(view: &View, car: &mut Car) {
                     car.suspension[w].motion_ratio_at_init = Some(r);
                     car.provenance.insert(
                         format!("suspension.{name}.motion_ratio_at_init"),
-                        Source::Derived("the physics' wheel pose (refresh) 10 mm either side of the rest travel".into()),
+                        Source::Derived(
+                            "the physics' wheel pose (refresh) 10 mm either side of the rest travel".into(),
+                        ),
                     );
                 }
             }
