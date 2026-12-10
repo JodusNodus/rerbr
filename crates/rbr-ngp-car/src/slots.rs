@@ -7,7 +7,7 @@
 //! Wheels: the core's `[LF, RF, LR, RR]`; NGP names the rear ones `LR`/`RR` in the brake keys and `LB`/`RB` in the wheel
 //! blocks and the setup's.
 
-use rbr_car_spec::car::{Car, Layered};
+use rbr_car_spec::car::{Axis, Car, Curve, Layered};
 use rbr_car_spec::parts::SuspensionKind;
 use rbr_car_spec::Downforce;
 
@@ -407,92 +407,31 @@ impl Bind {
             Inclination(w) => car.suspension[w].axle_inclination = l(v),
             DiffPreload(g) => car.driveline.diffs.get_mut(g).preload_torque = l(v),
             LockPower(g) => {
-                let lay = l(v);
-                let y = lay.on("tarmac");
                 let d = car.driveline.diffs.get_mut(g);
-                d.lock_power = lay;
-                if let Some(y) = y {
-                    // Knot 0 of the mapped lock's throttle map is this same key (see the map slots).
-                    let curve = d.lock_throttle.get_or_insert_with(|| rbr_car_spec::car::Curve {
-                        x: rbr_car_spec::car::Axis::new("throttle pedal", "dimensionless"),
-                        y: rbr_car_spec::car::Axis::new("lock", "dimensionless"),
-                        points: Vec::new(),
-                    });
-                    if curve.points.is_empty() {
-                        curve.points.push([0.0, y]);
-                    } else {
-                        curve.points[0][1] = y;
-                    }
+                d.lock_power = l(v);
+                // Knot 0 of the mapped lock's throttle map is this same key (see the map slots).
+                if let Some(y) = d.lock_power.on("tarmac") {
+                    lock_knot(&mut d.lock_throttle, LockMap::Throttle, 0)[1] = y;
                 }
             }
             LockCoast(g) => {
-                let lay = l(v);
-                let y = lay.on("tarmac");
                 let d = car.driveline.diffs.get_mut(g);
-                d.lock_coast = lay;
-                if let Some(y) = y {
-                    let curve = d.lock_brake.get_or_insert_with(|| rbr_car_spec::car::Curve {
-                        x: rbr_car_spec::car::Axis::new("brake pedal", "dimensionless"),
-                        y: rbr_car_spec::car::Axis::new("lock", "dimensionless"),
-                        points: Vec::new(),
-                    });
-                    if curve.points.is_empty() {
-                        curve.points.push([0.0, y]);
-                    } else {
-                        curve.points[0][1] = y;
-                    }
+                d.lock_coast = l(v);
+                if let Some(y) = d.lock_coast.on("tarmac") {
+                    lock_knot(&mut d.lock_brake, LockMap::Brake, 0)[1] = y;
                 }
             }
             DiffLockThrottle(g, k) => {
-                let d = car.driveline.diffs.get_mut(g);
-                let curve = d.lock_throttle.get_or_insert_with(|| rbr_car_spec::car::Curve {
-                    x: rbr_car_spec::car::Axis::new("throttle pedal", "dimensionless"),
-                    y: rbr_car_spec::car::Axis::new("lock", "dimensionless"),
-                    points: Vec::new(),
-                });
-                while curve.points.len() < k {
-                    let m = curve.points.len() as f64 / 10.0;
-                    curve.points.push([m, 0.0]);
-                }
-                curve.points.push([k as f64 / 10.0, n(&v)]);
+                lock_knot(&mut car.driveline.diffs.get_mut(g).lock_throttle, LockMap::Throttle, k)[1] = n(&v)
             }
             DiffLockBrake(g, k) => {
-                let d = car.driveline.diffs.get_mut(g);
-                let curve = d.lock_brake.get_or_insert_with(|| rbr_car_spec::car::Curve {
-                    x: rbr_car_spec::car::Axis::new("brake pedal", "dimensionless"),
-                    y: rbr_car_spec::car::Axis::new("lock", "dimensionless"),
-                    points: Vec::new(),
-                });
-                while curve.points.len() < k {
-                    let m = curve.points.len() as f64 / 10.0;
-                    curve.points.push([m, 0.0]);
-                }
-                curve.points.push([k as f64 / 10.0, n(&v)]);
+                lock_knot(&mut car.driveline.diffs.get_mut(g).lock_brake, LockMap::Brake, k)[1] = n(&v)
             }
             DiffLockSpeedVel(g, k) => {
-                let d = car.driveline.diffs.get_mut(g);
-                let curve = d.lock_speed.get_or_insert_with(|| rbr_car_spec::car::Curve {
-                    x: rbr_car_spec::car::Axis::new("forward speed", "m/s"),
-                    y: rbr_car_spec::car::Axis::new("lock", "dimensionless"),
-                    points: Vec::new(),
-                });
-                while curve.points.len() < k {
-                    curve.points.push([0.0, 0.0]);
-                }
-                curve.points.push([n(&v), 0.0]);
+                lock_knot(&mut car.driveline.diffs.get_mut(g).lock_speed, LockMap::Speed, k)[0] = n(&v)
             }
             DiffLockSpeedFactor(g, k) => {
-                let d = car.driveline.diffs.get_mut(g);
-                let curve = d.lock_speed.get_or_insert_with(|| rbr_car_spec::car::Curve {
-                    x: rbr_car_spec::car::Axis::new("forward speed", "m/s"),
-                    y: rbr_car_spec::car::Axis::new("lock", "dimensionless"),
-                    points: Vec::new(),
-                });
-                if curve.points.len() == k {
-                    curve.points.push([0.0, n(&v)]);
-                } else if let Some(p) = curve.points.get_mut(k) {
-                    p[1] = n(&v);
-                }
+                lock_knot(&mut car.driveline.diffs.get_mut(g).lock_speed, LockMap::Speed, k)[1] = n(&v)
             }
             EngageTime => car.driveline.gear_engage_time = Some(n(&v)),
             DisengageTime => car.driveline.gear_disengage_time = Some(n(&v)),
@@ -521,6 +460,35 @@ const AXLE: [&str; 2] = ["Front", "Rear"];
 const BODY: &[&str] = &["CAR_ROOT"];
 const SETUP_CAR: &[&str] = &["CarSetup", "Car"];
 const SETUP_DRIVE: &[&str] = &["CarSetup", "Drive"];
+
+/// A mapped diff's lock maps: the pedal maps are 11 knots evenly over 0..1, the speed map's knots are
+/// at its velocity keys.
+#[derive(Clone, Copy)]
+enum LockMap {
+    Throttle,
+    Brake,
+    Speed,
+}
+
+/// Knot `k` of a lock map, the curve made (with its axes) and padded up to it as needed, whatever order
+/// the keys arrive in.
+fn lock_knot(curve: &mut Option<Curve>, map: LockMap, k: usize) -> &mut [f64; 2] {
+    let (input, unit) = match map {
+        LockMap::Throttle => ("throttle pedal", "dimensionless"),
+        LockMap::Brake => ("brake pedal", "dimensionless"),
+        LockMap::Speed => ("forward speed", "m/s"),
+    };
+    let c = curve.get_or_insert_with(|| Curve {
+        x: Axis::new(input, unit),
+        y: Axis::new("lock", "dimensionless"),
+        points: Vec::new(),
+    });
+    while c.points.len() <= k {
+        let i = c.points.len();
+        c.points.push([if matches!(map, LockMap::Speed) { 0.0 } else { i as f64 / 10.0 }, 0.0]);
+    }
+    &mut c.points[k]
+}
 
 /// Every slot except the torque curve (`crate::torque`).
 pub fn slots() -> Vec<Slot> {

@@ -8,9 +8,10 @@
 //! an allocation of the drive torque before integration; the other locking kinds couple their outputs:
 //! after the step's drive, tyre and brake torques give each wheel a predicted spin, the coupling moves
 //! torque from the faster output to the slower, limited to the impulse that would equalise the two speeds
-//! that step (so a lock is rigid that step, never a stiff spring worn at 7 ms). Gear shifts are the control's flags, timed by the core's shift times
-//! with the documented defaults where the core lacks them. The automatic shift that drives the tests lives
-//! in [`crate::support`]: aids belong in gameplay, not in the car.
+//! that step (so a lock is rigid that step, never a stiff spring worn at 7 ms). Gear shifts are the
+//! control's flags, timed by the core's shift times with the documented defaults where the core lacks them.
+//! The automatic shift that drives the tests lives in [`crate::support`]: aids belong in gameplay, not in
+//! the car.
 
 use crate::defaults;
 use rbr_car_spec::car::Car as SpecCar;
@@ -91,37 +92,14 @@ impl BuiltDiff {
         t.max(b).max(s).clamp(0.0, 1.0)
     }
 
-    /// The locking torque limit, N·m, for the (signed) torque the diff carries at the wheels. Viscous is
-    /// not a limit but a proportionality; its caller reads [`BuiltDiff::viscous_coeff`] instead.
-    fn lock_limit(&self, input_torque: f32, throttle: f32, brake: f32, speed_ms: f32) -> f32 {
-        match self.kind {
-            DiffKind::Open => 0.0,
-            DiffKind::Locked => f32::INFINITY,
-            DiffKind::TorqueBiasing => {
-                let frac = if input_torque >= 0.0 { self.lock_power } else { self.lock_coast };
-                // A bias ratio (1+x)/(1-x) transfers x/2 of the carrier torque beyond the even split
-                // (each side carries half), on top of the preload.
-                self.preload + frac * input_torque.abs() * 0.5
-            }
-            DiffKind::Viscous => f32::INFINITY,
-            DiffKind::Mapped => {
-                let frac = self.mapped_fraction(throttle, brake, speed_ms);
-                if self.preload > 0.0 {
-                    self.preload * frac
-                } else {
-                    frac * input_torque.abs()
-                }
-            }
-        }
-    }
-
-    /// The coupling impulse (torque x time) this diff passes from its faster output to its slower, for a
-    /// speed difference `delta` (rad/s), capped by `equalise` (the impulse that would equalise the speeds
-    /// this step). Never overshoots the equalisation, so every kind is stable at the step.
+    /// The coupling impulse (torque x time) this diff passes from its faster output to its slower, for the
+    /// speed difference at the step's start `delta` (rad/s), capped by `equalise` (the impulse that would
+    /// equalise the predicted speeds this step). Never overshoots the equalisation, so every kind is stable
+    /// at the step.
     #[allow(clippy::too_many_arguments)]
     fn impulse(
         &self,
-        delta_now: f32,
+        delta: f32,
         equalise: f32,
         input_torque: f32,
         throttle: f32,
@@ -129,22 +107,21 @@ impl BuiltDiff {
         speed_ms: f32,
         dt: f32,
     ) -> f32 {
-        if delta_now == 0.0 || equalise == 0.0 {
+        if delta == 0.0 || equalise == 0.0 {
             return 0.0;
         }
-        let delta = delta_now;
         match self.kind {
-            DiffKind::Open => 0.0,
+            // Torque-biasing is an allocation, applied before integration (see `tb_delta`), not a
+            // speed coupling.
+            DiffKind::Open | DiffKind::TorqueBiasing => 0.0,
             DiffKind::Locked => equalise,
             DiffKind::Viscous => {
                 let torque = self.viscous_coeff * delta + self.preload * delta.signum();
                 (torque * dt).clamp(-equalise.abs(), equalise.abs())
             }
-            // Torque-biasing is an allocation, applied before integration (see `tb_delta`), not a
-            // speed coupling.
-            DiffKind::TorqueBiasing => 0.0,
-            _ => {
-                let limit = self.lock_limit(input_torque, throttle, brake, speed_ms) * dt;
+            DiffKind::Mapped => {
+                let frac = self.mapped_fraction(throttle, brake, speed_ms);
+                let limit = if self.preload > 0.0 { self.preload } else { input_torque.abs() } * frac * dt;
                 equalise.clamp(-limit, limit)
             }
         }
