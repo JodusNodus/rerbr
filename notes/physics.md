@@ -491,8 +491,7 @@ static travel and ±50 mm:
   front, `J` -0.01 to -0.12 (not the same sign). Largest: the Fiat 131 and E30 fronts (16°, `k` 1.13, `n`
   lateral/vertical 0.24), the Rally3, S2000 and kit-car rears (11°); smallest: Alpine A110 (7.6°/3.9°). 17 cars have a
   rear of 3.9-4.3°.
-- Formulation (`Models::set_force_path`, `ForcePath`, `StepCalls::force_path`; NGP's and `experimental`'s code are
-  untouched when off). After the refresh `wheel_step` stores `J` (`refresh::hub_path`, a central difference of the pose
+- Formulation (`Models::set_force_path`, `ForcePath`, `StepCalls::force_path`; NGP's code is untouched when off). After the refresh `wheel_step` stores `J` (`refresh::hub_path`, a central difference of the pose
   at `q ± 2.5 mm`, same damage and steering target) in `NEG_KNUCKLE_Z`, so the hub's velocity, the split and the FFB sum all
   read it, and scales the two vector uses by `1/|J|²`: `Q = J·F` is the force on `q`, the strut takes `J(J·F)/k²` of `F`,
   the body gets `F` minus the hub's inertia `J (M q̈)/k²`. Momentum is the body's in both. The hub's centre is the path
@@ -500,7 +499,7 @@ static travel and ±50 mm:
   - `Full` (`*-path-full`): the pack's spring, damper, bump stops and roll bar act on `q` as they are. Energy: the
     power in is `F·(J q̇) = Q q̇`; the wheel then moves `x = k q`, so its rate is the pack's over `k²` where NGP's was over
     `k` (NGP loads the spring with `n·F` and moves the wheel `k` per `q`): `1/k` of NGP's, 4-13 % softer.
-  - `RatePreserving` (`ngp-path`, `experimental-path`, the default of the two): the strut's generalised forces and
+  - `RatePreserving` (`experimental` since 0.3.0, `ngp-path`): the strut's generalised forces and
     damping are multiplied by `k` and the travel's inverse mass divided by it (`PathUse::strut`), i.e. the pack's spring
     force `F_s(q)` acts on the unit direction `J/k` through the wheel's own arc length `x = k q`: `U(x) = ∫ F_s dx =
     ∫ k F_s dq`, a potential of `q` (so energy is conserved with the spring alone, whatever `k(q)`), damping dissipates
@@ -530,10 +529,10 @@ static travel and ±50 mm:
   Porsche 911 SCs (-15 %, steering +2 %).
   First 2 km of RSF 345 with the autopilot's line (gravel, 42 cars, 100000 steps): time -0.01 % (-0.05 to +0.03) for `ngp-path`,
   -0.02 % (-0.14 to +0.02) for `-full`, roll rms -11.5 % and -10.5 %, no NaN, no panic, the car never more than 1.2 m off the line in any.
-- Select it: `rbr-standalone --physics ngp-path` or `experimental-path` (rate-preserving), `ngp-path-full` or
-  `experimental-path-full` (full); the launcher's `rerbr --physics NAME` (`scripts/launcher.sh` passes it), or
-  `[launcher] physics = NAME` in `launcher-settings.ini` (`PhysicsProfile`); not on the Settings page. All are versioned
-  dev profiles (`rbr_recording::physics`: the rate-preserving 0.2.0, the full 0.1.0), their records kept apart.
+- Select it: the rate-preserving path is part of `experimental` (0.3.0, user 2026-12-10; its drive hashes as
+  `experimental-path` 0.2.0 did, now a retired alias); `ngp-path` (0.2.0) is it alone over NGP's, `ngp-path-full` and
+  `experimental-path-full` (0.1.0) the full path, versioned dev profiles reachable by `rbr-standalone --physics NAME`,
+  `rerbr --physics NAME` or `[launcher] physics = NAME`, not on the Settings page.
   `--trace-body` (with `--trace-speed`) adds the body's roll and pitch and the struts' travel to the speed trace.
 
 ## Tyre

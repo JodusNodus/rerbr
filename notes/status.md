@@ -188,7 +188,7 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 - 2026-12-09 (user): one ReRBR experimental physics, the engine and the brush tyre together: `--physics experimental` is
   both (version 0.2.0; 0.1.0 was the engine alone and its times stay under it), the launcher has one Physics switch in
   Settings > Experimental, `experimental-brush` is an alias of `experimental`, and the engine alone (`experimental-engine`
-  0.1.0) and the tyre alone (`ngp-brush`) stay hidden dev profiles (and `ngp-path`, `experimental-path`: the hub's own force path over NGP's and over `experimental`, [physics.md](physics.md), "Force path"). Its stage records, personal bests and circuit laps
+  0.1.0) and the tyre alone (`ngp-brush`) stay hidden dev profiles (2026-12-10, user: the hub's own force path joined `experimental`, 0.3.0, `experimental-path` an alias; `ngp-path` is it alone, [physics.md](physics.md), "Force path"). Its stage records, personal bests and circuit laps
   are kept per `profile@version` in `SavedGames/physics/<id>/` beside its times and ghosts (`rbr_standalone::saves`,
   `SaveDir::physics`), the player's input filter still read from the profile file; a replay's finish only compares.
   Championships and school verdicts stay NGP's only (not decided to change). Old 0.1.0 `experimental` replays re-run with
