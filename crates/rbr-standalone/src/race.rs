@@ -70,7 +70,7 @@ pub fn race_weather(args: &Args, map: u32) -> Result<(Preset, Weather), String> 
     Ok((preset, selected))
 }
 
-/// `--rsf-car KEY`: the data with the car's model in the pack slot, and its pack with its tyres.
+/// A pack's folder name (a zip's without `.zip`).
 pub(crate) fn pack_name(pack: &car_pack::Pack) -> String {
     let name = pack.path().file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     match pack {
@@ -79,14 +79,18 @@ pub(crate) fn pack_name(pack: &car_pack::Pack) -> String {
     }
 }
 
-fn rsf_car(data: Data, key: &str) -> Result<(Data, boot::CarPack), String> {
+/// A pack car: its init trees for `surface` come from the pack imported as a spec (step 3) — the pack itself is read
+/// only for that import, and the boot loads the built trees.
+fn pack_car(pack: car_pack::Pack, tyre_brand: &'static str, surface: &str) -> Result<boot::CarPack, String> {
+    let init_nodes = Some(crate::car_spec::from_pack(&pack, surface)?);
+    Ok(boot::CarPack { name: pack_name(&pack), pack: Some(pack), tyre_brand, init_nodes })
+}
+
+/// `--rsf-car KEY`: the data with the car's model in the pack slot, and its pack with its tyres.
+fn rsf_car(data: Data, key: &str, surface: &str) -> Result<(Data, boot::CarPack), String> {
     let selected = rsf::select(data, key, std::env::var_os("RBR_RSF").as_deref().map(Path::new))?;
     eprintln!("{}", selected.describe());
-    let name = pack_name(&selected.pack);
-    Ok((
-        selected.data,
-        boot::CarPack { pack: Some(selected.pack), name, tyre_brand: selected.tyre_brand, init_nodes: None },
-    ))
+    Ok((selected.data, pack_car(selected.pack, selected.tyre_brand, surface)?))
 }
 
 /// The root group of a setup file (`--setup`), checked as a setup (`rbr_gameplay::setup`).
@@ -100,68 +104,36 @@ fn setup_root(path: &Path) -> Result<Vec<Node>, String> {
 
 /// The data the run loads (with `--rsf-car`'s model in RSF's slot) and, with `--boot`, the race on `stage`.
 pub fn race(args: &Args, data: Data, stage: &StageData, car: u32) -> Result<(Data, boot::Race), String> {
-    if args.rsf_car.is_some() && args.car_spec.is_some() {
-        return Err("--rsf-car takes no --car-spec (give the spec with --car-model instead)".into());
-    }
     let recording = args.recording.as_deref();
     let surface = args.surface.unwrap_or_else(|| match args.rsf.as_ref() {
         Some(rsf) => rsf.surface.map_or(boot::surface(stage.number), rsf::Surface::name),
         None => boot::surface(stage.number),
     });
     let tyre = args.tyre.or_else(|| recording.and_then(|r| recorded_word(r, 3))).unwrap_or(boot::default_tyre(surface));
-    let (data, mut car_pack) = match args.rsf_car.as_deref() {
-        Some(key) => {
-            let (data, pack) = rsf_car(data, key)?;
+    let (data, car_pack) = match (args.rsf_car.as_deref(), args.car_spec.as_deref()) {
+        (Some(key), _) => {
+            let (data, pack) = rsf_car(data, key, surface)?;
             (data, Some(pack))
         }
-        // `--car-spec --car-model` (no `--rsf-car`): the car comes from the spec and has no pack — its model
-        // resolves as a pack car's would, but nothing opens or reads a pack for it.
-        None if args.car_spec.is_some() => {
+        // `--car-spec --car-model`: the car comes from the spec and has no pack — its model resolves as a pack
+        // car's would, but nothing opens or reads a pack for it.
+        (None, Some(spec)) => {
             let model = args.pack_car.model.as_deref().ok_or("--car-spec needs --car-model")?;
             let (root, entry) = car_pack::model_of(model)?;
-            let (data, _skin) = car_pack::with_model(
-                data,
-                car_pack::Model { entry: entry.clone(), fallback: None },
-                root,
-                args.pack_car.skin.clone(),
-            );
-            eprintln!(
-                "spec car {} (model {})",
-                args.car_spec.as_deref().map_or("".into(), |p| p.display().to_string()),
-                entry.file_name
-            );
-            (data, Some(boot::CarPack { pack: None, name: String::new(), tyre_brand: "pirelli", init_nodes: None }))
+            eprintln!("spec car {} (model {})", spec.display(), entry.file_name);
+            let model = car_pack::Model { entry, fallback: None };
+            let (data, _skin) = car_pack::with_model(data, &model, root, args.pack_car.skin.clone());
+            let (name, nodes) = crate::car_spec::from_spec(spec, surface)?;
+            (data, Some(boot::CarPack { pack: None, name, tyre_brand: "pirelli", init_nodes: Some(nodes) }))
         }
-        None if args.pack_car.pack.is_some() => {
+        (None, None) if args.pack_car.pack.is_some() => {
             let key = args.pack_car.key.as_deref().unwrap_or("pack car");
             let selected = args.pack_car.resolve(data)?;
             eprintln!("{}", selected.describe(key, None));
-            let name = pack_name(&selected.pack);
-            let (data, pack) = (
-                selected.data,
-                boot::CarPack { pack: Some(selected.pack), name, tyre_brand: selected.tyre_brand, init_nodes: None },
-            );
-            (data, Some(pack))
+            (selected.data, Some(pack_car(selected.pack, selected.tyre_brand, surface)?))
         }
-        None => (data, None),
+        (None, None) => (data, None),
     };
-    // The init's trees come from the car's spec (step 3): `--car-spec`'s if given (its name fills a spec car's),
-    // else the pack imported — the pack itself is read only for that import, and the boot loads the built trees.
-    if let Some(pack) = &mut car_pack {
-        pack.init_nodes = Some(match &args.car_spec {
-            Some(spec) => {
-                let (name, nodes) = crate::car_spec::from_spec(spec, surface)?;
-                if pack.pack.is_none() {
-                    pack.name = name;
-                }
-                nodes
-            }
-            None => {
-                let pack = pack.pack.as_ref().ok_or("a pack car with neither a pack nor a spec")?;
-                crate::car_spec::from_pack(pack, surface)?
-            }
-        });
-    }
     let (preset, weather) = race_weather(args, stage.number)?;
     let (wear, wetness) = weather.mat_words();
     eprintln!(

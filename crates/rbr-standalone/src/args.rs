@@ -560,14 +560,12 @@ fn parse(
     if args.car_spec.is_some() && args.car.is_some() {
         return Err("--car-spec replaces --car".into());
     }
-    // `--car-spec` beside `--rsf-car` replaces that car's pack (the model and the rest stay RSF's); alone it
-    // takes `--car-model` and no pack (`pack_car`'s checks are for a pack car, which a spec car is not).
-    // A spec is a car source of its own: `--car-spec` takes `--car-model` (its model), never `--rsf-car` (whose
-    // pack it does not replace) and never `--car-pack`.
+    // A spec is a car source of its own: `--car-spec` takes `--car-model` (its model), never `--rsf-car` or
+    // `--car-pack` (`pack_car`'s checks are for a pack car, which a spec car is not).
     if args.rsf_car.is_some() && args.car_spec.is_some() {
         return Err("--rsf-car takes no --car-spec (give the spec with --car-model instead)".into());
     }
-    if args.car_spec.is_some() && args.rsf_car.is_none() && args.pack_car.model.is_none() {
+    if args.car_spec.is_some() && args.pack_car.model.is_none() {
         return Err("--car-spec needs --car-model".into());
     }
     if args.car_spec.is_none() {
