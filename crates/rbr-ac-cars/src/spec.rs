@@ -76,7 +76,6 @@ fn axle(a: &AcAxle, axle_x: f64, tyre: &crate::car::Tyre) -> spec::Axle {
         anti_roll_bar: a.arb,
         bump_stop_rate: (a.bump_stop_rate > 0.0).then_some(a.bump_stop_rate),
         static_camber_deg: a.static_camber_deg,
-        toe_out: a.toe_out,
         hub_mass: a.hub_mass,
         tyre: spec::Tyre { width: tyre.width, radius: tyre.radius, rim_radius: tyre.rim_radius },
     }

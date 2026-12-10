@@ -1617,7 +1617,6 @@ mod adapter_tests {
             anti_roll_bar,
             bump_stop_rate: Some(250000.0),
             static_camber_deg: 0.0,
-            toe_out: 0.0,
             hub_mass: 30.0,
             tyre: Tyre { width: 0.2, radius: 0.3, rim_radius: 0.2 },
         };
