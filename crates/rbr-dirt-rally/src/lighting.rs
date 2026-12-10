@@ -58,14 +58,9 @@ fn luma(c: [f32; 3]) -> f32 {
 impl Lighting {
     /// The `day` variant of `route`'s area; `None` where the files are missing.
     pub fn day(route: &Route) -> Option<Lighting> {
-        let wet = route.area_dir().join("lighting_wet.xml").is_file();
-        let light = binxml::parse(&std::fs::read(route.area_dir().join("lighting_day.xml")).ok()?).ok()?;
-        let effects = route
-            .dir
-            .ancestors()
-            .nth(5)
-            .and_then(|data| std::fs::read(data.join("postprocess/effects.xml")).ok())
-            .and_then(|bytes| binxml::parse(&bytes).ok());
+        let wet = route.has_area("lighting_wet.xml");
+        let light = binxml::parse(&route.read_area("lighting_day.xml").ok()?).ok()?;
+        let effects = route.read_data("postprocess/effects.xml").and_then(|bytes| binxml::parse(&bytes).ok());
         Some(Lighting::from_files(&light, effects.as_ref(), &format!("t~{}~{}~day", route.location, route.area), wet))
     }
 

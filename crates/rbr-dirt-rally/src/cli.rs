@@ -2,7 +2,7 @@
 use crate::install::Install;
 use std::path::{Path, PathBuf};
 
-pub(crate) const HELP: &str = "rbr-dirt-rally: convert stages of a locally installed DiRT Rally to BTB stages for ReRBR
+pub(crate) const HELP: &str = "rbr-dirt-rally: convert stages of a locally installed DiRT Rally or DiRT Rally 2.0 to BTB stages for ReRBR
 
 Usage:
   rbr-dirt-rally list [INSTALL]
@@ -46,7 +46,7 @@ pub fn run(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         Some("list") => {
             let install = install(args.next().as_deref())?;
             for route in install.routes() {
-                let kind = match (route.is_rally(), route.is_rallycross()) {
+                let kind = match (route.is_rally() || route.is_twin_peaks(), route.is_rallycross()) {
                     (true, _) => "",
                     (_, true) => " (rallycross circuit)",
                     _ => " (not a rally stage)",

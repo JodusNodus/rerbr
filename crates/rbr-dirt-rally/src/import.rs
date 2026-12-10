@@ -44,15 +44,17 @@ impl Options {
     }
 }
 
-/// The stage folder of a route when none is given: `DR_greece_ghymno_rally_01_route_0`.
+/// The stage folder of a route when none is given: `DR_greece_ghymno_rally_01_route_0`, `DR2_greece_greece_rally_01_route_0`
+/// for a DiRT Rally 2.0 route.
 pub fn default_name(route: &Route) -> String {
-    format!("DR_{}_{}_route_{}", route.location, route.area, route.index)
+    let prefix = if route.is_dirt2() { "DR2" } else { "DR" };
+    format!("{prefix}_{}_{}_route_{}", route.location, route.area, route.index)
 }
 
 /// Converts the route `id` (`location/area/route_<n>`) of `install`.
 pub fn import(install: &Install, id: &str, options: &Options) -> Result<Report, String> {
     let route = install.route(id)?;
-    if !route.is_rally() && !route.is_rallycross() && !route.is_pikes_peak() {
+    if !route.is_rally() && !route.is_rallycross() && !route.is_pikes_peak() && !route.is_twin_peaks() {
         return Err(format!("{id}: only rally stages, rallycross and Pikes Peak convert (not the frontend)"));
     }
     let control = &options.control;
@@ -88,6 +90,7 @@ pub fn import(install: &Install, id: &str, options: &Options) -> Result<Report, 
     // Greece: the table pinks our road where DiRT's is golden before it (needs a warmer pre-grade), so no grade there yet.
     let grade = crate::grade::Grade::day(&route).filter(|_| !route.area.starts_with("ghymno"));
     let input = stage::Input {
+        dirt2: route.is_dirt2(),
         source: route.dir.clone(),
         route: route.id(),
         title: route::title(&route),
@@ -109,7 +112,7 @@ pub fn import(install: &Install, id: &str, options: &Options) -> Result<Report, 
         surface_counts,
         lighting: crate::lighting::Lighting::day(&route).map(|l| grade.as_ref().map_or(l, |g| l.graded(g.lift))),
         grade: grade.map(|g| g.png),
-        grass: crate::grass::read(route.area_dir())?,
+        grass: crate::grass::read(&route)?,
     };
     let out = match &options.out {
         Some(out) => out.clone(),
@@ -201,7 +204,7 @@ fn lap_line(route: &Route) -> Result<(route::Lap, Line, f64, f64, Vec<f64>), Str
 /// The hulls of the route's solid props (`objects::Shape::solid`) placed at their instances, as collision triangles with
 /// no surface yet; none where the route has no `objects.ens`.
 fn solid_props(route: &Route, control: &Control) -> Result<Vec<Triangle>, String> {
-    if !route.dir.join("objects.ens").is_file() {
+    if !route.has("objects.ens") {
         return Ok(Vec::new());
     }
     let layout = objects::read(route)?;
@@ -287,16 +290,17 @@ type Terrain = (Vec<stage::Material>, Vec<Triangle>, Vec<stage::Corners>);
 /// `tracksplit.pssg` (its vista there, all of it elsewhere); the ground is shaded by `shade` (layers, macro colour and lightmap per pixel), the rest drawn with its first layer's texture.
 fn terrain(route: &Route, control: &Control) -> Result<Terrain, String> {
     let mut library = texture::Library::day(route);
-    let files: Vec<_> = [route.dir.join("routesplit.pssg"), route.area_dir().join("tracksplit.pssg")]
+    let files: Vec<(&str, bool)> = [("routesplit.pssg", false), ("tracksplit.pssg", true)]
         .into_iter()
-        .filter(|p| p.is_file())
+        .filter(|&(name, area)| if area { route.has_area(name) } else { route.has(name) })
         .collect();
     let (mut materials, mut triangles, mut corners) = (Vec::new(), Vec::new(), Vec::new());
     let mut shader = shade::Shader::default();
-    for (file, path) in files.iter().enumerate() {
+    for (file, &(name, area)) in files.iter().enumerate() {
         control.check()?;
-        control.say(&format!("reading {}", path.file_name().unwrap_or_default().to_string_lossy()));
-        let pssg = Pssg::read(path)?;
+        control.say(&format!("reading {name}"));
+        let bytes = if area { route.read_area(name)? } else { route.read(name)? };
+        let pssg = Pssg::parse(bytes)?;
         let sources = material::read(&pssg);
         let mut index = HashMap::<(String, u8), u32>::new();
         let shaded = shader.shade(mesh::terrain(&pssg)?, &sources, &mut library);
@@ -435,8 +439,8 @@ struct Source {
 }
 
 impl Source {
-    fn read(path: &std::path::Path) -> Result<Source, String> {
-        let pssg = Pssg::read(path)?;
+    fn read(bytes: Vec<u8>) -> Result<Source, String> {
+        let pssg = Pssg::parse(bytes)?;
         let types = mesh::types(&pssg)?;
         let sizes = types
             .meshes
@@ -533,10 +537,9 @@ impl Placer<'_> {
         out: &mut Vec<Triangle>,
     ) -> Result<(), String> {
         if !self.sources.contains_key(file) {
-            let dir =
-                if file.starts_with("route_") { self.route.dir.clone() } else { self.route.area_dir().to_owned() };
-            let path = dir.join(file);
-            let source = if path.is_file() { Some(Rc::new(Source::read(&path)?)) } else { None };
+            let bytes =
+                if file.starts_with("route_") { self.route.read(file).ok() } else { self.route.read_area(file).ok() };
+            let source = bytes.map(|b| Source::read(b)).transpose()?.map(Rc::new);
             self.sources.insert(file.to_owned(), source);
         }
         let Some(source) = self.sources.get(file).and_then(Clone::clone) else {
@@ -845,8 +848,8 @@ fn props(
         placed: 0,
         unresolved: BTreeMap::new(),
     };
-    let has_trees = route.dir.join("trees.bin").is_file();
-    if route.dir.join("objects.ens").is_file() {
+    let has_trees = route.has("trees.bin");
+    if route.has("objects.ens") {
         control.say("reading objects.ens");
         let layout = objects::read(route)?;
         for (n, instance) in layout.instances.iter().enumerate() {

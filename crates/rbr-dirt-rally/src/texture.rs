@@ -6,7 +6,6 @@
 use crate::install::Route;
 use crate::pssg::{Node, Pssg};
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::rc::Rc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -161,11 +160,10 @@ struct File {
 
 /// Finds the real texture of a material's reference for a route: loaded lazily, names matched ignoring case.
 pub struct Library {
-    area: PathBuf,
-    route: PathBuf,
+    route: Route,
     index: u32,
     time: String,
-    files: HashMap<PathBuf, Option<File>>,
+    files: HashMap<String, Option<File>>,
     cache: HashMap<String, Option<Rc<Texture>>>,
 }
 
@@ -173,8 +171,7 @@ impl Library {
     /// `time` is the lightmap set of the route files: `day`, `day_alt`, `night`, `night_alt` (Finland also `wet`).
     pub fn new(route: &Route, time: &str) -> Library {
         Library {
-            area: route.area_dir().to_owned(),
-            route: route.dir.clone(),
+            route: route.clone(),
             index: route.index,
             time: time.to_owned(),
             files: HashMap::new(),
@@ -186,34 +183,38 @@ impl Library {
         Library::new(route, "day")
     }
 
-    fn sponsors(&self) -> PathBuf {
-        self.area.ancestors().nth(3).map(|tracks| tracks.join("sponsors")).unwrap_or_default()
-    }
-
     /// The sponsor file standing for a pack (`sponsor_pack_a.pssg`, filled by the game at run time and not on disk):
     /// the pack's letter picks one of the installed sponsors, a quarter of the list apart and wrapping (Höljes has a
     /// pack `e`), so a stage shows real boards instead of `sponsor_fallback.pssg`'s green "FALLBACK".
     fn sponsor(&self, pack: &str) -> Option<String> {
         let letter = pack.strip_prefix("sponsor_pack_")?.chars().next()?;
-        let mut names: Vec<String> = std::fs::read_dir(self.sponsors())
-            .ok()?
-            .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        let mut names: Vec<String> = self
+            .route
+            .list_data("tracks/sponsors")
+            .into_iter()
             .filter(|n| n.ends_with(".pssg") && n.starts_with("sponsor_") && !n.starts_with("sponsor_pack_"))
             .filter(|n| n != "sponsor_fallback.pssg")
             .collect();
         names.sort();
+        if names.is_empty() {
+            return None;
+        }
         let pack = (letter as usize).checked_sub('a' as usize)?;
         let at = (pack * (names.len() / 4 + 1)).checked_rem(names.len())?;
         names.get(at).cloned()
     }
 
     fn file(&mut self, name: &str) -> Option<&File> {
-        let sponsors = self.sponsors();
-        let path = [&self.route, &self.area, &sponsors].map(|d| d.join(name)).into_iter().find(|p| p.is_file())?;
+        let bytes = self
+            .route
+            .read(name)
+            .ok()
+            .or_else(|| self.route.read_area(name).ok())
+            .or_else(|| self.route.read_data(&format!("tracks/sponsors/{name}")))?;
         self.files
-            .entry(path.clone())
+            .entry(name.to_owned())
             .or_insert_with(|| {
-                let pssg = Pssg::read(&path).ok()?;
+                let pssg = Pssg::parse(bytes).ok()?;
                 let names =
                     pssg.find("TEXTURE").filter_map(|t| t.id()).map(|n| (n.to_lowercase(), n.to_owned())).collect();
                 Some(File { pssg, names })
@@ -348,14 +349,16 @@ mod tests {
             let mut library = Library::day(&route);
             let (mut total, mut placeholders, mut missing) = (0, Vec::new(), Vec::new());
             let mut files = vec![
-                route.area_dir().join("tracksplit.pssg"),
-                route.area_dir().join("objects.pssg"),
-                route.area_dir().join("trees.pssg"),
-                route.dir.join("route_objects.pssg"),
+                ("tracksplit.pssg", true),
+                ("objects.pssg", true),
+                ("trees.pssg", true),
+                ("route_objects.pssg", false),
+                ("routesplit.pssg", false),
             ];
-            files.push(route.dir.join("routesplit.pssg"));
-            for file in files.into_iter().filter(|f| f.is_file()) {
-                for m in material::read(&Pssg::read(&file).unwrap()).values() {
+            files.retain(|(name, area)| if *area { route.has_area(name) } else { route.has(name) });
+            for (name, area) in files {
+                let bytes = if area { route.read_area(name).unwrap() } else { route.read(name).unwrap() };
+                for m in material::read(&Pssg::parse(bytes).unwrap()).values() {
                     for reference in m.textures.values() {
                         total += 1;
                         match library.get(reference) {

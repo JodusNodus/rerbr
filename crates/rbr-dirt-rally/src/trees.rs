@@ -89,8 +89,7 @@ pub fn parse(bytes: &[u8]) -> Result<Trees, String> {
 }
 
 pub fn read(route: &crate::install::Route) -> Result<Trees, String> {
-    let path = route.dir.join("trees.bin");
-    parse(&std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?)
+    parse(&route.read("trees.bin")?)
 }
 
 #[cfg(test)]
