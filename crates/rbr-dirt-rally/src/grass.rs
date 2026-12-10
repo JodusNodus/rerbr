@@ -9,6 +9,15 @@
 //! 5 are a class (0 the shoulders, 1 the main field, 2 and 3 other zones: what each means is not known); bit 3 and the
 //! rest are not read. Heights match the gates' crossings to 0.25 m and the vertices lie on the 4 m lattice.
 //!
+//! DiRT Rally 2.0's Twin Peaks has version 9: 7's layout with a word more before the box (header 44).
+//!
+//! Version 15 (the 40 areas of DiRT Rally 2.0 but Twin Peaks) keeps the triangles and their flags and changes the frame
+//! around them. After `15, T` come `T` words, one a type (not read), then the table of cell offsets at word `2 + T`; the
+//! table's length is not stored (it runs while the offsets ascend, the first cell following it after some padding).
+//! A cell's header has two zero words, not three (the box at byte 12), and a vertex is 20 bytes: the 8 above, then a unit
+//! vector (the ground's normal by its look) as three `f32`. Checked as 7: the cells of every area lie over the gates of
+//! its routes (`the_install_2_grass_covers_the_ground_beside_the_road`).
+//!
 //! `ground_cover.pssg` holds one quad a tuft (`RENDERNODE` `t<type>_<model>`: its size in metres, its rectangle of the
 //! area's atlas `gc_billboard_d`, 2048 x 1024 DXT5, golden grass on Greece, green on Wales).
 use crate::pssg::Pssg;
@@ -17,7 +26,7 @@ use std::path::Path;
 
 /// The word the table of cell offsets starts at, with 8 model types and with Lydden Hill's 6.
 const TABLE: usize = 909;
-/// A cell's header in bytes: counts, three zero words, the box.
+/// A cell's header in bytes: counts, three zero words, the box (version 7).
 const HEADER: usize = 40;
 
 /// A triangle of the grass ground in DiRT Rally's plan (x, z), with its class 0 to 3.
@@ -53,18 +62,32 @@ fn f32_at(b: &[u8], at: usize) -> Result<f32, String> {
 impl Grass {
     /// The ground of a `grass.grs`.
     pub fn parse(bytes: &[u8]) -> Result<Grass, String> {
-        if u32_at(bytes, 0)? != 7 {
-            return Err("grass.grs: not version 7".into());
-        }
-        let cells = u32_at(bytes, 8)? as usize;
-        // The table: `cells` ascending offsets, the first past the table itself, the last inside the file.
+        // The cell's header size, the box's offset in it, the vertex size and the table of cell offsets' place (the
+        // word it starts at, or where to look for it): DiRT Rally's version 7, DiRT Rally 2.0's 15.
+        let (header, box_at, stride, table_at) = match u32_at(bytes, 0)? {
+            7 => (HEADER, 16, 8, None),
+            9 => (HEADER + 4, 20, 8, None),
+            15 => (36, 12, 20, Some(2 + u32_at(bytes, 4)? as usize)),
+            v => return Err(format!("grass.grs: version {v}, not 7, 9 or 15")),
+        };
+        // The table: `cells` ascending offsets, the first past the table itself, the last inside the file. Version 7
+        // counts its cells in its third word; version 15's words from the third are the types' counts, and the table,
+        // which the first cell follows after some padding, is the run of ascending offsets.
+        let cells = match table_at {
+            None => u32_at(bytes, 8)? as usize,
+            Some(at) => {
+                let offset = |i: usize| u32_at(bytes, (at + i) * 4).unwrap_or(0);
+                let limit = (offset(0) as usize / 4).saturating_sub(at);
+                (1..limit).take_while(|&i| offset(i) > offset(i - 1) && (offset(i) as usize) < bytes.len()).count() + 1
+            }
+        };
         let ascending = |at: usize| {
             let offset = |i: usize| u32_at(bytes, (at + i) * 4).ok().map(|o| o as usize);
             let (first, last) = (offset(0)?, offset(cells.checked_sub(1)?)?);
             (first >= (at + cells) * 4 && last < bytes.len() && (1..cells).all(|i| offset(i) > offset(i - 1)))
                 .then_some(at)
         };
-        let at = ascending(TABLE).ok_or("grass.grs: no table of cells")?;
+        let at = ascending(table_at.unwrap_or(TABLE)).ok_or("grass.grs: no table of cells")?;
         let table =
             (0..cells).map(|i| u32_at(bytes, (at + i) * 4).map(|o| o as usize)).collect::<Result<Vec<_>, _>>()?;
         let mut triangles = Vec::new();
@@ -72,18 +95,18 @@ impl Grass {
             let end = table.get(i + 1).copied().unwrap_or(bytes.len());
             let counts = u32_at(bytes, start)?;
             let (vertices, count) = ((counts & 0xffff) as usize, (counts >> 16) as usize);
-            let faces = start + HEADER + vertices * 8;
+            let faces = start + header + vertices * stride;
             if end > bytes.len() || faces + count * 4 > end {
                 return Err(format!(
                     "grass.grs: cell {i} holds {vertices} vertices and {count} triangles in {} bytes",
                     end - start
                 ));
             }
-            let [x0, z0, x1, z1] = [16, 24, 28, 36].map(|k| f32_at(bytes, start + k));
+            let [x0, z0, x1, z1] = [0, 8, 12, 20].map(|k| f32_at(bytes, start + box_at + k));
             let (x0, z0, x1, z1) = (x0?, z0?, x1?, z1?);
             let plan: Vec<[f32; 2]> = (0..vertices)
                 .map(|v| {
-                    let at = start + HEADER + v * 8;
+                    let at = start + header + v * stride;
                     let unit = |k: usize| f32::from(u16::from_le_bytes([bytes[at + k], bytes[at + k + 1]])) / 65535.;
                     [x0 + (x1 - x0) * unit(0), z0 + (z1 - z0) * unit(2)]
                 })
@@ -328,11 +351,57 @@ mod tests {
         assert!(Grass::parse(&b[..b.len() - 2]).is_err());
     }
 
+    /// A version 15 cell (DiRT Rally 2.0): two zero words, the box at 12, 20-byte vertices, padded to 16.
+    #[test]
+    fn a_version_15_cell_has_a_shorter_header_and_longer_vertices() {
+        let word = |b: &mut Vec<u8>, w: u32| b.extend(w.to_le_bytes());
+        let mut b = Vec::new();
+        for w in [15, 2, 0, 0] {
+            word(&mut b, w);
+        }
+        word(&mut b, (4 + 1 + 2) * 4);
+        for _ in 0..2 {
+            word(&mut b, 0);
+        }
+        word(&mut b, 3 | 1 << 16);
+        for _ in 0..2 {
+            word(&mut b, 0);
+        }
+        for f in [10f32, 0., 20., 14., 1., 24.] {
+            word(&mut b, f.to_bits());
+        }
+        for (x, z) in [(0u16, 0u16), (65535, 0), (0, 65535)] {
+            b.extend(x.to_le_bytes());
+            b.extend(z.to_le_bytes());
+            b.extend([0, 1, 0x10, 0x84]);
+            for n in [0f32, 1., 0.] {
+                word(&mut b, n.to_bits());
+            }
+        }
+        b.extend([0, 1, 2, 0x34]);
+        let g = Grass::parse(&b).unwrap();
+        assert_eq!(g.triangles, vec![Triangle { p: [[10., 20.], [14., 20.], [10., 24.]], class: 3 }]);
+        assert!(Grass::parse(&b[..b.len() - 2]).is_err());
+        b[0] = 11;
+        assert!(Grass::parse(&b).is_err());
+    }
+
     /// Over the install (`RBR_DIRT_RALLY`, the game folder): every area's `grass.grs` and `ground_cover.pssg` read, the
     /// cover lies around the gates of each route, and its tufts have rectangles in their atlas.
     #[test]
     fn the_install_grass_covers_the_ground_beside_the_road() {
         let Some(game) = std::env::var_os("RBR_DIRT_RALLY") else { return };
+        check_install(&game, 12, 20);
+    }
+
+    /// The same over DiRT Rally 2.0's install (`RBR_DIRT_RALLY_2`).
+    #[test]
+    fn the_install_2_grass_covers_the_ground_beside_the_road() {
+        let Some(game) = std::env::var_os("RBR_DIRT_RALLY_2") else { return };
+        check_install(&game, 12, 20);
+    }
+
+    fn check_install(game: &std::ffi::OsStr, min_areas: usize, min_routes: usize) {
         let install = crate::install::Install::at(Path::new(&game)).unwrap();
         let (mut areas, mut checked) = (std::collections::BTreeSet::new(), 0);
         for route in install.routes() {
@@ -370,6 +439,6 @@ mod tests {
             assert!(share > 0.5, "{}: grass within 8 m of {share:.2} of its gates", route.id());
             checked += 1;
         }
-        assert!(areas.len() >= 12 && checked >= 20, "{} areas, {checked} routes", areas.len());
+        assert!(areas.len() >= min_areas && checked >= min_routes, "{} areas, {checked} routes", areas.len());
     }
 }
