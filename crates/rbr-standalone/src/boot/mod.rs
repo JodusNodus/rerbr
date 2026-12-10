@@ -442,6 +442,8 @@ pub struct Image {
     pub detach: Vec<(u32, u32)>,
     /// The stage's typed tables (drive line and material table) built directly from the stage files.
     pub stage: std::sync::Arc<rbr_physics::stage::typed::Stage>,
+    /// The physics core's typed state built directly at boot.
+    pub core: rbr_physics::physics_core::layout::Core,
 }
 
 fn read(data: &Data, path: &str) -> Result<Vec<u8>, String> {
@@ -629,6 +631,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     let ground_def = registry.def("Ground", "GROUND").ok_or("the files make no ground definition")?;
     let ground = entities::layout::ground_make(&mut mem, ground_def, 0, 0, &mut heap.clone(), &mut NoCalls);
     let state = physics::state_of(&mem, physics_at);
+    let typed_core = physics::Core::new_at_boot(physics_at, state);
     physics::push_item(&mut mem, physics::entity_list(state, false, false, true), ground);
 
     // The stage world: the cell grid an earlier `E45_MD60` built (no wall yet), the `.col`, the `.trk` (the drive line,
@@ -811,6 +814,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
         built,
         detach,
         stage: typed_stage,
+        core: typed_core,
     })
 }
 

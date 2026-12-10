@@ -40,12 +40,17 @@ impl Typed {
     /// The car at `car`'s, its entities', the physics core's and the definitions' typed state, lifted from the image, on
     /// `stage`.
     pub fn lift(mem: &Mem, car: u32, stage: Arc<Stage>) -> Self {
+        Self::lift_with_core(mem, car, stage, Core::lift(mem))
+    }
+
+    /// Like [`Typed::lift`], using a pre-built [`Core`] constructed at boot instead of lifting it from the image.
+    pub fn lift_with_core(mem: &Mem, car: u32, stage: Arc<Stage>, core: Core) -> Self {
         let car_typed = CarTyped::lift(mem, car);
         // The bodies filed in the collision cells, whether or not a state list holds them: the detectors pair them.
         let grid = car_typed.collision.links.bodies(mem);
         let entities = Entities::lift(mem, car, &grid);
         car_typed.collision.links.bind_entities(mem, &entities);
-        Typed { car: car_typed, core: Core::lift(mem), stage, defs: Defs::lift(mem, car), entities }
+        Typed { car: car_typed, core, stage, defs: Defs::lift(mem, car), entities }
     }
 
     /// Writes the car's and the core's state back to the image (the stage's is never written).
