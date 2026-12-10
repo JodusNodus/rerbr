@@ -137,9 +137,6 @@ mod rally;
 mod replay_trace;
 mod saves;
 mod stage;
-mod steer_parts;
-mod surface_ffb;
-mod tyre_ffb;
 mod tyre_probe;
 
 fn main() -> ExitCode {
