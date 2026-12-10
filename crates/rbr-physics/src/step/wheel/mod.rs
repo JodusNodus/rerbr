@@ -3,7 +3,6 @@
 //! original's depth where the callee reads its stack. `CWheel::Hook` (0x539a20) runs in its profiler scope
 //! (`physics_core::scope`).
 
-use crate::car_body::store::CarStore;
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
 use crate::rigid_body::host::HostUnavailable;
@@ -120,10 +119,13 @@ fn set_dirty_held(host: &dyn Host, object: u32) -> bool {
 }
 
 /// The wheels' rim speeds of the car at `car` (`CarStore::wheel_speeds`: each wheel's speed scale times its spin rate)
-/// as a step leaves them at this point.
+/// as a step leaves them at this point: the pointers are the held slots while held, else the image's.
 pub(crate) fn wheel_speeds(host: &dyn Host, mem: &Mem, car: u32) -> [f32; 4] {
+    use crate::car_body::layout::wheel_list_at;
     let read = |wheel, slot| read_wheel(host, mem, wheel, slot);
-    mem.wheel_pointers(car).map(|wheel| {
+    std::array::from_fn(|k| {
+        let at = wheel_list_at(car, k as u32);
+        let wheel = host.typed().entities.read(at).unwrap_or_else(|| mem.u32(at));
         if wheel == 0 {
             0.0
         } else {

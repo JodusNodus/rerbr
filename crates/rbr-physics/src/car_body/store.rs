@@ -204,7 +204,7 @@ pub trait CarStore: SolidWords {
     fn clear_hinged_body(&mut self, car: u32, i: u32);
     /// Clears the mounted body's slot.
     fn clear_mounted_body(&mut self, car: u32, i: u32);
-    /// The car's four wheel pointers, read as they are.
+    /// The car's four wheel pointers: the held slots while held, else the image's.
     fn wheel_pointers(&self, car: u32) -> [u32; 4];
     /// The wheels' rim speeds (|ωR|, m/s): each wheel's speed scale times its spin rate (the FMOD block's
     /// `wheel_speeds`); 0 for an empty slot.

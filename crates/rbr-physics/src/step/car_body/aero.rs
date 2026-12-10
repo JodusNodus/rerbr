@@ -9,6 +9,7 @@ use crate::mem::Mem;
 use crate::ngp::layout::address as ngp;
 use crate::step::rigid_body::{set_solid_word, solid_f32};
 use crate::step::Host;
+use crate::wheel::layout::ARM;
 
 /// The words `0x1004b5a0` stores, in [`crate::car_body::atmosphere::Atmosphere`]'s order.
 const ATMOSPHERE_OUT: [u32; 6] = [0x1017_1adc, 0x1017_1ad8, 0x1017_1ae0, 0x1017_67c8, 0x1017_67cc, 0x1017_67d0];
@@ -32,13 +33,16 @@ pub(crate) fn apply_downforce(host: &dyn Host, m: &mut Mem, p: u32) -> u32 {
     let car = m.u32(m.u32(p + 8) + 0x580);
     let def = m.u32(car + 0x34);
     let dmg = m.u32(car + 0x9f4);
+    // The wheel pointers as the step leaves them (the held slots while held, else the image's); the arms stay the
+    // image's (the wheel's layout names the offset).
+    let wheels = super::on_car_in(host, m, |s| s.wheel_pointers(car));
     let mut i = DownforceIn {
         damage: (dmg != 0).then(|| [m.u32(dmg + 0x3db4), m.u32(dmg + 0x3dbc)]),
         front: m.f32(def + 0x1fc),
         rear: m.f32(def + 0x20c),
         density: ngp::data_f32(m, 0x1017_1ae0),
         speed: read_car(host, m, car, car_slot::forward_speed),
-        wheel_arms: [0x470, 0x474, 0x478, 0x47c].map(|o| m.f32(m.u32(car + o) + 0x8b4)),
+        wheel_arms: wheels.map(|wheel| m.f32(wheel + ARM)),
         force_sum: solid_f32(host, m, car + 0x378),
         moment_sum: solid_f32(host, m, car + 0x310),
     };
@@ -63,7 +67,7 @@ pub(crate) fn apply_downforce(host: &dyn Host, m: &mut Mem, p: u32) -> u32 {
     match o.path {
         Path::NoDownforce => 8,
         Path::NoSpeed(direction) => direction as u32,
-        Path::Applied => m.u32(car + 0x474),
+        Path::Applied => wheels[1],
     }
 }
 

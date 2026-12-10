@@ -2,7 +2,7 @@
 //! children, sorted by address, with the car's solids found first. `EntityId` is an entry's position. Per entry: the
 //! address, the kind (`kind_of`, lifted once), the six list words, the parent (+0x44, every entry) and the owner
 //! (+0x3d0, hinged and mounted bodies only) as ids, and, for a solid, its held words. The car's body slots
-//! (car+0x480..+0x49c, four hinged then four mounted) are held as ids too. One search per address answers both.
+//! (car+0x470..+0x49c, four wheels, then four hinged, then four mounted) are held as ids too. One search per address answers both.
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -37,12 +37,14 @@ const LAST_WORD: u32 = 0x50;
 /// An entity's parent link (+0x44, every entry) and owner link (+0x3d0, hinged and mounted bodies only).
 const PARENT_AT: u32 = 0x44;
 const OWNER_AT: u32 = 0x3D0;
-/// The car's body slots (car+0x480 + 4 i): four hinged, then four mounted (`CCar::Vf64x`, `Vf6cx`, the step and the
-/// wiring all loop over four mounted bodies).
-const SLOTS_AT: u32 = 0x480;
-const SLOTS: u32 = 8;
-/// The first mounted slot: the four hinged slots come first.
-const MOUNTED_FIRST: u32 = 4;
+/// The car's body slots (car+0x470 + 4 i): four wheels, then four hinged, then four mounted (`CCar::Vf6cx`,
+/// the step and the wiring all loop over four mounted bodies).
+const SLOTS_AT: u32 = 0x470;
+const SLOTS: u32 = 12;
+/// The first wheel, hinged and mounted slots: wheels, then hinged, then mounted.
+const WHEEL_FIRST: u32 = 0;
+const HINGED_FIRST: u32 = 4;
+const MOUNTED_FIRST: u32 = 8;
 
 /// The index in an entry's list words of the word `off` bytes into the entity.
 fn list_slot(off: u32) -> Option<usize> {
@@ -137,11 +139,11 @@ pub struct Entities {
     bounds: Range<u32>,
     /// From the first entry's address to the last one's end: words outside it are no entry's.
     range: Range<u32>,
-    /// The car whose body slots are held (car+0x480..+0x4a0), 0 for none.
+    /// The car whose body slots are held (car+0x470..+0x49c), 0 for none.
     car_at: u32,
     /// The car's body slots as ids, with their lifted copy.
-    slots: Cell<[Option<EntityId>; 8]>,
-    slots_lifted: Cell<[Option<EntityId>; 8]>,
+    slots: Cell<[Option<EntityId>; 12]>,
+    slots_lifted: Cell<[Option<EntityId>; 12]>,
     slots_dirty: Cell<bool>,
     /// The entry the last word found was in: runs read and write one entry's words in a row.
     last: Cell<usize>,
@@ -235,10 +237,10 @@ impl Entities {
             e.owner.set(owner);
             e.owner_lifted.set(owner);
         }
-        let slot_ids: [Option<EntityId>; 8] = if car != 0 {
+        let slot_ids: [Option<EntityId>; 12] = if car != 0 {
             std::array::from_fn(|k| id_in(&starts, mem.u32(car + SLOTS_AT + 4 * k as u32)))
         } else {
-            [None; 8]
+            [None; 12]
         };
         // The car's solids resolved to ids with their extents, sorted by address.
         let mut car_ids: Vec<_> = car_names
@@ -430,7 +432,7 @@ impl Entities {
         self.entries.get(id.index()).and_then(|e| e.solid.as_ref())
     }
 
-    /// The car's body slot `i` (car+0x480 + 4 i: four hinged, then four mounted) as an id, or None.
+    /// The body's slot `i` (car+0x470 + 4 i: four wheels, four hinged, then four mounted) as an id, or None.
     fn body_slot(&self, i: u32) -> Option<EntityId> {
         self.slots.get()[i as usize]
     }
@@ -443,14 +445,24 @@ impl Entities {
         self.slots_dirty.set(true);
     }
 
+    /// The wheel slot `i` (car+0x470 + 4 i) as an id, or None.
+    pub fn wheel_slot(&self, i: u32) -> Option<EntityId> {
+        self.body_slot(WHEEL_FIRST + i)
+    }
+
+    /// Stores the wheel slot `i` (car+0x470 + 4 i).
+    pub fn set_wheel_slot(&self, i: u32, body: Option<EntityId>) {
+        self.set_body_slot(WHEEL_FIRST + i, body);
+    }
+
     /// The hinged slot `i` (car+0x480 + 4 i) as an id, or None.
     pub fn hinged_slot(&self, i: u32) -> Option<EntityId> {
-        self.body_slot(i)
+        self.body_slot(HINGED_FIRST + i)
     }
 
     /// Stores the hinged slot `i` (car+0x480 + 4 i).
     pub fn set_hinged_slot(&self, i: u32, body: Option<EntityId>) {
-        self.set_body_slot(i, body);
+        self.set_body_slot(HINGED_FIRST + i, body);
     }
 
     /// The mounted slot `i` (car+0x490 + 4 i) as an id, or None.

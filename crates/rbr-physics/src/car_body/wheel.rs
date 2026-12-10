@@ -33,9 +33,9 @@ pub fn attach_wheel<S: CarStore>(calls: &mut impl WheelCalls, mem: &mut S, car: 
     }
     let flags = mem.attach_flags(wheel);
     if flags & FLAG_WHEEL_LIST != 0 {
-        let free = (0..LIST_LEN).find(|&i| mem.u32(layout::wheel_list_at(car, i)) == 0);
+        let free = (0..LIST_LEN).find(|&i| mem.word(layout::wheel_list_at(car, i)) == 0);
         if let Some(i) = free {
-            mem.set_u32(layout::wheel_list_at(car, i), wheel);
+            mem.set_word(layout::wheel_list_at(car, i), wheel);
             mem.set_wheel_index(wheel, i);
         }
     }

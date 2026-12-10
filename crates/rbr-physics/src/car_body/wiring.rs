@@ -28,11 +28,12 @@ pub fn wire_damage<S: CarStore>(calls: &mut impl WiringCalls<S>, mem: &mut S, ca
     calls.call(callee::DRIVE_ATTACH, layout::drive_at(car), &[damage + handler::DRIVE]);
     calls.call(callee::ENGINE_ATTACH, layout::engine_at(car), &[damage + handler::ENGINE]);
     calls.call(callee::LIGHTS_ATTACH, layout::light_system_at(car), &[damage + handler::LIGHTS]);
-    for i in 0..4 {
-        let wheel = mem.u32(layout::wheel_list_at(car, i));
+    let wheels = mem.wheel_pointers(car);
+    for (i, wheel) in wheels.into_iter().enumerate() {
+        let i = i as u32;
         let attach = [handler::wheel(damage, i), handler::wheel_pair(damage, i), handler::wheel_floats(damage, i)];
         calls.call(callee::WHEEL_ATTACH, wheel, &attach);
-        calls.call(callee::WHEEL_REFRESH, mem.u32(layout::wheel_list_at(car, i)), &[]);
+        calls.call(callee::WHEEL_REFRESH, wheel, &[]);
     }
     for i in 0..4 {
         let hinged = mem.hinged_body(car, i);

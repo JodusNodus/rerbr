@@ -474,10 +474,8 @@ pub fn snapshot<S: CarStore>(mem: &mut S, calls: &mut impl SnapshotCalls<S>, car
     let template = solid_vec4(mem, car + 0x140);
     let position = calls.compose_body_into_world(mem, car, template);
     let steering = mem.steer_input(car);
-    let wheels = [0, 1, 2, 3].map(|i| {
-        let wheel = mem.u32(super::wheel_list_at(car, i));
-        (wheel != 0).then(|| [mem.f32(wheel + 0x5BC), mem.f32(wheel + 0x5AC)])
-    });
+    let wheels =
+        mem.wheel_pointers(car).map(|wheel| (wheel != 0).then(|| [mem.f32(wheel + 0x5BC), mem.f32(wheel + 0x5AC)]));
     let emitter = mem.u32(SIGNALS) + REPLAY_STATE_EMITTER;
     calls.emit_replay_state(mem, emitter, SnapshotPayload { position, orientation, steering, wheels });
 }
