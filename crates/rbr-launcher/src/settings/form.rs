@@ -90,6 +90,7 @@ pub fn load(start: &Start, mut settings: Settings) -> Result<Form, String> {
     catalog.add_tracks_folder(&here.join(rbr_btb::player::TRACKS));
     catalog.add_classic_stages(&here.join(rbr_btb::player::TRACKS));
     catalog.set_community_cars(&paths.data, &root, &here.join(crate::car_packs::DIR));
+    catalog.add_vehicles(&here.join(crate::catalog::VEHICLES), &paths.data);
     move_renamed_keys(&mut settings, &catalog.renamed);
     catalog.offer(&catalog::ngp_cars(Path::new(&or_folder(settings.ngp_physics.as_deref(), &folder.ngp_physics))));
     let data = Data::new(&paths.data, paths.patch.clone()).with_layers(paths.layers.clone());

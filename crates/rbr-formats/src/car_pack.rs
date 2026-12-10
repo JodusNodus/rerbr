@@ -450,7 +450,16 @@ mod tests {
         );
         assert_eq!(
             spec.argv(),
-            ["--car-spec", "car.json", "--car-model", "/r/Cars/evo/evo.sgc", "--car-bank", "B.bank", "--car-key", "spec-evo"]
+            [
+                "--car-spec",
+                "car.json",
+                "--car-model",
+                "/r/Cars/evo/evo.sgc",
+                "--car-bank",
+                "B.bank",
+                "--car-key",
+                "spec-evo"
+            ]
         );
         assert!(spec.take("--car-pack", "P"));
         assert_eq!(spec.check(false), Err("give one of --car-spec and --car-pack".into()));

@@ -213,11 +213,12 @@ impl Folders {
     }
 }
 
-/// The folder a car's setups are kept under: a pack car's pack name, as RSF's own folders name it; an archive
-/// car's physics folder (`c_xsara`).
+/// The folder a car's setups are kept under: a pack car's pack name, as RSF's own folders name it; a spec
+/// car's `vehicles/` folder name (`setups/<id>/`); an archive car's physics folder (`c_xsara`).
 fn car_folder(car: &Car) -> Option<String> {
     match &car.physics {
         catalog::Physics::Pack(pack) => pack_folder(pack),
+        catalog::Physics::Spec(spec) => spec.parent()?.file_name()?.to_str().map(str::to_owned),
         catalog::Physics::Archive => {
             let folder = CAR_FOLDERS.get(car.slot as usize)?.trim_end_matches('/');
             Some(folder.rsplit('/').next()?.to_owned())
@@ -244,7 +245,7 @@ fn strip_prefix_ignore_case<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
 /// The page's state for one car and surface.
 pub struct SetupPage {
     /// The car (`[CarNN]`) and surface the setup is for, and the car's name.
-    key: Option<(u32, &'static str)>,
+    key: Option<(String, &'static str)>,
     car_name: String,
     car: Result<CarSetup, String>,
     /// The car's values: their specs and ranges (`values::fields`).
@@ -307,16 +308,20 @@ impl SetupPage {
     /// reads them once RSF has copied the pack into the slot; its saved setups are RSF's per pack and its game slots
     /// the slot's. An archive slot's come from NGP's `physics.rbz` (`archive`), which has the NGP car installed in it.
     pub fn select(&mut self, here: &Path, rsf: &Path, car: &Car, archive: &Path, surface: &'static str) {
-        if self.key == Some((car.slot, surface)) && self.car_name == car.name {
+        if self.key == Some((car.key.clone(), surface)) && self.car_name == car.name {
             return;
         }
-        self.key = Some((car.slot, surface));
+        self.key = Some((car.key.clone(), surface));
         self.car_name = car.name.clone();
         self.car = match &car.physics {
             catalog::Physics::Pack(pack) => match &car.model {
                 Ok(_) => pack_setup(pack, surface),
                 Err(e) => Err(e.clone()),
             },
+            catalog::Physics::Spec(_) => Err(
+                "the setup editor is not yet for spec cars: its defaults and ranges are in car.json, not a pack's files (a saved setup still drives with it)"
+                    .into(),
+            ),
             catalog::Physics::Archive => CarSetup::load_in(archive, car.slot as usize, surface),
         };
         self.fields = values::fields(self.car.as_ref().map_or(&[][..], |c| &c.ranges));
@@ -365,7 +370,7 @@ impl SetupPage {
     }
 
     fn surface(&self) -> &'static str {
-        self.key.map_or("", |(_, s)| s)
+        self.key.as_ref().map_or("", |(_, s)| s)
     }
 
     fn default_values(&self) -> Setup {

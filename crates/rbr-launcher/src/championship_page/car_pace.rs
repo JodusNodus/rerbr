@@ -17,8 +17,10 @@ use super::pool;
 use crate::catalog::{Car, Physics, PHYSICS_DIRS};
 
 /// The car's specs from its tarmac scripts: a pack's files, or the archive slot's in NGP's `physics.rbz` at `archive`.
+/// A spec car has none here (excluded from championship pools, `words::class_cars`).
 pub fn specs(car: &Car, archive: &Path) -> Option<CarSpecs> {
     let (common, surface) = match &car.physics {
+        Physics::Spec(_) => return None,
         Physics::Pack(path) => {
             let pack = car_pack::Pack::open(path).ok()?;
             (pack.read("common.lsp").ok()?, pack.read("r_tarmac.lsp").ok()?)

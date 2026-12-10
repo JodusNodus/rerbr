@@ -94,6 +94,16 @@ impl Source {
 pub fn source(car: &Car) -> String {
     match Source::of(car) {
         Source::Retail => format!("{}, slot {}", Source::Retail.label(), car.slot),
+        Source::Added if matches!(car.physics, catalog::Physics::Spec(_)) => {
+            format!(
+                "{}, car spec in vehicles/{}",
+                Source::Added.label(),
+                car.vehicle_folder()
+                    .and_then(|p| p.file_name())
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            )
+        }
         Source::Added => format!("{}, in your cars folder", Source::Added.label()),
         _ => match car.rsf_id {
             Some(id) => format!("{} install, car {id}", Source::RallySimFans.label()),
@@ -183,7 +193,7 @@ impl CarRow {
     pub fn new(index: usize, car: &Car) -> CarRow {
         let problem = car.unavailable();
         let (title, group, source, drive, model) = match &car.physics {
-            catalog::Physics::Pack(_) => {
+            catalog::Physics::Pack(_) | catalog::Physics::Spec(_) => {
                 let source = match car.rsf_id {
                     Some(id) if !car.added => format!("RSF {id}"),
                     _ => "Added".to_owned(),
@@ -387,7 +397,24 @@ pub enum Action {
     /// Open Car setup for the car at this position of the catalog (the Cars page).
     Setups(usize),
     /// Remove the car added by the launcher with this pack folder (the Cars page).
-    Remove(String),
+    Remove(RemovedCar),
+}
+
+/// A car the Cars page can remove: an added pack car (its pack folder) or a spec car (its `vehicles/` folder).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RemovedCar {
+    Pack(String),
+    Spec(std::path::PathBuf),
+}
+
+impl RemovedCar {
+    /// The browser's confirmation key for the car.
+    fn confirm_key(&self) -> String {
+        match self {
+            RemovedCar::Pack(pack) => pack.clone(),
+            RemovedCar::Spec(folder) => folder.display().to_string(),
+        }
+    }
 }
 
 /// What the page gives the browser to draw.
@@ -799,10 +826,14 @@ fn files_folder(car: &Car, root: &str) -> Option<PathBuf> {
     }
 }
 
-/// The pack folder of an added car.
-fn added_pack(car: &Car) -> Option<String> {
+/// What removing `car` from the player's files takes, when it is a car of the player's own (an added pack car
+/// or a spec car): the Cars page only.
+fn removable(car: &Car) -> Option<RemovedCar> {
     match &car.physics {
-        catalog::Physics::Pack(path) if car.added => path.file_name().map(|n| n.to_string_lossy().into_owned()),
+        catalog::Physics::Pack(path) if car.added => {
+            path.file_name().map(|n| RemovedCar::Pack(n.to_string_lossy().into_owned()))
+        }
+        catalog::Physics::Spec(_) => car.vehicle_folder().map(|p| RemovedCar::Spec(p.to_path_buf())),
         _ => None,
     }
 }
@@ -886,18 +917,24 @@ fn actions(
             action = Some(Action::Choose(row.index));
         }
     });
-    let Some(pack) = added_pack(car).filter(|_| page) else { return action };
+    let Some(removable) = removable(car).filter(|_| page) else { return action };
+    let pack = removable.confirm_key();
     ui.add_space(10.0);
     if confirm.as_deref() == Some(pack.as_str()) {
-        ui.label(
-            RichText::new("Remove this car and its model from your files? Nothing in the game folder is touched.")
-                .color(TEXT_2),
-        );
+        let text = match &removable {
+            RemovedCar::Spec(_) => {
+                "Remove this car and its files from your vehicles folder? Nothing in the game folder is touched."
+            }
+            RemovedCar::Pack(_) => {
+                "Remove this car and its model from your files? Nothing in the game folder is touched."
+            }
+        };
+        ui.label(RichText::new(text).color(TEXT_2));
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             let remove = egui::Button::new(RichText::new("Remove").color(theme::ERROR));
             if ui.add_enabled(idle, remove).clicked() {
-                action = Some(Action::Remove(pack));
+                action = Some(Action::Remove(removable.clone()));
             }
             if ui.button("Keep it").clicked() {
                 *confirm = None;
@@ -1002,6 +1039,11 @@ mod tests {
         assert_eq!(source(&pack(None, false)), "RallySimFans install");
         assert_eq!(Source::of(&pack(Some(94), true)), Source::Added);
         assert_eq!(source(&pack(None, true)), "Added by you, in your cars folder");
+        let spec = car(catalog::Physics::Spec("/h/vehicles/delta/car.json".into()), None, true);
+        assert_eq!(Source::of(&spec), Source::Added);
+        assert_eq!(source(&spec), "Added by you, car spec in vehicles/delta");
+        let row = CarRow::new(0, &spec);
+        assert_eq!((row.kind, row.added, row.startable()), (Source::Added, true, false));
     }
 
     #[test]
