@@ -31,6 +31,7 @@ pub mod listing;
 pub mod material;
 pub mod mesh;
 pub mod needles;
+pub mod nefs;
 pub mod objects;
 pub mod pacenotes;
 pub mod preview;

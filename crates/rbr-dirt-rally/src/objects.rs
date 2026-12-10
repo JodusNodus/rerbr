@@ -266,8 +266,10 @@ pub fn resolve(ens: &str, types: &str) -> Layout {
 
 /// The props a route places; `Err` when the route has no `objects.ens` or types file.
 pub fn read(route: &Route) -> Result<Layout, String> {
-    let read =
-        |name: &str| std::fs::read_to_string(route.dir.join(name)).map_err(|e| format!("{}/{name}: {e}", route.id()));
+    let read = |name: &str| -> Result<String, String> {
+        let bytes = route.read(name).map_err(|e| format!("{}/{name}: {e}", route.id()))?;
+        String::from_utf8(bytes).map_err(|e| format!("{}/{name}: {e}", route.id()))
+    };
     Ok(resolve(&read("objects.ens")?, &read("route_objecttypes.pssg")?))
 }
 
@@ -331,9 +333,12 @@ pub(crate) mod tests {
             for entity in &layout.entities {
                 for (file, node) in &entity.parts {
                     let types = files.entry(file.clone()).or_insert_with(|| {
-                        let dir =
-                            if file.starts_with("route_") { route.dir.clone() } else { route.area_dir().to_owned() };
-                        crate::mesh::types(&crate::pssg::Pssg::read(&dir.join(file)).unwrap()).unwrap()
+                        let bytes = if file.starts_with("route_") {
+                            route.read(file).unwrap()
+                        } else {
+                            route.read_area(file).unwrap()
+                        };
+                        crate::mesh::types(&crate::pssg::Pssg::parse(bytes).unwrap()).unwrap()
                     });
                     match types.index.get(node) {
                         Some(&at) if !types.meshes[at].is_empty() => {}

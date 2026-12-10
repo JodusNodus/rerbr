@@ -45,6 +45,9 @@ fn listed(route: &Route) -> Option<Listed> {
         Kind::Rally
     } else if route.is_pikes_peak() && PIKES_PEAK_OFFERED.contains(&route.index) {
         Kind::PikesPeak
+    } else if route.is_twin_peaks() && route::course(route).is_ok() {
+        // DiRT Rally 2.0's Twin Peaks: offered like a rally stage when its course reads.
+        Kind::Rally
     } else {
         return None;
     };
@@ -89,6 +92,33 @@ mod tests {
             ]
         );
         assert_eq!(listed[0].title, "Greece, Ghymno 1, long reverse");
+    }
+
+    /// Over the DiRT Rally 2.0 install (`RBR_DIRT_RALLY_2`; skipped when unset): the rally areas' routes list
+    /// (rallycross not offered), each with a length and a `DR2_` folder, and Twin Peaks' routes when their
+    /// courses read.
+    #[test]
+    fn the_real_dirt_rally_2_install_lists_its_rally_routes() {
+        let Some(path) = std::env::var_os("RBR_DIRT_RALLY_2") else { return };
+        let install = Install::at(std::path::Path::new(&path)).expect("RBR_DIRT_RALLY_2 holds no DiRT Rally 2.0 data");
+        assert!(install.is_dirt2());
+        let listed = list(&install);
+        let rally: Vec<_> =
+            listed.iter().filter(|l| l.kind == Kind::Rally && !l.id.starts_with("usa/twin_peaks")).collect();
+        assert_eq!(rally.len(), 156, "{}", listed.iter().map(|l| l.id.as_str()).collect::<Vec<_>>().join(","));
+        for l in &rally {
+            assert!(l.folder.starts_with("DR2_"), "{}", l.folder);
+            let km = l.length.unwrap_or(0.) / 1000.;
+            assert!((0.5..40.).contains(&km), "{}: {km} km", l.id);
+        }
+        for l in listed.iter().filter(|l| l.id.starts_with("usa/twin_peaks")) {
+            eprintln!("twin peaks listed: {} {} {:?} km", l.id, l.folder, l.length.map(|m| m / 1000.));
+            assert!(l.folder.starts_with("DR2_") && l.length.is_some());
+        }
+        assert!(!listed.iter().any(|l| l.id.contains("rallycross")), "rallycross is not offered");
+        let greece = listed.iter().find(|l| l.id == "greece/greece_rally_01/route_0").unwrap();
+        assert_eq!(greece.folder, "DR2_greece_greece_rally_01_route_0");
+        assert!((greece.length.unwrap() - 9666.5).abs() < 1.0, "{}", greece.length.unwrap());
     }
 
     /// Over the install (`RBR_DIRT_RALLY`, the game folder; skipped when unset): the 72 rally routes and the 6 Pikes
