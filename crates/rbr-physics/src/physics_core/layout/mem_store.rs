@@ -205,7 +205,10 @@ impl<S: CoreFields> CoreStore for S {
     }
 
     fn event_solid(&self, event: u32, at: u32) -> u32 {
-        self.u32(event + at)
+        match self.collision() {
+            Some(c) => c.event_solid(self.mem(), self.entity_lists(), event, at),
+            None => self.u32(event + at),
+        }
     }
 
     fn event_penetration(&self, event: u32) -> f32 {
@@ -213,7 +216,11 @@ impl<S: CoreFields> CoreStore for S {
     }
 
     fn solid_advanced(&self, solid: u32) -> bool {
-        advanced_by_contact_step(self.u8(solid + SOLID_FLAGS_AT))
+        let byte = match self.entity_lists().and_then(|e| e.flags_at(solid)) {
+            Some(flags) => flags as u8,
+            None => self.u8(solid + SOLID_FLAGS_AT),
+        };
+        advanced_by_contact_step(byte)
     }
 
     fn telemetry(&self) -> u32 {

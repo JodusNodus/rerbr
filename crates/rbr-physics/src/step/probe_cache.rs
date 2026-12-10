@@ -86,6 +86,7 @@ impl KernelCall {
     pub(crate) fn tests(
         &mut self,
         mem: &mut Mem,
+        entities: Option<&crate::entities::layout::Entities>,
         ret: u32,
         frame: u32,
         start: u32,
@@ -107,7 +108,7 @@ impl KernelCall {
             let Some(pages) = mem.pages_for(node + 0xc, 4) else {
                 break Some(None);
             };
-            let Some(entry) = self.entry(mem, pages, node) else {
+            let Some(entry) = self.entry(mem, entities, pages, node) else {
                 break Some(None);
             };
             let (next, stage) = (next(mem, node), entry.stage);
@@ -146,7 +147,13 @@ impl KernelCall {
     }
 
     /// The entry of `node`, read again when anything wrote its pages since it was read.
-    fn entry(&mut self, mem: &Mem, pages: &Pages, node: u32) -> Option<&Entry> {
+    fn entry(
+        &mut self,
+        mem: &Mem,
+        entities: Option<&crate::entities::layout::Entities>,
+        pages: &Pages,
+        node: u32,
+    ) -> Option<&Entry> {
         let cache = self.cache.get_or_insert_with(|| CACHE.take().unwrap_or_else(new_cache));
         if !cache.pages.as_ref().is_some_and(|p| p.same(pages)) {
             cache.entries.fill(Entry::default());
@@ -158,7 +165,7 @@ impl KernelCall {
             return Some(&cache.entries[k]);
         }
         cache.entries[k].node = 0;
-        let read = kernel_entity(mem, node, |slot| slot == BODY_GRID)?;
+        let read = kernel_entity(mem, entities, node, |slot| slot == BODY_GRID)?;
         if !read.reads.iter().all(|&at| mem.pages_for(at, 1).is_some()) {
             return None;
         }

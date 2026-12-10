@@ -25,6 +25,11 @@ pub struct ParentFrame {
 
 impl ParentFrame {
     /// Reads the parent at `parent` (the non-null pointer at `CSolid+0x44`).
+    /// Loads the parent's frame flags through `SolidWords` (so held entity flags are read from `Entities`).
+    pub fn load_with<W: SolidWords + ?Sized>(w: &W, parent: u32) -> Self {
+        ParentFrame { updates_child: (w.word(parent + ENTITY_FLAGS) as u8) & 0x4 != 0 }
+    }
+
     pub fn load(mem: &Mem, parent: u32) -> Self {
         ParentFrame { updates_child: mem.u8(parent + ENTITY_FLAGS) & 0x4 != 0 }
     }
@@ -159,17 +164,18 @@ impl Body {
         if let Some(mem) = w.image_ref() {
             return Self::read_words(mem, this);
         }
-        // The parent (+0x44) through the held word: `word` routes a held parent id to its address, `u32` would
-        // read the image's (poisoned while held).
+        // The parent (+0x44) and flags (+0x60) through the held words: `word` routes held entity words, `u32`/`u8`
+        // would read the image's (poisoned while held).
         let parent = w.word(this + PARENT);
+        let body_flags = w.word(this + ENTITY_FLAGS) as u8;
         match w.held(this) {
-            Some(solid) => Self::from_held(solid, w.mem(), this, parent),
+            Some(solid) => Self::from_held(solid, w.mem(), this, parent, body_flags),
             None => Self::read_words(w, this),
         }
     }
 
     /// [`Body::read_words`] with the solid held: its typed state's words at once, the rest the image's.
-    fn from_held(s: &HeldSolid, mem: &Mem, this: u32, parent: u32) -> Self {
+    fn from_held(s: &HeldSolid, mem: &Mem, this: u32, parent: u32, body_flags: u8) -> Self {
         let quat = |[x, y, z, w]: [f32; 4]| Quat { x, y, z, w };
         Body {
             linear_velocity: Vec4::from(s.get(Solid::linear_velocity)),
@@ -184,7 +190,7 @@ impl Body {
             start_position: Vec4::from(s.get(Solid::start_position)),
             start_linear_velocity: Vec4::from(s.get(Solid::start_linear_velocity)),
             start_angular_velocity: Vec4::from(s.get(Solid::start_angular_velocity)),
-            body_flags: mem.u8(this + ENTITY_FLAGS),
+            body_flags,
             parent,
             step_flags: s.get(Solid::step_flags),
             sampled: s.get(Solid::sampled),
@@ -223,7 +229,7 @@ impl Body {
             start_position: vec4(w, this + START_POSITION),
             start_linear_velocity: vec4(w, this + START_LINEAR_VELOCITY),
             start_angular_velocity: vec4(w, this + START_ANGULAR_VELOCITY),
-            body_flags: w.u8(this + ENTITY_FLAGS),
+            body_flags: w.word(this + ENTITY_FLAGS) as u8,
             parent: w.word(this + PARENT),
             step_flags: w.word(this + STEP_FLAGS),
             sampled: f32::from_bits(w.word(this + 0x17C)),
@@ -254,7 +260,11 @@ impl Body {
             return self.write_words(mem, this);
         }
         match w.held(this).map(|solid| self.store_held(solid)) {
-            Some(()) => self.store_unheld(w.mem_mut(), this),
+            Some(()) => {
+                let flags = (w.word(this + ENTITY_FLAGS) & !0xff) | u32::from(self.body_flags);
+                w.set_word(this + ENTITY_FLAGS, flags);
+                self.store_unheld(w.mem_mut(), this);
+            }
             None => self.write_words(w, this),
         }
     }
@@ -292,7 +302,6 @@ impl Body {
 
     /// [`Body::write_words`]' other words, on the image.
     fn store_unheld(&self, mem: &mut Mem, this: u32) {
-        mem.map(this + ENTITY_FLAGS, &[self.body_flags]);
         mem.set_u32(this + 0x178, self.sampled_dirty);
         mem.set_u32(this + 0x30, self.state_owner);
         mem.set_u32(this + 0x1D8, self.tweak_a_dirty);

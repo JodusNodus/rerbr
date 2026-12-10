@@ -50,6 +50,14 @@ impl crate::entities::layout::FenceGroupCalls for E90BuildHost<'_> {
         let mut calls = E90SegmentHost { host: self.host, mem: self.mem.clone(), frame: esp };
         layout::build_fence_span(&mut self.mem, handler, span, prev, post, dummy, mem, &mut calls)
     }
+
+    fn dummy_word(&self, mem: &Mem, at: u32) -> u32 {
+        self.host.typed().entities.word(mem, at)
+    }
+
+    fn set_dummy_word(&mut self, mem: &mut Mem, at: u32, value: u32) {
+        self.host.typed().entities.set_word(mem, at, value);
+    }
 }
 
 /// The segment pool's calls, holding the entry esp of `Init` or of `~E90Seg`: `operator delete` enters at `-0x24`
@@ -185,6 +193,10 @@ impl crate::entities::layout::FenceSegmentCalls for E90SegmentHost<'_> {
         self.host.ran_direct();
         layout::add_bend(&mut self.mem, segment, spring, particle);
     }
+
+    fn dummy_word(&self, mem: &Mem, at: u32) -> u32 {
+        self.host.typed().entities.word(mem, at)
+    }
 }
 
 /// `E90Group::Build` (0x601470), called at `sp` as the host would call it. Native allocation keeps the original
@@ -203,6 +215,10 @@ impl crate::entities::layout::SegmentInitCalls for E90SegInitHost<'_> {
     fn normalize(&mut self, v: Vec3) -> Vec3 {
         self.host.ran_direct();
         layout::d3dx_vec3_normalize(v)
+    }
+
+    fn dummy_word(&self, mem: &Mem, at: u32) -> u32 {
+        self.host.typed().entities.word(mem, at)
     }
 }
 

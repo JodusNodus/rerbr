@@ -183,6 +183,7 @@ pub fn boot_playback(
     let image = boot::build(data, name, state.value(), race)?;
     let mut playback = Playback::from_image(image.mem.clone(), image.regs, image.slot, image.control_at, false);
     playback.runner.ngp_base = image.ngp.base;
+    playback.runner.set_stage(image.stage.clone());
     if !track_allocator {
         playback.runner.untrack_allocator();
     }

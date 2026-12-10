@@ -239,7 +239,9 @@ impl GridCalls for StateCallees<'_> {
     }
 
     fn clear_grid(&mut self, owner: u32, grid: u32, plus: u32, minus: u32) {
-        crate::collision::layout::clear_grid(&mut BodyCallees(self.host), &self.mem, owner, grid, plus, minus);
+        crate::step::collision::on_collision(self.host, &mut self.mem, |s| {
+            crate::collision::layout::clear_grid(&mut BodyCallees(self.host), s, owner, grid, plus, minus)
+        });
     }
 
     fn copy_from(&mut self, dst: u32, src: u32) -> u32 {

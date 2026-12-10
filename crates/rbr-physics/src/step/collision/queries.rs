@@ -133,7 +133,7 @@ pub(crate) fn sync_grid_at(host: &dyn Host, mem: &mut Mem, esp: u32, grid: u32, 
         return None;
     }
     let scratch = esp - 0x800 - 16 * count;
-    Some(layout::sync_grid(&mut Callees(host), mem, grid, a, b, c, scratch))
+    Some(super::on_collision(host, mem, |s| layout::sync_grid(&mut Callees(host), s, grid, a, b, c, scratch)))
 }
 
 /// `M_D760X` on `mem` without the call (a direct caller): the ray with the stage's material samples.
@@ -219,8 +219,16 @@ pub(crate) fn segment_sweep_in(
     });
 }
 
-impl GridSyncHost for Callees<'_> {
-    fn copy_transform(&mut self, _: &mut Mem, a: u32, edges: u32, worker: u32, out: u32, count: u32) {
+impl GridSyncHost<crate::collision::layout::CollisionView<'_>> for Callees<'_> {
+    fn copy_transform(
+        &mut self,
+        _: &mut crate::collision::layout::CollisionView<'_>,
+        a: u32,
+        edges: u32,
+        worker: u32,
+        out: u32,
+        count: u32,
+    ) {
         crate::step::entities::op(
             self.0,
             0,
@@ -229,8 +237,8 @@ impl GridSyncHost for Callees<'_> {
         );
     }
 
-    fn copy_vec4(&mut self, mem: &mut Mem, dst: u32, src: u32) {
-        super::copy_vec4(self.0, mem, dst, src);
+    fn copy_vec4(&mut self, mem: &mut crate::collision::layout::CollisionView<'_>, dst: u32, src: u32) {
+        super::copy_vec4(self.0, mem.mem_mut(), dst, src);
     }
 }
 

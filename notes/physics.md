@@ -635,9 +635,32 @@ Stages, each bit-exact and on the poison build; after the dispatch round (slots 
    `Option<EntityId>` over the lifted count, dirty flag; lowered as count + members), the test compares ids
    (parents through held ids, smaller set searched, tie rule kept) and step removals go through the held set;
    the lift also holds every body filed in the collision cells (`CellLinks::bodies`, e.g. fence-post dummies),
-   which the detectors pair but no state list holds. Remaining: event records, solver rows,
-   cell-link items, child lists.
+   which the detectors pair but no state list holds. Done for solver rows (2026-12-10, `refactor/entity-solver-rows`):
+   `ContactRows` and `HeldOffsetRow` hold their body as `Option<EntityId>` (resolved on lift/open, lowered back to
+   the image address on lower). Done for state lists and child lists (2026-12-10, `refactor/entity-child-lists`):
+   `Entities` holds the four state list heads (`ListHead`) and every entity's link and child list pointers
+   (`EntityLinks`: `next`, `prev`, `child_head`, `child_tail`) as `Option<EntityId>`, lowering to addresses only when
+   dirty. Done for cell-link items (2026-12-10, `refactor/entity-cell-links`): `CellLinks` holds each listed link's
+   body (+12) as an `EntityId` bound from `Entities` at lift (`bind_entities`) and serves `node_owner` through
+   `CellLinks::item`. Done for event records (2026-12-10, `refactor/entity-event-records`): `CarCollision` holds
+   active collision events' `+0xa0` (body) and `+0x98` (partner) as `EventEntities` (`Option<EntityId>`), updated on
+   `init_event`, dropped on `release_event`, lowered on lower, and served to both `CollisionView` (including
+   `refresh_event_materials`) and `CoreView::event_solid`; `step::collision::solver` routes `init_full_at`,
+   `drain_events_at`, `refresh_events_at`, `query_bodies_at`, `apply_impulse_at`, and `relative_velocity_at` through
+   `on_collision`. Stage 3 complete.
 4. Per-entity words typed: flags +0x60, grid +0x64, bounds +0x80; the world entities (ground, wall, dummy, mesh).
+   Done for flags +0x60 and grid +0x64 (2026-12-10, `refactor/entity-flags`): `Entities` holds every entity's
+   `flags` (+0x60) and `grid` (+0x64) words (owned, poisoned, lowered when dirty), routed through `Entities::read`/`write`
+   and `flags_at`/`grid_at` across `car_body`, `wheel`, `rigid_body`, `collision`, `physics_core`, `probe_cache`,
+   and `step::entities::dispatch`. Done for bounds +0x80..+0xa0 (2026-12-10, `refactor/entity-bounds`): `Entities`
+   holds every body's (`Kind::Body(_)`) lower/upper AABB bounds (+0x80..+0xa0, owned, poisoned, lowered when dirty),
+   served through `Entities::bounds_at` / `read` / `write` across `CollisionView` (`body_bounds`, `vec4`,
+   `store_vec4`), `reset_bounds`, `sync_grid_at`, `body_vf_cc_direct`, `body_box_direct`, and `kernel_entity`.
+   Done for world entities (2026-12-10, `refactor/entity-world-kinds`): `Entities` holds per-kind world fields
+   (`HeldWorld`: `HeldWall` brake-wall bounds `+0x80..+0xa0` & enabled `+0xc0`, `HeldDummy` fence links `+0x64/+0x68`,
+   pos `+0x6c..+0x78`, segments `+0x7c/+0x80`, radius `+0x84`, group `+0xb0`, `HeldMesh` collision mesh `+0x68` and
+   bounds `+0x80..+0xa0`), owned, poisoned, and lowered when dirty; `CGround` has no extra fields beyond flags/grid.
+   Stage 4 complete.
 5. Boot builds the world from the game files; the lift from the image goes.
 
 ## Scenery

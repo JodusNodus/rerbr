@@ -9,6 +9,7 @@ use std::cell::Cell;
 use std::ops::Range;
 
 use super::globals::PHYSICS_GLOBAL;
+use crate::collision::layout::CarCollision;
 use crate::entities::layout::Entities;
 use crate::mem::Mem;
 use crate::rigid_body::layout::{HeldSolid, SolidWords};
@@ -119,6 +120,10 @@ pub trait CoreFields: SolidWords {
     fn entity_lists(&self) -> Option<&Entities> {
         None
     }
+    /// The collision state a step holds, for reading event solid ids. None on the image (the per-call path).
+    fn collision(&self) -> Option<&CarCollision> {
+        None
+    }
 }
 
 impl CoreFields for Mem {
@@ -219,17 +224,23 @@ pub struct CoreView<'a> {
     mem: &'a mut Mem,
     core: Option<&'a Core>,
     entities: Option<&'a Entities>,
+    collision: Option<&'a CarCollision>,
 }
 
 impl<'a> CoreView<'a> {
     /// The store over `mem` with `core` held (none: every word on the image).
     pub fn new(mem: &'a mut Mem, core: Option<&'a Core>) -> Self {
-        CoreView { mem, core, entities: None }
+        CoreView { mem, core, entities: None, collision: None }
     }
 
     /// The store with the entity table held too (none: the entities' words on the image).
     pub fn with_entities(self, entities: Option<&'a Entities>) -> Self {
         CoreView { entities, ..self }
+    }
+
+    /// The store with the collision state held too (for event solid ids).
+    pub fn with_collision(self, collision: Option<&'a CarCollision>) -> Self {
+        CoreView { collision, ..self }
     }
 }
 
@@ -306,6 +317,11 @@ impl CoreFields for CoreView<'_> {
     #[inline]
     fn entity_lists(&self) -> Option<&Entities> {
         self.entities
+    }
+
+    #[inline]
+    fn collision(&self) -> Option<&CarCollision> {
+        self.collision
     }
 }
 

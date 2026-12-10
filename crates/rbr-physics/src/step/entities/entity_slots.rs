@@ -71,6 +71,34 @@ impl DummyCalls for DummyCallsAt<'_> {
 pub(crate) fn dummy_overlaps_at(host: &dyn Host, mem: &mut Mem, dummy: u32, entry: u32, a: u32, b: u32) -> u32 {
     let frame = aligned_frame(entry).wrapping_sub(0x3c);
     let mut calls = DummyCallsAt { host, mem: mem.clone(), frame };
+    if let Some(crate::entities::layout::HeldWorld::Dummy(d)) = host.typed().entities.world_at(dummy) {
+        let identity = mem.u32(crate::entities::layout::ROOT_IDENTITY);
+        let [origin_a, origin_b] = crate::entities::dummy::DummyCalls::origins(&mut calls, a, b, identity);
+        let (c, half_span) = crate::entities::dummy::span(origin_a, origin_b);
+        let center = crate::math::vec::Vec3 {
+            x: f32::from_bits(d.center[0]),
+            y: f32::from_bits(d.center[1]),
+            z: f32::from_bits(d.center[2]),
+        };
+        let half = crate::math::vec::Vec3 {
+            x: f32::from_bits(d.half[0]),
+            y: f32::from_bits(d.half[1]),
+            z: f32::from_bits(d.half[2]),
+        };
+        if crate::entities::dummy::overlaps(center, half, c, half_span) {
+            crate::entities::dummy::DummyCalls::group_on_hit(&mut calls, d.group);
+            // `group_on_hit` (`E90Group::Build`) may have just populated `span` (+0x7c) and `post` (+0x80).
+            let span_seg = host.typed().entities.word(mem, dummy + 0x7c);
+            if span_seg != 0 {
+                let flags = mem.u32(span_seg + 0x5c);
+                mem.set_u32(span_seg + 0x5c, flags | 0x8);
+            }
+            let post = host.typed().entities.word(mem, dummy + 0x80);
+            let flags = mem.u32(post + 0x5c);
+            mem.set_u32(post + 0x5c, flags | 0x8);
+        }
+        return 0;
+    }
     layout::dummy_span_test(mem, dummy, a, b, &mut calls);
     0
 }

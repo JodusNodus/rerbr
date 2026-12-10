@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """physics-burndown.py [--save FILE | --against FILE]: what is left of the original's memory and call structure.
 
-Per physics module, over crates/rbr-physics/src/<module> and crates/rbr-step/src/<module>*:
+Per physics module, over crates/rbr-physics/src/<module> and crates/rbr-physics/src/step/<module>*:
   frame   reads and writes of an emulated stack frame slot (`f + 0x..`, `frame + 0x..`)
   slot    addresses at an offset from a stack or frame pointer, however they are used (`frame + 0x..`,
           `sp.wrapping_sub(0x..)`, `self.entry - 0x..`, `f.at(F::HIT)`): frame structs and staged arguments count here
@@ -12,7 +12,7 @@ Per physics module, over crates/rbr-physics/src/<module> and crates/rbr-step/src
   sp      call-trait methods that take the callee's stack pointer (`sp: u32`)
   host    calls of an original function by address (`host.call`, `call_at`, `call_direct`, `call_wheel`)
   bind    bindings of an original address (`bind(`)
-A last line counts the image's readers outside the physics (crates other than rbr-physics and rbr-step): raw reads
+A last line counts the image's readers outside the physics (crates other than rbr-physics): raw reads
 and `Mem` parameters.
 --save writes the counts as JSON; --against prints each count's change from a saved file and exits 1 if any grew.
 """
@@ -35,8 +35,8 @@ COUNTS = {
 
 
 def sources(module):
-    for crate in ('rbr-physics', 'rbr-step'):
-        src = os.path.join(ROOT, crate, 'src')
+    for src in (os.path.join(ROOT, 'rbr-physics', 'src'),
+                os.path.join(ROOT, 'rbr-physics', 'src', 'step')):
         for path in (os.path.join(src, module), os.path.join(src, module + '.rs')):
             if os.path.isfile(path):
                 yield path
@@ -71,7 +71,7 @@ def outside():
     """The image's raw reads and `Mem` parameters in the crates other than the physics'."""
     reads = params = 0
     for crate in sorted(os.listdir(ROOT)):
-        if crate in ('rbr-physics', 'rbr-step'):
+        if crate == 'rbr-physics':
             continue
         for folder, _, files in os.walk(os.path.join(ROOT, crate, 'src')):
             for f in files:

@@ -119,8 +119,11 @@ pub(crate) fn e43vf6c_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32, dt:
 
 fn e43vf6c_body(host: &dyn Host, mem: &mut Mem, esp: u32, this: u32, dt: f32) {
     let def = Def::load(mem, mem.u32(this + 0x34));
-    let mut body = with_solids(host, mem, |s| s.body(this));
-    let parent = (body.parent != 0).then(|| ParentFrame::load(mem, body.parent));
+    let (mut body, parent) = with_solids(host, mem, |s| {
+        let body = s.body(this);
+        let parent = (body.parent != 0).then(|| ParentFrame::load_with(s, body.parent));
+        (body, parent)
+    });
     let mut calls = Pose { mem: mem.clone(), host, this, scratch: esp - SCRATCH_BELOW_ESP, esp };
     integrate(&mut body, &def, dt, parent, &mut calls).expect("an original callee is unavailable");
     with_solids(host, mem, |s| s.store_body(this, &body));

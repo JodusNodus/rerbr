@@ -28,7 +28,10 @@ pub fn takes_part(host: &dyn Host, mem: &mut Mem, entity: u32) -> u32 {
 pub fn has_grid(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
     host.ran_direct();
     match kind_of(mem, entity) {
-        Kind::Body(_) => collision::body_has_grid(mem, entity) as u32,
+        Kind::Body(_) => {
+            let grid = host.typed().entities.grid_at(entity).unwrap_or_else(|| collision::Body::new(entity).grid(mem));
+            (grid != 0) as u32
+        }
         kind => panic!("slot 0x10c (has grid) on {kind:?} at {entity:#x}"),
     }
 }
@@ -38,7 +41,10 @@ pub fn has_grid(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
 pub fn grid_active(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
     host.ran_direct();
     match kind_of(mem, entity) {
-        Kind::Body(_) => collision::body_grid_active(mem, entity) as u32,
+        Kind::Body(_) => {
+            let grid = host.typed().entities.grid_at(entity).unwrap_or_else(|| collision::Body::new(entity).grid(mem));
+            (grid != 0 && collision::ColGrid::new(grid).active(mem) != 0) as u32
+        }
         Kind::World(World::Ground) => crate::entities::ground::present() as u32,
         Kind::World(World::Wall) => collision::wall_tree::is_active(),
         Kind::World(World::Dummy) => crate::entities::dummy::present() as u32,
@@ -51,7 +57,9 @@ pub fn grid_active(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
 pub fn entity_grid(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
     host.ran_direct();
     match kind_of(mem, entity) {
-        Kind::Body(_) => collision::Body::new(entity).grid(mem),
+        Kind::Body(_) => {
+            host.typed().entities.grid_at(entity).unwrap_or_else(|| collision::Body::new(entity).grid(mem))
+        }
         Kind::World(_) => zero_hook(),
     }
 }
@@ -61,7 +69,10 @@ pub fn entity_grid(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
 pub fn contact_check(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
     host.ran_direct();
     match kind_of(mem, entity) {
-        Kind::Body(_) => collision::body_has_grid(mem, entity) as u32,
+        Kind::Body(_) => {
+            let grid = host.typed().entities.grid_at(entity).unwrap_or_else(|| collision::Body::new(entity).grid(mem));
+            (grid != 0) as u32
+        }
         Kind::World(World::Ground) => crate::entities::ground::present() as u32,
         Kind::World(_) => zero_hook(),
     }
@@ -218,15 +229,39 @@ pub fn box_corners(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, lo: u32, 
     let entry = crate::step::enter(host, sp);
     match kind_of(mem, this) {
         Kind::Body(_) => {
-            let done = crate::step::collision::body_box_direct(mem, entry, this, lo, hi);
+            let done = crate::step::collision::body_box_direct(host, mem, entry, this, lo, hi);
             debug_assert!(done, "body box without a frame");
             hi
         }
         Kind::World(World::Dummy) => {
-            crate::entities::layout::dummy_box(mem, this, lo, hi);
+            if let Some(crate::entities::layout::HeldWorld::Dummy(d)) = host.typed().entities.world_at(this) {
+                let c = crate::math::vec::Vec3 {
+                    x: f32::from_bits(d.center[0]),
+                    y: f32::from_bits(d.center[1]),
+                    z: f32::from_bits(d.center[2]),
+                };
+                let h = crate::math::vec::Vec3 {
+                    x: f32::from_bits(d.half[0]),
+                    y: f32::from_bits(d.half[1]),
+                    z: f32::from_bits(d.half[2]),
+                };
+                let (low, high) = crate::entities::dummy::box_corners(c, h);
+                low.store(mem, lo);
+                high.store(mem, hi);
+            } else {
+                crate::entities::layout::dummy_box(mem, this, lo, hi);
+            }
             0
         }
-        Kind::World(World::Mesh) => collision::mesh_copy_bounds(mem, this, lo, hi),
+        Kind::World(World::Mesh) => {
+            if let Some(crate::entities::layout::HeldWorld::Mesh(m)) = host.typed().entities.world_at(this) {
+                mem.set_u32s(lo, &m.lower);
+                mem.set_u32s(hi, &m.upper);
+                hi
+            } else {
+                collision::mesh_copy_bounds(mem, this, lo, hi)
+            }
+        }
         kind => panic!("slot 0x11c (box) on {kind:?} at {this:#x}"),
     }
 }

@@ -96,7 +96,7 @@ pub trait WheelStore: Raw {
     }
     /// The flags byte of a car (`car+0x60`).
     fn car_flags(&self, car: u32) -> u8 {
-        self.u8(car + CAR_FLAGS)
+        self.solid_u32(car + CAR_FLAGS) as u8
     }
     /// A float of the CDef at `off`.
     fn load_def_f32(&self, this: u32, off: u32) -> f32 {

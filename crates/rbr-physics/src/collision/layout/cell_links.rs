@@ -14,6 +14,7 @@ use std::ops::Range;
 use super::cell_table::CellTable;
 use super::typed::on_image;
 use crate::car_body::links::{self, Link, LinkRef, Links, List, ListRef};
+use crate::entities::layout::{Entities, EntityId};
 use crate::mem::Mem;
 
 /// The heads of a link block (`LookupTwin`'s 10x10 sub-cells) and their stride.
@@ -43,9 +44,11 @@ impl Hasher for AddressHasher {
 }
 
 type Records = HashMap<u32, [u32; 3], BuildHasherDefault<AddressHasher>>;
+type Items = HashMap<u32, EntityId, BuildHasherDefault<AddressHasher>>;
 
 /// The held records over a step: the link blocks known (for which lists are cells'), the bodies' links that were in
-/// the cells' lists at the lift (owned with the blocks' heads), and every record written since, by address.
+/// the cells' lists at the lift (owned with the blocks' heads), every record written since by address, and each
+/// listed link's body as an `EntityId`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CellLinks {
     /// Each link block's first head, sorted: the filled slots' at the lift and those a lookup built since.
@@ -53,6 +56,8 @@ pub struct CellLinks {
     /// The bodies' links in the cells' lists at the lift.
     listed: Vec<u32>,
     records: RefCell<Records>,
+    /// Each link's body (+12) held as an `EntityId`, bound once `Entities` is lifted.
+    items: RefCell<Items>,
 }
 
 impl CellLinks {
@@ -74,7 +79,38 @@ impl CellLinks {
         }
         listed.sort_unstable();
         listed.dedup();
-        CellLinks { blocks: RefCell::new(blocks), listed, records: RefCell::default() }
+        CellLinks { blocks: RefCell::new(blocks), listed, records: RefCell::default(), items: RefCell::default() }
+    }
+
+    /// Resolves every listed link's body (+12) into an `EntityId` using `entities`. Called once `Entities` is lifted
+    /// from the bodies [`CellLinks::bodies`] reported.
+    pub fn bind_entities(&self, image: &Mem, entities: &Entities) {
+        let mut items = self.items.borrow_mut();
+        items.clear();
+        for &link in &self.listed {
+            let body = image.u32(link + BODY_AT);
+            if let Some(id) = (body != 0).then(|| entities.id(body)).flatten() {
+                items.insert(link, id);
+            }
+        }
+    }
+
+    /// The body filed in `link` (+12), resolved through the held `EntityId` table when present (caching on first
+    /// lookup for links added after the lift).
+    #[inline]
+    pub fn item(&self, image: &Mem, entities: Option<&Entities>, link: u32) -> u32 {
+        if let Some(e) = entities {
+            if let Some(&id) = self.items.borrow().get(&link) {
+                return e.address(id);
+            }
+            let body = on_image(image, |m| m.u32(link + BODY_AT));
+            if let Some(id) = (body != 0).then(|| e.id(body)).flatten() {
+                self.items.borrow_mut().insert(link, id);
+                return e.address(id);
+            }
+            return body;
+        }
+        on_image(image, |m| m.u32(link + BODY_AT))
     }
 
     /// The bodies filed in the cells' lists at the lift, each once, sorted: every entity the detectors can pair,

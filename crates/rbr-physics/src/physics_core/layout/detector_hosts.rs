@@ -138,6 +138,10 @@ pub trait KernelHost: EntityGates {
     fn cell_next(&self, mem: &Mem, node: u32) -> u32 {
         mem.u32(node)
     }
+    /// The entity's flags word (+0x60), read from held `Entities` when present.
+    fn entity_flags(&self, mem: &Mem, entity: u32) -> u32 {
+        mem.u32(entity + 0x60)
+    }
 }
 
 /// The call of `CPhysics::PenCheck`.

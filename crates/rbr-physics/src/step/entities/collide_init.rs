@@ -128,6 +128,10 @@ impl CollideHost for CollideCalls<'_> {
     fn length(&mut self, _sp: u32, vector: u32) -> f32 {
         crate::step::collision::length(self.host, &self.mem, vector)
     }
+
+    fn body_flags(&self, mem: &Mem, body: u32) -> u32 {
+        self.host.typed().entities.flags_at(body).unwrap_or_else(|| mem.u32(body + 0x60))
+    }
 }
 
 /// `E33Mat34::CollideInit` on `this` with `(body, 0, sink)` from a caller, its eax.

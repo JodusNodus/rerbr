@@ -30,7 +30,7 @@ const TEMPS: u32 = 0x100;
 /// holds them over a step, else every word on the image (the per-call path).
 pub(crate) fn on_core_in<T>(host: &dyn crate::step::Host, mem: &mut Mem, run: impl FnOnce(&mut CoreView) -> T) -> T {
     let t = host.typed();
-    run(&mut CoreView::new(mem, Some(&t.core)).with_entities(Some(&t.entities)))
+    run(&mut CoreView::new(mem, Some(&t.core)).with_entities(Some(&t.entities)).with_collision(Some(&t.car.collision)))
 }
 
 /// [`on_core_in`] on a binding's memory and host.
