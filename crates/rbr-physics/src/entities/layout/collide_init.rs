@@ -51,6 +51,10 @@ pub trait CollideHost {
     fn normalize(&mut self, sp: u32, vector: u32);
     /// `CFloat3::Length` (0x473b30) of the vector (its x87 result).
     fn length(&mut self, sp: u32, vector: u32) -> f32;
+    /// Reads bodyA's flags (+0x60) through the held entity table when present.
+    fn body_flags(&self, mem: &Mem, body: u32) -> u32 {
+        mem.u32(body + BODY_FLAGS)
+    }
 }
 
 /// The collision-system copy used by entity collisions and ground probes.
@@ -180,7 +184,7 @@ pub fn collide_init(host: &mut impl CollideHost, mem: &mut Mem, this: u32, body:
         host.report(sink, event);
         hit = true;
     }
-    if mem.u32(body + BODY_FLAGS) & collide::SECOND_PASS == 0 {
+    if host.body_flags(mem, body) & collide::SECOND_PASS == 0 {
         if !hit && host.fallback_query(s - 0x10, collide_host(mem), point, out) != 0 {
             fallback_hit(host, mem, &f, body, sink, gate_a, gate_b, true);
             hit = true;

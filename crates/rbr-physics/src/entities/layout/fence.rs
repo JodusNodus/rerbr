@@ -62,6 +62,14 @@ pub trait FenceGroupCalls {
     fn build_first_post(&mut self, handler: u32, segment: u32, dummies: u32, mem: u32) -> u32;
     fn build_next_post(&mut self, handler: u32, segment: u32, dummies: u32, mem: u32) -> u32;
     fn build_span(&mut self, handler: u32, span: u32, prev: u32, post: u32, dummy: u32, mem: u32) -> u32;
+    /// Reads a dummy word (`+0x64` next, `+0xb0` group) through the held entity table when present.
+    fn dummy_word(&self, mem: &Mem, at: u32) -> u32 {
+        mem.u32(at)
+    }
+    /// Stores a dummy segment word (`+0x7c` span, `+0x80` post) through the held entity table when present.
+    fn set_dummy_word(&mut self, mem: &mut Mem, at: u32, value: u32) {
+        mem.set_u32(at, value);
+    }
 }
 
 /// `E90Group::Build` (0x601470): allocate and clear its block, initialize the segment pool, then build and link posts and
@@ -98,17 +106,17 @@ pub fn build_fence_group(mem: &mut Mem, group: u32, calls: &mut impl FenceGroupC
         mem.set_u32(pool, count);
         let (post, count) = next_segment(mem.u32(pool), mem.u32(pool + 0xc));
         mem.set_u32(pool, count);
-        cursor = calls.build_next_post(FENCE_HANDLER, post, mem.u32(dummy + 0x64), cursor);
+        cursor = calls.build_next_post(FENCE_HANDLER, post, calls.dummy_word(mem, dummy + 0x64), cursor);
         cursor = calls.build_span(FENCE_HANDLER, span, prev, post, dummy, cursor);
         mem.set_u32(prev + 0x58, span);
         mem.set_u32(span + 0x54, prev);
         mem.set_u32(span + 0x58, post);
         mem.set_u32(post + 0x54, span);
-        mem.set_u32(dummy + 0x7c, span);
-        mem.set_u32(dummy + 0x80, prev);
+        calls.set_dummy_word(mem, dummy + 0x7c, span);
+        calls.set_dummy_word(mem, dummy + 0x80, prev);
         prev = post;
     }
-    mem.set_u32(dummies + n.wrapping_sub(1).wrapping_mul(DUMMY_SIZE) + 0x80, prev);
+    calls.set_dummy_word(mem, dummies + n.wrapping_sub(1).wrapping_mul(DUMMY_SIZE) + 0x80, prev);
 }
 
 /// Calls made by `CFenceHandler::BuildPost` and `BuildSpan`. The stack offsets are relative to the helper's entry
@@ -138,6 +146,10 @@ pub trait FenceSegmentCalls {
     fn add_spring(&mut self, segment: u32, a: u32, b: u32, kind: u32, stiffness: f32) -> u32;
     fn add_fixed(&mut self, segment: u32, spring: u32);
     fn add_bend(&mut self, segment: u32, spring: u32, particle: u32);
+    /// Reads a dummy word (`+0x64` next, `+0xb0` group) through the held entity table when present.
+    fn dummy_word(&self, mem: &Mem, at: u32) -> u32 {
+        mem.u32(at)
+    }
 }
 
 /// The CRT calls `E90SegPool::Init` makes when it owns its array: `operator new`, the `eh vector` constructor and
@@ -251,7 +263,7 @@ pub fn build_fence_post(
     mut block: u32,
     calls: &mut impl FenceSegmentCalls,
 ) -> u32 {
-    let group = mem.u32(dummy + 0xb0);
+    let group = calls.dummy_word(mem, dummy + 0xb0);
     let type_at = FENCE_TYPES.wrapping_add(mem.u32(group + 0x30).wrapping_mul(FENCE_TYPE_STRIDE));
     let rows = mem.u32(type_at + 0xc);
     let height = mem.f32(type_at + 0x10);
@@ -331,7 +343,7 @@ pub fn build_fence_span(
     mut block: u32,
     calls: &mut impl FenceSegmentCalls,
 ) -> u32 {
-    let group = mem.u32(dummy + 0xb0);
+    let group = calls.dummy_word(mem, dummy + 0xb0);
     let type_at = FENCE_TYPES.wrapping_add(mem.u32(group + 0x2c).wrapping_mul(FENCE_TYPE_STRIDE));
     let cols = mem.u32(type_at + 8);
     let rows = mem.u32(type_at + 0xc);
@@ -354,9 +366,10 @@ pub fn build_fence_span(
     block = calls.pins_init(span + 0x40, inner.wrapping_mul(layers).wrapping_mul(rows), block);
 
     let step = 1.0f32 / (cols as f32 - 1.0f32);
-    let dy = (mem.f32(mem.u32(dummy + 0x64) + 0x70) - mem.f32(dummy + 0x70)) * step;
-    let dx = mem.f32(mem.u32(dummy + 0x64) + 0x6c) - mem.f32(dummy + 0x6c);
-    let dz = mem.f32(mem.u32(dummy + 0x64) + 0x74) - mem.f32(dummy + 0x74);
+    let next_dummy = calls.dummy_word(mem, dummy + 0x64);
+    let dy = (mem.f32(next_dummy + 0x70) - mem.f32(dummy + 0x70)) * step;
+    let dx = mem.f32(next_dummy + 0x6c) - mem.f32(dummy + 0x6c);
+    let dz = mem.f32(next_dummy + 0x74) - mem.f32(dummy + 0x74);
     let row_step = 0.0f32 - height / rows.wrapping_sub(1) as f32;
     let mut last = 0u32;
     for layer in 0..layers {
@@ -434,19 +447,14 @@ pub fn build_fence_span(
 pub trait SegmentInitCalls {
     /// `D3DXVec3Normalize` of the direction or the side: the unit vector, three floats. A leaf run as the port.
     fn normalize(&mut self, v: Vec3) -> Vec3;
+    fn dummy_word(&self, mem: &Mem, at: u32) -> u32 {
+        mem.u32(at)
+    }
 }
 
 /// The up vector `E90Seg::Init` uses (0x16fc524), and the bit 0 of 0x16fc530 that says it is stored.
 const SEGMENT_UP: u32 = 0x16fc524;
 const SEGMENT_UP_GUARD: u32 = 0x16fc530;
-
-/// The position of the dummy's neighbour linked at `link` (+0x64 next, +0x68 prev), or of the dummy when it has none.
-fn neighbour_position(mem: &Mem, dummy: u32, link: u32) -> u32 {
-    match mem.u32(dummy + link) {
-        0 => dummy + 0x6c,
-        neighbour => neighbour + 0x6c,
-    }
-}
 
 /// `E90Seg::Init` (0x605b60, thiscall on the segment with `dummy`, ret 4): the owner dummy and cleared links, then the
 /// plane through the dummy along the fence line. The direction and side are normalised as values.
@@ -460,8 +468,14 @@ pub fn init_segment(mem: &mut Mem, seg: u32, dummy: u32, calls: &mut impl Segmen
         (Vec3 { x: 0.0, y: 1.0, z: 0.0 }).store(mem, SEGMENT_UP);
     }
     let up = Vec3::load(mem, SEGMENT_UP);
-    let a = neighbour_position(mem, dummy, 0x68);
-    let b = neighbour_position(mem, dummy, 0x64);
+    let a = match calls.dummy_word(mem, dummy + 0x68) {
+        0 => dummy + 0x6c,
+        neighbour => neighbour + 0x6c,
+    };
+    let b = match calls.dummy_word(mem, dummy + 0x64) {
+        0 => dummy + 0x6c,
+        neighbour => neighbour + 0x6c,
+    };
 
     let dir = calls.normalize(Vec3::load(mem, b) - Vec3::load(mem, a));
     let side = calls.normalize(dir.cross3(up));

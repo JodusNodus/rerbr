@@ -861,6 +861,22 @@ impl CollisionStore for CollisionView<'_> {
         self.body_word(object + 0x60)
     }
 
+    fn mesh_block(&self, object: u32) -> u32 {
+        self.body_word(object + 0xa0)
+    }
+
+    fn wall_latch(&self, wall: u32) -> u32 {
+        self.body_word(wall + 0x214)
+    }
+
+    fn set_wall_latch(&mut self, wall: u32, value: u32) {
+        self.set_body_word(wall + 0x214, value);
+    }
+
+    fn wall_mesh(&self, wall: u32) -> u32 {
+        self.body_word(wall + 0x218)
+    }
+
     fn event_body(&self, event: u32) -> u32 {
         match self.held {
             Some(h) => h.event_entities(self.mem, self.entities, event).body_addr(self.entities),

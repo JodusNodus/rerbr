@@ -152,6 +152,264 @@ fn id_in(starts: &[u32], at: u32) -> Option<EntityId> {
     })
 }
 
+/// A collision mesh's (`CCollisionMeshOpen` / `CCollisionMeshWater`) held typed fields:
+/// - `bounds`: lower (+0x70..+0x80) and upper (+0x80..+0x90) AABB bounds
+/// - `vertices`: vertex base (+0xa0)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HeldMesh {
+    pub lower: [u32; 4],
+    pub upper: [u32; 4],
+    pub vertices: u32,
+}
+
+impl HeldMesh {
+    const LOWER_AT: u32 = 0x70;
+    const UPPER_AT: u32 = 0x80;
+    const VERTICES_AT: u32 = 0xa0;
+    const END: u32 = 0xa4;
+
+    fn lift(mem: &Mem, at: u32) -> Self {
+        HeldMesh {
+            lower: std::array::from_fn(|k| mem.u32(at + Self::LOWER_AT + 4 * k as u32)),
+            upper: std::array::from_fn(|k| mem.u32(at + Self::UPPER_AT + 4 * k as u32)),
+            vertices: mem.u32(at + Self::VERTICES_AT),
+        }
+    }
+
+    fn read(self, off: u32) -> Option<u32> {
+        if !off.is_multiple_of(4) {
+            return None;
+        }
+        if (Self::LOWER_AT..Self::UPPER_AT).contains(&off) {
+            return Some(self.lower[((off - Self::LOWER_AT) / 4) as usize]);
+        }
+        if (Self::UPPER_AT..Self::UPPER_AT + 16).contains(&off) {
+            return Some(self.upper[((off - Self::UPPER_AT) / 4) as usize]);
+        }
+        (off == Self::VERTICES_AT).then_some(self.vertices)
+    }
+
+    fn mix(self, mix: &mut impl FnMut(u32)) {
+        self.lower.into_iter().for_each(&mut *mix);
+        self.upper.into_iter().for_each(&mut *mix);
+        mix(self.vertices);
+    }
+}
+
+/// A fence dummy object's (`CDummyObject`) held typed fields:
+/// - `center` (+0x94..+0xa0) and `half` (+0xa0..+0xac): box extents (x, z, y)
+/// - `group` (+0xb0): owning fence group
+/// - `span` (+0x7c) and `post` (+0x80): span and post segments (written when the fence builds on first hit)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HeldDummy {
+    pub span: u32,
+    pub post: u32,
+    pub center: [u32; 3],
+    pub half: [u32; 3],
+    pub group: u32,
+}
+
+impl HeldDummy {
+    const SPAN_AT: u32 = 0x7c;
+    const POST_AT: u32 = 0x80;
+    const CENTER_AT: u32 = 0x94;
+    const HALF_AT: u32 = 0xa0;
+    const GROUP_AT: u32 = 0xb0;
+    const END: u32 = 0xb4;
+
+    fn lift(mem: &Mem, at: u32) -> Self {
+        HeldDummy {
+            span: mem.u32(at + Self::SPAN_AT),
+            post: mem.u32(at + Self::POST_AT),
+            center: std::array::from_fn(|k| mem.u32(at + Self::CENTER_AT + 4 * k as u32)),
+            half: std::array::from_fn(|k| mem.u32(at + Self::HALF_AT + 4 * k as u32)),
+            group: mem.u32(at + Self::GROUP_AT),
+        }
+    }
+
+    fn read(self, off: u32) -> Option<u32> {
+        if !off.is_multiple_of(4) {
+            return None;
+        }
+        match off {
+            Self::SPAN_AT => Some(self.span),
+            Self::POST_AT => Some(self.post),
+            Self::GROUP_AT => Some(self.group),
+            _ if (Self::CENTER_AT..Self::CENTER_AT + 12).contains(&off) => {
+                Some(self.center[((off - Self::CENTER_AT) / 4) as usize])
+            }
+            _ if (Self::HALF_AT..Self::HALF_AT + 12).contains(&off) => {
+                Some(self.half[((off - Self::HALF_AT) / 4) as usize])
+            }
+            _ => None,
+        }
+    }
+
+    fn write(&mut self, off: u32, value: u32) -> bool {
+        match off {
+            Self::SPAN_AT => {
+                self.span = value;
+                true
+            }
+            Self::POST_AT => {
+                self.post = value;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn mix(self, mix: &mut impl FnMut(u32)) {
+        mix(self.span);
+        mix(self.post);
+        self.center.into_iter().for_each(&mut *mix);
+        self.half.into_iter().for_each(&mut *mix);
+        mix(self.group);
+    }
+}
+
+/// A brake wall's (`E34WallVf`) held typed fields:
+/// - `latch` (+0x214): mutable latch word
+/// - `mesh` (+0x218): wall mesh pointer
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HeldWall {
+    pub latch: u32,
+    pub mesh: u32,
+}
+
+impl HeldWall {
+    const LATCH_AT: u32 = 0x214;
+    const MESH_AT: u32 = 0x218;
+    const END: u32 = 0x21c;
+
+    fn lift(mem: &Mem, at: u32) -> Self {
+        HeldWall { latch: mem.u32(at + Self::LATCH_AT), mesh: mem.u32(at + Self::MESH_AT) }
+    }
+
+    fn read(self, off: u32) -> Option<u32> {
+        match off {
+            Self::LATCH_AT => Some(self.latch),
+            Self::MESH_AT => Some(self.mesh),
+            _ => None,
+        }
+    }
+
+    fn write(&mut self, off: u32, value: u32) -> bool {
+        if off == Self::LATCH_AT {
+            self.latch = value;
+            return true;
+        }
+        false
+    }
+
+    fn mix(self, mix: &mut impl FnMut(u32)) {
+        mix(self.latch);
+        mix(self.mesh);
+    }
+}
+
+/// A world entity's typed state (for `Kind::World(_)`). `Ground` holds no extra fields beyond the common entity
+/// header (its probe reads the stage's `Stage` store).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HeldWorld {
+    Ground,
+    Wall(HeldWall),
+    Dummy(HeldDummy),
+    Mesh(HeldMesh),
+}
+
+impl HeldWorld {
+    fn lift(mem: &Mem, kind: super::World, at: u32) -> Self {
+        match kind {
+            super::World::Ground => HeldWorld::Ground,
+            super::World::Wall => HeldWorld::Wall(HeldWall::lift(mem, at)),
+            super::World::Dummy => HeldWorld::Dummy(HeldDummy::lift(mem, at)),
+            super::World::Mesh => HeldWorld::Mesh(HeldMesh::lift(mem, at)),
+        }
+    }
+
+    fn extent(self) -> u32 {
+        match self {
+            HeldWorld::Ground => LAST_WORD + 4,
+            HeldWorld::Wall(_) => HeldWall::END,
+            HeldWorld::Dummy(_) => HeldDummy::END,
+            HeldWorld::Mesh(_) => HeldMesh::END,
+        }
+    }
+
+    fn read(self, off: u32) -> Option<u32> {
+        match self {
+            HeldWorld::Ground => None,
+            HeldWorld::Wall(w) => w.read(off),
+            HeldWorld::Dummy(d) => d.read(off),
+            HeldWorld::Mesh(m) => m.read(off),
+        }
+    }
+
+    fn write(&mut self, off: u32, value: u32) -> bool {
+        match self {
+            HeldWorld::Wall(w) => w.write(off, value),
+            HeldWorld::Dummy(d) => d.write(off, value),
+            HeldWorld::Ground | HeldWorld::Mesh(_) => false,
+        }
+    }
+
+    fn lower(self, lifted: Self, mem: &mut Mem, at: u32) {
+        match (self, lifted) {
+            (HeldWorld::Wall(w), HeldWorld::Wall(l)) => {
+                if w.latch != l.latch {
+                    mem.set_u32(at + HeldWall::LATCH_AT, w.latch);
+                }
+            }
+            (HeldWorld::Dummy(d), HeldWorld::Dummy(l)) => {
+                if d.span != l.span {
+                    mem.set_u32(at + HeldDummy::SPAN_AT, d.span);
+                }
+                if d.post != l.post {
+                    mem.set_u32(at + HeldDummy::POST_AT, d.post);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn owned(self, at: u32, out: &mut Vec<(Range<u32>, String)>) {
+        match self {
+            HeldWorld::Ground => {}
+            HeldWorld::Wall(_) => {
+                out.push((at + HeldWall::LATCH_AT..at + HeldWall::END, format!("wall {at:#x} fields")));
+            }
+            HeldWorld::Dummy(_) => {
+                out.push((at + HeldDummy::SPAN_AT..at + HeldDummy::POST_AT + 4, format!("dummy {at:#x} segments")));
+                out.push((at + HeldDummy::CENTER_AT..at + HeldDummy::HALF_AT + 12, format!("dummy {at:#x} extents")));
+                out.push((at + HeldDummy::GROUP_AT..at + HeldDummy::GROUP_AT + 4, format!("dummy {at:#x} group")));
+            }
+            HeldWorld::Mesh(_) => {
+                out.push((at + HeldMesh::LOWER_AT..at + HeldMesh::UPPER_AT + 16, format!("mesh {at:#x} bounds")));
+                out.push((at + HeldMesh::VERTICES_AT..at + HeldMesh::END, format!("mesh {at:#x} vertices")));
+            }
+        }
+    }
+
+    fn mix(self, mix: &mut impl FnMut(u32)) {
+        match self {
+            HeldWorld::Ground => mix(0),
+            HeldWorld::Wall(w) => {
+                mix(1);
+                w.mix(mix);
+            }
+            HeldWorld::Dummy(d) => {
+                mix(2);
+                d.mix(mix);
+            }
+            HeldWorld::Mesh(m) => {
+                mix(3);
+                m.mix(mix);
+            }
+        }
+    }
+}
+
 /// Whether `kind` holds a body's AABB bounds at `+0x80..+0xa0` (`CBody`'s `CState` bounds).
 fn has_bounds(kind: Kind) -> bool {
     matches!(kind, Kind::Body(_))
@@ -223,6 +481,9 @@ struct Entity {
     excl_members: Box<[Cell<Option<EntityId>>]>,
     excl_dirty: Cell<bool>,
     solid: Option<HeldSolid>,
+    world: Option<Cell<HeldWorld>>,
+    world_lifted: Option<Cell<HeldWorld>>,
+    world_dirty: Cell<bool>,
 }
 
 impl PartialEq for Entity {
@@ -240,6 +501,7 @@ impl PartialEq for Entity {
             self.owner.get(),
             excl(self),
             self.solid.as_ref(),
+            self.world.as_ref().map(Cell::get),
         ) == (
             other.at,
             other.kind,
@@ -251,15 +513,24 @@ impl PartialEq for Entity {
             other.owner.get(),
             excl(other),
             other.solid.as_ref(),
+            other.world.as_ref().map(Cell::get),
         )
     }
 }
 
 impl Entity {
-    /// The bytes from `at` another entity's words cannot be in: a solid's object, a body's bounds, else the common
-    /// words.
+    /// The bytes from `at` another entity's words cannot be in: a solid's object, a body's bounds, a world entity's
+    /// fields, else the common words.
     fn extent(&self) -> u32 {
-        self.solid.as_ref().map_or(if has_bounds(self.kind) { BOUNDS_END } else { LAST_WORD + 4 }, |s| s.size())
+        if let Some(s) = &self.solid {
+            s.size()
+        } else if let Some(w) = &self.world {
+            w.get().extent()
+        } else if has_bounds(self.kind) {
+            BOUNDS_END
+        } else {
+            LAST_WORD + 4
+        }
     }
 }
 
@@ -388,6 +659,10 @@ impl Entities {
                     let (name, own) = car_names.get(&at).copied().unwrap_or(("prop solid", own_of(kind)));
                     HeldSolid::lift(mem, at, name, own)
                 });
+                let world = match kind {
+                    Kind::World(w) => Some(HeldWorld::lift(mem, w, at)),
+                    Kind::Body(_) => None,
+                };
                 let (excl_set, excl_count, excl_members) = lift_exclusion(mem, &starts, at);
                 Entity {
                     at,
@@ -412,6 +687,9 @@ impl Entities {
                     excl_members,
                     excl_dirty: Cell::new(false),
                     solid,
+                    world: world.map(Cell::new),
+                    world_lifted: world.map(Cell::new),
+                    world_dirty: Cell::new(false),
                 }
             })
             .collect();
@@ -567,6 +845,15 @@ impl Entities {
             if let Some(s) = &e.solid {
                 s.lower(mem, true);
             }
+            if e.world_dirty.take() {
+                if let (Some(w), Some(l)) = (&e.world, &e.world_lifted) {
+                    let (now, lifted) = (w.get(), l.get());
+                    if now != lifted {
+                        now.lower(lifted, mem, e.at);
+                        l.set(now);
+                    }
+                }
+            }
         }
     }
 
@@ -611,6 +898,9 @@ impl Entities {
                 let fields = crate::rigid_body::layout::Solid::FIELDS.iter().chain(s.own_fields());
                 out.extend(fields.map(|f| (e.at + f.at..e.at + f.at + f.len, format!("{} {}", s.name, f.name))));
             }
+            if let Some(w) = &e.world {
+                w.get().owned(e.at, &mut out);
+            }
         }
         if self.car_at != 0 {
             out.push((self.car_at + SLOTS_AT..self.car_at + SLOTS_AT + 4 * SLOTS, "car body slots".to_string()));
@@ -653,6 +943,9 @@ impl Entities {
             if let Some(s) = &e.solid {
                 s.for_each_word(&mut mix);
             }
+            if let Some(w) = &e.world {
+                w.get().mix(&mut mix);
+            }
         }
         h
     }
@@ -690,6 +983,13 @@ impl Entities {
             let w = e.bounds.get();
             ([w[0], w[1], w[2], w[3]].map(f32::from_bits), [w[4], w[5], w[6], w[7]].map(f32::from_bits))
         })
+    }
+
+    /// The typed world state of the entity at `at`, when it is a `Kind::World(_)`.
+    #[inline]
+    pub fn world_at(&self, at: u32) -> Option<HeldWorld> {
+        let id = self.id(at)?;
+        self.entries[id.index()].world.as_ref().map(Cell::get)
     }
 
     /// The id of the entity at `at`.
@@ -887,7 +1187,15 @@ impl Entities {
                 return Some(self.address_of(e.owner.get()));
             }
             if off >= 0x100 {
-                return e.solid.as_ref()?.word(off);
+                if let Some(s) = &e.solid {
+                    return s.word(off);
+                }
+                return e.world.as_ref()?.get().read(off);
+            }
+            if let Some(w) = &e.world {
+                if let Some(word) = w.get().read(off) {
+                    return Some(word);
+                }
             }
             return list_slot(off).map(|slot| e.lists.get().read(slot, self));
         }
@@ -931,7 +1239,26 @@ impl Entities {
                 return true;
             }
             if off >= 0x100 {
-                return e.solid.as_ref().is_some_and(|s| s.set_word(off, value));
+                if let Some(s) = &e.solid {
+                    return s.set_word(off, value);
+                }
+                if let Some(w) = &e.world {
+                    let mut val = w.get();
+                    if val.write(off, value) {
+                        w.set(val);
+                        e.world_dirty.set(true);
+                        return true;
+                    }
+                }
+                return false;
+            }
+            if let Some(w) = &e.world {
+                let mut val = w.get();
+                if val.write(off, value) {
+                    w.set(val);
+                    e.world_dirty.set(true);
+                    return true;
+                }
             }
             let Some(slot) = list_slot(off) else {
                 return false;

@@ -234,10 +234,34 @@ pub fn box_corners(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, lo: u32, 
             hi
         }
         Kind::World(World::Dummy) => {
-            crate::entities::layout::dummy_box(mem, this, lo, hi);
+            if let Some(crate::entities::layout::HeldWorld::Dummy(d)) = host.typed().entities.world_at(this) {
+                let c = crate::math::vec::Vec3 {
+                    x: f32::from_bits(d.center[0]),
+                    y: f32::from_bits(d.center[1]),
+                    z: f32::from_bits(d.center[2]),
+                };
+                let h = crate::math::vec::Vec3 {
+                    x: f32::from_bits(d.half[0]),
+                    y: f32::from_bits(d.half[1]),
+                    z: f32::from_bits(d.half[2]),
+                };
+                let (low, high) = crate::entities::dummy::box_corners(c, h);
+                low.store(mem, lo);
+                high.store(mem, hi);
+            } else {
+                crate::entities::layout::dummy_box(mem, this, lo, hi);
+            }
             0
         }
-        Kind::World(World::Mesh) => collision::mesh_copy_bounds(mem, this, lo, hi),
+        Kind::World(World::Mesh) => {
+            if let Some(crate::entities::layout::HeldWorld::Mesh(m)) = host.typed().entities.world_at(this) {
+                mem.set_u32s(lo, &m.lower);
+                mem.set_u32s(hi, &m.upper);
+                hi
+            } else {
+                collision::mesh_copy_bounds(mem, this, lo, hi)
+            }
+        }
         kind => panic!("slot 0x11c (box) on {kind:?} at {this:#x}"),
     }
 }
