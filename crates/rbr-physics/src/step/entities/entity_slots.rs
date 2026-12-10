@@ -5,7 +5,7 @@ use crate::entities::ground;
 use crate::entities::hinge_stops;
 use crate::entities::layout;
 use crate::entities::layout::DummyCalls;
-use crate::entities::layout::{kind_of, Entities, EntityId};
+use crate::entities::layout::{Entities, EntityId};
 use crate::entities::slots::{self, FlagDispatch};
 use crate::entities::store::EntityStore;
 use crate::math::vec::Vec3;
@@ -33,22 +33,14 @@ fn excluder_of(entities: &Entities, id: EntityId) -> Excluder<'_> {
     Excluder { id, parent: entities.parent(id), members: entities.exclusion(id) }
 }
 
-/// Stops with what was found when the test meets an entity outside the table: its address, its kind and the caller.
-fn missing(mem: &Mem, at: u32, peer: u32) -> ! {
-    panic!(
-        "exclusion test: entity {at:#x} (kind {:?}) is not in the table (caller exclusion_test_at {at:#x} vs {peer:#x})",
-        kind_of(mem, at),
-    );
-}
-
 /// `CEntity::E43_ExclF80` (0x519f80) on `this` with `other`: 0 when the entity excludes `other`. Both are resolved
 /// to ids once, then the test compares ids (the parent recursion stays as it is in behaviour).
-pub(crate) fn exclusion_test_at(host: &dyn Host, mem: &Mem, this: u32, other: u32) -> u32 {
+pub(crate) fn exclusion_test_at(host: &dyn Host, this: u32, other: u32) -> u32 {
     host.ran_direct();
     let typed = host.typed();
     let entities = &typed.entities;
-    let this_id = entities.id(this).unwrap_or_else(|| missing(mem, this, other));
-    let other_id = entities.id(other).unwrap_or_else(|| missing(mem, other, this));
+    let id = |at: u32| entities.id(at).unwrap_or_else(|| panic!("entity {at:#x} is not in the entity table"));
+    let (this_id, other_id) = (id(this), id(other));
     let (this, other) = (excluder_of(entities, this_id), excluder_of(entities, other_id));
     exclusion_test(&mut ParentCalls { host }, &this, &other)
 }

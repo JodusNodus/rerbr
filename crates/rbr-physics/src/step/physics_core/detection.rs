@@ -153,7 +153,7 @@ impl EntityGates for Detector<'_> {
     }
 
     fn exclusion_test(&mut self, entity: u32, other: u32) -> u32 {
-        crate::step::entities::exclusion_test_at(self.host, &self.mem, entity, other)
+        crate::step::entities::exclusion_test_at(self.host, entity, other)
     }
 }
 

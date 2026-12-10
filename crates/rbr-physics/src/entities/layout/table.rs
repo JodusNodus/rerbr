@@ -94,12 +94,7 @@ fn lift_exclusion(mem: &Mem, starts: &[u32], at: u32) -> (u32, u32, Box<[Cell<Op
         return (0, 0, Box::default());
     }
     let count = mem.u32(set);
-    let members = (0..count)
-        .map(|i| {
-            let word = mem.u32(set + 4 * (i + 1));
-            Cell::new(if word == 0 { None } else { id_in(starts, word) })
-        })
-        .collect();
+    let members = (0..count).map(|i| Cell::new(id_in(starts, mem.u32(set + 4 * (i + 1))))).collect();
     (set, count, members)
 }
 
@@ -513,17 +508,7 @@ impl Entities {
     /// entity holds no set.
     pub fn exclusion(&self, id: EntityId) -> Option<Exclusion<'_>> {
         let e = &self.entries[id.index()];
-        (e.excl_set != 0).then(|| {
-            let count = e.excl_count.get();
-            assert!(
-                (count as usize) <= e.excl_members.len(),
-                "entity {:#x} (kind {:?}) exclusion count {count} past its lifted {}",
-                e.at,
-                e.kind,
-                e.excl_members.len()
-            );
-            Exclusion { set: e.excl_set, count, members: &e.excl_members }
-        })
+        (e.excl_set != 0).then(|| Exclusion { set: e.excl_set, count: e.excl_count.get(), members: &e.excl_members })
     }
 
     /// Removes `value`'s first occurrence from `this`'s held exclusion set: the members after it shift down, the
@@ -535,13 +520,6 @@ impl Entities {
             return;
         }
         let count = e.excl_count.get();
-        assert!(
-            (count as usize) <= e.excl_members.len(),
-            "entity {:#x} (kind {:?}) exclusion count {count} past its lifted {}",
-            e.at,
-            e.kind,
-            e.excl_members.len()
-        );
         let mut found = false;
         for i in 0..count {
             if found {
