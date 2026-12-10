@@ -39,11 +39,8 @@ fn the_r2_is_added_as_a_spec_car_with_its_model_and_bank_and_added_again() {
     let spec = rbr_car_spec::car::Car::read(&vehicle.join("car.json")).unwrap();
     assert_eq!(spec.name, added.name);
     assert!(spec.namespaces.contains_key("ngp"), "the filled spec carries its ngp namespace");
-    // The template's group and year, from its cars.ini section.
-    let sections = rbr_formats::ini::parse(&before).unwrap();
-    let template = sections.iter().find(|s| s.name == added.template).unwrap();
-    assert_eq!(spec.group.as_deref(), template.get("group"));
-    assert_eq!(spec.year.map(|y| y.to_string()).as_deref(), template.get("year"));
+    // The car's own group and year, from its ui_car.json (class R2, 2020).
+    assert_eq!((spec.group.as_deref(), spec.year), (Some("Group R2"), Some(2020)));
     assert!(vehicle.join("Cars/AC_R2_ford_fiesta_2020/AC_R2_ford_fiesta_2020.sgc").is_file());
     assert!(added.notes.iter().any(|n| n.starts_with("sound: the car's own")), "{:?}", added.notes);
     let audio = vehicle.join("AudioFMOD");

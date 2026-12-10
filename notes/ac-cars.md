@@ -604,7 +604,7 @@ characters as spaces, as the display name). Staged in the hidden sibling `.<id>.
 every step succeeded; nothing is written on an error or a cancel. Written there:
 - `car.json`: the v2 core filled from the single nearest peer (`rbr_ngp_car::fill_ngp`; peers = RSF's packs and the
   added cars' own, old AC and DiRT imports left out), its `ngp` namespace included. `name` is the display name
-  (`ui/ui_car.json`'s, else the folder's), `group`/`year` the template car's. A car without peers fails before
+  (`ui/ui_car.json`'s, else the folder's), `year` from `ui_car.json`, `group` when its `class` or a tag names one outright (`grA`, `R2`, `Rally1`, `WRC`; none otherwise, not the template's: user 2026-12-10). A car without peers fails before
   anything is written.
 - `Cars/AC_<folder>/`: `model::convert` on the template, written under the staging folder (`<out>/Cars/<name>/`).
   Template rule: of the added cars (`cars.ini`, ours `AC_*` and `DiRT_*` excluded) whose model has `<name>.sgc`,

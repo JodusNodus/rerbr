@@ -17,7 +17,7 @@ growing spec-fed subsystems under `experimental`. That profile stays a lab tool 
   packs; a hand-edited spec folder does what 5b's overlay would.
 - 5 (NGP reader): done as `rbr-ngp-car`'s import (212 packs round trip).
 - Decision questions: 3 chosen as nearest (`fill_ngp`), 4-5 done, 6 replaced (NGP cars run on our car through the
-  closeness tests). 1 (AC cars and records) and 2 (group/year: still the template's) are open.
+  closeness tests). 2 done (user, 2026-12-10: year and group from `ui_car.json`, the group only when the class or a tag names one outright, else none). 1 (AC cars and records) is open.
 - Still current: 1 (where today's NGP path reads what), 3 (an AC car's subsystems: input for the physical car's
   fidelity rounds and the AC importer), 4 (reliability and tiers for shipping AC cars).
 
