@@ -421,15 +421,19 @@ const TREE_REACH: f64 = 500.;
 #[cfg(test)]
 const DRAWN_BUDGET: usize = 6_000_000;
 
-/// Whether a shader draws its diffuse texture's alpha (cut-out leaves, wire fences and branches of `Object_Cov` and
-/// `Object_2SidedCov`, blended signs; the other props' alpha is a gloss or emission mask: `Object_Emis`, `Object_Norm`
-/// and `Object_Stones` carry DXT5 with varying alpha too). Trunks and `foliage_environment` are opaque.
-fn blended(shader: &str) -> bool {
-    let s = shader.to_lowercase();
+/// Whether a material draws its diffuse texture's alpha (cut-out leaves, wire fences and branches of `Object_Cov`,
+/// `Object_2SidedCov` and DiRT Rally 2.0's `Object_2Sided_NormAlpha`, blended signs, and DiRT Rally 2.0's `*_alpha_*`
+/// textures on plain `object.fx`: Spain's balustrades, `spn_alpha_01_d`); the other props' alpha is a gloss or emission
+/// mask (`Object_Emis`, `Object_Norm` and `Object_Stones` carry DXT5 with varying alpha too; a pickup's windows on
+/// `object.fx`). Trunks and `foliage_environment` are opaque.
+fn blended(m: &material::Material) -> bool {
+    let s = m.shader.to_lowercase();
     s.contains("blend")
         || s.contains("cov.fx")
+        || s.contains("normalpha")
         || ((s.starts_with("foliage") || s.starts_with("facing_foliage") || s.starts_with("treesheet"))
             && !s.contains("trunk"))
+        || material::diffuse(m).is_some_and(|t| t.to_lowercase().contains("_alpha_"))
 }
 
 /// One of the three files props are drawn from, read once.
@@ -504,8 +508,13 @@ impl Placer<'_> {
         }
         let found = source.materials.get(material);
         let texture = found.and_then(material::diffuse).and_then(|r| self.library.get(r));
-        let transparent = found.is_some_and(|f| blended(&f.shader))
-            && texture.as_ref().is_some_and(|t| matches!(t.format, texture::Format::Dxt5 | texture::Format::Bc7));
+        let dds = texture.as_ref().map(|t| t.dds());
+        // A DXT1 texture's 1-bit alpha is a cut-out on any shader (DiRT Rally 2.0's branch cards,
+        // `aus_decid_tree_01_a_br`; Spain's high fences, `core_barr_fence_high_c` on `Object_Norm`).
+        let cut_out = texture.as_ref().zip(dds.as_ref()).is_some_and(|(t, dds)| {
+            t.format == texture::Format::Dxt1 && rbr_btb::scene::alpha(dds) == rbr_btb::scene::Alpha::Cutout
+        });
+        let transparent = dds.is_some() && (found.is_some_and(blended) || cut_out);
         // Solid props take their normal and specular maps; cut-outs (leaves, wire) keep the flat card.
         let mut solid = |input: &str| {
             found.filter(|_| !transparent).and_then(|f| f.textures.get(input)).and_then(|r| self.library.get(r))
@@ -513,7 +522,7 @@ impl Placer<'_> {
         let (bumped, shiny) = (solid("TNormalMap"), solid("TSpecularMap"));
         materials.push(stage::Material {
             name: format!("{file}:{material}@{}-{}", lod.0, lod.1),
-            dds: texture.map(|t| t.dds()),
+            dds,
             transparent,
             range: Some(lod.1),
             normal: bumped.as_ref().map(|t| t.normal_dds()),
