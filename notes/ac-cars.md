@@ -304,6 +304,10 @@ Mapped from AC's data (`convert::write_dynamics`, `car::aero_downforce`; a missi
 - Downforce: each wing's `0.5 rho v^2 CL chord span` at 150 km/h and sea-level density (NGP's reference, `car_body::downforce`), CL from
   the wing's table at its own `ANGLE` times `CL_GAIN`, shared between the axles by the wing's `POSITION` z from the centre of gravity,
   not below 0, to `FrontDownforce_NGP` and `RearDownforce_NGP`. Left out: the ground-height table, the zone factors.
+  A downforce key the reference pack lacks is added (`ngp_adapter::write_downforce`): it was written only where the pack
+  had it, so a peer with no `FrontDownforce_NGP` lost the car's front downforce — the E30's 169 N of 358 N, about half.
+  After: `soll_bmw_m3_e30_gra_rally` front 169 N added (total 189 -> 358 N), stage 504 0-100 13.50 -> 13.40 s, peak
+  39.2 -> 39.5 m/s; `rl_lancia_delta_s4_gravel` front 157 N added (469 -> 626 N), 0-100 and peak unchanged.
 - Left, no counterpart or no verified one: the clutch (`[CLUTCH] MAX_TORQUE`: NGP has no clutch capacity key, only the launch help),
   gearshift times (`CHANGE_UP/DN_TIME`, autoclutch: NGP's `ShiftLatency_NGP` and gear actuator times are not read by the port, so their
   meaning is unverified), engine braking (`[COAST_REF]`: NGP's engine friction comes from its thermal model's coefficients), brake

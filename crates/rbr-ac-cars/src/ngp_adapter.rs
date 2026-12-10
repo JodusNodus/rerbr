@@ -95,6 +95,11 @@ pub struct Report {
     pub notes: Vec<String>,
     /// Every key of the pack and where its value came from (a pack with no donor only).
     pub provenance: Vec<Provenance>,
+    /// `[front, rear]`: the axle's suspension geometry is the spec's hardpoints fitted to a strut (`geometry`),
+    /// not the reference's kept linkage.
+    pub fitted: [bool; 2],
+    /// Per wheel `[LF, RF, LR, RR]`: a kept axle whose inclination was solved for the spec's static camber.
+    pub camber_solved: [bool; 4],
 }
 
 struct Pack {
@@ -343,6 +348,26 @@ fn write_gear_rows(e: &mut Edit, ratios: &[f64], final_drive: f64, layout: &gear
     Ok(())
 }
 
+/// `common.lsp` `CAR_ROOT`: the downforce keys, added where the reference pack lacks one. A pack that omits
+/// `FrontDownforce_NGP` (several do, meaning 0) used to lose the car's front downforce at `set_if`: the E30's
+/// 169 N of 358 N, about half its downforce. The keys are ordinary car-root tweaks the loader reads when present,
+/// so a missing one is added after its fellow or after `DragCoefficient`/`FrontArea`.
+fn write_downforce(e: &mut Edit, front: f64, rear: f64) -> Result<(), String> {
+    let set = |e: &mut Edit, key: &str, value: f64, anchors: &[&str]| -> Result<(), String> {
+        if e.lsp.get(&["CAR_ROOT"], key).is_ok() {
+            return e.num(&["CAR_ROOT"], key, value.round());
+        }
+        for after in anchors {
+            if e.lsp.get(&["CAR_ROOT"], after).is_ok() {
+                return e.set_or_add(&["CAR_ROOT"], key, &n(value.round()), after);
+            }
+        }
+        Err(format!("no anchor for {key} in CAR_ROOT"))
+    };
+    set(e, "FrontDownforce_NGP", front, &["RearDownforce_NGP", "DragCoefficient", "FrontArea"])?;
+    set(e, "RearDownforce_NGP", rear, &["FrontDownforce_NGP", "DragCoefficient", "FrontArea"])
+}
+
 /// `r_<surface>.lsp` `DriveOptions`: an AWD car's fixed front/rear torque split as NGP's drivetrain type 7.
 /// AC splits the engine torque by `FRONT_SHARE` whatever the centre diff's lock (the front shafts take
 /// `2sΔ`, the rears `2(1-s)Δ`); NGP has no split on types 1 to 6 (the split factor is a fixed 50:50), and on
@@ -387,14 +412,28 @@ pub fn reference<'a>(corpus: &'a [crate::corpus::Peer], spec: &CarSpec) -> Resul
 
 /// The spec as a pack on the reference chosen from `corpus` ([`reference`]), written to `out`.
 pub fn adapt(spec: &CarSpec, corpus: &[crate::corpus::Peer], out: &Path) -> Result<Report, String> {
+    let (files, report) = adapt_files(spec, corpus)?;
+    for (name, bytes) in &files {
+        let path = out.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| format!("{}: {e}", path.display()))?;
+        std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    Ok(report)
+}
+
+/// [`adapt`] without writing: the adapted pack's files by name and its [`Report`], for the caller that turns the
+/// pack into a version 2 car (`spec::car_from_spec` imports it) instead of writing it.
+pub fn adapt_files(
+    spec: &CarSpec,
+    corpus: &[crate::corpus::Peer],
+) -> Result<(BTreeMap<String, Vec<u8>>, Report), String> {
     let r = reference(corpus, spec)?;
     let files = r.files.iter().map(|(name, block)| (name.clone(), block.text().into_bytes())).collect();
     let mut pack = Pack { files, report: Report::default(), writes: Vec::new(), ref_writes: Vec::new() };
     pack.report.notes.push(format!("reference pack: {} (nearest by drive layout, gear count, mass and power)", r.name));
     apply(spec, &mut pack, true)?;
     pack.report.provenance = provenance::classify(&pack.files, None, &pack.writes, &pack.ref_writes)?;
-    pack.write(out)?;
-    Ok(pack.report)
+    Ok((pack.files, pack.report))
 }
 
 /// The spec onto a copy of the donor pack at `donor`, written to `out`.
@@ -549,7 +588,10 @@ fn apply(spec: &CarSpec, pack: &mut Pack, gear_count_free: bool) -> Result<(), S
             }
         };
         match axle_geometry(spec, i == 1, &params).and_then(sane) {
-            Ok(g) => axles[i] = Some(g),
+            Ok(g) => {
+                axles[i] = Some(g);
+                pack.report.fitted[i] = true;
+            }
             Err(e) => pack.report.notes.push(format!("{name} suspension kept from the baseline: {e}")),
         }
     }
@@ -583,7 +625,10 @@ fn apply(spec: &CarSpec, pack: &mut Pack, gear_count_free: bool) -> Result<(), S
                 Ok((t, a, dz))
             })();
             match solved {
-                Ok(k) => (kept[i], kept[i + 1]) = (Some(k), Some(k)),
+                Ok(k) => {
+                    (kept[i], kept[i + 1]) = (Some(k), Some(k));
+                    (pack.report.camber_solved[i], pack.report.camber_solved[i + 1]) = (true, true);
+                }
                 Err(e) => pack
                     .report
                     .notes
@@ -659,8 +704,7 @@ fn apply(spec: &CarSpec, pack: &mut Pack, gear_count_free: bool) -> Result<(), S
         // square of the speed).
         if let Some(d) = spec.aero.downforce {
             let scale = (NGP_DOWNFORCE_SPEED / d.reference_speed).powi(2);
-            e.set_if(&["CAR_ROOT"], "FrontDownforce_NGP", (d.front * scale).round())?;
-            e.set_if(&["CAR_ROOT"], "RearDownforce_NGP", (d.rear * scale).round())?;
+            write_downforce(e, d.front * scale, d.rear * scale)?;
         }
         // The engine's size: NGP's `CylinderVolume_NGP` is a quarter of the displacement on every car, whatever its
         // cylinder count, and `EngineMass_NGP` its thermal mass, 20 kg per litre of displacement in every installed pack.
@@ -1099,6 +1143,25 @@ mod tests {
         // Out-of-range shares clamp to the axles.
         write_torque_split(&mut e, Some(1.4)).unwrap();
         assert_eq!(e.get_f64(&["DriveOptions"], "TorqueSplit_NGP").unwrap(), 0.0);
+    }
+
+    #[test]
+    fn a_missing_downforce_key_is_added_not_dropped() {
+        // The E30's peer: a rear key, no front key. The front force must land, not vanish.
+        let mut e = Edit::new(
+            Lsp::new("((\"CAR_ROOT\"\n FrontArea\t1.9\n DragCoefficient\t0.4\n RearDownforce_NGP\t250\n))\n".into()),
+            "common",
+        );
+        write_downforce(&mut e, 169.2, 189.0).unwrap();
+        assert_eq!(e.get_f64(&["CAR_ROOT"], "FrontDownforce_NGP").unwrap(), 169.0);
+        assert_eq!(e.get_f64(&["CAR_ROOT"], "RearDownforce_NGP").unwrap(), 189.0);
+        // Both missing: added after DragCoefficient.
+        let mut e =
+            Edit::new(Lsp::new("((\"CAR_ROOT\"\n DragCoefficient\t0.4\n InverseMass\t0.001\n))\n".into()), "common");
+        write_downforce(&mut e, 100.0, 200.0).unwrap();
+        assert_eq!(e.get_f64(&["CAR_ROOT"], "FrontDownforce_NGP").unwrap(), 100.0);
+        assert_eq!(e.get_f64(&["CAR_ROOT"], "RearDownforce_NGP").unwrap(), 200.0);
+        assert!(e.lsp.text.find("FrontDownforce_NGP").unwrap() < e.lsp.text.find("InverseMass").unwrap());
     }
 
     fn diff(power_lock: f64, coast_lock: f64, preload: f64) -> Diff {

@@ -18,7 +18,7 @@ fn run() -> Result<(), String> {
         [c, d, ..] => (c.as_str(), Path::new(d)),
         _ => {
             return Err(
-                "usage: rbr-ac-cars add CAR [--skin NAME] [--cars DIR] | list-addable [AC_ROOT] | spec CAR_DIR [--folder] --out FILE.json | pack SPEC.json --out DIR [--corpus DIR...] [--exclude NAME...] [--every N] [--provenance] | inspect|acd-check|convert|model CAR_DIR [--folder] --out DIR [--donor PACK | [--median] --corpus DIR... [--exclude NAME...] [--every N] [--provenance]]".into()
+                "usage: rbr-ac-cars add CAR [--skin NAME] [--cars DIR] | list-addable [AC_ROOT] | spec CAR_DIR [--folder] --out FILE.json [--corpus DIR...] [--exclude NAME...] [--every N] | pack SPEC.json --out DIR [--provenance] | inspect|acd-check|convert|model CAR_DIR [--folder] --out DIR [--donor PACK | [--median] --corpus DIR... [--exclude NAME...] [--every N] [--provenance]]".into()
             )
         }
     };
@@ -90,7 +90,11 @@ fn run() -> Result<(), String> {
             let out = flag("--out").ok_or("spec needs --out FILE.json")?;
             let made = rbr_ac_cars::spec::from_car_dir(dir, prefer)?;
             made.notes.iter().for_each(|n| println!("note: {n}"));
-            made.spec.write(Path::new(out))?;
+            // The version 2 car: the adapted pack imported, AC's values in the core, the reference's in the
+            // ngp namespace (marked guess at the file's source).
+            let (car, notes) = rbr_ac_cars::spec::car_from_spec(&made.spec, &corpus(&args))?;
+            notes.iter().for_each(|n| println!("note: {n}"));
+            car.write(Path::new(out))?;
             println!("spec written to {out}");
             Ok(())
         }
@@ -160,14 +164,23 @@ fn print_report(report: &rbr_ac_cars::convert::Report, args: &[String], out: &st
     println!("{} values changed; pack written to {out}", report.changes.len());
 }
 
-/// `pack SPEC.json --out DIR`: a spec onto the pack of the installed NGP car nearest it.
+/// `pack SPEC.json --out DIR`: a version 2 spec ([`rbr_car_spec::car::Car`]) exported to its NGP pack
+/// (`rbr_ngp_car::export`: the namespace's text with each hole filled from the core). A version 1 file reads
+/// upgraded but has no namespace to export, and is refused there.
 fn pack(args: &[String]) -> Result<(), String> {
     let flag = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1));
     let file = args.first().filter(|a| !a.starts_with("--")).ok_or("usage: rbr-ac-cars pack SPEC.json --out DIR")?;
-    let out = flag("--out").ok_or("pack needs --out DIR")?;
-    let spec = rbr_car_spec::CarSpec::read(Path::new(file))?;
-    let report = rbr_ac_cars::convert::convert_spec(&spec, &corpus(args), Path::new(out))?;
-    print_report(&report, args, out);
+    let out = Path::new(flag("--out").ok_or("pack needs --out DIR")?);
+    let car = rbr_car_spec::car::Car::read(Path::new(file))?;
+    if args.iter().any(|a| a == "--provenance") {
+        for (field, source) in &car.provenance {
+            println!("{field:48} {source:?}");
+        }
+        println!("fields without an entry: {:?} (the file's source)", car.source);
+    }
+    let files = rbr_ngp_car::export(&car)?;
+    rbr_ngp_car::write_dir(&files, out)?;
+    println!("pack written to {} ({} files)", out.display(), files.len());
     Ok(())
 }
 
