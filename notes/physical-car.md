@@ -162,7 +162,7 @@ Core has (v2, `rbr_car_spec::car`, `parts`) / missing for the physical car. A "m
 | Subsystem | Core has | Missing |
 | --- | --- | --- |
 | Body | `mass`, `inertia` (roll, pitch, yaw), `cg`, `reference` (frame), `wheelbase` (derived) | collision shape (boxes, `ngp.*`); products of inertia (none in packs) |
-| Suspension | per corner `suspension[w]` strut geometry (`lower_arm_*`, `top_mounts`, `rack_end`, `tie_rod_length`, `platform_height`, `axle_inclination`, `at_init` pose); `corners[w]` `unsprung_mass`, `spring_rate`, bump/rebound/fast damping; `axles[a]` `anti_roll_bar`, `bump_stop_rate`, fast rebound | spring free length and preload (ride height; `ngp.*`), helper springs (`ngp.*`), bump stop positions (`InnerBump/OuterBumpRubberPos`), travel limits, where each rate acts (strut or wheel: the core says "at the element the source gives" but not which), anti-roll bar's motion ratio or unit, the strut fit's own frame (`StrutDim*`, `vecStrutHub*_SF`: the pose needs it today) |
+| Suspension | per corner `suspension[w]` strut geometry (`lower_arm_*`, `top_mounts`, `rack_end`, `tie_rod_length`, `platform_height`, `axle_inclination`, `at_init` pose, derived `motion_ratio_at_init`); `corners[w]` `unsprung_mass`, `spring_rate`, `spring_free_length`, helper spring (min length, length, rate), `bump_stop_pos`, `droop_stop_pos`, `bump_stop_rate`, `bump_stop_damping`, bump/rebound/fast damping; `axles[a]` `anti_roll_bar`, `bump_stop_rate`, `bump_stop_damping{,_rebound}`, fast rebound | the droop stop's rate and force (`DroopStiffness`, 600000 in every pack, still `ngp.*`), the bump rubber's progressive wrapper shaping, where each rate acts is settled for the strut terms (along the strut) but the anti-roll bar's motion ratio or unit is not, the strut fit's own frame (`StrutDim*`, `vecStrutHub*_SF`: the pose needs it today) |
 | Steering | `steering_wheel_lock_rad`, `rack_travel_per_turn`, `rack_axis`, rack ends and tie rods | column inertia and friction (FFB), power assist |
 | Tyres | `tyre_radius` | the whole section: size (width, aspect, rim), pressure, mass and spin inertia, hub offset (`HubOffset_NGP`), the brush's parameters; `rbr_tyre::Wheel` today is NGP's tables (`CrnMyFct_L`, ...) and its `ForceInput::grip` NGP's static friction |
 | Surfaces | (world, not car) | the tyre's friction per surface class: NGP's `SFric`/`WetSlope` per tyre type; a world-or-tyre decision (questions) |
@@ -219,23 +219,58 @@ the launch and the open diffs (NGP's locked centre diff and slip-controlled laun
 the shift/clutch losses; braking is the locked-wheel friction level. Full per-car table from the slice-1
 run is in the worker report (ours: `examples/pace`, NGP: pad traces as above).
 
+## Slice 2: ride height (built on `physics/car-slice2-ride`)
+
+The strut terms are core fields now, stored as the source states them along the strut, layered by surface like
+`platform_height`: `corners[w]` `spring_free_length` (`SpringLength`), `helper_spring_min_length`,
+`helper_spring_length`, `helper_spring_rate`, `bump_stop_pos` (`InnerBumpRubberPos`), `droop_stop_pos`
+(`OuterBumpRubberPos`), `bump_stop_rate` (`BumpRubberStiffness`), `bump_stop_damping` (`DampingBumpRubber`), and
+`axles[a]` `bump_stop_damping`, `bump_stop_damping_rebound` (`BumpStopDampingBump/Rebound{Front,Rear}_NGP`), all
+mapped both ways in `rbr-ngp-car` (`cargo test -p rbr-ngp-car` and the init trees bit-equal on the 42 packs,
+`gate.sh` PASS). `suspension[w].motion_ratio_at_init` is a derived view beside `at_init`: the hub's rise per
+metre of strut travel fallen there (the pose function 10 mm either side of the rest travel; 1.05-1.30 across the
+42 cars, not the strut axis's vertical component, about 0.98). The corner converts wheel travel to strut travel
+by that ratio (linearised at init) and takes the strut force's vertical component (by the strut axis at init)
+as the load; spring and helper follow NGP's step (the helper in series while the main force is below its
+span), the bump rubber engages at its position in the `platform_height + travel` coordinate with the axle
+setup's rate/damping overriding the corner rubber's where one is given, and the travel limits are NGP's clamp
+(0.05 m below the bump position, 0.02 m above the droop position). The droop stop's force is not modelled
+(the wheel hangs at the clamp), nor the bump wrapper's progressive and 0.3 shaping of its damping. Documented
+fallbacks remain only for a core that states no strut terms (AC, synthetic cars), never per car.
+
+Measured as slice 1 (42 cars, flat pad): CG height median +18 mm (-8..+54) becomes +4 mm (-15..+39), mean
+absolute error 17 to 9 mm; 0-100 is unchanged (median +23 %, worst +49 % Celica ST185) and 100-0 nearly so
+(median +17 % to +18 %, worst +40 % to +42 % Audi quattro A2), so ride height was not the acceleration or
+braking gap. The remaining CG error is mostly the tyre radius the probe uses: `EffWheelRadius` where NGP's
+loaded radius is its carcass plus tread less deflection, which differ by up to 45 mm (Lada VFTS, Escort Mk II,
+Twingo R1 carry the worst of it, correlation 0.76 across the 42); that belongs to the tyre section, still
+waiting on its decision. The linearised ratio adds about +3 mm (the true ratio falls about 6 % from init to
+loaded), and the trace's CG is printed to 2 dp.
+
 ## Slice 2: diffs by kind (`physics/car-slice2-diffs`)
 
 The driveline now honours each diff's kind from the core (`DiffKind`, with the mapped lock's throttle,
 brake and speed curves added to the core and claimed in `rbr-ngp-car` from the tarmac default setup's
 control-unit maps; round trip and init trees bit-equal). Physical model, semi-implicit at 0.007 s: open
 locks nothing; locked is rigid (the impulse that equalises its outputs' speeds that step); torque-biasing
-allocates carrier torque toward the side whose tyre reacts more, capped at its preload plus its power or
-coast share of half the carrier torque beyond the even split; viscous couples in proportion to its speed
-difference (coefficient `lock_power x peak torque x` a documented default in `defaults.rs`, the core has
-no viscous key); mapped locks up to its preload torque (`*DiffMaxTorque`) times the largest of its
-throttle, brake and speed map values. Left-foot centre maps and the handbrake release stay in `ngp.*`
-(the VCU round). Measured on the same 42-car pad comparison: 0-100 median +23.2% -> +22.3% (worst Celica
-ST185 +48.9% -> +48.3%; the mapped-centre Xsara WRC and Focus improve most, +21% -> +14% and +29% -> +13%),
-100-0 median +16.6% -> +17.9% (worst +39.9% -> +29.2%), CG height unchanged (+18 mm median). On a uniform
-pad the diffs move little total force (the tyres are mostly unsaturated and the launch is clutch-bog
-limited: engine speed falls to a few hundred rpm as the gear engages, where NGP's slip-controlled launch
-holds it up; that aid is gameplay's, decision 6).
+is a slipping clutch between its outputs of `max(preload, x/2 x |carrier torque|)` (a bias ratio
+`(1+x)/(1-x)`, x its power or coast share; NGP floors the transfer at the preload); viscous couples in
+proportion to its speed difference (coefficient `lock_power x peak torque x` a documented default in
+`defaults.rs`, the core has no viscous key); mapped locks up to its preload torque (`*DiffMaxTorque`) times
+the largest of its throttle, brake and speed map values. Every coupling passes torque from the faster
+output to the slower, never past equal that step (`driveline`'s unit test). Left-foot centre maps and the
+handbrake release stay in `ngp.*` (the VCU round). The straight-line test driver holds the start heading
+(`support::hold_straight`): without it the 911 SC RS, in 50 % rear wheelspin with its rear diff locking,
+yawed into a spin no driver would leave uncorrected.
+
+Slice 2 merged, on the same 42-car pad comparison against slice 1: CG height median +18 mm -> +4 mm
+(-15..+39, mean absolute 17 -> 9 mm); 0-100 median +23.2 % -> +22.3 % (worst Celica ST185 +48.9 % ->
++48.1 %; the mapped-centre Xsara WRC and Focus improve most, +21 % -> +14 % and +29 % -> +13 %); 100-0 median
++16.6 % -> +18.4 % (worst Audi quattro A2 +39.9 % -> +29.4 %; the viscous-centre AWD cars brake longer, GC8
++18 % -> +24 %). On a uniform pad the diffs move little total force: the launch is clutch-bog limited (engine
+speed falls to a few hundred rpm as the gear engages, where NGP's slip-controlled launch holds it up; that
+aid is gameplay's, decision 6), so the comparison's 0-100 still measures NGP with its launch aid against
+ours without.
 
 ## Decisions (user, 2026-12-10)
 

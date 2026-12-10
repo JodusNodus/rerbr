@@ -144,8 +144,18 @@ pub enum Bind {
     Rebound(usize),
     FastBump(usize),
     FastBumpThreshold(usize),
+    SpringFree(usize),
+    HelperMin(usize),
+    HelperLen(usize),
+    HelperRate(usize),
+    BumpPos(usize),
+    DroopPos(usize),
+    BumpRubberRate(usize),
+    BumpRubberDamping(usize),
     RollBar(usize),
     BumpStop(usize),
+    BumpStopDamping(usize),
+    BumpStopDampingRebound(usize),
     FastRebound(usize),
     FastReboundThreshold(usize),
     LowerPivot(usize),
@@ -197,6 +207,16 @@ impl Bind {
                 | Rebound(_)
                 | FastBump(_)
                 | FastBumpThreshold(_)
+                | SpringFree(_)
+                | HelperMin(_)
+                | HelperLen(_)
+                | HelperRate(_)
+                | BumpPos(_)
+                | DroopPos(_)
+                | BumpRubberRate(_)
+                | BumpRubberDamping(_)
+                | BumpStopDamping(_)
+                | BumpStopDampingRebound(_)
                 | RollBar(_)
                 | BumpStop(_)
                 | FastRebound(_)
@@ -245,8 +265,18 @@ impl Bind {
             Rebound(w) => format!("corners.{}.rebound_damping", wheel(w)),
             FastBump(w) => format!("corners.{}.fast_bump_damping", wheel(w)),
             FastBumpThreshold(w) => format!("corners.{}.fast_bump_threshold", wheel(w)),
+            SpringFree(w) => format!("corners.{}.spring_free_length", wheel(w)),
+            HelperMin(w) => format!("corners.{}.helper_spring_min_length", wheel(w)),
+            HelperLen(w) => format!("corners.{}.helper_spring_length", wheel(w)),
+            HelperRate(w) => format!("corners.{}.helper_spring_rate", wheel(w)),
+            BumpPos(w) => format!("corners.{}.bump_stop_pos", wheel(w)),
+            DroopPos(w) => format!("corners.{}.droop_stop_pos", wheel(w)),
+            BumpRubberRate(w) => format!("corners.{}.bump_stop_rate", wheel(w)),
+            BumpRubberDamping(w) => format!("corners.{}.bump_stop_damping", wheel(w)),
             RollBar(a) => format!("axles.{}.anti_roll_bar", axle(a)),
             BumpStop(a) => format!("axles.{}.bump_stop_rate", axle(a)),
+            BumpStopDamping(a) => format!("axles.{}.bump_stop_damping", axle(a)),
+            BumpStopDampingRebound(a) => format!("axles.{}.bump_stop_damping_rebound", axle(a)),
             FastRebound(a) => format!("axles.{}.fast_rebound_damping", axle(a)),
             FastReboundThreshold(a) => format!("axles.{}.fast_rebound_threshold", axle(a)),
             LowerPivot(w) => format!("suspension.{}.lower_arm_pivot", wheel(w)),
@@ -303,8 +333,18 @@ impl Bind {
             Rebound(w) => l(&car.corners[w].rebound_damping),
             FastBump(w) => l(&car.corners[w].fast_bump_damping),
             FastBumpThreshold(w) => l(&car.corners[w].fast_bump_threshold),
+            SpringFree(w) => l(&car.corners[w].spring_free_length),
+            HelperMin(w) => l(&car.corners[w].helper_spring_min_length),
+            HelperLen(w) => l(&car.corners[w].helper_spring_length),
+            HelperRate(w) => l(&car.corners[w].helper_spring_rate),
+            BumpPos(w) => l(&car.corners[w].bump_stop_pos),
+            DroopPos(w) => l(&car.corners[w].droop_stop_pos),
+            BumpRubberRate(w) => l(&car.corners[w].bump_stop_rate),
+            BumpRubberDamping(w) => l(&car.corners[w].bump_stop_damping),
             RollBar(a) => l(&car.axles[a].anti_roll_bar),
             BumpStop(a) => l(&car.axles[a].bump_stop_rate),
+            BumpStopDamping(a) => l(&car.axles[a].bump_stop_damping),
+            BumpStopDampingRebound(a) => l(&car.axles[a].bump_stop_damping_rebound),
             FastRebound(a) => l(&car.axles[a].fast_rebound_damping),
             FastReboundThreshold(a) => l(&car.axles[a].fast_rebound_threshold),
             LowerPivot(w) => car.suspension[w].lower_arm_pivot.map(|v| Val::V(v.to_vec())),
@@ -384,8 +424,18 @@ impl Bind {
             Rebound(w) => car.corners[w].rebound_damping = l(v),
             FastBump(w) => car.corners[w].fast_bump_damping = l(v),
             FastBumpThreshold(w) => car.corners[w].fast_bump_threshold = l(v),
+            SpringFree(w) => car.corners[w].spring_free_length = l(v),
+            HelperMin(w) => car.corners[w].helper_spring_min_length = l(v),
+            HelperLen(w) => car.corners[w].helper_spring_length = l(v),
+            HelperRate(w) => car.corners[w].helper_spring_rate = l(v),
+            BumpPos(w) => car.corners[w].bump_stop_pos = l(v),
+            DroopPos(w) => car.corners[w].droop_stop_pos = l(v),
+            BumpRubberRate(w) => car.corners[w].bump_stop_rate = l(v),
+            BumpRubberDamping(w) => car.corners[w].bump_stop_damping = l(v),
             RollBar(a) => car.axles[a].anti_roll_bar = l(v),
             BumpStop(a) => car.axles[a].bump_stop_rate = l(v),
+            BumpStopDamping(a) => car.axles[a].bump_stop_damping = l(v),
+            BumpStopDampingRebound(a) => car.axles[a].bump_stop_damping_rebound = l(v),
             FastRebound(a) => car.axles[a].fast_rebound_damping = l(v),
             FastReboundThreshold(a) => car.axles[a].fast_rebound_threshold = l(v),
             LowerPivot(w) => {
@@ -593,8 +643,28 @@ pub fn slots() -> Vec<Slot> {
             ("rebound", Rebound(w), "DampingRebound"),
             ("fast_bump", FastBump(w), "DampingBumpHighSpeed"),
             ("fast_bump_threshold", FastBumpThreshold(w), "BumpHighSpeedBreak"),
+            ("spring_length", SpringFree(w), "SpringLength"),
+            ("helper_min", HelperMin(w), "HelperSpringMinLength"),
+            ("helper_length", HelperLen(w), "HelperSpringLength"),
+            ("helper_rate", HelperRate(w), "HelperSpringStiffness"),
         ] {
             add(format!("corner.{what}.{b}"), bind, Conv::Id, vec![site(Setup, &damper, key)]);
+        }
+        // The strut definition's own group in the surface file: where the stops engage and the bump
+        // rubber's rate and damping (the options files' repeated wheel keys are not this definition).
+        let rubber = [format!("CAR_WHEEL_{k}"), "SpringDamper".to_owned()];
+        for (what, bind, key) in [
+            ("bump_pos", BumpPos(w), "InnerBumpRubberPos"),
+            ("droop_pos", DroopPos(w), "OuterBumpRubberPos"),
+            ("bump_rubber_rate", BumpRubberRate(w), "BumpRubberStiffness"),
+            ("bump_rubber_damping", BumpRubberDamping(w), "DampingBumpRubber"),
+        ] {
+            add(
+                format!("corner.{what}.{b}"),
+                bind,
+                Conv::Id,
+                vec![site(Surface, &[rubber[0].as_str(), rubber[1].as_str()], key)],
+            );
         }
     }
     for (a, name) in AXLE.iter().enumerate() {
@@ -616,6 +686,18 @@ pub fn slots() -> Vec<Slot> {
             BumpStop(a),
             Conv::Id,
             vec![site(Setup, SETUP_DRIVE, &format!("BumpStopStiffness{name}_NGP"))],
+        );
+        add(
+            format!("axle.bump_stop_damping.{lower}"),
+            BumpStopDamping(a),
+            Conv::Id,
+            vec![site(Setup, SETUP_DRIVE, &format!("BumpStopDampingBump{name}_NGP"))],
+        );
+        add(
+            format!("axle.bump_stop_damping_rebound.{lower}"),
+            BumpStopDampingRebound(a),
+            Conv::Id,
+            vec![site(Setup, SETUP_DRIVE, &format!("BumpStopDampingRebound{name}_NGP"))],
         );
         add(
             format!("axle.fast_rebound.{lower}"),
@@ -747,6 +829,9 @@ pub fn param_field(group: &str, stem: &str) -> (String, Conv) {
     let field = if let Some(w) = wheel("SpringDamperOptions") {
         match stem {
             "SpringStiffness" => Some(format!("corners.{}.spring_rate", corner(w))),
+            "SpringLength" => Some(format!("corners.{}.spring_free_length", corner(w))),
+            "HelperSpringLength" => Some(format!("corners.{}.helper_spring_length", corner(w))),
+            "HelperSpringStiffness" => Some(format!("corners.{}.helper_spring_rate", corner(w))),
             "DampBump" => Some(format!("corners.{}.bump_damping", corner(w))),
             "DampRebound" => Some(format!("corners.{}.rebound_damping", corner(w))),
             "DampBumpHiSpeed" => Some(format!("corners.{}.fast_bump_damping", corner(w))),

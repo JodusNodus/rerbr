@@ -217,13 +217,37 @@ pub fn fill_parts(view: &View, car: &mut Car) {
     let Some(radius) = car.tyre_radius else { return };
     let mut centres = Vec::new();
     for (w, name) in ["LF", "RF", "LR", "RR"].into_iter().enumerate() {
-        if let Some(pose) = pose(view, w, radius, None) {
-            centres.push(pose.contact);
-            car.suspension[w].at_init = Some(pose);
+        if let Some(init_pose) = pose(view, w, radius, None) {
+            centres.push(init_pose.contact);
+            car.suspension[w].at_init = Some(init_pose);
             car.provenance.insert(
                 format!("suspension.{name}.at_init"),
                 Source::Derived("the physics' wheel pose (refresh) at the rest travel, default tarmac setup".into()),
             );
+            // The init pose's motion ratio: the hub's rise per metre of strut travel fallen, from the same
+            // pose function 10 mm either side of the rest travel.
+            let wheel = format!("CAR_WHEEL_{}", BLOCK[w]);
+            let stops = (|| {
+                let inner = view.number(Role::Surface, &[&wheel, "SpringDamper"], "InnerBumpRubberPos")? as f32;
+                let outer = view.number(Role::Surface, &[&wheel, "SpringDamper"], "OuterBumpRubberPos")? as f32;
+                Some(rest_travel(inner, outer))
+            })();
+            if let Some(t0) = stops {
+                let ratio = (|| {
+                    let below = pose(view, w, radius, Some(t0 - 0.01))?.hub[2];
+                    let above = pose(view, w, radius, Some(t0 + 0.01))?.hub[2];
+                    Some((below - above) / 0.02)
+                })();
+                if let Some(r) = ratio.filter(|r| r.is_finite() && *r > 0.0) {
+                    car.suspension[w].motion_ratio_at_init = Some(r);
+                    car.provenance.insert(
+                        format!("suspension.{name}.motion_ratio_at_init"),
+                        Source::Derived(
+                            "the physics' wheel pose (refresh) 10 mm either side of the rest travel".into(),
+                        ),
+                    );
+                }
+            }
         }
     }
     if let [lf, rf, lr, rr] = centres[..] {

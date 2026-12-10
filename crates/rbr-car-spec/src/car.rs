@@ -317,6 +317,32 @@ pub struct Corner {
     /// The fast bump stage: rate above the threshold speed.
     pub fast_bump_damping: Layered,
     pub fast_bump_threshold: Layered,
+    /// The main spring's free length along the strut as the setup has it, m (the strut travel at which its
+    /// force is zero in the main branch, offset by `helper_spring_min_length`).
+    #[serde(default)]
+    pub spring_free_length: Layered,
+    /// The helper spring's minimum length along the strut as the setup has it, m.
+    #[serde(default)]
+    pub helper_spring_min_length: Layered,
+    /// The helper spring's length along the strut as the source has it, m.
+    #[serde(default)]
+    pub helper_spring_length: Layered,
+    /// The helper spring's rate, N/m.
+    #[serde(default)]
+    pub helper_spring_rate: Layered,
+    /// Where the bump rubber engages, in the strut coordinate (`platform_height` + strut travel), m.
+    #[serde(default)]
+    pub bump_stop_pos: Layered,
+    /// Where the droop stop engages, in the same strut coordinate, m.
+    #[serde(default)]
+    pub droop_stop_pos: Layered,
+    /// The bump rubber's rate at the strut element, N/m, as the source's definition has it (an axle setup
+    /// value may override it in a simulator's own init).
+    #[serde(default)]
+    pub bump_stop_rate: Layered,
+    /// The bump rubber's damping at the strut element, N s/m, as the source's definition has it.
+    #[serde(default)]
+    pub bump_stop_damping: Layered,
 }
 
 /// What belongs to a whole axle.
@@ -325,6 +351,13 @@ pub struct AxleSetup {
     /// N/m: the force on the bar per metre of the two sides' travel difference.
     pub anti_roll_bar: Layered,
     pub bump_stop_rate: Layered,
+    /// The bump stop's damping in bump, N s/m, as the setup has it (overrides the corner's rubber damping
+    /// in a simulator's own init, where it gives one).
+    #[serde(default)]
+    pub bump_stop_damping: Layered,
+    /// The bump stop's damping in rebound, N s/m, as the setup has it.
+    #[serde(default)]
+    pub bump_stop_damping_rebound: Layered,
     pub fast_rebound_damping: Layered,
     pub fast_rebound_threshold: Layered,
     /// Static camber at rest, degrees (negative: the top leans in), as a source states it.
@@ -514,6 +547,7 @@ impl Car {
                 fast_rebound_damping: layer(axle.fast_rebound.map(|f| f.rate)),
                 fast_rebound_threshold: layer(axle.fast_rebound.map(|f| f.threshold)),
                 static_camber_deg: Some(axle.static_camber_deg),
+                ..Default::default()
             };
         }
         car

@@ -73,6 +73,14 @@ pub fn autoshift_control(
     CarControl { throttle, flags, ..Default::default() }
 }
 
+/// The straight-line runs' steering: the test driver holds the start heading (-Y) as a driver would,
+/// against the nose's drift (`forward().x`, positive turned left) and the yaw rate (positive left), so a
+/// powerful car with a locking diff that starts to rotate in wheelspin is caught, not left to spin. A car
+/// running straight reads 0 and is not steered.
+pub fn hold_straight(car: &Car) -> f32 {
+    (1.5 * car.pose().forward()[0] + 0.15 * car.body().angular_velocity[2]).clamp(-1.0, 1.0)
+}
+
 /// The pose a car is placed at on the plane: at its init height, facing the contract's -Y, at rest.
 pub fn placed_pose(car: &Car) -> CarPose {
     CarPose { position: [0.0, 0.0, car.origin_height_at_init()], orientation: [0.0, 0.0, 0.0, 1.0], velocity: [0.0; 3] }
@@ -137,15 +145,18 @@ pub fn accelerate(car: &mut Car, world: &mut FlatPlane, max_seconds: f32) -> Acc
         if drive.gear >= 1 {
             first = true;
         }
-        let control = autoshift_control(
-            1.0,
-            drive.gear,
-            drive.engine_speed,
-            drive.rev_limit,
-            car.shift_rpm(drive.gear),
-            top_gear,
-            first,
-        );
+        let control = CarControl {
+            steering: hold_straight(car),
+            ..autoshift_control(
+                1.0,
+                drive.gear,
+                drive.engine_speed,
+                drive.rev_limit,
+                car.shift_rpm(drive.gear),
+                top_gear,
+                first,
+            )
+        };
         car.step(STEP, &control, world);
         speeds.push(car.pose().speed());
         if speeds.last().copied().unwrap_or(0.0) * 3.6 >= 105.0 {
@@ -186,15 +197,18 @@ pub fn brake_from_100(car: &mut Car, world: &mut FlatPlane) -> BrakeReport {
         if drive.gear >= 1 {
             first = true;
         }
-        let control = autoshift_control(
-            1.0,
-            drive.gear,
-            drive.engine_speed,
-            drive.rev_limit,
-            car.shift_rpm(drive.gear),
-            top_gear,
-            first,
-        );
+        let control = CarControl {
+            steering: hold_straight(car),
+            ..autoshift_control(
+                1.0,
+                drive.gear,
+                drive.engine_speed,
+                drive.rev_limit,
+                car.shift_rpm(drive.gear),
+                top_gear,
+                first,
+            )
+        };
         car.step(STEP, &control, world);
         if car.pose().speed() * 3.6 >= 100.0 {
             break;

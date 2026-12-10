@@ -379,7 +379,8 @@ slots, tooth counts, `Features`, option ranges (those are the `ngp` namespace's,
   (`spec::point`); NGP's `_VF` is `[side * y, -x, ground_z + z]` (`geometry::map_point`).
 - Fields: `body` (mass, inertia `[roll, pitch, yaw]`, `cg_x` ahead of the rear axle, wheelbase, drag area, frontal area?), per axle (`kind`:
   strut / double wishbone / live axle / other, `kind_name`, hardpoints (lower pivots and ball joint, upper arm?, strut?, track rod), track, spring rate?,
-  slow bump and rebound damping?, fast stages?, anti-roll bar?, bump stop rate?, static camber, toe, hub mass, tyre width/radius/rim radius), `tyre_model` (`ngp`, `brush`),
+  slow bump and rebound damping?, fast stages?, anti-roll bar?, bump stop rate?, spring free length and helper spring
+  (lengths and rate)?, bump/droop stop positions and bump-rubber rate/damping?, static camber, toe, hub mass, tyre width/radius/rim radius), `tyre_model` (`ngp`, `brush`),
   `engine` (torque curve with boost, idle, limit, inertia, displacement?, mass?), `driveline` (layout, gear ratios, reverse, final drive, diffs by position with power/coast lock
   and preload, AWD front share?), `brakes` (max torque, front share, handbrake torque, disc radius? and mass? per axle), `aero` (downforce front/rear at a reference speed?), `steering` (lock at the wheel?, ratio?).
   `?` = optional: where unset the adapter keeps the reference pack's value and says so. A live-axle or other axle has no hardpoints: the adapter keeps the reference's block for it (a note), as before.
@@ -458,7 +459,11 @@ total, front share and handbrake torque, the steering ratio, static camber per a
 and a settable `driveline.rear_torque_split`. Of these only displacement is slot-mapped from NGP packs
 (`CylinderVolume_NGP`, a quarter of it, exact); the rest are not read from NGP packs (listed in
 `notes/car-model.md`): a fill writes them into the reference pack's text (disc, tyre, engine-mass keys) or reads
-them for its derivations (pressures, rack ratio, kept-axle camber, the fit). The core holds `Cd` and `A`; when no
+them for its derivations (pressures, rack ratio, kept-axle camber, the fit). The per-corner strut terms added for the
+physical car's ride height (`corners[w].spring_free_length`, `helper_spring_*`, `bump_stop_pos`, `droop_stop_pos`,
+`bump_stop_rate`, `bump_stop_damping`; `axles[a].bump_stop_damping{,_rebound}`) are the exception: slot-mapped from NGP
+packs both ways like the springs (see the mapping table in `notes/car-model.md`), so a filled AC car carries its
+reference pack's until its own source states them. The core holds `Cd` and `A`; when no
 outline measured `A` (10 cars of the survey), the importer states the drag area alone (`aero.drag_area`, the coarser
 level of the same description, `Aero::cd_a`) and the fill sets `Cd = CdA / A_peer`, marked Derived. Drives are unchanged by all of
 this (below).
