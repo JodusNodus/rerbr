@@ -102,6 +102,7 @@ pub struct Stopped(pub Stop);
 pub struct RunSnapshot {
     pages: Option<PagesSnapshot>,
     heap: RunHeap,
+    typed: Option<Typed>,
 }
 
 /// Runs bindings on `mem`, which must share its bytes with its clones (a backend's).
@@ -228,6 +229,22 @@ impl Runner {
         let _ = self.stage.set(stage);
     }
 
+    /// Installs pre-built typed state into the runner (poisoning its owned ranges under the `poison` feature) so
+    /// stepping and restarts never lift from the image.
+    pub fn set_typed(&self, typed: Typed) {
+        #[cfg(feature = "poison")]
+        {
+            let owned = typed.owned();
+            self.gate.hold(&owned);
+            let mut poisoned = self.raw.clone();
+            poisoned.poison(owned);
+            poisoned.watch_writes(typed.watched());
+            *self.poisoned.borrow_mut() = Some(poisoned);
+        }
+        *self.held.borrow_mut() = Some(typed);
+        self.set_stale(false);
+    }
+
     /// Lifts the car's and the physics core's typed state into typed storage for a step, with the stage's
     /// (nothing without a car, or while it is held already). With the `poison` feature
     /// the runs' memory has their words poisoned until [`Runner::lower_typed`]. Nothing is held before, so the image
@@ -241,17 +258,7 @@ impl Runner {
             return;
         }
         let stage = self.stage.get_or_init(|| Arc::new(Stage::lift(&self.raw))).clone();
-        let typed = Typed::lift(&self.raw, car, stage);
-        #[cfg(feature = "poison")]
-        {
-            let owned = typed.owned();
-            self.gate.hold(&owned);
-            let mut poisoned = self.raw.clone();
-            poisoned.poison(owned);
-            poisoned.watch_writes(typed.watched());
-            *self.poisoned.borrow_mut() = Some(poisoned);
-        }
-        *self.held.borrow_mut() = Some(typed);
+        self.set_typed(Typed::lift(&self.raw, car, stage));
     }
 
     /// The typed state for a binding that asks for it with nothing held, inside a run: lifted as a step lifts it, and
@@ -453,19 +460,20 @@ impl Runner {
         self.captures.take_speech()
     }
 
-    /// The run's memory for an in-process restart: the pages overlay and the allocator heap's bookkeeping (its
-    /// bytes live in the pages in an untracked run). Restoring writes the pages back onto themselves, so the
-    /// snapshot's pages stay valid; the heap's shared pages follow.
+    /// The run's memory for an in-process restart: the pages overlay, the allocator heap's bookkeeping (its
+    /// bytes live in the pages in an untracked run), and a clone of any held typed state. Restoring writes the pages
+    /// back onto themselves and reinstalls the typed state without re-lifting from the image.
     pub fn snapshot(&self) -> RunSnapshot {
         self.image();
         RunSnapshot {
             pages: self.raw.pages().map(|pages| pages.snapshot()),
             heap: self.heap.lock().unwrap_or_else(|p| p.into_inner()).clone(),
+            typed: self.held.borrow().clone(),
         }
     }
 
-    /// Writes a [`Runner::snapshot`] back: the pages, then the allocator heap's bookkeeping. The typed state held across
-    /// steps is dropped: the next step lifts the restored image's.
+    /// Writes a [`Runner::snapshot`] back: the pages, the allocator heap's bookkeeping, and any snapshotted typed
+    /// state (reinstalled directly without re-lifting).
     pub fn restore(&mut self, snapshot: &RunSnapshot) {
         self.drop_typed();
         if let (Some(pages), Some(snap)) = (self.raw.pages(), snapshot.pages.as_ref()) {
@@ -475,6 +483,10 @@ impl Runner {
         let current = heap.pages.clone();
         *heap = snapshot.heap.clone();
         heap.pages = current;
+        drop(heap);
+        if let Some(typed) = snapshot.typed.as_ref() {
+            self.set_typed(typed.clone());
+        }
     }
 
     /// Runs `CSpringDamper::ResetOutputs` on each strut — the wheel frame finish's damper reset, which the physics
