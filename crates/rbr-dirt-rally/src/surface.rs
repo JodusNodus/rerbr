@@ -10,8 +10,9 @@
 //! inherit from DiRT Rally's: `GD0+ > GLD+ > GLD_`, `GH0+ > GHD+`, `GR0+ > GRS+`, `TS0+ > TSD+`, `DR1+ > DRT+`,
 //! `GB0+ > GBK+`, `GV0+ > GVO+`, `GM2+ > GMD+`, `DB1+ > DBK+`, `SN1+ > SND+`. A code takes the surface of the first
 //! of itself and its ancestors DiRT Rally's table knows ([`rbr_with`]); so DiRT Rally 2.0's `GD#`, the road of most
-//! areas, is loose gravel (17), not the hard `GHD` (49) its place on Greece's road suggested; `GGL+ > GSL+` is grass,
-//! `GLL/GLF/GLS+ > GLE+` medium gravel (21), `GWS+ > GMW+` medium gravel. Only `SSS+` (`> SWL_`, the loose-snow
+//! areas, is `GLD`'s gravel, not the hard `GHD` its place on Greece's road suggested; `GGL+ > GSL+` is grass,
+//! `GLL/GLF/GLS+ > GLE+` and `GWS+ > GMW+` medium gravel. The file's `MECHANICS` give each the depth of its loose
+//! layer, which orders the gravels' ids ([`known`]). Only `SSS+` (`> SWL_`, the loose-snow
 //! class, no DiRT Rally code) keeps the packed-snow guess ([`inferred`]); every code of the 40 areas' collision (first routes)
 //! resolve. `ROK+` and `RBK+` (rock, 14 areas) inherit `TRM_`, the hard class, and stay DiRT Rally's 49.
 //! DiRT Rally has its own `GD2`/`GM2` and no materials file ([`rbr`]).
@@ -117,8 +118,7 @@ pub fn rbr_with(code: &str, materials: Option<&Materials>) -> Option<Surface> {
 /// stand only where there is no `surface_materials.xml`.
 fn legacy(code: &str) -> Option<Surface> {
     match code {
-        "GD2" => Some(Surface::Id(49)),
-        "GM2" => Some(Surface::Id(21)),
+        "GD2" | "GM2" => Some(Surface::Id(41)),
         _ => None,
     }
 }
@@ -127,15 +127,17 @@ fn legacy(code: &str) -> Option<Surface> {
 fn known(code: &str) -> Option<Surface> {
     let id = match dry(code.trim_end_matches(['+', '_'])) {
         "DEFA" | "DEFF" => return Some(Surface::Default),
-        // Gravel by its stones, shallow on the road (Greece's road is GHD, GMD and GLD under the gates), banks deeper.
-        "GLD" => 17,
-        "GMD" | "GVO" | "GLE" => 21,
-        "GHD" => 49,
+        // Gravel by the depth of its loose layer (DiRT Rally 2.0's `surface_materials.xml` `depth`: GLD 5 mm, GMD, GHD,
+        // GLE and GVO 8 mm, DRT 10 mm; one tyre class for all) on NGP's deep gravels, which RSF's gravel stages
+        // drive on: NGP's shallow ones (17, 21: 9 mm) hold the tyre almost as hard-pack.
+        "GLD" => 13,
+        "GMD" | "GVO" | "GLE" | "GHD" => 41,
         "GBK" | "GTP" => 1,
         // Rock among gravel roads (Greece), loose and coarse: never tarmac on a gravel stage.
         "ROK" | "RBK" => 49,
         "SND" | "SIL" | "SDC" | "SDT" => 9,
-        "DRT" | "DTA" => 133,
+        // Dirt is gravel's class in DiRT Rally 2.0 (`GLD_`), 10 mm deep.
+        "DRT" | "DTA" => 5,
         "DBK" | "DLE" => 141,
         "MUD" | "MDL" | "MDB" | "MRW" => 149,
         "GRS" | "GSO" | "GSL" | "GWL" => 113,
@@ -230,7 +232,7 @@ pub fn default_for(physics: &str) -> u8 {
     match physics {
         "tarmac" => 37,
         "snow" => 117,
-        _ => 17,
+        _ => 13,
     }
 }
 
@@ -240,16 +242,16 @@ mod tests {
 
     #[test]
     fn codes_map_by_kind_and_wet_codes_by_their_dry_one() {
-        assert_eq!(rbr("DRT+"), Some(Surface::Id(133)));
+        assert_eq!(rbr("DRT+"), Some(Surface::Id(5)));
         assert_eq!(rbr("DTW"), rbr("DRT"));
-        assert_eq!(rbr("GLD+"), Some(Surface::Id(17)));
+        assert_eq!(rbr("GLD+"), Some(Surface::Id(13)));
         assert_eq!(rbr("ROK+"), Some(Surface::Id(49)));
         assert_eq!(rbr("TSD+"), Some(Surface::Id(37)));
         assert_eq!(rbr("SWC+"), Some(Surface::Id(117)));
         assert_eq!(rbr("DEFA"), Some(Surface::Default));
         assert_eq!(rbr("XYZ+"), None);
         // DiRT Rally's own numbered codes; without the materials file others of DiRT Rally 2.0 are unknown.
-        assert_eq!((rbr("GD2+"), rbr("GM2+")), (Some(Surface::Id(49)), Some(Surface::Id(21))));
+        assert_eq!((rbr("GD2+"), rbr("GM2+")), (Some(Surface::Id(41)), Some(Surface::Id(41))));
         assert_eq!(rbr("GD0+"), None);
         assert_eq!(rbr("SSS+"), Some(Surface::Id(117)));
     }
@@ -289,11 +291,11 @@ mod tests {
         assert_eq!(m.base("GD0+"), Some("GLD+"));
         let id = |c| rbr_with(c, Some(&m));
         // GD# inherits GLD (loose gravel), not the hard GHD.
-        assert_eq!((id("GD0+"), id("GH0+")), (Some(Surface::Id(17)), Some(Surface::Id(49))));
-        assert_eq!(id("GLL+"), Some(Surface::Id(21)));
+        assert_eq!((id("GD0+"), id("GH0+")), (Some(Surface::Id(13)), Some(Surface::Id(41))));
+        assert_eq!(id("GLL+"), Some(Surface::Id(41)));
         assert_eq!((id("SSS+"), id("XX1+")), (Some(Surface::Id(117)), None));
         // DiRT Rally's own codes are read first.
-        assert_eq!(id("GLD+"), Some(Surface::Id(17)));
+        assert_eq!(id("GLD+"), Some(Surface::Id(13)));
     }
 
     #[test]
@@ -324,8 +326,8 @@ mod tests {
         for code in &codes {
             assert!(rbr_with(code, Some(&materials)).is_some(), "{code} does not resolve");
         }
-        assert_eq!(rbr_with("GD2+", Some(&materials)), Some(Surface::Id(17)));
-        assert_eq!(rbr_with("GH0+", Some(&materials)), Some(Surface::Id(49)));
-        assert_eq!(rbr_with("GM2+", Some(&materials)), Some(Surface::Id(21)));
+        assert_eq!(rbr_with("GD2+", Some(&materials)), Some(Surface::Id(13)));
+        assert_eq!(rbr_with("GH0+", Some(&materials)), Some(Surface::Id(41)));
+        assert_eq!(rbr_with("GM2+", Some(&materials)), Some(Surface::Id(41)));
     }
 }
