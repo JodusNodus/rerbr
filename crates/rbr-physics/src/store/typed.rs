@@ -40,12 +40,15 @@ impl Typed {
     /// The car at `car`'s, its entities', the physics core's and the definitions' typed state, lifted from the image, on
     /// `stage`.
     pub fn lift(mem: &Mem, car: u32, stage: Arc<Stage>) -> Self {
+        let car_typed = CarTyped::lift(mem, car);
+        // The bodies filed in the collision cells, whether or not a state list holds them: the detectors pair them.
+        let grid = car_typed.collision.links.bodies(mem);
         Typed {
-            car: CarTyped::lift(mem, car),
+            car: car_typed,
             core: Core::lift(mem),
             stage,
             defs: Defs::lift(mem, car),
-            entities: Entities::lift(mem, car),
+            entities: Entities::lift(mem, car, &grid),
         }
     }
 

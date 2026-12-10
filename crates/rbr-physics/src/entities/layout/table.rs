@@ -215,9 +215,10 @@ impl PartialEq for Entities {
 }
 
 impl Entities {
-    /// Every entity reachable from the four state lists and their children, plus the car's solids, each address once,
-    /// with the heads. The kind is lifted once per entity; a solid's held words with it.
-    pub fn lift(mem: &Mem, car: u32) -> Self {
+    /// Every entity reachable from the four state lists and their children, the car's solids, and the bodies filed
+    /// in the collision cells (`grid`, each once: the detectors pair them whether or not a state list holds them),
+    /// each address once, with the heads. The kind is lifted once per entity; a solid's held words with it.
+    pub fn lift(mem: &Mem, car: u32, grid: &[u32]) -> Self {
         let state = state_of(mem, physics(mem));
         let heads =
             if state == 0 { [[0; 3]; 4] } else { LIST_OFFSETS.map(|off| [0, 4, 8].map(|k| mem.u32(state + off + k))) };
@@ -250,7 +251,8 @@ impl Entities {
                 name(mem.u32(mounted_slot(car, k)), mounted[k as usize], Some(&MOUNTED_OWN));
             }
         }
-        let mut found: Vec<u32> = seen.into_iter().chain(car_names.keys().copied()).collect();
+        let mut found: Vec<u32> =
+            seen.into_iter().chain(car_names.keys().copied()).chain(grid.iter().copied()).collect();
         found.sort_unstable();
         found.dedup();
         // The sorted addresses, for the relations' ids (the table holds every entity a relation can name).
