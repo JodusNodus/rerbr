@@ -25,6 +25,8 @@ pub struct Mesh {
     pub uv_alt: Option<Vec<[f32; 2]>>,
     /// The second `ST` stream's `xy`: the lightmap (terrain, buildings) or the vista's large map.
     pub uv2: Option<Vec<[f32; 2]>>,
+    /// The second `ST` stream's `zw` where it is half4 (DiRT Rally 2.0 terrain: the two blend flags of a corner).
+    pub blend: Option<Vec<[f32; 2]>>,
     /// `Color` as RGBA. Stored ARGB; terrain keeps its layer 2 and 3 blend weights in R and G with A 255.
     pub colour: Option<Vec<[u8; 4]>>,
     /// Counter-clockwise, right handed.
@@ -187,6 +189,7 @@ fn build(
         uv: st.get(drawn).map_or(Vec::new(), |s| s.values.iter().map(|v| [v[0] * su + ou, v[1] * sv + ov]).collect()),
         uv_alt: st.first().filter(|s| s.width == 4).map(|s| s.values.iter().map(|v| [v[2], v[3]]).collect()),
         uv2: st.get(1).map(|s| s.values.iter().map(xy).collect()),
+        blend: st.get(1).filter(|s| s.width == 4).map(|s| s.values.iter().map(|v| [v[2], v[3]]).collect()),
         colour: of("Color").first().map(|s| s.bytes.iter().map(|c| [c[1], c[2], c[3], c[0]]).collect()),
         triangles: indices
             .chunks_exact(3)

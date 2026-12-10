@@ -505,7 +505,7 @@ impl Placer<'_> {
         let found = source.materials.get(material);
         let texture = found.and_then(material::diffuse).and_then(|r| self.library.get(r));
         let transparent = found.is_some_and(|f| blended(&f.shader))
-            && texture.as_ref().is_some_and(|t| t.format == texture::Format::Dxt5);
+            && texture.as_ref().is_some_and(|t| matches!(t.format, texture::Format::Dxt5 | texture::Format::Bc7));
         // Solid props take their normal and specular maps; cut-outs (leaves, wire) keep the flat card.
         let mut solid = |input: &str| {
             found.filter(|_| !transparent).and_then(|f| f.textures.get(input)).and_then(|r| self.library.get(r))
