@@ -161,6 +161,10 @@ pub enum Bind {
     DiffPreload(usize),
     LockPower(usize),
     LockCoast(usize),
+    DiffLockThrottle(usize, usize),
+    DiffLockBrake(usize, usize),
+    DiffLockSpeedVel(usize, usize),
+    DiffLockSpeedFactor(usize, usize),
     EngageTime,
     DisengageTime,
     ShiftLatency,
@@ -258,6 +262,10 @@ impl Bind {
             DiffPreload(g) => format!("driveline.diffs.{}.preload_torque", diff(g)),
             LockPower(g) => format!("driveline.diffs.{}.lock_power", diff(g)),
             LockCoast(g) => format!("driveline.diffs.{}.lock_coast", diff(g)),
+            DiffLockThrottle(g, k) => format!("driveline.diffs.{}.lock_throttle[{k}]", diff(g)),
+            DiffLockBrake(g, k) => format!("driveline.diffs.{}.lock_brake[{k}]", diff(g)),
+            DiffLockSpeedVel(g, k) => format!("driveline.diffs.{}.lock_speed[{k}].speed", diff(g)),
+            DiffLockSpeedFactor(g, k) => format!("driveline.diffs.{}.lock_speed[{k}].lock", diff(g)),
             EngageTime => "driveline.gear_engage_time".into(),
             DisengageTime => "driveline.gear_disengage_time".into(),
             ShiftLatency => "driveline.shift_latency".into(),
@@ -312,6 +320,18 @@ impl Bind {
             DiffPreload(g) => l(&car.driveline.diffs.get(g).preload_torque),
             LockPower(g) => l(&car.driveline.diffs.get(g).lock_power),
             LockCoast(g) => l(&car.driveline.diffs.get(g).lock_coast),
+            DiffLockThrottle(g, k) => {
+                car.driveline.diffs.get(g).lock_throttle.as_ref().and_then(|c| c.points.get(k)).map(|p| Val::N(p[1]))
+            }
+            DiffLockBrake(g, k) => {
+                car.driveline.diffs.get(g).lock_brake.as_ref().and_then(|c| c.points.get(k)).map(|p| Val::N(p[1]))
+            }
+            DiffLockSpeedVel(g, k) => {
+                car.driveline.diffs.get(g).lock_speed.as_ref().and_then(|c| c.points.get(k)).map(|p| Val::N(p[0]))
+            }
+            DiffLockSpeedFactor(g, k) => {
+                car.driveline.diffs.get(g).lock_speed.as_ref().and_then(|c| c.points.get(k)).map(|p| Val::N(p[1]))
+            }
             EngageTime => car.driveline.gear_engage_time.map(Val::N),
             DisengageTime => car.driveline.gear_disengage_time.map(Val::N),
             ShiftLatency => car.driveline.shift_latency.map(Val::N),
@@ -386,8 +406,94 @@ impl Bind {
             Platform(w) => car.suspension[w].platform_height = l(v),
             Inclination(w) => car.suspension[w].axle_inclination = l(v),
             DiffPreload(g) => car.driveline.diffs.get_mut(g).preload_torque = l(v),
-            LockPower(g) => car.driveline.diffs.get_mut(g).lock_power = l(v),
-            LockCoast(g) => car.driveline.diffs.get_mut(g).lock_coast = l(v),
+            LockPower(g) => {
+                let lay = l(v);
+                let y = lay.on("tarmac");
+                let d = car.driveline.diffs.get_mut(g);
+                d.lock_power = lay;
+                if let Some(y) = y {
+                    // Knot 0 of the mapped lock's throttle map is this same key (see the map slots).
+                    let curve = d.lock_throttle.get_or_insert_with(|| rbr_car_spec::car::Curve {
+                        x: rbr_car_spec::car::Axis::new("throttle pedal", "dimensionless"),
+                        y: rbr_car_spec::car::Axis::new("lock", "dimensionless"),
+                        points: Vec::new(),
+                    });
+                    if curve.points.is_empty() {
+                        curve.points.push([0.0, y]);
+                    } else {
+                        curve.points[0][1] = y;
+                    }
+                }
+            }
+            LockCoast(g) => {
+                let lay = l(v);
+                let y = lay.on("tarmac");
+                let d = car.driveline.diffs.get_mut(g);
+                d.lock_coast = lay;
+                if let Some(y) = y {
+                    let curve = d.lock_brake.get_or_insert_with(|| rbr_car_spec::car::Curve {
+                        x: rbr_car_spec::car::Axis::new("brake pedal", "dimensionless"),
+                        y: rbr_car_spec::car::Axis::new("lock", "dimensionless"),
+                        points: Vec::new(),
+                    });
+                    if curve.points.is_empty() {
+                        curve.points.push([0.0, y]);
+                    } else {
+                        curve.points[0][1] = y;
+                    }
+                }
+            }
+            DiffLockThrottle(g, k) => {
+                let d = car.driveline.diffs.get_mut(g);
+                let curve = d.lock_throttle.get_or_insert_with(|| rbr_car_spec::car::Curve {
+                    x: rbr_car_spec::car::Axis::new("throttle pedal", "dimensionless"),
+                    y: rbr_car_spec::car::Axis::new("lock", "dimensionless"),
+                    points: Vec::new(),
+                });
+                while curve.points.len() < k {
+                    let m = curve.points.len() as f64 / 10.0;
+                    curve.points.push([m, 0.0]);
+                }
+                curve.points.push([k as f64 / 10.0, n(&v)]);
+            }
+            DiffLockBrake(g, k) => {
+                let d = car.driveline.diffs.get_mut(g);
+                let curve = d.lock_brake.get_or_insert_with(|| rbr_car_spec::car::Curve {
+                    x: rbr_car_spec::car::Axis::new("brake pedal", "dimensionless"),
+                    y: rbr_car_spec::car::Axis::new("lock", "dimensionless"),
+                    points: Vec::new(),
+                });
+                while curve.points.len() < k {
+                    let m = curve.points.len() as f64 / 10.0;
+                    curve.points.push([m, 0.0]);
+                }
+                curve.points.push([k as f64 / 10.0, n(&v)]);
+            }
+            DiffLockSpeedVel(g, k) => {
+                let d = car.driveline.diffs.get_mut(g);
+                let curve = d.lock_speed.get_or_insert_with(|| rbr_car_spec::car::Curve {
+                    x: rbr_car_spec::car::Axis::new("forward speed", "m/s"),
+                    y: rbr_car_spec::car::Axis::new("lock", "dimensionless"),
+                    points: Vec::new(),
+                });
+                while curve.points.len() < k {
+                    curve.points.push([0.0, 0.0]);
+                }
+                curve.points.push([n(&v), 0.0]);
+            }
+            DiffLockSpeedFactor(g, k) => {
+                let d = car.driveline.diffs.get_mut(g);
+                let curve = d.lock_speed.get_or_insert_with(|| rbr_car_spec::car::Curve {
+                    x: rbr_car_spec::car::Axis::new("forward speed", "m/s"),
+                    y: rbr_car_spec::car::Axis::new("lock", "dimensionless"),
+                    points: Vec::new(),
+                });
+                if curve.points.len() == k {
+                    curve.points.push([0.0, n(&v)]);
+                } else if let Some(p) = curve.points.get_mut(k) {
+                    p[1] = n(&v);
+                }
+            }
             EngageTime => car.driveline.gear_engage_time = Some(n(&v)),
             DisengageTime => car.driveline.gear_disengage_time = Some(n(&v)),
             ShiftLatency => car.driveline.shift_latency = Some(n(&v)),
@@ -613,6 +719,39 @@ pub fn slots() -> Vec<Slot> {
             Conv::Id,
             vec![site(Setup, &vcu, &format!("{name}DiffBrake_00"))],
         );
+        // The mapped diffs' maps: 11 knots each (the control unit interpolates the pedal maps evenly over
+        // 0..1 and the speed map over its velocity keys). Claimed at the tarmac setup's values alone (the
+        // binds are not layered): a surface whose knot differs keeps its text in the namespace. Knot 0 of
+        // each pedal map is the lock_power/lock_coast slot above (the same key), so it seeds the curve
+        // there and is not claimed twice.
+        for k in 1..11usize {
+            add(
+                format!("diff.lock_throttle.{g}.{k:02}"),
+                DiffLockThrottle(g, k),
+                Conv::Id,
+                vec![site(Setup, &vcu, &format!("{name}DiffThrottle_{k:02}"))],
+            );
+            add(
+                format!("diff.lock_brake.{g}.{k:02}"),
+                DiffLockBrake(g, k),
+                Conv::Id,
+                vec![site(Setup, &vcu, &format!("{name}DiffBrake_{k:02}"))],
+            );
+        }
+        for k in 0..11usize {
+            add(
+                format!("diff.lock_speed_vel.{g}.{k:02}"),
+                DiffLockSpeedVel(g, k),
+                Conv::Id,
+                vec![site(Setup, &vcu, &format!("{name}SpeedMapVelocity_{k:02}"))],
+            );
+            add(
+                format!("diff.lock_speed_factor.{g}.{k:02}"),
+                DiffLockSpeedFactor(g, k),
+                Conv::Id,
+                vec![site(Setup, &vcu, &format!("{name}SpeedMapFactor_{k:02}"))],
+            );
+        }
     }
     for (id, bind, key) in [
         ("gear.engage", EngageTime, "GearActuatorEngageTime_NGP"),
