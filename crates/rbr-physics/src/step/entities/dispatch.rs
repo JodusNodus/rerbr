@@ -184,8 +184,7 @@ pub fn wake(host: &dyn Host, mem: &mut Mem, call_sp: u32, entity: u32) {
     match kind_of(mem, entity) {
         Kind::Body(Body::CarBody) | Kind::World(_) => panic!("slot 0x90 (wake) on a non-solid at {entity:#x}"),
         Kind::Body(_) => {
-            crate::step::rigid_body::dispatch(host, mem, call_sp, crate::step::rigid_body::E43VF90, entity, &[])
-                .expect("the solid wake has a Rust port");
+            crate::step::rigid_body::e43vf90_at(host, mem, call_sp, entity);
         }
     }
 }
