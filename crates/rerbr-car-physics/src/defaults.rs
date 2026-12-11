@@ -41,8 +41,24 @@ pub const STEERING_ARM: f32 = 0.08;
 /// Clutch capacity as a multiple of the engine's peak torque. No pack states a clutch (the core has none);
 /// a racing clutch holds about 1.5-2 times peak torque. Guess.
 pub const CLUTCH_CAPACITY_FACTOR: f32 = 1.6;
-/// Clutch damping, N·m per rad/s of slip: full capacity at about 25 rad/s (240 rpm) of slip. Guess.
-pub const CLUTCH_SLIP_RAD_S: f32 = 25.0;
+/// The clutch pedal's bite-point curve, as pedal-released fractions (1 - pedal): no capacity until the
+/// release passes `CLUTCH_BITE_START`, full capacity by `CLUTCH_BITE_END`, smoothstep between. Real clutch
+/// torque-vs-position curves are strongly nonlinear with a distinct bite point the driver modulates through
+/// (`kth-2014-clutch-slip-control`, via `notes/vehicle-dynamics-driveline.md` "Clutch"); the core has no
+/// clutch figures, so both ends are guesses. The window leaves the last 15% of pedal travel as the
+/// fully-engaged region a released pedal rests in.
+pub const CLUTCH_BITE_START: f32 = 0.55;
+pub const CLUTCH_BITE_END: f32 = 0.85;
+/// Karnopp stick band, rad/s of slip at the crank: inside it the clutch sticks when the torque needed to
+/// hold the slip there (over this step, against the other torques) is under capacity, and slides at
+/// capacity otherwise. A few rad/s is numerically free at our steps (`notes/vehicle-dynamics-driveline.md`
+/// "Clutch", on `tue-2002-friction-controlled-systems` and `mdpi-2025-stick-slip-numerics`). Guess.
+pub const CLUTCH_STICK_BAND_RAD_S: f32 = 3.0;
+/// Downshift blip gain, throttle per rad/s of speed error to the target gear's gearbox speed: the blip
+/// throttle is this times (target - engine speed), clamped. Sized so the loop is stable at the 7 ms step
+/// (the engine's full-throttle acceleration per unit throttle, about 2.2e3 rad/s² on a typical rally
+/// engine, times this gain times 7 ms is about 0.12). Guess; a core field would state the blip strategy.
+pub const SHIFT_BLIP_GAIN: f32 = 0.008;
 /// Fallbacks for an engine whose core lacks the figures (an AC or synthetic car; every NGP import gives
 /// them): closed-throttle braking at the rev limit as a share of peak torque (the packs run 0.20-0.30),
 /// the share of torque kept during a shift cut and the throttle's inlet area, m² (the packs run

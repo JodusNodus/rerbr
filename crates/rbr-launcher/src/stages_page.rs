@@ -28,13 +28,13 @@ impl StagesPage {
     }
 }
 
-/// What each BTB stage's textures take upscaled (`upscale::folder_size`), by folder, measured on a thread of its own
+/// What upscaling each BTB stage's textures adds (`upscale::folder_added`), by folder, measured on a thread of its own
 /// when the stage is first shown: a large stage's take up to half a second to read. `None` while measuring.
 #[derive(Default)]
 struct Sizes(Arc<Mutex<HashMap<PathBuf, Option<u64>>>>);
 
 impl Sizes {
-    /// The upscaled size of `folder`'s textures once measured; starts measuring it otherwise.
+    /// What upscaling `folder`'s textures adds once measured; starts measuring it otherwise.
     fn get(&self, folder: &Path, ctx: &egui::Context) -> Option<u64> {
         let mut sizes = self.0.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(size) = sizes.get(folder) {
@@ -43,7 +43,7 @@ impl Sizes {
         sizes.insert(folder.to_owned(), None);
         let (sizes, folder, ctx) = (self.0.clone(), folder.to_owned(), ctx.clone());
         std::thread::spawn(move || {
-            let size = upscale::folder_size(&folder);
+            let size = upscale::folder_added(&folder);
             sizes.lock().unwrap_or_else(|e| e.into_inner()).insert(folder, size);
             ctx.request_repaint();
         });
@@ -51,12 +51,12 @@ impl Sizes {
     }
 }
 
-/// The Textures fact of a stage whose textures take `size` upscaled: said only when the upscaler leaves them as they
-/// are.
+/// The Textures fact of a stage whose textures upscaling adds `size` to: said only when the upscaler leaves some as they
+/// are for the budget (`upscale::stage_plan`).
 fn textures_fact(size: Option<u64>) -> Option<(&'static str, String)> {
     let size = size.filter(|&s| s > upscale::STAGE_BUDGET)?;
     let gb = size as f64 / (1u64 << 30) as f64;
-    Some(("Textures", format!("kept as they are: too large to upscale ({gb:.1} GB)")))
+    Some(("Textures", format!("partly upscaled: all would add {gb:.1} GB")))
 }
 
 /// Deletes the added stage's `folder`, which must be a folder directly in `tracks` (`<files>/tracks/`): never
@@ -205,6 +205,6 @@ mod tests {
         assert_eq!(textures_fact(None), None);
         assert_eq!(textures_fact(Some(upscale::STAGE_BUDGET)), None);
         let fact = textures_fact(Some(10 * (1 << 30)));
-        assert_eq!(fact, Some(("Textures", "kept as they are: too large to upscale (10.0 GB)".to_owned())));
+        assert_eq!(fact, Some(("Textures", "partly upscaled: all would add 10.0 GB".to_owned())));
     }
 }
