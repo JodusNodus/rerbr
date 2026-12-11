@@ -95,17 +95,23 @@ pub trait WorldQuery {
 }
 ```
 
-Stage progress becomes the world's (`World::progress(position, hint)` on the drive line it already holds,
-`stage::typed::DriveLine`); NGP's car keeps computing +0x17c for the gate, and the world's must equal it on NGP runs.
+Stage progress is the world's (`DriveLine::progress(position, hint)` on the typed drive line,
+`stage::typed::DriveLine`; there is no `World` type yet, so it does not live on one). NGP's car keeps computing
++0x17c for the gate; the typed line's progress is the same search on the same points, equal to +0x17c except
+where the pose step sampled an intermediate window position (measured over the recorded drives in
+`crates/rbr-physics/tests/drive_line_progress.rs`).
 
 Missing now (each a slice of its own, bit-exact for NGP, `scripts/same-build.sh` reads SAME):
-1. Typed pose reads: `read::car_pose`, `read::wheel_poses` from the held state instead of `frame_bytes`; the renderer,
-   cameras and autopilot move to them (the frame bytes stay for recordings only).
-2. A ground query entry on the typed collision state (`CollisionView`): `mesh_ray_query` over the stage's meshes plus the
-   material lookup, callable outside a step. NGP's probe keeps its own path.
-3. `World::progress` beside NGP's +0x17c.
-4. NGP's car behind `CarPhysics` (`rbr-standalone`): a `Playback` wrapper whose `step` is today's, reads through 1-3.
-   This is what `rerbr-car-tests` runs NGP through.
+1. Typed pose reads: done — `read::car_pose`/`read::wheel_poses` (`crates/rbr-physics/src/step/read/pose.rs`);
+   the autopilot's `Sense`, the trace body columns, `replay_trace` and `events_out` use them; the frame bytes
+   stay for the recording-format picture the viewer process parses, and for recordings.
+2. A ground query entry on the typed collision state (`CollisionView`): done — `CollisionView::ground_hit`
+   (`crates/rbr-physics/src/collision/layout/typed.rs`) runs `mesh_ray_query` plus the probe's material blend;
+   `StageWorld` (`step::read::world`) is the `WorldQuery`. NGP's probe keeps its own path.
+3. The world's progress beside NGP's +0x17c: done — `stage::typed::DriveLine::progress` (above).
+4. NGP's car behind `CarPhysics` (`rbr-standalone`): done — `NgpCar` (`crates/rbr-standalone/src/physics/ngp_car.rs`),
+   a `Playback` wrapper; `place` unimplemented (no placement path from `Playback`). This is what
+   `rerbr-car-tests` runs NGP through.
 5. The world step with a foreign car: the car's body as an entity the world's contacts see (shape, mass, inertia from
    `BodyRead`, response through `apply_impulse`). Not needed for pads or clean stage runs; needed before live play.
 6. Car-neutral presentation reads: telemetry, dash, sound and FFB inputs as `WheelRead`/`DriveRead`/`SteerRead`, with

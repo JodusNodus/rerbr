@@ -21,8 +21,9 @@ use crate::stage::StageData;
 /// `PhysicsEngine.MaxTimeStep` of the retail `physics.lsp`, for an image that does not hold the loaded definition.
 pub const DT: f32 = rbr_recording::STEP_SECONDS;
 mod layout;
+pub mod ngp_car;
 
-pub use layout::{load_substeps, payload, torque_knots, DRIVELINE_OFFSET};
+pub use layout::{load_substeps, payload, torque_knots};
 
 /// The car state gameplay reads after a step, independent of its backend storage.
 #[derive(Clone, Copy, Debug)]

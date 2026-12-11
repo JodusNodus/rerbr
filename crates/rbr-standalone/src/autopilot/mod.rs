@@ -45,8 +45,8 @@ use rbr_formats::trk::{DriveLineRecord, Vec3};
 use rbr_gameplay::control::QuantizedControl;
 use rbr_physics::step::runner;
 use rbr_recording::hud::HUD2_BYTES;
-use rbr_recording::pose::{self, CarPose};
-use rbr_recording::{read_f32, read_u32, CONTROL_BYTES, HEADER_BYTES, STEP_SECONDS, WHEELS, WHEEL_BYTES};
+use rbr_recording::pose::CarPose;
+use rbr_recording::{read_u32, CONTROL_BYTES, HEADER_BYTES, STEP_SECONDS, WHEELS, WHEEL_BYTES};
 
 mod drive;
 mod limit;
@@ -58,7 +58,6 @@ pub use drive::{drive, Pilot};
 pub use pad::Manoeuvre;
 
 use crate::live::Live;
-use crate::physics::DRIVELINE_OFFSET;
 
 /// Look-ahead of the steering target: `LOOK_BASE + LOOK_TIME * speed` metres. A base of 6 m cut the inside of slow
 /// hairpins into barriers and banks (RSF 125, 143, 310, 338, 428, 445 rolled or stuck); 3 m drives 465 of the 470 plain
@@ -424,13 +423,13 @@ pub struct Sense {
 /// state's +0x45c, which the shift points were tuned on; the HUD's is the engine's own).
 pub(crate) fn sense(answer: &[u8], live: &Live) -> Sense {
     let assist = live.game().race_clock().assist_timer;
-    let car = &answer[HEADER_BYTES + CONTROL_BYTES..];
     let hud = &answer[FRAME_BYTES..FRAME_BYTES + HUD2_BYTES];
     let gear = read_u32(hud, 4).expect("HUD gear");
     let gearbox = rbr_physics::step::read::gearbox(live.runner());
     Sense {
-        pose: pose::car_pose(car).expect("car block"),
-        parameter: read_f32(car, DRIVELINE_OFFSET).expect("car +0x17c"),
+        // Typed reads (contract item 1): the same pose and progress the frame bytes parse to.
+        pose: rbr_physics::step::read::car_pose(live.runner()),
+        parameter: rbr_physics::step::read::car_state(live.runner()).driveline_parameter,
         gear,
         engine: rbr_physics::step::read::drive_engine_speed(live.runner()),
         held: (0.0..HELD).contains(&assist),
