@@ -9,6 +9,7 @@ use rbr_formats::{car_pack, rsf, stage_files};
 use rbr_gameplay::race_options::{DamageLevel, DriverAids, RaceOptions};
 use rbr_gameplay::setup::{self, Setup};
 use rbr_gameplay::weather::{self, CrtRand, Draws, Preset, Season, Weather};
+use rbr_recording::physics::PhysicsId;
 
 use crate::args::Args;
 use crate::stage::StageData;
@@ -143,9 +144,26 @@ pub fn race(args: &Args, data: Data, stage: &StageData, car: u32) -> Result<(Dat
     // current setup, which a later drive overwrote. Replays from before the drives kept theirs have `--setup`'s only.
     let kept = args.replay.as_deref().map(rbr_recording::replay::setup_path).filter(|kept| kept.exists());
     let setup = kept.as_deref().or(args.setup.as_deref()).map(setup_root).transpose()?;
+    // A replay plays only on the physics' version that drove it (`replay::physics_path`); one from before they were kept
+    // is its profile's from before versioning, which plays on NGP only.
+    let physics = PhysicsId::current(args.physics.name);
+    if let Some(replay) = &args.replay {
+        let drove = rbr_recording::replay::kept_physics(replay).or_else(|| PhysicsId::unversioned(args.physics.name));
+        if let Some(drove) = drove.filter(|drove| Some(drove) != physics.as_ref()) {
+            return Err(format!(
+                "{}: recorded under {}, which this version does not run; a replay plays only on its own physics",
+                replay.display(),
+                drove.label()
+            ));
+        }
+    }
     if let Some(replay) = &args.replay_out {
         if let Err(e) = rbr_recording::replay::keep_setup(replay, args.setup.as_deref()) {
             eprintln!("rbr-standalone: {}: {e}; the replay keeps no setup", replay.display());
+        }
+        let kept = physics.as_ref().map(|id| rbr_recording::replay::keep_physics(replay, id));
+        if let Some(Err(e)) = kept {
+            eprintln!("rbr-standalone: {}: {e}; the replay keeps no physics", replay.display());
         }
     }
     let carried = args.damage_in.as_deref().map(rally::read_damage).transpose()?;

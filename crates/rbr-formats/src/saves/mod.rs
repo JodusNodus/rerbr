@@ -73,8 +73,9 @@ impl SaveDir {
         Self { path: game.join(DIR) }
     }
 
-    /// The records of a physics other than NGP's (`rbr_recording::physics::PhysicsId::text`, `experimental@0.2.0`): its
-    /// own folder here, so its stage records and bests are never ranked with NGP's or another version's (ours).
+    /// The records of a physics other than NGP's (its line, `rbr_recording::physics::PhysicsId::line`,
+    /// `experimental@0.2.0`): its own folder here, so its stage records and bests are never ranked with NGP's or another
+    /// line's (ours).
     pub fn physics(&self, id: &str) -> Self {
         Self { path: self.path.join("physics").join(id) }
     }

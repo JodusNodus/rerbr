@@ -32,6 +32,8 @@ pub struct Material {
     /// How far it is drawn, metres; `None` for the stage's default (`lod` for alpha, ReRBR's far plane otherwise).
     /// Props are small: they are drawn as far as their size holds.
     pub range: Option<f64>,
+    /// From how far it is drawn, metres (the far ground, `LOW`); props take theirs from [`Instanced::lod_in`].
+    pub lod_in: f64,
     /// The ground the renderer sums per pixel (`ReRbrLayer*`): `dds` stays the fallback of a reader without them.
     pub layers: Option<crate::shade::Layers>,
     /// The normal map (`TNormalMap`) and the specular map (`TSpecularMap`) of a prop, as DDS files.
@@ -488,7 +490,7 @@ fn build(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         // Opaque ground is drawn as far as ReRBR sees, so the valley below and the mountains around stay in view.
         let m = &input.materials[*material];
         let lod = m.range.unwrap_or(if m.transparent { options.lod } else { FAR_REACH });
-        let lod_in = input.instanced.lod_in.get(&(*material as u32)).copied().unwrap_or(0.);
+        let lod_in = input.instanced.lod_in.get(&(*material as u32)).copied().unwrap_or(m.lod_in);
         let entries = format!("LODIn={lod_in}\nLODOut={lod}\nVisible=1\nShadowCaster=1\nCollisionModel=-1\n");
         mesh(&mut objects, builder, &section, "identity", &entries)?;
         drawn_triangles += builder.triangles.len();

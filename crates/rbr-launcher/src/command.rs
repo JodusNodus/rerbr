@@ -572,10 +572,11 @@ impl Form {
         let ghost = if self.page == crate::pages::Page::Circuit {
             Vec::new()
         } else {
-            // The best ghost is one per physics and version, car class and road.
+            // The best ghost is one per physics line (a patch keeps it), car class and road.
             let class = crate::times::class_of(self.car().and_then(|c| c.group.as_deref()));
             let road = Road::parse(weather.mat_words().1).unwrap_or(Road::Dry);
-            let best = ghosts::best_ghost(&self.here(), &self.drive_physics().id().text(), &class, road, stage.map);
+            let best =
+                ghosts::best_ghost(&self.here(), &self.drive_physics().id().line().text(), &class, road, stage.map);
             self.ghost.viewer_args(&self.records(), &best, &words)
         };
         // The quick race keeps the stage record and the personal best in the game's save files of the player's folder.

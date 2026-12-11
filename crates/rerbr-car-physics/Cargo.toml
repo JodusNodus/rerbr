@@ -9,6 +9,7 @@ license = "GPL-3.0-or-later"
 rerbr-car-contract = { path = "../rerbr-car-contract" }
 rbr-car-spec = { path = "../rbr-car-spec" }
 rerbr-tyre-model = { path = "../rerbr-tyre-model" }
+rbr-engine = { path = "../rbr-engine" }
 glam = "0.33"
 
 [dev-dependencies]

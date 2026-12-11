@@ -1,6 +1,8 @@
 //! A run's physics (ours): the `--physics` profile it stepped and the version of that profile's models, so times and
 //! ghosts of different physics are never ranked together. NGP 7's version is NGP's own. Each ReRBR profile has its own
 //! number, raised whenever a change moves the car differently; `rbr-standalone` pins a drive of each to its number.
+//! Records, times and ghosts are kept per line ([`PhysicsId::line`]): a major or minor raise starts them afresh, a patch
+//! keeps them. A replay runs only on its exact version ([`PhysicsId::is_current`]), since it is stepped again.
 
 /// Every `--physics` profile and its version now. `experimental` is ReRBR's physics: its engine, its tyre and the hub's own
 /// force path (`notes/physics.md`) together (0.3.0); the dev profiles take parts of it: `experimental-engine` without the
@@ -78,6 +80,40 @@ impl PhysicsId {
         self.profile == "ngp"
     }
 
+    /// Whether this build steps it: its profile's version now is its own.
+    pub fn is_current(&self) -> bool {
+        PhysicsId::current(&self.profile).as_ref() == Some(self)
+    }
+
+    /// The major and minor of a ReRBR profile's `major.minor.patch`; `None` for NGP's (one version, kept whole) and
+    /// for any other version (before versioning).
+    fn major_minor(&self) -> Option<(u32, u32)> {
+        let parts: Vec<u32> = self.version.split('.').map(str::parse).collect::<Result<_, _>>().ok()?;
+        match parts[..] {
+            [major, minor, _] if !self.is_ngp() => Some((major, minor)),
+            _ => None,
+        }
+    }
+
+    /// The line its records, times and ghosts are kept under: its profile with the version's patch at 0
+    /// (`experimental@0.3.0` for every 0.3 release), named after the line's first release so the folders and files
+    /// from before the lines keep their names. NGP's and an unversioned one are their own line.
+    pub fn line(&self) -> PhysicsId {
+        match self.major_minor() {
+            Some((major, minor)) => PhysicsId { profile: self.profile.clone(), version: format!("{major}.{minor}.0") },
+            None => self.clone(),
+        }
+    }
+
+    /// The player's name for its line: `ReRBR 0.3` for every 0.3 release; NGP's and an unversioned one as
+    /// [`PhysicsId::label`].
+    pub fn line_label(&self) -> String {
+        match self.major_minor() {
+            Some((major, minor)) => PhysicsId { version: format!("{major}.{minor}"), ..self.clone() }.label(),
+            None => self.label(),
+        }
+    }
+
     /// The player's name for it: `NGP 7.4.778`, `ReRBR 0.3.0`, `ReRBR engine 0.2.0`,
     /// `NGP 7.4.778 with ReRBR tyre 0.1.0`; an unversioned one says "before versioning". An `experimental` of 0.1.0
     /// or before versioning was the engine alone.
@@ -88,7 +124,7 @@ impl PhysicsId {
         };
         match self.profile.as_str() {
             "ngp" => format!("NGP {version}"),
-            "experimental" if matches!(self.version.as_str(), "0.1.0" | UNVERSIONED) => {
+            "experimental" if matches!(self.version.as_str(), "0.1.0" | "0.1" | UNVERSIONED) => {
                 format!("ReRBR engine {version}")
             }
             "experimental" => format!("ReRBR {version}"),
@@ -138,5 +174,25 @@ mod tests {
         assert_eq!(PhysicsId::current("experimental").unwrap().label(), "ReRBR 0.3.0");
         assert_eq!(PhysicsId::current("experimental-engine").unwrap().label(), "ReRBR engine 0.2.0");
         assert!(PhysicsId::current("ngp").unwrap().is_ngp() && !PhysicsId::current("ngp-brush").unwrap().is_ngp());
+    }
+
+    #[test]
+    fn a_patch_keeps_the_line_and_only_the_exact_version_is_current() {
+        let id = |text: &str| PhysicsId::parse(text).unwrap();
+        let (first, patch) = (id("experimental@0.3.0"), id("experimental@0.3.2"));
+        assert_eq!(patch.line(), first);
+        assert_eq!(first.line(), first);
+        assert_ne!(id("experimental@0.4.0").line(), first);
+        assert_ne!(id("experimental@1.3.0").line(), first);
+        assert_eq!(patch.line_label(), "ReRBR 0.3");
+        assert_eq!(id("experimental@0.1.4").line_label(), "ReRBR engine 0.1");
+        // NGP's and the unversioned are their own line.
+        let ngp = PhysicsId::current("ngp").unwrap();
+        assert_eq!((ngp.line(), ngp.line_label()), (ngp.clone(), "NGP 7.4.778".to_owned()));
+        let old = PhysicsId::unversioned("experimental").unwrap();
+        assert_eq!(old.line(), old);
+        // Every profile's version now is current; a patch of it, an older one or a retired name's is not.
+        assert!(VERSIONS.iter().all(|(profile, _)| PhysicsId::current(profile).unwrap().is_current()));
+        assert!(!patch.is_current() && !old.is_current() && !id("experimental-brush@0.1.0").is_current());
     }
 }

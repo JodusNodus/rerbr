@@ -154,8 +154,10 @@ physics lives: [physics-map.md](physics-map.md).
   the README tables) get small hooks only.
 - Each ReRBR physics profile (`experimental`, `experimental-engine`, `ngp-brush`, `ngp-path`, `experimental-path-full`, `ngp-path-full`) has a version in
   `crates/rbr-recording/src/physics.rs`; times, ghosts and the stage records and personal bests (a folder of
-  `SavedGames` each, `SaveDir::physics`) are kept per `profile@version`. A change that moves the car
-  differently under a profile raises its version. `each_rerbr_profile_s_version_is_pinned_to_its_drive` (x86_64 only)
+  `SavedGames` each, `SaveDir::physics`) are kept per line, `profile@major.minor` (`PhysicsId::line`, the folder named
+  `profile@major.minor.0`). A change that moves the car differently under a profile raises its version: a patch keeps
+  the players' records and times, a minor or major raise starts them afresh. A replay plays only on its exact version
+  (kept beside it, `.rrp.physics`). `each_rerbr_profile_s_version_is_pinned_to_its_drive` (x86_64 only)
   hashes a fixed drive of each profile and fails until the version is raised and the new hash pinned.
 - File readers go in `rbr-formats`, one module per format, with a test over every retail file they cover.
 - Physics code names physical quantities; addresses and the original's names stay in `layout` code, the bindings and
