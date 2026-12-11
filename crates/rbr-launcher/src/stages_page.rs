@@ -51,12 +51,12 @@ impl Sizes {
     }
 }
 
-/// The Textures fact of a stage whose textures take `size` upscaled: said only when the upscaler leaves them as they
-/// are.
+/// The Textures fact of a stage whose textures take `size` upscaled: said only when the upscaler leaves some as they
+/// are for the budget (`upscale::stage_plan`).
 fn textures_fact(size: Option<u64>) -> Option<(&'static str, String)> {
     let size = size.filter(|&s| s > upscale::STAGE_BUDGET)?;
     let gb = size as f64 / (1u64 << 30) as f64;
-    Some(("Textures", format!("kept as they are: too large to upscale ({gb:.1} GB)")))
+    Some(("Textures", format!("partly upscaled: all would take {gb:.1} GB")))
 }
 
 /// Deletes the added stage's `folder`, which must be a folder directly in `tracks` (`<files>/tracks/`): never
@@ -205,6 +205,6 @@ mod tests {
         assert_eq!(textures_fact(None), None);
         assert_eq!(textures_fact(Some(upscale::STAGE_BUDGET)), None);
         let fact = textures_fact(Some(10 * (1 << 30)));
-        assert_eq!(fact, Some(("Textures", "kept as they are: too large to upscale (10.0 GB)".to_owned())));
+        assert_eq!(fact, Some(("Textures", "partly upscaled: all would take 10.0 GB".to_owned())));
     }
 }

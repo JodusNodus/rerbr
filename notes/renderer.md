@@ -2713,12 +2713,19 @@ The stage's backdrop textures (those only the sky layer draws, not the clouds) a
 size (`upscale::BACKDROP_MAX`, user's call 2026-11-01): the panorama strips span a whole turn (462 Odry's 4096x512,
 337 Torre Vecchia's `land_mo` 4096x256), so a 4K view of them was magnified about 6x. Textures shared by the backdrop
 and the ground take the ground's 4096.
-A stage whose textures would take over 3 GB of GPU memory upscaled keeps its own (`upscale::STAGE_BUDGET`,
-`stage_size`; user's call 2026-11-18): its car and cockpit are still upscaled. Measured from the DDS headers (the
-upscaled size with a full chain), over the player's 40 BTB stages 13 pass it, converted ones mostly: Crequy 2025's 4008
-textures 2.8 GB would take 9.8 GB (the viewer's own count the same), Thizy 5.8, EBR Sankt Vith 3.1 (many small ones,
-4x); the Nordschleife 2.0, Akagi 0.5. The launcher's Stages page says so (`upscale::folder_size`, from `Textures.zip`:
-it counts files no material uses and the backdrop's at 4096; 0.1 to 0.6 s a large stage, on a thread).
+A stage's textures are upscaled only where seen from the road their top level is magnified (`upscale::stage_plan`,
+`upscale/need.rs`, 2026-12-11, unmeasured on stages yet): per triangle its texels per metre against the pixels per
+metre of a frame `--size` high (not times the render scale: the temporal upscale samples for the frame) at its nearest
+distance to the driveline 1.2 m up (at least 1 m and its draw's near level of detail), 50° horizontal at 16:9, times 8
+for the -3 biased near ground; an instanced model by its least dense triangle per placement. At most 1 kept as it
+is, at most 2 upscaled 2x (cache folder `-<2x side>`), else as before; no driveline, the backdrop's and textures no
+measured triangle draws are upscaled as before. The most magnified go first while the stage's textures fit 3 GB of GPU
+memory (`upscale::STAGE_BUDGET`, user's call 2026-11-18; until 2026-12-11 a stage past it kept all its own): its car
+and cockpit are upscaled either way. All upscaled, measured from the DDS headers (with a full chain), 13 of the
+player's 40 BTB stages pass it, converted ones mostly: Crequy 2025's 4008 textures 2.8 GB would take 9.8 GB, Thizy 5.8,
+EBR Sankt Vith 3.1 (many small ones, 4x); the Nordschleife 2.0, Akagi 0.5. The launcher's Stages page says these are
+partly upscaled (`upscale::folder_size`, from `Textures.zip`: all files at 4096; 0.1 to 0.6 s a large stage, on a
+thread).
 Not packaged: the download takes Real-ESRGAN v0.2.5.0's release zip (macOS universal, Linux and Windows x86_64; none for ARM Linux) and the
 model's ncnn files from upscayl/custom-models at 500e6a0, each checked by SHA-256.
 
