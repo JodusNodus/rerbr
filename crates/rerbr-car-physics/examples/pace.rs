@@ -60,8 +60,8 @@ fn pack_wheels(files: &[rbr_ngp_car::PackFile], name: &str) -> Result<[rbr_tyre:
 /// into fresh wheel tyres for each of the run's builds.
 enum CarTyres {
     Default,
-    Ngp([rbr_tyre::Wheel; 4]),
-    BrushNgp([rerbr_tyre_model::wheel::BrushCompound; 4]),
+    Ngp(Box<[rbr_tyre::Wheel; 4]>),
+    BrushNgp(Box<[rerbr_tyre_model::wheel::BrushCompound; 4]>),
 }
 
 impl CarTyres {
@@ -92,14 +92,14 @@ fn car_tyres(
             let wheels: [rbr_tyre::Wheel; 4] =
                 std::array::from_fn(|i| rbr_tyre::pack::wheel_from_tables(tables, 0, i as u32, &pack[i]));
             match choice {
-                "ngp" => Ok(CarTyres::Ngp(wheels)),
+                "ngp" => Ok(CarTyres::Ngp(Box::new(wheels))),
                 _ => {
                     let mut compounds = [rerbr_tyre_model::wheel::default_compound(); 4];
                     for i in 0..4 {
                         compounds[i] = rbr_tyre::pack::brush_compound(&wheels[i], &rbr_tyre::Tuning::MODEL)
                             .map_err(|e| format!("{name}: {e}"))?;
                     }
-                    Ok(CarTyres::BrushNgp(compounds))
+                    Ok(CarTyres::BrushNgp(Box::new(compounds)))
                 }
             }
         }

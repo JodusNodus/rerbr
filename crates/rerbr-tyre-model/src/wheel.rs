@@ -133,7 +133,9 @@ impl Vertical {
 /// unloaded radius. The hard-surface solve of [`Vertical`] with a tread term, bisected on the penetration;
 /// the plain spring without one. Always within `[0, outer / 2]`.
 pub fn penetration(load: f64, outer: f64, v: &Vertical) -> f64 {
-    if !(load > 0.0) || !(outer > 0.0) {
+    if load.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater)
+        || outer.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater)
+    {
         return 0.0;
     }
     if v.tread_elasticity <= 0.0 || v.stiffness <= 0.0 {

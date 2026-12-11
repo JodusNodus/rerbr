@@ -243,7 +243,10 @@ mod tests {
         // At rest with the wheel held the deflection holds its force (the hold against the brakes' torque);
         // a spinning-up wheel (rim speed past the contact) unwinds it and the force turns driving.
         let held = t.contact(&Input { spin: 0.0, ..rolling(0.0, 0.0) });
-        assert!(held.forward < -3000.0 && (held.forward - f.forward).abs() / f.forward.abs() < 0.1, "holds at rest {held:?} vs {f:?}");
+        assert!(
+            held.forward < -3000.0 && (held.forward - f.forward).abs() / f.forward.abs() < 0.1,
+            "holds at rest {held:?} vs {f:?}"
+        );
         let mut driving = held;
         for _ in 0..200 {
             driving = t.contact(&Input { spin: 1.0, ..rolling(0.0, 0.0) });
