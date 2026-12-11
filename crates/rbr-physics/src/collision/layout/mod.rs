@@ -72,8 +72,8 @@ pub use mesh_query::{
 pub(in crate::collision) use mesh_query::{sweep_scratch, SweepScratch};
 pub use solver::{contact_row_frame, ctor_solver, expect_solver, solve_event_frame, SolveEventFrame};
 pub use typed::{
-    CarCollision, CollisionImage, CollisionTyped, CollisionView, ContactCountObj, ContactRowObj, ContactRows,
-    GridHitsObj, OffsetCountObj, OffsetRowObj, RowsHeadObj, Touched,
+    prepare_ground_scratch, CarCollision, CollisionImage, CollisionTyped, CollisionView, ContactCountObj,
+    ContactRowObj, ContactRows, GridHitsObj, OffsetCountObj, OffsetRowObj, RowsHeadObj, Touched, GROUND_SCRATCH,
 };
 pub use vec_ops::{bounds_union, scaled, vec3_add_stale, vec4_copy_from, vec4_normalize, vec4_sub_stale, Vec4Pair};
 pub(in crate::collision) use walls::probe_hits;

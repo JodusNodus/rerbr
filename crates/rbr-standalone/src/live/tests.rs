@@ -1381,7 +1381,7 @@ fn the_ground_query_hits_where_the_wheel_probe_hit() {
             let runner = live.runner();
             let mem = runner.image();
             let car = mem.u32(rbr_physics::step::runner::CAR_PTR);
-            let world = rbr_physics::step::read::StageWorld(runner);
+            let world = rbr_physics::step::read::StageWorld::new(runner);
             for k in 0..4u32 {
                 let wheel = mem.u32(rbr_physics::car_body::layout::wheel_list_at(car, k));
                 if wheel == 0 || mem.u32(wheel + 0xc20) == 0 {
@@ -1582,7 +1582,7 @@ fn ground_and_surface_queries_are_bit_identical() {
             [(11u32, Preset::Good, 0xec38_3694_e77f_7795u64), (54u32, Preset::Bad, 0xf263_cfa2_a0e9_929du64)]
         {
             let (playback, rays) = ground_drive(&data, &ngp, map, preset);
-            let world = rbr_physics::step::read::StageWorld(&playback.runner);
+            let world = rbr_physics::step::read::StageWorld::new(&playback.runner);
             let path = dump.as_ref().map(|p| p.with_extension(format!("track-{map}.txt")));
             let (hash, hits, misses, _) = ground_hash(&world, &rays, path.as_deref());
             eprintln!("track-{map}: {} rays, {hits} hits, {misses} misses, hash {hash:#018x}", rays.len());
@@ -1615,7 +1615,7 @@ fn ground_query_cost() {
         let data = Data::new(install, Some(patch));
         for (map, preset) in [(11u32, Preset::Good), (54u32, Preset::Bad)] {
             let (playback, rays) = ground_drive(&data, &ngp, map, preset);
-            let world = rbr_physics::step::read::StageWorld(&playback.runner);
+            let world = rbr_physics::step::read::StageWorld::new(&playback.runner);
             let mut sink = 0.0f32;
             fn timed(map: u32, label: &str, per_pass: usize, passes: usize, mut f: impl FnMut()) {
                 f();
@@ -1643,6 +1643,9 @@ fn ground_query_cost() {
             });
             timed(map, "image clone", 1, 100_000, || {
                 std::hint::black_box(playback.runner.unheld_image().clone());
+            });
+            timed(map, "world context", 1, 100_000, || {
+                std::hint::black_box(rbr_physics::step::read::StageWorld::new(&playback.runner));
             });
             // The scratch `ground_hit` maps zeroed on every call (`GROUND_SCRATCH` in `collision::layout::typed`).
             let mut scratch = playback.runner.unheld_image().clone();
