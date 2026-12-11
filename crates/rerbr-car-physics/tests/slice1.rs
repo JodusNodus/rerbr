@@ -139,9 +139,9 @@ fn synthetic_accelerates_and_brakes() {
 }
 
 /// The diffs by kind (slice 2): the synthetic car with a locked centre and torque-biasing axle diffs
-/// drives as the open one does, finite and to 100 km/h. On the uniform plane both an axle's wheels turn
-/// alike, so the couplings have nothing to pass and the times match; what each kind passes is
-/// `driveline`'s unit test.
+/// drives to 100 km/h finite alongside the open one. The slipping launch spins the wheels apart, so
+/// the locks bite and the times may differ within a bound. What each kind passes is `driveline`'s
+/// unit test.
 #[test]
 fn locking_diffs_drive_like_open_on_the_plane() {
     let run = |spec: &SpecCar| {
@@ -164,7 +164,7 @@ fn locking_diffs_drive_like_open_on_the_plane() {
         d.lock_coast = value(0.4);
     }
     let (t_open, t_locked) = (run(&open), run(&locked));
-    assert!((t_locked - t_open).abs() < 0.05, "locked {t_locked} s, open {t_open} s");
+    assert!((t_locked - t_open).abs() < 0.5, "locked {t_locked} s, open {t_open} s");
 }
 
 #[test]
