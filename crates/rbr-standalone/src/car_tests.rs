@@ -465,7 +465,7 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
     }
 
     let mut results: Vec<(CarMetrics, CarMetrics)> = Vec::new();
-    let mut perturbed: Vec<CarMetrics> = Vec::new();
+    let mut perturbed: Vec<(usize, CarMetrics)> = Vec::new();
     let mut world_note = String::new();
     let mut ground_z = 0.0f32;
     // The flat plane's surface, read from the stage once a boot exists.
@@ -554,7 +554,7 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
                         false,
                         orig_clutch_help,
                     );
-                    perturbed.push(pm);
+                    perturbed.push((idx, pm));
                 }
             }
             let _ = use_stage;
@@ -572,12 +572,13 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
                 ngp_m.brake100t = brakes.brake100t;
                 ngp_m.coast = brakes.coast;
                 if is_floor && noise_runs > 0 {
+                    // This car's perturbed entries are the last `noise_runs` pushed.
+                    let base = perturbed.len() - noise_runs as usize;
                     for k in 0..noise_runs {
                         let perturb = if k % 2 == 0 { STEER_STEP } else { -STEER_STEP };
                         let mut bm = CarMetrics::default();
                         run_ngp_brakes(&mut ngp2, &snapshot2, &mut no_world, &mut bm, perturb, &want, entry.drag_b);
-                        // Fold into the k-th perturbed entry (created above in the same order).
-                        if let Some(slot) = perturbed.get_mut(k as usize) {
+                        if let Some((_, slot)) = perturbed.get_mut(base + k as usize) {
                             slot.brake100 = bm.brake100;
                             slot.brake150 = bm.brake150;
                             slot.brake100t = bm.brake100t;
@@ -609,20 +610,29 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
 
     // Floors: per test x metric, the spread (max - min) over the perturbed runs.
     let spec_list = specs();
+    // The floor per test x metric: each floor car's own perturbed spread (max-min over its
+    // runs), then the largest spread over the floor cars. Pooling the runs of different cars
+    // would measure car-to-car differences, not noise.
     let floor_of = |spec: &Spec| -> f64 {
-        let mut lo = f64::INFINITY;
-        let mut hi = f64::NEG_INFINITY;
-        for pm in &perturbed {
-            if let Some(v) = (spec.get)(pm) {
-                lo = lo.min(v);
-                hi = hi.max(v);
+        let mut worst = 0.0f64;
+        let mut car_idx: Vec<usize> = perturbed.iter().map(|(i, _)| *i).collect();
+        car_idx.sort_unstable();
+        car_idx.dedup();
+        for idx in car_idx {
+            let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+            for (i, pm) in &perturbed {
+                if *i == idx {
+                    if let Some(v) = (spec.get)(pm) {
+                        lo = lo.min(v);
+                        hi = hi.max(v);
+                    }
+                }
+            }
+            if hi >= lo && lo.is_finite() {
+                worst = worst.max(hi - lo);
             }
         }
-        if hi >= lo && lo.is_finite() {
-            hi - lo
-        } else {
-            0.0
-        }
+        worst
     };
 
     let mut rows: Vec<Row> = Vec::new();
@@ -656,7 +666,7 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
         "none (--ct-noise 0)".to_owned()
     } else {
         format!(
-            "NGP perturbed (steering one payload step, 2/255, alternating sign, first 0.1 s of the run/motion), {} runs per test on {} floor car(s) ({}); the floor per test x metric is the spread (max-min) of the perturbed values, the tolerance max(band, 3 x floor)",
+            "NGP perturbed (steering one payload step, 2/255, alternating sign, first 0.1 s of the run/motion), {} runs per test on {} floor car(s) ({}); the floor per test x metric is the largest per-car spread (max-min over a floor car's perturbed runs), the tolerance max(band, 3 x floor)",
             noise_runs,
             floor_idx.len(),
             floor_idx.iter().map(|&i| entries[i].name.as_str()).collect::<Vec<_>>().join(", ")
