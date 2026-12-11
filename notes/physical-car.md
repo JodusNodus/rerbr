@@ -238,7 +238,7 @@ median |delta| 12.2 mm); after the body values 51/156 (rest 49/60, the Audi's lo
 
 ## Fidelity round: clutch and shifts (`physics/car-clutch-shift`)
 
-The driveline's clutch is a Karnopp stick-slip friction clutch (`driveline::clutch_impulse`): against the
+The driveline's clutch is a Karnopp stick-slip friction clutch (`driveline::clutch`): against the
 step's predicted slip (engine and wheel torques of the step already folded in) it passes the impulse
 that would zero the slip, clamped to capacity x dt - sticking inside a 3 rad/s band under capacity,
 sliding at capacity outside it, never reversing the slip in a step, so it is stable at 1/720 s and at
