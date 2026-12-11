@@ -325,7 +325,7 @@ fn build_physical_car(
 ) -> Result<rerbr_car_physics::Car, String> {
     rerbr_car_physics::build_with(
         spec,
-        rerbr_car_physics::BuildOptions { tyres: prepared.boxes(), engine: engine.to_string() },
+        rerbr_car_physics::BuildOptions { tyres: prepared.boxes(), engine: engine.to_string(), ..Default::default() },
     )
 }
 

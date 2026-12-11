@@ -1,6 +1,6 @@
 //! Building the car from a spec's core (the entry in [`crate`] has already dropped the spec's simulator
 //! simulator-specific data). Everything here reads the core only; a value the core lacks takes its documented default in
-//! [`crate::defaults`], never a per-car figure. Layered values are taken on tarmac (slice 1's plane).
+//! [`crate::defaults`], never a per-car figure. The spec is resolved (variant, then setup) before this reads it.
 
 use crate::aero::Aero;
 use crate::car::Car;
@@ -11,12 +11,12 @@ use crate::BuildOptions;
 use glam::Vec3;
 use rbr_car_spec::car::Car as SpecCar;
 
-fn layered(v: &rbr_car_spec::car::Layered, default: f32) -> f32 {
-    v.on("tarmac").map(|x| x as f32).unwrap_or(default)
+fn plain(v: Option<f64>, default: f32) -> f32 {
+    v.map(|x| x as f32).unwrap_or(default)
 }
 
 pub fn build_core(spec: &SpecCar, options: BuildOptions) -> Result<Car, String> {
-    let BuildOptions { tyres, engine } = options;
+    let BuildOptions { tyres, engine, .. } = options;
     let mass = spec.mass.filter(|m| *m > 0.0).ok_or("mass: the core gives none")? as f32;
     let inertia = spec.inertia.ok_or("inertia: the core gives none")?;
     let cg = spec.cg.ok_or("cg: the core gives none")?;
@@ -42,42 +42,36 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions) -> Result<Car, String> 
             .map(|w| w as f32)
             .unwrap_or(defaults::TYRE_WIDTH);
         let corner = &spec.corners[i];
-        let spring_rate = layered(&corner.spring_rate, defaults::SPRING_RATE);
-        // The strut terms as the core states them (tarmac), with the documented fallbacks only where the
-        // core gives none. The rest travel is the stops' blend the init pose sits at (0.67 droop + 0.33
-        // bump, NGP's rest travel); a fallback free length sits there, just free at init.
-        let bump_stop_pos = layered(&corner.bump_stop_pos, defaults::FALLBACK_BUMP_STOP_POS);
-        let droop_stop_pos = layered(&corner.droop_stop_pos, defaults::FALLBACK_DROOP_STOP_POS);
-        let travel_rest = 0.67 * droop_stop_pos + 0.33 * bump_stop_pos;
-        let spring_free_length = layered(&corner.spring_free_length, travel_rest);
-        let helper_min_length = layered(&corner.helper_spring_min_length, 0.0);
-        let helper_length = layered(&corner.helper_spring_length, 0.0);
-        let helper_rate = layered(&corner.helper_spring_rate, 0.0);
-        // The bump rubber's effective rate and damping: the axle setup's where it gives one (NGP's init
-        // writes it over the definition), else the corner's own rubber values.
-        let axle = &spec.axles[i / 2];
-        let bump_stop_rate = axle
-            .bump_stop_rate
-            .on("tarmac")
-            .or_else(|| corner.bump_stop_rate.on("tarmac"))
-            .map(|v| v as f32)
-            .unwrap_or(defaults::FALLBACK_BUMP_STOP_RATE);
-        let bump_stop_damping = axle
-            .bump_stop_damping
-            .on("tarmac")
-            .or_else(|| corner.bump_stop_damping.on("tarmac"))
-            .map(|v| v as f32)
-            .unwrap_or(0.0);
-        let bump_stop_damping_rebound = layered(&axle.bump_stop_damping_rebound, bump_stop_damping);
+        let spring_rate = plain(corner.spring_rate, defaults::SPRING_RATE);
+        // The strut terms as the core states them (tarmac): lengths along the strut from its foot, with the
+        // documented fallbacks only where the core gives none. The rest length is the stops' blend the init
+        // pose sits at (0.67 droop + 0.33 bump) plus the platform height; a fallback free length sits there,
+        // just free at init.
+        // The strut lengths relative to the rest length, differed in f64 from the core's own figures: the
+        // corner works in those small differences (see `suspension::Corner`).
+        let len64 = |v: Option<f64>, fallback: f64| v.unwrap_or(fallback);
+        let platform_height = spec.suspension[i].platform_height.unwrap_or(0.0);
+        let bump_len = len64(corner.bump_stop_length, f64::from(defaults::FALLBACK_BUMP_STOP_LENGTH));
+        let droop_len = len64(corner.droop_stop_length, f64::from(defaults::FALLBACK_DROOP_STOP_LENGTH));
+        let strut_length_rest = platform_height + 0.67 * droop_len + 0.33 * bump_len;
+        let spring_zero_rel_rest =
+            (len64(corner.spring_free_strut_length, strut_length_rest) - strut_length_rest) as f32;
+        let bump_stop_rel_rest = (bump_len - strut_length_rest) as f32;
+        let droop_stop_rel_rest = (droop_len - strut_length_rest) as f32;
+        let helper_span = plain(corner.helper_spring_span, 0.0);
+        let helper_rate = plain(corner.helper_spring_rate, 0.0);
+        // The bump stop's effective figures, per corner as the core states them.
+        let bump_stop_rate = plain(corner.bump_stop_rate, defaults::FALLBACK_BUMP_STOP_RATE);
+        let bump_stop_damping = plain(corner.bump_stop_damping, 0.0);
+        let bump_stop_damping_rebound = plain(corner.bump_stop_damping_rebound, bump_stop_damping);
         let motion_ratio = spec.suspension[i]
             .motion_ratio_at_init
             .filter(|r| *r > 0.2 && *r < 3.0)
             .map(|r| r as f32)
             .unwrap_or(defaults::FALLBACK_MOTION_RATIO);
-        let platform_height = spec.suspension[i].platform_height.on("tarmac").map(|v| v as f32).unwrap_or(0.0);
         let strut_axis_z = (pose.strut_axis[2] as f32).clamp(0.05, 1.0);
         let unsprung = corner.unsprung_mass.map(|m| m as f32).unwrap_or(defaults::UNSPRUNG_MASS);
-        let brake_max_torque = spec.brakes.max_torque(i, "tarmac").map(|t| t as f32).or_else(|| {
+        let brake_max_torque = spec.brakes.max_torque(i).map(|t| t as f32).or_else(|| {
             // A source that states only the total: split it by the front share.
             let total = spec.brakes.total_torque?;
             let front_share = spec.brakes.front_share.unwrap_or(0.65);
@@ -93,21 +87,19 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions) -> Result<Car, String> 
             side: if i % 2 == 0 { 1.0 } else { -1.0 },
             front,
             spring_rate,
-            bump_damping: layered(&corner.bump_damping, defaults::BUMP_DAMPING),
-            rebound_damping: layered(&corner.rebound_damping, defaults::REBOUND_DAMPING),
-            fast_bump_damping: layered(&corner.fast_bump_damping, 0.0),
-            fast_bump_threshold: layered(&corner.fast_bump_threshold, f32::INFINITY),
-            spring_free_length,
-            helper_min_length,
-            helper_length,
+            bump_damping: plain(corner.bump_damping, defaults::BUMP_DAMPING),
+            rebound_damping: plain(corner.rebound_damping, defaults::REBOUND_DAMPING),
+            fast_bump_damping: plain(corner.fast_bump_damping, 0.0),
+            fast_bump_threshold: plain(corner.fast_bump_threshold, f32::INFINITY),
+            spring_zero_rel_rest,
+            helper_span,
             helper_rate,
-            bump_stop_pos,
-            droop_stop_pos,
+            bump_stop_rel_rest,
+            droop_stop_rel_rest,
             bump_stop_rate,
             bump_stop_damping,
             bump_stop_damping_rebound,
-            platform_height,
-            travel_rest,
+            strut_length_rest: strut_length_rest as f32,
             motion_ratio,
             strut_axis_z,
             unsprung_mass: unsprung,

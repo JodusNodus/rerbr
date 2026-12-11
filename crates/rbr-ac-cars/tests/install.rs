@@ -207,9 +207,9 @@ fn the_r2_converts_through_the_spec_and_an_edit_changes_only_its_keys() {
     assert!((common(&a, "InverseMass") - 1.0 / core.mass.unwrap()).abs() < 1e-6);
 
     let mut edited = core.clone();
-    let rate = edited.corners[2].spring_rate.base.unwrap();
-    edited.corners[2].spring_rate.base = Some(rate * 1.5);
-    edited.corners[3].spring_rate.base = Some(rate * 1.5);
+    let rate = edited.corners[2].spring_rate.unwrap();
+    edited.corners[2].spring_rate = Some(rate * 1.5);
+    edited.corners[3].spring_rate = Some(rate * 1.5);
     let mut edited_filled = edited;
     rbr_ngp_car::fill::fill_ngp(&mut edited_filled, &peers).unwrap();
     rbr_ngp_car::write_dir(&rbr_ngp_car::export(&edited_filled).unwrap(), &b).unwrap();

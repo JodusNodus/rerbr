@@ -72,18 +72,18 @@ fn each_mapping_converts_and_inverts() {
     assert!((c.steering.rack_travel_at_full_lock().unwrap() - 0.03).abs() < 1e-12);
     // The lock range parameter names the same field, its turns read as radians too.
     let range = &c.setup["steering.steering_wheel_lock_rad"];
-    assert!((range.min.base.unwrap() - 0.3 * std::f64::consts::TAU).abs() < 1e-12);
-    assert!((range.max.base.unwrap() - 1.2 * std::f64::consts::TAU).abs() < 1e-12);
-    assert!((range.step.base.unwrap() - 0.05 * std::f64::consts::TAU).abs() < 1e-12);
+    assert!((range.min.unwrap() - 0.3 * std::f64::consts::TAU).abs() < 1e-12);
+    assert!((range.max.unwrap() - 1.2 * std::f64::consts::TAU).abs() < 1e-12);
+    assert!((range.step.unwrap() - 0.05 * std::f64::consts::TAU).abs() < 1e-12);
     let t = c.engine.torque.as_ref().unwrap();
     assert_eq!((t.points.len(), t.peak()), (16, Some((400.0, 2500.0))));
     assert_eq!((c.engine.idle_rpm, c.engine.rev_limit_rpm, c.engine.inertia), (Some(1000.0), Some(7000.0), Some(0.1)));
     assert!((c.driveline.efficiency.unwrap() - 0.88).abs() < 1e-12);
     assert_eq!(c.driveline.gearbox_inertia, Some([0.02, 0.01]));
     assert_eq!(c.brakes.pad_friction, Some(0.6));
-    assert_eq!(c.brakes.max_pressure[0].base, Some(6.0e6));
-    assert_eq!(c.axles[0].anti_roll_bar.base, Some(20000.0));
-    assert_eq!((c.corners[0].spring_rate.base, c.corners[0].bump_damping.base), (Some(50000.0), Some(6000.0)));
+    assert_eq!(c.brakes.max_pressure[0], Some(6.0e6));
+    assert_eq!(c.axles[0].anti_roll_bar, Some(20000.0));
+    assert_eq!((c.corners[0].spring_rate, c.corners[0].bump_damping), (Some(50000.0), Some(6000.0)));
     assert!((c.corners[2].unsprung_mass.unwrap() - 40.0).abs() < 1e-9);
     // Derived views.
     assert_eq!(c.wheelbase, Some(2.5));
@@ -118,10 +118,12 @@ fn an_edit_of_the_core_reaches_exactly_its_keys() {
 }
 
 #[test]
-fn a_surface_that_differs_is_a_layered_override() {
+fn a_surface_that_differs_is_a_variant_patch() {
     let done = import("t", &pack("1.0", "0.15")).unwrap();
-    let r = &done.car.brakes.wheels[0].effective_radius;
-    assert_eq!((r.base, r.on("gravel"), r.on("tarmac")), (Some(0.12), Some(0.15), Some(0.12)));
+    let plain = done.car.brakes.wheels[0].effective_radius;
+    let gravel = done.car.resolve(Some("gravel"), None).unwrap().brakes.wheels[0].effective_radius;
+    let tarmac = done.car.resolve(Some("tarmac"), None).unwrap().brakes.wheels[0].effective_radius;
+    assert_eq!((plain, gravel, tarmac), (Some(0.12), Some(0.15), Some(0.12)));
     let back = export(&done.car).unwrap();
     assert!(String::from_utf8_lossy(&back[2].bytes).contains("BrakeRadiusEff_LF_NGP 0.15"));
 }

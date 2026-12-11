@@ -19,17 +19,22 @@ pub mod suspension;
 pub use car::Car;
 
 /// What a build chooses beyond the spec's core: the four wheel tyres (`[left front, right front, left rear,
-/// right rear]`, any of our tyre models: our brush on any compound) and the engine
-/// model `rbr-engine` runs, by name (`curve` or `realistic`; `ngp` is NGP's port and not available here).
+/// right rear]`, any of our tyre models: our brush on any compound), the engine
+/// model `rbr-engine` runs, by name (`curve` or `realistic`; `ngp` is NGP's port and not available here),
+/// and the car's named variant and setup ([`Car::resolve`]), resolved before the build reads any field.
+/// The defaults are the `tarmac` variant (by [`Car::variant_for`]) and its `default-<variant>` setup: for a
+/// car without variants that is its base car.
 pub struct BuildOptions {
     pub tyres: [Box<dyn Tyre>; 4],
     pub engine: String,
+    pub variant: Option<String>,
+    pub setup: Option<String>,
 }
 
 impl Default for BuildOptions {
     /// The library's default brush compound on each wheel and the `curve` engine.
     fn default() -> Self {
-        BuildOptions { tyres: default_tyres(), engine: "curve".to_string() }
+        BuildOptions { tyres: default_tyres(), engine: "curve".to_string(), variant: None, setup: None }
     }
 }
 
@@ -48,6 +53,11 @@ pub fn build(car: &rbr_car_spec::car::Car) -> Result<Car, String> {
 /// Build the physical car from a spec with `options`. Any simulator-specific data a spec carries is dropped
 /// here, at the entry, before anything reads the car: what follows sees the core only.
 pub fn build_with(car: &rbr_car_spec::car::Car, options: BuildOptions) -> Result<Car, String> {
-    let car = rbr_car_spec::car::Car { namespaces: Default::default(), ..car.clone() };
+    let variant = options.variant.clone().or_else(|| car.variant_for("tarmac").map(str::to_owned));
+    let setup = options.setup.clone().or_else(|| {
+        variant.as_ref().and_then(|v| car.setups.contains_key(&format!("default-{v}")).then(|| format!("default-{v}")))
+    });
+    let resolved = car.resolve(variant.as_deref(), setup.as_deref())?;
+    let car = rbr_car_spec::car::Car { namespaces: Default::default(), ..resolved };
     build::build_core(&car, options)
 }

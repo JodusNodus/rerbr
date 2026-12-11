@@ -3,7 +3,7 @@
 //! Positions and directions are in the frame of [`crate::car::Car::cg`] (ISO 8855 axes, the source's origin: see [`Reference`]), metres and
 //! radians. What a source holds as a plain number is a field here; what it holds as a fit or an encoding is a derived
 //! view (`Source::Derived` in the car's provenance) that models can read: [`InitPose`], [`Diff::kind`].
-use crate::car::{Curve, Layered};
+use crate::car::Curve;
 use crate::{Hardpoints, Point};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -53,15 +53,15 @@ pub struct Suspension {
     /// The direction the rack moves the rack end along.
     pub rack_axis: Option<Point>,
     /// The tie rod's length as the setup has it, m.
-    pub tie_rod_length: Layered,
+    pub tie_rod_length: Option<f64>,
     /// The positions the strut's top mount can be put at (the camber adjustment), in the order of the setup's choice.
     pub top_mounts: Vec<Point>,
     /// Which of `top_mounts` the setup uses (an index, as a number).
-    pub top_mount_choice: Layered,
+    pub top_mount_choice: Option<f64>,
     /// The height of the strut's platform as the setup has it, m.
-    pub platform_height: Layered,
+    pub platform_height: Option<f64>,
     /// The wheel axle's inclination in the car's cross plane as the setup has it, rad.
-    pub axle_inclination: Layered,
+    pub axle_inclination: Option<f64>,
     /// Derived view: the pose with the struts at the travel the physics starts them at, on the default tarmac setup.
     pub at_init: Option<InitPose>,
     /// Derived view: at `at_init`, how far the wheel centre rises (m) per metre the strut travel falls (m):
@@ -112,20 +112,25 @@ pub enum DiffKind {
 pub struct Diff {
     /// Derived view.
     pub kind: Option<DiffKind>,
-    /// The torque below which it stays locked (its preload), N·m, as the setup has it.
-    pub preload_torque: Layered,
+    /// The torque below which it stays locked (its preload), N·m, as the setup has it. A preload for every
+    /// kind: the torque a torque-biasing diff floors its transfer at, a viscous diff's static term.
+    pub preload_torque: Option<f64>,
+    /// A mapped diff's scale torque, N·m: its lock fraction (from the maps below) times this torque is the
+    /// locking torque it can pass. Its own field, not the preload read differently by kind.
+    #[serde(default)]
+    pub scale_torque: Option<f64>,
     /// Its lock under power, 0 to 1, as the setup has it.
-    pub lock_power: Layered,
+    pub lock_power: Option<f64>,
     /// Its lock under braking (coast), 0 to 1, as the setup has it.
-    pub lock_coast: Layered,
-    /// For a mapped diff: its lock fraction (0 to 1) against the throttle pedal position (0 to 1), the setup's
-    /// map on the surface the source states it for (the tarmac setup, where a source layers it).
+    pub lock_coast: Option<f64>,
+    /// For a mapped diff: its lock fraction (0 to 1) against the throttle pedal position (0 to 1), as the
+    /// base setup has it (a surface's own map is a setup patch over it).
     #[serde(default)]
     pub lock_throttle: Option<Curve>,
     /// For a mapped diff: its lock fraction against the brake pedal position, as [`Diff::lock_throttle`].
     #[serde(default)]
     pub lock_brake: Option<Curve>,
-    /// For a mapped diff: its lock fraction against the car's forward speed, m/s, as [`Diff::lock_throttle`].
+    /// For a mapped diff: its lock fraction against the car's forward speed, m/s, likewise.
     #[serde(default)]
     pub lock_speed: Option<Curve>,
 }
@@ -154,9 +159,9 @@ impl Diffs {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SetupParam {
-    pub min: Layered,
-    pub max: Layered,
-    pub step: Layered,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    pub step: Option<f64>,
 }
 
 /// The setup parameters by the field they adjust: a path in the car (`corners.LF.spring_rate`), or `<namespace>:<key>`

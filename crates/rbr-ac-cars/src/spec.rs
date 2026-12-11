@@ -13,7 +13,7 @@
 //! (`[x, 0, 0]`), and a fill keeps the reference pack's height.
 use crate::car::{AcCar, Axle as AcAxle, Drive, SuspensionKind as AcKind};
 use crate::source::{CarData, Prefer};
-use rbr_car_spec::car::{Axis, Car, Curve, Layered, Source, TyreAxle};
+use rbr_car_spec::car::{Axis, Car, Curve, Source, TyreAxle};
 use rbr_car_spec::derive;
 use rbr_car_spec::parts::{AxleGeometry, SuspensionKind};
 use rbr_car_spec::{Downforce, Layout, Point};
@@ -92,10 +92,6 @@ fn box_inertia(m: f64, [w, h, l]: [f64; 3]) -> [f64; 3] {
     [i(w, h), i(h, l), i(w, l)]
 }
 
-fn layer(v: Option<f64>) -> Layered {
-    Layered { base: v, ..Layered::default() }
-}
-
 /// The centre diff's lock under power and under coast as a 0 to 1 value. AC's clutch pack holds `preload +
 /// lock x torque through it`, so the preload counts as a share of the engine's peak torque: Polo and DS3 WRC have
 /// lock 0 and a 500 N·m preload, which is a locked diff, not an open one.
@@ -153,23 +149,25 @@ pub fn to_core(car: &AcCar) -> Car {
             },
         };
         let (power, coast) = folded.unwrap_or((d.power, d.coast));
-        slot.lock_power = layer(Some(power));
-        slot.lock_coast = layer(Some(coast));
+        slot.lock_power = Some(power);
+        slot.lock_coast = Some(coast);
         // The preload torque itself is not the core's lock: a fill keeps the reference pack's preload floors.
     }
     for (a, axle) in [&car.front, &car.rear].into_iter().enumerate() {
         for w in 2 * a..2 * a + 2 {
             out.corners[w].unsprung_mass = Some(axle.hub_mass);
-            out.corners[w].spring_rate = layer(axle.spring_rate);
-            out.corners[w].bump_damping = layer(axle.damp_bump);
-            out.corners[w].rebound_damping = layer(axle.damp_rebound);
-            out.corners[w].fast_bump_damping = layer(axle.fast_bump.map(|f| f.0));
-            out.corners[w].fast_bump_threshold = layer(axle.fast_bump.map(|f| f.1));
+            out.corners[w].spring_rate = axle.spring_rate;
+            out.corners[w].bump_damping = axle.damp_bump;
+            out.corners[w].rebound_damping = axle.damp_rebound;
+            out.corners[w].fast_bump_damping = axle.fast_bump.map(|f| f.0);
+            out.corners[w].fast_bump_threshold = axle.fast_bump.map(|f| f.1);
+            out.corners[w].fast_rebound_damping = axle.fast_rebound.map(|f| f.0);
+            out.corners[w].fast_rebound_threshold = axle.fast_rebound.map(|f| f.1);
+            // AC states its rates at the wheel: the element is the wheel here, explicitly (see Corner).
+            out.suspension[w].motion_ratio_at_init = Some(1.0);
+            out.corners[w].bump_stop_rate = (axle.bump_stop_rate > 0.0).then_some(axle.bump_stop_rate);
         }
-        out.axles[a].anti_roll_bar = layer(axle.arb);
-        out.axles[a].bump_stop_rate = layer((axle.bump_stop_rate > 0.0).then_some(axle.bump_stop_rate));
-        out.axles[a].fast_rebound_damping = layer(axle.fast_rebound.map(|f| f.0));
-        out.axles[a].fast_rebound_threshold = layer(axle.fast_rebound.map(|f| f.1));
+        out.axles[a].anti_roll_bar = axle.arb;
         out.axles[a].static_camber_deg = Some(axle.static_camber_deg);
     }
     out.brakes.total_torque = Some(car.brake_torque);
@@ -223,11 +221,21 @@ fn mark_ac(car: &mut Car, src: &AcCar) {
             mark(&format!("axles.{name}.anti_roll_bar"), Source::Ac);
         }
         if tyre.bump_stop_rate > 0.0 {
-            mark(&format!("axles.{name}.bump_stop_rate"), Source::Ac);
+            for w in 2 * a..2 * a + 2 {
+                mark(&format!("corners.{}.bump_stop_rate", ["LF", "RF", "LR", "RR"][w]), Source::Ac);
+            }
         }
         if tyre.fast_rebound.is_some() {
-            mark(&format!("axles.{name}.fast_rebound_damping"), Source::Ac);
-            mark(&format!("axles.{name}.fast_rebound_threshold"), Source::Ac);
+            for w in 2 * a..2 * a + 2 {
+                mark(&format!("corners.{}.fast_rebound_damping", ["LF", "RF", "LR", "RR"][w]), Source::Ac);
+                mark(&format!("corners.{}.fast_rebound_threshold", ["LF", "RF", "LR", "RR"][w]), Source::Ac);
+            }
+        }
+        for w in 2 * a..2 * a + 2 {
+            mark(
+                &format!("suspension.{}.motion_ratio_at_init", ["LF", "RF", "LR", "RR"][w]),
+                derived("AC rates are wheel rates, stated as an equivalent element at the wheel (ratio 1)"),
+            );
         }
     }
     if car.aero.downforce.is_some() {
@@ -287,7 +295,7 @@ pub fn derive_groups(car: &mut Car, turbo: bool) {
         car.brakes.disc_mass = [Some(f.mass), Some(r.mass)];
         for w in 0..4 {
             let outer = car.brakes.disc_radius[w / 2].unwrap();
-            car.brakes.wheels[w].effective_radius = layer(Some(EFFECTIVE_RADIUS * outer));
+            car.brakes.wheels[w].effective_radius = Some(EFFECTIVE_RADIUS * outer);
             mark(
                 &format!("brakes.wheels.{}.effective_radius", ["LF", "RF", "LR", "RR"][w]),
                 derived("0.81 of the derived disc outer radius (0.75 of the rim radius)"),
@@ -532,13 +540,13 @@ mod tests {
         // Box inertia, the diffs (the centre's lock folded with its preload share of the 200 N·m peak), the AWD
         // share as the rear split, the steering ratio as a magnitude and the wheel lock in radians, the downforce speed.
         assert!(car.inertia.unwrap()[0] < car.inertia.unwrap()[1] && car.inertia.unwrap()[1] < car.inertia.unwrap()[2]);
-        assert_eq!(car.driveline.diffs.front.lock_power.base, Some(0.5));
-        assert!((car.driveline.diffs.centre.lock_power.base.unwrap() - 0.55).abs() < 1e-12);
+        assert_eq!(car.driveline.diffs.front.lock_power, Some(0.5));
+        assert!((car.driveline.diffs.centre.lock_power.unwrap() - 0.55).abs() < 1e-12);
         assert_eq!(car.driveline.rear_torque_split, Some(0.6));
         assert_eq!(car.steering.ratio, Some(14.0));
         assert_eq!(car.steering.steering_wheel_lock_rad, Some(450.0f64.to_radians()));
         assert!((car.aero.downforce.unwrap().reference_speed - 150.0 / 3.6).abs() < 1e-4);
-        assert!(car.axles[0].bump_stop_rate.is_empty());
+        assert!(car.corners[0].bump_stop_rate.is_none());
         assert_eq!(car.axles[0].static_camber_deg, Some(-2.0));
         assert_eq!(car.brakes.total_torque, Some(3000.0));
         assert_eq!(car.tyres[0].width, Some(0.2));

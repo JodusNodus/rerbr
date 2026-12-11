@@ -186,8 +186,9 @@ pub fn pose(view: &View, w: usize, tyre_radius: f64, travel: Option<f32>) -> Opt
     })
 }
 
-/// The differentials' kinds and the torque split, from `Features_NGP` and `TorqueSplit_NGP`.
-fn drive_views(view: &View, car: &mut Car) {
+/// The differentials' kinds and the torque split, from `Features_NGP` and `TorqueSplit_NGP`. Called before
+/// the slots are claimed too (a diff's maximum torque is its preload or its scale torque by its kind).
+pub fn drive_views(view: &View, car: &mut Car) {
     let Some(features) = view.number(Role::Options, &["DriveOptions"], "Features_NGP") else { return };
     let word = features as u32;
     let kinds = [4, 8, 12].map(|shift| match (word >> shift) & 0xF {

@@ -172,7 +172,12 @@ fn main() {
         let mass = spec.mass.unwrap_or(0.0);
         let prepared = car_tyres(&choice, tables, &files, &name).unwrap_or_else(|e| panic!("{name}: {e}"));
         let build = || {
-            let options = rerbr_car_physics::BuildOptions { tyres: prepared.boxes(), engine: engine.clone() };
+            let options = rerbr_car_physics::BuildOptions {
+                tyres: prepared.boxes(),
+                engine: engine.clone(),
+                variant: None,
+                setup: None,
+            };
             rerbr_car_physics::build_with(&spec, options).unwrap_or_else(|e| panic!("{name}: {e}"))
         };
         let mut car = build();

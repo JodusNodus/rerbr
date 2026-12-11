@@ -14,15 +14,16 @@ pub const AIR_PRESSURE: f32 = 101_325.0;
 pub const AIR_TEMPERATURE: f32 = 288.15;
 
 /// Fallbacks for a car whose core states no strut terms at all (an AC or synthetic car, which carries
-/// neither the setup's spring lengths nor the derived init motion ratio): the stop positions are the
-/// median of the 42 RSF packs, the free length puts the spring just free at the init travel, the helper
-/// spring is absent, and the motion ratio is 1. These are never used for a car whose core gives the
-/// values (every NGP import does).
-pub const FALLBACK_BUMP_STOP_POS: f32 = 0.14;
-pub const FALLBACK_DROOP_STOP_POS: f32 = 0.32;
-/// Bump-stop rate, N/m along the strut, where neither the axle setup nor the corner's rubber gives one.
+/// neither the setup's spring lengths nor the derived init motion ratio): the stop lengths are the median
+/// stop positions of the 42 RSF packs taken as lengths from the foot (such a car has no platform height
+/// either, and only their separations from the rest length enter, so the ride is the old fallback's), the
+/// free length puts the spring just free at the rest length, the helper spring is absent, and the motion
+/// ratio is 1. These are never used for a car whose core gives the values (every NGP import does).
+pub const FALLBACK_BUMP_STOP_LENGTH: f32 = 0.14;
+pub const FALLBACK_DROOP_STOP_LENGTH: f32 = 0.32;
+/// Bump-stop rate, N/m along the strut, where the corner gives none.
 pub const FALLBACK_BUMP_STOP_RATE: f32 = 80_000.0;
-/// Motion ratio at init where the core gives no derived view (see [`FALLBACK_BUMP_STOP_POS`]).
+/// Motion ratio at init where the core gives no derived view (see [`FALLBACK_BUMP_STOP_LENGTH`]).
 pub const FALLBACK_MOTION_RATIO: f32 = 1.0;
 /// Spring rate, N s/m damping values and rates where a corner gives none: mid-range rally figures at the
 /// wheel. Guesses (the RSF packs give all of them).
