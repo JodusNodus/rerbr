@@ -38,7 +38,7 @@ rbr-physics  rerbr-car-tests  rerbr-car-physics ------+                 rbr-tyre
 
 | Crate | Holds | May depend on | Never |
 | --- | --- | --- | --- |
-| `rerbr-car-contract` (new) | the contract (below): `CarPhysics`, `WorldQuery`, the plain values (`CarControl`, `CarPose`, `WheelPose`, `WheelRead`, `GroundHit`, ...), SI, ISO 8855 | `rbr-math` at most | any other workspace crate |
+| `rerbr-car-contract` (new) | the contract (below): `CarPhysics`, `WorldQuery`, the plain values (`CarControl`, `CarPose`, `WheelPose`, `WheelRead`, `GroundHit`, ...), SI, the game's frame (z up, body -Y forward) | `rbr-math` at most | any other workspace crate |
 | `rbr-physics` | the world (stage, ground and collision queries, entities, world step, `WorldQuery`'s implementation), NGP's faithful car (the port, bit-exact, gated, unchanged) | as today, `rerbr-car-contract` | `rerbr-car-physics`, `rerbr-tyre-model` |
 | `rerbr-car-physics` (new) | the physical car: body, suspension, steering, driveline, brakes, aero; the tyre and engine through the model crates | `rerbr-car-contract`, `rbr-car-spec`, `rerbr-tyre-model`, `rbr-engine`, `rbr-math` | `rbr-physics`, `rbr-tyre`, `rbr-ngp-car`; `car.namespaces` |
 | `rerbr-tyre-model` (new, split from `rbr-tyre`) | the tyre models' physics: `brush`, `loose`, `thermal`, `bore` and their calibration types, over their own inputs (`brush::EvalInput`) | `rbr-math` at most | `rbr-physics` |
@@ -75,7 +75,7 @@ What exists (2026-12-10):
 | Objects | the car is a `CSolid` in `CollideWork`/the solver (`notes/physics.md` "Collision and contacts", "Entity world"), its boxes in the car's files | no |
 | Model seams | `step::models::Models` (engine, tyre, aero, drive loss, force path) swap parts inside NGP's car | NGP's car only |
 
-The contract (`rerbr-car-contract`, plain values, SI, ISO 8855 world frame as `CarPose` is; `CarControl`, `CarPose` and
+The contract (`rerbr-car-contract`, plain values, SI, the game's frame as `CarPose` is (z up, body -Y forward); `CarControl`, `CarPose` and
 `WheelPose` move there from `rbr_gameplay::control` and `rbr_recording::pose`, which re-export them):
 
 ```rust
@@ -177,7 +177,7 @@ Core has (v2, `rbr_car_spec::car`, `parts`) / missing for the physical car. A "m
 | Steering | `steering_wheel_lock_rad`, `rack_travel_per_turn`, `rack_axis`, rack ends and tie rods | column inertia and friction (FFB), power assist |
 | Tyres | `tyre_radius` | the whole section: size (width, aspect, rim), pressure, mass and spin inertia, hub offset (`HubOffset_NGP`) (the wheel the car fits; the tyre's physics is the library's, decision 2); `rbr_tyre::Wheel` today is NGP's tables (`CrnMyFct_L`, ...) and its `ForceInput::grip` NGP's static friction |
 | Surfaces | (world, not car) | the tyre's friction per surface class: NGP's `SFric`/`WetSlope` per tyre type; a world-or-tyre decision (questions) |
-| Engine | `torque` curve, `idle_rpm`, `rev_limit_rpm`, `inertia` | closed-throttle braking (`BrakeCoefficient_NGP`), turbo (`EngineType_NGP`), displacement (`CylinderVolume_NGP` x 4), inlet area, shift torque cut; `rbr_engine::Params` names NGP keys and is filled by `read::engine_params` from the runner |
+| Engine | `torque` curve, `idle_rpm`, `rev_limit_rpm`, `inertia`, `displacement`, `brake_coefficient`, `inlet_area`, `torque_cut`, `turbo` (derived view) | cylinders and compression (the engine library's class rules from folder/group/year); `rbr_engine::Params` is built from the core in `rerbr-car-physics` (the NGP runner still fills it from the image for `experimental`) |
 | Driveline | `layout`, `gear_ratios`, `reverse_ratio`, `final_drive`, `efficiency`, `gearbox_inertia`, `rear_torque_split`, diffs (`kind`, `preload_torque`, `lock_power`, `lock_coast`), shift times | clutch capacity and inertia (none in packs), wheel and shaft inertia, mapped diffs' maps (the other knots, speed maps), drop gear, shaft compliance |
 | Brakes | `pad_friction`, per wheel `effective_radius`, `piston_area`, `max_pressure` front/rear (so bias) | handbrake (pressure, which wheels; `ngp.*`), disc temperature (later) |
 | Aero | `drag_coefficient`, `frontal_area`, `downforce` (front, rear at 150 km/h) | positions, ride height and yaw dependence (later) |
@@ -204,7 +204,7 @@ Growth by fidelity: a minimal complete car first, then measure, then raise the s
    Alignment after slice 2 (architecture check 2026-12-11; each brings the code back to the rules above):
    - The engine through `rbr-engine`'s `Model`, as the crate table says: the car's data (curve, inertia, idle,
      limiter) from the core, the model (curve, realistic) the library's, like the tyre (decision 2). Slice 1's own
-     curve engine and its idle and engine-braking guesses go.
+     curve engine and its idle and engine-braking guesses go. Done 2026-12-11: `curve` in `rbr-engine` (curve × throttle, the core's brake coefficient tapering from the limit, the idle hold), `Params` built from the core in `rerbr-car-physics` (`BuildOptions.engine`, default `curve`); new core fields `brake_coefficient`, `inlet_area`, `torque_cut` (mapped in `rbr-ngp-car`, round trip kept) and `turbo` (derived from `EngineType_NGP` bit 0); 42-car pad median 0-100 +22.2 % -> +21.3 %, braking unchanged.
    - The core's strut terms in the core's own meaning: lengths along the strut between its mounts, not NGP's strut
      coordinate (`platform_height + travel`, the free length offset by the helper's minimum, the axle values that
      override the corner's at NGP's init); one bump-stop rate and damping per corner; a mapped diff's scale torque
@@ -213,7 +213,7 @@ Growth by fidelity: a minimal complete car first, then measure, then raise the s
      same fields without NGP's frame.
    - The contract says its frames as they are: the world and body frame is the game's (z up, the car drives along
      body -Y), not ISO 8855; the spec's ISO car frame converts at the car's build. Typed shift requests in
-     `CarControl` in place of NGP's flag bits come with contract item 6.
+     `CarControl` in place of NGP's flag bits come with contract item 6. Done 2026-12-11 (docs in `rerbr-car-contract` `lib.rs`/`traits.rs` now say the game's frame as `pose.rs` proves it; no type change).
 3. Contract items 1-4 in `rbr-physics`/`rbr-standalone` (bit-exact, same-build SAME); `rerbr-car-tests` with the pad
    manoeuvres over the contract and the noise floor.
 4. `--physics physical` headless on pads and stages (ground query, progress); the stage runs join the report.
