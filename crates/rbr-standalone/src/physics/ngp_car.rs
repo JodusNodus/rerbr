@@ -41,6 +41,17 @@ impl NgpCar {
     pub fn dt(&self) -> f32 {
         self.dt
     }
+
+    /// A snapshot of the runner at the stage start (for an in-process restart between runs).
+    pub fn snapshot(&self) -> rbr_physics::step::runner::RunSnapshot {
+        self.playback.runner.snapshot()
+    }
+
+    /// Restores a [`Self::snapshot`] (the closeness tests' restart between manoeuvres: the memory
+    /// and held typed state back to the stage start, bit for bit, as `Live::restart` does).
+    pub fn reset(&mut self, snapshot: &rbr_physics::step::runner::RunSnapshot) {
+        self.playback.runner.restore(snapshot);
+    }
 }
 
 impl CarPhysics for NgpCar {
@@ -94,13 +105,14 @@ impl CarPhysics for NgpCar {
         })
     }
 
-    /// The driveline: gear, engine speed and rev limit (the VCU's limit, rpm to rad/s) from the reads. Clutch
+    /// The driveline: gear (the contract's numbers: -1 reverse, 0 neutral, 1 first; the HUD's
+    /// 0/1/2 less one), engine speed and rev limit (the VCU's limit, rpm to rad/s) from the reads. Clutch
     /// engagement and effective throttle stay 0: no existing read gives the engagement or the post-limiter
     /// throttle plainly (the scratch holds the pedal and the drive's clutch magnitude word, not either meaning).
     fn drive(&self) -> DriveRead {
         let runner = self.runner();
         DriveRead {
-            gear: rbr_physics::step::read::hud_gear(runner) as i32,
+            gear: rbr_physics::step::read::hud_gear(runner) as i32 - 1,
             engine_speed: rbr_physics::step::read::drive_engine_speed(runner),
             clutch: 0.0,
             rev_limit: rbr_physics::step::read::rev_limit(runner) * std::f32::consts::PI / 30.0,
