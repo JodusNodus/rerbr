@@ -65,6 +65,22 @@ pub fn from_colour([r, g, b]: [f32; 3]) -> Class {
     }
 }
 
+/// A yard is level ground: on a face from [`YARD_LEVEL`].0 to .1 degrees its share turns to bare soil (plough). The
+/// picture's pale bare ground on a cut is its earth or rock, and a yard there also took the woods' floor off: a grey gravel
+/// slab on the cut at Chevron route 9715 m left (Street View: dark earth and mossy rock under brush).
+pub const YARD_LEVEL: (f64, f64) = (15., 25.);
+
+/// The corners' open shares (`[corner][class]`) on a face of `slope` degrees, its yard share turned to soil ([`YARD_LEVEL`]).
+pub fn level_yards(open: [[f32; OPEN]; 3], slope: f64) -> [[f32; OPEN]; 3] {
+    let t = ((slope - YARD_LEVEL.0) / (YARD_LEVEL.1 - YARD_LEVEL.0)).clamp(0., 1.) as f32;
+    open.map(|mut o| {
+        let moved = o[Class::Yard as usize] * t;
+        o[Class::Yard as usize] -= moved;
+        o[Class::Plough as usize] += moved;
+        o
+    })
+}
+
 /// Whether this colour (the orthophoto over 3 m) is bare ground: gravel, paving, dry soil. Not the grass's green, not
 /// shade, not saturated. A gravel drive (Theux route 2441 m: 142 135 126) and a stubble field (1239 m: 145 136 123)
 /// are one colour: what tells them apart is their shape and the house beside them ([`Map::drives`]).
@@ -932,6 +948,19 @@ pub fn broad(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_yard_on_a_face_is_bare_soil_and_a_level_one_stays() {
+        let (yard, plough) = (Class::Yard as usize, Class::Plough as usize);
+        let mut o = [0f32; OPEN];
+        (o[yard], o[Class::Meadow as usize]) = (0.75, 0.25);
+        let level = level_yards([o; 3], 8.);
+        assert_eq!(level, [o; 3]);
+        let face = level_yards([o; 3], 40.)[0];
+        assert_eq!((face[yard], face[plough], face[Class::Meadow as usize]), (0., 0.75, 0.25));
+        let half = level_yards([o; 3], 20.)[0];
+        assert!((half[yard] - 0.375).abs() < 1e-6 && (half.iter().sum::<f32>() - 1.).abs() < 1e-6, "{half:?}");
+    }
 
     #[test]
     fn colours_name_their_class() {

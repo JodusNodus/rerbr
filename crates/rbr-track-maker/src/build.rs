@@ -3079,6 +3079,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             let (crisp, soft) = (map.shares(p[0], p[1]), map.soft_open(p[0], p[1]));
             std::array::from_fn(|c| crisp[c] * (1. - f) + soft[c] * f)
         });
+        let open = landclass::level_yards(open, steep - bank::CLASS_LEAD);
         // The litter reaches the road in patches and leaves grass between them (`VERGE_JITTER` m either way, 2.2 m patches);
         // on the forest floor it comes in past the short grass strip (`sward::FLOOR_STRIP`), its patches to the asphalt.
         // Where a floor ends along the road the two blend by its share (`sward::Map::floor`).
