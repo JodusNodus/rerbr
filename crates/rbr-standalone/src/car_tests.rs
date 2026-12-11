@@ -186,8 +186,8 @@ fn specs() -> Vec<Spec> {
         Band::abs(0.0),
         Box::new(|m| m.ramp.as_ref().map(|r| if r.os { 0.0 } else { 1.0 })),
     );
-    // The understeer gradient (steer per g between 0.4 and 0.9 of the peak, fraction of lock per
-    // g): the note's deg/g band has no per-car lock in the contract, so no band beyond the floor.
+    // The understeer gradient (steer per g between 0.4 g and 0.9 of the peak, fraction of lock
+    // per g): the note's deg/g band has no per-car lock in the contract, so the 10 % band stands.
     add(
         "circle",
         "understeer_gradient",
@@ -196,7 +196,7 @@ fn specs() -> Vec<Spec> {
         Band::rel(0.10),
         Box::new(|m| {
             m.ramp.as_ref().and_then(|r| match (r.steer04, r.steer09) {
-                (Some(a), Some(b)) if r.peak > 0.0 => Some((b - a) / (0.5 * r.peak)),
+                (Some(a), Some(b)) if 0.9 * r.peak > 0.4 => Some((b - a) / (0.9 * r.peak - 0.4)),
                 _ => None,
             })
         }),

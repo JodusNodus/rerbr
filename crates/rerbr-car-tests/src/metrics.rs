@@ -328,8 +328,8 @@ pub struct Ramp {
     pub peak: f64,
     pub peak_t: f64,
     pub fell: bool,
-    /// Steering (fraction of lock) at 0.4 and 0.9 of the peak g. The script's `reach(x·peak)`:
-    /// `steer04` is at 0.4 of the peak, not at 0.4 g absolute (noted as written).
+    /// Steering (fraction of lock) at 0.4 g absolute and at 0.9 of the peak g: the script's
+    /// `reach(0.4)` for `steer04` (absolute) against `reach(0.9·peak)` for `steer09`.
     pub steer04: Option<f64>,
     pub steer09: Option<f64>,
     pub steer_peak: Option<f64>,
@@ -367,7 +367,7 @@ pub fn analyse_ramp(trace: &Trace) -> Result<Ramp, String> {
     let reach = |x: f64| g.iter().position(|&v| v >= x);
     let beta_at = |i: Option<usize>| i.map(|i| trace.mean("beta", trace.t_run(i) - 0.125, trace.t_run(i) + 0.125));
     let steer_at = |i: Option<usize>| i.map(|i| run[i].steer);
-    let idx04 = reach(0.4 * pk);
+    let idx04 = reach(0.4);
     let mut steers = Vec::new();
     for &f in &FRACTIONS {
         steers.push((f, steer_at(reach(f * pk))));
