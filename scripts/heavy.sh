@@ -18,6 +18,11 @@ scope=()
 if command -v systemd-run >/dev/null && systemd-run --user --scope --quiet true 2>/dev/null; then
     scope=(systemd-run --user --scope --quiet -p "MemoryMax=${RBR_HEAVY_MEMORY:-60%}" -p MemorySwapMax=2G --)
 fi
+# A compile cache server (sccache as cargo's rustc-wrapper, docs/development.md) must not start inside a run: it would
+# inherit the lock's descriptor and hold the lock while it lives. Start its user service first where there is one.
+if systemctl --user cat sccache.service >/dev/null 2>&1 && ! systemctl --user is-active --quiet sccache.service; then
+    systemctl --user start sccache.service || true
+fi
 exec 9>"$lock"
 if ! flock -n 9; then
     echo "heavy: waiting for another heavy run on this machine ($lock)" >&2
