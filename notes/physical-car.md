@@ -18,6 +18,11 @@ Non-goals (first milestone): bit-exactness; damage, detachable parts, tyre wear 
 (they stay in `ngp.*`); a new world: stage, ground, objects and their step stay `rbr-physics`'s; changing NGP's port or
 the gate; championships and school (NGP only, `notes/status.md` 2026-12-09).
 
+Second reference: rustyAC (`~/Projects/rustyAC`, Assetto Corsa 1.16's physics in Rust: `crates/rustyac-physics`, its
+oracles `tools/car_oracle`, `chassis_compare`, `tyre_oracle`) shows how a complete physical car models each subsystem
+(linkage suspension, driveline, tyre, integration), already distilled in the `ac-physics-*` notes. Reference only:
+read it and run its tools beside ours, port no code (`notes/status.md` 2026-12-09).
+
 ## Crates and dependency rules
 
 ```
@@ -90,17 +95,23 @@ pub trait WorldQuery {
 }
 ```
 
-Stage progress becomes the world's (`World::progress(position, hint)` on the drive line it already holds,
-`stage::typed::DriveLine`); NGP's car keeps computing +0x17c for the gate, and the world's must equal it on NGP runs.
+Stage progress is the world's (`DriveLine::progress(position, hint)` on the typed drive line,
+`stage::typed::DriveLine`; there is no `World` type yet, so it does not live on one). NGP's car keeps computing
++0x17c for the gate; the typed line's progress is the same search on the same points, equal to +0x17c except
+where the pose step sampled an intermediate window position (measured over the recorded drives in
+`crates/rbr-physics/tests/drive_line_progress.rs`).
 
 Missing now (each a slice of its own, bit-exact for NGP, `scripts/same-build.sh` reads SAME):
-1. Typed pose reads: `read::car_pose`, `read::wheel_poses` from the held state instead of `frame_bytes`; the renderer,
-   cameras and autopilot move to them (the frame bytes stay for recordings only).
-2. A ground query entry on the typed collision state (`CollisionView`): `mesh_ray_query` over the stage's meshes plus the
-   material lookup, callable outside a step. NGP's probe keeps its own path.
-3. `World::progress` beside NGP's +0x17c.
-4. NGP's car behind `CarPhysics` (`rbr-standalone`): a `Playback` wrapper whose `step` is today's, reads through 1-3.
-   This is what `rerbr-car-tests` runs NGP through.
+1. Typed pose reads: done — `read::car_pose`/`read::wheel_poses` (`crates/rbr-physics/src/step/read/pose.rs`);
+   the autopilot's `Sense`, the trace body columns, `replay_trace` and `events_out` use them; the frame bytes
+   stay for the recording-format picture the viewer process parses, and for recordings.
+2. A ground query entry on the typed collision state (`CollisionView`): done — `CollisionView::ground_hit`
+   (`crates/rbr-physics/src/collision/layout/typed.rs`) runs `mesh_ray_query` plus the probe's material blend;
+   `StageWorld` (`step::read::world`) is the `WorldQuery`. NGP's probe keeps its own path.
+3. The world's progress beside NGP's +0x17c: done — `stage::typed::DriveLine::progress` (above).
+4. NGP's car behind `CarPhysics` (`rbr-standalone`): done — `NgpCar` (`crates/rbr-standalone/src/physics/ngp_car.rs`),
+   a `Playback` wrapper; `place` unimplemented (no placement path from `Playback`). This is what
+   `rerbr-car-tests` runs NGP through.
 5. The world step with a foreign car: the car's body as an entity the world's contacts see (shape, mass, inertia from
    `BodyRead`, response through `apply_impulse`). Not needed for pads or clean stage runs; needed before live play.
 6. Car-neutral presentation reads: telemetry, dash, sound and FFB inputs as `WheelRead`/`DriveRead`/`SteerRead`, with
@@ -190,6 +201,19 @@ Growth by fidelity: a minimal complete car first, then measure, then raise the s
    against NGP's `car_pace`/`brake_test` traces of the same cars. Output: a table of the 42 cars' deltas.
 2. Core gaps for slice 1's worst offenders (likely ride height and the tyre): add the fields, map them in `rbr-ngp-car`
    (round trip kept: `cargo test -p rbr-ngp-car` and the init trees bit-equal).
+   Alignment after slice 2 (architecture check 2026-12-11; each brings the code back to the rules above):
+   - The engine through `rbr-engine`'s `Model`, as the crate table says: the car's data (curve, inertia, idle,
+     limiter) from the core, the model (curve, realistic) the library's, like the tyre (decision 2). Slice 1's own
+     curve engine and its idle and engine-braking guesses go.
+   - The core's strut terms in the core's own meaning: lengths along the strut between its mounts, not NGP's strut
+     coordinate (`platform_height + travel`, the free length offset by the helper's minimum, the axle values that
+     override the corner's at NGP's init); one bump-stop rate and damping per corner; a mapped diff's scale torque
+     its own field, not `preload_torque` read differently by kind; the lock curves layered like the other setup
+     values. NGP's coordinates convert in `rbr-ngp-car` (round trip kept), so an AC or other importer fills the
+     same fields without NGP's frame.
+   - The contract says its frames as they are: the world and body frame is the game's (z up, the car drives along
+     body -Y), not ISO 8855; the spec's ISO car frame converts at the car's build. Typed shift requests in
+     `CarControl` in place of NGP's flag bits come with contract item 6.
 3. Contract items 1-4 in `rbr-physics`/`rbr-standalone` (bit-exact, same-build SAME); `rerbr-car-tests` with the pad
    manoeuvres over the contract and the noise floor.
 4. `--physics physical` headless on pads and stages (ground query, progress); the stage runs join the report.

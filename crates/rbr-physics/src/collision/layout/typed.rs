@@ -42,6 +42,10 @@ const CAR_GRIDS: usize = 9;
 /// The physics' scratch pointer (`+0x28`) and the solver in it (`+0x10`).
 const PHYSICS_SCRATCH: u32 = 0x28;
 const SCRATCH_SOLVER: u32 = 0x10;
+/// The scratch a ground query (`CollisionView::ground_hit`) stages into the caller's memory: past the stand-in
+/// allocator heap's end (`step::runner::heap::ALLOCATOR_HEAP_END`), which no step maps.
+pub const GROUND_SCRATCH: u32 = 0x7f80_0000;
+const GROUND_SCRATCH_SIZE: usize = 0x1_0000;
 
 /// A body's contact rows hold 8 rows of 0x60 bytes after their 16-byte header.
 const CONTACT_ROWS: usize = 8;
@@ -677,6 +681,91 @@ impl<'a> CollisionView<'a> {
             Some((h, k)) => h.typed.borrow_mut().grids[k] = hits,
             None => GridHitsObj::hits.store(self.mem, grid, hits),
         }
+    }
+
+    /// The ground hit of the ray from `from` along the unit `dir` up to `len` m (the world–car contract,
+    /// `rerbr_car_contract::GroundHit`): the wheel probe's own mesh query (`collision::mesh::mesh_ray_query` over
+    /// the stage's meshes, the probe's collision system) plus the material lookup as the probe derives it (the
+    /// two surface tags with the 254 remap, the blend weight, and the blended wetness and soil thickness). Callable
+    /// outside a step: the ray's vectors, query box, list and result record are staged in a scratch region mapped
+    /// into `mem` at [`GROUND_SCRATCH`] (past the allocator heap, which no step maps), so the caller passes a
+    /// memory it owns (a clone between steps, as the read API does). The probe's path is untouched.
+    pub fn ground_hit(&mut self, from: [f32; 3], dir: [f32; 3], len: f32) -> Option<rerbr_car_contract::GroundHit> {
+        use super::solver_hosts::SampleHost;
+        use crate::collision::mesh::{mesh_ray_query, query_box_faces};
+        use crate::entities::layout::sample_indexed;
+        use crate::entities::material_table::Indexed;
+        use crate::physics_core::layout::material;
+        use crate::stage::layout::{CollisionQuery, MATERIAL_TABLE};
+
+        /// The material samples, as the step's direct samples take them: the stage table's texel, else 0.
+        struct GroundSamples(Mem);
+        impl SampleHost for GroundSamples {
+            fn sample(&mut self, byte: u32, low: f32, high: f32) -> u32 {
+                match sample_indexed(&self.0, MATERIAL_TABLE, byte as u8, low, high) {
+                    Indexed::Texel(texel) => texel,
+                    _ => 0,
+                }
+            }
+        }
+
+        if !(len > 0.0) {
+            return None;
+        }
+        const START: u32 = GROUND_SCRATCH;
+        const END: u32 = GROUND_SCRATCH + 0x10;
+        const OUT: u32 = GROUND_SCRATCH + 0x20;
+        const CENTRE: u32 = GROUND_SCRATCH + 0x60;
+        const HALF: u32 = GROUND_SCRATCH + 0x70;
+        const TMP: u32 = GROUND_SCRATCH + 0x80;
+        const LIST: u32 = GROUND_SCRATCH + 0x100;
+        let end = std::array::from_fn(|k| dir[k] * len + from[k]);
+        self.mem.map(GROUND_SCRATCH, &vec![0; GROUND_SCRATCH_SIZE]);
+        for (at, v) in [(START, from), (END, end)] {
+            for (k, lane) in v.into_iter().enumerate() {
+                self.mem.set_f32(at + 4 * k as u32, lane);
+            }
+        }
+        // The broadphase box is the segment's: every face the ray can hit lies in it.
+        for k in 0..3 {
+            self.mem.set_f32(CENTRE + 4 * k as u32, from[k] + dir[k] * len * 0.5);
+            self.mem.set_f32(HALF + 4 * k as u32, (dir[k] * len * 0.5).abs());
+        }
+        let grid = CollisionQuery::WheelProbe.system(self.mem);
+        query_box_faces(self, grid, CENTRE, HALF, LIST, TMP);
+        let mut samples = GroundSamples(self.mem.clone());
+        if mesh_ray_query(&mut samples, self, grid, START, END, OUT, LIST) == 0 {
+            return None;
+        }
+        let mem = &*self.mem;
+        let point = [0, 4, 8].map(|k| mem.f32(OUT + k));
+        let normal = [0x10, 0x14, 0x18].map(|k| mem.f32(OUT + k));
+        let weight = mem.f32(OUT + 0x24);
+        let mut tags = [mem.u32(OUT + 0x28), mem.u32(OUT + 0x2c)];
+        if tags[1] == 254 {
+            tags[1] = tags[0];
+        }
+        // The probe's blend of the two entries (`wheel::layout::tag_blend`'s remap, `blend_ops`' plain words):
+        // `(1 - w) * first + w * second` for the wetness and the soil thickness.
+        let (wetness, soil_depth) = if mem.u32(material::PHYSICS_DEF) == 0 {
+            (0.0, 0.0)
+        } else {
+            let manager = material::manager(mem);
+            let blended = |at: u32| {
+                let first = mem.f32(material::tag_entry(mem, manager, tags[0]) + at);
+                let second = mem.f32(material::tag_entry(mem, manager, tags[1]) + at);
+                first * (1.0 - weight) + second * weight
+            };
+            (blended(material::WATER_FACTOR_AT), blended(material::SOIL_AT))
+        };
+        Some(rerbr_car_contract::GroundHit {
+            point,
+            normal,
+            surface_tags: tags,
+            surface_blend: weight,
+            wetness,
+            soil_depth,
+        })
     }
 }
 

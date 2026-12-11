@@ -2607,6 +2607,7 @@ dependencies = [
  "rbr-gameplay",
  "rbr-math",
  "rbr-recording",
+ "rerbr-car-contract",
  "windows-sys 0.61.2",
 ]
 
@@ -2715,6 +2716,7 @@ dependencies = [
  "rbr-season",
  "rbr-session",
  "rbr-tyre",
+ "rerbr-car-contract",
 ]
 
 [[package]]

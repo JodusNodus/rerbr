@@ -330,7 +330,8 @@ impl Form {
     pub fn supported_ui(&self, ui: &mut egui::Ui) {
         kit::group_label(ui, "What you can add", None);
         kit::panel(ui, |rows| {
-            for (kind, what) in super::SUPPORTED {
+            let ac_cars = super::kind::ac_car::enabled();
+            for (kind, what) in super::SUPPORTED.iter().filter(|(k, _)| ac_cars || *k != "Assetto Corsa cars") {
                 rows.sized(32.0, |ui| {
                     // The kinds in a column of their own, the same width on every row.
                     let (rect, _) = ui.allocate_exact_size(egui::vec2(160.0, 18.0), egui::Sense::hover());

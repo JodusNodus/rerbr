@@ -44,6 +44,26 @@ const FIRST_AT: u32 = 0x0c;
 /// The flag byte of a material, at +0x164 of the manager's entry for it (the material's own +0x158, its flags word).
 const FLAG_BYTE_AT: u32 = 0x164;
 
+/// A material entry's words the wheel and the world read: the static and kinetic friction (`myStatic`, `myKinetic`:
+/// the tyre scratch's `+0x48`/`+0x58` above its material block at `+0x1a0`, `tyre::layout::frame`'s copied words),
+/// the soil thickness (`SoilThickness`, scratch `+0xb8` above the block) and the wetness (`WaterFactor`, scratch
+/// `+0xe8` above the block; the wheel's `blend_ops` blends these entry words, `wheel::layout::host`), and the
+/// surface class (the `CUnsigned` value, read by `CWheel::Unk9900` at `+0x148`).
+pub const STATIC_AT: u32 = 0x48;
+pub const KINETIC_AT: u32 = 0x58;
+pub const SOIL_AT: u32 = 0xb8;
+pub const WATER_FACTOR_AT: u32 = 0xe8;
+pub const CLASS_AT: u32 = 0x148;
+/// The physics definition whose material manager the wheel's blends read (`g_1659b6c`, `wheel::layout::tag_blend`),
+/// and the manager's offset in it (`DEF_MATERIALS`).
+pub const PHYSICS_DEF: u32 = 0x0165_9b6c;
+pub const DEF_MATERIALS_AT: u32 = 0x18;
+
+/// The material manager of the physics definition in `mem` (0 without one).
+pub fn manager(mem: &Mem) -> u32 {
+    mem.u32(PHYSICS_DEF) + DEF_MATERIALS_AT
+}
+
 /// `CMaterialManager::Tag520940` (0x520940): the entry of material `tag`, which is the first entry for tag 0, for a tag
 /// out of range, and for a material whose flag byte has bit 0 clear. The manager's `Tag520940` is its only user of
 /// the flag byte.

@@ -29,6 +29,12 @@ pub const SUFFIX: &str = rbr_ac_cars::add::SUFFIX;
 
 pub struct AcCar;
 
+/// Whether the Assetto Corsa car import is offered: not released yet, so it stays behind `RBR_AC_CARS=1`.
+pub fn enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| cfg!(test) || std::env::var("RBR_AC_CARS").is_ok_and(|v| !matches!(v.as_str(), "" | "0")))
+}
+
 fn lower(entry: &Entry) -> String {
     entry.file_lower()
 }
@@ -131,6 +137,9 @@ fn convert(
 
 impl Kind for AcCar {
     fn detect(&self, src: &dyn Source) -> Option<Found> {
+        if !enabled() {
+            return None;
+        }
         let at = car_dirs(src.entries());
         let label = if at.len() == 1 { KIND } else { "Assetto Corsa cars" };
         // A car's own folders (`data`, `sfx`, `skins`, `ui`) look like other kinds' to them: it is all the source is.

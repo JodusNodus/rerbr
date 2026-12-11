@@ -47,6 +47,32 @@ pub fn car_speed(runner: &Runner) -> f32 {
     state(runner, |s| s.car(|view, car| view.speed(car)))
 }
 
+/// The car's mass after the step (kg): the reciprocal of its solid definition's inverse mass (`def +0x16c`);
+/// 0 with no inverse mass.
+pub fn car_mass(runner: &Runner) -> f32 {
+    state(runner, |s| {
+        s.car(|view, car| {
+            let inverse = view.inverse_mass(car);
+            if inverse == 0.0 {
+                0.0
+            } else {
+                1.0 / inverse
+            }
+        })
+    })
+}
+
+/// The car's angular velocity after the step (rad/s, the solid's words at `+0x190`, world-frame components as
+/// the pose step turns the orientation by them).
+pub fn car_angular_velocity(runner: &Runner) -> [f32; 3] {
+    state(runner, |s| {
+        s.car(|view, car| {
+            let w = view.angular_velocity(car);
+            [w.x, w.y, w.z]
+        })
+    })
+}
+
 /// The wheels' rim speeds `|ωR|` (m/s, FL FR RL RR), as the FMOD block reads them after the step: each wheel's
 /// speed scale times its spin rate (the held wheels' while held, else the image's), 0 for a wheel not built.
 pub fn wheel_speeds(runner: &Runner) -> [f32; 4] {
