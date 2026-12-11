@@ -603,7 +603,7 @@ Against NGP and the targets on the Fiesta Rally2 (`compare` summary; brush-v0 in
   throttle: Golf 38° and back on line never (99° spin before; ngp 17°), Fiesta 39° and back in 4.8 s (54°, never),
   Escort still spins. Limit 82.8/78.7/76.4 km/h, 1.29/1.25/1.19 g (ngp Fiesta 1.27, Golf 1.20). Map 41 600 s: Fiesta
   304.00 s, Golf 314.09.
-- The stiffness level against the library (2026-11-10, `build/tyre-night/sources`; Cα/Fz per rad at 4 kN, MF sets
+- The stiffness level against the library (2026-11-10, `~/rerbr-dev/references/tyre-night/sources`, `build/tyre-night` a link to it; Cα/Fz per rad at 4 kN, MF sets
   computed from PKY1, PKY2, PKY4 at their nominal pressure): 1970s 78-series road tyres 9.2-12.6 (Gent & Walter Figs
   8.68, 8.70, measured, 0.16-0.22 per deg); 205/60R15 11.5 (Pacejka 2nd ed. Table A3.1) and 13.3 (`tno-205-60r15`);
   225/50R18 20.4 (`continental-225-50r18`); 255/55R20 22.2 (`mf61-example`; 23.1 / 20.9 at 2 / 6 kN); semi-slick
