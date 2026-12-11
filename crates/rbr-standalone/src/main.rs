@@ -127,6 +127,7 @@ mod args;
 mod autopilot;
 mod boot;
 mod car_spec;
+mod car_tests;
 mod events_out;
 mod handles;
 mod headless;
@@ -191,7 +192,7 @@ fn run() -> ExitCode {
             }
         }
     }
-    let args = args;
+    let mut args = args;
     let recording = args.recording.as_deref();
     // A pack car's record word is the slot the game holds it in (`car_pack::SLOT`).
     let car = match (&args.rsf_car, &args.pack_car.pack, &args.pack_car.spec) {
@@ -207,6 +208,9 @@ fn run() -> ExitCode {
     };
     // Stops and port failures are reported per run (headless) or per answer (live), not by the panic hook.
     panic::set_hook(Box::new(|_| {}));
+    if args.car_tests {
+        return car_tests::run(&mut args, &data, &stage);
+    }
     let (data, race) = match race::race(&args, data, &stage, car) {
         Ok(r) => r,
         Err(e) => {

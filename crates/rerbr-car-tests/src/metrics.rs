@@ -407,8 +407,14 @@ impl Ramp {
 }
 
 /// The roll/pitch test's metrics from a ramp run: roll and pitch (rad, the trace's body columns)
-/// and the strut travels (m) at the first rise through 0.4 g and 0.8 g, each a ±0.125 s mean (the
-/// script's `beta_at` window). The note's circle at 0.4 g and 0.8 g, read off the ramp.
+/// and the strut travel changes (m) at the first rise through 0.4 g and 0.8 g, each a ±0.125 s
+/// mean (the script's `beta_at` window). The note's circle at 0.4 g and 0.8 g, read off the ramp.
+///
+/// Travel is a change from the straight datum (the 0.5 s before the run, at the entry speed):
+/// the two cars' absolute travels sit on different datums (NGP's recorded travel is a strut
+/// length, the physical car's a compression from its init hub), so only the change compares.
+/// `sign` makes compression positive (NGP's length falls in compression, sign −1; the physical
+/// car's travel rises, sign +1).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Roll {
     pub roll04: Option<f64>,
@@ -421,15 +427,28 @@ pub struct Roll {
 }
 
 /// `analyse_roll` over a ramp trace (its `g` is the 0.25 s trailing mean, as the ramp's peak is).
-pub fn analyse_roll(trace: &Trace) -> Roll {
+pub fn analyse_roll(trace: &Trace, sign: f64) -> Roll {
     let g = crate::trace::trailing_g(trace);
     let at = |want: f64| -> Option<usize> { g.iter().position(|&v| v >= want) };
+    // The straight datum: the last 0.5 s before the run (the approach at the entry speed), else
+    // the run's first 0.5 s.
+    let datum: [f64; 4] = {
+        let before = trace.before();
+        if before.len() >= 2 {
+            let dt = trace.dt();
+            let n = if dt > 0.0 { ((0.5 / dt).round() as usize).max(1).min(before.len()) } else { before.len() };
+            let slice = &before[before.len() - n..];
+            std::array::from_fn(|k| slice.iter().map(|s| s.travel[k]).sum::<f64>() / slice.len() as f64)
+        } else {
+            std::array::from_fn(|k| trace.mean_run(0.0, 0.5, |s| s.travel[k]))
+        }
+    };
     let vals = |i: Option<usize>| -> (Option<f64>, Option<f64>, Option<[f64; 4]>) {
         let Some(i) = i else { return (None, None, None) };
         let (a, b) = (trace.t_run(i) - 0.125, trace.t_run(i) + 0.125);
         let roll = trace.mean_run(a, b, |s| Trace::roll_pitch(s).0);
         let pitch = trace.mean_run(a, b, |s| Trace::roll_pitch(s).1);
-        let travel = std::array::from_fn(|k| trace.mean_run(a, b, |s| s.travel[k]));
+        let travel = std::array::from_fn(|k| sign * (trace.mean_run(a, b, |s| s.travel[k]) - datum[k]));
         (Some(roll), Some(pitch), Some(travel))
     };
     let (roll04, pitch04, travel04) = vals(at(0.4));
@@ -554,12 +573,13 @@ pub fn analyse_circle(trace: &Trace) -> Result<Circle, String> {
 
 // ---------- rest ----------
 
-/// The rest test's metrics (the note's table): the body origin's height, each corner's hub height
-/// (its wheel centre above the ground plane, from the wheel pose's centre) and the static loads,
-/// each a mean over the trace's last 0.5 s.
+/// The rest test's metrics (the note's table): the centre of gravity's height, each corner's hub
+/// height (its wheel centre above the ground plane, from the wheel pose's centre) and the static
+/// loads, each a mean over the trace's last 0.5 s. NGP's cg read is 0 (no read gives it plainly),
+/// so its height is its solid origin's — the comparison slice 1/2 measured CG height by.
 #[derive(Clone, Copy, Debug)]
 pub struct Rest {
-    pub origin_height: f64,
+    pub cg_height: f64,
     pub hub_height: [f64; 4],
     pub load: [f64; 4],
     pub load_sum: f64,
@@ -578,7 +598,7 @@ pub fn analyse_rest(trace: &Trace) -> Rest {
         tail.iter().map(|s| f(s)).sum::<f64>() / tail.len() as f64
     }
     Rest {
-        origin_height: mean_of(&tail, |s| f64::from(s.pose.position[2])),
+        cg_height: mean_of(&tail, |s| s.cg_height()),
         hub_height: std::array::from_fn(|k| mean_of(&tail, |s| s.wheel_centre_world(k))),
         load: std::array::from_fn(|k| mean_of(&tail, |s| s.load[k])),
         load_sum: mean_of(&tail, |s| s.load.iter().sum()),
@@ -618,6 +638,7 @@ mod tests {
                     load: [3000.0; 4],
                     travel: [0.0; 4],
                     wheel_centre: [[0.0; 3]; 4],
+                    cg: [0.0; 3],
                 }
             })
             .collect();
@@ -658,6 +679,7 @@ mod tests {
                     load: [3000.0; 4],
                     travel: [0.0; 4],
                     wheel_centre: [[0.0; 3]; 4],
+                    cg: [0.0; 3],
                 }
             })
             .collect();

@@ -37,6 +37,8 @@ pub struct RawSample {
     pub travel: [f32; 4],
     /// Wheel centres (m, in the car's frame: the anchor moved by the hub offset along the axle).
     pub wheel_centre: [[f32; 3]; 4],
+    /// Centre of gravity (m, in the car's frame; NGP's read gives 0, see `metrics::analyse_rest`).
+    pub cg: [f32; 3],
 }
 
 /// One sample with its derived series values.
@@ -69,6 +71,7 @@ pub struct Sample {
     pub load: [f64; 4],
     pub travel: [f64; 4],
     pub wheel_centre: [[f64; 3]; 4],
+    pub cg: [f64; 3],
     /// The control's throttle/brake as recorded (for the brake onset/coast lift cuts).
     pub control: CarControl,
 }
@@ -122,6 +125,7 @@ impl Sample {
             load: raw.load.map(f64::from),
             travel: raw.travel.map(f64::from),
             wheel_centre: raw.wheel_centre.map(|c| c.map(f64::from)),
+            cg: raw.cg.map(f64::from),
             control: raw.control,
         }
     }
@@ -146,6 +150,12 @@ impl Sample {
     pub fn wheel_centre_world(&self, wheel: usize) -> f64 {
         let c = self.wheel_centre[wheel].map(|v| v as f32);
         f64::from(self.pose.to_world(c)[2])
+    }
+
+    /// The centre of gravity's world height (m) in this sample.
+    pub fn cg_height(&self) -> f64 {
+        let c = self.cg.map(|v| v as f32);
+        f64::from(self.pose.position[2]) + f64::from(self.pose.rotate(c)[2])
     }
 }
 
@@ -380,6 +390,7 @@ mod tests {
             load: [3000.0; 4],
             travel: [0.0; 4],
             wheel_centre: [[0.0; 3]; 4],
+            cg: [0.0; 3],
         }
     }
 

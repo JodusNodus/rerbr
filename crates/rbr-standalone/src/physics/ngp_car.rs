@@ -10,7 +10,6 @@ use super::payload;
 
 /// NGP's car as a [`CarPhysics`]. NGP steps on its own world (the image's stage, meshes and solver), so the
 /// [`WorldQuery`] `step` is handed is ignored: the ground and surfaces are NGP's, as they are on every path today.
-#[allow(dead_code)] // until `--car-tests` steps it (notes/physical-car.md, decision 7)
 pub struct NgpCar {
     playback: Playback,
     /// The game's step this car runs at (`read::max_time_step` of the boot's image, e.g. NGP's 1/720 s).
@@ -19,7 +18,6 @@ pub struct NgpCar {
     word6: u32,
 }
 
-#[allow(dead_code)] // until `--car-tests` steps it (notes/physical-car.md, decision 7)
 impl NgpCar {
     /// The wrapper over `playback`, stepping at the image's step with payload word 6 `word6`.
     pub fn new(playback: Playback, word6: u32) -> Self {
@@ -30,11 +28,6 @@ impl NgpCar {
     /// The runner the wrapper steps (for the reads the contract does not name).
     pub fn runner(&self) -> &Runner {
         &self.playback.runner
-    }
-
-    /// The playback (for the direct path's comparisons and the game's emits).
-    pub fn playback(&self) -> &Playback {
-        &self.playback
     }
 
     /// The game's step.

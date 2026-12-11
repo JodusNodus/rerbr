@@ -41,6 +41,7 @@ fn sample(car: &dyn CarPhysics, world_t: f64, since: Option<f64>, control: CarCo
         load: wheels.map(|w| w.load),
         travel: wheels.map(|w| w.pose.strut_travel),
         wheel_centre: wheels.map(|w| w.pose.centre()),
+        cg: car.body().cg,
     }
     // `gear`/`engine` above are read after the step; the controller read them before it.
 }
