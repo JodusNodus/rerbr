@@ -1060,6 +1060,14 @@ fn migrate_v2(text: &str) -> Result<Car, String> {
                             &hole(&format!("axle.bump_stop_damping_rebound.{lower}")),
                             &hole(&format!("strut.bump_stop_damping_rebound_axle.{a}")),
                         );
+                        out = out.replace(
+                            &hole(&format!("axle.fast_rebound.{lower}")),
+                            &hole(&format!("strut.fast_rebound_damping_axle.{a}")),
+                        );
+                        out = out.replace(
+                            &hole(&format!("axle.fast_rebound_threshold.{lower}")),
+                            &hole(&format!("strut.fast_rebound_threshold_axle.{a}")),
+                        );
                     }
                     for g in 0..3 {
                         out =
