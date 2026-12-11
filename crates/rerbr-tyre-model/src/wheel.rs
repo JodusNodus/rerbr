@@ -1,0 +1,444 @@
+//! One wheel's tyre behind a car-neutral interface: what a car asks of a tyre model and what it gets back,
+//! in the car's own signs (the ones `rerbr-car-physics` stepped its slice-1 brush with). The tyre is not
+//! part of the car (user decision 2026-12-11, `notes/physical-car.md` decision 2): a car fits a wheel of a
+//! stated size, the run picks the tyre model and compound, and every car runs on any of them. The models
+//! implementing this trait live beside it (the brush here, [`Brush`]) or in `rbr-tyre` (NGP's tyre, which
+//! needs `rbr-physics`); neither model's internals shape these inputs.
+//!
+//! Signs: `v_forward`/`v_left` are the contact point's velocities along the wheel's rolling and left
+//! directions (m/s), `spin` positive rolling forward (rad/s), `load` the normal force (N, 0 airborne),
+//! `radius` the fitted wheel's unloaded outer radius (m) and `width` its tread width (m). `camber_sin` is
+//! the sine of the wheel's inclination to the ground, positive with the top leaning out. Forces back are
+//! on the car: `forward` along the rolling direction (positive driving), `left` along the wheel's left,
+//! `moment_up` about the ground normal through the contact (positive leftward, counter-clockwise from
+//! above); `long_slip`/`lat_slip` are the theoretical slips (positive driving / sliding left) the car's
+//! reads report. `loaded_radius` is the hub's height over the ground under the load: the tyre's deflection
+//! under load is the tyre model's, not the car's, so the car places the hub by it while the slips above
+//! still take the unloaded `radius` (as NGP's effective radius does).
+
+use crate::brush::{self, Calibration, EvalInput, TransState};
+
+/// The surface under the wheel as the world gives it: the materials' classes and blend, the world's
+/// friction levels (already the world's own, wetness included), the wetness and any soil depth. Decision 3
+/// (`notes/physical-car.md`): the world gives the class; each compound gives its friction for the class.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Surface {
+    /// Material classes of the two blended tags (the first whole at blend 0).
+    pub class: [u32; 2],
+    /// Blend from the first class to the second, 0 to 1.
+    pub blend: f32,
+    /// The world's static and kinetic friction levels at the hit (blended over the tags).
+    pub friction_static: f32,
+    pub friction_kinetic: f32,
+    /// Wetness at the hit, 0 dry to 1 wet.
+    pub wetness: f32,
+    /// Soil depth at the hit, m (0 on a hard surface).
+    pub soil_depth: f32,
+}
+
+/// One step's inputs to a tyre: the car's own quantities at one wheel.
+#[derive(Clone, Copy, Debug)]
+pub struct Input {
+    /// The step, s.
+    pub dt: f32,
+    /// Normal load, N.
+    pub load: f32,
+    /// Contact-point velocity along the rolling and left directions, m/s.
+    pub v_forward: f32,
+    pub v_left: f32,
+    /// Wheel spin, rad/s, positive rolling forward.
+    pub spin: f32,
+    /// The fitted wheel's unloaded outer radius, m, and tread width, m.
+    pub radius: f32,
+    pub width: f32,
+    /// Sine of the wheel's inclination, positive with the top leaning out.
+    pub camber_sin: f32,
+    /// The surface under the wheel.
+    pub surface: Surface,
+}
+
+/// One step's answer from a tyre, in the car's signs.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Force {
+    /// Longitudinal force on the car along the rolling direction, N (positive driving).
+    pub forward: f32,
+    /// Lateral force on the car along the wheel's left, N (positive leftward).
+    pub left: f32,
+    /// Aligning moment about the ground normal through the contact, N·m (positive leftward).
+    pub moment_up: f32,
+    /// Theoretical longitudinal slip (positive driving) and lateral slip (positive sliding left).
+    pub long_slip: f32,
+    pub lat_slip: f32,
+    /// The hub's height over the ground under this load, m: the unloaded radius less the deflection.
+    pub loaded_radius: f32,
+}
+
+/// One wheel's tyre model: stepped with the car's inputs, answering with the contact forces. A wheel off
+/// the ground is stepped with load 0 (or simply not stepped); [`Tyre::reset`] clears any deflection the
+/// model holds (a placement, or a wheel that left the ground).
+pub trait Tyre {
+    fn reset(&mut self);
+    fn contact(&mut self, x: &Input) -> Force;
+}
+
+/// The tyre's vertical behaviour: how far it deflects under a load, for [`Force::loaded_radius`] and the
+/// contact patch's length. `stiffness` is the carcass's vertical stiffness (N/m); with a tread elasticity
+/// (N/m at the patch, the units of `rbr-physics`'s `TreadElasticity` word) the deflection follows NGP's
+/// contact solve on a hard surface (carcass quadratic and tread in parallel, `tyre::contact_patch`),
+/// bisected for the load; without one it is the plain `load / stiffness`.
+#[derive(Clone, Copy, Debug)]
+pub struct Vertical {
+    /// Carcass vertical stiffness, N/m.
+    pub stiffness: f64,
+    /// Tread elasticity, N/m at the patch (0: no tread term).
+    pub tread_elasticity: f64,
+    /// The pressure ratio the carcass force's air term takes.
+    pub pressure_ratio: f64,
+    /// Inflation pressure, Pa.
+    pub air_pressure: f64,
+    /// Carcass width, m.
+    pub carcass_width: f64,
+    /// Carcass thickness, m.
+    pub thickness: f64,
+    /// Tread depth, m (new).
+    pub tread_depth: f64,
+    /// The tread's share of the contact patch (`TreadCoverage`).
+    pub coverage: f64,
+}
+
+impl Vertical {
+    /// A plain vertical spring (no tread term): the deflection is `load / stiffness`.
+    pub fn spring(stiffness: f64) -> Vertical {
+        Vertical {
+            stiffness,
+            tread_elasticity: 0.0,
+            pressure_ratio: 0.0,
+            air_pressure: 0.0,
+            carcass_width: 0.0,
+            thickness: 0.0,
+            tread_depth: 0.0,
+            coverage: 0.0,
+        }
+    }
+}
+
+/// The tyre's penetration under `load` (N) at the outer radius `outer` (m): how far the hub sits below the
+/// unloaded radius. The hard-surface solve of [`Vertical`] with a tread term, bisected on the penetration;
+/// the plain spring without one. Always within `[0, outer / 2]`.
+pub fn penetration(load: f64, outer: f64, v: &Vertical) -> f64 {
+    if !(load > 0.0) || !(outer > 0.0) {
+        return 0.0;
+    }
+    if v.tread_elasticity <= 0.0 || v.stiffness <= 0.0 {
+        return if v.stiffness > 0.0 { (load / v.stiffness).min(outer * 0.5) } else { 0.0 };
+    }
+    // The carcass-alone force at a penetration (NGP's `contact_patch` quadratic branch, in f64).
+    let force_at = |pen: f64| -> f64 {
+        let half = ((2.0 * outer - pen) * pen).max(0.0).sqrt();
+        if half <= 0.0 {
+            return 0.0;
+        }
+        let hub = outer - pen;
+        let tread_area = v.coverage * 2.0 * half * v.carcass_width;
+        let pressure_stiffness = v.pressure_ratio * v.air_pressure;
+        let chord_lever = pen / half * hub;
+        let chord_excess = chord_lever - half;
+        let quad_shape = chord_excess / (pen * pen);
+        let linear_shape = chord_lever - quad_shape * pen * 2.0;
+        let linear = linear_shape * pressure_stiffness * v.carcass_width * 2.0 + v.stiffness;
+        let quadratic = quad_shape * pressure_stiffness * v.carcass_width * 2.0;
+        let tread_stiffness = v.tread_elasticity * tread_area / (v.thickness + v.tread_depth).max(1e-9);
+        if quadratic == 0.0 {
+            return pen * (v.stiffness + tread_stiffness);
+        }
+        let u2 = (linear + tread_stiffness) / quadratic;
+        let v5 = u2 * u2 * 0.25 + tread_stiffness * pen / quadratic;
+        let deflection = -u2 * 0.5 - v5.max(0.0).sqrt();
+        (quadratic * deflection + linear) * deflection
+    };
+    let (mut lo, mut hi) = (0.0f64, outer * 0.5);
+    if force_at(hi) < load {
+        return hi;
+    }
+    for _ in 0..40 {
+        let mid = 0.5 * (lo + hi);
+        if force_at(mid) < load {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    0.5 * (lo + hi)
+}
+
+/// The hub's height over the ground under `load` at the outer radius `outer`: `outer` less the penetration.
+pub fn loaded_radius(outer: f64, load: f64, v: &Vertical) -> f64 {
+    outer - penetration(load, outer, v)
+}
+
+/// A brush compound: everything the brush needs that is the tyre's, not the car's — the brush calibration
+/// ([`brush::Calibration`], and what a car's slice-1 brush built from it), the carcass stiffness its force
+/// dynamics relax over, the contact half-length at the calibration load, the rolling resistance
+/// coefficient, the vertical behaviour, and the compound's friction per material class (decision 3: the
+/// world gives the class and its friction levels, the compound scales them by its factor for the class,
+/// with NGP's wet-slope form against the compound's design wetness).
+#[derive(Clone, Copy, Debug)]
+pub struct BrushCompound {
+    pub calibration: Calibration,
+    /// Lateral carcass stiffness, N/m, for the brush's relaxation length.
+    pub carcass_y: f64,
+    /// Contact half-length at the calibration load, m, at the 0.20 m reference tread width.
+    pub half_length: f64,
+    /// Rolling resistance coefficient (the brush has none at zero slip).
+    pub rolling_resistance: f32,
+    /// Vertical behaviour under load.
+    pub vertical: Vertical,
+    /// Friction factor per material class (by NGP's class indices), at the compound's design wetness.
+    pub class_friction: [f64; 6],
+    /// Wet slope per class: the factor at wetness `w` is `class_friction[c] + class_wet_slope[c] *
+    /// |design_wetness - w|` (NGP's form).
+    pub class_wet_slope: [f64; 6],
+    /// The wetness the compound is designed for.
+    pub design_wetness: f64,
+}
+
+impl BrushCompound {
+    /// The compound's friction factor for material `class` at wetness `wetness` (1 past the table).
+    pub fn class_factor(&self, class: u32, wetness: f64) -> f64 {
+        match self.class_friction.get(class as usize) {
+            Some(&base) => base + self.class_wet_slope[class as usize] * (self.design_wetness - wetness).abs(),
+            None => 1.0,
+        }
+    }
+
+    /// The blended factor over a hit's two classes.
+    pub fn blended_factor(&self, surface: &Surface) -> f64 {
+        let b = f64::from(surface.blend.clamp(0.0, 1.0));
+        let w = f64::from(surface.wetness);
+        let a = self.class_factor(surface.class[0], w);
+        let c = self.class_factor(surface.class[1], w);
+        a + (c - a) * b
+    }
+}
+
+/// The built-in default brush compound: one documented parameter set (a nominal load, slip stiffnesses of a
+/// racing radial at that load, friction levels of dry tarmac, a guess at the carcass and vertical
+/// stiffnesses and rolling resistance), so a car runs with no install data at all. Every number is a guess
+/// in the sense of `notes/physical-car.md`'s defaults (slice 1's set, moved here from the car crate when the
+/// tyre stopped being the car's): a run that cares calibrates a compound from a pack instead
+/// (`rbr-tyre`'s brush compound builder). The surface friction levels in the calibration are the world's
+/// dry-tarmac levels the set is normalised to; the class factors are 1 (no per-class opinion).
+pub fn default_compound() -> BrushCompound {
+    let calibration = Calibration {
+        fz0: 4_000.0,
+        cy0: 85_000.0,
+        cx0: brush::HARD_KX_OVER_KY * 85_000.0,
+        mu_ys: 1.15,
+        mu_yk: 0.95,
+        mu_xs: 1.15,
+        mu_xk: 0.95,
+        t_cal: 300.0,
+        d_cal: 1.0,
+        pf_cal: 1.0,
+        w_cal: 0.0,
+        surf_s_cal: 1.15,
+        surf_k_cal: 0.95,
+        temp_grip_cal: 1.0,
+    };
+    BrushCompound {
+        calibration,
+        carcass_y: 180_000.0,
+        half_length: 0.07,
+        rolling_resistance: 0.015,
+        vertical: Vertical::spring(500_000.0),
+        class_friction: [1.0; 6],
+        class_wet_slope: [0.0; 6],
+        design_wetness: 0.0,
+    }
+}
+
+/// The brush (brush-v1) behind [`Tyre`], on one compound: the slice-1 sign mapping (the brush's
+/// longitudinal velocity is forward-negative and its forces oppose sliding, so with `v_forward`/`v_left`
+/// the contact speeds and `spin` positive rolling forward, the inputs are `vx = -v_forward`,
+/// `vy = v_left` plus the camber slip, and the forces on the car are `forward = -fx`, `left = fy`; the
+/// aligning moment is `-trail * left`). Rolling resistance is the smooth standstill-safe drag the brush
+/// lacks at zero slip. On soil (`surface.soil_depth > 0`) the hard-surface brush still runs, at the
+/// world's friction there: loose-v1 is not wired through this interface yet (the pad is dry tarmac), and
+/// no temperature is modelled (the calibration point's, factor 1).
+#[derive(Clone, Copy, Debug)]
+pub struct Brush {
+    compound: BrushCompound,
+    trans: TransState,
+}
+
+impl Brush {
+    pub fn new(compound: BrushCompound) -> Brush {
+        Brush { compound, trans: TransState::default() }
+    }
+
+    /// The compound this tyre runs on.
+    pub fn compound(&self) -> BrushCompound {
+        self.compound
+    }
+}
+
+impl Tyre for Brush {
+    fn reset(&mut self) {
+        self.trans = TransState::default();
+    }
+
+    fn contact(&mut self, x: &Input) -> Force {
+        let cal = &self.compound.calibration;
+        let loaded = loaded_radius(f64::from(x.radius), f64::from(x.load), &self.compound.vertical) as f32;
+        if x.load <= 1.0 || x.radius <= 0.0 || x.dt <= 0.0 {
+            self.reset();
+            return Force { loaded_radius: x.radius.max(loaded), ..Force::default() };
+        }
+        let fz = f64::from(x.load);
+        let factor = self.compound.blended_factor(&x.surface);
+        let width_scale = if x.width > 0.0 { f64::from(x.width) / 0.20 } else { 1.0 };
+        let vr = f64::from(x.spin * x.radius);
+        let camber_slip = brush::camber_slip_velocity(f64::from(x.camber_sin), vr);
+        let e = EvalInput {
+            fz,
+            half_length: brush::trail_half_length(self.compound.half_length * width_scale, fz, cal.fz0),
+            vx: f64::from(-x.v_forward),
+            vy: f64::from(x.v_left) + camber_slip,
+            spin: f64::from(x.spin),
+            radius: f64::from(x.radius),
+            bulk_temp: cal.t_cal,
+            tread_remaining: 1.0,
+            pressure: 0.0,
+            pressure_factor: 1.0,
+            wetness: f64::from(x.surface.wetness),
+            hydroplaning: true,
+            temp_grip: 1.0,
+            surf_static: f64::from(x.surface.friction_static) * factor,
+            surf_kinetic: f64::from(x.surface.friction_kinetic) * factor,
+        };
+        let steady = brush::eval(&e, cal);
+        let limit = steady.mu * fz;
+        let (fx, fy) = brush::step_dynamic(
+            &mut self.trans,
+            &steady,
+            vr,
+            brush::carcass_x(cal, 1.0),
+            self.compound.carcass_y,
+            limit,
+            f64::from(x.dt),
+        );
+        if !fx.is_finite() || !fy.is_finite() {
+            self.reset();
+            return Force { loaded_radius: loaded, ..Force::default() };
+        }
+        let mut forward = -fx as f32;
+        let left = fy as f32;
+        // Rolling resistance (the brush has none at zero slip): a smooth standstill-safe drag.
+        let rr = self.compound.rolling_resistance * x.load * x.v_forward / (x.v_forward * x.v_forward + 0.25).sqrt();
+        forward -= rr;
+        Force {
+            forward,
+            left,
+            moment_up: (-steady.trail * f64::from(left)) as f32,
+            long_slip: steady.sx as f32,
+            lat_slip: steady.sy as f32,
+            loaded_radius: loaded,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rolling(speed: f32, alpha: f32) -> Input {
+        let (s, c) = alpha.sin_cos();
+        Input {
+            dt: 0.007,
+            load: 4000.0,
+            v_forward: speed * c,
+            v_left: speed * s,
+            spin: speed * c / 0.315,
+            radius: 0.315,
+            width: 0.2,
+            camber_sin: 0.0,
+            surface: Surface {
+                class: [2, 2],
+                blend: 0.0,
+                friction_static: 1.15,
+                friction_kinetic: 0.95,
+                wetness: 0.0,
+                soil_depth: 0.0,
+            },
+        }
+    }
+
+    fn settle(tyre: &mut Brush, x: &Input, steps: usize) -> Force {
+        (0..steps).map(|_| tyre.contact(x)).last().unwrap()
+    }
+
+    #[test]
+    fn driving_pushes_braking_pulls_and_sliding_left_pushes_right() {
+        let mut t = Brush::new(default_compound());
+        // Free rolling straight: only rolling resistance, backward.
+        let straight = settle(&mut t, &rolling(15.0, 0.0), 300);
+        assert!(straight.forward < 0.0 && straight.forward > -300.0, "{straight:?}");
+        assert!(straight.left.abs() < 0.01 && straight.long_slip.abs() < 1e-6, "{straight:?}");
+        // Driving: spin above rolling speed.
+        let driving = settle(&mut t, &Input { spin: rolling(15.0, 0.0).spin * 1.1, ..rolling(15.0, 0.0) }, 300);
+        assert!(driving.forward > 1000.0 && driving.long_slip > 0.05, "{driving:?}");
+        // Braking: spin below.
+        let braking = settle(&mut t, &Input { spin: rolling(15.0, 0.0).spin * 0.85, ..rolling(15.0, 0.0) }, 300);
+        assert!(braking.forward < -1000.0 && braking.long_slip < -0.05, "{braking:?}");
+        // Sliding left at 5 degrees: the force on the car is rightward, the slip positive left.
+        let slide = settle(&mut t, &rolling(15.0, 5f32.to_radians()), 300);
+        assert!(slide.left < -500.0 && slide.lat_slip > 0.05, "{slide:?}");
+        assert!(slide.moment_up > 0.0, "aligning moment turns the wheel back: {slide:?}");
+    }
+
+    #[test]
+    fn a_load_deflects_the_hub_but_not_the_slips_radius() {
+        let mut t = Brush::new(default_compound());
+        let mut at = |load: f32| settle(&mut t, &Input { load, ..rolling(15.0, 0.0) }, 5).loaded_radius;
+        let (light, heavy) = (at(1000.0), at(6000.0));
+        assert!(light < 0.315 && heavy < light, "{light} {heavy}");
+        // The default vertical spring: 4 kN deflects 8 mm.
+        let loaded = loaded_radius(0.315, 4000.0, &Vertical::spring(500_000.0));
+        assert!((loaded - (0.315 - 0.008)).abs() < 1e-9, "{loaded}");
+        // Airborne: no deflection, no force, and the held deflection is cleared.
+        let off = t.contact(&Input { load: 0.0, ..rolling(0.0, 0.0) });
+        assert_eq!((off.forward, off.left, off.loaded_radius), (0.0, 0.0, 0.315));
+    }
+
+    #[test]
+    fn the_compound_scales_the_world_friction_by_its_class() {
+        let x = rolling(15.0, 20f32.to_radians());
+        let mut plain = Brush::new(default_compound());
+        let mut halved =
+            Brush::new(BrushCompound { class_friction: [0.5, 0.5, 0.5, 0.5, 0.5, 0.5], ..default_compound() });
+        let (a, b) = (settle(&mut plain, &x, 300), settle(&mut halved, &x, 300));
+        // Sliding whole, the force follows the friction level.
+        assert!((b.left / a.left - 0.5).abs() < 0.03, "{} {}", a.left, b.left);
+        // A class past the table takes no factor.
+        assert_eq!(default_compound().class_factor(9, 0.0), 1.0);
+    }
+
+    #[test]
+    fn the_ngp_style_vertical_solve_deflects_like_the_contact_patch() {
+        // The Fiesta Rally2's probed point (kind 0 preset scaled by its car's ratio, 2 bar): 3905 N over a
+        // 0.315 m wheel patches 0.146 m long, a penetration of about 8.6 mm.
+        let v = Vertical {
+            stiffness: 255_000.0,
+            tread_elasticity: 1_021_000.0,
+            pressure_ratio: 0.7,
+            air_pressure: 200_000.0,
+            carcass_width: 0.228,
+            thickness: 0.005,
+            tread_depth: 0.01,
+            coverage: 0.83,
+        };
+        let pen = penetration(3905.0, 0.315, &v);
+        assert!((pen - 0.0086).abs() < 0.0015, "penetration {pen}");
+        assert_eq!(penetration(0.0, 0.315, &v), 0.0);
+    }
+}
