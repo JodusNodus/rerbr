@@ -359,7 +359,7 @@ fn parameter(values: &[f32], d: f32) -> f32 {
     i as f32 + ((d - values[i]) / span).clamp(0.0, 1.0)
 }
 
-fn distance(values: &[f32], u: f32) -> f32 {
+pub(crate) fn distance(values: &[f32], u: f32) -> f32 {
     rbr_gameplay::driveline::sample_x(values, u.max(0.0)).unwrap_or(*values.last().unwrap())
 }
 

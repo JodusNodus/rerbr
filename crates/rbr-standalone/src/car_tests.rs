@@ -29,9 +29,11 @@ use rbr_physics::step::read::StageWorld;
 use rbr_physics::step::runner::{RunSnapshot, Runner};
 use rerbr_car_contract::{CarControl, CarPhysics, CarPose, GroundHit, SurfaceRead, WorldQuery};
 use rerbr_car_tests::manoeuvre::{Kind, Manoeuvre};
+use rerbr_car_tests::metrics::StageSample as MetricSample;
 use rerbr_car_tests::metrics::{
-    analyse_brake, analyse_circle, analyse_coast, analyse_pace, analyse_ramp, analyse_rest, analyse_roll, analyse_step,
-    Brake, Circle, Coast, Pace, Ramp, Rest, Roll, Step, RAMP_RATE,
+    analyse_brake, analyse_circle, analyse_coast, analyse_pace, analyse_ramp, analyse_rest, analyse_roll,
+    analyse_stage, analyse_step, stage_speed_rms, Brake, Circle, Coast, Pace, Ramp, Rest, Roll, StageRun, Step,
+    RAMP_RATE,
 };
 use rerbr_car_tests::report::{Band, Report, Row};
 use rerbr_car_tests::schedules::{run_pad, run_rest, run_straight, StraightMode, STEER_STEP};
@@ -49,6 +51,12 @@ const ENTRY_KMH: f64 = 80.0;
 /// The brake-in-turn pedal: `handling.py` derives it per car from a straight-line sweep (its
 /// medium level is 0.6 of the limit pedal, typically 0.4); this slice holds 0.4 for every car.
 const BRAKE_TURN_PEDAL: f32 = 0.4;
+/// The stage test's cars (`--ct-tests stage` without `--ct-cars`): one per layout, the slice-4 starters.
+const STAGE_CARS: [&str; 3] = ["Ford_Fiesta_Rally2_ngp7", "Citroen_C2_GT_S1600_ngp6", "Alpine_A110_Rally_RGT_ngp6"];
+/// The stage test's stages and the distance driven from the start line: RSF 504 (tarmac) and 345 (gravel),
+/// the first 5 km (or the finish where shorter).
+const STAGE_IDS: [u32; 2] = [504, 345];
+const STAGE_TARGET_M: f64 = 5000.0;
 /// Threshold braking's slip target (`brake_test.py`'s runs hold K; 0.2 is its middle).
 const THRESHOLD_SLIP: f32 = 0.2;
 
@@ -475,6 +483,195 @@ fn boot_ngp(
     Ok((ngp, snapshot))
 }
 
+/// The stage test (`--ct-tests stage`): RSF 504 (tarmac) and 345 (gravel), the first 5 km from the start
+/// line (or the finish), closed loop under the autopilot — our car through `autopilot::physical`, NGP's
+/// car through the autopilot's own drive on the same boot (the physical run first: `live` is never stepped
+/// by it, so NGP's car still stands at the start for its drive). Cars: `--ct-cars`' selection, else
+/// [`STAGE_CARS`]. Rows join the pad report (pairing `plain`, floor 0).
+fn run_stage_phase(
+    args: &mut Args,
+    data: &Data,
+    entries: &[Entry],
+    tables: Option<&'static rbr_formats::ngp::Tables>,
+    engine: &str,
+    out_dir: &PathBuf,
+) -> Vec<Row> {
+    let Some(rsf_root) = std::env::var_os("RBR_RSF").map(PathBuf::from) else {
+        eprintln!("car-tests: stage test skipped (RBR_RSF unset)");
+        return Vec::new();
+    };
+    let chosen: Vec<&Entry> = if args.ct_cars.is_some() {
+        entries.iter().collect()
+    } else {
+        entries.iter().filter(|e| STAGE_CARS.contains(&e.name.as_str())).collect()
+    };
+    if chosen.is_empty() {
+        eprintln!("car-tests: stage test: none of the stage cars is installed/selected");
+        return Vec::new();
+    }
+    let (orig_stage, orig_rsf, orig_surface, orig_btb, orig_car) =
+        (args.stage.clone(), args.rsf.clone(), args.surface, args.btb, args.rsf_car.clone());
+    let mut rows: Vec<Row> = Vec::new();
+    for id in STAGE_IDS {
+        let rsf_stage = match rbr_formats::rsf::find(&rsf_root, id) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("car-tests: stage {id}: {e}");
+                continue;
+            }
+        };
+        let surface = rsf_stage.surface.map(|s| s.name()).unwrap_or_else(|| crate::boot::surface(id));
+        args.rsf = Some(rsf_stage.clone());
+        args.stage = String::new();
+        args.surface = None;
+        args.btb = None;
+        let stage_name = match crate::race::race_weather(args, id) {
+            Ok((_, w)) => rsf_stage.stage(w.letter_char()),
+            Err(e) => {
+                eprintln!("car-tests: stage {id}: {e}");
+                continue;
+            }
+        };
+        args.stage = stage_name.clone();
+        let stage_data = match crate::stage::stage_data(data, &stage_name, car_pack::SLOT) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("car-tests: stage {id}: {e}");
+                continue;
+            }
+        };
+        // Corners where the plan's curve limit (5 m/s\u{b2}) is under 25 m/s, widened 15 m.
+        let corners = crate::autopilot::corner_ranges(&stage_data.track, &stage_data.track_values, 25.0, 15.0);
+        for entry in &chosen {
+            let ran = attempt(&format!("stage {id}"), &entry.name, || {
+                run_stage_one(args, data, &stage_name, &stage_data, entry, tables, engine, surface, &corners, out_dir)
+            });
+            let Some((ours, ngp, ours_end, ngp_end, start_dist, target)) = ran else { continue };
+            eprintln!(
+                "car-tests: stage {id} {}: ours {} ({:.0} m, {:?} s), NGP {} ({:.0} m, {:?} s)",
+                entry.name, ours_end, ours.reached, ours.time_to, ngp_end, ngp.reached, ngp.time_to
+            );
+            let test = format!("stage-{id}");
+            let mut row = |metric: &str, unit: &str, band: Band, ours_v: Option<f64>, ngp_v: Option<f64>| {
+                rows.push(Row {
+                    pairing: "plain".into(),
+                    car: entry.name.clone(),
+                    test: test.clone(),
+                    metric: metric.into(),
+                    unit: unit.into(),
+                    subsystem: "whole-car".into(),
+                    ours: ours_v,
+                    ngp: ngp_v,
+                    floor: 0.0,
+                    band,
+                });
+            };
+            row("time", "s", Band::rel(0.02), ours.time_to, ngp.time_to);
+            row("speed_rms", "km/h", Band::abs(5.0), stage_speed_rms(&ours, &ngp), Some(0.0));
+            row("off_line_max", "m", Band::abs(1.5), Some(ours.off_max), Some(ngp.off_max));
+            for (i, &(a, _b)) in corners.iter().enumerate() {
+                let rel_a = f64::from(a) - start_dist;
+                if rel_a < 0.0 {
+                    continue; // the range begins before the start line: it would measure the launch
+                }
+                if rel_a >= target {
+                    break;
+                }
+                row(
+                    &format!("corner_{rel_a:.0}m_min_speed"),
+                    "km/h",
+                    Band::rel(0.05),
+                    ours.corner_min_kmh.get(i).copied().flatten(),
+                    ngp.corner_min_kmh.get(i).copied().flatten(),
+                );
+            }
+        }
+    }
+    args.stage = orig_stage;
+    args.rsf = orig_rsf;
+    args.surface = orig_surface;
+    args.btb = orig_btb;
+    args.rsf_car = orig_car;
+    rows
+}
+
+/// One stage run for one car (see [`run_stage_phase`]): the measured runs and how each ended, the start
+/// line's driveline distance and the target (m from the start).
+#[allow(clippy::too_many_arguments)]
+fn run_stage_one(
+    args: &mut Args,
+    data: &Data,
+    stage_name: &str,
+    stage_data: &crate::stage::StageData,
+    entry: &Entry,
+    tables: Option<&'static rbr_formats::ngp::Tables>,
+    engine: &str,
+    surface: &str,
+    corners: &[(f32, f32)],
+    out_dir: &PathBuf,
+) -> Result<(StageRun, StageRun, String, String, f64, f64), String> {
+    args.rsf_car = Some(entry.name.clone());
+    args.pack_car.pack = None;
+    args.pack_car.spec = None;
+    let (data2, race) = crate::race::race(args, data.clone(), stage_data, car_pack::SLOT)?;
+    let mut live = crate::live::Live::boot(&data2, stage_name, &race, stage_data, args.marker_settings, false)?;
+    live.set_physics(crate::profile::Profile::NGP, crate::race::engine_car(args, Some(&race), race.car))?;
+    // Ours first, on the unstepped boot's world.
+    let prepared = prepare_tyres(tables, &entry.files, &entry.name, "brush-ngp", &format!("{surface}.lsp"))?;
+    let mut pcar = build_physical_car(&entry.spec, &prepared, engine, surface)?;
+    crate::autopilot::physical::place_at_start(&mut pcar, &live);
+    let start_pose = rbr_physics::step::read::car_pose(live.runner());
+    let line = crate::autopilot::physical::drive_line(&live, stage_data);
+    let hint = line.progress(start_pose.position, 0.0);
+    let start_dist = f64::from(crate::autopilot::distance(&stage_data.track_values, hint));
+    let total = f64::from(*stage_data.track_values.last().unwrap_or(&0.0));
+    let target = STAGE_TARGET_M.min((total - 1.0 - start_dist).max(0.0));
+    let stop = (start_dist + target) as f32;
+    let physical = crate::autopilot::physical::PhysicalCar::new(pcar, &entry.spec, line, start_pose);
+    let ours_out =
+        crate::autopilot::physical::drive_physical(&live, physical, stage_data, 400_000, None, false, Some(stop));
+    let ours_samples: Vec<MetricSample> = ours_out
+        .samples
+        .iter()
+        .map(|s| MetricSample {
+            t: f64::from(s.t),
+            dist: f64::from(s.dist),
+            speed: f64::from(s.speed),
+            off: f64::from(s.off),
+        })
+        .collect();
+    let ours = analyse_stage(
+        &ours_samples,
+        start_dist,
+        target,
+        &corners.iter().map(|&(a, b)| (f64::from(a), f64::from(b))).collect::<Vec<_>>(),
+    );
+    // NGP's car on the same boot, through the autopilot's drive (its playback to the out dir, for keeping).
+    let playback = out_dir.join(format!("stage-{}-{}.bin", entry.name, stage_data.number));
+    let neutral = crate::physics::payload(&rbr_gameplay::control::QuantizedControl::default().car_control(), 0);
+    let measure = crate::autopilot::Measure { stop_distance: Some(stop), ..Default::default() };
+    let drove = crate::autopilot::drive(live, &[], neutral, stage_data, 800_000, None, None, &measure, &playback)?;
+    let go_t =
+        drove.go_step.and_then(|g| drove.samples.iter().find(|s| s.step == g).map(|s| f64::from(s.t))).unwrap_or(0.0);
+    let ngp_samples: Vec<MetricSample> = drove
+        .samples
+        .iter()
+        .map(|s| MetricSample {
+            t: f64::from(s.t) - go_t,
+            dist: f64::from(s.dist),
+            speed: f64::from(s.speed),
+            off: f64::from(s.off),
+        })
+        .collect();
+    let ngp = analyse_stage(
+        &ngp_samples,
+        start_dist,
+        target,
+        &corners.iter().map(|&(a, b)| (f64::from(a), f64::from(b))).collect::<Vec<_>>(),
+    );
+    Ok((ours, ngp, ours_out.end, drove.end, start_dist, target))
+}
+
 /// The test filter (`--ct-tests` tokens; empty means all). `brake` covers all three braking runs,
 /// `accel`/`top` the one flat-out run, `circle`/`roll` the ramp, `step` both step steers.
 fn wanted(filter: &Option<String>) -> HashSet<String> {
@@ -542,12 +739,16 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
             tyre: "brush-ngp".to_string(),
         });
     }
+    // The stage test (named in `--ct-tests`) only: the default all-tests run stays the pads (a stage run
+    // is minutes per car); `--ct-tests stage` alone skips the pad loop below.
+    let stage_wanted = want.contains("stage");
     // The NGP preset tables, read once from the installed DLL (only the NGP choices need them).
-    let tables: Option<&'static rbr_formats::ngp::Tables> = if pairings.iter().any(|p| p.tyre != "brush-default") {
-        Some(rbr_formats::ngp::load(data).map_err(|e| format!("the NGP tables: {e}"))?)
-    } else {
-        None
-    };
+    let tables: Option<&'static rbr_formats::ngp::Tables> =
+        if stage_wanted || pairings.iter().any(|p| p.tyre != "brush-default") {
+            Some(rbr_formats::ngp::load(data).map_err(|e| format!("the NGP tables: {e}"))?)
+        } else {
+            None
+        };
 
     // The packs.
     let mut roots: Vec<PathBuf> = Vec::new();
@@ -621,7 +822,11 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
     // The flat plane's surface, read from the stage once a boot exists.
     let mut plane: Option<PadPlane> = None;
 
+    let pad_wanted = want.is_empty() || want.iter().any(|t| t != "stage");
     for (idx, entry) in entries.iter().enumerate() {
+        if !pad_wanted {
+            break; // stage-only: the stage phase below runs the cars
+        }
         eprintln!("car-tests: {} ({})", entry.name, entry.layout);
         let is_floor = floor_idx.contains(&idx);
         let mut start_pose: Option<CarPose> = None;
@@ -782,6 +987,21 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
         }
     }
 
+    // The stage test (`--ct-tests stage`): closed-loop autopilot runs on RSF 504 and 345, appended to the
+    // same report (pairing `plain`: our car on the calibrated brush against bare NGP; no noise-floor runs
+    // yet for stages, floor 0).
+    let mut stage_rows: Vec<Row> = Vec::new();
+    if stage_wanted {
+        stage_rows = run_stage_phase(args, data, &entries, tables, &engine, &out_dir);
+        if world_note.is_empty() {
+            world_note = format!(
+                "stages RSF {} ({} m from the start line): the physical car through StageWorld, NGP's car on the booted stage",
+                STAGE_IDS.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(" and "),
+                STAGE_TARGET_M as i64
+            );
+        }
+    }
+
     // Floors: per test x metric, the spread (max - min) over the perturbed runs.
     let spec_list = specs();
     // The floor per test x metric: each floor car's own perturbed spread (max-min over its
@@ -831,6 +1051,7 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
         }
     }
 
+    rows.extend(stage_rows);
     let aids_note = format!(
         "auto-gears {}, gear-guard {}, neutral-lock {}, clutch-help {} (braking/coast: clutch-help off)",
         onoff(args.auto_gears.unwrap_or(args.aids.auto_gears)),
@@ -838,7 +1059,7 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
         onoff(args.aids.neutral_lock),
         onoff(orig_clutch_help)
     );
-    let noise_note = if noise_runs == 0 {
+    let mut noise_note = if noise_runs == 0 {
         "none (--ct-noise 0)".to_owned()
     } else {
         format!(
@@ -848,8 +1069,11 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
             floor_idx.iter().map(|&i| entries[i].name.as_str()).collect::<Vec<_>>().join(", ")
         )
     };
+    if stage_wanted {
+        noise_note.push_str("; stage test: no perturbed runs yet, floor 0 (tolerance = band)");
+    }
     let pairings_note = format!(
-        "{} (our engine: {}; our tyre per pairing: {})",
+        "{} (our engine: {}; our tyre per pairing: {}) [stage: plain pairing, our tyre brush-ngp]",
         pairings
             .iter()
             .map(|p| format!(
