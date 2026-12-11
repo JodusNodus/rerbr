@@ -5,9 +5,9 @@
 //! there are not reused beyond their manoeuvre definitions, which `support` mirrors. `--engine curve|realistic`
 //! picks the engine model (default `curve`).
 //!
-//! `--tyre brush-default|brush-ngp|ngp` picks the run's tyre (decision 2: the tyre is not part of the car):
-//! our brush on the library's default compound, our brush calibrated from the pack's tarmac tyre tables, or
-//! NGP's tyre itself. The last two read the installed NGP DLL's preset tables at run time and the pack's
+//! `--tyre brush-default|brush-ngp` picks the run's tyre (decision 2: the tyre is not part of the car, and the
+//! car runs our tyre models only): our brush on the library's default compound, or our brush calibrated from the
+//! pack's tarmac tyre tables. The latter reads the installed NGP DLL's preset tables at run time and the pack's
 //! per-wheel Tyre values from its files (`rbr_tyre::pack`); nothing of NGP's goes into the car spec.
 
 use rerbr_car_contract::CarPhysics;
@@ -61,7 +61,6 @@ fn pack_wheels(files: &[rbr_ngp_car::PackFile], name: &str) -> Result<[rbr_tyre:
 /// into fresh wheel tyres for each of the run's builds.
 enum CarTyres {
     Default,
-    Ngp(Box<[rbr_tyre::Wheel; 4]>),
     BrushNgp(Box<[rerbr_tyre_model::wheel::BrushCompound; 4]>),
 }
 
@@ -69,9 +68,6 @@ impl CarTyres {
     fn boxes(&self) -> [Box<dyn Tyre>; 4] {
         match self {
             CarTyres::Default => rerbr_car_physics::default_tyres(),
-            CarTyres::Ngp(wheels) => {
-                std::array::from_fn(|i| Box::new(rbr_tyre::ngp::Ngp::new(&wheels[i])) as Box<dyn Tyre>)
-            }
             CarTyres::BrushNgp(compounds) => {
                 std::array::from_fn(|i| Box::new(rerbr_tyre_model::wheel::Brush::new(compounds[i])) as Box<dyn Tyre>)
             }
@@ -87,24 +83,18 @@ fn car_tyres(
 ) -> Result<CarTyres, String> {
     match choice {
         "brush-default" => Ok(CarTyres::Default),
-        "brush-ngp" | "ngp" => {
+        "brush-ngp" => {
             let tables = tables.ok_or("the NGP tables were not loaded")?;
             let pack = pack_wheels(files, name)?;
-            let wheels: [rbr_tyre::Wheel; 4] =
-                std::array::from_fn(|i| rbr_tyre::pack::wheel_from_tables(tables, 0, i as u32, &pack[i]));
-            match choice {
-                "ngp" => Ok(CarTyres::Ngp(Box::new(wheels))),
-                _ => {
-                    let mut compounds = [rerbr_tyre_model::wheel::default_compound(); 4];
-                    for i in 0..4 {
-                        compounds[i] = rbr_tyre::pack::brush_compound(&wheels[i], &rbr_tyre::Tuning::MODEL)
-                            .map_err(|e| format!("{name}: {e}"))?;
-                    }
-                    Ok(CarTyres::BrushNgp(Box::new(compounds)))
-                }
+            let mut compounds = [rerbr_tyre_model::wheel::default_compound(); 4];
+            for i in 0..4 {
+                let wheel = rbr_tyre::pack::wheel_from_tables(tables, 0, i as u32, &pack[i]);
+                compounds[i] = rbr_tyre::pack::brush_compound(&wheel, &rbr_tyre::Tuning::MODEL)
+                    .map_err(|e| format!("{name}: {e}"))?;
             }
+            Ok(CarTyres::BrushNgp(Box::new(compounds)))
         }
-        other => Err(format!("--tyre {other}: brush-default, brush-ngp or ngp")),
+        other => Err(format!("--tyre {other}: brush-default or brush-ngp")),
     }
 }
 
@@ -125,14 +115,14 @@ fn main() {
             }
             other => {
                 eprintln!(
-                    "pace: unexpected argument {other} (usage: pace [--tyre brush-default|brush-ngp|ngp] [--engine curve|realistic])"
+                    "pace: unexpected argument {other} (usage: pace [--tyre brush-default|brush-ngp] [--engine curve|realistic])"
                 );
                 std::process::exit(2);
             }
         }
     }
-    if !["brush-default", "brush-ngp", "ngp"].contains(&choice.as_str()) {
-        eprintln!("pace: --tyre {choice}: brush-default, brush-ngp or ngp");
+    if !["brush-default", "brush-ngp"].contains(&choice.as_str()) {
+        eprintln!("pace: --tyre {choice}: brush-default or brush-ngp");
         std::process::exit(2);
     }
     if !["curve", "realistic"].contains(&engine.as_str()) {

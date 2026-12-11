@@ -123,7 +123,7 @@ pub fn wheel_from_tables(tables: &Tables, kind: u32, tyre: u32, pack: &PackWheel
     }
 }
 
-/// The vertical behaviour of a wheel, for the brush compound and NGP's tyre alike: the wheel's stated
+/// The vertical behaviour of a wheel, for the brush compound: the wheel's stated
 /// vertical stiffness and tread elasticity where it has them, else the plain spring guess of the default
 /// compound; the inflation pressure the setup's default (2 bar) where no pressure is modelled.
 pub(crate) fn vertical_of(w: &Wheel) -> Vertical {
