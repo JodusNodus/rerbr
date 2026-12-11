@@ -171,12 +171,15 @@ fn targets(w: &Wheel, fz0: f32) -> Result<CalTargets, String> {
     Ok(CalTargets { fz0: f64::from(fz0), v: SPEED, peak_lat, fit_lat: sxy / sxx, peak_lon })
 }
 
-/// NGP's patch input at `fz` on a flat hard road and a unit surface: the load tables blended at `fz` (clamped to the
-/// axis, as `locate` clamps), the stiffness factor 1 and a unit radius (the slips take `spin · radius`). The patch length
-/// only sets the trail.
-fn patch_at(w: &Wheel, fz: f32) -> Result<PatchInput, String> {
+/// The load blend at `fz` on `w`: the weight between the two load entries, the four friction/peak-slip
+/// table pairs there, and the two stiffness tables lerped at `fz` (the load axis clamped at its ends, as
+/// `locate` clamps).
+pub(crate) fn blend_at(w: &Wheel, fz: f32) -> Result<(f32, [BlendPair; 4], f32, f32), String> {
     let ax = &w.load_axis;
     let n = ax.len();
+    if n == 0 {
+        return Err(format!("tyre at {:#010x}: no load axis", w.tyre));
+    }
     let (lo, hi, frac) = if fz <= ax[0] {
         (0, 0, 0.0)
     } else if fz >= ax[n - 1] {
@@ -190,6 +193,24 @@ fn patch_at(w: &Wheel, fz: f32) -> Result<PatchInput, String> {
     };
     let pair = |t: &[f32]| -> Result<BlendPair, String> { Ok(BlendPair { at_a: entry(t, lo)?, at_b: entry(t, hi)? }) };
     let lerp = |t: &[f32]| -> Result<f32, String> { Ok((1.0 - frac) * entry(t, lo)? + entry(t, hi)? * frac) };
+    Ok((
+        frac,
+        [
+            pair(&w.cornering_friction)?,
+            pair(&w.traction_friction)?,
+            pair(&w.cornering_peak_slip)?,
+            pair(&w.traction_peak_slip)?,
+        ],
+        lerp(&w.cornering_stiffness)?,
+        lerp(&w.traction_stiffness)?,
+    ))
+}
+
+/// NGP's patch input at `fz` on a flat hard road and a unit surface: the load tables blended at `fz` (clamped to the
+/// axis, as `locate` clamps), the stiffness factor 1 and a unit radius (the slips take `spin · radius`). The patch length
+/// only sets the trail.
+fn patch_at(w: &Wheel, fz: f32) -> Result<PatchInput, String> {
+    let (frac, tables, cornering_stiffness, traction_stiffness) = blend_at(w, fz)?;
     Ok(PatchInput {
         speed: 0.0,
         lateral_velocity: 0.0,
@@ -200,18 +221,13 @@ fn patch_at(w: &Wheel, fz: f32) -> Result<PatchInput, String> {
         kinetic_friction: 1.0,
         reference_friction: w.reference_friction,
         normal_force: fz,
-        cornering_stiffness: lerp(&w.cornering_stiffness)?,
-        traction_stiffness: lerp(&w.traction_stiffness)?,
+        cornering_stiffness,
+        traction_stiffness,
         inclination_sin: 0.0,
         patch_length: 0.1,
         sink_depth: 0.0,
         weight: frac,
-        tables: [
-            pair(&w.cornering_friction)?,
-            pair(&w.traction_friction)?,
-            pair(&w.cornering_peak_slip)?,
-            pair(&w.traction_peak_slip)?,
-        ],
+        tables,
     })
 }
 

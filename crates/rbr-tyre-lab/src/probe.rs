@@ -231,6 +231,7 @@ pub fn wheel(p: &Params) -> rbr_tyre::Wheel {
         class_friction: std::array::from_fn(|k| p.sfric.get(k).copied().unwrap_or(0.0)),
         class_wet_slope: std::array::from_fn(|k| p.wet_slope.get(k).copied().unwrap_or(0.0)),
         design_wetness: p.design_wetness,
+        ..rbr_tyre::Wheel::default()
     }
 }
 

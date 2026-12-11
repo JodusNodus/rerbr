@@ -126,6 +126,7 @@ pub fn to_core(car: &AcCar) -> Car {
         width: Some(t.width),
         radius: Some(t.radius),
         rim_radius: Some(t.rim_radius),
+        ..TyreAxle::default()
     };
     out.tyres = [tyre(&car.tyre_front), tyre(&car.tyre_rear)];
     out.aero.downforce = car.downforce.map(|[front, rear]| Downforce { reference_speed: DOWNFORCE_SPEED, front, rear });

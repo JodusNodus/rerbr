@@ -220,6 +220,17 @@ fn drive_views(view: &View, car: &mut Car) {
 /// The suspension's rest poses and the drive views.
 pub fn fill_parts(view: &View, car: &mut Car) {
     drive_views(view, car);
+    // The fitted wheel's outer radius: carcass plus tread, per axle (the core's tyre size; deflection
+    // under load is the tyre model's). `tyre_radius` (`EffWheelRadius`) stays the setup's word beside it.
+    for a in 0..2 {
+        if let (Some(carcass), Some(tread)) = (car.tyres[a].carcass_radius, car.tyres[a].tread_depth) {
+            car.tyres[a].radius = Some(carcass + tread);
+            car.provenance.insert(
+                format!("tyres.{}.radius", ["front", "rear"][a]),
+                Source::Derived("CarcassRadius_NGP + TreadDepth_NGP".into()),
+            );
+        }
+    }
     let Some(radius) = car.tyre_radius else { return };
     let mut centres = Vec::new();
     for (w, name) in ["LF", "RF", "LR", "RR"].into_iter().enumerate() {
