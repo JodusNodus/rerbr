@@ -1,11 +1,12 @@
 //! `--car-tests`: the closeness tests (`notes/physical-car.md`, decision 7): every installed NGP
 //! car (the RSF packs: `RBR_CAR_PACKS`, else `RBR_RSF/rsfdata/cars`) runs the pad manoeuvres twice —
 //! NGP through [`NgpCar`](crate::physics::ngp_car::NgpCar) on the booted pad, and our physical car
-//! built from the same pack's spec core — in two tyre pairings (`--ct-pairing`): `a-ngp-tyre` both
-//! cars on NGP's tyre (ours built by [`build_physical_car`] with `rbr_tyre`'s NGP wheels from the
-//! pack's tables, as `examples/pace.rs` chooses), which tests the car; and `b-brush` both on our
-//! calibrated brush (ours `--ct-tyre brush-ngp`, NGP through the `ngp-brush` profile), which tests
-//! the tyre. Our engine model is `--ct-engine curve|realistic` (default `curve`). The report
+//! built from the same pack's spec core — our car runs only our own engine and tyre models. Two
+//! comparisons (`--ct-pairing`, default both): `plain`, our car on our brush (`--ct-tyre
+//! brush-default|brush-ngp`, default `brush-ngp` as `examples/pace.rs` chooses) against bare NGP;
+//! and `brush`, the attribution pairing, our car on the calibrated brush (`brush-ngp`) against NGP
+//! on the same brush through the `ngp-brush` profile — where the two agree, the car's error is not
+//! the tyre's. Our engine model is `--ct-engine curve|realistic` (default `curve`). The report
 //! (`rerbr-car-tests`) compares them metric by metric against the noise floor and the note's bands.
 //!
 //! NGP has no placement path from `Playback` (`NgpCar::place` is unimplemented: no boot, pad-start
@@ -73,8 +74,8 @@ struct Entry {
     layout: String,
 }
 
-/// One tyre pairing: the report's label, NGP's profile and our car's tyre choice (the `--ct-tyre`
-/// override, else the pairing's own: `ngp` in a, `brush-ngp` in b).
+/// One comparison: the report's label, NGP's profile and our car's tyre choice (the `--ct-tyre`
+/// override in `plain`, else `brush-ngp`; the `brush` attribution pairing is always `brush-ngp`).
 struct Pairing {
     label: &'static str,
     profile: crate::profile::Profile,
@@ -332,7 +333,6 @@ fn build_physical_car(
 /// is the expensive part), as `rerbr-car-physics`' `examples/pace.rs` prepares them.
 enum Prepared {
     Default,
-    Ngp(Box<[rbr_tyre::Wheel; 4]>),
     BrushNgp(Box<[rerbr_tyre_model::wheel::BrushCompound; 4]>),
 }
 
@@ -340,9 +340,6 @@ impl Prepared {
     fn boxes(&self) -> [Box<dyn rerbr_tyre_model::wheel::Tyre>; 4] {
         match self {
             Prepared::Default => rerbr_car_physics::default_tyres(),
-            Prepared::Ngp(wheels) => std::array::from_fn(|i| {
-                Box::new(rbr_tyre::ngp::Ngp::new(&wheels[i])) as Box<dyn rerbr_tyre_model::wheel::Tyre>
-            }),
             Prepared::BrushNgp(compounds) => std::array::from_fn(|i| {
                 Box::new(rerbr_tyre_model::wheel::Brush::new(compounds[i])) as Box<dyn rerbr_tyre_model::wheel::Tyre>
             }),
@@ -394,7 +391,7 @@ fn pack_wheels(files: &[rbr_ngp_car::PackFile], name: &str) -> Result<[rbr_tyre:
     }))
 }
 
-/// One car's tyres under `choice` (`brush-default|brush-ngp|ngp`, `pace.rs`'s choices).
+/// One car's tyres under `choice` (`brush-default|brush-ngp`, `pace.rs`'s choices).
 fn prepare_tyres(
     tables: Option<&rbr_formats::ngp::Tables>,
     files: &[rbr_ngp_car::PackFile],
@@ -403,24 +400,19 @@ fn prepare_tyres(
 ) -> Result<Prepared, String> {
     match choice {
         "brush-default" => Ok(Prepared::Default),
-        "brush-ngp" | "ngp" => {
+        "brush-ngp" => {
             let tables = tables.ok_or("the NGP tables were not loaded")?;
             let pack = pack_wheels(files, name)?;
             let wheels: [rbr_tyre::Wheel; 4] =
                 std::array::from_fn(|i| rbr_tyre::pack::wheel_from_tables(tables, 0, i as u32, &pack[i]));
-            match choice {
-                "ngp" => Ok(Prepared::Ngp(Box::new(wheels))),
-                _ => {
-                    let mut compounds = [rerbr_tyre_model::wheel::default_compound(); 4];
-                    for i in 0..4 {
-                        compounds[i] = rbr_tyre::pack::brush_compound(&wheels[i], &rbr_tyre::Tuning::MODEL)
-                            .map_err(|e| format!("{name}: {e}"))?;
-                    }
-                    Ok(Prepared::BrushNgp(Box::new(compounds)))
-                }
+            let mut compounds = [rerbr_tyre_model::wheel::default_compound(); 4];
+            for i in 0..4 {
+                compounds[i] = rbr_tyre::pack::brush_compound(&wheels[i], &rbr_tyre::Tuning::MODEL)
+                    .map_err(|e| format!("{name}: {e}"))?;
             }
+            Ok(Prepared::BrushNgp(Box::new(compounds)))
         }
-        other => Err(format!("--ct-tyre {other}: brush-default, brush-ngp or ngp")),
+        other => Err(format!("--ct-tyre {other}: brush-default or brush-ngp")),
     }
 }
 
@@ -523,18 +515,18 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
     let engine: String = args.ct_engine.clone().unwrap_or_else(|| "curve".to_string());
     let selected = args.ct_pairing.as_deref().unwrap_or("both");
     let mut pairings: Vec<Pairing> = Vec::new();
-    if selected == "both" || selected == "a" {
+    if selected == "both" || selected == "plain" {
         pairings.push(Pairing {
-            label: "a-ngp-tyre",
+            label: "plain",
             profile: crate::profile::Profile::NGP,
-            tyre: args.ct_tyre.clone().unwrap_or_else(|| "ngp".to_string()),
+            tyre: args.ct_tyre.clone().unwrap_or_else(|| "brush-ngp".to_string()),
         });
     }
-    if selected == "both" || selected == "b" {
+    if selected == "both" || selected == "brush" {
         pairings.push(Pairing {
-            label: "b-brush",
+            label: "brush",
             profile: crate::profile::Profile::NGP_BRUSH,
-            tyre: args.ct_tyre.clone().unwrap_or_else(|| "brush-ngp".to_string()),
+            tyre: "brush-ngp".to_string(),
         });
     }
     // The NGP preset tables, read once from the installed DLL (only the NGP choices need them).

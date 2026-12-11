@@ -191,11 +191,13 @@ pub struct Args {
     pub ct_world: Option<String>,
     /// `--ct-noise N`: perturbed NGP runs per test for the noise floor (default 8; 0 none).
     pub ct_noise: Option<u32>,
-    /// `--ct-pairing both|a|b`: which tyre pairings to run (default both: `a` both cars on NGP's
-    /// tyre, `b` both on our calibrated brush, NGP through the `ngp-brush` profile).
+    /// `--ct-pairing both|plain|brush`: which comparisons to run (default both: `plain` our car on
+    /// our brush against bare NGP, `brush` the attribution pairing, our car on the calibrated brush
+    /// against NGP on the same brush through the `ngp-brush` profile).
     pub ct_pairing: Option<String>,
-    /// `--ct-tyre brush-default|brush-ngp|ngp`: our car's tyre when it differs from the pairing's
-    /// (default: `ngp` in pairing a, `brush-ngp` in pairing b, as `pace.rs` chooses).
+    /// `--ct-tyre brush-default|brush-ngp`: our car's tyre in the plain pairing (default
+    /// `brush-ngp`, as `pace.rs` chooses; the brush pairing's ours is always `brush-ngp`, the same
+    /// brush the profile fits).
     pub ct_tyre: Option<String>,
     /// `--ct-engine curve|realistic`: our car's engine model (default `curve`).
     pub ct_engine: Option<String>,
@@ -288,7 +290,7 @@ pub const USAGE: &str = "usage: rbr-standalone --recording X --stage NAME --boot
        --stage NAME can be --stage-dir FOLDER or --rsf-stage ID [--rsf-root DIR] (a RallySimFans stage)
        with --live: [--frames-out FILE | --frames FILE|- | --replay-out FILE | --replay FILE [--replay-pace clock|free] [--replay-trace FILE] [--replay-tyre STEP:MODEL]] [--pilot autopilot|RECORDING] [--saves DIR] [--profile NAME] [--start-time H:MM] [--telemetry-udp ADDR:PORT (NGP's UDP telemetry, none during --replay)] [--ffb-tyres MM (a trial: the wheel's force from the front tyres' aligning moment and lateral force with a mechanical trail of MM mm, 0 to 100, as AC EVO's; tyre_ffb.rs)] [--ffb-levers (with --ffb-tyres, a trial: each front wheel's mechanical trail from NGP's steering geometry at each step in place of MM; tyre_ffb.rs)] [--ffb-surface W (with --ffb-tyres, a trial: the road's texture, NGP's front wheels' braking, drive and vertical forces about the steering axis plus a synthetic sub-mesh profile, at 5-30 Hz, at weight W, 0 to 3; surface_ffb.rs)] [--stick-steering RISE,FALL,CURVE] [--key-steering RISE,FALL (ours for a gamepad stick and the keys; rbr_gameplay::steering)]
        a championship stage (with --boot): [--rally-next stage|service|end] [--damage-in FILE] [--damage-out FILE] [--result-out FILE]
-       --car-tests (with --boot on a pad stage, pad-tarmac by default): the closeness tests over every installed NGP car (RBR_CAR_PACKS, else RBR_RSF/rsfdata/cars), NGP through the contract and the physical car from its spec, writing car-tests.csv and a markdown summary to --out DIR (default /tmp/rerbr-car-tests) [--ct-cars NAME,...] [--ct-tests rest,accel,top,brake,coast,circle,roll,step,lift,brake-turn] [--ct-world stage|flat] [--ct-noise N (perturbed NGP runs per test, default 8)] [--ct-pairing both|a|b (default both: a both cars on NGP's tyre, b both on our brush through the ngp-brush profile)] [--ct-tyre brush-default|brush-ngp|ngp (our car's tyre, default by pairing)] [--ct-engine curve|realistic (our car's engine, default curve)]
+       --car-tests (with --boot on a pad stage, pad-tarmac by default): the closeness tests over every installed NGP car (RBR_CAR_PACKS, else RBR_RSF/rsfdata/cars), NGP through the contract and the physical car from its spec, writing car-tests.csv and a markdown summary to --out DIR (default /tmp/rerbr-car-tests) [--ct-cars NAME,...] [--ct-tests rest,accel,top,brake,coast,circle,roll,step,lift,brake-turn] [--ct-world stage|flat] [--ct-noise N (perturbed NGP runs per test, default 8)] [--ct-pairing both|plain|brush (default both: plain our brush against bare NGP, brush the attribution pairing on the same brush)] [--ct-tyre brush-default|brush-ngp (our tyre in the plain pairing, default brush-ngp)] [--ct-engine curve|realistic (our car's engine, default curve)]
        -V, --version prints the version
        -h, --help prints this text";
 
@@ -488,14 +490,14 @@ fn parse(
             }
             "--ct-noise" => args.ct_noise = Some(parsed("--ct-noise", &value)?),
             "--ct-pairing" => {
-                if !["both", "a", "b"].contains(&value.as_str()) {
-                    return Err(format!("--ct-pairing {value}: both, a or b"));
+                if !["both", "plain", "brush"].contains(&value.as_str()) {
+                    return Err(format!("--ct-pairing {value}: both, plain or brush"));
                 }
                 args.ct_pairing = Some(value);
             }
             "--ct-tyre" => {
-                if !["brush-default", "brush-ngp", "ngp"].contains(&value.as_str()) {
-                    return Err(format!("--ct-tyre {value}: brush-default, brush-ngp or ngp"));
+                if !["brush-default", "brush-ngp"].contains(&value.as_str()) {
+                    return Err(format!("--ct-tyre {value}: brush-default or brush-ngp"));
                 }
                 args.ct_tyre = Some(value);
             }

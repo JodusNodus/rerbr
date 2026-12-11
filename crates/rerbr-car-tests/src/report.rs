@@ -2,8 +2,8 @@
 //! the delta, the noise floor, the tolerance `max(band, 3 × floor)` and pass/fail (decision 1's bar:
 //! 90 % of car × metric pairs pass and no car fails a whole test), with a per-subsystem summary
 //! ("furthest off" = the subsystem with the most failing metrics, weighted by delta over tolerance).
-//! The pairings separate chassis from tyre: `a-ngp-tyre` both cars on NGP's tyre, `b-brush` both on
-//! our calibrated brush (NGP through the `ngp-brush` profile).
+//! The pairings separate chassis from tyre: `plain` our car on our brush against bare NGP, `brush`
+//! the attribution pairing, both cars on our calibrated brush (NGP through the `ngp-brush` profile).
 
 /// The engineering band for one metric: a relative share of NGP's value and/or an absolute amount
 /// (0 for neither). The tolerance is `max(rel·|ngp|, abs, 3·floor)`.
@@ -260,7 +260,7 @@ mod tests {
 
     fn row(ours: f64, ngp: f64, floor: f64) -> Row {
         Row {
-            pairing: "a-ngp-tyre".into(),
+            pairing: "plain".into(),
             car: "c".into(),
             test: "accel".into(),
             metric: "t100".into(),
