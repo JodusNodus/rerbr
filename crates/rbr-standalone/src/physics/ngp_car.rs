@@ -69,8 +69,8 @@ impl CarPhysics for NgpCar {
         rbr_physics::step::read::car_pose(self.runner())
     }
 
-    /// The wheels: pose, spin and rim speed, normal load, first surface tag and on-ground from the tyre scratch
-    /// and its reads. The slips stay 0: NGP's scratch holds slip velocities and phases, not the dimensionless
+    /// The wheels: pose, spin and rim speed, normal load, first surface tag from the tyre scratch and its reads;
+    /// on the ground while it carries load. The slips stay 0: NGP's scratch holds slip velocities and phases, not the dimensionless
     /// longitudinal/lateral slips the contract names, and no read gives those plainly.
     fn wheels(&self) -> [WheelRead; 4] {
         let runner = self.runner();
@@ -79,18 +79,17 @@ impl CarPhysics for NgpCar {
         let rim_speeds = rbr_physics::step::read::wheel_speeds(runner);
         let spins = rbr_physics::step::read::wheel_spins(runner);
         let tags = rbr_physics::step::read::wheel_surface_tags(runner);
-        let steered = rbr_physics::step::read::steer_state(runner);
         std::array::from_fn(|k| {
-            let built = tags[k].is_some();
+            let load = if tags[k].is_some() { scratches[k].normal_force } else { 0.0 };
             WheelRead {
                 pose: poses[k],
                 spin: spins[k],
                 rim_speed: rim_speeds[k],
-                load: if built { scratches[k].normal_force } else { 0.0 },
+                load,
                 longitudinal_slip: 0.0,
                 lateral_slip: 0.0,
                 surface: tags[k],
-                on_ground: steered.wheels[k].is_some(),
+                on_ground: load > 0.0,
             }
         })
     }
