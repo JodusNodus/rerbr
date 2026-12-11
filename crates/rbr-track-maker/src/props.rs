@@ -450,23 +450,32 @@ fn centre(pts: &[[f64; 2]], at: [f64; 2], scale: f64) -> Vec<[f64; 2]> {
     pts.iter().map(|p| [at[0] + p[0] * scale, at[1] + p[1] * scale]).collect()
 }
 
-/// A sign plate of 2.2 m post: the front pieces are drawn by `front(centre height)`, the back is grey steel.
-fn plate(d: &mut Drawn, p: P, r: [f64; 2], f: [f64; 2], half: [f64; 2], high: f64, collide: Option<u32>) {
+/// A sign plate on a post `high` m tall: the caller draws the front; the back is grey steel of the front's `outline`
+/// (viewer's right, up, as seen from the front). A square back behind a round or triangular plate read from behind as
+/// a blank white board (Chevron route 1.5 km).
+fn plate(d: &mut Drawn, p: P, r: [f64; 2], f: [f64; 2], outline: &[[f64; 2]], high: f64, collide: Option<u32>) {
     post(&mut d.steel, p, high, 0.035, None);
     if let Some(m) = collide {
         post(&mut d.collision, p, high, 0.06, Some(m));
     }
     let back = [-f[0], -f[1]];
     let ry = [-r[0], -r[1]];
-    board(&mut d.steel, p, ry, back, [-half[0], half[0]], [high - 2. * half[1], high], 0.045);
+    // Seen from behind the viewer's right is the front's left: mirrored, and reversed to keep the fan's turn.
+    let mirrored: Vec<[f64; 2]> = outline.iter().rev().map(|q| [-q[0], q[1]]).collect();
+    poly(&mut d.steel, p, ry, back, &mirrored, 0.045);
+}
+
+/// The rectangle `x` by `y` as an outline (viewer's right, up).
+fn rect(x: [f64; 2], y: [f64; 2]) -> [[f64; 2]; 4] {
+    [[x[0], y[0]], [x[1], y[0]], [x[1], y[1]], [x[0], y[1]]]
 }
 
 fn furniture(d: &mut Drawn, kind: Furniture, p: P, r: [f64; 2], f: [f64; 2], wall: Option<u32>, ctx: &Context) {
     match kind {
         Furniture::CityLimit => {
             let h = [0.45, 0.3];
-            plate(d, p, r, f, h, 2.3, wall);
             let y = [2.3 - 2. * h[1], 2.3];
+            plate(d, p, r, f, &rect([-h[0], h[0]], y), 2.3, wall);
             board(&mut d.black, p, r, f, [-h[0], h[0]], y, 0.05);
             board(&mut d.white, p, r, f, [-h[0] + 0.04, h[0] - 0.04], [y[0] + 0.04, y[1] - 0.04], 0.055);
             // The name, as the dark lines of its letters (no font here): a long line over a shorter one, so the board
@@ -476,8 +485,8 @@ fn furniture(d: &mut Drawn, kind: Furniture, p: P, r: [f64; 2], f: [f64; 2], wal
             board(&mut d.black, p, r, f, [-0.2, 0.2], [mid - 0.14, mid - 0.04], 0.06);
         }
         Furniture::GiveWay => {
-            plate(d, p, r, f, [0.45, 0.4], 2.2, wall);
             let tri = |s: f64, y: f64| centre(&[[-0.5, 0.29], [0.5, 0.29], [0., -0.58]], [0., y], s);
+            plate(d, p, r, f, &tri(0.9, 1.9), 2.2, wall);
             if let Some((code, texture)) = face_of(ctx, Some(SignCode::B1)) {
                 face_poly(d, (code, &texture), p, r, f, &tri(0.9, 1.9), [-0.45, 1.378, 0.45, 2.161]);
             } else {
@@ -486,8 +495,8 @@ fn furniture(d: &mut Drawn, kind: Furniture, p: P, r: [f64; 2], f: [f64; 2], wal
             }
         }
         Furniture::Stop => {
-            plate(d, p, r, f, [0.4, 0.4], 2.2, wall);
             let oct = ngon(8, 0.45);
+            plate(d, p, r, f, &centre(&oct, [0., 1.8], 1.), 2.2, wall);
             if let Some((code, texture)) = face_of(ctx, Some(SignCode::B5)) {
                 face_poly(d, (code, &texture), p, r, f, &centre(&oct, [0., 1.8], 1.), [-0.45, 1.35, 0.45, 2.25]);
             } else {
@@ -606,7 +615,6 @@ fn sign(d: &mut Drawn, s: Sign, p: P, r: [f64; 2], f: [f64; 2], wall: Option<u32
         Shape::Diamond | Shape::Rect => ([0.4, 0.4], false),
         Shape::Round => ([0.32, 0.32], true),
     };
-    plate(d, p, r, f, [half[0], half[1] + 0.05], PLATE_HIGH, wall);
     let pts = |scale: f64| -> Vec<[f64; 2]> {
         match s.shape {
             Shape::Triangle => centre(&[[-0.5, -0.29], [0.5, -0.29], [0., 0.58]], c, 0.9 * scale),
@@ -615,6 +623,7 @@ fn sign(d: &mut Drawn, s: Sign, p: P, r: [f64; 2], f: [f64; 2], wall: Option<u32
             Shape::Rect => centre(&[[-0.35, -0.25], [0.35, -0.25], [0.35, 0.25], [-0.35, 0.25]], c, scale),
         }
     };
+    plate(d, p, r, f, &pts(1.), PLATE_HIGH, wall);
     if let Some((code, texture)) = face_of(ctx, s.code) {
         let bbox = [-half[0], PLATE_HIGH - 2. * (half[1] + 0.05), half[0], PLATE_HIGH];
         face_poly(d, (code, &texture), p, r, f, &pts(1.), bbox);
@@ -968,6 +977,27 @@ mod tests {
         let spec = [spec(Furniture::CityLimit, 0., 6.)];
         assert!(!build(&spec, &[], &[], &context(&clear, &near)).collision.is_empty());
         assert!(build(&spec, &[], &[], &context(&clear, &far)).collision.is_empty());
+    }
+
+    #[test]
+    fn a_round_signs_back_is_a_round_steel_disc_facing_away() {
+        let clear = |_: f64, n: f64| n - 3.;
+        let near = |_: f64, n: f64| n;
+        let sign = Sign { shape: Shape::Round, tint: Tint::White, symbol: Symbol::None, code: None };
+        let spec = Spec { kind: Kind::Sign(sign), e: 0., n: 8., face: Some([0., -1.]), exact: true };
+        let d = build(&[spec], &[], &[], &context(&clear, &near));
+        // The front looks south: the back is the steel facing north, a 12-gon fanned into 10 triangles.
+        let back: Vec<&Triangle> = d.steel.iter().filter(|t| t.normal[0][1] > 0.9).collect();
+        assert_eq!(back.len(), 10, "{}", back.len());
+        let pts: Vec<[f64; 3]> = back.iter().flat_map(|t| t.pos).collect();
+        // (the box's middle: the fan repeats its first corner)
+        let mid = [0, 2].map(|k| {
+            let (lo, hi) = pts.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| (lo.min(p[k]), hi.max(p[k])));
+            (lo + hi) / 2.
+        });
+        // No corner of a square board (0.37 out at half 0.37): every point on the plate's rim of 0.32 m or inside.
+        assert!(pts.iter().all(|p| (p[0] - mid[0]).hypot(p[2] - mid[1]) < 0.33));
+        assert!(pts.iter().all(|p| p[1] > 8.));
     }
 
     #[test]
