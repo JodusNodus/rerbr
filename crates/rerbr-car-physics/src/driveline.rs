@@ -1,5 +1,7 @@
-//! Engine, clutch, gearbox and wheel spins: a torque-curve engine (the core's curve, idle and rev limit,
-//! inertia), a simple slipping clutch, the gear ratios and final drive, the differentials by kind (the
+//! Engine, clutch, gearbox and wheel spins: the engine through `rbr-engine`'s `Model` (the car's data - curve,
+//! inertia, idle, limit, braking, inlet and shift cut - built into [`rbr_engine::Params`] from the core in
+//! [`Driveline::build`]; the model itself is the library's, `curve` by default), a simple slipping clutch, the
+//! gear ratios and final drive, the differentials by kind (the
 //! core's `DiffKind`: open locks nothing; locked is rigid; a torque-biasing diff is a slipping clutch of
 //! its power or coast share of half the carrier torque, at least its preload; viscous locks in proportion
 //! to its speed difference; a mapped diff locks up to its preload torque times the largest of its
@@ -162,6 +164,8 @@ pub struct Driveline {
     /// Race shift points by gear (rad/s, index gear-1): where the next gear's wheel torque first beats
     /// the current gear's. Computed from the curve at build; the top gear's is the rev limit.
     pub shift_rpms: Vec<f32>,
+    /// The car's engine as the chosen model reads it, built from the core (`engine_params` in `build`).
+    pub engine_params: rbr_engine::Params,
 }
 
 impl Driveline {
@@ -188,6 +192,40 @@ impl Driveline {
         let rear_split = spec.driveline.rear_torque_split.map(|s| (s as f32).clamp(0.0, 1.0)).unwrap_or(0.5);
         let engine_inertia = engine.inertia.map(|i| i as f32).unwrap_or(0.15)
             + spec.driveline.gearbox_inertia.map(|g| g[0] as f32).unwrap_or(0.0);
+        // The engine model's params from the core: the curve as knots in rad/s and a share of its peak (the
+        // model's own shape), idle and limit in rad/s, the crank's inertia (engine plus gearbox input, as
+        // `engine_inertia` above), and the core's braking, inlet, shift cut and turbo flag, with the
+        // documented fallbacks in `defaults` only where the core lacks a value (an AC or synthetic car).
+        // A missing displacement stays 0: the library derives one from the peak torque.
+        let engine_params = rbr_engine::Params {
+            torque_knots: curve
+                .points
+                .iter()
+                .map(|p| ((p[0] as f32) * rpm_to_rad, (p[1] / peak as f64) as f32))
+                .collect(),
+            max_torque: peak,
+            rev_limit: limit,
+            idle_speed: idle,
+            brake_coefficient: engine
+                .brake_coefficient
+                .filter(|v| v.is_finite() && *v > 0.0)
+                .map(|v| v as f32)
+                .unwrap_or(defaults::FALLBACK_BRAKE_COEFFICIENT),
+            turbo: engine.turbo.unwrap_or(false),
+            cylinder_volume: engine.displacement.map(|v| (v / 4.0) as f32).unwrap_or(0.0),
+            inlet_area: engine
+                .inlet_area
+                .filter(|v| v.is_finite() && *v > 0.0)
+                .map(|v| v as f32)
+                .unwrap_or(defaults::FALLBACK_INLET_AREA),
+            torque_cut: engine
+                .torque_cut
+                .filter(|v| v.is_finite())
+                .map(|v| (v as f32).clamp(0.0, 1.0))
+                .unwrap_or(defaults::FALLBACK_TORQUE_CUT),
+            inertia: engine_inertia.max(0.01),
+            car: rbr_engine::Car { folder: spec.name.clone(), group: spec.group.clone(), year: spec.year },
+        };
         let mut d = Driveline {
             torque_curve: curve.points,
             peak_torque: peak,
@@ -211,6 +249,7 @@ impl Driveline {
             gear_disengage: spec.driveline.gear_disengage_time.map(|v| v as f32).unwrap_or(defaults::GEAR_DISENGAGE),
             gear_engage: spec.driveline.gear_engage_time.map(|v| v as f32).unwrap_or(defaults::GEAR_ENGAGE),
             shift_rpms: Vec::new(),
+            engine_params,
         };
         d.shift_rpms = (1..=d.top_gear()).map(|g| d.race_shift_rpm(g)).collect();
         Ok(d)
@@ -283,7 +322,6 @@ impl Driveline {
 }
 
 /// The driveline's dynamic state.
-#[derive(Clone, Debug)]
 pub struct DriveState {
     pub gear: i32,
     pub engine_speed: f32,
@@ -293,23 +331,41 @@ pub struct DriveState {
     pub throttle: f32,
     /// A shift in progress: (target gear, seconds left in latency+disengage, in engage, engage total).
     shift: Option<(i32, f32, f32, f32)>,
+    /// The engine model the run chose, stepped once per step with this step's inputs.
+    engine: Box<dyn rbr_engine::Model>,
 }
 
-impl Default for DriveState {
-    fn default() -> DriveState {
-        DriveState { gear: 0, engine_speed: 0.0, clutch_engagement: 0.0, throttle: 0.0, shift: None }
+impl std::fmt::Debug for DriveState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DriveState")
+            .field("gear", &self.gear)
+            .field("engine_speed", &self.engine_speed)
+            .field("clutch_engagement", &self.clutch_engagement)
+            .field("throttle", &self.throttle)
+            .finish_non_exhaustive()
     }
 }
 
 impl DriveState {
+    /// A drive state at rest in neutral, running `engine` as its engine model.
+    pub fn new(engine: Box<dyn rbr_engine::Model>) -> DriveState {
+        DriveState { gear: 0, engine_speed: 0.0, clutch_engagement: 0.0, throttle: 0.0, shift: None, engine }
+    }
+
     pub fn place(&mut self, idle_rad_s: f32) {
-        *self = DriveState { gear: 0, engine_speed: idle_rad_s, clutch_engagement: 0.0, throttle: 0.0, shift: None };
+        self.gear = 0;
+        self.engine_speed = idle_rad_s;
+        self.clutch_engagement = 0.0;
+        self.throttle = 0.0;
+        self.shift = None;
+        self.engine.restart();
     }
 
     /// One step: shift flags, engine, clutch, and the wheels' new spins. `spins` are the wheels' speeds
     /// (rad/s, positive rolling forward), `forward_forces` the tyres' longitudinal forces on the car (N),
     /// `radii` the effective radii, `brake_max` the per-wheel brake torques available, `handbrake_rear`
-    /// the rear axle's handbrake torque. Returns the spins after this step.
+    /// the rear axle's handbrake torque, `body_speed` the car's forward speed (m/s, for the engine model's
+    /// start-mode signal). Returns the spins after this step.
     #[allow(clippy::too_many_arguments)]
     pub fn step(
         &mut self,
@@ -322,6 +378,7 @@ impl DriveState {
         radii: &[f32; 4],
         brake_max: &[f32; 4],
         handbrake_rear: f32,
+        body_speed: f32,
     ) -> [f32; 4] {
         // Gear requests from the payload flags: bit 0 up, bit 1 down, bit 2 select `gear`.
         if self.shift.is_none() {
@@ -340,10 +397,12 @@ impl DriveState {
                 }
             }
         }
-        // Shift phases: latency+disengage at no engagement and no engine torque, the gear changing as the
-        // engage phase opens with the engagement ramping through it.
+        // Shift phases: latency+disengage at no engagement, the gear changing as the engage phase opens
+        // with the engagement ramping through it. A shift in any phase is the engine model's shift cut.
         let mut shift_factor = 1.0f32;
+        let mut shifting = false;
         if let Some((target, mut disengage_left, mut engage_left, engage_total)) = self.shift.take() {
+            shifting = true;
             let mut done = false;
             if disengage_left > 0.0 {
                 disengage_left -= dt;
@@ -367,8 +426,15 @@ impl DriveState {
 
         let pedal_throttle = control.throttle.clamp(0.0, 1.0);
         let limited = self.engine_speed > d.rev_limit_rad_s;
-        // Engine torque is cut while the gear disengages and ramps back with the clutch through engage.
-        self.throttle = if limited { 0.0 } else { pedal_throttle * shift_factor };
+        // The read's effective throttle: the pedal, nothing over the limit, the cut share while shifting
+        // (the model applies the same cut itself; the clutch's engagement ramps with `shift_factor`).
+        self.throttle = if limited {
+            0.0
+        } else if shifting {
+            pedal_throttle * d.engine_params.torque_cut.clamp(0.0, 1.0)
+        } else {
+            pedal_throttle
+        };
         self.clutch_engagement = ((1.0 - control.clutch.clamp(0.0, 1.0)) * shift_factor).clamp(0.0, 1.0);
 
         // The gearbox input speed from the driven wheels (open diffs: each axle takes its wheels' mean).
@@ -387,23 +453,24 @@ impl DriveState {
             ((self.engine_speed - input_speed) * capacity / defaults::CLUTCH_SLIP_RAD_S).clamp(-capacity, capacity)
         };
 
-        // Engine: indicated torque less the clutch's reaction, with an idle governor. The curve is the
-        // net full-throttle torque (what the core states), so no friction comes off under power;
-        // closed-throttle braking (a documented default, the core lacks it) scales with the shut share.
-        let full = d.torque_at(self.engine_speed);
-        let frac = (self.engine_speed / d.rev_limit_rad_s).clamp(0.0, 1.0);
-        let friction = (1.0 - pedal_throttle)
-            * d.peak_torque
-            * (defaults::ENGINE_BRAKING_AT_IDLE
-                + (defaults::ENGINE_BRAKING_AT_LIMIT - defaults::ENGINE_BRAKING_AT_IDLE) * frac);
-        let mut crank = self.throttle * full - friction - clutch_torque;
-        if pedal_throttle < 0.05 {
-            let idle_torque = (defaults::IDLE_GAIN * (d.idle_rad_s - self.engine_speed)).clamp(
-                -d.peak_torque * defaults::IDLE_MAX_TORQUE_FRACTION,
-                d.peak_torque * defaults::IDLE_MAX_TORQUE_FRACTION,
-            );
-            crank += idle_torque;
-        }
+        // Engine: the chosen model's net crank torque, less the clutch's reaction. The model's inputs are
+        // this step's plain facts: the pedal, the shift state, a standard atmosphere, no damage or extra
+        // friction, and stalled only at a standstill (the plain flag).
+        let engine_torque = self.engine.torque(&rbr_engine::Inputs {
+            dt,
+            speed: self.engine_speed,
+            wheels: std::array::from_fn(|i| (spins[i] * radii[i]).abs()),
+            body_speed,
+            throttle: pedal_throttle,
+            shift_cut: shifting,
+            damage: 1.0,
+            pressure: defaults::AIR_PRESSURE,
+            temperature: defaults::AIR_TEMPERATURE,
+            friction: 0.0,
+            stalled: self.engine_speed <= 0.0,
+            engine_temperature: rbr_engine::friction::T_OIL_REF as f32,
+        });
+        let crank = engine_torque - clutch_torque;
         self.engine_speed = (self.engine_speed + crank / d.engine_inertia * dt).max(0.0);
 
         // The transmitted torque at the wheels, split by layout (open diffs split an axle's evenly).

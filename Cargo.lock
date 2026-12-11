@@ -2821,6 +2821,7 @@ version = "0.1.0"
 dependencies = [
  "glam",
  "rbr-car-spec",
+ "rbr-engine",
  "rbr-formats",
  "rbr-ngp-car",
  "rbr-tyre",

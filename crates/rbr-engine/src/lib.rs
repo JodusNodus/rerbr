@@ -7,6 +7,7 @@ pub mod bench;
 pub mod calibrate;
 pub mod class;
 pub mod curve;
+pub mod curve_model;
 pub mod ecu;
 pub mod engine;
 pub mod friction;
@@ -120,13 +121,14 @@ pub trait Model: Send {
     }
 }
 
-/// The names [`model`] takes; `ngp` is NGP's own formula.
-pub const NAMES: [&str; 2] = ["ngp", "realistic"];
+/// The names [`model`] takes; `ngp` is NGP's own formula, `curve` the plain torque-curve engine.
+pub const NAMES: [&str; 3] = ["ngp", "curve", "realistic"];
 
 /// The engine model `name` for a car with these params: `None` for `ngp` (NGP's formula runs as it is).
 pub fn model(name: &str, params: &Params) -> Result<Option<Box<dyn Model>>, String> {
     match name {
         "ngp" => Ok(None),
+        "curve" => Ok(Some(Box::new(curve_model::CurveModel::new(params)))),
         "realistic" => Ok(Some(Box::new(realistic::Realistic::new(params)))),
         _ => Err(format!("engine model {name}: one of {}", NAMES.join(", "))),
     }
@@ -140,6 +142,7 @@ mod tests {
     fn the_names_pick_their_models() {
         let params = Params::default();
         assert!(model("ngp", &params).unwrap().is_none());
-        assert_eq!(model("fast", &params).err().unwrap(), "engine model fast: one of ngp, realistic");
+        assert!(model("curve", &params).unwrap().is_some());
+        assert_eq!(model("fast", &params).err().unwrap(), "engine model fast: one of ngp, curve, realistic");
     }
 }

@@ -302,6 +302,10 @@ pub fn derive_groups(car: &mut Car, turbo: bool) {
             let _ = a;
         }
     }
+    if car.engine.turbo.is_none() {
+        car.engine.turbo = Some(turbo);
+        mark("engine.turbo", Source::Ac);
+    }
     if car.engine.displacement.is_none() {
         if let (Some(curve), Some(limit)) = (&car.engine.torque, car.engine.rev_limit_rpm) {
             // As the v1 converter derived it: the peak power over the curve's knots and every 100 rpm, at the rpm

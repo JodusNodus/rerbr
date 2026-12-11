@@ -5,6 +5,11 @@ on its NGP WOT table. Not bit-exact by design; it never runs in the faithful phy
 the doc comments. Each line gives its evidence: a source (list at the end), or "inferred" with the reason. Tags:
 **generic** (textbook engine physics), **guess** (a number with no source; the gaps).
 
+Beside it, `curve` (`curve_model.rs`): the plain torque-curve engine behind the same `Model` — the WOT curve × throttle
+(cut to the car's shift share while shifting, nothing at the rev limit), less closed-throttle braking
+`(1 − throttle) · brake_coefficient · max_torque · (speed/limit)`, plus the idle governor; the physical car's default
+engine (`notes/physical-car.md`, "Alignment after slice 2").
+
 ## Rules
 
 - f64 inside, f32 at the interface; `libm` for every transcendental; no allocation, hashing, time or randomness per

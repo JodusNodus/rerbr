@@ -2,7 +2,8 @@
 //! (`RBR_CAR_PACKS`, else `RBR_RSF/rsfdata/cars`), one CSV row with the rest settle, standing-start
 //! acceleration and declutched full-pedal braking from 100 km/h on the flat plane, at the game's step.
 //! The NGP side is `rbr-standalone` on the flat pad (see the note's slice-1 summary); `harness/` scripts
-//! there are not reused beyond their manoeuvre definitions, which `support` mirrors.
+//! there are not reused beyond their manoeuvre definitions, which `support` mirrors. `--engine curve|realistic`
+//! picks the engine model (default `curve`).
 //!
 //! `--tyre brush-default|brush-ngp|ngp` picks the run's tyre (decision 2: the tyre is not part of the car):
 //! our brush on the library's default compound, our brush calibrated from the pack's tarmac tyre tables, or
@@ -110,6 +111,7 @@ fn car_tyres(
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut choice = "brush-default".to_owned();
+    let mut engine = "curve".to_owned();
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -117,14 +119,24 @@ fn main() {
                 choice = args[i + 1].clone();
                 i += 2;
             }
+            "--engine" if i + 1 < args.len() => {
+                engine = args[i + 1].clone();
+                i += 2;
+            }
             other => {
-                eprintln!("pace: unexpected argument {other} (usage: pace [--tyre brush-default|brush-ngp|ngp])");
+                eprintln!(
+                    "pace: unexpected argument {other} (usage: pace [--tyre brush-default|brush-ngp|ngp] [--engine curve|realistic])"
+                );
                 std::process::exit(2);
             }
         }
     }
     if !["brush-default", "brush-ngp", "ngp"].contains(&choice.as_str()) {
         eprintln!("pace: --tyre {choice}: brush-default, brush-ngp or ngp");
+        std::process::exit(2);
+    }
+    if !["curve", "realistic"].contains(&engine.as_str()) {
+        eprintln!("pace: --engine {engine}: curve or realistic");
         std::process::exit(2);
     }
     // The NGP preset tables, read once from the installed DLL (only the NGP choices need them).
@@ -169,8 +181,10 @@ fn main() {
         let layout = format!("{:?}", spec.driveline.layout.unwrap_or(rbr_car_spec::Layout::Awd));
         let mass = spec.mass.unwrap_or(0.0);
         let prepared = car_tyres(&choice, tables, &files, &name).unwrap_or_else(|e| panic!("{name}: {e}"));
-        let build =
-            || rerbr_car_physics::build_with_tyres(&spec, prepared.boxes()).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let build = || {
+            let options = rerbr_car_physics::BuildOptions { tyres: prepared.boxes(), engine: engine.clone() };
+            rerbr_car_physics::build_with(&spec, options).unwrap_or_else(|e| panic!("{name}: {e}"))
+        };
         let mut car = build();
         let rest = settle(&mut car, &mut world, 3.0);
         let mut car = build();

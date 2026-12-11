@@ -9,6 +9,9 @@
 pub const GRAVITY: f32 = 9.80665;
 /// Air density, kg/m³ (the core has no weather; a standard-atmosphere value).
 pub const AIR_DENSITY: f32 = 1.225;
+/// Standard atmosphere at sea level for the engine model's air: pressure Pa and temperature K (ISA).
+pub const AIR_PRESSURE: f32 = 101_325.0;
+pub const AIR_TEMPERATURE: f32 = 288.15;
 
 /// Fallbacks for a car whose core states no strut terms at all (an AC or synthetic car, which carries
 /// neither the setup's spring lengths nor the derived init motion ratio): the stop positions are the
@@ -39,14 +42,13 @@ pub const STEERING_ARM: f32 = 0.08;
 pub const CLUTCH_CAPACITY_FACTOR: f32 = 1.6;
 /// Clutch damping, N·m per rad/s of slip: full capacity at about 25 rad/s (240 rpm) of slip. Guess.
 pub const CLUTCH_SLIP_RAD_S: f32 = 25.0;
-/// Closed-throttle engine braking friction as a share of peak torque at the rev limit (the core has no
-/// `BrakeCoefficient`); a fifth of the tarmac packs' engines brake near that. Guess.
-pub const ENGINE_BRAKING_AT_LIMIT: f32 = 0.18;
-/// The same at idle, as a share of peak torque. Guess.
-pub const ENGINE_BRAKING_AT_IDLE: f32 = 0.04;
-/// The idle governor's gain, N·m per rad/s below idle, and its most torque. Guesses (no core field).
-pub const IDLE_GAIN: f32 = 2.0;
-pub const IDLE_MAX_TORQUE_FRACTION: f32 = 0.35;
+/// Fallbacks for an engine whose core lacks the figures (an AC or synthetic car; every NGP import gives
+/// them): closed-throttle braking at the rev limit as a share of peak torque (the packs run 0.20-0.30),
+/// the share of torque kept during a shift cut and the throttle's inlet area, m² (the packs run
+/// 0.0011-0.0022).
+pub const FALLBACK_BRAKE_COEFFICIENT: f32 = 0.25;
+pub const FALLBACK_TORQUE_CUT: f32 = 0.5;
+pub const FALLBACK_INLET_AREA: f32 = 0.0018;
 /// Shift times, s, where the core gives none (the packs give all three).
 pub const SHIFT_LATENCY: f32 = 0.05;
 pub const GEAR_DISENGAGE: f32 = 0.08;

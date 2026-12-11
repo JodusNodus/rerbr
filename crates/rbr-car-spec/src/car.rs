@@ -167,6 +167,20 @@ pub struct Engine {
     /// Swept volume of all cylinders, m³.
     #[serde(default)]
     pub displacement: Option<f64>,
+    /// Closed-throttle braking torque at the rev limit, as a share of the peak torque, dimensionless: with the
+    /// throttle shut the engine brakes by this share at the limit, tapering with speed (the curve model's shape).
+    #[serde(default)]
+    pub brake_coefficient: Option<f64>,
+    /// The throttle's total inlet area, m².
+    #[serde(default)]
+    pub inlet_area: Option<f64>,
+    /// The share of full torque kept while a shift cut runs, dimensionless (0..1): the cut drops the rest.
+    #[serde(default)]
+    pub torque_cut: Option<f64>,
+    /// The engine is turbocharged. For an NGP pack a derived view over its engine-type word (the key itself
+    /// stays in the namespace, packed with bits that are not this engine's meaning).
+    #[serde(default)]
+    pub turbo: Option<bool>,
     /// Engine mass, kg.
     #[serde(default)]
     pub mass: Option<f64>,
@@ -494,6 +508,10 @@ impl Car {
                 rev_limit_rpm: Some(v1.engine.rev_limit_rpm),
                 inertia: Some(v1.engine.inertia),
                 displacement: v1.engine.displacement,
+                brake_coefficient: None,
+                inlet_area: None,
+                torque_cut: None,
+                turbo: None,
                 mass: v1.engine.mass,
             },
             driveline: Driveline {
