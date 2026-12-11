@@ -172,11 +172,16 @@ same-build unchanged), the straight-line schedules (launch, locked and threshold
 ported metrics and the report, all over `&mut dyn CarPhysics`/`&mut dyn WorldQuery` only (no `rbr-physics`,
 `rbr-tyre`, `rbr-ngp-car` or `rerbr-car-physics` dependency; in `rust-check.sh`'s no-`rbr-physics` list).
 `rbr-standalone --car-tests --boot --stage pad-tarmac` (the stage defaults to the pad) runs every pack in
-`RBR_CAR_PACKS`, else `RBR_RSF/rsfdata/cars`: NGP through `NgpCar` (restarted from the boot snapshot per run),
-the physical car built from the same pack's spec core by one `build_physical_car` function in `car_tests.rs`
-(its signature changes when the tyre branch merges). `--out DIR` (default `/tmp/rerbr-car-tests`) writes
-`car-tests.csv` and `car-tests.md`; `--ct-cars`, `--ct-tests`, `--ct-world stage|flat` and `--ct-noise N`
-narrow a run. `NgpCar::place` stays unimplemented: no boot, pad-start or restart path places the car at an
+`RBR_CAR_PACKS`, else `RBR_RSF/rsfdata/cars`, in two tyre pairings (`--ct-pairing both|a|b`, default both):
+`a-ngp-tyre` both cars on NGP's tyre (ours from the pack's tables through `rbr_tyre`, as `pace.rs` chooses `ngp`),
+which tests the car; and `b-brush` both on our calibrated brush (`ct-tyre brush-ngp`, NGP through the
+`ngp-brush` profile), which tests the tyre. Our engine is `--ct-engine curve|realistic` (default `curve`).
+NGP runs through `NgpCar` (restarted from the boot snapshot per run, the pairing's profile fitted at boot);
+the physical car is built from the same pack's spec core by one `build_physical_car` function in
+`car_tests.rs` (`build_with` with the pairing's tyres and engine). `--out DIR` (default
+`/tmp/rerbr-car-tests`) writes `car-tests.csv` (a `pairing` column) and `car-tests.md` (the bar and the
+subsystem ranking per pairing); `--ct-cars`, `--ct-tests`, `--ct-world stage|flat`, `--ct-noise N`,
+`--ct-tyre` and `--ct-engine` narrow a run. `NgpCar::place` stays unimplemented: no boot, pad-start or restart path places the car at an
 arbitrary pose (the snapshot restart is bit-exact to the pad start only), so the noise floor's start-pose
 perturbation is omitted and the steering perturbation (one payload step, alternating sign, first 0.1 s of the
 run/motion) stands alone: 8 runs per test on the first car of each layout (Alpine A110 RWD, Audi quattro A2
@@ -195,14 +200,17 @@ absolute travels sit on different datums and signs), the understeer gradient in 
 note's deg/g has no per-car lock in the contract), and the flat-out/coast runs stop at the pad's edge
 (1400 m from the start) or the top-speed plateau.
 
-First full run (42 RSF packs, 2646 car × metric pairs): 31.9 % pass and 194 whole-test failures against the
-bar (90 %, no whole-test failures) — the physical car at its slice-2 state is far off, furthest in
-suspension+steering, then suspension, engine+driveline and tyres+aero (coast: 0/126, our rolling coefficient
-≈0 against NGP's ≈0.006). Medians: 0–100 +22 % (the known launch gap), top speed +0.7 %, braking distance
-+7 %/+12 % at 100/150 km/h, peak lateral g −5 %, CG height +0.5 %. The steering-only noise floors are
-mostly zero (straight-line tests) to small (circle βpeak 1.6°, the one chaotic metric), so the bands, not
-the floor, set most tolerances; one verdict flips (Fiat 131: ours US, NGP OS). Recalibrate the bar after
-the fidelity rounds, as decision 1 says.
+First full run (42 RSF packs × 2 pairings, 5292 car × metric pairs): pairing a passes 46.4 %, pairing b
+28.6 %, against the bar (90 %, no whole-test failures; 411 whole-test failures combined). The pairings
+separate the errors: in a, brakes pass 501/546 (median distance −1.6 %) and no verdict flips, where b's
+locked braking fails by design (median +11.7 % at 100 km/h: our brush keeps less grip once a wheel locks,
+the known tyre difference, not a chassis failure) and 4 RWD verdicts flip. Tyre-independent in both:
+launch (8/168, 0–100 median +19 %/+21 %, the known gap), coast (0/126, our rolling coefficient ≈0 on
+either tyre against NGP's ≈0.006), roll (36–33/504) and most of suspension+steering — the chassis and
+steering, not the tyre. Medians in a: top speed −0.6 %, peak lateral g −5.8 %, CG height −2.1 %. The
+steering-only noise floors are mostly zero (straight-line tests) to small in both pairings (circle βpeak
+1.6° in a, the one chaotic metric), so the bands, not the floor, set most tolerances. Recalibrate the bar
+after the fidelity rounds, as decision 1 says.
 
 ## Spec fields per subsystem
 
