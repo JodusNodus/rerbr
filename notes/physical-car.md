@@ -447,3 +447,6 @@ patch forces): `rust-check.sh` and `gate.sh` PASS.
 7. Metrics ported to Rust in `rerbr-car-tests` (one source, cargo-tested); run as `rbr-standalone --car-tests` for now,
    the boot to a library later.
 8. `physical` stays a dev profile until it passes the bar (a hidden launcher switch to feel it early is fine).
+9. Force feedback (user, 2026-12-11): the physical car drives only our own force model, the one from the tyres
+   (`--ffb-tyres`, Settings > Experimental; `rbr_input::ffb`), fed from our car's tyre forces; NGP's force feedback
+   is not carried to it.
