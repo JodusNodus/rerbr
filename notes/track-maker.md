@@ -490,7 +490,10 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   m; hand patches stamp theirs; none in the 0.6 m edge band. `landclass::broad` keeps only the ortho's broad colour (22 m box)
   times a class tint, `OLIVE_KEEP` 0.35 on meadow and lawn. `soil::paint` adds world-noise variation (tone drift, damp hollows,
   worn field borders, molehills, furrows and crop bands along the field's long axis at 1.5-2.6 m pitch). Grass grows on meadow,
-  lawn, crop and verge, not plough, yard or under crowns (`Cover::paint`).
+  lawn, crop and verge, not plough, yard or under crowns (`Cover::paint`). In an OSM lawn zone (a garden) the window's
+  yard stays yard only where the texel's own 3 m picture is bare (`landclass::decide`): the 7 m window ran a drive's grey
+  over the lawn about it, a gravel yard over a whole plot (Theux route 4880 m left, 552 of its 1587 yard texels; the
+  aerial a lawn and a 6 m drive). A dry lawn's picture (131 130 117) is a gravel drive's (142 135 126): those patches stay.
 - Drives (`landclass::Map::drives`, no hand data): a patch of bare ground in the ortho over 3 m (`bare`: not green, luma
   115-215, saturation under 0.14) of 6-1500 m2, gone after 6 rounds of taking its rim off (under 12 m wide), that runs from a
   house (within 6 m of a dwelling, `buildings.dwellings`) to the road's shoulder, either end by way of a yard the picture

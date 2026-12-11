@@ -74,12 +74,14 @@ fn bare([r, g, b]: [f32; 3]) -> bool {
     !(g >= r * 1.03 && g >= b * 1.10) && (115. ..215.).contains(&luma) && (most - least) / most.max(1.) < 0.14
 }
 
-/// The class a texel takes from its zone and its picture.
-fn decide(zone: Option<Zone>, colour: Class) -> Class {
+/// The class a texel takes from its zone, its picture and whether its own 3 m of it is bare ([`bare`]). In a garden the
+/// window's yard is paving only where the texel's own picture is: the 7 m window ran a drive's grey over the lawn about
+/// it, a gravel yard over the whole plot (Theux route 4880 m left, a third of the plot's yard texels).
+fn decide(zone: Option<Zone>, colour: Class, bare: bool) -> Class {
     match (zone, colour) {
         (Some(Zone::Yard), _) => Class::Yard,
         (Some(Zone::Soil), _) => Class::Plough,
-        (Some(Zone::Lawn), Class::Yard) => Class::Yard,
+        (Some(Zone::Lawn), Class::Yard) if bare => Class::Yard,
         (Some(Zone::Lawn), _) => Class::Lawn,
         (Some(Zone::Meadow), Class::Yard) => Class::Meadow,
         (Some(Zone::Meadow), _) => Class::Meadow,
@@ -457,7 +459,7 @@ impl Map {
                         c => CLASSES[c as usize],
                     };
                     let near = level(x, y);
-                    let mut class = decide(zone, colour);
+                    let mut class = decide(zone, colour, tile.bare[at]);
                     // The shoulder's pale soil and gravel read as plough or yard in the photo: grass verge, unless OSM says so.
                     let said = matches!(zone, Some(Zone::Yard | Zone::Soil));
                     if near >= 1 && matches!(class, Class::Yard | Class::Plough) && !said {
@@ -941,11 +943,14 @@ mod tests {
 
     #[test]
     fn a_zone_decides_between_classes_the_picture_cannot() {
-        assert_eq!(decide(Some(Zone::Lawn), Class::Plough), Class::Lawn);
-        assert_eq!(decide(Some(Zone::Meadow), Class::Plough), Class::Meadow);
-        assert_eq!(decide(Some(Zone::Farm), Class::Yard), Class::Crop);
-        assert_eq!(decide(Some(Zone::Yard), Class::Meadow), Class::Yard);
-        assert_eq!(decide(None, Class::Plough), Class::Plough);
+        assert_eq!(decide(Some(Zone::Lawn), Class::Plough, false), Class::Lawn);
+        assert_eq!(decide(Some(Zone::Meadow), Class::Plough, false), Class::Meadow);
+        assert_eq!(decide(Some(Zone::Farm), Class::Yard, true), Class::Crop);
+        assert_eq!(decide(Some(Zone::Yard), Class::Meadow, false), Class::Yard);
+        assert_eq!(decide(None, Class::Plough, false), Class::Plough);
+        // A garden's paving is yard where its own picture is bare; the window's grey over the lawn beside it is lawn.
+        assert_eq!(decide(Some(Zone::Lawn), Class::Yard, true), Class::Yard);
+        assert_eq!(decide(Some(Zone::Lawn), Class::Yard, false), Class::Lawn);
     }
 
     #[test]
