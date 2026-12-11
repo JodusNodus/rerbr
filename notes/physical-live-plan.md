@@ -3,8 +3,10 @@
 Read-only mapping (branch `research/live-physical-plan`, from `main`): the live loop today, every
 per-step/per-frame read of the car, what `rerbr_car_contract` + `rerbr-car-physics` supply, and the
 smallest change set for a hidden dev profile (`--physics physical`) that lets the user drive our car
-on a tarmac stage: wheel/pad in, car on screen (chase + cockpit), basic FFB, timing. No collisions
-(contract item 5), no damage/particles/replays/saves in the first drive.
+on a tarmac stage: wheel/pad in, car on screen (chase + cockpit), and force feedback **only from
+our tyre-force model** (`--ffb-tyres`, see "FFB" below) — NGP's FFB path is not carried over.
+Engine sound, HUD and timing only where they come cheap (§3). No collisions (contract item 5),
+no damage/particles/replays/saves in the first drive. Tarmac only.
 
 Assumed precondition (another worker, not on this branch): `--physics physical` headless for
 autopilot stage runs — our car stepped against `rbr_physics::step::read::StageWorld`
@@ -74,7 +76,7 @@ carry it. Supply: **H**ave today, **S**mall addition, **N**GP-only (stub/off for
 | 9 | picture.rs:121 DMG1 | damage zones | `read::damage_zones` | **N** → zeros |
 | 10 | picture.rs:123 FRM1 body | car+wheel blocks (pose, track, shake, hold, brake-lamp, assist words) | `read::frame_bytes` (image) | pose/wheels **H** (synthesise bytes, M4); track/brake-lamp **S** (write progress/control brake); shake/hold/assist **N** → 0 |
 | 11 | picture.rs:128-129 DET1/DOR1 | detached parts, door hinges | `read::detached_poses/door_angles` | **N** → empty |
-| 12 | picture.rs:132-133 FFB1 | steering force, surface index | `read::picture_steering_force/surface_index` | `SteerRead.steering_torque` **S** (unit scale unknown, R5); surface: boot stage surface const **S** |
+| 12 | picture.rs:132-133 FFB1 | steering force, surface index | `read::picture_steering_force/surface_index`; with `--ffb-tyres`: `Live::picture` replaces force with `wheel_force()` (live/mod.rs:661) | tyre-model force (FFB § below) **S**; surface: boot stage surface const **S** |
 | 13 | picture.rs:136 SCN1 | interactive scenery poses | `read::interactive_poses` (idle image) | world, not contract **H** (static; send as-is) |
 | 14 | picture.rs:138 SND1 | engine/drivetrain/tyre/damper sound words, speed, battery/brakes/water | `read::sound_record` (+damper payloads #22) | partial **S** (E4); first drive valid zeros |
 | 15 | picture.rs:147 NSD1 | NGP gear/diff caps, min/idle rpm | `read::ngp_sound_record` (init words) | **H** read once from idle boot (static) |
@@ -89,7 +91,7 @@ carry it. Supply: **H**ave today, **S**mall addition, **N**GP-only (stub/off for
 | 24 | picture.rs `with_emits` + `models.engine_telemetry` | engine-fire count, damage-speech codes, turbo words | runner queues; experimental engine model | **N** → 0 (turbo words zero) |
 | 25 | live/telemetry.rs:369 UDP (opt-in `--telemetry-udp`) | full NGP telemetry packet | `read::telemetry_state` | partial; **off** for physical first drive (M7) |
 | 26 | live/realtime.rs `logged()` digest | frame digest for frame-log/replay compare | `read::frame_bytes_digest` | **H** over synthesised bytes; replay compare **off** (M7) |
-| 27 | live/mod.rs:440 `wheel_force()` per realtime step (+`--ffb-tyres/-levers/-surface` variants read/`tyre_torque/caster_inputs/synthetic_batch`) | force [-1,1] to the wheel each step | `read::ngp_wheel_force` etc. | `SteerRead` scaled **S** (R5); tyre-FFB variants **N**/off |
+| 27 | live/mod.rs:440 `wheel_force()` per realtime step | force [-1,1] to the wheel each step: NGP's (`read::ngp_wheel_force`), or with `--ffb-tyres` the tyre model's (`rbr_ffb::tyre_ffb`, +levers/surface trials) | `read::...` on the Runner | tyre model over contract reads **S** (FFB §; must-have); NGP path **not used** for physical; levers/surface **N** v1 |
 | 28 | live/mod.rs `picture()` splits/pace/flow/school/laps records | race clock, splits, callouts, flow events | `Game` state (not car reads) | **H** unchanged if #2 sample is right |
 | 29 | rbr-render live/read.rs:115 `read_frame_records` → live/mod.rs:367 `keep()` | all records above → `Hud`, `HudModel.answer_over`, sound `Inputs`, damage, lamps | protocol | **H** unchanged (standalone keeps protocol) |
 | 30 | playback/drive.rs:69 `Drive::parse_with` | FRM1: car/wheels poses, header control, track/shake/hold/brake-lamp/assist words | frame bytes | as #10 |
@@ -102,11 +104,69 @@ carry it. Supply: **H**ave today, **S**mall addition, **N**GP-only (stub/off for
 | 37 | ghost.rs:152 `record`, :340 `observe` (draw.rs:30) | car pose/step stream; splits+penalties for gap | `Sample` + SPL1 | **H** (best-ghost keeping is per-profile later, L3) |
 | 38 | render/sound.rs:124 `context` + rbr-sound Models `step` (window/frame.rs:237 `take_sounds`) | `Inputs` (SND1/NSD1/FMB1/PCN1/PEV1, dash distance) + sample car/control (brake/handbrake), HUD car status | records | partial **S** as #14; codriver callouts come via PCN1 in `Inputs` **H** if SND1 present |
 | 39 | bin/viewer/draw.rs:170 `readout`, :223 `dial_values`; needles.rs | HUD gear/rpm/speed, pedals/steer trace, shift/volts/tyres/car-status, dash lamps/water/boost, odometer | `Hud` (records) + `HudModel` view + `Sample.control` | **H** except TYR1 zeros, DSH1 constants (#21) |
-| 40 | window.rs:360 `on_step` wheel.set; window/input.rs:306 `ffb_frame` | per-step force+steering; per-answer force/surface/speed/race for sensitivity learning | `Step` record + FFB1/HUD | **H** if #27/#12 supplied (steering from `Step.control` word 4, realtime.rs `Step::steering`) |
+| 40 | window.rs:360 `on_step` wheel.set; window/input.rs:306 `ffb_frame` | per-step force+steering; per-answer force/surface/speed/race for sensitivity learning | `Step` record + FFB1/HUD | **H** if #27/#12 supplied (viewer `shape()`/load learning unchanged; steering from `Step.control` word 4) |
 | 41 | window/frame.rs:182 H-shifter `update` | engaged gear, engine speed, gearbox ratios (rev matching) | HUD + GBX1 | **S** as #16 (sequential shift works without it) |
 | 42 | window.rs:248 rev lights | rpm, gear, shift points | HUD + SHF1 | **S** as #16 (up points) |
 | 43 | bin/viewer/scene.rs:943 `take_damage`; playback `set_damage/on_damage/set_door_angles/set_detached` | DMG1 zones, PEV1 car-damage impacts, DET1/DOR1 | records | **N** → nothing dents/detaches (first drive) |
 | 44 | playback/mod.rs:318 `inputs()` lamps | brake lamp word, reverse (hud gear==0, draw.rs:32), headlight toggle | `Sample`+`Hud` | **H** via synth brake word + HUD gear; PEV1 lamp switches absent |
+
+### FFB: our tyre-force model is the only one for the physical car
+
+Today `Live::wheel_force` (live/mod.rs:440) returns NGP's filtered torque force
+(`read::ngp_wheel_force`), or, with `--ffb-tyres` (launcher Settings > Experimental;
+`rbr_input::ffb::Options::tyres`), the tyre model in `crates/rbr-ffb/src/tyre_ffb.rs`:
+
+- **Fixed-trail torque** (`tyre_ffb::torque` → `read::tyre_torque`, read/ffb.rs:34): per front
+  wheel on the ground, from the tyre scratch — `pneumatic_trail`, `lateral_force`,
+  `contact_velocity[1]`, `contact_frame.normal.z` — and wheel slots `inv_arm`, `inv_rack`, car
+  `rack_ratio`: `fade(v_long/1 m/s) · (pneumatic_trail + trail) · lateral_force · normal.z ·
+  |inv_arm·inv_rack|`, summed, × `-|rack_ratio|`. Default trail `SUGGESTED_TRAIL` = 25 mm
+  (tyre_ffb.rs:19, `--ffb-tyres MM`).
+- **Levers trial** (`--ffb-levers`, tyre_ffb.rs `Levers`): per-step `SteerTorque` adds kept by
+  the runner (`Runner::keep_steer_torques`: hub force/torque, arm, strut_dir, axle/travel in
+  car+world, world normal, gain, on_ground) through `steer_parts::caster` (lateral force at the
+  contact one effective radius under the hub about the steering axis, lever clamped ±100 mm),
+  plus `read::caster_inputs` (effective radius, contact long. velocity) and rack ratio.
+- **Surface trial** (`--ffb-surface W`, surface_ffb.rs `Texture::fold`): the same adds split by
+  `steer_parts::parts` (longitudinal+vertical about the steering axis, 5–30 Hz) plus a
+  synthetic ISO-8608 grain (5–150 Hz) from `read::synthetic_inputs` (vertical stiffness, normal
+  load, two surface classes+blend, soil depth) and `read::ffb_inputs` (rack ratio, sensitivity,
+  forward speed); soft limit 0.3·S.
+- **Shaping (both paths):** `tyre_ffb::force` → `read::ffb_force` → `ffb_curve::curve`
+  (`sign(T)·(1−0.975^(|T|·100/S))`, S = car sensitivity after the `--ffb-sensitivity`
+  percentage; 0 while muted/override — read/ffb.rs:88, car_body/ffb_curve.rs:13). Viewer:
+  `Wheel::set` (rbr-input/src/ffb.rs `shape()`: at linearity 100 — forced when tyres on — the
+  curve is inverted to torque ratio and drawn straight; `was` = the `--ffb-sensitivity` the
+  viewer's command carried), then `rbr_gameplay::ffb::magnitude` (strength/inverse; dead zone
+  in the wheel thread) and optional smoothing. Per-answer FFB1 force feeds the viewer's
+  sensitivity-load learning (`ffb_frame`, window/input.rs:306).
+
+What our car must supply (fixed trail v1; levers/surface later):
+
+- Per front wheel: `on_ground` **H** (`WheelRead`); lateral force and aligning moment **S** —
+  the brush already returns both (`rerbr_tyre_model::wheel::Force{left, moment_up}`,
+  wheel.rs:66; `moment_up` already includes the pneumatic-trail part, and the physical car
+  caches it per wheel for `SteerRead`, car.rs `steering()`) but `WheelRead` exposes neither,
+  and the lateral force is not cached at all. Add both + contact forward speed (the step's
+  `v_fwd`, computed and discarded in car.rs `step`) to `WheelRead` (cache `left`/`v_fwd` in
+  `WheelState`). No separate pneumatic-trail term: ours is
+  `fade · (moment_up + trail · left)`, fade from contact forward speed (not car speed).
+- Steering gain: ours has no `inv_arm·inv_rack` (no linkage yet; steering is
+  rack/`STEERING_ARM`, defaults.rs). Reuse the factor `SteerRead` already uses
+  (`rack_per_turn/STEERING_ARM`, from the core's steering) so FFB and the read agree; sign
+  convention: `SteerRead.steering_torque` is positive-right = −Σmoment_up·factor (ours:
+  `moment_up`/`left` positive leftward) — the FFB torque must use the same sign so the force
+  opposes the steering after `magnitude`'s negation. Verify on the r40 circle (R5).
+- Normalisation: reuse the pure `ffb_curve::curve(torque, false, S)` with S from the idle
+  boot's static setup read (`read::ffb_inputs(runner).max_torque` — an init word scaled by
+  `--ffb-sensitivity`, the same flag the viewer parses for `was`; no NGP dynamics, muted/
+  override treated as off). This keeps viewer `shape()`/load-learning unchanged. (A purely
+  linear own scale would need viewer changes: `shape()` assumes curve output.)
+- Compute it in a new plain-values fn (e.g. `rbr_ffb::tyre_ffb::torque_physical(&[WheelRead;4],
+  trail, gain)`) called from the adapter's `wheel_force` branch — no Runner reads. Levers
+  need per-wheel effective radius + steering-axis geometry from the core (linkage not built);
+  surface needs tyre vertical stiffness + surface blend/soil per wheel + SteerTorque-shaped
+  adds — both later, guarded off in M7.
 
 ### What the physical car supplies today (summary of §2)
 
@@ -118,7 +178,8 @@ carry it. Supply: **H**ave today, **S**mall addition, **N**GP-only (stub/off for
   `Runner::with_held` → `Typed.stage`, or on `StageWorld`); (b) gear ratios + shift points out
   of the physical car (its `Driveline` has `gear_ratios/reverse_ratio/final_drive/shift_rpms`,
   driveline.rs:144 — `Car` exposes only `shift_rpm(gear)`/`top_gear()` today, car.rs:84);
-  (c) FFB force scale (N·m → [-1,1]) and surface index; (d) DSH1 sensor constants
+  (c) FFB: `WheelRead` += lateral force, aligning moment, contact forward speed (FFB §);
+  (d) DSH1 sensor constants
   (water 90, brakes 1, engine 1, battery 12, engine_runs = engine_speed>0 — lamp thresholds in
   hud/model.rs:153-179); (e) synthesised FRM1 bytes (offsets in §1); (f) optional later:
   `WheelRead.strut_rate` (damper sound), contact point/velocity (SND1 tyre block, particles).
@@ -132,7 +193,7 @@ carry it. Supply: **H**ave today, **S**mall addition, **N**GP-only (stub/off for
 One seam: `Profile` gains which car it steps; `Live` branches on it in exactly three places
 (frame step, picture, wheel force) plus setup in `main::live`. The viewer is untouched.
 
-### Must have (drive, picture, cameras)
+### Must have (drive, picture, cameras, tyre FFB)
 
 - **M0 Profile plumbing.** `crates/rbr-standalone/src/profile.rs`: add `car: Ngp|Physical`
   field (per physical-car.md "Selection"), `Profile::PHYSICAL` (`name:"physical"`, engine/tyre
@@ -175,7 +236,7 @@ One seam: `Profile` gains which car it steps; `Live` branches on it in exactly t
   body = synthesised FRM1 (zeroed `CAR_BYTES+4*WHEEL_BYTES`; write car orientation/position/
   velocity at recording/pose.rs offsets, progress at `0x17c`, control brake at `0x4b0+0x3c`;
   per wheel anchor/orientation/axle/roll/strut at pose.rs wheel offsets); HUD2 from M2 reads;
-  damage zeros; steering = scaled `SteerRead` + surface const (tarmac=1); gearbox/shift from
+  damage zeros; steering = M5 tyre-model force + surface const (tarmac=1); gearbox/shift from
   M2(b) (ratios `[reverse,0,gear×final…]`, drive_speed = mean driven rim spin — approximation,
   verify against shifter.rs use); hub zeros; FMB1 from reads; carried default; dash from
   progress+pose+§2 constants; sound = `Sound::default()` bytes (valid SND1, silence) +
@@ -183,16 +244,26 @@ One seam: `Profile` gains which car it steps; `Live` branches on it in exactly t
   empty; scenery from idle runner as today. `Live::picture` skips damper/particle/tyre-term
   takes for physical (empty by construction — the runner queues stay empty since Playback
   never steps; just don't call the reads).
-- **M5 Step force.** `Live::wheel_force` (mod.rs:440): physical → `clamp(steering_torque *
-  GAIN)` (const, tune by feel); `step_record`'s racing gate already applies. FFB1 reuses it.
+- **M5 Tyre-model FFB (must-have).** Contract: `WheelRead` += `lateral_force`,
+  `aligning_moment`, `contact_forward_speed` (traits.rs; physical caches them in
+  `WheelState` — `moment_up` already cached, `left`/`v_fwd` in car.rs `step`;
+  `NgpCar::wheels` fills from `replay_scratches` best-effort or 0, documented). New
+  `rbr_ffb` fn over `[WheelRead;4]` implementing the fixed-trail formula above (trail =
+  `--ffb-tyres MM` if given, else `SUGGESTED_TRAIL`). `Live::wheel_force` physical branch:
+  that torque through `ffb_curve::curve(·, S)` with S from the idle boot's `ffb_inputs`
+  read taken once at `set_physical_car`; `step_record`'s racing gate already applies.
+  FFB1 (picture) reuses the same value, surface = stage surface const. Sign/scale verified
+  by driving (R5); viewer smoothing/strength/dead-zone/linearity all downstream unchanged.
 - **M6 Step-rate check (first thing to run).** Keep Game dt = image dt (1/720) and step the
   physical car once per `PhysicsStep::step` at that dt. Verify on a tarmac stage that it is
   stable/drivable; the car was measured at 0.007 s (support.rs:50). Fallback if not: physical
   profile sets Game dt and `StepClock.step` to 0.007 in `Live::boot` (physical-only branch,
   live/start.rs `new_game` dt) — realtime period follows `clock.step` automatically.
 - **M7 Guards.** Refuse for physical v1 (args.rs validation or `set_physical_car`): `--replay`,
-  `--replay-out`, `--frames/--frames-out` (digest compare), `--telemetry-udp`, `--ffb-tyres/
-  -levers/-surface`, `--school`, `--championship`, `--laps`. Quick-rally live only.
+  `--replay-out`, `--frames/--frames-out` (digest compare), `--telemetry-udp`, `--ffb-levers`,
+  `--ffb-surface` (inputs not supplied yet), `--school`, `--championship`, `--laps`, and any
+  non-tarmac stage surface. Quick-rally live on tarmac only. (`--ffb-tyres MM` is accepted:
+  it sets the trail in M5.)
 
 ### Cheap extras (after the first drive moves)
 
@@ -200,9 +271,11 @@ One seam: `Profile` gains which car it steps; `Live` branches on it in exactly t
   transmission speed, [6]=load proxy, [8]=gear-change flag edge; tyre blocks from `WheelRead`
   (wheel idx, |slip| word 8, speed word 9, contact pos/vel words 0xc-0x17 approx, surface id,
   contact flag); dampers/strut_velocity 0. Unverified by ear (R10).
-- **E2 FFB tuning:** surface index from the front wheels' `WheelRead.surface` class→
-  0/1/2 mapping; exercise the viewer's per-surface sensitivity learning (it keys off FFB1
-  surface + HUD speed/race, window/input.rs:306) — works once #12 is right.
+- **E2 FFB surface/levers trials for physical:** surface index from the front wheels'
+  `WheelRead.surface` class→0/1/2; levers once the core's steering geometry gives per-wheel
+  trails (linkage, fidelity round 5); surface texture needs stiffness/blend/soil in
+  `WheelRead` + SteerTorque-shaped adds from the physical step. The viewer's per-surface
+  sensitivity learning (window/input.rs:306) works from M5's FFB1 unchanged.
 - **E3 Aids in gameplay** (physical-car.md decision 6): auto-gears + clutch-help (+gear-guard/
   neutral-lock) as control adjustments in `PhysicalStep::step` from `DriveRead` (test logic
   exists: support.rs `autoshift_control`). Until then: manual sequential shifts, clutch pedal
@@ -223,7 +296,7 @@ One seam: `Profile` gains which car it steps; `Live` branches on it in exactly t
   record keeping under `physical@0.1.0` (version plumbing in M0; launcher paths later),
   championship/school/circuit modes.
 - **L4 Scenery animation** (interactive objects are stepped by the idle NGP world — frozen),
-  UDP telemetry for physical, `--ffb-tyres` force model over our tyres.
+  UDP telemetry for physical, `--ffb-levers`/`--ffb-surface` over our adds (E2).
 
 ### Why NGP stays bit-exact
 
@@ -255,10 +328,13 @@ diff on NGP drives. The pinned-drive test gains a physical row; `cargo tree` rul
 - **R4 Spec coverage.** Retail slot cars have no pack/spec to import; saved `.lsp` setups and
   non-tarmac variants are not wired for physical v1. Files: boot/mod.rs `Race::car_pack`,
   car_spec.rs, build.rs `variant_for`.
-- **R5 FFB units.** `SteerRead.steering_torque` is column N·m from aligning moments
-  (car.rs `steering()`); NGP's force is its filtered torque through `ffb_curve`
-  (read/ffb.rs:88). No shared scale exists — gain is a by-feel guess, and the viewer's
-  sensitivity learning assumes NGP's distribution. Files: car.rs `steering`, rbr-input ffb.rs.
+- **R5 FFB sign/scale.** The fixed-trail torque over our reads must match the sign the
+  viewer expects (force opposing steering, after `magnitude`'s negation) and a scale where
+  `ffb_curve` at the boot sensitivity gives forces in the normal load range — check against
+  the r40 circle (the 25 mm suggestion's source, notes/ngp.md "Force feedback") and the
+  viewer's load advice. Remaining unknowns: `moment_up`'s pneumatic part vs the explicit
+  trail term at large slip, and the `STEERING_ARM` guess inside the gain. Files:
+  rbr-ffb/src/tyre_ffb.rs, read/ffb.rs:34, rerbr-car-physics/src/car.rs `steering()`.
 - **R6 Progress search.** `DriveLine::progress(position, hint)` needs a sane initial hint at
   the stage start and after restart (hint = last progress kept in the adapter). Files:
   stage/typed.rs:35, engine_driveline/line_search.rs `project`.
