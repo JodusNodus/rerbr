@@ -129,6 +129,10 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions) -> Result<Car, String> 
         .map(|t| t as f32)
         .unwrap_or(corners[2].brake_max_torque + corners[3].brake_max_torque);
 
+    // The anti-roll bars: the core's rate per axle (N per metre of element-travel difference along
+    // the strut), 0 where the core states none.
+    let anti_roll_bars = [plain(spec.axles[0].anti_roll_bar, 0.0), plain(spec.axles[1].anti_roll_bar, 0.0)];
+
     // The engine model the run chose, built from the driveline's params (the core's engine data).
     let engine_model = match rbr_engine::model(&engine, &driveline.engine_params) {
         Ok(Some(model)) => model,
@@ -146,6 +150,7 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions) -> Result<Car, String> 
         [inertia[0] as f32, inertia[1] as f32, inertia[2] as f32],
         Vec3::new(cg[0] as f32, cg[1] as f32, cg[2] as f32),
         corners,
+        anti_roll_bars,
         driveline,
         Aero::build(spec),
         tyres,

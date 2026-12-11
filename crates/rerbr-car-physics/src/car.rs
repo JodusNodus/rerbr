@@ -44,6 +44,9 @@ pub struct Car {
     /// Centre of gravity, ISO car frame relative the spec origin.
     cg_iso: Vec3,
     corners: [Corner; 4],
+    /// The anti-roll bars' rates per axle (front, rear), N per metre of element-travel difference
+    /// between the axle's two corners along their struts.
+    anti_roll_bars: [f32; 2],
     driveline: Driveline,
     drive_state: DriveState,
     aero: Aero,
@@ -90,6 +93,7 @@ impl Car {
         inertia: [f32; 3],
         cg_iso: Vec3,
         corners: [Corner; 4],
+        anti_roll_bars: [f32; 2],
         driveline: Driveline,
         aero: Aero,
         tyres: [Box<dyn Tyre>; 4],
@@ -104,6 +108,7 @@ impl Car {
             inertia,
             cg_iso,
             corners,
+            anti_roll_bars,
             driveline,
             drive_state: DriveState::new(engine_model),
             aero,
@@ -214,7 +219,7 @@ impl CarPhysics for Car {
         }; 4];
         let mut contacts = [TyreForce::default(); 4];
         let omega_world = r * self.ang_vel;
-        for i in 0..4 {
+        for (i, slot) in probes.iter_mut().enumerate() {
             // The hub stands at the tyre's loaded radius under the corner's spring load, and that load is the
             // spring force at the travel that radius gives: solve the two together by iteration within the
             // step (starting from last step's loaded radius), never by carrying the deflection across steps,
@@ -260,12 +265,34 @@ impl CarPhysics for Car {
                 }
             }
             self.wheels[i].loaded_radius = if probe.on_ground { loaded } else { outer };
-            probes[i] = probe;
+            *slot = probe;
             self.prev_travel[i] = probe.travel;
             self.wheels[i].travel = probe.travel;
             self.wheels[i].rate = probe.rate;
-            self.wheels[i].load = probe.force;
             self.wheels[i].on_ground = probe.on_ground;
+        }
+
+        // The anti-roll bars: per axle, the bar's force pair from the two corners' element-travel
+        // difference (each corner's wheel travel at its own motion ratio), along its strut like the
+        // spring forces and taken by the strut axis's vertical component, added to the corner forces
+        // before the tyres read their loads. Only with both wheels on the ground: a hanging wheel's
+        // corner carries nothing to transfer. (The loaded-radius iteration above asked at the spring
+        // force alone, as it did; the bar's share is antisymmetric and small against it.)
+        for axle in 0..2 {
+            let (l, rgt) = (2 * axle, 2 * axle + 1);
+            let rate = self.anti_roll_bars[axle];
+            if rate > 0.0 && probes[l].on_ground && probes[rgt].on_ground {
+                let (fl, fr) = suspension::anti_roll_bar_forces(
+                    rate,
+                    self.corners[l].element_travel(probes[l].travel),
+                    self.corners[rgt].element_travel(probes[rgt].travel),
+                );
+                probes[l].force = (probes[l].force + fl * self.corners[l].strut_axis_z).max(0.0);
+                probes[rgt].force = (probes[rgt].force + fr * self.corners[rgt].strut_axis_z).max(0.0);
+            }
+        }
+        for (i, &probe) in probes.iter().enumerate() {
+            self.wheels[i].load = probe.force;
             if !probe.on_ground {
                 self.tyres[i].reset();
                 self.wheels[i].loaded_radius = self.corners[i].radius;

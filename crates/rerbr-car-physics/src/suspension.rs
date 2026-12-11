@@ -92,6 +92,12 @@ impl Corner {
         -wheel_travel / self.motion_ratio
     }
 
+    /// The element (strut) travel at a wheel travel, m (positive in compression): the wheel travel
+    /// converted by the motion ratio, as every other strut term here.
+    pub fn element_travel(&self, wheel_travel: f32) -> f32 {
+        wheel_travel / self.motion_ratio
+    }
+
     /// The spring force along the strut, N: the main spring, or in series with the helper spring while
     /// the main spring's force is below the helper spring's span force.
     fn spring_force(&self, length_rel: f32) -> f32 {
@@ -109,6 +115,16 @@ impl Corner {
             }
         }
     }
+}
+
+/// The anti-roll bar's element forces along the strut, N, for one axle: `rate` (N per metre of
+/// element-travel difference between the two sides) times the difference of the sides' element
+/// travels (positive in compression). The more compressed side gains the force (the bar transfers
+/// load to it, as in a corner), the other loses the same: equal and opposite, and none at equal
+/// travel.
+pub fn anti_roll_bar_forces(rate: f32, left_element_travel: f32, right_element_travel: f32) -> (f32, f32) {
+    let force = rate * (left_element_travel - right_element_travel);
+    (force, -force)
 }
 
 /// One corner's probe this step.
@@ -209,4 +225,26 @@ pub fn probe(
         0.0
     };
     Probe { travel, rate, force, spring_force, on_ground, centre_world, hit }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::anti_roll_bar_forces;
+
+    #[test]
+    fn the_anti_roll_bar_is_silent_at_equal_travel() {
+        assert_eq!(anti_roll_bar_forces(20000.0, 0.03, 0.03), (0.0, 0.0));
+        assert_eq!(anti_roll_bar_forces(20000.0, 0.0, 0.0), (0.0, 0.0));
+    }
+
+    #[test]
+    fn the_anti_roll_bar_splits_a_difference_equal_and_opposite() {
+        // 20000 N/m over a 0.02 m element-travel difference: 400 N to the more compressed side,
+        // taken from the other.
+        let (l, r) = anti_roll_bar_forces(20000.0, 0.05, 0.03);
+        assert!((l - 400.0).abs() < 1e-3 && (r + 400.0).abs() < 1e-3 && (l + r).abs() < 1e-6, "{l} {r}");
+        let (l, r) = anti_roll_bar_forces(20000.0, 0.03, 0.05);
+        assert!((l + 400.0).abs() < 1e-3 && (r - 400.0).abs() < 1e-3 && (l + r).abs() < 1e-6, "{l} {r}");
+        assert_eq!(anti_roll_bar_forces(0.0, 0.05, 0.03), (0.0, 0.0));
+    }
 }

@@ -129,6 +129,41 @@ fn a_surface_that_differs_is_a_variant_patch() {
 }
 
 #[test]
+fn a_surface_body_value_is_the_variant_patch() {
+    // The boot loads the surface file after the common file, so a surface's restated body values
+    // (mass, centre of gravity, inertia, a corner's unsprung mass) are what runs on that surface:
+    // they are the variant's patch, the common file's the base car's.
+    let mut files = pack("1.0", "0.12");
+    let gravel = String::from_utf8(files[2].bytes.clone()).unwrap();
+    let gravel = gravel.replace(
+        "(\"Car\" (\"CAR_ROOT\" Drive",
+        "(\"CarBody\" (\"CAR_BODY\" vecCenterOfGravity 0 -1.3 0.35)) (\"Car\" (\"CAR_ROOT\" InverseMass 0.0008 \
+         vecLocalInverseInertiaDiagonal 0.00125 0.005 0.000625 Drive",
+    );
+    let gravel = gravel.replace("\"CAR_WHEEL_LF\" InverseMass 0.02", "\"CAR_WHEEL_LF\" InverseMass 0.025");
+    assert!(gravel.contains("InverseMass 0.0008") && gravel.contains("InverseMass 0.025"), "{gravel}");
+    files[2].bytes = gravel.into_bytes();
+    let done = import("t", &files).unwrap();
+    assert!(done.report.unclaimed.is_empty(), "{:?}", done.report.unclaimed);
+    let c = &done.car;
+    assert!((c.mass.unwrap() - 1000.0).abs() < 1e-9 && c.cg.unwrap()[2] == 0.32);
+    assert_eq!(c.inertia.unwrap(), [250.0, 1000.0, 2000.0]);
+    assert!((c.corners[0].unsprung_mass.unwrap() - 50.0).abs() < 1e-9);
+    let gravel = done.car.resolve(Some("gravel"), None).unwrap();
+    assert!((gravel.mass.unwrap() - 1250.0).abs() < 1e-9 && gravel.cg.unwrap() == [1.3, 0.0, 0.35]);
+    assert_eq!(gravel.inertia.unwrap(), [200.0, 800.0, 1600.0]);
+    assert!((gravel.corners[0].unsprung_mass.unwrap() - 40.0).abs() < 1e-9);
+    let tarmac = done.car.resolve(Some("tarmac"), None).unwrap();
+    assert_eq!((tarmac.mass, tarmac.cg, tarmac.inertia), (c.mass, c.cg, c.inertia));
+    let back = export(&done.car).unwrap();
+    let gravel_text = String::from_utf8_lossy(&back[2].bytes);
+    assert!(
+        gravel_text.contains("InverseMass 0.0008") && gravel_text.contains("vecCenterOfGravity 0 -1.3 0.35"),
+        "{gravel_text}"
+    );
+}
+
+#[test]
 fn a_torque_table_that_cannot_come_back_stays_in_the_namespace() {
     let done = import("t", &pack("0.9", "0.12")).unwrap();
     assert!(done.car.engine.torque.is_none());

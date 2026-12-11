@@ -186,10 +186,10 @@ impl Files<'_> {
 
 /// Where a hit's differing value belongs: a surface file's is its variant's, a setup file's is that
 /// surface's default setup's. A common file's is the car's own (the base). An options (`r_<surface>`) file's
-/// core value is the car's own too: the options files state the same car per surface (mass included, and
-/// differing there as the garage's per-surface state), so a differing options value stays verbatim in the
-/// namespace, claimed only where it equals the base — the claim rule the format had before variants, and
-/// what the resolved car has always built from. (The options files' setup *ranges* do patch the variant:
+/// core value is the car's own too: the options files state the same car per surface (mass included) for
+/// the garage, and the boot loads them into the setup-options object, never over the physics definition
+/// the common and surface files built — so a differing options value stays verbatim in the namespace,
+/// claimed only where it equals the base. (The options files' setup *ranges* do patch the variant:
 /// [`claim_params`].)
 #[derive(Clone, Debug, PartialEq)]
 enum PatchDest {
