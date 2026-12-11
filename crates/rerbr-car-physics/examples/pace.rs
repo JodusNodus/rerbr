@@ -13,9 +13,17 @@ fn main() {
     let mut args = std::env::args().skip(1).peekable();
     while let Some(arg) = args.next() {
         if let Some(v) = arg.strip_prefix("--engine=") {
-            engine = match v { "curve" => "curve", "realistic" => "realistic", _ => "" };
+            engine = match v {
+                "curve" => "curve",
+                "realistic" => "realistic",
+                _ => "",
+            };
         } else if arg == "--engine" {
-            engine = match args.next().as_deref() { Some("curve") => "curve", Some("realistic") => "realistic", _ => "" };
+            engine = match args.next().as_deref() {
+                Some("curve") => "curve",
+                Some("realistic") => "realistic",
+                _ => "",
+            };
         } else {
             engine = "";
         }

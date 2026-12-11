@@ -627,18 +627,8 @@ pub fn slots() -> Vec<Slot> {
         Conv::Percent,
         vec![site(Options, &["EngineOptions"], "BrakeCoefficient_NGP")],
     );
-    add(
-        "engine.inlet_area".into(),
-        InletArea,
-        Conv::Id,
-        vec![site(Common, &["Engine"], "InletPipeArea_NGP")],
-    );
-    add(
-        "engine.torque_cut".into(),
-        TorqueCut,
-        Conv::Id,
-        vec![site(Common, &["Engine"], "TorqueCut_NGP")],
-    );
+    add("engine.inlet_area".into(), InletArea, Conv::Id, vec![site(Common, &["Engine"], "InletPipeArea_NGP")]);
+    add("engine.torque_cut".into(), TorqueCut, Conv::Id, vec![site(Common, &["Engine"], "TorqueCut_NGP")]);
     add(
         "efficiency".into(),
         Efficiency,

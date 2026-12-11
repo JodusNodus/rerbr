@@ -22,7 +22,11 @@ const IDLE_PEDAL: f32 = 0.05;
 const FRICTION_FADE: f32 = 5.0;
 
 fn positive(v: f32, default: f32) -> f32 {
-    if v.is_finite() && v > 0.0 { v } else { default }
+    if v.is_finite() && v > 0.0 {
+        v
+    } else {
+        default
+    }
 }
 
 /// The curve engine for one car: its full-throttle curve in N·m, the limit and idle speeds, the
@@ -73,7 +77,11 @@ impl CurveModel {
             Some(0) => p[0].1,
             Some(i) => {
                 let (a, b) = (p[i - 1], p[i]);
-                if b.0 <= a.0 { b.1 } else { a.1 + (b.1 - a.1) * (rad_s - a.0) / (b.0 - a.0) }
+                if b.0 <= a.0 {
+                    b.1
+                } else {
+                    a.1 + (b.1 - a.1) * (rad_s - a.0) / (b.0 - a.0)
+                }
             }
         }
     }
@@ -166,13 +174,8 @@ mod tests {
             ..Inputs::default()
         });
         assert!((cut - 0.4 * 400.0).abs() < 1e-3, "{cut}");
-        let stalled = m.torque(&Inputs {
-            speed: 4000.0 * rad_s,
-            throttle: 1.0,
-            damage: 1.0,
-            stalled: true,
-            ..Inputs::default()
-        });
+        let stalled =
+            m.torque(&Inputs { speed: 4000.0 * rad_s, throttle: 1.0, damage: 1.0, stalled: true, ..Inputs::default() });
         assert_eq!(stalled, 0.0);
     }
 

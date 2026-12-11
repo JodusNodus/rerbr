@@ -224,11 +224,7 @@ impl Driveline {
                 .map(|v| (v as f32).clamp(0.0, 1.0))
                 .unwrap_or(defaults::FALLBACK_TORQUE_CUT),
             inertia: engine_inertia.max(0.01),
-            car: rbr_engine::Car {
-                folder: spec.name.clone(),
-                group: spec.group.clone(),
-                year: spec.year,
-            },
+            car: rbr_engine::Car { folder: spec.name.clone(), group: spec.group.clone(), year: spec.year },
         };
         let mut d = Driveline {
             torque_curve: curve.points,
