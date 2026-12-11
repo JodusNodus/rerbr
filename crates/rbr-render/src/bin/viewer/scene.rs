@@ -172,13 +172,13 @@ pub fn load(args: &Args, data: &Data, progress: &mut dyn FnMut(Step)) -> Result<
                 let gb = |bytes: u64| bytes as f64 / (1u64 << 30) as f64;
                 eprintln!(
                     "upscale: {} stage textures to upscale ({} of them 2x), {} never magnified, {} past the {:.0} GB \
-                     budget ({:.1} GB; planned in {:.0} ms)",
+                     budget (+{:.1} GB; planned in {:.0} ms)",
                     plan.picks.len(),
                     plan.picks.values().filter(|&&max| max < upscale::MAX).count(),
                     plan.unmagnified,
                     plan.over_budget,
                     gb(upscale::STAGE_BUDGET),
-                    gb(plan.size),
+                    gb(plan.added),
                     planned.elapsed().as_secs_f64() * 1000.0
                 );
                 // The in-car view's sharper in a 4K frame.

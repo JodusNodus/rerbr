@@ -14,7 +14,7 @@ use crate::stage::placed::Instance;
 use crate::stage::{DrawState, Image, Layer, Lod, Stage, TextureRef, Vertex, LOD_BAND, LOD_DISTANCE, MIP_MAP_BIAS};
 use glam::{Vec2, Vec3};
 use rbr_formats::dds;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// How high above the driveline the eye is, metres: between the bonnet's and the chase camera's.
 const EYE: f32 = 1.2;
@@ -71,9 +71,11 @@ pub fn magnification(stage: &Stage, height: u32) -> Option<BTreeMap<TextureRef, 
     Some(most)
 }
 
-/// The driveline's points at [`EYE`] above it, in a grid over the ground plane.
+/// The driveline's points at [`EYE`] above it, in a grid over the ground plane, and the cells `REACH` times as large
+/// that hold any.
 struct Road {
     cells: HashMap<(i32, i32), Vec<Vec3>>,
+    coarse: HashSet<(i32, i32)>,
 }
 
 impl Road {
@@ -87,12 +89,18 @@ impl Road {
                 add(pair[0].lerp(pair[1], i as f32 / steps as f32));
             }
         }
-        Some(Road { cells })
+        let coarse = cells.keys().map(|&(x, z)| (x.div_euclid(REACH), z.div_euclid(REACH))).collect();
+        Some(Road { cells, coarse })
     }
 
     /// The distance from `p` to the nearest eye point, at most `REACH * CELL`.
     fn distance(&self, p: Vec3) -> f32 {
         let (x, z) = cell(p);
+        // No point in the coarse cells round `p`'s: all are past the reach, without searching its rings.
+        let (cx, cz) = (x.div_euclid(REACH), z.div_euclid(REACH));
+        if (-1..=1).all(|dx| (-1..=1).all(|dz| !self.coarse.contains(&(cx + dx, cz + dz)))) {
+            return REACH as f32 * CELL;
+        }
         let mut best = f32::INFINITY;
         for ring in 0..=REACH {
             // The points in the rings past this one are at least `ring * CELL` away.

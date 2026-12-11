@@ -52,9 +52,9 @@ pub const INTERIOR_HEIGHT: u32 = 1800;
 /// The smallest largest side upscaled: below it a texture is a light, a flat colour or a fence tile, with nothing to
 /// sharpen.
 pub const MIN: u32 = 32;
-/// The most GPU memory a stage's textures may take upscaled: past it the least magnified keep their own
-/// ([`stage_plan`]); the car and cockpit are upscaled either way (user, 2026-11-18). The retail and most BTB stages take
-/// under 1 GB all upscaled; the Nordschleife 2.6.
+/// The most GPU memory upscaling may add to a stage's textures: past it the least magnified keep their own
+/// ([`stage_plan`]; user, 2026-12-11, until then a stage over 3 GB in all kept all its own); the car and cockpit are
+/// upscaled either way. The retail and most BTB stages add under 1 GB all upscaled.
 pub const STAGE_BUDGET: u64 = 3 << 30;
 /// The magnification on screen a stage texture's top level must pass to be upscaled ([`stage_plan`]): at most 1 the
 /// upscaled top level is never sampled, its mips standing in.
@@ -228,14 +228,14 @@ pub struct StagePlan {
     pub unmagnified: usize,
     /// Textures magnified, but past [`STAGE_BUDGET`] once the more magnified ones are upscaled.
     pub over_budget: usize,
-    /// The GPU memory [`stage_textures`] take with `picks` upscaled.
-    pub size: u64,
+    /// The GPU memory upscaling `picks` adds.
+    pub added: u64,
 }
 
 /// Which of [`stage_textures`] to upscale in a frame `height` high, and how far: each by the most its top level is
 /// magnified seen from the road ([`need::magnification`]; all of them without a driveline, and the backdrop's): none
-/// at most [`MAGNIFIED`], 2x at most 2 (where 4x fits), else as [`apply`] would. The most magnified go first while the
-/// stage's textures fit [`STAGE_BUDGET`].
+/// at most [`MAGNIFIED`], 2x at most 2 (where 4x fits), else as [`apply`] would. The most magnified go first while what
+/// they add fits [`STAGE_BUDGET`].
 pub fn stage_plan(stage: &Stage, height: u32) -> StagePlan {
     let magnification = need::magnification(stage, height);
     let mut plan = StagePlan::default();
@@ -244,7 +244,6 @@ pub fn stage_plan(stage: &Stage, height: u32) -> StagePlan {
         let Some(Image::Dds(bytes)) = stage.textures.get(&key).and_then(|t| t.image.as_ref()) else { continue };
         let Ok(dds) = dds::header(bytes) else { continue };
         let own = upscaled_size(dds.width, dds.height, dds.format, 0);
-        plan.size += own;
         let side = dds.width.max(dds.height);
         let m = match &magnification {
             Some(most) if max != BACKDROP_MAX => most.get(&key).copied().unwrap_or(f32::INFINITY),
@@ -262,20 +261,20 @@ pub fn stage_plan(stage: &Stage, height: u32) -> StagePlan {
     }
     wanted.sort_by(|a, b| b.2.total_cmp(&a.2).then(a.3.cmp(&b.3)));
     for (key, max, _, more) in wanted {
-        if plan.size + more > STAGE_BUDGET {
+        if plan.added + more > STAGE_BUDGET {
             plan.over_budget += 1;
         } else {
-            plan.size += more;
+            plan.added += more;
             plan.picks.insert(key, max);
         }
     }
     plan
 }
 
-/// What a BTB stage's `Textures.zip` in `folder` would take all upscaled, from its `.dds` files' headers: the launcher's
-/// guess of whether [`stage_plan`] leaves some for the budget (it counts files no material uses, the backdrop's at
-/// [`MAX`], and the textures never magnified).
-pub fn folder_size(folder: &Path) -> Option<u64> {
+/// What upscaling all of a BTB stage's `Textures.zip` in `folder` would add, from its `.dds` files' headers: the
+/// launcher's guess of whether [`stage_plan`] leaves some for the budget (it counts files no material uses, the
+/// backdrop's at [`MAX`], and the textures never magnified).
+pub fn folder_added(folder: &Path) -> Option<u64> {
     let path = rbr_formats::stage_files::in_dir(folder, "Textures.zip")?;
     let mut zip = rbr_formats::rbz::open(&path).ok()?;
     let mut total = 0;
@@ -289,7 +288,8 @@ pub fn folder_size(folder: &Path) -> Option<u64> {
             continue;
         }
         if let Ok(dds) = dds::header(&head) {
-            total += upscaled_size(dds.width, dds.height, dds.format, MAX);
+            total += upscaled_size(dds.width, dds.height, dds.format, MAX)
+                - upscaled_size(dds.width, dds.height, dds.format, 0);
         }
     }
     Some(total)
@@ -741,8 +741,7 @@ mod tests {
         let plan = stage_plan(&stage, 720);
         assert_eq!(plan.picks, [(key(0), MAX)].into());
         assert_eq!((plan.unmagnified, plan.over_budget), (1, 0));
-        let own = upscaled_size(1024, 1024, Format::Dxt1, 0);
-        assert_eq!(plan.size, upscaled_size(64, 64, Format::Dxt1, MAX) + own);
+        assert_eq!(plan.added, upscaled_size(64, 64, Format::Dxt1, MAX) - upscaled_size(64, 64, Format::Dxt1, 0));
         // Without a driveline, all of them.
         let plan = stage_plan(&squares(&[(64, 3.0), (1024, 200.0)], false), 720);
         assert_eq!(plan.picks, [(key(0), MAX), (key(1), MAX)].into());
