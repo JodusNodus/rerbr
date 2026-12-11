@@ -1340,7 +1340,11 @@ fn typed_pose_reads_match_the_frame_bytes_parse_at_every_frame() {
             let typed_wheels = rbr_physics::step::read::wheel_poses(runner);
             for k in 0..WHEELS {
                 let (a, b) = (&typed_wheels[k], &parsed_wheels[k]);
-                assert_eq!(a.anchor.map(f32::to_bits), b.anchor.map(f32::to_bits), "wheel {k} anchor at frame {frames}");
+                assert_eq!(
+                    a.anchor.map(f32::to_bits),
+                    b.anchor.map(f32::to_bits),
+                    "wheel {k} anchor at frame {frames}"
+                );
                 assert_eq!(
                     a.orientation.map(f32::to_bits),
                     b.orientation.map(f32::to_bits),
@@ -1348,11 +1352,7 @@ fn typed_pose_reads_match_the_frame_bytes_parse_at_every_frame() {
                 );
                 assert_eq!(a.axle.map(f32::to_bits), b.axle.map(f32::to_bits), "wheel {k} axle at frame {frames}");
                 assert_eq!(a.roll.to_bits(), b.roll.to_bits(), "wheel {k} roll at frame {frames}");
-                assert_eq!(
-                    a.strut_travel.to_bits(),
-                    b.strut_travel.to_bits(),
-                    "wheel {k} travel at frame {frames}"
-                );
+                assert_eq!(a.strut_travel.to_bits(), b.strut_travel.to_bits(), "wheel {k} travel at frame {frames}");
             }
             frames += 1;
             last = Some(answer);
@@ -1414,7 +1414,12 @@ fn the_ground_query_hits_where_the_wheel_probe_hit() {
             }
             last = Some(answer);
         }
-        eprintln!("ground vs probe centre hits: {agree} agreed, {disagree} disagreed of {hits} probe hits", agree = agreed, disagree = disagreed, hits = probe_hits);
+        eprintln!(
+            "ground vs probe centre hits: {agree} agreed, {disagree} disagreed of {hits} probe hits",
+            agree = agreed,
+            disagree = disagreed,
+            hits = probe_hits
+        );
         assert!(probe_hits > 1000, "too few probe hits: {probe_hits}");
         assert_eq!(agreed, probe_hits, "{disagreed} of {probe_hits} probe hits differ from the ground query");
     });

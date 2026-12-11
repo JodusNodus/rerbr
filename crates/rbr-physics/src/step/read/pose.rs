@@ -26,7 +26,14 @@ pub fn wheel_poses(runner: &Runner) -> [WheelPose; 4] {
         let floats = |at: u32, n: usize| -> Vec<f32> { (0..n).map(|k| s.solid_f32(at + 4 * k as u32)).collect() };
         s.wheels().map(|wheel| {
             if wheel == 0 {
-                return WheelPose { anchor: [0.0; 3], orientation: [0.0; 4], axle: [0.0; 3], hub_offset: 0.0, roll: 0.0, strut_travel: 0.0 };
+                return WheelPose {
+                    anchor: [0.0; 3],
+                    orientation: [0.0; 4],
+                    axle: [0.0; 3],
+                    hub_offset: 0.0,
+                    roll: 0.0,
+                    strut_travel: 0.0,
+                };
             }
             let anchor = floats(wheel + POSITION, 3);
             let orientation = floats(wheel + ORIENTATION, 4);

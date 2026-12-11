@@ -28,7 +28,9 @@ fn drive_line(maps: &Path, name: &str) -> Option<DriveLine> {
         .ok()?
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| {
-            p.file_name().and_then(|f| f.to_str()).is_some_and(|f| f.starts_with(&format!("{name}_")) && f.ends_with(".trk"))
+            p.file_name()
+                .and_then(|f| f.to_str())
+                .is_some_and(|f| f.starts_with(&format!("{name}_")) && f.ends_with(".trk"))
         })
         .collect();
     files.sort();

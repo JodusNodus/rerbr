@@ -53,7 +53,11 @@ pub fn car_mass(runner: &Runner) -> f32 {
     state(runner, |s| {
         s.car(|view, car| {
             let inverse = view.inverse_mass(car);
-            if inverse == 0.0 { 0.0 } else { 1.0 / inverse }
+            if inverse == 0.0 {
+                0.0
+            } else {
+                1.0 / inverse
+            }
         })
     })
 }
@@ -61,7 +65,12 @@ pub fn car_mass(runner: &Runner) -> f32 {
 /// The car's angular velocity after the step (rad/s, the solid's words at `+0x190`, world-frame components as
 /// the pose step turns the orientation by them).
 pub fn car_angular_velocity(runner: &Runner) -> [f32; 3] {
-    state(runner, |s| s.car(|view, car| { let w = view.angular_velocity(car); [w.x, w.y, w.z] }))
+    state(runner, |s| {
+        s.car(|view, car| {
+            let w = view.angular_velocity(car);
+            [w.x, w.y, w.z]
+        })
+    })
 }
 
 /// The wheels' rim speeds `|ωR|` (m/s, FL FR RL RR), as the FMOD block reads them after the step: each wheel's
