@@ -639,7 +639,7 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
                     let tag = hit.as_ref().map(|h| h.surface_tags[0]).or(settled_tag);
                     if let Some(tag) = tag {
                         ground_z = hit.map(|h| h.point[2]).unwrap_or(0.0);
-                        let surface = StageWorld(ngp.runner()).surface(tag);
+                        let surface = StageWorld::new(ngp.runner()).surface(tag);
                         plane = Some(PadPlane { z: ground_z, surface, tag });
                         let calls =
                             (entries.len() as f64 * pairings.len() as f64 * 315.0 / f64::from(PHYS_STEP) * 4.0).round();
@@ -922,7 +922,7 @@ fn test_enabled(want: &HashSet<String>, test: &str) -> bool {
 /// The StageWorld benchmark: time `calls` ground queries from above the pad start, and the hit
 /// there (µs per call).
 fn bench_stage_world(runner: &Runner, start: [f32; 3]) -> (f64, Option<GroundHit>) {
-    let world = StageWorld(runner);
+    let world = StageWorld::new(runner);
     let hit = world.ground([start[0], start[1], 5.0], [0.0, 0.0, -1.0], 10.0);
     let calls = 2000u32;
     let t0 = Instant::now();
@@ -1112,7 +1112,7 @@ fn run_physical_set(
         let mut car = car;
         place_physical(&mut car, start, ground_z);
         let world = match (&stage_car, use_stage) {
-            (Some(ngp), true) => PhysWorld::Stage(StageWorld(ngp.runner())),
+            (Some(ngp), true) => PhysWorld::Stage(StageWorld::new(ngp.runner())),
             _ => PhysWorld::Flat(PadPlane { z: plane.z, tag: plane.tag, surface: plane.surface }),
         };
         Some((car, world))
