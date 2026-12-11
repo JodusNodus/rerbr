@@ -236,6 +236,37 @@ median |delta| 12.2 mm); after the body values 51/156 (rest 49/60, the Audi's lo
 -0.3 %, accel median +12.2 %); after the bars too 103/156 (roll 54/72, roll angles' median |delta|
 0.0102/0.0200 -> 0.0023/0.0050 rad at 0.4/0.8 g, travels 12.2 -> 0.7 mm; accel and rest unchanged).
 
+## Fidelity round: clutch and shifts (`physics/car-clutch-shift`)
+
+The driveline's clutch is a Karnopp stick-slip friction clutch (`driveline::clutch_impulse`): against the
+step's predicted slip (engine and wheel torques of the step already folded in) it passes the impulse
+that would zero the slip, clamped to capacity x dt - sticking inside a 3 rad/s band under capacity,
+sliding at capacity outside it, never reversing the slip in a step, so it is stable at 1/720 s and at
+the 7 ms test step alike (unit-tested at both). Capacity is the documented 1.6 x peak torque (the core
+has no clutch figure - still the gap below) shaped by the pedal through a bite-point curve (dead travel
+to 55% released, full by 85%, smoothstep between; `defaults.rs`). Shifts are phased: the torque cut
+(zero throttle and `shift_cut` to the engine model) runs only while the gear is out (the core's latency
++ disengage), the engine falling on its own braking toward the next gear's speed; a downshift blips
+(throttle proportional to the error to the target gear's speed, the sources' blip; no cut); at the
+engage phase the gear engages with the clutch's capacity and the throttle passed to the model ramping
+back together (out of neutral there is no cut phase - the pedal is the disconnection). No flare past
+the pre-shift speed and no bog under the next gear's speed in the unit test (margins 20/30 rad/s).
+The test drivers (`support::Launch`, `rerbr-car-tests`' straight launches) now launch as a driver does:
+revs held by part throttle at 72% of the limit, the clutch pedal worked to hold them under load with a
+wheel-slip guard, no upshift until the launch is done (the revved engine over the fixed shift point at
+a standstill otherwise climbs gears - found by the C2's trace).
+
+Eight cars spanning the layouts (Escort Cosworth, Evo II, quattro A2, Alpine A110 RGT, C2, Fiesta
+Rally2, 911 SC RS, 208 Rally4; plain pairing, flat world, noise 0, accel+top+coast+brake), before ->
+after: pass 24/176 -> 34/176 with NGP's clutch-help aid on, 35/176 with it off (before: 24/176
+either way - the aid barely moved NGP's times under either driver, so the pairing choice is the main
+agent's); accel 0/32 -> 10/32 (on) / 11/32 (off); 0-60 median +28.4 % -> +4.0 % (worst +71.8 % ->
++22.0 %), 0-100 median +20.2 % -> +12.6 % (worst +37.3 % -> +22.6 %), 0-150 median +13.8 % ->
++10.5 % (worst +23.5 % -> +19.8 %); the Escort and Evo II gain the ~0.9 s the old shift lost. Top
+(9/16), coast (5/24) and brake100 (1/32) pass counts unchanged - their gaps are the tyre's and the
+aero's, not the driveline's. Core gaps taken as documented defaults here: clutch capacity factor and
+the bite curve, the stick band, the blip gain (all `defaults.rs`).
+
 ## Spec fields per subsystem
 
 Core has (v3, `rbr_car_spec::car`, `parts`) / missing for the physical car. A "missing" field today sits in `ngp.*`
@@ -275,7 +306,7 @@ Growth by fidelity: a minimal complete car first, then measure, then raise the s
    Alignment after slice 2 (architecture check 2026-12-11; each brings the code back to the rules above):
    - The engine through `rbr-engine`'s `Model`, as the crate table says: the car's data (curve, inertia, idle,
      limiter) from the core, the model (curve, realistic) the library's, like the tyre (decision 2). Slice 1's own
-     curve engine and its idle and engine-braking guesses go. Done 2026-12-11: `curve` in `rbr-engine` (curve × throttle, the core's brake coefficient tapering from the limit, the idle hold), `Params` built from the core in `rerbr-car-physics` (`BuildOptions.engine`, default `curve`); new core fields `brake_coefficient`, `inlet_area`, `torque_cut` (mapped in `rbr-ngp-car`, round trip kept) and `turbo` (derived from `EngineType_NGP` bit 0); 42-car pad median 0-100 +22.2 % -> +21.3 %, braking unchanged. Open: the shift cut now runs through the whole shift with the clutch open, so the engine flares to the limit and bogs at engagement; Escort Cosworth and Evo II lose 0.9 s on 0-100 (slice 1 cut the torque to nothing with the clutch); the shift's clutch and cut go with the clutch round (5).
+     curve engine and its idle and engine-braking guesses go. Done 2026-12-11: `curve` in `rbr-engine` (curve × throttle, the core's brake coefficient tapering from the limit, the idle hold), `Params` built from the core in `rerbr-car-physics` (`BuildOptions.engine`, default `curve`); new core fields `brake_coefficient`, `inlet_area`, `torque_cut` (mapped in `rbr-ngp-car`, round trip kept) and `turbo` (derived from `EngineType_NGP` bit 0); 42-car pad median 0-100 +22.2 % -> +21.3 %, braking unchanged. The shift's flare/bog (the cut through the whole shift with the clutch open; Escort Cosworth and Evo II losing 0.9 s on 0-100) closed in the clutch round below (order item 5).
    - The core's strut terms in the core's own meaning: lengths along the strut between its mounts, not NGP's strut
      coordinate (`platform_height + travel`, the free length offset by the helper's minimum, the axle values that
      override the corner's at NGP's init); one bump-stop rate and damping per corner; a mapped diff's scale torque

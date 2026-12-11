@@ -94,6 +94,12 @@ pub struct Launch {
     elapsed: f32,
 }
 
+impl Default for Launch {
+    fn default() -> Launch {
+        Launch::new()
+    }
+}
+
 impl Launch {
     pub fn new() -> Launch {
         Launch { pedal: 1.0, done: false, elapsed: 0.0 }
@@ -123,6 +129,27 @@ impl Launch {
             return (1.0, 0.0);
         }
         (throttle, self.pedal)
+    }
+}
+
+/// The launch run's shift flags: into first until it is selected, then (once the launch is done) up
+/// at the car's race point for the gear and down under 45% of the limit. No shift during the launch
+/// itself: the revved engine over the shift point at a standstill would climb gears before moving.
+fn launch_shift_flags(
+    car: &Car,
+    drive: &rerbr_car_contract::DriveRead,
+    first: bool,
+    launch_done: bool,
+    top_gear: i32,
+) -> u32 {
+    if !first
+        || (launch_done && drive.gear >= 1 && drive.gear < top_gear && drive.engine_speed > car.shift_rpm(drive.gear))
+    {
+        0x01
+    } else if drive.gear > 1 && drive.engine_speed < 0.45 * drive.rev_limit {
+        0x02
+    } else {
+        0
     }
 }
 
@@ -207,18 +234,7 @@ pub fn accelerate(car: &mut Car, world: &mut FlatPlane, max_seconds: f32) -> Acc
             first = true;
         }
         let (throttle, clutch) = launch.control(drive.engine_speed, drive.rev_limit, launch_slip(car), STEP);
-        let mut flags = 0u32;
-        if !first {
-            flags |= 0x01;
-        } else if launch.done
-            && drive.gear >= 1
-            && drive.gear < top_gear
-            && drive.engine_speed > car.shift_rpm(drive.gear)
-        {
-            flags |= 0x01;
-        } else if drive.gear > 1 && drive.engine_speed < 0.45 * drive.rev_limit {
-            flags |= 0x02;
-        }
+        let flags = launch_shift_flags(car, &drive, first, launch.done, top_gear);
         let control = CarControl { steering: hold_straight(car), throttle, clutch, flags, ..Default::default() };
         car.step(STEP, &control, world);
         speeds.push(car.pose().speed());
@@ -262,18 +278,7 @@ pub fn brake_from_100(car: &mut Car, world: &mut FlatPlane) -> BrakeReport {
             first = true;
         }
         let (throttle, clutch) = launch.control(drive.engine_speed, drive.rev_limit, launch_slip(car), STEP);
-        let mut flags = 0u32;
-        if !first {
-            flags |= 0x01;
-        } else if launch.done
-            && drive.gear >= 1
-            && drive.gear < top_gear
-            && drive.engine_speed > car.shift_rpm(drive.gear)
-        {
-            flags |= 0x01;
-        } else if drive.gear > 1 && drive.engine_speed < 0.45 * drive.rev_limit {
-            flags |= 0x02;
-        }
+        let flags = launch_shift_flags(car, &drive, first, launch.done, top_gear);
         let control = CarControl { steering: hold_straight(car), throttle, clutch, flags, ..Default::default() };
         car.step(STEP, &control, world);
         if car.pose().speed() * 3.6 >= 100.0 {
