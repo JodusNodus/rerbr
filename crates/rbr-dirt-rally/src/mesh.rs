@@ -243,10 +243,11 @@ fn tier(id: &str) -> &str {
 }
 
 /// Tiers drawn from a terrain file. `LOW` is a decimated copy of the same ground (about half its vertices are the
-/// detailed tiers' own, it covers the area of `SHADOWCASTING` and `HIGH` entirely), and the `*BATCH` tiers are
-/// position-only copies; both would draw the ground twice. `HIGH` and `SHADOWCASTING` hold different surfaces (no shared
-/// vertex in Greece or Finland), `DECAL` overlays and `NONLOD` is the vista.
-const TERRAIN_TIERS: [&str; 4] = ["HIGH", "SHADOWCASTING", "DECAL", "NONLOD"];
+/// detailed tiers' own, it covers the area of `SHADOWCASTING` and `HIGH` entirely; one `terrain_lod` material a
+/// section): the import draws it past the detailed ground's reach. The `*BATCH` tiers are position-only copies.
+/// `HIGH` and `SHADOWCASTING` hold different surfaces (no shared vertex in Greece or Finland), `DECAL` overlays and
+/// `NONLOD` is the vista.
+const TERRAIN_TIERS: [&str; 5] = ["HIGH", "SHADOWCASTING", "DECAL", "NONLOD", "LOW"];
 
 /// The drawn terrain of a `routesplit` or `tracksplit` in world space (their transforms are identity).
 pub fn terrain(pssg: &Pssg) -> Result<Vec<Mesh>, String> {
@@ -262,7 +263,7 @@ pub fn terrain(pssg: &Pssg) -> Result<Vec<Mesh>, String> {
         })?;
     }
     if meshes.is_empty() {
-        return Err("no terrain tiles (HIGH, SHADOWCASTING, DECAL, NONLOD) in this file".into());
+        return Err("no terrain tiles (HIGH, SHADOWCASTING, DECAL, NONLOD, LOW) in this file".into());
     }
     Ok(meshes)
 }
