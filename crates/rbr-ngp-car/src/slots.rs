@@ -130,6 +130,9 @@ pub enum Bind {
     IdleRpm,
     RevLimit,
     EngineDisplacement,
+    BrakeCoefficient,
+    InletArea,
+    TorqueCut,
     EngineInertia,
     GearboxIn,
     GearboxOut,
@@ -252,6 +255,9 @@ impl Bind {
             RevLimit => "engine.rev_limit_rpm".into(),
             EngineInertia => "engine.inertia".into(),
             EngineDisplacement => "engine.displacement".into(),
+            BrakeCoefficient => "engine.brake_coefficient".into(),
+            InletArea => "engine.inlet_area".into(),
+            TorqueCut => "engine.torque_cut".into(),
             GearboxIn => "driveline.gearbox_inertia[0]".into(),
             GearboxOut => "driveline.gearbox_inertia[1]".into(),
             Efficiency => "driveline.efficiency".into(),
@@ -319,6 +325,9 @@ impl Bind {
             IdleRpm => car.engine.idle_rpm.map(Val::N),
             RevLimit => car.engine.rev_limit_rpm.map(Val::N),
             EngineDisplacement => car.engine.displacement.map(Val::N),
+            BrakeCoefficient => car.engine.brake_coefficient.map(Val::N),
+            InletArea => car.engine.inlet_area.map(Val::N),
+            TorqueCut => car.engine.torque_cut.map(Val::N),
             EngineInertia => car.engine.inertia.map(Val::N),
             GearboxIn => car.driveline.gearbox_inertia.map(|g| Val::N(g[0])),
             GearboxOut => car.driveline.gearbox_inertia.map(|g| Val::N(g[1])),
@@ -410,6 +419,9 @@ impl Bind {
             IdleRpm => car.engine.idle_rpm = Some(n(&v)),
             RevLimit => car.engine.rev_limit_rpm = Some(n(&v)),
             EngineDisplacement => car.engine.displacement = Some(n(&v)),
+            BrakeCoefficient => car.engine.brake_coefficient = Some(n(&v)),
+            InletArea => car.engine.inlet_area = Some(n(&v)),
+            TorqueCut => car.engine.torque_cut = Some(n(&v)),
             EngineInertia => car.engine.inertia = Some(n(&v)),
             GearboxIn => car.driveline.gearbox_inertia.get_or_insert([0.0; 2])[0] = n(&v),
             GearboxOut => car.driveline.gearbox_inertia.get_or_insert([0.0; 2])[1] = n(&v),
@@ -606,6 +618,26 @@ pub fn slots() -> Vec<Slot> {
         EngineDisplacement,
         Conv::Quarter,
         vec![site(Common, &["Engine"], "CylinderVolume_NGP")],
+    );
+    // The brake coefficient is a percent of peak torque in the options (the same key on every surface, or the
+    // differing surfaces keep their text); the inlet area and the shift torque cut are the engine group's own.
+    add(
+        "engine.brake_coefficient".into(),
+        BrakeCoefficient,
+        Conv::Percent,
+        vec![site(Options, &["EngineOptions"], "BrakeCoefficient_NGP")],
+    );
+    add(
+        "engine.inlet_area".into(),
+        InletArea,
+        Conv::Id,
+        vec![site(Common, &["Engine"], "InletPipeArea_NGP")],
+    );
+    add(
+        "engine.torque_cut".into(),
+        TorqueCut,
+        Conv::Id,
+        vec![site(Common, &["Engine"], "TorqueCut_NGP")],
     );
     add(
         "efficiency".into(),
