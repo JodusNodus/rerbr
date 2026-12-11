@@ -1140,6 +1140,16 @@ fn apply(car: &Car, pack: &mut PackEdit) -> Result<(), String> {
         if let Some(v) = car.engine.displacement {
             e.set_if(&["CAR_ROOT", "Engine"], "CylinderVolume_NGP", v / 4.0)?;
         }
+        if let Some(v) = car.engine.inlet_area {
+            e.set_if(&["CAR_ROOT", "Engine"], "InletPipeArea_NGP", v)?;
+        }
+        if let Some(v) = car.engine.torque_cut {
+            e.set_if(&["CAR_ROOT", "Engine"], "TorqueCut_NGP", v)?;
+        }
+        if let Some(turbo) = car.engine.turbo {
+            // Every pack carries 10 (NA) or 11 (turbo): bit 0 is the turbo flag the init keeps.
+            e.set_if(&["CAR_ROOT", "Engine"], "EngineType_NGP", if turbo { 11.0 } else { 10.0 })?;
+        }
         if let Some(m) = car.engine.mass {
             e.set_if(&["CAR_ROOT", "Engine"], "EngineMass_NGP", m * ENGINE_THERMAL_SHARE)?;
         }
@@ -1207,13 +1217,21 @@ fn apply(car: &Car, pack: &mut PackEdit) -> Result<(), String> {
                 if let Some(radius) = tyre_radius {
                     let old_r = e.get_f64(&[wheel, "Tyre"], "CarcassRadius_NGP")?;
                     let side = e.get_f64(&[wheel, "Tyre"], "SideWallHeight_NGP")?;
-                    e.num(&[wheel, "Tyre"], "CarcassRadius_NGP", radius - 0.010)?;
+                    // The car's carcass radius where the core states it, else its outer radius less a tread.
+                    let carcass = tyre.carcass_radius.unwrap_or(radius - 0.010);
+                    e.num(&[wheel, "Tyre"], "CarcassRadius_NGP", carcass)?;
+                    if let Some(tread) = tyre.tread_depth {
+                        e.num(&[wheel, "Tyre"], "TreadDepth_NGP", tread)?;
+                    }
                     // The reference's sidewall, grown by what the carcass radius grows.
-                    e.num_ref(&[wheel, "Tyre"], "SideWallHeight_NGP", side + (radius - 0.010 - old_r))?;
+                    e.num_ref(&[wheel, "Tyre"], "SideWallHeight_NGP", side + (carcass - old_r))?;
                 }
                 if let Some(width) = tyre.width {
                     e.num(&[wheel, "Tyre"], "CarcassWidth_NGP", width - 0.007)?;
                     e.num(&[wheel, "Tyre"], "TreadWidth_NGP", width - 0.025)?;
+                }
+                if let Some(tread_width) = tyre.tread_width {
+                    e.num(&[wheel, "Tyre"], "TreadWidth_NGP", tread_width)?;
                 }
             }
             Ok(())
@@ -1306,6 +1324,9 @@ fn apply(car: &Car, pack: &mut PackEdit) -> Result<(), String> {
             e.num_ref(&["EngineOptions"], "MaxTorque_NGP", (peak * torque_scale).round())?;
             if let Some(idle) = car.engine.idle_rpm {
                 e.num(&["EngineOptions"], "IdleRPM_NGP", idle)?;
+            }
+            if let Some(brake) = car.engine.brake_coefficient {
+                e.num(&["EngineOptions"], "BrakeCoefficient_NGP", brake * 100.0)?;
             }
             let ratios: Vec<f64> = std::iter::once(car.driveline.reverse_ratio.unwrap_or(0.0))
                 .chain(car.driveline.gear_ratios.iter().copied())

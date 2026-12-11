@@ -67,6 +67,10 @@ pub struct Corner {
     /// that acts vertically on the body.
     pub strut_axis_z: f32,
     pub unsprung_mass: f32,
+    /// The fitted wheel's tread width, m (the tyre's, passed to it each step).
+    pub width: f32,
+    /// The fitted wheel's unloaded outer radius, m (the tyre's deflection under load places the hub, see
+    /// [`probe`]'s `loaded_radius`).
     pub radius: f32,
     /// The brake's most torque at this wheel, N·m.
     pub brake_max_torque: f32,
@@ -118,6 +122,9 @@ pub struct Probe {
     pub rate: f32,
     /// Spring-damper-bump-stop force at the wheel, N: the normal load when on the ground.
     pub force: f32,
+    /// The spring and bump-stop force alone (no damping), N: the quasi-static load the tyre's deflection
+    /// under load is asked at (the damping force's rate term would make that iteration hunt).
+    pub spring_force: f32,
     pub on_ground: bool,
     /// Hub (tyre centre) world position at this travel.
     pub centre_world: Vec3,
@@ -126,7 +133,9 @@ pub struct Probe {
 }
 
 /// Probe one corner against the world. `r` is the body's rotation (ISO car frame to world), `pos_cg` the
-/// centre of gravity in world, `cg_iso` the centre of gravity in the ISO car frame.
+/// centre of gravity in world, `cg_iso` the centre of gravity in the ISO car frame, and `loaded_radius`
+/// the tyre's loaded radius from its last step (the hub's height over the ground under load; the unloaded
+/// radius at placement).
 #[allow(clippy::too_many_arguments)]
 pub fn probe(
     corner: &Corner,
@@ -136,20 +145,21 @@ pub fn probe(
     prev_travel: f32,
     dt: f32,
     world: &dyn WorldQuery,
+    loaded_radius: f32,
 ) -> Probe {
     let mount_world = pos_cg + *r * (corner.mount_iso - cg_iso);
     let up_world = *r * Vec3::Z;
     let travel_min = corner.travel_min();
     let travel_max = corner.travel_max();
-    // Cast from a little above the mount, down the body's vertical, past droop travel plus one radius.
+    // Cast from a little above the mount, down the body's vertical, past droop travel plus one loaded radius.
     let origin = mount_world + up_world * 0.10;
-    let len = 0.10 - travel_min + corner.radius + 0.05;
+    let len = 0.10 - travel_min + loaded_radius + 0.05;
     let hit = world.ground(origin.to_array(), (-up_world).to_array(), len);
     let hanging = mount_world + up_world * travel_min;
     let (travel, on_ground, centre_world) = match &hit {
         Some(h) => {
-            // The centre stands one radius out of the ground along its normal.
-            let centre = Vec3::from_array(h.point) + Vec3::from_array(h.normal).normalize() * corner.radius;
+            // The centre stands one loaded radius out of the ground along its normal.
+            let centre = Vec3::from_array(h.point) + Vec3::from_array(h.normal).normalize() * loaded_radius;
             let raw = (centre - mount_world).dot(up_world);
             if raw < travel_min {
                 // The ground is beyond droop: the wheel hangs at the droop limit, carrying nothing.
@@ -195,10 +205,11 @@ pub fn probe(
         0.0
     };
     // To the wheel: the strut force's vertical component (spring, bump rubber and damping alike).
+    let spring_force = if on_ground { ((spring + bump_stop) * corner.strut_axis_z).max(0.0) } else { 0.0 };
     let force = if on_ground {
         (((spring + bump_stop) + (damping + stop_damping) * strut_rate) * corner.strut_axis_z).max(0.0)
     } else {
         0.0
     };
-    Probe { travel, rate, force, on_ground, centre_world, hit }
+    Probe { travel, rate, force, spring_force, on_ground, centre_world, hit }
 }

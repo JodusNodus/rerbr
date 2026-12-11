@@ -58,6 +58,12 @@ pub fn fill(view: &View, car: &mut Car) {
         car.wheelbase = Some((f - r).abs());
         derived(car, "wheelbase", "axle joint y of the left front and left rear wheel");
     }
+    // The turbo flag is bit 0 of the engine-type word (10 NA, 11 turbo in every pack; the word itself stays
+    // in the namespace, packed with bits that are not the engine's turbo meaning).
+    if let Some(kind) = view.number(Role::Common, &["Engine"], "EngineType_NGP") {
+        car.engine.turbo = Some(kind as u32 & 1 != 0);
+        derived(car, "engine.turbo", "turbo bit (bit 0) of EngineType_NGP");
+    }
     if let Some(features) = view.number(Role::Options, &["DriveOptions"], "Features_NGP") {
         car.driveline.layout = match features as u32 & 0xF {
             3 | 4 => Some(Layout::Fwd),
@@ -214,6 +220,17 @@ fn drive_views(view: &View, car: &mut Car) {
 /// The suspension's rest poses and the drive views.
 pub fn fill_parts(view: &View, car: &mut Car) {
     drive_views(view, car);
+    // The fitted wheel's outer radius: carcass plus tread, per axle (the core's tyre size; deflection
+    // under load is the tyre model's). `tyre_radius` (`EffWheelRadius`) stays the setup's word beside it.
+    for a in 0..2 {
+        if let (Some(carcass), Some(tread)) = (car.tyres[a].carcass_radius, car.tyres[a].tread_depth) {
+            car.tyres[a].radius = Some(carcass + tread);
+            car.provenance.insert(
+                format!("tyres.{}.radius", ["front", "rear"][a]),
+                Source::Derived("CarcassRadius_NGP + TreadDepth_NGP".into()),
+            );
+        }
+    }
     let Some(radius) = car.tyre_radius else { return };
     let mut centres = Vec::new();
     for (w, name) in ["LF", "RF", "LR", "RR"].into_iter().enumerate() {

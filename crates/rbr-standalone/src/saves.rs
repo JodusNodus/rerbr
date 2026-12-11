@@ -1,8 +1,8 @@
 //! The stage record and the personal best of the player's save files (`--saves DIR [--profile NAME]`): the standing the
 //! split display and the finish panel compare with, and the new best written at the race's end
 //! (`rbr_gameplay::record`). `DIR` holds `pfresult.rst` and `pf<name>.rbr`, as the game's `SavedGames` does. NGP's
-//! records are those files; every other physics keeps its own set in `DIR/physics/<profile>@<version>/`, started like a
-//! fresh folder, so its times are never ranked with NGP's or with another version's (ours). The profile's input filter
+//! records are those files; every other physics keeps its own set in `DIR/physics/<profile>@<line>/` (`PhysicsId::line`), started
+//! like a fresh folder, so its times are never ranked with NGP's or with another line's (ours). The profile's input filter
 //! is the player's, read from `DIR` either way.
 
 use std::path::Path;
@@ -55,7 +55,7 @@ impl Saves {
                 home.profiles().map_err(|e| e.to_string())?.into_iter().next().unwrap_or_else(|| "player".to_owned())
             }
         };
-        let dir = if physics.is_ngp() { home.clone() } else { home.physics(&physics.text()) };
+        let dir = if physics.is_ngp() { home.clone() } else { home.physics(&physics.line().text()) };
         let book = Book::load(&dir, &profile, times)?;
         let before = record::stage_row(&book.table, stage);
         let laps = LapBook::load(&dir.path).map_err(|e| format!("{}: {e}", rbr_session::book::FILE))?;
@@ -201,8 +201,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// A physics other than NGP's keeps its own records in its folder, apart from NGP's and from another version's;
-    /// the player's input filter is still read from the profile file in the base folder.
+    /// A physics other than NGP's keeps its own records in its line's folder, apart from NGP's and from another line's;
+    /// a patch keeps them; the player's input filter is still read from the profile file in the base folder.
     #[test]
     fn another_physics_keeps_its_records_in_its_own_folder() {
         let dir = std::env::temp_dir().join(format!("rbr-saves-physics-{}", std::process::id()));
@@ -216,8 +216,9 @@ mod tests {
         let folder = dir.join("physics").join("experimental@0.2.0");
         assert!(folder.join("pfresult.rst").is_file() && folder.join("pfAnn.rbr").is_file());
         assert!(!dir.join("pfresult.rst").exists() && !dir.join("pfAnn.rbr").exists(), "NGP's files are untouched");
-        // Its record stands on its next open; NGP's and another version's start from the stage's own.
+        // Its record stands on its next open and under a patch; NGP's and another line's start from the stage's own.
         assert_eq!(open(&id("experimental@0.2.0")).reference(), [50.0, 100.0, 150.0]);
+        assert_eq!(open(&id("experimental@0.2.3")).reference(), [50.0, 100.0, 150.0]);
         assert_eq!(open(&id("experimental@0.3.0")).reference(), [60.0, 120.0, 185.0]);
         assert_eq!(open(&ngp()).reference(), [60.0, 120.0, 185.0]);
         assert_eq!(open(&id("experimental@0.2.0")).best_lap().map(|b| b.lap), Some(90.0));

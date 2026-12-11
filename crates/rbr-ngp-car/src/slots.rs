@@ -125,11 +125,17 @@ pub enum Bind {
     DownforceFront,
     DownforceRear,
     TyreRadius,
+    TyreCarcass(usize),
+    TreadDepth(usize),
+    TreadWidth(usize),
     SteerLock,
     RackTravel,
     IdleRpm,
     RevLimit,
     EngineDisplacement,
+    BrakeCoefficient,
+    InletArea,
+    TorqueCut,
     EngineInertia,
     GearboxIn,
     GearboxOut,
@@ -246,12 +252,18 @@ impl Bind {
             DownforceFront => "aero.downforce.front".into(),
             DownforceRear => "aero.downforce.rear".into(),
             TyreRadius => "tyre_radius".into(),
+            TyreCarcass(a) => format!("tyres.{}.carcass_radius", axle(a)),
+            TreadDepth(a) => format!("tyres.{}.tread_depth", axle(a)),
+            TreadWidth(a) => format!("tyres.{}.tread_width", axle(a)),
             SteerLock => "steering.steering_wheel_lock_rad".into(),
             RackTravel => "steering.rack_travel_per_turn".into(),
             IdleRpm => "engine.idle_rpm".into(),
             RevLimit => "engine.rev_limit_rpm".into(),
             EngineInertia => "engine.inertia".into(),
             EngineDisplacement => "engine.displacement".into(),
+            BrakeCoefficient => "engine.brake_coefficient".into(),
+            InletArea => "engine.inlet_area".into(),
+            TorqueCut => "engine.torque_cut".into(),
             GearboxIn => "driveline.gearbox_inertia[0]".into(),
             GearboxOut => "driveline.gearbox_inertia[1]".into(),
             Efficiency => "driveline.efficiency".into(),
@@ -314,11 +326,17 @@ impl Bind {
             DownforceFront => car.aero.downforce.map(|d| Val::N(d.front)),
             DownforceRear => car.aero.downforce.map(|d| Val::N(d.rear)),
             TyreRadius => car.tyre_radius.map(Val::N),
+            TyreCarcass(a) => car.tyres[a].carcass_radius.map(Val::N),
+            TreadDepth(a) => car.tyres[a].tread_depth.map(Val::N),
+            TreadWidth(a) => car.tyres[a].tread_width.map(Val::N),
             SteerLock => car.steering.steering_wheel_lock_rad.map(Val::N),
             RackTravel => car.steering.rack_travel_per_turn.map(Val::N),
             IdleRpm => car.engine.idle_rpm.map(Val::N),
             RevLimit => car.engine.rev_limit_rpm.map(Val::N),
             EngineDisplacement => car.engine.displacement.map(Val::N),
+            BrakeCoefficient => car.engine.brake_coefficient.map(Val::N),
+            InletArea => car.engine.inlet_area.map(Val::N),
+            TorqueCut => car.engine.torque_cut.map(Val::N),
             EngineInertia => car.engine.inertia.map(Val::N),
             GearboxIn => car.driveline.gearbox_inertia.map(|g| Val::N(g[0])),
             GearboxOut => car.driveline.gearbox_inertia.map(|g| Val::N(g[1])),
@@ -405,11 +423,17 @@ impl Bind {
                 force(car).rear = n(&v);
             }
             TyreRadius => car.tyre_radius = Some(n(&v)),
+            TyreCarcass(a) => car.tyres[a].carcass_radius = Some(n(&v)),
+            TreadDepth(a) => car.tyres[a].tread_depth = Some(n(&v)),
+            TreadWidth(a) => car.tyres[a].tread_width = Some(n(&v)),
             SteerLock => car.steering.steering_wheel_lock_rad = Some(n(&v)),
             RackTravel => car.steering.rack_travel_per_turn = Some(n(&v)),
             IdleRpm => car.engine.idle_rpm = Some(n(&v)),
             RevLimit => car.engine.rev_limit_rpm = Some(n(&v)),
             EngineDisplacement => car.engine.displacement = Some(n(&v)),
+            BrakeCoefficient => car.engine.brake_coefficient = Some(n(&v)),
+            InletArea => car.engine.inlet_area = Some(n(&v)),
+            TorqueCut => car.engine.torque_cut = Some(n(&v)),
             EngineInertia => car.engine.inertia = Some(n(&v)),
             GearboxIn => car.driveline.gearbox_inertia.get_or_insert([0.0; 2])[0] = n(&v),
             GearboxOut => car.driveline.gearbox_inertia.get_or_insert([0.0; 2])[1] = n(&v),
@@ -594,6 +618,24 @@ pub fn slots() -> Vec<Slot> {
     for (id, bind, conv, sites) in singles.drain(..) {
         add(id, bind, conv, sites);
     }
+    // The fitted wheel's size, per axle: the carcass radius and tread depth whose sum is the tyre's outer
+    // radius (derived at import, `derive::fill_parts`), and the tread width, from each wheel's Tyre block
+    // in the surface files. Claimed at the tarmac values (these binds are not layered): a surface whose
+    // wheel block differs keeps its text in the namespace, so the round trip stays lossless.
+    for a in 0..2 {
+        let lower = ["front", "rear"][a];
+        let sites = |key: &str| -> Vec<Site> {
+            (0..2)
+                .map(|s| {
+                    let k = BLOCK_WHEEL[2 * a + s];
+                    site(Surface, &["Wheel", &format!("CAR_WHEEL_{k}"), "Tyre"], key)
+                })
+                .collect()
+        };
+        add(format!("tyres.{lower}.carcass_radius"), TyreCarcass(a), Conv::Id, sites("CarcassRadius_NGP"));
+        add(format!("tyres.{lower}.tread_depth"), TreadDepth(a), Conv::Id, sites("TreadDepth_NGP"));
+        add(format!("tyres.{lower}.tread_width"), TreadWidth(a), Conv::Id, sites("TreadWidth_NGP"));
+    }
     add(
         "steering.lock".into(),
         SteerLock,
@@ -607,6 +649,16 @@ pub fn slots() -> Vec<Slot> {
         Conv::Quarter,
         vec![site(Common, &["Engine"], "CylinderVolume_NGP")],
     );
+    // The brake coefficient is a percent of peak torque in the options (the same key on every surface, or the
+    // differing surfaces keep their text); the inlet area and the shift torque cut are the engine group's own.
+    add(
+        "engine.brake_coefficient".into(),
+        BrakeCoefficient,
+        Conv::Percent,
+        vec![site(Options, &["EngineOptions"], "BrakeCoefficient_NGP")],
+    );
+    add("engine.inlet_area".into(), InletArea, Conv::Id, vec![site(Common, &["Engine"], "InletPipeArea_NGP")]);
+    add("engine.torque_cut".into(), TorqueCut, Conv::Id, vec![site(Common, &["Engine"], "TorqueCut_NGP")]);
     add(
         "efficiency".into(),
         Efficiency,

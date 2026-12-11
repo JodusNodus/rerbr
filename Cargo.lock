@@ -2726,6 +2726,7 @@ name = "rbr-tyre"
 version = "0.1.0"
 dependencies = [
  "libm",
+ "rbr-formats",
  "rbr-physics",
  "rerbr-tyre-model",
 ]
@@ -2822,8 +2823,10 @@ version = "0.1.0"
 dependencies = [
  "glam",
  "rbr-car-spec",
+ "rbr-engine",
  "rbr-formats",
  "rbr-ngp-car",
+ "rbr-tyre",
  "rerbr-car-contract",
  "rerbr-tyre-model",
 ]

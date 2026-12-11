@@ -837,7 +837,7 @@ impl Form {
         if id.is_ngp() {
             saves
         } else {
-            saves.physics(&id.text())
+            saves.physics(&id.line().text())
         }
     }
 

@@ -19,8 +19,9 @@ apart from NGP's, per version (below); the game's own save files stay NGP's. Cha
 NGP's only: a championship stage does not start on it, and a lesson's verdict is not saved. Its replays carry the
 choice and play back with it.
 
-Each ReRBR profile has a version number, and times, records and ghosts are kept per version: a run on
-`experimental@0.2.0` is never ranked with one on another version. The first version with the tyre is 0.2.0; 0.1.0 was
+Each ReRBR profile has a version number, and times, records and ghosts are kept per major and minor: a run on
+`experimental@0.2.0` ranks with one on 0.2.1, never with one on 0.3.0. A patch raise keeps the players' records, a minor or
+major raise starts them afresh. A replay plays only on the exact version that drove it. The first version with the tyre is 0.2.0; 0.1.0 was
 the engine alone, and its times stay under it. 0.2.1 starts the clutch help's band at the engine model's idle. 0.3.0
 adds the suspension force path (the former `experimental-path`, whose 0.2.0 times stay under it). A change that moves the car differently raises the profile's version. A test
 drives each profile with fixed inputs and pins the hash of the result to its version, so it fails until the version is

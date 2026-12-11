@@ -4,6 +4,8 @@
 
 pub mod car;
 pub mod fit;
+pub mod ngp;
+pub mod pack;
 
 pub use rerbr_tyre_model::{bore, brush, calibrate, loose, thermal, tuning};
 
@@ -39,6 +41,26 @@ pub struct Wheel {
     pub class_friction: [f32; 6],
     pub class_wet_slope: [f32; 6],
     pub design_wetness: f32,
+    /// The setup's geometry and carcass lateral stiffness (`CarcassStiffnessLateral`, `CarcassRadius`,
+    /// `TreadDepth`, `TreadWidth`, `CarcassWidth`, `SideWallHeight`, `CarcassThickness`, `TreadCoverage`,
+    /// `PressureRatio`), as NGP's car init left them; 0 where the source does not state them.
+    pub carcass_stiffness_lateral: f32,
+    /// The carcass torsional stiffness, N·m/rad (the definition's `CarcassStiffnessTorsional`); 0 where
+    /// unstated, in which case the sticking model's longitudinal spring falls back to the traction
+    /// stiffness at the load.
+    pub carcass_stiffness_torsional: f32,
+    pub carcass_radius: f32,
+    pub tread_depth: f32,
+    pub tread_width: f32,
+    pub carcass_width: f32,
+    pub sidewall_height: f32,
+    pub carcass_thickness: f32,
+    pub tread_coverage: f32,
+    pub pressure_ratio: f32,
+    /// The wheel state's vertical stiffness (N/m) and tread elasticity, as the tyre preset's wheel words
+    /// scaled by the car's ratio left them; 0 unless the host states them (a pack-built wheel does).
+    pub vertical_stiffness: f32,
+    pub tread_elasticity: f32,
 }
 
 impl Wheel {
@@ -59,6 +81,16 @@ impl Wheel {
             rubber_friction: entries(&setup.rubber_friction_by_temperature),
             pressure_axis: entries(&setup.pressure_axis),
             stiffness_factor: entries(&setup.stiffness_factor_by_pressure),
+            carcass_stiffness_lateral: setup.carcass_stiffness_lateral,
+            carcass_stiffness_torsional: setup.carcass_stiffness_torsional,
+            carcass_radius: setup.carcass_radius,
+            tread_depth: setup.tread_depth,
+            tread_width: setup.tread_width,
+            carcass_width: setup.carcass_width,
+            sidewall_height: setup.sidewall_height,
+            carcass_thickness: setup.carcass_thickness,
+            tread_coverage: setup.tread_coverage,
+            pressure_ratio: setup.pressure_ratio,
             ..Wheel::default()
         }
     }

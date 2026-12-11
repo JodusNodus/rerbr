@@ -126,6 +126,7 @@ pub fn to_core(car: &AcCar) -> Car {
         width: Some(t.width),
         radius: Some(t.radius),
         rim_radius: Some(t.rim_radius),
+        ..TyreAxle::default()
     };
     out.tyres = [tyre(&car.tyre_front), tyre(&car.tyre_rear)];
     out.aero.downforce = car.downforce.map(|[front, rear]| Downforce { reference_speed: DOWNFORCE_SPEED, front, rear });
@@ -300,6 +301,10 @@ pub fn derive_groups(car: &mut Car, turbo: bool) {
             );
             let _ = a;
         }
+    }
+    if car.engine.turbo.is_none() {
+        car.engine.turbo = Some(turbo);
+        mark("engine.turbo", Source::Ac);
     }
     if car.engine.displacement.is_none() {
         if let (Some(curve), Some(limit)) = (&car.engine.torque, car.engine.rev_limit_rpm) {

@@ -1,7 +1,12 @@
-//! Our physical car (experimental, slice 1 of `notes/physical-car.md`): a rigid body on four corners, the
-//! brush tyre, a torque-curve engine and a driveline with the diffs by kind, built from the car spec's core only and
-//! stepped through the world–car contract on a fixed step. No NGP code and no NGP values: NGP is the
-//! comparison, not the source. Values the core lacks are the documented defaults in [`defaults`].
+//! Our physical car (experimental, slice 1 of `notes/physical-car.md`): a rigid body on four corners, an
+//! engine through `rbr-engine`'s `Model` (the `curve` model by default, `realistic` selectable in
+//! [`BuildOptions`]) and a driveline with the diffs by kind, built from the car spec's core only and
+//! stepped through the world–car contract on a fixed step. The tyre is not part of the car (decision 2):
+//! the caller supplies the four wheel tyres behind `rerbr-tyre-model`'s car-neutral interface in
+//! [`BuildOptions`], whose default is the library's brush compound. No NGP code and no NGP values: NGP is the comparison, not
+//! the source. Values the core lacks are the documented defaults in [`defaults`].
+
+use rerbr_tyre_model::wheel::Tyre;
 
 pub mod aero;
 pub mod build;
@@ -10,13 +15,39 @@ pub mod defaults;
 pub mod driveline;
 pub mod support;
 pub mod suspension;
-pub mod tyre;
 
 pub use car::Car;
 
-/// Build the physical car from a spec. Any simulator-specific data a spec carries is dropped here, at the entry,
-/// before anything reads the car: what follows sees the core only.
+/// What a build chooses beyond the spec's core: the four wheel tyres (`[left front, right front, left rear,
+/// right rear]`, any model of our physics library: our brush on any compound, or NGP's tyre) and the engine
+/// model `rbr-engine` runs, by name (`curve` or `realistic`; `ngp` is NGP's port and not available here).
+pub struct BuildOptions {
+    pub tyres: [Box<dyn Tyre>; 4],
+    pub engine: String,
+}
+
+impl Default for BuildOptions {
+    /// The library's default brush compound on each wheel and the `curve` engine.
+    fn default() -> Self {
+        BuildOptions { tyres: default_tyres(), engine: "curve".to_string() }
+    }
+}
+
+/// The default tyres: the tyre-model library's built-in brush compound on each wheel.
+pub fn default_tyres() -> [Box<dyn Tyre>; 4] {
+    std::array::from_fn(|_| {
+        Box::new(rerbr_tyre_model::wheel::Brush::new(rerbr_tyre_model::wheel::default_compound())) as Box<dyn Tyre>
+    })
+}
+
+/// Build the physical car from a spec with the default options.
 pub fn build(car: &rbr_car_spec::car::Car) -> Result<Car, String> {
+    build_with(car, BuildOptions::default())
+}
+
+/// Build the physical car from a spec with `options`. Any simulator-specific data a spec carries is dropped
+/// here, at the entry, before anything reads the car: what follows sees the core only.
+pub fn build_with(car: &rbr_car_spec::car::Car, options: BuildOptions) -> Result<Car, String> {
     let car = rbr_car_spec::car::Car { namespaces: Default::default(), ..car.clone() };
-    build::build_core(&car)
+    build::build_core(&car, options)
 }
