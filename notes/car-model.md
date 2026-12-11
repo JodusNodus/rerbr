@@ -125,7 +125,13 @@ version is refused.
   patch by its file's role (a surface file's into that surface's variant, a setup file's into its
   `default-<surface>` setup, an options file's ranges likewise into the variant); every other bind's differing site
   stays verbatim, as before — the resolved car is the car every surface always built from the base (an options file
-  stating a different mass per surface does not change it).
+  stating a different mass per surface does not change it). The body values are patching binds too: the boot loads
+  `common.lsp` then the surface file, and a surface restating `InverseMass`, `vecCenterOfGravity`,
+  `vecLocalInverseInertiaDiagonal` or a wheel's `InverseMass` is what runs (Audi quattro A2 on the tarmac pad:
+  the runner's mass 1200.48 kg, the tarmac file's, against 1300.39 kg on the gravel pad, where the surface file is
+  silent; 11 of the 42 packs restate a body value on a surface, the same six restating a wheel mass). An options
+  file's body values never differ from its surface's (or the common file's) in the 42 packs, and its file loads
+  into the setup-options object, not over the physics definition, claimed only where it equals the base.
 - Writer: namespace text, holes filled by the inverse conversion, numbers as the shortest decimal with the same `f32`.
   Textual differences from the original: number text (`1395.0` -> `1395`, `+0.300` -> `0.3`) and the white space inside a
   claimed value; nothing else. Of 504 files in 42 packs 194 are byte-identical, the others identical token for token

@@ -186,13 +186,20 @@ fn force(car: &mut Car) -> &mut Downforce {
 impl Bind {
     /// Whether a differing hit patches (a variant's or a setup's) rather than staying verbatim in the
     /// namespace: the binds that always carried per-surface values (springs, dampers, brakes, bars, the
-    /// setup's geometry choices, the diffs' locks). Every other bind claims only the base value's hits, as
-    /// the format did before variants: the resolved car is the car every surface built from the base.
+    /// setup's geometry choices, the diffs' locks), and the body values a surface file restates (mass,
+    /// centre of gravity, inertia, each corner's unsprung mass): the boot loads the surface file after
+    /// the common file, so what runs on a surface is the surface file's value where it states one
+    /// (`notes/car-model.md`). Every other bind claims only the base value's hits, as the format did
+    /// before variants: the resolved car is the car every surface always built from the base.
     pub fn patches(self) -> bool {
         use Bind::*;
         matches!(
             self,
-            BrakeRadius(_)
+            Mass
+                | Inertia
+                | Cg
+                | CornerMass(_)
+                | BrakeRadius(_)
                 | BrakePiston(_)
                 | BrakePressure(_)
                 | Spring(_)
