@@ -881,6 +881,9 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   m, then narrows the crown x0.8 up to 3 times, then drops it within `BLOCKED_DROP` 8 m (a 16 m-wide card stood beside the
   driver). `COARSE_EDGE` 0.5: a flat trunk with median edges over 0.5 m at its size draws as cards (0.3 made one card wall);
   `COARSE_TEXTURING` 1.5 m for the petiolate oak's textured trunk.
+  A hand hedge whose line wobbles into the clearance is cut point by point and draws as separate blocks (Chevron s4392-4492
+  right, a 5 m row 2.5-4 m off the driveline; moved 1.1 m out it draws one wall): keep a hand line its half width plus
+  1.7 m off the paved edge.
 - Closed woods beside the road (review notes Theux, 9 of 43): a herb layer of GPU grass where the crown cover is 0.5 and more,
   over two thirds of the floor in patches, class 170 with its own green in the tint map (`meadow::WOOD_HERBS`, `WOOD_HERB_COLOUR`;
   class 64 read as straw hay); first-row broadleaves of 12 m and more take `treeset::TUNNEL_GAIN` 1.35 on the crown radius so the
