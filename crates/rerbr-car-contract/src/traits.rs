@@ -1,6 +1,8 @@
 //! The world–car contract (ours, `notes/physical-car.md` "The world–car contract", slice 1): a car the world
-//! steps and reads, and the world queries the car makes. Plain values, SI, the ISO 8855 world frame as
-//! [`CarPose`] is (z up; a pose's position is its body-frame origin, its velocity that point's).
+//! steps and reads, and the world queries the car makes. Plain values, SI, in the game's frame as
+//! [`CarPose`] is (z up — body `+Z` is world up, the car drives along body `-Y`, and a pose's position is
+//! its body-frame origin, its velocity that point's; see [`crate::pose`] for the proved axes and the
+//! quaternion's sense).
 //!
 //! Only what slice 1 fills or reads is here. The world's contact response (`apply_impulse`) and the collision
 //! shape in [`BodyRead`] are contract item 5 and arrive later; a field no car fills yet is left out, not stubbed.
