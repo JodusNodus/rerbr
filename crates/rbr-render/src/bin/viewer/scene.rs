@@ -171,9 +171,10 @@ pub fn load(args: &Args, data: &Data, progress: &mut dyn FnMut(Step)) -> Result<
                 let plan = upscale::stage_plan(&scene.stage, frame);
                 let gb = |bytes: u64| bytes as f64 / (1u64 << 30) as f64;
                 eprintln!(
-                    "upscale: {} stage textures to upscale, {} never magnified, {} past the {:.0} GB budget ({:.1} GB; \
-                     planned in {:.0} ms)",
+                    "upscale: {} stage textures to upscale ({} of them 2x), {} never magnified, {} past the {:.0} GB \
+                     budget ({:.1} GB; planned in {:.0} ms)",
                     plan.picks.len(),
+                    plan.picks.values().filter(|&&max| max < upscale::MAX).count(),
                     plan.unmagnified,
                     plan.over_budget,
                     gb(upscale::STAGE_BUDGET),
