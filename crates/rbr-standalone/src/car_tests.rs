@@ -316,28 +316,34 @@ impl WorldQuery for PhysWorld<'_> {
     }
 }
 
-/// Build our physical car from a spec's core. This is the one place the build is called: its
-/// signature will change when the tyre branch merges, and this function is adapted then.
-fn build_physical_car(
+/// Build our physical car from a spec's core, resolved for `surface` (its variant and default setup:
+/// `build_with`'s defaults pick `default-<variant>`). This is the one place the build is called.
+pub(crate) fn build_physical_car(
     spec: &rbr_car_spec::car::Car,
     prepared: &Prepared,
     engine: &str,
+    surface: &str,
 ) -> Result<rerbr_car_physics::Car, String> {
     rerbr_car_physics::build_with(
         spec,
-        rerbr_car_physics::BuildOptions { tyres: prepared.boxes(), engine: engine.to_string(), ..Default::default() },
+        rerbr_car_physics::BuildOptions {
+            tyres: prepared.boxes(),
+            engine: engine.to_string(),
+            variant: spec.variant_for(surface).map(str::to_owned),
+            ..Default::default()
+        },
     )
 }
 
 /// One car's prepared tyres under a choice (built once per car and pairing; the brush calibration
 /// is the expensive part), as `rerbr-car-physics`' `examples/pace.rs` prepares them.
-enum Prepared {
+pub(crate) enum Prepared {
     Default,
     BrushNgp(Box<[rerbr_tyre_model::wheel::BrushCompound; 4]>),
 }
 
 impl Prepared {
-    fn boxes(&self) -> [Box<dyn rerbr_tyre_model::wheel::Tyre>; 4] {
+    pub(crate) fn boxes(&self) -> [Box<dyn rerbr_tyre_model::wheel::Tyre>; 4] {
         match self {
             Prepared::Default => rerbr_car_physics::default_tyres(),
             Prepared::BrushNgp(compounds) => std::array::from_fn(|i| {
@@ -356,9 +362,13 @@ fn pack_value(text: &str, under: &[&str], key: &str) -> Option<f32> {
     entry.texts(text).first()?.parse().ok()
 }
 
-/// The four pack wheels of a pack from its files (`pace.rs`'s): each wheel's Tyre block in
-/// `tarmac.lsp` and the common file's inverse mass.
-fn pack_wheels(files: &[rbr_ngp_car::PackFile], name: &str) -> Result<[rbr_tyre::pack::PackWheel; 4], String> {
+/// The four pack wheels of a pack from its files (`pace.rs`'s): each wheel's Tyre block in `surface_file`
+/// (the surface the car runs on; `tarmac.lsp` where the pack has no such file) and the common file's inverse mass.
+fn pack_wheels(
+    files: &[rbr_ngp_car::PackFile],
+    name: &str,
+    surface_file: &str,
+) -> Result<[rbr_tyre::pack::PackWheel; 4], String> {
     let text = |want: &str| {
         files
             .iter()
@@ -366,7 +376,8 @@ fn pack_wheels(files: &[rbr_ngp_car::PackFile], name: &str) -> Result<[rbr_tyre:
             .map(|f| String::from_utf8_lossy(&f.bytes).into_owned())
             .ok_or_else(|| format!("{name}: no {want}"))
     };
-    let tarmac = text("tarmac.lsp")?;
+    let surface_file = if files.iter().any(|f| f.name == surface_file) { surface_file } else { "tarmac.lsp" };
+    let tarmac = text(surface_file)?;
     let common = text("common.lsp")?;
     let inverse_mass =
         pack_value(&common, &["CAR_ROOT"], "InverseMass").ok_or_else(|| format!("{name}: no InverseMass"))?;
@@ -391,18 +402,20 @@ fn pack_wheels(files: &[rbr_ngp_car::PackFile], name: &str) -> Result<[rbr_tyre:
     }))
 }
 
-/// One car's tyres under `choice` (`brush-default|brush-ngp`, `pace.rs`'s choices).
-fn prepare_tyres(
+/// One car's tyres under `choice` (`brush-default|brush-ngp`, `pace.rs`'s choices), the pack wheels read
+/// from `surface_file`.
+pub(crate) fn prepare_tyres(
     tables: Option<&rbr_formats::ngp::Tables>,
     files: &[rbr_ngp_car::PackFile],
     name: &str,
     choice: &str,
+    surface_file: &str,
 ) -> Result<Prepared, String> {
     match choice {
         "brush-default" => Ok(Prepared::Default),
         "brush-ngp" => {
             let tables = tables.ok_or("the NGP tables were not loaded")?;
-            let pack = pack_wheels(files, name)?;
+            let pack = pack_wheels(files, name, surface_file)?;
             let wheels: [rbr_tyre::Wheel; 4] =
                 std::array::from_fn(|i| rbr_tyre::pack::wheel_from_tables(tables, 0, i as u32, &pack[i]));
             let mut compounds = [rerbr_tyre_model::wheel::default_compound(); 4];
@@ -737,12 +750,12 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
             let mut our_m = CarMetrics::default();
             if let (Some(start), Some(plane)) = (start_pose, plane.as_ref()) {
                 let prepared = attempt("prepare tyres", &entry.name, || {
-                    prepare_tyres(tables, &entry.files, &entry.name, &pairing.tyre)
+                    prepare_tyres(tables, &entry.files, &entry.name, &pairing.tyre, "tarmac.lsp")
                 });
                 if let Some(prepared) = prepared {
                     // Probe the build once so a build error is one line, not one per run.
                     if attempt("build physical (probe)", &entry.name, || {
-                        build_physical_car(&entry.spec, &prepared, &engine)
+                        build_physical_car(&entry.spec, &prepared, &engine, "tarmac")
                     })
                     .is_some()
                     {
@@ -1108,7 +1121,8 @@ fn run_physical_set(
     };
     let fresh = |perturb_note: &str| -> Option<(rerbr_car_physics::Car, PhysWorld<'_>)> {
         let _ = perturb_note;
-        let car = attempt("build physical", &entry.name, || build_physical_car(&entry.spec, prepared, engine))?;
+        let car =
+            attempt("build physical", &entry.name, || build_physical_car(&entry.spec, prepared, engine, "tarmac"))?;
         let mut car = car;
         place_physical(&mut car, start, ground_z);
         let world = match (&stage_car, use_stage) {

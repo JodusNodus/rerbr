@@ -700,8 +700,7 @@ fn parse(
         // stepped Game the physical loop does not run; the measurement modes drive NGP's car.
         if args.autopilot.is_none() {
             return Err(
-                "--physics physical needs --autopilot (headless stage runs; --live comes with contract item 5)"
-                    .into(),
+                "--physics physical needs --autopilot (headless stage runs; --live comes with contract item 5)".into(),
             );
         }
         for (flag, present) in [
@@ -725,9 +724,7 @@ fn parse(
             ("--aero", matches!(aero, Some(a) if a != "ngp")),
         ] {
             if present {
-                return Err(format!(
-                    "--physics physical takes no {flag} (headless --autopilot stage runs only)"
-                ));
+                return Err(format!("--physics physical takes no {flag} (headless --autopilot stage runs only)"));
             }
         }
     }

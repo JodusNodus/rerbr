@@ -58,7 +58,10 @@ impl<'a> Pilot<'a> {
                     // A lesson ends by the school, not the card (lesson 10's map has no finish, its card a finish time).
                     let finished = live.school().is_none()
                         && rbr_physics::step::read::time_keeper(live.runner()).card.finish_time.is_some();
-                    let (step, sense) = (live.next_step(), sense(last?, live));
+                    let (step, sense) = (live.next_step(), {
+                        last?;
+                        NgpSense::new(live).sense()
+                    });
                     if step >= *report {
                         *report = step + driver.steps(PILOT_REPORT);
                         eprintln!(
@@ -83,6 +86,10 @@ pub struct Drove {
     pub start: u32,
     pub steps: u32,
     pub finish: Option<u32>,
+    /// The first step after the start countdown (the go), if the drive reached it.
+    pub go_step: Option<u32>,
+    /// One sample per driven step (the closeness tests' stage runs).
+    pub samples: Vec<StageSample>,
     pub end: String,
     /// The stage's end for the rally flow, read after the last step.
     pub out: Option<crate::rally::StageOut>,
@@ -145,7 +152,7 @@ fn body_columns(wheels: &[rerbr_car_contract::WheelPose; 4], pose: &rbr_recordin
 
 /// The heading of the car's forward axis in the ground plane and the angle from it to the ground velocity (rad,
 /// counter-clockwise positive, z up; 0 under 0.5 m/s).
-fn yaw_and_sideslip(pose: &rbr_recording::pose::CarPose) -> (f32, f32) {
+pub(crate) fn yaw_and_sideslip(pose: &rbr_recording::pose::CarPose) -> (f32, f32) {
     let f = pose.forward();
     let yaw = f[1].atan2(f[0]);
     let [vx, vy, _] = pose.velocity;
@@ -159,7 +166,7 @@ fn yaw_and_sideslip(pose: &rbr_recording::pose::CarPose) -> (f32, f32) {
 /// What an accelerometer at the car's centre reads, g, along the body's forward (`-Y`) and `+X` axes (left in a
 /// right-handed frame; the lateral sign is not proven, `rbr_recording::pose`): the velocity's change over `dt` less
 /// gravity (z-up, the physics' 9.81 m/s²), so a level brake reads negative `glong`.
-fn specific_force(pose: &rbr_recording::pose::CarPose, before: [f32; 3], dt: f32) -> (f32, f32) {
+pub(crate) fn specific_force(pose: &rbr_recording::pose::CarPose, before: [f32; 3], dt: f32) -> (f32, f32) {
     const GRAVITY: f32 = 9.81;
     let a =
         std::array::from_fn::<f32, 3, _>(|i| (pose.velocity[i] - before[i]) / dt + if i == 2 { GRAVITY } else { 0.0 });
@@ -293,7 +300,15 @@ pub fn drive(
     let mut hit: Option<u32> = None;
     let mut last: Option<(Vec<u8>, QuantizedControl)> = None;
     let word6 = read_u32(&control, 24).expect("payload word 6");
-    let mut drove = Drove { start, steps: 0, finish: None, end: format!("the step limit ({steps})"), out: None };
+    let mut drove = Drove {
+        start,
+        steps: 0,
+        finish: None,
+        go_step: None,
+        samples: Vec::new(),
+        end: format!("the step limit ({steps})"),
+        out: None,
+    };
     let mut off_road = 0;
     for k in 0..steps {
         let step = start + k;
@@ -341,7 +356,18 @@ pub fn drive(
             drove.end = format!("{AFTER_FINISH} steps after the finish");
             break;
         }
-        let sense = sense(&answer, &live);
+        let sense = NgpSense::new(&live).sense();
+        let at_dist = distance(&driver.values, sense.parameter);
+        {
+            let off_pt = sub(sense.pose.position, point(driver.track, sense.parameter));
+            drove.samples.push(StageSample {
+                step,
+                t: (step - start) as f32 * live.step_clock().step,
+                dist: at_dist,
+                speed: sense.pose.speed(),
+                off: off_pt[0].hypot(off_pt[1]),
+            });
+        }
         if let Some((trace, path, dt, before)) = &mut trace {
             let time = f64::from(step - start) * f64::from(*dt);
             let thr = f32::from_le_bytes([control[0], control[1], control[2], control[3]]);
@@ -424,10 +450,18 @@ pub fn drive(
                 break;
             }
         }
+        if measure.stop_distance.is_some_and(|limit| at_dist >= limit) {
+            drove.end = format!("the stop distance ({} m) at step {step}", measure.stop_distance.unwrap());
+            break;
+        }
         // The drive waits on the handbrake until the start countdown is out (none in the rally school), as a jump start
         // would add its penalty (and its playback would take it again under `--live --pilot` or in the game), with the
         // engine revved in neutral (NGP's clutch help stalls a car put into first at idle, `notes/ngp.md`).
-        let q = if live.game().race_clock().start_pending(live.game().assist_settings()) {
+        let pending = live.game().race_clock().start_pending(live.game().assist_settings());
+        if !pending && drove.go_step.is_none() {
+            drove.go_step = Some(step);
+        }
+        let q = if pending {
             driver.countdown(step + 1, &sense).unwrap_or(QuantizedControl {
                 handbrake: 255,
                 throttle: 255,
