@@ -1,6 +1,7 @@
 //! Engine, clutch, gearbox and wheel spins: the engine through `rbr-engine`'s `Model` (the car's data - curve,
 //! inertia, idle, limit, braking, inlet and shift cut - built into [`rbr_engine::Params`] from the core in
-//! [`Driveline::build`]; the model itself is the library's, `curve` by default), a simple slipping clutch, the
+//! [`Driveline::build`]; the model itself is the library's, `curve` by default), a stick-slip friction
+//! clutch (Karnopp band, capacity from the pedal through a bite-point curve; see `clutch_impulse`), the
 //! gear ratios and final drive, the differentials by kind (the
 //! core's `DiffKind`: open locks nothing; locked is rigid; a torque-biasing diff is a slipping clutch of
 //! its power or coast share of half the carrier torque, at least its preload; viscous locks in proportion
@@ -10,9 +11,12 @@
 //! brake torques give each wheel a predicted spin, the coupling moves
 //! torque from the faster output to the slower, limited to the impulse that would equalise the two speeds
 //! that step (so a lock is rigid that step, never a stiff spring worn at 7 ms). Gear shifts are the
-//! control's flags, timed by the core's shift times with the documented defaults where the core lacks them.
-//! The automatic shift that drives the tests lives in [`crate::support`]: aids belong in gameplay, not in
-//! the car.
+//! control's flags, timed by the core's shift times with the documented defaults where the core lacks them,
+//! and phased: the torque cut (zero throttle and `shift_cut` to the engine model) runs only while the
+//! gear is out (latency + disengage), the engine's speed falling or blipping toward the next gear's
+//! speed; at the engage phase the gear engages, the clutch's capacity and the throttle passed to the
+//! model ramp back together. The automatic shift that drives the tests lives in [`crate::support`]: aids
+//! belong in gameplay, not in the car.
 
 use crate::defaults;
 use rbr_car_spec::car::Car as SpecCar;
@@ -325,6 +329,63 @@ impl Driveline {
     }
 }
 
+/// The clutch pedal's bite-point curve: the share of full capacity at pedal position `pedal` (1 fully
+/// pressed, 0 released). No capacity until the release passes [`defaults::CLUTCH_BITE_START`], full by
+/// [`defaults::CLUTCH_BITE_END`], smoothstep between, so a driver modulating the pedal through the bite
+/// point controls the transmitted torque finely there and not at all past full release.
+fn bite_fraction(pedal: f32) -> f32 {
+    let released = (1.0 - pedal.clamp(0.0, 1.0) - defaults::CLUTCH_BITE_START)
+        / (defaults::CLUTCH_BITE_END - defaults::CLUTCH_BITE_START);
+    let x = released.clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+
+/// One step's clutch impulse (torque x time at the crank, N·m·s), Karnopp stick-slip against the step's
+/// other torques already folded into `slip` (the predicted slip after engine and wheel torques): the
+/// impulse that would bring the slip to zero this step is `needed = slip / coeff`, where `coeff` is the
+/// slip's rate per unit impulse (1/engine inertia plus the wheels' reflected share, as the caller
+/// derives it). Inside the stick band the clutch sticks if that impulse is under capacity x dt and
+/// breaks away at capacity otherwise; outside the band it slides at capacity with the slip's sign,
+/// limited to `needed` so one step never reverses the slip. Both branches are the one clamp
+/// `needed.clamp(-cap*dt, cap*dt)`, written out so the stick/slide decision reads as it is. Because the
+/// impulse never overshoots equalising the slip, the clutch is dissipative and stable at any step the
+/// frozen other torques are (checked at 1/720 s and at the 7 ms test step in the unit tests).
+fn clutch_impulse(slip: f32, coeff: f32, capacity: f32, dt: f32) -> f32 {
+    if coeff <= 0.0 || capacity <= 0.0 || dt <= 0.0 || !slip.is_finite() {
+        return 0.0;
+    }
+    let needed = slip / coeff;
+    let limit = capacity * dt;
+    if slip.abs() <= defaults::CLUTCH_STICK_BAND_RAD_S {
+        needed.clamp(-limit, limit)
+    } else {
+        slip.signum() * limit.min(needed.abs())
+    }
+}
+
+/// What kind of shift a request is, for the engine inputs each phase passes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum ShiftKind {
+    /// To a smaller-magnitude ratio (or out to neutral): cut while the gear is out, speed falls.
+    Up,
+    /// To a larger-magnitude forward ratio: blip while the gear is out, speed rises to sync.
+    Down,
+    /// Out of neutral into a gear: no gear is out (the clutch pedal is the disconnection), so there is
+    /// no cut phase; the engage phase only ramps the clutch's capacity factor.
+    NeutralIn,
+}
+
+/// A shift in progress's timers: seconds left in the gear-out phase (latency + disengage) and in the
+/// engage phase, with the engage phase's total for its ramp.
+#[derive(Clone, Copy, Debug)]
+struct Shift {
+    target: i32,
+    kind: ShiftKind,
+    out_left: f32,
+    engage_left: f32,
+    engage_total: f32,
+}
+
 /// The driveline's dynamic state.
 pub struct DriveState {
     pub gear: i32,
@@ -333,8 +394,8 @@ pub struct DriveState {
     pub clutch_engagement: f32,
     /// Effective throttle this step, for the read.
     pub throttle: f32,
-    /// A shift in progress: (target gear, seconds left in latency+disengage, in engage, engage total).
-    shift: Option<(i32, f32, f32, f32)>,
+    /// A shift in progress.
+    shift: Option<Shift>,
     /// The engine model the run chose, stepped once per step with this step's inputs.
     engine: Box<dyn rbr_engine::Model>,
 }
@@ -400,76 +461,122 @@ impl DriveState {
             };
             if let Some(target) = want {
                 if target != self.gear {
-                    self.shift = Some((target, d.shift_latency + d.gear_disengage, d.gear_engage, d.gear_engage));
+                    let kind = if self.gear == 0 {
+                        ShiftKind::NeutralIn
+                    } else if target != 0 && d.ratio(target).abs() > d.ratio(self.gear).abs() {
+                        ShiftKind::Down
+                    } else {
+                        ShiftKind::Up
+                    };
+                    // Out of neutral there is no gear to come out, so no gear-out phase runs.
+                    let out = if kind == ShiftKind::NeutralIn { 0.0 } else { d.shift_latency + d.gear_disengage };
+                    self.shift = Some(Shift {
+                        target,
+                        kind,
+                        out_left: out,
+                        engage_left: d.gear_engage,
+                        engage_total: d.gear_engage,
+                    });
                 }
             }
         }
-        // Shift phases: latency+disengage at no engagement, the gear changing as the engage phase opens
-        // with the engagement ramping through it. A shift in any phase is the engine model's shift cut.
-        let mut shift_factor = 1.0f32;
-        let mut shifting = false;
-        if let Some((target, mut disengage_left, mut engage_left, engage_total)) = self.shift.take() {
-            shifting = true;
-            let mut done = false;
-            if disengage_left > 0.0 {
-                disengage_left -= dt;
-                shift_factor = 0.0;
-                if disengage_left <= 0.0 {
-                    self.gear = target;
-                }
-            } else {
-                engage_left -= dt;
-                shift_factor =
-                    if engage_total > 0.0 { 1.0 - (engage_left / engage_total).clamp(0.0, 1.0) } else { 1.0 };
-                if engage_left <= 0.0 {
-                    self.gear = target;
-                    done = true;
-                }
-            }
-            if !done {
-                self.shift = Some((target, disengage_left, engage_left, engage_total));
-            }
-        }
-
-        let pedal_throttle = control.throttle.clamp(0.0, 1.0);
-        let limited = self.engine_speed > d.rev_limit_rad_s;
-        // The read's effective throttle: the pedal, nothing over the limit, the cut share while shifting
-        // (the model applies the same cut itself; the clutch's engagement ramps with `shift_factor`).
-        self.throttle = if limited {
-            0.0
-        } else if shifting {
-            pedal_throttle * d.engine_params.torque_cut.clamp(0.0, 1.0)
-        } else {
-            pedal_throttle
-        };
-        self.clutch_engagement = ((1.0 - control.clutch.clamp(0.0, 1.0)) * shift_factor).clamp(0.0, 1.0);
-
-        // The gearbox input speed from the driven wheels (open diffs: each axle takes its wheels' mean).
-        let total_ratio = d.ratio(self.gear);
+        // The driven wheels' mean spin now (open diffs: each axle takes its wheels' mean), for the
+        // shift phases' target speeds and, below, the gearbox input speed.
         let driven_mean = match d.layout {
             Layout::Fwd => 0.5 * (spins[0] + spins[1]),
             Layout::Rwd => 0.5 * (spins[2] + spins[3]),
             Layout::Awd => 0.25 * (spins[0] + spins[1] + spins[2] + spins[3]),
         };
-        let input_speed = driven_mean * total_ratio;
-        let engagement = self.clutch_engagement;
-        let capacity = d.clutch_capacity * engagement;
-        let clutch_torque = if self.gear == 0 || engagement <= 0.0 {
-            0.0
-        } else {
-            ((self.engine_speed - input_speed) * capacity / defaults::CLUTCH_SLIP_RAD_S).clamp(-capacity, capacity)
-        };
+        let pedal_throttle = control.throttle.clamp(0.0, 1.0);
+        // Shift phases and the engine inputs each passes (the engine model's `shift_cut` stays the
+        // interface; the driveline decides the throttle it carries):
+        // - gear out (latency + disengage): no clutch capacity. An upshift passes zero throttle with
+        //   `shift_cut`, so the unloaded engine's own braking pulls its speed down toward the next
+        //   gear's instead of flaring on the cut share alone; a downshift passes a blip throttle
+        //   (no cut) proportional to the error to the target gear's gearbox speed, the sources'
+        //   downshift blip (`notes/vehicle-dynamics-driveline.md` "Gearbox and shifting").
+        // - engage: the gear is in, capacity ramps with `shift_factor`, the cut is off and the
+        //   throttle passed ramps back to the pedal over the phase (an out-of-neutral engagement
+        //   passes the pedal uncut throughout: the driver works the clutch pedal there).
+        let mut shift_factor = 1.0f32;
+        let mut throttle_in = pedal_throttle;
+        let mut shift_cut_in = false;
+        if let Some(mut sh) = self.shift.take() {
+            // The blip a downshift asks for now: proportional to the error to the target gear's speed.
+            let blip =
+                ((driven_mean * d.ratio(sh.target) - self.engine_speed) * defaults::SHIFT_BLIP_GAIN).clamp(0.0, 1.0);
+            if sh.out_left > 0.0 {
+                sh.out_left -= dt;
+                shift_factor = 0.0;
+                match sh.kind {
+                    ShiftKind::Down => throttle_in = pedal_throttle.max(blip),
+                    _ => {
+                        throttle_in = 0.0;
+                        shift_cut_in = true;
+                    }
+                }
+                if sh.out_left <= 0.0 {
+                    self.gear = sh.target;
+                }
+                self.shift = Some(sh);
+            } else {
+                // The gear is in from the engage phase's first step (for an out-of-neutral shift it
+                // was set as the gear-out phase ended; a neutral engagement sets it here).
+                self.gear = sh.target;
+                sh.engage_left -= dt;
+                let ramp =
+                    if sh.engage_total > 0.0 { 1.0 - (sh.engage_left / sh.engage_total).clamp(0.0, 1.0) } else { 1.0 };
+                shift_factor = ramp;
+                throttle_in = match sh.kind {
+                    ShiftKind::Down => pedal_throttle.max(blip) * ramp,
+                    ShiftKind::NeutralIn => pedal_throttle,
+                    ShiftKind::Up => pedal_throttle * ramp,
+                };
+                if sh.engage_left > 0.0 {
+                    self.shift = Some(sh);
+                }
+            }
+        }
 
-        // Engine: the chosen model's net crank torque, less the clutch's reaction. The model's inputs are
-        // this step's plain facts: the pedal, the shift state, a standard atmosphere, no damage or extra
-        // friction, and stalled only at a standstill (the plain flag).
+        let limited = self.engine_speed > d.rev_limit_rad_s;
+        // The read's effective throttle: what the control unit passed the model this step, nothing over
+        // the limit.
+        self.throttle = if limited { 0.0 } else { throttle_in };
+        // Capacity from the pedal through the bite-point curve, and the shift's engagement ramp over it.
+        self.clutch_engagement = (bite_fraction(control.clutch) * shift_factor).clamp(0.0, 1.0);
+        let capacity = d.clutch_capacity * self.clutch_engagement;
+        let total_ratio = d.ratio(self.gear);
+
+        // Each driven wheel's share of the shaft torque (open diffs split an axle's evenly), as the
+        // distribution below applies it; the clutch's equalisation coefficient derives from them.
+        let mut shares = [0.0f32; 4];
+        match d.layout {
+            Layout::Fwd => {
+                shares[0] = 0.5;
+                shares[1] = 0.5;
+            }
+            Layout::Rwd => {
+                shares[2] = 0.5;
+                shares[3] = 0.5;
+            }
+            Layout::Awd => {
+                let rear = d.rear_split * 0.5;
+                let front = (1.0 - d.rear_split) * 0.5;
+                shares = [front, front, rear, rear];
+            }
+        }
+
+        // Engine: the chosen model's net crank torque, without the clutch's reaction yet (the clutch
+        // impulse below takes it). The model's inputs are this step's plain facts: the throttle and
+        // shift state the phases above decided, a standard atmosphere, no damage or extra friction,
+        // and stalled only at a standstill (the plain flag).
         let engine_torque = self.engine.torque(&rbr_engine::Inputs {
             dt,
             speed: self.engine_speed,
             wheels: std::array::from_fn(|i| (spins[i] * radii[i]).abs()),
             body_speed,
-            throttle: pedal_throttle,
-            shift_cut: shifting,
+            throttle: throttle_in,
+            shift_cut: shift_cut_in,
             damage: 1.0,
             pressure: defaults::AIR_PRESSURE,
             temperature: defaults::AIR_TEMPERATURE,
@@ -477,37 +584,16 @@ impl DriveState {
             stalled: self.engine_speed <= 0.0,
             engine_temperature: rbr_engine::friction::T_OIL_REF as f32,
         });
-        let crank = engine_torque - clutch_torque;
-        self.engine_speed = (self.engine_speed + crank / d.engine_inertia * dt).max(0.0);
+        let engine_pred = (self.engine_speed + engine_torque / d.engine_inertia * dt).max(0.0);
 
-        // The transmitted torque at the wheels, split by layout (open diffs split an axle's evenly).
-        let shaft = clutch_torque * total_ratio * d.efficiency;
-        let mut drive = [0.0f32; 4];
-        match d.layout {
-            Layout::Fwd => {
-                drive[0] = shaft * 0.5;
-                drive[1] = shaft * 0.5;
-            }
-            Layout::Rwd => {
-                drive[2] = shaft * 0.5;
-                drive[3] = shaft * 0.5;
-            }
-            Layout::Awd => {
-                let rear = shaft * d.rear_split;
-                let front = shaft - rear;
-                drive = [front * 0.5, front * 0.5, rear * 0.5, rear * 0.5];
-            }
-        }
-
-        // Wheels: drive, the tyres' reaction, service and hand brakes. A brake that alone would reverse a
-        // wheel holds it at rest instead (static friction at the disc).
+        // The wheels' predicted spins without drive: the tyres' reaction, rolling moments and brakes.
+        // A brake that alone would reverse a wheel holds it at rest instead (static friction at the disc).
         let pedal_brake = control.brake.clamp(0.0, 1.0);
         let pedal_hand = control.handbrake.clamp(0.0, 1.0);
-        let mut spins_out = drive;
+        let mut spins_out = [0.0f32; 4];
         for i in 0..4 {
             let brake = pedal_brake * brake_max[i] + if i >= 2 { pedal_hand * handbrake_rear * 0.5 } else { 0.0 };
-            let tyre = -radii[i] * forward_forces[i];
-            let other = drive[i] + tyre + rolling_moments[i];
+            let other = -radii[i] * forward_forces[i] + rolling_moments[i];
             let spin = spins[i];
             let brake_torque = if spin > 0.0 {
                 -brake
@@ -521,6 +607,38 @@ impl DriveState {
                 next = 0.0;
             }
             spins_out[i] = next;
+        }
+
+        // The clutch impulse against the predicted slip (engine predicted less the gearbox input the
+        // predicted driven spins imply). Its coefficient: the slip's change per unit impulse is
+        // 1/I_engine plus the driven mean's reflected change, ratio^2 x efficiency x the mean of
+        // share/inertia over the driven wheels (each wheel takes its share of the shaft).
+        let impulse = if self.gear == 0 || total_ratio == 0.0 || capacity <= 0.0 {
+            0.0
+        } else {
+            let driven_indices: &[usize] = match d.layout {
+                Layout::Fwd => &[0, 1],
+                Layout::Rwd => &[2, 3],
+                Layout::Awd => &[0, 1, 2, 3],
+            };
+            let mean_pred = driven_indices.iter().map(|&i| spins_out[i]).sum::<f32>() / driven_indices.len() as f32;
+            let slip = engine_pred - mean_pred * total_ratio;
+            let share_mean = driven_indices.iter().map(|&i| shares[i] / wheel_inertias[i]).sum::<f32>()
+                / driven_indices.len() as f32;
+            let coeff = 1.0 / d.engine_inertia + total_ratio * total_ratio * d.efficiency * share_mean;
+            clutch_impulse(slip, coeff, capacity, dt)
+        };
+        self.engine_speed = (engine_pred - impulse / d.engine_inertia).max(0.0);
+        // The impulse as the equivalent constant torque over the step, for the shaft distribution.
+        let clutch_torque = impulse / dt;
+
+        // The transmitted torque at the wheels, split by layout through the shares above (open diffs
+        // split an axle's evenly), added to the predicted spins.
+        let shaft = clutch_torque * total_ratio * d.efficiency;
+        let mut drive = [0.0f32; 4];
+        for i in 0..4 {
+            drive[i] = shaft * shares[i];
+            spins_out[i] += drive[i] / wheel_inertias[i] * dt;
         }
 
         // The diffs' couplings, on the predicted spins: each passes torque from its faster output to its
@@ -685,5 +803,191 @@ mod tests {
         // Mapped: scale torque 500 x the throttle map's lock (1 at full, 0 lifted).
         assert!(near(coupled(&diff(DiffKind::Mapped, 500.0, 0.5), 1.0), [6.5, 3.5]));
         assert_eq!(coupled(&diff(DiffKind::Mapped, 500.0, 0.5), 0.0), [10.0, 0.0]);
+    }
+
+    // The clutch and shift round's tests. The driveline under test is a synthetic AWD car: engine
+    // inertia 0.16 kg m2, peak torque 400 N m (capacity 640), ratios 3.2/2.1/... by a 4.0 final drive.
+    fn test_driveline() -> Driveline {
+        let rad = |rpm: f32| rpm * std::f32::consts::TAU / 60.0;
+        let params = rbr_engine::Params {
+            torque_knots: vec![
+                (rad(0.0), 0.5),
+                (rad(1000.0), 0.75),
+                (rad(4000.0), 1.0),
+                (rad(5500.0), 1.0),
+                (rad(7000.0), 0.85),
+            ],
+            max_torque: 400.0,
+            rev_limit: rad(7200.0),
+            idle_speed: rad(1000.0),
+            brake_coefficient: 0.25,
+            turbo: false,
+            cylinder_volume: 0.0,
+            inlet_area: 0.0018,
+            torque_cut: 0.4,
+            inertia: 0.16,
+            car: rbr_engine::Car::default(),
+        };
+        Driveline {
+            torque_curve: vec![[0.0, 200.0], [7000.0, 340.0]],
+            peak_torque: 400.0,
+            idle_rad_s: rad(1000.0),
+            rev_limit_rad_s: rad(7200.0),
+            engine_inertia: 0.16,
+            gearbox_out_inertia: 0.0,
+            gear_ratios: vec![3.2, 2.1, 1.6, 1.3, 1.05, 0.85],
+            reverse_ratio: 3.4,
+            final_drive: 4.0,
+            layout: Layout::Awd,
+            rear_split: 0.5,
+            diffs: [diff(DiffKind::Open, 0.0, 0.0), diff(DiffKind::Open, 0.0, 0.0), diff(DiffKind::Open, 0.0, 0.0)],
+            efficiency: 0.9,
+            clutch_capacity: 640.0,
+            shift_latency: 0.05,
+            gear_disengage: 0.08,
+            gear_engage: 0.12,
+            shift_rpms: Vec::new(),
+            engine_params: params,
+        }
+    }
+
+    fn test_state(d: &Driveline, gear: i32, engine_speed: f32) -> DriveState {
+        let mut s = DriveState::new(rbr_engine::model("curve", &d.engine_params).unwrap().unwrap());
+        s.gear = gear;
+        s.engine_speed = engine_speed;
+        s
+    }
+
+    fn step_drive(s: &mut DriveState, d: &Driveline, dt: f32, c: &CarControl, spins: &mut [f32; 4]) -> f32 {
+        let body = spins.iter().map(|w| w * 0.31).sum::<f32>() / 4.0;
+        *spins = s.step(d, dt, c, spins, &[1.0; 4], &[0.0; 4], &[0.0; 4], &[0.31; 4], &[0.0; 4], 0.0, body);
+        s.engine_speed
+    }
+
+    #[test]
+    fn the_bite_curve_is_dead_then_smooth_then_full() {
+        assert_eq!(bite_fraction(1.0), 0.0, "fully pressed: no capacity");
+        assert_eq!(bite_fraction(1.0 - defaults::CLUTCH_BITE_START), 0.0, "contact at the bite start");
+        assert_eq!(bite_fraction(0.0), 1.0, "fully released: full capacity");
+        let mid = 1.0 - 0.5 * (defaults::CLUTCH_BITE_START + defaults::CLUTCH_BITE_END);
+        assert!((bite_fraction(mid) - 0.5).abs() < 1e-6, "smoothstep mid {}", bite_fraction(mid));
+        assert!(bite_fraction(0.3) > bite_fraction(0.4) && bite_fraction(0.4) > 0.0);
+        assert_eq!(bite_fraction(0.5), 0.0, "still in the dead travel just before the bite");
+    }
+
+    #[test]
+    fn the_clutch_impulse_sticks_under_capacity_and_slides_at_it() {
+        // Coefficient 5 (reduced inertia 0.2), capacity 100 N m for 10 ms: the cap is 1.0 N m s.
+        // Inside the band, a needed impulse under the cap sticks (transmits exactly the demand).
+        assert!((clutch_impulse(2.0, 5.0, 100.0, 0.01) - 0.4).abs() < 1e-6);
+        // Inside the band but over capacity: breaks away at the cap.
+        assert!((clutch_impulse(3.0, 0.5, 100.0, 0.01) - 1.0).abs() < 1e-6);
+        // Outside the band, sliding at capacity with the slip's sign, either way.
+        assert!((clutch_impulse(100.0, 5.0, 100.0, 0.01) - 1.0).abs() < 1e-6);
+        assert!((clutch_impulse(-100.0, 5.0, 100.0, 0.01) + 1.0).abs() < 1e-6);
+        // No capacity, no impulse; and the impulse never reverses the slip in one step: the speed
+        // change it implies (needed) is exactly the slip brought to zero at most.
+        assert_eq!(clutch_impulse(100.0, 5.0, 0.0, 0.01), 0.0);
+        for slip in [-50.0f32, -2.0, 0.0, 2.0, 50.0] {
+            let j = clutch_impulse(slip, 5.0, 100.0, 0.01);
+            assert!(j.abs() <= (slip / 5.0).abs() + 1e-6, "{slip}: {j} overshoots equalising");
+        }
+    }
+
+    #[test]
+    fn the_clutch_locks_under_load_and_holds_at_both_steps() {
+        // Stability check: the lock must arrive and hold (slip inside the band, no chatter) at the
+        // 1/720 s game step and at the 7 ms test step, engine driving free wheels from a slip.
+        for dt in [1.0 / 720.0, 0.007] {
+            let d = test_driveline();
+            let mut s = test_state(&d, 1, 350.0);
+            let mut spins = [0.0f32; 4];
+            let c = CarControl { throttle: 0.5, ..Default::default() };
+            let mut locked_at = None;
+            for step in 0..(3.0 / dt) as usize {
+                step_drive(&mut s, &d, dt, &c, &mut spins);
+                let input = spins.iter().sum::<f32>() / 4.0 * d.ratio(1);
+                if (s.engine_speed - input).abs() <= defaults::CLUTCH_STICK_BAND_RAD_S {
+                    locked_at.get_or_insert(step);
+                } else if locked_at.is_some() {
+                    panic!("dt {dt}: lock lost at step {step}, slip {}", s.engine_speed - input);
+                }
+            }
+            assert!(locked_at.is_some(), "dt {dt}: never locked");
+            assert!(s.engine_speed.is_finite() && spins.iter().all(|w| w.is_finite()), "dt {dt}: finite");
+        }
+    }
+
+    #[test]
+    fn the_clutch_slips_at_a_partial_pedal_instead_of_locking() {
+        // Pedal just into the bite window: capacity about 1% of full, so the wheels creep and the
+        // slip stays wide open where the full pedal (above) locks.
+        let d = test_driveline();
+        let mut s = test_state(&d, 1, 400.0);
+        let mut spins = [0.0f32; 4];
+        let c = CarControl { throttle: 1.0, clutch: 0.43, ..Default::default() };
+        assert!(bite_fraction(c.clutch) > 0.0 && bite_fraction(c.clutch) < 0.05);
+        for _ in 0..200 {
+            step_drive(&mut s, &d, 0.007, &c, &mut spins);
+        }
+        let input = spins.iter().sum::<f32>() / 4.0 * d.ratio(1);
+        assert!(spins.iter().all(|w| *w > 0.0), "creeping: {spins:?}");
+        assert!(s.engine_speed - input > 50.0, "still slipping: engine {} input {}", s.engine_speed, input);
+    }
+
+    #[test]
+    fn an_upshift_at_full_throttle_neither_flares_nor_bogs() {
+        // Margins, stated: during the shift the engine may not flare past its pre-shift speed by
+        // more than 20 rad/s (about 190 rpm), nor dip under the road speed's speed in the new gear
+        // by more than 30 rad/s (about 290 rpm) - a real engagement reconciles the remainder.
+        let d = test_driveline();
+        let pre = 650.0;
+        let mut s = test_state(&d, 1, pre);
+        let mut spins = [pre / d.ratio(1); 4];
+        let sync_next = spins[0] * d.ratio(2);
+        let dt = 1.0 / 720.0;
+        let (mut lo, mut hi) = (pre, pre);
+        for step in 0..(2.0 / dt) as usize {
+            let c = CarControl { throttle: 1.0, flags: if step == 0 { 0x01 } else { 0 }, ..Default::default() };
+            step_drive(&mut s, &d, dt, &c, &mut spins);
+            if s.shift.is_some() {
+                lo = lo.min(s.engine_speed);
+                hi = hi.max(s.engine_speed);
+            }
+        }
+        eprintln!(
+            "upshift: pre {pre:.0}, sync next {sync_next:.0}, engine during shift {lo:.0}..{hi:.0}, gear {}",
+            s.gear
+        );
+        assert_eq!(s.gear, 2);
+        assert!(hi <= pre + 20.0, "flare: {hi:.0} over pre {pre:.0}");
+        assert!(lo >= sync_next - 30.0, "bog: {lo:.0} under sync {sync_next:.0}");
+    }
+
+    #[test]
+    fn a_downshift_blips_the_engine_up_to_sync() {
+        // Margins, stated: by the shift's end the engine is within 80 rad/s (about 760 rpm) of the
+        // target gear's speed at the road speed, and never more than 80 past it during the shift.
+        let d = test_driveline();
+        let mut s = test_state(&d, 2, 380.0);
+        let mut spins = [380.0 / d.ratio(2); 4];
+        let sync_next = spins[0] * d.ratio(1);
+        let dt = 1.0 / 720.0;
+        let mut hi = 380.0f32;
+        for step in 0..(2.0 / dt) as usize {
+            let c = CarControl { flags: if step == 0 { 0x02 } else { 0 }, ..Default::default() };
+            step_drive(&mut s, &d, dt, &c, &mut spins);
+            if s.shift.is_some() {
+                hi = hi.max(s.engine_speed);
+            }
+        }
+        eprintln!(
+            "downshift: sync next {sync_next:.0}, engine peak during shift {hi:.0}, end {:.0}, gear {}",
+            s.engine_speed, s.gear
+        );
+        assert_eq!(s.gear, 1);
+        assert!(hi <= sync_next + 80.0, "blip overshoot: {hi:.0} over sync {sync_next:.0}");
+        let input = spins.iter().sum::<f32>() / 4.0 * d.ratio(1);
+        assert!((s.engine_speed - input).abs() <= 80.0, "end {} vs input {}", s.engine_speed, input);
     }
 }

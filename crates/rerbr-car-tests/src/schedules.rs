@@ -126,6 +126,10 @@ pub struct Straight {
     /// Flat-out: the best speed seen and when it last improved by over 0.05 m/s.
     top_seen: f64,
     top_at: f64,
+    /// The launch driver's clutch pedal integral, whether it is done, and its elapsed time.
+    launch_pedal: f32,
+    launch_done: bool,
+    launch_elapsed: f64,
     /// Braking/coast: latched once the target speed is reached; rest time under 0.05 m/s.
     latched: bool,
     rest_for: f64,
@@ -154,11 +158,55 @@ const SLIP_I: f32 = 60.0;
 const SLIP_P: f32 = 1.0;
 /// The settle before the launch, s.
 const SETTLE: f64 = 1.0;
+/// The launch revs as a share of the rev limit (the test driver's knowledge of where the torque peak
+/// sits, roughly 0.7-0.8 of the limit on the packs; the same figure the physical car's support driver
+/// uses, duplicated here because this crate may not depend on the car).
+const LAUNCH_REV_FRACTION: f32 = 0.72;
+
+/// The launch driver's pedal law (the physical car's `support::Launch`, restated over the contract):
+/// throttle full to the launch revs and a part throttle holding them, the clutch pedal releasing at a
+/// base rate growing with the rev error over the target (pressing back in when the engine is dragged
+/// under), so the clutch slips at the bite point holding the engine by its peak instead of bogging it.
+/// Returns `(throttle, clutch)` and whether the launch is done (pedal fully out, or 4 s elapsed).
+fn launch_pedals(
+    pedal: &mut f32,
+    done: &mut bool,
+    elapsed: &mut f64,
+    engine_speed: f32,
+    rev_limit: f32,
+    slip: f32,
+    dt: f32,
+) -> (f32, f32) {
+    if *done {
+        return (1.0, 0.0);
+    }
+    *elapsed += f64::from(dt);
+    let target = LAUNCH_REV_FRACTION * rev_limit.max(1.0);
+    let throttle = if engine_speed < target { 1.0 } else { (1.0 - (engine_speed - target) / 30.0).clamp(0.0, 1.0) };
+    let mut rate = (0.8 + 0.02 * (engine_speed - target)).clamp(-2.0, 2.5);
+    // The wheel-slip guard (the support driver's law, restated): over 20% drive slip the pedal
+    // presses back in in proportion, settling the slip near the guard.
+    rate -= 6.0 * (slip - 0.2).max(0.0);
+    *pedal = (*pedal - rate * dt).clamp(0.0, 1.0);
+    if *pedal <= 0.0 || *elapsed > 4.0 {
+        *done = true;
+        (1.0, 0.0)
+    } else {
+        (throttle, *pedal)
+    }
+}
 /// Flat-out stops when the speed has not improved for this long (s past 15 s of motion).
 const TOP_PLATEAU: f64 = 5.0;
 /// Straight runs stop this far from their start (m): the pad is 2 km square about its start, its
 /// far edge 1500 m ahead.
 const EDGE: f32 = 1400.0;
+
+/// The driven wheels' worst drive slip for the launch guard, over the contract: the most-slipping
+/// wheel's `(rim - v) / max(rim, 2 m/s)`. (All wheels: an un-driven wheel free-turns near v.)
+fn drive_slip(car: &dyn CarPhysics) -> f32 {
+    let v = car.pose().speed();
+    car.wheels().iter().map(|w| (w.rim_speed.abs() - v).max(0.0) / w.rim_speed.abs().max(2.0)).fold(0.0f32, f32::max)
+}
 
 impl Straight {
     pub fn new(mode: StraightMode, perturb: f32) -> Self {
@@ -173,6 +221,9 @@ impl Straight {
             held: 0.0,
             top_seen: 0.0,
             top_at: 0.0,
+            launch_pedal: 1.0,
+            launch_done: false,
+            launch_elapsed: 0.0,
             latched: false,
             rest_for: 0.0,
         }
@@ -264,22 +315,52 @@ impl Straight {
         let mut flags = 0u32;
         let mut throttle = 0.0f32;
         let mut brake = 0.0f32;
-        let mut clutch = 0.0f32;
+        let clutch: f32;
         if t < SETTLE {
             return CarControl { steering, ..Default::default() };
         }
         match self.mode {
             StraightMode::FlatOut => {
-                throttle = 1.0;
-                flags = self.shift_pulse(&drive, step, can_shift, true);
+                let (t, c) = launch_pedals(
+                    &mut self.launch_pedal,
+                    &mut self.launch_done,
+                    &mut self.launch_elapsed,
+                    drive.engine_speed,
+                    drive.rev_limit,
+                    drive_slip(car),
+                    dt,
+                );
+                throttle = t;
+                clutch = c;
+                // No upshift until the launch is done: the revved engine over the shift point at a
+                // standstill would otherwise climb gears before the car moves.
+                flags = if self.launch_done || !self.first_selected {
+                    self.shift_pulse(&drive, step, can_shift, true)
+                } else {
+                    0
+                };
             }
             StraightMode::Brake { kmh, threshold } => {
                 if !self.latched && f64::from(speed) * 3.6 >= kmh {
                     self.latched = true;
                 }
                 if !self.latched {
-                    throttle = 1.0;
-                    flags = self.shift_pulse(&drive, step, can_shift, false);
+                    let (t, c) = launch_pedals(
+                        &mut self.launch_pedal,
+                        &mut self.launch_done,
+                        &mut self.launch_elapsed,
+                        drive.engine_speed,
+                        drive.rev_limit,
+                        drive_slip(car),
+                        dt,
+                    );
+                    throttle = t;
+                    clutch = c;
+                    flags = if self.launch_done || !self.first_selected {
+                        self.shift_pulse(&drive, step, can_shift, false)
+                    } else {
+                        0
+                    };
                 } else {
                     clutch = 1.0;
                     brake = match threshold {
@@ -303,8 +384,22 @@ impl Straight {
                     self.latched = true;
                 }
                 if !self.latched {
-                    throttle = 1.0;
-                    flags = self.shift_pulse(&drive, step, can_shift, false);
+                    let (t, c) = launch_pedals(
+                        &mut self.launch_pedal,
+                        &mut self.launch_done,
+                        &mut self.launch_elapsed,
+                        drive.engine_speed,
+                        drive.rev_limit,
+                        drive_slip(car),
+                        dt,
+                    );
+                    throttle = t;
+                    clutch = c;
+                    flags = if self.launch_done || !self.first_selected {
+                        self.shift_pulse(&drive, step, can_shift, false)
+                    } else {
+                        0
+                    };
                 } else {
                     clutch = 1.0;
                 }

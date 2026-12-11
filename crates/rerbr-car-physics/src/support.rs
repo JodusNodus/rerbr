@@ -73,6 +73,66 @@ pub fn autoshift_control(
     CarControl { throttle, flags, ..Default::default() }
 }
 
+/// The launch revs as a share of the rev limit: where a driver holds the engine on the line (near the
+/// torque peak on the packs, whose peaks sit roughly 0.7-0.8 of the limit). The test driver reads no
+/// curve, so this fraction is its whole knowledge, kept in the driver, not the car.
+const LAUNCH_REV_FRACTION: f32 = 0.72;
+
+/// The test driver's standing-start launch (ours): full throttle up to [`LAUNCH_REV_FRACTION`] of the
+/// limit and a part throttle holding it there (the band a `start::Launch` driver uses), while the clutch
+/// pedal is worked to hold the engine there under load: the pedal releases at a base rate that grows
+/// with the rev error over the target (and presses back toward fully in when the engine is dragged
+/// under it), so the clutch slips at the bite point instead of dumping the engine to a bog, and settles
+/// where the transmitted torque matches what the tyres take. Done when the pedal is fully out (or after
+/// 4 s, so a car that cannot settle still launches): throttle full, clutch out. The same law drives the
+/// closeness tests' launch in `rerbr-car-tests` (which cannot depend on this crate): there it is the
+/// driver's pedal work against either car, never a car aid.
+#[derive(Clone, Copy, Debug)]
+pub struct Launch {
+    pedal: f32,
+    done: bool,
+    elapsed: f32,
+}
+
+impl Launch {
+    pub fn new() -> Launch {
+        Launch { pedal: 1.0, done: false, elapsed: 0.0 }
+    }
+
+    /// This step's `(throttle, clutch pedal)` for the launch, from the engine speed, the limit and the
+    /// driven wheels' slip ratio (0..1, the most-slipping driven wheel's
+    /// `(rim - v) / max(rim, 2 m/s)` as `start::Launch` measures a start's).
+    pub fn control(&mut self, engine_speed: f32, rev_limit: f32, slip: f32, dt: f32) -> (f32, f32) {
+        if self.done {
+            return (1.0, 0.0);
+        }
+        self.elapsed += dt;
+        let target = LAUNCH_REV_FRACTION * rev_limit.max(1.0);
+        let throttle = if engine_speed < target { 1.0 } else { (1.0 - (engine_speed - target) / 30.0).clamp(0.0, 1.0) };
+        // Pedal release rate (pedal/s, positive releasing): a base rate at the target revs, growing
+        // 0.02 per rad/s over it so a revving engine loads the clutch fast, reversing when the engine
+        // is dragged under (equilibrium about 40 rad/s under the target, still beside the peak).
+        let mut rate = (0.8 + 0.02 * (engine_speed - target)).clamp(-2.0, 2.5);
+        // The wheel-slip guard: a launch that spins the wheels grossly buys nothing (the revs are
+        // spent spinning, and the shift out of it bogs), so over 20% slip the pedal presses back in
+        // in proportion, settling the slip near the guard - a driver feeling the tyres.
+        rate -= 6.0 * (slip - 0.2).max(0.0);
+        self.pedal = (self.pedal - rate * dt).clamp(0.0, 1.0);
+        if self.pedal <= 0.0 || self.elapsed > 4.0 {
+            self.done = true;
+            return (1.0, 0.0);
+        }
+        (throttle, self.pedal)
+    }
+}
+
+/// The driven wheels' worst drive slip for the launch guard, from the car's reads: the most-slipping
+/// driven wheel's `(rim - v) / max(rim, 2 m/s)`, 0 at rest.
+fn launch_slip(car: &Car) -> f32 {
+    let v = car.pose().speed();
+    car.wheels().iter().map(|w| (w.rim_speed.abs() - v).max(0.0) / w.rim_speed.abs().max(2.0)).fold(0.0f32, f32::max)
+}
+
 /// The straight-line runs' steering: the test driver holds the start heading (-Y) as a driver would,
 /// against the nose's drift (`forward().x`, positive turned left) and the yaw rate (positive left), so a
 /// powerful car with a locking diff that starts to rotate in wheelspin is caught, not left to spin. A car
@@ -139,24 +199,27 @@ pub fn accelerate(car: &mut Car, world: &mut FlatPlane, max_seconds: f32) -> Acc
     let top_gear = car.top_gear();
     let mut speeds = Vec::new();
     let mut first = false;
+    let mut launch = Launch::new();
     let steps = (max_seconds / STEP) as usize;
     for _ in 0..steps {
         let drive = car.drive();
         if drive.gear >= 1 {
             first = true;
         }
-        let control = CarControl {
-            steering: hold_straight(car),
-            ..autoshift_control(
-                1.0,
-                drive.gear,
-                drive.engine_speed,
-                drive.rev_limit,
-                car.shift_rpm(drive.gear),
-                top_gear,
-                first,
-            )
-        };
+        let (throttle, clutch) = launch.control(drive.engine_speed, drive.rev_limit, launch_slip(car), STEP);
+        let mut flags = 0u32;
+        if !first {
+            flags |= 0x01;
+        } else if launch.done
+            && drive.gear >= 1
+            && drive.gear < top_gear
+            && drive.engine_speed > car.shift_rpm(drive.gear)
+        {
+            flags |= 0x01;
+        } else if drive.gear > 1 && drive.engine_speed < 0.45 * drive.rev_limit {
+            flags |= 0x02;
+        }
+        let control = CarControl { steering: hold_straight(car), throttle, clutch, flags, ..Default::default() };
         car.step(STEP, &control, world);
         speeds.push(car.pose().speed());
         if speeds.last().copied().unwrap_or(0.0) * 3.6 >= 105.0 {
@@ -192,23 +255,26 @@ pub fn brake_from_100(car: &mut Car, world: &mut FlatPlane) -> BrakeReport {
     settle(car, world, 1.0);
     let top_gear = car.top_gear();
     let mut first = false;
+    let mut launch = Launch::new();
     for _ in 0..(30.0 / STEP) as usize {
         let drive = car.drive();
         if drive.gear >= 1 {
             first = true;
         }
-        let control = CarControl {
-            steering: hold_straight(car),
-            ..autoshift_control(
-                1.0,
-                drive.gear,
-                drive.engine_speed,
-                drive.rev_limit,
-                car.shift_rpm(drive.gear),
-                top_gear,
-                first,
-            )
-        };
+        let (throttle, clutch) = launch.control(drive.engine_speed, drive.rev_limit, launch_slip(car), STEP);
+        let mut flags = 0u32;
+        if !first {
+            flags |= 0x01;
+        } else if launch.done
+            && drive.gear >= 1
+            && drive.gear < top_gear
+            && drive.engine_speed > car.shift_rpm(drive.gear)
+        {
+            flags |= 0x01;
+        } else if drive.gear > 1 && drive.engine_speed < 0.45 * drive.rev_limit {
+            flags |= 0x02;
+        }
+        let control = CarControl { steering: hold_straight(car), throttle, clutch, flags, ..Default::default() };
         car.step(STEP, &control, world);
         if car.pose().speed() * 3.6 >= 100.0 {
             break;
