@@ -3,7 +3,7 @@
 //! Positions and directions are in the frame of [`crate::car::Car::cg`] (ISO 8855 axes, the source's origin: see [`Reference`]), metres and
 //! radians. What a source holds as a plain number is a field here; what it holds as a fit or an encoding is a derived
 //! view (`Source::Derived` in the car's provenance) that models can read: [`InitPose`], [`Diff::kind`].
-use crate::car::{Curve, Layered};
+use crate::car::{Layered, LayeredCurve};
 use crate::{Hardpoints, Point};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -112,22 +112,27 @@ pub enum DiffKind {
 pub struct Diff {
     /// Derived view.
     pub kind: Option<DiffKind>,
-    /// The torque below which it stays locked (its preload), N·m, as the setup has it.
+    /// The torque below which it stays locked (its preload), N·m, as the setup has it. A preload for every
+    /// kind: the torque a torque-biasing diff floors its transfer at, a viscous diff's static term.
     pub preload_torque: Layered,
+    /// A mapped diff's scale torque, N·m: its lock fraction (from the maps below) times this torque is the
+    /// locking torque it can pass. Its own field, not the preload read differently by kind.
+    #[serde(default)]
+    pub scale_torque: Layered,
     /// Its lock under power, 0 to 1, as the setup has it.
     pub lock_power: Layered,
     /// Its lock under braking (coast), 0 to 1, as the setup has it.
     pub lock_coast: Layered,
-    /// For a mapped diff: its lock fraction (0 to 1) against the throttle pedal position (0 to 1), the setup's
-    /// map on the surface the source states it for (the tarmac setup, where a source layers it).
+    /// For a mapped diff: its lock fraction (0 to 1) against the throttle pedal position (0 to 1), layered
+    /// by surface like the other setup values (the base is the tarmac setup's map).
     #[serde(default)]
-    pub lock_throttle: Option<Curve>,
-    /// For a mapped diff: its lock fraction against the brake pedal position, as [`Diff::lock_throttle`].
+    pub lock_throttle: LayeredCurve,
+    /// For a mapped diff: its lock fraction against the brake pedal position, layered as [`Diff::lock_throttle`].
     #[serde(default)]
-    pub lock_brake: Option<Curve>,
-    /// For a mapped diff: its lock fraction against the car's forward speed, m/s, as [`Diff::lock_throttle`].
+    pub lock_brake: LayeredCurve,
+    /// For a mapped diff: its lock fraction against the car's forward speed, m/s, layered likewise.
     #[serde(default)]
-    pub lock_speed: Option<Curve>,
+    pub lock_speed: LayeredCurve,
 }
 
 /// The differentials: between the axles, and across each axle.
