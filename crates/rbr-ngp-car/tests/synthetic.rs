@@ -157,7 +157,10 @@ fn a_surface_body_value_is_the_variant_patch() {
     assert_eq!((tarmac.mass, tarmac.cg, tarmac.inertia), (c.mass, c.cg, c.inertia));
     let back = export(&done.car).unwrap();
     let gravel_text = String::from_utf8_lossy(&back[2].bytes);
-    assert!(gravel_text.contains("InverseMass 0.0008") && gravel_text.contains("vecCenterOfGravity 0 -1.3 0.35"), "{gravel_text}");
+    assert!(
+        gravel_text.contains("InverseMass 0.0008") && gravel_text.contains("vecCenterOfGravity 0 -1.3 0.35"),
+        "{gravel_text}"
+    );
 }
 
 #[test]

@@ -220,6 +220,22 @@ noise floors are mostly zero (straight-line tests) to small in both pairings (ci
 the one chaotic metric), so the bands, not the floor, set most tolerances. Recalibrate the bar after the
 fidelity rounds, as decision 1 says.
 
+## Fidelity round: per-surface body values, anti-roll bars (`physics/car-variant-body`)
+
+A surface file's restated mass, centre of gravity, inertia and per-corner unsprung mass are now its
+variant's patch (`notes/car-model.md`): the boot loads the surface file after `common.lsp`, so those
+are the values that run (the Audi quattro A2 runs 1200.48 kg on the tarmac pad, the common file's
+1300.39 kg on gravel). The anti-roll bars are modelled (`suspension::anti_roll_bar_forces`): per axle
+the core's rate times the difference of the corners' element travels (each wheel travel at its own
+motion ratio), along the strut like the other strut forces, both wheels on the ground only.
+
+Six cars (Audi quattro A2 AWD, Alpine A110 RGT RWD, Citroën C2 S1600 FWD, Fiesta Rally2 AWD, 911 SC
+RWD, 208 R2 FWD; plain pairing, `--ct-noise 0`, rest+accel+roll, 156 metrics): before 46/156 pass
+(rest 44/60, accel 0/24, roll 2/72; accel median +13.8 %, rest load_sum median 0.0 %, roll travels
+median |delta| 12.2 mm); after the body values 51/156 (rest 49/60, the Audi's load_sum +8.0 % ->
+-0.3 %, accel median +12.2 %); after the bars too 103/156 (roll 54/72, roll angles' median |delta|
+0.0102/0.0200 -> 0.0023/0.0050 rad at 0.4/0.8 g, travels 12.2 -> 0.7 mm; accel and rest unchanged).
+
 ## Spec fields per subsystem
 
 Core has (v3, `rbr_car_spec::car`, `parts`) / missing for the physical car. A "missing" field today sits in `ngp.*`
@@ -228,7 +244,7 @@ Core has (v3, `rbr_car_spec::car`, `parts`) / missing for the physical car. A "m
 | Subsystem | Core has | Missing |
 | --- | --- | --- |
 | Body | `mass`, `inertia` (roll, pitch, yaw), `cg`, `reference` (frame), `wheelbase` (derived) | collision shape (boxes, `ngp.*`); products of inertia (none in packs) |
-| Suspension | per corner `suspension[w]` strut geometry (`lower_arm_*`, `top_mounts`, `rack_end`, `tie_rod_length`, `platform_height`, `axle_inclination`, `at_init` pose, derived `motion_ratio_at_init`); `corners[w]` `unsprung_mass`, `spring_rate`, `spring_free_strut_length`, helper spring (span, rate), `bump_stop_length`, `droop_stop_length`, effective `bump_stop_rate`, `bump_stop_damping{,_rebound}`, bump/rebound/fast damping (strut lengths along the strut from its foot, the aligned core); `axles[a]` `anti_roll_bar`, fast rebound | the droop stop's rate and force (`DroopStiffness`, 600000 in every pack, still `ngp.*`), the bump rubber's progressive wrapper shaping, where each rate acts is settled for the strut terms (along the strut) but the anti-roll bar's motion ratio or unit is not, the strut fit's own frame (`StrutDim*`, `vecStrutHub*_SF`: the pose needs it today) |
+| Suspension | per corner `suspension[w]` strut geometry (`lower_arm_*`, `top_mounts`, `rack_end`, `tie_rod_length`, `platform_height`, `axle_inclination`, `at_init` pose, derived `motion_ratio_at_init`); `corners[w]` `unsprung_mass`, `spring_rate`, `spring_free_strut_length`, helper spring (span, rate), `bump_stop_length`, `droop_stop_length`, effective `bump_stop_rate`, `bump_stop_damping{,_rebound}`, bump/rebound/fast damping (strut lengths along the strut from its foot, the aligned core); `axles[a]` `anti_roll_bar`, fast rebound | the droop stop's rate and force (`DroopStiffness`, 600000 in every pack, still `ngp.*`), the bump rubber's progressive wrapper shaping, where each rate acts is settled for the strut terms and the anti-roll bar (along the strut, per metre of element-travel difference, modelled since the round above), the strut fit's own frame (`StrutDim*`, `vecStrutHub*_SF`: the pose needs it today) |
 | Steering | `steering_wheel_lock_rad`, `rack_travel_per_turn`, `rack_axis`, rack ends and tie rods | column inertia and friction (FFB), power assist |
 | Tyres | `tyre_radius` | the whole section: size (width, aspect, rim), pressure, mass and spin inertia, hub offset (`HubOffset_NGP`) (the wheel the car fits; the tyre's physics is the library's, decision 2); `rbr_tyre::Wheel` today is NGP's tables (`CrnMyFct_L`, ...) and its `ForceInput::grip` NGP's static friction |
 | Surfaces | (world, not car) | the tyre's friction per surface class: NGP's `SFric`/`WetSlope` per tyre type; a world-or-tyre decision (questions) |

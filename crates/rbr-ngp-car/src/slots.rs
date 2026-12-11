@@ -195,8 +195,7 @@ impl Bind {
         use Bind::*;
         matches!(
             self,
-            Mass
-                | Inertia
+            Mass | Inertia
                 | Cg
                 | CornerMass(_)
                 | BrakeRadius(_)

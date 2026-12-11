@@ -219,7 +219,7 @@ impl CarPhysics for Car {
         }; 4];
         let mut contacts = [TyreForce::default(); 4];
         let omega_world = r * self.ang_vel;
-        for i in 0..4 {
+        for (i, slot) in probes.iter_mut().enumerate() {
             // The hub stands at the tyre's loaded radius under the corner's spring load, and that load is the
             // spring force at the travel that radius gives: solve the two together by iteration within the
             // step (starting from last step's loaded radius), never by carrying the deflection across steps,
@@ -265,7 +265,7 @@ impl CarPhysics for Car {
                 }
             }
             self.wheels[i].loaded_radius = if probe.on_ground { loaded } else { outer };
-            probes[i] = probe;
+            *slot = probe;
             self.prev_travel[i] = probe.travel;
             self.wheels[i].travel = probe.travel;
             self.wheels[i].rate = probe.rate;
@@ -291,9 +291,8 @@ impl CarPhysics for Car {
                 probes[rgt].force = (probes[rgt].force + fr * self.corners[rgt].strut_axis_z).max(0.0);
             }
         }
-        for i in 0..4 {
-            self.wheels[i].load = probes[i].force;
-            let probe = probes[i];
+        for (i, &probe) in probes.iter().enumerate() {
+            self.wheels[i].load = probe.force;
             if !probe.on_ground {
                 self.tyres[i].reset();
                 self.wheels[i].loaded_radius = self.corners[i].radius;
