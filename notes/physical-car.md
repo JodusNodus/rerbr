@@ -18,6 +18,11 @@ Non-goals (first milestone): bit-exactness; damage, detachable parts, tyre wear 
 (they stay in `ngp.*`); a new world: stage, ground, objects and their step stay `rbr-physics`'s; changing NGP's port or
 the gate; championships and school (NGP only, `notes/status.md` 2026-12-09).
 
+Second reference: rustyAC (`~/Projects/rustyAC`, Assetto Corsa 1.16's physics in Rust: `crates/rustyac-physics`, its
+oracles `tools/car_oracle`, `chassis_compare`, `tyre_oracle`) shows how a complete physical car models each subsystem
+(linkage suspension, driveline, tyre, integration), already distilled in the `ac-physics-*` notes. Reference only:
+read it and run its tools beside ours, port no code (`notes/status.md` 2026-12-09).
+
 ## Crates and dependency rules
 
 ```
