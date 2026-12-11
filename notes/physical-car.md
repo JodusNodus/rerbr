@@ -107,7 +107,12 @@ Missing now (each a slice of its own, bit-exact for NGP, `scripts/same-build.sh`
    stay for the recording-format picture the viewer process parses, and for recordings.
 2. A ground query entry on the typed collision state (`CollisionView`): done — `CollisionView::ground_hit`
    (`crates/rbr-physics/src/collision/layout/typed.rs`) runs `mesh_ray_query` plus the probe's material blend;
-   `StageWorld` (`step::read::world`) is the `WorldQuery`. NGP's probe keeps its own path.
+   `StageWorld` (`step::read::world`) is the `WorldQuery`. NGP's probe keeps its own path. `StageWorld::new(runner)`
+   is a reusable context: one image clone held across calls (re-taken only when it stops sharing bytes) and the
+   ground scratch mapped zeroed once, not per call (every scratch byte a call reads it wrote earlier in the call).
+   Measured on booted track-11/track-54 (`ground_query_cost` in `rbr-standalone`'s live tests): ground 10.4 us/call
+   -> ~0.9 us (the 64 KiB scratch zeroing was ~8.7 us), surface 0.05 -> 0.02 us; at 4 wheels x 720 Hz about
+   30 -> ~2.4-3.0 ms per simulated second. Results bit-identical (`ground_and_surface_queries_are_bit_identical`).
 3. The world's progress beside NGP's +0x17c: done — `stage::typed::DriveLine::progress` (above).
 4. NGP's car behind `CarPhysics` (`rbr-standalone`): done — `NgpCar` (`crates/rbr-standalone/src/physics/ngp_car.rs`),
    a `Playback` wrapper; `place` unimplemented (no placement path from `Playback`). This is what
