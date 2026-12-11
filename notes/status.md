@@ -139,6 +139,10 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
   gate's role; NGP stays an importer (packs to specs) and its code a reference while it runs without effort. Not
   chosen: NGP bit-exact for good beside our car, which freezes the world's behaviour too.
 
+- 2026-12-11 (user): the tyre is not part of the car. It is a model of our physics library, and every car runs on our
+  brush or on NGP's tyre, interchangeably: the car spec states the wheel it fits (size), the run picks the tyre model
+  and compound. Replaces [physical-car.md](physical-car.md) decision 2's "derived at import, kept with the car".
+
 - 2026-12-10: a pack car's init files are built from its car spec in memory (`rbr_ngp_car::init_files`): `--car-spec`
   reads the spec directly (no temporary pack) and normal pack loading goes pack -> spec -> init files, proven
   bit-equal on all 42 RSF packs × 3 surfaces with the gate passing on the spec path ([car-model.md](car-model.md),

@@ -164,7 +164,7 @@ Core has (v2, `rbr_car_spec::car`, `parts`) / missing for the physical car. A "m
 | Body | `mass`, `inertia` (roll, pitch, yaw), `cg`, `reference` (frame), `wheelbase` (derived) | collision shape (boxes, `ngp.*`); products of inertia (none in packs) |
 | Suspension | per corner `suspension[w]` strut geometry (`lower_arm_*`, `top_mounts`, `rack_end`, `tie_rod_length`, `platform_height`, `axle_inclination`, `at_init` pose, derived `motion_ratio_at_init`); `corners[w]` `unsprung_mass`, `spring_rate`, `spring_free_length`, helper spring (min length, length, rate), `bump_stop_pos`, `droop_stop_pos`, `bump_stop_rate`, `bump_stop_damping`, bump/rebound/fast damping; `axles[a]` `anti_roll_bar`, `bump_stop_rate`, `bump_stop_damping{,_rebound}`, fast rebound | the droop stop's rate and force (`DroopStiffness`, 600000 in every pack, still `ngp.*`), the bump rubber's progressive wrapper shaping, where each rate acts is settled for the strut terms (along the strut) but the anti-roll bar's motion ratio or unit is not, the strut fit's own frame (`StrutDim*`, `vecStrutHub*_SF`: the pose needs it today) |
 | Steering | `steering_wheel_lock_rad`, `rack_travel_per_turn`, `rack_axis`, rack ends and tie rods | column inertia and friction (FFB), power assist |
-| Tyres | `tyre_radius` | the whole section: size (width, aspect, rim), pressure, mass and spin inertia, hub offset (`HubOffset_NGP`), the brush's parameters; `rbr_tyre::Wheel` today is NGP's tables (`CrnMyFct_L`, ...) and its `ForceInput::grip` NGP's static friction |
+| Tyres | `tyre_radius` | the whole section: size (width, aspect, rim), pressure, mass and spin inertia, hub offset (`HubOffset_NGP`) (the wheel the car fits; the tyre's physics is the library's, decision 2); `rbr_tyre::Wheel` today is NGP's tables (`CrnMyFct_L`, ...) and its `ForceInput::grip` NGP's static friction |
 | Surfaces | (world, not car) | the tyre's friction per surface class: NGP's `SFric`/`WetSlope` per tyre type; a world-or-tyre decision (questions) |
 | Engine | `torque` curve, `idle_rpm`, `rev_limit_rpm`, `inertia` | closed-throttle braking (`BrakeCoefficient_NGP`), turbo (`EngineType_NGP`), displacement (`CylinderVolume_NGP` x 4), inlet area, shift torque cut; `rbr_engine::Params` names NGP keys and is filled by `read::engine_params` from the runner |
 | Driveline | `layout`, `gear_ratios`, `reverse_ratio`, `final_drive`, `efficiency`, `gearbox_inertia`, `rear_torque_split`, diffs (`kind`, `preload_torque`, `lock_power`, `lock_coast`), shift times | clutch capacity and inertia (none in packs), wheel and shaft inertia, mapped diffs' maps (the other knots, speed maps), drop gear, shaft compliance |
@@ -276,8 +276,9 @@ ours without.
 
 1. The bar: the tolerances above with `max(band, 3 x floor)`; close enough = 90 % of car x metric pass and no car fails a
    whole test. Recalibrated after the first measurements.
-2. Tyre: the brush with parameters derived once from NGP's compound tables at import (`Source::Derived`), kept in the
-   shared compound library, not per car; published parameters later.
+2. Tyre: not part of the car (revised by the user 2026-12-11; was derived at import into the car's spec). The tyre
+   is a model of our physics library: every car runs on our brush or on NGP's tyre, interchangeably. The spec
+   states the wheel the car fits (size); the run picks the tyre model and compound. Published parameters later.
 3. Surface friction: split. The world gives the material (class, wetness, looseness); each tyre compound gives its
    friction per material class (a pair property, as NGP has it).
 4. The contract lives in its own crate, `rerbr-car-contract`, and the physical car does not depend on `rbr-physics`:
