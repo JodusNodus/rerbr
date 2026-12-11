@@ -1,7 +1,9 @@
-//! The closeness report (ours): per car × test × metric the physical car's value, NGP's, the delta,
-//! the noise floor, the tolerance `max(band, 3 × floor)` and pass/fail (decision 1's bar: 90 % of
-//! car × metric pairs pass and no car fails a whole test), with a per-subsystem summary ("furthest
-//! off" = the subsystem with the most failing metrics, weighted by delta over tolerance).
+//! The closeness report (ours): per pairing × car × test × metric the physical car's value, NGP's,
+//! the delta, the noise floor, the tolerance `max(band, 3 × floor)` and pass/fail (decision 1's bar:
+//! 90 % of car × metric pairs pass and no car fails a whole test), with a per-subsystem summary
+//! ("furthest off" = the subsystem with the most failing metrics, weighted by delta over tolerance).
+//! The pairings separate chassis from tyre: `a-ngp-tyre` both cars on NGP's tyre, `b-brush` both on
+//! our calibrated brush (NGP through the `ngp-brush` profile).
 
 /// The engineering band for one metric: a relative share of NGP's value and/or an absolute amount
 /// (0 for neither). The tolerance is `max(rel·|ngp|, abs, 3·floor)`.
@@ -23,6 +25,7 @@ impl Band {
 /// One car × test × metric row.
 #[derive(Clone, Debug)]
 pub struct Row {
+    pub pairing: String,
     pub car: String,
     pub test: String,
     pub metric: String,
@@ -83,6 +86,7 @@ impl Row {
 #[derive(Clone, Debug, Default)]
 pub struct Report {
     pub rows: Vec<Row>,
+    pub pairings_note: String,
     pub aids: String,
     pub world: String,
     pub noise: String,
@@ -98,18 +102,30 @@ impl Report {
         self.rows.iter().filter(|r| r.pass()).count() as f64 / self.rows.len() as f64
     }
 
-    /// Cars that fail a whole test: every metric of one (car, test) fails.
-    pub fn whole_test_failures(&self) -> Vec<(String, String)> {
-        let mut keys: Vec<(String, String)> = Vec::new();
+    /// The pairings present, in first-appearance order.
+    pub fn pairings(&self) -> Vec<&str> {
+        let mut out: Vec<&str> = Vec::new();
         for r in &self.rows {
-            let k = (r.car.clone(), r.test.clone());
+            if !out.contains(&r.pairing.as_str()) {
+                out.push(&r.pairing);
+            }
+        }
+        out
+    }
+
+    /// Cars that fail a whole test: every metric of one (pairing, car, test) fails.
+    pub fn whole_test_failures(&self) -> Vec<(String, String, String)> {
+        let mut keys: Vec<(String, String, String)> = Vec::new();
+        for r in &self.rows {
+            let k = (r.pairing.clone(), r.car.clone(), r.test.clone());
             if !keys.contains(&k) {
                 keys.push(k);
             }
         }
         keys.into_iter()
-            .filter(|(car, test)| {
-                let group: Vec<&Row> = self.rows.iter().filter(|r| &r.car == car && &r.test == test).collect();
+            .filter(|(pairing, car, test)| {
+                let group: Vec<&Row> =
+                    self.rows.iter().filter(|r| &r.pairing == pairing && &r.car == car && &r.test == test).collect();
                 !group.is_empty() && group.iter().all(|r| !r.pass())
             })
             .collect()
@@ -148,11 +164,13 @@ impl Report {
 
     /// The CSV: one row per car × test × metric.
     pub fn csv(&self) -> String {
-        let mut out = String::from("car,test,metric,unit,subsystem,ours,ngp,delta,tolerance,floor,pass,ratio\n");
+        let mut out =
+            String::from("pairing,car,test,metric,unit,subsystem,ours,ngp,delta,tolerance,floor,pass,ratio\n");
         let f = |v: Option<f64>| v.map(|x| format!("{x:.6}")).unwrap_or_default();
         for r in &self.rows {
             out.push_str(&format!(
-                "{},{},{},{},{},{},{},{:.6},{:.6},{:.6},{},{:.4}\n",
+                "{},{},{},{},{},{},{},{},{:.6},{:.6},{:.6},{},{:.4}\n",
+                r.pairing,
                 r.car,
                 r.test,
                 r.metric,
@@ -175,6 +193,7 @@ impl Report {
         let passed = self.rows.iter().filter(|r| r.pass()).count();
         let mut s = String::new();
         s.push_str("# ReRBR car closeness tests\n\n");
+        s.push_str(&format!("- Pairings: {}\n", self.pairings_note));
         s.push_str(&format!("- Aids on NGP: {}\n", self.aids));
         s.push_str(&format!("- Physical car's world: {}\n", self.world));
         s.push_str(&format!("- Noise floor: {}\n", self.noise));
@@ -189,23 +208,36 @@ impl Report {
         let fails = self.whole_test_failures();
         if !fails.is_empty() {
             s.push_str("- Whole-test failures:");
-            for (car, test) in &fails {
-                s.push_str(&format!(" {car}/{test};"));
+            for (pairing, car, test) in &fails {
+                s.push_str(&format!(" {pairing} {car}/{test};"));
             }
             s.push('\n');
         }
-        s.push_str("\n## Furthest off (per subsystem)\n\n");
-        s.push_str("| subsystem | failing | of | weighted (delta/tolerance) |\n| --- | --- | --- | --- |\n");
-        for (sub, failing, total, weighted) in self.subsystems() {
-            s.push_str(&format!("| {sub} | {failing} | {total} | {weighted:.1} |\n"));
+        for pairing in self.pairings() {
+            let sub = Report {
+                rows: self.rows.iter().filter(|r| r.pairing == pairing).cloned().collect(),
+                ..Default::default()
+            };
+            let passed = sub.rows.iter().filter(|r| r.pass()).count();
+            s.push_str(&format!(
+                "\n### Pairing {pairing}: {:.1} % pass ({passed}/{})\n\n",
+                sub.pass_share() * 100.0,
+                sub.rows.len()
+            ));
+            s.push_str("Furthest off per subsystem:\n\n");
+            s.push_str("| subsystem | failing | of | weighted (delta/tolerance) |\n| --- | --- | --- | --- |\n");
+            for (name, failing, total, weighted) in sub.subsystems() {
+                s.push_str(&format!("| {name} | {failing} | {total} | {weighted:.1} |\n"));
+            }
         }
         s.push_str("\n## Worst car × test × metric\n\n");
-        s.push_str("| car | test | metric | ours | ngp | delta | tolerance | floor | ratio |\n");
-        s.push_str("| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n");
+        s.push_str("| pairing | car | test | metric | ours | ngp | delta | tolerance | floor | ratio |\n");
+        s.push_str("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n");
         for r in self.worst(15) {
             let f = |v: Option<f64>| v.map(|x| format!("{x:.4}")).unwrap_or_else(|| "-".into());
             s.push_str(&format!(
-                "| {} | {} | {} | {} | {} | {:.4} | {:.4} | {:.4} | {:.2} |\n",
+                "| {} | {} | {} | {} | {} | {} | {:.4} | {:.4} | {:.4} | {:.2} |\n",
+                r.pairing,
                 r.car,
                 r.test,
                 r.metric,
@@ -228,6 +260,7 @@ mod tests {
 
     fn row(ours: f64, ngp: f64, floor: f64) -> Row {
         Row {
+            pairing: "a-ngp-tyre".into(),
             car: "c".into(),
             test: "accel".into(),
             metric: "t100".into(),

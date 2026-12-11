@@ -1,8 +1,12 @@
 //! `--car-tests`: the closeness tests (`notes/physical-car.md`, decision 7): every installed NGP
 //! car (the RSF packs: `RBR_CAR_PACKS`, else `RBR_RSF/rsfdata/cars`) runs the pad manoeuvres twice —
 //! NGP through [`NgpCar`](crate::physics::ngp_car::NgpCar) on the booted pad, and our physical car
-//! built from the same pack's spec core — and the report (`rerbr-car-tests`) compares them metric by
-//! metric against the noise floor and the note's bands.
+//! built from the same pack's spec core — in two tyre pairings (`--ct-pairing`): `a-ngp-tyre` both
+//! cars on NGP's tyre (ours built by [`build_physical_car`] with `rbr_tyre`'s NGP wheels from the
+//! pack's tables, as `examples/pace.rs` chooses), which tests the car; and `b-brush` both on our
+//! calibrated brush (ours `--ct-tyre brush-ngp`, NGP through the `ngp-brush` profile), which tests
+//! the tyre. Our engine model is `--ct-engine curve|realistic` (default `curve`). The report
+//! (`rerbr-car-tests`) compares them metric by metric against the noise floor and the note's bands.
 //!
 //! NGP has no placement path from `Playback` (`NgpCar::place` is unimplemented: no boot, pad-start
 //! or restart path places the car at an arbitrary pose), so each run restarts from the boot
@@ -63,8 +67,18 @@ pub fn run(args: &mut Args, data: &Data, stage: &StageData) -> ExitCode {
 struct Entry {
     name: String,
     spec: rbr_car_spec::car::Car,
+    /// The pack's files (for the tyre preparation: the pack wheels' Tyre values).
+    files: Vec<rbr_ngp_car::PackFile>,
     drag_b: f64,
     layout: String,
+}
+
+/// One tyre pairing: the report's label, NGP's profile and our car's tyre choice (the `--ct-tyre`
+/// override, else the pairing's own: `ngp` in a, `brush-ngp` in b).
+struct Pairing {
+    label: &'static str,
+    profile: crate::profile::Profile,
+    tyre: String,
 }
 
 /// Every metric one car measured with one car physics (NGP's, ours, or a perturbed NGP run).
@@ -303,8 +317,111 @@ impl WorldQuery for PhysWorld<'_> {
 
 /// Build our physical car from a spec's core. This is the one place the build is called: its
 /// signature will change when the tyre branch merges, and this function is adapted then.
-fn build_physical_car(spec: &rbr_car_spec::car::Car) -> Result<rerbr_car_physics::Car, String> {
-    rerbr_car_physics::build(spec)
+fn build_physical_car(
+    spec: &rbr_car_spec::car::Car,
+    prepared: &Prepared,
+    engine: &str,
+) -> Result<rerbr_car_physics::Car, String> {
+    rerbr_car_physics::build_with(
+        spec,
+        rerbr_car_physics::BuildOptions { tyres: prepared.boxes(), engine: engine.to_string() },
+    )
+}
+
+/// One car's prepared tyres under a choice (built once per car and pairing; the brush calibration
+/// is the expensive part), as `rerbr-car-physics`' `examples/pace.rs` prepares them.
+enum Prepared {
+    Default,
+    Ngp(Box<[rbr_tyre::Wheel; 4]>),
+    BrushNgp(Box<[rerbr_tyre_model::wheel::BrushCompound; 4]>),
+}
+
+impl Prepared {
+    fn boxes(&self) -> [Box<dyn rerbr_tyre_model::wheel::Tyre>; 4] {
+        match self {
+            Prepared::Default => rerbr_car_physics::default_tyres(),
+            Prepared::Ngp(wheels) => std::array::from_fn(|i| {
+                Box::new(rbr_tyre::ngp::Ngp::new(&wheels[i])) as Box<dyn rerbr_tyre_model::wheel::Tyre>
+            }),
+            Prepared::BrushNgp(compounds) => std::array::from_fn(|i| {
+                Box::new(rerbr_tyre_model::wheel::Brush::new(compounds[i])) as Box<dyn rerbr_tyre_model::wheel::Tyre>
+            }),
+        }
+    }
+}
+
+const TYRE_WHEELS: [&str; 4] = ["CAR_WHEEL_LF", "CAR_WHEEL_RF", "CAR_WHEEL_LB", "CAR_WHEEL_RB"];
+
+/// One key's value under a label suffix in a pack file's text (`pace.rs`'s read).
+fn pack_value(text: &str, under: &[&str], key: &str) -> Option<f32> {
+    let entries = rbr_ngp_car::scan::entries(text).ok()?;
+    let entry = entries.iter().find(|e| e.key == key && e.under(under))?;
+    entry.texts(text).first()?.parse().ok()
+}
+
+/// The four pack wheels of a pack from its files (`pace.rs`'s): each wheel's Tyre block in
+/// `tarmac.lsp` and the common file's inverse mass.
+fn pack_wheels(files: &[rbr_ngp_car::PackFile], name: &str) -> Result<[rbr_tyre::pack::PackWheel; 4], String> {
+    let text = |want: &str| {
+        files
+            .iter()
+            .find(|f| f.name == want)
+            .map(|f| String::from_utf8_lossy(&f.bytes).into_owned())
+            .ok_or_else(|| format!("{name}: no {want}"))
+    };
+    let tarmac = text("tarmac.lsp")?;
+    let common = text("common.lsp")?;
+    let inverse_mass =
+        pack_value(&common, &["CAR_ROOT"], "InverseMass").ok_or_else(|| format!("{name}: no InverseMass"))?;
+    let get = |t: &str, wheel: &str, key: &str| pack_value(t, &["Wheel", wheel, "Tyre"], key).unwrap_or(0.0);
+    Ok(std::array::from_fn(|i| {
+        let w = TYRE_WHEELS[i];
+        rbr_tyre::pack::PackWheel {
+            carcass_radius: get(&tarmac, w, "CarcassRadius_NGP"),
+            tread_depth: get(&tarmac, w, "TreadDepth_NGP"),
+            tread_width: get(&tarmac, w, "TreadWidth_NGP"),
+            carcass_width: get(&tarmac, w, "CarcassWidth_NGP"),
+            sidewall_height: get(&tarmac, w, "SideWallHeight_NGP"),
+            carcass_thickness: get(&tarmac, w, "CarcassThickness_NGP"),
+            tread_coverage: get(&tarmac, w, "TreadCoverage_NGP"),
+            pressure_ratio: get(&tarmac, w, "PressureRatio_NGP"),
+            carcass_stiffness_lateral: get(&tarmac, w, "CarcassStiffnessLateral_NGP"),
+            carcass_stiffness_torsional: get(&tarmac, w, "CarcassStiffnessTorsional_NGP"),
+            vertical_stiffness: get(&tarmac, w, "CarcassStiffnessVertical_NGP"),
+            reference_friction: get(&tarmac, w, "Performance_NGP"),
+            inverse_mass,
+        }
+    }))
+}
+
+/// One car's tyres under `choice` (`brush-default|brush-ngp|ngp`, `pace.rs`'s choices).
+fn prepare_tyres(
+    tables: Option<&rbr_formats::ngp::Tables>,
+    files: &[rbr_ngp_car::PackFile],
+    name: &str,
+    choice: &str,
+) -> Result<Prepared, String> {
+    match choice {
+        "brush-default" => Ok(Prepared::Default),
+        "brush-ngp" | "ngp" => {
+            let tables = tables.ok_or("the NGP tables were not loaded")?;
+            let pack = pack_wheels(files, name)?;
+            let wheels: [rbr_tyre::Wheel; 4] =
+                std::array::from_fn(|i| rbr_tyre::pack::wheel_from_tables(tables, 0, i as u32, &pack[i]));
+            match choice {
+                "ngp" => Ok(Prepared::Ngp(Box::new(wheels))),
+                _ => {
+                    let mut compounds = [rerbr_tyre_model::wheel::default_compound(); 4];
+                    for i in 0..4 {
+                        compounds[i] = rbr_tyre::pack::brush_compound(&wheels[i], &rbr_tyre::Tuning::MODEL)
+                            .map_err(|e| format!("{name}: {e}"))?;
+                    }
+                    Ok(Prepared::BrushNgp(Box::new(compounds)))
+                }
+            }
+        }
+        other => Err(format!("--ct-tyre {other}: brush-default, brush-ngp or ngp")),
+    }
 }
 
 /// Place the physical car at the pad start (NGP's boot pose, at its own init height over the pad).
@@ -339,6 +456,7 @@ fn boot_ngp(
     stage: &StageData,
     entry: &Entry,
     clutch_help: bool,
+    profile: crate::profile::Profile,
 ) -> Result<(NgpCar, RunSnapshot), String> {
     args.rsf_car = Some(entry.name.clone());
     args.pack_car.pack = None;
@@ -346,6 +464,7 @@ fn boot_ngp(
     args.aids.clutch_help = clutch_help;
     let (data, race) = crate::race::race(args, data.clone(), stage, car_pack::SLOT)?;
     let (playback, _image) = boot_playback(&data, stage, &args.stage, &race, false)?;
+    crate::physics::fit_physics(&playback, profile, &crate::race::engine_car(args, Some(&race), race.car))?;
     let ngp = NgpCar::new(playback, 0);
     let snapshot = ngp.snapshot();
     Ok((ngp, snapshot))
@@ -401,6 +520,29 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
     let want = wanted(&args.ct_tests);
     let noise_runs = args.ct_noise.unwrap_or(8);
     let orig_clutch_help = args.aids.clutch_help;
+    let engine: String = args.ct_engine.clone().unwrap_or_else(|| "curve".to_string());
+    let selected = args.ct_pairing.as_deref().unwrap_or("both");
+    let mut pairings: Vec<Pairing> = Vec::new();
+    if selected == "both" || selected == "a" {
+        pairings.push(Pairing {
+            label: "a-ngp-tyre",
+            profile: crate::profile::Profile::NGP,
+            tyre: args.ct_tyre.clone().unwrap_or_else(|| "ngp".to_string()),
+        });
+    }
+    if selected == "both" || selected == "b" {
+        pairings.push(Pairing {
+            label: "b-brush",
+            profile: crate::profile::Profile::NGP_BRUSH,
+            tyre: args.ct_tyre.clone().unwrap_or_else(|| "brush-ngp".to_string()),
+        });
+    }
+    // The NGP preset tables, read once from the installed DLL (only the NGP choices need them).
+    let tables: Option<&'static rbr_formats::ngp::Tables> = if pairings.iter().any(|p| p.tyre != "brush-default") {
+        Some(rbr_formats::ngp::load(data).map_err(|e| format!("the NGP tables: {e}"))?)
+    } else {
+        None
+    };
 
     // The packs.
     let mut roots: Vec<PathBuf> = Vec::new();
@@ -428,18 +570,19 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
         if !tokens.is_empty() && !tokens.iter().any(|t| name.to_lowercase().contains(t)) {
             continue;
         }
-        let spec = attempt("import", &name, || {
+        let imported = attempt("import", &name, || {
             let files = rbr_ngp_car::read_dir(&dir)?;
-            Ok(rbr_ngp_car::import(&name, &files)?.car)
+            let car = rbr_ngp_car::import(&name, &files)?.car;
+            Ok((files, car))
         });
-        let Some(spec) = spec else { continue };
+        let Some((files, spec)) = imported else { continue };
         let rho = 101300.0 / (287.0 * 293.15);
         let drag_b = match (spec.aero.drag_coefficient, spec.aero.frontal_area, spec.mass) {
             (Some(cd), Some(a), Some(m)) if m > 0.0 => 0.5 * rho * cd * a / m,
             _ => 0.0,
         };
         let layout = format!("{:?}", spec.driveline.layout.unwrap_or(rbr_car_spec::Layout::Awd));
-        entries.push(Entry { name, spec, drag_b, layout });
+        entries.push(Entry { name, spec, files, drag_b, layout });
     }
     if entries.is_empty() {
         return Err("no car packs found".into());
@@ -464,8 +607,10 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
         }
     }
 
-    let mut results: Vec<(CarMetrics, CarMetrics)> = Vec::new();
-    let mut perturbed: Vec<(usize, CarMetrics)> = Vec::new();
+    // (car index, pairing index, NGP metrics, physical-car metrics), in car-major order.
+    let mut results: Vec<(usize, usize, CarMetrics, CarMetrics)> = Vec::new();
+    // (car index, pairing index, perturbed NGP metrics).
+    let mut perturbed: Vec<(usize, usize, CarMetrics)> = Vec::new();
     let mut world_note = String::new();
     let mut ground_z = 0.0f32;
     // The flat plane's surface, read from the stage once a boot exists.
@@ -474,138 +619,162 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
     for (idx, entry) in entries.iter().enumerate() {
         eprintln!("car-tests: {} ({})", entry.name, entry.layout);
         let is_floor = floor_idx.contains(&idx);
-        // --- NGP, the runner's aids ---
-        let boot1 = attempt("boot", &entry.name, || boot_ngp(args, data, stage, entry, orig_clutch_help));
-        let mut ngp_m = CarMetrics::default();
         let mut start_pose: Option<CarPose> = None;
-        if let Some((mut ngp, snapshot)) = boot1 {
-            let mut no_world = NoWorld;
-            ngp.reset(&snapshot);
-            start_pose = Some(ngp.pose());
-            // Settle under physics before the world probe: the ground query needs a stepped
-            // collision state (it answers where the wheel probe hit, after steps).
-            for _ in 0..720 {
-                ngp.step(ngp.dt(), &CarControl::default(), &mut no_world);
-            }
-            // The world benchmark, once (the first car that boots), on the settled state.
-            let settled_tag = ngp.wheels().iter().find_map(|w| w.surface);
-            if world_note.is_empty() && plane.is_none() {
-                let (us, hit) = bench_stage_world(ngp.runner(), start_pose.unwrap().position);
-                // The pad's tag from the settled wheels when the probe ray itself answers none.
-                let tag = hit.as_ref().map(|h| h.surface_tags[0]).or(settled_tag);
-                if let Some(tag) = tag {
-                    ground_z = hit.map(|h| h.point[2]).unwrap_or(0.0);
-                    let surface = StageWorld(ngp.runner()).surface(tag);
-                    plane = Some(PadPlane { z: ground_z, surface, tag });
-                    let calls = (entries.len() as f64 * 315.0 / f64::from(PHYS_STEP) * 4.0).round();
-                    let projected = us * 1e-6 * calls;
-                    let forced = args.ct_world.as_deref();
-                    let use_stage = match forced {
-                        Some("stage") => true,
-                        Some("flat") => false,
-                        _ => projected < 600.0,
-                    };
-                    world_note = format!(
-                        "StageWorld::ground {:.1} us/call over 2000 calls on the pad (projected {:.0} s for ~{calls:.0} physical-car ground calls); {} chosen{}; pad surface tag {} friction {:.3}/{:.3} wetness {:.3} at z {:.3}",
-                        us,
-                        projected,
-                        if use_stage { "stage" } else { "flat" },
-                        match forced {
-                            Some(f) => format!(" (--ct-world {f})"),
-                            None => if use_stage { " (projected under 600 s)" } else { " (projected over 600 s)" }.into(),
-                        },
-                        tag,
-                        surface.friction_static,
-                        surface.friction_kinetic,
-                        surface.wetness,
-                        ground_z
-                    );
-                    args.ct_world = Some(if use_stage { "stage".into() } else { "flat".into() });
-                }
-            }
-            ngp.reset(&snapshot);
-            let use_stage = args.ct_world.as_deref() == Some("stage");
-            // Nominal NGP runs.
-            run_ngp_set(
-                &mut ngp,
-                &snapshot,
-                &mut no_world,
-                &mut ngp_m,
-                0.0,
-                &want,
-                entry.drag_b,
-                true,
-                orig_clutch_help,
-            );
-            // Noise floor runs for a floor car.
-            if is_floor && noise_runs > 0 {
-                for k in 0..noise_runs {
-                    let perturb = if k % 2 == 0 { STEER_STEP } else { -STEER_STEP };
-                    // The perturbed runs reuse the nominal accepted lift share.
-                    let mut pm = CarMetrics { lift_amp: ngp_m.lift_amp, ..Default::default() };
-                    run_ngp_set(
-                        &mut ngp,
-                        &snapshot,
-                        &mut no_world,
-                        &mut pm,
-                        perturb,
-                        &want,
-                        entry.drag_b,
-                        false,
-                        orig_clutch_help,
-                    );
-                    perturbed.push((idx, pm));
-                }
-            }
-            let _ = use_stage;
-        }
-        // --- NGP, clutch help off for braking/coast when the runner's aids have it on ---
-        if orig_clutch_help && has(&want, &["brake", "coast"]) {
-            if let Some((mut ngp2, snapshot2)) =
-                attempt("boot (clutch help off)", &entry.name, || boot_ngp(args, data, stage, entry, false))
-            {
+        for (pi, pairing) in pairings.iter().enumerate() {
+            eprintln!("car-tests: {} pairing {}", entry.name, pairing.label);
+            // --- NGP, the runner's aids, the pairing's profile ---
+            let boot1 =
+                attempt("boot", &entry.name, || boot_ngp(args, data, stage, entry, orig_clutch_help, pairing.profile));
+            let mut ngp_m = CarMetrics::default();
+            if let Some((mut ngp, snapshot)) = boot1 {
                 let mut no_world = NoWorld;
-                let mut brakes = CarMetrics::default();
-                run_ngp_brakes(&mut ngp2, &snapshot2, &mut no_world, &mut brakes, 0.0, &want, entry.drag_b);
-                ngp_m.brake100 = brakes.brake100;
-                ngp_m.brake150 = brakes.brake150;
-                ngp_m.brake100t = brakes.brake100t;
-                ngp_m.coast = brakes.coast;
+                ngp.reset(&snapshot);
+                if start_pose.is_none() {
+                    start_pose = Some(ngp.pose());
+                }
+                let start_here = start_pose.unwrap();
+                // Settle under physics before the world probe: the ground query needs a stepped
+                // collision state (it answers where the wheel probe hit, after steps).
+                for _ in 0..720 {
+                    ngp.step(ngp.dt(), &CarControl::default(), &mut no_world);
+                }
+                // The world benchmark, once (the first car and pairing that boots), on the
+                // settled state.
+                let settled_tag = ngp.wheels().iter().find_map(|w| w.surface);
+                if world_note.is_empty() && plane.is_none() {
+                    let (us, hit) = bench_stage_world(ngp.runner(), start_here.position);
+                    // The pad's tag from the settled wheels when the probe ray itself answers none.
+                    let tag = hit.as_ref().map(|h| h.surface_tags[0]).or(settled_tag);
+                    if let Some(tag) = tag {
+                        ground_z = hit.map(|h| h.point[2]).unwrap_or(0.0);
+                        let surface = StageWorld(ngp.runner()).surface(tag);
+                        plane = Some(PadPlane { z: ground_z, surface, tag });
+                        let calls =
+                            (entries.len() as f64 * pairings.len() as f64 * 315.0 / f64::from(PHYS_STEP) * 4.0).round();
+                        let projected = us * 1e-6 * calls;
+                        let forced = args.ct_world.as_deref();
+                        let use_stage = match forced {
+                            Some("stage") => true,
+                            Some("flat") => false,
+                            _ => projected < 600.0,
+                        };
+                        world_note = format!(
+                            "StageWorld::ground {:.1} us/call over 2000 calls on the pad (projected {:.0} s for ~{calls:.0} physical-car ground calls); {} chosen{}; pad surface tag {} friction {:.3}/{:.3} wetness {:.3} at z {:.3}",
+                            us,
+                            projected,
+                            if use_stage { "stage" } else { "flat" },
+                            match forced {
+                                Some(f) => format!(" (--ct-world {f})"),
+                                None => if use_stage { " (projected under 600 s)" } else { " (projected over 600 s)" }.into(),
+                            },
+                            tag,
+                            surface.friction_static,
+                            surface.friction_kinetic,
+                            surface.wetness,
+                            ground_z
+                        );
+                        args.ct_world = Some(if use_stage { "stage".into() } else { "flat".into() });
+                    }
+                }
+                ngp.reset(&snapshot);
+                // Nominal NGP runs.
+                run_ngp_set(
+                    &mut ngp,
+                    &snapshot,
+                    &mut no_world,
+                    &mut ngp_m,
+                    0.0,
+                    &want,
+                    entry.drag_b,
+                    true,
+                    orig_clutch_help,
+                );
+                // Noise floor runs for a floor car.
                 if is_floor && noise_runs > 0 {
-                    // This car's perturbed entries are the last `noise_runs` pushed.
-                    let base = perturbed.len() - noise_runs as usize;
                     for k in 0..noise_runs {
                         let perturb = if k % 2 == 0 { STEER_STEP } else { -STEER_STEP };
-                        let mut bm = CarMetrics::default();
-                        run_ngp_brakes(&mut ngp2, &snapshot2, &mut no_world, &mut bm, perturb, &want, entry.drag_b);
-                        if let Some((_, slot)) = perturbed.get_mut(base + k as usize) {
-                            slot.brake100 = bm.brake100;
-                            slot.brake150 = bm.brake150;
-                            slot.brake100t = bm.brake100t;
-                            slot.coast = bm.coast;
+                        // The perturbed runs reuse the nominal accepted lift share.
+                        let mut pm = CarMetrics { lift_amp: ngp_m.lift_amp, ..Default::default() };
+                        run_ngp_set(
+                            &mut ngp,
+                            &snapshot,
+                            &mut no_world,
+                            &mut pm,
+                            perturb,
+                            &want,
+                            entry.drag_b,
+                            false,
+                            orig_clutch_help,
+                        );
+                        perturbed.push((idx, pi, pm));
+                    }
+                }
+            }
+            // --- NGP, clutch help off for braking/coast when the runner's aids have it on ---
+            if orig_clutch_help && has(&want, &["brake", "coast"]) {
+                if let Some((mut ngp2, snapshot2)) = attempt("boot (clutch help off)", &entry.name, || {
+                    boot_ngp(args, data, stage, entry, false, pairing.profile)
+                }) {
+                    let mut no_world = NoWorld;
+                    let mut brakes = CarMetrics::default();
+                    run_ngp_brakes(&mut ngp2, &snapshot2, &mut no_world, &mut brakes, 0.0, &want, entry.drag_b);
+                    ngp_m.brake100 = brakes.brake100;
+                    ngp_m.brake150 = brakes.brake150;
+                    ngp_m.brake100t = brakes.brake100t;
+                    ngp_m.coast = brakes.coast;
+                    if is_floor && noise_runs > 0 {
+                        // This car's perturbed entries are the last `noise_runs` pushed.
+                        let base = perturbed.len() - noise_runs as usize;
+                        for k in 0..noise_runs {
+                            let perturb = if k % 2 == 0 { STEER_STEP } else { -STEER_STEP };
+                            let mut bm = CarMetrics::default();
+                            run_ngp_brakes(&mut ngp2, &snapshot2, &mut no_world, &mut bm, perturb, &want, entry.drag_b);
+                            if let Some((_, _, slot)) = perturbed.get_mut(base + k as usize) {
+                                slot.brake100 = bm.brake100;
+                                slot.brake150 = bm.brake150;
+                                slot.brake100t = bm.brake100t;
+                                slot.coast = bm.coast;
+                            }
                         }
                     }
                 }
             }
-        } else if !orig_clutch_help {
-            // The main boot already ran with clutch help off; its brake/coast ran in run_ngp_set
-            // when `brakes_here` was set there (see run_ngp_set's last argument handling).
-        }
-        args.aids.clutch_help = orig_clutch_help;
+            args.aids.clutch_help = orig_clutch_help;
 
-        // --- Our physical car ---
-        let mut our_m = CarMetrics::default();
-        if let Some(start) = start_pose {
-            let plane = plane.clone().expect("the world benchmark ran with the NGP boot");
-            let use_stage = args.ct_world.as_deref() == Some("stage");
-            // The Stage world borrows the NGP runner of the last boot; rebuild a boot-less view by
-            // re-booting is wasteful: the physical runs here use the plane when flat, and the
-            // stage through a fresh boot's runner only in `stage` mode (handled below by keeping
-            // the NGP runner alive is not possible after the block above, so stage mode boots a
-            // dedicated runner once per car).
-            run_physical_set(args, data, stage, entry, &start, ground_z, &plane, use_stage, &mut our_m, &want);
+            // --- Our physical car (the pairing's tyre, the `--ct-engine` model) ---
+            let mut our_m = CarMetrics::default();
+            if let (Some(start), Some(plane)) = (start_pose, plane.as_ref()) {
+                let prepared = attempt("prepare tyres", &entry.name, || {
+                    prepare_tyres(tables, &entry.files, &entry.name, &pairing.tyre)
+                });
+                if let Some(prepared) = prepared {
+                    // Probe the build once so a build error is one line, not one per run.
+                    if attempt("build physical (probe)", &entry.name, || {
+                        build_physical_car(&entry.spec, &prepared, &engine)
+                    })
+                    .is_some()
+                    {
+                        let use_stage = args.ct_world.as_deref() == Some("stage");
+                        run_physical_set(
+                            args,
+                            data,
+                            stage,
+                            entry,
+                            &start,
+                            ground_z,
+                            plane,
+                            use_stage,
+                            &prepared,
+                            &engine,
+                            pairing.profile,
+                            &mut our_m,
+                            &want,
+                        );
+                    }
+                }
+            }
+            results.push((idx, pi, ngp_m, our_m));
         }
-        results.push((ngp_m, our_m));
     }
 
     // Floors: per test x metric, the spread (max - min) over the perturbed runs.
@@ -613,15 +782,15 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
     // The floor per test x metric: each floor car's own perturbed spread (max-min over its
     // runs), then the largest spread over the floor cars. Pooling the runs of different cars
     // would measure car-to-car differences, not noise.
-    let floor_of = |spec: &Spec| -> f64 {
+    let floor_of = |spec: &Spec, pi: usize| -> f64 {
         let mut worst = 0.0f64;
-        let mut car_idx: Vec<usize> = perturbed.iter().map(|(i, _)| *i).collect();
+        let mut car_idx: Vec<usize> = perturbed.iter().filter(|(_, p, _)| *p == pi).map(|(i, _, _)| *i).collect();
         car_idx.sort_unstable();
         car_idx.dedup();
         for idx in car_idx {
             let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
-            for (i, pm) in &perturbed {
-                if *i == idx {
+            for (i, p, pm) in &perturbed {
+                if *i == idx && *p == pi {
                     if let Some(v) = (spec.get)(pm) {
                         lo = lo.min(v);
                         hi = hi.max(v);
@@ -636,12 +805,14 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
     };
 
     let mut rows: Vec<Row> = Vec::new();
-    for (entry, (ngp_m, our_m)) in entries.iter().zip(&results) {
+    for (idx, pi, ngp_m, our_m) in &results {
+        let (entry, pairing) = (&entries[*idx], &pairings[*pi]);
         for spec in &spec_list {
             if !test_enabled(&want, &spec.test) {
                 continue;
             }
             rows.push(Row {
+                pairing: pairing.label.to_owned(),
                 car: entry.name.clone(),
                 test: spec.test.to_owned(),
                 metric: spec.metric.to_owned(),
@@ -649,7 +820,7 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
                 subsystem: spec.subsystem.to_owned(),
                 ours: (spec.get)(our_m),
                 ngp: (spec.get)(ngp_m),
-                floor: floor_of(spec),
+                floor: floor_of(spec, *pi),
                 band: spec.band,
             });
         }
@@ -666,14 +837,30 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
         "none (--ct-noise 0)".to_owned()
     } else {
         format!(
-            "NGP perturbed (steering one payload step, 2/255, alternating sign, first 0.1 s of the run/motion), {} runs per test on {} floor car(s) ({}); the floor per test x metric is the largest per-car spread (max-min over a floor car's perturbed runs), the tolerance max(band, 3 x floor)",
+            "NGP perturbed per pairing (steering one payload step, 2/255, alternating sign, first 0.1 s of the run/motion), {} runs per test on {} floor car(s) ({}); the floor per pairing x test x metric is the largest per-car spread (max-min over a floor car's perturbed runs), the tolerance max(band, 3 x floor)",
             noise_runs,
             floor_idx.len(),
             floor_idx.iter().map(|&i| entries[i].name.as_str()).collect::<Vec<_>>().join(", ")
         )
     };
+    let pairings_note = format!(
+        "{} (our engine: {}; our tyre per pairing: {})",
+        pairings
+            .iter()
+            .map(|p| format!(
+                "{}: NGP profile {}, our tyre {}",
+                p.label,
+                if p.profile.is_ngp() { "ngp".to_owned() } else { "ngp-brush".to_owned() },
+                p.tyre
+            ))
+            .collect::<Vec<_>>()
+            .join("; "),
+        engine,
+        pairings.iter().map(|p| p.tyre.as_str()).collect::<Vec<_>>().join(", ")
+    );
     let mut report = Report {
         rows,
+        pairings_note,
         aids: aids_note,
         world: if world_note.is_empty() { "none (no car booted)".into() } else { world_note },
         noise: noise_note,
@@ -684,6 +871,14 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
     let md_path = out_dir.join("car-tests.md");
     std::fs::write(&csv_path, report.csv()).map_err(|e| format!("{}: {e}", csv_path.display()))?;
     std::fs::write(&md_path, report.markdown()).map_err(|e| format!("{}: {e}", md_path.display()))?;
+    for pairing in report.pairings() {
+        let passed = report.rows.iter().filter(|r| r.pairing == pairing && r.pass()).count();
+        let total = report.rows.iter().filter(|r| r.pairing == pairing).count();
+        eprintln!(
+            "car-tests: pairing {pairing} bar {:.1} % pass ({passed}/{total})",
+            if total > 0 { passed as f64 / total as f64 * 100.0 } else { 100.0 }
+        );
+    }
     eprintln!(
         "car-tests: bar {:.1} % pass ({}/{}), {} whole-test failures; report in {}",
         report.pass_share() * 100.0,
@@ -694,7 +889,8 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
     );
     for r in report.worst(5) {
         eprintln!(
-            "car-tests: worst {} {} {} delta {:.4} tol {:.4} ratio {:.2}",
+            "car-tests: worst {} {} {} {} delta {:.4} tol {:.4} ratio {:.2}",
+            r.pairing,
             r.car,
             r.test,
             r.metric,
@@ -904,19 +1100,23 @@ fn run_physical_set(
     ground_z: f32,
     plane: &PadPlane,
     use_stage: bool,
+    prepared: &Prepared,
+    engine: &str,
+    profile: crate::profile::Profile,
     m: &mut CarMetrics,
     want: &HashSet<String>,
 ) {
     // In stage mode the world borrows a booted runner: boot one dedicated runner for this car
     // (its snapshot is only the stage; the physical car never steps it).
     let stage_car = if use_stage {
-        attempt("boot (stage world)", &entry.name, || boot_ngp(args, data, stage, entry, false)).map(|(c, _)| c)
+        attempt("boot (stage world)", &entry.name, || boot_ngp(args, data, stage, entry, false, profile))
+            .map(|(c, _)| c)
     } else {
         None
     };
     let fresh = |perturb_note: &str| -> Option<(rerbr_car_physics::Car, PhysWorld<'_>)> {
         let _ = perturb_note;
-        let car = attempt("build physical", &entry.name, || build_physical_car(&entry.spec))?;
+        let car = attempt("build physical", &entry.name, || build_physical_car(&entry.spec, prepared, engine))?;
         let mut car = car;
         place_physical(&mut car, start, ground_z);
         let world = match (&stage_car, use_stage) {
