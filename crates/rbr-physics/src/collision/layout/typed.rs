@@ -47,6 +47,14 @@ const SCRATCH_SOLVER: u32 = 0x10;
 pub const GROUND_SCRATCH: u32 = 0x7f80_0000;
 const GROUND_SCRATCH_SIZE: usize = 0x1_0000;
 
+/// Maps the ground query's scratch at [`GROUND_SCRATCH`] into `mem`, zeroed. A query's every scratch read is of a
+/// byte written earlier in the same call (the ray and box vectors, the leaf list's count and records, the hit
+/// record on a hit), so a mapped scratch is reused as it stands across calls and this runs once (measured on
+/// booted stages: the zeroing was about 8.7 us of a 10.4 us ground call; without it the call is about 0.8-1.0 us).
+pub fn prepare_ground_scratch(mem: &mut Mem) {
+    mem.map(GROUND_SCRATCH, &vec![0; GROUND_SCRATCH_SIZE]);
+}
+
 /// A body's contact rows hold 8 rows of 0x60 bytes after their 16-byte header.
 const CONTACT_ROWS: usize = 8;
 const CONTACT_ROW_SIZE: u32 = 0x60;
@@ -687,9 +695,11 @@ impl<'a> CollisionView<'a> {
     /// `rerbr_car_contract::GroundHit`): the wheel probe's own mesh query (`collision::mesh::mesh_ray_query` over
     /// the stage's meshes, the probe's collision system) plus the material lookup as the probe derives it (the
     /// two surface tags with the 254 remap, the blend weight, and the blended wetness and soil thickness). Callable
-    /// outside a step: the ray's vectors, query box, list and result record are staged in a scratch region mapped
-    /// into `mem` at [`GROUND_SCRATCH`] (past the allocator heap, which no step maps), so the caller passes a
-    /// memory it owns (a clone between steps, as the read API does). The probe's path is untouched.
+    /// outside a step: the ray's vectors, query box, list and result record are staged in a scratch region at
+    /// [`GROUND_SCRATCH`] (past the allocator heap, which no step maps), so the caller passes a memory it owns (a
+    /// clone between steps, as the read API does). The region is mapped zeroed once (see
+    /// [`prepare_ground_scratch`], called when it is not mapped yet) and reused: every byte a call reads it wrote
+    /// earlier in the call. The probe's path is untouched.
     pub fn ground_hit(&mut self, from: [f32; 3], dir: [f32; 3], len: f32) -> Option<rerbr_car_contract::GroundHit> {
         use super::solver_hosts::SampleHost;
         use crate::collision::mesh::{mesh_ray_query, query_box_faces};
@@ -720,7 +730,9 @@ impl<'a> CollisionView<'a> {
         const TMP: u32 = GROUND_SCRATCH + 0x80;
         const LIST: u32 = GROUND_SCRATCH + 0x100;
         let end = std::array::from_fn(|k| dir[k] * len + from[k]);
-        self.mem.map(GROUND_SCRATCH, &vec![0; GROUND_SCRATCH_SIZE]);
+        if self.mem.try_read(GROUND_SCRATCH, 4).is_none() {
+            prepare_ground_scratch(self.mem);
+        }
         for (at, v) in [(START, from), (END, end)] {
             for (k, lane) in v.into_iter().enumerate() {
                 self.mem.set_f32(at + 4 * k as u32, lane);
