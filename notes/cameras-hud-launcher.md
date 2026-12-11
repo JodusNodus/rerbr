@@ -159,8 +159,8 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   together (users 2026-12-09, 2026-12-10; `experimental-brush` and `experimental-path` in a settings file or `--physics`
   read as `experimental`; the former `[launcher] force_path` switch is no longer read). It keeps no championship results
   (championship stages refuse to start, trials still run) and no school verdicts (`PhysicsProfile::keeps_championship`);
-  `.rrp` replays work. Its stage records, personal bests and circuit laps are kept per version in their own folder of
-  `SavedGames` (`SavedGames/physics/<profile>@<version>/`, `rbr_standalone::saves`; the player's input filter is still
+  `.rrp` replays work. Its stage records, personal bests and circuit laps are kept per line (major.minor, a patch keeps
+  them; `PhysicsId::line`) in their own folder of `SavedGames` (`SavedGames/physics/<profile>@<major.minor.0>/`, `rbr_standalone::saves`; the player's input filter is still
   read from the profile file in `SavedGames`; the Circuit and Stages pages read the folder of the physics a drive
   steps, `Form::physics_saves`), a replay's finish only compares. Its times and best ghost are kept apart under its version: the quick race's Best ghost is
   one file per physics id, car class and road, `<player folder>/ghosts/<physics id>/<class>/<road>/Best_<map>.ghc`
@@ -523,7 +523,10 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   The setup is kept beside the replay (`.rrp.setup`, copied by `rbr-standalone --replay-out` from its `--setup`,
   read by `--replay` in its place): the header's `--setup` is the launcher's `setup-current.lsp`, which the next
   drive overwrites, so five of seven drives of 2026-11-15 differed at frame 0 until their setups were rebuilt.
-  Replays from before have no copy and run on `--setup`'s file.
+  Replays from before have no copy and run on `--setup`'s file. The physics is kept beside it too (`.rrp.physics`,
+  `profile@version`, written by `--replay-out`): `--replay` refuses another version, a patch included, and the
+  Replays and Times pages disable Watch and Export for it. Replays from before have none and count as their
+  profile's from before versioning (`replay::drove`): NGP's play, ReRBR ones do not (2026-12-11, user).
   While watching there is no device input, pause menu or ghost saving: P or Space pauses, R starts over, the
   camera key cycles the views, V resets the mouse look, Esc closes. A replay screenshot (`--screenshot PNG
   --at N`) draws the Nth answer headless, the way a live screenshot draws the Nth payload: the replay

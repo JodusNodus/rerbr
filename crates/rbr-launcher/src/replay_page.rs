@@ -7,6 +7,7 @@ use std::process::Stdio;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use egui::RichText;
+use rbr_recording::physics::PhysicsId;
 use rbr_recording::{realtime, replay, splits::Splits};
 
 use crate::settings::{Clouds, Rain};
@@ -26,6 +27,8 @@ struct Entry {
     start_time: Option<String>,
     result: Option<Splits>,
     problem: Option<String>,
+    /// The physics it stepped (`replay::drove`); none when its header does not read or names no profile.
+    physics: Option<PhysicsId>,
 }
 
 impl Entry {
@@ -68,7 +71,17 @@ impl Entry {
             .then(|| replay::read_result(&path).ok())
             .flatten()
             .filter(|r| r.race_time.is_finite() && r.race_time >= 0.0);
-        Self { path, modified, title: title.unwrap_or(fallback), conditions, start_time, result, problem }
+        let physics = args.as_deref().and_then(|args| replay::drove(&path, args));
+        Self { path, modified, title: title.unwrap_or(fallback), conditions, start_time, result, problem, physics }
+    }
+
+    /// Why it cannot play on this build: it is stepped again, so only on the physics' exact version that drove it.
+    fn foreign(&self) -> Option<String> {
+        match &self.physics {
+            Some(physics) if physics.is_current() => None,
+            Some(physics) => Some(format!("Recorded under {}, which this version does not run.", physics.label())),
+            None => Some("Its physics is unknown.".into()),
+        }
     }
 
     /// Whether the drive reached the finish line (not retired, not stopped early).
@@ -181,9 +194,9 @@ impl Replays {
     }
 }
 
-/// Removes a replay and the files kept beside it (its result and setup); exported videos are not touched.
+/// Removes a replay and the files kept beside it (its result, setup and physics); exported videos are not touched.
 fn delete_files(path: &Path) -> std::io::Result<()> {
-    for file in [path.to_path_buf(), replay::result_path(path), replay::setup_path(path)] {
+    for file in [path.to_path_buf(), replay::result_path(path), replay::setup_path(path), replay::physics_path(path)] {
         match fs::remove_file(file) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
             _ => {}
@@ -439,8 +452,8 @@ impl Form {
             ui,
             |ui| {
                 if let Some(entry) = &selected {
-                    (watch, export, delete) =
-                        self.replay_inspector(ui, entry, ready && entry.problem.is_none(), (&keys, delete_key));
+                    let playable = entry.problem.is_none() && entry.foreign().is_none();
+                    (watch, export, delete) = self.replay_inspector(ui, entry, ready && playable, (&keys, delete_key));
                 }
             },
             |_| {},
@@ -520,7 +533,7 @@ impl Form {
             ui.add_space(2.0);
             ui.add(egui::Label::new(RichText::new(car).color(TEXT_2)).wrap());
         }
-        if let Some(problem) = &entry.problem {
+        if let Some(problem) = entry.problem.clone().or_else(|| entry.foreign()) {
             ui.add_space(4.0);
             ui.colored_label(WARN, problem);
         }
@@ -540,6 +553,7 @@ impl Form {
                 ui.label(format!("{} · {start}", age(entry.modified)));
             });
             rows.row("Penalties", |ui| _ = ui.label(penalties_text(entry.result.as_ref())));
+            rows.row("Physics", |ui| _ = ui.label(entry.physics.as_ref().map_or("Unknown".into(), PhysicsId::label)));
             rows.row("Camera", |ui| {
                 let views = ["cockpit", "bonnet", "bumper", "chase"];
                 combo(ui, "replay-view", None, &mut self.replays.view, &views, camera_label);
@@ -610,8 +624,12 @@ impl Form {
         (watch, export, delete)
     }
 
-    /// Starts watching the replay at `path` (the Times page's Watch).
+    /// Starts watching the replay at `path` (the Times page's Watch), unless it cannot play on this build.
     pub(crate) fn watch_replay(&mut self, path: PathBuf) {
+        if let Some(foreign) = Entry::read(path.clone()).foreign() {
+            self.status = foreign;
+            return;
+        }
         self.replays.selected = Some(path);
         self.start_replay(false);
     }

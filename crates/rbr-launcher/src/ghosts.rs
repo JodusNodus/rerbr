@@ -61,7 +61,7 @@ impl GhostChoice {
 /// The folder of the best ghosts in the player's folder `home` (ours).
 pub const BEST_DIR: &str = "ghosts";
 
-/// The best ghost of map `map` for a physics (`PhysicsId::text`), car class and road, one file per combination so a
+/// The best ghost of map `map` for a physics line (`PhysicsId::line`), car class and road, one file per combination so a
 /// ghost is only raced against runs it can be compared with: `<home>/ghosts/<physics>/<class>/<road>/Best_<map>.ghc`.
 pub fn best_ghost(home: &Path, physics: &str, class: &str, road: Road, map: u32) -> PathBuf {
     home.join(BEST_DIR)
