@@ -2571,6 +2571,7 @@ dependencies = [
  "rbr-session",
  "rbr-sound",
  "rustix 1.1.5",
+ "serde_json",
  "sevenz-rust2",
  "sha2",
  "ureq",

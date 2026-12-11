@@ -349,8 +349,10 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   80 ms (a uinput pad: Down at the press and again from 400 ms, Select and Back once a press). A wheel SDL has no
   gamepad mapping for moves nothing.
 - Update check (`update.rs`, 2026-11-05): one request at the window's start to the GitHub releases API (published
-  releases only; `release.yml` makes drafts), the highest `v*` tag above `CARGO_PKG_VERSION` (semver order) shown as
-  a link to its page in the sidebar's status area. No download, no setting; a failed check shows nothing.
+  releases only; `release.yml` makes drafts), the highest `v*` tag above `CARGO_PKG_VERSION` (semver order). Its
+  release notes open in a popup once per start (2026-12-11), drawn from a small Markdown subset (headings,
+  paragraphs, items, table rows; bold, code, links), with Download opening its page; the sidebar's status area keeps
+  a link that reopens it. No download, no setting; a failed check shows nothing.
 - Stage pictures (Drive page, viewer loading screen; `rbr_render::stage_picture`, 2026-11-03): retail stages show
   the menu bank's (all 384 x 184); community stages show `rsfdata/images/stage_images/<id>.png` (what the RallySimFans menus show,
   1024 x 768), else their `<id>-*.dds` loading poster, the middle of either cropped to 384:184 so both kinds look
