@@ -139,7 +139,6 @@ fn main() {
         eprintln!("pace: --engine {engine}: curve or realistic");
         std::process::exit(2);
     }
-    let options = rerbr_car_physics::BuildOptions { engine };
     // The NGP preset tables, read once from the installed DLL (only the NGP choices need them).
     let tables = if choice == "brush-default" {
         None
@@ -183,8 +182,8 @@ fn main() {
         let mass = spec.mass.unwrap_or(0.0);
         let prepared = car_tyres(&choice, tables, &files, &name).unwrap_or_else(|e| panic!("{name}: {e}"));
         let build = || {
-            rerbr_car_physics::build_with_tyres_and_options(&spec, prepared.boxes(), &options)
-                .unwrap_or_else(|e| panic!("{name}: {e}"))
+            let options = rerbr_car_physics::BuildOptions { tyres: prepared.boxes(), engine: engine.clone() };
+            rerbr_car_physics::build_with(&spec, options).unwrap_or_else(|e| panic!("{name}: {e}"))
         };
         let mut car = build();
         let rest = settle(&mut car, &mut world, 3.0);

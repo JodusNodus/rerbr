@@ -352,12 +352,6 @@ impl DriveState {
         DriveState { gear: 0, engine_speed: 0.0, clutch_engagement: 0.0, throttle: 0.0, shift: None, engine }
     }
 
-    /// A drive state with the library's curve model for default params (a placeholder until `place` or the
-    /// built model replaces it; the physical car builds its model from the car's params).
-    pub fn with_curve_model() -> DriveState {
-        DriveState::new(rbr_engine::model("curve", &rbr_engine::Params::default()).unwrap().unwrap())
-    }
-
     pub fn place(&mut self, idle_rad_s: f32) {
         self.gear = 0;
         self.engine_speed = idle_rad_s;

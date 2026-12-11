@@ -304,7 +304,7 @@ The tyre is no longer part of the car: `rerbr_tyre_model::wheel` is the car-neut
 NGP's tyre (`rbr_tyre::ngp::Ngp` on a `Wheel`'s tables: the port's `patch_forces` plus its sticking state
 — deflection/torsion integrated from the slip velocity, clamped to the friction circle, blended in below
 2 m/s of contact speed; without it a locked wheel limit-cycles against the brakes and never stops). The
-car takes four tyres from the caller (`build_with_tyres`; `default_tyres()` is the brush on the default
+car takes four tyres from the caller (`build_with`'s `BuildOptions.tyres`; `default_tyres()`, the default, is the brush on the default
 compound) and queries each tyre's loaded radius at the corner's quasi-static spring force, placing the hub
 there (two probes a step; carrying the deflection across steps limit-cycles). Corner radius is the fitted
 outer radius (carcass + tread, derived in the core; the pack geometry `rbr-car-spec`/the Tyre blocks'

@@ -174,16 +174,16 @@ fn locking_diffs_drive_like_open_on_the_plane() {
 #[test]
 fn synthetic_runs_on_the_realistic_engine_model() {
     let spec = synthetic();
-    let options = rerbr_car_physics::BuildOptions { engine: "realistic".to_string() };
-    let mut car = rerbr_car_physics::build_with(&spec, &options).unwrap();
+    let options = rerbr_car_physics::BuildOptions { engine: "realistic".to_string(), ..Default::default() };
+    let mut car = rerbr_car_physics::build_with(&spec, options).unwrap();
     let mut world = FlatPlane;
     let accel = accelerate(&mut car, &mut world, 25.0);
     eprintln!("synthetic realistic accel: 0-100 {:?} s", accel.t100);
     assert!(accel.finite);
     assert!(accel.t100.is_some_and(|t| t > 2.0 && t < 20.0), "0-100 {:?}", accel.t100);
     // `ngp` is NGP's port, not a model the physical car can run.
-    let bad = rerbr_car_physics::BuildOptions { engine: "ngp".to_string() };
-    assert!(rerbr_car_physics::build_with(&spec, &bad).is_err());
+    let bad = rerbr_car_physics::BuildOptions { engine: "ngp".to_string(), ..Default::default() };
+    assert!(rerbr_car_physics::build_with(&spec, bad).is_err());
 }
 
 #[test]
