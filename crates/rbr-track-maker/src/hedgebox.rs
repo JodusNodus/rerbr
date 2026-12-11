@@ -46,6 +46,12 @@ const EDGE_STEPS: usize = 4;
 /// either way, its depth on an ellipse at these shares of the half length, its top falling by [`DOME_FALL`] of the height.
 const DOME_STEPS: [f32; 5] = [0.3, 0.6, 0.82, 0.94, 1.];
 const DOME_FALL: f32 = 0.45;
+/// A rough row's closed end (shag from [`ROUGH_END_SHAG`]) rounds off as a shrub does, over this share of its height and
+/// at most [`ROUGH_END_LENGTH`] of the section: with a clipped row's flat face it stood as a cut column seen end on, a
+/// wall of leaf with square corners where the row stops (Theux 1.84 and 8.56 km).
+const ROUGH_END: f32 = 0.6;
+const ROUGH_END_LENGTH: f32 = 0.35;
+const ROUGH_END_SHAG: f32 = 0.5;
 /// Share of the section's height a rough hedge's hull reaches: the tufts standing on it make the rest of the crown. A
 /// clipped hedge's hull is its whole height ([`CLIP_TOP`]) and nothing stands over it: its tufts, shoots and face cards
 /// stood as ragged spikes and flat cards over a cut top (Chevron 4.95 km, /tmp/spa26/sec/chevron09/07/change-2.jpg).
@@ -305,14 +311,19 @@ pub fn part(
     let half = depth / 2.;
     // A closed end's rounding from where it starts: metres along, depth and top drawn in (m), metres walked round the side.
     let rounding: Vec<[f32; 4]> = {
-        let drawn: Vec<[f32; 3]> = if ends == Ends::Round {
+        let dome = |reach: f32| -> Vec<[f32; 3]> {
             std::iter::once(0.)
                 .chain(DOME_STEPS)
                 .map(|u| {
                     let f = (1. - u * u).max(0.).sqrt().max(0.05);
-                    [length / 2. * u, half * (1. - f), height * DOME_FALL * (1. - f)]
+                    [reach * u, half * (1. - f), height * DOME_FALL * (1. - f)]
                 })
                 .collect()
+        };
+        let drawn: Vec<[f32; 3]> = if ends == Ends::Round {
+            dome(length / 2.)
+        } else if shag >= ROUGH_END_SHAG {
+            dome((ROUGH_END * height).min(ROUGH_END_LENGTH * length))
         } else {
             let edge = (EDGE * height).min(EDGE_DEPTH * half);
             (0..=EDGE_STEPS)
@@ -907,6 +918,21 @@ mod tests {
                 .sum();
             assert!(face > 0.25 * height * depth, "{height}: {face}");
         }
+    }
+
+    #[test]
+    fn a_rough_rows_end_rounds_off_and_a_clipped_ones_stands() {
+        // The hull's top at the closed end over the row's (m; tufts and shoots aside): a clipped row's corner is rounded
+        // over 14 % of its height only.
+        let end_over_top = |shag: f32| {
+            let p = part(&plain_picture(), 1, 4., 2., 1., Ends::Last, [1, 1], shag, 0.);
+            let hull: Vec<[f32; 3]> = hull_triangles(&p, [4., 2.]).into_iter().flat_map(|(q, _)| q).collect();
+            let top = hull.iter().map(|v| v[1]).fold(0f32, f32::max);
+            let end = hull.iter().filter(|v| v[0] > 1.98).map(|v| v[1]).fold(0f32, f32::max);
+            end / top
+        };
+        let (clipped, rough) = (end_over_top(0.), end_over_top(0.8));
+        assert!(clipped > 0.8 && rough < 0.7, "{clipped:.2} {rough:.2}");
     }
 
     #[test]
