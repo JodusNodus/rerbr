@@ -304,10 +304,13 @@ fn terrain(route: &Route, control: &Control) -> Result<Terrain, String> {
         let bytes = if area { route.read_area(name)? } else { route.read(name)? };
         let pssg = Pssg::parse(bytes)?;
         let sources = material::read(&pssg);
-        let mut index = HashMap::<(String, u8), u32>::new();
-        let shaded = shader.shade(mesh::terrain(&pssg)?, &sources, &mut library);
+        let mut index = HashMap::<(String, u8, bool), u32>::new();
+        let meshes = mesh::terrain(&pssg)?;
+        let far = meshes.iter().any(|m| m.node.starts_with("LOW"));
+        let shaded = shader.shade(meshes, &sources, &mut library);
         for (level, m) in decal_levels(shaded.meshes) {
-            let slot = *index.entry((m.material.clone(), level)).or_insert_with(|| {
+            let low = m.node.starts_with("LOW");
+            let slot = *index.entry((m.material.clone(), level, low)).or_insert_with(|| {
                 let layers = shaded.layers.get(&m.material).cloned();
                 // A shaded material's fallback is its first layer, which `stage` takes from the layers.
                 let dds = if layers.is_some() {
@@ -327,13 +330,23 @@ fn terrain(route: &Route, control: &Control) -> Result<Terrain, String> {
                 };
                 // Decals lie on the ground they mark: drawn with their alpha.
                 let transparent = m.node.starts_with("DECAL");
+                let vista = m.node.starts_with("NONLOD");
+                // Where the file has its far ground, the detailed ground hands over to it (its thousands of materials
+                // a cell were most of a frame's draws); the vista stays as far as ReRBR sees.
+                let (lod_in, range) = match () {
+                    _ if low => (NEAR_GROUND, None),
+                    _ if transparent => (0., Some(DECAL_REACH)),
+                    _ if far && !vista => (0., Some(NEAR_GROUND)),
+                    _ => (0., None),
+                };
                 materials.push(stage::Material {
-                    name: format!("{file}:{}:{level}", m.material),
+                    name: format!("{file}:{}:{level}{}", m.material, if low { ":far" } else { "" }),
                     dds,
                     transparent,
-                    range: None,
+                    range,
+                    lod_in,
                     layers,
-                    grows: !transparent,
+                    grows: !transparent && !low,
                     ..stage::Material::default()
                 });
                 materials.len() as u32 - 1
@@ -363,6 +376,12 @@ fn terrain(route: &Route, control: &Control) -> Result<Terrain, String> {
 
 /// Steps a decal's vertex alpha is drawn in.
 const FADES: u8 = 4;
+/// How far the detailed ground is drawn where its file has the far ground (`LOW`), which is drawn from there, metres
+/// (the renderer reaches half as far again, `btb::REACH`). At 2 km against the whole reach, Poland 01's frame from the
+/// road went 12.5-13.7 to 6.8-8.1 ms (9400 draws, 7300 of them past 3 km).
+const NEAR_GROUND: f64 = 2000.;
+/// How far the ground's decals (road edges, dirt) are drawn, metres.
+const DECAL_REACH: f64 = 500.;
 
 /// `meshes` with each decal split by the fade of its triangles: the decal shaders (`decal_ao_vc.fx`) multiply the
 /// texture's alpha by the vertex `Color`'s alpha (a tyre strip fades along and across, mean 0.33; splats 0.95), which
