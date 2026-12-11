@@ -19,7 +19,7 @@ pub mod suspension;
 pub use car::Car;
 
 /// What a build chooses beyond the spec's core: the four wheel tyres (`[left front, right front, left rear,
-/// right rear]`, any model of our physics library: our brush on any compound, or NGP's tyre) and the engine
+/// right rear]`, any of our tyre models: our brush on any compound) and the engine
 /// model `rbr-engine` runs, by name (`curve` or `realistic`; `ngp` is NGP's port and not available here).
 pub struct BuildOptions {
     pub tyres: [Box<dyn Tyre>; 4],

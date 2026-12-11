@@ -148,6 +148,8 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 - 2026-12-11 (user): the tyre is not part of the car. It is a model of our physics library, and every car runs on our
   brush or on NGP's tyre, interchangeably: the car spec states the wheel it fits (size), the run picks the tyre model
   and compound. Replaces [physical-car.md](physical-car.md) decision 2's "derived at import, kept with the car".
+  Revised the same day (user): our physics builds only our engine and tyre models; bare RBR+NGP physics stays separate
+  and working, so NGP's tyre is not offered to our car (`rbr_tyre::ngp` removed).
 
 - 2026-12-10: a pack car's init files are built from its car spec in memory (`rbr_ngp_car::init_files`): `--car-spec`
   reads the spec directly (no temporary pack) and normal pack loading goes pack -> spec -> init files, proven

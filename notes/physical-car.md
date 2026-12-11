@@ -305,10 +305,9 @@ ours without.
 
 The tyre is no longer part of the car: `rerbr_tyre_model::wheel` is the car-neutral interface (`Tyre`,
 `Input`/`Force`/`Surface`, signs as the car takes them), implemented by our brush (`Brush` on a
-`BrushCompound`: `fit` calibration, carcass lateral stiffness, vertical solve, per-class friction) and by
-NGP's tyre (`rbr_tyre::ngp::Ngp` on a `Wheel`'s tables: the port's `patch_forces` plus its sticking state
-— deflection/torsion integrated from the slip velocity, clamped to the friction circle, blended in below
-2 m/s of contact speed; without it a locked wheel limit-cycles against the brakes and never stops). The
+`BrushCompound`: `fit` calibration, carcass lateral stiffness, vertical solve, per-class friction); NGP's
+tyre behind the same interface was measured once (the `ngp` row below) and removed by the user's revision
+of decision 2 (our car runs our models only). The
 car takes four tyres from the caller (`build_with`'s `BuildOptions.tyres`; `default_tyres()`, the default, is the brush on the default
 compound) and queries each tyre's loaded radius at the corner's quasi-static spring force, placing the hub
 there (two probes a step; carrying the deflection across steps limit-cycles). Corner radius is the fitted
@@ -318,7 +317,7 @@ bit-equal), else `tyre_radius`; corner width is the tread width, else `width`, e
 without a boot comes from `rbr_tyre::pack` (the pack's stated values over the DLL preset scaled by the car
 ratio and `Performance_NGP`²; verified exact against probed wheels on four cars).
 
-Pace (`examples/pace.rs --tyre brush-default|brush-ngp|ngp`, 42 cars, pad flat-out and declutched locked
+Pace (`examples/pace.rs --tyre brush-default|brush-ngp`, the `ngp` row from the removed wrapper, 42 cars, pad flat-out and declutched locked
 braking from 100 km/h; NGP side regenerated with the slice-1 method, t100 within 0.01 s of the slice-1
 table):
 
@@ -342,8 +341,12 @@ the camber growth term).
 1. The bar: the tolerances above with `max(band, 3 x floor)`; close enough = 90 % of car x metric pass and no car fails a
    whole test. Recalibrated after the first measurements.
 2. Tyre: not part of the car (revised by the user 2026-12-11; was derived at import into the car's spec). The tyre
-   is a model of our physics library: every car runs on our brush or on NGP's tyre, interchangeably. The spec
-   states the wheel the car fits (size); the run picks the tyre model and compound. Published parameters later.
+   is a model of our physics library: every car runs on any of our tyre models (the brush on any compound,
+   the loose tyre later). The spec states the wheel the car fits (size); the run picks the tyre model and
+   compound. Published parameters later. Revised by the user 2026-12-11: our car runs our engine and tyre models
+   only; NGP's tyre and NGP's engine stay in bare RBR+NGP physics, kept separate and working (NGP's tyre wrapper
+   `rbr_tyre::ngp` is removed). Car-against-car comparison on one tyre: our car and NGP's both on our brush
+   (`ngp-brush`).
 3. Surface friction: split. The world gives the material (class, wetness, looseness); each tyre compound gives its
    friction per material class (a pair property, as NGP has it).
 4. The contract lives in its own crate, `rerbr-car-contract`, and the physical car does not depend on `rbr-physics`:
