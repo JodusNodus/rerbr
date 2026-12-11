@@ -71,6 +71,7 @@ pub fn import(install: &Install, id: &str, options: &Options) -> Result<Report, 
     };
     control.check()?;
     let faces = collision::read(&route)?;
+    let line = onto_ground(line, &faces);
     let solids = solid_props(&route, control)?;
     let judged = if circuit { (0., line.length()) } else { (start, finish) };
     let codes = route.read_data("surface_materials.xml").map(|b| surface::Materials::parse(&b));
@@ -228,6 +229,60 @@ fn solid_props(route: &Route, control: &Control) -> Result<Vec<Triangle>, String
         solid::MIN_RISE
     ));
     Ok(out)
+}
+
+/// Farthest the road may climb or fall from one line point to the next, as a share of the distance, and the most it
+/// may differ besides, metres.
+const ROAD_GRADE: f64 = 0.4;
+const ROAD_STEP: f64 = 1.0;
+/// Farthest the line's first point may lie from the collision, metres.
+const ROAD_SEED: f64 = 10.;
+
+/// The road line with its heights on the collision. DiRT Rally 2.0's AI road lies off it in places (USA 02 4.5 m above
+/// along the whole route, France 02 3 to 8 m on 5 % of it), past the stage's 3 m test. From the first point's ground,
+/// each point takes the ground nearest the last one's within the road's grade, so it stays on the road under a bridge
+/// or over a tunnel; a point without such ground keeps its own height moved by the last offset, and the next is looked
+/// for there. France 02 still fails: 5 stretches of its road have no floor in `track.jpk` (bridges or tunnels whose
+/// collision is a prop's mesh, which `objects` does not read).
+fn onto_ground(line: Line, faces: &[collision::Face]) -> Line {
+    let triangles: Vec<Triangle> = faces
+        .iter()
+        .map(|f| {
+            let [a, b, c] = f.pos.map(frame::world);
+            Triangle { pos: [a, c, b], uv: [[0.; 2]; 3], normal: [[0.; 3]; 3], material: None }
+        })
+        .collect();
+    let grid = Grid::new(triangles.iter().collect(), 4.);
+    let first = line.points.first().copied().unwrap_or_default();
+    let mut offset = grid.ground(first[0], first[1], first[2]).map_or(0., |(z, _)| z - first[2]);
+    if offset.abs() > ROAD_SEED {
+        offset = 0.;
+    }
+    let mut last: Option<([f64; 3], f64)> = None;
+    let points = line
+        .points
+        .iter()
+        .map(|&p| {
+            let (expect, reach) = match last {
+                Some((q, z)) => (z, ROAD_STEP + ROAD_GRADE * (p[0] - q[0]).hypot(p[1] - q[1])),
+                None => (p[2] + offset, ROAD_STEP),
+            };
+            let z = match grid.ground(p[0], p[1], expect).filter(|(z, _)| (z - expect).abs() <= reach) {
+                Some((z, _)) => {
+                    offset = z - p[2];
+                    z
+                }
+                None => {
+                    // Over a gap the line's own rise leads, so the road is found again past it, not ground above.
+                    last = None;
+                    return [p[0], p[1], p[2] + offset];
+                }
+            };
+            last = Some((p, z));
+            [p[0], p[1], z]
+        })
+        .collect();
+    Line::new(points, line.width)
 }
 
 /// The collision in the stage's world with RBR ids, and the count of each code's triangles. `DEFA` takes the road
