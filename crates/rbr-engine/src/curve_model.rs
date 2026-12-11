@@ -136,7 +136,9 @@ mod tests {
     fn wide_open_throttle_follows_the_curve_and_the_limit_cuts_it() {
         let mut m = model();
         assert!((at(&mut m, 4000.0, 1.0) - 400.0).abs() < 1e-3);
-        assert!((at(&mut m, 2000.0, 0.5) - 0.5 * (300.0 + 100.0 / 3.0)).abs() < 1e-3);
+        // Half throttle at 2000 rpm: half the curve there, less the closed share's braking.
+        let half = 0.5 * (300.0 + 100.0 / 3.0) - 0.5 * 0.25 * 400.0 * (2000.0 / 7000.0);
+        assert!((at(&mut m, 2000.0, 0.5) - half).abs() < 1e-3);
         assert_eq!(at(&mut m, 7000.0, 1.0), 0.0);
         assert_eq!(at(&mut m, 8000.0, 1.0), 0.0);
     }
