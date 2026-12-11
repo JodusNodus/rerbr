@@ -1467,8 +1467,11 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   dimpled grade. On 57 video pairs ours / video luma is road 0.87 (open 0.90, wooded 0.78), verge 1.10, field 0.86, crowns
   1.17, conifers 1.12, hedges 1.10, walls 0.85, sky 0.98 (the heavy 14:00 November grade: road 0.95, crowns 0.98, sky 0.93).
   `clear` draws the sky at chroma 0.39 (pale, no cumulus); a grade's sky boost (x2.5) reaches 0.35 and turns the walls b -9.
-- Road look under the low sun: `finish.normal` 1.0 draws cobbles; 0.25 with `sheen` 0.3 and `surface.grain` 0.2 draws
-  smooth asphalt (road luma spread at Chevron s5114 10.9 -> 4.0, s5601 24.5 -> 11.6; luma 93 -> 95, video 103).
+- Road look under the low sun: `finish.normal` 1.0 draws cobbles; 0.25 with `sheen` 0.3 and `surface.grain` 0.2 drew
+  smooth asphalt under the 6 Dec sky (road luma spread at Chevron s5114 10.9 -> 4.0, s5601 24.5 -> 11.6; luma 93 -> 95,
+  video 103), but under the stage's own dimpled 09:30 sky it reads as cobbles 0.2-0.4 m across within 10 m of the car
+  (Chevron route 4.9-5.0 km; the map's own grain is 1-3 cm, the shading clusters it). 0.1 is fine asphalt: near-road luma
+  spread 13.5 (0.25), 8.5 (0.1), 7.8 (0.05), 7.4 (none), mean unchanged (Chevron s4940, 11 Dec).
 - The ground's blue cast is shade lit only by the sky: cloud shadows under `partly` (road b -4.6 at 14:00), long tree
   shadows under `dimpled` at 09:30 (road b -4.4). `sky_tint` 0.3 greys that light (dimpled road b -4.4 -> +2.0); a white
   balance in the LUT instead turns the sunlit spots yellow. The renderer exposes a fully sunlit view `post::SUN_EXPOSURE` 1.5 stops down x the sunlit share of the ground in view, so sun read darker than cloud
