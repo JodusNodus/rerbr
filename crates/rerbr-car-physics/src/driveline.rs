@@ -12,8 +12,9 @@
 //! torque from the faster output to the slower, limited to the impulse that would equalise the two speeds
 //! that step (so a lock is rigid that step, never a stiff spring worn at 7 ms). Gear shifts are the
 //! control's flags, timed by the core's shift times with the documented defaults where the core lacks them,
-//! and phased: the torque cut (zero throttle and `shift_cut` to the engine model) runs only while the
-//! gear is out (latency + disengage), the engine's speed falling or blipping toward the next gear's
+//! and phased: through the latency (the request not yet at the actuator) the old gear drives on; the
+//! torque cut (zero throttle and `shift_cut` to the engine model) runs only while the gear is out
+//! (disengage), the engine's speed falling or blipping toward the next gear's
 //! speed; at the engage phase the gear engages, the clutch's capacity and the throttle passed to the
 //! model ramp back together. The automatic shift that drives the tests lives in [`crate::support`]: aids
 //! belong in gameplay, not in the car.
@@ -390,12 +391,14 @@ enum ShiftKind {
     NeutralIn,
 }
 
-/// A shift in progress's timers: seconds left in the gear-out phase (latency + disengage) and in the
-/// engage phase, with the engage phase's total for its ramp.
+/// A shift in progress's timers: seconds left in the latency (the request has not reached the
+/// actuator: the old gear stays in and drives as before), in the gear-out phase (disengage) and in
+/// the engage phase, with the engage phase's total for its ramp.
 #[derive(Clone, Copy, Debug)]
 struct Shift {
     target: i32,
     kind: ShiftKind,
+    latency_left: f32,
     out_left: f32,
     engage_left: f32,
     engage_total: f32,
@@ -484,10 +487,11 @@ impl DriveState {
                         ShiftKind::Up
                     };
                     // Out of neutral there is no gear to come out, so no gear-out phase runs.
-                    let out = if kind == ShiftKind::NeutralIn { 0.0 } else { d.shift_latency + d.gear_disengage };
+                    let out = if kind == ShiftKind::NeutralIn { 0.0 } else { d.gear_disengage };
                     self.shift = Some(Shift {
                         target,
                         kind,
+                        latency_left: d.shift_latency,
                         out_left: out,
                         engage_left: d.gear_engage,
                         engage_total: d.gear_engage,
@@ -505,7 +509,8 @@ impl DriveState {
         let pedal_throttle = control.throttle.clamp(0.0, 1.0);
         // Shift phases and the engine inputs each passes (the engine model's `shift_cut` stays the
         // interface; the driveline decides the throttle it carries):
-        // - gear out (latency + disengage): no clutch capacity. An upshift passes zero throttle with
+        // - latency: the old gear drives on the pedals as they are (the actuator has not started).
+        // - gear out (disengage): no clutch capacity. An upshift passes zero throttle with
         //   `shift_cut`, so the unloaded engine's own braking pulls its speed down toward the next
         //   gear's instead of flaring on the cut share alone; a downshift passes a blip throttle
         //   (no cut) proportional to the error to the target gear's gearbox speed, the sources'
@@ -520,7 +525,12 @@ impl DriveState {
             // The blip a downshift asks for now: proportional to the error to the target gear's speed.
             let blip =
                 ((driven_mean * d.ratio(sh.target) - self.engine_speed) * defaults::SHIFT_BLIP_GAIN).clamp(0.0, 1.0);
-            if sh.out_left > 0.0 {
+            if sh.latency_left > 0.0 {
+                // The latency: the core's delay between the request and the actuator starting. Nothing
+                // has moved yet, so the old gear drives on the pedals as they are.
+                sh.latency_left -= dt;
+                self.shift = Some(sh);
+            } else if sh.out_left > 0.0 {
                 sh.out_left -= dt;
                 shift_factor = 0.0;
                 match sh.kind {
@@ -602,7 +612,8 @@ impl DriveState {
         let engine_pred = (self.engine_speed + engine_torque / d.engine_inertia * dt).max(0.0);
 
         // The wheels' predicted spins without drive: the tyres' reaction, rolling moments and brakes.
-        // A brake that alone would reverse a wheel holds it at rest instead (static friction at the disc).
+        // A brake that alone would reverse a wheel holds it at rest instead, and a wheel at rest stays
+        // there while the brake can hold the other torques (static friction at the disc).
         let pedal_brake = control.brake.clamp(0.0, 1.0);
         let pedal_hand = control.handbrake.clamp(0.0, 1.0);
         let mut spins_out = [0.0f32; 4];
@@ -615,7 +626,7 @@ impl DriveState {
             } else if spin < 0.0 {
                 brake
             } else {
-                0.0
+                -other.clamp(-brake, brake)
             };
             let mut next = spin + (other + brake_torque) / wheel_inertias[i] * dt;
             if spin != 0.0 && next * spin < 0.0 && other.abs() <= brake {
@@ -964,8 +975,9 @@ mod tests {
     fn an_upshift_at_full_throttle_neither_flares_nor_bogs() {
         // Margins, stated: during the shift the engine may not flare past its pre-shift speed by
         // more than 20 rad/s (about 190 rpm), nor dip under the road speed's speed in the new gear
-        // by more than 30 rad/s (about 290 rpm) - a real engagement reconciles the remainder.
-        let d = test_driveline();
+        // by more than 30 rad/s (about 290 rpm) - a real engagement reconciles the remainder. From the
+        // actuator's start: through the latency the old gear drives on (the next test).
+        let d = Driveline { shift_latency: 0.0, ..test_driveline() };
         let pre = 650.0;
         let mut s = test_state(&d, 1, pre);
         let mut spins = [pre / d.ratio(1); 4];
@@ -987,6 +999,42 @@ mod tests {
         assert_eq!(s.gear, 2);
         assert!(hi <= pre + 20.0, "flare: {hi:.0} over pre {pre:.0}");
         assert!(lo >= sync_next - 30.0, "bog: {lo:.0} under sync {sync_next:.0}");
+    }
+
+    #[test]
+    fn through_the_latency_the_old_gear_drives_on() {
+        // Until the actuator starts the request changes nothing: first gear stays in, the throttle
+        // passed is the pedal's and the clutch stays engaged; the gear comes out only after it.
+        let d = test_driveline();
+        let mut s = test_state(&d, 1, 400.0);
+        let mut spins = [400.0 / d.ratio(1); 4];
+        let dt = 1.0 / 720.0;
+        let latency_steps = (d.shift_latency / dt) as usize;
+        for step in 0..latency_steps {
+            let c = CarControl { throttle: 1.0, flags: if step == 0 { 0x01 } else { 0 }, ..Default::default() };
+            step_drive(&mut s, &d, dt, &c, &mut spins);
+            assert_eq!((s.gear, s.throttle, s.clutch_engagement), (1, 1.0, 1.0), "step {step}");
+        }
+        for _ in 0..4 {
+            step_drive(&mut s, &d, dt, &CarControl { throttle: 1.0, ..Default::default() }, &mut spins);
+        }
+        assert_eq!((s.throttle, s.clutch_engagement), (0.0, 0.0), "the gear is out after the latency");
+    }
+
+    #[test]
+    fn a_braked_wheel_at_rest_stays_there() {
+        // A locked wheel under a tyre torque the brake can hold stays at rest every step (it used to
+        // take one free step whenever its spin was exactly zero, chattering between 0 and a creep).
+        let d = test_driveline();
+        let mut s = test_state(&d, 0, 100.0);
+        let mut spins = [0.0f32; 4];
+        let c = CarControl { brake: 1.0, ..Default::default() };
+        for _ in 0..10 {
+            // A braking tyre force of 3 kN on each wheel (torque 930 N m forward at 0.31 m) under 1500 N m.
+            spins =
+                s.step(&d, 0.007, &c, &spins, &[1.0; 4], &[-3000.0; 4], &[0.0; 4], &[0.31; 4], &[1500.0; 4], 0.0, 20.0);
+            assert_eq!(spins, [0.0; 4]);
+        }
     }
 
     #[test]
