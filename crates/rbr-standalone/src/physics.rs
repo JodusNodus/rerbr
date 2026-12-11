@@ -121,6 +121,12 @@ impl PhysicsStep for Runner<'_> {
 /// `--physics` (`profile`) on the car in `playback`, `car` its identity: fresh models of the profile's systems for the
 /// runs on this thread (none for NGP 7's).
 pub fn fit_physics(playback: &Playback, profile: Profile, car: &rbr_engine::Car) -> Result<(), String> {
+    if profile.is_physical() {
+        return Err(
+            "--physics physical steps our physical car against the booted world; it is not fitted into NGP's car (headless --autopilot only)"
+                .into(),
+        );
+    }
     let engine = match profile.engine {
         "ngp" => None,
         name => rbr_engine::model(name, &layout::engine_params(playback, car.clone()))?,

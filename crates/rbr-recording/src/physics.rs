@@ -7,7 +7,7 @@
 /// Every `--physics` profile and its version now. `experimental` is ReRBR's physics: its engine, its tyre and the hub's own
 /// force path (`notes/physics.md`) together (0.3.0); the dev profiles take parts of it: `experimental-engine` without the
 /// tyre, `ngp-brush` the tyre alone, `ngp-path` the force path alone, and the `-full` two the full path.
-pub const VERSIONS: [(&str, &str); 7] = [
+pub const VERSIONS: [(&str, &str); 8] = [
     ("ngp", NGP_VERSION),
     ("experimental", "0.3.0"),
     ("experimental-engine", "0.2.0"),
@@ -15,6 +15,7 @@ pub const VERSIONS: [(&str, &str); 7] = [
     ("ngp-path", "0.2.0"),
     ("experimental-path-full", "0.1.0"),
     ("ngp-path-full", "0.1.0"),
+    ("physical", "0.1.0"),
 ];
 
 /// The profile `--physics` named before `experimental` took the tyre as well: the engine and the tyre (0.1.0 was its
@@ -135,6 +136,7 @@ impl PhysicsId {
             "ngp-path" => format!("NGP {NGP_VERSION} with ReRBR hub force path {version}"),
             "experimental-path-full" => format!("ReRBR with full hub force path {version}"),
             "ngp-path-full" => format!("NGP {NGP_VERSION} with ReRBR full hub force path {version}"),
+            "physical" => format!("ReRBR physical car {version}"),
             other => format!("{other} {version}"),
         }
     }

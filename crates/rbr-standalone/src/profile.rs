@@ -4,6 +4,14 @@
 use rbr_physics::wheel::layout::ForcePath;
 use rbr_tyre::Tuning;
 
+/// Which car a run steps: NGP's faithful car (the port, in the booted world), or our physical car
+/// (`rerbr-car-physics`, stepped against the world through the contract; slice 4, headless stage runs).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CarKind {
+    Ngp,
+    Physical,
+}
+
 /// The model of each system a run steps.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Profile {
@@ -26,6 +34,9 @@ pub struct Profile {
     /// strut's axis; the others along the hub's own path, with the pack's wheel rate kept or not (`notes/physics.md`,
     /// "Force path").
     pub force_path: ForcePath,
+    /// Which car the profile steps ([`CarKind`]); the model names above are the NGP car's for `Ngp` and the
+    /// physical car's own engine and tyre for `Physical`.
+    pub car: CarKind,
 }
 
 impl Profile {
@@ -38,6 +49,7 @@ impl Profile {
         aero: "ngp",
         drive_loss: None,
         force_path: ForcePath::Strut,
+        car: CarKind::Ngp,
     };
     /// ReRBR experimental physics, built on NGP 7 (the launcher's Settings > Experimental): its engine model, the aero
     /// fitted on the real cars (`wings+downforce`), four-wheel-drive cars that lose 17 % from the engine's whole
@@ -53,6 +65,7 @@ impl Profile {
         aero: "wings+downforce",
         drive_loss: Some(17),
         force_path: ForcePath::RatePreserving,
+        car: CarKind::Ngp,
     };
     /// The experimental physics without the brush tyre: NGP's tyre under the engine, aero and drivetrain. A dev
     /// profile (the engine's comparisons); the launcher does not offer it.
@@ -69,8 +82,17 @@ impl Profile {
     pub const EXPERIMENTAL_PATH_FULL: Profile =
         Profile { name: "experimental-path-full", force_path: ForcePath::Full, ..Profile::EXPERIMENTAL };
     pub const NGP_PATH_FULL: Profile = Profile { name: "ngp-path-full", force_path: ForcePath::Full, ..Profile::NGP };
+    /// Our physical car (`rerbr-car-physics`) on the booted stage's world, a dev profile for headless
+    /// `--autopilot` stage runs (slice 4): the stage, timing and progress are the booted world's, the car is
+    /// built from the chosen pack car's spec core (the surface's variant and default setup, the calibrated
+    /// brush tyres, the `curve` engine) and stepped at the physics step against `StageWorld` through the
+    /// contract. NGP's car stays parked at the start in the booted world, never stepped (no contact between
+    /// the cars exists yet: contract item 5). Not fitted into NGP's car (`fit_physics` refuses it); `--live`,
+    /// recordings and replays refuse it in `args`.
+    pub const PHYSICAL: Profile =
+        Profile { name: "physical", engine: "curve", tyre: "brush", car: CarKind::Physical, ..Profile::NGP };
     /// The profiles `--physics` takes.
-    pub const ALL: [Profile; 7] = [
+    pub const ALL: [Profile; 8] = [
         Profile::NGP,
         Profile::EXPERIMENTAL,
         Profile::EXPERIMENTAL_ENGINE,
@@ -78,6 +100,7 @@ impl Profile {
         Profile::NGP_PATH,
         Profile::EXPERIMENTAL_PATH_FULL,
         Profile::NGP_PATH_FULL,
+        Profile::PHYSICAL,
     ];
 
     /// The profile `name` names; a retired name (`rbr_recording::physics::retired`) names `experimental` (old replays
@@ -90,6 +113,11 @@ impl Profile {
     /// Whether it is NGP 7's.
     pub fn is_ngp(self) -> bool {
         self == Profile::NGP
+    }
+
+    /// Whether it steps our physical car.
+    pub fn is_physical(self) -> bool {
+        self.car == CarKind::Physical
     }
 }
 
@@ -126,5 +154,12 @@ mod tests {
             "the tyre alone"
         );
         assert_eq!(Profile::named("realistic"), None);
+        let physical = Profile::named("physical").unwrap();
+        assert!(physical.is_physical() && !physical.is_ngp());
+        assert_eq!(
+            physical,
+            Profile { name: "physical", engine: "curve", tyre: "brush", car: CarKind::Physical, ..Profile::NGP }
+        );
+        assert!(!experimental.is_physical() && !ngp_brush.is_physical());
     }
 }
