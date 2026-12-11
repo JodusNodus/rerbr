@@ -1,9 +1,9 @@
 //! One wheel's tyre behind a car-neutral interface: what a car asks of a tyre model and what it gets back,
 //! in the car's own signs (the ones `rerbr-car-physics` stepped its slice-1 brush with). The tyre is not
 //! part of the car (user decision 2026-12-11, `notes/physical-car.md` decision 2): a car fits a wheel of a
-//! stated size, the run picks the tyre model and compound, and every car runs on any of them. The models
-//! implementing this trait live beside it (the brush here, [`Brush`]) or in `rbr-tyre` (NGP's tyre, which
-//! needs `rbr-physics`); neither model's internals shape these inputs.
+//! stated size, the run picks the tyre model and compound, and every car runs on any of them. Only our models
+//! implement it (the brush here, [`Brush`]; NGP's tyre stays in NGP's own physics); no model's internals
+//! shape these inputs.
 //!
 //! Signs: `v_forward`/`v_left` are the contact point's velocities along the wheel's rolling and left
 //! directions (m/s), `spin` positive rolling forward (rad/s), `load` the normal force (N, 0 airborne),

@@ -25,3 +25,6 @@ rbr-school = { path = "../rbr-school" }
 rbr-session = { path = "../rbr-session" }
 rbr-tyre = { path = "../rbr-tyre" }
 rerbr-car-contract = { path = "../rerbr-car-contract" }
+rerbr-car-physics = { path = "../rerbr-car-physics" }
+rerbr-car-tests = { path = "../rerbr-car-tests" }
+rerbr-tyre-model = { path = "../rerbr-tyre-model" }

@@ -59,18 +59,26 @@ pub fn import(install: &Install, id: &str, options: &Options) -> Result<Report, 
     }
     let control = &options.control;
     control.say(&format!("reading {}", route.id()));
-    let (length, line, start, finish, splits, circuit) = if route.is_rallycross() {
+    let (length, line, start, finish, splits, course) = if route.is_rallycross() {
         let (lap, line, start, finish, splits) = lap_line(&route)?;
         control.say(&format!("lap {:.0} m on a {:.0} m closed road line", lap.length, line.length()));
-        (lap.length, line, start, finish, splits, true)
+        (lap.length, line, start, finish, splits, None)
     } else {
         let course = route::course(&route)?;
         let (line, start, finish, splits) = centre_line(&route, &course)?;
         control.say(&format!("course {:.0} m on a {:.0} m road line", course.length(), line.length()));
-        (course.length(), line, start, finish, splits, false)
+        (course.length(), line, start, finish, splits, Some(course))
     };
+    let circuit = course.is_none();
     control.check()?;
     let faces = collision::read(&route)?;
+    let gates: Vec<[f64; 3]> = course.iter().flat_map(|c| &c.gates).map(|g| frame::world(g.crossing)).collect();
+    let line = onto_ground(line, &faces, &gates);
+    // A point moved onto the gates moves the marks along the line.
+    let (start, finish, splits) = match &course {
+        Some(course) => marks(&line, course)?,
+        None => (start, finish, splits),
+    };
     let solids = solid_props(&route, control)?;
     let judged = if circuit { (0., line.length()) } else { (start, finish) };
     let codes = route.read_data("surface_materials.xml").map(|b| surface::Materials::parse(&b));
@@ -148,29 +156,38 @@ pub(crate) fn centre_line(route: &Route, course: &route::Course) -> Result<(Line
     let road = route::road(route)?;
     let mut points: Vec<[f64; 3]> = road.iter().map(|s| frame::world(s.centre())).collect();
     let mut width: Vec<f64> = road.iter().map(|s| f64::from(s.width)).collect();
-    let gate = |distance: f64| {
-        course.gates.iter().min_by(|a, b| (a.distance - distance).abs().total_cmp(&(b.distance - distance).abs()))
-    };
-    let at = |line: &Line, distance: f64| -> Result<f64, String> {
-        let g = gate(distance).ok_or("course without gates")?;
-        let (s, off) = rbr_btb_writer::road::project(line, frame::world(g.crossing));
-        if off > GATE_OFF_ROAD {
-            return Err(format!("the gate at {distance:.0} m lies {off:.1} m off the AI road"));
-        }
-        Ok(s)
-    };
     let mut line = Line::new(points.clone(), width.clone());
-    if at(&line, course.finish)? < at(&line, course.start)? {
+    if gate_at(&line, course, course.finish)? < gate_at(&line, course, course.start)? {
         points.reverse();
         width.reverse();
         line = Line::new(points, width);
     }
-    let (start, finish) = (at(&line, course.start)?, at(&line, course.finish)?);
-    let splits = course.splits.iter().map(|&d| at(&line, d)).collect::<Result<Vec<_>, _>>()?;
+    let (start, finish, splits) = marks(&line, course)?;
+    Ok((line, start, finish, splits))
+}
+
+/// The arc length on `line` of the gate nearest `distance` along `course`: its crossing projected onto the line.
+fn gate_at(line: &Line, course: &route::Course, distance: f64) -> Result<f64, String> {
+    let g = course
+        .gates
+        .iter()
+        .min_by(|a, b| (a.distance - distance).abs().total_cmp(&(b.distance - distance).abs()))
+        .ok_or("course without gates")?;
+    let (s, off) = rbr_btb_writer::road::project(line, frame::world(g.crossing));
+    if off > GATE_OFF_ROAD {
+        return Err(format!("the gate at {distance:.0} m lies {off:.1} m off the AI road"));
+    }
+    Ok(s)
+}
+
+/// The arc lengths on `line` of `course`'s start, finish and intermediate splits.
+fn marks(line: &Line, course: &route::Course) -> Result<(f64, f64, Vec<f64>), String> {
+    let (start, finish) = (gate_at(line, course, course.start)?, gate_at(line, course, course.finish)?);
+    let splits = course.splits.iter().map(|&d| gate_at(line, course, d)).collect::<Result<Vec<_>, _>>()?;
     if finish - start < 100. || splits.iter().any(|&s| s <= start || s >= finish) {
         return Err(format!("the course does not run along the AI road ({start:.0} to {finish:.0} m)"));
     }
-    Ok((line, start, finish, splits))
+    Ok((start, finish, splits))
 }
 
 /// A rallycross lap as a ring (the first point repeated at the end) in the stage's world: the race branch of the AI
@@ -228,6 +245,77 @@ fn solid_props(route: &Route, control: &Control) -> Result<Vec<Triangle>, String
         solid::MIN_RISE
     ));
     Ok(out)
+}
+
+/// Farthest the road may climb or fall from one line point to the next, as a share of the distance, and the most it
+/// may differ besides, metres.
+const ROAD_GRADE: f64 = 0.4;
+const ROAD_STEP: f64 = 1.0;
+/// Farthest the line's first point may lie from the collision, metres.
+const ROAD_SEED: f64 = 10.;
+/// Farthest a line point without ground under it may lie from the progress gates' line, metres (France 02's AI road
+/// runs up to 13 m beside the road through wide hairpins).
+const GATES_REACH: f64 = 16.;
+
+/// The road line with its heights on the collision. DiRT Rally 2.0's AI road lies off it in places (USA 02 4.5 m above
+/// along the whole route, France 02 3 to 8 m on 5 % of it), past the stage's 3 m test. From the first point's ground,
+/// each point takes the ground nearest the last one's within the road's grade, so it stays on the road under a bridge
+/// or over a tunnel. A point without such ground, where the AI road runs beside the road (France 02: 1 to 13 m through
+/// its wide hairpins, 4 to 8 m off a 6 m road from 10.1 to 10.6 km), moves onto the line of the progress `gates`'
+/// crossings, which lie on the road (`collision` tests every gate); else it keeps its own height moved by the last
+/// offset, and the next is looked for there.
+fn onto_ground(line: Line, faces: &[collision::Face], gates: &[[f64; 3]]) -> Line {
+    let triangles: Vec<Triangle> = faces
+        .iter()
+        .map(|f| {
+            let [a, b, c] = f.pos.map(frame::world);
+            Triangle { pos: [a, c, b], uv: [[0.; 2]; 3], normal: [[0.; 3]; 3], material: None }
+        })
+        .collect();
+    let grid = Grid::new(triangles.iter().collect(), 4.);
+    let guide = (gates.len() >= 2).then(|| Line::new(gates.to_vec(), vec![0.; gates.len()]));
+    let on_gates = |p: [f64; 3]| {
+        let guide = guide.as_ref()?;
+        let (s, off) = rbr_btb_writer::road::project(guide, p);
+        let q = guide.sample(s).0;
+        let (z, _) = rbr_btb_writer::corridor::ground_near(&grid, q).filter(|_| off <= GATES_REACH)?;
+        Some([q[0], q[1], z])
+    };
+    let first = line.points.first().copied().unwrap_or_default();
+    let mut offset = grid.ground(first[0], first[1], first[2]).map_or(0., |(z, _)| z - first[2]);
+    if offset.abs() > ROAD_SEED {
+        offset = 0.;
+    }
+    let mut last: Option<([f64; 3], f64)> = None;
+    let points = line
+        .points
+        .iter()
+        .map(|&p| {
+            let (expect, reach) = match last {
+                Some((q, z)) => (z, ROAD_STEP + ROAD_GRADE * (p[0] - q[0]).hypot(p[1] - q[1])),
+                None => (p[2] + offset, ROAD_STEP),
+            };
+            let z = match grid.ground(p[0], p[1], expect).filter(|(z, _)| (z - expect).abs() <= reach) {
+                Some((z, _)) => {
+                    offset = z - p[2];
+                    z
+                }
+                None => {
+                    if let Some(q) = on_gates(p) {
+                        offset = q[2] - p[2];
+                        last = Some((q, q[2]));
+                        return q;
+                    }
+                    // Over a gap the line's own rise leads, so the road is found again past it, not ground above.
+                    last = None;
+                    return [p[0], p[1], p[2] + offset];
+                }
+            };
+            last = Some((p, z));
+            [p[0], p[1], z]
+        })
+        .collect();
+    Line::new(points, line.width)
 }
 
 /// The collision in the stage's world with RBR ids, and the count of each code's triangles. `DEFA` takes the road

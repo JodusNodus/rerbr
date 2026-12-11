@@ -1381,7 +1381,7 @@ fn the_ground_query_hits_where_the_wheel_probe_hit() {
             let runner = live.runner();
             let mem = runner.image();
             let car = mem.u32(rbr_physics::step::runner::CAR_PTR);
-            let world = rbr_physics::step::read::StageWorld(runner);
+            let world = rbr_physics::step::read::StageWorld::new(runner);
             for k in 0..4u32 {
                 let wheel = mem.u32(rbr_physics::car_body::layout::wheel_list_at(car, k));
                 if wheel == 0 || mem.u32(wheel + 0xc20) == 0 {
@@ -1423,6 +1423,241 @@ fn the_ground_query_hits_where_the_wheel_probe_hit() {
         assert!(probe_hits > 1000, "too few probe hits: {probe_hits}");
         assert_eq!(agreed, probe_hits, "{disagreed} of {probe_hits} probe hits differ from the ground query");
     });
+}
+
+/// One ground ray (`from`, unit `dir`, `len`) for the queries below.
+type GroundRay = ([f32; 3], [f32; 3], f32);
+
+/// Boots `map` (untracked allocator, as `Live::boot` runs it), drives the start straight on a fixed schedule and
+/// collects the wheel probes' centre rays and a column of rays around the car (down at offsets, sideways, up, far
+/// and short), so the queries below run over hits and misses on a real stage. The boot and drive are the same
+/// schedule the NGP-car test below steps, so the rays are fixed for a stage.
+fn ground_drive(
+    data: &Data,
+    ngp: &std::path::Path,
+    map: u32,
+    preset: Preset,
+) -> (rbr_physics::step::runner::Playback, Vec<GroundRay>) {
+    let season = Season::load();
+    let weather = weather::quick_race(&season, map, preset, Draws::default()).unwrap();
+    let name = weather.stage();
+    let race = boot::Race::quick_race(map, 5, boot::default_tyre(boot::surface(map)), weather, ngp.to_path_buf());
+    let stage = stage_data(data, &name, race.car).unwrap();
+    let (playback, _) = crate::physics::boot_playback(data, &stage, &name, &race, false).unwrap();
+    let mut rays = Vec::new();
+    for step in 0..1600u32 {
+        let q = QuantizedControl {
+            throttle: 255,
+            handbrake: if step < 100 { 255 } else { 0 },
+            ..QuantizedControl::default()
+        };
+        let mut control = q.car_control();
+        if step == 100 {
+            // Select first gear, as the NGP-car test does.
+            control.flags = 0x04;
+            control.gear = Some(1);
+        }
+        let bytes = payload(&control, 0);
+        playback.step(Some(&bytes), 1);
+        if step < 200 || step % 10 != 0 {
+            continue;
+        }
+        let mem = playback.runner.image();
+        let car = mem.u32(rbr_physics::step::runner::CAR_PTR);
+        let pos = [0x140, 0x144, 0x148].map(|o| mem.f32(car + o));
+        for k in 0..4u32 {
+            let wheel = mem.u32(rbr_physics::car_body::layout::wheel_list_at(car, k));
+            if wheel == 0 || mem.u32(wheel + 0xc20) == 0 {
+                continue;
+            }
+            let from = [0xdb0, 0xdb4, 0xdb8].map(|o| mem.f32(wheel + o));
+            let to = [0xdc0, 0xdc4, 0xdc8].map(|o| mem.f32(wheel + o));
+            let delta = std::array::from_fn(|i| to[i] - from[i]);
+            let len = delta.iter().map(|v| v * v).sum::<f32>().sqrt();
+            if len > 0.0 && delta.iter().all(|v| v.is_finite()) {
+                rays.push((from, delta.map(|v| v / len), len));
+            }
+        }
+        let at = |o: [f32; 3]| std::array::from_fn(|i| pos[i] + o[i]);
+        for off in
+            [[0.0, 0.0, 3.0], [5.0, 0.0, 3.0], [-5.0, 0.0, 3.0], [0.0, 5.0, 3.0], [0.0, -5.0, 3.0], [5.0, 5.0, 3.0]]
+        {
+            rays.push((at(off), [0.0, 0.0, -1.0], 8.0));
+        }
+        rays.push((at([0.0, 0.0, 1.0]), [1.0, 0.0, 0.0], 20.0));
+        rays.push((at([0.0, 0.0, 1.0]), [0.0, -1.0, 0.0], 20.0));
+        rays.push((at([0.0, 0.0, 0.0]), [0.0, 0.0, 1.0], 5.0));
+        rays.push((at([0.0, 0.0, 50.0]), [0.0, 0.0, -1.0], 2.0));
+        rays.push((at([0.0, 0.0, 100.0]), [0.0, 0.0, -1.0], 500.0));
+        rays.push((at([0.0, 0.0, 3.0]), [0.0, 0.0, -1.0], 0.001));
+    }
+    (playback, rays)
+}
+
+/// FNV-1a over the bits of one ground result and the surface reads below.
+fn ground_hash(
+    world: &rbr_physics::step::read::StageWorld,
+    rays: &[GroundRay],
+    dump: Option<&std::path::Path>,
+) -> (u64, usize, usize, Vec<String>) {
+    use rerbr_car_contract::WorldQuery;
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    let mut mix = |v: u64| h = (h ^ v).wrapping_mul(0x0000_0100_0000_01b3);
+    let (mut hits, mut misses) = (0usize, 0usize);
+    let mut lines = Vec::new();
+    for (from, dir, len) in rays {
+        match world.ground(*from, *dir, *len) {
+            Some(hit) => {
+                hits += 1;
+                mix(1);
+                for v in hit
+                    .point
+                    .iter()
+                    .chain(hit.normal.iter())
+                    .chain([hit.surface_blend, hit.wetness, hit.soil_depth].iter())
+                {
+                    mix(u64::from(v.to_bits()));
+                }
+                for t in hit.surface_tags {
+                    mix(u64::from(t));
+                }
+                lines.push(format!(
+                    "hit p={:08x?} n={:08x?} tags={:?} blend={:08x} wet={:08x} soil={:08x}",
+                    hit.point.map(f32::to_bits),
+                    hit.normal.map(f32::to_bits),
+                    hit.surface_tags,
+                    hit.surface_blend.to_bits(),
+                    hit.wetness.to_bits(),
+                    hit.soil_depth.to_bits()
+                ));
+            }
+            None => {
+                misses += 1;
+                mix(0);
+                lines.push("miss".to_string());
+            }
+        }
+    }
+    for tag in (0..256u32).chain([256, 300, 1000]) {
+        let s = world.surface(tag);
+        mix(u64::from(tag));
+        mix(u64::from(s.class));
+        mix(u64::from(s.friction_static.to_bits()));
+        mix(u64::from(s.friction_kinetic.to_bits()));
+        mix(u64::from(s.wetness.to_bits()));
+        lines.push(format!(
+            "surface {tag} class={} static={:08x} kinetic={:08x} wet={:08x}",
+            s.class,
+            s.friction_static.to_bits(),
+            s.friction_kinetic.to_bits(),
+            s.wetness.to_bits()
+        ));
+    }
+    if let Some(path) = dump {
+        std::fs::write(path, lines.join("\n")).unwrap();
+    }
+    (h, hits, misses, lines)
+}
+
+/// The stage queries behind `WorldQuery` (`StageWorld::ground`/`surface`), bit-identical on a tarmac stage
+/// (track-11) and a gravel stage (track-54): the FNV hashes of every result's bits over the rays `ground_drive`
+/// collects (wheel probes and a column around the car: hits off the road and over the stage's meshes, upward and
+/// short misses) and of the surface read of every tag. The hashes are the values the pre-optimisation
+/// implementation (a fresh image clone and a re-zeroed scratch per call) gave; the query context must not change
+/// one bit. Skipped when the data env is unset. `RBR_GROUND_DUMP=<path>` writes one line per result under it.
+#[test]
+fn ground_and_surface_queries_are_bit_identical() {
+    let (Some(install), Some(patch), Some(ngp)) = (
+        std::env::var_os("RBR_DATA").map(PathBuf::from),
+        std::env::var_os("RBR_PATCH").map(PathBuf::from),
+        std::env::var_os("RBR_NGP_PHYSICS").map(PathBuf::from),
+    ) else {
+        eprintln!("RBR_DATA, RBR_PATCH or RBR_NGP_PHYSICS unset; skipped");
+        return;
+    };
+    on_big_stack(move || {
+        let data = Data::new(install, Some(patch));
+        let dump = std::env::var_os("RBR_GROUND_DUMP").map(PathBuf::from);
+        for (map, preset, expected) in
+            [(11u32, Preset::Good, 0xec38_3694_e77f_7795u64), (54u32, Preset::Bad, 0xf263_cfa2_a0e9_929du64)]
+        {
+            let (playback, rays) = ground_drive(&data, &ngp, map, preset);
+            let world = rbr_physics::step::read::StageWorld::new(&playback.runner);
+            let path = dump.as_ref().map(|p| p.with_extension(format!("track-{map}.txt")));
+            let (hash, hits, misses, _) = ground_hash(&world, &rays, path.as_deref());
+            eprintln!("track-{map}: {} rays, {hits} hits, {misses} misses, hash {hash:#018x}", rays.len());
+            assert!(rays.len() > 500, "too few rays on track-{map}: {}", rays.len());
+            assert!(hits > 200 && misses > 50, "track-{map}: {hits} hits, {misses} misses");
+            assert_eq!(hash, expected, "track-{map} ground/surface results changed");
+        }
+    })
+    .unwrap();
+}
+
+/// The per-call cost of `StageWorld`'s ground and surface queries on a booted stage (tarmac track-11, gravel
+/// track-54), with the image clone's cost beside it: the same rays `ground_drive` collects, queried again and
+/// again on the resting drive. Prints µs per call and the cost per simulated second at four wheels and 720 steps
+/// a second. Ignored: a timing, run with `--ignored --nocapture`.
+#[test]
+#[ignore = "timing: boots a stage and queries it repeatedly"]
+fn ground_query_cost() {
+    let (Some(install), Some(patch), Some(ngp)) = (
+        std::env::var_os("RBR_DATA").map(PathBuf::from),
+        std::env::var_os("RBR_PATCH").map(PathBuf::from),
+        std::env::var_os("RBR_NGP_PHYSICS").map(PathBuf::from),
+    ) else {
+        eprintln!("RBR_DATA, RBR_PATCH or RBR_NGP_PHYSICS unset; skipped");
+        return;
+    };
+    on_big_stack(move || {
+        use rerbr_car_contract::WorldQuery;
+        use std::time::Instant;
+        let data = Data::new(install, Some(patch));
+        for (map, preset) in [(11u32, Preset::Good), (54u32, Preset::Bad)] {
+            let (playback, rays) = ground_drive(&data, &ngp, map, preset);
+            let world = rbr_physics::step::read::StageWorld::new(&playback.runner);
+            let mut sink = 0.0f32;
+            fn timed(map: u32, label: &str, per_pass: usize, passes: usize, mut f: impl FnMut()) {
+                f();
+                let t = Instant::now();
+                for _ in 0..passes {
+                    f();
+                }
+                let us = t.elapsed().as_secs_f64() * 1e6 / (per_pass * passes) as f64;
+                eprintln!(
+                    "track-{map} {label}: {us:.3} us/call, {:.2} ms per simulated second (4 wheels x 720 Hz)",
+                    us * 4.0 * 720.0 / 1000.0
+                );
+            }
+            timed(map, "ground", rays.len(), 20, || {
+                for (from, dir, len) in &rays {
+                    if let Some(h) = world.ground(*from, *dir, *len) {
+                        sink += h.point[0] + h.wetness;
+                    }
+                }
+            });
+            timed(map, "surface", 256, 20, || {
+                for tag in 0..256u32 {
+                    sink += world.surface(tag).friction_static;
+                }
+            });
+            timed(map, "image clone", 1, 100_000, || {
+                std::hint::black_box(playback.runner.unheld_image().clone());
+            });
+            timed(map, "world context", 1, 100_000, || {
+                std::hint::black_box(rbr_physics::step::read::StageWorld::new(&playback.runner));
+            });
+            // The scratch `ground_hit` maps zeroed on every call (`GROUND_SCRATCH` in `collision::layout::typed`).
+            let mut scratch = playback.runner.unheld_image().clone();
+            let zeros = vec![0u8; 0x1_0000];
+            timed(map, "scratch zero", 1, 20_000, || {
+                scratch.map(0x7f80_0000, &zeros);
+                std::hint::black_box(&scratch);
+            });
+            eprintln!("track-{map}: {} rays, sink {sink}", rays.len());
+        }
+    })
+    .unwrap();
 }
 
 /// Contract item 4: NGP's car behind `CarPhysics` steps bit-identically to the direct `Playback` path (identical

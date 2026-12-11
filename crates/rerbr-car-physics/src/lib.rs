@@ -19,7 +19,7 @@ pub mod suspension;
 pub use car::Car;
 
 /// What a build chooses beyond the spec's core: the four wheel tyres (`[left front, right front, left rear,
-/// right rear]`, any model of our physics library: our brush on any compound, or NGP's tyre), the engine
+/// right rear]`, any of our tyre models: our brush on any compound), the engine
 /// model `rbr-engine` runs, by name (`curve` or `realistic`; `ngp` is NGP's port and not available here),
 /// and the car's named variant and setup ([`Car::resolve`]), resolved before the build reads any field.
 /// The defaults are the `tarmac` variant (by [`Car::variant_for`]) and its `default-<variant>` setup: for a

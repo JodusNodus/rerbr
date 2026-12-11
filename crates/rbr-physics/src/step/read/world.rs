@@ -1,20 +1,50 @@
+use std::cell::RefCell;
+
 use crate::collision::layout::CollisionView;
+use crate::mem::Mem;
 use crate::step::runner::Runner;
 use rerbr_car_contract::{GroundHit, SurfaceRead, WorldQuery};
-
-use super::state;
 
 /// The stage as a [`WorldQuery`] (contract item 2): the ground query on the typed collision state
 /// (`CollisionView::ground_hit` over the unheld image, the held collision state where the runner holds it) and
 /// the material read from the stage definition's material entries, the values NGP's wheel blends.
-pub struct StageWorld<'a>(pub &'a Runner);
+///
+/// A query context, built once and reused across calls and steps: it holds one clone of the runner's unheld
+/// image (re-taken only when that clone no longer shares its bytes with the runner's image: a replaced image, or
+/// a byte-map image, whose clones never share) and with it the ground query's scratch, mapped zeroed on the
+/// first query that finds it unmapped and reused as it stands after (every scratch byte a call reads it wrote
+/// earlier in the call; see `prepare_ground_scratch`). Queries write only that scratch, past the allocator heap
+/// where no step maps, as the per-call clone did before; a step between queries is seen through the shared bytes
+/// and the held state read at query time, so one context serves a whole drive (building one per step costs only
+/// the clone check). Not re-entrant: a query running inside another query on the same world panics.
+pub struct StageWorld<'a> {
+    runner: &'a Runner,
+    mem: RefCell<Option<Mem>>,
+}
+
+impl<'a> StageWorld<'a> {
+    /// The stage of `runner` as a queryable world, its image clone taken on the first query.
+    pub fn new(runner: &'a Runner) -> Self {
+        StageWorld { runner, mem: RefCell::new(None) }
+    }
+
+    /// The held image clone, refreshed when it no longer shares its bytes with the runner's image.
+    fn image(&self) -> std::cell::RefMut<'_, Mem> {
+        let mut slot = self.mem.borrow_mut();
+        if !slot.as_ref().is_some_and(|mem| mem.shares(self.runner.unheld_image())) {
+            *slot = Some(self.runner.unheld_image().clone());
+        }
+        std::cell::RefMut::map(slot, |slot| slot.as_mut().expect("the image clone was just taken"))
+    }
+}
 
 impl WorldQuery for StageWorld<'_> {
     fn ground(&self, from: [f32; 3], dir: [f32; 3], len: f32) -> Option<GroundHit> {
-        state(self.0, |s| {
-            let mut view = match s.held {
-                Some(t) => t.car.collision.view(&mut s.mem).with_entities(Some(&t.entities)),
-                None => CollisionView::image(&mut s.mem),
+        let mut mem = self.image();
+        self.runner.with_held(|held| {
+            let mut view = match held {
+                Some(t) => t.car.collision.view(&mut mem).with_entities(Some(&t.entities)),
+                None => CollisionView::image(&mut mem),
             };
             view.ground_hit(from, dir, len)
         })
@@ -22,19 +52,17 @@ impl WorldQuery for StageWorld<'_> {
 
     fn surface(&self, tag: u32) -> SurfaceRead {
         use crate::physics_core::layout::material;
-        state(self.0, |s| {
-            let mem = &s.mem;
-            if mem.u32(material::PHYSICS_DEF) == 0 {
-                return SurfaceRead { class: 0, friction_static: 0.0, friction_kinetic: 0.0, wetness: 0.0 };
-            }
-            let entry = material::tag_entry(mem, material::manager(mem), tag);
-            SurfaceRead {
-                class: mem.u32(entry + material::CLASS_AT),
-                friction_static: mem.f32(entry + material::STATIC_AT),
-                friction_kinetic: mem.f32(entry + material::KINETIC_AT),
-                wetness: mem.f32(entry + material::WATER_FACTOR_AT),
-            }
-        })
+        let mem = &*self.image();
+        if mem.u32(material::PHYSICS_DEF) == 0 {
+            return SurfaceRead { class: 0, friction_static: 0.0, friction_kinetic: 0.0, wetness: 0.0 };
+        }
+        let entry = material::tag_entry(mem, material::manager(mem), tag);
+        SurfaceRead {
+            class: mem.u32(entry + material::CLASS_AT),
+            friction_static: mem.f32(entry + material::STATIC_AT),
+            friction_kinetic: mem.f32(entry + material::KINETIC_AT),
+            wetness: mem.f32(entry + material::WATER_FACTOR_AT),
+        }
     }
 }
 

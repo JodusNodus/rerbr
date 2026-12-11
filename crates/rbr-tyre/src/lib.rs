@@ -4,7 +4,6 @@
 
 pub mod car;
 pub mod fit;
-pub mod ngp;
 pub mod pack;
 
 pub use rerbr_tyre_model::{bore, brush, calibrate, loose, thermal, tuning};

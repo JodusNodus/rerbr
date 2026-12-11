@@ -16,7 +16,7 @@ glam = "0.33"
 # Tests import the RSF packs' specs through the NGP module; the physics itself never depends on it.
 rbr-ngp-car = { path = "../rbr-ngp-car" }
 rbr-formats = { path = "../rbr-formats" }
-# The comparison example also runs the car on the NGP-calibrated brush and on NGP's tyre, from the pack.
+# The comparison example also runs the car on the brush calibrated from the pack's NGP tyre tables.
 rbr-tyre = { path = "../rbr-tyre" }
 
 [lib]

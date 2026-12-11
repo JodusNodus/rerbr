@@ -17,8 +17,8 @@ Reimplementation of Richard Burns Rally 1.02 with NGP 7 physics. Not a mod, not 
   layout as a stage, with the road, scenery, trees, surfaces, pacenotes and timing from the AC files. Gravel and tarmac
   rallies from the AC community work, so the library of stages is far bigger than RBR's own
   ([how it works](docs/assetto-tracks.md)).
-- **DiRT Rally stages too.** Own DiRT Rally (2015)? Import converts its rally stages and Pikes Peak from your install,
-  with their scenery, surfaces and the co-driver's pace notes.
+- **DiRT Rally stages too.** Own DiRT Rally (2015) or DiRT Rally 2.0? Import converts their rally stages (and DiRT
+  Rally's Pikes Peak) from your install, with their scenery, surfaces and the co-driver's pace notes.
 - **A modern look.** A physically based sky and sun, HDR, sun shadows, rain and dust, a lit
   cockpit, windscreen glass and working mirrors.
 
@@ -92,9 +92,10 @@ Ours, not in 1.02:
     tarmac. On a mixed stage, the shorter part is driven on the wrong tyres.
   - *Pacenotes.* AC tracks have none, so ReRBR generates them from the route. Drive the stage once to check them.
   - The Import is experimental, so the occasional stage will need fixing by hand.
-- **DiRT Rally stages** are converted the same way, so the same caveats about grip apply. Choose DiRT Rally's own folder on
-  Import; nothing is searched for. Only the Linux (Feral) release has been tested so far, and the rallycross venues
-  aren't offered yet.
+- **DiRT Rally stages** are converted the same way, so the same caveats about grip apply. Choose the DiRT Rally or
+  DiRT Rally 2.0 folder on Import; nothing is searched for and nothing in it is changed. Tested so far: DiRT Rally's
+  Linux (Feral) release and DiRT Rally 2.0's Steam release. DiRT Rally 2.0 lights its stages in-game, so their
+  shading is ReRBR's and only half of its colour grade is kept. The rallycross venues aren't offered yet.
 - **RSF-encrypted stages** are not decrypted; they stay in the list, marked unavailable.
 
 ## Install
