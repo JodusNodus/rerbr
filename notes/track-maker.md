@@ -1154,6 +1154,12 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   (`sideroads::shade`; straight up it was lit as level on a 10 % bank).
 - A junction's whole paved cells fold along the ground's own diagonal ((1, 0) to (0, 1), `Paved::triangles`): folded the
   other way each crossed a crease and `settle` lifted it (Theux 1850 m piece: drawn over collision mean 1.7 -> 1.5 cm).
+- Where a side road's ribbon reaches onto its junction's paved ground, its corners there go `PAD_UNDER` under that ground,
+  so the ground's outline is the seam: over it the ribbon ended in a stair of whole triangles a step over the ground
+  (Theux 1846-1850 m, a dark jagged seam across the junction from the seat).
+- Verge tufts and trees stand on no other road's surface (`Network::on`; a weed stood on the junction's asphalt at Theux
+  3998 m), and the made-up understorey and infill keep their crowns off it as off the stage road (a 5 m scatter shrub
+  stood in a track's mouth at 3996 m: `SCATTER_CLEAR` counted from the stage road only).
 - A side road's bed (`roadbed::Bed`) runs `LENGTH` 45 m past the stage road's edge, not from its first point: a through
   road starts 45 m back along the stage road and its bed ended a few metres past the edge.
 - Open at Theux 1850-1856 m (note 16): the graded junction ground (`roadbed::Square`) keeps a 7 cm rise 3-4 m left of
@@ -1264,8 +1270,11 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   the stage road and the junction's asphalt on both sides (Theux route 3837 m, the user's note 33 "weird joining of road
   parts here"; gone in the piece's view beside Street View). Not past the ribbon's half-edge column (about 0.25): at
   0.36, the edge soil's whole reach, those columns took one u too and drew the texture as bars along the road (route
-  4790-4805 m). Open: where the wash lies thick it reaches past 0.2, a pale line along a junction's edge that reads as a
-  kerb from the seat (route 4800 m). The paved ground counts from 0.2 m outside the edge. A
+  4790-4805 m); mirrored about 0.2 the triangles across it folded the texture into streaks across the road. The pale
+  kerb along the junction's edge at s 4795-4812 (route 4816-4833) was Theux's hand gutter running through the mouths
+  (`road-look.json`, now route 4790-4815; Street View m4820 and the aerial put the kerb on the main road's south edge).
+  Open there: the stage road's section draws tan, the junction's ground grey, with a straight seam between (Street View:
+  one grey asphalt). The paved ground counts from 0.2 m outside the edge. A
   chamfer's foot takes 0.03 more than the edge (`FLUSH_FOOT`): on one u with it the chamfer drew a single texture column,
   a comb of bars along the edge (Theux route 4019 m, close view).
 - Junction grounds (`sideroads::Paved`) stand on one 0.5 m lattice, their texture lies by the ground's own coordinates

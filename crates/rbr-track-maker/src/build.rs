@@ -97,7 +97,8 @@ const VERGE_PATCH: f64 = 2.5;
 /// edge as well as the chamfer's foot: with the foot alone at 0.14 the soil stayed on the strip, a tan line 0.3 m wide
 /// between the road and a junction's asphalt (Theux route 3837 m). Not past the ribbon's half-edge column (about 0.25):
 /// at 0.36, the soil's whole reach, those columns took one u too and drew the texture as bars along the road (Theux
-/// route 4790-4805 m).
+/// route 4790-4805 m). Mirrored about it instead, the triangles across it folded the texture into streaks across the
+/// road (route 4796 m).
 const FLUSH: f32 = 0.2;
 /// Metres either side of a side road its mouth's hand dirt reaches over a junction's paved ground.
 const PAD_MUD: f64 = 4.;
@@ -3928,6 +3929,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         let thinned: Vec<TreePlacement> = placements
             .iter()
             .filter(|t| !edge.contains(&[[t.e, t.n, t.ground_z]]) || treeset::edge_keeps(t))
+            // Nothing stands on another road's surface (`network`; the scatter below neither).
+            .filter(|t| !network.on([t.e, t.n], Some(0)))
             .copied()
             .collect();
         control.say(&format!("trees: {} placements thinned at the edge", thinned.len()));
@@ -3992,7 +3995,14 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             control.say(&format!("infill: {} canopy twins on the slopes past the near band", twins.len()));
             // The edits' `remove` discs take them too (`shrubs`, `trees`), and the placement dump lists them: a giant
             // fern at Chevron s1222 R could not be taken off (finding 292).
-            let mut grown: Vec<TreePlacement> = scatter.into_iter().chain(twins).collect();
+            // Made up, they keep their crowns off every other road's surface too, as off the stage road's (a 5 m shrub
+            // of the scatter stood in a track's mouth, Theux route 3996 m).
+            let clear_of_ways = |t: &TreePlacement| {
+                let rim = (0..8).map(|k| f64::from(k) * std::f64::consts::FRAC_PI_4);
+                let rim = rim.map(|a| [t.e + t.crown_radius * a.cos(), t.n + t.crown_radius * a.sin()]);
+                std::iter::once([t.e, t.n]).chain(rim).all(|p| !network.on(p, Some(0)))
+            };
+            let mut grown: Vec<TreePlacement> = scatter.into_iter().chain(twins).filter(clear_of_ways).collect();
             if let Some(a) = input.edits {
                 let (trees, shrubs) = crate::edits::drop_trees(&mut grown, a.edits, &mut Vec::new());
                 control.say(&format!("edits: remove discs take {trees} trees and {shrubs} shrubs of the understorey"));
@@ -4199,11 +4209,13 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             .filter(|w| !matches!(w.kind, osm::Barrier::Hedge))
             .map(|w| &w.line)
             .collect();
+        // (nor on any other road's surface, `network`: a weed stood on a junction's asphalt, Theux route 3998 m)
         let blocked = |e: f64, n: f64| {
             input.yards.is_some_and(|y| y.surface([e, n]).is_some())
                 || footprints_of(input).iter().any(|f| yards::inside(f, [e, n]))
                 || stub_near(e, n)
                 || walls.iter().any(|l| yards::distance(l, [e, n]) < WALL_GAP)
+                || network.on([e, n], Some(0))
         };
         let ground = input.bare.unwrap_or(input.ground);
         let mut grass_stations = verge::stations(&road_line, &shift_line);

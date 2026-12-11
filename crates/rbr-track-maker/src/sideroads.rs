@@ -264,6 +264,17 @@ pub fn build(
                     r.crosses.is_some() && over.ground(c[0], c[1], c[2]).is_some_and(|(h, _)| (h - c[2]).abs() < 1.)
                 };
                 triangles.retain(|t| on_stage(t) || !t.pos.iter().all(|p| ground.covers(p[0], p[1])));
+                // Where a kept triangle reaches onto that ground its corners there go just under it, so the ground's
+                // smooth outline is the seam: over it they ended in a stair of whole triangles a step over the
+                // ground (Theux route 1850 m; the user's note 16).
+                let top = Grid::new(paved.iter().collect(), 4.);
+                for t in triangles.iter_mut().filter(|t| !on_stage(t)) {
+                    for p in t.pos.iter_mut().filter(|p| ground.covers(p[0], p[1])) {
+                        if let Some((h, _)) = top.ground(p[0], p[1], p[2]).filter(|(h, _)| (h - p[2]).abs() < 0.3) {
+                            p[2] = p[2].min(h - PAD_UNDER);
+                        }
+                    }
+                }
             }
             triangles.extend(paved);
         }
