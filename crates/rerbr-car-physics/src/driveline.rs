@@ -1,7 +1,7 @@
 //! Engine, clutch, gearbox and wheel spins: the engine through `rbr-engine`'s `Model` (the car's data - curve,
 //! inertia, idle, limit, braking, inlet and shift cut - built into [`rbr_engine::Params`] from the core in
 //! [`Driveline::build`]; the model itself is the library's, `curve` by default), a stick-slip friction
-//! clutch (Karnopp band, capacity from the pedal through a bite-point curve; see `clutch_impulse`), the
+//! clutch (Karnopp band, capacity from the pedal through a bite-point curve; see `clutch`), the
 //! gear ratios and final drive, the differentials by kind (the
 //! core's `DiffKind`: open locks nothing; locked is rigid; a torque-biasing diff is a slipping clutch of
 //! its power or coast share of half the carrier torque, at least its preload; viscous locks in proportion
@@ -340,27 +340,42 @@ fn bite_fraction(pedal: f32) -> f32 {
     x * x * (3.0 - 2.0 * x)
 }
 
-/// One step's clutch impulse (torque x time at the crank, N·m·s), Karnopp stick-slip against the step's
-/// other torques already folded into `slip` (the predicted slip after engine and wheel torques): the
-/// impulse that would bring the slip to zero this step is `needed = slip / coeff`, where `coeff` is the
-/// slip's rate per unit impulse (1/engine inertia plus the wheels' reflected share, as the caller
-/// derives it). Inside the stick band the clutch sticks if that impulse is under capacity x dt and
-/// breaks away at capacity otherwise; outside the band it slides at capacity with the slip's sign,
-/// limited to `needed` so one step never reverses the slip. Both branches are the one clamp
-/// `needed.clamp(-cap*dt, cap*dt)`, written out so the stick/slide decision reads as it is. Because the
-/// impulse never overshoots equalising the slip, the clutch is dissipative and stable at any step the
-/// frozen other torques are (checked at 1/720 s and at the 7 ms test step in the unit tests).
-fn clutch_impulse(slip: f32, coeff: f32, capacity: f32, dt: f32) -> f32 {
+/// One step of the clutch, as a pure function of plain values (kept small and library-shaped: slip,
+/// pedal, capacity and the two sides' inertias in; the transmitted torque and whether it locked out):
+/// `engine_inertia` is the crank-side inertia and `output_coeff` the gearbox-output side's slip rate
+/// per unit impulse (the caller derives it from the wheel inertias, ratio, efficiency and shares).
+/// Karnopp stick-slip against the step's other torques already folded into `slip` (the predicted slip
+/// after engine and wheel torques): the impulse that would bring the slip to zero this step is
+/// `needed = slip / (1/engine_inertia + output_coeff)`. Inside the stick band the clutch sticks
+/// (`locked`) if that impulse is under the pedal-shaped capacity x dt and breaks away at capacity
+/// otherwise; outside the band it slides at capacity with the slip's sign, limited to `needed` so one
+/// step never reverses the slip. Both branches are the one clamp, written out so the stick/slide
+/// decision reads as it is. Because the impulse never overshoots equalising the slip, the clutch is
+/// dissipative and stable at any step the frozen other torques are (checked at 1/720 s and at the 7 ms
+/// test step in the unit tests). The returned torque is that impulse over the step, for the shaft.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ClutchOut {
+    /// Transmitted crank torque this step, N·m (positive engine-to-wheels).
+    pub torque: f32,
+    /// The clutch stuck this step (the slip was brought to zero and held).
+    pub locked: bool,
+}
+
+pub fn clutch(slip: f32, pedal: f32, capacity: f32, engine_inertia: f32, output_coeff: f32, dt: f32) -> ClutchOut {
+    let zero = ClutchOut { torque: 0.0, locked: false };
+    let coeff = if engine_inertia > 0.0 { 1.0 / engine_inertia + output_coeff.max(0.0) } else { 0.0 };
+    let capacity = capacity * bite_fraction(pedal);
     if coeff <= 0.0 || capacity <= 0.0 || dt <= 0.0 || !slip.is_finite() {
-        return 0.0;
+        return zero;
     }
     let needed = slip / coeff;
     let limit = capacity * dt;
-    if slip.abs() <= defaults::CLUTCH_STICK_BAND_RAD_S {
+    let impulse = if slip.abs() <= defaults::CLUTCH_STICK_BAND_RAD_S {
         needed.clamp(-limit, limit)
     } else {
         slip.signum() * limit.min(needed.abs())
-    }
+    };
+    ClutchOut { torque: impulse / dt, locked: impulse.abs() >= needed.abs() - 1e-9 }
 }
 
 /// What kind of shift a request is, for the engine inputs each phase passes.
@@ -542,9 +557,9 @@ impl DriveState {
         // The read's effective throttle: what the control unit passed the model this step, nothing over
         // the limit.
         self.throttle = if limited { 0.0 } else { throttle_in };
-        // Capacity from the pedal through the bite-point curve, and the shift's engagement ramp over it.
+        // The read's engagement: the pedal's bite-curve share and the shift's engagement ramp over it
+        // (the clutch function below applies the same curve to the capacity it is given).
         self.clutch_engagement = (bite_fraction(control.clutch) * shift_factor).clamp(0.0, 1.0);
-        let capacity = d.clutch_capacity * self.clutch_engagement;
         let total_ratio = d.ratio(self.gear);
 
         // Each driven wheel's share of the shaft torque (open diffs split an axle's evenly), as the
@@ -609,12 +624,13 @@ impl DriveState {
             spins_out[i] = next;
         }
 
-        // The clutch impulse against the predicted slip (engine predicted less the gearbox input the
-        // predicted driven spins imply). Its coefficient: the slip's change per unit impulse is
-        // 1/I_engine plus the driven mean's reflected change, ratio^2 x efficiency x the mean of
-        // share/inertia over the driven wheels (each wheel takes its share of the shaft).
-        let impulse = if self.gear == 0 || total_ratio == 0.0 || capacity <= 0.0 {
-            0.0
+        // The clutch against the predicted slip (engine predicted less the gearbox input the
+        // predicted driven spins imply), as the pure `clutch` function of slip, pedal, capacity and
+        // inertias. The output side's coefficient: the driven mean's reflected change per unit
+        // impulse, ratio^2 x efficiency x the mean of share/inertia over the driven wheels (each
+        // wheel takes its share of the shaft); the shift's ramp scales the capacity given.
+        let clutch_out = if self.gear == 0 || total_ratio == 0.0 {
+            ClutchOut { torque: 0.0, locked: false }
         } else {
             let driven_indices: &[usize] = match d.layout {
                 Layout::Fwd => &[0, 1],
@@ -625,12 +641,11 @@ impl DriveState {
             let slip = engine_pred - mean_pred * total_ratio;
             let share_mean = driven_indices.iter().map(|&i| shares[i] / wheel_inertias[i]).sum::<f32>()
                 / driven_indices.len() as f32;
-            let coeff = 1.0 / d.engine_inertia + total_ratio * total_ratio * d.efficiency * share_mean;
-            clutch_impulse(slip, coeff, capacity, dt)
+            let output_coeff = total_ratio * total_ratio * d.efficiency * share_mean;
+            clutch(slip, control.clutch, d.clutch_capacity * shift_factor, d.engine_inertia, output_coeff, dt)
         };
-        self.engine_speed = (engine_pred - impulse / d.engine_inertia).max(0.0);
-        // The impulse as the equivalent constant torque over the step, for the shaft distribution.
-        let clutch_torque = impulse / dt;
+        self.engine_speed = (engine_pred - clutch_out.torque * dt / d.engine_inertia).max(0.0);
+        let clutch_torque = clutch_out.torque;
 
         // The transmitted torque at the wheels, split by layout through the shares above (open diffs
         // split an axle's evenly), added to the predicted spins.
@@ -876,20 +891,30 @@ mod tests {
     }
 
     #[test]
-    fn the_clutch_impulse_sticks_under_capacity_and_slides_at_it() {
-        // Coefficient 5 (reduced inertia 0.2), capacity 100 N m for 10 ms: the cap is 1.0 N m s.
-        // Inside the band, a needed impulse under the cap sticks (transmits exactly the demand).
-        assert!((clutch_impulse(2.0, 5.0, 100.0, 0.01) - 0.4).abs() < 1e-6);
-        // Inside the band but over capacity: breaks away at the cap.
-        assert!((clutch_impulse(3.0, 0.5, 100.0, 0.01) - 1.0).abs() < 1e-6);
-        // Outside the band, sliding at capacity with the slip's sign, either way.
-        assert!((clutch_impulse(100.0, 5.0, 100.0, 0.01) - 1.0).abs() < 1e-6);
-        assert!((clutch_impulse(-100.0, 5.0, 100.0, 0.01) + 1.0).abs() < 1e-6);
-        // No capacity, no impulse; and the impulse never reverses the slip in one step: the speed
-        // change it implies (needed) is exactly the slip brought to zero at most.
-        assert_eq!(clutch_impulse(100.0, 5.0, 0.0, 0.01), 0.0);
+    fn the_clutch_sticks_under_capacity_and_slides_at_it() {
+        // The pure function's terms: engine inertia 0.25 and output coeff 1 (total coeff 5), capacity
+        // 100 N m for 10 ms at a released pedal, so the cap impulse is 1.0 N m s.
+        let at = |slip: f32| clutch(slip, 0.0, 100.0, 0.25, 1.0, 0.01);
+        // Inside the band, a needed impulse under the cap sticks and transmits exactly the demand:
+        // slip 2 needs 0.4 N m s, a torque of 40 over 10 ms.
+        let out = at(2.0);
+        assert!((out.torque - 40.0).abs() < 1e-4 && out.locked, "{out:?}");
+        // Outside the band, sliding at capacity with the slip's sign, either way, not locked.
+        let out = at(100.0);
+        assert!((out.torque - 100.0).abs() < 1e-4 && !out.locked, "{out:?}");
+        let out = at(-100.0);
+        assert!((out.torque + 100.0).abs() < 1e-4 && !out.locked, "{out:?}");
+        // A pressed pedal (in the bite curve's dead travel) transmits nothing; so does no capacity.
+        assert_eq!(clutch(100.0, 1.0, 100.0, 0.25, 1.0, 0.01), ClutchOut { torque: 0.0, locked: false });
+        assert_eq!(clutch(100.0, 0.0, 0.0, 0.25, 1.0, 0.01).torque, 0.0);
+        // Breakaway inside the band: slip 3 (the band edge) needs 0.6 N m s, over a 10 N m capacity's
+        // 0.1 N m s cap for 10 ms, so it slides at that capacity instead of sticking.
+        let out = clutch(3.0, 0.0, 10.0, 0.25, 1.0, 0.01);
+        assert!((out.torque - 10.0).abs() < 1e-4 && !out.locked, "{out:?}");
+        // The torque never reverses the slip in one step: the impulse it implies is at most the
+        // impulse that would bring the slip to zero.
         for slip in [-50.0f32, -2.0, 0.0, 2.0, 50.0] {
-            let j = clutch_impulse(slip, 5.0, 100.0, 0.01);
+            let j = at(slip).torque * 0.01;
             assert!(j.abs() <= (slip / 5.0).abs() + 1e-6, "{slip}: {j} overshoots equalising");
         }
     }
