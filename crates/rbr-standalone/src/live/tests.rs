@@ -1392,7 +1392,7 @@ fn the_ground_query_hits_where_the_wheel_probe_hit() {
                 let to = [0xdc0, 0xdc4, 0xdc8].map(|o| mem.f32(wheel + o));
                 let delta = std::array::from_fn(|i| to[i] - from[i]);
                 let len = delta.iter().map(|v| v * v).sum::<f32>().sqrt();
-                if !(len > 0.0) {
+                if len.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
                     continue;
                 }
                 let dir = delta.map(|v| v / len);
