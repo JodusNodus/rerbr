@@ -2577,6 +2577,23 @@ Measured and dropped:
 - The characters, the car's parts and the glass's panes over rayon: means -0.1 to -0.3, but scene-update p99 went from
   2 to 6-14 ms.
 - Skipping redundant pipeline and bind group sets in the stage passes: no change (wgpu's cost is per draw).
+- Recording the scene's prepass and opaque draws in 2 or 4 passes of their own on threads (2026-12-11, USA 01 forest,
+  4190 draws): the render thread went from 8.3 to 9.2-9.5 ms, the threads' own time from 4.3 to 5.4-9.3: wgpu-core's
+  encoding does not scale across threads.
+
+Multi-draws (2026-12-11, `Renderer::record`, `meshes::scene_args`): a stage pass's run of draws of one state (pipeline,
+draw group, buffers, layer) is one `multi_draw_indexed_indirect`, its arguments written each frame into one buffer
+(32768 draws; past it, or without `INDIRECT_FIRST_INSTANCE`, the draws go one by one as before). The prepass was sorted
+by state already; the main view's opaque draws that test against its depth are now sorted the same way, the rest
+keep their order (runs only). A converted stage's draws are a material's cells: USA 01 4099 prepass draws of 279
+states and 4056 opaque of 260, Poland 01 6341 of 933 and 6298 of 914, RSF Gabiria 365 of 67 and 316 of 45. Offscreen
+`--frames 150` at 1080p ultra, render thread mean and frame: Poland 01 10.96 to 8.43 ms and 11.1 to 8.6 ms (finish
+scene commands 4.80 to 2.14), USA 01 8.29 to 6.75 and 8.8 to 8.7 (the GPU's scene pass is 8.7 ms there: 9.7 M
+triangles, 6.5 ms at 960x540), Gabiria 2.67 to 2.62. wgpu's indirect validation (on in release) costs 0.15 ms of it
+(`WGPU_VALIDATION_INDIRECT_CALL=0`); left on. Shots: 4 RSF shots byte-identical (rain cockpit, night, snow, day
+cockpit); converted stages differ where two opaque surfaces are coplanar, whose later draw wins (Joux Verte 197
+pixels over 2 %: a post and a spectator; Panzerplatte 11, Nordschleife 3, Ghymno 2 and Poland 01 none). The cube
+faces and mirrors batch runs in their order only (surroundings cube face unchanged, 1.17 ms on USA 01).
 - A lookup for the grass ring's held tiles: under noise.
 
 ### Benchmark (2026-11-02)

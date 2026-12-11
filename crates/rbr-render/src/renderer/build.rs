@@ -150,6 +150,7 @@ impl Renderer {
             });
             FrameBinding { buffer, bind_group }
         });
+        let scene_args = super::meshes::scene_args(&device);
         let shadow_frame =
             gpu_util::bind_group(&device, "shadow frame", &shadow_layout, &[frames[0].buffer.as_entire_binding()]);
 
@@ -653,6 +654,8 @@ impl Renderer {
             shadow_layers,
             shadow_pipelines,
             shadow_frame,
+            scene_args,
+            scene_args_used: Default::default(),
             shadow_range,
             sun_range,
             reflection,

@@ -1,6 +1,7 @@
 //! Drawing a frame: the passes in order, from the shadow maps to the post pass.
 
-use super::meshes::{Bound, GpuDraw, GpuMesh};
+use super::meshes::{Bound, DrawArgs, GpuDraw, GpuMesh, SCENE_ARGS};
+use super::pipelines::Pipe;
 use super::reflection::{self, REFLECTION_REACH};
 use super::shadows::{Casting, Layers};
 use super::textures::depth_view;
@@ -58,6 +59,7 @@ impl Renderer {
         size: (u32, u32),
         frame_view: FrameView<'_>,
     ) -> FrameStats {
+        self.scene_args_used.set(0);
         let (view_projection, sky_view_projection) = frame_view.matrices();
         let first = frame_view.first;
         self.switch_view(frame_view.index);
@@ -532,15 +534,15 @@ impl Renderer {
     /// Draws the sky and the meshes `view` shows of `view_projection` into `[target, depth]`. `keep` is whether
     /// the depth is stored after the pass (the reflections, the effects and the post pass read it). Gives the meshes of the car's glass it left
     /// for [`Renderer::draw_car_glass`].
-    pub(super) fn draw_scene(
-        &self,
+    pub(super) fn draw_scene<'a>(
+        &'a self,
         encoder: &mut wgpu::CommandEncoder,
         [target, depth]: [&wgpu::TextureView; 2],
         view_projection: Mat4,
         view: View,
         keep: bool,
         height: u32,
-    ) -> (FrameStats, Vec<(&GpuMesh, f32)>) {
+    ) -> (FrameStats, Vec<(&'a GpuMesh, f32)>) {
         let depth_store = if keep { wgpu::StoreOp::Store } else { wgpu::StoreOp::Discard };
         // The main frame's glass mask starts clear (`pipelines::alpha_writes`).
         let colour_clear = match view == View::Main {
@@ -606,6 +608,8 @@ impl Renderer {
         let glass_later = view == View::Main && inside && self.screen_reflection.is_some();
         let mut bound = Bound::new(&self.buffers);
         pass.set_bind_group(2, self.sun_mask.group(), &[]);
+        // Runs of draws of one state go in one multi-draw each, their arguments in `args` ([`Renderer::record`]).
+        let mut args = Runs { first: self.scene_args_used.get(), args: Vec::new() };
         let mut prepass: Vec<_> = shown
             .iter()
             .filter(|&&(_, distance)| laid(distance))
@@ -614,16 +618,13 @@ impl Renderer {
                 let draws = mesh.draws.iter().filter(move |draw| {
                     draw.lod.shows(distance) && !(inside && draw.views.is_some() && !draw.pipeline.cabin())
                 });
-                draws.filter_map(move |draw| Some((mesh, draw, &draw.prepassed.as_ref()?[0])))
+                draws.filter_map(move |draw| {
+                    Some(Item { mesh, draw, pipeline: &draw.prepassed.as_ref()?[0], free: true })
+                })
             })
             .collect();
-        prepass.sort_by(|(_, a, a_pipeline), (_, b, b_pipeline)| (a_pipeline, &a.group).cmp(&(b_pipeline, &b.group)));
-        for (mesh, draw, pipeline) in prepass {
-            pass.set_bind_group(0, &self.frames[frame_index(mesh.layer)].bind_group, &[]);
-            pass.set_pipeline(pipeline);
-            pass.set_bind_group(1, &draw.group, &[]);
-            bound.draw(&mut pass, mesh, draw);
-        }
+        prepass.sort_by(|a, b| a.state().cmp(&b.state()));
+        self.record(&mut pass, &mut bound, &prepass, &mut args);
         if let Some((made, slot, draw)) = grass.filter(|_| view == View::Main) {
             if let Some([pipeline, _]) = &draw.prepassed {
                 pass.set_bind_group(0, &self.frames[frame_index(Layer::Solid)].bind_group, &[]);
@@ -652,29 +653,37 @@ impl Renderer {
         let opaque_lit =
             |draw: &GpuDraw| draw.bind.shade.is_some() && !draw.pipeline.blend && draw.pipeline.depth_write;
         let lamps_light = self.lamps_light() && view != View::Probe;
-        let mut draw_meshes =
-            |pass: &mut wgpu::RenderPass<'_>, bound: &mut Bound<'_>, meshes: &[(&GpuMesh, f32)], lit_first: bool| {
-                for &(mesh, distance) in meshes {
-                    stats.meshes_drawn += usize::from(!lit_first);
-                    pass.set_bind_group(0, &self.frames[frame_index(mesh.layer)].bind_group, &[]);
-                    for draw in mesh.draws.iter().filter(|draw| draw.lod.shows(distance)) {
-                        if (laid_first && opaque_lit(draw)) != lit_first || (glass_later && car_glass(mesh, draw)) {
-                            continue;
-                        }
-                        let after_prepass = draw.prepassed.is_some() && laid(distance);
-                        pass.set_pipeline(pipeline_of(draw, inside, lamps_light, after_prepass));
-                        pass.set_bind_group(1, &draw.group, &[]);
-                        bound.draw(pass, mesh, draw);
-                        stats.draws += 1;
-                        stats.triangles += draw.indices.len() / 3 * mesh.instances.as_ref().map_or(1, |r| r.len());
+        let mut items = |meshes: &[(&'a GpuMesh, f32)], lit_first: bool| -> Vec<Item<'a>> {
+            stats.meshes_drawn += if lit_first { 0 } else { meshes.len() };
+            let mut items = Vec::new();
+            for &(mesh, distance) in meshes {
+                for draw in mesh.draws.iter().filter(|draw| draw.lod.shows(distance)) {
+                    if (laid_first && opaque_lit(draw)) != lit_first || (glass_later && car_glass(mesh, draw)) {
+                        continue;
                     }
+                    let after_prepass = draw.prepassed.is_some() && laid(distance);
+                    let pipeline = pipeline_of(draw, inside, lamps_light, after_prepass);
+                    // The pipelines that test against the prepass's depth: the second of each pair.
+                    let after = |pair: &Option<[Pipe; 2]>| pair.as_ref().is_some_and(|pair| *pair[1] == *pipeline);
+                    let free = after_prepass && (after(&draw.prepassed) || after(&draw.lamps));
+                    items.push(Item { mesh, draw, pipeline, free });
+                    stats.draws += 1;
+                    stats.triangles += draw.indices.len() / 3 * mesh.instances.as_ref().map_or(1, |r| r.len());
                 }
-            };
+            }
+            items
+        };
         if laid_first {
             let lit: Vec<_> = shown.iter().copied().filter(|(mesh, _)| mesh.draws.iter().any(opaque_lit)).collect();
-            draw_meshes(&mut pass, &mut bound, &lit, true);
+            self.record(&mut pass, &mut bound, &items(&lit, true), &mut args);
         }
-        draw_meshes(&mut pass, &mut bound, &shown[..behind], false);
+        let mut opaque = items(&shown[..behind], false);
+        // The draws that test against the prepass's depth come out the same in any order: first, by state, so that
+        // each state's are one run. The others keep their order after them.
+        if self.scene_args.is_some() {
+            opaque.sort_by(|a, b| (!a.free, a.free.then(|| a.state())).cmp(&(!b.free, b.free.then(|| b.state()))));
+        }
+        self.record(&mut pass, &mut bound, &opaque, &mut args);
         // The grass made on the GPU, with the opaque stage (in the main view over the depth its prepass laid).
         if let Some((made, slot, draw)) = grass {
             pass.set_bind_group(0, &self.frames[frame_index(Layer::Solid)].bind_group, &[]);
@@ -690,10 +699,10 @@ impl Renderer {
         pass.set_bind_group(0, &self.frames[1].bind_group, &[]);
         pass.set_bind_group(1, self.cloud_volume.sky_group(), &[]);
         pass.draw(0..3, 0..1);
-        draw_meshes(&mut pass, &mut bound, &sky, false);
+        self.record(&mut pass, &mut bound, &items(&sky, false), &mut args);
         pass.set_viewport(0.0, 0.0, width, height, 0.0, 1.0);
-        draw_meshes(&mut pass, &mut bound, &backdrop, false);
-        draw_meshes(&mut pass, &mut bound, &shown[behind..], false);
+        self.record(&mut pass, &mut bound, &items(&backdrop, false), &mut args);
+        self.record(&mut pass, &mut bound, &items(&shown[behind..], false), &mut args);
         // The marks lie on the ground, so the car's reflection cube shows them too (ours). Each cube face is its own
         // submission, so the marks' view written here is the face's.
         let (light, lamps) = (self.mark_light(), self.air_lamps());
@@ -702,6 +711,11 @@ impl Renderer {
         }
         if let Some(bulbs) = &self.lamp_bulbs {
             bulbs.draw(&mut pass, &self.queue, view_projection, size.height, self.lamp_glow());
+        }
+        if let (Some(buffer), false) = (&self.scene_args, args.args.is_empty()) {
+            let offset = (args.first * size_of::<DrawArgs>()) as u64;
+            self.queue.write_buffer(buffer, offset, bytemuck::cast_slice(&args.args));
+            self.scene_args_used.set(args.first + args.args.len());
         }
         let glass =
             shown.into_iter().filter(|&(mesh, _)| glass_later && mesh.draws.iter().any(|draw| car_glass(mesh, draw)));
@@ -741,6 +755,29 @@ impl Renderer {
                 pass.set_pipeline(pipeline_of(draw, true, lamps_light, false));
                 pass.set_bind_group(1, &draw.group, &[]);
                 bound.draw(&mut pass, mesh, draw);
+            }
+        }
+    }
+
+    /// Records `items` in order, a run of draws of one state as one multi-draw, whose arguments go into `args` for
+    /// [`Renderer::scene_args`]: wgpu's cost is per call, and a converted stage's frame holds thousands of draws of a
+    /// few hundred states (a material's cells).
+    fn record(&self, pass: &mut wgpu::RenderPass<'_>, bound: &mut Bound<'_>, mut items: &[Item<'_>], args: &mut Runs) {
+        while let Some(first) = items.first() {
+            let run = items.iter().take_while(|item| item.state() == first.state()).count();
+            let (same, rest) = items.split_at(run);
+            items = rest;
+            pass.set_bind_group(0, &self.frames[first.state().3].bind_group, &[]);
+            pass.set_pipeline(first.pipeline);
+            pass.set_bind_group(1, &first.draw.group, &[]);
+            let at = args.first + args.args.len();
+            match &self.scene_args {
+                Some(buffer) if run > 1 && at + run <= SCENE_ARGS => {
+                    bound.bind(pass, first.mesh);
+                    args.args.extend(same.iter().map(|item| Bound::args(item.mesh, item.draw)));
+                    pass.multi_draw_indexed_indirect(buffer, (at * size_of::<DrawArgs>()) as u64, run as u32);
+                }
+                _ => same.iter().for_each(|item| bound.draw(pass, item.mesh, item.draw)),
             }
         }
     }
@@ -942,6 +979,30 @@ impl Renderer {
 /// A draw of the car's or its crew's that writes colour and no depth: the glass, the interior set's sun strip.
 fn car_glass(mesh: &GpuMesh, draw: &GpuDraw) -> bool {
     mesh.car && !draw.pipeline.depth_write
+}
+
+/// The multi-draws' arguments of one [`Renderer::draw_scene`]: `first` is where they go in [`Renderer::scene_args`],
+/// after those of the frame's passes before it, whose commands may not be submitted yet.
+struct Runs {
+    first: usize,
+    args: Vec<DrawArgs>,
+}
+
+/// One draw of a stage pass.
+#[derive(Clone, Copy)]
+struct Item<'a> {
+    mesh: &'a GpuMesh,
+    draw: &'a GpuDraw,
+    pipeline: &'a wgpu::RenderPipeline,
+    /// Its place among the pass's draws does not change the frame: it writes where the depth is the prepass's.
+    free: bool,
+}
+
+impl<'a> Item<'a> {
+    /// What draws share to go in one multi-draw: the pipeline, the draw's group, the buffers and the layer's frame.
+    fn state(&self) -> (&'a wgpu::RenderPipeline, &'a wgpu::BindGroup, usize, usize) {
+        (self.pipeline, &self.draw.group, self.mesh.slot.buffer(), frame_index(self.mesh.layer))
+    }
 }
 
 /// The pipeline `draw` takes: a lit draw's for a view in the car or outside it (`inside`), an unlit one's with the

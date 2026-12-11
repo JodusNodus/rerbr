@@ -225,6 +225,26 @@ impl<'a> Bound<'a> {
         draw: &GpuDraw,
         instance: u32,
     ) {
+        self.bind(pass, mesh);
+        let instances = mesh.instances.clone().unwrap_or(instance..instance + 1);
+        pass.draw_indexed(draw.indices.clone(), mesh.slot.base_vertex, instances);
+    }
+
+    /// What [`Bound::draw`] draws of `mesh`, as an indirect draw's arguments (after [`Bound::bind`]).
+    pub(super) fn args(mesh: &GpuMesh, draw: &GpuDraw) -> DrawArgs {
+        let instance = u32::from(mesh.in_car.is_some());
+        let instances = mesh.instances.clone().unwrap_or(instance..instance + 1);
+        DrawArgs {
+            index_count: draw.indices.len() as u32,
+            instance_count: instances.len() as u32,
+            first_index: draw.indices.start,
+            base_vertex: mesh.slot.base_vertex,
+            first_instance: instances.start,
+        }
+    }
+
+    /// Binds `mesh`'s buffers, when they are not the ones bound already.
+    pub(super) fn bind(&mut self, pass: &mut wgpu::RenderPass<'_>, mesh: &GpuMesh) {
         if self.buffer != Some(mesh.slot.buffer) {
             let buffers = &self.buffers[mesh.slot.buffer];
             pass.set_vertex_buffer(0, buffers.vertices.slice(..));
@@ -235,9 +255,35 @@ impl<'a> Bound<'a> {
             }
             self.buffer = Some(mesh.slot.buffer);
         }
-        let instances = mesh.instances.clone().unwrap_or(instance..instance + 1);
-        pass.draw_indexed(draw.indices.clone(), mesh.slot.base_vertex, instances);
     }
+}
+
+/// An indexed indirect draw's arguments, as the GPU reads them (`wgpu::util::DrawIndexedIndirectArgs`).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub(super) struct DrawArgs {
+    index_count: u32,
+    instance_count: u32,
+    first_index: u32,
+    base_vertex: i32,
+    first_instance: u32,
+}
+
+/// The most draws of a frame that go into multi-draws (the size of [`Renderer::scene_args`]); the rest are drawn one
+/// by one.
+pub(super) const SCENE_ARGS: usize = 1 << 15;
+
+/// The buffer of a frame's multi-draw arguments, where the device can draw them: an indirect draw's first instance,
+/// which tells the car's meshes and the instanced ones' placements, is a feature.
+pub(super) fn scene_args(device: &wgpu::Device) -> Option<wgpu::Buffer> {
+    device.features().contains(wgpu::Features::INDIRECT_FIRST_INSTANCE).then(|| {
+        device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("scene draw arguments"),
+            size: (SCENE_ARGS * size_of::<DrawArgs>()) as u64,
+            usage: wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        })
+    })
 }
 
 pub(super) struct InteractiveGpu {
