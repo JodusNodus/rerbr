@@ -426,6 +426,7 @@ pub fn run_straight(
     perturb: f32,
 ) -> Trace {
     let mut driver = Straight::new(mode, perturb);
+    let mut dump = dump_file(mode);
     let mut samples = Vec::new();
     let mut t = 0.0f64;
     let max_steps = (450.0 / f64::from(dt)) as usize;
@@ -444,8 +445,65 @@ pub fn run_straight(
         car.step(dt, &control, world);
         t += f64::from(dt);
         samples.push(sample(car, t, None, control));
+        if let Some(dump) = dump.as_mut() {
+            dump_row(dump, car, t, &control);
+        }
     }
     Trace::new(samples)
+}
+
+/// Diagnostics: with `RERBR_CT_TRACE_DIR` set, each straight run writes one CSV there
+/// (`straight-<n>-<mode>.csv`, `n` counting runs in this process): time, speed, gear, engine speed,
+/// clutch, the control's pedals and per wheel the rim speed, load and spin.
+fn dump_file(mode: StraightMode) -> Option<std::io::BufWriter<std::fs::File>> {
+    use std::io::Write;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static RUN: AtomicU32 = AtomicU32::new(0);
+    let dir = std::env::var_os("RERBR_CT_TRACE_DIR")?;
+    let tag = match mode {
+        StraightMode::FlatOut => "flat".to_owned(),
+        StraightMode::Brake { kmh, threshold } => {
+            format!("brake{kmh:.0}{}", if threshold.is_some() { "t" } else { "" })
+        }
+        StraightMode::Coast { .. } => "coast".to_owned(),
+    };
+    let n = RUN.fetch_add(1, Ordering::Relaxed);
+    let path = std::path::Path::new(&dir).join(format!("straight-{n:03}-{tag}.csv"));
+    let mut w = std::io::BufWriter::new(std::fs::File::create(path).ok()?);
+    writeln!(
+        w,
+        "t,v,gear,engine,clutch,thr,brk,cl,rim0,rim1,rim2,rim3,load0,load1,load2,load3,spin0,spin1,spin2,spin3"
+    )
+    .ok()?;
+    Some(w)
+}
+
+fn dump_row(w: &mut impl std::io::Write, car: &dyn CarPhysics, t: f64, c: &CarControl) {
+    let d = car.drive();
+    let wh = car.wheels();
+    let _ = writeln!(
+        w,
+        "{t:.4},{:.4},{},{:.2},{:.3},{:.3},{:.3},{:.3},{:.4},{:.4},{:.4},{:.4},{:.1},{:.1},{:.1},{:.1},{:.4},{:.4},{:.4},{:.4}",
+        car.pose().speed(),
+        d.gear,
+        d.engine_speed,
+        d.clutch,
+        c.throttle,
+        c.brake,
+        c.clutch,
+        wh[0].rim_speed,
+        wh[1].rim_speed,
+        wh[2].rim_speed,
+        wh[3].rim_speed,
+        wh[0].load,
+        wh[1].load,
+        wh[2].load,
+        wh[3].load,
+        wh[0].spin,
+        wh[1].spin,
+        wh[2].spin,
+        wh[3].spin
+    );
 }
 
 /// Run the rest settle: neutral, no controls, for `seconds`.
