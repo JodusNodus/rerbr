@@ -3,7 +3,7 @@
 //! acceleration/braking manoeuvres whose numbers the comparison example prints.
 
 use rbr_car_spec::car::{
-    Aero, Axis, AxleSetup, BrakeWheel, Brakes, Car as SpecCar, Corner, Curve, Driveline, Engine, Layered, Steering,
+    Aero, Axis, BrakeWheel, Brakes, Car as SpecCar, Corner, Curve, Driveline, Engine, Layered, Steering,
 };
 use rbr_car_spec::parts::{Diff, DiffKind, Diffs, InitPose, Suspension};
 use rbr_car_spec::{Downforce, Layout};
@@ -84,7 +84,8 @@ fn synthetic() -> SpecCar {
             rebound_damping: layered(3500.0),
             fast_bump_damping: layered(1800.0),
             fast_bump_threshold: layered(0.3),
-            // No strut terms: the synthetic car takes build's documented fallbacks.
+            bump_stop_rate: layered(80000.0),
+            // No other strut terms: the synthetic car takes build's documented fallbacks for them.
             ..Default::default()
         };
         car.suspension[i] = Suspension {
@@ -98,9 +99,6 @@ fn synthetic() -> SpecCar {
             }),
             ..Default::default()
         };
-    }
-    for a in 0..2 {
-        car.axles[a] = AxleSetup { bump_stop_rate: layered(80000.0), ..Default::default() };
     }
     car
 }

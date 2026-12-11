@@ -2,7 +2,7 @@
 //! inertia), a simple slipping clutch, the gear ratios and final drive, the differentials by kind (the
 //! core's `DiffKind`: open locks nothing; locked is rigid; a torque-biasing diff is a slipping clutch of
 //! its power or coast share of half the carrier torque, at least its preload; viscous locks in proportion
-//! to its speed difference; a mapped diff locks up to its preload torque times the largest of its
+//! to its speed difference; a mapped diff locks up to its scale torque times the largest of its
 //! throttle, brake and speed map values at the current pedals and speed), and brakes from the core's
 //! per-wheel maximum torque. The locking kinds couple their outputs: after the step's drive, tyre and
 //! brake torques give each wheel a predicted spin, the coupling moves
@@ -22,9 +22,10 @@ use rerbr_car_contract::CarControl;
 #[derive(Clone, Debug)]
 pub struct BuiltDiff {
     pub kind: DiffKind,
-    /// Preload torque, N·m at the diff: a torque-biasing or viscous diff's locking floor; a mapped diff's
-    /// lock fraction scales this torque.
+    /// Preload torque, N·m at the diff: a torque-biasing or viscous diff's locking floor.
     pub preload: f32,
+    /// A mapped diff's scale torque, N·m: its lock fraction times this is its locking torque.
+    pub scale_torque: f32,
     pub lock_power: f32,
     pub lock_coast: f32,
     /// The mapped lock's maps: `(input, lock fraction)` knots (throttle and brake pedal 0..1, speed m/s).
@@ -54,26 +55,29 @@ impl BuiltDiff {
     fn build(diff: &SpecDiff, peak_torque: f32) -> BuiltDiff {
         let on = |v: &rbr_car_spec::car::Layered| v.on("tarmac").map_or(0.0, |x| x as f32);
         let preload = on(&diff.preload_torque).max(0.0);
+        let scale_torque = on(&diff.scale_torque).max(0.0);
         let lock_power = on(&diff.lock_power).clamp(0.0, 1.0);
         let lock_coast = on(&diff.lock_coast).clamp(0.0, 1.0);
         // A source that states lock figures without a kind (an AC-style LSD) is torque-biasing; a diff with
         // neither kind nor figures (an undriven axle's) is open.
-        let kind = diff.kind.unwrap_or(if preload > 0.0 || lock_power > 0.0 || lock_coast > 0.0 {
-            DiffKind::TorqueBiasing
-        } else {
-            DiffKind::Open
-        });
-        let points = |c: &Option<rbr_car_spec::car::Curve>| {
-            c.as_ref().map_or_else(Vec::new, |c| c.points.iter().map(|p| [p[0] as f32, p[1] as f32]).collect())
+        let kind =
+            diff.kind.unwrap_or(if preload > 0.0 || scale_torque > 0.0 || lock_power > 0.0 || lock_coast > 0.0 {
+                DiffKind::TorqueBiasing
+            } else {
+                DiffKind::Open
+            });
+        let points = |c: Option<&rbr_car_spec::car::Curve>| {
+            c.map_or_else(Vec::new, |c| c.points.iter().map(|p| [p[0] as f32, p[1] as f32]).collect())
         };
         BuiltDiff {
             kind,
             preload,
+            scale_torque,
             lock_power,
             lock_coast,
-            throttle_map: points(&diff.lock_throttle),
-            brake_map: points(&diff.lock_brake),
-            speed_map: points(&diff.lock_speed),
+            throttle_map: points(diff.lock_throttle.on("tarmac")),
+            brake_map: points(diff.lock_brake.on("tarmac")),
+            speed_map: points(diff.lock_speed.on("tarmac")),
             viscous_coeff: lock_power * peak_torque * defaults::VISCOUS_TIME_S,
         }
     }
@@ -126,7 +130,7 @@ impl BuiltDiff {
             }
             DiffKind::Mapped => {
                 let frac = self.mapped_fraction(throttle, brake, speed_ms);
-                let limit = if self.preload > 0.0 { self.preload } else { input_torque.abs() } * frac * dt;
+                let limit = if self.scale_torque > 0.0 { self.scale_torque } else { input_torque.abs() } * frac * dt;
                 equalise.clamp(-limit, limit)
             }
         }
@@ -578,7 +582,8 @@ mod tests {
     fn diff(kind: DiffKind, preload: f32, lock: f32) -> BuiltDiff {
         BuiltDiff {
             kind,
-            preload,
+            preload: if kind == DiffKind::Mapped { 0.0 } else { preload },
+            scale_torque: if kind == DiffKind::Mapped { preload } else { 0.0 },
             lock_power: lock,
             lock_coast: lock,
             throttle_map: vec![[0.0, 0.0], [1.0, 1.0]],
@@ -607,7 +612,7 @@ mod tests {
         assert!(near(coupled(&diff(DiffKind::TorqueBiasing, 1000.0, 0.5), 1.0), [5.0, 5.0]));
         // Viscous: 10 N·m·s/rad x 10 rad/s for 7 ms.
         assert!(near(coupled(&diff(DiffKind::Viscous, 0.0, 0.5), 1.0), [9.3, 0.7]));
-        // Mapped: preload 500 x the throttle map's lock (1 at full, 0 lifted).
+        // Mapped: scale torque 500 x the throttle map's lock (1 at full, 0 lifted).
         assert!(near(coupled(&diff(DiffKind::Mapped, 500.0, 0.5), 1.0), [6.5, 3.5]));
         assert_eq!(coupled(&diff(DiffKind::Mapped, 500.0, 0.5), 0.0), [10.0, 0.0]);
     }

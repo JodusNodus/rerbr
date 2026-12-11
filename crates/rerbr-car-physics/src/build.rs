@@ -42,38 +42,32 @@ pub fn build_core(spec: &SpecCar, tyres: [Box<dyn Tyre>; 4]) -> Result<Car, Stri
             .unwrap_or(defaults::TYRE_WIDTH);
         let corner = &spec.corners[i];
         let spring_rate = layered(&corner.spring_rate, defaults::SPRING_RATE);
-        // The strut terms as the core states them (tarmac), with the documented fallbacks only where the
-        // core gives none. The rest travel is the stops' blend the init pose sits at (0.67 droop + 0.33
-        // bump, NGP's rest travel); a fallback free length sits there, just free at init.
-        let bump_stop_pos = layered(&corner.bump_stop_pos, defaults::FALLBACK_BUMP_STOP_POS);
-        let droop_stop_pos = layered(&corner.droop_stop_pos, defaults::FALLBACK_DROOP_STOP_POS);
-        let travel_rest = 0.67 * droop_stop_pos + 0.33 * bump_stop_pos;
-        let spring_free_length = layered(&corner.spring_free_length, travel_rest);
-        let helper_min_length = layered(&corner.helper_spring_min_length, 0.0);
-        let helper_length = layered(&corner.helper_spring_length, 0.0);
+        // The strut terms as the core states them (tarmac): lengths along the strut from its foot, with the
+        // documented fallbacks only where the core gives none. The rest length is the stops' blend the init
+        // pose sits at (0.67 droop + 0.33 bump) plus the platform height; a fallback free length sits there,
+        // just free at init.
+        // The strut lengths relative to the rest length, differed in f64 from the core's own figures: the
+        // corner works in those small differences (see `suspension::Corner`).
+        let len64 = |v: &rbr_car_spec::car::Layered, fallback: f64| v.on("tarmac").unwrap_or(fallback);
+        let platform_height = spec.suspension[i].platform_height.on("tarmac").unwrap_or(0.0);
+        let bump_len = len64(&corner.bump_stop_length, f64::from(defaults::FALLBACK_BUMP_STOP_LENGTH));
+        let droop_len = len64(&corner.droop_stop_length, f64::from(defaults::FALLBACK_DROOP_STOP_LENGTH));
+        let strut_length_rest = platform_height + 0.67 * droop_len + 0.33 * bump_len;
+        let spring_zero_rel_rest =
+            (len64(&corner.spring_free_strut_length, strut_length_rest) - strut_length_rest) as f32;
+        let bump_stop_rel_rest = (bump_len - strut_length_rest) as f32;
+        let droop_stop_rel_rest = (droop_len - strut_length_rest) as f32;
+        let helper_span = layered(&corner.helper_spring_span, 0.0);
         let helper_rate = layered(&corner.helper_spring_rate, 0.0);
-        // The bump rubber's effective rate and damping: the axle setup's where it gives one (NGP's init
-        // writes it over the definition), else the corner's own rubber values.
-        let axle = &spec.axles[i / 2];
-        let bump_stop_rate = axle
-            .bump_stop_rate
-            .on("tarmac")
-            .or_else(|| corner.bump_stop_rate.on("tarmac"))
-            .map(|v| v as f32)
-            .unwrap_or(defaults::FALLBACK_BUMP_STOP_RATE);
-        let bump_stop_damping = axle
-            .bump_stop_damping
-            .on("tarmac")
-            .or_else(|| corner.bump_stop_damping.on("tarmac"))
-            .map(|v| v as f32)
-            .unwrap_or(0.0);
-        let bump_stop_damping_rebound = layered(&axle.bump_stop_damping_rebound, bump_stop_damping);
+        // The bump stop's effective figures, per corner as the core states them.
+        let bump_stop_rate = layered(&corner.bump_stop_rate, defaults::FALLBACK_BUMP_STOP_RATE);
+        let bump_stop_damping = layered(&corner.bump_stop_damping, 0.0);
+        let bump_stop_damping_rebound = layered(&corner.bump_stop_damping_rebound, bump_stop_damping);
         let motion_ratio = spec.suspension[i]
             .motion_ratio_at_init
             .filter(|r| *r > 0.2 && *r < 3.0)
             .map(|r| r as f32)
             .unwrap_or(defaults::FALLBACK_MOTION_RATIO);
-        let platform_height = spec.suspension[i].platform_height.on("tarmac").map(|v| v as f32).unwrap_or(0.0);
         let strut_axis_z = (pose.strut_axis[2] as f32).clamp(0.05, 1.0);
         let unsprung = corner.unsprung_mass.map(|m| m as f32).unwrap_or(defaults::UNSPRUNG_MASS);
         let brake_max_torque = spec.brakes.max_torque(i, "tarmac").map(|t| t as f32).or_else(|| {
@@ -96,17 +90,15 @@ pub fn build_core(spec: &SpecCar, tyres: [Box<dyn Tyre>; 4]) -> Result<Car, Stri
             rebound_damping: layered(&corner.rebound_damping, defaults::REBOUND_DAMPING),
             fast_bump_damping: layered(&corner.fast_bump_damping, 0.0),
             fast_bump_threshold: layered(&corner.fast_bump_threshold, f32::INFINITY),
-            spring_free_length,
-            helper_min_length,
-            helper_length,
+            spring_zero_rel_rest,
+            helper_span,
             helper_rate,
-            bump_stop_pos,
-            droop_stop_pos,
+            bump_stop_rel_rest,
+            droop_stop_rel_rest,
             bump_stop_rate,
             bump_stop_damping,
             bump_stop_damping_rebound,
-            platform_height,
-            travel_rest,
+            strut_length_rest: strut_length_rest as f32,
             motion_ratio,
             strut_axis_z,
             unsprung_mass: unsprung,

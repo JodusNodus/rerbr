@@ -165,9 +165,9 @@ pub fn to_core(car: &AcCar) -> Car {
             out.corners[w].rebound_damping = layer(axle.damp_rebound);
             out.corners[w].fast_bump_damping = layer(axle.fast_bump.map(|f| f.0));
             out.corners[w].fast_bump_threshold = layer(axle.fast_bump.map(|f| f.1));
+            out.corners[w].bump_stop_rate = layer((axle.bump_stop_rate > 0.0).then_some(axle.bump_stop_rate));
         }
         out.axles[a].anti_roll_bar = layer(axle.arb);
-        out.axles[a].bump_stop_rate = layer((axle.bump_stop_rate > 0.0).then_some(axle.bump_stop_rate));
         out.axles[a].fast_rebound_damping = layer(axle.fast_rebound.map(|f| f.0));
         out.axles[a].fast_rebound_threshold = layer(axle.fast_rebound.map(|f| f.1));
         out.axles[a].static_camber_deg = Some(axle.static_camber_deg);
@@ -223,7 +223,9 @@ fn mark_ac(car: &mut Car, src: &AcCar) {
             mark(&format!("axles.{name}.anti_roll_bar"), Source::Ac);
         }
         if tyre.bump_stop_rate > 0.0 {
-            mark(&format!("axles.{name}.bump_stop_rate"), Source::Ac);
+            for w in 2 * a..2 * a + 2 {
+                mark(&format!("corners.{}.bump_stop_rate", ["LF", "RF", "LR", "RR"][w]), Source::Ac);
+            }
         }
         if tyre.fast_rebound.is_some() {
             mark(&format!("axles.{name}.fast_rebound_damping"), Source::Ac);
@@ -534,7 +536,7 @@ mod tests {
         assert_eq!(car.steering.ratio, Some(14.0));
         assert_eq!(car.steering.steering_wheel_lock_rad, Some(450.0f64.to_radians()));
         assert!((car.aero.downforce.unwrap().reference_speed - 150.0 / 3.6).abs() < 1e-4);
-        assert!(car.axles[0].bump_stop_rate.is_empty());
+        assert!(car.corners[0].bump_stop_rate.is_empty());
         assert_eq!(car.axles[0].static_camber_deg, Some(-2.0));
         assert_eq!(car.brakes.total_torque, Some(3000.0));
         assert_eq!(car.tyres[0].width, Some(0.2));

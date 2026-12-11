@@ -1,20 +1,19 @@
 //! Corners: one vertical spring-damper per wheel at its `at_init` hub (slice 1, no linkage). The wheel's
 //! travel is kinematical — where the ground holds the hub along the body's vertical — and the spring-damper
 //! force at that travel is the wheel's normal load (a massless wheel: the load is what the spring pushes
-//! through it). The force elements are the core's strut terms as the source states them (spring free
-//! length and helper spring, stop positions, rubber rate and damping, all along the strut). This corner
-//! converts between strut travel and wheel travel by the motion ratio at the init pose (the wheel rises
-//! `motion_ratio` metres per metre the strut travel falls there, linearised at init), and takes the
-//! strut force's vertical component (by the strut axis at init) as the load: at NGP's rest travels that
-//! component carries the body's weight share, which the massless wheel in this corner does not augment
-//! with the wheel's own weight. The travel
-//! limits are NGP's step clamp on the strut travel (0.05 m below the bump stop position, 0.02 m above
-//! the droop stop position), converted the same way.
+//! through it). The force elements are the core's strut terms: lengths along the strut axis from its foot
+//! on the lower arm (the spring's free length, the helper spring's span, the stops' lengths), with the rates
+//! and damping per metre along the strut. This corner converts between the strut length and wheel travel by
+//! the motion ratio at the init pose (the wheel rises `motion_ratio` metres per metre the strut length falls
+//! there, linearised at init), and takes the strut force's vertical component (by the strut axis at init) as
+//! the load: at the rest length that component carries the body's weight share, which the massless wheel in
+//! this corner does not augment with the wheel's own weight. The travel limits are the clamp on the strut
+//! length (0.05 m past the bump stop's length, 0.02 m past full extension), converted the same way.
 
 use glam::{Mat3, Vec3};
 use rerbr_car_contract::{GroundHit, WorldQuery};
 
-/// NGP's travel clamp margins beyond its stop positions, m of strut travel (`wheel_step`).
+/// The travel clamp margins beyond the stops, m of strut length.
 const TRAVEL_LOW_MARGIN: f32 = 0.05;
 const TRAVEL_HIGH_MARGIN: f32 = 0.02;
 
@@ -38,29 +37,27 @@ pub struct Corner {
     pub rebound_damping: f32,
     pub fast_bump_damping: f32,
     pub fast_bump_threshold: f32,
-    /// The main spring's free length, m of strut travel.
-    pub spring_free_length: f32,
-    /// The helper spring's minimum length, m of strut travel.
-    pub helper_min_length: f32,
-    /// The helper spring's length, m of strut travel.
-    pub helper_length: f32,
+    /// The main spring's free strut length relative to the rest length (where its force is zero), m: the
+    /// core's length less the rest length below, computed at build so the corner works in the small
+    /// difference, not in two long lengths.
+    pub spring_zero_rel_rest: f32,
+    /// The helper spring's span along the strut (its free length less its solid length), m.
+    pub helper_span: f32,
     /// The helper spring's rate, N/m.
     pub helper_rate: f32,
-    /// Where the bump rubber engages, in the strut coordinate (`platform_height` + travel), m.
-    pub bump_stop_pos: f32,
-    /// The droop stop's position in the same coordinate, m.
-    pub droop_stop_pos: f32,
-    /// The bump rubber's effective rate, N/m (the axle setup's where the core gives one, else the
-    /// corner's rubber rate).
+    /// The strut length where the bump stop first touches, relative to the rest length, m.
+    pub bump_stop_rel_rest: f32,
+    /// The strut length at full extension (the droop stop), relative to the rest length, m.
+    pub droop_stop_rel_rest: f32,
+    /// The bump stop's rate, N/m (the core's effective figure per corner).
     pub bump_stop_rate: f32,
-    /// The bump rubber's effective damping in bump, N s/m, likewise.
+    /// The bump stop's damping in bump, N s/m, likewise.
     pub bump_stop_damping: f32,
-    /// Its damping in rebound, N s/m (the axle setup's where given, else the bump damping).
+    /// Its damping in rebound, N s/m, likewise.
     pub bump_stop_damping_rebound: f32,
-    /// `StrutPlatformHeight`, m: the strut coordinate is this plus the travel.
-    pub platform_height: f32,
-    /// The strut travel at the `at_init` hub (the stops' rest blend), m.
-    pub travel_rest: f32,
+    /// The strut length at the `at_init` hub: the stops' rest blend plus the setup's platform height, m
+    /// from the foot. The lengths above are relative to it; it is kept here as the reference they came from.
+    pub strut_length_rest: f32,
     /// Wheel rise per metre of strut travel fallen at init, m/m (positive).
     pub motion_ratio: f32,
     /// The strut axis's vertical component at init (foot to top mount): the share of a strut force
@@ -81,31 +78,32 @@ pub struct Corner {
 impl Corner {
     /// Wheel travel (positive compression, from the `at_init` hub) at the droop end of the travel clamp.
     pub fn travel_min(&self) -> f32 {
-        self.motion_ratio * (self.travel_rest - (self.droop_stop_pos + TRAVEL_HIGH_MARGIN))
+        -self.motion_ratio * (self.droop_stop_rel_rest + TRAVEL_HIGH_MARGIN)
     }
 
     /// Wheel travel at the bump end of the clamp.
     pub fn travel_max(&self) -> f32 {
-        self.motion_ratio * (self.travel_rest - (self.bump_stop_pos - TRAVEL_LOW_MARGIN))
+        -self.motion_ratio * (self.bump_stop_rel_rest - TRAVEL_LOW_MARGIN)
     }
 
-    /// The strut travel at a wheel travel: the conversion, linear at the init ratio.
-    fn strut_travel(&self, wheel_travel: f32) -> f32 {
-        self.travel_rest - wheel_travel / self.motion_ratio
+    /// The strut length relative to its rest length at a wheel travel: the conversion, linear at the init
+    /// ratio (negative in compression).
+    fn length_rel_rest(&self, wheel_travel: f32) -> f32 {
+        -wheel_travel / self.motion_ratio
     }
 
     /// The spring force along the strut, N: the main spring, or in series with the helper spring while
-    /// the main spring's force is below the helper's span (NGP's `step`).
-    fn spring_force(&self, travel: f32) -> f32 {
-        let main = self.spring_rate * (self.spring_free_length - (travel - self.helper_min_length));
-        let helper_span = (self.helper_length - self.helper_min_length) * self.helper_rate;
-        if helper_span <= main {
+    /// the main spring's force is below the helper spring's span force.
+    fn spring_force(&self, length_rel: f32) -> f32 {
+        let main = self.spring_rate * (self.spring_zero_rel_rest - length_rel);
+        let helper_span_force = self.helper_span * self.helper_rate;
+        if helper_span_force <= main {
             main
         } else {
             let series = self.spring_rate + self.helper_rate;
             if series > 0.0 {
                 (self.spring_rate * self.helper_rate / series)
-                    * ((self.helper_length + self.spring_free_length) - travel)
+                    * ((self.spring_zero_rel_rest + self.helper_span) - length_rel)
             } else {
                 0.0
             }
@@ -172,15 +170,14 @@ pub fn probe(
         None => (travel_min, false, hanging),
     };
     let rate = if dt > 0.0 { ((travel - prev_travel) / dt).clamp(-8.0, 8.0) } else { 0.0 };
-    // In strut terms: the travel, its coordinate against the stops, and the compression rate along it.
-    let strut_travel = corner.strut_travel(travel);
-    let coordinate = corner.platform_height + strut_travel;
+    // In strut terms: the length relative to rest, and the compression rate along it.
+    let length_rel = corner.length_rel_rest(travel);
     let strut_rate = rate / corner.motion_ratio;
     // Spring and bump rubber along the strut (the droop stop's force is not modelled in this vertical
-    // corner: beyond its position the wheel hangs at the clamp above, carrying nothing).
-    let spring = corner.spring_force(strut_travel);
-    let bump_stop = if coordinate < corner.bump_stop_pos {
-        corner.bump_stop_rate * (corner.bump_stop_pos - coordinate)
+    // corner: beyond its length the wheel hangs at the clamp above, carrying nothing).
+    let spring = corner.spring_force(length_rel);
+    let bump_stop = if length_rel < corner.bump_stop_rel_rest {
+        corner.bump_stop_rate * (corner.bump_stop_rel_rest - length_rel)
     } else {
         0.0
     };
@@ -195,7 +192,7 @@ pub fn probe(
     } else {
         corner.rebound_damping
     };
-    let stop_damping = if coordinate < corner.bump_stop_pos {
+    let stop_damping = if length_rel < corner.bump_stop_rel_rest {
         if rate >= 0.0 {
             corner.bump_stop_damping
         } else {
