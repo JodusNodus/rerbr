@@ -370,6 +370,13 @@ const DEF_DEFAULTS: [(u32, u32); 176] = [
 /// and 5 keep the reals' 0.
 const NGP_DEF_WORDS: [(u32, u32); 3] = [(0x0DC, 0), (0x0FC, 0), (0x10C, 0)];
 
+/// The `CTyre::CDef` constructor's load axis (def+0x1e4, 8 entries) and pressure axis (def+0x134, 4) from
+/// [`DEF_DEFAULTS`]: the axes a tyre definition keeps before NGP's init scales them (`ngp::layout::car_init::tyre`).
+pub fn def_axes() -> ([f32; 8], [f32; 4]) {
+    let word = |at: u32| DEF_DEFAULTS.iter().find(|&&(o, _)| o == at).map(|&(_, w)| f32::from_bits(w)).unwrap_or(0.0);
+    (std::array::from_fn(|k| word(0x1E4 + 4 * k as u32)), std::array::from_fn(|k| word(0x134 + 4 * k as u32)))
+}
+
 /// `CTyre::CDef::CDef` (0x530c50, thiscall, no stack words) on the def at `this`: writes the defaults, without the
 /// three NGP removes. The original returns `this` in eax.
 pub fn construct_def(mem: &mut Mem, this: u32) {

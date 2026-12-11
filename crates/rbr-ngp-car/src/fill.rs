@@ -1207,13 +1207,21 @@ fn apply(car: &Car, pack: &mut PackEdit) -> Result<(), String> {
                 if let Some(radius) = tyre_radius {
                     let old_r = e.get_f64(&[wheel, "Tyre"], "CarcassRadius_NGP")?;
                     let side = e.get_f64(&[wheel, "Tyre"], "SideWallHeight_NGP")?;
-                    e.num(&[wheel, "Tyre"], "CarcassRadius_NGP", radius - 0.010)?;
+                    // The car's carcass radius where the core states it, else its outer radius less a tread.
+                    let carcass = tyre.carcass_radius.unwrap_or(radius - 0.010);
+                    e.num(&[wheel, "Tyre"], "CarcassRadius_NGP", carcass)?;
+                    if let Some(tread) = tyre.tread_depth {
+                        e.num(&[wheel, "Tyre"], "TreadDepth_NGP", tread)?;
+                    }
                     // The reference's sidewall, grown by what the carcass radius grows.
-                    e.num_ref(&[wheel, "Tyre"], "SideWallHeight_NGP", side + (radius - 0.010 - old_r))?;
+                    e.num_ref(&[wheel, "Tyre"], "SideWallHeight_NGP", side + (carcass - old_r))?;
                 }
                 if let Some(width) = tyre.width {
                     e.num(&[wheel, "Tyre"], "CarcassWidth_NGP", width - 0.007)?;
                     e.num(&[wheel, "Tyre"], "TreadWidth_NGP", width - 0.025)?;
+                }
+                if let Some(tread_width) = tyre.tread_width {
+                    e.num(&[wheel, "Tyre"], "TreadWidth_NGP", tread_width)?;
                 }
             }
             Ok(())
