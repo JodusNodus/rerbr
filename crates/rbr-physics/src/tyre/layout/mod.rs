@@ -20,7 +20,7 @@ pub use crate::tyre::slip::ContactAxes;
 pub use built::{inner_air_temperature, is_built};
 pub use construct::{
     construct_def, construct_options, construct_setup, construct_state, construct_tyre_type, copy_def_from,
-    copy_setup_into_def, set_setup_type, SetupCopies,
+    copy_setup_into_def, def_axes, set_setup_type, SetupCopies,
 };
 pub use frame::{copy_material, material_word, settle_material, Outside, Table, WORDS};
 pub use frame_inputs::{

@@ -2722,6 +2722,7 @@ name = "rbr-tyre"
 version = "0.1.0"
 dependencies = [
  "libm",
+ "rbr-formats",
  "rbr-physics",
  "rerbr-tyre-model",
 ]
