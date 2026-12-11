@@ -460,8 +460,8 @@ and a settable `driveline.rear_torque_split`. Of these only displacement is slot
 (`CylinderVolume_NGP`, a quarter of it, exact); the rest are not read from NGP packs (listed in
 `notes/car-model.md`): a fill writes them into the reference pack's text (disc, tyre, engine-mass keys) or reads
 them for its derivations (pressures, rack ratio, kept-axle camber, the fit). The per-corner strut terms added for the
-physical car's ride height (`corners[w].spring_free_length`, `helper_spring_*`, `bump_stop_pos`, `droop_stop_pos`,
-`bump_stop_rate`, `bump_stop_damping`; `axles[a].bump_stop_damping{,_rebound}`) are the exception: slot-mapped from NGP
+physical car's ride height (`corners[w].spring_free_strut_length`, `helper_spring_*`, `bump_stop_length`, `droop_stop_length`,
+`bump_stop_rate`, `bump_stop_damping{,_rebound}`) are the exception: slot-mapped from NGP
 packs both ways like the springs (see the mapping table in `notes/car-model.md`), so a filled AC car carries its
 reference pack's until its own source states them. The core holds `Cd` and `A`; when no
 outline measured `A` (10 cars of the survey), the importer states the drag area alone (`aero.drag_area`, the coarser

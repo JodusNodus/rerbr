@@ -173,12 +173,12 @@ Core has (v2, `rbr_car_spec::car`, `parts`) / missing for the physical car. A "m
 | Subsystem | Core has | Missing |
 | --- | --- | --- |
 | Body | `mass`, `inertia` (roll, pitch, yaw), `cg`, `reference` (frame), `wheelbase` (derived) | collision shape (boxes, `ngp.*`); products of inertia (none in packs) |
-| Suspension | per corner `suspension[w]` strut geometry (`lower_arm_*`, `top_mounts`, `rack_end`, `tie_rod_length`, `platform_height`, `axle_inclination`, `at_init` pose, derived `motion_ratio_at_init`); `corners[w]` `unsprung_mass`, `spring_rate`, `spring_free_length`, helper spring (min length, length, rate), `bump_stop_pos`, `droop_stop_pos`, `bump_stop_rate`, `bump_stop_damping`, bump/rebound/fast damping; `axles[a]` `anti_roll_bar`, `bump_stop_rate`, `bump_stop_damping{,_rebound}`, fast rebound | the droop stop's rate and force (`DroopStiffness`, 600000 in every pack, still `ngp.*`), the bump rubber's progressive wrapper shaping, where each rate acts is settled for the strut terms (along the strut) but the anti-roll bar's motion ratio or unit is not, the strut fit's own frame (`StrutDim*`, `vecStrutHub*_SF`: the pose needs it today) |
+| Suspension | per corner `suspension[w]` strut geometry (`lower_arm_*`, `top_mounts`, `rack_end`, `tie_rod_length`, `platform_height`, `axle_inclination`, `at_init` pose, derived `motion_ratio_at_init`); `corners[w]` `unsprung_mass`, `spring_rate`, `spring_free_strut_length`, helper spring (span, rate), `bump_stop_length`, `droop_stop_length`, effective `bump_stop_rate`, `bump_stop_damping{,_rebound}`, bump/rebound/fast damping (strut lengths along the strut from its foot, the aligned core); `axles[a]` `anti_roll_bar`, fast rebound | the droop stop's rate and force (`DroopStiffness`, 600000 in every pack, still `ngp.*`), the bump rubber's progressive wrapper shaping, where each rate acts is settled for the strut terms (along the strut) but the anti-roll bar's motion ratio or unit is not, the strut fit's own frame (`StrutDim*`, `vecStrutHub*_SF`: the pose needs it today) |
 | Steering | `steering_wheel_lock_rad`, `rack_travel_per_turn`, `rack_axis`, rack ends and tie rods | column inertia and friction (FFB), power assist |
 | Tyres | `tyre_radius` | the whole section: size (width, aspect, rim), pressure, mass and spin inertia, hub offset (`HubOffset_NGP`) (the wheel the car fits; the tyre's physics is the library's, decision 2); `rbr_tyre::Wheel` today is NGP's tables (`CrnMyFct_L`, ...) and its `ForceInput::grip` NGP's static friction |
 | Surfaces | (world, not car) | the tyre's friction per surface class: NGP's `SFric`/`WetSlope` per tyre type; a world-or-tyre decision (questions) |
 | Engine | `torque` curve, `idle_rpm`, `rev_limit_rpm`, `inertia` | closed-throttle braking (`BrakeCoefficient_NGP`), turbo (`EngineType_NGP`), displacement (`CylinderVolume_NGP` x 4), inlet area, shift torque cut; `rbr_engine::Params` names NGP keys and is filled by `read::engine_params` from the runner |
-| Driveline | `layout`, `gear_ratios`, `reverse_ratio`, `final_drive`, `efficiency`, `gearbox_inertia`, `rear_torque_split`, diffs (`kind`, `preload_torque`, `lock_power`, `lock_coast`), shift times | clutch capacity and inertia (none in packs), wheel and shaft inertia, mapped diffs' maps (the other knots, speed maps), drop gear, shaft compliance |
+| Driveline | `layout`, `gear_ratios`, `reverse_ratio`, `final_drive`, `efficiency`, `gearbox_inertia`, `rear_torque_split`, diffs (`kind`, `preload_torque`, `scale_torque` for a mapped diff, `lock_power`, `lock_coast`, layered `lock_throttle`/`lock_brake`/`lock_speed`), shift times | clutch capacity and inertia (none in packs), wheel and shaft inertia, drop gear, shaft compliance |
 | Brakes | `pad_friction`, per wheel `effective_radius`, `piston_area`, `max_pressure` front/rear (so bias) | handbrake (pressure, which wheels; `ngp.*`), disc temperature (later) |
 | Aero | `drag_coefficient`, `frontal_area`, `downforce` (front, rear at 150 km/h) | positions, ride height and yaw dependence (later) |
 | Controllers | none | the VCU's part the player sees: clutch help, auto shift, anti-stall; ABS/TC where a car has them |
@@ -210,7 +210,11 @@ Growth by fidelity: a minimal complete car first, then measure, then raise the s
      override the corner's at NGP's init); one bump-stop rate and damping per corner; a mapped diff's scale torque
      its own field, not `preload_torque` read differently by kind; the lock curves layered like the other setup
      values. NGP's coordinates convert in `rbr-ngp-car` (round trip kept), so an AC or other importer fills the
-     same fields without NGP's frame.
+     same fields without NGP's frame. Done 2026-12-11 (`physics/align-core`, spec version 3 with a v2 migration):
+     strut lengths from the foot (main spring zero, helper span, bump/droop lengths), the helper's minimum length
+     left verbatim in `ngp.*`, one effective bump-stop rate/damping/rebound per corner, `scale_torque`, layered
+     lock curves; round trip and init trees bit-equal on the 42 packs, the physical car's pace unchanged but for
+     float rounding amplified at the launch (a 1e-7 m perturbation moves it as much).
    - The contract says its frames as they are: the world and body frame is the game's (z up, the car drives along
      body -Y), not ISO 8855; the spec's ISO car frame converts at the car's build. Typed shift requests in
      `CarControl` in place of NGP's flag bits come with contract item 6.
