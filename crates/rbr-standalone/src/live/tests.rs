@@ -1241,7 +1241,8 @@ fn each_rerbr_profile_s_version_is_pinned_to_its_drive() {
         // Each drive has a thread of its own: the models and caches live in thread-locals that carry a drive's end into
         // the next one's start.
         let drive = |profile| on_big_stack(|| drive_on_this_thread(profile)).unwrap();
-        for profile in crate::profile::Profile::ALL.into_iter().filter(|p| !p.is_ngp()) {
+        // `physical` steps no NGP car to pin: its drive is the stage closeness test's (`--ct-tests stage`).
+        for profile in crate::profile::Profile::ALL.into_iter().filter(|p| !p.is_ngp() && !p.is_physical()) {
             let hash = drive(profile);
             assert_eq!(hash, drive(profile), "{}: the drive is not deterministic", profile.name);
             let version = rbr_recording::physics::PhysicsId::current(profile.name).unwrap().version;

@@ -19,7 +19,7 @@
 
 use std::collections::HashSet;
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
@@ -494,7 +494,7 @@ fn run_stage_phase(
     entries: &[Entry],
     tables: Option<&'static rbr_formats::ngp::Tables>,
     engine: &str,
-    out_dir: &PathBuf,
+    out_dir: &Path,
 ) -> Vec<Row> {
     let Some(rsf_root) = std::env::var_os("RBR_RSF").map(PathBuf::from) else {
         eprintln!("car-tests: stage test skipped (RBR_RSF unset)");
@@ -608,7 +608,7 @@ fn run_stage_one(
     engine: &str,
     surface: &str,
     corners: &[(f32, f32)],
-    out_dir: &PathBuf,
+    out_dir: &Path,
 ) -> Result<(StageRun, StageRun, String, String, f64, f64), String> {
     args.rsf_car = Some(entry.name.clone());
     args.pack_car.pack = None;

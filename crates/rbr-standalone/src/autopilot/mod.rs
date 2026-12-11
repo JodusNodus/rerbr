@@ -454,7 +454,8 @@ impl<'a> NgpSense<'a> {
         NgpSense { live }
     }
 
-    /// [`NgpSense::new`]'s sense, for callers without the trait in scope.
+    /// [`NgpSense::new`]'s sense, for callers without the trait in scope (the live tests).
+    #[cfg(test)]
     pub fn of(live: &Live<'a>) -> Sense {
         NgpSense::new(live).sense()
     }
