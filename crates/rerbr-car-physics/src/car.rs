@@ -370,6 +370,7 @@ impl CarPhysics for Car {
         let mut radii = [0.0f32; 4];
         let mut brake_max = [0.0f32; 4];
         let mut forward_forces = [0.0f32; 4];
+        let mut rolling_moments = [0.0f32; 4];
         let driven_count = match self.driveline.layout {
             Layout::Fwd | Layout::Rwd => 2.0,
             Layout::Awd => 4.0,
@@ -379,6 +380,7 @@ impl CarPhysics for Car {
             radii[i] = self.corners[i].radius;
             brake_max[i] = self.corners[i].brake_max_torque;
             forward_forces[i] = contacts[i].forward;
+            rolling_moments[i] = contacts[i].rolling_moment;
             let driven = match self.driveline.layout {
                 Layout::Fwd => i < 2,
                 Layout::Rwd => i >= 2,
@@ -396,6 +398,7 @@ impl CarPhysics for Car {
             &spins,
             &inertias,
             &forward_forces,
+            &rolling_moments,
             &radii,
             &brake_max,
             self.handbrake_rear,
