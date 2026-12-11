@@ -165,6 +165,45 @@ time -0.01 %, `notes/physics.md` "Force path").
   autopilot calls them), the pads `rbr_btb::pad`, the metric definitions `harness/handling.py`, `car_pace.py`,
   `brake_test.py`, `coast_test.py` (ported, same definitions; the scripts stay until replaced).
 
+## Slice 3 state: the closeness tests (built on `physics/car-slice3-tests`)
+
+`rerbr-car-tests` holds the pad manoeuvres (moved from `autopilot/pad.rs`; the autopilot calls them, gate and
+same-build unchanged), the straight-line schedules (launch, locked and threshold braking, coast, rest), the
+ported metrics and the report, all over `&mut dyn CarPhysics`/`&mut dyn WorldQuery` only (no `rbr-physics`,
+`rbr-tyre`, `rbr-ngp-car` or `rerbr-car-physics` dependency; in `rust-check.sh`'s no-`rbr-physics` list).
+`rbr-standalone --car-tests --boot --stage pad-tarmac` (the stage defaults to the pad) runs every pack in
+`RBR_CAR_PACKS`, else `RBR_RSF/rsfdata/cars`: NGP through `NgpCar` (restarted from the boot snapshot per run),
+the physical car built from the same pack's spec core by one `build_physical_car` function in `car_tests.rs`
+(its signature changes when the tyre branch merges). `--out DIR` (default `/tmp/rerbr-car-tests`) writes
+`car-tests.csv` and `car-tests.md`; `--ct-cars`, `--ct-tests`, `--ct-world stage|flat` and `--ct-noise N`
+narrow a run. `NgpCar::place` stays unimplemented: no boot, pad-start or restart path places the car at an
+arbitrary pose (the snapshot restart is bit-exact to the pad start only), so the noise floor's start-pose
+perturbation is omitted and the steering perturbation (one payload step, alternating sign, first 0.1 s of the
+run/motion) stands alone: 8 runs per test on the first car of each layout (Alpine A110 RWD, Audi quattro A2
+AWD, Citroën C2 FWD in the first run), the floor per test × metric the largest per-car spread.
+
+World: the physical car drives through `StageWorld`, measured at 4.5 µs per `ground` call over 2000 calls on
+the pad (projected 34 s for the full run's ~7.6M calls); `--ct-world flat` switches to the pad's flat plane at
+its own surface tag 37 values (friction 1.300/1.040) when a machine is slower. Aids are the runner's
+(`--auto-gears`, `--gear-guard`, `--neutral-lock`, `--clutch-help`; defaults off/on/off/on, recorded in the
+report); braking and coast boot NGP with clutch help off, as `brake_test.py` drives them, so `--clutch-help`
+changes the launch/handling runs only — whether NGP's launch clutch should be off for the comparison is the
+open question (decision 6's aids are gameplay's to come). Slice simplifications, documented in the code:
+brake-in-turn at a fixed 0.4 pedal (not `handling.py`'s per-car sweep), the lift probe per car (not shared
+across physics), roll's strut travel as a change from the straight datum signed to compression (the cars'
+absolute travels sit on different datums and signs), the understeer gradient in fraction-of-lock per g (the
+note's deg/g has no per-car lock in the contract), and the flat-out/coast runs stop at the pad's edge
+(1400 m from the start) or the top-speed plateau.
+
+First full run (42 RSF packs, 2646 car × metric pairs): 31.9 % pass and 194 whole-test failures against the
+bar (90 %, no whole-test failures) — the physical car at its slice-2 state is far off, furthest in
+suspension+steering, then suspension, engine+driveline and tyres+aero (coast: 0/126, our rolling coefficient
+≈0 against NGP's ≈0.006). Medians: 0–100 +22 % (the known launch gap), top speed +0.7 %, braking distance
++7 %/+12 % at 100/150 km/h, peak lateral g −5 %, CG height +0.5 %. The steering-only noise floors are
+mostly zero (straight-line tests) to small (circle βpeak 1.6°, the one chaotic metric), so the bands, not
+the floor, set most tolerances; one verdict flips (Fiat 131: ours US, NGP OS). Recalibrate the bar after
+the fidelity rounds, as decision 1 says.
+
 ## Spec fields per subsystem
 
 Core has (v2, `rbr_car_spec::car`, `parts`) / missing for the physical car. A "missing" field today sits in `ngp.*`
@@ -215,7 +254,8 @@ Growth by fidelity: a minimal complete car first, then measure, then raise the s
      body -Y), not ISO 8855; the spec's ISO car frame converts at the car's build. Typed shift requests in
      `CarControl` in place of NGP's flag bits come with contract item 6.
 3. Contract items 1-4 in `rbr-physics`/`rbr-standalone` (bit-exact, same-build SAME); `rerbr-car-tests` with the pad
-   manoeuvres over the contract and the noise floor.
+   manoeuvres over the contract and the noise floor: done 2026-12-11 (see "Slice 3 state" above; items 1-4 were
+   already done, `rerbr-car-tests` and `--car-tests` built here).
 4. `--physics physical` headless on pads and stages (ground query, progress); the stage runs join the report.
 5. Fidelity rounds: the strut linkage (the pose functions as kinematics tables from the core's geometry), diffs by kind,
    clutch, the VCU's player-facing part, then whatever the report ranks furthest off.
