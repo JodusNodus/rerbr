@@ -523,6 +523,25 @@ const BILLBOARD_REACH: f64 = 1000.;
 /// half as far again, to 750 m). Nearer, the billboards read darker and denser than the models' thin needles in the haze
 /// (Turini 1 km, 340 m and 510 m swaps); at 750 m the frame matches (RMSE 1.1 against the full range, noise level).
 const TREE_REACH: f64 = 500.;
+/// The triangles of tree models a view may hold: in a forest the models swap to their billboards nearer than
+/// [`TREE_REACH`] ([`tree_reach`]). USA 01 route_0's forest drew 9.7 M triangles a frame with the swap at 500 m, 8.7 ms
+/// of GPU at 1080p, 6.5 ms of it whatever the size.
+const TREE_BUDGET: f64 = 3_000_000.;
+/// The trees within this far of the road, metres, give the tree density of a stretch of it.
+const TREE_NEAR: f64 = 200.;
+/// The stretches of road the tree density is taken over, metres: a stretch's is the mean of its own and its
+/// neighbours', so a forest's models are cut and a farm's keep their range on one route (USA 01 has both).
+const TREE_STRETCH: f64 = 250.;
+/// The ground a view holds for each square metre of the models' range: 85 degrees of the circle the renderer draws
+/// them in, half as far again as the range.
+const TREE_VIEW: f64 = 85. / 360. * std::f64::consts::PI * 1.5 * 1.5;
+
+/// How far a tree with a billboard keeps its model, of [`PROP_RANGES`], on a stretch with `density` triangles of such
+/// trees a square metre by the road: the range whose view holds [`TREE_BUDGET`], 150 m to [`TREE_REACH`].
+fn tree_reach(density: f64) -> f64 {
+    let reach = (TREE_BUDGET / (TREE_VIEW * density.max(f64::MIN_POSITIVE))).sqrt().clamp(150., TREE_REACH);
+    PROP_RANGES.iter().copied().rev().find(|&range| range <= reach).unwrap_or(TREE_REACH)
+}
 /// The most triangles a stage writes (terrain, single props, far levels and each instanced model once) on the sample
 /// routes: the viewer holds every one in memory (the instances only their transforms).
 #[cfg(test)]
@@ -596,6 +615,9 @@ struct Placer<'a> {
     /// By file, type, range and mirroring.
     groups: BTreeMap<(String, usize, u64, bool), Group>,
     lod_in: BTreeMap<u32, f64>,
+    /// How far a tree with a billboard keeps its model, by [`TREE_STRETCH`] of road ([`tree_reach`]); past the last,
+    /// [`TREE_REACH`].
+    tree_reach: Vec<f64>,
     placed: usize,
     unresolved: BTreeMap<String, usize>,
 }
@@ -644,6 +666,37 @@ impl Placer<'_> {
         slot
     }
 
+    /// `file`'s types, read the first time; `None` when the route has no such file.
+    fn source(&mut self, file: &str) -> Result<Option<Rc<Source>>, String> {
+        if !self.sources.contains_key(file) {
+            let bytes =
+                if file.starts_with("route_") { self.route.read(file).ok() } else { self.route.read_area(file).ok() };
+            let source = bytes.map(Source::read).transpose()?.map(Rc::new);
+            self.sources.insert(file.to_owned(), source);
+        }
+        Ok(self.sources.get(file).and_then(Clone::clone))
+    }
+
+    /// The triangles a square metre of the models of `trees` with a billboard within [`TREE_NEAR`] of the road, by
+    /// [`TREE_STRETCH`] of it.
+    fn tree_density(&mut self, trees: &trees::Trees) -> Result<Vec<f64>, String> {
+        let mut triangles = vec![0usize; (self.line.length() / TREE_STRETCH) as usize + 1];
+        let Some(source) = self.source("trees.pssg")? else { return Ok(Vec::new()) };
+        for item in &trees.items {
+            let key = format!("{} Root", trees.types[item.kind].name);
+            let Some(&at) = source.types.index.get(&key).filter(|_| !key.contains("_dist_")) else { continue };
+            let here = frame::world([item.matrix[3][0], item.matrix[3][1], item.matrix[3][2]]);
+            let (along, distance) = rbr_btb_writer::road::project(self.line, here);
+            if source.types.sprites[at].is_some() && distance <= TREE_NEAR {
+                let last = triangles.len() - 1;
+                triangles[((along / TREE_STRETCH) as usize).min(last)] += source.sizes[at].1;
+            }
+        }
+        let own = |i: usize| triangles[i] as f64 / (2. * TREE_NEAR * TREE_STRETCH);
+        let around = |i: usize| (i.saturating_sub(1)..(i + 2).min(triangles.len())).map(own);
+        Ok((0..triangles.len()).map(|i| around(i).sum::<f64>() / around(i).count() as f64).collect())
+    }
+
     /// Draws the type `key` of `file` at `matrix`; one far from the road for its size is left out. A type's models are
     /// gathered by range and drawn by `finish`; its far billboards and the `*_dist_*` tiles are written here.
     fn place(
@@ -654,13 +707,7 @@ impl Placer<'_> {
         materials: &mut Vec<stage::Material>,
         out: &mut Vec<Triangle>,
     ) -> Result<(), String> {
-        if !self.sources.contains_key(file) {
-            let bytes =
-                if file.starts_with("route_") { self.route.read(file).ok() } else { self.route.read_area(file).ok() };
-            let source = bytes.map(Source::read).transpose()?.map(Rc::new);
-            self.sources.insert(file.to_owned(), source);
-        }
-        let Some(source) = self.sources.get(file).and_then(Clone::clone) else {
+        let Some(source) = self.source(file)? else {
             *self.unresolved.entry(format!("{file} (missing)")).or_default() += 1;
             return Ok(());
         };
@@ -685,9 +732,10 @@ impl Placer<'_> {
         }
         let (road, forward) = self.line.sample(along);
         let sprite = source.types.sprites[at].as_ref();
-        // A tree with its billboard swaps to it at [`TREE_REACH`] at most.
+        // A tree with its billboard swaps to it at its stretch's [`tree_reach`] at most.
         let billboarded = sprite.is_some() && !tile && distance <= BILLBOARD_REACH;
-        let reach = if billboarded { reach.min(TREE_REACH) } else { reach };
+        let stretch = self.tree_reach.get((along / TREE_STRETCH) as usize).copied().unwrap_or(TREE_REACH);
+        let reach = if billboarded { reach.min(stretch) } else { reach };
         let range = PROP_RANGES.iter().copied().find(|&r| r >= reach).unwrap_or(DIST_REACH);
         // A tree's far level is a baked quad pair facing the road (4 triangles each: the model's own turn is the
         // placement's, the billboard's the road's), drawn from the model's range on; the tiles stay models, drawn from
@@ -963,6 +1011,7 @@ fn props(
         index: HashMap::new(),
         groups: BTreeMap::new(),
         lod_in: BTreeMap::new(),
+        tree_reach: Vec::new(),
         placed: 0,
         unresolved: BTreeMap::new(),
     };
@@ -992,6 +1041,17 @@ fn props(
     if has_trees {
         control.say("reading trees.bin");
         let placed = trees::read(route)?;
+        let density = placer.tree_density(&placed)?;
+        placer.tree_reach = density.iter().map(|&d| tree_reach(d)).collect();
+        let count = |range: f64| placer.tree_reach.iter().filter(|&&r| r == range).count();
+        control.say(&format!(
+            "tree triangles a square metre by the road: up to {:.1}; models to 150, 225, 340, 500 m on {}, {}, {}, {} stretches",
+            density.iter().copied().fold(0., f64::max),
+            count(150.),
+            count(225.),
+            count(340.),
+            count(500.)
+        ));
         for (n, item) in placed.items.iter().enumerate() {
             if n % 1024 == 0 {
                 control.check()?;
@@ -1014,6 +1074,12 @@ fn props(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_forest_swaps_its_trees_to_billboards_nearer() {
+        // Greece 01's scrub, USA 01's forest (their route means), and denser than any route.
+        assert_eq!([4.3, 22.3, 1000.].map(tree_reach), [500., 225., 150.]);
+    }
 
     #[test]
     fn a_billboard_stands_upright_across_the_line_to_the_road() {
