@@ -7,8 +7,9 @@
 //! Wheels: the core's `[LF, RF, LR, RR]`; NGP names the rear ones `LR`/`RR` in the brake keys and `LB`/`RB` in the wheel
 //! blocks and the setup's.
 
+use rbr_car_spec::car::LayeredCurve;
 use rbr_car_spec::car::{Axis, Car, Curve, Layered};
-use rbr_car_spec::parts::SuspensionKind;
+use rbr_car_spec::parts::{DiffKind, SuspensionKind};
 use rbr_car_spec::Downforce;
 
 /// What a file of the pack is, by its name.
@@ -147,18 +148,8 @@ pub enum Bind {
     Rebound(usize),
     FastBump(usize),
     FastBumpThreshold(usize),
-    SpringFree(usize),
-    HelperMin(usize),
-    HelperLen(usize),
     HelperRate(usize),
-    BumpPos(usize),
-    DroopPos(usize),
-    BumpRubberRate(usize),
-    BumpRubberDamping(usize),
     RollBar(usize),
-    BumpStop(usize),
-    BumpStopDamping(usize),
-    BumpStopDampingRebound(usize),
     FastRebound(usize),
     FastReboundThreshold(usize),
     LowerPivot(usize),
@@ -171,13 +162,8 @@ pub enum Bind {
     TopChoice(usize),
     Platform(usize),
     Inclination(usize),
-    DiffPreload(usize),
     LockPower(usize),
     LockCoast(usize),
-    DiffLockThrottle(usize, usize),
-    DiffLockBrake(usize, usize),
-    DiffLockSpeedVel(usize, usize),
-    DiffLockSpeedFactor(usize, usize),
     EngageTime,
     DisengageTime,
     ShiftLatency,
@@ -210,25 +196,14 @@ impl Bind {
                 | Rebound(_)
                 | FastBump(_)
                 | FastBumpThreshold(_)
-                | SpringFree(_)
-                | HelperMin(_)
-                | HelperLen(_)
                 | HelperRate(_)
-                | BumpPos(_)
-                | DroopPos(_)
-                | BumpRubberRate(_)
-                | BumpRubberDamping(_)
-                | BumpStopDamping(_)
-                | BumpStopDampingRebound(_)
                 | RollBar(_)
-                | BumpStop(_)
                 | FastRebound(_)
                 | FastReboundThreshold(_)
                 | TieRod(_)
                 | TopChoice(_)
                 | Platform(_)
                 | Inclination(_)
-                | DiffPreload(_)
                 | LockPower(_)
                 | LockCoast(_)
         )
@@ -271,18 +246,8 @@ impl Bind {
             Rebound(w) => format!("corners.{}.rebound_damping", wheel(w)),
             FastBump(w) => format!("corners.{}.fast_bump_damping", wheel(w)),
             FastBumpThreshold(w) => format!("corners.{}.fast_bump_threshold", wheel(w)),
-            SpringFree(w) => format!("corners.{}.spring_free_length", wheel(w)),
-            HelperMin(w) => format!("corners.{}.helper_spring_min_length", wheel(w)),
-            HelperLen(w) => format!("corners.{}.helper_spring_length", wheel(w)),
             HelperRate(w) => format!("corners.{}.helper_spring_rate", wheel(w)),
-            BumpPos(w) => format!("corners.{}.bump_stop_pos", wheel(w)),
-            DroopPos(w) => format!("corners.{}.droop_stop_pos", wheel(w)),
-            BumpRubberRate(w) => format!("corners.{}.bump_stop_rate", wheel(w)),
-            BumpRubberDamping(w) => format!("corners.{}.bump_stop_damping", wheel(w)),
             RollBar(a) => format!("axles.{}.anti_roll_bar", axle(a)),
-            BumpStop(a) => format!("axles.{}.bump_stop_rate", axle(a)),
-            BumpStopDamping(a) => format!("axles.{}.bump_stop_damping", axle(a)),
-            BumpStopDampingRebound(a) => format!("axles.{}.bump_stop_damping_rebound", axle(a)),
             FastRebound(a) => format!("axles.{}.fast_rebound_damping", axle(a)),
             FastReboundThreshold(a) => format!("axles.{}.fast_rebound_threshold", axle(a)),
             LowerPivot(w) => format!("suspension.{}.lower_arm_pivot", wheel(w)),
@@ -295,13 +260,8 @@ impl Bind {
             TopChoice(w) => format!("suspension.{}.top_mount_choice", wheel(w)),
             Platform(w) => format!("suspension.{}.platform_height", wheel(w)),
             Inclination(w) => format!("suspension.{}.axle_inclination", wheel(w)),
-            DiffPreload(g) => format!("driveline.diffs.{}.preload_torque", diff(g)),
             LockPower(g) => format!("driveline.diffs.{}.lock_power", diff(g)),
             LockCoast(g) => format!("driveline.diffs.{}.lock_coast", diff(g)),
-            DiffLockThrottle(g, k) => format!("driveline.diffs.{}.lock_throttle[{k}]", diff(g)),
-            DiffLockBrake(g, k) => format!("driveline.diffs.{}.lock_brake[{k}]", diff(g)),
-            DiffLockSpeedVel(g, k) => format!("driveline.diffs.{}.lock_speed[{k}].speed", diff(g)),
-            DiffLockSpeedFactor(g, k) => format!("driveline.diffs.{}.lock_speed[{k}].lock", diff(g)),
             EngageTime => "driveline.gear_engage_time".into(),
             DisengageTime => "driveline.gear_disengage_time".into(),
             ShiftLatency => "driveline.shift_latency".into(),
@@ -342,18 +302,8 @@ impl Bind {
             Rebound(w) => l(&car.corners[w].rebound_damping),
             FastBump(w) => l(&car.corners[w].fast_bump_damping),
             FastBumpThreshold(w) => l(&car.corners[w].fast_bump_threshold),
-            SpringFree(w) => l(&car.corners[w].spring_free_length),
-            HelperMin(w) => l(&car.corners[w].helper_spring_min_length),
-            HelperLen(w) => l(&car.corners[w].helper_spring_length),
             HelperRate(w) => l(&car.corners[w].helper_spring_rate),
-            BumpPos(w) => l(&car.corners[w].bump_stop_pos),
-            DroopPos(w) => l(&car.corners[w].droop_stop_pos),
-            BumpRubberRate(w) => l(&car.corners[w].bump_stop_rate),
-            BumpRubberDamping(w) => l(&car.corners[w].bump_stop_damping),
             RollBar(a) => l(&car.axles[a].anti_roll_bar),
-            BumpStop(a) => l(&car.axles[a].bump_stop_rate),
-            BumpStopDamping(a) => l(&car.axles[a].bump_stop_damping),
-            BumpStopDampingRebound(a) => l(&car.axles[a].bump_stop_damping_rebound),
             FastRebound(a) => l(&car.axles[a].fast_rebound_damping),
             FastReboundThreshold(a) => l(&car.axles[a].fast_rebound_threshold),
             LowerPivot(w) => car.suspension[w].lower_arm_pivot.map(|v| Val::V(v.to_vec())),
@@ -366,21 +316,8 @@ impl Bind {
             TopChoice(w) => l(&car.suspension[w].top_mount_choice),
             Platform(w) => l(&car.suspension[w].platform_height),
             Inclination(w) => l(&car.suspension[w].axle_inclination),
-            DiffPreload(g) => l(&car.driveline.diffs.get(g).preload_torque),
             LockPower(g) => l(&car.driveline.diffs.get(g).lock_power),
             LockCoast(g) => l(&car.driveline.diffs.get(g).lock_coast),
-            DiffLockThrottle(g, k) => {
-                car.driveline.diffs.get(g).lock_throttle.as_ref().and_then(|c| c.points.get(k)).map(|p| Val::N(p[1]))
-            }
-            DiffLockBrake(g, k) => {
-                car.driveline.diffs.get(g).lock_brake.as_ref().and_then(|c| c.points.get(k)).map(|p| Val::N(p[1]))
-            }
-            DiffLockSpeedVel(g, k) => {
-                car.driveline.diffs.get(g).lock_speed.as_ref().and_then(|c| c.points.get(k)).map(|p| Val::N(p[0]))
-            }
-            DiffLockSpeedFactor(g, k) => {
-                car.driveline.diffs.get(g).lock_speed.as_ref().and_then(|c| c.points.get(k)).map(|p| Val::N(p[1]))
-            }
             EngageTime => car.driveline.gear_engage_time.map(Val::N),
             DisengageTime => car.driveline.gear_disengage_time.map(Val::N),
             ShiftLatency => car.driveline.shift_latency.map(Val::N),
@@ -436,18 +373,8 @@ impl Bind {
             Rebound(w) => car.corners[w].rebound_damping = l(v),
             FastBump(w) => car.corners[w].fast_bump_damping = l(v),
             FastBumpThreshold(w) => car.corners[w].fast_bump_threshold = l(v),
-            SpringFree(w) => car.corners[w].spring_free_length = l(v),
-            HelperMin(w) => car.corners[w].helper_spring_min_length = l(v),
-            HelperLen(w) => car.corners[w].helper_spring_length = l(v),
             HelperRate(w) => car.corners[w].helper_spring_rate = l(v),
-            BumpPos(w) => car.corners[w].bump_stop_pos = l(v),
-            DroopPos(w) => car.corners[w].droop_stop_pos = l(v),
-            BumpRubberRate(w) => car.corners[w].bump_stop_rate = l(v),
-            BumpRubberDamping(w) => car.corners[w].bump_stop_damping = l(v),
             RollBar(a) => car.axles[a].anti_roll_bar = l(v),
-            BumpStop(a) => car.axles[a].bump_stop_rate = l(v),
-            BumpStopDamping(a) => car.axles[a].bump_stop_damping = l(v),
-            BumpStopDampingRebound(a) => car.axles[a].bump_stop_damping_rebound = l(v),
             FastRebound(a) => car.axles[a].fast_rebound_damping = l(v),
             FastReboundThreshold(a) => car.axles[a].fast_rebound_threshold = l(v),
             LowerPivot(w) => {
@@ -467,7 +394,6 @@ impl Bind {
             TopChoice(w) => car.suspension[w].top_mount_choice = l(v),
             Platform(w) => car.suspension[w].platform_height = l(v),
             Inclination(w) => car.suspension[w].axle_inclination = l(v),
-            DiffPreload(g) => car.driveline.diffs.get_mut(g).preload_torque = l(v),
             LockPower(g) => {
                 let d = car.driveline.diffs.get_mut(g);
                 d.lock_power = l(v);
@@ -482,18 +408,6 @@ impl Bind {
                 if let Some(y) = d.lock_coast.on("tarmac") {
                     lock_knot(&mut d.lock_brake, LockMap::Brake, 0)[1] = y;
                 }
-            }
-            DiffLockThrottle(g, k) => {
-                lock_knot(&mut car.driveline.diffs.get_mut(g).lock_throttle, LockMap::Throttle, k)[1] = n(&v)
-            }
-            DiffLockBrake(g, k) => {
-                lock_knot(&mut car.driveline.diffs.get_mut(g).lock_brake, LockMap::Brake, k)[1] = n(&v)
-            }
-            DiffLockSpeedVel(g, k) => {
-                lock_knot(&mut car.driveline.diffs.get_mut(g).lock_speed, LockMap::Speed, k)[0] = n(&v)
-            }
-            DiffLockSpeedFactor(g, k) => {
-                lock_knot(&mut car.driveline.diffs.get_mut(g).lock_speed, LockMap::Speed, k)[1] = n(&v)
             }
             EngageTime => car.driveline.gear_engage_time = Some(n(&v)),
             DisengageTime => car.driveline.gear_disengage_time = Some(n(&v)),
@@ -529,30 +443,29 @@ const SETUP_DRIVE: &[&str] = &["CarSetup", "Drive"];
 enum LockMap {
     Throttle,
     Brake,
-    Speed,
 }
 
-/// Knot `k` of a lock map, the curve made (with its axes) and padded up to it as needed, whatever order
-/// the keys arrive in.
-fn lock_knot(curve: &mut Option<Curve>, map: LockMap, k: usize) -> &mut [f64; 2] {
+/// Knot `k` of a lock map's base curve, the curve made (with its axes) and padded up to it as needed,
+/// whatever order the keys arrive in. (The full layered maps are claimed in `crate`.)
+fn lock_knot(curve: &mut LayeredCurve, map: LockMap, k: usize) -> &mut [f64; 2] {
     let (input, unit) = match map {
         LockMap::Throttle => ("throttle pedal", "dimensionless"),
         LockMap::Brake => ("brake pedal", "dimensionless"),
-        LockMap::Speed => ("forward speed", "m/s"),
     };
-    let c = curve.get_or_insert_with(|| Curve {
+    let c = curve.base.get_or_insert_with(|| Curve {
         x: Axis::new(input, unit),
         y: Axis::new("lock", "dimensionless"),
         points: Vec::new(),
     });
     while c.points.len() <= k {
         let i = c.points.len();
-        c.points.push([if matches!(map, LockMap::Speed) { 0.0 } else { i as f64 / 10.0 }, 0.0]);
+        c.points.push([i as f64 / 10.0, 0.0]);
     }
     &mut c.points[k]
 }
 
-/// Every slot except the torque curve (`crate::torque`).
+/// Every slot except the torque curve, the strut terms, the bump stops' effective figures and the diffs'
+/// maximum torques and lock maps (those are claimed in `crate`, where their conversions need context).
 pub fn slots() -> Vec<Slot> {
     let mut out = Vec::new();
     let mut add = |id: String, bind: Bind, conv: Conv, sites: Vec<Site>| out.push(Slot { id, bind, conv, sites });
@@ -673,29 +586,12 @@ pub fn slots() -> Vec<Slot> {
             ("rebound", Rebound(w), "DampingRebound"),
             ("fast_bump", FastBump(w), "DampingBumpHighSpeed"),
             ("fast_bump_threshold", FastBumpThreshold(w), "BumpHighSpeedBreak"),
-            ("spring_length", SpringFree(w), "SpringLength"),
-            ("helper_min", HelperMin(w), "HelperSpringMinLength"),
-            ("helper_length", HelperLen(w), "HelperSpringLength"),
             ("helper_rate", HelperRate(w), "HelperSpringStiffness"),
         ] {
             add(format!("corner.{what}.{b}"), bind, Conv::Id, vec![site(Setup, &damper, key)]);
         }
-        // The strut definition's own group in the surface file: where the stops engage and the bump
-        // rubber's rate and damping (the options files' repeated wheel keys are not this definition).
-        let rubber = [format!("CAR_WHEEL_{k}"), "SpringDamper".to_owned()];
-        for (what, bind, key) in [
-            ("bump_pos", BumpPos(w), "InnerBumpRubberPos"),
-            ("droop_pos", DroopPos(w), "OuterBumpRubberPos"),
-            ("bump_rubber_rate", BumpRubberRate(w), "BumpRubberStiffness"),
-            ("bump_rubber_damping", BumpRubberDamping(w), "DampingBumpRubber"),
-        ] {
-            add(
-                format!("corner.{what}.{b}"),
-                bind,
-                Conv::Id,
-                vec![site(Surface, &[rubber[0].as_str(), rubber[1].as_str()], key)],
-            );
-        }
+        // The spring's free length, the helper spring's lengths and the bump rubber's terms are claimed in
+        // `crate` (their conversion needs the wheel's strut geometry and the setup's own values beside each key).
     }
     for (a, name) in AXLE.iter().enumerate() {
         let lower = name.to_lowercase();
@@ -711,24 +607,8 @@ pub fn slots() -> Vec<Slot> {
             Conv::Id,
             vec![site(Setup, SETUP_CAR, &format!("{name}RollBarStiffness"))],
         );
-        add(
-            format!("axle.bump_stop.{lower}"),
-            BumpStop(a),
-            Conv::Id,
-            vec![site(Setup, SETUP_DRIVE, &format!("BumpStopStiffness{name}_NGP"))],
-        );
-        add(
-            format!("axle.bump_stop_damping.{lower}"),
-            BumpStopDamping(a),
-            Conv::Id,
-            vec![site(Setup, SETUP_DRIVE, &format!("BumpStopDampingBump{name}_NGP"))],
-        );
-        add(
-            format!("axle.bump_stop_damping_rebound.{lower}"),
-            BumpStopDampingRebound(a),
-            Conv::Id,
-            vec![site(Setup, SETUP_DRIVE, &format!("BumpStopDampingRebound{name}_NGP"))],
-        );
+        // The axle bump-stop stiffness and damping setup values are claimed in `crate` together with the
+        // corner rubber's (the effective per-corner figures); the roll bar and fast rebound stay here.
         add(
             format!("axle.fast_rebound.{lower}"),
             FastRebound(a),
@@ -780,12 +660,7 @@ pub fn slots() -> Vec<Slot> {
         }
     }
     for (g, name) in ["Center", "Front", "Rear"].into_iter().enumerate() {
-        add(
-            format!("diff.preload.{g}"),
-            DiffPreload(g),
-            Conv::Id,
-            vec![site(Setup, SETUP_DRIVE, &format!("{name}DiffMaxTorque"))],
-        );
+        // The diff's maximum torque and the mapped lock's maps are claimed in `crate` (by kind, layered by surface).
         let vcu = ["CarSetup", "VehicleControlUnit"];
         add(
             format!("diff.lock_power.{g}"),
@@ -799,39 +674,6 @@ pub fn slots() -> Vec<Slot> {
             Conv::Id,
             vec![site(Setup, &vcu, &format!("{name}DiffBrake_00"))],
         );
-        // The mapped diffs' maps: 11 knots each (the control unit interpolates the pedal maps evenly over
-        // 0..1 and the speed map over its velocity keys). Claimed at the tarmac setup's values alone (the
-        // binds are not layered): a surface whose knot differs keeps its text in the namespace. Knot 0 of
-        // each pedal map is the lock_power/lock_coast slot above (the same key), so it seeds the curve
-        // there and is not claimed twice.
-        for k in 1..11usize {
-            add(
-                format!("diff.lock_throttle.{g}.{k:02}"),
-                DiffLockThrottle(g, k),
-                Conv::Id,
-                vec![site(Setup, &vcu, &format!("{name}DiffThrottle_{k:02}"))],
-            );
-            add(
-                format!("diff.lock_brake.{g}.{k:02}"),
-                DiffLockBrake(g, k),
-                Conv::Id,
-                vec![site(Setup, &vcu, &format!("{name}DiffBrake_{k:02}"))],
-            );
-        }
-        for k in 0..11usize {
-            add(
-                format!("diff.lock_speed_vel.{g}.{k:02}"),
-                DiffLockSpeedVel(g, k),
-                Conv::Id,
-                vec![site(Setup, &vcu, &format!("{name}SpeedMapVelocity_{k:02}"))],
-            );
-            add(
-                format!("diff.lock_speed_factor.{g}.{k:02}"),
-                DiffLockSpeedFactor(g, k),
-                Conv::Id,
-                vec![site(Setup, &vcu, &format!("{name}SpeedMapFactor_{k:02}"))],
-            );
-        }
     }
     for (id, bind, key) in [
         ("gear.engage", EngageTime, "GearActuatorEngageTime_NGP"),
@@ -853,14 +695,15 @@ pub fn param_split(key: &str) -> Option<(&str, &'static str)> {
 }
 
 /// The core field a range adjusts, with the conversion of its numbers: a path in the car, else `ngp:<group>.<stem>`.
-pub fn param_field(group: &str, stem: &str) -> (String, Conv) {
+/// `kinds` are the diffs' kinds (for a diff torque range: its field is the scale torque of a mapped diff, the
+/// preload of any other). The spring-free-length and helper-length ranges stay in NGP's own names: their core
+/// fields are strut lengths whose conversion needs the wheel's geometry, which a range value alone does not carry.
+pub fn param_field(group: &str, stem: &str, kinds: &[Option<DiffKind>; 3]) -> (String, Conv) {
     let wheel = |prefix: &str| group.strip_prefix(prefix).and_then(|k| BLOCK_WHEEL.iter().position(|b| *b == k));
     let corner = |w: usize| BRAKE_WHEEL[w];
     let field = if let Some(w) = wheel("SpringDamperOptions") {
         match stem {
             "SpringStiffness" => Some(format!("corners.{}.spring_rate", corner(w))),
-            "SpringLength" => Some(format!("corners.{}.spring_free_length", corner(w))),
-            "HelperSpringLength" => Some(format!("corners.{}.helper_spring_length", corner(w))),
             "HelperSpringStiffness" => Some(format!("corners.{}.helper_spring_rate", corner(w))),
             "DampBump" => Some(format!("corners.{}.bump_damping", corner(w))),
             "DampRebound" => Some(format!("corners.{}.rebound_damping", corner(w))),
@@ -878,11 +721,11 @@ pub fn param_field(group: &str, stem: &str) -> (String, Conv) {
     } else {
         let diff = |d: &str| {
             if d.starts_with("Center") {
-                "centre"
+                (0, "centre")
             } else if d.starts_with("Front") {
-                "front"
+                (1, "front")
             } else {
-                "rear"
+                (2, "rear")
             }
         };
         match (group, stem) {
@@ -892,10 +735,12 @@ pub fn param_field(group: &str, stem: &str) -> (String, Conv) {
             ("DriveOptions", "FrontBrakePressure") => Some("brakes.max_pressure.front".into()),
             ("DriveOptions", "RearBrakePressure") => Some("brakes.max_pressure.rear".into()),
             ("DriveOptions", s) if s.ends_with("DiffTorque") => {
-                Some(format!("driveline.diffs.{}.preload_torque", diff(s)))
+                let (g, name) = diff(s);
+                let field = if kinds[g] == Some(DiffKind::Mapped) { "scale_torque" } else { "preload_torque" };
+                Some(format!("driveline.diffs.{name}.{field}"))
             }
             ("DriveOptions", s) if s.ends_with("DiffMapLockPct") => {
-                Some(format!("driveline.diffs.{}.lock_power", diff(s)))
+                Some(format!("driveline.diffs.{}.lock_power", diff(s).1))
             }
             _ => None,
         }

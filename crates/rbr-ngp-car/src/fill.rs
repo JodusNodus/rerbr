@@ -616,19 +616,22 @@ fn overlay(out: &mut Car, source: &Car) {
         if d_out.preload_torque.is_empty() {
             d_out.preload_torque = d_src.preload_torque.clone();
         }
+        if d_out.scale_torque.is_empty() {
+            d_out.scale_torque = d_src.scale_torque.clone();
+        }
         if d_out.lock_power.is_empty() {
             d_out.lock_power = d_src.lock_power.clone();
         }
         if d_out.lock_coast.is_empty() {
             d_out.lock_coast = d_src.lock_coast.clone();
         }
-        if d_out.lock_throttle.is_none() {
+        if d_out.lock_throttle.is_empty() {
             d_out.lock_throttle = d_src.lock_throttle.clone();
         }
-        if d_out.lock_brake.is_none() {
+        if d_out.lock_brake.is_empty() {
             d_out.lock_brake = d_src.lock_brake.clone();
         }
-        if d_out.lock_speed.is_none() {
+        if d_out.lock_speed.is_empty() {
             d_out.lock_speed = d_src.lock_speed.clone();
         }
     }
@@ -656,6 +659,14 @@ fn overlay(out: &mut Car, source: &Car) {
             (&mut out.corners[w].rebound_damping, &source.corners[w].rebound_damping),
             (&mut out.corners[w].fast_bump_damping, &source.corners[w].fast_bump_damping),
             (&mut out.corners[w].fast_bump_threshold, &source.corners[w].fast_bump_threshold),
+            (&mut out.corners[w].spring_free_strut_length, &source.corners[w].spring_free_strut_length),
+            (&mut out.corners[w].helper_spring_span, &source.corners[w].helper_spring_span),
+            (&mut out.corners[w].helper_spring_rate, &source.corners[w].helper_spring_rate),
+            (&mut out.corners[w].bump_stop_length, &source.corners[w].bump_stop_length),
+            (&mut out.corners[w].droop_stop_length, &source.corners[w].droop_stop_length),
+            (&mut out.corners[w].bump_stop_rate, &source.corners[w].bump_stop_rate),
+            (&mut out.corners[w].bump_stop_damping, &source.corners[w].bump_stop_damping),
+            (&mut out.corners[w].bump_stop_damping_rebound, &source.corners[w].bump_stop_damping_rebound),
         ] {
             if o.is_empty() {
                 *o = s.clone();
@@ -668,7 +679,6 @@ fn overlay(out: &mut Car, source: &Car) {
         }
         for (o, s) in [
             (&mut out.axles[a].anti_roll_bar, &source.axles[a].anti_roll_bar),
-            (&mut out.axles[a].bump_stop_rate, &source.axles[a].bump_stop_rate),
             (&mut out.axles[a].fast_rebound_damping, &source.axles[a].fast_rebound_damping),
             (&mut out.axles[a].fast_rebound_threshold, &source.axles[a].fast_rebound_threshold),
         ] {
@@ -821,8 +831,10 @@ fn mark(car: &mut Car, source: &Car, report: &FillReport) {
         if !src.anti_roll_bar.is_empty() && !setup.anti_roll_bar.is_empty() {
             mark(&format!("axles.{name}.anti_roll_bar"), Source::Ac);
         }
-        if !src.bump_stop_rate.is_empty() && !setup.bump_stop_rate.is_empty() {
-            mark(&format!("axles.{name}.bump_stop_rate"), Source::Ac);
+        for w in 2 * a..2 * a + 2 {
+            if !source.corners[w].bump_stop_rate.is_empty() && !car.corners[w].bump_stop_rate.is_empty() {
+                mark(&format!("corners.{}.bump_stop_rate", ["LF", "RF", "LR", "RR"][w]), Source::Ac);
+            }
         }
         if !src.fast_rebound_damping.is_empty() && !setup.fast_rebound_damping.is_empty() {
             mark(&format!("axles.{name}.fast_rebound_damping"), Source::Ac);
@@ -1201,7 +1213,7 @@ fn apply(car: &Car, pack: &mut PackEdit) -> Result<(), String> {
                 let tyre = &car.tyres[a];
                 let tyre_radius = tyre.radius.or(if front { car.tyre_radius } else { None });
                 // The bump stop's rate (N/m) is the rubber's stiffness; NGP ramps it in over the rubber's gap.
-                if let Some(rate) = car.axles[a].bump_stop_rate.on(s) {
+                if let Some(rate) = car.corners[i].bump_stop_rate.on(s) {
                     e.set_if(&[wheel, "SpringDamper"], "BumpRubberStiffness", rate)?;
                 }
                 if let Some(radius) = tyre_radius {
@@ -1306,7 +1318,9 @@ fn apply(car: &Car, pack: &mut PackEdit) -> Result<(), String> {
                 if let Some(rate) = car.axles[a].anti_roll_bar.on(s) {
                     e.widen(&["CarOptions"], &format!("{axle_name}RollBarStiffness"), "", rate)?;
                 }
-                if let Some(rate) = car.axles[a].bump_stop_rate.on(s) {
+                if let Some(rate) =
+                    car.corners[2 * a].bump_stop_rate.on(s).or_else(|| car.corners[2 * a + 1].bump_stop_rate.on(s))
+                {
                     e.widen(&["DriveOptions"], "BumpStopStiffness", "_NGP", rate)?;
                 }
             }
@@ -1462,7 +1476,9 @@ fn write_dynamics(e: &mut Edit, car: &Car, surface: &str) -> Result<(), String> 
         if let Some(rate) = car.axles[a].anti_roll_bar.on(surface) {
             e.num(&["Car"], &format!("{axle_name}RollBarStiffness"), rate)?;
         }
-        if let Some(rate) = car.axles[a].bump_stop_rate.on(surface) {
+        if let Some(rate) =
+            car.corners[2 * a].bump_stop_rate.on(surface).or_else(|| car.corners[2 * a + 1].bump_stop_rate.on(surface))
+        {
             e.set_if(&["Drive"], &format!("BumpStopStiffness{axle_name}_NGP"), rate)?;
         }
         if let Some(rate) = car.axles[a].fast_rebound_damping.on(surface) {
@@ -1650,10 +1666,10 @@ mod adapter_tests {
         let layer = |v: f64| Layered { base: Some(v), ..Layered::default() };
         let mut car = Car::new("t");
         car.axles[0].anti_roll_bar = layer(12000.0);
-        car.axles[0].bump_stop_rate = layer(250000.0);
+        car.corners[0].bump_stop_rate = layer(250000.0);
         car.axles[0].fast_rebound_damping = layer(4000.0);
         car.axles[0].fast_rebound_threshold = layer(0.06);
-        car.axles[1].bump_stop_rate = layer(250000.0);
+        car.corners[2].bump_stop_rate = layer(250000.0);
         for w in 0..2 {
             car.corners[w].fast_bump_damping = layer(2200.0);
             car.corners[w].fast_bump_threshold = layer(0.05);

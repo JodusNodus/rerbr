@@ -22,7 +22,8 @@ pub mod scan;
 pub mod slots;
 pub mod tree;
 
-use rbr_car_spec::car::{Axis, Car, Curve, Layered, Namespace, NsFile, Source};
+use rbr_car_spec::car::{Axis, Car, Curve, Layered, LayeredCurve, Namespace, NsFile, Source};
+use rbr_car_spec::parts::DiffKind;
 use scan::{atof, Entry};
 use slots::{file_rank, file_role, Conv, Role, Slot, Val};
 use std::collections::BTreeMap;
@@ -112,6 +113,7 @@ pub struct Imported {
 }
 
 /// One key of a slot found in a file.
+#[derive(Clone)]
 struct Hit {
     file: usize,
     entry: usize,
@@ -265,6 +267,8 @@ pub fn import(name: &str, pack: &[PackFile]) -> Result<Imported, String> {
     };
     let mut car = Car::new(name);
     car.source = Some(Source::Ngp);
+    // The diff kinds first: a diff's maximum torque is claimed as its preload or its scale torque by its kind.
+    derive::drive_views(&files_view(&files), &mut car);
     let mut report = Report::default();
     // (file, value span) -> hole id.
     let mut holes: Vec<Vec<(scan::Span, String)>> = vec![vec![]; pack.len()];
@@ -297,6 +301,9 @@ pub fn import(name: &str, pack: &[PackFile]) -> Result<Imported, String> {
     }
     claim_torque(&files, &mut car, &mut holes, &mut report);
     claim_params(&files, &mut car, &mut holes, &mut report);
+    claim_strut_terms(&files, &mut car, &mut holes, &mut report);
+    claim_bump_stops(&files, &mut car, &mut holes, &mut report);
+    claim_diff_torques_maps(&files, &mut car, &mut holes, &mut report);
     derive::fill(&files_view(&files), &mut car);
     derive::fill_parts(&files_view(&files), &mut car);
     let mut ns = Namespace::default();
@@ -343,6 +350,11 @@ fn files_view<'a>(f: &'a Files) -> derive::View<'a> {
 
 /// The setup parameters: each `<name>Min`, `<name>Max` and `<name>Step` of an options file's group is the range of one
 /// adjustable value (`setup`), named by the core field it adjusts or, where the core has none, `ngp:<group>.<name>`.
+/// The diffs' kinds, for the conversions that read by kind.
+fn diff_kinds(car: &Car) -> [Option<DiffKind>; 3] {
+    [car.driveline.diffs.centre.kind, car.driveline.diffs.front.kind, car.driveline.diffs.rear.kind]
+}
+
 fn claim_params(files: &Files, car: &mut Car, holes: &mut [Vec<(scan::Span, String)>], report: &mut Report) {
     let mut found: BTreeMap<(String, String, &'static str), String> = BTreeMap::new();
     for (f, name) in files.names.iter().enumerate() {
@@ -356,7 +368,7 @@ fn claim_params(files: &Files, car: &mut Car, holes: &mut [Vec<(scan::Span, Stri
     }
     for ((group, stem, part), key) in found {
         let site = slots::Site { role: Role::Options, under: vec![group.clone()], key };
-        let (field, conv) = slots::param_field(&group, &stem);
+        let (field, conv) = slots::param_field(&group, &stem, &diff_kinds(car));
         let id = format!("setup:{group}.{stem}.{part}");
         match claim_sites(&[site], conv, true, files) {
             Ok(Some((Val::L(l), claimed, hits))) => {
@@ -445,6 +457,560 @@ fn torque_text(curve: &Curve, id: &str) -> Option<String> {
     }
 }
 
+/// The wheel names as the core lists them, and as NGP's wheel blocks name them.
+const WHEEL_CORE: [&str; 4] = ["LF", "RF", "LR", "RR"];
+const WHEEL_BLOCK: [&str; 4] = ["LF", "RF", "LB", "RB"];
+
+fn put_hole(files: &Files, holes: &mut [Vec<(scan::Span, String)>], hit: &Hit, id: &str) {
+    if let Some(span) = files.entries[hit.file][hit.entry].value_span() {
+        holes[hit.file].push((span, id.to_owned()));
+    }
+}
+
+/// One key's hit on one surface, when the pack has exactly one there.
+fn hit_at(files: &Files, site: &slots::Site, surface: &str) -> Option<Hit> {
+    files.hits(site, 1).into_iter().find(|h| h.surface == Some(surface))
+}
+
+fn site(role: slots::Role, under: &[&str], key: &str) -> slots::Site {
+    slots::Site { role, under: under.iter().map(|s| s.to_string()).collect(), key: key.to_owned() }
+}
+
+/// A claimed value on one surface: its core figure, its hit, and whether that hit carries a hole for it.
+struct ClaimVal {
+    surface: &'static str,
+    core: f64,
+    hit: Hit,
+    hole: bool,
+    /// This key's own hole id, where the same core field is carried by different keys on different surfaces.
+    id: Option<String>,
+}
+
+/// Claims a layered value from per-surface figures (`ngp_of` its inverse conversion back to the key's number):
+/// the first surface's figure is the base, a differing surface's an override. Every hole's key is checked to
+/// read back as it did; a failure leaves the whole field in the namespace, as [`claim_sites`] does.
+fn apply_layered(
+    id: &str,
+    vals: Vec<ClaimVal>,
+    files: &Files,
+    holes: &mut [Vec<(scan::Span, String)>],
+    report: &mut Report,
+    ngp_of: &dyn Fn(f64, &str) -> f64,
+) -> Option<Layered> {
+    let (first, rest) = vals.split_first()?;
+    let mut overrides = BTreeMap::new();
+    for v in rest {
+        if v.core != first.core {
+            overrides.insert(v.surface.to_owned(), v.core);
+        }
+    }
+    let layered = Layered { base: Some(first.core), overrides };
+    for v in &vals {
+        if v.hole {
+            let text = format_value(ngp_of(layered.on(v.surface)?, v.surface));
+            if !same_reading(&[text], &v.hit.tokens) {
+                report.unclaimed.push((id.into(), format!("{} does not read back", files.names[v.hit.file])));
+                return None;
+            }
+        }
+    }
+    for v in &vals {
+        if v.hole {
+            put_hole(files, holes, &v.hit, v.id.as_deref().unwrap_or(id));
+        }
+    }
+    Some(layered)
+}
+
+/// The strut terms: lengths along the strut axis from its foot on the lower arm (the core's reference). In
+/// NGP's terms a strut length is `StrutDimZ` (its surface file) plus the setup's `StrutPlatformHeight` plus
+/// the travel, so the conversions carry those beside each key. The helper spring's minimum length is not a
+/// core term: it stays verbatim in the setup files, and the core holds the helper's span instead. The main
+/// spring's length is where its force is zero in its own branch: `SpringLength` plus that minimum, along the
+/// strut. The stop lengths are the stop keys themselves along the strut. Rates, helper rate included, are per
+/// metre of that length, as the pack states them.
+fn claim_strut_terms(files: &Files, car: &mut Car, holes: &mut [Vec<(scan::Span, String)>], report: &mut Report) {
+    for w in 0..4 {
+        let b = WHEEL_BLOCK[w];
+        let core_w = WHEEL_CORE[w];
+        let setup_damper = format!("SpringDamper{b}");
+        let setup_wheel = format!("Wheel{b}");
+        let block = format!("CAR_WHEEL_{b}");
+        // Per surface: StrutDimZ, StrutPlatformHeight and HelperSpringMinLength, each where the pack states it.
+        struct Ctx {
+            surface: &'static str,
+            dim: Option<f64>,
+            platform: Option<f64>,
+            hmin: Option<f64>,
+        }
+        let ctx: Vec<Ctx> = SURFACES
+            .iter()
+            .map(|&s| {
+                let dim = hit_at(files, &site(slots::Role::Surface, &[&block], "StrutDimZ"), s).map(|h| h.values[0]);
+                let platform =
+                    hit_at(files, &site(slots::Role::Setup, &["CarSetup", &setup_wheel], "StrutPlatformHeight"), s)
+                        .map(|h| h.values[0]);
+                let hmin =
+                    hit_at(files, &site(slots::Role::Setup, &["CarSetup", &setup_damper], "HelperSpringMinLength"), s)
+                        .map(|h| h.values[0]);
+                Ctx { surface: s, dim, platform, hmin }
+            })
+            .collect();
+        let at = |s: &str| ctx.iter().find(|c| c.surface == s);
+        // The main spring's free strut length.
+        let vals: Vec<ClaimVal> = ctx
+            .iter()
+            .filter_map(|c| {
+                let hit =
+                    hit_at(files, &site(slots::Role::Setup, &["CarSetup", &setup_damper], "SpringLength"), c.surface)?;
+                let core = c.dim? + c.platform? + hit.values[0] + c.hmin?;
+                Some(ClaimVal { surface: c.surface, core, hit, hole: true, id: None })
+            })
+            .collect();
+        let id = format!("strut.spring_free_length.{core_w}");
+        if let Some(l) = apply_layered(&id, vals, files, holes, report, &|core, s| {
+            let c = at(s).unwrap();
+            core - c.dim.unwrap() - c.platform.unwrap() - c.hmin.unwrap()
+        }) {
+            car.corners[w].spring_free_strut_length = l;
+        }
+        // The helper spring's span.
+        let vals: Vec<ClaimVal> = ctx
+            .iter()
+            .filter_map(|c| {
+                let hit = hit_at(
+                    files,
+                    &site(slots::Role::Setup, &["CarSetup", &setup_damper], "HelperSpringLength"),
+                    c.surface,
+                )?;
+                Some(ClaimVal { surface: c.surface, core: hit.values[0] - c.hmin?, hit, hole: true, id: None })
+            })
+            .collect();
+        let id = format!("strut.helper_span.{core_w}");
+        if let Some(l) = apply_layered(&id, vals, files, holes, report, &|core, s| core + at(s).unwrap().hmin.unwrap())
+        {
+            car.corners[w].helper_spring_span = l;
+        }
+        // The bump and droop stops' strut lengths.
+        for (key, id_head, set) in [
+            ("InnerBumpRubberPos", "strut.bump_stop_length", 0usize),
+            ("OuterBumpRubberPos", "strut.droop_stop_length", 1usize),
+        ] {
+            let vals: Vec<ClaimVal> = ctx
+                .iter()
+                .filter_map(|c| {
+                    let hit = hit_at(files, &site(slots::Role::Surface, &[&block, "SpringDamper"], key), c.surface)?;
+                    Some(ClaimVal { surface: c.surface, core: c.dim? + hit.values[0], hit, hole: true, id: None })
+                })
+                .collect();
+            let id = format!("{id_head}.{core_w}");
+            if let Some(l) =
+                apply_layered(&id, vals, files, holes, report, &|core, s| core - at(s).unwrap().dim.unwrap())
+            {
+                if set == 0 {
+                    car.corners[w].bump_stop_length = l;
+                } else {
+                    car.corners[w].droop_stop_length = l;
+                }
+            }
+        }
+    }
+}
+
+/// The bump stop's effective figures per corner: the setup's axle values where the pack gives them (they
+/// override the corner rubber's at NGP's init), else the corner rubber's own. The overridden source stays
+/// verbatim in the namespace. An axle setup key is one site for both its wheels: the left corner's hole
+/// carries it, and the right corner's figure is the same value read back on the next import. The rebound
+/// damping falls back to the bump damping where no rebound value is given, as the old build fell back.
+fn claim_bump_stops(files: &Files, car: &mut Car, holes: &mut [Vec<(scan::Span, String)>], report: &mut Report) {
+    for w in 0..4 {
+        let a = w / 2;
+        let axle_name = ["Front", "Rear"][a];
+        let block = format!("CAR_WHEEL_{}", WHEEL_BLOCK[w]);
+        let corner = |key: &str, s: &str| hit_at(files, &site(slots::Role::Surface, &[&block, "SpringDamper"], key), s);
+        let setup = |key: &str, s: &str| hit_at(files, &site(slots::Role::Setup, &["CarSetup", "Drive"], key), s);
+        let first = w == 2 * a;
+        // Rate and bump damping: the axle setup value where given, else the corner rubber's.
+        for (kind, corner_key, axle_key) in [
+            (0usize, "BumpRubberStiffness", format!("BumpStopStiffness{axle_name}_NGP")),
+            (1usize, "DampingBumpRubber", format!("BumpStopDampingBump{axle_name}_NGP")),
+        ] {
+            let (head, axle_head) = match kind {
+                0 => ("strut.bump_stop_rate", "strut.bump_stop_rate_axle"),
+                _ => ("strut.bump_stop_damping", "strut.bump_stop_damping_axle"),
+            };
+            let vals: Vec<ClaimVal> = SURFACES
+                .iter()
+                .filter_map(|&s| {
+                    let c = corner(corner_key, s);
+                    let x = setup(&axle_key, s);
+                    let (core, hit, hole, id) = match (&x, first) {
+                        (Some(x), true) => (x.values[0], x.clone(), true, Some(format!("{axle_head}.{a}"))),
+                        (Some(x), _) => (x.values[0], x.clone(), false, None),
+                        (None, _) => {
+                            let c = c?;
+                            (c.values[0], c.clone(), true, Some(format!("{head}.{}", WHEEL_CORE[w])))
+                        }
+                    };
+                    Some(ClaimVal { surface: s, core, hit, hole, id })
+                })
+                .collect();
+            let id = format!("{head}.{}", WHEEL_CORE[w]);
+            if let Some(l) = apply_layered(&id, vals, files, holes, report, &|core, _| core) {
+                if kind == 0 {
+                    car.corners[w].bump_stop_rate = l;
+                } else {
+                    car.corners[w].bump_stop_damping = l;
+                }
+            }
+        }
+        // Rebound damping: the axle rebound value where given, else the bump damping just claimed's source.
+        let vals: Vec<ClaimVal> = SURFACES
+            .iter()
+            .filter_map(|&s| {
+                let x = setup(&format!("BumpStopDampingRebound{axle_name}_NGP"), s);
+                let bump_hit = corner("DampingBumpRubber", s);
+                let axle_bump = setup(&format!("BumpStopDampingBump{axle_name}_NGP"), s);
+                let (core, hit, hole, id) = match (&x, first) {
+                    (Some(x), true) => {
+                        (x.values[0], x.clone(), true, Some(format!("strut.bump_stop_damping_rebound_axle.{a}")))
+                    }
+                    (Some(x), _) => (x.values[0], x.clone(), false, None),
+                    (None, _) => {
+                        let src = axle_bump.as_ref().or(bump_hit.as_ref())?;
+                        (src.values[0], src.clone(), false, None)
+                    }
+                };
+                Some(ClaimVal { surface: s, core, hit, hole, id })
+            })
+            .collect();
+        let id = format!("strut.bump_stop_damping_rebound.{}", WHEEL_CORE[w]);
+        if let Some(l) = apply_layered(&id, vals, files, holes, report, &|core, _| core) {
+            car.corners[w].bump_stop_damping_rebound = l;
+        }
+    }
+}
+
+/// The diffs' maximum torques and lock maps, layered by surface. The maximum torque is the mapped diff's
+/// scale torque (its lock fraction times it), any other kind's preload. The pedal maps' knot 0 is the
+/// lock-power/coast keys the generic slots already claim; the maps are claimed whole per surface here, and
+/// a surface differing from the base curve becomes an override.
+fn claim_diff_torques_maps(files: &Files, car: &mut Car, holes: &mut [Vec<(scan::Span, String)>], report: &mut Report) {
+    let vcu = ["CarSetup", "VehicleControlUnit"];
+    for (g, name) in ["Center", "Front", "Rear"].into_iter().enumerate() {
+        let mapped = car.driveline.diffs.get(g).kind == Some(DiffKind::Mapped);
+        let vals: Vec<ClaimVal> = SURFACES
+            .iter()
+            .filter_map(|&s| {
+                let hit = hit_at(
+                    files,
+                    &site(slots::Role::Setup, &["CarSetup", "Drive"], &format!("{name}DiffMaxTorque")),
+                    s,
+                )?;
+                Some(ClaimVal { surface: s, core: hit.values[0], hit, hole: true, id: None })
+            })
+            .collect();
+        let id = format!("diff.max_torque.{g}");
+        if let Some(l) = apply_layered(&id, vals, files, holes, report, &|core, _| core) {
+            let d = car.driveline.diffs.get_mut(g);
+            if mapped {
+                d.scale_torque = l;
+            } else {
+                d.preload_torque = l;
+            }
+        }
+        // The pedal maps (11 knots evenly over 0..1).
+        for (which, key_head) in [(0usize, "DiffThrottle"), (1usize, "DiffBrake")] {
+            let mut per_surface: Vec<(&'static str, Curve, Vec<Hit>)> = Vec::new();
+            for &s in &SURFACES {
+                let mut hits = Vec::new();
+                let mut points = Vec::new();
+                let mut complete = true;
+                for k in 0..11usize {
+                    match hit_at(files, &site(slots::Role::Setup, &vcu, &format!("{name}{key_head}_{k:02}")), s) {
+                        Some(h) => {
+                            points.push([k as f64 / 10.0, h.values[0]]);
+                            hits.push(h);
+                        }
+                        None => {
+                            complete = false;
+                            break;
+                        }
+                    }
+                }
+                if complete {
+                    let (input, _) =
+                        if which == 0 { ("throttle pedal", "dimensionless") } else { ("brake pedal", "dimensionless") };
+                    per_surface.push((
+                        s,
+                        Curve { x: Axis::new(input, "dimensionless"), y: Axis::new("lock", "dimensionless"), points },
+                        hits,
+                    ));
+                }
+            }
+            if per_surface.is_empty() {
+                continue;
+            }
+            let (base_s, base_curve, _) = &per_surface[0];
+            let mut layered = LayeredCurve { base: Some(base_curve.clone()), overrides: BTreeMap::new() };
+            for (s, curve, _) in &per_surface[1..] {
+                if curve.points != base_curve.points {
+                    layered.overrides.insert(s.to_string(), curve.clone());
+                }
+            }
+            let head = if which == 0 { "diff.lock_throttle" } else { "diff.lock_brake" };
+            let mut ok = true;
+            'check: for (s, _curve, hits) in &per_surface {
+                let on = layered.on(s).expect("a claimed curve");
+                for (k, hit) in hits.iter().enumerate().skip(1) {
+                    let text = format_value(on.points[k][1]);
+                    if !same_reading(&[text], &hit.tokens) {
+                        report
+                            .unclaimed
+                            .push((format!("{head}.{g}"), format!("{} does not read back", files.names[hit.file])));
+                        ok = false;
+                        break 'check;
+                    }
+                }
+                let _ = base_s;
+            }
+            if !ok {
+                continue;
+            }
+            for (_, _, hits) in &per_surface {
+                for (k, hit) in hits.iter().enumerate().skip(1) {
+                    put_hole(files, holes, hit, &format!("{head}.{g}.{k:02}"));
+                }
+            }
+            let d = car.driveline.diffs.get_mut(g);
+            if which == 0 {
+                d.lock_throttle = layered;
+            } else {
+                d.lock_brake = layered;
+            }
+        }
+        // The speed map (a knot at each velocity key).
+        let mut per_surface: Vec<(&'static str, Curve, Vec<Hit>, Vec<Hit>)> = Vec::new();
+        for &s in &SURFACES {
+            let mut vels = Vec::new();
+            let mut facts = Vec::new();
+            let mut points = Vec::new();
+            let mut complete = true;
+            for k in 0..11usize {
+                let v = hit_at(files, &site(slots::Role::Setup, &vcu, &format!("{name}SpeedMapVelocity_{k:02}")), s);
+                let f = hit_at(files, &site(slots::Role::Setup, &vcu, &format!("{name}SpeedMapFactor_{k:02}")), s);
+                match (v, f) {
+                    (Some(v), Some(f)) => {
+                        points.push([v.values[0], f.values[0]]);
+                        vels.push(v);
+                        facts.push(f);
+                    }
+                    _ => {
+                        complete = false;
+                        break;
+                    }
+                }
+            }
+            if complete {
+                per_surface.push((
+                    s,
+                    Curve { x: Axis::new("forward speed", "m/s"), y: Axis::new("lock", "dimensionless"), points },
+                    vels,
+                    facts,
+                ));
+            }
+        }
+        if !per_surface.is_empty() {
+            let base_curve = per_surface[0].1.clone();
+            let mut layered = LayeredCurve { base: Some(base_curve.clone()), overrides: BTreeMap::new() };
+            for (s, curve, _, _) in &per_surface[1..] {
+                if curve.points != base_curve.points {
+                    layered.overrides.insert(s.to_string(), curve.clone());
+                }
+            }
+            let mut ok = true;
+            'check: for (s, _, vels, facts) in &per_surface {
+                let on = layered.on(s).expect("a claimed curve");
+                for k in 0..11usize {
+                    for (text, hit) in
+                        [(format_value(on.points[k][0]), &vels[k]), (format_value(on.points[k][1]), &facts[k])]
+                    {
+                        if !same_reading(&[text], &hit.tokens) {
+                            report.unclaimed.push((
+                                format!("diff.lock_speed.{g}"),
+                                format!("{} does not read back", files.names[hit.file]),
+                            ));
+                            ok = false;
+                            break 'check;
+                        }
+                    }
+                }
+            }
+            if ok {
+                for (_, _, vels, facts) in &per_surface {
+                    for k in 0..11usize {
+                        put_hole(files, holes, &vels[k], &format!("diff.lock_speed_vel.{g}.{k:02}"));
+                        put_hole(files, holes, &facts[k], &format!("diff.lock_speed_factor.{g}.{k:02}"));
+                    }
+                }
+                car.driveline.diffs.get_mut(g).lock_speed = layered;
+            }
+        }
+    }
+}
+
+/// A number a namespace file states verbatim (no hole): the geometry constants the strut conversions need.
+fn ns_number(car: &Car, filename: &str, under: &[&str], key: &str) -> Option<f64> {
+    let ns = car.namespaces.get(NAMESPACE)?;
+    let f = ns.files.iter().find(|f| f.name.eq_ignore_ascii_case(filename))?;
+    let text = f.lines.join("\n");
+    let entries = scan::entries(&text).ok()?;
+    let e = entries.iter().find(|e| e.key == key && e.under(under))?;
+    e.texts(&text).first()?.parse().ok()
+}
+
+/// The core figure a claimed-in-`crate` hole is filled from, by its id (see the claim functions): the strut
+/// terms' inverse conversions (with the namespace's constants), the bump stops' effective figures, the diffs'
+/// torques and lock knots. `Ok(None)` when `id` is not one of those holes.
+fn custom_value(car: &Car, id: &str, surface: Option<&str>) -> Result<Option<f64>, String> {
+    let wheel = |name: &str| WHEEL_CORE.iter().position(|w| *w == name);
+    let err = |what: &str| -> String { format!("hole {id}: {what}") };
+    if let Some(name) = id.strip_prefix("strut.spring_free_length.") {
+        let w = wheel(name).ok_or_else(|| err("no such wheel"))?;
+        let s = surface.ok_or_else(|| err("no surface"))?;
+        let free = car.corners[w]
+            .spring_free_strut_length
+            .on(s)
+            .ok_or_else(|| err(&format!("the core has no corners.{name}.spring_free_strut_length")))?;
+        let block = WHEEL_BLOCK[w];
+        let dim = ns_number(car, &format!("{s}.lsp"), &[&format!("CAR_WHEEL_{block}")], "StrutDimZ")
+            .ok_or_else(|| err("the namespace has no StrutDimZ for this wheel"))?;
+        let platform = car.suspension[w]
+            .platform_height
+            .on(s)
+            .ok_or_else(|| err(&format!("the core has no suspension.{name}.platform_height")))?;
+        let hmin = ns_number(
+            car,
+            &format!("setups/d_{s}.lsp"),
+            &["CarSetup", &format!("SpringDamper{block}")],
+            "HelperSpringMinLength",
+        )
+        .ok_or_else(|| err("the namespace has no HelperSpringMinLength for this wheel"))?;
+        return Ok(Some(free - dim - platform - hmin));
+    }
+    if let Some(name) = id.strip_prefix("strut.helper_span.") {
+        let w = wheel(name).ok_or_else(|| err("no such wheel"))?;
+        let s = surface.ok_or_else(|| err("no surface"))?;
+        let span = car.corners[w]
+            .helper_spring_span
+            .on(s)
+            .ok_or_else(|| err(&format!("the core has no corners.{name}.helper_spring_span")))?;
+        let block = WHEEL_BLOCK[w];
+        let hmin = ns_number(
+            car,
+            &format!("setups/d_{s}.lsp"),
+            &["CarSetup", &format!("SpringDamper{block}")],
+            "HelperSpringMinLength",
+        )
+        .ok_or_else(|| err("the namespace has no HelperSpringMinLength for this wheel"))?;
+        return Ok(Some(hmin + span));
+    }
+    for (head, field) in
+        [("strut.bump_stop_length.", "bump_stop_length"), ("strut.droop_stop_length.", "droop_stop_length")]
+    {
+        if let Some(name) = id.strip_prefix(head) {
+            let w = wheel(name).ok_or_else(|| err("no such wheel"))?;
+            let s = surface.ok_or_else(|| err("no surface"))?;
+            let corner = &car.corners[w];
+            let len = match field {
+                "bump_stop_length" => corner.bump_stop_length.on(s),
+                _ => corner.droop_stop_length.on(s),
+            }
+            .ok_or_else(|| err(&format!("the core has no corners.{name}.{field}")))?;
+            let block = WHEEL_BLOCK[w];
+            let dim = ns_number(car, &format!("{s}.lsp"), &[&format!("CAR_WHEEL_{block}")], "StrutDimZ")
+                .ok_or_else(|| err("the namespace has no StrutDimZ for this wheel"))?;
+            return Ok(Some(len - dim));
+        }
+    }
+    for (head, axle) in [
+        ("strut.bump_stop_rate_axle.", false),
+        ("strut.bump_stop_damping_axle.", false),
+        ("strut.bump_stop_damping_rebound_axle.", false),
+        ("strut.bump_stop_rate.", true),
+        ("strut.bump_stop_damping_rebound.", true),
+        ("strut.bump_stop_damping.", true),
+    ] {
+        if let Some(rest) = id.strip_prefix(head) {
+            let s = surface.ok_or_else(|| err("no surface"))?;
+            let w = if axle {
+                wheel(rest).ok_or_else(|| err("no such wheel"))?
+            } else {
+                let a: usize = rest.parse().map_err(|_| err("no such axle"))?;
+                2 * a
+            };
+            let corner = &car.corners[w];
+            let v = match head {
+                h if h.contains("rate") => corner.bump_stop_rate.on(s),
+                h if h.contains("rebound") => corner.bump_stop_damping_rebound.on(s),
+                _ => corner.bump_stop_damping.on(s),
+            };
+            let field = match head {
+                h if h.contains("rate") => "bump_stop_rate",
+                h if h.contains("rebound") => "bump_stop_damping_rebound",
+                _ => "bump_stop_damping",
+            };
+            return Ok(Some(v.ok_or_else(|| err(&format!("the core has no corners.{}.{field}", WHEEL_CORE[w])))?));
+        }
+    }
+    if let Some(rest) = id.strip_prefix("diff.max_torque.") {
+        let g: usize = rest.parse().map_err(|_| err("no such diff"))?;
+        let s = surface.ok_or_else(|| err("no surface"))?;
+        let d = car.driveline.diffs.get(g);
+        let (v, field) = if d.kind == Some(DiffKind::Mapped) {
+            (d.scale_torque.on(s), "scale_torque")
+        } else {
+            (d.preload_torque.on(s), "preload_torque")
+        };
+        let name = ["centre", "front", "rear"][g];
+        return Ok(Some(v.ok_or_else(|| err(&format!("the core has no driveline.diffs.{name}.{field}")))?));
+    }
+    for (head, which) in [("diff.lock_throttle.", 0usize), ("diff.lock_brake.", 1usize)] {
+        if let Some(rest) = id.strip_prefix(head) {
+            let (g, k) = parse_gk(rest).ok_or_else(|| err("no such knot"))?;
+            let s = surface.ok_or_else(|| err("no surface"))?;
+            let d = car.driveline.diffs.get(g);
+            let curve = (if which == 0 { &d.lock_throttle } else { &d.lock_brake }).on(s);
+            let name = ["centre", "front", "rear"][g];
+            let field = if which == 0 { "lock_throttle" } else { "lock_brake" };
+            let curve = curve.ok_or_else(|| err(&format!("the core has no driveline.diffs.{name}.{field}")))?;
+            return Ok(Some(curve.points.get(k).ok_or_else(|| err("no such knot"))?[1]));
+        }
+    }
+    if let Some(rest) = id.strip_prefix("diff.lock_speed_vel.") {
+        let (g, k) = parse_gk(rest).ok_or_else(|| err("no such knot"))?;
+        let s = surface.ok_or_else(|| err("no surface"))?;
+        let curve = car.driveline.diffs.get(g).lock_speed.on(s);
+        let name = ["centre", "front", "rear"][g];
+        let curve = curve.ok_or_else(|| err(&format!("the core has no driveline.diffs.{name}.lock_speed")))?;
+        return Ok(Some(curve.points.get(k).ok_or_else(|| err("no such knot"))?[0]));
+    }
+    if let Some(rest) = id.strip_prefix("diff.lock_speed_factor.") {
+        let (g, k) = parse_gk(rest).ok_or_else(|| err("no such knot"))?;
+        let s = surface.ok_or_else(|| err("no surface"))?;
+        let curve = car.driveline.diffs.get(g).lock_speed.on(s);
+        let name = ["centre", "front", "rear"][g];
+        let curve = curve.ok_or_else(|| err(&format!("the core has no driveline.diffs.{name}.lock_speed")))?;
+        return Ok(Some(curve.points.get(k).ok_or_else(|| err("no such knot"))?[1]));
+    }
+    Ok(None)
+}
+
+fn parse_gk(rest: &str) -> Option<(usize, usize)> {
+    let (g, k) = rest.split_once('.')?;
+    Some((g.parse().ok()?, k.parse().ok()?))
+}
+
 fn fill_atoms(
     car: &Car,
     slots: &BTreeMap<String, Slot>,
@@ -458,7 +1024,7 @@ fn fill_atoms(
     if let Some(rest) = id.strip_prefix("setup:") {
         let (group_stem, part) = rest.rsplit_once('.').ok_or_else(|| format!("hole {id}"))?;
         let (group, stem) = group_stem.split_once('.').ok_or_else(|| format!("hole {id}"))?;
-        let (field, conv) = slots::param_field(group, stem);
+        let (field, conv) = slots::param_field(group, stem, &diff_kinds(car));
         let param = car.setup.get(&field).ok_or_else(|| format!("hole {id}: the core has no {field}"))?;
         let value = match part {
             "min" => &param.min,
@@ -467,6 +1033,9 @@ fn fill_atoms(
         };
         let val = Val::L(value.clone());
         return site_text(conv, &val, surface).ok_or_else(|| format!("hole {id}: no value on {surface:?}"));
+    }
+    if let Some(v) = custom_value(car, id, surface)? {
+        return Ok(vec![format_value(v)]);
     }
     let slot = slots.get(id).ok_or_else(|| format!("no field for hole {id}"))?;
     let val = slot.bind.get(car).ok_or_else(|| format!("hole {id}: the core has no {}", slot.bind.field()))?;
