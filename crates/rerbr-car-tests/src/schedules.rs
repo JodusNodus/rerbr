@@ -1,0 +1,487 @@
+//! The straight-line schedules and the pad runner (ours): drivers over `&mut dyn CarPhysics` only,
+//! stepping the car at its own `dt` and recording a [`Trace`]. The pad schedules proper are
+//! [`crate::manoeuvre::Pad`]'s; this module runs them and adds the standing-start, braking, coast
+//! and rest schedules the closeness tests measure, in the shapes `harness/car_pace.py`,
+//! `brake_test.py` and `coast_test.py` drive (full throttle and the race shift points; braked
+//! declutched at the full pedal, or threshold at a slip target; coasted declutched).
+//!
+//! Pedals are quantized to the payload's 1/255 steps (`(x·255).round()/255`), as the autopilot's
+//! quantized payloads carry them; the pad's steering stays the exact float. The noise floor's
+//! steering perturbation is one payload step (2/255) applied as documented at each schedule.
+
+use rerbr_car_contract::{CarControl, CarPhysics, WorldQuery};
+
+use crate::manoeuvre::{Kind, Manoeuvre, Pad, PadControl, PadSense};
+use crate::trace::{RawSample, Trace};
+
+/// One payload step of steering (2/255), the noise floor's perturbation.
+pub const STEER_STEP: f32 = 2.0 / 255.0;
+/// Steps per 1.02 step for a car's `dt` (the pad's `per`: the step counts scale to 1.02's 7 ms).
+fn per_of(dt: f32) -> u32 {
+    (0.007 / dt).round().max(1.0) as u32
+}
+
+/// A pedal as the payload carries it: rounded to 1/255.
+pub fn pedal(x: f32) -> f32 {
+    (x.clamp(0.0, 1.0) * 255.0).round() / 255.0
+}
+
+fn sample(car: &dyn CarPhysics, world_t: f64, since: Option<f64>, control: CarControl) -> RawSample {
+    let pose = car.pose();
+    let drive = car.drive();
+    let wheels = car.wheels();
+    RawSample {
+        t: world_t,
+        since,
+        pose,
+        control,
+        gear: drive.gear,
+        engine: drive.engine_speed,
+        rim: wheels.map(|w| w.rim_speed.abs()),
+        load: wheels.map(|w| w.load),
+        travel: wheels.map(|w| w.pose.strut_travel),
+        wheel_centre: wheels.map(|w| w.pose.centre()),
+    }
+    // `gear`/`engine` above are read after the step; the controller read them before it.
+}
+
+fn wrap(angle: f32) -> f32 {
+    use std::f32::consts::{PI, TAU};
+    (angle + PI).rem_euclid(TAU) - PI
+}
+
+/// Run a pad manoeuvre over the contract to its end (or the ramp's spin/edge stops below).
+///
+/// `perturb` is the noise-floor steering delta, applied for the first 0.1 s of the run (`since`
+/// under 0.1 s: the car is at its entry speed, so the step has an effect). The ramp ends early on
+/// a sustained spin (|sideslip| over 60 deg at speed for 1 s) or past 1200 m from the start —
+/// `handling.py` voids a run past 950 m from the pad start; the metrics are computed over what
+/// was driven either way (the pad is 2 km square about its start).
+pub fn run_pad(car: &mut dyn CarPhysics, world: &mut dyn WorldQuery, dt: f32, man: Manoeuvre, perturb: f32) -> Trace {
+    let per = per_of(dt);
+    let mut pad = Pad::new(man);
+    let start_pos = car.pose().position;
+    let mut samples = Vec::new();
+    let mut t = 0.0f64;
+    let mut step = 100_000u32;
+    let mut spun_for = 0.0f64;
+    let max_steps = (600.0 / f64::from(dt)) as usize;
+    for _ in 0..max_steps {
+        let drive = car.drive();
+        let sense = PadSense { pose: car.pose(), gear: drive.gear, engine: drive.engine_speed };
+        let limit = if drive.rev_limit > 0.0 { drive.rev_limit } else { f32::INFINITY };
+        let mut c: PadControl = pad.control(step, per, limit, &sense);
+        if perturb != 0.0 && pad.since().is_some_and(|s| s < 0.1) {
+            c.steering = (c.steering + perturb).clamp(-1.0, 1.0);
+        }
+        let control = CarControl {
+            throttle: pedal(c.throttle),
+            brake: pedal(c.brake),
+            steering: c.steering,
+            flags: c.flags,
+            ..Default::default()
+        };
+        car.step(dt, &control, world);
+        t += f64::from(dt);
+        step += 1;
+        let since = pad.since().map(f64::from);
+        samples.push(sample(car, t, since, control));
+        if pad.done() {
+            break;
+        }
+        // The ramp's early stops (module comment).
+        if man.kind == Kind::RampSteer {
+            let s = samples.last().unwrap();
+            let f = s.pose.forward();
+            let [vx, vy, _] = s.pose.velocity;
+            let beta = if s.pose.speed() > 3.0 && (vx * vx + vy * vy).sqrt() > 0.5 {
+                (f[0] * vy - f[1] * vx).atan2(f[0] * vx + f[1] * vy).abs()
+            } else {
+                0.0
+            };
+            spun_for = if beta > 60.0f32.to_radians() { spun_for + f64::from(dt) } else { 0.0 };
+            let from_start =
+                ((s.pose.position[0] - start_pos[0]).powi(2) + (s.pose.position[1] - start_pos[1]).powi(2)) as f64;
+            if spun_for > 1.0 || from_start.sqrt() > 1200.0 {
+                break;
+            }
+        }
+    }
+    Trace::new(samples)
+}
+
+/// The straight-line test driver: settle 1 s at rest, then launch flat out holding the start
+/// heading, shifting up at the race points; the mode then brakes, coasts or runs to the top speed.
+/// The noise perturbation applies for the first 0.1 s of motion (speed over 0.5 m/s first reached).
+pub struct Straight {
+    mode: StraightMode,
+    /// Steering perturbation (0, or ± one payload step).
+    perturb: f32,
+    start_yaw: Option<f32>,
+    start_pos: [f32; 3],
+    first_selected: bool,
+    shifted_step: u32,
+    motion_at: Option<f64>,
+    /// Threshold braking's integral pedal.
+    held: f32,
+    /// Flat-out: the best speed seen and when it last improved by over 0.05 m/s.
+    top_seen: f64,
+    top_at: f64,
+    /// Braking/coast: latched once the target speed is reached; rest time under 0.05 m/s.
+    latched: bool,
+    rest_for: f64,
+}
+
+/// What a straight run does after the launch.
+#[derive(Clone, Copy, Debug)]
+pub enum StraightMode {
+    /// Flat out to the top speed (accelerate, 400 m and top speed in one run).
+    FlatOut,
+    /// Brake declutched from `kmh`: full pedal (`Locked`) or threshold at slip `k`.
+    Brake { kmh: f64, threshold: Option<f32> },
+    /// Coast declutched from `kmh` to 10 km/h or the pad's edge.
+    Coast { kmh: f64 },
+}
+
+/// The straight schedules' shift points (the autopilot's, rad/s) and the top gear in contract
+/// numbers, as in `manoeuvre`.
+const SHIFT_UP: f32 = 680.0;
+const SHIFT_DOWN: f32 = 380.0;
+const UP_LIMIT: f32 = 0.93;
+const TOP_GEAR: i32 = 6;
+/// Threshold braking's PI (`autopilot::Brake::Slip`: `SLIP_I` pedal per s per unit of slip error,
+/// plus `SLIP_P` times the error; the u8 pedal quantizes the sum, not the integral).
+const SLIP_I: f32 = 60.0;
+const SLIP_P: f32 = 1.0;
+/// The settle before the launch, s.
+const SETTLE: f64 = 1.0;
+/// Flat-out stops when the speed has not improved for this long (s past 15 s of motion).
+const TOP_PLATEAU: f64 = 5.0;
+/// Straight runs stop this far from their start (m): the pad is 2 km square about its start, its
+/// far edge 1500 m ahead.
+const EDGE: f32 = 1400.0;
+
+impl Straight {
+    pub fn new(mode: StraightMode, perturb: f32) -> Self {
+        Straight {
+            mode,
+            perturb,
+            start_yaw: None,
+            start_pos: [0.0; 3],
+            first_selected: false,
+            shifted_step: 0,
+            motion_at: None,
+            held: 0.0,
+            top_seen: 0.0,
+            top_at: 0.0,
+            latched: false,
+            rest_for: 0.0,
+        }
+    }
+
+    /// The heading hold's payload steering (positive right): the start heading against the nose's
+    /// drift and the yaw rate, as `support::hold_straight` (slice 2) does for the physical car.
+    fn hold_steer(&mut self, car: &dyn CarPhysics) -> f32 {
+        let pose = car.pose();
+        let f = pose.forward();
+        let yaw = f[1].atan2(f[0]);
+        let start = *self.start_yaw.get_or_insert(yaw);
+        let omega_z = car.body().angular_velocity[2];
+        (-wrap(start - yaw) * 1.5 + omega_z * 0.15).clamp(-1.0, 1.0)
+    }
+
+    /// Whether the run is done (checked before the step, from the current reads).
+    fn done(&mut self, car: &dyn CarPhysics, t: f64) -> bool {
+        let pose = car.pose();
+        let speed = f64::from(pose.speed());
+        if speed > 0.5 && self.motion_at.is_none() {
+            self.motion_at = Some(t);
+        }
+        let from_start =
+            ((pose.position[0] - self.start_pos[0]).powi(2) + (pose.position[1] - self.start_pos[1]).powi(2)) as f64;
+        match self.mode {
+            StraightMode::FlatOut => {
+                if speed > self.top_seen + 0.05 {
+                    self.top_seen = speed;
+                    self.top_at = t;
+                }
+                (self.motion_at.is_some_and(|m| t - m > 15.0) && t - self.top_at > TOP_PLATEAU)
+                    || from_start.sqrt() > f64::from(EDGE)
+                    || t > 240.0
+            }
+            StraightMode::Brake { .. } => {
+                if self.latched && speed < 0.05 {
+                    self.rest_for += 0.0; // counted in control by dt; see below
+                    true
+                } else {
+                    false
+                }
+            }
+            StraightMode::Coast { .. } => {
+                (self.latched && speed <= 2.78) || from_start.sqrt() > f64::from(EDGE) || t > 400.0
+            }
+        }
+    }
+
+    fn control(&mut self, car: &dyn CarPhysics, dt: f32, step: u32, t: f64) -> CarControl {
+        if self.start_yaw.is_none() {
+            self.start_pos = car.pose().position;
+        }
+        let drive = car.drive();
+        let speed = car.pose().speed();
+        let mut steering = self.hold_steer(car);
+        if self.perturb != 0.0 {
+            if let Some(m) = self.motion_at {
+                if t - m < 0.1 {
+                    steering = (steering + self.perturb).clamp(-1.0, 1.0);
+                }
+            }
+        }
+        let gap = (0.42 / f64::from(dt)).round().max(1.0) as u32;
+        let can_shift = step >= self.shifted_step + gap;
+        let mut flags = 0u32;
+        let mut throttle = 0.0f32;
+        let mut brake = 0.0f32;
+        let mut clutch = 0.0f32;
+        if t < SETTLE {
+            return CarControl { steering, ..Default::default() };
+        }
+        match self.mode {
+            StraightMode::FlatOut => {
+                throttle = 1.0;
+                if drive.gear >= 1 {
+                    self.first_selected = true;
+                }
+                let up = SHIFT_UP.min(UP_LIMIT * drive.rev_limit.max(1.0));
+                if can_shift {
+                    if !self.first_selected {
+                        flags = 0x01;
+                        self.shifted_step = step;
+                    } else if drive.gear >= 1 && drive.gear < TOP_GEAR && drive.engine_speed > up {
+                        flags = 0x01;
+                        self.shifted_step = step;
+                    } else if drive.gear > 1 && drive.engine_speed < SHIFT_DOWN {
+                        flags = 0x02;
+                        self.shifted_step = step;
+                    }
+                }
+            }
+            StraightMode::Brake { kmh, threshold } => {
+                if !self.latched && f64::from(speed) * 3.6 >= kmh {
+                    self.latched = true;
+                }
+                if !self.latched {
+                    throttle = 1.0;
+                    if drive.gear >= 1 {
+                        self.first_selected = true;
+                    }
+                    let up = SHIFT_UP.min(UP_LIMIT * drive.rev_limit.max(1.0));
+                    if can_shift {
+                        if !self.first_selected {
+                            flags = 0x01;
+                            self.shifted_step = step;
+                        } else if drive.gear >= 1 && drive.gear < TOP_GEAR && drive.engine_speed > up {
+                            flags = 0x01;
+                            self.shifted_step = step;
+                        }
+                    }
+                } else {
+                    clutch = 1.0;
+                    brake = match threshold {
+                        None => 1.0,
+                        Some(k) => {
+                            let v = speed.max(1.0);
+                            let slip = car
+                                .wheels()
+                                .iter()
+                                .map(|w| (f64::from(speed) - f64::from(w.rim_speed.abs())) / f64::from(v))
+                                .fold(f64::NEG_INFINITY, f64::max) as f32;
+                            let error = k - slip;
+                            self.held = (self.held + SLIP_I * error * dt).clamp(0.0, 1.0);
+                            (self.held + SLIP_P * error).clamp(0.0, 1.0)
+                        }
+                    };
+                }
+            }
+            StraightMode::Coast { kmh } => {
+                if !self.latched && f64::from(speed) * 3.6 >= kmh {
+                    self.latched = true;
+                }
+                if !self.latched {
+                    throttle = 1.0;
+                    if drive.gear >= 1 {
+                        self.first_selected = true;
+                    }
+                    let up = SHIFT_UP.min(UP_LIMIT * drive.rev_limit.max(1.0));
+                    if can_shift {
+                        if !self.first_selected {
+                            flags = 0x01;
+                            self.shifted_step = step;
+                        } else if drive.gear >= 1 && drive.gear < TOP_GEAR && drive.engine_speed > up {
+                            flags = 0x01;
+                            self.shifted_step = step;
+                        }
+                    }
+                } else {
+                    clutch = 1.0;
+                }
+            }
+        }
+        let _ = self.rest_for;
+        CarControl {
+            throttle: pedal(throttle),
+            brake: pedal(brake),
+            clutch: pedal(clutch),
+            steering,
+            flags,
+            ..Default::default()
+        }
+    }
+}
+
+/// Run a straight schedule to its stop.
+pub fn run_straight(
+    car: &mut dyn CarPhysics,
+    world: &mut dyn WorldQuery,
+    dt: f32,
+    mode: StraightMode,
+    perturb: f32,
+) -> Trace {
+    let mut driver = Straight::new(mode, perturb);
+    let mut samples = Vec::new();
+    let mut t = 0.0f64;
+    let mut step = 0u32;
+    let max_steps = (450.0 / f64::from(dt)) as usize;
+    for _ in 0..max_steps {
+        if driver.done(car, t) {
+            // The brake test ends once the stop has held; `done` for Brake fires at speed < 0.05,
+            // and a few more samples only repeat the stop.
+            if matches!(mode, StraightMode::Brake { .. }) && samples.len() > 10 {
+                break;
+            }
+            if !matches!(mode, StraightMode::Brake { .. }) {
+                break;
+            }
+        }
+        let control = driver.control(car, dt, step, t);
+        car.step(dt, &control, world);
+        t += f64::from(dt);
+        step += 1;
+        samples.push(sample(car, t, None, control));
+    }
+    Trace::new(samples)
+}
+
+/// Run the rest settle: neutral, no controls, for `seconds`.
+pub fn run_rest(car: &mut dyn CarPhysics, world: &mut dyn WorldQuery, dt: f32, seconds: f64) -> Trace {
+    let mut samples = Vec::new();
+    let mut t = 0.0f64;
+    let steps = (seconds / f64::from(dt)).round() as usize;
+    for _ in 0..steps {
+        let control = CarControl::default();
+        car.step(dt, &control, world);
+        t += f64::from(dt);
+        samples.push(sample(car, t, None, control));
+    }
+    Trace::new(samples)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::metrics::{analyse_brake, analyse_pace};
+    use rerbr_car_contract::{
+        BodyRead, CarPhysics, CarPose, DriveRead, GroundHit, SteerRead, SurfaceRead, WheelPose, WheelRead, WorldQuery,
+    };
+
+    /// A point car: speed follows throttle with a lag, the clutch disconnects, the brake decelerates.
+    struct Dummy {
+        v: f32,
+        x: f32,
+        gear: i32,
+        engine: f32,
+    }
+
+    impl Dummy {
+        fn new() -> Self {
+            Dummy { v: 0.0, x: 0.0, gear: 0, engine: 90.0 }
+        }
+    }
+
+    impl CarPhysics for Dummy {
+        fn step(&mut self, dt: f32, control: &CarControl, _w: &mut dyn WorldQuery) {
+            if control.flags & 0x01 != 0 && self.gear < 6 {
+                self.gear += 1;
+            }
+            let drive = self.gear >= 1 && control.clutch < 0.5;
+            let accel = if drive && control.throttle > 0.0 { 3.0 * control.throttle } else { 0.0 };
+            self.engine = if drive { 100.0 + (self.v * 15.0).min(600.0) } else { 90.0 };
+            self.v = (self.v + (accel - 8.0 * control.brake - 0.05) * dt).max(0.0);
+            if control.brake > 0.0 && control.clutch > 0.5 {
+                self.v = (self.v - 6.0 * control.brake * dt).max(0.0);
+            }
+            self.x += self.v * dt;
+            if self.gear >= 1 {
+                self.engine = 200.0 + self.v * 12.0;
+            }
+        }
+        fn place(&mut self, _p: CarPose) {
+            *self = Dummy::new();
+        }
+        fn pose(&self) -> CarPose {
+            CarPose { position: [0.0, self.x, 0.4], orientation: [0.0, 0.0, 1.0, 0.0], velocity: [0.0, self.v, 0.0] }
+        }
+        fn wheels(&self) -> [WheelRead; 4] {
+            std::array::from_fn(|_| WheelRead {
+                pose: WheelPose {
+                    anchor: [0.0; 3],
+                    orientation: [0.0; 4],
+                    axle: [1.0, 0.0, 0.0],
+                    hub_offset: 0.0,
+                    roll: 0.0,
+                    strut_travel: 0.0,
+                },
+                spin: 0.0,
+                rim_speed: self.v,
+                load: 3000.0,
+                longitudinal_slip: 0.0,
+                lateral_slip: 0.0,
+                surface: Some(1),
+                on_ground: true,
+            })
+        }
+        fn drive(&self) -> DriveRead {
+            DriveRead { gear: self.gear, engine_speed: self.engine, clutch: 0.0, rev_limit: 750.0, throttle: 0.0 }
+        }
+        fn steering(&self) -> SteerRead {
+            SteerRead { rack: 0.0, steering_torque: 0.0 }
+        }
+        fn body(&self) -> BodyRead {
+            BodyRead { mass: 1200.0, inertia: [1.0; 3], cg: [0.0; 3], angular_velocity: [0.0; 3] }
+        }
+    }
+
+    struct Empty;
+    impl WorldQuery for Empty {
+        fn ground(&self, _f: [f32; 3], _d: [f32; 3], _l: f32) -> Option<GroundHit> {
+            None
+        }
+        fn surface(&self, tag: u32) -> SurfaceRead {
+            SurfaceRead { class: tag, friction_static: 1.0, friction_kinetic: 1.0, wetness: 0.0 }
+        }
+    }
+
+    #[test]
+    fn a_straight_launch_and_brake_run_through_the_contract() {
+        let mut car = Dummy::new();
+        let mut world = Empty;
+        let trace = run_straight(&mut car, &mut world, 0.007, StraightMode::Brake { kmh: 100.0, threshold: None }, 0.0);
+        assert!(trace.all.len() > 100, "samples {}", trace.all.len());
+        let brake = analyse_brake(&trace, 100.0).expect("braked from 100");
+        assert!(brake.dist > 10.0 && brake.dist < 200.0, "dist {}", brake.dist);
+        let mut car = Dummy::new();
+        let trace = run_straight(&mut car, &mut world, 0.007, StraightMode::FlatOut, 0.0);
+        let pace = analyse_pace(&trace).expect("launched");
+        assert!(pace.t100.is_none() || pace.t100.unwrap() > 5.0, "the dummy accelerates at 3 m/s²: {:?}", pace.t100);
+    }
+}
