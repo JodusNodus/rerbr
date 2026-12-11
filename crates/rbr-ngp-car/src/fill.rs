@@ -614,16 +614,16 @@ fn overlay(out: &mut Car, source: &Car) {
     for g in 0..3 {
         let (d_out, d_src) = (out.driveline.diffs.get_mut(g), source.driveline.diffs.get(g));
         if d_out.preload_torque.is_none() {
-            d_out.preload_torque = d_src.preload_torque.clone();
+            d_out.preload_torque = d_src.preload_torque;
         }
         if d_out.scale_torque.is_none() {
-            d_out.scale_torque = d_src.scale_torque.clone();
+            d_out.scale_torque = d_src.scale_torque;
         }
         if d_out.lock_power.is_none() {
-            d_out.lock_power = d_src.lock_power.clone();
+            d_out.lock_power = d_src.lock_power;
         }
         if d_out.lock_coast.is_none() {
-            d_out.lock_coast = d_src.lock_coast.clone();
+            d_out.lock_coast = d_src.lock_coast;
         }
         if d_out.lock_throttle.is_none() {
             d_out.lock_throttle = d_src.lock_throttle.clone();
@@ -645,10 +645,10 @@ fn overlay(out: &mut Car, source: &Car) {
     }
     for w in 0..4 {
         if out.brakes.wheels[w].effective_radius.is_none() {
-            out.brakes.wheels[w].effective_radius = source.brakes.wheels[w].effective_radius.clone();
+            out.brakes.wheels[w].effective_radius = source.brakes.wheels[w].effective_radius;
         }
         if out.brakes.wheels[w].piston_area.is_none() {
-            out.brakes.wheels[w].piston_area = source.brakes.wheels[w].piston_area.clone();
+            out.brakes.wheels[w].piston_area = source.brakes.wheels[w].piston_area;
         }
         if out.corners[w].unsprung_mass.is_none() {
             out.corners[w].unsprung_mass = source.corners[w].unsprung_mass;
@@ -671,17 +671,17 @@ fn overlay(out: &mut Car, source: &Car) {
             (&mut out.corners[w].bump_stop_damping_rebound, &source.corners[w].bump_stop_damping_rebound),
         ] {
             if o.is_none() {
-                *o = s.clone();
+                *o = *s;
             }
         }
     }
     for a in 0..2 {
         if out.brakes.max_pressure[a].is_none() {
-            out.brakes.max_pressure[a] = source.brakes.max_pressure[a].clone();
+            out.brakes.max_pressure[a] = source.brakes.max_pressure[a];
         }
         for (o, s) in [(&mut out.axles[a].anti_roll_bar, &source.axles[a].anti_roll_bar)] {
             if o.is_none() {
-                *o = s.clone();
+                *o = *s;
             }
         }
         out.axles[a].static_camber_deg = source.axles[a].static_camber_deg;

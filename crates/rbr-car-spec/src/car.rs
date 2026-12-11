@@ -849,9 +849,8 @@ fn migrate_v2(text: &str) -> Result<Car, String> {
     // Every other layered field of v2 becomes plain (its base value), its per-surface overrides patches:
     // a setup field's into that surface's default setup, else into its variant. The setup parameters'
     // ranges are variant patches (`setup.<parameter>.<min|max|step>`), as the packs state them per surface.
-    for w in 0..4 {
+    for (w, name) in WHEELS.iter().enumerate() {
         let wi = w.to_string();
-        let name = WHEELS[w];
         for f in [
             "spring_rate",
             "bump_damping",

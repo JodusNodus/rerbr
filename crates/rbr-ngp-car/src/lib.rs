@@ -585,6 +585,9 @@ struct ClaimVal {
     paths: Vec<String>,
 }
 
+/// The patches a plain claim makes: (destination, field path, the field's JSON value) per entry.
+type PlainPatches = Vec<(PatchDest, String, serde_json::Value)>;
+
 /// Claims a plain value from per-surface figures (`ngp_of` its inverse conversion back to the key's number):
 /// the first surface's figure is the car's, a differing surface's becomes a patch at its `dest`/`paths`.
 /// Every hole's key is checked to read back as it did; a failure leaves the whole field in the namespace,
@@ -596,7 +599,7 @@ fn apply_plain(
     holes: &mut [Vec<(scan::Span, String)>],
     report: &mut Report,
     ngp_of: &dyn Fn(f64, &str) -> f64,
-) -> Option<(f64, Vec<(PatchDest, String, serde_json::Value)>)> {
+) -> Option<(f64, PlainPatches)> {
     let (first, rest) = vals.split_first()?;
     let mut patches = Vec::new();
     for v in rest {
@@ -624,11 +627,7 @@ fn apply_plain(
 }
 
 /// Writes a claimed plain value and its patches into the car (`assign` the base figure to its field).
-fn finish_plain(
-    car: &mut Car,
-    claimed: Option<(f64, Vec<(PatchDest, String, serde_json::Value)>)>,
-    assign: &dyn Fn(&mut Car, f64),
-) {
+fn finish_plain(car: &mut Car, claimed: Option<(f64, PlainPatches)>, assign: &dyn Fn(&mut Car, f64)) {
     if let Some((base, patches)) = claimed {
         assign(car, base);
         for (dest, path, value) in patches {
@@ -876,11 +875,6 @@ fn claim_bump_stops(files: &Files, car: &mut Car, holes: &mut [Vec<(scan::Span, 
     }
 }
 
-/// The diffs' maximum torques and lock maps, layered by surface. The maximum torque is the mapped diff's
-/// scale torque (its lock fraction times it), any other kind's preload. The pedal maps' knot 0 is the
-/// lock-power/coast keys the generic slots already claim; the maps are claimed whole per surface here, and
-/// a surface differing from the base curve becomes an override.
-
 /// The fast rebound stage: NGP states one damping and threshold per axle (in its setup), so the axle figure
 /// fills both corners' own stages. The hole is the axle key's, carried by the left corner; at export the two
 /// corners must still agree, or the claim fails rather than one corner silently writing the other's key.
@@ -922,6 +916,10 @@ fn claim_fast_rebound(files: &Files, car: &mut Car, holes: &mut [Vec<(scan::Span
     }
 }
 
+/// The diffs' maximum torques and lock maps, per surface. The maximum torque is the mapped diff's
+/// scale torque (its lock fraction times it), any other kind's preload. The pedal maps' knot 0 is the
+/// lock-power/coast keys the generic slots already claim; the maps are claimed whole per surface here, and
+/// a surface differing from the base curve becomes that surface's default-setup patch.
 fn claim_diff_torques_maps(files: &Files, car: &mut Car, holes: &mut [Vec<(scan::Span, String)>], report: &mut Report) {
     let vcu = ["CarSetup", "VehicleControlUnit"];
     for (g, name) in ["Center", "Front", "Rear"].into_iter().enumerate() {
