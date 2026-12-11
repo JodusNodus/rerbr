@@ -125,6 +125,9 @@ pub enum Bind {
     DownforceFront,
     DownforceRear,
     TyreRadius,
+    TyreCarcass(usize),
+    TreadDepth(usize),
+    TreadWidth(usize),
     SteerLock,
     RackTravel,
     IdleRpm,
@@ -246,6 +249,9 @@ impl Bind {
             DownforceFront => "aero.downforce.front".into(),
             DownforceRear => "aero.downforce.rear".into(),
             TyreRadius => "tyre_radius".into(),
+            TyreCarcass(a) => format!("tyres.{}.carcass_radius", axle(a)),
+            TreadDepth(a) => format!("tyres.{}.tread_depth", axle(a)),
+            TreadWidth(a) => format!("tyres.{}.tread_width", axle(a)),
             SteerLock => "steering.steering_wheel_lock_rad".into(),
             RackTravel => "steering.rack_travel_per_turn".into(),
             IdleRpm => "engine.idle_rpm".into(),
@@ -314,6 +320,9 @@ impl Bind {
             DownforceFront => car.aero.downforce.map(|d| Val::N(d.front)),
             DownforceRear => car.aero.downforce.map(|d| Val::N(d.rear)),
             TyreRadius => car.tyre_radius.map(Val::N),
+            TyreCarcass(a) => car.tyres[a].carcass_radius.map(Val::N),
+            TreadDepth(a) => car.tyres[a].tread_depth.map(Val::N),
+            TreadWidth(a) => car.tyres[a].tread_width.map(Val::N),
             SteerLock => car.steering.steering_wheel_lock_rad.map(Val::N),
             RackTravel => car.steering.rack_travel_per_turn.map(Val::N),
             IdleRpm => car.engine.idle_rpm.map(Val::N),
@@ -405,6 +414,9 @@ impl Bind {
                 force(car).rear = n(&v);
             }
             TyreRadius => car.tyre_radius = Some(n(&v)),
+            TyreCarcass(a) => car.tyres[a].carcass_radius = Some(n(&v)),
+            TreadDepth(a) => car.tyres[a].tread_depth = Some(n(&v)),
+            TreadWidth(a) => car.tyres[a].tread_width = Some(n(&v)),
             SteerLock => car.steering.steering_wheel_lock_rad = Some(n(&v)),
             RackTravel => car.steering.rack_travel_per_turn = Some(n(&v)),
             IdleRpm => car.engine.idle_rpm = Some(n(&v)),
@@ -593,6 +605,24 @@ pub fn slots() -> Vec<Slot> {
     ];
     for (id, bind, conv, sites) in singles.drain(..) {
         add(id, bind, conv, sites);
+    }
+    // The fitted wheel's size, per axle: the carcass radius and tread depth whose sum is the tyre's outer
+    // radius (derived at import, `derive::fill_parts`), and the tread width, from each wheel's Tyre block
+    // in the surface files. Claimed at the tarmac values (these binds are not layered): a surface whose
+    // wheel block differs keeps its text in the namespace, so the round trip stays lossless.
+    for a in 0..2 {
+        let lower = ["front", "rear"][a];
+        let sites = |key: &str| -> Vec<Site> {
+            (0..2)
+                .map(|s| {
+                    let k = BLOCK_WHEEL[2 * a + s];
+                    site(Surface, &["Wheel", &format!("CAR_WHEEL_{k}"), "Tyre"], key)
+                })
+                .collect()
+        };
+        add(format!("tyres.{lower}.carcass_radius"), TyreCarcass(a), Conv::Id, sites("CarcassRadius_NGP"));
+        add(format!("tyres.{lower}.tread_depth"), TreadDepth(a), Conv::Id, sites("TreadDepth_NGP"));
+        add(format!("tyres.{lower}.tread_width"), TreadWidth(a), Conv::Id, sites("TreadWidth_NGP"));
     }
     add(
         "steering.lock".into(),
