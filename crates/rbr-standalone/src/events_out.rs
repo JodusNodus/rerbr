@@ -11,7 +11,7 @@ use std::io::Write;
 use std::path::Path;
 
 use rbr_gameplay::stage::State;
-use rbr_recording::{pose, Frame, Frames};
+use rbr_recording::{pose, Frame};
 
 use crate::autopilot::Pilot;
 use crate::live::Live;
@@ -23,14 +23,18 @@ pub struct Written {
     pub diverged: Option<u32>,
 }
 
-/// The car's position and orientation bits of a frame.
-fn pose_bits(frame: &Frame) -> Option<[u32; 7]> {
-    let pose = pose::car_pose(frame.car)?;
+/// The car's position and orientation bits of a pose.
+fn pose_bits_of(p: &rerbr_car_contract::CarPose) -> [u32; 7] {
     let mut out = [0; 7];
-    for (o, v) in out.iter_mut().zip(pose.position.into_iter().chain(pose.orientation)) {
+    for (o, v) in out.iter_mut().zip(p.position.into_iter().chain(p.orientation)) {
         *o = v.to_bits();
     }
-    Some(out)
+    out
+}
+
+/// The car's position and orientation bits of a frame.
+fn pose_bits(frame: &Frame) -> Option<[u32; 7]> {
+    pose::car_pose(frame.car).map(|p| pose_bits_of(&p))
 }
 
 /// Writes `out` from `recording`'s controls.
@@ -51,15 +55,16 @@ pub fn write(mut live: Live, stage: &StageData, recording: &Path, out: &Path) ->
         let pre = live.next_step();
         // Past the recording's last step the drive is over.
         let Some(payload) = pilot.payload(&live, None) else { break };
-        let answer = live.answer(&payload)?;
+        live.answer(&payload)?;
         let (records, stopped) = live.particle_records();
         if stopped {
             return Err(format!("step {pre}: the live boot stopped"));
         }
         if live.next_step() > pre {
             if diverged.is_none() {
-                let ours = Frames::new(&answer).next().and_then(Result::ok).and_then(|f| pose_bits(&f));
-                if ours.is_none() || ours != recorded.get(&live.next_step()).copied() {
+                // The typed read (contract item 1), bit-identical to parsing the answer's frame.
+                let ours = pose_bits_of(&rbr_physics::step::read::car_pose(live.runner()));
+                if recorded.get(&live.next_step()).is_none_or(|r| *r != ours) {
                     diverged = Some(live.next_step());
                 }
             }

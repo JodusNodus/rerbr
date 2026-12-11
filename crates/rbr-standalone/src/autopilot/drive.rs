@@ -127,14 +127,11 @@ const PAST_HEADER: &str = " since yaw beta";
 /// FR RL RR).
 const BODY_HEADER: &str = " roll pitch tfl tfr trl trr";
 
-/// [`BODY_HEADER`]'s values for the answer `answer` and the car pose `pose`.
-fn body_columns(answer: &[u8], pose: &rbr_recording::pose::CarPose) -> String {
-    let car = &answer[HEADER_BYTES + CONTROL_BYTES..];
+/// [`BODY_HEADER`]'s values for the typed wheel poses `wheels` and the car pose `pose` (contract item 1: the
+/// strut travels are the typed reads', not the frame bytes').
+fn body_columns(wheels: &[rerbr_car_contract::WheelPose; 4], pose: &rbr_recording::pose::CarPose) -> String {
     let (left, forward) = (pose.rotate([1.0, 0.0, 0.0]), pose.forward());
-    let travel = |w: usize| {
-        rbr_recording::pose::wheel_pose(&car[rbr_physics::step::runner::CAR_BYTES + w * rbr_recording::WHEEL_BYTES..])
-            .map_or(f32::NAN, |p| p.strut_travel)
-    };
+    let travel = |w: usize| wheels[w].strut_travel;
     format!(
         " {:.5} {:.5} {:.4} {:.4} {:.4} {:.4}",
         left[2].asin(),
@@ -378,7 +375,11 @@ pub fn drive(
             let (yaw, beta) = yaw_and_sideslip(&sense.pose);
             let wheels = if measure.trace_wheels { crate::replay_trace::front_wheels(runner) } else { String::new() }
                 + &if measure.trace_hubs { crate::replay_trace::hubs(runner) } else { String::new() };
-            let body = if measure.trace_body { body_columns(&answer, &sense.pose) } else { String::new() };
+            let body = if measure.trace_body {
+                body_columns(&rbr_physics::step::read::wheel_poses(runner), &sense.pose)
+            } else {
+                String::new()
+            };
             writeln!(trace, " {:.4} {yaw:.5} {beta:.5}{body}{wheels}", driver.past_since().unwrap_or(-1.0))
                 .map_err(|e| format!("{path}: {e}"))?;
         }
