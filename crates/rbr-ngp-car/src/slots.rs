@@ -153,8 +153,6 @@ pub enum Bind {
     FastBumpThreshold(usize),
     HelperRate(usize),
     RollBar(usize),
-    FastRebound(usize),
-    FastReboundThreshold(usize),
     LowerPivot(usize),
     LowerAxis(usize),
     LowerLength(usize),
@@ -201,8 +199,6 @@ impl Bind {
                 | FastBumpThreshold(_)
                 | HelperRate(_)
                 | RollBar(_)
-                | FastRebound(_)
-                | FastReboundThreshold(_)
                 | TieRod(_)
                 | TopChoice(_)
                 | Platform(_)
@@ -254,8 +250,6 @@ impl Bind {
             FastBumpThreshold(w) => format!("corners.{}.fast_bump_threshold", wheel(w)),
             HelperRate(w) => format!("corners.{}.helper_spring_rate", wheel(w)),
             RollBar(a) => format!("axles.{}.anti_roll_bar", axle(a)),
-            FastRebound(a) => format!("axles.{}.fast_rebound_damping", axle(a)),
-            FastReboundThreshold(a) => format!("axles.{}.fast_rebound_threshold", axle(a)),
             LowerPivot(w) => format!("suspension.{}.lower_arm_pivot", wheel(w)),
             LowerAxis(w) => format!("suspension.{}.lower_arm_axis", wheel(w)),
             LowerLength(w) => format!("suspension.{}.lower_arm_length", wheel(w)),
@@ -313,8 +307,6 @@ impl Bind {
             FastBumpThreshold(w) => l(&car.corners[w].fast_bump_threshold),
             HelperRate(w) => l(&car.corners[w].helper_spring_rate),
             RollBar(a) => l(&car.axles[a].anti_roll_bar),
-            FastRebound(a) => l(&car.axles[a].fast_rebound_damping),
-            FastReboundThreshold(a) => l(&car.axles[a].fast_rebound_threshold),
             LowerPivot(w) => car.suspension[w].lower_arm_pivot.map(|v| Val::V(v.to_vec())),
             LowerAxis(w) => car.suspension[w].lower_arm_axis.map(|v| Val::V(v.to_vec())),
             LowerLength(w) => car.suspension[w].lower_arm_length.map(Val::N),
@@ -387,8 +379,6 @@ impl Bind {
             FastBumpThreshold(w) => car.corners[w].fast_bump_threshold = l(v),
             HelperRate(w) => car.corners[w].helper_spring_rate = l(v),
             RollBar(a) => car.axles[a].anti_roll_bar = l(v),
-            FastRebound(a) => car.axles[a].fast_rebound_damping = l(v),
-            FastReboundThreshold(a) => car.axles[a].fast_rebound_threshold = l(v),
             LowerPivot(w) => {
                 car.suspension[w].kind = Some(SuspensionKind::Strut);
                 car.suspension[w].lower_arm_pivot = Some(v3(&v));
@@ -630,19 +620,8 @@ pub fn slots() -> Vec<Slot> {
             vec![site(Setup, SETUP_CAR, &format!("{name}RollBarStiffness"))],
         );
         // The axle bump-stop stiffness and damping setup values are claimed in `crate` together with the
-        // corner rubber's (the effective per-corner figures); the roll bar and fast rebound stay here.
-        add(
-            format!("axle.fast_rebound.{lower}"),
-            FastRebound(a),
-            Conv::Id,
-            vec![site(Setup, SETUP_DRIVE, &format!("HighSpeedDampingRebound{name}_NGP"))],
-        );
-        add(
-            format!("axle.fast_rebound_threshold.{lower}"),
-            FastReboundThreshold(a),
-            Conv::Id,
-            vec![site(Setup, SETUP_DRIVE, &format!("HighSpeedBreakRebound{name}_NGP"))],
-        );
+        // corner rubber's (the effective per-corner figures); the roll bar stays here and the fast rebound
+        // stages are claimed in `crate` (the axle value fills both corners).
     }
     for w in 0..4 {
         let (b, k) = (BRAKE_WHEEL[w], BLOCK_WHEEL[w]);

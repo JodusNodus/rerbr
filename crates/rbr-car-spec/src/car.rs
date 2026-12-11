@@ -2,8 +2,8 @@
 //! curves as values, and a namespace per simulator for what only that simulator reads.
 //!
 //! Version 1 ([`crate::CarSpec`], what the Assetto Corsa converter writes) keeps working beside it: [`Car::from_json`]
-//! reads a version 1 file by upgrading it ([`Car::from_v1`]; the hardpoints and the other fields v3 has no place for yet
-//! are dropped, so a v1 file is a source to read, not a thing to write back), a version 2 file by migrating it
+//! reads a version 1 file by upgrading it ([`Car::from_v1`]; only `tyre_model` and the body's longitudinal-only
+//! `cg_x` have no v3+ place and are dropped, so a v1 file is a source to read, not a thing to write back), a version 2 file by migrating it
 //! (`migrate_v2`: the strut terms become lengths along the strut, the bump-stop figures per corner effective,
 //! a mapped diff's torque its scale torque), a version 3 file as it is; any other version is refused.
 //!
@@ -351,8 +351,13 @@ impl Steering {
     }
 }
 
-/// One wheel's suspension values at its spring and damper, as the car's default setup has them. Rates are at the element
-/// the source gives (the wheel for AC), in N/m and N s/m.
+/// One wheel's suspension values at its spring and damper, as the car's default setup has them.
+///
+/// Every rate here is along its element's own line: springs, the helper spring and bump stops in N/m of element
+/// length change, dampers (the fast stages included) in N·s/m of element speed. The element relates to the wheel
+/// through `suspension[w].motion_ratio_at_init` (wheel rise per metre of element travel at the init pose). A source
+/// that knows only wheel rates (AC) states its rates as an equivalent element at the wheel and sets
+/// `motion_ratio_at_init = 1.0` explicitly, with provenance; no field here has a source-dependent meaning.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Corner {
     /// Mass of the wheel with its hub and the arms' share, kg.
@@ -363,6 +368,10 @@ pub struct Corner {
     /// The fast bump stage: rate above the threshold speed.
     pub fast_bump_damping: Layered,
     pub fast_bump_threshold: Layered,
+    /// The fast rebound stage: rate above the threshold speed.
+    #[serde(default)]
+    pub fast_rebound_damping: Layered,
+    pub fast_rebound_threshold: Layered,
     /// The main spring's free length along the strut: the strut length at which the main spring's force is
     /// zero (its branch alone), m. Strut lengths here are measured along the strut axis from the strut's foot
     /// on the lower arm (the reference every field below uses), as the setup has it, layered by surface.
@@ -396,10 +405,11 @@ pub struct Corner {
 /// What belongs to a whole axle.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct AxleSetup {
-    /// N/m: the force on the bar per metre of the two sides' travel difference.
+    /// N/m of element travel difference: the force on the bar per metre of difference in the two sides' element
+    /// travel. NGP applies it so (its roll-bar force is `-stiffness * (left strut travel - right strut travel)`,
+    /// along the strut); AC states it per hub-height difference, its element being the wheel at
+    /// `motion_ratio_at_init = 1` (see [`Corner`]).
     pub anti_roll_bar: Layered,
-    pub fast_rebound_damping: Layered,
-    pub fast_rebound_threshold: Layered,
     /// Static camber at rest, degrees (negative: the top leans in), as a source states it.
     #[serde(default)]
     pub static_camber_deg: Option<f64>,
@@ -568,6 +578,8 @@ fn mig_field(path: &str, kinds: &BTreeMap<String, String>, setup: bool) -> Optio
             "bump_stop_damping" => format!("{head}.bump_stop_damping"),
             "bump_stop_damping_rebound" if setup => "ngp:DriveOptions.BumpStopDampingRebound".into(),
             "bump_stop_damping_rebound" => format!("{head}.bump_stop_damping_rebound"),
+            "fast_rebound_damping" => format!("{head}.fast_rebound_damping"),
+            "fast_rebound_threshold" => format!("{head}.fast_rebound_threshold"),
             _ => path.to_owned(),
         });
     }
@@ -704,6 +716,12 @@ fn migrate_v2(text: &str) -> Result<Car, String> {
         obj.insert("bump_stop_rate".into(), mig_layered(&rate));
         obj.insert("bump_stop_damping".into(), mig_layered(&damp));
         obj.insert("bump_stop_damping_rebound".into(), mig_layered(&rebound));
+        if let Some(fr) = axles.get(w / 2).and_then(|a| a.get("fast_rebound_damping")).cloned() {
+            obj.insert("fast_rebound_damping".into(), fr);
+        }
+        if let Some(frt) = axles.get(w / 2).and_then(|a| a.get("fast_rebound_threshold")).cloned() {
+            obj.insert("fast_rebound_threshold".into(), frt);
+        }
         new_corners.push(c);
     }
     if let Some(arr) = root.get_mut("corners").and_then(|c| c.as_array_mut()) {
@@ -712,7 +730,13 @@ fn migrate_v2(text: &str) -> Result<Car, String> {
     if let Some(arr) = root.get_mut("axles").and_then(|c| c.as_array_mut()) {
         for a in arr.iter_mut() {
             if let Some(obj) = a.as_object_mut() {
-                for key in ["bump_stop_rate", "bump_stop_damping", "bump_stop_damping_rebound"] {
+                for key in [
+                    "bump_stop_rate",
+                    "bump_stop_damping",
+                    "bump_stop_damping_rebound",
+                    "fast_rebound_damping",
+                    "fast_rebound_threshold",
+                ] {
                     obj.remove(key);
                 }
             }
@@ -966,14 +990,32 @@ impl Car {
                 corner.rebound_damping = layer(axle.rebound_damping);
                 corner.fast_bump_damping = layer(axle.fast_bump.map(|f| f.rate));
                 corner.fast_bump_threshold = layer(axle.fast_bump.map(|f| f.threshold));
+                corner.fast_rebound_damping = layer(axle.fast_rebound.map(|f| f.rate));
+                corner.fast_rebound_threshold = layer(axle.fast_rebound.map(|f| f.threshold));
                 corner.bump_stop_rate = layer(axle.bump_stop_rate);
             }
-            car.axles[i] = AxleSetup {
-                anti_roll_bar: layer(axle.anti_roll_bar),
-                fast_rebound_damping: layer(axle.fast_rebound.map(|f| f.rate)),
-                fast_rebound_threshold: layer(axle.fast_rebound.map(|f| f.threshold)),
-                static_camber_deg: Some(axle.static_camber_deg),
+            car.axles[i] =
+                AxleSetup { anti_roll_bar: layer(axle.anti_roll_bar), static_camber_deg: Some(axle.static_camber_deg) };
+        }
+        for diff in &v1.driveline.diffs {
+            let index = match diff.position {
+                crate::DiffPosition::Centre => 0,
+                crate::DiffPosition::Front => 1,
+                crate::DiffPosition::Rear => 2,
+                crate::DiffPosition::Axle => match v1.driveline.layout {
+                    crate::Layout::Fwd => 1,
+                    crate::Layout::Rwd => 2,
+                    crate::Layout::Awd => 0,
+                },
             };
+            let d = match index {
+                0 => &mut car.driveline.diffs.centre,
+                1 => &mut car.driveline.diffs.front,
+                _ => &mut car.driveline.diffs.rear,
+            };
+            d.lock_power = layer(Some(diff.power_lock));
+            d.lock_coast = layer(Some(diff.coast_lock));
+            d.preload_torque = layer(Some(diff.preload));
         }
         car
     }

@@ -19,6 +19,10 @@ now; our physics' route is [physical-car.md](physical-car.md).
 - A subsystem can be described at the level its source gives: full hardpoints (AC), a few published figures (roll centre
   height, camber gain), or a fitted strut (NGP). An adapter uses the richest level present and derives the rest by
   documented rules, never silently.
+- Every rate is along its element's own line: springs, helper, bump stops in N/m of element length change, dampers
+  (fast stages included) in N·s/m of element speed; the element relates to the wheel by `motion_ratio_at_init`. A
+  source with only wheel rates (AC) states them as an equivalent element at the wheel with `motion_ratio_at_init = 1.0`
+  explicitly (with provenance). No field has a source-dependent meaning.
 - Curves are values: a scalar, a 1D or 2D table, each with units (torque against rpm and throttle, lift against ride
   height and pitch).
 - SI units, ISO 8855 frame (x forward, y left, z up), as v1.
@@ -153,7 +157,8 @@ entered the core; it stays verbatim in `ngp.*`):
 | `corners[w].helper_spring_span`, `helper_spring_rate` (layered) | `HelperSpringLength` − `HelperSpringMinLength`, `HelperSpringStiffness` (setups' `SpringDamper<w>`) | the helper's span along the strut, m (its solid length itself stays in `ngp.*`); rate N/m |
 | `corners[w].bump_stop_length`, `droop_stop_length` (layered) | `InnerBumpRubberPos`, `OuterBumpRubberPos` (+ `StrutDimZ`; the surface file's wheel `SpringDamper` definition) | the strut length where the bump stop touches / at full extension, m from the foot |
 | `corners[w].bump_stop_rate`, `bump_stop_damping`, `bump_stop_damping_rebound` (layered) | the axle setup's `BumpStopStiffness{..}_NGP`, `BumpStopDampingBump{..}_NGP`, `BumpStopDampingRebound{..}_NGP` (setups' `Drive`) where the pack gives them, else the corner rubber's `BumpRubberStiffness`, `DampingBumpRubber` (the surface file) | the effective figures NGP's init uses, one per corner; the overridden source stays verbatim in `ngp.*`; rebound falls back to the bump damping where no rebound value is given |
-| `axles[a].anti_roll_bar`, `fast_rebound_damping`, `fast_rebound_threshold` (layered) | `{Front,Rear}RollBarStiffness`, `HighSpeedDampingRebound{..}_NGP`, `HighSpeedBreakRebound{..}_NGP` | as is |
+| `axles[a].anti_roll_bar` (layered) | `{Front,Rear}RollBarStiffness` | as is, per metre of element travel difference (NGP applies it to the strut-travel difference along the strut; AC per hub-height difference, its element being the wheel at ratio 1) |
+| `corners[w].fast_rebound_damping`, `fast_rebound_threshold` (layered) | `HighSpeedDampingRebound{..}_NGP`, `HighSpeedBreakRebound{..}_NGP` (per axle in its setup) | as is; the axle figure fills both corners, the hole is the axle key's (export requires the corners to agree) |
 
 **Version 3.** The strut terms above were version 2's `spring_free_length` (offset by the helper's minimum),
 `helper_spring_min_length`/`helper_spring_length`, `bump_stop_pos`/`droop_stop_pos` in the strut coordinate

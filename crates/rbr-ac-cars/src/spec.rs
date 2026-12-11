@@ -165,11 +165,13 @@ pub fn to_core(car: &AcCar) -> Car {
             out.corners[w].rebound_damping = layer(axle.damp_rebound);
             out.corners[w].fast_bump_damping = layer(axle.fast_bump.map(|f| f.0));
             out.corners[w].fast_bump_threshold = layer(axle.fast_bump.map(|f| f.1));
+            out.corners[w].fast_rebound_damping = layer(axle.fast_rebound.map(|f| f.0));
+            out.corners[w].fast_rebound_threshold = layer(axle.fast_rebound.map(|f| f.1));
+            // AC states its rates at the wheel: the element is the wheel here, explicitly (see Corner).
+            out.suspension[w].motion_ratio_at_init = Some(1.0);
             out.corners[w].bump_stop_rate = layer((axle.bump_stop_rate > 0.0).then_some(axle.bump_stop_rate));
         }
         out.axles[a].anti_roll_bar = layer(axle.arb);
-        out.axles[a].fast_rebound_damping = layer(axle.fast_rebound.map(|f| f.0));
-        out.axles[a].fast_rebound_threshold = layer(axle.fast_rebound.map(|f| f.1));
         out.axles[a].static_camber_deg = Some(axle.static_camber_deg);
     }
     out.brakes.total_torque = Some(car.brake_torque);
@@ -228,8 +230,16 @@ fn mark_ac(car: &mut Car, src: &AcCar) {
             }
         }
         if tyre.fast_rebound.is_some() {
-            mark(&format!("axles.{name}.fast_rebound_damping"), Source::Ac);
-            mark(&format!("axles.{name}.fast_rebound_threshold"), Source::Ac);
+            for w in 2 * a..2 * a + 2 {
+                mark(&format!("corners.{}.fast_rebound_damping", ["LF", "RF", "LR", "RR"][w]), Source::Ac);
+                mark(&format!("corners.{}.fast_rebound_threshold", ["LF", "RF", "LR", "RR"][w]), Source::Ac);
+            }
+        }
+        for w in 2 * a..2 * a + 2 {
+            mark(
+                &format!("suspension.{}.motion_ratio_at_init", ["LF", "RF", "LR", "RR"][w]),
+                derived("AC rates are wheel rates, stated as an equivalent element at the wheel (ratio 1)"),
+            );
         }
     }
     if car.aero.downforce.is_some() {

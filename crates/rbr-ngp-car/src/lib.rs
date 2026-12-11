@@ -22,7 +22,7 @@ pub mod scan;
 pub mod slots;
 pub mod tree;
 
-use rbr_car_spec::car::{Axis, Car, Curve, Layered, LayeredCurve, Namespace, NsFile, Source};
+use rbr_car_spec::car::{Axis, Car, Corner, Curve, Layered, LayeredCurve, Namespace, NsFile, Source};
 use rbr_car_spec::parts::DiffKind;
 use scan::{atof, Entry};
 use slots::{file_rank, file_role, Conv, Role, Slot, Val};
@@ -303,6 +303,7 @@ pub fn import(name: &str, pack: &[PackFile]) -> Result<Imported, String> {
     claim_params(&files, &mut car, &mut holes, &mut report);
     claim_strut_terms(&files, &mut car, &mut holes, &mut report);
     claim_bump_stops(&files, &mut car, &mut holes, &mut report);
+    claim_fast_rebound(&files, &mut car, &mut holes, &mut report);
     claim_diff_torques_maps(&files, &mut car, &mut holes, &mut report);
     derive::fill(&files_view(&files), &mut car);
     derive::fill_parts(&files_view(&files), &mut car);
@@ -695,6 +696,37 @@ fn claim_bump_stops(files: &Files, car: &mut Car, holes: &mut [Vec<(scan::Span, 
 /// scale torque (its lock fraction times it), any other kind's preload. The pedal maps' knot 0 is the
 /// lock-power/coast keys the generic slots already claim; the maps are claimed whole per surface here, and
 /// a surface differing from the base curve becomes an override.
+
+/// The fast rebound stage: NGP states one damping and threshold per axle (in its setup), so the axle figure
+/// fills both corners' own stages. The hole is the axle key's, carried by the left corner; at export the two
+/// corners must still agree, or the claim fails rather than one corner silently writing the other's key.
+fn claim_fast_rebound(files: &Files, car: &mut Car, holes: &mut [Vec<(scan::Span, String)>], report: &mut Report) {
+    for a in 0..2 {
+        let name = ["Front", "Rear"][a];
+        for (field, key) in [
+            ("fast_rebound_damping", format!("HighSpeedDampingRebound{name}_NGP")),
+            ("fast_rebound_threshold", format!("HighSpeedBreakRebound{name}_NGP")),
+        ] {
+            let id = format!("strut.{field}_axle.{a}");
+            let vals: Vec<ClaimVal> = SURFACES
+                .iter()
+                .filter_map(|&s| {
+                    let hit = hit_at(files, &site(slots::Role::Setup, &["CarSetup", "Drive"], &key), s)?;
+                    Some(ClaimVal { surface: s, core: hit.values[0], hit, hole: true, id: Some(id.clone()) })
+                })
+                .collect();
+            if let Some(l) = apply_layered(&id, vals, files, holes, report, &|core, _| core) {
+                for w in 2 * a..2 * a + 2 {
+                    match field {
+                        "fast_rebound_damping" => car.corners[w].fast_rebound_damping = l.clone(),
+                        _ => car.corners[w].fast_rebound_threshold = l.clone(),
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn claim_diff_torques_maps(files: &Files, car: &mut Car, holes: &mut [Vec<(scan::Span, String)>], report: &mut Report) {
     let vcu = ["CarSetup", "VehicleControlUnit"];
     for (g, name) in ["Center", "Front", "Rear"].into_iter().enumerate() {
@@ -932,6 +964,27 @@ fn custom_value(car: &Car, id: &str, surface: Option<&str>) -> Result<Option<f64
                 .ok_or_else(|| err("the namespace has no StrutDimZ for this wheel"))?;
             return Ok(Some(len - dim));
         }
+    }
+    if let Some(rest) = id
+        .strip_prefix("strut.fast_rebound_damping_axle.")
+        .or_else(|| id.strip_prefix("strut.fast_rebound_threshold_axle."))
+    {
+        let a: usize = rest.parse().map_err(|_| err("no such axle"))?;
+        let s = surface.ok_or_else(|| err("no surface"))?;
+        let threshold = id.contains("threshold");
+        let get = |c: &Corner| {
+            if threshold {
+                c.fast_rebound_threshold.on(s)
+            } else {
+                c.fast_rebound_damping.on(s)
+            }
+        };
+        let (l, r) = (get(&car.corners[2 * a]), get(&car.corners[2 * a + 1]));
+        if l != r {
+            return Err(err("the axle's two corners disagree on this figure"));
+        }
+        let field = if threshold { "fast_rebound_threshold" } else { "fast_rebound_damping" };
+        return Ok(Some(l.ok_or_else(|| err(&format!("the core has no corners.{}.{field}", WHEEL_CORE[2 * a])))?));
     }
     for (head, axle) in [
         ("strut.bump_stop_rate_axle.", false),

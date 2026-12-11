@@ -659,6 +659,8 @@ fn overlay(out: &mut Car, source: &Car) {
             (&mut out.corners[w].rebound_damping, &source.corners[w].rebound_damping),
             (&mut out.corners[w].fast_bump_damping, &source.corners[w].fast_bump_damping),
             (&mut out.corners[w].fast_bump_threshold, &source.corners[w].fast_bump_threshold),
+            (&mut out.corners[w].fast_rebound_damping, &source.corners[w].fast_rebound_damping),
+            (&mut out.corners[w].fast_rebound_threshold, &source.corners[w].fast_rebound_threshold),
             (&mut out.corners[w].spring_free_strut_length, &source.corners[w].spring_free_strut_length),
             (&mut out.corners[w].helper_spring_span, &source.corners[w].helper_spring_span),
             (&mut out.corners[w].helper_spring_rate, &source.corners[w].helper_spring_rate),
@@ -677,11 +679,7 @@ fn overlay(out: &mut Car, source: &Car) {
         if out.brakes.max_pressure[a].is_empty() {
             out.brakes.max_pressure[a] = source.brakes.max_pressure[a].clone();
         }
-        for (o, s) in [
-            (&mut out.axles[a].anti_roll_bar, &source.axles[a].anti_roll_bar),
-            (&mut out.axles[a].fast_rebound_damping, &source.axles[a].fast_rebound_damping),
-            (&mut out.axles[a].fast_rebound_threshold, &source.axles[a].fast_rebound_threshold),
-        ] {
+        for (o, s) in [(&mut out.axles[a].anti_roll_bar, &source.axles[a].anti_roll_bar)] {
             if o.is_empty() {
                 *o = s.clone();
             }
@@ -836,11 +834,15 @@ fn mark(car: &mut Car, source: &Car, report: &FillReport) {
                 mark(&format!("corners.{}.bump_stop_rate", ["LF", "RF", "LR", "RR"][w]), Source::Ac);
             }
         }
-        if !src.fast_rebound_damping.is_empty() && !setup.fast_rebound_damping.is_empty() {
-            mark(&format!("axles.{name}.fast_rebound_damping"), Source::Ac);
-        }
-        if !src.fast_rebound_threshold.is_empty() && !setup.fast_rebound_threshold.is_empty() {
-            mark(&format!("axles.{name}.fast_rebound_threshold"), Source::Ac);
+        for w in 2 * a..2 * a + 2 {
+            let wheel = ["LF", "RF", "LR", "RR"][w];
+            if !source.corners[w].fast_rebound_damping.is_empty() && !car.corners[w].fast_rebound_damping.is_empty() {
+                mark(&format!("corners.{wheel}.fast_rebound_damping"), Source::Ac);
+            }
+            if !source.corners[w].fast_rebound_threshold.is_empty() && !car.corners[w].fast_rebound_threshold.is_empty()
+            {
+                mark(&format!("corners.{wheel}.fast_rebound_threshold"), Source::Ac);
+            }
         }
     }
     if !car.brakes.max_pressure[0].is_empty() {
@@ -1494,10 +1496,10 @@ fn write_dynamics(e: &mut Edit, car: &Car, surface: &str) -> Result<(), String> 
         {
             e.set_if(&["Drive"], &format!("BumpStopStiffness{axle_name}_NGP"), rate)?;
         }
-        if let Some(rate) = car.axles[a].fast_rebound_damping.on(surface) {
+        if let Some(rate) = car.corners[2 * a].fast_rebound_damping.on(surface) {
             e.set_if(&["Drive"], &format!("HighSpeedDampingRebound{axle_name}_NGP"), rate)?;
         }
-        if let Some(threshold) = car.axles[a].fast_rebound_threshold.on(surface) {
+        if let Some(threshold) = car.corners[2 * a].fast_rebound_threshold.on(surface) {
             e.set_if(&["Drive"], &format!("HighSpeedBreakRebound{axle_name}_NGP"), threshold)?;
         }
     }
@@ -1680,8 +1682,8 @@ mod adapter_tests {
         let mut car = Car::new("t");
         car.axles[0].anti_roll_bar = layer(12000.0);
         car.corners[0].bump_stop_rate = layer(250000.0);
-        car.axles[0].fast_rebound_damping = layer(4000.0);
-        car.axles[0].fast_rebound_threshold = layer(0.06);
+        car.corners[0].fast_rebound_damping = layer(4000.0);
+        car.corners[0].fast_rebound_threshold = layer(0.06);
         car.corners[2].bump_stop_rate = layer(250000.0);
         for w in 0..2 {
             car.corners[w].fast_bump_damping = layer(2200.0);
