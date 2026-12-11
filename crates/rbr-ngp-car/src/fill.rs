@@ -613,25 +613,25 @@ fn overlay(out: &mut Car, source: &Car) {
     }
     for g in 0..3 {
         let (d_out, d_src) = (out.driveline.diffs.get_mut(g), source.driveline.diffs.get(g));
-        if d_out.preload_torque.is_empty() {
+        if d_out.preload_torque.is_none() {
             d_out.preload_torque = d_src.preload_torque.clone();
         }
-        if d_out.scale_torque.is_empty() {
+        if d_out.scale_torque.is_none() {
             d_out.scale_torque = d_src.scale_torque.clone();
         }
-        if d_out.lock_power.is_empty() {
+        if d_out.lock_power.is_none() {
             d_out.lock_power = d_src.lock_power.clone();
         }
-        if d_out.lock_coast.is_empty() {
+        if d_out.lock_coast.is_none() {
             d_out.lock_coast = d_src.lock_coast.clone();
         }
-        if d_out.lock_throttle.is_empty() {
+        if d_out.lock_throttle.is_none() {
             d_out.lock_throttle = d_src.lock_throttle.clone();
         }
-        if d_out.lock_brake.is_empty() {
+        if d_out.lock_brake.is_none() {
             d_out.lock_brake = d_src.lock_brake.clone();
         }
-        if d_out.lock_speed.is_empty() {
+        if d_out.lock_speed.is_none() {
             d_out.lock_speed = d_src.lock_speed.clone();
         }
     }
@@ -644,10 +644,10 @@ fn overlay(out: &mut Car, source: &Car) {
         out.brakes.pad_friction = source.brakes.pad_friction;
     }
     for w in 0..4 {
-        if out.brakes.wheels[w].effective_radius.is_empty() {
+        if out.brakes.wheels[w].effective_radius.is_none() {
             out.brakes.wheels[w].effective_radius = source.brakes.wheels[w].effective_radius.clone();
         }
-        if out.brakes.wheels[w].piston_area.is_empty() {
+        if out.brakes.wheels[w].piston_area.is_none() {
             out.brakes.wheels[w].piston_area = source.brakes.wheels[w].piston_area.clone();
         }
         if out.corners[w].unsprung_mass.is_none() {
@@ -670,17 +670,17 @@ fn overlay(out: &mut Car, source: &Car) {
             (&mut out.corners[w].bump_stop_damping, &source.corners[w].bump_stop_damping),
             (&mut out.corners[w].bump_stop_damping_rebound, &source.corners[w].bump_stop_damping_rebound),
         ] {
-            if o.is_empty() {
+            if o.is_none() {
                 *o = s.clone();
             }
         }
     }
     for a in 0..2 {
-        if out.brakes.max_pressure[a].is_empty() {
+        if out.brakes.max_pressure[a].is_none() {
             out.brakes.max_pressure[a] = source.brakes.max_pressure[a].clone();
         }
         for (o, s) in [(&mut out.axles[a].anti_roll_bar, &source.axles[a].anti_roll_bar)] {
-            if o.is_empty() {
+            if o.is_none() {
                 *o = s.clone();
             }
         }
@@ -704,6 +704,14 @@ fn mark(car: &mut Car, source: &Car, report: &FillReport) {
     for (field, s) in &source.provenance {
         car.provenance.insert(field.clone(), s.clone());
     }
+    // Presence is judged on the tarmac-resolved car: a field a patch carries is present on that surface.
+    let peer = {
+        let variant = car.variant_for("tarmac").map(str::to_owned);
+        let setup = variant
+            .as_ref()
+            .and_then(|v| car.setups.contains_key(&format!("default-{v}")).then(|| format!("default-{v}")));
+        car.resolve(variant.as_deref(), setup.as_deref()).unwrap_or_else(|_| car.clone())
+    };
     let derived = |rule: &str| Source::Derived(rule.to_owned());
     let mut mark = |field: &str, s: Source| {
         car.provenance.insert(field.to_owned(), s);
@@ -767,23 +775,23 @@ fn mark(car: &mut Car, source: &Car, report: &FillReport) {
     }
     let wheels = ["LF", "RF", "LR", "RR"];
     for (w, name) in wheels.iter().enumerate() {
-        let corner = &car.corners[w];
+        let corner = &peer.corners[w];
         let src = &source.corners[w];
         if src.unsprung_mass.is_some() && corner.unsprung_mass.is_some() {
             mark(&format!("corners.{name}.unsprung_mass"), Source::Ac);
         }
         for (field, from_src, present) in [
-            ("spring_rate", !src.spring_rate.is_empty(), !corner.spring_rate.is_empty()),
-            ("bump_damping", !src.bump_damping.is_empty(), !corner.bump_damping.is_empty()),
-            ("rebound_damping", !src.rebound_damping.is_empty(), !corner.rebound_damping.is_empty()),
-            ("fast_bump_damping", !src.fast_bump_damping.is_empty(), !corner.fast_bump_damping.is_empty()),
-            ("fast_bump_threshold", !src.fast_bump_threshold.is_empty(), !corner.fast_bump_threshold.is_empty()),
+            ("spring_rate", src.spring_rate.is_some(), corner.spring_rate.is_some()),
+            ("bump_damping", src.bump_damping.is_some(), corner.bump_damping.is_some()),
+            ("rebound_damping", src.rebound_damping.is_some(), corner.rebound_damping.is_some()),
+            ("fast_bump_damping", src.fast_bump_damping.is_some(), corner.fast_bump_damping.is_some()),
+            ("fast_bump_threshold", src.fast_bump_threshold.is_some(), corner.fast_bump_threshold.is_some()),
         ] {
             if from_src && present {
                 mark(&format!("corners.{name}.{field}"), Source::Ac);
             }
         }
-        if source.brakes.disc_radius[w / 2].is_some() && !car.brakes.wheels[w].effective_radius.is_empty() {
+        if source.brakes.disc_radius[w / 2].is_some() && peer.brakes.wheels[w].effective_radius.is_some() {
             mark(
                 &format!("brakes.wheels.{name}.effective_radius"),
                 derived("0.81 of the derived disc outer radius (0.75 of the rim radius)"),
@@ -791,15 +799,15 @@ fn mark(car: &mut Car, source: &Car, report: &FillReport) {
         }
         if report.fitted[w / 2] {
             let fit = derived("strut fit of the AC linkage (geometry)");
-            let s = &car.suspension[w];
+            let s = &peer.suspension[w];
             for (field, present) in [
                 ("lower_arm_pivot", s.lower_arm_pivot.is_some()),
                 ("lower_arm_axis", s.lower_arm_axis.is_some()),
                 ("lower_arm_length", s.lower_arm_length.is_some()),
                 ("rack_end", s.rack_end.is_some()),
-                ("tie_rod_length", !s.tie_rod_length.is_empty()),
-                ("top_mount_choice", !s.top_mount_choice.is_empty()),
-                ("platform_height", !s.platform_height.is_empty()),
+                ("tie_rod_length", s.tie_rod_length.is_some()),
+                ("top_mount_choice", s.top_mount_choice.is_some()),
+                ("platform_height", s.platform_height.is_some()),
                 ("top_mounts", !s.top_mounts.is_empty()),
             ] {
                 if present {
@@ -812,7 +820,7 @@ fn mark(car: &mut Car, source: &Car, report: &FillReport) {
                 }
             }
         }
-        if !car.suspension[w].axle_inclination.is_empty() {
+        if peer.suspension[w].axle_inclination.is_some() {
             if report.fitted[w / 2] {
                 mark(&format!("suspension.{name}.axle_inclination"), derived("strut fit of the AC linkage (geometry)"));
             } else if report.camber_solved[w] {
@@ -824,28 +832,27 @@ fn mark(car: &mut Car, source: &Car, report: &FillReport) {
         }
     }
     for (name, a) in [("front", 0usize), ("rear", 1)] {
-        let setup = &car.axles[a];
+        let setup = &peer.axles[a];
         let src = &source.axles[a];
-        if !src.anti_roll_bar.is_empty() && !setup.anti_roll_bar.is_empty() {
+        if src.anti_roll_bar.is_some() && setup.anti_roll_bar.is_some() {
             mark(&format!("axles.{name}.anti_roll_bar"), Source::Ac);
         }
         for w in 2 * a..2 * a + 2 {
-            if !source.corners[w].bump_stop_rate.is_empty() && !car.corners[w].bump_stop_rate.is_empty() {
+            if source.corners[w].bump_stop_rate.is_some() && peer.corners[w].bump_stop_rate.is_some() {
                 mark(&format!("corners.{}.bump_stop_rate", ["LF", "RF", "LR", "RR"][w]), Source::Ac);
             }
         }
         for w in 2 * a..2 * a + 2 {
             let wheel = ["LF", "RF", "LR", "RR"][w];
-            if !source.corners[w].fast_rebound_damping.is_empty() && !car.corners[w].fast_rebound_damping.is_empty() {
+            if source.corners[w].fast_rebound_damping.is_some() && peer.corners[w].fast_rebound_damping.is_some() {
                 mark(&format!("corners.{wheel}.fast_rebound_damping"), Source::Ac);
             }
-            if !source.corners[w].fast_rebound_threshold.is_empty() && !car.corners[w].fast_rebound_threshold.is_empty()
-            {
+            if source.corners[w].fast_rebound_threshold.is_some() && peer.corners[w].fast_rebound_threshold.is_some() {
                 mark(&format!("corners.{wheel}.fast_rebound_threshold"), Source::Ac);
             }
         }
     }
-    if !car.brakes.max_pressure[0].is_empty() {
+    if peer.brakes.max_pressure[0].is_some() {
         mark(
             "brakes.max_pressure.front",
             derived(
@@ -853,7 +860,7 @@ fn mark(car: &mut Car, source: &Car, report: &FillReport) {
             ),
         );
     }
-    if !car.brakes.max_pressure[1].is_empty() {
+    if peer.brakes.max_pressure[1].is_some() {
         mark(
             "brakes.max_pressure.rear",
             derived(
@@ -871,13 +878,13 @@ fn mark(car: &mut Car, source: &Car, report: &FillReport) {
         ),
     };
     for (name, d, locks) in [
-        ("front", &front_d, &car.driveline.diffs.front),
-        ("rear", &rear_d, &car.driveline.diffs.rear),
-        ("centre", &centre_d, &car.driveline.diffs.centre),
+        ("front", &front_d, &peer.driveline.diffs.front),
+        ("rear", &rear_d, &peer.driveline.diffs.rear),
+        ("centre", &centre_d, &peer.driveline.diffs.centre),
     ] {
         let Some(d) = d else { continue };
         let centre = name == "centre";
-        if !d.lock_power.is_empty() && !locks.lock_power.is_empty() {
+        if d.lock_power.is_some() && locks.lock_power.is_some() {
             mark(
                 &format!("driveline.diffs.{name}.lock_power"),
                 if centre {
@@ -887,7 +894,7 @@ fn mark(car: &mut Car, source: &Car, report: &FillReport) {
                 },
             );
         }
-        if !d.lock_coast.is_empty() && !locks.lock_coast.is_empty() {
+        if d.lock_coast.is_some() && locks.lock_coast.is_some() {
             mark(
                 &format!("driveline.diffs.{name}.lock_coast"),
                 if centre {
@@ -992,10 +999,7 @@ fn apply(car: &Car, pack: &mut PackEdit) -> Result<(), String> {
 
     for (name, a) in [("front", 0usize), ("rear", 1)] {
         let c = &car.corners[2 * a];
-        if c.spring_rate.on("tarmac").is_none()
-            || c.bump_damping.on("tarmac").is_none()
-            || c.rebound_damping.on("tarmac").is_none()
-        {
+        if c.spring_rate.is_none() || c.bump_damping.is_none() || c.rebound_damping.is_none() {
             let kind_name = car.axle_geometry[a].kind_name.as_deref().unwrap_or("unknown");
             pack.report.notes.push(format!(
                 "{name} {kind_name} axle gives no wheel rate or damping the conversion can use (a corner spring on a lever, or a damper table): the baseline's stay"
@@ -1225,7 +1229,7 @@ fn apply(car: &Car, pack: &mut PackEdit) -> Result<(), String> {
                 let tyre = &car.tyres[a];
                 let tyre_radius = tyre.radius.or(if front { car.tyre_radius } else { None });
                 // The bump stop's rate (N/m) is the rubber's stiffness; NGP ramps it in over the rubber's gap.
-                if let Some(rate) = car.corners[i].bump_stop_rate.on(s) {
+                if let Some(rate) = car.corners[i].bump_stop_rate {
                     e.set_if(&[wheel, "SpringDamper"], "BumpRubberStiffness", rate)?;
                 }
                 if let Some(radius) = tyre_radius {
@@ -1327,11 +1331,10 @@ fn apply(car: &Car, pack: &mut PackEdit) -> Result<(), String> {
             }
             // The setup's anti-roll bars and bump stops must lie in their option ranges.
             for (axle_name, a) in [("Front", 0usize), ("Rear", 1)] {
-                if let Some(rate) = car.axles[a].anti_roll_bar.on(s) {
+                if let Some(rate) = car.axles[a].anti_roll_bar {
                     e.widen(&["CarOptions"], &format!("{axle_name}RollBarStiffness"), "", rate)?;
                 }
-                if let Some(rate) =
-                    car.corners[2 * a].bump_stop_rate.on(s).or_else(|| car.corners[2 * a + 1].bump_stop_rate.on(s))
+                if let Some(rate) = car.corners[2 * a].bump_stop_rate.or_else(|| car.corners[2 * a + 1].bump_stop_rate)
                 {
                     e.widen(&["DriveOptions"], "BumpStopStiffness", "_NGP", rate)?;
                 }
@@ -1371,18 +1374,16 @@ fn apply(car: &Car, pack: &mut PackEdit) -> Result<(), String> {
             };
             for (axle_name, d) in [("Front", front_d), ("Rear", rear_d)] {
                 if let Some(d) = d {
-                    if let Some(v) = d.lock_power.on(s) {
+                    if let Some(v) = d.lock_power {
                         e.num(&["VehicleControlUnit"], &format!("{axle_name}DiffThrottle_00"), v)?;
                     }
-                    if let Some(v) = d.lock_coast.on(s) {
+                    if let Some(v) = d.lock_coast {
                         e.num(&["VehicleControlUnit"], &format!("{axle_name}DiffBrake_00"), v)?;
                     }
                 }
             }
             if let Some(d) = centre_d {
-                for (prefix, lock) in
-                    [("CenterDiffThrottle", d.lock_power.on(s)), ("CenterDiffBrake", d.lock_coast.on(s))]
-                {
+                for (prefix, lock) in [("CenterDiffThrottle", d.lock_power), ("CenterDiffBrake", d.lock_coast)] {
                     let Some(lock) = lock else { continue };
                     let top = (0..=10)
                         .filter_map(|k| e.get_f64(&["VehicleControlUnit"], &format!("{prefix}_{k:02}")).ok())
@@ -1415,7 +1416,7 @@ fn apply(car: &Car, pack: &mut PackEdit) -> Result<(), String> {
             }
             for (i, (_, setup, damper, front)) in WHEELS.into_iter().enumerate() {
                 let a = usize::from(!front);
-                let spring = match car.corners[i].spring_rate.on(s) {
+                let spring = match car.corners[i].spring_rate {
                     Some(rate) => rate,
                     None => e.get_f64(&[damper], "SpringStiffness")?,
                 };
@@ -1448,10 +1449,10 @@ fn apply(car: &Car, pack: &mut PackEdit) -> Result<(), String> {
                     e.num_ref(&[setup], "WheelAxisInclination", incl)?;
                 }
                 e.num(&[damper], "SpringStiffness", spring)?;
-                if let Some(d) = car.corners[i].bump_damping.on(s) {
+                if let Some(d) = car.corners[i].bump_damping {
                     e.num(&[damper], "DampingBump", d)?;
                 }
-                if let Some(d) = car.corners[i].rebound_damping.on(s) {
+                if let Some(d) = car.corners[i].rebound_damping {
                     e.num(&[damper], "DampingRebound", d)?;
                 }
             }
@@ -1460,7 +1461,7 @@ fn apply(car: &Car, pack: &mut PackEdit) -> Result<(), String> {
     }
 
     for (name, a) in [("front", 0usize), ("rear", 1)] {
-        if car.axles[a].anti_roll_bar.is_empty() {
+        if car.axles[a].anti_roll_bar.is_none() {
             pack.report.notes.push(format!(
                 "no [ARB] {} in suspensions.ini: the {name} roll bar stays the baseline's",
                 name.to_uppercase()
@@ -1471,8 +1472,8 @@ fn apply(car: &Car, pack: &mut PackEdit) -> Result<(), String> {
         pack.report.notes.push("no aero.ini: the baseline's downforce stays".into());
     }
     if layout == Layout::Awd
-        && car.driveline.diffs.centre.lock_power.is_empty()
-        && car.driveline.diffs.centre.lock_coast.is_empty()
+        && car.driveline.diffs.centre.lock_power.is_none()
+        && car.driveline.diffs.centre.lock_coast.is_none()
     {
         pack.report.notes.push(
             "no [AWD] centre diff in drivetrain.ini (only [DIFFERENTIAL] or [AWD2]): the nearest peer's centre diff stays".into(),
@@ -1486,28 +1487,26 @@ fn apply(car: &Car, pack: &mut PackEdit) -> Result<(), String> {
 /// sides' travel difference), the bump stops' rate (N/m) and the fast damping. NGP's high-speed damping takes over from the
 /// slow above its break speed (m/s), as AC's does above `DAMP_FAST_*THRESHOLD`. Keys a pack does not have (the bump stop
 /// and high-speed rebound keys are NGP 7's) are not added.
-fn write_dynamics(e: &mut Edit, car: &Car, surface: &str) -> Result<(), String> {
+fn write_dynamics(e: &mut Edit, car: &Car, _surface: &str) -> Result<(), String> {
     for (axle_name, a) in [("Front", 0usize), ("Rear", 1)] {
-        if let Some(rate) = car.axles[a].anti_roll_bar.on(surface) {
+        if let Some(rate) = car.axles[a].anti_roll_bar {
             e.num(&["Car"], &format!("{axle_name}RollBarStiffness"), rate)?;
         }
-        if let Some(rate) =
-            car.corners[2 * a].bump_stop_rate.on(surface).or_else(|| car.corners[2 * a + 1].bump_stop_rate.on(surface))
-        {
+        if let Some(rate) = car.corners[2 * a].bump_stop_rate.or_else(|| car.corners[2 * a + 1].bump_stop_rate) {
             e.set_if(&["Drive"], &format!("BumpStopStiffness{axle_name}_NGP"), rate)?;
         }
-        if let Some(rate) = car.corners[2 * a].fast_rebound_damping.on(surface) {
+        if let Some(rate) = car.corners[2 * a].fast_rebound_damping {
             e.set_if(&["Drive"], &format!("HighSpeedDampingRebound{axle_name}_NGP"), rate)?;
         }
-        if let Some(threshold) = car.corners[2 * a].fast_rebound_threshold.on(surface) {
+        if let Some(threshold) = car.corners[2 * a].fast_rebound_threshold {
             e.set_if(&["Drive"], &format!("HighSpeedBreakRebound{axle_name}_NGP"), threshold)?;
         }
     }
     for (i, (_, _, damper, _)) in WHEELS.into_iter().enumerate() {
-        if let Some(rate) = car.corners[i].fast_bump_damping.on(surface) {
+        if let Some(rate) = car.corners[i].fast_bump_damping {
             e.set_if(&[damper], "DampingBumpHighSpeed", rate)?;
         }
-        if let Some(threshold) = car.corners[i].fast_bump_threshold.on(surface) {
+        if let Some(threshold) = car.corners[i].fast_bump_threshold {
             e.set_if(&[damper], "BumpHighSpeedBreak", threshold)?;
         }
     }
@@ -1517,7 +1516,6 @@ fn write_dynamics(e: &mut Edit, car: &Car, surface: &str) -> Result<(), String> 
 #[cfg(test)]
 mod adapter_tests {
     use super::*;
-    use rbr_car_spec::car::Layered;
 
     /// Text of the three files' gear parts as a pack with `donor_gears` gears holds them (slots 0 to 12; the final drive
     /// in slot 9 at 25/25, the drop gear's slots 10 to 12; ids as the packs' `1..=rows`).
@@ -1678,7 +1676,7 @@ mod adapter_tests {
 
     #[test]
     fn dynamics_map_roll_bars_bump_stops_and_fast_damping() {
-        let layer = |v: f64| Layered { base: Some(v), ..Layered::default() };
+        let layer = |v: f64| Some(v);
         let mut car = Car::new("t");
         car.axles[0].anti_roll_bar = layer(12000.0);
         car.corners[0].bump_stop_rate = layer(250000.0);

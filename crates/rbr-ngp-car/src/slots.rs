@@ -7,8 +7,7 @@
 //! Wheels: the core's `[LF, RF, LR, RR]`; NGP names the rear ones `LR`/`RR` in the brake keys and `LB`/`RB` in the wheel
 //! blocks and the setup's.
 
-use rbr_car_spec::car::LayeredCurve;
-use rbr_car_spec::car::{Axis, Car, Curve, Layered};
+use rbr_car_spec::car::{Axis, Car, Curve};
 use rbr_car_spec::parts::{DiffKind, SuspensionKind};
 use rbr_car_spec::Downforce;
 
@@ -170,12 +169,12 @@ pub enum Bind {
     ShiftLatency,
 }
 
-/// A core value as a slot holds it: a number, a vector, or one with per-surface overrides.
+/// A core value as a slot holds it: a number or a vector. (A surface's or a setup's own value for the field
+/// is not this: it is a patch entry, see `crate`'s claims.)
 #[derive(Clone, Debug, PartialEq)]
 pub enum Val {
     N(f64),
     V(Vec<f64>),
-    L(Layered),
 }
 
 const SPEED_150_KMH: f64 = 150.0 / 3.6;
@@ -185,7 +184,11 @@ fn force(car: &mut Car) -> &mut Downforce {
 }
 
 impl Bind {
-    pub fn layered(self) -> bool {
+    /// Whether a differing hit patches (a variant's or a setup's) rather than staying verbatim in the
+    /// namespace: the binds that always carried per-surface values (springs, dampers, brakes, bars, the
+    /// setup's geometry choices, the diffs' locks). Every other bind claims only the base value's hits, as
+    /// the format did before variants: the resolved car is the car every surface built from the base.
+    pub fn patches(self) -> bool {
         use Bind::*;
         matches!(
             self,
@@ -270,7 +273,6 @@ impl Bind {
 
     pub fn get(self, car: &Car) -> Option<Val> {
         use Bind::*;
-        let l = |x: &Layered| (!x.is_empty()).then(|| Val::L(x.clone()));
         match self {
             Mass => car.mass.map(Val::N),
             Inertia => car.inertia.map(|v| Val::V(v.to_vec())),
@@ -296,29 +298,29 @@ impl Bind {
             GearboxOut => car.driveline.gearbox_inertia.map(|g| Val::N(g[1])),
             Efficiency => car.driveline.efficiency.map(Val::N),
             PadFriction => car.brakes.pad_friction.map(Val::N),
-            BrakeRadius(w) => l(&car.brakes.wheels[w].effective_radius),
-            BrakePiston(w) => l(&car.brakes.wheels[w].piston_area),
-            BrakePressure(a) => l(&car.brakes.max_pressure[a]),
+            BrakeRadius(w) => car.brakes.wheels[w].effective_radius.map(Val::N),
+            BrakePiston(w) => car.brakes.wheels[w].piston_area.map(Val::N),
+            BrakePressure(a) => car.brakes.max_pressure[a].map(Val::N),
             CornerMass(w) => car.corners[w].unsprung_mass.map(Val::N),
-            Spring(w) => l(&car.corners[w].spring_rate),
-            Bump(w) => l(&car.corners[w].bump_damping),
-            Rebound(w) => l(&car.corners[w].rebound_damping),
-            FastBump(w) => l(&car.corners[w].fast_bump_damping),
-            FastBumpThreshold(w) => l(&car.corners[w].fast_bump_threshold),
-            HelperRate(w) => l(&car.corners[w].helper_spring_rate),
-            RollBar(a) => l(&car.axles[a].anti_roll_bar),
+            Spring(w) => car.corners[w].spring_rate.map(Val::N),
+            Bump(w) => car.corners[w].bump_damping.map(Val::N),
+            Rebound(w) => car.corners[w].rebound_damping.map(Val::N),
+            FastBump(w) => car.corners[w].fast_bump_damping.map(Val::N),
+            FastBumpThreshold(w) => car.corners[w].fast_bump_threshold.map(Val::N),
+            HelperRate(w) => car.corners[w].helper_spring_rate.map(Val::N),
+            RollBar(a) => car.axles[a].anti_roll_bar.map(Val::N),
             LowerPivot(w) => car.suspension[w].lower_arm_pivot.map(|v| Val::V(v.to_vec())),
             LowerAxis(w) => car.suspension[w].lower_arm_axis.map(|v| Val::V(v.to_vec())),
             LowerLength(w) => car.suspension[w].lower_arm_length.map(Val::N),
             RackEnd(w) => car.suspension[w].rack_end.map(|v| Val::V(v.to_vec())),
             RackAxis(w) => car.suspension[w].rack_axis.map(|v| Val::V(v.to_vec())),
-            TieRod(w) => l(&car.suspension[w].tie_rod_length),
+            TieRod(w) => car.suspension[w].tie_rod_length.map(Val::N),
             TopMount(w, k) => car.suspension[w].top_mounts.get(k).map(|v| Val::V(v.to_vec())),
-            TopChoice(w) => l(&car.suspension[w].top_mount_choice),
-            Platform(w) => l(&car.suspension[w].platform_height),
-            Inclination(w) => l(&car.suspension[w].axle_inclination),
-            LockPower(g) => l(&car.driveline.diffs.get(g).lock_power),
-            LockCoast(g) => l(&car.driveline.diffs.get(g).lock_coast),
+            TopChoice(w) => car.suspension[w].top_mount_choice.map(Val::N),
+            Platform(w) => car.suspension[w].platform_height.map(Val::N),
+            Inclination(w) => car.suspension[w].axle_inclination.map(Val::N),
+            LockPower(g) => car.driveline.diffs.get(g).lock_power.map(Val::N),
+            LockCoast(g) => car.driveline.diffs.get(g).lock_coast.map(Val::N),
             EngageTime => car.driveline.gear_engage_time.map(Val::N),
             DisengageTime => car.driveline.gear_disengage_time.map(Val::N),
             ShiftLatency => car.driveline.shift_latency.map(Val::N),
@@ -330,10 +332,6 @@ impl Bind {
         let n = |v: &Val| match v {
             Val::N(x) => *x,
             _ => unreachable!("a scalar slot"),
-        };
-        let l = |v: Val| match v {
-            Val::L(l) => l,
-            _ => unreachable!("a layered slot"),
         };
         let v3 = |v: &Val| match v {
             Val::V(x) => [x[0], x[1], x[2]],
@@ -368,17 +366,17 @@ impl Bind {
             GearboxOut => car.driveline.gearbox_inertia.get_or_insert([0.0; 2])[1] = n(&v),
             Efficiency => car.driveline.efficiency = Some(n(&v)),
             PadFriction => car.brakes.pad_friction = Some(n(&v)),
-            BrakeRadius(w) => car.brakes.wheels[w].effective_radius = l(v),
-            BrakePiston(w) => car.brakes.wheels[w].piston_area = l(v),
-            BrakePressure(a) => car.brakes.max_pressure[a] = l(v),
+            BrakeRadius(w) => car.brakes.wheels[w].effective_radius = Some(n(&v)),
+            BrakePiston(w) => car.brakes.wheels[w].piston_area = Some(n(&v)),
+            BrakePressure(a) => car.brakes.max_pressure[a] = Some(n(&v)),
             CornerMass(w) => car.corners[w].unsprung_mass = Some(n(&v)),
-            Spring(w) => car.corners[w].spring_rate = l(v),
-            Bump(w) => car.corners[w].bump_damping = l(v),
-            Rebound(w) => car.corners[w].rebound_damping = l(v),
-            FastBump(w) => car.corners[w].fast_bump_damping = l(v),
-            FastBumpThreshold(w) => car.corners[w].fast_bump_threshold = l(v),
-            HelperRate(w) => car.corners[w].helper_spring_rate = l(v),
-            RollBar(a) => car.axles[a].anti_roll_bar = l(v),
+            Spring(w) => car.corners[w].spring_rate = Some(n(&v)),
+            Bump(w) => car.corners[w].bump_damping = Some(n(&v)),
+            Rebound(w) => car.corners[w].rebound_damping = Some(n(&v)),
+            FastBump(w) => car.corners[w].fast_bump_damping = Some(n(&v)),
+            FastBumpThreshold(w) => car.corners[w].fast_bump_threshold = Some(n(&v)),
+            HelperRate(w) => car.corners[w].helper_spring_rate = Some(n(&v)),
+            RollBar(a) => car.axles[a].anti_roll_bar = Some(n(&v)),
             LowerPivot(w) => {
                 car.suspension[w].kind = Some(SuspensionKind::Strut);
                 car.suspension[w].lower_arm_pivot = Some(v3(&v));
@@ -387,29 +385,25 @@ impl Bind {
             LowerLength(w) => car.suspension[w].lower_arm_length = Some(n(&v)),
             RackEnd(w) => car.suspension[w].rack_end = Some(v3(&v)),
             RackAxis(w) => car.suspension[w].rack_axis = Some(v3(&v)),
-            TieRod(w) => car.suspension[w].tie_rod_length = l(v),
+            TieRod(w) => car.suspension[w].tie_rod_length = Some(n(&v)),
             TopMount(w, k) => {
                 let mounts = &mut car.suspension[w].top_mounts;
                 debug_assert_eq!(mounts.len(), k, "top mounts are claimed in order");
                 mounts.push(v3(&v));
             }
-            TopChoice(w) => car.suspension[w].top_mount_choice = l(v),
-            Platform(w) => car.suspension[w].platform_height = l(v),
-            Inclination(w) => car.suspension[w].axle_inclination = l(v),
+            TopChoice(w) => car.suspension[w].top_mount_choice = Some(n(&v)),
+            Platform(w) => car.suspension[w].platform_height = Some(n(&v)),
+            Inclination(w) => car.suspension[w].axle_inclination = Some(n(&v)),
             LockPower(g) => {
                 let d = car.driveline.diffs.get_mut(g);
-                d.lock_power = l(v);
+                d.lock_power = Some(n(&v));
                 // Knot 0 of the mapped lock's throttle map is this same key (see the map slots).
-                if let Some(y) = d.lock_power.on("tarmac") {
-                    lock_knot(&mut d.lock_throttle, LockMap::Throttle, 0)[1] = y;
-                }
+                lock_knot(&mut d.lock_throttle, LockMap::Throttle, 0)[1] = n(&v);
             }
             LockCoast(g) => {
                 let d = car.driveline.diffs.get_mut(g);
-                d.lock_coast = l(v);
-                if let Some(y) = d.lock_coast.on("tarmac") {
-                    lock_knot(&mut d.lock_brake, LockMap::Brake, 0)[1] = y;
-                }
+                d.lock_coast = Some(n(&v));
+                lock_knot(&mut d.lock_brake, LockMap::Brake, 0)[1] = n(&v);
             }
             EngageTime => car.driveline.gear_engage_time = Some(n(&v)),
             DisengageTime => car.driveline.gear_disengage_time = Some(n(&v)),
@@ -448,13 +442,13 @@ enum LockMap {
 }
 
 /// Knot `k` of a lock map's base curve, the curve made (with its axes) and padded up to it as needed,
-/// whatever order the keys arrive in. (The full layered maps are claimed in `crate`.)
-fn lock_knot(curve: &mut LayeredCurve, map: LockMap, k: usize) -> &mut [f64; 2] {
+/// whatever order the keys arrive in. (The full maps and their per-surface setups are claimed in `crate`.)
+fn lock_knot(curve: &mut Option<Curve>, map: LockMap, k: usize) -> &mut [f64; 2] {
     let (input, unit) = match map {
         LockMap::Throttle => ("throttle pedal", "dimensionless"),
         LockMap::Brake => ("brake pedal", "dimensionless"),
     };
-    let c = curve.base.get_or_insert_with(|| Curve {
+    let c = curve.get_or_insert_with(|| Curve {
         x: Axis::new(input, unit),
         y: Axis::new("lock", "dimensionless"),
         points: Vec::new(),

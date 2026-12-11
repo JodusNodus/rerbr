@@ -28,8 +28,11 @@ now; our physics' route is [physical-car.md](physical-car.md).
 - SI units, ISO 8855 frame (x forward, y left, z up), as v1.
 - Simulator namespaces hold what only one simulator needs (`ngp.*`: thermal constants, damage hinges, tyre tables;
   `ac.*`: AC-only extras). The core stays neutral; core plus a namespace round-trips that simulator's car losslessly.
-- A setup is a patch over the car: each adjustable value names a field of the model with its range, step and default, so
-  setups are not tied to one simulator.
+- One car, plus variants and setups: the core fields are the car in its base configuration with its base setup (for NGP,
+  the common file's value, else tarmac's). A variant is a hardware kit (NGP's per-surface files: discs, calipers, piston
+  areas) and a setup (NGP's `default-<surface>`) patches field paths over car plus variant; `Car::resolve(variant, setup)`
+  gives the plain car. Each adjustable value names a field with its range, step and default, so setups are not tied to one
+  simulator.
 - Overlays (the opt-in experiments on NGP cars with better data) are patches too, kept local, never committed.
 
 ## Sections
@@ -106,8 +109,9 @@ whether deeper physics changes are worth it.
 Built: `crates/rbr-car-spec` (v1 as on the AC branch, plus `car.rs`, version 2) and `crates/rbr-ngp-car` (pack -> car ->
 pack, `ngp-car coverage|import|export`). Version 2: every field optional; per-field `provenance` map (`Source`: measured,
 published, derived(rule), ac, ngp, guess; a field without an entry has the file's `source`, so numbers stay plain);
-`Curve`/`Curve2` with axis units; `Layered` (a value with per-surface overrides); `namespaces`. A v1 file reads by upgrade
-(`Car::from_v1`, hardpoints and other v2-less fields dropped), another version is refused.
+`Curve`/`Curve2` with axis units; plain fields with `variants`/`setups` patches over them (version 3, below);
+`namespaces`. A v1 file reads by upgrade (`Car::from_v1`; only `tyre_model` and the body's `cg_x` are dropped), another
+version is refused.
 
 - Namespace form: the pack's files verbatim, as lines of text, with `{{field}}` where the core owns a value. Not key records:
   the game's reader is a schema-less token stream (comments included, tables as bare number rows), so a record form would
@@ -115,10 +119,13 @@ published, derived(rule), ac, ngp, guess; a field without an entry has the file'
   text (`scan.rs`: groups labelled by the key before them, else their quoted name; a key and the numbers after it).
 - Claim rule: a key goes to the core only if its value, written back from the core, reads as the same `f32` (`atof`) as the
   original; this is checked at import, a field that fails stays in the namespace (reported). Across files (`common`,
-  `<surface>`, `r_<surface>`, `setups/d_<surface>`) a field has one core value: non-layered fields claim the sites equal to
-  it and leave a differing site verbatim (82 keys in 42 cars); layered fields (brakes, default-setup springs, dampers, roll
-  bars, bump stops, brake pressure) take the common file's value (else tarmac's) as `base` and a surface's different value
-  as an override (1672 overrides in 42 cars, about 40 per car: gravel and snow setups, tarmac brakes).
+  `<surface>`, `r_<surface>`, `setups/d_<surface>`) a field has one plain value (the common file's, else tarmac's): a site
+  stating that value is claimed outright. A patching bind's differing site (brakes, springs, dampers, roll bars, bump
+  stops, brake pressure, the diffs' locks and torques: the fields that always varied by surface) is claimed into a
+  patch by its file's role (a surface file's into that surface's variant, a setup file's into its
+  `default-<surface>` setup, an options file's ranges likewise into the variant); every other bind's differing site
+  stays verbatim, as before — the resolved car is the car every surface always built from the base (an options file
+  stating a different mass per surface does not change it).
 - Writer: namespace text, holes filled by the inverse conversion, numbers as the shortest decimal with the same `f32`.
   Textual differences from the original: number text (`1395.0` -> `1395`, `+0.300` -> `0.3`) and the white space inside a
   claimed value; nothing else. Of 504 files in 42 packs 194 are byte-identical, the others identical token for token
@@ -149,25 +156,28 @@ entered the core; it stays verbatim in `ngp.*`):
 | `engine.displacement` | `CylinderVolume_NGP` (common, `Engine`) | x4 / /4 (`Conv::Quarter`, exact in binary) |
 | `driveline.efficiency`, `gearbox_inertia` | `DriveTrainLoss_NGP` (r_), `GearBoxInertiaIn/Out` | 1 - x/100; as is |
 | `brakes.pad_friction` | `MidBrakeTempCOF_NGP` | as is (the pad's friction at working temperature, as the AC adapter used it) |
-| `brakes.wheels[w].effective_radius`, `piston_area` (layered) | `BrakeRadiusEff_W_NGP`, `BrakePistonArea_W_NGP` (common, `<surface>`) | as is |
-| `brakes.max_pressure` [front, rear] (layered) | `MaxBrakePressureFront/Rear` (setups) | as is; `Brakes::max_torque` = mu x p x area x radius |
+| `brakes.wheels[w].effective_radius`, `piston_area` | `BrakeRadiusEff_W_NGP`, `BrakePistonArea_W_NGP` (common, `<surface>`) | as is |
+| `brakes.max_pressure` [front, rear] | `MaxBrakePressureFront/Rear` (setups) | as is; `Brakes::max_torque` = mu x p x area x radius |
 | `corners[w].unsprung_mass` | `InverseMass` of the wheel block | 1/x |
-| `corners[w].spring_rate`, `bump_damping`, `rebound_damping`, `fast_bump_damping`, `fast_bump_threshold` (layered) | `SpringStiffness`, `DampingBump`, `DampingRebound`, `DampingBumpHighSpeed`, `BumpHighSpeedBreak` (setups) | as is; units as the AC adapter's (N/m, N s/m, m/s) |
-| `corners[w].spring_free_strut_length` (layered) | `SpringLength` (+ `StrutPlatformHeight` + `HelperSpringMinLength` + `StrutDimZ`, setups' `SpringDamper<w>` and the surface file) | the strut length where the main spring's force is zero in its own branch, m; the helper's minimum length stays verbatim in `ngp.*` |
-| `corners[w].helper_spring_span`, `helper_spring_rate` (layered) | `HelperSpringLength` − `HelperSpringMinLength`, `HelperSpringStiffness` (setups' `SpringDamper<w>`) | the helper's span along the strut, m (its solid length itself stays in `ngp.*`); rate N/m |
-| `corners[w].bump_stop_length`, `droop_stop_length` (layered) | `InnerBumpRubberPos`, `OuterBumpRubberPos` (+ `StrutDimZ`; the surface file's wheel `SpringDamper` definition) | the strut length where the bump stop touches / at full extension, m from the foot |
-| `corners[w].bump_stop_rate`, `bump_stop_damping`, `bump_stop_damping_rebound` (layered) | the axle setup's `BumpStopStiffness{..}_NGP`, `BumpStopDampingBump{..}_NGP`, `BumpStopDampingRebound{..}_NGP` (setups' `Drive`) where the pack gives them, else the corner rubber's `BumpRubberStiffness`, `DampingBumpRubber` (the surface file) | the effective figures NGP's init uses, one per corner; the overridden source stays verbatim in `ngp.*`; rebound falls back to the bump damping where no rebound value is given |
-| `axles[a].anti_roll_bar` (layered) | `{Front,Rear}RollBarStiffness` | as is, per metre of element travel difference (NGP applies it to the strut-travel difference along the strut; AC per hub-height difference, its element being the wheel at ratio 1) |
-| `corners[w].fast_rebound_damping`, `fast_rebound_threshold` (layered) | `HighSpeedDampingRebound{..}_NGP`, `HighSpeedBreakRebound{..}_NGP` (per axle in its setup) | as is; the axle figure fills both corners, the hole is the axle key's (export requires the corners to agree) |
+| `corners[w].spring_rate`, `bump_damping`, `rebound_damping`, `fast_bump_damping`, `fast_bump_threshold` | `SpringStiffness`, `DampingBump`, `DampingRebound`, `DampingBumpHighSpeed`, `BumpHighSpeedBreak` (setups) | as is; units as the AC adapter's (N/m, N s/m, m/s) |
+| `corners[w].spring_free_strut_length` | `SpringLength` (+ `StrutPlatformHeight` + `HelperSpringMinLength` + `StrutDimZ`, setups' `SpringDamper<w>` and the surface file) | the strut length where the main spring's force is zero in its own branch, m; the helper's minimum length stays verbatim in `ngp.*` |
+| `corners[w].helper_spring_span`, `helper_spring_rate` | `HelperSpringLength` − `HelperSpringMinLength`, `HelperSpringStiffness` (setups' `SpringDamper<w>`) | the helper's span along the strut, m (its solid length itself stays in `ngp.*`); rate N/m |
+| `corners[w].bump_stop_length`, `droop_stop_length` | `InnerBumpRubberPos`, `OuterBumpRubberPos` (+ `StrutDimZ`; the surface file's wheel `SpringDamper` definition) | the strut length where the bump stop touches / at full extension, m from the foot |
+| `corners[w].bump_stop_rate`, `bump_stop_damping`, `bump_stop_damping_rebound` | the axle setup's `BumpStopStiffness{..}_NGP`, `BumpStopDampingBump{..}_NGP`, `BumpStopDampingRebound{..}_NGP` (setups' `Drive`) where the pack gives them, else the corner rubber's `BumpRubberStiffness`, `DampingBumpRubber` (the surface file) | the effective figures NGP's init uses, one per corner; the overridden source stays verbatim in `ngp.*`; rebound falls back to the bump damping where no rebound value is given |
+| `axles[a].anti_roll_bar` | `{Front,Rear}RollBarStiffness` | as is, per metre of element travel difference (NGP applies it to the strut-travel difference along the strut; AC per hub-height difference, its element being the wheel at ratio 1) |
+| `corners[w].fast_rebound_damping`, `fast_rebound_threshold` | `HighSpeedDampingRebound{..}_NGP`, `HighSpeedBreakRebound{..}_NGP` (per axle in its setup) | as is; the axle figure fills both corners, the hole is the axle key's (export requires the corners to agree) |
 
 **Version 3.** The strut terms above were version 2's `spring_free_length` (offset by the helper's minimum),
 `helper_spring_min_length`/`helper_spring_length`, `bump_stop_pos`/`droop_stop_pos` in the strut coordinate
 (`StrutPlatformHeight` + travel), the corner rubber's and the axle setup's bump-stop figures side by side, a
 mapped diff's `*DiffMaxTorque` in `preload_torque`, and tarmac-only lock curves. Version 3 removes those:
 `Car::from_json` migrates a version 2 file (the lengths plus the namespace's `StrutDimZ` where one is carried,
-the axle-over-corner resolution, a mapped diff's torque to `scale_torque`, the lock curves to the layered base;
-an installed AC spec carried no strut lengths, so its migration is the bump-stop rate to the corners) and still
-upgrades version 1.
+the axle-over-corner resolution, a mapped diff's torque to `scale_torque`) and still upgrades version 1. The same
+version 3 then drops `Layered`/`LayeredCurve` for plain fields: the core is the base car with its base setup, a
+surface file's differing value is its variant's patch and a default setup's its patch, the lock curves and the setup
+ranges included (ranges are variant patches, `setup.<parameter>.<min|max|step>`); `Car::resolve` applies them, and the
+v2 migration places each old override the same way (a setup field's into `default-<surface>`, else into the variant).
+An installed AC spec carried no strut lengths, so its migration is the bump-stop rate to the corners.
 
 **How an AC car fills the aligned fields** (one line each; `rbr-ac-cars` reads `BUMP_STOP_RATE`, `STRUT_CAR`/
 `STRUT_TYRE` and the diff keys today; the other keys are AC suspension/drivetrain keys `rustyAC` reads):
@@ -181,7 +191,7 @@ upgrades version 1.
 - `bump_stop_damping` / `bump_stop_damping_rebound`: AC's packer force is undamped — absent/0 (`DAMP_BUMP`/`DAMP_REBOUND` are the damper's).
 - `scale_torque`: AC's LSD diffs have no mapped scale (the AWD2 centre clutch's `CENTRE_MAX_TORQUE`, read as its preload today, is the nearest analogue) — unset.
 - `preload_torque`: `PRELOAD` / `{FRONT,CENTRE,REAR}_DIFF_PRELOAD` as read today (a preload for every kind now).
-- `lock_throttle` / `lock_brake` / `lock_speed` (layered): AC gives scalar `POWER`/`COAST` locks — `[(0,0),(1,power)]` / `[(0,0),(1,coast)]`, the same on every surface; no speed map.
+- `lock_throttle` / `lock_brake` / `lock_speed`: AC gives scalar `POWER`/`COAST` locks — `[(0,0),(1,power)]` / `[(0,0),(1,coast)]`, the same on every surface; no speed map.
 
 The steering target is `slew x MaxSteeringLock x SteeringRackRatio` (`crates/rbr-physics/src/car_body/controls.rs`; the wheel pose takes it as a rack displacement in metres along the steering axis, `wheel/refresh.rs`), so `MaxSteeringLock` is the steering wheel's turns from centre to full lock (lock-to-lock `x 720` degrees, `rbr_input::wheel_rotation::car_degrees`) and `SteeringRackRatio` the rack travel per turn, m. The road wheels' lock follows from the rack travel at full lock through the linkage (per wheel, inner != outer): it is no longer a stored field (`Steering::rack_travel_at_full_lock` gives the travel; a full-lock pose view could derive the angles later). The `MaxSteeringLockRange` setup parameter names `steering.steering_wheel_lock_rad` with the same turns-to-rad conversion. Specs written with the old field name lose the lock on reading (no alias: its numbers were turns) and the init's hole fill then fails naming `steering.steering_wheel_lock_rad`; no distributed v2 specs predate the rename. A v1 file's `steering.lock_deg` (one side, degrees) upgrades to the rad field; its `ratio` still has no v2 field.
 
@@ -229,9 +239,9 @@ derived = recomputed on import, ignored on export, `Source::Derived` in the prov
 
 | Group | Owned (core field <- NGP key) | Derived views | Stays in the namespace (why) |
 | --- | --- | --- | --- |
-| Suspension geometry, per corner (`suspension[w]`, kind `strut`) | `lower_arm_pivot`, `lower_arm_axis`, `lower_arm_length`, `rack_end` <- `vecJointMount_VF`, `vecJointAxis_VF`, `WishboneLength`, `vecSteeringMount_VF` (surface and options files); `rack_axis` <- `vecSteeringAxis_VF`; `top_mounts` <- `vecTopMount00-07`; `tie_rod_length`, `top_mount_choice`, `platform_height`, `axle_inclination` (layered, the default setups') <- `SteeringRodLength`, `TopMountSlot`, `StrutPlatformHeight`, `WheelAxisInclination`. Positions NGP frame -> ISO, exact | `at_init`: hub, contact height, spin axis, strut axis, camber, toe, from the physics' own pose functions (`wheel::refresh::{strut_geometry, linkage, hub_frame, place_hub}`, `inclined_axle`, `rest_travel`, 53-bit) at the rest travel (`0.67 droop + 0.33 bump` stop positions), steering centred, no damage, default tarmac setup | `StrutDimX/Z`, `vecStrutRodMount_SF`, `vecStrutHubPoint_SF`, `vecStrutHubAxis_SF`, `WishboneSign`, `SteeringSign` (the strut fit in its own frame: what they mean as a car is the derived pose, not a field); `InnerBump/OuterBumpRubberPos`, `HubOffset_NGP` (read by the view); `vecPosOffset_NGP` (the drive axle's joint offset, the driveshaft only); top-mount deformation keys (damage) |
-| Driveline (`driveline.diffs.{centre,front,rear}`, `rear_torque_split`, shift times) | per diff `preload_torque` <- `*DiffMaxTorque` (the mapped diff's goes to `scale_torque` instead: the same key, its scale torque there, its preload elsewhere), `lock_power` <- `*DiffThrottle_00`, `lock_coast` <- `*DiffBrake_00` (the first knot of the control unit's maps, which NGP's lock reads; layered); `lock_throttle`, `lock_brake`, `lock_speed` curves (11 knots: pedal maps evenly over 0..1, speed map over its velocity keys, m/s), layered by surface like the other setup values (base the tarmac setup's map, a differing surface's whole map an override) <- `*DiffThrottle_*`, `*DiffBrake_*`, `*SpeedMapVelocity_*`/`*SpeedMapFactor_*` of each surface's default setup; `gear_engage_time`, `gear_disengage_time`, `shift_latency` <- `GearActuatorEngageTime_NGP`, `GearActuatorDisengageTime_NGP`, `ShiftLatency_NGP` | `diffs.*.kind` (open, locked, torque_biasing, viscous, mapped) from the nibbles of `Features_NGP` (types 2, 3, 4, 5, 1; the mapping is in `rbr-ngp-car` only); `rear_torque_split` = `TorqueSplit_NGP`/100 only for drivetrain type 7 (NGP uses 0.5 for the others, whatever the key says); `layout`, gear and final ratios as before | `Features_NGP` (a packed word: drivetrain, diff types and feature bits), the left-foot centre maps, the gear list; no clutch capacity or clutch inertia exists in the packs (`MaxTorque_NGP` is the engine's peak, already the torque curve's scale), so the clutch is these three times only |
-| Setup parameters (`setup`, by the field they adjust) | `min`, `max`, `step` per parameter, layered by surface, from every `<name>Min/Max/Step` of the options files; unit converted (the lock-percent ranges /100, `MaxSteeringLockRange` turns to rad; the rest is SI already); `Pct` ranges are the power lock's range, which the coast lock shares | the value a parameter starts at is the named field's own (the car is its default setup): no copy | 74 parameters (Lancia Delta; 39 name a core field and 35 not) (`corners.LF.spring_rate`, `axles.front.anti_roll_bar`, `brakes.max_pressure.front`, `steering.steering_wheel_lock_rad`, `suspension.LF.platform_height`, `driveline.diffs.rear.preload_torque`, ...); the others are named `ngp:<group>.<name>` (spring length, helper springs, tyre pressure, gear torque ranges, final drive and drop gear ranges, map speed ranges, handbrake release): their field is not in the core yet |
+| Suspension geometry, per corner (`suspension[w]`, kind `strut`) | `lower_arm_pivot`, `lower_arm_axis`, `lower_arm_length`, `rack_end` <- `vecJointMount_VF`, `vecJointAxis_VF`, `WishboneLength`, `vecSteeringMount_VF` (surface and options files); `rack_axis` <- `vecSteeringAxis_VF`; `top_mounts` <- `vecTopMount00-07`; `tie_rod_length`, `top_mount_choice`, `platform_height`, `axle_inclination` (the default setups') <- `SteeringRodLength`, `TopMountSlot`, `StrutPlatformHeight`, `WheelAxisInclination`. Positions NGP frame -> ISO, exact | `at_init`: hub, contact height, spin axis, strut axis, camber, toe, from the physics' own pose functions (`wheel::refresh::{strut_geometry, linkage, hub_frame, place_hub}`, `inclined_axle`, `rest_travel`, 53-bit) at the rest travel (`0.67 droop + 0.33 bump` stop positions), steering centred, no damage, default tarmac setup | `StrutDimX/Z`, `vecStrutRodMount_SF`, `vecStrutHubPoint_SF`, `vecStrutHubAxis_SF`, `WishboneSign`, `SteeringSign` (the strut fit in its own frame: what they mean as a car is the derived pose, not a field); `InnerBump/OuterBumpRubberPos`, `HubOffset_NGP` (read by the view); `vecPosOffset_NGP` (the drive axle's joint offset, the driveshaft only); top-mount deformation keys (damage) |
+| Driveline (`driveline.diffs.{centre,front,rear}`, `rear_torque_split`, shift times) | per diff `preload_torque` <- `*DiffMaxTorque` (the mapped diff's goes to `scale_torque` instead: the same key, its scale torque there, its preload elsewhere), `lock_power` <- `*DiffThrottle_00`, `lock_coast` <- `*DiffBrake_00` (the first knot of the control unit's maps, which NGP's lock reads); `lock_throttle`, `lock_brake`, `lock_speed` curves (11 knots: pedal maps evenly over 0..1, speed map over its velocity keys, m/s), as the base setup has them (a differing surface's whole map is its default setup's patch) <- `*DiffThrottle_*`, `*DiffBrake_*`, `*SpeedMapVelocity_*`/`*SpeedMapFactor_*` of each surface's default setup; `gear_engage_time`, `gear_disengage_time`, `shift_latency` <- `GearActuatorEngageTime_NGP`, `GearActuatorDisengageTime_NGP`, `ShiftLatency_NGP` | `diffs.*.kind` (open, locked, torque_biasing, viscous, mapped) from the nibbles of `Features_NGP` (types 2, 3, 4, 5, 1; the mapping is in `rbr-ngp-car` only); `rear_torque_split` = `TorqueSplit_NGP`/100 only for drivetrain type 7 (NGP uses 0.5 for the others, whatever the key says); `layout`, gear and final ratios as before | `Features_NGP` (a packed word: drivetrain, diff types and feature bits), the left-foot centre maps, the gear list; no clutch capacity or clutch inertia exists in the packs (`MaxTorque_NGP` is the engine's peak, already the torque curve's scale), so the clutch is these three times only |
+| Setup parameters (`setup`, by the field they adjust) | `min`, `max`, `step` per parameter (plain; a surface's differing range is its variant's patch), from every `<name>Min/Max/Step` of the options files; unit converted (the lock-percent ranges /100, `MaxSteeringLockRange` turns to rad; the rest is SI already); `Pct` ranges are the power lock's range, which the coast lock shares | the value a parameter starts at is the named field's own (the car is its default setup): no copy | 74 parameters (Lancia Delta; 39 name a core field and 35 not) (`corners.LF.spring_rate`, `axles.front.anti_roll_bar`, `brakes.max_pressure.front`, `steering.steering_wheel_lock_rad`, `suspension.LF.platform_height`, `driveline.diffs.rear.preload_torque`, ...); the others are named `ngp:<group>.<name>` (spring length, helper springs, tyre pressure, gear torque ranges, final drive and drop gear ranges, map speed ranges, handbrake release): their field is not in the core yet |
 
 Frame: positions are in the source's frame, which the core says instead of assuming: ISO axes, the origin of an NGP pack
 (on the rear axle's x and the centre plane; z about 0.2 m above the ground at the init pose, and the CG at x 1.385, z 0.32 in
@@ -297,9 +307,9 @@ packs do not read back and stay verbatim in their namespaces; the trees are stil
 namespace 65399 (common 2401/9683, `r_` 32308/13085, setups 6468/25869, surface 3140/16762); one surface's init
 set (say tarmac) holds 16492 core-owned sites in 42 cars. No conversion is inexact: a key whose value does not
 read back as the same `f32` is never claimed (checked at import); 82 claimable keys stay verbatim in the
-namespace (a surface's value differing where the field is not layered) and 0 slots are refused in the 42 packs.
-The default setups (`d_<surface>.lsp`) are namespace files whose claimed values are the core's layered fields
-(springs, dampers, brakes, diffs), filled for the surface being built.
+namespace (a second differing site at one destination) and 0 slots are refused in the 42 packs.
+The default setups (`d_<surface>.lsp`) are namespace files whose claimed values are the resolved car's plain fields,
+filled for the surface being built (its variant and default setup applied).
 
 **Proof.** `spec_init_nodes_match_the_pack_on_every_surface` (`cargo test -p rbr-ngp-car`, `RBR_CAR_PACKS`):
 for every pack in the corpus (212 with the RSF folders and zips and the added cars) × 3 surfaces, the

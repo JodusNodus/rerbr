@@ -2,16 +2,14 @@
 //! pack when `RBR_CAR_PACKS` or `RBR_RSF` names the packs — the namespace test, the rest settle, and the
 //! acceleration/braking manoeuvres whose numbers the comparison example prints.
 
-use rbr_car_spec::car::{
-    Aero, Axis, BrakeWheel, Brakes, Car as SpecCar, Corner, Curve, Driveline, Engine, Layered, Steering,
-};
+use rbr_car_spec::car::{Aero, Axis, BrakeWheel, Brakes, Car as SpecCar, Corner, Curve, Driveline, Engine, Steering};
 use rbr_car_spec::parts::{Diff, DiffKind, Diffs, InitPose, Suspension};
 use rbr_car_spec::{Downforce, Layout};
 use rerbr_car_contract::{CarControl, CarPhysics};
 use rerbr_car_physics::support::{accelerate, autoshift_control, brake_from_100, settle, FlatPlane, STEP};
 
-fn layered(v: f64) -> Layered {
-    Layered { base: Some(v), ..Default::default() }
+fn value(v: f64) -> Option<f64> {
+    Some(v)
 }
 
 /// A plain AWD rally car in the core, built by hand.
@@ -65,11 +63,11 @@ fn synthetic() -> SpecCar {
         shift_latency: Some(0.05),
     };
     car.driveline.diffs.front.kind = Some(DiffKind::Open);
-    let brake_wheel = || BrakeWheel { effective_radius: layered(0.13), piston_area: layered(0.005) };
+    let brake_wheel = || BrakeWheel { effective_radius: value(0.13), piston_area: value(0.005) };
     car.brakes = Brakes {
         pad_friction: Some(0.55),
         wheels: [brake_wheel(), brake_wheel(), brake_wheel(), brake_wheel()],
-        max_pressure: [layered(5.0e6), layered(2.5e6)],
+        max_pressure: [value(5.0e6), value(2.5e6)],
         total_torque: None,
         front_share: None,
         handbrake_torque: None,
@@ -83,12 +81,12 @@ fn synthetic() -> SpecCar {
         let y = if i % 2 == 0 { 0.8 } else { -0.8 };
         car.corners[i] = Corner {
             unsprung_mass: Some(35.0),
-            spring_rate: layered(30000.0),
-            bump_damping: layered(2500.0),
-            rebound_damping: layered(3500.0),
-            fast_bump_damping: layered(1800.0),
-            fast_bump_threshold: layered(0.3),
-            bump_stop_rate: layered(80000.0),
+            spring_rate: value(30000.0),
+            bump_damping: value(2500.0),
+            rebound_damping: value(3500.0),
+            fast_bump_damping: value(1800.0),
+            fast_bump_threshold: value(0.3),
+            bump_stop_rate: value(80000.0),
             // No other strut terms: the synthetic car takes build's documented fallbacks for them.
             ..Default::default()
         };
@@ -161,9 +159,9 @@ fn locking_diffs_drive_like_open_on_the_plane() {
     locked.driveline.diffs.centre.kind = Some(DiffKind::Locked);
     for d in [&mut locked.driveline.diffs.front, &mut locked.driveline.diffs.rear] {
         d.kind = Some(DiffKind::TorqueBiasing);
-        d.preload_torque = layered(100.0);
-        d.lock_power = layered(0.5);
-        d.lock_coast = layered(0.4);
+        d.preload_torque = value(100.0);
+        d.lock_power = value(0.5);
+        d.lock_coast = value(0.4);
     }
     let (t_open, t_locked) = (run(&open), run(&locked));
     assert!((t_locked - t_open).abs() < 0.05, "locked {t_locked} s, open {t_open} s");

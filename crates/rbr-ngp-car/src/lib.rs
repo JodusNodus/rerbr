@@ -22,7 +22,7 @@ pub mod scan;
 pub mod slots;
 pub mod tree;
 
-use rbr_car_spec::car::{Axis, Car, Corner, Curve, Layered, LayeredCurve, Namespace, NsFile, Source};
+use rbr_car_spec::car::{Axis, Car, Corner, Curve, Namespace, NsFile, Setup, Source, Variant};
 use rbr_car_spec::parts::DiffKind;
 use scan::{atof, Entry};
 use slots::{file_rank, file_role, Conv, Role, Slot, Val};
@@ -128,13 +128,12 @@ fn parse_values(tokens: &[&str]) -> Vec<f64> {
 }
 
 /// The text of a slot's value on a surface: the inverse conversion, then each number formatted.
-fn site_text(conv: Conv, val: &Val, surface: Option<&str>) -> Option<Vec<String>> {
+fn site_text(conv: Conv, val: &Val) -> Vec<String> {
     let core = match val {
         Val::N(x) => vec![*x],
         Val::V(v) => v.clone(),
-        Val::L(l) => vec![surface.and_then(|s| l.on(s)).or(l.base)?],
     };
-    Some(conv.inverse(&core).iter().map(|v| format_value(*v)).collect())
+    conv.inverse(&core).iter().map(|v| format_value(*v)).collect()
 }
 
 fn same_reading(a: &[String], b: &[String]) -> bool {
@@ -185,15 +184,79 @@ impl Files<'_> {
     }
 }
 
-/// Claims a slot: its core value and the hits that carry it (with the surface override each one stands for).
-/// A claimed slot: its core value, which hits carry it, and all its hits.
-type Claim = (Val, Vec<usize>, Vec<Hit>);
-
-fn claim(slot: &Slot, files: &Files) -> Result<Option<Claim>, String> {
-    claim_sites(&slot.sites, slot.conv, slot.bind.layered(), files)
+/// Where a hit's differing value belongs: a surface file's is its variant's, a setup file's is that
+/// surface's default setup's. A common file's is the car's own (the base). An options (`r_<surface>`) file's
+/// core value is the car's own too: the options files state the same car per surface (mass included, and
+/// differing there as the garage's per-surface state), so a differing options value stays verbatim in the
+/// namespace, claimed only where it equals the base — the claim rule the format had before variants, and
+/// what the resolved car has always built from. (The options files' setup *ranges* do patch the variant:
+/// [`claim_params`].)
+#[derive(Clone, Debug, PartialEq)]
+enum PatchDest {
+    Variant(String),
+    Setup(String),
 }
 
-fn claim_sites(sites: &[slots::Site], conv: Conv, layered: bool, files: &Files) -> Result<Option<Claim>, String> {
+fn dest_of(role: Role, surface: Option<&str>, patch_options: bool) -> Option<PatchDest> {
+    match role {
+        Role::Common => None,
+        Role::Surface => surface.map(|s| PatchDest::Variant(s.to_owned())),
+        Role::Options => {
+            if patch_options {
+                surface.map(|s| PatchDest::Variant(s.to_owned()))
+            } else {
+                None
+            }
+        }
+        Role::Setup => surface.map(|s| PatchDest::Setup(s.to_owned())),
+    }
+}
+
+/// Writes one patch entry into the car's variant or setup (creating the entry, and the variant or setup
+/// itself, as needed; a variant's `surfaces` names its surface).
+fn insert_patch(car: &mut Car, dest: &PatchDest, path: &str, value: serde_json::Value) {
+    match dest {
+        PatchDest::Variant(s) => {
+            car.variants
+                .entry(s.clone())
+                .or_insert_with(|| Variant { surfaces: vec![s.clone()], patch: Default::default() })
+                .patch
+                .insert(path.to_owned(), value);
+        }
+        PatchDest::Setup(s) => {
+            let name = format!("default-{s}");
+            car.setups
+                .entry(name)
+                .or_insert_with(|| Setup { variant: Some(s.clone()), patch: Default::default() })
+                .patch
+                .insert(path.to_owned(), value);
+        }
+    }
+}
+
+/// A patch entry's JSON for a slot value.
+fn patch_json(val: &Val) -> serde_json::Value {
+    match val {
+        Val::N(x) => serde_json::json!(*x),
+        Val::V(v) => serde_json::json!(v),
+    }
+}
+
+/// Claims a slot: its base core value, the hits that carry it, all its hits, and the patches its differing
+/// hits make (each with the field path the patch writes).
+type Claim = (Val, Vec<usize>, Vec<Hit>, Vec<(PatchDest, String, Val)>);
+
+fn claim(slot: &Slot, files: &Files) -> Result<Option<Claim>, String> {
+    claim_sites(&slot.sites, slot.conv, files, false, slot.bind.patches())
+}
+
+fn claim_sites(
+    sites: &[slots::Site],
+    conv: Conv,
+    files: &Files,
+    patch_options: bool,
+    patch: bool,
+) -> Result<Option<Claim>, String> {
     let n = match conv {
         Conv::Inertia | Conv::Position => 3,
         _ => 1,
@@ -209,37 +272,40 @@ fn claim_sites(sites: &[slots::Site], conv: Conv, layered: bool, files: &Files) 
     if base.iter().any(|v| !v.is_finite()) {
         return Err("a value is not finite".into());
     }
-    let mut overrides = BTreeMap::new();
+    let mut patches: Vec<(PatchDest, String, Val)> = Vec::new();
     let mut claimed = Vec::new();
     for (i, h) in hits.iter().enumerate() {
         let v = core(h);
+        let val = if n == 3 { Val::V(v.clone()) } else { Val::N(v[0]) };
         if v == base {
             claimed.push(i);
-        } else if layered {
-            if let Some(s) = h.surface {
-                if !overrides.contains_key(s) {
-                    overrides.insert(s.to_owned(), v[0]);
+        } else if patch {
+            if let Some(dest) = dest_of(h.role, h.surface, patch_options) {
+                // One patch per destination (a second differing hit there stays verbatim in the namespace).
+                let already = patches.iter().any(|(d, _, _)| d == &dest);
+                if !already {
+                    patches.push((dest, String::new(), val));
                     claimed.push(i);
                 }
             }
         }
     }
-    let val = if layered {
-        Val::L(Layered { base: Some(base[0]), overrides })
-    } else if n == 3 {
-        Val::V(base)
-    } else {
-        Val::N(base[0])
-    };
-    // The check that makes the claim safe: each claimed key, written back from the core, reads as it did.
+    let base_val = if n == 3 { Val::V(base) } else { Val::N(base[0]) };
+    // The check that makes the claim safe: each claimed key, written back from the core (its patch's value
+    // where it has one), reads as it did.
     for &i in &claimed {
         let h = &hits[i];
-        let text = site_text(conv, &val, h.surface).ok_or("no value on a surface")?;
+        let resolved = patches
+            .iter()
+            .find(|(d, _, _)| dest_of(h.role, h.surface, patch_options).as_ref() == Some(d))
+            .map(|(_, _, v)| v)
+            .unwrap_or(&base_val);
+        let text = site_text(conv, resolved);
         if !same_reading(&text, &h.tokens) {
             return Err(format!("{} does not read back ({:?} -> {:?})", files.names[h.file], h.tokens, text));
         }
     }
-    Ok(Some((val, claimed, hits)))
+    Ok(Some((base_val, claimed, hits, patches)))
 }
 
 /// Reads a pack's files into a car.
@@ -286,8 +352,12 @@ pub fn import(name: &str, pack: &[PackFile]) -> Result<Imported, String> {
         }
         match claim(&slot, &files) {
             Ok(None) => {}
-            Ok(Some((val, claimed, hits))) => {
+            Ok(Some((val, claimed, hits, patches))) => {
+                let path = slot.bind.field();
                 slot.bind.set(&mut car, val);
+                for (dest, _, pval) in patches {
+                    insert_patch(&mut car, &dest, &path, patch_json(&pval));
+                }
                 for (i, h) in hits.iter().enumerate() {
                     if claimed.contains(&i) {
                         put(h, &slot.id, &files, &mut holes);
@@ -305,6 +375,16 @@ pub fn import(name: &str, pack: &[PackFile]) -> Result<Imported, String> {
     claim_bump_stops(&files, &mut car, &mut holes, &mut report);
     claim_fast_rebound(&files, &mut car, &mut holes, &mut report);
     claim_diff_torques_maps(&files, &mut car, &mut holes, &mut report);
+    for s in SURFACES {
+        if files.names.iter().any(|n| n.eq_ignore_ascii_case(&format!("{s}.lsp"))) {
+            car.variants
+                .entry(s.to_string())
+                .or_insert_with(|| Variant { surfaces: vec![s.to_string()], patch: Default::default() });
+            car.setups
+                .entry(format!("default-{s}"))
+                .or_insert_with(|| Setup { variant: Some(s.to_string()), patch: Default::default() });
+        }
+    }
     derive::fill(&files_view(&files), &mut car);
     derive::fill_parts(&files_view(&files), &mut car);
     let mut ns = Namespace::default();
@@ -322,6 +402,12 @@ pub fn import(name: &str, pack: &[PackFile]) -> Result<Imported, String> {
         });
     }
     car.namespaces.insert(NAMESPACE.into(), ns);
+    for name in car.variants.keys() {
+        car.resolve(Some(name), None).map_err(|e| format!("variant {name}: {e}"))?;
+    }
+    for (name, entry) in &car.setups {
+        car.resolve(entry.variant.as_deref(), Some(name)).map_err(|e| format!("setup {name}: {e}"))?;
+    }
     Ok(Imported { car, report })
 }
 
@@ -371,13 +457,22 @@ fn claim_params(files: &Files, car: &mut Car, holes: &mut [Vec<(scan::Span, Stri
         let site = slots::Site { role: Role::Options, under: vec![group.clone()], key };
         let (field, conv) = slots::param_field(&group, &stem, &diff_kinds(car));
         let id = format!("setup:{group}.{stem}.{part}");
-        match claim_sites(&[site], conv, true, files) {
-            Ok(Some((Val::L(l), claimed, hits))) => {
-                let param = car.setup.entry(field).or_default();
-                match part {
-                    "min" => param.min = l,
-                    "max" => param.max = l,
-                    _ => param.step = l,
+        match claim_sites(&[site], conv, files, true, true) {
+            Ok(Some((base_val, claimed, hits, patches))) => {
+                let value = match base_val {
+                    Val::N(x) => Some(x),
+                    Val::V(_) => None,
+                };
+                {
+                    let param = car.setup.entry(field.clone()).or_default();
+                    match part {
+                        "min" => param.min = value,
+                        "max" => param.max = value,
+                        _ => param.step = value,
+                    }
+                }
+                for (dest, _, pval) in patches {
+                    insert_patch(&mut *car, &dest, &format!("setup.{field}.{part}"), patch_json(&pval));
                 }
                 for (i, h) in hits.iter().enumerate() {
                     if claimed.contains(&i) {
@@ -478,6 +573,7 @@ fn site(role: slots::Role, under: &[&str], key: &str) -> slots::Site {
 }
 
 /// A claimed value on one surface: its core figure, its hit, and whether that hit carries a hole for it.
+/// `dest` and `paths` say where a differing surface's figure belongs as a patch (the field paths it writes).
 struct ClaimVal {
     surface: &'static str,
     core: f64,
@@ -485,30 +581,34 @@ struct ClaimVal {
     hole: bool,
     /// This key's own hole id, where the same core field is carried by different keys on different surfaces.
     id: Option<String>,
+    dest: PatchDest,
+    paths: Vec<String>,
 }
 
-/// Claims a layered value from per-surface figures (`ngp_of` its inverse conversion back to the key's number):
-/// the first surface's figure is the base, a differing surface's an override. Every hole's key is checked to
-/// read back as it did; a failure leaves the whole field in the namespace, as [`claim_sites`] does.
-fn apply_layered(
+/// Claims a plain value from per-surface figures (`ngp_of` its inverse conversion back to the key's number):
+/// the first surface's figure is the car's, a differing surface's becomes a patch at its `dest`/`paths`.
+/// Every hole's key is checked to read back as it did; a failure leaves the whole field in the namespace,
+/// as [`claim_sites`] does. Returns the base figure and the patches to write.
+fn apply_plain(
     id: &str,
     vals: Vec<ClaimVal>,
     files: &Files,
     holes: &mut [Vec<(scan::Span, String)>],
     report: &mut Report,
     ngp_of: &dyn Fn(f64, &str) -> f64,
-) -> Option<Layered> {
+) -> Option<(f64, Vec<(PatchDest, String, serde_json::Value)>)> {
     let (first, rest) = vals.split_first()?;
-    let mut overrides = BTreeMap::new();
+    let mut patches = Vec::new();
     for v in rest {
         if v.core != first.core {
-            overrides.insert(v.surface.to_owned(), v.core);
+            for path in &v.paths {
+                patches.push((v.dest.clone(), path.clone(), serde_json::json!(v.core)));
+            }
         }
     }
-    let layered = Layered { base: Some(first.core), overrides };
     for v in &vals {
         if v.hole {
-            let text = format_value(ngp_of(layered.on(v.surface)?, v.surface));
+            let text = format_value(ngp_of(v.core, v.surface));
             if !same_reading(&[text], &v.hit.tokens) {
                 report.unclaimed.push((id.into(), format!("{} does not read back", files.names[v.hit.file])));
                 return None;
@@ -520,7 +620,21 @@ fn apply_layered(
             put_hole(files, holes, &v.hit, v.id.as_deref().unwrap_or(id));
         }
     }
-    Some(layered)
+    Some((first.core, patches))
+}
+
+/// Writes a claimed plain value and its patches into the car (`assign` the base figure to its field).
+fn finish_plain(
+    car: &mut Car,
+    claimed: Option<(f64, Vec<(PatchDest, String, serde_json::Value)>)>,
+    assign: &dyn Fn(&mut Car, f64),
+) {
+    if let Some((base, patches)) = claimed {
+        assign(car, base);
+        for (dest, path, value) in patches {
+            insert_patch(car, &dest, &path, value);
+        }
+    }
 }
 
 /// The strut terms: lengths along the strut axis from its foot on the lower arm (the core's reference). In
@@ -565,16 +679,26 @@ fn claim_strut_terms(files: &Files, car: &mut Car, holes: &mut [Vec<(scan::Span,
                 let hit =
                     hit_at(files, &site(slots::Role::Setup, &["CarSetup", &setup_damper], "SpringLength"), c.surface)?;
                 let core = c.dim? + c.platform? + hit.values[0] + c.hmin?;
-                Some(ClaimVal { surface: c.surface, core, hit, hole: true, id: None })
+                Some(ClaimVal {
+                    surface: c.surface,
+                    core,
+                    hit,
+                    hole: true,
+                    id: None,
+                    dest: PatchDest::Setup(c.surface.to_owned()),
+                    paths: vec![format!("corners.{core_w}.spring_free_strut_length")],
+                })
             })
             .collect();
         let id = format!("strut.spring_free_length.{core_w}");
-        if let Some(l) = apply_layered(&id, vals, files, holes, report, &|core, s| {
-            let c = at(s).unwrap();
-            core - c.dim.unwrap() - c.platform.unwrap() - c.hmin.unwrap()
-        }) {
-            car.corners[w].spring_free_strut_length = l;
-        }
+        finish_plain(
+            car,
+            apply_plain(&id, vals, files, holes, report, &|core, s| {
+                let c = at(s).unwrap();
+                core - c.dim.unwrap() - c.platform.unwrap() - c.hmin.unwrap()
+            }),
+            &|c, base| c.corners[w].spring_free_strut_length = Some(base),
+        );
         // The helper spring's span.
         let vals: Vec<ClaimVal> = ctx
             .iter()
@@ -584,14 +708,23 @@ fn claim_strut_terms(files: &Files, car: &mut Car, holes: &mut [Vec<(scan::Span,
                     &site(slots::Role::Setup, &["CarSetup", &setup_damper], "HelperSpringLength"),
                     c.surface,
                 )?;
-                Some(ClaimVal { surface: c.surface, core: hit.values[0] - c.hmin?, hit, hole: true, id: None })
+                Some(ClaimVal {
+                    surface: c.surface,
+                    core: hit.values[0] - c.hmin?,
+                    hit,
+                    hole: true,
+                    id: None,
+                    dest: PatchDest::Setup(c.surface.to_owned()),
+                    paths: vec![format!("corners.{core_w}.helper_spring_span")],
+                })
             })
             .collect();
         let id = format!("strut.helper_span.{core_w}");
-        if let Some(l) = apply_layered(&id, vals, files, holes, report, &|core, s| core + at(s).unwrap().hmin.unwrap())
-        {
-            car.corners[w].helper_spring_span = l;
-        }
+        finish_plain(
+            car,
+            apply_plain(&id, vals, files, holes, report, &|core, s| core + at(s).unwrap().hmin.unwrap()),
+            &|c, base| c.corners[w].helper_spring_span = Some(base),
+        );
         // The bump and droop stops' strut lengths.
         for (key, id_head, set) in [
             ("InnerBumpRubberPos", "strut.bump_stop_length", 0usize),
@@ -601,19 +734,32 @@ fn claim_strut_terms(files: &Files, car: &mut Car, holes: &mut [Vec<(scan::Span,
                 .iter()
                 .filter_map(|c| {
                     let hit = hit_at(files, &site(slots::Role::Surface, &[&block, "SpringDamper"], key), c.surface)?;
-                    Some(ClaimVal { surface: c.surface, core: c.dim? + hit.values[0], hit, hole: true, id: None })
+                    Some(ClaimVal {
+                        surface: c.surface,
+                        core: c.dim? + hit.values[0],
+                        hit,
+                        hole: true,
+                        id: None,
+                        dest: PatchDest::Variant(c.surface.to_owned()),
+                        paths: vec![format!(
+                            "corners.{core_w}.{}",
+                            if set == 0 { "bump_stop_length" } else { "droop_stop_length" }
+                        )],
+                    })
                 })
                 .collect();
             let id = format!("{id_head}.{core_w}");
-            if let Some(l) =
-                apply_layered(&id, vals, files, holes, report, &|core, s| core - at(s).unwrap().dim.unwrap())
-            {
-                if set == 0 {
-                    car.corners[w].bump_stop_length = l;
-                } else {
-                    car.corners[w].droop_stop_length = l;
-                }
-            }
+            finish_plain(
+                car,
+                apply_plain(&id, vals, files, holes, report, &|core, s| core - at(s).unwrap().dim.unwrap()),
+                &|c, base| {
+                    if set == 0 {
+                        c.corners[w].bump_stop_length = Some(base);
+                    } else {
+                        c.corners[w].droop_stop_length = Some(base);
+                    }
+                },
+            );
         }
     }
 }
@@ -645,25 +791,46 @@ fn claim_bump_stops(files: &Files, car: &mut Car, holes: &mut [Vec<(scan::Span, 
                 .filter_map(|&s| {
                     let c = corner(corner_key, s);
                     let x = setup(&axle_key, s);
-                    let (core, hit, hole, id) = match (&x, first) {
-                        (Some(x), true) => (x.values[0], x.clone(), true, Some(format!("{axle_head}.{a}"))),
-                        (Some(x), _) => (x.values[0], x.clone(), false, None),
+                    let field = if kind == 0 { "bump_stop_rate" } else { "bump_stop_damping" };
+                    let (core, hit, hole, id, dest) = match (&x, first) {
+                        (Some(x), true) => (
+                            x.values[0],
+                            x.clone(),
+                            true,
+                            Some(format!("{axle_head}.{a}")),
+                            PatchDest::Setup(s.to_owned()),
+                        ),
+                        (Some(x), _) => (x.values[0], x.clone(), false, None, PatchDest::Setup(s.to_owned())),
                         (None, _) => {
                             let c = c?;
-                            (c.values[0], c.clone(), true, Some(format!("{head}.{}", WHEEL_CORE[w])))
+                            (
+                                c.values[0],
+                                c.clone(),
+                                true,
+                                Some(format!("{head}.{}", WHEEL_CORE[w])),
+                                PatchDest::Variant(s.to_owned()),
+                            )
                         }
                     };
-                    Some(ClaimVal { surface: s, core, hit, hole, id })
+                    Some(ClaimVal {
+                        surface: s,
+                        core,
+                        hit,
+                        hole,
+                        id,
+                        dest,
+                        paths: vec![format!("corners.{}.{}", WHEEL_CORE[w], field)],
+                    })
                 })
                 .collect();
             let id = format!("{head}.{}", WHEEL_CORE[w]);
-            if let Some(l) = apply_layered(&id, vals, files, holes, report, &|core, _| core) {
+            finish_plain(car, apply_plain(&id, vals, files, holes, report, &|core, _| core), &|c, base| {
                 if kind == 0 {
-                    car.corners[w].bump_stop_rate = l;
+                    c.corners[w].bump_stop_rate = Some(base);
                 } else {
-                    car.corners[w].bump_stop_damping = l;
+                    c.corners[w].bump_stop_damping = Some(base);
                 }
-            }
+            });
         }
         // Rebound damping: the axle rebound value where given, else the bump damping just claimed's source.
         let vals: Vec<ClaimVal> = SURFACES
@@ -672,23 +839,40 @@ fn claim_bump_stops(files: &Files, car: &mut Car, holes: &mut [Vec<(scan::Span, 
                 let x = setup(&format!("BumpStopDampingRebound{axle_name}_NGP"), s);
                 let bump_hit = corner("DampingBumpRubber", s);
                 let axle_bump = setup(&format!("BumpStopDampingBump{axle_name}_NGP"), s);
-                let (core, hit, hole, id) = match (&x, first) {
-                    (Some(x), true) => {
-                        (x.values[0], x.clone(), true, Some(format!("strut.bump_stop_damping_rebound_axle.{a}")))
-                    }
-                    (Some(x), _) => (x.values[0], x.clone(), false, None),
+                let (core, hit, hole, id, dest) = match (&x, first) {
+                    (Some(x), true) => (
+                        x.values[0],
+                        x.clone(),
+                        true,
+                        Some(format!("strut.bump_stop_damping_rebound_axle.{a}")),
+                        PatchDest::Setup(s.to_owned()),
+                    ),
+                    (Some(x), _) => (x.values[0], x.clone(), false, None, PatchDest::Setup(s.to_owned())),
                     (None, _) => {
                         let src = axle_bump.as_ref().or(bump_hit.as_ref())?;
-                        (src.values[0], src.clone(), false, None)
+                        let dest = if axle_bump.is_some() {
+                            PatchDest::Setup(s.to_owned())
+                        } else {
+                            PatchDest::Variant(s.to_owned())
+                        };
+                        (src.values[0], src.clone(), false, None, dest)
                     }
                 };
-                Some(ClaimVal { surface: s, core, hit, hole, id })
+                Some(ClaimVal {
+                    surface: s,
+                    core,
+                    hit,
+                    hole,
+                    id,
+                    dest,
+                    paths: vec![format!("corners.{}.bump_stop_damping_rebound", WHEEL_CORE[w])],
+                })
             })
             .collect();
         let id = format!("strut.bump_stop_damping_rebound.{}", WHEEL_CORE[w]);
-        if let Some(l) = apply_layered(&id, vals, files, holes, report, &|core, _| core) {
-            car.corners[w].bump_stop_damping_rebound = l;
-        }
+        finish_plain(car, apply_plain(&id, vals, files, holes, report, &|core, _| core), &|c, base| {
+            c.corners[w].bump_stop_damping_rebound = Some(base);
+        });
     }
 }
 
@@ -712,17 +896,28 @@ fn claim_fast_rebound(files: &Files, car: &mut Car, holes: &mut [Vec<(scan::Span
                 .iter()
                 .filter_map(|&s| {
                     let hit = hit_at(files, &site(slots::Role::Setup, &["CarSetup", "Drive"], &key), s)?;
-                    Some(ClaimVal { surface: s, core: hit.values[0], hit, hole: true, id: Some(id.clone()) })
+                    Some(ClaimVal {
+                        surface: s,
+                        core: hit.values[0],
+                        hit,
+                        hole: true,
+                        id: Some(id.clone()),
+                        dest: PatchDest::Setup(s.to_owned()),
+                        paths: vec![
+                            format!("corners.{}.{}", WHEEL_CORE[2 * a], field),
+                            format!("corners.{}.{}", WHEEL_CORE[2 * a + 1], field),
+                        ],
+                    })
                 })
                 .collect();
-            if let Some(l) = apply_layered(&id, vals, files, holes, report, &|core, _| core) {
+            finish_plain(car, apply_plain(&id, vals, files, holes, report, &|core, _| core), &|c, base| {
                 for w in 2 * a..2 * a + 2 {
                     match field {
-                        "fast_rebound_damping" => car.corners[w].fast_rebound_damping = l.clone(),
-                        _ => car.corners[w].fast_rebound_threshold = l.clone(),
+                        "fast_rebound_damping" => c.corners[w].fast_rebound_damping = Some(base),
+                        _ => c.corners[w].fast_rebound_threshold = Some(base),
                     }
                 }
-            }
+            });
         }
     }
 }
@@ -739,18 +934,30 @@ fn claim_diff_torques_maps(files: &Files, car: &mut Car, holes: &mut [Vec<(scan:
                     &site(slots::Role::Setup, &["CarSetup", "Drive"], &format!("{name}DiffMaxTorque")),
                     s,
                 )?;
-                Some(ClaimVal { surface: s, core: hit.values[0], hit, hole: true, id: None })
+                Some(ClaimVal {
+                    surface: s,
+                    core: hit.values[0],
+                    hit,
+                    hole: true,
+                    id: None,
+                    dest: PatchDest::Setup(s.to_owned()),
+                    paths: vec![format!(
+                        "driveline.diffs.{}.{}",
+                        ["centre", "front", "rear"][g],
+                        if mapped { "scale_torque" } else { "preload_torque" }
+                    )],
+                })
             })
             .collect();
         let id = format!("diff.max_torque.{g}");
-        if let Some(l) = apply_layered(&id, vals, files, holes, report, &|core, _| core) {
-            let d = car.driveline.diffs.get_mut(g);
+        finish_plain(car, apply_plain(&id, vals, files, holes, report, &|core, _| core), &|c, base| {
+            let d = c.driveline.diffs.get_mut(g);
             if mapped {
-                d.scale_torque = l;
+                d.scale_torque = Some(base);
             } else {
-                d.preload_torque = l;
+                d.preload_torque = Some(base);
             }
-        }
+        });
         // The pedal maps (11 knots evenly over 0..1).
         for (which, key_head) in [(0usize, "DiffThrottle"), (1usize, "DiffBrake")] {
             let mut per_surface: Vec<(&'static str, Curve, Vec<Hit>)> = Vec::new();
@@ -783,19 +990,12 @@ fn claim_diff_torques_maps(files: &Files, car: &mut Car, holes: &mut [Vec<(scan:
             if per_surface.is_empty() {
                 continue;
             }
-            let (base_s, base_curve, _) = &per_surface[0];
-            let mut layered = LayeredCurve { base: Some(base_curve.clone()), overrides: BTreeMap::new() };
-            for (s, curve, _) in &per_surface[1..] {
-                if curve.points != base_curve.points {
-                    layered.overrides.insert(s.to_string(), curve.clone());
-                }
-            }
+            let base_curve = per_surface[0].1.clone();
             let head = if which == 0 { "diff.lock_throttle" } else { "diff.lock_brake" };
             let mut ok = true;
-            'check: for (s, _curve, hits) in &per_surface {
-                let on = layered.on(s).expect("a claimed curve");
+            'check: for (_s, curve, hits) in &per_surface {
                 for (k, hit) in hits.iter().enumerate().skip(1) {
-                    let text = format_value(on.points[k][1]);
+                    let text = format_value(curve.points[k][1]);
                     if !same_reading(&[text], &hit.tokens) {
                         report
                             .unclaimed
@@ -804,7 +1004,6 @@ fn claim_diff_torques_maps(files: &Files, car: &mut Car, holes: &mut [Vec<(scan:
                         break 'check;
                     }
                 }
-                let _ = base_s;
             }
             if !ok {
                 continue;
@@ -814,11 +1013,28 @@ fn claim_diff_torques_maps(files: &Files, car: &mut Car, holes: &mut [Vec<(scan:
                     put_hole(files, holes, hit, &format!("{head}.{g}.{k:02}"));
                 }
             }
-            let d = car.driveline.diffs.get_mut(g);
-            if which == 0 {
-                d.lock_throttle = layered;
-            } else {
-                d.lock_brake = layered;
+            {
+                let d = car.driveline.diffs.get_mut(g);
+                if which == 0 {
+                    d.lock_throttle = Some(base_curve.clone());
+                } else {
+                    d.lock_brake = Some(base_curve.clone());
+                }
+            }
+            let curve_path = format!(
+                "driveline.diffs.{}.{}",
+                ["centre", "front", "rear"][g],
+                if which == 0 { "lock_throttle" } else { "lock_brake" }
+            );
+            for (s, curve, _) in &per_surface[1..] {
+                if curve.points != base_curve.points {
+                    insert_patch(
+                        car,
+                        &PatchDest::Setup(s.to_string()),
+                        &curve_path,
+                        serde_json::to_value(curve).expect("a curve is plain data"),
+                    );
+                }
             }
         }
         // The speed map (a knot at each velocity key).
@@ -854,18 +1070,11 @@ fn claim_diff_torques_maps(files: &Files, car: &mut Car, holes: &mut [Vec<(scan:
         }
         if !per_surface.is_empty() {
             let base_curve = per_surface[0].1.clone();
-            let mut layered = LayeredCurve { base: Some(base_curve.clone()), overrides: BTreeMap::new() };
-            for (s, curve, _, _) in &per_surface[1..] {
-                if curve.points != base_curve.points {
-                    layered.overrides.insert(s.to_string(), curve.clone());
-                }
-            }
             let mut ok = true;
-            'check: for (s, _, vels, facts) in &per_surface {
-                let on = layered.on(s).expect("a claimed curve");
+            'check: for (_s, curve, vels, facts) in &per_surface {
                 for k in 0..11usize {
                     for (text, hit) in
-                        [(format_value(on.points[k][0]), &vels[k]), (format_value(on.points[k][1]), &facts[k])]
+                        [(format_value(curve.points[k][0]), &vels[k]), (format_value(curve.points[k][1]), &facts[k])]
                     {
                         if !same_reading(&[text], &hit.tokens) {
                             report.unclaimed.push((
@@ -885,7 +1094,18 @@ fn claim_diff_torques_maps(files: &Files, car: &mut Car, holes: &mut [Vec<(scan:
                         put_hole(files, holes, &facts[k], &format!("diff.lock_speed_factor.{g}.{k:02}"));
                     }
                 }
-                car.driveline.diffs.get_mut(g).lock_speed = layered;
+                car.driveline.diffs.get_mut(g).lock_speed = Some(base_curve.clone());
+                let curve_path = format!("driveline.diffs.{}.lock_speed", ["centre", "front", "rear"][g]);
+                for (s, curve, _, _) in &per_surface[1..] {
+                    if curve.points != base_curve.points {
+                        insert_patch(
+                            car,
+                            &PatchDest::Setup(s.to_string()),
+                            &curve_path,
+                            serde_json::to_value(curve).expect("a curve is plain data"),
+                        );
+                    }
+                }
             }
         }
     }
@@ -912,14 +1132,12 @@ fn custom_value(car: &Car, id: &str, surface: Option<&str>) -> Result<Option<f64
         let s = surface.ok_or_else(|| err("no surface"))?;
         let free = car.corners[w]
             .spring_free_strut_length
-            .on(s)
             .ok_or_else(|| err(&format!("the core has no corners.{name}.spring_free_strut_length")))?;
         let block = WHEEL_BLOCK[w];
         let dim = ns_number(car, &format!("{s}.lsp"), &[&format!("CAR_WHEEL_{block}")], "StrutDimZ")
             .ok_or_else(|| err("the namespace has no StrutDimZ for this wheel"))?;
         let platform = car.suspension[w]
             .platform_height
-            .on(s)
             .ok_or_else(|| err(&format!("the core has no suspension.{name}.platform_height")))?;
         let hmin = ns_number(
             car,
@@ -935,7 +1153,6 @@ fn custom_value(car: &Car, id: &str, surface: Option<&str>) -> Result<Option<f64
         let s = surface.ok_or_else(|| err("no surface"))?;
         let span = car.corners[w]
             .helper_spring_span
-            .on(s)
             .ok_or_else(|| err(&format!("the core has no corners.{name}.helper_spring_span")))?;
         let block = WHEEL_BLOCK[w];
         let hmin = ns_number(
@@ -955,8 +1172,8 @@ fn custom_value(car: &Car, id: &str, surface: Option<&str>) -> Result<Option<f64
             let s = surface.ok_or_else(|| err("no surface"))?;
             let corner = &car.corners[w];
             let len = match field {
-                "bump_stop_length" => corner.bump_stop_length.on(s),
-                _ => corner.droop_stop_length.on(s),
+                "bump_stop_length" => corner.bump_stop_length,
+                _ => corner.droop_stop_length,
             }
             .ok_or_else(|| err(&format!("the core has no corners.{name}.{field}")))?;
             let block = WHEEL_BLOCK[w];
@@ -970,13 +1187,12 @@ fn custom_value(car: &Car, id: &str, surface: Option<&str>) -> Result<Option<f64
         .or_else(|| id.strip_prefix("strut.fast_rebound_threshold_axle."))
     {
         let a: usize = rest.parse().map_err(|_| err("no such axle"))?;
-        let s = surface.ok_or_else(|| err("no surface"))?;
         let threshold = id.contains("threshold");
         let get = |c: &Corner| {
             if threshold {
-                c.fast_rebound_threshold.on(s)
+                c.fast_rebound_threshold
             } else {
-                c.fast_rebound_damping.on(s)
+                c.fast_rebound_damping
             }
         };
         let (l, r) = (get(&car.corners[2 * a]), get(&car.corners[2 * a + 1]));
@@ -995,7 +1211,7 @@ fn custom_value(car: &Car, id: &str, surface: Option<&str>) -> Result<Option<f64
         ("strut.bump_stop_damping.", true),
     ] {
         if let Some(rest) = id.strip_prefix(head) {
-            let s = surface.ok_or_else(|| err("no surface"))?;
+            let _s = surface.ok_or_else(|| err("no surface"))?;
             let w = if axle {
                 wheel(rest).ok_or_else(|| err("no such wheel"))?
             } else {
@@ -1004,9 +1220,9 @@ fn custom_value(car: &Car, id: &str, surface: Option<&str>) -> Result<Option<f64
             };
             let corner = &car.corners[w];
             let v = match head {
-                h if h.contains("rate") => corner.bump_stop_rate.on(s),
-                h if h.contains("rebound") => corner.bump_stop_damping_rebound.on(s),
-                _ => corner.bump_stop_damping.on(s),
+                h if h.contains("rate") => corner.bump_stop_rate,
+                h if h.contains("rebound") => corner.bump_stop_damping_rebound,
+                _ => corner.bump_stop_damping,
             };
             let field = match head {
                 h if h.contains("rate") => "bump_stop_rate",
@@ -1018,12 +1234,12 @@ fn custom_value(car: &Car, id: &str, surface: Option<&str>) -> Result<Option<f64
     }
     if let Some(rest) = id.strip_prefix("diff.max_torque.") {
         let g: usize = rest.parse().map_err(|_| err("no such diff"))?;
-        let s = surface.ok_or_else(|| err("no surface"))?;
+        let _s = surface.ok_or_else(|| err("no surface"))?;
         let d = car.driveline.diffs.get(g);
         let (v, field) = if d.kind == Some(DiffKind::Mapped) {
-            (d.scale_torque.on(s), "scale_torque")
+            (d.scale_torque, "scale_torque")
         } else {
-            (d.preload_torque.on(s), "preload_torque")
+            (d.preload_torque, "preload_torque")
         };
         let name = ["centre", "front", "rear"][g];
         return Ok(Some(v.ok_or_else(|| err(&format!("the core has no driveline.diffs.{name}.{field}")))?));
@@ -1031,9 +1247,9 @@ fn custom_value(car: &Car, id: &str, surface: Option<&str>) -> Result<Option<f64
     for (head, which) in [("diff.lock_throttle.", 0usize), ("diff.lock_brake.", 1usize)] {
         if let Some(rest) = id.strip_prefix(head) {
             let (g, k) = parse_gk(rest).ok_or_else(|| err("no such knot"))?;
-            let s = surface.ok_or_else(|| err("no surface"))?;
+            let _s = surface.ok_or_else(|| err("no surface"))?;
             let d = car.driveline.diffs.get(g);
-            let curve = (if which == 0 { &d.lock_throttle } else { &d.lock_brake }).on(s);
+            let curve = (if which == 0 { &d.lock_throttle } else { &d.lock_brake }).as_ref();
             let name = ["centre", "front", "rear"][g];
             let field = if which == 0 { "lock_throttle" } else { "lock_brake" };
             let curve = curve.ok_or_else(|| err(&format!("the core has no driveline.diffs.{name}.{field}")))?;
@@ -1042,16 +1258,16 @@ fn custom_value(car: &Car, id: &str, surface: Option<&str>) -> Result<Option<f64
     }
     if let Some(rest) = id.strip_prefix("diff.lock_speed_vel.") {
         let (g, k) = parse_gk(rest).ok_or_else(|| err("no such knot"))?;
-        let s = surface.ok_or_else(|| err("no surface"))?;
-        let curve = car.driveline.diffs.get(g).lock_speed.on(s);
+        let _s = surface.ok_or_else(|| err("no surface"))?;
+        let curve = car.driveline.diffs.get(g).lock_speed.as_ref();
         let name = ["centre", "front", "rear"][g];
         let curve = curve.ok_or_else(|| err(&format!("the core has no driveline.diffs.{name}.lock_speed")))?;
         return Ok(Some(curve.points.get(k).ok_or_else(|| err("no such knot"))?[0]));
     }
     if let Some(rest) = id.strip_prefix("diff.lock_speed_factor.") {
         let (g, k) = parse_gk(rest).ok_or_else(|| err("no such knot"))?;
-        let s = surface.ok_or_else(|| err("no surface"))?;
-        let curve = car.driveline.diffs.get(g).lock_speed.on(s);
+        let _s = surface.ok_or_else(|| err("no surface"))?;
+        let curve = car.driveline.diffs.get(g).lock_speed.as_ref();
         let name = ["centre", "front", "rear"][g];
         let curve = curve.ok_or_else(|| err(&format!("the core has no driveline.diffs.{name}.lock_speed")))?;
         return Ok(Some(curve.points.get(k).ok_or_else(|| err("no such knot"))?[1]));
@@ -1080,19 +1296,19 @@ fn fill_atoms(
         let (field, conv) = slots::param_field(group, stem, &diff_kinds(car));
         let param = car.setup.get(&field).ok_or_else(|| format!("hole {id}: the core has no {field}"))?;
         let value = match part {
-            "min" => &param.min,
-            "max" => &param.max,
-            _ => &param.step,
+            "min" => param.min,
+            "max" => param.max,
+            _ => param.step,
         };
-        let val = Val::L(value.clone());
-        return site_text(conv, &val, surface).ok_or_else(|| format!("hole {id}: no value on {surface:?}"));
+        let val = value.map(Val::N).ok_or_else(|| format!("hole {id}: no value on {surface:?}"))?;
+        return Ok(site_text(conv, &val));
     }
     if let Some(v) = custom_value(car, id, surface)? {
         return Ok(vec![format_value(v)]);
     }
     let slot = slots.get(id).ok_or_else(|| format!("no field for hole {id}"))?;
     let val = slot.bind.get(car).ok_or_else(|| format!("hole {id}: the core has no {}", slot.bind.field()))?;
-    site_text(slot.conv, &val, surface).ok_or_else(|| format!("hole {id}: no value on {surface:?}"))
+    Ok(site_text(slot.conv, &val))
 }
 
 fn fill(car: &Car, slots: &BTreeMap<String, Slot>, id: &str, surface: Option<&str>) -> Result<String, String> {
@@ -1101,6 +1317,22 @@ fn fill(car: &Car, slots: &BTreeMap<String, Slot>, id: &str, surface: Option<&st
 
 /// The surfaces a pack carries its own files for.
 pub const SURFACES: [&str; 3] = ["tarmac", "gravel", "snow"];
+
+/// The car as one of its files reads it: resolved with that file's variant and setup (a surface file and
+/// its options file under the surface's variant, a setup file under its `default-<surface>` setup, the
+/// common file under neither; a file outside the pack's roles under neither).
+fn resolved_for(car: &Car, filename: &str) -> Result<Car, String> {
+    let Some((role, surface)) = file_role(filename) else { return Ok(car.clone()) };
+    let variant = car.variant_for(surface.unwrap_or("")).map(str::to_owned);
+    let setup = match role {
+        Role::Setup => surface.and_then(|s| {
+            let name = format!("default-{s}");
+            car.setups.contains_key(&name).then_some(name)
+        }),
+        _ => None,
+    };
+    car.resolve(variant.as_deref(), setup.as_deref())
+}
 
 /// The parsed trees the car init consumes for `surface`: `common.lsp`, `<surface>.lsp`, `r_<surface>.lsp` and
 /// `setups/d_<surface>.lsp` (the boot's `car_files` in `rbr-standalone`), keyed by that name, lowercased. The
@@ -1153,7 +1385,8 @@ pub fn init_nodes(car: &Car, surface: &str) -> Result<BTreeMap<String, Vec<rbr_f
         let file_surface = file_role(&f.name).and_then(|r| r.1);
         let text = f.lines.join("\n");
         let tree = rbr_formats::lsp::parse(&text).map_err(|e| format!("{}: {e}", f.name))?;
-        out.insert(name.clone(), substituted(tree, car, &slots, file_surface, &f.name)?);
+        let resolved = resolved_for(car, &f.name)?;
+        out.insert(name.clone(), substituted(tree, &resolved, &slots, file_surface, &f.name)?);
     }
     Ok(out)
 }
@@ -1165,13 +1398,14 @@ pub fn export(car: &Car) -> Result<Vec<PackFile>, String> {
     let mut out = Vec::new();
     for f in &ns.files {
         let surface = file_role(&f.name).and_then(|r| r.1);
+        let resolved = resolved_for(car, &f.name)?;
         let text = f.lines.join("\n");
         let mut done = String::with_capacity(text.len());
         let mut rest = text.as_str();
         while let Some(a) = rest.find("{{") {
             let b = rest[a..].find("}}").ok_or_else(|| format!("{}: an unclosed hole", f.name))? + a;
             done.push_str(&rest[..a]);
-            done.push_str(&fill(car, &slots, &rest[a + 2..b], surface).map_err(|e| format!("{}: {e}", f.name))?);
+            done.push_str(&fill(&resolved, &slots, &rest[a + 2..b], surface).map_err(|e| format!("{}: {e}", f.name))?);
             rest = &rest[b + 2..];
         }
         done.push_str(rest);

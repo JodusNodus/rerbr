@@ -55,11 +55,11 @@ fn map_at(map: &[[f32; 2]], x: f32) -> f32 {
 
 impl BuiltDiff {
     fn build(diff: &SpecDiff, peak_torque: f32) -> BuiltDiff {
-        let on = |v: &rbr_car_spec::car::Layered| v.on("tarmac").map_or(0.0, |x| x as f32);
-        let preload = on(&diff.preload_torque).max(0.0);
-        let scale_torque = on(&diff.scale_torque).max(0.0);
-        let lock_power = on(&diff.lock_power).clamp(0.0, 1.0);
-        let lock_coast = on(&diff.lock_coast).clamp(0.0, 1.0);
+        let on = |v: Option<f64>| v.map_or(0.0, |x| x as f32);
+        let preload = on(diff.preload_torque).max(0.0);
+        let scale_torque = on(diff.scale_torque).max(0.0);
+        let lock_power = on(diff.lock_power).clamp(0.0, 1.0);
+        let lock_coast = on(diff.lock_coast).clamp(0.0, 1.0);
         // A source that states lock figures without a kind (an AC-style LSD) is torque-biasing; a diff with
         // neither kind nor figures (an undriven axle's) is open.
         let kind =
@@ -77,9 +77,9 @@ impl BuiltDiff {
             scale_torque,
             lock_power,
             lock_coast,
-            throttle_map: points(diff.lock_throttle.on("tarmac")),
-            brake_map: points(diff.lock_brake.on("tarmac")),
-            speed_map: points(diff.lock_speed.on("tarmac")),
+            throttle_map: points(diff.lock_throttle.as_ref()),
+            brake_map: points(diff.lock_brake.as_ref()),
+            speed_map: points(diff.lock_speed.as_ref()),
             viscous_coeff: lock_power * peak_torque * defaults::VISCOUS_TIME_S,
         }
     }
