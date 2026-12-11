@@ -41,6 +41,11 @@ impl Ngp {
 impl Tyre for Ngp {
     fn reset(&mut self) {}
 
+    fn loaded_radius(&self, load: f32, radius: f32) -> f32 {
+        rerbr_tyre_model::wheel::loaded_radius(f64::from(radius), f64::from(load.max(0.0)), &vertical_of(&self.wheel))
+            as f32
+    }
+
     fn contact(&mut self, x: &Input) -> Force {
         let vertical = vertical_of(&self.wheel);
         let loaded = rerbr_tyre_model::wheel::loaded_radius(f64::from(x.radius), f64::from(x.load), &vertical) as f32;

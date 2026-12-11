@@ -2821,6 +2821,7 @@ dependencies = [
  "rbr-car-spec",
  "rbr-formats",
  "rbr-ngp-car",
+ "rbr-tyre",
  "rerbr-car-contract",
  "rerbr-tyre-model",
 ]

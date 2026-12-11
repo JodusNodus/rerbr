@@ -79,6 +79,13 @@ pub struct Force {
 pub trait Tyre {
     fn reset(&mut self);
     fn contact(&mut self, x: &Input) -> Force;
+    /// The hub's height over the ground under `load` (N) at the unloaded outer `radius` (m): the tyre's
+    /// deflection under load, asked before the step so the car can place the hub by it while solving the
+    /// corner's travel for that load (the two agree to the iteration's accuracy; [`Force::loaded_radius`]
+    /// reports the same figure at the stepped load). The default is no deflection.
+    fn loaded_radius(&self, _load: f32, radius: f32) -> f32 {
+        radius
+    }
 }
 
 /// The tyre's vertical behaviour: how far it deflects under a load, for [`Force::loaded_radius`] and the
@@ -285,6 +292,10 @@ impl Brush {
 impl Tyre for Brush {
     fn reset(&mut self) {
         self.trans = TransState::default();
+    }
+
+    fn loaded_radius(&self, load: f32, radius: f32) -> f32 {
+        loaded_radius(f64::from(radius), f64::from(load.max(0.0)), &self.compound.vertical) as f32
     }
 
     fn contact(&mut self, x: &Input) -> Force {
