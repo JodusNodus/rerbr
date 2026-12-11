@@ -1,6 +1,6 @@
 //! `cargo run --release --example roadtex -- DIFFUSE_DIR OUT.png [litter] [wear]`: the road's long texture (the road look
 //! of Chevron's own values) as a PNG, to look at the wear without building a piece (VARIANT the wear variant, CROWN the
-//! grass crown's share, FULL the whole texture rather than its first two widths).
+//! grass crown's share, FULL the whole texture rather than its first two widths, PLAIN without the repairs).
 use rbr_track_maker::road::{texture_long_tuned, Tune};
 fn main() {
     let a: Vec<String> = std::env::args().collect();
@@ -15,6 +15,7 @@ fn main() {
         variant: std::env::var("VARIANT").ok().and_then(|v| v.parse().ok()).unwrap_or(0),
         store: 1.,
         crown: std::env::var("CROWN").ok().and_then(|v| v.parse().ok()).unwrap_or(0.),
+        repairs: std::env::var("PLAIN").is_err(),
     };
     let dds = texture_long_tuned(
         std::path::Path::new(&a[1]),

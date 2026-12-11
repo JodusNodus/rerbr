@@ -223,11 +223,24 @@ pub struct Tune {
     pub store: f64,
     /// The grass crown down the middle, the share of the width it takes at its widest ([`crown`]; 0: none).
     pub crown: f64,
+    /// Whether the wear's repairs, potholes and cracks are drawn (false: the worn asphalt alone, for a junction's paved
+    /// ground, which folds the texture's middle there and back: each one became rows of mirrored ovals there).
+    pub repairs: bool,
 }
 
 impl Default for Tune {
     fn default() -> Self {
-        Tune { tracks: 1., leaves: 1., grain: 0., contrast: 1., wear: 0., variant: 0, store: 1., crown: 0. }
+        Tune {
+            tracks: 1.,
+            leaves: 1.,
+            grain: 0.,
+            contrast: 1.,
+            wear: 0.,
+            variant: 0,
+            store: 1.,
+            crown: 0.,
+            repairs: true,
+        }
     }
 }
 
@@ -404,7 +417,7 @@ pub fn texture_long_pixels(
                 }
             }
             let mut groove = 0.;
-            if let Some(w) = &wear {
+            if let Some(w) = wear.as_ref().filter(|_| tune.repairs) {
                 let t = w.at(x, y);
                 shade *= 1. + (f64::from(t.shade) - 1.) * tune.wear;
                 smoothing = f64::max(smoothing, f64::from(t.smooth) * tune.wear);
@@ -420,7 +433,7 @@ pub fn texture_long_pixels(
                     - 0.5;
                 let g2 = noise(32, u * 340., v * 340., 340, long * 340) - 0.5;
                 let agg = rnd(33, x as i64, y as i64);
-                let fresh = wear.as_ref().map_or(0., |w| f64::from(w.at(x, y).smooth)) * 0.6;
+                let fresh = wear.as_ref().filter(|_| tune.repairs).map_or(0., |w| f64::from(w.at(x, y).smooth)) * 0.6;
                 let g = if wear.is_some() && !loose {
                     // Chip seal seen from a car: a fine, even speckle (one texel, about a centimetre) over a
                     // soft one, a few pale and dark aggregate tips, less where the tyres have polished it.
@@ -901,7 +914,17 @@ mod tests {
     fn the_tune_defaults_reproduce_the_plain_texture() {
         assert_eq!(
             Tune::default(),
-            Tune { tracks: 1., leaves: 1., grain: 0., contrast: 1., wear: 0., variant: 0, store: 1., crown: 0. }
+            Tune {
+                tracks: 1.,
+                leaves: 1.,
+                grain: 0.,
+                contrast: 1.,
+                wear: 0.,
+                variant: 0,
+                store: 1.,
+                crown: 0.,
+                repairs: true
+            }
         );
     }
 

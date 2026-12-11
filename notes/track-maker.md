@@ -1273,8 +1273,9 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   4790-4805 m); mirrored about 0.2 the triangles across it folded the texture into streaks across the road. The pale
   kerb along the junction's edge at s 4795-4812 (route 4816-4833) was Theux's hand gutter running through the mouths
   (`road-look.json`, now route 4790-4815; Street View m4820 and the aerial put the kerb on the main road's south edge).
-  Open there: the stage road's section draws tan, the junction's ground grey, with a straight seam between (Street View:
-  one grey asphalt). The paved ground counts from 0.2 m outside the edge. A
+  There the stage road's section draws tan and the junction's ground grey, a straight seam between (Street View: one
+  grey asphalt); the two materials differ by the user's 8 Dec rule (`Look::side_key`). The paved ground counts from
+  0.2 m outside the edge. A
   chamfer's foot takes 0.03 more than the edge (`FLUSH_FOOT`): on one u with it the chamfer drew a single texture column,
   a comb of bars along the edge (Theux route 4019 m, close view).
 - Junction grounds (`sideroads::Paved`) stand on one 0.5 m lattice, their texture lies by the ground's own coordinates
@@ -1283,6 +1284,10 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   phase: patches of one in the other, crazy paving from the seat (the user's note 36 spot). Raising the ground from 0.3
   to 0.75 of the ribbon's lift changed nothing: it was not the terrain showing through. Under the stage road's ribbon the
   ground lies 8 mm below it (`PAD_UNDER`): settled on the cambered bend it stood through the ribbon's edge in steps.
+  It takes its road's material plain (`build::PAD_VARIANT`, `road::Tune::repairs` off, no wheel tracks, no normal map):
+  folded there and back every metre, each repair, pothole and wheel path's edge in the texture's middle fifth stood as
+  rows of mirrored ovals or zigzags over the junction (Theux route 1850-1858 m; u held at 0.5 they went, so they were
+  the fold's; moving the repairs off the middle or taking 0.45-0.55 only changed their shape).
 - A side road's hand-dirt apron (`build`, after `sideroads::build`) keeps the stage's arc and starts two metres before
   the mouth: with the side road's own arc (a few metres) its texture took the light of the stage's first section, mud as
   dark as the asphalt under it, so the apron of 8 Dec never showed; its texture also fades in over its first two metres

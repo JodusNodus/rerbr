@@ -916,6 +916,8 @@ const DIRT_VARIANT: usize = 300_000;
 const DAMP_VARIANT: usize = 400_000;
 /// The shoulders' materials, one per light gain and leaf level of the road variants.
 const SHOULDER_VARIANT: usize = 500_000;
+/// Material ids of the junctions' paved ground: the side road's material without its repairs (`road::Tune::repairs`).
+const PAD_VARIANT: usize = 600_000;
 /// The gutters' materials, one per light gain.
 const GUTTER_VARIANT: usize = 100_000;
 /// Metres either way the chamfer's flush reaches past where the edge meets another surface (it fades in over the edge's
@@ -2383,7 +2385,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                     markings: over.iter().map(|m| look::Marking { from: r.from, to, ..(*m).clone() }).collect(),
                     ..l.clone()
                 };
-                let g = Grid::new(r.triangles.iter().collect(), 4.);
+                let g = Grid::new(r.triangles.iter().chain(&r.pad).collect(), 4.);
                 marks.extend(look::paint(&own, &|s| s, &r.centre, &r.shift, &g, &|_| [0.; 2]));
             }
             marks
@@ -2854,7 +2856,8 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         variants.entry(keys[(*i as usize).min(keys.len() - 1)]).or_default().push(flush(t));
     }
     // With a road look the side roads take the material of the stage road's section beside them (the base material
-    // has no light gain: it shows pale).
+    // has no light gain: it shows pale); a junction's paved ground that material's plain twin (PAD_VARIANT + index).
+    let mut pads = BTreeMap::<(i32, usize), Vec<Triangle>>::new();
     if let Some((l, route_from)) = look {
         for r in &stubs.by_road {
             // (the road the line was on: that road's section, not the one at the mouth, where the look changes)
@@ -2865,6 +2868,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             let own = r.follows.is_none() && l.surface.wear > 0.;
             let key = if own { look::Look::side_key(key, &r.class) } else { key };
             variants.entry(key).or_default().extend_from_slice(triangles);
+            pads.entry(key).or_default().extend_from_slice(&r.pad);
         }
     }
     if let Some(key) = lane_stone.filter(|_| !track_gravel.is_empty()) {
@@ -2877,6 +2881,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         (TRACK_GRAVEL, 0, if lane_stone.is_some() { [].iter() } else { track_gravel.iter() }),
     ];
     drawn.extend(variants.values().enumerate().map(|(k, t)| (ROAD_VARIANT + k, 0, t.iter())));
+    drawn.extend(pads.values().enumerate().map(|(k, t)| (PAD_VARIANT + k, 0, t.iter())));
     drawn.extend(shoulders.values().enumerate().map(|(k, t)| (SHOULDER_VARIANT + k, 0, t.iter())));
     drawn.extend(gutter_variants.values().enumerate().map(|(k, t)| (GUTTER_VARIANT + k, 0, t.iter())));
     drawn.extend(aprons.iter().enumerate().map(|(k, (_, t))| (DIRT_VARIANT + k, 0, t.iter())));
@@ -3365,6 +3370,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                             variant: 0,
                             store: 1.,
                             crown: 0.,
+                            repairs: true,
                         };
                         (
                             road::texture_long_tuned(dir, target, look::Look::values((0, 0)).1 as f32, edged, &tune)?,
@@ -3400,6 +3406,7 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             variant: 0,
             store: 1.,
             crown: 0.,
+            repairs: true,
         };
         // With wear the road's diffuse is stored `STORE` times brighter (DXT's 5:6:5 grid is coarse against a dark
         // grey's hue) and the material's light takes it back.
@@ -3466,6 +3473,42 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         }
         // The shoulder strips: one texture per leaf level, the light gain of the road beside them.
         control.say("textures: road variants and normal maps done");
+        // The junctions' paved ground: its road's material, plain (no wheel tracks, repairs or cracks, no normal map).
+        // It folds the texture's middle fifth there and back (`sideroads::ACROSS`), and every repair, pothole and wheel
+        // path's edge there stood as rows of mirrored ovals over the junction (Theux route 1850-1858 m).
+        let mut plain = {
+            use rayon::prelude::*;
+            let mut seen = HashSet::new();
+            let levels: Vec<(i32, usize)> = pads.keys().copied().filter(|key| seen.insert(key.1)).collect();
+            let gravel = input.photo_pack().and_then(|pack| pack.gravel_photo());
+            levels
+                .par_iter()
+                .map(|key| {
+                    let (_, litter) = look::Look::values(*key);
+                    let variant = look::Look::wear_variant(*key);
+                    let tune = road::Tune { variant, store: f64::from(stored), tracks: 0., repairs: false, ..tune };
+                    let tint = std::array::from_fn(|c| target[c] * stored * l.tint_of(*key)[c]);
+                    let photo = gravel.as_deref().filter(|_| variant == crate::roadwear::UNPAVED).unwrap_or(dir);
+                    (key.1, road::texture_long_tuned(photo, tint, litter as f32, edged, &tune))
+                })
+                .collect::<HashMap<usize, Result<Vec<u8>, String>>>()
+        };
+        let mut plain_level = HashMap::<usize, String>::new();
+        for (k, key) in pads.keys().enumerate() {
+            let (gain, _) = look::Look::values(*key);
+            if let std::collections::hash_map::Entry::Vacant(slot) = plain_level.entry(key.1) {
+                slot.insert(bank.put(plain.remove(&key.1).expect("made above")?, "dds")?);
+            }
+            let name = format!("tm\\p{k}");
+            let light = materials::Extras {
+                light: Some([gain as f32 / stored.powf(road::STORE_GAMMA); 2]),
+                sheen,
+                ..Default::default()
+            };
+            materials::section_with(&mut sections, &name, &plain_level[&key.1], true, &light);
+            names.push(name.clone());
+            extra_names.insert(PAD_VARIANT + k, name);
+        }
         let mut shoulder_tex = HashMap::<usize, String>::new();
         for (k, key) in shoulders.keys().enumerate() {
             let (gain, litter) = look::Look::values(*key);

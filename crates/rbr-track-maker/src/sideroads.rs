@@ -57,6 +57,8 @@ pub struct Road {
     pub from: f64,
     /// The junction's paved ground from the survey ([`junction`]), drawn with the road.
     pub ground: Option<Paved>,
+    /// That ground's drawn triangles, apart from the road's: it takes a plain texture of the road's asphalt (`build`).
+    pub pad: Vec<Triangle>,
 }
 
 /// The ribbons of `roads` on the surface `grid` (the stage's ground out to the drawn edge, and the road), `period` metres a
@@ -276,9 +278,8 @@ pub fn build(
                     }
                 }
             }
-            triangles.extend(paved);
         }
-        out.drawn.extend(triangles.iter().copied());
+        out.drawn.extend(triangles.iter().chain(&paved).copied());
         let from = if r.follows.is_some() { 1. } else { back.len() as f64 + 1. };
         out.by_road.push(Road {
             start,
@@ -289,6 +290,7 @@ pub fn build(
             centre,
             shift,
             ground,
+            pad: paved,
         });
     }
     out
