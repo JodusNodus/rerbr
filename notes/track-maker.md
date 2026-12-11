@@ -160,7 +160,7 @@ sheets). Same sources and bake files always give the same stage; agents edit bak
 | `--yards osm\|off` | off | Loose surface ids on tracks, drives, farmyards |
 | `--verge-grass on\|off\|tufts` (`verge_grass`), `--tuft-cards DIR` (`tuft_cards`) | on | Verge tufts and strips |
 | `--verge-cut off` | on with `--lidar` | Ditches from LiDAR ground |
-| `--rock on\|off`, `--rock-bare A-B,...`, `--rock-dump FILE` | on with `--lidar` (Chevron off) | Rock faces |
+| `--rock on\|off`, `--rock-bare A-B,...`, `--rock-dump FILE` | on with `--lidar` | Rock faces |
 | `--ground-detail DIR`, `--woods-detail DIR` | none | Detail layers (also building photos) |
 | `--surf-ground DIR`, `--surf-woods DIR` | none | Photo slot packs |
 | `--ground-class DIR` (`ground_class`) | off | Land classes (needs `ground_detail`) |
@@ -506,6 +506,10 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   all connect well"). On a yard's share the corners have no edge soil, verge band, woods' grass or litter
   (`build::class_corners`), and a yard over 0.5 % of a tile keeps one of its four material slots ahead of the third
   structural class (`detail::slots`): beside a wooded verge the drive's mouth drew as the first slot's leaf litter.
+- A yard is level (`landclass::level_yards`, `YARD_LEVEL` 15-25°): on a steeper face its share turns to plough soil. The
+  ortho's pale bare ground on a cut classed as yard drew a grey gravel slab and took the woods' floor off (Chevron route
+  9715 m left, Street View dark earth and mossy rock; 5590-5610 m left a whole grass bank, the video's grass). Open: the
+  bank's flatter foot and lip there stay a jagged grey yard strip.
 - A yard at a house is led to the road (`landclass::Map::leads`): a yard component within `HOUSING` of a dwelling that
   ends up to `YARD_LEAD` 6 m short of the shoulder gets a strip of yard 3 m wide along the shortest way over open
   ground (Theux route 4900 m: Street View's block paving meets the asphalt, ours stopped at 2 m of lawn).
@@ -576,7 +580,9 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   9.6-11.3 km gorge; at 45°/1.5 m it fires on soil banks; intensity does not tell rock from ivy). Painted `SLATE` to `MOSS`, one
   hue a pixel snapped to the 5-6-5 grid (`snap`; a test bounds the hue spread), luma 12-24, rock detail over 20°; vegetation
   dropped only inside `--rock-bare`. The face is the smooth 1 m terrain; a LiDAR-following face needs a collision change (not
-  done).
+  done). `--rock-dump` rows are route metres (`lo` + arc ran 41 m short by 9.7 km) with `angle`, the steepest chord rising
+  `RISE`: Street View's slate slabs at Chevron route 10.1-10.2 km left dip at 44-51° (missed), the brushy bank at 9.69-9.75 km
+  is 41-54° and its mossy outcrop at 9.71 km 63-69° (found); angle alone cannot tell them apart.
 - Bank props (`bankprops.rs`, drawn only): per 1.6 m world cell within 9 m of the road under crowns, root fans and stones on faces
   (≥ 22°), sticks, logs and stones at the foot, 3-5 roots per trunk ≥ 8 m on slopes ≥ 20°; generated meshes (+0.84 % triangles),
   BC7 (`propmodel::dds`, DXT1 turned dark colours rust and teal); albedo far darker than it reads (roots (22,17,13)).

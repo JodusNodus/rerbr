@@ -962,11 +962,13 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         Some((cloud, edges)) if a.rock.as_deref() != Some("off") => {
             let rock = crate::rock::Rock::new(&road, edges.clone(), cloud);
             if let Some(out) = &a.rock_dump {
-                let mut text = String::from("route,side,top,steep,face\n");
+                // (route metres, not `lo` + arc: the fitted line's arc ran 41 m short of the route by Chevron's 9.7 km)
+                let mut text = String::from("route,side,top,steep,angle,face\n");
                 for k in 0..rock.stations() {
+                    let route = fitted_to_route(&full, &road, k as f64);
                     for (side, name) in ["left", "right"].into_iter().enumerate() {
-                        let (top, steep, face) = rock.section(side, k);
-                        text += &format!("{},{name},{top:.2},{steep:.2},{}\n", lo + k as f64, u8::from(face));
+                        let (top, steep, angle, face) = rock.section(side, k);
+                        text += &format!("{route:.0},{name},{top:.2},{steep:.2},{angle:.0},{}\n", u8::from(face));
                     }
                 }
                 std::fs::write(out, text).map_err(|e| format!("{}: {e}", out.display()))?;

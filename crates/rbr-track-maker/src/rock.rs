@@ -149,13 +149,18 @@ impl<'a> Rock<'a> {
         self.stations
     }
 
-    /// A station's side (0 left, 1 right): the highest bin over the strip, the steep chord's rise and whether the
-    /// station lies in a face, for a dump.
-    pub fn section(&self, side: usize, k: usize) -> (f32, f32, bool) {
+    /// A station's side (0 left, 1 right): the highest bin over the strip, the steep chord's rise, the steepest chord
+    /// rising [`RISE`] or more (degrees) and whether the station lies in a face, for a dump.
+    pub fn section(&self, side: usize, k: usize) -> (f32, f32, f32, bool) {
         let rise = &self.heights[side][k * self.across..(k + 1) * self.across];
         let top = rise.iter().copied().filter(|v| !v.is_nan()).fold(0., f32::max);
         let steep = chord(rise, SLOPE).map_or(0., |c| c.2);
-        (top, steep, self.face[side][k * self.across..(k + 1) * self.across].iter().any(|&w| w > 0.))
+        let angle = (0..rise.len())
+            .flat_map(|a| (a + 2..rise.len()).map(move |b| (b - a, rise[b] - rise[a])))
+            .filter(|&(_, dz)| dz >= RISE)
+            .map(|(n, dz)| dz.atan2(n as f32 * ACROSS as f32).to_degrees())
+            .fold(0., f32::max);
+        (top, steep, angle, self.face[side][k * self.across..(k + 1) * self.across].iter().any(|&w| w > 0.))
     }
 }
 
