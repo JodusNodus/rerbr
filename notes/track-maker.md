@@ -506,6 +506,9 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   all connect well"). On a yard's share the corners have no edge soil, verge band, woods' grass or litter
   (`build::class_corners`), and a yard over 0.5 % of a tile keeps one of its four material slots ahead of the third
   structural class (`detail::slots`): beside a wooded verge the drive's mouth drew as the first slot's leaf litter.
+- A class without a slot in its tile draws in its kin's (`detail::KIN`, `class_weights`): bank soil and litter, rock and face,
+  the woods' grass and the verge or meadow; else in the first slot. A wooded bank's soil without a slot drew as the first
+  slot's grass, a pale green slab (Chevron route 9150 m left; Street View dark earth under fern and bramble).
 - A yard is level (`landclass::level_yards`, `YARD_LEVEL` 15-25°): on a steeper face its share turns to plough soil. The
   ortho's pale bare ground on a cut classed as yard drew a grey gravel slab and took the woods' floor off (Chevron route
   9715 m left, Street View dark earth and mossy rock; 5590-5610 m left a whole grass bank, the video's grass). Open: the

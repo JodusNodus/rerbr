@@ -845,7 +845,18 @@ pub fn slots(tally: &[f32; POOL]) -> [usize; 4] {
     out
 }
 
-/// The vertex weights of `slots` for these corner `shares`: the classes not in a slot go to the first.
+/// The pool entries whose slot a class without one shares ([`class_weights`]), nearest first.
+const KIN: [(usize, [usize; 2]); 6] = [
+    (SOIL_BANK, [crate::landclass::OPEN, crate::landclass::OPEN + 2]),
+    (crate::landclass::OPEN, [SOIL_BANK, WOOD_GRASS]),
+    (crate::landclass::OPEN + 1, [crate::landclass::OPEN + 2, SOIL_BANK]),
+    (crate::landclass::OPEN + 2, [crate::landclass::OPEN + 1, SOIL_BANK]),
+    (WOOD_GRASS, [VERGE, 0]),
+    (VERGE, [WOOD_GRASS, 0]),
+];
+
+/// The vertex weights of `slots` for these corner `shares`: a class not in a slot goes to its kin's ([`KIN`]), else
+/// the first.
 pub fn class_weights(shares: &[f32; POOL], slots: [usize; 4]) -> [u8; 3] {
     let mut q = [0f32; 4];
     let mut used = [false; POOL];
@@ -853,6 +864,16 @@ pub fn class_weights(shares: &[f32; POOL], slots: [usize; 4]) -> [u8; 3] {
         if !used[c] {
             used[c] = true;
             q[i] = shares[c];
+        }
+    }
+    // A class without a slot goes to its kin's before the first: the bank's soil to the litter and back, the rock to
+    // the face and back, the woods' grass and the verge to each other or the meadow. On a tile whose first slot was
+    // grass a wooded bank's soil drew as a pale green slab (Chevron route 9150 m left).
+    for (c, kin) in KIN {
+        if !used[c] && shares[c] > 0. {
+            if let Some(i) = kin.iter().find_map(|k| slots.iter().position(|s| s == k)) {
+                q[i] += shares[c];
+            }
         }
     }
     q[0] += (1. - q.iter().sum::<f32>()).max(0.);
@@ -919,6 +940,11 @@ mod tests {
         // The woods' grass keeps a slot at a sliver of the total: its share would otherwise fall to the first slot.
         let sliver = slots(&[100., 0., 0., 0., 0., 50., 0., 0., 0., 0.5, 0.]);
         assert!(sliver.contains(&WOOD_GRASS));
+        // A bank's soil without a slot draws as the litter (the second slot here), not as the first slot's meadow.
+        let mut bank = [0f32; POOL];
+        bank[SOIL_BANK] = 1.;
+        assert_eq!(class_weights(&bank, [0, crate::landclass::OPEN, WOOD_GRASS, VERGE]), [255, 0, 0]);
+        assert_eq!(class_weights(&bank, [0, 1, 2, 3]), [0, 0, 0]);
     }
 
     #[test]
