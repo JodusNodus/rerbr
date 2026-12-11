@@ -172,10 +172,12 @@ same-build unchanged), the straight-line schedules (launch, locked and threshold
 ported metrics and the report, all over `&mut dyn CarPhysics`/`&mut dyn WorldQuery` only (no `rbr-physics`,
 `rbr-tyre`, `rbr-ngp-car` or `rerbr-car-physics` dependency; in `rust-check.sh`'s no-`rbr-physics` list).
 `rbr-standalone --car-tests --boot --stage pad-tarmac` (the stage defaults to the pad) runs every pack in
-`RBR_CAR_PACKS`, else `RBR_RSF/rsfdata/cars`, in two tyre pairings (`--ct-pairing both|a|b`, default both):
-`a-ngp-tyre` both cars on NGP's tyre (ours from the pack's tables through `rbr_tyre`, as `pace.rs` chooses `ngp`),
-which tests the car; and `b-brush` both on our calibrated brush (`ct-tyre brush-ngp`, NGP through the
-`ngp-brush` profile), which tests the tyre. Our engine is `--ct-engine curve|realistic` (default `curve`).
+`RBR_CAR_PACKS`, else `RBR_RSF/rsfdata/cars`, in two comparisons (`--ct-pairing both|plain|brush`, default both;
+our car runs only our own engine and tyre models): `plain`, our car on our brush (`--ct-tyre
+brush-default|brush-ngp`, default `brush-ngp` as `pace.rs` chooses) against bare NGP; and `brush`, the
+attribution pairing, our car on the calibrated brush (`brush-ngp`) against NGP on the same brush through the
+`ngp-brush` profile — where the two agree, the car's error is not the tyre's. Our engine is
+`--ct-engine curve|realistic` (default `curve`).
 NGP runs through `NgpCar` (restarted from the boot snapshot per run, the pairing's profile fitted at boot);
 the physical car is built from the same pack's spec core by one `build_physical_car` function in
 `car_tests.rs` (`build_with` with the pairing's tyres and engine). `--out DIR` (default
@@ -187,8 +189,8 @@ perturbation is omitted and the steering perturbation (one payload step, alterna
 run/motion) stands alone: 8 runs per test on the first car of each layout (Alpine A110 RWD, Audi quattro A2
 AWD, Citroën C2 FWD in the first run), the floor per test × metric the largest per-car spread.
 
-World: the physical car drives through `StageWorld`, measured at 4.5 µs per `ground` call over 2000 calls on
-the pad (projected 34 s for the full run's ~7.6M calls); `--ct-world flat` switches to the pad's flat plane at
+World: the physical car drives through `StageWorld`, measured at 4.5–8.2 µs per `ground` call over 2000 calls on
+the pad (projected 123 s for the full run's ~15.1M calls); `--ct-world flat` switches to the pad's flat plane at
 its own surface tag 37 values (friction 1.300/1.040) when a machine is slower. Aids are the runner's
 (`--auto-gears`, `--gear-guard`, `--neutral-lock`, `--clutch-help`; defaults off/on/off/on, recorded in the
 report); braking and coast boot NGP with clutch help off, as `brake_test.py` drives them, so `--clutch-help`
@@ -200,17 +202,18 @@ absolute travels sit on different datums and signs), the understeer gradient in 
 note's deg/g has no per-car lock in the contract), and the flat-out/coast runs stop at the pad's edge
 (1400 m from the start) or the top-speed plateau.
 
-First full run (42 RSF packs × 2 pairings, 5292 car × metric pairs): pairing a passes 46.4 %, pairing b
-28.6 %, against the bar (90 %, no whole-test failures; 411 whole-test failures combined). The pairings
-separate the errors: in a, brakes pass 501/546 (median distance −1.6 %) and no verdict flips, where b's
-locked braking fails by design (median +11.7 % at 100 km/h: our brush keeps less grip once a wheel locks,
-the known tyre difference, not a chassis failure) and 4 RWD verdicts flip. Tyre-independent in both:
-launch (8/168, 0–100 median +19 %/+21 %, the known gap), coast (0/126, our rolling coefficient ≈0 on
-either tyre against NGP's ≈0.006), roll (36–33/504) and most of suspension+steering — the chassis and
-steering, not the tyre. Medians in a: top speed −0.6 %, peak lateral g −5.8 %, CG height −2.1 %. The
-steering-only noise floors are mostly zero (straight-line tests) to small in both pairings (circle βpeak
-1.6° in a, the one chaotic metric), so the bands, not the floor, set most tolerances. Recalibrate the bar
-after the fidelity rounds, as decision 1 says.
+First full run (42 RSF packs × 2 pairings, 5292 car × metric pairs): plain passes 30.0 %, brush 28.6 %,
+against the bar (90 %, no whole-test failures; 502 whole-test failures combined). The attribution pairing
+separates the tyre's share: locked braking is +27 %/+32 % (100/150 km/h median distance) in plain but
++12 %/+10 % in brush — about half the plain locked-brake gap is the brush's locked-wheel grip against
+NGP's sliding model (the known tyre difference), the rest is the car's brakes. Everything else is nearly
+identical across the pairings and so is the car's: launch (8/168 in both, 0–100 median +18 %/+21 %, the
+known gap), coast (0/126 in both, our rolling coefficient ≈0 against NGP's ≈0.006), roll (36–33/504),
+rest (346–343/420), top speed (median +0.1 %/−0.4 %) and peak lateral g (−7.4 %/−6.8 %). One verdict flips
+in plain (Fiat 131) and four RWD verdicts flip in brush (Alpine, Lada, both Porsches). The steering-only
+noise floors are mostly zero (straight-line tests) to small in both pairings (circle βpeak 1.6° in plain,
+the one chaotic metric), so the bands, not the floor, set most tolerances. Recalibrate the bar after the
+fidelity rounds, as decision 1 says.
 
 ## Spec fields per subsystem
 
