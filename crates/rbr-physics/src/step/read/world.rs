@@ -1,4 +1,42 @@
+use crate::collision::layout::CollisionView;
 use crate::step::runner::Runner;
+use rerbr_car_contract::{GroundHit, SurfaceRead, WorldQuery};
+
+use super::state;
+
+/// The stage as a [`WorldQuery`] (contract item 2): the ground query on the typed collision state
+/// (`CollisionView::ground_hit` over the unheld image, the held collision state where the runner holds it) and
+/// the material read from the stage definition's material entries, the values NGP's wheel blends.
+pub struct StageWorld<'a>(pub &'a Runner);
+
+impl WorldQuery for StageWorld<'_> {
+    fn ground(&self, from: [f32; 3], dir: [f32; 3], len: f32) -> Option<GroundHit> {
+        state(self.0, |s| {
+            let mut view = match s.held {
+                Some(t) => t.car.collision.view(&mut s.mem).with_entities(Some(&t.entities)),
+                None => CollisionView::image(&mut s.mem),
+            };
+            view.ground_hit(from, dir, len)
+        })
+    }
+
+    fn surface(&self, tag: u32) -> SurfaceRead {
+        use crate::physics_core::layout::material;
+        state(self.0, |s| {
+            let mem = &s.mem;
+            if mem.u32(material::PHYSICS_DEF) == 0 {
+                return SurfaceRead { class: 0, friction_static: 0.0, friction_kinetic: 0.0, wetness: 0.0 };
+            }
+            let entry = material::tag_entry(mem, material::manager(mem), tag);
+            SurfaceRead {
+                class: mem.u32(entry + material::CLASS_AT),
+                friction_static: mem.f32(entry + material::STATIC_AT),
+                friction_kinetic: mem.f32(entry + material::KINETIC_AT),
+                wetness: mem.f32(entry + material::WATER_FACTOR_AT),
+            }
+        })
+    }
+}
 
 /// The time keeper after the step, for the autopilot's finish check.
 pub fn time_keeper(runner: &Runner) -> rbr_gameplay::timing::TimeKeeper {

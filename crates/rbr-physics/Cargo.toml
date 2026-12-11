@@ -23,6 +23,7 @@ rbr-formats = { path = "../rbr-formats" }
 rbr-gameplay = { path = "../rbr-gameplay" }
 rbr-math = { path = "../rbr-math" }
 rbr-recording = { path = "../rbr-recording" }
+rerbr-car-contract = { path = "../rerbr-car-contract" }
 memmap2 = "0.9"
 
 [target.'cfg(windows)'.dependencies]

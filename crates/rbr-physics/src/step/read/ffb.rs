@@ -78,6 +78,11 @@ pub fn caster_inputs(runner: &Runner, step: &[SteerTorque]) -> (Vec<Option<(f32,
     })
 }
 
+/// The steering's rack target after the step (`CCar`'s steering target cell, m): positive steers right.
+pub fn steer_rack(runner: &Runner) -> f32 {
+    state(runner, |s| s.car(|view, car| view.steer_target(car)))
+}
+
 /// The force the wheel gets, in [-1, 1] before the player's settings: `torque` through NGP's curve at the car's
 /// sensitivity, 0 while muted or the override timer runs.
 pub fn ffb_force(runner: &Runner, torque: f32) -> f32 {

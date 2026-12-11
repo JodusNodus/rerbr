@@ -80,6 +80,13 @@ pub fn tyre_temperatures(runner: &Runner) -> [rbr_recording::tyre::Tyre; 4] {
     })
 }
 
+/// Each wheel's first material tag as the last probe blend left it (`CWheel::Unk9900`'s stored first tag);
+/// `None` for a wheel not built.
+pub fn wheel_surface_tags(runner: &Runner) -> [Option<u32>; 4] {
+    use crate::wheel::layout::LAST_TAG_1;
+    state(runner, |s| s.wheels().map(|wheel| (wheel != 0).then(|| s.mem.u32(wheel + LAST_TAG_1))))
+}
+
 /// Each wheel's tyre `HubOffset`, 0 for a wheel not built.
 pub fn hub_offsets(runner: &Runner) -> [f32; 4] {
     use crate::wheel::layout::{TYRE_DEF, TYRE_DEF_HUB_OFFSET};
