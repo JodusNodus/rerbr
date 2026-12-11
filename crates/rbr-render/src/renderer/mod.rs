@@ -139,6 +139,11 @@ pub struct Renderer {
     /// The low ground the height fog settles on (`None` on a stage without one).
     fog_ground: Option<crate::height_fog::Ground>,
     shadow_frame: wgpu::BindGroup,
+    /// The arguments of the stage passes' multi-draws, written each frame ([`Renderer::record`]); `None` where the
+    /// device cannot draw them (`meshes::scene_args`).
+    scene_args: Option<wgpu::Buffer>,
+    /// How many arguments the frame's passes so far put there.
+    scene_args_used: std::cell::Cell<usize>,
     /// The car's shadow map's depth range per block, redrawn with it.
     shadow_range: shadows::ShadowRange,
     /// The sun's first cascade's depth range per block, redrawn with it.
