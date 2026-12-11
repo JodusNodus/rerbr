@@ -364,8 +364,8 @@ impl Tyre for Brush {
         // Rolling resistance (the brush has none at zero slip): a moment on the wheel opposing its spin,
         // smoothed to zero at standstill (the 0.5 m/s knee of the old drag form, on the spin's own speed).
         let spin_speed = x.spin * x.radius;
-        let rolling_moment = -self.compound.rolling_resistance * x.load * x.radius
-            * spin_speed / (spin_speed * spin_speed + 0.25).sqrt();
+        let rolling_moment = -self.compound.rolling_resistance * x.load * x.radius * spin_speed
+            / (spin_speed * spin_speed + 0.25).sqrt();
         Force {
             forward,
             left,
@@ -416,7 +416,10 @@ mod tests {
         let straight = settle(&mut t, &rolling(15.0, 0.0), 300);
         assert!(straight.forward.abs() < 0.01, "{straight:?}");
         let rr = default_compound().rolling_resistance;
-        assert!(straight.rolling_moment < 0.0 && (straight.rolling_moment + rr * 4000.0 * 0.315).abs() < 1.0, "{straight:?}");
+        assert!(
+            straight.rolling_moment < 0.0 && (straight.rolling_moment + rr * 4000.0 * 0.315).abs() < 1.0,
+            "{straight:?}"
+        );
         assert!(straight.left.abs() < 0.01 && straight.long_slip.abs() < 1e-6, "{straight:?}");
         // Driving: spin above rolling speed.
         let driving = settle(&mut t, &Input { spin: rolling(15.0, 0.0).spin * 1.1, ..rolling(15.0, 0.0) }, 300);
@@ -455,8 +458,13 @@ mod tests {
             }
         }
         let decel = f64::from((at_2s.unwrap() - v) / 4.0);
-        let expected = coeff * 9.80665 * f64::from(mass) / (f64::from(mass) + f64::from(inertia) / f64::from(radius).powi(2));
-        assert!((decel / expected - 1.0).abs() < 0.10, "decel {decel} expected {expected} (v {} -> {v})", at_2s.unwrap());
+        let expected =
+            coeff * 9.80665 * f64::from(mass) / (f64::from(mass) + f64::from(inertia) / f64::from(radius).powi(2));
+        assert!(
+            (decel / expected - 1.0).abs() < 0.10,
+            "decel {decel} expected {expected} (v {} -> {v})",
+            at_2s.unwrap()
+        );
         // And the coefficient is the compound's: doubling it (nearly) doubles the deceleration.
         let mut tyre2 = Brush::new(BrushCompound { rolling_resistance: compound.rolling_resistance * 2.0, ..compound });
         let (mut v2, mut spin2) = (20.0f32, 20.0 / 0.315);
