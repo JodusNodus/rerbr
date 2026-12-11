@@ -815,6 +815,9 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   `BARK_HUE` 1.08/0.95/0.75 (lilac at 1.05/0.95/0.85, tan at 1.1/0.95/0.7); `graded_leaves` gives non-leafy texels grey-brown
   (bark went ochre); bare grades G ≥ R (R>G>B bark turned pink under the sky light). Very dark atlases do not render dark: grades
   of 0.035-0.09 came out pale sage, beige or mauve-grey.
+  Plants under 1.5 m (ferns, bracken, low cover) do not follow their texture on screen: the fern grade halved (texture mean
+  31 to 17) left Chevron s8200-8350 right's pale sage fronds as they were. The renderer lights them as tufts
+  (`rbr-render` `foliage::GRASS`), so their colour is the renderer's to fix, not the manifest's.
 - Woods canopy: the video's big woods are gold and olive crowns with dark twigs; ours were flat pale cream. A tree-set
   entry's `"wood": true|false` draws it only in a closed wood (`CLOSED_WOOD` 280 trees in the 5 x 5 cells of 30 m, ~125 a
   hectare) or only outside one; the copies are the same models, so every pick (and collision) stays. Stand density (fill or 6
