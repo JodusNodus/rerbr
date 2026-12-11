@@ -3099,8 +3099,10 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         // reaches (as a bare side's below): at the crowns' partial cover a lawn showed through it (Theux s2150 right).
         let litter: [f64; 3] = std::array::from_fn(|k| {
             let side = sward.side(t.pos[k][0], t.pos[k][1]);
+            // (up to a cut's face: a stretch is the verge at its foot, the face above it under the crowns is the woods'
+            // floor; a grazed strip at the foot of the rock cut drew the whole face as grass, Chevron route 11.56-11.75 km left)
             if side.is_some_and(crate::sward::Side::owns_ground) {
-                return 0.;
+                return litter[k] * f64::from(bank::face_share(steep));
             }
             let (strip, share) = sward.floor(t.pos[k][0], t.pos[k][1]).unwrap_or_default();
             let patch_of = |floor| if verge_look && litter_patches(floor) { woods_verge_patch(t.pos[k]) } else { 0. };

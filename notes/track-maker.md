@@ -704,7 +704,10 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   0, tufts `grass::FLOOR_KEEP` 0.15 of 0.15-0.3 m, fringe x0.3, no strips. The crowns are the woods' (`litter::Crowns`): Chevron
   s1460 right (a house, a willow) has none within 8 m and stays mown. A hand `verges` stretch of any kind but `none` owns its
   side's ground over the whole reach, canopy or not (`sward::Side::owns_ground`: no woods' litter): Chevron s2440-2500 left (hand
-  mown), where Street View has short grass 4-5 m to the trees. The floor holds along a side (`sward::smooth`): a default station
+  mown), where Street View has short grass 4-5 m to the trees. Up to a cut's face: past `bank::FACE` (27-37°, with
+  `CLASS_LEAD`) the woods' litter comes back (`bank::face_share`); a hand grazed strip at the foot of the rock cut drew
+  the whole face under full crowns as the woods' grass (Chevron route 11.56-11.75 km left, Street View brown litter and slate
+  over a 1 m grass strip). The floor holds along a side (`sward::smooth`): a default station
   is floor when most of its side's stations within `FLOOR_ALONG` 10 m pass the floor test (closed woods count, ties keep its own),
   its strip by the most of those; a closed wood keeps `none`, a hand stretch is left out and ends the count (per station it
   flipped in 5-15 m blocks with hard seams). Where a floor meets a default's grass the ground (litter, patches, olive band)

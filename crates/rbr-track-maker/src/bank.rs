@@ -57,7 +57,12 @@ pub const CLASS_LEAD: f64 = 6.;
 /// The woods' weight of a point on a slope of `degrees`: `near` (the crowns' coverage as on flat ground) and, on a steep
 /// face, at least `wide` (their coverage taken [`FACE_GROW`] wider).
 pub fn on_face(near: f32, wide: f32, degrees: f64) -> f32 {
-    near.max(wide * smooth((degrees - FACE.0) / (FACE.1 - FACE.0)))
+    near.max(wide * face_share(degrees))
+}
+
+/// How much of a slope of `degrees` is a face ([`FACE`].0 to .1 degrees, smooth).
+pub fn face_share(degrees: f64) -> f32 {
+    smooth((degrees - FACE.0) / (FACE.1 - FACE.0))
 }
 
 /// [`on_face`] over a picture: `near` and `wide` are the crowns' weights of its pixels, `slopes` from [`slopes`].
@@ -231,6 +236,7 @@ mod tests {
         assert_eq!(on_face(0.2, 1., 10.), 0.2);
         assert_eq!(on_face(0.2, 1., 40.), 1.);
         assert_eq!(on_face(0.9, 0.5, 40.), 0.9);
+        assert_eq!((face_share(FACE.0), face_share(FACE.1)), (0., 1.));
         let ground = |e: f64, _: f64| Some((e - 20.).max(0.));
         let steep = slopes(40, 40 * 40, [0., 0.], 40., &ground);
         let wood = on_faces(None, Some(&[1.; 40 * 40]), &steep).unwrap();
