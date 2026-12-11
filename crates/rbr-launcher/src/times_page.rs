@@ -46,7 +46,7 @@ pub struct TimesPage {
     building: Option<(PathBuf, Built)>,
     /// The replay of the drive running and what it steps (`Form::times_drive_started`).
     pending: Option<(PathBuf, PhysicsId)>,
-    /// The physics chosen; none: the one a drive steps now.
+    /// The physics line chosen (`PhysicsId::line`); none: the one a drive steps now.
     physics: Option<PhysicsId>,
     per_car: bool,
     query: String,
@@ -103,14 +103,14 @@ impl TimesPage {
         shown
     }
 
-    /// The physics the page shows, with the ones to choose from: those in the log and `current`.
+    /// The physics line the page shows, with the ones to choose from: those in the log and `current`'s.
     fn physics_options(&self, current: &PhysicsId) -> (PhysicsId, Vec<(PhysicsId, String)>) {
-        let mut ids: Vec<PhysicsId> = self.runs.iter().map(|r| r.physics.clone()).collect();
-        ids.push(current.clone());
+        let mut ids: Vec<PhysicsId> = self.runs.iter().map(|r| r.physics.line()).collect();
+        ids.push(current.line());
         ids.sort();
         ids.dedup();
-        let options = ids.into_iter().map(|id| (id.clone(), id.label())).collect();
-        (self.physics.clone().unwrap_or_else(|| current.clone()), options)
+        let options = ids.into_iter().map(|id| (id.clone(), id.line_label())).collect();
+        (self.physics.clone().unwrap_or_else(|| current.line()), options)
     }
 
     fn filter_bar(&mut self, ui: &mut egui::Ui, physics: &PhysicsId, options: &[(PhysicsId, String)]) {
@@ -127,7 +127,8 @@ impl TimesPage {
         let labels = ["Best per class", "Best per car"];
         const DROPS: [f32; 4] = [190.0, 112.0, 96.0, 112.0];
         let sizes = (browser::segmented_width(ui, &labels), DROPS.iter().sum::<f32>() + 4.0 * 8.0, (180.0, 300.0));
-        let (physics_text, class_text) = (physics.label(), self.class.clone().unwrap_or_else(|| "All classes".into()));
+        let (physics_text, class_text) =
+            (physics.line_label(), self.class.clone().unwrap_or_else(|| "All classes".into()));
         let road_text = self.road.map_or("All roads", Road::label).to_owned();
         let sort_text = format!("Sort: {}", self.sort.label());
         let chosen = std::cell::RefCell::new(physics.clone());
@@ -353,15 +354,15 @@ impl Form {
         let ready = self.child.is_none() && self.readiness().is_none();
         let (mut watch, mut drive) = (None, None);
         let text = format!("{} shown", shown.len());
-        // The same profile's runs on another version: where an empty view's times went.
-        let earlier = runs.iter().filter(|r| r.physics.profile == physics.profile && r.physics != physics);
+        // The same profile's runs on another line: where an empty view's times went.
+        let earlier = runs.iter().filter(|r| r.physics.profile == physics.profile && r.physics.line() != physics);
         let earlier = earlier
             .max_by_key(|r| r.recorded)
-            .map(|r| (r.physics.label(), runs.iter().filter(|o| o.physics == r.physics).count()));
+            .map(|r| (r.physics.line_label(), runs.iter().filter(|o| o.physics.line() == r.physics.line()).count()));
         let empty = if building {
             "Reading your saved drives…".to_owned()
         } else {
-            let none = format!("No times under {} yet", physics.label());
+            let none = format!("No times under {} yet", physics.line_label());
             match &earlier {
                 Some((label, count)) => format!("{none}.\n{count} earlier runs are under {label}."),
                 None => none,
@@ -371,7 +372,7 @@ impl Form {
         let inspected = |form: &Form, ui: &mut egui::Ui| {
             let Some(best) = selected else { return };
             let history = query::runs_of(&runs, &physics, &best.key);
-            form.times_inspector(ui, best, &history, &physics);
+            form.times_inspector(ui, best, &history);
         };
         let mut buttons = |ui: &mut egui::Ui| {
             let Some(best) = selected else { return };
@@ -384,7 +385,13 @@ impl Form {
                 ui.add_space(6.0);
                 let width = ui.available_width();
                 let button = egui::Button::new("Watch replay").min_size(egui::vec2(width, 30.0));
-                if ui.add_enabled(ready, button).clicked() {
+                // A replay plays only on the physics' exact version that drove it.
+                let response = ui.add_enabled(ready && best.run.physics.is_current(), button);
+                let response = response.on_disabled_hover_text(format!(
+                    "Recorded under {}, which this version does not run",
+                    best.run.physics.label()
+                ));
+                if response.clicked() {
                     watch = Some(replay);
                 }
             }
@@ -440,7 +447,7 @@ impl Form {
         }
     }
 
-    fn times_inspector(&self, ui: &mut egui::Ui, best: &Best, history: &[&Run], physics: &PhysicsId) {
+    fn times_inspector(&self, ui: &mut egui::Ui, best: &Best, history: &[&Run]) {
         let run = best.run;
         let line = match &best.key.group {
             Group::Class(class) => format!("Best in {class}, by {}", run.car_name),
@@ -453,7 +460,7 @@ impl Form {
             rows.row("Car", |ui| _ = ui.add(egui::Label::new(&run.car_name).truncate()));
             rows.row("Class", |ui| _ = ui.label(&run.class));
             rows.row("Road", |ui| _ = ui.label(run.road.label()));
-            rows.row("Physics", |ui| _ = ui.label(physics.label()));
+            rows.row("Physics", |ui| _ = ui.label(run.physics.label()));
             rows.row("Time", |ui| _ = ui.label(RichText::new(clock(run.time)).font(theme::mono(12.0)).color(TEXT)));
             rows.row("Penalties", |ui| {
                 ui.label(if run.penalties == 0 {
@@ -532,6 +539,6 @@ mod tests {
         assert!(TimesPage::default().shown(&runs, &other).is_empty());
         let (shown, options) = TimesPage { runs, ..Default::default() }.physics_options(&other);
         assert_eq!(shown, other);
-        assert_eq!(options.iter().map(|(_, l)| l.as_str()).collect::<Vec<_>>(), ["ReRBR engine 0.1.0", "NGP 7.4.778"]);
+        assert_eq!(options.iter().map(|(_, l)| l.as_str()).collect::<Vec<_>>(), ["ReRBR engine 0.1", "NGP 7.4.778"]);
     }
 }

@@ -121,7 +121,7 @@ Missing now (each a slice of its own, bit-exact for NGP, `scripts/same-build.sh`
 
 - `rbr-standalone --physics physical` (profile `physical`, `Profile` gets a `car: Ngp | Physical` field; the engine,
   tyre and aero names stay meaningful for both). Headless and `--autopilot` first; `--live` after contract item 5.
-- Records, bests and replays kept per `profile@version` as today (`rbr_recording::physics::VERSIONS` gets `physical`
+- Records and bests kept per line, replays per exact `profile@version`, as today (`rbr_recording::physics::VERSIONS` gets `physical`
   0.1.0, `SaveDir::physics`). Launcher switch later (Settings > Experimental, beside `experimental`).
 
 ## Closeness tests (`rerbr-car-tests`)

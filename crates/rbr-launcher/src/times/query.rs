@@ -50,10 +50,15 @@ fn better(a: &Run, b: &Run) -> bool {
     (a.time, a.recorded) < (b.time, b.recorded)
 }
 
+/// Whether `run` counts under `physics`: the same line, a patch's runs ranked with its line's (`PhysicsId::line`).
+fn under(run: &Run, physics: &PhysicsId) -> bool {
+    run.physics.line() == physics.line()
+}
+
 /// The best run of each (stage, group, road) under `physics`; `group` says what a run counts toward.
 fn bests<'a>(runs: &'a [Run], physics: &PhysicsId, group: impl Fn(&Run) -> Group) -> Vec<Best<'a>> {
     let mut found: HashMap<Key, Best<'a>> = HashMap::new();
-    for run in runs.iter().filter(|r| r.physics == *physics) {
+    for run in runs.iter().filter(|r| under(r, physics)) {
         let key = Key { stage: run.stage, group: group(run), road: run.road };
         match found.get_mut(&key) {
             Some(best) => {
@@ -80,7 +85,7 @@ pub fn best_per_car<'a>(runs: &'a [Run], physics: &PhysicsId) -> Vec<Best<'a>> {
 
 /// The runs of `key` under `physics`, best first.
 pub fn runs_of<'a>(runs: &'a [Run], physics: &PhysicsId, key: &Key) -> Vec<&'a Run> {
-    let mut found: Vec<&Run> = runs.iter().filter(|r| r.physics == *physics && key.of_run(r)).collect();
+    let mut found: Vec<&Run> = runs.iter().filter(|r| under(r, physics) && key.of_run(r)).collect();
     found.sort_by_key(|r| (r.time, r.recorded));
     found
 }
@@ -94,7 +99,7 @@ pub fn best_for<'a>(
     road: Option<Road>,
 ) -> Option<&'a Run> {
     let mut found = runs.iter().filter(|r| {
-        r.physics == *physics && r.stage == stage && r.class == class && road.is_none_or(|road| r.road == road)
+        under(r, physics) && r.stage == stage && r.class == class && road.is_none_or(|road| r.road == road)
     });
     let first = found.next()?;
     Some(found.fold(first, |best, run| if better(run, best) { run } else { best }))
@@ -131,6 +136,8 @@ mod tests {
             run(5, 5, "a", "R5", dry, "experimental@0.1.0", 280_000),
             run(6, 6, "c", "Rally 2", dry, "ngp@7.4.778", 100_000),
             run(7, 5, "b", "R5", dry, "ngp@7.4.778", 290_000),
+            run(8, 5, "a", "R5", dry, "experimental@0.1.2", 270_000),
+            run(9, 5, "a", "R5", dry, "experimental@0.2.0", 260_000),
         ]
     }
 
@@ -149,8 +156,11 @@ mod tests {
         assert_eq!(car.len(), 4);
         assert!(car.contains(&(Group::Car("a".into()), 295_000, 2)));
         assert!(car.contains(&(Group::Car("b".into()), 290_000, 2)));
-        let other = PhysicsId::parse("experimental@0.1.0").unwrap();
-        assert_eq!(best_per_class(&runs, &other).len(), 1);
+        // A patch's runs rank with its line's; the next minor's do not.
+        for line in ["experimental@0.1.0", "experimental@0.1.2"] {
+            let best = best_per_class(&runs, &PhysicsId::parse(line).unwrap());
+            assert_eq!(best.iter().map(|b| (b.run.time, b.runs)).collect::<Vec<_>>(), [(270_000, 2)], "{line}");
+        }
         assert!(best_per_class(&runs, &PhysicsId::parse("ngp-brush@0.1.0").unwrap()).is_empty());
     }
 

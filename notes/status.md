@@ -95,7 +95,7 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 | Cockpit mirrors | done (ours) | set for the driver's eye, not as modelled; the Fiesta Rally2: none found; images not anti-aliased |
 | In-car and chase cameras | done | mode 3 ground probe; chase capture |
 | Start orbit, helicam, seat shake | done | - |
-| ReRBR replays (`.rrp`), history and video export | done (ours) | playback re-simulates logged frames; requires the drive's build, install and profile (the setup is kept beside the replay, `.rrp.setup`); `viewer --replay FILE --screenshot PNG --at N` draws the Nth answer headless (the replay runs `--replay-pace free`, not lockstep's `--frames -`) |
+| ReRBR replays (`.rrp`), history and video export | done (ours) | playback re-simulates logged frames; requires the drive's build, install, profile and exact physics version (the setup and physics are kept beside the replay, `.rrp.setup`, `.rrp.physics`); `viewer --replay FILE --screenshot PNG --at N` draws the Nth answer headless (the replay runs `--replay-pace free`, not lockstep's `--frames -`) |
 | Original replays (`.rpl`), replay cameras and filters | out | - |
 | Ghost car (1.02; RSF ghosts not supported) | done | best-ghost store; original run: a ghost with a penalty |
 | NGP UDP telemetry (`--telemetry-udp`, [ngp.md](ngp.md#udp-telemetry)) | done | equal to NGP 7.5.779's own packets field by field on four RSF sessions, throttle, brake and steering among them (handbrake and clutch were 0 in every session); `totalSteps` one less; per frame after the step (NGP: per substep before it); no mph |
@@ -120,6 +120,12 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 4. Presentation leftovers: door detach, windscreen cracks, game captures to compare.
 
 ## Decisions
+
+- 2026-12-11 (user): a ReRBR physics version's major and minor decide what the player keeps: records, personal bests,
+  circuit laps, times and best ghosts are kept per line (`PhysicsId::line`, `experimental@0.3.0` for every 0.3
+  release, so the folders from before keep their names); a patch keeps them, a minor or major raise starts them
+  afresh. Replays are kept with their exact version (`.rrp.physics`) and play on it only, since they are stepped
+  again. Old ReRBR replays without one do not play.
 
 - 2026-12-09 (user): rustyAC (`~/Projects/rustyAC`, a Rust port of Assetto Corsa 1.16's `acs.exe`) is a reference only:
   read it for what AC does with a car's data, and run its tools beside ours to compare, but port no code from it into
@@ -193,7 +199,7 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
   both (version 0.2.0; 0.1.0 was the engine alone and its times stay under it), the launcher has one Physics switch in
   Settings > Experimental, `experimental-brush` is an alias of `experimental`, and the engine alone (`experimental-engine`
   0.1.0) and the tyre alone (`ngp-brush`) stay hidden dev profiles (2026-12-10, user: the hub's own force path joined `experimental`, 0.3.0, `experimental-path` an alias; `ngp-path` is it alone, [physics.md](physics.md), "Force path"). Its stage records, personal bests and circuit laps
-  are kept per `profile@version` in `SavedGames/physics/<id>/` beside its times and ghosts (`rbr_standalone::saves`,
+  are kept per line in `SavedGames/physics/<id>/` beside its times and ghosts (2026-12-11 below) (`rbr_standalone::saves`,
   `SaveDir::physics`), the player's input filter still read from the profile file; a replay's finish only compares.
   Championships and school verdicts stay NGP's only (not decided to change). Old 0.1.0 `experimental` replays re-run with
   the tyre now and drift ([cameras-hud-launcher.md](cameras-hud-launcher.md), "Settings page, Physics").
