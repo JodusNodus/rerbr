@@ -7,15 +7,15 @@ use crate::car::Car;
 use crate::defaults;
 use crate::driveline::Driveline;
 use crate::suspension::Corner;
-use crate::tyre::{self, Tyre};
 use glam::Vec3;
 use rbr_car_spec::car::Car as SpecCar;
+use rerbr_tyre_model::wheel::Tyre;
 
 fn layered(v: &rbr_car_spec::car::Layered, default: f32) -> f32 {
     v.on("tarmac").map(|x| x as f32).unwrap_or(default)
 }
 
-pub fn build_core(spec: &SpecCar) -> Result<Car, String> {
+pub fn build_core(spec: &SpecCar, tyres: [Box<dyn Tyre>; 4]) -> Result<Car, String> {
     let mass = spec.mass.filter(|m| *m > 0.0).ok_or("mass: the core gives none")? as f32;
     let inertia = spec.inertia.ok_or("inertia: the core gives none")?;
     let cg = spec.cg.ok_or("cg: the core gives none")?;
@@ -29,9 +29,17 @@ pub fn build_core(spec: &SpecCar) -> Result<Car, String> {
             .as_ref()
             .ok_or_else(|| format!("suspension[{i}].at_init: the core gives no rest pose"))?;
         let front = i < 2;
+        // The fitted wheel's outer (unloaded) radius: the per-axle size where the core states it, else the
+        // car's stated radius. Deflection under load is the tyre model's (its loaded radius places the hub).
         let radius =
             spec.tyres[i / 2].radius.or(radius_any).filter(|r| *r > 0.0).ok_or("tyre_radius: the core gives none")?
                 as f32;
+        let width = spec.tyres[i / 2]
+            .tread_width
+            .or(spec.tyres[i / 2].width)
+            .filter(|w| *w > 0.0)
+            .map(|w| w as f32)
+            .unwrap_or(defaults::TYRE_WIDTH);
         let corner = &spec.corners[i];
         let spring_rate = layered(&corner.spring_rate, defaults::SPRING_RATE);
         // The strut terms as the core states them (tarmac), with the documented fallbacks only where the
@@ -103,6 +111,7 @@ pub fn build_core(spec: &SpecCar) -> Result<Car, String> {
             strut_axis_z,
             unsprung_mass: unsprung,
             radius,
+            width,
             brake_max_torque,
             wheel_inertia: (unsprung * radius * radius * defaults::WHEEL_INERTIA_SHARE).max(0.05),
         });
@@ -135,14 +144,9 @@ pub fn build_core(spec: &SpecCar) -> Result<Car, String> {
         corners,
         driveline,
         Aero::build(spec),
-        tyre::calibration(),
+        tyres,
         rack_full,
         rack_per_turn,
         handbrake_rear,
     ))
-}
-
-/// Placeholder for the tyres array (built in `Car::from_parts` initial state).
-pub fn fresh_tyres() -> [Tyre; 4] {
-    [Tyre::default(); 4]
 }

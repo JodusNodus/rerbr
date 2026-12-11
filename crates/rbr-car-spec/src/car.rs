@@ -280,7 +280,9 @@ pub struct Steering {
     pub ratio: Option<f64>,
 }
 
-/// One axle's tyre size (radius included, where a source gives different tyres front and rear).
+/// One axle's tyre size (radius included, where a source gives different tyres front and rear): the wheel
+/// the car fits. Its outer radius is the unloaded radius (carcass plus tread where a source states both);
+/// deflection under load is the tyre model's, not stated here.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TyreAxle {
@@ -290,6 +292,12 @@ pub struct TyreAxle {
     pub radius: Option<f64>,
     /// The rim's radius, m.
     pub rim_radius: Option<f64>,
+    /// Carcass radius, m (the outer radius less the tread depth, where a source states both).
+    pub carcass_radius: Option<f64>,
+    /// Tread depth, m, new.
+    pub tread_depth: Option<f64>,
+    /// Tread width, m (the contact tread's width, where a source states it apart from the section width).
+    pub tread_width: Option<f64>,
 }
 
 impl Steering {
@@ -517,6 +525,7 @@ impl Car {
                 width: Some(axle.tyre.width),
                 radius: Some(axle.tyre.radius),
                 rim_radius: Some(axle.tyre.rim_radius),
+                ..TyreAxle::default()
             };
             car.axle_geometry[i] = AxleGeometry {
                 kind: Some(match axle.kind {

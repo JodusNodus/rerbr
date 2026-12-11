@@ -296,6 +296,42 @@ speed falls to a few hundred rpm as the gear engages, where NGP's slip-controlle
 aid is gameplay's, decision 6), so the comparison's 0-100 still measures NGP with its launch aid against
 ours without.
 
+## Slice 2: tyre (`physics/car-slice2-tyre`)
+
+The tyre is no longer part of the car: `rerbr_tyre_model::wheel` is the car-neutral interface (`Tyre`,
+`Input`/`Force`/`Surface`, signs as the car takes them), implemented by our brush (`Brush` on a
+`BrushCompound`: `fit` calibration, carcass lateral stiffness, vertical solve, per-class friction) and by
+NGP's tyre (`rbr_tyre::ngp::Ngp` on a `Wheel`'s tables: the port's `patch_forces` plus its sticking state
+— deflection/torsion integrated from the slip velocity, clamped to the friction circle, blended in below
+2 m/s of contact speed; without it a locked wheel limit-cycles against the brakes and never stops). The
+car takes four tyres from the caller (`build_with_tyres`; `default_tyres()` is the brush on the default
+compound) and queries each tyre's loaded radius at the corner's quasi-static spring force, placing the hub
+there (two probes a step; carrying the deflection across steps limit-cycles). Corner radius is the fitted
+outer radius (carcass + tread, derived in the core; the pack geometry `rbr-car-spec`/the Tyre blocks'
+`CarcassRadius_NGP`/`TreadDepth_NGP`/`TreadWidth_NGP`, claimed per wheel in the surface files, round trip
+bit-equal), else `tyre_radius`; corner width is the tread width, else `width`, else 0.20 m. A pack wheel
+without a boot comes from `rbr_tyre::pack` (the pack's stated values over the DLL preset scaled by the car
+ratio and `Performance_NGP`²; verified exact against probed wheels on four cars).
+
+Pace (`examples/pace.rs --tyre brush-default|brush-ngp|ngp`, 42 cars, pad flat-out and declutched locked
+braking from 100 km/h; NGP side regenerated with the slice-1 method, t100 within 0.01 s of the slice-1
+table):
+
+| tyre | 0-100 median (worst) | 100-0 median (worst) | CG median (range) |
+| --- | --- | --- | --- |
+| brush-default | +22.4 % (+48.4 %) | +7.9 % (+13.9 %) | -10 mm (-35..0) |
+| brush-ngp | +21.7 % (+49.7 %) | +27.6 % (+33.2 %) | -11 mm (-36..-1) |
+| ngp | +22.9 % (+43.4 %) | -1.1 % (+5.4 %) | -11 mm (-36..-1) |
+
+The 0-100 error is the car's on every tyre (the launch is clutch-bog limited, above); braking error is the
+tyre's: with NGP's tyre the car's brakes and weight transfer are right (-1.1 %), the brush's locked-wheel
+fall is the gap (its calibration matches NGP's peaks, not its locked slide). CG sits 11 mm low (was +4 mm
+with the `EffWheelRadius` hub radius): per car the shift is (Eff - outer) + penetration, so the game's hub
+height lies between the fitted outer radius deflected and Eff deflected — an open question for the radius
+the hub placement should query. Left out: wet and loose behaviour (the brush runs on soil at the world's
+friction, loose-v1 not wired; the NGP adapter has no soil, thermal or wear, and its sticking state omits
+the camber growth term).
+
 ## Decisions (user, 2026-12-10)
 
 1. The bar: the tolerances above with `max(band, 3 x floor)`; close enough = 90 % of car x metric pass and no car fails a

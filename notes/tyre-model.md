@@ -6,7 +6,7 @@ Whether a more current tyre model can improve on NGP's, tarmac first. The candid
 it was the hidden `--physics experimental-brush`, now an alias of `experimental`, and `experimental` was the engine
 alone, now `experimental-engine`). The older sections below say `experimental-brush` for the same profile. NGP's tyre
 stays the bit-exact default.
-The tyre models' physics (`brush`, `loose`, `thermal`, `bore`, `calibrate`, `tuning`) lives in `crates/rerbr-tyre-model` (no `rbr-physics`); `crates/rbr-tyre` keeps NGP's hook (`Wheel`, `car`, `fit`) on it and re-exports the moved modules.
+The tyre models' physics (`brush`, `loose`, `thermal`, `bore`, `calibrate`, `tuning`) lives in `crates/rerbr-tyre-model` (no `rbr-physics`); `crates/rbr-tyre` keeps NGP's hook (`Wheel`, `car`, `fit`) on it and re-exports the moved modules. The car-neutral wheel interface (`wheel.rs`: `Tyre`, inputs/outputs in the physical car's signs, the vertical solve) is implemented by the brush and by NGP's tyre (`rbr-tyre`'s `ngp` adapter on a `Wheel`) for `rerbr-car-physics`; the game's profiles are unchanged.
 Tools: `rbr-standalone --tyre-probe FILE` (read-only frame dumps on `--autopilot` runs) and `crates/rbr-tyre-lab`
 (`sweep`, `materials`; README). Probe dumps, images and CSVs stay in `/tmp/tyre-lab`, never in git.
 

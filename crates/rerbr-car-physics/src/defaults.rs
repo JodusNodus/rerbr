@@ -54,29 +54,18 @@ pub const GEAR_ENGAGE: f32 = 0.12;
 /// Wheel spin inertia as a share of `m·R²` (tyre and rim toward a hoop, disc inside it). Guess (the core
 /// has no tyre inertia).
 pub const WHEEL_INERTIA_SHARE: f32 = 0.55;
-/// Rolling resistance coefficient (the brush has none at zero slip). A rally tyre on tarmac: 0.012-0.018.
-/// Guess.
-pub const ROLLING_RESISTANCE: f32 = 0.015;
+/// Tread width, m, where a car's core states no tyre width (the fitted wheel's tread; a rally tyre's
+/// 180-205 mm). Guess.
+pub const TYRE_WIDTH: f32 = 0.20;
 /// Viscous diff coefficient per unit of (power lock x peak engine torque), s: the coupling torque is
 /// `lock_power x peak_torque x this x (speed difference)`, N·m·s/rad of speed difference. The core has no
 /// viscous coefficient (a pack states only the lock fraction; NGP scales its viscous lock by the engine's
 /// peak torque). Guess, tuned only as one global figure against the viscous-centre cars' launches.
 pub const VISCOUS_TIME_S: f32 = 3.0;
-/// The brush's one parameter set (slice 1; decision 2 derives these from NGP's compound tables in slice 2):
-/// a nominal load, slip stiffnesses of a racing radial at that load, friction levels of dry tarmac, and the
-/// tyre-side conditions the model normalises to.
-pub const BRUSH_FZ0: f64 = 4_000.0;
-pub const BRUSH_CY0: f64 = 85_000.0;
-/// Contact half-length at the nominal load, m: a 200 mm-wide tyre at 4 kN patches about 140 mm long. Guess.
-pub const BRUSH_HALF_LENGTH: f64 = 0.07;
-pub const BRUSH_MU_STATIC: f64 = 1.15;
-pub const BRUSH_MU_KINETIC: f64 = 0.95;
-/// Lateral carcass stiffness, N/m, for the brush's relaxation length. Published passenger values are
-/// 160-200 kN/m (`rerbr-tyre-model` notes the sources). Guess for a rally tyre.
-pub const CARCASS_Y: f64 = 180_000.0;
-/// The plane's friction levels (the test-support world; dry tarmac, matching the brush set's levels so the
-/// surface ratios are 1).
-pub const PLANE_FRICTION_STATIC: f32 = 1.15;
-pub const PLANE_FRICTION_KINETIC: f32 = 0.95;
+/// The plane's friction levels (the test-support world; dry tarmac fine clean, the levels NGP's stage
+/// init gives that material: static 1.30, kinetic 1.04). The tyre compounds scale these by their own
+/// factors (decision 3).
+pub const PLANE_FRICTION_STATIC: f32 = 1.30;
+pub const PLANE_FRICTION_KINETIC: f32 = 1.04;
 /// The plane's material tag and class: tarmac.
 pub const PLANE_TAG: u32 = 2;

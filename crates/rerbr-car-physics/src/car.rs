@@ -10,12 +10,12 @@ use crate::aero::Aero;
 use crate::defaults;
 use crate::driveline::{DriveState, Driveline};
 use crate::suspension::{self, Corner, Probe};
-use crate::tyre::{self, Tyre};
 use glam::{Mat3, Quat, Vec3};
 use rbr_car_spec::Layout;
 use rerbr_car_contract::{
     BodyRead, CarControl, CarPhysics, CarPose, DriveRead, SteerRead, WheelPose, WheelRead, WorldQuery,
 };
+use rerbr_tyre_model::wheel::{Force as TyreForce, Input as TyreInput, Surface, Tyre};
 
 /// A wheel's per-step cached read.
 #[derive(Clone, Copy, Debug, Default)]
@@ -31,6 +31,8 @@ struct WheelState {
     on_ground: bool,
     /// Aligning moment about body up, front wheels (the steering read sums them).
     moment_up: f32,
+    /// The tyre's loaded radius from its last step, m (the unloaded radius at placement).
+    loaded_radius: f32,
 }
 
 /// Our physical car, built from a spec's core.
@@ -45,7 +47,6 @@ pub struct Car {
     driveline: Driveline,
     drive_state: DriveState,
     aero: Aero,
-    calibration: rerbr_tyre_model::brush::Calibration,
     /// Rack travel at full lock, m, and the road-wheel angle it buys (the steering arm guess).
     rack_full: f32,
     rack_per_turn: f32,
@@ -61,7 +62,7 @@ pub struct Car {
     ang_vel: Vec3,
     rack: f32,
     wheels: [WheelState; 4],
-    tyres: [Tyre; 4],
+    tyres: [Box<dyn Tyre>; 4],
     prev_travel: [f32; 4],
 }
 
@@ -91,7 +92,7 @@ impl Car {
         corners: [Corner; 4],
         driveline: Driveline,
         aero: Aero,
-        calibration: rerbr_tyre_model::brush::Calibration,
+        tyres: [Box<dyn Tyre>; 4],
         rack_full: f32,
         rack_per_turn: f32,
         handbrake_rear: f32,
@@ -105,7 +106,6 @@ impl Car {
             driveline,
             drive_state: DriveState::default(),
             aero,
-            calibration,
             rack_full,
             rack_per_turn,
             handbrake_rear,
@@ -115,10 +115,13 @@ impl Car {
             ang_vel: Vec3::ZERO,
             rack: 0.0,
             wheels: [WheelState::default(); 4],
-            tyres: [Tyre::default(); 4],
+            tyres,
             prev_travel: [0.0; 4],
         };
         car.drive_state.place(car.driveline.idle_rad_s);
+        for i in 0..4 {
+            car.wheels[i].loaded_radius = car.corners[i].radius;
+        }
         car
     }
 
@@ -199,13 +202,63 @@ impl CarPhysics for Car {
         let steer_yaw_left = -steer_angle_right;
 
         // A little world query per corner, then the tyres.
-        let mut probes =
-            [Probe { travel: 0.0, rate: 0.0, force: 0.0, on_ground: false, centre_world: Vec3::ZERO, hit: None }; 4];
-        let mut contacts = [tyre::Contact::default(); 4];
+        let mut probes = [Probe {
+            travel: 0.0,
+            rate: 0.0,
+            force: 0.0,
+            spring_force: 0.0,
+            on_ground: false,
+            centre_world: Vec3::ZERO,
+            hit: None,
+        }; 4];
+        let mut contacts = [TyreForce::default(); 4];
         let omega_world = r * self.ang_vel;
         for i in 0..4 {
-            let probe =
-                suspension::probe(&self.corners[i], &r, self.pos_cg, self.cg_iso, self.prev_travel[i], dt, world);
+            // The hub stands at the tyre's loaded radius under the corner's spring load, and that load is the
+            // spring force at the travel that radius gives: solve the two together by iteration within the
+            // step (starting from last step's loaded radius), never by carrying the deflection across steps,
+            // which pumps the bounce. The spring force (not the damping-inclusive load) is asked at, so the
+            // iteration contracts by the spring-to-tyre stiffness ratio instead of hunting on the rate term.
+            let outer = self.corners[i].radius;
+            let mut loaded = self.wheels[i].loaded_radius;
+            let mut probe = suspension::probe(
+                &self.corners[i],
+                &r,
+                self.pos_cg,
+                self.cg_iso,
+                self.prev_travel[i],
+                dt,
+                world,
+                loaded,
+            );
+            if probe.on_ground {
+                for _ in 0..2 {
+                    let next = self.tyres[i].loaded_radius(probe.spring_force, outer);
+                    if !next.is_finite() || next <= 0.0 {
+                        break;
+                    }
+                    let next = next.clamp(outer * 0.5, outer);
+                    if (next - loaded).abs() < 1e-4 {
+                        loaded = next;
+                        break;
+                    }
+                    loaded = next;
+                    probe = suspension::probe(
+                        &self.corners[i],
+                        &r,
+                        self.pos_cg,
+                        self.cg_iso,
+                        self.prev_travel[i],
+                        dt,
+                        world,
+                        loaded,
+                    );
+                    if !probe.on_ground {
+                        break;
+                    }
+                }
+            }
+            self.wheels[i].loaded_radius = if probe.on_ground { loaded } else { outer };
             probes[i] = probe;
             self.prev_travel[i] = probe.travel;
             self.wheels[i].travel = probe.travel;
@@ -214,6 +267,7 @@ impl CarPhysics for Car {
             self.wheels[i].on_ground = probe.on_ground;
             if !probe.on_ground {
                 self.tyres[i].reset();
+                self.wheels[i].loaded_radius = self.corners[i].radius;
                 self.wheels[i].surface = None;
                 self.wheels[i].long_slip = 0.0;
                 self.wheels[i].lat_slip = 0.0;
@@ -236,23 +290,24 @@ impl CarPhysics for Car {
             let (fwd_w, left_w, _) = self.wheel_frame(i, steer_yaw_left);
             let v_fwd = v_contact.dot(r * fwd_w);
             let v_left = v_contact.dot(r * left_w);
-            let camber_slip = rerbr_tyre_model::brush::camber_slip_velocity(
-                f64::from(self.corners[i].camber.sin()),
-                f64::from(self.wheels[i].spin * self.corners[i].radius),
-            );
-            let contact_force = self.tyres[i].contact(
-                &self.calibration,
+            let contact_force = self.tyres[i].contact(&TyreInput {
                 dt,
-                probe.force,
-                v_fwd,
+                load: probe.force,
+                v_forward: v_fwd,
                 v_left,
-                self.wheels[i].spin,
-                self.corners[i].radius,
-                surf_static,
-                surf_kinetic,
-                wetness,
-                camber_slip,
-            );
+                spin: self.wheels[i].spin,
+                radius: self.corners[i].radius,
+                width: self.corners[i].width,
+                camber_sin: self.corners[i].camber.sin(),
+                surface: Surface {
+                    class: [s0.class, s1.class],
+                    blend: b,
+                    friction_static: surf_static,
+                    friction_kinetic: surf_kinetic,
+                    wetness,
+                    soil_depth: hit.soil_depth,
+                },
+            });
             contacts[i] = contact_force;
             self.wheels[i].long_slip = contact_force.long_slip;
             self.wheels[i].lat_slip = contact_force.lat_slip;
@@ -364,7 +419,7 @@ impl CarPhysics for Car {
         self.rack = 0.0;
         self.drive_state.place(self.driveline.idle_rad_s);
         for i in 0..4 {
-            self.wheels[i] = WheelState { travel: 0.0, ..Default::default() };
+            self.wheels[i] = WheelState { travel: 0.0, loaded_radius: self.corners[i].radius, ..Default::default() };
             self.tyres[i].reset();
             self.prev_travel[i] = 0.0;
         }
