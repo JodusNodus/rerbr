@@ -87,6 +87,16 @@ pub fn wheel_surface_tags(runner: &Runner) -> [Option<u32>; 4] {
     state(runner, |s| s.wheels().map(|wheel| (wheel != 0).then(|| s.mem.u32(wheel + LAST_TAG_1))))
 }
 
+/// Each wheel's spin rate the step stores (rad/s, the drive's word at `+0xa50`); 0 for a wheel not built.
+pub fn wheel_spins(runner: &Runner) -> [f32; 4] {
+    use crate::wheel::layout::slot as wheel_slot;
+    state(runner, |s| {
+        let wheels = s.wheels();
+        let view = s.wheel_view();
+        wheels.map(|wheel| if wheel == 0 { 0.0 } else { view.get(wheel, wheel_slot::spin_rate) })
+    })
+}
+
 /// Each wheel's tyre `HubOffset`, 0 for a wheel not built.
 pub fn hub_offsets(runner: &Runner) -> [f32; 4] {
     use crate::wheel::layout::{TYRE_DEF, TYRE_DEF_HUB_OFFSET};
