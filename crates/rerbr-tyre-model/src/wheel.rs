@@ -12,7 +12,11 @@
 //! on the car: `forward` along the rolling direction (positive driving), `left` along the wheel's left,
 //! `moment_up` about the ground normal through the contact (positive leftward, counter-clockwise from
 //! above); `long_slip`/`lat_slip` are the theoretical slips (positive driving / sliding left) the car's
-//! reads report. `loaded_radius` is the hub's height over the ground under the load: the tyre's deflection
+//! reads report. `rolling_moment` is the rolling resistance's moment on the wheel about its spin axis
+//! (positive in the spin direction, so negative while rolling forward): it is a moment on the wheel, not
+//! a force on the car — the car applies it to the wheel's spin, and the slip it builds is what drags the
+//! car (NGP's own form, `notes/tyre-model.md` "Rolling resistance"). `loaded_radius` is the hub's height
+//! over the ground under the load: the tyre's deflection
 //! under load is the tyre model's, not the car's, so the car places the hub by it while the slips above
 //! still take the unloaded `radius` (as NGP's effective radius does).
 
@@ -66,6 +70,10 @@ pub struct Force {
     pub left: f32,
     /// Aligning moment about the ground normal through the contact, N·m (positive leftward).
     pub moment_up: f32,
+    /// Rolling-resistance moment on the wheel about its spin axis, N·m (positive in the spin direction,
+    /// so it opposes a forward roll): `-coefficient × load × radius`, smoothed to zero at standstill.
+    /// The car adds it to the wheel's spin torque; it is not part of `forward`.
+    pub rolling_moment: f32,
     /// Theoretical longitudinal slip (positive driving) and lateral slip (positive sliding left).
     pub long_slip: f32,
     pub lat_slip: f32,
@@ -198,7 +206,9 @@ pub struct BrushCompound {
     pub carcass_y: f64,
     /// Contact half-length at the calibration load, m, at the 0.20 m reference tread width.
     pub half_length: f64,
-    /// Rolling resistance coefficient (the brush has none at zero slip).
+    /// Rolling resistance coefficient (the brush has none at zero slip): the resisting moment is
+    /// `rolling_resistance × load × radius`, opposing the spin, so a free-rolling wheel costs the car
+    /// about this share of its load as a drag force.
     pub rolling_resistance: f32,
     /// Vertical behaviour under load.
     pub vertical: Vertical,
@@ -234,7 +244,10 @@ impl BrushCompound {
 /// racing radial at that load, friction levels of dry tarmac, a guess at the carcass and vertical
 /// stiffnesses and rolling resistance), so a car runs with no install data at all. Every number is a guess
 /// in the sense of `notes/physical-car.md`'s defaults (slice 1's set, moved here from the car crate when the
-/// tyre stopped being the car's): a run that cares calibrates a compound from a pack instead
+/// tyre stopped being the car's), except the rolling resistance: 0.0065, the EU label class-A bound for a
+/// passenger C1 tyre on the ISO 28580 drum (Regulation (EU) 2020/740 Annex I, `notes/tyre-model.md`
+/// "Rolling resistance"); a soft rally tread runs higher, and no pack states its own. A run that cares
+/// calibrates a compound from a pack instead
 /// (`rbr-tyre`'s brush compound builder). The surface friction levels in the calibration are the world's
 /// dry-tarmac levels the set is normalised to; the class factors are 1 (no per-class opinion).
 pub fn default_compound() -> BrushCompound {
@@ -258,7 +271,7 @@ pub fn default_compound() -> BrushCompound {
         calibration,
         carcass_y: 180_000.0,
         half_length: 0.07,
-        rolling_resistance: 0.015,
+        rolling_resistance: 0.0065,
         vertical: Vertical::spring(500_000.0),
         class_friction: [1.0; 6],
         class_wet_slope: [0.0; 6],
@@ -270,8 +283,10 @@ pub fn default_compound() -> BrushCompound {
 /// longitudinal velocity is forward-negative and its forces oppose sliding, so with `v_forward`/`v_left`
 /// the contact speeds and `spin` positive rolling forward, the inputs are `vx = -v_forward`,
 /// `vy = v_left` plus the camber slip, and the forces on the car are `forward = -fx`, `left = fy`; the
-/// aligning moment is `-trail * left`). Rolling resistance is the smooth standstill-safe drag the brush
-/// lacks at zero slip. On soil (`surface.soil_depth > 0`) the hard-surface brush still runs, at the
+/// aligning moment is `-trail * left`). Rolling resistance is returned as a moment on the wheel
+/// ([`Force::rolling_moment`]), not subtracted from `forward`: as a car force it would spin the wheel up
+/// through the car's `-radius × forward` spin torque and cancel itself, which is how the physical car
+/// coasted with no rolling resistance at all. On soil (`surface.soil_depth > 0`) the hard-surface brush still runs, at the
 /// world's friction there: loose-v1 is not wired through this interface yet (the pad is dry tarmac), and
 /// no temperature is modelled (the calibration point's, factor 1).
 #[derive(Clone, Copy, Debug)]
@@ -344,14 +359,17 @@ impl Tyre for Brush {
             self.reset();
             return Force { loaded_radius: loaded, ..Force::default() };
         }
-        let mut forward = -fx as f32;
+        let forward = -fx as f32;
         let left = fy as f32;
-        // Rolling resistance (the brush has none at zero slip): a smooth standstill-safe drag.
-        let rr = self.compound.rolling_resistance * x.load * x.v_forward / (x.v_forward * x.v_forward + 0.25).sqrt();
-        forward -= rr;
+        // Rolling resistance (the brush has none at zero slip): a moment on the wheel opposing its spin,
+        // smoothed to zero at standstill (the 0.5 m/s knee of the old drag form, on the spin's own speed).
+        let spin_speed = x.spin * x.radius;
+        let rolling_moment = -self.compound.rolling_resistance * x.load * x.radius * spin_speed
+            / (spin_speed * spin_speed + 0.25).sqrt();
         Force {
             forward,
             left,
+            rolling_moment,
             moment_up: (-steady.trail * f64::from(left)) as f32,
             long_slip: steady.sx as f32,
             lat_slip: steady.sy as f32,
@@ -393,9 +411,15 @@ mod tests {
     #[test]
     fn driving_pushes_braking_pulls_and_sliding_left_pushes_right() {
         let mut t = Brush::new(default_compound());
-        // Free rolling straight: only rolling resistance, backward.
+        // Free rolling straight: no patch force (zero slip), and the rolling resistance is a moment
+        // on the wheel opposing the spin, not a force on the car.
         let straight = settle(&mut t, &rolling(15.0, 0.0), 300);
-        assert!(straight.forward < 0.0 && straight.forward > -300.0, "{straight:?}");
+        assert!(straight.forward.abs() < 0.01, "{straight:?}");
+        let rr = default_compound().rolling_resistance;
+        assert!(
+            straight.rolling_moment < 0.0 && (straight.rolling_moment + rr * 4000.0 * 0.315).abs() < 1.0,
+            "{straight:?}"
+        );
         assert!(straight.left.abs() < 0.01 && straight.long_slip.abs() < 1e-6, "{straight:?}");
         // Driving: spin above rolling speed.
         let driving = settle(&mut t, &Input { spin: rolling(15.0, 0.0).spin * 1.1, ..rolling(15.0, 0.0) }, 300);
@@ -407,6 +431,54 @@ mod tests {
         let slide = settle(&mut t, &rolling(15.0, 5f32.to_radians()), 300);
         assert!(slide.left < -500.0 && slide.lat_slip > 0.05, "{slide:?}");
         assert!(slide.moment_up > 0.0, "aligning moment turns the wheel back: {slide:?}");
+    }
+
+    #[test]
+    fn a_free_rolling_wheel_decelerates_by_the_rolling_coefficient() {
+        // One wheel carrying one corner's share of a car (load Fz, mass Fz/g) and its own spin inertia,
+        // rolling free (no drive, no brake): the tyre's forward force drags the mass, the contact's
+        // reaction torque and the rolling moment drag the spin. At the stated coefficient the pair
+        // settles to a steady slip whose force is -coefficient × load, so the mass decelerates at
+        // coefficient × g, less the wheel inertia's share m / (m + I/R²).
+        let compound = default_compound();
+        let coeff = f64::from(compound.rolling_resistance);
+        let mut tyre = Brush::new(compound);
+        let (load, radius, inertia) = (4000.0f32, 0.315f32, 1.0f32);
+        let mass = load / 9.80665;
+        let (mut v, mut spin) = (20.0f32, 20.0 / 0.315);
+        let dt = 0.007f32;
+        let mut at_2s = None;
+        for step in 0..(6.0 / dt) as usize {
+            // rolling() carries this test's load (4 kN) and radius (0.315 m).
+            let f = tyre.contact(&Input { spin, v_forward: v, ..rolling(v, 0.0) });
+            spin += (-radius * f.forward + f.rolling_moment) / inertia * dt;
+            v += f.forward / mass * dt;
+            if step == (2.0 / dt) as usize {
+                at_2s = Some(v);
+            }
+        }
+        let decel = f64::from((at_2s.unwrap() - v) / 4.0);
+        let expected =
+            coeff * 9.80665 * f64::from(mass) / (f64::from(mass) + f64::from(inertia) / f64::from(radius).powi(2));
+        assert!(
+            (decel / expected - 1.0).abs() < 0.10,
+            "decel {decel} expected {expected} (v {} -> {v})",
+            at_2s.unwrap()
+        );
+        // And the coefficient is the compound's: doubling it (nearly) doubles the deceleration.
+        let mut tyre2 = Brush::new(BrushCompound { rolling_resistance: compound.rolling_resistance * 2.0, ..compound });
+        let (mut v2, mut spin2) = (20.0f32, 20.0 / 0.315);
+        let mut at_2s2 = None;
+        for step in 0..(6.0 / dt) as usize {
+            let f = tyre2.contact(&Input { spin: spin2, v_forward: v2, ..rolling(v2, 0.0) });
+            spin2 += (-radius * f.forward + f.rolling_moment) / inertia * dt;
+            v2 += f.forward / mass * dt;
+            if step == (2.0 / dt) as usize {
+                at_2s2 = Some(v2);
+            }
+        }
+        let decel2 = f64::from((at_2s2.unwrap() - v2) / 4.0);
+        assert!((decel2 / decel - 2.0).abs() < 0.2, "decel {decel} doubled {decel2}");
     }
 
     #[test]

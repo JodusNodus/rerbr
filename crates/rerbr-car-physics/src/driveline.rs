@@ -367,6 +367,8 @@ impl DriveState {
 
     /// One step: shift flags, engine, clutch, and the wheels' new spins. `spins` are the wheels' speeds
     /// (rad/s, positive rolling forward), `forward_forces` the tyres' longitudinal forces on the car (N),
+    /// `rolling_moments` the tyres' rolling-resistance moments on the wheels (N·m, positive in the spin
+    /// direction, so negative rolling forward),
     /// `radii` the effective radii, `brake_max` the per-wheel brake torques available, `handbrake_rear`
     /// the rear axle's handbrake torque, `body_speed` the car's forward speed (m/s, for the engine model's
     /// start-mode signal). Returns the spins after this step.
@@ -379,6 +381,7 @@ impl DriveState {
         spins: &[f32; 4],
         wheel_inertias: &[f32; 4],
         forward_forces: &[f32; 4],
+        rolling_moments: &[f32; 4],
         radii: &[f32; 4],
         brake_max: &[f32; 4],
         handbrake_rear: f32,
@@ -504,7 +507,7 @@ impl DriveState {
         for i in 0..4 {
             let brake = pedal_brake * brake_max[i] + if i >= 2 { pedal_hand * handbrake_rear * 0.5 } else { 0.0 };
             let tyre = -radii[i] * forward_forces[i];
-            let other = drive[i] + tyre;
+            let other = drive[i] + tyre + rolling_moments[i];
             let spin = spins[i];
             let brake_torque = if spin > 0.0 {
                 -brake

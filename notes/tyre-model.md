@@ -3345,6 +3345,18 @@ saved rank pages are read below.
   car coast-down on ice found (the ice band is the VTI model with no texture, inferred). Gravel and snow PASS, tarmac
   0.0066 just under the inferred 0.007 floor, ice 0.0025 against 0.007-0.013 (weak data: NGP's 116 halves tarmac's
   RollingResistance).
+- Physical car (`rerbr-tyre-model`'s `wheel::Brush`, not the experimental hook): rolling resistance is the tyre's
+  moment on the wheel, `Force::rolling_moment` = `-coeff · Fz · R` opposing the spin (smoothed to zero at
+  standstill), which `rerbr-car-physics` adds to the wheel torque; it is not a force on the car (as a car force it
+  spun the wheel up through `-R · F` until the brush cancelled it, and the car coasted with ~none). The coefficient
+  is per compound: the default's is 0.0065, the EU label class-A bound for a passenger C1 tyre on the ISO 28580 drum
+  (Regulation (EU) 2020/740 Annex I; a soft rally tread runs higher); `rbr-tyre`'s `brush_compound` takes the same
+  figure, NGP's tyre tables stating none (its `RollingResistance` is the surface material's, kept in NGP's step
+  outside the patch forces, so the experimental profiles are unchanged). Unit test: a free-rolling wheel under load
+  decelerates at the coefficient (`wheel::tests`). Six-car closeness coast (plain pairing, before/after): fitted
+  held-drag crr median ours 0.0019 → 0.0081 against NGP 0.0064, coast pass 0/18 → 4/18 (crr, crr_free and b_free
+  together); the +0.0062..0.0065 each car gained is the coefficient, and the gap left is the car's pre-existing
+  residual (`b_free` unchanged, median ours 0.00038 against NGP 0.00032).
 
 ## Scorecard
 
