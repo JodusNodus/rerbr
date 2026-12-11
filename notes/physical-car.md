@@ -396,6 +396,20 @@ the hub placement should query. Left out: wet and loose behaviour (the brush run
 friction, loose-v1 not wired; the NGP adapter has no soil, thermal or wear, and its sticking state omits
 the camber growth term).
 
+Rolling resistance (`physics/tyre-rolling`): the brush returned it as a drag force on the car, which the
+wheel's spin torque (`-R × forward`) then cancelled — a declutched car coasted with ~no rolling resistance
+(coast 0/126 in the first full run, above). It is now the tyre's moment on the wheel
+(`wheel::Force::rolling_moment`, `-coeff · load · radius` opposing the spin), added to the wheel torque in
+`driveline`; NGP's own form. The coefficient is the compound's (the default and the `brush-ngp` compound
+both carry 0.0065, the EU label class-A drum bound; NGP's tyre tables state none — `notes/tyre-model.md`
+"Rolling resistance"). Six cars spanning the layouts (plain pairing, `--ct-world flat`, before/after):
+coast pass 0/18 → 4/18, fitted held-drag crr median ours 0.0019 → 0.0081 against NGP 0.0064 (each car gained
+0.0062..0.0065, the coefficient); top-speed median unchanged (+0.3 %), 0-100 median +17.7 % → +18.6 % (the
+launch gap, unchanged in kind). What is left of the coast gap is not the tyre's: `b_free` did not move
+(ours median 0.00038 against NGP 0.00032, both runs), a pre-existing aero/driveline residual for the aero
+round. The experimental hook is untouched (NGP's step applies its own surface rolling torque outside the
+patch forces): `rust-check.sh` and `gate.sh` PASS.
+
 ## Decisions (user, 2026-12-10)
 
 1. The bar: the tolerances above with `max(band, 3 x floor)`; close enough = 90 % of car x metric pass and no car fails a
