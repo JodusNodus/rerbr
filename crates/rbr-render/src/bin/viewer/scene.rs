@@ -164,26 +164,30 @@ pub fn load(args: &Args, data: &Data, progress: &mut dyn FnMut(Step)) -> Result<
     if let Some(dir) = &args.upscale {
         match upscale::Upscaler::find(dir) {
             Some(upscaler) => {
-                let mut stage_textures = upscale::stage_textures(&scene.stage);
-                // A stage too large upscaled keeps its own textures; its car is still upscaled.
-                let size = upscale::stage_size(&scene.stage.textures, &stage_textures);
-                if size > upscale::STAGE_BUDGET {
-                    let gb = |bytes: u64| bytes as f64 / (1u64 << 30) as f64;
-                    eprintln!(
-                        "upscale: the stage's textures would take {:.1} GB upscaled, over {:.0} GB: kept as they are",
-                        gb(size),
-                        gb(upscale::STAGE_BUDGET)
-                    );
-                    stage_textures.clear();
-                }
-                // The in-car view's sharper in a 4K frame, by `--size` (the launcher's choice, fullscreen too).
+                // The stage's textures magnified from the road, within the budget, by `--size` (the launcher's
+                // choice, fullscreen too): the temporal upscale samples textures for the frame, not the render scale.
+                let frame = args.size.map_or(720, |(_, height)| height);
+                let planned = std::time::Instant::now();
+                let plan = upscale::stage_plan(&scene.stage, frame);
+                let gb = |bytes: u64| bytes as f64 / (1u64 << 30) as f64;
+                eprintln!(
+                    "upscale: {} stage textures to upscale ({} of them 2x), {} never magnified, {} past the {:.0} GB \
+                     budget (+{:.1} GB; planned in {:.0} ms)",
+                    plan.picks.len(),
+                    plan.picks.values().filter(|&&max| max < upscale::MAX).count(),
+                    plan.unmagnified,
+                    plan.over_budget,
+                    gb(upscale::STAGE_BUDGET),
+                    gb(plan.added),
+                    planned.elapsed().as_secs_f64() * 1000.0
+                );
+                // The in-car view's sharper in a 4K frame.
                 let interior = scene.playback.as_ref().map(|p| p.interior_textures(&scene.stage)).unwrap_or_default();
-                let height = args.size.map_or(720, |(_, height)| height) as f32 * args.render_scale;
-                let interior_max = upscale::interior_max(height as u32);
+                let interior_max = upscale::interior_max((frame as f32 * args.render_scale) as u32);
                 let pick = |key: stage::TextureRef| match () {
                     _ if interior.contains(&key) => Some(interior_max),
                     _ if key.set == stage::TextureSet::Car => Some(upscale::MAX),
-                    _ => stage_textures.get(&key).copied(),
+                    _ => plan.picks.get(&key).copied(),
                 };
                 let mut told = |done, total| progress(Step::Upscale { done, total });
                 let cache = dir.join(upscale::CACHE);
