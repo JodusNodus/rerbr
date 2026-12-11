@@ -201,6 +201,19 @@ Growth by fidelity: a minimal complete car first, then measure, then raise the s
    against NGP's `car_pace`/`brake_test` traces of the same cars. Output: a table of the 42 cars' deltas.
 2. Core gaps for slice 1's worst offenders (likely ride height and the tyre): add the fields, map them in `rbr-ngp-car`
    (round trip kept: `cargo test -p rbr-ngp-car` and the init trees bit-equal).
+   Alignment after slice 2 (architecture check 2026-12-11; each brings the code back to the rules above):
+   - The engine through `rbr-engine`'s `Model`, as the crate table says: the car's data (curve, inertia, idle,
+     limiter) from the core, the model (curve, realistic) the library's, like the tyre (decision 2). Slice 1's own
+     curve engine and its idle and engine-braking guesses go.
+   - The core's strut terms in the core's own meaning: lengths along the strut between its mounts, not NGP's strut
+     coordinate (`platform_height + travel`, the free length offset by the helper's minimum, the axle values that
+     override the corner's at NGP's init); one bump-stop rate and damping per corner; a mapped diff's scale torque
+     its own field, not `preload_torque` read differently by kind; the lock curves layered like the other setup
+     values. NGP's coordinates convert in `rbr-ngp-car` (round trip kept), so an AC or other importer fills the
+     same fields without NGP's frame.
+   - The contract says its frames as they are: the world and body frame is the game's (z up, the car drives along
+     body -Y), not ISO 8855; the spec's ISO car frame converts at the car's build. Typed shift requests in
+     `CarControl` in place of NGP's flag bits come with contract item 6.
 3. Contract items 1-4 in `rbr-physics`/`rbr-standalone` (bit-exact, same-build SAME); `rerbr-car-tests` with the pad
    manoeuvres over the contract and the noise floor.
 4. `--physics physical` headless on pads and stages (ground query, progress); the stage runs join the report.
