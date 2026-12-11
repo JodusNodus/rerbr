@@ -64,10 +64,9 @@ pub fn run_pad(car: &mut dyn CarPhysics, world: &mut dyn WorldQuery, dt: f32, ma
     let start_pos = car.pose().position;
     let mut samples = Vec::new();
     let mut t = 0.0f64;
-    let mut step = 100_000u32;
     let mut spun_for = 0.0f64;
     let max_steps = (600.0 / f64::from(dt)) as usize;
-    for _ in 0..max_steps {
+    for step in (100_000u32..).take(max_steps) {
         let drive = car.drive();
         let sense = PadSense { pose: car.pose(), gear: drive.gear, engine: drive.engine_speed };
         let limit = if drive.rev_limit > 0.0 { drive.rev_limit } else { f32::INFINITY };
@@ -84,7 +83,6 @@ pub fn run_pad(car: &mut dyn CarPhysics, world: &mut dyn WorldQuery, dt: f32, ma
         };
         car.step(dt, &control, world);
         t += f64::from(dt);
-        step += 1;
         let since = pad.since().map(f64::from);
         samples.push(sample(car, t, since, control));
         if pad.done() {
@@ -224,6 +222,29 @@ impl Straight {
         }
     }
 
+    /// The launch shift pulse: up out of neutral into first once, then up at the race point
+    /// (and, flat out, down under `SHIFT_DOWN`), at most one pulse per `can_shift` gap.
+    fn shift_pulse(&mut self, drive: &rerbr_car_contract::DriveRead, step: u32, can_shift: bool, down: bool) -> u32 {
+        if drive.gear >= 1 {
+            self.first_selected = true;
+        }
+        if !can_shift {
+            return 0;
+        }
+        let up = SHIFT_UP.min(UP_LIMIT * drive.rev_limit.max(1.0));
+        let flags = if !self.first_selected || (drive.gear >= 1 && drive.gear < TOP_GEAR && drive.engine_speed > up) {
+            0x01
+        } else if down && drive.gear > 1 && drive.engine_speed < SHIFT_DOWN {
+            0x02
+        } else {
+            0
+        };
+        if flags != 0 {
+            self.shifted_step = step;
+        }
+        flags
+    }
+
     fn control(&mut self, car: &dyn CarPhysics, dt: f32, step: u32, t: f64) -> CarControl {
         if self.start_yaw.is_none() {
             self.start_pos = car.pose().position;
@@ -250,22 +271,7 @@ impl Straight {
         match self.mode {
             StraightMode::FlatOut => {
                 throttle = 1.0;
-                if drive.gear >= 1 {
-                    self.first_selected = true;
-                }
-                let up = SHIFT_UP.min(UP_LIMIT * drive.rev_limit.max(1.0));
-                if can_shift {
-                    if !self.first_selected {
-                        flags = 0x01;
-                        self.shifted_step = step;
-                    } else if drive.gear >= 1 && drive.gear < TOP_GEAR && drive.engine_speed > up {
-                        flags = 0x01;
-                        self.shifted_step = step;
-                    } else if drive.gear > 1 && drive.engine_speed < SHIFT_DOWN {
-                        flags = 0x02;
-                        self.shifted_step = step;
-                    }
-                }
+                flags = self.shift_pulse(&drive, step, can_shift, true);
             }
             StraightMode::Brake { kmh, threshold } => {
                 if !self.latched && f64::from(speed) * 3.6 >= kmh {
@@ -273,19 +279,7 @@ impl Straight {
                 }
                 if !self.latched {
                     throttle = 1.0;
-                    if drive.gear >= 1 {
-                        self.first_selected = true;
-                    }
-                    let up = SHIFT_UP.min(UP_LIMIT * drive.rev_limit.max(1.0));
-                    if can_shift {
-                        if !self.first_selected {
-                            flags = 0x01;
-                            self.shifted_step = step;
-                        } else if drive.gear >= 1 && drive.gear < TOP_GEAR && drive.engine_speed > up {
-                            flags = 0x01;
-                            self.shifted_step = step;
-                        }
-                    }
+                    flags = self.shift_pulse(&drive, step, can_shift, false);
                 } else {
                     clutch = 1.0;
                     brake = match threshold {
@@ -310,19 +304,7 @@ impl Straight {
                 }
                 if !self.latched {
                     throttle = 1.0;
-                    if drive.gear >= 1 {
-                        self.first_selected = true;
-                    }
-                    let up = SHIFT_UP.min(UP_LIMIT * drive.rev_limit.max(1.0));
-                    if can_shift {
-                        if !self.first_selected {
-                            flags = 0x01;
-                            self.shifted_step = step;
-                        } else if drive.gear >= 1 && drive.gear < TOP_GEAR && drive.engine_speed > up {
-                            flags = 0x01;
-                            self.shifted_step = step;
-                        }
-                    }
+                    flags = self.shift_pulse(&drive, step, can_shift, false);
                 } else {
                     clutch = 1.0;
                 }
@@ -351,9 +333,8 @@ pub fn run_straight(
     let mut driver = Straight::new(mode, perturb);
     let mut samples = Vec::new();
     let mut t = 0.0f64;
-    let mut step = 0u32;
     let max_steps = (450.0 / f64::from(dt)) as usize;
-    for _ in 0..max_steps {
+    for step in 0..max_steps as u32 {
         if driver.done(car, t) {
             // The brake test ends once the stop has held; `done` for Brake fires at speed < 0.05,
             // and a few more samples only repeat the stop.
@@ -367,7 +348,6 @@ pub fn run_straight(
         let control = driver.control(car, dt, step, t);
         car.step(dt, &control, world);
         t += f64::from(dt);
-        step += 1;
         samples.push(sample(car, t, None, control));
     }
     Trace::new(samples)

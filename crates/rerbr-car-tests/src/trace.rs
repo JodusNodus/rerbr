@@ -227,6 +227,11 @@ impl Trace {
         self.all[self.start + i].t - self.all[self.start].t
     }
 
+    /// Whether the run has no samples.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
     /// The run's length in samples.
     pub fn len(&self) -> usize {
         self.all.len() - self.start
@@ -280,7 +285,7 @@ impl Trace {
         let lo = run.partition_point(|s| s.t - first_t < a);
         let hi = run.partition_point(|s| s.t - first_t <= b).max(lo + 1).min(run.len());
         let (lo, hi) = (lo.min(hi - 1), hi);
-        let sum: f64 = run[lo..hi].iter().map(|s| f(s)).sum();
+        let sum: f64 = run[lo..hi].iter().map(&mut f).sum();
         sum / (hi - lo) as f64
     }
 

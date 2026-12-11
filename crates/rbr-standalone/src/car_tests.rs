@@ -86,6 +86,9 @@ struct CarMetrics {
     lift_amp: Option<f64>,
 }
 
+/// A metric's read from a car's metrics.
+type Getter = Box<dyn Fn(&CarMetrics) -> Option<f64>>;
+
 /// A metric's place in the report: its test, unit, subsystem, band and read from a car's metrics.
 struct Spec {
     test: String,
@@ -93,7 +96,7 @@ struct Spec {
     unit: String,
     subsystem: String,
     band: Band,
-    get: Box<dyn Fn(&CarMetrics) -> Option<f64>>,
+    get: Getter,
 }
 
 const SUSP: &str = "suspension";
@@ -104,12 +107,7 @@ const HAND: &str = "suspension+steering";
 
 fn specs() -> Vec<Spec> {
     let mut v: Vec<Spec> = Vec::new();
-    let mut add = |test: &str,
-                   metric: &str,
-                   unit: &str,
-                   subsystem: &str,
-                   band: Band,
-                   get: Box<dyn Fn(&CarMetrics) -> Option<f64>>| {
+    let mut add = |test: &str, metric: &str, unit: &str, subsystem: &str, band: Band, get: Getter| {
         v.push(Spec {
             test: test.into(),
             metric: metric.into(),
@@ -543,9 +541,8 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
             if is_floor && noise_runs > 0 {
                 for k in 0..noise_runs {
                     let perturb = if k % 2 == 0 { STEER_STEP } else { -STEER_STEP };
-                    let mut pm = CarMetrics::default();
                     // The perturbed runs reuse the nominal accepted lift share.
-                    pm.lift_amp = ngp_m.lift_amp;
+                    let mut pm = CarMetrics { lift_amp: ngp_m.lift_amp, ..Default::default() };
                     run_ngp_set(
                         &mut ngp,
                         &snapshot,

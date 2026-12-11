@@ -591,7 +591,7 @@ pub fn analyse_rest(trace: &Trace) -> Rest {
     let all = &trace.all;
     let end = all.last().map(|s| s.t).unwrap_or(0.0);
     let tail: Vec<&crate::trace::Sample> = all.iter().filter(|s| s.t >= end - 0.5).collect();
-    fn mean_of<'a>(tail: &[&'a crate::trace::Sample], f: impl Fn(&crate::trace::Sample) -> f64) -> f64 {
+    fn mean_of(tail: &[&crate::trace::Sample], f: impl Fn(&crate::trace::Sample) -> f64) -> f64 {
         if tail.is_empty() {
             return f64::NAN;
         }

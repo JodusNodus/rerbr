@@ -154,6 +154,7 @@ fn main() -> ExitCode {
     code
 }
 
+#[allow(clippy::redundant_locals)] // the shadow rebinds `args` mutably for `--car-tests`
 fn run() -> ExitCode {
     let mut args = match args::args() {
         Ok(a) => a,
