@@ -109,6 +109,7 @@ pub fn wheel_from_tables(tables: &Tables, kind: u32, tyre: u32, pack: &PackWheel
         class_wet_slope: std::array::from_fn(|k| word(0x2e0 + 4 * k as u32)),
         design_wetness: word(0x2dc),
         carcass_stiffness_lateral: carcass(pack.carcass_stiffness_lateral, 0x4c),
+        carcass_stiffness_torsional: carcass(pack.carcass_stiffness_torsional, 0x5c),
         carcass_radius: pick(pack.carcass_radius, 0x7c),
         tread_depth: pick(pack.tread_depth, 0x8c),
         tread_width: pick(pack.tread_width, 0xac),

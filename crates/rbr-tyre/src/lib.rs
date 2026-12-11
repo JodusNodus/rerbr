@@ -45,6 +45,10 @@ pub struct Wheel {
     /// `TreadDepth`, `TreadWidth`, `CarcassWidth`, `SideWallHeight`, `CarcassThickness`, `TreadCoverage`,
     /// `PressureRatio`), as NGP's car init left them; 0 where the source does not state them.
     pub carcass_stiffness_lateral: f32,
+    /// The carcass torsional stiffness, N·m/rad (the definition's `CarcassStiffnessTorsional`); 0 where
+    /// unstated, in which case the sticking model's longitudinal spring falls back to the traction
+    /// stiffness at the load.
+    pub carcass_stiffness_torsional: f32,
     pub carcass_radius: f32,
     pub tread_depth: f32,
     pub tread_width: f32,
@@ -78,6 +82,7 @@ impl Wheel {
             pressure_axis: entries(&setup.pressure_axis),
             stiffness_factor: entries(&setup.stiffness_factor_by_pressure),
             carcass_stiffness_lateral: setup.carcass_stiffness_lateral,
+            carcass_stiffness_torsional: setup.carcass_stiffness_torsional,
             carcass_radius: setup.carcass_radius,
             tread_depth: setup.tread_depth,
             tread_width: setup.tread_width,

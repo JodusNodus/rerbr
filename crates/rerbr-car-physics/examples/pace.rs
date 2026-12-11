@@ -56,33 +56,50 @@ fn pack_wheels(files: &[rbr_ngp_car::PackFile], name: &str) -> Result<[rbr_tyre:
     }))
 }
 
-/// The four tyres for one car under `choice` (kind 0, the dry tarmac tyre, in the presets).
-fn tyres_for(
+/// One car's tyres under a choice, built once (the brush calibration is the expensive part) and cloned
+/// into fresh wheel tyres for each of the run's builds.
+enum CarTyres {
+    Default,
+    Ngp([rbr_tyre::Wheel; 4]),
+    BrushNgp([rerbr_tyre_model::wheel::BrushCompound; 4]),
+}
+
+impl CarTyres {
+    fn boxes(&self) -> [Box<dyn Tyre>; 4] {
+        match self {
+            CarTyres::Default => rerbr_car_physics::default_tyres(),
+            CarTyres::Ngp(wheels) => {
+                std::array::from_fn(|i| Box::new(rbr_tyre::ngp::Ngp::new(&wheels[i])) as Box<dyn Tyre>)
+            }
+            CarTyres::BrushNgp(compounds) => {
+                std::array::from_fn(|i| Box::new(rerbr_tyre_model::wheel::Brush::new(compounds[i])) as Box<dyn Tyre>)
+            }
+        }
+    }
+}
+
+fn car_tyres(
     choice: &str,
     tables: Option<&rbr_formats::ngp::Tables>,
     files: &[rbr_ngp_car::PackFile],
     name: &str,
-) -> Result<[Box<dyn Tyre>; 4], String> {
+) -> Result<CarTyres, String> {
     match choice {
-        "brush-default" => Ok(rerbr_car_physics::default_tyres()),
+        "brush-default" => Ok(CarTyres::Default),
         "brush-ngp" | "ngp" => {
             let tables = tables.ok_or("the NGP tables were not loaded")?;
             let pack = pack_wheels(files, name)?;
             let wheels: [rbr_tyre::Wheel; 4] =
                 std::array::from_fn(|i| rbr_tyre::pack::wheel_from_tables(tables, 0, i as u32, &pack[i]));
             match choice {
-                "ngp" => Ok(std::array::from_fn(|i| Box::new(rbr_tyre::ngp::Ngp::new(&wheels[i])) as Box<dyn Tyre>)),
+                "ngp" => Ok(CarTyres::Ngp(wheels)),
                 _ => {
-                    let mut out: [Box<dyn Tyre>; 4] = std::array::from_fn(|_| {
-                        Box::new(rerbr_tyre_model::wheel::Brush::new(rerbr_tyre_model::wheel::default_compound()))
-                            as Box<dyn Tyre>
-                    });
+                    let mut compounds = [rerbr_tyre_model::wheel::default_compound(); 4];
                     for i in 0..4 {
-                        let compound = rbr_tyre::pack::brush_compound(&wheels[i], &rbr_tyre::Tuning::MODEL)
+                        compounds[i] = rbr_tyre::pack::brush_compound(&wheels[i], &rbr_tyre::Tuning::MODEL)
                             .map_err(|e| format!("{name}: {e}"))?;
-                        out[i] = Box::new(rerbr_tyre_model::wheel::Brush::new(compound));
                     }
-                    Ok(out)
+                    Ok(CarTyres::BrushNgp(compounds))
                 }
             }
         }
@@ -151,10 +168,9 @@ fn main() {
         let spec = rbr_ngp_car::import(&name, &files).unwrap_or_else(|e| panic!("{name}: {e}")).car;
         let layout = format!("{:?}", spec.driveline.layout.unwrap_or(rbr_car_spec::Layout::Awd));
         let mass = spec.mass.unwrap_or(0.0);
-        let build = || {
-            let tyres = tyres_for(&choice, tables, &files, &name).unwrap_or_else(|e| panic!("{name}: {e}"));
-            rerbr_car_physics::build_with_tyres(&spec, tyres).unwrap_or_else(|e| panic!("{name}: {e}"))
-        };
+        let prepared = car_tyres(&choice, tables, &files, &name).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let build =
+            || rerbr_car_physics::build_with_tyres(&spec, prepared.boxes()).unwrap_or_else(|e| panic!("{name}: {e}"));
         let mut car = build();
         let rest = settle(&mut car, &mut world, 3.0);
         let mut car = build();
