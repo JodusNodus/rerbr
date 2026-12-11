@@ -100,6 +100,7 @@ page.
 | Settings field `ngp_physics` (unsaved: `RBR_NGP_PHYSICS`) | NGP's archive |
 | `RBR_RSF` (unsaved, never saved) | the game folder (the first source) in use when set, for pairing the game data with sample community packs |
 | `RBR_CIRCUIT=1` | shows the Circuit page (laps on a circuit), not released yet |
+| `RBR_AC_CARS=1` | offers the Assetto Corsa car import in the launcher's Add, not released yet |
 | `RERBR_OUR_SOUNDS=1` | plays our embedded sound set over the install's `audio.dat` effects (the viewer, `rbr-sound` and the launcher's children, which inherit it); the engine, the school's voice and the service park still come from `audio.dat` (`notes/sound.md` "Disc-less ElevenLabs set"). Our set also plays the extras, the sounds 1.02 has no voice for (`notes/sound.md` "Extras, cues and the frame context") |
 
 On Windows the launcher and the viewer open no console window. Started from Explorer or `cmd`, they write stderr to
