@@ -29,8 +29,19 @@ pub struct Bed {
 impl Bed {
     /// The bed of `road` on the terrain `height`, `None` where the terrain has a hole under it.
     pub fn new(road: &SideRoad, line: &Line, height: &dyn Fn(f64, f64) -> Option<f64>) -> Option<Bed> {
-        let points: Vec<[f64; 2]> = road.points.iter().take(LENGTH).copied().collect();
-        if points.len() < RAMP + 2 {
+        let (s0, _) = rbr_btb_writer::road::project(line, [road.points[0][0], road.points[0][1], 0.]);
+        let stage: Vec<([f64; 2], f64)> = (0..=120)
+            .map(|k| (s0 - 60. + k as f64).clamp(0., line.length()))
+            .map(|s| (line.sample(s).0, line.width_at(s) / 2.))
+            .map(|(p, half)| ([p[0], p[1]], half))
+            .collect();
+        let outside = |p: &[f64; 2]| stage.iter().all(|(q, half)| (q[0] - p[0]).hypot(q[1] - p[1]) > *half);
+        // [`LENGTH`] metres past the stage road's edge: a through road starts 45 m back along the stage road
+        // (`sideroads::LEAD`), and its bed ended a few metres past the edge, the lane beyond on the bare terrain (Theux
+        // route 1866 m: 25 cm up and 56 cm down within 3 m, 14 m out; the user's note 16, "doesn't look natural").
+        let edge = if road.branch { 0 } else { road.points.iter().position(outside).unwrap_or(0).saturating_sub(1) };
+        let points: Vec<[f64; 2]> = road.points.iter().take(edge + LENGTH).copied().collect();
+        if points.len() < edge + RAMP + 2 {
             return None;
         }
         let raw: Vec<f64> = points.iter().map(|p| height(p[0], p[1])).collect::<Option<_>>()?;
@@ -41,18 +52,10 @@ impl Bed {
                 window.iter().sum::<f64>() / window.len() as f64
             })
             .collect();
-        let (s0, _) = rbr_btb_writer::road::project(line, [points[0][0], points[0][1], 0.]);
-        let stage: Vec<([f64; 2], f64)> = (0..=120)
-            .map(|k| (s0 - 60. + k as f64).clamp(0., line.length()))
-            .map(|s| (line.sample(s).0, line.width_at(s) / 2.))
-            .map(|(p, half)| ([p[0], p[1]], half))
-            .collect();
         // A branch starts on another side road's bed: no ramp from the stage road.
         let target = if road.branch {
             smooth
         } else {
-            let outside = |p: &[f64; 2]| stage.iter().all(|(q, half)| (q[0] - p[0]).hypot(q[1] - p[1]) > *half);
-            let edge = points.iter().position(outside).unwrap_or(0).saturating_sub(1);
             let to = (edge + RAMP).min(n - 1);
             (0..n)
                 .map(|i| match i {
@@ -258,6 +261,6 @@ mod tests {
         assert!(at(51., 5.) < 0.35, "and beside its middle: {}", at(51., 5.));
         assert_eq!(at(50., 1.), 0.02, "the stage road's strip");
         assert_eq!(at(70., 5.), 1.1, "the bank away from the mouth");
-        assert!((at(50., 44.) - 0.88).abs() < 1e-9, "the bed's end is the terrain's");
+        assert!((at(50., 46.) - 0.92).abs() < 1e-9, "the bed's end, LENGTH past the edge, is the terrain's");
     }
 }

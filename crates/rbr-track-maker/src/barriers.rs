@@ -224,6 +224,8 @@ pub const FENCE_CLEARANCE: f64 = 1.2;
 /// Posts stand about this far (m) apart, none within [`SIDE_ROAD_GAP`] m of a side road's stub.
 pub const POST_STEP: f64 = 3.5;
 pub const SIDE_ROAD_GAP: f64 = 6.;
+/// A run of this many posts or fewer cut off by a gap is left out.
+const STUB_POSTS: usize = 2;
 const POST_HEIGHT: f64 = 1.2;
 const PASTURE_WIRES: [f64; 3] = [0.4, 0.75, 1.1];
 
@@ -376,6 +378,19 @@ pub fn pasture_with(
             })
             .map(|p| if skip(p) { None } else { ground(p[0], p[1]).map(|z| [p[0], p[1], z]) })
             .collect();
+        // A bay or two left between a gap and the end or another gap is no fence: a lone panel of rails beside a
+        // track's mouth read as a board standing at the road (Theux route 1244 m, the user's note 44).
+        let mut posts = posts;
+        if posts.contains(&None) {
+            let mut i = 0;
+            while i < posts.len() {
+                let run = posts[i..].iter().take_while(|p| p.is_some()).count();
+                if run > 0 && run <= STUB_POSTS {
+                    posts[i..i + run].iter_mut().for_each(|p| *p = None);
+                }
+                i += run.max(1);
+            }
+        }
         if rally {
             // The runs of stakes between missing ones, for the `.fnc`.
             let net = infill == Infill::Net;
@@ -1733,6 +1748,14 @@ mod tests {
         let gap = pasture(&line, true, &flat, &|_, _| 50., &|p| (p[0] - 25.).abs() < SIDE_ROAD_GAP, 7);
         assert!(gap.collision.is_empty());
         assert!(gap.post.len() < all.post.len() && gap.steel.len() < all.steel.len());
+        // A post or two left between a gap and the fence's end are left out too.
+        let long = vec![vec![[0., 0.], [36., 0.]]];
+        let xs = stations(&long[0], POST_STEP);
+        let cut = |p: [f64; 2]| (27. ..32.).contains(&p[0]);
+        let (before, after) = (xs.iter().filter(|p| p[0] < 27.).count(), xs.iter().filter(|p| p[0] >= 32.).count());
+        assert!((1..=STUB_POSTS).contains(&after), "{after} posts after the gap");
+        let stub = pasture(&long, true, &flat, &|_, _| 5., &cut, 7);
+        assert_eq!(stub.post.len(), before * 16, "no post after the gap");
     }
 
     #[test]

@@ -512,6 +512,13 @@ impl Paved {
                         ring.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]);
                     }
                 }
+                // A whole cell folds along the ground's own diagonal (`build::ground_triangles`: (1, 0) to (0, 1)),
+                // so it lies on the ground's faces; folded the other way each cell crossed a crease, `settle` lifted it
+                // by the crease's height, and the ground stood 5 cm over the collision beside the stage road's ribbon,
+                // a lip along the junction (Theux route 1850 m; the user's note 16).
+                if ring.len() == 4 {
+                    ring.rotate_left(1);
+                }
                 let lifted: Vec<[f64; 3]> = ring
                     .iter()
                     .filter_map(|p| {

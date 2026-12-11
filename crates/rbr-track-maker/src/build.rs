@@ -612,6 +612,10 @@ impl Lattice<'_> {
     }
 }
 
+/// Metres beside a side road's or a track's strip whose ground is meshed in 1 m cells (a bed's feather, `roadbed`, and a
+/// metre).
+const WAY_FINE: f64 = 3.5;
+
 /// A fine cell is split into 0.5 m ones where the terrain at its edges' middles and its centre lies this far (metres)
 /// off the flat faces of the 1 m cell.
 const SPLIT: f64 = 0.05;
@@ -634,9 +638,16 @@ fn ground_triangles(
     detail_half_width: f64,
     surface: u8,
     anchor: [f64; 2],
+    ways: &[Line],
 ) -> (Vec<Triangle>, Vec<Triangle>) {
-    let fine: HashSet<_> = cells(line, fine_half_width.min(collision_half_width), COARSE).into_iter().collect();
     let collides: HashSet<_> = cells(line, collision_half_width, COARSE).into_iter().collect();
+    let mut fine: HashSet<_> = cells(line, fine_half_width.min(collision_half_width), COARSE).into_iter().collect();
+    // Every way's ground too: on the 4 m cells a side road's bed and the banks beside it were folded into flat facets,
+    // humps of 15-25 cm across and along the lane (Theux route 1866 m, 14-20 m out; the user's note 16).
+    for way in ways {
+        let reach = way.width.iter().copied().fold(0., f64::max) / 2. + WAY_FINE;
+        fine.extend(cells(way, reach, COARSE).into_iter().filter(|c| collides.contains(c)));
+    }
     let all = cells(line, half_width, COARSE);
     let detail: Vec<(i64, i64)> = if detail_half_width > 0. {
         let near = cells(line, detail_half_width, 1);
@@ -1818,6 +1829,14 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         options.detail_half_width,
         options.ground_surface,
         anchor,
+        &input
+            .side_roads
+            .iter()
+            .map(|r| (&r.points, r.width))
+            .chain(input.tracks.iter().map(|t| (&t.points, t.width)))
+            .filter(|(p, _)| p.len() >= 2)
+            .map(|(p, w)| Line::new(p.iter().map(|q| [q[0], q[1], 0.]).collect(), vec![w; p.len()]))
+            .collect::<Vec<_>>(),
     );
     if fine.is_empty() {
         return Err("no terrain near the line".into());
@@ -2541,11 +2560,23 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             false,
         )
     });
+    // No post on a way: a side road's stub, a track or a surveyed drive (a hand fence along the lane ran on across the
+    // track's mouth as rails, Theux route 1240 m; the user's note 44).
+    let minor: Vec<(&[[f64; 2]], f64)> = input
+        .tracks
+        .iter()
+        .map(|t| (t.points.as_slice(), t.width / 2. + 1.))
+        .chain(input.yards.into_iter().flat_map(|y| y.drives.iter().map(|(l, half)| (l.as_slice(), half + 1.))))
+        .collect();
     let at_stub = |p: [f64; 2]| {
         input
             .side_roads
             .iter()
             .any(|r| r.points.iter().any(|q| (q[0] - p[0]).hypot(q[1] - p[1]) < barriers::SIDE_ROAD_GAP))
+            || minor.iter().any(|(line, reach)| {
+                let b = crate::trees::bounds(line);
+                !crate::trees::outside(b, p[0], p[1], *reach) && crate::trees::distance_to(line, p[0], p[1]) < *reach
+            })
     };
     let pasture: Vec<barriers::Drawn> = [false, true]
         .into_iter()
@@ -5412,7 +5443,7 @@ mod tests {
                 (p[0] - q[0]).hypot(p[1] - q[1]) <= 90. + 6.
             })
         };
-        let (fine, coarse) = ground_triangles(&line, &plane, 90., 30., 30., 0., 113, [X0, Y0]);
+        let (fine, coarse) = ground_triangles(&line, &plane, 90., 30., 30., 0., 113, [X0, Y0], &[]);
         assert!(!fine.is_empty() && !coarse.is_empty());
         assert!(fine.iter().chain(&coarse).flat_map(|t| t.pos).all(near));
         // Winding clockwise from above, normals up.
@@ -5423,8 +5454,17 @@ mod tests {
                 .then(|| plane(x, y))
                 .flatten()
         };
-        let (holed, _) = ground_triangles(&line, &hole, 90., 30., 30., 0., 113, [X0, Y0]);
+        let (holed, _) = ground_triangles(&line, &hole, 90., 30., 30., 0., 113, [X0, Y0], &[]);
         assert!(holed.len() < fine.len());
+        // A side road beyond the fine band has 1 m cells about it (within the collision's reach only).
+        let (fine_band, collision) = (10., 60.);
+        let (a, _) = ground_triangles(&line, &plane, 90., collision, fine_band, 0., 113, [X0, Y0], &[]);
+        let start = line.sample(300.).0;
+        let way = Line::new(vec![[start[0], start[1] + 15., 0.], [start[0], start[1] + 45., 0.]], vec![4.; 2]);
+        let (b, _) = ground_triangles(&line, &plane, 90., collision, fine_band, 0., 113, [X0, Y0], &[way]);
+        let small = |t: &&Triangle| (t.pos[0][0] - t.pos[1][0]).hypot(t.pos[0][1] - t.pos[1][1]) < 1.5;
+        let on_way = |t: &&Triangle| (t.pos[0][0] - start[0]).abs() < 2. && (t.pos[0][1] - start[1] - 30.).abs() < 10.;
+        assert!(!a.iter().filter(on_way).any(|t| small(&t)) && b.iter().filter(on_way).filter(small).count() > 20);
         let missing = |t: &Triangle| {
             t.pos.iter().any(|p| (X0 + 100. ..X0 + 120.).contains(&p[0]) && (Y0 + 10. ..Y0 + 20.).contains(&p[1]))
         };
@@ -5471,7 +5511,7 @@ mod tests {
         for p in &mut line.points {
             p[2] = plane(p[0], p[1]).unwrap();
         }
-        let (fine, _) = ground_triangles(&line, &plane, 90., 30., 30., 0., 113, [X0, Y0]);
+        let (fine, _) = ground_triangles(&line, &plane, 90., 30., 30., 0., 113, [X0, Y0], &[]);
         let grid = Grid::new(fine.iter().collect(), 4.);
         let triangles = ribbon(&line, &Line { width: vec![0.; line.points.len()], ..line.clone() }, &grid, UV_PERIOD);
         assert!(triangles.len() > 600 * 4 * 2 - 100);
@@ -5500,7 +5540,7 @@ mod tests {
         for p in &mut line.points {
             p[2] = plane(p[0], p[1]).unwrap();
         }
-        let (fine, _) = ground_triangles(&line, &plane, 90., 30., 30., 0., 113, [X0, Y0]);
+        let (fine, _) = ground_triangles(&line, &plane, 90., 30., 30., 0., 113, [X0, Y0], &[]);
         let grid = Grid::new(fine.iter().collect(), 4.);
         // A 4 m wide side road leaving the first straight northwards from its edge at x = X0 + 100.
         let points: Vec<[f64; 2]> = (0..=45).map(|k| [X0 + 100., Y0 + 2.5 + f64::from(k)]).collect();
@@ -5562,7 +5602,7 @@ mod tests {
     fn a_shifted_road_lies_about_its_middle_in_the_ribbon_and_on_the_collision() {
         let line = Line::new((0..=40).map(|i| [f64::from(i) * 2., 0., 0.]).collect(), vec![2.; 41]);
         let shift = Line { width: vec![1.5; 41], ..line.clone() };
-        let (fine, _) = ground_triangles(&line, &plane, 90., 30., 30., 0., 113, [X0, Y0]);
+        let (fine, _) = ground_triangles(&line, &plane, 90., 30., 30., 0., 113, [X0, Y0], &[]);
         let triangles = ribbon(&line, &shift, &Grid::new(fine.iter().collect(), 4.), UV_PERIOD);
         let across: Vec<f64> =
             triangles.iter().flat_map(|t| t.pos).filter(|p| (10. ..70.).contains(&p[0])).map(|p| p[1]).collect();
@@ -5617,7 +5657,7 @@ mod tests {
     #[test]
     fn the_fine_and_coarse_ground_leave_no_open_edge_but_the_outer_one() {
         let line = hairpin();
-        let (fine, coarse) = ground_triangles(&line, &plane, 90., 30., 30., 0., 113, [X0, Y0]);
+        let (fine, coarse) = ground_triangles(&line, &plane, 90., 30., 30., 0., 113, [X0, Y0], &[]);
         let mut edges = HashMap::<[(i64, i64); 2], usize>::new();
         let key = |p: [f64; 3]| (p[0].round() as i64, p[1].round() as i64);
         for t in fine.iter().chain(&coarse) {

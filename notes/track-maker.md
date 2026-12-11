@@ -289,6 +289,9 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
 ## Ground mesh and collision
 
 - Ground: 1 m cells within 15 m of the line (1 m to 60 m put 63 k corners in the hairpins' cell), 4 m beyond; collision to 60 m,
+  and 1 m cells within `WAY_FINE` 3.5 m of every side road's and track's strip inside that reach (on 4 m cells the side road's
+  bed and the banks beside it folded into facets: Theux 1866 m, 14-20 m out, the junction's 1 m roughness rms 12.6 -> 8.5 cm,
+  collision +9 % on the piece);
   drawn to 150 m; coarse cells are fans on the fine lattice; faces the band touches settle onto it. Vista 150 m-3 km from z13 in
   16-32 m cells; far ring 2.85 km to `--vista` in 80 m cells, 2048 m tiles, `LODOut` 12 000, no shadows, starting 150 m inside the
   vista 12 m under and rising over 200 m. Curvature d²/2R from the nearest line point. No haze in the stage (`mist=0`).
@@ -1065,6 +1068,9 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   `{"guardrails":[{from,to,side,yellow}]}` (LiDAR cannot see them: the beam is lost in class-0 grass; Chevron 5.66-5.795 right
   yellow, 8.492-8.527 left grey; `YELLOW_RAIL_COLOUR`), 1.2 m outside the strip, posts every 4 m, beam 0.55-0.85 m; pasture fences
   `{"fences":[{from,to,side,posts}]}` (15 runs read off thumbnails, low confidence), posts every 3.5 m, none within 6 m of a stub.
+  Hand and pasture fences leave no post on a track or a surveyed drive either (within its half width + 1 m), and a run of
+  `STUB_POSTS` 2 posts or fewer cut off by a gap is left out (`barriers::pasture_with`): the hand paddock fence at Theux
+  1240 m ran on across the track's mouth, then a lone panel of rails stood beside it (the user's note 44: "remove this board").
   The grey rails' beam is a folded W profile (`RAIL_PROFILE`: two crowns 8 cm proud, 4 faces) and the posts straight steel
   sections, both on the atlas's steel crop graded (`barriers::grade_rail_texture`) to albedo 38 (beam) and 29 (posts), keeping
   `RAIL_VARIATION` 0.4 of the photo's variation (at 0.85 the streaks drew a weathered plank): a face
@@ -1146,10 +1152,15 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   vertices lie `LAY` 6 mm over the stage ribbon (they floated 2-6 cm over it at a crossfall of their own, Theux 1856 m;
   probe: 31 mm against the ribbon's 24 at the line). A junction's paved ground is drawn with smooth normals
   (`sideroads::shade`; straight up it was lit as level on a 10 % bank).
+- A junction's whole paved cells fold along the ground's own diagonal ((1, 0) to (0, 1), `Paved::triangles`): folded the
+  other way each crossed a crease and `settle` lifted it (Theux 1850 m piece: drawn over collision mean 1.7 -> 1.5 cm).
+- A side road's bed (`roadbed::Bed`) runs `LENGTH` 45 m past the stage road's edge, not from its first point: a through
+  road starts 45 m back along the stage road and its bed ended a few metres past the edge.
 - Open at Theux 1850-1856 m (note 16): the graded junction ground (`roadbed::Square`) keeps a 7 cm rise 3-4 m left of
-  the line, then falls 20 cm to 6 m, and `settle` lifts the pad 5 cm over it there: a ridge from the seat. Street View
-  (1850 m, heading 60) shows a smooth fork. Did not change it: a 2 cm `CROWN`, holding the bed across its whole width
-  in the relaxation, weighing `profile::level`'s samples by distance in place of arc length.
+  the line, then falls 20 cm to 6 m; the side roads' 5-column ribbons stand up to 10 cm over the ground where they cross a
+  bank's foot. Street View (1850 m, heading 60) shows a smooth fork. Did not change it: a 2 cm `CROWN`, holding the bed
+  across its whole width in the relaxation, weighing `profile::level`'s samples by distance in place of arc length,
+  reading each bed off the ground the earlier beds graded (OSM maps six ways at the hairpin).
 - A crossing road (`Stub::crosses`, `osmroads::crossing`): another way a car drives (road or track, no driveway; the same
   way too) leaves the line within 8 m of the stub's foot on the other side and goes on from the stub within 35°. Where the
   road is as wide as the stage road there (to 0.5 m; a narrower lane ends at the edges) its ribbon starts on the other
