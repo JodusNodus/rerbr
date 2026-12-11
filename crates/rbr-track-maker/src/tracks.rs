@@ -402,7 +402,9 @@ pub fn textures_in(grass: &Path, rock: &Path, gravel: Option<&Path>) -> Result<(
             let a = x.abs();
             let rut = (-((a - 0.5 + 0.015 * (std::f64::consts::TAU * v * 4.).sin()) / 0.2).powi(2)).exp();
             let edge = 1. - smooth(0.82 + wander(x.signum(), v), 0.98 + wander(x.signum(), v), a);
-            let soil = [r[0] * 0.2 + 0.008, r[1] * 0.17 + 0.006, r[2] * 0.13];
+            // (the video's ruts at driving height, Theux s7160: half the asphalt's luma, grey-brown, B/G 0.75; at
+            // [0.2, 0.17, 0.13] of the photo, tuned from above, they drew as black grooves, a quarter of it, B/G 0.5)
+            let soil = [r[0] * 0.39 + 0.008, r[1] * 0.34 + 0.006, r[2] * 0.32];
             let tint = [g[0] * 0.3, g[1] * 0.32, g[2] * 0.22];
             // Between the ruts the grass shows through the ortho; at the edge nothing.
             let mid = 0.3 + 0.2 * smooth(0.3, 0., a);

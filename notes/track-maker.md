@@ -1332,6 +1332,9 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   (Chevron route 13509, the track leaving the hairpin).
   A gravel strip's stone is graded three quarters to grey (`tracks::gravel_colour`): the pack's gravel photo is brown (mean (80,62,44))
   and drew a drive as soil where Street View has grey crushed limestone (Chevron route 3345).
+  The ruts' soil is [0.39, 0.34, 0.32] of the rock photo (`tracks::textures_in`): the video's ruts at Theux s7160 are half
+  the asphalt's luma and grey-brown (B/G 0.75); at [0.2, 0.17, 0.13], tuned from above, they drew as black grooves at a
+  quarter of it, the mouth a trench (lk-j151 against lk-j152).
 - Model props (`propmodel`, `propindex`): `gltf::Gltf::scene` flattens TRS/matrix hierarchies, GLB, embedded and PNG maps,
   `baseColorFactor`, `COLOR_0`. Prop frame x right, y forward, z up, lowest point 0; `yaw` compass degrees of the front; feet 5 cm
   under the mean ground; box collider for `collides` models within 15 m off the strip. Index `--props-index`, `$RBR_PROPS_INDEX`,
