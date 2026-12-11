@@ -218,7 +218,12 @@ Growth by fidelity: a minimal complete car first, then measure, then raise the s
    manoeuvres over the contract and the noise floor.
 4. `--physics physical` headless on pads and stages (ground query, progress); the stage runs join the report.
 5. Fidelity rounds: the strut linkage (the pose functions as kinematics tables from the core's geometry), diffs by kind,
-   clutch, the VCU's player-facing part, then whatever the report ranks furthest off.
+   clutch, the VCU's player-facing part, then whatever the report ranks furthest off. The linkage goes behind one
+   kinematics interface in `rerbr-car-physics`: `(element travel, rack travel) -> (hub pose, J = d(hub)/d(travel),
+   steering axis)`, the force path through `J` (not a fixed direction; the force-path work measured NGP's fixed one
+   7.6-16.2° off). Backed by a table built at build time from whatever the core gives: hardpoints (AC, solved), the
+   fitted strut (NGP's geometry), or published figures (motion ratio, camber and toe curves); the car's step reads
+   the table only.
 6. Contract items 5-6, `--live`, the launcher switch; AC cars from their core.
 
 ## Slice 1 state (built on `physics/car-slice1`)
