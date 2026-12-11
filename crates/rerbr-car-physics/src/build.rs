@@ -8,6 +8,7 @@ use crate::defaults;
 use crate::driveline::Driveline;
 use crate::suspension::Corner;
 use crate::tyre::{self, Tyre};
+use crate::BuildOptions;
 use glam::Vec3;
 use rbr_car_spec::car::Car as SpecCar;
 
@@ -15,7 +16,7 @@ fn layered(v: &rbr_car_spec::car::Layered, default: f32) -> f32 {
     v.on("tarmac").map(|x| x as f32).unwrap_or(default)
 }
 
-pub fn build_core(spec: &SpecCar) -> Result<Car, String> {
+pub fn build_core(spec: &SpecCar, options: &BuildOptions) -> Result<Car, String> {
     let mass = spec.mass.filter(|m| *m > 0.0).ok_or("mass: the core gives none")? as f32;
     let inertia = spec.inertia.ok_or("inertia: the core gives none")?;
     let cg = spec.cg.ok_or("cg: the core gives none")?;
@@ -127,6 +128,17 @@ pub fn build_core(spec: &SpecCar) -> Result<Car, String> {
         .map(|t| t as f32)
         .unwrap_or(corners[2].brake_max_torque + corners[3].brake_max_torque);
 
+    // The engine model the run chose, built from the driveline's params (the core's engine data).
+    let engine_model = match rbr_engine::model(&options.engine, &driveline.engine_params) {
+        Ok(Some(model)) => model,
+        Ok(None) => {
+            return Err(format!(
+                "engine model {}: ngp is NGP's port, not the physical car's model (curve or realistic)",
+                options.engine
+            ))
+        }
+        Err(e) => return Err(e),
+    };
     Ok(Car::from_parts(
         spec.name.clone(),
         mass,
@@ -139,6 +151,7 @@ pub fn build_core(spec: &SpecCar) -> Result<Car, String> {
         rack_full,
         rack_per_turn,
         handbrake_rear,
+        engine_model,
     ))
 }
 

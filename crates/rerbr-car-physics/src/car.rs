@@ -95,6 +95,7 @@ impl Car {
         rack_full: f32,
         rack_per_turn: f32,
         handbrake_rear: f32,
+        engine_model: Box<dyn rbr_engine::Model>,
     ) -> Car {
         let mut car = Car {
             spec_name,
@@ -103,7 +104,7 @@ impl Car {
             cg_iso,
             corners,
             driveline,
-            drive_state: DriveState::default(),
+            drive_state: DriveState::new(engine_model),
             aero,
             calibration,
             rack_full,
@@ -343,6 +344,7 @@ impl CarPhysics for Car {
             &radii,
             &brake_max,
             self.handbrake_rear,
+            v_forward,
         );
         for (wheel, &spin) in self.wheels.iter_mut().zip(&next_spins) {
             wheel.spin = spin;
