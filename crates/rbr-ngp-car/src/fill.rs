@@ -670,6 +670,13 @@ fn overlay(out: &mut Car, source: &Car) {
     if out.driveline.shift_latency.is_none() {
         out.driveline.shift_latency = source.driveline.shift_latency;
     }
+    // No pack key carries these: the source's stand (AC's clutch and whole-shift times; the reference pack's phase
+    // times above take the source's shift length).
+    out.driveline.gearbox_kind = source.driveline.gearbox_kind;
+    out.driveline.shift_time_up = source.driveline.shift_time_up;
+    out.driveline.shift_time_down = source.driveline.shift_time_down;
+    out.driveline.clutch_capacity = source.driveline.clutch_capacity;
+    out.steering.road_wheel_lock_rad = source.steering.road_wheel_lock_rad;
     for g in 0..3 {
         let (d_out, d_src) = (out.driveline.diffs.get_mut(g), source.driveline.diffs.get(g));
         if d_out.preload_torque.is_none() {
@@ -1323,6 +1330,10 @@ fn apply(car: &Car, pack: &mut PackEdit) -> Result<(), String> {
                 }
                 if let Some(tread_width) = tyre.tread_width {
                     e.num(&[wheel, "Tyre"], "TreadWidth_NGP", tread_width)?;
+                }
+                // Only where the reference states it (no RSF pack does): else NGP keeps its preset's.
+                if let Some(stiffness) = tyre.vertical_stiffness {
+                    e.set_if(&[wheel, "Tyre"], "CarcassStiffnessVertical_NGP", stiffness)?;
                 }
             }
             Ok(())

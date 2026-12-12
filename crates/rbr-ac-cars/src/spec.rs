@@ -13,7 +13,7 @@
 //! (`[x, 0, 0]`), and a fill keeps the reference pack's height.
 use crate::car::{AcCar, Axle as AcAxle, Drive, SuspensionKind as AcKind};
 use crate::source::{CarData, Prefer};
-use rbr_car_spec::car::{Axis, Car, Curve, Source, TyreAxle};
+use rbr_car_spec::car::{Axis, Car, Curve, GearboxKind, Source, TyreAxle};
 use rbr_car_spec::derive;
 use rbr_car_spec::parts::{AxleGeometry, SuspensionKind};
 use rbr_car_spec::{Downforce, Layout, Point};
@@ -66,6 +66,7 @@ fn axle_geometry(a: &AcAxle, axle_x: f64, tyre: &crate::car::Tyre) -> AxleGeomet
         kind_name: Some(a.type_name.clone()),
         track: Some(a.track),
         hardpoints: hardpoints(a, axle_x, tyre.radius),
+        ..AxleGeometry::default()
     }
 }
 
@@ -123,6 +124,7 @@ pub fn to_core(car: &AcCar) -> Car {
         radius: Some(t.radius),
         rim_radius: Some(t.rim_radius),
         spin_inertia: t.angular_inertia,
+        vertical_stiffness: t.rate,
         ..TyreAxle::default()
     };
     out.tyres = [tyre(&car.tyre_front), tyre(&car.tyre_rear)];
@@ -174,12 +176,40 @@ pub fn to_core(car: &AcCar) -> Car {
     out.brakes.total_torque = Some(car.brake_torque);
     out.brakes.front_share = Some(car.brake_front_share);
     out.brakes.handbrake_torque = Some(car.handbrake_torque);
+    out.driveline.clutch_capacity = car.clutch_max_torque;
+    out.driveline.shift_time_up = car.change_up_time;
+    out.driveline.shift_time_down = car.change_down_time;
+    out.driveline.gearbox_kind = gearbox_kind(car);
     out.steering.steering_wheel_lock_rad = car.steer_lock_deg.map(f64::to_radians);
     out.steering.ratio = car.steer_ratio.map(f64::abs);
+    // AC turns the road wheels by the steering wheel's angle over the ratio: its full lock is the lock over the ratio.
+    out.steering.road_wheel_lock_rad =
+        out.steering.steering_wheel_lock_rad.zip(out.steering.ratio).and_then(|(l, r)| (r > 0.0).then_some(l / r));
     out.axle_geometry =
         [axle_geometry(&car.front, car.wheelbase, &car.tyre_front), axle_geometry(&car.rear, 0.0, &car.tyre_rear)];
+    // The steered axle's steering axis from its hardpoints (the left wheel's contact patch under its centre).
+    let front = &mut out.axle_geometry[0];
+    if let Some(axis) =
+        front.hardpoints.as_ref().and_then(|h| derive::steering_axis(h, [car.wheelbase, car.front.track / 2.0, 0.0]))
+    {
+        front.caster = Some(axis.caster);
+        front.kingpin_inclination = Some(axis.kingpin_inclination);
+        front.scrub_radius = Some(axis.scrub_radius);
+    }
     mark_ac(&mut out, car);
     out
+}
+
+/// The gearbox's kind where `drivetrain.ini` says it plainly: a car that takes an H-shifter has an H-pattern box; one
+/// that does not and blips by its electronics is paddle-shifted (Kunos's convention). Anything else is not stated.
+fn gearbox_kind(car: &AcCar) -> Option<GearboxKind> {
+    if car.supports_shifter {
+        Some(GearboxKind::HPattern)
+    } else if car.electronic_blip {
+        Some(GearboxKind::SequentialPaddle)
+    } else {
+        None
+    }
 }
 
 /// Provenance for what AC states ([`Source::Ac`]) and what is computed from AC's values alone
@@ -199,6 +229,9 @@ fn mark_ac(car: &mut Car, src: &AcCar) {
         }
         if car.tyres[a].spin_inertia.is_some() {
             mark(&format!("tyres.{name}.spin_inertia"), Source::Ac);
+        }
+        if car.tyres[a].vertical_stiffness.is_some() {
+            mark(&format!("tyres.{name}.vertical_stiffness"), Source::Ac);
         }
         mark(&format!("axles.{name}.static_camber_deg"), Source::Ac);
         mark(&format!("axle_geometry.{name}.track"), Source::Ac);
@@ -280,6 +313,32 @@ fn mark_ac(car: &mut Car, src: &AcCar) {
     }
     if car.steering.ratio.is_some() {
         mark("steering.ratio", Source::Ac);
+    }
+    if car.steering.road_wheel_lock_rad.is_some() {
+        mark(
+            "steering.road_wheel_lock_rad",
+            derived("STEER_LOCK / STEER_RATIO (AC's angle over its ratio; taken as the inner wheel's)"),
+        );
+    }
+    for (field, present) in [
+        ("driveline.clutch_capacity", car.driveline.clutch_capacity.is_some()),
+        ("driveline.shift_time_up", car.driveline.shift_time_up.is_some()),
+        ("driveline.shift_time_down", car.driveline.shift_time_down.is_some()),
+    ] {
+        if present {
+            mark(field, Source::Ac);
+        }
+    }
+    if car.driveline.gearbox_kind.is_some() {
+        mark(
+            "driveline.gearbox_kind",
+            derived("[GEARBOX] SUPPORTS_SHIFTER 1: h_pattern; else [AUTOBLIP] ELECTRONIC 1: sequential_paddle"),
+        );
+    }
+    if car.axle_geometry[0].caster.is_some() {
+        for f in ["caster", "kingpin_inclination", "scrub_radius"] {
+            mark(&format!("axle_geometry.front.{f}"), derived("the steering axis of the front hardpoints at rest"));
+        }
     }
 }
 
@@ -462,7 +521,14 @@ mod tests {
     use super::*;
 
     fn tyre() -> crate::car::Tyre {
-        crate::car::Tyre { name: "t".into(), width: 0.2, radius: 0.3, rim_radius: 0.2, angular_inertia: Some(1.1) }
+        crate::car::Tyre {
+            name: "t".into(),
+            width: 0.2,
+            radius: 0.3,
+            rim_radius: 0.2,
+            angular_inertia: Some(1.1),
+            rate: Some(240_000.0),
+        }
     }
 
     /// A strut car by hand: left-hand points relative to the wheel centre as AC gives them.
@@ -519,6 +585,11 @@ mod tests {
             brake_front_share: 0.65,
             tyre_front: tyre(),
             tyre_rear: tyre(),
+            clutch_max_torque: Some(650.0),
+            change_up_time: Some(0.1),
+            change_down_time: Some(0.13),
+            supports_shifter: false,
+            electronic_blip: false,
         }
     }
 
@@ -554,6 +625,24 @@ mod tests {
         assert_eq!(car.axles[0].static_camber_deg, Some(-2.0));
         assert_eq!(car.brakes.total_torque, Some(3000.0));
         assert_eq!(car.tyres[0].width, Some(0.2));
+        // The clutch, the shift times, the tyre's rate and the road-wheel lock (450° over 14: 32.1°); no gearbox kind
+        // stated (neither SUPPORTS_SHIFTER nor an electronic blip).
+        assert_eq!(car.driveline.clutch_capacity, Some(650.0));
+        assert_eq!((car.driveline.shift_time_up, car.driveline.shift_time_down), (Some(0.1), Some(0.13)));
+        assert_eq!(car.driveline.gearbox_kind, None);
+        assert_eq!(car.tyres[1].vertical_stiffness, Some(240_000.0));
+        assert!((car.steering.road_wheel_lock_rad.unwrap() - (450.0f64 / 14.0).to_radians()).abs() < 1e-12);
+        // The front steering axis: strut top 0.1 inboard and 0.5 over the ball joint (0.05 inboard, 0.1 under the
+        // centre, 0.2 over the ground): KPI atan(0.05 / 0.5), no caster, the axis meeting the ground 0.05 - 0.05 x
+        // 0.2 / 0.5 = 0.03 inboard of the patch.
+        let g = &car.axle_geometry[0];
+        assert!((g.kingpin_inclination.unwrap() - 0.1f64.atan()).abs() < 1e-12, "{g:?}");
+        assert!(g.caster.unwrap().abs() < 1e-12 && (g.scrub_radius.unwrap() - 0.03).abs() < 1e-12, "{g:?}");
+        assert!(car.axle_geometry[1].caster.is_none());
+        let kind =
+            |shifter, blip| gearbox_kind(&AcCar { supports_shifter: shifter, electronic_blip: blip, ..synthetic() });
+        assert_eq!(kind(true, true), Some(GearboxKind::HPattern));
+        assert_eq!(kind(false, true), Some(GearboxKind::SequentialPaddle));
         // A naturally aspirated curve is the table's own knots; nothing derived yet.
         assert_eq!(car.engine.torque.as_ref().unwrap().points, vec![[1000.0, 100.0], [3000.0, 200.0], [6000.0, 150.0]]);
         assert!(

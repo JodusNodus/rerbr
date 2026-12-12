@@ -61,6 +61,7 @@ fn synthetic() -> SpecCar {
         gear_engage_time: Some(0.12),
         gear_disengage_time: Some(0.08),
         shift_latency: Some(0.05),
+        ..Default::default()
     };
     car.driveline.diffs.front.kind = Some(DiffKind::Open);
     let brake_wheel = || BrakeWheel { effective_radius: value(0.13), piston_area: value(0.005) };
@@ -74,7 +75,12 @@ fn synthetic() -> SpecCar {
         disc_radius: [None, None],
         disc_mass: [None, None],
     };
-    car.steering = Steering { steering_wheel_lock_rad: Some(4.2), rack_travel_per_turn: Some(0.066), ratio: None };
+    car.steering = Steering {
+        steering_wheel_lock_rad: Some(4.2),
+        rack_travel_per_turn: Some(0.066),
+        ratio: None,
+        road_wheel_lock_rad: None,
+    };
     for i in 0..4 {
         let front = i < 2;
         let x = if front { 2.6 } else { 0.0 };
@@ -245,6 +251,24 @@ fn synthetic_steers_left_on_negative_control() {
     // Facing -Y at the start, a left turn rotates the nose toward +X.
     assert!(fwd[0] > 0.05, "forward {fwd:?}");
     assert!(car.pose().position.iter().all(|v| v.is_finite()));
+}
+
+#[test]
+fn a_stated_road_wheel_lock_sets_the_straight_table_s_steering_arm() {
+    let mut spec = synthetic();
+    let rack_full = spec.steering.rack_travel_at_full_lock().unwrap() as f32;
+    // Without the field: the documented 80 mm arm (44 mm of rack: about 0.55 rad).
+    let car = rerbr_car_physics::build(&spec).unwrap();
+    let angle = car.kinematics(0).steer_angle(-rack_full);
+    assert!((angle - rack_full / 0.08).abs() < 1e-3, "{angle}");
+    // With it: full rack gives the stated lock, on both front wheels; the rears do not steer.
+    spec.steering.road_wheel_lock_rad = Some(0.6);
+    let car = rerbr_car_physics::build(&spec).unwrap();
+    for w in 0..2 {
+        let angle = car.kinematics(w).steer_angle(-rack_full);
+        assert!((angle - 0.6).abs() < 1e-3, "wheel {w}: {angle}");
+    }
+    assert!(car.kinematics(2).steer_angle(-rack_full).abs() < 1e-6);
 }
 
 /// Every pack folder under `RBR_CAR_PACKS` (`:` separated) or `RBR_RSF/rsfdata/cars` (folders only, the
@@ -422,6 +446,9 @@ fn every_pack_runs_its_strut_linkage_with_ngp_s_rate_at_init() {
         },
     };
     let (mut worst, mut count) = (0.0f64, 0);
+    // The linkage's own road-wheel lock (the inner wheel's at full rack), the check a stated `road_wheel_lock_rad`
+    // would be held to on these cars: no pack states one.
+    let mut locks = (f32::MAX, f32::MIN);
     for root in roots {
         let Ok(entries) = std::fs::read_dir(&root) else { continue };
         let mut paths: Vec<_> = entries.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.is_dir()).collect();
@@ -449,6 +476,10 @@ fn every_pack_runs_its_strut_linkage_with_ngp_s_rate_at_init() {
                 count += 1;
                 assert!(rel < 0.01, "{name} {w}: J_z {} against NGP's {mr}", read.j.z);
             }
+            let rack_full = spec.steering.rack_travel_at_full_lock().unwrap().abs() as f32;
+            let inner = car.kinematics(0).steer_angle(-rack_full).max(-car.kinematics(1).steer_angle(rack_full));
+            assert!((0.3..1.0).contains(&inner), "{name}: inner lock {inner} rad");
+            locks = (locks.0.min(inner), locks.1.max(inner));
             // Rates stated at the wheel (AC's element, ratio 1) on this strut: the travel is the wheel's at init.
             let mut at_wheel = spec.clone();
             for s in &mut at_wheel.suspension {
@@ -462,4 +493,5 @@ fn every_pack_runs_its_strut_linkage_with_ngp_s_rate_at_init() {
         }
     }
     eprintln!("{count} corners: J_z at init within {:.2e} of NGP's motion ratio", worst);
+    eprintln!("inner road-wheel lock {:.3}..{:.3} rad", locks.0, locks.1);
 }

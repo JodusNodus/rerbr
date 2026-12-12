@@ -381,3 +381,30 @@ Proof (this branch): the five AC test cars' filled specs drive bit-identical to 
 pre-fill spec by the `CylinderVolume_NGP` hole alone and every pre-existing core value is unchanged (the new
 fields are populated). The single nearest peer replaces the median of seven everywhere (launcher `add` included;
 `notes/ac-cars.md` has the five cars' pace both ways).
+
+## Optional fields after v5 (`physics/car-spec-fields`, 2026-12-12; no version bump, absent = the old fallback)
+
+From the evidence round (`notes/vehicle-dynamics-evidence.md`); all `skip_serializing_if` none, so a car without them
+writes as before. A variant or setup may patch one its base leaves out: `Car::resolve` inserts a missing key and checks
+the patched car still carries it (an unknown key is refused as before).
+
+| Field | Unit | Filled by | Absent |
+| --- | --- | --- | --- |
+| `driveline.gearbox_kind` (`h_pattern`, `sequential_manual`, `sequential_paddle`) | - | AC: `SUPPORTS_SHIFTER=1` -> h_pattern, else `[AUTOBLIP] ELECTRONIC=1` -> sequential_paddle (derived); NGP: none (no pack key says it) | phase fallbacks below |
+| `driveline.shift_time_up`, `shift_time_down` | s, gear out + engage | AC `CHANGE_UP_TIME`/`CHANGE_DN_TIME` (ms; AC's time in neutral) | the phase times |
+| `driveline.clutch_capacity` | N·m | AC `[CLUTCH] MAX_TORQUE` (0 = AC's 450 placeholder: left absent) | 1.6 x peak torque |
+| `steering.road_wheel_lock_rad` | rad, inner wheel | AC `STEER_LOCK / STEER_RATIO` (derived) | 0.08 m steering arm (straight table) |
+| `tyres[a].vertical_stiffness` | N/m | AC tyres.ini `RATE`; NGP `CarcassStiffnessVertical_NGP` (slot, per axle like the carcass keys; no RSF pack states it) | no use yet |
+| `axle_geometry[0].caster`, `kingpin_inclination` | rad | AC: `derive::steering_axis` over the front hardpoints (strut top or upper joint to lower joint) | - |
+| `axle_geometry[0].scrub_radius` | m, + axis inboard of the patch | as above | - |
+
+- Shift phases (`rerbr-car-physics` `driveline::ShiftPhases::from_core`): each stated phase time (`shift_latency`,
+  `gear_disengage_time`, `gear_engage_time`; every NGP pack states all three) both ways, else the kind's fallback
+  (`defaults::shift_phases`: paddle 0.010/0.015/0.025 s up, x1.5 down; lever 0.03/0.04/0.05; H 0.05/0.20/0.15; no kind
+  0.05/0.08/0.12); a stated whole-shift time then scales gear out and engage to its length.
+- Fill: the source's kind, shift times, clutch and lock carry over (no pack key); a vertical stiffness is written to
+  the pack only where the reference states the key, else NGP keeps its preset's.
+- Not added: the clutch bite window (nothing fills it; the bite shape stays `defaults`), dog/synchro (no evidence
+  splits by it), an NGP road-wheel lock (the pack's linkage gives it: inner 0.394-0.593 rad over the 42 packs, the
+  check `every_pack_runs_its_strut_linkage_with_ngp_s_rate_at_init` prints), NGP's `UpShiftDelay_NGP`/
+  `DownShiftDelay_NGP` (VCU lockouts by inference, in no RSF pack).

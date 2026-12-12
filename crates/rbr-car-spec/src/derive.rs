@@ -141,6 +141,37 @@ pub fn engine_mass(displacement: f64) -> f64 {
     ENGINE_KG_PER_LITRE * displacement * 1000.0
 }
 
+// ---- Steering axis ---------------------------------------------------------------------------------------------
+
+/// A front wheel's steering axis at rest: caster and kingpin inclination, rad, and scrub radius, m (the fields of
+/// `parts::AxleGeometry`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SteeringAxis {
+    pub caster: f64,
+    pub kingpin_inclination: f64,
+    pub scrub_radius: f64,
+}
+
+/// The left wheel's steering axis from its hardpoints at rest (the core's frame: x forward, y left, z up): the line
+/// from the lower ball joint to the upper ball joint (double wishbone) or the strut's top mount (strut), against the
+/// contact patch's centre `contact` (its `z` the ground). Caster is the axis's lean back in side view, the kingpin
+/// inclination its lean inboard (toward -y) in front view, the scrub radius the patch's centre outboard of where the
+/// axis meets the ground. `None` without an upper point or with an axis lying flat.
+pub fn steering_axis(h: &crate::Hardpoints, contact: crate::Point) -> Option<SteeringAxis> {
+    let top = h.upper.map(|u| u.ball_joint).or(h.strut.map(|s| s.top))?;
+    let bottom = h.lower_ball_joint;
+    let d = [top[0] - bottom[0], top[1] - bottom[1], top[2] - bottom[2]];
+    if d[2] <= 1e-6 {
+        return None;
+    }
+    let ground_y = bottom[1] + d[1] * (contact[2] - bottom[2]) / d[2];
+    Some(SteeringAxis {
+        caster: (-d[0]).atan2(d[2]),
+        kingpin_inclination: (-d[1]).atan2(d[2]),
+        scrub_radius: contact[1] - ground_y,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -178,5 +209,25 @@ mod tests {
         assert!((displacement_from_power(p, 4500.0, false) - 0.002).abs() < 1e-6);
         assert!((displacement_from_power(p, 4500.0, true) - 0.001).abs() < 1e-6);
         assert!((engine_mass(0.002) - 140.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_strut_s_axis_gives_caster_kingpin_and_scrub() {
+        use crate::{Hardpoints, Strut, TrackRod};
+        // Left wheel, contact at y 0.75 on the ground: ball joint 0.04 m inboard of it and 0.12 m up, top mount
+        // 0.65 m over the joint, 0.15 m further in and 0.04 m back.
+        let h = Hardpoints {
+            lower_pivots: [[0.1, 0.4, 0.1], [-0.2, 0.4, 0.1]],
+            lower_ball_joint: [0.0, 0.71, 0.12],
+            upper: None,
+            strut: Some(Strut { top: [-0.04, 0.56, 0.77], bottom: [0.0, 0.66, 0.35] }),
+            track_rod: TrackRod { inner: [-0.1, 0.3, 0.2], outer: [-0.12, 0.68, 0.2] },
+        };
+        let a = steering_axis(&h, [0.0, 0.75, 0.0]).unwrap();
+        assert!((a.caster - (0.04f64).atan2(0.65)).abs() < 1e-12, "{a:?}");
+        assert!((a.kingpin_inclination - (0.15f64).atan2(0.65)).abs() < 1e-12, "{a:?}");
+        // The axis meets the ground at y 0.71 + 0.15 x 0.12 / 0.65 = 0.7377: 12.3 mm inboard of the patch.
+        assert!((a.scrub_radius - (0.75 - (0.71 + 0.15 * 0.12 / 0.65))).abs() < 1e-12, "{a:?}");
+        assert!(steering_axis(&Hardpoints { strut: None, ..h }, [0.0, 0.75, 0.0]).is_none());
     }
 }

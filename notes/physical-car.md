@@ -622,8 +622,8 @@ clutch round (plain, flat, noise 0; `911_sc_rs` for the 911), before -> after: p
     top/bottom, the lower arm's pivots and ball joint, and the steer points. It needs the knuckle at
     init (AC states the points at the init pose) and `kind`. DWB/multilink need their own solve.
   - Wheel mass as a DOF: q gets a state with the unsprung mass `m |J|^2` along the path. The tyre gets
-    a vertical stiffness (a spec field: `tyres[a].vertical_stiffness`, AC's `RADIAL_STIFFNESS`, NGP
-    none). The step must resolve the wheel hop, about 12-15 Hz, at 1/720 s or implicitly in q.
+    a vertical stiffness (`tyres[a].vertical_stiffness`, added: AC's tyres.ini `RATE`, NGP's
+    `CarcassStiffnessVertical_NGP` where a pack states it, none of the RSF packs). The step must resolve the wheel hop, about 12-15 Hz, at 1/720 s or implicitly in q.
     The table and J serve as they are.
 
 ## Fidelity round: evidence fallbacks (`physics/car-evidence-fallbacks`)
@@ -690,13 +690,42 @@ and ours is only as good as the packs' arm heights. Nearer reality: unresolved b
 NGP's numbers are not ruled out. The question that would settle it is a measured rally strut's roll-centre height or
 arm angle at ride height (not in the library).
 
-Proposals (need spec fields, not applied): `driveline.gearbox_kind` (paddle | sequential | h_pattern) for shift-time
+Proposals (need spec fields; the driveline, steering, tyre and axle ones added in the next section):
+`driveline.gearbox_kind` (paddle | sequential | h_pattern) for shift-time
 fallbacks (s): paddle 0.01/0.015/0.025 up, ×1.5 down; sequential 0.03/0.04/0.05; H 0.3-0.5 total; `driveline.clutch_capacity`
 (N m; road-based 2.0-2.5 × peak); `steering.road_wheel_lock` (rad, inner and outer; fallback 0.58/0.49) deriving the
 arm from rack travel; world `altitude` (m) and weather `air_temperature` (K) setting ρ and the engine's air; `aero.lift_area`
 or an aero class for the winged-WRC default (Cd A 0.85, Cl A -0.75 m², 70 % front); `corners[w].bump_stop_damping`
 fallback (no figure); `tyres[a].vertical_stiffness` (N/m); `suspension[w].caster`, `kingpin_inclination` (rad),
 `scrub_radius` (m).
+
+## Spec fields from the evidence round (`physics/car-spec-fields`)
+
+Added (optional, `notes/car-model.md` "Optional fields after v5"): `driveline.gearbox_kind`, `shift_time_up`/`_down`,
+`clutch_capacity`; `steering.road_wheel_lock_rad`; `tyres[a].vertical_stiffness`; `axle_geometry[0].caster`,
+`kingpin_inclination`, `scrub_radius`. The car reads: shift phases per direction (`driveline::ShiftPhases`), the
+clutch's capacity, and on the straight table the steering arm `rack at full lock / lock` (a strut table's linkage
+gives its own lock). Vertical stiffness and the axle angles: no physics use yet.
+- Closeness, the 8 cars (plain, flat, noise 0): `car-tests.csv` byte-identical before and after, 256/504 pass (`--car-tests --boot --stage pad-tarmac --ct-pairing plain --ct-world flat --ct-noise 0 --ct-cars escort_mk_v,evo_ii_,quattro_a2,alpine,c2_gt,fiesta_rally2,911_sc_rs,208_rally4`). No NGP pack fills a field the car reads.
+- Cars that change: AC conversions only, through the fill: their `CHANGE_UP/DN_TIME` set the shift length over the
+  reference pack's phases, `[CLUTCH] MAX_TORQUE` the clutch (rally median 700 N·m against 1.6 x peak); the lock acts
+  only on a straight table (not measured: no AC install here to re-import; the 5 installed specs carry none of the
+  fields until re-added).
+
+Proposal, air (not implemented): `air_density` is the world's, not the car's: `WorldQuery::air() -> Air { density,
+pressure, temperature }` (kg/m³, Pa, K), the car's aero and the engine model's air (`defaults::AIR_DENSITY`,
+`AIR_PRESSURE`, `AIR_TEMPERATURE` today) reading it per step. Fed by the stage: an `altitude_m` per stage (the
+stage's own data where a format has it, else the course definition; ISA pressure `101325 (1 - 2.25577e-5 h)^5.25588`)
+and the weather's `air_temperature_k` (the race's weather or season month; ISA 288.15 - 0.0065 h without one);
+`rho = p / (287.05 T)`. Range on WRC stages 0.85-1.35 kg/m³ (Mexico to Sweden). A world without the fields returns
+ISA sea level: every car and the NGP path unchanged.
+
+Proposal, aero class (not implemented): the 0.65 m² Cd·A fallback stays for production-based bodies; a winged WRC
+(1997-2016) default would be Cd·A 0.85 m², Cl·A -0.75 m², 70 % front (the 20 % WRC model, M). It applies only where
+the core states no aero (an AC car always does; NGP packs too), so the class needs knowing only for synthetic or
+sparse cars. Known by: the car's `group` and `year` (identity fields already in the core: `WRC` 1997-2016 -> winged;
+`Rally2`/`Group A`/`N`/`B`/`R`/`Rally4` -> production), or an explicit optional `aero.class` (`production` |
+`winged`) a source sets; the group rule as the fallback, the field winning.
 
 ## Spec fields per subsystem
 
@@ -707,11 +736,11 @@ Core has (v5, `rbr_car_spec::car`, `parts`) / missing for the physical car. A "m
 | --- | --- | --- |
 | Body | `mass`, `inertia` (roll, pitch, yaw), `cg`, `reference` (frame), `wheelbase` (derived) | collision shape (boxes, `ngp.*`); products of inertia (none in packs) |
 | Suspension | per corner `suspension[w]` strut geometry (`lower_arm_*`, `top_mounts`, `rack_end`, `tie_rod_length`, `platform_height`, `axle_inclination`, `at_init` pose with the knuckle points `lower_ball_joint`, `strut_slide_axis`, `tie_rod_outer`, derived `motion_ratio_at_init`); `corners[w]` `unsprung_mass`, `spring_rate`, `spring_free_strut_length`, helper spring (span, rate), `bump_stop_length`, `droop_stop_length`, effective `bump_stop_rate`, `bump_stop_damping{,_rebound}`, bump/rebound/fast damping (strut lengths along the strut from its foot, the aligned core); `axles[a]` `anti_roll_bar`, fast rebound | the droop stop's rate and force (`DroopStiffness`, 600000 in every pack, still `ngp.*`), the bump rubber's progressive wrapper shaping, where each rate acts is settled for the strut terms and the anti-roll bar (along the strut, per metre of element-travel difference, modelled since the round above) |
-| Steering | `steering_wheel_lock_rad`, `rack_travel_per_turn`, `rack_axis`, rack ends and tie rods | column inertia and friction (FFB), power assist |
-| Tyres | `tyre_radius`, `tyres[a]` size and `spin_inertia` (v4), `hub_offset` (v5) | pressure, mass (the wheel the car fits; the tyre's physics is the library's, decision 2); `rbr_tyre::Wheel` today is NGP's tables (`CrnMyFct_L`, ...) and its `ForceInput::grip` NGP's static friction |
+| Steering | `steering_wheel_lock_rad`, `rack_travel_per_turn`, `road_wheel_lock_rad`, `rack_axis`, rack ends and tie rods; front `caster`, `kingpin_inclination`, `scrub_radius` (AC) | column inertia and friction (FFB), power assist |
+| Tyres | `tyre_radius`, `tyres[a]` size and `spin_inertia` (v4), `hub_offset` (v5), `vertical_stiffness` | pressure, mass (the wheel the car fits; the tyre's physics is the library's, decision 2); `rbr_tyre::Wheel` today is NGP's tables (`CrnMyFct_L`, ...) and its `ForceInput::grip` NGP's static friction |
 | Surfaces | (world, not car) | the tyre's friction per surface class: NGP's `SFric`/`WetSlope` per tyre type; a world-or-tyre decision (questions) |
 | Engine | `torque` curve, `idle_rpm`, `rev_limit_rpm`, `inertia`, `displacement`, `brake_coefficient`, `inlet_area`, `torque_cut`, `turbo` (derived view) | cylinders and compression (the engine library's class rules from folder/group/year); `rbr_engine::Params` is built from the core in `rerbr-car-physics` (the NGP runner still fills it from the image for `experimental`) |
-| Driveline | `layout`, `gear_ratios`, `reverse_ratio`, `final_drive`, `efficiency`, `gearbox_inertia`, `rear_torque_split`, diffs (`kind`, `preload_torque`, `scale_torque` for a mapped diff, `lock_power`, `lock_coast`, layered `lock_throttle`/`lock_brake`/`lock_speed`), shift times | clutch capacity and inertia (none in packs), wheel and shaft inertia, drop gear, shaft compliance |
+| Driveline | `layout`, `gear_ratios`, `reverse_ratio`, `final_drive`, `efficiency`, `gearbox_inertia`, `rear_torque_split`, diffs (`kind`, `preload_torque`, `scale_torque` for a mapped diff, `lock_power`, `lock_coast`, layered `lock_throttle`/`lock_brake`/`lock_speed`), shift times (phases, whole-shift up/down, `gearbox_kind`), `clutch_capacity` (AC) | clutch inertia and bite (none in packs), wheel and shaft inertia, drop gear, shaft compliance |
 | Brakes | `pad_friction`, per wheel `effective_radius`, `piston_area`, `max_pressure` front/rear (so bias) | handbrake (pressure, which wheels; `ngp.*`), disc temperature (later) |
 | Aero | `drag_coefficient`, `frontal_area`, `downforce` (front, rear at 150 km/h) | positions, ride height and yaw dependence (later) |
 | Controllers | none | the VCU's part the player sees: clutch help, auto shift, anti-stall; ABS/TC where a car has them |
