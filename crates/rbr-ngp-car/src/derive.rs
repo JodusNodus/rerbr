@@ -144,13 +144,17 @@ fn rest_travel_of(view: &View, w: usize) -> Option<f32> {
 /// agree at the rest travel, force and rate alike. `None` where the pose cannot be built.
 pub fn strut_rate_factor(view: &View, w: usize) -> Option<f64> {
     let t0 = rest_travel_of(view, w)?;
-    let at = |t: f32| pose_parts(view, w, 0.3, Some(t));
-    let rest = at(t0)?;
-    let (below, above) = (at(t0 - 0.01)?, at(t0 + 0.01)?);
-    let mr = (below.centre[2] - above.centre[2]) / 0.02;
-    let c = rest.slide_axis[2];
-    let f = mr / c;
+    let c = pose_parts(view, w, 0.3, Some(t0))?.slide_axis[2];
+    let f = centre_motion_ratio(view, w)? / c;
     (f.is_finite() && f > 0.0).then_some(f)
+}
+
+/// The wheel centre's rise per metre of strut travel fallen at the rest travel, from the pose 10 mm either side.
+fn centre_motion_ratio(view: &View, w: usize) -> Option<f64> {
+    let t0 = rest_travel_of(view, w)?;
+    let at = |t: f32| pose_parts(view, w, 0.3, Some(t)).map(|p| p.centre[2]);
+    let mr = (at(t0 - 0.01)? - at(t0 + 0.01)?) / 0.02;
+    (mr.is_finite() && mr > 0.0).then_some(mr)
 }
 
 pub fn pose_parts(view: &View, w: usize, tyre_radius: f64, travel: Option<f32>) -> Option<PoseParts> {
@@ -293,29 +297,14 @@ pub fn fill_parts(view: &View, car: &mut Car) {
                 format!("suspension.{name}.at_init"),
                 Source::Derived("the physics' wheel pose (refresh) at the rest travel, default tarmac setup".into()),
             );
-            // The init pose's motion ratio: the hub's rise per metre of strut travel fallen, from the same
-            // pose function 10 mm either side of the rest travel.
-            let wheel = format!("CAR_WHEEL_{}", BLOCK[w]);
-            let stops = (|| {
-                let inner = view.number(Role::Surface, &[&wheel, "SpringDamper"], "InnerBumpRubberPos")? as f32;
-                let outer = view.number(Role::Surface, &[&wheel, "SpringDamper"], "OuterBumpRubberPos")? as f32;
-                Some(rest_travel(inner, outer))
-            })();
-            if let Some(t0) = stops {
-                let ratio = (|| {
-                    let below = pose(view, w, radius, Some(t0 - 0.01))?.hub[2];
-                    let above = pose(view, w, radius, Some(t0 + 0.01))?.hub[2];
-                    Some((below - above) / 0.02)
-                })();
-                if let Some(r) = ratio.filter(|r| r.is_finite() && *r > 0.0) {
-                    car.suspension[w].motion_ratio_at_init = Some(r);
-                    car.provenance.insert(
-                        format!("suspension.{name}.motion_ratio_at_init"),
-                        Source::Derived(
-                            "the physics' wheel pose (refresh) 10 mm either side of the rest travel".into(),
-                        ),
-                    );
-                }
+            // The init pose's motion ratio: the wheel centre's rise per metre of strut travel fallen, from the
+            // same pose function 10 mm either side of the rest travel.
+            if let Some(r) = centre_motion_ratio(view, w) {
+                car.suspension[w].motion_ratio_at_init = Some(r);
+                car.provenance.insert(
+                    format!("suspension.{name}.motion_ratio_at_init"),
+                    Source::Derived("the physics' wheel centre (refresh) 10 mm either side of the rest travel".into()),
+                );
             }
         }
     }

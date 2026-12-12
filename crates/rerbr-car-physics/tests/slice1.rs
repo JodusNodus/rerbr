@@ -369,6 +369,16 @@ fn every_pack_runs_its_strut_linkage_with_ngp_s_rate_at_init() {
                 count += 1;
                 assert!(rel < 0.01, "{name} {w}: J_z {} against NGP's {mr}", read.j.z);
             }
+            // Rates stated at the wheel (AC's element, ratio 1) on this strut: the travel is the wheel's at init.
+            let mut at_wheel = spec.clone();
+            for s in &mut at_wheel.suspension {
+                s.motion_ratio_at_init = Some(1.0);
+            }
+            let car = rerbr_car_physics::build(&at_wheel).unwrap_or_else(|e| panic!("{name} at the wheel: {e}"));
+            for w in 0..4 {
+                let read = car.kinematics(w).at(0.0, 0.0);
+                assert!((read.j.z - 1.0).abs() < 1e-4, "{name} {w} at the wheel: J_z {}", read.j.z);
+            }
         }
     }
     eprintln!("{count} corners: J_z at init within {:.2e} of NGP's motion ratio", worst);

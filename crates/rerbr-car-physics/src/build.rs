@@ -94,8 +94,18 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions) -> Result<Car, String> 
         let hub_offset = spec.tyres[i / 2].hub_offset.unwrap_or(0.0);
         let centre = DVec3::from_array(pose.hub) + spin * hub_offset;
         let q_range = (-(droop_stop_rel_rest + 0.02), -(bump_stop_rel_rest - 0.05));
+        // The strut's linkage, its travel counted in the element's metres: the core states the element's ratio
+        // to the wheel (`motion_ratio_at_init`), which for an NGP pack is the linkage's own (the centre's rise per
+        // metre of strut travel, within the derivation's 10 mm difference) and for AC's rates at the wheel is 1.
+        let stated = spec.suspension[i].motion_ratio_at_init.filter(|r| *r > 0.2 && *r < 3.0);
         let kin = strut_points(spec, i, centre, spin)
-            .and_then(|p| Kinematics::strut(p, q_range, rack_full, front).ok())
+            .and_then(|p| {
+                let kin = Kinematics::strut(p, q_range, rack_full, front).ok()?;
+                let Some(ratio) = stated else { return Some(kin) };
+                let scale = f64::from(kin.at(0.0, 0.0).j.z) / ratio;
+                let range = ((f64::from(q_range.0) / scale) as f32, (f64::from(q_range.1) / scale) as f32);
+                Some(Kinematics::strut(p, range, rack_full, front).ok()?.with_travel_scale(scale))
+            })
             .unwrap_or_else(|| {
                 Kinematics::straight(
                     centre.as_vec3(),

@@ -238,6 +238,17 @@ impl Kinematics {
         Kinematics { source: Source::Straight, q0, dq, nq, s0, ds, ns, nodes, extrapolated: 0 }
     }
 
+    /// The same linkage with its travel counted in another element's metres: `scale` of them per metre of this
+    /// table's travel (`J` divided by it). For a source whose rates are along an element the linkage is not.
+    pub fn with_travel_scale(mut self, scale: f64) -> Kinematics {
+        self.q0 *= scale;
+        self.dq *= scale;
+        for n in &mut self.nodes {
+            n.j /= scale;
+        }
+        self
+    }
+
     /// The MacPherson strut from its points. `rack_full` is the rack's travel at full lock, m (a steered corner's
     /// table spans it either side; the rack's direction that steers right is found from the linkage itself).
     pub fn strut(
@@ -500,5 +511,28 @@ mod tests {
         assert!((p.centre - Vec3::new(2.5, 0.75, 0.3 + 0.055)).length() < 1e-6);
         assert!((p.j - Vec3::new(0.0, 0.0, 1.1)).length() < 1e-6);
         assert!((k.steer_gain() - 1.0 / 0.08).abs() < 0.05, "{}", k.steer_gain());
+    }
+
+    #[test]
+    fn a_travel_scale_keeps_the_path_and_divides_j() {
+        let k = table();
+        let scaled = table().with_travel_scale(0.8);
+        for q in [-0.04f32, 0.0, 0.03] {
+            let (a, b) = (k.at(q, 0.01), scaled.at(q * 0.8, 0.01));
+            assert!((a.centre - b.centre).length() < 1e-6, "{q}");
+            assert!((a.j / 0.8 - b.j).length() < 1e-5, "{q}");
+        }
+    }
+
+    #[test]
+    fn the_spin_rate_matches_a_finite_difference_of_the_axis() {
+        let k = table();
+        // Mid-way between nodes (4 mm apart, one at 0): the rate is the segment's.
+        for q in [-0.026f32, 0.002, 0.05] {
+            let h = 1e-3;
+            let fd = (k.at(q + h, 0.0).spin_axis - k.at(q - h, 0.0).spin_axis) / (2.0 * h);
+            let rate = k.at(q, 0.0).spin_rate;
+            assert!((fd - rate).length() < 5e-3 * rate.length().max(0.1), "{q}: {fd} against {rate}");
+        }
     }
 }
