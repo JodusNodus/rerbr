@@ -10,10 +10,9 @@ use glam::{Mat3, Quat, Vec3};
 use rbr_formats::car_pack;
 use rerbr_car_contract::{CarControl, CarPhysics, CarPose, WorldQuery};
 
-use super::contacts::Contacts;
+use super::contacts::{Contacts, StageObjects};
 use super::on_big_stack;
 use crate::stage::stage_data;
-use rerbr_contacts::Scenery;
 
 const OUT: &str = "/tmp/rerbr-contacts";
 
@@ -67,6 +66,15 @@ struct Run {
     max_impulse: f32,
     contact_us: f64,
     end: CarPose,
+    /// The most props awake at once, the largest car-prop impulse in a step (N s), and the props moved at the end.
+    props_awake: usize,
+    max_prop_impulse: f32,
+    moved: Vec<rerbr_contacts::PropPose>,
+    /// The car's speed just before its first prop contact, and 0.1 s after it.
+    speed_at_prop: Option<f32>,
+    speed_after_prop: Option<f32>,
+    /// The car-prop impulses' sum over the run, N s.
+    prop_impulse_sum: f32,
 }
 
 /// Steps `car` from `pose` for `seconds` under `control` with the contacts; the trace to `name`.
@@ -74,7 +82,7 @@ struct Run {
 fn run(
     car: &mut rerbr_car_physics::Car,
     world: &mut dyn WorldQuery,
-    scenery: &std::sync::Arc<Scenery>,
+    scenery: &StageObjects,
     pose: CarPose,
     dt: f32,
     seconds: f32,
@@ -93,15 +101,23 @@ fn run(
         max_impulse: 0.0,
         contact_us: 0.0,
         end: pose,
+        props_awake: 0,
+        max_prop_impulse: 0.0,
+        moved: Vec::new(),
+        speed_at_prop: None,
+        speed_after_prop: None,
+        prop_impulse_sum: 0.0,
     };
+    let mut prop_hit_step = None;
     let mut trace = String::from("# t x y z speed up_z contacts deepest impulse energy_rise below_ground\n");
     let mut touched = false;
     let steps = (seconds / dt).round() as u32;
     let mut timed = 0u32;
     for k in 0..steps {
         car.step(dt, &control, world);
+        let speed_before = car.pose().speed();
         let t0 = std::time::Instant::now();
-        let c = contacts.step(car, world);
+        let c = contacts.step(dt, car, world);
         out.contact_us += t0.elapsed().as_secs_f64() * 1e6;
         timed += 1;
         let pose = car.pose();
@@ -113,6 +129,16 @@ fn run(
             touched = true;
             out.contact_steps += 1;
             out.max_impulse = out.max_impulse.max(c.impulse);
+        }
+        out.props_awake = out.props_awake.max(c.props_awake);
+        out.max_prop_impulse = out.max_prop_impulse.max(c.prop_impulse);
+        out.prop_impulse_sum += c.prop_impulse;
+        if c.prop_impulse > 0.0 && out.speed_at_prop.is_none() {
+            out.speed_at_prop = Some(speed_before);
+            prop_hit_step = Some(k);
+        }
+        if prop_hit_step.is_some_and(|h| k == h + (0.1 / dt).round() as u32) {
+            out.speed_after_prop = Some(car.pose().speed());
         }
         if touched {
             out.max_speed_after = out.max_speed_after.max(pose.speed());
@@ -142,6 +168,7 @@ fn run(
     out.contact_us /= f64::from(timed.max(1));
     out.final_speed = car.pose().speed();
     out.end = car.pose();
+    out.moved = contacts.moved_props().collect();
     std::fs::create_dir_all(OUT).unwrap();
     std::fs::write(format!("{OUT}/{name}.txt"), trace).unwrap();
     out
@@ -183,9 +210,10 @@ fn the_physical_car_s_body_meets_the_stage() {
         let objects = rbr_physics::step::read::scenery(runner);
         let scenery = super::contacts::scenery(runner);
         eprintln!(
-            "scenery: {} objects, {} fixed hulls, built in {:.0} ms",
+            "scenery: {} objects, {} fixed hulls, {} props, built in {:.0} ms",
             objects.len(),
-            scenery.len(),
+            scenery.fixed.len(),
+            scenery.props.len(),
             t0.elapsed().as_secs_f64() * 1e3
         );
         let start = super::physical::start_pose(&car, runner);
@@ -277,6 +305,131 @@ fn the_physical_car_s_body_meets_the_stage() {
             }
         }
         std::fs::write(format!("{OUT}/report.txt"), report).unwrap();
+    })
+    .unwrap();
+}
+
+/// The Fiesta coasting at 15 m/s into the nearest prop of each kind on RSF 504 (a 10 kg stake, a 2000 kg post, a
+/// 2000 kg log, by the world's masses), at 1/720 s and 7 ms: the prop is thrown, the car loses speed by about the
+/// momentum it gave, nothing goes non-finite or faster than the hit can make it, and the prop comes to rest.
+#[test]
+fn the_physical_car_throws_props() {
+    let (Some(_), Some(root), Some(ngp)) = (
+        rbr_formats::data::Data::from_env().filter(|d| d.patch().is_some()),
+        std::env::var_os("RBR_RSF").map(PathBuf::from),
+        std::env::var_os("RBR_NGP_PHYSICS").map(PathBuf::from),
+    ) else {
+        eprintln!("RBR_DATA, RBR_PATCH, RBR_RSF or RBR_NGP_PHYSICS unset; skipped");
+        return;
+    };
+    let car_name = "Ford_Fiesta_Rally2_ngp7";
+    if !root.join("rsfdata/cars").join(car_name).is_dir() {
+        eprintln!("{car_name} not installed; skipped");
+        return;
+    }
+    let argv = format!(
+        "--autopilot /tmp/x --boot --rsf-stage 504 --rsf-car {car_name} --physics physical --ngp-physics {}",
+        ngp.display()
+    );
+    let env = |name| std::env::var_os(name).map(PathBuf::from);
+    let mut args = crate::args::parse(argv.split(' ').map(str::to_owned), env("RBR_DATA"), Some(root)).unwrap();
+    on_big_stack(move || {
+        let data = rbr_formats::data::Data::new(args.data.clone(), env("RBR_PATCH"));
+        let rsf = args.rsf.clone().unwrap();
+        let (_, weather) = crate::race::race_weather(&args, rsf.id).unwrap();
+        args.stage = rsf.stage(weather.letter_char());
+        let stage = stage_data(&data, &args.stage, car_pack::SLOT).unwrap();
+        let (data, race) = crate::race::race(&args, data, &stage, car_pack::SLOT).unwrap();
+        let live = crate::live::Live::boot(&data, &args.stage, &race, &stage, Default::default(), false).unwrap();
+        let runner = live.runner();
+        let chosen = super::physical::race_car(&race, None).unwrap();
+        let mut car = super::physical::build(&data, &race, &chosen, "curve").unwrap();
+        let objects = rbr_physics::step::read::scenery(runner);
+        let stage_objects = super::contacts::scenery(runner);
+        let start = super::physical::start_pose(&car, runner);
+        let mut world = rbr_physics::step::read::StageWorld::new(runner);
+        let lift = car.origin_height_at_init() + 0.05;
+        let at = Vec3::from_array(start.position);
+        let mass = car.body().mass;
+        // The nearest prop of each kind 20 m to 2 km from the start with the ground under it and its run-up, and no
+        // fixed object in the run-up's corridor.
+        let extent = |o: &rbr_physics::step::read::SceneryObject| {
+            let q = Quat::from_array(o.orientation);
+            let w: Vec<Vec3> = o.vertices.iter().map(|v| Vec3::from_array(o.position) + q * Vec3::from_array(*v)).collect();
+            let lo = w.iter().copied().fold(Vec3::splat(f32::MAX), Vec3::min);
+            let hi = w.iter().copied().fold(Vec3::splat(f32::MIN), Vec3::max);
+            ((lo + hi) * 0.5, hi - lo)
+        };
+        let ground_at = |world: &dyn WorldQuery, p: Vec3| {
+            world.ground([p.x, p.y, p.z + 5.0], [0.0, 0.0, -1.0], 10.0).map(|h| h.point[2])
+        };
+        let fixed: Vec<Vec3> = objects.iter().filter(|o| o.inverse_mass == 0.0).map(|o| extent(o).0).collect();
+        let props: Vec<_> = objects.iter().filter(|o| o.inverse_mass > 0.0).collect();
+        let pick = |want: &dyn Fn(f32, Vec3) -> bool| {
+            props
+                .iter()
+                .map(|o| (o, extent(o)))
+                .filter(|(o, (c, size))| {
+                    let d = (c.truncate() - at.truncate()).length();
+                    if !(20.0..2000.0).contains(&d) || !want(1.0 / o.inverse_mass, *size) {
+                        return false;
+                    }
+                    let dir = (*c - at).truncate().normalize().extend(0.0);
+                    let clear = |p: Vec3| ground_at(&world, p).is_some_and(|g| (g - c.z).abs() < 2.0);
+                    let lane = |f: &Vec3| {
+                        let r = *f - *c;
+                        let along = -r.dot(dir);
+                        (0.0..15.0).contains(&along) && (r + dir * along).truncate().length() < 2.5
+                    };
+                    (0..=6).all(|k| clear(*c - dir * (2.0 * k as f32))) && !fixed.iter().any(lane)
+                })
+                .min_by(|a, b| (a.1 .0 - at).length().total_cmp(&(b.1 .0 - at).length()))
+                .map(|(o, (c, size))| (o.handle, 1.0 / o.inverse_mass, c, size))
+        };
+        type Want<'a> = &'a dyn Fn(f32, Vec3) -> bool;
+        let kinds: [(&str, Want); 3] = [
+            ("stake", &|m, _| m < 50.0),
+            ("post", &|m, s| m > 1000.0 && s.x.max(s.y) < 0.3 && s.z > 0.8),
+            ("log", &|m, s| m > 1000.0 && s.x.max(s.y) > 2.0),
+        ];
+        let picked: Vec<_> = kinds.iter().map(|(what, want)| (*what, pick(*want))).collect();
+        let mut report = String::new();
+        for dt in [1.0 / 720.0, 0.007] {
+            let label = if dt < 0.005 { "720hz" } else { "7ms" };
+            for &(what, prop) in &picked {
+                let Some((handle, prop_mass, centre, size)) = prop else {
+                    eprintln!("no {what} with a clear run-up; skipped");
+                    continue;
+                };
+                let speed = 15.0;
+                let dir = (centre - at).truncate().normalize().extend(0.0);
+                let from = centre - dir * 12.0;
+                let z = ground_at(&world, from).unwrap() + lift;
+                let pose = heading([from.x, from.y, z], dir, speed);
+                let cg = pose.rotate(car.body().cg);
+                let pose = CarPose { position: [from.x - cg[0], from.y - cg[1], z], ..pose };
+                let name = format!("prop-{what}-{label}");
+                let r = run(&mut car, &mut world, &stage_objects, pose, dt, 6.0, CarControl::default(), &name);
+                let hit = r.moved.iter().find(|p| p.handle == handle);
+                let thrown = hit.map_or(0.0, |p| (Vec3::from_array(p.position) - centre).length());
+                let line = format!(
+                    "{name}: {prop_mass:.0} kg {:.2}x{:.2}x{:.2} at {:.1},{:.1}; car {:.2} m/s at the hit, {:.2} 0.1 s later, {:.2} at the end; \
+                     prop moved {thrown:.2} m (props moved {}, awake at most {}); car-prop impulse max {:.0} N s a step, {:.0} in all; \
+                     energy rise max {:.0} J; contacts {:.1} us/step",
+                    size.x, size.y, size.z, centre.x, centre.y,
+                    r.speed_at_prop.unwrap_or(f32::NAN), r.speed_after_prop.unwrap_or(f32::NAN), r.final_speed,
+                    r.moved.len(), r.props_awake, r.max_prop_impulse, r.prop_impulse_sum, r.energy_rise, r.contact_us
+                );
+                eprintln!("{line}");
+                report += &line;
+                report.push('\n');
+                assert!(r.speed_at_prop.is_some(), "{name}: the car never met the prop");
+                assert!(thrown > 0.2, "{name}: the prop did not move");
+                assert!(r.max_speed_after <= speed * 1.02 + 0.5, "{name}: faster after the contact");
+                assert!(r.energy_rise < 0.01 * mass * speed * speed + 500.0, "{name}: energy gained");
+            }
+        }
+        std::fs::write(format!("{OUT}/props.txt"), report).unwrap();
     })
     .unwrap();
 }

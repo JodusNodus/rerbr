@@ -168,7 +168,7 @@ impl Picture {
 
 impl Picture {
     /// This picture (the parked NGP car's, for its static records) with our physical car's own records in place:
-    /// the frame's car and wheel blocks, the HUD, the wheel force (the surface index kept), the sound's engine
+    /// the frame's car and wheel blocks, the moved props' poses (SCN1), the HUD, the wheel force (the surface index kept), the sound's engine
     /// and speed words, the gearbox and shift points, the FMOD block, and no hub offsets (our wheel anchors are the
     /// tyres' centres; the parked car's tyre temperatures stay).
     pub fn with_physical(self, car: &crate::physics::physical::Physical, race: RaceHud) -> Self {
@@ -181,6 +181,7 @@ impl Picture {
         records::write_record(&mut fmod_block, sound::FMB1, &car.fmod_block().to_bytes());
         Self {
             body: car.frame_bytes(),
+            scenery: car.prop_poses(),
             hud: car.hud(race).to_bytes(),
             steering: Steering { force: car.wheel_force(), surface }.to_bytes(),
             sound,
