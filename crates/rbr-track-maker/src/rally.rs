@@ -500,7 +500,10 @@ fn figure(out: &mut Vec<Triangle>, fr: &Frame, look: &Look) {
             ([0.034 * g, 0.036 * g], [0.052 * g, 0.058 * g], [0.058 * g, 0.066 * g], [0.034 * g, 0.04 * g]);
         limb(out, fr, at(0.865), at(0.9), neck, jaw, 8, k_low, false);
         limb(out, fr, at(0.9), at(0.955), jaw, brow, 8, k_low, false);
-        limb(out, fr, at(0.955), [0., y, z(1.0 * h + grow * 0.5)], brow, top, 8, k_top, true);
+        // The crown rounds over in two bands: a point reads as a cone.
+        let dome = [0.05 * g, 0.057 * g];
+        limb(out, fr, at(0.955), at(0.985), brow, dome, 8, k_top, false);
+        limb(out, fr, at(0.985), [0., y, z(1.0 * h + grow * 0.5)], dome, [top[0] * 0.6, top[1] * 0.6], 8, k_top, true);
     };
     let skin = look.skin;
     match look.head {
@@ -1023,7 +1026,7 @@ mod tests {
         let d = drawn(Item::Crowd(20), 8., &[]);
         assert_eq!(d.figures, 20);
         let per = d.people.len() / d.figures;
-        assert!((90..=260).contains(&per), "{per} triangles a figure");
+        assert!((90..=300).contains(&per), "{per} triangles a figure");
         assert!(d.collision.is_empty());
         let zs: Vec<f64> = d.people.iter().flat_map(|t| t.pos).map(|p| p[2]).collect();
         let (lo, hi) = zs.iter().fold((f64::MAX, f64::MIN), |(a, b), &z| (a.min(z), b.max(z)));
