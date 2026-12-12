@@ -542,18 +542,20 @@
   "at": 87200
  },
  {
-  "name": "golden-dr2-te-awanga-yaris-flyby",
+  "name": "fog-dr2-te-awanga-yaris-flyby",
   "stage": 1209087,
   "car": "Toyota GR Yaris Rally2",
   "view": "flyby",
-  "sun": "golden",
   "args": [
    "--fov",
    "40",
    "--flyby",
-   "40,6,4"
+   "40,6,4",
+   "--fog",
+   "light"
   ],
-  "at": 5100
+  "at": 5100,
+  "clock": "07:30"
  },
  {
   "name": "day-dr-hafren2-i20r5-cockpit-clean",

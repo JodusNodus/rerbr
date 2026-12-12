@@ -171,12 +171,6 @@ Hyundai i20 Coupe WRC 2020, North Fork Pass (DiRT Rally 2.0 import 1526427), fly
 
 ![golden-dr2-north-fork-i20-flyby](golden-dr2-north-fork-i20-flyby.jpg)
 
-### golden-dr2-te-awanga-yaris-flyby
-
-Toyota GR Yaris Rally2, Te Awanga Forward (DiRT Rally 2.0 import 1209087), flyby view, golden
-
-![golden-dr2-te-awanga-yaris-flyby](golden-dr2-te-awanga-yaris-flyby.jpg)
-
 ## Rain
 
 ### rain-sipirkakim-gc8-chase
@@ -240,6 +234,12 @@ Ford Escort Mk II RS Grp4, Semetin 2009 (RSF 176), chase view, 07:00
 Toyota GR Yaris Rally2, Crequy (AC import 1126035), chase view, 07:30
 
 ![fog-crequy-yaris-chase](fog-crequy-yaris-chase.jpg)
+
+### fog-dr2-te-awanga-yaris-flyby
+
+Toyota GR Yaris Rally2, Te Awanga Forward (DiRT Rally 2.0 import 1209087), flyby view, 07:30
+
+![fog-dr2-te-awanga-yaris-flyby](fog-dr2-te-awanga-yaris-flyby.jpg)
 
 ## Snow
 
