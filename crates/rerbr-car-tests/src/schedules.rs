@@ -61,6 +61,7 @@ fn wrap(angle: f32) -> f32 {
 pub fn run_pad(car: &mut dyn CarPhysics, world: &mut dyn WorldQuery, dt: f32, man: Manoeuvre, perturb: f32) -> Trace {
     let per = per_of(dt);
     let mut pad = Pad::new(man);
+    let mut dump = pad_dump_file(man);
     let start_pos = car.pose().position;
     let mut samples = Vec::new();
     let mut t = 0.0f64;
@@ -85,6 +86,9 @@ pub fn run_pad(car: &mut dyn CarPhysics, world: &mut dyn WorldQuery, dt: f32, ma
         t += f64::from(dt);
         let since = pad.since().map(f64::from);
         samples.push(sample(car, t, since, control));
+        if let Some(dump) = dump.as_mut() {
+            pad_dump_row(dump, car, t, since, &control);
+        }
         if pad.done() {
             break;
         }
@@ -453,13 +457,10 @@ pub fn run_straight(
 }
 
 /// Diagnostics: with `RERBR_CT_TRACE_DIR` set, each straight run writes one CSV there
-/// (`straight-<n>-<mode>.csv`, `n` counting runs in this process): time, speed, gear, engine speed,
+/// (`<n>-straight-<mode>.csv`, `n` counting runs in this process): time, speed, gear, engine speed,
 /// clutch, the control's pedals and per wheel the rim speed, load and spin.
 fn dump_file(mode: StraightMode) -> Option<std::io::BufWriter<std::fs::File>> {
     use std::io::Write;
-    use std::sync::atomic::{AtomicU32, Ordering};
-    static RUN: AtomicU32 = AtomicU32::new(0);
-    let dir = std::env::var_os("RERBR_CT_TRACE_DIR")?;
     let tag = match mode {
         StraightMode::FlatOut => "flat".to_owned(),
         StraightMode::Brake { kmh, threshold } => {
@@ -467,15 +468,77 @@ fn dump_file(mode: StraightMode) -> Option<std::io::BufWriter<std::fs::File>> {
         }
         StraightMode::Coast { .. } => "coast".to_owned(),
     };
-    let n = RUN.fetch_add(1, Ordering::Relaxed);
-    let path = std::path::Path::new(&dir).join(format!("straight-{n:03}-{tag}.csv"));
-    let mut w = std::io::BufWriter::new(std::fs::File::create(path).ok()?);
+    let mut w = trace_file(&format!("straight-{tag}"))?;
     writeln!(
         w,
         "t,v,gear,engine,clutch,thr,brk,cl,rim0,rim1,rim2,rim3,load0,load1,load2,load3,spin0,spin1,spin2,spin3"
     )
     .ok()?;
     Some(w)
+}
+
+/// A trace file `<n>-<name>.csv` under `RERBR_CT_TRACE_DIR` (`n` counting the runs in this process), else `None`.
+fn trace_file(name: &str) -> Option<std::io::BufWriter<std::fs::File>> {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static RUN: AtomicU32 = AtomicU32::new(0);
+    let dir = std::env::var_os("RERBR_CT_TRACE_DIR")?;
+    let n = RUN.fetch_add(1, Ordering::Relaxed);
+    let path = std::path::Path::new(&dir).join(format!("{n:03}-{name}.csv"));
+    Some(std::io::BufWriter::new(std::fs::File::create(path).ok()?))
+}
+
+/// Diagnostics: with `RERBR_CT_TRACE_DIR` set, each pad run writes one CSV there (`<n>-pad-<kind>.csv`): time, the
+/// run's seconds, position (the pose's origin), heading (rad), speed, sideslip (deg, counter-clockwise from the nose to the velocity),
+/// gear, engine speed, clutch, the control (steering positive right), the body's angular velocity (yaw, rad/s, the
+/// contract body's z) and per wheel the load, rim speed, slips, lateral force and strut travel.
+fn pad_dump_file(man: Manoeuvre) -> Option<std::io::BufWriter<std::fs::File>> {
+    use std::io::Write;
+    let mut w = trace_file(&format!("pad-{:?}", man.kind).to_lowercase())?;
+    let mut head = String::from("t,since,x,y,z,yaw,v,beta,gear,engine,clutch,thr,brk,steer,wz");
+    for col in ["load", "rim", "sx", "sy", "fy", "travel"] {
+        for k in 0..4 {
+            head.push_str(&format!(",{col}{k}"));
+        }
+    }
+    writeln!(w, "{head}").ok()?;
+    Some(w)
+}
+
+fn pad_dump_row(w: &mut impl std::io::Write, car: &dyn CarPhysics, t: f64, since: Option<f64>, c: &CarControl) {
+    let (p, d, wh) = (car.pose(), car.drive(), car.wheels());
+    let f = p.forward();
+    let [vx, vy, _] = p.velocity;
+    let beta = (f[0] * vy - f[1] * vx).atan2(f[0] * vx + f[1] * vy).to_degrees();
+    let mut row = format!(
+        "{t:.4},{:.4},{:.3},{:.3},{:.4},{:.5},{:.4},{beta:.3},{},{:.2},{:.3},{:.3},{:.3},{:.4},{:.5}",
+        since.unwrap_or(-1.0),
+        p.position[0],
+        p.position[1],
+        p.position[2],
+        f[1].atan2(f[0]),
+        p.speed(),
+        d.gear,
+        d.engine_speed,
+        d.clutch,
+        c.throttle,
+        c.brake,
+        c.steering,
+        car.body().angular_velocity[2],
+    );
+    let cols: [fn(&rerbr_car_contract::WheelRead) -> f32; 6] = [
+        |w| w.load,
+        |w| w.rim_speed,
+        |w| w.longitudinal_slip,
+        |w| w.lateral_slip,
+        |w| w.lateral_force,
+        |w| w.pose.strut_travel,
+    ];
+    for col in cols {
+        for x in &wh {
+            row.push_str(&format!(",{:.4}", col(x)));
+        }
+    }
+    let _ = writeln!(w, "{row}");
 }
 
 fn dump_row(w: &mut impl std::io::Write, car: &dyn CarPhysics, t: f64, c: &CarControl) {
