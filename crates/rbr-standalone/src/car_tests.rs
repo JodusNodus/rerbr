@@ -32,8 +32,8 @@ use rerbr_car_tests::manoeuvre::{Kind, Manoeuvre};
 use rerbr_car_tests::metrics::StageSample as MetricSample;
 use rerbr_car_tests::metrics::{
     analyse_brake, analyse_circle, analyse_coast, analyse_pace, analyse_ramp, analyse_rest, analyse_roll,
-    analyse_stage, analyse_step, stage_speed_rms, Brake, Circle, Coast, Pace, Ramp, Rest, Roll, StageRun, Step,
-    FRACTIONS, RAMP_RATE,
+    analyse_stage, analyse_step, brake_pedal_toward, stage_speed_rms, Brake, Circle, Coast, Pace, Ramp, Rest, Roll,
+    StageRun, Step, FRACTIONS, RAMP_RATE,
 };
 use rerbr_car_tests::report::{Band, Report, Row};
 use rerbr_car_tests::schedules::{run_pad, run_rest, run_straight, StraightMode, STEER_STEP};
@@ -48,9 +48,14 @@ use crate::stage::StageData;
 const PHYS_STEP: f32 = rerbr_car_physics::support::STEP;
 /// Entry speed of the handling manoeuvres, km/h (`handling.py`'s `--speed`).
 const ENTRY_KMH: f64 = 80.0;
-/// The brake-in-turn pedal: `handling.py` derives it per car from a straight-line sweep (its
-/// medium level is 0.6 of the limit pedal, typically 0.4); this slice holds 0.4 for every car.
+/// NGP's brake-in-turn pedal: `handling.py` derives it per car from a straight-line sweep (its
+/// medium level is 0.6 of the limit pedal, typically 0.4); NGP's car holds 0.4.
 const BRAKE_TURN_PEDAL: f32 = 0.4;
+/// Our car brakes in the turn to NGP's deceleration, not its pedal (ISO 7975 compares at one mean deceleration):
+/// at most this many runs, the pedal moved toward NGP's `decel1` ([`brake_pedal_toward`]) until within
+/// [`BRAKE_TURN_MATCH`] of it; the closest run counts.
+const BRAKE_TURN_TRIES: usize = 4;
+const BRAKE_TURN_MATCH: f64 = 0.02;
 /// The stage test's cars (`--ct-tests stage` without `--ct-cars`): one per layout, the slice-4 starters.
 const STAGE_CARS: [&str; 3] = ["Ford_Fiesta_Rally2_ngp7", "Citroen_C2_GT_S1600_ngp6", "Alpine_A110_Rally_RGT_ngp6"];
 /// The stage test's stages and the distance driven from the start line: RSF 504 (tarmac) and 345 (gravel),
@@ -266,6 +271,8 @@ fn specs() -> Vec<Spec> {
     add("lift", "db1", "deg", HAND, db, Box::new(|m| m.lift.map(|c| c.db1)));
     add("brake-turn", "dr1", "deg/s", HAND, dr, Box::new(|m| m.brake_turn.map(|c| c.dr1)));
     add("brake-turn", "db1", "deg", HAND, db, Box::new(|m| m.brake_turn.map(|c| c.db1)));
+    // Matched by our pedal (`BRAKE_TURN_TRIES`): the row shows how close the match came.
+    add("brake-turn", "decel1", "m/s2", BRK, Band::rel(0.05), Box::new(|m| m.brake_turn.map(|c| c.decel1)));
     v
 }
 
@@ -988,6 +995,28 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
                     .is_some()
                     {
                         let use_stage = args.ct_world.as_deref() == Some("stage");
+                        let ngp_share = ngp_m.lift_share;
+                        // The circle manoeuvres compare the two cars at one share of their peak g: where ours held its
+                        // circle only at a lower share than NGP's, NGP's lift and brake-in-turn run again at that
+                        // share. NGP's brake-in-turn deceleration there is the one ours brakes to.
+                        let mut ngp_at = |ours: f64| -> Option<f64> {
+                            if let (Some(theirs), Some((ngp, snapshot)), Some(ramp)) =
+                                (ngp_m.lift_share, boot1.as_mut(), ngp_m.ramp.clone())
+                            {
+                                if ours < theirs - 1e-9 {
+                                    if let Some(amp) = ramp.steer_at(ours) {
+                                        let mut no_world = NoWorld;
+                                        eprintln!(
+                                            "car-tests: {} NGP's circle runs again at our share {ours}",
+                                            entry.name
+                                        );
+                                        ngp_circle_runs(ngp, snapshot, &mut no_world, amp, 0.0, &want, &mut ngp_m);
+                                        (ngp_m.lift_amp, ngp_m.lift_share) = (Some(amp), Some(ours));
+                                    }
+                                }
+                            }
+                            ngp_m.brake_turn.map(|c| c.decel1)
+                        };
                         run_physical_set(
                             args,
                             data,
@@ -1003,22 +1032,9 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
                             pairing.profile,
                             &mut our_m,
                             &want,
-                            ngp_m.lift_share,
+                            ngp_share,
+                            &mut ngp_at,
                         );
-                    }
-                }
-            }
-            // The circle manoeuvres compare the two cars at one share of their peak g: where ours held its circle
-            // only at a lower share than NGP's, NGP's lift and brake-in-turn run again at that share.
-            if let (Some(ours), Some(theirs), Some((ngp, snapshot)), Some(ramp)) =
-                (our_m.lift_share, ngp_m.lift_share, boot1.as_mut(), ngp_m.ramp.clone())
-            {
-                if ours < theirs - 1e-9 {
-                    if let Some(amp) = ramp.steer_at(ours) {
-                        let mut no_world = NoWorld;
-                        eprintln!("car-tests: {} NGP's circle runs again at our share {ours}", entry.name);
-                        ngp_circle_runs(ngp, snapshot, &mut no_world, amp, 0.0, &want, &mut ngp_m);
-                        (ngp_m.lift_amp, ngp_m.lift_share) = (Some(amp), Some(ours));
                     }
                 }
             }
@@ -1314,6 +1330,30 @@ fn ngp_circle_runs(
     }
 }
 
+/// Our brake-in-turn at NGP's deceleration `target` (m/s², NGP's `decel1` at [`BRAKE_TURN_PEDAL`]): `run` brakes at a
+/// pedal; from NGP's pedal, at most [`BRAKE_TURN_TRIES`] runs toward the target, the closest kept. Without a target
+/// (NGP's run failed), the one run at NGP's pedal.
+fn matched_brake_turn(name: &str, target: Option<f64>, run: &mut dyn FnMut(f32) -> Option<Circle>) -> Option<Circle> {
+    let (mut tried, mut best): (Vec<(f64, f64)>, Option<(f64, Circle)>) = (Vec::new(), None);
+    let mut pedal = f64::from(BRAKE_TURN_PEDAL);
+    for _ in 0..BRAKE_TURN_TRIES {
+        let Some(circle) = run(pedal as f32) else { break };
+        tried.push((pedal, circle.decel1));
+        let Some(target) = target else { return Some(circle) };
+        let off = (circle.decel1 - target).abs() / target.abs().max(1e-6);
+        if best.as_ref().is_none_or(|(b, _)| off < *b) {
+            best = Some((off, circle));
+        }
+        if off <= BRAKE_TURN_MATCH {
+            break;
+        }
+        pedal = brake_pedal_toward(&tried, target);
+    }
+    let runs: Vec<String> = tried.iter().map(|(p, d)| format!("{p:.3}:{d:.2}")).collect();
+    eprintln!("car-tests: {name} brake-turn pedal:decel {} toward NGP's {target:.2?} m/s2", runs.join(" "));
+    best.map(|(_, c)| c)
+}
+
 /// The lift probe: the shares of the car's peak g from `from` down (`metrics::FRACTIONS`), the first whose circle
 /// `run` (a lift-in-turn at the share's steering) finds steady, as `(share, steering)`; else the last share run.
 /// Both cars probe, ours from NGP's accepted share, so the two compare on one share of their peak g (a car at 0.9
@@ -1382,6 +1422,7 @@ fn run_physical_set(
     m: &mut CarMetrics,
     want: &HashSet<String>,
     ngp_share: Option<f64>,
+    ngp_at: &mut dyn FnMut(f64) -> Option<f64>,
 ) {
     // `--ct-step`: the physical car's step (its own 7 ms unless given; the live game steps it at 1/720 s).
     let dt = args.ct_step.unwrap_or(PHYS_STEP);
@@ -1477,6 +1518,7 @@ fn run_physical_set(
                 };
                 let found = probe_lift(&ramp, ngp_share.unwrap_or(0.9), &mut probe);
                 (m.lift_share, m.lift_amp) = (found.map(|f| f.0), found.map(|f| f.1));
+                let target = found.and_then(|(share, _)| ngp_at(share));
                 if let Some(amp) = m.lift_amp {
                     if has(want, &["lift"]) {
                         if let Some((mut car, mut world)) = fresh("lift") {
@@ -1486,11 +1528,11 @@ fn run_physical_set(
                         }
                     }
                     if has(want, &["brake-turn"]) {
-                        if let Some((mut car, mut world)) = fresh("brake-turn") {
+                        m.brake_turn = matched_brake_turn(&entry.name, target, &mut |pedal| {
+                            let (mut car, mut world) = fresh("brake-turn")?;
                             let mut r = Runner2 { car: &mut car, world: &mut world, dt };
-                            let trace = r.pad(manoeuvre(Kind::BrakeInTurn, ENTRY_KMH, amp, BRAKE_TURN_PEDAL), 0.0);
-                            m.brake_turn = analyse_circle(&trace).ok();
-                        }
+                            analyse_circle(&r.pad(manoeuvre(Kind::BrakeInTurn, ENTRY_KMH, amp, pedal), 0.0)).ok()
+                        });
                     }
                 }
             }
