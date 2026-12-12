@@ -62,7 +62,9 @@ fn each_mapping_converts_and_inverts() {
     let i = c.inertia.unwrap(); // roll, pitch, yaw from NGP's [x, y, z] diagonal
     assert!((i[0] - 250.0).abs() < 1e-9 && (i[1] - 1000.0).abs() < 1e-9 && (i[2] - 2000.0).abs() < 1e-9);
     assert_eq!(c.cg, Some([1.3, 0.0, 0.32]));
-    assert_eq!((c.aero.frontal_area, c.aero.drag_coefficient, c.tyre_radius), (Some(2.0), Some(0.4), Some(0.3)));
+    assert_eq!((c.aero.frontal_area, c.tyre_radius), (Some(2.0), Some(0.3)));
+    // NGP's DragCoefficient 0.4 is the true Cd times its reference density (its drag `0.5 (rho / rho_ref) x A v^2`).
+    assert_eq!(c.aero.drag_coefficient, Some(0.4 / rbr_ngp_car::slots::NGP_DRAG_REFERENCE_DENSITY));
     let d = c.aero.downforce.unwrap();
     assert_eq!((d.front, d.rear), (1000.0, 1500.0));
     // MaxSteeringLock 0.6 is the steering wheel's turns to full lock: 0.6 turns of angle, one side.
