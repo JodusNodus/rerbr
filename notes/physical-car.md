@@ -352,9 +352,58 @@ agent's); accel 0/32 -> 10/32 (on) / 11/32 (off); 0-60 median +28.4 % -> +4.0 % 
 aero's, not the driveline's. Core gaps taken as documented defaults here: clutch capacity factor and
 the bite curve, the stick band, the blip gain (all `defaults.rs`).
 
+## Fidelity round: straight line (`physics/car-straight-line`)
+
+Diagnosed on per-step traces of both cars (`RERBR_CT_TRACE_DIR=DIR` makes `run_straight` write one CSV per
+run: speed, gear, engine, clutch, pedals, per-wheel rim speed, load, spin). Same 8 cars and command as the
+clutch round (plain, flat, noise 0; `911_sc_rs` for the 911), before -> after: pass 33/176 -> 38/176
+(accel 10 -> 14/32, top 8 -> 9/16, coast and brakes unchanged).
+- Shift latency: the core's `shift_latency` is "the delay between a shift request and the actuator
+  starting", but the car cut and opened the gear for latency + disengage, 0.14-0.185 s of no drive a
+  shift (the C2 lost 0.2-0.25 s per shift against NGP's ~0.09 s). Now the old gear drives on through
+  the latency; the cut and gear-out run for the disengage only. Medians 0-60 +4.0 % -> -5.6 %, 0-100
+  +12.6 % -> -1.8 %, 0-150 +10.5 % -> +0.3 %, 400 m +2.9 % -> -0.8 %.
+- What is left in acceleration: the 2WD cars are now quicker to 60 (911 SC RS -26 %, 208 -10 %, C2 -9 %):
+  NGP spins their driven wheels at 60-70 % slip through first and second (the 911's rears at 13 m/s at
+  4 m/s), ours stays near the brush's peak - the tyre's. The AWD cars stay +5 % at 150 km/h: drag and
+  wheel inertia, next two points (setting both to NGP's figures in a scratch run left them +1-2 %).
+- Drag: NGP's drag is `0.5 (rho / 1.20407) Cd A v^2` (`car_body::downforce`, `REFERENCE_DENSITY`), so
+  its `DragCoefficient` is Cd x 1.20407; the core takes it verbatim and ours applies 0.5 rho Cd A at
+  rho 1.225: 22 % more drag. That is the coast's `b_free` +19.6 % (our larger wheel inertia offsets
+  2 %) and its `crr` +28 % (the held drag is `0.5 x 1.204 x Cd A / m` for both cars, too much for NGP's
+  true drag). Ours is the physical form; the fix is the import's unit (open below).
+- Wheel inertia: the default `0.55 m_unsprung R^2` counts every unsprung kilo (upright, caliper, links)
+  as rotating near the tread: 7.9 kg m^2 on the C2, an effective mass 6.9 % of the car's, where NGP's
+  coast gives about 4.4 % (about 1.3 kg m^2 a wheel). Costs about 2.5 % in every gear.
+- Locked braking: both cars lock the fronts and leave the rears torque-limited near the peak (C2 rears
+  at 4 % slip). Our brush's locked front gives mu 0.68 at 24 m/s, 0.74 at 18 m/s (its TRL-fitted fall
+  with sliding speed) against NGP's about 1.0: the plain gap is the tyre's. The brush pairing's
+  remaining +10-13 % is not a clean car attribution: `ngp-brush` runs `rbr_tyre::car`, which carries
+  NGP's temperatures and per-step static friction, not our car's tyre input. Fixed on the way: a braked
+  wheel at exactly zero spin got no brake torque for a step (chattering 0 / 2.6 rad/s); it now holds
+  while the brake can (distances +0.3 %).
+- Decided and done (user, 2026-12-12; spec v4, `migrate_v3`): the core's `aero.drag_coefficient` is
+  the true Cd; `rbr-ngp-car` imports `DragCoefficient / 1.2040719` and exports it back (the f32 read-back
+  check holds on all 42 packs; `fill` writes Cd x 1.2040719); a v3 car whose coefficient came from a
+  pack (source `ngp`, the namespace's hole) is divided on load, an AC conversion's kept. Downforce needs
+  nothing: NGP's forces are newtons at its reference density. New core field `tyres[a].spin_inertia`
+  (kg m², per wheel), from AC's `ANGULAR_INERTIA`; NGP packs state none (NGP's wheels are a fixed
+  1.0 kg m², `vehicle-dynamics-driveline.md`), so they take the default, now 3 % of the car's mass as
+  rotating mass (0.0075 m R² a wheel, the EU coast-down figure; a guess). The coast test's held drag
+  (`0.5 x 1.204 x Cd A / m`) is NGP's drag exactly with the true Cd.
+- Effect, same 8 cars (before = this round's first result on merged main): pass 38/176 -> 48/176.
+  Coast 5 -> 14/24 (`b_free` +19.6 % -> +3.0 %: our air is ISA 1.225 against the pad's 1.204, 1.7 %;
+  `crr` +28.0 % -> -3.2 %), top 9 -> 12/16, accel 14 -> 16/32 (AWD within +3 % at 100 and 150 km/h; the
+  2WD cars faster, the launch traction above). Locked braking got longer: 100-0 median +30.2 % ->
+  +35.3 % (911 SC RS 41.7 -> 50.1 m, the AWD cars +3-4 m), threshold +5.4 % -> +8.2 %: with a third of
+  the wheel inertia the rears, which sit just past their peak under full pedal, now lock within the
+  stop (the 911's in 0.4 s), so all four slide at the brush's locked friction. The physics is the
+  intended one; the gap is the brush's locked friction (above). Why threshold braking moved is not
+  traced.
+
 ## Spec fields per subsystem
 
-Core has (v3, `rbr_car_spec::car`, `parts`) / missing for the physical car. A "missing" field today sits in `ngp.*`
+Core has (v4, `rbr_car_spec::car`, `parts`) / missing for the physical car. A "missing" field today sits in `ngp.*`
 (name given) or nowhere.
 
 | Subsystem | Core has | Missing |
@@ -362,7 +411,7 @@ Core has (v3, `rbr_car_spec::car`, `parts`) / missing for the physical car. A "m
 | Body | `mass`, `inertia` (roll, pitch, yaw), `cg`, `reference` (frame), `wheelbase` (derived) | collision shape (boxes, `ngp.*`); products of inertia (none in packs) |
 | Suspension | per corner `suspension[w]` strut geometry (`lower_arm_*`, `top_mounts`, `rack_end`, `tie_rod_length`, `platform_height`, `axle_inclination`, `at_init` pose, derived `motion_ratio_at_init`); `corners[w]` `unsprung_mass`, `spring_rate`, `spring_free_strut_length`, helper spring (span, rate), `bump_stop_length`, `droop_stop_length`, effective `bump_stop_rate`, `bump_stop_damping{,_rebound}`, bump/rebound/fast damping (strut lengths along the strut from its foot, the aligned core); `axles[a]` `anti_roll_bar`, fast rebound | the droop stop's rate and force (`DroopStiffness`, 600000 in every pack, still `ngp.*`), the bump rubber's progressive wrapper shaping, where each rate acts is settled for the strut terms and the anti-roll bar (along the strut, per metre of element-travel difference, modelled since the round above), the strut fit's own frame (`StrutDim*`, `vecStrutHub*_SF`: the pose needs it today) |
 | Steering | `steering_wheel_lock_rad`, `rack_travel_per_turn`, `rack_axis`, rack ends and tie rods | column inertia and friction (FFB), power assist |
-| Tyres | `tyre_radius` | the whole section: size (width, aspect, rim), pressure, mass and spin inertia, hub offset (`HubOffset_NGP`) (the wheel the car fits; the tyre's physics is the library's, decision 2); `rbr_tyre::Wheel` today is NGP's tables (`CrnMyFct_L`, ...) and its `ForceInput::grip` NGP's static friction |
+| Tyres | `tyre_radius`, `tyres[a]` size and `spin_inertia` (v4) | pressure, mass, hub offset (`HubOffset_NGP`) (the wheel the car fits; the tyre's physics is the library's, decision 2); `rbr_tyre::Wheel` today is NGP's tables (`CrnMyFct_L`, ...) and its `ForceInput::grip` NGP's static friction |
 | Surfaces | (world, not car) | the tyre's friction per surface class: NGP's `SFric`/`WetSlope` per tyre type; a world-or-tyre decision (questions) |
 | Engine | `torque` curve, `idle_rpm`, `rev_limit_rpm`, `inertia`, `displacement`, `brake_coefficient`, `inlet_area`, `torque_cut`, `turbo` (derived view) | cylinders and compression (the engine library's class rules from folder/group/year); `rbr_engine::Params` is built from the core in `rerbr-car-physics` (the NGP runner still fills it from the image for `experimental`) |
 | Driveline | `layout`, `gear_ratios`, `reverse_ratio`, `final_drive`, `efficiency`, `gearbox_inertia`, `rear_torque_split`, diffs (`kind`, `preload_torque`, `scale_torque` for a mapped diff, `lock_power`, `lock_coast`, layered `lock_throttle`/`lock_brake`/`lock_speed`), shift times | clutch capacity and inertia (none in packs), wheel and shaft inertia, drop gear, shaft compliance |

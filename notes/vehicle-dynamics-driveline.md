@@ -102,15 +102,20 @@ not engine or tyre faults.
   manual shift is 0.5-1 s. Dog-ring engagement itself is milliseconds once speeds match
   (`en-wikipedia-sequential-gearbox`, F1 figure 5 ms, an extreme). Our core's shift latency /
   disengage / engage times from the packs are the right parameters; defaults 0.05/0.08/0.12 s in
-  `defaults.rs` sit above the paddle-sequential figures because they include actuator latency.
+  `defaults.rs`. The latency is the delay before the actuator starts: the old gear still drives
+  through it, so only disengage + engage are without drive (`driveline.rs`, user decision 2026-12-12).
 - Re-engagement: with the clutch open during the shift (rally sequential shifts usually keep the
   clutch in; the cut alone unloads the box), re-engagement is a torque ramp, not a step, and if the
   clutch does close with a speed difference the inertias reconcile as one momentum-conserving
   impulse (`ac-physics-driveline.md` section 1, AC's model; the same algebra applies to ours).
 - Driveline inertias: reflect every rotating mass to one shaft by ratio squared
   (`cossalter-motorcycle-dynamics` tyre-library; `ac-physics-driveline.md` section 1). Core has
-  gearbox inertia [input, output] and engine inertia; wheel spin inertia is a defaults guess
-  (0.55 * m R^2 per wheel) and wants a core field (tyre section, physical-car.md).
+  gearbox inertia [input, output] and engine inertia, and (spec v4) `tyres[a].spin_inertia` per wheel
+  (AC's `ANGULAR_INERTIA`). NGP states none: its wheels are a fixed 1.0 kg m2 each (the drive state's
+  tweak default, `engine_driveline/layout/construct.rs`, never overwritten) plus the reflected
+  driveline. Where the core has none our default is the EU light-duty coast-down's rotating mass,
+  3 % of the car's mass (`mdpi-2021-coastdown-heavy-duty-vehicles` eq. 5), a quarter per wheel:
+  I = 0.0075 m R^2 (about 0.9 kg m2 on a 1200 kg car at R 0.31 m).
 - Shaft compliance and backlash: half-shaft and propshaft torsional stiffnesses in a full clutch/driveline
   model run 1.5e4 to 2.5e5 Nm/rad with damping 1e2-6e2 Nm s/rad per element
   (`mdpi-2019-dry-clutch-thermal-dynamic` App. table). With wheel inertias of order 1 kg m2 the first

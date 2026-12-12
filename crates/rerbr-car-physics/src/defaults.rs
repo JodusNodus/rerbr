@@ -70,9 +70,14 @@ pub const FALLBACK_INLET_AREA: f32 = 0.0018;
 pub const SHIFT_LATENCY: f32 = 0.05;
 pub const GEAR_DISENGAGE: f32 = 0.08;
 pub const GEAR_ENGAGE: f32 = 0.12;
-/// Wheel spin inertia as a share of `m·R²` (tyre and rim toward a hoop, disc inside it). Guess (the core
-/// has no tyre inertia).
-pub const WHEEL_INERTIA_SHARE: f32 = 0.55;
+/// Where the core states no wheel spin inertia (`tyres[a].spin_inertia`): the wheels' rotating parts
+/// (tyre, rim, disc, hub) as an equivalent translating mass of this share of the car's mass, a quarter
+/// per wheel, so each wheel's inertia is `share / 4 · m · R²`. The share is the EU light-duty type
+/// approval's default rotating mass for a coast-down with the gearbox in neutral, 3 %
+/// (`mdpi-2021-coastdown-heavy-duty-vehicles` eq. 5, citing the LDV procedure; references in
+/// `notes/vehicle-dynamics-driveline.md`): about 0.9 kg·m² a wheel on a 1200 kg car at R 0.31 m, where the
+/// whole unsprung mass near the tread (the old default) gave 1.5-2.5. Guess (a road-car figure).
+pub const WHEEL_ROTATING_MASS_SHARE: f32 = 0.03;
 /// Tread width, m, where a car's core states no tyre width (the fitted wheel's tread; a rally tyre's
 /// 180-205 mm). Guess.
 pub const TYRE_WIDTH: f32 = 0.20;

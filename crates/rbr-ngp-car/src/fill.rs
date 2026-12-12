@@ -11,6 +11,7 @@
 use crate::gears;
 use crate::geometry::{axle_geometry, from_pack, pose, spring_free_length, steering_gain, Params, WheelGeometry, V3};
 use crate::lsp_patch::Lsp;
+use crate::slots;
 use crate::tree::Block;
 use rbr_car_spec::car::{Car, Source};
 use rbr_car_spec::Layout;
@@ -1130,12 +1131,13 @@ fn apply(car: &Car, pack: &mut PackEdit) -> Result<(), String> {
             e.num(&["CAR_ROOT"], "SteeringRackRatio", r)?;
         }
         // The frontal area, m² (NGP's `FrontArea`) where the core has it, else the reference's; `Cd` as stored
-        // (the importer computed it from the drag area), or the drag area over the reference's area.
+        // (the importer computed it from the drag area), or the drag area over the reference's area, each in
+        // NGP's unit: the true Cd times NGP's reference density (`slots::Conv::DragDensity`).
         match (car.aero.frontal_area, drag_area) {
             (Some(area), Some(_drag)) => {
                 e.num(&["CAR_ROOT"], "FrontArea", area)?;
                 if let Some(cd) = car.aero.drag_coefficient {
-                    e.num(&["CAR_ROOT"], "DragCoefficient", cd)?;
+                    e.num(&["CAR_ROOT"], "DragCoefficient", cd * slots::NGP_DRAG_REFERENCE_DENSITY)?;
                 }
             }
             (Some(area), None) => {
@@ -1143,7 +1145,7 @@ fn apply(car: &Car, pack: &mut PackEdit) -> Result<(), String> {
             }
             (None, Some(drag)) => {
                 let area = e.get_f64(&["CAR_ROOT"], "FrontArea")?;
-                e.num_ref(&["CAR_ROOT"], "DragCoefficient", drag / area)?;
+                e.num_ref(&["CAR_ROOT"], "DragCoefficient", drag / area * slots::NGP_DRAG_REFERENCE_DENSITY)?;
             }
             (None, None) => {}
         }

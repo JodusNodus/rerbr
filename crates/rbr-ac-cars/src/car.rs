@@ -55,6 +55,8 @@ pub struct Tyre {
     pub width: f64,
     pub radius: f64,
     pub rim_radius: f64,
+    /// `ANGULAR_INERTIA`, kg·m²: the wheel's spin inertia (tyre and rim), where the compound states it.
+    pub angular_inertia: Option<f64>,
 }
 
 #[derive(Clone, Debug)]
@@ -261,6 +263,7 @@ fn tyre(ini: &Ini, s: &str) -> Result<Tyre, String> {
         width: need(ini.f64(s, "WIDTH"), &format!("{s}/WIDTH"))?,
         radius: need(ini.f64(s, "RADIUS"), &format!("{s}/RADIUS"))?,
         rim_radius: need(ini.f64(s, "RIM_RADIUS"), &format!("{s}/RIM_RADIUS"))?,
+        angular_inertia: ini.f64(s, "ANGULAR_INERTIA").filter(|i| *i > 0.0),
     })
 }
 
