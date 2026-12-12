@@ -368,15 +368,17 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   - `physics::contact_runs::the_physical_car_s_body_meets_the_stage` (RSF 504 Fiesta, at 1/720 s and 7 ms;
     traces in `/tmp/rerbr-contacts/`):
     - Into a tree (0.6 m across) at 20 m/s and a 1.1 x 2.0 m post at 15 m/s, no throttle: the car stops with
-      its centre 1.72-1.86 m short of the near face (the box's front reaches 1.83 m). It is never faster after
+      its centre 1.75-1.87 m short of the near face (the box's front reaches 1.83 m). It is never faster after
       the contact, only loses energy, and moves at 0-0.05 m/s at 3 s.
-    - Dropped on its roof from 1.5 m: it rests upside down, the deepest box point 5-7 mm under the ground.
+    - Dropped on its roof from 1.5 m: it rests upside down, the deepest box point 4-8 mm under the ground.
     - Dropped upright from 2 m: the box stays 0.15 m clear.
-  - Contact cost per car step: 5-9 µs driving into an object, 9 µs resting on the wheels (the ground faces are
-    still fetched), 65-69 µs resting on the roof (every lattice point touching, one material ray per face).
-- RSF 504, Fiesta, `--autopilot` full stage at 7 ms, with contacts against without them (after the loose tyre):
-  the traces are identical up to step 20879. One step touches, 1 mm deep, and the run finishes in 294.44 s
-  against 294.38 s. Before the loose tyre and the sourced values, the autopilot ran wider in the 4.0 km hairpin
+  - Contact cost per car step: 5-8 µs driving into an object, 8 µs resting on the wheels (the ground faces are
+    still fetched), 63-65 µs resting on the roof (every lattice point touching, one material ray per face).
+- RSF 504, Fiesta, `--autopilot` full stage at 7 ms, with contacts against without them: after the loose tyre
+  the traces were identical up to step 20879, one step touched (1 mm deep) and the run finished in 294.44 s
+  against 294.38 s. After the hub kinematics the autopilot leaves the road near step 21470 with or without
+  contacts; the traces are identical up to step 21411, and off the road the body touches on 1962 steps (deepest
+  0.089 m) before the off-road stop. Before the loose tyre and the sourced values, the autopilot ran wider in the 4.0 km hairpin
   and met a fixed object there (364 contact steps, +1.0 %).
 - Stage closeness (`--car-tests --ct-tests stage`; 3 cars, RSF 504 and 345, first 5 km; before the loose tyre
   below and the sourced values), with contacts against without them: 41 of 84 rows are identical; rows pass
