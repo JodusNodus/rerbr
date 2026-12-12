@@ -173,3 +173,27 @@ fn a_torque_table_that_cannot_come_back_stays_in_the_namespace() {
     let back = export(&done.car).unwrap();
     assert!(String::from_utf8_lossy(&back[0].bytes).contains("Tq_05_NGP 0.9"));
 }
+
+#[test]
+fn a_tyre_s_vertical_stiffness_maps_where_the_pack_states_it() {
+    // No RSF pack states `CarcassStiffnessVertical_NGP`; a pack that does gives the core's field, N/m as it stands.
+    let mut files = pack("1.0", "0.12");
+    for f in &mut files[1..3] {
+        let text = String::from_utf8(f.bytes.clone()).unwrap().replace(
+            "InverseMass 0.02 ",
+            "InverseMass 0.02 Tyre (\"Tyre\" CarcassRadius_NGP 0.3 CarcassStiffnessVertical_NGP 250000) ",
+        );
+        f.bytes = text.into_bytes();
+    }
+    let done = import("t", &files).unwrap();
+    assert!(done.report.unclaimed.is_empty(), "{:?}", done.report.unclaimed);
+    assert_eq!((done.car.tyres[0].vertical_stiffness, done.car.tyres[1].vertical_stiffness), (Some(250000.0), None));
+    let mut car = done.car.clone();
+    car.tyres[0].vertical_stiffness = Some(230000.0);
+    let back = export(&car).unwrap();
+    let tarmac = String::from_utf8(back[1].bytes.clone()).unwrap();
+    assert!(tarmac.contains("CarcassStiffnessVertical_NGP 230000"), "{tarmac}");
+    assert_eq!(import("t", &back).unwrap().car, car);
+    // A pack without the key leaves the field absent.
+    assert_eq!(import("t", &pack("1.0", "0.12")).unwrap().car.tyres[0].vertical_stiffness, None);
+}

@@ -57,6 +57,8 @@ pub struct Tyre {
     pub rim_radius: f64,
     /// `ANGULAR_INERTIA`, kg·m²: the wheel's spin inertia (tyre and rim), where the compound states it.
     pub angular_inertia: Option<f64>,
+    /// `RATE`, N/m: the tyre's vertical spring rate (at `PRESSURE_STATIC`), where the compound states it.
+    pub rate: Option<f64>,
 }
 
 #[derive(Clone, Debug)]
@@ -117,6 +119,15 @@ pub struct AcCar {
     pub brake_front_share: f64,
     pub tyre_front: Tyre,
     pub tyre_rear: Tyre,
+    /// `[CLUTCH] MAX_TORQUE`, N·m; `None` where absent or 0 (AC then runs 450 N·m, a placeholder).
+    pub clutch_max_torque: Option<f64>,
+    /// `[GEARBOX] CHANGE_UP_TIME` and `CHANGE_DN_TIME`, s (the file's ms): the time the box sits in neutral a shift.
+    pub change_up_time: Option<f64>,
+    pub change_down_time: Option<f64>,
+    /// `[GEARBOX] SUPPORTS_SHIFTER` is 1: the car takes an H-shifter (an H-pattern box).
+    pub supports_shifter: bool,
+    /// `[AUTOBLIP] ELECTRONIC` is 1: the car blips by its electronics (a paddle-shifted box).
+    pub electronic_blip: bool,
 }
 
 fn need<T>(v: Option<T>, what: &str) -> Result<T, String> {
@@ -264,6 +275,7 @@ fn tyre(ini: &Ini, s: &str) -> Result<Tyre, String> {
         radius: need(ini.f64(s, "RADIUS"), &format!("{s}/RADIUS"))?,
         rim_radius: need(ini.f64(s, "RIM_RADIUS"), &format!("{s}/RIM_RADIUS"))?,
         angular_inertia: ini.f64(s, "ANGULAR_INERTIA").filter(|i| *i > 0.0),
+        rate: ini.f64(s, "RATE").filter(|r| *r > 0.0),
     })
 }
 
@@ -378,6 +390,11 @@ impl AcCar {
             brake_front_share: need(brk.f64("DATA", "FRONT_SHARE"), "brakes FRONT_SHARE")?,
             tyre_front: tyre(&tyr, "FRONT")?,
             tyre_rear: tyre(&tyr, "REAR")?,
+            clutch_max_torque: drv.f64("CLUTCH", "MAX_TORQUE").filter(|t| *t > 0.0),
+            change_up_time: drv.f64("GEARBOX", "CHANGE_UP_TIME").filter(|t| *t > 0.0).map(|ms| ms / 1000.0),
+            change_down_time: drv.f64("GEARBOX", "CHANGE_DN_TIME").filter(|t| *t > 0.0).map(|ms| ms / 1000.0),
+            supports_shifter: drv.f64("GEARBOX", "SUPPORTS_SHIFTER").is_some_and(|v| v == 1.0),
+            electronic_blip: drv.f64("AUTOBLIP", "ELECTRONIC").is_some_and(|v| v == 1.0),
         })
     }
 

@@ -5,6 +5,8 @@
 //! The surface a build reads layered values for is tarmac (slice 1 drives on the tarmac plane; the world's
 //! surface read still decides the tyre's friction).
 
+use rbr_car_spec::car::GearboxKind;
+
 /// Gravity, m/s² (exact, not a guess).
 pub const GRAVITY: f32 = 9.80665;
 /// Air density, kg/m³ (the core has no weather; a standard-atmosphere value).
@@ -58,13 +60,15 @@ pub const ANTI_ROLL_STIFFNESS_TARMAC: f32 = 40_000.0;
 /// 40 kg (`beissbarth-1999-in-situ-shock-absorber-test-patent`). No weighed rally upright found: medium.
 pub const UNSPRUNG_MASS: f32 = 45.0;
 
-/// Steering-arm length, m: hub to tie-rod end, turning rack travel into a road-wheel angle
-/// (`angle = rack / arm`). The core has tie-rod length and rack ends but not the arm; 80 mm gives the packs'
-/// rack travel at full lock (about 44 mm) a road-wheel lock of about 32 degrees, as rally cars have. Guess.
+/// Steering-arm length, m, of the straight table (no linkage in the core): it turns rack travel into a road-wheel
+/// angle (`angle = rack / arm`). Where the core states `steering.road_wheel_lock_rad` the arm is the rack's travel
+/// at full lock over that lock instead (`build`); this constant only where it does not. 80 mm gives the packs' rack
+/// travel at full lock (about 44 mm) a road-wheel lock of about 32 degrees, as rally cars have. Guess.
 pub const STEERING_ARM: f32 = 0.08;
 
-/// Clutch capacity as a multiple of the engine's peak torque. No pack states a clutch (the core has none);
-/// a racing clutch holds about 1.5-2 times peak torque. Guess.
+/// Clutch capacity as a multiple of the engine's peak torque, where the core states no `driveline.clutch_capacity`
+/// (no NGP pack states one): competition clutches 1.25-1.6 × peak, a Rally2's AP twin 1.5 × (`apracing-cp2606-184-twin-
+/// cerametallic`, `citroen-racing-c3-rally2-tech-sheet`); road clutches 2-3 × (`luk-clutch-course`). Medium-high.
 pub const CLUTCH_CAPACITY_FACTOR: f32 = 1.6;
 /// The clutch pedal's bite-point curve, as pedal-released fractions (1 - pedal): no capacity until the
 /// release passes `CLUTCH_BITE_START`, full capacity by `CLUTCH_BITE_END`; between, a slow onset then a
@@ -93,10 +97,28 @@ pub const SHIFT_BLIP_GAIN: f32 = 0.008;
 pub const FALLBACK_BRAKE_COEFFICIENT: f32 = 0.25;
 pub const FALLBACK_TORQUE_CUT: f32 = 0.5;
 pub const FALLBACK_INLET_AREA: f32 = 0.0018;
-/// Shift times, s, where the core gives none (the packs give all three).
+/// Shift times, s, where the core gives none and states no gearbox kind (the packs give all three).
 pub const SHIFT_LATENCY: f32 = 0.05;
 pub const GEAR_DISENGAGE: f32 = 0.08;
 pub const GEAR_ENGAGE: f32 = 0.12;
+
+/// The shift's phase times `[latency, gear out, engage]`, s, by the core's `driveline.gearbox_kind`, up or down, where
+/// the core states no phase time (`notes/vehicle-dynamics-evidence.md` "Driveline", `SHIFT_LATENCY` row; no maker
+/// splits a shift into its phases, so the splits are guesses on whole-shift times): a paddle actuator about 50 ms up
+/// (Geartronics bench up < 50 ms, down < 80 ms, `geartronics-paddleshift-quick-setup`; MoTeC 40-80 ms,
+/// `hpacademy-314-paddle-shift-motec-m1`), 1.5 × down; a sequential lever 0.12 s either way (the drum's 70-80 ms,
+/// `stockhammer-2026-motorcycle-shift-drum-actuation`, plus the hand); an H-pattern 0.40 s (0.25-0.5 s throttle-off to
+/// on, `grassroots-bimmerworld-clutch-shift-time`, forum). No kind: [`SHIFT_LATENCY`], [`GEAR_DISENGAGE`],
+/// [`GEAR_ENGAGE`] both ways. Paddle medium, the others low.
+pub fn shift_phases(kind: Option<GearboxKind>, down: bool) -> [f32; 3] {
+    match kind {
+        None => [SHIFT_LATENCY, GEAR_DISENGAGE, GEAR_ENGAGE],
+        Some(GearboxKind::SequentialPaddle) if down => [0.015, 0.0225, 0.0375],
+        Some(GearboxKind::SequentialPaddle) => [0.01, 0.015, 0.025],
+        Some(GearboxKind::SequentialManual) => [0.03, 0.04, 0.05],
+        Some(GearboxKind::HPattern) => [0.05, 0.20, 0.15],
+    }
+}
 /// Where the core states no wheel spin inertia (`tyres[a].spin_inertia`): `WHEEL_FORM_FACTOR × m × R² +
 /// WHEEL_HUB_INERTIA`, with the tyre and rim mass `m` estimated from the fitted wheel's unloaded radius R as
 /// `WHEEL_ASSEMBLY_MASS × (R / WHEEL_ASSEMBLY_RADIUS)²`. The form factor is a measured 205/60R15 assembly's, 1.048

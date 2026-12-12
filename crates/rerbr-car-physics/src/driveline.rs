@@ -170,14 +170,45 @@ pub struct Driveline {
     pub diffs: [BuiltDiff; 3],
     pub efficiency: f32,
     pub clutch_capacity: f32,
-    pub shift_latency: f32,
-    pub gear_disengage: f32,
-    pub gear_engage: f32,
+    /// The shift's phases, `[up, down]` (a shift out of neutral takes the up phases).
+    pub shifts: [ShiftPhases; 2],
     /// Race shift points by gear (rad/s, index gear-1): where the next gear's wheel torque first beats
     /// the current gear's. Computed from the curve at build; the top gear's is the rev limit.
     pub shift_rpms: Vec<f32>,
     /// The car's engine as the chosen model reads it, built from the core (`engine_params` in `build`).
     pub engine_params: rbr_engine::Params,
+}
+
+/// One direction's shift phases, s.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ShiftPhases {
+    /// From the request to the actuator starting: the old gear drives on.
+    pub latency: f32,
+    /// The gear out: no drive, the torque cut (or the downshift's blip).
+    pub disengage: f32,
+    /// The next gear in, the clutch's capacity ramping back.
+    pub engage: f32,
+}
+
+impl ShiftPhases {
+    /// From the core: each phase time the core states (`shift_latency`, `gear_disengage_time`, `gear_engage_time`:
+    /// both directions), else the gearbox kind's fallback for the direction ([`defaults::shift_phases`]); a stated
+    /// whole-shift time for the direction (`shift_time_up`/`_down`) then scales gear out and engage to its length.
+    pub fn from_core(spec: &rbr_car_spec::car::Driveline, down: bool) -> ShiftPhases {
+        let [latency, disengage, engage] = defaults::shift_phases(spec.gearbox_kind, down);
+        let mut p = ShiftPhases {
+            latency: spec.shift_latency.map(|v| v as f32).unwrap_or(latency),
+            disengage: spec.gear_disengage_time.map(|v| v as f32).unwrap_or(disengage),
+            engage: spec.gear_engage_time.map(|v| v as f32).unwrap_or(engage),
+        };
+        let total = if down { spec.shift_time_down } else { spec.shift_time_up };
+        if let Some(total) = total.map(|t| t as f32).filter(|t| t.is_finite() && *t > 0.0) {
+            let scale = total / (p.disengage + p.engage).max(1e-6);
+            p.disengage *= scale;
+            p.engage *= scale;
+        }
+        p
+    }
 }
 
 impl Driveline {
@@ -260,10 +291,13 @@ impl Driveline {
                 Layout::Rwd => defaults::EFFICIENCY_RWD,
                 Layout::Awd => defaults::EFFICIENCY_AWD,
             }),
-            clutch_capacity: defaults::CLUTCH_CAPACITY_FACTOR * peak,
-            shift_latency: spec.driveline.shift_latency.map(|v| v as f32).unwrap_or(defaults::SHIFT_LATENCY),
-            gear_disengage: spec.driveline.gear_disengage_time.map(|v| v as f32).unwrap_or(defaults::GEAR_DISENGAGE),
-            gear_engage: spec.driveline.gear_engage_time.map(|v| v as f32).unwrap_or(defaults::GEAR_ENGAGE),
+            clutch_capacity: spec
+                .driveline
+                .clutch_capacity
+                .filter(|c| c.is_finite() && *c > 0.0)
+                .map(|c| c as f32)
+                .unwrap_or(defaults::CLUTCH_CAPACITY_FACTOR * peak),
+            shifts: [ShiftPhases::from_core(&spec.driveline, false), ShiftPhases::from_core(&spec.driveline, true)],
             shift_rpms: Vec::new(),
             engine_params,
         };
@@ -495,14 +529,15 @@ impl DriveState {
                         ShiftKind::Up
                     };
                     // Out of neutral there is no gear to come out, so no gear-out phase runs.
-                    let out = if kind == ShiftKind::NeutralIn { 0.0 } else { d.gear_disengage };
+                    let phases = d.shifts[usize::from(kind == ShiftKind::Down)];
+                    let out = if kind == ShiftKind::NeutralIn { 0.0 } else { phases.disengage };
                     self.shift = Some(Shift {
                         target,
                         kind,
-                        latency_left: d.shift_latency,
+                        latency_left: phases.latency,
                         out_left: out,
-                        engage_left: d.gear_engage,
-                        engage_total: d.gear_engage,
+                        engage_left: phases.engage,
+                        engage_total: phases.engage,
                     });
                 }
             }
@@ -877,9 +912,7 @@ mod tests {
             diffs: [diff(DiffKind::Open, 0.0, 0.0), diff(DiffKind::Open, 0.0, 0.0), diff(DiffKind::Open, 0.0, 0.0)],
             efficiency: 0.9,
             clutch_capacity: 640.0,
-            shift_latency: 0.05,
-            gear_disengage: 0.08,
-            gear_engage: 0.12,
+            shifts: [ShiftPhases { latency: 0.05, disengage: 0.08, engage: 0.12 }; 2],
             shift_rpms: Vec::new(),
             engine_params: params,
         }
@@ -995,7 +1028,8 @@ mod tests {
         // more than 20 rad/s (about 190 rpm), nor dip under the road speed's speed in the new gear
         // by more than 30 rad/s (about 290 rpm) - a real engagement reconciles the remainder. From the
         // actuator's start: through the latency the old gear drives on (the next test).
-        let d = Driveline { shift_latency: 0.0, ..test_driveline() };
+        let mut d = test_driveline();
+        d.shifts[0].latency = 0.0;
         let pre = 650.0;
         let mut s = test_state(&d, 1, pre);
         let mut spins = [pre / d.ratio(1); 4];
@@ -1020,6 +1054,42 @@ mod tests {
     }
 
     #[test]
+    fn shift_phases_come_from_the_core_then_the_gearbox_kind() {
+        use rbr_car_spec::car::{Driveline as Core, GearboxKind};
+        let phases = |d: &Core, down| {
+            let p = ShiftPhases::from_core(d, down);
+            [p.latency, p.disengage, p.engage]
+        };
+        // Nothing stated: the old constants both ways.
+        let none = Core::default();
+        assert_eq!(phases(&none, false), [0.05, 0.08, 0.12]);
+        assert_eq!(phases(&none, true), [0.05, 0.08, 0.12]);
+        // An NGP pack states all three: they stand both ways, whatever the kind.
+        let ngp = Core {
+            shift_latency: Some(0.02),
+            gear_disengage_time: Some(0.03),
+            gear_engage_time: Some(0.04),
+            gearbox_kind: Some(GearboxKind::HPattern),
+            ..Core::default()
+        };
+        assert_eq!(phases(&ngp, false), [0.02, 0.03, 0.04]);
+        assert_eq!(phases(&ngp, true), [0.02, 0.03, 0.04]);
+        // A kind alone: its fallback, the paddle's down 1.5 x its up.
+        let paddle = Core { gearbox_kind: Some(GearboxKind::SequentialPaddle), ..Core::default() };
+        assert_eq!(phases(&paddle, false), [0.01, 0.015, 0.025]);
+        assert_eq!(phases(&paddle, true), [0.015, 0.0225, 0.0375]);
+        assert_eq!(
+            phases(&Core { gearbox_kind: Some(GearboxKind::HPattern), ..Core::default() }, false),
+            [0.05, 0.2, 0.15]
+        );
+        // AC's whole-shift times set each direction's gear out plus engage, split as the phases are.
+        let ac = Core { shift_time_up: Some(0.1), shift_time_down: Some(0.25), ..Core::default() };
+        let (up, down) = (phases(&ac, false), phases(&ac, true));
+        assert!((up[1] + up[2] - 0.1).abs() < 1e-6 && (up[1] / up[2] - 0.08 / 0.12).abs() < 1e-5, "{up:?}");
+        assert!((down[1] + down[2] - 0.25).abs() < 1e-6 && down[0] == 0.05, "{down:?}");
+    }
+
+    #[test]
     fn through_the_latency_the_old_gear_drives_on() {
         // Until the actuator starts the request changes nothing: first gear stays in, the throttle
         // passed is the pedal's and the clutch stays engaged; the gear comes out only after it.
@@ -1027,7 +1097,7 @@ mod tests {
         let mut s = test_state(&d, 1, 400.0);
         let mut spins = [400.0 / d.ratio(1); 4];
         let dt = 1.0 / 720.0;
-        let latency_steps = (d.shift_latency / dt) as usize;
+        let latency_steps = (d.shifts[0].latency / dt) as usize;
         for step in 0..latency_steps {
             let c = CarControl { throttle: 1.0, flags: if step == 0 { 0x01 } else { 0 }, ..Default::default() };
             step_drive(&mut s, &d, dt, &c, &mut spins);

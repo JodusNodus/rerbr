@@ -138,6 +138,7 @@ pub enum Bind {
     TreadDepth(usize),
     TreadWidth(usize),
     HubOffset(usize),
+    TyreVertical(usize),
     SteerLock,
     RackTravel,
     IdleRpm,
@@ -246,6 +247,7 @@ impl Bind {
             TreadDepth(a) => format!("tyres.{}.tread_depth", axle(a)),
             TreadWidth(a) => format!("tyres.{}.tread_width", axle(a)),
             HubOffset(a) => format!("tyres.{}.hub_offset", axle(a)),
+            TyreVertical(a) => format!("tyres.{}.vertical_stiffness", axle(a)),
             SteerLock => "steering.steering_wheel_lock_rad".into(),
             RackTravel => "steering.rack_travel_per_turn".into(),
             IdleRpm => "engine.idle_rpm".into(),
@@ -303,6 +305,7 @@ impl Bind {
             TreadDepth(a) => car.tyres[a].tread_depth.map(Val::N),
             TreadWidth(a) => car.tyres[a].tread_width.map(Val::N),
             HubOffset(a) => car.tyres[a].hub_offset.map(Val::N),
+            TyreVertical(a) => car.tyres[a].vertical_stiffness.map(Val::N),
             SteerLock => car.steering.steering_wheel_lock_rad.map(Val::N),
             RackTravel => car.steering.rack_travel_per_turn.map(Val::N),
             IdleRpm => car.engine.idle_rpm.map(Val::N),
@@ -372,6 +375,7 @@ impl Bind {
             TreadDepth(a) => car.tyres[a].tread_depth = Some(n(&v)),
             TreadWidth(a) => car.tyres[a].tread_width = Some(n(&v)),
             HubOffset(a) => car.tyres[a].hub_offset = Some(n(&v)),
+            TyreVertical(a) => car.tyres[a].vertical_stiffness = Some(n(&v)),
             SteerLock => car.steering.steering_wheel_lock_rad = Some(n(&v)),
             RackTravel => car.steering.rack_travel_per_turn = Some(n(&v)),
             IdleRpm => car.engine.idle_rpm = Some(n(&v)),
@@ -557,6 +561,14 @@ pub fn slots() -> Vec<Slot> {
         add(format!("tyres.{lower}.tread_depth"), TreadDepth(a), Conv::Id, sites("TreadDepth_NGP"));
         add(format!("tyres.{lower}.tread_width"), TreadWidth(a), Conv::Id, sites("TreadWidth_NGP"));
         add(format!("tyres.{lower}.hub_offset"), HubOffset(a), Conv::Id, sites("HubOffset_NGP"));
+        // The tyre's vertical stiffness, N/m (the wheel state's spring NGP's car init takes over the preset's,
+        // `rbr_tyre::pack`); no RSF pack states it.
+        add(
+            format!("tyres.{lower}.vertical_stiffness"),
+            TyreVertical(a),
+            Conv::Id,
+            sites("CarcassStiffnessVertical_NGP"),
+        );
     }
     add(
         "steering.lock".into(),
