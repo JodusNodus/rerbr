@@ -36,6 +36,28 @@ pub const VERSION_3: u32 = 3;
 /// `0.5 (rho / 1.2040719) Cd A v^2`, so its figure is Cd x 1.2040719); `tyres[a].spin_inertia` is new
 /// (optional). See [`migrate_v3`].
 pub const VERSION_4: u32 = 4;
+/// Version 5: the strut rates (`corners[w]` springs, helper, dampers, bump stops; `axles[a].anti_roll_bar`; the
+/// garage's ranges of them) are true element rates, whose force reaches the wheel by virtual work through the wheel's
+/// path. Version 4 held an NGP pack's figures as they stood: NGP loads its strut travel along the knuckle's slide axis,
+/// so its figures are the element's over `MR / c` (`rbr-ngp-car`'s `strut_rates`). Converting them needs the pack's
+/// pose, which only the NGP module computes: a version 4 car holding NGP strut rates is refused here
+/// ([`Car::from_json`]) and upgraded there (`rbr_ngp_car::upgrade`); any other car's rates were already the
+/// element's and read as they are. New optional fields: `tyres[a].hub_offset`, the knuckle points of `at_init`.
+pub const VERSION_5: u32 = 5;
+
+/// The namespace holes of NGP's strut rates (the ids `rbr-ngp-car` writes): a car whose namespace carries one holds
+/// NGP's figures in those fields.
+const NGP_STRUT_RATE_HOLES: [&str; 9] = [
+    "{{corner.spring.",
+    "{{corner.bump.",
+    "{{corner.rebound.",
+    "{{corner.fast_bump.",
+    "{{corner.helper_rate.",
+    "{{axle.roll_bar.",
+    "{{strut.bump_stop_rate",
+    "{{strut.bump_stop_damping",
+    "{{strut.fast_rebound_damping_axle.",
+];
 
 /// Where a number came from.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -325,6 +347,12 @@ pub struct TyreAxle {
     /// the driveline behind them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spin_inertia: Option<f64>,
+    /// Where the wheel's centre (the tyre's mid-plane on the axle) is from the hub point the suspension carries,
+    /// m along the spin axis pointing out of the car (negative: the wheel sits inboard of the hub point). The
+    /// suspension's poses (`suspension[w].at_init.hub`) are the hub point; the wheel centre is
+    /// `hub + hub_offset * spin_axis`. `None` reads as 0 (a source that states its geometry at the wheel centre).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hub_offset: Option<f64>,
 }
 
 impl Steering {
@@ -1195,31 +1223,51 @@ fn set_patch_path(root: &mut serde_json::Value, path: &str, value: serde_json::V
 
 impl Car {
     pub fn new(name: &str) -> Car {
-        Car { version: VERSION_4, name: name.into(), ..Car::default() }
+        Car { version: VERSION_5, name: name.into(), ..Car::default() }
     }
 
-    /// Reads version 4 as it is, versions 3 and 2 migrated ([`migrate_v3`], [`migrate_v2`]), version 1 upgraded;
-    /// refuses another version.
+    /// Reads version 5 as it is, versions 4, 3 and 2 migrated ([`VERSION_5`], [`migrate_v3`], [`migrate_v2`]),
+    /// version 1 upgraded; refuses another version, and a version 4 or older car holding NGP's strut rates (see
+    /// [`VERSION_5`]: `rbr_ngp_car::upgrade` reads it).
     pub fn from_json(text: &str) -> Result<Car, String> {
+        let (car, ngp_rates) = Car::from_json_keeping_strut_rates(text)?;
+        if ngp_rates {
+            return Err(format!(
+                "car {}: a version 4 or older car with an NGP pack's strut rates (version 5 states element rates); \
+                 re-import it from its pack, or read it with rbr_ngp_car::upgrade",
+                car.name
+            ));
+        }
+        Ok(car)
+    }
+
+    /// [`Car::from_json`] without the version 5 check: the car at version 5, and whether its strut rates are still an
+    /// older version's NGP figures (for the NGP module's upgrade, which converts them).
+    pub fn from_json_keeping_strut_rates(text: &str) -> Result<(Car, bool), String> {
         #[derive(Deserialize)]
         struct Head {
             version: u32,
         }
         let head: Head = serde_json::from_str(text).map_err(|e| format!("car: {e}"))?;
-        let car = match head.version {
-            VERSION_4 => serde_json::from_str(text).map_err(|e| format!("car: {e}"))?,
+        let mut car: Car = match head.version {
+            VERSION_5 | VERSION_4 => serde_json::from_str(text).map_err(|e| format!("car: {e}"))?,
             VERSION_3 => migrate_v3(text)?,
             VERSION_2 => migrate_v2(text)?,
             crate::VERSION => Car::from_v1(&crate::CarSpec::from_json(text)?),
             v => {
                 return Err(format!(
-                    "car version {v} (this build reads {}, {VERSION_2}, {VERSION_3} and {VERSION_4})",
+                    "car version {v} (this build reads {}, {VERSION_2}, {VERSION_3}, {VERSION_4} and {VERSION_5})",
                     crate::VERSION
                 ))
             }
         };
         car.check_patches()?;
-        Ok(car)
+        let ngp_rates = head.version < VERSION_5
+            && car.namespaces.get("ngp").is_some_and(|ns| {
+                ns.files.iter().any(|f| f.lines.iter().any(|l| NGP_STRUT_RATE_HOLES.iter().any(|h| l.contains(h))))
+            });
+        car.version = VERSION_5;
+        Ok((car, ngp_rates))
     }
 
     pub fn to_json(&self) -> String {
@@ -1295,7 +1343,7 @@ impl Car {
     pub fn from_v1(v1: &crate::CarSpec) -> Car {
         let drag_coefficient = v1.body.frontal_area.map(|a| v1.body.drag_area / a);
         let mut car = Car {
-            version: VERSION_4,
+            version: VERSION_5,
             name: v1.name.clone(),
             source: Some(Source::Ac),
             mass: Some(v1.body.mass),
@@ -1500,7 +1548,7 @@ mod tests {
             },
         );
         let text = car.to_json();
-        assert!(text.contains("\"version\": 4"), "{text}");
+        assert!(text.contains("\"version\": 5"), "{text}");
         assert_eq!(Car::from_json(&text).unwrap(), car);
     }
 
@@ -1518,6 +1566,33 @@ mod tests {
     }
 
     #[test]
+    fn version_4_ngp_strut_rates_are_refused_and_other_cars_read() {
+        let mut car = Car::new("t");
+        car.version = VERSION_4;
+        car.corners[0].spring_rate = Some(30000.0);
+        // An AC conversion's rates (or a hand-made car's) were element rates: read as they are.
+        let back = Car::from_json(&car.to_json()).unwrap();
+        assert_eq!((back.version, back.corners[0].spring_rate), (VERSION_5, Some(30000.0)));
+        // An NGP import's (its namespace holds the rate's hole) were NGP's figures: refused, kept for the upgrade.
+        car.namespaces.insert(
+            "ngp".into(),
+            Namespace {
+                files: vec![NsFile {
+                    name: "setups/d_tarmac.lsp".into(),
+                    encoding: None,
+                    lines: vec!["SpringStiffness {{corner.spring.LF}}".into()],
+                }],
+            },
+        );
+        assert!(Car::from_json(&car.to_json()).unwrap_err().contains("strut rates"));
+        let (kept, ngp) = Car::from_json_keeping_strut_rates(&car.to_json()).unwrap();
+        assert!(ngp && kept.version == VERSION_5 && kept.corners[0].spring_rate == Some(30000.0));
+        // A version 5 car with the same hole is the import's own: read.
+        car.version = VERSION_5;
+        assert!(Car::from_json(&car.to_json()).is_ok());
+    }
+
+    #[test]
     fn version_3_takes_an_ngp_drag_coefficient_to_the_true_cd() {
         // An NGP import's coefficient (the hole in its namespace) was NGP's figure: Cd x 1.2040719.
         let mut car = Car::new("t");
@@ -1529,7 +1604,7 @@ mod tests {
         };
         car.namespaces.insert("ngp".into(), ngp("DragCoefficient {{drag_coefficient}}"));
         let back = Car::from_json(&car.to_json()).unwrap();
-        assert_eq!(back.version, VERSION_4);
+        assert_eq!(back.version, VERSION_5);
         assert_eq!(back.aero.drag_coefficient, Some(0.372 / NGP_DRAG_REFERENCE_DENSITY));
         // Any other car's was already the true Cd: an AC conversion's (derived from its drag area, even with
         // the hole its filled pack's import left) or one whose namespace states the number.
@@ -1544,7 +1619,7 @@ mod tests {
     fn version_1_is_upgraded_and_another_refused() {
         let v1 = crate::tests::sample();
         let car = Car::from_json(&v1.to_json()).unwrap();
-        assert_eq!((car.version, car.mass, car.source.clone()), (4, Some(1100.0), Some(Source::Ac)));
+        assert_eq!((car.version, car.mass, car.source.clone()), (5, Some(1100.0), Some(Source::Ac)));
         assert_eq!(car.aero.drag_coefficient, Some(0.7 / 2.0));
         assert_eq!(car.axles[0].anti_roll_bar, Some(8000.0));
         assert_eq!(car.tyres[0].width, Some(0.2));
@@ -1554,8 +1629,8 @@ mod tests {
         assert_eq!(car.axles[1].static_camber_deg, Some(-2.0));
         assert_eq!(car.steering.steering_wheel_lock_rad, Some(450.0f64.to_radians()));
         assert_eq!(car.engine.torque.unwrap().at(4000.0), 200.0);
-        let err = Car::from_json("{\"version\": 5}").unwrap_err();
-        assert!(err.contains("version 5"), "{err}");
+        let err = Car::from_json("{\"version\": 6}").unwrap_err();
+        assert!(err.contains("version 6"), "{err}");
     }
 
     #[test]
@@ -1601,8 +1676,11 @@ mod tests {
                 {"name": "tarmac.lsp", "lines": ["InnerBumpRubberPos {{corner.bump_pos.LF}}"]}
             ]}});
         }
-        let car = Car::from_json(&v.to_string()).unwrap();
-        assert_eq!(car.version, 4);
+        // An NGP car's strut rates need the NGP module's upgrade (version 5); the structure migrates here.
+        assert!(Car::from_json(&v.to_string()).is_err());
+        let (car, ngp_rates) = Car::from_json_keeping_strut_rates(&v.to_string()).unwrap();
+        assert!(ngp_rates);
+        assert_eq!(car.version, 5);
         // Main spring zero travel 0.21 + 0.044, plus the platform, no StrutDimZ carried.
         assert_eq!(car.corners[0].spring_free_strut_length, Some(0.02 + 0.21 + 0.044));
         assert!((car.corners[0].helper_spring_span.unwrap() - (0.11 - 0.044)).abs() < 1e-12);

@@ -98,6 +98,25 @@ impl PhysicsProfile {
     }
 }
 
+/// Whether the physical car's preview is offered: not for the public yet, so it stays behind `RBR_PHYSICAL=1`
+/// (the tests drive it without).
+pub fn physical_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    cfg!(test) || *ON.get_or_init(|| std::env::var("RBR_PHYSICAL").is_ok_and(|v| !matches!(v.as_str(), "" | "0")))
+}
+
+impl PhysicsProfile {
+    /// The profile a drive runs for this choice: the physical car's only where `physical` offers it (its switch is
+    /// hidden without, so a saved choice or `rerbr --physics physical` is NGP's then).
+    pub fn offered(self, physical: bool) -> Self {
+        if self == PhysicsProfile::Physical && !physical {
+            PhysicsProfile::Ngp
+        } else {
+            self
+        }
+    }
+}
+
 impl Choice for PhysicsProfile {
     const ALL: &[Self] = &[
         PhysicsProfile::Ngp,
@@ -180,14 +199,16 @@ pub fn experimental_section(
             PHYSICS_HELP,
             PHYSICS_PAGE,
         );
-        experiment(
-            rows,
-            "Physics",
-            "Physical car (dev preview): ReRBR's own car, tarmac and gravel stages, pack cars only",
-            &mut physical,
-            PHYSICAL_HELP,
-            PHYSICAL_PAGE,
-        );
+        if physical_enabled() {
+            experiment(
+                rows,
+                "Physics",
+                "Physical car (dev preview): ReRBR's own car, tarmac and gravel stages, pack cars only",
+                &mut physical,
+                PHYSICAL_HELP,
+                PHYSICAL_PAGE,
+            );
+        }
         // Switching one on or off sets the profile; a dev profile a settings file named stays while its switch is on.
         if physical != (*physics == PhysicsProfile::Physical) {
             *physics = if physical { PhysicsProfile::Physical } else { PhysicsProfile::Ngp };
@@ -199,7 +220,7 @@ pub fn experimental_section(
     if let Some(session) = session {
         kit::hint(ui, &format!("This session: {} (rerbr --physics {})", session.label(), session.name()));
     }
-    match session.unwrap_or(*physics) {
+    match session.unwrap_or(*physics).offered(physical_enabled()) {
         PhysicsProfile::Ngp => {}
         PhysicsProfile::Physical => kit::status_dot(ui, WARN, PHYSICAL_PREVIEW),
         _ => kit::status_dot(ui, WARN, NO_RECORDS),
@@ -253,9 +274,13 @@ mod tests {
         for profile in PhysicsProfile::ALL.iter().copied() {
             assert_eq!(PhysicsProfile::from_flag(profile.name()), Some(profile));
             assert_eq!(PhysicsProfile::parse(profile.name()), Some(profile));
+            assert_eq!(profile.offered(true), profile);
             assert_eq!(profile.keeps_championship(), profile == PhysicsProfile::Ngp);
             assert_eq!(profile.id().profile, profile.name());
         }
+        // The physical car's preview is not offered without `RBR_PHYSICAL`.
+        assert_eq!(PhysicsProfile::Physical.offered(false), PhysicsProfile::Ngp);
+        assert_eq!(PhysicsProfile::Experimental.offered(false), PhysicsProfile::Experimental);
         assert_eq!(PhysicsProfile::from_flag("brush"), None);
         assert_eq!(PhysicsProfile::parse("experimental-brush"), Some(PhysicsProfile::Experimental));
         assert_eq!(PhysicsProfile::parse("experimental-path"), Some(PhysicsProfile::Experimental));

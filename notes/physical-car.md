@@ -280,8 +280,10 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   `sense` and the synthesised frame use the pose at the centre of gravity (`Physical::pose`), like
   NGP's. The start places our cg at the boot's position. Before this, the car stood 1.385 m back
   (Fiesta). Wheel centres in the cg frame match NGP's within 2 mm fore-aft and 6 mm in height. They sit
-  36-40 mm wider per side: the core has no hub offset (NGP's `HubOffset` -0.051). HUB1 is sent as zeros,
-  so the wheels are drawn where our physics has them.
+  36-40 mm wider per side before the hub offset; with it and the strut's kinematics, within 7 mm on every axis
+  (Fiesta Rally2 settled at the start). The start's settle lets the tyres go twice (`Car::relax_tyres`): dropped
+  from the init pose the wheels scrub across and the side force held the car 26 mm high. HUB1 is sent as zeros, so the wheels are drawn where
+  our physics has them.
 - Picture: built only from contract reads (`Picture::with_physical`). It holds the FRM1 car and wheel
   poses (`rbr_recording::pose::put_*`), the track word and the brake lamp, HUD2 (gear+1, engine,
   speed), the gearbox and shift points from the spec's ratios (up shifts only), and the dash. The sound
@@ -517,17 +519,72 @@ clutch round (plain, flat, noise 0; `911_sc_rs` for the 911), before -> after: p
   intended one; the gap is the brush's locked friction (above). Why threshold braking moved is not
   traced.
 
+## Fidelity round: hub kinematics (`physics/car-hub-kinematics`)
+
+- Hub offset: core `tyres[a].hub_offset` (<- `HubOffset_NGP`, owned); the wheel centre is `at_init.hub + hub_offset
+  * spin_axis`, NGP's hub position within 1e-5 m on all packs (`rbr-ngp-car` `tests/roundtrip.rs`). AC states none (0:
+  AC's points are at the wheel centre); `fill` keeps the pack's where the source has none.
+- Knuckle points at init (derived, `at_init`): `lower_ball_joint`, `strut_slide_axis`, `tie_rod_outer`. With the owned
+  arm pivot and axis, top mount, rack end and tie rod they close a MacPherson linkage: tie rod within 1e-4 m, strut
+  length within 1.5e-4 m, on every pack.
+- `kinematics::Kinematics`: `(element travel q, rack travel) -> (centre, spin axis, J = d(centre)/dq, steering axis,
+  d(spin)/dq)`, a table built in `build`. Sources: `Strut`, our own solve of the linkage (arm angle on the circle about
+  its axis meeting the sphere about the top mount; knuckle turned about the joint-to-top line until the tie rod
+  closes; root nearest the neighbour, swept out from init; J by central difference); `Straight` (the old vertical
+  path at the motion ratio) where the points are missing. Grid 4 mm in q (a node at 0) by 17 rack nodes over
+  1.05 x full lock; cubic Hermite in q (J is the exact derivative of the read), linear in rack. Past the linkage's
+  reach the table runs straight on (`extrapolated`, < 4 nodes a corner on the packs). Unit tests: init pose, J
+  and d(spin)/dq against finite differences, a smooth sweep with camber gain in bump, rack sign, the straight table.
+- Travel in the element's metres: the table's travel is scaled so J_z at init is the core's `motion_ratio_at_init`
+  (NGP: the centre's rise per metre of strut travel, now derived at the centre, not the anchor; it agrees with the
+  linkage's own within 0.15 %; AC: 1, its rates at the wheel, on a strut filled from a pack).
+- The step: the probe solves the travel where the centre stands a loaded radius off the ground, along the table's
+  path. Normal load by virtual work at the contact point, `(N n + F_t) . J_c = F_element` with `J_c = J + (s x
+  ds/dq) x (-n r)` (the knuckle's turn moves the contact point: the scrub and the roll centre are the contact
+  point's), the in-plane force per newton of load from the last step (a lagged force amplified a 7 ms step-to-step
+  wobble). The contact force goes whole to the body at the contact. Contact velocity includes `J_c q_dot`. The
+  tyre's frame and `camber_sin = -spin . n` come from the table's spin axis (dynamic camber and toe).
+- Spec v5 (`notes/car-model.md`): NGP's strut rates converted to element rates at import (`MR / c`), so rest
+  height and wheel rate at init are NGP's formula's (`every_pack_runs_its_strut_linkage_with_ngp_s_rate_at_init`,
+  168 corners, J_z within 1.7e-3 of NGP's motion ratio).
+- Roll centres from the contact path (settled, 1/720 s): Fiesta Rally2 0.23 m front, 0.15 m rear; C2 0.19, 0.12;
+  Evo II 0.20, 0.19 (from the centre's path alone 0.08-0.13).
+- Closeness, same 8 cars, plain, flat, noise 0, 7 ms, pass by test, before -> after:
+  - brake-threshold 6 -> 25/32, circle 14 -> 31/56, rest 70 -> 79/80, roll 78 -> 31/96; total 168 -> 167/336.
+  - Medians (ours - NGP): rest cg height -9.5 -> +2.2 mm; circle dgdt +0.053 -> +0.007, understeer gradient
+    -0.061 -> -0.009, steer09 -0.071 -> -0.019, peak g -0.048 -> -0.032.
+  - Roll: our car rolls less than NGP's, roll08 -0.0040 -> -0.0123 rad. Without the in-plane term
+    (a scratch run) it was -0.0060, with roll 71/96 and peak g -0.011. The roll centre the geometry
+    gives carries the lateral transfer; NGP's travel force does not route it that way. This is not
+    fitted.
+  - Roll travels are now element travel (a measurement change).
+- 1/720 s (`--ct-step 0.0013888889`): stable on the 8 cars. Pass 168 -> 164/336: brake-threshold
+  10 -> 28/32, circle 10 -> 35/56, rest 70 -> 72/80, roll 78 -> 28/96.
+  - Rest cg is +13 mm: the tyres hold the scrub of the settle at standstill, up to about 2 kN a side.
+    At 7 ms the tyre lets it go.
+  - At 7 ms the Lada VFTS settles into a step-to-step heave, loads +-1 %. The car before this round
+    had it at +-0.01 %. `every_pack_builds_identically_..._and_settles` takes the two-step mean.
+- Not done:
+  - AC hardpoints: `rbr-ac-cars` reads them (`car::Axle`: strut, arm and steer points) but does not
+    map them into the core's suspension. The hook is `kinematics::StrutPoints` from AC's strut
+    top/bottom, the lower arm's pivots and ball joint, and the steer points. It needs the knuckle at
+    init (AC states the points at the init pose) and `kind`. DWB/multilink need their own solve.
+  - Wheel mass as a DOF: q gets a state with the unsprung mass `m |J|^2` along the path. The tyre gets
+    a vertical stiffness (a spec field: `tyres[a].vertical_stiffness`, AC's `RADIAL_STIFFNESS`, NGP
+    none). The step must resolve the wheel hop, about 12-15 Hz, at 1/720 s or implicitly in q.
+    The table and J serve as they are.
+
 ## Spec fields per subsystem
 
-Core has (v4, `rbr_car_spec::car`, `parts`) / missing for the physical car. A "missing" field today sits in `ngp.*`
+Core has (v5, `rbr_car_spec::car`, `parts`) / missing for the physical car. A "missing" field today sits in `ngp.*`
 (name given) or nowhere.
 
 | Subsystem | Core has | Missing |
 | --- | --- | --- |
 | Body | `mass`, `inertia` (roll, pitch, yaw), `cg`, `reference` (frame), `wheelbase` (derived) | collision shape (boxes, `ngp.*`); products of inertia (none in packs) |
-| Suspension | per corner `suspension[w]` strut geometry (`lower_arm_*`, `top_mounts`, `rack_end`, `tie_rod_length`, `platform_height`, `axle_inclination`, `at_init` pose, derived `motion_ratio_at_init`); `corners[w]` `unsprung_mass`, `spring_rate`, `spring_free_strut_length`, helper spring (span, rate), `bump_stop_length`, `droop_stop_length`, effective `bump_stop_rate`, `bump_stop_damping{,_rebound}`, bump/rebound/fast damping (strut lengths along the strut from its foot, the aligned core); `axles[a]` `anti_roll_bar`, fast rebound | the droop stop's rate and force (`DroopStiffness`, 600000 in every pack, still `ngp.*`), the bump rubber's progressive wrapper shaping, where each rate acts is settled for the strut terms and the anti-roll bar (along the strut, per metre of element-travel difference, modelled since the round above), the strut fit's own frame (`StrutDim*`, `vecStrutHub*_SF`: the pose needs it today) |
+| Suspension | per corner `suspension[w]` strut geometry (`lower_arm_*`, `top_mounts`, `rack_end`, `tie_rod_length`, `platform_height`, `axle_inclination`, `at_init` pose with the knuckle points `lower_ball_joint`, `strut_slide_axis`, `tie_rod_outer`, derived `motion_ratio_at_init`); `corners[w]` `unsprung_mass`, `spring_rate`, `spring_free_strut_length`, helper spring (span, rate), `bump_stop_length`, `droop_stop_length`, effective `bump_stop_rate`, `bump_stop_damping{,_rebound}`, bump/rebound/fast damping (strut lengths along the strut from its foot, the aligned core); `axles[a]` `anti_roll_bar`, fast rebound | the droop stop's rate and force (`DroopStiffness`, 600000 in every pack, still `ngp.*`), the bump rubber's progressive wrapper shaping, where each rate acts is settled for the strut terms and the anti-roll bar (along the strut, per metre of element-travel difference, modelled since the round above) |
 | Steering | `steering_wheel_lock_rad`, `rack_travel_per_turn`, `rack_axis`, rack ends and tie rods | column inertia and friction (FFB), power assist |
-| Tyres | `tyre_radius`, `tyres[a]` size and `spin_inertia` (v4) | pressure, mass, hub offset (`HubOffset_NGP`) (the wheel the car fits; the tyre's physics is the library's, decision 2); `rbr_tyre::Wheel` today is NGP's tables (`CrnMyFct_L`, ...) and its `ForceInput::grip` NGP's static friction |
+| Tyres | `tyre_radius`, `tyres[a]` size and `spin_inertia` (v4), `hub_offset` (v5) | pressure, mass (the wheel the car fits; the tyre's physics is the library's, decision 2); `rbr_tyre::Wheel` today is NGP's tables (`CrnMyFct_L`, ...) and its `ForceInput::grip` NGP's static friction |
 | Surfaces | (world, not car) | the tyre's friction per surface class: NGP's `SFric`/`WetSlope` per tyre type; a world-or-tyre decision (questions) |
 | Engine | `torque` curve, `idle_rpm`, `rev_limit_rpm`, `inertia`, `displacement`, `brake_coefficient`, `inlet_area`, `torque_cut`, `turbo` (derived view) | cylinders and compression (the engine library's class rules from folder/group/year); `rbr_engine::Params` is built from the core in `rerbr-car-physics` (the NGP runner still fills it from the image for `experimental`) |
 | Driveline | `layout`, `gear_ratios`, `reverse_ratio`, `final_drive`, `efficiency`, `gearbox_inertia`, `rear_torque_split`, diffs (`kind`, `preload_torque`, `scale_torque` for a mapped diff, `lock_power`, `lock_coast`, layered `lock_throttle`/`lock_brake`/`lock_speed`), shift times | clutch capacity and inertia (none in packs), wheel and shaft inertia, drop gear, shaft compliance |
