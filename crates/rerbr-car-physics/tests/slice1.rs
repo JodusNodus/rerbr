@@ -286,7 +286,7 @@ fn every_pack_builds_identically_without_its_namespaces_and_settles() {
         // 7 ms step a light wheel (under about 0.6 kg m^2) on the brush can keep a step-to-step spin and heave cycle
         // at rest (the Lada VFTS at the old 3 % rotating-mass default: loads 1-2 % either side of the weight; none at
         // the live 1/720 s); with the default wheel inertia and the diffs acting on the predicted difference every
-        // car settles within 0.01 % step to step.
+        // pack is free of it (the largest step-to-step change in the last 40 steps 0.45 %, the Impreza 555 creeping).
         let wheels = with.wheels();
         with.step(STEP, &CarControl::default(), &mut world);
         let next = with.wheels();
