@@ -25,10 +25,8 @@ use rbr_recording::shift::{self, ShiftPoints};
 use rbr_recording::sound::{FmodBlock, Sound};
 use rbr_recording::{pose, WHEELS, WHEEL_BYTES};
 use rerbr_car_contract::{CarPhysics, CarPose, WheelRead, WorldQuery};
-use std::sync::Arc;
 
-use super::contacts::{Contacts, StepContacts};
-use rerbr_contacts::Scenery;
+use super::contacts::{Contacts, StageObjects, StepContacts};
 
 /// The physical car's own step (its `support::STEP`, 1.02's 7 ms): the headless autopilot's and the pad tests'.
 /// The live game steps it at the game's step (1/720 s under NGP), one car step per game step.
@@ -302,10 +300,10 @@ impl Physical {
         physical
     }
 
-    /// The body collides with the stage from here on: `world`'s ground mesh and the fixed `scenery`
-    /// ([`scenery`]); placed and settled again with them when `settle` is given.
-    pub fn with_contacts(mut self, scenery: Arc<Scenery>, settle: Option<(&mut dyn WorldQuery, f32)>) -> Physical {
-        self.contacts = Some(Contacts::new(scenery));
+    /// The body collides with the stage from here on: `world`'s ground mesh, the fixed scenery and the props
+    /// (`objects`, [`scenery`]); placed and settled again with them when `settle` is given.
+    pub fn with_contacts(mut self, objects: StageObjects, settle: Option<(&mut dyn WorldQuery, f32)>) -> Physical {
+        self.contacts = Some(Contacts::new(objects));
         if settle.is_some() {
             self.place(settle);
         }
@@ -315,6 +313,20 @@ impl Physical {
     /// The last step's contacts (none without [`Physical::with_contacts`]).
     pub fn contacts(&self) -> StepContacts {
         self.contacts.as_ref().map_or_else(StepContacts::default, |c| c.last)
+    }
+
+    /// The props moved since the boot or the last placement, at their poses now (the picture's SCN1 scenery: the
+    /// viewer keeps a prop's last pose and draws the others at their placements).
+    pub fn prop_poses(&self) -> Vec<rbr_physics::step::read::InteractivePose> {
+        self.contacts.as_ref().map_or_else(Vec::new, |c| {
+            c.moved_props()
+                .map(|p| rbr_physics::step::read::InteractivePose {
+                    handle: p.handle,
+                    position: p.position,
+                    orientation: p.orientation,
+                })
+                .collect()
+        })
     }
 
     /// Back to the start (a restart): placed, settled with `settle`'s world at its step.
@@ -334,7 +346,7 @@ impl Physical {
                 }
                 self.car.step(dt, &hold, world);
                 if let Some(contacts) = self.contacts.as_mut() {
-                    contacts.step(&mut self.car, world);
+                    contacts.step(dt, &mut self.car, world);
                 }
             }
         }
@@ -347,7 +359,7 @@ impl Physical {
         self.control = car_control(control);
         self.car.step(dt, &self.control, world);
         if let Some(contacts) = self.contacts.as_mut() {
-            contacts.step(&mut self.car, world);
+            contacts.step(dt, &mut self.car, world);
         }
         self.hint = self.line.progress(self.pose().position, self.hint);
     }

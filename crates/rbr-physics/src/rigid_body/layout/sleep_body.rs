@@ -35,6 +35,12 @@ impl ParentFrame {
     }
 }
 
+/// The body's state owner word (`CSolid+0x30`, [`Body::state_owner`]): the animation handle a solid's state signal
+/// carries. Not held: the image's word.
+pub fn state_owner(mem: &Mem, this: u32) -> u32 {
+    mem.u32(this + 0x30)
+}
+
 /// The definition's sleep settings (the keys `Sleepable`, `SleepDelay`, `LinearSleepVelocity`,
 /// `AngularSleepVelocity`), and the mass terms the force pass reads (`InverseMass`, the inverse inertia diagonal).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

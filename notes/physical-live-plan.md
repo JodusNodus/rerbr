@@ -84,7 +84,7 @@ carry it. Supply: **H**ave today, **S**mall addition, **N**GP-only (stub/off for
 | 10 | picture.rs:123 FRM1 body | car+wheel blocks (pose, track, shake, hold, brake-lamp, assist words) | `read::frame_bytes` (image) | pose/wheels **H** (synthesise bytes, M4); track/brake-lamp **S** (write progress/control brake); shake/hold/assist **N** → 0 |
 | 11 | picture.rs:128-129 DET1/DOR1 | detached parts, door hinges | `read::detached_poses/door_angles` | **N** → empty |
 | 12 | picture.rs:132-133 FFB1 | steering force, surface index | `read::picture_steering_force/surface_index`; with `--ffb-tyres`: `Live::picture` replaces force with `wheel_force()` (live/mod.rs:661) | tyre-model force (FFB § below) **S**; surface: boot stage surface const **S** |
-| 13 | picture.rs:136 SCN1 | interactive scenery poses | `read::interactive_poses` (idle image) | world, not contract **H** (static; send as-is) |
+| 13 | picture.rs:136 SCN1 | interactive scenery poses | `read::interactive_poses` (idle image); under `physical` `Picture::with_physical` replaces it with `Physical::prop_poses` (our props moved since the boot, `rerbr_contacts::Props`) | world, not contract; ours under `physical` (no image write) |
 | 14 | picture.rs:138 SND1 | engine/drivetrain/tyre/damper sound words, speed, battery/brakes/water | `read::sound_record` (+damper payloads #22) | partial **S** (E4); first drive valid zeros |
 | 15 | picture.rs:147 NSD1 | NGP gear/diff caps, min/idle rpm | `read::ngp_sound_record` (init words) | **H** read once from idle boot (static) |
 | 16 | picture.rs:187 GBX1/SHF1 | gear ratios+drive speed; shift points, rev limit | `read::gearbox/shift_points` | gear/limit **H** (`DriveRead`); ratios/shift points **S** (car driveline data, §3) |
@@ -305,8 +305,8 @@ One seam: `Profile` gains which car it steps; `Live` branches on it in exactly t
   (`serve_replay` digest compare must be re-derived, realtime.rs `compare`), best-ghost and
   record keeping under `physical@0.1.0` (version plumbing in M0; launcher paths later),
   championship/school/circuit modes.
-- **L4 Scenery animation** (interactive objects are stepped by the idle NGP world — frozen),
-  UDP telemetry for physical, `--ffb-levers`/`--ffb-surface` over our adds (E2).
+- **L4 Scenery animation**: props are ours under `physical` (`notes/physical-car.md` "Props"); fence cloth stays
+  frozen. UDP telemetry for physical, `--ffb-levers`/`--ffb-surface` over our adds (E2).
 
 ### Why NGP stays bit-exact
 

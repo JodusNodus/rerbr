@@ -1,6 +1,6 @@
 use crate::collision::layout::load_col_grid;
 use crate::entities::layout::{Body, Kind};
-use crate::rigid_body::layout::Solid;
+use crate::rigid_body::layout::{state_owner, Solid};
 use crate::rigid_body::store::RigidStore;
 use crate::step::runner::Runner;
 
@@ -12,6 +12,13 @@ pub struct SceneryObject {
     /// Orientation quaternion `[x, y, z, w]`, the solid's frame to the world.
     pub orientation: [f32; 4],
     pub inverse_mass: f32,
+    /// The definition's inverse inertia diagonal in the solid's frame (`vecLocalInverseInertiaDiagonal`).
+    pub inverse_inertia: [f32; 3],
+    /// The definition's sleep settings: whether it may sleep, the delay (s) and the linear (m/s) and angular
+    /// (rad/s) speeds under which it counts down.
+    pub sleep: Option<[f32; 3]>,
+    /// The solid's animation handle (`CSolid+0x30`, the picture's SCN1 key for an interactive object).
+    pub handle: u32,
     /// The grid's address (an id per collision mesh; placements of one mesh share it).
     pub grid: u32,
     pub vertices: Vec<[f32; 3]>,
@@ -43,10 +50,20 @@ pub fn scenery(runner: &Runner) -> Vec<SceneryObject> {
                     return None;
                 }
                 let p = solid.get(Solid::position);
+                let address = e.address(id);
+                let def = RigidStore::definition(mem, address);
+                let i = def.local_inverse_inertia;
                 Some(SceneryObject {
                     position: [p[0], p[1], p[2]],
                     orientation: solid.get(Solid::orientation),
-                    inverse_mass: RigidStore::inverse_mass(mem, e.address(id)),
+                    inverse_mass: def.inverse_mass,
+                    inverse_inertia: [i.x, i.y, i.z],
+                    sleep: (def.sleepable != 0).then_some([
+                        def.sleep_delay,
+                        def.linear_sleep_velocity,
+                        def.angular_sleep_velocity,
+                    ]),
+                    handle: state_owner(mem, address),
                     grid,
                     vertices: data.vertices[..n].iter().map(|v| [v.x, v.y, v.z]).collect(),
                     flags: data.flags,

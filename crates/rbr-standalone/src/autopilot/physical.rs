@@ -124,7 +124,8 @@ pub fn drive_physical(
     let mut done = 0u32;
     let mut off_road = 0u32;
     let mut airborne = 0u32;
-    let (mut contact_steps, mut deepest) = (0u32, 0.0f32);
+    let (mut contact_steps, mut deepest, mut deepest_step) = (0u32, 0.0f32, 0u32);
+    let (mut props_awake, mut prop_steps) = (0usize, 0u32);
     for k in 0..steps {
         done = k + 1;
         let sense = car.sense();
@@ -216,9 +217,18 @@ pub fn drive_physical(
         let touch = car.contacts();
         if touch.count > 0 {
             contact_steps += 1;
+            if touch.deepest > deepest {
+                deepest_step = k;
+            }
             deepest = deepest.max(touch.deepest);
         }
+        props_awake = props_awake.max(touch.props_awake);
+        prop_steps += u32::from(touch.prop_impulse > 0.0);
     }
-    eprintln!("physical: the body touched the stage on {contact_steps} of {done} steps (deepest {deepest:.3} m)");
+    eprintln!(
+        "physical: the body touched the stage on {contact_steps} of {done} steps (deepest {deepest:.3} m at step \
+         {deepest_step}); it touched props on {prop_steps} steps, {} moved, at most {props_awake} awake at once",
+        car.prop_poses().len()
+    );
     PhysicalDrove { steps: done, end, reached, samples, trace }
 }
