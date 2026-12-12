@@ -278,6 +278,8 @@ struct PadPlane {
     z: f32,
     tag: u32,
     surface: SurfaceRead,
+    /// The pad's soil depth, m (0 on a hard pad).
+    soil: f32,
 }
 
 impl WorldQuery for PadPlane {
@@ -295,7 +297,7 @@ impl WorldQuery for PadPlane {
             surface_tags: [self.tag, self.tag],
             surface_blend: 0.0,
             wetness: self.surface.wetness,
-            soil_depth: 0.0,
+            soil_depth: self.soil,
         })
     }
     fn surface(&self, _tag: u32) -> SurfaceRead {
@@ -345,17 +347,21 @@ pub(crate) fn build_physical_car(
 
 /// One car's prepared tyres under a choice (built once per car and pairing; the brush calibration
 /// is the expensive part), as `rerbr-car-physics`' `examples/pace.rs` prepares them.
+/// A pack car's wheels carry the brush compound and the loose tyre (loose-v1 on soil), both calibrated from
+/// the same NGP wheel.
 pub(crate) enum Prepared {
     Default,
-    BrushNgp(Box<[rerbr_tyre_model::wheel::BrushCompound; 4]>),
+    BrushNgp(Box<[(rerbr_tyre_model::wheel::BrushCompound, rerbr_tyre_model::loose::Loose); 4]>),
 }
 
 impl Prepared {
     pub(crate) fn boxes(&self) -> [Box<dyn rerbr_tyre_model::wheel::Tyre>; 4] {
         match self {
             Prepared::Default => rerbr_car_physics::default_tyres(),
-            Prepared::BrushNgp(compounds) => std::array::from_fn(|i| {
-                Box::new(rerbr_tyre_model::wheel::Brush::new(compounds[i])) as Box<dyn rerbr_tyre_model::wheel::Tyre>
+            Prepared::BrushNgp(tyres) => std::array::from_fn(|i| {
+                let (compound, loose) = &tyres[i];
+                Box::new(rerbr_tyre_model::wheel::Brush::with_loose(*compound, loose.clone()))
+                    as Box<dyn rerbr_tyre_model::wheel::Tyre>
             }),
         }
     }
@@ -411,27 +417,31 @@ fn pack_wheels(
 }
 
 /// One car's tyres under `choice` (`brush-default|brush-ngp`, `pace.rs`'s choices), the pack wheels read
-/// from `surface_file`.
+/// from `surface_file`, on NGP's tyre `kind` (the race's tyre, `boot::Race::tyre`: the compound the run
+/// picks, as NGP's car would run it; 0 the dry tarmac tyre on the pads).
 pub(crate) fn prepare_tyres(
     tables: Option<&rbr_formats::ngp::Tables>,
     files: &[rbr_ngp_car::PackFile],
     name: &str,
     choice: &str,
     surface_file: &str,
+    kind: u32,
 ) -> Result<Prepared, String> {
     match choice {
         "brush-default" => Ok(Prepared::Default),
         "brush-ngp" => {
             let tables = tables.ok_or("the NGP tables were not loaded")?;
             let pack = pack_wheels(files, name, surface_file)?;
-            let wheels: [rbr_tyre::Wheel; 4] =
-                std::array::from_fn(|i| rbr_tyre::pack::wheel_from_tables(tables, 0, i as u32, &pack[i]));
-            let mut compounds = [rerbr_tyre_model::wheel::default_compound(); 4];
-            for i in 0..4 {
-                compounds[i] = rbr_tyre::pack::brush_compound(&wheels[i], &rbr_tyre::Tuning::MODEL)
-                    .map_err(|e| format!("{name}: {e}"))?;
+            let tuning = rbr_tyre::Tuning::MODEL;
+            let mut tyres = Vec::with_capacity(4);
+            for (i, pack) in pack.iter().enumerate() {
+                let wheel = rbr_tyre::pack::wheel_from_tables(tables, kind, i as u32, pack);
+                let compound = rbr_tyre::pack::brush_compound(&wheel, &tuning).map_err(|e| format!("{name}: {e}"))?;
+                let loose = rbr_tyre::fit::loose(&wheel, &tuning).map_err(|e| format!("{name}: {e}"))?;
+                tyres.push((compound, loose));
             }
-            Ok(Prepared::BrushNgp(Box::new(compounds)))
+            let tyres: [_; 4] = tyres.try_into().map_err(|_| format!("{name}: four wheels"))?;
+            Ok(Prepared::BrushNgp(Box::new(tyres)))
         }
         other => Err(format!("--ct-tyre {other}: brush-default or brush-ngp")),
     }
@@ -617,7 +627,7 @@ fn run_stage_one(
     let mut live = crate::live::Live::boot(&data2, stage_name, &race, stage_data, args.marker_settings, false)?;
     live.set_physics(crate::profile::Profile::NGP, crate::race::engine_car(args, Some(&race), race.car))?;
     // Ours first, on the unstepped boot's world.
-    let prepared = prepare_tyres(tables, &entry.files, &entry.name, "brush-ngp", &format!("{surface}.lsp"))?;
+    let prepared = prepare_tyres(tables, &entry.files, &entry.name, "brush-ngp", &format!("{surface}.lsp"), race.tyre)?;
     let pcar = build_physical_car(&entry.spec, &prepared, engine, surface)?;
     let start_pose = crate::physics::physical::start_pose(&pcar, live.runner());
     let line = crate::physics::physical::drive_line(live.runner(), &stage_data.track);
@@ -722,6 +732,10 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
     let want = wanted(&args.ct_tests);
     let noise_runs = args.ct_noise.unwrap_or(8);
     let orig_clutch_help = args.aids.clutch_help;
+    // The pad's surface and tyre as the race takes them (`--stage pad-gravel` sets the surface): our car's
+    // variant, its pack wheels' surface file and the tyre kind its compound is calibrated on.
+    let pad_surface = args.surface.unwrap_or("tarmac");
+    let pad_tyre = args.tyre.unwrap_or_else(|| crate::boot::default_tyre(pad_surface));
     let engine: String = args.ct_engine.clone().unwrap_or_else(|| "curve".to_string());
     let selected = args.ct_pairing.as_deref().unwrap_or("both");
     let mut pairings: Vec<Pairing> = Vec::new();
@@ -859,8 +873,9 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
                     let tag = hit.as_ref().map(|h| h.surface_tags[0]).or(settled_tag);
                     if let Some(tag) = tag {
                         ground_z = hit.map(|h| h.point[2]).unwrap_or(0.0);
+                        let soil = hit.map_or(0.0, |h| h.soil_depth);
                         let surface = StageWorld::new(ngp.runner()).surface(tag);
-                        plane = Some(PadPlane { z: ground_z, surface, tag });
+                        plane = Some(PadPlane { z: ground_z, surface, tag, soil });
                         let calls =
                             (entries.len() as f64 * pairings.len() as f64 * 315.0 / f64::from(PHYS_STEP) * 4.0).round();
                         let projected = us * 1e-6 * calls;
@@ -957,12 +972,19 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
             let mut our_m = CarMetrics::default();
             if let (Some(start), Some(plane)) = (start_pose, plane.as_ref()) {
                 let prepared = attempt("prepare tyres", &entry.name, || {
-                    prepare_tyres(tables, &entry.files, &entry.name, &pairing.tyre, "tarmac.lsp")
+                    prepare_tyres(
+                        tables,
+                        &entry.files,
+                        &entry.name,
+                        &pairing.tyre,
+                        &format!("{pad_surface}.lsp"),
+                        pad_tyre,
+                    )
                 });
                 if let Some(prepared) = prepared {
                     // Probe the build once so a build error is one line, not one per run.
                     if attempt("build physical (probe)", &entry.name, || {
-                        build_physical_car(&entry.spec, &prepared, &engine, "tarmac")
+                        build_physical_car(&entry.spec, &prepared, &engine, pad_surface)
                     })
                     .is_some()
                     {
@@ -977,6 +999,7 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
                             plane,
                             use_stage,
                             &prepared,
+                            pad_surface,
                             &engine,
                             pairing.profile,
                             &mut our_m,
@@ -1332,6 +1355,7 @@ fn run_physical_set(
     plane: &PadPlane,
     use_stage: bool,
     prepared: &Prepared,
+    surface: &str,
     engine: &str,
     profile: crate::profile::Profile,
     m: &mut CarMetrics,
@@ -1350,12 +1374,12 @@ fn run_physical_set(
     let fresh = |perturb_note: &str| -> Option<(rerbr_car_physics::Car, PhysWorld<'_>)> {
         let _ = perturb_note;
         let car =
-            attempt("build physical", &entry.name, || build_physical_car(&entry.spec, prepared, engine, "tarmac"))?;
+            attempt("build physical", &entry.name, || build_physical_car(&entry.spec, prepared, engine, surface))?;
         let mut car = car;
         place_physical(&mut car, start, ground_z);
         let world = match (&stage_car, use_stage) {
             (Some(ngp), true) => PhysWorld::Stage(StageWorld::new(ngp.runner())),
-            _ => PhysWorld::Flat(PadPlane { z: plane.z, tag: plane.tag, surface: plane.surface }),
+            _ => PhysWorld::Flat(plane.clone()),
         };
         Some((car, world))
     };

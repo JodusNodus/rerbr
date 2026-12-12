@@ -678,6 +678,10 @@ struct Form {
     monitor: Option<(u32, u32)>,
     /// The driving window shows the highlights past an HDR display's SDR white (`viewer --hdr`).
     hdr: bool,
+    /// HDR10's and scRGB's paper white and peak, cd/m2 (`viewer --hdr-paper-white`, `--hdr-peak`; 0: the display's,
+    /// else HDR10's reference), one of [`graphics_page::HDR_PAPER_WHITES`] and [`graphics_page::HDR_PEAKS`].
+    hdr_paper_white: u32,
+    hdr_peak: u32,
     /// The viewer writes a performance log to the player's `logs` folder (`viewer --perf-log`).
     perf_log: bool,
     /// The Custom weather's start time (`viewer --clock`).

@@ -74,6 +74,20 @@ fn perf_log_args(on: bool, dir: &Path) -> Vec<String> {
     }
 }
 
+/// The viewer's `--hdr` when on, with the paper white and the peak (cd/m2) where set (0: the display's).
+fn hdr_args(on: bool, paper_white: u32, peak: u32) -> Vec<String> {
+    if !on {
+        return Vec::new();
+    }
+    let mut args = vec!["--hdr".to_owned()];
+    for (flag, nits) in [("--hdr-paper-white", paper_white), ("--hdr-peak", peak)] {
+        if nits > 0 {
+            args.extend([flag.to_owned(), nits.to_string()]);
+        }
+    }
+    args
+}
+
 /// The viewer's triple-screen arguments for `rig`: `--triple` with the rig's text when on (windowed or
 /// fullscreen), and `--triple-monitors` with the three monitors' names when on, fullscreen and set (one
 /// borderless fullscreen window a monitor; without it, triple renders into the one window split in thirds).
@@ -800,7 +814,7 @@ impl Form {
         let triple = triple_args(self.triple_rig(), self.triple_monitors(), self.fullscreen);
         let curved = curved_args(self.curved_panel());
         let aspect = screen_aspect_args(self.screen_aspect, self.screens() != Screens::Single);
-        let hdr = (self.hdr && rbr_render::present::HDR_OFFERED).then(|| "--hdr".to_owned());
+        let hdr = hdr_args(self.hdr, self.hdr_paper_white, self.hdr_peak);
         let perf_log = perf_log_args(self.perf_log, &self.logs_dir());
         let upscale = (self.upscale_textures && self.upscaler)
             .then(|| ["--upscale-textures".to_owned(), self.upscaler_dir().display().to_string()]);
@@ -1059,7 +1073,7 @@ mod tests {
              size = 1920x1080\nfov = 72.5\nchase_fov = 80\nvolume = 0.75\ncodriver = off\nhud = off\nunits = mph\nfps = on\n\
              pace_stack = 2\npace_3d = on\nwipers = intermittent\ncallout_distance = 0.5\nmarker_threshold = 12.5\n\
              damage = realistic\nauto_gears = on\ngear_guard = off\nneutral_lock = on\nclutch_help = off\n\
-             ghost = best\nrender_scale = 75\nreflections = off\npresent = immediate\nfullscreen = off\nhdr = on\nstart_time = dusk\n",
+             ghost = best\nrender_scale = 75\nreflections = off\npresent = immediate\nfullscreen = off\nhdr = on\nhdr_paper_white = 240\nhdr_peak = 1400\nstart_time = dusk\n",
         ),
         (
             "random weather, advanced shifter",
@@ -1143,6 +1157,14 @@ mod tests {
 
     /// A rally school lesson's command: `--school N` with car 5 on the lesson's stage, without the flags
     /// `--school` refuses (tyre, setup, surface, championship, season row), and with the viewer's car.
+    #[test]
+    fn hdr_passes_the_levels_set_and_leaves_auto_to_the_display() {
+        assert!(hdr_args(false, 240, 600).is_empty());
+        assert_eq!(hdr_args(true, 0, 0), ["--hdr"]);
+        assert_eq!(hdr_args(true, 240, 600), ["--hdr", "--hdr-paper-white", "240", "--hdr-peak", "600"]);
+        assert_eq!(hdr_args(true, 0, 1000), ["--hdr", "--hdr-peak", "1000"]);
+    }
+
     #[test]
     fn school_args_carry_the_lesson_without_its_refused_flags() {
         use rbr_school::Lesson;
@@ -1834,7 +1856,8 @@ mod tests {
         let pack = Car { physics: catalog::Physics::Pack("/p".into()), ..Car::default() };
         let archive = Car { physics: catalog::Physics::Archive, ..Car::default() };
         assert_eq!(PhysicsProfile::Physical.refusal(&pack, 1, Page::Drive), None);
-        assert!(PhysicsProfile::Physical.refusal(&pack, 0, Page::Drive).is_some_and(|r| r.contains("tarmac")));
+        assert_eq!(PhysicsProfile::Physical.refusal(&pack, 0, Page::Drive), None);
+        assert!(PhysicsProfile::Physical.refusal(&pack, 2, Page::Drive).is_some_and(|r| r.contains("snow")));
         assert!(PhysicsProfile::Physical.refusal(&archive, 1, Page::Drive).is_some_and(|r| r.contains("pack car")));
         for page in [Page::Circuit, Page::School, Page::Championship] {
             assert!(PhysicsProfile::Physical.refusal(&pack, 1, page).is_some(), "{page:?}");
@@ -1877,10 +1900,10 @@ mod tests {
             for kept in ["--save-replay", "--best-ghost", "--save-ghost", "--ghost"] {
                 assert!(!viewer.contains(&kept.to_owned()), "{kept}: {args:?}");
             }
-            // A gravel stage does not start, and says why.
-            form.map = form.catalog.maps.iter().position(|m| m.number == 54).unwrap();
+            // A snow stage does not start, and says why.
+            form.map = form.catalog.maps.iter().position(|m| m.surface() == 2).unwrap();
             assert_eq!(form.start_args(&mut CrtRand::srand(1234)), None);
-            assert_eq!(form.status, "the physical car drives tarmac stages only");
+            assert_eq!(form.status, "the physical car drives tarmac and gravel stages only, not snow");
             std::fs::remove_dir_all(&here).unwrap();
         }
     }
@@ -1950,9 +1973,9 @@ mod tests {
                 let dash = case[start + stamp..end].find('-').expect("seconds, then the stage");
                 case.replace_range(start + stamp..start + stamp + dash, "<time>");
             }
-            // The golden is Linux's and Windows': macOS presents with vsync by default and offers HDR.
+            // The golden is Linux's and Windows': macOS presents with vsync by default.
             if cfg!(target_os = "macos") {
-                case = case.replace("--present\nfifo\n", "--present\nmailbox\n").replace("--hdr\n", "");
+                case = case.replace("--present\nfifo\n", "--present\nmailbox\n");
             }
             cases.push((name, case));
             let _ = std::fs::remove_dir_all(&here);

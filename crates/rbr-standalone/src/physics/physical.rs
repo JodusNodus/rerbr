@@ -68,9 +68,23 @@ pub fn race_car(race: &crate::boot::Race, spec_path: Option<&std::path::Path>) -
     Err("--physics physical needs a pack car (--rsf-car or --car-pack) or --car-spec FILE: the physical car is built from its spec".into())
 }
 
+/// Whether our car drives `race` live: tarmac, and gravel on a pack car's tyres (the brush, loose-v1 on soil,
+/// calibrated from the pack's wheels; a `--car-spec` car has no pack wheels, so no loose calibration). Snow is refused: its
+/// loose levels are calibrated, but the ice under snow stages (NGP's class 5 hard ground) wants the studded tyre's
+/// level and the low-friction slip stiffnesses, which `rerbr-tyre-model`'s wheel tyre does not have.
+pub fn drivable(race: &crate::boot::Race, chosen: &RaceCar) -> Result<(), &'static str> {
+    match race.surface {
+        "tarmac" => Ok(()),
+        "gravel" if !chosen.files.is_empty() => Ok(()),
+        "gravel" => Err("gravel needs a pack car: a --car-spec car has no loose tyre calibration"),
+        _ => Err("the physical car drives tarmac and gravel stages only"),
+    }
+}
+
 /// Builds the physical car for `race` (its surface's variant and default setup): a pack car on the `brush-ngp`
-/// tyres calibrated from the surface file's wheels, a `--car-spec` car on `brush-default` (a spec has no pack
-/// wheels to calibrate from), the profile's `engine` model.
+/// tyres (the brush, loose-v1 on soil) calibrated from the surface file's wheels on the race's tyre, a
+/// `--car-spec` car on `brush-default` (a spec has no pack wheels to calibrate from: the brush on soil too),
+/// the profile's `engine` model.
 pub fn build(
     data: &rbr_formats::data::Data,
     race: &crate::boot::Race,
@@ -78,7 +92,7 @@ pub fn build(
     engine: &str,
 ) -> Result<rerbr_car_physics::Car, String> {
     let prepared = if chosen.files.is_empty() {
-        crate::car_tests::prepare_tyres(None, &chosen.files, &chosen.spec.name, "brush-default", "tarmac.lsp")?
+        crate::car_tests::prepare_tyres(None, &chosen.files, &chosen.spec.name, "brush-default", "tarmac.lsp", 0)?
     } else {
         let tables = rbr_formats::ngp::load(data).map_err(|e| format!("the NGP tables: {e}"))?;
         crate::car_tests::prepare_tyres(
@@ -87,6 +101,7 @@ pub fn build(
             &chosen.spec.name,
             "brush-ngp",
             &format!("{}.lsp", race.surface),
+            race.tyre,
         )?
     };
     crate::car_tests::build_physical_car(&chosen.spec, &prepared, engine, race.surface)
