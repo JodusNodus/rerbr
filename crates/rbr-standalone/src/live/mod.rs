@@ -600,6 +600,7 @@ impl<'a> Live<'a> {
             match self.physical.as_mut() {
                 // Our car: one car step per game step, against the booted stage.
                 Some(car) => {
+                    let start_pending = self.game.race_clock().start_pending(self.game.assist_settings());
                     let mut world = rbr_physics::step::read::StageWorld::new(&self.playback.runner);
                     let mut physics = PhysicalStep {
                         car,
@@ -607,6 +608,7 @@ impl<'a> Live<'a> {
                         playback: &self.playback,
                         track: &self.stage.track,
                         dt: self.clock.step,
+                        start_pending,
                     };
                     self.game.frame_with(self.now, input, &mut physics, rules)
                 }

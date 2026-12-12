@@ -509,11 +509,24 @@ pub struct PhysicalStep<'a, 'w> {
     pub playback: &'a Playback,
     pub track: &'a [DriveLineRecord],
     pub dt: f32,
+    /// The race's start is pending (the countdown): with no throttle the car stands on its brakes
+    /// ([`start_hold`]).
+    pub start_pending: bool,
+}
+
+/// The control in the countdown: with no throttle, foot brake and handbrake on, so the car stays where it was placed
+/// (NGP's parked car holds on the start's slope; ours rolled off a 3 % slope on RSF 504 into the jump start in about
+/// 5 s). With throttle the player's control as it is: a launch before the go still jumps the start.
+pub fn start_hold(control: CarControl, start_pending: bool) -> CarControl {
+    match start_pending && control.throttle <= 0.0 {
+        true => CarControl { brake: control.brake.max(1.0), handbrake: control.handbrake.max(1.0), ..control },
+        false => control,
+    }
 }
 
 impl PhysicsStep for PhysicalStep<'_, '_> {
     fn step(&mut self, control: Option<CarControl>, _index: u32, inside_step: &mut dyn FnMut(StepSample)) {
-        self.car.step(self.dt, control.unwrap_or_default(), self.world);
+        self.car.step(self.dt, start_hold(control.unwrap_or_default(), self.start_pending), self.world);
         let pose = self.car.pose();
         inside_step(
             super::CarState {
