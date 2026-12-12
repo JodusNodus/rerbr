@@ -6,6 +6,7 @@ use crate::loading::{Loaded, Loading};
 use crate::screenshot::SIZE;
 use crate::triple::{self, Side};
 use rbr_formats::data::Data;
+use rbr_render::hdr_output::{self, Encode, Levels, Output};
 use rbr_render::hud::stock::Stock;
 use rbr_render::hud::Overlay;
 use rbr_render::icon;
@@ -67,7 +68,7 @@ impl Viewer {
     /// The loaded scene's drive, in the loading screen's window.
     fn run(&self, shell: Shell, Loaded { scene, renderer, sound }: Loaded) -> App {
         let args = &*self.args;
-        let Shell { window, surface, config, stale, gpu, overlay, screens, sides, .. } = shell;
+        let Shell { window, surface, config, stale, gpu, overlay, screens, sides, hdr, .. } = shell;
         let camera = start_camera(&scene.stage, scene.chase);
         let running = Running {
             window,
@@ -82,6 +83,7 @@ impl Viewer {
             screen_aspect: args.screen_aspect,
             curved: None,
             sides,
+            hdr,
         };
         App::new(scene, args, sound, running, self.data.clone())
     }
@@ -98,8 +100,9 @@ impl ApplicationHandler for Viewer {
                 let (args, data, fmod_bank) = (self.args.clone(), self.data.clone(), self.fmod_bank.clone());
                 // The first frame warms up at one screen's size (a third of a window holding the three views).
                 let screen = triple::screen((config.width, config.height), shell.spanned);
-                let loading =
-                    Loading::start(args, data, fmod_bank, self.default_bank.take(), gpu, config.format, screen);
+                let format = shell.hdr.drawn_format;
+                let mut loading = Loading::start(args, data, fmod_bank, self.default_bank.take(), gpu, format, screen);
+                loading.note = shell.hdr.unavailable;
                 self.phase = Phase::Loading(Box::new((shell, loading)));
             }
             Err(error) => self.fail(event_loop, error.to_string()),
@@ -174,6 +177,47 @@ struct Shell {
     sides: Vec<Side>,
     /// The window holds the three views (`--curved`, or `--triple` without `--triple-monitors`).
     spanned: bool,
+    hdr: Hdr,
+}
+
+/// How the window shows the frame on an HDR display (`--hdr`, [`hdr_output`]).
+pub(super) struct Hdr {
+    pub output: Output,
+    /// The format the frame, the HUD and the menus are drawn in.
+    pub drawn_format: wgpu::TextureFormat,
+    /// HDR10's and scRGB's pass from what is drawn to the window (the side screens' windows have their own).
+    pub encode: Option<Encode>,
+    /// `--hdr-paper-white`, `--hdr-peak`.
+    paper_white: Option<f32>,
+    peak: Option<f32>,
+    /// Why HDR asked for is off, for the loading screen.
+    unavailable: Option<&'static str>,
+}
+
+impl Hdr {
+    /// This frame's levels on `surface`'s display, and the tone curve's headroom for them. On the main thread: the
+    /// headroom moves with the brightness and the display the window is on (macOS asks for the main thread).
+    pub fn levels(&self, surface: &wgpu::Surface<'_>, adapter: &wgpu::Adapter) -> Option<(Levels, f32)> {
+        if self.output == Output::Sdr {
+            return None;
+        }
+        let display = surface.display_hdr_info(adapter);
+        let levels = Levels::of(&display, self.paper_white, self.peak);
+        Some((levels, hdr_output::headroom(self.output, &display, levels)))
+    }
+
+    /// The view the window's frame is drawn into: `frame`'s, or the encode pass's texture of `size`.
+    pub fn target(
+        &mut self,
+        device: &wgpu::Device,
+        frame: &wgpu::SurfaceTexture,
+        size: (u32, u32),
+    ) -> wgpu::TextureView {
+        match &mut self.encode {
+            Some(encode) => encode.target(device, size),
+            None => frame.texture.create_view(&Default::default()),
+        }
+    }
 }
 
 impl Shell {
@@ -218,7 +262,9 @@ impl Shell {
         let surface = instance.create_surface(window.clone())?;
         let gpu = renderer::request_gpu(&instance, Some(&surface))?;
         let capabilities = surface.get_capabilities(&gpu.adapter);
-        let (format, color_space) = rbr_render::present::surface_colour(&capabilities, args.hdr);
+        let display = surface.display_hdr_info(&gpu.adapter);
+        let (choice, unavailable) = hdr_output::choose(&capabilities, args.hdr, &display);
+        let (format, color_space) = (choice.format, choice.color_space);
         let size = window.inner_size();
         let present_mode = args.present.pick(&capabilities.present_modes);
         eprintln!("viewer: presenting with {present_mode:?} (asked for {})", args.present.name());
@@ -242,26 +288,38 @@ impl Shell {
             desired_maximum_frame_latency: 2,
         };
         let stale = !rbr_render::present::configure(&surface, &gpu.device, &config);
-        if args.hdr {
-            if color_space.is_hdr() {
-                let headroom = surface.display_hdr_info(&gpu.adapter).headroom;
-                eprintln!("viewer: HDR in {color_space:?}, display headroom {headroom:?}");
-            } else {
-                eprintln!("viewer: HDR asked for, but the display has no extended-range sRGB: drawing SDR");
+        let hdr = Hdr {
+            output: choice.output,
+            drawn_format: choice.drawn_format(),
+            encode: Encode::new(&gpu.device, &choice),
+            paper_white: args.hdr_paper_white,
+            peak: args.hdr_peak,
+            unavailable,
+        };
+        match (args.hdr, unavailable) {
+            (false, _) => {}
+            (true, Some(why)) => eprintln!("viewer: {why}; drawing SDR"),
+            (true, None) => {
+                let levels = hdr.levels(&surface, &gpu.adapter).map(|(levels, _)| levels);
+                eprintln!(
+                    "viewer: HDR as {:?} in {color_space:?} ({format:?}), {levels:?}; {display:?}",
+                    choice.output
+                );
             }
         }
-        let overlay = Overlay::with_hud(&gpu.device, format, Box::new(Stock::default()));
+        let overlay = Overlay::with_hud(&gpu.device, hdr.drawn_format, Box::new(Stock::default()));
         let sides = match monitors {
             Some(monitors) => [&monitors[0], &monitors[2]]
                 .into_iter()
                 .map(|monitor| {
-                    Side::open(event_loop, attributes.clone(), monitor.clone(), (&instance, &gpu.device), &config)
+                    let gpu = (&instance, &gpu.device);
+                    Side::open(event_loop, attributes.clone(), monitor.clone(), gpu, &config, &choice)
                 })
                 .collect::<Result<Vec<_>, _>>()?,
             None => Vec::new(),
         };
         let spanned = matches!(screens, Some(Screens::Triple(_))) && sides.is_empty();
-        Ok(Shell { window, surface, config, stale, gpu, overlay, screens, sides, spanned })
+        Ok(Shell { window, surface, config, stale, gpu, overlay, screens, sides, spanned, hdr })
     }
 
     fn resize(&mut self, size: PhysicalSize<u32>) {
@@ -289,7 +347,8 @@ impl Shell {
                 return;
             }
         };
-        let view = frame.texture.create_view(&Default::default());
+        let size = (self.config.width, self.config.height);
+        let view = self.hdr.target(&self.gpu.device, &frame, size);
         let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
         encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("loading"),
@@ -301,12 +360,16 @@ impl Shell {
             })],
             ..Default::default()
         });
-        let size = (self.config.width, self.config.height);
         // Spanned, the loading screen goes where the HUD does: a triple rig's centre, a curved panel's middle.
         let screens = self.screens.as_ref().filter(|screens| self.spanned || matches!(screens, Screens::Curved(_)));
         self.overlay.set_region(screens.map(|screens| triple::hud_region(screens, size)));
         self.overlay
             .draw_with(&self.gpu.device, &self.gpu.queue, &mut encoder, &view, size, |ctx, _| loading.paint(ctx));
+        if let (Some(encode), Some((levels, _))) = (&self.hdr.encode, self.hdr.levels(&self.surface, &self.gpu.adapter))
+        {
+            let window = frame.texture.create_view(&Default::default());
+            encode.draw(&self.gpu.device, &self.gpu.queue, &mut encoder, &window, levels);
+        }
         self.gpu.queue.submit([encoder.finish()]);
         self.window.pre_present_notify();
         self.gpu.queue.present(frame);

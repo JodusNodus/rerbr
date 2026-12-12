@@ -650,9 +650,13 @@ Form in `rbr-launcher/src/settings.rs`, folder in `rbr-launcher/src/home.rs`.
 - `present` (`viewer --present`) defaults to mailbox, vsync on macOS: Metal has vsync or immediate only, so the launcher
   offers those two there (`Present::OFFERED`) and shows a saved mailbox as vsync (2026-11-02). `max_fps` (`viewer
   --max-fps`, one of `FRAME_CAPS`, 0 none) is the Frame cap: uncapped held at the display's rate.
-- `hdr` (`viewer --hdr`, Graphics > Display > HDR) defaults off: the highlights past an HDR display's SDR white where the
-  surface has extended-range sRGB (macOS EDR), else the viewer draws SDR (2026-11-05; renderer note, `hdr` row). Offered
-  and passed on macOS only (`present::HDR_OFFERED`): DX12 has no such space, Windows' Vulkan drivers scRGB and PQ only.
+- `hdr` (`viewer --hdr`, Graphics > Display > HDR) defaults off: the highlights past an HDR display's SDR white (macOS
+  EDR; Windows and Linux HDR10 or scRGB since 2026-12-12; renderer note, `hdr` row). Offered on every platform, its hint
+  naming what it needs there (Windows: Use HDR on; Linux: a Wayland desktop with HDR on). On Windows and Linux, with
+  it on, `hdr_paper_white` and `hdr_peak` (cd/m2, `HDR_PAPER_WHITES`, `HDR_PEAKS`; 0 the display's: Windows' SDR
+  content brightness and reported peak, else HDR10's 203 and 1000) pass `--hdr-paper-white`, `--hdr-peak`; macOS's EDR
+  follows the display's brightness and shows neither. Asked for and unavailable, the viewer draws SDR and its loading
+  screen says why (`hdr_output::choose`).
 - Triple screens (`viewer --triple`, Graphics > Triple screens): `triple` (off), `triple_diagonal` (27 in, 10-65),
   `triple_bezel` (10 mm, 0-60), `triple_distance` (70 cm, 30-200), `triple_angle` (`auto` or 0-90, the side screens'
   turn), `triple_monitors` (left,centre,right names: with fullscreen, `--triple-monitors`, a window a monitor;

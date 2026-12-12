@@ -324,16 +324,23 @@ impl App {
             running.renderer.skip_frame();
             return;
         };
-        let view = frame.texture.create_view(&Default::default());
-        let side_views: Vec<_> = sides.iter().map(|side| side.texture.create_view(&Default::default())).collect();
+        let view = running.hdr.target(device, &frame, (width, height));
+        let side_views: Vec<_> = running
+            .sides
+            .iter_mut()
+            .zip(&sides)
+            .map(|(side, frame)| match &mut side.encode {
+                Some(encode) => encode.target(device, (side.config.width, side.config.height)),
+                None => frame.texture.create_view(&Default::default()),
+            })
+            .collect();
         let mut encoder = running.gpu.device.create_command_encoder(&Default::default());
         let paused = self.paused + self.paused_at.map_or(Duration::ZERO, |at| at.elapsed());
         let elapsed = self.started.elapsed() - paused;
         running.renderer.set_time(elapsed.as_secs_f32());
-        // The headroom moves with the brightness and the display the window is on (on the main thread, as macOS asks).
-        if running.config.color_space.is_hdr() {
-            let headroom = running.surface.display_hdr_info(&running.gpu.adapter).tone_map_headroom();
-            running.renderer.set_headroom(headroom.unwrap_or(1.0));
+        let levels = running.hdr.levels(&running.surface, &running.gpu.adapter);
+        if let Some((_, headroom)) = levels {
+            running.renderer.set_headroom(headroom);
         }
         // The school demo shows no HUD of the player's car (start lamps, dials, times), only its hint.
         let live = self.scene.live.as_ref().filter(|_| demo_ride.is_none());
@@ -356,7 +363,7 @@ impl App {
                 let aspect = running.screen_aspect.unwrap_or(width as f32 / height.max(1) as f32);
                 let max = running.gpu.adapter.limits().max_texture_dimension_2d;
                 let flat_size = rbr_render::curved::flat_size(&panel, aspect, lens.fov, (width, height), max);
-                let format = running.config.format;
+                let format = running.hdr.drawn_format;
                 if running.curved.as_ref().is_none_or(|cache| !cache.fresh(flat_size, format)) {
                     running.curved =
                         Some(triple::CurvedCache::new(&running.gpu.device, &running.renderer, flat_size, format));
@@ -430,6 +437,17 @@ impl App {
                     demo_hint(ctx, ride);
                 }
             });
+        }
+        // HDR10 and scRGB: what was drawn, encoded into the windows.
+        if let Some((levels, _)) = levels {
+            let (device, queue) = (&running.gpu.device, &running.gpu.queue);
+            let windows = std::iter::once((&running.hdr.encode, &frame))
+                .chain(running.sides.iter().map(|s| &s.encode).zip(&sides));
+            for (encode, frame) in windows {
+                if let Some(encode) = encode {
+                    encode.draw(device, queue, &mut encoder, &frame.texture.create_view(&Default::default()), levels);
+                }
+            }
         }
         span.next("submit");
         running.gpu.queue.submit([encoder.finish()]);
