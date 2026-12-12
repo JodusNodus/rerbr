@@ -881,10 +881,18 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   m, then narrows the crown x0.8 up to 3 times, then drops it within `BLOCKED_DROP` 8 m (a 16 m-wide card stood beside the
   driver). `COARSE_EDGE` 0.5: a flat trunk with median edges over 0.5 m at its size draws as cards (0.3 made one card wall);
   `COARSE_TEXTURING` 1.5 m for the petiolate oak's textured trunk.
-  A hand hedge whose line wobbles into the clearance is cut point by point and draws as separate blocks (Chevron s4392-4492
-  right, a 5 m row 2.5-4 m off the driveline): keep a hand line its half width plus 1.7 m off the paved edge. Moved 1.1 m
-  out, its first 20 m draw as one wall and the rest still as blocks with gaps, as does the clipped 3.2 m row at s605-662
-  left: hand rows breaking into blocks is open, cause not found.
+  A hand hedge's shrubs inside the clearance are moved or dropped point by point: keep a hand line its half width plus
+  1.7 m off the paved edge (Chevron s4392-4492 right, a 5 m row 2.5-4 m off the driveline, moved 1.1 m out).
+- A tall hedge row draws as a row of drums: the renderer's rule, not the layout. The row at Chevron s4392-4492 is laid
+  as one run of 25 tall sections 3.94 m apart, headings along the line, shears of 0 to 2 steps (placements dumped from
+  `hedge_rows`); side on, each section is shaded dark at one end and light at the other with a hard edge at every joint
+  (/tmp/spa26-notes/lk-j242.jpg, lk-j243.jpg). `rbr-render`'s `foliage::crown` takes a plant piece from 1.5 m high and
+  no wider than 1.5 times its height for a tree crown and points its normals out of an ellipsoid about its middle
+  (`Crown::apply`, half the mesh's own normal kept): a tall section (4 m long, 3.2-5 m high) passes, a low one (4 m long,
+  1.6 m high) does not and keeps its hull's normals. The same at s605-662 left (clipped 3.2 m) and s7005-7070 right
+  (4.5 m). Read from the code and the pictures, not checked by a renderer test. Open: the renderer needs to be told a
+  hedge section is not a crown (no material key says so today); a section long enough to fail the test would be 11 m
+  and more for a 5 m row on a diagonal.
 - Closed woods beside the road (review notes Theux, 9 of 43): a herb layer of GPU grass where the crown cover is 0.5 and more,
   over two thirds of the floor in patches, class 170 with its own green in the tint map (`meadow::WOOD_HERBS`, `WOOD_HERB_COLOUR`;
   class 64 read as straw hay); first-row broadleaves of 12 m and more take `treeset::TUNNEL_GAIN` 1.35 on the crown radius so the
