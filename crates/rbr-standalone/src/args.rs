@@ -1266,7 +1266,7 @@ mod tests {
             ),
             (format!("{LIVE} --aero yaw"), "--aero needs --physics experimental (NGP 7's physics stays NGP's)"),
             (
-                format!("{BOOT_REC} --physics physical"),
+                format!("{BOOT_REC} --autopilot OUT --physics physical"),
                 "--physics physical takes no --recording (not for our physical car yet)",
             ),
             (

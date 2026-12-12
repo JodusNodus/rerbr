@@ -225,8 +225,8 @@ fidelity rounds, as decision 1 says.
 `--physics physical` (dev profile `physical` 0.1.0, `Profile::car: Physical`) runs our car headless on a
 booted stage: `rbr-standalone --autopilot OUT --boot --rsf-stage 504 --rsf-car Ford_Fiesta_Rally2_ngp7
 --ngp-physics FILE --physics physical --steps N [--top-speed M/S] [--flat-out] [--trace-speed FILE]`.
-`args` refuses it everywhere else (`--live`, recordings, replays, saves, school, laps, championship, the
-measurement modes, `--setup`, `--tyre-tuning`, `--aero`): `--live` waits for contract item 5, and the
+`args` refuses it everywhere else but `--live` ("Live drive" below: recordings, replays, saves, school,
+laps, championship, the measurement modes, `--setup`, `--tyre-tuning`, `--aero`), and the headless
 loop steps no `Game` (its own 7 s countdown hold, driveline-end/stop-distance/gave-up/off-road/fall ends).
 `OUT` is then the trace text (the `--trace-speed` columns), not a playback. The stage boots as today; the
 car is built pack -> spec -> core (`--rsf-car`/`--car-pack`, or `--car-spec` on `brush-default` tyres: a
@@ -263,6 +263,47 @@ corner minima sit well under NGP's (e.g. Fiesta at 360 m: 65 vs 83 km/h) — the
 than NGP's loose model gives, and the tracking guard does the rest. Full-stage `--physics physical` runs
 finish too (Fiesta/504: 47037 steps). The near-zero corner minima (a car nearly stopped in a corner)
 make the relative band dominate the worst list; an absolute floor for that metric is a bar decision.
+
+## Live drive (`physics/car-live`, plan `notes/physical-live-plan.md`)
+
+`rbr-standalone --live ... --physics physical [--ffb-tyres MM]` (the launcher's command without
+`--saves`/`--profile`) drives our car in the game window on a tarmac stage; another surface is refused
+(`... drives tarmac stages only`). Build and placement are slice 4's (`physics/physical.rs`, shared with
+the autopilot). NGP's car is booted and never stepped. `Game` steps our car once per game step at the
+live clock's 1/720 s through `PhysicalStep` (a `PhysicsStep`) against a `StageWorld` made each frame.
+Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState::sample`).
+- Pose origin: the contract's `CarPose` for our car is at the rear axle. The live code, the autopilot's
+  `sense` and the synthesised frame use the pose at the centre of gravity (`Physical::pose`), like
+  NGP's. The start places our cg at the boot's position. Before this, the car stood 1.385 m back
+  (Fiesta). Wheel centres in the cg frame match NGP's within 2 mm fore-aft and 6 mm in height. They sit
+  36-40 mm wider per side: the core has no hub offset (NGP's `HubOffset` -0.051). HUB1 is sent as zeros,
+  so the wheels are drawn where our physics has them.
+- Picture: built only from contract reads (`Picture::with_physical`). It holds the FRM1 car and wheel
+  poses (`rbr_recording::pose::put_*`), the track word and the brake lamp, HUD2 (gear+1, engine,
+  speed), the gearbox and shift points from the spec's ratios (up shifts only), and the dash. The sound
+  is the engine words over the parked car's SND1. Boost and water temperature are the parked car's.
+  Damage, particles, damper, fires and events are empty.
+- Force feedback is only our tyres' (`rbr_ffb::tyre_ffb::physical_torque`). It is the sum over the
+  grounded fronts of `aligning_moment - trail·lateral_force`, faded under 1 m/s of
+  `contact_forward_speed`, times −rack travel per turn / steering arm × `FFB_SCALE` (1.0,
+  provisional). It runs through NGP's `ffb_curve` with the boot's `max_torque`, and the trail is
+  `--ffb-tyres` (default `SUGGESTED_TRAIL`). On RSF 504 autopilot drives (over 10 m/s), it has the same
+  sign as NGP's force. Its slope is 333 against NGP's 359 per g of lateral acceleration. Medians: −0.6 g
+  −175/−187, +0.2 g 66/67. It has not been felt on a wheel.
+- `WheelRead` gained `lateral_force` (N, leftward), `aligning_moment` (N·m, counter-clockwise about
+  the ground normal) and `contact_forward_speed` (m/s), all 0 when airborne. `NgpCar` gives zeros
+  because the signs of NGP's scratch values are not proved.
+- Step rate: `--car-tests --ct-step` (pad tests at another step). At 1/720 s against 0.007 s (Fiesta
+  Rally2, C2, Alpine; plain, noise 0), the car is stable. Rest metrics are equal. Acceleration times
+  are within ±0.4 %, braking distances +0.35-0.86 % and the circle within ±0.9 % (β peak to −2.3 %).
+  The circle's g rate is +3.7-4.5 %. In release, a step and a picture cost about 35 µs.
+- Refused with `--physics physical`: recordings, replays, `--replay-out`, `--frames-out`, saves,
+  school, laps, championships, the measurement modes, `--setup`, `--tyre-tuning`, `--aero`,
+  `--telemetry-udp`, `--ffb-levers`, `--ffb-surface` and `--auto-gears on`. The gearbox is manual
+  only, with no auto gears or clutch help. Call for help does nothing. No jump-start hold is applied,
+  only the penalty. There is no contact with objects (item 5), and the scenery stays frozen.
+- Test: `live::tests::the_physical_car_drives_live_in_place_of_ngp_s` (RSF 504 Fiesta: placement,
+  settle, idle → first → throttle → left turn, HUD, yaw and force signs).
 
 ## Fidelity round: per-surface body values, anti-roll bars (`physics/car-variant-body`)
 
