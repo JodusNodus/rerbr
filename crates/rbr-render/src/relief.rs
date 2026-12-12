@@ -36,11 +36,18 @@ pub(crate) fn texture(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::Textu
                     aspect: wgpu::TextureAspect::All,
                 },
                 &level.2,
-                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4 * level.0), rows_per_image: Some(level.1) },
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(4 * level.0),
+                    rows_per_image: Some(level.1),
+                },
                 wgpu::Extent3d { width: level.0, height: level.1, depth_or_array_layers: 1 },
             );
             level = rbr_image::half(level.0, level.1, &level.2);
         }
     }
-    texture.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() })
+    texture.create_view(&wgpu::TextureViewDescriptor {
+        dimension: Some(wgpu::TextureViewDimension::D2Array),
+        ..Default::default()
+    })
 }
