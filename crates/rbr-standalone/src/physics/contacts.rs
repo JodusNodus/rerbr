@@ -166,6 +166,7 @@ impl Scenery {
     }
 
     /// How many hulls it holds.
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.hulls.len()
     }
