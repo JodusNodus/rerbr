@@ -248,6 +248,10 @@ pub fn step(cell: &Cell, a: f32, b: f32, dt: f32, speed: f32) -> f32 {
     if !cell.active || a == b {
         return a;
     }
+    step_active(cell, a, b, dt, speed)
+}
+
+fn step_active(cell: &Cell, a: f32, b: f32, dt: f32, speed: f32) -> f32 {
     let sign = if a >= 0.0 { 1.0 } else { -1.0 };
     let m = if a > 0.0 { a } else { 0.0 - a };
     let mut a = if cell.nonlinear {
@@ -409,16 +413,18 @@ impl Filter {
     /// accumulated flags. `dt` is the physics step (`MaxTimeStep`).
     pub fn tic(&mut self, dt: f32) -> Filtered {
         let channels: [f32; CHANNELS] = std::array::from_fn(|i| {
-            let (cell, a, speed) = match i {
-                0 => {
-                    let (cell, a) =
-                        self.steering.steer(self.grid.select[0], self.grid.cell(0), self.input.channels[0], self.speed);
-                    let speed = self.steering.fade_speed(self.grid.select[0], self.speed, self.motion);
-                    (cell, a, speed)
+            let grid = self.grid.cell(i);
+            let raw = self.input.channels[i];
+            if i == 0 {
+                let select = self.grid.select[0];
+                let (cell, a) = self.steering.steer(select, grid, raw, self.speed);
+                if let Some(speed) = self.steering.stick_fade_speed(select, self.speed, self.motion) {
+                    // A held stick can equal the previous output while speed or slip changes the faded target.
+                    return step_active(&cell, a, self.prev[i], dt, speed);
                 }
-                _ => (*self.grid.cell(i), self.input.channels[i], self.speed),
-            };
-            step(&cell, a, self.prev[i], dt, speed)
+                return step(&cell, a, self.prev[i], dt, self.speed);
+            }
+            step(grid, raw, self.prev[i], dt, self.speed)
         });
         let out = Filtered {
             flags: self.flags,
@@ -474,7 +480,8 @@ mod tests {
     fn inactive_or_unchanged_passes_the_raw_value() {
         let c = Cell { active: false, rise: 3.0, ..Cell::INITIAL };
         assert_eq!(step(&c, 0.4, 0.0, 0.007, 0.0), 0.4);
-        assert_eq!(step(&cell(), 0.4, 0.4, 0.007, 0.0), 0.4);
+        let faded = Cell { fade: 0.5, fade_speed: 27.0, ..cell() };
+        assert_eq!(step(&faded, 0.4, 0.4, 0.007, 27.0), 0.4);
     }
 
     #[test]

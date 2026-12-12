@@ -1166,12 +1166,13 @@ fn seconds_row(rows: &mut Rows, label: &str, rate: &mut f32, help: &str) {
 }
 
 const STICK_DEAD_ZONE_HELP: &str = "How far the stick moves from the centre before the wheels turn.";
-const STICK_SATURATION_HELP: &str = "How far the stick moves for full lock: below 100 %, before the stick's end.";
+const STICK_SATURATION_HELP: &str =
+    "How far the stick moves to request the maximum steering available at the current speed.";
 const TURN_HELP: &str = "How long the wheels take from straight ahead to full lock.";
 const RETURN_HELP: &str = "How long the wheels take from full lock back to straight ahead.";
 const CURVE_HELP: &str = "How much of the stick's travel goes to small angles at speed: 0 % follows the stick \
-                          straight, 100 % is fitted to the lock drivers use at each speed. Full lock stays at the \
-                          stick's end at every speed, and a slide counts as slower.";
+                          straight, 100 % is fitted to the lock drivers use at each speed. A slide counts as slower. \
+                          With speed fade off, the end of the stick's travel always gives full lock.";
 const FADE_HELP: &str = "How much steering lock is reduced at the saturation speed when driving straight: 0 % keeps \
                          full lock at every speed, 50 % halves it.";
 const FADE_SPEED_HELP: &str = "The speed where the stick speed fade reaches its full reduction.";

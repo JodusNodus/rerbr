@@ -49,18 +49,19 @@ Two layers, both ours, both on the input side:
    value is read as a square gate with the partner, then the dead zone and saturation (`[steering]`
    `stick_dead_zone`, `stick_saturation`, percent); the poll's cell becomes 1 (`CELL_STICK`). The payload carries the
    shaped value, so replays keep it.
-2. The filter (stepping process): for cell 1, ours replaces the grid's: the speed curve `x + (x^2 - x) k(v)` on the
-   target with `v` the fade's speed (a slide gets the linear end: quick countersteer), then the 1.02 `step` with our
-   rise and fall and no fade. For cell 3, our rise and fall replace the grid's, the grid's fade kept. Given by
-   `--stick-steering RISE,FALL,CURVE` and `--key-steering RISE,FALL` (the launcher's `[steering]`), so replays carry
-   them; without the flags the grid is the 1.02's, so older replays run as they did.
+2. The filter (stepping process): for cell 1, the speed curve `x + (x^2 - x) k(v)` uses the original
+   `notify_a` speed, so a slide makes the response more linear. The stick then uses our rise and fall rates and
+   optional speed fade. For cell 3, our rates replace the grid's rates and the grid's fade stays. The launcher
+   sends these settings through `--stick-steering` and `--key-steering` so replays carry them. Without the flags
+   the filter uses the 1.02 grid.
 
-- Full lock stays at the end of the stick's travel at every speed by default (`stick_fade = 0 %`), with an optional
-  speed fade (`stick_fade` 0–95 %, `stick_fade_speed` 30–350 km/h, `stick_slip_angle` 1–90°): when enabled, straight
-  driving scales steering output by `speed_scale` up to `stick_fade` at `stick_fade_speed`, while `notify_a_slip_angle`
-  drops the effective fade speed linearly to `0` by `stick_slip_angle` degrees of car slip (retaining 100 % deflection
-  in a slide). `--stick-steering` accepts both `RISE,FALL,CURVE` (older replays) and
-  `RISE,FALL,CURVE,FADE,FADE_SPEED,SLIP_ANGLE`.
+- Full lock is available at every speed by default (`stick_fade = 0`). With fade enabled, `speed_scale` reduces
+  the target and both rates by up to `stick_fade` (0–95 %) at `stick_fade_speed` (30–350 km/h).
+- For forward motion, the speed used for fade is forward speed multiplied by
+  `1 - min(|sin(slip)| / sin(stick_slip_angle), 1)`. At or beyond `stick_slip_angle` (1–90°), full lock is
+  available again. The filter recomputes the faded target even with the stick held steady, so the fall rate
+  brings steering back to the reduced limit as the car straightens.
+- `--stick-steering` accepts both `RISE,FALL,CURVE` (fade off) and `RISE,FALL,CURVE,FADE,FADE_SPEED,SLIP_ANGLE`.
 - The grid itself (a profile's, the INI's) is not changed: ours sits beside it in the filter, so the profile's words
   and `Grid::from_profile` stay the 1.02's.
 - Defaults (ours, to tune by driving): stick dead zone 5 %, saturation 95 %, rise 3.0/s, fall 5.0/s (0.33 s to full
@@ -87,7 +88,8 @@ too small and unlike the others: left out).
 ## Verification
 
 - Unit tests: the square gate, dead zone and saturation; the curve's ends (0 and full lock at every speed) and its k;
-  time to full lock and back at the rates; cell 1 and 3 overrides, and the grid's path without the flags.
+  time to full lock and back at the rates; fade while accelerating, sliding and straightening with the stick held;
+  cell 1 and 3 overrides, and the grid's path without the flags.
 - `scripts/rust-check.sh`; the gate once (nothing in `--boot` changes).
 - Not verified here: a real pad on any platform (no pad on this machine). evdev's gamepad mark and axis pairs follow
   the kernel's gamepad convention; SDL's come from its mapping (the SDL path compiles on Linux for its test only, and
