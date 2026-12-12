@@ -266,8 +266,10 @@ make the relative band dominate the worst list; an absolute floor for that metri
 
 ## Live drive (`physics/car-live`, plan `notes/physical-live-plan.md`)
 
-`rbr-standalone --live ... --physics physical [--ffb-tyres MM]` (the launcher's command without
-`--saves`/`--profile`) drives our car in the game window on a tarmac stage; another surface is refused
+`rbr-standalone --live ... --physics physical [--ffb-tyres MM]` drives our car in the game window on a tarmac
+stage. The launcher starts it from Settings > Experimental's "Physical car (dev preview)" switch, then Rally >
+Start on a tarmac stage in a pack car (`cameras-hud-launcher.md`: the command, what it leaves out, the refusals
+shown before Start; nothing is kept). Another surface is refused
 (`... drives tarmac stages only`). Build and placement are slice 4's (`physics/physical.rs`, shared with
 the autopilot). NGP's car is booted and never stepped. `Game` steps our car once per game step at the
 live clock's 1/720 s through `PhysicalStep` (a `PhysicsStep`) against a `StageWorld` made each frame.

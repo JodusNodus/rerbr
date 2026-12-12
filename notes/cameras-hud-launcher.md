@@ -166,6 +166,17 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   one file per physics id, car class and road, `<player folder>/ghosts/<physics id>/<class>/<road>/Best_<map>.ghc`
   (`ghosts::best_ghost`), passed as `--best-ghost` for every physics. The old `GhostCars/Best_<map>.ghc` is no longer
   written; it lists as "Best (before classes)".
+- Settings > Experimental's second Physics switch, "Physical car (dev preview)" (`PhysicsProfile::Physical`,
+  `physics = physical`, `rerbr --physics physical`; one of the two Physics switches at a time), drives our physical
+  car ([physical-car.md](physical-car.md) "Live drive"). The command is
+  the quick race's with `--physics physical` (and the car's group/year), `--auto-gears off`, `--ffb-tyres 25` only
+  with From the tyres on (else the standalone's suggested trail), and without what it refuses: `--saves`/`--profile`,
+  `--setup`, `--ffb-levers`/`--ffb-surface`, `--telemetry-udp`, the viewer's `--save-replay` (so no `--replay-out`)
+  and the ghost (`keeps_records`: no time is logged, no ghost or replay kept). `PhysicsProfile::refusal` disables
+  Start with the reason (the footer, as the other blockers; also `start_args`' status for `--command`): a retail slot
+  car, a stage whose `Map::surface` is not tarmac, a circuit, a lesson; championships refuse it as the experimental
+  physics (`keeps_championship`). The sidebar dot reads "Physical car (dev preview)". Checked 2026-12-12: `rerbr
+  --command` for RSF 504 in the Fiesta Rally2, its standalone part run as is boots and builds our car.
 - The launcher offers no tuning of the brush tyre (user decision 2026-11-13; its Experimental tuning section, the
   `[launcher] tyre_tuning` key and the Drive page's note are gone; an older file's key is not read). `rbr-standalone
   --tyre-tuning` stays for the tyre research ([tyre-model.md](tyre-model.md#experimental-tuning)).

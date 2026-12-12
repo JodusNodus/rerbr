@@ -569,7 +569,8 @@ impl Form {
         // Only the quick race races and keeps a ghost (`rbr_gameplay::ghost::clears`: the championship clears it).
         let words = weather.ghost_words(&self.season);
         // A circuit keeps no ghost yet: the ghost is one whole drive against one result (`notes/session.md`).
-        let ghost = if self.page == crate::pages::Page::Circuit {
+        // Nor does the physical car's preview, which keeps nothing.
+        let ghost = if self.page == crate::pages::Page::Circuit || !self.drive_physics().keeps_records() {
             Vec::new()
         } else {
             // The best ghost is one per physics line (a patch keeps it), car class and road.
@@ -579,9 +580,13 @@ impl Form {
                 ghosts::best_ghost(&self.here(), &self.drive_physics().id().line().text(), &class, road, stage.map);
             self.ghost.viewer_args(&self.records(), &best, &words)
         };
-        // The quick race keeps the stage record and the personal best in the game's save files of the player's folder.
-        let saves = ["--saves".to_owned(), SaveDir::new(&self.records()).path.display().to_string()];
-        let mut extra = [saves.as_slice(), &["--profile".to_owned(), self.championship.profile.clone()]].concat();
+        // The quick race keeps the stage record and the personal best in the game's save files of the player's folder
+        // (not the physical car's preview: `rbr-standalone --physics physical` takes no saves).
+        let mut extra = Vec::new();
+        if self.drive_physics().keeps_records() {
+            let saves = SaveDir::new(&self.records()).path.display().to_string();
+            extra.extend(["--saves".to_owned(), saves, "--profile".to_owned(), self.championship.profile.clone()]);
+        }
         // The Custom weather's Time of day is the quick race's: the viewer draws the stage at it and gives the start
         // board its clock (`--sun`). The Stage weather and a championship stage keep the stage's own light and the
         // season's start clock.
@@ -634,6 +639,8 @@ impl Form {
         };
         self.select_setup();
         let setup = match self.setup.current_file(&self.here()) {
+            // The physical car drives the pack's default setup (`rbr-standalone --physics physical` takes no setup).
+            Ok(_) if !self.drive_physics().keeps_records() => None,
             Ok(setup) => setup,
             Err(e) => {
                 self.status = format!("setup: {e}");
@@ -696,6 +703,15 @@ impl Form {
     ) -> Option<Vec<String>> {
         let LaunchCar { car, tyre, setup, school } = launch;
         let car = &car;
+        let physics = self.drive_physics();
+        let page = if school.is_some() { crate::pages::Page::School } else { self.page };
+        let surface = self.catalog.map(stage.map).map_or(0, catalog::Map::surface);
+        if let Some(reason) = physics.refusal(car, surface, page) {
+            self.status = reason.to_owned();
+            return None;
+        }
+        // The physical car has a manual gearbox only (`rbr-standalone --physics physical` takes no auto gears).
+        options.aids.auto_gears &= physics.keeps_records();
         if self.bindings.shifter.advanced {
             let gearbox = self.gearboxes.of(&car.name);
             // Clutch help ignores the clutch pedal the advanced H-shifter needs; the lever, not the game, picks the
@@ -798,8 +814,9 @@ impl Form {
         // The car's lock, the wheel's rotation when it is per car.
         let lock = self.setup.steering_lock().map(rbr_input::wheel_rotation::car_degrees);
         let car_lock = lock.into_iter().flat_map(|d| ["--car-lock".to_owned(), d.to_string()]);
-        // Every live start records a replay next to the player's files (watched again with `viewer --replay`).
-        let replay = replay_args(&self.here(), &stage.name);
+        // Every live start records a replay next to the player's files (watched again with `viewer --replay`), but the
+        // physical car's preview (`rbr-standalone --physics physical` takes no `--replay-out`).
+        let replay = if physics.keeps_records() { replay_args(&self.here(), &stage.name) } else { Vec::new() };
         let viewer_extra = viewer_extra
             .into_iter()
             .chain(replay)
@@ -831,19 +848,22 @@ impl Form {
         if self.head_gasket > 1 {
             args.extend(["--head-gasket-durability".to_owned(), self.head_gasket.to_string()]);
         }
-        args.extend(self.drive_physics().args(car));
+        args.extend(physics.args(car));
+        // The physical car's force is always its tyres' (without the flag at the standalone's suggested trail), and
+        // it takes none of the trials over NGP's inputs (levers, surface) nor UDP telemetry.
+        let physical = physics == crate::physics::PhysicsProfile::Physical;
         if self.ffb.tyres {
             args.extend(["--ffb-tyres".to_owned(), TYRES_TRAIL_MM.to_owned()]);
-            if self.ffb.levers {
+            if self.ffb.levers && !physical {
                 args.push("--ffb-levers".to_owned());
             }
-            if self.ffb.surface {
+            if self.ffb.surface && !physical {
                 args.extend(["--ffb-surface".to_owned(), SURFACE_WEIGHT.to_owned()]);
             }
         }
         // The stick's and the keys' steering (ours, `rbr_gameplay::steering`): flags, so a replay steps with them.
         args.extend(self.bindings.steering.stepping_args());
-        if let Some(to) = crate::settings::udp_address(&self.telemetry_udp) {
+        if let Some(to) = crate::settings::udp_address(&self.telemetry_udp).filter(|_| !physical) {
             args.extend(["--telemetry-udp".to_owned(), to.to_owned()]);
         }
         Some(args)
@@ -1797,6 +1817,71 @@ mod tests {
             assert_eq!(value(standalone, "--ffb-surface"), trail.as_ref().map(|_| "1".to_owned()), "{args:?}");
             assert_eq!(standalone.iter().any(|a| a == "--ffb-levers"), tyres, "{args:?}");
             assert_eq!(value(&args[..args.len() - standalone.len()], "--ffb-tyres"), None, "{args:?}");
+        }
+    }
+
+    /// The physical car's preview builds a command `rbr-standalone --physics physical --live` takes: the profile, manual
+    /// gears and the tyres' force (its trail when the switch is on, else the standalone's), without what it refuses
+    /// (saves, profile, setup, the force trials, UDP telemetry, the replay) and without a ghost; it refuses what the
+    /// standalone would (a gravel stage, a retail slot car, a circuit or a school lesson) before starting.
+    #[test]
+    fn the_physical_car_starts_with_a_command_the_standalone_takes() {
+        use crate::pages::Page;
+        let rsf = Car { group: Some("Rally 2".into()), year: Some(2019), ..Car::default() };
+        let args = ["--physics", "physical", "--car-group", "Rally 2", "--car-year", "2019"];
+        assert_eq!(PhysicsProfile::Physical.args(&rsf), args.map(String::from));
+        assert!(!PhysicsProfile::Physical.keeps_records() && !PhysicsProfile::Physical.keeps_championship());
+        let pack = Car { physics: catalog::Physics::Pack("/p".into()), ..Car::default() };
+        let archive = Car { physics: catalog::Physics::Archive, ..Car::default() };
+        assert_eq!(PhysicsProfile::Physical.refusal(&pack, 1, Page::Drive), None);
+        assert!(PhysicsProfile::Physical.refusal(&pack, 0, Page::Drive).is_some_and(|r| r.contains("tarmac")));
+        assert!(PhysicsProfile::Physical.refusal(&archive, 1, Page::Drive).is_some_and(|r| r.contains("pack car")));
+        for page in [Page::Circuit, Page::School, Page::Championship] {
+            assert!(PhysicsProfile::Physical.refusal(&pack, 1, page).is_some(), "{page:?}");
+        }
+        for profile in [PhysicsProfile::Ngp, PhysicsProfile::Experimental] {
+            assert_eq!(profile.refusal(&archive, 0, Page::Circuit), None);
+        }
+
+        // RSF 504 (tarmac) in the Fiesta Rally2 pack, every refused option asked for in the settings.
+        let text =
+            "[launcher]\ncar = Ford Fiesta Rally2\nmap = 504\nghost = best\nauto_gears = on\nphysics = physical\n\
+             [ffb]\ntyres = 1\nlevers = 1\nsurface = 1\n[telemetry]\nudp = 127.0.0.1:6776\n";
+        for tyres in [true, false] {
+            let Some((here, mut form)) = real_form("command-physical", text, false) else { return };
+            assert_eq!(form.car().map(|c| c.name.as_str()), Some("Ford Fiesta Rally2"));
+            form.ffb.tyres = tyres;
+            let args = launch(&mut form);
+            let standalone = standalone_part(&args);
+            let viewer = &args[..args.len() - standalone.len()];
+            assert_eq!(value(standalone, "--physics").as_deref(), Some("physical"), "{args:?}");
+            assert_eq!(value(standalone, "--auto-gears").as_deref(), Some("off"), "{args:?}");
+            assert_eq!(value(standalone, "--ffb-tyres"), tyres.then(|| TYRES_TRAIL_MM.to_owned()), "{args:?}");
+            assert!(value(standalone, "--car-pack").is_some_and(|p| p.ends_with("Ford_Fiesta_Rally2_ngp7")));
+            for refused in [
+                "--saves",
+                "--profile",
+                "--setup",
+                "--ffb-levers",
+                "--ffb-surface",
+                "--telemetry-udp",
+                "--replay-out",
+                "--tyre-tuning",
+                "--aero",
+                "--laps",
+                "--school",
+                "--championship",
+            ] {
+                assert!(!standalone.contains(&refused.to_owned()), "{refused}: {args:?}");
+            }
+            for kept in ["--save-replay", "--best-ghost", "--save-ghost", "--ghost"] {
+                assert!(!viewer.contains(&kept.to_owned()), "{kept}: {args:?}");
+            }
+            // A gravel stage does not start, and says why.
+            form.map = form.catalog.maps.iter().position(|m| m.number == 54).unwrap();
+            assert_eq!(form.start_args(&mut CrtRand::srand(1234)), None);
+            assert_eq!(form.status, "the physical car drives tarmac stages only");
+            std::fs::remove_dir_all(&here).unwrap();
         }
     }
 
