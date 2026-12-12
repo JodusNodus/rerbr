@@ -322,8 +322,9 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   (`car_tests::prepare_tyres`). Before, every run took kind 0 (the dry tarmac tyre) on any surface. Pads keep kind 0
   on `pad-tarmac`; `--stage pad-gravel` now takes the pad's surface and tyre, and the flat plane carries the pad's
   soil depth.
-- Rolling resistance per material class, the compound's (`wheel::ROLLING_RESISTANCE`): tarmac 0.0065 (EU label A),
-  gravel 0.018 (CRREL TR-10-11 MPG), snow 0.015 (guess in the packed-snow band), others tarmac's (guess).
+- Rolling resistance per material class, the compound's (`wheel::ROLLING_RESISTANCE`): tarmac 0.0095 (rally tread,
+  label class D; 0.0065 before the evidence round), gravel 0.018 (CRREL TR-10-11 MPG), snow 0.015 (guess in the
+  packed-snow band), rock 0.02, grass (class 5 on soil) 0.05, the fallback and ice tarmac's.
   `tyre-model.md` "Rolling resistance".
 - Refused: snow (live, launcher): ice under snow stages (class 5 hard) needs the studded level and the low-μ slip
   stiffnesses, not behind the wheel interface. Gravel for a `--car-spec` car (no pack wheel, no loose calibration).

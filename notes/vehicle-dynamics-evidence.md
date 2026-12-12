@@ -8,6 +8,12 @@ C supplier catalogue, 2 secondary (review, handbook, model), F forum/blog. Confi
 Most rows are fallbacks: NGP packs state the value in the core and only an AC or synthetic car reaches them;
 rows marked **live** act on every car today.
 
+Applied (2026-12-12, `physics/car-evidence-fallbacks`; `notes/physical-car.md` "Fidelity round: evidence
+fallbacks"): wheel spin inertia `defaults::wheel_spin_inertia`, efficiency by layout, dampers 4500/6500, anti-roll
+stiffness by surface, unsprung 45 kg, spring 30/55 kN/m by surface, the clutch bite shape, rolling resistance tarmac
+0.0095 / rock 0.02 / grass 0.05. Wheel-stated fallbacks enter the element through `× MR²`. Not applied (want a spec
+field): shift times by gearbox kind, steering lock, air density, clutch capacity, WRC aero class.
+
 ## Driveline
 
 | Constant (code) | Ours | Evidence | Sources | Conf. | Recommendation |
