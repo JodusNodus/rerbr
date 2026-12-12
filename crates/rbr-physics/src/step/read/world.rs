@@ -50,6 +50,17 @@ impl WorldQuery for StageWorld<'_> {
         })
     }
 
+    fn ground_triangles(&self, low: [f32; 3], high: [f32; 3], out: &mut Vec<[[f32; 3]; 3]>) {
+        let mut mem = self.image();
+        self.runner.with_held(|held| {
+            let mut view = match held {
+                Some(t) => t.car.collision.view(&mut mem).with_entities(Some(&t.entities)),
+                None => CollisionView::image(&mut mem),
+            };
+            view.ground_triangles(low, high, out)
+        })
+    }
+
     fn surface(&self, tag: u32) -> SurfaceRead {
         use crate::physics_core::layout::material;
         let mem = &*self.image();

@@ -118,7 +118,8 @@ Missing now (each a slice of its own, bit-exact for NGP, `scripts/same-build.sh`
    a `Playback` wrapper; `place` unimplemented (no placement path from `Playback`). This is what
    `rerbr-car-tests` runs NGP through.
 5. The world step with a foreign car: the car's body as an entity the world's contacts see (shape, mass, inertia from
-   `BodyRead`, response through `apply_impulse`). Not needed for pads or clean stage runs; needed before live play.
+   `BodyRead`, response through `apply_impulse`). Stage 1 done (body against the ground mesh and the fixed scenery,
+   "Body contacts" below); movable props, fence posts and car-car open.
 6. Car-neutral presentation reads: telemetry, dash, sound and FFB inputs as `WheelRead`/`DriveRead`/`SteerRead`, with
    NGP-only extras (FMOD block, damper payloads, damage) as `Option`s the physical car leaves `None`.
 
@@ -303,9 +304,59 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   school, laps, championships, the measurement modes, `--setup`, `--tyre-tuning`, `--aero`,
   `--telemetry-udp`, `--ffb-levers`, `--ffb-surface` and `--auto-gears on`. The gearbox is manual
   only, with no auto gears or clutch help. Call for help does nothing. No jump-start hold is applied,
-  only the penalty. There is no contact with objects (item 5), and the scenery stays frozen.
+  only the penalty. The body collides with the ground and the fixed scenery ("Body contacts"); props pass
+  through and the scenery stays frozen.
 - Test: `live::tests::the_physical_car_drives_live_in_place_of_ngp_s` (RSF 504 Fiesta: placement,
   settle, idle → first → throttle → left turn, HUD, yaw and force signs).
+
+## Body contacts (contract item 5, stage 1, `physics/car-contacts`)
+
+- Why not NGP's solver: the car's contacts run inside `CollideWork` and the solver over image state (the car's
+  `CSolid` and its grids ids 1-9, the event pool, contact rows, cell links; `notes/physics.md` "Collision and
+  contacts"). A second body would be a `CSolid` built in the image and a world step around it, which changes
+  ported code and NGP's image. Decision 5 is met as "the world finds and resolves the contacts", not by that
+  solver. Nothing ported changed; NGP never runs any of it.
+- Contract: `BodyRead.shape` (`CollisionBox`, centre and half extents in the pose's body frame) and
+  `CarPhysics::apply_impulse(at, impulse)` (world point and N s; the car does `Δv = J/m`, `Δω = I⁻¹ r×J`, and
+  nothing else). `WorldQuery::ground_triangles(low, high, out)` (default none) gives the ground mesh's faces in a
+  box. `NgpCar` returns no shape and panics on `apply_impulse`, since its contacts are the world's own.
+- The car's shape is one box from the core, which has no collision shape. It runs from the tyres' fore and aft
+  edges plus `BODY_OVERHANG` 0.45 m, across to the tyres' outer edges, and from `BODY_CLEARANCE` 0.14 m to
+  `BODY_HEIGHT` 1.40 m over the contact level at init (`defaults.rs`, guesses). NGP's own boxes are in `ngp.*`
+  and not read.
+- World geometry, read only. The ground comes from `CollisionView::ground_triangles`: `query_box_faces` over the
+  probe's collision tree, the `.col` ground the wheels' rays hit. The scenery comes from
+  `step::read::scenery(runner)`: each entity of kind `Solid` with a grid (+0x64), its held position and
+  orientation, its inverse mass, and its `ColGrid` vertices in the solid's frame. RSF 504 has 6199 such
+  solids: 5391 fixed hulls (inverse mass 0) and 808 interactive props. Track-11 has 9688 solids on 25 grids,
+  all 8-vertex boxes. The fixed ones become world-space convex hulls, one hull per grid moved per placement,
+  in 8 m cells; a flat set is thickened 5 cm a side. This takes 6 ms on RSF 504. The hulls are built once
+  (`physical::scenery`) and held by `Physical` (`with_contacts`).
+- Finder (`rbr-standalone` `physics/contacts.rs`), after each car step, inside the box's swept bounds:
+  - the box's 26 surface lattice points against the ground faces (behind a face inside its prism, either
+    under 0.25 m deep or having crossed it since the last step; the nearest face per point) and against the
+    hulls (inside every plane, or having crossed one since the last step);
+  - the faces' and hulls' vertices, and their edges clipped to the box, inside the box, pushed out through the
+    box's nearest face.
+- Solver: sequential impulses on a copy of the body's velocities, 10 iterations. The normal impulse is
+  non-negative; restitution is 0.2 above 1 m/s of approach; Coulomb friction is 0.5. A velocity bias works
+  off the depth over 5 mm slop at depth/0.05 s, capped at 1 m/s, so it does not depend on the step. Each
+  contact's total goes to `apply_impulse`.
+- Tests:
+  - `physics::contacts::tests`: hulls, a thin post through the box's side, a crossing.
+  - `rerbr-car-physics` `an_impulse_changes_momentum_and_energy_as_a_rigid_body`.
+  - `physics::contact_runs::the_physical_car_s_body_meets_the_stage` (RSF 504 Fiesta, at 1/720 s and 7 ms;
+    traces in `/tmp/rerbr-contacts/`). Into a tree (0.6 m across) at 20 m/s and a 1.1 x 2.0 m post at 15 m/s,
+    no throttle: both stop with the centre 1.8-1.9 m short of the near face (the box's front reaches 1.88 m),
+    0-0.06 m/s at 3 s, never faster after the contact, energy only lost. Dropped on its roof from 1.5 m: rests
+    upside down, the deepest box point 5-7 mm under the ground. Dropped upright from 2 m: the box stays 36 mm
+    clear.
+  - Contact cost per car step: 4.5-9 µs driving into an object, 12 µs resting on the wheels (the ground faces
+    are still fetched), 47-51 µs resting on the roof (every lattice point touching).
+- Stage 2 (open): props (inverse mass > 0: cones, logs, signs, bales; 808 on RSF 504) need their own bodies
+  stepped against ours, with their sleep and wake. Fence posts are cell-filed dummies (`HeldDummy`) that the
+  cloth's fences hang on. Neither is the static solver's work. Both cars as bodies (car-car), damage and the
+  wall emits (`brake_wall_contact`, the outside-assistance code) are later still.
 
 ## Fidelity round: per-surface body values, anti-roll bars (`physics/car-variant-body`)
 

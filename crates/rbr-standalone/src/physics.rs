@@ -20,6 +20,7 @@ use crate::stage::StageData;
 
 /// `PhysicsEngine.MaxTimeStep` of the retail `physics.lsp`, for an image that does not hold the loaded definition.
 pub const DT: f32 = rbr_recording::STEP_SECONDS;
+pub mod contacts;
 mod layout;
 pub mod ngp_car;
 pub mod physical;
@@ -233,3 +234,5 @@ pub fn on_big_stack<T: Send>(f: impl FnOnce() -> T + Send) -> std::thread::Resul
 pub fn run_guarded<T: Send>(what: &str, f: impl FnOnce() -> Result<T, String> + Send) -> Result<T, String> {
     on_big_stack(f).unwrap_or_else(|e| Err(format!("{what} panicked outside a step: {}", why(&*e))))
 }
+#[cfg(test)]
+mod contact_runs;

@@ -295,7 +295,8 @@ One seam: `Profile` gains which car it steps; `Live` branches on it in exactly t
 
 ### Later
 
-- **L1 Collisions (contract item 5):** `BodyRead` shape + `apply_impulse` on the trait
+- **L1 Collisions (contract item 5):** stage 1 done (`physical-car.md` "Body contacts": ground and fixed
+  scenery); `BodyRead` shape + `apply_impulse` on the trait
   (traits.rs doc), world step seeing our car as an entity; then fences/walls/objects, wall
   emits, damage.
 - **L2 Damage/detach/doors/particles payloads, lamps events, engine fires/speech, HUD signals,

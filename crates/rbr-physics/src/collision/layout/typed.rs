@@ -779,6 +779,56 @@ impl<'a> CollisionView<'a> {
             soil_depth,
         })
     }
+
+    /// The ground mesh's triangles in the box `low..high` (world, m) into `out` (cleared first): the leaves
+    /// `query_box_faces` lists over the probe's collision system (the tree [`CollisionView::ground_hit`] walks), the
+    /// faces whose own bounds meet the box, as `[v0, v1, v2]` wound so that `(v2 - v0) x (v1 - v0)` is the face's outward
+    /// normal (the side `ray_triangle` hits from). Staged in the same scratch, the probe's path untouched.
+    pub fn ground_triangles(&mut self, low: [f32; 3], high: [f32; 3], out: &mut Vec<[[f32; 3]; 3]>) {
+        use crate::collision::mesh::query_box_faces;
+        use crate::collision::mesh_hit::face_vertex;
+        use crate::stage::layout::CollisionQuery;
+
+        out.clear();
+        const CENTRE: u32 = GROUND_SCRATCH + 0x60;
+        const HALF: u32 = GROUND_SCRATCH + 0x70;
+        const TMP: u32 = GROUND_SCRATCH + 0x80;
+        const LIST: u32 = GROUND_SCRATCH + 0x100;
+        if self.mem.try_read(GROUND_SCRATCH, 4).is_none() {
+            prepare_ground_scratch(self.mem);
+        }
+        let centre: [f32; 3] = std::array::from_fn(|k| (low[k] + high[k]) * 0.5);
+        let half: [f32; 3] = std::array::from_fn(|k| (high[k] - low[k]).abs() * 0.5);
+        for k in 0..3 {
+            self.mem.set_f32(CENTRE + 4 * k as u32, centre[k]);
+            self.mem.set_f32(HALF + 4 * k as u32, half[k]);
+        }
+        let grid = CollisionQuery::WheelProbe.system(self.mem);
+        if query_box_faces(self, grid, CENTRE, HALF, LIST, TMP) == 0 {
+            return;
+        }
+        for index in 1..=self.list_len(LIST) {
+            let record = self.list_record(LIST, index);
+            let node = self.tree_node(record);
+            let base = self.mesh_table(grid, node.table());
+            if base == 0 {
+                continue;
+            }
+            for face_index in 0..node.faces() {
+                let face = self.tree_face(node.link, face_index);
+                let bytes = self.face_bytes(face);
+                let v = |slot: usize| {
+                    let p = self.mesh_vertex(base, face_vertex(&bytes, slot));
+                    [p.x, p.y, p.z]
+                };
+                let tri = [v(0), v(1), v(2)];
+                let outside = (0..3).any(|k| tri.iter().all(|p| p[k] < low[k]) || tri.iter().all(|p| p[k] > high[k]));
+                if !outside {
+                    out.push(tri);
+                }
+            }
+        }
+    }
 }
 
 impl Raw for CollisionView<'_> {

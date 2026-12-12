@@ -626,7 +626,8 @@ fn run_stage_one(
     let total = f64::from(*stage_data.track_values.last().unwrap_or(&0.0));
     let target = STAGE_TARGET_M.min((total - 1.0 - start_dist).max(0.0));
     let stop = (start_dist + target) as f32;
-    let physical = crate::physics::physical::Physical::new(pcar, &entry.spec, line, start_pose, None);
+    let physical = crate::physics::physical::Physical::new(pcar, &entry.spec, line, start_pose, None)
+        .with_contacts(crate::physics::physical::scenery(live.runner()), None);
     let ours_out =
         crate::autopilot::physical::drive_physical(&live, physical, stage_data, 400_000, None, false, Some(stop));
     let ours_samples: Vec<MetricSample> = ours_out

@@ -17,6 +17,7 @@ rbr-season = { path = "../rbr-season" }
 rbr-counters = { path = "../rbr-counters" }
 rbr-engine = { path = "../rbr-engine" }
 rbr-ffb = { path = "../rbr-ffb" }
+glam = "0.33"
 rbr-formats = { path = "../rbr-formats" }
 rbr-gameplay = { path = "../rbr-gameplay" }
 rbr-physics = { path = "../rbr-physics" }

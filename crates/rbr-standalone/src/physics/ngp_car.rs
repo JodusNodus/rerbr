@@ -144,7 +144,15 @@ impl CarPhysics for NgpRef<'_> {
             inertia: [0.0; 3],
             cg: [0.0; 3],
             angular_velocity: inverse.rotate(world),
+            // NGP's car collides through the world's own solver, its boxes in its files: no shape here.
+            shape: Default::default(),
         }
+    }
+
+    fn apply_impulse(&mut self, at: [f32; 3], impulse: [f32; 3]) {
+        panic!(
+            "NgpRef::apply_impulse: NGP's car takes its contacts from the world's own solver ({impulse:?} at {at:?})"
+        )
     }
 }
 
@@ -201,5 +209,11 @@ impl CarPhysics for NgpCar {
     /// open in the port (`car_body::layout::local_inverse_inertia`) and no read gives a cg plainly.
     fn body(&self) -> BodyRead {
         NgpRef::new(self.runner()).body()
+    }
+
+    fn apply_impulse(&mut self, at: [f32; 3], impulse: [f32; 3]) {
+        panic!(
+            "NgpCar::apply_impulse: NGP's car takes its contacts from the world's own solver ({impulse:?} at {at:?})"
+        )
     }
 }

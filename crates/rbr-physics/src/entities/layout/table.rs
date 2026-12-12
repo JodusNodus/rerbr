@@ -1190,6 +1190,11 @@ impl Entities {
         self.entries[id.index()].world.as_ref().map(Cell::get)
     }
 
+    /// Every entity's id, in address order.
+    pub fn ids(&self) -> impl Iterator<Item = EntityId> {
+        (0..self.entries.len() as u32).map(EntityId)
+    }
+
     /// The id of the entity at `at`.
     pub fn id(&self, at: u32) -> Option<EntityId> {
         self.starts.binary_search(&at).ok().map(|k| EntityId(k as u32))

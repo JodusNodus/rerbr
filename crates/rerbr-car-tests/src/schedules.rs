@@ -594,8 +594,15 @@ mod tests {
             SteerRead { rack: 0.0, steering_torque: 0.0 }
         }
         fn body(&self) -> BodyRead {
-            BodyRead { mass: 1200.0, inertia: [1.0; 3], cg: [0.0; 3], angular_velocity: [0.0; 3] }
+            BodyRead {
+                mass: 1200.0,
+                inertia: [1.0; 3],
+                cg: [0.0; 3],
+                angular_velocity: [0.0; 3],
+                shape: Default::default(),
+            }
         }
+        fn apply_impulse(&mut self, _at: [f32; 3], _impulse: [f32; 3]) {}
     }
 
     struct Empty;
