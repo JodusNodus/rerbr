@@ -115,6 +115,17 @@ impl Car {
         &self.corners[corner].kin
     }
 
+    /// The clutch's transmitted crank torque in the last step, N·m (positive engine-to-wheels; for presentation).
+    pub fn clutch_torque(&self) -> f32 {
+        self.drive_state.clutch_torque
+    }
+
+    /// The engine model's state after the last step and whether the car has a turbo (for presentation: gauges,
+    /// sound).
+    pub fn engine_telemetry(&self) -> (rbr_engine::Telemetry, bool) {
+        (self.drive_state.telemetry(), self.driveline.engine_params.turbo)
+    }
+
     /// The top forward gear (for test drivers).
     pub fn top_gear(&self) -> i32 {
         self.driveline.top_gear()
