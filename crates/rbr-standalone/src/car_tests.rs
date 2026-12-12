@@ -1377,10 +1377,13 @@ fn run_physical_set(
             attempt("build physical", &entry.name, || build_physical_car(&entry.spec, prepared, engine, surface))?;
         let mut car = car;
         place_physical(&mut car, start, ground_z);
-        let world = match (&stage_car, use_stage) {
+        let mut world = match (&stage_car, use_stage) {
             (Some(ngp), true) => PhysWorld::Stage(StageWorld::new(ngp.runner())),
             _ => PhysWorld::Flat(plane.clone()),
         };
+        // Lowered from the init pose the tyres keep their scrub as side force, which holds the car up: every
+        // test starts from the car stood on its wheels, as the live start does.
+        car.settle(dt, &mut world, 2.0);
         Some((car, world))
     };
     // Rest.

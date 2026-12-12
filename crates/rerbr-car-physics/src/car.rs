@@ -97,6 +97,19 @@ impl Car {
         }
     }
 
+    /// Stands the car on its wheels: `seconds` of steps with the brakes held, the tyres let go twice on the way
+    /// down ([`Car::relax_tyres`]), so it rests at its springs' height as a car rolled to the spot does.
+    pub fn settle(&mut self, dt: f32, world: &mut dyn WorldQuery, seconds: f32) {
+        let hold = CarControl { brake: 1.0, handbrake: 1.0, ..CarControl::default() };
+        let steps = (seconds / dt).round() as u32;
+        for k in 0..steps {
+            if k == steps / 2 || k == 3 * steps / 4 {
+                self.relax_tyres();
+            }
+            self.step(dt, &hold, world);
+        }
+    }
+
     /// A corner's kinematics (for tests and reports).
     pub fn kinematics(&self, corner: usize) -> &crate::kinematics::Kinematics {
         &self.corners[corner].kin
