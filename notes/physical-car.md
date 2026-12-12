@@ -278,8 +278,9 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   `sense` and the synthesised frame use the pose at the centre of gravity (`Physical::pose`), like
   NGP's. The start places our cg at the boot's position. Before this, the car stood 1.385 m back
   (Fiesta). Wheel centres in the cg frame match NGP's within 2 mm fore-aft and 6 mm in height. They sit
-  36-40 mm wider per side: the core has no hub offset (NGP's `HubOffset` -0.051). HUB1 is sent as zeros,
-  so the wheels are drawn where our physics has them.
+  36-40 mm wider per side before the hub offset; the core now has it (`tyres[a].hub_offset`) and the kinematics
+  table puts the centre at NGP's hub position (1e-5 m at init). HUB1 is sent as zeros, so the wheels are drawn where
+  our physics has them.
 - Picture: built only from contract reads (`Picture::with_physical`). It holds the FRM1 car and wheel
   poses (`rbr_recording::pose::put_*`), the track word and the brake lamp, HUD2 (gear+1, engine,
   speed), the gearbox and shift points from the spec's ratios (up shifts only), and the dash. The sound
@@ -405,15 +406,15 @@ clutch round (plain, flat, noise 0; `911_sc_rs` for the 911), before -> after: p
 
 ## Spec fields per subsystem
 
-Core has (v4, `rbr_car_spec::car`, `parts`) / missing for the physical car. A "missing" field today sits in `ngp.*`
+Core has (v5, `rbr_car_spec::car`, `parts`) / missing for the physical car. A "missing" field today sits in `ngp.*`
 (name given) or nowhere.
 
 | Subsystem | Core has | Missing |
 | --- | --- | --- |
 | Body | `mass`, `inertia` (roll, pitch, yaw), `cg`, `reference` (frame), `wheelbase` (derived) | collision shape (boxes, `ngp.*`); products of inertia (none in packs) |
-| Suspension | per corner `suspension[w]` strut geometry (`lower_arm_*`, `top_mounts`, `rack_end`, `tie_rod_length`, `platform_height`, `axle_inclination`, `at_init` pose, derived `motion_ratio_at_init`); `corners[w]` `unsprung_mass`, `spring_rate`, `spring_free_strut_length`, helper spring (span, rate), `bump_stop_length`, `droop_stop_length`, effective `bump_stop_rate`, `bump_stop_damping{,_rebound}`, bump/rebound/fast damping (strut lengths along the strut from its foot, the aligned core); `axles[a]` `anti_roll_bar`, fast rebound | the droop stop's rate and force (`DroopStiffness`, 600000 in every pack, still `ngp.*`), the bump rubber's progressive wrapper shaping, where each rate acts is settled for the strut terms and the anti-roll bar (along the strut, per metre of element-travel difference, modelled since the round above), the strut fit's own frame (`StrutDim*`, `vecStrutHub*_SF`: the pose needs it today) |
+| Suspension | per corner `suspension[w]` strut geometry (`lower_arm_*`, `top_mounts`, `rack_end`, `tie_rod_length`, `platform_height`, `axle_inclination`, `at_init` pose with the knuckle points `lower_ball_joint`, `strut_slide_axis`, `tie_rod_outer`, derived `motion_ratio_at_init`); `corners[w]` `unsprung_mass`, `spring_rate`, `spring_free_strut_length`, helper spring (span, rate), `bump_stop_length`, `droop_stop_length`, effective `bump_stop_rate`, `bump_stop_damping{,_rebound}`, bump/rebound/fast damping (strut lengths along the strut from its foot, the aligned core); `axles[a]` `anti_roll_bar`, fast rebound | the droop stop's rate and force (`DroopStiffness`, 600000 in every pack, still `ngp.*`), the bump rubber's progressive wrapper shaping, where each rate acts is settled for the strut terms and the anti-roll bar (along the strut, per metre of element-travel difference, modelled since the round above) |
 | Steering | `steering_wheel_lock_rad`, `rack_travel_per_turn`, `rack_axis`, rack ends and tie rods | column inertia and friction (FFB), power assist |
-| Tyres | `tyre_radius`, `tyres[a]` size and `spin_inertia` (v4) | pressure, mass, hub offset (`HubOffset_NGP`) (the wheel the car fits; the tyre's physics is the library's, decision 2); `rbr_tyre::Wheel` today is NGP's tables (`CrnMyFct_L`, ...) and its `ForceInput::grip` NGP's static friction |
+| Tyres | `tyre_radius`, `tyres[a]` size and `spin_inertia` (v4), `hub_offset` (v5) | pressure, mass (the wheel the car fits; the tyre's physics is the library's, decision 2); `rbr_tyre::Wheel` today is NGP's tables (`CrnMyFct_L`, ...) and its `ForceInput::grip` NGP's static friction |
 | Surfaces | (world, not car) | the tyre's friction per surface class: NGP's `SFric`/`WetSlope` per tyre type; a world-or-tyre decision (questions) |
 | Engine | `torque` curve, `idle_rpm`, `rev_limit_rpm`, `inertia`, `displacement`, `brake_coefficient`, `inlet_area`, `torque_cut`, `turbo` (derived view) | cylinders and compression (the engine library's class rules from folder/group/year); `rbr_engine::Params` is built from the core in `rerbr-car-physics` (the NGP runner still fills it from the image for `experimental`) |
 | Driveline | `layout`, `gear_ratios`, `reverse_ratio`, `final_drive`, `efficiency`, `gearbox_inertia`, `rear_torque_split`, diffs (`kind`, `preload_torque`, `scale_torque` for a mapped diff, `lock_power`, `lock_coast`, layered `lock_throttle`/`lock_brake`/`lock_speed`), shift times | clutch capacity and inertia (none in packs), wheel and shaft inertia, drop gear, shaft compliance |

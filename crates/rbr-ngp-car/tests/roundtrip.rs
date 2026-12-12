@@ -197,3 +197,21 @@ fn strut_rate_factors_hub_offsets_and_knuckle_points() {
     }
     eprintln!("strut-rate factors {lo:.4}..{hi:.4}, largest left/right difference {asym:.2e}, strut length at rest within {worst_len:.2e} m");
 }
+
+/// A version 4 file of an import (the strut rates NGP's figures) upgrades to exactly the version 5 import.
+#[test]
+fn a_version_4_import_upgrades_to_the_version_5_import() {
+    let Some(packs) = pack_folders() else {
+        eprintln!("RBR_CAR_PACKS unset: skipped");
+        return;
+    };
+    for (name, pack) in packs.iter().filter(|p| !p.0.ends_with(".zip")).take(6) {
+        let car = import(name, pack).unwrap().car;
+        let mut old = rbr_ngp_car::ngp_meaning(&car).unwrap();
+        old.version = 4;
+        let text = old.to_json();
+        assert!(Car::from_json(&text).is_err(), "{name}: a version 4 NGP car must not read as version 5");
+        let up = rbr_ngp_car::upgrade(&text).unwrap();
+        assert_eq!(up, car, "{name}: the upgrade differs from the import");
+    }
+}

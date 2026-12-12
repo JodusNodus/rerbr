@@ -93,7 +93,7 @@ fn run() -> Result<(), String> {
             Ok(())
         }
         Some("export") if args.len() == 3 => {
-            let car = Car::read(Path::new(&args[1]))?;
+            let car = rbr_ngp_car::read_car(Path::new(&args[1]))?;
             write_dir(&export(&car)?, Path::new(&args[2]))
         }
         _ => Err("usage: ngp-car coverage PACK... | import PACK OUT.json | export CAR.json OUT_DIR | fill CAR.json OUT.json [--corpus DIR...] | pose PACK T_LF T_RF T_LR T_RR (the wheels' poses at strut travels, m; `-` for the rest travel)".into()),

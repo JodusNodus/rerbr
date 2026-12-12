@@ -1408,6 +1408,27 @@ pub fn init_nodes(car: &Car, surface: &str) -> Result<BTreeMap<String, Vec<rbr_f
     Ok(out)
 }
 
+/// A car from its JSON, any version: a version 4 or older car holding an NGP pack's strut rates in their old
+/// meaning (`rbr_car_spec::car::VERSION_5`) is written back to its pack's files as it stands and imported again, which
+/// converts the rates exactly (the factors are the pack's own); every other car reads as [`Car::from_json`] reads it.
+pub fn upgrade(text: &str) -> Result<Car, String> {
+    let (car, ngp_rates) = Car::from_json_keeping_strut_rates(text)?;
+    if !ngp_rates {
+        return Ok(car);
+    }
+    let mut out = import(&car.name, &export_as_is(&car)?)?.car;
+    out.group = car.group.clone();
+    out.year = car.year;
+    out.source = car.source.clone();
+    Ok(out)
+}
+
+/// [`upgrade`] from a file.
+pub fn read_car(path: &Path) -> Result<Car, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    upgrade(&text).map_err(|e| format!("{}: {e}", path.display()))
+}
+
 /// The car with its strut rates in NGP's meaning (see [`strut_rates`]): the factors come from the geometry the
 /// car's own pack has, which the rates do not change, so a first fill of the holes gives them.
 pub fn ngp_meaning(car: &Car) -> Result<Car, String> {

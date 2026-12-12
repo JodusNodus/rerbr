@@ -36,8 +36,8 @@ struct WheelState {
     v_forward: f32,
     /// The tyre's loaded radius from its last step, m (the unloaded radius at placement).
     loaded_radius: f32,
-    /// The tyre's in-plane force on the wheel from its last step, world (the jacking term of the normal load).
-    tangential: Vec3,
+    /// The tyre's in-plane force per newton of load from its last step, world (the jacking term of the normal load).
+    traction: Vec3,
 }
 
 /// Our physical car, built from a spec's core.
@@ -274,10 +274,10 @@ impl CarPhysics for Car {
                 probes[rgt].element_force += fr;
             }
         }
-        // The normal loads: the element forces through the wheels' paths (virtual work), less the share the tyres'
-        // in-plane forces of the last step carry along the path (jacking).
+        // The normal loads: the element forces through the wheels' paths (virtual work), with the share the tyres'
+        // in-plane forces carry along the path (jacking) at the last step's force per newton of load.
         let loads: [f32; 4] =
-            std::array::from_fn(|i| probes[i].normal_load(probes[i].element_force, self.wheels[i].tangential));
+            std::array::from_fn(|i| probes[i].normal_load(probes[i].element_force, self.wheels[i].traction));
         let mut frames = [(Vec3::ZERO, Vec3::ZERO); 4];
         for (i, probe) in probes.iter().enumerate() {
             self.wheels[i].load = loads[i];
@@ -290,7 +290,7 @@ impl CarPhysics for Car {
                 self.wheels[i].moment_up = 0.0;
                 self.wheels[i].left = 0.0;
                 self.wheels[i].v_forward = 0.0;
-                self.wheels[i].tangential = Vec3::ZERO;
+                self.wheels[i].traction = Vec3::ZERO;
                 continue;
             }
             let hit = probe.hit.expect("on the ground has a hit");
@@ -306,7 +306,7 @@ impl CarPhysics for Car {
             let n = probe.normal;
             let contact = probe.centre_world - n * self.wheels[i].loaded_radius;
             let arm = contact - self.pos_cg;
-            let v_contact = self.vel_cg + omega_world.cross(arm) + probe.j_world * probe.rate;
+            let v_contact = self.vel_cg + omega_world.cross(arm) + probe.j_contact * probe.rate;
             let spin_world = r * probe.pose.spin_axis;
             let (fwd_w, left_w) = self.ground_frame(i, spin_world, n);
             frames[i] = (fwd_w, left_w);
@@ -339,7 +339,8 @@ impl CarPhysics for Car {
             self.wheels[i].moment_up = contact_force.moment_up;
             self.wheels[i].left = contact_force.left;
             self.wheels[i].v_forward = v_fwd;
-            self.wheels[i].tangential = fwd_w * contact_force.forward + left_w * contact_force.left;
+            let tangential = fwd_w * contact_force.forward + left_w * contact_force.left;
+            self.wheels[i].traction = if loads[i] > 1.0 { tangential / loads[i] } else { Vec3::ZERO };
         }
 
         // Body forces and torques about the centre of gravity: each contact's force at its contact point (the

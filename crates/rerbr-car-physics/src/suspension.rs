@@ -157,6 +157,10 @@ pub struct Probe {
     pub centre_world: Vec3,
     /// `J` in the world.
     pub j_world: Vec3,
+    /// The contact point's path per metre of travel (world): `J` plus the knuckle's turn (camber and bump steer)
+    /// swinging the point one loaded radius below the centre. The tyre's forces act there and its slip is
+    /// measured there, so this, not `J`, carries the jacking and the scrub; its part along the normal is `J`'s.
+    pub j_contact: Vec3,
     /// The ground's unit normal (world), up where there is no ground.
     pub normal: Vec3,
     /// The ground hit, where there is one.
@@ -164,9 +168,13 @@ pub struct Probe {
 }
 
 impl Probe {
-    /// The normal load for the element force `element` (N along the element) with the tyre's in-plane force
-    /// `tangential` on the wheel (world, from its last step): virtual work through `J`, `(N n + F_t) . J = element`.
-    pub fn normal_load(&self, element: f32, tangential: Vec3) -> f32 {
+    /// The normal load for the element force `element` (N along the element): virtual work through `J` with the
+    /// contact's whole force, `(N n + F_t) . J_c = element` (`J_c` the contact point's path, `n . J_c = n . J`). The tyre's in-plane force scales with its load, so it
+    /// enters per newton of load, `F_t = N t` with `t` (`traction`, world) from the wheel's last step:
+    /// `N = element / ((n + t) . J_c)`. Taking `t` rather than the last step's force keeps the load's own response
+    /// in the step (a lagged force turns a step-to-step load wobble into a growing one). The denominator is kept
+    /// to at least half of `n . J`, where the in-plane force would carry most of the element's.
+    pub fn normal_load(&self, element: f32, traction: Vec3) -> f32 {
         if !self.on_ground {
             return 0.0;
         }
@@ -174,7 +182,8 @@ impl Probe {
         if nj <= 1e-3 {
             return 0.0;
         }
-        ((element - tangential.dot(self.j_world)) / nj).max(0.0)
+        let den = (nj + traction.dot(self.j_contact)).max(0.5 * nj);
+        (element / den).max(0.0)
     }
 }
 
@@ -240,6 +249,8 @@ pub fn probe(
         None => (q_min, false, up_world),
     };
     let (pose, centre_world, j_world) = at(travel);
+    let turn = (*r * pose.spin_axis).cross(*r * pose.spin_rate);
+    let j_contact = j_world + turn.cross(-normal * loaded_radius);
     let rate = if dt > 0.0 { ((travel - prev_travel) / dt).clamp(-8.0, 8.0) } else { 0.0 };
     let element_spring = corner.static_force(travel);
     let element_force = element_spring + corner.damping_force(travel, rate);
@@ -252,6 +263,7 @@ pub fn probe(
         pose,
         centre_world,
         j_world,
+        j_contact,
         normal,
         hit,
     }

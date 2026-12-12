@@ -694,7 +694,13 @@ fn overlay(out: &mut Car, source: &Car) {
         out.steering.rack_travel_per_turn = source.steering.rack_travel_per_turn;
     }
     out.steering.ratio = source.steering.ratio;
+    // The source's tyres, but the hub offset the filled pack's hub points carry (the reference tyre's, `Params`)
+    // where the source states none (an AC car's geometry is at the wheel centre).
+    let offsets = out.tyres.clone().map(|t| t.hub_offset);
     out.tyres = source.tyres.clone();
+    for (t, off) in out.tyres.iter_mut().zip(offsets) {
+        t.hub_offset = t.hub_offset.or(off);
+    }
     out.axle_geometry = source.axle_geometry.clone();
 }
 

@@ -28,6 +28,9 @@ pub struct Pose {
     pub j: Vec3,
     /// The steering (kingpin) axis, unit, upward: the line the knuckle turns about as the rack moves.
     pub steer_axis: Vec3,
+    /// `d(spin_axis)/dq`, per m: the knuckle's turn with travel (camber and bump steer), `spin_axis x spin_rate`
+    /// being its rotation per metre about any axis but the spin axis.
+    pub spin_rate: Vec3,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -338,7 +341,7 @@ impl Kinematics {
         let row = |is: usize| {
             let a = &self.nodes[is * self.nq + iq];
             if self.nq < 2 {
-                return (a.centre, a.j, a.spin, a.steer);
+                return (a.centre, a.j, a.spin, a.steer, DVec3::ZERO);
             }
             let b = &self.nodes[is * self.nq + iq + 1];
             let h = self.dq;
@@ -350,20 +353,24 @@ impl Kinematics {
             let j = (a.centre * (6.0 * t2 - 6.0 * t) + b.centre * (-6.0 * t2 + 6.0 * t)) / h
                 + a.j * (3.0 * t2 - 4.0 * t + 1.0)
                 + b.j * (3.0 * t2 - 2.0 * t);
-            (centre, j, a.spin.lerp(b.spin, t), a.steer.lerp(b.steer, t))
+            (centre, j, a.spin.lerp(b.spin, t), a.steer.lerp(b.steer, t), (b.spin - a.spin) / h)
         };
-        let (c0, j0, sp0, st0) = row(is);
-        let (centre, j, spin, steer) = if self.ns > 1 && ts > 0.0 {
-            let (c1, j1, sp1, st1) = row(is + 1);
-            (c0.lerp(c1, ts), j0.lerp(j1, ts), sp0.lerp(sp1, ts), st0.lerp(st1, ts))
+        let (c0, j0, sp0, st0, sr0) = row(is);
+        let (centre, j, spin, steer, spin_rate) = if self.ns > 1 && ts > 0.0 {
+            let (c1, j1, sp1, st1, sr1) = row(is + 1);
+            (c0.lerp(c1, ts), j0.lerp(j1, ts), sp0.lerp(sp1, ts), st0.lerp(st1, ts), sr0.lerp(sr1, ts))
         } else {
-            (c0, j0, sp0, st0)
+            (c0, j0, sp0, st0, sr0)
         };
+        let len = spin.length();
+        let spin_unit = spin / len;
         Pose {
             centre: centre.as_vec3(),
-            spin_axis: spin.normalize().as_vec3(),
+            spin_axis: spin_unit.as_vec3(),
             j: j.as_vec3(),
             steer_axis: steer.normalize().as_vec3(),
+            // The unit axis' derivative: the interpolant's, less its part along the axis, over its length.
+            spin_rate: ((spin_rate - spin_unit * spin_rate.dot(spin_unit)) / len).as_vec3(),
         }
     }
 
