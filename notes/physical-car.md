@@ -256,8 +256,8 @@ First run (5 km; ours vs NGP seconds, RMS km/h): 504 — Alpine 250.0/240.8 (+3.
 253.9/264.0 (−3.8 %, 1.9; NGP stuck and recovered three times near 3.1 km), Fiesta 261.4/237.5 (+10.1 %,
 16.0); 345 — Alpine 415.5/385.4 (+7.8 %, 10.0), Citroën 413.6/396.6 (+4.3 %, 3.4), Fiesta 401.6/380.4
 (+5.6 %, 10.7); 53/84 rows pass, no whole-test failures. Off-line maxima track NGP's closely on gravel
-(1.25-1.37 m both) and sit 0.6-1.7 m wider on 504. On gravel the brush runs at the world's friction (the
-loose tyre is not wired): all three cars complete the 5 km and the Citroën the whole 19.2 km stage
+(1.25-1.37 m both) and sit 0.6-1.7 m wider on 504. On gravel the brush ran at the world's friction then (loose-v1
+since, "Loose tyre" below): all three cars complete the 5 km and the Citroën the whole 19.2 km stage
 (`--physics physical --autopilot`, 260085 steps, finish reached) with no spin, off-road or fall end, but
 corner minima sit well under NGP's (e.g. Fiesta at 360 m: 65 vs 83 km/h) — there is less lateral grip
 than NGP's loose model gives, and the tracking guard does the rest. Full-stage `--physics physical` runs
@@ -267,10 +267,10 @@ make the relative band dominate the worst list; an absolute floor for that metri
 ## Live drive (`physics/car-live`, plan `notes/physical-live-plan.md`)
 
 `rbr-standalone --live ... --physics physical [--ffb-tyres MM]` drives our car in the game window on a tarmac
-stage. The launcher starts it from Settings > Experimental's "Physical car (dev preview)" switch, then Rally >
-Start on a tarmac stage in a pack car (`cameras-hud-launcher.md`: the command, what it leaves out, the refusals
-shown before Start; nothing is kept). Another surface is refused
-(`... drives tarmac stages only`). Build and placement are slice 4's (`physics/physical.rs`, shared with
+or gravel stage. The launcher starts it from Settings > Experimental's "Physical car (dev preview)" switch, then Rally >
+Start on a tarmac or gravel stage in a pack car (`cameras-hud-launcher.md`: the command, what it leaves out, the
+refusals shown before Start; nothing is kept). Snow is refused, and gravel for a `--car-spec` car
+(`physical::drivable`; "Loose tyre" below). Build and placement are slice 4's (`physics/physical.rs`, shared with
 the autopilot). NGP's car is booted and never stepped. `Game` steps our car once per game step at the
 live clock's 1/720 s through `PhysicalStep` (a `PhysicsStep`) against a `StageWorld` made each frame.
 Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState::sample`).
@@ -307,6 +307,36 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   only the penalty. There is no contact with objects (item 5), and the scenery stays frozen.
 - Test: `live::tests::the_physical_car_drives_live_in_place_of_ngp_s` (RSF 504 Fiesta: placement,
   settle, idle → first → throttle → left turn, HUD, yaw and force signs).
+
+## Loose tyre (`physics/car-loose-tyre`)
+
+- `wheel::Brush::with_loose(compound, loose)`: on soil (`Surface::soil_depth > 0`) the wheel runs loose-v1
+  (`loose::eval`: gravel's shear law and berm by the gravel class's share at the soil depth, snow's levels by the snow
+  share, the flat brush on other soils), on hard ground the brush; one carcass state across the change, weight 1 to
+  standstill, as `rbr-tyre`'s hook. The contract already carried class, blend, wetness and soil depth (`GroundHit`,
+  `StageWorld`): no contract change. Not carried over from the hook: NGP's soil lateral force on top, the soil/hard
+  friction blend by sink depth (the world gives the hard material's levels), temperatures.
+- Compound: the race's tyre kind (`boot::Race::tyre`, NGP's default for the surface: tarmac 0, gravel 4, snow 6), the
+  brush compound and the loose tyre (`rbr_tyre::fit::loose`, `Tuning::MODEL`) from the same pack wheel
+  (`car_tests::prepare_tyres`). Before, every run took kind 0 (the dry tarmac tyre) on any surface. Pads keep kind 0
+  on `pad-tarmac`; `--stage pad-gravel` now takes the pad's surface and tyre, and the flat plane carries the pad's
+  soil depth.
+- Rolling resistance per material class, the compound's (`wheel::ROLLING_RESISTANCE`): tarmac 0.0065 (EU label A),
+  gravel 0.018 (CRREL TR-10-11 MPG), snow 0.015 (guess in the packed-snow band), others tarmac's (guess).
+  `tyre-model.md` "Rolling resistance".
+- Refused: snow (live, launcher): ice under snow stages (class 5 hard) needs the studded level and the low-μ slip
+  stiffnesses, not behind the wheel interface. Gravel for a `--car-spec` car (no pack wheel, no loose calibration).
+- RSF 345, first 5 km, autopilot (ours/NGP s, speed RMS km/h, corner minima ours/NGP median, before → after):
+  Alpine 400.8 → 394.6 / 385.4 (+4.0 → +2.4 %), RMS 2.7 → 1.6, 0.947 → 0.944; Citroën C2 408.3 → 406.4 / 396.6
+  (+2.9 → +2.5 %), 2.0 → 1.8, 0.942 → 0.931; Fiesta 384.2 → 385.2 / 380.4 (+1.0 → +1.3 %), 1.1 → 1.0, 0.954 → 0.951.
+  The corner minima sit at the autopilot's planned speeds on both tyres (e.g. Fiesta 360 m 81.4 → 81.2 against
+  83.3 km/h): the stage metric does not see the grip. RSF 504 moved too (soil at the road edges, per-class rolling):
+  times −0.5 → −1.6 %, −5.0 → −5.9 %, +0.3 → −0.5 %; off-line maxima 5.0-5.7 → 2.9-3.5 m (NGP 4.1-7.0).
+- `pad-gravel` (plain, `--ct-world stage`, noise 0, accel/brake/coast/circle; ours before → after, NGP): passes
+  16 → 29 of 81. Circle peak g 0.78/0.76/0.75 → 0.85/0.85/0.92 (NGP 0.86/0.90/0.91; Alpine/C2/Fiesta); coast crr
+  0.006-0.011 → 0.0175-0.0198 (NGP 0.018-0.021); locked braking from 100 km/h 4.96-5.11 → 8.0-8.3 m/s² (NGP
+  7.4-7.7: loose-v1's berm, which NGP's tyre has not), distance 76-78 → 46.5-48.3 m (NGP 50.4-52.2); threshold
+  braking 6.4-7.7 → 7.3-7.8 m/s² (NGP 6.6-7.2).
 
 ## Fidelity round: per-surface body values, anti-roll bars (`physics/car-variant-body`)
 
@@ -578,8 +608,7 @@ tyre's: with NGP's tyre the car's brakes and weight transfer are right (-1.1 %),
 fall is the gap (its calibration matches NGP's peaks, not its locked slide). CG sits 11 mm low (was +4 mm
 with the `EffWheelRadius` hub radius): per car the shift is (Eff - outer) + penetration, so the game's hub
 height lies between the fitted outer radius deflected and Eff deflected — an open question for the radius
-the hub placement should query. Left out: wet and loose behaviour (the brush runs on soil at the world's
-friction, loose-v1 not wired; the NGP adapter has no soil, thermal or wear, and its sticking state omits
+the hub placement should query. Left out: wet behaviour (loose-v1 since `physics/car-loose-tyre`, "Loose tyre" below; the NGP adapter has no soil, thermal or wear, and its sticking state omits
 the camber growth term).
 
 Rolling resistance (`physics/tyre-rolling`): the brush returned it as a drag force on the car, which the

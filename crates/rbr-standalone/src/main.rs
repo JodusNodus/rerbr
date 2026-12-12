@@ -242,15 +242,10 @@ fn live(args: &Args, data: &Data, race: &boot::Race, stage: &StageData) -> ExitC
     let r = run_guarded("the live run", || {
         let mut live = live::Live::boot(data, &args.stage, race, stage, args.marker_settings, true)?;
         if args.physics.is_physical() {
-            // Our physical car in place of NGP's (tarmac only: the brush runs on loose ground at the world's
-            // friction, the loose tyre is not wired yet); its force is its tyres' (decision 9).
-            if race.surface != "tarmac" {
-                return Err(format!(
-                    "--physics physical --live drives tarmac stages only, and {} is {}",
-                    args.stage, race.surface
-                ));
-            }
+            // Our physical car in place of NGP's; its force is its tyres' (decision 9).
             let chosen = physical::race_car(race, args.pack_car.spec.as_deref())?;
+            physical::drivable(race, &chosen)
+                .map_err(|why| format!("--physics physical --live: {} ({why})", args.stage))?;
             let car = physical::build(data, race, &chosen, args.physics.engine)?;
             let trail = args.ffb_tyres.unwrap_or(rbr_ffb::tyre_ffb::SUGGESTED_TRAIL);
             live.set_physical_car(car, &chosen.spec, trail);
