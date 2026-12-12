@@ -146,8 +146,10 @@ impl Form {
             } else {
                 kit::status_dot(ui, ERROR, "First source not found");
             }
-            if self.drive_physics() != PhysicsProfile::Ngp {
-                kit::status_dot(ui, WARN, "Experimental physics");
+            match self.drive_physics() {
+                PhysicsProfile::Ngp => {}
+                PhysicsProfile::Physical => kit::status_dot(ui, WARN, "Physical car (dev preview)"),
+                _ => kit::status_dot(ui, WARN, "Experimental physics"),
             }
             match &readiness {
                 Some(issue) => {

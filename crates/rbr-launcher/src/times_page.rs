@@ -296,7 +296,9 @@ impl Form {
     /// A drive's start, with its arguments: its replay and the physics it steps, to log at its exit.
     pub(crate) fn times_drive_started(&mut self, args: &[String]) {
         let replay = args.windows(2).find(|pair| pair[0] == "--save-replay").map(|pair| PathBuf::from(&pair[1]));
-        self.times.pending = replay.map(|path| (path, self.drive_physics().id()));
+        // The physical car's preview keeps no times (it records no replay either).
+        let physics = self.drive_physics();
+        self.times.pending = replay.filter(|_| physics.keeps_records()).map(|path| (path, physics.id()));
     }
 
     /// The viewer's exit: logs the drive's run when it finished.

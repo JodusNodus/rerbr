@@ -290,6 +290,8 @@ One seam: `Profile` gains which car it steps; `Live` branches on it in exactly t
 - **E4 Launcher hidden flag:** `rbr-launcher/src/physics.rs` accept `"physical"` in
   `from_flag/parse` (session-only, not the Settings switch; keep `Choice::ALL`/page unchanged
   unless deliberately surfacing it); args = `--physics physical`, `keeps_championship=false`.
+  Done (`physics/car-launcher`): surfaced deliberately as its own Settings switch, "Physical car (dev
+  preview)", saved like the others; the command and refusals in `cameras-hud-launcher.md`.
 
 ### Later
 

@@ -306,6 +306,10 @@ impl Form {
         if let Some(reason) = car.unavailable() {
             return Some(Issue { text: format!("{}: {reason}", car.name), fix: None });
         }
+        let surface = self.catalog.maps.get(self.map).map_or(0, crate::catalog::Map::surface);
+        if let Some(text) = self.drive_physics().refusal(car, surface, self.page) {
+            return Some(Issue { text: text.into(), fix: None });
+        }
         self.selection().err().map(|text| Issue { text, fix: None })
     }
 
