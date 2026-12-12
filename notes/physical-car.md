@@ -473,7 +473,8 @@ clutch round (plain, flat, noise 0; `911_sc_rs` for the 911), before -> after: p
     gives carries the lateral transfer; NGP's travel force does not route it that way. This is not
     fitted.
   - Roll travels are now element travel (a measurement change).
-- 1/720 s (`--ct-step 0.0013888889`): stable on the 8 cars. Pass 164/336.
+- 1/720 s (`--ct-step 0.0013888889`): stable on the 8 cars. Pass 168 -> 164/336: brake-threshold
+  10 -> 28/32, circle 10 -> 35/56, rest 70 -> 72/80, roll 78 -> 28/96.
   - Rest cg is +13 mm: the tyres hold the scrub of the settle at standstill, up to about 2 kN a side.
     At 7 ms the tyre lets it go.
   - At 7 ms the Lada VFTS settles into a step-to-step heave, loads +-1 %. The car before this round
