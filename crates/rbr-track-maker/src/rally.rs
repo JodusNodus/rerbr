@@ -884,9 +884,19 @@ pub fn draw(d: &mut Drawn, item: Item, p: P, r: [f64; 2], f: [f64; 2], wall: Opt
         Item::AntiCutBeacon => anticut_beacon(d, p, r, f),
         Item::Control { face, warning } => control_board(d, face, warning, p, r, f),
         Item::Banner { finish } => banner(d, finish, p, r, f),
-        // No tent in a hedge or a house.
-        Item::Gazebo if (ctx.blocked)(p[0], p[1]) => {}
-        Item::Gazebo => gazebo(d, p, r, f),
+        // No tent in a hedge, a house or the road: it moves up to 10 m along the road to stand free, or is left out.
+        Item::Gazebo => {
+            let free = |q: [f64; 2]| {
+                let at = |x: f64, y: f64| [q[0] + r[0] * x + f[0] * y, q[1] + r[1] * x + f[1] * y];
+                [at(0., 0.), at(-1.5, -1.5), at(1.5, -1.5), at(1.5, 1.5), at(-1.5, 1.5)]
+                    .iter()
+                    .all(|c| !(ctx.blocked)(c[0], c[1]) && (ctx.clear)(c[0], c[1]) >= 0.3)
+            };
+            let spot = [0., 5., -5., 10., -10.].iter().map(|k| [p[0] + r[0] * k, p[1] + r[1] * k]).find(|&q| free(q));
+            if let Some((q, z)) = spot.and_then(|q| Some((q, (ctx.ground)(q[0], q[1])?))) {
+                gazebo(d, [q[0], q[1], z], r, f);
+            }
+        }
         Item::StartLights => start_lights(d, p, r, f),
         Item::TimingBeam => timing_beam(d, p, r, f),
         Item::WaterBarrier { red } => {

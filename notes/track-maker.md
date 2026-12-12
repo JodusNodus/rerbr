@@ -1469,7 +1469,7 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   and crowd stood inside its hedges. The rule does not know the hedges, trees or buildings, so the draw keeps
   figures out of them (`props::Context::blocked`: a shrub over 0.6 m to its crown, 0.6 m about a trunk, a footprint
   with 0.4 m): a figure tries `rally::STEPS` along its facing, towards the road first, and is left out where none is
-  free; a tent standing in one is not drawn. Boards and banners are not checked (open). `--rally-ends both|start|finish|none` says which ends of the cut are the stage's (`stage.py`
+  free; a tent (its middle and corners) moves up to 10 m along the road to stand free and off the asphalt, or is not drawn. Boards and banners are not checked (open). `--rally-ends both|start|finish|none` says which ends of the cut are the stage's (`stage.py`
   passes it for a piece). Look and pairs tools count `s` from the driveline's first point, the margin before the
   start line (200 m on the Spa stages); the fitted line is shorter than the route, so the finish stands at the
   margin plus the report's `length` (Theux s9514, Chevron s14410), not at `to`. Also placed: `start_lights` (five
