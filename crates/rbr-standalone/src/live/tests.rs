@@ -186,7 +186,7 @@ fn a_paced_ngp_live_boot_runs_frames_of_several_steps_at_real_speed() {
             last = Some(live.answer(&payload).unwrap());
             driving += u32::from(!live.game.race_clock().counting_down());
         }
-        let sense = crate::autopilot::sense(&last.unwrap(), &live);
+        let sense = crate::autopilot::NgpSense::of(&live);
         let speed = sense.pose.speed();
         assert!(speed > 3.0, "the pilot did not drive off: {speed:.1} m/s in gear {}", sense.gear);
     });
@@ -856,7 +856,7 @@ fn a_call_for_help_while_moving_asks_to_stop_and_the_drive_goes_on() {
             last = Some(live.answer(&payload).unwrap());
             driving += u32::from(!live.game.race_clock().counting_down());
         }
-        let speed = crate::autopilot::sense(last.as_ref().unwrap(), &live).pose.speed();
+        let speed = crate::autopilot::NgpSense::of(&live).pose.speed();
         assert!(speed > 1.5 && live.menu().help, "{speed:.1} m/s, the call for help offered: {}", live.menu().help);
         let problem = |answer: &[u8]| {
             let (_, rest) = answer.split_at(FRAME_BYTES + HUD2_BYTES + DMG1_BYTES);
@@ -889,8 +889,7 @@ fn the_fall_rescue_s_assist_puts_a_moving_car_back() {
             last = Some(live.answer(&payload).unwrap());
             driving += u32::from(!live.game.race_clock().counting_down());
         }
-        let speed =
-            |last: &Option<Vec<u8>>, live: &Live| crate::autopilot::sense(last.as_ref().unwrap(), live).pose.speed();
+        let speed = |_last: &Option<Vec<u8>>, live: &Live| crate::autopilot::NgpSense::of(live).pose.speed();
         let before = speed(&last, &live);
         assert!(before > 10.0 && live.menu().help, "{before:.1} m/s");
         live.playback.assist();
@@ -1242,7 +1241,8 @@ fn each_rerbr_profile_s_version_is_pinned_to_its_drive() {
         // Each drive has a thread of its own: the models and caches live in thread-locals that carry a drive's end into
         // the next one's start.
         let drive = |profile| on_big_stack(|| drive_on_this_thread(profile)).unwrap();
-        for profile in crate::profile::Profile::ALL.into_iter().filter(|p| !p.is_ngp()) {
+        // `physical` steps no NGP car to pin: its drive is the stage closeness test's (`--ct-tests stage`).
+        for profile in crate::profile::Profile::ALL.into_iter().filter(|p| !p.is_ngp() && !p.is_physical()) {
             let hash = drive(profile);
             assert_eq!(hash, drive(profile), "{}: the drive is not deterministic", profile.name);
             let version = rbr_recording::physics::PhysicsId::current(profile.name).unwrap().version;

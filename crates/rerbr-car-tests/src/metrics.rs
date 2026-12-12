@@ -691,3 +691,120 @@ mod tests {
         assert!((brake.band64.unwrap() - 8.0).abs() < 0.5, "band64 {:?}", brake.band64);
     }
 }
+
+// ---------- stage runs (autopilot, closed loop) ----------
+
+/// One sample of a stage drive (the autopilot's, either car): seconds since the go, distance along the
+/// driveline (m, the stage's own values — the caller rebases it at the start), speed (m/s) and distance
+/// off the driveline (m).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct StageSample {
+    pub t: f64,
+    pub dist: f64,
+    pub speed: f64,
+    pub off: f64,
+}
+
+/// One closed-loop stage run measured (the note's stage row): the time to `target`, the distance reached,
+/// the largest distance off the line, the minimum speed in each corner range and the speed profile against
+/// distance (km/h in 1 m bins from the start).
+#[derive(Clone, Debug, Default)]
+pub struct StageRun {
+    pub time_to: Option<f64>,
+    pub reached: f64,
+    pub off_max: f64,
+    pub corner_min_kmh: Vec<Option<f64>>,
+    pub profile_kmh: Vec<f64>,
+}
+
+/// Measure a stage run: `samples` in driveline distance, `corners` the corner ranges in the same distance
+/// (both m, unrebased; `start_dist` is the driveline distance at the start line, so the run reads from 0).
+/// The time to `target` (m from the start) is interpolated between the samples straddling it; a corner the
+/// car never reached reads `None`; the 1 m profile bins average the samples in them, empty bins carrying
+/// the last bin's speed (the car's, between samples).
+pub fn analyse_stage(samples: &[StageSample], start_dist: f64, target: f64, corners: &[(f64, f64)]) -> StageRun {
+    let rel = |d: f64| d - start_dist;
+    let mut time_to = None;
+    for w in samples.windows(2) {
+        let (a, b) = (rel(w[0].dist), rel(w[1].dist));
+        if a < target && b >= target {
+            let f = if b > a { (target - a) / (b - a) } else { 0.0 };
+            time_to = Some(w[0].t + f * (w[1].t - w[0].t));
+            break;
+        }
+    }
+    if time_to.is_none() && samples.first().is_some_and(|s| rel(s.dist) >= target) {
+        time_to = samples.first().map(|s| s.t);
+    }
+    let reached = samples.iter().map(|s| rel(s.dist)).fold(0.0f64, f64::max);
+    let upto = if reached >= target { target } else { f64::INFINITY };
+    let off_max = samples.iter().filter(|s| rel(s.dist) <= upto).map(|s| s.off).fold(0.0f64, f64::max);
+    let corner_min_kmh = corners
+        .iter()
+        .map(|&(a, b)| {
+            let (a, b) = (rel(a), rel(b));
+            samples
+                .iter()
+                .filter(|s| rel(s.dist) >= a && rel(s.dist) <= b)
+                .map(|s| s.speed)
+                .fold(f32::INFINITY as f64, f64::min)
+        })
+        .map(|v| if v.is_finite() { Some(v * 3.6) } else { None })
+        .collect();
+    let bins = target.ceil().max(0.0) as usize;
+    let mut sums = vec![(0.0f64, 0usize); bins];
+    for s in samples {
+        let d = rel(s.dist);
+        if (0.0..target).contains(&d) {
+            let bin = &mut sums[d.floor() as usize];
+            bin.0 += s.speed;
+            bin.1 += 1;
+        }
+    }
+    let mut profile_kmh = Vec::with_capacity(bins);
+    let mut last = samples.first().map_or(0.0, |s| s.speed * 3.6);
+    for (sum, n) in &sums {
+        if *n > 0 {
+            last = sum / *n as f64 * 3.6;
+        }
+        profile_kmh.push(last);
+    }
+    StageRun { time_to, reached, off_max, corner_min_kmh, profile_kmh }
+}
+
+/// The speed profiles' RMS difference (km/h) over the distance both cars reached (1 m bins).
+pub fn stage_speed_rms(a: &StageRun, b: &StageRun) -> Option<f64> {
+    let bins = a.reached.min(b.reached).floor().min(a.profile_kmh.len().min(b.profile_kmh.len()) as f64);
+    if bins < 10.0 {
+        return None;
+    }
+    let n = bins as usize;
+    let sum: f64 = (0..n).map(|i| (a.profile_kmh[i] - b.profile_kmh[i]).powi(2)).sum();
+    Some((sum / n as f64).sqrt())
+}
+
+#[cfg(test)]
+mod stage_tests {
+    use super::*;
+
+    #[test]
+    fn a_stage_run_measures_time_corners_and_profile() {
+        // 20 km/h to 100 m, then 40 km/h to 200 m; a corner over 50..80 m.
+        let v1 = 20.0 / 3.6;
+        let v2 = 40.0 / 3.6;
+        let samples: Vec<StageSample> = (0..=200)
+            .map(|k| {
+                let d = 1000.0 + k as f64;
+                let (t, v) = if d < 1100.0 { ((d - 1000.0) / v1, v1) } else { (100.0 / v1 + (d - 1100.0) / v2, v2) };
+                StageSample { t, dist: d, speed: v, off: if (1050.0..1060.0).contains(&d) { 0.7 } else { 0.1 } }
+            })
+            .collect();
+        let run = analyse_stage(&samples, 1000.0, 200.0, &[(1050.0, 1080.0), (1300.0, 1400.0)]);
+        assert!(run.time_to.is_some(), "reached: {:?}", run.reached);
+        assert!((run.corner_min_kmh[0].unwrap() - 20.0).abs() < 1.0, "{:?}", run.corner_min_kmh);
+        assert!(run.corner_min_kmh[1].is_none(), "unreached corner: {:?}", run.corner_min_kmh);
+        assert!((run.off_max - 0.7).abs() < 1e-9, "off_max {}", run.off_max);
+        assert_eq!(run.profile_kmh.len(), 200);
+        assert!(stage_speed_rms(&run, &run).unwrap() < 1e-9);
+    }
+}

@@ -47,37 +47,37 @@ impl NgpCar {
     }
 }
 
-impl CarPhysics for NgpCar {
-    /// One `StepForward(1)` under `control`'s payload, as `physics::Runner` steps it. `dt` must be the game's
-    /// step (the image's `MaxTimeStep`): anything else is refused, since NGP has no other step to run.
-    fn step(&mut self, dt: f32, control: &CarControl, _world: &mut dyn WorldQuery) {
-        assert!(
-            dt.to_bits() == self.dt.to_bits(),
-            "NgpCar::step: dt {dt} is not the game's step {} (NGP runs only at its MaxTimeStep)",
-            self.dt
-        );
-        let payload = payload(control, self.word6);
-        self.playback.step(Some(&payload), 1);
+/// NGP's car behind the contract by reference: the reads of [`NgpCar`] over a borrowed runner, for a host that
+/// already owns the stepping (the live run, the autopilot's sense). Stepping and placing refuse: the owner steps.
+pub struct NgpRef<'a> {
+    runner: &'a Runner,
+}
+
+impl<'a> NgpRef<'a> {
+    /// The contract reads over `runner` (the booted world's car as it stands).
+    pub fn new(runner: &'a Runner) -> Self {
+        NgpRef { runner }
+    }
+}
+
+impl CarPhysics for NgpRef<'_> {
+    fn step(&mut self, _dt: f32, _control: &CarControl, _world: &mut dyn WorldQuery) {
+        panic!("NgpRef::step: read-only (the owner steps NGP's car)")
     }
 
-    /// No placement path is usable from `Playback`: the runner offers the call-for-help assist and a snapshot
-    /// restore, neither of which places the car at a pose. Refused loudly rather than silently ignored.
     fn place(&mut self, pose: CarPose) {
-        panic!(
-            "NgpCar::place: unimplemented (no placement path from Playback places the car at {pose:?}); \
-             start and restart go through a boot or snapshot restore"
-        );
+        panic!("NgpRef::place: unimplemented (no placement path places the car at {pose:?})")
     }
 
     fn pose(&self) -> CarPose {
-        rbr_physics::step::read::car_pose(self.runner())
+        rbr_physics::step::read::car_pose(self.runner)
     }
 
     /// The wheels: pose, spin and rim speed, normal load, first surface tag from the tyre scratch and its reads;
     /// on the ground while it carries load. The slips stay 0: NGP's scratch holds slip velocities and phases, not the dimensionless
     /// longitudinal/lateral slips the contract names, and no read gives those plainly.
     fn wheels(&self) -> [WheelRead; 4] {
-        let runner = self.runner();
+        let runner = self.runner;
         let poses = rbr_physics::step::read::wheel_poses(runner);
         let scratches = rbr_physics::step::read::replay_scratches(runner);
         let rim_speeds = rbr_physics::step::read::wheel_speeds(runner);
@@ -103,7 +103,7 @@ impl CarPhysics for NgpCar {
     /// engagement and effective throttle stay 0: no existing read gives the engagement or the post-limiter
     /// throttle plainly (the scratch holds the pedal and the drive's clutch magnitude word, not either meaning).
     fn drive(&self) -> DriveRead {
-        let runner = self.runner();
+        let runner = self.runner;
         DriveRead {
             gear: rbr_physics::step::read::hud_gear(runner) as i32 - 1,
             engine_speed: rbr_physics::step::read::drive_engine_speed(runner),
@@ -116,7 +116,7 @@ impl CarPhysics for NgpCar {
     /// The steering: the rack target (m, positive right) and the filtered steering torque the FFB input reads,
     /// in NGP's torque units.
     fn steering(&self) -> SteerRead {
-        let runner = self.runner();
+        let runner = self.runner;
         SteerRead {
             rack: rbr_physics::step::read::steer_rack(runner),
             steering_torque: rbr_physics::step::read::ffb_torque_value(runner),
@@ -128,7 +128,7 @@ impl CarPhysics for NgpCar {
     /// `rigid_body::pose`). Inertia and centre of gravity stay 0: the definition's inertia-like words' meaning is
     /// open in the port (`car_body::layout::local_inverse_inertia`) and no read gives a cg plainly.
     fn body(&self) -> BodyRead {
-        let runner = self.runner();
+        let runner = self.runner;
         let pose = self.pose();
         let world = rbr_physics::step::read::car_angular_velocity(runner);
         let [x, y, z, w] = pose.orientation;
@@ -139,5 +139,61 @@ impl CarPhysics for NgpCar {
             cg: [0.0; 3],
             angular_velocity: inverse.rotate(world),
         }
+    }
+}
+
+impl CarPhysics for NgpCar {
+    /// One `StepForward(1)` under `control`'s payload, as `physics::Runner` steps it. `dt` must be the game's
+    /// step (the image's `MaxTimeStep`): anything else is refused, since NGP has no other step to run.
+    fn step(&mut self, dt: f32, control: &CarControl, _world: &mut dyn WorldQuery) {
+        assert!(
+            dt.to_bits() == self.dt.to_bits(),
+            "NgpCar::step: dt {dt} is not the game's step {} (NGP runs only at its MaxTimeStep)",
+            self.dt
+        );
+        let payload = payload(control, self.word6);
+        self.playback.step(Some(&payload), 1);
+    }
+
+    /// No placement path is usable from `Playback`: the runner offers the call-for-help assist and a snapshot
+    /// restore, neither of which places the car at a pose. Refused loudly rather than silently ignored.
+    fn place(&mut self, pose: CarPose) {
+        panic!(
+            "NgpCar::place: unimplemented (no placement path from Playback places the car at {pose:?}); \
+             start and restart go through a boot or snapshot restore"
+        );
+    }
+
+    fn pose(&self) -> CarPose {
+        NgpRef::new(self.runner()).pose()
+    }
+
+    /// The wheels: pose, spin and rim speed, normal load, first surface tag from the tyre scratch and its reads;
+    /// on the ground while it carries load. The slips stay 0: NGP's scratch holds slip velocities and phases, not the dimensionless
+    /// longitudinal/lateral slips the contract names, and no read gives those plainly.
+    fn wheels(&self) -> [WheelRead; 4] {
+        NgpRef::new(self.runner()).wheels()
+    }
+
+    /// The driveline: gear (the contract's numbers: -1 reverse, 0 neutral, 1 first; the HUD's
+    /// 0/1/2 less one), engine speed and rev limit (the VCU's limit, rpm to rad/s) from the reads. Clutch
+    /// engagement and effective throttle stay 0: no existing read gives the engagement or the post-limiter
+    /// throttle plainly (the scratch holds the pedal and the drive's clutch magnitude word, not either meaning).
+    fn drive(&self) -> DriveRead {
+        NgpRef::new(self.runner()).drive()
+    }
+
+    /// The steering: the rack target (m, positive right) and the filtered steering torque the FFB input reads,
+    /// in NGP's torque units.
+    fn steering(&self) -> SteerRead {
+        NgpRef::new(self.runner()).steering()
+    }
+
+    /// The rigid body: mass from the definition's inverse mass, and the angular velocity turned from the solid's
+    /// world-frame words into the pose's body frame (the pose step turns the orientation by them from the left,
+    /// `rigid_body::pose`). Inertia and centre of gravity stay 0: the definition's inertia-like words' meaning is
+    /// open in the port (`car_body::layout::local_inverse_inertia`) and no read gives a cg plainly.
+    fn body(&self) -> BodyRead {
+        NgpRef::new(self.runner()).body()
     }
 }
