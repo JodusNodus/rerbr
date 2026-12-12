@@ -98,6 +98,7 @@ fn synthetic() -> SpecCar {
                 strut_axis: [0.0, 0.0, 1.0],
                 camber: 0.0,
                 toe: 0.0,
+                ..Default::default()
             }),
             ..Default::default()
         };

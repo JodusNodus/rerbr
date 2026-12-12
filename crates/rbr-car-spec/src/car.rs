@@ -325,6 +325,12 @@ pub struct TyreAxle {
     /// the driveline behind them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spin_inertia: Option<f64>,
+    /// Where the wheel's centre (the tyre's mid-plane on the axle) is from the hub point the suspension carries,
+    /// m along the spin axis pointing out of the car (negative: the wheel sits inboard of the hub point). The
+    /// suspension's poses (`suspension[w].at_init.hub`) are the hub point; the wheel centre is
+    /// `hub + hub_offset * spin_axis`. `None` reads as 0 (a source that states its geometry at the wheel centre).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hub_offset: Option<f64>,
 }
 
 impl Steering {

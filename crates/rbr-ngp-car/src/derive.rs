@@ -183,6 +183,12 @@ pub fn pose(view: &View, w: usize, tyre_radius: f64, travel: Option<f32>) -> Opt
         strut_axis: strut,
         camber: -spin[2].clamp(-1.0, 1.0).asin(),
         toe: (spin[0] / spin[1].abs()).atan(),
+        lower_ball_joint: Some(iso([frame.tip.x, frame.tip.y, frame.tip.z])),
+        strut_slide_axis: Some({
+            let z = frame.knuckle_axes[2];
+            iso([z.x, z.y, z.z])
+        }),
+        tie_rod_outer: Some(iso([frame.rod_mount.x, frame.rod_mount.y, frame.rod_mount.z])),
     })
 }
 
