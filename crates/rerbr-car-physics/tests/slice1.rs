@@ -352,7 +352,7 @@ fn every_pack_runs_its_strut_linkage_with_ngp_s_rate_at_init() {
             let spec = rbr_ngp_car::import(&name, &files).unwrap().car;
             let factors = rbr_ngp_car::strut_rates::factors(&files)["tarmac"];
             let car = rerbr_car_physics::build(&spec).unwrap_or_else(|e| panic!("{name}: {e}"));
-            for w in 0..4 {
+            for (w, factor) in factors.iter().enumerate() {
                 let k = car.kinematics(w);
                 assert_eq!(k.source, rerbr_car_physics::kinematics::Source::Strut, "{name} {w}");
                 assert!(k.extrapolated < 4, "{name} {w}: {} nodes past the linkage's reach", k.extrapolated);
@@ -360,10 +360,10 @@ fn every_pack_runs_its_strut_linkage_with_ngp_s_rate_at_init() {
                 let off = spec.tyres[w / 2].hub_offset.unwrap();
                 let centre: Vec<f64> = (0..3).map(|i| pose.hub[i] + off * pose.spin_axis[i]).collect();
                 let read = k.at(0.0, 0.0);
-                for i in 0..3 {
-                    assert!((f64::from(read.centre[i]) - centre[i]).abs() < 1e-5, "{name} {w}: centre");
+                for (i, c) in centre.iter().enumerate() {
+                    assert!((f64::from(read.centre[i]) - c).abs() < 1e-5, "{name} {w}: centre");
                 }
-                let mr = factors[w] * pose.strut_slide_axis.unwrap()[2];
+                let mr = factor * pose.strut_slide_axis.unwrap()[2];
                 let rel = (f64::from(read.j.z) / mr - 1.0).abs();
                 worst = worst.max(rel);
                 count += 1;

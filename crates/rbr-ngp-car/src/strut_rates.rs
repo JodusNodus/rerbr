@@ -83,49 +83,58 @@ pub fn motion_ratios(pack: &[PackFile]) -> Factors {
     per_surface(pack, derive::centre_motion_ratio)
 }
 
+/// Which of a surface's four factors a number takes.
+#[derive(Clone, Copy)]
+enum Pick {
+    Wheel(usize),
+    /// The axle's two corners' mean.
+    Axle(usize),
+}
+
+impl Pick {
+    fn of(self, f: &[f64; 4]) -> f64 {
+        match self {
+            Pick::Wheel(w) => f[w],
+            Pick::Axle(a) => (f[2 * a] + f[2 * a + 1]) / 2.0,
+        }
+    }
+}
+
 /// One converted number: its patch path, its field's path (the rate it is or is the range of), its place in the
 /// car's JSON, and the factor it takes on a surface.
 struct Item {
     path: String,
     field: String,
     segs: Vec<String>,
-    factor: Box<dyn Fn(&[f64; 4]) -> f64>,
+    pick: Pick,
 }
 
 /// Every converted number: the rate fields and the garage's ranges of them (`setup.<field>.<min|max|step>`).
 fn items() -> Vec<Item> {
-    let mut fields: Vec<(String, Vec<String>, Box<dyn Fn(&[f64; 4]) -> f64>)> = Vec::new();
+    let mut fields: Vec<(String, Vec<String>, Pick)> = Vec::new();
     for (w, name) in WHEELS.iter().enumerate() {
         for field in CORNER_RATES {
             let segs = vec!["corners".into(), w.to_string(), field.to_string()];
             // NGP holds the fast rebound damping once per axle: both corners take the axle's mean factor.
-            let factor: Box<dyn Fn(&[f64; 4]) -> f64> = if field == "fast_rebound_damping" {
-                let a = w / 2;
-                Box::new(move |f: &[f64; 4]| (f[2 * a] + f[2 * a + 1]) / 2.0)
-            } else {
-                Box::new(move |f: &[f64; 4]| f[w])
-            };
-            fields.push((format!("corners.{name}.{field}"), segs, factor));
+            let pick = if field == "fast_rebound_damping" { Pick::Axle(w / 2) } else { Pick::Wheel(w) };
+            fields.push((format!("corners.{name}.{field}"), segs, pick));
         }
     }
     for (a, name) in AXLES.iter().enumerate() {
         let segs = vec!["axles".into(), a.to_string(), "anti_roll_bar".into()];
-        let mean = move |f: &[f64; 4]| (f[2 * a] + f[2 * a + 1]) / 2.0;
-        fields.push((format!("axles.{name}.anti_roll_bar"), segs, Box::new(mean)));
+        fields.push((format!("axles.{name}.anti_roll_bar"), segs, Pick::Axle(a)));
     }
     let mut out = Vec::new();
-    for (path, segs, factor) in fields {
-        let factor: std::rc::Rc<dyn Fn(&[f64; 4]) -> f64> = factor.into();
+    for (path, segs, pick) in fields {
         for part in ["min", "max", "step"] {
-            let f = factor.clone();
             out.push(Item {
                 path: format!("setup.{path}.{part}"),
                 field: path.clone(),
                 segs: vec!["setup".into(), path.clone(), part.into()],
-                factor: Box::new(move |x: &[f64; 4]| f(x)),
+                pick,
             });
         }
-        out.push(Item { field: path.clone(), path, segs, factor: Box::new(move |x: &[f64; 4]| factor(x)) });
+        out.push(Item { field: path.clone(), path, segs, pick });
     }
     out
 }
@@ -196,7 +205,7 @@ pub fn convert_fields(
     let base_root = json(&bare)?;
     // The resolved layers per surface, before any change.
     let mut layers: Vec<(&'static str, Option<serde_json::Value>, Option<serde_json::Value>)> = Vec::new();
-    for (&s, _) in factors.iter() {
+    for &s in factors.keys() {
         let variant = bare.variants.contains_key(s).then_some(s);
         let setup_name = format!("default-{s}");
         let setup = bare.setups.contains_key(&setup_name).then_some(setup_name.as_str());
@@ -211,15 +220,15 @@ pub fn convert_fields(
         layers.push((s, v, st));
     }
     let apply = |x: f64, f: f64| if to_core { x * f } else { x / f };
-    for Item { path, field, segs, factor: factor_of } in items() {
+    for Item { path, field, segs, pick } in items() {
         if !keep(&field) {
             continue;
         }
         let Some(base) = get(&base_root, &segs) else { continue };
-        let new_base = apply(base, factor_of(&factors[base_surface]));
+        let new_base = apply(base, pick.of(&factors[base_surface]));
         set(car, &segs, new_base);
         for (s, variant_root, setup_root) in &layers {
-            let f = factor_of(&factors[s]);
+            let f = pick.of(&factors[s]);
             if let Some(root) = variant_root {
                 if let Some(x) = get(root, &segs) {
                     let value = apply(x, f);

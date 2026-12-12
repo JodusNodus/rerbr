@@ -174,11 +174,11 @@ fn strut_rate_factors_hub_offsets_and_knuckle_points() {
         }
         let car = import(name, pack).unwrap().car;
         let centres = rbr_ngp_car::wheel_centres_at_init(pack);
-        for w in 0..4 {
+        for (w, want) in centres.iter().enumerate() {
             let p = car.suspension[w].at_init.as_ref().unwrap();
             let off = car.tyres[w / 2].hub_offset.unwrap_or_else(|| panic!("{name}: no hub offset"));
             let centre: Vec<f64> = (0..3).map(|i| p.hub[i] + off * p.spin_axis[i]).collect();
-            let want = centres[w].unwrap();
+            let want = want.unwrap();
             let miss = (0..3).map(|i| (centre[i] - want[i]).abs()).fold(0.0, f64::max);
             assert!(miss < 1e-5, "{name} {w}: centre {centre:?} against NGP's {want:?}");
             let (b, z, r) = (p.lower_ball_joint.unwrap(), p.strut_slide_axis.unwrap(), p.tie_rod_outer.unwrap());
