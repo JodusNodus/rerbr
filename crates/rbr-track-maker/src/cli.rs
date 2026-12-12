@@ -206,6 +206,8 @@ struct BuildArgs {
     understorey: Option<String>,
     verge_grass: Option<String>,
     rally_people: Option<String>,
+    rally_furniture: Option<String>,
+    rally_ends: Option<String>,
     near_detail: bool,
     near_mesh: bool,
     far_trees: bool,
@@ -348,6 +350,8 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<BuildArgs, String> {
             "--understorey" => a.understorey = Some(value),
             "--verge-grass" => a.verge_grass = Some(value),
             "--rally-people" => a.rally_people = Some(value),
+            "--rally-furniture" => a.rally_furniture = Some(value),
+            "--rally-ends" => a.rally_ends = Some(value),
             "--verge-cut" => a.verge_cut = Some(value),
             "--road-rough" => a.road_rough = Some(value),
             "--lod-reach" => a.lod_reach = Some(value),
@@ -1180,6 +1184,38 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
             v2.warnings.extend(warnings);
             Some((files.iter().map(|f| f.display().to_string()).collect::<Vec<_>>().join(", "), merged))
         }
+    };
+    // The rally day's furniture every stage gets (`rallyauto`), as edits of its own beside the files'.
+    let edits = match a.rally_furniture.as_deref() {
+        None | Some("off") => edits,
+        Some("auto") => {
+            let (files, mut merged) = edits.unwrap_or_else(|| ("rally furniture".into(), Default::default()));
+            let mut auto = crate::rallyauto::junctions(&side_roads, &merged);
+            // A piece of a stage has the stage's start or finish only where its own end is the stage's (`--rally-ends`).
+            let ends = match a.rally_ends.as_deref() {
+                None | Some("both") => [true, true],
+                Some("start") => [true, false],
+                Some("finish") => [false, true],
+                Some("none") => [false, false],
+                Some(other) => return Err(format!("--rally-ends: both, start, finish or none, not {other}")),
+            };
+            let half = paved_half(paved.as_ref(), &line);
+            let controls =
+                crate::rallyauto::controls(&line, &half, ends[0].then_some(start), ends[1].then_some(finish));
+            auto.props.extend(controls.props);
+            auto.fences.extend(controls.fences);
+            say!(
+                "rally furniture: {} side roads closed with a tape ({} left to the edits' own), {} props and {} tapes added",
+                auto.closed,
+                auto.hand,
+                auto.props.len(),
+                auto.fences.len()
+            );
+            merged.props.extend(auto.props);
+            merged.fences.extend(auto.fences);
+            Some((files, merged))
+        }
+        Some(other) => return Err(format!("--rally-furniture: auto or off, not {other}")),
     };
     let mut building_dump = Vec::new();
     let building_set = match a.buildings.as_deref() {

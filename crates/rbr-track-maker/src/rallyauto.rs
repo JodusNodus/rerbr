@@ -1,0 +1,276 @@
+//! The rally day's furniture every stage gets without a survey (`--rally-furniture auto`): each side road closed with a
+//! tape, a marshal and often a few spectators behind it; the start's boards, banner, tent and taped crowd; the flying
+//! finish's boards and the stop behind it. All of it joins the edits as `rally/` props and `rally_tape` fences, so it is
+//! drawn, written and moved behind tapes as the hand-placed furniture is. A junction the edits already furnish (a rally
+//! prop or tape within [`HAND_NEAR`] m of its mouth) is left to them.
+use crate::osmroads::SideRoad;
+use crate::wear::{hash, place_seed};
+use rbr_btb_writer::road::Line;
+use rbr_stage_edits::{Edits, Fence, FenceType, Kind, Prop};
+
+/// The edits' own rally furniture this near a side road's mouth (m) keeps the rule off it.
+pub const HAND_NEAR: f64 = 30.;
+/// A side road is closed this far from the stage road's edge (m), or at its end if it is shorter.
+const CLOSE_AT: usize = 14;
+/// The shortest side road that is closed (m).
+const SHORTEST: usize = 6;
+/// The tape reaches this far past the side road's edge on either side (m).
+const TAPE_PAST: f64 = 1.;
+/// The share of the closed roads (lanes and tracks) where spectators stand.
+const WATCHED: (f64, f64) = (0.6, 0.25);
+
+/// What the rule adds.
+#[derive(Default)]
+pub struct Furniture {
+    pub props: Vec<Prop>,
+    pub fences: Vec<Fence>,
+    /// Side roads closed, and those left to the edits.
+    pub closed: usize,
+    pub hand: usize,
+}
+
+/// The compass heading (degrees clockwise from north) of the direction `d`.
+fn yaw(d: [f64; 2]) -> f64 {
+    d[0].atan2(d[1]).to_degrees().rem_euclid(360.)
+}
+
+fn rally(id: &str, at: [f64; 2], facing: [f64; 2]) -> Prop {
+    Prop { e: at[0], n: at[1], yaw: yaw(facing), kind: Kind::Model { id: format!("rally/{id}"), scale: 1. } }
+}
+
+fn tape(line: Vec<[f64; 2]>) -> Fence {
+    Fence { line, kind: FenceType::RallyTape, height: 1.2 }
+}
+
+/// Whether the edits hold rally furniture within `reach` m of `p`.
+fn furnished(edits: &Edits, p: [f64; 2], reach: f64) -> bool {
+    let near = |q: [f64; 2]| (q[0] - p[0]).hypot(q[1] - p[1]) <= reach;
+    let prop = |q: &Prop| matches!(&q.kind, Kind::Model { id, .. } if id.starts_with(crate::rally::PREFIX));
+    edits.props.iter().any(|q| prop(q) && near([q.e, q.n]))
+        || edits
+            .fences
+            .iter()
+            .any(|f| matches!(f.kind, FenceType::RallyTape | FenceType::Net) && f.line.iter().any(|&q| near(q)))
+}
+
+/// A tape across each side road with a marshal at its end and, on many, spectators behind it.
+pub fn junctions(roads: &[SideRoad], edits: &Edits) -> Furniture {
+    let mut out = Furniture::default();
+    for road in roads.iter().filter(|r| !r.branch && r.points.len() > SHORTEST) {
+        let mouth = road.points[0];
+        if furnished(edits, mouth, HAND_NEAR) {
+            out.hand += 1;
+            continue;
+        }
+        let k = CLOSE_AT.min(road.points.len() - 2);
+        let (c, next) = (road.points[k], road.points[k + 1]);
+        let l = (next[0] - c[0]).hypot(next[1] - c[1]).max(1e-9);
+        // Away from the stage road, and across the side road.
+        let (away, across) =
+            ([(next[0] - c[0]) / l, (next[1] - c[1]) / l], [(next[1] - c[1]) / l, -(next[0] - c[0]) / l]);
+        let half = (road.width / 2. + TAPE_PAST).min(crate::barriers::RALLY_SPAN / 2.);
+        let at = |x: f64, y: f64| [c[0] + across[0] * x + away[0] * y, c[1] + across[1] * x + away[1] * y];
+        // Two points: one span from stake to stake (`barriers::pasture_with`).
+        out.fences.push(tape(vec![at(-half, 0.), at(half, 0.)]));
+        let seed = place_seed(mouth[0], mouth[1]);
+        let back = [-away[0], -away[1]];
+        let lane = !matches!(road.class.as_str(), "track" | "path" | "footway" | "cycleway" | "bridleway");
+        // The marshal stands at the tape's end, on the side the hash picks; a lane's post is often two.
+        let side = if hash(seed, 61) < 0.5 { -1. } else { 1. };
+        if lane {
+            let id = if hash(seed, 62) < 0.35 { "marshal_pair" } else { "marshal" };
+            out.props.push(rally(id, at(side * (half - 0.6), 0.8), back));
+        }
+        let share = if lane { WATCHED.0 } else { WATCHED.1 };
+        if hash(seed, 63) < share {
+            let most = if lane { 12. } else { 5. };
+            let count = 2 + (hash(seed, 64) * most) as usize;
+            out.props.push(rally(&format!("crowd_{count}"), at(-side * 0.4, 1.2), back));
+        }
+        out.closed += 1;
+    }
+    out
+}
+
+/// The point of `line` at arc `s` with the unit direction of travel there, and the paved half width (`half` per
+/// point).
+fn station(line: &Line, half: &[f64], s: f64) -> ([f64; 2], [f64; 2], f64) {
+    let i = line.at.partition_point(|&a| a < s).clamp(1, line.at.len() - 1);
+    let (a, b) = (line.points[i - 1], line.points[i]);
+    let span = (line.at[i] - line.at[i - 1]).max(1e-9);
+    let t = ((s - line.at[i - 1]) / span).clamp(0., 1.);
+    let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+    ([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], [(b[0] - a[0]) / l, (b[1] - a[1]) / l], half[i])
+}
+
+/// Boards stand this far outside the paved edge (m).
+const BOARD_OFF: f64 = 0.7;
+/// The tapes of the start and the finish stand this far outside the paved edge (m).
+const TAPE_OFF: f64 = 1.6;
+
+/// The stop control stands this far behind the flying finish (m), or nearer where the stage's road ends sooner.
+const STOP_AFTER: f64 = 150.;
+
+/// The start's and the flying finish's furniture: `start` and `finish` are their arcs on `line` (`None`: this cut of
+/// the stage has no such end), `half` the paved half width per point.
+pub fn controls(line: &Line, half: &[f64], start: Option<f64>, finish: Option<f64>) -> Furniture {
+    let mut out = Furniture::default();
+    let (first, last) = (line.at[0], line.at[line.at.len() - 1]);
+    // The place `off` m outside the paved edge at arc `s`, on the right (`right` 1) or the left (-1), with the
+    // direction of travel and the direction out.
+    let beside = |s: f64, right: f64, off: f64| {
+        let (p, t, w) = station(line, half, s.clamp(first, last));
+        let out = [t[1] * right, -t[0] * right];
+        ([p[0] + out[0] * (w + off), p[1] + out[1] * (w + off)], t, out)
+    };
+    // A board on both sides at `s`, facing the car that comes.
+    let pair = |out: &mut Furniture, s: f64, id: &str| {
+        for right in [-1., 1.] {
+            let (p, t, _) = beside(s, right, BOARD_OFF);
+            out.props.push(rally(id, p, [-t[0], -t[1]]));
+        }
+    };
+    let taped = |from: f64, to: f64, right: f64| {
+        let n = ((to - from) / 5.).ceil().max(1.) as usize;
+        tape((0..=n).map(|k| beside(from + (to - from) * k as f64 / n as f64, right, TAPE_OFF).0).collect())
+    };
+    // The start: the red flag at the line, the zone's end 50 m on, tapes either side with the marshals' tent and the
+    // banner behind the right one and people behind the left.
+    if let Some(start) = start {
+        pair(&mut out, start, "tc_start");
+        pair(&mut out, start + 50., "tc_zone_end");
+        for right in [-1., 1.] {
+            out.fences.push(taped(start - 20., start + 25., right));
+        }
+        let (tent, _, toward) = beside(start - 2., 1., TAPE_OFF + 2.6);
+        out.props.push(rally("gazebo", tent, [-toward[0], -toward[1]]));
+        let (post, _, toward) = beside(start + 1.5, 1., TAPE_OFF + 0.8);
+        out.props.push(rally("marshal_pair", post, [-toward[0], -toward[1]]));
+        let (cloth, _, toward) = beside(start + 12., 1., TAPE_OFF + 0.8);
+        out.props.push(rally("banner_start", cloth, [-toward[0], -toward[1]]));
+        let (crowd, _, toward) = beside(start + 8., -1., TAPE_OFF + 0.8);
+        out.props.push(rally("crowd_18", crowd, [-toward[0], -toward[1]]));
+    }
+    let Some(finish) = finish else { return out };
+    // The flying finish: the yellow chequered flag 100 m before it, the red at the line, the stop behind it where the
+    // stage's road ends.
+    pair(&mut out, finish - 100., "tc_finish_warning");
+    pair(&mut out, finish, "tc_finish");
+    let stop = (finish + STOP_AFTER).min(last - 15.);
+    if stop > finish + 10. {
+        pair(&mut out, stop, "tc_stop");
+        let (tent, _, toward) = beside(stop - 4., 1., BOARD_OFF + 2.6);
+        out.props.push(rally("gazebo", tent, [-toward[0], -toward[1]]));
+        let (post, _, toward) = beside(stop - 1., 1., BOARD_OFF + 0.6);
+        out.props.push(rally("marshal_pair", post, [-toward[0], -toward[1]]));
+    }
+    let (crowd, _, toward) = beside(finish - 6., -1., TAPE_OFF + 0.8);
+    out.fences.push(taped(finish - 20., finish + 8., -1.));
+    out.props.push(rally("crowd_12", crowd, [-toward[0], -toward[1]]));
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn side_road(class: &str, e: f64, len: usize, branch: bool) -> SideRoad {
+        SideRoad {
+            way: 1,
+            class: class.into(),
+            // North from the stage road's edge at n = 3.
+            points: (0..len).map(|k| [e, 3. + k as f64]).collect(),
+            width: 4.,
+            shift: 0.,
+            solid: 0,
+            branch,
+            open: false,
+            follows: None,
+            crosses: None,
+        }
+    }
+
+    fn id(p: &Prop) -> &str {
+        match &p.kind {
+            Kind::Model { id, .. } => id,
+            _ => "",
+        }
+    }
+
+    #[test]
+    fn a_side_road_is_taped_across_with_its_marshal_behind_the_tape_facing_the_stage_road() {
+        let f = junctions(&[side_road("unclassified", 100., 30, false)], &Edits::default());
+        assert_eq!((f.closed, f.hand, f.fences.len()), (1, 0, 1));
+        let line = &f.fences[0].line;
+        assert_eq!(f.fences[0].kind, FenceType::RallyTape);
+        // Across the road 14 m in, 1 m past each edge.
+        assert!(line.iter().all(|p| (p[1] - 17.).abs() < 1e-9));
+        let (lo, hi) =
+            (line.iter().map(|p| p[0]).fold(f64::MAX, f64::min), line.iter().map(|p| p[0]).fold(f64::MIN, f64::max));
+        assert!((lo - 97.).abs() < 1e-9 && (hi - 103.).abs() < 1e-9, "{lo} {hi}");
+        let marshal = f.props.iter().find(|p| id(p).starts_with("rally/marshal")).expect("a marshal");
+        assert!(marshal.n > 17. && (marshal.yaw - 180.).abs() < 1e-6, "{marshal:?}");
+        assert!(f.props.iter().all(|p| p.n > 17.), "everyone behind the tape");
+    }
+
+    #[test]
+    fn tracks_get_no_marshal_branches_and_stubs_nothing_and_a_furnished_junction_is_left_alone() {
+        let track = junctions(&[side_road("track", 100., 30, false)], &Edits::default());
+        assert_eq!(track.fences.len(), 1);
+        assert!(track.props.iter().all(|p| !id(p).contains("marshal")));
+        let none =
+            junctions(&[side_road("track", 100., 30, true), side_road("service", 200., 5, false)], &Edits::default());
+        assert_eq!((none.closed, none.fences.len(), none.props.len()), (0, 0, 0));
+        let mut edits = Edits::default();
+        edits.props.push(rally("crowd_20", [110., 10.], [0., -1.]));
+        let hand = junctions(&[side_road("unclassified", 100., 30, false)], &edits);
+        assert_eq!((hand.closed, hand.hand), (0, 1));
+        // A bench there is not rally furniture.
+        edits.props[0].kind = Kind::Model { id: "polyhaven/bench".into(), scale: 1. };
+        assert_eq!(junctions(&[side_road("unclassified", 100., 30, false)], &edits).closed, 1);
+    }
+
+    #[test]
+    fn some_roads_are_watched_and_the_same_ones_each_build() {
+        let roads: Vec<SideRoad> =
+            (0..40).map(|k| side_road("unclassified", 100. + 50. * f64::from(k), 30, false)).collect();
+        let f = junctions(&roads, &Edits::default());
+        let crowds = f.props.iter().filter(|p| id(p).starts_with("rally/crowd_")).count();
+        assert!((12..=34).contains(&crowds), "{crowds}");
+        assert_eq!(f.props, junctions(&roads, &Edits::default()).props);
+        assert!(f.props.iter().all(|p| crate::rally::Item::parse(id(p)).is_some()), "every id is a rally item");
+    }
+
+    #[test]
+    fn the_start_and_the_finish_get_their_boards_on_both_sides_off_the_road() {
+        // East along n = 0, 6 m wide, the start at 50 m and the finish at 1000 m of 1040.
+        let n = 1041;
+        let line = Line {
+            points: (0..n).map(|k| [f64::from(k), 0., 0.]).collect(),
+            at: (0..n).map(f64::from).collect(),
+            width: vec![6.; n as usize],
+        };
+        let f = controls(&line, &vec![3.; n as usize], Some(50.), Some(1000.));
+        assert!(f.props.iter().all(|p| crate::rally::Item::parse(id(p)).is_some()));
+        assert!(f.props.iter().all(|p| p.n.abs() >= 3. + BOARD_OFF - 1e-9), "off the paved strip");
+        let at = |name: &str| -> Vec<&Prop> { f.props.iter().filter(|p| id(p) == name).collect() };
+        for (name, e) in [
+            ("rally/tc_start", 50.),
+            ("rally/tc_zone_end", 100.),
+            ("rally/tc_finish_warning", 900.),
+            ("rally/tc_finish", 1000.),
+            ("rally/tc_stop", 1025.),
+        ] {
+            let boards = at(name);
+            assert_eq!(boards.len(), 2, "{name}");
+            assert!(boards.iter().all(|p| (p.e - e).abs() < 1e-6 && (p.yaw - 270.).abs() < 1e-6), "{name}: {boards:?}");
+            assert!(boards[0].n * boards[1].n < 0., "{name}: one on each side");
+        }
+        assert_eq!((at("rally/gazebo").len(), at("rally/banner_start").len()), (2, 1));
+        assert_eq!(f.fences.len(), 3);
+        let only = controls(&line, &vec![3.; n as usize], None, Some(1000.));
+        assert!(only.props.iter().all(|p| p.e > 800.) && only.fences.len() == 1);
+        assert!(controls(&line, &vec![3.; n as usize], None, None).props.is_empty());
+        assert!(f.fences.iter().flat_map(|t| &t.line).all(|p| (p[1].abs() - 4.6).abs() < 1e-9));
+    }
+}

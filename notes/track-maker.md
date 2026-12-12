@@ -1445,6 +1445,31 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   crowds, marshals and arrows as `rally/` ids facing the road, the chicane bales wrapped white and the Jevoumont boards as beacons.
   Place boards and crowds by the verge (the survey's laterals), not a fixed offset: hedges stand 1.5-2 m off the paved edge on
   Theux 6.5-7.0 and a fixed 4.5 m or more stood inside them.
+- Rally props' pictures (`rallyart`, drawn in code, 256 px, no files): straw (`straw_round` stalks round the bale under
+  a faint net, `straw_end` rolled layers, `straw_square` with two blue twines, `straw_cut`), the time control boards
+  (`board(Face, warning)`: start flag swallow-tailed, since a plain rectangle in the red disc read as no entry; chequered
+  finish; STOP; the zone's end; yellow disc at the zone's beginning, red at the control, as the onboard video's own
+  symbols) and `banner(word)`. Shapes in `strawbale` (round: 16 sides, worn rim, two bulges, sags flat where it lies;
+  square: rounded long edges); straw bales are `props::textured` pieces, wrapped bales keep the flat palette on the
+  same shape. `props::weather` leans a prop's pictures with it (a board's upright face let its leaning back show
+  through). New ids: `rally/tc_start|tc_finish|tc_stop[_warning]`, `tc_zone_end`, `banner_start|finish`, `gazebo`.
+  Figures: corner normals out of each limb's ring (leaning along a taper), heads in three bands of eight, one in nine
+  standing spectators under an umbrella (about 150 triangles a figure). References: Spa Rally 2023 photos (wet
+  November, dark jackets, hoods, umbrellas, tape tied across farm openings, slim red and white posts on a white foot).
+- `--rally-furniture auto` (stage.json `options.rally_furniture`; `rallyauto`): joins the edits before they are applied.
+  Every side road (not a branch, over 6 m) is closed `CLOSE_AT` 14 m in by a two-point `rally_tape` 1 m past each edge;
+  a lane gets a marshal (a pair on a third) at the tape's end, 60 % of lanes and 25 % of tracks a crowd of 2 to 14
+  behind it, by the mouth's hash; a mouth with the edits' own rally prop or tape within `HAND_NEAR` 30 m is left to
+  them. A two-point rally tape up to `barriers::RALLY_SPAN` 9 m is one span, a stake at each end wherever they stand
+  (stakes on a side road's asphalt were dropped and the tape with them). Start: `tc_start` both sides at the line,
+  `tc_zone_end` 50 m on, tapes both sides from 20 m before to 25 m after, `gazebo`, `marshal_pair` and `banner_start`
+  on the right, `crowd_18` on the left. Finish: `tc_finish_warning` 100 m before, `tc_finish` at the line, a tape and
+  `crowd_12` on the left, `tc_stop` with a tent and marshals `STOP_AFTER` 150 m on (nearer where the road ends). Boards
+  stand `BOARD_OFF` 0.7 m and tapes `TAPE_OFF` 1.6 m outside the paved edge: at 1.3 and 2.2 m Theux's finish boards
+  and crowd stood inside its hedges. The rule does not know the hedges, trees or buildings: people and banners can
+  stand in them (open). `--rally-ends both|start|finish|none` says which ends of the cut are the stage's (`stage.py`
+  passes it for a piece). Look and pairs tools count `s` from the driveline's first point, the margin before the
+  start line (200 m on the Spa stages).
 - A tree entry's `species` reaches the tree set's pick (`trees::Species`, `TreeSet::place`): the first species word (birch,
   beech, oak, ash, maple, poplar; willow and alder as birch, hornbeam as beech, sycamore and hazel as maple) keeps the
   manifest's models with that word in their folder or node, in the season's state or else one with less leaf, never more (an ash the

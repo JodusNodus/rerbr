@@ -340,10 +340,28 @@ fn drawn_lists(d: &mut Drawn) -> Vec<&mut Vec<Triangle>> {
     lists
 }
 
+/// The triangles of the textured piece `key`, made with `picture` at its first use.
+pub(crate) fn textured<'a>(
+    d: &'a mut Drawn,
+    key: &str,
+    picture: impl FnOnce() -> rbr_image::Image,
+) -> &'a mut Vec<Triangle> {
+    let at = d.pieces.iter().position(|q| q.key == key).unwrap_or_else(|| {
+        d.pieces.push(propmodel::Piece {
+            key: key.to_owned(),
+            texture: picture(),
+            alpha: false,
+            triangles: Vec::new(),
+        });
+        d.pieces.len() - 1
+    });
+    &mut d.pieces[at].triangles
+}
+
 /// Wear for the prop just drawn (the triangles of each drawn list from `before`): tilted a little about its foot `p`,
 /// sunk into the ground and given a tone, all from a hash of its place. The collision, drawn first and kept apart,
 /// stays as it was; a prop that collides tilts at most 1.5 degrees and sinks at most 3 cm.
-fn weather(d: &mut Drawn, before: &[usize], p: P, near: bool) {
+fn weather(d: &mut Drawn, before: &[usize], pieces: &[usize], p: P, near: bool) {
     let seed = wear::place_seed(p[0], p[1]);
     let deg = (0.3 + if near { 1.2 } else { 2.2 }) * wear::hash(seed, 31);
     let (theta, dir) = (deg.to_radians(), wear::hash(seed, 32) * std::f64::consts::TAU);
@@ -357,15 +375,23 @@ fn weather(d: &mut Drawn, before: &[usize], p: P, near: bool) {
         let cross = [axis[1] * v[2], -axis[0] * v[2], axis[0] * v[1] - axis[1] * v[0]];
         [0, 1, 2].map(|k| v[k] * cos + cross[k] * sin + axis[k] * dot * (1. - cos))
     };
-    for (list, &from) in drawn_lists(d).into_iter().zip(before) {
-        for t in &mut list[from..] {
+    let lean = |list: &mut [Triangle]| {
+        for t in list {
             for q in &mut t.pos {
                 let r = turn([q[0] - p[0], q[1] - p[1], q[2] - p[2]]);
                 *q = [p[0] + r[0], p[1] + r[1], p[2] + r[2] - sink];
             }
             t.normal = t.normal.map(|n| turn(n.map(f64::from)).map(|v| v as f32));
         }
+    };
+    for (list, &from) in drawn_lists(d).into_iter().zip(before) {
+        lean(&mut list[from..]);
         wear::retone(&mut list[from..], tone, wear::JITTER_TONES);
+    }
+    // Its pictures lean with it (a board's face stood upright in front of its leaning back: the back showed through,
+    // Theux's start, the right board); they keep their own colours.
+    for (k, piece) in d.pieces.iter_mut().enumerate() {
+        lean(&mut piece.triangles[pieces.get(k).copied().unwrap_or(0)..]);
     }
 }
 
@@ -749,28 +775,25 @@ fn bales(
     } else {
         ([0., 0., 1.], [r[0], r[1], 0.], [f[0], f[1], 0.])
     };
-    let rim = |c: P, k: usize| {
-        let t = std::f64::consts::TAU * k as f64 / 12.;
-        std::array::from_fn(|i| c[i] + BALE / 2. * (u[i] * t.cos() + v[i] * t.sin()))
-    };
     for (x, layer) in bale_slots(b) {
         let (e, n) = (p[0] + r[0] * x, p[1] + r[1] * x);
         // The layer above sits in the notch of the two below: 0.87 of a bale higher.
         let z = ground(e, n).unwrap_or(p[2]) - 0.05 + BALE / 2. + layer as f64 * BALE * 0.866;
         let end = |k: f64| -> P { std::array::from_fn(|i| [e, n, z][i] + axis[i] * k * BALE / 2.) };
-        tube(&mut d.bale[w], end(-1.), end(1.), BALE / 2., BALE / 2., 12, false, None);
-        if b.wrap != Wrap::Straw {
-            // The film's band seams: two thin rings in the end faces' darker tone.
+        let shape =
+            crate::strawbale::round([e, n, z], axis, u, v, BALE / 2., BALE, wear::hash(wear::place_seed(e, n), 41));
+        if b.wrap == Wrap::Straw {
+            textured(d, "rally_straw_round", crate::rallyart::straw_round).extend(shape.side);
+            textured(d, "rally_straw_end", crate::rallyart::straw_end).extend(shape.end);
+        } else {
+            // The film is one colour: the palette's texel, not the straw's picture.
+            let flat = |t: Triangle| Triangle { uv: [UV[0]; 3], ..t };
+            d.bale[w].extend(shape.side.into_iter().map(flat));
+            d.bale_end[w].extend(shape.end.into_iter().map(flat));
+            // The film's band seams: two thin rings in the end faces' darker tone, proud of the bale's bulges.
             for k in [-0.4, 0.4] {
                 let (a, c) = (end(k - 0.025), end(k + 0.025));
-                tube(&mut d.bale_end[w], a, c, BALE / 2. + 0.006, BALE / 2. + 0.006, 12, false, None);
-            }
-        }
-        for k in [-1., 1.] {
-            let c = end(k);
-            for i in 0..12 {
-                let tri = quad([c, rim(c, i), rim(c, i + 1), c], UV, axis.map(|a| a * k), None);
-                d.bale_end[w].push(tri[0]);
+                tube(&mut d.bale_end[w], a, c, BALE / 2. + 0.03, BALE / 2. + 0.03, 12, false, None);
             }
         }
         if let Some(m) = wall {
@@ -865,6 +888,7 @@ pub fn build(specs: &[Spec], poles: &[Pole], footprints: &[Vec<[f64; 2]>], ctx: 
         }
         d.exact.push(s.exact);
         let before: Vec<usize> = drawn_lists(&mut d).iter().map(|l| l.len()).collect();
+        let pieces: Vec<usize> = d.pieces.iter().map(|q| q.triangles.len()).collect();
         match s.kind {
             Kind::Furniture(k) => furniture(&mut d, k, p, r, f, wall, ctx),
             Kind::Chevron(right) => chevron(&mut d, p, r, f, right, wall),
@@ -883,7 +907,7 @@ pub fn build(specs: &[Spec], poles: &[Pole], footprints: &[Vec<[f64; 2]>], ctx: 
                 }
             }
         }
-        weather(&mut d, &before, p, wall.is_some());
+        weather(&mut d, &before, &pieces, p, wall.is_some());
     }
     let centroids: Vec<[f64; 2]> = footprints
         .iter()
@@ -1056,10 +1080,10 @@ mod tests {
         assert!(!d.red.is_empty() && !d.blue.is_empty() && !d.black.is_empty() && !d.end.is_empty());
         assert!(!d.log.is_empty() && !d.collision.is_empty());
         assert!(d.collision.iter().all(|t| t.pos.iter().all(|p| p[1] >= 3.9)));
-        // A pyramid of 6 (rows of 3, 2, 1) in green, a lone bale in white: 48 triangles each and two wrap seams of 24, a box
-        // (5 faces) each on the road side.
-        assert_eq!((d.bale[1].len(), d.bale_end[1].len()), (6 * 24, 6 * (24 + 48)));
-        assert_eq!((d.bale[0].len(), d.bale_end[0].len()), (24, 24 + 48));
+        // A pyramid of 6 (rows of 3, 2, 1) in green, a lone bale in white: 96 triangles round each, 32 on its ends and two
+        // wrap seams of 24, a box (5 faces) each on the road side.
+        assert_eq!((d.bale[1].len(), d.bale_end[1].len()), (6 * 96, 6 * (32 + 48)));
+        assert_eq!((d.bale[0].len(), d.bale_end[0].len()), (96, 32 + 48));
         let top = d.bale[1].iter().flat_map(|t| t.pos).map(|p| p[2]).fold(0., f64::max);
         // Tilted a degree or two and sunk a few centimetres by `weather`.
         assert!((top - (10. + 0.6 + 2. * 1.2 * 0.866 + 0.6 - 0.05)).abs() < 0.25, "{top}");
@@ -1107,9 +1131,13 @@ mod tests {
             let d = build(&[Spec { kind, e: 0., n: 6., face: None, exact: true }], &[], &[], &context(&clear, &near));
             d.bale_end[wrap as usize].len()
         };
-        // Two end discs of 12 triangles; a seam is a ring of 12 quads.
-        assert_eq!(ends(Wrap::Straw), 24);
-        assert_eq!(ends(Wrap::White), 24 + 2 * 24);
-        assert_eq!(ends(Wrap::Green), 24 + 2 * 24);
+        // Two end discs of 16 triangles; a seam is a ring of 12 quads. Straw is its own pictures' pieces.
+        assert_eq!(ends(Wrap::Straw), 0);
+        assert_eq!(ends(Wrap::White), 32 + 2 * 24);
+        assert_eq!(ends(Wrap::Green), 32 + 2 * 24);
+        let kind = Kind::Bales(Bales { count: 2, pyramid: false, wrap: Wrap::Straw });
+        let d = build(&[Spec { kind, e: 0., n: 6., face: None, exact: true }], &[], &[], &context(&clear, &near));
+        let piece = |key: &str| d.pieces.iter().find(|p| p.key == key).map_or(0, |p| p.triangles.len());
+        assert_eq!((piece("rally_straw_round"), piece("rally_straw_end")), (2 * 96, 2 * 32));
     }
 }

@@ -47,6 +47,10 @@ def flags(d, s, piece=None, no_edits=False, full_stage=None):
         out += ["--margin", str(s["margin"])]
     if full_stage:
         out += ["--full-stage", full_stage]
+    if piece and s.get("options", {}).get("rally_furniture", "off") != "off":
+        # The rally's start and finish furniture stands only at the stage's own ends.
+        ends = [float(lo) == float(s["from"]), float(hi) == float(s["to"])]
+        out += ["--rally-ends", {(True, True): "both", (True, False): "start", (False, True): "finish"}.get(tuple(ends), "none")]
 
     def present(rel, what):
         if os.path.exists(path(d, rel)):

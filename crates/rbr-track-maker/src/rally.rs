@@ -11,7 +11,8 @@
 //! at each build from the entry's place. People, boards and posts never collide; water barriers and square bales do.
 use crate::deck::{quad, P};
 use crate::lines::tube;
-use crate::props::{board, cuboid, poly, post, Context, Drawn};
+use crate::props::{board, cuboid, lift, poly, post, Context, Drawn};
+use crate::rallyart::Face;
 use crate::wear::{self, hash, place_seed};
 use rbr_btb_writer::geometry::Triangle;
 
@@ -66,6 +67,13 @@ pub enum Item {
     WaterBarrier { red: bool },
     /// `bale_square`: a 2.4 x 1.2 x 0.9 m block of straw.
     SquareBale,
+    /// `tc_start|finish|stop[_warning]`, `tc_zone_end`: a time control's 0.7 m board on a 2 m post, yellow at the
+    /// zone's beginning (`warning`) and red at the control.
+    Control { face: Face, warning: bool },
+    /// `banner_start|finish`: a 4 x 1 m cloth between two posts, read from both sides.
+    Banner { finish: bool },
+    /// `gazebo`: the marshals' 3 x 3 m tent with a table under it.
+    Gazebo,
 }
 
 impl Item {
@@ -96,6 +104,16 @@ impl Item {
             return Some(Item::Board { arrow, orange });
         }
         Some(match name {
+            "tc_start" => Item::Control { face: Face::Start, warning: false },
+            "tc_start_warning" => Item::Control { face: Face::Start, warning: true },
+            "tc_finish" => Item::Control { face: Face::Finish, warning: false },
+            "tc_finish_warning" => Item::Control { face: Face::Finish, warning: true },
+            "tc_stop" => Item::Control { face: Face::Stop, warning: false },
+            "tc_stop_warning" => Item::Control { face: Face::Stop, warning: true },
+            "tc_zone_end" => Item::Control { face: Face::ZoneEnd, warning: false },
+            "banner_start" => Item::Banner { finish: false },
+            "banner_finish" => Item::Banner { finish: true },
+            "gazebo" => Item::Gazebo,
             "anticut_board" => Item::AntiCutBoard,
             "anticut_post" => Item::AntiCutPost,
             "anticut_beacon" => Item::AntiCutBeacon,
@@ -129,6 +147,9 @@ impl Item {
             Item::AntiCutBeacon => [0.2, 0.2],
             Item::WaterBarrier { .. } => [0.5, 0.23],
             Item::SquareBale => [1.2, 0.6],
+            Item::Control { .. } => [0.35, 0.05],
+            Item::Banner { .. } => [2.1, 0.05],
+            Item::Gazebo => [1.5, 1.5],
         }
     }
 
@@ -144,6 +165,9 @@ impl Item {
             Item::AntiCutBeacon => "anti-cut beacon",
             Item::WaterBarrier { .. } => "water barrier",
             Item::SquareBale => "square bale",
+            Item::Control { .. } => "control board",
+            Item::Banner { .. } => "banner",
+            Item::Gazebo => "gazebo",
         }
     }
 }
@@ -277,6 +301,8 @@ struct Look {
     trousers: usize,
     hat: usize,
     vest: Option<usize>,
+    /// An umbrella's colour: one in nine of those standing holds one up (the Spa Rally runs in November rain).
+    umbrella: Option<usize>,
 }
 
 impl Look {
@@ -301,6 +327,7 @@ impl Look {
             trousers: pick(&TROUSERS, h(13)),
             hat,
             vest: None,
+            umbrella: (!child && h(11) >= 0.07 && h(14) < 0.11).then(|| pick(&[9, 18, 20, 8, 14], h(15))),
         }
     }
 
@@ -308,7 +335,7 @@ impl Look {
         let base = Look::spectator(seed);
         let arms = if hash(seed, 20) < 0.5 { Arms::Down } else { Arms::Crossed };
         let height = 1.62 + 0.25 * hash(seed, 21);
-        Look { height, arms, seated: false, vest: Some(VESTS[usize::from(yellow)]), ..base }
+        Look { height, arms, seated: false, vest: Some(VESTS[usize::from(yellow)]), umbrella: None, ..base }
     }
 }
 
@@ -361,11 +388,28 @@ fn limb(
     let (lo, hi) = (ring(a, ra), ring(b, rb));
     let (ca, cb) = (fr.at(a[0], a[1], a[2]), fr.at(b[0], b[1], b[2]));
     let mid = [(ca[0] + cb[0]) / 2., (ca[1] + cb[1]) / 2., (ca[2] + cb[2]) / 2.];
+    // Each corner's normal points out from its ring's middle, leaning along the limb as it tapers (a cone's slope), so
+    // a limb is lit round, not in flats.
+    let along = [cb[0] - ca[0], cb[1] - ca[1], cb[2] - ca[2]];
+    let taper = ((ra[0] + ra[1]) - (rb[0] + rb[1]))
+        / 2.
+        / (along[0] * along[0] + along[1] * along[1] + along[2] * along[2]).max(1e-9);
+    let round = |t: Triangle| {
+        let normal = t.pos.map(|q| {
+            let c = if lo.contains(&q) { ca } else { cb };
+            let n = [q[0] - c[0], q[1] - c[1], q[2] - c[2]];
+            let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(1e-9);
+            let n: P = std::array::from_fn(|k| n[k] / l + along[k] * taper);
+            let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(1e-9);
+            [(n[0] / l) as f32, (n[1] / l) as f32, (n[2] / l) as f32]
+        });
+        Triangle { normal, ..t }
+    };
     for i in 0..sides {
         let j = (i + 1) % sides;
         let c = [lo[i], lo[j], hi[j], hi[i]];
         let centre = [(c[0][0] + c[2][0]) / 2., (c[0][1] + c[2][1]) / 2., (c[0][2] + c[2][2]) / 2.];
-        out.extend(quad(c, uv, [centre[0] - mid[0], centre[1] - mid[1], centre[2] - mid[2]], None));
+        out.extend(quad(c, uv, [centre[0] - mid[0], centre[1] - mid[1], centre[2] - mid[2]], None).map(round));
     }
     if cap {
         let out_dir = [cb[0] - ca[0], cb[1] - ca[1], cb[2] - ca[2]];
@@ -406,7 +450,7 @@ fn figure(out: &mut Vec<Triangle>, fr: &Frame, look: &Look) {
         let stance = 0.04 * h + 0.03 * (look.build - 0.88);
         for s in [-1., 1.] {
             let foot = [s * stance, 0., 0.];
-            limb(out, fr, [s * 0.055 * w, 0., hip], foot, [0.06 * w, 0.055 * h], [0.038 * h, 0.04 * h], 5, t, false);
+            limb(out, fr, [s * 0.055 * w, 0., hip], foot, [0.06 * w, 0.055 * h], [0.038 * h, 0.04 * h], 6, t, false);
             limb(out, fr, [foot[0], -0.03, 0.], [foot[0], 0.1, 0.], [0.035, 0.03], [0.035, 0.03], 3, DARK, false);
         }
     }
@@ -414,17 +458,20 @@ fn figure(out: &mut Vec<Triangle>, fr: &Frame, look: &Look) {
     let z = |v: f64| v - drop;
     let jacket = look.jacket;
     let torso = ([0.105 * w, 0.075 * h], [0.125 * w, 0.07 * h]);
-    limb(out, fr, [0., 0., z(hip - 0.04 * h)], [0., 0., z(shoulder)], torso.0, torso.1, 6, jacket, true);
+    limb(out, fr, [0., 0., z(hip - 0.04 * h)], [0., 0., z(shoulder)], torso.0, torso.1, 8, jacket, true);
     if let Some(vest) = look.vest {
         let (a, b) = ([0.112 * w, 0.082 * h], [0.13 * w, 0.077 * h]);
-        limb(out, fr, [0., 0., z(hip + 0.06 * h)], [0., 0., z(shoulder - 0.03 * h)], a, b, 6, vest, false);
+        limb(out, fr, [0., 0., z(hip + 0.06 * h)], [0., 0., z(shoulder - 0.03 * h)], a, b, 8, vest, false);
     }
-    // Neck and head: two bands of six, the crown closed.
+    // Neck and head: the jaw, the face and the crown in bands of eight, a little deeper than wide, the crown closed.
     let head = |out: &mut Vec<Triangle>, k_low: usize, k_top: usize, y: f64, grow: f64| {
-        let (a, b, c) = ([0., y, z(0.865 * h)], [0., y, z(0.935 * h)], [0., y, z(1.0 * h + grow * 0.5)]);
-        let g = 1. + grow * 4.;
-        limb(out, fr, a, b, [0.045 * h * g; 2], [0.06 * h * g; 2], 6, k_low, false);
-        limb(out, fr, b, c, [0.06 * h * g; 2], [0.036 * h * g; 2], 6, k_top, true);
+        let at = |v: f64| [0., y, z(v * h)];
+        let g = h * (1. + grow * 4.);
+        let (neck, jaw, brow, top) =
+            ([0.034 * g, 0.036 * g], [0.052 * g, 0.058 * g], [0.058 * g, 0.066 * g], [0.034 * g, 0.04 * g]);
+        limb(out, fr, at(0.865), at(0.9), neck, jaw, 8, k_low, false);
+        limb(out, fr, at(0.9), at(0.955), jaw, brow, 8, k_low, false);
+        limb(out, fr, at(0.955), [0., y, z(1.0 * h + grow * 0.5)], brow, top, 8, k_top, true);
     };
     let skin = look.skin;
     match look.head {
@@ -460,6 +507,9 @@ fn figure(out: &mut Vec<Triangle>, fr: &Frame, look: &Look) {
     for s in [-1., 1.] {
         let arms = if look.arms == Arms::Phone && s < 0. { Arms::Down } else { look.arms };
         let arms = if look.seated && arms == Arms::Pockets { Arms::Down } else { arms };
+        // The right hand holds the umbrella up, as it would a phone.
+        let holds = look.umbrella.is_some() && s > 0.;
+        let arms = if holds { Arms::Phone } else { arms };
         let (elbow, hand, bare) = match arms {
             Arms::Down => ([s * 0.145 * w, -0.01, z(0.63 * h)], [s * 0.14 * w, 0.03 * h, z(0.47 * h)], true),
             Arms::Pockets => ([s * 0.165 * w, -0.02, z(0.64 * h)], [s * 0.115 * w, 0.04 * h, z(0.52 * h)], false),
@@ -475,7 +525,12 @@ fn figure(out: &mut Vec<Triangle>, fr: &Frame, look: &Look) {
             let l = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt().max(1e-6);
             let tip = [hand[0] + d[0] / l * 0.08, hand[1] + d[1] / l * 0.08, hand[2] + d[2] / l * 0.08];
             limb(out, fr, hand, tip, [0.024 * h; 2], [0.02 * h; 2], 3, skin, true);
-            if arms == Arms::Phone {
+            if let Some(cloth) = look.umbrella.filter(|_| holds) {
+                // Its shaft from the hand to over the head, its canopy a shallow cone a metre across, closed under.
+                let (top, rim) = ([tip[0], tip[1] - 0.04 * h, z(h) + 0.34], [tip[0], tip[1] - 0.04 * h, z(h) + 0.14]);
+                limb(out, fr, tip, top, [0.008; 2], [0.008; 2], 3, DARK, false);
+                limb(out, fr, top, rim, [0.02; 2], [0.5; 2], 8, cloth, true);
+            } else if arms == Arms::Phone {
                 let p = [tip[0], tip[1] + 0.02, tip[2] + 0.02];
                 limb(out, fr, p, [p[0], p[1], p[2] + 0.14], [0.035, 0.006], [0.035, 0.006], 4, DARK, true);
             }
@@ -696,6 +751,69 @@ fn anticut_post(d: &mut Drawn, p: P) {
     }
 }
 
+/// The picture `key` over `x` by `y` (viewer right, up) facing `f`, `off` m towards it.
+fn picture(
+    d: &mut Drawn,
+    (key, image): (&str, impl FnOnce() -> rbr_image::Image),
+    p: P,
+    r: [f64; 2],
+    f: [f64; 2],
+    (x, y): ([f64; 2], [f64; 2]),
+    off: f64,
+) {
+    let at = |x: f64, y: f64| {
+        let base = lift(p, f, off, y);
+        [base[0] + r[0] * x, base[1] + r[1] * x, base[2]]
+    };
+    let corners = [at(x[0], y[0]), at(x[1], y[0]), at(x[1], y[1]), at(x[0], y[1])];
+    let uv = [[0., 1.], [1., 1.], [1., 0.], [0., 0.]];
+    crate::props::textured(d, key, image).extend(quad(corners, uv, [f[0], f[1], 0.], None));
+}
+
+/// A time control's board: 0.7 m square on a 2 m steel post, its back plain.
+fn control_board(d: &mut Drawn, face: Face, warning: bool, p: P, r: [f64; 2], f: [f64; 2]) {
+    post(&mut d.steel, p, 2.0, 0.03, None);
+    let xy = ([-0.35, 0.35], [1.3, 2.0]);
+    let key = format!("rally_tc_{face:?}{}", if warning { "_warning" } else { "" }).to_lowercase();
+    picture(d, (&key, || crate::rallyart::board(face, warning)), p, r, f, xy, 0.04);
+    board(&mut d.white, p, [-r[0], -r[1]], [-f[0], -f[1]], xy.0, xy.1, -0.035);
+}
+
+/// A banner: its cloth 4 x 1 m from 1.2 m up between two 2.4 m posts, the word readable from both sides.
+fn banner(d: &mut Drawn, finish: bool, p: P, r: [f64; 2], f: [f64; 2]) {
+    for x in [-2.05, 2.05] {
+        post(&mut d.steel, [p[0] + r[0] * x, p[1] + r[1] * x, p[2]], 2.4, 0.03, None);
+    }
+    let (key, word) = if finish { ("rally_banner_finish", "FINISH") } else { ("rally_banner_start", "START") };
+    let xy = ([-2., 2.], [1.2, 2.2]);
+    picture(d, (key, || crate::rallyart::banner(word)), p, r, f, xy, 0.01);
+    picture(d, (key, || crate::rallyart::banner(word)), p, [-r[0], -r[1]], [-f[0], -f[1]], xy, 0.01);
+}
+
+/// The marshals' tent: four legs 3 m apart, a white canopy from 2 m to its peak at 3 m, a table under it.
+fn gazebo(d: &mut Drawn, p: P, r: [f64; 2], f: [f64; 2]) {
+    let at = |x: f64, y: f64, z: f64| [p[0] + r[0] * x + f[0] * y, p[1] + r[1] * x + f[1] * y, p[2] + z];
+    let corners = [[-1.5, -1.5], [1.5, -1.5], [1.5, 1.5], [-1.5, 1.5]];
+    for c in corners {
+        post(&mut d.steel, at(c[0], c[1], 0.), 2.05, 0.025, None);
+    }
+    // The valance, then the roof's four slopes.
+    cuboid(&mut d.white, at(0., 0., 2.1), r, f, [1.55, 1.55], 0.15, None);
+    let peak = at(0., 0., 3.);
+    for i in 0..4 {
+        let (a, b) = (corners[i], corners[(i + 1) % 4]);
+        let (a, b) = (at(a[0] * 1.03, a[1] * 1.03, 2.25), at(b[0] * 1.03, b[1] * 1.03, 2.25));
+        let out = [(a[0] + b[0]) / 2. - p[0], (a[1] + b[1]) / 2. - p[1], 3.];
+        d.white.push(quad([a, b, peak, peak], [[0.5; 2]; 4], out, None)[0]);
+    }
+    // A folding table with the clock's box on it.
+    cuboid(&mut d.white, at(0., 0.6, 0.72), r, f, [0.9, 0.35], 0.04, None);
+    for (x, y) in [(-0.8, 0.35), (0.8, 0.35), (-0.8, 0.85), (0.8, 0.85)] {
+        post(&mut d.steel, at(x, y, 0.), 0.7, 0.015, None);
+    }
+    cuboid(&mut d.yellow, at(0.3, 0.6, 0.86), r, f, [0.15, 0.1], 0.2, None);
+}
+
 /// Draws `item` at `p` facing `f`; `wall` is the collision surface (water barriers and square bales). Returns the
 /// people drawn.
 pub fn draw(d: &mut Drawn, item: Item, p: P, r: [f64; 2], f: [f64; 2], wall: Option<u32>, ctx: &Context) -> usize {
@@ -705,6 +823,9 @@ pub fn draw(d: &mut Drawn, item: Item, p: P, r: [f64; 2], f: [f64; 2], wall: Opt
         Item::AntiCutBoard => anticut_board(d, p, r, f),
         Item::AntiCutPost => anticut_post(d, p),
         Item::AntiCutBeacon => anticut_beacon(d, p, r, f),
+        Item::Control { face, warning } => control_board(d, face, warning, p, r, f),
+        Item::Banner { finish } => banner(d, finish, p, r, f),
+        Item::Gazebo => gazebo(d, p, r, f),
         Item::WaterBarrier { red } => {
             let out = if red { &mut d.red } else { &mut d.white };
             cuboid(out, p, r, f, [0.5, 0.225], 0.5, None);
@@ -714,7 +835,9 @@ pub fn draw(d: &mut Drawn, item: Item, p: P, r: [f64; 2], f: [f64; 2], wall: Opt
             }
         }
         Item::SquareBale => {
-            cuboid(&mut d.bale[3], p, r, f, [1.2, 0.6], 0.9, None);
+            let shape = crate::strawbale::square(p, r, f, [1.2, 0.6], 0.9);
+            crate::props::textured(d, "rally_straw_square", crate::rallyart::straw_square).extend(shape.side);
+            crate::props::textured(d, "rally_straw_cut", crate::rallyart::straw_cut).extend(shape.end);
             if let Some(m) = wall {
                 cuboid(&mut d.collision, p, r, f, [1.2, 0.6], 0.9, Some(m));
             }
@@ -768,6 +891,10 @@ mod tests {
         assert_eq!(Item::parse("rally/anticut_beacon"), Some(Item::AntiCutBeacon));
         assert_eq!(Item::parse("rally/water_barrier_white"), Some(Item::WaterBarrier { red: false }));
         assert_eq!(Item::parse("rally/bale_square"), Some(Item::SquareBale));
+        assert_eq!(Item::parse("rally/tc_finish_warning"), Some(Item::Control { face: Face::Finish, warning: true }));
+        assert_eq!(Item::parse("rally/tc_zone_end"), Some(Item::Control { face: Face::ZoneEnd, warning: false }));
+        assert_eq!(Item::parse("rally/banner_finish"), Some(Item::Banner { finish: true }));
+        assert_eq!(Item::parse("rally/gazebo"), Some(Item::Gazebo));
         assert_eq!(Item::parse("polyhaven/bale_square"), None);
         assert_eq!(Item::parse("rally/bale_square_orange"), None);
     }
@@ -800,17 +927,19 @@ mod tests {
         let d = drawn(Item::Crowd(20), 8., &[]);
         assert_eq!(d.figures, 20);
         let per = d.people.len() / d.figures;
-        assert!((70..=150).contains(&per), "{per} triangles a figure");
+        assert!((90..=200).contains(&per), "{per} triangles a figure");
         assert!(d.collision.is_empty());
         let zs: Vec<f64> = d.people.iter().flat_map(|t| t.pos).map(|p| p[2]).collect();
         let (lo, hi) = zs.iter().fold((f64::MAX, f64::MIN), |(a, b), &z| (a.min(z), b.max(z)));
-        assert!(lo >= 10. - 0.2 && hi <= 10. + 2.05, "{lo} {hi}");
+        // (an umbrella reaches a third of a metre over its holder)
+        assert!(lo >= 10. - 0.2 && hi <= 10. + 2.3, "{lo} {hi}");
         // UVs pick colours of the palette strip.
         assert!(d.people.iter().all(|t| t.uv[0][1] == 0.5 && t.uv[0][0] > 0. && t.uv[0][0] < 1.));
         // A crowd on the edge of the road loses those within reach of the paved strip.
         let edge = drawn(Item::Crowd(20), 3.2, &[]);
         assert!(edge.figures < 20);
-        assert!(edge.people.iter().flat_map(|t| t.pos).all(|p| p[1] > 3. + ROAD_KEEP - 0.45));
+        // (an umbrella's rim reaches further from its holder's feet than an arm)
+        assert!(edge.people.iter().flat_map(|t| t.pos).all(|p| p[1] > 3. + ROAD_KEEP - 0.8));
     }
 
     #[test]

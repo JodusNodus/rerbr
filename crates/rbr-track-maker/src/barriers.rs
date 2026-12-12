@@ -329,6 +329,8 @@ const BAR_FOOT: f64 = 0.25;
 /// Rally tape stakes stand 4-6 m apart (spectator areas in the Spa Rally's photos), a net's closer.
 pub const RALLY_STEP: f64 = 5.;
 pub const NET_STEP: f64 = 2.5;
+/// The longest rally tape of two points that hangs in one span, metres.
+pub const RALLY_SPAN: f64 = 9.;
 
 /// [`pasture`] with the posts' material `(concrete, height, infill)` chosen: the picket fence's slats and the paddock's boards go
 /// to `post`, the mesh's wires to `steel`, the electric fence's posts and tapes to `tape`, the bar fence's posts and tubes to
@@ -366,6 +368,12 @@ pub fn pasture_with(
     for line in lines {
         let seed = place_seed(line[0][0], line[0][1]);
         // Posts stand a little unevenly spaced, except where they collide: those keep their stations.
+        // A rally tape of two points up to [`RALLY_SPAN`] m apart is one span tied across a road or a drive
+        // (`rallyauto::junctions`): a stake at each end and none between, on whatever ground the ends are.
+        let span = infill == Infill::RallyTape
+            && line.len() == 2
+            && (line[1][0] - line[0][0]).hypot(line[1][1] - line[0][1]) <= RALLY_SPAN;
+        let step = if span { f64::MAX } else { step };
         let posts: Vec<Option<P>> = stations(line, step)
             .into_iter()
             .zip(stations_with(line, step, Some((seed, 0.15))))
@@ -376,7 +384,7 @@ pub fn pasture_with(
                     uneven
                 }
             })
-            .map(|p| if skip(p) { None } else { ground(p[0], p[1]).map(|z| [p[0], p[1], z]) })
+            .map(|p| if skip(p) && !span { None } else { ground(p[0], p[1]).map(|z| [p[0], p[1], z]) })
             .collect();
         // A bay or two left between a gap and the end or another gap is no fence: a lone panel of rails beside a
         // track's mouth read as a board standing at the road (Theux route 1244 m, the user's note 44).
