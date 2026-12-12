@@ -98,6 +98,7 @@ fn synthetic() -> SpecCar {
                 strut_axis: [0.0, 0.0, 1.0],
                 camber: 0.0,
                 toe: 0.0,
+                ..Default::default()
             }),
             ..Default::default()
         };
@@ -281,12 +282,17 @@ fn every_pack_builds_identically_without_its_namespaces_and_settles() {
         bare.place(rerbr_car_physics::support::placed_pose(&bare));
         same_state(&mut with, &mut bare, &mut world);
 
-        // Rest settle on the with-namespaces car (already 1000 steps in, about 7 s).
+        // Rest settle on the with-namespaces car (already 1000 steps in, about 7 s), over two steps: at this 7 ms
+        // step some cars keep a small step-to-step heave (Lada VFTS: the loads 1 % either side of the weight; the
+        // car before the kinematics table had it at 0.01 %; none at the live 1/720 s), so the pair's mean is the
+        // settled load.
         let wheels = with.wheels();
-        let load_sum: f32 = wheels.iter().map(|w| w.load).sum();
+        with.step(STEP, &CarControl::default(), &mut world);
+        let next = with.wheels();
+        let load_sum: f32 = wheels.iter().zip(next.iter()).map(|(a, b)| (a.load + b.load) / 2.0).sum();
         let weight = with.body().mass * 9.80665;
         let finite = with.pose().position.iter().all(|v| v.is_finite())
-            && wheels.iter().all(|w| w.load.is_finite() && w.spin.is_finite());
+            && wheels.iter().chain(next.iter()).all(|w| w.load.is_finite() && w.spin.is_finite());
         assert!(finite, "{name}: NaN at rest");
         assert!(
             (load_sum / weight - 1.0).abs() < 0.01,
@@ -316,4 +322,64 @@ fn every_pack_accelerates_and_brakes() {
         assert!(brake.finite, "{name}: NaN braking");
         assert!(brake.distance.is_some(), "{name}: never stopped");
     }
+}
+
+/// The kinematics on every pack: each corner is the core's strut linkage, solved over its whole travel, through its
+/// init wheel centre (the hub point moved by the wheel's offset), and at init the wheel rises per metre of element
+/// travel as NGP's pose does (`MR = f x c`, the import's strut-rate factor times the slide axis' vertical part): so
+/// the converted rates (`k x f`) carry `k / c` at the wheel and its rate `k / (c MR)` there, NGP's own, which is the
+/// rest height and wheel rate the linkage keeps at init.
+#[test]
+fn every_pack_runs_its_strut_linkage_with_ngp_s_rate_at_init() {
+    let roots: Vec<std::path::PathBuf> = match std::env::var_os("RBR_CAR_PACKS") {
+        Some(v) => std::env::split_paths(&v).collect(),
+        None => match std::env::var_os("RBR_RSF") {
+            Some(r) => vec![std::path::PathBuf::from(r).join("rsfdata/cars")],
+            None => {
+                eprintln!("RBR_CAR_PACKS/RBR_RSF unset: skipped");
+                return;
+            }
+        },
+    };
+    let (mut worst, mut count) = (0.0f64, 0);
+    for root in roots {
+        let Ok(entries) = std::fs::read_dir(&root) else { continue };
+        let mut paths: Vec<_> = entries.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.is_dir()).collect();
+        paths.sort();
+        for path in paths {
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            let files = rbr_ngp_car::read_dir(&path).unwrap();
+            let spec = rbr_ngp_car::import(&name, &files).unwrap().car;
+            let factors = rbr_ngp_car::strut_rates::factors(&files)["tarmac"];
+            let car = rerbr_car_physics::build(&spec).unwrap_or_else(|e| panic!("{name}: {e}"));
+            for (w, factor) in factors.iter().enumerate() {
+                let k = car.kinematics(w);
+                assert_eq!(k.source, rerbr_car_physics::kinematics::Source::Strut, "{name} {w}");
+                assert!(k.extrapolated < 4, "{name} {w}: {} nodes past the linkage's reach", k.extrapolated);
+                let pose = spec.suspension[w].at_init.as_ref().unwrap();
+                let off = spec.tyres[w / 2].hub_offset.unwrap();
+                let centre: Vec<f64> = (0..3).map(|i| pose.hub[i] + off * pose.spin_axis[i]).collect();
+                let read = k.at(0.0, 0.0);
+                for (i, c) in centre.iter().enumerate() {
+                    assert!((f64::from(read.centre[i]) - c).abs() < 1e-5, "{name} {w}: centre");
+                }
+                let mr = factor * pose.strut_slide_axis.unwrap()[2];
+                let rel = (f64::from(read.j.z) / mr - 1.0).abs();
+                worst = worst.max(rel);
+                count += 1;
+                assert!(rel < 0.01, "{name} {w}: J_z {} against NGP's {mr}", read.j.z);
+            }
+            // Rates stated at the wheel (AC's element, ratio 1) on this strut: the travel is the wheel's at init.
+            let mut at_wheel = spec.clone();
+            for s in &mut at_wheel.suspension {
+                s.motion_ratio_at_init = Some(1.0);
+            }
+            let car = rerbr_car_physics::build(&at_wheel).unwrap_or_else(|e| panic!("{name} at the wheel: {e}"));
+            for w in 0..4 {
+                let read = car.kinematics(w).at(0.0, 0.0);
+                assert!((read.j.z - 1.0).abs() < 1e-4, "{name} {w} at the wheel: J_z {}", read.j.z);
+            }
+        }
+    }
+    eprintln!("{count} corners: J_z at init within {:.2e} of NGP's motion ratio", worst);
 }

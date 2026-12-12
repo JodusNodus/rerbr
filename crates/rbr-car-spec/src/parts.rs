@@ -73,7 +73,7 @@ pub struct Suspension {
 /// A wheel's pose at the physics' init (the strut at its rest travel, which is near full extension: the car settles about
 /// 0.07 to 0.13 m lower loaded, with camber and track following), steering centred, no damage, as the physics' own pose
 /// function leaves it.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct InitPose {
     /// The wheel's hub point as the physics stores it (the tyre's `HubOffset` already applied); where the tyre's centre is
     /// along the axle is not verified.
@@ -88,6 +88,19 @@ pub struct InitPose {
     pub camber: f64,
     /// Positive with the wheel's front turned in, rad.
     pub toe: f64,
+    /// The knuckle at this pose, for a strut (MacPherson) corner: what, with the body's points (`lower_arm_*`, the
+    /// chosen top mount, `rack_end`, `rack_axis`, `tie_rod_length`), closes the linkage. The lower arm's ball joint on
+    /// the knuckle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lower_ball_joint: Option<Point>,
+    /// The strut's sliding axis, fixed in the knuckle, a unit vector pointing up the strut: the strut's length (the
+    /// `corners[w]` strut lengths) is the top mount's distance from `lower_ball_joint` along it, and the line through
+    /// the top mount along it stays fixed in the knuckle (the top mount may sit off the ball joint's line).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strut_slide_axis: Option<Point>,
+    /// The tie rod's outer joint on the knuckle (its inner end is `rack_end`, `tie_rod_length` away).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tie_rod_outer: Option<Point>,
 }
 
 /// What a differential does.

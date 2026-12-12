@@ -522,25 +522,83 @@ pub fn fill_ngp(car: &mut Car, peers: &[Peer]) -> Result<FillReport, String> {
     let want = Want::from_core(car)?;
     let peer = nearest_to(peers, &want, 1)?.into_iter().next().ok_or_else(|| "no installed NGP car".to_owned())?;
     let source = car.clone();
-    let files = peer.files.iter().map(|(name, block)| (name.clone(), block.text().into_bytes())).collect();
-    let mut pack = PackEdit { files, report: FillReport::default() };
+    let fresh = || {
+        let files = peer.files.iter().map(|(name, block)| (name.clone(), block.text().into_bytes())).collect();
+        PackEdit { files, report: FillReport::default() }
+    };
+    let pack_files = |pack: PackEdit| -> Vec<crate::PackFile> {
+        pack.files.into_iter().map(|(name, bytes)| crate::PackFile { name, bytes }).collect()
+    };
+    // The source's rates are the wheel's (an element at the wheel). On the filled strut they are the element
+    // rates `k MR^2`, which the pack states as NGP figures `k MR^2 / factor` (the same wheel rate at init): a first
+    // fill gives the geometry, the second writes the rates so (the springs' free lengths with them).
+    let stated = source_rates(&source);
+    let ours = |f: &str| stated.iter().any(|s| s == f);
+    let mut first = fresh();
+    apply(&source, &mut first)?;
+    let first = pack_files(first);
+    let (factors, ratios) = (crate::strut_rates::factors(&first), crate::strut_rates::motion_ratios(&first));
+    let mut on_strut = source.clone();
+    if let Some(surface) = crate::SURFACES.iter().find(|s| factors.contains_key(*s)) {
+        let (f, r) = (factors[surface], ratios[surface]);
+        let pack_figure: crate::strut_rates::Factors =
+            [(*surface, std::array::from_fn(|w| r[w] * r[w] / f[w]))].into_iter().collect();
+        crate::strut_rates::convert_fields(&mut on_strut, &pack_figure, true, &ours)?;
+    }
+    let mut pack = fresh();
     pack.report
         .notes
         .push(format!("reference pack: {} (nearest by drive layout, gear count, mass and power)", peer.name));
-    apply(&source, &mut pack)?;
-    let pack_files: Vec<crate::PackFile> =
-        pack.files.into_iter().map(|(name, bytes)| crate::PackFile { name, bytes }).collect();
+    apply(&on_strut, &mut pack)?;
+    let report = std::mem::take(&mut pack.report);
+    let pack_files = pack_files(pack);
     let imported = crate::import(&source.name, &pack_files)?;
     let mut out = imported.car;
+    let ratio_sources: Vec<(String, Option<Source>)> = ["LF", "RF", "LR", "RR"]
+        .iter()
+        .map(|w| format!("suspension.{w}.motion_ratio_at_init"))
+        .map(|k| (k.clone(), out.provenance.get(&k).cloned()))
+        .collect();
     overlay(&mut out, &source);
-    mark(&mut out, &source, &pack.report);
+    mark(&mut out, &source, &report);
+    for field in &stated {
+        if out.provenance.contains_key(field) {
+            out.provenance.insert(
+                field.clone(),
+                Source::Derived("AC's wheel rate times the strut's motion ratio squared at init".into()),
+            );
+        }
+    }
+    for (key, ratio_source) in ratio_sources {
+        match ratio_source {
+            Some(s) => out.provenance.insert(key, s),
+            None => out.provenance.remove(&key),
+        };
+    }
     out.source = Some(Source::Guess);
     out.group = source.group.clone();
     out.year = source.year;
-    let mut report = pack.report;
+    let mut report = report;
     report.reference = peer.name.clone();
     *car = out;
     Ok(report)
+}
+
+/// The rate fields the source states (`strut_rates::FIELDS`).
+fn source_rates(source: &Car) -> Vec<String> {
+    let json = serde_json::to_value(source).unwrap_or_default();
+    crate::strut_rates::FIELDS
+        .iter()
+        .filter(|f| {
+            let segs: Vec<&str> = f.split('.').collect();
+            let index = match segs[0] {
+                "corners" => ["LF", "RF", "LR", "RR"].iter().position(|w| *w == segs[1]),
+                _ => ["front", "rear"].iter().position(|a| *a == segs[1]),
+            };
+            index.is_some_and(|i| json.pointer(&format!("/{}/{i}/{}", segs[0], segs[2])).is_some_and(|v| !v.is_null()))
+        })
+        .cloned()
+        .collect()
 }
 
 /// The imported car gains the source core's values the pack text could not carry back: the fields no slot owns
@@ -694,7 +752,20 @@ fn overlay(out: &mut Car, source: &Car) {
         out.steering.rack_travel_per_turn = source.steering.rack_travel_per_turn;
     }
     out.steering.ratio = source.steering.ratio;
-    out.tyres = source.tyres.clone();
+    // The source's tyres, with the import's figures where the source states none (the pack's text holds them:
+    // the hub offset its hub points carry, the carcass and tread the reference tyre's).
+    for (t, s) in out.tyres.iter_mut().zip(&source.tyres) {
+        let (mut merged, import) =
+            (serde_json::to_value(s).unwrap_or_default(), serde_json::to_value(&*t).unwrap_or_default());
+        if let (Some(m), Some(i)) = (merged.as_object_mut(), import.as_object()) {
+            for (k, v) in i {
+                if m.get(k).is_none_or(|x| x.is_null()) {
+                    m.insert(k.clone(), v.clone());
+                }
+            }
+        }
+        *t = serde_json::from_value(merged).unwrap_or_else(|_| s.clone());
+    }
     out.axle_geometry = source.axle_geometry.clone();
 }
 

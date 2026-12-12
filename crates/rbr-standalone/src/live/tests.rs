@@ -1769,7 +1769,7 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         let built = crate::physics::physical::build(&data, &race, &chosen, "curve").unwrap();
         live.set_physical_car(built, &chosen.spec, rbr_ffb::tyre_ffb::SUGGESTED_TRAIL);
         // The frame's car is at its centre of gravity, as NGP's is: the start puts it where NGP's stood, and the
-        // wheels where NGP's tyre centres are (within the hub offset our spec lacks, across).
+        // wheels where NGP's tyre centres are (within 7 mm since the hub offset and the strut's kinematics).
         let ours = live.physical().unwrap().wheels();
         let ours_pose = live.physical().unwrap().pose();
         for k in 0..4 {
