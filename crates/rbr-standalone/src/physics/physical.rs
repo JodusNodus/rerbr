@@ -297,7 +297,13 @@ impl Physical {
         self.car.place(self.start);
         if let Some((world, dt)) = settle {
             let hold = CarControl { brake: 1.0, handbrake: 1.0, ..CarControl::default() };
-            for _ in 0..(SETTLE_SECONDS / dt).round() as u32 {
+            // Dropped from the init pose, the wheels scrub across as they rise: the tyres are let go twice on the
+            // way down (`relax_tyres`), as rolling to the start would, so the car stands at its springs' height.
+            let steps = (SETTLE_SECONDS / dt).round() as u32;
+            for k in 0..steps {
+                if k == steps / 2 || k == 3 * steps / 4 {
+                    self.car.relax_tyres();
+                }
                 self.car.step(dt, &hold, world);
             }
         }

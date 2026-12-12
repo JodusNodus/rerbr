@@ -87,6 +87,14 @@ impl Car {
         self.driveline.shift_rpm(gear)
     }
 
+    /// Lets the tyres' contact patches go (their states as at placement), as rolling the car a little would: a
+    /// car lowered onto its wheels keeps the scrub of its wheels' track change as side force, which holds it up.
+    pub fn relax_tyres(&mut self) {
+        for tyre in &mut self.tyres {
+            tyre.reset();
+        }
+    }
+
     /// A corner's kinematics (for tests and reports).
     pub fn kinematics(&self, corner: usize) -> &crate::kinematics::Kinematics {
         &self.corners[corner].kin

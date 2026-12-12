@@ -278,8 +278,9 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   `sense` and the synthesised frame use the pose at the centre of gravity (`Physical::pose`), like
   NGP's. The start places our cg at the boot's position. Before this, the car stood 1.385 m back
   (Fiesta). Wheel centres in the cg frame match NGP's within 2 mm fore-aft and 6 mm in height. They sit
-  36-40 mm wider per side before the hub offset; the core now has it (`tyres[a].hub_offset`) and the kinematics
-  table puts the centre at NGP's hub position (1e-5 m at init). HUB1 is sent as zeros, so the wheels are drawn where
+  36-40 mm wider per side before the hub offset; with it and the strut's kinematics, within 7 mm on every axis
+  (Fiesta Rally2 settled at the start). The start's settle lets the tyres go twice (`Car::relax_tyres`): dropped
+  from the init pose the wheels scrub across and the side force held the car 26 mm high. HUB1 is sent as zeros, so the wheels are drawn where
   our physics has them.
 - Picture: built only from contract reads (`Picture::with_physical`). It holds the FRM1 car and wheel
   poses (`rbr_recording::pose::put_*`), the track word and the brake lamp, HUD2 (gear+1, engine,
