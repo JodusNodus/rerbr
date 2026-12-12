@@ -223,6 +223,9 @@ fn run() -> ExitCode {
         return live(&args, &data, &race, &stage);
     }
     if let Some(out) = &args.autopilot {
+        if args.physics.is_physical() {
+            return autopilot_physical(&args, out, &data, &race, &stage);
+        }
         return autopilot(&args, out, &data, &race, &stage);
     }
     if let (Some(out), Some(recording)) = (&args.events_out, recording) {
@@ -352,6 +355,66 @@ fn events(args: &Args, out: &Path, data: &Data, race: &boot::Race, stage: &Stage
     }
 }
 
+/// `--autopilot OUT --physics physical`: our physical car on the booted stage (`autopilot/physical.rs`):
+/// the stage boots as the NGP drive's, the car is built from the chosen car's spec core (the surface's
+/// variant and default setup, the calibrated brush tyres — `brush-default` for a `--car-spec` car, which
+/// has no pack wheels to calibrate from — and the profile's `curve` engine) and driven by the autopilot
+/// through the contract to the stage's end or `--steps`. `OUT` (and `--trace-speed`, the same text) is the
+/// trace, not a playback: no FRM1 frames exist for a car outside the image. NGP's car is never stepped.
+fn autopilot_physical(args: &Args, out: &Path, data: &Data, race: &boot::Race, stage: &StageData) -> ExitCode {
+    let r = run_guarded("the physical autopilot", || {
+        let live = live::Live::boot(data, &args.stage, race, stage, args.marker_settings, false)?;
+        let chosen = autopilot::physical::race_car(race, args.pack_car.spec.as_deref())?;
+        let prepared = if chosen.files.is_empty() {
+            crate::car_tests::prepare_tyres(None, &chosen.files, &chosen.spec.name, "brush-default", "tarmac.lsp")?
+        } else {
+            let tables = rbr_formats::ngp::load(data).map_err(|e| format!("the NGP tables: {e}"))?;
+            crate::car_tests::prepare_tyres(
+                Some(tables),
+                &chosen.files,
+                &chosen.spec.name,
+                "brush-ngp",
+                &format!("{}.lsp", race.surface),
+            )?
+        };
+        let mut car = crate::car_tests::build_physical_car(&chosen.spec, &prepared, args.physics.engine, race.surface)?;
+        autopilot::physical::place_at_start(&mut car, &live);
+        let start = rbr_physics::step::read::car_pose(live.runner());
+        let line = autopilot::physical::drive_line(&live, stage);
+        let physical = autopilot::physical::PhysicalCar::new(car, &chosen.spec, line, start);
+        let drove = autopilot::physical::drive_physical(
+            &live,
+            physical,
+            stage,
+            args.steps as u32,
+            args.top_speed,
+            args.flat_out,
+            None,
+        );
+        std::fs::write(out, &drove.trace).map_err(|e| format!("{}: {e}", out.display()))?;
+        if let Some(path) = &args.trace_speed {
+            std::fs::write(path, &drove.trace).map_err(|e| format!("{}: {e}", path.display()))?;
+        }
+        Ok(drove)
+    });
+    match r {
+        Ok(d) => {
+            println!(
+                "{}: from step 0, {} steps driven, finish {}, ended by {}",
+                out.display(),
+                d.steps,
+                if d.reached { "reached" } else { "not reached" },
+                d.end
+            );
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("rbr-standalone: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 /// `--autopilot OUT`: drives from the boot and writes the playback (`autopilot/`).
 /// `--flat-out` holds full throttle without braking for pace measurement (the steering and the gear shifts stay the
 /// controller's); `--brake-from` brakes fully from a speed to a standstill (`--brake-pedal` at a partial pedal,
@@ -402,6 +465,7 @@ fn autopilot(args: &Args, out: &Path, data: &Data, race: &boot::Race, stage: &St
                 tyre_image: args.tyre_image.clone(),
                 tyre_image_step: args.tyre_image_step,
                 manoeuvre: args.manoeuvre,
+                stop_distance: None,
                 plan: args.plan,
                 zones: args.zones.clone(),
                 race: args

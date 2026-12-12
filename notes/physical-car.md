@@ -220,6 +220,50 @@ noise floors are mostly zero (straight-line tests) to small in both pairings (ci
 the one chaotic metric), so the bands, not the floor, set most tolerances. Recalibrate the bar after the
 fidelity rounds, as decision 1 says.
 
+## Slice 4 state: stages (`physics/car-slice4-stages`)
+
+`--physics physical` (dev profile `physical` 0.1.0, `Profile::car: Physical`) runs our car headless on a
+booted stage: `rbr-standalone --autopilot OUT --boot --rsf-stage 504 --rsf-car Ford_Fiesta_Rally2_ngp7
+--ngp-physics FILE --physics physical --steps N [--top-speed M/S] [--flat-out] [--trace-speed FILE]`.
+`args` refuses it everywhere else (`--live`, recordings, replays, saves, school, laps, championship, the
+measurement modes, `--setup`, `--tyre-tuning`, `--aero`): `--live` waits for contract item 5, and the
+loop steps no `Game` (its own 7 s countdown hold, driveline-end/stop-distance/gave-up/off-road/fall ends).
+`OUT` is then the trace text (the `--trace-speed` columns), not a playback. The stage boots as today; the
+car is built pack -> spec -> core (`--rsf-car`/`--car-pack`, or `--car-spec` on `brush-default` tyres: a
+spec car has no pack wheels to calibrate from; a retail slot car is refused) with the surface's variant
+and default setup (`variant_for(surface)`), the `brush-ngp` tyres calibrated from the surface file's
+wheels, the `curve` engine; placed at the boot's start pose (x/y/orientation, its init height over the
+sampled ground). `live` is never stepped, so NGP's car sits parked and frozen at the start: it cannot
+interfere (no car-car contact exists yet, item 5; the ground queries run over the stage's static meshes,
+as on the pads). The autopilot's `Driver` runs at the car's 7 ms step (`per == 1`, so none of its
+NGP-only launch/declutch/stall logic), reading pose/wheels/drive through the contract and progress from
+`DriveLine::progress` (`autopilot/physical.rs`'s `PhysicalCar: SenseCar`; `geared` from the spec's ratios
+and the driven wheels' rim speeds, `held` false). The NGP drive reads the same `Sense` through `NgpSense`
+(`NgpRef`'s contract reads; +0x17c, the gearbox's geared speed and the race clock's hold stay the adapter's
+NGP-side extras) — gate and same-build unchanged (SAME). What the autopilot still reads outside the
+contract: on the NGP path those three adapter extras, the trace's ffb torque and (flat-out only) the
+torque knots; on the physical path only the boot pose and start ground (placement, before the drive).
+
+The stage runs join `--car-tests` as test `stage`, named only (`--ct-tests stage`; the default all-tests
+run stays the pads): RSF 504 (tarmac) and 345 (gravel), the first 5 km from the start line, ours through
+`StageWorld` and NGP through its own autopilot drive on the same boot (ours first, the boot unstepped),
+3 cars by default (`Ford_Fiesta_Rally2_ngp7`, `Citroen_C2_GT_S1600_ngp6`, `Alpine_A110_Rally_RGT_ngp6`;
+`--ct-cars` overrides). Rows in the same report (pairing `plain`, subsystem `whole-car`, floor 0 — no
+perturbed stage runs yet): `time` (±2 %), `speed_rms` (RMS of the 1 m-binned speed profiles, km/h against
+0, ±5 km/h), `off_line_max` (delta ±1.5 m) and `corner_<m>m_min_speed` per corner (±5 %; corners are the
+ranges of curve limit < 25 m/s at 5 m/s², widened 15 m and merged, in `autopilot::corner_ranges`).
+First run (5 km; ours vs NGP seconds, RMS km/h): 504 — Alpine 250.0/240.8 (+3.8 %, 9.8), Citroën C2
+253.9/264.0 (−3.8 %, 1.9; NGP stuck and recovered three times near 3.1 km), Fiesta 261.4/237.5 (+10.1 %,
+16.0); 345 — Alpine 415.5/385.4 (+7.8 %, 10.0), Citroën 413.6/396.6 (+4.3 %, 3.4), Fiesta 401.6/380.4
+(+5.6 %, 10.7); 53/84 rows pass, no whole-test failures. Off-line maxima track NGP's closely on gravel
+(1.25-1.37 m both) and sit 0.6-1.7 m wider on 504. On gravel the brush runs at the world's friction (the
+loose tyre is not wired): all three cars complete the 5 km and the Citroën the whole 19.2 km stage
+(`--physics physical --autopilot`, 260085 steps, finish reached) with no spin, off-road or fall end, but
+corner minima sit well under NGP's (e.g. Fiesta at 360 m: 65 vs 83 km/h) — there is less lateral grip
+than NGP's loose model gives, and the tracking guard does the rest. Full-stage `--physics physical` runs
+finish too (Fiesta/504: 47037 steps). The near-zero corner minima (a car nearly stopped in a corner)
+make the relative band dominate the worst list; an absolute floor for that metric is a bar decision.
+
 ## Fidelity round: per-surface body values, anti-roll bars (`physics/car-variant-body`)
 
 A surface file's restated mass, centre of gravity, inertia and per-corner unsprung mass are now its
@@ -324,6 +368,8 @@ Growth by fidelity: a minimal complete car first, then measure, then raise the s
    manoeuvres over the contract and the noise floor: done 2026-12-11 (see "Slice 3 state" above; items 1-4 were
    already done, `rerbr-car-tests` and `--car-tests` built here).
 4. `--physics physical` headless on pads and stages (ground query, progress); the stage runs join the report.
+   Done 2026-12-11 (see "Slice 4 state" below): headless `--autopilot` stage runs and the `stage` closeness
+   test. `--live` waits for item 5.
 5. Fidelity rounds: the strut linkage (the pose functions as kinematics tables from the core's geometry), diffs by kind,
    clutch, the VCU's player-facing part, then whatever the report ranks furthest off. The linkage goes behind one
    kinematics interface in `rerbr-car-physics`: `(element travel, rack travel) -> (hub pose, J = d(hub)/d(travel),
