@@ -267,11 +267,11 @@ mod tests {
                     continue;
                 }
                 for shape in &entity.shapes {
-                    if shape.solid() && entity.bush() {
+                    if shape.solid() && (entity.bush() || entity.small()) {
                         bush_before += n;
                     }
                     if entity.solid(shape) {
-                        if entity.bush() {
+                        if entity.bush() || entity.small() {
                             bush_after += n;
                         } else {
                             tree_after += n;
