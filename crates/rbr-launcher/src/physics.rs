@@ -160,7 +160,7 @@ impl Choice for PhysicsProfile {
 }
 
 /// The Settings page's Experimental group: a switch each for the force feedback from the tyres (`[ffb] tyres`), the
-/// car's own levers in it (`[ffb] levers`), the road's texture added to it (`[ffb] surface`), and the experimental
+/// road's texture added to it (`[ffb] surface`), and the experimental
 /// physics (engine, aero, drivetrain, brush tyre and force path in one) and the physical car's preview (one of the
 /// two at a time), each with its help and a link to its page; the session's
 /// `rerbr --physics` when it overrides the switch, and while the experimental physics drives what it keeps apart.
@@ -175,14 +175,6 @@ pub fn experimental_section(
         let mut experimental = !matches!(*physics, PhysicsProfile::Ngp | PhysicsProfile::Physical);
         let mut physical = *physics == PhysicsProfile::Physical;
         experiment(rows, "Force feedback", "From the tyres", &mut ffb.tyres, FFB_HELP, FFB_PAGE);
-        experiment(
-            rows,
-            "Force feedback",
-            "Car's own steering levers (with From the tyres)",
-            &mut ffb.levers,
-            LEVERS_HELP,
-            FFB_PAGE,
-        );
         experiment(
             rows,
             "Force feedback",
@@ -252,12 +244,10 @@ const PHYSICAL_HELP: &str = "A development preview of ReRBR's own car physics in
                              clutch help), the force feedback from its tyres, no contact with objects. Nothing is \
                              kept: no times, records, ghosts or replays.";
 const FFB_HELP: &str = "The wheel's force from the front tyres' grip, as Assetto Corsa EVO's, mapped straight: it \
-                        goes light as the front lets go. Off: NGP's force and curve. Records are kept either way; the \
-                        sensitivity may want a new value.";
-const LEVERS_HELP: &str = "A trial, with From the tyres: each front wheel's lever is its own from the car's steering \
-                           geometry, moving with the suspension and the steering angle, in place of a fixed 25 mm. \
-                           Near straight ahead most cars feel the same; Rally2, S2000 and kit cars are about a quarter \
-                           heavier, and every car goes lighter at big steering angles, about half at full lock.";
+                        goes light as the front lets go. Each front wheel's lever is the car's own from its steering \
+                        geometry, moving with the suspension and the steering angle, so it goes lighter at big \
+                        steering angles. Off: NGP's force and curve. Records are kept either way; the sensitivity may \
+                        want a new value.";
 const SURFACE_HELP: &str = "A trial, with From the tyres: adds the road's texture from the physics, the bumps the \
                             front wheels ride over: rough on gravel and grass, smooth on tarmac and snow, so it also \
                             tells when a wheel leaves the road. Capped so a rock kicks without slamming the wheel.";

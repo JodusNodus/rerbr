@@ -1,11 +1,12 @@
-//! `--ffb-tyres MM` (ours, a trial; `notes/ngp.md` "Force feedback"): the wheel's force rebuilt from the front tyres,
+//! `--ffb-tyres` (ours, a trial; `notes/ngp.md` "Force feedback"): the wheel's force rebuilt from the front tyres,
 //! as AC EVO's is (its `finalFF` fits `a Mz + b Fy` of the front tyres, `b / a` 36-45 mm, linear, no lag), in place
 //! of NGP's steering torque sum and its filter. Each front tyre on the ground gives its aligning moment (the
-//! pneumatic trail times the lateral force) plus the lateral force times a fixed mechanical trail of `MM`, about the
+//! pneumatic trail times the lateral force) plus the lateral force times a mechanical trail, about the
 //! contact's normal, then the wheel's steering gain (`inv_arm * inv_rack`) and the car's rack ratio put the sum in the
 //! units NGP's curve takes, so the sensitivity, the linearity (100 %: a line, as AC's) and the steering load read it
-//! as NGP's torque. With `--ffb-levers` ([`Levers`]) each wheel's mechanical trail is its own from NGP's steering
-//! geometry at the step in place of `MM`. Reads the tyres' scratch after the step, never writes the memory.
+//! as NGP's torque. Each wheel's mechanical trail is its own from NGP's steering geometry at the step ([`Levers`]);
+//! a fixed one ([`torque`], [`SUGGESTED_TRAIL`]) only for traces and our physical car. Reads the tyres' scratch after
+//! the step, never writes the memory.
 
 use std::cell::Cell;
 
@@ -26,7 +27,7 @@ pub fn torque(runner: &rbr_physics::step::runner::Runner, trail: f32) -> f32 {
     read::tyre_torque(runner, trail)
 }
 
-/// The steering torque from the front tyres with each wheel's own mechanical trail (`--ffb-levers`), the adds of the
+/// The steering torque from the front tyres with each wheel's own mechanical trail (`--ffb-tyres`), the adds of the
 /// step `step` (the frame's last): [`torque`]'s pneumatic trail's moment, plus each front wheel's lateral force about
 /// its steering axis at the contact one effective radius under the hub (`steer_parts::caster`: the caster trail that
 /// the axis, the strut's travel and the steering angle give at the step), faded below [`ROLLING_SPEED`] as [`torque`]
