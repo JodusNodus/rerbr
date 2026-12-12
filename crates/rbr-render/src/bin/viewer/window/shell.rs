@@ -263,7 +263,7 @@ impl Shell {
         let gpu = renderer::request_gpu(&instance, Some(&surface))?;
         let capabilities = surface.get_capabilities(&gpu.adapter);
         let display = surface.display_hdr_info(&gpu.adapter);
-        let (choice, unavailable) = hdr_output::choose(&capabilities, args.hdr, &display);
+        let (choice, unavailable) = hdr_output::choose(&capabilities, args.hdr && hdr_output::offered(), &display);
         let (format, color_space) = (choice.format, choice.color_space);
         let size = window.inner_size();
         let present_mode = args.present.pick(&capabilities.present_modes);
