@@ -320,9 +320,10 @@ impl CarPhysics for Car {
             frames[i] = (fwd_w, left_w);
             let v_fwd = v_contact.dot(fwd_w);
             let v_left = v_contact.dot(left_w);
-            // The wheel's inclination to the ground, positive with the top leaning out (the spin axis' outward end
-            // falling below the ground plane).
-            let camber_sin = -spin_world.dot(n);
+            // The wheel's inclination to the ground in the tyre's sign, positive with the top leaning to the wheel's
+            // left (the axle's left end falling below the ground plane): a wheel leaning out leans left on the left
+            // side and right on the right, so symmetric camber's thrusts cancel across an axle.
+            let camber_sin = -spin_world.dot(n) * self.corners[i].side;
             let contact_force = self.tyres[i].contact(&TyreInput {
                 dt,
                 load: loads[i],

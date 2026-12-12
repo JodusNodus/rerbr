@@ -8,7 +8,8 @@
 //! Signs: `v_forward`/`v_left` are the contact point's velocities along the wheel's rolling and left
 //! directions (m/s), `spin` positive rolling forward (rad/s), `load` the normal force (N, 0 airborne),
 //! `radius` the fitted wheel's unloaded outer radius (m) and `width` its tread width (m). `camber_sin` is
-//! the sine of the wheel's inclination to the ground, positive with the top leaning out. Forces back are
+//! the sine of the wheel's inclination to the ground, positive with the top leaning to the wheel's left (its
+//! camber thrust is then leftward; the car signs it per side). Forces back are
 //! on the car: `forward` along the rolling direction (positive driving), `left` along the wheel's left,
 //! `moment_up` about the ground normal through the contact (positive leftward, counter-clockwise from
 //! above); `long_slip`/`lat_slip` are the theoretical slips (positive driving / sliding left) the car's
@@ -70,7 +71,7 @@ pub struct Input {
     /// The fitted wheel's unloaded outer radius, m, and tread width, m.
     pub radius: f32,
     pub width: f32,
-    /// Sine of the wheel's inclination, positive with the top leaning out.
+    /// Sine of the wheel's inclination, positive with the top leaning to the wheel's left.
     pub camber_sin: f32,
     /// The surface under the wheel.
     pub surface: Surface,
