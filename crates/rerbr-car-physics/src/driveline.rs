@@ -956,7 +956,11 @@ mod tests {
             let braking = 0.25 * 400.0 * omega / d.rev_limit_rad_s;
             step_drive(&mut s, &d, dt, &CarControl::default(), &mut spins);
             let lost = before - energy(&s, &spins);
-            assert!(lost >= braking * omega * dt * 0.999, "lost {lost} J, the engine alone absorbs {}", braking * omega * dt);
+            assert!(
+                lost >= braking * omega * dt * 0.999,
+                "lost {lost} J, the engine alone absorbs {}",
+                braking * omega * dt
+            );
         }
     }
 

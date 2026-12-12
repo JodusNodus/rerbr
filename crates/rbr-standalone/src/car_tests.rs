@@ -914,17 +914,7 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
                 }
                 ngp.reset(snapshot);
                 // Nominal NGP runs.
-                run_ngp_set(
-                    ngp,
-                    snapshot,
-                    &mut no_world,
-                    &mut ngp_m,
-                    0.0,
-                    &want,
-                    entry.drag_b,
-                    true,
-                    orig_clutch_help,
-                );
+                run_ngp_set(ngp, snapshot, &mut no_world, &mut ngp_m, 0.0, &want, entry.drag_b, true, orig_clutch_help);
                 // Noise floor runs for a floor car.
                 if is_floor && noise_runs > 0 {
                     for k in 0..noise_runs {
