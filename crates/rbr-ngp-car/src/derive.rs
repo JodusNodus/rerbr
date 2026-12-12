@@ -150,7 +150,7 @@ pub fn strut_rate_factor(view: &View, w: usize) -> Option<f64> {
 }
 
 /// The wheel centre's rise per metre of strut travel fallen at the rest travel, from the pose 10 mm either side.
-fn centre_motion_ratio(view: &View, w: usize) -> Option<f64> {
+pub fn centre_motion_ratio(view: &View, w: usize) -> Option<f64> {
     let t0 = rest_travel_of(view, w)?;
     let at = |t: f32| pose_parts(view, w, 0.3, Some(t)).map(|p| p.centre[2]);
     let mr = (at(t0 - 0.01)? - at(t0 + 0.01)?) / 0.02;

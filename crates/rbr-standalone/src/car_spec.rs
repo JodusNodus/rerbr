@@ -11,7 +11,7 @@ use std::path::Path;
 
 /// A v2 spec with an `ngp` namespace, as [`rbr_ngp_car::init_nodes`] needs.
 fn spec(path: &Path) -> Result<Car, String> {
-    let car = Car::read(path).map_err(|e| format!("--car-spec {}: {e}", path.display()))?;
+    let car = rbr_ngp_car::read_car(path).map_err(|e| format!("--car-spec {e}"))?;
     if !car.namespaces.contains_key(rbr_ngp_car::NAMESPACE) {
         return Err(format!(
             "--car-spec {}: the spec has no `ngp` namespace; the faithful physics needs it (import a pack with `ngp-car import`)",

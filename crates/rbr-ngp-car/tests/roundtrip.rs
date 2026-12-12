@@ -214,8 +214,57 @@ fn a_version_4_import_upgrades_to_the_version_5_import() {
         let up = rbr_ngp_car::upgrade(&text).unwrap();
         // The same car: the same pack files (the import reads some setup figures in f64 that the files carry
         // as f32, so the cars themselves can differ in the last digits, as any re-import's do).
-        let files = |c: &Car| rbr_ngp_car::export(c).unwrap().into_iter().map(|f| (f.name, f.bytes)).collect::<Vec<_>>();
+        let files =
+            |c: &Car| rbr_ngp_car::export(c).unwrap().into_iter().map(|f| (f.name, f.bytes)).collect::<Vec<_>>();
         assert!(files(&up) == files(&car), "{name}: the upgrade's pack differs from the import's");
         assert_eq!(up.version, 5, "{name}");
+    }
+}
+
+/// Filled specs written before version 5 (`RBR_CAR_SPECS`: a folder of `*.json`, copies; AC conversions filled
+/// with an NGP namespace): each upgrades, reads back as version 5, and its AC rates become the strut's element
+/// rates (times the ratio squared) while its reference-pack rates take the factor.
+#[test]
+fn filled_specs_before_version_5_upgrade() {
+    let Some(dir) = std::env::var_os("RBR_CAR_SPECS") else {
+        eprintln!("RBR_CAR_SPECS unset: skipped");
+        return;
+    };
+    let mut paths: Vec<_> = std::fs::read_dir(dir).unwrap().filter_map(|e| e.ok().map(|e| e.path())).collect();
+    paths.retain(|p| p.extension().is_some_and(|e| e == "json"));
+    paths.sort();
+    assert!(!paths.is_empty(), "no specs");
+    for path in paths {
+        let text = std::fs::read_to_string(&path).unwrap();
+        let (old, ngp_rates) = Car::from_json_keeping_strut_rates(&text).unwrap();
+        let up = rbr_ngp_car::read_car(&path).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(up.version, 5);
+        assert_eq!(Car::from_json(&up.to_json()).unwrap(), up, "{}: reads back", path.display());
+        if !ngp_rates {
+            continue;
+        }
+        let pack = rbr_ngp_car::export(&up).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let f = rbr_ngp_car::strut_rates::factors(&pack)["tarmac"];
+        let r = rbr_ngp_car::strut_rates::motion_ratios(&pack)["tarmac"];
+        for w in 0..4 {
+            let (o, u) = (old.corners[w].spring_rate.unwrap(), up.corners[w].spring_rate.unwrap());
+            let ac = old.provenance.get(&format!("corners.{}.spring_rate", ["LF", "RF", "LR", "RR"][w]))
+                == Some(&rbr_car_spec::car::Source::Ac);
+            let want = if ac { o * r[w] * r[w] } else { o * f[w] };
+            assert!((u / want - 1.0).abs() < 1e-9, "{} {w}: spring {u} against {want}", path.display());
+            eprintln!(
+                "{} {w}: spring {o:.0} ({}) -> core {u:.0}, NGP figure {o:.0} -> {:.0} (x {:.4})",
+                path.file_name().unwrap().to_string_lossy(),
+                if ac { "AC wheel" } else { "NGP" },
+                u / f[w],
+                u / f[w] / o
+            );
+        }
+        // The pack's own files are the namespace's with the new figures: the export reads back the same car.
+        let back = rbr_ngp_car::import(&up.name, &pack).unwrap().car;
+        for w in 0..4 {
+            let (a, b) = (up.corners[w].spring_rate.unwrap(), back.corners[w].spring_rate.unwrap());
+            assert!((a / b - 1.0).abs() < 1e-6, "{} {w}: spring {a} re-imports as {b}", path.display());
+        }
     }
 }

@@ -58,7 +58,7 @@ pub fn race_car(race: &crate::boot::Race, spec_path: Option<&std::path::Path>) -
         return Ok(RaceCar { spec, files });
     }
     if let Some(path) = spec_path {
-        let spec = rbr_car_spec::car::Car::read(path).map_err(|e| format!("--car-spec {}: {e}", path.display()))?;
+        let spec = rbr_ngp_car::read_car(path).map_err(|e| format!("--car-spec {e}"))?;
         return Ok(RaceCar { spec, files: Vec::new() });
     }
     Err("--physics physical needs a pack car (--rsf-car or --car-pack) or --car-spec FILE: the physical car is built from its spec".into())

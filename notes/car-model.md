@@ -29,7 +29,16 @@ now; our physics' route is [physical-car.md](physical-car.md).
   which gives NGP's wheel force and rate at rest through virtual work; the export divides back on the same geometry,
   lossless (`rbr_ngp_car::strut_rates`). Factors 1.039-1.269 over the 42 RSF packs; left and right equal, so the
   roll bar's mean factor is exact. Lengths and thresholds are unchanged. v3/v4 files whose namespace carries those
-  holes are refused by `Car::from_json`; `rbr_ngp_car::upgrade` converts them (export as is, re-import).
+  holes are refused by `Car::from_json`; `rbr_ngp_car::upgrade` (`read_car`, which the standalone's `--car-spec`
+  and `ngp-car` use; the launcher lists such a file as it is) converts them in place, factors from the car's own
+  pack: an AC rate (provenance `ac` on either corner of the axle) times MR², any other times the factor; the
+  knuckle points, the ratio at the centre and the hub offset from the pack's import. `fill` gives AC's wheel
+  rates as the filled strut's element rates (`k MR²`, provenance derived) and writes `k MR² / factor` to the pack
+  (a first fill for the geometry, a second for the rates and the springs' free lengths), so NGP's wheel rate at
+  init is AC's: the pack figures of the 5 installed AC conversions rise x1.02-1.22 (before, NGP ran AC's wheel
+  rate as its strut figure). The 5 (copies) upgrade and read back as v5 (`filled_specs_before_version_5_upgrade`,
+  `RBR_CAR_SPECS`). `fill` also keeps the import's tyre figures the source lacks (carcass, tread): the export
+  needed them (`rbr-ac-cars` install tests).
 - Curves are values: a scalar, a 1D or 2D table, each with units (torque against rpm and throttle, lift against ride
   height and pitch).
 - SI units, ISO 8855 frame (x forward, y left, z up), as v1.

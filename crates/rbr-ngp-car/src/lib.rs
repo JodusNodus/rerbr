@@ -1408,19 +1408,48 @@ pub fn init_nodes(car: &Car, surface: &str) -> Result<BTreeMap<String, Vec<rbr_f
     Ok(out)
 }
 
-/// A car from its JSON, any version: a version 4 or older car holding an NGP pack's strut rates in their old
-/// meaning (`rbr_car_spec::car::VERSION_5`) is written back to its pack's files as it stands and imported again, which
-/// converts the rates exactly (the factors are the pack's own); every other car reads as [`Car::from_json`] reads it.
+/// A car from its JSON, any version. A version 4 or older car with an `ngp` namespace holds its strut rates in the
+/// old meaning (`rbr_car_spec::car::VERSION_5`); its pack (the namespace's text with the core's values, written as
+/// it stands) gives the exact factors, so it is converted in place: a rate from AC (provenance `ac`, the wheel's rate
+/// that `fill` wrote verbatim) becomes the strut's element rate (times the ratio squared, as `fill` now gives), any
+/// other an NGP figure (times the factor, as the import now gives). The derived views the old version lacked (the
+/// knuckle points, the ratio at the wheel centre, and the hub offset, which the old namespace keeps as its own
+/// text) come from the pack's import. Every other car reads as [`Car::from_json`] reads it.
 pub fn upgrade(text: &str) -> Result<Car, String> {
-    let (car, ngp_rates) = Car::from_json_keeping_strut_rates(text)?;
+    let (mut car, ngp_rates) = Car::from_json_keeping_strut_rates(text)?;
     if !ngp_rates {
         return Ok(car);
     }
-    let mut out = import(&car.name, &export_as_is(&car)?)?.car;
-    out.group = car.group.clone();
-    out.year = car.year;
-    out.source = car.source.clone();
-    Ok(out)
+    let pack = export_as_is(&car)?;
+    let fresh = import(&car.name, &pack)?.car;
+    // AC states a corner's figures per axle (`fill` marks them, not always on both corners): a figure is AC's where
+    // either corner of its axle has it from AC.
+    let from_ac = |field: &str| {
+        let partner = ["LF", "RF", "LR", "RR"].iter().position(|w| field.contains(&format!(".{w}."))).map(|w| {
+            let other = ["LF", "RF", "LR", "RR"][w ^ 1];
+            field.replacen(&format!(".{}.", ["LF", "RF", "LR", "RR"][w]), &format!(".{other}."), 1)
+        });
+        std::iter::once(field.to_owned()).chain(partner).any(|f| car.provenance.get(&f) == Some(&Source::Ac))
+    };
+    let ac: Vec<String> = strut_rates::FIELDS.iter().map(|f| f.to_string()).filter(|f| from_ac(f)).collect();
+    strut_rates::convert_fields(&mut car, &strut_rates::factors(&pack), true, &|f| !ac.iter().any(|a| a == f))?;
+    strut_rates::wheel_rates_on_the_strut(&mut car, &pack, &|f| ac.iter().any(|a| a == f))?;
+    for (t, f) in car.tyres.iter_mut().zip(&fresh.tyres) {
+        t.hub_offset = t.hub_offset.or(f.hub_offset);
+    }
+    for (s, f) in car.suspension.iter_mut().zip(&fresh.suspension) {
+        s.at_init = f.at_init.clone();
+        s.motion_ratio_at_init = f.motion_ratio_at_init;
+    }
+    for name in ["LF", "RF", "LR", "RR"] {
+        for field in ["at_init", "motion_ratio_at_init"] {
+            let key = format!("suspension.{name}.{field}");
+            if let Some(source) = fresh.provenance.get(&key) {
+                car.provenance.insert(key, source.clone());
+            }
+        }
+    }
+    Ok(car)
 }
 
 /// [`upgrade`] from a file.

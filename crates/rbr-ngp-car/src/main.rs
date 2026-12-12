@@ -2,7 +2,6 @@
 //! `ngp-car export CAR.json OUT_DIR` writes the pack back; `ngp-car fill CAR.json OUT.json [--corpus DIR...]` fills a
 //! car that has no `ngp` namespace from the installed packs nearest it (default `$RBR_RSF/rsfdata/cars`).
 
-use rbr_car_spec::car::Car;
 use rbr_ngp_car::{coverage, export, import, read_dir, write_dir};
 use std::path::Path;
 
@@ -83,7 +82,7 @@ fn run() -> Result<(), String> {
             for s in &skipped {
                 eprintln!("skipped: {s}");
             }
-            let mut car = Car::read(Path::new(&args[1]))?;
+            let mut car = rbr_ngp_car::read_car(Path::new(&args[1]))?;
             let report = rbr_ngp_car::fill::fill_ngp(&mut car, &peers)?;
             for note in &report.notes {
                 println!("note: {note}");

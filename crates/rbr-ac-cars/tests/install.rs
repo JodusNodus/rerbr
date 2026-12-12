@@ -215,12 +215,20 @@ fn the_r2_converts_through_the_spec_and_an_edit_changes_only_its_keys() {
     rbr_ngp_car::write_dir(&rbr_ngp_car::export(&edited_filled).unwrap(), &b).unwrap();
     let keys: Vec<String> = changed_keys(&a, &b).into_iter().collect();
     assert_eq!(keys, ["SpringLength", "SpringStiffness"], "the rear spring's keys only");
-    for wheel in ["SpringDamperLB", "SpringDamperRB"] {
+    // AC's rate is the wheel's: the core holds the strut's element rate (`k MR^2`) and the pack NGP's figure for it
+    // (`k MR^2 / factor`, NGP's same wheel rate at init).
+    let pack = rbr_ngp_car::read_dir(&a).unwrap();
+    let (f, r) =
+        (rbr_ngp_car::strut_rates::factors(&pack)["tarmac"], rbr_ngp_car::strut_rates::motion_ratios(&pack)["tarmac"]);
+    for (w, wheel) in [(2, "SpringDamperLB"), (3, "SpringDamperRB")] {
         let get = |dir: &std::path::Path| {
             let l = rbr_ngp_car::lsp_patch::Lsp::new(std::fs::read_to_string(dir.join("setups/d_tarmac.lsp")).unwrap());
             l.get(&[wheel], "SpringStiffness").unwrap().split_whitespace().next().unwrap().parse::<f64>().unwrap()
         };
-        assert!((get(&a) - rate).abs() < 1e-3 && (get(&b) - rate * 1.5).abs() < 1e-3, "{wheel}");
+        let figure = rate * r[w] * r[w] / f[w];
+        assert!((get(&a) / figure - 1.0).abs() < 1e-5 && (get(&b) / (figure * 1.5) - 1.0).abs() < 1e-5, "{wheel}");
+        let core = filled.corners[w].spring_rate.unwrap();
+        assert!((core / (rate * r[w] * r[w]) - 1.0).abs() < 1e-6, "{wheel}: core {core}");
     }
     let _ = (std::fs::remove_dir_all(a), std::fs::remove_dir_all(b));
 }
