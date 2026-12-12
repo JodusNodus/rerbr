@@ -215,6 +215,8 @@ pub enum Face {
     Stop,
     /// The end of the control zone: three black bars on beige.
     ZoneEnd,
+    /// A radio point: a black flash on blue (yellow on the warning board).
+    Radio,
 }
 
 const RED: [u8; 3] = [200, 28, 30];
@@ -233,6 +235,14 @@ pub fn board(face: Face, warning: bool) -> Image {
             let x = mid + k * 44.;
             c.fill(&[[x - 34., mid + 70.], [x - 10., mid + 70.], [x + 34., mid - 70.], [x + 10., mid - 70.]], BLACK);
         }
+        return c.image();
+    }
+    if face == Face::Radio {
+        c.disc([mid, mid], 0., 112., if warning { YELLOW } else { [30, 84, 180] });
+        c.disc([mid, mid], 104., 112., BLACK);
+        // The flash: two slanted bars meeting in a step.
+        c.fill(&[[mid + 30., mid - 78.], [mid + 2., mid - 78.], [mid - 34., mid + 8.], [mid - 2., mid + 8.]], BLACK);
+        c.fill(&[[mid + 34., mid - 12.], [mid - 2., mid - 12.], [mid - 30., mid + 80.], [mid - 20., mid + 80.]], BLACK);
         return c.image();
     }
     c.disc([mid, mid], 0., 112., if warning { YELLOW } else { RED });
@@ -313,6 +323,8 @@ mod tests {
             ("stop_warning", board(Face::Stop, true)),
             ("stop", board(Face::Stop, false)),
             ("zone_end", board(Face::ZoneEnd, false)),
+            ("radio", board(Face::Radio, false)),
+            ("radio_warning", board(Face::Radio, true)),
             ("banner_start", banner("START")),
             ("banner_finish", banner("FINISH")),
         ];

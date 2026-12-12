@@ -103,6 +103,11 @@ fn station(line: &Line, half: &[f64], s: f64) -> ([f64; 2], [f64; 2], f64) {
     ([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], [(b[0] - a[0]) / l, (b[1] - a[1]) / l], half[i])
 }
 
+/// The direction of travel at arc `s`.
+fn line_dir(line: &Line, s: f64) -> [f64; 2] {
+    station(line, &vec![0.; line.at.len()], s).1
+}
+
 /// Boards stand this far outside the paved edge (m).
 const BOARD_OFF: f64 = 0.7;
 /// The tapes of the start and the finish stand this far outside the paved edge (m).
@@ -139,6 +144,15 @@ pub fn controls(line: &Line, half: &[f64], start: Option<f64>, finish: Option<f6
     if let Some(start) = start {
         pair(&mut out, start, "tc_start");
         pair(&mut out, start + 50., "tc_zone_end");
+        // The lights stand at the line on the driver's side of a left-hand-drive car, a radio point's board behind.
+        let (lights, _, toward) = beside(start + 0.5, -1., 0.5);
+        out.props.push(rally(
+            "start_lights",
+            lights,
+            [-toward[0] * 0.5 - line_dir(line, start)[0], -toward[1] * 0.5 - line_dir(line, start)[1]],
+        ));
+        let (radio, t, _) = beside(start - 12., 1., BOARD_OFF);
+        out.props.push(rally("tc_radio", radio, [-t[0], -t[1]]));
         for right in [-1., 1.] {
             out.fences.push(taped(start - 20., start + 25., right));
         }
@@ -156,6 +170,11 @@ pub fn controls(line: &Line, half: &[f64], start: Option<f64>, finish: Option<f6
     // stage's road ends.
     pair(&mut out, finish - 100., "tc_finish_warning");
     pair(&mut out, finish, "tc_finish");
+    // The timing beam's two boxes face each other across the line.
+    for right in [-1., 1.] {
+        let (p, _, toward) = beside(finish, right, 0.4);
+        out.props.push(rally("timing_beam", p, [-toward[0], -toward[1]]));
+    }
     let stop = (finish + STOP_AFTER).min(last - 15.);
     if stop > finish + 10. {
         pair(&mut out, stop, "tc_stop");
@@ -252,7 +271,8 @@ mod tests {
         };
         let f = controls(&line, &vec![3.; n as usize], Some(50.), Some(1000.));
         assert!(f.props.iter().all(|p| crate::rally::Item::parse(id(p)).is_some()));
-        assert!(f.props.iter().all(|p| p.n.abs() >= 3. + BOARD_OFF - 1e-9), "off the paved strip");
+        // The beam and the lights stand nearest, 0.4 m off the asphalt.
+        assert!(f.props.iter().all(|p| p.n.abs() >= 3.4 - 1e-9), "off the paved strip");
         let at = |name: &str| -> Vec<&Prop> { f.props.iter().filter(|p| id(p) == name).collect() };
         for (name, e) in [
             ("rally/tc_start", 50.),
@@ -267,6 +287,13 @@ mod tests {
             assert!(boards[0].n * boards[1].n < 0., "{name}: one on each side");
         }
         assert_eq!((at("rally/gazebo").len(), at("rally/banner_start").len()), (2, 1));
+        assert_eq!(
+            (at("rally/start_lights").len(), at("rally/timing_beam").len(), at("rally/tc_radio").len()),
+            (1, 2, 1)
+        );
+        // The lights face the car at the line, turned a little to the road.
+        let lights = at("rally/start_lights")[0];
+        assert!(lights.n > 3. && (lights.yaw - 270.).abs() < 40., "{lights:?}");
         assert_eq!(f.fences.len(), 3);
         let only = controls(&line, &vec![3.; n as usize], None, Some(1000.));
         assert!(only.props.iter().all(|p| p.e > 800.) && only.fences.len() == 1);

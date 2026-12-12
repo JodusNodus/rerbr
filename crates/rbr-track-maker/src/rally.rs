@@ -74,6 +74,10 @@ pub enum Item {
     Banner { finish: bool },
     /// `gazebo`: the marshals' 3 x 3 m tent with a table under it.
     Gazebo,
+    /// `start_lights`: the start's countdown lights, a black box of five lamps on a tripod.
+    StartLights,
+    /// `timing_beam`: a timing beam's yellow box on a low tripod, its eye across the road.
+    TimingBeam,
 }
 
 impl Item {
@@ -111,6 +115,10 @@ impl Item {
             "tc_stop" => Item::Control { face: Face::Stop, warning: false },
             "tc_stop_warning" => Item::Control { face: Face::Stop, warning: true },
             "tc_zone_end" => Item::Control { face: Face::ZoneEnd, warning: false },
+            "tc_radio" => Item::Control { face: Face::Radio, warning: false },
+            "tc_radio_warning" => Item::Control { face: Face::Radio, warning: true },
+            "start_lights" => Item::StartLights,
+            "timing_beam" => Item::TimingBeam,
             "banner_start" => Item::Banner { finish: false },
             "banner_finish" => Item::Banner { finish: true },
             "gazebo" => Item::Gazebo,
@@ -150,6 +158,7 @@ impl Item {
             Item::Control { .. } => [0.35, 0.05],
             Item::Banner { .. } => [2.1, 0.05],
             Item::Gazebo => [1.5, 1.5],
+            Item::StartLights | Item::TimingBeam => [0.3, 0.3],
         }
     }
 
@@ -168,6 +177,8 @@ impl Item {
             Item::Control { .. } => "control board",
             Item::Banner { .. } => "banner",
             Item::Gazebo => "gazebo",
+            Item::StartLights => "start lights",
+            Item::TimingBeam => "timing beam",
         }
     }
 }
@@ -814,6 +825,42 @@ fn gazebo(d: &mut Drawn, p: P, r: [f64; 2], f: [f64; 2]) {
     cuboid(&mut d.yellow, at(0.3, 0.6, 0.86), r, f, [0.15, 0.1], 0.2, None);
 }
 
+/// Three legs from the ground to `top` m over `p`, 0.3 m out at their feet.
+fn tripod(d: &mut Drawn, p: P, top: f64) {
+    for k in 0..3 {
+        let a = std::f64::consts::TAU * (f64::from(k) / 3. + 0.08);
+        tube(
+            &mut d.black,
+            [p[0] + 0.3 * a.cos(), p[1] + 0.3 * a.sin(), p[2] - 0.03],
+            [p[0], p[1], p[2] + top],
+            0.012,
+            0.012,
+            4,
+            false,
+            None,
+        );
+    }
+}
+
+/// The start's lights: a black box 0.25 x 0.6 m on a tripod at eye height, five lamps down its face, the lowest
+/// green (the others red).
+fn start_lights(d: &mut Drawn, p: P, r: [f64; 2], f: [f64; 2]) {
+    tripod(d, p, 1.25);
+    cuboid(&mut d.black, [p[0], p[1], p[2] + 1.3], r, f, [0.125, 0.06], 0.6, None);
+    for k in 0..5 {
+        let y = 1.28 + 0.115 * f64::from(k);
+        let lamp = if k == 0 { &mut d.bale[1] } else { &mut d.red };
+        board(lamp, p, r, f, [-0.045, 0.045], [y, y + 0.085], 0.065);
+    }
+}
+
+/// A timing beam: a yellow box 0.15 m across on a tripod 0.6 m high, its dark eye towards `f` (across the road).
+fn timing_beam(d: &mut Drawn, p: P, r: [f64; 2], f: [f64; 2]) {
+    tripod(d, p, 0.6);
+    cuboid(&mut d.yellow, [p[0], p[1], p[2] + 0.65], r, f, [0.075, 0.075], 0.12, None);
+    board(&mut d.black, p, r, f, [-0.03, 0.03], [0.58, 0.64], 0.08);
+}
+
 /// Draws `item` at `p` facing `f`; `wall` is the collision surface (water barriers and square bales). Returns the
 /// people drawn.
 pub fn draw(d: &mut Drawn, item: Item, p: P, r: [f64; 2], f: [f64; 2], wall: Option<u32>, ctx: &Context) -> usize {
@@ -826,6 +873,8 @@ pub fn draw(d: &mut Drawn, item: Item, p: P, r: [f64; 2], f: [f64; 2], wall: Opt
         Item::Control { face, warning } => control_board(d, face, warning, p, r, f),
         Item::Banner { finish } => banner(d, finish, p, r, f),
         Item::Gazebo => gazebo(d, p, r, f),
+        Item::StartLights => start_lights(d, p, r, f),
+        Item::TimingBeam => timing_beam(d, p, r, f),
         Item::WaterBarrier { red } => {
             let out = if red { &mut d.red } else { &mut d.white };
             cuboid(out, p, r, f, [0.5, 0.225], 0.5, None);
@@ -895,6 +944,9 @@ mod tests {
         assert_eq!(Item::parse("rally/tc_zone_end"), Some(Item::Control { face: Face::ZoneEnd, warning: false }));
         assert_eq!(Item::parse("rally/banner_finish"), Some(Item::Banner { finish: true }));
         assert_eq!(Item::parse("rally/gazebo"), Some(Item::Gazebo));
+        assert_eq!(Item::parse("rally/tc_radio"), Some(Item::Control { face: Face::Radio, warning: false }));
+        assert_eq!(Item::parse("rally/start_lights"), Some(Item::StartLights));
+        assert_eq!(Item::parse("rally/timing_beam"), Some(Item::TimingBeam));
         assert_eq!(Item::parse("polyhaven/bale_square"), None);
         assert_eq!(Item::parse("rally/bale_square_orange"), None);
     }

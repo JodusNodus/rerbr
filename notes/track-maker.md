@@ -1469,7 +1469,10 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   and crowd stood inside its hedges. The rule does not know the hedges, trees or buildings: people and banners can
   stand in them (open). `--rally-ends both|start|finish|none` says which ends of the cut are the stage's (`stage.py`
   passes it for a piece). Look and pairs tools count `s` from the driveline's first point, the margin before the
-  start line (200 m on the Spa stages).
+  start line (200 m on the Spa stages); the fitted line is shorter than the route, so the finish stands at the
+  margin plus the report's `length` (Theux s9514, Chevron s14410), not at `to`. Also placed: `start_lights` (five
+  lamps on a tripod) at the line on the left, `tc_radio` (the blue flash board) 12 m before it on the right, a
+  `timing_beam` (yellow box on a tripod) each side of the finish, 0.4 m off the asphalt.
 - A tree entry's `species` reaches the tree set's pick (`trees::Species`, `TreeSet::place`): the first species word (birch,
   beech, oak, ash, maple, poplar; willow and alder as birch, hornbeam as beech, sycamore and hazel as maple) keeps the
   manifest's models with that word in their folder or node, in the season's state or else one with less leaf, never more (an ash the
