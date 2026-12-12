@@ -1839,6 +1839,29 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         // The straight threw the 100 kg prop, and the picture's scenery shows it moved.
         let thrown = live.physical().unwrap().prop_poses();
         assert!(thrown.iter().any(|p| p.handle == 40677), "the prop on the straight stands: {thrown:?}");
+        // The sound's gear whine words are ours: in gear under load the gearbox's load (the clutch's torque over
+        // NGP's cap) is over the sound's quiet level, and the dash's water is the placeholder.
+        let sound = rbr_recording::sound::Sound::from_bytes(&live.last.sound).unwrap();
+        let caps = rbr_recording::sound::NgpSound::from_bytes(&live.last.ngp_sound[8..]).unwrap();
+        let dash = rbr_recording::dash::Dash::from_bytes(&live.last.dash).unwrap();
+        let word = |i: usize| sound.drivetrain_f32(i);
+        eprintln!(
+            "whine: input {:.1} rad/s, pinion {}, drive {:.1} rad/s, ring {}, loads {:.1}/{:.1} N m (caps {}/{}); water {} boost {}",
+            word(0), sound.drivetrain[1], word(2), sound.drivetrain[3], word(6), word(7), caps.gear_load_cap,
+            caps.diff_load_cap, dash.water, dash.boost
+        );
+        assert!(word(6).min(caps.gear_load_cap) / caps.gear_load_cap > 0.001, "no gearbox load: {sound:?}");
+        assert!(word(0) > 0.0 && word(2) > 0.0 && sound.drivetrain[1] > 0 && sound.drivetrain[3] > 0);
+        assert_eq!((dash.water, sound.water), (crate::physics::physical::WATER, crate::physics::physical::WATER));
+        // Braked to a stop in gear with the clutch released: the engine stalls (0 rpm) and the car stands (0 km/h).
+        let brake = QuantizedControl { brake: 255, ..QuantizedControl::default() };
+        for _ in 0..2880 {
+            live.answer(&payload(&brake.car_control(), 0)).unwrap();
+        }
+        let hud = Hud::read(&mut &live.last.hud[..]).unwrap();
+        let rpm = hud.engine_speed * 30.0 / std::f32::consts::PI;
+        eprintln!("braked: gear {} engine {rpm:.3} rpm, speed {:.4} km/h", hud.gear, hud.speed * 3.6);
+        assert!(hud.gear >= 2 && rpm < 0.5 && hud.speed * 3.6 < 0.05, "{hud:?}");
         // A restart puts the car back where it settled at the boot, the props at their placements, and the first
         // frames hold it there: no jump or drop.
         live.restart();

@@ -179,7 +179,7 @@ time -0.01 %, `notes/physics.md` "Force path").
 same-build unchanged), the straight-line schedules (launch, locked and threshold braking, coast, rest), the
 ported metrics and the report, all over `&mut dyn CarPhysics`/`&mut dyn WorldQuery` only (no `rbr-physics`,
 `rbr-tyre`, `rbr-ngp-car` or `rerbr-car-physics` dependency; in `rust-check.sh`'s no-`rbr-physics` list).
-`rbr-standalone --car-tests --boot --stage pad-tarmac` (the stage defaults to the pad) runs every pack in
+`rbr-standalone --car-tests --boot --stage pad-tarmac --ngp-physics "$RBR_NGP_PHYSICS"` (the stage defaults to the pad) runs every pack in
 `RBR_CAR_PACKS`, else `RBR_RSF/rsfdata/cars`, in two comparisons (`--ct-pairing both|plain|brush`, default both;
 our car runs only our own engine and tyre models): `plain`, our car on our brush (`--ct-tyre
 brush-default|brush-ngp`, default `brush-ngp` as `pace.rs` chooses) against bare NGP; and `brush`, the
@@ -288,7 +288,11 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
 - Picture: built only from contract reads (`Picture::with_physical`). It holds the FRM1 car and wheel
   poses (`rbr_recording::pose::put_*`), the track word and the brake lamp, HUD2 (gear+1, engine,
   speed), the gearbox and shift points from the spec's ratios (up shifts only), and the dash. The sound
-  is the engine words over the parked car's SND1. Boost and water temperature are the parked car's.
+  is the engine and whine words over the parked car's SND1: `p[0]` the engine speed, `p[1]` the gear's pinion teeth
+  (nearest counts to the spec's ratio), `p[2]` the driven wheels' spin, `p[6]`/`p[7]` the clutch's torque at the
+  crank/times the total ratio (what NGP's drive fills them with, read on a Fiesta Rally2 drive); `p[3]`, the diff's
+  teeth, stays the parked car's. Water is `physical::WATER` 90 °C on the dash and in SND1, a placeholder (no cooling
+  model). Boost is the engine model's charge pressure on a turbo car; the live `curve` engine has none, so 0.
   Damage, particles, damper, fires and events are empty.
 - Force feedback is only our tyres' (`rbr_ffb::tyre_ffb::physical_torque`). It is the sum over the
   grounded fronts of `aligning_moment - trail·lateral_force`, faded under 1 m/s of
@@ -320,9 +324,13 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   camera, HUD gear/rpm/speed, dust on gravel and the end of stage (504 by the autopilot: Finish 4:13.09, the result
   page) as NGP's. Fixed: the particles' pose fallback (our car sends no PTC1) read 1.02's roll scale at 7 ms, so every
   wheel "slipped" ~40-70 % of the speed (dust and marks on clean tarmac); a non-1.02 clock now reads radians over the
-  samples' own time (`particles::payloads_from_poses`). Open: the gearbox whine is silent (SND1's drivetrain words are
-  the parked car's; `rbr-sound --log` gearbox gain 0 against NGP's ~0.001), the dash's water reads the parked car's
-  95° (NGP 80° driving) and no boost, a stalled engine reads 13-59 rpm, not 0. Lockstep step + picture + viewer parse
+  samples' own time (`particles::payloads_from_poses`). Fixed since: the silent gearbox whine (SND1's drivetrain
+  words were the parked car's, gain 0; now ours, "Picture" above), the dash's water (the parked car's 95°; now the
+  placeholder), and a car braked to rest in gear: the driveline added the clutch's drive after the brakes' static
+  hold, so the braked wheels turned a little each step and the engine ran with them (59 rpm, 0.54 km/h creep: the HUD's
+  1 km/h). A braked wheel at rest now holds the drive too while the brake can, and the clutch sees it as fixed, so the
+  engine stops (0 rpm, 0.005 km/h; `braked_wheels_at_rest_stall_an_engaged_engine_and_stay_at_rest`). Open: no boost
+  on the dash under `curve`. Lockstep step + picture + viewer parse
   per frame (autopilot, 30000 frames): ours 153-170 µs, NGP 420-617 µs on both stages.
 
 ## Body contacts (contract item 5, stage 1, `physics/car-contacts`)

@@ -34,6 +34,9 @@ pub const STEP: f32 = rerbr_car_physics::support::STEP;
 /// Seconds of settling at the placement, handbrake and brake on, before the first frame (and at a restart): the
 /// suspension takes the load, so the drive starts from rest rather than from the drop onto the springs.
 const SETTLE_SECONDS: f32 = 2.0;
+/// The water temperature the dash and the sound read, °C. A placeholder: our car has no cooling model, so it shows a
+/// warm engine's coolant at a thermostat's regulated level (90 °C, a typical opening; not measured, not NGP's).
+pub const WATER: f32 = 90.0;
 /// `CCar` +0x17c, the drive-line parameter the viewer reads from the frame's car block (`playback/drive.rs`).
 const CAR_TRACK: usize = 0x17c;
 /// `CCar` +0x4b0 +0x3c, the drive's brake the viewer's brake lamps follow (`playback/drive.rs`).
@@ -184,6 +187,10 @@ pub struct Gearing {
     reverse: f32,
     driven: Vec<usize>,
     radii: [f32; 4],
+    /// The sound's tooth counts: each forward gear's and reverse's input pinion, from the nearest whole counts to the
+    /// spec's ratio ([`rbr_ngp_car::fill::teeth`]; the spec has no tooth counts).
+    pinions: Vec<u32>,
+    reverse_pinion: u32,
 }
 
 impl Gearing {
@@ -200,7 +207,26 @@ impl Gearing {
         let radii = std::array::from_fn(|i| {
             spec.tyres[i / 2].radius.map(|r| r as f32).filter(|r| *r > 0.0).unwrap_or(any_radius)
         });
-        Gearing { forward, reverse, driven, radii }
+        let pinion = |ratio: f64| rbr_ngp_car::fill::teeth(ratio).0;
+        let pinions = spec.driveline.gear_ratios.iter().map(|r| pinion(*r)).collect();
+        let reverse_pinion = spec.driveline.reverse_ratio.map_or(0, pinion);
+        Gearing { forward, reverse, driven, radii, pinions, reverse_pinion }
+    }
+
+    /// The total ratio (gear × final drive) of `gear` (the drive's numbers: -1 reverse, 0 neutral), 0 out of gear.
+    fn total(&self, gear: i32) -> f32 {
+        match gear {
+            -1 => self.reverse,
+            _ => usize::try_from(gear - 1).ok().and_then(|g| self.forward.get(g)).copied().unwrap_or(0.0),
+        }
+    }
+
+    /// The input pinion's tooth count in `gear` (the drive's numbers), 0 in neutral.
+    fn pinion(&self, gear: i32) -> u32 {
+        match gear {
+            -1 => self.reverse_pinion,
+            _ => usize::try_from(gear - 1).ok().and_then(|g| self.pinions.get(g)).copied().unwrap_or(0),
+        }
     }
 
     /// The driven wheels' mean spin, rad/s (their rim speeds over their radii).
@@ -467,26 +493,41 @@ impl Physical {
     }
 
     /// The SND1 record over `idle` (the parked NGP car's: its engine's cylinder and turbo words, its tyres at
-    /// rest, its sensors): the engine speed (rad/s), its load (the effective throttle) and the speed are ours.
+    /// rest, its sensors): ours are the engine speed (rad/s) and its load (the effective throttle), the speed, the
+    /// water ([`WATER`]) and the gear and diff whine's words as NGP's drive fills them (`rbr_recording::sound`; a
+    /// Fiesta Rally2 drive under NGP: `p[0]` the engine speed, `p[2]` the driven wheels' spin, `p[6]` the clutch's
+    /// torque, `p[7]` that times the total ratio): the gearbox input speed, the gear's pinion teeth, the driven
+    /// wheels' mean spin and the loads, the clutch's torque at the crank and at the diff. The diff's tooth word
+    /// `p[3]` stays the parked car's (its pack's final drive row; the spec has none, and a ring count derived from the
+    /// final drive's ratio alone is arbitrary).
     pub fn sound(&self, idle: Sound) -> Sound {
         let drive = self.car.drive();
-        let mut sound = Sound { speed: self.pose().speed(), fires: 0, speech: 0, ..idle };
+        let mut sound = Sound { speed: self.pose().speed(), water: WATER, fires: 0, speech: 0, ..idle };
         sound.engine[0] = drive.engine_speed.to_bits();
         sound.engine[1] = drive.throttle.to_bits();
+        let clutch = self.car.clutch_torque();
+        sound.drivetrain[0] = drive.engine_speed.to_bits();
+        sound.drivetrain[1] = self.gearing.pinion(drive.gear);
+        sound.drivetrain[2] = self.gearing.drive_speed(&self.car.wheels()).to_bits();
+        sound.drivetrain[6] = clutch.abs().to_bits();
+        sound.drivetrain[7] = (clutch * self.gearing.total(drive.gear)).abs().to_bits();
         sound
     }
 
-    /// The dash's inputs over `idle` (the parked NGP car's sensors: water, brakes, battery): the drive-line
-    /// parameter, the motion and whether the engine runs are ours; no boost.
+    /// The dash's inputs over `idle` (the parked NGP car's sensors: brakes, battery): the drive-line parameter, the
+    /// motion, whether the engine runs, the water ([`WATER`]) and the boost are ours. The boost is the engine model's
+    /// charge pressure (Pa) on a turbo car, 0 on another, as NGP's gauge reads; the `curve` model has none (0).
     pub fn dash_state(&self, idle: rbr_physics::step::read::DashState) -> rbr_physics::step::read::DashState {
         let pose = self.pose();
+        let (engine, turbo) = self.car.engine_telemetry();
         let mut state = idle;
         state.parameter = self.hint;
         state.motion.position = pose.position;
         state.motion.orientation = pose.orientation;
         state.motion.linear_velocity = pose.velocity;
         state.engine_runs = self.car.drive().engine_speed > 0.0;
-        state.boost = 0.0;
+        state.water = WATER;
+        state.boost = if turbo { engine.boost_pressure } else { 0.0 };
         state
     }
 
