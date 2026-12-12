@@ -528,6 +528,34 @@
   "at": 18000
  },
  {
+  "name": "golden-dr2-north-fork-i20-flyby",
+  "stage": 1526427,
+  "car": "Hyundai i20 Coupe WRC 2020",
+  "view": "flyby",
+  "sun": "golden",
+  "args": [
+   "--fov",
+   "40",
+   "--flyby",
+   "40,6,4"
+  ],
+  "at": 87200
+ },
+ {
+  "name": "golden-dr2-mount-kaye-yaris-flyby",
+  "stage": 1225367,
+  "car": "Toyota GR Yaris Rally2",
+  "view": "flyby",
+  "sun": "golden",
+  "args": [
+   "--fov",
+   "40",
+   "--flyby",
+   "40,6,4"
+  ],
+  "at": 51800
+ },
+ {
   "name": "day-dr-hafren2-i20r5-cockpit-clean",
   "stage": 1492452,
   "car": "Hyundai i20 R5",

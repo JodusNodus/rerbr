@@ -285,6 +285,7 @@ DIRT = {1060170: 'Ouninpohja 1', 1754020: 'Col de Turini 1', 1857944: 'Ghymno 1'
         1728441: 'Hafren 1', 1116154: 'Panzerplatte 1', 1268875: 'Pikes Peak', 1887843: 'Ouninpohja 2', 1803961: 'Col de Turini 2',
         1045453: 'Ghymno 2', 1091719: 'Vargasen 2', 1492452: 'Hafren 2', 1335891: 'Panzerplatte 2',
         1946871: 'Pikes Peak Historic', 1267316: 'Pikes Peak Historic 02'}
+DIRT2 = {1526427: 'North Fork Pass', 1225367: 'Mount Kaye Pass'}  # DiRT Rally 2.0's
 
 
 def stage_names(install):
@@ -308,8 +309,8 @@ def gallery(shots, names, dest):
         group = [s for s in shots if s['name'].split('-')[0] == prefix]
         lines += [f'## {title}\n'] if group else []
         for s in group:
-            stage = RETAIL.get(s['stage']) or IMPORTED.get(s['stage']) or DIRT.get(s['stage']) or names.get(s['stage'], 'stage')
-            kind = 'retail' if s['stage'] in RETAIL else 'AC import' if s['stage'] in IMPORTED else 'DiRT Rally import' if s['stage'] in DIRT else 'RSF'
+            stage = RETAIL.get(s['stage']) or IMPORTED.get(s['stage']) or DIRT.get(s['stage']) or DIRT2.get(s['stage']) or names.get(s['stage'], 'stage')
+            kind = 'retail' if s['stage'] in RETAIL else 'AC import' if s['stage'] in IMPORTED else 'DiRT Rally import' if s['stage'] in DIRT else 'DiRT Rally 2.0 import' if s['stage'] in DIRT2 else 'RSF'
             clock = f", {s['sun']}" if 'sun' in s else f", {s['clock']}" if 'clock' in s else ''
             lines.append(f"### {s['name']}\n\n{s['car']}, {stage} ({kind} {s['stage']}), {s['view'].split('-')[0]} view{clock}\n\n"
                          f"![{s['name']}]({s['name']}.jpg)\n")

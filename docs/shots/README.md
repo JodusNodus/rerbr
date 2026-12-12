@@ -1,6 +1,6 @@
 # Reference shots
 
-JPEGs of the 47 shots of [`data/shots.json`](../../data/shots.json), made by
+JPEGs of the 49 shots of [`data/shots.json`](../../data/shots.json), made by
 `scripts/render-shots.py` (every enhancement on, the autopilot driving). Regenerate them with
 `scripts/render-shots.py --previews docs/shots --gallery docs/shots/README.md`; the graphics workflow is in
 [development.md](../development.md#reference-shots).
@@ -164,6 +164,18 @@ Hyundai i20 Coupe WRC 2020, Col de Turini 1 (DiRT Rally import 1754020), flyby v
 Toyota GR Yaris Rally2, Ghymno 2 (DiRT Rally import 1045453), flyby view, golden
 
 ![golden-dr-ghymno2-epic-ledge](golden-dr-ghymno2-epic-ledge.jpg)
+
+### golden-dr2-north-fork-i20-flyby
+
+Hyundai i20 Coupe WRC 2020, North Fork Pass (DiRT Rally 2.0 import 1526427), flyby view, golden
+
+![golden-dr2-north-fork-i20-flyby](golden-dr2-north-fork-i20-flyby.jpg)
+
+### golden-dr2-mount-kaye-yaris-flyby
+
+Toyota GR Yaris Rally2, Mount Kaye Pass (DiRT Rally 2.0 import 1225367), flyby view, golden
+
+![golden-dr2-mount-kaye-yaris-flyby](golden-dr2-mount-kaye-yaris-flyby.jpg)
 
 ## Rain
 
