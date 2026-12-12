@@ -142,7 +142,7 @@ pub(crate) fn vertical_of(w: &Wheel) -> Vertical {
 /// The brush compound calibrated from `w`'s tables ([`fit::calibration`], the `ngp-brush` profile's), with
 /// the wheel's carcass lateral stiffness, its vertical behaviour, and its per-class friction (the default
 /// compound's roles where the wheel states none). Rolling resistance stays the default compound's
-/// published figure ([`rerbr_tyre_model::wheel::default_compound`]): NGP's tyre tables state none (its
+/// published figures per material class ([`rerbr_tyre_model::wheel::ROLLING_RESISTANCE`]): NGP's tyre tables state none (its
 /// `RollingResistance` is the surface material's, a wheel torque applied in NGP's step outside the patch
 /// forces, which the experimental hook keeps there), and no per-wheel value is read here.
 pub fn brush_compound(w: &Wheel, tuning: &Tuning) -> Result<BrushCompound, String> {

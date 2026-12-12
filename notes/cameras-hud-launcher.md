@@ -174,7 +174,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   `--setup`, `--ffb-levers`/`--ffb-surface`, `--telemetry-udp`, the viewer's `--save-replay` (so no `--replay-out`)
   and the ghost (`keeps_records`: no time is logged, no ghost or replay kept). `PhysicsProfile::refusal` disables
   Start with the reason (the footer, as the other blockers; also `start_args`' status for `--command`): a retail slot
-  car, a stage whose `Map::surface` is not tarmac, a circuit, a lesson; championships refuse it as the experimental
+  car, a snow stage (`Map::surface` 2; tarmac and gravel drive), a circuit, a lesson; championships refuse it as the experimental
   physics (`keeps_championship`). The sidebar dot reads "Physical car (dev preview)". Checked 2026-12-12: `rerbr
   --command` for RSF 504 in the Fiesta Rally2, its standalone part run as is boots and builds our car.
 - The launcher offers no tuning of the brush tyre (user decision 2026-11-13; its Experimental tuning section, the

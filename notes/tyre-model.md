@@ -3349,7 +3349,9 @@ saved rank pages are read below.
   moment on the wheel, `Force::rolling_moment` = `-coeff · Fz · R` opposing the spin (smoothed to zero at
   standstill), which `rerbr-car-physics` adds to the wheel torque; it is not a force on the car (as a car force it
   spun the wheel up through `-R · F` until the brush cancelled it, and the car coasted with ~none). The coefficient
-  is per compound: the default's is 0.0065, the EU label class-A bound for a passenger C1 tyre on the ISO 28580 drum
+  is per compound and material class (`wheel::ROLLING_RESISTANCE`, 2026-12-12: gravel 0.018, CRREL TR-10-11's MPG
+  coast; snow 0.015, a guess inside 0.010-0.030; the fallback, rock, ice and grass tarmac's, a guess; on pad-gravel the
+  physical car's coast crr is 0.0175-0.0198 against NGP's 0.018-0.021). Tarmac's is 0.0065, the EU label class-A bound for a passenger C1 tyre on the ISO 28580 drum
   (Regulation (EU) 2020/740 Annex I; a soft rally tread runs higher); `rbr-tyre`'s `brush_compound` takes the same
   figure, NGP's tyre tables stating none (its `RollingResistance` is the surface material's, kept in NGP's step
   outside the patch forces, so the experimental profiles are unchanged). Unit test: a free-rolling wheel under load

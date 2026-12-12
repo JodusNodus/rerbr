@@ -15,12 +15,27 @@
 //! reads report. `rolling_moment` is the rolling resistance's moment on the wheel about its spin axis
 //! (positive in the spin direction, so negative while rolling forward): it is a moment on the wheel, not
 //! a force on the car — the car applies it to the wheel's spin, and the slip it builds is what drags the
-//! car (NGP's own form, `notes/tyre-model.md` "Rolling resistance"). `loaded_radius` is the hub's height
+//! car (NGP's own form, `notes/tyre-model.md` "Rolling resistance"); its coefficient is the compound's for
+//! the material class under the wheel ([`ROLLING_RESISTANCE`]). `loaded_radius` is the hub's height
 //! over the ground under the load: the tyre's deflection
 //! under load is the tyre model's, not the car's, so the car places the hub by it while the slips above
 //! still take the unloaded `radius` (as NGP's effective radius does).
 
 use crate::brush::{self, Calibration, EvalInput, TransState};
+use crate::loose::{self, Loose};
+
+/// Rolling resistance coefficient per material class (NGP's class indices: 0 the fallback material, 1 gravel, 2
+/// tarmac, 3 snow, 4 rock, 5 ice on a hard surface and grass on soil), for [`Force::rolling_moment`]. Tarmac 0.0065:
+/// the EU label class-A bound for a passenger C1 tyre on the ISO 28580 drum (Regulation (EU) 2020/740 Annex I; a soft
+/// rally tread runs higher). Gravel 0.018: CRREL's instrumented vehicle coasting on rally gravel roads, free rolling,
+/// MPG's normal surface of 0.64 cm pea stone on recycled asphalt (Buck, Coutermarsh & Shoop, ERDC/CRREL TR-10-11, 2010,
+/// p. 6; Team O'Neil's dry road 0.016; car tyres on rolled gravel 0.02, Bosch Automotive Handbook 4th ed. via Wong
+/// Table 1.1). Snow 0.015, a guess inside the packed-snow band 0.010-0.030: the hard surface's plus a compaction share
+/// (+0.002-0.015 on compact snow, Fenre & Klein-Paste 2019 via KTH 2022; hard-packed snow near the hard surface's,
+/// VTI 971A; a trailing tyre in a packed rut 0.017 of snow resistance alone, CRREL 95-7). The fallback material, rock,
+/// ice and grass take tarmac's, a guess (ice: VTI 748A's model with no texture term stays near the hard surface's;
+/// rock, grass and the fallback unsourced). `notes/tyre-model.md` "Rolling resistance".
+pub const ROLLING_RESISTANCE: [f32; 6] = [0.0065, 0.018, 0.0065, 0.015, 0.0065, 0.0065];
 
 /// The surface under the wheel as the world gives it: the materials' classes and blend, the world's
 /// friction levels (already the world's own, wetness included), the wetness and any soil depth. Decision 3
@@ -206,10 +221,10 @@ pub struct BrushCompound {
     pub carcass_y: f64,
     /// Contact half-length at the calibration load, m, at the 0.20 m reference tread width.
     pub half_length: f64,
-    /// Rolling resistance coefficient (the brush has none at zero slip): the resisting moment is
-    /// `rolling_resistance × load × radius`, opposing the spin, so a free-rolling wheel costs the car
-    /// about this share of its load as a drag force.
-    pub rolling_resistance: f32,
+    /// Rolling resistance coefficient per material class (the brush has none at zero slip): the resisting
+    /// moment is `coefficient × load × radius`, opposing the spin, so a free-rolling wheel costs the car about
+    /// this share of its load as a drag force ([`BrushCompound::rolling_coefficient`]).
+    pub rolling_resistance: [f32; 6],
     /// Vertical behaviour under load.
     pub vertical: Vertical,
     /// Friction factor per material class (by NGP's class indices), at the compound's design wetness.
@@ -230,6 +245,18 @@ impl BrushCompound {
         }
     }
 
+    /// The rolling resistance coefficient over a hit's two classes, blended (tarmac's past the table).
+    pub fn rolling_coefficient(&self, surface: &Surface) -> f32 {
+        let of = |class: u32| {
+            self.rolling_resistance
+                .get(class as usize)
+                .copied()
+                .unwrap_or(self.rolling_resistance[brush::TARMAC_CLASS as usize])
+        };
+        let b = surface.blend.clamp(0.0, 1.0);
+        of(surface.class[0]) * (1.0 - b) + of(surface.class[1]) * b
+    }
+
     /// The blended factor over a hit's two classes.
     pub fn blended_factor(&self, surface: &Surface) -> f64 {
         let b = f64::from(surface.blend.clamp(0.0, 1.0));
@@ -244,9 +271,8 @@ impl BrushCompound {
 /// racing radial at that load, friction levels of dry tarmac, a guess at the carcass and vertical
 /// stiffnesses and rolling resistance), so a car runs with no install data at all. Every number is a guess
 /// in the sense of `notes/physical-car.md`'s defaults (slice 1's set, moved here from the car crate when the
-/// tyre stopped being the car's), except the rolling resistance: 0.0065, the EU label class-A bound for a
-/// passenger C1 tyre on the ISO 28580 drum (Regulation (EU) 2020/740 Annex I, `notes/tyre-model.md`
-/// "Rolling resistance"); a soft rally tread runs higher, and no pack states its own. A run that cares
+/// tyre stopped being the car's), except the rolling resistance ([`ROLLING_RESISTANCE`]; no pack states its
+/// own). A run that cares
 /// calibrates a compound from a pack instead
 /// (`rbr-tyre`'s brush compound builder). The surface friction levels in the calibration are the world's
 /// dry-tarmac levels the set is normalised to; the class factors are 1 (no per-class opinion).
@@ -271,7 +297,7 @@ pub fn default_compound() -> BrushCompound {
         calibration,
         carcass_y: 180_000.0,
         half_length: 0.07,
-        rolling_resistance: 0.0065,
+        rolling_resistance: ROLLING_RESISTANCE,
         vertical: Vertical::spring(500_000.0),
         class_friction: [1.0; 6],
         class_wet_slope: [0.0; 6],
@@ -286,18 +312,31 @@ pub fn default_compound() -> BrushCompound {
 /// aligning moment is `-trail * left`). Rolling resistance is returned as a moment on the wheel
 /// ([`Force::rolling_moment`]), not subtracted from `forward`: as a car force it would spin the wheel up
 /// through the car's `-radius × forward` spin torque and cancel itself, which is how the physical car
-/// coasted with no rolling resistance at all. On soil (`surface.soil_depth > 0`) the hard-surface brush still runs, at the
-/// world's friction there: loose-v1 is not wired through this interface yet (the pad is dry tarmac), and
-/// no temperature is modelled (the calibration point's, factor 1).
-#[derive(Clone, Copy, Debug)]
+/// coasted with no rolling resistance at all.
+///
+/// On soil (`surface.soil_depth > 0`) a tyre with a loose calibration ([`Brush::with_loose`]) runs loose-v1
+/// ([`loose::eval`]) in place of the brush, as `rbr-tyre`'s hook chooses: gravel's shear law and berm by the
+/// gravel class's share of the blend at the soil's depth, snow's levels by the snow class's share, the flat
+/// brush on the other soils, at every speed down to standstill (the berm fades there by itself). The carcass
+/// deflections are one state across the change between soil and hard ground. Without a loose calibration the
+/// hard-surface brush runs on soil too, at the world's friction there. Left out against the hook: NGP's soil
+/// lateral force on top (NGP's soil model, not the tyre's), the soil/hard friction blend by sink depth (the
+/// world gives the hard material's levels), and temperatures (the calibration point's, factor 1).
+#[derive(Clone, Debug)]
 pub struct Brush {
     compound: BrushCompound,
+    loose: Option<Loose>,
     trans: TransState,
 }
 
 impl Brush {
     pub fn new(compound: BrushCompound) -> Brush {
-        Brush { compound, trans: TransState::default() }
+        Brush { compound, loose: None, trans: TransState::default() }
+    }
+
+    /// The brush on `compound` on hard ground and the loose tyre `loose` on soil.
+    pub fn with_loose(compound: BrushCompound, loose: Loose) -> Brush {
+        Brush { loose: Some(loose), ..Brush::new(compound) }
     }
 
     /// The compound this tyre runs on.
@@ -344,7 +383,17 @@ impl Tyre for Brush {
             surf_static: f64::from(x.surface.friction_static) * factor,
             surf_kinetic: f64::from(x.surface.friction_kinetic) * factor,
         };
-        let steady = brush::eval(&e, cal);
+        let steady = match &self.loose {
+            Some(l) if x.surface.soil_depth > 0.0 => {
+                let s = &x.surface;
+                let gravel = loose::class_share(s.class, s.blend, loose::GRAVEL_CLASS);
+                let snow = loose::class_share(s.class, s.blend, loose::SNOW_CLASS);
+                // The loose tyre's own calibration point (NGP's levels on a unit surface at its temperature).
+                let e = EvalInput { bulk_temp: l.cal.t_cal, ..e };
+                loose::eval(&e, l, gravel, snow, f64::from(s.soil_depth))
+            }
+            _ => brush::eval(&e, cal),
+        };
         let limit = steady.mu * fz;
         let (fx, fy) = brush::step_dynamic(
             &mut self.trans,
@@ -364,7 +413,7 @@ impl Tyre for Brush {
         // Rolling resistance (the brush has none at zero slip): a moment on the wheel opposing its spin,
         // smoothed to zero at standstill (the 0.5 m/s knee of the old drag form, on the spin's own speed).
         let spin_speed = x.spin * x.radius;
-        let rolling_moment = -self.compound.rolling_resistance * x.load * x.radius * spin_speed
+        let rolling_moment = -self.compound.rolling_coefficient(&x.surface) * x.load * x.radius * spin_speed
             / (spin_speed * spin_speed + 0.25).sqrt();
         Force {
             forward,
@@ -415,7 +464,7 @@ mod tests {
         // on the wheel opposing the spin, not a force on the car.
         let straight = settle(&mut t, &rolling(15.0, 0.0), 300);
         assert!(straight.forward.abs() < 0.01, "{straight:?}");
-        let rr = default_compound().rolling_resistance;
+        let rr = ROLLING_RESISTANCE[brush::TARMAC_CLASS as usize];
         assert!(
             straight.rolling_moment < 0.0 && (straight.rolling_moment + rr * 4000.0 * 0.315).abs() < 1.0,
             "{straight:?}"
@@ -441,7 +490,7 @@ mod tests {
         // settles to a steady slip whose force is -coefficient × load, so the mass decelerates at
         // coefficient × g, less the wheel inertia's share m / (m + I/R²).
         let compound = default_compound();
-        let coeff = f64::from(compound.rolling_resistance);
+        let coeff = f64::from(compound.rolling_coefficient(&rolling(20.0, 0.0).surface));
         let mut tyre = Brush::new(compound);
         let (load, radius, inertia) = (4000.0f32, 0.315f32, 1.0f32);
         let mass = load / 9.80665;
@@ -466,7 +515,8 @@ mod tests {
             at_2s.unwrap()
         );
         // And the coefficient is the compound's: doubling it (nearly) doubles the deceleration.
-        let mut tyre2 = Brush::new(BrushCompound { rolling_resistance: compound.rolling_resistance * 2.0, ..compound });
+        let mut tyre2 =
+            Brush::new(BrushCompound { rolling_resistance: compound.rolling_resistance.map(|r| r * 2.0), ..compound });
         let (mut v2, mut spin2) = (20.0f32, 20.0 / 0.315);
         let mut at_2s2 = None;
         for step in 0..(6.0 / dt) as usize {
@@ -525,5 +575,74 @@ mod tests {
         let pen = penetration(3905.0, 0.315, &v);
         assert!((pen - 0.0086).abs() < 0.0015, "penetration {pen}");
         assert_eq!(penetration(0.0, 0.315, &v), 0.0);
+    }
+
+    /// `rolling` on 15 mm of dry gravel (NGP's class 1), the world's static friction 0.9.
+    fn on_gravel(x: Input) -> Input {
+        Input {
+            surface: Surface {
+                class: [loose::GRAVEL_CLASS; 2],
+                friction_static: 0.9,
+                friction_kinetic: 0.9,
+                soil_depth: 0.015,
+                ..x.surface
+            },
+            ..x
+        }
+    }
+
+    #[test]
+    fn a_tyre_with_a_loose_calibration_runs_loose_v1_on_soil_and_the_brush_on_hard_ground() {
+        let loose = crate::loose::tests::loose();
+        let mut both = Brush::with_loose(default_compound(), loose.clone());
+        let mut brush = Brush::new(default_compound());
+        // Hard ground: the brush's forces, bit for bit.
+        let hard = rolling(15.0, 4f32.to_radians());
+        assert_eq!(settle(&mut both, &hard, 300).left, settle(&mut brush, &hard, 300).left);
+        // Gravel: the loose tyre's steady force (gravel's shear law at its depth), once the carcass settles.
+        let x = on_gravel(rolling(15.0, 4f32.to_radians()));
+        let got = settle(&mut both, &x, 600);
+        let e = EvalInput {
+            fz: 4000.0,
+            half_length: brush::trail_half_length(0.07, 4000.0, 4000.0),
+            vx: f64::from(-x.v_forward),
+            vy: f64::from(x.v_left),
+            spin: f64::from(x.spin),
+            radius: 0.315,
+            bulk_temp: loose.cal.t_cal,
+            tread_remaining: 1.0,
+            pressure: 0.0,
+            pressure_factor: 1.0,
+            wetness: 0.0,
+            hydroplaning: true,
+            temp_grip: 1.0,
+            surf_static: 0.9,
+            surf_kinetic: 0.9,
+        };
+        let want = loose::eval(&e, &loose, 1.0, 0.0, 0.015);
+        assert!((f64::from(got.left) / want.fy - 1.0).abs() < 1e-3, "{got:?} {want:?}");
+        // Without a loose calibration the brush runs on soil, at another force.
+        assert!((f64::from(got.left) / f64::from(settle(&mut brush, &x, 600).left) - 1.0).abs() > 0.02);
+        // Locked on gravel the berm brakes harder than the free rolling peak (its level times the load).
+        let locked = settle(&mut both, &on_gravel(Input { spin: 0.0, ..rolling(15.0, 0.0) }), 600);
+        let (_, peak) = loose.levels.at(4000.0);
+        let level = peak * 0.9 * crate::loose::GRAVEL_LONGITUDINAL * 4000.0;
+        assert!(f64::from(-locked.forward) > 1.02 * level, "{locked:?} level {level}");
+    }
+
+    #[test]
+    fn rolling_resistance_follows_the_material_class() {
+        let c = default_compound();
+        let tarmac = rolling(15.0, 0.0);
+        let gravel = on_gravel(tarmac);
+        assert_eq!(c.rolling_coefficient(&tarmac.surface), 0.0065);
+        assert_eq!(c.rolling_coefficient(&gravel.surface), 0.018);
+        // A blend is linear in its shares; a class past the table takes tarmac's.
+        let half = Surface { class: [2, loose::GRAVEL_CLASS], blend: 0.5, ..tarmac.surface };
+        assert!((c.rolling_coefficient(&half) - 0.01225).abs() < 1e-7);
+        assert_eq!(c.rolling_coefficient(&Surface { class: [9, 9], ..tarmac.surface }), 0.0065);
+        let mut t = Brush::new(c);
+        let (on_tarmac, on_gravel) = (settle(&mut t, &tarmac, 300), settle(&mut t, &gravel, 300));
+        assert!((on_gravel.rolling_moment / on_tarmac.rolling_moment - 0.018 / 0.0065).abs() < 1e-3);
     }
 }
