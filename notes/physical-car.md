@@ -321,9 +321,11 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   nothing else). `WorldQuery::ground_triangles(low, high, out)` (default none) gives the ground mesh's faces in a
   box. `NgpCar` returns no shape and panics on `apply_impulse`, since its contacts are the world's own.
 - The car's shape is one box from the core, which has no collision shape. It runs from the tyres' fore and aft
-  edges plus `BODY_OVERHANG` 0.45 m, across to the tyres' outer edges, and from `BODY_CLEARANCE` 0.14 m to
+  edges plus `BODY_OVERHANG` 0.40 m, across to the tyres' outer edges, and from `BODY_CLEARANCE` 0.25 m to
   `BODY_HEIGHT` 1.40 m over the contact level at init (`defaults.rs`, guesses). NGP's own boxes are in `ngp.*`
-  and not read.
+  and not read. With the floor at the 0.14 m sill height, the box's front and rear bottom edges grazed the road
+  at slope changes on RSF 504 (8888 of 25917 steps, then the car got stuck). One box has one floor, so the floor
+  sits at the bumpers' height.
 - World geometry, read only. The ground comes from `CollisionView::ground_triangles`: `query_box_faces` over the
   probe's collision tree, the `.col` ground the wheels' rays hit. The scenery comes from
   `step::read::scenery(runner)`: each entity of kind `Solid` with a grid (+0x64), its held position and
@@ -346,13 +348,19 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   - `physics::contacts::tests`: hulls, a thin post through the box's side, a crossing.
   - `rerbr-car-physics` `an_impulse_changes_momentum_and_energy_as_a_rigid_body`.
   - `physics::contact_runs::the_physical_car_s_body_meets_the_stage` (RSF 504 Fiesta, at 1/720 s and 7 ms;
-    traces in `/tmp/rerbr-contacts/`). Into a tree (0.6 m across) at 20 m/s and a 1.1 x 2.0 m post at 15 m/s,
-    no throttle: both stop with the centre 1.8-1.9 m short of the near face (the box's front reaches 1.88 m),
-    0-0.06 m/s at 3 s, never faster after the contact, energy only lost. Dropped on its roof from 1.5 m: rests
-    upside down, the deepest box point 5-7 mm under the ground. Dropped upright from 2 m: the box stays 36 mm
-    clear.
-  - Contact cost per car step: 4.5-9 µs driving into an object, 12 µs resting on the wheels (the ground faces
-    are still fetched), 47-51 µs resting on the roof (every lattice point touching).
+    traces in `/tmp/rerbr-contacts/`).
+    - Into a tree (0.6 m across) at 20 m/s and a 1.1 x 2.0 m post at 15 m/s, no throttle: the car stops with
+      its centre 1.76-2.58 m short of the near face (the box's front reaches 1.83 m). It is never faster after
+      the contact and only loses energy. At 3 s it moves at 0-0.01 m/s, except the tree at 7 ms, which rebounds
+      and rolls back at 1.0 m/s.
+    - Dropped on its roof from 1.5 m: it rests upside down, the deepest box point 5-7 mm under the ground.
+    - Dropped upright from 2 m: the box stays 0.15 m clear.
+  - Contact cost per car step: 5-7 µs driving into an object, 9 µs resting on the wheels (the ground faces are
+    still fetched), 47-52 µs resting on the roof (every lattice point touching).
+- RSF 504, Fiesta, `--autopilot` full stage at 7 ms, with contacts against without them: the traces are
+  identical up to step 21021. At step 21022 (4.0 km, 3.3 m off the line in a hairpin) the front-left corner
+  meets a fixed object that the run without contacts drove through. The car recovers and finishes in 299.38 s
+  against 296.38 s (+1.0 %). The body touches on 364 of 42769 steps, 19 mm deep at most.
 - Stage 2 (open): props (inverse mass > 0: cones, logs, signs, bales; 808 on RSF 504) need their own bodies
   stepped against ours, with their sleep and wake. Fence posts are cell-filed dummies (`HeldDummy`) that the
   cloth's fences hang on. Neither is the static solver's work. Both cars as bodies (car-car), damage and the
