@@ -477,11 +477,12 @@ fn dump_file(mode: StraightMode) -> Option<std::io::BufWriter<std::fs::File>> {
     Some(w)
 }
 
-/// A trace file `<n>-<name>.csv` under `RERBR_CT_TRACE_DIR` (`n` counting the runs in this process), else `None`.
+/// A trace file `<n>-<name>.csv` under `RERBR_CT_TRACE_DIR` (`n` counting the runs in this process), else `None`
+/// (unset or empty).
 fn trace_file(name: &str) -> Option<std::io::BufWriter<std::fs::File>> {
     use std::sync::atomic::{AtomicU32, Ordering};
     static RUN: AtomicU32 = AtomicU32::new(0);
-    let dir = std::env::var_os("RERBR_CT_TRACE_DIR")?;
+    let dir = std::env::var_os("RERBR_CT_TRACE_DIR").filter(|d| !d.is_empty())?;
     let n = RUN.fetch_add(1, Ordering::Relaxed);
     let path = std::path::Path::new(&dir).join(format!("{n:03}-{name}.csv"));
     Some(std::io::BufWriter::new(std::fs::File::create(path).ok()?))
