@@ -577,6 +577,68 @@ clutch round (plain, flat, noise 0; `911_sc_rs` for the 911), before -> after: p
     none). The step must resolve the wheel hop, about 12-15 Hz, at 1/720 s or implicitly in q.
     The table and J serve as they are.
 
+## Fidelity round: evidence fallbacks (`physics/car-evidence-fallbacks`)
+
+Fallbacks from `notes/vehicle-dynamics-evidence.md` (source ids in each constant's doc, `defaults.rs`). Which of the
+8 test cars (Escort Cosworth, Evo II, quattro A2, Alpine, C2, Fiesta Rally2, 911 SC RS, 208 Rally4) each reaches:
+- Wheel spin inertia (no pack states one: all 8): `0.6 × m × R² + 0.1`, m = 22.3 kg × (R / 0.322)² (rally rim + tyre
+  catalogue mass at R 0.322, scaled by R²): 1.08-1.37 kg m² on the 8 (was 0.80-1.06), Lada 0.79 (0.56).
+- Efficiency by layout FWD 0.94, RWD 0.92, AWD 0.89 (none: all packs state 0.88-0.92).
+- Dampers 4500/6500 N s/m, unsprung 45 kg, spring 30 kN/m gravel / 55 tarmac, anti-roll `K_φ / t²` with K_φ 17 000
+  gravel / 40 000 N m/rad tarmac over the axle's track (none: every pack states all). The surface is the resolved
+  variant's (`surfaces` gravel or snow and not tarmac: loose; else tarmac). The core's rates are along the element
+  (v5), so a wheel-stated fallback enters as `wheel × MR²` (MR = J_z at init; 1 on a straight fallback table).
+- Clutch bite `x² (2 - x)` over the same 55-85 % window (all 8 launches): slow onset, slope 1 at full (smoothstep's 0).
+- Rolling: tarmac 0.0095, rock 0.02, grass 0.05 (class 5 with `soil_depth > 0`; ice keeps tarmac's): all 8 on
+  `pad-tarmac`; `pad-gravel` unchanged. Only our car's `wheel::Brush` reads the table (`--physics experimental` keeps
+  NGP's material torque): gate and same-build PASS.
+- Aero: no change (no class field to pick the winged-WRC default by).
+- Diffs (a fix, every car): the coupling gated on the step-start difference, so an axle a diff had held level passed
+  nothing the next step and chattered at the step's period (Lada VFTS at rest). It now acts on the predicted
+  difference every step; viscous takes `C |Δω_start| + preload` toward it, never past it.
+- Unit tests: camber's sign per side (symmetric camber's thrusts cancel, tops-in pushes each wheel in, ~147 N each at
+  2° and 4 kN), the bite shape, the default wheel inertia, rolling by class with the grass split.
+
+Closeness, 8 cars, plain, flat, noise 0, `pad-tarmac`, before -> after (pass): rest 78 -> 70/80, accel 15 -> 14/32,
+top 12/16, brake100 0/32, brake150 1/40, brake-threshold 27 -> 29/32, coast 9 -> 16/24, circle 31 -> 32/56, roll 30/96,
+step-low 16 -> 17/32, step-high 18 -> 21/32, lift 6 -> 5/16, brake-turn 0 -> 1/16; total 243 -> 248/504. Medians (ours
+vs NGP): coast crr -20.8 % -> +11.4 % (0.0063 -> 0.0089 vs 0.0082), threshold distance +3.1 -> +1.7 %, 0-150 -5.1 ->
+-3.5 %, step-low yaw gain +22 -> +15 %, lift dr1 +51 -> +21 %, rest cg height +2.1 -> +16.1 mm. Three default cars on
+`pad-gravel` (`--ct-world stage`): 78 -> 71/189 (rest 21 -> 18, circle 12 -> 10, lift 1 -> 0, step-low 8 -> 7).
+- Rest cg rose 10-28 mm on 6 of 8 (bisected: the wheel inertia alone). The drop-settle leaves the tyres holding
+  1.3-2.8 kN of lateral scrub a side at standstill, and the heavier wheels hold more; NGP's settles to its springs.
+  The live start already lets the tyres go (`relax_tyres`); the car-tests rest settle does not (a test-side change in
+  `rbr-standalone`, not made). Some packs creep back at 3 cm/s on the held scrub (Impreza 555, 911 SC 3.0).
+- Heave at 7 ms (Lada VFTS, loads ±1-2 %): two causes. The diff gate above (anti-phase rear spins) and a step-period
+  spin/fore-aft cycle of light wheels on the brush at standstill (explicit spin step against the tyre's stiff
+  low-speed force; at the old 0.56 kg m² every 2 steps ±1.7 rad/s, at 0.79 none; Golf II and C2 cycle too at the old
+  inertia once the diff fix is in). No ordering error in the spin step; a light AC wheel (< 0.6 kg m²) could show it
+  at 7 ms (none at 1/720 s). After: no pack holds a step-period cycle at rest.
+
+Roll (investigated, no change): our roll at 0.8 g is 1.0-1.9 deg/g (Fiesta 1.0, C2 1.1, Group A/B 1.8-1.9), NGP's
+1.9-3.2 (ratio 1.5-1.9; the 3× is the delta's growth since the kinematics round). Roll centres from the settled
+contact path: Fiesta 0.24 m front / 0.16 rear, C2 0.19 / 0.14, Evo II 0.19 / 0.22; the knuckle's camber turn adds
+0.07-0.10 m over the centre's path. A planar instant-centre construction on the Fiesta's settled points gives 0.237 m,
+the same. The packs' arms are steep: lower arm 7-13° down outward at the settled ride (20-28° at the init pose), ball
+joint 0.18-0.21 m and inner pivot 0.23-0.27 m over the ground. Evidence: an average strut's roll centre 25-75 mm
+(`chen-tsai-lai-2012-strut-sla-roll-centre`, 2); the Chalmers FF MacPherson CAD hardpoints: arm 2.3° down, ball joint
+~0.18 m, inner pivot ~0.20 m, roll centre 51 mm (derived here); a K&C rig's rear 146 mm (`jing-2017-kinematic-compliance-test`,
+type not stated); WRC roll rarely over 3° (2), a road FF model 4 deg/g (2). The ball joint height is road-typical; the
+inner pivots sit 30-70 mm higher than a road car's, as a raised (gravel-height) body on the same knuckle would. So our
+roll centres follow the packs' points correctly, but those points put them 2-4× a road strut's. Both rolls lie inside
+the rally band (≤ ~2.5-3 deg/g); NGP's mechanism (the travel force not routed through the links) is not the real one,
+and ours is only as good as the packs' arm heights. Nearer reality: unresolved by evidence; ours for the mechanism,
+NGP's numbers are not ruled out. The question that would settle it is a measured rally strut's roll-centre height or
+arm angle at ride height (not in the library).
+
+Proposals (need spec fields, not applied): `driveline.gearbox_kind` (paddle | sequential | h_pattern) for shift-time
+fallbacks (s): paddle 0.01/0.015/0.025 up, ×1.5 down; sequential 0.03/0.04/0.05; H 0.3-0.5 total; `driveline.clutch_capacity`
+(N m; road-based 2.0-2.5 × peak); `steering.road_wheel_lock` (rad, inner and outer; fallback 0.58/0.49) deriving the
+arm from rack travel; world `altitude` (m) and weather `air_temperature` (K) setting ρ and the engine's air; `aero.lift_area`
+or an aero class for the winged-WRC default (Cd A 0.85, Cl A -0.75 m², 70 % front); `corners[w].bump_stop_damping`
+fallback (no figure); `tyres[a].vertical_stiffness` (N/m); `suspension[w].caster`, `kingpin_inclination` (rad),
+`scrub_radius` (m).
+
 ## Spec fields per subsystem
 
 Core has (v5, `rbr_car_spec::car`, `parts`) / missing for the physical car. A "missing" field today sits in `ngp.*`
