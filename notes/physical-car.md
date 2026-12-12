@@ -361,6 +361,15 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   identical up to step 21021. At step 21022 (4.0 km, 3.3 m off the line in a hairpin) the front-left corner
   meets a fixed object that the run without contacts drove through. The car recovers and finishes in 299.38 s
   against 296.38 s (+1.0 %). The body touches on 364 of 42769 steps, 19 mm deep at most.
+- Stage closeness (`--car-tests --ct-tests stage`; 3 cars, RSF 504 and 345, first 5 km), with contacts against
+  without them: 41 of 84 rows are identical; rows pass 58/84 with contacts and 67/84 without.
+  - Every 504 run meets the fixed object in the 4.0 km hairpin, which NGP's car also backs off from. The
+    Citroën stays stuck there after 4 recoveries (no 504 time). The Fiesta loses 3.0 s; the Alpine gains
+    0.9 s.
+  - On 345 the Alpine runs 6.8 m off the line after a contact (+16 s). The Citroën and the Fiesta touch on
+    115-157 steps, at most 7 mm deep, and change by under 0.06 s.
+  - The off-line maxima on 504 fall (5.0-5.7 m becomes 3.3-4.7 m) because the object stops the car. They now
+    fail against NGP's.
 - Stage 2 (open): props (inverse mass > 0: cones, logs, signs, bales; 808 on RSF 504) need their own bodies
   stepped against ours, with their sleep and wake. Fence posts are cell-filed dummies (`HeldDummy`) that the
   cloth's fences hang on. Neither is the static solver's work. Both cars as bodies (car-car), damage and the
