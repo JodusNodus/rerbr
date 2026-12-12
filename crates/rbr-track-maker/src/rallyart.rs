@@ -219,7 +219,8 @@ pub enum Face {
     Radio,
 }
 
-const RED: [u8; 3] = [200, 28, 30];
+// Deeper than the paint: the stage's daylight lifts and greys a mid red to salmon.
+const RED: [u8; 3] = [176, 10, 12];
 const YELLOW: [u8; 3] = [246, 200, 20];
 const WHITE: [u8; 3] = [240, 240, 236];
 const BLACK: [u8; 3] = [20, 20, 22];
