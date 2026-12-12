@@ -3,7 +3,8 @@
 //! for the car, the typed `DriveLine` for its progress — while the car is `rerbr-car-physics`' (built by
 //! [`crate::car_tests::build_physical_car`] from the chosen car's spec core), placed at the pose the boot gave NGP's
 //! car and stepped through the contract. NGP's car stays where the boot left it, parked and never stepped (no
-//! contacts between the cars exist yet: contract item 5).
+//! contacts between the cars exist yet). The body's contacts with the stage are the world's ([`super::contacts`]),
+//! resolved after each car step once [`Physical::with_contacts`] gave them the scenery.
 //!
 //! [`Physical`] is the car with what the game reads beside the contract (its progress, its gearing, its force
 //! feedback's scale); [`PhysicalStep`] is the gameplay loop's [`PhysicsStep`] over it, one car step per game step at
@@ -24,6 +25,10 @@ use rbr_recording::shift::{self, ShiftPoints};
 use rbr_recording::sound::{FmodBlock, Sound};
 use rbr_recording::{pose, WHEELS, WHEEL_BYTES};
 use rerbr_car_contract::{CarPhysics, CarPose, WheelRead, WorldQuery};
+use std::sync::Arc;
+
+use super::contacts::{Contacts, StepContacts};
+use rerbr_contacts::Scenery;
 
 /// The physical car's own step (its `support::STEP`, 1.02's 7 ms): the headless autopilot's and the pad tests'.
 /// The live game steps it at the game's step (1/720 s under NGP), one car step per game step.
@@ -129,6 +134,8 @@ pub fn drive_line(runner: &rbr_physics::step::runner::Runner, track: &[DriveLine
         rbr_physics::stage::typed::Stage::build_drive_line(&points)
     })
 }
+
+pub use super::contacts::scenery;
 
 /// The start pose for `car`: NGP's car's at the boot (its orientation, its position x/y for our centre of gravity:
 /// NGP's car's position is its centre of gravity, ours is the spec's origin on the rear axle), at the car's own init
@@ -264,6 +271,8 @@ pub struct Physical {
     ffb: Option<Ffb>,
     /// The control the last step took (the brake lamps, the FMOD block's brake).
     control: CarControl,
+    /// The body's contacts with the stage (contract item 5), once [`Physical::with_contacts`] gave the scenery.
+    contacts: Option<Contacts>,
 }
 
 impl Physical {
@@ -287,14 +296,33 @@ impl Physical {
             gearing: Gearing::of(spec),
             ffb: None,
             control: CarControl::default(),
+            contacts: None,
         };
         physical.place(settle);
         physical
     }
 
+    /// The body collides with the stage from here on: `world`'s ground mesh and the fixed `scenery`
+    /// ([`scenery`]); placed and settled again with them when `settle` is given.
+    pub fn with_contacts(mut self, scenery: Arc<Scenery>, settle: Option<(&mut dyn WorldQuery, f32)>) -> Physical {
+        self.contacts = Some(Contacts::new(scenery));
+        if settle.is_some() {
+            self.place(settle);
+        }
+        self
+    }
+
+    /// The last step's contacts (none without [`Physical::with_contacts`]).
+    pub fn contacts(&self) -> StepContacts {
+        self.contacts.as_ref().map_or_else(StepContacts::default, |c| c.last)
+    }
+
     /// Back to the start (a restart): placed, settled with `settle`'s world at its step.
     pub fn place(&mut self, settle: Option<(&mut dyn WorldQuery, f32)>) {
         self.car.place(self.start);
+        if let Some(contacts) = self.contacts.as_mut() {
+            contacts.reset();
+        }
         if let Some((world, dt)) = settle {
             let hold = CarControl { brake: 1.0, handbrake: 1.0, ..CarControl::default() };
             // Dropped from the init pose, the wheels scrub across as they rise: the tyres are let go twice on the
@@ -305,6 +333,9 @@ impl Physical {
                     self.car.relax_tyres();
                 }
                 self.car.step(dt, &hold, world);
+                if let Some(contacts) = self.contacts.as_mut() {
+                    contacts.step(&mut self.car, world);
+                }
             }
         }
         self.hint = self.line.progress(self.pose().position, self.start_hint);
@@ -315,6 +346,9 @@ impl Physical {
     pub fn step(&mut self, dt: f32, control: CarControl, world: &mut dyn WorldQuery) {
         self.control = car_control(control);
         self.car.step(dt, &self.control, world);
+        if let Some(contacts) = self.contacts.as_mut() {
+            contacts.step(&mut self.car, world);
+        }
         self.hint = self.line.progress(self.pose().position, self.hint);
     }
 

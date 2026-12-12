@@ -13,7 +13,7 @@ use crate::suspension::{self, Corner, Probe};
 use glam::{Mat3, Quat, Vec3};
 use rbr_car_spec::Layout;
 use rerbr_car_contract::{
-    BodyRead, CarControl, CarPhysics, CarPose, DriveRead, SteerRead, WheelPose, WheelRead, WorldQuery,
+    BodyRead, CarControl, CarPhysics, CarPose, CollisionBox, DriveRead, SteerRead, WheelPose, WheelRead, WorldQuery,
 };
 use rerbr_tyre_model::wheel::{Force as TyreForce, Input as TyreInput, Surface, Tyre};
 
@@ -71,6 +71,8 @@ pub struct Car {
     /// Angular velocity, ISO car-frame components, rad/s.
     ang_vel: Vec3,
     rack: f32,
+    /// The collision box, ISO car frame relative the spec origin: centre and half extents.
+    shape_iso: (Vec3, Vec3),
     wheels: [WheelState; 4],
     tyres: [Box<dyn Tyre>; 4],
     prev_travel: [f32; 4],
@@ -142,11 +144,13 @@ impl Car {
             quat: Quat::IDENTITY,
             ang_vel: Vec3::ZERO,
             rack: 0.0,
+            shape_iso: (Vec3::ZERO, Vec3::ZERO),
             wheels: [WheelState::default(); 4],
             tyres,
             prev_travel: [0.0; 4],
         };
         car.drive_state.place(car.driveline.idle_rad_s);
+        car.shape_iso = collision_box(&car.corners);
         for i in 0..4 {
             car.wheels[i].loaded_radius = car.corners[i].radius;
         }
@@ -523,6 +527,39 @@ impl CarPhysics for Car {
             inertia: self.inertia,
             cg: crate::support::iso_to_body(self.cg_iso).to_array(),
             angular_velocity: crate::support::iso_to_body(self.ang_vel).to_array(),
+            shape: CollisionBox {
+                centre: crate::support::iso_to_body(self.shape_iso.0).to_array(),
+                half: [self.shape_iso.1.y, self.shape_iso.1.x, self.shape_iso.1.z],
+            },
         }
     }
+
+    fn apply_impulse(&mut self, at: [f32; 3], impulse: [f32; 3]) {
+        let j = Vec3::from_array(impulse);
+        if !j.is_finite() || !Vec3::from_array(at).is_finite() {
+            return;
+        }
+        self.vel_cg += j / self.mass;
+        let moment_body = self.rotation().transpose() * (Vec3::from_array(at) - self.pos_cg).cross(j);
+        self.ang_vel += moment_body / Vec3::from_array(self.inertia);
+    }
+}
+
+/// The body's collision box from the wheels at init (ISO frame, the spec origin): fore and aft past the tyres by
+/// [`defaults::BODY_OVERHANG`], across to the tyres' outer edges, from [`defaults::BODY_CLEARANCE`] to
+/// [`defaults::BODY_HEIGHT`] over their contact level. Returns its centre and half extents.
+fn collision_box(corners: &[Corner; 4]) -> (Vec3, Vec3) {
+    let fold = |f: &dyn Fn(&Corner) -> f32, max: bool| {
+        corners.iter().map(f).fold(if max { f32::MIN } else { f32::MAX }, if max { f32::max } else { f32::min })
+    };
+    let at = |c: &Corner| c.kin.at(0.0, 0.0).centre;
+    let front = fold(&|c| at(c).x + c.radius, true) + defaults::BODY_OVERHANG;
+    let rear = fold(&|c| at(c).x - c.radius, false) - defaults::BODY_OVERHANG;
+    let side = fold(&|c| at(c).y.abs() + c.width * 0.5, true);
+    let ground = fold(&|c| at(c).z - c.radius, false);
+    let (floor, roof) = (ground + defaults::BODY_CLEARANCE, ground + defaults::BODY_HEIGHT);
+    (
+        Vec3::new((front + rear) * 0.5, 0.0, (floor + roof) * 0.5),
+        Vec3::new((front - rear) * 0.5, side, (roof - floor) * 0.5),
+    )
 }

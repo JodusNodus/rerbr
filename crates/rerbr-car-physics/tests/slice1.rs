@@ -324,6 +324,50 @@ fn every_pack_accelerates_and_brakes() {
     }
 }
 
+/// Contract item 5: an impulse changes the body's momenta by exactly the impulse and its moment about the centre of
+/// gravity (`Δp = J`, `I Δω = r × J`), the kinetic energy it gives a body at rest is `|J|²/2m + (r×J)·I⁻¹(r×J)/2`,
+/// and the opposite impulse at the same point takes it all back.
+#[test]
+fn an_impulse_changes_momentum_and_energy_as_a_rigid_body() {
+    use glam::{Mat3, Quat, Vec3};
+    let spec = synthetic();
+    let mut car = rerbr_car_physics::build(&spec).unwrap();
+    let q = Quat::from_rotation_z(0.7) * Quat::from_rotation_x(0.2);
+    car.place(rerbr_contract_pose(q));
+    let body = car.body();
+    let pose = car.pose();
+    let r = Mat3::from_quat(Quat::from_array(pose.orientation));
+    let cg = Vec3::from_array(pose.to_world(body.cg));
+    // Body-frame inertia diagonal: [about body x (left: pitch), body y (back: roll), body z (yaw)].
+    let [roll, pitch, yaw] = body.inertia;
+    let inertia = r * Mat3::from_diagonal(Vec3::new(pitch, roll, yaw)) * r.transpose();
+    let state = |car: &rerbr_car_physics::Car| {
+        let pose = car.pose();
+        let w = r * Vec3::from_array(car.body().angular_velocity);
+        let v = Vec3::from_array(pose.velocity) + w.cross(cg - Vec3::from_array(pose.position));
+        (v, w)
+    };
+    let at = cg + Vec3::new(1.2, -0.4, 0.5);
+    let j = Vec3::new(300.0, -1200.0, 450.0);
+    car.apply_impulse(at.to_array(), j.to_array());
+    let (v, w) = state(&car);
+    let close =
+        |a: Vec3, b: Vec3, what: &str| assert!((a - b).length() <= 1e-4 * b.length().max(1.0), "{what}: {a} vs {b}");
+    close(v * body.mass, j, "linear momentum");
+    close(inertia * w, (at - cg).cross(j), "angular momentum about the cg");
+    let energy = 0.5 * body.mass * v.length_squared() + 0.5 * w.dot(inertia * w);
+    let moment = (at - cg).cross(j);
+    let expected = 0.5 * j.length_squared() / body.mass + 0.5 * moment.dot(inertia.inverse() * moment);
+    assert!((energy - expected).abs() <= 1e-4 * expected, "energy {energy} vs {expected}");
+    car.apply_impulse(at.to_array(), (-j).to_array());
+    let (v, w) = state(&car);
+    assert!(v.length() < 1e-4 && w.length() < 1e-5, "back at rest: {v} {w}");
+}
+
+fn rerbr_contract_pose(q: glam::Quat) -> rerbr_car_contract::CarPose {
+    rerbr_car_contract::CarPose { position: [0.0, 0.0, 10.0], orientation: q.to_array(), velocity: [0.0; 3] }
+}
+
 /// The kinematics on every pack: each corner is the core's strut linkage, solved over its whole travel, through its
 /// init wheel centre (the hub point moved by the wheel's offset), and at init the wheel rises per metre of element
 /// travel as NGP's pose does (`MR = f x c`, the import's strut-rate factor times the slide axis' vertical part): so

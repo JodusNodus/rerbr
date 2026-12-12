@@ -124,6 +124,7 @@ pub fn drive_physical(
     let mut done = 0u32;
     let mut off_road = 0u32;
     let mut airborne = 0u32;
+    let (mut contact_steps, mut deepest) = (0u32, 0.0f32);
     for k in 0..steps {
         done = k + 1;
         let sense = car.sense();
@@ -212,6 +213,12 @@ pub fn drive_physical(
         };
         prev_q = q;
         car.step(STEP, control_of(&q), &mut world);
+        let touch = car.contacts();
+        if touch.count > 0 {
+            contact_steps += 1;
+            deepest = deepest.max(touch.deepest);
+        }
     }
+    eprintln!("physical: the body touched the stage on {contact_steps} of {done} steps (deepest {deepest:.3} m)");
     PhysicalDrove { steps: done, end, reached, samples, trace }
 }
