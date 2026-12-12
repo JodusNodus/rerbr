@@ -122,6 +122,7 @@ fn every_shader_builds_for_vulkan() {
     failures.extend(check("shadow range", crate::renderer::RANGE_SHADER, &none()));
     failures.extend(check("mip blit", crate::renderer::BLIT, &none()));
     failures.extend(check("curved warp", crate::curved::SHADER, &none()));
+    failures.extend(check("hdr output", crate::hdr_output::SHADER, &flags(&["PQ"])));
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 

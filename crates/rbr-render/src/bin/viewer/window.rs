@@ -113,6 +113,7 @@ pub(super) struct Running {
     /// A curved panel's warp and flat texture (`None` until its first frame).
     curved: Option<CurvedCache>,
     sides: Vec<Side>,
+    hdr: shell::Hdr,
 }
 
 impl Running {

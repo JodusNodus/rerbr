@@ -58,7 +58,7 @@ override GRADE: bool = false;
 // scene, else the cabin's debug grey, already in display grey. A pipeline override, so the composite without it is
 // built as before.
 override DEBUG_VIEW: u32 = 0u;
-// An HDR display (`present::surface_colour`, `viewer --hdr`): the target takes extended-range sRGB, 1 for the display's
+// An HDR display (`hdr_output::choose`, `viewer --hdr`): the target takes extended-range sRGB, 1 for the display's
 // SDR white and above it up to its headroom (`Meter::headroom`, `grade.w`), which the tone curve's peak rises to
 // (`display`). A pipeline override, so the composite for an SDR display is built as before.
 override HDR: bool = false;

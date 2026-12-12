@@ -136,8 +136,12 @@ pub struct Args {
     pub screens: Option<Screens>,
     pub screen_aspect: Option<f32>,
     pub triple_monitors: Option<[String; 3]>,
-    /// `--hdr`: the window shows the highlights past the display's SDR white where it can (`present::surface_colour`).
+    /// `--hdr`: the window shows the highlights past the display's SDR white where it can (`hdr_output::choose`).
     pub hdr: bool,
+    /// `--hdr-paper-white NITS`, `--hdr-peak NITS`: the light HDR10 and scRGB show the paper white and the brightest
+    /// at, else the display's (Windows), else HDR10's reference (`hdr_output::Levels`).
+    pub hdr_paper_white: Option<f32>,
+    pub hdr_peak: Option<f32>,
     /// `--title`: what the loading screen names (the launcher's stage and car), else the stage's file name.
     pub title: Option<String>,
     /// `--no-particles` clears it.
@@ -307,6 +311,8 @@ impl Default for Args {
             screen_aspect: None,
             triple_monitors: None,
             hdr: false,
+            hdr_paper_white: None,
+            hdr_peak: None,
             title: None,
             particles: true,
             frames: 0,
@@ -357,7 +363,7 @@ pub const USAGE: &str = "usage: RBR_DATA=<install> [RBR_PATCH=<patch>] viewer [S
               --title TEXT  --pause-menu MOVES  --debug-view MODE
   look:       --weather dry|damp|wet  --wear new|normal|worn  --sky ROW  --fog off|light|heavy  --wipers off|intermittent|continuous|auto
               --clouds clear|partly|light|heavy  --precipitation none|light|moderate|heavy
-              --present mailbox|fifo|immediate  --max-fps N  --pacing on|off  --hdr
+              --present mailbox|fifo|immediate  --max-fps N  --pacing on|off  --hdr  --hdr-paper-white NITS  --hdr-peak NITS
               --enhance LIST  --mirrors on|off  --reflection-rate 1|2|3|off  --reflection-res 50|75|100  --anti-aliasing taa|off  --reflections high|medium|low|off  --detail low|high|ultra  --render-scale S  --textures DIR  --upscale-textures DIR  --cache DIR  --no-particles  --no-fences  --no-dials  --gauge-mode N  --hide-wheel
               --clock HH:MM  --sun best|golden|midday|dusk|night  --no-relight
   sound, HUD: --no-sound  --no-roadside  --volume V  --volumes E,C,F,T  --no-codriver  --default-bank  --no-hud  --mph  --fps
@@ -379,6 +385,16 @@ pub fn parse_aspect(text: &str) -> Option<f32> {
         None => text.trim().parse::<f32>().ok()?,
     };
     aspect.is_finite().then_some(aspect).filter(|a| *a > 0.0)
+}
+
+/// `flag`'s light in cd/m2 (`value`), in `range`.
+fn nits(value: Option<String>, flag: &str, range: std::ops::RangeInclusive<f32>) -> Result<f32, String> {
+    let value = value.ok_or_else(|| format!("{flag} needs cd/m2 (nits)"))?;
+    value
+        .parse()
+        .ok()
+        .filter(|n| range.contains(n))
+        .ok_or_else(|| format!("{flag} {value}: needs cd/m2 (nits) from {} to {}", range.start(), range.end()))
 }
 
 pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
@@ -440,6 +456,8 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                 a.triple_monitors = Some(names.ok_or_else(|| format!("--triple-monitors {value}: needs three names"))?);
             }
             "--hdr" => a.hdr = true,
+            "--hdr-paper-white" => a.hdr_paper_white = Some(nits(args.next(), "--hdr-paper-white", 40.0..=1000.0)?),
+            "--hdr-peak" => a.hdr_peak = Some(nits(args.next(), "--hdr-peak", 100.0..=10000.0)?),
             "--title" => a.title = Some(args.next().ok_or("--title needs a text")?),
             "--pause-menu" => {
                 let value = args.next().ok_or("--pause-menu needs moves (u, d, l, r, e, b) or -")?;
@@ -1099,6 +1117,11 @@ mod tests {
         let monitors = parse("--triple 27,10,70 --triple-monitors DP-1,DP-2,HDMI-A-1").unwrap().triple_monitors;
         assert_eq!(monitors, Some(["DP-1", "DP-2", "HDMI-A-1"].map(String::from)));
         assert!(!args.hdr && parse("--hdr").unwrap().hdr);
+        let hdr = parse("--hdr --hdr-paper-white 240 --hdr-peak 600").unwrap();
+        assert_eq!((hdr.hdr_paper_white, hdr.hdr_peak), (Some(240.0), Some(600.0)));
+        for bad in ["--hdr-peak 50", "--hdr-peak", "--hdr-paper-white 2000", "--hdr-paper-white NaN"] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
         let args = parse("--present immediate --max-fps 144").unwrap();
         assert_eq!((args.present, args.max_fps), (Present::Immediate, Some(144.0)));
         for bad in ["--present vsync", "--present", "--max-fps 5", "--max-fps NaN", "--max-fps"] {

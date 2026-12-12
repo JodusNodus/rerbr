@@ -115,16 +115,19 @@ pub struct Side {
     pub config: wgpu::SurfaceConfiguration,
     /// `config` is not yet the surface's ([`rbr_render::present::configure`]).
     pub stale: bool,
+    /// HDR10's and scRGB's pass from what is drawn to the window ([`rbr_render::hdr_output`]).
+    pub encode: Option<rbr_render::hdr_output::Encode>,
 }
 
 impl Side {
-    /// A window like the main one's `attributes` filling `monitor`, presenting like `config` on `device`.
+    /// A window like the main one's `attributes` filling `monitor`, presenting like `config` (and `choice`) on `device`.
     pub fn open(
         event_loop: &ActiveEventLoop,
         attributes: WindowAttributes,
         monitor: MonitorHandle,
         (instance, device): (&wgpu::Instance, &wgpu::Device),
         config: &wgpu::SurfaceConfiguration,
+        choice: &rbr_render::hdr_output::Choice,
     ) -> Result<Side, Box<dyn std::error::Error>> {
         let attributes = attributes.with_fullscreen(Some(Fullscreen::Borderless(Some(monitor))));
         let window = Arc::new(event_loop.create_window(attributes)?);
@@ -133,7 +136,8 @@ impl Side {
         let config =
             wgpu::SurfaceConfiguration { width: size.width.max(1), height: size.height.max(1), ..config.clone() };
         let stale = !rbr_render::present::configure(&surface, device, &config);
-        Ok(Side { window, surface, config, stale })
+        let encode = rbr_render::hdr_output::Encode::new(device, choice);
+        Ok(Side { window, surface, config, stale, encode })
     }
 
     pub fn resize(&mut self, device: &wgpu::Device, size: winit::dpi::PhysicalSize<u32>) {
