@@ -3054,15 +3054,26 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             .iter()
             .any(|(b, q)| p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3] && q.contains(p[0], p[1]))
     };
+    let face_ground = input.bare.unwrap_or(input.ground);
     let class_corners = |t: &Triangle, map: &landclass::Map| {
         let at = |k: usize| (t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3.;
         let rock = in_rock.and_then(|r| r.at(at(0), at(1))).map_or(0., |(_, w)| f64::from(w));
-        // A steep face takes the woods' floor further from the crowns ([`bank::on_face`]).
+        // A steep face takes the woods' floor further from the crowns ([`bank::on_face`]). A face is steep over
+        // [`bank::FACE_SPAN`] m down its fall line, not in one triangle: the rise under a garden hedge and a drive's edge
+        // have single triangles of 20 degrees and more, which drew as dark teeth of the woods' floor in the lawn and of
+        // soil in the gravel (Theux route 6905-6925 m right).
         let steep = {
             let [a, b, c] = t.pos;
             let (u, v) = ([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]);
             let up = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
-            up[0].hypot(up[1]).atan2(up[2].abs()).to_degrees() + bank::CLASS_LEAD
+            let (run, own) = (up[0].hypot(up[1]), up[0].hypot(up[1]).atan2(up[2].abs()).to_degrees());
+            let half = bank::FACE_SPAN / 2.;
+            let end = |way: f64| face_ground(at(0) + way * half * up[0] / run, at(1) + way * half * up[1] / run);
+            let wide = match (end(-1.), end(1.)) {
+                (Some(low), Some(high)) if run > 0. => ((high - low).abs() / bank::FACE_SPAN).atan().to_degrees(),
+                _ => own,
+            };
+            own.min(wide) + bank::CLASS_LEAD
         };
         let litter = t.pos.map(|p| match &crowns {
             Some(c) if detail.as_ref().is_some_and(|d| d.has_litter()) => {

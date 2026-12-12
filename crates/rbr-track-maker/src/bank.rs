@@ -50,6 +50,8 @@ use crate::rock::noise;
 /// from them, drew as a slab of meadow grass below the litter (Chevron route 10.2 km left, 9.09 km left).
 pub const FACE: (f64, f64) = (27., 37.);
 pub const FACE_GROW: f64 = 12.;
+/// A face's slope is also taken over this many metres down its fall line (`build`'s ground classes).
+pub const FACE_SPAN: f64 = 3.;
 /// The ground's class turns this many degrees before the picture and the grass do: at the rule's edge a triangle kept its
 /// lawn where the grass had gone (flat green triangles on the face, Chevron route 10.22 km left); litter under grass is hidden.
 pub const CLASS_LEAD: f64 = 6.;

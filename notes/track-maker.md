@@ -513,6 +513,13 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   ortho's pale bare ground on a cut classed as yard drew a grey gravel slab and took the woods' floor off (Chevron route
   9715 m left, Street View dark earth and mossy rock; 5590-5610 m left a whole grass bank, the video's grass). Open: the
   bank's flatter foot and lip there stay a jagged grey yard strip.
+- A face is steep over 3 m, not in one triangle (`bank::FACE_SPAN`, `build`'s `steep`: the lesser of the triangle's own
+  slope and the ground's over 3 m down its fall line). It feeds the faces' rules for the ground classes: the woods' floor
+  taken wider (`bank::on_face`), the yard turned to soil (`level_yards`), a hand verge ending at a cut's face. By the
+  triangle alone, the rise under a garden hedge and a drive's edge (single triangles of 20° and more) drew as dark teeth
+  of the woods' floor in the lawn and of soil in the gravel (Theux route 6905-6925 m right, /tmp/spa26-notes/lk-j250.jpg
+  against lk-j256.jpg; the kin slot rule had made the floor's teeth dark, before it they were faint). The cuts keep
+  their floor: Chevron route 9150, 9715, 10200 and 11650 m left look as before (lk-j257-old.jpg, lk-j257-r.jpg, -q.jpg).
 - A yard at a house is led to the road (`landclass::Map::leads`): a yard component within `HOUSING` of a dwelling that
   ends up to `YARD_LEAD` 6 m short of the shoulder gets a strip of yard 3 m wide along the shortest way over open
   ground (Theux route 4900 m: Street View's block paving meets the asphalt, ours stopped at 2 m of lawn).
