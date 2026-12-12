@@ -212,6 +212,10 @@ fn a_version_4_import_upgrades_to_the_version_5_import() {
         let text = old.to_json();
         assert!(Car::from_json(&text).is_err(), "{name}: a version 4 NGP car must not read as version 5");
         let up = rbr_ngp_car::upgrade(&text).unwrap();
-        assert_eq!(up, car, "{name}: the upgrade differs from the import");
+        // The same car: the same pack files (the import reads some setup figures in f64 that the files carry
+        // as f32, so the cars themselves can differ in the last digits, as any re-import's do).
+        let files = |c: &Car| rbr_ngp_car::export(c).unwrap().into_iter().map(|f| (f.name, f.bytes)).collect::<Vec<_>>();
+        assert!(files(&up) == files(&car), "{name}: the upgrade's pack differs from the import's");
+        assert_eq!(up.version, 5, "{name}");
     }
 }
