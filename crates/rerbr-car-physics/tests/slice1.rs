@@ -318,3 +318,53 @@ fn every_pack_accelerates_and_brakes() {
         assert!(brake.distance.is_some(), "{name}: never stopped");
     }
 }
+
+/// The kinematics on every pack: each corner is the core's strut linkage, solved over its whole travel, through its
+/// init wheel centre (the hub point moved by the wheel's offset), and at init the wheel rises per metre of element
+/// travel as NGP's pose does (`MR = f x c`, the import's strut-rate factor times the slide axis' vertical part): so
+/// the converted rates (`k x f`) carry `k / c` at the wheel and its rate `k / (c MR)` there, NGP's own, which is the
+/// rest height and wheel rate the linkage keeps at init.
+#[test]
+fn every_pack_runs_its_strut_linkage_with_ngp_s_rate_at_init() {
+    let roots: Vec<std::path::PathBuf> = match std::env::var_os("RBR_CAR_PACKS") {
+        Some(v) => std::env::split_paths(&v).collect(),
+        None => match std::env::var_os("RBR_RSF") {
+            Some(r) => vec![std::path::PathBuf::from(r).join("rsfdata/cars")],
+            None => {
+                eprintln!("RBR_CAR_PACKS/RBR_RSF unset: skipped");
+                return;
+            }
+        },
+    };
+    let (mut worst, mut count) = (0.0f64, 0);
+    for root in roots {
+        let Ok(entries) = std::fs::read_dir(&root) else { continue };
+        let mut paths: Vec<_> = entries.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.is_dir()).collect();
+        paths.sort();
+        for path in paths {
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            let files = rbr_ngp_car::read_dir(&path).unwrap();
+            let spec = rbr_ngp_car::import(&name, &files).unwrap().car;
+            let factors = rbr_ngp_car::strut_rates::factors(&files)["tarmac"];
+            let car = rerbr_car_physics::build(&spec).unwrap_or_else(|e| panic!("{name}: {e}"));
+            for w in 0..4 {
+                let k = car.kinematics(w);
+                assert_eq!(k.source, rerbr_car_physics::kinematics::Source::Strut, "{name} {w}");
+                assert!(k.extrapolated < 4, "{name} {w}: {} nodes past the linkage's reach", k.extrapolated);
+                let pose = spec.suspension[w].at_init.as_ref().unwrap();
+                let off = spec.tyres[w / 2].hub_offset.unwrap();
+                let centre: Vec<f64> = (0..3).map(|i| pose.hub[i] + off * pose.spin_axis[i]).collect();
+                let read = k.at(0.0, 0.0);
+                for i in 0..3 {
+                    assert!((f64::from(read.centre[i]) - centre[i]).abs() < 1e-5, "{name} {w}: centre");
+                }
+                let mr = factors[w] * pose.strut_slide_axis.unwrap()[2];
+                let rel = (f64::from(read.j.z) / mr - 1.0).abs();
+                worst = worst.max(rel);
+                count += 1;
+                assert!(rel < 0.01, "{name} {w}: J_z {} against NGP's {mr}", read.j.z);
+            }
+        }
+    }
+    eprintln!("{count} corners: J_z at init within {:.2e} of NGP's motion ratio", worst);
+}

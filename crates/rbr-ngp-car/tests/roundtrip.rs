@@ -149,3 +149,51 @@ fn every_pack_round_trips() {
         packs.len()
     );
 }
+
+/// Spec v5: the strut-rate factors (`k_element = k_ngp x MR / c`) are sane on every surface, the hub offset puts the
+/// wheel centre where NGP's hub position is (`at_init.hub + hub_offset x spin_axis`, the axle pointing out on both
+/// sides), and the knuckle points the import derives close the linkage (the tie rod's length, the strut length from
+/// the ball joint along the slide axis being the rest length).
+#[test]
+fn strut_rate_factors_hub_offsets_and_knuckle_points() {
+    let Some(packs) = pack_folders() else {
+        eprintln!("RBR_CAR_PACKS unset: skipped");
+        return;
+    };
+    let (mut lo, mut hi, mut asym, mut worst_len) = (f64::MAX, 0.0f64, 0.0f64, 0.0f64);
+    for (name, pack) in packs.iter().filter(|p| !p.0.ends_with(".zip")) {
+        let factors = rbr_ngp_car::strut_rates::factors(pack);
+        assert!(factors.contains_key("tarmac"), "{name}: no tarmac factors");
+        for (s, f) in &factors {
+            for x in f {
+                assert!((0.9..1.6).contains(x), "{name} {s}: factor {f:?}");
+                lo = lo.min(*x);
+                hi = hi.max(*x);
+            }
+            asym = asym.max((f[0] - f[1]).abs()).max((f[2] - f[3]).abs());
+        }
+        let car = import(name, pack).unwrap().car;
+        let centres = rbr_ngp_car::wheel_centres_at_init(pack);
+        for w in 0..4 {
+            let p = car.suspension[w].at_init.as_ref().unwrap();
+            let off = car.tyres[w / 2].hub_offset.unwrap_or_else(|| panic!("{name}: no hub offset"));
+            let centre: Vec<f64> = (0..3).map(|i| p.hub[i] + off * p.spin_axis[i]).collect();
+            let want = centres[w].unwrap();
+            let miss = (0..3).map(|i| (centre[i] - want[i]).abs()).fold(0.0, f64::max);
+            assert!(miss < 1e-5, "{name} {w}: centre {centre:?} against NGP's {want:?}");
+            let (b, z, r) = (p.lower_ball_joint.unwrap(), p.strut_slide_axis.unwrap(), p.tie_rod_outer.unwrap());
+            let s = &car.suspension[w];
+            let rack = s.rack_end.unwrap();
+            let rod = ((r[0] - rack[0]).powi(2) + (r[1] - rack[1]).powi(2) + (r[2] - rack[2]).powi(2)).sqrt();
+            assert!((rod - s.tie_rod_length.unwrap()).abs() < 1e-4, "{name} {w}: tie rod {rod}");
+            let top = s.top_mounts[s.top_mount_choice.unwrap_or(0.0) as usize];
+            let along: f64 = (0..3).map(|i| (top[i] - b[i]) * z[i]).sum();
+            let c = &car.corners[w];
+            let rest =
+                s.platform_height.unwrap() + 0.67 * c.droop_stop_length.unwrap() + 0.33 * c.bump_stop_length.unwrap();
+            assert!((along - rest).abs() < 1e-3, "{name} {w}: strut length {along} against rest {rest}");
+            worst_len = worst_len.max((along - rest).abs());
+        }
+    }
+    eprintln!("strut-rate factors {lo:.4}..{hi:.4}, largest left/right difference {asym:.2e}, strut length at rest within {worst_len:.2e} m");
+}

@@ -16,14 +16,20 @@ pub struct View<'a> {
     pub names: &'a [&'a str],
     pub texts: &'a [String],
     pub entries: &'a [Vec<Entry>],
+    /// Only this surface's files (and the common file), where given.
+    pub surface: Option<&'a str>,
 }
 
 impl View<'_> {
     /// The numbers of a key under a group in the first file of a role (tarmac before the other surfaces), when it is there
     /// once.
     fn numbers(&self, role: Role, under: &[&str], key: &str) -> Option<Vec<f64>> {
-        let mut files: Vec<usize> =
-            (0..self.names.len()).filter(|&f| file_role(self.names[f]).map(|r| r.0) == Some(role)).collect();
+        let mut files: Vec<usize> = (0..self.names.len())
+            .filter(|&f| {
+                file_role(self.names[f])
+                    .is_some_and(|r| r.0 == role && (self.surface.is_none() || r.1.is_none() || r.1 == self.surface))
+            })
+            .collect();
         files.sort_by_key(|&f| file_rank(self.names[f]));
         files.into_iter().find_map(|f| {
             let found: Vec<&Entry> = self.entries[f].iter().filter(|e| e.key == key && e.under(under)).collect();
@@ -111,6 +117,43 @@ fn vec4(v: Vec3) -> Vec4 {
 /// One wheel's pose at the strut's rest travel on the default tarmac setup, by the physics' own functions (`wheel::refresh`):
 /// the strut's travel is the rest travel, the steering is centred, nothing is damaged.
 pub fn pose(view: &View, w: usize, tyre_radius: f64, travel: Option<f32>) -> Option<InitPose> {
+    pose_parts(view, w, tyre_radius, travel).map(|p| p.pose)
+}
+
+/// A pose and what the strut-rate conversion needs beside it.
+pub struct PoseParts {
+    pub pose: InitPose,
+    /// The wheel's centre (the hub position before the tyre's `HubOffset` moves the anchor), spec frame.
+    pub centre: [f64; 3],
+    /// The knuckle's z axis (the strut's slide axis, whose negation NGP loads the travel along), spec frame.
+    pub slide_axis: [f64; 3],
+}
+
+/// The rest travel of wheel `w` (the stops' blend NGP starts the strut at).
+fn rest_travel_of(view: &View, w: usize) -> Option<f32> {
+    let wheel = format!("CAR_WHEEL_{}", BLOCK[w]);
+    let inner = view.number(Role::Surface, &[&wheel, "SpringDamper"], "InnerBumpRubberPos")? as f32;
+    let outer = view.number(Role::Surface, &[&wheel, "SpringDamper"], "OuterBumpRubberPos")? as f32;
+    Some(rest_travel(inner, outer))
+}
+
+/// NGP's strut rates to true element rates, wheel `w` on the view's surface: `k_element = k_ngp x MR / c`. NGP moves
+/// the travel `q` by the tyre force along the knuckle's slide axis (`n . F`, `c` its vertical part at rest), so a wheel
+/// carries `F_s / c` and its rate is `k / (c MR)` (`MR` the wheel centre's rise per metre of `q` at the rest travel);
+/// the element's virtual work through the wheel's path gives `F_s / MR` and `k / MR^2`. The factor makes the two
+/// agree at the rest travel, force and rate alike. `None` where the pose cannot be built.
+pub fn strut_rate_factor(view: &View, w: usize) -> Option<f64> {
+    let t0 = rest_travel_of(view, w)?;
+    let at = |t: f32| pose_parts(view, w, 0.3, Some(t));
+    let rest = at(t0)?;
+    let (below, above) = (at(t0 - 0.01)?, at(t0 + 0.01)?);
+    let mr = (below.centre[2] - above.centre[2]) / 0.02;
+    let c = rest.slide_axis[2];
+    let f = mr / c;
+    (f.is_finite() && f > 0.0).then_some(f)
+}
+
+pub fn pose_parts(view: &View, w: usize, tyre_radius: f64, travel: Option<f32>) -> Option<PoseParts> {
     let k = BLOCK[w];
     let wheel = format!("CAR_WHEEL_{k}");
     let n = |key: &str| view.number(Role::Surface, &[&wheel], key).map(|v| v as f32);
@@ -120,7 +163,6 @@ pub fn pose(view: &View, w: usize, tyre_radius: f64, travel: Option<f32>) -> Opt
     let slot = s("TopMountSlot")? as usize;
     let options = format!("WheelOptions{k}");
     let top = view.numbers(Role::Options, &[&options], &format!("vecTopMount{slot:02}")).and_then(|v| vec3(&v))?;
-    let damper = |key: &str| view.number(Role::Surface, &[&wheel, "SpringDamper"], key).map(|v| v as f32);
     let def = SuspensionDef {
         steering_rod_length: s("SteeringRodLength")?,
         wishbone_header: [0, 0],
@@ -148,7 +190,7 @@ pub fn pose(view: &View, w: usize, tyre_radius: f64, travel: Option<f32>) -> Opt
     let input = PoseIn {
         travel: match travel {
             Some(t) => t,
-            None => rest_travel(damper("InnerBumpRubberPos")?, damper("OuterBumpRubberPos")?),
+            None => rest_travel_of(view, w)?,
         },
         def,
         steering_damage: 0.0,
@@ -176,7 +218,12 @@ pub fn pose(view: &View, w: usize, tyre_radius: f64, travel: Option<f32>) -> Opt
         spin = spin.map(|x| -x);
     }
     let strut = iso([frame.strut_dir.x, frame.strut_dir.y, frame.strut_dir.z]);
-    Some(InitPose {
+    let slide_axis = {
+        let z = frame.knuckle_axes[2];
+        iso([z.x, z.y, z.z])
+    };
+    let wheel_centre = iso([frame.hub_position.x, frame.hub_position.y, frame.hub_position.z]);
+    let pose = InitPose {
         hub: centre,
         contact: [centre[0], centre[1], centre[2] - tyre_radius],
         spin_axis: spin,
@@ -184,12 +231,10 @@ pub fn pose(view: &View, w: usize, tyre_radius: f64, travel: Option<f32>) -> Opt
         camber: -spin[2].clamp(-1.0, 1.0).asin(),
         toe: (spin[0] / spin[1].abs()).atan(),
         lower_ball_joint: Some(iso([frame.tip.x, frame.tip.y, frame.tip.z])),
-        strut_slide_axis: Some({
-            let z = frame.knuckle_axes[2];
-            iso([z.x, z.y, z.z])
-        }),
+        strut_slide_axis: Some(slide_axis),
         tie_rod_outer: Some(iso([frame.rod_mount.x, frame.rod_mount.y, frame.rod_mount.z])),
-    })
+    };
+    Some(PoseParts { pose, centre: wheel_centre, slide_axis })
 }
 
 /// The differentials' kinds and the torque split, from `Features_NGP` and `TorqueSplit_NGP`. Called before

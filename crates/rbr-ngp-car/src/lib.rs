@@ -20,6 +20,7 @@ pub mod linkage;
 pub mod lsp_patch;
 pub mod scan;
 pub mod slots;
+pub mod strut_rates;
 pub mod tree;
 
 use rbr_car_spec::car::{Axis, Car, Corner, Curve, Namespace, NsFile, Setup, Source, Variant};
@@ -385,6 +386,8 @@ pub fn import(name: &str, pack: &[PackFile]) -> Result<Imported, String> {
                 .or_insert_with(|| Setup { variant: Some(s.to_string()), patch: Default::default() });
         }
     }
+    // The strut rates in the core's meaning (true element rates, see `strut_rates`).
+    strut_rates::convert(&mut car, &strut_rates::factors(pack), true)?;
     derive::fill(&files_view(&files), &mut car);
     derive::fill_parts(&files_view(&files), &mut car);
     let mut ns = Namespace::default();
@@ -427,12 +430,26 @@ pub fn poses_at(
         .zip(&names)
         .map(|(t, n)| if file_role(n).is_some() { scan::entries(t) } else { Ok(vec![]) })
         .collect::<Result<_, _>>()?;
-    let view = derive::View { names: &names, texts: &texts, entries: &entries };
+    let view = derive::View { names: &names, texts: &texts, entries: &entries, surface: None };
     Ok((0..4).map(|w| derive::pose(&view, w, radius, travels[w])).collect())
 }
 
+/// The wheel centres at the rest travel (NGP's hub position, before the tyre's `HubOffset` moves the anchor), spec
+/// frame: a check of the core's `hub_offset` against the pose.
+pub fn wheel_centres_at_init(pack: &[PackFile]) -> Vec<Option<[f64; 3]>> {
+    let (texts, names): (Vec<String>, Vec<&str>) =
+        (pack.iter().map(|f| decode(&f.bytes).0).collect(), pack.iter().map(|f| f.name.as_str()).collect());
+    let entries: Vec<Vec<Entry>> = texts
+        .iter()
+        .zip(&names)
+        .map(|(t, n)| if file_role(n).is_some() { scan::entries(t).unwrap_or_default() } else { vec![] })
+        .collect();
+    let view = derive::View { names: &names, texts: &texts, entries: &entries, surface: None };
+    (0..4).map(|w| derive::pose_parts(&view, w, 0.3, None).map(|p| p.centre)).collect()
+}
+
 fn files_view<'a>(f: &'a Files) -> derive::View<'a> {
-    derive::View { names: &f.names, texts: &f.texts, entries: &f.entries }
+    derive::View { names: &f.names, texts: &f.texts, entries: &f.entries, surface: None }
 }
 
 /// The setup parameters: each `<name>Min`, `<name>Max` and `<name>Step` of an options file's group is the range of one
@@ -1344,6 +1361,8 @@ pub fn init_nodes(car: &Car, surface: &str) -> Result<BTreeMap<String, Vec<rbr_f
     if !SURFACES.contains(&surface) {
         return Err(format!("surface {surface}: tarmac, gravel or snow"));
     }
+    let ngp = ngp_meaning(car)?;
+    let car = &ngp;
     let ns = car.namespaces.get(NAMESPACE).ok_or("the car has no ngp namespace")?;
     let slots: BTreeMap<String, Slot> = slots::slots().into_iter().map(|s| (s.id.clone(), s)).collect();
     fn substituted(
@@ -1389,8 +1408,22 @@ pub fn init_nodes(car: &Car, surface: &str) -> Result<BTreeMap<String, Vec<rbr_f
     Ok(out)
 }
 
+/// The car with its strut rates in NGP's meaning (see [`strut_rates`]): the factors come from the geometry the
+/// car's own pack has, which the rates do not change, so a first fill of the holes gives them.
+pub fn ngp_meaning(car: &Car) -> Result<Car, String> {
+    let factors = strut_rates::factors(&export_as_is(car)?);
+    let mut out = car.clone();
+    strut_rates::convert(&mut out, &factors, false)?;
+    Ok(out)
+}
+
 /// The pack's files from a car: the `ngp` namespace's text with each hole filled from the core.
 pub fn export(car: &Car) -> Result<Vec<PackFile>, String> {
+    export_as_is(&ngp_meaning(car)?)
+}
+
+/// [`export`] with the core's figures written as they stand (no strut-rate conversion).
+fn export_as_is(car: &Car) -> Result<Vec<PackFile>, String> {
     let ns = car.namespaces.get(NAMESPACE).ok_or("the car has no ngp namespace")?;
     let slots: BTreeMap<String, Slot> = slots::slots().into_iter().map(|s| (s.id.clone(), s)).collect();
     let mut out = Vec::new();
