@@ -761,8 +761,9 @@ yaw rate, per wheel load, rim speed, slips, lateral force, travel; NGP's slips a
   m/s² (μ 0.75-0.79) at 25-12 m/s, rising to 0.87 at 8.5 m/s and 1.2 at 3.5; NGP 10-11.8 (μ 1.0-1.2). C2: ours μ
   0.79-0.82 against NGP 1.0-1.08; 911 SC RS: 0.75-0.78 locked (0.92 before its rears lock) against 1.08-1.16. The gap is
   the brush's sliding friction alone.
-- Roll centres (no change): no measured rally strut RC or arm angle in the library (the Evo IV/V and 208 Rally4 papers
-  name the lower-arm changes "to optimize the roll centre height" with no figure). Jacking at 0.8 g on the ramp: mean
+- Roll centres (no change): no measured rally strut RC or arm angle in the library (Mitsubishi's Evo IV/V
+  information revises the front lower arms "to optimize the front roll center height" and lowers the rear's, no
+  figure; the 208 Rally4 guide gives none). Jacking at 0.8 g on the ramp: mean
   element travel −1.1 (C2), −3.2 (Escort II), −1.8 mm (Fiesta Rally2), the body rising a few mm; NGP's struts extend
   0.7-1.1 mm. A small rise, the size a 0.15-0.25 m RC gives.
 
