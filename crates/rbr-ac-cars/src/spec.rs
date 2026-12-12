@@ -122,6 +122,7 @@ pub fn to_core(car: &AcCar) -> Car {
         width: Some(t.width),
         radius: Some(t.radius),
         rim_radius: Some(t.rim_radius),
+        spin_inertia: t.angular_inertia,
         ..TyreAxle::default()
     };
     out.tyres = [tyre(&car.tyre_front), tyre(&car.tyre_rear)];
@@ -195,6 +196,9 @@ fn mark_ac(car: &mut Car, src: &AcCar) {
     for (a, name) in ["front", "rear"].into_iter().enumerate() {
         for f in ["width", "radius", "rim_radius"] {
             mark(&format!("tyres.{name}.{f}"), Source::Ac);
+        }
+        if car.tyres[a].spin_inertia.is_some() {
+            mark(&format!("tyres.{name}.spin_inertia"), Source::Ac);
         }
         mark(&format!("axles.{name}.static_camber_deg"), Source::Ac);
         mark(&format!("axle_geometry.{name}.track"), Source::Ac);
@@ -458,7 +462,7 @@ mod tests {
     use super::*;
 
     fn tyre() -> crate::car::Tyre {
-        crate::car::Tyre { name: "t".into(), width: 0.2, radius: 0.3, rim_radius: 0.2 }
+        crate::car::Tyre { name: "t".into(), width: 0.2, radius: 0.3, rim_radius: 0.2, angular_inertia: Some(1.1) }
     }
 
     /// A strut car by hand: left-hand points relative to the wheel centre as AC gives them.

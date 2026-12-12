@@ -31,6 +31,11 @@ pub const VERSION_2: u32 = 2;
 /// Version 3: the strut terms as lengths along the strut, the effective bump-stop figures per corner, the
 /// mapped diff's scale torque of its own, and the lock curves layered by surface (see [`Car::from_json`]).
 pub const VERSION_3: u32 = 3;
+/// Version 4: `aero.drag_coefficient` is the true dimensionless Cd (drag `0.5 rho Cd A v^2` at the air's
+/// density), where version 3 held an NGP pack's `DragCoefficient` as it stood (NGP's drag is
+/// `0.5 (rho / 1.2040719) Cd A v^2`, so its figure is Cd x 1.2040719); `tyres[a].spin_inertia` is new
+/// (optional). See [`migrate_v3`].
+pub const VERSION_4: u32 = 4;
 
 /// Where a number came from.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -265,6 +270,7 @@ impl Brakes {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Aero {
+    /// The drag coefficient, dimensionless: drag is `0.5 rho Cd A v^2` at the air's density `rho`.
     pub drag_coefficient: Option<f64>,
     /// The frontal area `drag_coefficient` is taken over, m².
     pub frontal_area: Option<f64>,
@@ -315,6 +321,10 @@ pub struct TyreAxle {
     pub tread_depth: Option<f64>,
     /// Tread width, m (the contact tread's width, where a source states it apart from the section width).
     pub tread_width: Option<f64>,
+    /// One wheel's spin inertia about its axle, kg·m²: the parts turning with it (tyre, rim, disc, hub), not
+    /// the driveline behind them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spin_inertia: Option<f64>,
 }
 
 impl Steering {
@@ -1078,6 +1088,38 @@ fn migrate_v2(text: &str) -> Result<Car, String> {
         }
     }
     root["version"] = serde_json::json!(VERSION_3);
+    migrate_v3(&serde_json::to_string(&root).map_err(|e| format!("car: {e}"))?)
+}
+
+/// The density NGP's drag divides by (`rbr_physics::car_body::downforce::REFERENCE_DENSITY`, the same
+/// figure `rbr-ngp-car` converts `DragCoefficient` by), kg/m³.
+const NGP_DRAG_REFERENCE_DENSITY: f64 = 1.204_071_9_f32 as f64;
+
+/// A version 3 car as version 4: a coefficient read from an NGP pack (its source `ngp`, the `ngp` namespace
+/// holding the `{{drag_coefficient}}` hole) was NGP's `DragCoefficient` as it stood, which is Cd x
+/// [`NGP_DRAG_REFERENCE_DENSITY`]; it becomes the true Cd, so the pack writes back the same. Any other car's
+/// coefficient (an AC conversion's, derived from its drag area; a hand-made car's) was already the true one
+/// and is kept.
+fn migrate_v3(text: &str) -> Result<Car, String> {
+    let mut root: serde_json::Value = serde_json::from_str(text).map_err(|e| format!("car: {e}"))?;
+    let holds_hole = root.pointer("/namespaces/ngp/files").and_then(|f| f.as_array()).is_some_and(|files| {
+        files.iter().any(|f| {
+            f.get("lines").and_then(|l| l.as_array()).is_some_and(|lines| {
+                lines.iter().any(|l| l.as_str().is_some_and(|l| l.contains("{{drag_coefficient}}")))
+            })
+        })
+    });
+    let source = root
+        .pointer("/provenance/aero.drag_coefficient")
+        .or_else(|| root.get("source"))
+        .and_then(|s| s.as_str())
+        .map(str::to_owned);
+    if holds_hole && source.as_deref() == Some("ngp") {
+        if let Some(cd) = root.pointer("/aero/drag_coefficient").and_then(|v| v.as_f64()) {
+            root["aero"]["drag_coefficient"] = serde_json::json!(cd / NGP_DRAG_REFERENCE_DENSITY);
+        }
+    }
+    root["version"] = serde_json::json!(VERSION_4);
     serde_json::from_value(root).map_err(|e| format!("car: {e}"))
 }
 
@@ -1153,10 +1195,11 @@ fn set_patch_path(root: &mut serde_json::Value, path: &str, value: serde_json::V
 
 impl Car {
     pub fn new(name: &str) -> Car {
-        Car { version: VERSION_3, name: name.into(), ..Car::default() }
+        Car { version: VERSION_4, name: name.into(), ..Car::default() }
     }
 
-    /// Reads version 3 as it is, version 2 migrated ([`migrate_v2`]), version 1 upgraded; refuses another version.
+    /// Reads version 4 as it is, versions 3 and 2 migrated ([`migrate_v3`], [`migrate_v2`]), version 1 upgraded;
+    /// refuses another version.
     pub fn from_json(text: &str) -> Result<Car, String> {
         #[derive(Deserialize)]
         struct Head {
@@ -1164,12 +1207,13 @@ impl Car {
         }
         let head: Head = serde_json::from_str(text).map_err(|e| format!("car: {e}"))?;
         let car = match head.version {
-            VERSION_3 => serde_json::from_str(text).map_err(|e| format!("car: {e}"))?,
+            VERSION_4 => serde_json::from_str(text).map_err(|e| format!("car: {e}"))?,
+            VERSION_3 => migrate_v3(text)?,
             VERSION_2 => migrate_v2(text)?,
             crate::VERSION => Car::from_v1(&crate::CarSpec::from_json(text)?),
             v => {
                 return Err(format!(
-                    "car version {v} (this build reads {}, {VERSION_2} and {VERSION_3})",
+                    "car version {v} (this build reads {}, {VERSION_2}, {VERSION_3} and {VERSION_4})",
                     crate::VERSION
                 ))
             }
@@ -1247,11 +1291,11 @@ impl Car {
         self.provenance.get(field).or(self.source.as_ref())
     }
 
-    /// A version 1 spec as a version 3 car: the fields both have, every one from AC.
+    /// A version 1 spec as a version 4 car: the fields both have, every one from AC.
     pub fn from_v1(v1: &crate::CarSpec) -> Car {
         let drag_coefficient = v1.body.frontal_area.map(|a| v1.body.drag_area / a);
         let mut car = Car {
-            version: VERSION_3,
+            version: VERSION_4,
             name: v1.name.clone(),
             source: Some(Source::Ac),
             mass: Some(v1.body.mass),
@@ -1456,7 +1500,7 @@ mod tests {
             },
         );
         let text = car.to_json();
-        assert!(text.contains("\"version\": 3"), "{text}");
+        assert!(text.contains("\"version\": 4"), "{text}");
         assert_eq!(Car::from_json(&text).unwrap(), car);
     }
 
@@ -1474,10 +1518,33 @@ mod tests {
     }
 
     #[test]
+    fn version_3_takes_an_ngp_drag_coefficient_to_the_true_cd() {
+        // An NGP import's coefficient (the hole in its namespace) was NGP's figure: Cd x 1.2040719.
+        let mut car = Car::new("t");
+        car.version = VERSION_3;
+        car.source = Some(Source::Ngp);
+        car.aero.drag_coefficient = Some(0.372);
+        let ngp = |line: &str| Namespace {
+            files: vec![NsFile { name: "common.lsp".into(), encoding: None, lines: vec![line.into()] }],
+        };
+        car.namespaces.insert("ngp".into(), ngp("DragCoefficient {{drag_coefficient}}"));
+        let back = Car::from_json(&car.to_json()).unwrap();
+        assert_eq!(back.version, VERSION_4);
+        assert_eq!(back.aero.drag_coefficient, Some(0.372 / NGP_DRAG_REFERENCE_DENSITY));
+        // Any other car's was already the true Cd: an AC conversion's (derived from its drag area, even with
+        // the hole its filled pack's import left) or one whose namespace states the number.
+        car.provenance.insert("aero.drag_coefficient".into(), Source::Derived("drag area over frontal area".into()));
+        assert_eq!(Car::from_json(&car.to_json()).unwrap().aero.drag_coefficient, Some(0.372));
+        car.provenance.clear();
+        car.namespaces.insert("ngp".into(), ngp("DragCoefficient 0.45"));
+        assert_eq!(Car::from_json(&car.to_json()).unwrap().aero.drag_coefficient, Some(0.372));
+    }
+
+    #[test]
     fn version_1_is_upgraded_and_another_refused() {
         let v1 = crate::tests::sample();
         let car = Car::from_json(&v1.to_json()).unwrap();
-        assert_eq!((car.version, car.mass, car.source.clone()), (3, Some(1100.0), Some(Source::Ac)));
+        assert_eq!((car.version, car.mass, car.source.clone()), (4, Some(1100.0), Some(Source::Ac)));
         assert_eq!(car.aero.drag_coefficient, Some(0.7 / 2.0));
         assert_eq!(car.axles[0].anti_roll_bar, Some(8000.0));
         assert_eq!(car.tyres[0].width, Some(0.2));
@@ -1487,8 +1554,8 @@ mod tests {
         assert_eq!(car.axles[1].static_camber_deg, Some(-2.0));
         assert_eq!(car.steering.steering_wheel_lock_rad, Some(450.0f64.to_radians()));
         assert_eq!(car.engine.torque.unwrap().at(4000.0), 200.0);
-        let err = Car::from_json("{\"version\": 4}").unwrap_err();
-        assert!(err.contains("version 4"), "{err}");
+        let err = Car::from_json("{\"version\": 5}").unwrap_err();
+        assert!(err.contains("version 5"), "{err}");
     }
 
     #[test]
@@ -1535,7 +1602,7 @@ mod tests {
             ]}});
         }
         let car = Car::from_json(&v.to_string()).unwrap();
-        assert_eq!(car.version, 3);
+        assert_eq!(car.version, 4);
         // Main spring zero travel 0.21 + 0.044, plus the platform, no StrutDimZ carried.
         assert_eq!(car.corners[0].spring_free_strut_length, Some(0.02 + 0.21 + 0.044));
         assert!((car.corners[0].helper_spring_span.unwrap() - (0.11 - 0.044)).abs() < 1e-12);

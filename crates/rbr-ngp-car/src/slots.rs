@@ -84,7 +84,14 @@ pub enum Conv {
     Quarter,
     /// Steering-wheel turns (centre to full lock, one side) to that angle in radians: `x * 2π`.
     Turns,
+    /// NGP's drag coefficient to the true Cd: `x / ρ_ref`. NGP's drag is `0.5 (ρ / ρ_ref) x A v²`
+    /// ([`NGP_DRAG_REFERENCE_DENSITY`]), the physical `0.5 ρ Cd A v²` with Cd = x / ρ_ref.
+    DragDensity,
 }
+
+/// The air density NGP's drag divides by, kg/m³ (`rbr_physics::car_body::downforce::REFERENCE_DENSITY`, the
+/// same `f32`): its `DragCoefficient` is the true Cd times this.
+pub const NGP_DRAG_REFERENCE_DENSITY: f64 = 1.204_071_9_f32 as f64;
 
 impl Conv {
     pub fn forward(self, v: &[f64]) -> Vec<f64> {
@@ -97,6 +104,7 @@ impl Conv {
             Conv::Percent => vec![v[0] / 100.0],
             Conv::Quarter => vec![v[0] * 4.0],
             Conv::Turns => vec![v[0] * std::f64::consts::TAU],
+            Conv::DragDensity => vec![v[0] / NGP_DRAG_REFERENCE_DENSITY],
         }
     }
 
@@ -110,6 +118,7 @@ impl Conv {
             Conv::Percent => vec![v[0] * 100.0],
             Conv::Quarter => vec![v[0] / 4.0],
             Conv::Turns => vec![v[0] / std::f64::consts::TAU],
+            Conv::DragDensity => vec![v[0] * NGP_DRAG_REFERENCE_DENSITY],
         }
     }
 }
@@ -507,7 +516,12 @@ pub fn slots() -> Vec<Slot> {
         |id: &str, bind, role, under: &[&str], key: &str| (id.to_owned(), bind, Conv::Id, vec![site(role, under, key)]);
     let mut singles = vec![
         plain("frontal_area", FrontalArea, Common, BODY, "FrontArea"),
-        plain("drag_coefficient", DragCoefficient, Common, BODY, "DragCoefficient"),
+        (
+            "drag_coefficient".to_owned(),
+            DragCoefficient,
+            Conv::DragDensity,
+            vec![site(Common, BODY, "DragCoefficient")],
+        ),
         plain("downforce.front", DownforceFront, Common, BODY, "FrontDownforce_NGP"),
         plain("downforce.rear", DownforceRear, Common, BODY, "RearDownforce_NGP"),
         plain("tyre_radius", TyreRadius, Common, BODY, "EffWheelRadius"),

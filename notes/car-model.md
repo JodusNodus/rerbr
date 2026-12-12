@@ -153,7 +153,7 @@ entered the core; it stays verbatim in `ngp.*`):
 | `mass` | `InverseMass` (CAR_ROOT; also `CarOptions`) | 1/x |
 | `inertia` [roll, pitch, yaw] | `vecLocalInverseInertiaDiagonal` | [1/y, 1/x, 1/z] |
 | `cg` | `vecCenterOfGravity` (CAR_BODY; `CarOptions`) | frame |
-| `aero.frontal_area`, `drag_coefficient` | `FrontArea`, `DragCoefficient` | as is |
+| `aero.frontal_area`, `drag_coefficient` | `FrontArea`, `DragCoefficient` | area as is; Cd = `DragCoefficient` / 1.2040719 (NGP's drag `0.5 (rho / 1.2040719) x A v^2`; spec v4) |
 | `aero.downforce` (at 150 km/h) | `FrontDownforce_NGP`, `RearDownforce_NGP` | as is, speed 150/3.6 |
 | `tyre_radius` | `EffWheelRadius` | as is |
 | `steering.steering_wheel_lock_rad`, `rack_travel_per_turn` | `MaxSteeringLock` (also the default setups'), `SteeringRackRatio` | turns x 2π (rad, one side); as is (m per turn) |

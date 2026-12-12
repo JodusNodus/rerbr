@@ -106,7 +106,12 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions) -> Result<Car, String> 
             radius,
             width,
             brake_max_torque,
-            wheel_inertia: (unsprung * radius * radius * defaults::WHEEL_INERTIA_SHARE).max(0.05),
+            wheel_inertia: spec.tyres[i / 2]
+                .spin_inertia
+                .filter(|v| v.is_finite() && *v > 0.0)
+                .map(|v| v as f32)
+                .unwrap_or(defaults::WHEEL_ROTATING_MASS_SHARE / 4.0 * mass * radius * radius)
+                .max(0.05),
         });
     }
     let corners: [Corner; 4] = corners.try_into().expect("four corners built");
