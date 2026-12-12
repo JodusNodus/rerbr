@@ -282,10 +282,11 @@ fn every_pack_builds_identically_without_its_namespaces_and_settles() {
         bare.place(rerbr_car_physics::support::placed_pose(&bare));
         same_state(&mut with, &mut bare, &mut world);
 
-        // Rest settle on the with-namespaces car (already 1000 steps in, about 7 s), over two steps: at this 7 ms
-        // step some cars keep a small step-to-step heave (Lada VFTS: the loads 1 % either side of the weight; the
-        // car before the kinematics table had it at 0.01 %; none at the live 1/720 s), so the pair's mean is the
-        // settled load.
+        // Rest settle on the with-namespaces car (already 1000 steps in, about 7 s), over two steps' mean: at this
+        // 7 ms step a light wheel (under about 0.6 kg m^2) on the brush can keep a step-to-step spin and heave cycle
+        // at rest (the Lada VFTS at the old 3 % rotating-mass default: loads 1-2 % either side of the weight; none at
+        // the live 1/720 s); with the default wheel inertia and the diffs acting on the predicted difference every
+        // car settles within 0.01 % step to step.
         let wheels = with.wheels();
         with.step(STEP, &CarControl::default(), &mut world);
         let next = with.wheels();

@@ -102,10 +102,13 @@ impl BuiltDiff {
         t.max(b).max(s).clamp(0.0, 1.0)
     }
 
-    /// The coupling impulse (torque x time) this diff passes from its faster output to its slower, for the
-    /// speed difference at the step's start `delta` (rad/s), capped by `equalise` (the impulse that would
-    /// equalise the predicted speeds this step). Never overshoots the equalisation, so every kind is stable
-    /// at the step.
+    /// The coupling impulse (torque x time) this diff passes from its faster output to its slower, toward
+    /// `equalise` (the impulse that would equalise the predicted speeds this step, its sign the predicted
+    /// difference's) and never past it, so every kind is stable at the step. `delta` (rad/s), the speed
+    /// difference at the step's start, sizes only the viscous kind's rate term. The coupling acts on the
+    /// predicted difference even where the step started level: a diff that held its outputs level last step
+    /// still holds them against this step's tyre torques (gating on the start's difference skipped every
+    /// other step and let a level axle chatter at the step's period, the Lada VFTS at rest).
     #[allow(clippy::too_many_arguments)]
     fn impulse(
         &self,
@@ -117,7 +120,7 @@ impl BuiltDiff {
         speed_ms: f32,
         dt: f32,
     ) -> f32 {
-        if delta == 0.0 || equalise == 0.0 {
+        if equalise == 0.0 {
             return 0.0;
         }
         match self.kind {
@@ -132,8 +135,8 @@ impl BuiltDiff {
                 equalise.clamp(-limit, limit)
             }
             DiffKind::Viscous => {
-                let torque = self.viscous_coeff * delta + self.preload * delta.signum();
-                (torque * dt).clamp(-equalise.abs(), equalise.abs())
+                let torque = self.viscous_coeff * delta.abs() + self.preload;
+                equalise.signum() * (torque * dt).min(equalise.abs())
             }
             DiffKind::Mapped => {
                 let frac = self.mapped_fraction(throttle, brake, speed_ms);

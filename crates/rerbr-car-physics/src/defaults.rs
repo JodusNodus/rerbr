@@ -143,3 +143,16 @@ pub const PLANE_FRICTION_STATIC: f32 = 1.30;
 pub const PLANE_FRICTION_KINETIC: f32 = 1.04;
 /// The plane's material tag and class: tarmac.
 pub const PLANE_TAG: u32 = 2;
+
+#[cfg(test)]
+mod tests {
+    use super::wheel_spin_inertia;
+
+    #[test]
+    fn the_default_wheel_inertia_is_a_rally_wheel_s() {
+        // A rally wheel at R 0.322 m: 0.6 x 22.3 kg x 0.322^2 + 0.1 = 1.49 kg m^2 (the note's ~1.5).
+        assert!((wheel_spin_inertia(0.322) - 1.487).abs() < 0.005, "{}", wheel_spin_inertia(0.322));
+        // Smaller wheels are lighter and closer in: R 0.30 m about 1.15.
+        assert!((wheel_spin_inertia(0.30) - 1.15).abs() < 0.01, "{}", wheel_spin_inertia(0.30));
+    }
+}
