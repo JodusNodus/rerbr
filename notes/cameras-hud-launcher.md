@@ -653,8 +653,9 @@ Form in `rbr-launcher/src/settings.rs`, folder in `rbr-launcher/src/home.rs`.
   offers those two there (`Present::OFFERED`) and shows a saved mailbox as vsync (2026-11-02). `max_fps` (`viewer
   --max-fps`, one of `FRAME_CAPS`, 0 none) is the Frame cap: uncapped held at the display's rate.
 - `hdr` (`viewer --hdr`, Graphics > Display > HDR) defaults off: the highlights past an HDR display's SDR white (macOS
-  EDR; Windows and Linux HDR10 or scRGB since 2026-12-12; renderer note, `hdr` row). Offered on every platform, its hint
-  naming what it needs there (Windows: Use HDR on; Linux: a Wayland desktop with HDR on). On Windows and Linux, with
+  EDR; Windows and Linux HDR10 or scRGB since 2026-12-12; renderer note, `hdr` row). Offered on macOS; on Windows and Linux only with
+  `RERBR_HDR=1` (experimental, `hdr_output::offered`, 2026-12-12: without it the row is hidden and the viewer ignores
+  `--hdr`), its hint naming what it needs there (Windows: Use HDR on; Linux: a Wayland desktop with HDR on). On Windows and Linux, with
   it on, `hdr_paper_white` and `hdr_peak` (cd/m2, `HDR_PAPER_WHITES`, `HDR_PEAKS`; 0 the display's: Windows' SDR
   content brightness and reported peak, else HDR10's 203 and 1000) pass `--hdr-paper-white`, `--hdr-peak`; macOS's EDR
   follows the display's brightness and shows neither. Asked for and unavailable, the viewer draws SDR and its loading
