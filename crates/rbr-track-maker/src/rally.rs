@@ -461,15 +461,33 @@ fn figure(out: &mut Vec<Triangle>, fr: &Frame, look: &Look) {
         let stance = 0.04 * h + 0.03 * (look.build - 0.88);
         for s in [-1., 1.] {
             let foot = [s * stance, 0., 0.];
-            limb(out, fr, [s * 0.055 * w, 0., hip], foot, [0.06 * w, 0.055 * h], [0.038 * h, 0.04 * h], 6, t, false);
-            limb(out, fr, [foot[0], -0.03, 0.], [foot[0], 0.1, 0.], [0.035, 0.03], [0.035, 0.03], 3, DARK, false);
+            // Thigh and shin, the knee a little forward; the shoe longer than the ankle is deep.
+            let knee = [s * (0.03 * w + 0.5 * stance), 0.012 * h, 0.275 * h];
+            let section = [0.044 * h, 0.047 * h];
+            limb(out, fr, [s * 0.055 * w, 0., hip], knee, [0.06 * w, 0.055 * h], section, 6, t, false);
+            limb(out, fr, knee, [foot[0], 0., 0.03], section, [0.034 * h, 0.038 * h], 6, t, false);
+            limb(
+                out,
+                fr,
+                [foot[0], -0.05, 0.035],
+                [foot[0], 0.15, 0.03],
+                [0.042, 0.035],
+                [0.036, 0.028],
+                4,
+                DARK,
+                true,
+            );
         }
     }
     // The jacket from just under the hips to the shoulders, a little deeper than wide at the chest.
     let z = |v: f64| v - drop;
     let jacket = look.jacket;
-    let torso = ([0.105 * w, 0.075 * h], [0.125 * w, 0.07 * h]);
-    limb(out, fr, [0., 0., z(hip - 0.04 * h)], [0., 0., z(shoulder)], torso.0, torso.1, 8, jacket, true);
+    // The hem a little wide, the waist in, the chest out, then the shoulders' slope up to the collar.
+    let (hem, waist, chest, collar) =
+        ([0.112 * w, 0.08 * h], [0.102 * w, 0.07 * h], [0.128 * w, 0.072 * h], [0.05 * w, 0.045 * h]);
+    limb(out, fr, [0., 0., z(hip - 0.04 * h)], [0., 0., z(0.64 * h)], hem, waist, 8, jacket, false);
+    limb(out, fr, [0., 0., z(0.64 * h)], [0., 0., z(shoulder - 0.035 * h)], waist, chest, 8, jacket, false);
+    limb(out, fr, [0., 0., z(shoulder - 0.035 * h)], [0., 0., z(shoulder + 0.03 * h)], chest, collar, 8, jacket, true);
     if let Some(vest) = look.vest {
         let (a, b) = ([0.112 * w, 0.082 * h], [0.13 * w, 0.077 * h]);
         limb(out, fr, [0., 0., z(hip + 0.06 * h)], [0., 0., z(shoulder - 0.03 * h)], a, b, 8, vest, false);
@@ -1005,7 +1023,7 @@ mod tests {
         let d = drawn(Item::Crowd(20), 8., &[]);
         assert_eq!(d.figures, 20);
         let per = d.people.len() / d.figures;
-        assert!((90..=200).contains(&per), "{per} triangles a figure");
+        assert!((90..=260).contains(&per), "{per} triangles a figure");
         assert!(d.collision.is_empty());
         let zs: Vec<f64> = d.people.iter().flat_map(|t| t.pos).map(|p| p[2]).collect();
         let (lo, hi) = zs.iter().fold((f64::MAX, f64::MIN), |(a, b), &z| (a.min(z), b.max(z)));
