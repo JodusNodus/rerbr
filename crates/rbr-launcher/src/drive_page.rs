@@ -60,9 +60,10 @@ impl Look {
     }
 }
 
-/// The Custom weather's looks, the second ([`Form::apply_look`]) the one Custom starts on.
-const LOOKS: [Look; 7] = [
+/// The Custom weather's looks, the third (Fair, [`Form::apply_look`]) the one Custom starts on.
+const LOOKS: [Look; 8] = [
     look(["Sunny"; 2], Clouds::Clear, Rain::None, Fog::Off, 0),
+    look(["Mackerel sky"; 2], Clouds::Dimpled, Rain::None, Fog::Off, 0),
     look(["Fair"; 2], Clouds::Partly, Rain::None, Fog::Off, 0),
     look(["Cloudy"; 2], Clouds::Broken, Rain::None, Fog::Off, 0),
     look(["Overcast"; 2], Clouds::Heavy, Rain::None, Fog::Off, 0),
@@ -94,7 +95,7 @@ impl Form {
 
     /// For the screenshots: the Custom weather on the Rain look at the default time of day, and with `adjust` its controls open on an own mix.
     pub(crate) fn screenshot_custom_weather(&mut self, adjust: bool) {
-        self.apply_look(LOOKS[5]);
+        self.apply_look(LOOKS[6]);
         self.start_time = StartTime::default();
         self.weather_adjust = adjust;
         if adjust {
@@ -464,7 +465,7 @@ impl Form {
         if custom != self.clouds.is_some() {
             // Custom's other choices stay for going back to it (the Stage weather does not read them).
             if custom {
-                self.apply_look(LOOKS[1]);
+                self.apply_look(LOOKS[2]);
             } else {
                 self.clouds = None;
             }
