@@ -33,7 +33,7 @@ use rerbr_car_tests::metrics::StageSample as MetricSample;
 use rerbr_car_tests::metrics::{
     analyse_brake, analyse_circle, analyse_coast, analyse_pace, analyse_ramp, analyse_rest, analyse_roll,
     analyse_stage, analyse_step, stage_speed_rms, Brake, Circle, Coast, Pace, Ramp, Rest, Roll, StageRun, Step,
-    RAMP_RATE,
+    FRACTIONS, RAMP_RATE,
 };
 use rerbr_car_tests::report::{Band, Report, Row};
 use rerbr_car_tests::schedules::{run_pad, run_rest, run_straight, StraightMode, STEER_STEP};
@@ -57,6 +57,9 @@ const STAGE_CARS: [&str; 3] = ["Ford_Fiesta_Rally2_ngp7", "Citroen_C2_GT_S1600_n
 /// the first 5 km (or the finish where shorter).
 const STAGE_IDS: [u32; 2] = [504, 345];
 const STAGE_TARGET_M: f64 = 5000.0;
+/// The lift and brake-in-turn bands' absolute floors: yaw rate change (deg/s) and sideslip change (deg) at 1 s.
+const TURN_DR_FLOOR: f64 = 1.0;
+const TURN_DB_FLOOR: f64 = 0.5;
 /// Threshold braking's slip target (`brake_test.py`'s runs hold K; 0.2 is its middle).
 const THRESHOLD_SLIP: f32 = 0.2;
 
@@ -105,8 +108,10 @@ struct CarMetrics {
     step_high: Option<Step>,
     lift: Option<Circle>,
     brake_turn: Option<Circle>,
-    /// The steering the lift/brake circle was steered at (the accepted probe share's).
+    /// The steering the lift/brake circle was steered at (the accepted probe share's), and that share of the
+    /// car's own peak g.
     lift_amp: Option<f64>,
+    lift_share: Option<f64>,
 }
 
 /// A metric's read from a car's metrics.
@@ -254,10 +259,13 @@ fn specs() -> Vec<Spec> {
     add("step-high", "t90_yaw", "s", HAND, Band::rel(0.20), Box::new(|m| m.step_high.and_then(|s| s.t90)));
     add("step-high", "overshoot", "pt", HAND, Band::abs(5.0), Box::new(|m| m.step_high.map(|s| s.overshoot)));
     add("step-high", "beta_ss", "deg", HAND, Band::abs(1.0), Box::new(|m| m.step_high.map(|s| s.beta)));
-    add("lift", "dr1", "deg/s", HAND, Band::rel(0.20), Box::new(|m| m.lift.map(|c| c.dr1)));
-    add("lift", "db1", "deg", HAND, Band::rel(0.20), Box::new(|m| m.lift.map(|c| c.db1)));
-    add("brake-turn", "dr1", "deg/s", HAND, Band::rel(0.20), Box::new(|m| m.brake_turn.map(|c| c.dr1)));
-    add("brake-turn", "db1", "deg", HAND, Band::rel(0.20), Box::new(|m| m.brake_turn.map(|c| c.db1)));
+    // Lift and brake in a turn: ±20 % of NGP's change, at least `TURN_DR_FLOOR`/`TURN_DB_FLOOR` (a share of a change
+    // near nothing is no band: NGP's 0.07 deg/s left a 0.013 deg/s tolerance).
+    let (dr, db) = (Band { rel: 0.20, abs: TURN_DR_FLOOR }, Band { rel: 0.20, abs: TURN_DB_FLOOR });
+    add("lift", "dr1", "deg/s", HAND, dr, Box::new(|m| m.lift.map(|c| c.dr1)));
+    add("lift", "db1", "deg", HAND, db, Box::new(|m| m.lift.map(|c| c.db1)));
+    add("brake-turn", "dr1", "deg/s", HAND, dr, Box::new(|m| m.brake_turn.map(|c| c.dr1)));
+    add("brake-turn", "db1", "deg", HAND, db, Box::new(|m| m.brake_turn.map(|c| c.db1)));
     v
 }
 
@@ -849,12 +857,13 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
         for (pi, pairing) in pairings.iter().enumerate() {
             eprintln!("car-tests: {} pairing {}", entry.name, pairing.label);
             // --- NGP, the runner's aids, the pairing's profile ---
-            let boot1 =
+            let mut boot1 =
                 attempt("boot", &entry.name, || boot_ngp(args, data, stage, entry, orig_clutch_help, pairing.profile));
             let mut ngp_m = CarMetrics::default();
-            if let Some((mut ngp, snapshot)) = boot1 {
+            if let Some((ngp, snapshot)) = boot1.as_mut() {
+                let ngp = &mut *ngp;
                 let mut no_world = NoWorld;
-                ngp.reset(&snapshot);
+                ngp.reset(snapshot);
                 if start_pose.is_none() {
                     start_pose = Some(ngp.pose());
                 }
@@ -903,11 +912,11 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
                         args.ct_world = Some(if use_stage { "stage".into() } else { "flat".into() });
                     }
                 }
-                ngp.reset(&snapshot);
+                ngp.reset(snapshot);
                 // Nominal NGP runs.
                 run_ngp_set(
-                    &mut ngp,
-                    &snapshot,
+                    ngp,
+                    snapshot,
                     &mut no_world,
                     &mut ngp_m,
                     0.0,
@@ -923,8 +932,8 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
                         // The perturbed runs reuse the nominal accepted lift share.
                         let mut pm = CarMetrics { lift_amp: ngp_m.lift_amp, ..Default::default() };
                         run_ngp_set(
-                            &mut ngp,
-                            &snapshot,
+                            ngp,
+                            snapshot,
                             &mut no_world,
                             &mut pm,
                             perturb,
@@ -1004,7 +1013,22 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
                             pairing.profile,
                             &mut our_m,
                             &want,
+                            ngp_m.lift_share,
                         );
+                    }
+                }
+            }
+            // The circle manoeuvres compare the two cars at one share of their peak g: where ours held its circle
+            // only at a lower share than NGP's, NGP's lift and brake-in-turn run again at that share.
+            if let (Some(ours), Some(theirs), Some((ngp, snapshot)), Some(ramp)) =
+                (our_m.lift_share, ngp_m.lift_share, boot1.as_mut(), ngp_m.ramp.clone())
+            {
+                if ours < theirs - 1e-9 {
+                    if let Some(amp) = ramp.steer_at(ours) {
+                        let mut no_world = NoWorld;
+                        eprintln!("car-tests: {} NGP's circle runs again at our share {ours}", entry.name);
+                        ngp_circle_runs(ngp, snapshot, &mut no_world, amp, 0.0, &want, &mut ngp_m);
+                        (ngp_m.lift_amp, ngp_m.lift_share) = (Some(amp), Some(ours));
                     }
                 }
             }
@@ -1255,25 +1279,17 @@ fn run_ngp_set(
                 }
             }
             if has(want, &["lift", "brake-turn"]) {
-                let amp = if nominal {
-                    probe_lift(ngp, snapshot, world, dt, &ramp, perturb)
-                } else {
-                    m.lift_amp.or_else(|| probe_lift(ngp, snapshot, world, dt, &ramp, perturb))
+                let mut probe = |amp: f64| {
+                    ngp.reset(snapshot);
+                    let mut r = Runner2 { car: &mut *ngp, world: &mut *world, dt };
+                    analyse_circle(&r.pad(manoeuvre(Kind::LiftInTurn, ENTRY_KMH, amp, 1.0), perturb)).ok()
                 };
-                m.lift_amp = amp;
-                if let Some(amp) = amp {
-                    if has(want, &["lift"]) {
-                        ngp.reset(snapshot);
-                        let mut r = Runner2 { car: ngp, world, dt };
-                        let trace = r.pad(manoeuvre(Kind::LiftInTurn, ENTRY_KMH, amp, 1.0), perturb);
-                        m.lift = analyse_circle(&trace).ok();
-                    }
-                    if has(want, &["brake-turn"]) {
-                        ngp.reset(snapshot);
-                        let mut r = Runner2 { car: ngp, world, dt };
-                        let trace = r.pad(manoeuvre(Kind::BrakeInTurn, ENTRY_KMH, amp, BRAKE_TURN_PEDAL), perturb);
-                        m.brake_turn = analyse_circle(&trace).ok();
-                    }
+                let found = if nominal || m.lift_amp.is_none() { probe_lift(&ramp, 0.9, &mut probe) } else { None };
+                if let Some((share, amp)) = found {
+                    (m.lift_share, m.lift_amp) = (Some(share), Some(amp));
+                }
+                if let Some(amp) = m.lift_amp {
+                    ngp_circle_runs(ngp, snapshot, world, amp, perturb, want, m);
                 }
             }
         }
@@ -1284,27 +1300,42 @@ fn run_ngp_set(
     }
 }
 
-/// The lift probe: shares of the peak g from 0.9 down, the first whose circle is steady.
-fn probe_lift(
+/// NGP's lift and brake-in-turn at the circle's steering `amp`.
+fn ngp_circle_runs(
     ngp: &mut NgpCar,
     snapshot: &RunSnapshot,
     world: &mut dyn WorldQuery,
-    dt: f32,
-    ramp: &Ramp,
+    amp: f64,
     perturb: f32,
-) -> Option<f64> {
-    let mut last = None;
-    for &f in &[0.9, 0.8, 0.7, 0.6, 0.5, 0.4] {
-        let Some(amp) = ramp.steer_at(f) else { continue };
+    want: &HashSet<String>,
+    m: &mut CarMetrics,
+) {
+    let dt = ngp.dt();
+    if has(want, &["lift"]) {
         ngp.reset(snapshot);
         let mut r = Runner2 { car: ngp, world, dt };
-        let trace = r.pad(manoeuvre(Kind::LiftInTurn, ENTRY_KMH, amp, 1.0), perturb);
-        // The probe's lift run is the measurement when it is accepted; the caller re-runs the
-        // accepted share (one extra run, the nominal lift).
-        match analyse_circle(&trace) {
-            Ok(c) if c.steady => return Some(amp),
-            Ok(_) => last = Some(amp),
-            Err(_) => {}
+        m.lift = analyse_circle(&r.pad(manoeuvre(Kind::LiftInTurn, ENTRY_KMH, amp, 1.0), perturb)).ok();
+    }
+    if has(want, &["brake-turn"]) {
+        ngp.reset(snapshot);
+        let mut r = Runner2 { car: ngp, world, dt };
+        m.brake_turn =
+            analyse_circle(&r.pad(manoeuvre(Kind::BrakeInTurn, ENTRY_KMH, amp, BRAKE_TURN_PEDAL), perturb)).ok();
+    }
+}
+
+/// The lift probe: the shares of the car's peak g from `from` down (`metrics::FRACTIONS`), the first whose circle
+/// `run` (a lift-in-turn at the share's steering) finds steady, as `(share, steering)`; else the last share run.
+/// Both cars probe, ours from NGP's accepted share, so the two compare on one share of their peak g (a car at 0.9
+/// of its limit lifting against one at 0.6 of its own measures the shares, not the cars).
+fn probe_lift(ramp: &Ramp, from: f64, run: &mut dyn FnMut(f64) -> Option<Circle>) -> Option<(f64, f64)> {
+    let mut last = None;
+    for &f in FRACTIONS.iter().filter(|&&f| f <= from + 1e-9) {
+        let Some(amp) = ramp.steer_at(f) else { continue };
+        match run(amp) {
+            Some(c) if c.steady => return Some((f, amp)),
+            Some(_) => last = Some((f, amp)),
+            None => {}
         }
     }
     last
@@ -1360,6 +1391,7 @@ fn run_physical_set(
     profile: crate::profile::Profile,
     m: &mut CarMetrics,
     want: &HashSet<String>,
+    ngp_share: Option<f64>,
 ) {
     // `--ct-step`: the physical car's step (its own 7 ms unless given; the live game steps it at 1/720 s).
     let dt = args.ct_step.unwrap_or(PHYS_STEP);
@@ -1447,26 +1479,15 @@ fn run_physical_set(
                 }
             }
             if has(want, &["lift", "brake-turn"]) {
-                // The lift probe (per car, as for NGP).
-                let mut amp_found: Option<f64> = None;
-                let mut last: Option<f64> = None;
-                for &f in &[0.9, 0.8, 0.7, 0.6, 0.5, 0.4] {
-                    let Some(amp) = ramp.steer_at(f) else { continue };
-                    last = Some(amp);
-                    if let Some((mut car, mut world)) = fresh("lift probe") {
-                        let mut r = Runner2 { car: &mut car, world: &mut world, dt };
-                        let trace = r.pad(manoeuvre(Kind::LiftInTurn, ENTRY_KMH, amp, 1.0), 0.0);
-                        if let Ok(c) = analyse_circle(&trace) {
-                            if c.steady {
-                                amp_found = Some(amp);
-                                break;
-                            }
-                        }
-                    }
-                }
-                let amp = amp_found.or(last);
-                m.lift_amp = amp;
-                if let Some(amp) = amp {
+                // The lift probe, from NGP's accepted share down (`probe_lift`).
+                let mut probe = |amp: f64| {
+                    let (mut car, mut world) = fresh("lift probe")?;
+                    let mut r = Runner2 { car: &mut car, world: &mut world, dt };
+                    analyse_circle(&r.pad(manoeuvre(Kind::LiftInTurn, ENTRY_KMH, amp, 1.0), 0.0)).ok()
+                };
+                let found = probe_lift(&ramp, ngp_share.unwrap_or(0.9), &mut probe);
+                (m.lift_share, m.lift_amp) = (found.map(|f| f.0), found.map(|f| f.1));
+                if let Some(amp) = m.lift_amp {
                     if has(want, &["lift"]) {
                         if let Some((mut car, mut world)) = fresh("lift") {
                             let mut r = Runner2 { car: &mut car, world: &mut world, dt };
