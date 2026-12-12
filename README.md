@@ -46,8 +46,8 @@ Reimplementation of Richard Burns Rally 1.02 with NGP 7 physics. Not a mod, not 
 | Lancia Delta HF 4WD Group A, Col de Turini 2 (DiRT Rally stage) | Ford Escort Mk II RS Group 4, Hafren 2 (DiRT Rally stage) |
 | ![A Toyota GR Yaris Rally2 on a ledge of Ghymno 2 in the golden light](docs/shots/golden-dr-ghymno2-epic-ledge.jpg) | ![A Hyundai i20 Coupe WRC 2020 at a hairpin on Col de Turini 1 in the golden light](docs/shots/golden-dr-turini-epic-hairpin.jpg) |
 | Toyota GR Yaris Rally2, Ghymno 2 (DiRT Rally stage) | Hyundai i20 Coupe WRC 2020, Col de Turini 1 (DiRT Rally stage) |
-| ![A Hyundai i20 Coupe WRC 2020 trailing dust between the fences of a New England farm on North Fork Pass, pines and autumn trees in the golden light](docs/shots/golden-dr2-north-fork-i20-flyby.jpg) | ![A Toyota GR Yaris Rally2 on the red dirt of Mount Kaye Pass in the golden light, farm fences, a parked ute and wooded hills behind](docs/shots/golden-dr2-mount-kaye-yaris-flyby.jpg) |
-| Hyundai i20 Coupe WRC 2020, North Fork Pass (DiRT Rally 2.0 stage) | Toyota GR Yaris Rally2, Mount Kaye Pass (DiRT Rally 2.0 stage) |
+| ![A Hyundai i20 Coupe WRC 2020 trailing dust between the fences of a New England farm on North Fork Pass, pines and autumn trees in the golden light](docs/shots/golden-dr2-north-fork-i20-flyby.jpg) | ![A Toyota GR Yaris Rally2 trailing dust round a bend of Te Awanga Forward in the golden light, ferns and bush in front, a cut bank beside the road and wooded hills behind](docs/shots/golden-dr2-te-awanga-yaris-flyby.jpg) |
+| Hyundai i20 Coupe WRC 2020, North Fork Pass (DiRT Rally 2.0 stage) | Toyota GR Yaris Rally2, Te Awanga Forward (DiRT Rally 2.0 stage) |
 
 The whole set of 49: [docs/shots](docs/shots/README.md).
 

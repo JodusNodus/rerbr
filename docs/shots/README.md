@@ -171,11 +171,11 @@ Hyundai i20 Coupe WRC 2020, North Fork Pass (DiRT Rally 2.0 import 1526427), fly
 
 ![golden-dr2-north-fork-i20-flyby](golden-dr2-north-fork-i20-flyby.jpg)
 
-### golden-dr2-mount-kaye-yaris-flyby
+### golden-dr2-te-awanga-yaris-flyby
 
-Toyota GR Yaris Rally2, Mount Kaye Pass (DiRT Rally 2.0 import 1225367), flyby view, golden
+Toyota GR Yaris Rally2, Te Awanga Forward (DiRT Rally 2.0 import 1209087), flyby view, golden
 
-![golden-dr2-mount-kaye-yaris-flyby](golden-dr2-mount-kaye-yaris-flyby.jpg)
+![golden-dr2-te-awanga-yaris-flyby](golden-dr2-te-awanga-yaris-flyby.jpg)
 
 ## Rain
 

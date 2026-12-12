@@ -542,8 +542,8 @@
   "at": 87200
  },
  {
-  "name": "golden-dr2-mount-kaye-yaris-flyby",
-  "stage": 1225367,
+  "name": "golden-dr2-te-awanga-yaris-flyby",
+  "stage": 1209087,
   "car": "Toyota GR Yaris Rally2",
   "view": "flyby",
   "sun": "golden",
@@ -553,7 +553,7 @@
    "--flyby",
    "40,6,4"
   ],
-  "at": 51800
+  "at": 5100
  },
  {
   "name": "day-dr-hafren2-i20r5-cockpit-clean",

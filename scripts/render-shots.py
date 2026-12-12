@@ -285,7 +285,7 @@ DIRT = {1060170: 'Ouninpohja 1', 1754020: 'Col de Turini 1', 1857944: 'Ghymno 1'
         1728441: 'Hafren 1', 1116154: 'Panzerplatte 1', 1268875: 'Pikes Peak', 1887843: 'Ouninpohja 2', 1803961: 'Col de Turini 2',
         1045453: 'Ghymno 2', 1091719: 'Vargasen 2', 1492452: 'Hafren 2', 1335891: 'Panzerplatte 2',
         1946871: 'Pikes Peak Historic', 1267316: 'Pikes Peak Historic 02'}
-DIRT2 = {1526427: 'North Fork Pass', 1225367: 'Mount Kaye Pass'}  # DiRT Rally 2.0's
+DIRT2 = {1526427: 'North Fork Pass', 1209087: 'Te Awanga Forward'}  # DiRT Rally 2.0's
 
 
 def stage_names(install):
