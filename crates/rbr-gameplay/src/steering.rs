@@ -62,7 +62,7 @@ impl Default for Stick {
 }
 
 impl Stick {
-    /// `RISE,FALL,CURVE[,FADE,FADE_SPEED,SLIP_ANGLE]`, curve and fade in percent, fade speed in m/s, slip angle in
+    /// `RISE,FALL,CURVE[,FADE,FADE_SPEED_MPS,SLIP_ANGLE]`, curve and fade in percent, fade speed in m/s, slip angle in
     /// degrees (`--stick-steering`). The 3-argument form leaves speed fade off.
     pub fn parse(text: &str) -> Option<Stick> {
         let parts: Vec<f32> = text
@@ -416,7 +416,7 @@ mod tests {
     fn settings_round_trip_through_the_file_and_the_flags() {
         let defaults = Settings::default();
         assert_eq!(Settings::parse(""), defaults);
-        let text = "[steering]\nstick_dead_zone = 8\nstick_curve = 150\nstick_fade = 55\nstick_fade_speed = 200\nstick_slip_angle = 25\nkey_rise = 99\n";
+        let text = "[steering]\nstick_dead_zone = 8\nstick_curve = 150\nstick_fade = 55\nstick_fade_speed = 180\nstick_slip_angle = 25\nkey_rise = 99\n";
         let read = Settings::parse(text);
         assert_eq!(
             (
@@ -427,11 +427,12 @@ mod tests {
                 read.stick.slip_angle,
                 read.keys.rise,
             ),
-            (8.0, 1.5, 0.55, 200.0, 25.0, defaults.keys.rise)
+            (8.0, 1.5, 0.55, 180.0, 25.0, defaults.keys.rise)
         );
         assert_eq!(Settings::parse(&read.to_text()), read);
         let [_, stick, _, keys] = read.stepping_args();
         assert_eq!((Stick::parse(&stick), Rates::parse(&keys)), (Some(read.stick), Some(read.keys)));
+        assert_eq!(stick, "3,5,150,55,50,25", "180 km/h is 50 m/s on the command line");
         assert_eq!(Stick::parse("3,5,100"), Some(Stick::default()));
         assert_eq!(Stick::parse("1,2"), None);
         assert_eq!(Stick::parse("3,5,100,99,50,30"), None);
