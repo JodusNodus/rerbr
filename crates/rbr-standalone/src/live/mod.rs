@@ -496,7 +496,8 @@ impl<'a> Live<'a> {
         let start = physical::start_pose(&car, runner);
         let line = physical::drive_line(runner, &self.stage.track);
         let mut world = rbr_physics::step::read::StageWorld::new(runner);
-        let mut car = Physical::new(car, spec, line, start, Some((&mut world, self.clock.step)));
+        let mut car = Physical::new(car, spec, line, start, None)
+            .with_contacts(physical::scenery(runner), Some((&mut world, self.clock.step)));
         car.set_ffb(physical::Ffb::of(spec, runner, trail));
         self.physical = Some(car);
         self.last = self.first_physical_picture();

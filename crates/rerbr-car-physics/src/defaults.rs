@@ -143,6 +143,16 @@ pub const PLANE_FRICTION_STATIC: f32 = 1.30;
 pub const PLANE_FRICTION_KINETIC: f32 = 1.04;
 /// The plane's material tag and class: tarmac.
 pub const PLANE_TAG: u32 = 2;
+/// The body's collision box (contract item 5; the core states no collision shape, NGP's boxes stay in `ngp.*`),
+/// built from the wheels at init: the box runs this far past the tyres' fore and aft edges (a rally car's
+/// overhangs less the tyre, about 0.4-0.5 m), m. Guess.
+pub const BODY_OVERHANG: f32 = 0.40;
+/// The box's floor over the tyres' contact level at init, m: the bumpers' lower edge of a rally car on its springs
+/// (one box has one floor; at the 0.14 m sill height its ends grazed the road at every change of slope on RSF
+/// 504). Guess.
+pub const BODY_CLEARANCE: f32 = 0.25;
+/// The box's roof over the tyres' contact level at init, m (a rally hatchback's height). Guess.
+pub const BODY_HEIGHT: f32 = 1.40;
 
 #[cfg(test)]
 mod tests {

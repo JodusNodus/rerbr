@@ -4,8 +4,9 @@
 //! its body-frame origin, its velocity that point's; see [`crate::pose`] for the proved axes and the
 //! quaternion's sense).
 //!
-//! Only what slice 1 fills or reads is here. The world's contact response (`apply_impulse`) and the collision
-//! shape in [`BodyRead`] are contract item 5 and arrive later; a field no car fills yet is left out, not stubbed.
+//! Only what a car fills or the world reads is here; a field no car fills yet is left out, not stubbed. Contract
+//! item 5 (the body against the world): the car states its collision shape in [`BodyRead`], the world finds the
+//! contacts and resolves them, and the car takes the result through [`CarPhysics::apply_impulse`].
 
 use crate::control::CarControl;
 use crate::pose::{CarPose, WheelPose};
@@ -64,7 +65,16 @@ pub struct SteerRead {
     pub steering_torque: f32,
 }
 
-/// The rigid body as the world reads it (its collision shape arrives with contract item 5).
+/// A box in the pose's body frame: the car's collision shape as the world's contacts see it.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct CollisionBox {
+    /// The box's centre, m, in the pose's body frame relative the body origin.
+    pub centre: [f32; 3],
+    /// Half its extent along body x, y and z, m (all 0: no shape, the world finds no contacts for it).
+    pub half: [f32; 3],
+}
+
+/// The rigid body as the world reads it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BodyRead {
     /// Total mass, kg.
@@ -76,6 +86,8 @@ pub struct BodyRead {
     pub cg: [f32; 3],
     /// Angular velocity, rad/s, components in the pose's body frame (`[about body x, body y, body z]`).
     pub angular_velocity: [f32; 3],
+    /// The collision shape the world's contacts use.
+    pub shape: CollisionBox,
 }
 
 /// One ground hit the car steers its wheels by.
@@ -124,8 +136,12 @@ pub trait CarPhysics {
     fn drive(&self) -> DriveRead;
     /// The steering's state.
     fn steering(&self) -> SteerRead;
-    /// The rigid body (mass, inertia, centre of gravity, angular velocity).
+    /// The rigid body (mass, inertia, centre of gravity, angular velocity, collision shape).
     fn body(&self) -> BodyRead;
+    /// The world's contact response: the impulse `impulse` (N s, world) at the world point `at` changes the body's
+    /// linear and angular velocity at once (`Δv = J/m`, `Δω = I⁻¹ (r × J)` about the centre of gravity). Nothing
+    /// else changes: positions move by the next step's integration.
+    fn apply_impulse(&mut self, at: [f32; 3], impulse: [f32; 3]);
 }
 
 /// What the world can be asked by a car: the ground under a ray, and a material's read.
@@ -134,4 +150,11 @@ pub trait WorldQuery {
     fn ground(&self, from: [f32; 3], dir: [f32; 3], len: f32) -> Option<GroundHit>;
     /// The material `tag`'s read.
     fn surface(&self, tag: u32) -> SurfaceRead;
+    /// The ground mesh's triangles meeting the box `low..high` (world, m) into `out` (cleared first), each wound so
+    /// that `(v2 - v0) × (v1 - v0)` points out of the ground: what the world's own contact finder reads. A world
+    /// without a mesh gives none.
+    fn ground_triangles(&self, low: [f32; 3], high: [f32; 3], out: &mut Vec<[[f32; 3]; 3]>) {
+        let _ = (low, high);
+        out.clear();
+    }
 }

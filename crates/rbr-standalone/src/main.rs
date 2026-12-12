@@ -379,7 +379,8 @@ fn autopilot_physical(args: &Args, out: &Path, data: &Data, race: &boot::Race, s
         let car = physical::build(data, race, &chosen, args.physics.engine)?;
         let start = physical::start_pose(&car, live.runner());
         let line = physical::drive_line(live.runner(), &stage.track);
-        let mut physical = physical::Physical::new(car, &chosen.spec, line, start, None);
+        let mut physical = physical::Physical::new(car, &chosen.spec, line, start, None)
+            .with_contacts(physical::scenery(live.runner()), None);
         // The trace's ffb column: the force feedback's torque from the tyres before the curve.
         physical.set_ffb(physical::Ffb::of(&chosen.spec, live.runner(), rbr_ffb::tyre_ffb::SUGGESTED_TRAIL));
         let drove = autopilot::physical::drive_physical(
