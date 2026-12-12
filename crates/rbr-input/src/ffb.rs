@@ -73,9 +73,6 @@ pub struct Options {
     /// The ground's texture under the front tyres added to the force from the tyres (the launcher's Settings >
     /// Experimental; `rbr-standalone --ffb-surface`, a trial); nothing without [`Options::tyres`].
     pub surface: bool,
-    /// Each front wheel's own mechanical trail from NGP's steering geometry in place of the fixed one (the launcher's
-    /// Settings > Experimental; `rbr-standalone --ffb-levers`, a trial); nothing without [`Options::tyres`].
-    pub levers: bool,
     /// The wheel's rev lights follow the car's shift points (`crate::wheel_lights`).
     pub rev_lights: bool,
 }
@@ -93,7 +90,6 @@ impl Default for Options {
             smoothing: 0,
             tyres: false,
             surface: false,
-            levers: false,
             rev_lights: true,
         }
     }
@@ -133,14 +129,13 @@ impl Options {
             .map_or(0, |v: i32| v.clamp(*SMOOTHING_RANGE.start(), *SMOOTHING_RANGE.end()));
         out.tyres = flag("tyres", false);
         out.surface = flag("surface", false);
-        out.levers = flag("levers", false);
         out.rev_lights = flag("rev_lights", true);
         out
     }
 
-    /// The force model the three switches choose.
+    /// The force model the two switches choose.
     pub fn model(&self) -> Model {
-        Model { tyres: self.tyres, levers: self.levers, surface: self.surface }
+        Model { tyres: self.tyres, surface: self.surface }
     }
 
     /// How linear the force is in the steering torque, percent ([`shape`]): [`Model::linearity`].
@@ -161,7 +156,7 @@ impl Options {
             "[ffb]\nenabled = {}\nstrength = {}\ninverse = {}\ndead_zone = {}\n\
              dead_zone_threshold = {}\nrate = {}\ndevice = {}\nsensitivity_gravel = {}\nsensitivity_tarmac = {}\n\
              sensitivity_snow = {}\nrotation = {}\nrotation_per_car = {}\nwheel_rotation = {}\nsmoothing = {}\n\
-             tyres = {}\nsurface = {}\nlevers = {}\nrev_lights = {}\n",
+             tyres = {}\nsurface = {}\nrev_lights = {}\n",
             u8::from(s.enabled),
             s.strength,
             u8::from(s.inverse),
@@ -178,27 +173,25 @@ impl Options {
             self.smoothing,
             u8::from(self.tyres),
             u8::from(self.surface),
-            u8::from(self.levers),
             u8::from(self.rev_lights),
         )
     }
 }
 
 /// The wheel's force model (the launcher's Settings > Experimental, the pause menu's Force feedback page): NGP's
-/// force, or the front tyres' (`rbr-standalone --ffb-tyres`) with each car's own levers (`--ffb-levers`) and the
-/// road's texture (`--ffb-surface`), those two only with the tyres'.
+/// force, or the front tyres' (`rbr-standalone --ffb-tyres`, each car's own levers) and the road's texture
+/// (`--ffb-surface`), that only with the tyres'.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Model {
     pub tyres: bool,
-    pub levers: bool,
     pub surface: bool,
 }
 
 impl Model {
     /// The live process's FORCE bits (`rbr_recording::realtime::FORCE`).
     pub fn bits(self) -> u32 {
-        use rbr_recording::realtime::{FORCE_LEVERS, FORCE_SURFACE, FORCE_TYRES};
-        [(self.tyres, FORCE_TYRES), (self.levers, FORCE_LEVERS), (self.surface, FORCE_SURFACE)]
+        use rbr_recording::realtime::{FORCE_SURFACE, FORCE_TYRES};
+        [(self.tyres, FORCE_TYRES), (self.surface, FORCE_SURFACE)]
             .into_iter()
             .filter(|(on, _)| *on)
             .fold(0, |bits, (_, bit)| bits | bit)
@@ -690,7 +683,7 @@ impl Session {
     pub fn set_model(&mut self, model: Model) {
         (self.model, self.linearity) = (model, model.linearity());
         self.write(|file| {
-            [("tyres", model.tyres), ("levers", model.levers), ("surface", model.surface)]
+            [("tyres", model.tyres), ("surface", model.surface)]
                 .into_iter()
                 .fold(file.to_owned(), |file, (key, on)| {
                     rbr_formats::ini::set_value(&file, "ffb", key, &u8::from(on).to_string())
@@ -1409,7 +1402,6 @@ mod tests {
             wheel_rotation: Some(900),
             smoothing: 8,
             surface: true,
-            levers: true,
             rev_lights: false,
             ..Options::default()
         };
@@ -1705,7 +1697,7 @@ mod tests {
         let options = Options::parse(&std::fs::read_to_string(&path).unwrap());
         assert_eq!((options.smoothing, options.settings.strength), (8, 0.35));
         // And the force model, with the tyres' a straight line.
-        let model = super::Model { tyres: true, levers: false, surface: true };
+        let model = super::Model { tyres: true, surface: true };
         session.set_model(model);
         let options = Options::parse(&std::fs::read_to_string(&path).unwrap());
         assert_eq!((options.model(), options.smoothing, session.linearity), (model, 8, 100));

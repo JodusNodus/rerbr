@@ -878,10 +878,10 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
         let country = country.map(|c| c.trim().to_uppercase()).filter(|c| !c.is_empty());
         a.stage_place = (track.info.place.map(|[lat, lon]| (lat as f32, lon as f32)), country, name, snow);
     }
-    // The force model is the stepping process's (`rbr-standalone --ffb-tyres`, `--ffb-levers`, `--ffb-surface`): with
+    // The force model is the stepping process's (`rbr-standalone --ffb-tyres`, `--ffb-surface`): with
     // the tyres' the wheel maps it as a line.
     let given = |flag: &str| a.live.as_ref().is_some_and(|c: &Vec<String>| c.iter().any(|a| a == flag));
-    (a.ffb.tyres, a.ffb.levers, a.ffb.surface) = (given("--ffb-tyres"), given("--ffb-levers"), given("--ffb-surface"));
+    (a.ffb.tyres, a.ffb.surface) = (given("--ffb-tyres"), given("--ffb-surface"));
     // Without the flags the reflections update and draw as the detail does.
     let (rate, scale) = match detail {
         Detail::Low | Detail::High => (Rate::default(), ReflectionScale::default()),

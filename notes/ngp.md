@@ -372,7 +372,8 @@ NGP keeps the torque and gate and changes the curve and output (`car_body::ffb_c
     gravel (8 loads, cv 11 %; 48 % without); tarmac's scale is 1.4 times gravel's. The 4WD cars' drive torque
     through the scrub radius is not in it (up to 23 % of the sum on the circle).
 - The force from the tyres (ours, 2026-11-13; `rbr-standalone --ffb-tyres MM`, `tyre_ffb.rs`; the launcher's Settings
-  > Experimental "Force feedback: From the tyres", `[ffb] tyres`, passes 25 mm, and the viewer maps it as a line when
+  > Experimental "Force feedback: From the tyres", `[ffb] tyres`, passes 25 mm; since 2026-12-12 every NGP car takes
+  its own levers (below) and `MM` is only the physical car's fixed trail; the viewer maps it as a line when
   its live command has `--ffb-tyres`; records are kept): AC EVO's way in place of NGP's torque sum and filter. The
   user drove it 2026-11-13 and preferred it to NGP's. The player's page: `docs/force-feedback.md`. Its `finalFF`
   (shared memory, GT4, MX-5 ND2, A110 S) fits `a Mz + b Fy` of the front tyres with `b / a` 36-45 mm, linear, no lag,
@@ -397,8 +398,8 @@ NGP keeps the torque and gate and changes the curve and output (`car_body::ffb_c
     over the circle (p10-p90 e.g. 11-31 mm). Pneumatic trail there median 14 mm (6-19). At a car's own lever the
     level against 25 mm is 0.72-1.46 (sensitivity takes it) and the long-trail cars' aligning share falls to
     0.26-0.28, AC's 40 mm shape, with less of the lightening.
-  - The car's own levers (ours, 2026-11-23, a trial; `--ffb-levers` with `--ffb-tyres`, `tyre_ffb::Levers`; the
-    launcher's Settings > Experimental "Car's own steering levers", `[ffb] levers`): the fixed trail's moment
+  - The car's own levers (ours, 2026-11-23; `tyre_ffb::Levers`, always with `--ffb-tyres` since 2026-12-12, the
+    `--ffb-levers` flag, `[ffb] levers` and the pause menu's Steering levers row removed): the fixed trail's moment
     replaced by each front wheel's lateral force (the hub's along the contact's `y`) at the contact one tyre
     effective radius under the hub, about the steering axis (`steer_parts::caster`, the lever within ±0.1 m), from
     the frame's last step's kept adds, faded below 1 m/s; the pneumatic trail's moment as before. NGP's own lateral

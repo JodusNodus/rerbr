@@ -1,7 +1,7 @@
 //! The pause menu's Force feedback page, ours (`crate::hud::pause`): a panel at the bottom of the screen over the
 //! paused view (`rbr_input::ffb::Session`). Its rows: this car's NGP sensitivity on the drive's surface, the wheel's
 //! strength and smoothing (every car's), "Use suggested" when there is a suggestion other than the
-//! sensitivity, the force model (NGP's or the tyres', and with the tyres' the steering levers and the road's texture:
+//! sensitivity, the force model (NGP's or the tyres', and with the tyres' the road's texture:
 //! `rbr_input::ffb::Model`), Reset ("Use the global sensitivity": the car's own dropped) and Done; a line under them says what the
 //! selected one does. Under them a graph of the wheel's force (NGP's curve, or a line with the force from the tyres:
 //! `rbr_input::ffb::shape`)
@@ -46,8 +46,6 @@ pub enum Row {
     Smoothing,
     /// NGP's force or the front tyres'.
     Force,
-    /// With the tyres': the fixed lever or the car's own.
-    Levers,
     /// With the tyres': the road's texture.
     Texture,
     /// Sets the sensitivity to the suggestion.
@@ -106,15 +104,15 @@ impl FfbPage {
             .filter(|_| self.load.seconds() >= load::ADVICE_SECONDS)
     }
 
-    /// The rows shown: Use suggested only with a suggestion other than the sensitivity, the levers and the texture
-    /// only with the tyres' force.
+    /// The rows shown: Use suggested only with a suggestion other than the sensitivity, the texture only with the
+    /// tyres' force.
     fn rows(&self) -> Vec<Row> {
         let suggest = self.suggested().is_some_and(|p| p != self.value);
-        let all = [Row::Sensitivity, Row::UseSuggested, Row::Strength, Row::Smoothing, Row::Force, Row::Levers];
+        let all = [Row::Sensitivity, Row::UseSuggested, Row::Strength, Row::Smoothing, Row::Force, Row::Texture];
         all.into_iter()
-            .chain([Row::Texture, Row::Reset, Row::Done])
+            .chain([Row::Reset, Row::Done])
             .filter(|&r| r != Row::UseSuggested || suggest)
-            .filter(|&r| !matches!(r, Row::Levers | Row::Texture) || self.model.tyres)
+            .filter(|&r| r != Row::Texture || self.model.tyres)
             .collect()
     }
 
@@ -153,13 +151,9 @@ impl FfbPage {
                 self.strength = value;
                 return Some(Moved::Changed);
             }
-            (Nav::Left | Nav::Right, Row::Force | Row::Levers | Row::Texture) => {
+            (Nav::Left | Nav::Right, Row::Force | Row::Texture) => {
                 let m = &mut self.model;
-                let on = match self.row {
-                    Row::Force => &mut m.tyres,
-                    Row::Levers => &mut m.levers,
-                    _ => &mut m.surface,
-                };
+                let on = if self.row == Row::Force { &mut m.tyres } else { &mut m.surface };
                 *on = !*on;
                 return Some(Moved::Changed);
             }
@@ -188,7 +182,6 @@ fn label(page: &FfbPage, row: Row) -> String {
         Row::Strength => "Strength".into(),
         Row::Smoothing => "Smoothing".into(),
         Row::Force => "Force".into(),
-        Row::Levers => "Steering levers".into(),
         Row::Texture => "Road texture".into(),
         Row::UseSuggested => match page.suggested().unwrap_or(page.value) {
             p if p >= *SENSITIVITY_RANGE.end() => format!("Use suggested ({p} %, the most)"),
@@ -207,8 +200,6 @@ fn value(page: &FfbPage, row: Row) -> String {
         Row::Smoothing => format!("{} ms", page.smoothing),
         Row::Force if page.model.tyres => "From the tyres".into(),
         Row::Force => "NGP 7".into(),
-        Row::Levers if page.model.levers => "The car's own".into(),
-        Row::Levers => "25 mm, every car".into(),
         Row::Texture if page.model.surface => "on".into(),
         Row::Texture => "off".into(),
         Row::UseSuggested | Row::Reset | Row::Done => String::new(),
@@ -225,9 +216,6 @@ fn help(page: &FfbPage) -> String {
         Row::Smoothing => SMOOTHING_HELP.into(),
         Row::Force => "NGP 7's force through its curve, or the front tyres' grip in a straight line: it goes light as \
                        the front lets go. From the next moment you drive; records are kept either way."
-            .into(),
-        Row::Levers => "The lever the tyres' force acts on: 25 mm for every car, or each car's own from its steering \
-                        geometry, lighter at big steering angles."
             .into(),
         Row::Texture => "Adds the bumps the front wheels ride over: rough on gravel and grass, smooth on tarmac and \
                          snow."
@@ -451,8 +439,7 @@ mod tests {
         assert_eq!(p.smoothing, *SMOOTHING_RANGE.end());
     }
 
-    /// The force switches between NGP's and the tyres', which bring the levers and the texture rows and a straight
-    /// line; the model's rows say what they are.
+    /// The force switches between NGP's and the tyres', which bring the texture row and a straight line; the model's rows say what they are.
     #[test]
     fn the_force_model_switches_and_brings_its_rows() {
         let mut p = FfbPage::new(0, 280, false, 280);
@@ -460,7 +447,7 @@ mod tests {
             p.nav(Nav::Down);
         }
         assert_eq!((p.row(), value(&p, Row::Force), p.linearity()), (Row::Force, "NGP 7".into(), 0));
-        assert!(!p.rows().contains(&Row::Levers) && !p.rows().contains(&Row::Texture));
+        assert!(!p.rows().contains(&Row::Texture));
         assert_eq!(p.nav(Nav::Right), Some(Moved::Changed));
         assert_eq!((value(&p, Row::Force), p.linearity()), ("From the tyres".into(), 100));
         assert_eq!(
@@ -470,28 +457,20 @@ mod tests {
                 Row::Strength,
                 Row::Smoothing,
                 Row::Force,
-                Row::Levers,
                 Row::Texture,
                 Row::Reset,
                 Row::Done
             ]
         );
         p.nav(Nav::Down);
-        assert_eq!((p.row(), value(&p, Row::Levers)), (Row::Levers, "25 mm, every car".into()));
-        assert_eq!(p.nav(Nav::Left), Some(Moved::Changed));
-        p.nav(Nav::Down);
         assert_eq!(p.nav(Nav::Right), Some(Moved::Changed));
-        let model = Model { tyres: true, levers: true, surface: true };
-        assert_eq!(
-            (p.model, value(&p, Row::Levers), value(&p, Row::Texture)),
-            (model, "The car's own".into(), "on".into())
-        );
-        // NGP's again keeps the two for the next time.
-        p.nav(Nav::Up);
+        let model = Model { tyres: true, surface: true };
+        assert_eq!((p.model, value(&p, Row::Texture)), (model, "on".into()));
+        // NGP's again keeps the texture for the next time.
         p.nav(Nav::Up);
         assert_eq!(p.nav(Nav::Left), Some(Moved::Changed));
         assert_eq!((p.model, p.rows().len()), (Model { tyres: false, ..model }, 6));
-        assert_eq!((model.bits(), Model::default().bits()), (7, 0));
+        assert_eq!((model.bits(), Model::default().bits()), (5, 0));
     }
 
     /// A page on tarmac at `value` over a load of `seconds` at x 42.5 (suggested 100 %).

@@ -31,11 +31,10 @@ pub const RESUME: [u8; 4] = *b"RTR1";
 pub const RESTART: [u8; 4] = *b"RTS1";
 /// FORCE (the pause menu's Force feedback page): the wheel's force model from the next frame on, in the sequence
 /// number's bits, the payload ignored: [`FORCE_TYRES`] the force from the front tyres in place of NGP's, with
-/// [`FORCE_LEVERS`] each wheel's own levers and [`FORCE_SURFACE`] the road's texture (`rbr-standalone --ffb-tyres`,
-/// `--ffb-levers`, `--ffb-surface`). What the wheel gets only: the physics and the frame log do not change.
+/// [`FORCE_SURFACE`] the road's texture (`rbr-standalone --ffb-tyres`, `--ffb-surface`); bit 2 (the retired fixed
+/// or own levers' switch) is unused. What the wheel gets only: the physics and the frame log do not change.
 pub const FORCE: [u8; 4] = *b"RTW1";
 pub const FORCE_TYRES: u32 = 1;
-pub const FORCE_LEVERS: u32 = 2;
 pub const FORCE_SURFACE: u32 = 4;
 /// Bytes of a viewer's message.
 pub const MESSAGE_BYTES: usize = 8 + CONTROL_BYTES;
