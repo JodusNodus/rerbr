@@ -25,13 +25,38 @@ pub const FALLBACK_DROOP_STOP_LENGTH: f32 = 0.32;
 pub const FALLBACK_BUMP_STOP_RATE: f32 = 80_000.0;
 /// Motion ratio at init where the core gives no derived view (see [`FALLBACK_BUMP_STOP_LENGTH`]).
 pub const FALLBACK_MOTION_RATIO: f32 = 1.0;
-/// Spring rate, N s/m damping values and rates where a corner gives none: mid-range rally figures at the
-/// wheel. Guesses (the RSF packs give all of them).
+/// Fallbacks at the wheel for a corner whose core gives no spring or damper, and for an axle whose core gives no
+/// anti-roll bar. They are stated at the wheel; the build turns them into the element's rates through the
+/// corner's motion ratio at init (`element = wheel × MR²`, MR = J_z, the wheel's rise per metre of element
+/// travel), as the core's own rates are along the element (spec v5). Every NGP pack states all of them; an AC or
+/// synthetic car is what reaches these. `notes/vehicle-dynamics-evidence.md` "Wheels, brakes, suspension, steering".
+///
+/// Spring rate, N/m at the wheel, by the variant's surface: gravel 30 kN/m (modern Rally2/Rally4 gravel springs
+/// 16-38 kN/m at the wheel: `peugeot-sport-2021-208-rally4-user-guide`, `globalmotorsport-peugeot-citroen-rally-springs`,
+/// `peugeotsport-store-208-t16-r5-springs`, `spareracingparts-clio-rally4-rally5-springs`), tarmac 55 kN/m (tarmac
+/// sets 1.7-2.3 × gravel in the same catalogues, `tein-gr-n-rally-spring-lineup`, `pamsport-peugeot-sport-76-rally-springs`).
 pub const SPRING_RATE: f32 = 30_000.0;
-pub const BUMP_DAMPING: f32 = 2_000.0;
-pub const REBOUND_DAMPING: f32 = 3_000.0;
-/// Unsprung mass per corner, kg, where the core gives none. Guess.
-pub const UNSPRUNG_MASS: f32 = 35.0;
+pub const SPRING_RATE_TARMAC: f32 = 55_000.0;
+/// Damping, N·s/m at the wheel, one rate each way: secants of a rally damper's low-speed curve, an Öhlins TPX
+/// strut of a Mini WRC on a dyno at 0.094 m/s giving about 4.5/6.7 kN·s/m bump/rebound at the damper
+/// (`kth-2011-wrc-damper-model-ohlins-tpx`; a rallycross dyno-based curve, `kth-2015-rallycross-jump-simulation`,
+/// rebound over bump 1.4-1.6). ζ about 0.8/1.1 at 30 kN/m and 280 kg sprung a corner. Guess (low-medium: one
+/// rally damper measured, read from a figure).
+pub const BUMP_DAMPING: f32 = 4_500.0;
+pub const REBOUND_DAMPING: f32 = 6_500.0;
+/// Roll stiffness of an axle's anti-roll bar, N·m/rad, by the variant's surface, where the core states no bar:
+/// the build takes `K_φ / t²` (t the axle's track) as the bar's rate at the wheel pair, about 7.5 kN/m on gravel
+/// and 18 kN/m on tarmac at t 1.5 m. From the Peugeot 208 Rally4's front bars, 8 200-47 000 N·m/rad over its
+/// 15/18/22 mm bars and two positions, and its rear twist beam's 30 600 alone (`peugeot-sport-2021-208-rally4-user-guide`,
+/// bar-to-value mapping inferred from table order); both axles alike when the layout is unknown. Guess (low-medium:
+/// one car's figures, no measured rally roll gradient).
+pub const ANTI_ROLL_STIFFNESS_GRAVEL: f32 = 17_000.0;
+pub const ANTI_ROLL_STIFFNESS_TARMAC: f32 = 40_000.0;
+/// Unsprung mass per corner, kg, where the core gives none: a gravel rally corner's parts, wheel 9 + tyre 13.5 +
+/// disc ~5 + caliper 2.5 + upright, hub and links 12-15, about 42-48 kg (`oz-racing-2026-rally-motorsport-wheels`,
+/// `hoosier-2023-gravel-rally-tyre-sizing`, `apracing-2019-brake-calipers`); road MacPherson fronts measure about
+/// 40 kg (`beissbarth-1999-in-situ-shock-absorber-test-patent`). No weighed rally upright found: medium.
+pub const UNSPRUNG_MASS: f32 = 45.0;
 
 /// Steering-arm length, m: hub to tie-rod end, turning rack travel into a road-wheel angle
 /// (`angle = rack / arm`). The core has tie-rod length and rack ends but not the arm; 80 mm gives the packs'
@@ -42,11 +67,13 @@ pub const STEERING_ARM: f32 = 0.08;
 /// a racing clutch holds about 1.5-2 times peak torque. Guess.
 pub const CLUTCH_CAPACITY_FACTOR: f32 = 1.6;
 /// The clutch pedal's bite-point curve, as pedal-released fractions (1 - pedal): no capacity until the
-/// release passes `CLUTCH_BITE_START`, full capacity by `CLUTCH_BITE_END`, smoothstep between. Real clutch
-/// torque-vs-position curves are strongly nonlinear with a distinct bite point the driver modulates through
-/// (`kth-2014-clutch-slip-control`, via `notes/vehicle-dynamics-driveline.md` "Clutch"); the core has no
-/// clutch figures, so both ends are guesses. The window leaves the last 15% of pedal travel as the
-/// fully-engaged region a released pedal rests in.
+/// release passes `CLUTCH_BITE_START`, full capacity by `CLUTCH_BITE_END`; between, a slow onset then a
+/// near-linear rise still climbing at full (`driveline::bite_fraction`). LuK's road clutch: zero torque to about
+/// 35 % of the release bearing's travel released (the air gap), then the cushion spring's slow rise at the kiss
+/// point turning near-linear to full clamp (`luk-clutch-course`, a maker's measured diagram); torque against
+/// bearing position a third-order polynomial set by the cushion (`linkoping-2014-dry-clutch-modeling`). The window
+/// sits inside the note's 45-55 % to 85-95 % (pedal % taken as bearing %, free play left out) and leaves the last
+/// 15 % of pedal travel as the fully-engaged region a released pedal rests in. Shape medium, ends low.
 pub const CLUTCH_BITE_START: f32 = 0.55;
 pub const CLUTCH_BITE_END: f32 = 0.85;
 /// Karnopp stick band, rad/s of slip at the crank: inside it the clutch sticks when the torque needed to
@@ -70,14 +97,37 @@ pub const FALLBACK_INLET_AREA: f32 = 0.0018;
 pub const SHIFT_LATENCY: f32 = 0.05;
 pub const GEAR_DISENGAGE: f32 = 0.08;
 pub const GEAR_ENGAGE: f32 = 0.12;
-/// Where the core states no wheel spin inertia (`tyres[a].spin_inertia`): the wheels' rotating parts
-/// (tyre, rim, disc, hub) as an equivalent translating mass of this share of the car's mass, a quarter
-/// per wheel, so each wheel's inertia is `share / 4 · m · R²`. The share is the EU light-duty type
-/// approval's default rotating mass for a coast-down with the gearbox in neutral, 3 %
-/// (`mdpi-2021-coastdown-heavy-duty-vehicles` eq. 5, citing the LDV procedure; references in
-/// `notes/vehicle-dynamics-driveline.md`): about 0.9 kg·m² a wheel on a 1200 kg car at R 0.31 m, where the
-/// whole unsprung mass near the tread (the old default) gave 1.5-2.5. Guess (a road-car figure).
-pub const WHEEL_ROTATING_MASS_SHARE: f32 = 0.03;
+/// Where the core states no wheel spin inertia (`tyres[a].spin_inertia`): `WHEEL_FORM_FACTOR × m × R² +
+/// WHEEL_HUB_INERTIA`, with the tyre and rim mass `m` estimated from the fitted wheel's unloaded radius R as
+/// `WHEEL_ASSEMBLY_MASS × (R / WHEEL_ASSEMBLY_RADIUS)²`. The form factor is a measured 205/60R15 assembly's, 1.048
+/// kg·m² at 17.7 kg and R 0.3135 m (`zegelaar-1998-tyre-dynamic-response`; TNO's two wheel sets 0.55-0.65,
+/// `tno-2016-wltp-correction-algorithms`). The mass is a rally wheel's from catalogues: OZ gravel 15" and tarmac
+/// 17-18" rims 8.6-9.9 kg (`oz-racing-2026-rally-motorsport-wheels`), gravel tyres 12.7-13.6 kg and a 235/40R18
+/// tarmac tyre 12-14 kg (`hoosier-2023-gravel-rally-tyre-sizing`, `rallystore-pirelli-ra-235-40r18`): 22.3 kg on
+/// both sizes, whose outer radius is about 0.322 m. The disc, hub and driveshaft end add 0.1 kg·m² (an estimate, the
+/// note's). A rally wheel at R 0.322 m: 1.49 kg·m² (NGP's coast implies about 1.3, `notes/physical-car.md`).
+/// Medium: the mass's scaling with R² (a smaller wheel's lighter rim and tyre) is an estimate.
+pub const WHEEL_FORM_FACTOR: f32 = 0.6;
+pub const WHEEL_ASSEMBLY_MASS: f32 = 22.3;
+pub const WHEEL_ASSEMBLY_RADIUS: f32 = 0.322;
+pub const WHEEL_HUB_INERTIA: f32 = 0.1;
+
+/// The default wheel spin inertia for a wheel of unloaded radius `radius` (m), kg·m² ([`WHEEL_FORM_FACTOR`]).
+pub fn wheel_spin_inertia(radius: f32) -> f32 {
+    let mass = WHEEL_ASSEMBLY_MASS * (radius / WHEEL_ASSEMBLY_RADIUS).powi(2);
+    WHEEL_FORM_FACTOR * mass * radius * radius + WHEEL_HUB_INERTIA
+}
+
+/// Driveline efficiency, engine to wheels, where the core gives none, by layout: a manual gearbox in an indirect
+/// gear 0.965 (bench 92.5-97.5 %, 5th at 3500 rpm 95.2-96.8 %: `yan-2019-manual-transmission-efficiency-torque`;
+/// 96.2 % typical, `patel-2012-manual-transmission-power-losses`), a final drive 0.97 (bevel/hypoid 93.5-97.5 %,
+/// `kakavas-2016-hypoid-axle-efficiency`, `mdpi-2024-bevel-hypoid-efficiency`) and a transfer or centre diff 0.97 a
+/// stage: FWD 0.94 (gearbox and final drive in one case), RWD 0.92 (a separate hypoid axle), AWD 0.89 (both axles'
+/// drives and the transfer). Medium: no measured CV-joint, transfer-case or AWD wheel-vs-crank figure.
+pub const EFFICIENCY_FWD: f32 = 0.94;
+pub const EFFICIENCY_RWD: f32 = 0.92;
+pub const EFFICIENCY_AWD: f32 = 0.89;
+
 /// Tread width, m, where a car's core states no tyre width (the fitted wheel's tread; a rally tyre's
 /// 180-205 mm). Guess.
 pub const TYRE_WIDTH: f32 = 0.20;
@@ -103,3 +153,16 @@ pub const BODY_OVERHANG: f32 = 0.40;
 pub const BODY_CLEARANCE: f32 = 0.25;
 /// The box's roof over the tyres' contact level at init, m (a rally hatchback's height). Guess.
 pub const BODY_HEIGHT: f32 = 1.40;
+
+#[cfg(test)]
+mod tests {
+    use super::wheel_spin_inertia;
+
+    #[test]
+    fn the_default_wheel_inertia_is_a_rally_wheel_s() {
+        // A rally wheel at R 0.322 m: 0.6 x 22.3 kg x 0.322^2 + 0.1 = 1.49 kg m^2 (the note's ~1.5).
+        assert!((wheel_spin_inertia(0.322) - 1.487).abs() < 0.005, "{}", wheel_spin_inertia(0.322));
+        // Smaller wheels are lighter and closer in: R 0.30 m about 1.15.
+        assert!((wheel_spin_inertia(0.30) - 1.15).abs() < 0.01, "{}", wheel_spin_inertia(0.30));
+    }
+}

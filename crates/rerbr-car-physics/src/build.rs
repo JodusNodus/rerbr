@@ -16,7 +16,9 @@ fn plain(v: Option<f64>, default: f32) -> f32 {
     v.map(|x| x as f32).unwrap_or(default)
 }
 
-pub fn build_core(spec: &SpecCar, options: BuildOptions) -> Result<Car, String> {
+/// `loose`: the variant is built for a loose surface (gravel, snow), which picks the surface's fallbacks at the
+/// wheel where the core states no spring or anti-roll bar ([`defaults::SPRING_RATE`]).
+pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<Car, String> {
     let BuildOptions { tyres, engine, .. } = options;
     let mass = spec.mass.filter(|m| *m > 0.0).ok_or("mass: the core gives none")? as f32;
     let inertia = spec.inertia.ok_or("inertia: the core gives none")?;
@@ -53,7 +55,6 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions) -> Result<Car, String> 
             .map(|w| w as f32)
             .unwrap_or(defaults::TYRE_WIDTH);
         let corner = &spec.corners[i];
-        let spring_rate = plain(corner.spring_rate, defaults::SPRING_RATE);
         // The strut terms as the core states them (tarmac): lengths along the strut from its foot, with the
         // documented fallbacks only where the core gives none. The rest length is the stops' blend the init
         // pose sits at (0.67 droop + 0.33 bump) plus the platform height; a fallback free length sits there,
@@ -117,13 +118,19 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions) -> Result<Car, String> 
                     front,
                 )
             });
+        // The core's rates are along the element; a fallback is stated at the wheel, so it takes the element's rate
+        // that gives it there: `wheel × MR²`, MR the wheel's rise per metre of element travel at init.
+        let mr = kin.at(0.0, 0.0).j.z;
+        let at_wheel = |v: Option<f64>, wheel: f32| v.map(|x| x as f32).unwrap_or(wheel * mr * mr);
+        let spring_rate =
+            at_wheel(corner.spring_rate, if loose { defaults::SPRING_RATE } else { defaults::SPRING_RATE_TARMAC });
         corners.push(Corner {
             kin,
             side: if i % 2 == 0 { 1.0 } else { -1.0 },
             front,
             spring_rate,
-            bump_damping: plain(corner.bump_damping, defaults::BUMP_DAMPING),
-            rebound_damping: plain(corner.rebound_damping, defaults::REBOUND_DAMPING),
+            bump_damping: at_wheel(corner.bump_damping, defaults::BUMP_DAMPING),
+            rebound_damping: at_wheel(corner.rebound_damping, defaults::REBOUND_DAMPING),
             fast_bump_damping: plain(corner.fast_bump_damping, 0.0),
             fast_bump_threshold: plain(corner.fast_bump_threshold, f32::INFINITY),
             spring_zero_rel_rest,
@@ -143,7 +150,7 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions) -> Result<Car, String> 
                 .spin_inertia
                 .filter(|v| v.is_finite() && *v > 0.0)
                 .map(|v| v as f32)
-                .unwrap_or(defaults::WHEEL_ROTATING_MASS_SHARE / 4.0 * mass * radius * radius)
+                .unwrap_or_else(|| defaults::wheel_spin_inertia(radius))
                 .max(0.05),
         });
     }
@@ -157,9 +164,19 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions) -> Result<Car, String> 
         .map(|t| t as f32)
         .unwrap_or(corners[2].brake_max_torque + corners[3].brake_max_torque);
 
-    // The anti-roll bars: the core's rate per axle (N per metre of element-travel difference along
-    // the strut), 0 where the core states none.
-    let anti_roll_bars = [plain(spec.axles[0].anti_roll_bar, 0.0), plain(spec.axles[1].anti_roll_bar, 0.0)];
+    // The anti-roll bars: the core's rate per axle (N per metre of element-travel difference along the strut).
+    // Where the core states none, the surface's roll stiffness as a rate at the wheel pair, `K_φ / t²` over the
+    // axle's track at init, through the sides' mean motion ratio to the element (`× MR²`, as the corners').
+    let roll_stiffness =
+        if loose { defaults::ANTI_ROLL_STIFFNESS_GRAVEL } else { defaults::ANTI_ROLL_STIFFNESS_TARMAC };
+    let anti_roll_bars: [f32; 2] = std::array::from_fn(|a| {
+        spec.axles[a].anti_roll_bar.map(|v| v as f32).unwrap_or_else(|| {
+            let (l, r) = (corners[2 * a].kin.at(0.0, 0.0), corners[2 * a + 1].kin.at(0.0, 0.0));
+            let track = (l.centre.y - r.centre.y).abs().max(0.5);
+            let mr = 0.5 * (l.j.z + r.j.z);
+            roll_stiffness / (track * track) * mr * mr
+        })
+    });
 
     // The engine model the run chose, built from the driveline's params (the core's engine data).
     let engine_model = match rbr_engine::model(&engine, &driveline.engine_params) {

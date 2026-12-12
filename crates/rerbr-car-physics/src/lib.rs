@@ -58,7 +58,13 @@ pub fn build_with(car: &rbr_car_spec::car::Car, options: BuildOptions) -> Result
     let setup = options.setup.clone().or_else(|| {
         variant.as_ref().and_then(|v| car.setups.contains_key(&format!("default-{v}")).then(|| format!("default-{v}")))
     });
+    // The surface the fallbacks at the wheel are chosen for: loose where the variant is built for gravel or snow
+    // and not tarmac; tarmac otherwise (no variant, or one for any surface).
+    let loose = variant.as_ref().and_then(|v| car.variants.get(v)).is_some_and(|v| {
+        let on = |s: &str| v.surfaces.iter().any(|x| x == s);
+        (on("gravel") || on("snow")) && !on("tarmac")
+    });
     let resolved = car.resolve(variant.as_deref(), setup.as_deref())?;
     let car = rbr_car_spec::car::Car { namespaces: Default::default(), ..resolved };
-    build::build_core(&car, options)
+    build::build_core(&car, options, loose)
 }

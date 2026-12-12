@@ -102,10 +102,13 @@ impl BuiltDiff {
         t.max(b).max(s).clamp(0.0, 1.0)
     }
 
-    /// The coupling impulse (torque x time) this diff passes from its faster output to its slower, for the
-    /// speed difference at the step's start `delta` (rad/s), capped by `equalise` (the impulse that would
-    /// equalise the predicted speeds this step). Never overshoots the equalisation, so every kind is stable
-    /// at the step.
+    /// The coupling impulse (torque x time) this diff passes from its faster output to its slower, toward
+    /// `equalise` (the impulse that would equalise the predicted speeds this step, its sign the predicted
+    /// difference's) and never past it, so every kind is stable at the step. `delta` (rad/s), the speed
+    /// difference at the step's start, sizes only the viscous kind's rate term. The coupling acts on the
+    /// predicted difference even where the step started level: a diff that held its outputs level last step
+    /// still holds them against this step's tyre torques (gating on the start's difference skipped every
+    /// other step and let a level axle chatter at the step's period, the Lada VFTS at rest).
     #[allow(clippy::too_many_arguments)]
     fn impulse(
         &self,
@@ -117,7 +120,7 @@ impl BuiltDiff {
         speed_ms: f32,
         dt: f32,
     ) -> f32 {
-        if delta == 0.0 || equalise == 0.0 {
+        if equalise == 0.0 {
             return 0.0;
         }
         match self.kind {
@@ -132,8 +135,8 @@ impl BuiltDiff {
                 equalise.clamp(-limit, limit)
             }
             DiffKind::Viscous => {
-                let torque = self.viscous_coeff * delta + self.preload * delta.signum();
-                (torque * dt).clamp(-equalise.abs(), equalise.abs())
+                let torque = self.viscous_coeff * delta.abs() + self.preload;
+                equalise.signum() * (torque * dt).min(equalise.abs())
             }
             DiffKind::Mapped => {
                 let frac = self.mapped_fraction(throttle, brake, speed_ms);
@@ -252,7 +255,11 @@ impl Driveline {
                 BuiltDiff::build(&spec.driveline.diffs.front, peak),
                 BuiltDiff::build(&spec.driveline.diffs.rear, peak),
             ],
-            efficiency: spec.driveline.efficiency.map(|e| (e as f32).clamp(0.0, 1.0)).unwrap_or(0.9),
+            efficiency: spec.driveline.efficiency.map(|e| (e as f32).clamp(0.0, 1.0)).unwrap_or(match layout {
+                Layout::Fwd => defaults::EFFICIENCY_FWD,
+                Layout::Rwd => defaults::EFFICIENCY_RWD,
+                Layout::Awd => defaults::EFFICIENCY_AWD,
+            }),
             clutch_capacity: defaults::CLUTCH_CAPACITY_FACTOR * peak,
             shift_latency: spec.driveline.shift_latency.map(|v| v as f32).unwrap_or(defaults::SHIFT_LATENCY),
             gear_disengage: spec.driveline.gear_disengage_time.map(|v| v as f32).unwrap_or(defaults::GEAR_DISENGAGE),
@@ -332,13 +339,14 @@ impl Driveline {
 
 /// The clutch pedal's bite-point curve: the share of full capacity at pedal position `pedal` (1 fully
 /// pressed, 0 released). No capacity until the release passes [`defaults::CLUTCH_BITE_START`], full by
-/// [`defaults::CLUTCH_BITE_END`], smoothstep between, so a driver modulating the pedal through the bite
-/// point controls the transmitted torque finely there and not at all past full release.
+/// [`defaults::CLUTCH_BITE_END`]; between, over the window's fraction `x`, the cubic `x² (2 - x)`: a slow onset
+/// at the kiss point (zero slope, the cushion spring), near-linear through the rest (slope 1.33 at its steepest)
+/// and still rising at full (slope 1), the measured cushion-spring shape ([`defaults::CLUTCH_BITE_START`]).
 fn bite_fraction(pedal: f32) -> f32 {
     let released = (1.0 - pedal.clamp(0.0, 1.0) - defaults::CLUTCH_BITE_START)
         / (defaults::CLUTCH_BITE_END - defaults::CLUTCH_BITE_START);
     let x = released.clamp(0.0, 1.0);
-    x * x * (3.0 - 2.0 * x)
+    x * x * (2.0 - x)
 }
 
 /// One step of the clutch, as a pure function of plain values (kept small and library-shaped: slip,
@@ -891,12 +899,22 @@ mod tests {
     }
 
     #[test]
-    fn the_bite_curve_is_dead_then_smooth_then_full() {
+    fn the_bite_curve_is_dead_then_slow_then_near_linear_to_full() {
         assert_eq!(bite_fraction(1.0), 0.0, "fully pressed: no capacity");
         assert_eq!(bite_fraction(1.0 - defaults::CLUTCH_BITE_START), 0.0, "contact at the bite start");
         assert_eq!(bite_fraction(0.0), 1.0, "fully released: full capacity");
-        let mid = 1.0 - 0.5 * (defaults::CLUTCH_BITE_START + defaults::CLUTCH_BITE_END);
-        assert!((bite_fraction(mid) - 0.5).abs() < 1e-6, "smoothstep mid {}", bite_fraction(mid));
+        let at = |x: f32| {
+            bite_fraction(
+                1.0 - (defaults::CLUTCH_BITE_START + x * (defaults::CLUTCH_BITE_END - defaults::CLUTCH_BITE_START)),
+            )
+        };
+        assert!((at(0.5) - 0.375).abs() < 1e-6, "mid {}", at(0.5));
+        // Slow onset: the first tenth of the window gives about 2 % of capacity, under its linear share.
+        assert!(at(0.1) < 0.02 && at(0.1) > 0.0, "onset {}", at(0.1));
+        // Still rising at full: the last tenth of the window adds about a tenth of capacity (smoothstep's 3 %).
+        assert!(1.0 - at(0.9) > 0.09, "end slope {}", 1.0 - at(0.9));
+        // Monotone through the window.
+        assert!((0..=100).map(|k| at(k as f32 / 100.0)).collect::<Vec<_>>().windows(2).all(|w| w[1] >= w[0]));
         assert!(bite_fraction(0.3) > bite_fraction(0.4) && bite_fraction(0.4) > 0.0);
         assert_eq!(bite_fraction(0.5), 0.0, "still in the dead travel just before the bite");
     }
