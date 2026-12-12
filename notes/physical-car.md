@@ -615,6 +615,16 @@ vs NGP): coast crr -20.8 % -> +11.4 % (0.0063 -> 0.0089 vs 0.0082), threshold di
   inertia once the diff fix is in). No ordering error in the spin step; a light AC wheel (< 0.6 kg m²) could show it
   at 7 ms (none at 1/720 s). After: no pack holds a step-period cycle at rest.
 
+Stage departure (RSF 504, Fiesta, full-stage autopilot, off the road at step ~21470 since the hub kinematics): a
+kick, not a drift. At step 21409 (4.0 km hairpin, 4 m/s, 2.9 m off the line) the rear-left ray met a near-vertical
+face (normal z -0.004, tag 0); the probe solved the travel along it (q to the bump end) and `normal_load` divided the
+element force by n . J = 0.021 (the gate was 1e-3, the floor half of it): 6.2 MN, the car at 29.8 m/s in one step.
+The kinematics only moved the line onto the face; the camber-sign fix on main moved it off again (main finishes,
+42084 steps), so neither was the cause. Fix: a hit more than 60° from the body's up is not ground (`suspension::
+MIN_GROUND_COS`); the wheel hangs, the body's contacts meet the face. With it the hub-kinematics merge itself (camber
+bug in) finishes 504 (42104 steps); this branch finishes 504 (Fiesta, 42108 steps, 294.8 s) and 345 (C2, 255175 steps).
+Test `a_wheel_over_a_vertical_face_hangs_instead_of_taking_a_huge_load` (1.2 MN without the fix).
+
 Roll (investigated, no change): our roll at 0.8 g is 1.0-1.9 deg/g (Fiesta 1.0, C2 1.1, Group A/B 1.8-1.9), NGP's
 1.9-3.2 (ratio 1.5-1.9; the 3× is the delta's growth since the kinematics round). Roll centres from the settled
 contact path: Fiesta 0.24 m front / 0.16 rear, C2 0.19 / 0.14, Evo II 0.19 / 0.22; the knuckle's camber turn adds
