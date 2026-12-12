@@ -26,17 +26,25 @@ use crate::brush::{self, Calibration, EvalInput, TransState};
 use crate::loose::{self, Loose};
 
 /// Rolling resistance coefficient per material class (NGP's class indices: 0 the fallback material, 1 gravel, 2
-/// tarmac, 3 snow, 4 rock, 5 ice on a hard surface and grass on soil), for [`Force::rolling_moment`]. Tarmac 0.0065:
-/// the EU label class-A bound for a passenger C1 tyre on the ISO 28580 drum (Regulation (EU) 2020/740 Annex I; a soft
-/// rally tread runs higher). Gravel 0.018: CRREL's instrumented vehicle coasting on rally gravel roads, free rolling,
-/// MPG's normal surface of 0.64 cm pea stone on recycled asphalt (Buck, Coutermarsh & Shoop, ERDC/CRREL TR-10-11, 2010,
-/// p. 6; Team O'Neil's dry road 0.016; car tyres on rolled gravel 0.02, Bosch Automotive Handbook 4th ed. via Wong
-/// Table 1.1). Snow 0.015, a guess inside the packed-snow band 0.010-0.030: the hard surface's plus a compaction share
-/// (+0.002-0.015 on compact snow, Fenre & Klein-Paste 2019 via KTH 2022; hard-packed snow near the hard surface's,
-/// VTI 971A; a trailing tyre in a packed rut 0.017 of snow resistance alone, CRREL 95-7). The fallback material, rock,
-/// ice and grass take tarmac's, a guess (ice: VTI 748A's model with no texture term stays near the hard surface's;
-/// rock, grass and the fallback unsourced). `notes/tyre-model.md` "Rolling resistance".
-pub const ROLLING_RESISTANCE: [f32; 6] = [0.0065, 0.018, 0.0065, 0.015, 0.0065, 0.0065];
+/// tarmac, 3 snow, 4 rock, 5 ice on a hard surface), and at [`GRASS_ROLLING`] grass (class 5 on soil, told from ice by
+/// the soil depth), for [`Force::rolling_moment`]. Tarmac 0.0095: a soft rally tread, the EU label's class D
+/// (0.0091-0.0105, a Yokohama A052 semi-slick; rally tyres are exempt from labelling; `eu-2020-740-tyre-labelling-regulation`,
+/// `mytyres-yokohama-a052-eu-label`), where class A's 0.0065 bound is a road tyre's; measured passenger tyres on
+/// smooth asphalt 0.0105 (`jansson-2022-kth-rolling-resistance-literature`). Gravel 0.018: CRREL's instrumented
+/// vehicle coasting on rally gravel roads, free rolling, MPG's normal surface of 0.64 cm pea stone on recycled asphalt
+/// (Buck, Coutermarsh & Shoop, ERDC/CRREL TR-10-11, 2010, p. 6; Team O'Neil's dry road 0.016; car tyres on rolled
+/// gravel 0.02, Bosch Automotive Handbook 4th ed. via Wong Table 1.1). Snow 0.015, a guess inside the packed-snow
+/// band 0.010-0.030: the hard surface's plus a compaction share (+0.002-0.015 on compact snow, Fenre & Klein-Paste
+/// 2019 via KTH 2022; hard-packed snow near the hard surface's, VTI 971A; a trailing tyre in a packed rut 0.017 of
+/// snow resistance alone, CRREL 95-7). Rock 0.02: blocks, cobbles and setts 2 × paved in HDM-4's surface factor
+/// (`bennett-greenwood-2003-hdm4-road-user-effects`; low confidence). Grass 0.05: low-pressure tyres on 10-20 cm
+/// grass 0.05-0.07 at 10-18 m/s (`pytka-2019-grass-airfield-rolling-resistance`; low). The fallback material and ice
+/// take tarmac's, a guess (ice: VTI 748A's model with no texture term stays near the hard surface's).
+/// `notes/tyre-model.md` "Rolling resistance", `notes/vehicle-dynamics-evidence.md` "Body and environment".
+pub const ROLLING_RESISTANCE: [f32; 7] = [0.0095, 0.018, 0.0095, 0.015, 0.02, 0.0095, 0.05];
+
+/// The index in [`ROLLING_RESISTANCE`] of grass: NGP's class 5 on soil (on a hard surface the class is ice).
+pub const GRASS_ROLLING: usize = 6;
 
 /// The surface under the wheel as the world gives it: the materials' classes and blend, the world's
 /// friction levels (already the world's own, wetness included), the wetness and any soil depth. Decision 3
@@ -225,7 +233,7 @@ pub struct BrushCompound {
     /// Rolling resistance coefficient per material class (the brush has none at zero slip): the resisting
     /// moment is `coefficient × load × radius`, opposing the spin, so a free-rolling wheel costs the car about
     /// this share of its load as a drag force ([`BrushCompound::rolling_coefficient`]).
-    pub rolling_resistance: [f32; 6],
+    pub rolling_resistance: [f32; 7],
     /// Vertical behaviour under load.
     pub vertical: Vertical,
     /// Friction factor per material class (by NGP's class indices), at the compound's design wetness.
@@ -246,13 +254,18 @@ impl BrushCompound {
         }
     }
 
-    /// The rolling resistance coefficient over a hit's two classes, blended (tarmac's past the table).
+    /// The rolling resistance coefficient over a hit's two classes, blended (grass for class 5 on soil, tarmac's past
+    /// the classes).
     pub fn rolling_coefficient(&self, surface: &Surface) -> f32 {
         let of = |class: u32| {
-            self.rolling_resistance
-                .get(class as usize)
-                .copied()
-                .unwrap_or(self.rolling_resistance[brush::TARMAC_CLASS as usize])
+            let index = if class == crate::tuning::ICE_CLASS && surface.soil_depth > 0.0 {
+                GRASS_ROLLING
+            } else if (class as usize) < GRASS_ROLLING {
+                class as usize
+            } else {
+                brush::TARMAC_CLASS as usize
+            };
+            self.rolling_resistance[index]
         };
         let b = surface.blend.clamp(0.0, 1.0);
         of(surface.class[0]) * (1.0 - b) + of(surface.class[1]) * b
@@ -636,14 +649,19 @@ mod tests {
         let c = default_compound();
         let tarmac = rolling(15.0, 0.0);
         let gravel = on_gravel(tarmac);
-        assert_eq!(c.rolling_coefficient(&tarmac.surface), 0.0065);
+        assert_eq!(c.rolling_coefficient(&tarmac.surface), 0.0095);
         assert_eq!(c.rolling_coefficient(&gravel.surface), 0.018);
-        // A blend is linear in its shares; a class past the table takes tarmac's.
+        // A blend is linear in its shares; a class past the table takes tarmac's (6 is no class: grass is 5 on soil).
         let half = Surface { class: [2, loose::GRAVEL_CLASS], blend: 0.5, ..tarmac.surface };
-        assert!((c.rolling_coefficient(&half) - 0.01225).abs() < 1e-7);
-        assert_eq!(c.rolling_coefficient(&Surface { class: [9, 9], ..tarmac.surface }), 0.0065);
+        assert!((c.rolling_coefficient(&half) - 0.01375).abs() < 1e-7);
+        assert_eq!(c.rolling_coefficient(&Surface { class: [9, 9], ..tarmac.surface }), 0.0095);
+        assert_eq!(c.rolling_coefficient(&Surface { class: [6, 6], ..tarmac.surface }), 0.0095);
+        // Class 5: ice on a hard surface, grass on soil.
+        let class5 = Surface { class: [5, 5], ..tarmac.surface };
+        assert_eq!(c.rolling_coefficient(&class5), 0.0095);
+        assert_eq!(c.rolling_coefficient(&Surface { soil_depth: 0.03, ..class5 }), 0.05);
         let mut t = Brush::new(c);
         let (on_tarmac, on_gravel) = (settle(&mut t, &tarmac, 300), settle(&mut t, &gravel, 300));
-        assert!((on_gravel.rolling_moment / on_tarmac.rolling_moment - 0.018 / 0.0065).abs() < 1e-3);
+        assert!((on_gravel.rolling_moment / on_tarmac.rolling_moment - 0.018 / 0.0095).abs() < 1e-3);
     }
 }

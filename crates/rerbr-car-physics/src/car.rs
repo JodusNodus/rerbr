@@ -173,9 +173,7 @@ impl Car {
     /// The tyre's rolling and left directions on the ground plane `n` for a wheel whose spin axis (out of the car) is
     /// `spin`, any frame: the left is the axle pointing left, the rolling direction `left x n`, both in the plane.
     fn ground_frame(&self, i: usize, spin: Vec3, n: Vec3) -> (Vec3, Vec3) {
-        let axle_left = spin * self.corners[i].side;
-        let fwd = axle_left.cross(n).normalize_or_zero();
-        (fwd, n.cross(fwd))
+        ground_frame(spin, n, self.corners[i].side)
     }
 
     fn wheel_pose(&self, i: usize) -> WheelPose {
@@ -320,10 +318,7 @@ impl CarPhysics for Car {
             frames[i] = (fwd_w, left_w);
             let v_fwd = v_contact.dot(fwd_w);
             let v_left = v_contact.dot(left_w);
-            // The wheel's inclination to the ground in the tyre's sign, positive with the top leaning to the wheel's
-            // left (the axle's left end falling below the ground plane): a wheel leaning out leans left on the left
-            // side and right on the right, so symmetric camber's thrusts cancel across an axle.
-            let camber_sin = -spin_world.dot(n) * self.corners[i].side;
+            let camber_sin = tyre_camber_sin(spin_world, n, self.corners[i].side);
             let contact_force = self.tyres[i].contact(&TyreInput {
                 dt,
                 load: loads[i],
@@ -524,5 +519,71 @@ impl CarPhysics for Car {
             cg: crate::support::iso_to_body(self.cg_iso).to_array(),
             angular_velocity: crate::support::iso_to_body(self.ang_vel).to_array(),
         }
+    }
+}
+
+/// The tyre's rolling and left directions on the ground plane `n` for a wheel whose spin axis (out of the car) is
+/// `spin` on side `side` (+1 left, -1 right), any frame: the left is the axle pointing left, the rolling direction
+/// `left x n`, both in the plane.
+fn ground_frame(spin: Vec3, n: Vec3, side: f32) -> (Vec3, Vec3) {
+    let axle_left = spin * side;
+    let fwd = axle_left.cross(n).normalize_or_zero();
+    (fwd, n.cross(fwd))
+}
+
+/// The wheel's inclination to the ground in the tyre's sign, positive with the top leaning to the wheel's left (the
+/// axle's left end falling below the ground plane), for the spin axis `spin` (out of the car) on side `side`: a wheel
+/// leaning out leans left on the left side and right on the right, so symmetric camber's thrusts cancel across an axle.
+fn tyre_camber_sin(spin: Vec3, n: Vec3, side: f32) -> f32 {
+    -spin.dot(n) * side
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ground_frame, tyre_camber_sin};
+    use glam::Vec3;
+    use rerbr_tyre_model::wheel::{default_compound, Brush, Input, Surface, Tyre};
+
+    /// The settled force on the car (world, ISO: x forward, y left, z up) of a wheel on side `side` rolling straight
+    /// ahead at 20 m/s on flat tarmac with camber `camber` rad (negative: the top leaning in).
+    fn rolling_force(side: f32, camber: f32) -> Vec3 {
+        // The spin axis points out of the car; negative camber lifts its outer end.
+        let spin = Vec3::new(0.0, side * camber.cos(), -camber.sin());
+        let n = Vec3::Z;
+        let (fwd, left) = ground_frame(spin, n, side);
+        let mut tyre = Brush::new(default_compound());
+        let input = Input {
+            dt: 0.007,
+            load: 4000.0,
+            v_forward: 20.0,
+            v_left: 0.0,
+            spin: 20.0 / 0.315,
+            radius: 0.315,
+            width: 0.2,
+            camber_sin: tyre_camber_sin(spin, n, side),
+            surface: Surface {
+                class: [2, 2],
+                blend: 0.0,
+                friction_static: 1.15,
+                friction_kinetic: 0.95,
+                wetness: 0.0,
+                soil_depth: 0.0,
+            },
+        };
+        let f = (0..300).map(|_| tyre.contact(&input)).last().unwrap();
+        fwd * f.forward + left * f.left
+    }
+
+    #[test]
+    fn symmetric_camber_thrusts_cancel_and_negative_camber_pushes_each_wheel_in() {
+        let camber = -2.0f32.to_radians();
+        let (l, r) = (rolling_force(1.0, camber), rolling_force(-1.0, camber));
+        // Each wheel's thrust points to the car's centre line: the left wheel's rightward, the right wheel's leftward,
+        // of a size worth having (C_gamma sin at 4 kN is about 0.05 x 85 kN/rad x 0.035, some 150 N).
+        assert!(l.y < -50.0 && r.y > 50.0, "left {l} right {r}");
+        // Straight ahead, the axle's net side force is nil.
+        assert!((l.y + r.y).abs() < 1e-3 * l.y.abs(), "net {} of {l} {r}", l.y + r.y);
+        // No camber, no thrust.
+        assert!(rolling_force(1.0, 0.0).y.abs() < 1.0);
     }
 }
