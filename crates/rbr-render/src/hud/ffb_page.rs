@@ -452,15 +452,7 @@ mod tests {
         assert_eq!((value(&p, Row::Force), p.linearity()), ("From the tyres".into(), 100));
         assert_eq!(
             p.rows(),
-            [
-                Row::Sensitivity,
-                Row::Strength,
-                Row::Smoothing,
-                Row::Force,
-                Row::Texture,
-                Row::Reset,
-                Row::Done
-            ]
+            [Row::Sensitivity, Row::Strength, Row::Smoothing, Row::Force, Row::Texture, Row::Reset, Row::Done]
         );
         p.nav(Nav::Down);
         assert_eq!(p.nav(Nav::Right), Some(Moved::Changed));

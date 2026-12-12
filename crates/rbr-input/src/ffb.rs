@@ -683,11 +683,9 @@ impl Session {
     pub fn set_model(&mut self, model: Model) {
         (self.model, self.linearity) = (model, model.linearity());
         self.write(|file| {
-            [("tyres", model.tyres), ("surface", model.surface)]
-                .into_iter()
-                .fold(file.to_owned(), |file, (key, on)| {
-                    rbr_formats::ini::set_value(&file, "ffb", key, &u8::from(on).to_string())
-                })
+            [("tyres", model.tyres), ("surface", model.surface)].into_iter().fold(file.to_owned(), |file, (key, on)| {
+                rbr_formats::ini::set_value(&file, "ffb", key, &u8::from(on).to_string())
+            })
         });
     }
 
