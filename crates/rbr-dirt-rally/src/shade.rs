@@ -51,7 +51,7 @@ pub struct Layers {
 pub struct Shader {
     details: HashMap<String, Option<Arc<Vec<u8>>>>,
     normals: HashMap<String, Option<Arc<Vec<u8>>>>,
-    blended: HashMap<(String, String, [u32; 2]), Option<Arc<Vec<u8>>>>,
+    blended: HashMap<String, Option<Arc<Vec<u8>>>>,
 }
 
 type V3 = [f64; 3];
@@ -549,7 +549,7 @@ impl Shader {
     /// A layer's texture as BC7 with its blend map's height (red) in the alpha, both read wrapped at the larger of their sizes,
     /// rolled by the layer's offset `shift`. A blend map the library lacks reads 1.
     fn blended(&mut self, library: &mut Library, layer: &str, map: &str, shift: [f32; 2]) -> Option<Arc<Vec<u8>>> {
-        let key = (layer.to_lowercase(), map.to_lowercase(), shift.map(f32::to_bits));
+        let key = format!("{}|{}|{shift:?}", layer.to_lowercase(), map.to_lowercase());
         if let Some(hit) = self.blended.get(&key) {
             return hit.clone();
         }
