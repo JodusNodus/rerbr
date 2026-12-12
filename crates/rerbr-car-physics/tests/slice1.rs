@@ -119,6 +119,41 @@ fn synthetic_settles_and_loads_sum_to_weight() {
     assert!(rest.origin_height > 0.0 && rest.origin_height < 0.25, "origin height {}", rest.origin_height);
 }
 
+/// The flat plane, but every ray cast from the left half (the car's +X side in the world) meets a vertical face: a
+/// kerb's riser or a wall under the wheel.
+struct WallLeft;
+impl rerbr_car_contract::WorldQuery for WallLeft {
+    fn ground(&self, from: [f32; 3], dir: [f32; 3], len: f32) -> Option<rerbr_car_contract::GroundHit> {
+        let mut hit = FlatPlane.ground(from, dir, len)?;
+        if from[0] > 0.0 {
+            // Nearly vertical, as RSF 504's face was (n . up 0.02): n . J clears the old 1e-3 gate.
+            hit.normal = [-0.9998, 0.0, 0.02];
+        }
+        Some(hit)
+    }
+    fn surface(&self, tag: u32) -> rerbr_car_contract::SurfaceRead {
+        FlatPlane.surface(tag)
+    }
+}
+
+#[test]
+fn a_wheel_over_a_vertical_face_hangs_instead_of_taking_a_huge_load() {
+    // Settled on the plane, then one side's rays meet vertical faces: those wheels carry nothing (the virtual-work
+    // load through a near-horizontal normal is unbounded) and the car does not jump.
+    let spec = synthetic();
+    let mut car = rerbr_car_physics::build(&spec).unwrap();
+    settle(&mut car, &mut FlatPlane, 2.0);
+    let before = car.pose().velocity;
+    car.step(STEP, &CarControl::default(), &mut WallLeft);
+    let after = car.pose().velocity;
+    let dv = ((after[0] - before[0]).powi(2) + (after[1] - before[1]).powi(2) + (after[2] - before[2]).powi(2)).sqrt();
+    let wheels = car.wheels();
+    let hanging = wheels.iter().filter(|w| !w.on_ground).count();
+    assert_eq!(hanging, 2, "one side hangs: {:?}", wheels.iter().map(|w| w.load).collect::<Vec<_>>());
+    assert!(wheels.iter().all(|w| w.load < 2.0 * car.body().mass * 9.80665), "loads bounded");
+    assert!(dv < 0.2, "no kick: dv {dv} m/s in one step");
+}
+
 #[test]
 fn synthetic_accelerates_and_brakes() {
     let spec = synthetic();
