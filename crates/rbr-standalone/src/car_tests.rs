@@ -1335,10 +1335,12 @@ fn ngp_circle_runs(
 /// (NGP's run failed), the one run at NGP's pedal.
 fn matched_brake_turn(name: &str, target: Option<f64>, run: &mut dyn FnMut(f32) -> Option<Circle>) -> Option<Circle> {
     let (mut tried, mut best): (Vec<(f64, f64)>, Option<(f64, Circle)>) = (Vec::new(), None);
+    let mut runs = Vec::new();
     let mut pedal = f64::from(BRAKE_TURN_PEDAL);
     for _ in 0..BRAKE_TURN_TRIES {
         let Some(circle) = run(pedal as f32) else { break };
         tried.push((pedal, circle.decel1));
+        runs.push(format!("{pedal:.3}:{:.2} (dr1 {:.2}, db1 {:.2})", circle.decel1, circle.dr1, circle.db1));
         let Some(target) = target else { return Some(circle) };
         let off = (circle.decel1 - target).abs() / target.abs().max(1e-6);
         if best.as_ref().is_none_or(|(b, _)| off < *b) {
@@ -1349,8 +1351,7 @@ fn matched_brake_turn(name: &str, target: Option<f64>, run: &mut dyn FnMut(f32) 
         }
         pedal = brake_pedal_toward(&tried, target);
     }
-    let runs: Vec<String> = tried.iter().map(|(p, d)| format!("{p:.3}:{d:.2}")).collect();
-    eprintln!("car-tests: {name} brake-turn pedal:decel {} toward NGP's {target:.2?} m/s2", runs.join(" "));
+    eprintln!("car-tests: {name} brake-turn pedal:decel {} toward NGP's {target:.2?} m/s2", runs.join(", "));
     best.map(|(_, c)| c)
 }
 
