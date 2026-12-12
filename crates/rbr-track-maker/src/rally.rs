@@ -59,7 +59,7 @@ pub enum Item {
     Board { arrow: Arrow, orange: bool },
     /// `anticut_board`: a 1.0 x 0.5 m board in red and white diagonal bands on two stakes.
     AntiCutBoard,
-    /// `anticut_post`: a 1 m round post in four red and white bands.
+    /// `anticut_post`: a slim 1 m round post in four red and white bands on a white foot (Spa Rally 2023's photos).
     AntiCutPost,
     /// `anticut_beacon`: an upright 0.25 x 1.0 m panel in red and white diagonal bands on a black foot.
     AntiCutBeacon,
@@ -768,8 +768,10 @@ fn anticut_post(d: &mut Drawn, p: P) {
     for k in 0..4 {
         let (a, b) = (if k == 0 { -0.15 } else { 0.25 * f64::from(k) }, 0.25 * f64::from(k + 1));
         let out = if k % 2 == 0 { &mut d.red } else { &mut d.white };
-        tube(out, [p[0], p[1], p[2] + a], [p[0], p[1], p[2] + b], 0.06, 0.06, 8, k == 3, None);
+        tube(out, [p[0], p[1], p[2] + a], [p[0], p[1], p[2] + b], 0.04, 0.04, 8, k == 3, None);
     }
+    // The foot: a low white cone, 0.36 m across on the ground.
+    tube(&mut d.white, [p[0], p[1], p[2] - 0.05], [p[0], p[1], p[2] + 0.07], 0.18, 0.07, 10, true, None);
 }
 
 /// The picture `key` over `x` by `y` (viewer right, up) facing `f`, `off` m towards it.
