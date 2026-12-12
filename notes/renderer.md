@@ -417,8 +417,12 @@ geometry `triple::Curved`, warp `curved` (`curved.wgsl`). User doc `docs/screens
   brightness (the first try) only grain. Seen (stills): Pirttikulma's gravel pebbled in the sun's patches and rough
   under the headlights, 532's shaded gravel a little, Gabiria's tarmac a fine grain, Komarov's snow lumps and darker
   blotches. Scene pass 1080p Pirttikulma cockpit 2.21 to 2.31 ms. Open: not seen in motion (shimmer under the TAA),
-  the tiling's repeat, wet roads (the film keeps the face's normal), BTB roads with a normal map (left out), a
-  switch.
+  the tiling's repeat, wet roads (the film keeps the face's normal), a switch. The switch also marks the road
+  surfaces in dry weather (else only with the grass, a sheen or the wet: no mark, no material). On a road with its
+  own normal map (`bumped`) the relief's lean is added to the map's (2026-12-13; left out before, BTB Mattila's road,
+  whose maps are near flat, stayed flat). Converted and BTB stages (stills, chase): BTB Horkka's and Mattila's gravel
+  pebbled in the sun (Mattila's coarse, cobble-like: too strong), DiRT's snow stages lumped, AC Akina's and Créquy's
+  tarmac a faint grain, Créquy's gravel verge stones.
 - Steep banks (ours; `terrain_bank`, `bank_low` in `terrain_detail.wgsl`, 2026-10-31): past about 50 degrees
   (`terrain_steep`) the stretched base colour is the textures' mean widened along the footprint's major axis to 256
   texels (`TERRAIN_BANK_WIDE`; the fall-line bands average out, the along-slope patches stay), structured by the

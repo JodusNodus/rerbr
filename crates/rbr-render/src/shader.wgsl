@@ -961,9 +961,9 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         surface = surface * terrain_detail(v, steep);
     }
     // The near ground's relief (`relief`, `terrain_detail.wgsl`): its normal bent by its material's and its
-    // own colour's slopes for the sun's and the lamps' light, the sun its stones hide, its gaps darker. Not where a normal map does it (`bumped`).
+    // own colour's slopes for the sun's and the lamps' light, the sun its stones hide, its gaps darker.
     var raised = Relief(v.normal, 1.0, 1.0);
-    if (RELIEF && detail_draw() && stage_frame() && mode.cutout == 0u && !bump_draw()) {
+    if (RELIEF && detail_draw() && stage_frame() && mode.cutout == 0u) {
         raised = relief(v, surface);
         surface = surface * raised.colour;
     }
@@ -1049,6 +1049,10 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         sun_seen *= raised.sun;
         if (bump_draw()) {
             lit.normal = bumped(v);
+            // The relief's lean on top of the normal map's (Mattila's maps are near flat: alone they left its road so).
+            if (RELIEF && dot(v.normal, v.normal) > 1e-8) {
+                sun_normal = normalize(lit.normal + raised.normal - normalize(v.normal));
+            }
         }
         colour = pow(own_light(lit, sun_seen, under_cloud) * albedo, vec3<f32>(1.0 / 2.2));
         base = colour;
