@@ -208,6 +208,19 @@ fn sin_60() -> f32 {
 /// 0.01; it is scaled to unit length; when its y is negative, the speed is scaled by `1 - min(|x / sin 60|, 1)`;
 /// otherwise the input is 0. The payload's second vector (`GetDir`) is stored by the original and not read here.
 pub fn notify_a(speed: f32, vector: [f32; 4]) -> f32 {
+    notify_a_with_sin(speed, vector, sin_60())
+}
+
+/// [`notify_a`] with a configurable full-deflection slip angle (degrees, 1..=90) in place of 60 degrees.
+pub fn notify_a_slip_angle(speed: f32, vector: [f32; 4], slip_degrees: f32) -> f32 {
+    let sin_slip = slip_degrees.to_radians().sin();
+    if sin_slip <= 0.0 {
+        return 0.0;
+    }
+    notify_a_with_sin(speed, vector, sin_slip)
+}
+
+fn notify_a_with_sin(speed: f32, vector: [f32; 4], sin_slip: f32) -> f32 {
     let speed = if speed <= 0.0 { 0.0 - speed } else { speed };
     let [x, y, ..] = vector;
     let z = 0.0_f32;
@@ -216,7 +229,7 @@ pub fn notify_a(speed: f32, vector: [f32; 4]) -> f32 {
         let scale = 1.0 / length;
         let (x, y) = (scale * x, scale * y);
         if y < 0.0 {
-            let mut across = x / sin_60();
+            let mut across = x / sin_slip;
             if across <= 0.0 {
                 across = 0.0 - across;
             }
@@ -235,6 +248,10 @@ pub fn step(cell: &Cell, a: f32, b: f32, dt: f32, speed: f32) -> f32 {
     if !cell.active || a == b {
         return a;
     }
+    step_active(cell, a, b, dt, speed)
+}
+
+fn step_active(cell: &Cell, a: f32, b: f32, dt: f32, speed: f32) -> f32 {
     let sign = if a >= 0.0 { 1.0 } else { -1.0 };
     let m = if a > 0.0 { a } else { 0.0 - a };
     let mut a = if cell.nonlinear {
@@ -346,13 +363,23 @@ pub struct Filter {
     input: Raw,
     prev: [f32; CHANNELS],
     speed: f32,
+    /// The car's forward speed and body-frame velocity vector, for a custom slip-angle fade release on sticks.
+    motion: Option<(f32, [f32; 4])>,
     /// Ours beside the grid for the steering channel (`crate::steering`); the default leaves the grid's.
     steering: Steering,
 }
 
 impl Filter {
     pub fn new(grid: Grid) -> Self {
-        Self { grid, flags: 0, input: Raw::default(), prev: [0.0; CHANNELS], speed: 0.0, steering: Steering::default() }
+        Self {
+            grid,
+            flags: 0,
+            input: Raw::default(),
+            prev: [0.0; CHANNELS],
+            speed: 0.0,
+            motion: None,
+            steering: Steering::default(),
+        }
     }
 
     /// The filter with ours for the steering channel ([`Steering::steer`]).
@@ -376,15 +403,28 @@ impl Filter {
         self.speed = speed;
     }
 
+    /// The car's forward speed and body-frame velocity vector (`notify_a_speed` clamped at 0, `notify_a_vector`),
+    /// used by stick speed fade when a custom full-deflection slip angle is active.
+    pub fn set_motion(&mut self, motion: Option<(f32, [f32; 4])>) {
+        self.motion = motion;
+    }
+
     /// `E16Filter::Tic` (0x48c500): filters every channel once from its raw value and its last output, and clears the
     /// accumulated flags. `dt` is the physics step (`MaxTimeStep`).
     pub fn tic(&mut self, dt: f32) -> Filtered {
         let channels: [f32; CHANNELS] = std::array::from_fn(|i| {
-            let (cell, a) = match i {
-                0 => self.steering.steer(self.grid.select[0], self.grid.cell(0), self.input.channels[0], self.speed),
-                _ => (*self.grid.cell(i), self.input.channels[i]),
-            };
-            step(&cell, a, self.prev[i], dt, self.speed)
+            let grid = self.grid.cell(i);
+            let raw = self.input.channels[i];
+            if i == 0 {
+                let select = self.grid.select[0];
+                let (cell, a) = self.steering.steer(select, grid, raw, self.speed);
+                if let Some(speed) = self.steering.stick_fade_speed(select, self.speed, self.motion) {
+                    // A held stick can equal the previous output while speed or slip changes the faded target.
+                    return step_active(&cell, a, self.prev[i], dt, speed);
+                }
+                return step(&cell, a, self.prev[i], dt, self.speed);
+            }
+            step(grid, raw, self.prev[i], dt, self.speed)
         });
         let out = Filtered {
             flags: self.flags,
@@ -440,7 +480,8 @@ mod tests {
     fn inactive_or_unchanged_passes_the_raw_value() {
         let c = Cell { active: false, rise: 3.0, ..Cell::INITIAL };
         assert_eq!(step(&c, 0.4, 0.0, 0.007, 0.0), 0.4);
-        assert_eq!(step(&cell(), 0.4, 0.4, 0.007, 0.0), 0.4);
+        let faded = Cell { fade: 0.5, fade_speed: 27.0, ..cell() };
+        assert_eq!(step(&faded, 0.4, 0.4, 0.007, 27.0), 0.4);
     }
 
     #[test]

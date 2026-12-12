@@ -181,6 +181,7 @@ pub struct Game {
     max_time_step: f32,
     elapsed: f64,
     filter_speed: f32,
+    filter_motion: Option<(f32, [f32; 4])>,
     last_sample: Option<StepSample>,
     race_clock: RaceClock,
     /// The penalties the race clock took so far: the outside-assistance ones and the jump start, s.
@@ -224,6 +225,7 @@ impl Game {
             max_time_step: tick::step_interval(max_time_step),
             elapsed: CLOCK_START,
             filter_speed: 0.0,
+            filter_motion: None,
             last_sample: None,
             race_clock: RaceClock::default(),
             penalties: 0.0,
@@ -512,6 +514,7 @@ impl Game {
             }
             for index in 0..nsteps {
                 self.filter.set_speed(self.filter_speed);
+                self.filter.set_motion(self.filter_motion);
                 let filtered = self.filter.tic(self.max_time_step);
                 // `CReplayManager::ClsTick` (0x4996c0) ORs the sticky flags into the entry; `E19ClsScan` clears
                 // them once it is stored.
@@ -685,13 +688,13 @@ impl Game {
         if let Some(code) = sample.outside_assistance {
             self.race_clock = self.race_clock.outside_assistance(code);
         }
+        let forward = if sample.notify_a_speed < 0.0 { 0.0 } else { sample.notify_a_speed };
         self.filter_speed = match sample.notify_a_vector {
             // `Vf28x` clamps the speed at 0 before the emit.
-            Some(vector) => {
-                filter::notify_a(if sample.notify_a_speed < 0.0 { 0.0 } else { sample.notify_a_speed }, vector)
-            }
+            Some(vector) => filter::notify_a(forward, vector),
             None => sample.notify_a_speed.abs(),
         };
+        self.filter_motion = sample.notify_a_vector.map(|vector| (forward, vector));
         let distance = driveline::sample_x(&self.driveline_values, sample.driveline_parameter);
         let mut checkpoint = None;
         let elapsed = self.elapsed;

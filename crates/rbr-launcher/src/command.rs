@@ -2044,6 +2044,20 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 
+    #[test]
+    fn stick_speed_fade_passes_six_part_steering_flag() {
+        let Some((here, mut form)) = real_form(
+            "command-stick-fade",
+            "[steering]\nstick_fade = 55\nstick_fade_speed = 180\nstick_slip_angle = 25\n",
+            false,
+        ) else {
+            return;
+        };
+        let args = launch(&mut form);
+        assert_eq!(value(&args, "--stick-steering").as_deref(), Some("3,5,100,55,50,25"));
+        std::fs::remove_dir_all(here).unwrap();
+    }
+
     // A live end-to-end test of a built event through the launcher's turns (the old two-stage 1.02 season test's
     // successor) is still to write: it needs the events' stage launch (`Form::start_championship_stage`) and `Event` wired
     // for the service and bulletins.
