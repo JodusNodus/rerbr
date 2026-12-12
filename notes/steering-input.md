@@ -61,7 +61,9 @@ Two layers, both ours, both on the input side:
   `1 - min(|sin(slip)| / sin(stick_slip_angle), 1)`. At or beyond `stick_slip_angle` (1–90°), full lock is
   available again. The filter recomputes the faded target even with the stick held steady, so the fall rate
   brings steering back to the reduced limit as the car straightens.
-- `--stick-steering` accepts both `RISE,FALL,CURVE` (fade off) and `RISE,FALL,CURVE,FADE,FADE_SPEED,SLIP_ANGLE`.
+- `--stick-steering` accepts both `RISE,FALL,CURVE` (fade off) and `RISE,FALL,CURVE,FADE,FADE_SPEED_MPS,SLIP_ANGLE`.
+  The launcher and the settings file use km/h. Divide by 3.6 for the command line (m/s). For example,
+  `--stick-steering 3,5,100,55,50,25` sets 55 % fade at 180 km/h with full lock available at 25° of slip.
 - The grid itself (a profile's, the INI's) is not changed: ours sits beside it in the filter, so the profile's words
   and `Grid::from_profile` stay the 1.02's.
 - Defaults (ours, to tune by driving): stick dead zone 5 %, saturation 95 %, rise 3.0/s, fall 5.0/s (0.33 s to full
