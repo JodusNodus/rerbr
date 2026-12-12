@@ -385,6 +385,17 @@ impl Kinematics {
         }
     }
 
+    /// The road wheel's steer angle at element travel 0 and rack travel `rack` (m, positive rightward), rad: its
+    /// heading turned from the centred rack's, positive to the left (a left wheel's rightward lock is its outer).
+    pub fn steer_angle(&self, rack: f32) -> f32 {
+        let heading = |rack: f32| {
+            let s = self.at(0.0, rack).spin_axis;
+            s.y.atan2(s.x)
+        };
+        let d = heading(rack) - heading(0.0);
+        (d + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI
+    }
+
     /// The road wheel's turn per metre of rightward rack at init, rad/m (positive), for the steering's reads.
     pub fn steer_gain(&self) -> f32 {
         if self.ns < 2 {

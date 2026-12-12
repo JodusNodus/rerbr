@@ -35,6 +35,15 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
         .ok_or("steering: the core gives no rack travel at full lock")? as f32;
     let rack_full = rack_full.abs();
     let rack_per_turn = spec.steering.rack_travel_per_turn.map(|v| v.abs() as f32).unwrap_or(0.0);
+    // The straight table's steering arm: the rack's travel at full lock over the core's road-wheel lock, so full rack
+    // gives that lock; the documented constant where the core states none. A strut table's linkage gives its own
+    // lock, and the stated one is only a check there.
+    let steering_arm = spec
+        .steering
+        .road_wheel_lock_rad
+        .filter(|l| l.is_finite() && *l > 0.05 && *l < 1.2)
+        .map(|l| rack_full / l as f32)
+        .unwrap_or(defaults::STEERING_ARM);
 
     let mut corners = Vec::with_capacity(4);
     for i in 0..4 {
@@ -114,7 +123,7 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
                     motion_ratio,
                     q_range,
                     rack_full,
-                    defaults::STEERING_ARM,
+                    steering_arm,
                     front,
                 )
             });

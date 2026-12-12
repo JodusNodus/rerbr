@@ -35,6 +35,18 @@ pub struct AxleGeometry {
     pub track: Option<f64>,
     /// The left wheel's hardpoints at rest (`None` for a kind whose linkage is not recorded).
     pub hardpoints: Option<Hardpoints>,
+    /// The steering axis at rest, wheels straight (`derive::steering_axis` over the hardpoints; caster 2-6.5°, KPI
+    /// 9-15° on road and rally fronts, `notes/vehicle-dynamics-evidence.md`, front axle geometry row). Caster, rad,
+    /// positive with the axis's top behind its foot.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub caster: Option<f64>,
+    /// Kingpin inclination, rad, positive with the axis's top inboard.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kingpin_inclination: Option<f64>,
+    /// Scrub radius, m: from where the steering axis meets the ground to the contact patch's centre, across the
+    /// car, positive with the axis meeting the ground inboard of the patch.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scrub_radius: Option<f64>,
 }
 
 /// One wheel's suspension geometry.

@@ -245,6 +245,35 @@ pub struct Driveline {
     pub gear_disengage_time: Option<f64>,
     /// The delay between a shift request and the actuator starting, s.
     pub shift_latency: Option<f64>,
+    /// How the driver shifts the gearbox. Picks the shift-time fallbacks where the times above are absent
+    /// (`notes/vehicle-dynamics-evidence.md` "Driveline", `SHIFT_LATENCY` row).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gearbox_kind: Option<GearboxKind>,
+    /// An upshift's and a downshift's time without drive, s: the gear out plus the next gear's engagement
+    /// (`gear_disengage_time + gear_engage_time`; the latency before it is `shift_latency`), as a source states a whole
+    /// shift (AC's `CHANGE_UP_TIME`/`CHANGE_DN_TIME`). Where stated it sets that direction's length; the split between
+    /// out and engage stays the phase times' (stated or fallback).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shift_time_up: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shift_time_down: Option<f64>,
+    /// The clutch's torque capacity fully engaged, N·m (AC's `[CLUTCH] MAX_TORQUE`). Absent: 1.6 × the engine's
+    /// peak torque (`notes/vehicle-dynamics-evidence.md` "Driveline", `CLUTCH_CAPACITY_FACTOR` row).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clutch_capacity: Option<f64>,
+}
+
+/// How the driver shifts the gearbox (the actuator, not the gear's engagement: dog or synchro is not stated, the
+/// evidence's shift times differ by actuator only).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GearboxKind {
+    /// A gate and a clutch pedal: about 0.3-0.5 s a shift.
+    HPattern,
+    /// A sequential box by a lever: about 0.10-0.15 s.
+    SequentialManual,
+    /// A sequential box by paddles and an actuator: about 0.05 s up, half again down.
+    SequentialPaddle,
 }
 
 /// One wheel's brake.
@@ -323,6 +352,11 @@ pub struct Steering {
     /// Steering wheel angle over road wheel angle (a magnitude), as a source states it.
     #[serde(default)]
     pub ratio: Option<f64>,
+    /// The inner road wheel's steer angle at full lock, radians (the larger of the two; road cars 33-37°,
+    /// `notes/vehicle-dynamics-evidence.md` "Wheels, brakes, suspension, steering", `STEERING_ARM` row). Where the
+    /// suspension's linkage is known it gives the angle and this is a check; else the steering arm derives from it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub road_wheel_lock_rad: Option<f64>,
 }
 
 /// One axle's tyre size (radius included, where a source gives different tyres front and rear): the wheel
@@ -353,6 +387,11 @@ pub struct TyreAxle {
     /// `hub + hub_offset * spin_axis`. `None` reads as 0 (a source that states its geometry at the wheel centre).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hub_offset: Option<f64>,
+    /// The tyre's vertical (radial) stiffness, N/m at its working pressure: the spring between the rim and the
+    /// ground (190-260 kN/m for a road tyre at 1.8-2.5 bar, `notes/vehicle-dynamics-evidence.md`, tyre vertical
+    /// stiffness row). For a wheel-hop degree of freedom; no physics reads it yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vertical_stiffness: Option<f64>,
 }
 
 impl Steering {
@@ -1153,7 +1192,9 @@ fn migrate_v3(text: &str) -> Result<Car, String> {
 
 /// Sets one patch entry in the car's JSON: a value at a field path (the names provenance uses). An unknown
 /// path is an error; a `setup.<parameter>.<min|max|step>` entry may open a parameter the car does not list.
-fn set_patch_path(root: &mut serde_json::Value, path: &str, value: serde_json::Value) -> Result<(), String> {
+/// Sets `path` in the car's JSON. `Ok(true)` when the path's last key was absent (a field serialized only when set):
+/// the caller checks that the field exists ([`Car::resolve`]).
+fn set_patch_path(root: &mut serde_json::Value, path: &str, value: serde_json::Value) -> Result<bool, String> {
     use serde_json::Value;
     let unknown = || format!("patch path {path}: unknown");
     let segs: Vec<&str> = path.split('.').collect();
@@ -1169,7 +1210,7 @@ fn set_patch_path(root: &mut serde_json::Value, path: &str, value: serde_json::V
             .entry(param)
             .or_insert_with(|| serde_json::json!({ "min": null, "max": null, "step": null }));
         entry.as_object_mut().ok_or_else(unknown)?.insert(segs.last().unwrap().to_string(), value);
-        return Ok(());
+        return Ok(false);
     }
     let index_of = |parent: &str, seg: &str| -> Option<usize> {
         match parent {
@@ -1204,21 +1245,18 @@ fn set_patch_path(root: &mut serde_json::Value, path: &str, value: serde_json::V
             .and_then(Value::as_array_mut)
             .ok_or_else(unknown)?;
         *arr.get_mut(index).ok_or_else(unknown)? = value;
-        return Ok(());
+        return Ok(false);
     }
     match current {
         Value::Array(arr) => {
             *arr.get_mut(index_of(parent, last).ok_or_else(unknown)?).ok_or_else(unknown)? = value;
         }
         Value::Object(map) => {
-            if !map.contains_key(last) {
-                return Err(unknown());
-            }
-            map.insert(last.to_string(), value);
+            return Ok(map.insert(last.to_string(), value).is_none());
         }
         _ => return Err(unknown()),
     }
-    Ok(())
+    Ok(false)
 }
 
 impl Car {
@@ -1297,18 +1335,33 @@ impl Car {
             }
         }
         let mut root = serde_json::to_value(self).map_err(|e| format!("car: {e}"))?;
+        // Paths whose key the car's JSON lacked: an optional field left out while unset, or an unknown one.
+        let mut added = Vec::new();
         if let Some(v) = &variant_name {
             let entry = self.variants.get(v).ok_or_else(|| format!("variant {v}: the car has none"))?;
             for (path, value) in &entry.patch {
-                set_patch_path(&mut root, path, value.clone())?;
+                if set_patch_path(&mut root, path, value.clone())? {
+                    added.push((path, value));
+                }
             }
         }
         if let Some(name) = setup {
             for (path, value) in &self.setups[name].patch {
-                set_patch_path(&mut root, path, value.clone())?;
+                if set_patch_path(&mut root, path, value.clone())? {
+                    added.push((path, value));
+                }
             }
         }
         let mut car: Car = serde_json::from_value(root).map_err(|e| format!("patched car: {e}"))?;
+        // A known field set to a value is in the patched car's JSON; an unknown one was dropped by the read.
+        if added.iter().any(|(_, v)| !v.is_null()) {
+            let mut back = serde_json::to_value(&car).map_err(|e| format!("car: {e}"))?;
+            for (path, value) in added.into_iter().filter(|(_, v)| !v.is_null()) {
+                if set_patch_path(&mut back, path, value.clone())? {
+                    return Err(format!("patch path {path}: unknown"));
+                }
+            }
+        }
         car.variants.clear();
         car.setups.clear();
         Ok(car)
@@ -1414,6 +1467,7 @@ impl Car {
                 kind_name: Some(axle.kind_name.clone()),
                 track: Some(axle.track),
                 hardpoints: axle.hardpoints,
+                ..AxleGeometry::default()
             };
         }
         car.steering.steering_wheel_lock_rad = v1.steering.lock_deg.map(f64::to_radians);
@@ -1517,6 +1571,50 @@ mod tests {
         assert_eq!(car.resolve(Some("gravel"), None).unwrap().suspension[0].top_mounts, vec![[1.0, 2.0, 3.0]]);
         assert!(car.resolve(Some("snow"), None).is_err());
         assert!(car.resolve(Some("gravel"), Some("nope")).is_err());
+    }
+
+    #[test]
+    fn the_optional_driveline_steering_and_tyre_fields_round_trip_and_patch() {
+        let mut car = Car::new("t");
+        // Absent: not written, so a car without them reads and writes as before.
+        let text = car.to_json();
+        for key in ["gearbox_kind", "shift_time_up", "clutch_capacity", "road_wheel_lock_rad", "vertical_stiffness"] {
+            assert!(!text.contains(key), "{key}");
+        }
+        car.driveline.gearbox_kind = Some(GearboxKind::SequentialPaddle);
+        car.driveline.shift_time_up = Some(0.04);
+        car.driveline.shift_time_down = Some(0.06);
+        car.driveline.clutch_capacity = Some(650.0);
+        car.steering.road_wheel_lock_rad = Some(0.58);
+        car.tyres[1].vertical_stiffness = Some(230_000.0);
+        car.axle_geometry[0].caster = Some(0.06);
+        car.axle_geometry[0].kingpin_inclination = Some(0.23);
+        car.axle_geometry[0].scrub_radius = Some(0.012);
+        car.provenance.insert("driveline.clutch_capacity".into(), Source::Ac);
+        let text = car.to_json();
+        assert!(text.contains("\"sequential_paddle\""));
+        assert_eq!(Car::from_json(&text).unwrap(), car);
+        // A variant patches a field the base leaves unset (absent from the base's JSON).
+        let mut base = Car::new("t");
+        base.variants.insert(
+            "gravel".into(),
+            Variant {
+                surfaces: vec!["gravel".into()],
+                patch: BTreeMap::from([
+                    ("tyres.front.vertical_stiffness".into(), serde_json::json!(200_000.0)),
+                    ("driveline.clutch_capacity".into(), serde_json::json!(500.0)),
+                    ("driveline.gearbox_kind".into(), serde_json::json!("h_pattern")),
+                ]),
+            },
+        );
+        let gravel = base.resolve(Some("gravel"), None).unwrap();
+        assert_eq!(gravel.tyres[0].vertical_stiffness, Some(200_000.0));
+        assert_eq!(gravel.driveline.clutch_capacity, Some(500.0));
+        assert_eq!(gravel.driveline.gearbox_kind, Some(GearboxKind::HPattern));
+        assert_eq!(Car::from_json(&base.to_json()).unwrap(), base);
+        // An unknown key is still refused, absent or not.
+        base.variants.get_mut("gravel").unwrap().patch.insert("driveline.no_such".into(), serde_json::json!(1.0));
+        assert!(base.resolve(Some("gravel"), None).unwrap_err().contains("driveline.no_such"));
     }
 
     #[test]
