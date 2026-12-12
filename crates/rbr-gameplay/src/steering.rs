@@ -2,7 +2,7 @@
 //!
 //! The device side ([`stick`]) reads a stick's round gate as square and takes its dead zone and saturation; the poll
 //! then selects the filter's stick cell ([`STICK_CELL`]), which the 1.02 poll never selects. In the filter
-//! ([`Steering::steer`]) the stick's target follows the speed curve ([`shaped`]) and steps at our rates with no fade;
+//! ([`Steering::steer`]) the stick's target follows the speed curve ([`shaped`]) and steps at our rates with optional speed fade;
 //! the keys' cell steps at our rates with the grid's fade. Without [`Steering`]'s parts the grid steps as the 1.02's.
 
 use crate::filter::Cell;
@@ -146,17 +146,17 @@ impl Steering {
         }
     }
 
-    /// The speed input for `step`'s speed fade (`speed_scale`): on a stick with speed fade active and live car
-    /// velocity `motion`, scales forward speed down to 0 by `stick.slip_angle` degrees of car slip.
-    pub fn fade_speed(&self, select: u32, speed: f32, motion: Option<(f32, [f32; 4])>) -> f32 {
-        if select == STICK_CELL {
-            if let Some(stick) = self.stick.filter(|s| s.fade > 0.0) {
-                if let Some((fwd, vector)) = motion {
-                    return crate::filter::notify_a_slip_angle(fwd, vector, stick.slip_angle);
-                }
-            }
+    /// Only the custom stick with fade enabled needs to recompute the target for a held input.
+    /// Without live motion, use the filter's usual speed.
+    pub(crate) fn stick_fade_speed(&self, select: u32, speed: f32, motion: Option<(f32, [f32; 4])>) -> Option<f32> {
+        let stick = self.stick?;
+        if select != STICK_CELL || stick.fade == 0.0 {
+            return None;
         }
-        speed
+        Some(match motion {
+            Some((fwd, vector)) => crate::filter::notify_a_slip_angle(fwd, vector, stick.slip_angle),
+            None => speed,
+        })
     }
 }
 
@@ -459,7 +459,7 @@ mod tests {
         filter.set_motion(Some((50.0, [0.0, -50.0, 0.0, 0.0])));
         let straight = (0..100).map(|_| filter.tic(DT).channels[0]).last().unwrap();
         assert!((straight - 0.5).abs() < 1e-5, "{straight}");
-        // Sliding at 15 degrees (half of sin 30 is ~0.517): partial release.
+        // Sliding at 15 degrees (sin 15 / sin 30 is ~0.518): partial release.
         let angle_15 = 15.0_f32.to_radians();
         let vec_15 = [50.0 * angle_15.sin(), -50.0 * angle_15.cos(), 0.0, 0.0];
         filter.set_speed(crate::filter::notify_a(50.0, vec_15));
@@ -473,5 +473,27 @@ mod tests {
         filter.set_motion(Some((50.0, vec_30)));
         let full_slide = (0..100).map(|_| filter.tic(DT).channels[0]).last().unwrap();
         assert_eq!(full_slide, 1.0);
+        // Hold the stick at the stop while the car straightens. Fade must take effect again at the fall rate.
+        filter.set_speed(50.0);
+        filter.set_motion(Some((50.0, [0.0, -50.0, 0.0, 0.0])));
+        let first = filter.tic(DT).channels[0];
+        assert_eq!(first, 1.0 - stick.rates.fall * 0.5 * DT);
+        assert_eq!((0..100).map(|_| filter.tic(DT).channels[0]).last(), Some(0.5));
+    }
+
+    #[test]
+    fn speed_fade_engages_when_accelerating_with_the_stick_held() {
+        use crate::filter::{Filter, Grid, Raw};
+        let grid = Grid::from_settings(&crate::ini::Ini::default());
+        let stick = Stick { fade: 0.5, fade_speed: 50.0, ..Stick::default() };
+        let mut filter = Filter::new(grid).with_steering(Steering { stick: Some(stick), keys: None });
+        let mut raw = Raw::default();
+        (raw.channels[0], raw.select[0]) = (-1.0, STICK_CELL);
+        filter.notify(&raw);
+        for (speed, expected) in [(0.0, -1.0), (25.0, -0.75), (50.0, -0.5)] {
+            filter.set_speed(speed);
+            filter.set_motion(Some((speed, [0.0, -speed, 0.0, 0.0])));
+            assert_eq!((0..100).map(|_| filter.tic(DT).channels[0]).last(), Some(expected));
+        }
     }
 }
