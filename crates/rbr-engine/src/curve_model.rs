@@ -7,7 +7,9 @@
 //! `(1 - throttle) · brake_coefficient · max_torque · (speed / rev limit)`, so the braking at the limit under a
 //! closed throttle is the coefficient's share of peak torque and it tapers linearly to nothing at a standstill.
 //! The idle hold is the slice-1 governor (a clamped gain on the speed error below idle, acting under 5 %
-//! throttle): the model's own constants, not the car's data. Air pressure, temperature and the turbo are not
+//! throttle): the model's own constants, not the car's data. It only adds torque: an idle valve opens below idle and
+//! is shut above it, where the closed-throttle braking is the whole of the engine's drag (the governor pulling at its
+//! clamp above idle had trebled the engine braking on a lift, 0.35 of peak torque on top of the coefficient's). Air pressure, temperature and the turbo are not
 //! read: a curve already states the torque the fitted engine makes.
 
 use crate::{Inputs, Model, Params};
@@ -106,8 +108,7 @@ impl Model for CurveModel {
         let braking = (1.0 - throttle) * self.brake_coefficient * self.max_torque * frac;
         let friction = finite(input.friction, 0.0) * (speed / FRICTION_FADE).clamp(-1.0, 1.0);
         let idle = if throttle < IDLE_PEDAL && !at_limit {
-            (IDLE_GAIN * (self.idle_speed - speed))
-                .clamp(-self.max_torque * IDLE_MAX_FRACTION, self.max_torque * IDLE_MAX_FRACTION)
+            (IDLE_GAIN * (self.idle_speed - speed)).clamp(0.0, self.max_torque * IDLE_MAX_FRACTION)
         } else {
             0.0
         };
@@ -157,9 +158,11 @@ mod tests {
         // At the idle speed the governor is 0 and the braking is the coefficient tapered by idle/limit.
         let idle_braking = at(&mut m, 1000.0, 0.0);
         assert!((idle_braking + 0.25 * 400.0 / 7.0).abs() < 0.1, "{idle_braking}");
-        // Halfway to the limit the governor is clamped at its most (below idle by far), braking plus hold.
+        // Halfway to the limit the governor is shut (above idle): the braking alone.
         let mid = at(&mut m, 3500.0, 0.0);
-        assert!((mid - (-0.5 * 0.25 * 400.0 - 0.35 * 400.0)).abs() < 0.1, "{mid}");
+        assert!((mid + 0.5 * 0.25 * 400.0).abs() < 0.1, "{mid}");
+        // Below idle the governor holds, up to its clamp.
+        assert!((at(&mut m, 0.0, 0.0) - 0.35 * 400.0).abs() < 0.1);
     }
 
     #[test]
