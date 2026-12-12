@@ -453,7 +453,8 @@ impl Form {
         };
         let settings = Settings {
             car: self.car().map(|c| c.name.clone()),
-            map: Some(self.catalog.maps[self.map].number),
+            // No stage listed (no install, or the last one removed): keep the saved one.
+            map: self.catalog.maps.get(self.map).map(|m| m.number).or(viewer.map),
             circuit: self.circuit.map,
             circuit_laps: Some(self.circuit.laps),
             circuit_notes: Some(self.circuit.pace_notes),
@@ -745,7 +746,7 @@ mod tests {
     fn load_with_no_install_and_no_content_is_empty() {
         let player = crate::test_dir("settings-no-install-empty");
         let settings_file = player.join(crate::SETTINGS_FILE);
-        let settings = Settings { no_install: Some(true), ..Settings::default() };
+        let settings = Settings { no_install: Some(true), map: Some(54), ..Settings::default() };
         std::fs::write(&settings_file, settings.to_text()).unwrap();
         let start = crate::test_start(settings_file.clone(), None, None);
         let mut form = load(&start, read_settings(&settings_file)).expect("no-install empty loads");
@@ -758,6 +759,9 @@ mod tests {
         assert!(form.ghost_weather().is_none());
         assert!(form.selection().is_err());
         assert!(form.catalog.startable_maps(&form.season).is_empty());
+        // Saving with no stage keeps the saved one (#15: it indexed the empty list).
+        assert!(form.save());
+        assert_eq!(read_settings(&settings_file).map, Some(54));
         std::fs::remove_dir_all(&player).unwrap();
     }
 
