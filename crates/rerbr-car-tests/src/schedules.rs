@@ -491,11 +491,12 @@ fn trace_file(name: &str) -> Option<std::io::BufWriter<std::fs::File>> {
 /// Diagnostics: with `RERBR_CT_TRACE_DIR` set, each pad run writes one CSV there (`<n>-pad-<kind>.csv`): time, the
 /// run's seconds, position (the pose's origin), heading (rad), speed, sideslip (deg, counter-clockwise from the nose to the velocity),
 /// gear, engine speed, clutch, the control (steering positive right), the body's angular velocity (yaw, rad/s, the
-/// contract body's z) and per wheel the load, rim speed, slips, lateral force and strut travel.
+/// contract body's z), roll (rad, positive with the left side up) and pitch (rad, nose up) and per wheel the load, rim
+/// speed, slips, lateral force and strut travel.
 fn pad_dump_file(man: Manoeuvre) -> Option<std::io::BufWriter<std::fs::File>> {
     use std::io::Write;
     let mut w = trace_file(&format!("pad-{:?}", man.kind).to_lowercase())?;
-    let mut head = String::from("t,since,x,y,z,yaw,v,beta,gear,engine,clutch,thr,brk,steer,wz");
+    let mut head = String::from("t,since,x,y,z,yaw,v,beta,gear,engine,clutch,thr,brk,steer,wz,roll,pitch");
     for col in ["load", "rim", "sx", "sy", "fy", "travel"] {
         for k in 0..4 {
             head.push_str(&format!(",{col}{k}"));
@@ -526,6 +527,8 @@ fn pad_dump_row(w: &mut impl std::io::Write, car: &dyn CarPhysics, t: f64, since
         c.steering,
         car.body().angular_velocity[2],
     );
+    let (left, up) = (p.rotate([1.0, 0.0, 0.0]), p.rotate([0.0, 0.0, 1.0]));
+    row.push_str(&format!(",{:.6},{:.6}", left[2].atan2(up[2]), f[2].asin()));
     let cols: [fn(&rerbr_car_contract::WheelRead) -> f32; 6] = [
         |w| w.load,
         |w| w.rim_speed,
