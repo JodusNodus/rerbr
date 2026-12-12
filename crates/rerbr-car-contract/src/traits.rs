@@ -30,6 +30,13 @@ pub struct WheelRead {
     pub surface: Option<u32>,
     /// Whether the wheel is on the ground.
     pub on_ground: bool,
+    /// The tyre's lateral force on the car, N, along the wheel's left (positive leftward); 0 airborne.
+    pub lateral_force: f32,
+    /// The tyre's aligning moment about the ground normal through the contact, N·m (positive leftward,
+    /// counter-clockwise from above; the pneumatic trail's part included); 0 airborne.
+    pub aligning_moment: f32,
+    /// The contact point's velocity along the wheel's rolling direction, m/s (positive forward); 0 airborne.
+    pub contact_forward_speed: f32,
 }
 
 /// The driveline as presentation and tests read it.

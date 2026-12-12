@@ -59,6 +59,7 @@
 
 #[cfg(test)]
 use crate::boot;
+use crate::physics::physical::{self, Physical, PhysicalStep};
 use crate::physics::Runner;
 use crate::saves::Saves;
 use crate::stage::StageData;
@@ -191,6 +192,9 @@ pub struct Live<'a> {
     ffb_levers: Option<rbr_ffb::tyre_ffb::Levers>,
     /// `--ffb-surface`: the road's texture added to the force from the tyres (`surface_ffb`).
     ffb_surface: Option<rbr_ffb::surface_ffb::Texture>,
+    /// `--physics physical`: our physical car, stepped in place of NGP's ([`Live::set_physical_car`]); NGP's car
+    /// stays parked in the booted world, its image read only for the stage and the static words.
+    physical: Option<Physical>,
 }
 
 /// What follows a championship stage (`--rally-next`): the end page of a finish in a car that can't drive is 0x18
@@ -336,6 +340,11 @@ impl<'a> Live<'a> {
         self.lap_events.extend(events);
     }
 
+    /// Our physical car, when it steps in place of NGP's (`--physics physical`).
+    pub(crate) fn physical(&self) -> Option<&Physical> {
+        self.physical.as_ref()
+    }
+
     /// The physics runner the live run steps: readers take it, not the image.
     pub fn runner(&self) -> &rbr_physics::step::runner::Runner {
         &self.playback.runner
@@ -401,6 +410,12 @@ impl<'a> Live<'a> {
     /// or the front tyres' with the command's trail and texture weight ([`Live::set_ffb_tyres`]).
     pub fn set_ffb_model(&mut self, bits: u32) {
         use rbr_recording::realtime::{FORCE_LEVERS, FORCE_SURFACE, FORCE_TYRES};
+        if self.physical.is_some() {
+            eprintln!(
+                "rbr-standalone: the physical car's wheel force is its tyres' (fixed trail), whatever the menu's model"
+            );
+            return;
+        }
         let on = |bit: u32| bits & bit != 0;
         let (trail, weight) = self.ffb_choices;
         let tyres = on(FORCE_TYRES);
@@ -438,6 +453,9 @@ impl<'a> Live<'a> {
     /// force; `--ffb-levers` keeps its caster part the same way). NGP's reads the car's store over the held typed
     /// state, without lowering it (it runs after every frame).
     pub fn wheel_force(&self) -> f32 {
+        if let Some(car) = &self.physical {
+            return car.wheel_force();
+        }
         let runner = &self.playback.runner;
         if let Some(trail) = self.ffb_tyres {
             let adds = runner.take_steer_torques();
@@ -468,6 +486,40 @@ impl<'a> Live<'a> {
     /// its models back to their start at each restart; NGP 7's replaces nothing.
     pub fn set_physics(&mut self, profile: crate::profile::Profile, car: rbr_engine::Car) -> Result<(), String> {
         crate::physics::fit_physics(&self.playback, profile, &car)
+    }
+
+    /// `--physics physical`: `car` (built from `spec`) steps in place of NGP's car from here on, placed at the boot's
+    /// start and settled there at the game's step; its wheel force is its front tyres' with the mechanical `trail`
+    /// (m, `--ffb-tyres`), through NGP's curve at the car's sensitivity (the boot's setup word, read once).
+    pub fn set_physical_car(&mut self, car: rerbr_car_physics::Car, spec: &rbr_car_spec::car::Car, trail: f32) {
+        let runner = &self.playback.runner;
+        let start = physical::start_pose(&car, runner);
+        let line = physical::drive_line(runner, &self.stage.track);
+        let mut world = rbr_physics::step::read::StageWorld::new(runner);
+        let mut car = Physical::new(car, spec, line, start, Some((&mut world, self.clock.step)));
+        car.set_ffb(physical::Ffb::of(spec, runner, trail));
+        self.physical = Some(car);
+        self.last = self.first_physical_picture();
+    }
+
+    /// The physical car's picture before anything drove (the countdown repeats it), as [`Live::first_picture`] is
+    /// NGP's.
+    fn first_physical_picture(&self) -> Picture {
+        let splits = split_record(&self.game, self.stage, None);
+        let mut last = self.physical_picture(race_hud(self.game.race_clock(), 0.0), &splits);
+        last.dash = self.dash((None, None), &[]);
+        last
+    }
+
+    /// The answer's records for the physical car: the parked NGP car's static records (scenery, damage, sensors,
+    /// NGP's sound words, tyre temperatures) with the car's own in place of its frame, HUD, force, sound, gearbox and
+    /// FMOD block.
+    fn physical_picture(&self, race: rbr_recording::hud::RaceHud, splits: &rbr_recording::splits::Splits) -> Picture {
+        let runner = &self.playback.runner;
+        let car = self.physical.as_ref().expect("the physical car");
+        let dampers = picture::damper_frame(runner, &[]);
+        let handles = self.stage.interactive_handle_end;
+        Picture::of(runner, race, splits, handles, &[], &self.detach, dampers, None).with_physical(car, race)
     }
 
     /// `--replay-tyre`: the tyre model `name` on the loaded car from this step on ([`crate::physics::switch_tyre_model`]).
@@ -514,14 +566,7 @@ impl<'a> Live<'a> {
         };
         let seconds = self.frame_seconds * f64::from(periods);
         self.now += seconds;
-        let mut physics = Runner {
-            playback: &self.playback,
-            track: &self.stage.track,
-            own_step: false,
-            word6,
-            substeps: 1,
-            tyre_max: self.pending.tyre_max,
-        };
+
         // The viewer's call for help goes through the game's gate, as the pause menu's does.
         let input = match control {
             Control::Recorded(control, ..) => FrameInput {
@@ -533,7 +578,13 @@ impl<'a> Live<'a> {
                 ..FrameInput::default()
             },
             Control::Input(input) => FrameInput {
-                raw: poll(&input, &rbr_physics::step::read::poll_state(&self.playback.runner)),
+                raw: poll(
+                    &input,
+                    &self.physical.as_ref().map_or_else(
+                        || rbr_physics::step::read::poll_state(&self.playback.runner),
+                        Physical::poll_state,
+                    ),
+                ),
                 help_call: input.flags & CALL_FOR_HELP != 0,
                 acknowledge: input.flags & ACCEPT_MESSAGE != 0,
                 confirm: input.flags & ACCEPT_MESSAGE != 0,
@@ -542,11 +593,39 @@ impl<'a> Live<'a> {
             },
         };
         let runs = self.playback.runner.runs();
+        let mut tyre_max = self.pending.tyre_max;
         let events = panic::catch_unwind(AssertUnwindSafe(|| {
-            self.game.frame_with(self.now, input, &mut physics, &mut (&mut self.school, &mut self.laps))
+            let rules = &mut (&mut self.school, &mut self.laps);
+            match self.physical.as_mut() {
+                // Our car: one car step per game step, against the booted stage.
+                Some(car) => {
+                    let mut world = rbr_physics::step::read::StageWorld::new(&self.playback.runner);
+                    let mut physics = PhysicalStep {
+                        car,
+                        world: &mut world,
+                        playback: &self.playback,
+                        track: &self.stage.track,
+                        dt: self.clock.step,
+                    };
+                    self.game.frame_with(self.now, input, &mut physics, rules)
+                }
+                None => {
+                    let mut physics = Runner {
+                        playback: &self.playback,
+                        track: &self.stage.track,
+                        own_step: false,
+                        word6,
+                        substeps: 1,
+                        tyre_max,
+                    };
+                    let events = self.game.frame_with(self.now, input, &mut physics, rules);
+                    tyre_max = physics.tyre_max;
+                    events
+                }
+            }
         }))
         .map_err(|e| self.stop_text(e.as_ref(), runs))?;
-        self.pending.tyre_max = physics.tyre_max;
+        self.pending.tyre_max = tyre_max;
         self.collect_lap_events();
         self.time_of_day = self.time_of_day.map(|t| t + seconds as f32);
         if events.substeps.is_empty() && events.tick_state == State::Countdown {
@@ -630,30 +709,38 @@ impl<'a> Live<'a> {
     fn picture(&mut self) {
         let pending = std::mem::take(&mut self.pending);
         let Some(race_clock) = pending.race_clock else { return };
-        let mut tyres = self.playback.runner.take_tyre_particles();
-        if pending.substeps > 1 {
-            tyres = last_per_wheel(tyres);
+        if self.physical.is_some() {
+            // Our car: no tyre particles, damper payloads, engine fires or particle events (NGP's image never
+            // steps, so its queues stay empty; `notes/physical-live-plan.md`).
+            let splits = split_record(&self.game, self.stage, self.saves.as_ref());
+            self.last = self.physical_picture(race_hud(race_clock, self.penalties), &splits);
+        } else {
+            let mut tyres = self.playback.runner.take_tyre_particles();
+            if pending.substeps > 1 {
+                tyres = last_per_wheel(tyres);
+            }
+            let splits = split_record(&self.game, self.stage, self.saves.as_ref());
+            // The wheel frame finish's damper reset, which the physics step does not run: emit each strut's payload
+            // as a typed event and reset its words, so SND1 carries the frame's payloads as the original's signal
+            // traffic does ([`rbr_physics::step::read::damper_payloads`], unheld pointers, lowered once after the reset).
+            let dampers = rbr_physics::step::read::damper_payloads(&self.playback.runner);
+            self.last = Picture::of(
+                &self.playback.runner,
+                race_hud(race_clock, self.penalties),
+                &splits,
+                self.stage.interactive_handle_end,
+                &tyres,
+                &self.detach,
+                dampers,
+                self.playback.runner.models.engine_telemetry(),
+            );
+            let runner = &self.playback.runner;
+            self.last.sound =
+                with_emits(&self.last.sound, runner.take_engine_fires(), runner.take_speech(), pending.tyre_max);
+            self.last.events =
+                particles::events_record(&rbr_physics::step::read::particle_state(&self.playback.runner));
         }
-        let splits = split_record(&self.game, self.stage, self.saves.as_ref());
-        // The wheel frame finish's damper reset, which the physics step does not run: emit each strut's payload
-        // as a typed event and reset its words, so SND1 carries the frame's payloads as the original's signal
-        // traffic does ([`rbr_physics::step::read::damper_payloads`], unheld pointers, lowered once after the reset).
-        let dampers = rbr_physics::step::read::damper_payloads(&self.playback.runner);
-        self.last = Picture::of(
-            &self.playback.runner,
-            race_hud(race_clock, self.penalties),
-            &splits,
-            self.stage.interactive_handle_end,
-            &tyres,
-            &self.detach,
-            dampers,
-            self.playback.runner.models.engine_telemetry(),
-        );
-        let runner = &self.playback.runner;
-        self.last.sound =
-            with_emits(&self.last.sound, runner.take_engine_fires(), runner.take_speech(), pending.tyre_max);
         self.last.pace = pacenote::to_bytes(&callouts(&pending.marker_events, self.game.markers()));
-        self.last.events = particles::events_record(&rbr_physics::step::read::particle_state(&self.playback.runner));
         let signals = self.playback.runner.take_hud_signals();
         let pace = pace_callouts(&pending.marker_events);
         self.last.flow = self.flow_record(&pending.flow);

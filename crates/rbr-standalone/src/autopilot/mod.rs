@@ -548,6 +548,9 @@ pub struct Driver<'a> {
     pulling: bool,
     /// Physics steps per 1.02 step: the step counts here are 1.02's (7 ms), and NGP steps 1/720 s (5 per 7 ms).
     per: u32,
+    /// The car is our physical car, not NGP's ([`Driver::with_physical_car`]): at NGP's step the NGP-only launch,
+    /// declutch and stall logic stays off.
+    physical_car: bool,
     /// The car's rev limit, rad/s.
     limit: f32,
     /// Steps bogged in first in a row (`BOG`).
@@ -881,6 +884,7 @@ impl<'a> Driver<'a> {
             ratio: [f32::INFINITY; TOP_GEAR as usize + 1],
             pulling: false,
             per: 1,
+            physical_car: false,
             limit: f32::INFINITY,
             bogged: 0,
             launch_peak: 0.0,
@@ -1092,6 +1096,12 @@ impl<'a> Driver<'a> {
         Self { per: (rbr_recording::STEP_SECONDS / seconds).round().max(1.0) as u32, ..self }
     }
 
+    /// The driver of our physical car (`--live --physics physical --pilot autopilot`): none of NGP's car's own
+    /// launch, declutch and stall logic, whatever the step.
+    pub fn with_physical_car(self) -> Self {
+        Self { physical_car: true, ..self }
+    }
+
     /// The driver holding full throttle without braking (`--flat-out`, pace measurement) or not.
     pub fn with_flat_out(self, flat_out: bool) -> Self {
         Self { flat_out, ..self }
@@ -1133,9 +1143,9 @@ impl<'a> Driver<'a> {
         })
     }
 
-    /// NGP's steps (not 1.02's).
+    /// NGP's car at NGP's steps (not 1.02's, nor our physical car).
     pub(crate) fn is_ngp(&self) -> bool {
-        self.per > 1
+        self.per > 1 && !self.physical_car
     }
 
     /// The driver steering the steady-state `circle` (`--circle`, pace measurement) or none.
@@ -1405,7 +1415,7 @@ impl<'a> Driver<'a> {
                 flags = self.shift(step, RECOVER_GAP, 0x02);
             }
             Mode::Reverse(since) => {
-                let fast = self.per > 1 && speed > REVERSE_TOP;
+                let fast = self.is_ngp() && speed > REVERSE_TOP;
                 (steer, throttle, brake) = (-steer, if fast { 0.0 } else { REVERSE_THROTTLE }, 0.0);
                 if step >= since + self.steps(REVERSE_MAX)
                     || (step >= since + self.steps(REVERSE_MIN) && error.abs() < AIMED)
@@ -1492,7 +1502,7 @@ impl<'a> Driver<'a> {
                 let g = sense.gear.min(TOP_GEAR) as usize;
                 // NGP's clutch help opens the clutch below about 100 rad/s even under a light throttle (`notes/ngp.md`,
                 // "Controls under NGP"), so a run of NGP's steps learns only above the downshift speed.
-                let engaged = self.per == 1 || sense.engine > SHIFT_DOWN;
+                let engaged = !self.is_ngp() || sense.engine > SHIFT_DOWN;
                 let rolling = sense.wheels.iter().all(|&w| (w - speed).abs() < ROLLING * speed);
                 if self.pulling
                     && engaged
@@ -1505,7 +1515,7 @@ impl<'a> Driver<'a> {
                 }
                 let spinning = sense.engine > SLIP * self.ratio[g] * speed;
                 // NGP's steps (the clutch help above).
-                let ngp = self.per > 1;
+                let ngp = self.is_ngp();
                 let bogged = ngp && sense.gear == FIRST && speed < BOG_SPEED && sense.engine < BOG * self.limit;
                 self.bogged = if bogged && step > self.shifted { self.bogged + 1 } else { 0 };
                 // A standing start (neutral, not moving yet): the revs have peaked when they pass `LAUNCH`
@@ -1625,7 +1635,7 @@ impl<'a> Driver<'a> {
             }
         }
         let (mut aux, mut select) = (0, 0);
-        if self.per > 1 && !self.lesson && !self.free() && self.brake_at.is_none() {
+        if self.is_ngp() && !self.lesson && !self.free() && self.brake_at.is_none() {
             // Race driving under NGP: restart a stalled engine, and hold neutral while locked wheels drag the engine
             // under braking (`DECLUTCH`, `STALLED`).
             self.crank = match self.crank {

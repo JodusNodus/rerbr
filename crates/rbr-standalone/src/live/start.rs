@@ -235,6 +235,7 @@ impl<'a> Live<'a> {
             ffb_choices: (rbr_ffb::tyre_ffb::SUGGESTED_TRAIL, 1.0),
             ffb_levers: None,
             ffb_surface: None,
+            physical: None,
             initial,
             initial_game,
             boot_now: 0.0,
@@ -284,6 +285,14 @@ impl<'a> Live<'a> {
         self.school_verdict = None;
         self.school_state = None;
         self.last = Self::first_picture(&self.playback, &self.game, self.stage, &self.detach);
+        if self.physical.is_some() {
+            // Our car back at the start, settled again (its own state is not in the restored memory).
+            let mut world = rbr_physics::step::read::StageWorld::new(&self.playback.runner);
+            if let Some(car) = self.physical.as_mut() {
+                car.place(Some((&mut world, self.clock.step)));
+            }
+            self.last = self.first_physical_picture();
+        }
         if let Some(telemetry) = self.telemetry.as_mut() {
             telemetry.restart();
         }

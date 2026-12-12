@@ -618,16 +618,15 @@ fn run_stage_one(
     live.set_physics(crate::profile::Profile::NGP, crate::race::engine_car(args, Some(&race), race.car))?;
     // Ours first, on the unstepped boot's world.
     let prepared = prepare_tyres(tables, &entry.files, &entry.name, "brush-ngp", &format!("{surface}.lsp"))?;
-    let mut pcar = build_physical_car(&entry.spec, &prepared, engine, surface)?;
-    crate::autopilot::physical::place_at_start(&mut pcar, &live);
-    let start_pose = rbr_physics::step::read::car_pose(live.runner());
-    let line = crate::autopilot::physical::drive_line(&live, stage_data);
+    let pcar = build_physical_car(&entry.spec, &prepared, engine, surface)?;
+    let start_pose = crate::physics::physical::start_pose(&pcar, live.runner());
+    let line = crate::physics::physical::drive_line(live.runner(), &stage_data.track);
     let hint = line.progress(start_pose.position, 0.0);
     let start_dist = f64::from(crate::autopilot::distance(&stage_data.track_values, hint));
     let total = f64::from(*stage_data.track_values.last().unwrap_or(&0.0));
     let target = STAGE_TARGET_M.min((total - 1.0 - start_dist).max(0.0));
     let stop = (start_dist + target) as f32;
-    let physical = crate::autopilot::physical::PhysicalCar::new(pcar, &entry.spec, line, start_pose);
+    let physical = crate::physics::physical::Physical::new(pcar, &entry.spec, line, start_pose, None);
     let ours_out =
         crate::autopilot::physical::drive_physical(&live, physical, stage_data, 400_000, None, false, Some(stop));
     let ours_samples: Vec<MetricSample> = ours_out

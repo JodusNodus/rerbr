@@ -1,0 +1,473 @@
+//! Our physical car in the game (`--physics physical`, `notes/physical-car.md`; the live drive's plan is
+//! `notes/physical-live-plan.md`): the stage boots as today and stays the world — `StageWorld` ground and surfaces
+//! for the car, the typed `DriveLine` for its progress — while the car is `rerbr-car-physics`' (built by
+//! [`crate::car_tests::build_physical_car`] from the chosen car's spec core), placed at the pose the boot gave NGP's
+//! car and stepped through the contract. NGP's car stays where the boot left it, parked and never stepped (no
+//! contacts between the cars exist yet: contract item 5).
+//!
+//! [`Physical`] is the car with what the game reads beside the contract (its progress, its gearing, its force
+//! feedback's scale); [`PhysicalStep`] is the gameplay loop's [`PhysicsStep`] over it, one car step per game step at
+//! the game's step. Everything presentation needs (the frame's car and wheel blocks, HUD, gearbox, shift points,
+//! FMOD block, sound words, dash, force) is made here from the contract's reads; nothing is written into NGP's
+//! image.
+
+use rbr_formats::trk::DriveLineRecord;
+use rbr_gameplay::control::CarControl;
+use rbr_gameplay::game::{PhysicsStep, StepSample};
+use rbr_physics::engine_driveline::drive_line::DriveLinePoint;
+use rbr_physics::stage::typed::DriveLine;
+use rbr_physics::step::read::StageWorld;
+use rbr_physics::step::runner::{Playback, CAR_BYTES};
+use rbr_recording::gearbox::{self, Gearbox};
+use rbr_recording::hud::{Hud, RaceHud};
+use rbr_recording::shift::{self, ShiftPoints};
+use rbr_recording::sound::{FmodBlock, Sound};
+use rbr_recording::{pose, WHEELS, WHEEL_BYTES};
+use rerbr_car_contract::{CarPhysics, CarPose, WheelRead, WorldQuery};
+
+/// The physical car's own step (its `support::STEP`, 1.02's 7 ms): the headless autopilot's and the pad tests'.
+/// The live game steps it at the game's step (1/720 s under NGP), one car step per game step.
+pub const STEP: f32 = rerbr_car_physics::support::STEP;
+/// Seconds of settling at the placement, handbrake and brake on, before the first frame (and at a restart): the
+/// suspension takes the load, so the drive starts from rest rather than from the drop onto the springs.
+const SETTLE_SECONDS: f32 = 2.0;
+/// `CCar` +0x17c, the drive-line parameter the viewer reads from the frame's car block (`playback/drive.rs`).
+const CAR_TRACK: usize = 0x17c;
+/// `CCar` +0x4b0 +0x3c, the drive's brake the viewer's brake lamps follow (`playback/drive.rs`).
+const CAR_DRIVE_BRAKE: usize = 0x4b0 + 0x3c;
+/// The force feedback's scale on the column torque ([`rbr_ffb::tyre_ffb::physical_torque`]'s `gain` over the
+/// steering factor): puts our car's torque in the units NGP's curve and the car's sensitivity take, so a corner
+/// gives about NGP's force there. Provisional (`notes/physical-car.md` "Live"): from the autopilot's trace on RSF
+/// 504, not from a driver's hands.
+pub const FFB_SCALE: f32 = 1.0;
+
+/// The chosen car's spec and pack files, for the physical build: a pack car (`--rsf-car`/`--car-pack`,
+/// resolved into the race's `car_pack`) imported pack -> spec, or a `--car-spec` file read as it stands.
+/// A retail slot car has neither: refused, since the physical car builds from a spec's core.
+pub struct RaceCar {
+    pub spec: rbr_car_spec::car::Car,
+    pub files: Vec<rbr_ngp_car::PackFile>,
+}
+
+pub fn race_car(race: &crate::boot::Race, spec_path: Option<&std::path::Path>) -> Result<RaceCar, String> {
+    if let Some(pack) = race.car_pack.as_ref().and_then(|cp| cp.pack.as_ref()) {
+        let name = pack.path().file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let files: Vec<rbr_ngp_car::PackFile> =
+            pack.files()?.into_iter().map(|(name, bytes)| rbr_ngp_car::PackFile { name, bytes }).collect();
+        let spec = rbr_ngp_car::import(&name, &files)?.car;
+        return Ok(RaceCar { spec, files });
+    }
+    if let Some(path) = spec_path {
+        let spec = rbr_car_spec::car::Car::read(path).map_err(|e| format!("--car-spec {}: {e}", path.display()))?;
+        return Ok(RaceCar { spec, files: Vec::new() });
+    }
+    Err("--physics physical needs a pack car (--rsf-car or --car-pack) or --car-spec FILE: the physical car is built from its spec".into())
+}
+
+/// Builds the physical car for `race` (its surface's variant and default setup): a pack car on the `brush-ngp`
+/// tyres calibrated from the surface file's wheels, a `--car-spec` car on `brush-default` (a spec has no pack
+/// wheels to calibrate from), the profile's `engine` model.
+pub fn build(
+    data: &rbr_formats::data::Data,
+    race: &crate::boot::Race,
+    chosen: &RaceCar,
+    engine: &str,
+) -> Result<rerbr_car_physics::Car, String> {
+    let prepared = if chosen.files.is_empty() {
+        crate::car_tests::prepare_tyres(None, &chosen.files, &chosen.spec.name, "brush-default", "tarmac.lsp")?
+    } else {
+        let tables = rbr_formats::ngp::load(data).map_err(|e| format!("the NGP tables: {e}"))?;
+        crate::car_tests::prepare_tyres(
+            Some(tables),
+            &chosen.files,
+            &chosen.spec.name,
+            "brush-ngp",
+            &format!("{}.lsp", race.surface),
+        )?
+    };
+    crate::car_tests::build_physical_car(&chosen.spec, &prepared, engine, race.surface)
+}
+
+/// The typed drive line of the booted stage: the runner's held one where it holds it, else the line built
+/// from the stage's `.trk` records (the same entries).
+pub fn drive_line(runner: &rbr_physics::step::runner::Runner, track: &[DriveLineRecord]) -> DriveLine {
+    let held = runner.with_held(|t| t.and_then(|t| t.stage.line.as_ref().map(|(_, l)| l.clone())));
+    held.unwrap_or_else(|| {
+        // The `.trk` records as drive-line entries (`stage::drive_line_entries`, over the records directly).
+        let points: Vec<DriveLinePoint> = track
+            .iter()
+            .map(|r| {
+                let v = |k: usize| rbr_physics::math::vec::Vec4 {
+                    x: r.vectors[k].x,
+                    y: r.vectors[k].y,
+                    z: r.vectors[k].z,
+                    w: 0.0,
+                };
+                DriveLinePoint {
+                    position: v(0),
+                    tangent: v(1),
+                    distance: r.value,
+                    tag: u32::from(r.unknown_u16[0]) << 16 | u32::from(r.unknown_u16[1]),
+                }
+            })
+            .collect();
+        rbr_physics::stage::typed::Stage::build_drive_line(&points)
+    })
+}
+
+/// The start pose for `car`: NGP's car's at the boot (its orientation, its position x/y for our centre of gravity:
+/// NGP's car's position is its centre of gravity, ours is the spec's origin on the rear axle), at the car's own init
+/// height over the ground sampled under its origin (the pad tests' placement), at rest.
+pub fn start_pose(car: &rerbr_car_physics::Car, runner: &rbr_physics::step::runner::Runner) -> CarPose {
+    let boot = rbr_physics::step::read::car_pose(runner);
+    let cg = boot.rotate(car.body().cg);
+    let at = [boot.position[0] - cg[0], boot.position[1] - cg[1], boot.position[2] - cg[2]];
+    let world = StageWorld::new(runner);
+    let ground = world.ground([at[0], at[1], at[2] + 5.0], [0.0, 0.0, -1.0], 10.0);
+    let z = ground.map_or(at[2], |hit| hit.point[2] + car.origin_height_at_init());
+    CarPose { position: [at[0], at[1], z], orientation: boot.orientation, velocity: [0.0; 3] }
+}
+
+/// `pose` (the contract's, at the body origin) moved to the point `cg` (the body frame): the pose of the car the
+/// game reads, whose position is its centre of gravity as NGP's car's is (the frame, the timing, the progress).
+fn at_cg(pose: CarPose, cg: [f32; 3], angular_velocity: [f32; 3]) -> CarPose {
+    let arm = pose.rotate(cg);
+    let omega = pose.rotate(angular_velocity);
+    let cross = [
+        omega[1] * arm[2] - omega[2] * arm[1],
+        omega[2] * arm[0] - omega[0] * arm[2],
+        omega[0] * arm[1] - omega[1] * arm[0],
+    ];
+    CarPose {
+        position: std::array::from_fn(|i| pose.position[i] + arm[i]),
+        velocity: std::array::from_fn(|i| pose.velocity[i] + cross[i]),
+        orientation: pose.orientation,
+    }
+}
+
+/// The game's control as the physical car's: NGP's live handler's control ([`rbr_gameplay::control::ngp`]) selects a
+/// gear in NGP's numbers (0 reverse, 1 neutral, 2 first); the driveline selects by the drive's (-1, 0, 1; -1 wraps,
+/// and the driveline's cast back to `i32` recovers it).
+pub fn car_control(c: CarControl) -> CarControl {
+    match c.gear {
+        Some(g) if c.flags & 0x04 != 0 => CarControl { gear: Some((g as i32 - 1) as u32), ..c },
+        _ => c,
+    }
+}
+
+/// The spec's gearing the reads need beside the contract: the total ratios (gear × final drive) of the forward
+/// gears and of reverse, the driven wheels and the wheels' radii (the engine speed the gear gives, the gearbox
+/// record).
+#[derive(Clone, Debug)]
+pub struct Gearing {
+    forward: Vec<f32>,
+    reverse: f32,
+    driven: Vec<usize>,
+    radii: [f32; 4],
+}
+
+impl Gearing {
+    pub fn of(spec: &rbr_car_spec::car::Car) -> Gearing {
+        let final_drive = spec.driveline.final_drive.unwrap_or(1.0) as f32;
+        let forward = spec.driveline.gear_ratios.iter().map(|r| *r as f32 * final_drive).collect();
+        let reverse = spec.driveline.reverse_ratio.unwrap_or(0.0).abs() as f32 * final_drive;
+        let driven = match spec.driveline.layout.unwrap_or(rbr_car_spec::Layout::Awd) {
+            rbr_car_spec::Layout::Fwd => vec![0, 1],
+            rbr_car_spec::Layout::Rwd => vec![2, 3],
+            rbr_car_spec::Layout::Awd => vec![0, 1, 2, 3],
+        };
+        let any_radius = spec.tyre_radius.unwrap_or(0.3) as f32;
+        let radii = std::array::from_fn(|i| {
+            spec.tyres[i / 2].radius.map(|r| r as f32).filter(|r| *r > 0.0).unwrap_or(any_radius)
+        });
+        Gearing { forward, reverse, driven, radii }
+    }
+
+    /// The driven wheels' mean spin, rad/s (their rim speeds over their radii).
+    pub fn drive_speed(&self, wheels: &[WheelRead; 4]) -> f32 {
+        let spin: f32 = self.driven.iter().map(|&i| wheels[i].rim_speed / self.radii[i]).sum();
+        spin / self.driven.len().max(1) as f32
+    }
+
+    /// The engine speed forward gear `gear` gives the wheels' drive speed, rad/s (0 out of a forward gear).
+    pub fn geared(&self, gear: i32, wheels: &[WheelRead; 4]) -> f32 {
+        match usize::try_from(gear - 1).ok().and_then(|g| self.forward.get(g)) {
+            Some(ratio) => ratio * self.drive_speed(wheels),
+            None => 0.0,
+        }
+    }
+
+    /// The GBX1 record: the drive speed and the ratios in the HUD's gear numbers (0 reverse, 1 neutral, 2 first).
+    pub fn gearbox(&self, wheels: &[WheelRead; 4]) -> Gearbox {
+        let mut ratios = [0.0; gearbox::GEARS];
+        ratios[0] = self.reverse;
+        for (slot, ratio) in ratios[2..].iter_mut().zip(&self.forward) {
+            *slot = *ratio;
+        }
+        let count = (2 + self.forward.len()).min(gearbox::GEARS) as u32;
+        Gearbox { drive_speed: self.drive_speed(wheels), count, ratios }
+    }
+}
+
+/// The force feedback from our car's tyres (decision 9: the only one it has): the mechanical trail (m), the gain on
+/// the column torque (the steering factor times [`FFB_SCALE`]) and NGP's curve's sensitivity for the car (the boot's
+/// setup word after `--ffb-sensitivity`, read once).
+#[derive(Clone, Copy, Debug)]
+pub struct Ffb {
+    pub trail: f32,
+    pub gain: f32,
+    pub sensitivity: f32,
+}
+
+impl Ffb {
+    /// The force feedback for the car built from `spec` on the booted `runner`'s car: the mechanical `trail` (m,
+    /// `--ffb-tyres`), the steering factor (`rack_travel_per_turn` over the steering arm, the car's `SteerRead`
+    /// factor) times [`FFB_SCALE`], and the parked NGP car's sensitivity (its setup word, the curve's `S`).
+    pub fn of(spec: &rbr_car_spec::car::Car, runner: &rbr_physics::step::runner::Runner, trail: f32) -> Ffb {
+        let per_turn = spec.steering.rack_travel_per_turn.unwrap_or(0.0).abs() as f32;
+        if per_turn == 0.0 {
+            eprintln!("rbr-standalone: {}: no rack travel per turn in the spec, so no wheel force", spec.name);
+        }
+        Ffb {
+            trail,
+            gain: per_turn / rerbr_car_physics::defaults::STEERING_ARM * FFB_SCALE,
+            sensitivity: rbr_physics::step::read::ffb_inputs(runner).max_torque,
+        }
+    }
+}
+
+/// Our physical car and what the game reads of it beside the contract.
+pub struct Physical {
+    pub car: rerbr_car_physics::Car,
+    line: DriveLine,
+    /// The drive-line parameter after the last step (the progress search's hint).
+    hint: f32,
+    /// The start: the placement pose and its progress.
+    start: CarPose,
+    start_hint: f32,
+    pub gearing: Gearing,
+    ffb: Option<Ffb>,
+    /// The control the last step took (the brake lamps, the FMOD block's brake).
+    control: CarControl,
+}
+
+impl Physical {
+    /// `car` (built from `spec`) on `line`, placed at `start` and settled there (`settle`'s world, at `dt`; none: as
+    /// placed).
+    pub fn new(
+        car: rerbr_car_physics::Car,
+        spec: &rbr_car_spec::car::Car,
+        line: DriveLine,
+        start: CarPose,
+        settle: Option<(&mut dyn WorldQuery, f32)>,
+    ) -> Physical {
+        let body = car.body();
+        let start_hint = line.progress(at_cg(start, body.cg, [0.0; 3]).position, 0.0);
+        let mut physical = Physical {
+            car,
+            line,
+            hint: start_hint,
+            start,
+            start_hint,
+            gearing: Gearing::of(spec),
+            ffb: None,
+            control: CarControl::default(),
+        };
+        physical.place(settle);
+        physical
+    }
+
+    /// Back to the start (a restart): placed, settled with `settle`'s world at its step.
+    pub fn place(&mut self, settle: Option<(&mut dyn WorldQuery, f32)>) {
+        self.car.place(self.start);
+        if let Some((world, dt)) = settle {
+            let hold = CarControl { brake: 1.0, handbrake: 1.0, ..CarControl::default() };
+            for _ in 0..(SETTLE_SECONDS / dt).round() as u32 {
+                self.car.step(dt, &hold, world);
+            }
+        }
+        self.hint = self.line.progress(self.pose().position, self.start_hint);
+        self.control = CarControl::default();
+    }
+
+    /// Steps the car under the game's `control` (NGP's gear numbers) for `dt` against `world`; the progress after.
+    pub fn step(&mut self, dt: f32, control: CarControl, world: &mut dyn WorldQuery) {
+        self.control = car_control(control);
+        self.car.step(dt, &self.control, world);
+        self.hint = self.line.progress(self.pose().position, self.hint);
+    }
+
+    /// The car's pose as the game reads it: at its centre of gravity, as NGP's car's position is (the frame, the
+    /// HUD, the timing and the progress read it, and the autopilot drives by it).
+    pub fn pose(&self) -> CarPose {
+        let body = self.car.body();
+        at_cg(self.car.pose(), body.cg, body.angular_velocity)
+    }
+
+    /// The wheels' reads with their anchors from the centre of gravity (the frame's car frame, [`Physical::pose`]).
+    pub fn wheels(&self) -> [WheelRead; 4] {
+        let cg = self.car.body().cg;
+        self.car.wheels().map(|mut w| {
+            w.pose.anchor = std::array::from_fn(|i| w.pose.anchor[i] - cg[i]);
+            w
+        })
+    }
+
+    /// The drive-line parameter after the last step.
+    pub fn parameter(&self) -> f32 {
+        self.hint
+    }
+
+    /// The rev limit, rpm.
+    pub fn rev_limit_rpm(&self) -> f32 {
+        self.car.drive().rev_limit * 30.0 / std::f32::consts::PI
+    }
+
+    /// The force feedback from the tyres from here on.
+    pub fn set_ffb(&mut self, ffb: Ffb) {
+        self.ffb = Some(ffb);
+    }
+
+    /// The force the wheel gets, in [-1, 1] before the player's settings: the front tyres' torque
+    /// ([`rbr_ffb::tyre_ffb::physical_torque`]) through NGP's curve at the car's sensitivity; 0 without
+    /// [`Physical::set_ffb`].
+    pub fn wheel_force(&self) -> f32 {
+        let Some(ffb) = self.ffb else { return 0.0 };
+        rbr_physics::car_body::ffb_curve::curve(self.wheel_torque(), false, ffb.sensitivity)
+    }
+
+    /// The front tyres' torque before the curve, in its units (0 without [`Physical::set_ffb`]).
+    pub fn wheel_torque(&self) -> f32 {
+        self.ffb.map_or(0.0, |ffb| rbr_ffb::tyre_ffb::physical_torque(&self.car.wheels(), ffb.trail, ffb.gain))
+    }
+
+    /// The frame's car and wheel blocks (FRM1's body after the header and control): the pose, the drive-line
+    /// parameter and the brake at the offsets the viewer reads, the rest zero.
+    pub fn frame_bytes(&self) -> Vec<u8> {
+        let mut body = vec![0; CAR_BYTES + WHEELS * WHEEL_BYTES];
+        pose::put_car_pose(&mut body[..CAR_BYTES], &self.pose());
+        body[CAR_TRACK..CAR_TRACK + 4].copy_from_slice(&self.hint.to_le_bytes());
+        body[CAR_DRIVE_BRAKE..CAR_DRIVE_BRAKE + 4].copy_from_slice(&self.control.brake.to_le_bytes());
+        for (k, wheel) in self.wheels().iter().enumerate() {
+            let at = CAR_BYTES + k * WHEEL_BYTES;
+            pose::put_wheel_pose(&mut body[at..at + WHEEL_BYTES], &wheel.pose);
+        }
+        body
+    }
+
+    /// The HUD record: the gear in the HUD's numbers (0 reverse, 1 neutral, 2 first), the engine speed (rad/s) and
+    /// the speed (m/s).
+    pub fn hud(&self, race: RaceHud) -> Hud {
+        let drive = self.car.drive();
+        Hud {
+            gear: (drive.gear + 1).max(0) as u32,
+            engine_speed: drive.engine_speed,
+            speed: self.pose().speed(),
+            race: Some(race),
+        }
+    }
+
+    /// The GBX1 record ([`Gearing::gearbox`] at the wheels now).
+    pub fn gearbox(&self) -> Gearbox {
+        self.gearing.gearbox(&self.car.wheels())
+    }
+
+    /// The SHF1 record: each forward gear's race shift point (rpm, HUD gear numbers), no downshift points, the rev
+    /// limit (rpm).
+    pub fn shift_points(&self) -> ShiftPoints {
+        let rpm = |rad_s: f32| rad_s * 30.0 / std::f32::consts::PI;
+        let top = self.car.top_gear();
+        let mut up = [0.0; shift::GEARS];
+        for gear in 1..top {
+            if let Some(slot) = up.get_mut(gear as usize + 1) {
+                *slot = rpm(self.car.shift_rpm(gear));
+            }
+        }
+        ShiftPoints { up, down: [0.0; shift::GEARS], limit: rpm(self.car.drive().rev_limit) }
+    }
+
+    /// The FMB1 record: the gear in NGP's numbers, the brake, the transmission's speed (the driven wheels' mean
+    /// rim speed, m/s) and each wheel's rim speed.
+    pub fn fmod_block(&self) -> FmodBlock {
+        let wheels = self.car.wheels();
+        let driven = &self.gearing.driven;
+        FmodBlock {
+            gear: self.car.drive().gear + 1,
+            brake: self.control.brake,
+            transmission_speed: driven.iter().map(|&i| wheels[i].rim_speed).sum::<f32>() / driven.len().max(1) as f32,
+            wheel_speeds: wheels.map(|w| w.rim_speed),
+        }
+    }
+
+    /// The SND1 record over `idle` (the parked NGP car's: its engine's cylinder and turbo words, its tyres at
+    /// rest, its sensors): the engine speed (rad/s), its load (the effective throttle) and the speed are ours.
+    pub fn sound(&self, idle: Sound) -> Sound {
+        let drive = self.car.drive();
+        let mut sound = Sound { speed: self.pose().speed(), fires: 0, speech: 0, ..idle };
+        sound.engine[0] = drive.engine_speed.to_bits();
+        sound.engine[1] = drive.throttle.to_bits();
+        sound
+    }
+
+    /// The dash's inputs over `idle` (the parked NGP car's sensors: water, brakes, battery): the drive-line
+    /// parameter, the motion and whether the engine runs are ours; no boost.
+    pub fn dash_state(&self, idle: rbr_physics::step::read::DashState) -> rbr_physics::step::read::DashState {
+        let pose = self.pose();
+        let mut state = idle;
+        state.parameter = self.hint;
+        state.motion.position = pose.position;
+        state.motion.orientation = pose.orientation;
+        state.motion.linear_velocity = pose.velocity;
+        state.engine_runs = self.car.drive().engine_speed > 0.0;
+        state.boost = 0.0;
+        state
+    }
+
+    /// The input poll's car words: the gear in use in NGP's numbers (2 first); no automatic gearbox.
+    pub fn poll_state(&self) -> rbr_physics::step::read::PollState {
+        rbr_physics::step::read::PollState {
+            car_missing: false,
+            vcu_enabled: 0,
+            gear_in_use: (self.car.drive().gear + 1).max(0) as u32,
+        }
+    }
+}
+
+/// The gameplay loop's physics over our car: one car step per game substep at the game's step, the sample after
+/// the step (as NGP's runner samples the car after its `StepForward`).
+pub struct PhysicalStep<'a, 'w> {
+    pub car: &'a mut Physical,
+    pub world: &'a mut StageWorld<'w>,
+    /// The booted stage's image, for the static drive-line reads.
+    pub playback: &'a Playback,
+    pub track: &'a [DriveLineRecord],
+    pub dt: f32,
+}
+
+impl PhysicsStep for PhysicalStep<'_, '_> {
+    fn step(&mut self, control: Option<CarControl>, _index: u32, inside_step: &mut dyn FnMut(StepSample)) {
+        self.car.step(self.dt, control.unwrap_or_default(), self.world);
+        let pose = self.car.pose();
+        inside_step(
+            super::CarState {
+                driveline_parameter: self.car.parameter(),
+                velocity: pose.velocity,
+                position: pose.position,
+                // `CCar` +0x15f8: the body's forward velocity (`-MB560[1]`).
+                notify_a_speed: {
+                    let forward = pose.forward();
+                    (0..3).map(|i| pose.velocity[i] * forward[i]).sum()
+                },
+            }
+            .sample(self.track),
+        );
+    }
+
+    fn drive_gear(&self) -> Option<u32> {
+        Some((self.car.car.drive().gear + 1).max(0) as u32)
+    }
+
+    fn drive_line_point(&self, distance: f32) -> Option<[f32; 3]> {
+        Some(super::layout::drive_line_point(self.playback, distance))
+    }
+}

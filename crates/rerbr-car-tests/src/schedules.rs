@@ -524,6 +524,9 @@ mod tests {
                 lateral_slip: 0.0,
                 surface: Some(1),
                 on_ground: true,
+                lateral_force: 0.0,
+                aligning_moment: 0.0,
+                contact_forward_speed: self.v,
             })
         }
         fn drive(&self) -> DriveRead {
