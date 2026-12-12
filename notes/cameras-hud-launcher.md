@@ -166,7 +166,9 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   one file per physics id, car class and road, `<player folder>/ghosts/<physics id>/<class>/<road>/Best_<map>.ghc`
   (`ghosts::best_ghost`), passed as `--best-ghost` for every physics. The old `GhostCars/Best_<map>.ghc` is no longer
   written; it lists as "Best (before classes)".
-- Settings > Experimental's second Physics switch, "Physical car (dev preview)" (`PhysicsProfile::Physical`,
+- Behind `RBR_PHYSICAL=1` (`physics::physical_enabled`; without it the switch is hidden and a saved choice or
+  `rerbr --physics physical` drives NGP: not for the public yet):
+  Settings > Experimental's second Physics switch, "Physical car (dev preview)" (`PhysicsProfile::Physical`,
   `physics = physical`, `rerbr --physics physical`; one of the two Physics switches at a time), drives our physical
   car ([physical-car.md](physical-car.md) "Live drive"). The command is
   the quick race's with `--physics physical` (and the car's group/year), `--auto-gears off`, `--ffb-tyres 25` only
