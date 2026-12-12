@@ -162,6 +162,8 @@ pub struct Particles {
     live: VecDeque<Step>,
     /// Whether the live process sends payloads (from its first PTC1 on).
     live_tyres: bool,
+    /// The followed drive's step clock (the pose fallback's sample time and roll scale).
+    clock: StepClock,
     eye: Vec3,
     /// The pools whose life the helicopter's `Activate` cut, and its dust to throw: frame, pool, point, velocity.
     rescue_pools: std::collections::HashSet<usize>,
@@ -241,6 +243,7 @@ impl Particles {
             spray: Spray::default(),
             live: VecDeque::new(),
             live_tyres: false,
+            clock: StepClock::default(),
             eye: Vec3::ZERO,
             rescue_pools: Default::default(),
             smoke: VecDeque::new(),
@@ -306,6 +309,7 @@ impl Particles {
     pub fn follow(&mut self, playback: &Playback, eye: Vec3) {
         let samples = playback.samples();
         let index = playback.index();
+        self.clock = playback.step_clock();
         let eye = Vec3::new(eye.x, eye.z, eye.y);
         let first = match self.last {
             Some((last, step)) if last <= index && index - last <= WARM_UP && samples[last].step == step => last + 1,
@@ -317,7 +321,7 @@ impl Particles {
                 self.track.warm(&mut self.sim, eye, STEP * 10.0);
                 self.eye = eye;
                 let first = index.saturating_sub(WARM_UP);
-                self.spray_before(samples, first, playback.step_clock());
+                self.spray_before(samples, first);
                 first
             }
         };
@@ -335,7 +339,7 @@ impl Particles {
             self.throw_smoke(i);
             let dt = STEP * playback.periods(i) as f32;
             let model = playback.model_to_physics(&samples[i]);
-            let spray = self.frame(&samples[i], previous, step, model, eye_now, dt, playback.step_clock());
+            let spray = self.frame(&samples[i], previous, step, model, eye_now, dt);
             self.spray.record(i, samples[i].step, spray);
         }
         self.eye = eye;
@@ -343,14 +347,14 @@ impl Particles {
     }
 
     /// The spray of the frames before `first` that the warm-up skips: the recorded payloads, else the poses'.
-    fn spray_before(&mut self, samples: &[Sample], first: usize, clock: StepClock) {
+    fn spray_before(&mut self, samples: &[Sample], first: usize) {
         for i in 0..first {
             if self.spray.knows(i, samples[i].step) {
                 continue;
             }
             let payloads = match self.recorded.get(&samples[i].step) {
                 Some((payloads, _)) => payloads.clone(),
-                None => self.payloads_from_poses(&samples[i], i.checked_sub(1).map(|p| &samples[p]), clock),
+                None => self.payloads_from_poses(&samples[i], i.checked_sub(1).map(|p| &samples[p])),
             };
             self.spray.record(i, samples[i].step, dirt::frame_spray(payloads.iter().map(|p| (p.surface(), p.mass))));
         }
@@ -367,7 +371,6 @@ impl Particles {
         model: Mat4,
         eye: Vec3,
         dt: f32,
-        clock: StepClock,
     ) -> (f32, Thrown) {
         let car_velocity = Vec3::from(sample.car.velocity);
         let pose = car::Pose {
@@ -380,7 +383,7 @@ impl Particles {
         let from_game = step.is_some();
         let (payloads, events) = match step {
             Some(step) => step,
-            None => (self.payloads_from_poses(sample, previous, clock), self.events_from_poses(sample, previous)),
+            None => (self.payloads_from_poses(sample, previous), self.events_from_poses(sample, previous)),
         };
         for p in &payloads {
             self.car.tyre_water(p.splash);
@@ -467,14 +470,10 @@ impl Particles {
     /// The wheels' tyre values made from the recorded poses (ours): the patch under the wheel's anchor, the surface
     /// there ([`Ground`]), the contact by the anchor's height over it, and a mass flow from the slip speed: the wheel's
     /// ground speed against its rolling speed (the recorded roll's rate) and its sideways speed. The slip also stands
-    /// for the rubber the tyre marks take (ours: depth and dirt are 0, the poses hold neither). `clock` is the drive's:
-    /// the time between the samples is their steps', and 1.02's roll runs [`ROLL_PER_METRE`].
-    pub fn payloads_from_poses(
-        &self,
-        sample: &Sample,
-        previous: Option<&Sample>,
-        clock: StepClock,
-    ) -> Vec<TyreParticles> {
+    /// for the rubber the tyre marks take (ours: depth and dirt are 0, the poses hold neither). The drive's clock
+    /// times the samples, and on 1.02's the roll runs [`ROLL_PER_METRE`].
+    pub fn payloads_from_poses(&self, sample: &Sample, previous: Option<&Sample>) -> Vec<TyreParticles> {
+        let clock = self.clock;
         let radians = clock.step != StepClock::default().step;
         let seconds = match previous {
             Some(p) if radians => sample.step.saturating_sub(p.step).max(1) as f32 * clock.step,

@@ -1334,7 +1334,8 @@ fn ngp_circle_runs(
 /// pedal; from NGP's pedal, at most [`BRAKE_TURN_TRIES`] runs toward the target, the closest kept. Without a target
 /// (NGP's run failed), the one run at NGP's pedal.
 fn matched_brake_turn(name: &str, target: Option<f64>, run: &mut dyn FnMut(f32) -> Option<Circle>) -> Option<Circle> {
-    let (mut tried, mut best): (Vec<(f64, f64)>, Option<(f64, Circle)>) = (Vec::new(), None);
+    let mut tried: Vec<(f64, f64)> = Vec::new();
+    let mut best: Option<(f64, Circle)> = None;
     let mut runs = Vec::new();
     let mut pedal = f64::from(BRAKE_TURN_PEDAL);
     for _ in 0..BRAKE_TURN_TRIES {
