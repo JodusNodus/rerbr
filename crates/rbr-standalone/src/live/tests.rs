@@ -1793,14 +1793,16 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         let start = car_of(&first);
         // The drive: idle, first gear, full throttle along the start, then a steady left turn on part throttle.
         // Returns the distance, the speed, the mean force and the mean lateral acceleration (speed times yaw rate)
-        // over the turn's last second.
+        // over the turn's last second. The turn ends after 2.4 s: held longer, it leaves the road and meets the
+        // stage's scenery (the body's contacts, `notes/physical-car.md` "Body contacts").
+        const STEPS: usize = 5700;
         fn drive(live: &mut Live, start: [f32; 3], yaw_rate: impl Fn(&Live) -> f32) -> (f32, f32, f32, f32) {
             let go = QuantizedControl { throttle: 255, ..QuantizedControl::default() };
             let first_gear = QuantizedControl { flags: 0x01, ..go };
             let left = QuantizedControl { throttle: 140, steering: -40, ..QuantizedControl::default() };
             let (mut forces, mut lateral) = (Vec::new(), Vec::new());
             let mut end = rbr_recording::pose::CarPose { position: start, orientation: [0.0; 4], velocity: [0.0; 3] };
-            for k in 0..9000 {
+            for k in 0..STEPS {
                 let q = match k {
                     0..700 => QuantizedControl::default(),
                     700 => first_gear,
@@ -1811,7 +1813,7 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
                 end = pose::car_pose(&answer[HEADER_BYTES + CONTROL_BYTES..]).unwrap();
                 let words = end.position.iter().chain(&end.orientation).chain(&end.velocity);
                 assert!(words.clone().all(|w| w.is_finite()), "step {k}: {end:?}");
-                if k >= 8280 {
+                if k >= STEPS - 720 {
                     forces.push(live.wheel_force());
                     lateral.push(end.speed() * yaw_rate(live));
                 }
@@ -1822,7 +1824,7 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         }
         let begun = std::time::Instant::now();
         let ours = drive(&mut live, start.position, |live| live.physical().unwrap().car.body().angular_velocity[2]);
-        let per_step = begun.elapsed().as_secs_f64() / 9000.0 * 1e6;
+        let per_step = begun.elapsed().as_secs_f64() / STEPS as f64 * 1e6;
         let hud = Hud::read(&mut &live.last.hud[..]).unwrap();
         eprintln!(
             "ours: moved {:.1} m, {:.1} m/s, HUD gear {} speed {:.1} engine {:.0}; left turn: force {:.3} at {:.2} m/s2; {per_step:.1} us/answer",
