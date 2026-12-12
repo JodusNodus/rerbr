@@ -2722,6 +2722,7 @@ dependencies = [
  "rerbr-car-contract",
  "rerbr-car-physics",
  "rerbr-car-tests",
+ "rerbr-contacts",
  "rerbr-tyre-model",
 ]
 
@@ -2839,6 +2840,14 @@ dependencies = [
 name = "rerbr-car-tests"
 version = "0.1.0"
 dependencies = [
+ "rerbr-car-contract",
+]
+
+[[package]]
+name = "rerbr-contacts"
+version = "0.1.0"
+dependencies = [
+ "glam",
  "rerbr-car-contract",
 ]
 

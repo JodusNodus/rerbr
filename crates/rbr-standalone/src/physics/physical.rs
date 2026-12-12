@@ -27,7 +27,8 @@ use rbr_recording::{pose, WHEELS, WHEEL_BYTES};
 use rerbr_car_contract::{CarPhysics, CarPose, WheelRead, WorldQuery};
 use std::sync::Arc;
 
-use super::contacts::{Contacts, Scenery, StepContacts};
+use super::contacts::{Contacts, StepContacts};
+use rerbr_contacts::Scenery;
 
 /// The physical car's own step (its `support::STEP`, 1.02's 7 ms): the headless autopilot's and the pad tests'.
 /// The live game steps it at the game's step (1/720 s under NGP), one car step per game step.
@@ -134,11 +135,7 @@ pub fn drive_line(runner: &rbr_physics::step::runner::Runner, track: &[DriveLine
     })
 }
 
-/// The booted stage's fixed scenery as the contacts' hulls (read once from the boot's solids; see
-/// [`super::contacts`]).
-pub fn scenery(runner: &rbr_physics::step::runner::Runner) -> Arc<Scenery> {
-    Arc::new(Scenery::of(&rbr_physics::step::read::scenery(runner)))
-}
+pub use super::contacts::scenery;
 
 /// The start pose for `car`: NGP's car's at the boot (its orientation, its position x/y for our centre of gravity:
 /// NGP's car's position is its centre of gravity, ours is the spec's origin on the rear axle), at the car's own init

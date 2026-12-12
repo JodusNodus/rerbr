@@ -10,9 +10,10 @@ use glam::{Mat3, Quat, Vec3};
 use rbr_formats::car_pack;
 use rerbr_car_contract::{CarControl, CarPhysics, CarPose, WorldQuery};
 
-use super::contacts::{Contacts, Scenery};
+use super::contacts::Contacts;
 use super::on_big_stack;
 use crate::stage::stage_data;
+use rerbr_contacts::Scenery;
 
 const OUT: &str = "/tmp/rerbr-contacts";
 
@@ -180,7 +181,7 @@ fn the_physical_car_s_body_meets_the_stage() {
         let mut car = super::physical::build(&data, &race, &chosen, "curve").unwrap();
         let t0 = std::time::Instant::now();
         let objects = rbr_physics::step::read::scenery(runner);
-        let scenery = std::sync::Arc::new(Scenery::of(&objects));
+        let scenery = super::contacts::scenery(runner);
         eprintln!(
             "scenery: {} objects, {} fixed hulls, built in {:.0} ms",
             objects.len(),

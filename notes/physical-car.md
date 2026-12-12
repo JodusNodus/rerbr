@@ -44,6 +44,7 @@ rbr-physics  rerbr-car-tests  rerbr-car-physics ------+                 rbr-tyre
 | `rerbr-tyre-model` (new, split from `rbr-tyre`) | the tyre models' physics: `brush`, `loose`, `thermal`, `bore` and their calibration types, over their own inputs (`brush::EvalInput`) | `rbr-math` at most | `rbr-physics` |
 | `rbr-tyre` | NGP's tyre hook: `TyreModel` over NGP's `ForceInput` (`car.rs`), the wheel as NGP's tables (`Wheel`), the fit to NGP's patch forces (`fit.rs`); shared with the `experimental` and `ngp-brush` profiles | `rerbr-tyre-model`, `rbr-physics` | |
 | `rbr-engine` | the engine models (no `rbr-physics` dependency today) | as today | `rbr-physics` |
+| `rerbr-contacts` (new) | body contacts: the car's box against triangles and convex hulls, the impulses that resolve them (contract item 5) | `rerbr-car-contract`, `glam` | `rbr-physics` |
 | `rerbr-car-tests` (new) | the closeness tests: manoeuvres, metrics, noise floor, report; generic over the contract | `rerbr-car-contract`, `rbr-car-spec` | either car's crate |
 | `rbr-standalone` | selects the car by profile, hosts NGP's car behind the contract (it owns the boot) | all of the above | |
 
@@ -311,11 +312,13 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
 
 ## Body contacts (contract item 5, stage 1, `physics/car-contacts`)
 
-- Why not NGP's solver: the car's contacts run inside `CollideWork` and the solver over image state (the car's
-  `CSolid` and its grids ids 1-9, the event pool, contact rows, cell links; `notes/physics.md` "Collision and
-  contacts"). A second body would be a `CSolid` built in the image and a world step around it, which changes
-  ported code and NGP's image. Decision 5 is met as "the world finds and resolves the contacts", not by that
-  solver. Nothing ported changed; NGP never runs any of it.
+- Decision 5 revised, pending the user's confirmation: the world finds and resolves the contacts, but with our
+  own finder and solver (`rerbr-contacts`), not NGP's. Reasons from the mapping:
+  - NGP's solver works on state that lives in the image (`CollideWork`, the car's `CSolid` with grids ids 1-9,
+    the event pool, the contact rows, the cell links; `notes/physics.md` "Collision and contacts").
+  - A second body would need a `CSolid` built in the image and a world step around it: image writes and changes
+    to ported code.
+  Nothing ported changed, and NGP never runs any of the new code.
 - Contract: `BodyRead.shape` (`CollisionBox`, centre and half extents in the pose's body frame) and
   `CarPhysics::apply_impulse(at, impulse)` (world point and N s; the car does `Δv = J/m`, `Δω = I⁻¹ r×J`, and
   nothing else). `WorldQuery::ground_triangles(low, high, out)` (default none) gives the ground mesh's faces in a
@@ -323,7 +326,9 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
 - The car's shape is one box from the core, which has no collision shape. It runs from the tyres' fore and aft
   edges plus `BODY_OVERHANG` 0.40 m, across to the tyres' outer edges, and from `BODY_CLEARANCE` 0.25 m to
   `BODY_HEIGHT` 1.40 m over the contact level at init (`defaults.rs`, guesses). NGP's own boxes are in `ngp.*`
-  and not read. With the floor at the 0.14 m sill height, the box's front and rear bottom edges grazed the road
+  and not read. Later, the car's own collision meshes can replace the box: the boot builds 9 for the car (grids
+  ids 1-9, `collision_mesh_factory` on the car's descriptors). Read as hulls from the pack, they would need a
+  core field for the body's shape. With the floor at the 0.14 m sill height, the box's front and rear bottom edges grazed the road
   at slope changes on RSF 504 (8888 of 25917 steps, then the car got stuck). One box has one floor, so the floor
   sits at the bumpers' height.
 - World geometry, read only. The ground comes from `CollisionView::ground_triangles`: `query_box_faces` over the
@@ -334,18 +339,29 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   all 8-vertex boxes. The fixed ones become world-space convex hulls, one hull per grid moved per placement,
   in 8 m cells; a flat set is thickened 5 cm a side. This takes 6 ms on RSF 504. The hulls are built once
   (`physical::scenery`) and held by `Physical` (`with_contacts`).
-- Finder (`rbr-standalone` `physics/contacts.rs`), after each car step, inside the box's swept bounds:
+- `rerbr-contacts` (pure, no `rbr-physics`; in `rust-check.sh`'s no-`rbr-physics` list) holds the hulls, the
+  finder and the solver over plain shapes. `rbr-standalone`'s `physics/contacts.rs` is the glue: the world's
+  reads in, the friction per ground face, the impulses out. Finder, after each car step, inside the box's swept
+  bounds:
   - the box's 26 surface lattice points against the ground faces (behind a face inside its prism, either
     under 0.25 m deep or having crossed it since the last step; the nearest face per point) and against the
     hulls (inside every plane, or having crossed one since the last step);
   - the faces' and hulls' vertices, and their edges clipped to the box, inside the box, pushed out through the
     box's nearest face.
 - Solver: sequential impulses on a copy of the body's velocities, 10 iterations. The normal impulse is
-  non-negative; restitution is 0.2 above 1 m/s of approach; Coulomb friction is 0.5. A velocity bias works
-  off the depth over 5 mm slop at depth/0.05 s, capped at 1 m/s, so it does not depend on the step. Each
-  contact's total goes to `apply_impulse`.
+  non-negative. Each contact's total goes to `apply_impulse`.
+  - Restitution follows the closing speed: Antonetti's bumper fit (0.47 at 1 m/s, 0.24 at 5, 0.15 at 8), held
+    past 8 m/s and floored at 0.12 (barrier tests give 0.11-0.19). The same curve serves ground and scenery. It
+    is 0 under 0.5 m/s, which is the solver's setting.
+  - Coulomb friction (the sliding value) on the ground comes from the material class under each face (a ray
+    from the world): tarmac 0.4, gravel 0.55, grass on soil 0.5, snow 0.2. Ice 0.1, rock and the fallback are
+    guesses. Scenery takes 0.4 (concrete's 0.3-0.4; bark and rock are guesses). Sources:
+    `notes/vehicle-dynamics-evidence.md`.
+  - A velocity bias works off the depth beyond 5 mm of slop at depth/0.05 s, capped at 1 m/s, so it does not
+    depend on the step (the solver's settings).
 - Tests:
-  - `physics::contacts::tests`: hulls, a thin post through the box's side, a crossing.
+  - `rerbr-contacts`' tests: hulls, a thin post through the box's side, a crossing, the restitution curve, a flat
+    landing (rebound by e, friction at most μ, energy lost).
   - `rerbr-car-physics` `an_impulse_changes_momentum_and_energy_as_a_rigid_body`.
   - `physics::contact_runs::the_physical_car_s_body_meets_the_stage` (RSF 504 Fiesta, at 1/720 s and 7 ms;
     traces in `/tmp/rerbr-contacts/`).
@@ -708,7 +724,9 @@ patch forces): `rust-check.sh` and `gate.sh` PASS.
 4. The contract lives in its own crate, `rerbr-car-contract`, and the physical car does not depend on `rbr-physics`:
    the compiler keeps it off NGP's port, and it builds and tests without it (revised by the user 2026-12-10; was
    `rbr_physics::car` with a lint). The tyre models' physics splits from NGP's hook for it (`rerbr-tyre-model`).
-5. Collisions with objects: the world's solver, the physical car as an entity (contract item 5).
+5. Collisions with objects: the world's solver, the physical car as an entity (contract item 5). Revision
+   proposed, pending the user's confirmation: the world's reads with our own finder and solver
+   (`rerbr-contacts`), not NGP's (see "Body contacts").
 6. Driving aids (clutch help, auto shift, anti-stall): car-neutral, in gameplay.
 7. Metrics ported to Rust in `rerbr-car-tests` (one source, cargo-tested); run as `rbr-standalone --car-tests` for now,
    the boot to a library later.

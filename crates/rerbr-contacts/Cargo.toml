@@ -1,0 +1,10 @@
+[package]
+name = "rerbr-contacts"
+version = "0.1.0"
+edition = "2021"
+description = "Body contacts (ours): a car's box against triangles and convex hulls, resolved as impulses; pure"
+license = "GPL-3.0-or-later"
+
+[dependencies]
+glam = "0.33"
+rerbr-car-contract = { path = "../rerbr-car-contract" }

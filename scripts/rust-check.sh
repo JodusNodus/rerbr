@@ -75,7 +75,7 @@ for line in open(sys.argv[1]):
 # spec's simulator namespaces (no_namespaces below).
 no_rbr_physics() {
     local crate tree
-    for crate in rerbr-car-contract rerbr-tyre-model rerbr-car-physics rerbr-car-tests; do
+    for crate in rerbr-car-contract rerbr-tyre-model rerbr-car-physics rerbr-car-tests rerbr-contacts; do
         tree=$(cargo tree -p "$crate" -e normal --prefix none) || { echo "$crate: cargo tree failed"; return 1; }
         if grep -q '^rbr-physics ' <<<"$tree"; then
             echo "$crate depends on rbr-physics (normal deps):"
