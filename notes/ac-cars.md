@@ -333,7 +333,9 @@ Mapped from AC's data (`convert::write_dynamics`, `car::aero_downforce`; a missi
   gearshift times (`CHANGE_UP/DN_TIME`, autoclutch: NGP's `ShiftLatency_NGP` and gear actuator times are not read by the port, so their
   meaning is unverified), engine braking (`[COAST_REF]`: NGP's engine friction comes from its thermal model's coefficients), brake
   discs (`brakes.ini` gives torque only: no disc size), the centre diff's maps (`FRONT_SHARE` is mapped as a type 7
-  `TorqueSplit_NGP`, above).
+  `TorqueSplit_NGP`, above). The clutch, the shift times, the gearbox kind, the tyre's `RATE`, the road-wheel lock and the
+  front steering axis are in the core since `physics/car-spec-fields` (`notes/car-model.md` "Optional fields after v5"),
+  read by our car, not written to the pack.
 
 Dependence test: each car converted against the full corpus (42 packs), the full one minus the peers it chose (`--exclude` per name:
 2 to 7 packs gone, the rest of the layout's cars left), and every third pack (`--every 3`); same headless drive (504 flat out, release
