@@ -326,6 +326,8 @@ pub struct Context<'a> {
     pub faces: Option<&'a SignFaces>,
     /// The lines of the edits' rally tapes and nets, which people stand behind.
     pub tapes: &'a [Vec<[f64; 2]>],
+    /// Where nobody can stand: in a building, a hedge or shrub, against a tree's trunk.
+    pub blocked: &'a dyn Fn(f64, f64) -> bool,
     /// Marshals, photographers and small crowds as the renderer's figures (`crowd.json`), not drawn
     /// ([`crate::rally::Item::figures`]; `--rally-people figures`).
     pub rally_figures: bool,
@@ -973,6 +975,7 @@ mod tests {
             wall: 7,
             faces: None,
             tapes: &[],
+            blocked: &|_, _| false,
             rally_figures: false,
         }
     }

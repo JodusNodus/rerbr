@@ -1466,8 +1466,10 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   on the right, `crowd_18` on the left. Finish: `tc_finish_warning` 100 m before, `tc_finish` at the line, a tape and
   `crowd_12` on the left, `tc_stop` with a tent and marshals `STOP_AFTER` 150 m on (nearer where the road ends). Boards
   stand `BOARD_OFF` 0.7 m and tapes `TAPE_OFF` 1.6 m outside the paved edge: at 1.3 and 2.2 m Theux's finish boards
-  and crowd stood inside its hedges. The rule does not know the hedges, trees or buildings: people and banners can
-  stand in them (open). `--rally-ends both|start|finish|none` says which ends of the cut are the stage's (`stage.py`
+  and crowd stood inside its hedges. The rule does not know the hedges, trees or buildings, so the draw keeps
+  figures out of them (`props::Context::blocked`: a shrub over 0.6 m to its crown, 0.6 m about a trunk, a footprint
+  with 0.4 m): a figure tries `rally::STEPS` along its facing, towards the road first, and is left out where none is
+  free; a tent standing in one is not drawn. Boards and banners are not checked (open). `--rally-ends both|start|finish|none` says which ends of the cut are the stage's (`stage.py`
   passes it for a piece). Look and pairs tools count `s` from the driveline's first point, the margin before the
   start line (200 m on the Spa stages); the fitted line is shorter than the route, so the finish stands at the
   margin plus the report's `length` (Theux s9514, Chevron s14410), not at `to`. Also placed: `start_lights` (five

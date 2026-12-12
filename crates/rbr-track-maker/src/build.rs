@@ -1635,6 +1635,24 @@ fn street_props(
     });
     let reach = |e: f64, n: f64| nearest(road, e, n).0;
     let travel = |e: f64, n: f64| tangent(nearest(road, e, n).1);
+    // The plants a figure cannot stand in, by 4 m cell: a shrub or hedge over knee height to its crown, a tree's trunk.
+    let mut plants: std::collections::HashMap<[i64; 2], Vec<[f64; 3]>> = Default::default();
+    let cell = |e: f64, n: f64| [(e / 4.).floor() as i64, (n / 4.).floor() as i64];
+    for t in input.trees.map_or(&[][..], |(placements, _)| placements) {
+        let radius = match t.kind {
+            crate::trees::Kind::Shrub if t.height < 0.6 => continue,
+            crate::trees::Kind::Shrub => t.crown_radius.clamp(0.5, 1.5) + 0.3,
+            _ => 0.6,
+        };
+        plants.entry(cell(t.e, t.n)).or_default().push([t.e, t.n, radius]);
+    }
+    let blocked = |e: f64, n: f64| {
+        let c = cell(e, n);
+        let plant = (-1..=1)
+            .flat_map(|i| (-1..=1).map(move |j| [c[0] + i, c[1] + j]))
+            .any(|c| plants.get(&c).is_some_and(|l| l.iter().any(|p| (p[0] - e).hypot(p[1] - n) < p[2])));
+        plant || buildings::covers(footprints, e, n, 0.4)
+    };
     let ctx = props::Context {
         ground: input.bare.unwrap_or(input.ground),
         clear: &clear,
@@ -1643,6 +1661,7 @@ fn street_props(
         wall,
         faces: input.sign_faces,
         tapes: &tapes,
+        blocked: &blocked,
         rally_figures: input.rally_figures,
     };
     let mut drawn = props::build(&specs, &lamp_poles, footprints, &ctx);

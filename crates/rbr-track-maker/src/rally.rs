@@ -588,6 +588,9 @@ pub fn crowd_layout(n: usize, seed: u64) -> Vec<([f64; 2], f64)> {
     out.iter().map(|(p, t)| ([(p[0] - mid) * k, p[1]], *t)).collect()
 }
 
+/// The steps a figure tries along its facing (m, towards the road positive) to stand free ([`Context::blocked`]).
+const STEPS: [f64; 7] = [0., 1., 2., 3., -1.5, -3., -4.5];
+
 /// `p` moved to [`TAPE_BEHIND`] m behind (away from the road) any tape or net segment of `tapes` within [`TAPE_NEAR`] m.
 pub fn behind_tapes(p: [f64; 2], tapes: &[Vec<[f64; 2]>], clear: &dyn Fn(f64, f64) -> f64) -> [f64; 2] {
     let mut p = p;
@@ -655,10 +658,17 @@ fn people(d: &mut Drawn, item: Item, p: P, r: [f64; 2], f: [f64; 2], ctx: &Conte
     let mut drawn = 0;
     for ((at, turn), look) in spots.into_iter().zip(looks) {
         let q = [p[0] + r[0] * at[0] + f[0] * at[1], p[1] + r[1] * at[0] + f[1] * at[1]];
-        let q = behind_tapes(q, ctx.tapes, ctx.clear);
-        if (ctx.clear)(q[0], q[1]) < ROAD_KEEP {
+        let at_tape = behind_tapes(q, ctx.tapes, ctx.clear);
+        if (ctx.clear)(at_tape[0], at_tape[1]) < ROAD_KEEP {
             continue;
         }
+        // Out of a hedge, a trunk or a wall: a step or two towards the road first (people stand before a hedge), then
+        // back from it; nobody where none of them is free.
+        let free = STEPS.iter().find_map(|k| {
+            let q = behind_tapes([q[0] + f[0] * k, q[1] + f[1] * k], ctx.tapes, ctx.clear);
+            ((ctx.clear)(q[0], q[1]) >= ROAD_KEEP && !(ctx.blocked)(q[0], q[1])).then_some(q)
+        });
+        let Some(q) = free else { continue };
         let Some(z) = (ctx.ground)(q[0], q[1]) else { continue };
         let face = turned(f, turn);
         if ctx.rally_figures && item.figures() {
@@ -872,6 +882,8 @@ pub fn draw(d: &mut Drawn, item: Item, p: P, r: [f64; 2], f: [f64; 2], wall: Opt
         Item::AntiCutBeacon => anticut_beacon(d, p, r, f),
         Item::Control { face, warning } => control_board(d, face, warning, p, r, f),
         Item::Banner { finish } => banner(d, finish, p, r, f),
+        // No tent in a hedge or a house.
+        Item::Gazebo if (ctx.blocked)(p[0], p[1]) => {}
         Item::Gazebo => gazebo(d, p, r, f),
         Item::StartLights => start_lights(d, p, r, f),
         Item::TimingBeam => timing_beam(d, p, r, f),
@@ -920,6 +932,8 @@ mod tests {
             wall: 7,
             faces: None,
             tapes,
+            // A hedge 2.5 m deep along the road, 20 m out.
+            blocked: &|_, n| (20. ..22.5).contains(&n),
             rally_figures,
         };
         // Facing the road (south).
@@ -1006,6 +1020,18 @@ mod tests {
         let clear = |_: f64, n: f64| n.abs() - 3.;
         assert_eq!(behind_tapes([0., 9.], &tape, &clear), [0., 9.]);
         assert_eq!(behind_tapes([0., 5.], &tape, &clear), [0., 7.]);
+    }
+
+    #[test]
+    fn nobody_stands_in_a_hedge_and_no_tent() {
+        let d = drawn_as(Item::Crowd(12), 21., &[], false);
+        assert!(d.figures >= 10, "{}", d.figures);
+        let feet = d.people.iter().flat_map(|t| t.pos).filter(|p| p[2] < 10.05).map(|p| p[1]);
+        assert!(feet.clone().all(|n| !(20.4..22.1).contains(&n)), "feet in the hedge");
+        // Most step towards the road, before the hedge.
+        assert!(feet.clone().filter(|&n| n < 20.4).count() > feet.count() / 2);
+        assert!(drawn_as(Item::Gazebo, 21., &[], false).white.is_empty());
+        assert!(!drawn_as(Item::Gazebo, 12., &[], false).white.is_empty());
     }
 
     #[test]
