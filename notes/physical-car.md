@@ -364,21 +364,21 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
     landing (rebound by e, friction at most μ, energy lost).
   - `rerbr-car-physics` `an_impulse_changes_momentum_and_energy_as_a_rigid_body`.
   - `physics::contact_runs::the_physical_car_s_body_meets_the_stage` (RSF 504 Fiesta, at 1/720 s and 7 ms;
-    traces in `/tmp/rerbr-contacts/`).
+    traces in `/tmp/rerbr-contacts/`):
     - Into a tree (0.6 m across) at 20 m/s and a 1.1 x 2.0 m post at 15 m/s, no throttle: the car stops with
-      its centre 1.76-2.58 m short of the near face (the box's front reaches 1.83 m). It is never faster after
-      the contact and only loses energy. At 3 s it moves at 0-0.01 m/s, except the tree at 7 ms, which rebounds
-      and rolls back at 1.0 m/s.
+      its centre 1.72-1.86 m short of the near face (the box's front reaches 1.83 m). It is never faster after
+      the contact, only loses energy, and moves at 0-0.05 m/s at 3 s.
     - Dropped on its roof from 1.5 m: it rests upside down, the deepest box point 5-7 mm under the ground.
     - Dropped upright from 2 m: the box stays 0.15 m clear.
-  - Contact cost per car step: 5-7 µs driving into an object, 9 µs resting on the wheels (the ground faces are
-    still fetched), 47-52 µs resting on the roof (every lattice point touching).
-- RSF 504, Fiesta, `--autopilot` full stage at 7 ms, with contacts against without them: the traces are
-  identical up to step 21021. At step 21022 (4.0 km, 3.3 m off the line in a hairpin) the front-left corner
-  meets a fixed object that the run without contacts drove through. The car recovers and finishes in 299.38 s
-  against 296.38 s (+1.0 %). The body touches on 364 of 42769 steps, 19 mm deep at most.
-- Stage closeness (`--car-tests --ct-tests stage`; 3 cars, RSF 504 and 345, first 5 km, before the loose tyre
-  below), with contacts against without them: 41 of 84 rows are identical; rows pass 58/84 with contacts and 67/84 without.
+  - Contact cost per car step: 5-9 µs driving into an object, 9 µs resting on the wheels (the ground faces are
+    still fetched), 65-69 µs resting on the roof (every lattice point touching, one material ray per face).
+- RSF 504, Fiesta, `--autopilot` full stage at 7 ms, with contacts against without them (after the loose tyre):
+  the traces are identical up to step 20879. One step touches, 1 mm deep, and the run finishes in 294.44 s
+  against 294.38 s. Before the loose tyre and the sourced values, the autopilot ran wider in the 4.0 km hairpin
+  and met a fixed object there (364 contact steps, +1.0 %).
+- Stage closeness (`--car-tests --ct-tests stage`; 3 cars, RSF 504 and 345, first 5 km; before the loose tyre
+  below and the sourced values), with contacts against without them: 41 of 84 rows are identical; rows pass
+  58/84 with contacts and 67/84 without.
   - Every 504 run meets the fixed object in the 4.0 km hairpin, which NGP's car also backs off from. The
     Citroën stays stuck there after 4 recoveries (no 504 time). The Fiesta loses 3.0 s; the Alpine gains
     0.9 s.
