@@ -955,6 +955,8 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   `#shagbrown`, `#shagbare` (weights 4/2/1/6: November's roadside bushes are mostly bare twigs; `shagbare` 70 twigs, plain tree-set shrubs 40; the bush cache is keyed by `TS_COMPOSE`, bump it with a look change); open broadleaves under 8 m (`SMALL_CROWN`) take full/half/bare 2/3/4, larger ones 4/3/2; `hedge_shape` (height x0.75-1.25 over 9 m, 9 % openings); within `NEAT_REACH` 12 m of a building
   `#neat` trimmed boxes (`rounded`, `NEAT_CONTRAST` 0.8, `NEAT_WIDEN` 1.4, `flatten`). On slopes shrubs sink by the drop across
   `SLOPE_SINK` 1.0 of the radius and low cover (`SLOPE_LOW`, < 1.5 m) narrows (flat card bases stacked into terraces).
+  A fill shrub over `PLAIN_STRETCH` 1.6 times every plain model's height takes a hedge look as roadside shrubs do: the
+  0.9 m plain model drawn 2.3 m stood as a star of streaked leaf blades (Chevron route 11640 m left).
   `Models::load` skips `add_shrubs` when the manifest names every class (an empty list meant
   all, and the default boxes drew beside the manifest's).
 - The tree set's `hedge` entry Hazel (autumn)_74 reads olive-brown at grade [0.30 0.27 0.13], sat 0.6 (grade [0.3275 0.3275 0.2233], sat 0.45 drew a pale grey-green "foam" bush; tan [0.34 0.29 0.14] read yellow, [0.26 0.22 0.11] too dark).

@@ -257,6 +257,8 @@ const NEAT_CARD: (f32, f32) = (0.42, 1.35);
 /// Brown bracken and bramble litter of a wood's floor in November (the understorey shrubs lower than [`BRACKEN_BELOW`]).
 pub const GRADE_BRACKEN: [f32; 3] = lit([0.1, 0.095, 0.058]);
 pub const BRACKEN_BELOW: f64 = 1.5;
+/// The most a plain shrub model is drawn over its own height ([`Models::place_rows`]).
+const PLAIN_STRETCH: f64 = 1.6;
 /// Trees with at least this many neighbours (`stand_density`) stand in a wood: the tall narrow forms.
 pub(crate) const WOOD_NEIGHBOURS: usize = 6;
 /// A tree with at least this many trees in the 5 x 5 cells of 30 m about it (about 125 a hectare) stands in a closed wood,
@@ -3083,7 +3085,14 @@ impl Models {
                         });
                         &neat_runs[at.unwrap_or(0)]
                     }
-                    (Kind::Shrub, _) if !t.fill && !neat_hedge && !shags.is_empty() => {
+                    // A plain shrub model is a knee-high plant: a fill shrub over [`PLAIN_STRETCH`] times every plain model's
+                    // height takes a hedge look too. The 0.9 m shrub drawn 2.3 m high stood as a star of leaf blades over a
+                    // metre long with its 256 px picture in streaks (Chevron route 11640 m left).
+                    (Kind::Shrub, _)
+                        if !neat_hedge
+                            && !shags.is_empty()
+                            && (!t.fill || shrubs.iter().all(|g| t.height > PLAIN_STRETCH * g[0].height)) =>
+                    {
                         // A stretch of hedge is mostly one look: its 12 m cell's, one in three its own.
                         let own = hash(t.e, t.n);
                         let cell = hash((t.e / 12.).floor() * 12., (t.n / 12.).floor() * 12.);
