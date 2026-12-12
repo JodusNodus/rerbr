@@ -437,6 +437,8 @@ impl Context {
                             )),
                         ),
                         ("CUBE_SHIFT", f64::from(self.cube_shift)),
+                        // `RERBR_RELIEF` draws the near ground's relief (experimental; `relief_normal`).
+                        ("RELIEF", f64::from(u8::from(std::env::var_os("RERBR_RELIEF").is_some()))),
                     ],
                     ..Default::default()
                 },

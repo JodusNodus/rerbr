@@ -187,3 +187,69 @@ fn terrain_steep(world: vec3<f32>) -> f32 {
     let face = cross(dpdx(world), dpdy(world));
     return 1.0 - smoothstep(0.6, 0.85, abs(face.y) / max(length(face), 1e-12));
 }
+
+// Ground relief (ours, experimental; `RELIEF`, `RERBR_RELIEF`): the near ground is lit as a flat face, so a low sun
+// and the car's lamps show none of its ruts, crown and stones. Its texture's brightness is read as a height (brighter
+// is higher: the loose crown and berms over the packed wheel tracks, stones over the dirt between them; its
+// logarithm, so dark and light ground stand as high) at `RELIEF_WAVES` wavelengths, each as high as it is long
+// (`RELIEF_RATIO` of the wavelength for each doubling of the brightness), and the normal the sun and the lamps light
+// leans down the summed slope, at most `RELIEF_SLOPE`. Each wave is read at the mip its half wavelength spans, a
+// central difference along u and v, and fades out where a pixel spans half of it. The sky's light keeps the face's
+// normal: bent, the ground only darkened. By the collision surface under it (`v.wet.x`, `RELIEF_SURFACE`: off the
+// road, a loose road, tarmac), and none on vegetation (`vegetation`: its texture's blades are no height, and the grass
+// stands on it). Texture 0 alone: a second texture's share is not read.
+const RELIEF_WAVES: vec3<f32> = vec3<f32>(0.08, 0.24, 0.72);
+const RELIEF_RATIO: f32 = 1.5;
+const RELIEF_SLOPE: f32 = 1.0;
+const RELIEF_SURFACE: vec3<f32> = vec3<f32>(0.6, 1.0, 0.35);
+
+fn relief_height(uv: vec2<f32>, level: f32) -> f32 {
+    let texel = textureSampleLevel(texture0, texture_sampler, uv, level).rgb;
+    return log2(max(dot(texel, vec3<f32>(0.2126, 0.7152, 0.0722)), 0.02));
+}
+
+// `v`'s normal (as `v.normal`: the face's own side, any length) bent by its texture's slopes; `surface` its colour.
+// In uniform control flow.
+fn relief_normal(v: VertexOut, surface: vec3<f32>) -> vec3<f32> {
+    let dx = dpdx(v.world);
+    let dy = dpdy(v.world);
+    let ux = dpdx(v.uv0);
+    let uy = dpdy(v.uv0);
+    let road = max(v.wet.x, 0.0);
+    let kind = mix(mix(RELIEF_SURFACE.x * (1.0 - vegetation(surface)), RELIEF_SURFACE.y, min(2.0 * road, 1.0)),
+        RELIEF_SURFACE.z, clamp(2.0 * road - 1.0, 0.0, 1.0));
+    let size = vec2<f32>(textureDimensions(texture0));
+    // The texture's texels a metre (the footprints' areas), and a pixel's longer span on the face, metres.
+    let texels = sqrt(abs(ux.x * uy.y - ux.y * uy.x) * size.x * size.y / max(length(cross(dx, dy)), 1e-12));
+    let pixel = max(length(dx), length(dy));
+    if (dot(v.normal, v.normal) < 1e-8 || kind <= 0.0 || texels <= 0.0) {
+        return v.normal;
+    }
+    let n = normalize(v.normal);
+    let r1 = cross(dy, n);
+    let r2 = cross(n, dx);
+    let det = dot(dx, r1);
+    // u's and v's gradients along the face, in texels a metre.
+    let across = sign(det) / max(abs(det), 1e-12);
+    let grad_u = (ux.x * r1 + uy.x * r2) * across * size.x;
+    let grad_v = (ux.y * r1 + uy.y * r2) * across * size.y;
+    var slope = vec3<f32>(0.0);
+    for (var k = 0; k < 3; k++) {
+        let wave = RELIEF_WAVES[k];
+        let seen = 1.0 - smoothstep(0.25, 0.5, pixel / wave);
+        if (seen <= 0.0) {
+            continue;
+        }
+        // Half the wavelength in texels: the step, and the mip that spans it.
+        let step = max(0.5 * wave * texels, 1.0);
+        let level = log2(step);
+        let du = vec2<f32>(step / size.x, 0.0);
+        let dv = vec2<f32>(0.0, step / size.y);
+        let hu = relief_height(v.uv0 + du, level) - relief_height(v.uv0 - du, level);
+        let hv = relief_height(v.uv0 + dv, level) - relief_height(v.uv0 - dv, level);
+        // The height `RELIEF_RATIO * wave` a doubling, over the two steps between the taps.
+        slope += seen * RELIEF_RATIO * wave / (2.0 * step) * (hu * grad_u + hv * grad_v);
+    }
+    slope = slope * kind * min(1.0, RELIEF_SLOPE / max(length(slope), 1e-6));
+    return normalize(n - slope);
+}
