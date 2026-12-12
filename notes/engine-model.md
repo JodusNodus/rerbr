@@ -7,7 +7,7 @@ the doc comments. Each line gives its evidence: a source (list at the end), or "
 
 Beside it, `curve` (`curve_model.rs`): the plain torque-curve engine behind the same `Model` — the WOT curve × throttle
 (cut to the car's shift share while shifting, nothing at the rev limit), less closed-throttle braking
-`(1 − throttle) · brake_coefficient · max_torque · (speed/limit)`, plus the idle governor; the physical car's default
+`(1 − throttle) · brake_coefficient · max_torque · (speed/limit)`, plus the idle governor (it only adds torque, below idle: pulling at its clamp above idle it trebled the lift-off braking, fixed 2026-12-12); the physical car's default
 engine (`notes/physical-car.md`, "Alignment after slice 2").
 
 ## Rules
