@@ -31,6 +31,7 @@ pub mod ghost;
 pub mod glass;
 mod gpu_util;
 pub mod grass;
+pub mod hdr_output;
 pub mod head;
 mod height_fog;
 pub mod hud;

@@ -20,7 +20,9 @@ use rbr_render::renderer::{AntiAliasing, Detail, ReflectionScale};
 
 use crate::catalog::{Car, TyreChoice, WEARS};
 use crate::ghosts::GhostChoice;
-use crate::graphics_page::{Grass, WetRoads, FRAME_CAPS, MAX_GROUP_VOLUME, MAX_VOLUME, RENDER_SCALES};
+use crate::graphics_page::{
+    Grass, WetRoads, FRAME_CAPS, HDR_PAPER_WHITES, HDR_PEAKS, MAX_GROUP_VOLUME, MAX_VOLUME, RENDER_SCALES,
+};
 use crate::pages::Choice;
 use crate::physics::PhysicsProfile;
 use crate::screen_page::{
@@ -196,6 +198,10 @@ pub struct Settings {
     pub fov_from_screen: Option<bool>,
     /// The driving window shows the highlights past an HDR display's SDR white (`viewer --hdr`).
     pub hdr: Option<bool>,
+    /// HDR10's and scRGB's paper white and peak, cd/m2 (`viewer --hdr-paper-white`, `--hdr-peak`; 0: the display's),
+    /// one of [`HDR_PAPER_WHITES`] and [`HDR_PEAKS`].
+    pub hdr_paper_white: Option<u32>,
+    pub hdr_peak: Option<u32>,
     /// The viewer writes a performance log (`viewer --perf-log`, in the player's `logs` folder).
     pub perf_log: Option<bool>,
     /// The Custom weather's start time (`viewer --clock`).
@@ -563,6 +569,8 @@ impl Settings {
             screen_units: launcher.parsed("screen_units", ScreenUnits::parse),
             fov_from_screen: launcher.on_off("fov_from_screen"),
             hdr: launcher.on_off("hdr"),
+            hdr_paper_white: launcher.number("hdr_paper_white").filter(|v| HDR_PAPER_WHITES.contains(v)),
+            hdr_peak: launcher.number("hdr_peak").filter(|v| HDR_PEAKS.contains(v)),
             perf_log: launcher.on_off("perf_log"),
             start_time: launcher.parsed("start_time", StartTime::parse),
             callout_distance: launcher.number("callout_distance"),
@@ -685,6 +693,8 @@ impl Settings {
             ("screen_units", self.screen_units.map(|units| units.name().to_owned())),
             ("fov_from_screen", on_off_text(self.fov_from_screen)),
             ("hdr", on_off_text(self.hdr)),
+            ("hdr_paper_white", text(self.hdr_paper_white)),
+            ("hdr_peak", text(self.hdr_peak)),
             ("start_time", self.start_time.map(StartTime::to_text)),
             ("perf_log", on_off_text(self.perf_log)),
             ("grass", choice(self.grass)),
@@ -813,6 +823,8 @@ mod tests {
             screen_units: Some(ScreenUnits::In),
             fov_from_screen: Some(true),
             hdr: Some(true),
+            hdr_paper_white: Some(240),
+            hdr_peak: Some(0),
             perf_log: Some(true),
             start_time: Some(StartTime::Baked),
             callout_distance: Some(0.5),
@@ -1143,6 +1155,8 @@ mod tests {
                 "screen_units = in\n",
                 "fov_from_screen = on\n",
                 "hdr = on\n",
+                "hdr_paper_white = 240\n",
+                "hdr_peak = 0\n",
                 "start_time = baked\n",
                 "perf_log = on\n",
                 "grass = dense\n",

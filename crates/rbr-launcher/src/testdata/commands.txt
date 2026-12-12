@@ -161,6 +161,11 @@ on
 1
 --reflection-res
 100
+--hdr
+--hdr-paper-white
+240
+--hdr-peak
+1400
 --cache
 <here>/cache
 --title
