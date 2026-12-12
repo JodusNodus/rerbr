@@ -657,7 +657,7 @@ Added (optional, `notes/car-model.md` "Optional fields after v5"): `driveline.ge
 `kingpin_inclination`, `scrub_radius`. The car reads: shift phases per direction (`driveline::ShiftPhases`), the
 clutch's capacity, and on the straight table the steering arm `rack at full lock / lock` (a strut table's linkage
 gives its own lock). Vertical stiffness and the axle angles: no physics use yet.
-- Closeness, the 8 cars (plain, flat, noise 0): CLOSENESS_RESULT. No NGP pack fills a field the car reads.
+- Closeness, the 8 cars (plain, flat, noise 0): `car-tests.csv` byte-identical before and after, 256/504 pass (`--car-tests --boot --stage pad-tarmac --ct-pairing plain --ct-world flat --ct-noise 0 --ct-cars escort_mk_v,evo_ii_,quattro_a2,alpine,c2_gt,fiesta_rally2,911_sc_rs,208_rally4`). No NGP pack fills a field the car reads.
 - Cars that change: AC conversions only, through the fill: their `CHANGE_UP/DN_TIME` set the shift length over the
   reference pack's phases, `[CLUTCH] MAX_TORQUE` the clutch (rally median 700 N·m against 1.6 x peak); the lock acts
   only on a straight table (not measured: no AC install here to re-import; the 5 installed specs carry none of the
