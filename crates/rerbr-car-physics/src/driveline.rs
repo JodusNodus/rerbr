@@ -682,7 +682,11 @@ impl DriveState {
         // predicted driven spins imply), as the pure `clutch` function of slip, pedal, capacity and
         // inertias. The output side's coefficient: the driven mean's reflected change per unit
         // impulse, ratio^2 x efficiency x the mean of share/inertia over the driven wheels (each
-        // wheel takes its share of the shaft); the shift's ramp scales the capacity given.
+        // wheel takes its share of the shaft); the shift's ramp scales the capacity given. The losses
+        // oppose the power's flow: driving, the wheels get the crank's torque times the efficiency; on
+        // the overrun (the wheels driving the engine) they must give the crank's torque over it, so the
+        // gears never pass the engine more power than the wheels gave (times it, the overrun made power).
+        let mut efficiency = d.efficiency;
         let clutch_out = if self.gear == 0 || total_ratio == 0.0 {
             ClutchOut { torque: 0.0, locked: false }
         } else {
@@ -693,9 +697,13 @@ impl DriveState {
             };
             let mean_pred = driven_indices.iter().map(|&i| spins_out[i]).sum::<f32>() / driven_indices.len() as f32;
             let slip = engine_pred - mean_pred * total_ratio;
+            // The engine faster than the gearbox input (positive slip, in any gear) drives the wheels.
+            if slip < 0.0 && d.efficiency > 0.0 {
+                efficiency = 1.0 / d.efficiency;
+            }
             let share_mean = driven_indices.iter().map(|&i| shares[i] / wheel_inertias[i]).sum::<f32>()
                 / driven_indices.len() as f32;
-            let output_coeff = total_ratio * total_ratio * d.efficiency * share_mean;
+            let output_coeff = total_ratio * total_ratio * efficiency * share_mean;
             clutch(slip, control.clutch, d.clutch_capacity * shift_factor, d.engine_inertia, output_coeff, dt)
         };
         self.engine_speed = (engine_pred - clutch_out.torque * dt / d.engine_inertia).max(0.0);
@@ -703,7 +711,7 @@ impl DriveState {
 
         // The transmitted torque at the wheels, split by layout through the shares above (open diffs
         // split an axle's evenly), added to the predicted spins.
-        let shaft = clutch_torque * total_ratio * d.efficiency;
+        let shaft = clutch_torque * total_ratio * efficiency;
         let mut drive = [0.0f32; 4];
         for i in 0..4 {
             drive[i] = shaft * shares[i];
@@ -929,6 +937,31 @@ mod tests {
         let body = spins.iter().map(|w| w * 0.31).sum::<f32>() / 4.0;
         *spins = s.step(d, dt, c, spins, &[1.0; 4], &[0.0; 4], &[0.0; 4], &[0.31; 4], &[0.0; 4], 0.0, body);
         s.engine_speed
+    }
+
+    #[test]
+    fn the_overrun_passes_the_engine_no_more_power_than_the_wheels_give() {
+        // Closed throttle in third, the engine locked to free-rolling wheels: the engine's braking absorbs
+        // `T ω dt` a step, and the gears lose more on top, so the system's kinetic energy falls by at least that.
+        let d = test_driveline();
+        let ratio = d.ratio(3);
+        let (wheel, dt) = (60.0f32, 0.007);
+        let mut s = test_state(&d, 3, wheel * ratio);
+        let mut spins = [wheel; 4];
+        let energy = |s: &DriveState, w: &[f32; 4]| {
+            0.5 * d.engine_inertia * s.engine_speed.powi(2) + w.iter().map(|x| 0.5 * x * x).sum::<f32>()
+        };
+        for _ in 0..20 {
+            let (before, omega) = (energy(&s, &spins), s.engine_speed);
+            let braking = 0.25 * 400.0 * omega / d.rev_limit_rad_s;
+            step_drive(&mut s, &d, dt, &CarControl::default(), &mut spins);
+            let lost = before - energy(&s, &spins);
+            assert!(
+                lost >= braking * omega * dt * 0.999,
+                "lost {lost} J, the engine alone absorbs {}",
+                braking * omega * dt
+            );
+        }
     }
 
     #[test]

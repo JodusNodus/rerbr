@@ -727,6 +727,51 @@ sparse cars. Known by: the car's `group` and `year` (identity fields already in 
 `Rally2`/`Group A`/`N`/`B`/`R`/`Rally4` -> production), or an explicit optional `aero.class` (`production` |
 `winged`) a source sets; the group rule as the fallback, the field winning.
 
+## Fidelity round: transient handling (`physics/car-handling`)
+
+Traces: `RERBR_CT_TRACE_DIR` now also writes each pad run (`<n>-pad-<kind>.csv`: pose, sideslip, drive, controls, body
+yaw rate, per wheel load, rim speed, slips, lateral force, travel; NGP's slips and lateral force read 0).
+- Test error (fixed): each car's lift probe picked its own share of peak g, so the two cars ran different circles (Escort
+  Mk II: NGP steady only at 0.6, ours at 0.9; the "snap" rows, dr1 18.7 vs 0.07, were 0.9 against 0.6 of the limit).
+  Ours now probes from NGP's accepted share down, and NGP re-runs at ours where ours is lower (`probe_lift`).
+- Bands: lift and brake-turn are ±20 % with floors of 1 deg/s (dr1) and 0.5 deg (db1); a share of NGP's near-nil
+  change left 0.013 deg/s. Left as they are: the 0.4 brake-turn pedal (both cars get the same pedal and the core's
+  same brakes; ISO 7975's equal deceleration is the alternative), roll (absolute from the pose, the same sign on both;
+  travels from the straight datum), the understeer gradient in fraction of lock per g.
+- Engine (fixed, `rbr-engine` `curve`): the idle governor pulled at its clamp above idle, −0.35 peak torque on top of
+  the coefficient's braking (C2 at 5450 rpm: −105 N·m against NGP's −35). It now only adds torque below idle.
+  NGP's closed-throttle term is the same `B · peak · ω/limit` (`engine_output::torque`, ÷1.05).
+- Driveline (fixed): the efficiency multiplied the overrun's torque too, so the wheels gave the engine less power than
+  it absorbed; on the overrun the wheels now give the crank torque ÷ η (unit test fails without it: 131 J lost against
+  137 J the engine absorbs).
+- Circle `verdict`: ours 1 is understeer (no spin); NGP's seven RWD cars oversteer at the ramp's limit (β peak
+  8.6-10.9° against ours 3.4-4.5°). Lateral load transfer front share at 0.6-0.9 of the limit: NGP 0.41-0.48, ours
+  0.51-0.56 on 8 cars (static front shares equal). About half is the roll centres' geometric transfer (front RC above
+  rear on most packs; with the jacking term zeroed in a scratch run ours is 0.47-0.51, roll 80 % of NGP's against
+  55 %); the rest is not traced. No change: the mechanism is physical, the arm heights are the packs'.
+- Lift after (same share): RWD within the floors (Escort II 0.46/0.07, Fiat 0.23/0.50, BMW 0.63/1.78 deg/s); FWD/AWD
+  rotate 40-60 % of NGP's (C2 2.2/5.3, Fiesta Rally2 1.9/8.1). NGP's lift also slows the car 20-45 % more (C2 1.89
+  against 1.39 m/s in 1 s, same engine term): its extra drag on the overrun is not found; with that and the LLTD,
+  NGP's tuck-in is larger. Before the governor fix many FWD rows matched by the error.
+- Brake-in-turn (FWD/AWD, ours −10..−15 deg/s against NGP's +1..+7): the inside front runs away to lock. 208 Rally4 at
+  0.4 pedal: both inside fronts reach slip −0.15..−0.19 by 0.2 s; NGP's holds there, ours locks by 0.8 s (front axle
+  lateral force falls, yaw 26 → 12 deg/s). Cause: the brush's force past its peak falls to the sliding friction (locked
+  μ 0.75-0.79 at 12-25 m/s, below); NGP's stays near 1.0-1.1. Tyre's (`brush.rs`), not changed here.
+- Locked braking (brake100 0/168), traces: all four wheels locked on the Fiesta Rally2 in both cars; decel ours 7.5-7.7
+  m/s² (μ 0.75-0.79) at 25-12 m/s, rising to 0.87 at 8.5 m/s and 1.2 at 3.5; NGP 10-11.8 (μ 1.0-1.2). C2: ours μ
+  0.79-0.82 against NGP 1.0-1.08; 911 SC RS: 0.75-0.78 locked (0.92 before its rears lock) against 1.08-1.16. The gap is
+  the brush's sliding friction alone.
+- Roll centres (no change): no measured rally strut RC or arm angle in the library (Mitsubishi's Evo IV/V
+  information revises the front lower arms "to optimize the front roll center height" and lowers the rear's, no
+  figure; the 208 Rally4 guide gives none). Jacking at 0.8 g on the ramp: mean
+  element travel −1.1 (C2), −3.2 (Escort II), −1.8 mm (Fiesta Rally2), the body rising a few mm; NGP's struts extend
+  0.7-1.1 mm. A small rise, the size a 0.15-0.25 m RC gives.
+
+42 cars, `pad-tarmac`, plain, flat, noise 0, before (12-12 copy) -> after: 1379 -> 1386/2646 (52.4 %); lift 22 -> 21/84,
+brake-turn 7 -> 16/84, step-low 105 -> 104/168, all else equal. `pad-gravel` (Alpine, C2, Fiesta Rally2, `--ct-world
+stage`): 78/189. Full stages, `--physics physical --autopilot`: RSF 504 Fiesta Rally2 finishes (42033 steps), RSF 345
+C2 finishes (251896).
+
 ## Spec fields per subsystem
 
 Core has (v5, `rbr_car_spec::car`, `parts`) / missing for the physical car. A "missing" field today sits in `ngp.*`
