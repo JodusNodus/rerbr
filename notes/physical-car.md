@@ -772,7 +772,7 @@ yaw rate, per wheel load, rim speed, slips, lateral force, travel; NGP's slips a
   8.6-10.9° against ours 3.4-4.5°). Lateral load transfer front share at 0.6-0.9 of the limit: NGP 0.41-0.48, ours
   0.51-0.56 on 8 cars (static front shares equal). About half is the roll centres' geometric transfer (front RC above
   rear on most packs; with the jacking term zeroed in a scratch run ours is 0.47-0.51, roll 80 % of NGP's against
-  55 %); the rest is not traced. No change: the mechanism is physical, the arm heights are the packs'.
+  55 %); the rest is NGP's own load path (traced below). No change: the mechanism is physical, the arm heights are the packs'.
 - Lift after (same share): RWD within the floors (Escort II 0.46/0.07, Fiat 0.23/0.50, BMW 0.63/1.78 deg/s); FWD/AWD
   rotate 40-60 % of NGP's (C2 2.2/5.3, Fiesta Rally2 1.9/8.1). NGP's lift also slows the car 20-45 % more (C2 1.89
   against 1.39 m/s in 1 s, same engine term): its extra drag on the overrun is not found; with that and the LLTD,
@@ -795,6 +795,43 @@ yaw rate, per wheel load, rim speed, slips, lateral force, travel; NGP's slips a
 brake-turn 7 -> 16/84, step-low 105 -> 104/168, all else equal. `pad-gravel` (Alpine, C2, Fiesta Rally2, `--ct-world
 stage`): 78/189. Full stages, `--physics physical --autopilot`: RSF 504 Fiesta Rally2 finishes (42033 steps), RSF 345
 C2 finishes (251896).
+
+## Lateral load transfer decomposed (`physics/car-load-transfer`)
+
+Our car's wheel load is `N = (spring + damper + bar − F_t · J_c) / (n · J)` exactly (`Probe::normal_load`), so each
+axle's `ΔN = (N_out − N_in) / 2` splits into those terms. Steering ramp at constant speed, 7 ms, flat, a scratch dump of
+the step's terms (not committed). The split closes to under 1 N, and `Σ ΔN t / (F_y h)` is 1.001-1.008. NGP's split comes
+from the `RERBR_CT_TRACE_DIR` ramp trace (loads, strut travel, and roll since this round), as a diagnosis only. NGP's
+elastic is `(k + 2 a) Δq / MR_init` (its `k_ngp q / c` through the import's `MR / c`), and its "geo" is what is left.
+Units are ΔN in N at 0.8 g, front / rear.
+
+| Car | ours ΔN | spring | bar | geo (RC m) | damper | ours share | NGP ΔN | NGP elastic | NGP rest (RC eq m) | NGP share |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| C2 S1600 (FWD) | 1454 / 1168 | 532 / 342 | 302 / 588 | 614 / 233 (0.156 / 0.117) | 7 / 5 | 0.555 | 1099 / 1393 | 1445 / 1431 | −346 / −38 (−0.095 / −0.021) | 0.441 |
+| Alpine A110 (RWD) | 1317 / 1587 | 518 / 674 | 604 / 736 | 186 / 165 (0.059 / 0.049) | 10 / 13 | 0.453 | 1153 / 1563 | 1383 / 1646 | −230 / −84 (−0.076 / −0.026) | 0.425 |
+| Fiesta Rally2 (AWD) | 1653 / 1394 | 509 / 596 | 356 / 424 | 784 / 369 (0.183 / 0.138) | 5 / 5 | 0.543 | 1216 / 1628 | 1603 / 1733 | −387 / −105 (−0.086 / −0.038) | 0.428 |
+
+- The gap (ours − NGP front share) splits as: our geometric term, then NGP's negative term, then the elastic split.
+  C2 +0.111 = +0.095 + 0.069 − 0.053; Alpine +0.031 = +0.008 + 0.033 − 0.011; Fiesta +0.116 = +0.087 + 0.057 − 0.028.
+- NGP's negative term is its load path. NGP loads the strut by the tyre force along the knuckle's slide axis
+  (`derive::strut_rate_factor`), and that axis leans inward. So a lateral force compresses the outer strut and relieves
+  the outer wheel: a roll centre below ground. The slide axis alone (`at_init.strut_slide_axis`) predicts −0.066 / −0.022
+  (Alpine), −0.036 / −0.003 (C2) and −0.050 / −0.030 m (Fiesta). What is left of NGP's residual is not traced (steer,
+  caster, MR over travel). Ours is the SAE roll centre (`chen-tsai-lai-2012-strut-sla-roll-centre` §II.A). The table's
+  Fiesta front at q = 0, 0.365 m, matches a hand instant-centre construction from the hardpoints, 0.369 m. The roll
+  centre falls about 2.9 mm per mm of element travel, and the car settles at q ≈ 0.065 m.
+- Elastic split, rigid body (`k t²/2J² + a t²/J²` per axle): 0.446 (Alpine), 0.491 (C2) and 0.470 (Fiesta). Ours
+  measures 0.448, 0.459 and 0.455; NGP 0.457, 0.505 and 0.479. The front tyres take ours' larger front ΔN in series, so
+  the front struts see less roll. NGP's rear does the same. This follows from the geometric split, not a separate term.
+- The inputs, checked: the step's spring and bar rates (Δforce/Δq) are the spec's exactly (Fiesta 62152 / 65468 and
+  22851 / 24006). The MR/c conversion is applied once, at import; the build uses the core figure. The bar's wheel roll
+  stiffness `a t² / J²` equals NGP's `a_ngp t² / (c MR)` at init. Bump stops and helper springs are not engaged at
+  0.8 g (the rates are linear through the window). The jacking from longitudinal force is under 9 N. Unsprung mass is
+  no term in either car: the wheels are massless, and the spec's mass and CG are the whole car's.
+- Roll at 0.8 g, ours / NGP: C2 1.08 / 1.96°/g, Alpine 1.57 / 2.09, Fiesta 1.00 / 1.96. The elastic moment is
+  0.59-0.86 of the total in ours and 1.12-1.17 in NGP.
+- Verdict: no error found in our car and no change. The remaining gap is NGP's below-ground load path, which is not a
+  physical roll centre, against our kinematic one.
 
 ## Spec fields per subsystem
 
