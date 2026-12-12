@@ -354,6 +354,8 @@ pub struct Input<'a> {
     pub model_props: Option<(&'a propmodel::Models, &'a [propmodel::Placed])>,
     /// Belgian sign faces (`signfaces`, `--sign-faces`), `None` for flat plates.
     pub sign_faces: Option<&'a crate::signfaces::SignFaces>,
+    /// The stage's own rally pictures (`--rally-art DIR`), `None` for the drawn ones.
+    pub rally_art: Option<&'a std::path::Path>,
     /// Stubs of the side roads at junctions (`osmroads`): drawn as road ribbons, road surface in the collision.
     pub side_roads: &'a [SideRoad],
     /// The survey's borders of paved ground (`picc::paved_borders`), for the junctions.
@@ -1662,6 +1664,7 @@ fn street_props(
         faces: input.sign_faces,
         tapes: &tapes,
         blocked: &blocked,
+        rally_art: input.rally_art,
         rally_figures: input.rally_figures,
     };
     let mut drawn = props::build(&specs, &lamp_poles, footprints, &ctx);
@@ -5381,6 +5384,7 @@ mod tests {
             s_offset: None,
             model_props: None,
             sign_faces: None,
+            rally_art: None,
             side_roads: &[],
             borders: &[],
             yards: None,

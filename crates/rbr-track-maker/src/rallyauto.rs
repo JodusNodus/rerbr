@@ -153,10 +153,22 @@ pub fn controls(line: &Line, half: &[f64], start: Option<f64>, finish: Option<f6
         ));
         let (radio, t, _) = beside(start - 12., 1., BOARD_OFF);
         out.props.push(rally("tc_radio", radio, [-t[0], -t[1]]));
+        // The arch over the road 3 m before the line, its legs 0.9 m off the asphalt; the starter at the car's door.
+        let (middle, t, w) = station(line, half, (start - 3.).clamp(first, last));
+        let span = ((2. * w + 1.8) * 10.).round().clamp(30., 255.);
+        out.props.push(rally(&format!("arch_{span}"), middle, [-t[0], -t[1]]));
+        // A feather flag either side just past the arch.
         for right in [-1., 1.] {
-            out.fences.push(taped(start - 20., start + 25., right));
+            let (flag, t, _) = beside(start - 1.5, right, 1.1);
+            out.props.push(rally("feather_flag", flag, [-t[0], -t[1]]));
         }
-        let (tent, _, toward) = beside(start - 2., 1., TAPE_OFF + 2.6);
+        let (starter, _, toward) = beside(start - 0.5, -1., 0.9);
+        out.props.push(rally("starter", starter, [-toward[0], -toward[1]]));
+        // The tapes: the right one leaves the tent's place at the road free.
+        out.fences.push(taped(start - 20., start + 25., -1.));
+        out.fences.push(taped(start - 20., start - 7., 1.));
+        out.fences.push(taped(start - 0.5, start + 25., 1.));
+        let (tent, _, toward) = beside(start - 3.8, 1., 2.4);
         out.props.push(rally("gazebo", tent, [-toward[0], -toward[1]]));
         let (post, _, toward) = beside(start + 1.5, 1., TAPE_OFF + 0.8);
         out.props.push(rally("marshal_pair", post, [-toward[0], -toward[1]]));
@@ -272,7 +284,13 @@ mod tests {
         let f = controls(&line, &vec![3.; n as usize], Some(50.), Some(1000.));
         assert!(f.props.iter().all(|p| crate::rally::Item::parse(id(p)).is_some()));
         // The beam and the lights stand nearest, 0.4 m off the asphalt.
-        assert!(f.props.iter().all(|p| p.n.abs() >= 3.4 - 1e-9), "off the paved strip");
+        let off_road = |p: &&Prop| !id(p).starts_with("rally/arch_");
+        assert!(f.props.iter().filter(off_road).all(|p| p.n.abs() >= 3.4 - 1e-9), "off the paved strip");
+        // The arch stands on the road's middle 3 m before the line, 6 + 1.8 m between its legs.
+        let arch = f.props.iter().find(|p| id(p) == "rally/arch_78").expect("the arch");
+        assert!((arch.e - 47.).abs() < 1e-6 && arch.n.abs() < 1e-6, "{arch:?}");
+        assert_eq!(f.props.iter().filter(|p| id(p) == "rally/starter").count(), 1);
+        assert_eq!(f.props.iter().filter(|p| id(p) == "rally/feather_flag").count(), 2);
         let at = |name: &str| -> Vec<&Prop> { f.props.iter().filter(|p| id(p) == name).collect() };
         for (name, e) in [
             ("rally/tc_start", 50.),
@@ -294,7 +312,7 @@ mod tests {
         // The lights face the car at the line, turned a little to the road.
         let lights = at("rally/start_lights")[0];
         assert!(lights.n > 3. && (lights.yaw - 270.).abs() < 40., "{lights:?}");
-        assert_eq!(f.fences.len(), 3);
+        assert_eq!(f.fences.len(), 4);
         let only = controls(&line, &vec![3.; n as usize], None, Some(1000.));
         assert!(only.props.iter().all(|p| p.e > 800.) && only.fences.len() == 1);
         assert!(controls(&line, &vec![3.; n as usize], None, None).props.is_empty());

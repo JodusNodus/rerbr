@@ -74,6 +74,12 @@ pub enum Item {
     Banner { finish: bool },
     /// `gazebo`: the marshals' 3 x 3 m tent with a table under it.
     Gazebo,
+    /// `arch_N`: an inflatable arch over the road, N decimetres between its legs, the event's picture on its beam.
+    Arch(u8),
+    /// `feather_flag`: a 3.6 m feather flag on a cross foot.
+    FeatherFlag,
+    /// `starter`: the marshal at the start line, at the car's door: he stands where he is put, before the tapes.
+    Starter,
     /// `start_lights`: the start's countdown lights, a black box of five lamps on a tripod.
     StartLights,
     /// `timing_beam`: a timing beam's yellow box on a low tripod, its eye across the road.
@@ -86,6 +92,9 @@ impl Item {
         let name = id.strip_prefix(PREFIX)?;
         if let Some(n) = name.strip_prefix("crowd_") {
             return n.parse::<u8>().ok().filter(|n| (1..=CROWD_MAX).contains(n)).map(Item::Crowd);
+        }
+        if let Some(n) = name.strip_prefix("arch_") {
+            return n.parse::<u8>().ok().filter(|n| *n >= 30).map(Item::Arch);
         }
         if let Some(rest) = name.strip_prefix("marshal") {
             let words: Vec<&str> = rest.split('_').filter(|w| !w.is_empty()).collect();
@@ -122,6 +131,8 @@ impl Item {
             "banner_start" => Item::Banner { finish: false },
             "banner_finish" => Item::Banner { finish: true },
             "gazebo" => Item::Gazebo,
+            "starter" => Item::Starter,
+            "feather_flag" => Item::FeatherFlag,
             "anticut_board" => Item::AntiCutBoard,
             "anticut_post" => Item::AntiCutPost,
             "anticut_beacon" => Item::AntiCutBeacon,
@@ -135,7 +146,7 @@ impl Item {
 
     /// Whether it is people (each figure settles on its own ground, no wear tilt).
     pub fn people(self) -> bool {
-        matches!(self, Item::Crowd(_) | Item::Marshal { .. } | Item::Photographer)
+        matches!(self, Item::Crowd(_) | Item::Marshal { .. } | Item::Photographer | Item::Starter)
     }
 
     /// Whether its people go to [`CROWD_FILE`] as the renderer's figures instead of being drawn.
@@ -158,6 +169,9 @@ impl Item {
             Item::Control { .. } => [0.35, 0.05],
             Item::Banner { .. } => [2.1, 0.05],
             Item::Gazebo => [1.5, 1.5],
+            Item::Arch(span) => [f64::from(span) / 20. + 0.9, 0.5],
+            Item::Starter => [0.3, 0.3],
+            Item::FeatherFlag => [0.4, 0.4],
             Item::StartLights | Item::TimingBeam => [0.3, 0.3],
         }
     }
@@ -177,6 +191,9 @@ impl Item {
             Item::Control { .. } => "control board",
             Item::Banner { .. } => "banner",
             Item::Gazebo => "gazebo",
+            Item::Arch(_) => "arch",
+            Item::Starter => "starter",
+            Item::FeatherFlag => "feather flag",
             Item::StartLights => "start lights",
             Item::TimingBeam => "timing beam",
         }
@@ -669,16 +686,23 @@ fn people(d: &mut Drawn, item: Item, p: P, r: [f64; 2], f: [f64; 2], ctx: &Conte
             (spots, looks)
         }
         Item::Photographer => (vec![([0., 0.], 0.)], vec![Look::spectator(seed)]),
+        Item::Starter => (vec![([0., 0.], 0.)], vec![Look::marshal(seed, true)]),
         _ => return 0,
     };
     let kind = match item {
-        Item::Marshal { .. } => "marshal",
+        Item::Marshal { .. } | Item::Starter => "marshal",
         Item::Photographer => "photographer",
         _ => "spectator",
     };
     let mut drawn = 0;
     for ((at, turn), look) in spots.into_iter().zip(looks) {
         let q = [p[0] + r[0] * at[0] + f[0] * at[1], p[1] + r[1] * at[0] + f[1] * at[1]];
+        if item == Item::Starter {
+            let Some(z) = (ctx.ground)(q[0], q[1]) else { continue };
+            figure(&mut d.people, &Frame { foot: [q[0], q[1], z - 0.02], r: [-f[1], f[0]], f }, &look);
+            drawn += 1;
+            continue;
+        }
         let at_tape = behind_tapes(q, ctx.tapes, ctx.clear);
         if (ctx.clear)(at_tape[0], at_tape[1]) < ROAD_KEEP {
             continue;
@@ -824,14 +848,102 @@ fn control_board(d: &mut Drawn, face: Face, warning: bool, p: P, r: [f64; 2], f:
 }
 
 /// A banner: its cloth 4 x 1 m from 1.2 m up between two 2.4 m posts, the word readable from both sides.
-fn banner(d: &mut Drawn, finish: bool, p: P, r: [f64; 2], f: [f64; 2]) {
+/// A picture of the stage's rally art (`--rally-art DIR`, `DIR/<name>.png`), else `drawn`.
+fn art(ctx: &Context, name: &str, drawn: impl FnOnce() -> rbr_image::Image) -> rbr_image::Image {
+    let file = ctx.rally_art.map(|dir| dir.join(format!("{name}.png")));
+    file.and_then(|f| std::fs::read(f).ok()).and_then(|bytes| rbr_image::decode(&bytes)).unwrap_or_else(drawn)
+}
+
+/// An inflatable arch over the road at `p` (the road's middle), `span` m between its legs, as Spa Rally's: black,
+/// its corners chamfered, a flat beam 4.3 m up, the event's picture (`arch.png`, 4:1; else START on red) in the
+/// beam's middle on both faces. Each leg stands on its own ground in a ring of ballast.
+fn arch(d: &mut Drawn, span: f64, p: P, r: [f64; 2], f: [f64; 2], ctx: &Context) {
+    let (leg, knee, top, cut) = (0.42, 3., 4.3, 1.3);
+    let reach = span / 2. + leg;
+    let at = |x: f64, z: f64| [p[0] + r[0] * x, p[1] + r[1] * x, p[2] + z];
+    let foot = |s: f64| {
+        let q = at(reach * s, 0.);
+        [q[0], q[1], (ctx.ground)(q[0], q[1]).unwrap_or(p[2])]
+    };
+    let mut path = vec![foot(-1.)];
+    path[0][2] -= 0.3;
+    path.extend([at(-reach, knee), at(-reach + cut, top), at(reach - cut, top), at(reach, knee), foot(1.)]);
+    path[5][2] -= 0.3;
+    for w in path.windows(2) {
+        // Each length runs a little into the next, so the bends close.
+        let d3 = [w[1][0] - w[0][0], w[1][1] - w[0][1], w[1][2] - w[0][2]];
+        let l = (d3[0] * d3[0] + d3[1] * d3[1] + d3[2] * d3[2]).sqrt().max(1e-6);
+        let over = |q: P, k: f64| [q[0] + d3[0] / l * k, q[1] + d3[1] / l * k, q[2] + d3[2] / l * k];
+        tube(&mut d.black, over(w[0], -0.15), over(w[1], 0.15), leg, leg, 8, true, None);
+    }
+    for s in [-1., 1.] {
+        let q = foot(s);
+        tube(&mut d.steel, [q[0], q[1], q[2] - 0.05], [q[0], q[1], q[2] + 0.2], leg + 0.14, leg + 0.08, 8, true, None);
+    }
+    // The badge stands a little over the beam, as on the photo.
+    let wide = (span - 2. * cut + 0.4).clamp(1.6, 4.2);
+    let xy = ([-wide / 2., wide / 2.], [top - wide / 8., top + wide / 8.]);
+    let drawn = || crate::rallyart::banner("START");
+    picture(d, ("rally_arch", || art(ctx, "arch", drawn)), p, r, f, xy, leg + 0.02);
+    picture(d, ("rally_arch", || art(ctx, "arch", drawn)), p, [-r[0], -r[1]], [-f[0], -f[1]], xy, leg + 0.02);
+}
+
+/// A feather flag: a 3.6 m pole on a cross foot, its cloth 0.7 m wide from 0.7 m up, rounding over to the pole's tip
+/// (`flag.png`, 1:4; else white over red), seen from both sides.
+fn feather_flag(d: &mut Drawn, p: P, r: [f64; 2], f: [f64; 2], ctx: &Context) {
+    post(&mut d.black, p, 3.6, 0.015, None);
+    cuboid(&mut d.black, p, r, f, [0.35, 0.02], 0.03, None);
+    cuboid(&mut d.black, p, r, f, [0.02, 0.35], 0.03, None);
+    // The cloth's outer edge by height: full width, then a quarter round to the tip.
+    let (low, high, wide) = (0.7, 3.6, 0.7);
+    let edge: Vec<[f64; 2]> = (0..=8)
+        .map(|k| {
+            let t = f64::from(k) / 8.;
+            if k <= 3 {
+                [wide, low + (high - wide - low) * t * 8. / 3.]
+            } else {
+                let a = std::f64::consts::FRAC_PI_2 * (t * 8. - 3.) / 5.;
+                [wide * a.cos(), high - wide + wide * a.sin()]
+            }
+        })
+        .collect();
+    let drawn = || {
+        let mut image = crate::rallyart::banner("");
+        let (w, h) = (image.0 as usize, image.1 as usize);
+        for px in image.2.chunks_exact_mut(4).take(w * h * 4 / 5) {
+            px[..3].copy_from_slice(&[240, 240, 236]);
+        }
+        image
+    };
+    for side in [1., -1.] {
+        let (r, f) = ([r[0] * side, r[1] * side], [f[0] * side, f[1] * side]);
+        let at =
+            |x: f64, z: f64| [p[0] + r[0] * x * side + f[0] * 0.012, p[1] + r[1] * x * side + f[1] * 0.012, p[2] + z];
+        let uv = |x: f64, z: f64| [(x / wide) as f32, ((high - z) / (high - low)) as f32];
+        let cloth = crate::props::textured(d, "rally_flag", || art(ctx, "flag", drawn));
+        for w in edge.windows(2) {
+            let corners = [at(0., w[0][1]), at(w[0][0], w[0][1]), at(w[1][0], w[1][1]), at(0., w[1][1])];
+            let uvs = [uv(0., w[0][1]), uv(w[0][0], w[0][1]), uv(w[1][0], w[1][1]), uv(0., w[1][1])];
+            cloth.extend(quad(corners, uvs, [f[0], f[1], 0.], None));
+        }
+    }
+}
+
+/// The event's cloth banner, four times as long as high: `banner.png` of the rally art, else `word` drawn on red.
+fn event_banner(ctx: &Context, word: &str) -> rbr_image::Image {
+    art(ctx, "banner", || crate::rallyart::banner(word))
+}
+
+fn banner(d: &mut Drawn, finish: bool, p: P, r: [f64; 2], f: [f64; 2], ctx: &Context) {
     for x in [-2.05, 2.05] {
         post(&mut d.steel, [p[0] + r[0] * x, p[1] + r[1] * x, p[2]], 2.4, 0.03, None);
     }
     let (key, word) = if finish { ("rally_banner_finish", "FINISH") } else { ("rally_banner_start", "START") };
+    // With the stage's rally art both cloths carry the event's banner.
+    let key = if ctx.rally_art.is_some() { "rally_event_banner" } else { key };
     let xy = ([-2., 2.], [1.2, 2.2]);
-    picture(d, (key, || crate::rallyart::banner(word)), p, r, f, xy, 0.01);
-    picture(d, (key, || crate::rallyart::banner(word)), p, [-r[0], -r[1]], [-f[0], -f[1]], xy, 0.01);
+    picture(d, (key, || event_banner(ctx, word)), p, r, f, xy, 0.01);
+    picture(d, (key, || event_banner(ctx, word)), p, [-r[0], -r[1]], [-f[0], -f[1]], xy, 0.01);
 }
 
 /// The marshals' tent: four legs 3 m apart, a white canopy from 2 m to its peak at 3 m, a table under it.
@@ -898,13 +1010,17 @@ fn timing_beam(d: &mut Drawn, p: P, r: [f64; 2], f: [f64; 2]) {
 /// people drawn.
 pub fn draw(d: &mut Drawn, item: Item, p: P, r: [f64; 2], f: [f64; 2], wall: Option<u32>, ctx: &Context) -> usize {
     match item {
-        Item::Crowd(_) | Item::Marshal { .. } | Item::Photographer => return people(d, item, p, r, f, ctx),
+        Item::Crowd(_) | Item::Marshal { .. } | Item::Photographer | Item::Starter => {
+            return people(d, item, p, r, f, ctx)
+        }
+        Item::Arch(span) => arch(d, f64::from(span) / 10., p, r, f, ctx),
+        Item::FeatherFlag => feather_flag(d, p, r, f, ctx),
         Item::Board { arrow, orange } => arrow_board(d, arrow, orange, p, r, f),
         Item::AntiCutBoard => anticut_board(d, p, r, f),
         Item::AntiCutPost => anticut_post(d, p),
         Item::AntiCutBeacon => anticut_beacon(d, p, r, f),
         Item::Control { face, warning } => control_board(d, face, warning, p, r, f),
-        Item::Banner { finish } => banner(d, finish, p, r, f),
+        Item::Banner { finish } => banner(d, finish, p, r, f, ctx),
         // No tent in a hedge, a house or the road: it moves up to 10 m along the road to stand free, or is left out.
         Item::Gazebo => {
             let free = |q: [f64; 2]| {
@@ -967,6 +1083,7 @@ mod tests {
             tapes,
             // A hedge 2.5 m deep along the road, 20 m out.
             blocked: &|_, n| (20. ..22.5).contains(&n),
+            rally_art: None,
             rally_figures,
         };
         // Facing the road (south).
@@ -991,6 +1108,9 @@ mod tests {
         assert_eq!(Item::parse("rally/tc_zone_end"), Some(Item::Control { face: Face::ZoneEnd, warning: false }));
         assert_eq!(Item::parse("rally/banner_finish"), Some(Item::Banner { finish: true }));
         assert_eq!(Item::parse("rally/gazebo"), Some(Item::Gazebo));
+        assert_eq!(Item::parse("rally/arch_78"), Some(Item::Arch(78)));
+        assert_eq!(Item::parse("rally/arch_5"), None);
+        assert_eq!(Item::parse("rally/starter"), Some(Item::Starter));
         assert_eq!(Item::parse("rally/tc_radio"), Some(Item::Control { face: Face::Radio, warning: false }));
         assert_eq!(Item::parse("rally/start_lights"), Some(Item::StartLights));
         assert_eq!(Item::parse("rally/timing_beam"), Some(Item::TimingBeam));
@@ -1065,6 +1185,31 @@ mod tests {
         assert!(feet.clone().filter(|&n| n < 20.4).count() > feet.count() / 2);
         assert!(drawn_as(Item::Gazebo, 21., &[], false).white.is_empty());
         assert!(!drawn_as(Item::Gazebo, 12., &[], false).white.is_empty());
+    }
+
+    #[test]
+    fn an_arch_spans_the_road_and_the_starter_stands_before_the_tape() {
+        // The paved strip is |n| < 3: an arch of 7.8 m at the road's middle leaves the asphalt free under 4 m.
+        let d = drawn_as(Item::Arch(78), 0., &[], false);
+        let all = || d.black.iter().chain(&d.steel).flat_map(|t| t.pos);
+        assert!(all().filter(|p| p[2] < 10. + 2.9).all(|p| p[0].abs() > 3.3), "a leg over the asphalt");
+        // Over the asphalt nothing hangs under 3.4 m.
+        assert!(all().filter(|p| p[0].abs() < 3.).all(|p| p[2] > 10. + 3.4));
+        let high = all().map(|p| p[2]).fold(f64::MIN, f64::max);
+        assert!((14.6..14.9).contains(&high), "{high}");
+        let cloth = d.pieces.iter().find(|q| q.key == "rally_arch").expect("the arch's picture");
+        assert_eq!(cloth.triangles.len(), 2 * 2);
+        let flag = drawn_as(Item::FeatherFlag, 5., &[], false);
+        let cloth = flag.pieces.iter().find(|q| q.key == "rally_flag").expect("the flag's cloth");
+        let tip = cloth.triangles.iter().flat_map(|t| t.pos).map(|p| p[2]).fold(f64::MIN, f64::max);
+        // (a standing prop leans a little: `props::weather`)
+        assert!((tip - 13.6).abs() < 0.06, "{tip}");
+        assert!(cloth.triangles.iter().flat_map(|t| t.uv).all(|uv| uv.iter().all(|v| (-1e-4..=1.0001).contains(v))));
+        // A tape at n = 6: a marshal at 4.2 is moved behind it, the starter is not.
+        let tape = vec![vec![[-20., 6.], [20., 6.]]];
+        let feet = |d: &Drawn| d.people.iter().flat_map(|t| t.pos).map(|p| p[1]).fold(f64::MAX, f64::min);
+        assert!(feet(&drawn_as(Item::Marshal { yellow: true, pair: false }, 4.2, &tape, false)) > 6.5);
+        assert!(feet(&drawn_as(Item::Starter, 4.2, &tape, false)) < 4.8);
     }
 
     #[test]

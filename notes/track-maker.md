@@ -1475,6 +1475,11 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   margin plus the report's `length` (Theux s9514, Chevron s14410), not at `to`. Also placed: `start_lights` (five
   lamps on a tripod) at the line on the left, `tc_radio` (the blue flash board) 12 m before it on the right, a
   `timing_beam` (yellow box on a tripod) each side of the finish, 0.4 m off the asphalt.
+  On the road at the start: `arch_N` (a black inflatable arch with chamfered corners after Spa Rally's, N dm between its legs,
+  the paved width + 1.8 m) 3 m before the line, a `feather_flag` either side of it, a `starter` at the car's door 0.9 m off the asphalt (he is not moved behind tapes), the tent 0.9 m off
+  the asphalt in a gap of the right tape. `--rally-art DIR` (stage.json `options.rally_art`) takes the pictures from `DIR`: `arch.png`
+  (4:1, the beam), `flag.png` (1:4, the feather flags), `banner.png` (4:1, the cloth banners), else drawn ones; the Spa stages use the
+  organiser's logo from `~/rerbr-tracks/spa26-art`, kept out of git.
 - A tree entry's `species` reaches the tree set's pick (`trees::Species`, `TreeSet::place`): the first species word (birch,
   beech, oak, ash, maple, poplar; willow and alder as birch, hornbeam as beech, sycamore and hazel as maple) keeps the
   manifest's models with that word in their folder or node, in the season's state or else one with less leaf, never more (an ash the

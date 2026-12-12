@@ -328,6 +328,8 @@ pub struct Context<'a> {
     pub tapes: &'a [Vec<[f64; 2]>],
     /// Where nobody can stand: in a building, a hedge or shrub, against a tree's trunk.
     pub blocked: &'a dyn Fn(f64, f64) -> bool,
+    /// The stage's own rally pictures (`--rally-art DIR`: `banner.png`, 4:1), `None` for the drawn ones.
+    pub rally_art: Option<&'a std::path::Path>,
     /// Marshals, photographers and small crowds as the renderer's figures (`crowd.json`), not drawn
     /// ([`crate::rally::Item::figures`]; `--rally-people figures`).
     pub rally_figures: bool,
@@ -976,6 +978,7 @@ mod tests {
             faces: None,
             tapes: &[],
             blocked: &|_, _| false,
+            rally_art: None,
             rally_figures: false,
         }
     }
